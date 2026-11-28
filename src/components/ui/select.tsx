@@ -113,6 +113,7 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
     const displayLabel = selectedOption?.label ?? (currentValue || placeholder);
 
     const [open, setOpen] = React.useState(false);
+    const [isPhoneSheet, setIsPhoneSheet] = React.useState(false);
     const [highlightedIdx, setHighlightedIdx] = React.useState<number>(-1);
     const [menuPos, setMenuPos] = React.useState<ReturnType<typeof computeDropdownPosition> | null>(null);
 
@@ -132,6 +133,12 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
     const updatePosition = React.useCallback(() => {
       const el = triggerRef.current;
       if (!el) return;
+      if (typeof window !== 'undefined' && window.innerWidth <= 679) {
+        setIsPhoneSheet(true);
+        setMenuPos(null);
+        return;
+      }
+      setIsPhoneSheet(false);
       const rect = el.getBoundingClientRect();
       const pos = computeDropdownPosition(
         { top: rect.top, bottom: rect.bottom, left: rect.left, width: rect.width },
@@ -305,68 +312,138 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
           <ChevronDown className="ui-custom-select-chevron" aria-hidden="true" />
         </button>
 
-        {open && menuPos && typeof document !== 'undefined'
+        {open && (isPhoneSheet || menuPos) && typeof document !== 'undefined'
           ? ReactDOM.createPortal(
-              <div
-                ref={menuRef}
-                id={listboxId}
-                role="listbox"
-                data-ui-select-menu="true"
-                data-placement={menuPos.placement}
-                aria-label={ariaLabelProp ?? ariaLabel}
-                className="ui-custom-select-menu"
-                style={{
-                  position: 'fixed',
-                  top: menuPos.top !== undefined ? `${menuPos.top}px` : undefined,
-                  bottom: menuPos.bottom !== undefined ? `${menuPos.bottom}px` : undefined,
-                  left: `${menuPos.left}px`,
-                  minWidth: `${menuPos.minWidth}px`,
-                  maxWidth: `${menuPos.maxWidth}px`,
-                  maxHeight: `${menuPos.maxHeight}px`,
-                  pointerEvents: 'auto',
-                }}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => e.stopPropagation()}
-              >
-                {groupedRender.map((block, bIdx) => (
-                  <React.Fragment key={`${block.group ?? '__default'}-${bIdx}`}>
-                    {block.group ? (
-                      <div className="ui-custom-select-group-label">{block.group}</div>
-                    ) : null}
-                    {block.items.map(({ option, flatIdx }) => {
-                      const isSelected = option.value === currentValue;
-                      const isHighlighted = flatIdx === highlightedIdx;
-                      return (
-                        <button
-                          key={`${option.value}-${flatIdx}`}
-                          type="button"
-                          role="option"
-                          aria-selected={isSelected}
-                          disabled={option.disabled}
-                          className={cn(
-                            'ui-custom-select-option',
-                            isSelected && 'is-selected',
-                            isHighlighted && !isSelected && 'is-highlighted',
-                          )}
-                          onMouseEnter={() => {
-                            if (!option.disabled) setHighlightedIdx(flatIdx);
-                          }}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            commitSelect(option);
-                          }}
-                        >
-                          <span className="ui-custom-select-option-label">{option.label}</span>
-                          {isSelected ? (
-                            <Check className="ui-custom-select-check" aria-hidden="true" />
+              isPhoneSheet ? (
+                <div
+                  data-ui-select-menu="true"
+                  className="ui-custom-select-sheet-backdrop"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    if (e.target === e.currentTarget) setOpen(false);
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div
+                    ref={menuRef}
+                    id={listboxId}
+                    role="listbox"
+                    data-ui-select-menu="true"
+                    aria-label={ariaLabelProp ?? ariaLabel}
+                    className="ui-custom-select-sheet ws-sheet-up"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="ui-custom-select-sheet-handle" aria-hidden="true" />
+                    <div className="ui-custom-select-sheet-head">
+                      <strong>{ariaLabelProp ?? ariaLabel ?? title ?? '请选择'}</strong>
+                      <button
+                        type="button"
+                        onClick={() => setOpen(false)}
+                        className="ui-custom-select-sheet-close"
+                      >
+                        关闭
+                      </button>
+                    </div>
+                    <div className="ui-custom-select-sheet-list">
+                      {groupedRender.map((block, bIdx) => (
+                        <React.Fragment key={`${block.group ?? '__default'}-${bIdx}`}>
+                          {block.group ? (
+                            <div className="ui-custom-select-group-label">{block.group}</div>
                           ) : null}
-                        </button>
-                      );
-                    })}
-                  </React.Fragment>
-                ))}
-              </div>,
+                          {block.items.map(({ option, flatIdx }) => {
+                            const isSelected = option.value === currentValue;
+                            return (
+                              <button
+                                key={`${option.value}-${flatIdx}`}
+                                type="button"
+                                role="option"
+                                aria-selected={isSelected}
+                                disabled={option.disabled}
+                                className={cn(
+                                  'ui-custom-select-option is-sheet-option',
+                                  isSelected && 'is-selected',
+                                )}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  commitSelect(option);
+                                }}
+                              >
+                                <span className="ui-custom-select-option-label">{option.label}</span>
+                                {isSelected ? (
+                                  <Check className="ui-custom-select-check" aria-hidden="true" />
+                                ) : null}
+                              </button>
+                            );
+                          })}
+                        </React.Fragment>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : menuPos ? (
+                <div
+                  ref={menuRef}
+                  id={listboxId}
+                  role="listbox"
+                  data-ui-select-menu="true"
+                  data-placement={menuPos.placement}
+                  aria-label={ariaLabelProp ?? ariaLabel}
+                  className="ui-custom-select-menu"
+                  style={{
+                    position: 'fixed',
+                    top: menuPos.top !== undefined ? `${menuPos.top}px` : undefined,
+                    bottom: menuPos.bottom !== undefined ? `${menuPos.bottom}px` : undefined,
+                    left: `${menuPos.left}px`,
+                    minWidth: `${menuPos.minWidth}px`,
+                    maxWidth: `${menuPos.maxWidth}px`,
+                    maxHeight: `${menuPos.maxHeight}px`,
+                    pointerEvents: 'auto',
+                  }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {groupedRender.map((block, bIdx) => (
+                    <React.Fragment key={`${block.group ?? '__default'}-${bIdx}`}>
+                      {block.group ? (
+                        <div className="ui-custom-select-group-label">{block.group}</div>
+                      ) : null}
+                      {block.items.map(({ option, flatIdx }) => {
+                        const isSelected = option.value === currentValue;
+                        const isHighlighted = flatIdx === highlightedIdx;
+                        return (
+                          <button
+                            key={`${option.value}-${flatIdx}`}
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected}
+                            disabled={option.disabled}
+                            className={cn(
+                              'ui-custom-select-option',
+                              isSelected && 'is-selected',
+                              isHighlighted && !isSelected && 'is-highlighted',
+                            )}
+                            onMouseEnter={() => {
+                              if (!option.disabled) setHighlightedIdx(flatIdx);
+                            }}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              commitSelect(option);
+                            }}
+                          >
+                            <span className="ui-custom-select-option-label">{option.label}</span>
+                            {isSelected ? (
+                              <Check className="ui-custom-select-check" aria-hidden="true" />
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </React.Fragment>
+                  ))}
+                </div>
+              ) : null,
               document.body,
             )
           : null}

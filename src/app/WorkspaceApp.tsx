@@ -7,7 +7,9 @@ import {
   Dices,
   Heart,
   Home,
+  LayoutGrid,
   Settings,
+  Sun,
   User,
 } from 'lucide-react';
 import { methodLabels, type Method } from '../method-meta';
@@ -75,6 +77,7 @@ import { recordLocalRouterMethodChoice } from '../router-model/local-preferences
 import type { MethodId as RouterMethodId } from '../router-model/features';
 import { useAgentChat } from './hooks/useAgentChat';
 import { useCasesStore } from './hooks/useCasesStore';
+import { useEdgeSwipeBack } from './hooks/useEdgeSwipeBack';
 import { useHomeFortunePreview } from './hooks/useHomeFortunePreview';
 import { cn } from '../lib/utils';
 import type { CaseFillTarget } from './components/CasesDrawer';
@@ -1614,6 +1617,11 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
     navigateToRoute('home', { domain: 'home' });
   };
 
+  const edgeSwipe = useEdgeSwipeBack({
+    enabled: showMobileBack,
+    onBack: handleMobileBack,
+  });
+
   const handleApplyShichenFromReverse = (
     shichenIndex: number,
     known: TimeReverseKnownInfo,
@@ -1793,6 +1801,116 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
         </div>
       </header>
 
+      {/* 1.5 折叠屏左侧原生导航轨 (680px ~ 1023px) */}
+      <aside className="workspace-foldable-rail" aria-label="折叠屏侧边导航轨">
+        <button
+          type="button"
+          className="workspace-foldable-rail-brand"
+          aria-label="返回首页"
+          title={APP_NAME}
+          onClick={() => navigateToRoute('home', { domain: 'home' })}
+        >
+          {renderBrandSeal()}
+        </button>
+
+        <nav className="workspace-foldable-rail-nav" aria-label="核心功能领域">
+          {topbarDomainTabs.map((tab) => {
+            const isActive = activeDomain === tab.id;
+            const RailIcon =
+              tab.id === 'home'
+                ? Home
+                : tab.id === 'fortune'
+                  ? Sun
+                  : tab.id === 'personal-chart'
+                    ? Compass
+                    : tab.id === 'divination'
+                      ? Dices
+                      : LayoutGrid;
+            const shortLabel =
+              tab.id === 'personal-chart'
+                ? '命盘'
+                : tab.id === 'divination'
+                  ? '占卜'
+                  : tab.id === 'tools'
+                    ? '工具'
+                    : tab.label;
+            const warmTab = () =>
+              preloadDomainAssets(tab.id, {
+                defaultChart: preferredPersonalChartTab,
+                defaultDivination: isStandaloneHomeMethod(currentDivinationMethod)
+                  ? 'liuyao'
+                  : (currentDivinationMethod as DivinationFormMethod),
+              });
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onPointerEnter={warmTab}
+                onPointerDown={warmTab}
+                onFocus={warmTab}
+                onClick={tab.onClick}
+                aria-label={tab.label}
+                aria-current={isActive ? 'page' : undefined}
+                className={cn('workspace-rail-tab', isActive && 'is-active')}
+              >
+                <span className="workspace-rail-mark" aria-hidden="true">
+                  <RailIcon className="h-[18px] w-[18px]" strokeWidth={isActive ? 2.2 : 1.8} />
+                </span>
+                <span className="workspace-rail-label">{shortLabel}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="workspace-foldable-rail-footer">
+          <GlobalCaseSwitcher
+            variant="rail"
+            cases={sortedCases}
+            activeCaseId={activeStoreCaseId}
+            onSelectCase={handleGlobalSelectCase}
+            onOpenManage={() => navigateToRoute('cases', { domain: 'cases' })}
+            onNewCase={() => setCaseEditorState({ open: true, editingCase: null })}
+          />
+          {MERIT_BOX_URL ? (
+            <a
+              href={MERIT_BOX_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="功德箱"
+              title="功德箱"
+              className="workspace-rail-util-btn text-[var(--accent-strong)] no-underline"
+            >
+              <Heart className="h-4 w-4 fill-current" aria-hidden="true" />
+            </a>
+          ) : null}
+          <button
+            type="button"
+            aria-label="历史记录"
+            title="历史记录"
+            aria-current={activeDomain === 'history' ? 'page' : undefined}
+            className={cn('workspace-rail-util-btn', activeDomain === 'history' && 'is-active')}
+            onPointerEnter={() => preloadDomainAssets('history')}
+            onPointerDown={() => preloadDomainAssets('history')}
+            onFocus={() => preloadDomainAssets('history')}
+            onClick={() => navigateToRoute('history', { domain: 'history' })}
+          >
+            <Clock className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            aria-label="设置"
+            title="设置"
+            className="workspace-rail-util-btn"
+            onPointerEnter={() => preloadDomainAssets('settings')}
+            onPointerDown={() => preloadDomainAssets('settings')}
+            onFocus={() => preloadDomainAssets('settings')}
+            onClick={() => setSettingsOpen(true)}
+          >
+            <Settings className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      </aside>
+
       {/* 2. 移动端顶栏 */}
       <header className="workspace-mobile-header">
         <div className="workspace-mobile-header-left">
@@ -1869,7 +1987,12 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
                   <div
                     key={`route:${activeRoute}`}
                     className={cn(
-                      activeRoute === 'home' ? 'ws-fade-in' : 'ws-view-enter',
+                      activeRoute === 'home' ||
+                        activeRoute === 'chart-input' ||
+                        activeRoute === 'divination-input' ||
+                        activeRoute === 'me'
+                        ? 'ws-fade-in'
+                        : 'max-[679px]:ws-app-push ws-view-enter',
                       'w-full min-w-0',
                     )}
                   >
@@ -1880,6 +2003,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
                 activeCase={selectedHomeCase}
                 homeFortune={homeFortunePreview}
                 homeVisitRevision={homeVisitRevision}
+                onOpenCaseChart={openChartForCase}
                 agentChat={
                   activeAgentSession
                     ? {
@@ -2413,6 +2537,21 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
 
       {/* 9. 共享 Radix 弹窗宿主（按需懒加载：出生地点 / 问题灵感 / 术语词典） */}
       <PortalModalsHost />
+      {edgeSwipe.active ? (
+        <div
+          aria-hidden="true"
+          className="edge-swipe-back-indicator"
+          style={{
+            opacity: Math.max(0.35, edgeSwipe.progress),
+            transform: `translate3d(${Math.round(edgeSwipe.progress * 32)}px, -50%, 0) scale(${
+              0.85 + edgeSwipe.progress * 0.2
+            })`,
+          }}
+        >
+          <ChevronLeft className="h-5 w-5" />
+        </div>
+      ) : null}
+
       <Toaster />
     </div>
   );

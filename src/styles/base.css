@@ -25,12 +25,14 @@ summary,
 
 html {
   -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
 }
 
 body {
   margin: 0;
   min-width: 320px;
   min-height: 100dvh;
+  overscroll-behavior-y: none;
   color: var(--text-primary);
   background: transparent;
   transition:
@@ -38,6 +40,20 @@ body {
     color 0.25s ease,
     border-color 0.25s ease,
     box-shadow 0.25s ease;
+}
+
+button,
+[role='button'],
+[role='tab'],
+.workspace-topbar-tab,
+.workspace-rail-tab,
+.workspace-mobile-bottom-tab,
+.workspace-tier2-method-pill,
+.ritual-stage-frame,
+.card-studio-slot {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 body.has-workspace-dialog {
@@ -324,6 +340,21 @@ pre {
     opacity: 1;
     transform: scaleX(1);
   }
+}
+
+@keyframes ws-app-push {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.ws-app-push {
+  animation: ws-app-push var(--motion-base) var(--ease-enter) backwards;
 }
 
 @media (prefers-reduced-motion: reduce) {

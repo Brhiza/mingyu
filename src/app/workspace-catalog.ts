@@ -205,12 +205,32 @@ export function saveWorkspacePreferences(next: WorkspacePreferences): WorkspaceP
   return next;
 }
 
+export function syncDocumentThemeColor(): void {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+  window.requestAnimationFrame(() => {
+    const surface = getComputedStyle(document.documentElement)
+      .getPropertyValue('--surface-page')
+      .trim();
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (meta && surface) {
+      meta.content = surface;
+    }
+    const appleMeta = document.querySelector<HTMLMetaElement>(
+      'meta[name="apple-mobile-web-app-status-bar-style"]',
+    );
+    if (appleMeta) {
+      appleMeta.content = getDisplayThemeMode() === 'dark' ? 'black-translucent' : 'default';
+    }
+  });
+}
+
 export function applyWorkspaceTheme(theme: WorkspaceThemeId): void {
   if (theme === 'blossom') {
     document.documentElement.removeAttribute('data-accent-theme');
   } else {
     document.documentElement.setAttribute('data-accent-theme', theme);
   }
+  syncDocumentThemeColor();
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('mingyu:theme-changed', { detail: theme }));
   }
@@ -227,6 +247,7 @@ export function setDisplayThemeMode(mode: 'light' | 'dark'): void {
   try {
     localStorage.setItem('mingyu-theme-mode', mode);
   } catch {}
+  syncDocumentThemeColor();
 }
 
 export function initSavedDisplayThemeMode(): void {
@@ -236,6 +257,7 @@ export function initSavedDisplayThemeMode(): void {
       document.documentElement.setAttribute('data-theme', saved);
     }
   } catch {}
+  syncDocumentThemeColor();
 }
 
 export interface CustomShortcutOption {

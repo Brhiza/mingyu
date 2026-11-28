@@ -1474,6 +1474,85 @@ label.workspace-ui-field > span:first-child {
   cursor: not-allowed;
 }
 
+/* ─── 手机端原生 Bottom Action Sheet 选择器 ─── */
+.ui-custom-select-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2200;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: var(--backdrop-scrim);
+  backdrop-filter: blur(3px);
+}
+
+.ui-custom-select-sheet {
+  width: 100%;
+  max-height: min(74dvh, 560px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 22px 22px 0 0;
+  border-top: 1px solid var(--border-soft);
+  background: var(--surface-elevated-strong);
+  color: var(--text-strong);
+  box-shadow: 0 -14px 40px rgba(24, 18, 12, 0.22);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  overflow: hidden;
+}
+
+.ui-custom-select-sheet-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  margin: 8px auto 2px;
+  flex-shrink: 0;
+}
+
+.ui-custom-select-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 18px 10px;
+  border-bottom: 1px solid var(--border-soft);
+  flex-shrink: 0;
+}
+
+.ui-custom-select-sheet-head strong {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--text-strong);
+}
+
+.ui-custom-select-sheet-close {
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--text-secondary);
+  padding: 4px 11px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ui-custom-select-sheet-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 10px 14px;
+  display: grid;
+  gap: 2px;
+}
+
+.ui-custom-select-option.is-sheet-option {
+  min-height: 48px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 14.5px;
+}
+
 .ui-custom-select-option-label {
   min-width: 0;
   flex: 1;

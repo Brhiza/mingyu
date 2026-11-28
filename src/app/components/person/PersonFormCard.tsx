@@ -643,6 +643,7 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
                     <label htmlFor={`${role}-time-index-input`}>时辰</label>
                     <Select
                       id={`${role}-time-index-input`}
+                      ariaLabel="选择出生时辰"
                       value={currentTimeSelectValue}
                       onValueChange={(val) => {
                         const nextTimeIndex: TimeIndexValue =

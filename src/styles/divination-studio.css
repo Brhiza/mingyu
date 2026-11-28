@@ -4440,7 +4440,7 @@
 }
 
 @layer components.responsive {
-@media (max-width: 740px) {
+@media (max-width: 679px) {
   .xlr-workbench,
   .mh-direction-split,
   .jkj-branch-split {

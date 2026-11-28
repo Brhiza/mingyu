@@ -256,8 +256,116 @@
   color: var(--state-selected-text);
 }
 
-.workspace-mobile-header {
+.workspace-mobile-header,
+.workspace-foldable-rail {
   display: none;
+}
+
+/* ─── 折叠屏专属左侧导航轨 (.workspace-foldable-rail) ─── */
+.workspace-rail-tab {
+  position: relative;
+  width: 56px;
+  min-height: 52px;
+  padding: 5px 4px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-standard);
+}
+
+.workspace-rail-tab:hover {
+  background: var(--state-hover-surface);
+  color: var(--text-strong);
+}
+
+.workspace-rail-tab:active {
+  transform: scale(0.95);
+}
+
+.workspace-rail-tab.is-active {
+  color: var(--accent-strong);
+}
+
+.workspace-rail-mark {
+  width: 44px;
+  height: 26px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+.workspace-rail-tab.is-active .workspace-rail-mark {
+  background: var(--state-selected-surface-strong);
+  color: var(--accent-strong);
+}
+
+.workspace-rail-label {
+  font-size: 10.5px;
+  font-weight: 750;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.workspace-rail-util-btn {
+  width: 44px;
+  height: 38px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-standard);
+}
+
+.workspace-rail-util-btn:hover {
+  background: var(--state-hover-surface);
+  color: var(--text-strong);
+}
+
+.workspace-rail-util-btn:active {
+  transform: scale(0.95);
+}
+
+.workspace-rail-util-btn.is-active {
+  background: var(--state-selected-surface);
+  color: var(--accent-strong);
+}
+
+/* ─── 左边缘右滑返回视觉浮标 ─── */
+.edge-swipe-back-indicator {
+  position: fixed;
+  left: 12px;
+  top: 50%;
+  z-index: 2400;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 1px solid var(--border-contrast);
+  background: color-mix(in srgb, var(--surface-elevated-strong) 92%, transparent);
+  backdrop-filter: blur(12px);
+  color: var(--accent-strong);
+  box-shadow: var(--shadow-md);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
 }
 
 /* ─── 顶栏全局档案切换器 (.global-case-switcher) ─── */
@@ -915,13 +1023,13 @@
 
   .workspace-shell.is-result-view .result-tab-stage.workspace-result-split:not(.is-minglu-stage):not(.is-hecan-stage),
   .workspace-shell.is-result-view .divination-result-workspace.is-split .divination-result-stage {
-    grid-template-columns: minmax(0, 1fr) minmax(242px, 268px);
-    gap: 12px;
+    grid-template-columns: minmax(0, 1fr) minmax(234px, 256px);
+    gap: 10px;
   }
 
   .workspace-shell.is-result-view .result-tab-stage.workspace-result-split.is-hecan-stage {
-    grid-template-columns: minmax(210px, 240px) minmax(0, 1fr);
-    gap: 12px;
+    grid-template-columns: minmax(204px, 232px) minmax(0, 1fr);
+    gap: 10px;
   }
 
   .workspace-shell.is-result-view .result-tab-stage.workspace-result-split.is-assistant-collapsed,
@@ -935,15 +1043,115 @@
   }
 }
 
+@media (min-width: 680px) and (max-width: 1023px) {
+  .workspace-topbar {
+    display: none !important;
+  }
+
+  .workspace-shell.has-topbar-layout,
+  .workspace-shell.has-topbar-layout.is-result-view,
+  .workspace-shell.has-topbar-layout.is-chat-view {
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    min-height: 100dvh;
+  }
+
+  .workspace-shell.has-topbar-layout.is-result-view,
+  .workspace-shell.has-topbar-layout.is-chat-view {
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
+  }
+
+  .workspace-foldable-rail {
+    position: sticky;
+    top: 0;
+    z-index: 900;
+    flex: 0 0 68px;
+    width: 68px;
+    height: 100dvh;
+    padding: 12px 6px calc(12px + env(safe-area-inset-bottom, 0px));
+    border-right: 1px solid var(--border-soft);
+    background: color-mix(in srgb, var(--surface-elevated-strong) 94%, transparent);
+    backdrop-filter: blur(18px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .workspace-foldable-rail-brand {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .workspace-foldable-rail-brand .workspace-brand-seal {
+    width: 38px;
+    height: 38px;
+    border-radius: 11px;
+    font-size: 16px;
+  }
+
+  .workspace-foldable-rail-nav {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+  }
+
+  .workspace-foldable-rail-footer {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+  }
+
+  .workspace-shell.has-topbar-layout > .workspace-body-split {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+  }
+
+  .workspace-shell.is-result-view .workspace-main.is-result > .workspace-page {
+    padding: 8px 10px 0;
+  }
+
+  .global-case-switcher.is-rail {
+    display: inline-flex;
+    justify-content: center;
+  }
+
+  .global-case-menu.is-rail-portal {
+    position: fixed;
+    left: 76px;
+    bottom: 14px;
+    top: auto;
+    right: auto;
+    z-index: 1550;
+    width: min(300px, calc(100vw - 92px));
+    transform-origin: bottom left;
+    animation: ws-popover-in var(--motion-fast) var(--ease-enter) backwards;
+  }
+}
+
 @media (min-width: 900px) {
   .workspace-shell.is-result-view .result-tab-stage.workspace-result-split:not(.is-minglu-stage):not(.is-hecan-stage),
   .workspace-shell.is-result-view .divination-result-workspace.is-split .divination-result-stage {
-    grid-template-columns: minmax(0, 1fr) minmax(296px, 340px);
+    grid-template-columns: minmax(0, 1fr) minmax(276px, 316px);
     gap: 14px;
   }
 
   .workspace-shell.is-result-view .result-tab-stage.workspace-result-split.is-hecan-stage {
-    grid-template-columns: minmax(250px, 290px) minmax(0, 1fr);
+    grid-template-columns: minmax(244px, 284px) minmax(0, 1fr);
     gap: 14px;
   }
 }

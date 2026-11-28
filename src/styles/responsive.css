@@ -133,57 +133,8 @@
 
 /* ─── 折叠屏展开与竖屏平板专属态 (680px ~ 1023px) ─── */
 @media (min-width: 680px) and (max-width: 1023px) {
-  .workspace-topbar {
-    height: 52px;
-    flex: 0 0 52px;
-    padding: 0 14px;
-  }
-
-  .workspace-topbar-inner {
-    gap: 8px;
-  }
-
-  .workspace-topbar-brand-copy small {
-    display: none;
-  }
-
-  .workspace-topbar-brand-copy strong {
-    font-size: 14.5px;
-  }
-
-  .workspace-topbar-nav {
-    gap: 4px;
-  }
-
-  .workspace-topbar-tab {
-    min-height: 36px;
-    padding: 0 10px;
-    font-size: 13px;
-  }
-
-  .workspace-topbar-tab.is-active::after {
-    left: 10px;
-    right: 10px;
-  }
-
-  .workspace-topbar-actions {
-    gap: 4px;
-  }
-
-  .workspace-topbar-action-btn {
-    min-height: 34px;
-    padding: 0 8px;
-    font-size: 12.5px;
-    gap: 4px;
-    white-space: nowrap;
-  }
-
-  .global-case-switcher.is-desktop .global-case-trigger {
-    max-width: 108px;
-  }
-
   .workspace-main > .workspace-page {
-    padding: 12px 18px 28px;
+    padding: 12px 16px 28px;
   }
 
   .workspace-result-person-badge {
@@ -467,22 +418,26 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    width: 100%;
-    min-height: 44px;
-    padding: 6px max(12px, env(safe-area-inset-right, 0px)) 6px max(12px, env(safe-area-inset-left, 0px));
-    border: 0;
-    border-bottom: 1px solid var(--border-soft);
-    background: color-mix(in srgb, var(--surface-elevated-strong) 92%, var(--accent-soft));
+    width: calc(100% - 20px);
+    min-height: 46px;
+    margin: 8px 10px 0;
+    padding: 7px 12px;
+    border-radius: 16px;
+    border: 1px solid var(--border-soft);
+    background: color-mix(in srgb, var(--surface-elevated-strong) 94%, var(--accent-soft));
+    box-shadow: var(--shadow-sm);
     color: var(--text-primary);
     text-align: left;
     cursor: pointer;
     transition:
       opacity var(--motion-fast) var(--ease-standard),
-      background-color var(--motion-fast) var(--ease-standard);
+      background-color var(--motion-fast) var(--ease-standard),
+      transform var(--motion-fast) var(--ease-standard);
   }
 
   .mobile-home-fortune-strip:active {
-    opacity: 0.88;
+    transform: scale(0.985);
+    opacity: 0.92;
   }
 
   .mobile-home-fortune-mark {
@@ -1104,8 +1059,10 @@
     gap: 10px;
     padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
     border-top: 1px solid var(--border-soft);
-    background: var(--surface-elevated-strong);
-    box-shadow: 0 -4px 16px rgba(24, 18, 14, 0.06);
+    background: color-mix(in srgb, var(--surface-elevated-strong) 92%, transparent);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    box-shadow: 0 -4px 18px rgba(24, 18, 14, 0.07);
   }
 
   .workspace-result-mobile-dock[hidden] {

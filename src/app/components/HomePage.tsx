@@ -128,6 +128,7 @@ export interface HomePageProps {
   homeVisitRevision?: number;
   agentChat?: Omit<AgentChatPanelProps, 'variant'>;
   onOpenChartInput: (mode: 'single' | 'compat') => void;
+  onOpenCaseChart?: (record: PersonalCase) => void;
   onOpenCasesDrawer: () => void;
   onOpenCustomShortcutTarget: (shortcutId: string) => void;
 }
@@ -139,6 +140,7 @@ export function HomePage({
   homeVisitRevision = 0,
   agentChat,
   onOpenChartInput,
+  onOpenCaseChart,
   onOpenCasesDrawer,
   onOpenCustomShortcutTarget,
 }: HomePageProps) {
@@ -259,41 +261,53 @@ export function HomePage({
           </div>
         ) : null}
 
-        {/* 3. 移动端：3 枚与底栏零重复的高频入口 */}
+        {/* 3. 移动端：APP 启动台磁贴 + 一触直排当前档案胶囊 */}
         {!hasChatMessages ? (
           <div
-            className="flex flex-col items-center px-1 min-[680px]:hidden"
+            className="flex flex-col items-center gap-2.5 px-1 min-[680px]:hidden"
             data-testid="mobile-home-shortcuts"
           >
-            <div className="grid w-full max-w-[360px] grid-cols-3 gap-2">
+            {activeCase && onOpenCaseChart ? (
+              <button
+                type="button"
+                onClick={() => onOpenCaseChart(activeCase)}
+                className="inline-flex h-8 max-w-[360px] items-center gap-1.5 rounded-full border border-[var(--border-contrast)] bg-[var(--accent-surface)] px-3.5 text-[12px] font-bold text-[var(--accent-deep)] shadow-[var(--shadow-sm)] cursor-pointer transition-transform active:scale-[0.97]"
+              >
+                <User className="h-3.5 w-3.5 shrink-0 text-[var(--accent-strong)]" aria-hidden="true" />
+                <span className="truncate">{`直排 · ${activeCase.name?.trim() || '当前档案'}`}</span>
+                <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              </button>
+            ) : null}
+
+            <div className="grid w-full max-w-[360px] grid-cols-3 gap-2.5">
               <button
                 type="button"
                 onClick={() => onOpenChartInput('compat')}
-                className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2 text-[12.5px] font-bold text-[var(--text-strong)] shadow-[var(--shadow-sm)] cursor-pointer transition-all active:scale-[0.97]"
+                className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2 py-3 text-[12px] font-bold text-[var(--text-strong)] shadow-[var(--shadow-card)] cursor-pointer transition-all active:scale-[0.96]"
               >
-                <Users className="h-3.5 w-3.5 shrink-0 text-[var(--accent-strong)]" aria-hidden="true" />
+                <span className="inline-flex size-8 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-strong)]">
+                  <Users className="h-4 w-4" aria-hidden="true" />
+                </span>
                 <span className="truncate">双人合盘</span>
               </button>
               <button
                 type="button"
                 onClick={onOpenCasesDrawer}
-                className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2 text-[12.5px] font-bold text-[var(--text-strong)] shadow-[var(--shadow-sm)] cursor-pointer transition-all active:scale-[0.97]"
+                className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2 py-3 text-[12px] font-bold text-[var(--text-strong)] shadow-[var(--shadow-card)] cursor-pointer transition-all active:scale-[0.96]"
               >
-                <FolderOpen
-                  className="h-3.5 w-3.5 shrink-0 text-[var(--accent-strong)]"
-                  aria-hidden="true"
-                />
+                <span className="inline-flex size-8 items-center justify-center rounded-xl bg-[var(--surface-soft)] text-[var(--accent-strong)]">
+                  <FolderOpen className="h-4 w-4" aria-hidden="true" />
+                </span>
                 <span className="truncate">档案{caseCount > 0 ? `(${caseCount})` : ''}</span>
               </button>
               <button
                 type="button"
                 onClick={() => onOpenCustomShortcutTarget('tools')}
-                className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2 text-[12.5px] font-bold text-[var(--text-strong)] shadow-[var(--shadow-sm)] cursor-pointer transition-all active:scale-[0.97]"
+                className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2 py-3 text-[12px] font-bold text-[var(--text-strong)] shadow-[var(--shadow-card)] cursor-pointer transition-all active:scale-[0.96]"
               >
-                <LayoutGrid
-                  className="h-3.5 w-3.5 shrink-0 text-[var(--accent-strong)]"
-                  aria-hidden="true"
-                />
+                <span className="inline-flex size-8 items-center justify-center rounded-xl bg-[var(--surface-soft)] text-[var(--accent-strong)]">
+                  <LayoutGrid className="h-4 w-4" aria-hidden="true" />
+                </span>
                 <span className="truncate">工具箱</span>
               </button>
             </div>

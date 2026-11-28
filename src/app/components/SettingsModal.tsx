@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { BookOpen, Bot, Clock, Database, Palette } from 'lucide-react';
+import { BookOpen, Bot, ChevronLeft, Clock, Database, Palette, RotateCcw } from 'lucide-react';
 import {
   loadExternalAiQuickJumpSettings,
   saveExternalAiQuickJumpSettings,
@@ -181,108 +181,138 @@ export function SettingsModal({
   return (
     <Dialog open={open} onOpenChange={(next) => !next && handleClose()}>
       <DialogContent
-        className="workspace-settings-modal fixed inset-0 h-[100dvh] max-h-[100dvh] w-screen max-w-none rounded-none border-0 sm:relative sm:inset-auto sm:h-[min(680px,86dvh)] sm:max-h-[86dvh] sm:w-[min(800px,calc(100vw-1.5rem))] sm:max-w-[800px] sm:rounded-2xl sm:border"
+        className="workspace-settings-modal fixed inset-0 max-[679px]:!h-[100dvh] max-[679px]:!max-h-[100dvh] max-[679px]:!rounded-none w-screen max-w-none rounded-none border-0 sm:relative sm:inset-auto sm:h-[min(680px,86dvh)] sm:max-h-[86dvh] sm:w-[min(820px,calc(100vw-1.5rem))] sm:max-w-[820px] sm:rounded-2xl sm:border"
         showClose={false}
         aria-labelledby="workspace-settings-title"
       >
-        <DialogHeader className="workspace-settings-head px-5 py-3.5 pr-5">
-          <div className="flex items-center justify-between gap-3">
-            <DialogTitle id="workspace-settings-title">设置</DialogTitle>
+        {/* 顶部栏：手机端呈现原生子页头（左返回 · 中标题 · 右保存）；大屏呈现弹窗标题栏 */}
+        <DialogHeader className="workspace-settings-head px-3.5 py-2.5 pr-3.5 min-[680px]:px-5 min-[680px]:py-3.5 min-[680px]:pr-5">
+          <div className="flex items-center justify-between gap-2 min-[680px]:hidden">
+            <button
+              type="button"
+              aria-label="返回"
+              onClick={handleClose}
+              className="inline-flex size-9 items-center justify-center rounded-xl border-0 bg-[var(--surface-soft)] text-[var(--text-strong)] cursor-pointer active:scale-[0.96]"
+            >
+              <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <DialogTitle id="workspace-settings-title" className="text-[15.5px] font-extrabold">
+              设置
+            </DialogTitle>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-label="恢复默认设置"
+                title="恢复默认"
+                onClick={() => setRulesDraft(structuredClone(DEFAULT_GLOBAL_RULES))}
+                className="inline-flex size-9 items-center justify-center rounded-xl border-0 bg-[var(--surface-soft)] text-[var(--text-muted)] cursor-pointer active:scale-[0.96]"
+              >
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <Button variant="primary" size="xs" className="h-9 rounded-xl px-3.5" onClick={handleSave}>
+                保存
+              </Button>
+            </div>
+          </div>
+
+          <div className="hidden items-center justify-between gap-3 min-[680px]:flex">
+            <DialogTitle className="text-base font-extrabold">设置</DialogTitle>
             <Button variant="ghost" size="sm" onClick={handleClose}>
               关闭
             </Button>
           </div>
         </DialogHeader>
 
-        {/* 顶部横向分页切换 */}
-        <nav
-          aria-label="设置分页"
-          className="flex shrink-0 flex-row items-center justify-between gap-0.5 overflow-x-auto border-b border-[var(--border-soft)] bg-[var(--surface-soft)] px-2 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:justify-start sm:gap-1 sm:px-4"
-        >
-          {SETTINGS_PAGES.map((page) => {
-            const Icon = page.icon;
-            const active = activePage === page.id;
-            return (
-              <button
-                key={page.id}
-                type="button"
-                aria-current={active ? 'page' : undefined}
-                onClick={() => {
-                  setActivePage(page.id);
-                  contentScrollRef.current?.scrollTo({ top: 0 });
-                }}
-                className={cn(
-                  'flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border-0 px-2 py-1.5 text-[11.5px] font-bold transition-colors cursor-pointer sm:gap-1.5 sm:px-3 sm:text-[12.5px]',
-                  active
-                    ? 'bg-[var(--state-selected-surface-strong)] text-[var(--state-selected-text)]'
-                    : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--state-hover-surface)] hover:text-[var(--text-strong)]',
-                )}
-              >
-                <Icon className="hidden h-3.5 w-3.5 shrink-0 sm:inline-block" aria-hidden="true" />
-                <span>{page.label}</span>
-              </button>
-            );
-          })}
-        </nav>
+        {/* 手机端：横向分组药丸；折叠屏与桌面端 (>=680px)：Master-Detail 左侧分类栏 + 右侧设置区 */}
+        <div className="flex min-h-0 flex-1 flex-col min-[680px]:flex-row">
+          <nav
+            aria-label="设置分页"
+            className="flex shrink-0 flex-row items-center gap-1 overflow-x-auto border-b border-[var(--border-soft)] bg-[var(--surface-soft)] px-2.5 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden min-[680px]:w-[172px] min-[680px]:flex-col min-[680px]:items-stretch min-[680px]:border-r min-[680px]:border-b-0 min-[680px]:p-3"
+          >
+            {SETTINGS_PAGES.map((page) => {
+              const Icon = page.icon;
+              const active = activePage === page.id;
+              return (
+                <button
+                  key={page.id}
+                  type="button"
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => {
+                    setActivePage(page.id);
+                    contentScrollRef.current?.scrollTo({ top: 0 });
+                  }}
+                  className={cn(
+                    'flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border-0 px-3 py-2 text-[12px] font-bold transition-colors cursor-pointer min-[680px]:min-h-[40px] min-[680px]:text-[13px]',
+                    active
+                      ? 'bg-[var(--state-selected-surface-strong)] text-[var(--state-selected-text)]'
+                      : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--state-hover-surface)] hover:text-[var(--text-strong)]',
+                  )}
+                >
+                  <Icon className="h-4 w-4 shrink-0 hidden min-[680px]:inline-block" aria-hidden="true" />
+                  <span>{page.label}</span>
+                </button>
+              );
+            })}
+          </nav>
 
-        {/* 固定高度滚动内容区 */}
-        <div
-          ref={contentScrollRef}
-          className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-10 sm:px-5 sm:pb-6"
-        >
-          {activePage === 'general' ? (
-            <SettingsGeneralTab
-              draft={draft}
-              setDraft={setDraft}
-              colorScheme={colorScheme}
-              onToggleScheme={toggleScheme}
-              remoteSkins={remoteSkins}
-              hasRemoteAssets={hasRemoteAssets}
-              rulesDraft={rulesDraft}
-              onUpdateCastingRule={updateCastingRule}
-            />
-          ) : activePage === 'ai' ? (
-            <SettingsAiTab
-              open={open}
-              quickJumpDraft={quickJumpDraft}
-              setQuickJumpDraft={setQuickJumpDraft}
-              onCloseModal={() => onOpenChange(false)}
-              onOpenAiConnect={onOpenAiConnect}
-            />
-          ) : activePage === 'time-casting' ? (
-            <SettingsTimeTab
-              rulesDraft={rulesDraft}
-              birthPlaceModal={birthPlaceModal}
-              onUpdateTimeRule={updateTimeRule}
-              onUpdateCastingRule={updateCastingRule}
-              onApplyCastingPreset={applyCastingPreset}
-              onUpdateDefaultPlace={(sel) => {
-                setRulesDraft((prev) => ({
-                  ...prev,
-                  time: {
-                    ...prev.time,
-                    defaultPlaceDisplayName: sel.displayName,
-                    defaultPlaceLongitude: sel.longitude,
-                    defaultPlaceLatitude: sel.latitude,
-                  },
-                }));
-              }}
-            />
-          ) : activePage === 'calendar-school' ? (
-            <SettingsSchoolTab
-              rulesDraft={rulesDraft}
-              onUpdateSectionField={updateSectionField}
-            />
-          ) : (
-            <SettingsDataTab
-              open={open}
-              hasRemoteAssets={hasRemoteAssets}
-              onRulesRestored={setRulesDraft}
-            />
-          )}
+          <div
+            ref={contentScrollRef}
+            className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pt-4 pb-[calc(28px+env(safe-area-inset-bottom,0px))] min-[680px]:px-6 min-[680px]:pb-6"
+          >
+            {activePage === 'general' ? (
+              <SettingsGeneralTab
+                draft={draft}
+                setDraft={setDraft}
+                colorScheme={colorScheme}
+                onToggleScheme={toggleScheme}
+                remoteSkins={remoteSkins}
+                hasRemoteAssets={hasRemoteAssets}
+                rulesDraft={rulesDraft}
+                onUpdateCastingRule={updateCastingRule}
+              />
+            ) : activePage === 'ai' ? (
+              <SettingsAiTab
+                open={open}
+                quickJumpDraft={quickJumpDraft}
+                setQuickJumpDraft={setQuickJumpDraft}
+                onCloseModal={() => onOpenChange(false)}
+                onOpenAiConnect={onOpenAiConnect}
+              />
+            ) : activePage === 'time-casting' ? (
+              <SettingsTimeTab
+                rulesDraft={rulesDraft}
+                birthPlaceModal={birthPlaceModal}
+                onUpdateTimeRule={updateTimeRule}
+                onUpdateCastingRule={updateCastingRule}
+                onApplyCastingPreset={applyCastingPreset}
+                onUpdateDefaultPlace={(sel) => {
+                  setRulesDraft((prev) => ({
+                    ...prev,
+                    time: {
+                      ...prev.time,
+                      defaultPlaceDisplayName: sel.displayName,
+                      defaultPlaceLongitude: sel.longitude,
+                      defaultPlaceLatitude: sel.latitude,
+                    },
+                  }));
+                }}
+              />
+            ) : activePage === 'calendar-school' ? (
+              <SettingsSchoolTab
+                rulesDraft={rulesDraft}
+                onUpdateSectionField={updateSectionField}
+              />
+            ) : (
+              <SettingsDataTab
+                open={open}
+                hasRemoteAssets={hasRemoteAssets}
+                onRulesRestored={setRulesDraft}
+              />
+            )}
+          </div>
         </div>
 
-        <DialogFooter className="justify-between">
+        <DialogFooter className="hidden justify-between min-[680px]:flex">
           <Button
             variant="ghost"
             size="md"

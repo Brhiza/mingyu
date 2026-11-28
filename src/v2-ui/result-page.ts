@@ -2902,6 +2902,56 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       };
       phoneMql.addEventListener('change', handleViewportChange);
     }
+
+    // 手机端结果页左右滑动手势：左滑切「提示词 / AI 解读」，右滑回「盘面」
+    let swipeStartX = 0;
+    let swipeStartY = 0;
+    let swipeIgnored = false;
+    container.addEventListener(
+      'touchstart',
+      (e) => {
+        if (!isMobileViewport() || e.touches.length !== 1) {
+          swipeIgnored = true;
+          return;
+        }
+        const touch = e.touches[0]!;
+        const target = e.target as Element | null;
+        if (
+          touch.clientX <= 26 ||
+          Boolean(
+            target?.closest(
+              'input, textarea, select, [data-ui-select-menu="true"], .bazi-table-wrap, .workspace-ui-tabs, .minglu-toc-bar, .tarot-arc-fan-scroll, .wb-detail-sheet.is-open',
+            ),
+          )
+        ) {
+          swipeIgnored = true;
+          return;
+        }
+        swipeIgnored = false;
+        swipeStartX = touch.clientX;
+        swipeStartY = touch.clientY;
+      },
+      { passive: true },
+    );
+    container.addEventListener(
+      'touchend',
+      (e) => {
+        if (swipeIgnored || !isMobileViewport() || e.changedTouches.length !== 1) return;
+        const isMinglu = currentCtx?.mode !== 'divination' && currentCtx?.activeMethod === 'minglu';
+        const isHecan = isPersonalHecanMode();
+        if (isMinglu || isHecan) return;
+        const touch = e.changedTouches[0]!;
+        const dx = touch.clientX - swipeStartX;
+        const dy = Math.abs(touch.clientY - swipeStartY);
+        if (Math.abs(dx) < 64 || Math.abs(dx) < dy * 1.5) return;
+        if (dx < 0 && !mobileAssistantOpen) {
+          setMobileAssistantOpen(true);
+        } else if (dx > 0 && mobileAssistantOpen) {
+          setMobileAssistantOpen(false);
+        }
+      },
+      { passive: true },
+    );
   }
 
   async function refreshForActiveCase(person: PersonalCase) {

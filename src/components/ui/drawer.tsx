@@ -40,11 +40,15 @@ export const DrawerContent = React.forwardRef<
         onInteractOutside?.(e);
       }}
       className={cn(
-        'ws-drawer-in fixed top-3 right-3 bottom-3 z-[1500] flex w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] text-[var(--text-primary)] shadow-[var(--shadow-lg)] focus:outline-none max-sm:top-2 max-sm:right-2 max-sm:bottom-2 max-sm:left-2 max-sm:w-auto',
+        'ws-drawer-in fixed top-3 right-3 bottom-3 z-[1500] flex w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] text-[var(--text-primary)] shadow-[var(--shadow-lg)] focus:outline-none max-[679px]:top-auto max-[679px]:right-0 max-[679px]:bottom-0 max-[679px]:left-0 max-[679px]:max-h-[88dvh] max-[679px]:w-full max-[679px]:rounded-t-[24px] max-[679px]:rounded-b-none max-[679px]:border-x-0 max-[679px]:border-b-0 max-[679px]:pb-[env(safe-area-inset-bottom,0px)] max-[679px]:animate-[ws-sheet-up_220ms_var(--ease-enter)_backwards]',
         className,
       )}
       {...props}
     >
+      <div
+        aria-hidden="true"
+        className="mx-auto mt-2 mb-0.5 h-1 w-9 shrink-0 rounded-full bg-[var(--border-strong)] min-[680px]:hidden"
+      />
       {children}
     </DialogPrimitive.Content>
   </DialogPrimitive.Portal>
