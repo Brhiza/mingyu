@@ -686,10 +686,10 @@ export function AgentChatPanel({
       >
         <div
           className={cn(
-            'mx-auto w-full max-w-[780px] border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] transition-colors focus-within:border-[var(--accent)]',
+            'mx-auto w-full max-w-[780px] border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] transition-all duration-150 focus-within:border-[var(--border-contrast)] focus-within:shadow-[0_12px_32px_var(--accent-soft)]',
             isHomeHero
-              ? 'rounded-[24px] px-4 pt-3.5 pb-2.5 shadow-[0_6px_24px_rgba(32,24,16,0.09)] min-[680px]:rounded-3xl min-[680px]:p-4 min-[680px]:shadow-[0_6px_26px_rgba(32,24,16,0.06)]'
-              : 'rounded-2xl min-[680px]:rounded-3xl p-2.5 min-[680px]:p-4 shadow-[0_6px_26px_rgba(32,24,16,0.06)]',
+              ? 'rounded-[24px] px-4 pt-3.5 pb-2.5 shadow-[0_8px_24px_rgba(28,25,23,0.08)] min-[680px]:rounded-3xl min-[680px]:p-4 min-[680px]:shadow-[0_10px_28px_rgba(28,25,23,0.06)]'
+              : 'rounded-2xl min-[680px]:rounded-3xl p-2.5 min-[680px]:p-4 shadow-[0_8px_24px_rgba(28,25,23,0.06)]',
           )}
         >
           <textarea

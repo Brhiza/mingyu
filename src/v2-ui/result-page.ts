@@ -279,7 +279,8 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   }
 
   let mobileAssistantOpen = false;
-  const isMobileViewport = () => typeof window !== 'undefined' && window.innerWidth <= 1023;
+  let desktopAssistantCollapsed = false;
+  const isMobileViewport = () => typeof window !== 'undefined' && window.innerWidth <= 679;
 
   function syncParentMainClass() {
     const mainEl = container.closest('.workspace-main');
@@ -1762,11 +1763,25 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     onBackToForm(currentCtx?.activeMethod ?? 'bazi');
   });
 
+  function createSplitToggleButton(): HTMLButtonElement {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'workspace-ui-button is-secondary is-small workspace-result-split-toggle-btn';
+    btn.addEventListener('click', () => {
+      desktopAssistantCollapsed = !desktopAssistantCollapsed;
+      syncLayoutAndMode();
+    });
+    return btn;
+  }
+
+  const chartSplitToggleBtn = createSplitToggleButton();
+
   const chartNavActions = document.createElement('div');
   chartNavActions.className = 'workspace-result-nav-actions';
   chartNavActions.append(
     personSummaryBadge,
     switchCaseBtn,
+    chartSplitToggleBtn,
     chartBackBtn,
   );
 
@@ -1822,6 +1837,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
 
   const divinationHeadActions = document.createElement('div');
   divinationHeadActions.className = 'divination-result-actions';
+  const divinationSplitToggleBtn = createSplitToggleButton();
   const divinationRestartBtn = document.createElement('button');
   divinationRestartBtn.type = 'button';
   divinationRestartBtn.className = 'workspace-ui-button is-secondary is-small';
@@ -1829,7 +1845,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   divinationRestartBtn.addEventListener('click', () => {
     onBackToForm(currentCtx?.activeMethod ?? 'liuyao');
   });
-  divinationHeadActions.append(divinationRestartBtn);
+  divinationHeadActions.append(divinationSplitToggleBtn, divinationRestartBtn);
   divinationPanelHead.append(divinationPanelTitle, divinationHeadActions);
 
   const divinationBoardBodySlot = document.createElement('div');
@@ -1917,16 +1933,35 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   // =========================================================================
   // 6. 布局、模式与共享组件挂载同步
   // =========================================================================
+  function syncSplitToggleButtons(visible: boolean, isAi: boolean) {
+    const label = desktopAssistantCollapsed ? (isAi ? '展开解读' : '展开侧栏') : '全宽盘面';
+    const ariaLabel = desktopAssistantCollapsed
+      ? isAi
+        ? '展开右侧 AI 解读栏'
+        : '展开右侧提示词栏'
+      : '收起侧栏以全宽查看盘面';
+    for (const btn of [chartSplitToggleBtn, divinationSplitToggleBtn]) {
+      btn.hidden = !visible;
+      btn.textContent = label;
+      btn.setAttribute('aria-pressed', String(!desktopAssistantCollapsed));
+      btn.setAttribute('aria-label', ariaLabel);
+      btn.classList.toggle('is-active', desktopAssistantCollapsed);
+    }
+  }
+
   function syncLayoutAndMode() {
     const isDivination = currentCtx?.mode === 'divination';
     const activeMethod = currentCtx?.activeMethod ?? 'bazi';
     const mobileMode = isMobileViewport();
-    const phoneMode = mobileMode && window.innerWidth <= 679;
+    const phoneMode = mobileMode;
     const isAi = isWebAiEnabled();
     const isMinglu = !isDivination && currentCtx?.activeMethod === 'minglu';
-    const isHecan = isPersonalHecanMode(activeMethod);
+    const isHecan = isPersonalHecanMode();
     const showAssistantOnlyMobile = mobileMode && mobileAssistantOpen && !isMinglu && !isHecan;
+    const showDesktopSplitToggle = !mobileMode && (isDivination || (!isMinglu && !isHecan));
+    const isDesktopCollapsed = showDesktopSplitToggle && desktopAssistantCollapsed;
     foldableAssistantBackBar.hidden = true;
+    syncSplitToggleButtons(showDesktopSplitToggle, isAi);
 
     syncContextExtractBar();
 
@@ -2003,6 +2038,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
         : 'result-tab-stage workspace-result-split';
       chartStage.classList.toggle('is-minglu-stage', Boolean(isMinglu));
       chartStage.classList.toggle('is-hecan-stage', Boolean(isHecan));
+      chartStage.classList.toggle('is-assistant-collapsed', isDesktopCollapsed);
 
       chartLeftPane.className = showAssistantOnlyMobile
         ? 'result-tab-pane workspace-result-chart-pane is-inactive'
@@ -2013,16 +2049,16 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       if (!chartRightPane.contains(foldableAssistantBackBar)) {
         chartRightPane.prepend(foldableAssistantBackBar);
       }
-      const rightInactiveOnMobile = isHecan
+      const rightInactive = isHecan
         ? false
         : mobileMode
           ? !showAssistantOnlyMobile || Boolean(isMinglu)
-          : false;
+          : isDesktopCollapsed;
       chartRightPane.className = `result-tab-pane workspace-result-assistant-pane ${
         isAi ? 'is-ai-mode' : 'is-prompt-mode'
-      } ${rightInactiveOnMobile ? 'is-inactive' : 'is-active'}`;
-      chartRightPane.hidden = Boolean(isMinglu);
-      chartRightPane.setAttribute('aria-hidden', String(Boolean(isMinglu) || rightInactiveOnMobile));
+      } ${rightInactive ? 'is-inactive' : 'is-active'}`;
+      chartRightPane.hidden = Boolean(isMinglu) || isDesktopCollapsed;
+      chartRightPane.setAttribute('aria-hidden', String(Boolean(isMinglu) || rightInactive));
     } else {
       // 占卜结果模式（严格对齐 V1 `DivinationResult.tsx`）
       chartShell.hidden = true;
@@ -2064,6 +2100,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       divinationStage.className = showAssistantOnlyMobile
         ? `divination-result-stage workspace-result-assistant-stage ${isAi ? 'is-ai-stage' : 'is-prompt-stage'}`
         : 'divination-result-stage';
+      divinationStage.classList.toggle('is-assistant-collapsed', isDesktopCollapsed);
       divinationWorkspace.className = 'divination-result-workspace is-split';
       divinationBoardPane.className = showAssistantOnlyMobile
         ? 'divination-result-board-pane is-inactive'
@@ -2071,10 +2108,11 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       divinationBoardPane.hidden = false;
       divinationBoardPane.setAttribute('aria-hidden', String(showAssistantOnlyMobile));
 
-      const divRightInactive = mobileMode ? !showAssistantOnlyMobile : false;
+      const divRightInactive = mobileMode ? !showAssistantOnlyMobile : isDesktopCollapsed;
       divinationAssistantPane.className = `divination-result-assistant-pane workspace-result-assistant-pane ${
         isAi ? 'is-ai-mode' : 'is-prompt-mode'
       }${divRightInactive ? ' is-inactive' : ''}`;
+      divinationAssistantPane.hidden = isDesktopCollapsed;
       divinationAssistantPane.setAttribute('aria-hidden', String(divRightInactive));
     }
 
@@ -2855,7 +2893,6 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       syncLayoutAndMode();
     });
     if (typeof window.matchMedia === 'function') {
-      const mql = window.matchMedia('(max-width: 1023px)');
       const phoneMql = window.matchMedia('(max-width: 679px)');
       const handleViewportChange = () => {
         syncLayoutAndMode();
@@ -2863,7 +2900,6 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
         const isHecan = isPersonalHecanMode();
         onMobileAssistantToggle?.(mobileAssistantOpen && isMobileViewport() && !isMinglu && !isHecan);
       };
-      mql.addEventListener('change', handleViewportChange);
       phoneMql.addEventListener('change', handleViewportChange);
     }
   }

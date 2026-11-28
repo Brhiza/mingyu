@@ -136,7 +136,7 @@ export function ChatPage({
           <Button
             variant="secondary"
             size="xs"
-            className="hidden lg:inline-flex"
+            className="hidden min-[760px]:inline-flex"
             onClick={() => setSidebarOpen((v) => !v)}
           >
             {sidebarOpen ? (
@@ -150,7 +150,7 @@ export function ChatPage({
           <Button
             variant="secondary"
             size="xs"
-            className="lg:hidden"
+            className="min-[760px]:hidden"
             onClick={() => setMobileSessionsOpen(true)}
           >
             <MessageSquare className="h-3.5 w-3.5" />
@@ -168,7 +168,7 @@ export function ChatPage({
         {sidebarOpen ? (
           <aside
             aria-label="历史对话列表"
-            className="hidden w-[268px] shrink-0 flex-col overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] shadow-[0_2px_12px_rgba(32,24,16,0.035)] lg:flex"
+            className="hidden w-[216px] lg:w-[268px] shrink-0 flex-col overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] shadow-[0_2px_12px_rgba(32,24,16,0.035)] min-[760px]:flex"
           >
             <div className="flex items-center justify-between border-b border-[var(--border-soft)] px-3.5 py-2.5">
               <strong className="text-xs font-extrabold text-[var(--text-strong)]">

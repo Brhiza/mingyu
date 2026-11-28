@@ -2163,6 +2163,34 @@
   }
 }
 @layer components.responsive {
+  @container (max-width: 520px) {
+    .bazi-pillars-table {
+      grid-template-columns: 36px repeat(var(--bazi-col-count, 4), minmax(0, 1fr));
+    }
+
+    .bazi-pillars-table.has-fortune-cols {
+      grid-template-columns: 36px repeat(var(--bazi-col-count, 4), minmax(50px, 1fr));
+      min-width: calc(36px + var(--bazi-col-count, 7) * 52px);
+    }
+
+    .bazi-pillars-table.has-fortune-cols .bazi-pillars-cell.is-label {
+      position: sticky;
+      left: 0;
+      z-index: 2;
+      box-shadow: 1px 0 0 var(--border-soft);
+    }
+
+    .bazi-pillars-cell {
+      padding: 5px 3px;
+      font-size: 0.74rem;
+    }
+
+    .bazi-ganzhi-symbol {
+      font-size: 1.38rem;
+      padding: 1px 3px;
+    }
+  }
+
   @media (max-width: 899px) {
     .bazi-pillars-table {
       grid-template-columns: 38px repeat(var(--bazi-col-count, 4), minmax(0, 1fr));

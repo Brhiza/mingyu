@@ -59,11 +59,24 @@
     font-weight: 700;
     cursor: pointer;
     white-space: nowrap;
-    transition: all 150ms ease;
+    transition:
+      background-color var(--motion-fast) var(--ease-standard),
+      color var(--motion-fast) var(--ease-standard),
+      box-shadow var(--motion-fast) var(--ease-standard),
+      transform var(--motion-fast) var(--ease-standard);
   }
 
   .v2-chart-module-pill:hover {
     color: var(--text-strong);
+  }
+
+  .v2-chart-module-pill:active {
+    transform: scale(0.975);
+  }
+
+  .v2-chart-module-pill:focus-visible {
+    outline: 2px solid var(--accent-strong);
+    outline-offset: 2px;
   }
 
   .v2-chart-module-pill.is-active {
@@ -1793,6 +1806,52 @@
 }
 
 @layer components.responsive {
+  @media (min-width: 680px) and (max-width: 899px) {
+    .workspace-prompt-delivery {
+      padding: 12px;
+      gap: 9px;
+      border-radius: 14px;
+    }
+
+    .workspace-prompt-card-copy h3 {
+      font-size: 14px;
+    }
+
+    .workspace-prompt-card-copy p {
+      display: none;
+    }
+
+    .workspace-prompt-delivery-button.is-hero-copy {
+      min-height: 40px;
+      font-size: 13.5px;
+      border-radius: 10px;
+    }
+
+    .workspace-external-share-bar {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .workspace-external-share-bar > .workspace-ui-button {
+      min-height: 32px;
+      font-size: 12px;
+    }
+
+    .workspace-ai-layout .panel-ai-chat {
+      padding: 12px;
+      border-radius: 14px;
+    }
+
+    .workspace-prompt-question-input textarea.workspace-ui-control {
+      height: 76px;
+      min-height: 60px;
+    }
+
+    .workspace-prompt-quick-focus {
+      padding: 8px 10px;
+    }
+  }
+
   @media (min-width: 680px) and (max-width: 1023px) {
     .minglu-toc-bar {
       display: flex;

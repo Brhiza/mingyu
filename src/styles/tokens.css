@@ -109,11 +109,11 @@
   --ring: var(--accent);
   --ws-canvas: 1120px;
 
-  /* 阴影与圆角尺度（克制、温润、无浮夸光晕） */
-  --shadow-lg: 0 20px 52px rgba(28, 25, 23, 0.07);
-  --shadow-md: 0 12px 28px rgba(28, 25, 23, 0.05);
-  --shadow-card: 0 6px 22px rgba(28, 25, 23, 0.04);
-  --shadow-sm: 0 1px 2px rgba(28, 25, 23, 0.07);
+  /* 阴影与圆角尺度（克制、温润、纸墨分层清晰） */
+  --shadow-lg: 0 20px 52px rgba(28, 25, 23, 0.08);
+  --shadow-md: 0 10px 26px rgba(28, 25, 23, 0.065), 0 1px 3px rgba(28, 25, 23, 0.04);
+  --shadow-card: 0 4px 18px rgba(28, 25, 23, 0.045), 0 1px 2px rgba(28, 25, 23, 0.035);
+  --shadow-sm: 0 1px 3px rgba(28, 25, 23, 0.07);
   --backdrop-scrim: rgba(24, 21, 18, 0.46);
   --radius-page-card: 12px;
   --radius-control: 8px;

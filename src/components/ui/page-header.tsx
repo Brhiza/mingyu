@@ -117,10 +117,10 @@ export function SubPillBar<T extends string = string>({
       role="tablist"
       aria-label={ariaLabel}
       className={cn(
-        'ws-sub-pills flex w-full min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:flex-wrap md:overflow-visible md:pb-0',
+        'ws-sub-pills flex w-full min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:flex-wrap lg:overflow-visible lg:pb-0',
         isSecondary
           ? 'mt-0 mb-3 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] p-1 w-fit max-w-full'
-          : '-mt-1 mb-3 md:mb-3.5',
+          : '-mt-1 mb-3 lg:mb-3.5',
         className,
       )}
     >
@@ -134,7 +134,7 @@ export function SubPillBar<T extends string = string>({
             aria-selected={active}
             onClick={() => onValueChange(item.id)}
             className={cn(
-              'workspace-tier2-method-pill whitespace-nowrap cursor-pointer transition-colors duration-150',
+              'workspace-tier2-method-pill whitespace-nowrap cursor-pointer transition-all duration-150 active:scale-[0.97]',
               isSecondary
                 ? cn(
                     'h-7 px-3 rounded-lg border-0 font-sans text-[12px]',
@@ -143,7 +143,7 @@ export function SubPillBar<T extends string = string>({
                       : 'bg-transparent text-[var(--text-muted)] font-semibold hover:text-[var(--text-strong)]',
                   )
                 : cn(
-                    'h-8 px-3.5 rounded-full border font-sans text-[12.5px]',
+                    'h-8 px-3 rounded-full border font-sans text-[12.5px]',
                     active
                       ? 'is-active border-[var(--accent-strong)] bg-[var(--state-selected-surface-strong)] text-[var(--state-selected-text)] font-extrabold'
                       : 'border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] text-[var(--text-secondary)] font-semibold hover:border-[var(--border-contrast)] hover:text-[var(--text-strong)]',

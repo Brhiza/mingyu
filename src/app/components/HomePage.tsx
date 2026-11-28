@@ -150,14 +150,14 @@ export function HomePage({
         'workspace-home-page mx-auto w-full max-w-[var(--ws-canvas,1120px)] min-w-0 py-0.5 min-[680px]:py-0 min-[680px]:pb-0',
         hasChatMessages
           ? 'pb-40 min-[680px]:flex min-[680px]:min-h-0 min-[680px]:flex-1 min-[680px]:flex-col min-[680px]:py-0 min-[680px]:pb-0'
-          : 'pb-0',
+          : 'min-h-[calc(100dvh-110px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] flex flex-col justify-center min-[680px]:min-h-[calc(100dvh-116px)] min-[680px]:justify-center',
       )}
     >
       <div
         className={cn(
-          'mx-auto grid w-full min-w-0 max-w-[var(--ws-canvas,1120px)] grid-cols-1 gap-3 min-[680px]:gap-4',
+          'mx-auto grid w-full min-w-0 max-w-[var(--ws-canvas,1120px)] grid-cols-1 gap-3.5 min-[680px]:gap-5',
           hasChatMessages && 'min-[680px]:flex min-[680px]:min-h-0 min-[680px]:flex-1 min-[680px]:flex-col',
-          !hasChatMessages && 'pt-3 pb-[184px] min-[680px]:pt-0 min-[680px]:pb-0',
+          !hasChatMessages && 'pb-[156px] min-[680px]:pt-0 min-[680px]:pb-6',
         )}
       >
         {/* 1. 智能路由主输入框（保持首屏第一主角，支持 AI 多轮或端侧直达排盘） */}
@@ -169,9 +169,9 @@ export function HomePage({
           />
         ) : null}
 
-        {/* 2. 桌面端：今日运势轻通栏 + 4 张核心场景大卡（去杂货铺留白重做） */}
+        {/* 2. 桌面与折叠屏：今日运势轻通栏 + 4 张核心场景大卡 */}
         {!hasChatMessages ? (
-          <div className="hidden min-w-0 grid-cols-1 gap-3 min-[680px]:grid" data-testid="desktop-home-core">
+          <div className="hidden min-w-0 grid-cols-1 gap-3.5 min-[680px]:grid" data-testid="desktop-home-core">
             <HomeFortuneBar
               variant="desktop"
               homeFortune={homeFortune}
@@ -179,22 +179,22 @@ export function HomePage({
               onClick={() => onOpenCustomShortcutTarget('fortune')}
             />
 
-            <div className="grid grid-cols-2 gap-2.5 min-[960px]:grid-cols-4" aria-label="核心工作台入口">
+            <div className="grid grid-cols-2 gap-3 min-[960px]:grid-cols-4" aria-label="核心工作台入口">
               <button
                 type="button"
                 onClick={() => onOpenChartInput('single')}
-                className="group flex min-h-[56px] items-center justify-between gap-2 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-4 py-3 text-left transition-all cursor-pointer hover:border-[var(--accent)] hover:bg-[var(--state-selected-surface)]"
+                className="group flex min-h-[62px] items-center justify-between gap-2.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-4 py-3 text-left shadow-[var(--shadow-card)] transition-all duration-150 cursor-pointer hover:-translate-y-0.5 hover:border-[var(--border-contrast)] hover:bg-[var(--state-selected-surface)] hover:shadow-[var(--shadow-md)] active:translate-y-0 active:scale-[0.985]"
               >
-                <span className="flex min-w-0 items-center gap-2.5">
-                  <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-strong)]">
+                <span className="flex min-w-0 items-center gap-3">
+                  <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-[color-mix(in_srgb,var(--accent)_18%,transparent)] bg-[var(--accent-soft)] text-[var(--accent-strong)] transition-colors group-hover:bg-[var(--accent-strong)] group-hover:text-[var(--accent-contrast)]">
                     <User className="h-4 w-4" aria-hidden="true" />
                   </span>
-                  <strong className="truncate text-[13.5px] font-extrabold text-[var(--text-strong)] group-hover:text-[var(--accent-strong)]">
+                  <strong className="truncate text-[14px] font-extrabold text-[var(--text-strong)] group-hover:text-[var(--accent-strong)]">
                     单人排盘
                   </strong>
                 </span>
                 <ChevronRight
-                  className="h-4 w-4 shrink-0 text-[var(--text-muted)] opacity-60 transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--accent-strong)] group-hover:opacity-100"
+                  className="h-4 w-4 shrink-0 text-[var(--text-muted)] opacity-60 transition-all group-hover:translate-x-0.5 group-hover:text-[var(--accent-strong)] group-hover:opacity-100"
                   aria-hidden="true"
                 />
               </button>
@@ -202,18 +202,18 @@ export function HomePage({
               <button
                 type="button"
                 onClick={() => onOpenChartInput('compat')}
-                className="group flex min-h-[56px] items-center justify-between gap-2 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-4 py-3 text-left transition-all cursor-pointer hover:border-[var(--accent)] hover:bg-[var(--state-selected-surface)]"
+                className="group flex min-h-[62px] items-center justify-between gap-2.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-4 py-3 text-left shadow-[var(--shadow-card)] transition-all duration-150 cursor-pointer hover:-translate-y-0.5 hover:border-[var(--border-contrast)] hover:bg-[var(--state-selected-surface)] hover:shadow-[var(--shadow-md)] active:translate-y-0 active:scale-[0.985]"
               >
-                <span className="flex min-w-0 items-center gap-2.5">
-                  <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-soft)] text-[var(--accent-strong)]">
+                <span className="flex min-w-0 items-center gap-3">
+                  <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-[color-mix(in_srgb,var(--accent)_14%,transparent)] bg-[var(--surface-soft)] text-[var(--accent-strong)] transition-colors group-hover:bg-[var(--accent-strong)] group-hover:text-[var(--accent-contrast)]">
                     <Users className="h-4 w-4" aria-hidden="true" />
                   </span>
-                  <strong className="truncate text-[13.5px] font-extrabold text-[var(--text-strong)] group-hover:text-[var(--accent-strong)]">
+                  <strong className="truncate text-[14px] font-extrabold text-[var(--text-strong)] group-hover:text-[var(--accent-strong)]">
                     双人合盘
                   </strong>
                 </span>
                 <ChevronRight
-                  className="h-4 w-4 shrink-0 text-[var(--text-muted)] opacity-60 transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--accent-strong)] group-hover:opacity-100"
+                  className="h-4 w-4 shrink-0 text-[var(--text-muted)] opacity-60 transition-all group-hover:translate-x-0.5 group-hover:text-[var(--accent-strong)] group-hover:opacity-100"
                   aria-hidden="true"
                 />
               </button>
@@ -221,18 +221,18 @@ export function HomePage({
               <button
                 type="button"
                 onClick={() => onOpenCustomShortcutTarget('liuyao')}
-                className="group flex min-h-[56px] items-center justify-between gap-2 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-4 py-3 text-left transition-all cursor-pointer hover:border-[var(--accent)] hover:bg-[var(--state-selected-surface)]"
+                className="group flex min-h-[62px] items-center justify-between gap-2.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-4 py-3 text-left shadow-[var(--shadow-card)] transition-all duration-150 cursor-pointer hover:-translate-y-0.5 hover:border-[var(--border-contrast)] hover:bg-[var(--state-selected-surface)] hover:shadow-[var(--shadow-md)] active:translate-y-0 active:scale-[0.985]"
               >
-                <span className="flex min-w-0 items-center gap-2.5">
-                  <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-soft)] text-[var(--accent-strong)]">
+                <span className="flex min-w-0 items-center gap-3">
+                  <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-[color-mix(in_srgb,var(--accent)_14%,transparent)] bg-[var(--surface-soft)] text-[var(--accent-strong)] transition-colors group-hover:bg-[var(--accent-strong)] group-hover:text-[var(--accent-contrast)]">
                     <Dices className="h-4 w-4" aria-hidden="true" />
                   </span>
-                  <strong className="truncate text-[13.5px] font-extrabold text-[var(--text-strong)] group-hover:text-[var(--accent-strong)]">
+                  <strong className="truncate text-[14px] font-extrabold text-[var(--text-strong)] group-hover:text-[var(--accent-strong)]">
                     占卜起卦
                   </strong>
                 </span>
                 <ChevronRight
-                  className="h-4 w-4 shrink-0 text-[var(--text-muted)] opacity-60 transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--accent-strong)] group-hover:opacity-100"
+                  className="h-4 w-4 shrink-0 text-[var(--text-muted)] opacity-60 transition-all group-hover:translate-x-0.5 group-hover:text-[var(--accent-strong)] group-hover:opacity-100"
                   aria-hidden="true"
                 />
               </button>
@@ -240,18 +240,18 @@ export function HomePage({
               <button
                 type="button"
                 onClick={() => onOpenCustomShortcutTarget('tools')}
-                className="group flex min-h-[56px] items-center justify-between gap-2 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-4 py-3 text-left transition-all cursor-pointer hover:border-[var(--accent)] hover:bg-[var(--state-selected-surface)]"
+                className="group flex min-h-[62px] items-center justify-between gap-2.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-4 py-3 text-left shadow-[var(--shadow-card)] transition-all duration-150 cursor-pointer hover:-translate-y-0.5 hover:border-[var(--border-contrast)] hover:bg-[var(--state-selected-surface)] hover:shadow-[var(--shadow-md)] active:translate-y-0 active:scale-[0.985]"
               >
-                <span className="flex min-w-0 items-center gap-2.5">
-                  <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-soft)] text-[var(--accent-strong)]">
+                <span className="flex min-w-0 items-center gap-3">
+                  <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-[color-mix(in_srgb,var(--accent)_14%,transparent)] bg-[var(--surface-soft)] text-[var(--accent-strong)] transition-colors group-hover:bg-[var(--accent-strong)] group-hover:text-[var(--accent-contrast)]">
                     <LayoutGrid className="h-4 w-4" aria-hidden="true" />
                   </span>
-                  <strong className="truncate text-[13.5px] font-extrabold text-[var(--text-strong)] group-hover:text-[var(--accent-strong)]">
+                  <strong className="truncate text-[14px] font-extrabold text-[var(--text-strong)] group-hover:text-[var(--accent-strong)]">
                     工具箱
                   </strong>
                 </span>
                 <ChevronRight
-                  className="h-4 w-4 shrink-0 text-[var(--text-muted)] opacity-60 transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--accent-strong)] group-hover:opacity-100"
+                  className="h-4 w-4 shrink-0 text-[var(--text-muted)] opacity-60 transition-all group-hover:translate-x-0.5 group-hover:text-[var(--accent-strong)] group-hover:opacity-100"
                   aria-hidden="true"
                 />
               </button>
@@ -262,14 +262,14 @@ export function HomePage({
         {/* 3. 移动端：3 枚与底栏零重复的高频入口 */}
         {!hasChatMessages ? (
           <div
-            className="flex flex-col items-center px-2 min-[680px]:hidden"
+            className="flex flex-col items-center px-1 min-[680px]:hidden"
             data-testid="mobile-home-shortcuts"
           >
             <div className="grid w-full max-w-[360px] grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => onOpenChartInput('compat')}
-                className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2 text-[12.5px] font-bold text-[var(--text-strong)] shadow-xs cursor-pointer transition-transform active:scale-[0.98]"
+                className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2 text-[12.5px] font-bold text-[var(--text-strong)] shadow-[var(--shadow-sm)] cursor-pointer transition-all active:scale-[0.97]"
               >
                 <Users className="h-3.5 w-3.5 shrink-0 text-[var(--accent-strong)]" aria-hidden="true" />
                 <span className="truncate">双人合盘</span>
@@ -277,7 +277,7 @@ export function HomePage({
               <button
                 type="button"
                 onClick={onOpenCasesDrawer}
-                className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2 text-[12.5px] font-bold text-[var(--text-strong)] shadow-xs cursor-pointer transition-transform active:scale-[0.98]"
+                className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2 text-[12.5px] font-bold text-[var(--text-strong)] shadow-[var(--shadow-sm)] cursor-pointer transition-all active:scale-[0.97]"
               >
                 <FolderOpen
                   className="h-3.5 w-3.5 shrink-0 text-[var(--accent-strong)]"
@@ -288,7 +288,7 @@ export function HomePage({
               <button
                 type="button"
                 onClick={() => onOpenCustomShortcutTarget('tools')}
-                className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2 text-[12.5px] font-bold text-[var(--text-strong)] shadow-xs cursor-pointer transition-transform active:scale-[0.98]"
+                className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2 text-[12.5px] font-bold text-[var(--text-strong)] shadow-[var(--shadow-sm)] cursor-pointer transition-all active:scale-[0.97]"
               >
                 <LayoutGrid
                   className="h-3.5 w-3.5 shrink-0 text-[var(--accent-strong)]"

@@ -187,7 +187,7 @@ export function ChartInputView({
             />
           </React.Suspense>
 
-          <section className="workspace-ui-form-surface workspace-chart-actions-surface">
+          <div className="workspace-chart-actions-surface">
             {isCompatibilityMode ? (
               <div className="mb-3 flex flex-wrap items-center gap-2">
                 <span className="text-xs font-medium text-[var(--text-secondary)]">
@@ -228,7 +228,7 @@ export function ChartInputView({
                 </div>
               )}
             </div>
-          </section>
+          </div>
         </>
       )}
     </div>

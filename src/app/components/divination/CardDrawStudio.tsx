@@ -261,12 +261,23 @@ function CardArtFrame({
   imgClassName: string;
   reversed?: boolean;
 }) {
+  const imgRef = React.useRef<HTMLImageElement | null>(null);
   const [loaded, setLoaded] = React.useState(false);
   const [failed, setFailed] = React.useState(false);
 
-  React.useEffect(() => {
-    setLoaded(false);
+  React.useLayoutEffect(() => {
     setFailed(false);
+    const el = imgRef.current;
+    if (el && el.complete) {
+      if (el.naturalWidth > 0) {
+        setLoaded(true);
+      } else {
+        setLoaded(false);
+        setFailed(true);
+      }
+      return;
+    }
+    setLoaded(false);
   }, [src]);
 
   return (
@@ -280,17 +291,21 @@ function CardArtFrame({
         overflow: 'hidden',
         borderRadius: '11px',
         background: 'var(--surface-soft)',
-        border: '1px solid var(--border-soft)',
+        border: '1px solid var(--border-contrast)',
       }}
     >
       {!loaded || failed ? (
-        <div className="flex h-full w-full flex-col items-center justify-center gap-1 p-2 text-center text-xs text-[var(--text-strong)]">
-          <strong>{title}</strong>
-          {subtitle ? <span className="text-[10px] text-[var(--text-muted)]">{subtitle}</span> : null}
+        <div
+          className="flex h-full w-full flex-col items-center justify-center gap-1 rounded-[11px] bg-gradient-to-b from-[var(--accent-surface)] to-[var(--surface-base)] p-2 text-center text-xs text-[var(--text-strong)]"
+          style={reversed ? { transform: 'rotate(180deg)' } : undefined}
+        >
+          <strong className="leading-snug">{title}</strong>
+          {subtitle ? <span className="text-[10px] font-semibold text-[var(--accent-strong)]">{subtitle}</span> : null}
         </div>
       ) : null}
       {!failed ? (
         <img
+          ref={imgRef}
           className={imgClassName}
           src={src}
           alt={alt}

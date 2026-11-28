@@ -2957,8 +2957,8 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px 14px;
-  padding: 10px 14px;
+  gap: 8px 12px;
+  padding: 9px 12px;
   border-radius: 13px;
   border: 1px solid var(--border-soft);
   background: var(--surface-elevated);
@@ -2969,7 +2969,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 10px;
+  gap: 6px 8px;
   min-width: 0;
   flex: 1 1 auto;
 }
@@ -2986,6 +2986,20 @@
   align-items: center;
   flex-shrink: 0;
   margin-left: auto;
+}
+
+@media (min-width: 680px) and (max-width: 1023px) {
+  .live-chart-toolbar {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  .live-chart-submit-btn {
+    min-height: 34px;
+    padding: 0 13px;
+    font-size: 12.5px;
+  }
 }
 
 .live-chart-submit-btn {
@@ -3383,6 +3397,7 @@
   align-items: center;
   gap: 5px;
   min-width: 0;
+  perspective: 900px;
 }
 
 .card-studio-slot-pos {
@@ -4498,6 +4513,10 @@
   .ritual-sanctuary-head {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .workspace-divination-page .ritual-sanctuary-head .ritual-brand-text {
+    display: none;
   }
 
   .ritual-brand-text {

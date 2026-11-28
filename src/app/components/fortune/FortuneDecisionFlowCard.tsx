@@ -23,11 +23,11 @@ export function FortuneDecisionFlowCard({
       data-testid="fortune-decision-flow"
       className={cn(
         'grid gap-4 bg-[var(--surface-base)] p-3 sm:p-5',
-        mobileSection === 'almanac' && 'hidden lg:grid',
+        mobileSection === 'almanac' && 'hidden min-[680px]:grid',
       )}
     >
       {/* 先做什么 */}
-      <div className={cn('grid gap-2.5', mobileSection !== 'overview' && 'hidden lg:grid')}>
+      <div className={cn('grid gap-2.5', mobileSection !== 'overview' && 'hidden min-[680px]:grid')}>
         <div className="flex items-center justify-between gap-2">
           <h2 className="m-0 text-[15px] font-black text-[var(--text-strong)]">
             {decisionFlow.actionTitle}
@@ -47,7 +47,7 @@ export function FortuneDecisionFlowCard({
             return (
               <div
                 key={item.key}
-                className="flex items-start gap-2.5 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] p-3"
+                className="flex items-start gap-2.5 rounded-xl bg-[var(--surface-soft)]/70 p-3"
               >
                 <span
                   className={cn(
@@ -73,7 +73,7 @@ export function FortuneDecisionFlowCard({
 
       {/* 关键窗口 */}
       {decisionFlow.keyWindows.length > 0 ? (
-        <div className={cn('grid gap-2 border-t border-[var(--border-soft)] pt-3.5', mobileSection !== 'overview' && 'hidden lg:grid')}>
+        <div className={cn('grid gap-2 border-t border-[var(--border-soft)] pt-3.5', mobileSection !== 'overview' && 'hidden min-[680px]:grid')}>
           <h3 className="m-0 text-[13.5px] font-extrabold text-[var(--text-strong)]">
             {decisionFlow.windowsTitle}
           </h3>
@@ -107,7 +107,7 @@ export function FortuneDecisionFlowCard({
 
       {/* 未来 7 天 / 分周 / 四季节奏 */}
       {decisionFlow.rhythmCards.length > 0 ? (
-        <div className={cn('grid gap-2 lg:border-t lg:border-[var(--border-soft)] lg:pt-3.5', mobileSection !== 'timeline' && 'hidden lg:grid')}>
+        <div className={cn('grid gap-2 min-[680px]:border-t min-[680px]:border-[var(--border-soft)] min-[680px]:pt-3.5', mobileSection !== 'timeline' && 'hidden min-[680px]:grid')}>
           <div className="flex items-center justify-between gap-2">
             <h3 className="m-0 text-[13.5px] font-extrabold text-[var(--text-strong)]">
               {decisionFlow.rhythmTitle}
@@ -171,7 +171,7 @@ export function FortuneDecisionFlowCard({
       ) : null}
 
       {/* 判断依据（白话双栏） */}
-      <div className={cn('grid grid-cols-1 gap-3 md:grid-cols-2 lg:border-t lg:border-[var(--border-soft)] lg:pt-3.5', mobileSection !== 'dimensions' && 'hidden lg:grid')}>
+      <div className={cn('grid grid-cols-1 gap-3 md:grid-cols-2 min-[680px]:border-t min-[680px]:border-[var(--border-soft)] min-[680px]:pt-3.5', mobileSection !== 'dimensions' && 'hidden min-[680px]:grid')}>
         <div className="grid content-start gap-1.5">
           <span className="text-[12px] font-extrabold text-[var(--success-text)]">
             支持力量

@@ -717,17 +717,6 @@ export function FortunePage({
         ]}
         tabsAriaLabel="运势周期切换"
         onTabChange={setScope}
-        rightSlot={
-          <Button
-            variant="secondary"
-            size="sm"
-            className="ws-desktop-only-action hidden min-[680px]:inline-flex"
-            onClick={onBackHome}
-          >
-            <ChevronLeft className="h-3.5 w-3.5" />
-            <span>返回首页</span>
-          </Button>
-        }
       />
 
       {calcError ? (
@@ -759,36 +748,54 @@ export function FortunePage({
                 </Button>
 
                 {scope === 'daily' ? (
-                  <input
-                    type="date"
-                    aria-label="选择日运日期"
-                    value={dateInputVal}
-                    min="1900-01-01"
-                    max="2100-12-31"
-                    onChange={(e) => {
-                      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e.target.value);
-                      if (!m) return;
-                      setTargetYear(Number(m[1]));
-                      setTargetMonth(Number(m[2]));
-                      setTargetDay(Number(m[3]));
-                    }}
-                    className="h-8 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2.5 text-xs font-semibold text-[var(--text-strong)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-soft)]"
-                  />
+                  <label className="relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2.5 text-xs font-semibold text-[var(--text-strong)] transition-colors hover:border-[var(--border-contrast)] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
+                    <Calendar className="h-3.5 w-3.5 shrink-0 text-[var(--accent-strong)]" aria-hidden="true" />
+                    <span className="tabular-nums whitespace-nowrap">
+                      {`${targetYear}年${pad2(targetMonth)}月${pad2(targetDay)}日`}
+                    </span>
+                    <input
+                      type="date"
+                      aria-label="选择日运日期"
+                      value={dateInputVal}
+                      min="1900-01-01"
+                      max="2100-12-31"
+                      onClick={(e) => {
+                        (e.currentTarget as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
+                      }}
+                      onChange={(e) => {
+                        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e.target.value);
+                        if (!m) return;
+                        setTargetYear(Number(m[1]));
+                        setTargetMonth(Number(m[2]));
+                        setTargetDay(Number(m[3]));
+                      }}
+                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                    />
+                  </label>
                 ) : scope === 'monthly' ? (
-                  <input
-                    type="month"
-                    aria-label="选择月运月份"
-                    value={monthInputVal}
-                    min="1900-01"
-                    max="2100-12"
-                    onChange={(e) => {
-                      const m = /^(\d{4})-(\d{2})$/.exec(e.target.value);
-                      if (!m) return;
-                      setTargetYear(Number(m[1]));
-                      setTargetMonth(Number(m[2]));
-                    }}
-                    className="h-8 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2.5 text-xs font-semibold text-[var(--text-strong)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-soft)]"
-                  />
+                  <label className="relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2.5 text-xs font-semibold text-[var(--text-strong)] transition-colors hover:border-[var(--border-contrast)] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
+                    <Calendar className="h-3.5 w-3.5 shrink-0 text-[var(--accent-strong)]" aria-hidden="true" />
+                    <span className="tabular-nums whitespace-nowrap">
+                      {`${targetYear}年${pad2(targetMonth)}月`}
+                    </span>
+                    <input
+                      type="month"
+                      aria-label="选择月运月份"
+                      value={monthInputVal}
+                      min="1900-01"
+                      max="2100-12"
+                      onClick={(e) => {
+                        (e.currentTarget as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
+                      }}
+                      onChange={(e) => {
+                        const m = /^(\d{4})-(\d{2})$/.exec(e.target.value);
+                        if (!m) return;
+                        setTargetYear(Number(m[1]));
+                        setTargetMonth(Number(m[2]));
+                      }}
+                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                    />
+                  </label>
                 ) : (
                   <Select
                     aria-label="选择年运年份"
@@ -814,7 +821,6 @@ export function FortunePage({
                 </Button>
 
                 <Button variant="ghost" size="xs" onClick={jumpToToday}>
-                  <Calendar className="h-3.5 w-3.5" />
                   <span>{scope === 'daily' ? '今天' : scope === 'monthly' ? '本月' : '今年'}</span>
                 </Button>
 
@@ -861,8 +867,8 @@ export function FortunePage({
 
             {fortuneData && ov && cal ? (
               <>
-                {/* 手机与折叠屏首屏精简判决卡片 */}
-                <div className="grid gap-2.5 px-3 py-3 lg:hidden" data-testid="fortune-mobile-hero">
+                {/* 仅纯手机端首屏精简判决卡片 (<= 679px) */}
+                <div className="grid gap-2.5 px-3 py-3 min-[680px]:hidden" data-testid="fortune-mobile-hero">
                   <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
                     <span className="font-bold text-[var(--accent-deep)]">
                       {scope === 'daily'
@@ -932,16 +938,16 @@ export function FortunePage({
                   </div>
                 </div>
 
-                {/* 桌面宽屏完整黄历三栏主视觉 (>=1024px) */}
-                <div className="hidden divide-x divide-[var(--border-soft)] lg:grid lg:grid-cols-12">
+                {/* 折叠屏与桌面端完整黄历三栏主视觉 (>=680px) */}
+                <div className="hidden divide-x divide-[var(--border-soft)] min-[680px]:grid min-[680px]:grid-cols-12">
                   {/* 左栏：岁时干支与纳音 */}
-                  <div className="flex flex-col justify-center gap-2.5 p-5 lg:col-span-4">
+                  <div className="flex flex-col justify-center gap-2 p-3.5 lg:col-span-4 min-[680px]:col-span-4 lg:gap-2.5 lg:p-5">
                     {renderGanzhiBlock()}
                   </div>
 
                   {/* 中栏：老黄历大号核心历日 + 朱砂评分方印 + 断语 */}
-                  <div className="flex flex-col items-center justify-center gap-2.5 px-5 py-5 text-center lg:col-span-4">
-                    <span className="text-[12px] font-bold tracking-[0.12em] text-[var(--text-secondary)]">
+                  <div className="flex flex-col items-center justify-center gap-2 px-3 py-3.5 text-center min-[680px]:col-span-4 lg:gap-2.5 lg:px-5 lg:py-5">
+                    <span className="text-[11.5px] lg:text-[12px] font-bold tracking-[0.1em] text-[var(--text-secondary)]">
                       {scope === 'daily'
                         ? `${cal.year}年${pad2(cal.month)}月 · ${cal.weekday}`
                         : scope === 'monthly'
@@ -949,8 +955,8 @@ export function FortunePage({
                           : `${cal.ganzhi.year}岁次 · 流年黄历`}
                     </span>
 
-                    <div className="flex items-center justify-center gap-3.5">
-                      <div className="text-[78px] font-black leading-none tracking-tight text-[var(--accent-strong)]">
+                    <div className="flex items-center justify-center gap-2.5 lg:gap-3.5">
+                      <div className="text-[54px] lg:text-[78px] font-black leading-none tracking-tight text-[var(--accent-strong)]">
                         {scope === 'daily'
                           ? cal.day
                           : scope === 'monthly'
@@ -959,20 +965,20 @@ export function FortunePage({
                       </div>
 
                       {/* 评分方印 */}
-                      <div className="flex shrink-0 flex-col items-center justify-center rounded-xl border-2 border-[var(--accent-strong)] bg-[var(--accent-surface)] px-3 py-1.5 text-center">
-                        <span className="text-[9.5px] font-bold tracking-widest text-[var(--accent-deep)]">
+                      <div className="flex shrink-0 flex-col items-center justify-center rounded-xl border-2 border-[var(--accent-strong)] bg-[var(--accent-surface)] px-2.5 py-1 lg:px-3 lg:py-1.5 text-center">
+                        <span className="text-[9px] lg:text-[9.5px] font-bold tracking-widest text-[var(--accent-deep)]">
                           运势分
                         </span>
-                        <strong className="font-mono text-[22px] font-black leading-tight text-[var(--accent-strong)]">
+                        <strong className="font-mono text-[19px] lg:text-[22px] font-black leading-tight text-[var(--accent-strong)]">
                           {ov.overallScore}
                         </strong>
-                        <span className="text-[11px] font-bold tracking-wider text-[var(--accent-deep)]">
+                        <span className="text-[10.5px] lg:text-[11px] font-bold tracking-wider text-[var(--accent-deep)]">
                           {ov.overallTier}
                         </span>
                       </div>
                     </div>
 
-                    <p className="m-0 max-w-[320px] text-[13.5px] font-bold leading-relaxed text-[var(--text-strong)]">
+                    <p className="m-0 max-w-[320px] text-[12.5px] lg:text-[13.5px] font-bold leading-relaxed text-[var(--text-strong)]">
                       {ov.headline}
                     </p>
 
@@ -986,13 +992,13 @@ export function FortunePage({
                   </div>
 
                   {/* 右栏：建除值神 / 节气分布表 */}
-                  <div className="flex flex-col justify-center gap-2 p-5 lg:col-span-4">
+                  <div className="flex flex-col justify-center gap-2 p-3.5 min-[680px]:col-span-4 lg:p-5">
                     {renderStarOfficerBlock()}
                   </div>
                 </div>
 
-                {/* 桌面宽屏完整「宜 / 忌」+ 诸神方位底栏 */}
-                <div className="hidden lg:block">
+                {/* 折叠屏与桌面端完整「宜 / 忌」+ 诸神方位底栏 */}
+                <div className="hidden min-[680px]:block">
                   {renderSuitableCaution()}
                   {renderDirectionsBar()}
                 </div>
@@ -1000,13 +1006,13 @@ export function FortunePage({
             ) : null}
           </section>
 
-          {/* 手机与折叠屏 4 分区切换栏：首屏精简，按需直达 */}
+          {/* 手机端 4 分区切换栏：仅 <= 679px */}
           {fortuneData && ov && cal ? (
             <div
               role="tablist"
               aria-label="运势详情切换"
               data-testid="fortune-mobile-tabs"
-              className="grid grid-cols-4 gap-1 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] p-1 lg:hidden"
+              className="grid grid-cols-4 gap-1 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] p-1 min-[680px]:hidden"
             >
               {mobileTabs.map((tab) => {
                 const active = mobileSection === tab.id;
@@ -1031,11 +1037,11 @@ export function FortunePage({
             </div>
           ) : null}
 
-          {/* 手机与折叠屏专属「黄历详查」分页 */}
+          {/* 手机端专属「黄历详查」分页 */}
           {fortuneData && ov && cal && mobileSection === 'almanac' ? (
             <Card
               data-testid="fortune-mobile-almanac"
-              className="grid gap-3 bg-[var(--surface-base)] p-3 lg:hidden"
+              className="grid gap-3 bg-[var(--surface-base)] p-3 min-[680px]:hidden"
             >
               <div className="grid gap-2.5">{renderGanzhiBlock()}</div>
               {renderStarOfficerBlock()}
@@ -1094,7 +1100,7 @@ export function FortunePage({
       )}
 
       {/* 4. 每日一卦轻指引 */}
-      <div className={cn(mobileSection !== 'overview' && 'hidden lg:block')}>
+      <div className={cn(mobileSection !== 'overview' && 'hidden min-[680px]:block')}>
         <DailyHexagramCard />
       </div>
 

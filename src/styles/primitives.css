@@ -214,15 +214,19 @@
   white-space: nowrap;
   cursor: pointer;
   transition:
-    border-color 0.16s ease,
-    background 0.16s ease,
-    color 0.16s ease,
-    box-shadow 0.16s ease,
-    transform 0.16s ease;
+    border-color var(--motion-fast) var(--ease-standard),
+    background var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-standard);
 }
 
 .workspace-ui-button:hover:not(:disabled) {
   transform: translateY(-1px);
+}
+
+.workspace-ui-button:active:not(:disabled) {
+  transform: translateY(0) scale(0.975);
 }
 
 .workspace-ui-button:focus-visible {
@@ -237,14 +241,19 @@
 
 .workspace-ui-button.is-primary {
   border-color: var(--accent-strong);
-  background: var(--accent-strong);
+  background: linear-gradient(180deg, var(--accent) 0%, var(--accent-strong) 100%);
   color: #fff;
-  box-shadow: 0 8px 20px var(--accent-soft-strong);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 6px 16px var(--accent-soft-strong);
 }
 
 .workspace-ui-button.is-primary:hover:not(:disabled) {
   border-color: var(--accent-hover);
-  background: var(--accent-hover);
+  background: linear-gradient(180deg, var(--accent-strong) 0%, var(--accent-hover) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 8px 20px var(--accent-soft-strong);
 }
 
 .workspace-ui-button.is-secondary {
@@ -897,12 +906,26 @@ label.workspace-ui-field > span:first-child {
   font-weight: 650;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 150ms ease;
+  transition:
+    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-standard);
 }
 
 .workspace-tier2-method-pill:hover {
   border-color: var(--border-contrast);
   color: var(--text-strong);
+}
+
+.workspace-tier2-method-pill:active {
+  transform: scale(0.975);
+}
+
+.workspace-tier2-method-pill:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
 }
 
 .workspace-tier2-method-pill.is-active {

@@ -19,7 +19,10 @@
     flex-wrap: nowrap;
     overflow-x: auto;
     padding-bottom: 2px;
+    padding-right: 18px;
     scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent);
+    mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent);
   }
 
   #v2-workspace-root .ws-sub-pills::-webkit-scrollbar {
@@ -69,13 +72,20 @@
   }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 679px) {
   .culture-tools-workspace {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .culture-tools-result-panel {
     min-height: auto;
+  }
+}
+
+@media (min-width: 680px) and (max-width: 899px) {
+  .culture-tools-workspace {
+    grid-template-columns: minmax(236px, 272px) minmax(0, 1fr);
+    gap: 14px;
   }
 }
 
@@ -176,20 +186,8 @@
     padding: 12px 18px 28px;
   }
 
-  .workspace-main.is-result.has-mobile-dock:not(.is-result-ai-stage) .workspace-page {
-    padding: 12px 18px 96px;
-  }
-
   .workspace-result-person-badge {
     display: none !important;
-  }
-
-  .workspace-main.is-result.is-result-ai-stage .workspace-page {
-    padding: 8px 18px 82px;
-  }
-
-  .workspace-main.is-result:has(.is-hecan-stage) .workspace-page {
-    padding-bottom: 28px;
   }
 
   .workspace-ui-form-actions.is-sticky-mobile {
@@ -202,35 +200,47 @@
 
   .workspace-result-navigation {
     position: static;
-    padding: 4px 0 8px;
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 2px 0 6px;
     margin: 0 0 6px;
   }
 
+  .workspace-result-navigation .workspace-ui-tabs {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+    gap: 4px;
+    padding-right: 18px;
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent);
+    mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent);
+  }
+
+  .workspace-result-navigation .workspace-ui-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .workspace-result-navigation .workspace-ui-tab {
+    flex: 0 0 auto;
+    padding: 0 10px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+
+  .workspace-result-nav-actions {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
   .workspace-result-nav-actions > .workspace-ui-button {
-    min-height: 32px;
+    min-height: 30px;
     padding: 4px 10px;
     font-size: 12px;
-  }
-
-  .workspace-result-split,
-  .divination-result-stage {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .workspace-result-chart-pane.is-inactive,
-  .divination-result-board-pane.is-inactive,
-  .workspace-result-assistant-pane.is-inactive,
-  .divination-result-assistant-pane.is-inactive {
-    display: none !important;
-  }
-
-  .workspace-result-assistant-pane:not(.is-inactive),
-  .divination-result-assistant-pane:not(.is-inactive) {
-    display: block;
-    width: 100%;
-    min-width: 0;
   }
 
   .workspace-result-ai-fab,
@@ -290,8 +300,8 @@
   }
 }
 
-/* ─── 中小屏表单与古籍列表 (<= 720px) ─── */
-@media (max-width: 720px) {
+/* ─── 手机端表单与双人合盘单栏切换 (<= 679px) ─── */
+@media (max-width: 679px) {
   .person-form-workspace.is-compatibility {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1080,8 +1090,8 @@
   }
 }
 
-/* ─── 手机与折叠屏共用结果页 Dock 与提示词流式滚动 (<= 1023px) ─── */
-@media (max-width: 1023px) {
+/* ─── 手机端结果页 Dock 与提示词流式滚动 (<= 679px) ─── */
+@media (max-width: 679px) {
   .workspace-result-mobile-dock {
     position: fixed;
     left: 0;
@@ -1227,39 +1237,6 @@
   .workspace-result-assistant-stage.is-ai-stage .workspace-ai-layout {
     height: 100%;
     min-height: 0;
-  }
-}
-
-@media (min-width: 680px) and (max-width: 1023px) {
-  .workspace-result-mobile-dock {
-    left: 50%;
-    right: auto;
-    bottom: 14px;
-    transform: translateX(-50%);
-    width: min(460px, calc(100vw - 32px));
-    padding: 7px 10px;
-    border: 1px solid var(--border-contrast);
-    border-radius: 16px;
-    box-shadow: 0 10px 28px color-mix(in srgb, var(--text-strong) 14%, transparent);
-  }
-
-  .workspace-result-assistant-stage.is-prompt-stage .workspace-prompt-layout {
-    width: min(720px, 100%);
-    margin-inline: auto;
-  }
-
-  .workspace-result-assistant-stage.is-prompt-stage .workspace-prompt-delivery {
-    padding: 16px;
-    border: 1px solid var(--border-soft);
-    border-radius: 16px;
-    background: var(--surface-elevated-strong);
-    box-shadow: var(--shadow-card);
-  }
-
-  .workspace-result-assistant-stage.is-ai-stage {
-    height: calc(100dvh - 52px - 88px);
-    width: min(760px, 100%);
-    margin-inline: auto;
   }
 }
 

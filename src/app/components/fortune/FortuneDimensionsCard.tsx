@@ -23,7 +23,7 @@ export function FortuneDimensionsCard({
   onOpenDetails,
 }: FortuneDimensionsCardProps) {
   return (
-    <Card className={cn('grid gap-3 bg-[var(--surface-base)] p-3 sm:p-5', hiddenOnMobile && 'hidden lg:grid')}>
+    <Card className={cn('grid gap-3 bg-[var(--surface-base)] p-3 sm:p-5', hiddenOnMobile && 'hidden min-[680px]:grid')}>
       <div className="flex items-center justify-between gap-2">
         <h2 className="m-0 text-[15px] font-black text-[var(--text-strong)]">
           五维趋势
