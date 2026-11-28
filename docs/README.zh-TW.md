@@ -61,7 +61,7 @@
 - **精簡路由遠端 MCP（推薦，僅 4 個核心工具，節省約 97% Token）**：
   `https://sydf.cc/mcp?mode=router`
 - **全量工具模式**：`https://sydf.cc/mcp`
-- **離線單檔 Skill 壓縮包（可斷網於 Node.js 執行）**：`/downloads/mingyu-skill.zip`
+- **離線單檔 Skill 與單文件 CLI（[GitHub Releases](https://github.com/Brhiza/mingyu/releases)）**：可於 Releases 下載 `mingyu.mjs`、`mingyu-skill.zip` 與 `mingyu-mcp.zip`（國內加速：`https://sydf.cc/downloads/mingyu-skill.zip`），可斷網於 Node.js 執行。
 
 呼叫 `/api/calculate`、MCP `calculate` 或 CLI 時，加上 `"outputLanguage": "zh-TW"`（或 `"zh-HK"`）即可輸出符合台港習慣的繁體中文解讀指示（如紫微斗數之化祿／化權／化科／化忌、四柱八字之正官／七殺、陽宅風水等），且**不會改動任何底層排盤數據**。
 
@@ -71,7 +71,7 @@
 
 | 分類 | 包含術數與工具 ID | 核心能力 |
 | :--- | :--- | :--- |
-| **命理合參 (7 項)** | `bazi`（八字）、`bazi-synastry`（八字合盤）、`bazi-ziwei`（八字紫微合參）、`bazi-reverse`（四柱反推）、`minglu`（個人命錄）、`fortune`（流運運勢）、`instant`（即時起盤） | 公農曆與真太陽時換算、未知時辰與時間範圍候選展開、362 條《窮通寶鑑》調候規則、57+50 項神煞、雙系統互證與多體系命錄 |
+| **命理合參 (7 項)** | `bazi`（八字）、`bazi-synastry`（八字合盤）、`bazi-ziwei`（八字紫微合參）、`bazi-reverse`（四柱反推）、`minglu`（個人命錄）、`fortune`（流運運勢）、`instant`（即時起盤） | 公農曆與真太陽時換算、未知時辰與時間範圍候選展開、362 條《窮通寶鑑》調候規則、71+50 項神煞、雙系統互證與多體系命錄 |
 | **紫微星象 (7 項)** | `ziwei`（紫微斗數）、`ziwei-synastry`（紫微合盤）、`qizheng`（七政四餘）、`qizheng-range`（七政出生範圍）、`astrolabe`（西洋星盤）、`astrolabe-range`（星盤出生範圍）、`astrolabe-synastry`（西洋合盤） | 紫微 55 格局與飛星四化（含離心自化與對宮集祿集忌）、七政流曜與洞微行限、12 種宮位制、4 顆小行星按需載入、逐秒出生範圍掃描 |
 | **奇門六壬 (6 項)** | `qimen`（奇門遁甲）、`qimen-lifetime`（奇門終身局）、`liuren`（大六壬）、`jinkoujue`（金口訣）、`xiaoliuren`（小六壬）、`taiyi`（太乙神數） | 轉盤／飛盤奇門與經典格局應期、奇門終身局、大六壬三傳四課與行年、金口訣陰陽五用、小六壬與太乙推演 |
 | **占卜靈籤 (8 項)** | `liuyao`（六爻）、`meihua`（梅花易數）、`tarot`（塔羅）、`lenormand`（雷諾曼）、`random-divination`（隨機起卦）、`ssgw`（三山國王靈籤）、`zhuge`（諸葛神數）、`number-energy`（數字能量） | 六爻時間／銅錢／蓍草／手工起卦與 `repromptToken` 原盤免重排追問、塔羅與雷諾曼牌陣、揭西祖廟 92 籤、諸葛神數 384 籤、號碼八星磁場解析 |
@@ -109,11 +109,11 @@ POST https://sydf.cc/api/calculate
 
 ---
 
-## 🚀 私有部署與本機開發
+## 🚀 Cloudflare Workers 部署與本機開發
 
-- **一鍵部署至 Cloudflare Workers**：[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Brhiza/mingyu)（可於 [wrangler.jsonc](../wrangler.jsonc) 與 `ACCESS_TOKEN` 設定存取權限與開放術數）。
+- **一鍵部署至 Cloudflare Workers（免費額度可用）**：[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Brhiza/mingyu)（可於 [wrangler.jsonc](../wrangler.jsonc) 與 `ACCESS_TOKEN` 設定存取權限與開放術數；品牌與皮膚自訂見 [自訂指南](./CUSTOMIZATION.md)）。
 - **本機環境**（Node.js `>= 22.12.0`、`pnpm 11.25.0`）：`pnpm install --frozen-lockfile && pnpm dev`；驗收：`pnpm check:all`。
-- **相關文件**：[Agent Skill 說明](../skills/mingyu/SKILL.md) · [能力基線清單](./v2-capability-baseline.json)
+- **相關文件**：[品牌與皮膚自訂指南](./CUSTOMIZATION.md) · [Agent Skill 說明](../skills/mingyu/SKILL.md) · [能力基線清單](./v2-capability-baseline.json)
 
 ---
 

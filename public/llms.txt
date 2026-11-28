@@ -33,7 +33,9 @@ Supports **any AI output language** via optional `outputLanguage` (`en`, `zh-TW`
   - Full Tool Mode: https://sydf.cc/mcp
 - Agent Skill:
   - Install via CLI: `npx skills add Brhiza/mingyu`
-  - Offline single-file package (`SKILL.md` + references + zero-dep `scripts/mingyu.mjs`): https://sydf.cc/downloads/mingyu-skill.zip
+  - GitHub Releases (`mingyu.mjs` / `mingyu-skill.zip` / `mingyu-mcp.zip` + `SHA256SUMS.txt`): https://github.com/Brhiza/mingyu/releases
+  - Offline single-file package mirror (faster download in CN): https://sydf.cc/downloads/mingyu-skill.zip
+- Customization Guide (Cloudflare Workers + `VITE_*` brand & remote skin CDN): https://github.com/Brhiza/mingyu/blob/HEAD/docs/CUSTOMIZATION.md
 - Source Repository (MIT): https://github.com/Brhiza/mingyu
 
 ## Integration Guidance / 接入建议

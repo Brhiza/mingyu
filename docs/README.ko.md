@@ -82,7 +82,7 @@ POST https://sydf.cc/api/prompt
 
 ### 3. Agent Skill 및 오프라인 CLI
 - 스킬 설치: `npx skills add Brhiza/mingyu`
-- 오프라인 단일 파일 CLI (`/downloads/mingyu-skill.zip`, Node.js 20+):
+- [GitHub Releases](https://github.com/Brhiza/mingyu/releases)에서 단일 파일 CLI/패키지(`mingyu.mjs`, `mingyu-skill.zip`, `mingyu-mcp.zip`) 다운로드 가능 (미러: `https://sydf.cc/downloads/mingyu-skill.zip`, Node.js 20+):
   ```bash
   node scripts/mingyu.mjs calculate bazi-synastry --lang ko --input '...' --compact
   ```
@@ -93,7 +93,7 @@ POST https://sydf.cc/api/prompt
 
 | 분류 | 메서드 ID | 핵심 기능 |
 | :--- | :--- | :--- |
-| **사주·명리·합참 (7)** | `bazi`, `bazi-synastry`, `bazi-ziwei`, `bazi-reverse`, `minglu`, `fortune`, `instant` | 만세력·진태양시·야자시/조자시 및 시진 미상 후보 분기, 궁통보감 362조 조후 규칙, 신살 57+50종, 사주 궁합(`bazi-synastry`), 사주+자미 교차 검증 |
+| **사주·명리·합참 (7)** | `bazi`, `bazi-synastry`, `bazi-ziwei`, `bazi-reverse`, `minglu`, `fortune`, `instant` | 만세력·진태양시·야자시/조자시 및 시진 미상 후보 분기, 궁통보감 362조 조후 규칙, 신살 71+50종, 사주 궁합(`bazi-synastry`), 사주+자미 교차 검증 |
 | **자미·서양점성·칠정 (7)** | `ziwei`, `ziwei-synastry`, `qizheng`, `qizheng-range`, `astrolabe`, `astrolabe-range`, `astrolabe-synastry` | 자미두수 55격국 및 비성 사화, 칠정사여, 서양 점성술 12 하우스 시스템(트랜짓/솔라 리턴/세컨더리/솔라 아크), 초 단위 출생 시간대 스캔 |
 | **기문·육임·삼식 (6)** | `qimen`, `qimen-lifetime`, `liuren`, `jinkoujue`, `xiaoliuren`, `taiyi` | 기문둔갑(전반/비반/종신국), 대육임, 금구결, 소육임, 태을신수 |
 | **주역점·타로·영첨 (8)** | `liuyao`, `meihua`, `tarot`, `lenormand`, `random-divination`, `ssgw`, `zhuge`, `number-energy` | 육효(시간·동전·시초·수동), 매화역수, `repromptToken` 무손실 추가 질문, 타로/레노먼드 정·역방향 스프레드, 삼산국왕 영첨 92수, 제갈신수 384수, 숫자 에너지 |
@@ -102,11 +102,11 @@ POST https://sydf.cc/api/prompt
 
 ---
 
-## 🚀 자체 호스팅 및 로컬 개발
+## 🚀 Cloudflare Workers 배포 및 로컬 개발
 
-- **Cloudflare Workers 원클릭 배포**: [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Brhiza/mingyu) ([wrangler.jsonc](../wrangler.jsonc) 및 `ACCESS_TOKEN` 설정 지원).
+- **Cloudflare Workers 원클릭 배포 (무료 플랜 지원)**: [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Brhiza/mingyu) ([wrangler.jsonc](../wrangler.jsonc), `ACCESS_TOKEN` 및 [브랜드/스킨 커스터마이징 가이드](./CUSTOMIZATION.md) 지원).
 - **로컬 개발** (Node.js `>= 22.12.0`, `pnpm 11.25.0`): `pnpm install --frozen-lockfile && pnpm dev` / 전체 검증: `pnpm check:all`.
-- **예제 및 문서**: [Node.js](../examples/http-client.mjs) · [Python](../examples/http_client.py) · [Agent Skill](../skills/mingyu/SKILL.md) · [Capability Baseline](./v2-capability-baseline.json)
+- **예제 및 문서**: [커스터마이징 가이드](./CUSTOMIZATION.md) · [Node.js](../examples/http-client.mjs) · [Python](../examples/http_client.py) · [Agent Skill](../skills/mingyu/SKILL.md) · [Capability Baseline](./v2-capability-baseline.json)
 
 ---
 

@@ -18,7 +18,7 @@
 | `VITE_APP_SEAL_CHAR` | `VITE_APP_NAME` 首字（默认 `命`） | 东方印章徽标显示的单字 |
 | `VITE_APP_ORIGIN` | `https://sydf.cc` | 站点公开访问域名（用于 API 文档、OpenAPI 与分享链接） |
 | `VITE_ASSET_ORIGIN` | 空（不启用远程皮肤） | 远程皮肤与扩展牌组资源站根地址，例如 `https://assets.example.com` |
-| `VITE_DEFAULT_THEME` | `blossom` | 新用户首次打开时的默认主题 ID；配合 `VITE_ASSET_ORIGIN` 可直接指定远程皮肤 ID |
+| `VITE_DEFAULT_THEME` | `blossom` | 新用户首次打开时的默认主题 ID（内置 5 套东方配色：`blossom` 朱砂 / `jade` 松青 / `indigo` 青黛 / `amber` 琥珀 / `violet` 紫檀）；配合 `VITE_ASSET_ORIGIN` 也可直接指定远程皮肤 ID |
 | `VITE_MERIT_BOX_URL` | 空（不显示按钮） | 功德箱 / 赞助页面链接；留空则不在界面显示功德箱入口 |
 | `VITE_BUILTIN_AI_ENABLED` | `false` | 设为 `true` 时前端默认提示可使用站点内置免填 Key AI 代理（需配合服务端变量） |
 | `VITE_CUSTOM_EDITION` | `false`（配置 `VITE_ASSET_ORIGIN` 后自动开启） | 设为 `true` 时启用扩展定制玩法入口与皮肤优先牌组选项（兼容旧别名 `VITE_SYDF_EDITION`） |
@@ -116,6 +116,7 @@ assets-root/
 ```
 
 - `skins`：动态注册到「设置 → 外观配色」的远程皮肤定义，支持浅色（`light`）与深色（`dark`）CSS 变量覆盖（仅限 `--*` 变量名）。
+- **皮肤 ID 与展示名解耦**：`id` 决定资源目录与本地缓存键，`label` 决定前台显示名称；改名只需更新清单中的 `label`（例如 `sydf` 仓的 `shi` 时、`yue` 月、`mo` 东、`xian` 方、`shanhaijing` 山海经、`lan-yu` 大肥鱼），无需修改目录路径，不影响已有用户缓存。
 - `packages`：`theme:<skinId>` 为皮肤资源包，`deck:<deckId>` / `deck:lenormand-<deckId>` 为可选扩展牌组。
 
 ### 3. Cloudflare Pages `_headers` 示例

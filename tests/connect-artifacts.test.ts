@@ -11,7 +11,7 @@ import { methodIds } from '../src/schema';
 
 const rootDir = fileURLToPath(new URL('..', import.meta.url));
 
-test('API 文档生成器覆盖全部 40 种术数与核心端点', () => {
+test('API 文档生成器覆盖全部 39 种术数与核心端点', () => {
   const md = generateApiDocsMarkdown('https://mingyu.example');
   const html = generateApiDocsHtml();
 

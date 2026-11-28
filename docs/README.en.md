@@ -97,7 +97,7 @@ POST https://sydf.cc/api/prompt
 
 ### 3. Agent Skill & Offline Single-File CLI
 - Install skill into Claude Code / Codex / Cursor: `npx skills add Brhiza/mingyu`
-- Or download the offline bundle (`/downloads/mingyu-skill.zip`, runs standalone on Node.js 20+):
+- Or download standalone bundles (`mingyu.mjs`, `mingyu-skill.zip`, `mingyu-mcp.zip` + `SHA256SUMS.txt`) from [GitHub Releases](https://github.com/Brhiza/mingyu/releases) (CN mirror: `https://sydf.cc/downloads/mingyu-skill.zip`; runs offline on Node.js 20+):
   ```bash
   node scripts/mingyu.mjs methods
   node scripts/mingyu.mjs calculate bazi --lang en --input '{"question":"Career outlook?","gender":"male","birth":{"year":1990,"month":5,"day":15,"clock":{"kind":"exact","hour":14,"minute":30,"second":0},"timezone":8}}' --compact
@@ -109,7 +109,7 @@ POST https://sydf.cc/api/prompt
 
 | Category | Method IDs | Highlights |
 | :--- | :--- | :--- |
-| **BaZi & Natal Destiny (7)** | `bazi`, `bazi-synastry`, `bazi-ziwei`, `bazi-reverse`, `minglu`, `fortune`, `instant` | True Solar Time & historical China DST, unknown-hour / range branch expansion, 362 *Qiongtong Baojian* climate rules, 57+50 Shensha, dual-system corroboration |
+| **BaZi & Natal Destiny (7)** | `bazi`, `bazi-synastry`, `bazi-ziwei`, `bazi-reverse`, `minglu`, `fortune`, `instant` | True Solar Time & historical China DST, unknown-hour / range branch expansion, 362 *Qiongtong Baojian* climate rules, 71+50 Shensha, dual-system corroboration |
 | **Zi Wei & Astrology (7)** | `ziwei`, `ziwei-synastry`, `qizheng`, `qizheng-range`, `astrolabe`, `astrolabe-range`, `astrolabe-synastry` | 55 Zi Wei patterns & Flying-Star Four Transformations, Qi Zheng Si Yu, 12 house systems, optional asteroids, Transits / Solar Return / Progressions, per-second birth-range scan |
 | **Qi Men & Liu Ren (6)** | `qimen`, `qimen-lifetime`, `liuren`, `jinkoujue`, `xiaoliuren`, `taiyi` | Turning/Flying Plate Qi Men, Qi Men lifetime chart, Da Liu Ren Three Transmissions & Four Lessons, Jin Kou Jue, Xiao Liu Ren & Taiyi |
 | **I Ching, Tarot & Divination (8)** | `liuyao`, `meihua`, `tarot`, `lenormand`, `random-divination`, `ssgw`, `zhuge`, `number-energy` | Liu Yao coin/yarrow/time casting, Tarot & Lenormand spreads, lossless `repromptToken` follow-ups, 92 Three Mountain Kings lots, 384 Zhuge Shenshu verses, Eight Stars number energy |
@@ -118,11 +118,11 @@ POST https://sydf.cc/api/prompt
 
 ---
 
-## 🚀 Self-Hosting & Local Development
+## 🚀 Cloudflare Workers Deploy & Local Development
 
-- **One-Click Cloudflare Workers Deploy**: [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Brhiza/mingyu) (set `ENABLED_METHODS` in [wrangler.jsonc](../wrangler.jsonc) and optional `ACCESS_TOKEN` secret for Bearer auth).
+- **One-Click Cloudflare Workers Deploy (Free Tier)**: [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Brhiza/mingyu) (set `ENABLED_METHODS` in [wrangler.jsonc](../wrangler.jsonc), optional `ACCESS_TOKEN` secret, and `VITE_*` branding variables — see [Customization Guide](./CUSTOMIZATION.md)).
 - **Local Setup** (Node.js `>= 22.12.0`, `pnpm 11.25.0`): `pnpm install --frozen-lockfile && pnpm dev`; full verification: `pnpm check:all`.
-- **Examples & Docs**: [Node.js client](../examples/http-client.mjs) · [Python client](../examples/http_client.py) · [Agent Skill](../skills/mingyu/SKILL.md) · [Capability Baseline](./v2-capability-baseline.json)
+- **Examples & Docs**: [Customization Guide](./CUSTOMIZATION.md) · [Node.js client](../examples/http-client.mjs) · [Python client](../examples/http_client.py) · [Agent Skill](../skills/mingyu/SKILL.md) · [Capability Baseline](./v2-capability-baseline.json)
 
 ---
 

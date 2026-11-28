@@ -82,7 +82,7 @@ POST https://sydf.cc/api/prompt
 
 ### 3. Agent Skill & CLI chạy offline
 - Cài đặt skill: `npx skills add Brhiza/mingyu`
-- Hoặc tải gói offline (`/downloads/mingyu-skill.zip`, chạy độc lập trên Node.js 20+):
+- Hoặc tải bản đóng gói (`mingyu.mjs`, `mingyu-skill.zip`, `mingyu-mcp.zip`) từ [GitHub Releases](https://github.com/Brhiza/mingyu/releases) (mirror: `https://sydf.cc/downloads/mingyu-skill.zip`, chạy độc lập trên Node.js 20+):
   ```bash
   node scripts/mingyu.mjs calculate ziwei --lang vi --input '...' --compact
   ```
@@ -93,7 +93,7 @@ POST https://sydf.cc/api/prompt
 
 | Nhóm | Method ID | Tính năng chính |
 | :--- | :--- | :--- |
-| **Bát Tự & Mệnh Lý (7)** | `bazi`, `bazi-synastry`, `bazi-ziwei`, `bazi-reverse`, `minglu`, `fortune`, `instant` | Bát Tự Tứ Trụ (Giờ Mặt Trời Thực, 362 quy tắc điều hậu, 57+50 Thần Sát), hợp tuổi đôi bên, đối chiếu Bát Tự – Tử Vi, mở nhánh khi không rõ giờ sinh |
+| **Bát Tự & Mệnh Lý (7)** | `bazi`, `bazi-synastry`, `bazi-ziwei`, `bazi-reverse`, `minglu`, `fortune`, `instant` | Bát Tự Tứ Trụ (Giờ Mặt Trời Thực, 362 quy tắc điều hậu, 71+50 Thần Sát), hợp tuổi đôi bên, đối chiếu Bát Tự – Tử Vi, mở nhánh khi không rõ giờ sinh |
 | **Tử Vi & Chiêm Tinh (7)** | `ziwei`, `ziwei-synastry`, `qizheng`, `qizheng-range`, `astrolabe`, `astrolabe-range`, `astrolabe-synastry` | An sao Tử Vi (55 cách cục, Tứ Hóa phi tinh), Thất Chính Tứ Dư, Chiêm Tinh Phương Tây (12 hệ nhà, Transit, Solar Return, Progression, Solar Arc), quét khoảng sinh từng giây |
 | **Kỳ Môn & Lục Nhâm (6)** | `qimen`, `qimen-lifetime`, `liuren`, `jinkoujue`, `xiaoliuren`, `taiyi` | Kỳ Môn Độn Giáp (Chuyển bàn / Phi bàn / chung thân cục), Đại Lục Nhâm, Kim Khẩu Quyết, Tiểu Lục Nhâm, Thái Ất Thần Số |
 | **Kinh Dịch, Tarot & Xăm (8)** | `liuyao`, `meihua`, `tarot`, `lenormand`, `random-divination`, `ssgw`, `zhuge`, `number-energy` | Lục Hào, Mai Hoa Dịch Số, hỏi nối tiếp giữ nguyên quẻ qua `repromptToken`, trải bài Tarot & Lenormand, 92 quẻ xăm Tam Sơn Quốc Vương, 384 quẻ Gia Cát Thần Số, năng lượng con số |
@@ -102,11 +102,11 @@ POST https://sydf.cc/api/prompt
 
 ---
 
-## 🚀 Tự triển khai & Phát triển nội bộ
+## 🚀 Triển khai Cloudflare Workers & Phát triển nội bộ
 
-- **Deploy nhanh lên Cloudflare Workers**: [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Brhiza/mingyu) (hỗ trợ giới hạn `ENABLED_METHODS` trong [wrangler.jsonc](../wrangler.jsonc) và xác thực `ACCESS_TOKEN`).
+- **Deploy nhanh lên Cloudflare Workers (Gói miễn phí)**: [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Brhiza/mingyu) (hỗ trợ giới hạn `ENABLED_METHODS` trong [wrangler.jsonc](../wrangler.jsonc), xác thực `ACCESS_TOKEN` và tùy biến thương hiệu tại [Hướng dẫn tùy biến](./CUSTOMIZATION.md)).
 - **Môi trường local** (Node.js `>= 22.12.0`, `pnpm 11.25.0`): `pnpm install --frozen-lockfile && pnpm dev` / kiểm thử toàn bộ: `pnpm check:all`.
-- **Ví dụ & Tài liệu**: [Node.js](../examples/http-client.mjs) · [Python](../examples/http_client.py) · [Agent Skill](../skills/mingyu/SKILL.md) · [Capability Baseline](./v2-capability-baseline.json)
+- **Ví dụ & Tài liệu**: [Hướng dẫn tùy biến](./CUSTOMIZATION.md) · [Node.js](../examples/http-client.mjs) · [Python](../examples/http_client.py) · [Agent Skill](../skills/mingyu/SKILL.md) · [Capability Baseline](./v2-capability-baseline.json)
 
 ---
 

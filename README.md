@@ -148,7 +148,7 @@
     </td>
     <td width="50%" valign="top">
       <strong>2. 结构化规则证据层 + 经典原典</strong><br><br>
-      • <strong>八字证据层</strong>：内置 <strong>362 条《穷通宝鉴》调候规则</strong>、普通/特殊格局成败与制化路径、病药通关与用神基础方向、<strong>57 项本命神煞 + 50 项岁运神煞</strong>、立春年流月时间线。<br>
+      • <strong>八字证据层</strong>：内置 <strong>362 条《穷通宝鉴》调候规则</strong>、普通/特殊格局成败与制化路径、病药通关与用神基础方向、<strong>71 项本命神煞 + 50 项岁运神煞</strong>、立春年流月时间线。<br>
       • <strong>紫微与双系统互证</strong>：内置 <strong>55 条紫微格局</strong>、六层运限四化定位、飞星离心自化与对宫集禄集忌脉络，以及<strong>八字紫微双系统交叉互证</strong>引擎。<br>
       • <strong>三式与经典字库</strong>：内置六爻用神/反证/应期证据层、奇门古籍格局/组合象意与应期推算、完整《周易》64 卦及《十翼》经文、<strong>4096 条《焦氏易林》</strong>与 <strong>32 分片康熙字库</strong>。
     </td>
@@ -162,9 +162,9 @@
     </td>
     <td width="50%" valign="top">
       <strong>4. 现代工作台与 AI Agent 工程底座</strong><br><br>
-      • <strong>现代工作台与迁移备份</strong>：支持 <strong>6 体系自由多术数合参</strong>、八宅坐山与流年即时切换、5 套东方配色与明暗模式、手绘塔罗/雷诺曼牌组、PWA 安装、一键 JSON 备份导出/导入（自动排除密钥），以及旧版 V1 与旧版 <code>sydf.cc</code> 档案无损迁移。<br>
+      • <strong>现代工作台与档案备份</strong>：支持 <strong>6 体系自由多术数合参</strong>、住宅风水工作台（八宅与玄空飞星即时推演）、内置 5 套东方配色（朱砂 / 松青 / 青黛 / 琥珀 / 紫檀）与明暗模式、按真实牌库张数展开的可滑动逐张抽牌（塔罗 78 / 22、雷诺曼 36、手绘牌组）、PWA 安装及一键 JSON 备份导出/导入（自动排除密钥）。<br>
       • <strong>站内 AI 与快捷分享</strong>：支持多配置档 OpenAI 兼容接口（含 Ollama）及服务端内置流式代理（<code>/api/ai/chat</code>），移动端支持一键复制并直唤豆包 / DeepSeek App。<br>
-      • <strong>精简路由与 785+ 测试守门</strong>：<code>/mcp?mode=router</code> 仅暴露 4 个核心工具（描述体积减少约 97%），配合 <code>compact</code> 与 <code>repromptToken</code> 无损追问；全仓 <strong>193 个测试文件、785+ 自动化测试</strong>与无头 Chrome 端到端回归守门。
+      • <strong>精简路由与 825+ 测试守门</strong>：<code>/mcp?mode=router</code> 仅暴露 4 个核心工具（描述体积减少约 97%），配合 <code>compact</code> 与 <code>repromptToken</code> 无损追问；全仓 <strong>200 个测试文件、825 项自动化测试</strong>与无头浏览器回归守门。
     </td>
   </tr>
 </table>
@@ -192,7 +192,7 @@
 
 | 分类 | 能力名称与接口标识 | 核心能力说明 |
 | :--- | :--- | :--- |
-| **命理合参 (7 项)** | 八字排盘 (`bazi`)、八字双人合盘 (`bazi-synastry`)、八字紫微合参 (`bazi-ziwei`)、四柱反推 (`bazi-reverse`)、个人命录 (`minglu`)、周期运势 (`fortune`)、即时起盘 (`instant`) | 公/农历与真太阳时换算、未知时辰/时间范围候选分支、362 条调候规则与格局制化路径、57+50 项神煞、八字紫微双系统互证、多体系命录/周期运势与即时起盘 |
+| **命理合参 (7 项)** | 八字排盘 (`bazi`)、八字双人合盘 (`bazi-synastry`)、八字紫微合参 (`bazi-ziwei`)、四柱反推 (`bazi-reverse`)、个人命录 (`minglu`)、周期运势 (`fortune`)、即时起盘 (`instant`) | 公/农历与真太阳时换算、未知时辰/时间范围候选分支、362 条调候规则与格局制化路径、71+50 项神煞、八字紫微双系统互证、多体系命录/周期运势与即时起盘 |
 | **紫微星象 (7 项)** | 紫微斗数 (`ziwei`)、紫微合盘 (`ziwei-synastry`)、七政四余 (`qizheng`)、七政四余出生范围 (`qizheng-range`)、西洋星盘 (`astrolabe`)、西洋星盘出生范围 (`astrolabe-range`)、西洋星盘合盘 (`astrolabe-synastry`) | 紫微 55 格局与飞星离心自化、七政流曜与洞微行限、12 种星盘宫位制、按需加载 4 颗小行星星历、行运/太阳返照异地计算/次限/太阳弧与逐秒出生范围分页扫描 |
 | **奇门六壬 (6 项)** | 奇门遁甲 (`qimen`)、奇门终身局 (`qimen-lifetime`)、大六壬 (`liuren`)、金口诀 (`jinkoujue`)、小六壬 (`xiaoliuren`)、太乙神数 (`taiyi`) | 转盘/飞盘奇门与经典格局/应期、奇门终身局、大六壬三传四课与行年、金口诀阴阳五用、小六壬与太乙年计推演 |
 | **占卜灵签 (8 项)** | 六爻 (`liuyao`)、梅花易数 (`meihua`)、塔罗 (`tarot`)、雷诺曼 (`lenormand`)、随机起卦 (`random-divination`)、三山国王灵签 (`ssgw`)、诸葛神数 (`zhuge`)、数字能量 (`number-energy`) | 六爻时间/三钱/蓍草/手工起卦及原盘免重排追问、梅花体用生克、塔罗/雷诺曼正逆位与大牌阵、揭西祖庙 92 签、诸葛神数 384 签与五枚铜钱 32 课、号码八星磁场解析 |
@@ -275,7 +275,7 @@ pnpm install --frozen-lockfile
 # 2. 启动本地开发服务器（计算与 AI 直连全在浏览器端执行，同时提供 /api-docs、/api-docs.md、/openapi.json 与 /downloads/mingyu-skill.zip）
 pnpm dev
 
-# 3. 一条命令全量验收（类型检查、785+ 单元测试、打包隔离校验与无头 Chrome 端到端回归）
+# 3. 一条命令全量验收（类型检查、825 项单元测试、打包隔离校验与无头浏览器回归）
 pnpm check:all
 ```
 
@@ -283,7 +283,7 @@ pnpm check:all
 <summary>展开查看分步测试、构建与端到端验证命令</summary>
 
 ```bash
-# 运行类型检查与 785+ 单元测试（193 个测试文件）
+# 运行类型检查与 825 项单元测试（200 个测试文件）
 pnpm typecheck
 pnpm test
 

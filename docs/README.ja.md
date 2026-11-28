@@ -82,7 +82,7 @@ POST https://sydf.cc/api/prompt
 
 ### 3. Agent Skill ＆ オフライン CLI
 - スキル追加：`npx skills add Brhiza/mingyu`
-- オフライン単一ファイル CLI（`/downloads/mingyu-skill.zip`、Node.js 20+ 対応）：
+- [GitHub Releases](https://github.com/Brhiza/mingyu/releases) から単一ファイル CLI（`mingyu.mjs` / `mingyu-skill.zip` / `mingyu-mcp.zip`）を取得可能（ミラー：`https://sydf.cc/downloads/mingyu-skill.zip`、Node.js 20+ 対応）：
   ```bash
   node scripts/mingyu.mjs calculate ziwei --lang ja --input '...' --compact
   ```
@@ -93,7 +93,7 @@ POST https://sydf.cc/api/prompt
 
 | カテゴリ | メソッド ID | 主な機能 |
 | :--- | :--- | :--- |
-| **命理・相性 (7)** | `bazi`, `bazi-synastry`, `bazi-ziwei`, `bazi-reverse`, `minglu`, `fortune`, `instant` | 四柱推命（節入り厳密計算・真太陽時・調候用神 362 則・神殺 57+50 種）、八字＋紫微クロス鑑定、出生時刻不明時の候補分岐展開 |
+| **命理・相性 (7)** | `bazi`, `bazi-synastry`, `bazi-ziwei`, `bazi-reverse`, `minglu`, `fortune`, `instant` | 四柱推命（節入り厳密計算・真太陽時・調候用神 362 則・神殺 71+50 種）、八字＋紫微クロス鑑定、出生時刻不明時の候補分岐展開 |
 | **紫微・占星術 (7)** | `ziwei`, `ziwei-synastry`, `qizheng`, `qizheng-range`, `astrolabe`, `astrolabe-range`, `astrolabe-synastry` | 紫微斗数（55 格局・飛星四化）、七政四余、西洋占星術（12 ハウスシステム、トランジット・太陽回帰・プログレス・ソーラーアーク）、秒単位出生範囲スキャン |
 | **奇門・六壬 (6)** | `qimen`, `qimen-lifetime`, `liuren`, `jinkoujue`, `xiaoliuren`, `taiyi` | 奇門遁甲（転盤・飛盤・終身局）、大六壬（三伝四課）、金口訣、小六壬、太乙神数 |
 | **易占・カード・霊籤 (8)** | `liuyao`, `meihua`, `tarot`, `lenormand`, `random-divination`, `ssgw`, `zhuge`, `number-energy` | 六爻占術・梅花易数、`repromptToken` による原盤保持再質問、タロット＆ルノルマン（正逆位対応）、三山国王霊籤 92 首、諸葛神数 384 籤、八星数字エネルギー |
@@ -102,11 +102,11 @@ POST https://sydf.cc/api/prompt
 
 ---
 
-## 🚀 セルフホスト ＆ 開発
+## 🚀 Cloudflare Workers 配備 ＆ ローカル開発
 
-- **Cloudflare Workers 配備**：[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Brhiza/mingyu)（[wrangler.jsonc](../wrangler.jsonc) で `ENABLED_METHODS` や `ACCESS_TOKEN` を設定可能）。
+- **Cloudflare Workers 配備（無料枠対応）**：[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Brhiza/mingyu)（[wrangler.jsonc](../wrangler.jsonc) で `ENABLED_METHODS` や `ACCESS_TOKEN` を設定可能。ブランド設定は [カスタマイズガイド](./CUSTOMIZATION.md) を参照）。
 - **ローカル検証**（Node.js `>= 22.12.0`、`pnpm 11.25.0`）：`pnpm install --frozen-lockfile && pnpm dev` / 全量テスト：`pnpm check:all`。
-- **サンプル＆仕様**：[Node.js](../examples/http-client.mjs) · [Python](../examples/http_client.py) · [Agent Skill](../skills/mingyu/SKILL.md) · [Capability Baseline](./v2-capability-baseline.json)
+- **サンプル＆仕様**：[カスタマイズガイド](./CUSTOMIZATION.md) · [Node.js](../examples/http-client.mjs) · [Python](../examples/http_client.py) · [Agent Skill](../skills/mingyu/SKILL.md) · [Capability Baseline](./v2-capability-baseline.json)
 
 ---
 
