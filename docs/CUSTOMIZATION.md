@@ -50,7 +50,7 @@
 
 如果希望在不增大主源码仓体积的前提下，为站点提供多套东方视觉皮肤、Logo/横幅或定制牌面，只需将静态图片托管到 **Cloudflare Pages** 或 **Cloudflare R2**（开启 CORS），再把 `VITE_ASSET_ORIGIN` 指向该资源站域名。
 
-可参考公开的配套资源与多端发行仓示例：[`Brhiza/sydf`](https://github.com/Brhiza/sydf)。
+可参考公开的静态皮肤与扩展牌组资源仓示例：[`Brhiza/sydf`](https://github.com/Brhiza/sydf)。
 
 ### 1. 资源站目录结构约定
 
@@ -120,7 +120,7 @@ assets-root/
 
 ### 3. Cloudflare Pages `_headers` 示例
 
-为确保浏览器与安卓端正常跨域拉取并长效缓存图片（同时保证清单实时更新）：
+为确保浏览器正常跨域拉取并长效缓存图片（同时保证清单实时更新）：
 
 ```text
 /*
