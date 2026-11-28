@@ -1,0 +1,71 @@
+name: Mingyu V2 Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: 构建并发布单文件产物
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 类型检查与单元测试
+        run: |
+          pnpm typecheck
+          pnpm test
+
+      - name: 构建独立 CLI、Skill 与 MCP 产物
+        run: |
+          pnpm build:cli
+          pnpm build:skill
+          pnpm build:mcp
+          pnpm check:mcp-profile
+
+      - name: 整理发布产物与校验值
+        shell: bash
+        run: |
+          mkdir -p release-artifacts
+          cp dist-cli/mingyu.mjs release-artifacts/mingyu.mjs
+          cp dist-cli/mingyu-skill.zip release-artifacts/mingyu-skill.zip
+          (cd dist-mcp && zip -qr ../release-artifacts/mingyu-mcp.zip .)
+          (cd release-artifacts && sha256sum mingyu.mjs mingyu-skill.zip mingyu-mcp.zip > SHA256SUMS.txt)
+
+      - name: 上传工作流构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: mingyu-release-${{ github.run_number }}
+          path: release-artifacts/
+          retention-days: 14
+
+      - name: 发布 GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            release-artifacts/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --generate-notes \
+            --title "命语 ${GITHUB_REF_NAME#v}"

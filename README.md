@@ -232,7 +232,7 @@
 
 ### 3. 离线 Agent Skill 包与独立单文件 CLI（`mingyu.mjs`）
 
-从「接入 AI」页面下载 `/downloads/mingyu-skill.zip`，或在本仓库自行打包：
+从 [GitHub Releases](https://github.com/Brhiza/mingyu/releases) 下载正式发布的单文件可执行包（`mingyu.mjs`、`mingyu-skill.zip`、`mingyu-mcp.zip` 与 `SHA256SUMS.txt`；本项目不再发布 npm 包），国内用户也可直接通过加速地址 `https://sydf.cc/downloads/mingyu-skill.zip` 下载，或在页面「接入 AI」页获取 / 在本仓库自行打包：
 
 ```bash
 # 生成独立单文件可执行 JS（dist-cli/mingyu.mjs）
