@@ -22,7 +22,6 @@ import { ExternalAiShareButtons } from '../shared/ExternalAiShareButtons';
 import { UiSegmentedControl } from '../shared/UiSegmentedControl';
 import {
   CardBackTile,
-  INTERACTIVE_DECK_FAN_COUNT,
   ScrollableCardDeckPanel,
 } from './CardDrawStudio';
 import { LabeledSelect } from './divination-shared';
@@ -138,6 +137,7 @@ export function ShiyueOraclePanel() {
   const backUrl = (skinId && getSkinCardBackUrl(skinId)) || SHIYUE_ORACLE_BACK_IMAGE_URL;
   const spread = SHIYUE_ORACLE_SPREADS[spreadId];
   const cardCount = spread.positions.length;
+  const deckCount = SHIYUE_ORACLE_CARDS.length;
 
   const manualDrawnCards = React.useMemo(
     () => drawShiyueOracleCards(spreadId, manualIds.slice(0, cardCount)),
@@ -184,14 +184,21 @@ export function ShiyueOraclePanel() {
     if (cards.length === 0) poolRef.current = null;
     const pool = ensureShuffledPool();
     const usedIds = new Set(cards.map((c) => c.id));
-    const nextCard = pool.find((c) => !usedIds.has(c.id)) ?? pool[cards.length % pool.length]!;
-    const pos = spread.positions[cards.length] ?? `第 ${cards.length + 1} 张`;
+    const availableSlots = Array.from({ length: deckCount }, (_, i) => i).filter(
+      (i) => !pickedFanIndices.includes(i),
+    );
     const slot =
       typeof fanIndex === 'number'
         ? fanIndex
-        : Array.from({ length: INTERACTIVE_DECK_FAN_COUNT }, (_, i) => i).find(
-            (i) => !pickedFanIndices.includes(i),
-          );
+        : availableSlots.length > 0
+          ? availableSlots[Math.floor(Math.random() * availableSlots.length)]!
+          : undefined;
+    const candidate = typeof slot === 'number' ? pool[slot] : undefined;
+    const nextCard =
+      (candidate && !usedIds.has(candidate.id) ? candidate : undefined) ??
+      pool.find((c) => !usedIds.has(c.id)) ??
+      pool[cards.length % pool.length]!;
+    const pos = spread.positions[cards.length] ?? `第 ${cards.length + 1} 张`;
     if (typeof slot === 'number') {
       setPickedFanIndices((prev) => (prev.includes(slot) ? prev : [...prev, slot]));
     }
@@ -209,14 +216,20 @@ export function ShiyueOraclePanel() {
       let picked = [...pickedFanIndices];
       while (acc.length < cardCount) {
         const usedIds = new Set(acc.map((c) => c.id));
-        const nextCard = pool.find((c) => !usedIds.has(c.id)) ?? pool[acc.length % pool.length]!;
-        const pos = spread.positions[acc.length] ?? `第 ${acc.length + 1} 张`;
-        acc = [...acc, { ...nextCard, position: pos }];
-        const avail = Array.from({ length: INTERACTIVE_DECK_FAN_COUNT }, (_, i) => i).filter(
+        const avail = Array.from({ length: deckCount }, (_, i) => i).filter(
           (i) => !picked.includes(i),
         );
-        if (avail.length > 0) {
-          picked = [...picked, avail[Math.floor(Math.random() * avail.length)]!];
+        const slot =
+          avail.length > 0 ? avail[Math.floor(Math.random() * avail.length)]! : undefined;
+        const candidate = typeof slot === 'number' ? pool[slot] : undefined;
+        const nextCard =
+          (candidate && !usedIds.has(candidate.id) ? candidate : undefined) ??
+          pool.find((c) => !usedIds.has(c.id)) ??
+          pool[acc.length % pool.length]!;
+        const pos = spread.positions[acc.length] ?? `第 ${acc.length + 1} 张`;
+        acc = [...acc, { ...nextCard, position: pos }];
+        if (typeof slot === 'number') {
+          picked = [...picked, slot];
           setPickedFanIndices(picked);
         }
         setCards(acc);
@@ -474,6 +487,7 @@ export function ShiyueOraclePanel() {
 
             {cards.length < cardCount ? (
               <ScrollableCardDeckPanel
+                fanCount={deckCount}
                 pickedIndices={pickedFanIndices}
                 isShuffling={isShuffling}
                 isBusy={isBatchDrawing}

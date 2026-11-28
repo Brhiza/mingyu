@@ -341,6 +341,7 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
   if (p.method === 'tarot' || p.method === 'lenormand') {
     return (
       <CardDrawStudio
+        key={p.method}
         method={p.method}
         showSubmitButton={p.showSubmit}
         tarotSpreadId={p.tarotSpreadId}

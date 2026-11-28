@@ -1353,7 +1353,7 @@
   .card-deck-nudge {
     position: absolute;
     top: 50%;
-    z-index: 28;
+    z-index: 130;
     width: 28px;
     height: 28px;
     transform: translateY(-50%);
@@ -1430,7 +1430,7 @@
   .tarot-arc-fan-card:hover:not(.is-picked),
   .tarot-arc-fan-card:focus-visible:not(.is-picked) {
     transform: translateY(calc(var(--fan-drop, 0px) - 16px)) rotate(0deg) scale(1.06);
-    z-index: 40;
+    z-index: 120;
     filter: brightness(1.05);
     outline: none;
   }

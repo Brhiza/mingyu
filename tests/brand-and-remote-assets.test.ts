@@ -109,6 +109,12 @@ test('品牌部署配置支持默认命语与环境变量一键切换时月东�
   assert.equal(sydfCfg.meritBoxUrl, 'https://lk.sydf.cc/');
   assert.equal(sydfCfg.builtinAiHint, true);
   assert.equal(sydfCfg.enableCustomEdition, true);
+
+  const customFlagCfg = resolveBrandConfig({
+    VITE_ASSET_ORIGIN: '',
+    VITE_CUSTOM_EDITION: 'true',
+  });
+  assert.equal(customFlagCfg.enableCustomEdition, true);
 });
 
 test('远程皮肤与牌组按需下载、增量清理与本地缓存管理可用', async () => {

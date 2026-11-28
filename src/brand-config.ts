@@ -41,7 +41,10 @@ export function resolveBrandConfig(overrides?: Partial<Record<string, string>>):
   const defaultTheme = get('VITE_DEFAULT_THEME') || 'blossom';
   const meritBoxUrl = get('VITE_MERIT_BOX_URL');
   const builtinAiHint = get('VITE_BUILTIN_AI_ENABLED') === 'true';
-  const enableCustomEdition = Boolean(assetOrigin) || get('VITE_SYDF_EDITION') === 'true';
+  const enableCustomEdition =
+    Boolean(assetOrigin) ||
+    get('VITE_CUSTOM_EDITION') === 'true' ||
+    get('VITE_SYDF_EDITION') === 'true';
 
   return {
     appName,

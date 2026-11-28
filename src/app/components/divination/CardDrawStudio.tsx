@@ -1,6 +1,12 @@
 import * as React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { createShuffledTarotDeck, drawNext, type ShuffledTarotCard } from '../../../interactive';
+import {
+  createShuffledLenormandDeck,
+  createShuffledTarotDeck,
+  drawNext,
+  type ShuffledLenormandCard,
+  type ShuffledTarotCard,
+} from '../../../interactive';
 import tarotData from '../../../systems/tarot-data.json';
 import lenormandData from '../../../systems/lenormand-data.json';
 import type { TarotDeckId } from '../../../web-settings';
@@ -20,8 +26,6 @@ import {
   TAROT_SPREAD_LIST,
   type DrawnCardItem,
 } from './divination-shared';
-
-export const INTERACTIVE_DECK_FAN_COUNT = 21;
 
 export function CardBackTile({
   label,
@@ -96,7 +100,7 @@ export function CardBackTile({
 }
 
 export function ScrollableCardDeckPanel({
-  fanCount = INTERACTIVE_DECK_FAN_COUNT,
+  fanCount,
   pickedIndices,
   isShuffling,
   isBusy,
@@ -107,7 +111,7 @@ export function ScrollableCardDeckPanel({
   onPickCard,
   onShuffle,
 }: {
-  fanCount?: number;
+  fanCount: number;
   pickedIndices: readonly number[];
   isShuffling: boolean;
   isBusy: boolean;
@@ -119,7 +123,8 @@ export function ScrollableCardDeckPanel({
   onShuffle: () => void;
 }) {
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
-  const mid = (fanCount - 1) / 2;
+  const pickedSet = React.useMemo(() => new Set(pickedIndices), [pickedIndices]);
+  const mid = Math.max((fanCount - 1) / 2, 0.5);
 
   React.useEffect(() => {
     const el = scrollRef.current;
@@ -137,8 +142,10 @@ export function ScrollableCardDeckPanel({
   const nudgeScroll = (dir: -1 | 1) => {
     const el = scrollRef.current;
     if (!el) return;
-    el.scrollBy({ left: dir * 180, behavior: 'smooth' });
+    el.scrollBy({ left: dir * 240, behavior: 'smooth' });
   };
+
+  const remainingCount = Math.max(fanCount - pickedIndices.length, 0);
 
   return (
     <div className="tarot-arc-fan-panel">
@@ -193,9 +200,10 @@ export function ScrollableCardDeckPanel({
             <div key={shuffleSeed} className="tarot-arc-fan-track is-blooming">
               {Array.from({ length: fanCount }, (_, f) => {
                 const offset = (f - mid) / mid;
-                const angle = offset * 18;
-                const lift = offset * offset * 14;
-                const isPicked = pickedIndices.includes(f);
+                const angle = offset * 12;
+                const lift = offset * offset * 10;
+                const distFromCenter = Math.abs(f - mid) / mid;
+                const isPicked = pickedSet.has(f);
                 return (
                   <button
                     key={f}
@@ -206,8 +214,8 @@ export function ScrollableCardDeckPanel({
                       {
                         '--fan-angle': `${angle.toFixed(1)}deg`,
                         '--fan-drop': `${lift.toFixed(1)}px`,
-                        '--fan-delay': `${f * 12}ms`,
-                        zIndex: 10 + Math.round((1 - Math.abs(offset)) * 10),
+                        '--fan-delay': `${Math.round(distFromCenter * 180)}ms`,
+                        zIndex: f + 1,
                       } as React.CSSProperties
                     }
                     aria-label={isPicked ? '此牌已抽取' : `抽取牌堆第 ${f + 1} 张牌`}
@@ -227,7 +235,9 @@ export function ScrollableCardDeckPanel({
           >
             <ChevronRight className="h-4 w-4" aria-hidden="true" />
           </button>
-          <div className="card-deck-swipe-tip">左右滑动浏览整副牌堆 · 点选即翻开</div>
+          <div className="card-deck-swipe-tip">
+            {`共 ${fanCount} 张（余 ${remainingCount} 张）· 左右滑动选牌，点选即翻开`}
+          </div>
         </div>
       )}
     </div>
@@ -385,7 +395,7 @@ export function CardDrawStudio({
   const [isShufflingCards, setIsShufflingCards] = React.useState(false);
   const [pickedFanIndices, setPickedFanIndices] = React.useState<number[]>([]);
   const [shuffleSeed, setShuffleSeed] = React.useState(0);
-  const shuffledDeckRef = React.useRef<ShuffledTarotCard[] | null>(null);
+  const shuffledDeckRef = React.useRef<Array<ShuffledTarotCard | ShuffledLenormandCard> | null>(null);
   const drawingRef = React.useRef(false);
   const shuffleTimerRef = React.useRef<number | null>(null);
   const batchTimerRef = React.useRef<number | null>(null);
@@ -443,6 +453,7 @@ export function CardDrawStudio({
         : lenormandData.cards.map((c) => ({ id: c.id, name: c.name })),
     [isTarot, tarotDeckScope],
   );
+  const deckCount = deckForManual.length;
 
   // 手动录牌模式切换牌阵/范围时同步补齐默认牌面
   React.useEffect(() => {
@@ -467,25 +478,30 @@ export function CardDrawStudio({
     onChangeTarotDrawnCards,
   ]);
 
-  const drawSingleNext = async (currentCards: DrawnCardItem[]) => {
-    if (isTarot && (!shuffledDeckRef.current || currentCards.length === 0)) {
-      shuffledDeckRef.current = await createShuffledTarotDeck({
-        majorOnly: tarotDeckScope === 'major',
-        reversalMode: tarotReversalMode,
-      });
+  const drawSingleNext = async (currentCards: DrawnCardItem[], pickIndex?: number) => {
+    if (!shuffledDeckRef.current || currentCards.length === 0) {
+      shuffledDeckRef.current = isTarot
+        ? await createShuffledTarotDeck({
+            majorOnly: tarotDeckScope === 'major',
+            reversalMode: tarotReversalMode,
+          })
+        : await createShuffledLenormandDeck();
     }
     const next = await drawNext(
       isTarot ? 'tarot' : 'lenormand',
       currentSpread.id,
       currentCards,
       undefined,
-      isTarot
-        ? {
-            majorOnly: tarotDeckScope === 'major',
-            reversalMode: tarotReversalMode,
-            preShuffledDeck: shuffledDeckRef.current ?? undefined,
-          }
-        : undefined,
+      {
+        ...(isTarot
+          ? {
+              majorOnly: tarotDeckScope === 'major',
+              reversalMode: tarotReversalMode,
+            }
+          : {}),
+        preShuffledDeck: shuffledDeckRef.current ?? undefined,
+        pickIndex,
+      },
     );
     return [...currentCards, next.card];
   };
@@ -501,13 +517,16 @@ export function CardDrawStudio({
     }
     drawingRef.current = true;
     try {
-      const updated = await drawSingleNext(drawn);
+      const available = Array.from({ length: deckCount }, (_, i) => i).filter(
+        (idx) => !pickedFanIndices.includes(idx),
+      );
       const chosenSlot =
         typeof fanIndex === 'number'
           ? fanIndex
-          : Array.from({ length: INTERACTIVE_DECK_FAN_COUNT }, (_, i) => i).find(
-              (idx) => !pickedFanIndices.includes(idx),
-            );
+          : available.length > 0
+            ? available[Math.floor(Math.random() * available.length)]!
+            : undefined;
+      const updated = await drawSingleNext(drawn, chosenSlot);
       if (typeof chosenSlot === 'number') {
         setPickedFanIndices((prev) => (prev.includes(chosenSlot) ? prev : [...prev, chosenSlot]));
       }
@@ -541,12 +560,16 @@ export function CardDrawStudio({
       let acc = [...drawn];
       let picked = [...pickedFanIndices];
       while (acc.length < currentSpread.cardCount) {
-        acc = await drawSingleNext(acc);
-        const available = Array.from({ length: INTERACTIVE_DECK_FAN_COUNT }, (_, i) => i).filter(
+        const available = Array.from({ length: deckCount }, (_, i) => i).filter(
           (i) => !picked.includes(i),
         );
-        if (available.length > 0) {
-          picked = [...picked, available[Math.floor(Math.random() * available.length)]!];
+        const slot =
+          available.length > 0
+            ? available[Math.floor(Math.random() * available.length)]!
+            : undefined;
+        acc = await drawSingleNext(acc, slot);
+        if (typeof slot === 'number') {
+          picked = [...picked, slot];
           setPickedFanIndices(picked);
         }
         if (isTarot) onChangeTarotDrawnCards(acc);
@@ -821,6 +844,7 @@ export function CardDrawStudio({
 
           {drawn.length < currentSpread.cardCount ? (
             <ScrollableCardDeckPanel
+              fanCount={deckCount}
               pickedIndices={pickedFanIndices}
               isShuffling={isShufflingCards}
               isBusy={isBatchDrawing}

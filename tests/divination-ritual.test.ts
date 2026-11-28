@@ -1,6 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeDayangThreeChanges } from '../src/app/components/divination/ManualCastStudio';
+import {
+  createShuffledLenormandDeck,
+  createShuffledTarotDeck,
+  drawNext,
+} from '../src/interactive';
+import { SHIYUE_ORACLE_CARDS } from '../src/systems/shiyue-oracle';
 
 describe('大衍揲蓍真实三变数学推演', () => {
   it('遍历 49 策所有合法分割点 [6, 43] 均准确经历 3 变且余数严格合法', () => {
@@ -26,5 +32,57 @@ describe('大衍揲蓍真实三变数学推演', () => {
       assert.ok([24, 28, 32, 36].includes(c3!.after), `三变终余策应为 24/28/32/36，实际 ${c3!.after}`);
       assert.equal(c3!.after / 4, res.value);
     }
+  });
+});
+
+describe('牌占真实牌库张数与洗牌点选一一对应', () => {
+  it('塔罗全牌 78 张、大阿卡纳 22 张、雷诺曼 36 张、时月神谕 60 张', async () => {
+    const tarotFull = await createShuffledTarotDeck({ majorOnly: false });
+    const tarotMajor = await createShuffledTarotDeck({ majorOnly: true });
+    const lenormandDeck = await createShuffledLenormandDeck();
+
+    assert.equal(tarotFull.length, 78);
+    assert.equal(tarotMajor.length, 22);
+    assert.equal(lenormandDeck.length, 36);
+    assert.equal(SHIYUE_ORACLE_CARDS.length, 60);
+  });
+
+  it('drawNext 使用 preShuffledDeck 与 pickIndex 时可按指定槽位精准抽牌且不重复', async () => {
+    const tarotDeck = await createShuffledTarotDeck({ majorOnly: false, reversalMode: 'balanced' });
+    const targetA = tarotDeck[40]!;
+    const targetB = tarotDeck[77]!;
+
+    const draw1 = await drawNext('tarot', 'three', [], undefined, {
+      preShuffledDeck: tarotDeck,
+      pickIndex: 40,
+    });
+    assert.equal(draw1.card.id, targetA.id);
+    assert.equal(draw1.card.name, targetA.name);
+    assert.equal(draw1.card.reversed, targetA.reversed);
+
+    const draw2 = await drawNext('tarot', 'three', [draw1.card], undefined, {
+      preShuffledDeck: tarotDeck,
+      pickIndex: 77,
+    });
+    assert.equal(draw2.card.id, targetB.id);
+    assert.notEqual(draw2.card.id, draw1.card.id);
+
+    // 若重复传入已抽过的下标，自动回退到未抽过的有效牌
+    const draw3 = await drawNext('tarot', 'three', [draw1.card, draw2.card], undefined, {
+      preShuffledDeck: tarotDeck,
+      pickIndex: 40,
+    });
+    assert.notEqual(draw3.card.id, draw1.card.id);
+    assert.notEqual(draw3.card.id, draw2.card.id);
+
+    const lenormandDeck = await createShuffledLenormandDeck();
+    const lenTarget = lenormandDeck[35]!;
+    const lenDraw = await drawNext('lenormand', 'three', [], undefined, {
+      preShuffledDeck: lenormandDeck,
+      pickIndex: 35,
+    });
+    assert.equal(lenDraw.card.id, lenTarget.id);
+    assert.equal(lenDraw.card.name, lenTarget.name);
+    assert.equal(lenDraw.card.reversed, undefined);
   });
 });
