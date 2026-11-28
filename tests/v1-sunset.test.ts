@@ -31,14 +31,14 @@ test('V1 老网页链接自动映射到 V2 规范路由', () => {
 test('V1 旧接口 /api/v1/* 与 /sse 返回 410 Gone 与 V2 迁移指引', async () => {
   const env = { ASSETS: { fetch: async () => new Response('ok') } };
 
-  const v1Res = await worker.fetch(new Request('https://aov.cc/api/v1/bazi/prompt', { method: 'POST' }), env);
+  const v1Res = await worker.fetch(new Request('https://sydf.cc/api/v1/bazi/prompt', { method: 'POST' }), env);
   assert.equal(v1Res.status, 410);
   const v1Body = (await v1Res.json()) as { error: string; deprecatedPath: string; migration: { markdownDocs: string } };
   assert.match(v1Body.error, /V1 接口已下线/);
   assert.equal(v1Body.deprecatedPath, '/api/v1/bazi/prompt');
   assert.equal(v1Body.migration.markdownDocs, '/api-docs.md');
 
-  const sseRes = await worker.fetch(new Request('https://aov.cc/sse', { method: 'GET' }), env);
+  const sseRes = await worker.fetch(new Request('https://sydf.cc/sse', { method: 'GET' }), env);
   assert.equal(sseRes.status, 410);
   const sseBody = (await sseRes.json()) as { error: string; migration: { mcp: string } };
   assert.match(sseBody.error, /SSE/);

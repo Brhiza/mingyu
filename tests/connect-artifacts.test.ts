@@ -37,7 +37,7 @@ test('本地 CLI 与 Skill 压缩包可独立运行并完成排盘与追问', ()
     mcpServers?: { mingyu?: { type?: string; url?: string } };
   };
   assert.equal(mcpConfig.mcpServers?.mingyu?.type, 'streamableHttp');
-  assert.equal(mcpConfig.mcpServers?.mingyu?.url, 'https://aov.cc/mcp?mode=router');
+  assert.equal(mcpConfig.mcpServers?.mingyu?.url, 'https://sydf.cc/mcp?mode=router');
 
   const zipBinaryText = zip.toString('latin1');
   for (const expectedEntry of [

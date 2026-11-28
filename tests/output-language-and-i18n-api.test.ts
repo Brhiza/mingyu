@@ -240,11 +240,11 @@ test('HTTP API、MCP Router 与 normalizer 支持 outputLanguage 及双语入口
 test('OpenAPI、API 文档与 5 份多语言 README 完整一致', () => {
   assert.deepEqual(Object.keys(methodEnglishLabels).sort(), [...methodIds].sort());
 
-  const openapi = generateOpenApiDocument('https://aov.cc');
+  const openapi = generateOpenApiDocument('https://sydf.cc');
   assert.ok(openapi.components.schemas.CalculateRequest.properties.outputLanguage);
   assert.deepEqual(openapi['x-mingyu-method-english-labels'], methodEnglishLabels);
 
-  const md = generateApiDocsMarkdown('https://aov.cc');
+  const md = generateApiDocsMarkdown('https://sydf.cc');
   assert.ok(md.includes('outputLanguage'));
   assert.ok(md.includes('BaZi (Four Pillars of Destiny)'));
   const html = generateApiDocsHtml();

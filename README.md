@@ -71,7 +71,7 @@
 打开 **[sydf.cc](https://sydf.cc)**，无需注册登录、无需配置任何 API Key，所有核心排盘直接在你自己的浏览器本地完成：
 1. 输入出生资料或所问之事，即刻得到结构化盘面与分节报告（支持**八字、紫微、西洋星盘、七政四余、奇门终身局、八宅命卦** 6 体系自由勾选同屏合参）；
 2. 点击**一键复制提示词**（已内置精准盘面、引擎规则证据、可选古籍原文、按问题自动匹配的看盘焦点与《解读与交付契约》），直接粘贴给任意在线 AI（DeepSeek、豆包、通义千问、Kimi、ChatGPT 等），或在移动端直接唤起豆包 / DeepSeek App 即可开始专业解读；
-3. 也可在页面内直接配置本地保存的多套 OpenAI 兼容接口配置档（含本地 Ollama），或使用自部署站点开启的免填 Key 内置流式 AI 代理连续推演。
+3. 也可在页面内直接配置本地保存的多套 OpenAI 兼容接口配置档（含本地 Ollama），或使用自建 Cloudflare Workers 站点开启的免填 Key 内置流式 AI 代理连续推演。
 
 ### 方式 2：给 AI 助手安装命语 Skill / 接入远程 MCP（进阶与开发者）
 
@@ -101,7 +101,8 @@
   - `CORS_ORIGIN`：自定义跨域来源白名单（默认 `*`）
   - `AI_BUILTIN_ENABLED`、`AI_API_KEY`、`AI_BASE_URL`、`AI_API_TYPE`、`AI_MODEL`、`AI_TRUSTED_ORIGINS`：可选开启站内内置流式 AI 代理
 - **构建期品牌定制变量（`VITE_*`）**：
-  - `VITE_APP_NAME`、`VITE_APP_SLOGAN`、`VITE_APP_ORIGIN`、`VITE_ASSET_ORIGIN`、`VITE_DEFAULT_THEME`、`VITE_MERIT_BOX_URL`、`VITE_BUILTIN_AI_ENABLED`
+  - `VITE_APP_NAME`、`VITE_APP_SLOGAN`、`VITE_APP_ORIGIN`、`VITE_ASSET_ORIGIN`、`VITE_DEFAULT_THEME`、`VITE_MERIT_BOX_URL`、`VITE_BUILTIN_AI_ENABLED`、`VITE_CUSTOM_EDITION`
+  - 详细配置与远程皮肤资源站规范见：[品牌与皮肤自定义指南](docs/CUSTOMIZATION.md)
 
 </details>
 
@@ -212,7 +213,7 @@
   - 仅注册 4 个核心工具（`list_methods` / `get_method_schema` / `calculate` / `reprompt`），工具清单体积相比全量模式减少约 97%，默认启用 `compact` 省 Token 返回与 `repromptToken` 无损追问。
 - **全量工具模式（默认兼容）**：`https://sydf.cc/mcp`
   - 直接按开放列表注册全部术数工具，并提供 `reprompt` 与 `prompt_catalog`。
-- 若自部署开启了 `ACCESS_TOKEN`，请求头须附加 `Authorization: Bearer <令牌>`；所有 `/api` 与 `/mcp` 端点默认支持浏览器跨域（CORS）。
+- 若自己部署的 Workers 开启了 `ACCESS_TOKEN`，请求头须附加 `Authorization: Bearer <令牌>`；所有 `/api` 与 `/mcp` 端点默认支持浏览器跨域（CORS）。
 
 ### 2. HTTP REST API 接口
 
@@ -344,6 +345,7 @@ MINGYU_BROWSER_TEST_URL=http://127.0.0.1:18788/ pnpm check:browser-ai
 三山国王是潮汕与客家地区重要的民间信仰，祖庙位于广东省揭西县河婆街道。作者整理并保留了祖庙传承的 92 签灵签体系，每签保留签号、签题、签诗原文与典故。
 
 ### 📚 文档与基线目录
+- [品牌与皮肤自定义指南](docs/CUSTOMIZATION.md)
 - [Agent Skill 入口说明](skills/mingyu/SKILL.md)
 - [术数路由映射表](skills/mingyu/references/routing.md)
 - [考时与出生时间校准流程](skills/mingyu/references/time-calibration.md)

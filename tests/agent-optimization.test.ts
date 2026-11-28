@@ -148,7 +148,7 @@ test('Worker 支持 CORS 跨域预检、/api/health 与 /mcp?mode=router', async
 });
 
 test('OpenAPI 3.1 规范覆盖全量端点与全部术数方法', () => {
-  const doc = generateOpenApiDocument('https://aov.cc');
+  const doc = generateOpenApiDocument('https://sydf.cc');
   assert.equal(doc.openapi, '3.1.0');
   assert.deepEqual(doc.components.schemas.MethodId.enum, [...methodIds]);
   for (const p of ['/api/health', '/api/methods', '/api/schema', '/api/prompts', '/api/calculate', '/api/prompt']) {
