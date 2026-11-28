@@ -2086,71 +2086,21 @@
     height: 204px;
   }
 
-  .ssgw-cylinder-idle-wrap {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    transition: opacity 0.16s ease;
-    pointer-events: none;
-  }
-
   .ssgw-cylinder-video {
-    position: absolute;
-    inset: 0;
-    margin: auto;
     display: block;
     width: 240px;
     max-width: 100%;
     height: 220px;
     object-fit: contain;
     pointer-events: none;
-    transition: opacity 0.16s ease;
   }
 
   .ssgw-cylinder-trigger.is-still .ssgw-cylinder-video {
     height: 200px;
   }
 
-  .ssgw-cylinder-trigger.is-shaking .ssgw-cylinder-video {
+  .ssgw-cylinder-fallback-img.is-shaking {
     animation: sign-video-pulse 0.36s ease-in-out infinite alternate;
-  }
-
-  .ssgw-fallback-cylinder {
-    width: 138px;
-    height: 172px;
-    color: var(--secondary-strong);
-  }
-
-  .ssgw-fallback-cylinder.is-shaking {
-    animation: sign-video-pulse 0.36s ease-in-out infinite alternate;
-  }
-
-  .ssgw-svg-lot-tip {
-    color: var(--accent-strong);
-  }
-
-  .ssgw-svg-lot-heads {
-    fill: var(--accent);
-  }
-
-  .ssgw-svg-cylinder-body {
-    fill: color-mix(in srgb, var(--accent-strong) 18%, var(--surface-muted));
-    stroke: var(--secondary-strong);
-  }
-
-  .ssgw-svg-cylinder-rim {
-    fill: color-mix(in srgb, var(--secondary) 24%, var(--surface-base));
-    stroke: var(--secondary-strong);
-  }
-
-  .ssgw-svg-cylinder-plaque {
-    fill: var(--surface-base);
-    stroke: var(--accent-strong);
-  }
-
-  .ssgw-svg-cylinder-char {
-    fill: var(--accent-strong);
-    font-family: var(--ssgw-serif);
   }
 
   .ssgw-stage-caption strong {
@@ -2557,6 +2507,10 @@
       gap: 6px;
     }
 
+    .almanac-topic-grid > button:last-child:nth-child(3n + 1) {
+      grid-column: 1 / -1;
+    }
+
     .almanac-topic-grid button {
       min-height: 36px;
       padding: 6px 8px;
@@ -2812,8 +2766,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .ssgw-cylinder-trigger.is-shaking .ssgw-cylinder-video,
-    .ssgw-fallback-cylinder.is-shaking,
+    .ssgw-cylinder-fallback-img.is-shaking,
     .ssgw-lot-plaque,
     .ssgw-confirmed-stamp,
     .ssgw-cup-altar.is-throwing .ssgw-bei-cup.is-left,
@@ -2947,9 +2900,16 @@
 /* ─── 直出真盘工作台（奇门 / 六壬 / 太乙 / 皇极 / 五运） ─── */
 .live-chart-workbench {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   width: 100%;
   min-width: 0;
+  max-width: 100%;
+}
+
+.live-chart-workbench > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .live-chart-toolbar {
@@ -2963,6 +2923,8 @@
   border: 1px solid var(--border-soft);
   background: var(--surface-elevated);
   box-shadow: var(--shadow-sm);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .live-chart-controls {
@@ -2971,7 +2933,14 @@
   align-items: center;
   gap: 6px 8px;
   min-width: 0;
+  max-width: 100%;
   flex: 1 1 auto;
+}
+
+.live-chart-controls .unified-time-block,
+.unified-time-controls {
+  max-width: 100%;
+  min-width: 0;
 }
 
 .live-chart-divider {
@@ -2990,9 +2959,16 @@
 
 @media (min-width: 680px) and (max-width: 1023px) {
   .live-chart-toolbar {
-    flex-wrap: nowrap;
+    flex-direction: column;
+    align-items: stretch;
     gap: 8px;
     padding: 8px 10px;
+  }
+
+  .live-chart-actions {
+    width: 100%;
+    margin-left: 0;
+    justify-content: flex-end;
   }
 
   .live-chart-submit-btn {
@@ -3140,7 +3116,17 @@
 .ritual-sanctuary {
   --ritual-serif: 'Songti SC', 'STSong', 'Noto Serif SC', 'Source Han Serif SC', 'SimSun', Georgia, serif;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ritual-sanctuary > *,
+.ritual-stage-body > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .ritual-sanctuary-head {
@@ -3150,6 +3136,8 @@
   justify-content: space-between;
   gap: 8px 14px;
   padding-inline: 2px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .ritual-sanctuary-head.is-right-only {
@@ -4440,6 +4428,45 @@
 }
 
 @layer components.responsive {
+@media (max-width: 1023px) {
+  .xlr-live-head,
+  .jkj-live-meta,
+  .card-studio-config-pills {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    justify-content: flex-start;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .xlr-live-head > *,
+  .jkj-live-meta > *,
+  .card-studio-config-pills > * {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .card-studio-config-bar {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    gap: 6px;
+  }
+
+  .card-studio-config-select {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+  }
+}
+
 @media (max-width: 679px) {
   .xlr-workbench,
   .mh-direction-split,
@@ -4618,12 +4645,14 @@
   }
 
   .card-studio-config-select {
-    flex-basis: 100%;
+    flex-basis: auto;
+    width: 100%;
   }
 
   .card-studio-config-pills {
     width: 100%;
-    justify-content: space-between;
+    min-width: 0;
+    justify-content: flex-start;
   }
 
   .tarot-preview-cards-row,

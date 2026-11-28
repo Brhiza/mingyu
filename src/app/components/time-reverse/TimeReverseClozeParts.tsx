@@ -77,11 +77,12 @@ export function ChipSuggestions({
   );
 
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-1.5">
-      <span className="text-[11.5px] font-medium text-[var(--text-muted)]">快捷填入：</span>
-      {chips.map((chip) => {
+    <div className="mt-2 grid grid-cols-2 gap-1.5 lg:flex lg:flex-wrap lg:items-center">
+      <span className="col-span-full text-[11.5px] font-medium text-[var(--text-muted)] lg:col-auto">快捷填入：</span>
+      {chips.map((chip, idx) => {
         const isActive =
           mode === 'replace' ? value.trim() === chip : activeParts.includes(chip);
+        const isOddLast = chips.length % 2 === 1 && idx === chips.length - 1;
         return (
           <button
             key={chip}
@@ -94,7 +95,8 @@ export function ChipSuggestions({
               }
             }}
             className={cn(
-              'rounded-full border px-2.5 py-0.5 text-[12px] transition-colors cursor-pointer',
+              'min-w-0 truncate rounded-full border px-2 py-1 text-[11.5px] text-center whitespace-nowrap transition-colors cursor-pointer lg:px-2.5 lg:py-0.5 lg:text-[12px]',
+              isOddLast && 'col-span-2 lg:col-auto',
               isActive
                 ? 'border-[var(--accent-strong)] bg-[var(--state-selected-surface)] font-bold text-[var(--state-selected-text)]'
                 : 'border-[var(--border-soft)] bg-[var(--surface-soft)] font-medium text-[var(--text-secondary)] hover:border-[var(--border-contrast)] hover:text-[var(--text-strong)]',

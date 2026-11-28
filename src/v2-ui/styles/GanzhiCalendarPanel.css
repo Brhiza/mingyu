@@ -460,6 +460,15 @@
   gap: 5px;
 }
 
+.ganzhi-hour-grid > .ganzhi-hour-item:last-child:nth-child(3n + 1) {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+
 .ganzhi-hour-item {
   display: grid;
   gap: 1px;
@@ -673,6 +682,21 @@
 
   .ganzhi-hour-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ganzhi-hour-grid > .ganzhi-hour-item:last-child:nth-child(3n + 1) {
+    grid-column: auto;
+    display: grid;
+    gap: 1px;
+  }
+
+  .ganzhi-hour-grid > .ganzhi-hour-item:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 10px;
   }
 }
 

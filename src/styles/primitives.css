@@ -1696,7 +1696,7 @@ label.workspace-ui-field > span:first-child {
 
 @media (max-width: 679px) {
   .ui-toast-stack {
-    top: 12px;
+    top: calc(12px + env(safe-area-inset-top, 0px));
     right: 50%;
     transform: translateX(50%);
   }

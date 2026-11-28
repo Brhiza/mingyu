@@ -3,13 +3,16 @@ import {
   Bot,
   ChevronRight,
   Clock,
+  Download,
   ExternalLink,
   FolderOpen,
   FolderPlus,
   Heart,
   LayoutGrid,
   Moon,
+  RefreshCw,
   Settings,
+  Smartphone,
   Sparkles,
   Sun,
 } from 'lucide-react';
@@ -23,6 +26,10 @@ export interface MePageProps {
   historyCount: number;
   aiActive: boolean;
   meritBoxUrl?: string;
+  pwaIsStandalone?: boolean;
+  pwaUpdateAvailable?: boolean;
+  onInstallPwa?: () => void;
+  onCheckPwaUpdate?: () => void;
   onOpenCases: () => void;
   onNewCase: () => void;
   onOpenCaseChart: (record: PersonalCase) => void;
@@ -31,6 +38,7 @@ export interface MePageProps {
   onOpenFortune: () => void;
   onOpenConnect: () => void;
   onOpenSettings: () => void;
+  onOpenOfflineSettings?: () => void;
 }
 
 function MeRow({
@@ -74,6 +82,10 @@ export function MePage({
   historyCount,
   aiActive,
   meritBoxUrl,
+  pwaIsStandalone = false,
+  pwaUpdateAvailable = false,
+  onInstallPwa,
+  onCheckPwaUpdate,
   onOpenCases,
   onNewCase,
   onOpenCaseChart,
@@ -82,6 +94,7 @@ export function MePage({
   onOpenFortune,
   onOpenConnect,
   onOpenSettings,
+  onOpenOfflineSettings,
 }: MePageProps) {
   const [darkMode, setDarkMode] = React.useState<boolean>(() => getDisplayThemeMode() === 'dark');
 
@@ -198,6 +211,26 @@ export function MePage({
           />
         </div>
         <MeRow icon={Settings} label="外观与排盘设置" onClick={onOpenSettings} />
+        {pwaIsStandalone ? (
+          <MeRow
+            icon={Smartphone}
+            label="独立应用"
+            trailing={<Badge variant="good">已安装</Badge>}
+            onClick={onOpenOfflineSettings ?? onOpenSettings}
+          />
+        ) : onInstallPwa ? (
+          <MeRow icon={Download} label="添加到主屏幕" onClick={onInstallPwa} />
+        ) : null}
+        {onCheckPwaUpdate ? (
+          <MeRow
+            icon={RefreshCw}
+            label="检查更新"
+            trailing={
+              pwaUpdateAvailable ? <Badge variant="accent">有新版本</Badge> : undefined
+            }
+            onClick={onCheckPwaUpdate}
+          />
+        ) : null}
       </Card>
 
       {/* 公益支持（仅配置时展示） */}

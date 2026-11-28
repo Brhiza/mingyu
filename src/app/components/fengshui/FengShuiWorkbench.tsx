@@ -219,7 +219,7 @@ export default function FengShuiWorkbench({
       ) : (
         <div className="grid gap-3">
           {/* 3步引导进度条 */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="fs-stepper" role="tablist" aria-label="住宅体检步骤">
               {(
                 [
@@ -250,7 +250,13 @@ export default function FengShuiWorkbench({
               })}
             </div>
 
-            <Button type="button" variant="ghost" size="xs" onClick={finishWizardToReport}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="self-end sm:self-auto"
+              onClick={finishWizardToReport}
+            >
               <span>直接看报告 →</span>
             </Button>
           </div>
@@ -440,29 +446,39 @@ export default function FengShuiWorkbench({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-soft)] pt-3">
-                <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--text-secondary)]">
-                  <Badge variant="warn">{`${annualSha.year}忌动土`}</Badge>
-                  <span>{`五黄/太岁在「${fiveShaDir}」，三煞在「${annualSha.sanSha.direction}」`}</span>
-                  <button
-                    type="button"
-                    onClick={() => onOpenAlmanacPreset('renovation', participants)}
-                    className="inline-flex items-center gap-1 border-0 bg-transparent p-0 font-bold text-[var(--accent-strong)] cursor-pointer hover:underline"
-                  >
-                    <Hammer className="h-3 w-3" />
-                    <span>装修择吉</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onOpenAlmanacPreset('move', participants)}
-                    className="inline-flex items-center gap-1 border-0 bg-transparent p-0 font-bold text-[var(--accent-strong)] cursor-pointer hover:underline"
-                  >
-                    <Home className="h-3 w-3" />
-                    <span>搬家择吉</span>
-                  </button>
+              <div className="flex flex-col items-stretch gap-3 border-t border-[var(--border-soft)] pt-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="grid gap-1.5 text-[11.5px] text-[var(--text-secondary)]">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge variant="warn">{`${annualSha.year}忌动土`}</Badge>
+                    <span>{`五黄/太岁在「${fiveShaDir}」，三煞在「${annualSha.sanSha.direction}」`}</span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => onOpenAlmanacPreset('renovation', participants)}
+                      className="inline-flex items-center gap-1 border-0 bg-transparent p-0 font-bold text-[var(--accent-strong)] cursor-pointer hover:underline"
+                    >
+                      <Hammer className="h-3 w-3" />
+                      <span>装修择吉</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenAlmanacPreset('move', participants)}
+                      className="inline-flex items-center gap-1 border-0 bg-transparent p-0 font-bold text-[var(--accent-strong)] cursor-pointer hover:underline"
+                    >
+                      <Home className="h-3 w-3" />
+                      <span>搬家择吉</span>
+                    </button>
+                  </div>
                 </div>
 
-                <Button type="button" variant="primary" size="md" onClick={() => setWizardStep(2)}>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="md"
+                  className="w-full justify-center sm:w-auto"
+                  onClick={() => setWizardStep(2)}
+                >
                   <span>下一步</span>
                   <ArrowRight className="h-4 w-4" />
                 </Button>

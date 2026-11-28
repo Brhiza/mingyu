@@ -736,8 +736,8 @@ export function FortunePage({
             className="almanac-folio rounded-2xl bg-[var(--surface-base)] overflow-hidden"
           >
             {/* 黄历书眉：日期翻页 + 档案切换 + 推演明细 */}
-            <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-[var(--border-contrast)] bg-[var(--accent-surface)] px-2.5 py-2 sm:gap-2 sm:px-5 sm:py-2.5">
-              <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-col items-stretch gap-2 border-b border-[var(--border-contrast)] bg-[var(--accent-surface)] px-3 py-2 min-[680px]:flex-row min-[680px]:items-center min-[680px]:justify-between sm:px-5 sm:py-2.5">
+              <div className="flex items-center gap-1.5">
                 <Button
                   variant="secondary"
                   size="xs"
@@ -829,7 +829,7 @@ export function FortunePage({
                 ) : null}
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center justify-between gap-1.5 min-[680px]:justify-end">
                 {selectedCase ? (
                   <span className="inline-flex h-7 items-center gap-1 rounded-full border border-[var(--accent-strong)] bg-[var(--state-selected-surface)] pl-2.5 pr-1 text-xs font-bold text-[var(--state-selected-text)]">
                     <span>{selectedCase.name || '未命名'}</span>

@@ -39,30 +39,36 @@ export function FortuneTimelineSection({
             </span>
           </div>
           <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-6">
-            {fortuneData.timeline.hours.map((h) => (
-              <div
-                key={h.name}
-                className={cn(
-                  'grid gap-0.5 rounded-[10px] border px-2.5 py-2 text-[11px]',
-                  h.rating === '吉'
-                    ? 'border-[color-mix(in_srgb,var(--success-text)_28%,var(--border-soft))] bg-[color-mix(in_srgb,var(--success-text)_5%,var(--surface-elevated-strong))]'
-                    : 'border-[var(--border-soft)] bg-[var(--surface-elevated-strong)]',
-                )}
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <strong className="text-[12px] text-[var(--text-strong)]">
-                    {h.name} · {h.ganzhi}
-                  </strong>
-                  <span className={cn('rounded-full border px-1.5 py-0.5 text-[10px] font-bold leading-none', trendBadgeCls(h.rating))}>
-                    {h.rating}
+            {fortuneData.timeline.hours.map((h, idx, arr) => {
+              const isOddTrailing = idx === arr.length - 1 && arr.length % 2 === 1;
+              return (
+                <div
+                  key={h.name}
+                  className={cn(
+                    'rounded-[10px] border px-2.5 py-2 text-[11px]',
+                    isOddTrailing
+                      ? 'col-span-full flex flex-wrap items-center justify-between gap-2'
+                      : 'grid gap-0.5',
+                    h.rating === '吉'
+                      ? 'border-[color-mix(in_srgb,var(--success-text)_28%,var(--border-soft))] bg-[color-mix(in_srgb,var(--success-text)_5%,var(--surface-elevated-strong))]'
+                      : 'border-[var(--border-soft)] bg-[var(--surface-elevated-strong)]',
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <strong className="text-[12px] text-[var(--text-strong)]">
+                      {h.name} · {h.ganzhi}
+                    </strong>
+                    <span className={cn('rounded-full border px-1.5 py-0.5 text-[10px] font-bold leading-none', trendBadgeCls(h.rating))}>
+                      {h.rating}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[10px] text-[var(--text-muted)]">{h.range}</span>
+                  <span className="truncate text-[var(--text-secondary)]" title={h.note}>
+                    {h.note}
                   </span>
                 </div>
-                <span className="font-mono text-[10px] text-[var(--text-muted)]">{h.range}</span>
-                <span className="truncate text-[var(--text-secondary)]" title={h.note}>
-                  {h.note}
-                </span>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </>
       ) : null}

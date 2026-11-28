@@ -90,6 +90,7 @@
     background: var(--surface-soft);
     color: var(--text-strong);
     font-weight: 700;
+    white-space: nowrap;
   }
 
   .bazi-pillars-cell.is-head {
@@ -1657,7 +1658,7 @@
 
   .bazi-extra-pillars {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 8px;
   }
 
@@ -2611,6 +2612,12 @@
 
   @media (min-width: 680px) and (max-width: 979px) {
     .minglu-pillars-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 680px) and (max-width: 1023px) {
+    .bazi-extra-pillars {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }

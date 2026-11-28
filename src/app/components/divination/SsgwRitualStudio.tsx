@@ -18,59 +18,6 @@ export function toChineseLotNumber(num: number): string {
   return `第${tensPart}${onesPart}签`;
 }
 
-function FallbackLotCylinderSvg({ isShaking }: { isShaking: boolean }) {
-  return (
-    <svg
-      className={`ssgw-fallback-cylinder${isShaking ? ' is-shaking' : ''}`}
-      viewBox="0 0 140 180"
-      fill="none"
-      aria-label="三山国王灵签竹签筒"
-    >
-      <g stroke="currentColor" strokeWidth="4.2" strokeLinecap="round">
-        <line x1="52" y1="64" x2="46" y2="24" opacity="0.65" />
-        <line x1="60" y1="62" x2="57" y2="18" opacity="0.82" />
-        <line x1="69" y1="60" x2="70" y2="14" className="ssgw-svg-lot-tip" />
-        <line x1="78" y1="62" x2="82" y2="19" opacity="0.78" />
-        <line x1="86" y1="64" x2="93" y2="26" opacity="0.6" />
-      </g>
-      <g className="ssgw-svg-lot-heads">
-        <circle cx="46" cy="24" r="2.2" />
-        <circle cx="57" cy="18" r="2.2" />
-        <circle cx="70" cy="14" r="2.6" />
-        <circle cx="82" cy="19" r="2.2" />
-        <circle cx="93" cy="26" r="2.2" />
-      </g>
-      <path
-        d="M42 64C42 60 98 60 98 64L94 152C94 158 46 158 46 152L42 64Z"
-        className="ssgw-svg-cylinder-body"
-        strokeWidth="2"
-      />
-      <ellipse cx="70" cy="64" rx="28" ry="6.5" className="ssgw-svg-cylinder-rim" strokeWidth="1.8" />
-      <path d="M44 96C56 100 84 100 96 96" stroke="currentColor" strokeWidth="1.5" opacity="0.55" />
-      <path d="M45 128C57 132 83 132 95 128" stroke="currentColor" strokeWidth="1.5" opacity="0.55" />
-      <rect
-        x="59"
-        y="100"
-        width="22"
-        height="26"
-        rx="3"
-        className="ssgw-svg-cylinder-plaque"
-        strokeWidth="1.2"
-      />
-      <text
-        x="70"
-        y="117"
-        textAnchor="middle"
-        fontSize="11"
-        fontWeight="700"
-        className="ssgw-svg-cylinder-char"
-      >
-        签
-      </text>
-    </svg>
-  );
-}
-
 function FallbackCupSvg({ face }: { face: 'yang' | 'yin' }) {
   return (
     <svg
@@ -147,17 +94,27 @@ export function SsgwRitualStudio({
 
   React.useEffect(() => {
     const video = videoRef.current;
-    if (!video || !isShaking) {
-      if (video && !candidateNumber && !isShaking) {
-        try {
-          video.pause();
-          video.currentTime = 0;
-        } catch {}
+    if (!isShaking) {
+      if (video) {
+        video.pause();
+        if (video.readyState >= 1) {
+          try {
+            video.currentTime = 0;
+          } catch {}
+        }
       }
       return;
     }
 
+    if (videoFailed || !video) {
+      const failTimer = window.setTimeout(() => {
+        onShakeCompleteRef.current();
+      }, 800);
+      return () => window.clearTimeout(failTimer);
+    }
+
     let settled = false;
+    let retryTimer: number | null = null;
     const fallbackTimer = window.setTimeout(() => {
       if (!settled) {
         settled = true;
@@ -169,39 +126,50 @@ export function SsgwRitualStudio({
       if (settled) return;
       settled = true;
       window.clearTimeout(fallbackTimer);
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
       onShakeCompleteRef.current();
     };
 
     const handleEnded = () => settleShake();
-    const handleCanPlay = () => {
+    const startPlayback = () => {
       try {
         video.currentTime = 0;
       } catch {}
       void video.play().catch(() => {
-        window.setTimeout(settleShake, 1200);
+        if (retryTimer === null) {
+          retryTimer = window.setTimeout(settleShake, 1200);
+        }
       });
     };
     const handleError = () => {
       setVideoFailed(true);
-      window.setTimeout(settleShake, 800);
+      if (retryTimer === null) {
+        retryTimer = window.setTimeout(settleShake, 800);
+      }
     };
 
     video.addEventListener('ended', handleEnded, { once: true });
-    video.addEventListener('canplay', handleCanPlay, { once: true });
+    video.addEventListener('canplay', startPlayback, { once: true });
     video.addEventListener('error', handleError, { once: true });
 
     if (video.readyState >= 2) {
-      handleCanPlay();
+      startPlayback();
     }
 
     return () => {
       settled = true;
       window.clearTimeout(fallbackTimer);
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+      }
       video.removeEventListener('ended', handleEnded);
-      video.removeEventListener('canplay', handleCanPlay);
+      video.removeEventListener('canplay', startPlayback);
       video.removeEventListener('error', handleError);
     };
-  }, [isShaking, candidateNumber]);
+  }, [isShaking, candidateNumber, videoFailed]);
 
   const parsedNum = Number.parseInt(candidateNumber, 10);
   const validLotNum =
@@ -379,19 +347,11 @@ export function SsgwRitualStudio({
                 onClick={onRequestShake}
                 aria-label={isShaking ? '正在摇签' : '点击签筒摇签'}
               >
-                <span
-                  className="ssgw-cylinder-idle-wrap"
-                  style={{ opacity: isShaking && !videoFailed ? 0 : 1 }}
-                  aria-hidden={isShaking && !videoFailed}
-                >
-                  <FallbackLotCylinderSvg isShaking={isShaking} />
-                </span>
                 {!videoFailed ? (
                   <video
                     ref={videoRef}
                     className="ssgw-cylinder-video"
-                    style={{ opacity: isShaking ? 1 : 0 }}
-                    autoPlay={isShaking}
+                    poster="/divination-assets/ritual/fortune-shake-poster.webp"
                     loop={false}
                     muted
                     playsInline
@@ -409,7 +369,14 @@ export function SsgwRitualStudio({
                   >
                     <source src="/divination-assets/ritual/fortune-shake.webm" type="video/webm" />
                   </video>
-                ) : null}
+                ) : (
+                  <img
+                    className={`ssgw-cylinder-video ssgw-cylinder-fallback-img${isShaking ? ' is-shaking' : ''}`}
+                    src="/divination-assets/ritual/fortune-shake-poster.webp"
+                    alt="三山国王灵签签筒"
+                    draggable={false}
+                  />
+                )}
               </button>
 
               <div className="ssgw-stage-caption">
@@ -511,7 +478,12 @@ export function SsgwRitualStudio({
         {mode === 'random' ? (
           <div className="ssgw-random-stage">
             <div className="ssgw-cylinder-trigger is-still" aria-hidden="true">
-              <FallbackLotCylinderSvg isShaking={false} />
+              <img
+                className="ssgw-cylinder-video"
+                src="/divination-assets/ritual/fortune-shake-poster.webp"
+                alt=""
+                draggable={false}
+              />
             </div>
             <div className="ssgw-stage-caption">
               <strong>九十二签 · 诚心机选</strong>

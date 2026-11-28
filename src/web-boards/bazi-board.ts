@@ -702,7 +702,7 @@ export function renderBaziBoard(container: HTMLElement, value: unknown): boolean
       `${col.isDay ? ' is-day-master' : ''}${col.isFortune ? ' is-fortune-col' : ''}${col.isFortuneStart ? ' is-fortune-start' : ''}`;
 
     // 表头行（所有列均维持两行等高结构，确保主标题水平基线严格对齐）
-    table.append(el('div', { className: 'bazi-pillars-cell is-label is-head', text: displayColumns.length > 4 ? '四柱/运' : '四柱' }));
+    table.append(el('div', { className: 'bazi-pillars-cell is-label is-head', text: '四柱' }));
     for (const col of displayColumns) {
       const headCell = el('div', {
         className: `bazi-pillars-cell is-head${colToneClass(col)}`.trim(),

@@ -12,6 +12,7 @@ import {
   type PersonalChartTabId,
 } from '../v2-ui/chart-tabs';
 import { applyGlobalRulesToPayload, loadGlobalRules } from '../web-settings';
+import { syncDocumentFavicon } from './theme-favicon';
 
 export type WorkspaceRouteId =
   | 'home'
@@ -205,9 +206,15 @@ export function saveWorkspacePreferences(next: WorkspacePreferences): WorkspaceP
   return next;
 }
 
+let themeColorSyncRafId: number | null = null;
+
 export function syncDocumentThemeColor(): void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
-  window.requestAnimationFrame(() => {
+  if (themeColorSyncRafId !== null && typeof window.cancelAnimationFrame === 'function') {
+    window.cancelAnimationFrame(themeColorSyncRafId);
+  }
+  themeColorSyncRafId = window.requestAnimationFrame(() => {
+    themeColorSyncRafId = null;
     const surface = getComputedStyle(document.documentElement)
       .getPropertyValue('--surface-page')
       .trim();
@@ -221,6 +228,9 @@ export function syncDocumentThemeColor(): void {
     if (appleMeta) {
       appleMeta.content = getDisplayThemeMode() === 'dark' ? 'black-translucent' : 'default';
     }
+    const activeTheme = document.documentElement.getAttribute('data-accent-theme') || 'blossom';
+    syncDocumentFavicon(activeTheme);
+    document.documentElement.style.removeProperty('background-color');
   });
 }
 
@@ -250,6 +260,8 @@ export function setDisplayThemeMode(mode: 'light' | 'dark'): void {
   syncDocumentThemeColor();
 }
 
+let colorSchemeListenerBound = false;
+
 export function initSavedDisplayThemeMode(): void {
   try {
     const saved = localStorage.getItem('mingyu-theme-mode');
@@ -257,6 +269,19 @@ export function initSavedDisplayThemeMode(): void {
       document.documentElement.setAttribute('data-theme', saved);
     }
   } catch {}
+  if (
+    !colorSchemeListenerBound &&
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function'
+  ) {
+    colorSchemeListenerBound = true;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    mq.addEventListener('change', () => {
+      if (!document.documentElement.getAttribute('data-theme')) {
+        syncDocumentThemeColor();
+      }
+    });
+  }
   syncDocumentThemeColor();
 }
 

@@ -2,7 +2,7 @@ import { defineConfig, type Plugin, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { characterVersion } from './scripts/character-version.mjs';
@@ -166,6 +166,37 @@ function aiConnectArtifactsPlugin(): Plugin {
   };
 }
 
+function collectManifestEntryFiles(
+  manifest: Record<string, { file?: string; css?: string[]; imports?: string[] }>,
+  entryKey: string,
+  seen = new Set<string>(),
+  out = new Set<string>(),
+): string[] {
+  if (!entryKey || seen.has(entryKey)) return [...out];
+  seen.add(entryKey);
+  const item = manifest[entryKey];
+  if (!item) return [...out];
+  if (item.file) out.add(`/${item.file}`);
+  for (const css of item.css ?? []) {
+    out.add(`/${css}`);
+  }
+  for (const imp of item.imports ?? []) {
+    collectManifestEntryFiles(manifest, imp, seen, out);
+  }
+  return [...out];
+}
+
+function listDirFilesWithSizes(dir: string, urlPrefix: string, filterFn: (name: string) => boolean) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter(filterFn)
+    .sort()
+    .map((name) => ({
+      url: `${urlPrefix}/${name}`,
+      bytes: statSync(join(dir, name)).size,
+    }));
+}
+
 function swVersionStampPlugin(): Plugin {
   const rootDir = dirname(fileURLToPath(import.meta.url));
   return {
@@ -176,16 +207,76 @@ function swVersionStampPlugin(): Plugin {
       const swSource = readFileSync(swPath, 'utf8');
       if (!swSource.includes('__MINGYU_SW_VERSION__')) return;
       const hash = createHash('sha256');
+      const charVersionPath = join(rootDir, 'src/data/characters/version.json');
+      const staticVersionPath = join(rootDir, 'src/data/static-data-version.json');
+      const asteroidVersionPath = join(rootDir, 'src/systems/astrology/data/version.json');
       for (const file of [
         join(outDir, 'index.html'),
-        join(rootDir, 'src/data/characters/version.json'),
-        join(rootDir, 'src/data/static-data-version.json'),
-        join(rootDir, 'src/systems/astrology/data/version.json'),
+        charVersionPath,
+        staticVersionPath,
+        asteroidVersionPath,
       ]) {
         hash.update(readFileSync(file));
       }
       const version = hash.digest('hex').slice(0, 8);
-      writeFileSync(swPath, swSource.replace('__MINGYU_SW_VERSION__', version), 'utf8');
+      let nextSw = swSource.replace('__MINGYU_SW_VERSION__', version);
+
+      const viteManifestPath = join(outDir, '.vite/manifest.json');
+      let precacheAssets: string[] = [];
+      if (existsSync(viteManifestPath)) {
+        try {
+          const viteManifest = JSON.parse(readFileSync(viteManifestPath, 'utf8')) as Record<
+            string,
+            { file?: string; css?: string[]; imports?: string[] }
+          >;
+          precacheAssets = collectManifestEntryFiles(viteManifest, 'index.html');
+        } catch {}
+      }
+      nextSw = nextSw.replace("'__MINGYU_PRECACHE_ASSETS__'", JSON.stringify(precacheAssets));
+      writeFileSync(swPath, nextSw, 'utf8');
+
+      const charVersion = (JSON.parse(readFileSync(charVersionPath, 'utf8')) as { version: string }).version;
+      const staticVersion = (JSON.parse(readFileSync(staticVersionPath, 'utf8')) as { version: string }).version;
+      const asteroidVersion = (JSON.parse(readFileSync(asteroidVersionPath, 'utf8')) as { version: string }).version;
+
+      const coreAssets = [
+        ...listDirFilesWithSizes(join(outDir, 'assets'), '/assets', (name) => !name.endsWith('.map')),
+        ...listDirFilesWithSizes(
+          join(outDir, 'static-data', staticVersion),
+          `/static-data/${staticVersion}`,
+          (name) => name.endsWith('.json'),
+        ),
+        ...listDirFilesWithSizes(
+          join(outDir, 'asteroid-data', asteroidVersion),
+          `/asteroid-data/${asteroidVersion}`,
+          (name) => name.endsWith('.json'),
+        ),
+      ];
+      const characterAssets = listDirFilesWithSizes(
+        join(outDir, 'character-data', charVersion),
+        `/character-data/${charVersion}`,
+        (name) => name.endsWith('.json'),
+      );
+      const coreBytes = coreAssets.reduce((sum, item) => sum + item.bytes, 0);
+      const characterBytes = characterAssets.reduce((sum, item) => sum + item.bytes, 0);
+
+      writeFileSync(
+        join(outDir, 'pwa-offline-manifest.json'),
+        JSON.stringify(
+          {
+            version,
+            coreCount: coreAssets.length,
+            coreBytes,
+            characterCount: characterAssets.length,
+            characterBytes,
+            coreAssets,
+            characterAssets,
+          },
+          null,
+          2,
+        ) + '\n',
+        'utf8',
+      );
     },
   };
 }
@@ -197,6 +288,12 @@ function brandConfigHtmlPlugin(): Plugin {
     name: 'mingyu-brand-config',
     transformIndexHtml(html) {
       let next = html.replace(/<title>[^<]*<\/title>/, `<title>${brand.appName}</title>`);
+      if (brand.appName !== '命语') {
+        next = next.replace(
+          /<meta name="apple-mobile-web-app-title" content="[^"]*">/,
+          `<meta name="apple-mobile-web-app-title" content="${brand.appName}">`,
+        );
+      }
       if (brand.appSlogan && brand.appSlogan !== defaultSlogan) {
         next = next.replace(defaultSlogan, brand.appSlogan);
       } else if (brand.appName !== '命语' && !brand.appSlogan) {

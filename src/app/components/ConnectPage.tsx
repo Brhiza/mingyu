@@ -296,7 +296,7 @@ export function ConnectPage({ onNavigateHome }: ConnectPageProps = {}) {
 
       {/* 2. 外部 AI 客户端接入（单一统一切换卡：远程 MCP / REST 接口 / Agent Skill） */}
       <Card className={cn(UNIFIED_PANEL_CLS, 'grid min-w-0 max-w-full grid-cols-1 gap-4')}>
-        <div className="flex min-w-0 max-w-full flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border-soft)] pb-3.5">
+        <div className="flex min-w-0 max-w-full flex-col items-stretch gap-2.5 border-b border-[var(--border-soft)] pb-3.5 lg:flex-row lg:items-center lg:justify-between">
           <h2 className="m-0 font-sans text-[15.5px] font-extrabold text-[var(--text-strong)]">
             外部客户端接入
           </h2>

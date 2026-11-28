@@ -373,13 +373,13 @@ export function TimeReversePage({
       </Card>
 
       {/* 一、已知出生线索（全部非必填） */}
-      <Card className="grid gap-3.5 p-4 sm:p-5">
+      <Card className="grid grid-cols-1 min-w-0 gap-3.5 p-4 sm:p-5">
         <h2 className="m-0 text-[15px] font-bold text-[var(--text-strong)]">
           一、出生线索
         </h2>
 
         {/* 填空 1：基本资料 */}
-        <div className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] p-3.5">
+        <div className="min-w-0 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] p-3.5">
           <div className="text-[14px] leading-[2.2] text-[var(--text-primary)]">
             <span>我是</span>
             <span className="mx-1.5 inline-flex items-center gap-1 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-base)] p-0.5 align-middle">
@@ -488,7 +488,7 @@ export function TimeReversePage({
         </div>
 
         {/* 填空 2：模糊时段印象 */}
-        <div className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] p-3.5">
+        <div className="min-w-0 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] p-3.5">
           <div className="text-[14px] leading-[2.2] text-[var(--text-primary)]">
             <span>家里人隐约记得我大约是在</span>
             <ClozeBlank

@@ -5,6 +5,7 @@ import {
   Clock,
   Compass,
   Dices,
+  Download,
   Heart,
   Home,
   LayoutGrid,
@@ -79,14 +80,18 @@ import { useAgentChat } from './hooks/useAgentChat';
 import { useCasesStore } from './hooks/useCasesStore';
 import { useEdgeSwipeBack } from './hooks/useEdgeSwipeBack';
 import { useHomeFortunePreview } from './hooks/useHomeFortunePreview';
+import { useModalBackDismiss } from './hooks/useModalBackDismiss';
+import { usePwaStatus } from './hooks/usePwaStatus';
+import { applyPwaUpdate, checkForPwaUpdate, promptNativeInstall } from '../lib/pwa';
 import { cn } from '../lib/utils';
 import type { CaseFillTarget } from './components/CasesDrawer';
 import { GlobalCaseSwitcher } from './components/GlobalCaseSwitcher';
 import { HomeFortuneBar, HomePage } from './components/HomePage';
 import type { LocalAgentApplyPayload } from './components/AgentChatPanel';
 import { PortalModalsHost } from './components/PortalModalsHost';
+import { PwaStatusBar } from './components/PwaStatusBar';
 import { ChunkErrorBoundary, WorkspaceSkeleton } from './components/WorkspaceSkeleton';
-import { Toaster } from '../components/ui';
+import { Toaster, toast } from '../components/ui';
 import {
   preloadChartExecution,
   preloadDomainAssets,
@@ -132,11 +137,15 @@ const ToolsHubPage = React.lazy(() =>
 const MePage = React.lazy(() =>
   import('./components/MePage').then((m) => ({ default: m.MePage })),
 );
+const PwaInstallGuideDialog = React.lazy(() =>
+  import('./components/PwaInstallGuideDialog').then((m) => ({ default: m.PwaInstallGuideDialog })),
+);
 import {
   applyWorkspaceTheme,
   initSavedDisplayThemeMode,
   readWorkspacePreferences,
   saveWorkspacePreferences,
+  syncDocumentThemeColor,
   type AlmanacSubTabId,
   type DivinationCenterMethod,
   type NameCharSubTabId,
@@ -206,8 +215,15 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
         setActiveThemeId(detail);
       }
     };
+    const onRemoteSkinsLoaded = () => {
+      syncDocumentThemeColor();
+    };
     window.addEventListener('mingyu:theme-changed', onThemeChanged);
-    return () => window.removeEventListener('mingyu:theme-changed', onThemeChanged);
+    window.addEventListener('mingyu:remote-skins-loaded', onRemoteSkinsLoaded);
+    return () => {
+      window.removeEventListener('mingyu:theme-changed', onThemeChanged);
+      window.removeEventListener('mingyu:remote-skins-loaded', onRemoteSkinsLoaded);
+    };
   }, []);
 
   const skinLogoUrl = getSkinLogoUrl(activeThemeId);
@@ -329,10 +345,65 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
   const [drawerTab, setDrawerTab] = React.useState<'cases' | null>(null);
   const [drawerFillTarget, setDrawerFillTarget] = React.useState<CaseFillTarget | null>(null);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
+  const [settingsInitialPage, setSettingsInitialPage] = React.useState<'general' | 'data' | undefined>(
+    undefined,
+  );
+  const [installGuideOpen, setInstallGuideOpen] = React.useState(false);
   const [caseEditorState, setCaseEditorState] = React.useState<{
     open: boolean;
     editingCase: PersonalCase | null;
   }>({ open: false, editingCase: null });
+  const pwa = usePwaStatus();
+
+  const openSettingsModal = React.useCallback((page?: 'general' | 'data') => {
+    setSettingsInitialPage(page);
+    setSettingsOpen(true);
+  }, []);
+
+  const handleInstallPwa = React.useCallback(async () => {
+    if (pwa.isStandalone) return;
+    if (pwa.canNativeInstall) {
+      const outcome = await promptNativeInstall();
+      if (outcome === 'unavailable') {
+        setInstallGuideOpen(true);
+      }
+      return;
+    }
+    setInstallGuideOpen(true);
+  }, [pwa.canNativeInstall, pwa.isStandalone]);
+
+  const handleCheckPwaUpdate = React.useCallback(async () => {
+    if (pwa.updateAvailable) {
+      applyPwaUpdate();
+      return;
+    }
+    const result = await checkForPwaUpdate();
+    if (result === 'update-available') {
+      toast.info('发现新版本，点击顶部提示即可更新');
+    } else if (result === 'up-to-date') {
+      toast.success('已是最新版本');
+    } else if (result === 'unsupported') {
+      toast.info('当前环境暂不支持在线检查更新');
+    } else {
+      toast.error('检查更新失败');
+    }
+  }, [pwa.updateAvailable]);
+
+  const { consumePopState: consumeModalBackPopState } = useModalBackDismiss({
+    isOpen: installGuideOpen || caseEditorState.open || settingsOpen || drawerTab === 'cases',
+    onDismiss: () => {
+      if (installGuideOpen) {
+        setInstallGuideOpen(false);
+      } else if (caseEditorState.open) {
+        setCaseEditorState({ open: false, editingCase: null });
+      } else if (settingsOpen) {
+        setSettingsOpen(false);
+      } else if (drawerTab === 'cases') {
+        setDrawerTab(null);
+        setDrawerFillTarget(null);
+      }
+    },
+  });
 
   // Form states
   const [chartError, setChartError] = React.useState<string | null>(null);
@@ -1022,6 +1093,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
   // 监听浏览器前进 / 后退
   React.useEffect(() => {
     const handlePopState = () => {
+      if (consumeModalBackPopState()) return;
       const parsed = parseWorkspaceLocation(window.location.pathname, window.location.search, {
         defaultChartFeature: preferences.defaultChartFeature,
         defaultDivinationFeature: preferences.defaultDivinationFeature,
@@ -1057,6 +1129,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, [
+    consumeModalBackPopState,
     navigateToRoute,
     preferences.defaultChartFeature,
     preferences.defaultDivinationFeature,
@@ -1767,6 +1840,18 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
                 <span>功德箱</span>
               </a>
             ) : null}
+            {pwa.canNativeInstall && !pwa.isStandalone ? (
+              <button
+                type="button"
+                aria-label="安装应用"
+                title="安装为独立应用"
+                className="workspace-topbar-action-btn inline-flex items-center gap-1.5"
+                onClick={() => void handleInstallPwa()}
+              >
+                <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="hidden min-[920px]:inline">安装</span>
+              </button>
+            ) : null}
             <button
               type="button"
               aria-label="历史记录"
@@ -1882,6 +1967,17 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
             >
               <Heart className="h-4 w-4 fill-current" aria-hidden="true" />
             </a>
+          ) : null}
+          {pwa.canNativeInstall && !pwa.isStandalone ? (
+            <button
+              type="button"
+              aria-label="安装应用"
+              title="安装为独立应用"
+              className="workspace-rail-util-btn"
+              onClick={() => void handleInstallPwa()}
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+            </button>
           ) : null}
           <button
             type="button"
@@ -2320,6 +2416,10 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
               }
               aiActive={chatModeActive}
               meritBoxUrl={MERIT_BOX_URL || undefined}
+              pwaIsStandalone={pwa.isStandalone}
+              pwaUpdateAvailable={pwa.updateAvailable}
+              onInstallPwa={() => void handleInstallPwa()}
+              onCheckPwaUpdate={() => void handleCheckPwaUpdate()}
               onOpenCases={() => navigateToRoute('cases', { domain: 'cases' })}
               onNewCase={() => setCaseEditorState({ open: true, editingCase: null })}
               onOpenCaseChart={openChartForCase}
@@ -2333,7 +2433,8 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
                 })
               }
               onOpenConnect={() => navigateToRoute('connect', { domain: 'connect' })}
-              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenSettings={() => openSettingsModal()}
+              onOpenOfflineSettings={() => openSettingsModal('data')}
             />
           ) : null}
 
@@ -2514,7 +2615,11 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
         {settingsOpen ? (
           <SettingsModal
             open={settingsOpen}
-            onOpenChange={setSettingsOpen}
+            onOpenChange={(open) => {
+              setSettingsOpen(open);
+              if (!open) setSettingsInitialPage(undefined);
+            }}
+            initialPage={settingsInitialPage}
             preferences={preferences}
             birthPlaceModal={sharedPlaceModal}
             onSaveAll={(nextPrefs, nextRules) => {
@@ -2531,6 +2636,22 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
               });
             }}
             onOpenAiConnect={() => navigateToRoute('connect', { domain: 'connect' })}
+            onInstallPwa={() => {
+              setSettingsOpen(false);
+              setSettingsInitialPage(undefined);
+              void handleInstallPwa();
+            }}
+          />
+        ) : null}
+      </React.Suspense>
+
+      {/* 8.5 非 Chromium 平台 PWA 安装指引弹窗（按需懒加载） */}
+      <React.Suspense fallback={null}>
+        {installGuideOpen ? (
+          <PwaInstallGuideDialog
+            open={installGuideOpen}
+            onOpenChange={setInstallGuideOpen}
+            platform={pwa.installPlatform}
           />
         ) : null}
       </React.Suspense>
@@ -2552,6 +2673,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
         </div>
       ) : null}
 
+      <PwaStatusBar />
       <Toaster />
     </div>
   );

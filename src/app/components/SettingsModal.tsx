@@ -42,13 +42,15 @@ import { SettingsTimeTab } from './settings/SettingsTimeTab';
 export interface SettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  initialPage?: SettingsPageId;
   preferences: WorkspacePreferences;
   birthPlaceModal: BirthPlaceModalController;
   onSaveAll: (nextPrefs: WorkspacePreferences, nextRules: GlobalRulesSettings) => void;
   onOpenAiConnect: () => void;
+  onInstallPwa?: () => void;
 }
 
-type SettingsPageId = 'general' | 'ai' | 'time-casting' | 'calendar-school' | 'data';
+export type SettingsPageId = 'general' | 'ai' | 'time-casting' | 'calendar-school' | 'data';
 
 const SETTINGS_PAGES: ReadonlyArray<{
   id: SettingsPageId;
@@ -59,18 +61,20 @@ const SETTINGS_PAGES: ReadonlyArray<{
   { id: 'ai', label: 'AI 模型', icon: Bot },
   { id: 'time-casting', label: '时间与起卦', icon: Clock },
   { id: 'calendar-school', label: '历法与流派', icon: BookOpen },
-  { id: 'data', label: '本地数据', icon: Database },
+  { id: 'data', label: '应用与数据', icon: Database },
 ];
 
 export function SettingsModal({
   open,
   onOpenChange,
+  initialPage,
   preferences,
   birthPlaceModal,
   onSaveAll,
   onOpenAiConnect,
+  onInstallPwa,
 }: SettingsModalProps) {
-  const [activePage, setActivePage] = React.useState<SettingsPageId>('general');
+  const [activePage, setActivePage] = React.useState<SettingsPageId>(initialPage ?? 'general');
   const [draft, setDraft] = React.useState<WorkspacePreferences>(() => ({ ...preferences }));
   const [rulesDraft, setRulesDraft] = React.useState<GlobalRulesSettings>(() => loadGlobalRules());
   const [colorScheme, setColorScheme] = React.useState<'light' | 'dark'>(() =>
@@ -95,6 +99,9 @@ export function SettingsModal({
   React.useEffect(() => {
     if (!open) return;
     didSaveRef.current = false;
+    if (initialPage) {
+      setActivePage(initialPage);
+    }
     setDraft({ ...preferences });
     setRulesDraft(loadGlobalRules());
     setColorScheme(getDisplayThemeMode());
@@ -105,7 +112,7 @@ export function SettingsModal({
         warnDev('SettingsModal', '加载远程皮肤配置失败', err);
       });
     }
-  }, [open, preferences]);
+  }, [open, initialPage, preferences]);
 
   const handleClose = () => {
     if (!didSaveRef.current) {
@@ -186,7 +193,7 @@ export function SettingsModal({
         aria-labelledby="workspace-settings-title"
       >
         {/* 顶部栏：手机端呈现原生子页头（左返回 · 中标题 · 右保存）；大屏呈现弹窗标题栏 */}
-        <DialogHeader className="workspace-settings-head px-3.5 py-2.5 pr-3.5 min-[680px]:px-5 min-[680px]:py-3.5 min-[680px]:pr-5">
+        <DialogHeader className="workspace-settings-head px-3.5 py-2.5 pr-3.5 max-[679px]:pt-[calc(10px+env(safe-area-inset-top,0px))] min-[680px]:px-5 min-[680px]:py-3.5 min-[680px]:pr-5">
           <div className="flex items-center justify-between gap-2 min-[680px]:hidden">
             <button
               type="button"
@@ -307,6 +314,7 @@ export function SettingsModal({
                 open={open}
                 hasRemoteAssets={hasRemoteAssets}
                 onRulesRestored={setRulesDraft}
+                onInstallPwa={onInstallPwa}
               />
             )}
           </div>

@@ -26,6 +26,7 @@ summary,
 html {
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
+  background-color: var(--surface-page);
 }
 
 body {
@@ -54,6 +55,7 @@ button,
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 body.has-workspace-dialog {
@@ -80,6 +82,10 @@ pre {
   font-size: 0.88rem;
 }
 
+th {
+  white-space: nowrap;
+}
+
 .full-width-label {
   display: grid;
   width: 100%;
@@ -100,7 +106,7 @@ pre {
 
 /* ─── 基础容器卡片 ─── */
 .page-shell {
-  min-height: 100vh;
+  min-height: 100dvh;
   padding: 24px 16px 36px;
 }
 

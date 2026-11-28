@@ -69,6 +69,8 @@
     color: var(--text-secondary);
     background: var(--surface-soft);
     border: 1px solid var(--border-soft);
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .board-chip.is-accent {
@@ -266,6 +268,8 @@
     padding: 2px 8px;
     border-radius: var(--radius-pill);
     font-size: 0.75rem;
+    max-width: 100%;
+    flex-shrink: 0;
     font-weight: 600;
     line-height: 1.4;
     border: 1px solid var(--border-soft);
@@ -293,10 +297,17 @@
 
   .wb-meta-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     align-items: stretch;
     gap: 8px 10px;
     margin: 0;
+  }
+
+  .wb-meta-grid:not(.is-single) > .wb-meta-item:last-child:nth-child(3n + 1),
+  .wb-meta-grid:has(> .wb-meta-item.is-wide) > .wb-meta-item:first-child:not(.is-wide):has(+ .wb-meta-item.is-wide),
+  .wb-meta-grid:has(> .wb-meta-item.is-wide) > .wb-meta-item.is-wide + .wb-meta-item:not(.is-wide):has(+ .wb-meta-item.is-wide),
+  .wb-meta-grid:has(> .wb-meta-item.is-wide) > .wb-meta-item.is-wide + .wb-meta-item:not(.is-wide):last-child {
+    grid-column: 1 / -1;
   }
 
   .wb-meta-grid.is-single {
@@ -411,14 +422,11 @@
     color: var(--text-strong);
   }
 
-  .al-hours-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
-    gap: 8px;
-  }
-
+  .al-hours-grid,
   .al-hours-grid.is-wide {
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
   }
 
   .al-hour-card {
@@ -876,6 +884,81 @@
   }
 }
 @layer components.responsive {
+  @media (max-width: 1023px) {
+    .wb-shell {
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .board-head {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .board-head > .board-chips {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .wb-header {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .wb-badges {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .wb-badges > .wb-badge {
+      white-space: nowrap;
+    }
+
+    .wb-meta-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .wb-meta-grid:not(.is-single) > .wb-meta-item:last-child:nth-child(3n + 1) {
+      grid-column: auto;
+    }
+
+    .wb-meta-grid:not(.is-single) > .wb-meta-item:last-child:nth-child(odd),
+    .wb-meta-grid > .wb-meta-item.is-wide {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (max-width: 760px) {
+    .al-hours-grid,
+    .al-hours-grid.is-wide {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 480px) {
+    .al-hours-grid,
+    .al-hours-grid.is-wide {
+      grid-template-columns: 1fr;
+    }
+  }
+
   @media (max-width: 899px) {
     .board-view,
     .board-card,

@@ -338,7 +338,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: calc(4px + env(safe-area-inset-top, 0px)) 10px 5px;
+    padding: calc(4px + env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px)) 5px max(10px, env(safe-area-inset-left, 0px));
     border-bottom: 1px solid var(--border-soft);
     background: color-mix(in srgb, var(--surface-elevated-strong) 96%, transparent);
     backdrop-filter: blur(16px);
@@ -523,7 +523,9 @@
     right: 0;
     bottom: 0;
     height: calc(52px + env(safe-area-inset-bottom, 0px));
+    padding-right: env(safe-area-inset-right, 0px);
     padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-left: env(safe-area-inset-left, 0px);
     z-index: 900;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));

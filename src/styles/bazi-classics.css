@@ -274,11 +274,13 @@
 
   .bazi-wuxing-bar-name {
     font-weight: 800;
+    white-space: nowrap;
   }
 
   .bazi-wuxing-bar-pct {
     font-size: 11px;
     color: var(--text-muted);
+    white-space: nowrap;
   }
 
   .bazi-wuxing-bar-track {
@@ -424,9 +426,15 @@
   }
 
   .bz-relations-chips {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .bz-relations-chips > *:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
 
   .astro-extra-grid {
@@ -774,6 +782,54 @@
 }
 
 @layer components.responsive {
+  @media (max-width: 1023px) {
+    .bazi-person-meta-bar {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      max-width: 100%;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .bazi-person-meta-bar > * {
+      flex: 0 0 auto;
+      white-space: nowrap;
+    }
+
+    .bazi-wuxing-bars-head {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+    }
+
+    .bazi-wuxing-bar-top {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 1px;
+    }
+
+    .bz-relations-bar {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+    }
+
+    .bz-relations-chips {
+      display: flex;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      width: 100%;
+      max-width: 100%;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .bz-relations-chips > * {
+      flex: 0 0 auto;
+      white-space: nowrap;
+    }
+  }
+
   @media (max-width: 720px) {
     .wb-classics-grid {
       grid-template-columns: 1fr;
