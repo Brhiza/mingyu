@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import '../../../styles/divination-studio.css';
 import type { DivinationFormMethod } from '../../../v2-ui/chart-tabs';
 import { applyGlobalRulesToPayload, loadGlobalRules, saveGlobalRules } from '../../../web-settings';
@@ -702,6 +703,45 @@ export function DivinationFormPanel({
     return wrapped ? <RitualTimeControl {...timeProps} /> : <UnifiedTimeBlock {...timeProps} />;
   };
 
+  const renderCompactTimeStepper = (
+    stepUnit: 'shichen' | 'day' | 'month' | 'year' = 'shichen',
+  ) => {
+    const shownDate = timeMode === 'custom' ? customDate : nowParts.dateStr;
+    const shownTime = timeMode === 'custom' ? customTime : nowParts.timeStr;
+    return (
+      <div className="live-chart-compact-stepper">
+        <button
+          type="button"
+          className="live-chart-compact-arrow"
+          aria-label="上一档时间"
+          onClick={() => stepDivinationTime(-1, stepUnit)}
+        >
+          <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="live-chart-compact-time"
+          title={timeMode === 'custom' ? '切回此刻' : '刷新此刻'}
+          onClick={() => {
+            if (timeMode === 'custom') setTimeMode('current');
+            setLiveNowDate(new Date());
+          }}
+        >
+          <span>{`${shownDate.slice(5)} ${shownTime}`}</span>
+          <RefreshCw className="h-2.5 w-2.5 shrink-0 opacity-70" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="live-chart-compact-arrow"
+          aria-label="下一档时间"
+          onClick={() => stepDivinationTime(1, stepUnit)}
+        >
+          <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      </div>
+    );
+  };
+
   const renderInlineYearStepper = (
     value: string,
     minYear: number,
@@ -774,6 +814,7 @@ export function DivinationFormPanel({
       clearRitualTimer={clearRitualTimer}
       setFormError={setFormError}
       renderUnifiedTime={renderUnifiedTime}
+      renderCompactTimeStepper={renderCompactTimeStepper}
       renderInlineYearStepper={renderInlineYearStepper}
       liuyaoCastMode={liuyaoCastMode}
       onChangeLiuyaoCastMode={setLiuyaoCastMode}

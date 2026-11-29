@@ -315,7 +315,7 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
           conversationRef.current = restoredMsgs;
           setHasConversation(true);
           setMessagesView(buildVisibleList(restoredMsgs));
-          setStatus('已恢复本盘历史 AI 解读记录。');
+          setStatus('');
         }
       }
     }, [buildVisibleList]);
@@ -475,7 +475,7 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
           ) {
             setQuestion('');
           }
-          setStatus('回复完成。');
+          setStatus('');
           scrollOutputToBottom();
         } catch (error) {
           if (version !== sessionVersionRef.current) return;

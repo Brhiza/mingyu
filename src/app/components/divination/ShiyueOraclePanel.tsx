@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import '../../../styles/divination-studio.css';
 import {
   getActiveSkinThemeFromDocument,
@@ -126,6 +127,7 @@ export function ShiyueOraclePanel() {
   const [isBatchDrawing, setIsBatchDrawing] = React.useState(false);
   const [shuffleSeed, setShuffleSeed] = React.useState(0);
   const [promptTier, setPromptTier] = React.useState<PromptTier>('standard');
+  const [mobileConfigOpen, setMobileConfigOpen] = React.useState(false);
   const [skinId, setSkinId] = React.useState<string | null>(() =>
     getActiveSkinThemeFromDocument(),
   );
@@ -302,25 +304,42 @@ export function ShiyueOraclePanel() {
   const toolbar = (
     <div className="card-table-toolbar">
       <div className="card-studio-config-bar">
-        <div className="card-studio-config-mode">
-          <UiSegmentedControl<'random' | 'interactive' | 'manual'>
-            value={mode}
-            options={[
-              { value: 'random', label: '随机抽牌' },
-              { value: 'interactive', label: '逐张抽牌' },
-              { value: 'manual', label: '手动录牌' },
-            ]}
-            onChange={(next) => {
-              clearTimers();
-              poolRef.current = null;
-              setPickedFanIndices([]);
-              setCards([]);
-              setMode(next);
-            }}
-          />
+        <div className="card-studio-config-primary">
+          <div className="card-studio-config-mode">
+            <UiSegmentedControl<'random' | 'interactive' | 'manual'>
+              value={mode}
+              options={[
+                { value: 'random', label: '随机抽牌' },
+                { value: 'interactive', label: '逐张抽牌' },
+                { value: 'manual', label: '手动录牌' },
+              ]}
+              onChange={(next) => {
+                clearTimers();
+                poolRef.current = null;
+                setPickedFanIndices([]);
+                setCards([]);
+                setMode(next);
+              }}
+            />
+          </div>
+          <button
+            type="button"
+            className="card-studio-mobile-toggle"
+            aria-expanded={mobileConfigOpen}
+            onClick={() => setMobileConfigOpen((v) => !v)}
+          >
+            <span>{spread.name}</span>
+            {mobileConfigOpen ? (
+              <ChevronUp className="h-3 w-3 shrink-0" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="h-3 w-3 shrink-0" aria-hidden="true" />
+            )}
+          </button>
         </div>
 
-        <div className="card-studio-config-pills">
+        <div
+          className={`card-studio-config-pills${!mobileConfigOpen ? ' is-mobile-collapsed' : ''}`}
+        >
           <UiSegmentedControl<ShiyueOracleSpreadSpec['id']>
             value={spreadId}
             onChange={(next) => {

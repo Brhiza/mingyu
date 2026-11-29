@@ -278,6 +278,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
 
   let mobileAssistantOpen = false;
   let desktopAssistantCollapsed = false;
+  let desktopAssistantExpanded = false;
   const isMobileViewport = () => typeof window !== 'undefined' && window.innerWidth <= 679;
 
   function syncParentMainClass() {
@@ -1592,6 +1593,17 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   aiWorkbenchHeading.append(aiWorkbenchTitle);
   const aiHeaderCopyHost = document.createElement('div');
   aiHeaderCopyHost.className = 'ai-workbench-header-actions';
+  const aiExpandToggleBtn = document.createElement('button');
+  aiExpandToggleBtn.type = 'button';
+  aiExpandToggleBtn.className = 'workspace-ui-button is-secondary is-small workspace-ai-expand-btn';
+  aiExpandToggleBtn.textContent = '放大对话';
+  aiExpandToggleBtn.addEventListener('click', () => {
+    desktopAssistantExpanded = !desktopAssistantExpanded;
+    if (desktopAssistantExpanded) {
+      desktopAssistantCollapsed = false;
+    }
+    syncLayoutAndMode();
+  });
   aiWorkbenchHeader.append(aiWorkbenchHeading, aiHeaderCopyHost);
 
   const aiContextBar = document.createElement('div');
@@ -1873,10 +1885,16 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     externalShareBar.classList.toggle('is-inline', isAi);
     if (isAi) {
       aiHeaderCopyHost.replaceChildren();
+      if (!mobileMode && !isMinglu && !isHecan) {
+        aiExpandToggleBtn.textContent = desktopAssistantExpanded ? '返回分栏' : '放大对话';
+        aiExpandToggleBtn.setAttribute('aria-pressed', String(desktopAssistantExpanded));
+        aiHeaderCopyHost.appendChild(aiExpandToggleBtn);
+      }
       if (!contextExtractHostAi.contains(contextExtractBar)) {
         contextExtractHostAi.appendChild(contextExtractBar);
       }
     } else {
+      desktopAssistantExpanded = false;
       deliveryCopyBtn.className =
         'workspace-ui-button is-primary is-medium workspace-prompt-delivery-button is-hero-copy';
       if (!promptHeroCopyHost.contains(deliveryCopyBtn)) {
@@ -1929,13 +1947,20 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
         : 'result-tab-stage workspace-result-split';
       chartStage.classList.toggle('is-minglu-stage', Boolean(isMinglu));
       chartStage.classList.toggle('is-hecan-stage', Boolean(isHecan));
+      chartStage.classList.toggle('is-ai-split', isAi && !isMinglu && !isHecan);
+      chartStage.classList.toggle(
+        'is-assistant-expanded',
+        isAi && desktopAssistantExpanded && !mobileMode && !isMinglu && !isHecan,
+      );
       chartStage.classList.toggle('is-assistant-collapsed', isDesktopCollapsed);
 
+      const hideChartForExpanded =
+        isAi && desktopAssistantExpanded && !mobileMode && !isMinglu && !isHecan;
       chartLeftPane.className = showAssistantOnlyMobile
         ? 'result-tab-pane workspace-result-chart-pane is-inactive'
         : 'result-tab-pane workspace-result-chart-pane is-active';
-      chartLeftPane.setAttribute('aria-hidden', String(showAssistantOnlyMobile));
-      chartLeftPane.hidden = false;
+      chartLeftPane.setAttribute('aria-hidden', String(showAssistantOnlyMobile || hideChartForExpanded));
+      chartLeftPane.hidden = hideChartForExpanded;
 
       if (!chartRightPane.contains(foldableAssistantBackBar)) {
         chartRightPane.prepend(foldableAssistantBackBar);
@@ -1991,13 +2016,19 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       divinationStage.className = showAssistantOnlyMobile
         ? `divination-result-stage workspace-result-assistant-stage ${isAi ? 'is-ai-stage' : 'is-prompt-stage'}`
         : 'divination-result-stage';
+      divinationStage.classList.toggle('is-ai-split', isAi);
+      divinationStage.classList.toggle(
+        'is-assistant-expanded',
+        isAi && desktopAssistantExpanded && !mobileMode,
+      );
       divinationStage.classList.toggle('is-assistant-collapsed', isDesktopCollapsed);
       divinationWorkspace.className = 'divination-result-workspace is-split';
+      const hideDivForExpanded = isAi && desktopAssistantExpanded && !mobileMode;
       divinationBoardPane.className = showAssistantOnlyMobile
         ? 'divination-result-board-pane is-inactive'
         : 'divination-result-board-pane';
-      divinationBoardPane.hidden = false;
-      divinationBoardPane.setAttribute('aria-hidden', String(showAssistantOnlyMobile));
+      divinationBoardPane.hidden = hideDivForExpanded;
+      divinationBoardPane.setAttribute('aria-hidden', String(showAssistantOnlyMobile || hideDivForExpanded));
 
       const divRightInactive = mobileMode ? !showAssistantOnlyMobile : isDesktopCollapsed;
       divinationAssistantPane.className = `divination-result-assistant-pane workspace-result-assistant-pane ${
@@ -2792,6 +2823,12 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     }
 
     // 手机端结果页左右滑动手势：左滑切「提示词 / AI 解读」，右滑回「盘面」
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && desktopAssistantExpanded) {
+        desktopAssistantExpanded = false;
+        syncLayoutAndMode();
+      }
+    });
     let swipeStartX = 0;
     let swipeStartY = 0;
     let swipeIgnored = false;

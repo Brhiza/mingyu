@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
 import {
   createShuffledLenormandDeck,
   createShuffledTarotDeck,
@@ -632,6 +632,7 @@ export function CardDrawStudio({
   const [focusedFanIndex, setFocusedFanIndex] = React.useState<number | null>(null);
   const [shuffleSeed, setShuffleSeed] = React.useState(0);
   const [promptTier, setPromptTier] = React.useState<PromptTier>('standard');
+  const [mobileConfigOpen, setMobileConfigOpen] = React.useState(false);
   const shuffledDeckRef = React.useRef<Array<ShuffledTarotCard | ShuffledLenormandCard> | null>(null);
   const drawingRef = React.useRef(false);
   const shuffleTimerRef = React.useRef<number | null>(null);
@@ -918,27 +919,44 @@ export function CardDrawStudio({
   const configToolbar = (
     <div className="card-table-toolbar">
       <div className="card-studio-config-bar">
-        <div className="card-studio-config-mode">
-          <UiSegmentedControl<'random' | 'interactive' | 'manual'>
-            value={currentMode}
-            options={[
-              { value: 'random', label: '随机抽牌' },
-              { value: 'interactive', label: '逐张抽牌' },
-              { value: 'manual', label: '手动录牌' },
-            ]}
-            onChange={(next) => {
-              shuffledDeckRef.current = null;
-              if (isTarot) {
-                onChangeTarotDrawnCards([]);
-                onChangeTarotDrawMode(next);
-              } else {
-                onChangeLenormandDrawnCards([]);
-                onChangeLenormandDrawMode(next);
-              }
-            }}
-          />
+        <div className="card-studio-config-primary">
+          <div className="card-studio-config-mode">
+            <UiSegmentedControl<'random' | 'interactive' | 'manual'>
+              value={currentMode}
+              options={[
+                { value: 'random', label: '随机抽牌' },
+                { value: 'interactive', label: '逐张抽牌' },
+                { value: 'manual', label: '手动录牌' },
+              ]}
+              onChange={(next) => {
+                shuffledDeckRef.current = null;
+                if (isTarot) {
+                  onChangeTarotDrawnCards([]);
+                  onChangeTarotDrawMode(next);
+                } else {
+                  onChangeLenormandDrawnCards([]);
+                  onChangeLenormandDrawMode(next);
+                }
+              }}
+            />
+          </div>
+          <button
+            type="button"
+            className="card-studio-mobile-toggle"
+            aria-expanded={mobileConfigOpen}
+            onClick={() => setMobileConfigOpen((v) => !v)}
+          >
+            <span>{currentSpread.name}</span>
+            {mobileConfigOpen ? (
+              <ChevronUp className="h-3 w-3 shrink-0" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="h-3 w-3 shrink-0" aria-hidden="true" />
+            )}
+          </button>
         </div>
-        <div className="card-studio-config-select">
+        <div
+          className={`card-studio-config-select${!mobileConfigOpen ? ' is-mobile-collapsed' : ''}`}
+        >
           <Select
             size="sm"
             aria-label={`选择${isTarot ? '塔罗' : '雷诺曼'}牌阵`}
@@ -977,7 +995,9 @@ export function CardDrawStudio({
         </div>
 
         {isTarot ? (
-          <div className="card-studio-config-pills">
+          <div
+            className={`card-studio-config-pills${!mobileConfigOpen ? ' is-mobile-collapsed' : ''}`}
+          >
             <UiSegmentedControl<'all' | 'major'>
               value={tarotDeckScope}
               options={[

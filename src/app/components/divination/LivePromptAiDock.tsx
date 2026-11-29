@@ -6,6 +6,8 @@ import {
   ChevronUp,
   Copy,
   Loader2,
+  Maximize2,
+  Minimize2,
   Send,
   Sparkles,
   Square,
@@ -149,6 +151,7 @@ export function LivePromptAiDock({
   const [aiStatus, setAiStatus] = React.useState('');
   const [aiStreaming, setAiStreaming] = React.useState(false);
   const [chatDraft, setChatDraft] = React.useState('');
+  const [chatExpanded, setChatExpanded] = React.useState(false);
   const [interpretedSignature, setInterpretedSignature] = React.useState<string | null>(null);
 
   const aiAbortRef = React.useRef<AbortController | null>(null);
@@ -189,6 +192,24 @@ export function LivePromptAiDock({
     const el = chatThreadRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [aiMessages]);
+
+  React.useEffect(() => {
+    if (!aiReady && chatExpanded) setChatExpanded(false);
+  }, [aiReady, chatExpanded]);
+
+  React.useEffect(() => {
+    if (!chatExpanded) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setChatExpanded(false);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [chatExpanded]);
 
   const effectiveTier: PromptTier = !supportsClassics && promptTier === 'deep' ? 'standard' : promptTier;
 
@@ -437,10 +458,18 @@ export function LivePromptAiDock({
   );
 
   return (
-    <aside
-      className={cn('live-prompt-dock', aiReady && 'is-chat-mode')}
-      aria-label={aiReady ? 'AI 对话解读' : '专属提示词工作舱'}
-    >
+    <>
+      {aiReady && chatExpanded ? (
+        <div
+          className="live-dock-backdrop"
+          aria-hidden="true"
+          onClick={() => setChatExpanded(false)}
+        />
+      ) : null}
+      <aside
+        className={cn('live-prompt-dock', aiReady && 'is-chat-mode', aiReady && chatExpanded && 'is-expanded')}
+        aria-label={aiReady ? 'AI 对话解读' : '专属提示词工作舱'}
+      >
       <div className="live-dock-head">
         <div className="live-dock-title-group">
           {aiReady ? (
@@ -491,6 +520,23 @@ export function LivePromptAiDock({
           {aiReady && aiMessages.length > 0 && !aiStreaming ? (
             <button type="button" className="live-dock-inline-link" onClick={handleClearAi}>
               清空
+            </button>
+          ) : null}
+
+          {aiReady ? (
+            <button
+              type="button"
+              className="live-dock-expand-btn"
+              aria-label={chatExpanded ? '还原分栏' : '放大对话'}
+              aria-pressed={chatExpanded}
+              onClick={() => setChatExpanded((v) => !v)}
+            >
+              {chatExpanded ? (
+                <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>{chatExpanded ? '还原' : '放大'}</span>
             </button>
           ) : null}
         </div>
@@ -706,5 +752,6 @@ export function LivePromptAiDock({
         </>
       )}
     </aside>
+    </>
   );
 }

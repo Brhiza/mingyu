@@ -1,4 +1,6 @@
 import * as React from 'react';
+import { ChevronDown, ChevronUp, SlidersHorizontal } from 'lucide-react';
+import { cn } from '../../../lib/utils';
 import type { Method } from '../../../method-meta';
 import { NON_CLASSICS_METHODS } from '../../../method-registry';
 import { preloadCalculateEngine, runCalculateInBackground } from '../../../workers/calc-runner';
@@ -42,6 +44,8 @@ export function LiveChartWorkbench({
   subtitle,
   payload,
   controls,
+  mobilePrimary,
+  mobileSummary,
   question = '',
   onChangeQuestion,
   onOpenConnect,
@@ -52,6 +56,8 @@ export function LiveChartWorkbench({
   subtitle?: string;
   payload: Record<string, unknown>;
   controls: React.ReactNode;
+  mobilePrimary?: React.ReactNode;
+  mobileSummary?: string;
   question?: string;
   onChangeQuestion?: (next: string) => void;
   onOpenConnect?: () => void;
@@ -70,6 +76,11 @@ export function LiveChartWorkbench({
   const [error, setError] = React.useState<string | null>(null);
   const [retryCount, setRetryCount] = React.useState(0);
   const [rulesEpoch, setRulesEpoch] = React.useState(0);
+  const [mobileControlsOpen, setMobileControlsOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    setMobileControlsOpen(false);
+  }, [method]);
 
   React.useEffect(() => {
     const onRulesChanged = () => setRulesEpoch((n) => n + 1);
@@ -229,7 +240,36 @@ export function LiveChartWorkbench({
       ) : null}
 
       <div className="live-chart-toolbar">
-        <div className="live-chart-controls">{controls}</div>
+        {mobilePrimary ? (
+          <div className="live-chart-mobile-bar">
+            <div className="live-chart-mobile-primary">{mobilePrimary}</div>
+            <div className="live-chart-mobile-meta">
+              {mobileSummary ? <span className="live-chart-mobile-tag">{mobileSummary}</span> : null}
+              <button
+                type="button"
+                className="live-chart-mobile-toggle"
+                aria-expanded={mobileControlsOpen}
+                onClick={() => setMobileControlsOpen((v) => !v)}
+              >
+                <SlidersHorizontal className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>{mobileControlsOpen ? '收起' : '参数'}</span>
+                {mobileControlsOpen ? (
+                  <ChevronUp className="h-3 w-3 shrink-0" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="h-3 w-3 shrink-0" aria-hidden="true" />
+                )}
+              </button>
+            </div>
+          </div>
+        ) : null}
+        <div
+          className={cn(
+            'live-chart-controls',
+            mobilePrimary && !mobileControlsOpen && 'is-mobile-collapsed',
+          )}
+        >
+          {controls}
+        </div>
       </div>
 
       <div className="live-chart-split">
