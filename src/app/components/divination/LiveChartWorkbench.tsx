@@ -174,10 +174,24 @@ export function LiveChartWorkbench({
       <div className={`live-chart-board-stage${loading ? ' is-loading' : ''}`}>
         {loading && !hasBoard ? (
           <div className="live-chart-loader" role="status" aria-live="polite" aria-label="排盘加载中">
-            <div className="live-chart-loader-rings" aria-hidden="true">
-              <span className="live-chart-ring-outer" />
-              <span className="live-chart-ring-inner" />
-              <span className="live-chart-ring-core" />
+            <div className="live-chart-skeleton" aria-hidden="true">
+              <div className="live-chart-skeleton-head">
+                <span className="ws-skeleton-block is-title" />
+                <div className="live-chart-skeleton-pills">
+                  <span className="ws-skeleton-block is-pill" />
+                  <span className="ws-skeleton-block is-pill" />
+                  <span className="ws-skeleton-block is-pill" />
+                </div>
+              </div>
+              <div className="live-chart-skeleton-grid">
+                {Array.from({ length: 9 }, (_, i) => (
+                  <span key={i} className="ws-skeleton-block is-cell" />
+                ))}
+              </div>
+              <div className="live-chart-skeleton-lines">
+                <span className="ws-skeleton-block is-line" />
+                <span className="ws-skeleton-block is-line is-short" />
+              </div>
             </div>
           </div>
         ) : null}

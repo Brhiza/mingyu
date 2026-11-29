@@ -5,6 +5,7 @@ export interface TabOption<T extends string = string> {
   id: T;
   label: string;
   extraClass?: string;
+  group?: string;
 }
 
 export interface SegmentedTabsProps<T extends string = string> {

@@ -36,7 +36,8 @@ export function PageHeader<T extends string = string>({
   return (
     <header
       className={cn(
-        'ws-page-header workspace-ui-page-header flex w-full min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2.5 sm:gap-y-3 border-0 bg-transparent p-0 mb-2 min-[680px]:mb-3',
+        'ws-page-header workspace-ui-page-header w-full min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 sm:gap-y-3 border-0 bg-transparent p-0 mb-1 min-[680px]:mb-3',
+        !hasTabs && !rightSlot ? 'hidden min-[680px]:flex' : 'flex',
         className,
       )}
     >
@@ -119,39 +120,49 @@ export function SubPillBar<T extends string = string>({
       className={cn(
         'ws-sub-pills flex w-full min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:flex-wrap lg:overflow-visible lg:pb-0',
         isSecondary
-          ? 'mt-0 mb-3 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] p-1 w-fit max-w-full'
-          : '-mt-1 mb-3 lg:mb-3.5',
+          ? 'mt-0 mb-2 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] p-1 w-fit max-w-full sm:mb-3'
+          : 'mt-0 mb-1.5 min-[680px]:-mt-1 lg:mb-3.5',
         className,
       )}
     >
-      {items.map((item) => {
+      {items.map((item, idx) => {
         const active = value === item.id;
+        const prevGroup = idx > 0 ? items[idx - 1]?.group : undefined;
+        const showDivider = Boolean(item.group && prevGroup && item.group !== prevGroup);
         return (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            aria-selected={active}
-            onClick={() => onValueChange(item.id)}
-            className={cn(
-              'workspace-tier2-method-pill whitespace-nowrap cursor-pointer transition-all duration-150 active:scale-[0.97]',
-              isSecondary
-                ? cn(
-                    'h-7 px-3 rounded-lg border-0 font-sans text-[12px]',
-                    active
-                      ? 'is-active bg-[var(--surface-elevated-strong)] text-[var(--accent-strong)] font-extrabold shadow-xs'
-                      : 'bg-transparent text-[var(--text-muted)] font-semibold hover:text-[var(--text-strong)]',
-                  )
-                : cn(
-                    'h-8 px-3 rounded-full border font-sans text-[12.5px]',
-                    active
-                      ? 'is-active border-[var(--accent-strong)] bg-[var(--state-selected-surface-strong)] text-[var(--state-selected-text)] font-extrabold'
-                      : 'border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] text-[var(--text-secondary)] font-semibold hover:border-[var(--border-contrast)] hover:text-[var(--text-strong)]',
-                  ),
-            )}
-          >
-            {item.label}
-          </button>
+          <React.Fragment key={item.id}>
+            {showDivider ? (
+              <span
+                aria-hidden="true"
+                data-testid="subpill-group-divider"
+                className="mx-0.5 h-3.5 w-px shrink-0 bg-[var(--border-strong)]/60"
+              />
+            ) : null}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => onValueChange(item.id)}
+              className={cn(
+                'workspace-tier2-method-pill whitespace-nowrap cursor-pointer transition-all duration-150 active:scale-[0.97]',
+                isSecondary
+                  ? cn(
+                      'h-7 px-2.5 rounded-lg border-0 font-sans text-[12px] sm:px-3',
+                      active
+                        ? 'is-active bg-[var(--surface-elevated-strong)] text-[var(--accent-strong)] font-extrabold shadow-xs'
+                        : 'bg-transparent text-[var(--text-muted)] font-semibold hover:text-[var(--text-strong)]',
+                    )
+                  : cn(
+                      'h-[30px] px-2.5 rounded-full border font-sans text-[12px] min-[680px]:h-8 min-[680px]:px-3 min-[680px]:text-[12.5px]',
+                      active
+                        ? 'is-active border-[var(--accent-strong)] bg-[var(--state-selected-surface-strong)] text-[var(--state-selected-text)] font-extrabold'
+                        : 'border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] text-[var(--text-secondary)] font-semibold hover:border-[var(--border-contrast)] hover:text-[var(--text-strong)]',
+                    ),
+              )}
+            >
+              {item.label}
+            </button>
+          </React.Fragment>
         );
       })}
     </div>

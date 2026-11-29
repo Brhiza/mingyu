@@ -91,17 +91,21 @@ export const COLOR_THEME_DEFINITIONS: ReadonlyArray<{
 export const WORKSPACE_THEME_DEFINITIONS = COLOR_THEME_DEFINITIONS;
 
 export const DIVINATION_METHOD_OPTIONS: ReadonlyArray<{ id: DivinationFormMethod; label: string }> = [
+  // 易占正统
   { id: 'liuyao', label: '六爻' },
   { id: 'meihua', label: '梅花易数' },
+  // 古法式课（三式与三壬一脉）
   { id: 'qimen', label: '奇门遁甲' },
   { id: 'liuren', label: '大六壬' },
-  { id: 'xiaoliuren', label: '小六壬' },
-  { id: 'jinkoujue', label: '金口诀' },
   { id: 'taiyi', label: '太乙神数' },
-  { id: 'tarot', label: '塔罗占卜' },
-  { id: 'lenormand', label: '雷诺曼牌' },
+  { id: 'jinkoujue', label: '金口诀' },
+  { id: 'xiaoliuren', label: '小六壬' },
+  // 东方灵签与神数
   { id: 'ssgw', label: '三山国王灵签' },
   { id: 'zhuge', label: '诸葛神数' },
+  // 牌卡与经世历数
+  { id: 'tarot', label: '塔罗占卜' },
+  { id: 'lenormand', label: '雷诺曼牌' },
   { id: 'huangji-jingshi', label: '皇极经世' },
   { id: 'wuyun-liuqi', label: '五运六气' },
   { id: 'almanac', label: '万年历' },
@@ -118,17 +122,27 @@ export const HOME_NICHE_DIVINATION_ITEMS: ReadonlyArray<{
   { id: 'zhuge', label: '诸葛神数' },
 ];
 
-export const DIVINATION_FLAT_ITEMS: ReadonlyArray<{ id: DivinationCenterMethod; label: string }> = [
-  { id: 'liuyao', label: '六爻' },
-  { id: 'meihua', label: '梅花易数' },
-  { id: 'xiaoliuren', label: '小六壬' },
-  { id: 'qimen', label: '奇门遁甲' },
-  { id: 'liuren', label: '大六壬' },
-  { id: 'jinkoujue', label: '金口诀' },
-  { id: 'tarot', label: '塔罗占卜' },
-  { id: 'lenormand', label: '雷诺曼牌' },
-  ...(ENABLE_CUSTOM_EDITION ? [{ id: 'shiyue-oracle' as const, label: '时月神谕' }] : []),
-  { id: 'ssgw', label: '三山灵签' },
+export const DIVINATION_FLAT_ITEMS: ReadonlyArray<{
+  id: DivinationCenterMethod;
+  label: string;
+  group?: 'yijing' | 'shike' | 'oracle' | 'cards';
+}> = [
+  // 1. 易占正统
+  { id: 'liuyao', label: '六爻', group: 'yijing' },
+  { id: 'meihua', label: '梅花易数', group: 'yijing' },
+  // 2. 古法式课（奇门 / 大六壬 / 金口诀 / 小六壬）
+  { id: 'qimen', label: '奇门遁甲', group: 'shike' },
+  { id: 'liuren', label: '大六壬', group: 'shike' },
+  { id: 'jinkoujue', label: '金口诀', group: 'shike' },
+  { id: 'xiaoliuren', label: '小六壬', group: 'shike' },
+  // 3. 东方灵签
+  { id: 'ssgw', label: '三山灵签', group: 'oracle' },
+  // 4. 牌卡神谕
+  { id: 'tarot', label: '塔罗占卜', group: 'cards' },
+  { id: 'lenormand', label: '雷诺曼牌', group: 'cards' },
+  ...(ENABLE_CUSTOM_EDITION
+    ? [{ id: 'shiyue-oracle' as const, label: '时月神谕', group: 'cards' as const }]
+    : []),
 ];
 
 export const UTILITY_MAIN_TABS: ReadonlyArray<{ id: UtilityMainTabId; label: string }> = [

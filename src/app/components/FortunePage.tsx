@@ -34,7 +34,11 @@ import type { CaseFillTarget } from './CasesDrawer';
 import { WorkspaceSkeleton } from './WorkspaceSkeleton';
 import { DailyHexagramCard } from './fortune/DailyHexagramCard';
 import { FortuneAiReportSection } from './fortune/FortuneAiReportSection';
-import { FortuneDecisionFlowCard } from './fortune/FortuneDecisionFlowCard';
+import {
+  FortuneDecisionFlowCard,
+  FortuneEvidenceCard,
+  FortuneRhythmCard,
+} from './fortune/FortuneDecisionFlowCard';
 import { FortuneDetailsDialog } from './fortune/FortuneDetailsDialog';
 import { FortuneDimensionsCard } from './fortune/FortuneDimensionsCard';
 import { FortuneTimelineSection } from './fortune/FortuneTimelineSection';
@@ -601,23 +605,23 @@ export function FortunePage({
             : 'border-[var(--border-contrast)] sm:grid-cols-2 sm:divide-x sm:divide-y-0',
         )}
       >
-        <div className={cn('flex items-start gap-2.5', compact ? 'px-3 py-2.5' : 'gap-3 px-3 py-3 sm:px-5 sm:py-3.5')}>
+        <div className={cn('flex items-start gap-2', compact ? 'px-2.5 py-1.5' : 'gap-3 px-3 py-3 sm:px-5 sm:py-3.5')}>
           <span
             aria-label="宜"
             className={cn(
               'inline-flex shrink-0 items-center justify-center rounded-full border-[1.5px] border-[var(--success-text)] bg-[color-mix(in_srgb,var(--success-text)_10%,var(--surface-base))] font-black text-[var(--success-text)]',
-              compact ? 'size-6 text-[12px]' : 'size-8 text-[15px]',
+              compact ? 'mt-0.5 size-5 text-[11px]' : 'size-8 text-[15px]',
             )}
           >
             宜
           </span>
-          <div className="flex flex-wrap gap-1.5 pt-0.5">
+          <div className="flex flex-wrap gap-1 pt-0.5">
             {suitableList.map((item) => (
               <span
                 key={item}
                 className={cn(
                   'rounded-lg border border-[color-mix(in_srgb,var(--success-text)_24%,transparent)] bg-[color-mix(in_srgb,var(--success-text)_6%,var(--surface-base))] font-semibold text-[var(--text-strong)]',
-                  compact ? 'px-2 py-0.5 text-[11.5px]' : 'px-2.5 py-1 text-[12px]',
+                  compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-2.5 py-1 text-[12px]',
                 )}
               >
                 {item}
@@ -626,23 +630,23 @@ export function FortunePage({
           </div>
         </div>
 
-        <div className={cn('flex items-start gap-2.5', compact ? 'px-3 py-2.5' : 'gap-3 px-3 py-3 sm:px-5 sm:py-3.5')}>
+        <div className={cn('flex items-start gap-2', compact ? 'px-2.5 py-1.5' : 'gap-3 px-3 py-3 sm:px-5 sm:py-3.5')}>
           <span
             aria-label="忌"
             className={cn(
               'inline-flex shrink-0 items-center justify-center rounded-full border-[1.5px] border-[var(--accent-strong)] bg-[var(--accent-surface)] font-black text-[var(--accent-strong)]',
-              compact ? 'size-6 text-[12px]' : 'size-8 text-[15px]',
+              compact ? 'mt-0.5 size-5 text-[11px]' : 'size-8 text-[15px]',
             )}
           >
             忌
           </span>
-          <div className="flex flex-wrap gap-1.5 pt-0.5">
+          <div className="flex flex-wrap gap-1 pt-0.5">
             {cautionList.map((item) => (
               <span
                 key={item}
                 className={cn(
                   'rounded-lg border border-[var(--border-contrast)] bg-[color-mix(in_srgb,var(--accent)_6%,var(--surface-base))] font-semibold text-[var(--text-strong)]',
-                  compact ? 'px-2 py-0.5 text-[11.5px]' : 'px-2.5 py-1 text-[12px]',
+                  compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-2.5 py-1 text-[12px]',
                 )}
               >
                 {item}
@@ -735,22 +739,29 @@ export function FortunePage({
             aria-label="黄历总览"
             className="almanac-folio rounded-2xl bg-[var(--surface-base)] overflow-hidden"
           >
-            {/* 黄历书眉：日期翻页 + 档案切换 + 推演明细 */}
-            <div className="flex flex-col items-stretch gap-2 border-b border-[var(--border-contrast)] bg-[var(--accent-surface)] px-3 py-2 min-[680px]:flex-row min-[680px]:items-center min-[680px]:justify-between sm:px-5 sm:py-2.5">
-              <div className="flex items-center gap-1.5">
+            {/* 黄历书眉：全端单行紧凑日期翻页 + 档案切换 + 推演依据 */}
+            <div
+              data-testid="fortune-top-toolbar"
+              className="flex items-center justify-between gap-1.5 border-b border-[var(--border-contrast)] bg-[var(--accent-surface)] px-2.5 py-1.5 sm:gap-2 sm:px-5 sm:py-2.5"
+            >
+              <div className="flex min-w-0 items-center gap-1 sm:gap-1.5">
                 <Button
                   variant="secondary"
                   size="xs"
                   aria-label="上一周期"
+                  className="h-7 w-7 shrink-0 px-0 sm:w-auto sm:px-2"
                   onClick={() => stepTarget(-1)}
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
                 </Button>
 
                 {scope === 'daily' ? (
-                  <label className="relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2.5 text-xs font-semibold text-[var(--text-strong)] transition-colors hover:border-[var(--border-contrast)] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
+                  <label className="relative inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2 text-[11.5px] font-semibold text-[var(--text-strong)] transition-colors hover:border-[var(--border-contrast)] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)] sm:h-8 sm:gap-1.5 sm:px-2.5 sm:text-xs">
                     <Calendar className="h-3.5 w-3.5 shrink-0 text-[var(--accent-strong)]" aria-hidden="true" />
-                    <span className="tabular-nums whitespace-nowrap">
+                    <span className="tabular-nums whitespace-nowrap min-[680px]:hidden">
+                      {`${pad2(targetMonth)}月${pad2(targetDay)}日`}
+                    </span>
+                    <span className="hidden tabular-nums whitespace-nowrap min-[680px]:inline">
                       {`${targetYear}年${pad2(targetMonth)}月${pad2(targetDay)}日`}
                     </span>
                     <input
@@ -773,7 +784,7 @@ export function FortunePage({
                     />
                   </label>
                 ) : scope === 'monthly' ? (
-                  <label className="relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2.5 text-xs font-semibold text-[var(--text-strong)] transition-colors hover:border-[var(--border-contrast)] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
+                  <label className="relative inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2 text-[11.5px] font-semibold text-[var(--text-strong)] transition-colors hover:border-[var(--border-contrast)] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)] sm:h-8 sm:gap-1.5 sm:px-2.5 sm:text-xs">
                     <Calendar className="h-3.5 w-3.5 shrink-0 text-[var(--accent-strong)]" aria-hidden="true" />
                     <span className="tabular-nums whitespace-nowrap">
                       {`${targetYear}年${pad2(targetMonth)}月`}
@@ -801,7 +812,7 @@ export function FortunePage({
                     aria-label="选择年运年份"
                     value={targetYear}
                     onChange={(e) => setTargetYear(Number(e.target.value))}
-                    className="h-8 w-auto min-w-[96px] text-xs font-semibold"
+                    className="h-7 w-auto min-w-[80px] text-[11.5px] font-semibold sm:h-8 sm:min-w-[96px] sm:text-xs"
                   >
                     {Array.from({ length: 41 }, (_, i) => today.year - 10 + i).map((y) => (
                       <option key={y} value={y}>
@@ -815,24 +826,35 @@ export function FortunePage({
                   variant="secondary"
                   size="xs"
                   aria-label="下一周期"
+                  className="h-7 w-7 shrink-0 px-0 sm:w-auto sm:px-2"
                   onClick={() => stepTarget(1)}
                 >
                   <ChevronRight className="h-3.5 w-3.5" />
                 </Button>
 
-                <Button variant="ghost" size="xs" onClick={jumpToToday}>
-                  <span>{scope === 'daily' ? '今天' : scope === 'monthly' ? '本月' : '今年'}</span>
-                </Button>
+                {!isCurrentTarget ? (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    className="h-7 shrink-0 px-1.5 text-[11.5px] sm:px-2 sm:text-xs"
+                    onClick={jumpToToday}
+                  >
+                    <span className="min-[680px]:hidden">今</span>
+                    <span className="hidden min-[680px]:inline">
+                      {scope === 'daily' ? '今天' : scope === 'monthly' ? '本月' : '今年'}
+                    </span>
+                  </Button>
+                ) : null}
 
                 {computing ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent-strong)]" aria-label="推演中" />
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--accent-strong)]" aria-label="推演中" />
                 ) : null}
               </div>
 
-              <div className="flex items-center justify-between gap-1.5 min-[680px]:justify-end">
+              <div className="flex min-w-0 shrink-0 items-center gap-1 sm:gap-1.5">
                 {selectedCase ? (
-                  <span className="inline-flex h-7 items-center gap-1 rounded-full border border-[var(--accent-strong)] bg-[var(--state-selected-surface)] pl-2.5 pr-1 text-xs font-bold text-[var(--state-selected-text)]">
-                    <span>{selectedCase.name || '未命名'}</span>
+                  <span className="inline-flex h-7 max-w-[98px] items-center gap-0.5 rounded-full border border-[var(--accent-strong)] bg-[var(--state-selected-surface)] pl-2 pr-1 text-[11.5px] font-bold text-[var(--state-selected-text)] sm:max-w-none sm:gap-1 sm:pl-2.5 sm:text-xs">
+                    <span className="truncate">{selectedCase.name || '未命名'}</span>
                     <button
                       type="button"
                       aria-label="取消档案"
@@ -841,23 +863,30 @@ export function FortunePage({
                         setSelectedCaseId(null);
                         onSelectCase?.(null);
                       }}
-                      className="inline-flex h-5 w-5 items-center justify-center rounded-full border-0 bg-transparent text-[var(--state-selected-text)] cursor-pointer hover:bg-[var(--state-selected-surface-strong)]"
+                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-0 bg-transparent text-[var(--state-selected-text)] cursor-pointer hover:bg-[var(--state-selected-surface-strong)]"
                     >
                       <X className="h-3 w-3" aria-hidden="true" />
                     </button>
                   </span>
-                ) : null}
-                <Button variant="secondary" size="xs" onClick={handleOpenCasePicker}>
-                  <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>选择档案</span>
-                </Button>
+                ) : (
+                  <Button
+                    variant="secondary"
+                    size="xs"
+                    className="h-7 shrink-0 px-2 text-[11.5px] sm:px-2.5 sm:text-xs"
+                    onClick={handleOpenCasePicker}
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span className="min-[680px]:hidden">档案</span>
+                    <span className="hidden min-[680px]:inline">选择档案</span>
+                  </Button>
+                )}
                 {ov ? (
                   <button
                     type="button"
                     aria-label="查看详细原文与推演路径"
                     title="查看详细原文与推演路径"
                     onClick={() => setDetailsModalOpen(true)}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] text-[var(--text-muted)] transition-colors cursor-pointer hover:border-[var(--border-contrast)] hover:text-[var(--accent-strong)]"
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] text-[var(--text-muted)] transition-colors cursor-pointer hover:border-[var(--border-contrast)] hover:text-[var(--accent-strong)]"
                   >
                     <FileText className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -867,9 +896,9 @@ export function FortunePage({
 
             {fortuneData && ov && cal ? (
               <>
-                {/* 仅纯手机端首屏精简判决卡片 (<= 679px) */}
-                <div className="grid gap-2.5 px-3 py-3 min-[680px]:hidden" data-testid="fortune-mobile-hero">
-                  <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+                {/* 仅纯手机端首屏紧致判决卡片 (<= 679px) */}
+                <div className="grid gap-1.5 px-2.5 py-2 min-[680px]:hidden" data-testid="fortune-mobile-hero">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
                     <span className="font-bold text-[var(--accent-deep)]">
                       {scope === 'daily'
                         ? cal.lunarDate
@@ -887,53 +916,55 @@ export function FortunePage({
                     </span>
                   </div>
 
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex min-w-0 flex-1 items-baseline gap-2.5">
-                      <div className="shrink-0 text-[44px] font-black leading-none tracking-tight text-[var(--accent-strong)]">
-                        {scope === 'daily'
-                          ? cal.day
+                  <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5">
+                    <div
+                      data-testid="fortune-mobile-big-date"
+                      className={cn(
+                        'flex h-[54px] shrink-0 items-center justify-center font-black leading-none tracking-tight tabular-nums text-[var(--accent-strong)]',
+                        scope === 'daily'
+                          ? 'min-w-[46px] text-[42px]'
                           : scope === 'monthly'
-                            ? `${cal.month}月`
-                            : cal.year}
-                      </div>
-                      <div className="grid min-w-0 gap-0.5">
-                        <span className="truncate text-[11.5px] font-semibold text-[var(--text-secondary)]">
-                          {scope === 'daily'
-                            ? `${cal.year}年${pad2(cal.month)}月 · ${cal.weekday}`
-                            : scope === 'monthly'
-                              ? `${cal.year}年 · 流月黄历`
-                              : `${cal.ganzhi.year}岁次 · 流年黄历`}
-                        </span>
-                        <p className="m-0 text-[13px] font-bold leading-snug text-[var(--text-strong)]">
-                          {ov.headline}
-                        </p>
-                      </div>
+                            ? 'min-w-[52px] text-[26px]'
+                            : 'min-w-[60px] text-[24px]',
+                      )}
+                    >
+                      {scope === 'daily'
+                        ? cal.day
+                        : scope === 'monthly'
+                          ? `${cal.month}月`
+                          : cal.year}
                     </div>
 
-                    <div className="flex shrink-0 flex-col items-center justify-center rounded-xl border-2 border-[var(--accent-strong)] bg-[var(--accent-surface)] px-2.5 py-1 text-center">
-                      <span className="text-[9px] font-bold tracking-widest text-[var(--accent-deep)]">
+                    <div className="grid min-w-0 content-center gap-0.5">
+                      <span className="truncate text-[11px] font-semibold text-[var(--text-secondary)]">
+                        {scope === 'daily'
+                          ? `${cal.year}年${pad2(cal.month)}月 · ${cal.weekday}`
+                          : scope === 'monthly'
+                            ? `${cal.year}年 · 流月黄历`
+                            : `${cal.ganzhi.year}岁次 · 流年黄历`}
+                      </span>
+                      <p className="m-0 line-clamp-2 text-[13px] font-bold leading-snug text-[var(--text-strong)]">
+                        {ov.headline}
+                      </p>
+                    </div>
+
+                    <div
+                      data-testid="fortune-mobile-score-badge"
+                      className="flex h-[54px] min-w-[54px] shrink-0 flex-col items-center justify-center rounded-xl border-[1.5px] border-[var(--accent-strong)] bg-[var(--accent-surface)] px-2 text-center"
+                    >
+                      <span className="text-[9px] font-bold leading-none tracking-widest text-[var(--accent-deep)]">
                         运势分
                       </span>
-                      <strong className="font-mono text-[20px] font-black leading-tight text-[var(--accent-strong)]">
+                      <strong className="my-0.5 font-mono text-[19px] font-black leading-none text-[var(--accent-strong)]">
                         {ov.overallScore}
                       </strong>
-                      <span className="text-[10.5px] font-bold tracking-wider text-[var(--accent-deep)]">
+                      <span className="text-[10px] font-bold leading-none tracking-wider text-[var(--accent-deep)]">
                         {ov.overallTier}
                       </span>
                     </div>
                   </div>
 
-                  {ov.keywords.length > 0 ? (
-                    <div className="flex flex-wrap gap-1">
-                      {ov.keywords.slice(0, 4).map((kw) => (
-                        <Badge key={kw} variant="default">
-                          {kw}
-                        </Badge>
-                      ))}
-                    </div>
-                  ) : null}
-
-                  <div className="-mx-3 -mb-3">
+                  <div className="-mx-2.5 -mb-2">
                     {renderSuitableCaution(5, true)}
                   </div>
                 </div>
@@ -1041,16 +1072,16 @@ export function FortunePage({
           {fortuneData && ov && cal && mobileSection === 'almanac' ? (
             <Card
               data-testid="fortune-mobile-almanac"
-              className="grid gap-3 bg-[var(--surface-base)] p-3 min-[680px]:hidden"
+              className="grid gap-2.5 bg-[var(--surface-base)] p-2.5 min-[680px]:hidden"
             >
-              <div className="grid gap-2.5">{renderGanzhiBlock()}</div>
+              <div className="grid gap-2">{renderGanzhiBlock()}</div>
               {renderStarOfficerBlock()}
-              <div className="-mx-3 overflow-hidden">{renderSuitableCaution()}</div>
+              <div className="-mx-2.5 overflow-hidden">{renderSuitableCaution()}</div>
               {renderDirectionsBar(true)}
             </Card>
           ) : null}
 
-          {/* 1.5 现代决策阅读流：先做什么 · 关键窗口 · 后续节奏 · 判断依据 */}
+          {/* 1.5 现代决策阅读流：桌面全量展示；手机「行动节奏」优先显示先做什么+关键窗口 */}
           {fortuneData && decisionFlow ? (
             <FortuneDecisionFlowCard
               scope={scope}
@@ -1065,7 +1096,7 @@ export function FortunePage({
             />
           ) : null}
 
-          {/* 2. 时辰吉凶表 / 本月逐日黄历 / 十二节气流月 */}
+          {/* 2. 时辰吉凶表 / 本月逐日黄历 / 十二节气流月（手机端「十二时辰」Tab 置于最顶） */}
           {fortuneData ? (
             <FortuneTimelineSection
               scope={scope}
@@ -1088,13 +1119,31 @@ export function FortunePage({
             />
           ) : null}
 
-          {/* 3. 五维运势分栏横卷 */}
+          {/* 手机端「十二时辰」下方接续：未来 7 天 / 分周 / 四季节奏 */}
+          {fortuneData && decisionFlow && mobileSection === 'timeline' ? (
+            <FortuneRhythmCard
+              scope={scope}
+              decisionFlow={decisionFlow}
+              onSelectRhythmDate={(y, m, d) => {
+                setTargetYear(y);
+                setTargetMonth(m);
+                setTargetDay(d);
+              }}
+            />
+          ) : null}
+
+          {/* 3. 五维运势分栏横卷（手机端「五维趋势」Tab 置于最顶） */}
           {ov ? (
             <FortuneDimensionsCard
               dimensions={ov.dimensions}
               hiddenOnMobile={mobileSection !== 'dimensions'}
               onOpenDetails={() => setDetailsModalOpen(true)}
             />
+          ) : null}
+
+          {/* 手机端「五维趋势」下方接续：判断依据（支持力量/需防消耗） */}
+          {fortuneData && decisionFlow && mobileSection === 'dimensions' ? (
+            <FortuneEvidenceCard decisionFlow={decisionFlow} />
           ) : null}
         </>
       )}

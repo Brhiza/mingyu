@@ -227,14 +227,18 @@ th {
   backdrop-filter: none;
 }
 
-/* ─── 现代东方骨架屏微光与黄历双线书页边框 ─── */
-@keyframes skeleton-shimmer {
+/* ─── 现代东方骨架屏微光（时月东方同款呼吸微光） ─── */
+@keyframes sydf-skeleton-pulse {
   0% {
-    background-position: 100% 50%;
+    background-position: 100% 0;
+    opacity: 0.68;
   }
-
+  50% {
+    opacity: 1;
+  }
   100% {
-    background-position: 0 50%;
+    background-position: -100% 0;
+    opacity: 0.68;
   }
 }
 
@@ -242,34 +246,32 @@ th {
   display: block;
   border-radius: 999px;
   background: linear-gradient(
-    90deg,
-    var(--surface-muted) 0%,
-    var(--surface-elevated-strong) 50%,
-    var(--surface-muted) 100%
+    100deg,
+    var(--surface-muted),
+    color-mix(in srgb, var(--accent-soft) 72%, var(--surface-elevated-strong)),
+    var(--surface-muted)
   );
-  background-size: 200% 100%;
-  animation: skeleton-shimmer 1.4s ease-in-out infinite;
-}
-
-@keyframes ws-skeleton-shimmer {
-  0% {
-    background-position: 200% 0;
-  }
-  100% {
-    background-position: -200% 0;
-  }
+  background-size: 220% 100%;
+  animation: sydf-skeleton-pulse 1.35s ease-in-out infinite;
 }
 
 .ws-skeleton-block {
   border-radius: 8px;
   background: linear-gradient(
-    90deg,
-    var(--surface-soft) 25%,
-    color-mix(in srgb, var(--surface-muted) 68%, var(--surface-base)) 50%,
-    var(--surface-soft) 75%
+    100deg,
+    var(--surface-muted),
+    color-mix(in srgb, var(--accent-soft) 72%, var(--surface-elevated-strong)),
+    var(--surface-muted)
   );
-  background-size: 200% 100%;
-  animation: ws-skeleton-shimmer 1.6s ease-in-out infinite;
+  background-size: 220% 100%;
+  animation: sydf-skeleton-pulse 1.35s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-block,
+  .ws-skeleton-block {
+    animation: none;
+  }
 }
 
 /* ─── 全局克制动效关键帧 ─── */

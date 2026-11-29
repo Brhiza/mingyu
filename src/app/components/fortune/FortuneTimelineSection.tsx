@@ -26,7 +26,10 @@ export function FortuneTimelineSection({
   onSelectMonth,
 }: FortuneTimelineSectionProps) {
   return (
-    <Card className={cn('grid gap-3 bg-[var(--surface-base)] p-3 sm:p-5', hiddenOnMobile && 'hidden min-[680px]:grid')}>
+    <Card
+      data-testid="fortune-timeline-card"
+      className={cn('grid gap-2.5 bg-[var(--surface-base)] p-2.5 sm:gap-3 sm:p-5', hiddenOnMobile && 'hidden min-[680px]:grid')}
+    >
       {scope === 'daily' && fortuneData.timeline.hours ? (
         <>
           <div className="flex items-center justify-between gap-2">

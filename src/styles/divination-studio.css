@@ -3016,52 +3016,64 @@
 }
 
 .live-chart-loader {
-  display: grid;
-  place-items: center;
-  min-height: 240px;
+  display: block;
+  width: 100%;
+  padding: 14px;
   border-radius: 14px;
-  border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--border-soft));
-  background:
-    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--accent-soft) 45%, transparent), transparent 65%),
-    var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  background: var(--surface-elevated);
 }
 
-.live-chart-loader-rings {
-  position: relative;
-  width: 56px;
-  height: 56px;
+.live-chart-skeleton {
   display: grid;
-  place-items: center;
+  gap: 12px;
 }
 
-.live-chart-ring-outer,
-.live-chart-ring-inner,
-.live-chart-ring-core {
-  position: absolute;
-  border-radius: 50%;
+.live-chart-skeleton-head {
+  display: grid;
+  gap: 8px;
 }
 
-.live-chart-ring-outer {
-  inset: 0;
-  border: 2px solid color-mix(in srgb, var(--accent) 18%, transparent);
-  border-top-color: var(--accent-strong);
-  border-right-color: var(--secondary);
-  animation: liveChartSpin 1.15s linear infinite;
+.live-chart-skeleton-head .is-title {
+  height: 18px;
+  width: 148px;
 }
 
-.live-chart-ring-inner {
-  inset: 10px;
-  border: 1.5px solid color-mix(in srgb, var(--secondary) 22%, transparent);
-  border-bottom-color: var(--accent);
-  animation: liveChartSpinReverse 1.65s linear infinite;
+.live-chart-skeleton-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
-.live-chart-ring-core {
-  width: 10px;
-  height: 10px;
-  background: var(--accent-strong);
-  opacity: 0.72;
-  animation: liveChartPulse 1.3s ease-in-out infinite;
+.live-chart-skeleton-pills .is-pill {
+  height: 20px;
+  width: 68px;
+  border-radius: 999px;
+}
+
+.live-chart-skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.live-chart-skeleton-grid .is-cell {
+  height: 76px;
+  border-radius: 10px;
+}
+
+.live-chart-skeleton-lines {
+  display: grid;
+  gap: 6px;
+}
+
+.live-chart-skeleton-lines .is-line {
+  height: 11px;
+  width: 100%;
+}
+
+.live-chart-skeleton-lines .is-line.is-short {
+  width: 68%;
 }
 
 .live-chart-refresh-badge {
@@ -3069,38 +3081,18 @@
   top: 12px;
   right: 12px;
   z-index: 6;
-  width: 22px;
-  height: 22px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
-  border: 2px solid color-mix(in srgb, var(--accent) 22%, transparent);
-  border-top-color: var(--accent-strong);
-  background: color-mix(in srgb, var(--surface-elevated-strong) 88%, transparent);
-  box-shadow: var(--shadow-sm);
-  animation: liveChartSpin 0.85s linear infinite;
+  border: 2px solid var(--accent-strong);
+  border-right-color: transparent;
+  animation: liveChartSpin 0.7s linear infinite;
   pointer-events: none;
 }
 
 @keyframes liveChartSpin {
   to {
     transform: rotate(360deg);
-  }
-}
-
-@keyframes liveChartSpinReverse {
-  to {
-    transform: rotate(-360deg);
-  }
-}
-
-@keyframes liveChartPulse {
-  0%,
-  100% {
-    transform: scale(0.78);
-    opacity: 0.45;
-  }
-  50% {
-    transform: scale(1.12);
-    opacity: 0.9;
   }
 }
 
@@ -4507,11 +4499,15 @@
     gap: 14px;
   }
 
+  .live-chart-workbench {
+    gap: 8px;
+  }
+
   .live-chart-toolbar {
     flex-direction: column;
     align-items: stretch;
-    gap: 8px;
-    padding: 10px;
+    gap: 6px;
+    padding: 6px 8px;
   }
 
   .live-chart-divider {
@@ -4537,6 +4533,10 @@
 }
 
 @media (max-width: 679px) {
+  .ritual-sanctuary {
+    gap: 6px;
+  }
+
   .ritual-sanctuary-head {
     flex-direction: column;
     align-items: stretch;
@@ -4568,13 +4568,13 @@
   }
 
   .ritual-stage-frame {
-    padding: 14px 12px 14px;
+    padding: 10px;
     border-radius: 14px;
-    gap: 12px;
+    gap: 8px;
   }
 
   .ritual-stage-body {
-    gap: 12px;
+    gap: 8px;
   }
 
   .ritual-step-pill {

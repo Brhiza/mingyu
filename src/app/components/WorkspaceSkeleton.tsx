@@ -25,31 +25,43 @@ export function WorkspaceSkeleton({
         role="status"
         aria-busy="true"
         aria-label="正在推演黄历与运势"
-        className={cn('grid gap-4', className)}
+        className={cn('grid gap-2.5 sm:gap-3.5', className)}
       >
-        <div className="almanac-folio rounded-2xl bg-[var(--surface-base)] overflow-hidden p-4 sm:p-6">
-          <div className="flex items-center justify-between gap-3 border-b border-[var(--border-soft)] pb-3.5">
-            <div className="flex items-center gap-2">
-              <ShimmerBar className="h-8 w-8 rounded-lg" />
-              <ShimmerBar className="h-8 w-36 rounded-lg" />
-              <ShimmerBar className="h-8 w-8 rounded-lg" />
+        <div className="almanac-folio rounded-2xl bg-[var(--surface-base)] overflow-hidden p-2.5 sm:p-5">
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--border-soft)] pb-2 sm:pb-3">
+            <div className="flex items-center gap-1.5">
+              <ShimmerBar className="h-7 w-7 rounded-lg" />
+              <ShimmerBar className="h-7 w-28 sm:w-36 rounded-lg" />
+              <ShimmerBar className="h-7 w-7 rounded-lg" />
             </div>
-            <ShimmerBar className="h-8 w-24 rounded-full" />
+            <div className="flex items-center gap-1.5">
+              <ShimmerBar className="h-7 w-16 sm:w-22 rounded-lg" />
+              <ShimmerBar className="h-7 w-7 rounded-lg" />
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-5 py-6 md:grid-cols-12 md:items-center">
-            <div className="grid gap-2.5 md:col-span-4">
+          <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 py-3 min-[680px]:hidden">
+            <ShimmerBar className="h-[54px] w-[48px] rounded-xl" />
+            <div className="grid gap-1.5">
+              <ShimmerBar className="h-3 w-28" />
+              <ShimmerBar className="h-4 w-40" />
+            </div>
+            <ShimmerBar className="h-[54px] w-[54px] rounded-xl" />
+          </div>
+
+          <div className="hidden grid-cols-1 gap-5 py-6 min-[680px]:grid min-[680px]:grid-cols-12 min-[680px]:items-center">
+            <div className="grid gap-2.5 min-[680px]:col-span-4">
               <ShimmerBar className="h-6 w-28" />
               <ShimmerBar className="h-4 w-40" />
               <ShimmerBar className="h-4 w-36" />
               <ShimmerBar className="h-4 w-32" />
             </div>
-            <div className="flex flex-col items-center gap-3 md:col-span-4">
+            <div className="flex flex-col items-center gap-3 min-[680px]:col-span-4">
               <ShimmerBar className="h-4 w-32" />
               <ShimmerBar className="h-24 w-28 rounded-xl" />
               <ShimmerBar className="h-5 w-48" />
             </div>
-            <div className="grid gap-2.5 md:col-span-4">
+            <div className="grid gap-2.5 min-[680px]:col-span-4">
               <ShimmerBar className="h-4 w-36" />
               <ShimmerBar className="h-4 w-40" />
               <ShimmerBar className="h-4 w-32" />
@@ -57,15 +69,15 @@ export function WorkspaceSkeleton({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 border-t border-[var(--border-soft)] pt-4 sm:grid-cols-2">
-            <ShimmerBar className="h-20 w-full rounded-xl" />
-            <ShimmerBar className="h-20 w-full rounded-xl" />
+          <div className="grid grid-cols-1 gap-2 border-t border-[var(--border-soft)] pt-2.5 sm:grid-cols-2 sm:gap-3 sm:pt-4">
+            <ShimmerBar className="h-14 sm:h-20 w-full rounded-xl" />
+            <ShimmerBar className="h-14 sm:h-20 w-full rounded-xl" />
           </div>
         </div>
 
-        <Card className="grid grid-cols-2 gap-2 p-4 sm:grid-cols-4 lg:grid-cols-6">
+        <Card className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-4 sm:p-4 lg:grid-cols-6">
           {Array.from({ length: 6 }, (_, i) => (
-            <ShimmerBar key={i} className="h-16 w-full rounded-xl" />
+            <ShimmerBar key={i} className="h-14 sm:h-16 w-full rounded-xl" />
           ))}
         </Card>
       </div>

@@ -552,9 +552,9 @@
   #v2-workspace-root .ws-page-header {
     align-items: center;
     justify-content: flex-end;
-    gap: 6px 10px;
+    gap: 4px 8px;
     min-height: 0;
-    margin-bottom: 8px;
+    margin-bottom: 4px;
   }
 
   #v2-workspace-root .ws-page-header-title-block {
@@ -619,7 +619,7 @@
   }
 
   .workspace-page {
-    padding: 6px 10px calc(86px + env(safe-area-inset-bottom, 0px));
+    padding: 4px 8px calc(82px + env(safe-area-inset-bottom, 0px));
   }
 
   .workspace-main.is-home .workspace-page {
@@ -773,7 +773,7 @@
   }
 
   .workspace-ui-screen {
-    gap: 8px;
+    gap: 6px;
   }
 
   .workspace-ui-tabs {
@@ -804,8 +804,13 @@
   .workspace-ui-surface,
   .workspace-ui-form-surface {
     padding: 10px;
+    gap: 10px;
     border-radius: 12px;
     box-shadow: none;
+  }
+
+  .workspace-ui-form-heading {
+    margin-bottom: 2px;
   }
 
   .workspace-ui-surface.is-plain {
@@ -828,7 +833,7 @@
   }
 
   .workspace-ui-form-body {
-    gap: 9px;
+    gap: 8px;
   }
 
   .workspace-ui-field > label {
@@ -1444,5 +1449,15 @@
 
   .workspace-result-nav-actions > * {
     min-height: 36px;
+  }
+
+  .workspace-prompt-focus-pills {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
   }
 }

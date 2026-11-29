@@ -1035,10 +1035,10 @@ label.workspace-ui-field > span:first-child {
   display: block;
   border-radius: 10px;
   background: linear-gradient(
-    90deg,
-    var(--surface-soft) 0%,
-    var(--border-soft) 45%,
-    var(--surface-soft) 90%
+    100deg,
+    var(--surface-muted),
+    color-mix(in srgb, var(--accent-soft) 72%, var(--surface-elevated-strong)),
+    var(--surface-muted)
   );
   background-size: 220% 100%;
   animation: resultSkeletonShimmer 1.35s ease-in-out infinite;
@@ -1082,10 +1082,22 @@ label.workspace-ui-field > span:first-child {
 
 @keyframes resultSkeletonShimmer {
   0% {
-    background-position: 100% 50%;
+    background-position: 100% 0;
+    opacity: 0.68;
+  }
+  50% {
+    opacity: 1;
   }
   100% {
-    background-position: 0% 50%;
+    background-position: -100% 0;
+    opacity: 0.68;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-result-skeleton .skeleton-block,
+  .workspace-result-skeleton .skeleton-card {
+    animation: none;
   }
 }
 
