@@ -5,23 +5,24 @@ import { applyGlobalRulesToPayload, loadGlobalRules } from '../../../web-setting
 import { preloadVisualBoardAssets } from '../../../web-boards';
 import { preloadCalculateEngine, runCalculateInBackground } from '../../../workers/calc-runner';
 import type { PromptTier } from './LivePromptAiDock';
+import { useAutoDivinationHistory } from './useAutoDivinationHistory';
 
 const MAX_CACHE_ENTRIES = 24;
-const calcResultCache = new Map<string, unknown>();
+const calcResultCache = new Map<string, { result: unknown; payload: Record<string, unknown> }>();
 
-function readCalcCache(key: string): unknown | undefined {
+function readCalcCache(key: string): { result: unknown; payload: Record<string, unknown> } | undefined {
   if (!calcResultCache.has(key)) return undefined;
   const hit = calcResultCache.get(key);
   calcResultCache.delete(key);
-  calcResultCache.set(key, hit);
+  if (hit) calcResultCache.set(key, hit);
   return hit;
 }
 
-function writeCalcCache(key: string, value: unknown): void {
+function writeCalcCache(key: string, result: unknown, payload: Record<string, unknown>): void {
   if (calcResultCache.has(key)) {
     calcResultCache.delete(key);
   }
-  calcResultCache.set(key, value);
+  calcResultCache.set(key, { result, payload });
   if (calcResultCache.size > MAX_CACHE_ENTRIES) {
     const oldest = calcResultCache.keys().next().value;
     if (oldest !== undefined) calcResultCache.delete(oldest);
@@ -40,6 +41,7 @@ export interface UseLiveDivinationCalcOptions {
   payload: Record<string, unknown>;
   question: string;
   promptTier: PromptTier;
+  autoSaveMode?: 'immediate' | 'on-engage' | 'off';
 }
 
 export interface UseLiveDivinationCalcResult {
@@ -51,6 +53,7 @@ export interface UseLiveDivinationCalcResult {
   supportsClassics: boolean;
   boardSignature: string;
   retry: () => void;
+  saveHistoryNow: () => void;
 }
 
 /**
@@ -62,10 +65,12 @@ export function useLiveDivinationCalc({
   payload,
   question,
   promptTier,
+  autoSaveMode = 'immediate',
 }: UseLiveDivinationCalcOptions): UseLiveDivinationCalcResult {
   const reqIdRef = React.useRef(0);
   const lastBoardSigRef = React.useRef('');
   const [result, setResult] = React.useState<unknown | null>(null);
+  const [latestPayload, setLatestPayload] = React.useState<Record<string, unknown> | null>(null);
   const [rawPromptText, setRawPromptText] = React.useState('');
   const [loading, setLoading] = React.useState(false);
   const [updatingPrompt, setUpdatingPrompt] = React.useState(false);
@@ -115,6 +120,7 @@ export function useLiveDivinationCalc({
     if (!enabled) {
       lastBoardSigRef.current = '';
       setResult(null);
+      setLatestPayload(null);
       setRawPromptText('');
       setLoading(false);
       setUpdatingPrompt(false);
@@ -130,8 +136,9 @@ export function useLiveDivinationCalc({
 
     if (cached !== undefined) {
       lastBoardSigRef.current = boardSignature;
-      setResult(cached);
-      setRawPromptText(extractDivinationPromptText(cached));
+      setResult(cached.result);
+      setLatestPayload(cached.payload);
+      setRawPromptText(extractDivinationPromptText(cached.result));
       setLoading(false);
       setUpdatingPrompt(false);
       setError(null);
@@ -175,9 +182,10 @@ export function useLiveDivinationCalc({
           promptGuidance: rules.prompt,
         });
         if (cancelled || reqId !== reqIdRef.current) return;
-        writeCalcCache(cacheKey, calculated);
+        writeCalcCache(cacheKey, calculated, finalPayload);
         lastBoardSigRef.current = boardSignature;
         setResult(calculated);
+        setLatestPayload(finalPayload);
         setRawPromptText(extractDivinationPromptText(calculated));
         setLoading(false);
         setUpdatingPrompt(false);
@@ -210,6 +218,16 @@ export function useLiveDivinationCalc({
     setRetryCount((c) => c + 1);
   }, []);
 
+  const { saveNow: saveHistoryNow } = useAutoDivinationHistory({
+    enabled: enabled && autoSaveMode !== 'off',
+    method,
+    boardSignature,
+    question: question.trim() || effectiveQuestion,
+    payload: latestPayload,
+    result,
+    mode: autoSaveMode === 'on-engage' ? 'on-engage' : 'immediate',
+  });
+
   return {
     result,
     rawPromptText,
@@ -219,5 +237,6 @@ export function useLiveDivinationCalc({
     supportsClassics,
     boardSignature,
     retry,
+    saveHistoryNow,
   };
 }

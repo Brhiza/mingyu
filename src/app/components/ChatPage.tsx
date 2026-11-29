@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import type { PersonalCase } from '../../v2-ui/cases-store';
 import type { AgentChatSession, AgentToolTrace } from '../../web-agent';
-import { Badge, Button, Dialog, DialogContent, DialogHeader, DialogTitle } from '../../components/ui';
+import { Badge, Button, Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from '../../components/ui';
 import { cn } from '../../lib/utils';
 import { AgentChatPanel } from './AgentChatPanel';
 
@@ -71,8 +71,8 @@ export function ChatPage({
     [sessions],
   );
 
-  const renderSessionList = (onPicked?: () => void) => (
-    <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain p-2.5">
+  const renderSessionList = (onPicked?: () => void, noPadding = false) => (
+    <div className={cn('flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain', !noPadding && 'p-2.5')}>
       {sessions.map((item) => {
         const isActive = item.id === activeSession.id;
         return (
@@ -205,9 +205,9 @@ export function ChatPage({
           <DialogHeader>
             <DialogTitle>聊天会话</DialogTitle>
           </DialogHeader>
-          <div className="flex max-h-[55vh] flex-col overflow-hidden">
-            {renderSessionList(() => setMobileSessionsOpen(false))}
-          </div>
+          <DialogBody className="flex max-h-[55vh] flex-col px-3 py-2.5">
+            {renderSessionList(() => setMobileSessionsOpen(false), true)}
+          </DialogBody>
         </DialogContent>
       </Dialog>
     </div>

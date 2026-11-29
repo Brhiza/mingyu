@@ -59,7 +59,7 @@ const CANONICAL_LIUREN_TRANSMISSIONS: Record<string, LiurenTransmissionEntry> = 
     rule: '遥克',
     category: '遥克法（蒿矢/弹射）',
     summary: '四课无上下克，取上神与日干遥克者发用；神克干为蒿矢，干克神为弹射。',
-    verse: '先取神遥克其日，如无方取日来遥。择与日干比者用，阳日用阳阴用阴。',
+    verse: '先取神遥克其日，如无方取日来遥。……择与日干比者用，阳日用阳阴用阴。',
     modernAdvice: '外部远距离因素影响大局，应提高警惕，注意防范外部突发信息或远程收益。',
   },
   昴星: {
@@ -90,7 +90,7 @@ const CANONICAL_LIUREN_TRANSMISSIONS: Record<string, LiurenTransmissionEntry> = 
     rule: '伏吟',
     category: '伏吟法',
     summary: '天地盘逐位重合不移，不动之象；有克取克，无克刚日取干上、柔日取支上。',
-    verse: '伏吟有克还为用，无克刚干柔取辰。若也自刑为发用，次传颠倒日辰并。',
+    verse: '伏吟有克还为用，无克刚干柔取辰。……若也自刑为发用，次传颠倒日辰并。',
     modernAdvice: '大局停滞固化，不宜主动开拓。宜整理内务、修养身心、巩固现有盘子。',
   },
   返吟: {
@@ -115,149 +115,175 @@ const TRANSMISSION_MATCH_PATTERNS: Array<[RegExp, string]> = [
   [/元首/, '元首'],
 ];
 
+const LIUREN_EDITORIAL_EDITION =
+  '大六壬传统课体与天将象意编者释义（非古籍原文，原典逐字出处未校定）';
+
 /**
- * 《六壬指南·课体心印》经典课体释义
+ * 大六壬常见课体编者释义（非《六壬指南》逐字原文；已移除后世拟编七言韵文与绝对化表述）
  */
 const CANONICAL_LIUREN_LESSON_PATTERNS: Record<string, LiurenLessonPatternEntry> = {
   斩关: {
     pattern: '斩关课',
-    verse: '斩关破塞任奔驰，远行出入最为宜；冲破网罗无阻碍，马到成功莫迟疑。',
-    modernAdvice: '突破瓶颈、冲开束缚之象。非常适合出行远游、开拓新市场、打破旧体制。',
+    verse: '传统课体释义：魁罡加临日辰发用多作斩关之象，象征突破阻隔与外动契机，须结合旺衰空破核验。',
+    modernAdvice: '传统取象偏向打破僵局、出行沟通或推进新事项，但仍受空亡、受克与现实条件制约。',
   },
   闭口: {
     pattern: '闭口课',
-    verse: '闭口旬空隐晦深，口舌休张莫乱吟；静默安分能避祸，多言必见祸殃临。',
-    modernAdvice: '守口如瓶、韬光养晦。不宜多嘴或公开争执，暗中推进更为安全。',
+    verse: '传统课体释义：旬尾加旬首或禄空成象多作闭口之象，象征信息闭塞、沟通受阻或暂宜收敛。',
+    modernAdvice: '传统取象提示留意沟通不畅与信息保留，宜审慎表达并核实事实依据。',
   },
   玄胎: {
     pattern: '玄胎课',
-    verse: '玄胎发育成新局，旧事消除万物生；暗有生机逐步显，谋为始见渐光明。',
-    modernAdvice: '新生事物正在孕育，虽尚未全面爆发，但潜力巨大，值得长期投资与培育。',
+    verse: '传统课体释义：四孟相传或孟神成局多作玄胎之象，象征事物处于酝酿与起步阶段。',
+    modernAdvice: '传统取象偏向早期筹备与渐进培育，节奏通常偏缓，不构成金融或项目投资指令。',
   },
   铸印: {
     pattern: '铸印课',
-    verse: '铸印成形执政威，求官显赫佩金绯；文书权柄皆如意，仕宦逢之大有为。',
-    modernAdvice: '官运与权威极盛，利于考公、升职、签约、获得资质认证与掌握实权。',
+    verse: '传统课体释义：巳戌卯组合入传多作铸印之象，象征文书资质、制度职权与规范成形。',
+    modernAdvice: '传统取象偏向资格认证、文书签约与制度性事务，仍须核对课传空破与现实条件。',
   },
   斫轮: {
     pattern: '斫轮课',
-    verse: '斫轮成器费功夫，利斧雕琢良木粗；虽历艰辛方显贵，晚成大器莫畏途。',
-    modernAdvice: '历经严格锤炼与磨砺，方能打造出精品成果。适合技术攻关与艰苦创业。',
+    verse: '传统课体释义：卯木加庚辛或申酉受克雕琢多作斫轮之象，象征经由打磨约束而后成器。',
+    modernAdvice: '传统取象偏向技术攻坚与规范打磨，提示推进过程多有阻力与反复。',
   },
 };
 
 /**
- * 大六壬十二天将《大六壬大全·天将篇》精解
+ * 大六壬十二天将传统象意编者释义（非《大六壬大全·天将篇》逐字原文；已移除后世拟编七言韵文与绝对化断言）
  */
 const CANONICAL_LIUREN_GENERALS: Record<string, LiurenGeneralEntry> = {
   贵人: {
     general: '贵人',
     wuxing: '土',
-    polarity: '阳',
-    auspice: '吉',
-    verse: '贵人尊贵至高明，百恶潜消福自增。求官拜见多逢合，万事呈祥得利名。',
-    modernAdvice: '六壬第一吉将！逢之必得权威尊长、官方贵人大力提携扶持，凡事顺遂。',
+    polarity: '阴',
+    auspice: '传统偏吉',
+    verse: '贵人为十二天将之首，传统象意偏重制度支持、长辈或主管协调力量，须合看乘神旺衰与空破。',
+    modernAdvice: '传统取象偏向高层协调与正规渠道助力，仍受所乘天盘地支生克与空破制约，不可断为必然顺遂。',
   },
   螣蛇: {
     general: '螣蛇',
     wuxing: '火',
     polarity: '阴',
-    auspice: '凶',
-    verse: '螣蛇怪异并惊疑，火烛虚惊梦寐迷。口舌缠绵心不定，守正防奸莫妄为。',
-    modernAdvice: '主惊恐、虚假、怪梦、心理焦虑。防文书虚夸与突发变故，宜稳重冷静。',
+    auspice: '传统偏慎',
+    verse: '螣蛇传统象意偏重惊疑反复、情绪紧张与信息波折，须结合所乘地支生克判断轻重。',
+    modernAdvice: '传统取象提示防范焦虑误判、信息变动与文书疏漏，宜冷静核实。',
   },
   朱雀: {
     general: '朱雀',
     wuxing: '火',
     polarity: '阳',
-    auspice: '凶',
-    verse: '朱雀文书口舌喧，争端词讼起多端。求官得理文昌喜，音信飞传喜报繁。',
-    modernAdvice: '注文书、信息、口舌是非。利于求职竞聘、发表文章、传播名声；防争辩纠纷。',
+    auspice: '传统中偏慎',
+    verse: '朱雀传统象意偏重文书、消息传播与言语争辩，吉凶视乘神生克与所问事类而分。',
+    modernAdvice: '传统取象偏向信息往来、文书沟通，同时提示防范口舌分歧与条款误解。',
   },
   六合: {
     general: '六合',
     wuxing: '木',
     polarity: '阴',
-    auspice: '吉',
-    verse: '六合和美吉庆多，婚姻求财笑呵呵。买卖交涉皆获利，中介调停化干戈。',
-    modernAdvice: '主和合、团队合作、婚姻、中介。极利商业谈判、合伙签约与感情缔结。',
+    auspice: '传统偏吉',
+    verse: '六合传统象意偏重合作、撮合、协议与人际协调，须结合乘神生克与空破权衡。',
+    modernAdvice: '传统取象偏向谈判协商、居间合作与关系维系，不作单将成事承诺。',
   },
   勾陈: {
     general: '勾陈',
     wuxing: '土',
     polarity: '阳',
-    auspice: '凶',
-    verse: '勾陈留连争斗频，词讼迟延祸相仍。捕贼得手防内乱，修造争执事难伸。',
-    modernAdvice: '主迟滞、争讼、牵连阻碍、田土纠纷。遇事容易拖延反复，需防官司与阻碍。',
+    auspice: '传统偏慎',
+    verse: '勾陈传统象意偏重迟滞牵连、争执拉扯与权属边界问题。',
+    modernAdvice: '传统取象提示留意流程拖延、反复沟通与权责界定，宜做好书面记录。',
   },
   青龙: {
     general: '青龙',
     wuxing: '木',
     polarity: '阳',
-    auspice: '吉',
-    verse: '青龙财帛喜重重，求名求利显神通。经商嫁娶多顺畅，富贵吉祥乐亨通。',
-    modernAdvice: '主财帛、喜庆、升迁、大吉之神。求财大利、官运亨通、婚嫁大吉。',
+    auspice: '传统偏吉',
+    verse: '青龙传统象意偏重喜庆、资源增益与顺畅推进，但仍以所乘天盘地支生克为主。',
+    modernAdvice: '传统取象偏向常规增益与喜庆往来；若乘神空破受克，则吉象折损。',
   },
   天空: {
     general: '天空',
     wuxing: '土',
-    polarity: '阴',
+    polarity: '阳',
     auspice: '中性',
-    verse: '天空虚无主不全，脱空诈伪事缠绵。修真参道超尘劫，世俗求谋多落空。',
-    modernAdvice: '主虚无、空想、诈伪与精神追求。世俗名利多落空，利于学术研究、玄学与禅修。',
+    verse: '天空传统象意偏重空泛、预期落差、契约不实或思辨研究。',
+    modernAdvice: '传统取象提示核查承诺真实性与落地条件，偏向思路探索而不宜轻信空头许诺。',
   },
   白虎: {
     general: '白虎',
     wuxing: '金',
     polarity: '阳',
-    auspice: '凶',
-    verse: '白虎威严杀气深，伤残疾病并忧侵。行兵捕盗虽得力，百事逢之受苦辛。',
-    modernAdvice: '主血光、伤病、死丧、道路凶险。需防健康意外与暴力冲突，利执法惩戒。',
+    auspice: '传统偏慎',
+    verse: '白虎传统象意偏重刚烈压力、急迫变动与阻力提醒，不作宿命伤灾恐吓。',
+    modernAdvice: '传统取象提示重视安全规范、健康体检与冲突降级，具体健康问题须遵医嘱。',
   },
   太常: {
     general: '太常',
     wuxing: '土',
     polarity: '阴',
-    auspice: '吉',
-    verse: '太常酒食衣帛昌，喜庆宴饮乐满堂。求官受职佩金印，福禄双全寿运长。',
-    modernAdvice: '主酒食宴会、衣服财帛、职务受封。利于社交聚会、受领荣誉与生活享受。',
+    auspice: '传统偏吉',
+    verse: '太常传统象意偏重衣食日常、礼仪往来、常规职务与安稳守常。',
+    modernAdvice: '传统取象偏向日常聚会、礼节合作与循规推进。',
   },
   玄武: {
     general: '玄武',
     wuxing: '水',
     polarity: '阴',
-    auspice: '凶',
-    verse: '玄武阴贼并欺瞒，小人盗窃事相牵。失物难寻防破耗，清心守己度安闲。',
-    modernAdvice: '主暗昧、盗贼、隐私小人、被骗。需严防财务漏洞与私下陷阱，防患未然。',
+    auspice: '传统偏慎',
+    verse: '玄武传统象意偏重隐晦不明、信息失真与疏漏损耗提醒。',
+    modernAdvice: '传统取象提示核验信息来源、财务账目与风控细节，防范误导与遗漏。',
   },
   太阴: {
     general: '太阴',
     wuxing: '金',
     polarity: '阴',
-    auspice: '吉',
-    verse: '太阴密谋深致祥，阴庇护佑免灾殃。暗中相助多得力，行藏无阻保安康。',
-    modernAdvice: '主阴庇、策划、幕后隐秘助力。利于暗中运筹、寻求女性贵人帮助与稳秘推进。',
+    auspice: '传统偏吉',
+    verse: '太阴传统象意偏重隐蔽筹划、细密安排与幕后缓冲助力。',
+    modernAdvice: '传统取象偏向低调准备、审慎规划与私下沟通协调。',
   },
   天后: {
     general: '天后',
     wuxing: '水',
-    polarity: '阴',
-    auspice: '吉',
-    verse: '天后慈祥后土尊，婚姻妇女事皆成。恩泽普施消烦恼，和顺温良享泰宁。',
-    modernAdvice: '主慈祥、女性长辈、婚姻感情。利于调和矛盾、婚恋求偶、家庭温情与善后。',
+    polarity: '阳',
+    auspice: '传统偏吉',
+    verse: '天后传统象意偏重温和照顾、家庭沟通与善后调和。',
+    modernAdvice: '传统取象偏向家庭事务、情感沟通与柔性协调。',
   },
 };
+
+const TRANSMISSION_VARIANT_NOTES: Record<string, string> = {
+  涉害: '涉害取法存在「先比涉害深浅再看孟仲季」与「先孟仲季直取」之流派分歧（《六壬指南》与《六壬大全》通行口径均须注明）。',
+  别责: '阳日干合上神与阴日支前三合取法为通行本口径；别责多主缺课借力。',
+  八专: '八专日干支同位，有克仍须先取贼克，无克方依顺三逆三之例。',
+  伏吟: '伏吟无克刚干柔辰，若自刑发用则中末传取冲/刑转折，各派细节以盘面实算为准。',
+  返吟: '返吟无克按井栏射取驿马发用，六阴日无克与有克须严格区分。',
+};
+
+export interface LiurenGuaTiClassicInput {
+  name: string;
+  sourceTitle: string;
+  sourceQuote: string;
+  sourceUrl?: string;
+  sourceQuoteType?: 'verbatim' | 'paraphrase' | 'pending';
+  sourceNote?: string;
+  matchedConditions?: string[];
+}
 
 export function selectLiurenClassics({
   transmissionRule,
   generals,
   lessonPatterns,
+  guaTiFacts,
+  schools,
 }: {
   transmissionRule?: string;
   generals?: string[];
   lessonPatterns?: string[];
+  guaTiFacts?: readonly LiurenGuaTiClassicInput[];
+  schools?: readonly string[];
 } = {}): ClassicExcerpt[] {
   const results: ClassicExcerpt[] = [];
+  const schoolLabel = schools?.length ? schools.join(' / ') : '《大六壬大全》/《六壬指南》通行口径';
 
   if (transmissionRule) {
     const matchedKey = TRANSMISSION_MATCH_PATTERNS.find(([re]) => re.test(transmissionRule))?.[1];
@@ -265,11 +291,80 @@ export function selectLiurenClassics({
       const entry = CANONICAL_LIUREN_TRANSMISSIONS[matchedKey];
       results.push({
         book: '大六壬大全',
-        chapter: '九宗门',
+        chapter: '卷一·起例·九宗门',
         title: `${entry.rule}（${entry.category}）`,
         quote: entry.verse,
+        textType: 'verbatim',
+        provenance: {
+          status: 'verified',
+          sourceUrl: 'https://zh.wikisource.org/wiki/%E5%85%AD%E5%A3%AC%E5%A4%A7%E5%85%A8_(%E5%9B%9B%E5%BA%AB%E5%85%A8%E6%9B%B8%E6%9C%AC)/%E5%8D%B701',
+          edition: '明·郭载騋校《六壬大全·卷一·起例》（维基文库四库全书本公开转录 https://zh.wikisource.org/wiki/六壬大全_(四庫全書本)/卷01，简体转写未逐字校勘刻本）',
+        },
+        edition: '明·郭载騋校《六壬大全·卷一·起例》（维基文库四库全书本公开转录 https://zh.wikisource.org/wiki/六壬大全_(四庫全書本)/卷01，简体转写未逐字校勘刻本）',
+        school: schoolLabel,
+        variantNote: TRANSMISSION_VARIANT_NOTES[matchedKey],
         explanation: `${entry.summary} ${entry.modernAdvice}`,
-        condition: entry.rule,
+        condition: `当前课盘命中${transmissionRule}（归入${entry.rule}）`,
+        counterCondition: '九宗门仅定三传取用顺序，若初传落旬空、日辰入墓、刑冲破害或天将乘神受克，须结合全局旺衰与年命综合权衡。',
+      });
+    }
+  }
+
+  // 优先注入经盘面实算并附带可复查出处的课体（guaTiFacts），缺少 sourceQuoteType 时安全降级为 pending（出处待核），绝不默认视为 verbatim
+  const emittedGuaTiKeys = new Set<string>();
+  if (guaTiFacts?.length) {
+    for (const fact of guaTiFacts) {
+      emittedGuaTiKeys.add(fact.name);
+      const titleMatch = fact.sourceTitle.match(/^《([^》]+)》[·\s]*(.*)$/);
+      const cleanBook = titleMatch?.[1] || fact.sourceTitle.replace(/[《》]/g, '').split('·')[0] || '六壬指南';
+      const chapterPart =
+        titleMatch?.[2] ||
+        (fact.sourceTitle.includes('·') ? fact.sourceTitle.split('·').slice(1).join('·') : '三传课体');
+      const quoteType = fact.sourceQuoteType ?? 'pending';
+      const baseExplanation = fact.matchedConditions?.length
+        ? `本课实算命中：${fact.matchedConditions.join('；')}。`
+        : '';
+      const noteText = fact.sourceNote ? `${fact.sourceNote}` : '课体只限定结构取象，须与日干旺衰、空亡和三传生克合参。';
+      const variantNote = fact.sourceNote?.includes('《订讹》')
+        ? '《课经集》以四下俱贼上为绝嗣（四上俱克下为无禄）；四库全书本《六壬大全》卷七「無祿絶嗣課」另录《订讹》记有「无禄」「绝嗣」名称互换异说，实断须并查贵人、天德月德、禄马与解神救应。'
+        : undefined;
+      results.push({
+        book: cleanBook,
+        chapter: chapterPart,
+        title: fact.name,
+        quote: fact.sourceQuote.replace(/\n+/g, ' '),
+        textType: quoteType,
+        provenance:
+          quoteType === 'verbatim'
+            ? {
+                status: fact.sourceUrl ? 'verified' : 'unverified',
+                ...(fact.sourceUrl ? { sourceUrl: fact.sourceUrl } : {}),
+                edition: `${fact.sourceTitle}${fact.sourceUrl ? `（公开底本：${fact.sourceUrl}）` : ''}`,
+              }
+            : quoteType === 'paraphrase'
+              ? {
+                  status: 'editorial',
+                  ...(fact.sourceUrl ? { sourceUrl: fact.sourceUrl } : {}),
+                  edition: `${fact.sourceTitle}（规则口径释义，非逐字原典${fact.sourceUrl ? `；可复查底本：${fact.sourceUrl}` : ''}）`,
+                }
+              : {
+                  status: 'unverified',
+                  note: '出处待核：未声明核验文本性质',
+                },
+        edition:
+          quoteType === 'paraphrase'
+            ? `${fact.sourceTitle}（规则口径释义，非逐字原典${fact.sourceUrl ? `；可复查底本：${fact.sourceUrl}` : ''}）`
+            : `${fact.sourceTitle}${fact.sourceUrl ? `（公开底本：${fact.sourceUrl}）` : ''}`,
+        school: schoolLabel,
+        ...(variantNote ? { variantNote } : {}),
+        explanation: `${baseExplanation}${noteText}`,
+        condition: `盘面命中${fact.name}`,
+        ...(quoteType !== 'verbatim'
+          ? {
+              verificationNote:
+                '本条为依据所附章节整理之规则释义/口径提要，非整段逐字原典直引；原书上下文请查对应公开链接。',
+            }
+          : {}),
       });
     }
   }
@@ -278,14 +373,23 @@ export function selectLiurenClassics({
     for (const raw of lessonPatterns) {
       if (!raw) continue;
       for (const [key, entry] of Object.entries(CANONICAL_LIUREN_LESSON_PATTERNS)) {
-        if (raw.includes(key)) {
+        if (raw.includes(key) && ![...emittedGuaTiKeys].some((name) => name.includes(key))) {
           results.push({
-            book: '六壬指南',
-            chapter: '课体心印',
+            book: '大六壬课体释义',
+            chapter: '传统课体象意',
             title: entry.pattern,
             quote: entry.verse,
+            textType: 'paraphrase',
+            provenance: {
+              status: 'editorial',
+              edition: LIUREN_EDITORIAL_EDITION,
+              note: '原典逐字出处未校定，已移除未核实七言韵文；此处仅为编者释义（非原文）。',
+            },
+            edition: LIUREN_EDITORIAL_EDITION,
+            school: schoolLabel,
             explanation: entry.modernAdvice,
-            condition: key,
+            condition: `课体标签命中${key}`,
+            counterCondition: '课体仅限定结构参考，须结合日干旺衰、空破与三传生克综合判读。',
           });
         }
       }
@@ -293,20 +397,49 @@ export function selectLiurenClassics({
   }
 
   if (generals?.length) {
+    const matchedGenerals = new Set<string>();
     for (const raw of generals) {
       if (!raw) continue;
       for (const [key, entry] of Object.entries(CANONICAL_LIUREN_GENERALS)) {
-        if (raw.includes(key)) {
+        if (raw.includes(key) && !matchedGenerals.has(key)) {
+          matchedGenerals.add(key);
           results.push({
-            book: '大六壬大全',
-            chapter: '天将篇',
+            book: '大六壬天将释义',
+            chapter: '十二天将象意',
             title: entry.general,
             quote: entry.verse,
+            textType: 'paraphrase',
+            provenance: {
+              status: 'editorial',
+              edition: LIUREN_EDITORIAL_EDITION,
+              note: '原典逐字出处未校定，已移除未核实七言韵文；此处仅为编者释义（非原文）。',
+            },
+            edition: LIUREN_EDITORIAL_EDITION,
+            school: schoolLabel,
             explanation: entry.modernAdvice,
-            condition: `五行${entry.wuxing} · ${entry.polarity} · ${entry.auspice}`,
+            condition: `课传入用天将：${entry.general}（五行${entry.wuxing} · ${entry.polarity} · ${entry.auspice}）`,
+            counterCondition: '十二天将须重所乘天盘地支与日干生克旺衰及空破，不可机械套用吉凶标签。',
           });
         }
       }
+    }
+    if (matchedGenerals.size > 0) {
+      results.push({
+        book: '六壬大全',
+        chapter: '卷二·天将总论',
+        title: '天将专取乘神决之',
+        quote: '凡壬课吉凶系于天将，五行虽各有所属，而用者专取天盘乘神决之。',
+        textType: 'verbatim',
+        provenance: {
+          status: 'verified',
+          sourceUrl: 'https://zh.wikisource.org/wiki/%E5%85%AD%E5%A3%AC%E5%A4%A7%E5%85%A8_(%E5%9B%9B%E5%BA%AB%E5%85%A8%E6%9B%B8%E6%9C%AC)/%E5%8D%B702',
+          edition: '明·郭载騋校《六壬大全·卷二·天将总论》（维基文库四库全书本公开转录 https://zh.wikisource.org/wiki/六壬大全_(四庫全書本)/卷02，简体转写未逐字校勘刻本）',
+        },
+        edition: '明·郭载騋校《六壬大全·卷二·天将总论》（维基文库四库全书本公开转录 https://zh.wikisource.org/wiki/六壬大全_(四庫全書本)/卷02，简体转写未逐字校勘刻本）',
+        school: schoolLabel,
+        explanation: '断十二天将吉凶，不能只看青龙贵人等吉凶名号，必须先看其所乘天盘地支与日干、月令的生克旺衰与空破。',
+        condition: `课传命中天将（${[...matchedGenerals].join('、')}）`,
+      });
     }
   }
 

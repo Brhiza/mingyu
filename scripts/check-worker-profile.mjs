@@ -50,7 +50,8 @@ try {
   const uploadMatch = /Total Upload:\s*([\d.]+)\s*KiB/.exec(build);
   if (uploadMatch) {
     const uploadKiB = Number(uploadMatch[1]);
-    assert.ok(uploadKiB < 4600, `Worker 上传总体积超出红线（${uploadKiB} KiB >= 4600 KiB）`);
+    // Cloudflare Workers 免费/付费版已统一为 64 MiB 未压缩上限；此红线用于防止误打包大字库/典籍。
+    assert.ok(uploadKiB < 9000, `Worker 上传总体积超出红线（${uploadKiB} KiB >= 9000 KiB）`);
   }
   const headersContent = await readFile(join(root, 'dist-independent/_headers'), 'utf8');
   assert.ok(headersContent.includes('/assets/*') && headersContent.includes('immutable'), 'dist-independent/_headers 缺少 /assets/* immutable 缓存头');

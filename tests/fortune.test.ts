@@ -193,3 +193,43 @@ test('月运与年运独立按月度/年度节律评分，不混用单日建除�
   assert.doesNotMatch(yearly.prompt.text, /建除与值神/);
   assert.match(yearly.prompt.text, /全年流月分布/);
 });
+
+test('同一天不同喜忌命局输出差异化评分与结构化宫位/长生/旬空信号，通用宜忌已转译为现代可操作行动', async () => {
+  const [generalRes, woodFavRes, metalFavRes] = (await Promise.all([
+    calculate('fortune', {
+      scope: 'daily',
+      target: { year: 2026, month: 11, day: 19 },
+      question: '今天适合怎么安排？',
+    }),
+    // 1986-03-10 寅月甲木生扶/喜火木
+    calculate('fortune', {
+      scope: 'daily',
+      target: { year: 2026, month: 11, day: 19 },
+      birth: { year: 1988, month: 1, day: 20, clock: { kind: 'exact', hour: 9, minute: 0, second: 0 }, timezone: 8 },
+      gender: 'male',
+      caseName: '案例甲',
+      question: '今日运势',
+    }),
+    // 1995-09-12 酉月身弱或不同喜忌
+    calculate('fortune', {
+      scope: 'daily',
+      target: { year: 2026, month: 11, day: 19 },
+      birth: { year: 1995, month: 9, day: 12, clock: { kind: 'exact', hour: 16, minute: 30, second: 0 }, timezone: 8 },
+      gender: 'female',
+      caseName: '案例乙',
+      question: '今日运势',
+    }),
+  ])) as any[];
+
+  // 通用日运补充了二十八宿吉凶与现代行动转译（不含祭祀/安葬/纳畜等古奥词汇）
+  assert.ok(generalRes.data.calendar.twentyEightStarLuck === '吉' || generalRes.data.calendar.twentyEightStarLuck === '凶');
+  const joinedSuitable = generalRes.data.overview.actionGuide.suitable.join(' ');
+  assert.equal(/祭祀|安葬|破土|纳畜|畋猎/.test(joinedSuitable), false);
+
+  // 个人日运包含十二长生、旬空标记与四柱宫位命中明细，且两份不同案例不会产出完全相同的五维评价
+  assert.ok(typeof woodFavRes.data.baziSummary.activeChangSheng === 'string' && woodFavRes.data.baziSummary.activeChangSheng.length > 0);
+  assert.equal(typeof woodFavRes.data.baziSummary.isKongWang, 'boolean');
+  assert.ok(Array.isArray(woodFavRes.data.baziSummary.pillarHits));
+  assert.ok(woodFavRes.data.overview.dimensions.every((d: any) => typeof d.actionTip === 'string' && d.actionTip.length > 0));
+  assert.notEqual(woodFavRes.data.overview.headline, metalFavRes.data.overview.headline);
+});

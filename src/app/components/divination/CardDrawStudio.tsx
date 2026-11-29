@@ -19,7 +19,7 @@ import {
 import { UiSegmentedControl } from '../shared/UiSegmentedControl';
 import { Select } from '../../../components/ui';
 import { clearVisualBoard, renderVisualBoard } from '../../../web-boards';
-import { LivePromptAiDock, type PromptTier } from './LivePromptAiDock';
+import { getDefaultPromptTier, LivePromptAiDock, type PromptTier } from './LivePromptAiDock';
 import { useLiveDivinationCalc } from './useLiveDivinationCalc';
 import {
   LENORMAND_SPREAD_LIST,
@@ -225,14 +225,14 @@ export function ScrollableCardDeckPanel({
     <div className="tarot-arc-fan-panel">
       <div className="tarot-arc-fan-head">
         <div className="card-deck-active-status">
+          <span className="tarot-arc-fan-hint">{`待抽：${nextPositionName}`}</span>
           <span className="card-deck-active-badge" data-testid="deck-active-badge">
             {isShuffling
               ? '洗牌中…'
               : activeIndex !== null
-                ? `第 ${activeIndex + 1} / ${fanCount} 张`
+                ? `${activeIndex + 1}/${fanCount}`
                 : '已抽完'}
           </span>
-          <span className="tarot-arc-fan-hint">{`待抽：${nextPositionName}`}</span>
         </div>
         <div className="card-deck-head-actions">
           <button
@@ -435,22 +435,16 @@ export function ScrollableCardDeckPanel({
                       }
                     }}
                   >
-                    {isFocused ? <span className="card-fan-active-tag">{`第 ${f + 1} 张`}</span> : null}
                     <span className="tarot-arc-fan-card-inner is-blooming">
                       <CardBackTile deckTheme={deckTheme} backUrl={backUrl} fillHeight />
                     </span>
-                    {isFocused ? (
-                      <span className="card-fan-confirm-pill">
-                        {isScrubbing ? `#${f + 1}` : '点此翻开'}
-                      </span>
-                    ) : null}
                   </button>
                 );
               })}
             </div>
           </div>
           <div className="card-deck-swipe-tip">
-            {`左右滑动切牌 · 点击弹起牌或下方按钮翻开（余 ${remainingCount} 张）`}
+            左右滑动切牌 · 点击弹起牌翻开
           </div>
         </div>
       )}
@@ -631,7 +625,7 @@ export function CardDrawStudio({
   const [pickedFanIndices, setPickedFanIndices] = React.useState<number[]>([]);
   const [focusedFanIndex, setFocusedFanIndex] = React.useState<number | null>(null);
   const [shuffleSeed, setShuffleSeed] = React.useState(0);
-  const [promptTier, setPromptTier] = React.useState<PromptTier>('standard');
+  const [promptTier, setPromptTier] = React.useState<PromptTier>(() => getDefaultPromptTier(false));
   const [mobileConfigOpen, setMobileConfigOpen] = React.useState(false);
   const shuffledDeckRef = React.useRef<Array<ShuffledTarotCard | ShuffledLenormandCard> | null>(null);
   const drawingRef = React.useRef(false);
@@ -868,6 +862,7 @@ export function CardDrawStudio({
     payload: livePayload,
     question,
     promptTier,
+    autoSaveMode: currentMode === 'manual' ? 'on-engage' : 'immediate',
   });
 
   React.useEffect(() => {
@@ -1099,10 +1094,10 @@ export function CardDrawStudio({
             {currentMode === 'manual' ? (
               manualSelectorsSurface
             ) : (
-              <div className="card-table-surface is-revealed">
+              <div className="card-table-surface is-revealed is-board-hosted">
                 <div className="card-table-surface-head">
                   <div className="card-table-surface-meta">
-                    <strong>{currentSpread.name}</strong>
+                    {!calc.result ? <strong>{currentSpread.name}</strong> : null}
                     <span>{`已启 ${drawn.length} 张`}</span>
                   </div>
                   <div className="card-table-surface-btns">
@@ -1172,6 +1167,7 @@ export function CardDrawStudio({
             isUpdatingPrompt={calc.loading || calc.updatingPrompt}
             boardSignature={calc.boardSignature}
             showArchiveSubmit={showSubmitButton}
+            onUserEngage={calc.saveHistoryNow}
           />
         </div>
       ) : (

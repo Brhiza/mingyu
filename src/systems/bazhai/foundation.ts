@@ -34,14 +34,14 @@ export const trigramProfiles: Record<string, { familyRole: string; houseBranch: 
   兑: { familyRole: '少女/三房女', houseBranch: '庚酉辛', bodyParts: '口舌、齿咽、肺支气管', element: '金' },
 };
 export const bazhaiStarGuidance: Record<string, { rank: string; domain: string; layoutAdvice: string }> = {
-  生气: { rank: '上吉（第一吉星）', domain: '生发活力、科名功名、添丁创富', layoutAdvice: '宜设大门、书房、办公位或主卧，灶口朝向此方主生发' },
-  延年: { rank: '上吉（第二吉星）', domain: '婚姻和睦、人际贵人、健康寿考、守成聚财', layoutAdvice: '最宜设夫妻主卧、大门、客厅核心区，利感情稳定与解厄' },
-  天医: { rank: '次吉（第三吉星）', domain: '祛病康健、贵人扶助、稳健财禄', layoutAdvice: '宜设长辈房、卧室、厨房灶口朝向（病者尤为适宜）' },
-  伏位: { rank: '小吉（第四吉星）', domain: '平顺守旧、静思蓄势、小富安稳', layoutAdvice: '宜设静室、书房或次卧，主守成不主突进' },
-  绝命: { rank: '大凶（第一凶星）', domain: '决裂耗损、意外伤病、竞争退败', layoutAdvice: '忌开门或设主卧，宜设卫生间、储物间镇压（凶方宜压）' },
-  五鬼: { rank: '大凶（第二凶星）', domain: '口舌官非、虚惊火烛、是非暗耗', layoutAdvice: '忌设大门、主卧或厨房火灶，宜作库房或保持整洁静置' },
-  六煞: { rank: '次凶（第三凶星）', domain: '桃花纠葛、情绪烦乱、肠胃水厄', layoutAdvice: '忌设夫妻房或正门，宜设洗手间、排水区以水泄化' },
-  祸害: { rank: '小凶（第四凶星）', domain: '日常口角、琐碎争执、慢性疲乏', layoutAdvice: '忌作主卧或核心会客区，宜作次要通道、楼梯或杂物间' },
+  生气: { rank: '上吉（第一吉星）', domain: '生发活力、科名功名、添丁创富', layoutAdvice: '宜设大门、书房、办公位或主卧，灶口操作朝向此方主生发' },
+  延年: { rank: '上吉（第二吉星）', domain: '婚姻和睦、人际贵人、家庭安泰、守成聚财', layoutAdvice: '最宜设夫妻主卧、大门、客厅核心区，利关系稳定与协作顺畅' },
+  天医: { rank: '次吉（第三吉星）', domain: '休养安顿、贵人扶助、稳健财禄', layoutAdvice: '宜设长辈房、静养卧室、灶口朝向（仅作空间舒适参照，身体不适须遵医嘱）' },
+  伏位: { rank: '小吉（第四吉星）', domain: '平顺守旧、静思蓄势、小富安稳', layoutAdvice: '宜设静室、书房或次卧，主守成不主突进（随本宫元气归位）' },
+  绝命: { rank: '大凶（第一凶星）', domain: '动荡耗损、摩擦压力、节奏失衡', layoutAdvice: '传统慎设正门或长期主卧，常用作卫生间、储物间镇压（传统作灶可灶身压凶、灶口向吉）' },
+  五鬼: { rank: '大凶（第二凶星）', domain: '口舌争议、情绪躁动、环境杂乱暗耗', layoutAdvice: '传统慎设大门或主卧，宜作库房等辅助区（《八宅明镜》亦有以火制煞“灶身压凶、灶口向吉”一法，现实仍重消防通风）' },
+  六煞: { rank: '次凶（第三凶星）', domain: '人际纠葛、情绪烦乱、琐碎牵绊', layoutAdvice: '传统慎设夫妻主卧或正门，多规划为洗手间、洗涤排水辅助区以保持干爽整洁' },
+  祸害: { rank: '小凶（第四凶星）', domain: '日常口角、琐碎争执、精力分散', layoutAdvice: '传统慎作主卧或核心会客区，宜作次要通道、楼梯或杂物收纳区' },
 };
 export function starPalaceRelations(gua: string) {
   return bazhaiPalaces(gua).map((palace) => {

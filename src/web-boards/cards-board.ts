@@ -1423,6 +1423,131 @@ function renderZhuge(container: HTMLElement, data: UnknownRecord): boolean {
   return true;
 }
 
+function renderSanshanShengbei(container: HTMLElement, data: UnknownRecord): boolean {
+  const slots = asArray(data.slots).map((s) => asRecord(s)).filter((s): s is UnknownRecord => Boolean(s));
+  const base = asRecord(data.base);
+  const target = asRecord(data.target);
+  const evolution = asRecord(data.evolution);
+  const patrol = asRecord(data.patrol);
+  const finalPatrol = asRecord(patrol?.final);
+  const climate = asRecord(data.climate);
+  const solarTerm = asRecord(data.solarTerm);
+  const ganzhi = asRecord(data.ganzhi);
+  const draw = asRecord(data.draw);
+  const timingClues = asRecord(data.timingClues);
+  const formations = asArray(data.formations).map((f) => asRecord(f)).filter((f): f is UnknownRecord => Boolean(f));
+  const recastTraces = asArray(evolution?.recastTraces)
+    .map((r) => asRecord(r))
+    .filter((r): r is UnknownRecord => Boolean(r));
+
+  if (slots.length !== 4 || !base || !target || !finalPatrol) return false;
+
+  const baseJu = asNumber(base.juNumber) ?? 0;
+  const targetJu = asNumber(target.juNumber) ?? baseJu;
+  const patrolId = asString(finalPatrol.id) ?? 'wenying';
+  const sealTone = patrolId === 'anmiao' ? 'warn' : patrolId === 'wuying' || patrolId === 'guanhou' ? 'mid' : 'good';
+
+  const card = el('article', 'cb-sign-card ssgw-slip-board sssb-board');
+  const paper = el('section', `ssgw-slip-paper is-tone-${sealTone}`);
+
+  const plaque = el('header', 'ssgw-slip-plaque');
+  const brand = el('div', 'ssgw-slip-brand');
+  const meta = el('div', 'ssgw-slip-brand-meta');
+  meta.append(el('span', 'ssgw-slip-temple', '三山圣筶'));
+  const juText = baseJu === targetJu ? `第 ${baseJu} / 81 局` : `第 ${baseJu} 局 → 第 ${targetJu} 局`;
+  meta.append(el('small', 'ssgw-slip-luck-label', `${juText} · ${asString(evolution?.mode) ?? ''}`));
+  brand.append(meta);
+  plaque.append(brand);
+
+  const patrolName = asString(finalPatrol.name) ?? '文营';
+  const sealNode = el('div', `ssgw-grade-seal is-tone-${sealTone}`);
+  sealNode.setAttribute('aria-label', patrolName);
+  const chars = [...patrolName];
+  sealNode.append(el('span', undefined, chars[0] ?? '圣'), el('span', undefined, chars[1] ?? '筶'));
+  plaque.append(sealNode);
+  paper.append(plaque);
+
+  const slotsGrid = el('div', 'sssb-board-slots');
+  for (const s of slots) {
+    const slotNum = asNumber(s.slot) ?? 0;
+    const kind = asString(s.kind) ?? 'sacred';
+    const recast = recastTraces.find((r) => asNumber(r.slot) === slotNum);
+    const cell = el('div', `sssb-board-slot is-${kind}`);
+    cell.append(el('span', 'sssb-board-seat', asString(s.seat) ?? ''));
+    cell.append(el('small', 'sssb-board-domain', asString(s.domain) ?? ''));
+    cell.append(el('strong', 'sssb-board-label', asString(s.label) ?? ''));
+    if (recast) {
+      const labels = asArray(recast.labels).map(asString).filter(Boolean);
+      const finalLabel = asString(recast.finalLabel) ?? '';
+      const traceText = labels.length ? `复：${labels.join('→')}` : finalLabel;
+      cell.append(el('em', `sssb-board-recast is-${asString(recast.status) ?? 'pending'}`, traceText));
+    }
+    slotsGrid.append(cell);
+  }
+  paper.append(slotsGrid);
+
+  const targetTripod = asRecord(target.tripod);
+  const baseBal = asNumber(base.balance) ?? 0;
+  const targetBal = asNumber(target.balance) ?? 0;
+  const balSpan = baseBal === targetBal ? `${baseBal >= 0 ? `+${baseBal}` : baseBal}` : `${baseBal >= 0 ? `+${baseBal}` : baseBal} → ${targetBal >= 0 ? `+${targetBal}` : targetBal}`;
+
+  const diagBox = el('div', 'sssb-board-diag');
+  diagBox.append(
+    el(
+      'div',
+      'sssb-board-diag-row',
+      `${asString(targetTripod?.name) ?? ''}（${asString(targetTripod?.pattern) ?? ''}） · 衡平 ${balSpan} · ${asString(evolution?.trend) ?? ''}`,
+    ),
+  );
+  diagBox.append(
+    el(
+      'div',
+      'sssb-board-diag-sub',
+      `${asString(finalPatrol.stance) ?? ''}｜${asString(climate?.name) ?? ''}（${asString(climate?.nature) ?? ''}）`,
+    ),
+  );
+  if (formations.length > 0) {
+    const badges = el('div', 'sssb-board-badges');
+    for (const f of formations) {
+      const name = asString(f.name);
+      if (name) badges.append(el('span', 'sssb-board-badge', name));
+    }
+    diagBox.append(badges);
+  }
+  paper.append(diagBox);
+
+  const colophon = el('footer', 'ssgw-slip-colophon');
+  const ganzhiText = ganzhi
+    ? [asString(ganzhi.year), asString(ganzhi.month), asString(ganzhi.day), asString(ganzhi.hour)].filter(Boolean).join(' · ')
+    : '';
+  if (ganzhiText) colophon.append(el('span', 'ssgw-colophon-ganzhi', ganzhiText));
+  const drawMethod = asString(draw?.method);
+  const drawText =
+    drawMethod === 'manual' ? '录入真筶' : drawMethod === 'interactive' ? '亲掷四筶' : '随机起局';
+  const windowText = asString(timingClues?.window) ?? (solarTerm ? `${asString(solarTerm.currentJie) ?? ''}` : '');
+  colophon.append(el('span', 'ssgw-colophon-method', [drawText, windowText].filter(Boolean).join(' · ')));
+  paper.append(colophon);
+
+  card.append(paper);
+  container.append(card);
+
+  const detailPairs: Array<[string, string | undefined]> = [
+    ['三山鼎势', `${asString(targetTripod?.summary) ?? ''}${asString(targetTripod?.keyAdvice) ?? ''}`],
+    ['营盘行动', asString(finalPatrol.actionGuide)],
+    ['界石气候', `${asString(climate?.imagery) ?? ''} ${asString(climate?.synergy) ?? ''}`],
+    ['应期线索', asArray(timingClues?.milestones).map(asString).filter(Boolean).join(' ')],
+  ];
+  const bar = createBoardDetailBar([
+    createBoardModalTrigger(
+      '三山鼎势与候气详析',
+      '三山圣筶 · 鼎势与候气详析',
+      () => createMetaGrid(detailPairs) ?? el('div'),
+    ),
+  ]);
+  if (bar) container.append(bar);
+  return true;
+}
+
 export function renderCardsBoard(container: HTMLElement, method: string, data: unknown): boolean {
   const rec = asRecord(data);
   if (!rec) return false;
@@ -1433,6 +1558,8 @@ export function renderCardsBoard(container: HTMLElement, method: string, data: u
       return renderLenormand(container, rec);
     case 'ssgw':
       return renderSsgw(container, rec);
+    case 'sanshan-shengbei':
+      return renderSanshanShengbei(container, rec);
     case 'zhuge':
       return renderZhuge(container, rec);
     default:

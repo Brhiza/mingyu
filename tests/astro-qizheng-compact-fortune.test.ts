@@ -110,11 +110,13 @@ test('七政四余原生输出超紧凑 2 行行限与流年小限块，含精�
 test('八字默认精简模式无损去重瘦身，保留全部核心标题与盘面事实，完整模式不受影响', async () => {
   const input = { ...methodExamples.bazi, question: '我2026年事业运势如何？' };
   const compact = await calculate('bazi', input);
+  const compactNoContract = await calculate('bazi', input, { promptGuidance: { enableContract: false } });
   const full = await calculate('bazi', { ...input, prompt: { detailMode: 'full' } });
 
   // 默认模式应显著短于完整模式（源头去冗余后更紧凑，同时完整模式保留全部审计中间段）
   assert.ok(compact.prompt.text.length < full.prompt.text.length * 0.65, `默认模式(${compact.prompt.text.length})应显著短于完整模式(${full.prompt.text.length})`);
-  assert.ok(compact.prompt.text.length < 4400, `默认八字提示词应源头瘦身（当前 ${compact.prompt.text.length} 字）`);
+  assert.ok(compactNoContract.prompt.text.length < 4000, `默认八字盘面正文应源头瘦身（不含契约当前 ${compactNoContract.prompt.text.length} 字）`);
+  assert.ok(compact.prompt.text.length < 4700, `默认八字提示词含契约应保持紧凑（当前 ${compact.prompt.text.length} 字）`);
 
   for (const heading of [
     '【八字命盘】',

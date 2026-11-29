@@ -11,6 +11,7 @@
  */
 
 export type FortuneScopeFocus =
+  | 'natal'
   | 'full-month-days'
   | 'full-week-days'
   | 'explicit-dates'
@@ -22,7 +23,23 @@ export type FortuneScopeFocus =
   | 'lifetime'
   | 'default';
 
-export type FortuneGranularity = 'day' | 'month' | 'year' | 'lifetime';
+export type FortuneGranularity = 'natal' | 'day' | 'month' | 'year' | 'lifetime';
+
+export type FortuneTimingMode = 'auto' | 'natal' | 'years' | 'months' | 'days';
+
+type FortuneTimingModeProvider = () => FortuneTimingMode | undefined;
+let defaultTimingModeProvider: FortuneTimingModeProvider | null = null;
+let transientTimingModeOverride: FortuneTimingMode | undefined;
+
+/** 供浏览器全局配置注册默认岁运时间窗偏好；Node/Worker 无状态环境默认不注册。 */
+export function setDefaultFortuneTimingModeProvider(provider: FortuneTimingModeProvider | null): void {
+  defaultTimingModeProvider = provider;
+}
+
+/** 供结果页单次查看或快捷切换临时指定岁运时间窗（传入 undefined 恢复全局设置）。 */
+export function setTransientFortuneTimingMode(mode: FortuneTimingMode | undefined): void {
+  transientTimingModeOverride = mode;
+}
 
 export interface TargetMonth {
   year: number;
@@ -57,10 +74,13 @@ const FULL_MONTH_DAILY_RE =
 const FULL_WEEK_DAILY_RE =
   /(?:这周|本周|下周|未来一周|这一周|下一周|接下来[7七]天|未来[7七]天).{0,4}(?:每天|每日|所有流日|全部流日|流日|安排|运势)?|(?:一周|7天|七天)(?:所有|全部)?流日/;
 
-const WEEKDAY_RE = /(这周|本周|下周|下个星期|这个星期|星期|周)(一|二|三|四|五|六|日|天|末)/;
+const WEEKDAY_RE = /(?:(这周|本周|下周|下个星期|这个星期|星期)(一|二|三|四|五|六|日|天|末)|(周)(一|二|三|四|五|六|日|末)(?!年|岁|期|边|围|到|转|折))/;
 
 const DAY_TERM_RE =
   /(大前天|前天|昨天|昨日|今天|今日|明天|明日|后天|大后天|这几天|近几天|最近几天|未来几天|过几天|十天半个月|半个月|哪一天|哪天|挑个日子|选个日子|哪日|几号|具体日期)/;
+
+const EXPLICIT_DAILY_ASK_RE =
+  /(这几天|近几天|最近几天|未来几天|过几天|十天半个月|半个月|哪一天|哪天|挑个日子|选个日子|哪日|几号|具体日期)/;
 
 const MONTH_TERM_RE =
   /(最近几个月|近几个月|未来几个月|这几个月|接下来几个月|未来[二两三四五六2-6]个月|近[二两三四五六2-6]个月|这[二两三四五六2-6]个月|下个月|下月|这个月|本月|当月|年底前|今年底|过年前|春节前|明年初|明年开春|开春|上半年|下半年|明年上半年|明年下半年|Q[1-4]|第[一二三四1-4]季度|金九银十|流月|哪个月|几月|今年[春夏秋冬]天|明年[春夏秋冬]天)/i;
@@ -72,7 +92,7 @@ const MEDIUM_TERM_RE =
   /(未来[几二两三四五六七八九十2-9]|未来10年|未来[二两三四五2-5]年|近[几二两三四五2-5]年|这[几二两三四五2-5]年|今后[几三四五3-5]年|往后[几三四五3-5]年|接下来[几三四五3-5]年|两三年|三五年|3[-~到至]5年|五年内|三年内|中长期)/;
 
 const SHORT_TERM_RE =
-  /(今年|明年|后年|一两年|近期|最近|眼下|当下|这半年|半年内|跳槽|换工作|辞职|离职|签约|签合同|求职|面试|升职|加薪|考试|考研|考公|上岸|表白|求婚|领证|复合|分手|搬家|买房|买车|开业|投资|理财)/;
+  /(今年|明年|后年|一两年|近期|最近|眼下|当下|这半年|半年内|很快|马上)/;
 
 const CN_DIGIT_MAP: Record<string, string> = {
   零: '0', 〇: '0', 一: '1', 二: '2', 三: '3', 四: '4', 五: '5', 六: '6', 七: '7', 八: '8', 九: '9',
@@ -84,8 +104,14 @@ function normalizeChineseYears(text: string): string {
     const digits = [...cn].map((ch) => CN_DIGIT_MAP[ch] ?? ch).join('');
     return `${digits}年`;
   });
-  // 26年 / 27年（排除 26岁/1926年/2026年） -> 2026年 / 2027年
-  out = out.replace(/(?<!\d)([23]\d)\s*年(?!龄|纪)/g, (_, yy: string) => `20${yy}年`);
+  // 26年 / 27年 -> 2026年 / 2027年，排除工龄/婚龄/年龄/时长表述（如“工作20年了”“结婚25年”“20多年”）
+  out = out.replace(/(?<!\d)([23]\d)\s*年(?!龄|纪|了|多|来|前|后|间|头|内|经验|资历|工龄|婚龄)/g, (match, yy: string, offset: number) => {
+    const before = out.slice(Math.max(0, offset - 8), offset);
+    if (/(?:工作|结婚|毕业|认识|待了|做了|干了|过了|还有|满|超过|近|约|大概|差不多|快|已经|将近|一共|总共|长达|第)\s*$/.test(before)) {
+      return match;
+    }
+    return `20${yy}年`;
+  });
   return out;
 }
 
@@ -221,8 +247,8 @@ function extractSeasonalOrQuarterMonths(text: string, ref: TargetDate): TargetMo
 function resolveWeekdayDates(text: string, ref: TargetDate): TargetDate[] {
   const m = text.match(WEEKDAY_RE);
   if (!m) return [];
-  const prefix = m[1];
-  const dayChar = m[2];
+  const prefix = m[1] || m[3] || '';
+  const dayChar = m[2] || m[4] || '';
   const curDow = new Date(Date.UTC(ref.year, ref.month - 1, ref.day)).getUTCDay(); // 0=Sun..6=Sat
   const curMonBased = curDow === 0 ? 7 : curDow; // 1=Mon..7=Sun
   const isNextWeek = prefix.startsWith('下');
@@ -254,6 +280,12 @@ function extractAgeYears(text: string, birthYear?: number): number[] {
   }
   const singleRe = /(\d{1,2})\s*岁(?:那年|的时候|左右|前后|运势|怎么样|好不好|适合)?/g;
   for (const m of text.matchAll(singleRe)) {
+    const offset = m.index ?? 0;
+    const before = text.slice(Math.max(0, offset - 6), offset);
+    // 排除自报当前年龄（如“我今年32岁，想看以后发展”），仅保留明确问某岁运势的表述
+    if (/(?:我|本人|目前|现在|今年|刚满|虚岁|周岁)\s*$/.test(before) && !/那年|运势/.test(m[0])) {
+      continue;
+    }
     const a = Number(m[1]);
     if (a >= 1 && a <= 100) found.add(clampYear(birthYear + a));
   }
@@ -303,13 +335,14 @@ function expandExplicitYears(explicitYears: number[]): number[] {
 }
 
 /**
- * 根据用户自然语言问题自动推断岁运流日/流月/流年/大运时间窗。
+ * 根据用户自然语言问题（或手动指定时间窗模式）自动推断岁运流日/流月/流年/大运时间窗。
  */
 export function inferFortuneScope(
   question: string,
   referenceYear?: number,
   referenceTimestamp?: number,
   birthYear?: number,
+  explicitMode?: FortuneTimingMode,
 ): FortuneScope {
   const refDate = getBeijingYMD(referenceTimestamp);
   const refYear =
@@ -317,6 +350,59 @@ export function inferFortuneScope(
       ? referenceYear
       : refDate.year;
   const effectiveRef: TargetDate = { year: refYear, month: refDate.month, day: refDate.day };
+
+  const mode = explicitMode ?? transientTimingModeOverride ?? defaultTimingModeProvider?.() ?? 'auto';
+  if (mode === 'natal') {
+    return {
+      focus: 'natal',
+      granularity: 'natal',
+      referenceYear: refYear,
+      years: [],
+      explicitYears: [],
+      months: [],
+      dates: [],
+      reason: '仅看原局（手动）',
+    };
+  }
+  if (mode === 'years') {
+    return {
+      focus: 'default',
+      granularity: 'year',
+      referenceYear: refYear,
+      years: [refYear, refYear + 1, refYear + 2].map(clampYear),
+      explicitYears: [],
+      months: [],
+      dates: [],
+      reason: '大运与近3年流年（手动）',
+    };
+  }
+  if (mode === 'months') {
+    const months = [0, 1, 2, 3].map((i) => addMonths(effectiveRef.year, effectiveRef.month, i));
+    return {
+      focus: 'month-term',
+      granularity: 'month',
+      referenceYear: refYear,
+      years: [refYear, refYear + 1, refYear + 2].map(clampYear),
+      explicitYears: [],
+      months,
+      dates: [],
+      reason: '近4个月流月与流年（手动）',
+    };
+  }
+  if (mode === 'days') {
+    const dates = Array.from({ length: 7 }, (_, i) => addDays(effectiveRef, i));
+    const months = [0, 1].map((i) => addMonths(effectiveRef.year, effectiveRef.month, i));
+    return {
+      focus: 'full-week-days',
+      granularity: 'day',
+      referenceYear: refYear,
+      years: [refYear, refYear + 1].map(clampYear),
+      explicitYears: [],
+      months,
+      dates,
+      reason: '近7天流日与流月（手动）',
+    };
+  }
 
   const q = normalizeChineseYears((question || '').trim());
 
@@ -397,8 +483,8 @@ export function inferFortuneScope(
     };
   }
 
-  // 5. 相对日期/挑日子（昨天/今天/明天/后天/这几天/哪一天/十天半个月）
-  if (DAY_TERM_RE.test(q)) {
+  // 5. 相对日期/挑日子（若句中同时出现终身/大运诉求且无明确挑日子意图，不被“今天想算一辈子”误劫持）
+  if (DAY_TERM_RE.test(q) && (!LIFETIME_RE.test(q) || EXPLICIT_DAILY_ASK_RE.test(q))) {
     let startOffset = 0;
     let count = 5;
     if (/大前天/.test(q)) { startOffset = -3; count = 4; }

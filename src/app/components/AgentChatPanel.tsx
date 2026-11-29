@@ -686,7 +686,7 @@ export function AgentChatPanel({
       >
         <div
           className={cn(
-            'mx-auto w-full max-w-[780px] border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] transition-all duration-150 focus-within:border-[var(--border-contrast)] focus-within:shadow-[0_12px_32px_var(--accent-soft)]',
+            'mx-auto w-full max-w-[780px] border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] transition-[border-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] focus-within:border-[var(--border-contrast)] focus-within:shadow-[0_12px_32px_var(--accent-soft)]',
             isHomeHero
               ? 'rounded-[24px] px-4 pt-3.5 pb-2.5 shadow-[0_8px_24px_rgba(28,25,23,0.08)] min-[680px]:rounded-3xl min-[680px]:p-4 min-[680px]:shadow-[0_10px_28px_rgba(28,25,23,0.06)]'
               : 'rounded-2xl min-[680px]:rounded-3xl p-2.5 min-[680px]:p-4 shadow-[0_8px_24px_rgba(28,25,23,0.06)]',
@@ -709,10 +709,9 @@ export function AgentChatPanel({
             onBlur={() => setComposerFocused(false)}
             onChange={(e) => {
               setDraft(e.target.value);
-              if (isHomeHero && typeof window !== 'undefined' && window.innerWidth < 680) {
-                e.currentTarget.style.height = 'auto';
-                e.currentTarget.style.height = `${Math.min(e.currentTarget.scrollHeight, 144)}px`;
-              }
+              e.currentTarget.style.height = 'auto';
+              const maxH = isMobileViewport && isHomeHero ? 144 : 180;
+              e.currentTarget.style.height = `${Math.min(e.currentTarget.scrollHeight, maxH)}px`;
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -725,11 +724,11 @@ export function AgentChatPanel({
               'w-full resize-none border-0 bg-transparent px-0 text-[var(--text-strong)] placeholder:text-[var(--text-muted)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60',
               isHomeHero
                 ? isMobileViewport && keyboardOpen
-                  ? 'min-h-[44px] max-h-[144px] text-[16px] leading-[1.45] min-[680px]:min-h-[78px] min-[680px]:max-h-none min-[680px]:text-[14.5px] min-[680px]:leading-relaxed'
+                  ? 'min-h-[48px] max-h-[144px] text-[16px] leading-[1.45] min-[680px]:min-h-[78px] min-[680px]:max-h-[180px] min-[680px]:text-[14.5px] min-[680px]:leading-relaxed'
                   : !hasMessages
-                    ? 'min-h-[56px] max-h-[144px] text-[16px] leading-[1.5] min-[680px]:min-h-[78px] min-[680px]:max-h-none min-[680px]:text-[14.5px] min-[680px]:leading-relaxed'
-                    : 'min-h-[56px] max-h-[144px] text-[16px] leading-[1.5] min-[680px]:min-h-[40px] min-[680px]:max-h-none min-[680px]:text-[14.5px] min-[680px]:leading-relaxed'
-                : 'min-h-[40px] text-[14.5px] leading-relaxed',
+                    ? 'min-h-[56px] max-h-[144px] text-[16px] leading-[1.5] min-[680px]:min-h-[78px] min-[680px]:max-h-[180px] min-[680px]:text-[14.5px] min-[680px]:leading-relaxed'
+                    : 'min-h-[56px] max-h-[144px] text-[16px] leading-[1.5] min-[680px]:min-h-[68px] min-[680px]:max-h-[180px] min-[680px]:text-[14.5px] min-[680px]:leading-relaxed'
+                : 'min-h-[68px] max-h-[180px] text-[14.5px] leading-relaxed',
             )}
           />
 

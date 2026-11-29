@@ -678,7 +678,7 @@ export function buildTaiyiEvidence(data: TaiyiEvidenceInput): TaiyiEvidenceAnaly
       result: data.conditions.fiveGenerals.launched ? '发' : '不发',
       dependsOnStepKeys: ['taiyi:calculation:bureau'],
       basis: data.conditions.fiveGenerals.basis,
-      promptText: `五将：${data.conditions.fiveGenerals.launched ? '发' : '不发'}；始击${data.conditions.fiveGenerals.shiJiNoCoverOrHit ? '无掩击' : '有掩击'}；文昌${data.conditions.fiveGenerals.wenChangNoImprisonOrPressure ? '无囚迫' : '有囚迫'}；主客四将${data.conditions.fiveGenerals.hostGuestNoSamePalaceRelation ? '无同宫关' : '有同宫关'}`,
+      promptText: `五将：${data.conditions.fiveGenerals.launched ? '发' : '不发'}；始击${data.conditions.fiveGenerals.shiJiNoCoverOrHit ? '无掩击' : '有掩击'}；文昌${data.conditions.fiveGenerals.wenChangNoImprisonOrPressure ? '无囚迫' : '有囚迫'}；主客四将${data.conditions.fiveGenerals.hostGuestNoSamePalaceRelation ? '无同宫关' : '有同宫关'}；中宫${data.conditions.fiveGenerals.noCenterBlockage ? '无杜塞' : '有将杜塞'}`,
       sources: [
         '《太乙金镜式经》卷四·推五将发不发',
         '《太乙金镜式经》卷三·推关法、推格法、推对法',

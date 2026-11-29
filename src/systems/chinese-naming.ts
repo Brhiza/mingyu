@@ -35,7 +35,12 @@ const GENERAL_RADICALS = new Set(['木', '水', '氵', '日', '月', '玉', '王
 function basePinyin(pinyin?: string): string {
   if (!pinyin) return '';
   const first = pinyin.split(/[,，、/\s]+/)[0] ?? '';
-  return first.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return first
+    .toLowerCase()
+    .replace(/[üǖǘǚǜ]/gu, 'v')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/v/g, 'ü');
 }
 
 export function evaluateNamingHomophonePenalty(aPinyin?: string, bPinyin?: string): number {
@@ -209,18 +214,23 @@ export function analyzeChineseNamingRelations(data: Data) {
     };
   }
 
-  const stableUnfavorable = data.birthContext
-    ? data.birthContext.segments[0].unfavorable.filter((el) =>
+  const hasSegments = Boolean(data.birthContext && data.birthContext.segments.length > 0);
+  const stableUnfavorable = hasSegments
+    ? data.birthContext!.segments[0].unfavorable.filter((el) =>
         data.birthContext!.segments.every((seg) => seg.unfavorable.includes(el)),
       )
     : [];
-  const usefulAvoid = data.birthContext
-    ? data.birthContext.segments[0].usefulGod.unfavorable.filter((el) =>
+  const usefulAvoid = hasSegments
+    ? data.birthContext!.segments[0].usefulGod.unfavorable.filter((el) =>
         data.birthContext!.segments.every((seg) => seg.usefulGod.unfavorable.includes(el)),
       )
     : [];
-  const avoidElements = [...new Set([...stableUnfavorable, ...usefulAvoid])];
-  const favorableAll = [...new Set([...data.preference.stable, ...(data.birthContext?.stableUsefulGod ?? [])])];
+  const hasExplicitPref = data.preference.source.includes('手动');
+  const preferredOverride = new Set(hasExplicitPref ? data.preference.stable : []);
+  const avoidElements = [...new Set([...stableUnfavorable, ...usefulAvoid])].filter((el) => !preferredOverride.has(el));
+  const favorableAll = hasExplicitPref
+    ? [...new Set(data.preference.stable)]
+    : [...new Set([...data.preference.stable, ...(data.birthContext?.stableUsefulGod ?? [])])];
 
   let smoothSancaiCount = 0;
   let balancedToneCount = 0;

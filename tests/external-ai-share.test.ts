@@ -93,7 +93,7 @@ test('外部 AI 快速跳转默认预设、全局开关、旧缓存双链接迁�
   assert.equal(initial.enabled, true);
   assert.deepEqual(
     getVisibleExternalAiClients(initial).map((c) => c.id),
-    ['doubao', 'deepseek'],
+    ['doubao', 'deepseek', 'chatgpt', 'gemini'],
   );
 
   // 模拟旧版仅保存单 url 的记录：内置客户端应自动补全原生 appUrl
@@ -142,7 +142,7 @@ test('外部 AI 快速跳转默认预设、全局开关、旧缓存双链接迁�
   const reloaded = loadExternalAiQuickJumpSettings(storage);
   assert.deepEqual(
     getVisibleExternalAiClients(reloaded).map((c) => c.id),
-    ['deepseek', 'chatgpt', 'custom-zhipu'],
+    ['deepseek', 'chatgpt', 'gemini', 'custom-zhipu'],
   );
   // 显式清空 appUrl 后仅走网页链接
   const chatgpt = reloaded.clients.find((c) => c.id === 'chatgpt');
@@ -157,7 +157,7 @@ test('外部 AI 快速跳转默认预设、全局开关、旧缓存双链接迁�
 
   const reset = createDefaultExternalAiQuickJumpSettings();
   assert.equal(reset.enabled, true);
-  assert.equal(getVisibleExternalAiClients(reset).length, 2);
+  assert.equal(getVisibleExternalAiClients(reset).length, 4);
 });
 
 test('URL 安全校验准确区分 APP 协议、网页链接与危险协议', () => {

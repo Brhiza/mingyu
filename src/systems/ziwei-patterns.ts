@@ -506,23 +506,23 @@ const VERIFIED_PATTERN_RULES: VerifiedPatternRule[] = [
     id: 'fu-xiang-chao-yuan',
     name: '府相朝垣',
     kind: 'auspicious',
-    description: '命在寅或申，财帛与官禄宫分别见天府、天相。',
+    description: '财帛与官禄宫分别见天府、天相朝拱（命在寅申为上格，别宫次之）。',
     source: `${VOL_THREE}·天府`,
     quote: '府相朝垣千锺食禄，命寅申，府相在财帛宫，禄官朝者，上格别宫次之。',
     detect(context) {
-      if (!['寅', '申'].includes(context.soulPalace.earthlyBranch)) return null;
       const wealth = getPalaceByName(context, '财帛');
       const career = getPalaceByName(context, '官禄');
       if (!wealth || !career) return null;
       const matched =
         (hasStar(wealth, '天府') && hasStar(career, '天相')) ||
         (hasStar(wealth, '天相') && hasStar(career, '天府'));
+      const isUpper = ['寅', '申'].includes(context.soulPalace.earthlyBranch);
       return matched
         ? {
             palaces: [context.soulPalace, wealth, career],
             stars: ['天府', '天相'],
             conditions: [
-              `命宫在${context.soulPalace.earthlyBranch}宫`,
+              `命宫在${context.soulPalace.earthlyBranch}宫${isUpper ? '（寅申上格）' : '（别宫次格）'}`,
               '天府、天相分别坐财帛宫与官禄宫',
             ],
           }
@@ -955,23 +955,29 @@ const VERIFIED_PATTERN_RULES: VerifiedPatternRule[] = [
     id: 'yang-tuo-jia-ji',
     name: '羊陀夹忌',
     kind: 'inauspicious',
-    description: '生年化忌坐命，擎羊、陀罗分居命宫相邻两宫。',
+    description: '生年化忌坐核心宫位，擎羊、陀罗分居该宫相邻两宫。',
     source: `${VOL_THREE}·擎羊`,
     quote: '羊陀夹忌为败局，假如安命在申宫，又逢忌星，羊在酉陀在未夹之。',
     detect(context) {
-      const huaJi = getBirthMutagenStars(context.soulPalace, ['忌']);
-      if (huaJi.length === 0) return null;
-      const flanks = getFlankingMatch(context, context.soulPalace, '擎羊', '陀罗');
-      return flanks
-        ? {
-            palaces: [context.soulPalace, ...flanks],
+      const targetPalaceNames = ['命宫', '财帛', '官禄', '夫妻', '福德', '迁移', '田宅'];
+      for (const name of targetPalaceNames) {
+        const palace = name === '命宫' ? context.soulPalace : getPalaceByName(context, name);
+        if (!palace) continue;
+        const huaJi = getBirthMutagenStars(palace, ['忌']);
+        if (huaJi.length === 0) continue;
+        const flanks = getFlankingMatch(context, palace, '擎羊', '陀罗');
+        if (flanks) {
+          return {
+            palaces: [palace, ...flanks],
             stars: [...huaJi.map((star) => `${star.name}化忌`), '擎羊', '陀罗'],
             conditions: [
-              `${huaJi.map((star) => `${star.name}生年化忌`).join('、')}坐命宫`,
-              '擎羊、陀罗分居命宫相邻两宫',
+              `${huaJi.map((star) => `${star.name}生年化忌`).join('、')}坐${palace.name}（${palace.earthlyBranch}）`,
+              `擎羊、陀罗分居${palace.name}相邻两宫`,
             ],
-          }
-        : null;
+          };
+        }
+      }
+      return null;
     },
   },
   {

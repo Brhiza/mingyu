@@ -5,7 +5,12 @@ import type { z } from 'zod';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt-selection';
 import { evaluateXiaoliurenSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
 import { buildMethodSituationDigest } from './situation-digest';
-import { formatClassicExcerpts, selectXiaoliurenClassics } from './classics';
+import {
+  XIAOLIUREN_REFERENCE_CLASSICS,
+  formatClassicExcerpts,
+  formatReferenceClassics,
+  selectXiaoliurenClassics,
+} from './classics';
 import { beijingLunarDateDiscrepancy } from './birth-time';
 import { resolveXiaoliurenZiHourMode } from './defaults';
 import { sameJsonValue } from '../json-value';
@@ -286,7 +291,7 @@ function createData(instant: Date, rule: Rule, settings?: NonNullable<Input['xia
     dayBoundary, leapMonthRule,
   };
   return {
-    rule, ruleLabel: rule === 'duoneng' ? '《多能鄙事》' : '通行掌诀',
+    rule, ruleLabel: rule === 'duoneng' ? '隔宫起日（duoneng）' : '通行掌诀',
     method: numbers ? ('numbers' as const) : ('time' as const),
     methodLabel: numbers ? '三数起课' : '时间起课',
     timestamp: instant.getTime(),
@@ -327,7 +332,10 @@ function createData(instant: Date, rule: Rule, settings?: NonNullable<Input['xia
       const tiYongRelation = describeTiYong(hMeta.element, hourBranchElement, hName, hourBranch);
       const combinationSummary = `三宫递推（月宫起因${mName}［${mMeta.nature}］→日宫过程${dName}［${dMeta.nature}］→时宫落点${hName}［${hMeta.nature}］）；${monthToDay}，${dayToHour}。`;
       return {
-        source: rule === 'duoneng' ? '《多能鄙事》卷八·小六壬课时' : '通行俗传小六壬掌诀',
+        source:
+          rule === 'duoneng'
+            ? '隔宫起日算法口径（duoneng；古籍卷目正文未经核实，不作原典归属）'
+            : '通行掌诀口径（起法参维基文库转录本《玉匣记·杂占篇·李淳风六壬时课》）',
         steps: [
           { stage: '月宫', count: monthCount, index: calculation.monthPalaceIndex, palace: mName, role: '日数起点' },
           { stage: '日宫', count: dayCount, index: calculation.dayPalaceIndex, palace: dName, role: '时辰起点' },
@@ -348,7 +356,7 @@ function createData(instant: Date, rule: Rule, settings?: NonNullable<Input['xia
         limitations: [
           '月宫（初/起因）和日宫（中/过程）反映顺数轨迹，时宫（末/结果）是本次主占得宫。',
           `${dayBoundary}，${leapMonthRule}；此为本次采用的规则。`,
-          '通行掌诀与《多能鄙事》起日口径不同，不能混用。',
+          '通行掌诀与隔宫起日（duoneng）起日口径不同，不能混用。',
           '歌诀与三宫体用生克为传统分类模型，应结合问题选取句义，不能直接当作现实必然事件。',
           ...(beijingLunarDateDiscrepancy(instant.getTime()) ? [beijingLunarDateDiscrepancy(instant.getTime())!] : []),
         ],
@@ -399,8 +407,30 @@ function buildPrompt(data: Data, question: string, options: Input['prompt'], now
     heading: '断法',
     multiNote: '多口径合参：分别依据各口径判断，再比较共同点、分歧与对应盘面依据。',
   });
+  const classics = options?.includeClassics
+    ? formatReferenceClassics(
+        XIAOLIUREN_REFERENCE_CLASSICS,
+        (entry) => {
+          if (entry.id === 'xiaoliuren-yuxiaji-recursion') {
+            const matched = data.rule === 'common' && data.method === 'time';
+            return {
+              matched,
+              matchedCondition: `本次为通行掌诀（common）农历时间起课（${data.isLeapMonth ? '闰' : ''}${data.lunarMonth}月${data.lunarDay}日${data.hourLabel}），月宫${data.sequence.month.name}→日宫${data.sequence.day.name}→时宫${data.primary.name}`,
+            };
+          }
+          return false;
+        },
+        '经典依据',
+        {
+          emptyNote:
+            data.rule === 'duoneng'
+              ? '当前“duoneng”隔宫起日口径仅作既定程序递推规则说明，未核得可公开核验的一手古籍刻本正文，不作古籍原典归属；请仅依据实算三宫与体用事实解读。'
+              : '当前为三数起课或非常规时间起法，不适用《玉匣记》农历月日时递推提要；请仅依据实算三宫与体用事实解读。',
+        },
+      )
+    : '';
   const classicExcerpts = options?.includeClassics
-    ? formatClassicExcerpts(selectXiaoliurenClassics(data.primary.name), '典籍片段')
+    ? formatClassicExcerpts(selectXiaoliurenClassics(data.primary.name), '典籍片段', { showEmptyNote: true })
     : '';
   const hDetail = data.evidenceAnalysis.palaceDetails.hour;
   const sanGong = data.evidenceAnalysis.sanGongAnalysis;
@@ -411,21 +441,25 @@ function buildPrompt(data: Data, question: string, options: Input['prompt'], now
     hourBranch: data.ganzhi.hour.slice(-1),
   });
   const methodNote = data.numbers ? `起课方式：三数起课（${data.numbers.join('、')}）；` : '';
+  const rulePromptBasis =
+    data.rule === 'duoneng'
+      ? '隔宫起日递推口径（duoneng；程序既定算法口径，不作古籍原典归属）'
+      : '通行掌诀（大安起正月、月上起日、日上起时）';
   const digestLines = buildMethodSituationDigest('xiaoliuren', data, question);
   const sections = [
-    `【传统依据】\n按${data.ruleLabel}的月、日、时逐宫顺数；时宫是本次主占得宫，兼看月日时三宫（起因→过程→落点）生克与时支体用关系。`,
+    `【传统依据】\n小六壬属传统简易占法文化参考，按${rulePromptBasis}的月、日、时逐宫顺数；时宫是本次主占得宫，兼看月日时三宫（起因→过程→落点）生克与时支体用关系。`,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     `【时间】\n起课：${new Date(data.timestamp).toISOString()}；提示词时间：${now}；${data.timeContext ? `真太阳时（经度 ${data.timeContext.longitude}°，修正 ${data.timeContext.totalCorrectionMinutes.toFixed(1)} 分钟）` : '历法时区 UTC+08:00'}。`,
-    `【占卜资料】\n${methodNote}农历${data.isLeapMonth ? '闰' : ''}${data.lunarMonth}月${data.lunarDay}日，${data.hourLabel}；干支：${Object.values(data.ganzhi).join(' ')}。\n月宫（初/起因）：${data.sequence.month.name}（${data.evidenceAnalysis.palaceDetails.month.deity}、${data.evidenceAnalysis.palaceDetails.month.element}）；日宫（中/过程）：${data.sequence.day.name}（${data.evidenceAnalysis.palaceDetails.day.deity}、${data.evidenceAnalysis.palaceDetails.day.element}）；时宫（末/主占）：${data.primary.name}（${hDetail.deity}、${hDetail.direction}、${hDetail.yinYang}${hDetail.element}、成数 ${hDetail.numbers.join('/')}）。\n占得宫歌诀：${data.primary.verse}\n历法口径：${data.calculation.dayBoundary}；${data.calculation.leapMonthRule}。`,
+    `【占卜资料】\n${methodNote}农历${data.isLeapMonth ? '闰' : ''}${data.lunarMonth}月${data.lunarDay}日，${data.hourLabel}；干支：${Object.values(data.ganzhi).join(' ')}。\n月宫（初/起因）：${data.sequence.month.name}（${data.evidenceAnalysis.palaceDetails.month.deity}、${data.evidenceAnalysis.palaceDetails.month.element}）；日宫（中/过程）：${data.sequence.day.name}（${data.evidenceAnalysis.palaceDetails.day.deity}、${data.evidenceAnalysis.palaceDetails.day.element}）；时宫（末/主占）：${data.primary.name}（${hDetail.deity}、${hDetail.direction}、${hDetail.yinYang}${hDetail.element}、成数 ${hDetail.numbers.join('/')}）。\n占得宫通俗掌诀参考（未校刻本，非原典直引）：${data.primary.verse}\n历法口径：${data.calculation.dayBoundary}；${data.calculation.leapMonthRule}。`,
     `【三宫与体用生克】\n${sanGong.combinationSummary}\n体用关系：${sanGong.tiYongRelation}。`,
     `【三宫递进与体用制衡关系】\n${relations.text}`,
     beijingLunarDateDiscrepancy(data.timestamp) ? `【历法差异】\n${beijingLunarDateDiscrepancy(data.timestamp)}` : '',
     selection ? `【解读选择】\n${selection.section}` : '',
     formatSchoolAlgorithmSection(evaluateXiaoliurenSchoolAlgorithms(data, options?.schools)),
     schools,
-    options?.includeClassics ? '【经典依据】\n《多能鄙事》卷八·小六壬课时记载了月下起日、日上起时的六宫递推；应结合本次选择的口径。' : '',
+    classics,
     classicExcerpts,
-    `【任务】\n围绕问题，以时宫及其歌诀为主，结合顺数过程解释传统取象；区分现实事实、成立条件与适用边界，不把歌诀直接当作确定事件。${selection ? `\n${selection.task}` : ''}`,
+    `【任务】\n围绕问题，以时宫及其传统取象为主，结合顺数过程作为传统简易占法文化参考解释；区分现实事实、成立条件与适用边界，不把歌诀或生克当作现实必然事件，也不对财务、医疗或安全决策作绝对指令。${selection ? `\n${selection.task}` : ''}`,
     `【问题】\n${question}`,
   ].filter(Boolean);
   const user = sections.join('\n\n');

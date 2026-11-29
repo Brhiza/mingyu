@@ -102,6 +102,7 @@ export const DIVINATION_METHOD_OPTIONS: ReadonlyArray<{ id: DivinationFormMethod
   { id: 'xiaoliuren', label: '小六壬' },
   // 东方灵签与神数
   { id: 'ssgw', label: '三山国王灵签' },
+  { id: 'sanshan-shengbei', label: '三山圣筶' },
   { id: 'zhuge', label: '诸葛神数' },
   // 牌卡与经世历数
   { id: 'tarot', label: '塔罗占卜' },
@@ -135,8 +136,9 @@ export const DIVINATION_FLAT_ITEMS: ReadonlyArray<{
   { id: 'liuren', label: '大六壬', group: 'shike' },
   { id: 'jinkoujue', label: '金口诀', group: 'shike' },
   { id: 'xiaoliuren', label: '小六壬', group: 'shike' },
-  // 3. 东方灵签
+  // 3. 东方灵签与圣筶
   { id: 'ssgw', label: '三山灵签', group: 'oracle' },
+  { id: 'sanshan-shengbei', label: '三山圣筶', group: 'oracle' },
   // 4. 牌卡神谕
   { id: 'tarot', label: '塔罗占卜', group: 'cards' },
   { id: 'lenormand', label: '雷诺曼牌', group: 'cards' },
@@ -311,6 +313,10 @@ export const CUSTOM_SHORTCUT_CATALOG: ReadonlyArray<CustomShortcutOption> = [
   { id: 'ziwei', label: '紫微斗数', group: '命盘' },
   { id: 'astrolabe', label: '西洋星盘', group: '命盘' },
   { id: 'qizheng', label: '七政四余', group: '命盘' },
+  { id: 'vedic', label: '印度占星', group: '命盘' },
+  { id: 'suyao', label: '宿曜占星', group: '命盘' },
+  { id: 'human-design', label: '人类图', group: '命盘' },
+  { id: 'maya', label: '玛雅历', group: '命盘' },
   { id: 'qimen-lifetime', label: '奇门终身', group: '命盘' },
   { id: 'bazi-ziwei', label: '多术数合参', group: '命盘' },
   { id: 'compatibility', label: '双人合盘', group: '命盘' },
@@ -328,6 +334,8 @@ export const CUSTOM_SHORTCUT_CATALOG: ReadonlyArray<CustomShortcutOption> = [
   { id: 'huangji-jingshi', label: '皇极经世', group: '占卜' },
   { id: 'wuyun-liuqi', label: '五运六气', group: '占卜' },
   { id: 'zhuge', label: '诸葛神数', group: '占卜' },
+  { id: 'runes', label: '卢恩符文', group: '占卜' },
+  { id: 'horary', label: '卜卦占星', group: '占卜' },
   { id: 'almanac', label: '万年历', group: '工具' },
   { id: 'residential', label: '阳宅风水', group: '工具' },
   { id: 'name-char', label: '汉字经籍', group: '工具' },
@@ -336,7 +344,6 @@ export const CUSTOM_SHORTCUT_CATALOG: ReadonlyArray<CustomShortcutOption> = [
   { id: 'character-query', label: '汉字字典', group: '工具' },
   { id: 'zhouyi', label: '周易经文', group: '工具' },
   { id: 'number-energy', label: '数字能量', group: '工具' },
-  { id: 'connect', label: '接入 AI', group: '工具' },
   { id: 'history', label: '历史记录', group: '工具' },
 ];
 
@@ -357,6 +364,8 @@ export const HOME_INSTANT_CAST_CATALOG: ReadonlyArray<HomeInstantCastOption> = [
   { id: 'lenormand', label: '雷诺曼', group: '常用占卜' },
   { id: 'ssgw', label: '三山灵签', group: '常用占卜' },
   { id: 'zhuge', label: '诸葛神数', group: '常用占卜' },
+  { id: 'runes', label: '卢恩符文', group: '常用占卜' },
+  { id: 'horary', label: '卜卦占星', group: '常用占卜' },
   { id: 'taiyi', label: '太乙神数', group: '常用占卜' },
   { id: 'huangji-jingshi', label: '皇极经世', group: '宏观周期' },
   { id: 'wuyun-liuqi', label: '五运六气', group: '宏观周期' },
@@ -373,6 +382,10 @@ export const HOME_CHART_ENTRY_CATALOG: ReadonlyArray<HomeChartEntryOption> = [
   { id: 'ziwei', label: '紫微斗数', hint: '十二宫紫微盘' },
   { id: 'astrolabe', label: '西洋星盘', hint: '本命星盘与宫位' },
   { id: 'qizheng', label: '七政四余', hint: '古法星度命盘' },
+  { id: 'vedic', label: '印度占星', hint: '恒星黄道与大运' },
+  { id: 'suyao', label: '宿曜占星', hint: '二十七宿与三九' },
+  { id: 'human-design', label: '人类图', hint: '九大中心与通道' },
+  { id: 'maya', label: '玛雅历', hint: '卓尔金星系印记' },
   { id: 'qimen-lifetime', label: '奇门终身', hint: '奇门终身局排盘' },
   { id: 'bazi-ziwei', label: '多术数合参', hint: '多体系综合排盘' },
   { id: 'compatibility', label: '双人合盘', hint: '八字 · 紫微 · 星盘' },

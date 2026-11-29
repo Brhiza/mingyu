@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { clearVisualBoard, renderVisualBoard } from '../../../web-boards';
 import { UiSegmentedControl } from '../shared/UiSegmentedControl';
-import { LivePromptAiDock, type PromptTier } from './LivePromptAiDock';
+import { getDefaultPromptTier, LivePromptAiDock, type PromptTier } from './LivePromptAiDock';
 import type { ShengbeiFace, ShengbeiKind } from './ManualCastStudio';
 import { useLiveDivinationCalc } from './useLiveDivinationCalc';
 
@@ -104,7 +104,7 @@ export function SsgwRitualStudio({
   const [shrineImgFailed, setShrineImgFailed] = React.useState(false);
   const [videoFailed, setVideoFailed] = React.useState(false);
   const [failedCups, setFailedCups] = React.useState<Record<number, boolean>>({});
-  const [promptTier, setPromptTier] = React.useState<PromptTier>('standard');
+  const [promptTier, setPromptTier] = React.useState<PromptTier>(() => getDefaultPromptTier());
 
   React.useEffect(() => {
     const video = videoRef.current;
@@ -227,6 +227,7 @@ export function SsgwRitualStudio({
     payload: livePayload,
     question,
     promptTier,
+    autoSaveMode: mode === 'manual' ? 'on-engage' : 'immediate',
   });
 
   React.useEffect(() => {
@@ -461,6 +462,7 @@ export function SsgwRitualStudio({
             isUpdatingPrompt={calc.loading || calc.updatingPrompt}
             boardSignature={calc.boardSignature}
             showArchiveSubmit={showSubmitButton}
+            onUserEngage={calc.saveHistoryNow}
           />
         </div>
       ) : (

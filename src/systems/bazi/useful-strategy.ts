@@ -22,7 +22,8 @@ export function buildUsefulStrategy(pillars: Pillars, strength: ReturnType<typeo
   const commanderApplied = !special && favorable.includes(commanderElement);
   if (commanderApplied) favorable = [commanderElement, ...favorable.filter((item) => item !== commanderElement)];
   const therapeuticCandidate = !special && strong && dayElement === '土' && '辰戌丑未'.includes(pillars.month.zhi) ? generates[dayElement] : null;
-  const therapeuticApplied = therapeuticCandidate !== null && favorable.includes(therapeuticCandidate);
+  const extremeSeasonUrgent = (pillars.month.zhi === '丑' && favorable[0] === '火') || (pillars.month.zhi === '未' && favorable[0] === '水');
+  const therapeuticApplied = therapeuticCandidate !== null && favorable.includes(therapeuticCandidate) && !extremeSeasonUrgent;
   if (therapeuticApplied) favorable = [therapeuticCandidate!, ...favorable.filter((item) => item !== therapeuticCandidate)];
   const resource = Object.keys(generates).find((element) => generates[element] === dayElement)!;
   const disease = special
@@ -40,8 +41,9 @@ export function buildUsefulStrategy(pillars: Pillars, strength: ReturnType<typeo
   const candidates = bridges.flatMap((rule) => {
     const [a, b] = rule.elements;
     const opposed = (favorable.includes(a) && climate.unfavorable.includes(b)) || (favorable.includes(b) && climate.unfavorable.includes(a));
+    const canBridge = favorable.includes(rule.bridge) && !climate.unfavorable.includes(rule.bridge);
     const first = observed.filter((item) => item.element === a), second = observed.filter((item) => item.element === b);
-    if (!opposed || !first.length || !second.length) return [];
+    if (!opposed || !canBridge || !first.length || !second.length) return [];
     return [{ elements: [...rule.elements], bridge: rule.bridge, sources: [...first, ...second],
       conditions: `核对${a}与${b}的月令、根气和位置是否形成实际相克，再核${rule.bridge}能否承接及是否符合全局取用` }];
   });

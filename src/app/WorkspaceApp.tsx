@@ -35,6 +35,8 @@ import {
   getActiveCaseId,
   getActiveOrTemporaryCase,
   getPersonalCaseById,
+  hasRenderableDivinationResult,
+  loadDivinationRecordResult,
   loadTemporaryCase,
   saveDivinationRecord,
   saveTemporaryCase,
@@ -82,16 +84,17 @@ import { useEdgeSwipeBack } from './hooks/useEdgeSwipeBack';
 import { useHomeFortunePreview } from './hooks/useHomeFortunePreview';
 import { useModalBackDismiss } from './hooks/useModalBackDismiss';
 import { usePwaStatus } from './hooks/usePwaStatus';
-import { applyPwaUpdate, checkForPwaUpdate, promptNativeInstall } from '../lib/pwa';
+import { applyPwaUpdate, promptNativeInstall } from '../lib/pwa';
 import { cn } from '../lib/utils';
 import type { CaseFillTarget } from './components/CasesDrawer';
 import { GlobalCaseSwitcher } from './components/GlobalCaseSwitcher';
 import { HomeFortuneBar, HomePage } from './components/HomePage';
 import type { LocalAgentApplyPayload } from './components/AgentChatPanel';
+import type { ShiyueOracleRestorePayload } from './components/divination/ShiyueOraclePanel';
 import { PortalModalsHost } from './components/PortalModalsHost';
 import { PwaStatusBar } from './components/PwaStatusBar';
 import { ChunkErrorBoundary, WorkspaceSkeleton } from './components/WorkspaceSkeleton';
-import { Toaster, toast } from '../components/ui';
+import { Toaster } from '../components/ui';
 import {
   preloadChartExecution,
   preloadDomainAssets,
@@ -125,6 +128,7 @@ const ConnectPage = React.lazy(() =>
 const FortunePage = React.lazy(() =>
   import('./components/FortunePage').then((m) => ({ default: m.FortunePage })),
 );
+import type { SettingsPageId } from './components/SettingsModal';
 const SettingsModal = React.lazy(() =>
   import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })),
 );
@@ -345,20 +349,17 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
   const [drawerTab, setDrawerTab] = React.useState<'cases' | null>(null);
   const [drawerFillTarget, setDrawerFillTarget] = React.useState<CaseFillTarget | null>(null);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
-  const [settingsInitialPage, setSettingsInitialPage] = React.useState<'general' | 'data' | undefined>(
-    undefined,
-  );
+  const [settingsInitialTab, setSettingsInitialTab] = React.useState<SettingsPageId>('general');
+  const openSettings = React.useCallback((tab: SettingsPageId = 'general') => {
+    setSettingsInitialTab(tab);
+    setSettingsOpen(true);
+  }, []);
   const [installGuideOpen, setInstallGuideOpen] = React.useState(false);
   const [caseEditorState, setCaseEditorState] = React.useState<{
     open: boolean;
     editingCase: PersonalCase | null;
   }>({ open: false, editingCase: null });
   const pwa = usePwaStatus();
-
-  const openSettingsModal = React.useCallback((page?: 'general' | 'data') => {
-    setSettingsInitialPage(page);
-    setSettingsOpen(true);
-  }, []);
 
   const handleInstallPwa = React.useCallback(async () => {
     if (pwa.isStandalone) return;
@@ -371,23 +372,6 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
     }
     setInstallGuideOpen(true);
   }, [pwa.canNativeInstall, pwa.isStandalone]);
-
-  const handleCheckPwaUpdate = React.useCallback(async () => {
-    if (pwa.updateAvailable) {
-      applyPwaUpdate();
-      return;
-    }
-    const result = await checkForPwaUpdate();
-    if (result === 'update-available') {
-      toast.info('发现新版本，点击顶部提示即可更新');
-    } else if (result === 'up-to-date') {
-      toast.success('已是最新版本');
-    } else if (result === 'unsupported') {
-      toast.info('当前环境暂不支持在线检查更新');
-    } else {
-      toast.error('检查更新失败');
-    }
-  }, [pwa.updateAvailable]);
 
   const { consumePopState: consumeModalBackPopState } = useModalBackDismiss({
     isOpen: installGuideOpen || caseEditorState.open || settingsOpen || drawerTab === 'cases',
@@ -461,6 +445,8 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
   const [resultControllerReady, setResultControllerReady] = React.useState(false);
   const personWorkspaceRef = React.useRef<PersonFormWorkspaceHandle | null>(null);
   const divinationLatestPayloadRef = React.useRef<Record<string, unknown>>({});
+  const [shiyueRestorePayload, setShiyueRestorePayload] =
+    React.useState<ShiyueOracleRestorePayload | null>(null);
   const [almanacPreset, setAlmanacPreset] = React.useState<{
     topic: 'move' | 'renovation';
     participants?: Array<{
@@ -498,6 +484,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
     }
     if (activeRoute === 'result') {
       if (isCompatibilityMode || isCompatibilityChartMethod(activeMethod)) return 'personal-chart';
+      if (isRangeMode) return 'personal-chart';
       if (activeDomainHint === 'utilities' || activeDomainHint === 'tools') return 'tools';
       if (isPersonalChartMethod(activeMethod) && activeDomainHint === 'personal-chart') {
         return 'personal-chart';
@@ -505,7 +492,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
       return isStandaloneHomeMethod(activeMethod) ? 'home' : 'divination';
     }
     return activeDomainHint;
-  }, [activeRoute, activeDomainHint, activeMethod, isCompatibilityMode]);
+  }, [activeRoute, activeDomainHint, activeMethod, isCompatibilityMode, isRangeMode]);
 
   const activeDomain = resolveActiveTopDomain();
   const hasActiveHomeChat =
@@ -541,6 +528,9 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
         if (isCompatibilityMode || isCompatibilityChartMethod(activeMethod)) {
           return '双人合盘';
         }
+        if (isRangeMode) {
+          return methodLabels[activeMethod] ?? '出生范围扫描';
+        }
         return (
           PERSONAL_CHART_TABS.find((t) => t.id === activeMethod)?.label ??
           methodLabels[activeMethod] ??
@@ -553,7 +543,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
     if (activeRoute === 'utilities' || activeDomain === 'utilities') {
       return UTILITY_SINGLE_PAGE_TITLES[currentUtilityMainTab];
     }
-    if (activeDomain === 'connect') return '接入 AI';
+    if (activeDomain === 'connect') return '开发者接入';
     if (activeRoute === 'result') {
       return methodLabels[activeMethod] ?? '占卜排盘';
     }
@@ -1146,7 +1136,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
   // Global custom event listeners for cross-surface navigation & drawer picker
   React.useEffect(() => {
     const handleNavConnect = () => {
-      navigateToRoute('connect', { domain: 'connect' });
+      openSettings('ai');
     };
     const handleOpenCasePicker = (ev: Event) => {
       const custom = ev as CustomEvent<CaseFillTarget | undefined>;
@@ -1159,7 +1149,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
       window.removeEventListener('mingyu:navigate-connect', handleNavConnect);
       window.removeEventListener('mingyu:open-case-picker', handleOpenCasePicker);
     };
-  }, [navigateToRoute]);
+  }, [openSettings]);
 
   const selectDivinationMethod = (id: DivinationCenterMethod) => {
     const normalizedId = (
@@ -1455,11 +1445,32 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
     try {
       payload = JSON.parse(rec.inputJson) as Record<string, unknown>;
     } catch {}
+    if ((rec.method as string) === 'shiyue-oracle') {
+      const spreadId =
+        typeof payload.spreadId === 'string'
+          ? (payload.spreadId as ShiyueOracleRestorePayload['spreadId'])
+          : 'three';
+      const cardIds = Array.isArray(payload.cardIds)
+        ? payload.cardIds.filter((n): n is number => typeof n === 'number')
+        : [];
+      setShiyueRestorePayload({
+        nonce: Date.now(),
+        recordId: rec.id,
+        spreadId,
+        cardIds,
+        question: rec.question,
+      });
+      selectDivinationMethod('shiyue-oracle');
+      return;
+    }
     const method = (rec.method as Method) || 'liuyao';
     const resolvedMode: ResultMode =
       isPersonalChartMethod(method) && activeDomainHint === 'personal-chart'
         ? 'personal'
         : 'divination';
+    const resolvedResult = hasRenderableDivinationResult(rec.result)
+      ? rec.result
+      : await loadDivinationRecordResult(rec.id);
     navigateToRoute('result', {
       featureId: rec.type === 'instant' ? 'instant' : method,
       method,
@@ -1474,7 +1485,9 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
       activeMethod: method,
       question: rec.question,
       initialPayload: payload,
-      initialResult: rec.result as { summary?: unknown; prompt?: { text: string }; data?: unknown },
+      ...(hasRenderableDivinationResult(resolvedResult)
+        ? { initialResult: resolvedResult as { summary?: unknown; prompt?: { text: string }; data?: unknown } }
+        : {}),
     });
   };
 
@@ -1877,7 +1890,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
               onPointerEnter={() => preloadDomainAssets('settings')}
               onPointerDown={() => preloadDomainAssets('settings')}
               onFocus={() => preloadDomainAssets('settings')}
-              onClick={() => setSettingsOpen(true)}
+              onClick={() => openSettings('general')}
             >
               <Settings className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span className="hidden min-[920px]:inline">设置</span>
@@ -2000,7 +2013,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
             onPointerEnter={() => preloadDomainAssets('settings')}
             onPointerDown={() => preloadDomainAssets('settings')}
             onFocus={() => preloadDomainAssets('settings')}
-            onClick={() => setSettingsOpen(true)}
+            onClick={() => openSettings('general')}
           >
             <Settings className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -2115,7 +2128,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
                         onSelectAttachedCase: (caseId) => {
                           handleGlobalSelectCase(caseId);
                         },
-                        onOpenConnect: () => navigateToRoute('connect', { domain: 'connect' }),
+                        onOpenConnect: () => openSettings('ai'),
                         onOpenVisualResult: (trace) => {
                           void handleOpenVisualResultFromAgent(trace);
                         },
@@ -2261,8 +2274,9 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
               activeDivId={activeDivId}
               activeDivMethod={activeDivMethod}
               divinationLatestPayloadRef={divinationLatestPayloadRef}
+              shiyueRestorePayload={shiyueRestorePayload}
               onNavigateHome={() => navigateToRoute('home', { domain: 'home' })}
-              onOpenConnect={() => navigateToRoute('connect', { domain: 'connect' })}
+              onOpenConnect={() => openSettings('ai')}
               onSelectMethod={selectDivinationMethod}
               onExecuteDivination={(m, submitted) => {
                 void executeDivination(m, submitted);
@@ -2322,7 +2336,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
               onSendMessage={handleAgentSendMessage}
               onStop={handleAgentStop}
               onSelectAttachedCase={handleAgentSelectAttachedCase}
-              onOpenConnect={() => navigateToRoute('connect', { domain: 'connect' })}
+              onOpenConnect={() => openSettings('ai')}
               onOpenVisualResult={(trace) => {
                 void handleOpenVisualResultFromAgent(trace);
               }}
@@ -2387,7 +2401,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
               onSelectCase={handleGlobalSelectCase}
               onNewCase={() => setCaseEditorState({ open: true, editingCase: null })}
               onEditCase={(record) => setCaseEditorState({ open: true, editingCase: record })}
-              onOpenConnect={() => navigateToRoute('connect', { domain: 'connect' })}
+              onOpenConnect={() => openSettings('ai')}
               onBackHome={() => navigateToRoute('home', { domain: 'home' })}
             />
           ) : null}
@@ -2410,7 +2424,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
               pwaIsStandalone={pwa.isStandalone}
               pwaUpdateAvailable={pwa.updateAvailable}
               onInstallPwa={() => void handleInstallPwa()}
-              onCheckPwaUpdate={() => void handleCheckPwaUpdate()}
+              onApplyPwaUpdate={() => applyPwaUpdate()}
               onOpenCases={() => navigateToRoute('cases', { domain: 'cases' })}
               onNewCase={() => setCaseEditorState({ open: true, editingCase: null })}
               onOpenCaseChart={openChartForCase}
@@ -2423,9 +2437,9 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
                   domain: 'fortune',
                 })
               }
-              onOpenConnect={() => navigateToRoute('connect', { domain: 'connect' })}
-              onOpenSettings={() => openSettingsModal()}
-              onOpenOfflineSettings={() => openSettingsModal('data')}
+              onOpenConnect={() => openSettings('ai')}
+              onOpenSettings={() => openSettings('general')}
+              onOpenAbout={() => openSettings('about')}
             />
           ) : null}
 
@@ -2452,6 +2466,19 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
           />
             </React.Suspense>
             </ChunkErrorBoundary>
+            <footer className="workspace-global-footer" aria-label="免责声明">
+              <span>传统文化数术与文化娱乐参考，不作为医疗、法律或重大决策依据</span>
+              <span aria-hidden="true" className="mx-1.5 opacity-45">
+                ·
+              </span>
+              <button
+                type="button"
+                onClick={() => openSettings('about')}
+                className="border-0 bg-transparent p-0 text-inherit underline-offset-2 cursor-pointer hover:text-[var(--text-secondary)] hover:underline"
+              >
+                关于
+              </button>
+            </footer>
         </div>
         </main>
 
@@ -2606,11 +2633,8 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
         {settingsOpen ? (
           <SettingsModal
             open={settingsOpen}
-            onOpenChange={(open) => {
-              setSettingsOpen(open);
-              if (!open) setSettingsInitialPage(undefined);
-            }}
-            initialPage={settingsInitialPage}
+            onOpenChange={setSettingsOpen}
+            initialTab={settingsInitialTab}
             preferences={preferences}
             birthPlaceModal={sharedPlaceModal}
             onSaveAll={(nextPrefs, nextRules) => {
@@ -2629,7 +2653,6 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
             onOpenAiConnect={() => navigateToRoute('connect', { domain: 'connect' })}
             onInstallPwa={() => {
               setSettingsOpen(false);
-              setSettingsInitialPage(undefined);
               void handleInstallPwa();
             }}
           />

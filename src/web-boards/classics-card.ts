@@ -1,5 +1,9 @@
 import { asArray, asNumber, asRecord, asString, createBoardModalTrigger, el, type UnknownRecord } from './dom';
-import type { ClassicExcerpt } from '../systems/classics/types';
+import {
+  isPublishableClassicExcerpt,
+  resolveClassicProvenanceTier,
+  type ClassicExcerpt,
+} from '../systems/classics/types';
 
 function cleanConditionText(raw?: string): string | undefined {
   if (!raw) return undefined;
@@ -43,10 +47,21 @@ function buildClassicsInnerNodes(
       box.append(top);
       box.append(el('strong', 'wb-classics-title', item.title));
       if (item.quote) {
-        box.append(el('blockquote', 'wb-classics-quote', `「${item.quote}」`));
+        const tier = resolveClassicProvenanceTier(item);
+        const quoteText =
+          tier === 'verbatim'
+            ? `原典节录：「${item.quote}」`
+            : item.textType === 'summary'
+              ? `编者释义（非原文·资料提要）：${item.quote}`
+              : `编者释义（非原文）：${item.quote}`;
+        box.append(el('blockquote', 'wb-classics-quote', quoteText));
       }
-      if (item.explanation) {
-        box.append(el('p', 'wb-classics-exp', item.explanation));
+      const expParts = [
+        item.edition?.trim() ? `出处/版本：${item.edition.trim()}` : '',
+        item.explanation?.trim() ?? '',
+      ].filter(Boolean);
+      if (expParts.length > 0) {
+        box.append(el('p', 'wb-classics-exp', expParts.join('；')));
       }
       grid.append(box);
     }
@@ -117,20 +132,26 @@ async function resolveBoardClassicsData(
       case 'ziwei': {
         const natal = asRecord(rec.natal) ?? asRecord(asRecord(rec.chart)?.natal) ?? rec;
         const palaces = asArray(natal.palaces).map(asRecord).filter((x): x is UnknownRecord => Boolean(x));
-        const mingIdx = palaces.findIndex((p) => asString(p.name)?.includes('命宫') || p.isMing === true);
-        const coreIdx = mingIdx >= 0 ? mingIdx : 0;
-        const sanFangIndices = [coreIdx, (coreIdx + 4) % 12, (coreIdx + 8) % 12, (coreIdx + 6) % 12];
-        const collectStars = (pal: UnknownRecord | undefined) => [
-          ...asArray(pal?.majorStars),
-          ...asArray(pal?.minorStars),
-          ...asArray(pal?.adjectiveStars),
-        ].map((s) => asString(asRecord(s)?.name) ?? asString(s)).filter((x): x is string => Boolean(x));
-        const starNames = [
-          ...collectStars(palaces[coreIdx]),
-          ...sanFangIndices.slice(1).flatMap((idx) => collectStars(palaces[idx])),
-        ];
-        const { selectZiweiClassics } = await import('../systems/classics/ziwei');
-        const excerpts = selectZiweiClassics(starNames, 6);
+        if (palaces.length === 0) return null;
+        const normalizeStars = (raw: unknown) =>
+          asArray(raw)
+            .map((s) => {
+              const sRec = asRecord(s);
+              const name = asString(sRec?.name) ?? asString(s);
+              if (!name) return null;
+              const mutagen = asString(sRec?.mutagen);
+              return mutagen ? { name, mutagen } : { name };
+            })
+            .filter((x): x is { name: string; mutagen?: string } => Boolean(x));
+        const normalizedPalaces = palaces.map((p) => ({
+          name: asString(p.name) ?? '',
+          isBodyPalace: p.isBodyPalace === true,
+          majorStars: normalizeStars(p.majorStars),
+          minorStars: normalizeStars(p.minorStars),
+          adjectiveStars: normalizeStars(p.adjectiveStars),
+        }));
+        const { selectZiweiClassicsForPalaces } = await import('../systems/ziwei');
+        const excerpts = selectZiweiClassicsForPalaces(normalizedPalaces, { isUnknownTime: 'unknown' in rec });
         return { title: '经典古籍参断（紫微斗数）', excerpts, zhouyiLines: [] };
       }
       case 'liuyao': {
@@ -225,8 +246,29 @@ async function resolveBoardClassicsData(
       case 'qimen-lifetime': {
         const chart = asRecord(rec.baseChart) ?? rec;
         const gongs = asArray(chart.jiuGongGe).map(asRecord).filter((x): x is UnknownRecord => Boolean(x));
-        const deities = gongs.map((g) => asString(asRecord(g.shenPan)?.god)).filter((x): x is string => Boolean(x));
-        const stemPairs = gongs.flatMap((g) => {
+        if (gongs.length === 0) return null;
+        const zhiFu = asString(chart.zhiFu) ?? '';
+        const zhiShi = asString(chart.zhiShi) ?? '';
+        const ganzhi = asRecord(chart.ganzhi);
+        const dayStem = asString(ganzhi?.day)?.[0];
+        const hourStem = asString(ganzhi?.hour)?.[0];
+        const focalGongs = gongs.filter((g) => {
+          const gongNum = asNumber(g.gong) ?? asNumber(g.palaceNumber);
+          if (gongNum === 5) return false;
+          const star = asString(asRecord(g.jiuXing)?.star) ?? '';
+          const door = asString(asRecord(g.renPan)?.door) ?? '';
+          const tian = asString(asRecord(g.tianPan)?.stem) ?? '';
+          const comp = asString(asRecord(g.tianPan)?.companionStem) ?? '';
+          return (
+            (zhiFu && star.includes(zhiFu.replace(/星$/, '')))
+            || (zhiShi && door.includes(zhiShi.replace(/门$/, '')))
+            || (dayStem && (tian === dayStem || comp === dayStem))
+            || (hourStem && (tian === hourStem || comp === hourStem))
+          );
+        });
+        const targetGongs = focalGongs.length > 0 ? focalGongs : gongs.slice(0, 3);
+        const deities = targetGongs.map((g) => asString(asRecord(g.shenPan)?.god)).filter((x): x is string => Boolean(x));
+        const stemPairs = targetGongs.flatMap((g) => {
           const tian = asString(asRecord(g.tianPan)?.stem);
           const comp = asString(asRecord(g.tianPan)?.companionStem);
           const di = asString(asRecord(g.diPan)?.stem);
@@ -235,12 +277,20 @@ async function resolveBoardClassicsData(
           if (comp && di) out.push(`${comp}${di}`);
           return out;
         });
+        const patterns = asArray(chart.patterns)
+          .map((p) => asString(asRecord(p)?.name) ?? asString(p))
+          .filter((x): x is string => Boolean(x));
+        const sihai = asRecord(chart.sihai);
         const { selectQimenClassics } = await import('../systems/classics/qimen');
         const excerpts = selectQimenClassics({
-          zhiFu: asString(chart.zhiFu) ?? '',
-          zhiShi: asString(chart.zhiShi) ?? '',
+          zhiFu,
+          zhiShi,
           deities,
           stemPairs,
+          hitPatterns: patterns,
+          hasMenPo: asArray(sihai?.menPo).length > 0,
+          hasRuMu: asArray(sihai?.ruMu).length > 0,
+          hasJiXing: asArray(sihai?.jiXing).length > 0,
         });
         return { title: '奇门经典古籍参考', excerpts, zhouyiLines: [] };
       }
@@ -260,11 +310,25 @@ async function resolveBoardClassicsData(
           ...asArray(rec.patternTags).map(asString),
           asString(rec.transmissionPattern),
         ].filter((x): x is string => Boolean(x));
+        const guaTiFacts = asArray(rec.guaTiFacts)
+          .map(asRecord)
+          .filter((x): x is UnknownRecord => Boolean(x))
+          .map((gt) => ({
+            name: asString(gt.name) ?? '',
+            sourceTitle: asString(gt.sourceTitle) ?? '',
+            sourceQuote: asString(gt.sourceQuote) ?? '',
+            sourceUrl: asString(gt.sourceUrl),
+            sourceQuoteType: asString(gt.sourceQuoteType) as 'verbatim' | 'paraphrase' | 'pending' | undefined,
+            sourceNote: asString(gt.sourceNote),
+            matchedConditions: asArray(gt.matchedConditions).map(asString).filter((x): x is string => Boolean(x)),
+          }))
+          .filter((gt) => Boolean(gt.name && gt.sourceTitle && gt.sourceQuote));
         const { selectLiurenClassics } = await import('../systems/classics/liuren');
         const excerpts = selectLiurenClassics({
           transmissionRule: asString(rec.transmissionRule),
           generals,
           lessonPatterns,
+          guaTiFacts,
         });
         return { title: '《大六壬指南》典籍参考', excerpts, zhouyiLines: [] };
       }
@@ -293,10 +357,17 @@ async function resolveBoardClassicsData(
       }
       case 'huangji':
       case 'huangji-jingshi': {
+        const cycle = asRecord(rec.cycle) ?? asRecord(asRecord(rec.chart)?.cycle) ?? rec;
+        const levels: string[] = [];
+        if (cycle.yuan !== undefined || cycle.yuanIndex !== undefined || cycle.yuanHexagram !== undefined) levels.push('元');
+        if (cycle.hui !== undefined || cycle.huiIndex !== undefined || cycle.huiHexagram !== undefined) levels.push('会');
+        if (cycle.yun !== undefined || cycle.yunIndex !== undefined || cycle.yunHexagram !== undefined) levels.push('运');
+        if (cycle.shi !== undefined || cycle.shiIndex !== undefined || cycle.shiHexagram !== undefined) levels.push('世');
+        if (levels.length === 0) return null;
         const { selectHuangjiClassics } = await import('../systems/classics/huangji');
         return {
           title: '《皇极经世》元会运世古义',
-          excerpts: selectHuangjiClassics(['元', '会', '运', '世']),
+          excerpts: selectHuangjiClassics(levels),
           zhouyiLines: [],
         };
       }
@@ -349,12 +420,8 @@ async function resolveBoardClassicsData(
           .filter((s) => asString(s.palace) === '命宫' || /庙|旺/.test(asString(s.dignity) ?? ''))
           .map((s) => asString(s.name))
           .filter((x): x is string => Boolean(x));
-        const orderedStars = [
-          mingZhu,
-          duZhu,
-          ...chartStars,
-          '太阳', '太阴', '木星', '火星', '土星', '金星', '水星', '紫炁', '月孛', '罗睺', '计都',
-        ].filter((x): x is string => Boolean(x));
+        const orderedStars = [mingZhu, duZhu, ...chartStars].filter((x): x is string => Boolean(x));
+        if (orderedStars.length === 0) return null;
         return { title: '《果老星宗》古籍参考', excerpts: selectQizhengClassics(orderedStars), zhouyiLines: [] };
       }
       case 'almanac': {
@@ -382,7 +449,8 @@ export async function buildBoardClassicsCard(
 ): Promise<HTMLElement | null> {
   const matched = await resolveBoardClassicsData(method, data);
   if (!matched) return null;
-  return buildClassicsBlock(matched.title, matched.excerpts, matched.zhouyiLines);
+  const publishable = matched.excerpts.filter(isPublishableClassicExcerpt);
+  return buildClassicsBlock(matched.title, publishable, matched.zhouyiLines);
 }
 
 export async function buildBoardClassicsTrigger(
@@ -391,12 +459,13 @@ export async function buildBoardClassicsTrigger(
 ): Promise<HTMLButtonElement | null> {
   const matched = await resolveBoardClassicsData(method, data);
   if (!matched) return null;
-  const totalCount = matched.excerpts.length + matched.zhouyiLines.length;
+  const publishable = matched.excerpts.filter(isPublishableClassicExcerpt);
+  const totalCount = publishable.length + matched.zhouyiLines.length;
   if (totalCount === 0) return null;
   return createBoardModalTrigger(
     '经典古籍参断',
     matched.title,
-    () => buildClassicsInnerNodes(matched.excerpts, matched.zhouyiLines),
+    () => buildClassicsInnerNodes(publishable, matched.zhouyiLines),
     `${totalCount}条`,
   );
 }

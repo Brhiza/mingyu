@@ -324,6 +324,7 @@ export function calculateCycle(input: HuangjiJingshiInput): HuangjiJingshiCalcul
     limitations: forecast
       ? [
           '值年卦描述年度公共时势取象，个人事项需结合现实背景分析。',
+          '通行值年卦锚点（1984甲子值鼎、反推元始前67017年）与邵雍《皇极经世书》以唐尧甲辰（前2357年）定“辰二千一百五十七”所推午会起点存在约60年历法锚点差异。',
           '公元纪年按无公元0年的连续年序换算，跨公元前后边界时已作校正。',
         ]
       : [

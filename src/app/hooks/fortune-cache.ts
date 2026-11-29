@@ -33,10 +33,12 @@ export interface FortuneCalculatedData {
     dayOfficer: string;
     twelveStar: string;
     twentyEightStar: string;
+    twentyEightStarLuck?: '吉' | '凶';
     nineStar: string;
     clash: string;
     recommends: string[];
     avoids: string[];
+    goodGods?: string[];
     dailyDirections: {
       joy: string;
       wealth: string;
@@ -46,6 +48,24 @@ export interface FortuneCalculatedData {
     };
   };
   wuyunSummary: string | null;
+  qimenSummary?: {
+    juLabel: string;
+    zhiFu: string;
+    zhiShi: string;
+    zhiShiPalace: string;
+    zhiShiDirection: string;
+    zhiShiGod: string;
+    zhiShiVoid: boolean;
+    goodPalaceCount: number;
+    riskPalaceCount: number;
+    topGoodPattern?: string;
+    topBadPattern?: string;
+    goodDirection?: string;
+    avoidDirection?: string;
+    horseDirection?: string;
+    lunarPhase?: string;
+    seasonRelation?: string;
+  } | null;
   baziSummary: {
     dayMaster: string;
     dayMasterElement: string;
@@ -62,6 +82,16 @@ export interface FortuneCalculatedData {
     flowTenGods: { dayun?: string; year: string; month: string; day: string };
     interactions: string[];
     shenshaHits: string[];
+    activeChangSheng?: string;
+    isKongWang?: boolean;
+    dayunElementMatch?: 'fav' | 'unfav' | 'neutral';
+    flowMonthElementMatch?: 'fav' | 'unfav' | 'neutral';
+    pillarHits?: Array<{
+      layer: 'year' | 'month' | 'day' | 'hour';
+      pillarLabel: string;
+      kind: 'clash' | 'harmony' | 'punish' | 'harm' | 'stem-he' | 'stem-chong' | 'fuyin';
+      detail: string;
+    }>;
     precisionNote?: string;
   } | null;
   ziweiSummary: {
@@ -88,6 +118,7 @@ export interface FortuneCalculatedData {
   overview: {
     overallScore: number;
     overallTier: string;
+    archetype?: string;
     headline: string;
     keywords: string[];
     scoreFactors: Array<{
@@ -102,6 +133,8 @@ export interface FortuneCalculatedData {
       label: string;
       score: number;
       trend: '旺' | '平' | '谨';
+      highlight?: 'best' | 'watch';
+      actionTip?: string;
       summary: string;
     }>;
     actionGuide: {
@@ -124,6 +157,7 @@ export interface FortuneCalculatedData {
       ganzhi: string;
       twelveStar: string;
       tenGod?: string;
+      score?: number;
       rating: '吉' | '平' | '慎';
       note: string;
     }>;
@@ -172,7 +206,7 @@ export interface FortuneQueryParams {
   selectedCase: PersonalCase | null;
 }
 
-const HOME_FORTUNE_PREVIEW_PREFIX = 'mingyu.home.fortune.v4:';
+const HOME_FORTUNE_PREVIEW_PREFIX = 'mingyu.home.fortune.v6:';
 const GLOBAL_RULES_STORAGE_KEY = 'mingyu:global-rules:v1';
 const MAX_FORTUNE_CACHE_ENTRIES = 20;
 
@@ -190,14 +224,17 @@ function toIsoRangeEndpoint(value: string): string {
   return match ? `${match[1]}T${match[2]}+08:00` : trimmed;
 }
 
-function resolveLuckySwatchHex(colorName?: string, wuxing?: string): string {
+export function resolveLuckySwatchHex(colorName?: string, wuxing?: string): string {
   const sample = `${colorName ?? ''}${wuxing ?? ''}`;
   if (!sample) return '#c29347';
-  if (/[青绿翠碧木]/u.test(sample)) return '#3d8b6c';
-  if (/[红朱紫绯粉赤火]/u.test(sample)) return '#c44d3b';
-  if (/[黄棕米驼杏金土]/u.test(sample) && !/银白|纯白/u.test(sample)) return '#c29347';
+  if (/[青绿翠碧竹松]/u.test(sample) && !/烟青|藏青/u.test(sample)) return '#3d8b6c';
+  if (/[橙橘珊瑚]/u.test(sample)) return '#d96b38';
+  if (/[红朱紫绯粉赤霞火]/u.test(sample)) return '#c44d3b';
+  if (/浅金|香槟/u.test(sample)) return '#c9a959';
+  if (/珍珠白|银白|月光银|米白/u.test(sample)) return '#b8b2a6';
+  if (/[黄棕米驼杏咖焦糖麦土]/u.test(sample)) return '#c29347';
   if (/[白银金]/u.test(sample)) return '#b8b2a6';
-  if (/[黑蓝灰青玄水]/u.test(sample)) return '#466c96';
+  if (/[黑蓝灰青玄藏雾墨水]/u.test(sample)) return '#466c96';
   return '#8b62a8';
 }
 

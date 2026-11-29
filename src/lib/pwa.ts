@@ -8,6 +8,8 @@ export type PwaInstallPlatform =
   | 'in-app'
   | 'unsupported';
 
+export type OfflineSyncPhase = 'idle' | 'syncing' | 'ready' | 'paused';
+
 export interface PwaSnapshot {
   isStandalone: boolean;
   isOnline: boolean;
@@ -17,6 +19,8 @@ export interface PwaSnapshot {
   checkingUpdate: boolean;
   swReady: boolean;
   persistedStorage: boolean | null;
+  offlinePhase: OfflineSyncPhase;
+  offlinePercent: number;
 }
 
 export interface PwaOfflineAssetItem {
@@ -50,13 +54,51 @@ export interface OfflineDownloadProgress {
   totalBytes: number;
 }
 
+export interface NetworkConnectionLike {
+  saveData?: boolean;
+  effectiveType?: string;
+}
+
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
 const DATA_CACHE_NAME = 'mingyu-v2-data-v1';
+const OFFLINE_READY_VERSION_KEY = 'mingyu.pwa.offlineReadyVersion';
+const CHARS_READY_VERSION_KEY = 'mingyu.pwa.charsReadyVersion';
 const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+const AUTO_OFFLINE_DELAY_MS = 4000;
+
+function readNavigatorConnection(): NetworkConnectionLike | null {
+  if (typeof navigator === 'undefined') return null;
+  const nav = navigator as Navigator & { connection?: NetworkConnectionLike };
+  return nav.connection ?? null;
+}
+
+export function shouldAllowAutoOfflineWarm(
+  conn?: NetworkConnectionLike | null,
+  isOnline: boolean = readIsOnline(),
+): boolean {
+  if (!isOnline) return false;
+  const effectiveConn = conn === undefined ? readNavigatorConnection() : conn;
+  if (!effectiveConn) return true;
+  if (effectiveConn.saveData) return false;
+  if (effectiveConn.effectiveType === '2g' || effectiveConn.effectiveType === 'slow-2g') {
+    return false;
+  }
+  return true;
+}
+
+function shouldAllowAutoCharacterWarm(
+  conn?: NetworkConnectionLike | null,
+  isOnline: boolean = readIsOnline(),
+): boolean {
+  if (!shouldAllowAutoOfflineWarm(conn, isOnline)) return false;
+  const effectiveConn = conn === undefined ? readNavigatorConnection() : conn;
+  if (effectiveConn?.effectiveType === '3g') return false;
+  return true;
+}
 
 export function detectPwaInstallPlatform(env?: {
   userAgent?: string;
@@ -119,12 +161,17 @@ const SERVER_SNAPSHOT: PwaSnapshot = {
   checkingUpdate: false,
   swReady: false,
   persistedStorage: null,
+  offlinePhase: 'idle',
+  offlinePercent: 0,
 };
 
 let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
 let swRegistration: ServiceWorkerRegistration | null = null;
 let lifecycleInitialized = false;
 let lastUpdateCheckAt = 0;
+let autoWarmRunning = false;
+let autoWarmPausedThisSession = false;
+let autoWarmAbortController: AbortController | null = null;
 
 let currentSnapshot: PwaSnapshot = { ...SERVER_SNAPSHOT };
 const listeners = new Set<() => void>();
@@ -147,6 +194,8 @@ function buildSnapshot(partial?: Partial<PwaSnapshot>): PwaSnapshot {
       partial?.persistedStorage !== undefined
         ? partial.persistedStorage
         : currentSnapshot.persistedStorage,
+    offlinePhase: partial?.offlinePhase ?? currentSnapshot.offlinePhase,
+    offlinePercent: partial?.offlinePercent ?? currentSnapshot.offlinePercent,
   };
 }
 
@@ -162,7 +211,9 @@ function updateSnapshot(partial: Partial<PwaSnapshot>): void {
     next.updateAvailable === currentSnapshot.updateAvailable &&
     next.checkingUpdate === currentSnapshot.checkingUpdate &&
     next.swReady === currentSnapshot.swReady &&
-    next.persistedStorage === currentSnapshot.persistedStorage
+    next.persistedStorage === currentSnapshot.persistedStorage &&
+    next.offlinePhase === currentSnapshot.offlinePhase &&
+    next.offlinePercent === currentSnapshot.offlinePercent
   ) {
     return;
   }
@@ -183,6 +234,135 @@ export function getPwaSnapshot(): PwaSnapshot {
 
 export function getServerPwaSnapshot(): PwaSnapshot {
   return SERVER_SNAPSHOT;
+}
+
+function safeReadStorage(key: string): string | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
+}
+
+function safeWriteStorage(key: string, value: string): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(key, value);
+    }
+  } catch {}
+}
+
+function safeRemoveStorage(key: string): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(key);
+    }
+  } catch {}
+}
+
+async function runAutoOfflineWarm(): Promise<void> {
+  if (
+    typeof window === 'undefined' ||
+    !('caches' in window) ||
+    autoWarmRunning ||
+    autoWarmPausedThisSession
+  ) {
+    return;
+  }
+  if (!shouldAllowAutoOfflineWarm()) {
+    updateSnapshot({ offlinePhase: 'paused' });
+    return;
+  }
+
+  autoWarmRunning = true;
+  const controller = new AbortController();
+  autoWarmAbortController = controller;
+
+  try {
+    const manifest = await fetchOfflineManifest();
+    if (!manifest || controller.signal.aborted) {
+      return;
+    }
+
+    const runtimeCacheName = `mingyu-v2-runtime-${manifest.version}`;
+    const alreadyReady =
+      safeReadStorage(OFFLINE_READY_VERSION_KEY) === manifest.version &&
+      (await caches.has(runtimeCacheName)) &&
+      (await caches.has(DATA_CACHE_NAME));
+
+    if (!alreadyReady) {
+      updateSnapshot({ offlinePhase: 'syncing', offlinePercent: 0 });
+      const res = await downloadOfflinePack(
+        manifest,
+        'core',
+        (progress) => {
+          const pct =
+            progress.total > 0
+              ? Math.round((progress.completed / progress.total) * 100)
+              : 100;
+          updateSnapshot({ offlinePhase: 'syncing', offlinePercent: pct });
+        },
+        { signal: controller.signal, concurrency: 2 },
+      );
+
+      if (controller.signal.aborted || res.failed > 0 || !readIsOnline()) {
+        updateSnapshot({ offlinePhase: 'paused' });
+        return;
+      }
+      safeWriteStorage(OFFLINE_READY_VERSION_KEY, manifest.version);
+    }
+
+    updateSnapshot({ offlinePhase: 'ready', offlinePercent: 100 });
+
+    if (
+      readIsStandalone() &&
+      shouldAllowAutoCharacterWarm() &&
+      safeReadStorage(CHARS_READY_VERSION_KEY) !== manifest.version &&
+      !controller.signal.aborted
+    ) {
+      const charRes = await downloadOfflinePack(manifest, 'characters', undefined, {
+        signal: controller.signal,
+        concurrency: 2,
+      });
+      if (!controller.signal.aborted && charRes.failed === 0) {
+        safeWriteStorage(CHARS_READY_VERSION_KEY, manifest.version);
+      }
+    }
+  } catch {
+    if (!controller.signal.aborted) {
+      updateSnapshot({ offlinePhase: 'paused' });
+    }
+  } finally {
+    if (autoWarmAbortController === controller) {
+      autoWarmAbortController = null;
+    }
+    autoWarmRunning = false;
+  }
+}
+
+function scheduleAutoOfflineWarm(): void {
+  if (typeof window === 'undefined' || !('caches' in window)) return;
+  const startTimer = () => {
+    window.setTimeout(() => {
+      if (autoWarmPausedThisSession) return;
+      const idle = (
+        window as Window & {
+          requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+        }
+      ).requestIdleCallback;
+      if (typeof idle === 'function') {
+        idle(() => void runAutoOfflineWarm(), { timeout: 3000 });
+      } else {
+        void runAutoOfflineWarm();
+      }
+    }, AUTO_OFFLINE_DELAY_MS);
+  };
+
+  if (document.readyState === 'complete') {
+    startTimer();
+  } else {
+    window.addEventListener('load', startTimer, { once: true });
+  }
 }
 
 function watchInstallingWorker(worker: ServiceWorker): void {
@@ -229,6 +409,9 @@ export function initPwaLifecycle(options: { isProd: boolean }): void {
     updateSnapshot({ isStandalone: true, canNativeInstall: false });
     toast.success('已安装为独立应用');
     void requestPersistentStorage();
+    if (options.isProd && !autoWarmPausedThisSession) {
+      void runAutoOfflineWarm();
+    }
   });
 
   window.addEventListener('online', () => {
@@ -237,10 +420,22 @@ export function initPwaLifecycle(options: { isProd: boolean }): void {
     if (wasOffline) {
       toast.success('网络已恢复');
     }
+    if (options.isProd) {
+      if (!autoWarmPausedThisSession) {
+        void runAutoOfflineWarm();
+      }
+      if (swRegistration) {
+        void swRegistration.update().catch(() => {});
+      }
+    }
   });
 
   window.addEventListener('offline', () => {
-    updateSnapshot({ isOnline: false });
+    autoWarmAbortController?.abort();
+    updateSnapshot({
+      isOnline: false,
+      ...(currentSnapshot.offlinePhase === 'syncing' ? { offlinePhase: 'paused' as const } : {}),
+    });
   });
 
   if (typeof window.matchMedia === 'function') {
@@ -251,16 +446,7 @@ export function initPwaLifecycle(options: { isProd: boolean }): void {
     mq.addEventListener('change', onDisplayChange);
   }
 
-  if (typeof navigator !== 'undefined' && navigator.storage?.persisted) {
-    void navigator.storage
-      .persisted()
-      .then((persisted) => updateSnapshot({ persistedStorage: persisted }))
-      .catch(() => {});
-  }
-
-  if (readIsStandalone()) {
-    void requestPersistentStorage();
-  }
+  void requestPersistentStorage();
 
   if (
     options.isProd &&
@@ -290,6 +476,8 @@ export function initPwaLifecycle(options: { isProd: boolean }): void {
       lastUpdateCheckAt = now;
       void swRegistration.update().catch(() => {});
     });
+
+    scheduleAutoOfflineWarm();
   }
 }
 
@@ -595,11 +783,17 @@ export async function downloadOfflinePack(
 export async function clearOfflinePackCache(
   cacheStorage: CacheStorage | undefined = typeof caches !== 'undefined' ? caches : undefined,
 ): Promise<void> {
-  if (!cacheStorage) return;
-  const keys = await cacheStorage.keys();
-  await Promise.all(
-    keys
-      .filter((key) => key === DATA_CACHE_NAME || key.startsWith('mingyu-v2-runtime-'))
-      .map((key) => cacheStorage.delete(key)),
-  );
+  autoWarmAbortController?.abort();
+  autoWarmPausedThisSession = true;
+  safeRemoveStorage(OFFLINE_READY_VERSION_KEY);
+  safeRemoveStorage(CHARS_READY_VERSION_KEY);
+  if (cacheStorage) {
+    const keys = await cacheStorage.keys();
+    await Promise.all(
+      keys
+        .filter((key) => key === DATA_CACHE_NAME || key.startsWith('mingyu-v2-runtime-'))
+        .map((key) => cacheStorage.delete(key)),
+    );
+  }
+  updateSnapshot({ offlinePhase: 'idle', offlinePercent: 0 });
 }

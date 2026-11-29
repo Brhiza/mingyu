@@ -13,7 +13,12 @@ import { ensureZhouyiLoaded } from '../src/systems/zhouyi-text';
 import { parseQuestionContext } from '../src/systems/question-context';
 import { buildMethodSituationDigest } from '../src/systems/situation-digest';
 import { resolveFocusPresetsForContext } from '../src/systems/focus-presets';
-import { applyGlobalRulesToPayload, DEFAULT_GLOBAL_RULES } from '../src/web-settings';
+import {
+  applyGlobalRulesToPayload,
+  applyPromptPresetToSettings,
+  DEFAULT_GLOBAL_RULES,
+  saveGlobalRules,
+} from '../src/web-settings';
 
 const now = '2026-06-15T04:00:00Z';
 
@@ -32,7 +37,7 @@ test('六爻经典检索按动爻化象与《黄金策》分类精准匹配，�
     hasFuShen: true,
   });
   const joined = excerpts.map((e) => `${e.book}:${e.title}:${e.quote}:${e.explanation ?? ''}`).join('\n');
-  assert.match(joined, /婚姻篇/);
+  assert.match(joined, /婚姻取用要旨/);
   assert.match(joined, /动化进神/);
   assert.doesNotMatch(joined, /动化退神|回头克/);
   assert.match(joined, /六冲卦/);
@@ -146,16 +151,39 @@ test('求测背景上下文自动接入六爻用神、六壬金口诀本命行�
   assert.ok(buildMethodSituationDigest('bazi', baziRes.data, composed).length >= 2);
 });
 
-test('全局规则默认开启附经典依据且不会误注入不支持 classics 的方法', () => {
-  assert.equal(DEFAULT_GLOBAL_RULES.prompt.includeClassics, true);
-  const liuyaoPayload = applyGlobalRulesToPayload('liuyao', { question: '测试' }, true) as any;
-  assert.equal(liuyaoPayload.prompt?.includeClassics, true);
+test('全局规则默认关闭古籍以保持标准简洁；切换典籍模式时才注入且不误注入不支持 classics 的方法', () => {
+  assert.equal(DEFAULT_GLOBAL_RULES.prompt.includeClassics, false);
+  const defaultLiuyao = applyGlobalRulesToPayload('liuyao', { question: '测试' }, true) as any;
+  assert.equal(defaultLiuyao.prompt, undefined);
 
-  const randomPayload = applyGlobalRulesToPayload('random-divination', { question: '测试' }, true) as any;
-  assert.equal(randomPayload.prompt, undefined);
+  const prevStorage = (globalThis as { localStorage?: unknown }).localStorage;
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => { store.set(k, String(v)); },
+    removeItem: (k: string) => { store.delete(k); },
+    clear: () => { store.clear(); },
+  };
+  try {
+    saveGlobalRules({
+      ...structuredClone(DEFAULT_GLOBAL_RULES),
+      prompt: applyPromptPresetToSettings(DEFAULT_GLOBAL_RULES.prompt, 'classics'),
+    });
+    const liuyaoPayload = applyGlobalRulesToPayload('liuyao', { question: '测试' }, true) as any;
+    assert.equal(liuyaoPayload.prompt?.includeClassics, true);
 
-  const ziweiWithoutClassicsFlag = applyGlobalRulesToPayload('ziwei', { question: '测试' }, false) as any;
-  assert.equal(ziweiWithoutClassicsFlag.prompt, undefined);
+    const randomPayload = applyGlobalRulesToPayload('random-divination', { question: '测试' }, true) as any;
+    assert.equal(randomPayload.prompt, undefined);
+
+    const ziweiWithoutClassicsFlag = applyGlobalRulesToPayload('ziwei', { question: '测试' }, false) as any;
+    assert.equal(ziweiWithoutClassicsFlag.prompt, undefined);
+  } finally {
+    if (prevStorage === undefined) {
+      delete (globalThis as { localStorage?: unknown }).localStorage;
+    } else {
+      (globalThis as { localStorage?: unknown }).localStorage = prevStorage;
+    }
+  }
 });
 
 test('分板块分析侧重点按合盘/命盘/占卜/牌卡/择吉/风水各自独立定制', () => {

@@ -4,6 +4,7 @@ import { getYearSixtyCycle } from '../ganzhi-foundation';
 import { EARTHLY_BRANCHES, HEAVENLY_STEMS, TIGER_RULE } from './constants';
 import type {
   ChineseDatePillars,
+  DayDivideMode,
   DivideMode,
   EarthlyBranch,
   HeavenlyStem,
@@ -46,6 +47,56 @@ export function parseSolarDate(dateStr: string): SimpleSolarDate {
     throw new Error(`非法公历日期：${dateStr}`);
   }
   return { year: parts[0], month: parts[1], day: parts[2] };
+}
+
+export function shiftSolarDateByDays(date: SimpleSolarDate, days: number): SimpleSolarDate {
+  const shifted = SolarDay.fromYmd(date.year, date.month, date.day).next(days);
+  return {
+    year: shifted.getYear(),
+    month: shifted.getMonth(),
+    day: shifted.getDay(),
+  };
+}
+
+/**
+ * 唯一晚子时换日历法入口：
+ * - `dayDivide === 'forward'` 且时辰索引为 12（23:00–24:00）：真实推进到次日早子时（index 0），
+ *   使公历日、农历初一/晦日/除夕、闰月十五分界及四柱一次性保持同一口径。
+ * - `dayDivide === 'current'` 且时辰索引为 12：保留当日、按子时（index 0）起算。
+ */
+export function resolveZiweiEffectiveCalendar(
+  date: SimpleSolarDate,
+  timeIndex: number,
+  dayDivide: DayDivideMode = 'forward',
+): {
+  effectiveDate: SimpleSolarDate;
+  effectiveTimeIndex: number;
+  rawTimeIndex: number;
+  shiftedToNextDay: boolean;
+} {
+  const rawTimeIndex = Math.max(0, Math.min(12, Math.trunc(timeIndex)));
+  if (rawTimeIndex < 12) {
+    return {
+      effectiveDate: date,
+      effectiveTimeIndex: rawTimeIndex,
+      rawTimeIndex,
+      shiftedToNextDay: false,
+    };
+  }
+  if (dayDivide === 'current') {
+    return {
+      effectiveDate: date,
+      effectiveTimeIndex: 0,
+      rawTimeIndex,
+      shiftedToNextDay: false,
+    };
+  }
+  return {
+    effectiveDate: shiftSolarDateByDays(date, 1),
+    effectiveTimeIndex: 0,
+    rawTimeIndex,
+    shiftedToNextDay: true,
+  };
 }
 
 export function formatChineseLunarYear(year: number): string {

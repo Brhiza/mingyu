@@ -150,6 +150,10 @@ export const GUIREN_BRANCH_BY_STEM: Record<string, { day: string; night: string 
 export const GUIREN_BRANCH_BY_STEM_OLD: Record<string, { day: string; night: string }> = {
   ...GUIREN_BRANCH_BY_STEM,
   甲: { day: '未', night: '丑' },
+  乙: { day: '申', night: '子' },
+  丙: { day: '酉', night: '亥' },
+  壬: { day: '卯', night: '巳' },
+  辛: { day: '寅', night: '午' },
 };
 const REVERSE_GENERAL_GROUND_BRANCHES = new Set(['巳', '午', '未', '申', '酉', '戌']);
 export const DAY_STEM_RESIDENCE_MAP: Record<string, string> = {

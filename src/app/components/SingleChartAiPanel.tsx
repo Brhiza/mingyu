@@ -11,7 +11,7 @@ import {
   writeWebAiConfig,
   type AiConfigProfile,
 } from '../../web-ai';
-import { Select } from '../../components/ui';
+import { copyTextToClipboard, Select } from '../../components/ui';
 import { AgentMarkdown } from './AgentMarkdown';
 
 export interface SingleChartFollowUpItem {
@@ -135,11 +135,11 @@ function CopyReplyButton({ content }: { content: string }) {
       type="button"
       className={label === '已复制' ? 'ai-message-copy-btn is-copied' : 'ai-message-copy-btn'}
       onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(content);
+        const ok = await copyTextToClipboard(content);
+        if (ok) {
           setLabel('已复制');
           window.setTimeout(() => setLabel('复制'), 1800);
-        } catch {
+        } else {
           setLabel('请手动复制');
         }
       }}
@@ -873,7 +873,7 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
               ref={questionInputRef}
               id="ai-question"
               aria-label="向 AI 提问"
-              rows={2}
+              rows={3}
               placeholder="直接向 AI 提问，Enter 发送 / Shift+Enter 换行…"
               value={question}
               onChange={(e) => {

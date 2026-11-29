@@ -65,13 +65,41 @@ export function decideOrdinaryPattern(pillars: Pillars, pattern: string, source:
     status = targetCondition === '暗藏待透' ? '格神暗藏待透' : '破格'; reason = `格神条件${targetCondition}`;
   } else if (target === '七杀') {
     const candidates = ['食神制杀', '印化杀'].map(byKey).filter((p) => p !== undefined);
-    status = candidates.some((p) => p.status === '满足') ? '成格' : candidates.some((p) => p.status !== '满足' && p.status !== '不满足') ? '偏成待运引透' : '破格';
-    reason = '按食神制杀或七杀生印、印星生身的连续路径核对';
+    const zhiShaSatisfied = byKey('食神制杀')?.status === '满足';
+    const huaShaSatisfied = byKey('印化杀')?.status === '满足';
+    const xiaoState = usable(['偏印']);
+    const wealthRepair = usable(['正财', '偏财']);
+    if (!huaShaSatisfied && zhiShaSatisfied && xiaoState.effective && !wealthRepair.effective) {
+      status = '破格';
+      reason = '食神制杀遇偏印明透有效夺食且无财星救应，按破格论';
+    } else {
+      status = candidates.some((p) => p.status === '满足') ? '成格' : candidates.some((p) => p.status !== '满足' && p.status !== '不满足') ? '偏成待运引透' : '破格';
+      reason = '按食神制杀或七杀生印、印星生身的连续路径核对';
+    }
   } else {
-    const active = breakers.filter((item) => item.effective);
+    const strongSealExempt =
+      (target === '正印' || target === '偏印')
+      && ['极强', '身强', '偏强'].includes(strength ?? '');
+    const metalWaterShangGuanExempt =
+      target === '伤官'
+      && pillars.day.stemElement === '金'
+      && pillars.month.branchElement === '水';
+    const effectiveBreakers = breakers.filter((item) => {
+      if (strongSealExempt && item.label === '财星破印') return false;
+      if (metalWaterShangGuanExempt && item.label === '伤官见官') return false;
+      return true;
+    });
+    const active = effectiveBreakers.filter((item) => item.effective);
     if (active.some((item) => item.repairStatus === '不满足')) { status = '破格'; reason = '存在有效破格项且未见有效救应'; }
-    else if (breakers.some((item) => item.uncertain)) { status = '轻度破格偏破'; reason = '破格项透出但根气受冲或受月令克制减力，按轻度破格偏破论（岁运扶助易转实破）'; }
-    else if (!active.length) { status = '成格'; reason = '格神可用且未见有效明透破格项'; }
+    else if (effectiveBreakers.some((item) => item.uncertain && item.repairStatus !== '满足')) { status = '轻度破格偏破'; reason = '破格项透出但根气受冲或受月令克制减力且未见完整救应，按轻度破格偏破论（岁运扶助易转实破）'; }
+    else if (!active.length) {
+      status = '成格';
+      reason = strongSealExempt && breakers.some((item) => item.label === '财星破印' && item.effective)
+        ? '身强印旺见财星抑太过，不以破印论'
+        : metalWaterShangGuanExempt && breakers.some((item) => item.label === '伤官见官' && item.effective)
+          ? '金水伤官见官暖局调候，不按普通伤官见官破格'
+          : '格神可用且未见有效明透破格项';
+    }
     else if (active.some((item) => item.repairStatus === '暗藏或遥隔待引')) { status = '破格有救意'; reason = '有效破格项存在潜在救应但仅藏不透或隔位未紧贴，按破格有救意（岁运引出救应可复成）论'; }
     else { status = '破而复成'; reason = '各有效破格项均有列出的有效救应路径'; }
   }

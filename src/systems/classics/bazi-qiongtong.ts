@@ -27,7 +27,7 @@ const SEASON_DESC: Record<string, string> = {
 const QIONGTONG_RULES: Record<string, Record<string, [string, string, string]>> = {
   甲: {
     寅: ['丙癸', '初春余寒犹存，借丙火解冻、癸水润根，忌水泛无土或无火之阴寒。', '优先观丙火透干解寒，兼看癸水与戊土制衡，木旺方能向荣。'],
-    卯: ['庚丙丁癸', '仲春甲木极旺，宜庚金修剪、丁火泄秀或戊土制水，不可再助木泛滥。', '春木过旺宜以金克或火泄为贵，无庚则用丙丁配戊土。'],
+    卯: ['庚丙丁癸戊', '仲春甲木极旺，宜庚金修剪、丁火泄秀或戊土制水，不可再助木泛滥。', '春木过旺宜以金克或火泄为贵，无庚则用丙丁配戊土。'],
     辰: ['庚丁壬', '季春木渐老而辰中蓄水，先看庚金辟木、丁火铸庚，若土燥则配壬水。', '木盛需庚金引丁火，兼看辰土湿润调剂。'],
     巳: ['癸庚丁', '夏初木气泄于火，首重癸水润木生机，次看丁火伤官配庚金或印星救济。', '先用癸水急济其枯，有庚丁并见可作木火通明或制克平衡。'],
     午: ['癸丁庚', '仲夏烈日耗木，非癸水滋阴不可；若成木火伤官，亦需见水制燥。', '滴水如金，原局及岁运最重癸壬润泽；无水则防火旺焚木。'],
@@ -71,7 +71,7 @@ const QIONGTONG_RULES: Record<string, Record<string, [string, string, string]>> 
     寅: ['甲庚', '春初寒木湿重，取庚金劈甲引丁，薪火相传方显灯烛清光。', '“庚劈甲引丁”为丁火第一要诀，有根方能长明。'],
     卯: ['庚甲', '仲春木盛压火，重用庚金伐木、甲木生火，使木疏火明。', '忌湿木堵塞丁光，得庚劈甲则通明透亮。'],
     辰: ['甲庚', '季春阴土晦光，先甲木疏土，再得庚金劈引。', '辰湿易熄微火，见木生扶最要紧。'],
-    巳: ['甲庚', '孟夏丁火当旺，亦看甲庚配壬癸防熄过燥，金火两相辉映为奇。', '夏丁旺相，有水不嫌多，有金则能锻炼成器。'],
+    巳: ['甲庚壬癸', '孟夏丁火当旺，亦看甲庚配壬癸防熄过燥，金火两相辉映为奇。', '夏丁旺相，有水不嫌多，有金则能锻炼成器。'],
     午: ['壬庚癸', '仲夏丁火炎燥，急取壬癸水既济，配庚金生水则富贵有准。', '火旺遇水反成精神，忌纯土火自焚。'],
     未: ['甲壬庚', '季夏土燥藏火，先用壬癸滋润，兼甲庚导火不滞。', '夏末最忌火土相聚不散，水润方觉清爽。'],
     申: ['甲庚丙', '孟秋金旺克木火衰，专取甲木护丁、庚金劈引，丙火助暖更佳。', '甲庚不可缺一，金木火循环通畅方成格局。'],
@@ -161,7 +161,7 @@ const QIONGTONG_RULES: Record<string, Record<string, [string, string, string]>> 
     申: ['丁', '孟秋水母金旺，癸水清润，宜微见丁火暖金水，忌重土混浊。', '秋水清澄，见火温之更见文秀。'],
     酉: ['辛丙', '仲秋金白水清，借丙火照暖润水，配辛金相随，忌厚土掩清流。', '金水通明极重丙火温煦。'],
     戌: ['辛甲壬癸', '暮秋燥土逼弱水，重用辛金发源、甲木疏戌，防燥土吸干滴露。', '先疏土后补源。'],
-    亥: ['庚辛戊丁', '初冬寒冰微露，取丙丁火暖局、戊土制水防泛、并察木疏。', '寒水得温方能滋养万物。'],
+    亥: ['庚辛戊丁丙', '初冬寒冰微露，取丙丁火暖局、戊土制水防泛、并察木疏。', '寒水得温方能滋养万物。'],
     子: ['丙壬戊', '大寒滴水成冰，唯丙火太阳融冻最为紧急，若水多需戊土护堤。', '极寒需大太阳，有丙则冰融成泉。'],
     丑: ['丙', '季冬冻土，照旧非丙火解寒不可，壬癸过多亦借火土温和。', '冬末微水最喜春阳早临。'],
   },
@@ -186,18 +186,55 @@ export function getBaziQiongtongAdvice(
   };
 }
 
+export type QiongtongExcerptContext = {
+  applicability?: string;
+  missingInputs?: string[];
+  conflicts?: string[];
+  isUnknownTime?: boolean;
+  schoolNote?: string;
+};
+
 export function selectQiongtongExcerpt(
   dayMaster: string,
   monthBranch?: string,
+  context?: QiongtongExcerptContext,
 ): ClassicExcerpt | undefined {
   const entry = getBaziQiongtongAdvice(dayMaster, monthBranch);
   if (!entry) return undefined;
+
+  const counterParts: string[] = [];
+  if (
+    context?.applicability
+    && /特殊格|从.*格|专旺|化气|曲直|炎上|稼穑|从革|润下/.test(context.applicability)
+  ) {
+    counterParts.push(`当前盘面为「${context.applicability}」，普通月令调候不得直接压过特殊格顺势取用`);
+  }
+  if (context?.missingInputs?.length) {
+    counterParts.push(`原局缺少调候关键字（${context.missingInputs.join('、')}），实际效用须视岁运补足与否`);
+  }
+  if (context?.conflicts?.length) {
+    counterParts.push(`与扶抑/格局存在张力：${context.conflicts.join('；')}`);
+  }
+  if (context?.isUnknownTime) {
+    counterParts.push('出生时辰未定，时柱干支尚未确定，可能补齐或冲克调候字');
+  }
+
+  const editionText = '《穷通宝鉴》（《栏江网》/民国徐乐吾评注本十干月令调候提要，非逐字古籍原文）';
   return {
     book: '穷通宝鉴',
     chapter: `${entry.stem}日${entry.monthBranch}月`,
     title: `${entry.stem}日生于${entry.monthBranch}月（调候参用 ${entry.preferredGods}）`,
     quote: entry.verse,
+    textType: 'paraphrase',
+    edition: editionText,
+    provenance: {
+      status: 'editorial',
+      edition: editionText,
+    },
+    school: context?.schoolNote ?? '调候派（与子平格局派、旺衰扶抑派并参）',
     explanation: `${entry.season}：${entry.advice}`,
-    condition: `${entry.stem}日主 · ${entry.monthBranch}月令`,
+    condition: `${entry.stem}日主 · ${entry.monthBranch}月令${context?.applicability ? ` · ${context.applicability}` : ''}`,
+    counterCondition: counterParts.length ? counterParts.join('；') : undefined,
+    verificationNote: '本表为十干月令调候规则提要而非逐字原典；《栏江网》与徐乐吾评注本个别干月次序与喜忌轻重存在异本差异。',
   };
 }

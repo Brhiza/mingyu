@@ -3,7 +3,7 @@ import type { qizhengRangeInput } from '../schema';
 import { sameJsonValue } from '../json-value';
 import { resolveBirthClock } from './birth-time';
 import { createTimezoneOffsetReader, getCivilDateTimeAtFixedOffset } from './huangji/civil-time';
-import { calculateQizhengData, QIZHENG_ELEVEN_STARS, renderQizhengData } from './qizheng';
+import { calculateQizhengData, renderQizhengData } from './qizheng';
 import { formatClassicExcerpts, selectQizhengClassics } from './classics';
 import { createSolarIlluminationCalculator } from './astronomy/solar-illumination';
 import { createQizhengMoonPhaseCalculator } from './qizheng/moon-phase';
@@ -111,7 +111,29 @@ export function renderQizhengRange(data: Data, question: string, options?: Input
   const header = `【七政四余出生时间范围】\nUTC ${data.range.startUtc} 至 ${data.range.endUtc}（不含终点），共 ${data.range.totalSeconds} 秒；${data.range.complete ? '已覆盖整个区间。' : `本页覆盖第 ${data.range.startIndex} 至 ${data.range.endIndex - 1} 秒。${data.range.nextCursor === null ? '没有下一页。' : `下一页 cursor=${data.range.nextCursor}；本页不能代表完整区间。`}`}\n${data.limitation}`;
   const chosen = options ?? data.input.prompt;
   const meanings = chosen?.includeStarMeanings ? renderQizhengStarMeanings(data.branches[0].first.stars) : '';
-  const classics = chosen?.includeClassics ? formatClassicExcerpts(selectQizhengClassics(QIZHENG_ELEVEN_STARS), '典籍片段') : '';
+  const pageFocalStars = [
+    ...data.branches.flatMap((branch) => [
+      branch.first.mingZhu,
+      branch.first.mingDu.duZhu,
+      '太阳',
+      '太阴',
+      ...branch.first.stars
+        .filter((s) => s.palace === '命宫' || /庙|旺/.test(s.dignity))
+        .map((s) => s.name),
+    ]),
+  ];
+  const classics = chosen?.includeClassics
+    ? formatClassicExcerpts(
+        selectQizhengClassics(pageFocalStars, {
+          schools: chosen?.schools,
+          scopeNote: data.range.complete
+            ? '完整范围分支'
+            : `本页范围（第${data.range.startIndex}–${data.range.endIndex - 1}秒）`,
+        }).slice(0, 6),
+        '典籍片段',
+        { showEmptyNote: true },
+      )
+    : '';
   const branchOptions = chosen && (chosen.includeStarMeanings || chosen.includeClassics)
     ? { ...chosen, includeStarMeanings: false, includeClassics: false }
     : chosen;

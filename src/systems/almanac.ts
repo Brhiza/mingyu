@@ -206,8 +206,24 @@ function render(data: Data, question: string, options: Input['prompt']) {
   });
   const pageText = data.page ? `本页为第${data.page.offset + 1}至${data.page.offset + data.days.length}天，共${data.page.total}天；${data.page.nextOffset === null ? '已到最后一页' : `下一页 page.offset=${data.page.nextOffset}，page.limit=${data.page.limit}`}。` : '';
   const schools = formatSchoolGuidance(options?.schools, schoolGuidance);
+  const classicsScopeNote = requested
+    ? `所选局部日期（${selected.length}天）`
+    : data.page
+      ? `本页范围（第${data.page.offset + 1}–${data.page.offset + data.days.length}天）`
+      : '所选日期范围';
   const classics = options?.includeClassics
-    ? formatClassicExcerpts(selectAlmanacClassics(selected.map((day) => day.dayOfficer)))
+    ? formatClassicExcerpts(
+        selectAlmanacClassics(
+          selected.map((day) => day.dayOfficer),
+          {
+            schools: options?.schools,
+            scopeNote: classicsScopeNote,
+            gods: [...new Set(selected.flatMap((day) => day.gods.map((g) => g.name)))],
+          },
+        ),
+        '典籍片段',
+        { showEmptyNote: true, emptyNote: '当前所选日期范围未命中已录建除典籍条目；请以实算逐日宜忌与神煞为准。' },
+      )
     : '';
   const rec = data.recommendations;
   const recommendationText = [
@@ -239,5 +255,6 @@ export async function almanac(input: Input, context?: RuntimeContext) {
 export async function promptForSavedAlmanac(data: unknown, source: Source, question: string, options?: Input['prompt'], context?: RuntimeContext) {
   const expected = await calculateData(source, context);
   if (!sameJsonValue(data, expected)) throw new Error('黄历结果与原始资料不一致。');
-  return render(expected, question, options ?? source.prompt);
+  const fallback = source.prompt ? { ...source.prompt, includeClassics: false } : undefined;
+  return render(expected, question, options ?? fallback);
 }

@@ -1,3 +1,9 @@
+import {
+  exportAllDivinationRecordsForBackup,
+  MAX_DIVINATION_RECORDS,
+  mergeDivinationRecordsIntoStore,
+} from './cases-store';
+
 export const BACKUP_FORMAT_TAG = 'mingyu-local-backup';
 export const BACKUP_SCHEMA_VERSION = 1;
 
@@ -113,14 +119,7 @@ export function buildLocalDataBackup(
   };
 }
 
-/** 将备份 JSON 文本导入当前浏览器（档案/历史按 ID 合并去重，不覆盖已有不冲突数据）。 */
-export function importLocalDataBackup(
-  rawText: string,
-  storage: Storage | undefined = typeof localStorage !== 'undefined' ? localStorage : undefined,
-): LocalDataImportSummary {
-  if (!storage) {
-    throw new Error('当前环境不支持本地存储，无法导入备份。');
-  }
+function parseAndValidateBackupPayload(rawText: string): { items: Record<string, unknown> } {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawText);
@@ -139,7 +138,18 @@ export function importLocalDataBackup(
     throw new Error('这不是有效的命语本地备份文件，无法导入。');
   }
 
-  const incomingItems = (parsed as { items: Record<string, unknown> }).items;
+  return { items: (parsed as { items: Record<string, unknown> }).items };
+}
+
+/** 将备份 JSON 文本导入当前浏览器（档案/历史按 ID 合并去重，不覆盖已有不冲突数据）。 */
+export function importLocalDataBackup(
+  rawText: string,
+  storage: Storage | undefined = typeof localStorage !== 'undefined' ? localStorage : undefined,
+): LocalDataImportSummary {
+  if (!storage) {
+    throw new Error('当前环境不支持本地存储，无法导入备份。');
+  }
+  const { items: incomingItems } = parseAndValidateBackupPayload(rawText);
   const summary: LocalDataImportSummary = {
     personalCasesAdded: 0,
     compatibilityAdded: 0,
@@ -151,7 +161,7 @@ export function importLocalDataBackup(
   const arrayLimits: Record<(typeof BACKUP_ARRAY_KEYS)[number], number> = {
     'mingyu.v2.personal.cases': 200,
     'mingyu.v2.compatibility.records': 100,
-    'mingyu.v2.history.records': 100,
+    'mingyu.v2.history.records': MAX_DIVINATION_RECORDS,
     'mingyu.v2.agent.sessions': 80,
   };
 
@@ -186,11 +196,7 @@ export function importLocalDataBackup(
   return summary;
 }
 
-/** 触发浏览器下载 JSON 备份文件。 */
-export function downloadLocalDataBackup(
-  storage: Storage | undefined = typeof localStorage !== 'undefined' ? localStorage : undefined,
-): { fileName: string; itemCount: number } {
-  const payload = buildLocalDataBackup(storage);
+function triggerBackupDownload(payload: LocalDataBackupPayload): { fileName: string; itemCount: number } {
   const stamp = new Date().toISOString().slice(0, 10);
   const fileName = `mingyu-backup-${stamp}.json`;
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
@@ -203,4 +209,60 @@ export function downloadLocalDataBackup(
   link.remove();
   URL.revokeObjectURL(url);
   return { fileName, itemCount: Object.keys(payload.items).length };
+}
+
+/** 触发浏览器下载 JSON 备份文件。 */
+export function downloadLocalDataBackup(
+  storage: Storage | undefined = typeof localStorage !== 'undefined' ? localStorage : undefined,
+): { fileName: string; itemCount: number } {
+  return triggerBackupDownload(buildLocalDataBackup(storage));
+}
+
+/** 导出包含 IndexedDB 全部占卜历史的完整本地备份。 */
+export async function buildLocalDataBackupAsync(
+  storage: Storage | undefined = typeof localStorage !== 'undefined' ? localStorage : undefined,
+): Promise<LocalDataBackupPayload> {
+  const payload = buildLocalDataBackup(storage);
+  const allHistory = await exportAllDivinationRecordsForBackup();
+  if (allHistory.length > 0) {
+    payload.items['mingyu.v2.history.records'] = JSON.stringify(allHistory);
+  }
+  return payload;
+}
+
+/** 触发下载包含 IndexedDB 全量占卜历史的 JSON 备份文件。 */
+export async function downloadLocalDataBackupAsync(
+  storage: Storage | undefined = typeof localStorage !== 'undefined' ? localStorage : undefined,
+): Promise<{ fileName: string; itemCount: number }> {
+  const payload = await buildLocalDataBackupAsync(storage);
+  return triggerBackupDownload(payload);
+}
+
+/** 导入本地备份（档案与设置进 localStorage，历史记录完整写入 IndexedDB 并按 ID 去重）。 */
+export async function importLocalDataBackupAsync(
+  rawText: string,
+  storage: Storage | undefined = typeof localStorage !== 'undefined' ? localStorage : undefined,
+): Promise<LocalDataImportSummary> {
+  if (!storage) {
+    throw new Error('当前环境不支持本地存储，无法导入备份。');
+  }
+  const { items: incomingItems } = parseAndValidateBackupPayload(rawText);
+  const rawHistory = incomingItems['mingyu.v2.history.records'];
+  const incomingHistory = typeof rawHistory === 'string' ? parseJsonArray(rawHistory) : [];
+
+  const { 'mingyu.v2.history.records': _ignoredHistory, ...otherItems } = incomingItems;
+  const summary = importLocalDataBackup(
+    JSON.stringify({
+      format: BACKUP_FORMAT_TAG,
+      schemaVersion: BACKUP_SCHEMA_VERSION,
+      items: otherItems,
+    }),
+    storage,
+  );
+
+  if (incomingHistory.length > 0) {
+    summary.historyAdded = await mergeDivinationRecordsIntoStore(incomingHistory);
+  }
+
+  return summary;
 }

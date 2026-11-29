@@ -3,9 +3,15 @@ import {
   BAZI_METHODS,
   CARD_SIGN_METHODS,
   FENGSHUI_METHODS,
+  HORARY_METHODS,
+  HUMAN_DESIGN_METHODS,
+  MAYA_METHODS,
   MULTI_NATAL_METHODS,
   QIZHENG_METHODS,
+  RUNES_METHODS,
+  SUYAO_METHODS,
   TRADITIONAL_DIVINATION_METHODS,
+  VEDIC_METHODS,
   WESTERN_ASTRO_METHODS,
   ZIWEI_METHODS,
 } from './method-registry';
@@ -89,11 +95,31 @@ function getMethodFamilyFlags(method: Method) {
   const isBazi = BAZI_METHODS.has(method) || MULTI_NATAL_METHODS.has(method) || method === 'bazi-reverse' || method === 'instant';
   const isZiwei = ZIWEI_METHODS.has(method) || MULTI_NATAL_METHODS.has(method) || method === 'instant';
   const isWesternAstro = WESTERN_ASTRO_METHODS.has(method) || MULTI_NATAL_METHODS.has(method) || method === 'instant';
+  const isHorary = HORARY_METHODS.has(method);
   const isQizheng = QIZHENG_METHODS.has(method);
+  const isVedic = VEDIC_METHODS.has(method);
+  const isSuyao = SUYAO_METHODS.has(method);
+  const isHumanDesign = HUMAN_DESIGN_METHODS.has(method);
+  const isMaya = MAYA_METHODS.has(method);
+  const isRunes = RUNES_METHODS.has(method);
   const isTraditionalDivination = TRADITIONAL_DIVINATION_METHODS.has(method) || method === 'qimen-lifetime' || method === 'random-divination' || method === 'zhouyi';
   const isCardOrNumber = CARD_SIGN_METHODS.has(method) || method === 'number-energy' || method === 'random-divination';
   const isFengshuiOrAlmanac = FENGSHUI_METHODS.has(method) || method === 'almanac' || method === 'calendar';
-  return { isBazi, isZiwei, isWesternAstro, isQizheng, isTraditionalDivination, isCardOrNumber, isFengshuiOrAlmanac };
+  return {
+    isBazi,
+    isZiwei,
+    isWesternAstro,
+    isHorary,
+    isQizheng,
+    isVedic,
+    isSuyao,
+    isHumanDesign,
+    isMaya,
+    isRunes,
+    isTraditionalDivination,
+    isCardOrNumber,
+    isFengshuiOrAlmanac,
+  };
 }
 
 function buildEnglishTerms(method: Method): string[] {
@@ -105,8 +131,23 @@ function buildEnglishTerms(method: Method): string[] {
   if (f.isZiwei || f.isQizheng) {
     lines.push('- Zi Wei Dou Shu / Qi Zheng: English palace names (Life, Siblings, Spouse, Children, Wealth, Health, Travel, Friends, Career, Property, Fortune/Mental, Parents), Four Transformations (Hua Lu 化禄, Hua Quan 化权, Hua Ke 化科, Hua Ji 化忌), and star names in "Pinyin (汉字)" format (e.g., Zi Wei (紫微), Po Jun (破军)).');
   }
-  if (f.isWesternAstro) {
-    lines.push('- Western Astrology: Standard English terms (Ascendant, Midheaven/MC, Houses 1–12, Transit, Solar Return, Secondary Progression, Solar Arc, Aspect).');
+  if (f.isWesternAstro || f.isHorary) {
+    lines.push('- Western / Horary Astrology: Standard English terms (Ascendant, Midheaven/MC, Houses 1–12, Essential Dignities, Mutual Reception, Void of Course Moon, Applying/Separating Aspect, Transit).');
+  }
+  if (f.isVedic) {
+    lines.push('- Vedic Astrology (Jyotish): Sidereal Whole Sign houses (Rashi D1, Navamsa D9, Dasamsa D10), Nakshatras, Yogas, and Vimshottari Dasha periods.');
+  }
+  if (f.isSuyao) {
+    lines.push('- Sukuyodo (宿曜): 27 Nakshatra Lunar Mansions (keep mansion names with concise gloss) and Three-Nine relational roles (An-Kai, Ei-Shin, etc.) explained practically.');
+  }
+  if (f.isHumanDesign) {
+    lines.push('- Human Design: Type, Strategy, Inner Authority, Profile, Defined/Undefined Centers, Channels, and Gates.');
+  }
+  if (f.isMaya) {
+    lines.push('- Mayan Dreamspell: Kin, Solar Seal, Galactic Tone, Wavespell, and Oracle (Guide/Analog/Antipode/Occult).');
+  }
+  if (f.isRunes) {
+    lines.push('- Elder Futhark Runes: Old Norse rune names, Upright/Reversed (or Merkstave for symmetric runes), and Aett elements.');
   }
   if (f.isTraditionalDivination) {
     lines.push('- I Ching / San Shi Divination: Use "Hexagram # · Pinyin (汉字) · Title" for hexagrams, Eight Gates (Open/Rest/Life/Harm/Delusion/Scenery/Death/Fear Gate) for Qi Men Dun Jia, and keep untranslatable proper nouns in "Pinyin (汉字)" on first mention with plain English gloss.');
@@ -128,7 +169,12 @@ function buildJapaneseTerms(method: Method): string[] {
   const lines: string[] = [];
   if (f.isBazi) lines.push('- 四柱推命：日干（日主）・通変星（正官/偏官/正財/偏財/食神/傷官/印綬/偏印/比肩/劫財）・大運・歳運・用神・十二運星など日本の四柱推命の標準用語を使用。');
   if (f.isZiwei || f.isQizheng) lines.push('- 紫微斗数・七政四余：命宮・財帛宮・官禄宮・夫妻宮・四化星（化禄/化権/化科/化忌）など日本の紫微斗数の標準表記を使用。');
-  if (f.isWesternAstro) lines.push('- 西洋占星術：アセンダント（ASC）・MC・ハウス・トランジット・ソーラーリターン・アスペクト等の標準用語を使用。');
+  if (f.isWesternAstro || f.isHorary) lines.push('- 西洋占星術・ホラリー：アセンダント（ASC）・MC・ハウス・品位・ミューチュアルレセプション・ボイドタイム等の標準用語を使用。');
+  if (f.isVedic) lines.push('- インド占星術（ジョーティッシュ）：サイデリアル方式・ナクシャトラ・D1/D9/D10・ダシャー等の標準用語を使用。');
+  if (f.isSuyao) lines.push('- 宿曜占星術：二十七宿と三九秘法（命・栄・親・安・壊等）の日本の宿曜道の標準表記を使用。');
+  if (f.isHumanDesign) lines.push('- ヒューマンデザイン：タイプ・ストラテジー・権威・プロファイル・定義センター・チャネル等の標準用語を使用。');
+  if (f.isMaya) lines.push('- マヤ暦（ツォルキン）：キン（Kin）・太陽の紋章・銀河の音・ウェイブスペル等の標準表現を使用。');
+  if (f.isRunes) lines.push('- ルーン占い：エルダーフサルクのルーン名・正位置/逆位置を自然な日本語で解説。');
   if (f.isTraditionalDivination) lines.push('- 易経・奇門遁甲・六壬・太乙：日本語の標準術数用語（八卦・六十四卦・八門・九星・三伝四課など）で分かりやすく解説。');
   if (f.isFengshuiOrAlmanac) lines.push('- 風水・択日：八宅風水・玄空飛星・二十四山・吉凶日など日本語の慣用表現を使用。');
   if (f.isCardOrNumber) lines.push('- タロット・ルノルマン・霊籤：正位置・逆位置や日本語の自然なカード解説表現を使用（中国の籤詩は原文を活かしつつ自然な日本語訳を添える）。');
@@ -141,7 +187,12 @@ function buildKoreanTerms(method: Method): string[] {
   const lines: string[] = [];
   if (f.isBazi) lines.push('- 사주팔자(四柱八字): 일간(日主)·월령·십성(정관/편관/정재/편재/식신/상관/정인/편인/비견/겁재)·대운·세운·용신·신살 등 한국 명리학 표준 용어 사용.');
   if (f.isZiwei || f.isQizheng) lines.push('- 자미두수(紫微斗數)·칠정사여: 명궁·재백궁·관록궁·부처궁·사화(화록/화권/화과/화기) 등 한국 표준 명칭 사용.');
-  if (f.isWesternAstro) lines.push('- 서양 점성술: 어센던트(ASC)·미드헤븐(MC)·하우스·트랜짓·솔라 리턴·애스펙트 등 한국 점성술 표준 용어 사용.');
+  if (f.isWesternAstro || f.isHorary) lines.push('- 서양 점성술·호라리: 어센던트(ASC)·MC·하우스·품위(Dignity)·리셉션·보이드 문 등 한국 점성술 표준 용어 사용.');
+  if (f.isVedic) lines.push('- 베딕 점성술(조티쉬): 항성황도·나크샤트라·D1/D9/D10·빔쇼타리 다샤 등 표준 용어 사용.');
+  if (f.isSuyao) lines.push('- 숙요점(宿曜): 27수 및 삼구비법(명/영/친/안/괴 등)을 한국어로 자연스럽게 설명.');
+  if (f.isHumanDesign) lines.push('- 휴먼 디자인: 타입·전략·내적 권위·프로파일·정의된 센터/채널 등 한국어 표준 용어 사용.');
+  if (f.isMaya) lines.push('- 마야 캘린더(드림스펠): 킨(Kin)·태양 문양·은하 톤·웨이브스펠 등 표준 표현 사용.');
+  if (f.isRunes) lines.push('- 룬 문자: 엘더 푸타크 룬 명칭과 정방향/역방향을 자연스러운 한국어로 해설.');
   if (f.isTraditionalDivination) lines.push('- 주역·육효·기문둔갑·대육임: 64괘·동효·세응·팔문·구성·삼전사과 등 한국 전통 역학 표준 용어 사용.');
   if (f.isFengshuiOrAlmanac) lines.push('- 풍수·택일: 팔택풍수·현공비성·24산·황력 길흉일 등 한국어 표준 표현 사용.');
   if (f.isCardOrNumber) lines.push('- 타로·레노먼드·영첨: 정방향/역방향 및 자연스러운 한국어 리딩 표현 사용(한문 점괘는 원문을 간단히 인용하고 한국어로 풀어 설명).');
@@ -156,7 +207,9 @@ function buildVietnameseTerms(method: Method): string[] {
   if (f.isBazi) lines.push('- Bát Tự (Tứ Trụ): Nhật Chủ (日主), Thập Thần (Chính Quan, Thất Sát, Chính Tài, Thiên Tài, Thực Thần, Thương Quan, Chính Ấn, Thiên Ấn, Tỷ Kiên, Kiếp Tài), Đại Vận, Lưu Niên, Dụng Thần.');
   if (f.isTraditionalDivination) lines.push('- Kỳ Môn Độn Giáp / Kinh Dịch / Lục Hào / Đại Lục Nhâm: Dùng thuật ngữ Hán-Việt chuẩn (Bát Môn: Khai/Hưu/Sinh/Thương/Đỗ/Cảnh/Tử/Kinh; tên quẻ Dịch kèm giải thích dễ hiểu).');
   if (f.isFengshuiOrAlmanac) lines.push('- Phong Thủy & Xem Ngày: Bát Trạch, Huyền Không Phi Tinh, 24 Sơn Hướng, ngày Hoàng Đạo / Hắc Đạo theo thói quen tiếng Việt.');
-  if (f.isWesternAstro) lines.push('- Chiêm Tinh Phương Tây: Cung Mọc (Ascendant), Thiên Đỉnh (MC), Nhà 1–12, Transit, Solar Return bằng tiếng Việt tự nhiên.');
+  if (f.isWesternAstro || f.isHorary || f.isVedic) lines.push('- Chiêm Tinh Phương Tây / Horary / Vedic: Cung Mọc (Ascendant), Thiên Đỉnh (MC), Nhà 1–12, Transit, Nakshatra, Dasha bằng tiếng Việt tự nhiên.');
+  if (f.isSuyao) lines.push('- Thất Chính / Nhị Thập Bát Tú (Túc Diệu): Diễn giải 27 sao và quan hệ An/Hoài, Vinh/Thân tự nhiên bằng tiếng Việt.');
+  if (f.isHumanDesign || f.isMaya || f.isRunes) lines.push('- Human Design / Maya / Runes: Dùng thuật ngữ chuẩn quốc tế kèm giải thích tiếng Việt dễ hiểu cho loại hình, chiến lược, thẩm quyền, Kin hoặc chữ Rune.');
   if (f.isCardOrNumber) lines.push('- Tarot / Lenormand / Quẻ xăm: Dùng tên lá bài và diễn giải xuôi/ngược tự nhiên; với thơ xăm chữ Hán hãy dịch nghĩa mượt mà.');
   if (!lines.length) lines.push('- Thuật ngữ: Diễn đạt tự nhiên theo chuẩn Hán-Việt phổ thông, chú thích ngắn gọn các khái niệm chuyên sâu.');
   return lines;

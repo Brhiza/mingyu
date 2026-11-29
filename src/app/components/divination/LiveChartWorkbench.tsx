@@ -6,26 +6,36 @@ import { NON_CLASSICS_METHODS } from '../../../method-registry';
 import { preloadCalculateEngine, runCalculateInBackground } from '../../../workers/calc-runner';
 import { applyGlobalRulesToPayload, loadGlobalRules } from '../../../web-settings';
 import { clearVisualBoard, preloadVisualBoardAssets, renderVisualBoard } from '../../../web-boards';
-import { LivePromptAiDock, type LiveChartMethod, type PromptTier } from './LivePromptAiDock';
+import { getDefaultPromptTier, LivePromptAiDock, type LiveChartMethod, type PromptTier } from './LivePromptAiDock';
+import { useAutoDivinationHistory } from './useAutoDivinationHistory';
 
 export type { LiveChartMethod };
 
 const MAX_LIVE_CACHE_ENTRIES = 24;
-const liveChartResultCache = new Map<string, unknown>();
+const liveChartResultCache = new Map<
+  string,
+  { result: unknown; payload: Record<string, unknown> }
+>();
 
-function readLiveChartCache(key: string): unknown | undefined {
+function readLiveChartCache(
+  key: string,
+): { result: unknown; payload: Record<string, unknown> } | undefined {
   if (!liveChartResultCache.has(key)) return undefined;
   const hit = liveChartResultCache.get(key);
   liveChartResultCache.delete(key);
-  liveChartResultCache.set(key, hit);
+  if (hit) liveChartResultCache.set(key, hit);
   return hit;
 }
 
-function writeLiveChartCache(key: string, value: unknown): void {
+function writeLiveChartCache(
+  key: string,
+  result: unknown,
+  payload: Record<string, unknown>,
+): void {
   if (liveChartResultCache.has(key)) {
     liveChartResultCache.delete(key);
   }
-  liveChartResultCache.set(key, value);
+  liveChartResultCache.set(key, { result, payload });
   if (liveChartResultCache.size > MAX_LIVE_CACHE_ENTRIES) {
     const oldest = liveChartResultCache.keys().next().value;
     if (oldest !== undefined) liveChartResultCache.delete(oldest);
@@ -70,8 +80,10 @@ export function LiveChartWorkbench({
   const [loading, setLoading] = React.useState(true);
   const [updatingPrompt, setUpdatingPrompt] = React.useState(false);
   const [hasBoard, setHasBoard] = React.useState(false);
+  const [latestResult, setLatestResult] = React.useState<unknown | null>(null);
+  const [latestPayload, setLatestPayload] = React.useState<Record<string, unknown> | null>(null);
   const [rawPromptText, setRawPromptText] = React.useState('');
-  const [promptTier, setPromptTier] = React.useState<PromptTier>('standard');
+  const [promptTier, setPromptTier] = React.useState<PromptTier>(() => getDefaultPromptTier());
   const [debouncedQuestion, setDebouncedQuestion] = React.useState(question);
   const [error, setError] = React.useState<string | null>(null);
   const [retryCount, setRetryCount] = React.useState(0);
@@ -101,7 +113,7 @@ export function LiveChartWorkbench({
   const rules = React.useMemo(() => loadGlobalRules(), [rulesEpoch]);
   const rulesSig = React.useMemo(
     () =>
-      `${rules.qimen.juMethod}:${rules.qimen.centerPalace}:${rules.qimen.feipanMode}:${rules.liuren.guiRenTable}`,
+      `${rules.qimen.juMethod}:${rules.qimen.centerPalace}:${rules.qimen.feipanMode}:${rules.liuren.guiRenTable}:${rules.casting.xiaoliurenDefaultRule}`,
     [rules],
   );
 
@@ -134,9 +146,11 @@ export function LiveChartWorkbench({
       setError(null);
       setLoading(false);
       setUpdatingPrompt(false);
-      setRawPromptText(extractPromptText(cached));
+      setLatestResult(cached.result);
+      setLatestPayload(cached.payload);
+      setRawPromptText(extractPromptText(cached.result));
       if (boardChanged) {
-        void renderVisualBoard(hostRef.current, method, cached).then((ok) => {
+        void renderVisualBoard(hostRef.current, method, cached.result).then((ok) => {
           if (cancelled || reqId !== reqIdRef.current) return;
           hasRenderedRef.current = ok;
           setHasBoard(ok);
@@ -186,7 +200,9 @@ export function LiveChartWorkbench({
           promptGuidance: rules.prompt,
         });
         if (cancelled || reqId !== reqIdRef.current || !hostRef.current) return;
-        writeLiveChartCache(cacheKey, result);
+        writeLiveChartCache(cacheKey, result, finalPayload);
+        setLatestResult(result);
+        setLatestPayload(finalPayload);
         setRawPromptText(extractPromptText(result));
         setUpdatingPrompt(false);
 
@@ -227,6 +243,16 @@ export function LiveChartWorkbench({
     rules.prompt,
     supportsClassics,
   ]);
+
+  const { saveNow } = useAutoDivinationHistory({
+    enabled: hasBoard && Boolean(latestResult),
+    method,
+    boardSignature,
+    question: question.trim() || effectiveQuestion,
+    payload: latestPayload,
+    result: latestResult,
+    mode: 'on-engage',
+  });
 
   return (
     <div className="live-chart-workbench">
@@ -334,6 +360,7 @@ export function LiveChartWorkbench({
           isUpdatingPrompt={loading || updatingPrompt}
           boardSignature={boardSignature}
           showArchiveSubmit={showSubmitButton}
+          onUserEngage={saveNow}
           onOpenConnect={onOpenConnect}
         />
       </div>

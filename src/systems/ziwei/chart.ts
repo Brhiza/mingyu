@@ -16,6 +16,7 @@ import {
   getStemBranchSet,
   parseSolarDate,
   resolveLeapMonthOffset,
+  resolveZiweiEffectiveCalendar,
   solarToLunarInfo,
   type SimpleClockTime,
   type SimpleSolarDate,
@@ -92,34 +93,29 @@ function getAgeStartIndex(yearBranch: EarthlyBranch): number {
 
 export function buildZiweiAstrolabe(input: BuildZiweiAstrolabeInput): ZiweiAstrolabe {
   const date = typeof input.solarDate === 'string' ? parseSolarDate(input.solarDate) : input.solarDate;
-  const solarDateStr = formatSolarDate(date);
   const rules = normalizeZiweiRules(input.rules);
   const gender = normalizeGender(input.gender);
-  const rawTimeIndex = Math.max(0, Math.min(12, Math.trunc(input.timeIndex)));
-  const effectiveTimeIndex = rules.dayDivide === 'current' && rawTimeIndex >= 12 ? 0 : rawTimeIndex;
+  const { effectiveDate, effectiveTimeIndex, rawTimeIndex } = resolveZiweiEffectiveCalendar(
+    date,
+    input.timeIndex,
+    rules.dayDivide,
+  );
+  const solarDateStr = formatSolarDate(effectiveDate);
 
-  const natalPillars = getStemBranchSet(date, effectiveTimeIndex, {
+  const natalPillars = getStemBranchSet(effectiveDate, effectiveTimeIndex, {
     yearDivide: rules.yearDivide,
     monthDivide: rules.horoscopeDivide,
     leapMonthMode: rules.leapMonthMode,
     solarTermMoment: input.solarTermMoment,
   });
-  const horoscopeYearPillars = rules.horoscopeDivide === rules.yearDivide
-    ? natalPillars
-    : getStemBranchSet(date, effectiveTimeIndex, {
-        yearDivide: rules.horoscopeDivide,
-        monthDivide: rules.horoscopeDivide,
-        leapMonthMode: rules.leapMonthMode,
-        solarTermMoment: input.solarTermMoment,
-      });
 
-  const lunarDateParts = solarToLunarInfo(date);
+  const lunarDateParts = solarToLunarInfo(effectiveDate);
   const yearStem = natalPillars.yearly[0];
   const yearBranch = natalPillars.yearly[1];
   const hourBranch = natalPillars.hourly[1];
 
   const baseSoulAndBody = getSoulAndBody({
-    solarDate: date,
+    solarDate: effectiveDate,
     timeIndex: effectiveTimeIndex,
     leapMonthMode: rules.leapMonthMode,
     yearStem,
@@ -138,7 +134,7 @@ export function buildZiweiAstrolabe(input: BuildZiweiAstrolabeInput): ZiweiAstro
   const fiveElementsClass = getFiveElementsClass(activeSoulStem, activeSoulBranch);
   const palaceNames = getPalaceNames(activeSoulIndex);
   const { ziweiIndex, tianfuIndex } = getMajorStarStartIndices({
-    solarDate: date,
+    solarDate: effectiveDate,
     timeIndex: effectiveTimeIndex,
     dayDivide: rules.dayDivide,
     fiveElementsClass,
@@ -151,7 +147,7 @@ export function buildZiweiAstrolabe(input: BuildZiweiAstrolabeInput): ZiweiAstro
     mutagenSchool: rules.mutagenSchool,
   });
   const minorStars = getMinorStars({
-    solarDate: date,
+    solarDate: effectiveDate,
     timeIndex: effectiveTimeIndex,
     leapMonthMode: rules.leapMonthMode,
     yearStem,
@@ -159,18 +155,19 @@ export function buildZiweiAstrolabe(input: BuildZiweiAstrolabeInput): ZiweiAstro
     mutagenSchool: rules.mutagenSchool,
     tianmaMode: rules.tianmaMode,
   });
-  const yearly12 = getYearly12(horoscopeYearPillars.yearly[1], rules.algorithm);
+  const yearly12 = getYearly12(yearBranch, rules.algorithm);
   const adjectiveStars = getAdjectiveStars({
-    solarDate: date,
+    solarDate: effectiveDate,
     timeIndex: effectiveTimeIndex,
+    dayDivide: rules.dayDivide,
     leapMonthMode: rules.leapMonthMode,
     gender,
     algorithm: rules.algorithm,
     soulIndex: activeSoulIndex,
     bodyIndex: baseSoulAndBody.bodyIndex,
     natalYearBranch: yearBranch,
-    horoscopeYearStem: horoscopeYearPillars.yearly[0],
-    horoscopeYearBranch: horoscopeYearPillars.yearly[1],
+    horoscopeYearStem: yearStem,
+    horoscopeYearBranch: yearBranch,
     suiqian12: yearly12.suiqian12,
   });
 
@@ -255,7 +252,7 @@ export function buildZiweiAstrolabe(input: BuildZiweiAstrolabeInput): ZiweiAstro
     },
     time: CHINESE_TIME[rawTimeIndex],
     timeRange: TIME_RANGE[rawTimeIndex],
-    sign: getSolarSign(date),
+    sign: getSolarSign(effectiveDate),
     zodiac: ZODIAC_BY_BRANCH[yearBranch],
     earthlyBranchOfSoulPalace: activeSoulBranch,
     earthlyBranchOfBodyPalace: EARTHLY_BRANCHES[fixIndex(baseSoulAndBody.bodyIndex + 2)],
@@ -275,15 +272,19 @@ export function buildZiweiHoroscope(
   options?: BuildZiweiHoroscopeOptions,
 ): ZiweiHoroscope {
   const date = typeof targetSolarDate === 'string' ? parseSolarDate(targetSolarDate) : targetSolarDate;
-  const solarDateStr = formatSolarDate(date);
-  const timeIdx = Math.max(0, Math.min(12, Math.trunc(targetTimeIndex)));
+  const { effectiveDate, effectiveTimeIndex } = resolveZiweiEffectiveCalendar(
+    date,
+    targetTimeIndex,
+    astrolabe.rules.dayDivide,
+  );
+  const solarDateStr = formatSolarDate(effectiveDate);
   const birthLunar = astrolabe.rawDates.lunarDate;
-  const targetLunar = solarToLunarInfo(date);
+  const targetLunar = solarToLunarInfo(effectiveDate);
 
   if (astrolabe.gender === '中性') {
     throw new Error('中性无性别盘不计算大限、小限及个人运限。');
   }
-  const pillars = getStemBranchSet(date, timeIdx, {
+  const pillars = getStemBranchSet(effectiveDate, effectiveTimeIndex, {
     yearDivide: astrolabe.rules.horoscopeDivide,
     monthDivide: astrolabe.rules.horoscopeDivide,
     leapMonthMode: astrolabe.rules.leapMonthMode,
@@ -293,7 +294,7 @@ export function buildZiweiHoroscope(
   let nominalAge = targetLunar.lunarYear - birthLunar.lunarYear + 1;
   if (astrolabe.rules.ageDivide === 'birthday') {
     const birthday = options?.birthBirthdayMonthDay ?? parseSolarDate(astrolabe.solarDate);
-    if (date.month < birthday.month || (date.month === birthday.month && date.day < birthday.day)) {
+    if (effectiveDate.month < birthday.month || (effectiveDate.month === birthday.month && effectiveDate.day < birthday.day)) {
       nominalAge -= 1;
     }
   }
@@ -331,12 +332,15 @@ export function buildZiweiHoroscope(
   );
   const targetLeapAddition = resolveLeapMonthOffset(
     targetLunar,
-    timeIdx,
+    effectiveTimeIndex,
     astrolabe.rules.leapMonthMode,
   );
   const birthHourBranchIdx = EARTHLY_BRANCHES.indexOf(astrolabe.rawDates.chineseDate.hourly[1]);
+  const targetMonthNumber = astrolabe.rules.horoscopeDivide === 'exact'
+    ? earthlyBranchToPalaceIndex(pillars.monthly[1]) + 1
+    : targetLunar.lunarMonth + targetLeapAddition;
   const monthlyIndex = fixIndex(
-    yearlyIndex - (birthLunar.lunarMonth + birthLeapAddition) + birthHourBranchIdx + (targetLunar.lunarMonth + targetLeapAddition),
+    yearlyIndex - (birthLunar.lunarMonth + birthLeapAddition) + birthHourBranchIdx + targetMonthNumber,
   );
   const dailyIndex = fixIndex(monthlyIndex + targetLunar.lunarDay - 1);
   const hourlyIndex = fixIndex(dailyIndex + EARTHLY_BRANCHES.indexOf(pillars.hourly[1]));

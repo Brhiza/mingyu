@@ -213,9 +213,9 @@
   .bazi-stem-revealed {
     display: inline-grid;
     place-items: center;
-    width: 15px;
-    height: 15px;
-    margin-left: 2px;
+    width: 14px;
+    height: 14px;
+    margin-left: 0;
     border-radius: 4px;
     background: color-mix(in srgb, var(--accent-strong) 13%, transparent);
     color: var(--accent-strong);
@@ -784,11 +784,9 @@
 @layer components.responsive {
   @media (max-width: 1023px) {
     .bazi-person-meta-bar {
-      flex-wrap: nowrap;
-      overflow-x: auto;
+      flex-wrap: wrap;
+      overflow-x: visible;
       max-width: 100%;
-      scrollbar-width: none;
-      -webkit-overflow-scrolling: touch;
     }
 
     .bazi-person-meta-bar > * {
@@ -919,9 +917,9 @@
     .bazi-pillars-table.has-fortune-cols {
       grid-template-columns: 42px repeat(
           var(--bazi-display-column-count, var(--bazi-col-count, 7)),
-          minmax(62px, 1fr)
+          minmax(68px, 1fr)
         );
-      min-width: 480px;
+      min-width: calc(42px + var(--bazi-display-column-count, var(--bazi-col-count, 7)) * 70px);
     }
 
     .bazi-pillars-table.has-fortune-cols .bazi-pillars-cell.is-label {
@@ -991,7 +989,7 @@
     .bazi-stem-revealed {
       width: 12px;
       height: 12px;
-      margin-left: 1px;
+      margin-left: 0;
       font-size: 8.5px;
     }
 
@@ -1027,9 +1025,9 @@
     .bazi-pillars-table.has-fortune-cols {
       grid-template-columns: 38px repeat(
           var(--bazi-display-column-count, var(--bazi-col-count, 7)),
-          minmax(58px, 1fr)
+          minmax(64px, 1fr)
         );
-      min-width: 448px;
+      min-width: calc(38px + var(--bazi-display-column-count, var(--bazi-col-count, 7)) * 66px);
     }
 
     .bazi-pillars-cell {

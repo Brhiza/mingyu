@@ -5,7 +5,6 @@ import lenormandData from '../../../systems/lenormand-data.json';
 import { openPlacePickerModal } from '../../../v2-ui/birth-place-modal';
 import type { DivinationFormMethod } from '../../../v2-ui/chart-tabs';
 import { UiSegmentedControl } from '../shared/UiSegmentedControl';
-import { getBeijingNowParts } from '../culture/GanzhiCalendarPanel';
 import { DateField, Select, TimeField } from '../../../components/ui';
 
 export type DrawnCardItem = {
@@ -174,8 +173,14 @@ export function addDaysToDateStr(dateStr: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+function getBeijingTodayDateStr(): string {
+  const b = new Date(Date.now() + 8 * 3_600_000);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${String(b.getUTCFullYear()).padStart(4, '0')}-${p(b.getUTCMonth() + 1)}-${p(b.getUTCDate())}`;
+}
+
 export function toBeijingIso(dateStr: string, timeStr: string): string {
-  const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? dateStr : getBeijingNowParts().dateStr;
+  const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? dateStr : getBeijingTodayDateStr();
   const timeParts = timeStr.split(':');
   const hh = (timeParts[0] || '12').padStart(2, '0');
   const mm = (timeParts[1] || '00').padStart(2, '0');
@@ -194,6 +199,12 @@ export function getDefaultQuestionForMethod(method: DivinationFormMethod): strin
       return '这一年的五运六气气候节律与日常调养重点是什么？';
     case 'huangji-jingshi':
       return '这一阶段的元会运世值年卦象与大势主线如何理解？';
+    case 'sanshan-shengbei':
+      return '这件事目前的走势与关键在哪里？';
+    case 'runes':
+      return '这件事当下的核心线索与行动建议是什么？';
+    case 'horary':
+      return '这件事能否顺利推进，关键变量在哪里？';
     default:
       return '这件事接下来的走向如何，我当下该如何应对？';
   }

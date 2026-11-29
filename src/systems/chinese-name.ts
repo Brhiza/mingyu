@@ -18,7 +18,12 @@ function primaryReading(item: NameAnalysis['chars'][number]): string {
 }
 
 function stripTone(pinyin: string): string {
-  return pinyin.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return pinyin
+    .toLowerCase()
+    .replace(/[üǖǘǚǜ]/gu, 'v')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/v/g, 'ü');
 }
 
 function detectTone(pinyin: string): '平' | '仄' | '待考' {
@@ -80,18 +85,23 @@ export function analyzeChineseNameRelations(
   const renElement = analysis.grids.ren.wuxing;
   const zongElement = analysis.grids.zong.wuxing;
 
-  const stableUnfavorable = birthContext
-    ? birthContext.segments[0].unfavorable.filter((el) =>
-        birthContext.segments.every((seg) => seg.unfavorable.includes(el)),
+  const hasSegments = Boolean(birthContext && birthContext.segments.length > 0);
+  const stableUnfavorable = hasSegments
+    ? birthContext!.segments[0].unfavorable.filter((el) =>
+        birthContext!.segments.every((seg) => seg.unfavorable.includes(el)),
       )
     : [];
-  const usefulAvoid = birthContext
-    ? birthContext.segments[0].usefulGod.unfavorable.filter((el) =>
-        birthContext.segments.every((seg) => seg.usefulGod.unfavorable.includes(el)),
+  const usefulAvoid = hasSegments
+    ? birthContext!.segments[0].usefulGod.unfavorable.filter((el) =>
+        birthContext!.segments.every((seg) => seg.usefulGod.unfavorable.includes(el)),
       )
     : [];
-  const avoidElements = [...new Set([...stableUnfavorable, ...usefulAvoid])];
-  const favorableAll = [...new Set([...preference.stable, ...(birthContext?.stableUsefulGod ?? [])])];
+  const hasExplicitPref = preference.source.includes('手动');
+  const preferredOverride = new Set(hasExplicitPref ? preference.stable : []);
+  const avoidElements = [...new Set([...stableUnfavorable, ...usefulAvoid])].filter((el) => !preferredOverride.has(el));
+  const favorableAll = hasExplicitPref
+    ? [...new Set(preference.stable)]
+    : [...new Set([...preference.stable, ...(birthContext?.stableUsefulGod ?? [])])];
 
   const charFavorableHits = givenChars.filter((c) => c.wuxing && favorableAll.includes(c.wuxing)).map((c) => `${c.char}（${c.wuxing}）`);
   const charConditionalHits = givenChars
@@ -144,7 +154,7 @@ function render(data: Data, question: string, options: Input['prompt']) {
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     `【姓名资料与计算】\n${nameFacts(data.analysis)}`, `【音形义与三才喜忌制衡关系】\n${relations.text}`, `【出生与五行参考】\n五行方向来源：${data.preference.source}。\n${birthFacts(data.birthContext)}`,
     '【传统语境】\n《左传·桓公六年》记载命名五法；五格三才为后世姓名学数理取象，两者并非同一套规则。字库和资料来源仍需独立校勘。',
-    namingPromptSelection(options, 'name-analysis'), '【任务】\n根据实际姓名、字义、读音、字形、五格三才和已列出生资料回答问题。分开说明字义与姓名学取象，具体读音以本人及家族用法为准；不要把数理或条件模型写成现实必然结果，不要虚构未提供的出生资料。', `【问题】\n${question}`].filter(Boolean).join('\n\n');
+    namingPromptSelection(options, 'name-analysis'), '【任务】\n根据实际姓名、字义、读音、字形、五格三才和已列出生资料回答问题。分开说明字义与姓名学取象，具体读音以本人及家族用法为准；五格吉凶数理仅供民俗数理参考，严禁将“凶/大凶”数理断定为寿夭、疾病或必然灾祸，字义、音律与日常实用性优先，也不要虚构未提供的出生资料。', `【问题】\n${question}`].filter(Boolean).join('\n\n');
   return { text };
 }
 export async function chineseName(input: Input, loadShard?: CharacterShardLoader, loadIndex?: CharacterIndexLoader, staticDataset?: StaticDatasetLoader) {

@@ -3,7 +3,7 @@ import { ChevronLeft, Compass, MapPin, Play, Square } from 'lucide-react';
 import type { BirthPlaceModalController } from '../../v2-ui/birth-place-modal';
 import type { PersonalCase } from '../../v2-ui/cases-store';
 import { runRangeScanInBackground } from '../../workers/range-runner';
-import { Button, Card, DateField, Input, SegmentedTabs } from '../../components/ui';
+import { Button, Card, DateField, Input, SegmentedTabs, TimeField } from '../../components/ui';
 
 export interface BirthRangeScanPanelProps {
   birthPlaceModal: BirthPlaceModalController;
@@ -189,14 +189,28 @@ export function BirthRangeScanPanel({
             }}
           />
         </div>
-        <label className="grid gap-1.5 text-xs font-bold text-[var(--text-strong)]">
+        <div className="grid gap-1.5 text-xs font-bold text-[var(--text-strong)]">
           <span>起始时刻</span>
-          <Input value={startTime} onChange={(e) => setStartTime(e.target.value)} placeholder="14:00:00" />
-        </label>
-        <label className="grid gap-1.5 text-xs font-bold text-[var(--text-strong)]">
+          <TimeField
+            title="选择起始时刻"
+            ariaLabel="起始时刻"
+            value={startTime.slice(0, 5)}
+            onChange={(next) => {
+              if (next) setStartTime(`${next}:00`);
+            }}
+          />
+        </div>
+        <div className="grid gap-1.5 text-xs font-bold text-[var(--text-strong)]">
           <span>结束时刻</span>
-          <Input value={endTime} onChange={(e) => setEndTime(e.target.value)} placeholder="14:05:00" />
-        </label>
+          <TimeField
+            title="选择结束时刻"
+            ariaLabel="结束时刻"
+            value={endTime.slice(0, 5)}
+            onChange={(next) => {
+              if (next) setEndTime(`${next}:00`);
+            }}
+          />
+        </div>
       </div>
 
       <div className="grid gap-1.5 text-xs font-bold text-[var(--text-strong)]">

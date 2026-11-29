@@ -41,42 +41,54 @@
 
   .board-title {
     margin: 0;
-    font-family: var(--font-serif);
-    font-size: 1.08rem;
-    font-weight: 700;
+    font-family: var(--font-sans);
+    font-size: var(--text-heading, 1.125rem);
+    font-weight: 800;
+    letter-spacing: -0.02em;
     color: var(--text-strong);
   }
 
   .board-subtitle {
-    font-size: 0.82rem;
+    font-size: 0.8125rem;
     color: var(--text-muted);
-    font-family: var(--font-mono);
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
   }
 
   .board-chips {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 4px 8px;
   }
 
   .board-chip {
     display: inline-flex;
     align-items: center;
-    padding: 2px 9px;
-    border-radius: var(--radius-pill);
-    font-size: 0.76rem;
+    padding: 0;
+    border-radius: 0;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.45;
     color: var(--text-secondary);
-    background: var(--surface-soft);
-    border: 1px solid var(--border-soft);
+    background: transparent;
+    border: 0;
     white-space: nowrap;
     flex-shrink: 0;
   }
 
+  .board-head .board-chips .board-chip:not(:last-child)::after {
+    content: '·';
+    margin-left: 8px;
+    color: var(--text-soft);
+    font-weight: 400;
+  }
+
   .board-chip.is-accent {
     color: var(--accent-strong);
-    background: var(--accent-soft);
-    border-color: var(--border-contrast);
+    background: transparent;
+    border: 0;
+    font-weight: 700;
   }
 
   .board-hint {
@@ -243,23 +255,57 @@
 
   .wb-title {
     margin: 0;
-    font-family: var(--font-serif);
-    font-size: 1.06rem;
-    font-weight: 700;
+    font-family: var(--font-sans);
+    font-size: var(--text-heading, 1.125rem);
+    font-weight: 800;
+    letter-spacing: -0.02em;
     color: var(--text-strong);
   }
 
   .wb-subtitle {
     margin: 0;
-    font-size: 0.82rem;
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
     color: var(--text-muted);
   }
 
   .wb-badges {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 4px 8px;
     align-items: center;
+  }
+
+  .wb-header .wb-badges .wb-badge {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.45;
+  }
+
+  .wb-header .wb-badges .wb-badge:not(:last-child)::after {
+    content: '·';
+    margin-left: 8px;
+    color: var(--text-soft);
+    font-weight: 400;
+  }
+
+  .wb-header .wb-badges .wb-badge-accent {
+    color: var(--accent-strong);
+    font-weight: 700;
+  }
+
+  .wb-header .wb-badges .wb-badge-good {
+    color: var(--success-text);
+    font-weight: 700;
+  }
+
+  .wb-header .wb-badges .wb-badge-warn {
+    color: var(--danger-text);
+    font-weight: 700;
   }
 
   .wb-badge {
@@ -303,15 +349,23 @@
     margin: 0;
   }
 
-  .wb-meta-grid:not(.is-single) > .wb-meta-item:last-child:nth-child(3n + 1),
-  .wb-meta-grid:has(> .wb-meta-item.is-wide) > .wb-meta-item:first-child:not(.is-wide):has(+ .wb-meta-item.is-wide),
-  .wb-meta-grid:has(> .wb-meta-item.is-wide) > .wb-meta-item.is-wide + .wb-meta-item:not(.is-wide):has(+ .wb-meta-item.is-wide),
-  .wb-meta-grid:has(> .wb-meta-item.is-wide) > .wb-meta-item.is-wide + .wb-meta-item:not(.is-wide):last-child {
-    grid-column: 1 / -1;
-  }
-
   .wb-meta-grid.is-single {
     grid-template-columns: 1fr;
+  }
+
+  .wb-meta-grid.is-quad {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .wb-meta-grid.is-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .wb-meta-grid:not(.is-single):not(.is-quad):not(.is-pair) > .wb-meta-item:last-child:nth-child(3n + 1),
+  .wb-meta-grid:not(.is-single):has(> .wb-meta-item.is-wide) > .wb-meta-item:first-child:not(.is-wide):has(+ .wb-meta-item.is-wide),
+  .wb-meta-grid:not(.is-single):has(> .wb-meta-item.is-wide) > .wb-meta-item.is-wide + .wb-meta-item:not(.is-wide):has(+ .wb-meta-item.is-wide),
+  .wb-meta-grid:not(.is-single):has(> .wb-meta-item.is-wide) > .wb-meta-item.is-wide + .wb-meta-item:not(.is-wide):last-child {
+    grid-column: 1 / -1;
   }
 
   .wb-meta-item.is-wide {
@@ -319,10 +373,10 @@
   }
 
   .wb-meta-item {
-    background: var(--surface-soft);
-    border: 1px solid var(--border-soft);
-    border-radius: var(--radius-control);
-    padding: 8px 10px;
+    background: color-mix(in srgb, var(--surface-soft) 72%, transparent);
+    border: 0;
+    border-radius: 10px;
+    padding: 9px 12px;
     min-width: 0;
   }
 
@@ -335,6 +389,7 @@
   .wb-meta-value {
     margin: 0;
     font-size: 0.86rem;
+    font-variant-numeric: tabular-nums;
     color: var(--text-primary);
     word-break: keep-all;
     overflow-wrap: break-word;
@@ -375,7 +430,14 @@
   .wb-chip-wrap {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 4px 5px;
+  }
+
+  @media (max-width: 679px) {
+    .wb-chip-wrap .wb-badge {
+      padding: 1px 6px;
+      font-size: 0.7rem;
+    }
   }
 
   .wb-note-box {
@@ -900,13 +962,12 @@
     }
 
     .board-head > .board-chips {
-      flex-wrap: nowrap;
-      overflow-x: auto;
+      flex-wrap: wrap;
+      row-gap: 4px;
+      overflow-x: visible;
       width: 100%;
       min-width: 0;
       max-width: 100%;
-      scrollbar-width: none;
-      -webkit-overflow-scrolling: touch;
     }
 
     .wb-header {
@@ -918,24 +979,24 @@
     }
 
     .wb-badges {
-      flex-wrap: nowrap;
-      overflow-x: auto;
+      flex-wrap: wrap;
+      row-gap: 4px;
+      overflow-x: visible;
       width: 100%;
       min-width: 0;
       max-width: 100%;
-      scrollbar-width: none;
-      -webkit-overflow-scrolling: touch;
     }
 
     .wb-badges > .wb-badge {
       white-space: nowrap;
     }
 
-    .wb-meta-grid {
+    .wb-meta-grid,
+    .wb-meta-grid.is-quad {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    .wb-meta-grid:not(.is-single) > .wb-meta-item:last-child:nth-child(3n + 1) {
+    .wb-meta-grid:not(.is-single):not(.is-quad):not(.is-pair) > .wb-meta-item:last-child:nth-child(3n + 1) {
       grid-column: auto;
     }
 
@@ -1139,7 +1200,8 @@
   }
 
   @media (max-width: 679px) {
-    .wb-meta-grid {
+    .wb-meta-grid,
+    .wb-meta-grid.is-quad {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       align-items: start;
       gap: 5px;

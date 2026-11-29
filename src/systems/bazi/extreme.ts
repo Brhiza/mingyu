@@ -9,7 +9,10 @@ type Pillars = Record<PillarName, BaziPillar>;
 const positions: PillarName[] = ['year', 'month', 'day', 'hour'];
 const names: Record<PillarName, string> = { year: '年柱', month: '月柱', day: '日柱', hour: '时柱' };
 const sameParty = (god: string) => ['比肩', '劫财', '正印', '偏印'].includes(god);
+const isCompanion = (god: string) => ['比肩', '劫财'].includes(god);
 const isSeal = (god: string) => ['正印', '偏印'].includes(god);
+const isOutput = (god: string) => ['食神', '伤官'].includes(god);
+const isOfficer = (god: string) => ['正官', '七杀'].includes(god);
 const category = (god: string) => ['正财', '偏财'].includes(god) ? '财' : ['正官', '七杀'].includes(god) ? '官杀' : ['食神', '伤官'].includes(god) ? '食伤' : null;
 
 /** 仅在极强或极弱条件下检查专旺或通用从格；身弱唯一微弱印根遭日支直冲受破时标出假从候选提示。 */
@@ -43,11 +46,34 @@ export function buildExtremePattern(pillars: Pillars, strength: ReturnType<typeo
   const sameFormations = established.filter((item) => item.effect === '助身' || item.effect === '生身');
   const oppositeFormations = established.filter((item) => item.effect !== '助身' && item.effect !== '生身');
   const strong = strength.status === '极强';
-  const opposingDirect = strong ? oppositeDirect : sameDirect, opposingResidual = strong ? oppositeResidual : sameResidual;
+  // 专旺格重顺泄，食伤吐秀不破专旺；官杀犯旺直接破格，且必须有比劫地支本气或助身成势支局（仅印旺无木/火等不作专旺）
+  const opposingDirect = strong
+    ? oppositeDirect.filter((item) => !isOutput(item.tenGod))
+    : sameDirect;
+  const opposingResidual = strong
+    ? oppositeResidual.filter((item) => !isOutput(item.tenGod))
+    : sameResidual;
   const favorableFormations = strong ? sameFormations : oppositeFormations;
   const residualPositions = [...new Set(opposingResidual.map((item) => item.position))];
-  const forceSatisfied = (opposingDirect.length === 0 || (favorableFormations.length > 0 && opposingDirect.length <= 1)) && (residualPositions.length <= 1 || favorableFormations.length > 0);
-  const pure = opposingDirect.length === 0 && opposingResidual.length === 0;
+  const hasCompanionSupport =
+    sameDirect.some((item) => item.source === '本气' && isCompanion(item.tenGod))
+    || sameFormations.some((item) => item.effect === '助身');
+  const hasOfficerBreak = strong && opposingDirect.some((item) => isOfficer(item.tenGod));
+  const hasStrongFollowRoot =
+    !strong
+    && opposingDirect.some(
+      (item) => item.source === '天干' || (item.position === 'day' && item.source === '本气'),
+    );
+  const baseForceSatisfied =
+    (opposingDirect.length === 0 || (favorableFormations.length > 0 && opposingDirect.length <= 1))
+    && (residualPositions.length <= 1 || favorableFormations.length > 0);
+  const forceSatisfied = strong
+    ? baseForceSatisfied && hasCompanionSupport && !hasOfficerBreak
+    : baseForceSatisfied && !hasStrongFollowRoot;
+  const pure =
+    opposingDirect.length === 0
+    && opposingResidual.length === 0
+    && (strong ? hasCompanionSupport : true);
   const commanderSatisfied = strong ? sameParty(commanderGod) : !sameParty(commanderGod);
   const competingStructure = Boolean(conger?.route) || (strong && Boolean(quzhi));
   const eligible = ['极强', '极弱'].includes(strength.status) && commanderSatisfied && !competingStructure && (pure || forceSatisfied);

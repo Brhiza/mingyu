@@ -7,7 +7,12 @@ import { EARTHLY_BRANCHES, getBranchIndex, isChong, isHe, isKe, isSheng, isXing 
 import { sameJsonValue } from '../json-value';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt-selection';
 import { evaluateJinkoujueSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
-import { formatClassicExcerpts, selectJinkoujueClassics } from './classics';
+import {
+  formatClassicExcerpts,
+  formatReferenceClassics,
+  selectJinkoujueClassics,
+  type ReferenceClassicEntry,
+} from './classics';
 import reference from './jinkoujue-reference.json';
 import { assertRangePillars, parseDivinationRange, partitionDivinationRange } from './divination-range';
 import { buildLiurenLifeYearSection, buildMethodSituationDigest } from './situation-digest';
@@ -216,11 +221,34 @@ function buildPrompt(data: Result, question: string, options: Input['prompt'], n
   const evidence = data.evidenceAnalysis;
   const selection = resolvePromptSelection('jinkoujue', options);
   const schoolText = formatSchoolGuidance(options?.schools, reference.schools);
-  const classics = options?.includeClassics ? reference.classics.map((item) => `《${item.book}》·${item.chapter}：${item.summary}\n适用条件：${item.application}`).join('\n') : '';
+  const classics = options?.includeClassics
+    ? formatReferenceClassics(
+        reference.classics as readonly ReferenceClassicEntry[],
+        (entry) => {
+          if (entry.id === 'jinkoujue-four-positions-and-five-movements') {
+            const matched = Boolean(
+              data.positions?.diFen?.branch
+                && data.positions?.jiangShen?.branch
+                && data.positions?.guiShen?.god
+                && data.positions?.renYuan?.stem
+                && data.yinYangUse?.usePosition,
+            );
+            const activeMoves = data.movements.map((m) => m.name).join('、') || '未见五动三动';
+            return {
+              matched,
+              matchedCondition: `四位排布完整（地分${data.positions.diFen.branch}、将神${data.positions.jiangShen.branch}、贵神${data.positions.guiShen.god}、人元${data.positions.renYuan.stem}），发用${data.yinYangUse.usePosition}，五动三动：${activeMoves}`,
+            };
+          }
+          return false;
+        },
+        '经典依据',
+      )
+    : '';
   const classicExcerpts = options?.includeClassics
     ? formatClassicExcerpts(
         selectJinkoujueClassics({ movements: data.movements.map((item) => item.name) }),
         '典籍片段',
+        { showEmptyNote: true },
       )
     : '';
   const lifeYearSection = buildLiurenLifeYearSection(
@@ -251,7 +279,7 @@ function buildPrompt(data: Result, question: string, options: Input['prompt'], n
     selection ? `【解读选择】\n${selection.section}` : '',
     formatSchoolAlgorithmSection(evaluateJinkoujueSchoolAlgorithms(data, options?.schools)),
     schoolText,
-    classics ? `【经典依据】\n${classics}` : '',
+    classics,
     classicExcerpts,
     `【任务】\n围绕问题复核四位、阴阳发用和五动三动，结合生克、月令与空亡说明支持、反证及成立条件。${selection ? `\n${selection.task}` : ''}\n盘面关系与动名是传统取象，不单凭一项推断必然结果或唯一日期。`,
     `【问题】\n${question}`,

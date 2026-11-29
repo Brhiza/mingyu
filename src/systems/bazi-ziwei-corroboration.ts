@@ -44,6 +44,13 @@ export interface ZiweiStarEvidence {
   };
 }
 
+export type CorroborationRelation =
+  | 'corroborate'
+  | 'complement'
+  | 'conflict'
+  | 'incomparable'
+  | 'none';
+
 export interface ShaYaoCorroborationResult {
   hasBaziYangRen: boolean;
   baziDayMasterStrength: string;
@@ -52,6 +59,7 @@ export interface ShaYaoCorroborationResult {
   ziweiShaEvidence: ZiweiStarEvidence[];
   effectConditions: CorroborationCondition[];
   isHarmonized: boolean;
+  relation: CorroborationRelation;
   judgment: string;
   ziweiCheckStatus: 'checked' | 'origin-missing';
 }
@@ -63,6 +71,7 @@ export interface GuiRenCorroborationResult {
   ziweiGuiEvidence: ZiweiStarEvidence[];
   effectConditions: CorroborationCondition[];
   isDoubleBlessed: boolean;
+  relation: CorroborationRelation;
   judgment: string;
   ziweiCheckStatus: 'checked' | 'origin-missing';
 }
@@ -77,7 +86,9 @@ export interface CrossSystemSignalPair {
 export interface CrossSystemBalanceResult {
   dataStatus: '双盘格局资料完整' | '部分格局资料缺项';
   resonances: CrossSystemSignalPair[];
+  complements: CrossSystemSignalPair[];
   tensions: CrossSystemSignalPair[];
+  incomparable: string[];
 }
 
 export interface BaziZiweiCorroborationResult {
@@ -166,8 +177,8 @@ const STANDARD_PALACE_NAMES = new Set([
   '父母',
 ]);
 
-const SHA_KEY_PALACES = new Set(['命宫', '身宫', '官禄', '迁移']);
-const GUI_KEY_PALACES = new Set(['命宫', '身宫', '官禄', '财帛', '迁移']);
+const SHA_KEY_PALACES = new Set(['命', '身', '官禄', '迁移']);
+const GUI_KEY_PALACES = new Set(['命', '身', '官禄', '财帛', '迁移']);
 const SHA_STAR_SET = new Set(['擎羊', '陀罗', '火星', '铃星']);
 const GUI_STAR_SET = new Set(['左辅', '右弼', '天魁', '天钺']);
 const AUXILIARY_STARS_WITHOUT_DEFAULT_BRIGHTNESS = new Set(['左辅', '右弼', '天魁', '天钺']);
@@ -190,7 +201,7 @@ function stripPalaceSuffix(name: string): string {
 }
 
 function matchesKeyPalace(name: string, keys: Set<string>): boolean {
-  return keys.has(name) || keys.has(stripPalaceSuffix(name));
+  return keys.has(name) || keys.has(stripPalaceSuffix(name)) || keys.has(normalizeOriginPalaceName(name));
 }
 
 function normalizeOriginPalaceName(name: string): string {
@@ -245,28 +256,55 @@ function palaceRole(palace: ZiweiCorroborationPalace): ZiweiStarEvidence['palace
   return '关键宫';
 }
 
+function collectActiveMutagensByStarAndPalace(
+  reference?: ZiweiCorroborationInput['reference'],
+): Map<string, string[]> {
+  const map = new Map<string, string[]>();
+  const layers = reference?.layers;
+  if (!layers) return map;
+  for (const [scopeKey, layer] of Object.entries(layers)) {
+    if (!layer?.mutagenPlacements) continue;
+    const scopeLabel = SCOPE_LABELS[scopeKey as keyof typeof SCOPE_LABELS] ?? layer.name;
+    for (const item of layer.mutagenPlacements) {
+      const k = `${item.targetIndex}:${item.star}`;
+      const list = map.get(k) ?? [];
+      list.push(`${scopeLabel}化${item.mutagen}`);
+      map.set(k, list);
+    }
+  }
+  return map;
+}
+
 function buildZiweiStarEvidence(
   palaces: readonly ZiweiCorroborationPalace[] | undefined,
   keyPalaces: Set<string>,
   starNames: Set<string>,
+  reference?: ZiweiCorroborationInput['reference'],
 ): ZiweiStarEvidence[] {
+  const scopeMutagens = collectActiveMutagensByStarAndPalace(reference);
   return (palaces ?? [])
     .filter((palace) => palace.isBodyPalace || matchesKeyPalace(palace.name, keyPalaces))
     .flatMap((palace) =>
       [...palace.majorStars, ...palace.minorStars, ...palace.adjectiveStars]
-        .filter((star) => starNames.has(star.name))
-        .map((star) => ({
-          name: star.name,
-          palaceIndex: palace.index,
-          palaceName: palace.name,
-          palaceRole: palaceRole(palace),
-          kind: star.type || '未记录',
-          ...(star.scope ? { scope: star.scope } : {}),
-          state: {
-            ...(star.brightness ? { brightness: star.brightness } : {}),
-            ...(star.mutagen ? { birthMutagen: star.mutagen } : {}),
-          },
-        })),
+        .filter((star) => starNames.has(star.name) && (!star.scope || star.scope === 'origin'))
+        .map((star) => {
+          const hits = scopeMutagens.get(`${palace.index}:${star.name}`) ?? [];
+          const hasScopeJi = hits.some((h) => h.endsWith('化忌'));
+          const activeMutagen = hasScopeJi ? '忌' : hits[0]?.slice(-1);
+          return {
+            name: star.name,
+            palaceIndex: palace.index,
+            palaceName: palace.name,
+            palaceRole: palaceRole(palace),
+            kind: star.type || '未记录',
+            ...(star.scope ? { scope: star.scope } : {}),
+            state: {
+              ...(star.brightness ? { brightness: star.brightness } : {}),
+              ...(star.mutagen ? { birthMutagen: star.mutagen } : {}),
+              ...(activeMutagen ? { activeScopeMutagen: activeMutagen } : {}),
+            },
+          };
+        }),
     );
 }
 
@@ -295,6 +333,13 @@ function formatZiweiEvidence(evidence: ZiweiStarEvidence[]): string {
     : '关键宫未记录目标星曜';
 }
 
+function isConstrainedZiweiStar(star: ZiweiStarEvidence): boolean {
+  return (
+    star.state.brightness === '陷' ||
+    [star.state.birthMutagen, star.state.horoscopeMutagen, star.state.activeScopeMutagen].includes('忌')
+  );
+}
+
 function buildStarStateCondition(
   key: string,
   evidence: ZiweiStarEvidence[],
@@ -311,11 +356,7 @@ function buildStarStateCondition(
   if (!evidence.length) {
     return { key, status: '不满足', detail: `未在关键宫记录${label}。` };
   }
-  const constrained = evidence.filter(
-    (star) =>
-      star.state.brightness === '陷' ||
-      [star.state.birthMutagen, star.state.horoscopeMutagen, star.state.activeScopeMutagen].includes('忌'),
-  );
+  const constrained = evidence.filter(isConstrainedZiweiStar);
   const stateful = evidence.filter(
     (star) => Boolean(star.state.brightness) || AUXILIARY_STARS_WITHOUT_DEFAULT_BRIGHTNESS.has(star.name),
   );
@@ -374,6 +415,8 @@ function buildTimingCondition(
   const allPalacesLocated = layerEntries.every(
     ([, layer]) => typeof layer.index === 'number' && originIndexes.has(layer.index),
   );
+  let hasPositiveHit = false;
+  let hasOnlyJiHit = false;
   const hits = layerEntries.flatMap(([scopeKey, layer]) => {
     const scopeLabel = SCOPE_LABELS[scopeKey] ?? layer.name;
     const palaceStars = evidence.filter(
@@ -387,6 +430,12 @@ function buildTimingCondition(
         Number.isInteger(item.targetIndex) &&
         evidence.some((star) => star.name === item.star && star.palaceIndex === item.targetIndex),
     );
+    if (palaceStars.length > 0 || mutagens.some((item) => item.mutagen !== '忌')) {
+      hasPositiveHit = true;
+    }
+    if (mutagens.some((item) => item.mutagen === '忌')) {
+      hasOnlyJiHit = true;
+    }
     return [
       ...palaceStars.map(
         (star) => `${scopeLabel}（${dateLabel}）定位${star.palaceName}，本命${star.name}同宫`,
@@ -397,13 +446,16 @@ function buildTimingCondition(
       ),
     ];
   });
+  const negativeOnlyJi = hits.length > 0 && !hasPositiveHit && hasOnlyJiHit;
 
   return {
     key: 'timing.period',
-    status: hits.length ? '满足' : allPalacesLocated ? '不满足' : '资料不足',
-    detail: hits.length
-      ? `紫微运限定位：${hits.join('；')}。${allPalacesLocated ? '' : '部分运限落宫未在当前层级展开，已先就定位宫位与四化星曜落点裁定。'}这些是紫微单盘引动事实，双盘同一时间窗口并参八字岁运。`
-      : allPalacesLocated
+    status: negativeOnlyJi ? '不满足' : hits.length ? '满足' : allPalacesLocated ? '不满足' : '资料不足',
+    detail: negativeOnlyJi
+      ? `紫微运限仅见化忌引动：${hits.join('；')}，未构成正面吉化同宫增力（属负向化忌制约）。`
+      : hits.length
+        ? `紫微运限定位：${hits.join('；')}。${allPalacesLocated ? '' : '部分运限落宫未在当前层级展开，已先就定位宫位与四化星曜落点裁定。'}这些是紫微单盘引动事实，双盘同一时间窗口并参八字岁运。`
+        : allPalacesLocated
         ? `已核对${layerEntries.map(([scopeKey, layer]) => `${SCOPE_LABELS[scopeKey] ?? layer.name}（${dateLabel}）`).join('、')}，目标星未命中所列运限宫位或四化。`
         : '已列紫微运限日期，但部分落宫未定位，无法完整核对本命目标星曜的运限引动。',
   };
@@ -425,7 +477,7 @@ function collectSharedContext(
   const palaces = ziwei.natal?.palaces;
   const completeOrigin = hasCompleteZiweiOrigin(ziwei);
   const originIssue = palaces ? '紫微原盘十二宫资料不完整' : '紫微原盘资料缺失';
-  const ziweiEvidence = buildZiweiStarEvidence(palaces, keyPalaces, starSet);
+  const ziweiEvidence = buildZiweiStarEvidence(palaces, keyPalaces, starSet, ziwei.reference);
   const ziweiStars = ziweiEvidence.map((star) => `${star.name}(${star.palaceName})`);
   return {
     baziShenShaAvailable,
@@ -448,8 +500,14 @@ export function evaluateShaYaoCorroboration(
   const ctx = collectSharedContext(bazi, ziwei, '羊刃', SHA_KEY_PALACES, SHA_STAR_SET);
   const strengthStatus = bazi.strength?.status || '未知';
   const isWang = isStrongDayMasterStatus(strengthStatus);
+  const constrainedSha = ctx.ziweiEvidence.filter(isConstrainedZiweiStar);
+  const hasShaConstraint = constrainedSha.length > 0;
   const isHarmonized =
-    ctx.completeOrigin && ctx.hasBaziHit && isWang && ctx.ziweiEvidence.length > 0;
+    ctx.completeOrigin
+    && ctx.hasBaziHit
+    && isWang
+    && ctx.ziweiEvidence.length > 0
+    && !hasShaConstraint;
 
   const effectConditions: CorroborationCondition[] = [
     {
@@ -480,31 +538,45 @@ export function evaluateShaYaoCorroboration(
     buildTimingCondition(ziwei, ctx.ziweiEvidence, ctx.completeOrigin),
   ];
 
+  let relation: CorroborationRelation;
   let judgment: string;
   if (!ctx.baziShenShaAvailable) {
+    relation = 'incomparable';
     judgment = !ctx.completeOrigin
-      ? `${ctx.originIssue}，煞曜同参未核验；${ctx.baziShenShaIssue}，无法核验羊刃位置`
+      ? `${ctx.originIssue}，煞曜同参因输入不足无法比较；${ctx.baziShenShaIssue}，无法核验羊刃位置`
       : ctx.ziweiEvidence.length > 0
-        ? `紫微${formatZiweiEvidence(ctx.ziweiEvidence)}；${ctx.baziShenShaIssue}，无法核验羊刃位置，仅保留紫微宫位与星曜线索`
+        ? `紫微${formatZiweiEvidence(ctx.ziweiEvidence)}；${ctx.baziShenShaIssue}，无法核验羊刃位置，因输入不足无法比较，仅保留紫微宫位与星曜线索`
         : `${ctx.baziShenShaIssue}，无法核验羊刃位置；紫微关键宫也未记录目标煞曜`;
   } else if (!ctx.completeOrigin) {
+    relation = 'incomparable';
     judgment = ctx.hasBaziHit
-      ? `${ctx.originIssue}，煞曜同参未核验；八字羊刃命中${formatBaziEvidence(ctx.baziPositions)}，仅保留单盘位置事实`
-      : `${ctx.originIssue}，煞曜同参未核验；八字四柱也未命中羊刃位置`;
+      ? `${ctx.originIssue}，煞曜同参因输入不足无法比较；八字羊刃命中${formatBaziEvidence(ctx.baziPositions)}，仅保留单盘位置事实`
+      : `${ctx.originIssue}，煞曜同参因输入不足无法比较；八字四柱也未命中羊刃位置`;
   } else if (ctx.hasBaziHit && ctx.ziweiEvidence.length > 0) {
     if (isHarmonized) {
-      judgment = `八字羊刃见于${formatBaziEvidence(ctx.baziPositions)}且日主状态为${strengthStatus}；紫微${formatZiweiEvidence(ctx.ziweiEvidence)}，权柄相济作为待合参的结构主题。${effectConditions
+      relation = 'corroborate';
+      judgment = `［相互印证］八字羊刃见于${formatBaziEvidence(ctx.baziPositions)}且日主状态为${strengthStatus}；紫微${formatZiweiEvidence(ctx.ziweiEvidence)}（未见落陷或化忌），权柄相济作为待合参的结构主题。${effectConditions
         .slice(-2)
         .map((condition) => condition.detail)
         .join('；')}`;
+    } else if (hasShaConstraint && isWang) {
+      relation = 'conflict';
+      judgment = `［冲突/制约］八字羊刃见于${formatBaziEvidence(ctx.baziPositions)}且日主${strengthStatus}，但紫微${formatZiweiEvidence(constrainedSha)}存在落陷或化忌制约，两盘存在刚烈发力与煞曜受制的冲突，不能认定为权柄相济或同向共振`;
+    } else if (hasShaConstraint) {
+      relation = 'conflict';
+      judgment = `［冲突/制约］八字羊刃见于${formatBaziEvidence(ctx.baziPositions)}且日主状态${strengthStatus}未达身强，同时紫微${formatZiweiEvidence(constrainedSha)}存在落陷或化忌制约，双盘均显承压冲突，不能认定为权柄相济`;
     } else {
-      judgment = `八字羊刃见于${formatBaziEvidence(ctx.baziPositions)}，紫微${formatZiweiEvidence(ctx.ziweiEvidence)}；两盘形成煞曜同参线索，但日主状态${strengthStatus}未满足身强条件，不能直接认定权柄相济`;
+      relation = 'conflict';
+      judgment = `［冲突/制约］八字羊刃见于${formatBaziEvidence(ctx.baziPositions)}，紫微${formatZiweiEvidence(ctx.ziweiEvidence)}；两盘虽同见煞曜线索，但日主状态${strengthStatus}未满足身强条件，存在承压冲突，不能直接认定权柄相济`;
     }
   } else if (ctx.hasBaziHit) {
-    judgment = `八字羊刃见于${formatBaziEvidence(ctx.baziPositions)}；紫微关键宫未记录目标煞曜，仅保留八字位置事实，不据此推定性情或吉凶`;
+    relation = 'complement';
+    judgment = `［互补/单盘线索］八字羊刃见于${formatBaziEvidence(ctx.baziPositions)}；紫微关键宫未记录目标煞曜，仅保留八字单盘位置事实，不据此推定跨盘一致或吉凶`;
   } else if (ctx.ziweiEvidence.length > 0) {
-    judgment = `紫微${formatZiweiEvidence(ctx.ziweiEvidence)}；八字四柱未命中羊刃，仅保留紫微宫位与星曜线索，不据此推定暗劲或事件`;
+    relation = 'complement';
+    judgment = `［互补/单盘线索］紫微${formatZiweiEvidence(ctx.ziweiEvidence)}；八字四柱未命中羊刃，仅保留紫微单盘宫位与星曜线索，不据此推定跨盘一致或事件`;
   } else {
+    relation = 'none';
     judgment =
       '本次资料未命中八字羊刃或紫微关键宫煞曜；未命中只表示当前资料没有该项线索，不用于推出性情或吉凶';
   }
@@ -517,6 +589,7 @@ export function evaluateShaYaoCorroboration(
     ziweiShaEvidence: ctx.ziweiEvidence,
     effectConditions,
     isHarmonized,
+    relation,
     judgment,
     ziweiCheckStatus: ctx.completeOrigin ? 'checked' : 'origin-missing',
   };
@@ -528,7 +601,10 @@ export function evaluateGuiRenCorroboration(
   ziwei: ZiweiCorroborationInput,
 ): GuiRenCorroborationResult {
   const ctx = collectSharedContext(bazi, ziwei, '天乙贵人', GUI_KEY_PALACES, GUI_STAR_SET);
-  const isDoubleBlessed = ctx.completeOrigin && ctx.hasBaziHit && ctx.ziweiEvidence.length > 0;
+  const constrainedGui = ctx.ziweiEvidence.filter(isConstrainedZiweiStar);
+  const hasGuiConstraint = constrainedGui.length > 0;
+  const isDoubleBlessed =
+    ctx.completeOrigin && ctx.hasBaziHit && ctx.ziweiEvidence.length > 0 && !hasGuiConstraint;
 
   const effectConditions: CorroborationCondition[] = [
     {
@@ -554,27 +630,37 @@ export function evaluateGuiRenCorroboration(
     buildTimingCondition(ziwei, ctx.ziweiEvidence, ctx.completeOrigin),
   ];
 
+  let relation: CorroborationRelation;
   let judgment: string;
   if (!ctx.baziShenShaAvailable) {
+    relation = 'incomparable';
     judgment = !ctx.completeOrigin
-      ? `${ctx.originIssue}，贵人吉曜同参未核验；${ctx.baziShenShaIssue}，无法核验天乙位置`
+      ? `${ctx.originIssue}，贵人吉曜同参因输入不足无法比较；${ctx.baziShenShaIssue}，无法核验天乙位置`
       : ctx.ziweiEvidence.length > 0
-        ? `紫微${formatZiweiEvidence(ctx.ziweiEvidence)}；${ctx.baziShenShaIssue}，无法核验天乙位置，仅保留紫微宫位与星曜线索`
+        ? `紫微${formatZiweiEvidence(ctx.ziweiEvidence)}；${ctx.baziShenShaIssue}，无法核验天乙位置，因输入不足无法比较，仅保留紫微宫位与星曜线索`
         : `${ctx.baziShenShaIssue}，无法核验天乙位置；紫微关键宫也未记录目标贵人星`;
   } else if (!ctx.completeOrigin) {
+    relation = 'incomparable';
     judgment = ctx.hasBaziHit
-      ? `${ctx.originIssue}，贵人吉曜同参未核验；八字天乙位于${formatBaziEvidence(ctx.baziPositions)}，仅保留单盘位置线索`
-      : `${ctx.originIssue}，贵人吉曜同参未核验；八字四柱也未记录天乙位置`;
+      ? `${ctx.originIssue}，贵人吉曜同参因输入不足无法比较；八字天乙位于${formatBaziEvidence(ctx.baziPositions)}，仅保留单盘位置线索`
+      : `${ctx.originIssue}，贵人吉曜同参因输入不足无法比较；八字四柱也未记录天乙位置`;
   } else if (isDoubleBlessed) {
-    judgment = `八字天乙位于${formatBaziEvidence(ctx.baziPositions)}；紫微${formatZiweiEvidence(ctx.ziweiEvidence)}，形成双盘贵人结构线索。${effectConditions
+    relation = 'corroborate';
+    judgment = `［相互印证］八字天乙位于${formatBaziEvidence(ctx.baziPositions)}；紫微${formatZiweiEvidence(ctx.ziweiEvidence)}（未见落陷或化忌），形成双盘贵人结构线索。${effectConditions
       .slice(-2)
       .map((condition) => condition.detail)
       .join('；')}`;
+  } else if (ctx.hasBaziHit && ctx.ziweiEvidence.length > 0 && hasGuiConstraint) {
+    relation = 'conflict';
+    judgment = `［冲突/制约］八字天乙位于${formatBaziEvidence(ctx.baziPositions)}，但紫微${formatZiweiEvidence(constrainedGui)}存在落陷或化忌制约，助力条件存在冲突折损，不得直接认定为双盘贵人同向增力`;
   } else if (ctx.hasBaziHit) {
-    judgment = `八字天乙位于${formatBaziEvidence(ctx.baziPositions)}；紫微关键宫未记录目标贵人星，仅保留八字单盘位置线索，作用范围与应期未定`;
+    relation = 'complement';
+    judgment = `［互补/单盘线索］八字天乙位于${formatBaziEvidence(ctx.baziPositions)}；紫微关键宫未记录目标贵人星，仅保留八字单盘位置线索，作用范围与应期未定`;
   } else if (ctx.ziweiEvidence.length > 0) {
-    judgment = `紫微${formatZiweiEvidence(ctx.ziweiEvidence)}；八字四柱未记录天乙，仅保留紫微宫位与星曜线索，作用范围与应期未定`;
+    relation = 'complement';
+    judgment = `［互补/单盘线索］紫微${formatZiweiEvidence(ctx.ziweiEvidence)}；八字四柱未记录天乙，仅保留紫微单盘宫位与星曜线索，作用范围与应期未定`;
   } else {
+    relation = 'none';
     judgment =
       '本次资料未命中八字天乙或紫微关键宫贵人星；未命中只表示当前资料没有该项线索，不用于推出自力或吉凶';
   }
@@ -586,6 +672,7 @@ export function evaluateGuiRenCorroboration(
     ziweiGuiEvidence: ctx.ziweiEvidence,
     effectConditions,
     isDoubleBlessed,
+    relation,
     judgment,
     ziweiCheckStatus: ctx.completeOrigin ? 'checked' : 'origin-missing',
   };
@@ -601,7 +688,8 @@ function hasFullBaziPatternData(bazi: BaziCorroborationInput): bazi is BaziCorro
   usefulGod: UsefulGodResult;
 } {
   return Boolean(
-    bazi.patternOverview &&
+    !bazi.isThreePillars &&
+      bazi.patternOverview &&
       bazi.ordinaryPattern &&
       bazi.usefulGod &&
       bazi.strength?.status &&
@@ -628,18 +716,31 @@ function hasFullZiweiPatternData(ziwei: ZiweiCorroborationInput): ziwei is Ziwei
   );
 }
 
-/** 评估八字与紫微双盘在格局、喜忌/四化与关键风险上的同向共振与分歧制衡。 */
+/** 评估八字与紫微双盘在格局、喜忌/四化与强弱动静上的相互印证、互补、冲突与可比性（不重复计入煞曜/贵人底层证据）。 */
 export function evaluateCrossSystemBalance(
   bazi: BaziCorroborationInput,
   ziwei: ZiweiCorroborationInput,
-  shaYao: ShaYaoCorroborationResult,
-  guiRen: GuiRenCorroborationResult,
+  _shaYao?: ShaYaoCorroborationResult,
+  _guiRen?: GuiRenCorroborationResult,
 ): CrossSystemBalanceResult {
   const resonances: CrossSystemSignalPair[] = [];
+  const complements: CrossSystemSignalPair[] = [];
   const tensions: CrossSystemSignalPair[] = [];
+  const incomparable: string[] = [];
 
   const baziReady = hasFullBaziPatternData(bazi);
   const ziweiReady = hasFullZiweiPatternData(ziwei);
+
+  if (!baziReady) {
+    incomparable.push(
+      bazi.isThreePillars
+        ? '八字为三柱缺时辰盘面，无法完整核算四柱格局与双盘平衡'
+        : '八字格局、强弱或喜用结构化资料缺项，无法完成双盘格局对比',
+    );
+  }
+  if (!ziweiReady) {
+    incomparable.push('紫微原盘十二宫或格局资料不完整，无法完成双盘格局对比');
+  }
 
   if (baziReady && ziweiReady) {
     const bzRel = buildPatternRelations({
@@ -660,8 +761,8 @@ export function evaluateCrossSystemBalance(
     const zwUnrescued = zwRel.inauspiciousRescues.filter((r) => r.status === '原局无明救');
     const zwHasDamage = zwRel.damagedAuspicious.length > 0 || zwUnrescued.length > 0;
 
-    // 1. 格局增力与破损的同向共振 / 分歧张力
-    if ((bzHasSynergy || bzClean) && zwHasSynergy && !zwHasDamage) {
+    // 1. 格局增力与破损的同向共振 / 分歧张力（严禁将带病未救破格判为「格局清纯与协同增力」）
+    if (bzClean && zwHasSynergy && !zwHasDamage) {
       resonances.push({
         topic: '格局清纯与协同增力',
         baziSignal: bzHasSynergy
@@ -685,7 +786,7 @@ export function evaluateCrossSystemBalance(
         ].join('；'),
         condition: `双盘均显原局结构阻力：八字须待岁运补「${bzUnrescued[0].remedyNeeded}」，紫微须待大限流年逢禄权科或辅弼救应`,
       });
-    } else if ((bzHasSynergy || bzClean) && zwHasDamage) {
+    } else if (bzClean && zwHasDamage) {
       tensions.push({
         topic: '格局成败张力（八字清纯 vs 紫微受破）',
         baziSignal: bzHasSynergy
@@ -699,11 +800,8 @@ export function evaluateCrossSystemBalance(
       });
     } else if (bzUnrescued.length > 0 && zwHasSynergy && !zwHasDamage) {
       tensions.push({
-        topic: '格局成败张力（八字带病 vs 紫微成格）',
-        baziSignal: bzUnrescued
-          .slice(0, 2)
-          .map((c) => `${c.conflict}（${c.rescueStatus}）`)
-          .join('；'),
+        topic: bzHasSynergy ? '格局成败张力（八字协同与病灶并存 vs 紫微成格）' : '格局成败张力（八字带病 vs 紫微成格）',
+        baziSignal: `${bzHasSynergy ? `兼见${bzRel.synergies[0].name}但` : ''}${bzUnrescued.slice(0, 2).map((c) => `${c.conflict}（${c.rescueStatus}）`).join('；')}`,
         ziweiSignal: zwRel.synergies.length
           ? zwRel.synergies[0]
           : `吉格${zwAuspicious.slice(0, 2).map((p) => p.name).join('、')}未受破`,
@@ -711,14 +809,21 @@ export function evaluateCrossSystemBalance(
       });
     }
 
-    // 2. 生年四化落宫与八字喜忌/病药的交叉共振或张力
-    const keyLu: string[] = [];
+    // 2. 生年四化落宫与八字喜忌/病药的交叉共振或张力（区分落陷/同宫化忌的伪纯吉化禄）
+    const cleanKeyLu: string[] = [];
+    const constrainedKeyLu: string[] = [];
     const keyJi: string[] = [];
     for (const palace of ziwei.natal.palaces) {
       const norm = normalizeOriginPalaceName(palace.name);
       if (!KEY_MUTAGEN_PALACES.has(norm) && !palace.isBodyPalace) continue;
-      for (const star of [...palace.majorStars, ...palace.minorStars]) {
-        if (star.mutagen === '禄') keyLu.push(`${palace.name}${palace.isBodyPalace ? '(身)' : ''}${star.name}化禄`);
+      const palaceStars = [...palace.majorStars, ...palace.minorStars];
+      const hasSamePalaceJi = palaceStars.some((s) => s.mutagen === '忌');
+      for (const star of palaceStars) {
+        if (star.mutagen === '禄') {
+          const label = `${palace.name}${palace.isBodyPalace ? '(身)' : ''}${star.name}化禄`;
+          if (star.brightness === '陷' || hasSamePalaceJi) constrainedKeyLu.push(`${label}（陷或同宫忌）`);
+          else cleanKeyLu.push(label);
+        }
         if (star.mutagen === '忌') keyJi.push(`${palace.name}${palace.isBodyPalace ? '(身)' : ''}${star.name}化忌`);
       }
     }
@@ -736,11 +841,20 @@ export function evaluateCrossSystemBalance(
         ziweiSignal: `关键宫见生年化忌：${keyJi.join('、')}`,
         condition: '八字整体骨架平稳，但紫微生年化忌所落宫位仍为主观执念或局部损耗点，行运叠忌时触发',
       });
-    } else if (keyLu.length > 0 && bzUnrescued.length > 0) {
+    }
+    if (constrainedKeyLu.length > 0) {
+      tensions.push({
+        topic: '紫微关键宫化禄受破张力',
+        baziSignal: `用神主用${bazi.usefulGod.useful}`,
+        ziweiSignal: `关键宫见受制约化禄：${constrainedKeyLu.join('、')}`,
+        condition: '化禄星曜落陷或同宫带化忌，资源获取伴随消耗，不可按纯吉化禄增力计算',
+      });
+    }
+    if (cleanKeyLu.length > 0 && bzUnrescued.length > 0) {
       tensions.push({
         topic: '紫微关键宫化禄与八字病灶制衡',
         baziSignal: bzUnrescued.slice(0, 1).map((c) => `${c.conflict}（${c.rescueStatus}）`).join(''),
-        ziweiSignal: `关键宫见生年化禄：${keyLu.join('、')}`,
+        ziweiSignal: `关键宫见生年化禄：${cleanKeyLu.join('、')}`,
         condition: '紫微化禄宫位提供资源/人缘缓冲，但放大成效仍以八字岁运解病补药为前提',
       });
     }
@@ -752,6 +866,7 @@ export function evaluateCrossSystemBalance(
     const hasShaPoLang = zwRel.synergies.some((s) => s.includes('杀破狼')) || zwInauspicious.some((p) => p.name.includes('杀破狼'));
     const bzStrong = isStrongDayMasterStatus(bazi.strength.status);
     const bzWeak = bazi.strength.status === '身弱' || bazi.strength.status === '偏弱' || bazi.strength.status === '极弱';
+    const isSpecialFollowPattern = bazi.patternOverview.source !== '普通格局' && bazi.strength.status === '极弱';
 
     if (bzStrong && (soulEmpty || soulFallen)) {
       tensions.push({
@@ -760,46 +875,50 @@ export function evaluateCrossSystemBalance(
         ziweiSignal: soulEmpty ? '命宫无主星（须借对宫迁移主星发挥）' : '命宫主星见落陷',
         condition: '八字底气足而紫微命宫须借外势或大限扶助，宜借外部平台/迁移机遇落力',
       });
-    } else if (bzWeak && hasShaPoLang) {
+    } else if (bzWeak && !isSpecialFollowPattern && hasShaPoLang) {
+      const favorableText = bazi.usefulGod.favorableWuxing.join('、') || '调衡五行';
       tensions.push({
         topic: '强弱动静张力（八字身弱 vs 紫微杀破狼动局）',
-        baziSignal: `日主${bazi.strength.status}，原局承压带宽有限`,
+        baziSignal: `日主${bazi.strength.status}，原局承压带宽有限（喜${favorableText}）`,
         ziweiSignal: '命宫三方成杀破狼变动架构',
-        condition: '紫微变动冲劲强而八字喜印比生扶，推进变革须以八字印比岁运或稳健资源兜底为前提',
+        condition: `紫微变动冲劲强，推进变革须以八字岁运见喜用（${favorableText}）生扶承接为前提`,
       });
     }
-  }
 
-  // 4. 纳入既有的煞曜与贵人双盘同参结果
-  if (shaYao.isHarmonized) {
-    resonances.push({
-      topic: '煞曜权柄同向共振',
-      baziSignal: `身强（${shaYao.baziDayMasterStrength}）兼羊刃（${formatBaziEvidence(shaYao.baziYangRenPositions)}）`,
-      ziweiSignal: formatZiweiEvidence(shaYao.ziweiShaEvidence),
-      condition: '须满足煞曜不落陷、不化忌且得运限引动，方作刚健决断之用',
-    });
-  } else if (shaYao.hasBaziYangRen && shaYao.ziweiShaEvidence.length > 0 && !shaYao.isHarmonized) {
-    tensions.push({
-      topic: '煞曜同见但承压条件不足',
-      baziSignal: `羊刃（${formatBaziEvidence(shaYao.baziYangRenPositions)}）而日主状态为${shaYao.baziDayMasterStrength}`,
-      ziweiSignal: formatZiweiEvidence(shaYao.ziweiShaEvidence),
-      condition: '日主未达身强，双盘刚烈信号易转为内耗或冲动阻力，须见印比护身或吉化制煞',
-    });
-  }
-
-  if (guiRen.isDoubleBlessed) {
-    resonances.push({
-      topic: '贵人助力同向共振',
-      baziSignal: `天乙贵人（${formatBaziEvidence(guiRen.baziTianYiPositions)}）`,
-      ziweiSignal: formatZiweiEvidence(guiRen.ziweiGuiEvidence),
-      condition: '双盘贵人星均在位，遇运限宫位或四化引动时易显外部协作与助力',
-    });
+    // 4. 互补线索（无明显冲突且不满足同向共振时，记录两盘各自侧重维度）
+    if (cleanKeyLu.length > 0 && bzClean && keyJi.length === 0 && bazi.usefulGod.incrementStatus !== '部分判定') {
+      complements.push({
+        topic: '八字喜用平稳与紫微关键宫化禄互补',
+        baziSignal: `用神主用${bazi.usefulGod.useful}（喜${bazi.usefulGod.favorableWuxing.join('、') || '中和'}），原局无未救破格`,
+        ziweiSignal: `关键宫见生年化禄：${cleanKeyLu.join('、')}`,
+        condition: '两盘维度侧重不同但无结构冲突：八字看岁运扶抑承托，紫微化禄补充具体资源与人缘落点',
+      });
+    }
+    if (bzHasSynergy && !zwHasSynergy && !zwHasDamage) {
+      complements.push({
+        topic: '八字格局协同与紫微常规星盘互补',
+        baziSignal: `${bzRel.primaryPattern}兼见${bzRel.synergies.slice(0, 2).map((s) => s.name).join('、')}`,
+        ziweiSignal: '紫微未触特殊大格亦无明显破格煞忌',
+        condition: '以八字格局主线为主，紫微作为分宫与运限落点补充，不强行合并为双盘同向共振',
+      });
+    } else if (zwHasSynergy && !zwHasDamage && !bzHasSynergy && !bzUnrescued.length && !resonances.some((r) => r.topic === '格局清纯与协同增力')) {
+      complements.push({
+        topic: '紫微成格与八字平正结构互补',
+        baziSignal: `${bzRel.primaryPattern}无明显病灶亦无叠加强协同`,
+        ziweiSignal: zwRel.synergies.length
+          ? zwRel.synergies[0]
+          : `吉格${zwAuspicious.slice(0, 2).map((p) => p.name).join('、')}未受破`,
+        condition: '以紫微成格宫位为发力侧重点，八字看岁运喜忌承接条件',
+      });
+    }
   }
 
   return {
     dataStatus: baziReady && ziweiReady ? '双盘格局资料完整' : '部分格局资料缺项',
     resonances,
+    complements,
     tensions,
+    incomparable,
   };
 }
 
@@ -828,18 +947,27 @@ export function formatCorroborationSection(result: BaziZiweiCorroborationResult)
   ].join('\n');
 }
 
-/** 格式化为结构化的【跨体系同向共振与分歧制衡】段落。 */
+/** 格式化为结构化的【跨体系同向共振与分歧制衡】段落（明确区分相互印证、互补、冲突与因输入不足无法比较）。 */
 export function formatCrossSystemBalanceSection(result: BaziZiweiCorroborationResult): string {
   const bal = result.crossSystemBalance;
+  if (bal.incomparable.length > 0) {
+    return [
+      `资料状态：${bal.dataStatus}`,
+      `- ［因输入不足无法比较］${bal.incomparable.join('；')}。请补齐对应资料后再作双盘格局比较，严禁以缺项盘面强行认定一致或无张力。`,
+    ].join('\n');
+  }
   const resonanceLines = bal.resonances.length
     ? bal.resonances.map(
-        (item) => `- ［同向共振·${item.topic}］八字：${item.baziSignal}｜紫微：${item.ziweiSignal}｜成立条件：${item.condition}。`,
+        (item) => `- ［相互印证/同向共振·${item.topic}］八字：${item.baziSignal}｜紫微：${item.ziweiSignal}｜成立条件：${item.condition}。`,
       )
-    : ['- ［同向共振］两盘未检出显著同向叠加信号，以各自单盘主线独立参看。'];
+    : ['- ［相互印证/同向共振］两盘未检出显著同向叠加信号，以各自单盘主线独立参看。'];
+  const complementLines = bal.complements.map(
+    (item) => `- ［互补线索·${item.topic}］八字：${item.baziSignal}｜紫微：${item.ziweiSignal}｜互补边界：${item.condition}。`,
+  );
   const tensionLines = bal.tensions.length
     ? bal.tensions.map(
-        (item) => `- ［分歧制衡·${item.topic}］八字：${item.baziSignal}｜紫微：${item.ziweiSignal}｜制衡条件：${item.condition}。`,
+        (item) => `- ［冲突/分歧制衡·${item.topic}］八字：${item.baziSignal}｜紫微：${item.ziweiSignal}｜制衡条件：${item.condition}。`,
       )
-    : ['- ［分歧制衡］两盘格局与强弱未检出显著结构张力。'];
-  return [`资料状态：${bal.dataStatus}`, ...resonanceLines, ...tensionLines].join('\n');
+    : ['- ［冲突/分歧制衡］两盘格局与强弱未检出显著结构张力。'];
+  return [`资料状态：${bal.dataStatus}`, ...resonanceLines, ...complementLines, ...tensionLines].join('\n');
 }

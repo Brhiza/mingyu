@@ -79,7 +79,10 @@ export async function fetchBuiltinAiStatus(
 
 export function isWebAiEnabled(): boolean {
   try {
-    return window.localStorage.getItem(WEB_AI_STORAGE_KEYS.enabled) === 'true';
+    const raw = window.localStorage.getItem(WEB_AI_STORAGE_KEYS.enabled);
+    if (raw === 'false') return false;
+    if (raw === 'true') return true;
+    return isWebAiConfigured();
   } catch {
     return false;
   }
@@ -124,6 +127,18 @@ export function readWebAiConfig(): AiConfig {
   } catch {
     return { baseUrl: '', apiKey: '', model: '' };
   }
+}
+
+export function clearWebAiConfig(): void {
+  try {
+    window.localStorage.removeItem(WEB_AI_STORAGE_KEYS.baseUrl);
+    window.localStorage.removeItem(WEB_AI_STORAGE_KEYS.apiKey);
+    window.localStorage.removeItem(WEB_AI_STORAGE_KEYS.model);
+    window.localStorage.removeItem(WEB_AI_STORAGE_KEYS.activeProfileId);
+    window.localStorage.removeItem(WEB_AI_STORAGE_KEYS.enabled);
+    window.localStorage.setItem(WEB_AI_STORAGE_KEYS.mode, 'custom');
+  } catch {}
+  notifyWebAiChanged();
 }
 
 export function writeWebAiConfig(patch: Partial<AiConfig>): void {
@@ -245,6 +260,10 @@ export function saveWebAiProfile(input: {
       : [...profiles, nextProfile].slice(-12);
 
   persistWebAiProfiles(nextList, nextProfile.id);
+  try {
+    window.localStorage.setItem(WEB_AI_STORAGE_KEYS.mode, 'custom');
+    window.localStorage.setItem(WEB_AI_STORAGE_KEYS.enabled, 'true');
+  } catch {}
   writeWebAiConfig({
     baseUrl: nextProfile.baseUrl,
     apiKey: nextProfile.apiKey,
@@ -258,6 +277,10 @@ export function activateWebAiProfile(id: string): AiConfigProfile | null {
   const hit = profiles.find((p) => p.id === id);
   if (!hit) return null;
   persistWebAiProfiles(profiles, hit.id);
+  try {
+    window.localStorage.setItem(WEB_AI_STORAGE_KEYS.mode, 'custom');
+    window.localStorage.setItem(WEB_AI_STORAGE_KEYS.enabled, 'true');
+  } catch {}
   writeWebAiConfig({
     baseUrl: hit.baseUrl,
     apiKey: hit.apiKey,

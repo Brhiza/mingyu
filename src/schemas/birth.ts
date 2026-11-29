@@ -98,7 +98,7 @@ export const ziweiIndependentInput = z.object({
   dailyRange: dailyRangeSchema.optional(),
   rules: z.object({
     algorithm: z.enum(['default', 'zhongzhou', 'beipai']).optional().describe('安星流派：default 为通行全书版，zhongzhou 为中州派，beipai 为北派飞星精简。'),
-    mutagenSchool: z.enum(['default', 'zhongzhou', 'quanshu', 'tianfu']).optional().describe('四化口诀流派：default 为通行/飞星主流，zhongzhou 为中州派（庚阳武同相），quanshu 为《全书》古法，tianfu 为天府化科派。'),
+    mutagenSchool: z.enum(['default', 'zhongzhou', 'zhanyan', 'quanshu', 'tianfu']).optional().describe('四化口诀流派：default 为通行/飞星主流，zhongzhou 为王亭之中州派（戊贪阴阳机、庚阳武府同、壬梁紫府武），zhanyan 为占验四化（庚阳武同相），quanshu 为《全书》古法，tianfu 为天府化科派。'),
     fixLeap: z.boolean().optional(),
     leapMonthMode: z.enum(['split-15', 'same', 'next']).optional().describe('闰月折算口径：split-15 为十五日前按本月、后按下月（默认），same 为沿用本月，next 为闰月全按次月处理。'),
     plateType: z.enum(['heaven', 'earth', 'human']).optional().describe('天地人三盘：heaven 为天盘（命宫立极，默认），earth 为地盘（身宫立极），human 为人盘（福德宫立极）。'),
@@ -182,7 +182,10 @@ export const astrolabeIndependentInput = z.object({
       z.object({ kind: z.literal('month'), year: z.number().int().min(1900).max(2100), month: z.number().int().min(1).max(12) }).strict(),
       z.object({ kind: z.literal('day'), year: z.number().int().min(1900).max(2100), month: z.number().int().min(1).max(12), day: z.number().int().min(1).max(31) }).strict(),
     ]),
-    techniques: uniqueArray(z.array(z.enum(['transit', 'solar-return', 'secondary', 'solar-arc'])).min(1).max(4), '推运方法不能重复。').optional(),
+    techniques: uniqueArray(
+      z.array(z.enum(['transit', 'solar-return', 'secondary', 'solar-arc', 'profection', 'zodiacal-releasing', 'astrocartography'])).min(1).max(7),
+      '推运方法不能重复。',
+    ).optional(),
     solarReturnLocation: z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).strict().optional().describe('返照盘使用的地点经纬度；省略时使用出生地。仅影响返照盘宫位，不改变返照瞬时。'),
     period: z.object({
       start: wholeSecondIso('周期起点须精确到秒。'),
@@ -225,10 +228,99 @@ export const astrolabeSynastryIndependentInput = z.object({
     aspectOrbs: z.object({ conjunction: z.number().positive().max(15).optional(), sextile: z.number().positive().max(15).optional(), square: z.number().positive().max(15).optional(), trine: z.number().positive().max(15).optional(), opposition: z.number().positive().max(15).optional() }).strict().optional(),
     includeHouseOverlays: z.boolean().optional(),
     includeComposite: z.boolean().optional().describe('是否计算双方最短圆弧中点组合盘（Composite Chart）及组合盘内部相位；默认开启。'),
+    includeDavison: z.boolean().optional().describe('是否计算双方时空盘（Davison Chart）；默认开启。'),
+    includeMarks: z.boolean().optional().describe('是否计算双方各自对彼此的马克思盘（Marks Chart）；默认开启。'),
     maxAspects: z.number().int().min(1).max(200).optional(),
   }).strict().optional(),
   prompt: z.object({ schools: astroSchools, includeClassics: z.boolean().optional() }).strict().optional(),
-}).strict().describe('独立西洋双盘：五种跨盘相位、双向落宫、传统入庙互溶与接纳、组合中点盘及可选双人行运合参。');
+}).strict().describe('独立西洋双盘：五种跨盘相位、双向落宫、传统入庙互溶与接纳、组合中点盘、时空盘、马克思盘及可选双人行运合参。');
+
+const vedicSchools = uniqueArray(z.array(z.enum(['parashari', 'kp', 'jaimini', 'timing'])).max(4), '解读流派不得重复。').optional();
+const vedicAyanamsa = z.enum(['lahiri', 'raman', 'krishnamurti', 'fagan_bradley', 'yukteshwar']).optional();
+
+export const vedicInput = z.object({
+  ...base,
+  question: requiredQuestion,
+  birth: astroBirth.refine((value) => value.year >= 1900 && value.year <= 2100, '印度占星支持 1900 至 2100 年。'),
+  referenceTime: isoTime.optional().describe('可选大运推演参考瞬时（UTC ISO 字符串）；提供时计算当前 Vimshottari / Yogini / Ashtottari 活跃大运。'),
+  options: z.object({
+    ayanamsa: vedicAyanamsa.describe('恒星黄道岁差口径：默认 lahiri。'),
+    nodeModel: z.enum(['true', 'mean']).optional().describe('罗睺/计都交点模型：默认 true（真交点）。'),
+  }).strict().optional(),
+  prompt: z.object({
+    topic: astroTopics.optional(),
+    schools: vedicSchools,
+    includeClassics: z.boolean().optional(),
+  }).strict().optional(),
+}).strict().describe('印度占星（Jyotish）：恒星黄道 D1/D9/D10、27 星宿与四足、120 年 Vimshottari 大运、古典格局与 Graha Drishti 相位。');
+
+const suyaoPerson = z.object({
+  name: z.string().trim().min(1).max(100).optional(),
+  year: z.number().int().min(1900).max(2100),
+  month: z.number().int().min(1).max(12),
+  day: z.number().int().min(1).max(31),
+  hour: z.number().int().min(0).max(23).optional(),
+  minute: z.number().int().min(0).max(59).optional(),
+  second: z.number().int().min(0).max(59).optional(),
+  timezone: z.number().min(-12).max(14).optional(),
+  timeZoneId: z.string().trim().min(1).max(100).optional(),
+}).strict();
+
+const suyaoSchools = uniqueArray(z.array(z.enum(['lunar', 'sidereal', 'synastry'])).max(3), '解读流派不得重复。').optional();
+
+export const suyaoInput = z.object({
+  ...base,
+  question: requiredQuestion,
+  person1: suyaoPerson,
+  person2: suyaoPerson.optional().describe('可选第二人出生资料；提供时计算三九秘法双人星宿关系。'),
+  targetDate: z.object({
+    year: z.number().int().min(1900).max(2100),
+    month: z.number().int().min(1).max(12),
+    day: z.number().int().min(1).max(31),
+  }).strict().optional().describe('可选目标公历日期，用于查看当日值日宿、甘露/金刚峰/罗刹日及对本命宿的三九关系。'),
+  options: z.object({
+    leapMonthPolicy: z.enum(['base_month', 'split_15']).optional().describe('闰月查表策略：默认 base_month（按本月），split_15 为十六日起归下月。'),
+    oxMergeRule: z.enum(['nv', 'dou']).optional().describe('二十八宿值日遇牛宿时的归并规则：默认 nv（归女宿）。'),
+  }).strict().optional(),
+  prompt: z.object({
+    schools: suyaoSchools,
+    includeClassics: z.boolean().optional(),
+  }).strict().optional(),
+}).strict().describe('宿曜占星（《宿曜经》二十七宿）：支持单人双口径对照（农历查表 vs 恒星真宿）、值日宿与双人三九秘法（安坏/荣亲/危成/友衰/业胎）。');
+
+const humanDesignSchools = uniqueArray(z.array(z.enum(['rave', 'gene-keys', 'phs'])).max(3), '解读流派不得重复。').optional();
+
+export const humanDesignInput = z.object({
+  ...base,
+  question: requiredQuestion,
+  birth: astroBirth.refine((value) => value.year >= 1900 && value.year <= 2100, '人类图支持 1900 至 2100 年。'),
+  birth2: astroBirth.refine((value) => value.year >= 1900 && value.year <= 2100, '人类图支持 1900 至 2100 年。').optional().describe('可选第二人出生资料；提供时计算双人合图（通道电磁/伴侣/主导/妥协分类与 9 大中心定义叠加）。'),
+  options: z.object({
+    nodeModel: z.enum(['true', 'mean']).optional().describe('南北交点口径：默认 true（真交点）。'),
+  }).strict().optional(),
+  prompt: z.object({
+    schools: humanDesignSchools,
+  }).strict().optional(),
+}).strict().describe('人类图（Human Design）：基于热带黄道出生盘与 -88° 太阳弧设计时间，计算 64 闸门、36 通道、9 大中心连通图谱、类型策略、内在权威、人生角色、轮回交叉与 PHS 四箭头变量（支持可选双人合图）。');
+
+const mayaPerson = z.object({
+  name: z.string().trim().min(1).max(40).optional(),
+  year: z.number().int().min(1900).max(2100),
+  month: z.number().int().min(1).max(12),
+  day: z.number().int().min(1).max(31),
+}).strict();
+
+const mayaSchools = uniqueArray(z.array(z.enum(['dreamspell', 'oracle'])).max(2), '解读流派不得重复。').optional();
+
+export const mayaInput = z.object({
+  ...base,
+  question: requiredQuestion,
+  person1: mayaPerson,
+  person2: mayaPerson.optional().describe('可选第二人公历出生年月日，用于计算玛雅合盘 Kin 与关系特征。'),
+  prompt: z.object({
+    schools: mayaSchools,
+  }).strict().optional(),
+}).strict().describe('玛雅历（Dreamspell 13月亮卓尔金历）：按公历生日（含 2/29 0.0 Hunab Ku 闰日不递增规则）计算主印记 Kin、太阳图腾、银河音调、波符、五方神谕与可选双人合盘 Kin。');
 
 export const baziIndependentInput = z.object({
   ...base, question: requiredQuestion,

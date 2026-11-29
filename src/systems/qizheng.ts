@@ -43,7 +43,7 @@ const palaces = ['命宫', '财帛', '兄弟', '田宅', '男女', '奴仆', '�
 const masters: Record<string, string> = { 子: '土', 丑: '土', 寅: '木', 卯: '火', 辰: '金', 巳: '水', 午: '日', 未: '月', 申: '水', 酉: '金', 戌: '火', 亥: '木' };
 const dignities: Record<string, readonly [string, string, string, string]> = {
   日: ['戌', '巳', '寅', '午'], 月: ['戌', '酉', '亥', '未'], 水: ['午', '子巳', '辰', '巳申'],
-  金: ['辰', '午亥', '', '辰酉'], 火: ['卯', '丑', '申', '卯戌'], 木: ['亥', '未亥', '未', '亥寅'], 土: ['丑', '卯辰', '午', '子丑'],
+  金: ['辰', '午亥', '午', '辰酉'], 火: ['卯', '丑', '申', '卯戌'], 木: ['亥', '未亥', '未', '亥寅'], 土: ['丑', '卯辰', '午', '子丑'],
 };
 const aspects = [{ type: '同宫', angle: 0, orb: 8 }, { type: '六合', angle: 60, orb: 4 }, { type: '四正', angle: 90, orb: 6 }, { type: '三方', angle: 120, orb: 6 }, { type: '对照', angle: 180, orb: 8 }] as const;
 const labels: Record<string, string> = { general: '通用', relationship: '感情', career: '事业', wealth: '财运', health: '身心', family: '家庭', academic: '学业', timing: '时机' };
@@ -109,7 +109,7 @@ export async function calculateQizhengData(source: Source, context?: { solarIllu
   const flowTime = input.flow ? resolveFlowTime(input.flow, birth) : null;
   const limits = flowTime && input.gender ? timeLords({ gender: input.gender, birthYear: birth.year, flowYear: flowTime.flowYear, birthTimestamp: timestamp, flowTimestamp: flowTime.timestamp, palaces: twelvePalaces }) : null;
   const flowing = flowTime ? (() => { const result = starsAt(flowTime.timestamp, twelvePalaces, positionsAt(flowTime.timestamp, resolvedOptions));
-    const period = input.periodEvents && input.flow ? scanPeriodEvents({ ...resolveFlowWindow(input.flow, birth, flowTime), timezone: birth.timezone ?? flowTime.timezone, timeZoneId: birth.timeZoneId, natalStars: stars, palaces: twelvePalaces }, context?.periodSamples) : null;
+    const period = input.periodEvents && input.flow ? scanPeriodEvents({ ...resolveFlowWindow(input.flow, birth, flowTime), timezone: birth.timezone ?? flowTime.timezone, timeZoneId: birth.timeZoneId, nodeModel: resolvedOptions.nodeModel, natalStars: stars, palaces: twelvePalaces }, context?.periodSamples) : null;
     return { time: flowTime, mansionBoundaries: result.boundaries, stars: result.stars,
       transits: sortAspects(result.stars.flatMap((first) => stars.flatMap((second) => matchAspect(first, second, true)))), period,
       limitation: period ? '流曜盘为单点；周期事件仅覆盖所列星曜与相位。' : '仅列目标时刻流曜与本命吊照，不代表整个周期；未启用周期事件扫描。' }; })() : null;
@@ -119,26 +119,22 @@ export async function calculateQizhengData(source: Source, context?: { solarIllu
     mansionModel: { epoch: 'J2000 / ICRS', source: 'SIMBAD 距星坐标和自行；Astronomy Engine J2000 到目标日期真黄道变换', limitation: '现代距星坐标复原不等于某一历史历元的古赤道距度表；距宿界 1e-9° 内按边界处理。' },
     mansionBoundaries: boundaries, stars, mingGong, shenGong, mingZhu: masters[signs[mingGong]], mingDu, twelvePalaces, aspects: relations, shensha, enNan, illumination, moonPhase, flowing, timeLords: limits,
     sky: { ...skyAt(timestamp, birth.latitude, birth.longitude), moonPhaseDegrees: moonPhase.phaseAngleDegrees, moonIlluminationFraction: moonPhase.illuminationFraction },
-    limitations: ['命宫宿度与洞微百岁定式已提供参考；实测交限童限岁数依各派校法不同，未作唯一裁定。', '紫炁为传统均速模型，与现代天文星位精度不同；庙旺与吊照为传统规则，不证明现实结果。', '真太阳时只校正命身宫的时辰，不改变天体实际计算瞬时或神煞的民用日干。'] };
+    limitations: ['命宫宿度与洞微百岁定式已提供参考；实测交限童限岁数依各派校法不同，未作唯一裁定。', '紫炁为传统均速模型，罗睺/计都取北交点（升交点）/南交点（降交点）；安身宫依《星平会海》逆数法（《果老星宗》另重太阴所躔之宫），庙旺与吊照为传统规则，不证明现实结果。', ...(useAscendant && Math.abs(birth.latitude) > 66.5 ? ['高纬度（|纬度| > 66.5°）极圈范围内地平真上升点存在拱极跳变风险，立命度仅供参考。'] : []), '真太阳时只校正命身宫的时辰，不改变天体实际计算瞬时或神煞的民用日干。'] };
 }
 type Data = Awaited<ReturnType<typeof calculateQizhengData>>;
 const starShortToFull: Record<string, string> = {
   日: '太阳', 月: '太阴', 木: '岁星(木)', 火: '荧惑(火)', 土: '镇星(土)', 金: '太白(金)', 水: '辰星(水)', 炁: '紫炁(木余)', 气: '紫炁(木余)', 孛: '月孛(水余)', 罗: '罗睺(火余)', 计: '计都(土余)',
   木星: '岁星(木)', 火星: '荧惑(火)', 土星: '镇星(土)', 金星: '太白(金)', 水星: '辰星(水)', 紫气: '紫炁(木余)', 紫炁: '紫炁(木余)', 月孛: '月孛(水余)', 罗睺: '罗睺(火余)', 计都: '计都(土余)',
 };
-/** 《果老星宗·十干化曜歌》十天干化十曜：天禄、天暗、天福、天耗、天荫、天贵、天刑、天印、天囚、天权 */
-const tenStemHuaYao: Record<string, readonly [string, string, string, string, string, string, string, string, string, string]> = {
-  甲: ['火星', '木星', '土星', '金星', '水星', '太阴', '太阳', '紫气', '月孛', '罗睺'],
-  乙: ['月孛', '罗睺', '计都', '木星', '火星', '土星', '金星', '水星', '太阳', '太阴'],
-  丙: ['木星', '火星', '土星', '金星', '水星', '太阳', '太阴', '罗睺', '计都', '紫气'],
-  丁: ['金星', '水星', '太阳', '太阴', '紫气', '月孛', '罗睺', '计都', '木星', '火星'],
-  戊: ['土星', '金星', '水星', '太阴', '太阳', '火星', '木星', '月孛', '罗睺', '计都'],
-  己: ['太阴', '太阳', '紫气', '月孛', '罗睺', '计都', '木星', '火星', '土星', '金星'],
-  庚: ['水星', '太阳', '太阴', '罗睺', '计都', '紫气', '月孛', '木星', '火星', '土星'],
-  辛: ['紫气', '月孛', '罗睺', '计都', '木星', '火星', '土星', '金星', '水星', '太阳'],
-  壬: ['太阳', '太阴', '火星', '木星', '土星', '金星', '水星', '计都', '紫气', '月孛'],
-  癸: ['罗睺', '计都', '木星', '火星', '土星', '金星', '水星', '太阳', '太阴', '紫气'],
-};
+/** 《果老星宗·卷二·变曜》十天干化十曜：火孛木金土，月水气计罗（太阳君象不入化曜） */
+const HUA_YAO_STEMS = ['甲', '乙', '丙', '丁', '戊', '己', '庚', '辛', '壬', '癸'] as const;
+const HUA_YAO_RING = ['火星', '月孛', '木星', '金星', '土星', '太阴', '水星', '紫气', '计都', '罗睺'] as const;
+const tenStemHuaYao: Record<string, readonly string[]> = Object.fromEntries(
+  HUA_YAO_STEMS.map((stem, offset) => [
+    stem,
+    Array.from({ length: 10 }, (_, idx) => HUA_YAO_RING[(offset + idx) % HUA_YAO_RING.length]),
+  ]),
+);
 const huaYaoLabels = ['天禄（爵禄主）', '天暗（暗昧耗）', '天福（福德救）', '天耗（破耗散）', '天荫（庇荫贵）', '天贵（清贵显）', '天刑（刑煞克）', '天印（权印信）', '天囚（羁绊困）', '天权（威权柄）'] as const;
 
 const starShortToElement: Record<string, string> = {
@@ -170,7 +166,7 @@ function buildQizhengPatternRelations(data: Data): string {
     const isFall = Boolean(s.key && qizhengWeakPalaces[s.key]?.includes(s.signBranch));
     const tags: string[] = [];
     if (isStrong) tags.push(s.dignity);
-    else if (isFall) tags.push('失陷');
+    else if (isFall) tags.push('参考失陷(西占)');
     else tags.push(s.dignity === '—' ? '余奴' : '平');
     if (s.retrograde) tags.push('逆行');
     return { strong: isStrong && !s.retrograde, weak: isFall || Boolean(s.retrograde), label: tags.join('·') };
@@ -289,6 +285,17 @@ function buildQizhengPatternRelations(data: Data): string {
   }
 
   lines.push(`难仇克制与解救链：${threats.join('；') || '难星与仇星未与命宫、命主或恩星形成直接同宫/三方/四正/对照冲克'}。`);
+  if (data.enNan.yuNuStars?.length) {
+    const yuNuObjs = data.enNan.yuNuStars.map(resolveStar).filter((s): s is Star => Boolean(s));
+    const yuNuHits = yuNuObjs.flatMap((y) => {
+      const toMingGong = palaceRelation(y.signIndex, data.mingGong);
+      const toMingStar = mingStar ? aspectBetween(y, mingStar) : null;
+      if (!toMingGong && !toMingStar) return [];
+      const link = [toMingGong ? `${toMingGong}照命宫` : '', toMingStar ? `${toMingStar.type}命主` : ''].filter(Boolean).join('、');
+      return [`${y.name}（${y.palace}·${link}）`];
+    });
+    lines.push(`余奴犯主核验：${yuNuHits.length ? `${yuNuHits.join('、')}与命主/命宫交会，防同气余奴夺主减力` : `${data.enNan.yuNuStars.join('、')}未直接同宫或三方对照交会命主`}。`);
+  }
   return lines.join('\n');
 }
 
@@ -340,6 +347,7 @@ function buildQizhengCompactFortune(
   const refYear = flowing?.time.flowYear;
   const refTs = flowing?.time.timestamp;
   const fScope = inferFortuneScope(question, refYear, refTs, birthYear);
+  if (fScope.granularity === 'natal') return '';
 
   let targetYears = fScope.years.filter((y) => y >= birthYear);
   if (!targetYears.length) targetYears = [Math.max(fScope.referenceYear, birthYear)];
@@ -382,7 +390,9 @@ function buildQizhengCompactFortune(
   const yearEntries = targetYears.map((y) => {
     const gz = getYearSixtyCycle(y);
     const nominalAge = y - birthYear + 1;
-    const minor = data.twelvePalaces[((nominalAge - 1) % 12 + 12) % 12];
+    const minor = limits && y === flowing?.time.flowYear
+      ? limits.currentMinorLimit
+      : data.twelvePalaces[((nominalAge - 1) % 12 + 12) % 12];
     const masterShort = masters[minor.signBranch];
     const role = enNanRole(masterShort);
     const curTag = y === fScope.referenceYear ? '·当前' : '';
@@ -428,7 +438,10 @@ export function renderQizhengData(data: Data, question: string, options: Input['
     `【神煞】\n节气年${data.shensha.basis.yearGanZhi}、出生地民用日${data.shensha.basis.dayGanZhi}：${data.shensha.stars.map((star) => `${star.name}${star.value}`).join('、')}。${data.shensha.limitation}`,
     `【恩难仇用】\n${enNan.sect}（${enNan.sectSummary}），命主${enNan.mingZhu}${enNan.mingZhu === enNan.mingElement ? '' : `（五行${enNan.mingElement}）`}；恩${enNan.enStars.join('、')}，难${enNan.nanStars.join('、')}，仇${enNan.chouStars.join('、')}，用${enNan.yongStars.join('、')}。\n${enNan.interactions.map((item) => `${item.role}${item.star}与命主形成${item.aspect}吊照`).join('；') || '命主未见所列恩难交会。'}\n${enNan.limitation}`,
     `【恩用仇难与星曜制衡关系】\n${buildQizhengPatternRelations(data)}`,
-    `【行限与流年小限（压平精要）】\n${buildQizhengCompactFortune(data, question, flowing, limits)}`,
+    (() => {
+      const compact = buildQizhengCompactFortune(data, question, flowing, limits);
+      return compact ? `【行限与流年小限（压平精要）】\n${compact}` : '';
+    })(),
     flowText,
     limitText,
     eventText,
@@ -437,15 +450,24 @@ export function renderQizhengData(data: Data, question: string, options: Input['
     formatSchoolGuidance(options?.schools, qizhengSchools),
     options?.includeClassics
       ? formatClassicExcerpts(
-          selectQizhengClassics([
-            data.mingZhu,
-            data.mingDu.duZhu,
-            ...data.stars
-              .filter((s) => s.palace === '命宫' || /庙|旺/.test(s.dignity))
-              .map((s) => s.name),
-            ...QIZHENG_ELEVEN_STARS,
-          ]),
+          selectQizhengClassics(
+            [
+              data.mingZhu,
+              data.mingDu.duZhu,
+              '太阳',
+              '太阴',
+              ...data.stars
+                .filter((s) => s.palace === '命宫' || focus.palaces.includes(s.palace) || /庙|旺/.test(s.dignity))
+                .map((s) => s.name),
+              ...enNan.interactions.map((i) => i.star),
+            ],
+            {
+              schools: options?.schools,
+              scopeNote: `${labels[topic]}${scope === 'natal' ? '本命' : '本命与流曜'}`,
+            },
+          ).slice(0, 6),
           '典籍片段',
+          { showEmptyNote: true },
         )
       : '',
     `【主题与任务】\n主题：${labels[topic]}${subtopic ? `（${subtopic.label}）` : ''}；范围：${scope === 'natal' ? '本命' : '本命与指定流曜时点'}。\n${focusPalaces.length ? `建议优先核对：${focusPalaces.join('；')}。` : '建议结合问题核对全部宫位。'}\n${focus.task}${subtask ? ` ${subtask}` : ''}${topic === 'timing' && !flowing ? ' 当前未选择流曜资料，不能据此判断具体时机。' : ''}\n结合所列星宿、宫位与吊照解释传统取象，分开事实与推论，说明反证与触发边界。`,
@@ -461,5 +483,6 @@ export async function promptForSavedQizheng(data: unknown, source: Source, quest
   const expected = await calculateQizhengData(source);
   // 天文库内部缓存导致末位浮点抖动；字段和文本仍严格一致，数值允许 1e-9 的绝对误差。
   if (!sameJsonValue(data, expected, 1e-9)) throw new Error('七政四余结果与出生资料不一致。');
-  return renderQizhengData(expected, question, options ?? source.prompt);
+  const fallback = source.prompt ? { ...source.prompt, includeClassics: false } : undefined;
+  return renderQizhengData(expected, question, options ?? fallback);
 }

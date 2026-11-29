@@ -208,7 +208,7 @@ test('预设提示词按术数类别与提问主题自动附带精炼无串味�
     question: '我明年适合换工作或跳槽吗？',
   })) as { prompt: { text: string } };
   assert.ok(baziRes.prompt.text.includes('【解读与交付契约】'));
-  assert.ok(baziRes.prompt.text.includes('直面推演，拒绝敷衍'));
+  assert.ok(baziRes.prompt.text.includes('直面推演，沿用原盘'));
   assert.ok(baziRes.prompt.text.includes('大白话转译'));
   assert.ok(baziRes.prompt.text.includes('事业焦点'));
   assert.equal(baziRes.prompt.text.includes('多候选考时'), false, '精确八字单盘不应误触发多候选考时');

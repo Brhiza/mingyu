@@ -1,7 +1,7 @@
 ---
 name: mingyu
 license: MIT
-description: Deterministic calculation & AI-prompt workbench for 39 Eastern/Western metaphysics systems (BaZi, Zi Wei Dou Shu, Qi Men Dun Jia, Da Liu Ren, I Ching / Liu Yao, Western Astrology, Tarot, Feng Shui, Almanac) via offline CLI, remote MCP, or HTTP API. Supports optional outputLanguage ("en", "zh-TW", "ja", "ko", "vi", or any language) and lossless repromptToken follow-ups. / 使用命语 V2 进行 39 项术数排盘、历法推算与可溯源解读，支持原盘免重排追问与任意输出语言。
+description: Deterministic calculation & AI-prompt workbench for 46 Eastern/Western metaphysics systems (BaZi, Zi Wei Dou Shu, Qi Men Dun Jia, Da Liu Ren, I Ching / Liu Yao, Western/Vedic/Horary Astrology, Sukuyodo, Human Design, Mayan Dreamspell, Elder Futhark Runes, Tarot, Feng Shui, Almanac) via offline CLI, remote MCP, or HTTP API. Supports optional outputLanguage ("en", "zh-TW", "ja", "ko", "vi", or any language) and lossless repromptToken follow-ups. / 使用命语 V2 进行 46 项术数排盘、历法推算与可溯源解读（含印占、宿曜、人类图、玛雅历、卢恩符文、卜卦占星与三山圣筶），支持原盘免重排追问与任意输出语言。
 metadata:
   author: Brhiza
   homepage: https://sydf.cc

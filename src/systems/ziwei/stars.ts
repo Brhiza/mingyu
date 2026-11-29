@@ -21,6 +21,7 @@ import {
   earthlyBranchToPalaceIndex,
   fixIndex,
   fixLunarMonthIndex,
+  resolveZiweiEffectiveCalendar,
   solarToLunarInfo,
   type SimpleSolarDate,
 } from './calendar';
@@ -119,12 +120,14 @@ export function getMajorStarStartIndices(params: {
   dayDivide: DayDivideMode;
   fiveElementsClass: FiveElementsClass;
 }) {
-  const lunar = solarToLunarInfo(params.solarDate);
+  const { effectiveDate } = resolveZiweiEffectiveCalendar(
+    params.solarDate,
+    params.timeIndex,
+    params.dayDivide,
+  );
+  const lunar = solarToLunarInfo(effectiveDate);
   const classVal = FIVE_ELEMENTS_CLASS_VALUE[params.fiveElementsClass];
-  let day = params.timeIndex === 12 && params.dayDivide !== 'current' ? lunar.lunarDay + 1 : lunar.lunarDay;
-  if (day > lunar.maxDaysInMonth) {
-    day -= lunar.maxDaysInMonth;
-  }
+  const day = lunar.lunarDay;
 
   let offset = -1;
   let quotient = 0;
@@ -526,6 +529,7 @@ export function getBoshi12(params: {
 export function getAdjectiveStars(params: {
   solarDate: SimpleSolarDate;
   timeIndex: number;
+  dayDivide?: DayDivideMode;
   leapMonthMode: LeapMonthMode | boolean;
   gender: GenderLabel;
   algorithm: ZiweiAlgorithm;
@@ -537,8 +541,13 @@ export function getAdjectiveStars(params: {
   suiqian12: string[];
 }): ZiweiStar[][] {
   const stars = createEmptyStarBuckets();
-  const lunar = solarToLunarInfo(params.solarDate);
-  const monthIndex = fixLunarMonthIndex(params.solarDate, params.timeIndex, params.leapMonthMode);
+  const { effectiveDate, effectiveTimeIndex } = resolveZiweiEffectiveCalendar(
+    params.solarDate,
+    params.timeIndex,
+    params.dayDivide ?? 'forward',
+  );
+  const lunar = solarToLunarInfo(effectiveDate);
+  const monthIndex = fixLunarMonthIndex(effectiveDate, effectiveTimeIndex, params.leapMonthMode);
 
   const { hongluanIndex, tianxiIndex } = getLuanXiIndex(params.natalYearBranch);
 
@@ -590,15 +599,15 @@ export function getAdjectiveStars(params: {
 
   // 日系杂曜
   const { zuoIndex, youIndex } = getZuoYouIndex(monthIndex + 1);
-  const { changIndex, quIndex } = getChangQuIndex(params.timeIndex);
-  const dayIndex = params.timeIndex >= 12 ? lunar.lunarDay : lunar.lunarDay - 1;
+  const { changIndex, quIndex } = getChangQuIndex(effectiveTimeIndex);
+  const dayIndex = lunar.lunarDay - 1;
   const santaiIndex = fixIndex((zuoIndex + dayIndex) % 12);
   const bazuoIndex = fixIndex((youIndex - dayIndex) % 12);
   const enguangIndex = fixIndex(((changIndex + dayIndex) % 12) - 1);
   const tianguiIndex = fixIndex(((quIndex + dayIndex) % 12) - 1);
 
   // 时系杂曜
-  const fixedTime = fixIndex(params.timeIndex);
+  const fixedTime = fixIndex(effectiveTimeIndex);
   const taifuIndex = fixIndex(earthlyBranchToPalaceIndex('午') + fixedTime);
   const fenggaoIndex = fixIndex(earthlyBranchToPalaceIndex('寅') + fixedTime);
 

@@ -3,10 +3,13 @@ import { EARTHLY_BRANCHES, HEAVENLY_STEMS, getBranchWuxing, getStemWuxing, isCho
 import { getYearSixtyCycle } from './ganzhi-foundation';
 import { getBaziQiongtongAdvice } from './classics/bazi-qiongtong';
 import { selectQimenClassics } from './classics/qimen';
+import { isPublishableClassicExcerpt } from './classics/types';
 import { parseQuestionContext } from './question-context';
 import { buildPatternRelations } from './bazi/pattern-relations';
 import { analyzeZiweiPatternRelations, type ZiweiPattern, type ZiweiPatternPalace } from './ziwei-patterns';
 import { analyzeQimenPatternRelations } from './qimen/patterns';
+import { getDunJiaStem } from './qimen/layout';
+import { branchPalaces } from './qimen/palace';
 import type { QimenData } from './qimen/types';
 
 function getBeijingYear(timestamp?: number): number {
@@ -107,7 +110,7 @@ interface QimenGongLike {
   palaceNumber?: number;
   palaceName?: string;
   diZhi?: string[];
-  tianPan?: { stem?: string; companionStem?: string };
+  tianPan?: { stem?: string; companionStem?: string; star?: string; companionStar?: string };
   diPan?: { stem?: string };
   renPan?: { door?: string };
   jiuXing?: { star?: string };
@@ -158,20 +161,28 @@ export function buildQimenMatterFocusSection(
   const ctx = parseQuestionContext(question);
   const intent = ctx.qimenMatterIntent;
 
-  const findByStem = (stem: string | undefined) => {
-    if (!stem) return undefined;
-    const effective = stem === '甲' ? zhiFu : stem;
+  const getStars = (g: QimenGongLike): string[] =>
+    [g.tianPan?.star, g.tianPan?.companionStar, g.jiuXing?.star].filter((s): s is string => Boolean(s));
+  const hasStarMatch = (g: QimenGongLike, predicate: (star: string) => boolean) =>
+    getStars(g).some(predicate);
+
+  const findByGanZhi = (gz: string | undefined) => {
+    if (!gz) return undefined;
+    const stem = gz[0];
+    const effective = stem === '甲' ? getDunJiaStem(gz) : stem;
     return gongs.find(
       (g) =>
         (g.gong ?? g.palaceNumber) !== 5 &&
-        (g.tianPan?.stem === effective || g.tianPan?.companionStem === effective || (stem === '甲' && g.jiuXing?.star === zhiFu)),
+        (g.tianPan?.stem === effective
+          || g.tianPan?.companionStem === effective
+          || (stem === '甲' && Boolean(zhiFu) && hasStarMatch(g, (s) => s === zhiFu))),
     );
   };
 
   const dayStem = ganzhi?.day?.[0];
   const hourStem = ganzhi?.hour?.[0];
-  const dayGong = findByStem(dayStem);
-  const hourGong = findByStem(hourStem);
+  const dayGong = findByGanZhi(ganzhi?.day);
+  const hourGong = findByGanZhi(ganzhi?.hour);
 
   const targets: Array<{ label: string; test: (g: QimenGongLike) => boolean }> = [];
   if (intent === 'wealth') {
@@ -180,17 +191,17 @@ export function buildQimenMatterFocusSection(
   } else if (intent === 'career') {
     targets.push({ label: '官禄就业（开门）', test: (g) => g.renPan?.door?.includes('开') ?? false });
     if (zhiFu) {
-      targets.push({ label: `上级主事（${zhiFu}）`, test: (g) => g.jiuXing?.star === zhiFu });
+      targets.push({ label: `上级主事（${zhiFu}）`, test: (g) => (g.gong ?? g.palaceNumber) !== 5 && hasStarMatch(g, (s) => s === zhiFu) });
     }
   } else if (intent === 'relationship') {
     targets.push({ label: '姻缘媒合（六合）', test: (g) => g.shenPan?.god?.includes('六合') ?? false });
     targets.push({ label: '女方/阴方用神（乙奇）', test: (g) => g.tianPan?.stem === '乙' || g.tianPan?.companionStem === '乙' });
     targets.push({ label: '男方/夫星用神（庚金）', test: (g) => g.tianPan?.stem === '庚' || g.tianPan?.companionStem === '庚' });
   } else if (intent === 'health') {
-    targets.push({ label: '病神所在（天芮星）', test: (g) => g.jiuXing?.star?.includes('芮') ?? false });
+    targets.push({ label: '病神所在（天芮星）', test: (g) => (g.gong ?? g.palaceNumber) !== 5 && hasStarMatch(g, (s) => s.includes('芮')) });
     targets.push({ label: '良医医药（乙奇）', test: (g) => g.tianPan?.stem === '乙' || g.tianPan?.companionStem === '乙' });
   } else if (intent === 'academic') {
-    targets.push({ label: '考试主星（天辅星）', test: (g) => g.jiuXing?.star?.includes('辅') ?? false });
+    targets.push({ label: '考试主星（天辅星）', test: (g) => (g.gong ?? g.palaceNumber) !== 5 && hasStarMatch(g, (s) => s.includes('辅')) });
     targets.push({ label: '文书考卷（景门）', test: (g) => g.renPan?.door?.includes('景') ?? false });
   } else if (intent === 'travel') {
     targets.push({ label: '出行主门（开门）', test: (g) => g.renPan?.door?.includes('开') ?? false });
@@ -200,23 +211,28 @@ export function buildQimenMatterFocusSection(
     const tStem = gong.tianPan?.stem ?? '';
     const dStem = gong.diPan?.stem ?? '';
     const pair = tStem && dStem ? `${tStem}+${dStem}` : '';
-    const patternHit = pair ? selectQimenClassics({ stemPairs: [pair] })[0] : undefined;
+    const patternHit = pair
+      ? selectQimenClassics({ stemPairs: [pair] }).find(isPublishableClassicExcerpt)
+      : undefined;
+    const num = gong.gong ?? gong.palaceNumber;
+    const branches: string[] =
+      gong.diZhi ?? (num ? Object.entries(branchPalaces).filter(([, p]) => p === num).map(([b]) => b) : []);
     const isVoid =
       gong.isVoid ||
       gong.isEmpty ||
-      (gong.diZhi?.some((z) => voidBranches.includes(z)) ?? false);
+      branches.some((z: string) => voidBranches.includes(z));
+    const starDisplay = [...new Set(getStars(gong))].join('/');
     const tags = [
       gong.shenPan?.god,
-      gong.jiuXing?.star,
+      starDisplay,
       gong.renPan?.door,
-      pair,
+      pair ? `天盘${tStem}加地盘${dStem}` : '',
       patternHit ? `【${patternHit.title.replace(/^[^（]+（|）$/gu, '')}】` : '',
       isVoid ? '逢空亡' : '',
       gong.horse ? '带驿马' : '',
     ]
       .filter(Boolean)
       .join(' · ');
-    const num = gong.gong ?? gong.palaceNumber;
     const pName = gong.name ?? gong.palaceName;
     const palaceDesc = pName ? `落${pName}` : num ? `落${num}宫` : '落宫';
     return `- ${label}${palaceDesc}：${tags}`;
@@ -736,7 +752,8 @@ export function buildMethodSituationDigest(
       );
     }
     if (compat.usefulGodComplementarity?.level) {
-      const replaceNames = (text: string) => text.replace(/第一人/g, p1Name).replace(/第二人/g, p2Name);
+      const replaceNames = (text: string) =>
+        text.replace(/第一人|第二人/g, (t) => (t === '第一人' ? p1Name : p2Name));
       const j = replaceNames(compat.usefulGodComplementarity.judgment ?? '').replace(/。$/u, '');
       lines.push(
         `喜用互补：${compat.usefulGodComplementarity.level}${j ? `（${j}）` : ''}。`,
@@ -752,7 +769,8 @@ export function buildMethodSituationDigest(
     }
     if (compat.synastryBalance) {
       const sb = compat.synastryBalance;
-      const replaceNames = (text: string) => text.replace(/第一人/g, p1Name).replace(/第二人/g, p2Name);
+      const replaceNames = (text: string) =>
+        text.replace(/第一人|第二人/g, (t) => (t === '第一人' ? p1Name : p2Name));
       const extra = sb.crossPillarModulations?.[0] ?? sb.usefulTensions?.[0] ?? '';
       lines.push(
         `干支制衡：日柱「${sb.dayPillarPattern ?? ''}」、全盘「${sb.overallBalanceTag ?? ''}」${extra ? `；${replaceNames(extra)}` : ''}。`,
@@ -826,12 +844,21 @@ export function buildMethodSituationDigest(
     const crossCount = selected.evidence.crossMutagens?.length ?? 0;
     const fb = selected.evidence.flyingBalance;
     if (fb?.luPattern) {
-      const replaceNames = (text: string) => text.replace(/第一人/g, p1Name).replace(/第二人/g, p2Name);
+      const replaceNames = (text: string) =>
+        text.replace(/第一人|第二人/g, (t) => (t === '第一人' ? p1Name : p2Name));
       const jiList = fb.jiModulations ?? [];
-      const relieved = jiList.filter((j) => j.status === '有缓解').length;
+      const buffered = jiList.filter((j) => j.status === '有缓冲').length;
+      const mixed = jiList.filter((j) => j.status === '吉煞并见（须防叠忌/交战）').length;
+      const stacked = jiList.filter((j) => j.status === '叠忌承压').length;
       const unrelieved = jiList.filter((j) => j.status === '无明解').length;
+      const jiBreakdown = [
+        buffered ? `${buffered} 处有缓冲` : '',
+        mixed ? `${mixed} 处吉煞并见` : '',
+        stacked ? `${stacked} 处叠忌承压` : '',
+        unrelieved ? `${unrelieved} 处无明解` : '',
+      ].filter(Boolean).join('、');
       const jiNote = jiList.length
-        ? `；关键宫飞忌 ${jiList.length} 处（${relieved} 处有缓解、${unrelieved} 处无明解）`
+        ? `；关键宫飞忌 ${jiList.length} 处（${jiBreakdown}）`
         : '；未见核心宫飞忌直冲';
       lines.push(`双向飞化制衡：${replaceNames(fb.luPattern)}${jiNote}（生年跨盘四化 ${crossCount} 处）。`);
     } else {
@@ -1270,7 +1297,15 @@ export function buildMethodSituationDigest(
     const baziObj = rec.bazi as { chart?: { pillars?: Record<string, { gan?: string; zhi?: string }>; strength?: { status?: string }; patternOverview?: { pattern?: string }; usefulGod?: { favorableWuxing?: string[]; unfavorableWuxing?: string[] } } } | undefined;
     const ziweiObj = rec.ziwei as { natal?: { soulBranch?: string; fiveElementsClass?: string; palaces?: Array<{ name?: string; majorStars?: Array<{ name?: string }> }> } } | undefined;
     const astroObj = rec.astrolabe as { points?: Array<{ id?: string; sign?: string; house?: number }>; angles?: Array<{ id?: string; sign?: string }> } | undefined;
-    const crossRes = rec.crossResonance as { resonances?: string[]; divergences?: string[] } | undefined;
+    const corr = rec.baziZiweiCorroboration as {
+      crossSystemBalance?: {
+        dataStatus?: string;
+        resonances?: unknown[];
+        complements?: unknown[];
+        tensions?: unknown[];
+        incomparable?: string[];
+      };
+    } | null | undefined;
     const bz = baziObj?.chart;
     if (bz?.pillars?.day?.gan && bz.pillars.month?.zhi) {
       const fav = bz.usefulGod?.favorableWuxing?.join('、') || '';
@@ -1284,10 +1319,15 @@ export function buildMethodSituationDigest(
         `紫微与星盘：紫微命宫${ziweiObj.natal.soulBranch}（${mingStars}·${ziweiObj.natal.fiveElementsClass ?? ''}）${astroObj?.points ? `；星盘上升${astroObj.angles?.find((a) => a.id === 'asc')?.sign ?? ''}、太阳${astroObj.points.find((p) => p.id === 'sun')?.sign ?? ''}、月亮${astroObj.points.find((p) => p.id === 'moon')?.sign ?? ''}` : ''}。`,
       );
     }
-    if (crossRes && ((crossRes.resonances?.length ?? 0) > 0 || (crossRes.divergences?.length ?? 0) > 0)) {
-      lines.push(
-        `跨盘核验：检出 ${crossRes.resonances?.length ?? 0} 项强共振信号、${crossRes.divergences?.length ?? 0} 项跨盘张力。`,
-      );
+    const bal = corr?.crossSystemBalance;
+    if (bal) {
+      if ((bal.incomparable?.length ?? 0) > 0) {
+        lines.push('八字×紫微结构化核验：因输入或资料不足无法比较，请分别按单盘事实参看。');
+      } else if ((bal.resonances?.length ?? 0) > 0 || (bal.tensions?.length ?? 0) > 0 || (bal.complements?.length ?? 0) > 0) {
+        lines.push(
+          `八字×紫微结构化核验：检出 ${bal.resonances?.length ?? 0} 项同向条件、${bal.complements?.length ?? 0} 项互补线索、${bal.tensions?.length ?? 0} 项冲突/张力（仅限八字×紫微同确切出生时刻，其余体系独立呈现）。`,
+        );
+      }
     }
     return lines;
   }
@@ -1344,6 +1384,52 @@ export function buildMethodSituationDigest(
     return lines;
   }
 
+  if (method === 'vedic') {
+    const lagna = rec.lagna as { signZh?: string; nakshatra?: { sanskrit?: string; suyaoZh?: string } } | undefined;
+    const yogas = (rec.yogas as { verifiedList?: Array<{ zhName?: string; present?: boolean }> } | undefined)?.verifiedList ?? [];
+    const activeYogas = yogas.filter((y) => y.present).map((y) => y.zhName).filter(Boolean);
+    const dashas = rec.dashas as { active?: { vimshottari?: { maha?: string; antar?: string } } | null } | undefined;
+    if (lagna?.signZh) {
+      lines.push(`印占骨架：上升${lagna.signZh}（${lagna.nakshatra?.suyaoZh ?? ''}），命中格局 ${activeYogas.slice(0, 3).join('、') || '无重点大格'}${dashas?.active?.vimshottari ? `；当前大运 ${dashas.active.vimshottari.maha}/${dashas.active.vimshottari.antar}` : ''}。`);
+    }
+    return lines;
+  }
+
+  if (method === 'suyao') {
+    const p1 = rec.person1 as { lunarMansion?: { fullName?: string }; siderealMansion?: { fullName?: string } } | undefined;
+    const syn = rec.synastry as { lunarRelation?: { directionSummary?: string } } | undefined;
+    if (syn?.lunarRelation?.directionSummary) {
+      lines.push(`宿曜主线：${syn.lunarRelation.directionSummary}。`);
+    } else if (p1?.lunarMansion?.fullName) {
+      lines.push(`宿曜主线：农历本命${p1.lunarMansion.fullName}，天文真宿${p1.siderealMansion?.fullName ?? ''}。`);
+    }
+    return lines;
+  }
+
+  if (method === 'human-design') {
+    const t = rec.type as { nameZh?: string } | undefined;
+    const auth = rec.authority as { nameZh?: string } | undefined;
+    const prof = rec.profile as { code?: string } | undefined;
+    const channels = Array.isArray(rec.definedChannels)
+      ? (rec.definedChannels as Array<{ id?: string; nameZh?: string }>).map((c) => c.id).filter(Boolean)
+      : [];
+    const comp = rec.composite as {
+      centerRatioLabelZh?: string;
+      channels?: { electromagnetic?: unknown[]; companionship?: unknown[]; dominance?: unknown[]; compromise?: unknown[] };
+      person2?: { type?: { nameZh?: string }; profile?: { code?: string } };
+    } | undefined;
+    if (comp && t?.nameZh) {
+      lines.push(
+        `人类图合图骨架：${t.nameZh}(${prof?.code ?? ''}) × ${comp.person2?.type?.nameZh ?? ''}(${comp.person2?.profile?.code ?? ''})；合图 ${comp.centerRatioLabelZh ?? ''}，电磁通道 ${comp.channels?.electromagnetic?.length ?? 0} 条 / 伴侣 ${comp.channels?.companionship?.length ?? 0} 条 / 妥协 ${comp.channels?.compromise?.length ?? 0} 条。`,
+      );
+      return lines;
+    }
+    if (t?.nameZh) {
+      lines.push(`人类图骨架：${t.nameZh}｜${prof?.code ?? ''}｜${auth?.nameZh ?? ''}；已定义通道 ${channels.join('、') || '无（全开放反映者）'}。`);
+    }
+    return lines;
+  }
+
   if (method === 'ssgw') {
     const title = typeof rec.title === 'string' ? rec.title : (rec.lot as { title?: string } | undefined)?.title;
     const num = typeof rec.number === 'number' ? rec.number : undefined;
@@ -1356,12 +1442,86 @@ export function buildMethodSituationDigest(
     return lines;
   }
 
+  if (method === 'sanshan-shengbei') {
+    const base = rec.base as { juNumber?: number; tripod?: { name?: string }; balance?: number } | undefined;
+    const target = rec.target as { juNumber?: number; tripod?: { name?: string }; balance?: number } | undefined;
+    const evolution = rec.evolution as { mode?: string; trend?: string; recastTraces?: Array<{ seat?: string; finalLabel?: string }> } | undefined;
+    const patrol = rec.patrol as { final?: { name?: string; stance?: string } } | undefined;
+    const climate = rec.climate as { name?: string; nature?: string } | undefined;
+    if (base?.juNumber && target?.juNumber && patrol?.final?.name) {
+      const juSpan = base.juNumber === target.juNumber ? `第${base.juNumber}局` : `第${base.juNumber}局→第${target.juNumber}局`;
+      const liveHint = evolution?.recastTraces?.length
+        ? `；活眼：${evolution.recastTraces.map((t) => `${t.seat}→${t.finalLabel}`).join('、')}`
+        : '';
+      lines.push(
+        `圣筶主线：${juSpan}（${target.tripod?.name ?? ''}），终取「${patrol.final.name}」（${patrol.final.stance ?? ''}），${evolution?.mode ?? ''}·${evolution?.trend ?? ''}${liveHint}。`,
+      );
+      if (climate?.name) {
+        lines.push(`界石气候：${climate.name}（${climate.nature ?? ''}）。`);
+      }
+    }
+    return lines;
+  }
+
   if (method === 'zhuge') {
+    if (rec.mode === 'coins') {
+      const num = typeof rec.number === 'number' ? rec.number : undefined;
+      const name = typeof rec.name === 'string' ? rec.name : '';
+      const grade = typeof rec.grade === 'string' ? rec.grade : '';
+      if (num || name) {
+        lines.push(`神数铜钱主线：${num ? `第${num}卦` : ''}${name ? ` ${name}` : ''}${grade ? `（${grade}）` : ''}。`);
+      }
+      return lines;
+    }
     const sign = rec.sign as { poem?: string } | undefined;
     const num = typeof rec.number === 'number' ? rec.number : undefined;
     const summary = typeof rec.sourceSummary === 'string' ? rec.sourceSummary : '';
     if (sign?.poem || summary) {
       lines.push(`神数主线：${num ? `第${num}签` : '诸葛神数'}${summary ? `（${summary}）` : ''}。`);
+    }
+    return lines;
+  }
+
+  if (method === 'maya') {
+    const kin = typeof rec.kin === 'number' ? rec.kin : undefined;
+    const fullName = typeof rec.fullName === 'string' ? rec.fullName : '';
+    const wavespell = rec.wavespell as { nameZh?: string; day?: number } | undefined;
+    const composite = rec.composite as { compositeKin?: number; compositeNode?: { fullName?: string } } | undefined;
+    if (kin && fullName) {
+      lines.push(`玛雅主线：Kin ${kin} ${fullName}（${wavespell?.nameZh ?? ''} 第${wavespell?.day ?? '?'}天）${composite?.compositeKin ? `；合盘 Kin ${composite.compositeKin} ${composite.compositeNode?.fullName ?? ''}` : ''}。`);
+    }
+    return lines;
+  }
+
+  if (method === 'runes') {
+    const spreadNameZh = typeof rec.spreadNameZh === 'string' ? rec.spreadNameZh : '卢恩阵';
+    const drawn = Array.isArray(rec.drawn) ? rec.drawn as Array<{ rune?: { symbol?: string; nameOldNorse?: string }; orientationLabel?: string }> : [];
+    if (drawn.length) {
+      const summary = drawn.map((d) => `${d.rune?.symbol ?? ''}${d.rune?.nameOldNorse ?? ''}(${d.orientationLabel ?? ''})`).join(' · ');
+      lines.push(`卢恩主线：${spreadNameZh} — ${summary}。`);
+    }
+    return lines;
+  }
+
+  if (method === 'horary') {
+    const PLANET_ZH_MAP: Record<string, string> = {
+      sun: '太阳',
+      moon: '月亮',
+      mercury: '水星',
+      venus: '金星',
+      mars: '火星',
+      jupiter: '木星',
+      saturn: '土星',
+    };
+    const asc = rec.asc as { formattedDeg?: string } | undefined;
+    const rawQuerent = typeof rec.querentLord === 'string' ? rec.querentLord : '';
+    const rawQuesited = typeof rec.quesitedLord === 'string' ? rec.quesitedLord : '';
+    const querentLord = PLANET_ZH_MAP[rawQuerent.toLowerCase()] ?? rawQuerent;
+    const quesitedLord = PLANET_ZH_MAP[rawQuesited.toLowerCase()] ?? rawQuesited;
+    const voc = rec.voidOfCourse as { isVoid?: boolean } | undefined;
+    const strictures = Array.isArray(rec.strictures) ? rec.strictures : [];
+    if (asc?.formattedDeg) {
+      lines.push(`卜卦骨架：上升 ${asc.formattedDeg}（1宫主 ${querentLord} ↔ 事体主 ${quesitedLord}），月亮${voc?.isVoid ? '空亡' : '有传相'}${strictures.length ? `，审盘警示 ${strictures.length} 项` : '，盘面有效'}。`);
     }
     return lines;
   }

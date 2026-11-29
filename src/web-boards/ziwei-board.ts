@@ -298,7 +298,7 @@ export function renderZiweiBoard(container: HTMLElement, value: unknown): boolea
     titleGroup.append(el('span', { className: 'board-chip', text: rules.plateType === 'earth' ? '地盘·身宫立极' : '人盘·福德立极' }));
   }
   if (rules?.mutagenSchool && rules.mutagenSchool !== 'default') {
-    const label = ({ zhongzhou: '中州四化', quanshu: '全书四化', tianfu: '天府科四化' } as Record<string, string>)[rules.mutagenSchool];
+    const label = ({ zhongzhou: '中州四化', zhanyan: '占验四化', quanshu: '全书四化', tianfu: '天府科四化' } as Record<string, string>)[rules.mutagenSchool];
     if (label) titleGroup.append(el('span', { className: 'board-chip', text: label }));
   }
   if (originPalace) {

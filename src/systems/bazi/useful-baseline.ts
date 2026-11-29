@@ -41,14 +41,20 @@ export function buildUsefulBaseline(pillars: Pillars, strength: ReturnType<typeo
     const microBias = supportCount > constraintCount ? '偏生扶' : constraintCount > supportCount ? '偏克泄' : '均衡';
     if (isWinter) {
       rule = '中和调候流通';
-      favorable = [...new Set(['火', microBias === '偏克泄' ? resource : output])];
+      const winterAssist = microBias === '偏克泄'
+        ? (resource === '水' ? '金' : resource === '金' ? '木' : resource)
+        : (output === '水' ? '木' : output);
+      favorable = [...new Set(['火', winterAssist])];
       unfavorable = [...new Set(['水', microBias === '偏克泄' ? officer : companion].filter((el) => !favorable.includes(el)))];
-      basis = `中和生于冬月寒湿（微${microBias}），先取火暖局调候，辅以顺势流通`;
+      basis = `中和生于冬月寒湿（微${microBias}），先取火暖局调候，辅以避寒流通`;
     } else if (isSummer) {
       rule = '中和调候流通';
-      favorable = [...new Set(['水', microBias === '偏克泄' ? resource : output])];
+      const summerAssist = microBias === '偏克泄'
+        ? (resource === '火' ? '木' : resource === '木' ? '金' : resource)
+        : (output === '火' ? '金' : output);
+      favorable = [...new Set(['水', summerAssist])];
       unfavorable = [...new Set(['火', microBias === '偏克泄' ? officer : companion].filter((el) => !favorable.includes(el)))];
-      basis = `中和生于夏月炎燥（微${microBias}），先取水润局调候，辅以顺势流通`;
+      basis = `中和生于夏月炎燥（微${microBias}），先取水润局调候，辅以避燥流通`;
     } else if (microBias === '偏生扶') {
       rule = '中和流通';
       favorable = [output, wealth];

@@ -1,3 +1,5 @@
+import { SolarTerm } from 'tyme4ts';
+import { createUtcTimestamp, resolveCivilDayStart } from '../huangji/civil-time';
 import { mountains, mountainTrigram } from '../compass';
 import {
   detectXuankongCombinations,
@@ -94,8 +96,23 @@ function classify(yun: number, sit: number, facing: number, shan: number[], xian
   return '替卦未成四正局';
 }
 
+/** 按立春切分 1800–2200 年建造/起运年份候选（东八区基准，跨立春保留双候选）。 */
+export function solarTermYearCandidates(input: { year: number; month: number; day: number; timezone?: number }) {
+  if (!Number.isInteger(input.year) || input.year < 1800 || input.year > 2200) {
+    throw new Error('建造或起运年份须在 1800 至 2200 之间。');
+  }
+  const timezone = input.timezone ?? 8;
+  const term = SolarTerm.fromIndex(input.year, 3).getJulianDay().getSolarTime();
+  const boundary = createUtcTimestamp(term.getYear(), term.getMonth() - 1, term.getDay(), term.getHour() - 8, term.getMinute(), term.getSecond());
+  const dayStart = resolveCivilDayStart({ year: input.year, month: input.month, day: input.day, timezone }).utcTimestamp;
+  const nextWall = new Date(createUtcTimestamp(input.year, input.month - 1, input.day) + 86_400_000);
+  const dayEnd = resolveCivilDayStart({ year: nextWall.getUTCFullYear(), month: nextWall.getUTCMonth() + 1, day: nextWall.getUTCDate(), timezone }).utcTimestamp;
+  const years = dayStart < boundary && dayEnd > boundary ? [input.year - 1, input.year] : [dayEnd <= boundary ? input.year - 1 : input.year];
+  return { years, status: years.length > 1 ? '交界双候选' as const : '已核定' as const };
+}
+
 /** 按已确定的坐山计算下卦或替卦；替卦的兼向核定由上层完成。 */
-export function calculateXuanKongPlate(year: number, sitMountain: string, mode: '下卦' | '替卦') {
+export function calculateXuanKongPlate(year: number, sitMountain: string, mode: '下卦' | '替卦', evaluationYun?: number) {
   const period = resolvePeriod(year);
   const index = mountains.indexOf(sitMountain);
   if (index < 0 || !['下卦', '替卦'].includes(mode)) throw new Error('须提供有效二十四坐山及起法。');
@@ -144,6 +161,7 @@ export function calculateXuanKongPlate(year: number, sitMountain: string, mode: 
     formation as Formation,
     facingPalace,
     replacement ? palaces : palaceGrid,
+    evaluationYun ?? period.yun,
   );
 
   return {

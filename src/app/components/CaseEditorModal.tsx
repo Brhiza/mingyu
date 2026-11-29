@@ -10,6 +10,7 @@ import type { PersonFormCardHandle } from './person/person-form-helpers';
 import {
   Button,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -65,7 +66,7 @@ export function CaseEditorModal({
           </DialogTitle>
         </DialogHeader>
 
-        <div className="case-editor-body min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <DialogBody className="case-editor-body">
           {open ? (
             <PersonFormCard
               key={editingCase?.id ?? '__new__'}
@@ -81,7 +82,7 @@ export function CaseEditorModal({
           {errorText ? (
             <div className="workspace-ui-form-error mt-3">{errorText}</div>
           ) : null}
-        </div>
+        </DialogBody>
 
         <DialogFooter className="case-editor-actions">
           <Button variant="secondary" size="md" onClick={onClose}>

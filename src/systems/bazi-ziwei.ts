@@ -3,9 +3,9 @@ import type { baziZiweiIndependentInput } from '../schema';
 import type { RuntimeContext } from '../runtime-context';
 import { sameJsonValue } from '../json-value';
 import { calculateBaziIndependentData } from './bazi';
-import { calculateZiweiIndependentData, collectZiweiMajorStars, formatZiweiStarLabel } from './ziwei';
+import { calculateZiweiIndependentData, formatZiweiStarLabel, selectZiweiClassicsForPalaces } from './ziwei';
 import { isLunarDateDiscrepancyWarning } from './birth-time';
-import { dedupeExcerpts, formatClassicExcerpts, selectBaziClassics, selectZiweiClassics } from './classics';
+import { dedupeExcerpts, formatClassicExcerpts, selectBaziClassics } from './classics';
 import { baziSchools } from './bazi/prompt-options';
 import { summarizeClimate } from './bazi/climate';
 import { summarizeClimateDecision } from './bazi/climate-decision';
@@ -16,6 +16,7 @@ import { formatFortuneShensha } from './bazi/fortune-shensha';
 import { formatBaziShensha, formatBaziShenshaHits, partitionBaziShensha } from './bazi/shensha';
 import { formatNatalFlying, formatScopeMutagens } from './ziwei-flying';
 import { evaluateBaziZiweiCorroboration, formatCorroborationSection, formatCrossSystemBalanceSection, type BaziZiweiCorroborationResult } from './bazi-ziwei-corroboration';
+import { assertAlignedBaziZiweiCharts } from './bazi-ziwei-alignment';
 import { buildMethodSituationDigest } from './situation-digest';
 
 type Input = z.infer<typeof baziZiweiIndependentInput>;
@@ -41,28 +42,7 @@ async function calculateData(input: Source, context?: RuntimeContext) {
   const exact = source.birth.clock.kind === 'exact';
   const bazi = await calculateBaziIndependentData({ birth: source.birth, gender: source.gender, ...(exact && source.referenceTime ? { referenceTime: source.referenceTime } : {}) }, context);
   const ziwei = await calculateZiweiIndependentData({ birth: source.birth, gender: source.gender, referenceTime: source.referenceTime, rules: source.ziweiRules });
-  let alignment: { kind: 'exact'; timestamp: number } | { kind: 'candidates'; source: unknown; candidates: Array<{ startTimestamp: number; endTimestamp: number; endExclusive: true; timezone: number; baziIndex: number; ziweiIndex: number }> };
-  if (bazi.chart && !('unknown' in ziwei)) {
-    if (bazi.chart.basis.utcTimestamp !== Date.parse(ziwei.basis.utcDateTime)) throw new Error('八字与紫微出生瞬时不一致。');
-    alignment = { kind: 'exact', timestamp: bazi.chart.basis.utcTimestamp };
-  } else if (bazi.unknown && 'unknown' in ziwei) {
-    const a = bazi.unknown.segments, b = ziwei.unknown.candidates;
-    const firstSource = bazi.unknown.source, secondSource = ziwei.unknown.source;
-    if (firstSource.startTimestamp !== secondSource.startTimestamp || firstSource.endTimestamp !== secondSource.endTimestamp || firstSource.excludedSeconds !== secondSource.excludedSeconds) throw new Error('八字与紫微的出生范围不一致。');
-    const candidates: Array<{ startTimestamp: number; endTimestamp: number; endExclusive: true; timezone: number; baziIndex: number; ziweiIndex: number }> = [];
-    let i = 0, j = 0;
-    while (i < a.length && j < b.length) {
-      const startTimestamp = Math.max(a[i].startTimestamp, b[j].startTimestamp), endTimestamp = Math.min(a[i].endTimestamp, b[j].endTimestamp);
-      if (startTimestamp < endTimestamp) {
-        if (a[i].timezone !== b[j].timezone) throw new Error('八字与紫微候选时区不一致。');
-        candidates.push({ startTimestamp, endTimestamp, endExclusive: true, timezone: a[i].timezone, baziIndex: i, ziweiIndex: j });
-      }
-      if (a[i].endTimestamp <= b[j].endTimestamp) i++; else j++;
-    }
-    const covered = candidates.reduce((sum, item) => sum + item.endTimestamp - item.startTimestamp, 0);
-    if (!candidates.length || covered !== firstSource.endTimestamp - firstSource.startTimestamp - firstSource.excludedSeconds * 1000) throw new Error('八字与紫微候选交集没有覆盖全部有效出生时间。');
-    alignment = { kind: 'candidates', source: firstSource, candidates };
-  } else throw new Error('八字与紫微出生精度不一致。');
+  const alignment = assertAlignedBaziZiweiCharts(bazi, ziwei);
   const calendarWarnings = ('unknown' in ziwei ? ziwei.unknown.candidates.flatMap((item) => item.chart.limitations) : ziwei.limitations).filter(isLunarDateDiscrepancyWarning);
   let corroboration: BaziZiweiCorroborationResult | undefined;
   if (alignment.kind === 'exact' && bazi.chart && !('unknown' in ziwei)) {
@@ -99,7 +79,7 @@ function render(data: Data, question: string, options?: Input['prompt']) {
       const baziFacts = theme.pillars.map((key) => `${labels[key]}${value.pillars[key].ganZhi}${value.pillars[key].tenGod}`).join('、');
       const palaceFacts = value.ziwei.palaces.filter((palace) => (theme.palaces as readonly string[]).includes(palace.name) || (palace.isBodyPalace && ['overview', 'character', 'inner-world'].includes(theme.id))).map((palace) => {
         const selectedStars = detail === 'concise' ? palace.majorStars : detail === 'standard' ? [...palace.majorStars, ...palace.minorStars] : [...palace.majorStars, ...palace.minorStars, ...palace.adjectiveStars];
-        const opp = value.ziwei.palaces[(palace.index + 6) % 12];
+        const opp = value.ziwei.palaces.find((p) => p.index === (palace.index + 6) % 12);
         const emptyBorrow = palace.majorStars.length === 0 && opp && opp.majorStars.length > 0
           ? `［空宫，借对宫${opp.name}${opp.majorStars.map((s) => formatZiweiStarLabel(s)).join('、')}］`
           : '';
@@ -121,7 +101,16 @@ function render(data: Data, question: string, options?: Input['prompt']) {
       value.conger?.competingWealth ? `从财优先${value.conger.competingWealth}` : detail === 'professional' ? '从财优先未命中' : '',
     ].filter(Boolean);
     const genderLabel = data.input.gender === 'male' ? '乾造（男）' : data.input.gender === 'female' ? '坤造（女）' : '';
-    return `【双系统盘面】\n${genderLabel ? `性别：${genderLabel}；` : ''}八字${pillarText}；旺衰模型${value.strength.status}（月令${value.strength.tendencies.month}、根气${value.strength.tendencies.root}、结构${value.strength.tendencies.structure}）；普通取格候选${value.ordinaryPattern.candidate}（${value.ordinaryPattern.source}）；${specialParts.length ? `${specialParts.join('；')}；` : ''}已核算路线优先${value.patternOverview.pattern}；取用基础方向有利${value.usefulBaseline.favorable.join('、') || '中和随运调衡'}、不利${value.usefulBaseline.unfavorable.join('、') || '随岁运偏颇防忌'}；${summarizeClimate(value.climate)}；${summarizeClimateDecision(value.climateDecision)}；紫微命宫${value.ziwei.soulBranch}、身宫${value.ziwei.bodyBranch}、命主${value.ziwei.soul}、身主${value.ziwei.body}、${value.ziwei.fiveElementsClass}。${difference}\n\n${body}\n\n【紫微相关宫位的本命宫干四化】\n${formatNatalFlying(relevantPalaces)}`;
+    const baziHeaderLine = [
+      genderLabel ? `性别：${genderLabel}` : '',
+      `八字：${pillarText}`,
+      `旺衰模型${value.strength.status}（月令${value.strength.tendencies.month}、根气${value.strength.tendencies.root}、结构${value.strength.tendencies.structure}）`,
+      `主格取向「${value.patternOverview.pattern}」（候选${value.ordinaryPattern.candidate}·${value.ordinaryPattern.source}）`,
+      ...(specialParts.length ? [specialParts.join('；')] : []),
+    ].filter(Boolean).join('；');
+    const climateLine = `取用与调候：基础有利${value.usefulBaseline.favorable.join('、') || '中和随运调衡'}、不利${value.usefulBaseline.unfavorable.join('、') || '随岁运偏颇防忌'}；${summarizeClimate(value.climate)}；${summarizeClimateDecision(value.climateDecision)}。`;
+    const ziweiHeaderLine = `紫微骨架：命宫${value.ziwei.soulBranch}、身宫${value.ziwei.bodyBranch}、命主${value.ziwei.soul}、身主${value.ziwei.body}、${value.ziwei.fiveElementsClass}。${difference}`;
+    return `【双系统盘面】\n${baziHeaderLine}\n${climateLine}\n${ziweiHeaderLine}\n\n${body}\n\n【紫微相关宫位的本命宫干四化】\n${formatNatalFlying(relevantPalaces)}`;
   };
   let facts: string;
   if (data.alignment.kind === 'exact') facts = describe();
@@ -176,15 +165,43 @@ function render(data: Data, question: string, options?: Input['prompt']) {
           : selected !== undefined
             ? [view(selected)]
             : data.alignment.candidates.map((_, index) => view(index));
-        return formatClassicExcerpts(
-          dedupeExcerpts(
-            views.flatMap((v) => [
-              ...selectBaziClassics(v.pillars.day.gan, v.ordinaryPattern.candidate, v.pillars.month.zhi),
-              ...selectZiweiClassics(collectZiweiMajorStars(v.ziwei.palaces)),
-            ]),
+        const listsByCandidate = views.map((v) => dedupeExcerpts([
+          ...selectBaziClassics(
+            v.pillars.day.gan,
+            v.patternOverview.pattern || v.ordinaryPattern.candidate,
+            v.pillars.month.zhi,
+            {
+              climateApplicability: v.climate.applicability,
+              climateMissingInputs: [...new Set(v.climate.candidates.flatMap((c) => c.missingInputs))],
+              climateConflicts: v.climateDecision.conflicts.map(
+                (id) => v.climate.candidates.find((c) => c.id === id)?.label ?? '调候候选存在冲突',
+              ),
+              patternStatus: v.patternEvidence.decision?.status,
+              patternReason: v.patternEvidence.decision?.reason,
+              schools: options.baziSchools?.map((s) => baziSchools[s].label),
+              isUnknownTime: data.alignment.kind !== 'exact',
+            },
           ),
-          '典籍片段',
-        );
+          ...selectZiweiClassicsForPalaces(v.ziwei.palaces, {
+            schools: options.ziweiSchools,
+            isUnknownTime: data.alignment.kind !== 'exact',
+          }),
+        ]));
+        const selectedExcerpts = listsByCandidate.length <= 1
+          ? (listsByCandidate[0] ?? [])
+          : (() => {
+              const keyOf = (e: { book: string; chapter?: string; title: string; quote: string }) =>
+                `${e.book}::${e.chapter ?? ''}::${e.title}::${e.quote}`;
+              const common = new Set(listsByCandidate[0].map(keyOf));
+              for (const list of listsByCandidate.slice(1)) {
+                const keys = new Set(list.map(keyOf));
+                for (const k of common) {
+                  if (!keys.has(k)) common.delete(k);
+                }
+              }
+              return listsByCandidate[0].filter((e) => common.has(keyOf(e)));
+            })();
+        return formatClassicExcerpts(selectedExcerpts, '典籍片段', { showEmptyNote: true });
       })()
     : '';
   const digestPayload = activeCorroboration && activeCorroboration !== data.corroboration
@@ -218,5 +235,6 @@ export async function baziZiweiIndependent(input: Input, context?: RuntimeContex
 export async function promptForSavedBaziZiweiIndependent(data: unknown, source: Source, question: string, options?: Input['prompt'], context?: RuntimeContext) {
   const expected = await calculateData(source, context);
   if (!sameJsonValue(data, expected, 1e-9)) throw new Error('八字紫微合参与出生资料不一致。');
-  return render(expected, question, options ?? source.prompt);
+  const fallback = source.prompt ? { ...source.prompt, includeClassics: false } : undefined;
+  return render(expected, question, options ?? fallback);
 }

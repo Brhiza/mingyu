@@ -90,6 +90,14 @@ export interface YilinEntry {
   text: string;
 }
 
+const TRAD_HEX_CHAR_MAP: Record<string, string> = {
+  為: '为', 訟: '讼', 師: '师', 隨: '随', 蠱: '蛊', 臨: '临', 觀: '观', 賁: '贲',
+  剝: '剥', 復: '复', 無: '无', 頤: '颐', 過: '过', 離: '离', 恆: '恒', 遯: '遁',
+  壯: '壮', 晉: '晋', 損: '损', 漸: '渐', 歸: '归', 豐: '丰', 兌: '兑', 渙: '涣',
+  節: '节', 既: '既', 濟: '济', 風: '风', 澤: '泽', 雷: '雷', 山: '山', 火: '火',
+  水: '水', 天: '天', 地: '地', 謙: '谦',
+};
+
 /**
  * 将卦名（含简体、繁体、异体及周易全名如“乾为天”）规范化为《焦氏易林》64 卦名。
  */
@@ -98,7 +106,8 @@ export function normalizeYilinHexagramName(value: string): string | undefined {
   const trimmed = value.trim().replace(/卦$/u, '');
   if (!trimmed) return undefined;
 
-  const candidate = FULL_NAME_TO_SHORT.get(trimmed) ?? trimmed;
+  const simplified = Array.from(trimmed, (ch) => TRAD_HEX_CHAR_MAP[ch] ?? ch).join('');
+  const candidate = FULL_NAME_TO_SHORT.get(trimmed) ?? FULL_NAME_TO_SHORT.get(simplified) ?? trimmed;
   if (HEXAGRAM_INDEX.has(candidate)) {
     return candidate;
   }
@@ -106,7 +115,7 @@ export function normalizeYilinHexagramName(value: string): string | undefined {
 }
 
 /**
- * 按本卦与变卦查询《焦氏易林》4,096 卦变林辞。
+ * 按本卦与变卦查询《焦氏易林》4,096 卦变林辞（未加载时安全返回 undefined）。
  */
 export function getYilinEntry(baseHexagram: string, targetHexagram: string): YilinEntry | undefined {
   const base = normalizeYilinHexagramName(baseHexagram);
@@ -118,7 +127,7 @@ export function getYilinEntry(baseHexagram: string, targetHexagram: string): Yil
   if (baseIdx === undefined || targetIdx === undefined) return undefined;
 
   if (!loadedYilinEntries) {
-    throw new Error('《焦氏易林》资料尚未加载。');
+    return undefined;
   }
   const text = loadedYilinEntries[baseIdx * YILIN_HEXAGRAM_ORDER.length + targetIdx];
   if (text === undefined) return undefined;
@@ -132,7 +141,7 @@ export function getYilinEntry(baseHexagram: string, targetHexagram: string): Yil
 }
 
 /**
- * 严格查询《焦氏易林》林辞，无效卦名时抛出中文错误。
+ * 严格查询《焦氏易林》林辞，无效卦名或未加载时抛出中文错误。
  */
 export function queryYilinEntry(baseHexagram: string, targetHexagram: string): YilinEntry {
   const base = normalizeYilinHexagramName(baseHexagram);
@@ -143,6 +152,9 @@ export function queryYilinEntry(baseHexagram: string, targetHexagram: string): Y
   if (!target) {
     throw new Error(`变卦不是有效的六十四卦名：${targetHexagram || '（空）'}。`);
   }
+  if (!loadedYilinEntries) {
+    throw new Error('《焦氏易林》资料尚未加载。');
+  }
   const entry = getYilinEntry(base, target);
   if (!entry) {
     throw new Error(`《焦氏易林》中未找到 ${base}之${target} 条目。`);
@@ -151,8 +163,12 @@ export function queryYilinEntry(baseHexagram: string, targetHexagram: string): Y
 }
 
 export function explainYilinTone(verse: string): string {
-  const positiveHits = (verse.match(/(吉|喜|利|福|安|和|成|通|昌|乐|泰|兴|贵|丰|得|归)/gu) ?? []).length;
-  const cautionHits = (verse.match(/(忧|灾|阻|难|失|危|悔|凶|病|讼|苦|败|伤|亡|惊|困)/gu) ?? []).length;
+  const sanitized = verse.replace(
+    /(?:不|无|無|弗|未)(?:吉|喜|利|福|安|和|成|通|昌|樂|乐|泰|興|兴|貴|贵|豐|丰|得|歸|归|憂|忧|災|灾|阻|難|难|失|危|悔|凶|病|訟|讼|苦|敗|败|傷|伤|亡|驚|惊|困)/gu,
+    '',
+  );
+  const positiveHits = (sanitized.match(/(吉|喜|利|福|安|和|成|通|昌|乐|泰|兴|贵|丰|得|归)/gu) ?? []).length;
+  const cautionHits = (sanitized.match(/(忧|灾|阻|难|失|危|悔|凶|病|讼|苦|败|伤|亡|惊|困)/gu) ?? []).length;
   if (positiveHits > cautionHits + 1) {
     return '林辞主基调偏吉顺畅达，重在顺势推进或得贵人相济。';
   }
@@ -161,6 +177,10 @@ export function explainYilinTone(verse: string): string {
   }
   return '林辞取比兴象征，兼具转机与权衡之意，须结合卦象与所问具体人事合看。';
 }
+
+const YILIN_SOURCE_URL = 'https://zh.wikisource.org/wiki/%E7%84%A6%E6%B0%8F%E6%98%93%E6%9E%97';
+const YILIN_EDITION =
+  `西汉·焦延寿《焦氏易林》（维基文库公开转录本 ${YILIN_SOURCE_URL}，项目内录 4,096 变通行本林辞）`;
 
 /**
  * 为梅花易数或六爻生成按需附带的《焦氏易林》典籍片段。
@@ -180,7 +200,16 @@ export function selectYilinClassic({
     book: '焦氏易林',
     title: entry.key,
     quote: entry.text,
+    textType: 'verbatim',
+    edition: YILIN_EDITION,
     explanation: explainYilinTone(entry.text),
     condition: `${entry.base}→${entry.target}`,
+    counterCondition: '《焦氏易林》属汉代占易林辞系统，仅供象意参看；静卦以本卦林辞为主、动变以本之变林辞为主，不能覆盖京房六爻世应用神或梅花体用生克判断。',
+    variantNote: '《焦氏易林》历代刻本（如四部丛刊本、牟庭校本）间偶有异字，取象须与本变卦实盘合参。',
+    provenance: {
+      status: 'verified',
+      sourceUrl: YILIN_SOURCE_URL,
+      edition: YILIN_EDITION,
+    },
   };
 }

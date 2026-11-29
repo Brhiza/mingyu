@@ -11,7 +11,7 @@ const seasonalElements: Record<string, string> = Object.fromEntries([
   ['立夏,小满,芒种,夏至', '火'], ['立秋,处暑,白露,秋分', '金'], ['立冬,小雪,大雪,冬至', '水'],
 ].flatMap(([terms, element]) => terms.split(',').map((term) => [term, element])));
 const officers: Record<string, { fortune: '吉' | '凶' | '平'; meaning: string }> = {
-  建: { fortune: '凶', meaning: '建为岁君，宜不宜动土、开仓，出行上任尚可' },
+  建: { fortune: '凶', meaning: '建为岁君，不宜动土、开仓，出行上任尚可' },
   除: { fortune: '吉', meaning: '除为扫舍，宜解除、治病、扫舍，忌出行嫁娶' },
   满: { fortune: '凶', meaning: '满为福德，宜祭祀、祈福、进人口，忌栽种下葬' },
   平: { fortune: '凶', meaning: '平为六合，宜修造、动土，忌嫁娶出行' },
@@ -32,7 +32,7 @@ export function buildSeasonality(ganzhi: { year: string; month: string; day: str
   const reference = new Date(referenceDate.getTime() + 8 * 3_600_000);
   const time = SolarTime.fromYmdHms(reference.getUTCFullYear(), reference.getUTCMonth() + 1, reference.getUTCDate(), reference.getUTCHours(), reference.getUTCMinutes(), reference.getUTCSeconds());
   const term = time.getTerm(), currentJieQi = term.getName(), start = term.getJulianDay().getSolarTime();
-  const diff = Math.floor(time.getJulianDay().getDay() - start.getJulianDay().getDay());
+  const diff = Math.max(0, Math.floor(time.getJulianDay().getDay() - start.getJulianDay().getDay()));
   const phaseIndex = Math.min(2, Math.floor(diff / 5));
   const phase = (['上元', '中元', '下元'] as const)[phaseIndex];
   const termYear = currentJieQi === '冬至' && start.getMonth() === 12 ? start.getYear() + 1 : start.getYear();

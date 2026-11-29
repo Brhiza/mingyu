@@ -1,8 +1,9 @@
 /**
  * 先天圆图阴阳半周与值年卦爻数。
- * 《朱子语类》卷六十五：复至乾属阳，姤至坤属阴；内卦震离兑乾与巽坎艮坤分列两边。
+ * 《朱子语类》卷六十四：复至乾为阳，姤至坤为阴；内卦震离兑乾与巽坎艮坤分列两边。
  */
 import hexagramsData from '../huangji-hexagrams.json';
+import { shortHexagramName } from './hexagram';
 import type { HuangjiStandardForecast } from './standard';
 
 
@@ -20,7 +21,7 @@ export function evaluateHuangjiEraTrend(forecast: HuangjiStandardForecast): Huan
   const annual = forecast?.hexagrams?.annual;
   const hexagram = hexagramsData.find((item) => item.id === annual?.id);
   if (!annual || !hexagram) throw new Error('值年卦资料无效。');
-  const annualName = hexagram.upper === hexagram.lower ? hexagram.upper : hexagram.name.slice(2);
+  const annualName = shortHexagramName(hexagram);
   if (
     annual.name !== hexagram.name ||
     annual.shortName !== annualName ||
@@ -36,9 +37,12 @@ export function evaluateHuangjiEraTrend(forecast: HuangjiStandardForecast): Huan
   const half = yangHalf ? '复至乾的阳半周' : '姤至坤的阴半周';
   let phase: HuangjiEraTrendResult['phase'];
   let trendNature: string;
-  if (annualName === '乾') {
+  if (annualName === '乾' || annualName === '夬') {
     phase = '极盛防变';
-    trendNature = '六爻纯阳，处于圆图阳半周终点，取阳极阴生之象';
+    trendNature =
+      annualName === '乾'
+        ? '六爻纯阳，处于圆图阳半周终点，取阳极阴生之象'
+        : '五阳在下、一阴居上，为六十卦圆图阳半周终点（紧接姤转阴），取阳盛将决之象';
   } else if (annualName === '坤' || annualName === '剥') {
     phase = '剥极将生';
     trendNature =

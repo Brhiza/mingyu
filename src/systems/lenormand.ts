@@ -153,21 +153,33 @@ function placeCards(spreadType: Spread, ids: readonly number[]): Card[] {
 function buildCombinations(spreadType: Spread, cards: Card[]): Combination[] {
   const candidates: { first: Card; second: Card; relation: Relation; rowDistance: number; columnDistance: number }[] = [];
   const grid = spreadType === 'nine' || spreadType === 'grandTableau';
-  for (let i = 0; i < cards.length; i++) for (let j = i + 1; j < cards.length; j++) {
-    const first = cards[i], second = cards[j];
-    if (!grid) {
-      if (j !== i + 1 || (spreadType === 'decision' && first.position === '选择A走向' && second.position === '选择B')) continue;
-      candidates.push({ first, second, relation: '牌序相邻', rowDistance: 0, columnDistance: 0 });
-      continue;
+  if (!grid && spreadType === 'decision') {
+    const decisionEdges: readonly [number, number][] = [[0, 1], [0, 3], [1, 2], [3, 4], [2, 5], [4, 5]];
+    for (const [a, b] of decisionEdges) {
+      if (cards[a] && cards[b]) {
+        candidates.push({ first: cards[a], second: cards[b], relation: '牌序相邻', rowDistance: 0, columnDistance: 0 });
+      }
     }
-    const rowDistance = Math.abs(first.row! - second.row!);
-    const columnDistance = Math.abs(first.column! - second.column!);
-    if (rowDistance > 1 || columnDistance > 1 || rowDistance + columnDistance === 0) continue;
-    candidates.push({ first, second, rowDistance, columnDistance, relation: rowDistance === 0 ? '横向相邻' : columnDistance === 0 ? '纵向相邻' : '对角相邻' });
+  } else {
+    for (let i = 0; i < cards.length; i++) for (let j = i + 1; j < cards.length; j++) {
+      const first = cards[i], second = cards[j];
+      if (!grid) {
+        if (j !== i + 1) continue;
+        candidates.push({ first, second, relation: '牌序相邻', rowDistance: 0, columnDistance: 0 });
+        continue;
+      }
+      const rowDistance = Math.abs(first.row! - second.row!);
+      const columnDistance = Math.abs(first.column! - second.column!);
+      if (rowDistance > 1 || columnDistance > 1 || rowDistance + columnDistance === 0) continue;
+      candidates.push({ first, second, rowDistance, columnDistance, relation: rowDistance === 0 ? '横向相邻' : columnDistance === 0 ? '纵向相邻' : '对角相邻' });
+    }
   }
   return candidates.flatMap(({ first, second, relation, rowDistance, columnDistance }) => {
     const direct = `${first.name}+${second.name}`, reverse = `${second.name}+${first.name}`;
-    const matched = fixed[direct] ?? (!directional.has(reverse) ? fixed[reverse] : undefined);
+    const leftToRight = !grid || (first.column ?? 0) <= (second.column ?? 0);
+    const matched = fixed[direct] && (leftToRight || !directional.has(direct))
+      ? fixed[direct]
+      : (!directional.has(reverse) ? fixed[reverse] : undefined);
     const person = ['男士', '女士'].includes(first.name) || ['男士', '女士'].includes(second.name);
     if (spreadType === 'grandTableau' && !matched && !person) return [];
     const firstMeaning = first.meaning.replace(/[。！？]$/u, '');

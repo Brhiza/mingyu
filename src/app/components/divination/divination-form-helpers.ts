@@ -1,5 +1,9 @@
 import type { DivinationFormMethod } from '../../../v2-ui/chart-tabs';
-import type { CoinThrow } from './ManualCastStudio';
+import type { CoinThrow, ShengbeiKind } from './ManualCastStudio';
+import {
+  isRecastComplete,
+  type SanshanRecastItem,
+} from './SanshanShengbeiStudio';
 import {
   LENORMAND_SPREAD_LIST,
   TAROT_SPREAD_LIST,
@@ -15,6 +19,7 @@ export const LIVE_CHART_METHODS = new Set<DivinationFormMethod>([
   'taiyi',
   'huangji-jingshi',
   'wuyun-liuqi',
+  'horary',
 ]);
 
 export const CARD_TABLE_METHODS = new Set<DivinationFormMethod>(['tarot', 'lenormand']);
@@ -24,10 +29,12 @@ export const OPEN_STUDIO_METHODS = new Set<DivinationFormMethod>([
   'tarot',
   'lenormand',
   'ssgw',
+  'sanshan-shengbei',
 ]);
 
 export const RITUAL_SELF_SUBMIT_METHODS = new Set<DivinationFormMethod>([
   'ssgw',
+  'sanshan-shengbei',
   'liuyao',
   'meihua',
   'xiaoliuren',
@@ -38,6 +45,7 @@ export const RITUAL_SELF_SUBMIT_METHODS = new Set<DivinationFormMethod>([
   'huangji-jingshi',
   'wuyun-liuqi',
   'zhuge',
+  'horary',
   'tarot',
   'lenormand',
 ]);
@@ -61,6 +69,14 @@ export function toBeijingPartsFromDate(date: Date) {
   };
 }
 
+export function toBeijingIsoFromDate(date: Date): string {
+  const safe = Number.isFinite(date.getTime()) ? date : new Date();
+  const b = new Date(safe.getTime() + 8 * 3_600_000);
+  const p = (n: number) => String(n).padStart(2, '0');
+  const year = String(b.getUTCFullYear()).padStart(4, '0');
+  return `${year}-${p(b.getUTCMonth() + 1)}-${p(b.getUTCDate())}T${p(b.getUTCHours())}:${p(b.getUTCMinutes())}:${p(b.getUTCSeconds())}+08:00`;
+}
+
 export interface DivinationFormStateSnapshot {
   method: DivinationFormMethod;
   question?: string;
@@ -70,6 +86,7 @@ export interface DivinationFormStateSnapshot {
   customTime: string;
   liveNowDate: Date;
   useTrueSolar: boolean;
+  placeLatitude: number;
   placeLongitude: number;
   liuyaoCastMode: 'coins' | 'manual' | 'yarrow' | 'time';
   liuyaoCoinThrows: CoinThrow[];
@@ -110,6 +127,14 @@ export interface DivinationFormStateSnapshot {
   ssgwMode: 'interactive' | 'manual' | 'random';
   ssgwNumber: string;
   ssgwConfirmed: boolean;
+  sssbMode: 'interactive' | 'manual' | 'random';
+  sssbCasts: Array<ShengbeiKind | null>;
+  sssbRecasts: SanshanRecastItem[];
+  runesSpread: 'single' | 'three' | 'five' | 'nine';
+  runesThreeMode: 'time' | 'situation';
+  runesAllowReversed: boolean;
+  horaryQuesitedHouse: number;
+  horaryHouseSystem: 'regiomontanus' | 'alcabitius' | 'whole_sign';
   almanacTopic: string;
   almanacCustomKeyword: string;
   almanacStartDate: string;
@@ -132,7 +157,7 @@ export function buildDivinationPayload(s: DivinationFormStateSnapshot): Record<s
   const divinationTimeIso =
     s.timeMode === 'custom'
       ? toBeijingIso(s.customDate, s.customTime)
-      : s.liveNowDate.toISOString();
+      : toBeijingIsoFromDate(s.liveNowDate);
   const solarArgs = s.useTrueSolar
     ? { timeStandard: 'true-solar', longitude: s.placeLongitude }
     : { timeStandard: 'beijing' };
@@ -324,6 +349,30 @@ export function buildDivinationPayload(s: DivinationFormStateSnapshot): Record<s
       };
     }
 
+    case 'runes': {
+      return {
+        question,
+        runes: {
+          spread: s.runesSpread,
+          ...(s.runesSpread === 'three' ? { threeMode: s.runesThreeMode } : {}),
+          allowReversed: s.runesAllowReversed,
+        },
+      };
+    }
+
+    case 'horary': {
+      return {
+        question,
+        divinationTime: divinationTimeIso,
+        horary: {
+          latitude: s.placeLatitude,
+          longitude: s.placeLongitude,
+          quesitedHouse: s.horaryQuesitedHouse,
+          houseSystem: s.horaryHouseSystem,
+        },
+      };
+    }
+
     case 'tarot': {
       const spreadInfo =
         TAROT_SPREAD_LIST.find((sp) => sp.id === s.tarotSpreadId) ?? TAROT_SPREAD_LIST[1]!;
@@ -396,6 +445,37 @@ export function buildDivinationPayload(s: DivinationFormStateSnapshot): Record<s
       return {
         question,
         ssgw: { method: 'random' },
+      };
+    }
+
+    case 'sanshan-shengbei': {
+      const timeCfg = s.useTrueSolar
+        ? { timeStandard: 'true-solar', longitude: s.placeLongitude }
+        : { timeStandard: 'beijing' };
+      const fourReady = s.sssbCasts.length === 4 && s.sssbCasts.every((c) => c !== null);
+      if (fourReady) {
+        const cleanCasts = s.sssbCasts as [ShengbeiKind, ShengbeiKind, ShengbeiKind, ShengbeiKind];
+        const cleanRecasts = s.sssbRecasts
+          .filter((r) => cleanCasts[r.slot] === 'laugh' && r.throws.length > 0)
+          .map((r) => ({ slot: r.slot, throws: r.throws }));
+        return {
+          question,
+          divinationTime: divinationTimeIso,
+          sanshanShengbei: {
+            method: s.sssbMode === 'random' ? 'interactive' : s.sssbMode,
+            casts: cleanCasts,
+            ...(cleanRecasts.length > 0 ? { recasts: cleanRecasts } : {}),
+            ...timeCfg,
+          },
+        };
+      }
+      return {
+        question,
+        divinationTime: divinationTimeIso,
+        sanshanShengbei: {
+          method: 'random',
+          ...timeCfg,
+        },
       };
     }
 
@@ -567,6 +647,14 @@ export function validateDivinationFormInput(s: DivinationFormStateSnapshot): str
     const n = Number.parseInt(s.ssgwNumber, 10);
     if (!Number.isInteger(n) || n < 1 || n > 92) {
       return '请输入 1 到 92 之间的签号。';
+    }
+  }
+  if (s.method === 'sanshan-shengbei') {
+    if (s.sssbMode === 'interactive' && !isRecastComplete(s.sssbCasts, s.sssbRecasts)) {
+      return '请先掷满四筶并完成笑杯活眼复掷。';
+    }
+    if (s.sssbMode === 'manual' && (s.sssbCasts.length !== 4 || s.sssbCasts.some((c) => c === null))) {
+      return '请先录入巾山、明山、独山、巡境四筶结果。';
     }
   }
   return null;

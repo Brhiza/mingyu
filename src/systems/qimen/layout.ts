@@ -58,7 +58,7 @@ export function getZhiFuZhiShiByGanZhi(ganZhi: string, layout: { isYangDun: bool
 export function checkSpecialHourConditions(hour: string, day: string) {
   const index = cyclePosition(hour), hourStem = hour[0], dayStem = day[0];
   const tombs: Record<string, [number, string]> = {
-    乙未: [2, '三奇日时干入墓'], 丙戌: [6, '三奇日时干入墓'], 丁丑: [8, '三奇日时干入墓'],
+    乙未: [2, '三奇时干入墓'], 丙戌: [6, '三奇时干入墓'], 丁丑: [8, '三奇时干入墓'],
     戊戌: [6, '时干入墓'], 壬辰: [4, '时干入墓'], 己丑: [8, '时干入墓'], 癸未: [2, '时干入墓'], 辛丑: [8, '时干入墓'],
   };
   const isLiuJiaHour = index % 10 === 0, isLiuGuiHour = index % 10 === 9;
@@ -72,10 +72,10 @@ export function checkSpecialHourConditions(hour: string, day: string) {
   return { isLiuJiaHour, isLiuGuiHour, isShiGanRuMu, isWuBuYuShi, description };
 }
 
-/** 值使从旬首宫按旬内步数飞宫，最终落中五时按中五宫寄宫口径寄宫。 */
+/** 值使从旬首宫按旬内步数飞宫，默认落中五时寄宫；全飞盘九宫时允许直落中五。 */
 export function resolveZhiShiLandingPalace(
   isYangDun: boolean, zhiShi: string, ganZhi: string, startPalace?: number, method: QimenMethod = 'zhuanpan',
-  centerPalace: QimenCenterPalace = 'kun2',
+  centerPalace: QimenCenterPalace = 'kun2', allowCenter = false,
 ) {
   validateDirectionAndMethod(isYangDun, method);
   const centerTarget = resolveCenterPalaceTarget(isYangDun, centerPalace);
@@ -85,10 +85,10 @@ export function resolveZhiShiLandingPalace(
   if (!Number.isInteger(start) || start < 1 || start > 9) throw new Error(`无效九宫编号 "${start}"。`);
   const steps = cyclePosition(ganZhi) % 10;
   const palace = mod(start - 1 + (isYangDun ? steps : -steps), 9) + 1;
-  return palace === 5 ? centerTarget : palace;
+  return palace === 5 && !allowCenter ? centerTarget : palace;
 }
 
-const feipanDoors = ['休门', '死门', '伤门', '杜门', '', '开门', '惊门', '生门', '景门'];
+const feipanDoors = ['休门', '死门', '伤门', '杜门', '中门', '开门', '惊门', '生门', '景门'];
 const feipanGods = ['值符', '螣蛇', '太阴', '六合', '白虎', '太常', '玄武', '九地', '九天'];
 
 /** 布地盘、天盘、人盘和神盘；转盘天禽随寄宫主星，飞盘保留中宫，支持九星单飞与门星神全飞盘。 */
@@ -113,8 +113,9 @@ export function arrangeJiuGongGe(
 
   let landing = palaces.findIndex((palace) => palace.diPan.stem === dunStem) + 1;
   if (!landing) throw new Error(`找不到遁干 "${dunStem}" 的落宫。`);
+  const isAllFly = method === 'feipan' && feipanMode === 'all-fly';
   if (method === 'zhuanpan' && landing === 5) landing = centerTarget;
-  const doorLanding = resolveZhiShiLandingPalace(isYangDun, zhiShi, ganzhi.hour, home, method, centerPalace);
+  const doorLanding = resolveZhiShiLandingPalace(isYangDun, zhiShi, ganzhi.hour, home, method, centerPalace, isAllFly);
 
   if (method === 'zhuanpan') {
     const hostStar = stars[centerTarget - 1];

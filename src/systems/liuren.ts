@@ -9,7 +9,12 @@ import { getBranchWuxing, getStemWuxing, isChong, isHe, isKe, isSheng, isXing } 
 import { sameJsonValue } from '../json-value';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt-selection';
 import { evaluateLiurenSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
-import { formatClassicExcerpts, selectLiurenClassics } from './classics';
+import {
+  formatClassicExcerpts,
+  formatReferenceClassics,
+  selectLiurenClassics,
+  type ReferenceClassicEntry,
+} from './classics';
 import reference from './liuren-reference.json';
 import { buildLiurenLifeYearSection, buildMethodSituationDigest } from './situation-digest';
 import { parseQuestionContext } from './question-context';
@@ -333,7 +338,37 @@ function buildPrompt(data: LiurenResult, question: string, options: Input['promp
   const selection = resolvePromptSelection('liuren', options);
   const schoolText = formatSchoolGuidance(options?.schools, reference.schools);
   const schoolAlgorithmsText = formatSchoolAlgorithmSection(evaluateLiurenSchoolAlgorithms(data, options?.schools));
-  const classics = options?.includeClassics ? reference.classics.map((item) => `《${item.book}》·${item.chapter}：${item.summary}\n适用条件：${item.application}`).join('\n') : '';
+  const classics = options?.includeClassics
+    ? formatReferenceClassics(
+        reference.classics as readonly ReferenceClassicEntry[],
+        (entry) => {
+          if (entry.id === 'liuren-generals-and-relations') {
+            const matched = Boolean(
+              data.heavenlyPlate.length === 12
+                && data.fourLessons.length === 4
+                && data.threeTransmissions.length === 3,
+            );
+            return {
+              matched,
+              matchedCondition: `大六壬天地盘 12 位、四课与三传排布完整（日柱 ${data.ganzhi.day}，月将 ${data.monthLeader}）`,
+            };
+          }
+          if (entry.id === 'liuren-nine-methods-transmissions') {
+            const matched = Boolean(
+              data.fourLessons.length === 4
+                && data.threeTransmissions.length === 3
+                && Boolean(data.transmissionRule),
+            );
+            return {
+              matched,
+              matchedCondition: `本次取传规则实测为“${data.transmissionRule ?? ''}”，三传 ${data.threeTransmissions.map((t) => `${t.branch}(${t.god})`).join('→')}`,
+            };
+          }
+          return false;
+        },
+        '经典依据',
+      )
+    : '';
   const classicExcerpts = options?.includeClassics
     ? formatClassicExcerpts(
         selectLiurenClassics({
@@ -347,8 +382,11 @@ function buildPrompt(data: LiurenResult, question: string, options: Input['promp
             ...(data.patternTags ?? []),
             ...(data.transmissionPattern ? [data.transmissionPattern] : []),
           ],
+          guaTiFacts: data.guaTiFacts,
+          schools: options.schools?.map((s) => reference.schools[s]?.label ?? s),
         }),
         '典籍片段',
+        { showEmptyNote: true },
       )
     : '';
   const traditional = evidence.traditionalFacts.filter((item) => item.kind !== '神煞');
@@ -416,7 +454,7 @@ function buildPrompt(data: LiurenResult, question: string, options: Input['promp
     selection ? `【解读选择】\n${selection.section}` : '',
     schoolText,
     schoolAlgorithmsText,
-    classics ? `【经典依据】\n${classics}` : '',
+    classics,
     classicExcerpts,
     `【任务】\n围绕问题核对天地盘、四课发用和三传推进，依据选定模板定位事项类神；列出支持、反证、成立条件与边界限制。${selection ? `\n${selection.task}` : ''}\n应期、课体及神煞只作条件性传统取象，不换算唯一日期或事件保证。`,
     `【问题】\n${question}`,

@@ -38,7 +38,7 @@ export function natalEvidence(points: Point[], aspects: Aspect[]) {
       if (edges.map((edge) => edge.type).sort().join(',') !== [...expected].sort().join(',')) return [];
     }
     const members = pattern.bodies.map((id) => { const point = selected.find((value) => value.id === id); if (!point) throw new Error('格局引用了不存在的星体。'); return { id, name: point.name }; });
-    const apex = pattern.apex && (pattern.kind === 't_square' || pattern.kind === 'yod') ? members.find((item) => item.id === pattern.apex) : undefined;
+    const apex = pattern.apex && (pattern.kind === 't_square' || pattern.kind === 'yod' || pattern.kind === 'kite') ? members.find((item) => item.id === pattern.apex) : undefined;
     const sign = pattern.sign ? selected.find((point) => point.id === members[0].id)?.sign : undefined;
     const label = patternLabels[pattern.kind] ?? pattern.kind;
     return [{ type: pattern.kind, label, members, ...(apex ? { apex } : {}), ...(sign ? { sign } : {}), ...(pattern.house ? { house: pattern.house } : {}),

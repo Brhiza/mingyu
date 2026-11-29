@@ -199,6 +199,12 @@ export interface LiuyaoData extends BaseHexagramData {
     members: string[];
     description: string;
   } | null;
+  /** 卦内动变爻自成三合局 */
+  sanheInHexagram?: {
+    group: string;
+    members: string[];
+    description: string;
+  } | null;
   /** 爻中的三刑 */
   sanxingInYaos?: Array<{
     branches: string[];

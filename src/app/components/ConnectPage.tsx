@@ -9,7 +9,6 @@ import {
 } from 'lucide-react';
 import { APP_NAME, APP_ORIGIN } from '../../brand-config';
 import type { Method } from '../../schema';
-import { isWebAiEnabled } from '../../web-ai';
 import { webExamples } from '../../web-examples';
 import {
   Badge,
@@ -21,7 +20,6 @@ import {
   toast,
 } from '../../components/ui';
 import { cn } from '../../lib/utils';
-import { WebAiConfigForm } from './WebAiConfigForm';
 
 type IntegrationTabId = 'mcp' | 'rest' | 'skill';
 type RemoteMcpClientKey = 'claude' | 'cursor' | 'windsurf' | 'generic';
@@ -102,20 +100,13 @@ export interface ConnectPageProps {
   onNavigateHome?: () => void;
 }
 
-export function ConnectPage({ onNavigateHome }: ConnectPageProps = {}) {
+export function ConnectPage(_props: ConnectPageProps = {}) {
   const origin = React.useMemo(() => getOrigin(), []);
   const mcpUrl = `${origin}/mcp?mode=router`;
   const apiDocsUrl = `${origin}/api-docs`;
   const apiDocsMdUrl = `${origin}/api-docs.md`;
   const skillZipUrl = `${origin}/downloads/mingyu-skill.zip`;
   const configs = React.useMemo(() => buildMcpClientConfigs(origin), [origin]);
-
-  const [webAiEnabled, setWebAiEnabledState] = React.useState(() => isWebAiEnabled());
-  React.useEffect(() => {
-    const sync = () => setWebAiEnabledState(isWebAiEnabled());
-    window.addEventListener('mingyu:web-ai-changed', sync);
-    return () => window.removeEventListener('mingyu:web-ai-changed', sync);
-  }, []);
 
   // External client integration tab
   const [integrationTab, setIntegrationTab] = React.useState<IntegrationTabId>('mcp');
@@ -244,7 +235,7 @@ export function ConnectPage({ onNavigateHome }: ConnectPageProps = {}) {
   return (
     <div className="mx-auto grid w-full min-w-0 max-w-[var(--workspace-canvas-form,760px)] grid-cols-1 gap-2.5 sm:gap-4 pb-6 sm:pb-10">
       <PageHeader
-        title="接入 AI"
+        title="开发者接入"
         rightSlot={
           <div className="flex flex-wrap items-center gap-2">
             {probeBadge ? <Badge variant={probeBadge.variant}>{probeBadge.text}</Badge> : null}
@@ -284,17 +275,7 @@ export function ConnectPage({ onNavigateHome }: ConnectPageProps = {}) {
         </Card>
       ) : null}
 
-      {/* 1. 网页内 AI 对话 */}
-      <Card
-        className={cn(
-          UNIFIED_PANEL_CLS,
-          webAiEnabled && 'border-[color-mix(in_srgb,var(--accent)_35%,var(--border-soft))]',
-        )}
-      >
-        <WebAiConfigForm onNavigateHome={onNavigateHome} />
-      </Card>
-
-      {/* 2. 外部 AI 客户端接入（单一统一切换卡：远程 MCP / REST 接口 / Agent Skill） */}
+      {/* 外部 AI 客户端接入（单一统一切换卡：远程 MCP / REST 接口 / Agent Skill） */}
       <Card className={cn(UNIFIED_PANEL_CLS, 'grid min-w-0 max-w-full grid-cols-1 gap-4')}>
         <div className="flex min-w-0 max-w-full flex-col items-stretch gap-2.5 border-b border-[var(--border-soft)] pb-3.5 lg:flex-row lg:items-center lg:justify-between">
           <h2 className="m-0 font-sans text-[15.5px] font-extrabold text-[var(--text-strong)]">

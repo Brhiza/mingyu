@@ -14,10 +14,12 @@ export function ExternalAiShareButtons({
   promptText,
   disabled = false,
   size = 'sm',
+  onShare,
 }: {
   promptText: string;
   disabled?: boolean;
   size?: 'xs' | 'sm';
+  onShare?: () => void;
 }) {
   const [status, setStatus] = React.useState('');
   const [settings, setSettings] = React.useState(() => loadExternalAiQuickJumpSettings());
@@ -47,6 +49,7 @@ export function ExternalAiShareButtons({
   };
 
   const handleClient = async (client: ExternalAiClientConfig) => {
+    onShare?.();
     const { copied, mode } = await launchExternalAiClient(client, promptText);
     if (!copied) {
       flash('复制失败，请手动复制');
@@ -56,13 +59,14 @@ export function ExternalAiShareButtons({
   };
 
   const handleShare = async () => {
+    onShare?.();
     const res = await sharePromptViaSystem(promptText);
     if (res === 'copied') flash('已复制提示词');
     else if (res === 'failed') flash('分享失败');
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-1.5">
       {visibleClients.map((client) => (
         <Button
           key={client.id}

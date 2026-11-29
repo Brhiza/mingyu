@@ -86,11 +86,19 @@ function useFilteredHistoryItems(
         .replace(/（基础预览）|（预览）/g, '')
         .replace('住宅风水', '阳宅风水');
       const title = r.question?.trim() || cleanLabel;
+      const rawSummary =
+        r.summaryTitle?.trim() ||
+        (r.result && typeof r.result === 'object'
+          ? (r.result as { summary?: { title?: unknown } }).summary?.title
+          : undefined);
+      const summaryTitle = typeof rawSummary === 'string' ? rawSummary.trim() : '';
       const subtitle = isInst
         ? r.timeStandard === 'true-solar'
           ? '真太阳时起盘'
           : '北京时间起盘'
-        : undefined;
+        : summaryTitle && summaryTitle !== title
+          ? summaryTitle
+          : undefined;
       if (kw && !`${fullBadge} ${title} ${subtitle ?? ''}`.toLowerCase().includes(kw)) continue;
       list.push({
         kind,
@@ -161,14 +169,26 @@ function useFilteredHistoryItems(
 function HistoryListRows({
   items,
   compact = false,
+  resetKey = '',
   onSelect,
   onAskDelete,
 }: {
   items: UnifiedHistoryItem[];
   compact?: boolean;
+  resetKey?: string;
   onSelect: (item: UnifiedHistoryItem) => void;
   onAskDelete: (item: UnifiedHistoryItem) => void;
 }) {
+  const pageSize = compact ? 30 : 50;
+  const [visibleCount, setVisibleCount] = React.useState(pageSize);
+
+  React.useEffect(() => {
+    setVisibleCount(pageSize);
+  }, [pageSize, resetKey]);
+
+  const visibleItems = items.slice(0, visibleCount);
+  const remainingCount = items.length - visibleItems.length;
+
   if (items.length === 0) {
     return (
       <div
@@ -190,7 +210,7 @@ function HistoryListRows({
 
   return (
     <div className="flex flex-col gap-2">
-      {items.map((item) => (
+      {visibleItems.map((item) => (
         <article
           key={`${item.kind}-${item.id}`}
           className="flex w-full min-w-0 items-center justify-between gap-2 overflow-hidden rounded-xl border border-[var(--border-soft)] bg-[var(--surface-base)] px-3.5 py-2.5 transition-colors hover:border-[var(--border-contrast)] hover:bg-[var(--surface-panel)]"
@@ -231,6 +251,17 @@ function HistoryListRows({
           </Button>
         </article>
       ))}
+      {remainingCount > 0 ? (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="mt-1 w-full"
+          onClick={() => setVisibleCount((prev) => prev + pageSize)}
+        >
+          加载更多（剩余 {remainingCount} 条）
+        </Button>
+      ) : null}
     </div>
   );
 }
@@ -331,6 +362,7 @@ export function HomeHistoryCard({
           <HistoryListRows
             items={items}
             compact
+            resetKey={`${filter}::${keyword}`}
             onSelect={(item) => {
               if (item.kind === 'compatibility') {
                 onSelectCompatibility(item.rawCompat);
@@ -444,6 +476,7 @@ export function HistoryPage({
 
         <HistoryListRows
           items={items}
+          resetKey={`${filter}::${keyword}`}
           onSelect={(item) => {
             if (item.kind === 'compatibility') {
               onSelectCompatibility(item.rawCompat);

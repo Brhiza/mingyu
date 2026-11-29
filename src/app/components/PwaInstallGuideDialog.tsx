@@ -1,13 +1,14 @@
 import * as React from 'react';
-import { Copy, MoreHorizontal, PlusSquare, Share } from 'lucide-react';
+import { MoreHorizontal, PlusSquare, Share } from 'lucide-react';
 import {
   Button,
+  CopyButton,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  toast,
 } from '../../components/ui';
 import type { PwaInstallPlatform } from '../../lib/pwa';
 
@@ -22,18 +23,15 @@ export function PwaInstallGuideDialog({
   onOpenChange,
   platform,
 }: PwaInstallGuideDialogProps) {
-  const handleCopyUrl = async () => {
-    if (typeof window === 'undefined' || !navigator.clipboard) {
-      toast.error('当前环境不支持自动复制');
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-      toast.success('已复制链接');
-    } catch {
-      toast.error('复制失败，请长按地址栏复制');
-    }
-  };
+  const copyUrlButton = (
+    <CopyButton
+      text={() => (typeof window !== 'undefined' ? window.location.href : '')}
+      label="复制链接"
+      copiedLabel="已复制链接"
+      toastSuccess="已复制链接"
+      toastError="复制失败，请长按地址栏复制"
+    />
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -42,7 +40,7 @@ export function PwaInstallGuideDialog({
           <DialogTitle id="pwa-install-guide-title">添加到主屏幕</DialogTitle>
         </DialogHeader>
 
-        <div className="grid gap-2.5 p-4 text-[13px] text-[var(--text-primary)]">
+        <DialogBody className="grid gap-2.5 text-[13px] text-[var(--text-primary)]">
           {platform === 'ios-safari' ? (
             <>
               <div className="flex items-center gap-3 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] px-3.5 py-3">
@@ -71,10 +69,7 @@ export function PwaInstallGuideDialog({
               <strong className="text-[13px] text-[var(--text-strong)]">
                 请用 Safari 浏览器打开后添加到主屏幕
               </strong>
-              <Button variant="secondary" size="sm" onClick={() => void handleCopyUrl()}>
-                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>复制链接</span>
-              </Button>
+              {copyUrlButton}
             </div>
           ) : platform === 'in-app' ? (
             <div className="grid gap-3 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] px-3.5 py-3">
@@ -84,23 +79,17 @@ export function PwaInstallGuideDialog({
                   点右上角「···」→ 在浏览器中打开
                 </strong>
               </div>
-              <Button variant="secondary" size="sm" onClick={() => void handleCopyUrl()}>
-                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>复制链接</span>
-              </Button>
+              {copyUrlButton}
             </div>
           ) : (
             <div className="grid gap-3 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] px-3.5 py-3">
               <strong className="text-[13px] text-[var(--text-strong)]">
                 在浏览器菜单中选择「安装应用」或「添加到主屏幕」
               </strong>
-              <Button variant="secondary" size="sm" onClick={() => void handleCopyUrl()}>
-                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>复制链接</span>
-              </Button>
+              {copyUrlButton}
             </div>
           )}
-        </div>
+        </DialogBody>
 
         <DialogFooter>
           <Button variant="primary" size="sm" onClick={() => onOpenChange(false)}>

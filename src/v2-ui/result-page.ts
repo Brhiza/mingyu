@@ -35,6 +35,10 @@ import {
 } from '../router-model/frameworks';
 import { mergeFrameworkIntoPrompt } from '../prompt-guidance';
 import {
+  setTransientFortuneTimingMode,
+  type FortuneTimingMode,
+} from '../router-model/fortune-scope';
+import {
   formatFrameworkPromptBlock,
   generateChartFollowUps,
   recommendFrameworkForMethod,
@@ -51,6 +55,17 @@ import {
   type SupplementaryInfoValues,
 } from './inspiration-modals';
 import { distillPromptForBrief, distillPromptForUser } from '../prompt-profile';
+import {
+  evaluateCompatMethodReadiness,
+  evaluatePersonalMethodReadiness,
+} from './birth-completeness';
+import {
+  assembleMultiCompatResult,
+  readSavedCompatSystems,
+  runMultiCompat,
+  saveCompatSystems,
+  type CompatComputedEntry,
+} from './multi-compat';
 
 import {
   COMPATIBILITY_CHART_TABS,
@@ -102,7 +117,9 @@ const METHODS_WITHOUT_CLASSICS_TIER = new Set<Method>([
   'tarot',
   'lenormand',
   'ssgw',
+  'sanshan-shengbei',
   'zhuge',
+  'runes',
 ]);
 
 function supportsUiClassicsTier(method: Method): boolean {
@@ -216,7 +233,15 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   let currentCtx: ResultPageContext | null = null;
   let includeClassics = loadGlobalRules().prompt.includeClassics;
   type PromptDensityTier = 'brief' | 'standard' | 'deep';
-  let promptDensityTier: PromptDensityTier = includeClassics ? 'deep' : 'standard';
+  let promptDensityTier: PromptDensityTier = loadGlobalRules().prompt.defaultTier;
+  let selectedTimingMode: FortuneTimingMode = loadGlobalRules().prompt.timingMode;
+  const TIMING_SWITCH_METHODS = new Set<Method>([
+    'bazi',
+    'ziwei',
+    'astrolabe',
+    'qizheng',
+    'qimen-lifetime',
+  ]);
   let latestRawPromptText = '';
   let latestFollowUps: Array<{ label: string; question: string; reason?: string }> = [];
   let compatRelationship: SynastryRelationship = 'marriage';
@@ -239,6 +264,15 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   let latestHecanOmitted: HecanOmittedEntry[] = [];
   let latestHecanIncludeClassics = includeClassics;
   let hecanComputing = false;
+
+  let compatViewMode: 'overview' | 'single' = 'overview';
+  let selectedCompatSystems: CompatibilityChartTabId[] = readSavedCompatSystems();
+  const compatSystemCache = new Map<string, CompatComputedEntry>();
+  let latestCompatComputedMap: Partial<Record<CompatibilityChartTabId, CompatComputedEntry>> = {};
+
+  function isCompatOverviewMode(): boolean {
+    return currentCtx?.mode === 'compatibility' && compatViewMode === 'overview';
+  }
 
   function isPersonalHecanMode(method = currentCtx?.activeMethod): boolean {
     return currentCtx?.mode === 'personal' && method === 'bazi-ziwei';
@@ -349,6 +383,43 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     loadingBanner.className = 'workspace-ui-surface workspace-result-skeleton is-error';
     loadingBanner.textContent = `排盘计算失败：${message}`;
     loadingBanner.hidden = false;
+  }
+
+  const birthCompletenessBanner = document.createElement('div');
+  birthCompletenessBanner.style.cssText =
+    'display:none;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;margin-bottom:8px;border-radius:10px;border:1px solid var(--border-soft);background:var(--surface-soft);font-size:12.5px;flex-wrap:wrap;';
+  birthCompletenessBanner.hidden = true;
+  const birthCompletenessText = document.createElement('span');
+  birthCompletenessText.style.cssText = 'color:var(--text-secondary);line-height:1.45;';
+  const birthCompletenessAction = document.createElement('button');
+  birthCompletenessAction.type = 'button';
+  birthCompletenessAction.className = 'workspace-ui-button is-secondary is-small';
+  birthCompletenessAction.textContent = '补齐资料';
+  birthCompletenessAction.addEventListener('click', () => {
+    onBackToForm(currentCtx?.activeMethod ?? 'bazi');
+  });
+  birthCompletenessBanner.append(birthCompletenessText, birthCompletenessAction);
+
+  function syncBirthCompletenessBanner(method: Method) {
+    let bannerText: string | null = null;
+    if (currentCtx?.mode === 'personal' && currentCtx.person && isPersonalChartMethod(method)) {
+      bannerText = evaluatePersonalMethodReadiness(currentCtx.person, method).bannerText;
+    } else if (currentCtx?.mode === 'compatibility' && currentCtx.person && currentCtx.partner) {
+      const target: CompatibilityChartTabId | 'overview' = isCompatOverviewMode()
+        ? 'overview'
+        : isCompatibilityChartMethod(method)
+          ? method
+          : 'bazi-synastry';
+      bannerText = evaluateCompatMethodReadiness(currentCtx.person, currentCtx.partner, target).bannerText;
+    }
+    if (bannerText) {
+      birthCompletenessText.textContent = bannerText;
+      birthCompletenessBanner.hidden = false;
+      birthCompletenessBanner.style.display = 'flex';
+    } else {
+      birthCompletenessBanner.hidden = true;
+      birthCompletenessBanner.style.display = 'none';
+    }
   }
 
   const boardContainer = document.createElement('div');
@@ -525,14 +596,15 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     const canSwitchFlow =
       method === 'ziwei' ||
       method === 'astrolabe' ||
-      method === 'qizheng';
+      method === 'qizheng' ||
+      method === 'vedic';
 
     if (!canSwitchFlow) {
       chartInteractiveBar.hidden = true;
       return;
     }
 
-    const isSlice = method === 'astrolabe' || method === 'qizheng';
+    const isSlice = method === 'astrolabe' || method === 'qizheng' || method === 'vedic';
     renderFlowYearControls(
       isSlice ? '流年推运切片' : '流年参考年份',
       isSlice ? '仅看本命盘' : `当前默认（${flowCurrentYear} 年）`,
@@ -891,13 +963,15 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   function applyChartViewMode(method: Method) {
     const isMinglu = method === 'minglu';
     const isHecan = isPersonalHecanMode(method);
+    const isCompatOverview = isCompatOverviewMode();
 
     syncInteractiveControlsBar(method);
+    syncBirthCompletenessBanner(method);
     boardContainer.hidden = !lastHasBoard;
-    reportDetails.hidden = isMinglu || isHecan || !lastHasReport || lastHasBoard;
+    reportDetails.hidden = isMinglu || isHecan || isCompatOverview || !lastHasReport || lastHasBoard;
   }
 
-  v2BoardStack.append(loadingBanner, boardContainer, reportDetails);
+  v2BoardStack.append(birthCompletenessBanner, loadingBanner, boardContainer, reportDetails);
   chartGridSingle.append(chartInteractiveBar, v2BoardStack);
 
   // =========================================================================
@@ -913,12 +987,14 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     'jinkoujue',
     'taiyi',
     'xiaoliuren',
+    'sanshan-shengbei',
   ]);
   const CARD_LOT_METHODS = new Set<Method>([
     'tarot',
     'lenormand',
     'ssgw',
     'zhuge',
+    'runes',
     'random-divination',
   ]);
   const NATAL_CHART_METHODS = new Set<Method>([
@@ -928,6 +1004,10 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     'qimen-lifetime',
     'astrolabe',
     'qizheng',
+    'vedic',
+    'suyao',
+    'human-design',
+    'maya',
     'bazi-synastry',
     'ziwei-synastry',
     'astrolabe-synastry',
@@ -1022,6 +1102,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
           if (supplementary.gender === opt.val) return;
           supplementary = { ...supplementary, gender: opt.val };
           syncContextExtractBar();
+    syncGuideState();
           void regeneratePromptForQuestion();
         });
         genderSeg.appendChild(btn);
@@ -1088,11 +1169,25 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
               supplementary = { ...supplementary, lifeStageContext: '' };
             }
             syncContextExtractBar();
+    syncGuideState();
             void loadAndRenderActiveTab();
             return false;
           },
         ),
       );
+      const stageOpts = getSynastryRelationshipOption(compatRelationship).stageOptions;
+      if (stageOpts.length > 0) {
+        scopeRow.appendChild(
+          makeInlineSelect(
+            '相处阶段',
+            [{ value: '', label: '未指定' }, ...stageOpts],
+            () => supplementary.lifeStageContext,
+            (next) => {
+              supplementary = { ...supplementary, lifeStageContext: next };
+            },
+          ),
+        );
+      }
       contextExtractBar.appendChild(scopeRow);
     }
   }
@@ -1267,6 +1362,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   // 共用自定义提问输入模块（在提示词模式内直接修改，自动识别提问方向）
   const divinationCurrentQuestion = document.createElement('div');
   divinationCurrentQuestion.className = 'workspace-prompt-current-question';
+  divinationCurrentQuestion.hidden = true;
   const divinationCurrentQuestionSpan = document.createElement('span');
   divinationCurrentQuestionSpan.textContent = '当前方向';
   const divinationCurrentQuestionStrong = document.createElement('strong');
@@ -1277,10 +1373,12 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   questionFieldLabel.className = 'workspace-ui-field workspace-prompt-question-input';
   const questionFieldTitle = document.createElement('span');
   questionFieldTitle.textContent = '自定义具体问题';
+  questionFieldTitle.hidden = true;
   const questionTextarea = document.createElement('textarea');
   questionTextarea.className = 'workspace-ui-control';
-  questionTextarea.rows = 2;
-  questionTextarea.placeholder = '输入想问的具体问题（自动识别解读方向）…';
+  questionTextarea.rows = 4;
+  questionTextarea.setAttribute('aria-label', '输入想问的具体问题');
+  questionTextarea.placeholder = '输入想问的事，自动识别解读方向…';
   questionTextarea.addEventListener('input', () => {
     questionDraft = questionTextarea.value;
   });
@@ -1303,10 +1401,21 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     return Number.isFinite(n) && n >= 1900 && n <= 2100 ? Math.trunc(n) : undefined;
   }
 
+  function toRouterMethodId(method: Method): Parameters<typeof resolveAutoFrameworkForPrompt>[0] {
+    if (method === 'vedic') return 'astrolabe';
+    if (method === 'suyao') return 'astrolabe-synastry';
+    if (method === 'human-design') return 'astrolabe';
+    if (method === 'maya') return 'bazi';
+    if (method === 'runes') return 'tarot';
+    if (method === 'horary') return 'astrolabe';
+    return method as Parameters<typeof resolveAutoFrameworkForPrompt>[0];
+  }
+
   function resolveEffectiveFrameworkId(method: Method): FrameworkId | null {
     const activeQ = questionDraft || currentCtx?.question || '';
-    const recommendedId = recommendFrameworkForMethod(activeQ, method);
-    const resolved = resolveAutoFrameworkForPrompt(method, activeQ, recommendedId);
+    const routerMethod = toRouterMethodId(method);
+    const recommendedId = recommendFrameworkForMethod(activeQ, routerMethod);
+    const resolved = resolveAutoFrameworkForPrompt(routerMethod, activeQ, recommendedId);
     if (isPersonalHecanMode(method) && resolved === 'natal-panorama') {
       return null;
     }
@@ -1349,9 +1458,321 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     await regeneratePromptForQuestion();
   }
 
+  const guideBox = document.createElement('div');
+  guideBox.className = 'workspace-prompt-guide-box';
+  let guideDrawerOpen = false;
+  let guideDebounceTimer: number | null = null;
+
+  const guideChipStrip = document.createElement('div');
+  guideChipStrip.className = 'workspace-prompt-guide-strip';
+  const guideChipsHost = document.createElement('div');
+  guideChipsHost.className = 'workspace-prompt-guide-chips';
+  const guideStatusPill = document.createElement('span');
+  guideStatusPill.className = 'workspace-prompt-guide-count';
+  guideStatusPill.hidden = true;
+  const guideToggleBtn = document.createElement('button');
+  guideToggleBtn.type = 'button';
+  guideToggleBtn.className = 'workspace-prompt-guide-toggle';
+  guideToggleBtn.setAttribute('aria-expanded', 'false');
+  guideToggleBtn.textContent = '展开';
+  guideChipStrip.append(guideChipsHost, guideStatusPill, guideToggleBtn);
+
+  const guideDrawer = document.createElement('div');
+  guideDrawer.className = 'workspace-prompt-guide-drawer';
+  guideDrawer.hidden = true;
+
+  function scheduleGuideRegenerate(immediate = false) {
+    if (guideDebounceTimer !== null) {
+      window.clearTimeout(guideDebounceTimer);
+      guideDebounceTimer = null;
+    }
+    if (immediate) {
+      void regeneratePromptForQuestion();
+      return;
+    }
+    guideDebounceTimer = window.setTimeout(() => {
+      guideDebounceTimer = null;
+      void regeneratePromptForQuestion();
+    }, 350);
+  }
+
+  function countFilledGuideFields(): number {
+    let n = 0;
+    if (supplementary.timeHorizon) n += 1;
+    if (supplementary.subjectRole) n += 1;
+    if (supplementary.currentSituation.trim()) n += 1;
+    if (supplementary.knownFacts.trim()) n += 1;
+    if (supplementary.desiredOutcome.trim()) n += 1;
+    return n;
+  }
+
+  const guideRoleRow = document.createElement('div');
+  guideRoleRow.className = 'workspace-prompt-guide-pills-row';
+  const guideRoleLabel = document.createElement('span');
+  guideRoleLabel.className = 'workspace-prompt-guide-row-label';
+  guideRoleLabel.textContent = '所问对象';
+  const guideRolePills = document.createElement('div');
+  guideRolePills.className = 'workspace-prompt-guide-pill-group';
+  const GUIDE_ROLES = ['自己', '伴侣对象', '家人长辈', '职场合作方'] as const;
+  const guideRoleBtns = new Map<string, HTMLButtonElement>();
+  for (const roleVal of GUIDE_ROLES) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'workspace-prompt-guide-pill';
+    btn.textContent = roleVal;
+    btn.addEventListener('click', () => {
+      supplementary = {
+        ...supplementary,
+        subjectRole: supplementary.subjectRole === roleVal ? '' : roleVal,
+      };
+      syncGuideState();
+      scheduleGuideRegenerate(true);
+    });
+    guideRoleBtns.set(roleVal, btn);
+    guideRolePills.appendChild(btn);
+  }
+  guideRoleRow.append(guideRoleLabel, guideRolePills);
+
+  const guideHorizonRow = document.createElement('div');
+  guideHorizonRow.className = 'workspace-prompt-guide-pills-row';
+  const guideHorizonLabel = document.createElement('span');
+  guideHorizonLabel.className = 'workspace-prompt-guide-row-label';
+  guideHorizonLabel.textContent = '关注时间';
+  const guideHorizonPills = document.createElement('div');
+  guideHorizonPills.className = 'workspace-prompt-guide-pill-group';
+  const GUIDE_HORIZONS = ['近期几天', '一三个月', '半年一年', '长期走向'] as const;
+  const guideHorizonBtns = new Map<string, HTMLButtonElement>();
+  for (const hVal of GUIDE_HORIZONS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'workspace-prompt-guide-pill';
+    btn.textContent = hVal;
+    btn.addEventListener('click', () => {
+      supplementary = {
+        ...supplementary,
+        timeHorizon: supplementary.timeHorizon === hVal ? '' : hVal,
+      };
+      syncGuideState();
+      scheduleGuideRegenerate(true);
+    });
+    guideHorizonBtns.set(hVal, btn);
+    guideHorizonPills.appendChild(btn);
+  }
+  guideHorizonRow.append(guideHorizonLabel, guideHorizonPills);
+
+  function makeGuideInputRow(
+    labelText: string,
+    placeholder: string,
+    getVal: () => string,
+    setVal: (next: string) => void,
+  ) {
+    const label = document.createElement('label');
+    label.className = 'workspace-prompt-guide-field';
+    const span = document.createElement('span');
+    span.textContent = labelText;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'workspace-ui-control';
+    input.placeholder = placeholder;
+    input.value = getVal();
+    input.addEventListener('input', () => {
+      setVal(input.value);
+      syncGuideStatusOnly();
+      scheduleGuideRegenerate(false);
+    });
+    input.addEventListener('blur', () => {
+      scheduleGuideRegenerate(true);
+    });
+    label.append(span, input);
+    return { label, span, input };
+  }
+
+  const guideFieldSituation = makeGuideInputRow(
+    '当前现状 / 事情经过',
+    '例如：目前在岗想换行业，已拿到一个口头 offer…',
+    () => supplementary.currentSituation,
+    (v) => {
+      supplementary = { ...supplementary, currentSituation: v };
+    },
+  );
+  const guideFieldFacts = makeGuideInputRow(
+    '已知线索 / 现实限制',
+    '例如：有房贷顾虑，预算有限或家人暂不赞成…',
+    () => supplementary.knownFacts,
+    (v) => {
+      supplementary = { ...supplementary, knownFacts: v };
+    },
+  );
+  const guideFieldDesired = makeGuideInputRow(
+    '期望结果 / 最想搞清',
+    '例如：年内能否成行，哪个月份谈条件最稳妥…',
+    () => supplementary.desiredOutcome,
+    (v) => {
+      supplementary = { ...supplementary, desiredOutcome: v };
+    },
+  );
+
+  const guideFooterRow = document.createElement('div');
+  guideFooterRow.className = 'workspace-prompt-guide-footer';
+  const guideClearBtn = document.createElement('button');
+  guideClearBtn.type = 'button';
+  guideClearBtn.className = 'workspace-prompt-guide-clear';
+  guideClearBtn.textContent = '清空补充';
+  guideClearBtn.hidden = true;
+  guideClearBtn.addEventListener('click', () => {
+    supplementary = {
+      ...supplementary,
+      subjectRole: '',
+      timeHorizon: '',
+      currentSituation: '',
+      knownFacts: '',
+      desiredOutcome: '',
+    };
+    syncGuideState();
+    scheduleGuideRegenerate(true);
+  });
+  guideFooterRow.appendChild(guideClearBtn);
+
+  guideDrawer.append(
+    guideHorizonRow,
+    guideRoleRow,
+    guideFieldSituation.label,
+    guideFieldFacts.label,
+    guideFieldDesired.label,
+    guideFooterRow,
+  );
+  guideBox.append(guideChipStrip, guideDrawer);
+
+  function syncGuideStatusOnly() {
+    const filled = countFilledGuideFields();
+    guideStatusPill.textContent = `已补 ${filled} 项`;
+    guideStatusPill.hidden = filled === 0;
+    guideClearBtn.hidden = filled === 0;
+  }
+
+  function openGuideAndFocus(target: 'situation' | 'facts' | 'desired' | 'horizon' | 'role') {
+    guideDrawerOpen = true;
+    guideDrawer.hidden = false;
+    guideToggleBtn.setAttribute('aria-expanded', 'true');
+    guideToggleBtn.textContent = '收起';
+    if (target === 'situation') guideFieldSituation.input.focus();
+    else if (target === 'facts') guideFieldFacts.input.focus();
+    else if (target === 'desired') guideFieldDesired.input.focus();
+  }
+
+  function syncGuideState() {
+    const isCompat = currentCtx?.mode === 'compatibility';
+    const method = currentCtx?.activeMethod ?? 'bazi';
+    const isDivination =
+      currentCtx?.mode === 'divination' ||
+      DIVINATION_CORE_METHODS.has(method) ||
+      CARD_LOT_METHODS.has(method);
+
+    questionTextarea.placeholder = isCompat
+      ? '输入想合盘的事，如：近期推进节奏、磨合卡点或相处建议…'
+      : isDivination
+        ? '输入想问的事，可顺手写清起由、对象与时间范围…'
+        : '输入想问的事，可写上当前近况与最关注的时间节点…';
+
+    guideDrawer.hidden = !guideDrawerOpen;
+    guideToggleBtn.setAttribute('aria-expanded', String(guideDrawerOpen));
+    guideToggleBtn.textContent = guideDrawerOpen ? '收起' : '展开';
+
+    guideRoleRow.hidden = !isDivination;
+    for (const [val, btn] of guideRoleBtns.entries()) {
+      const active = supplementary.subjectRole === val;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
+    for (const [val, btn] of guideHorizonBtns.entries()) {
+      const active = supplementary.timeHorizon === val;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
+
+    if (guideFieldSituation.input.value !== supplementary.currentSituation) {
+      guideFieldSituation.input.value = supplementary.currentSituation;
+    }
+    if (guideFieldFacts.input.value !== supplementary.knownFacts) {
+      guideFieldFacts.input.value = supplementary.knownFacts;
+    }
+    if (guideFieldDesired.input.value !== supplementary.desiredOutcome) {
+      guideFieldDesired.input.value = supplementary.desiredOutcome;
+    }
+
+    if (isCompat) {
+      guideFieldSituation.span.textContent = '相处现状';
+      guideFieldSituation.input.placeholder = '例如：异地相处半年，近期见面频率下降…';
+      guideFieldFacts.span.textContent = '核心卡点';
+      guideFieldFacts.input.placeholder = '例如：消费观或家庭安排有分歧…';
+      guideFieldDesired.span.textContent = '期望方向';
+      guideFieldDesired.input.placeholder = '例如：下半年关系能否更进一步、如何沟通…';
+    } else if (isDivination) {
+      guideFieldSituation.span.textContent = '事情起因';
+      guideFieldSituation.input.placeholder = '例如：刚提交转岗申请，目前还在等二面消息…';
+      guideFieldFacts.span.textContent = '已知线索';
+      guideFieldFacts.input.placeholder = '例如：已有竞争者人选，或预算/期限较紧…';
+      guideFieldDesired.span.textContent = '期望方向';
+      guideFieldDesired.input.placeholder = '例如：本周是否值得主动跟进，结果如何…';
+    } else {
+      guideFieldSituation.span.textContent = '当前近况';
+      guideFieldSituation.input.placeholder = '例如：在职准备副业/跳槽，已有初步意向…';
+      guideFieldFacts.span.textContent = '现实限制';
+      guideFieldFacts.input.placeholder = '例如：家庭开销较大，不太敢大幅试错…';
+      guideFieldDesired.span.textContent = '期望方向';
+      guideFieldDesired.input.placeholder = '例如：未来一两年什么时候变动或发力更稳…';
+    }
+
+    const chipDefs: Array<{
+      label: string;
+      filled: boolean;
+      target: 'situation' | 'facts' | 'desired' | 'horizon' | 'role';
+    }> = isCompat
+      ? [
+          { label: '+ 相处现状', filled: Boolean(supplementary.currentSituation.trim()), target: 'situation' },
+          { label: '+ 核心卡点', filled: Boolean(supplementary.knownFacts.trim()), target: 'facts' },
+          { label: '+ 期望方向', filled: Boolean(supplementary.desiredOutcome.trim()), target: 'desired' },
+          { label: '+ 关注时间', filled: Boolean(supplementary.timeHorizon), target: 'horizon' },
+        ]
+      : isDivination
+        ? [
+            { label: '+ 事情起因', filled: Boolean(supplementary.currentSituation.trim()), target: 'situation' },
+            { label: '+ 已知线索', filled: Boolean(supplementary.knownFacts.trim()), target: 'facts' },
+            { label: '+ 期望方向', filled: Boolean(supplementary.desiredOutcome.trim()), target: 'desired' },
+            { label: '+ 所问对象', filled: Boolean(supplementary.subjectRole), target: 'role' },
+          ]
+        : [
+            { label: '+ 当前近况', filled: Boolean(supplementary.currentSituation.trim()), target: 'situation' },
+            { label: '+ 现实限制', filled: Boolean(supplementary.knownFacts.trim()), target: 'facts' },
+            { label: '+ 期望方向', filled: Boolean(supplementary.desiredOutcome.trim()), target: 'desired' },
+            { label: '+ 关注时间', filled: Boolean(supplementary.timeHorizon), target: 'horizon' },
+          ];
+
+    guideChipsHost.replaceChildren();
+    const prefix = document.createElement('span');
+    prefix.className = 'workspace-prompt-guide-prefix';
+    prefix.textContent = '补充背景';
+    guideChipsHost.appendChild(prefix);
+    for (const def of chipDefs) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = `workspace-prompt-guide-chip${def.filled ? ' is-filled' : ''}`;
+      chip.textContent = def.label;
+      chip.addEventListener('click', () => openGuideAndFocus(def.target));
+      guideChipsHost.appendChild(chip);
+    }
+
+    syncGuideStatusOnly();
+  }
+
+  guideToggleBtn.addEventListener('click', () => {
+    guideDrawerOpen = !guideDrawerOpen;
+    syncGuideState();
+  });
+
   const questionComposerBox = document.createElement('div');
   questionComposerBox.className = 'workspace-question-composer-box';
-  questionComposerBox.append(divinationCurrentQuestion, questionFieldLabel);
+  questionComposerBox.append(divinationCurrentQuestion, questionFieldLabel, guideBox);
 
   // 3A. 提示词模式面板
   const promptDeliverySection = document.createElement('section');
@@ -1362,33 +1783,58 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   const promptCardCopy = document.createElement('div');
   promptCardCopy.className = 'workspace-prompt-card-copy';
   const promptCardTitle = document.createElement('h3');
-  promptCardTitle.textContent = '专属 AI 提示词';
-  promptCardCopy.append(promptCardTitle);
+  promptCardTitle.textContent = '专属提示词';
+  const promptCardMetaPill = document.createElement('span');
+  promptCardMetaPill.className = 'workspace-prompt-meta-pill';
+  promptCardCopy.append(promptCardTitle, promptCardMetaPill);
 
   const promptCardHeadRight = document.createElement('div');
   promptCardHeadRight.className = 'workspace-prompt-card-head-right';
-  const promptCardMetaPill = document.createElement('span');
-  promptCardMetaPill.className = 'workspace-prompt-meta-pill';
-  promptCardHeadRight.append(promptCardMetaPill);
   promptCardHead.append(promptCardCopy, promptCardHeadRight);
 
   const promptHeroCopyHost = document.createElement('div');
   promptHeroCopyHost.className = 'workspace-prompt-hero-card';
 
-  // 提示词详略三档快捷切换（精简 / 标准 / 含古籍），单行紧凑排布
+  // 提示词详略三档快捷切换（精简 / 标准 / 含古籍），直接放在标题右侧
   const promptTierBar = document.createElement('div');
   promptTierBar.className = 'workspace-prompt-quick-focus is-inline';
+  promptTierBar.hidden = true;
   const promptTierLabel = document.createElement('div');
   promptTierLabel.className = 'workspace-prompt-quick-focus-label';
   promptTierLabel.textContent = '详略';
   const promptTierPills = document.createElement('div');
-  promptTierPills.className = 'workspace-prompt-focus-pills';
+  promptTierPills.className = 'workspace-prompt-depth-pills';
   const PROMPT_TIER_ITEMS: ReadonlyArray<{ id: PromptDensityTier; label: string; hint: string }> = [
     { id: 'brief', label: '精简', hint: '仅保留核心盘面事实，约省 45%~60% 字数' },
     { id: 'standard', label: '标准', hint: '平衡完整盘面与字数' },
-    { id: 'deep', label: '含古籍', hint: '附带经典古籍原文依据' },
+    { id: 'deep', label: '典籍', hint: '附带已核验经典古籍原文依据' },
   ];
   const promptTierBtns = new Map<PromptDensityTier, HTMLButtonElement>();
+
+  const timingSelect = document.createElement('select');
+  timingSelect.className = 'workspace-prompt-timing-select';
+  timingSelect.title = '切换附带的大运/流年/流月/流日时间范围';
+  timingSelect.setAttribute('aria-label', '岁运时间窗');
+  timingSelect.style.cssText =
+    'height:26px;padding:0 8px;border-radius:8px;border:1px solid var(--border-soft);background:var(--surface-base);color:var(--text-secondary);font-size:11.5px;font-weight:700;cursor:pointer;';
+  for (const opt of [
+    { value: 'auto', label: '岁运:自动' },
+    { value: 'natal', label: '仅看原局' },
+    { value: 'years', label: '近3年' },
+    { value: 'months', label: '含流月' },
+    { value: 'days', label: '含流日' },
+  ] as const) {
+    const el = document.createElement('option');
+    el.value = opt.value;
+    el.textContent = opt.label;
+    timingSelect.appendChild(el);
+  }
+  timingSelect.value = selectedTimingMode;
+  timingSelect.addEventListener('change', () => {
+    selectedTimingMode = timingSelect.value as FortuneTimingMode;
+    setTransientFortuneTimingMode(selectedTimingMode);
+    void regeneratePromptForQuestion();
+  });
 
   function estimatePromptTokens(text: string): number {
     if (!text) return 0;
@@ -1409,14 +1855,17 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   }
 
   function syncPromptTierButtons() {
-    const hasClassics = supportsUiClassicsTier(currentCtx?.activeMethod ?? 'bazi');
+    const activeMethod = currentCtx?.activeMethod ?? 'bazi';
+    const hasClassics = supportsUiClassicsTier(activeMethod);
+    timingSelect.hidden = !TIMING_SWITCH_METHODS.has(activeMethod);
+    timingSelect.value = selectedTimingMode;
     if (!hasClassics && promptDensityTier === 'deep') {
       promptDensityTier = 'standard';
     }
     for (const [id, btn] of promptTierBtns.entries()) {
       if (id === 'deep') {
         btn.hidden = !hasClassics;
-        btn.textContent = '含古籍';
+        btn.textContent = '典籍';
       }
       const isActive = promptDensityTier === id;
       btn.classList.toggle('is-active', isActive);
@@ -1427,7 +1876,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   for (const item of PROMPT_TIER_ITEMS) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'workspace-prompt-focus-pill';
+    btn.className = 'workspace-prompt-depth-pill';
     btn.textContent = item.label;
     btn.title = item.hint;
     btn.addEventListener('click', () => {
@@ -1459,7 +1908,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     promptTierBtns.set(item.id, btn);
     promptTierPills.appendChild(btn);
   }
-  promptTierBar.append(promptTierLabel, promptTierPills);
+  promptCardHeadRight.append(timingSelect, promptTierPills);
   syncPromptTierButtons();
 
   const contextExtractHostPrompt = document.createElement('div');
@@ -1484,15 +1933,14 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   const deliveryPreviewSummary = document.createElement('summary');
   deliveryPreviewSummary.className = 'workspace-prompt-preview-summary';
   const deliveryPreviewTitle = document.createElement('span');
-  deliveryPreviewTitle.textContent = '提示词原文';
+  deliveryPreviewTitle.textContent = '预览提示词';
   const deliveryPreviewMeta = document.createElement('small');
   deliveryPreviewSummary.append(deliveryPreviewTitle, deliveryPreviewMeta);
   function syncPromptPreviewMeta(text: string) {
     const len = text.length;
     const tokens = estimatePromptTokens(text);
-    const metaLabel = len > 0 ? `${len} 字 · ~${tokens} tok` : '';
-    deliveryPreviewMeta.textContent = metaLabel;
-    promptCardMetaPill.textContent = metaLabel || '就绪';
+    promptCardMetaPill.textContent = len > 0 ? `~${tokens} tok` : '就绪';
+    deliveryPreviewMeta.textContent = len > 0 ? `${len} 字` : '';
   }
   const deliveryPreviewBody = document.createElement('div');
   deliveryPreviewBody.className = 'workspace-prompt-preview-body';
@@ -1503,9 +1951,8 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
 
   promptDeliverySection.append(
     promptCardHead,
-    promptHeroCopyHost,
-    promptTierBar,
     customDrawerDetails,
+    promptHeroCopyHost,
     deliveryPreviewDetails,
   );
 
@@ -1540,6 +1987,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       desktopAssistantCollapsed = false;
     }
     syncLayoutAndMode();
+    syncGuideState();
   });
   aiWorkbenchHeader.append(aiWorkbenchHeading, aiHeaderCopyHost);
 
@@ -1623,6 +2071,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     btn.addEventListener('click', () => {
       desktopAssistantCollapsed = !desktopAssistantCollapsed;
       syncLayoutAndMode();
+    syncGuideState();
     });
     return btn;
   }
@@ -1817,6 +2266,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     syncSplitToggleButtons(showDesktopSplitToggle, isAi);
 
     syncContextExtractBar();
+    syncGuideState();
 
     // 互斥挂载：AI 模式下仅展示对话与背景补充条，不展示复制/外跳提示词控件
     externalShareBar.classList.toggle('is-inline', isAi);
@@ -1997,6 +2447,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     const nextOpen = Boolean(open && isMobileViewport() && !isMinglu && !isHecan);
     mobileAssistantOpen = nextOpen;
     syncLayoutAndMode();
+    syncGuideState();
     if (nextOpen && typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     }
@@ -2109,7 +2560,9 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
             (isPersonalHecanMode(tab.id) ? getHecanDisplayLabel() : (methodLabels[tab.id] ?? '综合排盘分析'));
           renderTabsBar();
           syncLayoutAndMode();
+    syncGuideState();
           syncContextExtractBar();
+    syncGuideState();
           void loadAndRenderActiveTab();
         });
         chartTabsHost.appendChild(btn);
@@ -2129,23 +2582,42 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       const preloadCompatTab = (tabId: Method) => {
         preloadResultWorkspace(tabId);
       };
+      const overviewBtn = document.createElement('button');
+      overviewBtn.type = 'button';
+      overviewBtn.className = `workspace-ui-tab ${compatViewMode === 'overview' ? 'is-active' : ''}`.trim();
+      overviewBtn.textContent = '综合合盘';
+      overviewBtn.addEventListener('click', () => {
+        if (!currentCtx || compatViewMode === 'overview') return;
+        compatViewMode = 'overview';
+        divinationCurrentQuestionStrong.textContent = questionDraft.trim() || '双人综合合盘';
+        renderTabsBar();
+        syncLayoutAndMode();
+        syncGuideState();
+        syncContextExtractBar();
+        void loadAndRenderActiveTab();
+      });
+      chartTabsHost.appendChild(overviewBtn);
+
       for (const tab of COMPATIBILITY_CHART_TABS) {
         const btn = document.createElement('button');
         btn.type = 'button';
-        const active = currentCtx.activeMethod === tab.id;
+        const active = compatViewMode === 'single' && currentCtx.activeMethod === tab.id;
         btn.className = `workspace-ui-tab ${active ? 'is-active' : ''}`.trim();
         btn.textContent = tab.shortLabel;
         btn.addEventListener('pointerenter', () => preloadCompatTab(tab.id));
         btn.addEventListener('pointerdown', () => preloadCompatTab(tab.id));
         btn.addEventListener('click', () => {
-          if (!currentCtx || currentCtx.activeMethod === tab.id) return;
+          if (!currentCtx || (compatViewMode === 'single' && currentCtx.activeMethod === tab.id)) return;
+          compatViewMode = 'single';
           currentCtx.activeMethod = tab.id;
           onActiveMethodChange?.(tab.id);
           divinationCurrentQuestionStrong.textContent =
             questionDraft.trim() || (methodLabels[tab.id] ?? '合盘分析');
           renderTabsBar();
           syncLayoutAndMode();
+    syncGuideState();
           syncContextExtractBar();
+    syncGuideState();
           void loadAndRenderActiveTab();
         });
         chartTabsHost.appendChild(btn);
@@ -2202,7 +2674,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
 
   function buildComposedQuestion(method: Method): string {
     const fallbackQuestion = isPersonalHecanMode(method)
-      ? '请按本次已选择并实际计算的体系分别列出盘面事实、本体系规则依据、适用范围和输入缺失；不得为不同术数自创标签映射、投票或强求共识；仅当提示词实际包含同一确切出生时刻八字×紫微的既有 crossSystemBalance 结构化对象时才可复述该配对互证与反证，否则明确“无法比较/依据不足”；给出的阶段建议应可现实核验。'
+      ? '请按本次已选择并实际计算的体系分别列出盘面事实、本体系规则依据、适用范围和输入缺失；不得为不同术数自创标签映射、投票或强求共识；仅当提示词实际包含同一确切出生时刻八字×紫微的既有结构化互证条目时才可复述该配对互证与反证，否则明确“无法比较/依据不足”；给出的阶段建议应可现实核验。'
       : (methodLabels[method] ?? '综合排盘分析');
     const base =
       questionDraft.trim() ||
@@ -2288,6 +2760,29 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     }
     divinationCurrentQuestionStrong.textContent =
       baseQ || (isPersonalHecanMode(method) ? getHecanDisplayLabel() : (methodLabels[method] ?? '综合排盘分析'));
+
+    if (
+      isCompatOverviewMode() &&
+      currentCtx.person &&
+      currentCtx.partner &&
+      Object.keys(latestCompatComputedMap).length > 0
+    ) {
+      const assembled = assembleMultiCompatResult({
+        person1: currentCtx.person,
+        person2: currentCtx.partner,
+        selectedSystems: selectedCompatSystems,
+        computedMap: latestCompatComputedMap,
+        relationship: compatRelationship,
+        question: q,
+      });
+      const nextPayload: Record<string, unknown> = {
+        ...latestPayload,
+        ...(q ? { question: q } : {}),
+      };
+      const displayResult = syncResultPromptDisplay(method, nextPayload, assembled);
+      onActiveResultChange?.(method, nextPayload, { ...displayResult, followUps: latestFollowUps });
+      return;
+    }
 
     if (
       isPersonalHecanMode(method) &&
@@ -2463,6 +2958,8 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     method?: Method,
   ) {
     computeToken += 1;
+    birthCompletenessBanner.hidden = true;
+    birthCompletenessBanner.style.display = 'none';
     boardContainer.hidden = true;
     reportDetails.hidden = true;
     chartInteractiveBar.hidden = true;
@@ -2502,6 +2999,84 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     const token = ++computeToken;
     const method = currentCtx.activeMethod;
     const rulesSig = JSON.stringify(loadGlobalRules());
+
+    if (isCompatOverviewMode() && currentCtx.person && currentCtx.partner) {
+      clearReportView(reportContainer);
+      reportDetails.hidden = true;
+      showLoadingSkeleton('正在生成双人综合合盘总览');
+      lastHasReport = false;
+      latestReportContext = null;
+
+      try {
+        const activeQuestion = buildComposedQuestion(method);
+        const caseSig = getCaseSignature(currentCtx.person, currentCtx.partner, currentCtx.question);
+        const { result: compatRes, computedMap } = await runMultiCompat({
+          person1: currentCtx.person,
+          person2: currentCtx.partner,
+          selectedSystems: selectedCompatSystems,
+          relationship: compatRelationship,
+          question: activeQuestion,
+          options: {
+            flowYear: selectedFlowYear,
+            syncYears: resolveSyncYearsRange(
+              selectedSyncYearsPreset,
+              selectedFlowYear ?? flowCurrentYear,
+            ),
+            includeClassics,
+            cache: compatSystemCache,
+            rulesSig,
+            caseSig,
+          },
+        });
+        if (token !== computeToken) return;
+        latestCompatComputedMap = computedMap;
+
+        const { renderCompatOverviewBoard } = await import('../web-boards/compat-overview-board');
+        if (token !== computeToken) return;
+
+        const compatPayload: Record<string, unknown> = {
+          question: activeQuestion,
+          selectedSystems: selectedCompatSystems,
+          relationship: compatRelationship,
+          prompt: { includeClassics },
+        };
+        const displayResult = syncResultPromptDisplay(method, compatPayload, compatRes);
+        renderCompatOverviewBoard(boardContainer, compatRes.data, {
+          onToggleSystem: (sysId) => {
+            const exists = selectedCompatSystems.includes(sysId);
+            if (exists && selectedCompatSystems.length <= 1) return;
+            const next = exists
+              ? selectedCompatSystems.filter((s) => s !== sysId)
+              : [...selectedCompatSystems, sysId];
+            selectedCompatSystems = saveCompatSystems(next);
+            void loadAndRenderActiveTab();
+          },
+          onOpenSystemTab: (sysId) => {
+            if (!currentCtx) return;
+            compatViewMode = 'single';
+            currentCtx.activeMethod = sysId;
+            onActiveMethodChange?.(sysId);
+            renderTabsBar();
+            syncLayoutAndMode();
+            syncGuideState();
+            syncContextExtractBar();
+            void loadAndRenderActiveTab();
+          },
+        });
+        lastHasBoard = true;
+        loadingBanner.hidden = true;
+        loadingBanner.removeAttribute('aria-busy');
+        applyChartViewMode(method);
+        onActiveResultChange?.(method, compatPayload, {
+          ...displayResult,
+          followUps: latestFollowUps,
+        });
+      } catch (err) {
+        if (token !== computeToken) return;
+        showLoadingError(err instanceof Error ? err.message : '请检查双方出生资料是否完整');
+      }
+      return;
+    }
 
     if (isPersonalHecanMode(method) && currentCtx.person) {
       hecanComputing = true;
@@ -2653,6 +3228,9 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   async function openWithContext(ctx: ResultPageContext) {
     prepareForTransition(ctx.mode, ctx.activeMethod);
     currentCtx = { ...ctx };
+    if (ctx.mode === 'compatibility') {
+      compatViewMode = 'overview';
+    }
     if (ctx.mode === 'personal' && ctx.activeMethod === 'bazi-ziwei') {
       selectedHecanSystems = readSavedHecanSystems();
     }
@@ -2661,17 +3239,29 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     mobileAssistantOpen = false;
     onMobileAssistantToggle?.(false);
     supplementary = { ...DEFAULT_SUPPLEMENTARY_VALUES };
+    guideDrawerOpen = false;
     const initialPromptOpts = ctx.initialPayload?.prompt as
       | { includeClassics?: boolean; liuyaoTemplate?: string; liurenTemplate?: string }
       | undefined;
+    const savedPromptRules = loadGlobalRules().prompt;
+    selectedTimingMode = savedPromptRules.timingMode;
+    setTransientFortuneTimingMode(undefined);
     includeClassics =
       typeof initialPromptOpts?.includeClassics === 'boolean'
         ? initialPromptOpts.includeClassics
-        : loadGlobalRules().prompt.includeClassics;
+        : savedPromptRules.includeClassics;
     const activeTiMethod = currentCtx?.activeMethod ?? 'bazi';
-    promptDensityTier = includeClassics && supportsUiClassicsTier(activeTiMethod) ? 'deep' : 'standard';
+    const preferredTier =
+      typeof initialPromptOpts?.includeClassics === 'boolean'
+        ? (initialPromptOpts.includeClassics ? 'deep' : 'standard')
+        : savedPromptRules.defaultTier;
+    promptDensityTier =
+      preferredTier === 'deep' && !supportsUiClassicsTier(activeTiMethod)
+        ? 'standard'
+        : preferredTier;
     syncPromptTierButtons();
     syncContextExtractBar();
+    syncGuideState();
     deliveryPreviewPre.textContent = '';
     syncPromptPreviewMeta('');
     const autoDefaultQuestions = new Set([
@@ -2705,6 +3295,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       supplementary = { ...supplementary, ...hydrated };
     }
     syncContextExtractBar();
+    syncGuideState();
     const cleanRawCtxQ = stripAppendixFromQuestion(rawCtxQ);
     questionDraft = cleanRawCtxQ && !autoDefaultQuestions.has(cleanRawCtxQ) ? cleanRawCtxQ : '';
     lastAppliedQuestion = questionDraft;
@@ -2712,6 +3303,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
 
     renderTabsBar();
     syncLayoutAndMode();
+    syncGuideState();
 
     const canUseInitialHecan =
       ctx.activeMethod !== 'bazi-ziwei' ||
@@ -2739,8 +3331,14 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
 
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('mingyu:global-rules-changed', () => {
-      includeClassics = loadGlobalRules().prompt.includeClassics;
-      promptDensityTier = includeClassics ? 'deep' : 'standard';
+      const nextPromptRules = loadGlobalRules().prompt;
+      includeClassics = nextPromptRules.includeClassics;
+      selectedTimingMode = nextPromptRules.timingMode;
+      setTransientFortuneTimingMode(undefined);
+      promptDensityTier =
+        nextPromptRules.defaultTier === 'deep' && !supportsUiClassicsTier(currentCtx?.activeMethod ?? 'bazi')
+          ? 'standard'
+          : nextPromptRules.defaultTier;
       syncPromptTierButtons();
       if (currentCtx && (currentCtx.mode === 'personal' || currentCtx.mode === 'compatibility')) {
         void loadAndRenderActiveTab();
@@ -2748,11 +3346,13 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     });
     window.addEventListener('mingyu:web-ai-changed', () => {
       syncLayoutAndMode();
+    syncGuideState();
     });
     if (typeof window.matchMedia === 'function') {
       const phoneMql = window.matchMedia('(max-width: 679px)');
       const handleViewportChange = () => {
         syncLayoutAndMode();
+    syncGuideState();
         const isMinglu = currentCtx?.mode !== 'divination' && currentCtx?.activeMethod === 'minglu';
         const isHecan = isPersonalHecanMode();
         onMobileAssistantToggle?.(mobileAssistantOpen && isMobileViewport() && !isMinglu && !isHecan);
@@ -2765,6 +3365,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       if (e.key === 'Escape' && desktopAssistantExpanded) {
         desktopAssistantExpanded = false;
         syncLayoutAndMode();
+    syncGuideState();
       }
     });
     let swipeStartX = 0;
@@ -2822,6 +3423,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     currentCtx.person = { ...person };
     renderTabsBar();
     syncLayoutAndMode();
+    syncGuideState();
     await loadAndRenderActiveTab();
   }
 

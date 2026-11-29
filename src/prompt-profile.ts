@@ -133,9 +133,16 @@ function cleanBodyNoise(header: string, body: string, includeClassics: boolean):
   out = out.replace(/\bUTC\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?::\d{2})?)/g, '$1');
   out = out.replace(/（UTC\+\d+(?::\d{2})?）/g, '');
 
-  // 3. 清除维基文库 / CC BY-SA 版权声明与链接，并清理残余空括号
-  out = out.replace(/\n?经文来源[：:][^\n]*(?:维基文库|CC BY-SA|wikisource|creativecommons)[^\n]*/g, '');
-  out = out.replace(/https?:\/\/(?:zh\.wikisource\.org|creativecommons\.org)[^\s)）\n]*/g, '');
+  // 3. 清除维基文库 / CC BY-SA 版权声明与链接，并清理残余空括号；
+  //    但开启古籍时，保留典籍依据/典籍片段段落中的出处链接，避免破坏可追溯版本信息。
+  const preserveClassicProvenance = includeClassics && CLASSICS_DROP_HEADERS.has(header);
+  if (!preserveClassicProvenance) {
+    out = out.replace(/\n?经文来源[：:][^\n]*(?:维基文库|CC BY-SA|wikisource|creativecommons)[^\n]*/g, '');
+    out = out.replace(/https?:\/\/(?:zh\.wikisource\.org|creativecommons\.org)[^\s)）\n]*/g, '');
+  } else {
+    out = out.replace(/（?CC BY-SA[^）\n]*）?/gi, '');
+    out = out.replace(/https?:\/\/creativecommons\.org[^\s)）\n]*/g, '');
+  }
   out = out.replace(/[（(]\s*[)）]/g, '');
 
   // 4. 剔除 AI 已知的教科书式基础规则解释与引擎免责废话
@@ -292,14 +299,11 @@ const BRIEF_DROP_HEADERS = new Set([
   '【辅助宫位（命宫/身宫/胎元/胎息）】',
   '【岁运神煞】',
   '【双方本命神煞】',
-  '【日主旺衰条件模型】',
   '【普通月令取格候选】',
   '【格局透干与根气条件】',
   '【调候条件候选】',
   '【司权、病药与通关候选】',
   '【八字取用条件候选】',
-  '【十神分布】',
-  '【四柱条件证据】',
   // 紫微 / 星盘 / 七政 / 奇门 / 占卜 / 风水 / 运势次要段落
   '【本命宫干四化】',
   '【双方各自本命宫干四化】',
@@ -307,40 +311,43 @@ const BRIEF_DROP_HEADERS = new Set([
   '【十大星体分布】',
   '【组合中点盘】',
   '【吊照】',
-  '【反证】',
-  '【反证条件】',
   '【节令背景】',
-  '【候选宫间关系】',
-  '【方位条件】',
-  '【问题范围】',
   '【相邻牌元素与逆位结构】',
   '【分类解说辅助资料】',
   '【八方六亲归宫与门主灶布局指引】',
   '【人生主题候选宫】',
   '【基准时间与历法数据】',
   '【开运与避坑参考】',
-  '【关注主题】',
-  '【主题】',
 ]);
 
 function isBriefDroppedHeader(header: string, headerSet: ReadonlySet<string>): boolean {
   if (BRIEF_DROP_HEADERS.has(header) || header.startsWith('【本命神煞')) return true;
   if (header === '【运限】' && headerSet.has('【运限动态与流年四化（压平精要）】')) return true;
+  const hasBaziSummaryCore =
+    headerSet.has('【用神裁定与落位】') && headerSet.has('【格局组合与互制关系】');
+  if (
+    hasBaziSummaryCore
+    && (header === '【日主旺衰条件模型】'
+      || header === '【十神分布】'
+      || header === '【四柱条件证据】')
+  ) {
+    return true;
+  }
   return false;
 }
 
 function trimBodyForBrief(header: string, body: string): string {
   let out = body;
   if (header === '【体用与阶段】') {
-    out = out.replace(/\n?《梅花易数·万物属类》本局涉卦类象：[\s\S]*$/, '');
+    out = out.replace(/\n?(?:《梅花易数·万物属类》本局涉卦类象：|本局涉卦八卦万物属类类象：)[\s\S]*$/, '');
     out = out.replace(/^旁通与反观：[^\n]*\n?/gm, '');
   } else if (header === '【指定时刻岁运】') {
     const kept = out
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean)
-      .filter((line) => !line.startsWith('未由所列岁运补全') && !/^(?:流月|流日|流时)/.test(line));
-    out = (kept.length > 0 ? kept.slice(0, 3) : out.split('\n').slice(0, 3)).join('\n');
+      .filter((line) => !line.startsWith('未由所列岁运补全'));
+    out = (kept.length > 0 ? kept.slice(0, 8) : out.split('\n').slice(0, 8)).join('\n');
   } else if (header === '【用神裁定与落位】') {
     out = out.replace(/^用神落位（[^\n]*\n?/gm, '');
   } else if (header === '【占卜资料】') {
@@ -375,7 +382,7 @@ function splitPromptBlocks(rawText: string): Array<{ header: string; body: strin
     const inlineHeading = !standalone ? /^(【[^】\n]{1,18}】)(.+)$/.exec(line.trim()) : null;
     if (standalone) {
       blocks.push({ header: standalone[1], bodyLines: [] });
-    } else if (inlineHeading && !/^[，。；：、）】》]/.test(inlineHeading[2].trim()) && (blocks.length === 0 || blocks[blocks.length - 1].bodyLines.length === 0 || /^【[^】]{1,2}】$/.test(inlineHeading[1]) || /^【(?:七政四余本命|西洋星盘本命|八字命盘|紫微斗数)/.test(inlineHeading[1]))) {
+    } else if (inlineHeading && !/^[，。；：、）】》]/.test(inlineHeading[2].trim()) && (blocks.length === 0 || blocks[blocks.length - 1].bodyLines.length === 0 || /^【[\u4e00-\u9fa5]】$/.test(inlineHeading[1]) || /^【(?:七政四余本命|西洋星盘本命|八字命盘|紫微斗数)/.test(inlineHeading[1]))) {
       blocks.push({ header: inlineHeading[1], bodyLines: [inlineHeading[2].trim()] });
     } else if (blocks.length === 0) {
       blocks.push({ header: '', bodyLines: [line] });
@@ -416,6 +423,7 @@ export function distillPromptForUser(
   const hasCompactDayun = headerSet.has('【岁运动态与格局引动（压平精要）】');
 
   const cleanedBlocks: string[] = [];
+  let strippedClassics = false;
 
   for (const { header: rawHeader, body: rawBody } of parsedBlocks) {
     if (!rawHeader) {
@@ -425,7 +433,10 @@ export function distillPromptForUser(
     }
 
     if (ALWAYS_DROP_HEADERS.has(rawHeader)) continue;
-    if (!includeClassics && CLASSICS_DROP_HEADERS.has(rawHeader)) continue;
+    if (!includeClassics && CLASSICS_DROP_HEADERS.has(rawHeader)) {
+      strippedClassics = true;
+      continue;
+    }
     if (isCompactMode && AGENT_STRIP_HEADERS.has(rawHeader)) continue;
     if (mode === 'brief' && isBriefDroppedHeader(rawHeader, headerSet)) continue;
     if (hasContract && CONTRACT_REDUNDANT_HEADERS.has(rawHeader)) continue;
@@ -457,6 +468,22 @@ export function distillPromptForUser(
     } else {
       body = cleanBodyNoise(rawHeader, body, includeClassics);
       if (!body) continue;
+      if (strippedClassics && rawHeader === '【解读与交付契约】') {
+        const filteredLines = body
+          .split('\n')
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .filter(
+            (line) =>
+              !/^\d+\.\s*证据分层与古籍核验[：:]/.test(line)
+              && !/本次没有可核验的古籍原文/.test(line),
+          );
+        let num = 0;
+        body = filteredLines
+          .map((line) => (/^\d+\.\s*/.test(line) ? line.replace(/^\d+\.\s*/, () => `${++num}. `) : line))
+          .join('\n');
+        if (!body) continue;
+      }
       if (mode === 'brief') {
         body = trimBodyForBrief(rawHeader, body);
         if (!body) continue;
@@ -470,7 +497,10 @@ export function distillPromptForUser(
       }
     }
 
-    const header = HEADER_REMAP[rawHeader] ?? rawHeader;
+    let header = HEADER_REMAP[rawHeader] ?? rawHeader;
+    if (/^【本命神煞（\d+项）】$/.test(header) && body.split('\n').length <= 3) {
+      header = '【本命神煞（命中项）】';
+    }
     cleanedBlocks.push(`${header}\n${body}`);
   }
 
@@ -538,11 +568,19 @@ export function splitPromptIntoSystemAndUser(promptText: string): {
     return { user: trimmed };
   }
 
-  // 已有独立 system 规则时，剔除 user 顶部冗余的【顶部任务锚点】（避免重复说教）
+  // 已有独立 system 规则时，剔除 user 顶部冗余的【顶部任务锚点】（避免重复说教），但把时间基准同步进 system 头部
+  const anchorPart = userParts.find((part) => part.startsWith('【顶部任务锚点】'));
+  const yearNoteMatch = anchorPart?.match(/（时间基准：[^）]+）/);
   const filteredUserParts = userParts.filter((part) => !part.startsWith('【顶部任务锚点】'));
   const userText = (filteredUserParts.length ? filteredUserParts : userParts).join('\n\n').trim();
+  const baseSystemLead =
+    '你是专业且善于把复杂术数讲成大白话的解读助手。请严格遵循以下交付契约与框架，仅基于用户提供的引擎既定盘面与指标作答。';
+  const systemLead =
+    yearNoteMatch && !systemParts.some((part) => part.includes('时间基准：'))
+      ? `${baseSystemLead}${yearNoteMatch[0]}`
+      : baseSystemLead;
   const systemText = [
-    '你是专业且通俗易懂的传统术数解读助手。请严格遵循以下交付契约与输出框架，仅基于用户提供的引擎盘面事实作答。',
+    systemLead,
     ...systemParts,
   ].join('\n\n').trim();
 

@@ -82,18 +82,25 @@ function render(data: Data, question: string) {
     ].filter(Boolean);
     body = lines.join('\n');
   } else if (data.result.kind === 'wings') {
+    const endIdx = data.result.offset + data.result.items.length;
     body = [
-      `共匹配十翼 ${data.result.total} 篇（当前偏移 ${data.result.offset}，上限 ${data.result.limit}）：`,
+      `共匹配十翼 ${data.result.total} 篇（当前展示第 ${data.result.total ? data.result.offset + 1 : 0}–${endIdx} 条，上限 ${data.result.limit}）：`,
       ...data.result.items.map((item) => `《${item.wing}·${item.chapter}》${item.title}：${item.text}`),
+      ...(data.result.total > data.result.items.length ? [`注：仅展示当前分页，不得据此断言全文仅此几篇或补写未展示篇章原文。`] : []),
     ].join('\n\n');
   } else {
+    const endIdx = data.result.offset + data.result.items.length;
     body = [
-      `共匹配 ${data.result.total} 卦（当前偏移 ${data.result.offset}，上限 ${data.result.limit}）：`,
-      ...data.result.items.map((item) => `第${item.id}卦 ${item.name}：${item.matches.map((m) => `［${m.field}］${m.excerpt}`).join('；')}`),
+      `共匹配 ${data.result.total} 卦（当前展示第 ${data.result.total ? data.result.offset + 1 : 0}–${endIdx} 卦，上限 ${data.result.limit}）：`,
+      ...data.result.items.map((item) => {
+        const omit = item.omittedMatches > 0 ? `（另有 ${item.omittedMatches} 处匹配未展开）` : '';
+        return `第${item.id}卦 ${item.name}：${item.matches.map((m) => `［${m.field}］${m.excerpt}`).join('；')}${omit}`;
+      }),
+      ...(data.result.total > data.result.items.length ? [`注：以上为分页摘要，不得据此断言《周易》全文仅此几处或补写未展示卦爻原文。`] : []),
     ].join('\n');
   }
   const text = [`【周易资料】\n${body}`, `【来源】\n${data.source.attribution}；${data.source.edition}；${data.source.license}（${data.source.licenseUrl}）。${data.source.note}`,
-    '【任务】\n根据所列经文回答，区分原文与解释，不补造未提供的篇章或现实事实。', `【问题】\n${question}`].join('\n\n');
+    '【任务】\n本查询仅用于经文/十翼核检，非起卦占断；请根据所列经文回答，区分原文与解释，严禁补造未提供的篇章、注疏原文（如《周易本义》《伊川易传》）或现实事实。', `【问题】\n${question}`].join('\n\n');
   return { text };
 }
 export async function zhouyi(input: Input, context?: RuntimeContext) {

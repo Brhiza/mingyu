@@ -264,6 +264,9 @@ export async function quickExecuteHomeTileAction(
   } else if (targetId === 'ssgw') {
     calcMethod = 'ssgw';
     rawPayload = { question: q, ssgw: {} };
+  } else if (targetId === 'sanshan-shengbei') {
+    calcMethod = 'sanshan-shengbei';
+    rawPayload = { question: q, sanshanShengbei: { method: 'random' } };
   } else if (targetId === 'zhuge') {
     calcMethod = 'zhuge';
     rawPayload = { question: q, zhuge: { method: 'coins' } };

@@ -7,6 +7,7 @@ import {
   detectPwaInstallPlatform,
   downloadOfflinePack,
   inspectOfflinePackStatus,
+  shouldAllowAutoOfflineWarm,
   type PwaOfflineManifest,
 } from '../src/lib/pwa.ts';
 
@@ -217,4 +218,14 @@ test('public/manifest.webmanifest 包含独立应用元数据、maskable 图标�
   for (const sc of manifest.shortcuts) {
     assert.ok(sc.name && sc.url.startsWith('/'));
   }
+});
+
+test('shouldAllowAutoOfflineWarm 仅在在线且非省流量、非 2G 弱网时允许自动离线预热', () => {
+  assert.equal(shouldAllowAutoOfflineWarm(null, false), false);
+  assert.equal(shouldAllowAutoOfflineWarm({ saveData: true, effectiveType: '4g' }, true), false);
+  assert.equal(shouldAllowAutoOfflineWarm({ saveData: false, effectiveType: '2g' }, true), false);
+  assert.equal(shouldAllowAutoOfflineWarm({ saveData: false, effectiveType: 'slow-2g' }, true), false);
+  assert.equal(shouldAllowAutoOfflineWarm({ saveData: false, effectiveType: '3g' }, true), true);
+  assert.equal(shouldAllowAutoOfflineWarm({ saveData: false, effectiveType: '4g' }, true), true);
+  assert.equal(shouldAllowAutoOfflineWarm(null, true), true);
 });

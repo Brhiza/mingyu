@@ -74,5 +74,14 @@ export function formatClimateDecision(value: ReturnType<typeof resolveClimate>, 
 }
 
 export function summarizeClimateDecision(value: ReturnType<typeof resolveClimate>) {
-  return `调候条件层有利${value.favorable.join('、') || '随运平衡'}、不利${value.unfavorable.join('、') || '随运避偏'}；条件有利干${value.conditionalFavorableStems.join('、') || '无'}、不利干${value.conditionalUnfavorableStems.join('、') || '无'}；冲突${value.conflicts.join('、') || '无'}`;
+  const parts = [
+    `调候条件层有利${value.favorable.join('、') || '随运平衡'}、不利${value.unfavorable.join('、') || '随运避偏'}`,
+  ];
+  const stemNotes = [
+    value.conditionalFavorableStems.length ? `条件有利干${value.conditionalFavorableStems.join('、')}` : '',
+    value.conditionalUnfavorableStems.length ? `不利干${value.conditionalUnfavorableStems.join('、')}` : '',
+  ].filter(Boolean);
+  if (stemNotes.length) parts.push(stemNotes.join('、'));
+  if (value.conflicts.length) parts.push(`冲突${value.conflicts.join('、')}`);
+  return parts.join('；');
 }

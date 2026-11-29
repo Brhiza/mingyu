@@ -97,7 +97,7 @@ export const DEFAULT_EXTERNAL_AI_CLIENTS: readonly ExternalAiClientConfig[] = [
     appUrl: 'chatgpt://',
     webUrl: 'https://chatgpt.com/',
     url: 'chatgpt://',
-    enabled: false,
+    enabled: true,
     builtIn: true,
   },
   {
@@ -115,7 +115,7 @@ export const DEFAULT_EXTERNAL_AI_CLIENTS: readonly ExternalAiClientConfig[] = [
     appUrl: 'googlegemini://',
     webUrl: 'https://gemini.google.com/app',
     url: 'googlegemini://',
-    enabled: false,
+    enabled: true,
     builtIn: true,
   },
 ];

@@ -24,7 +24,10 @@ const calculators = {
   lenormand: async (input, now) => (await import('./systems/lenormand')).calculateLenormand(input, now),
   xiaoliuren: async (input, now) => (await import('./systems/xiaoliuren')).calculateXiaoliuren(input, now),
   ssgw: async (input, now, context) => (await import('./systems/ssgw')).calculateSsgw(input, now, undefined, context?.staticDataset),
+  'sanshan-shengbei': async (input, now) => (await import('./systems/sanshan-shengbei')).calculateSanshanShengbei(input, now),
   zhuge: async (input, now, context) => (await import('./systems/zhuge')).calculateZhuge(input, now, undefined, context?.staticDataset),
+  runes: async (input, now) => (await import('./systems/runes')).runes(input, now),
+  horary: async (input, now) => (await import('./systems/horary')).horary(input, now),
   'wuyun-liuqi': async (input, now) => (await import('./systems/wuyun')).wuyun(input, now),
   'huangji-jingshi': async (input, now) => input.huangji.mode === 'reference'
     ? (await import('./systems/huangji-tables')).huangjiReference({ ...input, huangji: input.huangji }, now)
@@ -50,6 +53,10 @@ const calculators = {
   'astrolabe': async (input, _now, context) => (await import('./systems/astrolabe')).astrolabeIndependent(input, context),
   'astrolabe-synastry': async (input, _now, context) => (await import('./systems/astrolabe-synastry')).astrolabeSynastryIndependent(input, context),
   'astrolabe-range': async (input, _now, context) => (await import('./systems/astrolabe-range')).astrolabeRange(input, context),
+  vedic: async (input, now) => (await import('./systems/vedic')).vedic(input, now),
+  suyao: async (input) => (await import('./systems/suyao')).suyao(input),
+  'human-design': async (input) => (await import('./systems/human-design')).humanDesign(input),
+  maya: async (input) => (await import('./systems/maya')).maya(input),
   minglu: async (input, _now, context) => (await import('./systems/minglu')).minglu(input, context),
   fortune: async (input, _now, context) => (await import('./systems/fortune')).fortune(input, context),
 } satisfies Calculators;
@@ -65,7 +72,10 @@ const methodPreloaders: Partial<Record<Method, () => Promise<unknown>>> = {
   lenormand: () => import('./systems/lenormand'),
   xiaoliuren: () => import('./systems/xiaoliuren'),
   ssgw: () => import('./systems/ssgw'),
+  'sanshan-shengbei': () => import('./systems/sanshan-shengbei'),
   zhuge: () => import('./systems/zhuge'),
+  runes: () => import('./systems/runes'),
+  horary: () => import('./systems/horary'),
   'wuyun-liuqi': () => import('./systems/wuyun'),
   'huangji-jingshi': () => import('./systems/huangji-chart'),
   jinkoujue: () => import('./systems/jinkoujue'),
@@ -87,6 +97,10 @@ const methodPreloaders: Partial<Record<Method, () => Promise<unknown>>> = {
   'bazi-ziwei': () => import('./systems/bazi-ziwei'),
   astrolabe: () => import('./systems/astrolabe'),
   'astrolabe-synastry': () => import('./systems/astrolabe-synastry'),
+  vedic: () => import('./systems/vedic'),
+  suyao: () => import('./systems/suyao'),
+  'human-design': () => import('./systems/human-design'),
+  maya: () => import('./systems/maya'),
   minglu: () => import('./systems/minglu'),
   fortune: () => import('./systems/fortune'),
 };

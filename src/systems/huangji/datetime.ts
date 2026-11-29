@@ -166,7 +166,12 @@ export function resolveCalendar(
   const active = candidates
     .filter((term) => term.utcTimestamp <= targetTimestamp)
     .sort((left, right) => right.utcTimestamp - left.utcTimestamp)[0];
-  if (!active) throw new Error('无法定位起盘时间所属的皇极节气。');
+  if (!active) {
+    if (year === 1) {
+      throw new Error('历表仅支持公元 1 年小寒起（0001-01-06 前的跨年冬至段受历表下界限制暂不支持）。');
+    }
+    throw new Error('无法定位起盘时间所属的皇极节气。');
+  }
 
   const actualDayInSolarTerm =
     Math.floor((targetTimestamp - active.utcTimestamp) / MILLISECONDS_PER_DAY) + 1;
@@ -276,7 +281,7 @@ export function calculateHuangjiDateTimeForecast(
       },
     ],
     limitations: [
-      '年月日时层以冬至为年界，并将每个节气映射为十五个皇极日；实际节气超过十五日的尾段沿用第十五日位置。',
+      '年月日时层以冬至为年界，日序自交节瞬时起每 24 小时递增并映射至十五日（尾段沿用第十五日）；时经卦则按当地/真太阳时钟表自子半 00:00 每四小时划分，交节非整点之日内两者切换时点并不同步。',
       '年月日时卦用于具体时点取象，长期背景仍以元会运世、统卦、运卦、十年卦和值年卦为准。',
     ],
   };

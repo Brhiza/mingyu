@@ -60,6 +60,21 @@ export const schoolOptionLabels: Record<string, string> = {
   huozhulin: '《火珠林》（重纳甲六亲与传统占断体系）',
   bushizhengzong: '《卜筮正宗》（重用神旺衰与黄金策脉络）',
   zengshanbuyi: '《增删卜易》（重月日动变实占与进退神）',
+  parashari: '波罗奢罗根本派（BPHS · 重 D1/D9/D10 与古典格局）',
+  kp: 'KP 恒星子主体系（重星座/星宿/子主三分征象）',
+  jaimini: '杰米尼派（Jaimini · 重 Chara Karaka 灵魂星与星相）',
+  lunar: '唐密农历查表派（《宿曜经》正月室起与值日）',
+  sidereal: '天文恒星真宿派（Lahiri 月亮实测宿位）',
+  synastry: '三九秘法关系派（重安坏/荣亲/危成/友衰主客定位）',
+  rave: '经典机械图谱派（Ra Uru Hu · 类型策略权威与通道）',
+  'gene-keys': '基因天命转化派（Gene Keys 阴影-天赋转化）',
+  phs: '初级健康与环境变量派（PHS 四箭头消化环境与动机）',
+  dreamspell: 'Dreamspell 13月亮共时历（图腾·音调·波符）',
+  oracle: '五方神谕动力派（指引/支持/挑战/隐藏推动）',
+  'elder-futhark': '古弗萨克传统意象派（Elder Futhark 符义与正逆位）',
+  aettir: '三埃特与元素流变派（Freyr / Heimdall / Tyr）',
+  lilly: 'William Lilly 古典卜卦派（严守审盘警示与接纳成事）',
+  'modern-horary': '现代实务卜卦派（重事件流向与心理阻滞剖析）',
 };
 
 // Presentation only: the calculation and API continue to use the original schema and IDs.

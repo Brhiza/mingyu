@@ -52,3 +52,27 @@ test('推运保存追问和结果校验，以及 Worker HTTP/MCP 调用', async 
   const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'astrolabe', arguments: input } }); assert.equal(mcp.status, 200);
   const response: any = await mcp.json(); assert.equal(response.result.structuredContent.data.flow.reference.utcDateTime, '2025-05-15T04:00:00.000Z');
 });
+
+test('高阶推运技法：小限法（Profection）、黄道释放（ZR）与星图地理（ACG）', async () => {
+  const advanced = await calculate('astrolabe', {
+    birth,
+    question: '高阶流年与地理方位如何？',
+    flow: {
+      reference: { kind: 'day', year: 2025, month: 6, day: 15 },
+      techniques: ['profection', 'zodiacal-releasing', 'astrocartography'],
+    },
+  });
+  const flow = advanced.data.flow!;
+  assert.equal(flow.profection?.status, 'calculated');
+  assert.equal(flow.profection?.ageYears, 35);
+  assert.equal(flow.profection?.annual.house, 12); // 35 % 12 + 1 = 12
+  assert.equal(flow.zodiacalReleasing?.status, 'calculated');
+  assert.ok(flow.zodiacalReleasing?.spirit.activeLevels.length);
+  assert.ok(flow.zodiacalReleasing?.fortune.activeLevels.length);
+  assert.equal(flow.astrocartography?.status, 'calculated');
+  assert.equal(flow.astrocartography?.bodyLines.length, 10);
+  assert.ok(Array.isArray(flow.astrocartography?.cityHits));
+  assert.match(advanced.prompt.text, /【年月小限（Profections）】/);
+  assert.match(advanced.prompt.text, /【黄道释放（Zodiacal Releasing）】/);
+  assert.match(advanced.prompt.text, /【星图地理（Astrocartography）】/);
+});

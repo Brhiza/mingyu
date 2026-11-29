@@ -620,6 +620,15 @@ export function generateTaiyi(input: TaiyiInput): TaiyiResult {
     guestAssistant === taiyiPalace ? '客参将' : undefined,
   ].filter((item): item is string => item !== undefined);
   if (imprisonedRoles.length > 0) judgments.push(`囚：${imprisonedRoles.join('、')}与太乙同宫。`);
+  for (const rel of conditions.fiveGenerals.relations) {
+    if (rel.relation === '击' || rel.relation === '迫' || rel.relation === '格') {
+      judgments.push(`${rel.relation}：${rel.left}（第${rel.leftPalace}宫）与${rel.right}（第${rel.rightPalace}宫）成${rel.kind}。`);
+    } else if (rel.kind === '主客同宫关') {
+      judgments.push(`关：${rel.left}与${rel.right}同落第${rel.leftPalace}宫成关。`);
+    } else if (rel.kind === '文昌对') {
+      judgments.push(`对：${rel.left}（第${rel.leftPalace}宫）与${rel.right}（第${rel.rightPalace}宫）对冲成对。`);
+    }
+  }
   const lordNature = getTaiyiCountNature(lordCount);
   const guestNature = getTaiyiCountNature(guestCount);
   const setNature = getTaiyiCountNature(setCount);
@@ -700,9 +709,12 @@ export function generateTaiyi(input: TaiyiInput): TaiyiResult {
     .join('、');
   const guestGateRole =
     conditions.threeGates.roles.find((role) => !role.usedForThreeGate)?.gate ?? '门位未定';
+  const threeGateNote = conditions.threeGates.complete
+    ? '主门具（太乙、文昌主目均未临开、休、生三吉门，门路无阻）'
+    : `${conditions.threeGates.status}（${conditions.threeGates.blockedRoles.join('、') || '主目'}临开/休/生吉门，门路受阻）`;
   const gateSummary = [
     `门将阴阳和：${conditionSummary.replace(/。$/u, '')}`,
-    '主门具（太乙、文昌未落开休生反为阻吉之限，实际门位见后）',
+    threeGateNote,
     `主门位：${mainGateRoles}`,
     `始击（客目）门位单列：${guestGateRole}。`,
   ].join('；');

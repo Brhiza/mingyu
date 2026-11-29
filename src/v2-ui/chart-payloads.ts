@@ -38,6 +38,13 @@ function toIsoBeijingRangeEndpoint(value: string): string {
   return match ? `${match[1]}T${match[2]}+08:00` : trimmed;
 }
 
+function hasKnownPersonTime(person: Partial<PersonalCase>): boolean {
+  const hasExplicit =
+    String(person.birthHour ?? '').trim() !== '' && String(person.birthMinute ?? '').trim() !== '';
+  if (hasExplicit) return true;
+  return person.timeIndex !== 'unknown' && person.timeIndex !== '' && person.timeIndex !== undefined;
+}
+
 /**
  * 根据当前 PersonalCase 与目标盘面 Tab 构建 V2 calculate() 输入参数。
  */
@@ -131,7 +138,56 @@ export function buildPersonalChartPayload(
       return {
         question,
         birth,
-        ...(flowYear ? { flow: { reference: { kind: 'year', year: flowYear } } } : {}),
+        ...(flowYear
+          ? {
+              flow: {
+                reference: { kind: 'year', year: flowYear },
+                techniques: ['transit', 'solar-return', 'secondary', 'solar-arc', 'profection', 'zodiacal-releasing'],
+              },
+            }
+          : {}),
+      };
+    }
+    case 'vedic': {
+      const birth = toV2BirthPayload(person, { method: 'vedic' });
+      return {
+        question,
+        birth,
+        referenceTime: flowRefIso,
+      };
+    }
+    case 'human-design': {
+      const birth = toV2BirthPayload(person, { method: 'human-design' });
+      return {
+        question,
+        birth,
+      };
+    }
+    case 'maya': {
+      const astro = toV2BirthPayload(person, { method: 'astrolabe' });
+      return {
+        question,
+        person1: {
+          ...(astro.name ? { name: astro.name } : {}),
+          year: astro.year,
+          month: astro.month,
+          day: astro.day,
+        },
+      };
+    }
+    case 'suyao': {
+      const astro = toV2BirthPayload(person, { method: 'astrolabe' });
+      const withClock = hasKnownPersonTime(person);
+      return {
+        question,
+        person1: {
+          ...(astro.name ? { name: astro.name } : {}),
+          year: astro.year,
+          month: astro.month,
+          day: astro.day,
+          ...(withClock ? { hour: astro.hour, minute: astro.minute, second: astro.second } : {}),
+          ...(astro.timeZoneId ? { timeZoneId: astro.timeZoneId } : { timezone: astro.timezone }),
+        },
       };
     }
     case 'qizheng': {
@@ -281,6 +337,60 @@ export function buildCompatibilityChartPayload(
   const flowYear = options?.flowYear ?? inferred.flowYear;
   const flowRefIso = flowYear ? `${flowYear}-06-15T12:00:00+08:00` : wholeSecondIsoNow();
   const syncYears = options?.syncYears ?? inferred.syncYears;
+
+  if (tabId === 'suyao') {
+    const a1 = toV2BirthPayload(person1, { method: 'astrolabe-synastry' });
+    const a2 = toV2BirthPayload(person2, { method: 'astrolabe-synastry' });
+    const c1 = hasKnownPersonTime(person1);
+    const c2 = hasKnownPersonTime(person2);
+    return {
+      question,
+      person1: {
+        ...(a1.name ? { name: a1.name } : {}),
+        year: a1.year,
+        month: a1.month,
+        day: a1.day,
+        ...(c1 ? { hour: a1.hour, minute: a1.minute, second: a1.second } : {}),
+        ...(a1.timeZoneId ? { timeZoneId: a1.timeZoneId } : { timezone: a1.timezone }),
+      },
+      person2: {
+        ...(a2.name ? { name: a2.name } : {}),
+        year: a2.year,
+        month: a2.month,
+        day: a2.day,
+        ...(c2 ? { hour: a2.hour, minute: a2.minute, second: a2.second } : {}),
+        ...(a2.timeZoneId ? { timeZoneId: a2.timeZoneId } : { timezone: a2.timezone }),
+      },
+    };
+  }
+
+  if (tabId === 'human-design') {
+    return {
+      question,
+      birth: toV2BirthPayload(person1, { method: 'human-design' }),
+      birth2: toV2BirthPayload(person2, { method: 'human-design' }),
+    };
+  }
+
+  if (tabId === 'maya') {
+    const a1 = toV2BirthPayload(person1, { method: 'astrolabe-synastry' });
+    const a2 = toV2BirthPayload(person2, { method: 'astrolabe-synastry' });
+    return {
+      question,
+      person1: {
+        ...(a1.name ? { name: a1.name } : {}),
+        year: a1.year,
+        month: a1.month,
+        day: a1.day,
+      },
+      person2: {
+        ...(a2.name ? { name: a2.name } : {}),
+        year: a2.year,
+        month: a2.month,
+        day: a2.day,
+      },
+    };
+  }
 
   if (tabId === 'astrolabe-synastry') {
     return {

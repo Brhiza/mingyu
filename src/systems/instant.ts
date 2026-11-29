@@ -3,7 +3,7 @@ import type { instantInput } from '../schema';
 import type { RuntimeContext } from '../runtime-context';
 import type { StaticDatasetLoader } from '../static-data';
 import { sameJsonValue } from '../json-value';
-import { createTimezoneOffsetReader, formatCivilDateTime, getCivilDateTimeAtFixedOffset, createUtcTimestamp } from './huangji/civil-time';
+import { createTimezoneOffsetReader, formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './huangji/civil-time';
 import { formatNatalFlying } from './ziwei-flying';
 import { formatZiweiStarLabel } from './ziwei';
 import { buildMethodSituationDigest } from './situation-digest';
@@ -11,7 +11,7 @@ import { formatAstroChartWarnings, formatAstroHouseSystem } from './prompt-forma
 import { formatPatternEvidence } from './bazi/pattern-evidence';
 import { formatUsefulStrategy } from './bazi/useful-strategy';
 import { correctBirthClock, lunarDateDiscrepancy, resolveBirthClock } from './birth-time';
-import { buildZiweiAstrolabe, getMutagensByStem, normalizeZiweiRules, type ZiweiStar } from './ziwei/index';
+import { buildZiweiAstrolabe, getMutagensByStem, normalizeZiweiRules, resolveZiweiEffectiveCalendar, type ZiweiStar } from './ziwei/index';
 
 type Input = z.infer<typeof instantInput>;
 type Source = Pick<Input, 'type' | 'at' | 'timeStandard' | 'observer' | 'ziweiAlgorithm'>;
@@ -67,12 +67,13 @@ async function neutralZiwei(birth: Birth, algorithm: Input['ziweiAlgorithm']) {
   const wall = getCivilDateTimeAtFixedOffset(new Date(corrected.timestamp), resolved.timezone);
   const rules = normalizeZiweiRules({ algorithm });
   const originalIndex = wall.hour === 23 ? 12 : Math.floor((wall.hour + 1) / 2);
-  const effectiveDate = rules.dayDivide === 'forward' && originalIndex === 12
-    ? getCivilDateTimeAtFixedOffset(new Date(createUtcTimestamp(wall.year, wall.month - 1, wall.day + 1)), 0)
-    : wall;
-  const effectiveIndex = rules.dayDivide === 'forward' && originalIndex === 12 ? 0 : originalIndex;
+  const { effectiveDate, effectiveTimeIndex: effectiveIndex } = resolveZiweiEffectiveCalendar(
+    { year: wall.year, month: wall.month, day: wall.day },
+    originalIndex,
+    rules.dayDivide,
+  );
   const chart = buildZiweiAstrolabe({
-    solarDate: { year: effectiveDate.year, month: effectiveDate.month, day: effectiveDate.day },
+    solarDate: effectiveDate,
     timeIndex: effectiveIndex,
     gender: 'neutral',
     rules,

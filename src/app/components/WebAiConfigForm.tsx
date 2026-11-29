@@ -13,12 +13,13 @@ import { listModels } from '../../ai';
 import {
   AI_PROVIDER_PRESETS,
   activateWebAiProfile,
+  clearWebAiConfig,
   deleteWebAiProfile,
   diagnoseWebAiConnection,
   fetchBuiltinAiStatus,
   getActiveWebAiProfileId,
   getWebAiMode,
-  isWebAiEnabled,
+  isChatAgentActive,
   loadWebAiProfiles,
   readWebAiConfig,
   saveWebAiProfile,
@@ -28,7 +29,7 @@ import {
   type AiConfigProfile,
   type WebAiMode,
 } from '../../web-ai';
-import { Button, Input, Switch } from '../../components/ui';
+import { Badge, Button, Input } from '../../components/ui';
 import { cn } from '../../lib/utils';
 
 function formatWebAiConnectionError(err: unknown): string {
@@ -52,8 +53,8 @@ export interface WebAiConfigFormProps {
   onNavigateHome?: () => void;
 }
 
-export function WebAiConfigForm({ compact = false, onNavigateHome }: WebAiConfigFormProps) {
-  const [webAiEnabled, setWebAiEnabledState] = React.useState(() => isWebAiEnabled());
+export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
+  const [aiReady, setAiReady] = React.useState(() => isChatAgentActive());
   const [aiMode, setAiMode] = React.useState<WebAiMode>(() => getWebAiMode());
   const [builtinStatus, setBuiltinStatus] = React.useState<{ builtinEnabled: boolean; model?: string }>({
     builtinEnabled: false,
@@ -88,7 +89,7 @@ export function WebAiConfigForm({ compact = false, onNavigateHome }: WebAiConfig
 
   React.useEffect(() => {
     const sync = () => {
-      setWebAiEnabledState(isWebAiEnabled());
+      setAiReady(isChatAgentActive());
       setAiMode(getWebAiMode());
       setProfiles(loadWebAiProfiles());
       setActiveProfileId(getActiveWebAiProfileId());
@@ -147,7 +148,7 @@ export function WebAiConfigForm({ compact = false, onNavigateHome }: WebAiConfig
     setProfiles(loadWebAiProfiles());
     setActiveProfileId(savedProfile.id);
     setWebAiEnabled(true);
-    setWebAiEnabledState(true);
+    setAiReady(isChatAgentActive());
     setWebAiSaved(true);
     setWebAiMsgTone('good');
     setWebAiMsg(
@@ -155,6 +156,19 @@ export function WebAiConfigForm({ compact = false, onNavigateHome }: WebAiConfig
         ? `已存为新方案「${savedProfile.name}」`
         : `已保存方案「${savedProfile.name}」`,
     );
+  };
+
+  const handleClearWebAi = () => {
+    clearWebAiConfig();
+    setBaseUrl('');
+    setApiKey('');
+    setModel('');
+    setAiMode('custom');
+    setActiveProfileId(null);
+    setAiReady(false);
+    setWebAiSaved(false);
+    setWebAiMsgTone('muted');
+    setWebAiMsg('已清空当前配置');
   };
 
   const handleFetchModels = async () => {
@@ -203,6 +217,8 @@ export function WebAiConfigForm({ compact = false, onNavigateHome }: WebAiConfig
       ? availableModels.filter((m) => m.toLowerCase().includes(trimmedModelQuery))
       : availableModels;
 
+  const hasAnyConfig = Boolean(aiReady || baseUrl.trim() || apiKey.trim() || model.trim());
+
   return (
     <div className="grid min-w-0 grid-cols-1 gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -220,22 +236,19 @@ export function WebAiConfigForm({ compact = false, onNavigateHome }: WebAiConfig
           >
             网页内 AI 对话
           </h3>
+          <Badge variant={aiReady ? 'good' : 'outline'}>
+            {aiReady ? '已就绪' : '未配置'}
+          </Badge>
         </div>
 
-        <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-base)] px-3 py-1.5 text-xs font-bold text-[var(--text-strong)]">
-          <Switch
-            checked={webAiEnabled}
-            onCheckedChange={(checked) => {
-              setWebAiEnabled(checked);
-              setWebAiEnabledState(checked);
-            }}
-          />
-          <span className="whitespace-nowrap">{webAiEnabled ? '已开启' : '未开启'}</span>
-        </label>
+        {hasAnyConfig ? (
+          <Button type="button" variant="ghost" size="xs" onClick={handleClearWebAi}>
+            清空
+          </Button>
+        ) : null}
       </div>
 
-      {webAiEnabled ? (
-        <div className="grid min-w-0 grid-cols-1 gap-3 border-t border-[var(--border-soft)] pt-3">
+      <div className="grid min-w-0 grid-cols-1 gap-3 border-t border-[var(--border-soft)] pt-3">
           {builtinStatus.builtinEnabled ? (
             <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-base)] px-2.5 py-2">
               <Button
@@ -243,7 +256,9 @@ export function WebAiConfigForm({ compact = false, onNavigateHome }: WebAiConfig
                 size="xs"
                 onClick={() => {
                   setWebAiMode('builtin');
+                  setWebAiEnabled(true);
                   setAiMode('builtin');
+                  setAiReady(true);
                   setWebAiMsgTone('good');
                   setWebAiMsg(
                     builtinStatus.model
@@ -547,8 +562,7 @@ export function WebAiConfigForm({ compact = false, onNavigateHome }: WebAiConfig
           ) : null}
           </>
           )}
-        </div>
-      ) : null}
+      </div>
     </div>
   );
 }

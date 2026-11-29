@@ -50,10 +50,21 @@ function evidence(data: Data) {
   };
 }
 
+function parseChineseSignNumber(token: string): number {
+  if (/^\d+$/u.test(token)) return Number(token);
+  const digits: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+  if (token === '十') return 10;
+  const parts = token.split('十');
+  if (parts.length === 1) return digits[parts[0]] ?? Number.NaN;
+  const tens = parts[0] ? (digits[parts[0]] ?? Number.NaN) : 1;
+  const ones = parts[1] ? (digits[parts[1]] ?? Number.NaN) : 0;
+  return tens * 10 + ones;
+}
+
 function storyForPrompt(story: string, number: number) {
   return story.split(/(?<=[。！？!?])\s*/u).map((sentence) => sentence.trim()).filter((sentence) => {
     const references = [...sentence.matchAll(/第\s*(\d+|[一二三四五六七八九十]{1,3})\s*签/gu)];
-    return references.every((match) => /^\d+$/u.test(match[1]) && Number(match[1]) === number) && !sentence.includes('全方位的多');
+    return references.every((match) => parseChineseSignNumber(match[1]) === number) && !sentence.includes('全方位的多');
   }).join('');
 }
 
@@ -76,7 +87,7 @@ function buildPrompt(data: Data, question: string, options: Input['prompt'], now
     details ? `【分类解说辅助资料】\n${details}` : '',
     selected ? `【解读选择】\n${selected.section}` : '',
     options?.includeClassics ? '【来源说明】\n当前使用项目原有签谱资料；尚无经过独立核验的版本或典故出处，不补造经典出处。' : '',
-    `【任务】\n围绕问题逐句说明签诗取象，关联相关分类解说并标出资料来源层次；说明不同理解、成立条件和现实核验点，不把吉凶或签文说成确定事件。${selected ? `\n${selected.task}` : ''}`,
+    `【任务】\n围绕问题逐句说明签诗取象，关联相关分类解说并标出资料来源层次；说明不同理解、成立条件和现实核验点，不把吉凶或签文说成确定事件，严禁编造未在资料中出现的历史典故、朝代人物故事或补写签谱原文。${selected ? `\n${selected.task}` : ''}`,
     `【问题】\n${question}`,
   ].filter(Boolean);
   const user = sections.join('\n\n');
@@ -91,8 +102,9 @@ export async function calculateSsgw(
 ) {
   const signs = await loadStaticDataset<Sign[]>('ssgw-data', staticDataset);
   const method = input.ssgw?.method ?? 'random';
-  const index = method === 'manual' ? input.ssgw!.number! - 1 : randomContext(source).integer(signs.length);
-  const sign = signs[index];
+  const sign = method === 'manual'
+    ? (Number.isInteger(input.ssgw?.number) ? signs.find((item) => item.id === input.ssgw!.number) : undefined)
+    : signs[randomContext(source).integer(signs.length)];
   if (!sign) throw new Error('签号不在签谱中。');
   const data = makeData(sign, signs.length, new Date(input.divinationTime ?? now).getTime(), method);
   const analysis = evidence(data);

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { z } from 'zod';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { calculate, inputSchemas } from '../src/core';
+import { calculate, inputSchemas, reprompt } from '../src/core';
 import { createServer } from '../src/mcp';
 import { methodIds } from '../src/schema';
 import { METHOD_CATEGORY_GROUPS } from '../src/method-registry';
@@ -16,7 +16,7 @@ import {
   splitPromptIntoSystemAndUser,
 } from '../src/prompt-profile';
 import { webExamples } from '../src/web-examples';
-import { mergeFrameworkIntoPrompt } from '../src/prompt-guidance';
+import { buildPromptGuidance, mergeFrameworkIntoPrompt } from '../src/prompt-guidance';
 import { parseQuestionContext } from '../src/systems/question-context';
 import { resolveAutoFrameworkForPrompt } from '../src/router-model/frameworks';
 import { formatFrameworkPromptBlock } from '../src/router-model/local-agent';
@@ -310,3 +310,190 @@ test('distillPromptForUser 标准档也自动剥离完全重复的重述段落�
   const astroRes = (await calculate('astrolabe', webExamples.astrolabe)) as { prompt: { text: string } };
   assert.ok(distillPromptForUser(astroRes.prompt.text, { includeClassics: false }).includes('【相位格局与能量制衡关系】'));
 });
+
+test('MULTI_NATAL_METHODS 提示词契约：calculate 与 reprompt 中 minglu/fortune/未知时辰 bazi-ziwei 与 instant mixed 不再下发无条件共振指令', async () => {
+  const guidanceOpts = {
+    promptGuidance: { enableContract: true, replyStyle: 'standard' as const, topTaskAnchor: false },
+  };
+  const extractContract = (text: string) => text.split('【解读与交付契约】')[1] ?? '';
+
+  // 1. minglu 无紫微（仅八字+西洋星盘+八宅）：calculate + reprompt 均不得出现无条件共振/跨盘对照指令
+  const mingluNoZiwei = (await calculate(
+    'minglu',
+    {
+      question: '请看事业发展与财运方向',
+      gender: 'female',
+      birth: {
+        calendar: 'solar',
+        year: 1995,
+        month: 6,
+        day: 15,
+        clock: { kind: 'exact', hour: 10, minute: 30, second: 0 },
+        timezone: 8,
+      },
+      location: { longitude: 116.4, latitude: 39.9, locationName: '北京市' },
+      include: { ziwei: false, astrolabe: true, bazhai: true },
+      prompt: { includeClassics: false },
+    },
+    guidanceOpts,
+  )) as { method: 'minglu'; currentTime: string; data: unknown; prompt: { text: string } };
+
+  const mingluNoZiweiContract = extractContract(mingluNoZiwei.prompt.text);
+  assert.ok(mingluNoZiweiContract.length > 0);
+  assert.doesNotMatch(mingluNoZiweiContract, /跨盘对照|同向共振与分歧|共振点/);
+  assert.match(mingluNoZiweiContract, /禁止将不同体系的术语、宫位、星曜、五行标签自创映射、投票或合成一个分数/);
+  assert.match(mingluNoZiweiContract, /无法比较\/依据不足/);
+
+  const mingluNoZiweiRe = (await reprompt(
+    {
+      method: 'minglu',
+      question: '再看看财运和守财边界',
+      result: { method: 'minglu', currentTime: mingluNoZiwei.currentTime, data: mingluNoZiwei.data },
+      prompt: { includeClassics: false },
+    },
+    guidanceOpts,
+  )) as { prompt: { text: string } };
+  const mingluNoZiweiReContract = extractContract(mingluNoZiweiRe.prompt.text);
+  assert.doesNotMatch(mingluNoZiweiReContract, /跨盘对照|同向共振与分歧|共振点/);
+  assert.match(mingluNoZiweiReContract, /无法比较\/依据不足/);
+  assert.equal(mingluNoZiweiRe.prompt.text.includes('【典籍片段】'), false);
+
+  // 2. minglu 同确切出生时刻含八字+紫微+星盘：保留八字×紫微结构化互证，且契约限定仅复述该对象
+  const mingluExactPair = (await calculate(
+    'minglu',
+    {
+      question: '请看事业发展方向',
+      gender: 'female',
+      birth: {
+        calendar: 'solar',
+        year: 1995,
+        month: 6,
+        day: 15,
+        clock: { kind: 'exact', hour: 10, minute: 30, second: 0 },
+        timezone: 8,
+      },
+      location: { longitude: 116.4, latitude: 39.9, locationName: '北京市' },
+      include: { ziwei: true, astrolabe: true, bazhai: false },
+      prompt: { includeClassics: false },
+    },
+    guidanceOpts,
+  )) as { prompt: { text: string } };
+  assert.match(mingluExactPair.prompt.text, /【八字×紫微专用结构化互证（同确切出生时刻）】/);
+  const mingluExactContract = extractContract(mingluExactPair.prompt.text);
+  assert.doesNotMatch(mingluExactContract, /跨盘对照|同向共振与分歧|共振点/);
+  assert.match(mingluExactContract, /仅可复述上方同确切出生时刻八字×紫微专用结构化互证/);
+  assert.doesNotMatch(mingluExactContract, /crossSystemBalance/);
+  assert.match(mingluExactContract, /其余维度一律标明“无法比较\/依据不足”/);
+
+  // 3. fortune：calculate + reprompt 均不得收到无条件跨盘对照/共振指令
+  const fortuneRes = (await calculate(
+    'fortune',
+    {
+      ...webExamples.fortune,
+      question: '近期事业和财运走势如何',
+    },
+    guidanceOpts,
+  )) as { method: 'fortune'; currentTime: string; data: unknown; prompt: { text: string } };
+  const fortuneContract = extractContract(fortuneRes.prompt.text);
+  assert.doesNotMatch(fortuneContract, /跨盘对照|同向共振与分歧|共振点/);
+  assert.match(fortuneContract, /依据不足\/无法比较/);
+  assert.match(fortuneContract, /禁止自创跨体系术语映射或另行合成新分数/);
+
+  const fortuneRe = (await reprompt(
+    {
+      method: 'fortune',
+      question: '再看看感情与关系磨合',
+      result: { method: 'fortune', currentTime: fortuneRes.currentTime, data: fortuneRes.data },
+    },
+    guidanceOpts,
+  )) as { prompt: { text: string } };
+  const fortuneReContract = extractContract(fortuneRe.prompt.text);
+  assert.doesNotMatch(fortuneReContract, /跨盘对照|同向共振与分歧|共振点/);
+  assert.match(fortuneReContract, /依据不足\/无法比较/);
+
+  // 4. 未知时辰 bazi-ziwei：calculate + reprompt（含未选候选与选定单一候选）均禁止挑候选凑互证
+  const bzUnknown = (await calculate(
+    'bazi-ziwei',
+    {
+      question: '请看事业发展方向',
+      gender: 'female',
+      birth: {
+        calendar: 'solar',
+        year: 2024,
+        month: 2,
+        day: 4,
+        clock: { kind: 'unknown' },
+        timezone: 8,
+      },
+      prompt: { includeClassics: false },
+    },
+    guidanceOpts,
+  )) as { method: 'bazi-ziwei'; currentTime: string; data: unknown; prompt: { text: string } };
+  const bzUnknownContract = extractContract(bzUnknown.prompt.text);
+  assert.doesNotMatch(bzUnknownContract, /跨盘对照|同向共振与分歧|共振点/);
+  assert.match(bzUnknownContract, /未知时辰不得从候选盘/);
+  assert.match(bzUnknownContract, /无法比较\/依据不足/);
+
+  const bzUnknownRe = (await reprompt(
+    {
+      method: 'bazi-ziwei',
+      question: '如果看事业，哪个方向更合适',
+      result: { method: 'bazi-ziwei', currentTime: bzUnknown.currentTime, data: bzUnknown.data },
+      prompt: { candidateIndex: 0, includeClassics: false },
+    },
+    guidanceOpts,
+  )) as { prompt: { text: string } };
+  const bzUnknownReContract = extractContract(bzUnknownRe.prompt.text);
+  assert.doesNotMatch(bzUnknownReContract, /跨盘对照|同向共振与分歧|共振点/);
+  assert.match(bzUnknownReContract, /未知时辰不得从候选盘/);
+  assert.match(bzUnknownReContract, /无法比较\/依据不足/);
+
+  // 5. 精确双盘 bazi-ziwei：保留既有【跨体系同向共振与分歧制衡】结构化互证，且契约限定只复述已提供对象
+  const bzExact = (await calculate(
+    'bazi-ziwei',
+    {
+      question: '请看事业发展方向',
+      gender: 'female',
+      birth: {
+        calendar: 'solar',
+        year: 1995,
+        month: 6,
+        day: 15,
+        clock: { kind: 'exact', hour: 10, minute: 30, second: 0 },
+        timezone: 8,
+      },
+      prompt: { includeClassics: false },
+    },
+    guidanceOpts,
+  )) as { method: 'bazi-ziwei'; currentTime: string; data: unknown; prompt: { text: string } };
+  assert.match(bzExact.prompt.text, /【跨体系同向共振与分歧制衡】/);
+  const bzExactContract = extractContract(bzExact.prompt.text);
+  assert.doesNotMatch(bzExactContract, /跨盘对照|同向共振与分歧|共振点/);
+  assert.match(bzExactContract, /仅可复述上方同确切出生时刻八字×紫微专用结构化互证/);
+  assert.doesNotMatch(bzExactContract, /crossSystemBalance/);
+
+  const bzExactRe = (await reprompt(
+    {
+      method: 'bazi-ziwei',
+      question: '请看财运边界',
+      result: { method: 'bazi-ziwei', currentTime: bzExact.currentTime, data: bzExact.data },
+      prompt: { includeClassics: false },
+    },
+    guidanceOpts,
+  )) as { prompt: { text: string } };
+  assert.match(bzExactRe.prompt.text, /【跨体系同向共振与分歧制衡】/);
+  assert.match(extractContract(bzExactRe.prompt.text), /仅可复述上方同确切出生时刻八字×紫微专用结构化互证/);
+  assert.doesNotMatch(extractContract(bzExactRe.prompt.text), /crossSystemBalance/);
+
+  // 6. instant mixed：即使落入 MULTI_NATAL_METHODS 主题路由，也不得下发无条件跨盘对照/共振指令
+  const instantMixedGuidance = buildPromptGuidance(
+    'instant',
+    '现在问事业与合作前景',
+    '【即时四柱与即时紫微】当前时刻盘面',
+    { enableContract: true, replyStyle: 'standard' },
+  );
+  assert.doesNotMatch(instantMixedGuidance, /跨盘对照|同向共振与分歧|共振点/);
+  assert.match(instantMixedGuidance, /禁止将不同体系的术语、宫位、星曜、五行标签自创映射、投票或合成一个分数/);
+  assert.match(instantMixedGuidance, /无法比较\/依据不足/);
+});
+

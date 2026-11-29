@@ -56,7 +56,7 @@ export function buildCongEr(pillars: Pillars, strength: Strength, commanderStem:
       if (fact.position !== position && !adjacent(position, fact.position)) continue;
       if (pillars[position].gan === stem && pair[fact.stem] === stem) {
         const participants = new Set([position, fact.position]);
-        const broken = positions.some((p) => !participants.has(p) && (pillars[p].gan === stemClash[stem] || pillars[p].gan === stemClash[fact.stem]));
+        const broken = positions.some((p) => p !== 'day' && !participants.has(p) && (pillars[p].gan === stemClash[stem] || pillars[p].gan === stemClash[fact.stem]));
         if (!broken) continue;
       }
       const note = `${labels[fact.position]}${fact.stem}财星有根，制${labels[position]}${stem}印星`;

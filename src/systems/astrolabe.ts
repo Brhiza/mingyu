@@ -41,7 +41,12 @@ const WESTERN_ASTROLOGY_CLASSICS: readonly ClassicExcerpt[] = [
 ];
 
 export function formatAstrolabeClassics(include?: boolean): string {
-  return include ? formatClassicExcerpts(WESTERN_ASTROLOGY_CLASSICS, '典籍片段') : '';
+  return include
+    ? formatClassicExcerpts(WESTERN_ASTROLOGY_CLASSICS, '典籍片段', {
+        showEmptyNote: true,
+        emptyNote: '当前西洋星盘暂未收录已核实底本的可公开原典引文；请仅依据实算星历、宫位与相位事实解读，严禁自行补造原典引文。',
+      })
+    : '';
 }
 
 type Input = z.infer<typeof astrolabeIndependentInput>;
@@ -205,6 +210,11 @@ function buildNatalMutualReceptions(data: Data): string[] {
         results.push(`${a.name}（${a.sign}第${a.house}宫）与${b.name}（${b.sign}第${b.house}宫）入庙守护互溶`);
       } else if (exaltationSigns[a.id] === b.signIndex && exaltationSigns[b.id] === a.signIndex) {
         results.push(`${a.name}（${a.sign}第${a.house}宫）与${b.name}（${b.sign}第${b.house}宫）曜升互溶`);
+      } else if (
+        (domicileSigns[a.id].includes(b.signIndex) && exaltationSigns[b.id] === a.signIndex) ||
+        (exaltationSigns[a.id] === b.signIndex && domicileSigns[b.id].includes(a.signIndex))
+      ) {
+        results.push(`${a.name}（${a.sign}第${a.house}宫）与${b.name}（${b.sign}第${b.house}宫）入庙–曜升混合互溶`);
       }
     }
   }
@@ -353,8 +363,10 @@ function buildAstrolabeCompactProfection(data: Data, question: string): string {
   const birthYear = data.input.birth.year;
   const parsedRefTs = data.flow?.reference.utcDateTime ? Date.parse(data.flow.reference.utcDateTime) : Number.NaN;
   const refTs = Number.isFinite(parsedRefTs) ? parsedRefTs : undefined;
-  const refYear = refTs !== undefined ? new Date(refTs + 8 * 3_600_000).getUTCFullYear() : undefined;
+  const refOffsetMs = (data.basis.timezone ?? 8) * 3_600_000;
+  const refYear = refTs !== undefined ? new Date(refTs + refOffsetMs).getUTCFullYear() : undefined;
   const scope = inferFortuneScope(question, refYear, refTs, birthYear);
+  if (scope.granularity === 'natal') return '';
 
   let targetYears = scope.years.filter((y) => y >= birthYear);
   if (!targetYears.length) targetYears = [Math.max(scope.referenceYear, birthYear)];
@@ -424,7 +436,20 @@ export function renderAstrolabeIndependentData(data: Data, question: string, opt
     const period = flow.period && renderOptions?.includePeriod !== false ? `【周期事件】\nUTC ${flow.period.page.start} 至 ${flow.period.page.end}（不含终点）；${flow.period.page.nextCursor ? `后续游标 ${flow.period.page.nextCursor}` : '本次范围已扫描完毕'}；共 ${allPeriodEvents.length} 项，列出 ${shownPeriodEvents.length} 项。\n${shownPeriodEvents.map((e) => `${e.localDateTime} UTC${e.timezone >= 0 ? '+' : ''}${e.timezone} ${astroEventLabels[e.kind]} ${e.movingName ?? ''}${e.targetName ? `→${e.kind === 'transit_aspect' ? '本命' : ''}${e.targetName}` : ''}${e.aspectName ?? ''}${e.sign ? `进入${e.sign}` : ''}${e.house ? `进入第${e.house}宫` : ''}${e.direction ? `（${astroEventDirections[e.direction] ?? e.direction}）` : ''}${e.phase ?? ''}${e.eclipse ? astroEclipseLabels[e.eclipse] ?? e.eclipse : ''}${e.touches?.length ? `；触及本命${e.touches.map((t) => `${t.pointName}${t.aspect}（偏差${t.deviation.toFixed(2)}°）`).join('、')}` : ''}`).join('\n') || '本页无所选事件。'}\n${flow.period.limitations.join('\n')}` : '';
     const firdaria = calculateFirdaria(data.basis.utcDateTime, flow.reference.utcDateTime, data.basis.dayChart);
     const firdariaText = firdaria ? `【古典法达星限】\n${firdaria.summaryText}。` : '';
-    return [`【推运参考】\n${formatAstroReferenceKind(flow.reference.kind)}，UTC ${flow.reference.utcDateTime}${flow.reference.localDateTime ? `，当地 ${flow.reference.localDateTime}` : ''}。`, firdariaText, transit, returns, secondary, arc, period, `【推运限制】\n${flow.limitations.join('\n')}`].filter(Boolean).join('\n\n');
+    const profectionText = flow.profection
+      ? flow.profection.status === 'calculated'
+        ? `【年月小限（Profections）】\n${flow.profection.summaryText}`
+        : `【年月小限（Profections）】\n${flow.profection.reason}`
+      : '';
+    const zrText = flow.zodiacalReleasing
+      ? flow.zodiacalReleasing.status === 'calculated'
+        ? `【黄道释放（Zodiacal Releasing）】\n${flow.zodiacalReleasing.summaryText}${flow.zodiacalReleasing.spirit.peakSummary.length ? `\n精神点巅峰：${flow.zodiacalReleasing.spirit.peakSummary.join('；')}` : ''}${flow.zodiacalReleasing.fortune.peakSummary.length ? `\n福点巅峰：${flow.zodiacalReleasing.fortune.peakSummary.join('；')}` : ''}${flow.zodiacalReleasing.spirit.loosingOfBondEvents.length ? `\n精神点解绑转折（LB）：${flow.zodiacalReleasing.spirit.loosingOfBondEvents.slice(0, 3).map((e) => `${e.lbJumpDate}（${e.l1SignZh}运中由${e.jumpFromSignZh}跃至${e.jumpToSignZh}）`).join('；')}` : ''}`
+        : `【黄道释放（Zodiacal Releasing）】\n${flow.zodiacalReleasing.reason}`
+      : '';
+    const acgText = flow.astrocartography
+      ? `【星图地理（Astrocartography）】\n${flow.astrocartography.summaryText}\n各星天顶/天底经度：${flow.astrocartography.bodyLines.map((b) => `${b.bodyZh}(MC ${b.mcLonEast}°/IC ${b.icLonEast}°)`).join('；')}`
+      : '';
+    return [`【推运参考】\n${formatAstroReferenceKind(flow.reference.kind)}，UTC ${flow.reference.utcDateTime}${flow.reference.localDateTime ? `，当地 ${flow.reference.localDateTime}` : ''}。`, firdariaText, profectionText, zrText, transit, returns, secondary, arc, acgText, period, `【推运限制】\n${flow.limitations.join('\n')}`].filter(Boolean).join('\n\n');
   })() : '';
   const pointItems = [...data.points.map(pointLocation), ...data.derived.map(location)];
   const birthMeta = [
@@ -443,7 +468,10 @@ export function renderAstrolabeIndependentData(data: Data, question: string, opt
     `【十大星体分布】\n元素：${distribution(data.distributions.elements)}\n模式：${distribution(data.distributions.modalities)}\n逆行：${data.distributions.retrograde.map((item) => item.name).join('、') || '无'}`, 
     `【十大星体格局】\n${patternText || '按当前相位及星群规则未发现格局。'}`,
     `【相位格局与能量制衡关系】\n${buildAstrolabePatternRelations(data)}`,
-    `【小限与年运窗口（压平精要）】\n${buildAstrolabeCompactProfection(data, question)}`,
+    (() => {
+      const prof = buildAstrolabeCompactProfection(data, question);
+      return prof ? `【小限与年运窗口（压平精要）】\n${prof}` : '';
+    })(),
     flowText,
     formatSchoolAlgorithmSection(evaluateAstrolabeSchoolAlgorithms(data, options?.schools)),
     schools ? `【解读口径】\n${schools}` : '', options?.topic ? `【关注主题】\n${topicLabels[options.topic]}` : '',
@@ -460,5 +488,6 @@ export async function astrolabeIndependent(input: Input, context?: RuntimeContex
 export async function promptForSavedAstrolabeIndependent(data: unknown, source: Source, question: string, options?: Input['prompt'], context?: RuntimeContext) {
   const expected = await calculateAstrolabeIndependentData(source, context);
   if (!sameJsonValue(data, expected, 1e-9)) throw new Error('星盘与保存的出生资料不一致。');
-  return renderAstrolabeIndependentData(expected, question, options ?? source.prompt);
+  const fallback = source.prompt ? { ...source.prompt, includeClassics: false } : undefined;
+  return renderAstrolabeIndependentData(expected, question, options ?? fallback);
 }

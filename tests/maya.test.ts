@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { calculate, reprompt } from '../src/core';
+import worker from '../src/worker';
+import { calculateMayaData, GAP_KIN_LIST, GAP_KIN_SET } from '../src/systems/maya';
+
+test('玛雅历：Dreamspell 黄金锚点、2/29 闰日不递增、无时间之日与 52 GAP', () => {
+  assert.equal(GAP_KIN_LIST.length, 52);
+  assert.equal(GAP_KIN_SET.size, 52);
+
+  // 1. 1987-07-26 谐波汇聚（白银河巫师 Kin 34）
+  const d1987 = calculateMayaData({ person1: { year: 1987, month: 7, day: 26 } });
+  assert.equal(d1987.kin, 34);
+  assert.equal(d1987.tone.id, 8);
+  assert.equal(d1987.seal.id, 14);
+  assert.equal(d1987.fullName, '银河白巫师');
+  assert.equal(d1987.thirteenMoon.moon, 1);
+  assert.equal(d1987.thirteenMoon.moonDay, 1);
+
+  // 2. 2012-12-21（蓝水晶手 Kin 207）
+  const d2012 = calculateMayaData({ person1: { year: 2012, month: 12, day: 21 } });
+  assert.equal(d2012.kin, 207);
+  assert.equal(d2012.fullName, '水晶蓝手');
+
+  // 3. 2024-07-26（蓝韵律风暴 Kin 19，且跨越 2024-02-29 闰日不变偏移）
+  const d2024 = calculateMayaData({ person1: { year: 2024, month: 7, day: 26 } });
+  assert.equal(d2024.kin, 19);
+  assert.equal(d2024.fullName, '韵律蓝风暴');
+
+  // 4. 2024-02-29（0.0 Hunab Ku 闰日不递增 Kin，与 2/28 同 Kin，3/1 再接续 +1）
+  const feb28 = calculateMayaData({ person1: { year: 2024, month: 2, day: 28 } });
+  const feb29 = calculateMayaData({ person1: { year: 2024, month: 2, day: 29 } });
+  const mar01 = calculateMayaData({ person1: { year: 2024, month: 3, day: 1 } });
+  assert.equal(feb29.isLeapDay, true);
+  assert.equal(feb29.thirteenMoon.specialDay, 'hunab_ku_0');
+  assert.equal(feb29.kin, feb28.kin);
+  assert.equal(mar01.kin, (feb28.kin % 260) + 1);
+  assert.ok(feb29.hunabKuNote?.includes('0.0 Hunab Ku'));
+
+  // 5. 7月25日 无时间之日
+  const dot = calculateMayaData({ person1: { year: 2024, month: 7, day: 25 } });
+  assert.equal(dot.thirteenMoon.isDayOutOfTime, true);
+  assert.equal(dot.thirteenMoon.specialDay, 'day_out_of_time');
+  assert.equal(dot.thirteenMoon.moon, null);
+});
+
+test('玛雅历：五方神谕守恒、双人合盘 Kin、reprompt 防篡改与 Worker HTTP/MCP', async () => {
+  const input = {
+    question: '两人合作与天赋互补在哪里？',
+    person1: { name: '甲', year: 1990, month: 5, day: 15 },
+    person2: { name: '乙', year: 1992, month: 8, day: 12 },
+    prompt: { schools: ['dreamspell' as const] },
+  };
+  const res = await calculate('maya', input);
+  assert.equal(res.data.mode, 'synastry');
+  assert.equal(res.data.oracle.destiny.kin + res.data.oracle.occult.kin, 261);
+  assert.ok(res.data.composite);
+  assert.equal(
+    res.data.composite.compositeKin,
+    ((res.data.kin + res.data.composite.partnerKin - 1) % 260) + 1,
+  );
+  assert.match(res.prompt.text, /【五方神谕（Oracle）】/);
+  assert.match(res.prompt.text, /【双人合盘 Kin】/);
+
+  const saved = JSON.parse(JSON.stringify(res));
+  const next = await reprompt({
+    method: 'maya',
+    result: saved,
+    question: '再看五方神谕突破口',
+    prompt: { schools: ['oracle'] },
+  });
+  assert.match(next.prompt.text, /五方神谕动力派/);
+  assert.notEqual(next.prompt.text, res.prompt.text);
+
+  saved.data.kin = ((saved.data.kin % 260) + 1);
+  await assert.rejects(() => reprompt({ method: 'maya', result: saved, question: '追问' }), /不一致/);
+
+  const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'maya' };
+  const send = (path: string, body: unknown) =>
+    worker.fetch(
+      new Request(`https://local${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify(body),
+      }),
+      env,
+    );
+  const http = await send('/api/calculate', { method: 'maya', input });
+  assert.equal(http.status, 200);
+  const mcp = await send('/mcp', {
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: { name: 'maya', arguments: input },
+  });
+  assert.equal(mcp.status, 200);
+});

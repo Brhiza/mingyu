@@ -371,6 +371,7 @@ export function buildCompactFortuneDynamics(
  */
 export function formatCompactFortuneDynamics(dynamics: CompactFortuneDynamics): string {
   const { scope, favorableWuxing, unfavorableWuxing, dayun, years, months, days, bestDayun } = dynamics;
+  if (scope.granularity === 'natal') return '';
 
   const favText = favorableWuxing.join('') || '平衡';
   const unfavText = unfavorableWuxing.join('') || '无定';
@@ -421,7 +422,7 @@ export function formatCompactFortuneDynamics(dynamics: CompactFortuneDynamics): 
 
   if (months.length > 0) {
     const monthLine =
-      '流月(按节气月建)：' +
+      '流月(按月中节气月建，月初未交节属上月)：' +
       months
         .map((m) => {
           const notes = [

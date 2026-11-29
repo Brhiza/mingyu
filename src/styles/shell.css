@@ -12,6 +12,10 @@
   --workspace-card-pad: 16px;
 }
 
+html {
+  scrollbar-gutter: stable;
+}
+
 .workspace-shell {
   --workspace-case-tabbar-height: 50px;
   min-height: 100dvh;
@@ -28,6 +32,18 @@
 .workspace-page {
   min-width: 0;
   padding: 20px 24px 36px;
+}
+
+.workspace-global-footer {
+  flex: 0 0 auto;
+  width: 100%;
+  margin-top: 16px;
+  padding: 8px 12px 2px;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  opacity: 0.78;
 }
 
 .workspace-page > div {
@@ -64,6 +80,7 @@
   box-sizing: border-box;
 }
 
+#v2-workspace-root .workspace-divination-page:not(.is-almanac),
 #v2-workspace-root .workspace-divination-page.is-live-chart-page,
 #v2-workspace-root .workspace-divination-page.is-card-table-page,
 #v2-workspace-root .workspace-divination-page.is-ssgw-altar-page {
@@ -156,14 +173,15 @@
 }
 
 .workspace-topbar-brand-copy strong {
-  font-size: 15.5px;
-  line-height: 1.15;
+  font-size: 17px;
+  font-weight: 850;
+  line-height: 1.12;
   color: var(--text-strong);
-  letter-spacing: 0.02em;
+  letter-spacing: -0.02em;
 }
 
 .workspace-topbar-brand-copy small {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-muted);
   line-height: 1.1;
 }
@@ -210,7 +228,7 @@
 .workspace-topbar-tab.is-active {
   color: var(--state-selected-text);
   font-weight: 800;
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  background: transparent;
 }
 
 .workspace-topbar-tab.is-active::after {
@@ -852,6 +870,20 @@
     overflow: hidden;
     padding: 12px 16px 14px;
   }
+
+  .workspace-shell.is-chat-view .workspace-main > .workspace-page > div {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .workspace-shell.is-chat-view .workspace-global-footer,
+  .workspace-shell.is-result-view .workspace-global-footer {
+    margin-top: 0;
+    padding: 4px 12px 6px;
+  }
 }
 
 /* 折叠屏展开与桌面宽屏 (>= 680px) 结果页：锁定视口高度，左右双栏独立滚动 */
@@ -896,8 +928,8 @@
   }
 
   .workspace-shell.is-result-view .workspace-result-stage-host:not([hidden]) {
-    flex: 1 1 auto;
-    height: 100%;
+    flex: 1 1 0;
+    height: auto;
     min-height: 0;
     display: flex;
     flex-direction: column;
@@ -1203,13 +1235,13 @@
 
   .workspace-shell.is-result-view .result-tab-stage.workspace-result-split:not(.is-minglu-stage):not(.is-hecan-stage),
   .workspace-shell.is-result-view .divination-result-workspace.is-split .divination-result-stage {
-    grid-template-columns: minmax(0, 1fr) minmax(350px, 396px);
+    grid-template-columns: minmax(0, 1fr) minmax(380px, 430px);
     gap: 16px;
   }
 
   .workspace-shell.is-result-view .result-tab-stage.workspace-result-split.is-ai-split,
   .workspace-shell.is-result-view .divination-result-workspace.is-split .divination-result-stage.is-ai-split {
-    grid-template-columns: minmax(0, 1.08fr) minmax(460px, 1fr);
+    grid-template-columns: minmax(0, 1.04fr) minmax(470px, 1.02fr);
   }
 
   .workspace-shell.is-result-view .result-tab-stage.workspace-result-split.is-hecan-stage {

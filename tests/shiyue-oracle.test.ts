@@ -4,8 +4,14 @@ import test from 'node:test';
 import {
   SHIYUE_ORACLE_BACK_IMAGE_URL,
   SHIYUE_ORACLE_CARDS,
+  SHIYUE_ORACLE_ELEMENTS,
+  SHIYUE_ORACLE_SPREADS,
+  SHIYUE_ORACLE_SPREAD_CATEGORIES,
+  SHIYUE_ORACLE_SPREAD_LIST,
+  analyzeShiyueOracleElements,
   buildShiyueOraclePrompt,
   drawShiyueOracleCards,
+  getShiyueOracleElement,
   getShiyueOracleImageUrl,
 } from '../src/systems/shiyue-oracle';
 
@@ -44,4 +50,94 @@ test('时月神谕的 60 张牌面和牌背随应用一起提供', async () => {
     const file = await readFile(new URL(path.slice(1), publicDir));
     assert.equal(file.toString('ascii', 8, 12), 'WEBP', path);
   }
+});
+
+test('时月神谕 12 个牌阵与 5 个分类完整对应且无重复或孤立项', () => {
+  assert.equal(SHIYUE_ORACLE_SPREAD_CATEGORIES.length, 5);
+  assert.equal(Object.keys(SHIYUE_ORACLE_SPREADS).length, 12);
+  assert.equal(SHIYUE_ORACLE_SPREAD_LIST.length, 12);
+
+  const catSpreadIds = SHIYUE_ORACLE_SPREAD_CATEGORIES.flatMap((cat) => cat.spreadIds);
+  assert.equal(catSpreadIds.length, 12);
+  assert.equal(new Set(catSpreadIds).size, 12);
+  assert.deepEqual(new Set(catSpreadIds), new Set(Object.keys(SHIYUE_ORACLE_SPREADS)));
+
+  for (const cat of SHIYUE_ORACLE_SPREAD_CATEGORIES) {
+    for (const sid of cat.spreadIds) {
+      const spec = SHIYUE_ORACLE_SPREADS[sid];
+      assert.equal(spec.category, cat.id, `${sid} 分类应匹配`);
+      assert.ok(spec.name.trim().length > 0);
+      assert.ok(spec.focus.trim().length > 0);
+      assert.ok(spec.positions.length > 0);
+      assert.equal(new Set(spec.positions).size, spec.positions.length, `${sid} 牌位不应重名`);
+      assert.ok(spec.framework.mainLine.trim().length > 0);
+      assert.ok(spec.framework.connections.trim().length > 0);
+      assert.ok(spec.framework.conclusion.trim().length > 0);
+    }
+  }
+});
+
+test('时月神谕全部 12 个牌阵抽牌与手动选牌均按牌位精确返回', () => {
+  for (const spec of SHIYUE_ORACLE_SPREAD_LIST) {
+    const drawn = drawShiyueOracleCards(spec.id);
+    assert.equal(drawn.length, spec.positions.length, `${spec.id} 随机抽牌数量应一致`);
+    assert.equal(new Set(drawn.map((c) => c.id)).size, spec.positions.length, `${spec.id} 抽牌不应重复`);
+    assert.deepEqual(drawn.map((c) => c.position), [...spec.positions]);
+
+    const manualIds = spec.positions.map((_, idx) => idx + 1);
+    const manual = drawShiyueOracleCards(spec.id, manualIds);
+    assert.deepEqual(manual.map((c) => c.id), manualIds);
+    assert.deepEqual(manual.map((c) => c.position), [...spec.positions]);
+  }
+});
+
+test('时月神谕纳音五行解析与统计正确识别偏重与同纳音呼应', () => {
+  for (const card of SHIYUE_ORACLE_CARDS) {
+    const el = getShiyueOracleElement(card.nayin);
+    assert.ok(SHIYUE_ORACLE_ELEMENTS.includes(el), `${card.ganzhi} ${card.nayin} 五行无效`);
+  }
+
+  // 第 1 张甲子(海中金)、第 2 张乙丑(海中金)、第 3 张丙寅(炉中火)、第 5 张戊辰(大林木)
+  const sample = [
+    SHIYUE_ORACLE_CARDS[0]!,
+    SHIYUE_ORACLE_CARDS[1]!,
+    SHIYUE_ORACLE_CARDS[2]!,
+    SHIYUE_ORACLE_CARDS[4]!,
+  ];
+  const summary = analyzeShiyueOracleElements(sample);
+  assert.deepEqual(summary.counts, { 木: 1, 火: 1, 土: 0, 金: 2, 水: 0 });
+  assert.deepEqual(summary.dominant, ['金']);
+  assert.deepEqual(summary.missing, ['土', '水']);
+  assert.deepEqual(summary.repeatedNayin, [{ nayin: '海中金', count: 2 }]);
+  assert.ok(summary.summaryLine.includes('偏重：金'));
+  assert.ok(summary.summaryLine.includes('同纳音呼应：海中金（2 张）'));
+});
+
+test('buildShiyueOraclePrompt 支持牌阵对象与字符串名称并附带解读框架与纳音结构', () => {
+  const choiceSpec = SHIYUE_ORACLE_SPREADS.choice;
+  const choiceCards = drawShiyueOracleCards('choice', [1, 2, 3, 5, 7, 9]);
+  const choicePrompt = buildShiyueOraclePrompt('换工作还是留任？', choiceSpec, choiceCards);
+  assert.ok(choicePrompt.includes('1. 每张牌只有正向牌面，不使用逆位。'));
+  assert.ok(choicePrompt.includes('2. 必须以提供的「核心牌义」和「行动指引」为准'));
+  assert.ok(choicePrompt.includes('3. 不得虚构签诗、典故、固定吉凶等级或必然应期。'));
+  assert.ok(choicePrompt.includes('4. 先用一段话直接回应用户问题'));
+  assert.ok(choicePrompt.includes('【牌阵】两仪抉择（6 张 · 二选一路径对比与取舍权衡）'));
+  assert.ok(choicePrompt.includes('【牌阵解读框架】'));
+  assert.ok(choicePrompt.includes(choiceSpec.framework.mainLine));
+  assert.ok(choicePrompt.includes('【牌面纳音结构】'));
+  assert.ok(choicePrompt.includes('注：纳音五行分布仅作整体气场结构参考'));
+
+  const lunarSpec = SHIYUE_ORACLE_SPREADS.lunarCycle;
+  const lunarCards = drawShiyueOracleCards('lunarCycle', [11, 21, 31, 41]);
+  const lunarPrompt = buildShiyueOraclePrompt('下半年项目节奏？', lunarSpec, lunarCards);
+  assert.ok(lunarPrompt.includes('【牌阵】月相四时（4 张 · 起势、推进、显化到收束的四阶段节律）'));
+  assert.ok(lunarPrompt.includes('起势·新芽'));
+  assert.ok(lunarPrompt.includes('收束·沉淀'));
+
+  // 兼容旧签名：按牌阵名称字符串匹配并返回框架，且单张不输出纳音结构
+  const singleCard = drawShiyueOracleCards('single', [1]);
+  const singlePrompt = buildShiyueOraclePrompt('今日重点', '单牌直断', singleCard);
+  assert.ok(singlePrompt.includes('【牌阵】单牌直断（1 张 · 一事一问，提炼当下最核心的提醒）'));
+  assert.ok(singlePrompt.includes('【牌阵解读框架】'));
+  assert.ok(!singlePrompt.includes('【牌面纳音结构】'));
 });

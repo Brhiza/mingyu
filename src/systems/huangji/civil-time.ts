@@ -77,7 +77,7 @@ export function resolveCivilTime(input: CivilInput) {
     const matches = candidates(localTime, formatter(timeZoneId));
     if (!matches.length) throw new Error(`${timeZoneId} 的当地钟表时间 ${formatCivilDateTime(localTime)} 不存在，通常由夏令时跳时造成。`);
     if (matches.length > 1 && timezone === undefined) throw new Error(`${timeZoneId} 的当地钟表时间 ${formatCivilDateTime(localTime)} 存在夏令时回拨歧义，请同时提供与原始记录一致的 timezone 固定偏移。`);
-    const selected = timezone === undefined ? matches[0] : matches.find((item) => Math.abs(item.offset - timezone!) <= 1e-6);
+    const selected = timezone === undefined ? matches[0] : matches.find((item) => Math.abs(item.offset - timezone!) <= 1 / 3600);
     if (!selected) throw new Error(`timezone 固定偏移 UTC${formatFixedTimezoneOffset(timezone!)} 与 ${timeZoneId} 在该当地时刻的历史偏移不一致。`);
     timezone = selected.offset;
     utcTimestamp = selected.timestamp;

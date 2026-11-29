@@ -211,4 +211,18 @@ describe('workspace-router', () => {
       '我的 · 命语',
     );
   });
+
+  it('出生范围扫描结果路由（qizheng-range / astrolabe-range）应归属命盘排盘域', () => {
+    const qzRange = parseWorkspaceLocation('/result/qizheng-range', '', defaults);
+    assert.equal(qzRange.route, 'result');
+    assert.equal(qzRange.domainHint, 'personal-chart');
+    assert.equal(qzRange.featureId, 'range');
+    assert.equal(qzRange.method, 'qizheng-range');
+
+    const astroRange = parseWorkspaceLocation('/result/astrolabe-range', '', defaults);
+    assert.equal(astroRange.route, 'result');
+    assert.equal(astroRange.domainHint, 'personal-chart');
+    assert.equal(astroRange.featureId, 'range');
+    assert.equal(astroRange.method, 'astrolabe-range');
+  });
 });

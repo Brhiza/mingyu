@@ -82,7 +82,15 @@ export const STEM_MUTAGENS_BY_SCHOOL: Record<
   Record<HeavenlyStem, readonly [string, string, string, string]>
 > = {
   default: STEM_MUTAGENS,
+  /** 王亭之《中州派紫微斗数初级讲义》安四化星诀：戊贪阴阳机、庚阳武府同、壬梁紫府武。 */
   zhongzhou: {
+    ...STEM_MUTAGENS,
+    戊: ['贪狼', '太阴', '太阳', '天机'],
+    庚: ['太阳', '武曲', '天府', '天同'],
+    壬: ['天梁', '紫微', '天府', '武曲'],
+  },
+  /** 占验派常见四化：庚干作阳武同相。 */
+  zhanyan: {
     ...STEM_MUTAGENS,
     庚: ['太阳', '武曲', '天同', '天相'],
   },

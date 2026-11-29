@@ -198,7 +198,7 @@ test('bazi-fortune-compact: 最近几个月自动附带压平流月，问哪一�
     gender: 'male',
     question: '最近几个月事业和财运顺不顺？',
   });
-  assert.match(rMonth.prompt.text, /流月\(按节气月建\)：/);
+  assert.match(rMonth.prompt.text, /流月\(按月中节气月建，月初未交节属上月\)：/);
 
   const rDay = await baziIndependent({
     birth: { year: 1992, month: 5, day: 14, clock: { kind: 'exact', hour: 10, minute: 0, second: 0 }, timezone: 8 },
@@ -214,5 +214,5 @@ test('bazi-fortune-compact: 最近几个月自动附带压平流月，问哪一�
     question: '这几天哪一天最适合去面试？',
   });
   assert.match(rPick.prompt.text, /流日：/);
-  assert.match(rPick.prompt.text, /流月\(按节气月建\)：/);
+  assert.match(rPick.prompt.text, /流月\(按月中节气月建，月初未交节属上月\)：/);
 });

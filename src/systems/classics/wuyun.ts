@@ -152,8 +152,15 @@ export function getWuyunLiuqiClassic(factor: string): WuyunLiuqiClassic | undefi
   return entry ? { ...entry[1] } : undefined;
 }
 
+const SUWEN_TIANYUANJI_URL =
+  'https://www.shidianguji.com/book/DZ1018/chapter/1k85j5ct44fmu';
+const SUWEN_TIANYUANJI_EDITION =
+  '《黄帝内经素问·天元纪大论》（正统道藏本 DZ1018，识典古籍公开底本）';
+
 /**
  * 按五运六气要素（大运、司天、在泉）筛选匹配的《素问》典籍片段。
+ * 仅对已逐字核对底本的《素问·天元纪大论》五运条目标注 verbatim；
+ * 《至真要大论》司天/在泉短句尚未逐字核对一手底本，显式标为 pending / unverified 由统一筛选层过滤。
  */
 export function selectWuyunClassics(factors: readonly string[]): ClassicExcerpt[] {
   const seen = new Set<string>();
@@ -165,13 +172,33 @@ export function selectWuyunClassics(factors: readonly string[]): ClassicExcerpt[
     seen.add(entry.factor);
 
     const { book, chapter } = splitSourceBook(entry.sourceBook);
+    const isVerifiedTianyuanji = entry.category === '大运' && chapter === '天元纪大论';
     excerpts.push({
-      book,
+      book: isVerifiedTianyuanji ? '黄帝内经素问' : book,
       chapter,
       title: `${entry.factor}（${entry.category}）`,
       quote: entry.verse,
       explanation: entry.climateFeature,
-      condition: `五运六气见${entry.factor}`,
+      condition: `年度五运六气见${entry.factor}`,
+      ...(isVerifiedTianyuanji
+        ? {
+            school: '中医五运六气（《素问·天元纪大论》）',
+            counterCondition: '此条仅定岁运五行与常例太过不及，是否成“平气”须兼核司天制约、岁会同气、交气干德符与大寒换年边界。',
+            textType: 'verbatim' as const,
+            edition: SUWEN_TIANYUANJI_EDITION,
+            provenance: {
+              status: 'verified' as const,
+              edition: SUWEN_TIANYUANJI_EDITION,
+              sourceUrl: SUWEN_TIANYUANJI_URL,
+            },
+          }
+        : {
+            textType: 'pending' as const,
+            provenance: {
+              status: 'unverified' as const,
+              note: '《素问·至真要大论》司天/在泉短句尚未逐字核对公开一手底本，暂作待核过滤。',
+            },
+          }),
     });
   }
 

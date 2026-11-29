@@ -227,19 +227,19 @@ const CANONICAL_BAZI_ZIPING_PATTERNS: Record<string, BaziZipingPatternEntry> = {
   从财格: {
     pattern: '从财格',
     category: '变格',
-    sourceBook: '滴天髓·顺逆篇',
+    sourceBook: '滴天髓·假从',
     rule: '日主全无印比根助，满盘财星成势而顺从财势。',
-    verse: '真从之象有几人，假从亦可发其身。财星极旺身无气，顺财生发喜食伤。',
+    verse: '真从之象有几人，假从亦可发其身。',
     modernAdvice:
-      '从财最喜食伤生财及财旺之运，最忌比劫助身夺财、印星生身反战。须严谨核验四柱确无强根印绶方论成格。',
+      '从财须严核四柱确无强根印绶相助；顺财成势喜食伤生财及财旺之运，最忌比劫助身夺财、印星生身反战。',
     taboos: ['岁运遇强比劫破从', '原局暗藏强根未净'],
   },
   从杀格: {
     pattern: '从杀格',
     category: '变格',
-    sourceBook: '滴天髓·顺逆篇',
+    sourceBook: '滴天髓·从象（流派释义）',
     rule: '满盘官杀强旺，日主无气无印，弃命顺从官杀威权。',
-    verse: '弃命从煞，专论财官；印绶一至，反见倾危。',
+    verse: '传统从杀通论：日主无根无印、官杀成势时顺从官杀气势，行运多忌强印比逆势相抗。',
     modernAdvice:
       '从杀喜财星党杀、官杀当权，忌食伤逆制官杀与印星强力化杀助身（易转战局）。',
     taboos: ['岁运食伤猛制破格', '强印比生扶反与官杀相抗'],
@@ -247,9 +247,9 @@ const CANONICAL_BAZI_ZIPING_PATTERNS: Record<string, BaziZipingPatternEntry> = {
   从儿格: {
     pattern: '从儿格',
     category: '变格',
-    sourceBook: '滴天髓·顺逆篇',
+    sourceBook: '滴天髓·顺局',
     rule: '食伤极其强旺，日主泄尽转而顺从食伤吐秀生财。',
-    verse: '一出门来只见儿，吾儿成气构樊篱；从儿不管身强弱，只要吾儿又得儿。',
+    verse: '一出门来只见儿，吾儿成气构门闾；从儿不管身强弱，只要吾儿又得儿。',
     modernAdvice:
       '顺从食伤最喜再见财星流通成秀（“吾儿又得儿”），最忌重官重印克制食伤阻塞秀气。',
     taboos: ['枭印夺食破格', '重官杀与食伤猛战'],
@@ -257,9 +257,9 @@ const CANONICAL_BAZI_ZIPING_PATTERNS: Record<string, BaziZipingPatternEntry> = {
   从势格: {
     pattern: '从势格',
     category: '变格',
-    sourceBook: '子平真诠·论外格',
+    sourceBook: '子平外格通论（释义）',
     rule: '财官食伤并旺而日主毫无依倚，随大势中力最强者为用。',
-    verse: '弱极无依随势走，财官食伤互为凭。',
+    verse: '传统外格通论：日主极弱无根印依倚、财官食伤并旺时，依全盘主导气势顺用而不宜强比劫印绶相战。',
     modernAdvice:
       '原局既无强比亦无正印，全盘财官食伤停匀或偏向一势，行运喜助顺原局最旺主势之五行。',
     taboos: ['强比劫印绶破其清顺'],
@@ -267,12 +267,212 @@ const CANONICAL_BAZI_ZIPING_PATTERNS: Record<string, BaziZipingPatternEntry> = {
   专旺格: {
     pattern: '专旺格',
     category: '变格',
-    sourceBook: '子平真诠·论专旺',
+    sourceBook: '滴天髓·形象/顺局（释义）',
     rule: '四柱气聚一党成方成局，日主独旺顺泄生发而不逆克。',
-    verse: '一行得气成专旺，顺泄为佳最怕冲。',
+    verse: '传统专旺通论：四柱五行专聚一气成方成局，重顺行比劫与食伤泄秀，忌强官杀逆局犯旺。',
     modernAdvice:
       '木曲直、火炎上、土稼穑、金从革、水润下皆属此类。喜顺行比劫与食伤泄秀，最忌强官杀逆局犯旺。',
     taboos: ['官杀犯旺激起群怒', '岁运冲破旺局月令'],
+  },
+  化气格: {
+    pattern: '化气格',
+    category: '变格',
+    sourceBook: '滴天髓·化象',
+    rule: '日干与邻干五合且得月令化神当旺无破，方论真化。',
+    verse: '化得真者只论化，化神还有几般话。',
+    modernAdvice:
+      '化气格首重月令得气、无克化神之字贴身相碍；若化而不真，仍须退回正格扶抑与调候核算。',
+    taboos: ['月令不得化神旺气', '克化神之十神透干破化'],
+  },
+};
+
+const DITIANSUI_STEMS_URL =
+  'https://zh.wikisource.org/w/index.php?title=%E6%BB%B4%E5%A4%A9%E9%AB%93/02&oldid=3211656';
+const DITIANSUI_STEMS_EDITION =
+  '《滴天髓·天干论》（维基文库固定修订本 oldid=3211656，繁体底本简体转写）';
+const DITIANSUI_CHANWEI_URL =
+  'https://zh.wikisource.org/wiki/%E6%BB%B4%E5%A4%A9%E9%AB%93%E9%97%A1%E5%BE%AE';
+const ZIPING_PART1_URL = 'https://www.ncc.com.tw/fate/paleo/bg/bg_034.htm';
+const ZIPING_PART2_URL = 'https://www.ncc.com.tw/fate/paleo/bg/bg_035.htm';
+
+const PATTERN_PROVENANCE_META: Record<
+  string,
+  {
+    textType: 'verbatim' | 'paraphrase' | 'pending';
+    edition: string;
+    provenance: NonNullable<ClassicExcerpt['provenance']>;
+    variantNote?: string;
+    verificationNote?: string;
+    counterCondition?: string;
+  }
+> = {
+  正官格: {
+    textType: 'verbatim',
+    edition: `清·沈孝瞻《子平真诠·论正官》（徐乐吾评注本公开转录 ${ZIPING_PART1_URL}，繁体底本简体转写）`,
+    provenance: {
+      status: 'verified',
+      edition: '清·沈孝瞻《子平真诠·论正官》（徐乐吾评注本公开转录，繁体底本简体转写）',
+      sourceUrl: ZIPING_PART1_URL,
+    },
+  },
+  偏官格: {
+    textType: 'verbatim',
+    edition: `清·沈孝瞻《子平真诠·论偏官》（徐乐吾评注本公开转录 ${ZIPING_PART2_URL}，繁体底本简体转写）`,
+    provenance: {
+      status: 'verified',
+      edition: '清·沈孝瞻《子平真诠·论偏官》（徐乐吾评注本公开转录，繁体底本简体转写）',
+      sourceUrl: ZIPING_PART2_URL,
+    },
+  },
+  七杀格: {
+    textType: 'verbatim',
+    edition: `清·沈孝瞻《子平真诠·论偏官》（徐乐吾评注本公开转录 ${ZIPING_PART2_URL}，繁体底本简体转写）`,
+    provenance: {
+      status: 'verified',
+      edition: '清·沈孝瞻《子平真诠·论偏官》（徐乐吾评注本公开转录，繁体底本简体转写）',
+      sourceUrl: ZIPING_PART2_URL,
+    },
+  },
+  正财格: {
+    textType: 'verbatim',
+    edition: `清·沈孝瞻《子平真诠·论财》（徐乐吾评注本公开转录 ${ZIPING_PART1_URL}，繁体底本简体转写）`,
+    provenance: {
+      status: 'verified',
+      edition: '清·沈孝瞻《子平真诠·论财》（徐乐吾评注本公开转录，繁体底本简体转写）',
+      sourceUrl: ZIPING_PART1_URL,
+    },
+  },
+  偏财格: {
+    textType: 'verbatim',
+    edition: `清·沈孝瞻《子平真诠·论财》（徐乐吾评注本公开转录 ${ZIPING_PART1_URL}，繁体底本简体转写）`,
+    provenance: {
+      status: 'verified',
+      edition: '清·沈孝瞻《子平真诠·论财》（徐乐吾评注本公开转录，繁体底本简体转写）',
+      sourceUrl: ZIPING_PART1_URL,
+    },
+  },
+  正印格: {
+    textType: 'verbatim',
+    edition: `清·沈孝瞻《子平真诠·论印绶》（徐乐吾评注本公开转录 ${ZIPING_PART1_URL}，繁体底本简体转写）`,
+    provenance: {
+      status: 'verified',
+      edition: '清·沈孝瞻《子平真诠·论印绶》（徐乐吾评注本公开转录，繁体底本简体转写）',
+      sourceUrl: ZIPING_PART1_URL,
+    },
+    counterCondition: '身强印旺反喜财星抑太过，不得一见财即断破印；若身弱印轻而财重无比劫或官杀通关，才作财破印论。',
+  },
+  偏印格: {
+    textType: 'verbatim',
+    edition: `清·沈孝瞻《子平真诠·论印绶》（徐乐吾评注本公开转录 ${ZIPING_PART1_URL}，繁体底本简体转写）`,
+    provenance: {
+      status: 'verified',
+      edition: '清·沈孝瞻《子平真诠·论印绶》（徐乐吾评注本公开转录，繁体底本简体转写）',
+      sourceUrl: ZIPING_PART1_URL,
+    },
+    counterCondition: '身强印旺反喜财星抑太过，不得一见财即断破印；若以食神泄秀或制杀，遇枭印夺食无财解救则破格。',
+  },
+  食神格: {
+    textType: 'verbatim',
+    edition: `清·沈孝瞻《子平真诠·论食神》（徐乐吾评注本公开转录 ${ZIPING_PART2_URL}，繁体底本简体转写）`,
+    provenance: {
+      status: 'verified',
+      edition: '清·沈孝瞻《子平真诠·论食神》（徐乐吾评注本公开转录，繁体底本简体转写）',
+      sourceUrl: ZIPING_PART2_URL,
+    },
+  },
+  伤官格: {
+    textType: 'verbatim',
+    edition: `清·沈孝瞻《子平真诠·论伤官》（徐乐吾评注本公开转录 ${ZIPING_PART2_URL}，繁体底本简体转写）`,
+    provenance: {
+      status: 'verified',
+      edition: '清·沈孝瞻《子平真诠·论伤官》（徐乐吾评注本公开转录，繁体底本简体转写）',
+      sourceUrl: ZIPING_PART2_URL,
+    },
+  },
+  阳刃格: {
+    textType: 'verbatim',
+    edition: `清·沈孝瞻《子平真诠·论阳刃》（徐乐吾评注本公开转录 ${ZIPING_PART2_URL}，繁体底本简体转写）`,
+    provenance: {
+      status: 'verified',
+      edition: '清·沈孝瞻《子平真诠·论阳刃》（徐乐吾评注本公开转录，繁体底本简体转写）',
+      sourceUrl: ZIPING_PART2_URL,
+    },
+    counterCondition: '沈氏《论阳刃》以阳干有阳刃、阴干多归月劫；阳刃驾杀反喜财印相随、忌食伤制杀太过而无救应。',
+  },
+  建禄月劫格: {
+    textType: 'verbatim',
+    edition: `清·沈孝瞻《子平真诠·论建禄月劫》（徐乐吾评注本公开转录 ${ZIPING_PART2_URL}，繁体底本简体转写）`,
+    provenance: {
+      status: 'verified',
+      edition: '清·沈孝瞻《子平真诠·论建禄月劫》（徐乐吾评注本公开转录，繁体底本简体转写）',
+      sourceUrl: ZIPING_PART2_URL,
+    },
+    counterCondition: '若四柱比劫重重而全无财官食伤可取用，须转核专旺格（曲直、炎上、稼穑、从革、润下）成势与否。',
+  },
+  从财格: {
+    textType: 'verbatim',
+    edition:
+      '清·任铁樵注《滴天髓阐微·假从》（维基文库公开转录本 https://zh.wikisource.org/wiki/滴天髓闡微）',
+    provenance: {
+      status: 'verified',
+      edition: '清·任铁樵注《滴天髓阐微·十四、假从》（维基文库公开转录本）',
+      sourceUrl: DITIANSUI_CHANWEI_URL,
+    },
+    variantNote:
+      '维基文库《滴天髓》另本「假」章作「真从之像有几人」；子平传统派与新派对假从成格门槛宽严不一。',
+  },
+  从儿格: {
+    textType: 'verbatim',
+    edition:
+      '清·任铁樵注《滴天髓阐微·顺局》（维基文库公开转录本 https://zh.wikisource.org/wiki/滴天髓闡微）',
+    provenance: {
+      status: 'verified',
+      edition: '清·任铁樵注《滴天髓阐微·十六、顺局》（维基文库公开转录本）',
+      sourceUrl: DITIANSUI_CHANWEI_URL,
+    },
+    variantNote:
+      '维基文库《滴天髓阐微》归入《顺局》作「构门闾」；维基文库《滴天髓》另本《顺反论》作「一出门来要见儿，见儿成气转相楣，从儿不论身强弱，只要吾儿又遇儿」；部分通行本归入《从象》并作「构樊篱」或「构藩篱」。',
+  },
+  化气格: {
+    textType: 'verbatim',
+    edition:
+      '清·任铁樵注《滴天髓阐微·化象》（维基文库公开转录本 https://zh.wikisource.org/wiki/滴天髓闡微）',
+    provenance: {
+      status: 'verified',
+      edition: '清·任铁樵注《滴天髓阐微·十三、化象》（维基文库公开转录本）',
+      sourceUrl: DITIANSUI_CHANWEI_URL,
+    },
+    variantNote: '《滴天髓》与《子平真诠》《三命通会》对化气真假及假化条件口径存在差异。',
+  },
+  从杀格: {
+    textType: 'paraphrase',
+    edition: '综合《滴天髓·从象》《渊海子平》弃命从杀通论之编者释义（非逐字原典）',
+    provenance: {
+      status: 'editorial',
+      edition: '综合《滴天髓·从象》《渊海子平》弃命从杀通论之编者释义（非逐字原典）',
+      note: '句式为规则概括而非单一古籍直引；原典详见《滴天髓·从象》与《三命通会·论弃命从杀》。',
+    },
+    verificationNote: '句式为规则概括而非单一古籍直引；原典详见《滴天髓·从象》与《三命通会·论弃命从杀》。',
+  },
+  从势格: {
+    textType: 'paraphrase',
+    edition: '后世命理外格通论编者释义（非《子平真诠》逐字原文）',
+    provenance: {
+      status: 'editorial',
+      edition: '后世命理外格通论编者释义（非《子平真诠》逐字原文）',
+      note: '原典逐字出处未校定；沈氏《子平真诠》未单列从势格口诀。',
+    },
+    verificationNote: '原典逐字出处未校定；沈氏《子平真诠》未单列从势格口诀。',
+  },
+  专旺格: {
+    textType: 'paraphrase',
+    edition: '综合《滴天髓·形象/顺局》《三命通会》专旺通论编者释义（非逐字原文）',
+    provenance: {
+      status: 'editorial',
+      edition: '综合《滴天髓·形象/顺局》《三命通会》专旺通论编者释义（非逐字原文）',
+      note: '沈氏《子平真诠》无《论专旺》专篇，本条为专旺五格规则释义，非原典直引。',
+    },
+    verificationNote: '沈氏《子平真诠》无《论专旺》专篇，本条为专旺五格规则释义，非原典直引。',
   },
 };
 
@@ -288,6 +488,26 @@ const PATTERN_ALIAS_MAP: Record<string, string> = {
   稼穑格: '专旺格',
   从革格: '专旺格',
   润下格: '专旺格',
+  甲己化土格: '化气格',
+  乙庚化金格: '化气格',
+  丙辛化水格: '化气格',
+  丁壬化木格: '化气格',
+  戊癸化火格: '化气格',
+  化土格: '化气格',
+  化金格: '化气格',
+  化水格: '化气格',
+  化木格: '化气格',
+  化火格: '化气格',
+};
+
+export type BaziClassicsContext = {
+  climateApplicability?: string;
+  climateMissingInputs?: string[];
+  climateConflicts?: string[];
+  patternStatus?: string;
+  patternReason?: string;
+  schools?: string[];
+  isUnknownTime?: boolean;
 };
 
 export const BAZI_DITIANSUI_TABLE = structuredClone(CANONICAL_BAZI_DITIANSUI_TABLE);
@@ -328,35 +548,71 @@ export function getBaziZipingPatternAdvice(
   return undefined;
 }
 
-function toDitiansuiExcerpt(entry: BaziDitiansuiEntry): ClassicExcerpt {
+function toDitiansuiExcerpt(entry: BaziDitiansuiEntry, context?: BaziClassicsContext): ClassicExcerpt {
   const { book, chapter } = splitSourceBook(entry.sourceBook);
   return {
     book,
     chapter,
     title: `${entry.stem}${entry.wuxing}`,
     quote: entry.verse,
+    textType: 'verbatim',
+    edition: `${DITIANSUI_STEMS_EDITION} ${DITIANSUI_STEMS_URL}`,
+    provenance: {
+      status: 'verified',
+      edition: DITIANSUI_STEMS_EDITION,
+      sourceUrl: DITIANSUI_STEMS_URL,
+    },
+    school: context?.schools?.length ? context.schools.join(' / ') : '十干体象通论',
+    variantNote: entry.stem === '庚' ? '部分《滴天髓阐微》通行本作「刚健为最」。' : undefined,
     explanation: `${entry.nature} ${entry.modernAdvice}`,
     condition: `日主为${entry.stem}`,
+    counterCondition: context?.isUnknownTime
+      ? '出生时辰未定，十干体象仅反映日干本性，不能替代含时柱的全局旺衰与喜忌裁定'
+      : undefined,
   };
 }
 
 function toZipingExcerpt(
   entry: BaziZipingPatternEntry,
   requestedPattern: string,
+  context?: BaziClassicsContext,
 ): ClassicExcerpt {
   const { book, chapter } = splitSourceBook(entry.sourceBook);
   const normalized = requestedPattern.trim();
+  const meta = PATTERN_PROVENANCE_META[entry.pattern];
   const condition =
     normalized && normalized !== entry.pattern
-      ? `格局为${normalized}（归入${entry.pattern}）`
-      : `格局为${entry.pattern}`;
+      ? `格局为${normalized}（归入${entry.pattern}）${context?.patternStatus ? ` · 格局状态：${context.patternStatus}` : ''}`
+      : `格局为${entry.pattern}${context?.patternStatus ? ` · 格局状态：${context.patternStatus}` : ''}`;
+
+  const counterParts: string[] = [];
+  if (meta?.counterCondition) {
+    counterParts.push(meta.counterCondition);
+  }
+  if (context?.patternStatus && /破|未成|待核|存疑|不成立/.test(context.patternStatus)) {
+    counterParts.push(`当前盘面格局核算呈「${context.patternStatus}」${context.patternReason ? `（${context.patternReason}）` : ''}，不得径按成格吉断`);
+  }
+  if (context?.isUnknownTime) {
+    counterParts.push('出生时辰未定，时柱透藏可能改变格神成败或从格真假');
+  }
+
   return {
     book,
     chapter,
     title: entry.pattern,
     quote: entry.verse,
+    textType: meta?.textType ?? 'paraphrase',
+    edition: meta?.edition,
+    provenance: meta?.provenance ?? {
+      status: 'editorial',
+      edition: '子平格局通论编者释义（非逐字原典）',
+    },
+    school: context?.schools?.length ? context.schools.join(' / ') : '子平格局派',
+    variantNote: meta?.variantNote,
     explanation: `${entry.rule} ${entry.modernAdvice} 忌：${entry.taboos.join('、')}。`,
     condition,
+    counterCondition: counterParts.length ? counterParts.join('；') : undefined,
+    verificationNote: meta?.verificationNote,
   };
 }
 
@@ -367,16 +623,23 @@ export function selectBaziClassics(
   dayMaster: string,
   patternName?: string,
   monthBranch?: string,
+  context?: BaziClassicsContext,
 ): ClassicExcerpt[] {
   const excerpts: ClassicExcerpt[] = [];
 
   const stemEntry = getBaziDitiansuiAdvice(dayMaster);
   if (stemEntry) {
-    excerpts.push(toDitiansuiExcerpt(stemEntry));
+    excerpts.push(toDitiansuiExcerpt(stemEntry, context));
   }
 
   if (monthBranch) {
-    const qiongtong = selectQiongtongExcerpt(dayMaster, monthBranch);
+    const qiongtong = selectQiongtongExcerpt(dayMaster, monthBranch, {
+      applicability: context?.climateApplicability,
+      missingInputs: context?.climateMissingInputs,
+      conflicts: context?.climateConflicts,
+      isUnknownTime: context?.isUnknownTime,
+      schoolNote: context?.schools?.length ? context.schools.join(' / ') : undefined,
+    });
     if (qiongtong) {
       excerpts.push(qiongtong);
     }
@@ -385,7 +648,7 @@ export function selectBaziClassics(
   if (patternName) {
     const patternEntry = getBaziZipingPatternAdvice(patternName);
     if (patternEntry) {
-      excerpts.push(toZipingExcerpt(patternEntry, patternName));
+      excerpts.push(toZipingExcerpt(patternEntry, patternName, context));
     }
   }
 

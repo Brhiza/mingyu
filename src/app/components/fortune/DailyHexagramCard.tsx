@@ -1,46 +1,96 @@
 import * as React from 'react';
-import { Check, Copy } from 'lucide-react';
 import { runCalculateInBackground } from '../../../workers/calc-runner';
-import {
-  DAILY_HEXAGRAM_DIRECTION_KEYS,
-  DAILY_HEXAGRAM_DIRECTIONS,
-} from '../../../systems/daily-hexagram-directions';
+import { resolveDailyHexagramGuidance } from '../../../systems/daily-hexagram-guidance';
 import { distillPromptForUser } from '../../../prompt-profile';
 import { applyGlobalRulesToPayload, loadGlobalRules } from '../../../web-settings';
 import { Badge, Button, Card } from '../../../components/ui';
-import { ExternalAiShareButtons } from '../shared/ExternalAiShareButtons';
+import { cn } from '../../../lib/utils';
+import { saveDivinationRecord } from '../../../v2-ui/cases-store';
+import {
+  readTodayDailyHexagram,
+  writeTodayDailyHexagram,
+  type SavedDailyHexagramRecord,
+} from './fortune-storage';
 
-const DAILY_DIRECTION_LABELS: Record<(typeof DAILY_HEXAGRAM_DIRECTION_KEYS)[number], string> = {
-  career: '事业',
-  wealth: '财务',
-  relationship: '感情',
-  social: '人际',
-  health: '健康',
-  study: '学业',
-  travel: '出行',
-  decision: '决策',
-};
+export interface DailyHexagramCardProps {
+  todayStr: string;
+  todayLabel: string;
+  onHexagramChange?: (record: SavedDailyHexagramRecord | null) => void;
+}
 
-export function DailyHexagramCard() {
+function HexagramGlyph({
+  yaoArray,
+  muted = false,
+}: {
+  yaoArray?: readonly number[];
+  muted?: boolean;
+}) {
+  // 自下而上为初爻到上爻，渲染时从上往下排列（上爻在最顶）
+  const lines =
+    yaoArray && yaoArray.length === 6
+      ? [...yaoArray].reverse()
+      : [7, 8, 7, 8, 7, 8];
+
+  return (
+    <div
+      aria-hidden="true"
+      className={cn(
+        'grid w-[58px] gap-[5px] py-0.5',
+        muted && 'opacity-35',
+      )}
+    >
+      {lines.map((val, idx) => {
+        const isYang = val === 7 || val === 9;
+        const isMoving = !muted && (val === 6 || val === 9);
+        const barColor = isMoving
+          ? 'bg-[var(--accent-strong)]'
+          : 'bg-[var(--text-strong)]';
+        return (
+          <div key={idx} className="relative flex h-[5px] items-center">
+            {isYang ? (
+              <span className={cn('h-full w-full rounded-[2px]', barColor)} />
+            ) : (
+              <div className="grid h-full w-full grid-cols-2 gap-[8px]">
+                <span className={cn('h-full rounded-[2px]', barColor)} />
+                <span className={cn('h-full rounded-[2px]', barColor)} />
+              </div>
+            )}
+            {isMoving ? (
+              <span
+                className="absolute -right-2 size-[4.5px] rounded-full bg-[var(--accent-strong)]"
+                title="动爻"
+              />
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function DailyHexagramCard({ todayStr, todayLabel, onHexagramChange }: DailyHexagramCardProps) {
   const [casting, setCasting] = React.useState(false);
   const [castError, setCastError] = React.useState<string | null>(null);
-  const [hexResult, setHexResult] = React.useState<{
-    name: string;
-    changedName?: string;
-    interName?: string;
-    palaceName?: string;
-    promptText: string;
-  } | null>(null);
-  const [copied, setCopied] = React.useState(false);
+  const [hexResult, setHexResult] = React.useState<SavedDailyHexagramRecord | null>(
+    () => readTodayDailyHexagram(todayStr),
+  );
+
+  React.useEffect(() => {
+    const saved = readTodayDailyHexagram(todayStr);
+    setHexResult(saved);
+    setCastError(null);
+    onHexagramChange?.(saved);
+  }, [todayStr, onHexagramChange]);
 
   const handleCast = async () => {
+    if (hexResult || casting) return;
     setCasting(true);
     setCastError(null);
     try {
       const payload = applyGlobalRulesToPayload(
         'liuyao',
         {
-          question: '今日行动指引与吉凶注意事项？',
+          question: '今日心法指引与处世分寸？',
           liuyao: { method: 'coins' },
           prompt: { includeClassics: false },
         },
@@ -56,88 +106,161 @@ export function DailyHexagramCard() {
           changedName?: string;
           interName?: string;
           palace?: { name?: string };
+          yaoArray?: number[];
         };
-        summary?: { title?: string };
         prompt?: { text?: string };
       };
       const rawName = res.data?.originalName ?? '';
-      const matchedName = DAILY_HEXAGRAM_DIRECTIONS[rawName]
-        ? rawName
-        : Object.keys(DAILY_HEXAGRAM_DIRECTIONS).find((k) => rawName.includes(k)) ?? '';
+      const resolved = resolveDailyHexagramGuidance(rawName);
       const cleanPrompt =
         distillPromptForUser(res.prompt?.text ?? '', { includeClassics: false }) ||
         res.prompt?.text ||
         '';
-      setHexResult({
-        name: matchedName || rawName || '今日一卦',
+      const nextRecord: SavedDailyHexagramRecord = {
+        date: todayStr,
+        name: resolved?.name || rawName || '今日一卦',
         changedName: res.data?.changedName,
         interName: res.data?.interName,
         palaceName: res.data?.palace?.name,
+        yaoArray: Array.isArray(res.data?.yaoArray) ? res.data.yaoArray : undefined,
         promptText: cleanPrompt,
+        drawnAt: Date.now(),
+      };
+      writeTodayDailyHexagram(nextRecord);
+      const savedPayload =
+        nextRecord.yaoArray && nextRecord.yaoArray.length === 6
+          ? {
+              ...payload,
+              divinationTime: new Date(nextRecord.drawnAt).toISOString(),
+              liuyao: {
+                ...((payload.liuyao as Record<string, unknown> | undefined) ?? {}),
+                method: 'manual',
+                yaos: [...nextRecord.yaoArray],
+              },
+            }
+          : payload;
+      const hexSummaryTitle =
+        nextRecord.changedName && nextRecord.changedName !== nextRecord.name
+          ? `${nextRecord.name} → ${nextRecord.changedName}`
+          : nextRecord.name;
+      saveDivinationRecord({
+        type: 'divination',
+        method: 'liuyao',
+        methodLabel: '每日一卦',
+        question: `${todayLabel}每日一卦 · ${nextRecord.name}`,
+        summaryTitle: hexSummaryTitle,
+        caseId: null,
+        inputJson: JSON.stringify(savedPayload),
+        result: res,
       });
+      setHexResult(nextRecord);
+      onHexagramChange?.(nextRecord);
     } catch (err) {
-      setCastError(err instanceof Error ? err.message : '起卦失败，请稍后重试。');
+      setCastError(err instanceof Error ? err.message : '抽取失败，请稍后重试。');
     } finally {
       setCasting(false);
     }
   };
 
-  const directions = hexResult ? DAILY_HEXAGRAM_DIRECTIONS[hexResult.name] : undefined;
+  const resolvedOriginal = hexResult ? resolveDailyHexagramGuidance(hexResult.name) : null;
+  const resolvedChanged =
+    hexResult?.changedName && hexResult.changedName !== hexResult.name
+      ? resolveDailyHexagramGuidance(hexResult.changedName)
+      : null;
 
   return (
-    <Card className="grid gap-3 bg-[var(--surface-base)] p-3 sm:p-5">
+    <Card
+      data-testid="daily-hexagram-card"
+      className="grid gap-3 bg-[var(--surface-base)] p-3 sm:px-5 sm:py-4"
+    >
+      {/* 头部：标题 + 今日状态 */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <strong className="text-[14px] font-bold text-[var(--text-strong)]">每日一卦</strong>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button type="button" variant="secondary" size="xs" disabled={casting} onClick={() => void handleCast()}>
-            <span>{casting ? '起卦中…' : hexResult ? '重新起卦' : '今日一卦'}</span>
-          </Button>
-          {hexResult?.promptText ? (
-            <>
-              <Button
-                type="button"
-                variant="secondary"
-                size="xs"
-                onClick={async () => {
-                  await navigator.clipboard.writeText(hexResult.promptText).catch(() => undefined);
-                  setCopied(true);
-                  window.setTimeout(() => setCopied(false), 1800);
-                }}
-              >
-                {copied ? <Check className="h-3 w-3 text-[var(--success-text)]" /> : <Copy className="h-3 w-3" />}
-                <span>{copied ? '已复制' : '复制提示词'}</span>
-              </Button>
-              <ExternalAiShareButtons promptText={hexResult.promptText} size="xs" />
-            </>
+        <div className="flex flex-wrap items-center gap-2">
+          <strong className="text-[14.5px] font-black text-[var(--text-strong)]">每日一卦</strong>
+          <Badge variant="outline">{todayLabel}</Badge>
+          {!hexResult ? (
+            <span className="text-[11px] text-[var(--text-muted)]">今日定心签 · 每日仅一卦</span>
           ) : null}
         </div>
+
+        {hexResult ? (
+          <span className="text-[11px] font-medium text-[var(--text-muted)]">
+            今日已抽 · 明日刷新
+          </span>
+        ) : (
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            disabled={casting}
+            onClick={() => void handleCast()}
+          >
+            <span>{casting ? '起卦中…' : '抽今日一卦'}</span>
+          </Button>
+        )}
       </div>
+
       {castError ? (
         <div className="rounded-lg border border-[color-mix(in_srgb,var(--danger-text)_28%,transparent)] bg-[color-mix(in_srgb,var(--danger-text)_8%,var(--surface-base))] px-3 py-2 text-xs text-[var(--danger-text)]">
           {castError}
         </div>
       ) : null}
-      {hexResult ? (
-        <div className="ws-view-enter grid gap-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <strong className="text-sm text-[var(--accent-deep)]">{hexResult.name}</strong>
-            {hexResult.palaceName ? (
-              <Badge variant="outline">{hexResult.palaceName}宫</Badge>
-            ) : null}
-            {hexResult.changedName && hexResult.changedName !== hexResult.name ? (
-              <Badge variant="outline">变卦：{hexResult.changedName}</Badge>
-            ) : null}
+
+      {/* 未抽签时的轻量仪式预览占位 */}
+      {!hexResult ? (
+        <div className="flex items-center gap-3.5 rounded-xl border border-dashed border-[var(--border-soft)] bg-[var(--surface-soft)] px-3.5 py-2.5">
+          <HexagramGlyph muted />
+          <div className="grid gap-0.5 text-[12px]">
+            <strong className="font-bold text-[var(--text-strong)]">今天心态怎么摆，顺手抽一支定心签</strong>
+            <span className="text-[11px] text-[var(--text-muted)]">
+              运势看外在顺逆，一卦定内在分寸；今天抽完即固定保存，不可重起
+            </span>
           </div>
-          {directions ? (
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {DAILY_HEXAGRAM_DIRECTION_KEYS.map((key) => (
-                <div key={key} className="rounded-lg border border-[var(--border-soft)] bg-[var(--surface-soft)] px-2.5 py-2">
-                  <strong className="block text-[var(--text-strong)]">{DAILY_DIRECTION_LABELS[key]}</strong>
-                  <span className="text-[var(--text-secondary)]">{directions[key]}</span>
-                </div>
-              ))}
+        </div>
+      ) : null}
+
+      {/* 已抽签：左卦画 + 右大白话心法定心卡 */}
+      {hexResult && resolvedOriginal ? (
+        <div className="ws-view-enter grid gap-3">
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3.5 sm:gap-4">
+            <div className="flex flex-col items-center justify-center rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] px-3.5 py-3 sm:px-4">
+              <HexagramGlyph yaoArray={hexResult.yaoArray} />
             </div>
-          ) : null}
+
+            <div className="grid min-w-0 gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <strong className="text-[16px] font-black text-[var(--text-strong)]">
+                  {resolvedOriginal.name}
+                </strong>
+                <Badge variant="accent">{resolvedOriginal.guidance.theme}</Badge>
+              </div>
+
+              <p className="m-0 text-[12px] font-medium text-[var(--text-secondary)]">
+                {resolvedChanged
+                  ? `眼下「${resolvedOriginal.guidance.theme}」 → 后续「${resolvedChanged.guidance.theme}」`
+                  : '基调稳固，今天守住这一条心法即可'}
+              </p>
+
+              <div className="grid gap-1.5 text-[12px] sm:grid-cols-2">
+                <div className="flex items-start gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-3 py-2">
+                  <span className="mt-0.5 inline-flex shrink-0 rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-deep)]">
+                    心态
+                  </span>
+                  <span className="leading-snug text-[var(--text-strong)]">
+                    {resolvedOriginal.guidance.mindset}
+                  </span>
+                </div>
+                <div className="flex items-start gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-3 py-2">
+                  <span className="mt-0.5 inline-flex shrink-0 rounded bg-[var(--surface-soft)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--text-secondary)]">
+                    分寸
+                  </span>
+                  <span className="leading-snug text-[var(--text-strong)]">
+                    {resolvedOriginal.guidance.stance}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       ) : null}
     </Card>

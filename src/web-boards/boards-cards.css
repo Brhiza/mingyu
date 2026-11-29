@@ -1290,4 +1290,110 @@
       grid-template-columns: minmax(0, 1fr);
     }
   }
+
+  /* 三山圣筶可视化盘面 */
+  .sssb-board-slots {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin: 14px 0;
+  }
+
+  .sssb-board-slot {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 12px 8px;
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+    background: color-mix(in srgb, var(--surface-soft) 72%, transparent);
+    text-align: center;
+  }
+
+  .sssb-board-slot.is-sacred {
+    border-color: color-mix(in srgb, #1c7c54 42%, var(--line));
+    background: color-mix(in srgb, #1c7c54 8%, transparent);
+  }
+
+  .sssb-board-slot.is-laugh {
+    border-color: color-mix(in srgb, #b87a14 48%, var(--line));
+    background: color-mix(in srgb, #b87a14 10%, transparent);
+  }
+
+  .sssb-board-slot.is-yin {
+    border-color: color-mix(in srgb, #8e354a 42%, var(--line));
+    background: color-mix(in srgb, #8e354a 8%, transparent);
+  }
+
+  .sssb-board-seat {
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .sssb-board-domain {
+    font-size: 0.72rem;
+    color: var(--ink-muted);
+  }
+
+  .sssb-board-label {
+    font-size: 1.06rem;
+    font-weight: 700;
+    margin-top: 2px;
+  }
+
+  .sssb-board-recast {
+    font-style: normal;
+    font-size: 0.76rem;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    color: var(--accent);
+  }
+
+  .sssb-board-diag {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 11px 14px;
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+    background: color-mix(in srgb, var(--surface-soft) 64%, transparent);
+    margin-bottom: 10px;
+  }
+
+  .sssb-board-diag-row {
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .sssb-board-diag-sub {
+    font-size: 0.83rem;
+    color: var(--ink-soft);
+  }
+
+  .sssb-board-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 2px;
+  }
+
+  .sssb-board-badge {
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 2px 9px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+    color: var(--accent);
+  }
+
+  @media (max-width: 640px) {
+    .sssb-board-slots {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
 }

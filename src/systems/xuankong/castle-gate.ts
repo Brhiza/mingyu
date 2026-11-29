@@ -19,7 +19,8 @@ export function castleGate(yun: number, facingMountain: string) {
     const flyDirection = forwardMountains.includes(referenceMountain) ? '顺飞' as const : '逆飞' as const;
     const arrivalStar = flyStars(yunStar, flyDirection)[gong - 1];
     return { gong, gongName, mountain, role: Math.abs(facingGong - gong) === 5 ? '正城门' as const : '副城门' as const,
-      yunStar, flyDirection, arrivalStar, status: arrivalStar === yun ? '旺星到位' as const : '旺星未到位' as const };
+      yunStar, flyDirection, arrivalStar, status: arrivalStar === yun ? '旺星到位' as const : '旺星未到位' as const,
+      ...(yunStar === 5 ? { note: '城门运星为5，本法借当运中宫元龙定顺逆（另派以城门本宫阴阳逆顺飞布，口径不同）。' } : {}) };
   });
   return { hasWangStarGate: candidates.some((candidate) => candidate.status === '旺星到位'), candidates,
     limitation: '仅按运盘计算旺星是否到位；实际可用性须结合水口、门路与实地形势核对。' };

@@ -189,8 +189,8 @@ export function XiaoliurenStudio({
         <UiSegmentedControl<'time' | 'numbers'>
           value={mode}
           options={[
-            { value: 'time', label: '按时起课' },
-            { value: 'numbers', label: '三数活起' },
+            { value: 'time', label: '时间起课' },
+            { value: 'numbers', label: '报数起课' },
           ]}
           onChange={(next) => {
             stopStepping();
@@ -369,7 +369,7 @@ export function MeihuaStudio({
         <UiSegmentedControl<'time' | 'number' | 'character' | 'sound' | 'direction'>
           value={mode}
           options={[
-            { value: 'time', label: '时间' },
+            { value: 'time', label: '时间起卦' },
             { value: 'number', label: '报数' },
             { value: 'character', label: '测字' },
             { value: 'sound', label: '声音' },
@@ -702,10 +702,10 @@ export function JinkoujueStudio({
         <UiSegmentedControl<'time' | 'random' | 'number' | 'branch'>
           value={mode}
           options={[
-            { value: 'time', label: '时间' },
-            { value: 'random', label: '随机' },
-            { value: 'number', label: '报数' },
+            { value: 'time', label: '时间起课' },
             { value: 'branch', label: '地分' },
+            { value: 'number', label: '报数' },
+            { value: 'random', label: '随机' },
           ]}
           onChange={onChangeMode}
         />

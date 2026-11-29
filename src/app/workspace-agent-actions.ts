@@ -246,6 +246,7 @@ export async function applyLocalAgentRecommendationAction(
     'tarot',
     'lenormand',
     'ssgw',
+    'sanshan-shengbei',
     'zhuge',
     'taiyi',
     'random-divination',

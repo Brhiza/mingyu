@@ -5,6 +5,13 @@ import { methodIds } from '../src/schema';
 import { webExamples } from '../src/web-examples';
 import { distillPromptForUser } from '../src/prompt-profile';
 import { formatAstroChartWarnings } from '../src/systems/prompt-format';
+import { parseQuestionContext } from '../src/systems/question-context';
+import {
+  applyPromptPresetToSettings,
+  DEFAULT_GLOBAL_RULES,
+  detectPromptPreset,
+  PROMPT_PRESETS,
+} from '../src/web-settings';
 
 const PURE_LOOKUP_METHODS = new Set(['calendar', 'zhouyi', 'character-query']);
 
@@ -47,6 +54,11 @@ const RAW_FORBIDDEN_LITERALS = [
   'includeTimeline',
   '（满足，reference）',
   'Combust',
+  'crossSystemBalance',
+  '首选优先取',
+  '1宫主 mercury',
+  '事体主 jupiter',
+  '同属 AIR',
 ];
 
 const RAW_FORBIDDEN_REGEXPS: ReadonlyArray<{ label: string; pattern: RegExp }> = [
@@ -189,4 +201,105 @@ test('核心底层数据模型与算法语义准确性专项核验', async () =>
   assert.match(formattedWarnings[1]!, /地球自转时差（ΔT）存在约 12.5 秒不确定度/);
   assert.equal(formattedWarnings.join('\n').includes('[object Object]'), false);
   assert.equal(formattedWarnings.join('\n').includes('"kind"'), false);
+});
+
+test('跨体系提示词隔离、非古籍体系免责省略与运势评分口径一致性守卫', async () => {
+  const opts = { promptGuidance: { enableContract: true, replyStyle: 'standard' as const, topTaskAnchor: true } };
+  const byMethod = new Map<string, string>();
+  for (const method of ['liuyao', 'qimen', 'astrolabe', 'vedic', 'horary', 'suyao', 'maya', 'human-design', 'runes', 'sanshan-shengbei', 'tarot', 'lenormand', 'fortune'] as const) {
+    const res = (await calculate(method, webExamples[method], opts)) as { prompt: { text: string } };
+    byMethod.set(method, res.prompt.text);
+  }
+
+  // 六爻与奇门不跨界串用术语
+  assert.doesNotMatch(byMethod.get('liuyao')!, /门星神|四课三传/);
+  assert.doesNotMatch(byMethod.get('qimen')!, /世应/);
+
+  // 占星与宿曜不串入中式紫微术语
+  for (const m of ['astrolabe', 'vedic', 'horary', 'suyao']) {
+    assert.doesNotMatch(byMethod.get(m)!, /吊照|流曜/);
+  }
+
+  // 非八字/非命理体系不强加八字生克或流年补全话术
+  for (const m of ['horary', 'maya', 'human-design', 'runes', 'sanshan-shengbei']) {
+    assert.doesNotMatch(byMethod.get(m)!, /生克强弱|未包含流年或推运数据|无流年数据时明说需补/);
+  }
+
+  // 非中国古籍体系不重复注入无古籍原文声明
+  for (const m of ['maya', 'human-design', 'runes', 'tarot', 'lenormand']) {
+    assert.doesNotMatch(byMethod.get(m)!, /本次没有可核验的古籍原文/);
+  }
+
+  // fortune 综合运势遵循引擎既定评分参考，禁止自相矛盾
+  const fortunePrompt = byMethod.get('fortune')!;
+  assert.match(fortunePrompt, /引擎既定参考/);
+  assert.match(fortunePrompt, /禁止自创跨体系术语映射或另行合成新分数/);
+  assert.doesNotMatch(fortunePrompt, /不生成旧版加权评分|自行加权、投票或重算综合分/);
+
+  // 全量 46 术数标准档关闭古籍时不出现多余“本次没有可核验的古籍原文”，契约内不含 ### / ** 符号
+  for (const method of methodIds) {
+    const res = (await calculate(method, webExamples[method], opts)) as { prompt: { text: string } };
+    assert.doesNotMatch(
+      res.prompt.text,
+      /本次没有可核验的古籍原文/,
+      `${method} 默认不含古籍时不应输出空古籍声明`,
+    );
+    const cIdx = res.prompt.text.indexOf('【解读与交付契约】');
+    if (cIdx >= 0) {
+      const contractPart = res.prompt.text.slice(cIdx);
+      assert.doesNotMatch(contractPart, /###|\*\*/, `${method} 交付契约不应含原始 ### 或 ** 符号`);
+    }
+  }
+});
+
+test('问题意图识别升级：加权打分、否定词排除、新生活场景与双主题识别准确', () => {
+  const neg = parseQuestionContext('不问感情，看事业');
+  assert.equal(neg.inferredTopic, 'shiye');
+
+  const loanJump = parseQuestionContext('买房贷款压力大，今年适合跳槽涨薪吗？');
+  assert.ok(loanJump.inferredTopic === 'shiye' || loanJump.inferredTopic === 'caifu');
+  assert.notEqual(loanJump.inferredTopic, 'house');
+
+  const bizTravel = parseQuestionContext('出差谈合作能不能签单？');
+  assert.equal(bizTravel.inferredTopic, 'shiye');
+
+  const buyMove = parseQuestionContext('买房搬家');
+  assert.equal(buyMove.inferredTopic, 'house');
+
+  const fam = parseQuestionContext('备孕和孩子教育怎么安排');
+  assert.equal(fam.inferredTopic, 'family');
+
+  const soc = parseQuestionContext('职场小人是非多怎么应对');
+  assert.equal(soc.inferredTopic, 'social');
+
+  const dec = parseQuestionContext('体制内和外企二选一怎么选');
+  assert.equal(dec.inferredTopic, 'shiye');
+  assert.equal(dec.secondaryTopic, 'decision');
+
+  const pureDec = parseQuestionContext('留在这座城市还是回老家二选一怎么选');
+  assert.equal(pureDec.inferredTopic, 'decision');
+
+  const dual = parseQuestionContext('明年事业和感情一起看看');
+  assert.ok(
+    (dual.inferredTopic === 'ganqing' && dual.secondaryTopic === 'shiye')
+    || (dual.inferredTopic === 'shiye' && dual.secondaryTopic === 'ganqing'),
+  );
+});
+
+test('提示词全局默认与一键预设档位往返一致，默认稳妥无古籍干扰', () => {
+  assert.equal(DEFAULT_GLOBAL_RULES.prompt.preset, 'standard');
+  assert.equal(DEFAULT_GLOBAL_RULES.prompt.defaultTier, 'standard');
+  assert.equal(DEFAULT_GLOBAL_RULES.prompt.includeClassics, false);
+  assert.equal(DEFAULT_GLOBAL_RULES.prompt.enableContract, true);
+  assert.equal(DEFAULT_GLOBAL_RULES.prompt.replyStyle, 'standard');
+  assert.equal(DEFAULT_GLOBAL_RULES.prompt.timingMode, 'auto');
+  assert.equal(DEFAULT_GLOBAL_RULES.prompt.topTaskAnchor, true);
+
+  for (const preset of PROMPT_PRESETS) {
+    const next = applyPromptPresetToSettings(DEFAULT_GLOBAL_RULES.prompt, preset.id);
+    assert.equal(detectPromptPreset(next), preset.id);
+  }
+  const rawPreset = applyPromptPresetToSettings(DEFAULT_GLOBAL_RULES.prompt, 'raw');
+  assert.equal(rawPreset.enableContract, false);
+  assert.equal(rawPreset.includeClassics, false);
 });

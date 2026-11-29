@@ -49,8 +49,17 @@ export function getAlmanacDayGods(monthGanZhi: string, dayGanZhi: string): Alman
     月恩: ['丙', '丁', '庚', '己', '戊', '辛', '壬', '癸', '庚', '乙', '甲', '辛'][monthIndex],
     月空: ['壬', '庚', '丙', '甲'][monthIndex % 4],
   };
+  const cardinalTianDeBranch: Record<number, string> = { 1: '申', 4: '亥', 7: '寅', 10: '巳' };
+  const cardinalTianDeHeBranch: Record<number, string> = { 1: '巳', 4: '寅', 7: '亥', 10: '申' };
   const matches: Record<string, boolean> = Object.fromEntries(
-    Object.entries(rules).map(([name, stem]) => [name, dayStem === stem]),
+    Object.entries(rules).map(([name, stem]) => [
+      name,
+      name === '天德' && monthIndex in cardinalTianDeBranch
+        ? dayBranch === cardinalTianDeBranch[monthIndex]
+        : name === '天德合' && monthIndex in cardinalTianDeHeBranch
+          ? dayBranch === cardinalTianDeHeBranch[monthIndex]
+          : dayStem === stem,
+    ]),
   );
   const seasonIndex = Math.floor(monthIndex / 3);
   const branchRules: Record<string, string> = {
@@ -120,8 +129,8 @@ export function getAlmanacDayGods(monthGanZhi: string, dayGanZhi: string): Alman
   matches.天恩 =
     dayIndex < 5 || (dayIndex >= 15 && dayIndex < 20) || (dayIndex >= 45 && dayIndex < 50);
   const nonGeneralStems = [
-    '丙丁己庚辛',
-    '乙丙丁己庚',
+    '丙丁戊庚辛',
+    '乙丙丁戊庚',
     '甲乙丙丁己',
     '甲乙丙丁戊',
     '甲乙丙戊癸',
@@ -131,7 +140,7 @@ export function getAlmanacDayGods(monthGanZhi: string, dayGanZhi: string): Alman
     '戊庚辛壬癸',
     '己庚辛壬癸',
     '丁己庚辛壬',
-    '丙丁己庚辛',
+    '丙丁戊庚辛',
   ];
   matches.不将 =
     nonGeneralStems[monthIndex].includes(dayStem) &&
@@ -207,6 +216,26 @@ export function getAlmanacSolarDayGods(
   const nextPrincipalTerm = dayTerm.next((24 - dayTerm.getIndex()) % 6 || 6);
   if (nextPrincipalTerm.getJulianDay().getSolarTime().getSolarDay().subtract(solarDay) === 1) {
     gods.push({ name: '四离', luck: '凶' });
+  }
+  const nextSeasonJie = dayTerm.next((3 - dayTerm.getIndex() + 24) % 6 || 6);
+  if (nextSeasonJie.getJulianDay().getSolarTime().getSolarDay().subtract(solarDay) === 1 && !gods.some((god) => god.name === '四绝')) {
+    gods.push({ name: '四绝', luck: '凶' });
+  }
+  const yearCycle = cycleDay.getYear();
+  const yearStemIdx = yearCycle.getHeavenStem().getIndex();
+  const yearBranchIdx = yearCycle.getEarthBranch().getIndex();
+  const dayStemName = day.getHeavenStem().getName();
+  const dayBranchIdx = day.getEarthBranch().getIndex();
+  if (dayBranchIdx === (yearBranchIdx + 6) % 12 && !gods.some((god) => god.name === '岁破')) {
+    gods.push({ name: '岁破', luck: '凶' });
+  }
+  const suiDeStem = ['甲', '庚', '丙', '壬', '戊'][yearStemIdx % 5];
+  const suiDeHeStem = ['己', '乙', '辛', '丁', '癸'][yearStemIdx % 5];
+  if (dayStemName === suiDeStem && !gods.some((god) => god.name === '岁德')) {
+    gods.push({ name: '岁德', luck: '吉' });
+  }
+  if (dayStemName === suiDeHeStem && !gods.some((god) => god.name === '岁德合')) {
+    gods.push({ name: '岁德合', luck: '吉' });
   }
   return gods;
 }

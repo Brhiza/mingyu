@@ -106,12 +106,14 @@ function planetLongitude(body: Body, timestamp: number) {
 }
 
 /** 周期搜索只读取指定星曜的黄经，避免为每次求根重复计算所有星体与逆行状态。 */
-export function sampleLongitudes(timestamp: number, names: readonly string[]) {
+export function sampleLongitudes(timestamp: number, names: readonly string[], options?: { nodeModel?: 'true' | 'mean' }) {
   if (!Number.isFinite(timestamp)) throw new Error('星位计算时刻无效。');
   const wanted = new Set(names), result: Array<{ name: string; longitude: number }> = [];
   for (const [name, body] of planets) if (wanted.has(name)) result.push({ name, longitude: normalizeLongitude(planetLongitude(body, timestamp)) });
   if (wanted.has('罗睺(火余)') || wanted.has('计都(土余)')) {
-    const node = trueNodeLongitude(timestamp);
+    const node = options?.nodeModel === 'mean'
+      ? moshierMeanNodeLongitude(timestampToJulianDay(timestamp))
+      : trueNodeLongitude(timestamp);
     if (wanted.has('罗睺(火余)')) result.push({ name: '罗睺(火余)', longitude: node });
     if (wanted.has('计都(土余)')) result.push({ name: '计都(土余)', longitude: normalizeLongitude(node + 180) });
   }
@@ -143,6 +145,9 @@ export function positionsAt(timestamp: number, options?: { nodeModel?: 'true' | 
 
 /** 计算出生地地平真上升点（Ascendant）视黄经。 */
 export function ascendantLongitude(timestamp: number, latitude: number, longitude: number): number {
+  if (!Number.isFinite(latitude) || Math.abs(latitude) >= 90) {
+    throw new Error('计算地平真上升点（ASC）不支持南北极点（|纬度| >= 90°）。');
+  }
   const time = MakeTime(new Date(timestamp));
   const gst = Astronomy.SiderealTime(time);
   const ramc = normalizeLongitude(gst * 15 + longitude) * (Math.PI / 180);

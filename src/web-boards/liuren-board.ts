@@ -325,13 +325,20 @@ function renderDaLiuren(container: HTMLElement, data: UnknownRecord): boolean {
               const card = el('div', 'wb-computed-item');
               const conds = asArray(gt.matchedConditions).map(asString).filter(Boolean).join('；');
               const quote = asString(gt.sourceQuote);
+              const quoteType = asString(gt.sourceQuoteType) ?? 'verbatim';
               const srcTitle = asString(gt.sourceTitle);
               const gtName = asString(gt.name) ?? '课体';
               const gtTitle = `${gtName}${asString(gt.category) ? ` · ${asString(gt.category)}` : ''}`;
               card.append(el('strong', 'wb-computed-title', gtTitle));
               if (conds) card.append(el('p', 'wb-computed-desc', conds));
-              if (quote || srcTitle) {
-                card.append(el('small', 'wb-computed-quote', `${srcTitle ? `《${srcTitle.replace(/[《》]/g, '')}》：` : ''}${quote ?? ''}`));
+              if (quoteType !== 'pending' && (quote || srcTitle)) {
+                const prefix = srcTitle ? `《${srcTitle.replace(/[《》]/g, '')}》` : '';
+                const body = quote
+                  ? quoteType === 'paraphrase'
+                    ? `规则口径释义（非原典直引）：${quote}`
+                    : `原典：「${quote}」`
+                  : '';
+                card.append(el('small', 'wb-computed-quote', `${prefix}${prefix && body ? ' · ' : ''}${body}`));
               }
               gtList.append(card);
             }

@@ -1,5 +1,6 @@
 import type { participantProfile } from './participants';
 import { getBranchWuxing, getStemWuxing } from '../ganzhi-foundation';
+import { EARTHLY_BRANCHES, HEAVENLY_STEMS, getStemYinYang, isKe } from '../calendar';
 
 type Participant = Awaited<ReturnType<typeof participantProfile>>;
 type Match = { support: string[]; caution: string[]; restriction: string | null };
@@ -38,8 +39,11 @@ export interface BaziElementMatch {
   stemElement: string;
   branchElement: string;
   scoreDelta: number;
+  minPersonDelta: number;
+  hasPrimaryUnfavorable: boolean;
   participants: Array<{
     name: string;
+    scoreDelta: number;
     favorableHits: string[];
     unfavorableHits: string[];
   }>;
@@ -52,37 +56,54 @@ export function evaluateBaziElementMatch(ganzhi: string, participants: readonly 
   if (!withBazi.length || ganzhi.length < 2) return undefined;
   const stemElement = getStemWuxing(ganzhi[0]);
   const branchElement = getBranchWuxing(ganzhi[1]);
-  let scoreDelta = 0;
+  let rawSum = 0;
+  let minPersonDelta = Number.POSITIVE_INFINITY;
+  let hasPrimaryUnfavorable = false;
   const matched = withBazi.map((person) => {
     const ug = person.baziUsefulGod!;
     const favorableHits: string[] = [];
     const unfavorableHits: string[] = [];
+    let personDelta = 0;
     if (ug.favorable.includes(stemElement)) {
       favorableHits.push(`干${ganzhi[0]}(${stemElement})喜用`);
-      scoreDelta += 4;
+      personDelta += 4;
     } else if (ug.primaryUnfavorable.includes(stemElement) || ug.unfavorable.includes(stemElement)) {
-      unfavorableHits.push(`干${ganzhi[0]}(${stemElement})忌神`);
-      scoreDelta -= ug.primaryUnfavorable.includes(stemElement) ? 5 : 3;
+      const isPrimary = ug.primaryUnfavorable.includes(stemElement);
+      if (isPrimary) hasPrimaryUnfavorable = true;
+      unfavorableHits.push(`干${ganzhi[0]}(${stemElement})${isPrimary ? '主忌神' : '忌神'}`);
+      personDelta -= isPrimary ? 5 : 3;
     }
     if (ug.favorable.includes(branchElement)) {
       favorableHits.push(`支${ganzhi[1]}(${branchElement})喜用`);
-      scoreDelta += 5;
+      personDelta += 5;
     } else if (ug.primaryUnfavorable.includes(branchElement) || ug.unfavorable.includes(branchElement)) {
-      unfavorableHits.push(`支${ganzhi[1]}(${branchElement})忌神`);
-      scoreDelta -= ug.primaryUnfavorable.includes(branchElement) ? 6 : 3;
+      const isPrimary = ug.primaryUnfavorable.includes(branchElement);
+      if (isPrimary) hasPrimaryUnfavorable = true;
+      unfavorableHits.push(`支${ganzhi[1]}(${branchElement})${isPrimary ? '主忌神' : '忌神'}`);
+      personDelta -= isPrimary ? 6 : 3;
     }
-    return { name: person.name, favorableHits, unfavorableHits };
+    rawSum += personDelta;
+    if (personDelta < minPersonDelta) minPersonDelta = personDelta;
+    return { name: person.name, scoreDelta: personDelta, favorableHits, unfavorableHits };
   });
+  // 多人场景下防止某一方大吉抵消另一方触犯主忌神：任意一人触及主忌神时限制正向总加分并显式标注
+  const boundedScore = hasPrimaryUnfavorable ? Math.min(rawSum, minPersonDelta) : rawSum;
+  const scoreDelta = Math.max(-12, Math.min(12, boundedScore));
   const summaryParts = matched
     .map((m) => {
       const items = [...m.favorableHits, ...m.unfavorableHits];
       return items.length ? `${m.name}:${items.join('、')}` : '';
     })
     .filter(Boolean);
+  if (hasPrimaryUnfavorable && withBazi.length > 1) {
+    summaryParts.push('存在单方触及主忌神，不因他方喜用而抵消');
+  }
   return {
     stemElement,
     branchElement,
     scoreDelta,
+    minPersonDelta: Number.isFinite(minPersonDelta) ? minPersonDelta : 0,
+    hasPrimaryUnfavorable,
     participants: matched,
     summary: summaryParts.join('；') || '干支五行未触及喜忌',
   };
@@ -92,6 +113,7 @@ export interface DayForRecommendation {
   date: string;
   weekday: string;
   lunarDate: string;
+  ganzhi?: { year?: string; month?: string; day?: string };
   dayOfficer: string;
   twelveStar: string;
   traditionalFacts: { twentyEightStar: { name: string; luck: string } };
@@ -119,27 +141,49 @@ export function buildAlmanacRecommendations(days: readonly DayForRecommendation[
     const majorTabooGods = day.gods.filter((g) => MAJOR_TABOO_GODS.has(g.name)).map((g) => g.name);
     const isHuangdao = HUANGDAO_STARS.has(day.twelveStar);
     const starLuck = day.traditionalFacts.twentyEightStar.luck;
+    const dayGz = day.ganzhi?.day;
+    const dayStem = dayGz && dayGz.length >= 2 ? dayGz[0] : undefined;
+    const dayBranch = dayGz && dayGz.length >= 2 ? dayGz[1] : undefined;
+    const dayBranchIdx = dayBranch ? EARTHLY_BRANCHES.indexOf(dayBranch) : -1;
+    const isHourDayBreak = (hGz: string) =>
+      dayBranchIdx >= 0 && hGz.length >= 2 && EARTHLY_BRANCHES.indexOf(hGz[1]) === (dayBranchIdx + 6) % 12;
+    const isWuBuYuShi = (hGz: string) => {
+      if (!dayStem || hGz.length < 2) return false;
+      const hStem = hGz[0];
+      if (!HEAVENLY_STEMS.includes(hStem) || !HEAVENLY_STEMS.includes(dayStem)) return false;
+      return getStemYinYang(hStem) === getStemYinYang(dayStem) && isKe(getStemWuxing(hStem), getStemWuxing(dayStem));
+    };
     const bestHours = day.hours
       .filter((h) => h.screening.status !== '有明确限制' && h.preference.withinWorkHours)
       .sort((a, b) => {
         const scoreHour = (h: typeof a) =>
-          (h.screening.status === '未见已列限制' ? 10 : 0)
-          + (h.match.support.length ? 6 : 0)
+          (h.screening.status === '未见已列限制' && h.match.support.length ? 10 : h.screening.status === '未见已列限制' ? 2 : 0)
+          + (h.match.support.length ? 6 : -4)
           + (HUANGDAO_STARS.has(h.twelveStar) ? 4 : 0)
+          + (isHourDayBreak(h.ganzhi) ? -12 : 0)
+          + (isWuBuYuShi(h.ganzhi) ? -10 : 0)
           + (h.preference.preferredTime ? 3 : 0)
           + (h.baziMatch?.scoreDelta ?? 0);
         return scoreHour(b) - scoreHour(a);
       })
       .slice(0, 4)
-      .map((h) => ({
-        name: h.name,
-        range: h.range,
-        ganzhi: h.ganzhi,
-        twelveStar: h.twelveStar,
-        huangdao: HUANGDAO_STARS.has(h.twelveStar),
-        status: h.screening.status,
-        ...(h.baziMatch ? { baziMatchSummary: h.baziMatch.summary } : {}),
-      }));
+      .map((h) => {
+        const hourCautions = [
+          ...(isHourDayBreak(h.ganzhi) ? ['日破时'] : []),
+          ...(isWuBuYuShi(h.ganzhi) ? ['五不遇时'] : []),
+          ...(!h.match.support.length ? ['原始时宜未明确列宜'] : []),
+        ];
+        return {
+          name: h.name,
+          range: h.range,
+          ganzhi: h.ganzhi,
+          twelveStar: h.twelveStar,
+          huangdao: HUANGDAO_STARS.has(h.twelveStar),
+          status: h.screening.status,
+          ...(hourCautions.length ? { hourCautions } : {}),
+          ...(h.baziMatch ? { baziMatchSummary: h.baziMatch.summary } : {}),
+        };
+      });
     let rankScore = 0;
     if (day.screening.status === '未见已列限制') rankScore += 40;
     else if (day.screening.status === '需要核对') rankScore += 15;
@@ -154,8 +198,15 @@ export function buildAlmanacRecommendations(days: readonly DayForRecommendation[
     if (starLuck === '吉') rankScore += 4;
     if (day.preference.matchesWeekend) rankScore += 5;
     if (day.baziMatch) rankScore += day.baziMatch.scoreDelta;
+    const hasTopBlessing = keyAuspiciousGods.some((g) => ['天德', '月德', '天赦', '天德合', '月德合'].includes(g));
+    const hasPrimaryBaziClash = Boolean(day.baziMatch?.hasPrimaryUnfavorable);
     const tier: '优选' | '次选' | '慎用' =
-      day.screening.status === '未见已列限制' && majorTabooGods.length === 0 && !CAUTION_OFFICERS.has(day.dayOfficer)
+      day.screening.status === '未见已列限制'
+      && majorTabooGods.length === 0
+      && !CAUTION_OFFICERS.has(day.dayOfficer)
+      && day.dayOfficer !== '危'
+      && !hasPrimaryBaziClash
+      && (isHuangdao || hasTopBlessing)
         ? '优选'
         : day.screening.status !== '有明确限制' && majorTabooGods.length === 0
           ? '次选'

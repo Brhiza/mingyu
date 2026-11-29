@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogHeader,
   DialogTitle,
@@ -124,7 +125,7 @@ export function UtilitiesView({
               currentUtilityMainTab === 'almanac' ? ' is-almanac' : ''
             }`
           : currentUtilityMainTab === 'number-energy'
-            ? 'workspace-divination-page is-narrow'
+            ? 'workspace-divination-page is-narrow mx-auto w-full !max-w-[720px]'
             : 'min-w-0',
       )}
     >
@@ -227,7 +228,7 @@ export function UtilitiesView({
           <Button
             variant="primary"
             size="lg"
-            className="w-full"
+            className="w-full sm:w-auto sm:min-w-[160px] sm:justify-self-end"
             onClick={handleNumberEnergySubmit}
           >
             解析数字
@@ -289,13 +290,13 @@ export function UtilitiesView({
               <DialogHeader>
                 <DialogTitle>天文历法</DialogTitle>
               </DialogHeader>
-              <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+              <DialogBody>
                 {currentAlmanacSubTab === 'calendar' ? (
                   <React.Suspense fallback={<WorkspaceSkeleton variant="calendar" />}>
                     <LazyCalendarPagePanel />
                   </React.Suspense>
                 ) : null}
-              </div>
+              </DialogBody>
             </DialogContent>
           </Dialog>
         </div>

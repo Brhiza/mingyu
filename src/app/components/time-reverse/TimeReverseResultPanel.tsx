@@ -1,7 +1,7 @@
 import * as React from 'react';
-import { Bot, Check, Copy, Send, Square } from 'lucide-react';
+import { Bot, Send, Square } from 'lucide-react';
 import type { AiMessage } from '../../../ai';
-import { Button, Card } from '../../../components/ui';
+import { Button, Card, CopyButton } from '../../../components/ui';
 import { cn } from '../../../lib/utils';
 import { BIRTH_TIME_OPTIONS } from '../../../v2-ui/cases-store';
 import type {
@@ -17,8 +17,6 @@ export interface TimeReverseResultPanelProps {
   webAiEnabled: boolean;
   outputTab: 'ai' | 'prompt';
   onChangeOutputTab: (next: 'ai' | 'prompt') => void;
-  copiedPrompt: boolean;
-  onCopyPrompt: () => void;
   aiConfigured: boolean;
   aiModelName: string;
   isStreaming: boolean;
@@ -26,12 +24,10 @@ export interface TimeReverseResultPanelProps {
   aiStatus: string;
   visibleMessages: AiMessage[];
   streamingContent: string;
-  copiedMsgIdx: number | null;
   followupDraft: string;
   onChangeFollowupDraft: (next: string) => void;
   onStopStreaming: () => void;
   onStartAiFromPrompt: () => void;
-  onCopyAssistant: (idx: number, content: string) => void;
   onSendFollowup: () => void;
   candidatesResult: TimeReverseCandidatesResult | null;
   draftKnown: TimeReverseKnownInfo;
@@ -46,8 +42,6 @@ export function TimeReverseResultPanel({
   outputSectionRef,
   generatedPrompt,
   webAiEnabled,
-  copiedPrompt,
-  onCopyPrompt,
   aiConfigured,
   aiModelName,
   isStreaming,
@@ -55,12 +49,10 @@ export function TimeReverseResultPanel({
   aiStatus,
   visibleMessages,
   streamingContent,
-  copiedMsgIdx,
   followupDraft,
   onChangeFollowupDraft,
   onStopStreaming,
   onStartAiFromPrompt,
-  onCopyAssistant,
   onSendFollowup,
   candidatesResult,
   draftKnown,
@@ -89,14 +81,13 @@ export function TimeReverseResultPanel({
               <span className="text-xs text-[var(--text-muted)]">
                 约 {generatedPrompt.length} 字
               </span>
-              <Button variant="secondary" size="sm" onClick={onCopyPrompt}>
-                {copiedPrompt ? (
-                  <Check className="h-3.5 w-3.5 text-[var(--success-text)]" aria-hidden="true" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                <span>{copiedPrompt ? '已复制' : '复制提示词'}</span>
-              </Button>
+              <CopyButton
+                variant="secondary"
+                size="sm"
+                text={generatedPrompt}
+                label="复制提示词"
+                copiedLabel="已复制"
+              />
               <ExternalAiShareButtons promptText={generatedPrompt} size="sm" />
             </div>
           ) : null}
@@ -165,10 +156,12 @@ export function TimeReverseResultPanel({
                   <article
                     key={idx}
                     className={cn(
-                      'rounded-xl border p-3.5',
                       msg.role === 'user'
-                        ? 'ml-auto max-w-[88%] border-[color-mix(in_srgb,var(--accent-strong)_24%,var(--border-soft))] bg-[var(--state-selected-surface)]'
-                        : 'border-[var(--border-soft)] bg-[var(--surface-elevated-strong)]',
+                        ? 'ml-auto max-w-[88%] rounded-[14px] rounded-br-[4px] border border-[color-mix(in_srgb,var(--accent-strong)_24%,var(--border-soft))] bg-[var(--state-selected-surface)] px-3.5 py-2.5'
+                        : cn(
+                            'px-0.5 py-1',
+                            idx > 0 && 'border-t border-[var(--border-soft)] pt-3',
+                          ),
                     )}
                   >
                     <div className="mb-1.5 flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
@@ -176,13 +169,13 @@ export function TimeReverseResultPanel({
                         {msg.role === 'assistant' ? 'AI 时辰逆推' : '补充回答'}
                       </span>
                       {msg.role === 'assistant' ? (
-                        <button
-                          type="button"
-                          onClick={() => onCopyAssistant(idx, msg.content)}
-                          className="inline-flex items-center gap-1 rounded-md border border-[var(--border-soft)] bg-[var(--surface-base)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-strong)] cursor-pointer"
-                        >
-                          {copiedMsgIdx === idx ? '已复制' : '复制'}
-                        </button>
+                        <CopyButton
+                          variant="inline"
+                          showIcon={false}
+                          text={msg.content}
+                          label="复制"
+                          copiedLabel="已复制"
+                        />
                       ) : null}
                     </div>
                     {msg.role === 'assistant' ? (
@@ -196,14 +189,19 @@ export function TimeReverseResultPanel({
                 ))}
 
                 {streamingContent ? (
-                  <article className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] p-3.5">
+                  <article
+                    className={cn(
+                      'px-0.5 py-1',
+                      visibleMessages.length > 0 && 'border-t border-[var(--border-soft)] pt-3',
+                    )}
+                  >
                     <div className="mb-1.5 flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
                       <span className="font-bold text-[var(--text-strong)]">AI 时辰逆推</span>
                       <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent-strong)]">
                         推演中…
                       </span>
                     </div>
-                    <div className="whitespace-pre-wrap text-[14px] leading-relaxed text-[var(--text-primary)]">
+                    <div className="whitespace-pre-wrap text-[14.5px] leading-[1.75] text-[var(--text-primary)]">
                       {streamingContent}
                     </div>
                   </article>
@@ -211,11 +209,11 @@ export function TimeReverseResultPanel({
               </div>
             ) : null}
 
-            {/* 追问框：方便回答 AI 提出的定盘校验问题 */}
+            {/* 追问框：统一圆角输入卡片，方便回答 AI 提出的定盘校验问题 */}
             {visibleMessages.length > 0 && !isStreaming ? (
-              <div className="grid gap-2 border-t border-[var(--border-soft)] pt-3">
+              <div className="flex flex-col gap-2 rounded-[14px] border border-[var(--border-soft)] bg-[var(--surface-input)] p-3 transition-colors focus-within:border-[var(--accent-strong)]">
                 <textarea
-                  rows={2}
+                  rows={3}
                   value={followupDraft}
                   onChange={(e) => onChangeFollowupDraft(e.target.value)}
                   onKeyDown={(e) => {
@@ -225,7 +223,7 @@ export function TimeReverseResultPanel({
                     }
                   }}
                   placeholder="回答 AI 的验证问题，或继续补充某个年份发生的事（Enter 发送，Shift+Enter 换行）…"
-                  className="workspace-ui-control w-full rounded-xl border border-[var(--border-soft)] bg-[var(--surface-base)] p-3 text-[13.5px] text-[var(--text-primary)]"
+                  className="min-h-[84px] w-full resize-y border-0 bg-transparent p-0 text-[14px] leading-[1.6] text-[var(--text-strong)] outline-none"
                 />
                 <div className="flex justify-end">
                   <Button

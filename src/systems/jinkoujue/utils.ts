@@ -82,6 +82,10 @@ const GUI_SHEN_ATTRIBUTES: Record<
 const NOBLEMAN_BRANCH_BY_STEM_OLD: Record<string, { day: string; night: string }> = {
   ...NOBLEMAN_BRANCH_BY_STEM,
   甲: { day: '未', night: '丑' },
+  乙: { day: '申', night: '子' },
+  丙: { day: '酉', night: '亥' },
+  壬: { day: '卯', night: '巳' },
+  辛: { day: '寅', night: '午' },
 };
 
 export function getJinkouNoblemanBranch(

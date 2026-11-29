@@ -1,7 +1,7 @@
 import * as React from 'react';
-import { BookOpen, Check, Copy, Search, Sparkles } from 'lucide-react';
+import { BookOpen, Search, Sparkles } from 'lucide-react';
 import { runCalculateInBackground } from '../../workers/calc-runner';
-import { Button, Card, Input, SegmentedTabs, Select } from '../../components/ui';
+import { Button, Card, CopyButton, Input, SegmentedTabs, Select } from '../../components/ui';
 
 type ZhouyiMode = 'hexagram' | 'search' | 'wings';
 
@@ -34,7 +34,6 @@ export function ZhouyiLookupPanel({ onOpenInResult }: ZhouyiLookupPanelProps) {
     prompt?: { text?: string };
     data?: { result?: Record<string, unknown> };
   } | null>(null);
-  const [copied, setCopied] = React.useState(false);
 
   const runQuery = React.useCallback(async () => {
     setLoading(true);
@@ -197,20 +196,13 @@ export function ZhouyiLookupPanel({ onOpenInResult }: ZhouyiLookupPanelProps) {
             <span>{loading ? '查询中…' : '查询经文'}</span>
           </Button>
           {promptText ? (
-            <Button
+            <CopyButton
               variant="secondary"
               size="md"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(promptText);
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 1800);
-                } catch {}
-              }}
-            >
-              {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-              <span>{copied ? '已复制' : '复制提示词'}</span>
-            </Button>
+              text={promptText}
+              label="复制提示词"
+              copiedLabel="已复制"
+            />
           ) : null}
           {result && onOpenInResult ? (
             <Button

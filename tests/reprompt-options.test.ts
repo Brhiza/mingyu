@@ -14,13 +14,15 @@ const birth = { year: 1990, month: 5, day: 15, hour: 14, minute: 30, latitude: 3
 const methodOptions: Partial<Record<Method, Record<string, unknown>>> = {
   'number-energy': { topicId: 'general' }, 'chinese-name': { topicId: 'general' }, 'chinese-naming': { topicId: 'general' },
   tarot: { topicId: 'timing' }, lenormand: { topicId: 'timing' }, xiaoliuren: { topicId: 'timing' }, ssgw: { topicId: 'timing' },
-  zhuge: { topicId: 'timing' }, 'wuyun-liuqi': { topicId: 'timing' },
+  'sanshan-shengbei': { topicId: 'timing' },
+  zhuge: { topicId: 'timing' }, runes: { schools: ['aettir'] }, horary: { schools: ['modern-horary'], includeClassics: true }, 'wuyun-liuqi': { topicId: 'timing' },
   'huangji-jingshi': { topicId: 'timing' }, jinkoujue: { topicId: 'timing' }, liuren: { topicId: 'timing' }, meihua: { topicId: 'timing' },
   liuyao: { topicId: 'timing' }, taiyi: { topicId: 'timing' }, qimen: { topicId: 'timing' }, 'qimen-lifetime': { schools: ['gongwei'] },
   'bazi': { topic: 'talent' }, 'bazi-synastry': { schools: ['ziping'] }, almanac: { dates: ['2026-06-15'] },
   qizheng: { topicId: 'timing' }, 'qizheng-range': { topicId: 'timing' }, 'ziwei': { topic: 'chat' },
   'ziwei-synastry': { schools: ['sanhe'] }, 'bazi-ziwei': { topic: 'timing' },
   'astrolabe': { topic: 'chat' }, 'astrolabe-synastry': { schools: ['modern'] }, 'astrolabe-range': { topic: 'chat' },
+  vedic: { schools: ['parashari'] }, suyao: { schools: ['lunar'] }, 'human-design': { schools: ['rave'] }, maya: { schools: ['oracle'] },
   bazhai: { schools: ['bazhaimingjing'] }, xuankong: { schools: ['shenshi'] }, residential: { schools: ['hecan'] },
   minglu: { topic: 'career' }, fortune: { topic: 'career' },
 };

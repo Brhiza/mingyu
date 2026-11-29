@@ -1,9 +1,11 @@
 import type * as React from 'react';
 import type { Method } from '../method-meta';
 import {
+  ensureDivinationHistoryReady,
   getPersonalCaseById,
+  hasRenderableDivinationResult,
   loadCompatibilityRecords,
-  loadDivinationRecords,
+  loadDivinationRecordResult,
   setActiveCaseId,
   type PersonalCase,
 } from '../v2-ui/cases-store';
@@ -108,7 +110,8 @@ export async function restoreResultFromLocationAction(
         return;
       }
     } else {
-      const divRec = loadDivinationRecords().find((r) => r.id === refRecordId);
+      const allDivRecords = await ensureDivinationHistoryReady();
+      const divRec = allDivRecords.find((r) => r.id === refRecordId);
       if (divRec) {
         let payload: Record<string, unknown> = {};
         try {
@@ -119,6 +122,9 @@ export async function restoreResultFromLocationAction(
           isPersonalChartMethod(method) && parsed.domainHint === 'personal-chart'
             ? 'personal'
             : 'divination';
+        const resolvedResult = hasRenderableDivinationResult(divRec.result)
+          ? divRec.result
+          : await loadDivinationRecordResult(divRec.id);
         deps.activeResultMetaRef.current = {
           mode,
           recordId: divRec.id,
@@ -130,11 +136,15 @@ export async function restoreResultFromLocationAction(
           activeMethod: method,
           question: divRec.question,
           initialPayload: payload,
-          initialResult: divRec.result as {
-            summary?: unknown;
-            prompt?: { text: string };
-            data?: unknown;
-          },
+          ...(hasRenderableDivinationResult(resolvedResult)
+            ? {
+                initialResult: resolvedResult as {
+                  summary?: unknown;
+                  prompt?: { text: string };
+                  data?: unknown;
+                },
+              }
+            : {}),
         });
         return;
       }

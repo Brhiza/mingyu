@@ -1,5 +1,5 @@
 import catalog from './prompt-catalog.json';
-import { almanacInput, astrolabeIndependentInput, bazhaiInput, baziZiweiIndependentInput, fortuneInput, liurenInput, liuyaoInput, mingluInput, qimenLifetimeInput, qizhengInput, residentialInput, xuankongInput, ziweiIndependentInput, type Method } from './schema';
+import { almanacInput, astrolabeIndependentInput, bazhaiInput, baziZiweiIndependentInput, fortuneInput, horaryInput, humanDesignInput, liurenInput, liuyaoInput, mayaInput, mingluInput, qimenLifetimeInput, qizhengInput, residentialInput, runesInput, suyaoInput, vedicInput, xuankongInput, ziweiIndependentInput, type Method } from './schema';
 import { baziTopicIds, baziTopics, baziSchoolIds, baziSchools } from './systems/bazi/prompt-options';
 import qizhengTopics from './systems/qizheng/prompt-topics.json';
 
@@ -8,6 +8,12 @@ const bazhaiPrompt = bazhaiInput.shape.prompt.unwrap().shape;
 const xuankongPrompt = xuankongInput.shape.prompt.unwrap().shape;
 const residentialPrompt = residentialInput.shape.prompt.unwrap().shape;
 const astrolabePrompt = astrolabeIndependentInput.shape.prompt.unwrap().shape;
+const vedicPrompt = vedicInput.shape.prompt.unwrap().shape;
+const suyaoPrompt = suyaoInput.shape.prompt.unwrap().shape;
+const humanDesignPrompt = humanDesignInput.shape.prompt.unwrap().shape;
+const mayaPrompt = mayaInput.shape.prompt.unwrap().shape;
+const runesPrompt = runesInput.shape.prompt.unwrap().shape;
+const horaryPrompt = horaryInput.shape.prompt.unwrap().shape;
 const qizhengPrompt = qizhengInput.shape.prompt.unwrap().shape;
 const baziZiweiPrompt = baziZiweiIndependentInput.shape.prompt.unwrap().shape;
 const lifetimePrompt = qimenLifetimeInput.shape.prompt.unwrap().shape;
@@ -35,8 +41,14 @@ const promptCatalog = {
   'ziwei-synastry': { relationships: ['marriage', 'career', 'friendship', 'children', 'parents', 'siblings'], schools: ['sanhe', 'feixing', 'sihua', 'zhongzhou'], detailModes: ['compact', 'full'], note: '本命同支叠宫与生年四化跨盘定位；可比较全部出生时段候选，变化事实按 comparisonPage 分页。' },
   'ziwei': { topicIds: ziweiIndependentInput.shape.prompt.unwrap().shape.topic.unwrap().options, schools: ['sanhe', 'feixing', 'sihua', 'zhongzhou'], scopes: ['origin', 'full', 'decadal', 'yearly', 'monthly', 'daily', 'hourly', 'age'], note: '支持精确出生、民用时辰或未知时辰；选择运限须提供不早于全部候选的 referenceTime，可用 candidateIndex 聚焦候选。' },
   'astrolabe-range': { topicIds: astrolabePrompt.topic.unwrap().options, schools: astrolabePrompt.schools.unwrap().element.options, eventDetail: astrolabePrompt.eventDetail.unwrap().options, note: '出生时间逐秒分页；本命每页最多 20 秒，推运最多 2 秒，周期事件每页 1 秒且周期页为 1 日；出生与周期游标分别续取。' },
-  'astrolabe': { topicIds: astrolabePrompt.topic.unwrap().options, schools: astrolabePrompt.schools.unwrap().element.options, eventDetail: astrolabePrompt.eventDetail.unwrap().options, techniques: ['transit', 'solar-return', 'secondary', 'solar-arc'], periodEventKinds: ['transit_aspect', 'sky_aspect', 'station', 'sign_ingress', 'house_ingress', 'moon_phase', 'eclipse'], note: '本命及指定时点推运；可指定太阳返照地点，可选四颗小行星和最多 7 日一页的周期扫描；出生范围使用 astrolabe-range。' },
-  'astrolabe-synastry': { schools: ['modern', 'traditional', 'hellenistic', 'timing'], note: '双人本命盘、五种跨盘相位、双向落宫和传统接纳互溶；不含动态运限。' },
+  'astrolabe': { topicIds: astrolabePrompt.topic.unwrap().options, schools: astrolabePrompt.schools.unwrap().element.options, eventDetail: astrolabePrompt.eventDetail.unwrap().options, techniques: ['transit', 'solar-return', 'secondary', 'solar-arc', 'profection', 'zodiacal-releasing', 'astrocartography'], periodEventKinds: ['transit_aspect', 'sky_aspect', 'station', 'sign_ingress', 'house_ingress', 'moon_phase', 'eclipse'], note: '本命及指定时点推运（含行运、返照、次限、太阳弧、年月小限、黄道释放、星图地理摘要）；可指定太阳返照地点，可选四颗小行星和最多 7 日一页的周期扫描；出生范围使用 astrolabe-range。' },
+  'astrolabe-synastry': { schools: ['modern', 'traditional', 'hellenistic', 'timing'], note: '双人本命盘、五种跨盘相位、双向落宫、传统接纳互溶、组合中点盘、Davison 时空盘与双人马克思盘；不含动态运限。' },
+  vedic: { topicIds: vedicPrompt.topic.unwrap().options, schools: vedicPrompt.schools.unwrap().element.options, ayanamsas: ['lahiri', 'raman', 'krishnamurti', 'fagan_bradley', 'yukteshwar'], includeClassics: true, note: '印度占星（Jyotish）：恒星黄道整宫制 D1/D9/D10、27 星宿与四足、120 年 Vimshottari 大运及 Yogini/Ashtottari 辅运、古典格局与 Graha Drishti 相位。' },
+  suyao: { schools: suyaoPrompt.schools.unwrap().element.options, includeClassics: true, note: '《宿曜经》二十七宿：支持单人农历查表宿与天文恒星真宿双口径对照、七曜与二十八宿值日、以及双人三九秘法（安坏/荣亲/危成/友衰/业胎）。' },
+  'human-design': { schools: humanDesignPrompt.schools.unwrap().element.options, note: '人类图（Human Design）：热带黄道与太阳 -88° 设计回溯，输出 9 大中心、36 通道、类型策略、内在权威、人生角色、192 轮回交叉与 PHS 变量。' },
+  maya: { schools: mayaPrompt.schools.unwrap().element.options, note: '玛雅历（Dreamspell 13月亮卓尔金历）：按公历生日（含 2/29 0.0 Hunab Ku 不递增规则）计算主印记 Kin、太阳图腾、银河音调、波符、五方神谕与双人合盘 Kin。' },
+  runes: { schools: runesPrompt.schools.unwrap().element.options, note: '古弗萨克卢恩符文（Elder Futhark 24符）：支持单符/三符/五符/九符与手工录入，严格执行 9 枚对称不可逆符文约束与防篡改追问。' },
+  horary: { schools: horaryPrompt.schools.unwrap().element.options, houseSystems: ['regiomontanus', 'alcabitius', 'whole_sign'], includeClassics: true, note: '古典卜卦占星（William Lilly 体系）：以 Regiomontanus 宫位与古典七星计算审盘警示、合根性、月亮空亡、尊贵接纳、入出相与光线传递/收集。' },
   'qimen-lifetime': { topics: ['career', 'wealth', 'marriage', 'health', 'academic', 'relocation', 'family', 'children', 'partnership'], schools: lifetimePrompt.schools.unwrap().element.options, scopes: lifetimePrompt.scope.unwrap().options, detailModes: lifetimePrompt.detailMode.unwrap().options, stageModels: ['pillarFourLimits', 'palaceWalk', 'fushiAlternating', 'decadalGanzhi'], note: '支持精确出生或范围候选秒、本命盘、四种分运模型及可选流年动态扫描。' },
   minglu: { topics: mingluPrompt.topic.unwrap().options, detailModes: mingluPrompt.detailMode.unwrap().options, note: '综合命录聚合：复用八字、紫微、西洋星盘与八宅命卦，生成分节 Markdown 与提示词。' },
   fortune: { topics: fortunePrompt.topic.unwrap().options, detailModes: fortunePrompt.detailMode.unwrap().options, scopes: ['daily', 'monthly', 'yearly'], includeClassics: true, note: '日运、月运、年运推演：不选案例时按流时历法与五运六气输出通用运势；传入 birth/gender/location 时结合个人八字喜忌、紫微流运与星盘行运输出定制化趋势概览与报告提示词。' },

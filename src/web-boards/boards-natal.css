@@ -69,10 +69,12 @@
   }
 
   .bazi-pillars-table.has-fortune-cols {
-    min-width: calc(46px + var(--bazi-col-count, 7) * 66px);
+    grid-template-columns: minmax(42px, 50px) repeat(var(--bazi-col-count, 7), minmax(76px, 1fr));
+    min-width: calc(48px + var(--bazi-col-count, 7) * 78px);
   }
 
   .bazi-pillars-cell {
+    box-sizing: border-box;
     min-height: 38px;
     padding: 7px 6px;
     display: flex;
@@ -83,6 +85,7 @@
     color: var(--text-primary);
     font-size: 0.82rem;
     min-width: 0;
+    overflow: hidden;
   }
 
   .bazi-pillars-cell.is-head,
@@ -211,16 +214,18 @@
 
   .bazi-hidden-item {
     display: grid;
-    grid-template-columns: 1.25em 2.55em;
+    grid-template-columns: auto auto;
     align-items: center;
+    justify-content: center;
     justify-items: center;
-    column-gap: 2px;
+    column-gap: 3px;
+    max-width: 100%;
     line-height: 1.2;
     white-space: nowrap;
   }
 
   .bazi-hidden-stem-list.has-revealed .bazi-hidden-item {
-    grid-template-columns: 1.25em 2.55em 15px;
+    grid-template-columns: auto auto 14px;
   }
 
   .bazi-hidden-stem {
@@ -241,8 +246,8 @@
   .bazi-stem-revealed {
     display: inline-grid;
     place-items: center;
-    width: 15px;
-    height: 15px;
+    width: 14px;
+    height: 14px;
     margin-left: 0;
     border-radius: 4px;
     background: color-mix(in srgb, var(--accent-strong) 13%, transparent);
@@ -928,12 +933,19 @@
     display: grid;
     grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
     gap: 18px;
-    align-items: center;
+    align-items: start;
   }
 
   .astrolabe-svg-wrap {
     display: flex;
     justify-content: center;
+  }
+
+  @media (min-width: 760px) {
+    .astrolabe-svg-wrap {
+      position: sticky;
+      top: 80px;
+    }
   }
 
   .astrolabe-svg {
@@ -2170,8 +2182,8 @@
     }
 
     .bazi-pillars-table.has-fortune-cols {
-      grid-template-columns: 36px repeat(var(--bazi-col-count, 4), minmax(50px, 1fr));
-      min-width: calc(36px + var(--bazi-col-count, 7) * 52px);
+      grid-template-columns: 36px repeat(var(--bazi-col-count, 7), minmax(66px, 1fr));
+      min-width: calc(36px + var(--bazi-col-count, 7) * 68px);
     }
 
     .bazi-pillars-table.has-fortune-cols .bazi-pillars-cell.is-label {
@@ -2198,8 +2210,8 @@
     }
 
     .bazi-pillars-table.has-fortune-cols {
-      grid-template-columns: 40px repeat(var(--bazi-col-count, 4), minmax(64px, 1fr));
-      min-width: calc(40px + var(--bazi-col-count, 7) * 64px);
+      grid-template-columns: 40px repeat(var(--bazi-col-count, 7), minmax(68px, 1fr));
+      min-width: calc(40px + var(--bazi-col-count, 7) * 70px);
     }
 
     .bazi-pillars-table.has-fortune-cols .bazi-pillars-cell.is-label {
@@ -2444,13 +2456,14 @@
     }
 
     .bazi-hidden-item {
-      grid-template-columns: 1.2em 2.45em;
-      column-gap: 1px;
+      grid-template-columns: auto auto;
+      justify-content: center;
+      column-gap: 2px;
       white-space: nowrap;
     }
 
     .bazi-hidden-stem-list.has-revealed .bazi-hidden-item {
-      grid-template-columns: 1.2em 2.45em 13px;
+      grid-template-columns: auto auto 12px;
     }
 
     .bazi-hidden-stem {
@@ -2483,8 +2496,8 @@
     }
 
     .bazi-pillars-table.has-fortune-cols {
-      grid-template-columns: 36px repeat(var(--bazi-col-count, 4), minmax(58px, 1fr));
-      min-width: 446px;
+      grid-template-columns: 36px repeat(var(--bazi-col-count, 7), minmax(64px, 1fr));
+      min-width: calc(36px + var(--bazi-col-count, 7) * 66px);
     }
 
     .bazi-pillars-cell {
@@ -2503,13 +2516,14 @@
     }
 
     .bazi-hidden-item {
-      grid-template-columns: 1.15em 2.4em;
+      grid-template-columns: auto auto;
+      justify-content: center;
       column-gap: 1px;
       white-space: nowrap;
     }
 
     .bazi-hidden-stem-list.has-revealed .bazi-hidden-item {
-      grid-template-columns: 1.15em 2.4em 12px;
+      grid-template-columns: auto auto 11px;
     }
 
     .bazi-hidden-stem {

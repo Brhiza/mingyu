@@ -1,9 +1,26 @@
 import { ENABLE_CUSTOM_EDITION } from './brand-config';
 import { setDefaultPromptGuidanceProvider, type PromptReplyStyle } from './prompt-guidance';
+import {
+  setDefaultFortuneTimingModeProvider,
+  type FortuneTimingMode,
+} from './router-model/fortune-scope';
 import { NON_CLASSICS_METHODS } from './method-registry';
 import type { Method } from './schema';
 
 const STORAGE_KEY = 'mingyu:global-rules:v1';
+
+export type PromptDefaultTier = 'brief' | 'standard' | 'deep';
+export type PromptPresetId = 'standard' | 'brief' | 'classics' | 'raw' | 'custom';
+
+export interface PromptPresetDefinition {
+  id: Exclude<PromptPresetId, 'custom'>;
+  label: string;
+  desc: string;
+  patch: Pick<
+    GlobalRulesSettings['prompt'],
+    'preset' | 'defaultTier' | 'includeClassics' | 'enableContract' | 'replyStyle' | 'timingMode' | 'topTaskAnchor'
+  >;
+}
 
 export type TarotDeckId =
   | 'skin'
@@ -96,9 +113,12 @@ export interface GlobalRulesSettings {
       | 'vehlow';
   };
   prompt: {
+    preset: PromptPresetId;
+    defaultTier: PromptDefaultTier;
     includeClassics: boolean;
     enableContract: boolean;
     replyStyle: PromptReplyStyle;
+    timingMode: FortuneTimingMode;
     topTaskAnchor: boolean;
     customFramework: string;
   };
@@ -184,9 +204,12 @@ export const DEFAULT_GLOBAL_RULES: GlobalRulesSettings = {
     houseSystem: 'placidus',
   },
   prompt: {
-    includeClassics: true,
+    preset: 'standard',
+    defaultTier: 'standard',
+    includeClassics: false,
     enableContract: true,
     replyStyle: 'standard',
+    timingMode: 'auto',
     topTaskAnchor: true,
     customFramework: '',
   },
@@ -200,7 +223,7 @@ export const DEFAULT_GLOBAL_RULES: GlobalRulesSettings = {
   },
   casting: {
     preferManualMode: 'manual',
-    liuyaoDefaultMethod: 'coins',
+    liuyaoDefaultMethod: 'time',
     meihuaDefaultMethod: 'time',
     jinkoujueDefaultMethod: 'time',
     tarotDefaultDrawMode: 'random',
@@ -538,43 +561,95 @@ export const GLOBAL_RULE_SECTIONS: GlobalRuleSectionDescriptor[] = [
       },
     ],
   },
+];
+
+export const PROMPT_PRESETS: ReadonlyArray<PromptPresetDefinition> = [
   {
-    title: '通用提示词与 AI 解读规则框架',
-    desc: '这些规则会直接融入排盘后生成的预设提示词中，无论是一键复制给在线 AI 还是站内直连均实时生效。',
-    fields: [
-      {
-        kind: 'checkbox', id: 'gs-prompt-includeClassics', group: 'prompt', key: 'includeClassics', label: '默认附带古籍经典原文片段（适合深度研读，提示词会更长）',
-      },
-      {
-        kind: 'checkbox', id: 'gs-prompt-enableContract', group: 'prompt', key: 'enableContract', label: '启用内置《解读与交付契约》（防 AI 重算盘面、防推脱打太极、要求有据直断）',
-      },
-      {
-        kind: 'checkbox', id: 'gs-prompt-topTaskAnchor', group: 'prompt', key: 'topTaskAnchor', label: '长提示词顶部加任务锚点（防止中小模型读盘跑神或中途重算）',
-      },
-      {
-        kind: 'select',
-        id: 'gs-prompt-replyStyle',
-        group: 'prompt',
-        key: 'replyStyle',
-        label: '默认 AI 回复结构风格',
-        options: [
-          { value: 'standard', label: '标准四段式（结论 → 依据 → 机会阻力 → 建议，默认）' },
-          { value: 'concise', label: '精简直白（大白话直给结论与 2–3 条核心依据）' },
-          { value: 'deep', label: '专业详尽（分层拆解格局、古籍原文与反证条件）' },
-        ],
-      },
-      {
-        kind: 'textarea',
-        id: 'gs-prompt-customFramework',
-        group: 'prompt',
-        key: 'customFramework',
-        label: '自定义通用规则框架（留空不追加；会附在所有预设提示词末尾）',
-        placeholder: '例如：请全程用通俗大白话解释专业术语；每条判断都给出一条具体可落地的现实建议；语气平和客观，不要制造焦虑。',
-        rows: 4,
-      },
-    ],
+    id: 'standard',
+    label: '标准平衡（默认）',
+    desc: '完整盘面 + 智能岁运 + 通俗分节结论，无古籍/废话干扰',
+    patch: {
+      preset: 'standard',
+      defaultTier: 'standard',
+      includeClassics: false,
+      enableContract: true,
+      replyStyle: 'standard',
+      timingMode: 'auto',
+      topTaskAnchor: true,
+    },
+  },
+  {
+    id: 'brief',
+    label: '精简速读',
+    desc: '核心骨架与关键要点，省约一半字数、快问快答更省额',
+    patch: {
+      preset: 'brief',
+      defaultTier: 'brief',
+      includeClassics: false,
+      enableContract: true,
+      replyStyle: 'concise',
+      timingMode: 'auto',
+      topTaskAnchor: false,
+    },
+  },
+  {
+    id: 'classics',
+    label: '典籍深研',
+    desc: '附带核验古籍原文与分层深挖，适合研读命理推演脉络',
+    patch: {
+      preset: 'classics',
+      defaultTier: 'deep',
+      includeClassics: true,
+      enableContract: true,
+      replyStyle: 'deep',
+      timingMode: 'auto',
+      topTaskAnchor: true,
+    },
+  },
+  {
+    id: 'raw',
+    label: '纯盘面数据',
+    desc: '只输出干净排盘事实与岁运，不附解读要求，方便自写提示词',
+    patch: {
+      preset: 'raw',
+      defaultTier: 'standard',
+      includeClassics: false,
+      enableContract: false,
+      replyStyle: 'standard',
+      timingMode: 'auto',
+      topTaskAnchor: false,
+    },
   },
 ];
+
+export function detectPromptPreset(prompt: GlobalRulesSettings['prompt']): PromptPresetId {
+  if (prompt.customFramework.trim()) return 'custom';
+  for (const item of PROMPT_PRESETS) {
+    const p = item.patch;
+    if (
+      prompt.defaultTier === p.defaultTier
+      && prompt.includeClassics === p.includeClassics
+      && prompt.enableContract === p.enableContract
+      && prompt.replyStyle === p.replyStyle
+      && prompt.timingMode === p.timingMode
+      && prompt.topTaskAnchor === p.topTaskAnchor
+    ) {
+      return item.id;
+    }
+  }
+  return 'custom';
+}
+
+export function applyPromptPresetToSettings(
+  current: GlobalRulesSettings['prompt'],
+  presetId: Exclude<PromptPresetId, 'custom'>,
+): GlobalRulesSettings['prompt'] {
+  const found = PROMPT_PRESETS.find((item) => item.id === presetId) ?? PROMPT_PRESETS[0]!;
+  return {
+    ...current,
+    ...found.patch,
+  };
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -615,7 +690,24 @@ export function loadGlobalRules(): GlobalRulesSettings {
       liuyao: mergeGroup(DEFAULT_GLOBAL_RULES.liuyao, parsed.liuyao),
       xiaoliuren: mergeGroup(DEFAULT_GLOBAL_RULES.xiaoliuren, parsed.xiaoliuren),
       astro: mergeGroup(DEFAULT_GLOBAL_RULES.astro, parsed.astro),
-      prompt: mergeGroup(DEFAULT_GLOBAL_RULES.prompt, parsed.prompt),
+      prompt: (() => {
+        const merged = mergeGroup(DEFAULT_GLOBAL_RULES.prompt, parsed.prompt);
+        const rawPrompt = isPlainObject(parsed.prompt) ? parsed.prompt : {};
+        if (!['brief', 'standard', 'deep'].includes(merged.defaultTier)) {
+          merged.defaultTier = merged.includeClassics ? 'deep' : 'standard';
+        }
+        if (rawPrompt.defaultTier === undefined && merged.includeClassics) {
+          merged.defaultTier = 'deep';
+        }
+        if (!['auto', 'natal', 'years', 'months', 'days'].includes(merged.timingMode)) {
+          merged.timingMode = 'auto';
+        }
+        if (!['standard', 'concise', 'deep'].includes(merged.replyStyle)) {
+          merged.replyStyle = 'standard';
+        }
+        merged.preset = detectPromptPreset(merged);
+        return merged;
+      })(),
       time: mergeGroup(DEFAULT_GLOBAL_RULES.time, parsed.time),
       casting: (() => {
         const merged = mergeGroup(DEFAULT_GLOBAL_RULES.casting, parsed.casting);
@@ -841,4 +933,5 @@ export function applyGlobalRulesToPayload(method: Method, payload: unknown, supp
 
 if (typeof window !== 'undefined') {
   setDefaultPromptGuidanceProvider(() => loadGlobalRules().prompt);
+  setDefaultFortuneTimingModeProvider(() => loadGlobalRules().prompt.timingMode);
 }

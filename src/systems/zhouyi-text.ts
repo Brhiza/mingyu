@@ -164,6 +164,9 @@ function extractShuoguaTrigramQuote(trigram: string): string | null {
   return parts.length ? parts.join(' ') : null;
 }
 
+const ZHOUYI_WINGS_URL = 'https://zh.wikisource.org/wiki/%E5%91%A8%E6%98%93';
+const ZHOUYI_WINGS_EDITION = `${source.edition}（${ZHOUYI_WINGS_URL}）`;
+
 /** 按本卦/体用八卦提取《说卦传》八卦类象与《文言》《系辞》经典片段。 */
 export function selectZhouyiWingClassics({
   trigrams,
@@ -195,7 +198,15 @@ export function selectZhouyiWingClassics({
         chapter: '八卦德性与万物类象',
         title: `${trigram}卦类象`,
         quote,
+        textType: 'verbatim',
+        edition: ZHOUYI_WINGS_EDITION,
         condition: trigram,
+        variantNote: '采用简体通行本《说卦传》，未逐字校勘帛书及汉唐古注异文。',
+        provenance: {
+          status: 'verified',
+          sourceUrl: ZHOUYI_WINGS_URL,
+          edition: ZHOUYI_WINGS_EDITION,
+        },
       });
     }
   }
@@ -204,12 +215,21 @@ export function selectZhouyiWingClassics({
     const qianWenyan = getAllWings().find((w) => w.id === 'wenyan-qian');
     const firstParagraph = qianWenyan?.text.split('\n')[0];
     if (firstParagraph) {
+      const url = orig?.id === 1 ? sourceUrl(orig) : changed?.id === 1 ? sourceUrl(changed) : ZHOUYI_WINGS_URL;
+      const edition = `${source.edition}（${url}）`;
       results.push({
         book: '周易·文言传',
         chapter: '乾文言',
         title: '乾元四德',
         quote: firstParagraph,
+        textType: 'verbatim',
+        edition,
         condition: '乾卦',
+        provenance: {
+          status: 'verified',
+          sourceUrl: url,
+          edition,
+        },
       });
     }
   }
@@ -218,12 +238,21 @@ export function selectZhouyiWingClassics({
     const kunWenyan = getAllWings().find((w) => w.id === 'wenyan-kun');
     const firstParagraph = kunWenyan?.text.split('\n')[0];
     if (firstParagraph) {
+      const url = orig?.id === 2 ? sourceUrl(orig) : changed?.id === 2 ? sourceUrl(changed) : ZHOUYI_WINGS_URL;
+      const edition = `${source.edition}（${url}）`;
       results.push({
         book: '周易·文言传',
         chapter: '坤文言',
         title: '坤道柔顺',
         quote: firstParagraph,
+        textType: 'verbatim',
+        edition,
         condition: '坤卦',
+        provenance: {
+          status: 'verified',
+          sourceUrl: url,
+          edition,
+        },
       });
     }
   }
@@ -234,7 +263,14 @@ export function selectZhouyiWingClassics({
       chapter: '第一章',
       title: '动变生吉凶',
       quote: '吉凶悔吝者，生乎动者也；刚柔者，立本者也；变通者，趣时者也。',
+      textType: 'verbatim',
+      edition: ZHOUYI_WINGS_EDITION,
       condition: `动爻数=${movingCount}`,
+      provenance: {
+        status: 'verified',
+        sourceUrl: ZHOUYI_WINGS_URL,
+        edition: ZHOUYI_WINGS_EDITION,
+      },
     });
   } else if (orig || uniqueTrigrams.length > 0) {
     results.push({
@@ -242,6 +278,14 @@ export function selectZhouyiWingClassics({
       chapter: '第二章',
       title: '观象玩辞观变玩占',
       quote: '是故君子居则观其象而玩其辞，动则观其变而玩其占，是以自天佑之，吉无不利。',
+      textType: 'verbatim',
+      edition: ZHOUYI_WINGS_EDITION,
+      condition: orig ? `本卦${orig.name}静卦` : '八卦静象',
+      provenance: {
+        status: 'verified',
+        sourceUrl: ZHOUYI_WINGS_URL,
+        edition: ZHOUYI_WINGS_EDITION,
+      },
     });
   }
 

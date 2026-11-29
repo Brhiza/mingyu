@@ -144,16 +144,16 @@ export function SubPillBar<T extends string = string>({
               aria-selected={active}
               onClick={() => onValueChange(item.id)}
               className={cn(
-                'workspace-tier2-method-pill whitespace-nowrap cursor-pointer transition-all duration-150 active:scale-[0.97]',
+                'workspace-tier2-method-pill whitespace-nowrap cursor-pointer transition-[color,background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.97]',
                 isSecondary
                   ? cn(
-                      'h-7 px-2.5 rounded-lg border-0 font-sans text-[12px] sm:px-3',
+                      'h-7 px-2.5 rounded-lg border-0 font-sans text-[12.5px] sm:px-3',
                       active
                         ? 'is-active bg-[var(--surface-elevated-strong)] text-[var(--accent-strong)] font-extrabold shadow-xs'
                         : 'bg-transparent text-[var(--text-muted)] font-semibold hover:text-[var(--text-strong)]',
                     )
                   : cn(
-                      'h-[30px] px-2.5 rounded-full border font-sans text-[12px] min-[680px]:h-8 min-[680px]:px-3 min-[680px]:text-[12.5px]',
+                      'h-[30px] px-2.5 rounded-full border font-sans text-[12.5px] min-[680px]:h-8 min-[680px]:px-3 min-[680px]:text-[13px]',
                       active
                         ? 'is-active border-[var(--accent-strong)] bg-[var(--state-selected-surface-strong)] text-[var(--state-selected-text)] font-extrabold'
                         : 'border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] text-[var(--text-secondary)] font-semibold hover:border-[var(--border-contrast)] hover:text-[var(--text-strong)]',

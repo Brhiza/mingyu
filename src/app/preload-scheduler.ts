@@ -44,6 +44,7 @@ const IDLE_LIGHT_CALCULATOR_METHODS = new Set<string>([
   'liuren',
   'jinkoujue',
   'ssgw',
+  'sanshan-shengbei',
   'zhuge',
   'huangji-jingshi',
   'taiyi',

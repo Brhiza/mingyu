@@ -7,6 +7,7 @@ import {
   Button,
   Card,
   Drawer,
+  DrawerBody,
   DrawerContent,
   DrawerHeader,
   Input,
@@ -535,7 +536,7 @@ export function CasesDrawer({
             </div>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-3">
+          <DrawerBody>
             <CaseListRows
               items={filtered}
               totalCount={sortedCases.length}
@@ -546,7 +547,7 @@ export function CasesDrawer({
               onAskDelete={setPendingDelete}
               onNewCase={onNewCase}
             />
-          </div>
+          </DrawerBody>
         </DrawerContent>
       </Drawer>
 

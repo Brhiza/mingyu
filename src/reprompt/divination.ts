@@ -106,9 +106,33 @@ export const divinationHandlers = {
     const options = inputSchemas.ssgw.shape.prompt.parse(promptOptions);
     return await module.promptForSsgw(data, request.question, options, currentTime, context?.staticDataset);
   },
+  'sanshan-shengbei': async ({ request, data, currentTime, promptOptions }) => {
+    const module = await import('../systems/sanshan-shengbei');
+    const options = inputSchemas['sanshan-shengbei'].shape.prompt.parse(promptOptions);
+    return await module.promptForSanshanShengbei(data, request.question, options, currentTime);
+  },
   'zhuge': async ({ request, data, currentTime, promptOptions, context }) => {
     const module = await import('../systems/zhuge');
     const options = inputSchemas.zhuge.shape.prompt.parse(promptOptions);
     return await module.promptForZhuge(data, request.question, options, currentTime, context?.staticDataset);
+  },
+  'runes': async ({ request, data, currentTime, promptOptions }) => {
+    if (!Array.isArray(data.drawn)) throw new Error('结果缺少必要盘面资料。');
+    const module = await import('../systems/runes');
+    const options = inputSchemas.runes.shape.prompt.parse(promptOptions);
+    return await module.promptForSavedRunes(data, request.question, options, currentTime);
+  },
+  'horary': async ({ request, data, currentTime, promptOptions }) => {
+    requireSavedInput(data, '卜卦占星结果缺少原始起盘输入。');
+    const module = await import('../systems/horary');
+    const options = inputSchemas.horary.shape.prompt.parse(promptOptions);
+    const original = data.input as { divinationTime?: string; horary?: Record<string, unknown> };
+    const input = inputSchemas.horary.parse({
+      question: request.question,
+      divinationTime: original.divinationTime,
+      horary: original.horary,
+      prompt: options,
+    });
+    return await module.promptForSavedHorary(data, input, currentTime);
   },
 } satisfies Partial<Record<Method, RepromptHandler>>;

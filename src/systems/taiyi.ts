@@ -5,7 +5,12 @@ import { sameJsonValue } from '../json-value';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt-selection';
 import { evaluateTaiyiSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
 import { buildMethodSituationDigest } from './situation-digest';
-import { formatClassicExcerpts, selectTaiyiClassics } from './classics';
+import {
+  formatClassicExcerpts,
+  formatReferenceClassics,
+  selectTaiyiClassics,
+  type ReferenceClassicEntry,
+} from './classics';
 import reference from './taiyi-reference.json';
 import { assertRangePillars, parseDivinationRange, partitionDivinationRange } from './divination-range';
 import { getDivinationTime } from './calendar';
@@ -182,7 +187,39 @@ function buildPrompt(result: ReturnType<typeof generateTaiyi>, question: string,
   if (options?.scope && options.scope !== scope) throw new Error('提示词时间范围与太乙计式不一致。');
   const selection = resolvePromptSelection('taiyi', { ...options, scope });
   const schoolText = formatSchoolGuidance(options?.schools, reference.schools);
-  const classics = options?.includeClassics ? reference.classics.map((item) => `《${item.book}》·${item.chapter}：${item.summary}\n适用条件：${item.application}`).join('\n') : '';
+  const classics = options?.includeClassics
+    ? formatReferenceClassics(
+        reference.classics as readonly ReferenceClassicEntry[],
+        (entry) => {
+          if (entry.id === 'taiyi-accumulation-and-periods') {
+            const matched = Boolean(
+              result.scope === 'year'
+                && Number.isFinite(result.accumulatedValue)
+                && Number.isFinite(result.taiyiPalace),
+            );
+            return {
+              matched,
+              matchedCondition: `当前为太乙岁计（year），${result.accumulatedLabel} ${result.accumulatedValue}、太乙落 ${result.taiyiPalace} 宫`,
+            };
+          }
+          if (entry.id === 'taiyi-five-generals-host-guest') {
+            const matched = Boolean(
+              Number.isFinite(result.taiyiPalace)
+                && result.wenChangPosition
+                && result.shiJiPosition
+                && Number.isFinite(result.lordGeneral)
+                && Number.isFinite(result.guestGeneral),
+            );
+            return {
+              matched,
+              matchedCondition: `太乙 ${result.taiyiPalace} 宫、文昌临${result.wenChangPosition}、始击临${result.shiJiPosition}，主大将 ${result.lordGeneral} 宫、客大将 ${result.guestGeneral} 宫`,
+            };
+          }
+          return false;
+        },
+        '经典依据',
+      )
+    : '';
   const evidence = result.evidenceAnalysis!;
   const activeTaiyiGenerals = [
     '太乙',
@@ -195,7 +232,7 @@ function buildPrompt(result: ReturnType<typeof generateTaiyi>, question: string,
     '计神',
   ];
   const classicExcerpts = options?.includeClassics
-    ? formatClassicExcerpts(selectTaiyiClassics(activeTaiyiGenerals), '典籍片段')
+    ? formatClassicExcerpts(selectTaiyiClassics(activeTaiyiGenerals), '典籍片段', { showEmptyNote: true })
     : '';
   const digestLines = buildMethodSituationDigest('taiyi', result, question);
   const user = [
@@ -220,7 +257,7 @@ function buildPrompt(result: ReturnType<typeof generateTaiyi>, question: string,
     selection ? `【解读选择】\n${selection.section}` : '',
     formatSchoolAlgorithmSection(evaluateTaiyiSchoolAlgorithms(result, options?.schools)),
     schoolText,
-    classics ? `【经典依据】\n${classics}` : '',
+    classics,
     classicExcerpts,
     `【任务】\n依据本计积数、主客定算、宫位及门将条件回应问题，分别说明支持、反证、成立条件与适用边界。${selection ? `\n${selection.task}` : ''}\n传统模型和条件不能直接证明现实胜负、成功率或唯一应期。`,
     `【问题】\n${question}`,

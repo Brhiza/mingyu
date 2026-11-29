@@ -24,6 +24,8 @@ export interface LiurenTransmission {
   seasonState?: '旺' | '相' | '休' | '囚' | '死';
   isVoid?: boolean;
   dayRelation?: string;
+  dayStemRelation?: string;
+  residenceRelation?: string;
 }
 
 export interface LiurenClassicalRule {
@@ -92,12 +94,15 @@ export interface LiurenGuaTiFact {
     | '贵人临地'
     | '三传冲合'
     | '传干生克'
-    | '闭口发用';
+    | '闭口发用'
+    | '三传递进';
   branches: string[];
   matchedConditions: string[];
   sourceTitle: string;
   sourceUrl: string;
   sourceQuote: string;
+  sourceQuoteType?: 'verbatim' | 'paraphrase' | 'pending';
+  sourceNote?: string;
 }
 
 export interface LiurenShenShaFact {

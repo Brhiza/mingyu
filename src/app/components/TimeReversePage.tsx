@@ -28,7 +28,7 @@ import {
   type TimeReverseProfileInfo,
 } from '../../v2-ui/time-reverse';
 import { isWebAiEnabled, readWebAiConfig } from '../../web-ai';
-import { Button, Card, Checkbox, PageHeader } from '../../components/ui';
+import { Button, Card, Checkbox, DateField, PageHeader } from '../../components/ui';
 import { cn } from '../../lib/utils';
 import { ChipSuggestions, ClozeBlank } from './time-reverse/TimeReverseClozeParts';
 import { TimeReverseMilestonesSection } from './time-reverse/TimeReverseMilestonesSection';
@@ -62,7 +62,6 @@ export function TimeReversePage({
 
   const [generatedPrompt, setGeneratedPrompt] = React.useState('');
   const [isDirtySinceGenerate, setIsDirtySinceGenerate] = React.useState(false);
-  const [copiedPrompt, setCopiedPrompt] = React.useState(false);
 
   // AI 解读状态
   const [webAiEnabled, setWebAiEnabledState] = React.useState(() => isWebAiEnabled());
@@ -75,7 +74,6 @@ export function TimeReversePage({
   const [isStreaming, setIsStreaming] = React.useState(false);
   const [aiStatus, setAiStatus] = React.useState('');
   const [followupDraft, setFollowupDraft] = React.useState('');
-  const [copiedMsgIdx, setCopiedMsgIdx] = React.useState<number | null>(null);
 
   const abortRef = React.useRef<AbortController | null>(null);
   const outputSectionRef = React.useRef<HTMLDivElement>(null);
@@ -309,28 +307,6 @@ export function TimeReversePage({
     await startAiStream(nextHistory, true);
   };
 
-  const handleCopyPrompt = async () => {
-    const text = generatedPrompt || (await runGenerate(false));
-    if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedPrompt(true);
-      window.setTimeout(() => setCopiedPrompt(false), 1800);
-    } catch {
-      // ignore clipboard errors
-    }
-  };
-
-  const handleCopyAssistant = async (idx: number, content: string) => {
-    try {
-      await navigator.clipboard.writeText(content);
-      setCopiedMsgIdx(idx);
-      window.setTimeout(() => setCopiedMsgIdx(null), 1600);
-    } catch {
-      // ignore
-    }
-  };
-
   const visibleMessages = conversation.slice(1);
 
   return (
@@ -442,33 +418,64 @@ export function TimeReversePage({
               />
             ) : null}
             <span className="whitespace-nowrap">出生在</span>
-            <ClozeBlank
-              value={draft.known.year}
-              onChange={(v) => updateKnown({ year: clampNumericField('year', v) })}
-              placeholder="如 1995"
-              widthClass="w-[88px] text-center"
-              ariaLabel="出生年份"
-              inputMode="numeric"
-            />
-            <span>年</span>
-            <ClozeBlank
-              value={draft.known.month}
-              onChange={(v) => updateKnown({ month: clampNumericField('month', v) })}
-              placeholder="月"
-              widthClass="w-[60px] text-center"
-              ariaLabel="出生月份"
-              inputMode="numeric"
-            />
-            <span>月</span>
-            <ClozeBlank
-              value={draft.known.day}
-              onChange={(v) => updateKnown({ day: clampNumericField('day', v) })}
-              placeholder="日"
-              widthClass="w-[60px] text-center"
-              ariaLabel="出生日期"
-              inputMode="numeric"
-            />
-            <span>日，出生地大概在</span>
+            {draft.known.calendar === 'solar' ? (
+              <DateField
+                compact
+                title="选择出生公历日期"
+                ariaLabel="出生公历日期"
+                placeholder="选择出生日期"
+                defaultPickerValue="1995-01-01"
+                className="mx-1 inline-flex w-auto align-middle"
+                value={
+                  draft.known.year.length === 4 && draft.known.month && draft.known.day
+                    ? `${draft.known.year}-${draft.known.month.padStart(2, '0')}-${draft.known.day.padStart(2, '0')}`
+                    : ''
+                }
+                onChange={(next) => {
+                  if (!next) {
+                    updateKnown({ year: '', month: '', day: '' });
+                    return;
+                  }
+                  const [y = '', m = '', d = ''] = next.split('-');
+                  updateKnown({
+                    year: y,
+                    month: m ? String(Number(m)) : '',
+                    day: d ? String(Number(d)) : '',
+                  });
+                }}
+              />
+            ) : (
+              <>
+                <ClozeBlank
+                  value={draft.known.year}
+                  onChange={(v) => updateKnown({ year: clampNumericField('year', v) })}
+                  placeholder="如 1995"
+                  widthClass="w-[88px] text-center"
+                  ariaLabel="出生年份"
+                  inputMode="numeric"
+                />
+                <span>年</span>
+                <ClozeBlank
+                  value={draft.known.month}
+                  onChange={(v) => updateKnown({ month: clampNumericField('month', v) })}
+                  placeholder="月"
+                  widthClass="w-[60px] text-center"
+                  ariaLabel="出生月份"
+                  inputMode="numeric"
+                />
+                <span>月</span>
+                <ClozeBlank
+                  value={draft.known.day}
+                  onChange={(v) => updateKnown({ day: clampNumericField('day', v) })}
+                  placeholder="日"
+                  widthClass="w-[60px] text-center"
+                  ariaLabel="出生日期"
+                  inputMode="numeric"
+                />
+                <span>日</span>
+              </>
+            )}
+            <span>，出生地大概在</span>
             <ClozeBlank
               value={draft.known.birthPlace}
               onChange={(v) => updateKnown({ birthPlace: v })}
@@ -754,8 +761,6 @@ export function TimeReversePage({
           webAiEnabled={webAiEnabled}
           outputTab={outputTab}
           onChangeOutputTab={(next) => setOutputTab(next)}
-          copiedPrompt={copiedPrompt}
-          onCopyPrompt={() => void handleCopyPrompt()}
           aiConfigured={aiConfigured}
           aiModelName={aiConfig.model.trim()}
           isStreaming={isStreaming}
@@ -763,12 +768,10 @@ export function TimeReversePage({
           aiStatus={aiStatus}
           visibleMessages={visibleMessages}
           streamingContent={streamingContent}
-          copiedMsgIdx={copiedMsgIdx}
           followupDraft={followupDraft}
           onChangeFollowupDraft={setFollowupDraft}
           onStopStreaming={() => abortRef.current?.abort()}
           onStartAiFromPrompt={() => void handleStartAiFromPrompt()}
-          onCopyAssistant={(idx, content) => void handleCopyAssistant(idx, content)}
           onSendFollowup={() => void handleSendFollowup()}
           candidatesResult={candidatesResult}
           draftKnown={draft.known}

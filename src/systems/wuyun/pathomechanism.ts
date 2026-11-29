@@ -60,13 +60,13 @@ const SITIAN_PATHOLOGY: Record<
     condition: '少阳司天，火淫所胜',
     zangfu: '病本于肺',
     pathology: '头痛发热，恶寒而疟；腹满仰息；烦心，胸中热',
-    guideline: '平以酸冷，佐以苦甘，以酸收之，以苦发之，以酸复之',
+    guideline: '平以酸冷，佐以苦甘，以酸收之，以苦发之，以酸复之（《新校正》作“咸冷”）',
   },
   阳明燥金: {
     condition: '阳明司天，燥淫所胜',
     zangfu: '病本于肝',
     pathology: '左胠胁痛，寒清于中；欬腹中鸣；腰痛',
-    guideline: '平以苦湿，佐以酸辛，以苦下之',
+    guideline: '平以苦湿，佐以酸辛，以苦下之（《新校正》作“苦温”）',
   },
   太阳寒水: {
     condition: '太阳司天，寒淫所胜',
@@ -102,6 +102,12 @@ export function evaluateWuyunLiuqiPathomechanism(params: {
     if (annualConformities.tongSuihui) pingQiConditions.push('岁运不及而逢同岁会');
     if (yearGanZhi === '辛亥') pingQiConditions.push('辛水运不及，亥水同气相佐');
     if (yearGanZhi === '癸巳') pingQiConditions.push('癸火运不及，巳火同气相佐');
+    if (yearGanZhi === '丁丑' || yearGanZhi === '丁未') {
+      pingQiConditions.push(`${yearGanZhi}木运不及，下半年太阳寒水在泉生木（岁半后在泉资助参考）`);
+    }
+    if (yearGanZhi === '己卯' || yearGanZhi === '己酉') {
+      pingQiConditions.push(`${yearGanZhi}土运不及，下半年少阴君火在泉生土（岁半后在泉资助参考）`);
+    }
   }
   const names = MOVEMENT_REGIMES[annualMovement.element];
   const movementRegime = `${names[annualMovement.strength === '太过' ? 0 : 1]}之纪`;

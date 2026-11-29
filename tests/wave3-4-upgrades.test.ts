@@ -128,7 +128,7 @@ test('八字特殊外格引擎精准识别两神成象/魁罡/金神/日贵/日�
   assert.equal(formatBaziSpecialPatterns(ordinary), '');
 });
 
-test('奇门内外盘与四害核查、大六壬按题定类神、命录跨体系自动共振均进入提示词', async () => {
+test('奇门内外盘与四害核查、大六壬按题定类神、命录分体系独立对照与八字紫微专用互证均进入提示词', async () => {
   // 奇门内外盘与四害核查
   const qm = await calculate('qimen', {
     ...methodExamples.qimen,
@@ -144,12 +144,15 @@ test('奇门内外盘与四害核查、大六壬按题定类神、命录跨体�
   });
   assert.ok(lr.prompt.text.includes('问事类神自动定位（事业职场）'), '大六壬提示词应按事业问题自动标出类神天将');
 
-  // 命录四合一自动跨体系共振核验
+  // 命录不再使用跨体系硬编码投票共振，改为分体系独立呈现 + 同确切出生时刻八字×紫微专用结构化互证
   const ml = await calculate('minglu', {
     ...methodExamples.minglu,
     question: '请综合看看我的人生格局与事业财运走向。',
   });
-  assert.ok(ml.prompt.text.includes('【跨体系自动共振与分歧核验】'), '命录四合一应输出跨体系自动共振核验块');
+  assert.ok(ml.prompt.text.includes('【跨体系同题合参对照（'), '命录应按同题并列呈现各体系独立盘面');
+  assert.ok(ml.prompt.text.includes('【八字×紫微专用结构化互证（同确切出生时刻）】'), '命录确切时刻应保留八字×紫微专用结构化互证');
+  assert.ok(ml.prompt.text.includes('无共同量纲（无法比较/依据不足）'), '命录应明确其他体系不作跨术数投票或共振打分');
+  assert.equal(ml.prompt.text.includes('【跨体系自动共振与分歧核验】'), false, '不得再输出跨体系硬编码自动投票共振块');
 });
 
 test('端侧小模型 int8 量化推理正常且本机偏好学习严格有界并支持重置', () => {

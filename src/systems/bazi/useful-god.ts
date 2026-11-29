@@ -1360,8 +1360,9 @@ export function formatUsefulGod(result: UsefulGodResult): string {
       tradeoffLines.push(`从格边界提示：${t.followEdgeAssessment.fortuneSwitchRule}。`);
     }
     if (t.mediationPaths.length > 0) {
+      const stripPriorityPrefix = (s: string) => s.replace(/^(?:优先取|次选)/, '').trim();
       const pathsText = t.mediationPaths
-        .map((m) => `${m.conflictType}[${m.severity}：${m.involved.join('、')}]→首选${m.primaryRemedy}（备选：${m.alternativeRemedy}）`)
+        .map((m) => `${m.conflictType}[${m.severity}：${m.involved.join('、')}]→首选${stripPriorityPrefix(m.primaryRemedy)}（备选：${stripPriorityPrefix(m.alternativeRemedy)}）`)
         .join('；');
       tradeoffLines.push(`病药通关路径：${pathsText}。`);
     }

@@ -2,7 +2,12 @@ import type { z } from 'zod';
 import type { huangjiInput } from '../schema';
 import { sameJsonValue } from '../json-value';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt-selection';
-import { formatClassicExcerpts, selectHuangjiClassics } from './classics';
+import {
+  formatClassicExcerpts,
+  formatReferenceClassics,
+  selectHuangjiClassics,
+  type ReferenceClassicEntry,
+} from './classics';
 import { calculateCycle } from './huangji/cycle';
 import { calculateHuangjiDateTimeForecast } from './huangji/datetime';
 import { calculateHuangjiSixDayCycleFromDate, parseHuangjiSixDayDateTime } from './huangji/six-day';
@@ -138,8 +143,46 @@ function buildPrompt(chart: Chart, question: string, options: Input['prompt'], n
     `【适用边界】\n${chart.limitations.join('\n')}`,
     selection ? `【解读选择】\n${selection.section}` : '',
     selectedSchools,
-    options?.includeClassics ? `【经典依据】\n${reference.classics.map((item) => `《${item.book}》·${item.chapter}：${item.summary}\n适用条件：${item.application}`).join('\n')}` : '',
-    options?.includeClassics ? formatClassicExcerpts(selectHuangjiClassics(), '典籍片段') : '',
+    options?.includeClassics
+      ? formatReferenceClassics(
+          reference.classics as readonly ReferenceClassicEntry[],
+          (entry) => {
+            if (entry.id === 'huangji-yuanhui-coordinate') {
+              const matched = Boolean(
+                chart.position?.yuan
+                  && chart.position?.hui
+                  && chart.position?.yun
+                  && chart.position?.shi,
+              );
+              const boundaryNote = sixDay
+                ? '当前含六日逐爻现代换算模型，元会运世坐标仅对应值年背景层级'
+                : !annual
+                  ? '当前为自定义纪元坐标模式，仅适用元会运世层级，不含通行值年卦'
+                  : '当前为通行公元纪年与元会运世层级模式';
+              return {
+                matched,
+                matchedCondition: `第 ${chart.position.yuan.indexFromEpoch} 元·第 ${chart.position.hui.indexInYuan} 会·第 ${chart.position.yun.indexInHui} 运·第 ${chart.position.shi.indexInYun} 世（${boundaryNote}）`,
+              };
+            }
+            return false;
+          },
+          '经典依据',
+        )
+      : '',
+    options?.includeClassics
+      ? formatClassicExcerpts(
+          selectHuangjiClassics([
+            '元',
+            '会',
+            '运',
+            '世',
+            ...(annual ? ['年'] : []),
+            ...(dateTime ? ['观物外篇'] : []),
+          ]),
+          '典籍片段',
+          { showEmptyNote: true },
+        )
+      : '',
     `【任务】\n${sixDay ? '以六日逐爻经卦、当日变卦与四小时段时变卦为当前时点的主要取象，以值年卦、十年卦、六十年统卦、运卦和会内统卦交代长期背景。' : dateTime ? '以时经卦与日卦为当前时点的主要取象，以旬纬、月经和值年卦说明近远层级，再结合十年卦、六十年统卦、运卦和会内统卦交代长期背景。' : forecast ? '以值年卦为主，结合十年卦、六十年统卦、运卦和会内统卦逐层解释问题；个人事项结合现实背景作条件化分析。' : '依据周期坐标说明层级、当前进度与下一周期边界；纪元由调用方指定。'}${selection ? `\n${selection.task}` : ''}`,
     `【问题】\n${question}`,
   ].filter(Boolean).join('\n\n');

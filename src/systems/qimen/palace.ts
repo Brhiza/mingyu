@@ -2,7 +2,7 @@ type TianPanPalace = { tianPan: { star: string; stem?: string; companionStar?: s
 
 export const palaceStars = ['天蓬', '天芮', '天冲', '天辅', '天禽', '天心', '天柱', '天任', '天英'];
 export const doorPalaces: Record<string, number> = { 休门: 1, 生门: 8, 伤门: 3, 杜门: 4, 景门: 9, 死门: 2, 惊门: 7, 开门: 6 };
-export const doorElements: Record<string, string> = { 休门: '水', 生门: '土', 伤门: '木', 杜门: '木', 景门: '火', 死门: '土', 惊门: '金', 开门: '金' };
+export const doorElements: Record<string, string> = { 休门: '水', 生门: '土', 伤门: '木', 杜门: '木', 景门: '火', 死门: '土', 惊门: '金', 开门: '金', 中门: '土' };
 export const branchPalaces: Record<string, number> = { 子: 1, 丑: 8, 寅: 8, 卯: 3, 辰: 4, 巳: 4, 午: 9, 未: 2, 申: 2, 酉: 7, 戌: 6, 亥: 6 };
 export const stemTombs: Record<string, { branch: string; palace: number }> = {
   乙: { branch: '未', palace: 2 }, 丙: { branch: '戌', palace: 6 }, 丁: { branch: '丑', palace: 8 },

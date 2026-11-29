@@ -20,16 +20,19 @@ const aliases: Record<string, string> = { 日: '太阳', 月: '太阴', 水: '�
 const canonical = (name: string) => { const base = name.replace(/[（(].*$/, '').trim(); return Object.hasOwn(elements, base) ? base : Object.hasOwn(aliases, base) ? aliases[base] : undefined; };
 const rules: Record<string, readonly [number, number]> = { 同宫: [0, 8], 六合: [60, 4], 四正: [90, 6], 三方: [120, 6], 对照: [180, 8] };
 
+const REMAINDER_STARS = new Set(['紫炁', '月孛', '罗睺', '计都']);
+
 /** 命主恩难仇用按五行计算，交会须由当前星位和相位共同支持。 */
 export function qizhengEnNan(input: { daylight: boolean; mingZhu: string; stars: ReadonlyArray<{ name: string; longitude: number }>; aspects: ReadonlyArray<{ star1: string; star2: string; type: string }> }) {
   const mingStar = canonical(input.mingZhu), mingElement = mingStar ? elements[mingStar] : undefined;
   if (!mingStar || !mingElement) throw new Error('七政恩难命主名称无效。');
   const wuxing = [...'木火土金水'], en = wuxing.find((element) => isSheng(element, mingElement))!, nan = wuxing.find((element) => isKe(element, mingElement))!,
     yong = wuxing.find((element) => isSheng(mingElement, element))!, chou = wuxing.find((element) => isKe(element, en))!;
-  const roles = { enStars: [] as string[], nanStars: [] as string[], chouStars: [] as string[], yongStars: [] as string[] };
+  const roles = { enStars: [] as string[], nanStars: [] as string[], chouStars: [] as string[], yongStars: [] as string[], yuNuStars: [] as string[] };
   for (const [star, element] of Object.entries(elements)) {
     if (star === mingStar) continue;
     if (element === en) roles.enStars.push(star); else if (element === nan) roles.nanStars.push(star); else if (element === chou) roles.chouStars.push(star); else if (element === yong) roles.yongStars.push(star);
+    else if (element === mingElement && REMAINDER_STARS.has(star)) roles.yuNuStars.push(star);
   }
   const longitudes = new Map(input.stars.map((star) => [canonical(star.name), star.longitude]));
   const interactions = input.aspects.flatMap((aspect) => {

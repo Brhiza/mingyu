@@ -9,9 +9,17 @@ import { formatSchoolGuidance, resolvePromptSelection } from '../prompt-selectio
 import { evaluateQimenSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
 import { generateQimenRange, type QimenRange } from './qimen/range';
 import reference from './qimen-reference.json';
-import { formatClassicExcerpts, selectQimenClassics } from './classics';
+import {
+  formatClassicExcerpts,
+  formatReferenceClassics,
+  selectQimenClassics,
+  type ReferenceClassicEntry,
+} from './classics';
 import { createTimezoneOffsetReader, formatFixedTimezoneOffset } from './huangji/civil-time';
 import { buildMethodSituationDigest, buildQimenMatterFocusSection } from './situation-digest';
+import { isKe } from './ganzhi-foundation';
+import { doorElements, getTianPanStems, hasTianPanStar, hasTianPanStem, stemTombs } from './qimen/palace';
+import { getDunJiaStem } from './qimen/layout';
 
 type Input = z.infer<typeof qimenInput>;
 type Options = Input['prompt'];
@@ -63,63 +71,142 @@ const QIMEN_SIX_PUNISHMENTS: ReadonlyArray<{ stem: string; gong: number; label: 
   { stem: '壬', gong: 4, label: '甲辰壬落巽4宫自刑（辰辰自刑）' },
   { stem: '癸', gong: 4, label: '甲寅癸落巽4宫击刑（寅巳刑）' },
 ];
-const QIMEN_TOMB_PALACES: Record<string, number> = {
-  乙: 6, 丙: 6, 戊: 6, 丁: 8, 己: 8, 庚: 8, 辛: 4, 壬: 4, 癸: 2,
-};
+
+function collectQimenFourHarms(data: QimenData) {
+  const harms: string[] = [];
+  const voidSet = new Set((data.voidPalaces ?? []).map((v) => v.palace));
+  let hasMenPo = false;
+  let hasRuMu = false;
+  let hasJiXing = false;
+  let hasYinTombVariantPalace = false;
+  const harmGongs = new Set<number>();
+
+  for (const p of data.jiuGongGe) {
+    if (p.gong === 5) continue;
+    const tags: string[] = [];
+    const stems = getTianPanStems(p);
+    for (const stem of stems) {
+      const pun = QIMEN_SIX_PUNISHMENTS.find((x) => x.stem === stem && x.gong === p.gong);
+      if (pun) {
+        hasJiXing = true;
+        tags.push(stem === p.tianPan.companionStem ? `寄干${stem}击刑` : '击刑');
+      }
+      const tombInfo = stemTombs[stem];
+      if (tombInfo && tombInfo.palace === p.gong) {
+        hasRuMu = true;
+        const prefix = stem === p.tianPan.companionStem ? `天盘寄干${stem}` : `天盘${stem}`;
+        tags.push(`${prefix}入墓(${tombInfo.branch})`);
+      }
+      if ((stem === '乙' && (p.gong === 2 || p.gong === 6)) || (stem === '辛' && (p.gong === 8 || p.gong === 4))) {
+        hasYinTombVariantPalace = true;
+      }
+    }
+    if (voidSet.has(p.gong)) tags.push('旬空');
+    const doorEl = p.renPan.door ? doorElements[p.renPan.door] : undefined;
+    if (doorEl && p.element && isKe(doorEl, p.element)) {
+      hasMenPo = true;
+      tags.push(`${p.renPan.door}门迫`);
+    }
+    if (tags.length) {
+      harmGongs.add(p.gong);
+      harms.push(`${p.name}（${tags.join('＋')}）`);
+    }
+  }
+
+  return { harms, hasMenPo, hasRuMu, hasJiXing, hasYinTombVariantPalace, harmGongs };
+}
 
 function buildQimenInnerOuterAndFourHarmsSummary(data: QimenData): string {
   const innerSet = data.isYangDun ? QIMEN_INNER_YANG : QIMEN_INNER_YIN;
   const isInner = (gong: number) => innerSet.has(gong);
-  const zhiFuPalace = data.jiuGongGe.find((p) => p.tianPan.star === data.zhiFu);
-  const zhiShiPalace = data.jiuGongGe.find((p) => p.renPan.door === data.zhiShi);
+  const zhiFuPalace = data.jiuGongGe.find((p) => p.gong !== 5 && hasTianPanStar(p, data.zhiFu));
+  const zhiShiPalace = data.jiuGongGe.find((p) => p.gong !== 5 && p.renPan.door === data.zhiShi);
 
   const scopeParts: string[] = [];
-  if (zhiFuPalace && zhiFuPalace.gong !== 5) {
+  if (zhiFuPalace) {
     scopeParts.push(`值符${data.zhiFu}落${zhiFuPalace.name}（${isInner(zhiFuPalace.gong) ? '内盘·主近主快' : '外盘·主远主慢'}）`);
   }
-  if (zhiShiPalace && zhiShiPalace.gong !== 5) {
+  if (zhiShiPalace) {
     scopeParts.push(`值使${data.zhiShi}落${zhiShiPalace.name}（${isInner(zhiShiPalace.gong) ? '内盘·主近主快' : '外盘·主远主慢'}）`);
   }
   let paceHint = '';
-  if (zhiFuPalace && zhiShiPalace && zhiFuPalace.gong !== 5 && zhiShiPalace.gong !== 5) {
+  if (zhiFuPalace && zhiShiPalace) {
     const fIn = isInner(zhiFuPalace.gong);
     const sIn = isInner(zhiShiPalace.gong);
     paceHint = fIn && sIn ? '（符使俱在内盘，事偏近、应期偏快）' : !fIn && !sIn ? '（符使俱在外盘，事偏远、宜防拉长周期）' : '（符使一内一外，主过程有缓急转折或异地联动）';
   }
 
-  const harms: string[] = [];
-  const voidSet = new Set((data.voidPalaces ?? []).map((v) => v.palace));
-  for (const p of data.jiuGongGe) {
-    if (p.gong === 5) continue;
-    const tags: string[] = [];
-    const stem = p.tianPan.stem;
-    const pun = QIMEN_SIX_PUNISHMENTS.find((x) => x.stem === stem && x.gong === p.gong);
-    if (pun) tags.push('击刑');
-    if (stem && QIMEN_TOMB_PALACES[stem] === p.gong) tags.push(`天盘${stem}入墓`);
-    if (voidSet.has(p.gong)) tags.push('旬空');
-    if (p.renPan.door && p.element) {
-      const doorEl =
-        p.renPan.door === '休门' ? '水'
-          : p.renPan.door === '生门' || p.renPan.door === '死门' ? '土'
-            : p.renPan.door === '伤门' || p.renPan.door === '杜门' ? '木'
-              : p.renPan.door === '景门' ? '火' : '金';
-      const doorKePalace =
-        (doorEl === '木' && p.element === '土') ||
-        (doorEl === '土' && p.element === '水') ||
-        (doorEl === '水' && p.element === '火') ||
-        (doorEl === '火' && p.element === '金') ||
-        (doorEl === '金' && p.element === '木');
-      if (doorKePalace) tags.push(`${p.renPan.door}门迫`);
-    }
-    if (tags.length) harms.push(`${p.name}（${tags.join('＋')}）`);
-  }
+  const { harms, hasYinTombVariantPalace } = collectQimenFourHarms(data);
+  const tombVariantNote = hasYinTombVariantPalace
+    ? '- 入墓流派口径注：本盘入墓与格局引擎统一采用《奇门遁甲统宗》口径（乙癸坤2未、丙戊乾6戌、丁己庚辛艮8丑、壬巽4辰）；阴干逆行长生别派作乙入乾6(戌)、辛入巽4(辰)，涉及乙/辛宫位时须注明流派口径。'
+    : '';
 
   return [
     scopeParts.length ? `- 内外盘与节奏：${scopeParts.join('；')}${paceHint}。` : '',
     harms.length ? `- 九宫四害分级核查（门迫/击刑/入墓/旬空）：${harms.join('；')}。` : '- 九宫四害核查：未见明显门迫/击刑/入墓叠加宫。',
+    tombVariantNote,
   ]
     .filter(Boolean)
     .join('\n');
+}
+
+function collectQimenFocalClassicInputs(data: QimenData, schools?: string[]) {
+  const { hasMenPo, hasRuMu, hasJiXing, harmGongs } = collectQimenFourHarms(data);
+  const focalGongs = new Set<number>();
+  const dayEffective = data.ganzhi.day ? getDunJiaStem(data.ganzhi.day) : '';
+  const hourEffective = data.ganzhi.hour ? getDunJiaStem(data.ganzhi.hour) : '';
+
+  for (const p of data.jiuGongGe) {
+    if (p.gong === 5) continue;
+    if (
+      hasTianPanStar(p, data.zhiFu)
+      || p.renPan.door === data.zhiShi
+      || (dayEffective && hasTianPanStem(p, dayEffective))
+      || (hourEffective && hasTianPanStem(p, hourEffective))
+      || harmGongs.has(p.gong)
+    ) {
+      focalGongs.add(p.gong);
+    }
+  }
+  for (const pattern of data.classicPatterns ?? []) {
+    for (const g of pattern.palaces ?? []) {
+      if (g !== 5) focalGongs.add(g);
+    }
+  }
+
+  const focalPalaces = data.jiuGongGe.filter((p) => p.gong !== 5 && focalGongs.has(p.gong));
+  const corePalaces = data.jiuGongGe.filter(
+    (p) =>
+      p.gong !== 5
+      && (hasTianPanStar(p, data.zhiFu)
+        || p.renPan.door === data.zhiShi
+        || (dayEffective && hasTianPanStem(p, dayEffective))
+        || (hourEffective && hasTianPanStem(p, hourEffective))),
+  );
+  const deities = [...new Set(corePalaces.map((p) => p.shenPan.god).filter(Boolean))];
+  const stemPairs = [...new Set(
+    focalPalaces.flatMap((gong) => {
+      const di = gong.diPan.stem;
+      if (!di) return [];
+      return getTianPanStems(gong).map((tian) => `${tian}+${di}`);
+    }),
+  )];
+  const hitPatterns = [
+    ...(data.patternTags ?? []),
+    ...(data.classicPatterns ?? []).map((p) => p.name),
+  ];
+
+  return {
+    zhiFu: data.zhiFu,
+    zhiShi: data.zhiShi,
+    deities,
+    stemPairs,
+    hitPatterns,
+    hasMenPo,
+    hasRuMu,
+    hasJiXing,
+    schools,
+  };
 }
 
 function buildPrompt(data: QimenData, question: string, options: Options, now: string) {
@@ -129,19 +216,42 @@ function buildPrompt(data: QimenData, question: string, options: Options, now: s
     multiNote: '多口径合参：分别依据各口径分析，再比较共同点、分歧及其对应盘面依据。',
   });
   const schoolAlgorithmsText = formatSchoolAlgorithmSection(evaluateQimenSchoolAlgorithms(data, options?.schools));
-  const classics = options?.includeClassics ? reference.classics.map((item) => `《${item.book}》·${item.chapter}：${item.summary}\n适用条件：${item.application}`).join('\n') : '';
+  const hasMenPo = data.jiuGongGe.some(
+    (p) => p.gong !== 5 && p.renPan.door && doorElements[p.renPan.door] && isKe(doorElements[p.renPan.door], p.element),
+  );
+  const hasGongPo = data.jiuGongGe.some(
+    (p) => p.gong !== 5 && p.renPan.door && doorElements[p.renPan.door] && isKe(p.element, doorElements[p.renPan.door]),
+  );
+  const classics = options?.includeClassics
+    ? formatReferenceClassics(
+        reference.classics as readonly ReferenceClassicEntry[],
+        (entry) => {
+          if (entry.id === 'qimen-yin-yang-dun-and-palaces') {
+            const matched = Boolean(
+              data.jiuGongGe.length === 9 && data.zhiFu && data.zhiShi && Number.isFinite(data.juShu),
+            );
+            return {
+              matched,
+              matchedCondition: `${data.isYangDun ? '阳遁' : '阴遁'}${data.juShu}局九宫排布完整，值符${data.zhiFu}、值使${data.zhiShi}`,
+            };
+          }
+          if (entry.id === 'qimen-door-palace-control') {
+            const hits = [hasMenPo ? '门迫（门克宫）' : '', hasGongPo ? '宫迫（宫克门）' : ''].filter(Boolean);
+            return {
+              matched: hits.length > 0,
+              matchedCondition: `本盘实测命中${hits.join('、')}`,
+            };
+          }
+          return false;
+        },
+        '经典依据',
+      )
+    : '';
   const classicExcerpts = options?.includeClassics
     ? formatClassicExcerpts(
-        selectQimenClassics({
-          zhiFu: data.zhiFu,
-          zhiShi: data.zhiShi,
-          deities: data.jiuGongGe.map((gong) => gong.shenPan.god).filter(Boolean),
-          stemPairs: data.jiuGongGe.flatMap((gong) => [
-            `${gong.tianPan.stem}${gong.diPan.stem}`,
-            ...(gong.tianPan.companionStem ? [`${gong.tianPan.companionStem}${gong.diPan.stem}`] : []),
-          ]),
-        }),
+        selectQimenClassics(collectQimenFocalClassicInputs(data, options?.schools)),
         '典籍片段',
+        { showEmptyNote: true },
       )
     : '';
   const special = getQimenActiveSpecialConditionText(data);
@@ -190,7 +300,7 @@ function buildPrompt(data: QimenData, question: string, options: Options, now: s
     selection ? `【解读选择】\n${selection.section}` : '',
     schools,
     schoolAlgorithmsText,
-    classics ? `【经典依据】\n${classics}` : '',
+    classics,
     classicExcerpts,
     `【任务】\n围绕问题先明确主体、事项用神和主客身份，逐宫核验门星神、天地盘干、空亡马星及命中格局；列出支持、反证、成立条件与现实核验点。${selection ? `\n${selection.task}` : ''}`,
     `【问题】\n${question}`,

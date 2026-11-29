@@ -1,5 +1,6 @@
 import * as React from 'react';
 import {
+  ensureDivinationHistoryReady,
   loadCompatibilityRecords,
   loadDivinationRecords,
   loadPersonalCases,
@@ -14,6 +15,7 @@ export function useCasesStore() {
   const [storeRevision, setStoreRevision] = React.useState(0);
 
   React.useEffect(() => {
+    void ensureDivinationHistoryReady();
     return onCasesStoreChange(() => setStoreRevision((n) => n + 1));
   }, []);
 

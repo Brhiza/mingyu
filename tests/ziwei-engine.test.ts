@@ -132,19 +132,28 @@ test('多流派四化表、闰月折算、三盘与月马扩展规则准确生�
   assert.notEqual(nextChart.data.natal.soulBranch, splitChart.data.natal.soulBranch);
   assert.match(nextChart.prompt.text, /闰月按次月处理/);
 
-  // 1990 庚午年：比较通行四化（庚：阳武阴同）与中州四化（庚：阳武同相）、全书四化（庚：阳武同阴）、天府科四化（庚：阳武府同）
+  // 1990 庚午年：比较通行四化（庚：阳武阴同）、王亭之中州四化（庚：阳武府同）、占验四化（庚：阳武同相）、全书四化（庚：阳武同阴）、天府科四化（庚：阳武府同）
   const base1990 = { year: 1990, month: 5, day: 15, clock: { kind: 'exact' as const, hour: 14, minute: 30, second: 0 }, timezone: 8 };
-  const [defM, zzM, qsM, tfM] = await Promise.all(['default', 'zhongzhou', 'quanshu', 'tianfu'].map((mutagenSchool) =>
+  const [defM, zzM, zyM, qsM, tfM] = await Promise.all(['default', 'zhongzhou', 'zhanyan', 'quanshu', 'tianfu'].map((mutagenSchool) =>
     calculate('ziwei', { question: '四化流派', birth: base1990, gender: 'male', rules: { mutagenSchool: mutagenSchool as any } }),
   ));
   const findStarMutagen = (res: typeof defM, name: string) =>
     res.data.natal.palaces.flatMap((p: any) => [...p.majorStars, ...p.minorStars]).find((s: any) => s.name === name)?.mutagen;
   assert.equal(findStarMutagen(defM, '太阴'), '科');
   assert.equal(findStarMutagen(defM, '天同'), '忌');
-  assert.equal(findStarMutagen(zzM, '天同'), '科');
-  assert.equal(findStarMutagen(zzM, '天相'), '忌');
+  assert.equal(findStarMutagen(zzM, '天府'), '科');
+  assert.equal(findStarMutagen(zzM, '天同'), '忌');
+  assert.equal(findStarMutagen(zyM, '天同'), '科');
+  assert.equal(findStarMutagen(zyM, '天相'), '忌');
   assert.equal(findStarMutagen(qsM, '太阴'), '忌');
   assert.equal(findStarMutagen(tfM, '天府'), '科');
+  // 1988 戊辰与 1992 壬申：王亭之中州四化亦含戊贪阴阳机、壬梁紫府武
+  const zhongzhouWu = buildZiweiAstrolabe({ solarDate: '1988-05-15', timeIndex: 6, gender: 'male', rules: { mutagenSchool: 'zhongzhou' } });
+  const zhongzhouRen = buildZiweiAstrolabe({ solarDate: '1992-05-15', timeIndex: 6, gender: 'male', rules: { mutagenSchool: 'zhongzhou' } });
+  const findDirectMutagen = (chart: typeof zhongzhouWu, name: string) =>
+    chart.palaces.flatMap((p) => [...p.majorStars, ...p.minorStars]).find((s) => s.name === name)?.mutagen;
+  assert.equal(findDirectMutagen(zhongzhouWu, '太阳'), '科');
+  assert.equal(findDirectMutagen(zhongzhouRen, '天府'), '科');
 
   // 天地人三盘：地盘命宫落在原身宫地支，人盘命宫落在原福德宫地支
   const [heaven, earth, human] = await Promise.all(['heaven', 'earth', 'human'].map((plateType) =>

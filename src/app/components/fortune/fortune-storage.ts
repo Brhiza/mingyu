@@ -3,7 +3,56 @@ import type { FortuneScope } from '../../../systems/fortune/types';
 export const WEEKDAY_HEADERS = ['一', '二', '三', '四', '五', '六', '日'] as const;
 
 const FORTUNE_REPORT_STORAGE_KEY = 'mingyu.v2.fortune.reports';
+const DAILY_HEXAGRAM_STORAGE_KEY = 'mingyu.v2.daily-hexagram.v1';
 const MAX_SAVED_FORTUNE_REPORTS = 15;
+
+export interface SavedDailyHexagramRecord {
+  date: string;
+  name: string;
+  changedName?: string;
+  interName?: string;
+  palaceName?: string;
+  yaoArray?: number[];
+  promptText: string;
+  drawnAt: number;
+}
+
+export function readTodayDailyHexagram(todayStr: string): SavedDailyHexagramRecord | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(DAILY_HEXAGRAM_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedDailyHexagramRecord> | null;
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      parsed.date !== todayStr ||
+      typeof parsed.name !== 'string' ||
+      !parsed.name.trim()
+    ) {
+      return null;
+    }
+    return {
+      date: parsed.date,
+      name: parsed.name,
+      changedName: typeof parsed.changedName === 'string' ? parsed.changedName : undefined,
+      interName: typeof parsed.interName === 'string' ? parsed.interName : undefined,
+      palaceName: typeof parsed.palaceName === 'string' ? parsed.palaceName : undefined,
+      yaoArray: Array.isArray(parsed.yaoArray) ? parsed.yaoArray.filter((n): n is number => typeof n === 'number') : undefined,
+      promptText: typeof parsed.promptText === 'string' ? parsed.promptText : '',
+      drawnAt: typeof parsed.drawnAt === 'number' ? parsed.drawnAt : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writeTodayDailyHexagram(record: SavedDailyHexagramRecord): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(DAILY_HEXAGRAM_STORAGE_KEY, JSON.stringify(record));
+  } catch {}
+}
 
 export interface SavedFortuneReportEntry {
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;

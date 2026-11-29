@@ -12,6 +12,9 @@ type BirthSavedMethod =
   | 'ziwei'
   | 'qizheng-range'
   | 'qizheng'
+  | 'suyao'
+  | 'human-design'
+  | 'maya'
   | 'minglu';
 
 function makeSavedBirthHandler<M extends BirthSavedMethod>(
@@ -51,6 +54,20 @@ export const birthHandlers = {
     (await import('../systems/qizheng-range')).promptForSavedQizhengRange(data, saved, question, options)),
   'qizheng': makeSavedBirthHandler('qizheng', '七政四余结果缺少出生资料。', async (data, saved, question, options) =>
     (await import('../systems/qizheng')).promptForSavedQizheng(data, saved, question, options)),
+  'suyao': makeSavedBirthHandler('suyao', '宿曜结果缺少出生资料。', async (data, saved, question, options) =>
+    (await import('../systems/suyao')).promptForSavedSuyao(data, saved, question, options)),
+  'human-design': makeSavedBirthHandler('human-design', '人类图结果缺少出生资料。', async (data, saved, question, options) =>
+    (await import('../systems/human-design')).promptForSavedHumanDesign(data, saved, question, options)),
+  'maya': makeSavedBirthHandler('maya', '玛雅历结果缺少出生资料。', async (data, saved, question, options) => {
+    const { question: _q, currentTime: _t, outputLanguage: _l, ...source } = saved;
+    return (await import('../systems/maya')).promptForSavedMaya(data, source, question, options);
+  }),
+  'vedic': async ({ request, data, currentTime, promptOptions }) => {
+    requireSavedInput(data, '印占结果缺少出生资料。');
+    const saved = inputSchemas['vedic'].parse({ ...data.input, question: request.question });
+    const options = inputSchemas['vedic'].shape.prompt.parse(promptOptions);
+    return (await import('../systems/vedic')).promptForSavedVedic(data, saved, request.question, options, currentTime);
+  },
   'minglu': makeSavedBirthHandler('minglu', '命录结果缺少出生资料。', async (data, saved, question, options, context) => {
     const { question: _q, currentTime: _t, prompt: _p, ...source } = saved;
     return (await import('../systems/minglu')).promptForSavedMinglu(data, source, question, options, context);

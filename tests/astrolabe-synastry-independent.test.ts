@@ -52,3 +52,28 @@ test('西洋双盘支持最短圆弧组合中点盘与双人流年行运合参',
   const noComposite = await calculate('astrolabe-synastry', { ...input, options: { includeComposite: false } });
   assert.equal(noComposite.data.composite, undefined);
 });
+
+test('西洋双盘支持跨日界线球面中点 Davison 时空盘与 Marks 马克思盘', async () => {
+  const tokyo = { year: 1990, month: 5, day: 15, hour: 12, minute: 0, latitude: 35.6762, longitude: 139.6503, timezone: 9 };
+  const honolulu = { year: 1992, month: 8, day: 12, hour: 12, minute: 0, latitude: 21.3069, longitude: -157.8583, timezone: -10 };
+  const result = await calculate('astrolabe-synastry', {
+    question: '跨太平洋两地合盘时空盘与马克思盘',
+    person1: tokyo,
+    person2: honolulu,
+    options: { includeDavison: true, includeMarks: true },
+  });
+
+  const davison = result.data.davison;
+  assert.ok(davison);
+  // 东京 139.65°E 与火奴鲁鲁 -157.86°W 跨 180° 日界线，最短大圆中点经度应在太平洋侧（|lon| > 150°），绝不能算成 ~-9° 大西洋
+  assert.ok(Math.abs(davison.coordinates.longitude) > 150, `Expected Pacific midpoint, got lon=${davison.coordinates.longitude}`);
+  assert.equal(davison.points.length, 10);
+
+  const marks = result.data.marks;
+  assert.ok(marks);
+  assert.equal(marks.person1ToPerson2.points.length, 10);
+  assert.equal(marks.person2ToPerson1.points.length, 10);
+  assert.notEqual(marks.person1ToPerson2.utcDateTime, marks.person2ToPerson1.utcDateTime);
+  assert.match(result.prompt.text, /【时空盘（Davison）】/);
+  assert.match(result.prompt.text, /【马克思盘（第一人对第二人）】/);
+});

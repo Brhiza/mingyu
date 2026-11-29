@@ -4,6 +4,11 @@ import type { z } from 'zod';
 import type { astrolabeIndependentInput } from '../schema';
 import { resolveCivilTime } from './huangji/civil-time';
 import { houseAt } from './astrology/geometry';
+import {
+  calculateAstroProfection,
+  calculateAstroZodiacalReleasing,
+  calculateAstrocartographySummary,
+} from './astrology/advanced';
 
 type Input = z.infer<typeof astrolabeIndependentInput>;
 type Flow = NonNullable<Input['flow']>;
@@ -88,11 +93,47 @@ export async function calculateAstrolabeFlow(flow: Flow, birth: Input['birth'], 
       location: { ...location, meaning: flow.solarReturnLocation ? '指定地点' : '出生地' } };
   })() : null;
   const period = flow.period ? (await import('./astrolabe-period')).scanAstrolabePeriod(flow.period, birth, natal) : null;
-  return { reference, selected, transit, solarReturn: returns, secondary, solarArc, period, limitations: [
-    '行运是参考瞬时的快照，不代表整年、整月或整日的全部变化。',
-    '次限采用回归年 365.2425 日换算一岁一日；太阳弧采用推进太阳与本命太阳黄经之差。',
-    flow.solarReturnLocation ? '太阳返照宫位按指定地点计算；年、月、日参考时点仍按出生地时区定位。' : '太阳返照宫位按出生地计算；可指定返照地点经纬度。',
-    ...(period ? [] : ['未启用周期事件扫描。']),
-    '出生时间范围比较需使用西洋星盘出生范围；传统推运不能保证现实事件。',
-  ] };
+  const profection = selected.includes('profection')
+    ? beforeBirth
+      ? { status: 'not-applicable' as const, reason: '参考时刻早于出生瞬时。' }
+      : {
+          status: 'calculated' as const,
+          ...calculateAstroProfection(natalJd, referenceJd, birth.latitude, birth.longitude, 'tropical', engine),
+        }
+    : null;
+  const zodiacalReleasing = selected.includes('zodiacal-releasing')
+    ? beforeBirth
+      ? { status: 'not-applicable' as const, reason: '参考时刻早于出生瞬时。' }
+      : {
+          status: 'calculated' as const,
+          ...calculateAstroZodiacalReleasing(natalJd, referenceJd, birth.latitude, birth.longitude, 'tropical', engine),
+        }
+    : null;
+  const astrocartographyReport = selected.includes('astrocartography')
+    ? {
+        status: 'calculated' as const,
+        ...calculateAstrocartographySummary(natalJd, undefined, engine),
+      }
+    : null;
+  return {
+    reference,
+    selected,
+    transit,
+    solarReturn: returns,
+    secondary,
+    solarArc,
+    profection,
+    zodiacalReleasing,
+    astrocartography: astrocartographyReport,
+    period,
+    limitations: [
+      '行运是参考瞬时的快照，不代表整年、整月或整日的全部变化。',
+      '次限采用回归年 365.2425 日换算一岁一日；太阳弧采用推进太阳与本命太阳黄经之差。',
+      flow.solarReturnLocation ? '太阳返照宫位按指定地点计算；年、月、日参考时点仍按出生地时区定位。' : '太阳返照宫位按出生地计算；可指定返照地点经纬度。',
+      ...(selected.includes('zodiacal-releasing') ? ['黄道释放采用希腊化 360 日/年标准，解绑转折（LB）按 Valens 对宫跳跃规则定位。'] : []),
+      ...(selected.includes('astrocartography') ? ['星图地理为主要城市与纬度带四轴能量线摘要，实际落脚仍须核对全盘。'] : []),
+      ...(period ? [] : ['未启用周期事件扫描。']),
+      '出生时间范围比较需使用西洋星盘出生范围；传统推运不能保证现实事件。',
+    ],
+  };
 }

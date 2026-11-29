@@ -4,13 +4,18 @@ import { sameJsonValue } from '../json-value';
 import { calculateLifetime, type LifetimeInput } from './qimen/lifetime/chart';
 import { buildQimenStarDoorStateSummary } from './qimen/evidence';
 import { formatQimenPatternRelations } from './qimen/patterns';
-import { formatClassicExcerpts, selectQimenClassics } from './classics';
+import {
+  formatClassicExcerpts,
+  formatReferenceClassics,
+  selectQimenClassics,
+  type ReferenceClassicEntry,
+} from './classics';
 import reference from './qimen-reference.json';
 import { buildMethodSituationDigest } from './situation-digest';
 import { inferFortuneScope } from '../router-model/fortune-scope';
 import { getYearSixtyCycle, isKe } from './ganzhi-foundation';
 import { getDunJiaStem } from './qimen/layout';
-import { doorElements, hasTianPanStem } from './qimen/palace';
+import { doorElements, getTianPanStems, hasTianPanStar, hasTianPanStem, stemTombs } from './qimen/palace';
 
 type Input = z.infer<typeof qimenLifetimeInput>;
 type Data = Awaited<ReturnType<typeof calculateLifetime>>;
@@ -68,6 +73,7 @@ function buildCompactQimenFortuneBlock(
     .join('｜');
 
   const fortuneScope = inferFortuneScope(question, refYear, refTs, Number.isFinite(birthYear) ? birthYear : undefined);
+  if (fortuneScope.granularity === 'natal') return '';
   const voidSet = new Set((data.baseChart.voidPalaces ?? []).map((v) => v.palace));
   const palaces = data.baseChart.jiuGongGe;
 
@@ -91,6 +97,7 @@ function buildCompactQimenFortuneBlock(
       if (voidSet.has(palace.gong)) flags.push('空亡');
       if (door && doorElements[door] && isKe(doorElements[door], palace.element)) flags.push('门迫');
       if (QIMEN_PUNISHMENTS[lookupStem] === palace.gong) flags.push('击刑');
+      if (stemTombs[lookupStem]?.palace === palace.gong) flags.push('入墓');
       const detail = [`${door}${star}`, ...(flags.length ? [flags.join('/')] : [])].filter(Boolean).join('·');
       return `${year}${ganZhi}(${stemLabel}落${palace.name}${detail ? `·${detail}` : ''})`;
     })
@@ -176,20 +183,95 @@ function render(data: Data, question: string, options: Options, now: string) {
     .filter((text) => isFullDetail || !/同宫，宜防阻力、口舌或反复。$/u.test(text));
   const setupRuleLine = evidence.ruleSourceFacts[0]?.promptText ?? '';
   const schools = [...new Set(options?.schools ?? [])].map((id) => `${reference.schools[id].label}：${reference.schools[id].task}\n依据：${reference.schools[id].basis}`);
-  const classics = options?.includeClassics ? reference.classics.map((item) => `《${item.book}》·${item.chapter}：${item.summary}；适用条件：${item.application}`) : [];
-  const classicExcerpts = options?.includeClassics
-    ? formatClassicExcerpts(
-        selectQimenClassics({
-          zhiFu: data.baseChart.zhiFu,
-          zhiShi: data.baseChart.zhiShi,
-          deities: data.baseChart.jiuGongGe.map((gong) => gong.shenPan.god).filter(Boolean),
-          stemPairs: data.baseChart.jiuGongGe.flatMap((gong) => [
-            `${gong.tianPan.stem}${gong.diPan.stem}`,
-            ...(gong.tianPan.companionStem ? [`${gong.tianPan.companionStem}${gong.diPan.stem}`] : []),
-          ]),
-        }),
-        '典籍片段',
+  const baseChartHasMenPo = data.baseChart.jiuGongGe.some(
+    (p) => p.gong !== 5 && p.renPan.door && doorElements[p.renPan.door] && isKe(doorElements[p.renPan.door], p.element),
+  );
+  const baseChartHasGongPo = data.baseChart.jiuGongGe.some(
+    (p) => p.gong !== 5 && p.renPan.door && doorElements[p.renPan.door] && isKe(p.element, doorElements[p.renPan.door]),
+  );
+  const classics = options?.includeClassics
+    ? formatReferenceClassics(
+        reference.classics as readonly ReferenceClassicEntry[],
+        (entry) => {
+          if (entry.id === 'qimen-yin-yang-dun-and-palaces') {
+            const matched = Boolean(
+              data.baseChart.jiuGongGe.length === 9
+                && data.baseChart.zhiFu
+                && data.baseChart.zhiShi
+                && Number.isFinite(data.baseChart.juShu),
+            );
+            return {
+              matched,
+              matchedCondition: `终身局基础盘${data.baseChart.isYangDun ? '阳遁' : '阴遁'}${data.baseChart.juShu}局九宫排布完整，值符${data.baseChart.zhiFu}、值使${data.baseChart.zhiShi}`,
+            };
+          }
+          if (entry.id === 'qimen-door-palace-control') {
+            const hits = [baseChartHasMenPo ? '门迫（门克宫）' : '', baseChartHasGongPo ? '宫迫（宫克门）' : ''].filter(Boolean);
+            return {
+              matched: hits.length > 0,
+              matchedCondition: `终身局基础盘实测命中${hits.join('、')}`,
+            };
+          }
+          return false;
+        },
+        '经典资料摘要',
       )
+    : '';
+  const classicExcerpts = options?.includeClassics
+    ? (() => {
+        const focalGongs = new Set<number>();
+        const chart = data.baseChart;
+        const dayEffective = chart.ganzhi.day ? getDunJiaStem(chart.ganzhi.day) : '';
+        const yearEffective = chart.ganzhi.year ? getDunJiaStem(chart.ganzhi.year) : '';
+        for (const p of chart.jiuGongGe) {
+          if (p.gong === 5) continue;
+          if (
+            hasTianPanStar(p, chart.zhiFu)
+            || p.renPan.door === chart.zhiShi
+            || (dayEffective && hasTianPanStem(p, dayEffective))
+            || (yearEffective && hasTianPanStem(p, yearEffective))
+          ) {
+            focalGongs.add(p.gong);
+          }
+        }
+        if (selectedStage) {
+          for (const dom of selectedStage.dominantPalaces) {
+            if (dom.palace !== 5) focalGongs.add(dom.palace);
+          }
+        }
+        const focalPalaces = chart.jiuGongGe.filter((p) => p.gong !== 5 && focalGongs.has(p.gong));
+        const hasMenPo = baseChartHasMenPo;
+        const hasRuMu = chart.jiuGongGe.some(
+          (p) => p.gong !== 5 && getTianPanStems(p).some((stem) => stemTombs[stem]?.palace === p.gong),
+        );
+        const hasJiXing = chart.jiuGongGe.some(
+          (p) => p.gong !== 5 && getTianPanStems(p).some((stem) => QIMEN_PUNISHMENTS[stem] === p.gong),
+        );
+        return formatClassicExcerpts(
+          selectQimenClassics({
+            zhiFu: chart.zhiFu,
+            zhiShi: chart.zhiShi,
+            deities: [...new Set(focalPalaces.map((gong) => gong.shenPan.god).filter(Boolean))],
+            stemPairs: [...new Set(
+              focalPalaces.flatMap((gong) => {
+                const di = gong.diPan.stem;
+                if (!di) return [];
+                return getTianPanStems(gong).map((tian) => `${tian}+${di}`);
+              }),
+            )],
+            hitPatterns: [
+              ...(chart.patternTags ?? []),
+              ...(chart.classicPatterns ?? []).map((p) => p.name),
+            ],
+            hasMenPo,
+            hasRuMu,
+            hasJiXing,
+            schools: options?.schools,
+          }),
+          '典籍片段',
+          { showEmptyNote: true },
+        );
+      })()
     : '';
   const localClock = new Date(data.baseChart.timestamp + data.basis.timezone * 3_600_000).toISOString().slice(0, 19);
   const digest = buildMethodSituationDigest('qimen-lifetime', data, question);
@@ -211,7 +293,7 @@ function render(data: Data, question: string, options: Options, now: string) {
       : '',
     buildCompactQimenFortuneBlock(data, stages, question, now),
     data.input.periodRange && scope !== 'natal' ? `【动态时间事实】\n扫描当地公历日 ${data.input.periodRange.startDate} 至 ${data.input.periodRange.endDate}（含两端）；流年按立春准确分界，月建按交节瞬时定位，日支仅为日期级关系。${selectedStage ? '仅列与所选阶段相交的事实。' : ''}\n${dynamicText.length ? dynamicText.join('\n\n') : '所选范围内没有匹配的动态事实。'}` : '',
-    schools.length ? `【解读口径】\n${schools.join('\n')}` : '', classics.length ? `【经典资料摘要】\n${classics.join('\n')}` : '', classicExcerpts,
+    schools.length ? `【解读口径】\n${schools.join('\n')}` : '', classics, classicExcerpts,
     `【任务】\n围绕问题，先说明本命盘、标记和候选宫的实际依据；${stages.length ? '结合给出的阶段区间分别分析支持、制约与触发兑现条件，' : ''}区分盘面事实、传统取象和条件性推论。阶段分界不保证具体事件；${dynamicText.length ? '动态事实仅限所列立春分界、相冲月建和本命空马日支，不得虚构其他流月流日盘。' : '尚未提供适用的动态流年、流月或流日扫描，不得虚构其结果。'}`,
     `【问题】\n${question}`,
   ].filter(Boolean);

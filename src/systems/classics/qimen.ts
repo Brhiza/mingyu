@@ -1,11 +1,19 @@
+import stemPairNames from '../qimen/stem-pair-names.json';
 import { dedupeExcerpts, type ClassicExcerpt } from './types';
 
-interface QimenStemPatternEntry {
+interface QimenStemPairSpec {
   name: string;
-  auspice: string;
-  classicVerse: string;
-  modernMeaning: string;
-  category: string;
+  type: 'good' | 'bad' | 'neutral';
+  summary: string;
+}
+
+interface QimenStemVariantMeta {
+  /** 《奇门法窍》/《奇门遁甲秘笈大全》等通行后世刻本异名或分歧说明 */
+  variantNote?: string;
+  /** 格局互斥、反证或失效边界 */
+  counterCondition?: string;
+  /** 分类标签 */
+  category?: string;
 }
 
 interface QimenStarEntry {
@@ -27,486 +35,447 @@ interface QimenDeityEntry {
   modernAdvice: string;
 }
 
-const QIMEN_STEM_PATTERNS: Record<string, QimenStemPatternEntry> = {
-  '戊+戊': {
-    name: '青龙伏吟',
-    auspice: '平',
-    classicVerse: '戊加戊为青龙伏吟：凡事闭塞阻滞，静守自安，妄动招灾。',
-    modernMeaning: '当前局势处于停滞与盘整期，不宜开展新的投资或变动，宜维持现状、稳扎稳打。',
-    category: '十干克应',
+const STEM_PAIR_TABLE = stemPairNames as Record<string, QimenStemPairSpec>;
+
+const STEM_PAIR_VARIANT_META: Record<string, QimenStemVariantMeta> = {
+  戊丙: {
+    category: '十干克应·三奇贵格',
+    variantNote: '《奇门遁甲统宗》《御定奇门宝鉴》称「青龙返首」，《奇门法窍》《秘笈大全》亦作「青龙反首」；注意方向为天盘戊加地盘丙，反向丙加戊为「飞鸟跌穴」。',
+    counterCondition: '若同宫逢门迫、戊落震3击刑、戊落乾6入墓或旬空，则吉格折损乃至反凶（参见《烟波钓叟歌》「入墓休囚吉事危」）。',
   },
-  '戊+乙': {
-    name: '青龙合会',
-    auspice: '吉',
-    classicVerse: '戊加乙为青龙合会：门吉事吉，门凶事凶，求谋有贵人相助。',
-    modernMeaning: '利于合作协商、结识贵人；若配合吉门（开、休、生），事半功倍。',
-    category: '三奇得使',
+  丙戊: {
+    category: '十干克应·三奇贵格',
+    variantNote: '方向为天盘丙加地盘戊（飞鸟跌穴），切勿与天盘戊加地盘丙（青龙返首）混同。',
+    counterCondition: '若同宫逢门迫、丙落乾6入墓或旬空，须先论折损与填实/冲空条件，不可径断大吉。',
   },
-  '戊+丙': {
-    name: '青龙反首',
-    auspice: '大吉',
-    classicVerse: '戊加丙为青龙反首：动作大利，求名求利百事顺遂，若逢墓迫吉事成空。',
-    modernMeaning: '奇门第一大吉格！主动出击、开展项目、求职签约均有极大胜算，乘胜追击之时。',
-    category: '三奇贵格',
+  戊戊: {
+    variantNote: '《奇门遁甲统宗》称「青龙出地」，《奇门法窍》《秘笈大全》称「青龙伏吟」（主静守阻滞，吉凶口径分歧显著）。',
   },
-  '戊+丁': {
-    name: '青龙耀明',
-    auspice: '吉',
-    classicVerse: '戊加丁为青龙耀明：宜见上官，求名显达，词讼得理。',
-    modernMeaning: '文书、合同、面试、评奖极为有利，利于展现才华与沟通上级。',
-    category: '三奇贵格',
+  戊乙: {
+    variantNote: '《统宗》称「青龙入云」，《法窍》《秘笈大全》称「青龙合会」。',
   },
-  '戊+己': {
-    name: '贵人入狱',
-    auspice: '凶',
-    classicVerse: '戊加己为贵人入狱：公私不利，阻碍重重，防小人暗中算计。',
-    modernMeaning: '自身优势受限，易陷入制度或人情泥潭，务必防范口舌是非与暗箱操作。',
-    category: '凶格刑悖',
+  戊己: {
+    variantNote: '《统宗》称「青龙合灵」（偏吉），《法窍》《秘笈大全》称「贵人入狱」（偏凶）；判读须注明所据派别并结合门星旺衰。',
   },
-  '戊+庚': {
-    name: '值符飞宫',
-    auspice: '凶',
-    classicVerse: '戊加庚为值符飞宫：吉事化虚，主易位换人，吉事不显，凶事更凶。',
-    modernMeaning: '职位变动、居所迁移或管理权旁落，不宜坚守原位，宜主动寻求灵活转型。',
-    category: '凶格刑悖',
+  戊庚: {
+    variantNote: '《统宗》称「青龙符格」，《法窍》《秘笈大全》称「值符飞宫」。',
   },
-  '戊+辛': {
-    name: '青龙折足',
-    auspice: '凶',
-    classicVerse: '戊加辛为青龙折足：若逢吉门尚可救助，门凶必招折伤、破财与官非。',
-    modernMeaning: '行动力受挫、资金链吃紧或下属得咎，需谨防合同漏洞和财务垫资风险。',
-    category: '凶格刑悖',
+  戊辛: {
+    variantNote: '《统宗》称「青龙失惊」，《法窍》《秘笈大全》称「青龙折足」。',
   },
-  '戊+壬': {
-    name: '青龙入天牢',
-    auspice: '凶',
-    classicVerse: '戊加壬为青龙入天牢：凡占皆阻，阴阳交错，进退维谷。',
-    modernMeaning: '事务被动，受到外部不可抗力牵制，切忌强行推进，需耐心等待时机。',
-    category: '凶格刑悖',
+  戊壬: {
+    variantNote: '《统宗》称「青龙网罗」，《法窍》《秘笈大全》称「青龙入天牢」。',
   },
-  '戊+癸': {
-    name: '青龙华盖',
-    auspice: '吉',
-    classicVerse: '戊加癸为青龙华盖：门吉招福，门凶多乖，利于隐匿、修养与研学。',
-    modernMeaning: '戊癸相合，利于内部整合、技术攻关与低调筹备，不宜过分张扬。',
-    category: '十干克应',
+  乙丙: {
+    variantNote: '《统宗》称「奇仪得顺」（提示问婚防离），《法窍》《秘笈大全》称「奇仪顺遂」。',
   },
-  '乙+戊': {
-    name: '阴害阳门',
-    auspice: '平',
-    classicVerse: '乙加戊为阴害阳门：利于阴人谋事，利阴害阳，逢吉门尚可，门凶有破。',
-    modernMeaning: '利于私下沟通、女性主导或隐蔽渠道推进，公开发力易受体制掣肘。',
-    category: '十干克应',
+  乙丁: {
+    variantNote: '《统宗》称「朱雀入江」（偏阻滞），《法窍》《秘笈大全》称「奇仪相佐/奇全相佐」（偏吉）；流派吉凶分化大，须核门星旺衰。',
   },
-  '乙+乙': {
-    name: '日奇伏吟',
-    auspice: '平',
-    classicVerse: '乙加乙为日奇伏吟：不宜见贵求名，只宜安分守己，卧薪尝胆。',
-    modernMeaning: '运势平滞，行动迟缓，宜复盘和积蓄实力，不宜贸然扩张。',
-    category: '十干克应',
+  乙戊: {
+    variantNote: '《统宗》称「阴中返阳」，《法窍》《秘笈大全》称「阴害阳门」。',
   },
-  '乙+丙': {
-    name: '奇仪顺遂',
-    auspice: '大吉',
-    classicVerse: '乙加丙为奇仪顺遂：吉星高照，迁官晋职，夫妻和顺，百事可成。',
-    modernMeaning: '大吉之兆！团队协作顺畅，贵人提携，极其利于晋升、拓展与合作。',
-    category: '三奇贵格',
+  乙己: {
+    category: '十干克应·门迫入墓',
+    variantNote: '《统宗》称「日奇入雾」，《法窍》《秘笈大全》称「日奇入墓」。',
+    counterCondition: '须与天盘乙落坤2宫（未墓）之「三奇入墓」区分：此格系天盘乙加地盘己之干格，门吉尚有救应。',
   },
-  '乙+丁': {
-    name: '奇全相佐',
-    auspice: '大吉',
-    classicVerse: '乙加丁为奇全相佐：百事亨通，文书即至，词讼有理，升迁有期。',
-    modernMeaning: '文书合同、考核晋级、品牌宣传极为顺遂，万事具备东风。',
-    category: '三奇贵格',
+  乙辛: {
+    category: '十干克应·凶格刑悖',
+    variantNote: '方向为天盘乙加地盘辛（青龙逃走），反向天盘辛加地盘乙为「白虎猖狂」。',
+    counterCondition: '若逢开休生吉门或值符护持，凶势可减半；无吉门则主散失、退避。',
   },
-  '乙+己': {
-    name: '日奇入墓',
-    auspice: '凶',
-    classicVerse: '乙加己为日奇入墓：门吉尚可，门凶事必乖张，文书暗昧，防小人潜藏。',
-    modernMeaning: '自身才华受到压抑，信息不对称严重，需注意合同细节，防止被他人隐瞒真相。',
-    category: '门迫入墓',
+  辛乙: {
+    category: '十干克应·凶格刑悖',
+    variantNote: '方向为天盘辛加地盘乙（白虎猖狂），反向天盘乙加地盘辛为「青龙逃走」。',
+    counterCondition: '天盘辛金克地盘乙木，逢伤死惊白虎则凶势尤重，得吉门旺相仅主缓和。',
   },
-  '乙+庚': {
-    name: '日奇被刑',
-    auspice: '凶',
-    classicVerse: '乙加庚为日奇被刑：争讼难解，夫妻各怀异心，事多阻隔。',
-    modernMeaning: '乙庚虽合但暗藏克制，警惕合作方背信弃义或利益分配不均引发纠纷。',
-    category: '凶格刑悖',
+  丙乙: {
+    variantNote: '《统宗》称「月奇浮云」，《法窍》《秘笈大全》称「日月并行」。',
   },
-  '乙+辛': {
-    name: '青龙逃走',
-    auspice: '大凶',
-    classicVerse: '乙加辛为青龙逃走：奴仆拐带，六畜皆伤，测婚主女逃男，谋财必失。',
-    modernMeaning: '奇门著名凶格！主人员流失、资产缩水、合作解体或主动放弃，宜止损避险。',
-    category: '凶格刑悖',
+  丙庚: {
+    category: '十干克应·凶格刑悖',
+    variantNote: '方向为天盘丙加地盘庚（荧入太白），反向天盘庚加地盘丙为「太白入荧」（贼必来/利主不利客）。',
   },
-  '乙+壬': {
-    name: '日奇入地网',
-    auspice: '凶',
-    classicVerse: '乙加壬为日奇入地网：防奸人谗言，尊卑不睦，身陷是非网罗。',
-    modernMeaning: '人际关系错综复杂，谨防卷入多方纷争，切勿轻信口头承诺。',
-    category: '凶格刑悖',
+  庚丙: {
+    category: '十干克应·凶格刑悖',
+    variantNote: '方向为天盘庚加地盘丙（太白入荧），反向天盘丙加地盘庚为「荧入太白」（贼必去/门户破败）。',
   },
-  '乙+癸': {
-    name: '日奇华盖',
-    auspice: '平',
-    classicVerse: '乙加癸为日奇华盖：只宜退守隐避，求仙访道，不宜主动求名求利。',
-    modernMeaning: '宜养精蓄锐、钻研技术与内部整顿，对外拓展收效甚微。',
-    category: '十干克应',
+  丙辛: {
+    variantNote: '《统宗》称「月精合佑」，《法窍》《秘笈大全》称「日月相会」。',
   },
-  '丙+戊': {
-    name: '飞鸟跌穴',
-    auspice: '大吉',
-    classicVerse: '丙加戊为飞鸟跌穴：百事吉利，谋事不求自得，贵人主动相迎。',
-    modernMeaning: '奇门顶级吉格！天时地利人和俱备，意想不到的机会主动降临，宜果断抓住。',
-    category: '三奇贵格',
+  丁乙: {
+    variantNote: '《统宗》称「为人遁」，《法窍》《秘笈大全》称「人遁/玉女伏底」。',
   },
-  '丙+乙': {
-    name: '日月并行',
-    auspice: '大吉',
-    classicVerse: '丙加乙为日月并行：公私皆利，升迁显达，家宅吉庆。',
-    modernMeaning: '光明正大之象，利于公开竞争、演讲汇报、项目落地与团队凝聚。',
-    category: '三奇贵格',
+  丁丙: {
+    variantNote: '《统宗》称「加中复奇」，《法窍》《秘笈大全》称「星随月转」。',
   },
-  '丙+丙': {
-    name: '月奇悖师',
-    auspice: '凶',
-    classicVerse: '丙加丙为月奇悖师：文书遗失，火燥生灾，主客相争，乱中出错。',
-    modernMeaning: '情绪急躁容易坏事，注意文书遗漏、设备故障或团队争吵，务必冷静从容。',
-    category: '凶格刑悖',
+  丁壬: {
+    variantNote: '《统宗》称「丁壬化木」，《法窍》《秘笈大全》称「星奇得使/五神互合」。',
   },
-  '丙+丁': {
-    name: '月奇朱雀',
-    auspice: '吉',
-    classicVerse: '丙加丁为月奇朱雀：贵人提携，文书吉利，常人有喜，功名顺遂。',
-    modernMeaning: '利于文教、艺术、传媒、专利申请与对外合作，消息通达。',
-    category: '三奇贵格',
+  丁癸: {
+    category: '十干克应·凶格刑悖',
+    variantNote: '方向为天盘丁加地盘癸（朱雀投江），反向天盘癸加地盘丁为「螣蛇夭矫」。',
   },
-  '丙+己': {
-    name: '火入刑悖',
-    auspice: '凶',
-    classicVerse: '丙加己为火入刑悖：囚人得释，公事逢阻，吉门尚可，凶门招非。',
-    modernMeaning: '容易被旧账或琐事纠缠，合规与流程上需格外谨慎。',
-    category: '凶格刑悖',
+  癸丁: {
+    category: '十干克应·凶格刑悖',
+    variantNote: '方向为天盘癸加地盘丁（螣蛇夭矫），反向天盘丁加地盘癸为「朱雀投江」。',
   },
-  '丙+庚': {
-    name: '荧入太白',
-    auspice: '大凶',
-    classicVerse: '丙加庚为荧入太白：门户破败，盗贼侵夺，凡事逆境，防破大财。',
-    modernMeaning: '主客易位，主动进攻反而受挫，严防竞争对手截胡、盗用成果或恶意竞争。',
-    category: '凶格刑悖',
+  庚戊: {
+    variantNote: '《统宗》称「刑青龙格」，《法窍》《秘笈大全》称「天乙伏宫」。',
   },
-  '丙+辛': {
-    name: '日月相会',
-    auspice: '吉',
-    classicVerse: '丙加辛为日月相会：谋事成就，和睦融洽，利于合作谈判。',
-    modernMeaning: '丙辛化水，利于达成和解、签订合作意向与破冰沟通。',
-    category: '三奇得使',
+  庚辛: {
+    variantNote: '《统宗》称「干格白虎」，《法窍》《秘笈大全》称「白虎干格」。',
   },
-  '丙+壬': {
-    name: '火入天罗',
-    auspice: '凶',
-    classicVerse: '丙加壬为火入天罗：水火不相容，为客不利，是非相侵，波折四起。',
-    modernMeaning: '意见严重分歧，外力施压巨大，防范突发变故与情绪化决策。',
-    category: '凶格刑悖',
+  辛丁: {
+    variantNote: '《统宗》称「狱神入奇」，《法窍》《秘笈大全》称「狱神得奇」。',
   },
-  '丙+癸': {
-    name: '华盖悖师',
-    auspice: '凶',
-    classicVerse: '丙加癸为华盖悖师：阴阳不调，阴谋私欲，逢吉门尚免灾，逢凶门必殃。',
-    modernMeaning: '防暗箱操作受损，遇到模糊不清的条款务必白纸黑字厘清。',
-    category: '凶格刑悖',
+  辛癸: {
+    variantNote: '《统宗》称「直格华盖」（偏吉），《法窍》《秘笈大全》称「天牢华盖」（偏凶），须注明口径分歧。',
   },
-  '丁+戊': {
-    name: '青龙得光',
-    auspice: '大吉',
-    classicVerse: '丁加戊为青龙得光：官职升迁，常人发财，逢吉门百事皆吉。',
-    modernMeaning: '才华得到贵人赏识与资本赋能，极其利于融资、立项与升职。',
-    category: '三奇贵格',
+  壬戊: {
+    variantNote: '《统宗》称「蛇化为龙」，《法窍》《秘笈大全》称「小蛇化龙」。',
   },
-  '丁+乙': {
-    name: '玉女伏底',
-    auspice: '吉',
-    classicVerse: '丁加乙为玉女伏底：人情和美，谋求得遂，利于私下交接与谋策。',
-    modernMeaning: '人缘极佳，沟通顺畅，适合私下拜访贵人或深入谈判核心条款。',
-    category: '三奇得使',
+  癸戊: {
+    variantNote: '《统宗》称「罗网青龙」，《法窍》《秘笈大全》称「天乙会合」。',
   },
-  '丁+丙': {
-    name: '星随月转',
-    auspice: '吉',
-    classicVerse: '丁加丙为星随月转：贵人升迁，常人有喜，不宜急躁，从善如流。',
-    modernMeaning: '顺势而为即可获利，多听取团队与行业前辈的建议，切忌独断专行。',
-    category: '三奇贵格',
-  },
-  '丁+丁': {
-    name: '奇入太阴',
-    auspice: '吉',
-    classicVerse: '丁加丁为奇入太阴：文书即至，喜事遂心，所求必得。',
-    modernMeaning: '消息灵通、文书顺达，适合考试、评审、发榜与喜庆之事。',
-    category: '三奇贵格',
-  },
-  '丁+己': {
-    name: '火入勾陈',
-    auspice: '凶',
-    classicVerse: '丁加己为火入勾陈：奸私暗害，防阴人中伤，事多变卦。',
-    modernMeaning: '提防暗地流言蜚语，注意保护知识产权与商业机密。',
-    category: '凶格刑悖',
-  },
-  '丁+庚': {
-    name: '太白受制',
-    auspice: '平',
-    classicVerse: '丁加庚为太白受制：文书阻隔，先凶后吉，事多周折方成。',
-    modernMeaning: '过程波折，推进阻力大，但若能坚持原则终有转机。',
-    category: '十干克应',
-  },
-  '丁+辛': {
-    name: '朱雀入狱',
-    auspice: '凶',
-    classicVerse: '丁加辛为朱雀入狱：罪人释免，官人失位，文书迟误。',
-    modernMeaning: '合同纠纷、考核不及格或言语失误，注意规避公关风险。',
-    category: '凶格刑悖',
-  },
-  '丁+壬': {
-    name: '星奇得使',
-    auspice: '吉',
-    classicVerse: '丁加壬为五阴化禽：贵人提携，财帛丰盈，事谋皆顺。',
-    modernMeaning: '丁壬化木，利于婚姻结盟、项目签约、商业并购。',
-    category: '三奇得使',
-  },
-  '丁+癸': {
-    name: '朱雀投江',
-    auspice: '大凶',
-    classicVerse: '丁加癸为朱雀投江：文书俱失，音信杳无，官非口舌，所谋皆空。',
-    modernMeaning: '奇门大凶格！信息中断、合作翻脸、文书失效，重大决策立即暂停。',
-    category: '凶格刑悖',
-  },
-  '庚+戊': {
-    name: '天乙伏宫',
-    auspice: '大凶',
-    classicVerse: '庚加戊为天乙伏宫：百事不顺，谋为破败，换主易位，不可轻动。',
-    modernMeaning: '不可盲目投资或更换赛道，容易遭遇资金断流或核心资产受损。',
-    category: '凶格刑悖',
-  },
-  '庚+乙': {
-    name: '太白逢星',
-    auspice: '平',
-    classicVerse: '庚加乙为太白逢星：退吉进凶，私谋尚可，公干不顺。',
-    modernMeaning: '外部拓展受阻，宜退居幕后整顿内部关系与供应链。',
-    category: '十干克应',
-  },
-  '庚+丙': {
-    name: '太白入荧',
-    auspice: '凶',
-    classicVerse: '庚加丙为太白入荧：贼人必来，防盗防损，为主吉，为客凶。',
-    modernMeaning: '竞争对手主动挑衅，防守反击可占上风，不可主动挑起争端。',
-    category: '凶格刑悖',
-  },
-  '庚+庚': {
-    name: '太白同宫',
-    auspice: '大凶',
-    classicVerse: '庚加庚为战格伏吟：官灾横祸，兄弟相残，阻力重重。',
-    modernMeaning: '内部矛盾白热化，阻力达到顶点，宜以退为进，化解内耗。',
-    category: '凶格刑悖',
-  },
-  '庚+辛': {
-    name: '白虎干格',
-    auspice: '大凶',
-    classicVerse: '庚加辛为白虎干格：远行车折，求财大亏，诸事不顺。',
-    modernMeaning: '出行防意外，商务防毁约，重大财务支出务必止步。',
-    category: '凶格刑悖',
-  },
-  '庚+癸': {
-    name: '大格反覆',
-    auspice: '凶',
-    classicVerse: '庚加癸为大格冲破：百事阻滞，财散人离，音信不通。',
-    modernMeaning: '原有合作框架被打破，人事震荡，需做好危机公关准备。',
-    category: '凶格刑悖',
-  },
-  '辛+乙': {
-    name: '白虎猖狂',
-    auspice: '大凶',
-    classicVerse: '辛加乙为白虎猖狂：家败人亡，远行多殃，官司临头，大忌动用。',
-    modernMeaning: '奇门大凶格！防突发事故、严厉惩处或重大破耗，宜静不宜动。',
-    category: '凶格刑悖',
-  },
-  '辛+丁': {
-    name: '狱神得奇',
-    auspice: '吉',
-    classicVerse: '辛加丁为狱神得奇：经商务本，困境获救，逢凶化吉。',
-    modernMeaning: '绝处逢生之象，在最困难时有外部力量出手相助。',
-    category: '三奇贵格',
-  },
-  '壬+戊': {
-    name: '小蛇化龙',
-    auspice: '吉',
-    classicVerse: '壬加戊为小蛇化龙：男人显达，女人产厄，谋事得助。',
-    modernMeaning: '平台升维、跃迁突破的好时机，把握住可实现阶层或业绩跃迁。',
-    category: '三奇贵格',
-  },
-  '癸+丁': {
-    name: '螣蛇夭矫',
-    auspice: '大凶',
-    classicVerse: '癸加丁为螣蛇夭矫：文书官非，火烛惊扰，疾病绵缠，所谋大破。',
-    modernMeaning: '奇门大凶格！文书生祸、突发官司或严重阻挠，必须严防死守。',
-    category: '凶格刑悖',
-  },
-  '癸+戊': {
-    name: '天乙会合',
-    auspice: '吉',
-    classicVerse: '癸加戊为天乙会合：财喜双美，谋为皆遂，吉门大吉。',
-    modernMeaning: '资本与资源完美结合，利于投融资、签约与共赢合作。',
-    category: '三奇得使',
+  癸辛: {
+    variantNote: '《统宗》称「狱入天牢」，《法窍》《秘笈大全》称「网盖天牢」。',
   },
 };
+
+export const DUNJIA_YANYI_VOL1_URL =
+  'https://zh.wikisource.org/zh-hans/%E9%81%81%E7%94%B2%E6%BC%94%E7%BE%A9_%28%E5%9B%9B%E5%BA%AB%E5%85%A8%E6%9B%B8%E6%9C%AC%29/%E5%8D%B71';
+const DUNJIA_YANYI_VOL1_EDITION =
+  `明·程道生辑《遁甲演义（四库全书本）·卷一》（维基文库公开转录本 ${DUNJIA_YANYI_VOL1_URL}，简体转写未逐字校勘刻本）`;
+const QIMEN_EDITORIAL_EDITION =
+  '奇门遁甲传统象意编者释义（非古籍原文，原典逐字出处未校定）';
 
 const QIMEN_STAR_CLASSICS: Record<string, QimenStarEntry> = {
   天蓬星: {
     star: '天蓬星',
-    verse: '天蓬水星号大凶，行兵远遁喜重重。谋求隐晦宜安分，争斗求财两处空。',
-    nature: '大盗水神，聪明胆大、敢于冒险，亦主破财、暗昧与动荡。',
+    verse: '天蓬属坎水，传统象意偏重谋略筹划、隐匿变通与波动风险提醒，须合看门神旺衰与格局条件。',
+    nature: '传统归为坎水之星，多以胆略、变通及暗中损耗两面象意论之。',
     modernAdvice:
-      '利于暗中布局、防守隐匿、远行考察；不利公开争斗与大额投资，谨防资金漏洞与口舌暗箭。',
+      '传统取象偏向方案筹划、防守复盘与调研准备；涉及财务或重大决策须以现实风险评估为准，不作单星吉凶断言。',
   },
   天任星: {
     star: '天任星',
-    verse: '天任吉宿主生财，祭祀求官百福来。商贾经营多获利，门庭喜庆自天排。',
-    nature: '厚重之土，慈祥宽厚、勤勉务实，主百事安定、财富积累。',
-    modernAdvice: '大吉星。利于农业、地产、求职、储蓄、修造及长期合作，脚踏实地必有厚报。',
+    verse: '天任属艮土，传统归为小吉之星，象意偏重踏实积累、守成稳健与循序推进。',
+    nature: '传统归为艮土之星，多以务实、宽厚与承托力论之。',
+    modernAdvice:
+      '传统取象偏向稳步推进、基础建设、求职合作与长期整理；仍须核对同宫门迫、入墓、空亡等限制条件。',
   },
   天冲星: {
     star: '天冲星',
-    verse: '天冲勇猛出征行，求利谋私总不成。唯有开疆辟土利，风雷震荡号威名。',
-    nature: '威武雷神，性急果敢、执行力极强，主快速出击与震动。',
-    modernAdvice: '利于开拓新市场、紧急公关、打硬仗、诉讼出征；不宜慢工细活、求和或保守蓄势。',
+    verse: '天冲属震木，传统归为小吉之星，象意偏重行动力、果决响应与突破节奏。',
+    nature: '传统归为震木之星，多以迅捷、执行力与急性摩擦两面象意论之。',
+    modernAdvice:
+      '传统取象偏向需要快速响应的推进事项；若节奏过急易生疏漏，须结合现实条件与反证因素审慎权衡。',
   },
   天辅星: {
     star: '天辅星',
-    verse: '天辅文星号大吉，求官应试夺头名。设帐授徒名利遂，商贾婚娶乐和平。',
-    nature: '文曲之星，文雅博学、善于沟通、人缘极好，主教育、文化与贵人。',
-    modernAdvice: '奇门文昌第一吉星！利于升学考试、发表学术、文创传媒、签约合作与拜师学艺。',
+    verse: '天辅属巽木，传统归为上吉文星，象意偏重学习教研、文书沟通与协助配合。',
+    nature: '传统归为巽木之星，多以文化、教育、沟通协调论之。',
+    modernAdvice:
+      '传统取象偏向学习备考、文书梳理、沟通协商与团队协同；若逢空亡、门迫或煞格则须折减论断。',
   },
   天禽星: {
     star: '天禽星',
-    verse: '天禽中土尊无上，百事逢之尽吉祥。君子升迁小人利，调和万化福无疆。',
-    nature: '中宫贵星，元帅之尊，端庄忠厚、至中至正，百恶不侵。',
-    modernAdvice: '至尊吉星。统摄全局，万事皆吉。利于重大决策、政府事务、调解纠纷与权威树立。',
+    verse: '天禽居中土，传统归为上吉之星，象意偏重居中协调、持重与全局平衡。',
+    nature: '传统居中宫土位，多以中正、稳妥与统筹调和论之，实盘常依寄宫法则随宫合参。',
+    modernAdvice:
+      '传统取象偏向居中协调与综合规划，但并非无条件顺遂，须结合所寄宫位的八门、八神与干格实算结果判断。',
   },
   天心星: {
     star: '天心星',
-    verse: '天心金宿号功曹，求仙炼药遇英豪。经商迁官谋利遂，百事从心乐滔滔。',
-    nature: '乾元智星，领导魄力、医道通神、计谋深远，主高层决策与治愈。',
-    modernAdvice: '大吉星。利于战略规划、就医看病、求见长辈领导、金融投资与管理体系建立。',
+    verse: '天心属乾金，传统归为上吉之星，象意偏重统筹规划、条理管理与制度方法。',
+    nature: '传统归为乾金之星，古籍亦兼取方药、计谋与管理象意，但现代健康问题须严格遵循专业医疗意见。',
+    modernAdvice:
+      '传统取象偏向方案设计、组织管理与规范化推进；不得将星曜象意当作医疗或财务承诺。',
   },
   天柱星: {
     star: '天柱星',
-    verse: '天柱肃杀号破败，喜隐守静莫贪求。经商求谋多阻隔，远行防盗起非仇。',
-    nature: '兑金肃杀之神，能言善辩、批判挑剔，主口舌是非、破财与质疑。',
+    verse: '天柱属兑金，传统归为小凶之星，象意偏重言辞辩论、挑剔检视与口舌折损提醒。',
+    nature: '传统归为兑金之星，多以口才辨析、审视纠偏及争议损耗两面论之。',
     modernAdvice:
-      '利于辩论演说、法律诉讼、纪检审计与纠错；不宜经商交易、签订长期合同与大规模投资。',
+      '传统取象偏向审阅纠错、合规核查与辩析讨论；提示留意沟通分歧与条款细节，不作必然受损之断。',
   },
   天芮星: {
     star: '天芮星',
-    verse: '天芮授道传玄理，医星疾病最堪防。求官遇此多淹滞，嫁娶遭逢起祸殃。',
-    nature: '坤土病星，主问题漏洞、疾病、学生学习、土地与沉滞。',
+    verse: '天芮属坤土，传统归为偏重问题排查与习学之星，象意提示留意漏洞、迟滞与状态调养。',
+    nature: '传统归为坤土之星，多以待修补的缺陷、学习钻研与沉滞象意论之。',
     modernAdvice:
-      '主病灶与缺陷。在占病时代表病情，在测事时代表存在隐藏漏洞；利于求道拜师与农业土地，不宜急进。',
+      '传统取象偏向发现流程隐患、静心学习与复盘整改；如涉身体不适请以专业医学检查为准，不以盘面替代诊疗。',
   },
   天英星: {
     star: '天英星',
-    verse: '天英烈火照离明，喜庆交加酒席频。若问功名荣华显，经商借贷莫轻听。',
-    nature: '离火之英，热情华丽、名声在外，急性暴烈，主虚荣、文书与名气。',
+    verse: '天英属离火，传统归为小凶之星，象意偏重外显表达、声名展示与躁急虚浮提醒。',
+    nature: '传统归为离火之星，多以文书展示、光鲜外象及急躁易耗两面论之。',
     modernAdvice:
-      '利于品牌宣传、社交聚会、展会发布与文娱活动；不宜借贷求财、防情绪过激与合同虚假。',
+      '传统取象偏向信息发布与形象呈现；同时提示核实细节真伪、防范急躁冲动，不对借贷或财务作指令性判断。',
   },
 };
 
 const QIMEN_DOOR_CLASSICS: Record<string, QimenDoorEntry> = {
   开门: {
     door: '开门',
-    verse: '开门大吉利求谋，创业求官第一筹。经商嫁娶多顺遂，出行赴任自无忧。',
-    modernAdvice: '奇门首吉之门。利于开业启动、求职晋升、拓展新业务、公开合作与诉讼申诉。',
+    verse: '开门属乾金，传统归为三吉门之一，象意偏重公开推进、启动沟通与制度性事务。',
+    modernAdvice:
+      '传统取象偏向公开发起、求职沟通与协作推进；若逢门迫、入墓、空亡或凶格，须明确提示阻力与限制。',
   },
   休门: {
     door: '休门',
-    verse: '休门吉庆乐和平，拜见贵人百事成。求财婚姻皆如意，养生修性享安宁。',
-    modernAdvice: '养生与贵人之门。利于休养调理、见贵人、家庭和睦、婚姻嫁娶与寻求资助。',
+    verse: '休门属坎水，传统归为三吉门之一，象意偏重休整缓冲、和缓沟通与人际协调。',
+    modernAdvice:
+      '传统取象偏向休整复盘、缓和矛盾与温和协商，节奏偏稳健而不宜急进冒动。',
   },
   生门: {
     door: '生门',
-    verse: '生门生生不息方，求财置业最相当。商贾经营获大利，万事如意福绵长。',
-    modernAdvice: '求财第一吉门。利于投资、经商、买卖房产、项目启动与求医治病。',
+    verse: '生门属艮土，传统归为三吉门之一，象意偏重生长积累、经营运营与日常建设。',
+    modernAdvice:
+      '传统取象偏向日常经营、长期筹划与稳步积累；不构成金融或地产投资指令，亦不替代专业医疗判断。',
   },
   伤门: {
     door: '伤门',
-    verse: '伤门争斗起风波，捕盗索债利事多。经商行船防损伤，婚姻嫁娶起蹉跎。',
-    modernAdvice: '利于讨债索赔、捕盗追凶、竞技体育与车辆维修；不宜出行业务、签约合作与医疗手术。',
+    verse: '伤门属震木，传统象意偏重竞争博弈、碰撞损耗与主动清理，提示防范摩擦与意外。',
+    modernAdvice:
+      '传统取象偏向明确边界、追索核查与竞争性事务；提示留意沟通冲突与安全防护，不作医疗或手术决策依据。',
   },
   杜门: {
     door: '杜门',
-    verse: '杜门闭塞隐深处，避难藏形最可依。求官求财皆闭塞，修道参玄泄天机。',
+    verse: '杜门属巽木，传统象意偏重闭藏保密、防守收敛与信息受阻。',
     modernAdvice:
-      '闭塞隐秘之门。利于保密研发、隐蔽防守、闭关修炼与规避风险；不利通商洽谈与公开扩张。',
+      '传统取象偏向内部研发、保密整理与防守观察；若事项重公开拓展，则须留意信息流通与沟通瓶颈。',
   },
   景门: {
     door: '景门',
-    verse: '景门绚烂主虚华，文书宴乐锦上花。献策求名虽显达，防非防盗起惊嗟。',
+    verse: '景门属离火，传统象意偏重文书契约、信息传播、考试展示与外象声势。',
     modernAdvice:
-      '火热文采之门。利于宣传造势、考试选拔、文书合同与广告公关；防口舌虚夸与情绪内耗。',
+      '传统取象偏向方案呈现、文书起草与传播沟通；同时提示防范信息夸大、条款疏漏与情绪焦躁。',
   },
   死门: {
     door: '死门',
-    verse: '死门阴煞百事愁，唯有吊丧安葬投。求谋百事难成就，静守安分度春秋。',
+    verse: '死门属坤土，传统象意偏重停滞收束、结束旧阶段与清理遗留，不作宿命吉凶恐吓。',
     modernAdvice:
-      '终结与寂灭之门。利于丧葬纪念、破产清算、斩断孽缘与处理陈旧遗留；大忌开业与求医。',
+      '传统取象偏向阶段收尾、复盘止损与清理历史遗留问题；涉及商业开业或健康就医须依现实专业评估决定。',
   },
   惊门: {
     door: '惊门',
-    verse: '惊门震恐起是非，词讼官司惹祸危。捕贼求名当自守，婚姻商贾两相违。',
+    verse: '惊门属兑金，传统象意偏重口舌辨析、警觉提醒与突发消息带来的情绪波动。',
     modernAdvice:
-      '恐慌与辩论之门。利于法律辩护、侦破质疑与危机演练；不利合同签署、和平洽谈与求财。',
+      '传统取象偏向风险预警、法务辩析与核验疑点；提示保持冷静核查事实，不宜受情绪牵引匆忙拍板。',
   },
 };
 
 const QIMEN_DEITY_CLASSICS: Record<string, QimenDeityEntry> = {
   值符: {
     deity: '值符',
-    verse: '值符九星之领袖，万恶潜消百福臻。所向之处皆大吉，贵人相助庆无垠。',
-    modernAdvice: '八神之首，至尊庇佑。万事遇之均有大贵人提携，格局端正，谋事必成。',
+    verse: '值符为八神之首，传统象意偏重主轴纲领、规则背书与高层协调力量。',
+    modernAdvice:
+      '传统归为偏正面的统筹符号，但仍受落宫门迫、空亡、入墓与格局制约，不可断为无条件成功。',
   },
   螣蛇: {
     deity: '螣蛇',
-    verse: '螣蛇虚诈并惊疑，怪异梦魂常作祟。口舌缠绵心不定，守正防奸莫自迷。',
-    modernAdvice: '主虚惊怪异、反复无常、口舌是非。需防合同诈骗与心理焦虑，以静制动。',
+    verse: '螣蛇传统象意偏重反复多变、信息缠绕与主观焦虑感。',
+    modernAdvice:
+      '传统取象提示留意条款变更、信息不确定与情绪起伏，宜以书面核实与稳步节奏应对。',
   },
   太阴: {
     deity: '太阴',
-    verse: '太阴潜藏护身宁，密谋策划最称情。阴庇贵人多得力，行藏无碍自通亨。',
-    modernAdvice: '主隐蔽、阴庇、细致周密。利于幕后策划、保密研发、求助女性贵人与静养。',
+    verse: '太阴传统象意偏重细致周密、幕后筹划与温和缓冲。',
+    modernAdvice:
+      '传统取象偏向低调准备、细节推敲与私下沟通协调，不宜张扬冒进。',
   },
   六合: {
     deity: '六合',
-    verse: '六合和合百事欢，婚姻合伙共谋安。买卖交涉皆获利，中介调停化险艰。',
-    modernAdvice: '主和合、中介、团队、婚姻。利于商业谈判、居间斡旋、签约联姻与资源撮合。',
+    verse: '六合传统象意偏重协作撮合、多方沟通与关系维系。',
+    modernAdvice:
+      '传统取象偏向合作协商、居间协调与多方共识整理，仍须结合干格与门星核对现实条件。',
   },
   白虎: {
     deity: '白虎',
-    verse: '白虎威严杀气凝，伤残刑狱祸相仍。行兵捕盗虽得力，百事逢之受折摧。',
-    modernAdvice: '主血光伤灾、道路阻碍、凶煞威猛。利于执纪执法与竞技攻坚，余事大忌。',
+    verse: '白虎传统象意偏重刚烈压力、严峻规则与行动阻力提醒，不作宿命凶灾断言。',
+    modernAdvice:
+      '传统取象偏向严肃攻坚、规范执行与风险警示；日常重安全合规与情绪克制即可。',
   },
   玄武: {
     deity: '玄武',
-    verse: '玄武盗贼并奸谗，暗中损耗计谋繁。小人暗害须防范，破财遗失莫贪残。',
-    modernAdvice: '主暗昧、盗贼、遗失、小人与虚假。需严防信息泄露、欺诈骗局与财务破耗。',
+    verse: '玄武传统象意偏重信息模糊、隐蔽变量与遗漏损耗提醒。',
+    modernAdvice:
+      '传统取象提示加强信息核验、凭证留存与权限管理，防范沟通失真或细节疏漏。',
   },
   九地: {
     deity: '九地',
-    verse: '九地坤元厚德存，养生蓄锐静如林。利于伏匿安宁事，妄动招尤损福深。',
-    modernAdvice: '主稳固、迟缓、蓄势、长久。利于防守、长期投资、买房置地，忌急躁冒进。',
+    verse: '九地传统象意偏重沉稳守成、节奏偏缓与长周期积累。',
+    modernAdvice:
+      '传统取象偏向防守蓄力与稳步规划，节奏通常偏慢，不构成任何具体金融或置业投资指令。',
   },
   九天: {
     deity: '九天',
-    verse: '九天刚健好扬威，高瞻远瞩展雄飞。乘势直上青云路，广纳名声百事宜。',
-    modernAdvice: '主高远、远行、开拓、名气。利于主动出击、长途旅行、跨界扩张与舆论造势。',
+    verse: '九天传统象意偏重远景规划、主动拓展与外向交流。',
+    modernAdvice:
+      '传统取象偏向长远视野、外地拓展与公开表达，同时须防目标过高而脱离现实约束。',
+  },
+};
+
+/** 经核实的奇门经典原典条文与规则释义（仅在当前盘面实际命中对应规则时触发） */
+const VERIFIED_QIMEN_RULE_EXCERPTS: Record<string, ClassicExcerpt> = {
+  九星总论: {
+    book: '遁甲演义',
+    chapter: '卷一·九星总论',
+    title: '九星阴阳与吉凶分等',
+    quote: '蓬任冲辅禽阳星，英芮柱心阴宿名。辅禽心星为上吉，冲任小吉未全亨。大凶逢芮不堪遇，小凶英柱不精明。',
+    textType: 'verbatim',
+    provenance: {
+      status: 'verified',
+      sourceUrl: DUNJIA_YANYI_VOL1_URL,
+      edition: DUNJIA_YANYI_VOL1_EDITION,
+    },
+    edition: DUNJIA_YANYI_VOL1_EDITION,
+    explanation: '原典概括九星阴阳属性与传统吉凶分等，属于古法符号分类基准；实盘仍须结合月令旺衰、八门、干格与四害综合权衡。',
+    school: '《遁甲演义》/传统时家奇门口径',
+    condition: '当前盘面涉及值符九星判读',
+    counterCondition: '单星吉凶标签不可脱离落宫旺衰、门迫、入墓、空亡及现实约束直接下结论。',
+  },
+  八门总论: {
+    book: '遁甲演义',
+    chapter: '卷一·八门总论',
+    title: '八门传统用事分属',
+    quote: '八门若遇开休生，诸事逢之总称情。伤宜捕猎终须获，杜好邀遮及隐形，景上投书并破阵，惊能擒讼有声名，若问死门何所主，只宜吊死与行刑。',
+    textType: 'verbatim',
+    provenance: {
+      status: 'verified',
+      sourceUrl: DUNJIA_YANYI_VOL1_URL,
+      edition: DUNJIA_YANYI_VOL1_EDITION,
+    },
+    edition: DUNJIA_YANYI_VOL1_EDITION,
+    explanation: '原典概括古代兵家与传统择事对开、休、生、伤、杜、景、惊、死八门的象征分工；现代使用仅作传统象意参考，不作必然成败承诺。',
+    school: '《遁甲演义》/传统时家奇门口径',
+    condition: '当前盘面涉及值使八门判读',
+    counterCondition: '吉门逢门迫、入墓、旬空或五不遇时均会折损，须并列呈现限制条件与反证。',
+  },
+  门迫: {
+    book: '烟波钓叟歌',
+    chapter: '八门迫制',
+    title: '门迫（门克宫）',
+    quote: '门制其宫是迫雄',
+    textType: 'verbatim',
+    provenance: {
+      status: 'verified',
+      sourceUrl: 'https://zh.wikisource.org/wiki/%E7%85%99%E6%B3%A2%E9%87%A3%E5%8F%9F%E6%AD%8C',
+      edition: '旧题宋·赵普《烟波钓叟歌》（维基文库公开转录本 https://zh.wikisource.org/wiki/煙波釣叟歌，简体转写未逐字校勘刻本）',
+    },
+    edition: '旧题宋·赵普《烟波钓叟歌》（维基文库公开转录本 https://zh.wikisource.org/wiki/煙波釣叟歌，简体转写未逐字校勘刻本）',
+    explanation: '八门五行反克所落地盘宫位为门迫（如开门属金落震3/巽4木宫、生门属土落坎1水宫），吉门受迫吉力折损，凶门受迫阻力偏重。',
+    school: '时家转盘/飞盘通用格局',
+    variantNote: '「迫雄」各刻本及排印本亦作「迫宫」。',
+    condition: '盘面检出八门五行克所落宫位五行',
+    counterCondition: '若该宫门星旺相或得奇仪相扶，可略缓阻力，但仍以行动受阻、内耗折损论，不可按无迫纯吉断。',
+  },
+  入墓: {
+    book: '烟波钓叟歌',
+    chapter: '入墓休囚',
+    title: '天干入墓总诀',
+    quote: '十干加符若加错，入墓休囚吉事危',
+    textType: 'verbatim',
+    provenance: {
+      status: 'verified',
+      sourceUrl: 'https://zh.wikisource.org/wiki/%E7%85%99%E6%B3%A2%E9%87%A3%E5%8F%9F%E6%AD%8C',
+      edition: '旧题宋·赵普《烟波钓叟歌》（维基文库公开转录本 https://zh.wikisource.org/wiki/煙波釣叟歌，简体转写未逐字校勘刻本）',
+    },
+    edition: '旧题宋·赵普《烟波钓叟歌》（维基文库公开转录本 https://zh.wikisource.org/wiki/煙波釣叟歌，简体转写未逐字校勘刻本）',
+    explanation: '天干落入墓库之宫主气机收敛、藏而不显，逢吉格亦易折损或拖延难成。',
+    school: '《奇门遁甲统宗》三奇六仪入墓口径',
+    condition: '盘面检出天盘主干或中宫寄干落入对应墓宫',
+    variantNote: '「加符」维基文库《烟波钓叟歌》及四库全书本《遁甲演义》作「加伏」，「入墓」亦作「入库」。《奇门遁甲统宗》三奇入墓口径以乙入坤2(未)、丙入乾6(戌)、丁入艮8(丑)；本引擎统一采用乙癸坤2(未)、丙戊乾6(戌)、丁己庚辛艮8(丑)、壬巽4(辰)。阴干逆行长生别派作乙入乾6(戌)、辛入巽4(辰)，须标明流派口径。',
+    counterCondition: '若逢值时冲墓或旺相有力，可待冲破墓库之期再显用；原局逢墓先论迟滞与减力。',
+  },
+  三奇入墓: {
+    book: '奇门遁甲统宗',
+    chapter: '三奇入墓',
+    title: '三奇入墓宫位',
+    quote: '乙奇入坤二宫（未墓）、丙奇入乾六宫（戌墓）、丁奇入艮八宫（丑墓），皆作三奇入墓论。',
+    textType: 'paraphrase',
+    provenance: {
+      status: 'editorial',
+      edition: '综括《奇门遁甲统宗·三奇入墓歌》宫位规则提要（非逐字原典）',
+      note: '本条为三奇入墓宫位规则释义，非《奇门遁甲统宗》逐字原典。',
+    },
+    edition: '综括《奇门遁甲统宗·三奇入墓歌》宫位规则提要（非逐字原典）',
+    explanation: '乙奇落坤2、丙奇落乾6、丁奇落艮8为三奇入墓，奇力受藏难以舒展。',
+    school: '《奇门遁甲统宗》口径',
+    condition: '天盘乙落坤2、丙落乾6或丁落艮8',
+    variantNote: '另见阴干逆行长生派以乙入乾6(戌)为墓，推演时须与本引擎坤2(未)口径区隔说明。',
+  },
+  击刑: {
+    book: '烟波钓叟歌',
+    chapter: '六仪击刑',
+    title: '六仪击刑',
+    quote: '六仪击刑何太凶，甲子值符愁向东',
+    textType: 'verbatim',
+    provenance: {
+      status: 'verified',
+      sourceUrl: 'https://zh.wikisource.org/wiki/%E7%85%99%E6%B3%A2%E9%87%A3%E5%8F%9F%E6%AD%8C',
+      edition: '旧题宋·赵普《烟波钓叟歌》（维基文库公开转录本 https://zh.wikisource.org/wiki/煙波釣叟歌，简体转写未逐字校勘刻本）',
+    },
+    edition: '旧题宋·赵普《烟波钓叟歌》（维基文库公开转录本 https://zh.wikisource.org/wiki/煙波釣叟歌，简体转写未逐字校勘刻本）',
+    explanation: '六甲隐于六仪，落入与旬首地支相刑之宫（甲子戊震3、甲戌己坤2、甲申庚艮8、甲午辛离9、甲辰壬巽4、甲寅癸巽4）为击刑，主别扭受损、折损难安。',
+    school: '通行奇门六仪击刑口径',
+    condition: '天盘主干或寄干落入六仪相刑宫位',
+    counterCondition: '若同宫并见吉格（如青龙返首逢戊落震3），须以「吉格受刑折损/先顺后折」反证，不可径作纯吉。',
+  },
+  三奇得使: {
+    book: '烟波钓叟歌',
+    chapter: '三奇得使',
+    title: '三奇得使',
+    quote: '三奇得使诚堪使，六甲遇之非小补',
+    textType: 'verbatim',
+    provenance: {
+      status: 'verified',
+      sourceUrl: 'https://zh.wikisource.org/wiki/%E7%85%99%E6%B3%A2%E9%87%A3%E5%8F%9F%E6%AD%8C',
+      edition: '旧题宋·赵普《烟波钓叟歌》（维基文库公开转录本 https://zh.wikisource.org/wiki/煙波釣叟歌，简体转写未逐字校勘刻本）；兼参《御定奇门宝鉴》',
+    },
+    edition: '旧题宋·赵普《烟波钓叟歌》（维基文库公开转录本 https://zh.wikisource.org/wiki/煙波釣叟歌，简体转写未逐字校勘刻本）；兼参《御定奇门宝鉴》',
+    explanation: '天盘三奇加临值使或六甲所遁之宫（或值使吉门加奇），传统主助力与推进条件较顺。',
+    school: '《烟波钓叟歌》/《御定奇门宝鉴》双口径',
+    condition: '盘面实际命中三奇得使',
+    counterCondition: '若同宫遇门迫、入墓或旬空，得使之力受掣肘，须待出空或解迫方验。',
+  },
+  三遁: {
+    book: '烟波钓叟歌',
+    chapter: '三遁格',
+    title: '天遁/地遁/人遁',
+    quote: '天地人分三遁名，天遁月精华盖临',
+    textType: 'verbatim',
+    provenance: {
+      status: 'verified',
+      sourceUrl: 'https://zh.wikisource.org/wiki/%E7%85%99%E6%B3%A2%E9%87%A3%E5%8F%9F%E6%AD%8C',
+      edition: '旧题宋·赵普《烟波钓叟歌》（维基文库公开转录本 https://zh.wikisource.org/wiki/煙波釣叟歌，简体转写未逐字校勘刻本）',
+    },
+    edition: '旧题宋·赵普《烟波钓叟歌》（维基文库公开转录本 https://zh.wikisource.org/wiki/煙波釣叟歌，简体转写未逐字校勘刻本）',
+    explanation: '天遁（丙+生门+地盘丁/戊）、地遁（乙+开门+地盘己）、人遁（丁+休门+太阴）为传统上吉隐蔽成事之格。',
+    school: '《烟波钓叟歌》/《奇门遁甲统宗》口径',
+    condition: '盘面实际命中天遁、地遁或人遁',
+    variantNote: '天遁地盘《统宗》兼见地盘丁与地盘戊两说，本引擎已同步核验。',
+    counterCondition: '逢门迫、入墓、旬空或五不遇时则吉格减力。',
+  },
+  玉女守门: {
+    book: '御定奇门宝鉴',
+    chapter: '吉格·玉女守门',
+    title: '玉女守门',
+    quote: '地盘六丁守直使之门也。',
+    textType: 'verbatim',
+    provenance: {
+      status: 'verified',
+      sourceUrl: 'https://ctext.org/wiki.pl?if=gb&res=413913',
+      edition: '清康熙《御定奇门宝鉴》（四库本/中国哲学书电子化计划公开转录本 https://ctext.org/wiki.pl?if=gb&res=413913，简体转写未逐字校勘刻本）',
+    },
+    edition: '清康熙《御定奇门宝鉴》（四库本/中国哲学书电子化计划公开转录本 https://ctext.org/wiki.pl?if=gb&res=413913，简体转写未逐字校勘刻本）',
+    explanation: '值使之门加临地盘丁奇，传统主宴会、和合与低调协商之象。',
+    school: '《御定奇门宝鉴》口径',
+    condition: '值使门落宫地盘为丁',
+    counterCondition: '若值使门属凶门且门迫，则吉象受限。',
   },
 };
 
@@ -522,29 +491,132 @@ function matchDoor(zhiShi: string): QimenDoorEntry | undefined {
   return key ? QIMEN_DOOR_CLASSICS[key] : undefined;
 }
 
+function parseStemPair(raw: string): { heaven: string; earth: string; compact: string; display: string } | null {
+  const cleaned = raw.trim();
+  if (!cleaned) return null;
+  if (cleaned.includes('+')) {
+    const [heaven, earth] = cleaned.split('+').map((s) => s.trim());
+    if (heaven?.length === 1 && earth?.length === 1) {
+      return { heaven, earth, compact: `${heaven}${earth}`, display: `${heaven}+${earth}` };
+    }
+    return null;
+  }
+  if (cleaned.length === 2) {
+    return { heaven: cleaned[0], earth: cleaned[1], compact: cleaned, display: `${cleaned[0]}+${cleaned[1]}` };
+  }
+  return null;
+}
+
+function auspiceLabel(type: QimenStemPairSpec['type'], compact: string): string {
+  if (compact === '戊丙' || compact === '丙戊') return '大吉';
+  if (compact === '乙辛' || compact === '辛乙' || compact === '丁癸' || compact === '癸丁' || compact === '丙庚') {
+    return '大凶';
+  }
+  return type === 'good' ? '吉' : type === 'bad' ? '凶' : '平';
+}
+
+export interface SelectQimenClassicsInput {
+  zhiFu?: string;
+  zhiShi?: string;
+  deities?: string[];
+  stemPairs?: string[];
+  /** 盘面实际命中的格局名称/标签（如 门迫、击刑、入墓、三奇得使、天遁、玉女守门等） */
+  hitPatterns?: string[];
+  hasMenPo?: boolean;
+  hasRuMu?: boolean;
+  hasJiXing?: boolean;
+  schools?: string[];
+}
+
 export function selectQimenClassics({
   zhiFu,
   zhiShi,
   deities,
   stemPairs,
-}: {
-  zhiFu?: string;
-  zhiShi?: string;
-  deities?: string[];
-  stemPairs?: string[];
-} = {}): ClassicExcerpt[] {
+  hitPatterns,
+  hasMenPo,
+  hasRuMu,
+  hasJiXing,
+}: SelectQimenClassicsInput = {}): ClassicExcerpt[] {
   const results: ClassicExcerpt[] = [];
+  const patternPool = (hitPatterns ?? []).join(' ');
 
+  // 1. 优先加入盘面实际命中的已核原典规则（门迫/入墓/击刑/三遁/三奇得使/玉女守门）
+  if (hasMenPo || patternPool.includes('门迫')) {
+    results.push(VERIFIED_QIMEN_RULE_EXCERPTS.门迫);
+  }
+  if (hasJiXing || patternPool.includes('击刑')) {
+    results.push(VERIFIED_QIMEN_RULE_EXCERPTS.击刑);
+  }
+  if (
+    patternPool.includes('日奇入墓')
+    || patternPool.includes('月奇入墓')
+    || patternPool.includes('星奇入墓')
+    || /入墓（[^）]*[乙丙丁]/.test(patternPool)
+  ) {
+    results.push(VERIFIED_QIMEN_RULE_EXCERPTS.三奇入墓);
+  }
+  if (hasRuMu || patternPool.includes('入墓')) {
+    results.push(VERIFIED_QIMEN_RULE_EXCERPTS.入墓);
+  }
+  if (patternPool.includes('三奇得使')) {
+    results.push(VERIFIED_QIMEN_RULE_EXCERPTS.三奇得使);
+  }
+  if (/(?:天遁|地遁|人遁)/.test(patternPool)) {
+    results.push(VERIFIED_QIMEN_RULE_EXCERPTS.三遁);
+  }
+  if (patternPool.includes('玉女守门')) {
+    results.push(VERIFIED_QIMEN_RULE_EXCERPTS.玉女守门);
+  }
+
+  // 2. 实际命中的十干克应（完整覆盖 81 组，显式标明「天盘干加地盘干」方向，标注为编者释义）
+  if (stemPairs?.length) {
+    for (const raw of stemPairs) {
+      const parsed = parseStemPair(raw);
+      if (!parsed || !Object.hasOwn(STEM_PAIR_TABLE, parsed.compact)) continue;
+      const spec = STEM_PAIR_TABLE[parsed.compact];
+      const meta = STEM_PAIR_VARIANT_META[parsed.compact];
+      const auspice = auspiceLabel(spec.type, parsed.compact);
+      results.push({
+        book: '奇门遁甲统宗',
+        chapter: meta?.category ?? '十干克应',
+        title: `天盘${parsed.heaven}加地盘${parsed.earth}（${spec.name}）`,
+        quote: spec.summary,
+        textType: 'paraphrase',
+        provenance: {
+          status: 'editorial',
+          edition: '同步本引擎《奇门遁甲统宗》/《御定奇门宝鉴》八十一格口径提要（非逐字原典）',
+          note: '十干克应原典断辞在各传本用字不一，此处以编者释义呈现，不作逐字古文引用。',
+        },
+        edition: '同步本引擎《奇门遁甲统宗》/《御定奇门宝鉴》八十一格口径提要（非逐字原典）',
+        school: '天盘干加地盘干（上干为天盘、下干为地盘）',
+        condition: `天盘${parsed.heaven}+地盘${parsed.earth} · ${auspice}`,
+        ...(meta?.counterCondition ? { counterCondition: meta.counterCondition } : {}),
+        ...(meta?.variantNote ? { variantNote: meta.variantNote } : {}),
+      });
+    }
+  }
+
+  // 3. 值符九星、值使八门与重点八神：优先附已核验《遁甲演义·卷一》总论原典节录，单星/单门/单神仅作编者释义（非原文）
   if (zhiFu) {
     const star = matchStar(zhiFu.trim());
     if (star) {
+      results.push(VERIFIED_QIMEN_RULE_EXCERPTS.九星总论);
       results.push({
-        book: '奇门遁甲秘笈大全',
-        chapter: '九星篇',
+        book: '奇门传统象意整理',
+        chapter: '九星象意释义',
         title: star.star,
         quote: star.verse,
+        textType: 'paraphrase',
+        provenance: {
+          status: 'editorial',
+          edition: QIMEN_EDITORIAL_EDITION,
+          note: '已移除未核实的七言韵句；本条为编者对传统九星象征含义与边界条件的释义（非古籍原文）。',
+        },
+        edition: QIMEN_EDITORIAL_EDITION,
         explanation: `${star.nature} ${star.modernAdvice}`,
-        condition: star.star,
+        condition: `值符星：${star.star}`,
+        counterCondition: '九星象意须结合月令旺衰、八门、八神、天干克应及四害条件综合判读，不得作确定性现实指令。',
       });
     }
   }
@@ -552,13 +624,22 @@ export function selectQimenClassics({
   if (zhiShi) {
     const door = matchDoor(zhiShi.trim());
     if (door) {
+      results.push(VERIFIED_QIMEN_RULE_EXCERPTS.八门总论);
       results.push({
-        book: '奇门遁甲秘笈大全',
-        chapter: '八门篇',
+        book: '奇门传统象意整理',
+        chapter: '八门象意释义',
         title: door.door,
         quote: door.verse,
+        textType: 'paraphrase',
+        provenance: {
+          status: 'editorial',
+          edition: QIMEN_EDITORIAL_EDITION,
+          note: '已移除未核实的七言韵句；本条为编者对传统八门象征含义与边界条件的释义（非古籍原文）。',
+        },
+        edition: QIMEN_EDITORIAL_EDITION,
         explanation: door.modernAdvice,
-        condition: door.door,
+        condition: `值使门：${door.door}`,
+        counterCondition: '八门象意受门迫、空亡、入墓与格局制约，不代表现实必然结果，也不构成医疗、投资或安全指令。',
       });
     }
   }
@@ -569,38 +650,20 @@ export function selectQimenClassics({
       if (!key || !Object.hasOwn(QIMEN_DEITY_CLASSICS, key)) continue;
       const deity = QIMEN_DEITY_CLASSICS[key];
       results.push({
-        book: '奇门遁甲秘笈大全',
-        chapter: '八神篇',
+        book: '奇门传统象意整理',
+        chapter: '八神象意释义',
         title: deity.deity,
         quote: deity.verse,
+        textType: 'paraphrase',
+        provenance: {
+          status: 'editorial',
+          edition: QIMEN_EDITORIAL_EDITION,
+          note: '已移除未核实的七言韵句；本条为编者对传统八神象征含义与边界条件的释义（非古籍原文）。',
+        },
+        edition: QIMEN_EDITORIAL_EDITION,
         explanation: deity.modernAdvice,
-        condition: deity.deity,
-      });
-    }
-  }
-
-  if (stemPairs?.length) {
-    for (const raw of stemPairs) {
-      const cleaned = raw?.trim();
-      if (!cleaned) continue;
-      const normalized =
-        !cleaned.includes('+') && cleaned.length === 2
-          ? `${cleaned[0]}+${cleaned[1]}`
-          : cleaned;
-      const key = Object.hasOwn(QIMEN_STEM_PATTERNS, cleaned)
-        ? cleaned
-        : Object.hasOwn(QIMEN_STEM_PATTERNS, normalized)
-          ? normalized
-          : undefined;
-      if (!key) continue;
-      const pattern = QIMEN_STEM_PATTERNS[key];
-      results.push({
-        book: '奇门遁甲',
-        chapter: pattern.category,
-        title: `${key}（${pattern.name}）`,
-        quote: pattern.classicVerse,
-        explanation: pattern.modernMeaning,
-        condition: `${key} · ${pattern.auspice}`,
+        condition: `命中八神：${deity.deity}`,
+        counterCondition: '八神仅作辅助象意参考，须服从用神落宫整体生克、门星旺衰与现实条件约束。',
       });
     }
   }

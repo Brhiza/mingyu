@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import type { ziweiIndependentInput } from '../schema';
 import { sameJsonValue } from '../json-value';
 import { chinaDstAdvisory, resolveBirthClock, correctBirthClock, lunarDateDiscrepancy } from './birth-time';
-import { createTimezoneOffsetReader, getCivilDateTimeAtFixedOffset, createUtcTimestamp } from './huangji/civil-time';
+import { createTimezoneOffsetReader, getCivilDateTimeAtFixedOffset } from './huangji/civil-time';
 import { buildScopePalaceFlying, buildThreeTierMutagenOverlay, buildZiweiStructureHighlights, formatFeixingHighlights, formatNatalFlying, formatScopeFlying, formatScopeFlyingHighlights, formatScopeMutagens, formatThreeTierMutagenOverlay, locateScopeMutagens } from './ziwei-flying';
 import { buildMethodSituationDigest } from './situation-digest';
 import { detectZiweiPatterns, formatZiweiPatternRelations, formatZiweiPatterns } from './ziwei-patterns';
@@ -18,6 +18,7 @@ import {
   getPalaceNames,
   normalizeZiweiRules,
   resolveLeapMonthOffset,
+  resolveZiweiEffectiveCalendar,
   type HeavenlyStem,
   type ZiweiEngineRules,
   type ZiweiStar,
@@ -41,6 +42,86 @@ export function collectZiweiMajorStars(
     .filter((p) => p.name === '命宫' || p.isBodyPalace)
     .flatMap((p) => p.majorStars.map((s) => s.name));
   return focus.length ? focus : palaces.flatMap((p) => p.majorStars.map((s) => s.name));
+}
+
+const ZIWEI_TOPIC_PALACE_HINTS: Partial<Record<NonNullable<NonNullable<Options>['topic']>, readonly string[]>> = {
+  relationship: ['夫妻'],
+  'relationship-push': ['夫妻', '福德'],
+  'relationship-decision': ['夫妻', '福德'],
+  'reconciliation-decision': ['夫妻', '福德'],
+  children: ['子女'],
+  'career-wealth': ['官禄', '财帛'],
+  'job-change': ['官禄', '迁移'],
+  'startup-partnership': ['官禄', '财帛'],
+  'investment-partnership': ['财帛', '田宅'],
+  family: ['父母', '兄弟', '田宅'],
+  'home-move': ['田宅', '迁移'],
+  'settle-relocate': ['迁移', '田宅'],
+  social: ['迁移', '兄弟'],
+  emotion: ['福德', '疾厄'],
+  health: ['疾厄', '福德'],
+  study: ['官禄', '父母'],
+  'study-advance': ['官禄', '父母'],
+  'exam-landing': ['官禄', '父母'],
+};
+
+export function selectZiweiClassicsForPalaces(
+  palaces: ReadonlyArray<{
+    name: string;
+    isBodyPalace?: boolean;
+    majorStars: ReadonlyArray<{ name: string; mutagen?: string }>;
+    minorStars?: ReadonlyArray<{ name: string; mutagen?: string }>;
+    adjectiveStars?: ReadonlyArray<{ name: string; mutagen?: string }>;
+  }>,
+  opts?: { topic?: NonNullable<Options>['topic']; schools?: readonly string[]; isUnknownTime?: boolean },
+) {
+  const topicHints = opts?.topic ? ZIWEI_TOPIC_PALACE_HINTS[opts.topic] ?? [] : [];
+  const isFocalPalace = (p: { name: string; isBodyPalace?: boolean }) =>
+    p.name === '命宫' || Boolean(p.isBodyPalace) || topicHints.some((hint) => p.name.includes(hint));
+  const focalPalaces = palaces.filter(isFocalPalace);
+  const targetPalaces = focalPalaces.length ? focalPalaces : palaces;
+  const focalStars = targetPalaces.flatMap((p) => p.majorStars.map((s) => s.name));
+  const allStarsOf = (p: typeof palaces[number]) => [
+    ...p.majorStars,
+    ...(p.minorStars ?? []),
+    ...(p.adjectiveStars ?? []),
+  ];
+  const hasZiFuSamePalace = palaces.some((p) => {
+    const names = new Set(p.majorStars.map((s) => s.name));
+    return names.has('紫微') && names.has('天府');
+  });
+  const hasHuoTanSamePalace = palaces.some((p) => {
+    const names = new Set(allStarsOf(p).map((s) => s.name));
+    return names.has('贪狼') && (names.has('火星') || names.has('铃星'));
+  });
+  const mingIdx = palaces.findIndex((p) => p.name === '命宫');
+  const sanFangIndices = mingIdx >= 0 ? [mingIdx, (mingIdx + 4) % 12, (mingIdx + 8) % 12, (mingIdx + 6) % 12] : [];
+  const sanFangNames = new Set(
+    sanFangIndices.flatMap((idx) => (palaces[idx] ? allStarsOf(palaces[idx]).map((s) => s.name) : [])),
+  );
+  const hasChangQuOrFuBiFocus =
+    (sanFangNames.has('文昌') && sanFangNames.has('文曲'))
+    || (sanFangNames.has('左辅') && sanFangNames.has('右弼'));
+  const hasYangTuoJiaJi = palaces.some((p, idx) => {
+    const cur = allStarsOf(p);
+    if (!cur.some((s) => s.mutagen === '忌')) return false;
+    const prev = palaces[(idx + 11) % 12];
+    const next = palaces[(idx + 1) % 12];
+    if (!prev || !next) return false;
+    const prevNames = new Set(allStarsOf(prev).map((s) => s.name));
+    const nextNames = new Set(allStarsOf(next).map((s) => s.name));
+    return (prevNames.has('擎羊') && nextNames.has('陀罗')) || (prevNames.has('陀罗') && nextNames.has('擎羊'));
+  });
+  const starPool = focalStars.length ? focalStars : collectZiweiMajorStars(palaces);
+  return selectZiweiClassics(starPool, 6, {
+    hasZiFuSamePalace,
+    hasHuoTanSamePalace,
+    hasChangQuOrFuBiFocus,
+    hasYangTuoJiaJi,
+    isUnknownTime: opts?.isUnknownTime,
+    schools: opts?.schools,
+    topicLabel: opts?.topic ? topicLabels[opts.topic] : undefined,
+  });
 }
 
 type Input = z.infer<typeof ziweiIndependentInput>;
@@ -83,6 +164,7 @@ const algorithmLabels: Record<ZiweiEngineRules['algorithm'], string> = {
 const mutagenLabels: Record<ZiweiEngineRules['mutagenSchool'], string> = {
   default: '通行四化',
   zhongzhou: '中州四化',
+  zhanyan: '占验四化',
   quanshu: '全书四化',
   tianfu: '天府科四化',
 };
@@ -131,11 +213,14 @@ async function calculateExactData(source: Source) {
   const wall = getCivilDateTimeAtFixedOffset(new Date(corrected.timestamp), resolved.timezone);
   const rules = normalizeZiweiRules(source.rules);
   const originalIndex = timeIndex(wall.hour);
-  const effectiveDate = rules.dayDivide === 'forward' && originalIndex === 12 ? getCivilDateTimeAtFixedOffset(new Date(createUtcTimestamp(wall.year, wall.month - 1, wall.day + 1)), 0) : wall;
-  const effectiveIndex = rules.dayDivide === 'forward' && originalIndex === 12 ? 0 : originalIndex;
+  const { effectiveDate, effectiveTimeIndex: effectiveIndex } = resolveZiweiEffectiveCalendar(
+    { year: wall.year, month: wall.month, day: wall.day },
+    originalIndex,
+    rules.dayDivide,
+  );
   if (effectiveDate.year < 1 || effectiveDate.year > 2500) throw new Error('独立紫微排盘日期须在公元 1 至 2500 年。');
   const chart = buildZiweiAstrolabe({
-    solarDate: { year: effectiveDate.year, month: effectiveDate.month, day: effectiveDate.day },
+    solarDate: effectiveDate,
     timeIndex: effectiveIndex,
     gender: source.gender,
     rules,
@@ -169,8 +254,9 @@ async function calculateExactData(source: Source) {
     const offset = birth.timeZoneId ? createTimezoneOffsetReader(birth.timeZoneId)(timestamp) : resolved.timezone;
     const local = getCivilDateTimeAtFixedOffset(new Date(timestamp), offset);
     if (local.year < 1 || local.year > 2500) throw new Error('运限当地年份须在公元 1 至 2500 年。');
-    const index = timeIndex(local.hour), calculationIndex = rules.dayDivide === 'current' && index === 12 ? 0 : index;
-    const horoscope = buildZiweiHoroscope(chart, { year: local.year, month: local.month, day: local.day }, calculationIndex, {
+    const index = timeIndex(local.hour);
+    const calculationIndex = rules.dayDivide === 'current' && index === 12 ? 0 : index;
+    const horoscope = buildZiweiHoroscope(chart, { year: local.year, month: local.month, day: local.day }, index, {
       solarTermMoment: { year: local.year, month: local.month, day: local.day, hour: local.hour, minute: local.minute, second: local.second },
       birthBirthdayMonthDay: { month: wall.month, day: wall.day },
     });
@@ -337,6 +423,7 @@ function buildCompactZiweiFortuneBlock(data: ExactData, question: string, includ
   }
 
   const fortuneScope = inferFortuneScope(question, refYear, refTs, Number.isFinite(birthYear) ? birthYear : undefined);
+  if (fortuneScope.granularity === 'natal') return '';
   const yearlyLine = fortuneScope.years.map((year) => {
     const ganZhi = getYearSixtyCycle(year);
     const stem = ganZhi[0] as HeavenlyStem;
@@ -457,7 +544,13 @@ function renderExact(data: ExactData, question: string, options?: Options) {
     `【主题】\n${topicLabels[topic]}；优先核对${topicFocus[topic]}。根据盘中列出的实际宫位和星曜回答，列出依据、不同解释及需要现实核验的条件，不虚构未计算的格局或飞化。`,
     formatSchoolAlgorithmSection(evaluateZiweiSchoolAlgorithms(data, options?.schools)),
     options?.schools?.length ? `【解读口径】\n${options.schools.map((school) => schoolTasks[school]).join('\n')}` : '',
-    options?.includeClassics ? formatClassicExcerpts(selectZiweiClassics(collectZiweiMajorStars(data.natal.palaces)), '典籍片段') : '',
+    options?.includeClassics
+      ? formatClassicExcerpts(
+          selectZiweiClassicsForPalaces(data.natal.palaces, { topic, schools: options?.schools }),
+          '典籍片段',
+          { showEmptyNote: true },
+        )
+      : '',
     `【限制】\n${data.limitations.join('\n')}`, `【问题】\n${question}`].filter(Boolean).join('\n\n');
   return { text };
 }
@@ -492,7 +585,21 @@ function render(data: Data, question: string, options?: Options) {
     `【候选盘】\n${rows.join('\n\n')}\n主星以外的完整星曜与各层运限见结构化结果；可按 candidateIndex 选择一个候选生成详细提示词。`,
     `【主题】\n${topicLabels[topic]}；优先核对${topicFocus[topic]}。分别指出各候选的共同点、差异和现实核验条件，不把任一候选当作已确定命盘。`,
     schoolText ? `【解读口径】\n${schoolText}${options?.schools?.includes('feixing') && levels.length ? '\n各候选的运限宫名与本命宫干飞化映射未在比较摘要展开；可通过 candidateIndex 选择候选查看。' : ''}` : '',
-    options?.includeClassics ? formatClassicExcerpts(dedupeExcerpts(unknown.candidates.flatMap((candidate) => selectZiweiClassics(collectZiweiMajorStars(candidate.chart.natal.palaces)))), '典籍片段') : '',
+    options?.includeClassics
+      ? formatClassicExcerpts(
+          dedupeExcerpts(
+            unknown.candidates.flatMap((candidate) =>
+              selectZiweiClassicsForPalaces(candidate.chart.natal.palaces, {
+                topic,
+                schools: options?.schools,
+                isUnknownTime: true,
+              }),
+            ),
+          ).slice(0, 8),
+          '典籍片段',
+          { showEmptyNote: true, emptyNote: '当前出生候选盘未命中已录紫微典籍条目；请先定盘后结合实算星曜与四化判断。' },
+        )
+      : '',
     `【限制】\n${[...new Set(unknown.candidates.flatMap((candidate) => candidate.chart.limitations))].join('\n')}`, `【问题】\n${question}`].filter(Boolean).join('\n\n');
   return { text };
 }
@@ -504,5 +611,6 @@ export async function ziweiIndependent(input: Input) {
 export async function promptForSavedZiweiIndependent(data: unknown, source: Source, question: string, options?: Options) {
   const expected = await calculateZiweiIndependentData(source);
   if (!sameJsonValue(data, expected)) throw new Error('紫微盘面与出生资料或运限时刻不一致。');
-  return render(expected, question, options ?? source.prompt);
+  const fallback = source.prompt ? { ...source.prompt, includeClassics: false } : undefined;
+  return render(expected, question, options ?? fallback);
 }

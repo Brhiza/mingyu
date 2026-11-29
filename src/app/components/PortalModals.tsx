@@ -19,6 +19,7 @@ import {
   Badge,
   Button,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -129,7 +130,7 @@ function BirthPlaceDialog({ session }: { session: PlaceModalSession | null }) {
           <DialogDescription>当前暂选：{summaryText}</DialogDescription>
         </DialogHeader>
 
-        <div className="grid min-h-0 flex-1 gap-3 overflow-y-auto px-5 py-4">
+        <DialogBody className="grid gap-3">
           <div className="relative flex items-center">
             <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[var(--text-muted)]" />
             <Input
@@ -266,7 +267,7 @@ function BirthPlaceDialog({ session }: { session: PlaceModalSession | null }) {
               </div>
             </div>
           )}
-        </div>
+        </DialogBody>
 
         <DialogFooter className="birth-place-modal-actions">
           <Button
@@ -344,7 +345,7 @@ function QuestionInspirationDialog({ session }: { session: InspirationModalSessi
           </DialogTitle>
         </DialogHeader>
 
-        <div className="grid min-h-0 flex-1 gap-3 overflow-y-auto px-5 py-4">
+        <DialogBody className="grid gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
             {filters.map((f) => (
               <Button
@@ -406,7 +407,7 @@ function QuestionInspirationDialog({ session }: { session: InspirationModalSessi
               ))}
             </div>
           )}
-        </div>
+        </DialogBody>
       </DialogContent>
     </Dialog>
   );
@@ -524,7 +525,7 @@ function TermDetailDialog({ session }: { session: TermModalSession | null }) {
           {subtitle && <DialogDescription>{subtitle}</DialogDescription>}
         </DialogHeader>
 
-        <div className="flex max-h-[64vh] flex-col gap-3.5 overflow-y-auto px-5 py-4 text-[13.5px] leading-relaxed text-[var(--text-primary)]">
+        <DialogBody className="flex max-h-[64vh] flex-col gap-3.5 text-[13.5px] leading-relaxed text-[var(--text-primary)]">
           {resolved?.term && (
             <div className="flex flex-col gap-3">
               <div className="rounded-[var(--radius-md)] border border-[var(--border-soft)] bg-[var(--surface-soft)] px-4 py-3">
@@ -678,7 +679,7 @@ function TermDetailDialog({ session }: { session: TermModalSession | null }) {
               )}
             </div>
           )}
-        </div>
+        </DialogBody>
 
         <DialogFooter>
           <Button variant="primary" size="md" onClick={() => closeTermModalSession()}>

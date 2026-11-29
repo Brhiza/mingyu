@@ -82,7 +82,9 @@ export function validatePersonalCase(
     }
   } else if (!hasHourMinute) {
     if (person.timeIndex === '' || person.timeIndex === undefined) {
-      return { ok: false, message: `请选择${label}的出生时辰` };
+      if (options.allowUnknownTime === false) {
+        return { ok: false, message: `请选择${label}的出生时辰` };
+      }
     }
     if (person.timeIndex === 'unknown' && options.allowUnknownTime === false) {
       return { ok: false, message: `当前术数不支持未知时辰，请选择${label}的具体时辰` };
@@ -215,7 +217,7 @@ export function toV2BirthPayload(
 ): V2BaziBirthPayload;
 export function toV2BirthPayload(
   person: Partial<PersonalCase>,
-  options: ToV2BirthPayloadOptions & { method: 'astrolabe' | 'astrolabe-synastry' | 'astrolabe-range' },
+  options: ToV2BirthPayloadOptions & { method: 'astrolabe' | 'astrolabe-synastry' | 'astrolabe-range' | 'vedic' | 'human-design' },
 ): V2AstroBirthPayload;
 export function toV2BirthPayload(
   person: Partial<PersonalCase>,
@@ -250,7 +252,7 @@ export function toV2BirthPayload(
   const { hour, minute, second, hasExplicitClock } = resolveHourMinuteSecond(person);
   const method = options.method;
 
-  if (method === 'astrolabe' || method === 'astrolabe-synastry' || method === 'astrolabe-range') {
+  if (method === 'astrolabe' || method === 'astrolabe-synastry' || method === 'astrolabe-range' || method === 'vedic' || method === 'human-design') {
     const solar = resolveSolarYmd(year, month, day, calendar, isLeapMonth);
     const astroPayload: V2AstroBirthPayload = {
       ...(person.name?.trim() ? { name: person.name.trim() } : {}),

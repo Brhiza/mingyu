@@ -41,7 +41,7 @@ export function getQimenPatternTags({ zhiFu, zhiShi, zhiShiLandingPalace, jiuGon
   if (!doorHome) throw new Error(`值使门 "${zhiShi}" 无法识别。`);
   if (zhiShiLandingPalace === doorHome) tags.push('门伏吟');
   else if (zhiShiLandingPalace === getOppositePalace(doorHome)) tags.push('门反吟');
-  for (const palace of jiuGongGe) if (palace.renPan.door && isKe(getDoorElement(palace.renPan.door), palace.element)) tags.push(`门迫（${palace.name}${palace.renPan.door}）`);
+  for (const palace of jiuGongGe) if (palace.renPan.door && palace.renPan.door !== '中门' && isKe(getDoorElement(palace.renPan.door), palace.element)) tags.push(`门迫（${palace.name}${palace.renPan.door}）`);
   for (const palace of jiuGongGe.filter((item) => hasTianPanStem(item, activeStem))) {
     if (punishments[activeStem] === palace.gong) tags.push(`击刑（${label}${activeStem}落${palace.name}）`);
     if (stemTombs[activeStem]?.palace === palace.gong) tags.push(`入墓（${label}${activeStem}落${palace.name}）`);
@@ -163,11 +163,14 @@ export function analyzeQimenPatternRelations(data: QimenData): QimenPatternRelat
         goodNames.push(item.name);
       }
     }
+    const hasSanQiClashBad = palaceClassic.some(
+      (item) => item.type === 'bad' && ['青龙逃走', '荧入太白', '朱雀投江'].includes(item.name),
+    );
     for (const tag of patternTags) {
       if (
         (tag.startsWith('三奇得吉门（') ||
         tag.startsWith('三奇得（') ||
-          tag.startsWith('三奇得使（') ||
+          (tag.startsWith('三奇得使（') && !hasSanQiClashBad) ||
           tag.startsWith('宝鉴三奇得使（') ||
           tag.startsWith('三奇游六仪（')) &&
         tag.includes(`于${name}`)

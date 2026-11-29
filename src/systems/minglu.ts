@@ -9,12 +9,16 @@ import { baziIndependent } from './bazi';
 import { buildPatternRelations, formatPatternRelations } from './bazi/pattern-relations';
 import { qizheng } from './qizheng';
 import { qimenLifetime } from './qimen-lifetime';
-import { collectZiweiMajorStars, ziweiIndependent } from './ziwei';
-import { evaluateBaziZiweiCorroboration, formatCorroborationSection } from './bazi-ziwei-corroboration';
+import { collectZiweiMajorStars, selectZiweiClassicsForPalaces, ziweiIndependent } from './ziwei';
+import { alignBaziZiweiCharts } from './bazi-ziwei-alignment';
+import {
+  evaluateBaziZiweiCorroboration,
+  formatCorroborationSection,
+  formatCrossSystemBalanceSection,
+} from './bazi-ziwei-corroboration';
 import { selectMingluGlossary } from './minglu-glossary';
-import { buildMingluCrossResonanceSummary } from './minglu-resonance';
 import { buildMethodSituationDigest } from './situation-digest';
-import { dedupeExcerpts, formatClassicExcerpts, selectBaziClassics, selectBazhaiClassics, selectZiweiClassics } from './classics';
+import { dedupeExcerpts, formatClassicExcerpts, selectBaziClassics, selectBazhaiClassics } from './classics';
 
 type Input = z.infer<typeof mingluInput>;
 export type MingluSource = Omit<Input, 'question' | 'currentTime' | 'prompt'>;
@@ -86,7 +90,30 @@ function buildSections(
   return sections;
 }
 
-async function computeMinglu(source: MingluSource, question: string, context?: RuntimeContext) {
+function resolveLocalYear(isoWithOffset: string, timeZoneId?: string, offsetHours?: number): number {
+  const m = /^(\d{4})-\d{2}-\d{2}/.exec(isoWithOffset.trim());
+  if (m && (/[+-]\d{2}:\d{2}$/.test(isoWithOffset) || !isoWithOffset.endsWith('Z'))) {
+    return Number(m[1]);
+  }
+  const ms = Date.parse(isoWithOffset);
+  if (timeZoneId) {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timeZoneId, year: 'numeric' }).formatToParts(ms);
+    const yr = parts.find((p) => p.type === 'year')?.value;
+    if (yr) return Number(yr);
+  }
+  return new Date(ms + (offsetHours ?? 0) * 3600_000).getUTCFullYear();
+}
+
+function dirMatchesWuxing(direction: string, wuxing: string): boolean {
+  if (wuxing === '木') return direction.includes('东') && !direction.includes('东北');
+  if (wuxing === '火') return direction.includes('南') && !direction.includes('西南') && !direction.includes('东南');
+  if (wuxing === '金') return direction.includes('西') && !direction.includes('西南');
+  if (wuxing === '水') return direction.includes('北') && !direction.includes('东北') && !direction.includes('西北');
+  if (wuxing === '土') return direction.includes('东北') || direction.includes('西南') || direction.includes('中');
+  return false;
+}
+
+async function computeMinglu(source: MingluSource, question: string, context?: RuntimeContext, currentTime?: string) {
   const omitted: Array<{ system: string; reason: string }> = [];
   const baziResult = await baziIndependent({
     question,
@@ -196,9 +223,10 @@ async function computeMinglu(source: MingluSource, question: string, context?: R
           longitude: source.location.longitude,
           ...(source.birth.timezone !== undefined ? { timezone: source.birth.timezone } : {}),
           ...(source.birth.timeZoneId ? { timeZoneId: source.birth.timeZoneId } : {}),
+          ...(source.birth.timeStandard ? { timeStandard: source.birth.timeStandard } : {}),
           ...(source.location.locationName ? { locationName: source.location.locationName } : {}),
         },
-        ...(source.referenceTime ? { flow: { kind: 'year' as const, year: new Date(Date.parse(source.referenceTime)).getUTCFullYear() } } : {}),
+        ...(source.referenceTime ? { flow: { kind: 'year' as const, year: resolveLocalYear(source.referenceTime, source.birth.timeZoneId, source.birth.timezone) } } : {}),
       });
     }
   }
@@ -219,7 +247,7 @@ async function computeMinglu(source: MingluSource, question: string, context?: R
           second: clock.second,
         },
         ...(source.gender ? { gender: source.gender } : {}),
-      }, source.referenceTime ?? new Date().toISOString());
+      }, source.referenceTime ?? currentTime ?? '2026-01-01T00:00:00.000Z');
     }
   }
 
@@ -238,9 +266,13 @@ function buildCrossSynthesis(
   const qizhengData = computed.qizhengResult?.data ?? null;
   const qimenData = computed.qimenLifetimeResult?.data ?? null;
 
-  const baziZiweiCorroboration = baziChart && ziweiExact
-    ? evaluateBaziZiweiCorroboration(baziChart, ziweiExact)
+  const baziZiweiAlignment = ziweiData
+    ? alignBaziZiweiCharts(computed.baziResult.data, ziweiData)
     : null;
+  const baziZiweiCorroboration =
+    baziZiweiAlignment?.kind === 'exact' && baziChart && ziweiExact
+      ? evaluateBaziZiweiCorroboration(baziChart, ziweiExact)
+      : null;
 
   const dimensions: Array<{ id: string; label: string; baziFocus: string; ziweiFocus: string | null; astrolabeFocus: string | null; qizhengFocus: string | null; qimenFocus: string | null; bazhaiFocus: string | null }> = [
     {
@@ -301,11 +333,30 @@ function buildCrossSynthesis(
     },
   ];
 
+  const directionConflicts: string[] = [];
+  if (baziChart && bazhaiData) {
+    const unfavorable = baziChart.usefulGod.unfavorableWuxing;
+    const favorable = baziChart.usefulGod.favorableWuxing;
+    for (const m of bazhaiData.mingPalaces) {
+      const goodDirs = m.palaces.filter((p) => p.label === '生气' || p.label === '延年' || p.label === '天医');
+      for (const p of goodDirs) {
+        const hitUnfavorable = unfavorable.filter((el) => dirMatchesWuxing(p.direction, el));
+        if (hitUnfavorable.length > 0) {
+          directionConflicts.push(
+            `八宅${m.gua}卦「${p.label}」吉方在${p.direction}，与八字忌神「${hitUnfavorable.join('、')}」方位重叠；权衡边界：八字定行业/材质/人事主线，八宅仅作宅内动静参考，宜优先选用与八字喜用（${favorable.join('、') || '中和'}）一致的其它吉方`,
+          );
+        }
+      }
+    }
+  }
+
   return {
     topic,
     topicLabel: topicLabels[topic],
     dimensions,
+    baziZiweiAlignment,
     baziZiweiCorroboration,
+    directionConflicts,
     note: '跨体系对照将八字干支、紫微宫星、西洋黄道宫位与八宅方位的同题观察点并列整理；不同体系推演逻辑独立，不作机械加权打分。',
   };
 }
@@ -358,12 +409,34 @@ function renderMinglu(
   );
   const crossSynthesis = buildCrossSynthesis(computed, topic);
   const matchedGlossary = collectMatchedGlossary(computed);
-  const crossResonance = buildMingluCrossResonanceSummary({
-    bazi: computed.baziResult.data,
-    ziwei: computed.ziweiResult?.data,
-    astrolabe: computed.astrolabeResult?.data,
-    qizheng: computed.qizhengResult?.data,
-  });
+  const hasOtherSystems = Boolean(
+    computed.astrolabeResult
+      || computed.qizhengResult
+      || computed.qimenLifetimeResult
+      || computed.bazhaiResult,
+  );
+  const boundaryNotes: string[] = [];
+  if (!crossSynthesis.baziZiweiCorroboration && computed.ziweiResult) {
+    const alignmentReason = crossSynthesis.baziZiweiAlignment?.kind === 'incompatible'
+      ? `${crossSynthesis.baziZiweiAlignment.reason}（不可强行并盘互证）`
+      : '当前出生时刻未锁定单一确切瞬时或双盘资料不完整（无法比较/依据不足），不作单盘跨盘互证裁定。';
+    boundaryNotes.push(`- 八字×紫微互证边界：${alignmentReason}`);
+  }
+  if (hasOtherSystems) {
+    boundaryNotes.push(
+      '- 多体系独立边界：西洋星盘、七政四余、奇门终身局、八宅命卦等与八字/紫微口径不同、无共同量纲（无法比较/依据不足），不生成跨术数投票、共振分数或合并结论，请仅按各体系独立盘面事实分别参考。',
+    );
+  }
+  if (computed.bazhaiResult && !source.house) {
+    boundaryNotes.push(
+      '- 八宅资料边界：当前未提供住宅坐山或宅内方位测量，仅列出个人命卦与八方吉凶对照，不构成完整阳宅勘测结论。',
+    );
+  }
+  if (crossSynthesis.directionConflicts.length) {
+    for (const conflict of crossSynthesis.directionConflicts.slice(0, 3)) {
+      boundaryNotes.push(`- 跨体系方位权衡提示：${conflict}。`);
+    }
+  }
   const synthesisText = [
     `【跨体系同题合参对照（${crossSynthesis.topicLabel}）】`,
     ...crossSynthesis.dimensions.map((dim) => [
@@ -375,35 +448,80 @@ function renderMinglu(
       ...(dim.qimenFocus ? [`  - 奇门终身局：${dim.qimenFocus}`] : []),
       ...(dim.bazhaiFocus ? [`  - 八宅命卦：${dim.bazhaiFocus}`] : []),
     ].join('\n')),
-    ...(crossSynthesis.baziZiweiCorroboration ? [formatCorroborationSection(crossSynthesis.baziZiweiCorroboration)] : []),
-    ...(crossResonance.formattedText ? [crossResonance.formattedText] : []),
+    ...(crossSynthesis.baziZiweiCorroboration
+      ? [
+          '【八字×紫微专用结构化互证（同确切出生时刻）】',
+          formatCorroborationSection(crossSynthesis.baziZiweiCorroboration),
+          formatCrossSystemBalanceSection(crossSynthesis.baziZiweiCorroboration),
+        ]
+      : []),
+    ...boundaryNotes,
   ].join('\n');
   const glossaryText = detailMode === 'full' && matchedGlossary.length
-    ? `【盘面命中核心术语释义（共 ${matchedGlossary.length} 条）】\n${matchedGlossary.map((g) => `- **${g.term}**（${g.category}）：${g.shortDesc}${g.classicSource ? ` ${g.classicSource}` : ''}`).join('\n')}`
+    ? `【盘面命中核心术语释义（共 ${matchedGlossary.length} 条）】\n${matchedGlossary.map((g) => `- **${g.term}**（${g.category}）：${g.shortDesc}`).join('\n')}`
     : '';
   const markdown = ['# 命录综合资料', ...sections.map((section) => `## ${section.title}\n\n${section.markdown}`)].join('\n\n');
   const classics = options?.includeClassics
     ? (() => {
         const baziData = computed.baziResult.data;
         const baziExcerpts = baziData.chart
-          ? selectBaziClassics(baziData.chart.pillars.day.gan, baziData.chart.ordinaryPattern.candidate)
-          : baziData.unknown?.segments.flatMap((s) => selectBaziClassics(s.pillars.day.gan, s.ordinaryPattern.candidate)) ?? [];
+          ? selectBaziClassics(
+              baziData.chart.pillars.day.gan,
+              baziData.chart.patternOverview.pattern || baziData.chart.ordinaryPattern.candidate,
+              baziData.chart.pillars.month.zhi,
+              {
+                climateApplicability: baziData.chart.climate.applicability,
+                climateMissingInputs: [...new Set(baziData.chart.climate.candidates.flatMap((c) => c.missingInputs))],
+                climateConflicts: baziData.chart.climateDecision.conflicts.map(
+                  (id) => baziData.chart!.climate.candidates.find((c) => c.id === id)?.label ?? '调候候选存在冲突',
+                ),
+                patternStatus: baziData.chart.patternEvidence.decision?.status,
+                patternReason: baziData.chart.patternEvidence.decision?.reason,
+              },
+            )
+          : baziData.unknown?.segments.flatMap((s) =>
+              selectBaziClassics(
+                s.pillars.day.gan,
+                s.patternOverview.pattern || s.ordinaryPattern.candidate,
+                s.pillars.month.zhi,
+                {
+                  climateApplicability: s.climate.applicability,
+                  climateMissingInputs: [...new Set(s.climate.candidates.flatMap((c) => c.missingInputs))],
+                  climateConflicts: s.climateDecision.conflicts.map(
+                    (id) => s.climate.candidates.find((c) => c.id === id)?.label ?? '调候候选存在冲突',
+                  ),
+                  patternStatus: s.patternEvidence.decision?.status,
+                  patternReason: s.patternEvidence.decision?.reason,
+                  isUnknownTime: true,
+                },
+              ),
+            ) ?? [];
         const ziweiData = computed.ziweiResult?.data;
         const ziweiExcerpts = !ziweiData
           ? []
           : 'unknown' in ziweiData
-            ? ziweiData.unknown.candidates.flatMap((c) => selectZiweiClassics(collectZiweiMajorStars(c.chart.natal.palaces)))
-            : selectZiweiClassics(collectZiweiMajorStars(ziweiData.natal.palaces));
+            ? ziweiData.unknown.candidates.flatMap((c) =>
+                selectZiweiClassicsForPalaces(c.chart.natal.palaces, { isUnknownTime: true }),
+              )
+            : selectZiweiClassicsForPalaces(ziweiData.natal.palaces, { isUnknownTime: false });
         const bazhaiData = computed.bazhaiResult?.data;
         const bazhaiExcerpts = bazhaiData
-          ? selectBazhaiClassics([
-              ...bazhaiData.mingPalaces.flatMap((p) => p.palaces.map((x) => x.label)),
-              ...bazhaiData.housePalaces.flatMap((p) => p.starPalaces.map((x) => x.label)),
-            ])
+          ? selectBazhaiClassics(
+              bazhaiData.housePalaces.length
+                ? bazhaiData.housePalaces.flatMap((p) =>
+                    p.starPalaces
+                      .filter((x) => x.label === '生气' || x.label === '延年' || x.label === '绝命')
+                      .map((x) => x.label),
+                  )
+                : bazhaiData.mingPalaces.flatMap((p) =>
+                    p.palaces.filter((x) => x.label === '生气' || x.label === '天医' || x.label === '绝命').map((x) => x.label),
+                  ),
+            )
           : [];
         return formatClassicExcerpts(
           dedupeExcerpts([...baziExcerpts, ...ziweiExcerpts, ...bazhaiExcerpts]),
           '典籍片段',
+          { showEmptyNote: true },
         );
       })()
     : '';
@@ -419,7 +537,7 @@ function renderMinglu(
     bazi: computed.baziResult.data,
     ziwei: computed.ziweiResult?.data ?? null,
     astrolabe: computed.astrolabeResult?.data ?? null,
-    crossResonance,
+    baziZiweiCorroboration: crossSynthesis.baziZiweiCorroboration,
   }, question);
   const promptText = [
     `【命录综合资料（V2 聚合）】\n${source.gender === 'male' ? '性别：乾造（男）；' : source.gender === 'female' ? '性别：坤造（女）；' : ''}主题：${topicLabels[topic]}；详略：${detailMode === 'full' ? '完整' : '精简'}。`,
@@ -452,14 +570,16 @@ function renderMinglu(
 }
 
 export async function minglu(input: Input, context?: RuntimeContext) {
-  const { question, currentTime: _currentTime, prompt: options, ...source } = input;
-  const computed = await computeMinglu(source, question, context);
+  const { question, currentTime, prompt: options, ...source } = input;
+  const computed = await computeMinglu(source, question, context, currentTime);
   const rendered = renderMinglu(source, computed, question, options);
   const included = [
     '八字',
     ...(computed.ziweiResult ? ['紫微'] : []),
     ...(computed.astrolabeResult ? ['西洋星盘'] : []),
     ...(computed.bazhaiResult ? ['八宅'] : []),
+    ...(computed.qizhengResult ? ['七政四余'] : []),
+    ...(computed.qimenLifetimeResult ? ['奇门终身局'] : []),
   ];
   return {
     data: rendered.data,
@@ -492,6 +612,8 @@ export async function promptForSavedMinglu(
     || !sameJsonValue(saved.ziwei, expected.ziwei)
     || !sameJsonValue(saved.astrolabe, expected.astrolabe, 1e-9)
     || !sameJsonValue(saved.bazhai, expected.bazhai)
+    || !sameJsonValue(saved.qizheng ?? null, expected.qizheng ?? null, 1e-9)
+    || !sameJsonValue((saved.qimenLifetime as { baseChart?: unknown } | undefined)?.baseChart ?? null, (expected.qimenLifetime as { baseChart?: unknown } | undefined)?.baseChart ?? null)
     || !sameJsonValue(saved.omitted, expected.omitted)
     || !sameJsonValue(saved.matchedGlossary, expected.matchedGlossary)
   ) {

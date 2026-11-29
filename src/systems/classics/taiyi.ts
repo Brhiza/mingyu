@@ -108,8 +108,15 @@ export function getTaiyiGeneralClassic(general: string): TaiyiGeneralClassic | u
   return undefined;
 }
 
+const TAIYI_JINJING_VOL2_URL =
+  'https://zh.wikisource.org/zh-hans/%E5%A4%AA%E4%B9%99%E9%87%91%E9%8F%A1%E5%BC%8F%E7%B6%93_(%E5%9B%9B%E5%BA%AB%E5%85%A8%E6%9B%B8%E6%9C%AC)/%E5%8D%B702';
+const TAIYI_JINJING_VOL2_EDITION =
+  '唐·王希明《太乙金镜式经》卷二（文渊阁四库全书本，维基文库公开转录，现代标点）';
+
 /**
  * 按太乙式局将神列表筛选匹配的典籍片段。
+ * 五将（太乙、文昌、始击、主将、客将）已逐字核对四库全书本《太乙金镜式经》卷二；
+ * 《太乙淘金歌》相关条目因维基文库对应卷目尚无正文，显式标为 pending / unverified 由统一筛选层过滤。
  */
 export function selectTaiyiClassics(generals: readonly string[]): ClassicExcerpt[] {
   const seen = new Set<string>();
@@ -121,6 +128,7 @@ export function selectTaiyiClassics(generals: readonly string[]): ClassicExcerpt
     seen.add(entry.general);
 
     const { book, chapter } = splitSourceBook(entry.sourceBook);
+    const isVerifiedVol2 = book === '太乙金镜式经' && chapter === '卷二·推五将所主法';
     excerpts.push({
       book,
       chapter,
@@ -128,6 +136,25 @@ export function selectTaiyiClassics(generals: readonly string[]): ClassicExcerpt
       quote: entry.verse,
       explanation: `${entry.nature} ${entry.actionAdvice}`,
       condition: `太乙式局见${entry.general}`,
+      counterCondition: isVerifiedVol2
+        ? '单将岁时旺相不可孤断吉凶，须并看主客算奇偶和否、三门具不具、五将发不发及掩迫关囚格对。'
+        : undefined,
+      textType: isVerifiedVol2 ? 'verbatim' : 'pending',
+      ...(isVerifiedVol2
+        ? {
+            edition: `${TAIYI_JINJING_VOL2_EDITION} ${TAIYI_JINJING_VOL2_URL}`,
+            provenance: {
+              status: 'verified' as const,
+              edition: TAIYI_JINJING_VOL2_EDITION,
+              sourceUrl: TAIYI_JINJING_VOL2_URL,
+            },
+          }
+        : {
+            provenance: {
+              status: 'unverified' as const,
+              note: '《古今图书集成·艺术典·太乙淘金歌》对应卷目尚未逐字核对公开一手底本，暂作待核过滤。',
+            },
+          }),
     });
   }
 

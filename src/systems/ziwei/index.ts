@@ -7,7 +7,14 @@ export {
   STEM_MUTAGENS,
   STEM_MUTAGENS_BY_SCHOOL,
 } from './constants';
-export { formatSolarDate, parseSolarDate, resolveLeapMonthOffset, solarToLunarInfo } from './calendar';
+export {
+  formatSolarDate,
+  parseSolarDate,
+  resolveLeapMonthOffset,
+  resolveZiweiEffectiveCalendar,
+  shiftSolarDateByDays,
+  solarToLunarInfo,
+} from './calendar';
 export { getHoroscopeStars, getMutagensByStem, getPalaceNames } from './stars';
 export {
   buildZiweiAstrolabe,

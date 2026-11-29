@@ -563,7 +563,13 @@ export function parseWorkspaceLocation(
     let domainHint: TopDomainId;
     if (domainParam) {
       domainHint = domainParam;
-    } else if (mode === 'compatibility' || isCompatibilityChartMethod(method) || mode === 'personal') {
+    } else if (
+      mode === 'compatibility' ||
+      isCompatibilityChartMethod(method) ||
+      mode === 'personal' ||
+      method === 'astrolabe-range' ||
+      method === 'qizheng-range'
+    ) {
       domainHint = 'personal-chart';
     } else if (
       method === 'zhouyi' ||
@@ -757,7 +763,7 @@ export function resolveWorkspaceDocumentTitle(input: {
   if (input.route === 'me') return `我的 · ${brand}`;
   if (input.route === 'history') return `历史记录 · ${brand}`;
   if (input.route === 'cases') return `个人档案 · ${brand}`;
-  if (input.route === 'connect') return `接入 AI · ${brand}`;
+  if (input.route === 'connect') return `开发者接入 · ${brand}`;
   if (input.route === 'time-reverse') return `时辰逆推 · ${brand}`;
   if (input.route === 'chart-input') {
     if (

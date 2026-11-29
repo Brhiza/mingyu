@@ -2,6 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { calculate, reprompt } from '../src/core';
 import { calculateHuangjiSixDayCycle } from '../src/systems/huangji/six-day';
+import {
+  buildDivinationPayload,
+  toBeijingIsoFromDate,
+  type DivinationFormStateSnapshot,
+} from '../src/app/components/divination/divination-form-helpers';
 import worker from '../src/worker';
 
 const currentTime = '2025-01-01T00:00:00Z';
@@ -77,4 +82,113 @@ test('Worker 与 MCP 在六日逐爻上返回同一盘面并可追问', async ()
   const called = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'huangji-jingshi', arguments: input } });
   assert.equal(called.status, 200);
   assert.deepEqual((await called.json()).result.structuredContent.data.chart, saved.data.chart);
+});
+
+function createHuangjiSixDayFormSnapshot(
+  overrides: Partial<DivinationFormStateSnapshot> = {},
+): DivinationFormStateSnapshot {
+  return {
+    method: 'huangji-jingshi',
+    question,
+    nowYear: 2026,
+    timeMode: 'current',
+    customDate: '2026-08-24',
+    customTime: '15:30',
+    liveNowDate: new Date('2025-12-31T18:15:42Z'),
+    useTrueSolar: false,
+    placeLongitude: 116.416,
+    liuyaoCastMode: 'coins',
+    liuyaoCoinThrows: [],
+    liuyaoManualYaos: [7, 8, 7, 8, 7, 8],
+    liuyaoYarrowYaos: [],
+    meihuaCastMode: 'time',
+    meihuaNumber: '',
+    meihuaCharText: '',
+    meihuaSoundCount: '',
+    meihuaDirection: 'south',
+    meihuaObjectType: 'fire',
+    qimenMethod: 'zhuanpan',
+    qimenScope: 'hour',
+    liurenGuiRenTable: 'jia-wu-geng-chou-wei',
+    jinkoujueMode: 'time',
+    jinkoujueBranch: '午',
+    jinkoujueNumber: '',
+    taiyiScope: 'year',
+    taiyiYear: '2026',
+    xiaoliurenRule: 'common',
+    xiaoliurenMode: 'time',
+    xiaoliurenNumbers: ['', '', ''],
+    huangjiMode: 'six-day',
+    huangjiYear: '2026',
+    wuyunYear: '2026',
+    tarotDeckScope: 'all',
+    tarotSpreadId: 'three',
+    tarotDrawMode: 'random',
+    tarotReversalMode: 'realistic',
+    tarotDrawnCards: [],
+    lenormandSpreadId: 'three',
+    lenormandDrawMode: 'random',
+    lenormandDrawnCards: [],
+    zhugeCastMode: 'text',
+    zhugeChars: ['', '', ''],
+    zhugeNumbers: ['', '', ''],
+    kongmingCoins: [],
+    ssgwMode: 'random',
+    ssgwNumber: '',
+    ssgwConfirmed: false,
+    almanacTopic: 'move',
+    almanacCustomKeyword: '',
+    almanacStartDate: '2026-08-24',
+    almanacEndDate: '2026-08-24',
+    almanacWeekendPref: 'any',
+    almanacTimePrefs: [],
+    almanacParticipants: [],
+    fengshuiOrientationKind: 'mountain',
+    fengshuiSitMountain: '子',
+    fengshuiDegree: 0,
+    fengshuiConstructionYear: 2024,
+    fengshuiFlowYear: 2026,
+    fengshuiMode: '下卦',
+    fengshuiPersonYear: '1990',
+    fengshuiPersonGender: 'female',
+    ...overrides,
+  };
+}
+
+test('表单在此刻与自选模式下均为六日逐爻生成带 +08:00 偏移的北京时间并成功起盘', async () => {
+  assert.equal(
+    toBeijingIsoFromDate(new Date('2025-12-31T18:15:42Z')),
+    '2026-01-01T02:15:42+08:00',
+  );
+
+  const currentPayload = buildDivinationPayload(
+    createHuangjiSixDayFormSnapshot({
+      timeMode: 'current',
+      liveNowDate: new Date('2025-12-31T18:15:42Z'),
+    }),
+  ) as { question: string; huangji: { mode: 'six-day'; dateTime: string; calendarModel: 'six-day-seven-part'; timezone: number } };
+  assert.equal(currentPayload.huangji.dateTime, '2026-01-01T02:15:42+08:00');
+  assert.equal(currentPayload.huangji.timezone, 8);
+
+  const currentResult = await calculate('huangji-jingshi', { currentTime, ...currentPayload });
+  const currentCycle = currentResult.data.chart.sixDayCycle!;
+  assert.equal(currentCycle.civilTime.dateTime, '2026-01-01T02:15:42+08:00');
+  assert.equal(currentCycle.civilTime.utcDateTime, '2025-12-31T18:15:42.000Z');
+  assert.equal(currentCycle.civilTime.timezone, 8);
+  assert.equal(currentCycle.civilTime.hour, 2);
+
+  const customPayload = buildDivinationPayload(
+    createHuangjiSixDayFormSnapshot({
+      timeMode: 'custom',
+      customDate: '2026-08-24',
+      customTime: '15:30',
+    }),
+  ) as { question: string; huangji: { mode: 'six-day'; dateTime: string; calendarModel: 'six-day-seven-part'; timezone: number } };
+  assert.equal(customPayload.huangji.dateTime, '2026-08-24T15:30:00+08:00');
+  assert.equal(customPayload.huangji.timezone, 8);
+
+  const customResult = await calculate('huangji-jingshi', { currentTime, ...customPayload });
+  const customCycle = customResult.data.chart.sixDayCycle!;
+  assert.equal(customCycle.civilTime.dateTime, '2026-08-24T15:30:00+08:00');
+  assert.equal(customCycle.civilTime.timezone, 8);
 });

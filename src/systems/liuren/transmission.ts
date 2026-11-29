@@ -10,7 +10,7 @@ import { getXunHead } from './relations';
 
 export function buildTransmissionNote(stage: LiurenTransmission['stage'], relation: string) {
   const comparedPosition: Record<LiurenTransmission['stage'], string> = {
-    初传: '一课下位',
+    初传: '日干',
     中传: '初传',
     末传: '中传',
   };
@@ -54,6 +54,12 @@ const LIUREN_GUIDE_VOLUME_ONE_URL =
   'https://zh.wikisource.org/w/index.php?title=六壬指南/1&oldid=854504';
 const LIUREN_DAQUAN_VOLUME_SEVEN_URL =
   'https://zh.wikisource.org/w/index.php?title=六壬大全/7&oldid=854575';
+const LIUREN_DAQUAN_SKQS_VOL7_URL =
+  'https://zh.wikisource.org/zh/六壬大全_(四庫全書本)/卷07';
+const LIUREN_DAQUAN_VOL8_URL =
+  'https://zh.wikisource.org/zh-hant/六壬大全/8';
+const LIUREN_DAQUAN_VOL10_URL =
+  'https://zh.wikisource.org/zh-hans/六壬大全/10';
 
 export interface LiurenGuaTiContext {
   transmissionBranches: string[];
@@ -66,6 +72,7 @@ export interface LiurenGuaTiContext {
   noblemanGroundBranch?: string;
   fourLessons?: Array<Pick<LiurenLesson, 'upper' | 'lower'>>;
   dayStem?: string;
+  dayStemResidence?: string;
   dayBranch?: string;
 }
 
@@ -310,6 +317,119 @@ const REGISTERED_GUA_TI_RULES: LiurenGuaTiRule[] = [
       return null;
     },
   },
+  {
+    id: 'jue-si',
+    name: '绝嗣卦',
+    category: '四课关系',
+    sourceTitle: '《六壬大全》四库全书本卷七·無祿絶嗣課（《课经集》口径）',
+    sourceUrl: LIUREN_DAQUAN_SKQS_VOL7_URL,
+    sourceQuote: '四课皆下贼上，依《课经集》口径立绝嗣课。',
+    sourceQuoteType: 'paraphrase',
+    sourceNote:
+      '见维基文库四库全书本《六壬大全》卷七「無祿絶嗣課」：此处采用《课经集》「四下俱贼上」口径；同卷另录《订讹》记有「无禄」「绝嗣」名称互换异说。实断须并查贵人、天德月德、禄马与解神等救应，不得仅凭四下贼上径作凶断。',
+    detect(context) {
+      return context.fourLessons?.length === 4 &&
+        context.fourLessons.every((lesson) => isBranchKe(lesson.lower, lesson.upper))
+        ? {
+            branches: context.fourLessons.flatMap((lesson) => [lesson.upper, lesson.lower]),
+            matchedConditions: ['四课均为下位克上神（四下贼上，依《课经集》口径）'],
+          }
+        : null;
+    },
+  },
+  {
+    id: 'zhan-guan',
+    name: '斩关课',
+    category: '发用临地',
+    sourceTitle: '《六壬大全》卷八·斬關課',
+    sourceUrl: LIUREN_DAQUAN_VOL8_URL,
+    sourceQuote: '魁罡（辰/戌）加临日干寄宫或日支发用，依卷八「斬關課」（原段开头含「凡卦魁罡」）口径立格。',
+    sourceQuoteType: 'paraphrase',
+    sourceNote:
+      '见维基文库《六壬大全》卷八「斬關課」（原段开头含「凡卦魁罡」）。此处以算法条件作释义表述，非整段逐字原典；实断宜结合所占事类（利突破出行、忌守稳涣散）与三传空破合参。',
+    detect(context) {
+      const chu = context.transmissionBranches[0];
+      if (!chu || (chu !== '辰' && chu !== '戌')) return null;
+      const ground = context.initialGroundBranch;
+      if (!ground) return null;
+      const hitsDayStem = Boolean(context.dayStemResidence && ground === context.dayStemResidence);
+      const hitsDayBranch = Boolean(context.dayBranch && ground === context.dayBranch);
+      if (!hitsDayStem && !hitsDayBranch) return null;
+      const role = chu === '戌' ? '河魁戌' : '天罡辰';
+      const target =
+        hitsDayStem && hitsDayBranch
+          ? `日干寄宫兼日支${ground}`
+          : hitsDayStem
+            ? `日干寄宫${ground}`
+            : `日支${ground}`;
+      return {
+        branches: [chu, ground],
+        matchedConditions: [`初传${role}加临地盘${target}发用`],
+      };
+    },
+  },
+  {
+    id: 'lian-ru',
+    name: '连茹课',
+    category: '三传递进',
+    sourceTitle: '《六壬大全》卷十·连珠课',
+    sourceUrl: LIUREN_DAQUAN_VOL10_URL,
+    sourceQuote: '三传依次相连三支，顺行进连茹、逆行退连茹（卷十「连珠课」并列进退之例）。',
+    sourceQuoteType: 'paraphrase',
+    sourceNote:
+      '见维基文库《六壬大全》卷十「连珠课」，节内并列进连茹与退连茹。此处为算法口径释义，非逐字原典；实断须合参三传空亡、月令旺衰与日干生克。',
+    detect(context) {
+      const order = ['子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥'];
+      const [a, b, c] = context.transmissionBranches;
+      if (!a || !b || !c) return null;
+      const i0 = order.indexOf(a);
+      const i1 = order.indexOf(b);
+      const i2 = order.indexOf(c);
+      if (i0 < 0 || i1 < 0 || i2 < 0) return null;
+      const isForward = (i0 + 1) % 12 === i1 && (i1 + 1) % 12 === i2;
+      const isBackward = (i0 + 11) % 12 === i1 && (i1 + 11) % 12 === i2;
+      if (!isForward && !isBackward) return null;
+      return {
+        branches: [a, b, c],
+        matchedConditions: [
+          isForward
+            ? `三传${a}→${b}→${c}顺行连支（进连茹）`
+            : `三传${a}→${b}→${c}逆行连支（退连茹）`,
+        ],
+      };
+    },
+  },
+  {
+    id: 'jian-chuan',
+    name: '间传课',
+    category: '三传递进',
+    sourceTitle: '《六壬大全》卷十·间传课',
+    sourceUrl: LIUREN_DAQUAN_VOL10_URL,
+    sourceQuote: '盖间一位递作三传',
+    sourceQuoteType: 'verbatim',
+    sourceNote:
+      '见维基文库《六壬大全》卷十「间传课」，原典以「盖间一位递作三传」立义。释义：算法按三传隔一位顺行作顺间传、隔一位逆行作逆间传，主事有间隔、中转或曲折推进，须并参中传阻隔、空亡与日干生克。',
+    detect(context) {
+      const order = ['子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥'];
+      const [a, b, c] = context.transmissionBranches;
+      if (!a || !b || !c) return null;
+      const i0 = order.indexOf(a);
+      const i1 = order.indexOf(b);
+      const i2 = order.indexOf(c);
+      if (i0 < 0 || i1 < 0 || i2 < 0) return null;
+      const isForward = (i0 + 2) % 12 === i1 && (i1 + 2) % 12 === i2;
+      const isBackward = (i0 + 10) % 12 === i1 && (i1 + 10) % 12 === i2;
+      if (!isForward && !isBackward) return null;
+      return {
+        branches: [a, b, c],
+        matchedConditions: [
+          isForward
+            ? `三传${a}→${b}→${c}隔一位顺行（顺间传）`
+            : `三传${a}→${b}→${c}隔一位逆行（逆间传）`,
+        ],
+      };
+    },
+  },
 ];
 
 export const REGISTERED_LIUREN_GUA_TI_COUNT = REGISTERED_GUA_TI_RULES.length;
@@ -330,6 +450,8 @@ export function getLiurenGuaTiFacts(context: LiurenGuaTiContext): LiurenGuaTiFac
             sourceTitle: rule.sourceTitle,
             sourceUrl: rule.sourceUrl,
             sourceQuote: rule.sourceQuote,
+            sourceQuoteType: rule.sourceQuoteType ?? 'paraphrase',
+            ...(rule.sourceNote ? { sourceNote: rule.sourceNote } : {}),
           },
         ]
       : [];

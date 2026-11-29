@@ -86,6 +86,25 @@ th {
   white-space: nowrap;
 }
 
+td,
+th,
+time,
+[data-date-value],
+[data-time-value] {
+  font-variant-numeric: tabular-nums;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
 .full-width-label {
   display: grid;
   width: 100%;

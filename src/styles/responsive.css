@@ -292,6 +292,10 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
+  .culture-grid-list.is-solar-terms {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .culture-character-list,
   .culture-character-list.is-analysis {
     grid-template-columns: 1fr;
@@ -1459,5 +1463,10 @@
     max-width: 100%;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
+  }
+
+  .workspace-shell.is-chat-view .workspace-global-footer,
+  .workspace-main.is-result-ai-stage .workspace-global-footer {
+    display: none;
   }
 }

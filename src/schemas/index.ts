@@ -8,12 +8,12 @@ import {
 import {
   qizhengInput, qizhengRangeInput, ziweiIndependentInput, ziweiSynastryIndependentInput,
   baziZiweiIndependentInput, astrolabeIndependentInput, astrolabeRangeInput,
-  astrolabeSynastryIndependentInput, baziIndependentInput, baziSynastryIndependentInput, mingluInput, fortuneInput,
+  astrolabeSynastryIndependentInput, vedicInput, suyaoInput, humanDesignInput, mayaInput, baziIndependentInput, baziSynastryIndependentInput, mingluInput, fortuneInput,
 } from './birth';
 import {
   randomDivinationInput, liuyaoInput, liurenInput, jinkoujueInput, taiyiInput, wuyunInput,
-  huangjiInput, tarotInput, lenormandInput, xiaoliurenInput, ssgwInput,
-  zhugeInput, meihuaInput, qimenInput, qimenLifetimeInput,
+  huangjiInput, tarotInput, lenormandInput, xiaoliurenInput, ssgwInput, sanshanShengbeiInput,
+  zhugeInput, runesInput, horaryInput, meihuaInput, qimenInput, qimenLifetimeInput,
 } from './divination';
 import { almanacInput, bazhaiInput, xuankongInput, residentialInput } from './fengshui';
 
@@ -23,10 +23,10 @@ export {
   baziReverseInput, characterQueryInput, chineseNameInput, chineseNamingInput,
   qizhengInput, qizhengRangeInput, ziweiIndependentInput, ziweiSynastryIndependentInput,
   baziZiweiIndependentInput, astrolabeIndependentInput, astrolabeRangeInput,
-  astrolabeSynastryIndependentInput, baziIndependentInput, baziSynastryIndependentInput, mingluInput, fortuneInput,
+  astrolabeSynastryIndependentInput, vedicInput, suyaoInput, humanDesignInput, mayaInput, baziIndependentInput, baziSynastryIndependentInput, mingluInput, fortuneInput,
   randomDivinationInput, liuyaoInput, liurenInput, jinkoujueInput, taiyiInput, wuyunInput,
-  huangjiInput, tarotInput, lenormandInput, xiaoliurenInput, ssgwInput,
-  zhugeInput, meihuaInput, qimenInput, qimenLifetimeInput,
+  huangjiInput, tarotInput, lenormandInput, xiaoliurenInput, ssgwInput, sanshanShengbeiInput,
+  zhugeInput, runesInput, horaryInput, meihuaInput, qimenInput, qimenLifetimeInput,
   almanacInput, bazhaiInput, xuankongInput, residentialInput,
 };
 export { taiyiScopeMatches, qimenScopeMatches } from './divination';
@@ -45,7 +45,10 @@ export const inputSchemas = {
   'lenormand': lenormandInput,
   'xiaoliuren': xiaoliurenInput,
   'ssgw': ssgwInput,
+  'sanshan-shengbei': sanshanShengbeiInput,
   'zhuge': zhugeInput,
+  'runes': runesInput,
+  'horary': horaryInput,
   'wuyun-liuqi': wuyunInput,
   'huangji-jingshi': huangjiInput,
   'jinkoujue': jinkoujueInput,
@@ -69,6 +72,10 @@ export const inputSchemas = {
   'astrolabe': astrolabeIndependentInput,
   'astrolabe-synastry': astrolabeSynastryIndependentInput,
   'astrolabe-range': astrolabeRangeInput,
+  'vedic': vedicInput,
+  'suyao': suyaoInput,
+  'human-design': humanDesignInput,
+  'maya': mayaInput,
   minglu: mingluInput,
   fortune: fortuneInput,
 } as const;

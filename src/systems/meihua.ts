@@ -10,7 +10,13 @@ import { sameJsonValue } from '../json-value';
 import { beijingLunarDateDiscrepancy } from './birth-time';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt-selection';
 import { evaluateMeihuaSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
-import { ensureYilinLoaded, formatClassicExcerpts, selectMeihuaClassics } from './classics';
+import {
+  ensureYilinLoaded,
+  formatClassicExcerpts,
+  formatReferenceClassics,
+  selectMeihuaClassics,
+  type ReferenceClassicEntry,
+} from './classics';
 import reference from './meihua-reference.json';
 import { buildMethodSituationDigest } from './situation-digest';
 
@@ -69,7 +75,7 @@ function buildMeihuaExtendedImagery(data: MeihuaData): string {
       : '',
     `阶段总势：${data.analysis.timelineTrend.trend}——${data.analysis.timelineTrend.summary}`,
     `月令体用衡定：${data.analysis.tiYongSeasonEvaluation}`,
-    `《梅花易数·万物属类》本局涉卦类象：\n${activeTrigrams
+    `本局涉卦八卦万物属类类象：\n${activeTrigrams
       .map((name) => MEIHUA_TRIGRAM_IMAGERY[name])
       .filter(Boolean)
       .map((line) => `- ${line}`)
@@ -168,7 +174,37 @@ async function buildPrompt(data: MeihuaData, evidence: Evidence, question: strin
     multiNote: '多口径合参：分别依据各口径分析，再比较共同点、分歧及其对应盘面依据。',
   });
   const schoolAlgorithmsText = formatSchoolAlgorithmSection(evaluateMeihuaSchoolAlgorithms(data, options?.schools));
-  const classics = options?.includeClassics ? reference.classics.map((item) => `《${item.book}》·${item.chapter}：${item.summary}\n适用条件：${item.application}`).join('\n') : '';
+  const classics = options?.includeClassics
+    ? formatReferenceClassics(
+        reference.classics as readonly ReferenceClassicEntry[],
+        (entry) => {
+          if (entry.id === 'meihua-trigger-and-numbering') {
+            const matched = Boolean(
+              data.calculation.methodKey && data.calculation.methodKey !== 'random',
+            );
+            return {
+              matched,
+              matchedCondition: `本次采用传统触机/取数起卦（${data.calculation.method}），非程序随机起卦`,
+            };
+          }
+          if (entry.id === 'meihua-body-use') {
+            const matched = Boolean(
+              data.tiGua?.name
+                && data.yongGua?.name
+                && data.interName
+                && data.changedName
+                && data.analysis?.tiYongRaw,
+            );
+            return {
+              matched,
+              matchedCondition: `体卦${data.tiGua.name}、用卦${data.yongGua.name}，主互变（${data.originalName}→${data.interName}→${data.changedName}）及体用生克（${data.analysis.tiYongRaw}）已定`,
+            };
+          }
+          return false;
+        },
+        '经典依据',
+      )
+    : '';
   let zhouyi = '';
   if (options?.includeClassics) {
     const zhouyiMod = await import('./zhouyi-text');
@@ -178,15 +214,33 @@ async function buildPrompt(data: MeihuaData, evidence: Evidence, question: strin
     ]);
     zhouyi = zhouyiMod.hexagramClassics(data.originalName, data.changedName, [data.movingYao.position]);
   }
+  const partyCheckElems = [
+    data.yongGua.element,
+    data.interTiGua.element,
+    data.interYongGua.element,
+    data.changedYongGua.element,
+  ];
+  const supportPartyCount = partyCheckElems.filter(
+    (e) => e === data.tiGua.element || isSheng(e, data.tiGua.element),
+  ).length;
+  const drainPartyCount = partyCheckElems.filter(
+    (e) => isKe(e, data.tiGua.element) || isSheng(data.tiGua.element, e),
+  ).length;
   const classicExcerpts = options?.includeClassics
     ? formatClassicExcerpts(
         selectMeihuaClassics({
           trigrams: [data.tiGua.name, data.yongGua.name, data.changedHexagram.upper, data.changedHexagram.lower],
           relation: data.analysis.tiYongRaw,
+          changedRelation: data.analysis.changedTiYongRelation,
+          tiSeasonState: data.analysis.tiSeasonState,
+          supportPartyCount,
+          drainPartyCount,
+          schools: options.schools?.map((s) => reference.schools[s]?.label ?? s),
           originalHexagram: data.originalName,
           changedHexagram: data.changedName,
         }),
         '典籍片段',
+        { showEmptyNote: true },
       )
     : '';
   const timeContext = (data as MeihuaData & {
@@ -210,11 +264,11 @@ async function buildPrompt(data: MeihuaData, evidence: Evidence, question: strin
     `【体用阶段演变与制衡关系】\n${buildMeihuaPatternRelations(data)}`,
     evidence.counterEvidenceFacts.length ? `【反证】\n${evidence.counterEvidenceFacts.map((item) => item.promptText).join('；')}` : '',
     evidence.timingFacts.length ? `【应期条件】\n${evidence.timingFacts.map((item) => item.promptText).join('；')}` : '',
-    evidence.traditionalFacts.length ? `【卦爻辞辅助资料】\n${evidence.traditionalFacts.map((item) => `${item.promptText}${item.originalText && !item.promptText.includes(item.originalText) ? `；原文：${item.originalText}` : ''}`).join('；')}` : '',
+    options?.includeClassics && evidence.traditionalFacts.length ? `【卦爻辞辅助资料】\n${evidence.traditionalFacts.map((item) => `${item.promptText}${item.originalText && !item.promptText.includes(item.originalText) ? `；原文：${item.originalText}` : ''}`).join('；')}` : '',
     selection ? `【解读选择】\n${selection.section}` : '',
     schools,
     schoolAlgorithmsText,
-    classics ? `【经典依据】\n${classics}` : '',
+    classics,
     zhouyi ? `【周易彖象资料】\n${zhouyi}` : '',
     classicExcerpts,
     `【任务】\n围绕问题复核起卦取数、主互变、动爻、体用和月令；分别说明支持、反证、成立条件与边界限制。${selection ? `\n${selection.task}` : ''}`,

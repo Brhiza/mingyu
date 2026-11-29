@@ -1655,6 +1655,57 @@ export function analyzeMeihuaEvidence(data: MeihuaData) {
     limitation: TIMING_SUMMARY_LIMITATION,
   };
   const counterEvidenceFacts = buildCounterEvidenceFacts(stages);
+  const tiElemForCounter = data.tiGua.element;
+  const partySlots = [
+    { role: '主用', gua: data.yongGua },
+    { role: '体互', gua: data.interTiGua },
+    { role: '用互', gua: data.interYongGua },
+    { role: '变用', gua: data.changedYongGua },
+  ].filter((item) => Boolean(item.gua));
+  const supportSlots = partySlots.filter(
+    (s) => s.gua.element === tiElemForCounter || isSheng(s.gua.element, tiElemForCounter),
+  );
+  const drainSlots = partySlots.filter(
+    (s) => isKe(s.gua.element, tiElemForCounter) || isSheng(tiElemForCounter, s.gua.element),
+  );
+  const tiSeasonState = data.analysis.tiSeasonState;
+  const tiSeasonStrong = tiSeasonState === '旺' || tiSeasonState === '相';
+  if (drainSlots.length > supportSlots.length || (drainSlots.length >= 2 && !tiSeasonStrong)) {
+    const mitigation = tiSeasonStrong
+      ? `但体卦${data.tiGua.name}${tiElemForCounter}月令${tiSeasonState}（旺相），具一定抗克承泄之力`
+      : `且体卦${data.tiGua.name}${tiElemForCounter}月令${tiSeasonState}（休囚死），抗克泄能力偏弱`;
+    counterEvidenceFacts.push({
+      key: 'meihua:counter:party-balance',
+      ownerStageKey: 'meihua:stage:origin',
+      stage: 'origin',
+      type: '体用关系限制',
+      status: '已触发',
+      detail: `体用党众失衡：克泄体卦${drainSlots.length}位（${drainSlots.map((s) => `${s.role}${s.gua.name}${s.gua.element}`).join('、')}）对比助体${supportSlots.length}位；${mitigation}`,
+      promptText: `体用党众反证：克泄党${drainSlots.length}位（${drainSlots.map((s) => `${s.role}${s.gua.name}`).join('、')}）多于或压制助体党${supportSlots.length}位，${mitigation}`,
+      sources: ['主用、体互、用互、变用四位对体卦五行生克统计', '体卦月令旺衰抗克核验'],
+      limitation: COUNTER_FACT_LIMITATION,
+    });
+  }
+  const originFavorable =
+    data.analysis.tiYongRaw === '用生体' ||
+    data.analysis.tiYongRaw === '体用比和' ||
+    data.analysis.tiYongRaw === '体克用';
+  const resultAdverse =
+    data.analysis.changedTiYongRelation.includes('用克体') ||
+    data.analysis.changedTiYongRelation.includes('体生用');
+  if (originFavorable && resultAdverse) {
+    counterEvidenceFacts.push({
+      key: 'meihua:counter:origin-to-result-reversal',
+      ownerStageKey: 'meihua:stage:result',
+      stage: 'result',
+      type: '体用关系限制',
+      status: '已触发',
+      detail: `先顺后阻反转：主卦为${data.analysis.tiYongRaw}，而变卦转为${data.analysis.changedTiYongRelation}，终局落点对体卦不利`,
+      promptText: `主变反转反证：主卦呈${data.analysis.tiYongRaw}，但变卦转为${data.analysis.changedTiYongRelation}，不得仅凭主卦吉象径断终局顺遂`,
+      sources: ['主卦体用关系与变卦体用关系阶段对比'],
+      limitation: COUNTER_FACT_LIMITATION,
+    });
+  }
   const counterEvidence = unique(counterEvidenceFacts.map((item) => item.detail));
   const counterSummaryFact: MeihuaCounterSummaryFact = {
     key: 'meihua:counter-summary',

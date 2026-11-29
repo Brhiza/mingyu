@@ -20,6 +20,7 @@ import {
   Button,
   Card,
   Dialog,
+  DialogBody,
   DialogContent,
   DialogHeader,
   DialogTitle,
@@ -835,7 +836,7 @@ export default function FengShuiWorkbench({
           <DialogHeader>
             <DialogTitle>户型图叠罗盘</DialogTitle>
           </DialogHeader>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+          <DialogBody>
             {floorPlanModalOpen ? (
               <FloorPlanOverlayTab
                 profile={activeProfile}
@@ -846,7 +847,7 @@ export default function FengShuiWorkbench({
                 onUpdateProfile={updateActiveProfile}
               />
             ) : null}
-          </div>
+          </DialogBody>
         </DialogContent>
       </Dialog>
     </div>

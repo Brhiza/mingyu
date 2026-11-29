@@ -1,6 +1,6 @@
 import type { LiurenShenShaFact } from './types';
 import { getYiMa } from './relations';
-import { DIZHI } from './plate';
+import { DAY_STEM_RESIDENCE_MAP, DIZHI } from './plate';
 
 /**
  * 按《六壬大全》分层计算无需本命资料即可确定的月煞和日煞。
@@ -168,29 +168,30 @@ export function buildShenShaFacts(
     });
   }
 
-  const dayBranchIndex = DIZHI.findIndex((branch) => branch === dayBranch);
-  if (dayBranchIndex >= 0) {
-    const tianLuo = DIZHI[(dayBranchIndex + 1) % DIZHI.length];
-    const diWang = DIZHI[(dayBranchIndex + 7) % DIZHI.length];
+  const residenceBranch = DAY_STEM_RESIDENCE_MAP[dayStem] ?? dayBranch;
+  const residenceIndex = DIZHI.findIndex((branch) => branch === residenceBranch);
+  if (residenceIndex >= 0) {
+    const tianLuo = DIZHI[(residenceIndex + 1) % DIZHI.length];
+    const diWang = DIZHI[(residenceIndex + 7) % DIZHI.length];
     addFact({
       name: '天罗',
       target: tianLuo,
       targetType: '地支',
       category: '罗网神煞',
-      basis: '日支',
-      input: dayBranch,
-      rule: '日前一支为天罗',
-      source: '《六壬大全》卷七“天罗地网卦”',
+      basis: '日干',
+      input: `${dayStem}(寄${residenceBranch})`,
+      rule: '日前一位（日干寄宫前一支）为天罗',
+      source: '《六壬大全》卷七/卷九《罗网课》',
     });
     addFact({
       name: '地网',
       target: diWang,
       targetType: '地支',
       category: '罗网神煞',
-      basis: '日支',
-      input: dayBranch,
-      rule: '天罗对冲之支为地网',
-      source: '《六壬大全》卷七“天罗地网卦”',
+      basis: '日干',
+      input: `${dayStem}(寄${residenceBranch})`,
+      rule: '天罗对冲之支为地网（另有日支前一位为地网一说）',
+      source: '《六壬大全》卷七/卷九《罗网课》',
     });
   }
 

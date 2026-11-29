@@ -85,6 +85,7 @@ export interface TaiyiThreeGateCondition {
   directGateRemainder: number;
   /** 直门在开、休、生、伤、杜、景、死、惊中的序号，1-8。 */
   directGateNumber: number;
+  gateMethod: '积数240周起门' | '时计240周对照（卷一另有时节起门法）';
   gateByPalace: Record<number, TaiyiGateName>;
   roles: TaiyiGateRoleFact[];
   /** 当前三门具判定采用主门口径：太乙与文昌（主目）。 */
@@ -102,7 +103,7 @@ export interface TaiyiFiveGeneralsRelation {
   leftPalace: number;
   right: string;
   rightPalace: number;
-  kind: '始击掩/击' | '文昌囚/迫' | '主客同宫关' | '客目/客将格' | '文昌对';
+  kind: '始击掩/击' | '文昌囚/迫' | '主客同宫关' | '客目/客将格' | '文昌对' | '四将囚' | '四将迫' | '主将格';
 }
 
 /** 卷四“推主客相关法”的二目五行与日计纳音事实；不冒充卷三同宫关。 */
@@ -130,6 +131,9 @@ export interface TaiyiFiveGeneralsCondition {
   hostGuestNoSamePalaceRelation: boolean;
   /** 卷三格、对另列：客目/客将对太乙为格，文昌对太乙为对。 */
   noGuestOppositionOrWenChangOpposition: boolean;
+  /** 主客四将均未入中五宫（「杜塞」则无门可出，阻断五将发）。 */
+  noCenterBlockage: boolean;
+  blockedInCenterPalace?: Array<{ role: string; palace: number }>;
   hostGuestElementRelation: TaiyiHostGuestElementFact;
   relations: TaiyiFiveGeneralsRelation[];
   launched: boolean;
@@ -205,24 +209,22 @@ function relationBetweenPalaces(
   return undefined;
 }
 
-/** 二目按十六神原位判同宫与邻位，不能先把间辰折入相邻八宫。 */
+/** 二目按十六神原位环距统一判同宫、迫/击与格（不先把间辰折入相邻八宫）。 */
 function relationBetweenEyeAndTaiyi(
   eyePosition: string,
   taiyiPosition: string,
-  eyePalace: number,
-  taiyiPalace: number,
   adjacentRelation: '击' | '迫',
 ): TaiyiPalaceRelation | undefined {
   const positions = '子丑艮寅卯辰巽巳午未坤申酉戌乾亥';
   const eyeIndex = positions.indexOf(eyePosition);
   const taiyiIndex = positions.indexOf(taiyiPosition);
-  if (eyeIndex >= 0 && taiyiIndex >= 0) {
-    const distance = Math.abs(eyeIndex - taiyiIndex);
-    const circularDistance = Math.min(distance, positions.length - distance);
-    if (circularDistance === 0) return '同宫';
-    if (circularDistance <= 2) return adjacentRelation;
-  }
-  return relationBetweenPalaces(eyePalace, taiyiPalace) === '格' ? '格' : undefined;
+  if (eyeIndex < 0 || taiyiIndex < 0) return undefined;
+  const distance = Math.abs(eyeIndex - taiyiIndex);
+  const circularDistance = Math.min(distance, positions.length - distance);
+  if (circularDistance === 0) return '同宫';
+  if (circularDistance <= 2) return adjacentRelation;
+  if (circularDistance === 8) return '格';
+  return undefined;
 }
 
 function buildGateCondition(data: TaiyiConditionInput): TaiyiThreeGateCondition {
@@ -285,10 +287,13 @@ function buildGateCondition(data: TaiyiConditionInput): TaiyiThreeGateCondition 
   const missingGateCount: 0 | 2 | 3 = hasRestGate ? 3 : hasOpenOrLifeGate ? 2 : 0;
   const status =
     missingGateCount === 3 ? '三门不具' : missingGateCount === 2 ? '两门不具' : '三门具';
+  const gateMethod: TaiyiThreeGateCondition['gateMethod'] =
+    data.scope === 'hour' ? '时计240周对照（卷一另有时节起门法）' : '积数240周起门';
   return {
     directGate,
     directGateRemainder,
     directGateNumber,
+    gateMethod,
     gateByPalace,
     roles,
     gateScope: '太乙、文昌（主目）',
@@ -297,7 +302,7 @@ function buildGateCondition(data: TaiyiConditionInput): TaiyiThreeGateCondition 
     missingGateCount,
     blockedRoles,
     basis:
-      '依《太乙金镜式经·推三门具不具》按积数入二百四十周、每三十数更一直使，并以直门加临太乙。八宫左行次序为乾一、坎八、艮三、震四、巽九、离二、坤七、兑六，时计八门另见卷一。《太乙统宗宝鉴》卷五“明三门具不具”载：太乙天目在开、生门下为两门不具，在休门下为三门不具，不在开、休、生三门下名为门具。本栏依主目传本取太乙与文昌（主目）判定，并列各自所临之门；始击（客目）门位单列，客方专用门具另取客大将宫。',
+      `依《太乙金镜式经·推三门具不具》按积数入二百四十周、每三十数更一直使，并以直门加临太乙。八宫左行次序为乾一、坎八、艮三、震四、巽九、离二、坤七、兑六，时计八门另见卷一。${data.scope === 'hour' ? '当前为时计盘：本栏仍列出 240 周对照门位，时计八门实断须兼核《金镜式经》卷一时节起门法。' : ''}《太乙统宗宝鉴》卷五“明三门具不具”载：太乙天目在开、生门下为两门不具，在休门下为三门不具，不在开、休、生三门下名为门具。本栏依主目传本取太乙与文昌（主目）判定，并列各自所临之门；始击（客目）门位单列，客方专用门具另取客大将宫。`,
   };
 }
 
@@ -360,15 +365,11 @@ function buildFiveGeneralsCondition(data: TaiyiConditionInput): TaiyiFiveGeneral
   const shiJiRelationToTaiyi = relationBetweenEyeAndTaiyi(
     data.shiJiPosition,
     data.taiyiPosition,
-    data.shiJiPalace,
-    data.taiyiPalace,
     '击',
   );
   const wenChangRelationToTaiyi = relationBetweenEyeAndTaiyi(
     data.wenChangPosition,
     data.taiyiPosition,
-    data.wenChangPalace,
-    data.taiyiPalace,
     '迫',
   );
   const shiJiNoCoverOrHit = shiJiRelationToTaiyi !== '同宫' && shiJiRelationToTaiyi !== '击';
@@ -430,7 +431,17 @@ function buildFiveGeneralsCondition(data: TaiyiConditionInput): TaiyiFiveGeneral
       }
     }
   }
-  for (const [role, palace] of [['始击', data.shiJiPalace], ...guestGenerals] as const) {
+  if (shiJiRelationToTaiyi === '格') {
+    relations.push({
+      relation: '格',
+      left: '始击',
+      leftPalace: data.shiJiPalace,
+      right: '太乙',
+      rightPalace: data.taiyiPalace,
+      kind: '客目/客将格',
+    });
+  }
+  for (const [role, palace] of guestGenerals) {
     const relation = relationBetweenPalaces(palace, data.taiyiPalace);
     if (relation === '格') {
       relations.push({
@@ -443,13 +454,27 @@ function buildFiveGeneralsCondition(data: TaiyiConditionInput): TaiyiFiveGeneral
       });
     }
   }
+  for (const [role, palace] of [...hostGenerals, ...guestGenerals] as const) {
+    const relation = relationBetweenPalaces(palace, data.taiyiPalace);
+    if (relation === '同宫') {
+      relations.push({ relation, left: role, leftPalace: palace, right: '太乙', rightPalace: data.taiyiPalace, kind: '四将囚' });
+    } else if (relation === '迫') {
+      relations.push({ relation, left: role, leftPalace: palace, right: '太乙', rightPalace: data.taiyiPalace, kind: '四将迫' });
+    } else if (relation === '格' && role.startsWith('主')) {
+      relations.push({ relation, left: role, leftPalace: palace, right: '太乙', rightPalace: data.taiyiPalace, kind: '主将格' });
+    }
+  }
+  const blockedInCenterPalace = [...hostGenerals, ...guestGenerals]
+    .filter(([, palace]) => palace === 5)
+    .map(([role, palace]) => ({ role, palace }));
+  const noCenterBlockage = blockedInCenterPalace.length === 0;
   const hostGuestNoSamePalaceRelation = !relations.some((item) => item.kind === '主客同宫关');
   const noGuestOppositionOrWenChangOpposition = !relations.some(
     (item) => item.kind === '客目/客将格' || item.kind === '文昌对',
   );
   const hostGuestElementRelation = buildHostGuestElementRelation(data);
   const launchRule =
-    '《太乙金镜式经》卷四“推五将发不发”三项：始击无掩击、文昌无囚迫、主客大小将无相关；其中“相关”明确按卷三“推关法”记录四将同宫关。客目/客将格、文昌对及二目五行制化另列，不混入本三项。';
+    '《太乙金镜式经》卷四“推五将发不发”三项（始击无掩击、文昌无囚迫、主客大小将无相关）并兼取《太乙秘书》将入中宫「杜塞」（不出中宫无门可出，直接阻断五将发）；格、对、四将囚迫及二目五行另列。';
   return {
     shiJiNoCoverOrHit,
     shiJiRelationToTaiyi,
@@ -457,12 +482,18 @@ function buildFiveGeneralsCondition(data: TaiyiConditionInput): TaiyiFiveGeneral
     wenChangRelationToTaiyi,
     hostGuestNoSamePalaceRelation,
     noGuestOppositionOrWenChangOpposition,
+    noCenterBlockage,
+    ...(blockedInCenterPalace.length ? { blockedInCenterPalace } : {}),
     hostGuestElementRelation,
     relations,
-    launched: shiJiNoCoverOrHit && wenChangNoImprisonOrPressure && hostGuestNoSamePalaceRelation,
+    launched:
+      shiJiNoCoverOrHit &&
+      wenChangNoImprisonOrPressure &&
+      hostGuestNoSamePalaceRelation &&
+      noCenterBlockage,
     launchRule,
     basis:
-      '依《太乙金镜式经·推五将发不发》卷四，并将“主客大小将无相关”限定为卷三“推关法”的主客四将同宫关；中宫不参加八宫的邻、对关系，但两将同入中宫仍为同宫关。卷三格、对与卷四主客相关法的二目五行制化均单列，不能用同宫事实冒充完整主客相关。',
+      `依《太乙金镜式经·推五将发不发》卷四及《太乙秘书》杜塞成例：始击无掩击、文昌无囚迫、主客四将无同宫关且无将入中五宫杜塞，方记五将发；中宫不参加八宫邻对但两将同入仍成关，且将入中五宫直接记为杜塞不发。卷三四将囚迫/主将格、十六神客目格、文昌对与卷四二目五行均单列${blockedInCenterPalace.length ? `（本局${blockedInCenterPalace.map((b) => b.role).join('、')}落中五宫杜塞，依《太乙秘书》无门可出）` : ''}。`,
   };
 }
 

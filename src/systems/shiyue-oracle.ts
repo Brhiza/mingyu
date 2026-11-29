@@ -12,21 +12,221 @@ export interface ShiyueOracleCardDefinition {
   guidance: string;
 }
 
+export type ShiyueOracleSpreadId =
+  | 'single'
+  | 'three'
+  | 'five'
+  | 'choice'
+  | 'breakthrough'
+  | 'harmony'
+  | 'interpersonal'
+  | 'career'
+  | 'wealth'
+  | 'mindset'
+  | 'lunarCycle'
+  | 'sevenStars';
+
+export type ShiyueOracleSpreadCategoryId =
+  | 'general'
+  | 'decision'
+  | 'relationship'
+  | 'career'
+  | 'cycle';
+
+export type ShiyueOracleElement = '金' | '木' | '水' | '火' | '土';
+
+export interface ShiyueOracleSpreadFramework {
+  mainLine: string;
+  connections: string;
+  conclusion: string;
+}
+
 export interface ShiyueOracleSpreadSpec {
-  id: 'single' | 'three' | 'five';
+  id: ShiyueOracleSpreadId;
   name: string;
+  category: ShiyueOracleSpreadCategoryId;
+  focus: string;
   positions: readonly string[];
+  framework: ShiyueOracleSpreadFramework;
+}
+
+export interface ShiyueOracleSpreadCategory {
+  id: ShiyueOracleSpreadCategoryId;
+  label: string;
+  spreadIds: readonly ShiyueOracleSpreadId[];
+}
+
+export interface ShiyueOracleElementSummary {
+  counts: Record<ShiyueOracleElement, number>;
+  dominant: readonly ShiyueOracleElement[];
+  missing: readonly ShiyueOracleElement[];
+  repeatedNayin: ReadonlyArray<{ nayin: string; count: number }>;
+  summaryLine: string;
 }
 
 export interface DrawnShiyueOracleCard extends ShiyueOracleCardDefinition {
   position: string;
 }
 
-export const SHIYUE_ORACLE_SPREADS: Record<ShiyueOracleSpreadSpec['id'], ShiyueOracleSpreadSpec> = {
-  single: { id: 'single', name: '单牌直断', positions: ['核心指引'] },
-  three: { id: 'three', name: '三牌脉络', positions: ['过往根源', '当下课题', '后续指引'] },
-  five: { id: 'five', name: '五行五象', positions: ['现状', '助力', '阻碍', '关键转折', '行动方向'] },
+export const SHIYUE_ORACLE_SPREADS: Record<ShiyueOracleSpreadId, ShiyueOracleSpreadSpec> = {
+  single: {
+    id: 'single',
+    name: '单牌直断',
+    category: 'general',
+    focus: '一事一问，提炼当下最核心的提醒',
+    positions: ['核心指引'],
+    framework: {
+      mainLine: '聚焦唯一牌位，直接点明当前问题最核心的主题与关键提醒。',
+      connections: '结合提问语境，把牌面意象与当下处境对应到具体细节。',
+      conclusion: '给出一条清晰判断与一个立刻能落地的切入动作。',
+    },
+  },
+  three: {
+    id: 'three',
+    name: '三牌脉络',
+    category: 'general',
+    focus: '梳理前因、当下课题与后续演变',
+    positions: ['过往根源', '当下课题', '后续指引'],
+    framework: {
+      mainLine: '按过往根源、当下课题、后续指引依次理清事情的来龙去脉。',
+      connections: '观察前因如何演化为当下局面，以及当下应对如何承接后续趋势。',
+      conclusion: '总结主线走向与当下最该把握的发力点。',
+    },
+  },
+  five: {
+    id: 'five',
+    name: '五行五象',
+    category: 'general',
+    focus: '拆解现状、助力、阻碍、转折与行动',
+    positions: ['现状', '助力', '阻碍', '关键转折', '行动方向'],
+    framework: {
+      mainLine: '从现状出发，依次盘点可用助力、主要阻碍、关键转折与行动方向。',
+      connections: '对照助力与阻碍的力量消长，说明转折点需要靠什么行动来撬动。',
+      conclusion: '提炼局势核心矛盾与可执行的破题路径。',
+    },
+  },
+  choice: {
+    id: 'choice',
+    name: '两仪抉择',
+    category: 'decision',
+    focus: '二选一路径对比与取舍权衡',
+    positions: ['当下处境', '选项甲·过程', '选项甲·走向', '选项乙·过程', '选项乙·走向', '抉择建言'],
+    framework: {
+      mainLine: '先明确当下处境，再分别展开选项甲与选项乙的过程及走向，最后落到抉择建言。',
+      connections: '以同一标准横向对比甲乙两路的条件、消耗、收益与风险差异，再对照抉择建言核验取舍重点。',
+      conclusion: '明确两条路径各自适合的前提与更契合当前诉求的决定方向。',
+    },
+  },
+  breakthrough: {
+    id: 'breakthrough',
+    name: '破局四象',
+    category: 'decision',
+    focus: '诊断卡点根源与第一步突破口',
+    positions: ['表面困局', '真正卡点', '可用筹码', '破局第一步'],
+    framework: {
+      mainLine: '从表面困局剥离出真正卡点，再清点可用筹码并锁定破局第一步。',
+      connections: '区分外在现象与核心症结的差异，评估可用筹码能否直接击中卡点。',
+      conclusion: '给出绕开内耗、立刻可执行的破冰动作与优先顺序。',
+    },
+  },
+  harmony: {
+    id: 'harmony',
+    name: '同心双镜',
+    category: 'relationship',
+    focus: '亲密或重要关系的双向透视与走向',
+    positions: ['你的状态', '对方状态', '彼此牵绊', '现实考验', '相处建议', '关系走向'],
+    framework: {
+      mainLine: '并列观察你与对方的状态，再透视彼此牵绊、现实考验、相处建议与关系走向。',
+      connections: '对比双方状态是否同频，结合牵绊与现实考验辨认核心共识与摩擦来源。',
+      conclusion: '总结关系基调、改善互动的关键动作及后续发展趋势。',
+    },
+  },
+  interpersonal: {
+    id: 'interpersonal',
+    name: '人际合作',
+    category: 'relationship',
+    focus: '职场协同、合伙评估与相处边界',
+    positions: ['你的立场', '对方诉求', '合作契机', '潜在分歧', '相处边界'],
+    framework: {
+      mainLine: '厘清你的立场与对方诉求，依次评估合作契机、潜在分歧与相处边界。',
+      connections: '对照双方诉求与合作契机是否匹配，预判潜在分歧在什么条件下会放大。',
+      conclusion: '给出合作可行度判断、沟通重点与需要守住的清晰边界。',
+    },
+  },
+  career: {
+    id: 'career',
+    name: '青云事业',
+    category: 'career',
+    focus: '职业定位、机遇瓶颈与阶段成果',
+    positions: ['当前定位', '核心优势', '外部机遇', '现实阻力', '破局动作', '阶段成果'],
+    framework: {
+      mainLine: '从当前定位和核心优势切入，结合外部机遇与现实阻力，串联破局动作与阶段成果。',
+      connections: '评估核心优势能否接住外部机遇，以及破局动作能否化解现实阻力并兑现成果。',
+      conclusion: '明确事业主线、优先发力项与阶段推进节奏。',
+    },
+  },
+  wealth: {
+    id: 'wealth',
+    name: '聚财四维',
+    category: 'career',
+    focus: '财务现状、进财机会与止损守成',
+    positions: ['财局现状', '进财契机', '耗损风险', '现实根基', '理财指引'],
+    framework: {
+      mainLine: '审视财局现状与现实根基，对比进财契机与耗损风险，最终归结到理财指引。',
+      connections: '衡量进财契机是否匹配现有根基，识别容易造成资金或精力外漏的风险位。',
+      conclusion: '给出攻守节奏建议、重点留意的风险与稳健增值的操作方向。',
+    },
+  },
+  mindset: {
+    id: 'mindset',
+    name: '三省内观',
+    category: 'cycle',
+    focus: '情绪觉察、放下执念与自我安顿',
+    positions: ['表层情绪', '内心执念', '内在力量', '安顿之道'],
+    framework: {
+      mainLine: '由表层情绪深入内心执念，唤醒内在力量并落到安顿之道。',
+      connections: '看清情绪波动背后的真实执念，借助内在力量而非外求来化解消耗。',
+      conclusion: '提炼当下最需要照顾的内在课题与温和可行的自我调适方式。',
+    },
+  },
+  lunarCycle: {
+    id: 'lunarCycle',
+    name: '月相四时',
+    category: 'cycle',
+    focus: '起势、推进、显化到收束的四阶段节律',
+    positions: ['起势·新芽', '推进·蓄力', '显化·高点', '收束·沉淀'],
+    framework: {
+      mainLine: '依时月盈亏节律，按起势·新芽、推进·蓄力、显化·高点、收束·沉淀推演一个完整周期的节奏。',
+      connections: '观察四个阶段如何前后衔接，标出何时宜启动、何时宜加力、何时宜见好就收。',
+      conclusion: '总结整段周期的主题基调与顺势而为的节奏安排。',
+    },
+  },
+  sevenStars: {
+    id: 'sevenStars',
+    name: '七星全览',
+    category: 'cycle',
+    focus: '重大议题的全息局势深度推演',
+    positions: ['往事伏笔', '当下全局', '内在心态', '外界变量', '隐秘阻力', '关键转机', '终局趋势'],
+    framework: {
+      mainLine: '以往事伏笔与当下全局为轴，交叉检视内在心态、外界变量与隐秘阻力，收束于关键转机与终局趋势。',
+      connections: '对比内在心态与外界变量的张力，找出隐藏阻力与关键转机之间的转化条件。',
+      conclusion: '给出全局核心判断、可控与不可控边界以及分阶段行动建议。',
+    },
+  },
 };
+
+export const SHIYUE_ORACLE_SPREAD_CATEGORIES: readonly ShiyueOracleSpreadCategory[] = [
+  { id: 'general', label: '通用速断', spreadIds: ['single', 'three', 'five'] },
+  { id: 'decision', label: '抉择破局', spreadIds: ['choice', 'breakthrough'] },
+  { id: 'relationship', label: '情感人际', spreadIds: ['harmony', 'interpersonal'] },
+  { id: 'career', label: '事业财禄', spreadIds: ['career', 'wealth'] },
+  { id: 'cycle', label: '内观时序', spreadIds: ['mindset', 'lunarCycle', 'sevenStars'] },
+];
+
+export const SHIYUE_ORACLE_SPREAD_LIST: readonly ShiyueOracleSpreadSpec[] =
+  SHIYUE_ORACLE_SPREAD_CATEGORIES.flatMap((category) =>
+    category.spreadIds.map((spreadId) => SHIYUE_ORACLE_SPREADS[spreadId]),
+  );
 
 const RAW_CARDS: ReadonlyArray<Omit<ShiyueOracleCardDefinition, 'id'>> = [
   { ganzhi: '甲子', title: '海藏新生', nayin: '海中金', meaning: '力量尚藏于深处，新局已经萌芽，但暂未到完全显露的时候。', guidance: '先保护最初的想法与资源，小步验证，不必急于证明结果。' },
@@ -131,13 +331,90 @@ export function getShiyueOracleImageUrl(cardId: number): string {
   return `${SHIYUE_ORACLE_ART_PATH}/${String(id).padStart(3, '0')}${revision}.webp`;
 }
 
+export const SHIYUE_ORACLE_ELEMENTS: readonly ShiyueOracleElement[] = ['木', '火', '土', '金', '水'];
+
+export function getShiyueOracleElement(nayin: string): ShiyueOracleElement {
+  const lastChar = nayin.trim().slice(-1);
+  if (
+    lastChar === '金' ||
+    lastChar === '木' ||
+    lastChar === '水' ||
+    lastChar === '火' ||
+    lastChar === '土'
+  ) {
+    return lastChar;
+  }
+  return '土';
+}
+
+export function analyzeShiyueOracleElements(
+  cards: readonly Pick<ShiyueOracleCardDefinition, 'nayin'>[],
+): ShiyueOracleElementSummary {
+  const counts: Record<ShiyueOracleElement, number> = {
+    木: 0,
+    火: 0,
+    土: 0,
+    金: 0,
+    水: 0,
+  };
+  const nayinCounts = new Map<string, number>();
+
+  for (const card of cards) {
+    const element = getShiyueOracleElement(card.nayin);
+    counts[element] += 1;
+    const cleanNayin = card.nayin.trim();
+    if (cleanNayin) {
+      nayinCounts.set(cleanNayin, (nayinCounts.get(cleanNayin) ?? 0) + 1);
+    }
+  }
+
+  const maxCount = Math.max(...SHIYUE_ORACLE_ELEMENTS.map((el) => counts[el]));
+  const dominant =
+    maxCount > 0
+      ? SHIYUE_ORACLE_ELEMENTS.filter((el) => counts[el] === maxCount)
+      : [];
+  const missing = SHIYUE_ORACLE_ELEMENTS.filter((el) => counts[el] === 0);
+  const repeatedNayin = [...nayinCounts.entries()]
+    .filter(([, count]) => count >= 2)
+    .map(([nayin, count]) => ({ nayin, count }));
+
+  const countPart = SHIYUE_ORACLE_ELEMENTS.map((el) => `${el} ${counts[el]}`).join('、');
+  const parts = [countPart];
+  if (dominant.length > 0 && dominant.length < SHIYUE_ORACLE_ELEMENTS.length) {
+    parts.push(`偏重：${dominant.join('/')}`);
+  } else if (cards.length > 0 && dominant.length === SHIYUE_ORACLE_ELEMENTS.length) {
+    parts.push('五行均衡');
+  }
+  if (repeatedNayin.length > 0) {
+    parts.push(
+      `同纳音呼应：${repeatedNayin.map((item) => `${item.nayin}（${item.count} 张）`).join('、')}`,
+    );
+  }
+
+  return {
+    counts,
+    dominant,
+    missing,
+    repeatedNayin,
+    summaryLine: parts.join('；'),
+  };
+}
+
 export function buildShiyueOraclePrompt(
   question: string,
-  spreadName: string,
+  spreadOrName: string | ShiyueOracleSpreadSpec,
   cards: readonly DrawnShiyueOracleCard[],
 ): string {
   const cleanQuestion = question.trim() || '请解读当前局势与行动指引。';
-  return [
+  const spec =
+    typeof spreadOrName === 'string'
+      ? SHIYUE_ORACLE_SPREAD_LIST.find(
+          (item) => item.name === spreadOrName || item.id === spreadOrName,
+        )
+      : spreadOrName;
+  const spreadName = spec?.name ?? (typeof spreadOrName === 'string' ? spreadOrName : '');
+
+  const lines: string[] = [
     '你正在解读「时月神谕」牌阵。时月神谕是六十甲子纳音意象牌组，以下资料是本次解读的唯一牌义标准。',
     '',
     '【固定规则】',
@@ -147,13 +424,40 @@ export function buildShiyueOraclePrompt(
     '4. 先用一段话直接回应用户问题，再逐一解释各牌位并说明牌意发展关系，最后给出 2–4 条具体可行建议。',
     '',
     `【用户问题】${cleanQuestion}`,
-    `【牌阵】${spreadName}`,
+    `【牌阵】${spreadName}（${cards.length} 张${spec ? ` · ${spec.focus}` : ''}）`,
+  ];
+
+  if (spec) {
+    lines.push(
+      '',
+      '【牌阵解读框架】',
+      `- 主线读法：${spec.framework.mainLine}`,
+      `- 牌位联动：${spec.framework.connections}`,
+      `- 收束重点：${spec.framework.conclusion}`,
+    );
+  }
+
+  if (cards.length >= 2) {
+    const elementSummary = analyzeShiyueOracleElements(cards);
+    lines.push(
+      '',
+      '【牌面纳音结构】',
+      elementSummary.summaryLine,
+      '注：纳音五行分布仅作整体气场结构参考，单牌解读仍须严格以「核心牌义」和「行动指引」为准。',
+    );
+  }
+
+  lines.push(
     '',
     '【本次牌面标准资料】',
-    ...cards.map((card, index) => [
-      `${index + 1}. ${card.position}｜第 ${card.id} 张｜牌名：${card.title}｜干支：${card.ganzhi}｜纳音：${card.nayin}`,
-      `核心牌义：${card.meaning}`,
-      `行动指引：${card.guidance}`,
-    ].join('\n')),
-  ].join('\n');
+    ...cards.map((card, index) =>
+      [
+        `${index + 1}. ${card.position}｜第 ${card.id} 张｜牌名：${card.title}｜干支：${card.ganzhi}｜纳音：${card.nayin}`,
+        `核心牌义：${card.meaning}`,
+        `行动指引：${card.guidance}`,
+      ].join('\n'),
+    ),
+  );
+
+  return lines.join('\n');
 }

@@ -3,6 +3,7 @@
  * 用于在前端本地提前锁定“回答结构框架 + 主题看盘侧重点”，大幅减轻下游大模型负担并防跑偏。
  */
 
+import type { Method } from '../method-meta';
 import { AUTO_SKIP_FRAMEWORK_METHODS } from '../method-registry';
 import { parseQuestionContext } from '../systems/question-context';
 import {
@@ -60,17 +61,23 @@ type MethodFamily =
   | 'ziwei'
   | 'astrolabe'
   | 'qizheng'
+  | 'vedic'
+  | 'suyao'
+  | 'horary'
+  | 'human-design'
+  | 'maya'
   | 'qimen'
   | 'liuyao'
   | 'liuren'
   | 'meihua'
   | 'cards'
+  | 'runes'
   | 'fengshui'
   | 'almanac'
   | 'naming'
   | 'macro';
 
-function getMethodFamily(method: MethodId): MethodFamily {
+function getMethodFamily(method: Method | MethodId): MethodFamily {
   switch (method) {
     case 'bazi':
     case 'bazi-synastry':
@@ -88,6 +95,16 @@ function getMethodFamily(method: MethodId): MethodFamily {
     case 'qizheng':
     case 'qizheng-range':
       return 'qizheng';
+    case 'vedic':
+      return 'vedic';
+    case 'suyao':
+      return 'suyao';
+    case 'horary':
+      return 'horary';
+    case 'human-design':
+      return 'human-design';
+    case 'maya':
+      return 'maya';
     case 'qimen':
     case 'qimen-lifetime':
       return 'qimen';
@@ -101,12 +118,15 @@ function getMethodFamily(method: MethodId): MethodFamily {
     case 'meihua':
     case 'zhuge':
     case 'ssgw':
+    case 'sanshan-shengbei':
     case 'instant':
     case 'random-divination':
       return 'meihua';
     case 'tarot':
     case 'lenormand':
       return 'cards';
+    case 'runes':
+      return 'runes';
     case 'bazhai':
     case 'xuankong':
     case 'residential':
@@ -128,99 +148,134 @@ function getMethodFamily(method: MethodId): MethodFamily {
   }
 }
 
+const READABLE_FORMAT_LEAD =
+  '按以下 ### 小标题与短要点输出（每段 ≤3 句、重点加粗，先讲大白话结论再括号附信号）：';
+
 export const PROMPT_FRAMEWORKS: Record<FrameworkId, PromptFrameworkDef> = {
   'decision-ab': {
     id: 'decision-ab',
     name: '二选一/重大决策权衡框架',
-    summary: '双路径利弊对照 + 风险底线 + 行动窗口 + 明确倾向',
+    summary: '先给倾向结论 + A/B 利弊对照 + 风险底线 + 拍板时机',
     template: [
-      '请严格按以下四步结构输出【二选一/重大决策权衡报告】：',
-      '1. 【双路径利弊对照】：分别拆解方案 A 与方案 B 的盘面依据、核心收益与现实短板，禁止模棱两可。',
-      '2. 【风险底线与盲区】：明确指出每个选项最容易踩坑的环节、隐性成本及不可接受的底线条件。',
-      '3. 【关键行动窗口】：给出最利于拍板、签约或切换赛道的时间节点与观察信号。',
-      '4. 【明确倾向结论】：在首尾均给出清晰的倾向建议，并说明“什么前提下选 A、什么前提下选 B”。',
+      `${READABLE_FORMAT_LEAD}`,
+      '### 先给倾向结论',
+      '- 直接明确更偏向哪一边及成立前提，不模棱两可。',
+      '### 方案 A 与方案 B 对比',
+      '- 对比两方案在现实场景中的收益亮点、代价短板与对应盘面信号。',
+      '### 风险底线与反证预警',
+      '- 点出各选项最易踩坑的环节与【反证】触发征兆（出现什么信号须立刻转向）。',
+      '### 拍板时机与选择建议',
+      '- 给出最适合拍板/签约的触发条件或窗口，一句话总结“什么情况选 A、什么情况选 B”。',
     ].join('\n'),
   },
   'event-verdict': {
     id: 'event-verdict',
     name: '单事占验与应期直断框架',
-    summary: '首句先断成败倾向 + 用神/主客依据 + 阻滞点 + 应期时间窗',
+    summary: '先说结论 + 关键依据 + 反证变数 + 触发条件与动作',
     template: [
-      '请严格按以下四步结构输出【单事占验与应期直断报告】：',
-      '1. 【首句直断结论】：开篇第一句直接给出成败/吉凶倾向（成、难成、先阻后成等），不要绕弯。',
-      '2. 【用神与主客依据】：只围绕本次核心用神、主客生克或牌面主线展开，禁止堆砌无关神煞。',
-      '3. 【关键阻滞点】：指出事情推进中最容易卡壳的人、事或外部变量。',
-      '4. 【应期时间窗与应对】：给出最可能出结果或转折的时间窗口，并附 2 条可立即执行的现实建议。',
+      `${READABLE_FORMAT_LEAD}`,
+      '### 先说结论',
+      '- 开篇 1–2 句直给成败、吉凶或推进倾向（成、难成、先阻后顺等）。',
+      '### 为什么这么看',
+      '- 挑 2–3 个核心信号，翻译为当事人/对方的真实态度与处境，括号注出盘面依据。',
+      '### 留意变数与反证信号',
+      '- 把盘面【反证/阻力】转译为具体的现实预警征兆（一旦出现什么情况则局势转折）。',
+      '### 时间触发点与眼下建议',
+      '- 按盘面【应期条件】说明见分晓的触发节点（缺推运不估月份），附 2–3 条可立即落地的动作。',
     ].join('\n'),
   },
   'period-roadmap': {
     id: 'period-roadmap',
     name: '流年/周期运势规划框架',
-    summary: '年度总基调 + 重点流月/节点节奏 + 发力方向 + 防守红线',
+    summary: '阶段总基调 + 起伏节点 + 发力方向 + 避坑红线与建议',
     template: [
-      '请严格按以下四步结构输出【流年/周期运势规划报告】：',
-      '1. 【周期总基调】：用一句大白话概括本阶段（日/月/年/周期）的整体气象与主旋律。',
-      '2. 【重点流月与节点节奏】：按时间顺序标出最值得把握的上升窗口与需谨慎应对的波动节点。',
-      '3. 【主动发力方向】：明确这段时间最容易出成果的发力点（事业、求财、合作、学习或关系）。',
-      '4. 【防守红线清单】：给出 2～3 条明确的避险红线（如大额投资、冲动辞职、情绪决裂或作息透支）。',
+      `${READABLE_FORMAT_LEAD}`,
+      '### 这段时间的总基调',
+      '- 1–2 句概括本阶段（日/月/年/周期）的整体氛围与主线节奏。',
+      '### 关键起伏与时间节点',
+      '- 按时间顺序标出上升窗口与须放稳节奏的波动节点（无推运数据只给触发条件）。',
+      '### 最值得主动发力的方向',
+      '- 明确这段时间最容易出成果的具体场景与打法。',
+      '### 避坑红线与实用建议',
+      '- 给出 2–3 条明确避坑提醒与可立刻照做的行动建议。',
     ].join('\n'),
   },
   'natal-panorama': {
     id: 'natal-panorama',
     name: '本命全景与大运路线图框架',
-    summary: '格局根基 + 事业财官 + 感情健康 + 人生大运走势',
+    summary: '一句话看懂 + 天赋与盲区张力 + 事业求财 + 感情身心 + 走势建议',
     template: [
-      '请严格按以下四步结构输出【本命全景与大运路线图报告】：',
-      '1. 【本命格局根基】：点出命主底层性格底色、核心优势与最需修补的短板（若有未知时辰则先说明考时定盘重点）。',
-      '2. 【事业与财官路径】：判断更适合平台稳进、专业深耕还是创业求财，说明生财方式与守财要点。',
-      '3. 【感情与身心提示】：梳理亲密关系相处模式及长期身心保养重点。',
-      '4. 【人生大运路线图】：按阶段梳理当下及未来 5～10 年大运/大限/行运起伏，指出关键转折年份。',
+      `${READABLE_FORMAT_LEAD}`,
+      '### 一句话看懂这张盘',
+      '- 用 2–3 句鲜活大白话勾勒核心气质与主旋律，并附 1 条供命主自检的过往/性格对照特征（未知时辰先讲考时重点）。',
+      '### 性格底色与天赋短板',
+      '- 写出同一核心配置在顺境时的天赋优势，以及过度或受压时最易内耗的短板盲区。',
+      '### 事业定位与求财方式',
+      '- 明确适合平台稳进、专业深耕还是创业，说清主财源与守财边界。',
+      '### 感情相处与身心照顾',
+      '- 梳理亲密关系里的互动模式与雷区，顺带给 1–2 条精力分配与日常保养提醒。',
+      '### 阶段走势与当下建议',
+      '- 梳理当前及未来大运/行运起伏与反证留意点，落 2–3 条现在就能用上的动作。',
     ].join('\n'),
   },
   'relationship-diagnosis': {
     id: 'relationship-diagnosis',
     name: '关系合盘与相处诊断框架',
-    summary: '双方底色 + 互补与摩擦点 + 关键磨合年份 + 现实相处建议',
+    summary: '关系底色 + 互补与摩擦点 + 关键节点 + 相处建议',
     template: [
-      '请严格按以下四步结构输出【关系合盘与相处诊断报告】：',
-      '1. 【双方关系底色】：概括两人的性格基调、情感/合作需求及互相吸引的核心磁点。',
-      '2. 【互补优势与核心摩擦点】：直指双方最能互相成就的地方，以及最容易引发争执或内耗的雷区。',
-      '3. 【关键磨合时间节点】：标出近期及未来 1～2 年最考验关系或最利于推进承诺的流年/节点。',
-      '4. 【现实相处建议】：给出 3 条具体可落地的沟通方式、分工边界或降温止损建议。',
+      `${READABLE_FORMAT_LEAD}`,
+      '### 你们的关系底色',
+      '- 概括双方性格基调、真实需求及互相吸引或绑定的核心缘由。',
+      '### 互相吸引与容易摩擦的地方',
+      '- 直指最能互补成就的亮点，以及现实沟通中最易踩雷的卡点。',
+      '### 近期与未来关键节点',
+      '- 标出最考验磨合或最利于推进关系承诺的关键时间窗口。',
+      '### 接地气的相处建议',
+      '- 给出 3 条具体好用的沟通方式、边界分工或降温调节建议。',
     ].join('\n'),
   },
   'crisis-remedy': {
     id: 'crisis-remedy',
     name: '破局避坑与风险化解框架',
-    summary: '定位核心病药与隐患 + 避坑清单 + 可落地的现实调适方案',
+    summary: '核心卡点 + 最不能做的 3 件事 + 破局行动方案',
     template: [
-      '请严格按以下三步结构输出【破局避坑与风险化解报告】：',
-      '1. 【核心病药与隐患定位】：一针见血指出当前诸事不顺、失衡或潜在危机背后的主要触发点。',
-      '2. 【高危避坑清单】：列出当下最不能做的 3 件事（防盲目加杠杆、防口舌升级、防情绪化决策）。',
-      '3. 【可落地现实调适方案】：结合盘面喜用/有利方位与时机，给出分步骤、低成本、可立即执行的止损与破局动作。',
+      `${READABLE_FORMAT_LEAD}`,
+      '### 问题卡在哪里',
+      '- 一针见血讲清当前失衡或潜在风险背后真正的卡点与盘面【制衡/反证】所在。',
+      '### 眼下最不能做的 3 件事',
+      '- 列出当下最易把局势搞糟的 3 个现实动作（如盲目加杠杆、硬碰硬、情绪化拍板）。',
+      '### 怎么一步步稳住与破局',
+      '- 结合有利方位或节奏，给出低成本、今天就能开始的止损与破局动作。',
     ].join('\n'),
   },
   'space-layout': {
     id: 'space-layout',
     name: '阳宅风水与择吉执行框架',
-    summary: '吉凶方位/日子定性 + 重点功能区布局 + 避忌与实操步骤',
+    summary: '先看总评与优选 + 功能区/吉时安排 + 避忌与执行清单',
     template: [
-      '请严格按以下三步结构输出【阳宅风水与择吉执行报告】：',
-      '1. 【核心定性与优选分级】：明确给出房屋吉凶方位总评或候选吉日的“优选 / 次选 / 慎用”分级结论。',
-      '2. 【重点功能区实操布局】：针对大门、主卧床头、书桌、财位/文昌位或具体仪程给出清晰可落地的安排。',
-      '3. 【冲克避忌与执行步骤】：提醒需避开的凶位（如五黄、二黑、绝命）或冲克生肖/凶煞，并附简洁执行清单。',
+      `${READABLE_FORMAT_LEAD}`,
+      '### 先看总评与优选',
+      '- 直接给出方位整体评价，或候选吉日的“优选 / 次选 / 慎用”结论。',
+      '### 重点空间 / 吉时怎么安排',
+      '- 针对大门、床头、书桌、财位或办事吉时给出清晰好照做的布置安排。',
+      '### 必须避开的坑与执行清单',
+      '- 点清要避开的煞位（如五黄、二黑）或冲克禁忌，附 2–3 条执行清单。',
     ].join('\n'),
   },
   'naming-aesthetic': {
     id: 'naming-aesthetic',
     name: '姓名分析与起名审美框架',
-    summary: '音形义美感 + 文化底蕴 + 谐音避讳排查 + 备选方案对比',
+    summary: '整体第一印象 + 音形义拆解 + 谐音与五行 + 推荐排序',
     template: [
-      '请严格按以下四步结构输出【姓名分析与起名审美报告】：',
-      '1. 【音形义美感评测】：分析读音平仄韵律、字形繁简平衡、书写观感与字义搭配张力。',
-      '2. 【文化底蕴与五行适配】：说明字词典故出处、气质适配度，以及与生辰/偏好五行的贴合程度。',
-      '3. 【谐音避讳与重名排查】：逐一核查普通话与常见方言谐音、生僻字风险及烂大街网红字倾向。',
-      '4. 【优选对比建议】：对多个候选名或单字做横向对比，明确给出最推荐排序及理由。',
+      `${READABLE_FORMAT_LEAD}`,
+      '### 整体第一印象',
+      '- 1–2 句直白概括名字的整体气质、叫起来的顺口度与适用感。',
+      '### 读音、字形与寓意拆解',
+      '- 拆解读音平仄韵律、字形繁简平衡、日常书写手感及字义出处。',
+      '### 谐音、重名与五行参考',
+      '- 排查普通话与常见方言谐音、生僻字与重名风险，说明与生辰/偏好的贴合度。',
+      '### 最终推荐与取舍建议',
+      '- 横向对比候选方案，给出最推荐排序及理由。',
     ].join('\n'),
   },
 };
@@ -242,6 +297,11 @@ export const DOMAIN_DEFINITIONS: Record<DomainId, DomainDefinition> = {
       liuyao: ['六爻重点看官鬼爻、父母爻（文书/单位）、世应生克及动变应期'],
       liuren: ['大六壬重点看初传中传末传演变、青龙太常贵人与官鬼爻互动'],
       cards: ['牌卡重点看职场权杖/星币能量、对方（面试官/领导）态度及短期推进事件链'],
+      vedic: ['印占重点看 D1 第十宫、D10 十分盘、Yogakaraka 及当前 Vimshottari 大运/中运主星'],
+      horary: ['卜卦占星重点看审盘警示、1 宫主与 10 宫主尊贵分、入相与互容接纳'],
+      'human-design': ['人类图重点看类型策略、内在权威与已定义通道/中心在职场中的协作定位'],
+      maya: ['玛雅历重点看主印记 Kin 图腾天赋、银河音调做事节奏与波符推进'],
+      runes: ['卢恩符文重点看已抽符文正逆位寓意与埃特元素在当前工作中的指引'],
     },
   },
   wealth: {
@@ -261,6 +321,11 @@ export const DOMAIN_DEFINITIONS: Record<DomainId, DomainDefinition> = {
       liuren: ['大六壬重点看财爻落宫、青龙财星与玄武防骗隐患'],
       fengshui: ['风水重点看当运向星财位、八宅生气/延年位及流年八白九紫财星飞临'],
       naming: ['号码/姓名重点看天医、延年等守财聚气组合，排查绝命五鬼破耗象意'],
+      vedic: ['印占重点看 D1 第二/十一宫、财富格（Dhana Yoga）及木星/金星大运引动'],
+      horary: ['卜卦占星重点看 1 宫主、2/8 宫主尊贵度及入相/光线传递'],
+      'human-design': ['人类图重点看内在权威决策节奏与开放中心防盲从消费制约'],
+      maya: ['玛雅历重点看主印记行动力与支持/挑战神谕的开源节流提醒'],
+      runes: ['卢恩符文重点看资源象征符文正逆位与投入节奏提示'],
     },
   },
   love: {
@@ -278,6 +343,12 @@ export const DOMAIN_DEFINITIONS: Record<DomainId, DomainDefinition> = {
       qimen: ['奇门遁甲重点看六合、乙奇/庚金落宫关系及双方门星神互动'],
       liuyao: ['六爻重点看应爻、世应生合冲克及财官用神动变与空亡'],
       cards: ['塔罗/雷诺曼重点看圣杯情感流动、双方潜意识视角与近期关系现实事件线'],
+      vedic: ['印占重点看 D1 第七宫、金星/木星状态及 D9 九分盘落座互证'],
+      suyao: ['宿曜重点看三九秘法主客角色（如安/坏、荣/亲）及近中远距离磨合建议'],
+      horary: ['卜卦占星重点看 1 宫主、7 宫主、金星/月亮互容接纳与入出相'],
+      'human-design': ['人类图重点看情绪/投射权威与中心定义差异带来的相处张力'],
+      maya: ['玛雅历重点看五方神谕（支持/挑战/隐藏）及可选合盘 Kin 互动'],
+      runes: ['卢恩符文重点看已抽符文正逆位与情感张力线索'],
     },
   },
   family: {
@@ -500,11 +571,11 @@ export function detectDomain(rawQuery: string, primaryMethod: MethodId): Detecte
  * 2. 命盘类单点主题短问（例如只问“事业如何？”）不强行套用包含感情/性格的全景模板，避免把 AI 带跑题。
  */
 export function resolveAutoFrameworkForPrompt(
-  method: MethodId,
+  method: Method | MethodId,
   query: string,
   recommendedId: FrameworkId,
 ): FrameworkId | null {
-  if (AUTO_SKIP_FRAMEWORK_METHODS.has(method)) return null;
+  if (AUTO_SKIP_FRAMEWORK_METHODS.has(method as MethodId)) return null;
   if (recommendedId === 'natal-panorama') {
     const q = normalizeQuery(query);
     const wantsPanorama = /(综合|全盘|全景|整体|一生|性格|天赋|大运|路线图|命格|格局|总览|命录)/.test(q);
@@ -584,7 +655,10 @@ export function selectPromptFramework(
     (/(今年(?!\d{1,2}岁)|明年|未来三年|未来五年|202\d年|本月|这个月|这周|今日|今天.*运势|流年|年运|月运|日运|太阳返照|行运|流曜)/.test(
       q,
     ) &&
-      !DIVINATION_METHODS.has(primaryMethod))
+      !DIVINATION_METHODS.has(primaryMethod) &&
+      (primaryMethod as string) !== 'horary' &&
+      (primaryMethod as string) !== 'runes' &&
+      (primaryMethod as string) !== 'sanshan-shengbei')
   ) {
     id = 'period-roadmap';
     reason = '提问关注特定年度、月份或时代周期的节奏规划，流年周期框架能清晰标出上升窗口与防守红线。';
@@ -600,10 +674,14 @@ export function selectPromptFramework(
     primaryMethod === 'qizheng-range' ||
     primaryMethod === 'qimen-lifetime' ||
     primaryMethod === 'minglu' ||
-    primaryMethod === 'bazi-reverse'
+    primaryMethod === 'bazi-reverse' ||
+    (primaryMethod as string) === 'vedic' ||
+    (primaryMethod as string) === 'human-design' ||
+    (primaryMethod as string) === 'maya' ||
+    (primaryMethod as string) === 'suyao'
   ) {
     id = 'natal-panorama';
-    reason = '提问指向本命格局、先天禀赋或长期大运路线，本命全景框架能系统梳理根基、财官与阶段走势。';
+    reason = '提问指向本命格局、先天禀赋或长期大运路线，本命全景框架能系统梳理根基、天赋与阶段走势。';
   }
   // 8. Default: Single event verdict
   else {

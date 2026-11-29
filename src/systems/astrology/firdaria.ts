@@ -39,7 +39,22 @@ const NIGHT_SEQUENCE: readonly FirdariaMajorDef[] = [
   { ruler: '南交点', years: 2, hasSubPeriods: false },
 ];
 
+const BONATTI_NIGHT_SEQUENCE: readonly FirdariaMajorDef[] = [
+  { ruler: '月亮', years: 9, hasSubPeriods: true },
+  { ruler: '土星', years: 11, hasSubPeriods: true },
+  { ruler: '木星', years: 12, hasSubPeriods: true },
+  { ruler: '火星', years: 7, hasSubPeriods: true },
+  { ruler: '北交点', years: 3, hasSubPeriods: false },
+  { ruler: '南交点', years: 2, hasSubPeriods: false },
+  { ruler: '太阳', years: 10, hasSubPeriods: true },
+  { ruler: '金星', years: 8, hasSubPeriods: true },
+  { ruler: '水星', years: 13, hasSubPeriods: true },
+];
+
+export type FirdariaSchool = 'al-biruni' | 'bonatti';
+
 export interface FirdariaSnapshot {
+  school: FirdariaSchool;
   dayChart: boolean;
   ageYears: number;
   majorRuler: string;
@@ -47,6 +62,8 @@ export interface FirdariaSnapshot {
   majorEndAge: number;
   subRuler: string | null;
   subIndex: number | null;
+  subStartAge: number | null;
+  subEndAge: number | null;
   summaryText: string;
 }
 
@@ -56,6 +73,7 @@ export function calculateFirdaria(
   birthUtcIso: string,
   referenceUtcIso: string,
   dayChart: boolean,
+  school: FirdariaSchool = 'al-biruni',
 ): FirdariaSnapshot | null {
   const birthMs = Date.parse(birthUtcIso);
   const refMs = Date.parse(referenceUtcIso);
@@ -64,7 +82,11 @@ export function calculateFirdaria(
   const exactAge = (refMs - birthMs) / TROPICAL_YEAR_MS;
   const cycleAge = exactAge % 75;
   const cycleBase = Math.floor(exactAge / 75) * 75;
-  const seq = dayChart ? DAY_SEQUENCE : NIGHT_SEQUENCE;
+  const seq = dayChart
+    ? DAY_SEQUENCE
+    : school === 'bonatti'
+      ? BONATTI_NIGHT_SEQUENCE
+      : NIGHT_SEQUENCE;
 
   let cursor = 0;
   for (const major of seq) {
@@ -74,6 +96,8 @@ export function calculateFirdaria(
       const majorEndAge = cycleBase + end;
       let subRuler: string | null = null;
       let subIndex: number | null = null;
+      let subStartAge: number | null = null;
+      let subEndAge: number | null = null;
       if (major.hasSubPeriods) {
         const subLen = major.years / 7;
         const offset = Math.min(6, Math.max(0, Math.floor((cycleAge - cursor) / subLen)));
@@ -81,10 +105,16 @@ export function calculateFirdaria(
         if (startIdx >= 0) {
           subRuler = CHALDEAN_ORDER[(startIdx + offset) % 7]!;
           subIndex = offset + 1;
+          subStartAge = Number((majorStartAge + offset * subLen).toFixed(2));
+          subEndAge = Number((majorStartAge + (offset + 1) * subLen).toFixed(2));
         }
       }
-      const subDesc = subRuler ? ` · 副限${subRuler}（第${subIndex}/7段）` : '（交点限不分副限）';
+      const subDesc = subRuler
+        ? ` · 副限${subRuler}（第${subIndex}/7段，${subStartAge}–${subEndAge} 岁）`
+        : '（交点限不分副限）';
+      const schoolNote = !dayChart && school === 'bonatti' ? 'Bonatti夜盘交点中置口径' : 'Al-Biruni口径';
       return {
+        school,
         dayChart,
         ageYears: Number(exactAge.toFixed(2)),
         majorRuler: major.ruler,
@@ -92,7 +122,9 @@ export function calculateFirdaria(
         majorEndAge,
         subRuler,
         subIndex,
-        summaryText: `${dayChart ? '昼盘' : '夜盘'}法达星限（实龄约 ${exactAge.toFixed(1)} 岁）：主限${major.ruler}（${majorStartAge}–${majorEndAge} 岁）${subDesc}`,
+        subStartAge,
+        subEndAge,
+        summaryText: `${dayChart ? '昼盘' : '夜盘'}法达星限［${schoolNote}］（实龄约 ${exactAge.toFixed(1)} 岁）：主限${major.ruler}（${majorStartAge}–${majorEndAge} 岁）${subDesc}`,
       };
     }
     cursor = end;

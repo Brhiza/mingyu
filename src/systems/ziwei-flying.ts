@@ -144,8 +144,11 @@ export function formatScopeFlyingHighlights(
     const scopePalace = palaceNames[palace.index];
     if (!scopePalace || !focusPalaces.has(scopePalace)) continue;
     for (const item of palace.flyingTransformations) {
-      if ((item.mutagen === '禄' || item.mutagen === '忌') && KEY_NATAL_TARGETS.has(item.targetName)) {
-        const targetScope = palaceNames[item.targetIndex];
+      const targetScope = palaceNames[item.targetIndex];
+      if (
+        (item.mutagen === '禄' || item.mutagen === '忌')
+        && (KEY_NATAL_TARGETS.has(item.targetName) || (targetScope !== undefined && KEY_NATAL_TARGETS.has(targetScope)))
+      ) {
         hits.push(
           `${scopeLabel}${scopePalace}（本命${palace.name}·${palace.heavenlyStem}干）化${item.mutagen}${item.star}→本命${item.targetName}（${scopeLabel}${targetScope}）`,
         );
@@ -225,13 +228,12 @@ export function buildThreeTierMutagenOverlay(
     const hits = buckets.get(p.index) ?? [];
     if (hits.length < 2) continue;
     const distinctTiers = new Set(hits.map((h) => h.tier));
-    if (distinctTiers.size < 2) continue;
     const opp = palaces[(p.index + 6) % 12]!;
     const luHits = hits.filter((h) => h.mutagen === '禄');
     const jiHits = hits.filter((h) => h.mutagen === '忌');
     const qkHits = hits.filter((h) => h.mutagen === '权' || h.mutagen === '科');
 
-    if (jiHits.length >= 2) {
+    if (distinctTiers.size >= 2 && jiHits.length >= 2) {
       results.push({
         palaceIndex: p.index,
         natalPalace: p.name,
@@ -243,7 +245,7 @@ export function buildThreeTierMutagenOverlay(
         detail: `本命${p.name}（${p.earthlyBranch}）叠见${jiHits.map(fmtHit).join('＋')}，直冲对宫本命${opp.name}`,
       });
     }
-    if (luHits.length >= 2) {
+    if (distinctTiers.size >= 2 && luHits.length >= 2) {
       results.push({
         palaceIndex: p.index,
         natalPalace: p.name,
@@ -268,7 +270,7 @@ export function buildThreeTierMutagenOverlay(
         detail: `本命${p.name}（${p.earthlyBranch}）同宫见${both.map(fmtHit).join('＋')}（先得后耗/得失并存，波及对宫${opp.name}）`,
       });
     }
-    if (qkHits.length >= 2 && new Set(qkHits.map((h) => h.tier)).size >= 2) {
+    if (distinctTiers.size >= 2 && qkHits.length >= 2 && new Set(qkHits.map((h) => h.tier)).size >= 2) {
       results.push({
         palaceIndex: p.index,
         natalPalace: p.name,
@@ -279,6 +281,28 @@ export function buildThreeTierMutagenOverlay(
         hits: qkHits,
         detail: `本命${p.name}（${p.earthlyBranch}）叠见${qkHits.map(fmtHit).join('＋')}（职权/声望/执行力加持）`,
       });
+    }
+  }
+
+  for (const p of palaces) {
+    if (p.index >= 6) continue;
+    const opp = palaces[p.index + 6]!;
+    const pJi = (buckets.get(p.index) ?? []).filter((h) => h.mutagen === '忌');
+    const oppJi = (buckets.get(opp.index) ?? []).filter((h) => h.mutagen === '忌');
+    if (pJi.length >= 1 && oppJi.length >= 1) {
+      const combined = [...pJi, ...oppJi];
+      if (new Set(combined.map((h) => h.tier)).size >= 2) {
+        results.push({
+          palaceIndex: p.index,
+          natalPalace: p.name,
+          earthlyBranch: p.earthlyBranch,
+          oppositeNatalPalace: opp.name,
+          kind: 'multi-ji',
+          label: '对宫双忌对冲',
+          hits: combined,
+          detail: `本命${p.name}（${p.earthlyBranch}）见${pJi.map(fmtHit).join('＋')}与对宫本命${opp.name}（${opp.earthlyBranch}）${oppJi.map(fmtHit).join('＋')}对冲激荡`,
+        });
+      }
     }
   }
 
@@ -360,7 +384,11 @@ export function buildZiweiStructureHighlights(
     const prevHasLuQuanKe = hasMutagen(prev, '禄') || hasMutagen(prev, '权') || hasMutagen(prev, '科');
     const nextHasLuQuanKe = hasMutagen(next, '禄') || hasMutagen(next, '权') || hasMutagen(next, '科');
     if (prevHasLuQuanKe && nextHasLuQuanKe) {
-      flankingHits.push(`科权禄夹${tag}`);
+      const foundMutagens = (['科', '权', '禄'] as const).filter(
+        (m) => hasMutagen(prev, m) || hasMutagen(next, m),
+      );
+      const flankPrefix = foundMutagens.length === 3 ? '科权禄' : foundMutagens.join('');
+      flankingHits.push(`${flankPrefix}夹${tag}`);
     }
   }
 

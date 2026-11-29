@@ -28,6 +28,11 @@ function domainsForBoard(effectiveMethod: string, dataRec?: UnknownRecord): Boar
     case 'astrolabe':
     case 'astrolabe-synastry':
     case 'qizheng':
+    case 'vedic':
+    case 'suyao':
+    case 'human-design':
+    case 'maya':
+    case 'horary':
     case 'instant':
       return ['natal'];
     case 'bazi-ziwei': {
@@ -44,7 +49,9 @@ function domainsForBoard(effectiveMethod: string, dataRec?: UnknownRecord): Boar
     case 'tarot':
     case 'lenormand':
     case 'ssgw':
+    case 'sanshan-shengbei':
     case 'zhuge':
+    case 'runes':
       return ['cards'];
     case 'fortune':
       return [];
@@ -100,6 +107,7 @@ function loadBoardModulesForMethod(method: string): Promise<unknown> {
     case 'tarot':
     case 'lenormand':
     case 'ssgw':
+    case 'sanshan-shengbei':
     case 'zhuge':
       return import('./cards-board');
     case 'liuren':
@@ -110,6 +118,18 @@ function loadBoardModulesForMethod(method: string): Promise<unknown> {
       return import('./taiyi-board');
     case 'qizheng':
       return import('./qizheng-board');
+    case 'vedic':
+      return import('./vedic-board');
+    case 'suyao':
+      return import('./suyao-board');
+    case 'human-design':
+      return import('./human-design-board');
+    case 'maya':
+      return import('./maya-board');
+    case 'runes':
+      return import('./runes-board');
+    case 'horary':
+      return import('./horary-board');
     case 'fortune':
       return import('./fortune-board');
     case 'instant':
@@ -968,6 +988,8 @@ export async function renderVisualBoard(
         .filter((x): x is UnknownRecord => Boolean(x));
       const sumInfo = extractSummaryInfo(value);
 
+      const davison = asRecord(dataRec?.davison);
+      const marks = asRecord(dataRec?.marks);
       const headerShell = el('section', 'wb-shell');
       headerShell.setAttribute('aria-label', '星盘合盘跨盘相位摘要');
       headerShell.append(
@@ -979,6 +1001,8 @@ export async function renderVisualBoard(
             { text: `跨盘相位 ${asNumber(counts?.matchedAspects) ?? aspects.length} 条`, tone: 'good' },
             { text: `互溶与接纳 ${receptions.length} 条`, tone: 'neutral' },
             ...(composite ? [{ text: '含中点组合盘', tone: 'accent' as const }] : []),
+            ...(davison ? [{ text: '含时空盘', tone: 'good' as const }] : []),
+            ...(marks ? [{ text: '含双马盘', tone: 'accent' as const }] : []),
           ],
         ),
       );
@@ -1021,6 +1045,31 @@ export async function renderVisualBoard(
         ['主要落宫叠入', ovText || undefined],
       ]);
       if (synMeta) headerShell.append(synMeta);
+
+      if (davison || marks) {
+        const fmtDerived = (c: UnknownRecord | undefined): string | undefined => {
+          if (!c) return undefined;
+          const asc = asRecord(c.ascendant);
+          const pts = asArray(c.points).map(asRecord).filter((x): x is UnknownRecord => Boolean(x));
+          const sun = pts.find((p) => p.id === 'sun');
+          const moon = pts.find((p) => p.id === 'moon');
+          const venus = pts.find((p) => p.id === 'venus');
+          return [
+            asc ? `升${asString(asc.sign) ?? ''}` : '',
+            sun ? `日${asString(sun.sign) ?? ''}${asNumber(sun.house) ?? ''}宫` : '',
+            moon ? `月${asString(moon.sign) ?? ''}${asNumber(moon.house) ?? ''}宫` : '',
+            venus ? `金${asString(venus.sign) ?? ''}${asNumber(venus.house) ?? ''}宫` : '',
+          ]
+            .filter(Boolean)
+            .join(' · ');
+        };
+        const dmMeta = createMetaGrid([
+          ['时空盘 (Davison)', fmtDerived(davison)],
+          [`${p1Name}对${p2Name}马盘`, fmtDerived(asRecord(marks?.person1ToPerson2))],
+          [`${p2Name}对${p1Name}马盘`, fmtDerived(asRecord(marks?.person2ToPerson1))],
+        ]);
+        if (dmMeta) headerShell.append(dmMeta);
+      }
 
       const transits = asRecord(dataRec?.transits);
       if (transits) {
@@ -1130,27 +1179,127 @@ export async function renderVisualBoard(
       }
       tempHost.append(headerShell);
 
-      if (composite && asArray(composite.points).length > 0 && asArray(composite.houses).length > 0) {
-        const compHost = document.createElement('div');
-        if (renderAstrolabeBoard(compHost, { ...composite, basis: { houseSystem: 'placidus' } })) {
-          prefixBoardTitle(compHost, '中点组合盘');
-          tempHost.append(...Array.from(compHost.childNodes));
-        }
-      }
+      if (composite || davison || marks) {
+        const viewTabs: Array<{ id: string; label: string; nodeBuilder: () => HTMLElement | null }> = [];
 
-      const p1Host = document.createElement('div');
-      const p2Host = document.createElement('div');
-      const ok1 = charts?.person1 ? renderAstrolabeBoard(p1Host, charts.person1) : false;
-      const ok2 = charts?.person2 ? renderAstrolabeBoard(p2Host, charts.person2) : false;
-      if (ok1) {
-        prefixBoardTitle(p1Host, p1Name);
-        tempHost.append(...Array.from(p1Host.childNodes));
+        const makeCompareHost = (): HTMLElement => {
+          const wrap = document.createElement('div');
+          const p1Host = document.createElement('div');
+          const p2Host = document.createElement('div');
+          const ok1 = charts?.person1 ? renderAstrolabeBoard(p1Host, charts.person1) : false;
+          const ok2 = charts?.person2 ? renderAstrolabeBoard(p2Host, charts.person2) : false;
+          if (ok1) {
+            prefixBoardTitle(p1Host, p1Name);
+            wrap.append(...Array.from(p1Host.childNodes));
+          }
+          if (ok2) {
+            prefixBoardTitle(p2Host, p2Name);
+            wrap.append(...Array.from(p2Host.childNodes));
+          }
+          return wrap;
+        };
+
+        const renderDerivedAstroBoard = (rawDerived: UnknownRecord | undefined, label: string): HTMLElement | null => {
+          if (!rawDerived || asArray(rawDerived.points).length === 0 || asArray(rawDerived.houses).length === 0) {
+            return null;
+          }
+          const subHost = document.createElement('div');
+          const adapted = {
+            ...rawDerived,
+            basis: {
+              utcDateTime: asString(rawDerived.utcDateTime),
+              houseSystem: asString(rawDerived.houseSystem) ?? 'placidus',
+            },
+          };
+          if (renderAstrolabeBoard(subHost, adapted)) {
+            prefixBoardTitle(subHost, label);
+            return subHost;
+          }
+          return null;
+        };
+
+        viewTabs.push({ id: 'compare', label: '比较盘与本命', nodeBuilder: makeCompareHost });
+        if (composite && asArray(composite.points).length > 0 && asArray(composite.houses).length > 0) {
+          viewTabs.push({
+            id: 'composite',
+            label: '组合中点盘',
+            nodeBuilder: () => {
+              const compHost = document.createElement('div');
+              if (renderAstrolabeBoard(compHost, { ...composite, basis: { houseSystem: 'placidus' } })) {
+                prefixBoardTitle(compHost, '中点组合盘');
+                return compHost;
+              }
+              return null;
+            },
+          });
+        }
+        if (davison) {
+          viewTabs.push({
+            id: 'davison',
+            label: '时空盘 (Davison)',
+            nodeBuilder: () => renderDerivedAstroBoard(davison, '时空盘 (Davison)'),
+          });
+        }
+        const m12 = asRecord(marks?.person1ToPerson2);
+        if (m12) {
+          viewTabs.push({
+            id: 'marks12',
+            label: `${p1Name}对${p2Name}马盘`,
+            nodeBuilder: () => renderDerivedAstroBoard(m12, `${p1Name}对${p2Name}马盘`),
+          });
+        }
+        const m21 = asRecord(marks?.person2ToPerson1);
+        if (m21) {
+          viewTabs.push({
+            id: 'marks21',
+            label: `${p2Name}对${p1Name}马盘`,
+            nodeBuilder: () => renderDerivedAstroBoard(m21, `${p2Name}对${p1Name}马盘`),
+          });
+        }
+
+        const switcherShell = el('div', 'wb-shell');
+        const subBar = document.createElement('div');
+        subBar.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 10px;';
+        const subViewport = document.createElement('div');
+        let activeSubId = 'compare';
+
+        const syncSubView = () => {
+          subBar.replaceChildren();
+          for (const vt of viewTabs) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `workspace-prompt-focus-pill${vt.id === activeSubId ? ' is-active' : ''}`;
+            btn.textContent = vt.label;
+            btn.addEventListener('click', () => {
+              if (activeSubId === vt.id) return;
+              activeSubId = vt.id;
+              syncSubView();
+            });
+            subBar.append(btn);
+          }
+          const activeDef = viewTabs.find((v) => v.id === activeSubId) ?? viewTabs[0]!;
+          const built = activeDef.nodeBuilder();
+          subViewport.replaceChildren(...(built ? Array.from(built.childNodes) : []));
+        };
+        syncSubView();
+        switcherShell.append(subBar, subViewport);
+        tempHost.append(switcherShell);
+        rendered = true;
+      } else {
+        const p1Host = document.createElement('div');
+        const p2Host = document.createElement('div');
+        const ok1 = charts?.person1 ? renderAstrolabeBoard(p1Host, charts.person1) : false;
+        const ok2 = charts?.person2 ? renderAstrolabeBoard(p2Host, charts.person2) : false;
+        if (ok1) {
+          prefixBoardTitle(p1Host, p1Name);
+          tempHost.append(...Array.from(p1Host.childNodes));
+        }
+        if (ok2) {
+          prefixBoardTitle(p2Host, p2Name);
+          tempHost.append(...Array.from(p2Host.childNodes));
+        }
+        rendered = ok1 || ok2 || aspects.length > 0;
       }
-      if (ok2) {
-        prefixBoardTitle(p2Host, p2Name);
-        tempHost.append(...Array.from(p2Host.childNodes));
-      }
-      rendered = ok1 || ok2 || aspects.length > 0;
       break;
     }
     case 'astrolabe': {
@@ -1246,6 +1395,7 @@ export async function renderVisualBoard(
     case 'tarot':
     case 'lenormand':
     case 'ssgw':
+    case 'sanshan-shengbei':
     case 'zhuge': {
       const { renderCardsBoard } = await import('./cards-board');
       if (renderTokens.get(container) !== token) return false;
@@ -1283,6 +1433,42 @@ export async function renderVisualBoard(
       shell.setAttribute('aria-label', '七政四余星盘');
       rendered = renderQizhengBoard(shell, effectiveMethod, data);
       if (rendered) tempHost.append(shell);
+      break;
+    }
+    case 'vedic': {
+      const { renderVedicBoard } = await import('./vedic-board');
+      if (renderTokens.get(container) !== token) return false;
+      rendered = renderVedicBoard(tempHost, value);
+      break;
+    }
+    case 'suyao': {
+      const { renderSuyaoBoard } = await import('./suyao-board');
+      if (renderTokens.get(container) !== token) return false;
+      rendered = renderSuyaoBoard(tempHost, value);
+      break;
+    }
+    case 'human-design': {
+      const { renderHumanDesignBoard } = await import('./human-design-board');
+      if (renderTokens.get(container) !== token) return false;
+      rendered = renderHumanDesignBoard(tempHost, value);
+      break;
+    }
+    case 'maya': {
+      const { renderMayaBoard } = await import('./maya-board');
+      if (renderTokens.get(container) !== token) return false;
+      rendered = renderMayaBoard(tempHost, value);
+      break;
+    }
+    case 'runes': {
+      const { renderRunesBoard } = await import('./runes-board');
+      if (renderTokens.get(container) !== token) return false;
+      rendered = renderRunesBoard(tempHost, value);
+      break;
+    }
+    case 'horary': {
+      const { renderHoraryBoard } = await import('./horary-board');
+      if (renderTokens.get(container) !== token) return false;
+      rendered = renderHoraryBoard(tempHost, value);
       break;
     }
     case 'fortune': {

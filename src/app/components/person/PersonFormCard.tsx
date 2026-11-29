@@ -74,6 +74,31 @@ function deriveInputMode(person: PersonalCase): PersonInputMode {
   return person.reverseSource ? 'pillars' : person.calendar === 'lunar' ? 'lunar' : 'solar';
 }
 
+function parseQuickBirthYmd(raw: string, isLunar: boolean): [string, string, string] | null {
+  const text = raw.trim();
+  let yNum = 0;
+  let mNum = 0;
+  let dNum = 0;
+
+  const compactMatch = /^(\d{4})(\d{2})(\d{2})$/.exec(text);
+  if (compactMatch) {
+    yNum = Number(compactMatch[1]);
+    mNum = Number(compactMatch[2]);
+    dNum = Number(compactMatch[3]);
+  } else {
+    const sepMatch = /^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?$/.exec(text);
+    if (!sepMatch) return null;
+    yNum = Number(sepMatch[1]);
+    mNum = Number(sepMatch[2]);
+    dNum = Number(sepMatch[3]);
+  }
+
+  if (yNum < 1900 || yNum > 2100 || mNum < 1 || mNum > 12) return null;
+  const maxD = isLunar ? 30 : new Date(yNum, mNum, 0).getDate() || 31;
+  if (dNum < 1 || dNum > maxD) return null;
+  return [String(yNum), String(mNum), String(dNum)];
+}
+
 export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormCardProps>(
   function PersonFormCard(
     {
@@ -108,8 +133,9 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
       Boolean(defaultSaveToCase),
     );
     const [wheelOpen, setWheelOpen] = React.useState(false);
-    const [mobileManualDate, setMobileManualDate] = React.useState(false);
+    const [manualDateMode, setManualDateMode] = React.useState(false);
     const [wheelDraft, setWheelDraft] = React.useState<string[]>([]);
+    const [wheelQuickText, setWheelQuickText] = React.useState('');
 
     const personRef = React.useRef(person);
     const inputModeRef = React.useRef(inputMode);
@@ -272,7 +298,42 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
               : String(person.timeIndex);
         setWheelDraft([y, m, d, idxStr]);
       }
+      setWheelQuickText('');
       setWheelOpen(true);
+    };
+
+    const confirmWheelPicker = (picked: string[]) => {
+      const [y = '1995', m = '1', d = '1', fourth = '6', fifth = '00'] = picked;
+      const base = stripReverse(personRef.current);
+      if (useTrueSolarTime) {
+        const hh = fourth.padStart(2, '0');
+        const mm = fifth.padStart(2, '0');
+        const matchedIdx = getTimeIndexFromClock(Number(hh), Number(mm));
+        commitPerson({
+          ...base,
+          year: y,
+          month: m,
+          day: d,
+          birthHour: hh,
+          birthMinute: mm,
+          birthSecond: '0',
+          ...(matchedIdx >= 0 ? { timeIndex: matchedIdx } : {}),
+        });
+      } else {
+        const nextTimeIndex: TimeIndexValue =
+          fourth === 'unknown' ? 'unknown' : fourth === '' ? '' : Number(fourth);
+        commitPerson({
+          ...base,
+          year: y,
+          month: m,
+          day: d,
+          timeIndex: nextTimeIndex,
+          birthHour: '',
+          birthMinute: '',
+          birthSecond: '',
+        });
+      }
+      setWheelOpen(false);
     };
 
     const wheelColumns = React.useMemo<WheelPickerColumn[]>(() => {
@@ -492,20 +553,20 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
                 </div>
               ) : null}
 
-              {/* 手机端优先显示合并滚轮触发条（支持一键切回手动数字输入） */}
-              <div className="workspace-ui-form-row min-[680px]:hidden">
+              {/* 默认统一日期与时间选择器（桌面与手机通用，支持一键切回手动数字输入） */}
+              <div className="workspace-ui-form-row">
                 <div className="workspace-ui-field">
                   <div className="flex items-center justify-between gap-2">
                     <label>出生日期与时间</label>
                     <button
                       type="button"
-                      onClick={() => setMobileManualDate((v) => !v)}
+                      onClick={() => setManualDateMode((v) => !v)}
                       className="inline-flex min-h-[30px] items-center rounded-full border border-[var(--border-soft)] bg-[var(--surface-soft)] px-2.5 text-[11.5px] font-semibold text-[var(--accent-strong)] cursor-pointer transition-colors hover:border-[var(--border-contrast)] hover:bg-[var(--state-selected-surface)]"
                     >
-                      {mobileManualDate ? '切回滚轮' : '手动输入'}
+                      {manualDateMode ? '切回滚轮' : '手动输入'}
                     </button>
                   </div>
-                  {!mobileManualDate ? (
+                  {!manualDateMode ? (
                     <button
                       type="button"
                       data-testid={`${role}-wheel-picker-trigger`}
@@ -522,127 +583,84 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
                 </div>
               </div>
 
-              <div
-                className={
-                  mobileManualDate
-                    ? 'workspace-ui-form-row workspace-ui-date-row'
-                    : 'workspace-ui-form-row workspace-ui-date-row hidden min-[680px]:grid'
-                }
-              >
-                {(
-                  [
-                    { key: 'year', label: '出生年', placeholder: '如 1995' },
-                    { key: 'month', label: '月', placeholder: '1-12' },
-                    { key: 'day', label: '日', placeholder: '1-31' },
-                  ] as const
-                ).map((cfg) => (
-                  <div key={cfg.key} className="workspace-ui-field">
-                    <div className="flex items-center justify-between gap-1">
+              {manualDateMode ? (
+                <div className="workspace-ui-form-row workspace-ui-date-row">
+                  {(
+                    [
+                      { key: 'year', label: '出生年', placeholder: '如 1995' },
+                      { key: 'month', label: '月', placeholder: '1-12' },
+                      { key: 'day', label: '日', placeholder: '1-31' },
+                    ] as const
+                  ).map((cfg) => (
+                    <div key={cfg.key} className="workspace-ui-field">
                       <label htmlFor={`${role}-${cfg.key}-input`}>{cfg.label}</label>
-                      {cfg.key === 'day' ? (
-                        <button
-                          type="button"
-                          onClick={openBirthWheelPicker}
-                          className="hidden min-[680px]:inline-flex items-center gap-0.5 border-0 bg-transparent p-0 text-[11px] font-semibold text-[var(--accent-strong)] cursor-pointer hover:underline"
-                          title="用滚轮选择出生日期与时间"
-                        >
-                          <CalendarDays className="h-3 w-3" aria-hidden="true" />
-                          <span>滚轮选择</span>
-                        </button>
-                      ) : null}
+                      <input
+                        id={`${role}-${cfg.key}-input`}
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        placeholder={cfg.placeholder}
+                        className="workspace-ui-control"
+                        value={person[cfg.key]}
+                        onChange={(e) => {
+                          const clamped = clampNumericField(cfg.key, e.target.value);
+                          commitPerson({
+                            ...stripReverse(personRef.current),
+                            [cfg.key]: clamped,
+                          });
+                        }}
+                      />
                     </div>
-                    <input
-                      id={`${role}-${cfg.key}-input`}
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      placeholder={cfg.placeholder}
-                      className="workspace-ui-control"
-                      value={person[cfg.key]}
-                      onChange={(e) => {
-                        const clamped = clampNumericField(cfg.key, e.target.value);
-                        commitPerson({
-                          ...stripReverse(personRef.current),
-                          [cfg.key]: clamped,
-                        });
-                      }}
-                    />
-                  </div>
-                ))}
-              </div>
-
-              {!forcePrecise ? (
-                <div className="workspace-ui-form-row">
-                  <Checkbox
-                    id={`${role}-true-solar-time-input`}
-                    checked={Boolean(person.useTrueSolarTime)}
-                    label="真太阳时"
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      const base = stripReverse(personRef.current);
-                      let birthHour = base.birthHour;
-                      let birthMinute = base.birthMinute;
-                      if (checked && (birthHour === '' || birthMinute === '')) {
-                        birthHour = '12';
-                        birthMinute = '00';
-                      }
-                      commitPerson({
-                        ...base,
-                        useTrueSolarTime: checked,
-                        birthHour,
-                        birthMinute,
-                      });
-                    }}
-                  />
+                  ))}
                 </div>
               ) : null}
 
-              {useTrueSolarTime ? (
-                <div className={mobileManualDate ? 'workspace-ui-form-row' : 'workspace-ui-form-row hidden min-[680px]:grid'}>
-                  <div className="workspace-ui-field">
-                    <label htmlFor={`${role}-birth-time-input`}>精准时间</label>
-                    <TimeField
-                      id={`${role}-birth-time-input`}
-                      title="选择精准出生时间"
-                      ariaLabel="精准时间"
-                      placeholder="选择时分（如 12:00）"
-                      clearable
-                      value={
-                        person.birthHour !== '' && person.birthMinute !== ''
-                          ? `${person.birthHour.padStart(2, '0')}:${person.birthMinute.padStart(2, '0')}`
-                          : ''
-                      }
-                      onChange={(nextTime) => {
-                        const base = stripReverse(personRef.current);
-                        if (!nextTime) {
-                          commitPerson({
-                            ...base,
-                            birthHour: '',
-                            birthMinute: '',
-                            birthSecond: '',
-                          });
-                          return;
-                        }
-                        const [hh = '', mm = ''] = nextTime.split(':');
-                        const matchedIdx = getTimeIndexFromClock(Number(hh), Number(mm));
+              <div className="workspace-ui-form-row">
+                <div className="workspace-ui-field">
+                  <label htmlFor={`${role}-birth-time-input`}>精准时分（选填）</label>
+                  <TimeField
+                    id={`${role}-birth-time-input`}
+                    title="选择精准出生时分"
+                    ariaLabel="精准时分"
+                    placeholder="选填精准时分（如 14:30）"
+                    clearable
+                    value={
+                      person.birthHour !== '' && person.birthMinute !== ''
+                        ? `${person.birthHour.padStart(2, '0')}:${person.birthMinute.padStart(2, '0')}`
+                        : ''
+                    }
+                    onChange={(nextTime) => {
+                      const base = stripReverse(personRef.current);
+                      if (!nextTime) {
                         commitPerson({
                           ...base,
-                          birthHour: hh,
-                          birthMinute: mm,
-                          birthSecond: '0',
-                          ...(matchedIdx >= 0 ? { timeIndex: matchedIdx } : {}),
+                          birthHour: '',
+                          birthMinute: '',
+                          birthSecond: '',
                         });
-                      }}
-                    />
-                    {trueSolarHint ? (
-                      <div className="workspace-ui-field-hint">{trueSolarHint}</div>
-                    ) : null}
-                  </div>
+                        return;
+                      }
+                      const [hh = '', mm = ''] = nextTime.split(':');
+                      const matchedIdx = getTimeIndexFromClock(Number(hh), Number(mm));
+                      commitPerson({
+                        ...base,
+                        birthHour: hh,
+                        birthMinute: mm,
+                        birthSecond: '0',
+                        ...(matchedIdx >= 0 ? { timeIndex: matchedIdx } : {}),
+                      });
+                    }}
+                  />
+                  {trueSolarHint ? (
+                    <div className="workspace-ui-field-hint">{trueSolarHint}</div>
+                  ) : null}
                 </div>
-              ) : (
-                <div className={mobileManualDate ? 'workspace-ui-form-row' : 'workspace-ui-form-row hidden min-[680px]:grid'}>
+              </div>
+
+              {!useTrueSolarTime && manualDateMode ? (
+                <div className="workspace-ui-form-row">
                   <div className="workspace-ui-field">
-                    <label htmlFor={`${role}-time-index-input`}>时辰</label>
+                    <label htmlFor={`${role}-time-index-input`}>大致时辰（选填）</label>
                     <Select
                       id={`${role}-time-index-input`}
                       ariaLabel="选择出生时辰"
@@ -667,7 +685,76 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
                     </Select>
                   </div>
                 </div>
-              )}
+              ) : null}
+
+              <div className="workspace-ui-form-row">
+                <div className="workspace-ui-field">
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor={`${role}-birth-place-input`}>出生地（选填）</label>
+                    {person.birthPlace ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          commitPerson({
+                            ...personRef.current,
+                            birthPlace: '',
+                            provinceId: '',
+                            provinceName: '',
+                            cityId: '',
+                            cityName: '',
+                            districtId: '',
+                            districtName: '',
+                            longitude: undefined,
+                            latitude: undefined,
+                            timezone: undefined,
+                            timeZoneId: undefined,
+                          });
+                        }}
+                        className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-strong)] cursor-pointer"
+                      >
+                        清除
+                      </button>
+                    ) : null}
+                  </div>
+                  <button
+                    id={`${role}-birth-place-input`}
+                    type="button"
+                    className="workspace-ui-control address-trigger"
+                    onClick={handleOpenPlaceModal}
+                  >
+                    <span>{person.birthPlace || '选填（用于星盘 / 印占 / 人类图 / 真太阳时）'}</span>
+                    <span className="address-trigger-arrow">
+                      {person.birthPlace ? '更换' : '选择'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {!forcePrecise ? (
+                <div className="workspace-ui-form-row">
+                  <Checkbox
+                    id={`${role}-true-solar-time-input`}
+                    checked={Boolean(person.useTrueSolarTime)}
+                    label="真太阳时校正（需填时分与出生地）"
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      const base = stripReverse(personRef.current);
+                      let birthHour = base.birthHour;
+                      let birthMinute = base.birthMinute;
+                      if (checked && (birthHour === '' || birthMinute === '')) {
+                        birthHour = '12';
+                        birthMinute = '00';
+                      }
+                      commitPerson({
+                        ...base,
+                        useTrueSolarTime: checked,
+                        birthHour,
+                        birthMinute,
+                      });
+                    }}
+                  />
+                </div>
+              ) : null}
 
               {onOpenTimeReverse && allowUnknownTime ? (
                 <div className="workspace-ui-form-row person-unknown-time-row">
@@ -682,27 +769,6 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
                   </button>
                 </div>
               ) : null}
-            </>
-          )}
-
-          {useTrueSolarTime ? (
-            <>
-              <div className="workspace-ui-form-row">
-                <div className="workspace-ui-field">
-                  <label htmlFor={`${role}-birth-place-input`}>出生地</label>
-                  <button
-                    id={`${role}-birth-place-input`}
-                    type="button"
-                    className="workspace-ui-control address-trigger"
-                    onClick={handleOpenPlaceModal}
-                  >
-                    <span>{person.birthPlace || '请选择出生地'}</span>
-                    <span className="address-trigger-arrow">
-                      {person.birthPlace ? '更换' : '选择'}
-                    </span>
-                  </button>
-                </div>
-              </div>
 
               {onOpenRangeScan ? (
                 <div className="workspace-ui-form-row person-unknown-time-row">
@@ -718,7 +784,7 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
                 </div>
               ) : null}
             </>
-          ) : null}
+          )}
 
           {person.reverseSource ? (
             <div className="workspace-ui-field-hint">
@@ -751,41 +817,40 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
           title={isLunar ? '选择农历出生日期与时间' : '选择公历出生日期与时间'}
           columns={wheelColumns}
           value={wheelDraft}
+          headerExtra={
+            !isLunar ? (
+              <div className="ui-picker-quickbar">
+                <input
+                  type="text"
+                  value={wheelQuickText}
+                  aria-label="出生日期快捷输入"
+                  placeholder="快捷输入日期，如 19950812 或 1995-08-12"
+                  className="ui-picker-quick-input"
+                  onChange={(e) => {
+                    const text = e.target.value;
+                    setWheelQuickText(text);
+                    const parsed = parseQuickBirthYmd(text, isLunar);
+                    if (parsed) {
+                      setWheelDraft((prev) => [...parsed, ...prev.slice(3)]);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const parsed = parseQuickBirthYmd(wheelQuickText, isLunar);
+                      const nextPicked = parsed
+                        ? [...parsed, ...wheelDraft.slice(3)]
+                        : wheelDraft;
+                      confirmWheelPicker(nextPicked);
+                    }
+                  }}
+                />
+              </div>
+            ) : undefined
+          }
           onChange={setWheelDraft}
           onCancel={() => setWheelOpen(false)}
-          onConfirm={(picked) => {
-            const [y = '1995', m = '1', d = '1', fourth = '6', fifth = '00'] = picked;
-            const base = stripReverse(personRef.current);
-            if (useTrueSolarTime) {
-              const hh = fourth.padStart(2, '0');
-              const mm = fifth.padStart(2, '0');
-              const matchedIdx = getTimeIndexFromClock(Number(hh), Number(mm));
-              commitPerson({
-                ...base,
-                year: y,
-                month: m,
-                day: d,
-                birthHour: hh,
-                birthMinute: mm,
-                birthSecond: '0',
-                ...(matchedIdx >= 0 ? { timeIndex: matchedIdx } : {}),
-              });
-            } else {
-              const nextTimeIndex: TimeIndexValue =
-                fourth === 'unknown' ? 'unknown' : fourth === '' ? '' : Number(fourth);
-              commitPerson({
-                ...base,
-                year: y,
-                month: m,
-                day: d,
-                timeIndex: nextTimeIndex,
-                birthHour: '',
-                birthMinute: '',
-                birthSecond: '',
-              });
-            }
-            setWheelOpen(false);
-          }}
+          onConfirm={confirmWheelPicker}
         />
       </section>
     );

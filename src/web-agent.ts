@@ -93,7 +93,7 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
         properties: {
           method: {
             type: 'string',
-            description: '术数方法标识，例如 bazi, ziwei, liuyao, meihua, qimen, liuren, xiaoliuren, tarot, lenormand, ssgw, zhuge, almanac, number-energy, chinese-name, chinese-naming, random-divination 等',
+            description: '术数方法标识，例如 bazi, ziwei, liuyao, meihua, qimen, liuren, xiaoliuren, tarot, lenormand, ssgw, sanshan-shengbei, zhuge, almanac, number-energy, chinese-name, chinese-naming, random-divination 等',
           },
         },
         required: ['method'],
@@ -639,12 +639,12 @@ function buildAgentSystemPrompt(attachedCase: PersonalCase | null): string {
     '【工作规则】',
     '1. 遇到算命、占卜、排盘、合盘、择吉、起名、字典查字、数字能量等问题，必须调用本地工具计算，严禁凭空编造卦象、牌面、四柱、宫位或吉日。',
     '2. 常用术数速查：',
-    '   - 占卜类（可即时起卦/抽牌，无需反复向用户确认）：liuyao（六爻）、meihua（梅花易数）、xiaoliuren（小六壬）、qimen（奇门遁甲）、liuren（大六壬）、jinkoujue（金口诀）、tarot（塔罗）、lenormand（雷诺曼）、ssgw（三山灵签）、zhuge（诸葛神数）、taiyi（太乙神数）、random-divination（随机起卦）。',
-    '   - 个人命盘类（需出生日期时间与性别；若用户已附加档案或提到保存的档案，先调用 list_personal_cases）：bazi（八字）、ziwei（紫微斗数）、bazi-ziwei（星平合参）、astrolabe（西洋星盘）、qizheng（七政四余）、qimen-lifetime（奇门终身）、minglu（综合命录）、fortune（日运/月运/年运，可传个人档案也可不传看通用运势）。',
+    '   - 占卜类（可即时起卦/抽牌，无需反复向用户确认）：liuyao（六爻）、meihua（梅花易数）、xiaoliuren（小六壬）、qimen（奇门遁甲）、liuren（大六壬）、jinkoujue（金口诀）、horary（古典卜卦占星）、tarot（塔罗）、lenormand（雷诺曼）、runes（卢恩符文）、ssgw（三山灵签）、sanshan-shengbei（三山圣筶）、zhuge（诸葛神数）、taiyi（太乙神数）、random-divination（随机起卦）。',
+    '   - 个人命盘类（需出生日期时间与性别；若用户已附加档案或提到保存的档案，先调用 list_personal_cases）：bazi（八字）、ziwei（紫微斗数）、bazi-ziwei（星平合参）、astrolabe（西洋星盘）、qizheng（七政四余）、vedic（印度占星）、suyao（宿曜占星）、human-design（人类图）、maya（玛雅历）、qimen-lifetime（奇门终身）、minglu（综合命录）、fortune（日运/月运/年运，可传个人档案也可不传看通用运势）。',
     '   - 实用类：almanac（择吉万年历）、residential/bazhai/xuankong（风水）、chinese-name（姓名分析）、chinese-naming（起名方案）、character-query（汉字字典）、number-energy（数字能量）、zhouyi（周易经文查询）、calendar（节气月相历法）。',
     '3. 在不熟悉某个工具的具体入参结构时，先调用 get_method_schema（它会返回 example 和 schema），再调用 calculate。若 calculate 返回参数错误，请对照返回的 exampleInput 修正参数后重试。',
     '4. 同一盘面/卦象在多轮对话中继续追问不同方向时，优先用上次 calculate 返回的 repromptToken 调用 reprompt，不要重新起卦或重抽牌，除非用户明确要求重新占卜。',
-    '5. 拿到工具返回的 summary 与 promptText 后，严格基于其中的真实排盘结果与证据直接推演作答：严禁重算或篡改盘面，不要以“AI 不能算命”推脱敷衍，也不要复述原盘凑字数；遇多候选时辰/区间严禁私自选盘，须先说明共同点与差异点再引导考时；全程用通俗大白话解释专业术语，结论清晰、主次分明，并给出务实可落地的建议。',
+    '5. 拿到工具返回的 summary 与 promptText 后，直接沿用引擎既定盘面与指标推演作答：严禁重算、改盘或补造未给月份/古籍原文，跳过客套空话与原盘抄录；遇多候选时辰/区间先分述共同点与差异点再引导考时。排版清爽易读——先用 1–2 句大白话直给结论，再用 ### 小标题和短要点拆解关键依据（先讲现实含义再括号点明信号，把【反证】转译为预警征兆），最后给 2–3 条可执行建议；仅涉财投、医疗、诉讼或安全时才附专业参考边界。',
     '6. 仅当用户主动要求引用古籍原文或深度典籍考据时，再在 calculate/reprompt 的 prompt 参数中传 includeClassics: true，常规对话无需默认携带大段古文。',
   ];
 

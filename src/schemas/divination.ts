@@ -167,6 +167,58 @@ export const ssgwInput = z.object({
   prompt: z.object({ ...divinationPrompt }).strict().optional(),
 }).strict().describe('三山国王灵签：随机求签或输入 1 至 92 的指定签号，返回签文和解读提示词。');
 
+const beiKindSchema = z.enum(['sacred', 'laugh', 'yin']);
+
+export const sanshanShengbeiInput = z.object({
+  ...base,
+  question: requiredQuestion,
+  divinationTime: isoTime.optional(),
+  sanshanShengbei: z.object({
+    method: z.enum(['random', 'manual', 'interactive']).optional().describe('起局方式：random 为按物理概率随机掷筶（默认）；manual / interactive 为手工或交互掷得四筶。'),
+    casts: z.tuple([beiKindSchema, beiKindSchema, beiKindSchema, beiKindSchema]).optional().describe('依次为巾山位、明山位、独山位、巡境位四筶结果（sacred/laugh/yin）。'),
+    recasts: z.array(z.object({
+      slot: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
+      throws: z.array(beiKindSchema).min(1).max(3),
+    }).strict()).max(4).optional().describe('笑杯活眼槽位的复掷结果列表，每槽最多 3 掷；除最后一掷外须为 laugh。'),
+    timeStandard: z.enum(['beijing', 'true-solar']).optional().describe('默认北京时间；true-solar 以经度校正日时干支与节候。'),
+    longitude: z.number().min(-180).max(180).optional().describe('真太阳时必填，经度东正西负。'),
+  }).strict().superRefine((value, ctx) => {
+    const mode = value.method ?? 'random';
+    if (mode === 'random') {
+      if (value.casts !== undefined || value.recasts !== undefined) {
+        ctx.addIssue({ code: 'custom', message: '随机起局不接受手工四筶或复掷参数' });
+      }
+    } else {
+      if (!value.casts) {
+        ctx.addIssue({ code: 'custom', message: '手工或交互起局必须提供完整四筶结果 casts' });
+      } else if (value.recasts) {
+        const seen = new Set<number>();
+        for (const item of value.recasts) {
+          if (seen.has(item.slot)) {
+            ctx.addIssue({ code: 'custom', message: '复掷记录的槽位不能重复' });
+            break;
+          }
+          seen.add(item.slot);
+          if (value.casts[item.slot] !== 'laugh') {
+            ctx.addIssue({ code: 'custom', message: '只有本局为笑杯的槽位才允许提交复掷结果' });
+            break;
+          }
+          if (item.throws.slice(0, -1).some((k) => k !== 'laugh')) {
+            ctx.addIssue({ code: 'custom', message: '活眼复掷一旦落地圣杯或阴杯即止，中间不得再有后续复掷' });
+            break;
+          }
+        }
+      }
+    }
+    if (value.timeStandard === 'true-solar' && value.longitude === undefined) {
+      ctx.addIssue({ code: 'custom', message: '真太阳时必须提供经度' });
+    } else if (value.timeStandard !== 'true-solar' && value.longitude !== undefined) {
+      ctx.addIssue({ code: 'custom', message: '北京时间不接受经度' });
+    }
+  }).optional(),
+  prompt: z.object({ ...divinationPrompt }).strict().optional(),
+}).strict().describe('三山圣筶：以巾山、明山、独山、巡境四筶构成 81 巡境局，结合笑杯活眼复掷、营盘策略与界石候气交付结构化推演。');
+
 export const zhugeInput = z.object({
   ...base,
   question: requiredQuestion,
@@ -273,3 +325,36 @@ export const qimenLifetimeInput = z.object({
     schools: z.array(z.enum(['gongwei', 'geju', 'zhuke'])).max(3).optional(), includeClassics: z.boolean().optional(),
   }).strict().refine((value) => value.scope === 'stage' ? value.stageIndex !== undefined : value.stageIndex === undefined, '选择单一阶段时必须提供 stageIndex，其他范围不能提供').optional(),
 }).strict().describe('奇门终身局预览：支持精确出生或出生区间候选秒、本命盘、阶段与可选动态日期扫描。');
+
+export const runesInput = z.object({
+  ...base,
+  question: requiredQuestion,
+  runes: z.object({
+    spread: z.enum(['single', 'three', 'five', 'nine']).optional().describe('牌阵：single（单符指引）/ three（三符阵，默认）/ five（五符十字）/ nine（九符全局网）。'),
+    threeMode: z.enum(['time', 'situation']).optional().describe('三符阵视角：time（过去-现在-未来，默认）或 situation（处境-阻碍-行动）。'),
+    allowReversed: z.boolean().optional().describe('是否启用正逆位：默认 true（9 枚几何对称符文始终强制为正向，禁止逆位）。'),
+    manualRunes: z.array(z.object({
+      id: z.string().trim().min(1).max(30),
+      reversed: z.boolean().optional(),
+    }).strict()).min(1).max(9).optional().describe('按牌位顺序手工录入的卢恩符文 ID（1~9枚）与可选正逆位；不可逆符文禁止设为 reversed: true。'),
+  }).strict().refine((value) => !value.threeMode || (value.spread ?? 'three') === 'three', 'threeMode 仅适用于三符阵。').optional(),
+  prompt: z.object({
+    schools: uniqueArray(z.array(z.enum(['elder-futhark', 'aettir'])).max(2), '解读流派不得重复。').optional(),
+  }).strict().optional(),
+}).strict().describe('古弗萨克卢恩符文（Elder Futhark 24符）：支持单符/三符/五符/九符牌阵与手工录入，严格执行 9 枚对称符文不可逆约束与防篡改追问。');
+
+export const horaryInput = z.object({
+  ...base,
+  question: requiredQuestion,
+  divinationTime: isoTime.optional().describe('起卦时刻（须带 UTC 偏移）；省略时使用本次 currentTime。'),
+  horary: z.object({
+    latitude: z.number().min(-90).max(90).optional().describe('起卦地点纬度，默认北京 39.9042。'),
+    longitude: z.number().min(-180).max(180).optional().describe('起卦地点经度（东正西负），默认北京 116.4074。'),
+    quesitedHouse: z.number().int().min(1).max(12).optional().describe('事体对应本义或转宫宫位（1~12宫），默认第7宫（合作/伴侣/对手）。'),
+    houseSystem: z.enum(['regiomontanus', 'alcabitius', 'whole_sign']).optional().describe('宫位制：默认 regiomontanus（雷格蒙塔努斯古典卜卦标准制）。'),
+  }).strict().optional(),
+  prompt: z.object({
+    schools: uniqueArray(z.array(z.enum(['lilly', 'modern-horary'])).max(2), '解读流派不得重复。').optional(),
+    includeClassics: z.boolean().optional(),
+  }).strict().optional(),
+}).strict().describe('古典卜卦占星（William Lilly 体系）：以 Regiomontanus 宫位与古典七星计算审盘警示、合根性、月亮空亡、尊贵接纳、入出相与光线传递/收集。');

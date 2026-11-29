@@ -18,7 +18,66 @@ interface MetaphysicsTerm {
 }
 
 const ALL_TERMS = termsData as readonly MetaphysicsTerm[];
-const CATEGORIES = ['全部', ...Array.from(new Set(ALL_TERMS.map((item) => item.category)))];
+
+const MERGED_TERMS: readonly MetaphysicsTerm[] = (() => {
+  const groups = new Map<string, MetaphysicsTerm[]>();
+  for (const item of ALL_TERMS) {
+    const key = `${item.category}::${item.summary.trim()}`;
+    const list = groups.get(key);
+    if (list) list.push(item);
+    else groups.set(key, [item]);
+  }
+  const result: MetaphysicsTerm[] = [];
+  for (const list of groups.values()) {
+    if (list.length === 1) {
+      result.push(list[0]!);
+      continue;
+    }
+    const primary = [...list].sort((a, b) => {
+      const richA = (a.detail ? 1 : 0) + (a.classicRef ? 1 : 0);
+      const richB = (b.detail ? 1 : 0) + (b.classicRef ? 1 : 0);
+      if (richB !== richA) return richB - richA;
+      return b.term.length - a.term.length;
+    })[0]!;
+    const aliasSet = new Set<string>();
+    const tagSet = new Set<string>();
+    let pinyin = primary.pinyin;
+    let detail = primary.detail;
+    let positive = primary.positive;
+    let negative = primary.negative;
+    let advice = primary.advice;
+    let classicRef = primary.classicRef;
+    for (const entry of list) {
+      if (entry.term && entry.term !== primary.term) aliasSet.add(entry.term);
+      for (const a of entry.aliases ?? []) {
+        if (a && a !== primary.term) aliasSet.add(a);
+      }
+      for (const t of entry.tags ?? []) {
+        if (t) tagSet.add(t);
+      }
+      pinyin = pinyin || entry.pinyin;
+      detail = detail || entry.detail;
+      positive = positive || entry.positive;
+      negative = negative || entry.negative;
+      advice = advice || entry.advice;
+      classicRef = classicRef || entry.classicRef;
+    }
+    result.push({
+      ...primary,
+      ...(pinyin ? { pinyin } : {}),
+      ...(detail ? { detail } : {}),
+      ...(positive ? { positive } : {}),
+      ...(negative ? { negative } : {}),
+      ...(advice ? { advice } : {}),
+      ...(classicRef ? { classicRef } : {}),
+      ...(aliasSet.size > 0 ? { aliases: Array.from(aliasSet) } : {}),
+      ...(tagSet.size > 0 ? { tags: Array.from(tagSet) } : {}),
+    });
+  }
+  return result;
+})();
+
+const CATEGORIES = ['全部', ...Array.from(new Set(MERGED_TERMS.map((item) => item.category)))];
 
 export function TermGlossaryPanel() {
   const [query, setQuery] = React.useState('');
@@ -27,7 +86,7 @@ export function TermGlossaryPanel() {
 
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
-    return ALL_TERMS.filter((item) => {
+    return MERGED_TERMS.filter((item) => {
       if (category !== '全部' && item.category !== category) return false;
       if (!q) return true;
       return (
@@ -76,8 +135,11 @@ export function TermGlossaryPanel() {
       {selected ? (
         <Card className="grid gap-2.5 p-4 text-xs">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-baseline gap-2">
+            <div className="flex flex-wrap items-baseline gap-2">
               <strong className="text-base text-[var(--text-strong)]">{selected.term}</strong>
+              {selected.aliases?.length ? (
+                <span className="text-xs text-[var(--text-muted)]">{`又名 ${selected.aliases.join(' / ')}`}</span>
+              ) : null}
               {selected.pinyin ? <span className="text-[var(--text-muted)]">{selected.pinyin}</span> : null}
             </div>
             <Button type="button" variant="ghost" size="xs" onClick={() => setSelected(null)}>
@@ -105,9 +167,14 @@ export function TermGlossaryPanel() {
               className="grid gap-1 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-base)] p-3 text-left transition-colors hover:border-[var(--border-contrast)] cursor-pointer"
             >
               <div className="flex items-center justify-between gap-2">
-                <strong className="flex items-center gap-1.5 text-sm text-[var(--text-strong)]">
-                  <BookOpen className="h-3.5 w-3.5 text-[var(--accent-strong)]" />
-                  <span>{item.term}</span>
+                <strong className="flex min-w-0 items-center gap-1.5 text-sm text-[var(--text-strong)]">
+                  <BookOpen className="h-3.5 w-3.5 shrink-0 text-[var(--accent-strong)]" />
+                  <span className="truncate">{item.term}</span>
+                  {item.aliases?.length ? (
+                    <span className="shrink-0 text-xs font-normal text-[var(--text-muted)]">
+                      {`· ${item.aliases.slice(0, 2).join(' / ')}`}
+                    </span>
+                  ) : null}
                 </strong>
                 <span className="rounded bg-[var(--surface-soft)] px-1.5 py-0.5 text-[10.5px] text-[var(--text-muted)]">
                   {item.category}

@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { calculate, reprompt } from '../src/core';
-import { inferFortuneScope } from '../src/router-model/fortune-scope';
+import { webExamples } from '../src/web-examples';
+import {
+  inferFortuneScope,
+  setTransientFortuneTimingMode,
+} from '../src/router-model/fortune-scope';
 import { getExactDayGanZhi, resolveDailyRange } from '../src/systems/daily-range';
 
 // 固定参考时间：2026-11-22 12:00:00 +08:00（周日）
@@ -184,4 +188,60 @@ test('紫微斗数手动 dailyRange（整周7天/整月31天）与自动整月�
     question: '帮我列出12月整月流日',
   });
   assert.match(resAuto.prompt.text, /参考流日（共31天）：/);
+});
+
+test('自动时间识别防误判修复与手动时间窗模式（含五大体系 natal 省略验证）', async () => {
+  // 1. “今天”不劫持“一辈子”
+  const lifeHijack = inferFortuneScope('今天想算一下我一辈子的事业', REF_YEAR, REF_TS);
+  assert.equal(lifeHijack.focus, 'lifetime');
+  assert.equal(lifeHijack.dates.length, 0);
+
+  // 2. 工龄/婚龄不被误改写成 2020年/2025年
+  const workDur = inferFortuneScope('工作20年了，想看以后发展', REF_YEAR, REF_TS);
+  assert.ok(!workDur.years.includes(2020), `不应包含2020: ${workDur.years}`);
+  const marryDur = inferFortuneScope('结婚25年了，婚姻走势如何', REF_YEAR, REF_TS);
+  assert.ok(!marryDur.years.includes(2025), `不应包含2025: ${marryDur.years}`);
+
+  // 3. 自报当前年龄不锁死单年
+  const curAge = inferFortuneScope('我今年32岁，想看以后发展', REF_YEAR, REF_TS, 1994);
+  assert.notEqual(curAge.focus, 'explicit-years');
+  assert.equal(curAge.years.length, 3);
+  const plainAge = inferFortuneScope('我32岁，想看以后发展', REF_YEAR, REF_TS, 1994);
+  assert.equal(plainAge.focus, 'default');
+  assert.equal(plainAge.years.length, 3);
+
+  // 4. 纯方向决策（不含近期词）不被“考公/创业”硬塞流月
+  const dirOnly = inferFortuneScope('我适合考公还是创业？', REF_YEAR, REF_TS);
+  assert.equal(dirOnly.focus, 'default');
+  assert.equal(dirOnly.months.length, 0);
+
+  // 5. “周边”不误触星期流日
+  const around = inferFortuneScope('周边环境变化会影响工作吗', REF_YEAR, REF_TS);
+  assert.equal(around.dates.length, 0);
+
+  // 6. 显式手动时间窗档位
+  assert.equal(inferFortuneScope('看看流月', REF_YEAR, REF_TS, 1992, 'natal').granularity, 'natal');
+  assert.equal(inferFortuneScope('任意问题', REF_YEAR, REF_TS, 1992, 'years').years.length, 3);
+  assert.equal(inferFortuneScope('任意问题', REF_YEAR, REF_TS, 1992, 'months').months.length, 4);
+  assert.equal(inferFortuneScope('任意问题', REF_YEAR, REF_TS, 1992, 'days').dates.length, 7);
+
+  // 7. 手动设为仅看原局（natal）时，5 大接入体系均优雅省略岁运压平精要
+  setTransientFortuneTimingMode('natal');
+  try {
+    const q = '看看近期流月和流日';
+    const [bz, zw, al, qz, qm] = await Promise.all([
+      calculate('bazi', { ...webExamples.bazi, question: q }) as Promise<{ prompt: { text: string } }>,
+      calculate('ziwei', { ...webExamples.ziwei, question: q }) as Promise<{ prompt: { text: string } }>,
+      calculate('astrolabe', { ...webExamples.astrolabe, question: q }) as Promise<{ prompt: { text: string } }>,
+      calculate('qizheng', { ...webExamples.qizheng, question: q }) as Promise<{ prompt: { text: string } }>,
+      calculate('qimen-lifetime', { ...webExamples['qimen-lifetime'], question: q }) as Promise<{ prompt: { text: string } }>,
+    ]);
+    assert.doesNotMatch(bz.prompt.text, /【岁运动态与格局引动（压平精要）】/);
+    assert.doesNotMatch(zw.prompt.text, /【运限动态与流年四化（压平精要）】/);
+    assert.doesNotMatch(al.prompt.text, /【小限与年运窗口（压平精要）】/);
+    assert.doesNotMatch(qz.prompt.text, /【行限与流年小限（压平精要）】/);
+    assert.doesNotMatch(qm.prompt.text, /【阶段运限与流年落宫（压平精要）】/);
+  } finally {
+    setTransientFortuneTimingMode(undefined);
+  }
 });

@@ -802,7 +802,7 @@ export default function CultureToolsPanel({
                       <input
                         type="text"
                         className="workspace-ui-control"
-                        placeholder="如：明 朗（空格分隔）"
+                        placeholder="如：明 朗（可选）"
                         value={namingPreferredChars}
                         onChange={(e) => setNamingPreferredChars(e.target.value)}
                       />

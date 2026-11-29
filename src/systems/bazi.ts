@@ -37,6 +37,7 @@ type Options = Input['prompt'];
 const positions: PillarName[] = ['year', 'month', 'day', 'hour'];
 const labels: Record<string, string> = { year: '年柱', month: '月柱', day: '日柱', hour: '时柱' };
 const layerLabels: Record<string, string> = { year: '流年', month: '流月', day: '流日', hour: '流时', dayun: '大运', 'natal-year': '原局年柱', 'natal-month': '原局月柱', 'natal-day': '原局日柱', 'natal-hour': '原局时柱' };
+const baziSchoolLabels: Record<string, string> = { ziping: '子平格局', tiaohou: '穷通调候', mangpai: '盲派', xinpai: '新派旺衰', geju: '格局派' };
 const iso = (timestamp: number) => new Date(timestamp).toISOString();
 
 function formatRuleSummary(rules: Input['rules']) {
@@ -167,8 +168,28 @@ async function render(data: Data, question: string, options: Options, context?: 
     const shichen = unknown.source.shichen, range = data.input.birthRange;
     const classics = options?.includeClassics
       ? formatClassicExcerpts(
-          dedupeExcerpts(unknown.segments.flatMap((segment) => selectBaziClassics(segment.pillars.day.gan, segment.ordinaryPattern.candidate))),
+          dedupeExcerpts(
+            unknown.segments.flatMap((segment) =>
+              selectBaziClassics(
+                segment.pillars.day.gan,
+                segment.patternOverview.pattern || segment.ordinaryPattern.candidate,
+                segment.pillars.month.zhi,
+                {
+                  climateApplicability: segment.climate.applicability,
+                  climateMissingInputs: [...new Set(segment.climate.candidates.flatMap((c) => c.missingInputs))],
+                  climateConflicts: segment.climateDecision.conflicts.map(
+                    (id) => segment.climate.candidates.find((c) => c.id === id)?.label ?? '调候候选存在冲突',
+                  ),
+                  patternStatus: segment.patternEvidence.decision?.status,
+                  patternReason: segment.patternEvidence.decision?.reason,
+                  schools: options.schools?.map((s) => baziSchoolLabels[s] ?? s),
+                  isUnknownTime: true,
+                },
+              ),
+            ),
+          ),
           '典籍片段',
+          { showEmptyNote: true },
         )
       : '';
     const genderLabel = data.input.gender === 'male' ? '乾造（男）' : data.input.gender === 'female' ? '坤造（女）' : '';
@@ -271,14 +292,18 @@ async function render(data: Data, question: string, options: Options, context?: 
       })()
     : '';
   const patternRelations = buildPatternRelations({ pillars: chart.pillars, strength: chart.strength, patternOverview: chart.patternOverview, ordinaryPattern: chart.ordinaryPattern, usefulGod: chart.usefulGod });
-  const compactFortuneSection = scope === 'full' && fortune
-    ? `【岁运动态与格局引动（压平精要）】\n${formatCompactFortuneDynamics(buildCompactFortuneDynamics({
-        chart,
-        fortune,
-        patternRelations,
-        question,
-        ...(located ? { referenceTime: located.timestamp, referenceYear: located.flowYear } : data.input.referenceTime ? { referenceTime: data.input.referenceTime } : {}),
-      }))}`
+  const compactDynamicsText =
+    scope === 'full' && fortune
+      ? formatCompactFortuneDynamics(buildCompactFortuneDynamics({
+          chart,
+          fortune,
+          patternRelations,
+          question,
+          ...(located ? { referenceTime: located.timestamp, referenceYear: located.flowYear } : data.input.referenceTime ? { referenceTime: data.input.referenceTime } : {}),
+        }))
+      : '';
+  const compactFortuneSection = compactDynamicsText
+    ? `【岁运动态与格局引动（压平精要）】\n${compactDynamicsText}`
     : '';
   const fortuneSection = scope !== 'full'
     ? ''
@@ -346,7 +371,27 @@ async function render(data: Data, question: string, options: Options, context?: 
     timelineSection,
     selectedSection,
     fortuneShenshaText ? `【岁运神煞】\n${fortuneShenshaText}` : '',
-    options?.includeClassics ? formatClassicExcerpts(selectBaziClassics(chart.pillars.day.gan, chart.ordinaryPattern.candidate, chart.pillars.month.zhi), '典籍片段') : '',
+    options?.includeClassics
+      ? formatClassicExcerpts(
+          selectBaziClassics(
+            chart.pillars.day.gan,
+            chart.patternOverview.pattern || chart.ordinaryPattern.candidate,
+            chart.pillars.month.zhi,
+            {
+              climateApplicability: chart.climate.applicability,
+              climateMissingInputs: [...new Set(chart.climate.candidates.flatMap((c) => c.missingInputs))],
+              climateConflicts: chart.climateDecision.conflicts.map(
+                (id) => chart.climate.candidates.find((c) => c.id === id)?.label ?? '调候候选存在冲突',
+              ),
+              patternStatus: chart.patternEvidence.decision?.status,
+              patternReason: chart.patternEvidence.decision?.reason,
+              schools: options.schools?.map((s) => baziSchoolLabels[s] ?? s),
+            },
+          ),
+          '典籍片段',
+          { showEmptyNote: true },
+        )
+      : '',
     (() => {
       const schoolEvals = evaluateBaziSchoolAlgorithms(chart, options?.schools);
       const consensus = buildSchoolConsensusSummary(schoolEvals);

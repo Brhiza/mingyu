@@ -1,5 +1,4 @@
 import * as React from 'react';
-import { Clock, Coins, PenLine, WandSparkles } from 'lucide-react';
 import type { DivinationFormMethod } from '../../../v2-ui/chart-tabs';
 import { UiSegmentedControl } from '../shared/UiSegmentedControl';
 import { CardDrawStudio } from './CardDrawStudio';
@@ -13,8 +12,12 @@ import { LiveChartWorkbench, type LiveChartMethod } from './LiveChartWorkbench';
 import type { ShengbeiKind } from './ManualCastStudio';
 import { RitualStageShell } from './RitualStageShell';
 import { SsgwRitualStudio } from './SsgwRitualStudio';
+import {
+  SanshanShengbeiStudio,
+  type SanshanRecastItem,
+} from './SanshanShengbeiStudio';
 import { LIVE_CHART_METHODS } from './divination-form-helpers';
-import { CardOptionGrid, type DrawnCardItem } from './divination-shared';
+import type { DrawnCardItem } from './divination-shared';
 
 export interface DivinationMethodRendererProps {
   method: DivinationFormMethod;
@@ -128,43 +131,96 @@ export interface DivinationMethodRendererProps {
   onRequestSsgwThrow: () => void;
   onRandomDrawSsgw: () => void;
   onResetSsgwRandom: () => void;
+  sssbMode: 'interactive' | 'manual' | 'random';
+  sssbCasts: Array<ShengbeiKind | null>;
+  sssbRecasts: SanshanRecastItem[];
+  sssbLastPair: readonly ['yang' | 'yin', 'yang' | 'yin'] | undefined;
+  sssbThrowing: boolean;
+  onChangeSssbMode: (next: 'interactive' | 'manual' | 'random') => void;
+  onChangeSssbCasts: (next: Array<ShengbeiKind | null>) => void;
+  onChangeSssbRecasts: (next: SanshanRecastItem[]) => void;
+  onRequestSssbThrow: () => void;
+  onRandomizeSssb: () => void;
+  onResetSssb: () => void;
+  runesSpread: 'single' | 'three' | 'five' | 'nine';
+  runesThreeMode: 'time' | 'situation';
+  runesAllowReversed: boolean;
+  onChangeRunesSpread: (next: 'single' | 'three' | 'five' | 'nine') => void;
+  onChangeRunesThreeMode: (next: 'time' | 'situation') => void;
+  onChangeRunesAllowReversed: (next: boolean) => void;
+  horaryQuesitedHouse: number;
+  horaryHouseSystem: 'regiomontanus' | 'alcabitius' | 'whole_sign';
+  onChangeHoraryQuesitedHouse: (next: number) => void;
+  onChangeHoraryHouseSystem: (next: 'regiomontanus' | 'alcabitius' | 'whole_sign') => void;
 }
 
 export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
   if (p.method === 'liuyao') {
-    const isTimeMode = p.liuyaoCastMode === 'time';
+    if (p.liuyaoCastMode === 'time') {
+      return (
+        <LiveChartWorkbench
+          method="liuyao"
+          payload={p.buildPayload()}
+          mobilePrimary={p.renderCompactTimeStepper('shichen')}
+          mobileSummary="时间起卦"
+          question={p.liveQuestion}
+          onChangeQuestion={p.onChangeLiveQuestion}
+          onOpenConnect={p.onOpenConnect}
+          showSubmitButton={p.showSubmit}
+          controls={
+            <>
+              <div className="live-chart-mode-row">
+                <UiSegmentedControl<'time' | 'coins' | 'yarrow' | 'manual'>
+                  value={p.liuyaoCastMode}
+                  options={[
+                    { value: 'time', label: '时间起卦' },
+                    { value: 'coins', label: '三钱摇卦' },
+                    { value: 'yarrow', label: '蓍草十八变' },
+                    { value: 'manual', label: '手动录爻' },
+                  ]}
+                  onChange={(val) => {
+                    p.clearRitualTimer();
+                    p.setFormError(null);
+                    p.onStopLiuyaoShaking();
+                    p.onChangeLiuyaoCastMode(val);
+                  }}
+                />
+              </div>
+              <span className="live-chart-divider" aria-hidden="true" />
+              {p.renderUnifiedTime('起卦时间', '起卦', false, 'shichen')}
+            </>
+          }
+        />
+      );
+    }
     return (
       <RitualStageShell
         showSubmitButton={p.showSubmit}
         submitLabel="开始占卜"
-        stepBar={isTimeMode ? null : p.liuyaoParts.stepBar}
-        actions={isTimeMode ? undefined : p.liuyaoParts.actions}
-        isComplete={isTimeMode ? true : p.liuyaoParts.isComplete}
+        stepBar={p.liuyaoParts.stepBar}
+        actions={p.liuyaoParts.actions}
+        isComplete={p.liuyaoParts.isComplete}
         headerRight={
-          <CardOptionGrid<'coins' | 'yarrow' | 'time' | 'manual'>
-            value={p.liuyaoCastMode}
-            columns={4}
-            className="is-compact-ribbon"
-            options={[
-              { id: 'coins', label: '三钱摇卦', icon: Coins },
-              { id: 'yarrow', label: '蓍草十八变', icon: WandSparkles },
-              { id: 'time', label: '时间起卦', icon: Clock },
-              { id: 'manual', label: '手动录爻', icon: PenLine },
-            ]}
-            onSelect={(val) => {
-              p.clearRitualTimer();
-              p.setFormError(null);
-              p.onStopLiuyaoShaking();
-              p.onChangeLiuyaoCastMode(val);
-            }}
-          />
+          <div className="live-chart-mode-row">
+            <UiSegmentedControl<'time' | 'coins' | 'yarrow' | 'manual'>
+              value={p.liuyaoCastMode}
+              options={[
+                { value: 'time', label: '时间起卦' },
+                { value: 'coins', label: '三钱摇卦' },
+                { value: 'yarrow', label: '蓍草十八变' },
+                { value: 'manual', label: '手动录爻' },
+              ]}
+              onChange={(val) => {
+                p.clearRitualTimer();
+                p.setFormError(null);
+                p.onStopLiuyaoShaking();
+                p.onChangeLiuyaoCastMode(val);
+              }}
+            />
+          </div>
         }
       >
-        {isTimeMode ? (
-          <div className="ritual-center-block">
-            {p.renderUnifiedTime('起卦时间', '起卦')}
-          </div>
-        ) : p.liuyaoCastMode === 'manual' ? (
+        {p.liuyaoCastMode === 'manual' ? (
           <div className="liuyao-ritual-single">{p.liuyaoParts.rightContent}</div>
         ) : (
           <div className="liuyao-ritual-split">
@@ -177,8 +233,43 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
   }
 
   if (p.method === 'meihua') {
+    if (p.meihuaCastMode === 'time') {
+      return (
+        <LiveChartWorkbench
+          method="meihua"
+          payload={p.buildPayload()}
+          mobilePrimary={p.renderCompactTimeStepper('shichen')}
+          mobileSummary="时间起卦"
+          question={p.liveQuestion}
+          onChangeQuestion={p.onChangeLiveQuestion}
+          onOpenConnect={p.onOpenConnect}
+          showSubmitButton={p.showSubmit}
+          controls={
+            <>
+              <div className="live-chart-mode-row">
+                <UiSegmentedControl<'time' | 'number' | 'character' | 'sound' | 'direction'>
+                  value={p.meihuaCastMode}
+                  options={[
+                    { value: 'time', label: '时间起卦' },
+                    { value: 'number', label: '报数' },
+                    { value: 'character', label: '测字' },
+                    { value: 'sound', label: '声音' },
+                    { value: 'direction', label: '物象' },
+                  ]}
+                  onChange={(next) => {
+                    p.setFormError(null);
+                    p.onChangeMeihuaCastMode(next);
+                  }}
+                />
+              </div>
+              <span className="live-chart-divider" aria-hidden="true" />
+              {p.renderUnifiedTime('起卦时间', '起卦', false, 'shichen')}
+            </>
+          }
+        />
+      );
+    }
     const canPreview =
-      p.meihuaCastMode === 'time' ||
       p.meihuaCastMode === 'direction' ||
       (p.meihuaCastMode === 'number' && Number.parseInt(p.meihuaNumber, 10) > 0) ||
       (p.meihuaCastMode === 'sound' && Number.parseInt(p.meihuaSoundCount, 10) > 0) ||
@@ -217,9 +308,40 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
   }
 
   if (p.method === 'xiaoliuren') {
-    const numsReady =
-      p.xiaoliurenMode === 'time' ||
-      p.xiaoliurenNumbers.every((raw) => Number.parseInt(raw, 10) >= 1);
+    if (p.xiaoliurenMode === 'time') {
+      return (
+        <LiveChartWorkbench
+          method="xiaoliuren"
+          payload={p.buildPayload()}
+          mobilePrimary={p.renderCompactTimeStepper('shichen')}
+          mobileSummary="时间起课"
+          question={p.liveQuestion}
+          onChangeQuestion={p.onChangeLiveQuestion}
+          onOpenConnect={p.onOpenConnect}
+          showSubmitButton={p.showSubmit}
+          controls={
+            <>
+              <div className="live-chart-mode-row">
+                <UiSegmentedControl<'time' | 'numbers'>
+                  value={p.xiaoliurenMode}
+                  options={[
+                    { value: 'time', label: '时间起课' },
+                    { value: 'numbers', label: '报数起课' },
+                  ]}
+                  onChange={(next) => {
+                    p.setFormError(null);
+                    p.onChangeXiaoliurenMode(next);
+                  }}
+                />
+              </div>
+              <span className="live-chart-divider" aria-hidden="true" />
+              {p.renderUnifiedTime('起课时间', '起课', false, 'shichen')}
+            </>
+          }
+        />
+      );
+    }
+    const numsReady = p.xiaoliurenNumbers.every((raw) => Number.parseInt(raw, 10) >= 1);
     return (
       <XiaoliurenStudio
         mode={p.xiaoliurenMode}
@@ -240,8 +362,43 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
   }
 
   if (p.method === 'jinkoujue') {
+    if (p.jinkoujueMode === 'time') {
+      return (
+        <LiveChartWorkbench
+          method="jinkoujue"
+          payload={p.buildPayload()}
+          mobilePrimary={p.renderCompactTimeStepper('shichen')}
+          mobileSummary="时间起课"
+          question={p.liveQuestion}
+          onChangeQuestion={p.onChangeLiveQuestion}
+          onOpenConnect={p.onOpenConnect}
+          showSubmitButton={p.showSubmit}
+          controls={
+            <>
+              <div className="live-chart-mode-row">
+                <UiSegmentedControl<'time' | 'branch' | 'number' | 'random'>
+                  value={p.jinkoujueMode}
+                  options={[
+                    { value: 'time', label: '时间起课' },
+                    { value: 'branch', label: '地分' },
+                    { value: 'number', label: '报数' },
+                    { value: 'random', label: '随机' },
+                  ]}
+                  onChange={(next) => {
+                    p.setFormError(null);
+                    p.onChangeJinkoujueMode(next);
+                    p.clearRitualTimer();
+                  }}
+                />
+              </div>
+              <span className="live-chart-divider" aria-hidden="true" />
+              {p.renderUnifiedTime('起课时间', '起课', false, 'shichen')}
+            </>
+          }
+        />
+      );
+    }
     const canPreview =
-      p.jinkoujueMode === 'time' ||
       p.jinkoujueMode === 'branch' ||
       (p.jinkoujueMode === 'number' && Number.parseInt(p.jinkoujueNumber, 10) >= 1);
     return (
@@ -411,6 +568,56 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
           ),
         };
       }
+      if (liveMethod === 'horary') {
+        const houseLabels: ReadonlyArray<{ house: number; label: string }> = [
+          { house: 1, label: '1宫 · 自身处境' },
+          { house: 2, label: '2宫 · 钱财资产' },
+          { house: 3, label: '3宫 · 沟通学业' },
+          { house: 4, label: '4宫 · 家宅父母' },
+          { house: 5, label: '5宫 · 恋爱创意' },
+          { house: 6, label: '6宫 · 事务健康' },
+          { house: 7, label: '7宫 · 伴侣合作' },
+          { house: 8, label: '8宫 · 共有财务' },
+          { house: 9, label: '9宫 · 远行考学' },
+          { house: 10, label: '10宫 · 事业名望' },
+          { house: 11, label: '11宫 · 社群愿景' },
+          { house: 12, label: '12宫 · 隐秘暗耗' },
+        ];
+        return {
+          mobilePrimary: p.renderCompactTimeStepper('shichen'),
+          mobileSummary: `${p.horaryQuesitedHouse}宫`,
+          controls: (
+            <>
+              <div className="live-chart-mode-row">
+                <select
+                  aria-label="事体宫位"
+                  className="workspace-ui-control"
+                  value={p.horaryQuesitedHouse}
+                  onChange={(e) => p.onChangeHoraryQuesitedHouse(Number(e.target.value) || 7)}
+                >
+                  {houseLabels.map((item) => (
+                    <option key={item.house} value={item.house}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="live-chart-divider" aria-hidden="true" />
+                <UiSegmentedControl<'regiomontanus' | 'alcabitius' | 'whole_sign'>
+                  value={p.horaryHouseSystem}
+                  options={[
+                    { value: 'regiomontanus', label: '雷格蒙塔努斯' },
+                    { value: 'alcabitius', label: '阿尔卡比图斯' },
+                    { value: 'whole_sign', label: '整宫制' },
+                  ]}
+                  onChange={p.onChangeHoraryHouseSystem}
+                />
+              </div>
+              <span className="live-chart-divider" aria-hidden="true" />
+              {p.renderUnifiedTime('起卦时间', '排盘', false, 'shichen')}
+            </>
+          ),
+        };
+      }
       return {
         mobilePrimary: undefined,
         mobileSummary: undefined,
@@ -541,6 +748,86 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
         onRandomDraw={p.onRandomDrawSsgw}
         onResetRandom={p.onResetSsgwRandom}
       />
+    );
+  }
+
+  if (p.method === 'sanshan-shengbei') {
+    return (
+      <SanshanShengbeiStudio
+        mode={p.sssbMode}
+        casts={p.sssbCasts}
+        recasts={p.sssbRecasts}
+        lastPair={p.sssbLastPair}
+        isThrowing={p.sssbThrowing}
+        showSubmitButton={p.showSubmit}
+        buildPayload={p.buildPayload}
+        question={p.liveQuestion}
+        onChangeQuestion={p.onChangeLiveQuestion}
+        onChangeMode={(next) => {
+          p.clearRitualTimer();
+          p.onChangeSssbMode(next);
+        }}
+        onChangeCasts={(next) => {
+          p.setFormError(null);
+          p.onChangeSssbCasts(next);
+        }}
+        onChangeRecasts={(next) => {
+          p.setFormError(null);
+          p.onChangeSssbRecasts(next);
+        }}
+        onRequestInteractiveThrow={p.onRequestSssbThrow}
+        onRandomizeAll={p.onRandomizeSssb}
+        onResetAll={p.onResetSssb}
+      />
+    );
+  }
+
+  if (p.method === 'runes') {
+    return (
+      <div className="divination-workbench-cols is-single-col">
+        <div className="divination-workbench-col is-left" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div className="workspace-ui-field">
+            <span className="workspace-ui-label">卢恩牌阵</span>
+            <UiSegmentedControl<'single' | 'three' | 'five' | 'nine'>
+              value={p.runesSpread}
+              options={[
+                { value: 'single', label: '单符阵' },
+                { value: 'three', label: '三符阵' },
+                { value: 'five', label: '五符十字' },
+                { value: 'nine', label: '九符全局网' },
+              ]}
+              onChange={(next) => {
+                p.setFormError(null);
+                p.onChangeRunesSpread(next);
+              }}
+            />
+          </div>
+          {p.runesSpread === 'three' ? (
+            <div className="workspace-ui-field">
+              <span className="workspace-ui-label">三符视角</span>
+              <UiSegmentedControl<'time' | 'situation'>
+                value={p.runesThreeMode}
+                options={[
+                  { value: 'time', label: '过去 · 现在 · 未来' },
+                  { value: 'situation', label: '处境 · 阻碍 · 行动' },
+                ]}
+                onChange={(next) => p.onChangeRunesThreeMode(next)}
+              />
+            </div>
+          ) : null}
+          <div className="workspace-ui-field">
+            <span className="workspace-ui-label">正逆位设置</span>
+            <UiSegmentedControl<'reversed' | 'upright'>
+              value={p.runesAllowReversed ? 'reversed' : 'upright'}
+              options={[
+                { value: 'reversed', label: '启用正逆位（对称符除外）' },
+                { value: 'upright', label: '仅正位' },
+              ]}
+              onChange={(next) => p.onChangeRunesAllowReversed(next === 'reversed')}
+            />
+          </div>
+        </div>
+      </div>
     );
   }
 

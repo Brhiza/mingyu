@@ -1,5 +1,14 @@
 import { methodLabels, type Method } from '../method-meta';
 import type { LocationEntry } from '../systems/location';
+import {
+  deleteHistoryRecordsFromDb,
+  getAllHistoryResultsFromDb,
+  getHistoryResultFromDb,
+  isIndexedDbAvailable,
+  putHistoryBatchToDb,
+  putHistoryRecordToDb,
+  readAllHistoryRecordsFromDb,
+} from './history-db';
 
 type LocationResolverModule = {
   resolveLocationCoordinates: (province: string, city?: string, district?: string) => LocationEntry | null;
@@ -36,7 +45,9 @@ const COMPATIBILITY_RECORDS_STORAGE_KEY = 'mingyu.v2.compatibility.records';
 
 const MAX_PERSONAL_CASES = 200;
 const MAX_COMPATIBILITY_RECORDS = 100;
-const MAX_DIVINATION_RECORDS = 50;
+export const MAX_DIVINATION_RECORDS = 5000;
+const LOCAL_STORAGE_HISTORY_MIRROR_LIMIT = 30;
+const HISTORY_RESULT_MEM_CACHE_LIMIT = 40;
 const DEFAULT_CASE_NAME = '案例';
 
 export interface ShichenOption {
@@ -231,6 +242,7 @@ export interface DivinationRecord {
   methodLabel: string;
   requestedMethod?: string;
   question: string;
+  summaryTitle?: string;
   supplementaryInfo?: string;
   caseId?: string | null;
   caseName?: string;
@@ -275,7 +287,7 @@ function removeStorage(key: string): void {
 }
 
 function emitStoreChange(): void {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
   window.dispatchEvent(new Event(CASES_STORE_EVENT));
   window.dispatchEvent(new Event(HISTORY_RECORDS_EVENT));
 }
@@ -807,60 +819,277 @@ export function deleteCompatibilityRecord(id: string): CompatibilityRecord[] {
 
 // ==================== 占问历史记录管理 ====================
 
-export function loadDivinationRecords(): DivinationRecord[] {
+export function extractSummaryTitleFromResult(result: unknown): string | undefined {
+  if (!result || typeof result !== 'object') return undefined;
+  const raw = (result as { summary?: { title?: unknown } }).summary?.title;
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
+}
+
+export function hasRenderableDivinationResult(result: unknown): boolean {
+  if (!result || typeof result !== 'object') return false;
+  const candidate = result as { data?: unknown; prompt?: { text?: unknown } };
+  if (candidate.data !== undefined) return true;
+  return typeof candidate.prompt?.text === 'string' && candidate.prompt.text.trim().length > 0;
+}
+
+interface NormalizedDivinationEntry {
+  meta: DivinationRecord;
+  fullResult?: unknown;
+}
+
+function normalizeRawDivinationRecord(item: unknown): NormalizedDivinationEntry | null {
+  if (!item || typeof item !== 'object') return null;
+  const rec = item as Record<string, unknown>;
+  if (typeof rec.id !== 'string' || !rec.id || typeof rec.method !== 'string' || !rec.method) return null;
+
+  const createdAt = typeof rec.createdAt === 'string' ? rec.createdAt : new Date().toISOString();
+  const updatedAt = typeof rec.updatedAt === 'string' ? rec.updatedAt : createdAt;
+  const method = rec.method;
+  const methodLabel =
+    typeof rec.methodLabel === 'string' && rec.methodLabel
+      ? rec.methodLabel
+      : (methodLabels as Record<string, string>)[method] ?? method;
+  const summaryTitle =
+    (typeof rec.summaryTitle === 'string' && rec.summaryTitle.trim() ? rec.summaryTitle.trim() : undefined) ??
+    extractSummaryTitleFromResult(rec.result);
+  const fullResult = hasRenderableDivinationResult(rec.result) ? rec.result : undefined;
+
+  const meta: DivinationRecord = {
+    id: rec.id,
+    type: rec.type === 'instant' ? 'instant' : 'divination',
+    method,
+    methodLabel,
+    ...(typeof rec.requestedMethod === 'string' ? { requestedMethod: rec.requestedMethod } : {}),
+    question: typeof rec.question === 'string' && rec.question.trim() ? rec.question.trim() : '综合排盘分析',
+    ...(summaryTitle ? { summaryTitle } : {}),
+    ...(typeof rec.supplementaryInfo === 'string' ? { supplementaryInfo: rec.supplementaryInfo } : {}),
+    ...(typeof rec.caseId === 'string' ? { caseId: rec.caseId } : {}),
+    ...(typeof rec.caseName === 'string' ? { caseName: rec.caseName } : {}),
+    ...(typeof rec.instantType === 'string'
+      ? { instantType: rec.instantType as DivinationRecord['instantType'] }
+      : {}),
+    ...(rec.timeStandard === 'true-solar' || rec.timeStandard === 'beijing'
+      ? { timeStandard: rec.timeStandard }
+      : {}),
+    inputJson: typeof rec.inputJson === 'string' ? rec.inputJson : '{}',
+    ...(rec.promptOptions !== undefined ? { promptOptions: rec.promptOptions } : {}),
+    pinned: Boolean(rec.pinned),
+    createdAt,
+    updatedAt,
+  };
+
+  return {
+    meta,
+    ...(fullResult !== undefined ? { fullResult } : {}),
+  };
+}
+
+function sortDivinationRecords(records: readonly DivinationRecord[]): DivinationRecord[] {
+  return [...records].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+function readDivinationRecordsFromLocalStorageRaw(): NormalizedDivinationEntry[] {
   const raw = readStorage(DIVINATION_RECORDS_STORAGE_KEY);
   if (!raw) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.flatMap((item): DivinationRecord[] => {
-      if (!item || typeof item !== 'object') return [];
-      const rec = item as Record<string, unknown>;
-      if (typeof rec.id !== 'string' || typeof rec.method !== 'string') return [];
-      const createdAt = typeof rec.createdAt === 'string' ? rec.createdAt : new Date().toISOString();
-      const updatedAt = typeof rec.updatedAt === 'string' ? rec.updatedAt : createdAt;
-      const method = rec.method;
-      const methodLabel =
-        typeof rec.methodLabel === 'string' && rec.methodLabel
-          ? rec.methodLabel
-          : (methodLabels as Record<string, string>)[method] ?? method;
-      return [
-        {
-          id: rec.id,
-          type: rec.type === 'instant' ? 'instant' : 'divination',
-          method,
-          methodLabel,
-          ...(typeof rec.requestedMethod === 'string' ? { requestedMethod: rec.requestedMethod } : {}),
-          question: typeof rec.question === 'string' && rec.question.trim() ? rec.question.trim() : '综合排盘分析',
-          ...(typeof rec.supplementaryInfo === 'string' ? { supplementaryInfo: rec.supplementaryInfo } : {}),
-          ...(typeof rec.caseId === 'string' ? { caseId: rec.caseId } : {}),
-          ...(typeof rec.caseName === 'string' ? { caseName: rec.caseName } : {}),
-          ...(typeof rec.instantType === 'string'
-            ? { instantType: rec.instantType as DivinationRecord['instantType'] }
-            : {}),
-          ...(rec.timeStandard === 'true-solar' || rec.timeStandard === 'beijing'
-            ? { timeStandard: rec.timeStandard }
-            : {}),
-          inputJson: typeof rec.inputJson === 'string' ? rec.inputJson : '{}',
-          ...(rec.result !== undefined ? { result: rec.result } : {}),
-          ...(rec.promptOptions !== undefined ? { promptOptions: rec.promptOptions } : {}),
-          pinned: Boolean(rec.pinned),
-          createdAt,
-          updatedAt,
-        },
-      ];
-    });
+    const entries: NormalizedDivinationEntry[] = [];
+    for (const item of parsed) {
+      const normalized = normalizeRawDivinationRecord(item);
+      if (normalized) entries.push(normalized);
+    }
+    return entries;
   } catch {
     return [];
   }
 }
 
-function persistDivinationRecords(records: readonly DivinationRecord[]): void {
-  writeStorage(
-    DIVINATION_RECORDS_STORAGE_KEY,
-    JSON.stringify(records.slice(0, MAX_DIVINATION_RECORDS)),
-  );
-  emitStoreChange();
+let divinationRecordsCache: DivinationRecord[] | null = null;
+const divinationResultMemCache = new Map<string, unknown>();
+let historyHydratePromise: Promise<DivinationRecord[]> | null = null;
+let historyHydrated = false;
+const pendingUpserts = new Map<string, { meta: DivinationRecord; result?: unknown }>();
+const pendingDeletes = new Set<string>();
+
+function cacheDivinationResultInMemory(id: string, result: unknown): void {
+  if (!hasRenderableDivinationResult(result)) return;
+  if (divinationResultMemCache.has(id)) {
+    divinationResultMemCache.delete(id);
+  }
+  divinationResultMemCache.set(id, result);
+  while (divinationResultMemCache.size > HISTORY_RESULT_MEM_CACHE_LIMIT) {
+    const oldestKey = divinationResultMemCache.keys().next().value;
+    if (typeof oldestKey === 'string') {
+      divinationResultMemCache.delete(oldestKey);
+    } else {
+      break;
+    }
+  }
+}
+
+function writeLocalStorageHistoryMirror(records: readonly DivinationRecord[]): void {
+  const compactSlice = records.slice(0, LOCAL_STORAGE_HISTORY_MIRROR_LIMIT).map((item) => {
+    const { result: _dropped, ...metaOnly } = item;
+    return metaOnly;
+  });
+  writeStorage(DIVINATION_RECORDS_STORAGE_KEY, JSON.stringify(compactSlice));
+}
+
+function recordsSignatureChanged(prev: readonly DivinationRecord[] | null, next: readonly DivinationRecord[]): boolean {
+  if (!prev) return next.length > 0;
+  if (prev.length !== next.length) return true;
+  for (let i = 0; i < prev.length; i++) {
+    const a = prev[i]!;
+    const b = next[i]!;
+    if (a.id !== b.id || a.updatedAt !== b.updatedAt || a.summaryTitle !== b.summaryTitle || a.question !== b.question) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * 异步打开 IndexedDB 并加载 V2 占卜历史记录；
+ * 若运行环境不支持 IndexedDB（如 Node 单测或受限沙盒），安全退回 localStorage。
+ */
+export async function ensureDivinationHistoryReady(): Promise<DivinationRecord[]> {
+  if (!isIndexedDbAvailable()) {
+    const ls = readDivinationRecordsFromLocalStorageRaw();
+    const list = sortDivinationRecords(ls.map((e) => e.meta)).slice(0, MAX_DIVINATION_RECORDS);
+    divinationRecordsCache = list;
+    return list;
+  }
+
+  if (historyHydrated && divinationRecordsCache) {
+    return divinationRecordsCache;
+  }
+
+  if (!historyHydratePromise) {
+    historyHydratePromise = (async () => {
+      const dbRecords = await readAllHistoryRecordsFromDb<DivinationRecord>();
+      const ls = readDivinationRecordsFromLocalStorageRaw();
+
+      if (dbRecords === null) {
+        const fallback = sortDivinationRecords(ls.map((e) => e.meta)).slice(0, MAX_DIVINATION_RECORDS);
+        const prev = divinationRecordsCache;
+        divinationRecordsCache = fallback;
+        if (recordsSignatureChanged(prev, fallback)) emitStoreChange();
+        return fallback;
+      }
+
+      const mergedMap = new Map<string, DivinationRecord>();
+      for (const dbItem of dbRecords) {
+        const normalized = normalizeRawDivinationRecord(dbItem);
+        if (normalized) {
+          mergedMap.set(normalized.meta.id, normalized.meta);
+        }
+      }
+
+      for (const [id, pending] of pendingUpserts.entries()) {
+        if (!pendingDeletes.has(id)) {
+          mergedMap.set(id, pending.meta);
+        }
+      }
+      for (const deletedId of pendingDeletes) {
+        mergedMap.delete(deletedId);
+      }
+
+      const sorted = sortDivinationRecords(Array.from(mergedMap.values()));
+      const finalList = sorted.slice(0, MAX_DIVINATION_RECORDS);
+      const excessIds = sorted.slice(MAX_DIVINATION_RECORDS).map((r) => r.id);
+
+      if (excessIds.length > 0) {
+        await deleteHistoryRecordsFromDb(excessIds);
+      }
+
+      const mirrorTarget = finalList.slice(0, LOCAL_STORAGE_HISTORY_MIRROR_LIMIT);
+      const currentMirror = ls.slice(0, LOCAL_STORAGE_HISTORY_MIRROR_LIMIT).map((e) => e.meta);
+      if (
+        ls.length > LOCAL_STORAGE_HISTORY_MIRROR_LIMIT ||
+        recordsSignatureChanged(currentMirror, mirrorTarget)
+      ) {
+        writeLocalStorageHistoryMirror(finalList);
+      }
+
+      const prev = divinationRecordsCache;
+      divinationRecordsCache = finalList;
+      pendingUpserts.clear();
+      pendingDeletes.clear();
+      historyHydrated = true;
+
+      if (recordsSignatureChanged(prev, finalList)) {
+        emitStoreChange();
+      }
+      return finalList;
+    })().finally(() => {
+      if (!historyHydrated) {
+        historyHydratePromise = null;
+      }
+    });
+  }
+
+  return historyHydratePromise;
+}
+
+if (typeof window !== 'undefined' && isIndexedDbAvailable()) {
+  window.addEventListener('storage', (e) => {
+    if (e.key === DIVINATION_RECORDS_STORAGE_KEY || e.key === null) {
+      historyHydrated = false;
+      historyHydratePromise = null;
+      void ensureDivinationHistoryReady();
+    }
+  });
+}
+
+export function loadDivinationRecords(): DivinationRecord[] {
+  if (!isIndexedDbAvailable()) {
+    const ls = readDivinationRecordsFromLocalStorageRaw();
+    return sortDivinationRecords(
+      ls.map((e) => (e.fullResult !== undefined ? { ...e.meta, result: e.fullResult } : e.meta)),
+    ).slice(0, MAX_DIVINATION_RECORDS);
+  }
+
+  if (divinationRecordsCache === null) {
+    const ls = readDivinationRecordsFromLocalStorageRaw();
+    divinationRecordsCache = sortDivinationRecords(ls.map((e) => e.meta)).slice(0, MAX_DIVINATION_RECORDS);
+    void ensureDivinationHistoryReady();
+  }
+  return divinationRecordsCache;
+}
+
+export async function loadDivinationRecordResult(id: string): Promise<unknown | undefined> {
+  if (!id) return undefined;
+  const cached = divinationResultMemCache.get(id);
+  if (cached !== undefined) return cached;
+
+  if (isIndexedDbAvailable()) {
+    await ensureDivinationHistoryReady();
+    const fromDb = await getHistoryResultFromDb(id);
+    if (fromDb !== undefined) {
+      cacheDivinationResultInMemory(id, fromDb);
+      return fromDb;
+    }
+  }
+
+  const ls = readDivinationRecordsFromLocalStorageRaw();
+  const matched = ls.find((e) => e.meta.id === id);
+  if (matched?.fullResult !== undefined) {
+    cacheDivinationResultInMemory(id, matched.fullResult);
+    return matched.fullResult;
+  }
+  return undefined;
+}
+
+function persistDivinationRecordsWithoutIdb(records: readonly DivinationRecord[]): void {
+  const compactSlice = records.slice(0, MAX_DIVINATION_RECORDS).map((item) => {
+    const { result: _dropped, ...metaOnly } = item;
+    return metaOnly;
+  });
+  if (writeStorage(DIVINATION_RECORDS_STORAGE_KEY, JSON.stringify(compactSlice))) {
+    return;
+  }
+  writeLocalStorageHistoryMirror(compactSlice);
 }
 
 export function saveDivinationRecord(
@@ -881,40 +1110,162 @@ export function saveDivinationRecord(
     entry.methodLabel ||
     (methodLabels as Record<string, string>)[entry.method] ||
     String(entry.method);
+  const cleanQuestion = entry.question?.trim() || `${methodLabel}排盘`;
+  const targetId = entry.id || generateId('rec');
+  const summaryTitle =
+    (typeof entry.summaryTitle === 'string' && entry.summaryTitle.trim() ? entry.summaryTitle.trim() : undefined) ??
+    extractSummaryTitleFromResult(entry.result);
+  const fullResult = hasRenderableDivinationResult(entry.result) ? entry.result : undefined;
 
-  const record: DivinationRecord = {
-    id: entry.id || generateId('rec'),
+  const matchesTarget = (item: DivinationRecord) =>
+    item.id === targetId ||
+    (item.method === entry.method && item.question === cleanQuestion && item.inputJson === entry.inputJson);
+
+  const replaced = records.filter(matchesTarget);
+  const deduped = records.filter((item) => !matchesTarget(item));
+  const preservedCreatedAt =
+    records.find((item) => item.id === targetId)?.createdAt ?? replaced[0]?.createdAt ?? now;
+
+  const meta: DivinationRecord = {
+    id: targetId,
     type: entry.type ?? (entry.method === 'instant' ? 'instant' : 'divination'),
     method: entry.method,
     methodLabel,
     ...(entry.requestedMethod ? { requestedMethod: entry.requestedMethod } : {}),
-    question: entry.question?.trim() || `${methodLabel}排盘`,
+    question: cleanQuestion,
+    ...(summaryTitle ? { summaryTitle } : {}),
     ...(entry.supplementaryInfo ? { supplementaryInfo: entry.supplementaryInfo } : {}),
     caseId: entry.caseId !== undefined ? entry.caseId : activeCase?.id ?? null,
     ...(entry.caseName || activeCase?.name ? { caseName: entry.caseName ?? activeCase?.name } : {}),
     ...(entry.instantType ? { instantType: entry.instantType } : {}),
     ...(entry.timeStandard ? { timeStandard: entry.timeStandard } : {}),
     inputJson: entry.inputJson,
-    ...(entry.result !== undefined ? { result: entry.result } : {}),
     ...(entry.promptOptions !== undefined ? { promptOptions: entry.promptOptions } : {}),
-    pinned: Boolean(entry.pinned),
-    createdAt: now,
+    pinned: Boolean(entry.pinned ?? records.find((item) => item.id === targetId)?.pinned),
+    createdAt: preservedCreatedAt,
     updatedAt: now,
   };
 
-  const deduped = records.filter(
-    (item) =>
-      item.id !== record.id &&
-      !(item.method === record.method && item.question === record.question && item.inputJson === record.inputJson),
-  );
-  persistDivinationRecords([record, ...deduped]);
-  return record;
+  const merged = [meta, ...deduped];
+  const next = merged.slice(0, MAX_DIVINATION_RECORDS);
+  const droppedIds = [
+    ...replaced.filter((item) => item.id !== meta.id).map((item) => item.id),
+    ...merged.slice(MAX_DIVINATION_RECORDS).map((item) => item.id),
+  ];
+
+  if (fullResult !== undefined) {
+    cacheDivinationResultInMemory(meta.id, fullResult);
+  }
+
+  if (isIndexedDbAvailable()) {
+    divinationRecordsCache = next;
+    if (!historyHydrated) {
+      pendingUpserts.set(meta.id, { meta, ...(fullResult !== undefined ? { result: fullResult } : {}) });
+      pendingDeletes.delete(meta.id);
+      for (const droppedId of droppedIds) {
+        pendingDeletes.add(droppedId);
+        pendingUpserts.delete(droppedId);
+      }
+    }
+    void putHistoryRecordToDb(meta, fullResult);
+    if (droppedIds.length > 0) {
+      void deleteHistoryRecordsFromDb(droppedIds);
+    }
+    writeLocalStorageHistoryMirror(next);
+  } else {
+    persistDivinationRecordsWithoutIdb(next);
+  }
+
+  emitStoreChange();
+  return meta;
 }
 
 export function deleteDivinationRecord(id: string): DivinationRecord[] {
   const next = loadDivinationRecords().filter((item) => item.id !== id);
-  persistDivinationRecords(next);
+  divinationResultMemCache.delete(id);
+
+  if (isIndexedDbAvailable()) {
+    divinationRecordsCache = next;
+    if (!historyHydrated) {
+      pendingDeletes.add(id);
+      pendingUpserts.delete(id);
+    }
+    void deleteHistoryRecordsFromDb([id]);
+    writeLocalStorageHistoryMirror(next);
+  } else {
+    persistDivinationRecordsWithoutIdb(next);
+  }
+
+  emitStoreChange();
   return next;
+}
+
+export async function exportAllDivinationRecordsForBackup(): Promise<DivinationRecord[]> {
+  const records = await ensureDivinationHistoryReady();
+  if (!isIndexedDbAvailable()) {
+    const ls = readDivinationRecordsFromLocalStorageRaw();
+    const lsResultMap = new Map<string, unknown>();
+    for (const entry of ls) {
+      if (entry.fullResult !== undefined) lsResultMap.set(entry.meta.id, entry.fullResult);
+    }
+    return records.map((rec) => {
+      const res = divinationResultMemCache.get(rec.id) ?? lsResultMap.get(rec.id);
+      return res !== undefined ? { ...rec, result: res } : rec;
+    });
+  }
+
+  const resultsMap = await getAllHistoryResultsFromDb();
+  return records.map((rec) => {
+    const res = divinationResultMemCache.get(rec.id) ?? resultsMap.get(rec.id);
+    return res !== undefined ? { ...rec, result: res } : rec;
+  });
+}
+
+export async function mergeDivinationRecordsIntoStore(incoming: readonly unknown[]): Promise<number> {
+  const existing = await ensureDivinationHistoryReady();
+  const seenIds = new Set(existing.map((r) => r.id));
+  const toAdd: Array<{ meta: DivinationRecord; result?: unknown }> = [];
+
+  for (const raw of incoming) {
+    const normalized = normalizeRawDivinationRecord(raw);
+    if (!normalized) continue;
+    if (seenIds.has(normalized.meta.id)) continue;
+    seenIds.add(normalized.meta.id);
+    toAdd.push({
+      meta: normalized.meta,
+      ...(normalized.fullResult !== undefined ? { result: normalized.fullResult } : {}),
+    });
+  }
+
+  if (toAdd.length === 0) return 0;
+
+  const sorted = sortDivinationRecords([...existing, ...toAdd.map((item) => item.meta)]);
+  const merged = sorted.slice(0, MAX_DIVINATION_RECORDS);
+  const droppedIds = sorted.slice(MAX_DIVINATION_RECORDS).map((item) => item.id);
+  const addedIdSet = new Set(merged.map((item) => item.id));
+  const dbBatch = toAdd.filter((item) => addedIdSet.has(item.meta.id));
+
+  for (const item of dbBatch) {
+    if (item.result !== undefined) {
+      cacheDivinationResultInMemory(item.meta.id, item.result);
+    }
+  }
+
+  if (isIndexedDbAvailable()) {
+    divinationRecordsCache = merged;
+    if (dbBatch.length > 0) {
+      await putHistoryBatchToDb(dbBatch);
+    }
+    if (droppedIds.length > 0) {
+      await deleteHistoryRecordsFromDb(droppedIds);
+    }
+    writeLocalStorageHistoryMirror(merged);
+  } else {
+    persistDivinationRecordsWithoutIdb(merged);
+  }
+
+  emitStoreChange();
+  return toAdd.length;
 }
 
 export function onCasesStoreChange(listener: () => void): () => void {

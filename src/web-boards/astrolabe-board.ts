@@ -631,6 +631,33 @@ export function renderAstrolabeBoard(container: HTMLElement, value: unknown): bo
 
   if (astroDetailGrid.childElementCount > 0) shell.append(astroDetailGrid);
 
+  // 高阶推运技（小限、黄道释放、星图地理摘要）
+  const flowRec = (rawAstro.flow && typeof rawAstro.flow === 'object' ? rawAstro.flow : undefined) as Record<string, unknown> | undefined;
+  if (flowRec) {
+    const profRec = flowRec.profection as { status?: string; summaryText?: string } | undefined;
+    const zrRec = flowRec.zodiacalReleasing as { status?: string; summaryText?: string } | undefined;
+    const acgRec = flowRec.astrocartography as { status?: string; summaryText?: string } | undefined;
+    const flowRows: Array<[string, string]> = [];
+    if (profRec?.status === 'calculated' && profRec.summaryText) flowRows.push(['年月小限', profRec.summaryText]);
+    if (zrRec?.status === 'calculated' && zrRec.summaryText) flowRows.push(['黄道释放', zrRec.summaryText]);
+    if (acgRec?.status === 'calculated' && acgRec.summaryText) flowRows.push(['星图地理', acgRec.summaryText]);
+    if (flowRows.length) {
+      const advCard = el('div', { className: 'astro-extra-card' });
+      advCard.append(el('h4', { className: 'astro-extra-title', text: '高阶推运与地理线摘要' }));
+      const list = el('div', { className: 'astro-pat-list' });
+      for (const [label, detail] of flowRows) {
+        const row = el('div', { className: 'astro-pat-item' });
+        row.append(
+          el('strong', { className: 'astro-pat-label', text: label }),
+          el('span', { className: 'astro-pat-detail', text: detail }),
+        );
+        list.append(row);
+      }
+      advCard.append(list);
+      shell.append(advCard);
+    }
+  }
+
   // 虚点衍生与校验提示收拢至弹窗
   const extraDerived = data.derived ?? [];
   const warnings = formatAstroChartWarnings(

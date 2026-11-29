@@ -128,11 +128,16 @@ function chinaDstAnnotation(startTimestamp: number, endTimestamp: number) {
   const dstEndUtc = createUtcTimestamp(range.end[0], range.end[1] - 1, range.end[2], range.end[3] - 1 - 8);
   const inDst = startTimestamp < dstEndUtc && endTimestamp > dstStartUtc;
   if (!inDst) return { inDst: false as const };
+  const clippedStart = Math.max(startTimestamp, dstStartUtc);
+  const clippedEnd = Math.min(endTimestamp, dstEndUtc);
   return {
     inDst: true as const,
-    dstWallStart: `${formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(startTimestamp), 9))}+09:00`,
-    dstWallEnd: `${formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(endTimestamp), 9))}+09:00`,
-    note: '处于 1986–1991 中国夏令时期间；当时拨快 1 小时的夏令时钟表记录对应 dstWallStart 至 dstWallEnd。',
+    partial: clippedStart > startTimestamp || clippedEnd < endTimestamp,
+    dstWallStart: `${formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(clippedStart), 9))}+09:00`,
+    dstWallEnd: `${formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(clippedEnd), 9))}+09:00`,
+    note: clippedStart > startTimestamp || clippedEnd < endTimestamp
+      ? '部分区间处于 1986–1991 中国夏令时期间；重叠段当时拨快 1 小时的夏令时钟表记录对应 dstWallStart 至 dstWallEnd（未重叠段仍为 +08:00）。'
+      : '处于 1986–1991 中国夏令时期间；当时拨快 1 小时的夏令时钟表记录对应 dstWallStart 至 dstWallEnd。',
   };
 }
 
@@ -203,6 +208,13 @@ function render(data: Data, question: string) {
   }).join('\n');
   const relationLine = natalFacts.relations.map((r) => `${r.positions.map((pos) => labels[pos]).join('、')}${r.values.join('')}：${r.name}${r.element ? `（${r.element}）` : ''}`).join('；') || '未见明显干支合冲刑害';
   const digestLines = buildMethodSituationDigest('bazi-reverse', data, question);
+  const isZiHour = getSixtyCycleIndex(data.input.pillars.hour) % 12 === 0;
+  const ziNote = isZiHour ? '（注：当前为 23:00 换日口径；若原盘按 00:00 换日即晚子时不进日柱，23:00–24:00 段日柱归属须另行核对。）' : '';
+  const taskBlock = [
+    '【任务】',
+    '1. 严格逐一列举上方算出的候选时间范围与交界原因，不得改写或增删起止时间。',
+    '2. 严禁虚构或猜测具体出生年份、精确分钟、出生地经度、性别及大运流年；多候选并行时须并列说明，无候选时如实说明在所查区间内无解，不得强行放宽四柱硬凑日期。',
+  ].join('\n');
   const text = [`【四柱反推】\n年、月、日、时：${keys.map((key) => data.input.pillars[key]).join(' ')}；公历年份 ${data.input.startYear}–${data.input.endYear}（含两端）${data.input.longitude !== undefined ? `；真太阳时经度 ${data.input.longitude}°` : ''}${data.input.applyChinaDst ? '；含中国历史夏令时标注' : ''}。`,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     `【四柱盘面结构】\n${pillarLines}\n原局干支关系：${relationLine}。`,
@@ -210,7 +222,9 @@ function render(data: Data, question: string) {
       const rangeSummary = `${item.start.replace('T', ' ')} 至 ${item.end.replace('T', ' ')}（东八区，四柱 ${keys.map((k) => data.input.pillars[k]).join(' ')}${item.birthRange.timeStandard === 'true-solar' && item.birthRange.longitude !== undefined ? `，真太阳时经度 ${item.birthRange.longitude}°` : ''}）`;
       return `${index + 1}. ${item.start} 至 ${item.end}（起点含、终点不含）；开始：${item.startBoundary}；结束：${item.endBoundary}。${item.chinaDst?.inDst ? `\n夏令时民用钟表：${item.chinaDst.dstWallStart} 至 ${item.chinaDst.dstWallEnd}（${item.chinaDst.note}）` : ''}\n用于八字、姓名分析或起名的出生范围：${rangeSummary}`;
     }).join('\n') || '所查年份没有符合四柱的候选。'}`,
-    `【口径】\n标准北京时间 UTC+8，节气月，23点换日${data.input.longitude !== undefined ? `，日时按经度 ${data.input.longitude}° 真太阳时反推` : ''}。${data.limitation}`, `【问题】\n${question}`].join('\n\n');
+    `【口径】\n标准北京时间 UTC+8，节气月，23点换日${data.input.longitude !== undefined ? `，日时按经度 ${data.input.longitude}° 真太阳时反推` : ''}。${data.limitation}${ziNote}`,
+    taskBlock,
+    `【问题】\n${question}`].filter(Boolean).join('\n\n');
   return { text };
 }
 export function baziReverse(input: Input) {

@@ -1,21 +1,15 @@
 import * as React from 'react';
 import {
   Bot,
-  Check,
   ChevronDown,
   ChevronUp,
-  Copy,
-  Loader2,
   Maximize2,
   Minimize2,
-  Send,
   Sparkles,
-  Square,
   UserRound,
 } from 'lucide-react';
 import { streamChat, type AiMessage } from '../../../ai';
-import { Button, DateField, Input } from '../../../components/ui';
-import { copyPromptText } from '../../../external-ai-share';
+import { Button, CopyButton, DateField } from '../../../components/ui';
 import { cn } from '../../../lib/utils';
 import type { Method } from '../../../method-meta';
 import {
@@ -24,18 +18,44 @@ import {
   splitPromptIntoSystemAndUser,
 } from '../../../prompt-profile';
 import {
+  DEFAULT_SUPPLEMENTARY_VALUES,
+  formatSupplementaryAppendix,
+  type SupplementaryInfoValues,
+} from '../../../v2-ui/inspiration-modals';
+import {
   getActiveCaseId,
   getPersonalCaseById,
   onCasesStoreChange,
   type PersonalCase,
 } from '../../../v2-ui/cases-store';
 import { isWebAiConfigured, isWebAiEnabled, readWebAiConfig } from '../../../web-ai';
-import { AgentMarkdown } from '../AgentMarkdown';
+import { loadGlobalRules } from '../../../web-settings';
+import {
+  AiFollowupComposer,
+  AiMessageList,
+  useExpandableOverlay,
+} from '../shared/AiReadingBlocks';
 import { ExternalAiShareButtons } from '../shared/ExternalAiShareButtons';
 
-export type LiveChartMethod = 'qimen' | 'liuren' | 'taiyi' | 'huangji-jingshi' | 'wuyun-liuqi';
+export type LiveChartMethod =
+  | 'qimen'
+  | 'liuren'
+  | 'taiyi'
+  | 'huangji-jingshi'
+  | 'wuyun-liuqi'
+  | 'liuyao'
+  | 'meihua'
+  | 'jinkoujue'
+  | 'xiaoliuren'
+  | 'horary';
 export type LiveDockMethod = Method | 'shiyue-oracle';
 export type PromptTier = 'brief' | 'standard' | 'deep';
+
+/** 读取全局“默认盘面详略”作为占卜工坊提示词初始档位（不支持典籍的方法会自动退回 standard）。 */
+export function getDefaultPromptTier(supportsClassics = true): PromptTier {
+  const tier = loadGlobalRules().prompt.defaultTier;
+  return tier === 'deep' && !supportsClassics ? 'standard' : tier;
+}
 
 export interface LivePromptAiDockProps {
   method: LiveDockMethod;
@@ -49,6 +69,7 @@ export interface LivePromptAiDockProps {
   boardSignature: string;
   showArchiveSubmit?: boolean;
   hideTierSelector?: boolean;
+  onUserEngage?: () => void;
   onOpenConnect?: () => void;
 }
 
@@ -61,14 +82,16 @@ function formatGanZhiYear(year: number): string {
   return `${stem}${branch}`;
 }
 
-function appendQuerentBackground(
+function appendQuerentContext(
   prompt: string,
   gender: '' | '男' | '女',
   birthDate: string,
+  suppValues: Partial<SupplementaryInfoValues>,
 ): string {
-  if (!prompt || (!gender && !birthDate)) return prompt;
-  const parts: string[] = [];
-  if (gender) parts.push(`性别：${gender}`);
+  if (!prompt) return prompt;
+  const blocks: string[] = [];
+  const bgParts: string[] = [];
+  if (gender) bgParts.push(`性别：${gender}`);
   if (birthDate) {
     const m = /^(\d{4})/.exec(birthDate);
     const y = m ? Number.parseInt(m[1]!, 10) : NaN;
@@ -76,18 +99,22 @@ function appendQuerentBackground(
       Number.isInteger(y) && y >= 1800 && y <= 2200
         ? `（${y}${formatGanZhiYear(y)}年生）`
         : '';
-    parts.push(`出生日期：${birthDate}${gz}`);
+    bgParts.push(`出生日期：${birthDate}${gz}`);
   }
-  if (parts.length === 0) return prompt;
-  const block = `【问测人背景】\n${parts.join('；')}`;
+  if (bgParts.length > 0) blocks.push(`【问测人背景】\n${bgParts.join('；')}`);
+  const suppBlock = formatSupplementaryAppendix(suppValues);
+  if (suppBlock) blocks.push(suppBlock);
+  if (blocks.length === 0) return prompt;
+
+  const combined = blocks.join('\n\n');
   const anchor = '【解读与交付契约】';
   const idx = prompt.indexOf(anchor);
   if (idx >= 0) {
     const before = prompt.slice(0, idx).trimEnd();
     const after = prompt.slice(idx);
-    return `${before}\n\n${block}\n\n${after}`;
+    return `${before}\n\n${combined}\n\n${after}`;
   }
-  return `${prompt.trimEnd()}\n\n${block}`;
+  return `${prompt.trimEnd()}\n\n${combined}`;
 }
 
 function formatCaseBirthDate(c: PersonalCase): string {
@@ -115,7 +142,7 @@ function estimatePromptTokens(text: string): number {
 const PROMPT_TIER_ITEMS: ReadonlyArray<{ id: PromptTier; label: string; hint: string }> = [
   { id: 'brief', label: '精简', hint: '仅保留核心盘面事实，约省 45%~60% 字数' },
   { id: 'standard', label: '标准', hint: '平衡完整盘面与字数' },
-  { id: 'deep', label: '含古籍', hint: '附带经典古籍原文依据' },
+  { id: 'deep', label: '典籍', hint: '附带经典古籍原文依据' },
 ];
 
 export function LivePromptAiDock({
@@ -128,8 +155,9 @@ export function LivePromptAiDock({
   supportsClassics,
   isUpdatingPrompt,
   boardSignature,
-  showArchiveSubmit = false,
+  showArchiveSubmit: _showArchiveSubmit = false,
   hideTierSelector = false,
+  onUserEngage,
 }: LivePromptAiDockProps) {
   const [aiReady, setAiReady] = React.useState<boolean>(
     () => isWebAiEnabled() && isWebAiConfigured(readWebAiConfig()),
@@ -141,9 +169,14 @@ export function LivePromptAiDock({
   const [bgGender, setBgGender] = React.useState<'' | '男' | '女'>('');
   const [bgBirthDate, setBgBirthDate] = React.useState('');
   const [bgDrawerOpen, setBgDrawerOpen] = React.useState(false);
+  const [suppValues, setSuppValues] = React.useState<SupplementaryInfoValues>(
+    () => ({ ...DEFAULT_SUPPLEMENTARY_VALUES }),
+  );
+  const [guideOpen, setGuideOpen] = React.useState(false);
+  const situationInputRef = React.useRef<HTMLInputElement | null>(null);
+  const factsInputRef = React.useRef<HTMLInputElement | null>(null);
+  const desiredInputRef = React.useRef<HTMLInputElement | null>(null);
 
-  const [copiedPrompt, setCopiedPrompt] = React.useState(false);
-  const [copiedReplyIdx, setCopiedReplyIdx] = React.useState<number | null>(null);
   const [previewOpen, setPreviewOpen] = React.useState(false);
   const [aiMessages, setAiMessages] = React.useState<
     Array<{ role: 'user' | 'assistant'; content: string }>
@@ -155,8 +188,6 @@ export function LivePromptAiDock({
   const [interpretedSignature, setInterpretedSignature] = React.useState<string | null>(null);
 
   const aiAbortRef = React.useRef<AbortController | null>(null);
-  const copyTimerRef = React.useRef<number | null>(null);
-  const replyCopyTimerRef = React.useRef<number | null>(null);
   const chatThreadRef = React.useRef<HTMLDivElement | null>(null);
 
   React.useEffect(() => {
@@ -177,8 +208,6 @@ export function LivePromptAiDock({
   React.useEffect(() => {
     return () => {
       aiAbortRef.current?.abort();
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-      if (replyCopyTimerRef.current !== null) window.clearTimeout(replyCopyTimerRef.current);
     };
   }, []);
 
@@ -197,19 +226,7 @@ export function LivePromptAiDock({
     if (!aiReady && chatExpanded) setChatExpanded(false);
   }, [aiReady, chatExpanded]);
 
-  React.useEffect(() => {
-    if (!chatExpanded) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setChatExpanded(false);
-    };
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [chatExpanded]);
+  useExpandableOverlay(chatExpanded, () => setChatExpanded(false));
 
   const effectiveTier: PromptTier = !supportsClassics && promptTier === 'deep' ? 'standard' : promptTier;
 
@@ -221,8 +238,8 @@ export function LivePromptAiDock({
         : distillPromptForUser(rawPromptText, {
             includeClassics: effectiveTier === 'deep' && supportsClassics,
           });
-    return appendQuerentBackground(base, bgGender, bgBirthDate);
-  }, [bgBirthDate, bgGender, effectiveTier, rawPromptText, supportsClassics]);
+    return appendQuerentContext(base, bgGender, bgBirthDate, suppValues);
+  }, [bgBirthDate, bgGender, effectiveTier, rawPromptText, suppValues, supportsClassics]);
 
   const estimatedTokens = React.useMemo(
     () => estimatePromptTokens(formattedPrompt),
@@ -236,24 +253,6 @@ export function LivePromptAiDock({
     setBgGender(activeCase.gender === 'male' ? '男' : activeCase.gender === 'female' ? '女' : '');
     const d = formatCaseBirthDate(activeCase);
     if (d) setBgBirthDate(d);
-  };
-
-  const handleCopyPrompt = async () => {
-    if (!formattedPrompt) return;
-    if (await copyPromptText(formattedPrompt)) {
-      setCopiedPrompt(true);
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = window.setTimeout(() => setCopiedPrompt(false), 1800);
-    }
-  };
-
-  const handleCopyReply = async (text: string, idx: number) => {
-    if (!text) return;
-    if (await copyPromptText(text)) {
-      setCopiedReplyIdx(idx);
-      if (replyCopyTimerRef.current !== null) window.clearTimeout(replyCopyTimerRef.current);
-      replyCopyTimerRef.current = window.setTimeout(() => setCopiedReplyIdx(null), 1800);
-    }
   };
 
   const buildChatApiMessages = (
@@ -357,6 +356,7 @@ export function LivePromptAiDock({
   const sendChatMessage = (starterText?: string) => {
     const text = (starterText ?? chatDraft).trim();
     if (!text || !formattedPrompt || aiStreaming || isUpdatingPrompt) return;
+    onUserEngage?.();
     if (starterText === undefined) {
       setChatDraft('');
       if (!question.trim()) {
@@ -399,9 +399,178 @@ export function LivePromptAiDock({
   const bgSummaryParts: string[] = [];
   if (bgGender) bgSummaryParts.push(bgGender);
   if (bgBirthDate) bgSummaryParts.push(bgBirthDate);
+  const filledGuideCount =
+    (suppValues.subjectRole ? 1 : 0) +
+    (suppValues.timeHorizon ? 1 : 0) +
+    (suppValues.currentSituation.trim() ? 1 : 0) +
+    (suppValues.knownFacts.trim() ? 1 : 0) +
+    (suppValues.desiredOutcome.trim() ? 1 : 0);
+  if (filledGuideCount > 0) bgSummaryParts.push(`背景+${filledGuideCount}`);
   const bgSummary = bgSummaryParts.join(' · ');
 
-  const renderBackgroundBar = () => (
+  const openGuideTarget = (target: 'situation' | 'facts' | 'desired' | 'role') => {
+    setGuideOpen(true);
+    if (target === 'situation' || target === 'facts' || target === 'desired') {
+      window.requestAnimationFrame(() => {
+        if (target === 'situation') situationInputRef.current?.focus();
+        else if (target === 'facts') factsInputRef.current?.focus();
+        else desiredInputRef.current?.focus();
+      });
+    }
+  };
+
+  const renderGuidedSupplement = (compactInAi = false) => {
+    const chips: Array<{
+      label: string;
+      filled: boolean;
+      target: 'situation' | 'facts' | 'desired' | 'role';
+    }> = [
+      { label: '+ 事情起因', filled: Boolean(suppValues.currentSituation.trim()), target: 'situation' },
+      { label: '+ 已知线索', filled: Boolean(suppValues.knownFacts.trim()), target: 'facts' },
+      { label: '+ 期望方向', filled: Boolean(suppValues.desiredOutcome.trim()), target: 'desired' },
+      { label: '+ 所问对象', filled: Boolean(suppValues.subjectRole), target: 'role' },
+    ];
+    return (
+      <div className={cn('live-dock-guide-box', compactInAi && 'is-ai-compact')}>
+        <div className="live-dock-guide-strip">
+          <div className="live-dock-guide-chips">
+            <span className="live-dock-guide-prefix">补充背景</span>
+            {chips.map((c) => (
+              <button
+                key={c.label}
+                type="button"
+                className={cn('live-dock-guide-chip', c.filled && 'is-filled')}
+                onClick={() => openGuideTarget(c.target)}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+          {filledGuideCount > 0 ? (
+            <span className="live-dock-guide-count">{`已补 ${filledGuideCount} 项`}</span>
+          ) : null}
+          <button
+            type="button"
+            className="live-dock-guide-toggle"
+            aria-expanded={guideOpen}
+            onClick={() => setGuideOpen((v) => !v)}
+          >
+            {guideOpen ? '收起' : '展开'}
+          </button>
+        </div>
+
+        {guideOpen ? (
+          <div className="live-dock-guide-drawer">
+            <div className="live-dock-guide-pills-row">
+              <span className="live-dock-guide-row-label">所问对象</span>
+              <div className="live-dock-guide-pill-group">
+                {(['自己', '伴侣对象', '家人长辈', '职场合作方'] as const).map((roleVal) => {
+                  const active = suppValues.subjectRole === roleVal;
+                  return (
+                    <button
+                      key={roleVal}
+                      type="button"
+                      aria-pressed={active}
+                      className={cn('live-dock-guide-pill', active && 'is-active')}
+                      onClick={() =>
+                        setSuppValues((prev) => ({
+                          ...prev,
+                          subjectRole: prev.subjectRole === roleVal ? '' : roleVal,
+                        }))
+                      }
+                    >
+                      {roleVal}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="live-dock-guide-pills-row">
+              <span className="live-dock-guide-row-label">关注时间</span>
+              <div className="live-dock-guide-pill-group">
+                {(['近期几天', '一三个月', '半年一年', '长期走向'] as const).map((hVal) => {
+                  const active = suppValues.timeHorizon === hVal;
+                  return (
+                    <button
+                      key={hVal}
+                      type="button"
+                      aria-pressed={active}
+                      className={cn('live-dock-guide-pill', active && 'is-active')}
+                      onClick={() =>
+                        setSuppValues((prev) => ({
+                          ...prev,
+                          timeHorizon: prev.timeHorizon === hVal ? '' : hVal,
+                        }))
+                      }
+                    >
+                      {hVal}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <label className="live-dock-guide-field">
+              <span>事情起因</span>
+              <input
+                ref={situationInputRef}
+                type="text"
+                className="workspace-ui-control"
+                placeholder="例如：刚提交转岗申请，目前还在等二面消息…"
+                value={suppValues.currentSituation}
+                onChange={(e) =>
+                  setSuppValues((prev) => ({ ...prev, currentSituation: e.target.value }))
+                }
+              />
+            </label>
+
+            <label className="live-dock-guide-field">
+              <span>已知线索</span>
+              <input
+                ref={factsInputRef}
+                type="text"
+                className="workspace-ui-control"
+                placeholder="例如：已有竞争者人选，或预算/期限较紧…"
+                value={suppValues.knownFacts}
+                onChange={(e) =>
+                  setSuppValues((prev) => ({ ...prev, knownFacts: e.target.value }))
+                }
+              />
+            </label>
+
+            <label className="live-dock-guide-field">
+              <span>期望方向</span>
+              <input
+                ref={desiredInputRef}
+                type="text"
+                className="workspace-ui-control"
+                placeholder="例如：本周是否值得主动跟进，结果如何…"
+                value={suppValues.desiredOutcome}
+                onChange={(e) =>
+                  setSuppValues((prev) => ({ ...prev, desiredOutcome: e.target.value }))
+                }
+              />
+            </label>
+
+            {filledGuideCount > 0 ? (
+              <div className="live-dock-guide-footer">
+                <button
+                  type="button"
+                  className="live-dock-bg-clear"
+                  onClick={() => setSuppValues({ ...DEFAULT_SUPPLEMENTARY_VALUES })}
+                >
+                  清空补充
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
+  const renderBackgroundBar = (includeGuide = false) => (
     <div className="live-dock-bg-bar">
       <div className="live-dock-bg-row">
         <div className="live-dock-gender-group" role="group" aria-label="问测人性别（选填）">
@@ -457,6 +626,7 @@ export function LivePromptAiDock({
           </button>
         ) : null}
       </div>
+      {includeGuide ? renderGuidedSupplement(true) : null}
     </div>
   );
 
@@ -562,7 +732,7 @@ export function LivePromptAiDock({
                 <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               )}
             </button>
-            {bgDrawerOpen ? renderBackgroundBar() : null}
+            {bgDrawerOpen ? renderBackgroundBar(true) : null}
           </div>
 
           {isBoardStale ? (
@@ -595,134 +765,55 @@ export function LivePromptAiDock({
                 </button>
               </div>
             ) : (
-              aiMessages.map((msg, idx) => (
-                <div
-                  key={idx}
-                  className={cn(
-                    'live-dock-ai-msg',
-                    msg.role === 'user' ? 'is-user' : 'is-assistant',
-                  )}
-                >
-                  {msg.role === 'assistant' ? (
-                    <>
-                      <div className="live-dock-ai-msg-head">
-                        <span>AI</span>
-                        {msg.content ? (
-                          <button
-                            type="button"
-                            className="live-dock-inline-link"
-                            onClick={() => void handleCopyReply(msg.content, idx)}
-                          >
-                            {copiedReplyIdx === idx ? '已复制' : '复制回复'}
-                          </button>
-                        ) : null}
-                      </div>
-                      {msg.content ? (
-                        <AgentMarkdown content={msg.content} />
-                      ) : (
-                        <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                          <span>正在思考回复…</span>
-                        </div>
-                      )}
-                    </>
-                  ) : (
-                    <p className="m-0 whitespace-pre-wrap text-[12.5px] leading-relaxed">
-                      {msg.content}
-                    </p>
-                  )}
-                </div>
-              ))
+              <AiMessageList messages={aiMessages} variant="dock" />
             )}
           </div>
 
-          <div className="live-dock-chat-composer">
-            <textarea
-              rows={2}
-              value={chatDraft}
-              aria-label="向 AI 提问"
-              placeholder="直接向 AI 提问，Enter 发送 / Shift+Enter 换行…"
-              className="workspace-ui-control live-dock-chat-input"
-              disabled={aiStreaming}
-              onChange={(e) => setChatDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  sendChatMessage();
-                }
-              }}
-            />
-            <div className="live-dock-chat-send">
-              {aiStreaming ? (
-                <Button type="button" variant="destructive" size="sm" onClick={handleStopStreaming}>
-                  <Square className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>停止</span>
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  disabled={!chatDraft.trim() || !formattedPrompt || isUpdatingPrompt}
-                  onClick={() => sendChatMessage()}
-                >
-                  <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>发送</span>
-                </Button>
-              )}
-            </div>
-          </div>
-
-          {showArchiveSubmit ? (
-            <div className="live-dock-footer is-archive-only">
-              <button
-                type="submit"
-                className="workspace-ui-button is-secondary live-dock-archive-btn"
-              >
-                存为记录
-              </button>
-            </div>
-          ) : null}
+          <AiFollowupComposer
+            value={chatDraft}
+            onChange={setChatDraft}
+            onSend={() => sendChatMessage()}
+            onStop={handleStopStreaming}
+            streaming={aiStreaming}
+            sendDisabled={!chatDraft.trim() || !formattedPrompt || isUpdatingPrompt}
+            variant="dock"
+            stopPropagationOnEnter
+          />
         </>
       ) : (
         <>
           <div className="live-dock-question-box">
-            <Input
-              type="text"
+            <textarea
+              rows={4}
               value={question}
               aria-label="输入所问之事"
-              placeholder="输入想问的事，自动识别解读方向…"
-              className="h-9 text-[12.5px]"
+              placeholder="输入想问的事，可顺手写清起由、对象与时间范围…"
+              className="workspace-ui-control live-dock-question-textarea"
               onChange={(e) => onChangeQuestion(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                }
-              }}
             />
-            {renderBackgroundBar()}
+            {renderBackgroundBar(false)}
+            {renderGuidedSupplement(false)}
           </div>
 
           <div className="live-dock-actions">
-            <Button
-              type="button"
+            <CopyButton
               variant="primary"
               size="sm"
               className="w-full"
+              text={formattedPrompt}
+              label="复制专属提示词"
+              copiedLabel="已复制提示词"
               disabled={!formattedPrompt}
-              onClick={() => void handleCopyPrompt()}
-            >
-              {copiedPrompt ? (
-                <Check className="h-3.5 w-3.5" aria-hidden="true" />
-              ) : (
-                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              <span>{copiedPrompt ? '已复制提示词' : '复制专属提示词'}</span>
-            </Button>
+              onCopied={() => onUserEngage?.()}
+            />
           </div>
 
-          <ExternalAiShareButtons promptText={formattedPrompt} disabled={!formattedPrompt} size="xs" />
+          <ExternalAiShareButtons
+            promptText={formattedPrompt}
+            disabled={!formattedPrompt}
+            size="xs"
+            onShare={() => onUserEngage?.()}
+          />
 
           <div className="live-dock-footer">
             <button
@@ -738,15 +829,6 @@ export function LivePromptAiDock({
               )}
               <span>{previewOpen ? '收起提示词' : '预览提示词'}</span>
             </button>
-
-            {showArchiveSubmit ? (
-              <button
-                type="submit"
-                className="workspace-ui-button is-secondary live-dock-archive-btn"
-              >
-                存为记录
-              </button>
-            ) : null}
           </div>
 
           {previewOpen && formattedPrompt ? (

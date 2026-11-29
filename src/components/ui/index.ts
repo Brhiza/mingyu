@@ -13,3 +13,6 @@ export * from './page-header';
 export * from './toast';
 export * from './empty-state';
 export * from './date-picker';
+export * from './copy-button';
+export * from './collapsible-section';
+export * from './segmented-control';

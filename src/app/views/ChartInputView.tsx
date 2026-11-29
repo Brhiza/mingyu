@@ -8,6 +8,10 @@ import {
   type SynastryRelationship,
 } from '../../systems/focus-presets';
 import type { createBirthPlaceModal } from '../../v2-ui/birth-place-modal';
+import {
+  summarizeAllCompatReadiness,
+  summarizeAllPersonalReadiness,
+} from '../../v2-ui/birth-completeness';
 import { saveTemporaryCase, type PersonalCase } from '../../v2-ui/cases-store';
 import type { CompatibilityChartTabId, PersonalChartTabId } from '../../v2-ui/chart-tabs';
 import { WorkspaceSkeleton } from '../components/WorkspaceSkeleton';
@@ -88,6 +92,23 @@ export function ChartInputView({
   onCompatRelationshipChange,
   onSubmit,
 }: ChartInputViewProps) {
+  const [liveSelf, setLiveSelf] = React.useState<PersonalCase>(seededPerson);
+  const [livePartner, setLivePartner] = React.useState<Partial<PersonalCase> | undefined>(
+    partnerSeed,
+  );
+
+  React.useEffect(() => {
+    setLiveSelf(seededPerson);
+  }, [seededPerson]);
+
+  React.useEffect(() => {
+    setLivePartner(partnerSeed);
+  }, [partnerSeed]);
+
+  const readiness = isCompatibilityMode
+    ? summarizeAllCompatReadiness(liveSelf, livePartner)
+    : summarizeAllPersonalReadiness(liveSelf);
+
   return (
     <div
       className={cn(
@@ -165,10 +186,10 @@ export function ChartInputView({
 
           <React.Suspense fallback={<WorkspaceSkeleton variant="form" />}>
             <LazyPersonFormWorkspace
-              key={`${isCompatibilityMode ? 'compat' : 'single'}:${preferredPersonalChartTab}`}
+              key={isCompatibilityMode ? 'compat' : 'single'}
               ref={personWorkspaceRef}
               mode={isCompatibilityMode ? 'compatibility' : 'single'}
-              method={isCompatibilityMode ? 'bazi-synastry' : preferredPersonalChartTab}
+              method={isCompatibilityMode ? 'bazi-synastry' : 'bazi'}
               initialSelf={seededPerson}
               initialPartner={partnerSeed ?? undefined}
               defaultSaveToCase
@@ -176,10 +197,12 @@ export function ChartInputView({
               onOpenTimeReverse={onOpenTimeReverse}
               onOpenRangeScan={onOpenRangeScan}
               onChange={(state) => {
+                setLiveSelf(state.self);
                 if (state.self.isTemporary) {
                   saveTemporaryCase(state.self);
                 }
                 if (state.partner) {
+                  setLivePartner(state.partner);
                   onPartnerSeedChange(state.partner);
                 }
               }}
@@ -188,6 +211,9 @@ export function ChartInputView({
           </React.Suspense>
 
           <div className="workspace-chart-actions-surface">
+            <div className="mb-2.5 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-soft)] px-3 py-2 text-[12px] leading-relaxed text-[var(--text-secondary)]">
+              {readiness.summaryText}
+            </div>
             {isCompatibilityMode ? (
               <div className="mb-3 flex flex-wrap items-center gap-2">
                 <span className="text-xs font-medium text-[var(--text-secondary)]">

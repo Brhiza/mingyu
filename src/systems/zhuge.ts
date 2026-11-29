@@ -81,7 +81,7 @@ function makeNumbersData(numbers: readonly [number, number, number], signs: read
 }
 
 function normalizeCoinPattern(pattern: string) {
-  const symbol = pattern.trim().replace(/[阳正公1]/g, '●').replace(/[阴反字0]/g, '○');
+  const symbol = pattern.trim().replace(/[\s,，、]+/g, '').replace(/[阳正公1]/g, '●').replace(/[阴反字0]/g, '○');
   if (!/^[●○]{5}$/u.test(symbol)) throw new Error('五枚铜钱卦象需由五个阴阳结果组成。');
   return symbol;
 }
@@ -129,14 +129,14 @@ function buildSignPrompt(data: SignData, question: string, options: Input['promp
     castHeader,
     `【签诗】\n${data.sign.poem}`,
     `【辅助解说】\n原资料摘要：${data.sourceSummary}\n诗句：${detail.quote}\n取象：${detail.imageMeaning}\n解释：${detail.interpretation}\n条件：${detail.condition}`,
-    detail.classicalImage
+    options?.includeClassics !== false && detail.classicalImage
       ? `【传统取象资料】\n${detail.classicalImage}\n此处为项目原有辅助说明，不等同于已核验的签谱出处。`
       : '',
     selected ? `【解读选择】\n${selected.section}` : '',
     options?.includeClassics && !detail.classicalImage
       ? '【来源说明】\n当前签谱来源尚待独立核验，不补造经典出处。'
       : '',
-    `【任务】\n依据取数、签诗及辅助解说回应问题，逐句说明意象、转折与成立条件；区分签诗和后人解说，不把签义当成必然发生的事实。${selected ? `\n${selected.task}` : ''}`,
+    `【任务】\n依据取数、签诗及辅助解说回应问题，逐句说明意象、转折与成立条件；区分签诗和后人解说，不把签义当成必然发生的事实；诸葛神数签诗系民间数术签谱，不等同于《周易》384 爻经传原辞，严禁编造诸葛亮历史典故。${selected ? `\n${selected.task}` : ''}`,
     `【问题】\n${question}`,
   ]
     .filter(Boolean)
@@ -156,19 +156,21 @@ function buildCoinsPrompt(data: CoinData, question: string, options: Input['prom
       : yinCount === 5
         ? '五阴纯静（阴柔含蓄，宜守正待时）'
         : `五币阴阳比 ${yangCount}阳${yinCount}阴（${yangCount > yinCount ? '阳多阴少，主动外显居多' : '阴多阳少，稳守内蓄居多'}）`;
+  const digestLines = buildMethodSituationDigest('zhuge', data, question);
   const user = [
     '【资料口径】\n以本次卦诗和五枚铜钱的结果为主，项目原有释义为辅助；卦谱版本及历史来源尚待独立核验。',
+    digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     `【时间】\n提示词时间：${now}。`,
     `【卦象】\n五枚铜钱：${data.draws.map((item) => `${item.index}:${item.polarity}`).join('、')}（${polarityBalance}）\n第${data.number}卦 ${data.name}（${data.grade}）\n卦诗：${data.poem}`,
     `【辅助释义】\n诗句：${interpretation.quote}\n取象：${interpretation.imageMeaning}\n解释：${interpretation.interpretation}\n条件：${interpretation.condition}`,
-    classical
+    options?.includeClassics !== false && classical
       ? `【传统取象资料】\n项目原资料将${classical.element}与${classical.title}“${classical.quote}”相联系：${classical.meaning}。该联系是辅助取象，不等同于已核验的卦谱出处。`
       : '',
     selected ? `【解读选择】\n${selected.section}` : '',
     options?.includeClassics && !classical
       ? '【来源说明】\n当前卦谱来源尚待独立核验，不补造经典出处。'
       : '',
-    `【任务】\n依据本卦卦诗、阴阳结果及辅助释义回应问题，逐句说明取象、转折与成立条件；区分卦诗原文和后人解说，不把等第或卦辞当成必然发生的事实。${selected ? `\n${selected.task}` : ''}`,
+    `【任务】\n依据本卦卦诗、阴阳结果及辅助释义回应问题，逐句说明取象、转折与成立条件；区分卦诗原文和后人解说，不把等第或卦辞当成必然发生的事实；五枚铜钱课谱不等同于《周易》经传原辞，严禁编造三国历史典故。${selected ? `\n${selected.task}` : ''}`,
     `【问题】\n${question}`,
   ]
     .filter(Boolean)
@@ -213,7 +215,8 @@ export async function calculateZhuge(
   const signs = await loadStaticDataset<ZhugeSignEntry[]>('zhuge-signs', staticDataset);
 
   if (mode === 'numbers') {
-    const data = makeNumbersData(input.zhuge.numbers!, signs);
+    if (!input.zhuge.numbers) throw new Error('诸葛神数数字取签缺少三个数字参数。');
+    const data = makeNumbersData(input.zhuge.numbers, signs);
     return {
       data,
       summary: {
@@ -225,7 +228,8 @@ export async function calculateZhuge(
     };
   }
 
-  const data = makeTextData(input.zhuge.text!, signs);
+  if (!input.zhuge.text) throw new Error('诸葛神数汉字取签缺少三个汉字参数。');
+  const data = makeTextData(input.zhuge.text, signs);
   return {
     data,
     summary: {

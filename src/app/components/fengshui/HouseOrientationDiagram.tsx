@@ -20,10 +20,10 @@ export function HouseOrientationDiagram({
   return (
     <div className="fs-orientation-diagram">
       <svg
-        viewBox="0 0 260 260"
+        viewBox="-26 0 312 260"
         role="img"
         aria-label={`房屋朝向示意图：${directionLabel}，面向${normalizedDeg}°`}
-        className="h-[220px] w-[220px] max-w-full select-none"
+        className="h-[214px] w-[256px] max-w-full select-none"
       >
         {/* 外圈固定罗盘方位（上北下南） */}
         <circle
@@ -66,13 +66,13 @@ export function HouseOrientationDiagram({
         <text x="130" y="14" fill="var(--danger-text)" fontSize="11.5" fontWeight="800" textAnchor="middle">
           北 0°
         </text>
-        <text x="242" y="134" fill="var(--text-muted)" fontSize="11" fontWeight="700" textAnchor="middle">
+        <text x="248" y="134" fill="var(--text-muted)" fontSize="11" fontWeight="700" textAnchor="start">
           东 90°
         </text>
         <text x="130" y="253" fill="var(--text-muted)" fontSize="11" fontWeight="700" textAnchor="middle">
           南 180°
         </text>
-        <text x="18" y="134" fill="var(--text-muted)" fontSize="11" fontWeight="700" textAnchor="middle">
+        <text x="12" y="134" fill="var(--text-muted)" fontSize="11" fontWeight="700" textAnchor="end">
           西 270°
         </text>
 

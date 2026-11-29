@@ -136,9 +136,8 @@ async function buildData(input: Source, context?: RuntimeContext) {
       const sampleTs = Date.UTC(year, 5, 15, 4, 0, 0);
       const loc1 = locateBaziFortune(first.exactChart, f1, sampleTs);
       const loc2 = locateBaziFortune(second.exactChart, f2, sampleTs);
-      const yearPillar = loc1.year;
-      const p1SpouseRel = comparePillars(yearPillar, first.exactChart.pillars.day).map((r) => r.name);
-      const p2SpouseRel = comparePillars(yearPillar, second.exactChart.pillars.day).map((r) => r.name);
+      const p1SpouseRel = comparePillars(loc1.year, first.exactChart.pillars.day).map((r) => r.name);
+      const p2SpouseRel = comparePillars(loc2.year, second.exactChart.pillars.day).map((r) => r.name);
       const p1Tendency = evaluateTendency(loc1.year.ganZhi, person1.usefulGod);
       const p2Tendency = evaluateTendency(loc2.year.ganZhi, person2.usefulGod);
       const p1Clash = p1SpouseRel.some((r) => r.includes('冲') || r.includes('刑'));
@@ -204,7 +203,16 @@ export interface BaziSynastryBalanceResult {
   usefulDirection: '双向互补' | '单向补益（第一人补第二人）' | '单向补益（第二人补第一人）' | '未见有效互补' | '用神未完整裁定';
   usefulSummary: string;
   usefulTensions: string[];
-  dayPillarPattern: '天地德合' | '天克地冲' | '合中有冲（外合内冲）' | '克中有合（外克内合）' | '日柱合和' | '日柱冲刑害' | '日柱平和';
+  dayPillarPattern:
+    | '天地德合'
+    | '天克地冲'
+    | '日柱合刑并见'
+    | '合中有冲（外合内冲）'
+    | '克中有合（外克内合）'
+    | '日柱合和'
+    | '日干相冲（支平）'
+    | '日柱冲刑害'
+    | '日柱平和';
   dayPillarRelations: string[];
   monthPillarRelations: string[];
   crossPillarModulations: string[];
@@ -288,6 +296,7 @@ export function buildBaziSynastryBalance(input: {
   const monthRels = (monthPair?.relations ?? []).map((r) => (r.subtype ? `${r.name}（${r.subtype}）` : r.name));
 
   const dayHasStemHe = dayRels.some((r) => r.includes('天干五合'));
+  const dayHasStemChong = dayRels.some((r) => r.includes('天干相冲'));
   const dayHasStemChongOrKe = spousePalaceDeep.stemRelation === '天干冲' || spousePalaceDeep.stemRelation === '相克';
   const dayHasBranchHe = dayRels.some((r) => r.includes('地支六合'));
   const dayHasBranchClash = dayRels.some((r) => r.includes('地支六冲') || r.includes('地支相刑') || r.includes('地支六害'));
@@ -295,15 +304,23 @@ export function buildBaziSynastryBalance(input: {
   let dayPillarPattern: BaziSynastryBalanceResult['dayPillarPattern'];
   if (spousePalaceDeep.isTianDeHe) dayPillarPattern = '天地德合';
   else if (spousePalaceDeep.isTianKeDiChong) dayPillarPattern = '天克地冲';
+  else if (dayHasBranchHe && dayHasBranchClash) dayPillarPattern = '日柱合刑并见';
   else if (dayHasStemHe && dayHasBranchClash) dayPillarPattern = '合中有冲（外合内冲）';
   else if (dayHasStemChongOrKe && dayHasBranchHe) dayPillarPattern = '克中有合（外克内合）';
   else if (dayHasStemHe || dayHasBranchHe) dayPillarPattern = '日柱合和';
+  else if (!dayHasBranchClash && dayHasStemChong) dayPillarPattern = '日干相冲（支平）';
   else if (dayHasBranchClash) dayPillarPattern = '日柱冲刑害';
   else dayPillarPattern = '日柱平和';
 
   const crossPillarModulations: string[] = [];
   const d1Zhi = person1.pillars.day.zhi;
   const d2Zhi = person2.pillars.day.zhi;
+
+  if (dayHasBranchHe && dayHasBranchClash) {
+    crossPillarModulations.push(`日支${d1Zhi}/${d2Zhi}同见合与刑冲（如巳申合兼刑）：吸引力与摩擦张力同源并存`);
+  } else if (!dayHasBranchClash && dayHasStemChong) {
+    crossPillarModulations.push('日柱天干相冲而地支平和：外在观念或表层互动易有直面碰撞');
+  }
 
   // 检查“冲中有合”：双方日支相冲/刑/害时，是否有别柱六合或跨盘三合三会涉及日支以缓冲
   if (dayHasBranchClash) {
@@ -343,10 +360,12 @@ export function buildBaziSynastryBalance(input: {
     }
   }
 
-  // 检查月柱（提纲）制衡
+  // 检查月柱（提纲）制衡（先判合冲并见，防单向覆盖）
   const monthHasHe = monthRels.some((r) => r.includes('合'));
   const monthHasClash = monthRels.some((r) => /冲|刑|害/.test(r));
-  if (monthHasHe && dayHasBranchClash) {
+  if (monthHasHe && monthHasClash) {
+    crossPillarModulations.push(`双方月柱（提纲）合冲并见（${monthRels.join('、')}）：原生环境既有共鸣亦有明显张力`);
+  } else if (monthHasHe && dayHasBranchClash) {
     crossPillarModulations.push(`月柱相合（${monthRels.join('、')}）缓冲日柱冲刑：现实大方向与原生节奏具相容基础`);
   } else if (monthHasClash && (dayHasBranchHe || dayHasStemHe)) {
     crossPillarModulations.push(`日柱相合而月柱冲刑（${monthRels.join('、')}）：近距离相吸但原生节奏/背景存在磨合张力`);
@@ -394,7 +413,7 @@ export function buildBaziSynastryBalance(input: {
 
 function formatBaziSynastryBalance(balance: BaziSynastryBalanceResult, persons: { person1: string; person2: string }): string {
   const replaceNames = (text: string) =>
-    text.replace(/第一人/g, persons.person1).replace(/第二人/g, persons.person2);
+    text.replace(/第一人|第二人/g, (token) => (token === '第一人' ? persons.person1 : persons.person2));
   const lines = [
     `- 喜用互补方向：${replaceNames(balance.usefulSummary)}。`,
     ...(balance.usefulTensions.length
@@ -424,11 +443,32 @@ function render(data: Data, question: string, options: Input['prompt']) {
   const { charts, compatibility } = data, persons = { person1: data.input.person1.name ?? '第一人', person2: data.input.person2.name ?? '第二人' };
   const personClassics = (id: 'person1' | 'person2') => {
     const chart = charts[id];
-    if (chart) return selectBaziClassics(chart.pillars.day.gan, chart.ordinaryPattern.candidate, chart.pillars.month.zhi);
-    return (data.candidates?.[id] ?? []).flatMap((item) => selectBaziClassics(item.pillars.day.slice(0, 1), undefined, item.pillars.month.slice(1, 2)));
+    if (chart) {
+      return selectBaziClassics(
+        chart.pillars.day.gan,
+        chart.patternOverview.pattern || chart.ordinaryPattern.candidate,
+        chart.pillars.month.zhi,
+        {
+          climateApplicability: chart.climate.applicability,
+          climateMissingInputs: [...new Set(chart.climate.candidates.flatMap((c) => c.missingInputs))],
+          climateConflicts: chart.climateDecision.conflicts.map(
+            (cid) => chart.climate.candidates.find((c) => c.id === cid)?.label ?? '调候候选存在冲突',
+          ),
+          patternStatus: chart.patternEvidence.decision?.status,
+          patternReason: chart.patternEvidence.decision?.reason,
+          schools: options?.schools?.map((s) => baziSchools[s].label),
+          isUnknownTime: Boolean(chart.candidate),
+        },
+      );
+    }
+    return (data.candidates?.[id] ?? []).flatMap((item) =>
+      selectBaziClassics(item.pillars.day.slice(0, 1), undefined, item.pillars.month.slice(1, 2), {
+        isUnknownTime: true,
+      }),
+    );
   };
   const classics = options?.includeClassics
-    ? formatClassicExcerpts(dedupeExcerpts([...personClassics('person1'), ...personClassics('person2')]), '典籍片段')
+    ? formatClassicExcerpts(dedupeExcerpts([...personClassics('person1'), ...personClassics('person2')]), '典籍片段', { showEmptyNote: true })
     : '';
   if (!compatibility || !charts.person1 || !charts.person2) {
     const comparison = data.candidateComparison!;
@@ -440,7 +480,7 @@ function render(data: Data, question: string, options: Input['prompt']) {
       return `${persons[id]}：${selected === undefined ? '未选定' : `当前索引 ${selected}`}；候选如下（UTC，终点不含）：\n${candidates.map((item) =>
         `索引 ${item.index}｜${new Date(item.startTimestamp).toISOString()} 至 ${new Date(item.endTimestamp).toISOString()}｜${positions.map((position) => item.pillars[position]).join(' ')}｜司权${item.monthCommander}`).join('\n')}`;
     };
-    const text = [`【八字双盘候选比较】\n出生时段尚未全部选定，不将任一候选视为确定出生时间。指定双方候选后可查看逐项双盘。`,
+  const text = [`【八字双盘候选比较】\n出生时段尚未全部选定，不将任一候选视为确定出生时间。指定双方候选后可查看逐项双盘。`,
       `【出生候选】\n${candidateText('person1')}\n${candidateText('person2')}`,
       formatComparison(comparison, persons, options?.detailMode === 'full'),
       `【资料缺口】\n比较仅覆盖日主、跨柱、三合三会和双向十神等结构事实，不包含最终喜忌、神煞汇总或双方岁运；次数不是出生概率。`,
@@ -513,12 +553,23 @@ function render(data: Data, question: string, options: Input['prompt']) {
     ),
     sync.limitation,
   ].join('\n') : '';
+  const hasTimingReq = Boolean(data.input.referenceTime || data.input.syncYears);
+  const missingGender = !data.input.person1.gender || !data.input.person2.gender;
+  const hasCandidate = Boolean(charts.person1.candidate || charts.person2.candidate);
+  const timingGapNote = fc
+    ? '双方大运与流年已按参考时刻比较。'
+    : hasTimingReq
+      ? `已提供参考时刻或同步年份，但因${[
+          hasCandidate ? '至少一方非精确出生（当前仅选定候选时段）' : '',
+          missingGender ? '至少一方缺少性别（无法确定大运顺逆）' : '',
+        ].filter(Boolean).join('且') || '岁运计算条件未齐'}，未展开双方动态岁运对比。`
+      : '未提供参考时刻时未展开双方动态岁运对比。';
   const text = [
     `【八字双盘合盘】\n${chartText('person1')}\n${chartText('person2')}`,
     situationLines.length ? `【局势要点】\n${situationLines.join('\n')}` : '',
     `【双方取用条件候选】\n${persons.person1}：${summarizeUsefulStrategy(charts.person1.usefulStrategy)}\n${persons.person2}：${summarizeUsefulStrategy(charts.person2.usefulStrategy)}`,
     `【双方条件候选与对方盘面】\n${persons.person1}的条件候选在${persons.person2}盘中：${formatDirectionCoverage(compatibility.directionCoverage.person1FromPerson2)}\n${persons.person2}的条件候选在${persons.person1}盘中：${formatDirectionCoverage(compatibility.directionCoverage.person2FromPerson1)}`,
-    `【双方用神裁定与跨盘覆盖】\n互补等级：${compatibility.usefulGodComplementarity.level}（${compatibility.usefulGodComplementarity.judgment.replace(/第一人/g, persons.person1).replace(/第二人/g, persons.person2)}）\n${persons.person1}用神在${persons.person2}盘中：${formatUsefulGodCoverage(compatibility.finalUsefulGodCoverage.person1FromPerson2)}\n${persons.person2}用神在${persons.person1}盘中：${formatUsefulGodCoverage(compatibility.finalUsefulGodCoverage.person2FromPerson1)}`,
+    `【双方用神裁定与跨盘覆盖】\n互补等级：${compatibility.usefulGodComplementarity.level}（${compatibility.usefulGodComplementarity.judgment.replace(/第一人|第二人/g, (t) => (t === '第一人' ? persons.person1 : persons.person2))}）\n${persons.person1}用神在${persons.person2}盘中：${formatUsefulGodCoverage(compatibility.finalUsefulGodCoverage.person1FromPerson2)}\n${persons.person2}用神在${persons.person1}盘中：${formatUsefulGodCoverage(compatibility.finalUsefulGodCoverage.person2FromPerson1)}`,
     `【双盘喜忌互补与干支制衡关系】\n${formatBaziSynastryBalance(compatibility.synastryBalance, persons)}`,
     `【双方格局透干条件】\n${persons.person1}：${formatPatternEvidence(charts.person1.patternEvidence)}\n${persons.person2}：${formatPatternEvidence(charts.person2.patternEvidence)}`,
     `【双方日主】\n${persons.person1}日主${dm.person1Stem}${dm.person1Element}对${persons.person2}日主${dm.person2Stem}${dm.person2Element}：${dm.person1ToPerson2}；反向：${dm.person2ToPerson1}。对方日干相对各自日主分别为${dm.person2AsPerson1TenGod}、${dm.person1AsPerson2TenGod}。\n${nayinAndSpousePalaceSummary}`,
@@ -529,7 +580,7 @@ function render(data: Data, question: string, options: Input['prompt']) {
     syncText,
     comparison ? formatComparison(comparison, persons, options?.detailMode === 'full') : '',
     `【双方本命神煞】\n${persons.person1}：${formatBaziShenshaHits(charts.person1.shensha, options?.detailMode === 'full')}\n${persons.person2}：${formatBaziShenshaHits(charts.person2.shensha, options?.detailMode === 'full')}\n${options?.detailMode === 'full' ? `${charts.person1.shensha.rule}\n` : ''}${persons.person1}：${charts.person1.shensha.limitation}\n${persons.person2}：${charts.person2.shensha.limitation}`,
-    `【资料缺口】\n旺衰、化气、曲直、从儿、普通格局成败及用神裁定采用所列条件模型；${fc ? '双方大运与流年已按参考时刻比较。' : '未提供参考时刻时未展开双方动态岁运对比。'}${charts.person1.candidate || charts.person2.candidate ? comparison ? '所选盘面的逐项关系仅适用于当前组合；全部候选比较见上。' : '当前仅分析所选候选组合，不代表其他时段组合。' : ''}${compatibility.limitation}`,
+    `【资料缺口】\n旺衰、化气、曲直、从儿、普通格局成败及用神裁定采用所列条件模型；${timingGapNote}${charts.person1.candidate || charts.person2.candidate ? comparison ? '所选盘面的逐项关系仅适用于当前组合；全部候选比较见上。' : '当前仅分析所选候选组合，不代表其他时段组合。' : ''}${compatibility.limitation}`,
     schools.length ? `【解读口径】\n${schools.join('\n')}` : '',
     classics,
     `【${task.label}任务】\n${task.focus}\n${task.task} 区分双方盘面事实、传统取象和现实信息；对缺失资料标注待核。`,

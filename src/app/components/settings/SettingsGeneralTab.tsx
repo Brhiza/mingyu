@@ -93,7 +93,7 @@ export function SettingsGeneralTab({
                   applyWorkspaceTheme(theme.id);
                 }}
                 className={cn(
-                  'flex flex-col items-center gap-1.5 rounded-xl border px-2 py-2.5 text-xs cursor-pointer transition-all',
+                  'flex flex-col items-center gap-1.5 rounded-xl border px-2 py-2.5 text-xs cursor-pointer transition-[border-color,background-color,color,box-shadow] duration-150',
                   active
                     ? 'border-[var(--accent-strong)] bg-[var(--state-selected-surface)] font-bold text-[var(--state-selected-text)] shadow-xs'
                     : 'border-[var(--border-soft)] bg-[var(--surface-base)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]',
@@ -145,7 +145,7 @@ export function SettingsGeneralTab({
                     if (pkgId) void warmAssetPackageInBackground(pkgId);
                   }}
                   className={cn(
-                    'flex flex-col items-center gap-1.5 rounded-xl border px-2 py-2.5 text-xs cursor-pointer transition-all',
+                    'flex flex-col items-center gap-1.5 rounded-xl border px-2 py-2.5 text-xs cursor-pointer transition-[border-color,background-color,color,box-shadow] duration-150',
                     active
                       ? 'border-[var(--accent-strong)] bg-[var(--state-selected-surface)] font-bold text-[var(--state-selected-text)] shadow-xs'
                       : 'border-[var(--border-soft)] bg-[var(--surface-base)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]',
@@ -263,7 +263,7 @@ export function SettingsGeneralTab({
                     }
                   }}
                   className={cn(
-                    'flex items-center gap-2 rounded-lg border p-2 text-left transition-all cursor-pointer',
+                    'flex items-center gap-2 rounded-lg border p-2 text-left transition-[border-color,background-color,box-shadow] duration-150 cursor-pointer',
                     isSelected
                       ? 'border-[var(--accent)] bg-[var(--state-selected-surface)] shadow-xs'
                       : 'border-[var(--border-soft)] bg-[var(--surface-base)] hover:border-[var(--border-contrast)]',

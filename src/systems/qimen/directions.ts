@@ -7,7 +7,7 @@ const goodDoors = ['开门', '休门', '生门'];
 const badDoors = ['伤门', '死门', '惊门'];
 const goodGods = ['值符', '太阴', '六合', '九天', '九地'];
 const badGods = ['螣蛇', '白虎', '玄武'];
-const useByDoor: Record<string, string> = { 开门: '求官/事业/求职', 生门: '求财/合作/投资', 休门: '休养/安宁/关系' };
+const useByDoor: Record<string, string> = { 开门: '求官/事业/求职', 生门: '求财/合作/经营参考', 休门: '休养/安宁/关系' };
 
 /** 以吉门为主证；空亡、凶神、凶格和五不遇独立构成限制。 */
 export function buildDirectionAdvice(palaces: QimenJiuGongGe[], voidBranches: string[] = [], patterns: Pattern[] = [], conditions?: { isWuBuYuShi?: boolean }) {

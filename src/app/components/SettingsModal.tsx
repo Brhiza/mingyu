@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { BookOpen, Bot, ChevronLeft, Clock, Database, Palette, RotateCcw } from 'lucide-react';
+import { BookOpen, Bot, ChevronLeft, Clock, Database, FileText, Info, Palette, RotateCcw } from 'lucide-react';
 import {
   loadExternalAiQuickJumpSettings,
   saveExternalAiQuickJumpSettings,
@@ -13,9 +13,12 @@ import {
   type RemoteSkinDefinition,
 } from '../../remote-assets';
 import {
+  applyPromptPresetToSettings,
   DEFAULT_GLOBAL_RULES,
+  detectPromptPreset,
   loadGlobalRules,
   type GlobalRulesSettings,
+  type PromptPresetId,
 } from '../../web-settings';
 import {
   Button,
@@ -33,24 +36,26 @@ import {
   setDisplayThemeMode,
   type WorkspacePreferences,
 } from '../workspace-catalog';
+import { SettingsAboutTab } from './settings/SettingsAboutTab';
 import { SettingsAiTab } from './settings/SettingsAiTab';
 import { SettingsDataTab } from './settings/SettingsDataTab';
 import { SettingsGeneralTab } from './settings/SettingsGeneralTab';
+import { SettingsPromptTab } from './settings/SettingsPromptTab';
 import { SettingsSchoolTab } from './settings/SettingsSchoolTab';
 import { SettingsTimeTab } from './settings/SettingsTimeTab';
+
+export type SettingsPageId = 'general' | 'ai' | 'prompt' | 'time-casting' | 'calendar-school' | 'data' | 'about';
 
 export interface SettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  initialPage?: SettingsPageId;
+  initialTab?: SettingsPageId;
   preferences: WorkspacePreferences;
   birthPlaceModal: BirthPlaceModalController;
   onSaveAll: (nextPrefs: WorkspacePreferences, nextRules: GlobalRulesSettings) => void;
   onOpenAiConnect: () => void;
   onInstallPwa?: () => void;
 }
-
-export type SettingsPageId = 'general' | 'ai' | 'time-casting' | 'calendar-school' | 'data';
 
 const SETTINGS_PAGES: ReadonlyArray<{
   id: SettingsPageId;
@@ -59,22 +64,24 @@ const SETTINGS_PAGES: ReadonlyArray<{
 }> = [
   { id: 'general', label: '外观与常用', icon: Palette },
   { id: 'ai', label: 'AI 模型', icon: Bot },
+  { id: 'prompt', label: '提示词', icon: FileText },
   { id: 'time-casting', label: '时间与起卦', icon: Clock },
   { id: 'calendar-school', label: '历法与流派', icon: BookOpen },
   { id: 'data', label: '应用与数据', icon: Database },
+  { id: 'about', label: '关于', icon: Info },
 ];
 
 export function SettingsModal({
   open,
   onOpenChange,
-  initialPage,
+  initialTab,
   preferences,
   birthPlaceModal,
   onSaveAll,
   onOpenAiConnect,
   onInstallPwa,
 }: SettingsModalProps) {
-  const [activePage, setActivePage] = React.useState<SettingsPageId>(initialPage ?? 'general');
+  const [activePage, setActivePage] = React.useState<SettingsPageId>(initialTab ?? 'general');
   const [draft, setDraft] = React.useState<WorkspacePreferences>(() => ({ ...preferences }));
   const [rulesDraft, setRulesDraft] = React.useState<GlobalRulesSettings>(() => loadGlobalRules());
   const [colorScheme, setColorScheme] = React.useState<'light' | 'dark'>(() =>
@@ -99,9 +106,7 @@ export function SettingsModal({
   React.useEffect(() => {
     if (!open) return;
     didSaveRef.current = false;
-    if (initialPage) {
-      setActivePage(initialPage);
-    }
+    setActivePage(initialTab ?? 'general');
     setDraft({ ...preferences });
     setRulesDraft(loadGlobalRules());
     setColorScheme(getDisplayThemeMode());
@@ -112,7 +117,7 @@ export function SettingsModal({
         warnDev('SettingsModal', '加载远程皮肤配置失败', err);
       });
     }
-  }, [open, initialPage, preferences]);
+  }, [open, initialTab, preferences]);
 
   const handleClose = () => {
     if (!didSaveRef.current) {
@@ -175,6 +180,24 @@ export function SettingsModal({
         ...(prev[group] as Record<string, unknown>),
         [key]: value,
       },
+    }));
+  };
+
+  const updatePromptField = <K extends keyof GlobalRulesSettings['prompt']>(
+    key: K,
+    value: GlobalRulesSettings['prompt'][K],
+  ) => {
+    setRulesDraft((prev) => {
+      const nextPrompt = { ...prev.prompt, [key]: value };
+      nextPrompt.preset = detectPromptPreset(nextPrompt);
+      return { ...prev, prompt: nextPrompt };
+    });
+  };
+
+  const applyPromptPreset = (presetId: Exclude<PromptPresetId, 'custom'>) => {
+    setRulesDraft((prev) => ({
+      ...prev,
+      prompt: applyPromptPresetToSettings(prev.prompt, presetId),
     }));
   };
 
@@ -285,6 +308,12 @@ export function SettingsModal({
                 onCloseModal={() => onOpenChange(false)}
                 onOpenAiConnect={onOpenAiConnect}
               />
+            ) : activePage === 'prompt' ? (
+              <SettingsPromptTab
+                rulesDraft={rulesDraft}
+                onApplyPreset={applyPromptPreset}
+                onUpdatePromptField={updatePromptField}
+              />
             ) : activePage === 'time-casting' ? (
               <SettingsTimeTab
                 rulesDraft={rulesDraft}
@@ -309,12 +338,18 @@ export function SettingsModal({
                 rulesDraft={rulesDraft}
                 onUpdateSectionField={updateSectionField}
               />
-            ) : (
+            ) : activePage === 'data' ? (
               <SettingsDataTab
                 open={open}
                 hasRemoteAssets={hasRemoteAssets}
                 onRulesRestored={setRulesDraft}
                 onInstallPwa={onInstallPwa}
+              />
+            ) : (
+              <SettingsAboutTab
+                onCloseModal={() => onOpenChange(false)}
+                onOpenAiConnect={onOpenAiConnect}
+                onOpenDataTab={() => setActivePage('data')}
               />
             )}
           </div>

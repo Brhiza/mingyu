@@ -39,7 +39,7 @@ export function renderFortuneBoard(shell: HTMLElement, raw: unknown): boolean {
       : []),
     {
       text: `${overallTier} · ${overallScore}分`,
-      tone: overallScore >= 75 ? 'good' : overallScore >= 60 ? 'neutral' : 'warn',
+      tone: overallScore >= 74 ? 'good' : overallScore >= 62 ? 'neutral' : 'warn',
     },
   ];
 

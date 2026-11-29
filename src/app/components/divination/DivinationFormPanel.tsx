@@ -14,6 +14,10 @@ import {
   type LiuyaoLivePreview,
   type ShengbeiKind,
 } from './ManualCastStudio';
+import {
+  generateRandomSanshanCast,
+  type SanshanRecastItem,
+} from './SanshanShengbeiStudio';
 import { RitualTimeControl } from './RitualStageShell';
 import { DivinationMethodRenderer } from './DivinationMethodRenderer';
 import {
@@ -75,6 +79,9 @@ export function DivinationFormPanel({
   );
   const [placeDisplayName, setPlaceDisplayName] = React.useState(
     globalPrefs.time.defaultPlaceDisplayName || '北京市 东城区',
+  );
+  const [placeLatitude, setPlaceLatitude] = React.useState(
+    globalPrefs.time.defaultPlaceLatitude || 39.9042,
   );
   const [placeLongitude, setPlaceLongitude] = React.useState(
     globalPrefs.time.defaultPlaceLongitude || 116.416,
@@ -193,6 +200,23 @@ export function DivinationFormPanel({
   const [ssgwShaking, setSsgwShaking] = React.useState(false);
   const [ssgwThrowing, setSsgwThrowing] = React.useState(false);
 
+  const [sssbMode, setSssbMode] = React.useState<'interactive' | 'manual' | 'random'>('interactive');
+  const [sssbCasts, setSssbCasts] = React.useState<Array<ShengbeiKind | null>>([null, null, null, null]);
+  const [sssbRecasts, setSssbRecasts] = React.useState<SanshanRecastItem[]>([]);
+  const [sssbLastPair, setSssbLastPair] = React.useState<
+    readonly ['yang' | 'yin', 'yang' | 'yin'] | undefined
+  >(undefined);
+  const [sssbThrowing, setSssbThrowing] = React.useState(false);
+
+  // 卢恩符文与古典卜卦状态
+  const [runesSpread, setRunesSpread] = React.useState<'single' | 'three' | 'five' | 'nine'>('three');
+  const [runesThreeMode, setRunesThreeMode] = React.useState<'time' | 'situation'>('time');
+  const [runesAllowReversed, setRunesAllowReversed] = React.useState(true);
+  const [horaryQuesitedHouse, setHoraryQuesitedHouse] = React.useState(7);
+  const [horaryHouseSystem, setHoraryHouseSystem] = React.useState<
+    'regiomontanus' | 'alcabitius' | 'whole_sign'
+  >('regiomontanus');
+
   // 黄历择日状态
   const [almanacTopic, setAlmanacTopic] = React.useState('move');
   const [almanacCustomKeyword, setAlmanacCustomKeyword] = React.useState('');
@@ -268,6 +292,7 @@ export function DivinationFormPanel({
   const handleChangePlace = React.useCallback(
     (name: string, lng: number, lat?: number) => {
       setPlaceDisplayName(name);
+      if (typeof lat === 'number') setPlaceLatitude(lat);
       setPlaceLongitude(lng);
       const cur = loadGlobalRules();
       saveGlobalRules({
@@ -293,6 +318,7 @@ export function DivinationFormPanel({
       customTime,
       liveNowDate,
       useTrueSolar,
+      placeLatitude,
       placeLongitude,
       liuyaoCastMode,
       liuyaoCoinThrows,
@@ -333,6 +359,14 @@ export function DivinationFormPanel({
       ssgwMode,
       ssgwNumber,
       ssgwConfirmed,
+      sssbMode,
+      sssbCasts,
+      sssbRecasts,
+      runesSpread,
+      runesThreeMode,
+      runesAllowReversed,
+      horaryQuesitedHouse,
+      horaryHouseSystem,
       almanacTopic,
       almanacCustomKeyword,
       almanacStartDate,
@@ -391,12 +425,21 @@ export function DivinationFormPanel({
       meihuaSoundCount,
       method,
       nowParts.year,
+      placeLatitude,
       placeLongitude,
       qimenMethod,
       qimenScope,
+      runesAllowReversed,
+      runesSpread,
+      runesThreeMode,
+      horaryHouseSystem,
+      horaryQuesitedHouse,
       ssgwConfirmed,
       ssgwMode,
       ssgwNumber,
+      sssbCasts,
+      sssbMode,
+      sssbRecasts,
       taiyiScope,
       taiyiYear,
       tarotDeckScope,
@@ -990,12 +1033,107 @@ export function DivinationFormPanel({
           );
         }, 420);
       }}
+      sssbMode={sssbMode}
+      sssbCasts={sssbCasts}
+      sssbRecasts={sssbRecasts}
+      sssbLastPair={sssbLastPair}
+      sssbThrowing={sssbThrowing}
+      onChangeSssbMode={(next) => {
+        setSssbThrowing(false);
+        setFormError(null);
+        setSssbLastPair(undefined);
+        if (next === 'random') {
+          const generated = generateRandomSanshanCast();
+          setSssbCasts(generated.casts);
+          setSssbRecasts(generated.recasts);
+          setSssbLastPair(generated.lastPair);
+        } else {
+          setSssbCasts([null, null, null, null]);
+          setSssbRecasts([]);
+        }
+        setSssbMode(next);
+      }}
+      onChangeSssbCasts={setSssbCasts}
+      onChangeSssbRecasts={setSssbRecasts}
+      onRandomizeSssb={() => {
+        clearRitualTimer();
+        setSssbThrowing(false);
+        setFormError(null);
+        const generated = generateRandomSanshanCast();
+        setSssbCasts(generated.casts);
+        setSssbRecasts(generated.recasts);
+        setSssbLastPair(generated.lastPair);
+      }}
+      onResetSssb={() => {
+        clearRitualTimer();
+        setSssbThrowing(false);
+        setFormError(null);
+        setSssbCasts([null, null, null, null]);
+        setSssbRecasts([]);
+        setSssbLastPair(undefined);
+      }}
+      onRequestSssbThrow={() => {
+        if (sssbThrowing) return;
+        const nextBase = sssbCasts.findIndex((c) => c === null);
+        const fourDone = nextBase < 0;
+        const pendingRecastSlot = fourDone
+          ? ([0, 1, 2, 3] as const).find((slot) => {
+              if (sssbCasts[slot] !== 'laugh') return false;
+              const item = sssbRecasts.find((r) => r.slot === slot);
+              if (!item || item.throws.length === 0) return true;
+              const last = item.throws[item.throws.length - 1];
+              return last === 'laugh' && item.throws.length < 3;
+            }) ?? null
+          : null;
+        if (fourDone && pendingRecastSlot === null) return;
+
+        clearRitualTimer();
+        setFormError(null);
+        setSssbThrowing(true);
+        ritualTimerRef.current = window.setTimeout(() => {
+          ritualTimerRef.current = null;
+          setSssbThrowing(false);
+          const result = rollShengbeiResult();
+          setSssbLastPair(result.pair);
+          if (!fourDone && nextBase >= 0) {
+            setSssbCasts((prev) => {
+              const next = [...prev];
+              next[nextBase] = result.kind;
+              return next;
+            });
+          } else if (pendingRecastSlot !== null) {
+            setSssbRecasts((prev) => {
+              const existing = prev.find((r) => r.slot === pendingRecastSlot)?.throws ?? [];
+              const nextThrows = [...existing, result.kind];
+              const others = prev.filter((r) => r.slot !== pendingRecastSlot);
+              others.push({ slot: pendingRecastSlot, throws: nextThrows });
+              others.sort((a, b) => a.slot - b.slot);
+              return others;
+            });
+          }
+        }, 380);
+      }}
+      runesSpread={runesSpread}
+      runesThreeMode={runesThreeMode}
+      runesAllowReversed={runesAllowReversed}
+      onChangeRunesSpread={setRunesSpread}
+      onChangeRunesThreeMode={setRunesThreeMode}
+      onChangeRunesAllowReversed={setRunesAllowReversed}
+      horaryQuesitedHouse={horaryQuesitedHouse}
+      horaryHouseSystem={horaryHouseSystem}
+      onChangeHoraryQuesitedHouse={setHoraryQuesitedHouse}
+      onChangeHoraryHouseSystem={setHoraryHouseSystem}
     />
   );
 
-  const isLiveChart = LIVE_CHART_METHODS.has(method);
+  const isLiveTimeMode =
+    LIVE_CHART_METHODS.has(method) ||
+    (method === 'liuyao' && liuyaoCastMode === 'time') ||
+    (method === 'meihua' && meihuaCastMode === 'time') ||
+    (method === 'jinkoujue' && jinkoujueMode === 'time') ||
+    (method === 'xiaoliuren' && xiaoliurenMode === 'time');
   const isCardTable = CARD_TABLE_METHODS.has(method);
-  const isOpenStudio = OPEN_STUDIO_METHODS.has(method);
+  const isOpenStudio = isLiveTimeMode || OPEN_STUDIO_METHODS.has(method);
   const isStudioSurface = RITUAL_SELF_SUBMIT_METHODS.has(method) && !isOpenStudio;
 
   return (
@@ -1003,13 +1141,11 @@ export function DivinationFormPanel({
       className={`workspace-focused-page workspace-divination-page${
         method === 'almanac'
           ? ' is-almanac'
-          : method === 'ssgw'
+          : method === 'ssgw' || method === 'sanshan-shengbei'
             ? ' is-wide is-ssgw-page is-ssgw-altar-page'
             : isCardTable
               ? ' is-wide is-card-table-page'
-              : isLiveChart
-                ? ' is-wide is-live-chart-page'
-                : ''
+              : ' is-wide is-live-chart-page'
       }`}
     >
       <div className="divination-workspace-shell is-input-only divination-panel-shell">

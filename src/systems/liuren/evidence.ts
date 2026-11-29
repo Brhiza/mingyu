@@ -367,7 +367,15 @@ function buildTraditionalFacts(
     name: fact.name,
     originalText: fact.sourceQuote,
     promptText: `盘面命中“${fact.name}”：${fact.matchedConditions.join('；')}。`,
-    sources: [`${fact.sourceTitle}：“${fact.sourceQuote}”`, fact.sourceUrl],
+    sources: [
+      fact.sourceQuoteType === 'paraphrase'
+        ? `${fact.sourceTitle}（释义：${fact.sourceQuote}）`
+        : fact.sourceQuoteType === 'pending'
+          ? `${fact.sourceTitle}（待核：${fact.sourceQuote}）`
+          : `${fact.sourceTitle}：“${fact.sourceQuote}”`,
+      fact.sourceUrl,
+      ...(fact.sourceNote ? [fact.sourceNote] : []),
+    ],
     branches: [...fact.branches],
     limitation: TRADITIONAL_FACT_LIMITATION,
   }));
@@ -1372,6 +1380,43 @@ export function analyzeLiurenEvidence(data: LiurenChart): LiurenEvidenceAnalysis
         })),
     ),
   ];
+  const dayStemForCounter = data.ganzhi.day.charAt(0);
+  for (const item of data.threeTransmissions) {
+    if (item.stage !== '初传' && item.stage !== '末传') continue;
+    const riding = getLiurenRidingRelation(dayStemForCounter, item.branch);
+    if (riding.relation === '乘神克日') {
+      counterEvidenceFacts.push({
+        key: `liuren:counter:riding-ke-day:${item.stage}:${item.branch}`,
+        ownerKey: `liuren:transmission:${item.stage}:${item.branch}`,
+        scope: '三传',
+        basis: '日支关系',
+        detail: `${item.stage}${item.branch}（${riding.element}）克日干${dayStemForCounter}（${riding.dayElement}）`,
+        status: '已触发',
+        promptText: `${item.stage}${item.branch}乘${item.god}克日干${dayStemForCounter}（官鬼克身之象，须核对旺衰与是否空亡减力）`,
+        sources: ['《六壬大全》卷二·天将总论乘神与日干生克核验'],
+        limitation: COUNTER_FACT_LIMITATION,
+      });
+    }
+  }
+  if (data.transmissionPattern === '伏吟' || data.transmissionPattern === '反吟') {
+    counterEvidenceFacts.push({
+      key: `liuren:counter:pattern:${data.transmissionPattern}`,
+      ownerKey: 'liuren:transmission-rule',
+      scope: '三传',
+      basis: '相邻传关系',
+      detail:
+        data.transmissionPattern === '伏吟'
+          ? '天地盘伏吟同位，事势多迟滞固守，急进受阻'
+          : '天地盘反吟对冲，事势多往复摇摆，难一次定局',
+      status: '已触发',
+      promptText:
+        data.transmissionPattern === '伏吟'
+          ? '伏吟课反证：天地盘同位滞缓，利于静守整顿而不利急图速成'
+          : '反吟课反证：天地盘逐位对冲，推进易见反复拉扯，须防前成后变',
+      sources: ['天地盘伏吟/返吟结构核验'],
+      limitation: COUNTER_FACT_LIMITATION,
+    });
+  }
   const counterSummaryFact: LiurenCounterSummaryFact = {
     key: 'liuren:counter-summary',
     status: counterEvidenceFacts.length ? '有明确反证' : '未见明确反证',

@@ -130,34 +130,104 @@ const CANONICAL_MEIHUA_TRIGRAMS: Record<string, MeihuaTrigramEntry> = {
   },
 };
 
+const MEIHUA_VOL2_URL =
+  'https://zh.wikisource.org/wiki/%E6%A2%85%E8%8A%B1%E6%98%93%E6%95%B8/%E5%8D%B7%E4%BA%8C';
+
 export function selectMeihuaClassics({
   trigrams,
   relation,
+  changedRelation,
+  tiSeasonState,
+  supportPartyCount,
+  drainPartyCount,
+  schools,
   originalHexagram,
   changedHexagram,
 }: {
   trigrams?: string[];
   relation?: string;
+  changedRelation?: string;
+  tiSeasonState?: string;
+  supportPartyCount?: number;
+  drainPartyCount?: number;
+  schools?: readonly string[];
   originalHexagram?: string;
   changedHexagram?: string;
 } = {}): ClassicExcerpt[] {
   const results: ClassicExcerpt[] = [];
+  const schoolLabel = schools?.length ? schools.join(' / ') : '《梅花易数》体用生克通论';
+
+  const appendRelationExcerpt = (relText: string, stageLabel: string) => {
+    const matchedKey = Object.keys(CANONICAL_MEIHUA_RELATIONS).find(
+      (key) => relText === key || relText.includes(key),
+    );
+    if (!matchedKey) return;
+    const entry = CANONICAL_MEIHUA_RELATIONS[matchedKey];
+    const counterParts: string[] = [];
+    if (tiSeasonState && (tiSeasonState === '休' || tiSeasonState === '囚' || tiSeasonState === '死')) {
+      counterParts.push(`当前体卦月令${tiSeasonState}（休囚死），须防体弱难承泄克`);
+    } else if (tiSeasonState && (matchedKey === '用克体' || matchedKey === '体生用')) {
+      counterParts.push(`当前体卦月令${tiSeasonState}（旺相），具一定抗克承泄能力，不可单凭本句径断大凶`);
+    }
+    if (stageLabel === '主卦' && changedRelation && !changedRelation.includes(matchedKey)) {
+      counterParts.push(`变卦体用转为「${changedRelation}」，须以主互变三阶段全程走势综合权衡`);
+    }
+    results.push({
+      book: '梅花易数',
+      chapter: '卷二·体用总诀',
+      title: `${entry.relationType}（${stageLabel}）`,
+      quote: entry.classicSummary,
+      textType: 'verbatim',
+      edition: '旧题宋·邵雍《梅花易数·卷二·体用总诀》（维基文库公开转录本 https://zh.wikisource.org/wiki/梅花易數/卷二，繁体底本简体转写）',
+      provenance: {
+        status: 'verified',
+        edition: '旧题宋·邵雍《梅花易数·卷二·体用总诀》（维基文库公开转录本，繁体底本简体转写）',
+        sourceUrl: MEIHUA_VOL2_URL,
+      },
+      school: schoolLabel,
+      variantNote: '各刻本卷次分合略有差异（常见卷二/卷三分卷不同），引文以维基文库公开转录本为准。',
+      explanation: entry.context,
+      condition: `${stageLabel}体用命中${entry.relationType}`,
+      counterCondition: counterParts.length ? counterParts.join('；') : undefined,
+    });
+  };
 
   if (relation) {
-    const matchedKey = Object.keys(CANONICAL_MEIHUA_RELATIONS).find(
-      (key) => relation === key || relation.includes(key),
-    );
-    if (matchedKey) {
-      const entry = CANONICAL_MEIHUA_RELATIONS[matchedKey];
-      results.push({
-        book: '梅花易数',
-        chapter: '体用总诀',
-        title: entry.relationType,
-        quote: entry.classicSummary,
-        explanation: entry.context,
-        condition: entry.relationType,
-      });
-    }
+    appendRelationExcerpt(relation, '主卦');
+  }
+  if (changedRelation && (!relation || !changedRelation.includes(relation))) {
+    appendRelationExcerpt(changedRelation, '变卦');
+  }
+
+  if (
+    (typeof supportPartyCount === 'number' && supportPartyCount >= 2) ||
+    (typeof drainPartyCount === 'number' && drainPartyCount >= 2)
+  ) {
+    const sup = supportPartyCount ?? 0;
+    const drn = drainPartyCount ?? 0;
+    results.push({
+      book: '梅花易数',
+      chapter: '卷二·体用论',
+      title: '体党与克泄党众权衡',
+      quote: '生体多者则愈吉，克体多者则愈凶。',
+      textType: 'verbatim',
+      edition: '旧题宋·邵雍《梅花易数·卷二·体用论》（维基文库公开转录本 https://zh.wikisource.org/wiki/梅花易數/卷二，繁体底本简体转写）',
+      provenance: {
+        status: 'verified',
+        edition: '旧题宋·邵雍《梅花易数·卷二·体用论》（维基文库公开转录本，繁体底本简体转写）',
+        sourceUrl: MEIHUA_VOL2_URL,
+      },
+      school: schoolLabel,
+      variantNote: '原刊多编入《体用生克篇之一》，通行节本亦称《体用论》；排印本偶作「生体之卦多，则愈吉；克体之卦多，则愈凶」。',
+      explanation: '体用生克不独看主卦两经卦，须合主用、互卦与变卦四位党众多少及体卦月令旺衰综合衡定。',
+      condition: `全盘助体党 ${sup} 位 vs 克泄党 ${drn} 位${tiSeasonState ? `（体卦月令${tiSeasonState}）` : ''}`,
+      counterCondition:
+        drn > sup && (tiSeasonState === '旺' || tiSeasonState === '相')
+          ? '克泄党虽多，但体卦得令旺相可抗克减损；《占卜总诀》亦明言「此卦克体，诸卦又有克此卦者，稍解其穷」'
+          : sup > drn && (tiSeasonState === '休' || tiSeasonState === '囚' || tiSeasonState === '死')
+            ? '生体党虽多，但体卦月令休囚，仍须待旺相之期显效；且须防诸卦中有反克生体之卦而减吉'
+            : '须并查「此卦生体、诸卦有克此卦者彼减其吉；此卦克体、诸卦又有克此卦者稍解其穷」及特例不论体用之象',
+    });
   }
 
   if (trigrams?.length) {
@@ -173,8 +243,17 @@ export function selectMeihuaClassics({
         chapter: '八卦万物类象',
         title: entry.name,
         quote: entry.verse,
+        textType: 'paraphrase',
+        edition: '综合京房八宫卦序、《周易·说卦传》及《梅花易数·八卦万物属类》提要（非逐字原典）',
+        provenance: {
+          status: 'editorial',
+          edition: '综合京房八宫卦序、《周易·说卦传》及《梅花易数·八卦万物属类》提要（非逐字原典）',
+          note: '末句综合《说卦传》卦德与后世类象提要，非单一古籍逐字直引。',
+        },
+        school: schoolLabel,
         explanation: `性情：${entry.nature}；五行：${entry.wuxing}；人物：${entry.family}；人事：${entry.matters}`,
-        condition: entry.trigram,
+        condition: `本局涉卦：${entry.trigram}`,
+        verificationNote: '末句综合《说卦传》卦德与后世类象提要，非单一古籍逐字直引。',
       });
     }
   }

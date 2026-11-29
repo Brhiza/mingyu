@@ -1,6 +1,7 @@
 import * as React from 'react';
-import { Check, ChevronRight, Edit3, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Edit3, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { Button, Input, Switch } from '../../../components/ui';
+import { cn } from '../../../lib/utils';
 import {
   createDefaultExternalAiQuickJumpSettings,
   isSafeExternalAppUrl,
@@ -75,6 +76,7 @@ export function SettingsAiTab({
   const [editClientAppUrl, setEditClientAppUrl] = React.useState('');
   const [editClientWebUrl, setEditClientWebUrl] = React.useState('');
   const [quickJumpError, setQuickJumpError] = React.useState<string | null>(null);
+  const [manageClientsOpen, setManageClientsOpen] = React.useState(false);
 
   React.useEffect(() => {
     if (!open) return;
@@ -84,6 +86,7 @@ export function SettingsAiTab({
     setNewClientWebUrl('');
     setEditingClientId(null);
     setQuickJumpError(null);
+    setManageClientsOpen(false);
   }, [open]);
 
   return (
@@ -108,8 +111,50 @@ export function SettingsAiTab({
         </div>
 
         {quickJumpDraft.enabled ? (
-          <div className="grid gap-2">
-            {quickJumpDraft.clients.map((client) => {
+          <div className="grid gap-2.5">
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="快捷跳转平台">
+              {quickJumpDraft.clients.map((client) => (
+                <Button
+                  key={client.id}
+                  type="button"
+                  variant={client.enabled ? 'pillActive' : 'pill'}
+                  size="xs"
+                  aria-pressed={client.enabled}
+                  onClick={() =>
+                    setQuickJumpDraft((prev) => ({
+                      ...prev,
+                      clients: prev.clients.map((item) =>
+                        item.id === client.id ? { ...item, enabled: !item.enabled } : item,
+                      ),
+                    }))
+                  }
+                >
+                  {client.enabled ? <Check className="h-3 w-3 shrink-0" aria-hidden="true" /> : null}
+                  <span>{client.label}</span>
+                </Button>
+              ))}
+            </div>
+
+            <div className="flex items-center justify-between pt-0.5">
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                aria-expanded={manageClientsOpen}
+                onClick={() => setManageClientsOpen((prev) => !prev)}
+                className="text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+              >
+                <span>管理链接与自定义客户端</span>
+                <ChevronDown
+                  className={cn('h-3.5 w-3.5 transition-transform', manageClientsOpen && 'rotate-180')}
+                  aria-hidden="true"
+                />
+              </Button>
+            </div>
+
+            {manageClientsOpen ? (
+              <div className="grid gap-2 border-t border-[var(--border-soft)] pt-2.5">
+                {quickJumpDraft.clients.map((client) => {
               const isEditing = editingClientId === client.id;
               const { appUrl, webUrl } = splitClientUrls(client);
               return (
@@ -381,6 +426,8 @@ export function SettingsAiTab({
                 </Button>
               </div>
             )}
+              </div>
+            ) : null}
           </div>
         ) : null}
       </section>
@@ -394,7 +441,7 @@ export function SettingsAiTab({
         className="flex w-full items-center justify-between rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] px-4 py-3 text-left cursor-pointer hover:border-[var(--accent)] hover:bg-[var(--state-hover-surface)]"
       >
         <strong className="text-xs font-bold text-[var(--text-secondary)]">
-          外部客户端接入（MCP / REST / Skill）
+          开发者接入（MCP / REST / Skill）
         </strong>
         <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" />
       </button>

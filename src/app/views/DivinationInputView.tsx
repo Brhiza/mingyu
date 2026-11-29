@@ -3,6 +3,7 @@ import '../../styles/divination-studio.css';
 import { ChevronLeft } from 'lucide-react';
 import { SubPillBar, Button, PageHeader } from '../../components/ui';
 import { methodLabels, type Method } from '../../method-meta';
+import type { ShiyueOracleRestorePayload } from '../components/divination/ShiyueOraclePanel';
 import type { DivinationFormMethod } from '../../v2-ui/chart-tabs';
 import { preloadVisualBoardAssets } from '../../web-boards';
 import { preloadCalculateEngine } from '../../workers/calc-runner';
@@ -23,33 +24,26 @@ export interface DivinationInputViewProps {
   activeDivId: DivinationCenterMethod;
   activeDivMethod: DivinationFormMethod;
   divinationLatestPayloadRef: React.MutableRefObject<Record<string, unknown>>;
+  shiyueRestorePayload?: ShiyueOracleRestorePayload | null;
   onNavigateHome: () => void;
   onOpenConnect?: () => void;
   onSelectMethod: (id: DivinationCenterMethod) => void;
   onExecuteDivination: (method: Method, payload: Record<string, unknown>) => void;
 }
 
-const LIVE_CHART_METHODS = new Set<DivinationFormMethod>([
-  'qimen',
-  'liuren',
-  'taiyi',
-  'huangji-jingshi',
-  'wuyun-liuqi',
-]);
-
 export function DivinationInputView({
   activeDivId,
   activeDivMethod,
   divinationLatestPayloadRef,
+  shiyueRestorePayload = null,
   onNavigateHome,
   onOpenConnect,
   onSelectMethod,
   onExecuteDivination,
 }: DivinationInputViewProps) {
-  const isLiveChart = LIVE_CHART_METHODS.has(activeDivMethod);
   const isCardTable =
     activeDivId === 'tarot' || activeDivId === 'lenormand' || activeDivId === 'shiyue-oracle';
-  const isSsgwAltar = activeDivId === 'ssgw';
+  const isSsgwAltar = activeDivId === 'ssgw' || activeDivId === 'sanshan-shengbei';
 
   React.useEffect(() => {
     if (activeDivId === 'shiyue-oracle') return;
@@ -58,14 +52,8 @@ export function DivinationInputView({
   }, [activeDivId, activeDivMethod]);
   return (
     <div
-      className={`workspace-ui-screen workspace-focused-page workspace-divination-page ${
-        isLiveChart
-          ? 'is-wide is-live-chart-page'
-          : isCardTable
-            ? 'is-wide is-card-table-page'
-            : isSsgwAltar
-              ? 'is-wide is-ssgw-altar-page'
-              : 'is-narrow'
+      className={`workspace-ui-screen workspace-focused-page workspace-divination-page is-wide is-live-chart-page${
+        isCardTable ? ' is-card-table-page' : isSsgwAltar ? ' is-ssgw-altar-page' : ''
       }`}
     >
       {isStandaloneHomeMethod(activeDivId) ? (
@@ -94,7 +82,7 @@ export function DivinationInputView({
 
       <React.Suspense fallback={<WorkspaceSkeleton variant="form" />}>
         {activeDivId === 'shiyue-oracle' ? (
-          <LazyShiyueOraclePanel />
+          <LazyShiyueOraclePanel restorePayload={shiyueRestorePayload} />
         ) : (
           <LazyDivinationFormPanel
             key={activeDivMethod}

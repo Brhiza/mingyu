@@ -71,7 +71,7 @@ const CANONICAL_JINKOUJUE_MOVEMENTS: Record<string, JinkoujueMovementEntry> = {
     book: '《六壬神课金口诀》',
     chapter: '卷之上',
     verse: '方生干为父母动：为印绶，凡占，小干尊，大吉。',
-    modernAdvice: '原文称父母动为印绶，并断小干尊、大吉。',
+    modernAdvice: '原文称父母动为印绶，传统旧评归作「大吉」象意；实断仍须合看四位旺衰与现实条件，不可视作必然结果。',
   },
   子孙动: {
     key: '子孙动',
@@ -80,7 +80,7 @@ const CANONICAL_JINKOUJUE_MOVEMENTS: Record<string, JinkoujueMovementEntry> = {
     book: '《六壬神课金口诀》',
     chapter: '卷之上',
     verse: '干生方为子孙动：凡占，主干子孙之事，小吉。',
-    modernAdvice: '原文主子孙之事，断小吉。',
+    modernAdvice: '原文主子孙之事，传统旧评归作「小吉」象意；实断须结合四位旺衰与所问具体事项权衡。',
   },
   兄弟动: {
     key: '兄弟动',
@@ -89,18 +89,30 @@ const CANONICAL_JINKOUJUE_MOVEMENTS: Record<string, JinkoujueMovementEntry> = {
     book: '《六壬神课金口诀》',
     chapter: '卷之上',
     verse: '干方同为兄弟动：凡占，事在比肩朋友，小凶。',
-    modernAdvice: '原文主比肩朋友之事，断小凶。',
+    modernAdvice: '原文主比肩朋友之事，传统旧评归作「小凶」象意；实断须结合四位生克与合作边界判断，不可单凭旧评断言吉凶。',
   },
 };
 
+const JINKOUJUE_SOURCE_URL = 'https://ctext.org/wiki.pl?if=gb&res=227193';
+const JINKOUJUE_EDITION =
+  `《六壬神课金口诀古本·卷之上》（中国哲学书电子化计划公开本 ${JINKOUJUE_SOURCE_URL}）`;
+
 function toExcerpt(entry: JinkoujueMovementEntry): ClassicExcerpt {
   return {
-    book: entry.book,
+    book: entry.book.replace(/[《》]/gu, ''),
     chapter: entry.chapter,
     title: entry.name,
     quote: entry.verse,
     explanation: entry.modernAdvice,
-    condition: entry.category,
+    condition: `课盘实发${entry.category}·${entry.key}`,
+    counterCondition: '发用空亡事多虚假，五动空亡事多不成；须合看课内四位生克旺衰、月建日辰及旬空月破，不可单凭一动吉凶诗断定局。',
+    textType: 'verbatim',
+    edition: JINKOUJUE_EDITION,
+    provenance: {
+      status: 'verified',
+      sourceUrl: JINKOUJUE_SOURCE_URL,
+      edition: JINKOUJUE_EDITION,
+    },
   };
 }
 

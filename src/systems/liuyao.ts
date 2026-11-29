@@ -12,7 +12,13 @@ import type { liuyaoInput } from '../schema';
 import type { RuntimeContext } from '../runtime-context';
 import { sameJsonValue } from '../json-value';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt-selection';
-import { ensureYilinLoaded, formatClassicExcerpts, selectLiuyaoClassics } from './classics';
+import {
+  ensureYilinLoaded,
+  formatClassicExcerpts,
+  formatReferenceClassics,
+  selectLiuyaoClassics,
+  type ReferenceClassicEntry,
+} from './classics';
 import reference from './liuyao-reference.json';
 import { parseQuestionContext } from './question-context';
 import { buildMethodSituationDigest } from './situation-digest';
@@ -167,6 +173,7 @@ export function buildLiuyaoPatternRelations(data: LiuyaoData, evidence: Evidence
   }
   if (data.sanheWithDay) structureTags.push(`日合${data.sanheWithDay.group}`);
   if (data.sanheWithMonth) structureTags.push(`月合${data.sanheWithMonth.group}`);
+  if (data.sanheInHexagram) structureTags.push(`卦内${data.sanheInHexagram.group}`);
 
   const shiYao = data.yaosDetail.find((y) => y.isWorld);
   const yingYao = data.yaosDetail.find((y) => y.isResponse);
@@ -433,8 +440,41 @@ export async function buildPrompt(data: LiuyaoData, evidence: Evidence, question
   const schools = formatSchoolGuidance(options?.schools, reference.schools, {
     multiNote: '多口径合参：分别依据各口径判断，再比较共同点、分歧与对应卦爻依据。',
   });
+  const changingCount = data.changingYaos.filter((line) => line.isChanging).length;
+  const hasVoidYao = data.yaosDetail.some((y) => y.isVoid);
+  const hasMonthBreakYao = data.yaosDetail.some((y) => y.isMonthBreak);
+  const hasClashOrPunishment = evidence.lineFacts.some((l) =>
+    l.constraints.some((c) => /日冲|月冲|三刑|自刑|相刑/u.test(c)),
+  );
   const classics = options?.includeClassics
-    ? reference.classics.map((item) => `《${item.book}》·${item.chapter}：${item.summary}\n适用条件：${item.application}`).join('\n')
+    ? formatReferenceClassics(
+        reference.classics as readonly ReferenceClassicEntry[],
+        (entry) => {
+          if (entry.id === 'liuyao-select-use-deity') {
+            const matched = Boolean(
+              data.palace?.name && data.yaosDetail.length === 6 && evidence.candidates.length > 0,
+            );
+            return {
+              matched,
+              matchedCondition: `纳甲装卦完整（${data.palace.name}宫${data.originalName}），已列出 ${evidence.candidates.length} 项用神候选与世应定位`,
+            };
+          }
+          if (entry.id === 'liuyao-strength-and-change') {
+            const triggers = [
+              changingCount > 0 ? `${changingCount} 爻发动` : '',
+              hasVoidYao ? '旬空' : '',
+              hasMonthBreakYao ? '月破' : '',
+              hasClashOrPunishment ? '冲刑' : '',
+            ].filter(Boolean);
+            return {
+              matched: triggers.length > 0,
+              matchedCondition: `本卦实测存在${triggers.join('、')}条件`,
+            };
+          }
+          return false;
+        },
+        '经典依据',
+      )
     : '';
   let zhouyi = '';
   if (options?.includeClassics) {
@@ -450,10 +490,17 @@ export async function buildPrompt(data: LiuyaoData, evidence: Evidence, question
     .flatMap((y) => [y.changeDirection, ...(y.changeRelations ?? [])])
     .filter((x): x is NonNullable<typeof x> => Boolean(x));
   const structSummary = evidence.structureFacts.map((s) => s.promptText).join(' ');
+  const focusCandidate = evidence.selectedCandidate ?? evidence.candidates[0];
+  const focusConstraints = focusCandidate?.constraints ?? [];
+  const voidStatusHint = focusConstraints.find((c) => c.includes('本爻空亡'))
+    ?? evidence.lineFacts.flatMap((l) => l.constraints).find((c) => c.includes('本爻空亡'));
+  const monthBreakConstraint = focusConstraints.find((c) => c.includes('月破'))
+    ?? evidence.lineFacts.flatMap((l) => l.constraints).find((c) => c.includes('月破'));
+  const tabooCounter = evidence.counterEvidenceFacts.find((c) => c.key === 'liuyao:counter:taboo-active');
   const classicExcerpts = options?.includeClassics
     ? formatClassicExcerpts(
         selectLiuyaoClassics({
-          movingCount: data.changingYaos.filter((line) => line.isChanging).length,
+          movingCount: changingCount,
           hasFuShen: evidence.hiddenSpiritFacts.length > 0,
           category: parsed.liuyaoCategory ?? (template === 'general' ? undefined : template),
           changeTypes: actualChangeTypes,
@@ -462,8 +509,16 @@ export async function buildPrompt(data: LiuyaoData, evidence: Evidence, question
           fanFuYin: structSummary,
           originalHexagram: data.originalName,
           changedHexagram: data.changedName ?? data.originalName,
+          hasVoid: Boolean(voidStatusHint) || hasVoidYao,
+          voidStatus: voidStatusHint,
+          hasMonthBreak: Boolean(monthBreakConstraint) || hasMonthBreakYao,
+          monthBreakRescued: Boolean(monthBreakConstraint?.includes('有救')),
+          hasTabooClash: Boolean(tabooCounter),
+          tabooMitigation: tabooCounter?.detail,
+          schools: options.schools?.map((s) => reference.schools[s]?.label ?? s),
         }),
         '典籍片段',
+        { showEmptyNote: true },
       )
     : '';
   const digestLines = buildMethodSituationDigest('liuyao', { ...data, evidenceAnalysis: evidence }, question);
@@ -489,7 +544,7 @@ export async function buildPrompt(data: LiuyaoData, evidence: Evidence, question
     selection ? `【解读选择】\n${selection.section}` : '',
     schools,
     schoolAlgorithmsText,
-    classics ? `【经典依据】\n${classics}` : '',
+    classics,
     zhouyi ? `【周易经文】\n${zhouyi}` : '',
     classicExcerpts,
     `【任务】\n围绕问题先定世应和用神候选，逐项核对月日、动变、空破、伏神及支持和反证；区分传统取义、现实事实和成立条件。${selection ? `\n${selection.task}` : ''}\n应期只按已列触发条件讨论，不将爻位或空亡机械换算成确定日期。`,

@@ -1416,7 +1416,7 @@ label.workspace-ui-field > span:first-child {
   white-space: nowrap;
   flex-shrink: 0;
   cursor: pointer;
-  transition: all 150ms ease;
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
 }
 
 .workspace-prompt-focus-pill:hover {

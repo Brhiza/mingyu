@@ -91,7 +91,24 @@ test('nominalAge = 125 时小限按 12 岁循环、大限按 120 岁循环，且
   await assert.rejects(() => reprompt({ method: 'ziwei', result: tampered, question: '追问篡改' }), /不一致/);
 });
 
-test('nominalAge < 1 时明确拒绝', async () => {
+test('nominalAge < 1 时明确拒绝（跨除夕同处晚子 forward 时同步进岁为 1 岁）', async () => {
+  // 1990-01-26 为除夕，23:30 与 23:45 在 dayDivide='forward' 下同步进入正月初一，应同为虚岁 1 岁而非误算 0 岁
+  const sameEveNextYear = await calculate('ziwei', {
+    question: '除夕晚子同岁验证',
+    birth: {
+      year: 1990,
+      month: 1,
+      day: 26,
+      clock: { kind: 'exact', hour: 23, minute: 30, second: 0 },
+      timezone: 8,
+    },
+    gender: 'female',
+    rules: { dayDivide: 'forward' },
+    referenceTime: '1990-01-26T23:45:00+08:00',
+  });
+  assert.equal(sameEveNextYear.data.reference?.layers.age.nominalAge, 1);
+
+  // 1990 农历正月初一出生、按公历生辰换岁（birthday）在 1991-01-20（仍属 1990 农历年且早于 1 月 26 日）虚岁减 1 跌破 1 岁，必须拒绝
   await assert.rejects(
     () =>
       calculate('ziwei', {
@@ -104,8 +121,8 @@ test('nominalAge < 1 时明确拒绝', async () => {
           timezone: 8,
         },
         gender: 'female',
-        rules: { dayDivide: 'forward' },
-        referenceTime: '1990-01-26T23:45:00+08:00',
+        rules: { dayDivide: 'forward', ageDivide: 'birthday' },
+        referenceTime: '1991-01-20T12:00:00+08:00',
       }),
     /1 岁及以上/,
   );

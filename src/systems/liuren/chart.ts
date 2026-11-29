@@ -65,11 +65,16 @@ export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, 
   const transmissionPattern = getTransmissionPattern(chu, zhong, mo, initialResult.rule);
   const transmissionBranches = [chu, zhong, mo];
   const transmissionStages: LiurenTransmission['stage'][] = ['初传', '中传', '末传'];
+  const stemToNativeBranch: Record<string, string> = {
+    甲: '寅', 乙: '卯', 丙: '巳', 丁: '午', 戊: '辰', 己: '未', 庚: '申', 辛: '酉', 壬: '亥', 癸: '子',
+  };
   const threeTransmissions = transmissionBranches.map((branch, index) => {
     const plateItem = getPlateItemByBranch(heavenlyPlate, branch);
-    const previousBranch = index === 0 ? fourLessons[0].lower : transmissionBranches[index - 1];
-    const relation = describeRelation(branch, previousBranch);
+    const dayStemBranch = stemToNativeBranch[dayStem] ?? dayStemResidence;
+    const referenceBranch = index === 0 ? dayStemBranch : transmissionBranches[index - 1];
+    const relation = describeRelation(branch, referenceBranch);
     const wuxing = getBranchWuxing(branch);
+    const dayStemRelation = describeRelation(branch, dayStemBranch);
 
     return {
       stage: transmissionStages[index],
@@ -81,6 +86,8 @@ export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, 
       seasonState: getSeasonState(wuxing, ganzhi.month.charAt(1)),
       isVoid: xunKong.includes(branch),
       dayRelation: describeRelation(branch, dayBranch),
+      dayStemRelation,
+      ...(index === 0 ? { residenceRelation: describeRelation(branch, dayStemResidence) } : {}),
     };
   }) satisfies LiurenTransmission[];
   const classicalRules = resolveLiurenClassicalRules(initialResult.rule);
@@ -110,6 +117,7 @@ export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, 
     noblemanGroundBranch,
     fourLessons,
     dayStem,
+    dayStemResidence,
     dayBranch,
   });
   const guaTi = guaTiFacts.map((fact) => fact.name);

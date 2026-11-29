@@ -61,6 +61,7 @@ export function buildPatternPaths(pillars: Pillars, pattern: string, source: str
   if (name.includes('正印') || name.includes('偏印')) return hasVisible(wealth) ? [path('比劫护印', '比劫制财存印', companion, wealth)] : [];
   if (name.includes('食神')) return [
     ...(hasVisible(['偏印']) ? [path('财制偏印', '财星制枭护食', wealth, ['偏印'])] : []),
+    ...(hasVisible(['七杀']) ? [path('食神制杀', '食神制七杀', ['食神'], ['七杀'])] : []),
     ...(hasVisible(wealth) ? [path('食神生财', '食神泄秀生财', ['食神'], wealth)] : []),
   ];
   if (name.includes('七杀')) {
@@ -68,11 +69,12 @@ export function buildPatternPaths(pillars: Pillars, pattern: string, source: str
     return [path('食神制杀', '食神制七杀', ['食神'], ['七杀']), a, b, chain('印化杀', '七杀→印→身', a, b)];
   }
   if (name.includes('伤官')) return [
-    ...(hasVisible(['正官']) ? [path('印配伤官', '印星配伤官制伤', seal, ['伤官'])] : []),
+    ...(hasVisible(seal) ? [path('印配伤官', '印星配伤官制伤', seal, ['伤官'])] : []),
+    ...(hasVisible(['七杀']) ? [path('伤官驾杀', '伤官驾七杀', ['伤官'], ['七杀'])] : []),
     ...(hasVisible(wealth) ? [path('伤官生财', '伤官泄秀生财', ['伤官'], wealth)] : []),
   ];
-  if (['建禄', '月刃', '劫财', '比肩'].some((key) => name.includes(key))) return [
-    path('官杀制比劫', '官杀制身', officer, ['日主']), path('食伤泄秀', '日主生食伤泄秀', ['日主'], output), path('财星承禄劫', '日主克财承载', ['日主'], wealth),
+  if (['建禄', '月刃', '阳刃', '羊刃', '劫财', '比肩'].some((key) => name.includes(key))) return [
+    path('官杀制比劫', '官杀制身与比劫', officer, ['日主', ...companion]), path('食伤泄秀', '日主生食伤泄秀', ['日主'], output), path('财星承禄劫', '日主克财承载', ['日主'], wealth),
   ];
   return [];
 }

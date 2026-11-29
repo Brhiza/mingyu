@@ -220,10 +220,15 @@ export function promptForTarot(value: unknown, question: string, options: Input[
   }
   const cards = data.cards.map((card) => `${card.position}：${card.name}（${card.reversed ? '逆位' : '正位'}）；关键词：${card.keywords.join('、')}；元素：${card.element}；牌阶：${card.archetype}`).join('\n');
   const evidence = analyze(data.cards);
+  const isMajorOnly = data.draw?.deckSize === 22;
   const majorCount = data.cards.filter((c) => c.id <= 22).length;
-  const courtCount = data.cards.filter((c) => /侍从|骑士|王后|国王/u.test(c.name)).length;
+  const courtCount = data.cards.filter((c) => c.id > 22 && /侍从|骑士|王后|国王/u.test(c.name)).length;
   const reversedCount = data.cards.filter((c) => c.reversed).length;
-  const structureSummary = `大阿卡纳 ${majorCount}/${data.cards.length} 张（${majorCount > data.cards.length / 2 ? '宏观阶段转折与核心课题占主导' : majorCount === 0 ? '全为小阿卡纳，聚焦日常具体事务与执行' : '宏观课题与具体执行交织'}）；宫廷牌 ${courtCount} 张；逆位 ${reversedCount}/${data.cards.length} 张。`;
+  const structureSummary = isMajorOnly
+    ? `本次限定使用 22 张大阿卡纳牌组（共 ${data.cards.length} 张，无小阿卡纳占比统计意义）；逆位 ${reversedCount}/${data.cards.length} 张。`
+    : data.cards.length === 1
+      ? `单牌聚焦（样本量 1 张，不作高低占比统计）；牌阶：${data.cards[0].archetype}；${reversedCount ? '逆位' : '正位'}。`
+      : `大阿卡纳 ${majorCount}/${data.cards.length} 张（${majorCount > data.cards.length / 2 ? '宏观阶段转折与核心课题占主导' : majorCount === 0 ? '全为小阿卡纳，聚焦日常具体事务与执行' : '宏观课题与具体执行交织'}）；宫廷牌 ${courtCount} 张；逆位 ${reversedCount}/${data.cards.length} 张。`;
   const interactions = evidence.adjacent.map((item) => `${item.first}（${item.elements[0]}）与${item.second}（${item.elements[1]}）：${item.relation}`).join('\n');
   const themes = evidence.recurringThemes.map((item) => `${item.element} ${item.count} 张`).join('；');
   const reversalNotes = evidence.reversalConstraints.join('\n');
@@ -242,14 +247,14 @@ export function promptForTarot(value: unknown, question: string, options: Input[
     '【传统依据】\n按牌阵位置、正逆位、牌组层次、元素与牌序解读；逆位需结合问题和相邻牌面。',
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     `【提示词参考时间】\n${now}`,
-    `【占卜资料】\n占法：塔罗；牌阵：${data.spreadName}；共 ${data.cards.length} 张${reversalModeLabel}。\n牌阵结构统计：${structureSummary}\n${cards}`,
+    `【占卜资料】\n占法：塔罗；牌阵：${data.spreadName}；共 ${data.cards.length} 张${isMajorOnly ? '（仅 22 张大阿卡纳）' : ''}${reversalModeLabel}。\n牌阵结构统计：${structureSummary}\n${cards}`,
     `【牌阵结构与牌间呼应关系】\n${analyzeTarotRelations(data.cards).text}`,
     interactions || reversalNotes ? `【相邻牌元素与逆位结构】\n${[interactions, themes ? `重复牌面主题：${themes}` : '', reversalNotes].filter(Boolean).join('\n')}` : '',
     selection ? `【解读选择】\n${selection.section}` : '',
     formatSchoolAlgorithmSection(evaluateTarotSchoolAlgorithms(data, options?.schools)),
     schools,
     options?.includeClassics ? '【传统资料】\n以 Rider-Waite-Smith 体系的牌面、牌位和正逆位资料为依据。' : '',
-    `【任务】\n围绕问题逐牌核对牌位、牌名、正逆位、关键词和元素，结合可观察的现实条件。\n解读主线：${framework.mainLine}\n牌位联动：${framework.connections}\n结论重点：${framework.conclusion}${selection ? `\n${selection.task}` : ''}\n分别说明支持、张力、可能分支与现实前提边界；不要将象征直接当作确定事件。`,
+    `【任务】\n围绕问题逐牌核对牌位、牌名、正逆位、关键词和元素，结合可观察的现实条件。严禁编造未列出的 RWS 图案细节、占星/卡巴拉对应或强套传统固定格局。\n解读主线：${framework.mainLine}\n牌位联动：${framework.connections}\n结论重点：${framework.conclusion}${selection ? `\n${selection.task}` : ''}\n分别说明支持、张力、可能分支与现实前提边界；不要将象征直接当作确定事件。`,
     `【问题】\n${question}`,
   ].filter(Boolean);
   const user = sections.join('\n\n');

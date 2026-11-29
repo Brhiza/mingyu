@@ -120,11 +120,16 @@
   --radius-compact: 6px;
   --radius-pill: 999px;
 
+  /* 正文三阶文字尺度（标题 · 正文 · 辅助）与等宽数字 */
+  --text-heading: 1.125rem;
+  --text-body: 0.9375rem;
+  --text-sm: 0.8125rem;
+
   /* 全局动效节奏（简单克制） */
   --motion-fast: 140ms;
   --motion-base: 200ms;
   --motion-slow: 260ms;
-  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
 
   color: var(--text-primary);

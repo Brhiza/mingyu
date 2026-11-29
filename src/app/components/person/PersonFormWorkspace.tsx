@@ -1,6 +1,8 @@
 import * as React from 'react';
+import { ArrowLeftRight } from 'lucide-react';
 import type { Method } from '../../../schema';
 import { createBirthPlaceModal } from '../../../v2-ui/birth-place-modal';
+import { isCompatibilityChartMethod } from '../../../v2-ui/chart-tabs';
 import {
   createDefaultPersonalCase,
   upsertCompatibilityRecord,
@@ -12,25 +14,6 @@ import type {
   PersonFormWorkspaceHandle,
   PersonRole,
 } from './person-form-helpers';
-
-const FORCE_PRECISE_METHODS = new Set<string>([
-  'astrolabe',
-  'astrolabe-range',
-  'astrolabe-synastry',
-  'qizheng',
-  'qizheng-range',
-]);
-
-const ALLOW_UNKNOWN_TIME_METHODS = new Set<string>([
-  'bazi',
-  'bazi-synastry',
-  'ziwei',
-  'ziwei-synastry',
-  'bazi-ziwei',
-  'minglu',
-  'chinese-name',
-  'chinese-naming',
-]);
 
 export interface PersonFormWorkspaceProps {
   mode?: 'single' | 'compatibility';
@@ -65,13 +48,11 @@ const PersonFormWorkspace = React.forwardRef<PersonFormWorkspaceHandle, PersonFo
     ref,
   ) {
     const isCompatibility =
-      mode === 'compatibility' ||
-      method === 'bazi-synastry' ||
-      method === 'ziwei-synastry' ||
-      method === 'astrolabe-synastry';
-    const forcePrecise = FORCE_PRECISE_METHODS.has(method);
-    const allowUnknownTime = ALLOW_UNKNOWN_TIME_METHODS.has(method);
-    const allowRangeScan = !isCompatibility && (method === 'astrolabe' || method === 'qizheng');
+      mode === 'compatibility' || isCompatibilityChartMethod(String(method));
+    // 统一采用同一套宽容出生资料输入：不按单个术数强制锁定字段，缺省时由计算层兼容并在结果页提示补齐
+    const forcePrecise = false;
+    const allowUnknownTime = true;
+    const allowRangeScan = !isCompatibility;
 
     const [activeMobileRole, setActiveMobileRole] = React.useState<PersonRole>('self');
     const selfCardRef = React.useRef<PersonFormCardHandle | null>(null);
@@ -161,6 +142,18 @@ const PersonFormWorkspace = React.forwardRef<PersonFormWorkspaceHandle, PersonFo
       });
     };
 
+    const handleSwapPersons = () => {
+      if (!isCompatibility || !selfCardRef.current || !partnerCardRef.current) return;
+      const p1 = selfCardRef.current.getPerson();
+      const p2 = partnerCardRef.current.getPerson();
+      selfCardRef.current.setPerson(p2);
+      partnerCardRef.current.setPerson(p1);
+      onChange?.({
+        self: p2,
+        partner: p1,
+      });
+    };
+
     return (
       <div
         className={`workspace-ui-form-layout person-form-workspace${
@@ -168,32 +161,42 @@ const PersonFormWorkspace = React.forwardRef<PersonFormWorkspaceHandle, PersonFo
         }`}
       >
         {isCompatibility ? (
-          <div
-            className="compatibility-mobile-switcher"
-            role="tablist"
-            aria-label="合盘人员资料切换"
-          >
+          <div className="col-span-full flex flex-wrap items-center justify-between gap-2">
+            <div
+              className="compatibility-mobile-switcher"
+              role="tablist"
+              aria-label="合盘人员资料切换"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeMobileRole === 'self'}
+                className={`compatibility-mobile-switcher-btn${
+                  activeMobileRole === 'self' ? ' is-active' : ''
+                }`}
+                onClick={() => setActiveMobileRole('self')}
+              >
+                命主一
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeMobileRole === 'partner'}
+                className={`compatibility-mobile-switcher-btn${
+                  activeMobileRole === 'partner' ? ' is-active' : ''
+                }`}
+                onClick={() => setActiveMobileRole('partner')}
+              >
+                命主二
+              </button>
+            </div>
             <button
               type="button"
-              role="tab"
-              aria-selected={activeMobileRole === 'self'}
-              className={`compatibility-mobile-switcher-btn${
-                activeMobileRole === 'self' ? ' is-active' : ''
-              }`}
-              onClick={() => setActiveMobileRole('self')}
+              onClick={handleSwapPersons}
+              className="workspace-ui-button is-secondary is-small inline-flex items-center gap-1.5"
             >
-              命主一
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeMobileRole === 'partner'}
-              className={`compatibility-mobile-switcher-btn${
-                activeMobileRole === 'partner' ? ' is-active' : ''
-              }`}
-              onClick={() => setActiveMobileRole('partner')}
-            >
-              命主二
+              <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>互换甲乙</span>
             </button>
           </div>
         ) : null}

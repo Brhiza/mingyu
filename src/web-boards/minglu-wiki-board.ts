@@ -1215,9 +1215,6 @@ export function renderMingluWikiBoard(container: HTMLElement, value: unknown): b
       }
       top.append(left, el('span', { className: 'board-chip', text: category }));
       gCard.append(top, el('p', { className: 'minglu-glossary-desc', text: shortDesc }));
-      if (classicSource) {
-        gCard.append(el('div', { className: 'minglu-glossary-source', text: classicSource }));
-      }
       glGrid.append(gCard);
     }
     secGlossary.append(glGrid);

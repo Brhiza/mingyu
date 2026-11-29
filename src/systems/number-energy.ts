@@ -148,26 +148,30 @@ export function analyzeMagneticChainRelations(data: Data): MagneticChainRelation
     const cur = pairs[i];
     const next = pairs[i + 1];
     const afterNext = pairs[i + 2];
+    const hasZeroWeakening =
+      next.modifiers.some((m) => m.digit === 0) ||
+      Boolean(afterNext?.modifiers.some((m) => m.digit === 0));
+    const zeroNote = hasZeroWeakening ? '（承接位含 0 隐藏，实效偏向隐性或偏弱）' : '';
     if (cur.name === '绝命' && next.name === '天医') {
-      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '绝命→天医', spans: `${cur.span}→${next.span}`, effect: '天医承接绝命，化决断投入为成果资源' });
+      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '绝命→天医', spans: `${cur.span}→${next.span}`, effect: `天医承接绝命，化决断投入为成果资源${zeroNote}` });
     } else if (cur.name === '绝命' && next.name === '生气') {
-      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '绝命→生气', spans: `${cur.span}→${next.span}`, effect: '生气缓和绝命起伏，转入外部协作机会' });
+      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '绝命→生气', spans: `${cur.span}→${next.span}`, effect: `生气缓和绝命起伏，转入外部协作机会${zeroNote}` });
     } else if (cur.name === '五鬼' && next.name === '生气' && (afterNext?.name === '天医' || afterNext?.name === '延年')) {
-      remedyLinks.push({ startIndex: i + 1, endIndex: i + 3, pattern: `五鬼→生气→${afterNext.name}`, spans: `${cur.span}→${next.span}→${afterNext.span}`, effect: `生气通关五鬼变动并落位${afterNext.name}` });
+      remedyLinks.push({ startIndex: i + 1, endIndex: i + 3, pattern: `五鬼→生气→${afterNext.name}`, spans: `${cur.span}→${next.span}→${afterNext.span}`, effect: `生气通关五鬼变动并落位${afterNext.name}${zeroNote}` });
     } else if (cur.name === '五鬼' && next.name === '生气') {
-      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '五鬼→生气', spans: `${cur.span}→${next.span}`, effect: '生气疏导五鬼变动，转为灵活机会' });
+      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '五鬼→生气', spans: `${cur.span}→${next.span}`, effect: `生气疏导五鬼变动，转为灵活机会${zeroNote}` });
     } else if (cur.name === '五鬼' && next.name === '天医') {
-      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '五鬼→天医', spans: `${cur.span}→${next.span}`, effect: '天医承接五鬼思维变化，转为实际成果' });
+      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '五鬼→天医', spans: `${cur.span}→${next.span}`, effect: `天医承接五鬼思维变化，转为实际成果${zeroNote}` });
     } else if (cur.name === '五鬼' && next.name === '延年') {
-      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '五鬼→延年', spans: `${cur.span}→${next.span}`, effect: '延年定力约束五鬼起伏，强化执行落地' });
+      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '五鬼→延年', spans: `${cur.span}→${next.span}`, effect: `延年定力约束五鬼起伏，强化执行落地${zeroNote}` });
     } else if (cur.name === '六煞' && next.name === '延年') {
-      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '六煞→延年', spans: `${cur.span}→${next.span}`, effect: '延年责任定力收束六煞人际情绪' });
+      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '六煞→延年', spans: `${cur.span}→${next.span}`, effect: `延年责任定力收束六煞人际情绪${zeroNote}` });
     } else if (cur.name === '六煞' && next.name === '生气') {
-      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '六煞→生气', spans: `${cur.span}→${next.span}`, effect: '生气开放气场缓和六煞情绪牵绊' });
+      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '六煞→生气', spans: `${cur.span}→${next.span}`, effect: `生气开放气场缓和六煞情绪牵绊${zeroNote}` });
     } else if (cur.name === '祸害' && next.name === '生气') {
-      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '祸害→生气', spans: `${cur.span}→${next.span}`, effect: '生气缓和祸害口舌压力，转为协商沟通' });
+      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '祸害→生气', spans: `${cur.span}→${next.span}`, effect: `生气缓和祸害口舌压力，转为协商沟通${zeroNote}` });
     } else if (cur.name === '祸害' && next.name === '延年') {
-      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '祸害→延年', spans: `${cur.span}→${next.span}`, effect: '延年专业执行收束祸害表达消耗' });
+      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '祸害→延年', spans: `${cur.span}→${next.span}`, effect: `延年专业执行收束祸害表达消耗${zeroNote}` });
     }
   }
 
@@ -179,12 +183,13 @@ export function analyzeMagneticChainRelations(data: Data): MagneticChainRelation
       continue;
     }
     const start = idx;
-    while (idx < pairs.length && pairs[idx].nature === '考验') idx++;
+    while (idx < pairs.length && (pairs[idx].nature === '考验' || (idx > start && pairs[idx].name === '伏位'))) idx++;
     const end = idx - 1;
     const length = end - start + 1;
     if (length >= 2) {
       const nextAfter = pairs[end + 1];
       if (!nextAfter || nextAfter.nature !== '助益') {
+        const endsWithFuwei = pairs[end]?.name === '伏位';
         unrescuedRiskSegments.push({
           startIndex: start + 1,
           endIndex: end + 1,
@@ -193,7 +198,9 @@ export function analyzeMagneticChainRelations(data: Data): MagneticChainRelation
           spans: pairs.slice(start, end + 1).map((item) => item.span),
           tailReason: nextAfter
             ? `后接${nextAfter.name}（${nextAfter.nature}），无助益星直接衔接`
-            : '落于序列末尾，无助益星衔接',
+            : endsWithFuwei
+              ? '尾随伏位（守成延续）并落于序列末尾，无助益星衔接'
+              : '落于序列末尾，无助益星衔接',
         });
       }
     }
@@ -272,7 +279,7 @@ function render(data: Data, question: string, options: Input['prompt']) {
     `【0与5】\n${data.modifiers.map((item) => `序列第${item.position + 1}位：${item.digit}，${item.meaning}`).join('\n') || '无'}`,
     `【数理取数】\n${data.formula}\n主数${data.primaryIndex}：${data.primaryNumerology.poem}（${data.primaryNumerology.level}），${data.primaryNumerology.keywords}；数值和取数${data.sumIndex}：${data.sumNumerology.poem}（${data.sumNumerology.level}），${data.sumNumerology.keywords}。`,
     `【传统依据】\n${data.tradition.title}；${data.tradition.sourceUrl}\n${data.tradition.scope}\n${data.tradition.numberMapping}\n${data.tradition.conversion}`,
-    options?.subtopicId ? '【解读选择】\n号码能量；自定义范围。' : '', `【任务与限制】\n${task}${data.limitation} 结合实际序列、顺序与夹数解释，不将统计次数当成作用强弱。`, `【问题】\n${question}`].filter(Boolean).join('\n\n');
+    options?.subtopicId ? '【解读选择】\n号码能量；自定义范围。' : '', `【任务与限制】\n${task}${data.limitation} 结合实际序列、顺序与夹数解释，不将统计次数当成作用强弱；严禁将“绝命、五鬼、六煞、祸害”及数理“凶/大凶”字面恐吓化或宿命化，禁止推断必然灾祸、伤病或强迫换号。`, `【问题】\n${question}`].filter(Boolean).join('\n\n');
   return { text };
 }
 export function numberEnergy(input: Input) {

@@ -1,6 +1,6 @@
 import catalog from './prompt-catalog.json';
 
-type Method = 'tarot' | 'lenormand' | 'xiaoliuren' | 'liuyao' | 'liuren' | 'jinkoujue' | 'taiyi' | 'wuyun-liuqi' | 'huangji-jingshi' | 'ssgw' | 'zhuge' | 'meihua' | 'qimen';
+type Method = 'tarot' | 'lenormand' | 'xiaoliuren' | 'liuyao' | 'liuren' | 'jinkoujue' | 'taiyi' | 'wuyun-liuqi' | 'huangji-jingshi' | 'ssgw' | 'sanshan-shengbei' | 'zhuge' | 'meihua' | 'qimen';
 type Options = { topicId?: string; subtopicId?: string; scope?: string };
 const topics: Record<string, string> = { general: '通用', relationship: '感情', career: '事业', wealth: '财运', health: '身心', family: '家庭', academic: '学业', timing: '时机' };
 const scopes: Record<string, string> = { event: '当前事项', hourly: '流时/时计', daily: '流日/日计', monthly: '流月/月计', yearly: '流年/年计', cycle: '周期', custom: '自定义范围' };
@@ -15,6 +15,7 @@ const methods: Record<Method, { label: string; facts: string }> = {
   'wuyun-liuqi': { label: '五运六气', facts: '年度岁运、五步主客运、司天在泉及六步主客气' },
   'huangji-jingshi': { label: '皇极经世', facts: '元会运世位置、周期进度与实际提供的值年卦资料' },
   ssgw: { label: '三山国王灵签', facts: '签诗原文、典故及所问事项相关的解签资料' },
+  'sanshan-shengbei': { label: '三山圣筶', facts: '四筶本局与活眼复掷之局、三山鼎势、营盘策略及界石候气' },
   zhuge: { label: '诸葛神数', facts: '三字/数字取数或五枚铜钱卦象、签诗卦辞和辅助解说' },
   meihua: { label: '梅花易数', facts: '主互变卦、动爻、体用生克和月令旺衰' },
   qimen: { label: '奇门遁甲', facts: '主体与事项用神、九宫门星神、天地盘干及宫间关系' },

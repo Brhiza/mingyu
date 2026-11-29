@@ -66,6 +66,7 @@ export function collectAdjudicatedRoots(pillars: Pillars, element: string) {
 const storage: Record<string, string> = { 辰: '癸', 戌: '丁', 丑: '辛', 未: '乙' };
 const residual: Record<string, string> = { 辰: '乙', 戌: '辛', 丑: '癸', 未: '丁' };
 const strongStages = new Set(['长生', '临官', '帝旺']);
+const SOLID_ROOT_KINDS = new Set(['本气', '正库', '生禄']);
 /** 保留藏干层次和传统根类；二者不是同一个概念。 */
 export function collectTraditionalRoots(pillars: Pillars, element: string) {
   return collectAdjudicatedRoots(pillars, element).map((root) => {
@@ -78,19 +79,29 @@ export function collectTraditionalRoots(pillars: Pillars, element: string) {
 /** 明确列出月令、冲根、成势及扶抑条件；这是一个条件模型，不裁定特殊格或用神。 */
 export function buildDayMasterStrength(pillars: Pillars, commanderStem: string) {
   const day = pillars.day.stemElement, month = pillars.month.branchElement;
-  const rootsByElement = Object.fromEntries(elements.map((element) => [element, collectAdjudicatedRoots(pillars, element)]));
+  const rootsByElement = Object.fromEntries(elements.map((element) => [element, collectTraditionalRoots(pillars, element)]));
   const roots = rootsByElement[day];
-  const support: Array<{ position: PillarName; value: string; element: string; effect: Effect; source: Source; stable: boolean; actionable: boolean }> = [];
+  const support: Array<{ position: PillarName; value: string; element: string; effect: Effect; source: Source; stable: boolean; actionable: boolean; solidRoot?: boolean }> = [];
   const constraint: typeof support = [];
   for (const position of positions) {
     const pillar = pillars[position], branchStable = clashesFor(pillars, position).length === 0;
-    const add = (value: string, element: string, source: Source, stable: boolean, actionable: boolean) => {
+    const add = (value: string, element: string, source: Source, stable: boolean, actionable: boolean, solidRoot?: boolean) => {
       const effect = effectOf(element, day);
-      (supporting(effect) ? support : constraint).push({ position, value, element, effect, source, stable, actionable });
+      (supporting(effect) ? support : constraint).push({
+        position,
+        value,
+        element,
+        effect,
+        source,
+        stable,
+        actionable,
+        ...(solidRoot !== undefined ? { solidRoot } : {}),
+      });
     };
     if (position !== 'day') {
       const relatedRoots = rootsByElement[pillar.stemElement];
-      add(pillar.gan, pillar.stemElement, 'visible-stem', relatedRoots.some((root) => root.stable), relatedRoots.some((root) => root.actionable));
+      const hasSolidRoot = relatedRoots.some((root) => root.actionable && SOLID_ROOT_KINDS.has(root.kind));
+      add(pillar.gan, pillar.stemElement, 'visible-stem', relatedRoots.some((root) => root.stable), relatedRoots.some((root) => root.actionable), hasSolidRoot);
     }
     const branchEffect = effectOf(pillar.branchElement, day);
     if (branchEffect !== '助身') {
@@ -114,24 +125,34 @@ export function buildDayMasterStrength(pillars: Pillars, commanderStem: string) 
   const seasonTendency: Tendency = ['旺', '相'].includes(season) ? '扶身' : ['囚', '死'].includes(season) ? '制身' : '相持';
   const commanderTendency: Tendency = supporting(commanderEffect) ? '扶身' : '制身';
   const monthTendency: Tendency = seasonTendency === '相持' ? commanderTendency : seasonTendency === commanderTendency ? seasonTendency : '相持';
-  const hasRoot = roots.length > 0, strongRoot = roots.some((root) => root.source === 'branch-main-qi' && root.stable);
+  const hasRoot = roots.length > 0, strongRoot = roots.some((root) => root.source === 'branch-main-qi' && root.actionable);
   const rootTendency: Tendency = strongRoot ? '扶身' : hasRoot ? '相持' : '制身';
   const activeRoots = roots.filter((root) => root.actionable), activeSupport = support.filter((item) => item.actionable), activeConstraint = constraint.filter((item) => item.actionable);
   const established = formations.filter((item) => item.established);
   const supportingFormations = established.filter((item) => supporting(item.effect)).length;
   const constrainingFormations = established.length - supportingFormations;
-  const direct = (item: { source: Source }) => item.source !== 'hidden-qi';
-  const directSupport = activeRoots.filter(direct).length + activeSupport.filter(direct).length;
-  const directConstraint = activeConstraint.filter(direct).length;
-  const primary = compare(supportingFormations + directSupport, constrainingFormations + directConstraint);
-  const structureTendency = primary !== '相持' ? primary : compare(activeRoots.length + activeSupport.length - directSupport, activeConstraint.length - directConstraint);
+  const directWeight = (item: { position: PillarName; source: Source; solidRoot?: boolean }) => {
+    if (item.source === 'branch-main-qi') return item.position === 'month' ? 2 : 1;
+    if (item.source === 'visible-stem' && item.solidRoot !== false) return 1;
+    return 0;
+  };
+  const sumDirect = (items: ReadonlyArray<{ position: PillarName; source: Source; solidRoot?: boolean }>) =>
+    items.reduce((sum, item) => sum + directWeight(item), 0);
+  const countDirectItems = (items: ReadonlyArray<{ position: PillarName; source: Source; solidRoot?: boolean }>) =>
+    items.filter((item) => directWeight(item) > 0).length;
+  const directSupport = sumDirect(activeRoots) + sumDirect(activeSupport);
+  const directConstraint = sumDirect(activeConstraint);
+  const primary = compare(supportingFormations * 2 + directSupport, constrainingFormations * 2 + directConstraint);
+  const secondarySupport = activeRoots.length + activeSupport.length - countDirectItems(activeRoots) - countDirectItems(activeSupport);
+  const secondaryConstraint = activeConstraint.length - countDirectItems(activeConstraint);
+  const structureTendency = primary !== '相持' ? primary : compare(secondarySupport, secondaryConstraint);
   const tendencies = [monthTendency, rootTendency, structureTendency];
   const up = tendencies.filter((item) => item === '扶身').length, down = tendencies.filter((item) => item === '制身').length;
   let status = '中和';
   if (monthTendency === '扶身' && strongRoot && structureTendency === '扶身' && directConstraint === 0 && !constraint.some((item) => item.source === 'visible-stem') && !constrainingFormations) status = '极强';
   else if (!hasRoot && monthTendency !== '扶身' && directSupport === 0 && !support.some((item) => item.source === 'visible-stem') && !supportingFormations) status = '极弱';
-  else if (!hasRoot && monthTendency !== '扶身') status = '身弱';
-  else if (up >= 2 && down === 0 && (strongRoot || activeSupport.length >= 2)) status = '身强';
+  else if (!hasRoot && monthTendency !== '扶身' && !supportingFormations) status = '身弱';
+  else if (up >= 2 && down === 0 && (strongRoot || activeSupport.length >= 2 || supportingFormations > 0)) status = '身强';
   else if (up > down) status = '偏强';
   else if (down >= 2 && up === 0) status = '身弱';
   else if (down > up) status = '偏弱';

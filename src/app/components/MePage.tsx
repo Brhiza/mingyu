@@ -8,11 +8,11 @@ import {
   FolderOpen,
   FolderPlus,
   Heart,
+  Info,
   LayoutGrid,
   Moon,
   RefreshCw,
   Settings,
-  Smartphone,
   Sparkles,
   Sun,
 } from 'lucide-react';
@@ -29,7 +29,7 @@ export interface MePageProps {
   pwaIsStandalone?: boolean;
   pwaUpdateAvailable?: boolean;
   onInstallPwa?: () => void;
-  onCheckPwaUpdate?: () => void;
+  onApplyPwaUpdate?: () => void;
   onOpenCases: () => void;
   onNewCase: () => void;
   onOpenCaseChart: (record: PersonalCase) => void;
@@ -38,7 +38,7 @@ export interface MePageProps {
   onOpenFortune: () => void;
   onOpenConnect: () => void;
   onOpenSettings: () => void;
-  onOpenOfflineSettings?: () => void;
+  onOpenAbout?: () => void;
 }
 
 function MeRow({
@@ -85,7 +85,7 @@ export function MePage({
   pwaIsStandalone = false,
   pwaUpdateAvailable = false,
   onInstallPwa,
-  onCheckPwaUpdate,
+  onApplyPwaUpdate,
   onOpenCases,
   onNewCase,
   onOpenCaseChart,
@@ -94,7 +94,7 @@ export function MePage({
   onOpenFortune,
   onOpenConnect,
   onOpenSettings,
-  onOpenOfflineSettings,
+  onOpenAbout,
 }: MePageProps) {
   const [darkMode, setDarkMode] = React.useState<boolean>(() => getDisplayThemeMode() === 'dark');
 
@@ -186,10 +186,10 @@ export function MePage({
       <Card className="divide-y divide-[var(--border-soft)] overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] p-0">
         <MeRow
           icon={Bot}
-          label="接入 AI"
+          label="AI 设置"
           trailing={
             <Badge variant={aiActive ? 'good' : 'outline'}>
-              {aiActive ? '已连接' : '本地路由'}
+              {aiActive ? '已配置' : '未配置'}
             </Badge>
           }
           onClick={onOpenConnect}
@@ -211,24 +211,16 @@ export function MePage({
           />
         </div>
         <MeRow icon={Settings} label="外观与排盘设置" onClick={onOpenSettings} />
-        {pwaIsStandalone ? (
-          <MeRow
-            icon={Smartphone}
-            label="独立应用"
-            trailing={<Badge variant="good">已安装</Badge>}
-            onClick={onOpenOfflineSettings ?? onOpenSettings}
-          />
-        ) : onInstallPwa ? (
+        {onOpenAbout ? <MeRow icon={Info} label="关于" onClick={onOpenAbout} /> : null}
+        {!pwaIsStandalone && onInstallPwa ? (
           <MeRow icon={Download} label="添加到主屏幕" onClick={onInstallPwa} />
         ) : null}
-        {onCheckPwaUpdate ? (
+        {pwaUpdateAvailable && onApplyPwaUpdate ? (
           <MeRow
             icon={RefreshCw}
-            label="检查更新"
-            trailing={
-              pwaUpdateAvailable ? <Badge variant="accent">有新版本</Badge> : undefined
-            }
-            onClick={onCheckPwaUpdate}
+            label="发现新版本"
+            trailing={<Badge variant="accent">立即更新</Badge>}
+            onClick={onApplyPwaUpdate}
           />
         ) : null}
       </Card>

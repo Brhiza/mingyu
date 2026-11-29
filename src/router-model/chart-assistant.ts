@@ -263,13 +263,37 @@ export function generateChartFollowUps(
       };
       const selectedLabelText = computedSystems.map((id) => systemLabelMap[id] ?? id).join('、');
 
+      const alignmentKind = asStr(asRec(data.alignment)?.kind);
+      const baziEntryRaw = asRec(chartsObj?.bazi);
+      const ziweiEntryRaw = asRec(chartsObj?.ziwei);
+      const isUnknownRange =
+        alignmentKind === 'candidates' ||
+        Boolean(baziEntryRaw && !baziEntryRaw.chart && baziEntryRaw.unknown) ||
+        Boolean(ziweiEntryRaw && 'unknown' in ziweiEntryRaw);
+
       if (computedSystems.length >= 2) {
-        out.push({
-          id: 'hecan-resonance',
-          label: '对比各体系的强共振与分歧点',
-          question: `请结合本次纳入的「${selectedLabelText}」多套盘面，先提炼跨体系一致指向的核心优势与性格底色，再重点拆解互相矛盾或需要现实核验的张力点。`,
-          reason: '多术数合参核心互证',
-        });
+        if (isUnknownRange) {
+          out.push({
+            id: 'hecan-resonance',
+            label: '对比各候选时段的共同点与差异',
+            question: `请仅就本次已对齐的「${selectedLabelText}」候选时间交集，列出各候选段之间的共同倾向与关键分歧，并给出最有助于核对真实出生时段的现实特征，不要把多个候选合并为单一结论。`,
+            reason: '未知时辰候选区间对照',
+          });
+        } else if (alignmentKind === 'incompatible') {
+          out.push({
+            id: 'hecan-resonance',
+            label: '核对各体系时间基准并分别解读',
+            question: `本次纳入的「${selectedLabelText}」存在时间基准或精度差异，请分别基于各自盘面独立解读核心特征，不要强行合并推论。`,
+            reason: '时间基准差异独立解读',
+          });
+        } else {
+          out.push({
+            id: 'hecan-resonance',
+            label: '对照各体系的同向条件与分歧点',
+            question: `请结合本次纳入的「${selectedLabelText}」盘面事实，仅在具备可核验依据并标明成立条件时说明跨体系同向点；若各体系侧重不同或缺乏直接可比证据，请分别陈述独立盘面事实与需要现实核验的分歧张力，不强凑一致结论。`,
+            reason: '多术数合参条件化对照',
+          });
+        }
       }
 
       if (computedSystems.includes('bazi')) {

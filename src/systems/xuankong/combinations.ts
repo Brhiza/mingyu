@@ -134,21 +134,27 @@ function detectRuQiu(
   period: number,
   byKey: Map<PalaceKey, XuankongPalaceResult>,
   out: XuankongCombination[],
+  evaluationYun: number = period,
 ): void {
   const center = byKey.get('center');
   if (!center) throw new Error('缺少中宫');
-  if (center.mountain === period) {
+  const isCrossYun = evaluationYun !== period;
+  if (center.mountain === evaluationYun) {
     out.push({
       name: '山星入囚',
       kind: 'inauspicious',
-      note: '当运山星入中宫受囚，主人丁不旺、健康受损；中宫见光、动气可破囚。',
+      note: isCrossYun
+        ? `原盘中宫山星${center.mountain}行至当前${evaluationYun}运入中受囚，主人丁气运减退；中宫见光、动气或实地形局得宜可破囚。`
+        : '当运山星入中宫受囚，主人丁不旺、健康受损；中宫见光、动气可破囚。',
     });
   }
-  if (center.water === period) {
+  if (center.water === evaluationYun) {
     out.push({
       name: '向星入囚',
       kind: 'inauspicious',
-      note: '当运向星入中宫受囚，主财源受阻、事业不顺；中宫见光、动气可破囚。',
+      note: isCrossYun
+        ? `原盘中宫向星${center.water}行至当前${evaluationYun}运入中受囚（地运届尽），主财源滞塞；中宫见光、动气或明堂有真水可解。`
+        : '当运向星入中宫受囚，主财源受阻、事业不顺；中宫见光、动气可破囚。',
     });
   }
 }
@@ -162,22 +168,28 @@ function detectDaJie(
 ): void {
   if (formation !== '双星到向') return;
   const waterOf = (keys: readonly PalaceKey[]) => keys.map((key) => byKey.get(key)!.water);
-  const blocked = palaces.every((palace) => palace.mountain === palace.earth);
-  const blockNote = blocked ? '（山星5入中顺飞犯全盘伏吟，打劫不可用）' : '';
+  const fuYinBlocked = palaces.every((palace) => palace.mountain === palace.earth);
+  const fanYinBlocked = palaces.every((palace) => palace.mountain + palace.earth === 10);
+  const blocked = fuYinBlocked || fanYinBlocked;
+  const blockNote = fuYinBlocked
+    ? '（山星5入中顺飞犯全盘伏吟，打劫不可用）'
+    : fanYinBlocked
+      ? '（山星5入中逆飞犯全盘反吟，大凶格打劫不可用）'
+      : '';
 
   if (TRUE_TRIAD.includes(facingPalace) && isParentGroup(waterOf(TRUE_TRIAD))) {
     out.push({
       name: '七星真打劫',
       kind: blocked ? 'inauspicious' : 'auspicious',
       palaces: TRUE_TRIAD,
-      note: `双星到向，乾·震·离三宫向星连成 147/258/369，劫取未来旺气，力强。布水、开门、通气引动。${blockNote}`,
+      note: `双星到向，乾·震·离三宫向星连成 147/258/369，劫取未来旺气，力强。须三宫实际开门见水通气方能引动。${blockNote}`,
     });
   } else if (FALSE_TRIAD.includes(facingPalace) && isParentGroup(waterOf(FALSE_TRIAD))) {
     out.push({
       name: '七星假打劫',
       kind: blocked ? 'inauspicious' : 'auspicious',
       palaces: FALSE_TRIAD,
-      note: `双星到向，坎·巽·兑三宫向星连成 147/258/369；力不及真打劫，仍可引动旺气。${blockNote}`,
+      note: `双星到向，坎·巽·兑三宫向星连成 147/258/369；力不及真打劫，仍须三宫通气见水方可引动。${blockNote}`,
     });
   }
 }
@@ -188,13 +200,14 @@ export function detectXuankongCombinations(
   formation: string,
   facingPalace: PalaceKey,
   palaces: readonly XuankongPalaceResult[],
+  evaluationYun: number = period,
 ): readonly XuankongCombination[] {
   const byKey = new Map<PalaceKey, XuankongPalaceResult>(palaces.map((palace) => [palace.key, palace]));
   const out: XuankongCombination[] = [];
   detectSanban(palaces, byKey, out);
   detectHeshi(palaces, out);
   detectFanFuYin(palaces, out);
-  detectRuQiu(period, byKey, out);
+  detectRuQiu(period, byKey, out, evaluationYun);
   detectDaJie(formation, facingPalace, byKey, palaces, out);
   return out;
 }

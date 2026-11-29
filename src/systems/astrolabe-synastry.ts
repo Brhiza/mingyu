@@ -4,6 +4,7 @@ import type { RuntimeContext } from '../runtime-context';
 import { sameJsonValue } from '../json-value';
 import { calculateAstrolabeIndependentData, formatAstrolabeClassics } from './astrolabe';
 import { houseAt } from './astrology/geometry';
+import { calculateDavisonChart, calculateMarksCharts } from './astrology/advanced';
 import { parseQuestionContext } from './question-context';
 import { buildMethodSituationDigest } from './situation-digest';
 import type { SynastryRelationship } from './focus-presets';
@@ -67,8 +68,10 @@ function buildCompositeChart(person1: Chart, person2: Chart, p1: Point[], p2: Po
   const compositeAsc = circularMidpoint(asc1, asc2);
   const cusps = Array.from({ length: 12 }, (_, index) => norm(compositeAsc + index * 30));
   const houses = cusps.map((lon, index) => ({ house: index + 1, ...signPosition(lon) }));
-  const points = p1.map((first, index) => {
-    const second = p2[index];
+  const p2ById = new Map(p2.map((item) => [item.id, item]));
+  const points = p1.map((first) => {
+    const second = p2ById.get(first.id);
+    if (!second) throw new Error(`组合盘缺少对应点位：${first.id}`);
     const midLon = circularMidpoint(first.longitude, second.longitude);
     const house = houseAt(midLon, cusps);
     return { id: first.id, name: first.name, ...signPosition(midLon), house };
@@ -106,7 +109,17 @@ async function calculateData(source: Source, context?: RuntimeContext) {
   ]);
   const p1 = selectedPoints(person1, ids), p2 = selectedPoints(person2, ids);
   if (p1.length !== ids.length || p2.length !== ids.length) throw new Error('合盘计算点不完整。');
+  const idSet = new Set(ids);
+  const mirrorPairs: readonly (readonly [string, string])[] = [
+    ['desc', 'asc'],
+    ['ic', 'mc'],
+    ['south_node', 'true_node'],
+  ];
+  const skippedMirrorIds = new Set(
+    mirrorPairs.filter(([, primary]) => idSet.has(primary as PointId)).map(([mirror]) => mirror),
+  );
   const matched = p1.flatMap((first) => p2.flatMap((second) => {
+    if (skippedMirrorIds.has(first.id) || skippedMirrorIds.has(second.id)) return [];
     const delta = Math.abs(first.longitude - second.longitude), actual = Math.min(delta, 360 - delta);
     for (const rule of rules) {
       const allowedOrb = input.options?.aspectOrbs?.[rule.id] ?? rule.orb, deviation = Math.abs(actual - rule.angle);
@@ -137,7 +150,26 @@ async function calculateData(source: Source, context?: RuntimeContext) {
   }
   const aspectOrbsMap = Object.fromEntries(rules.map((rule) => [rule.id, input.options?.aspectOrbs?.[rule.id] ?? rule.orb]));
   const includeComposite = input.options?.includeComposite !== false;
+  const includeDavison = input.options?.includeDavison !== false;
+  const includeMarks = input.options?.includeMarks !== false;
+  const houseSystem = input.options?.houseSystem ?? 'placidus';
   const composite = includeComposite ? buildCompositeChart(person1, person2, p1, p2, aspectOrbsMap, limit) : null;
+  const davison = includeDavison
+    ? calculateDavisonChart(
+        { julianDay: person1.basis.julianDay, latitude: person1.basis.coordinates.latitude, longitude: person1.basis.coordinates.longitude },
+        { julianDay: person2.basis.julianDay, latitude: person2.basis.coordinates.latitude, longitude: person2.basis.coordinates.longitude },
+        houseSystem,
+      )
+    : null;
+  const name1Label = input.person1.name?.trim() || '甲方';
+  const name2Label = input.person2.name?.trim() || '乙方';
+  const marks = includeMarks
+    ? calculateMarksCharts(
+        { label: name1Label, julianDay: person1.basis.julianDay, latitude: person1.basis.coordinates.latitude, longitude: person1.basis.coordinates.longitude },
+        { label: name2Label, julianDay: person2.basis.julianDay, latitude: person2.basis.coordinates.latitude, longitude: person2.basis.coordinates.longitude },
+        houseSystem,
+      )
+    : null;
   const transits = input.referenceTime ? await (async () => {
     const refDate = new Date(Date.parse(input.referenceTime!));
     if (refDate.getUTCFullYear() < 1900 || refDate.getUTCFullYear() > 2100) throw new Error('推运参考时刻年份须在 1900 至 2100 年之间。');
@@ -149,14 +181,21 @@ async function calculateData(source: Source, context?: RuntimeContext) {
       },
       options: { includeAsteroids: false },
     }, context);
-    const moving = sky.points.filter((pt) => transitBodies.has(pt.id));
+    const moving = [...sky.points, ...sky.derived].filter((pt) => transitBodies.has(pt.id));
     const transitOrb = 3;
     const toPerson1 = matchTransitPoints(moving, p1, transitOrb);
     const toPerson2 = matchTransitPoints(moving, p2, transitOrb);
     return {
       referenceTime: input.referenceTime!,
       transitOrb,
-      skyPoints: moving.map((pt) => ({ id: pt.id, name: pt.name, longitude: pt.longitude, sign: pt.sign, degreeInSign: pt.degreeInSign, retrograde: pt.retrograde })),
+      skyPoints: moving.map((pt) => ({
+        id: pt.id,
+        name: pt.name,
+        longitude: pt.longitude,
+        sign: pt.sign,
+        degreeInSign: pt.degreeInSign,
+        retrograde: 'retrograde' in pt ? pt.retrograde : false,
+      })),
       toPerson1: toPerson1.slice(0, 20),
       toPerson2: toPerson2.slice(0, 20),
     };
@@ -173,7 +212,7 @@ async function calculateData(source: Source, context?: RuntimeContext) {
           },
           options: { includeAsteroids: false },
         }, context);
-        const moving = sky.points.filter((pt) => outerTransitBodies.has(pt.id));
+        const moving = [...sky.points, ...sky.derived].filter((pt) => outerTransitBodies.has(pt.id));
         const toPerson1 = matchTransitPoints(moving, p1, transitOrb).slice(0, 8);
         const toPerson2 = matchTransitPoints(moving, p2, transitOrb).slice(0, 8);
         const sharedBodies = [...new Set(toPerson1.map((t) => t.transitName).filter((name) => toPerson2.some((u) => u.transitName === name)))];
@@ -188,16 +227,16 @@ async function calculateData(source: Source, context?: RuntimeContext) {
       limitation: '多年行运同步按每年公历6月15日外行星（木土天海冥及北交）对双方本命点的几何相位（容许度 3°）采样，不代表具体日度事件。',
     };
   })() : undefined;
-  return { input, charts: { person1, person2 }, settings: { points: ids, houseSystem: input.options?.houseSystem ?? 'placidus', includeAsteroids,
-    aspectOrbs: aspectOrbsMap, maxAspects: limit, includeHouseOverlays: input.options?.includeHouseOverlays !== false, includeComposite },
-    aspects, overlays, receptions, ...(composite ? { composite } : {}), ...(transits ? { transits } : {}), ...(annualSync ? { annualSync } : {}), counts: { selectedPoints1: p1.length, selectedPoints2: p2.length, evaluatedPairs: p1.length * p2.length,
+  return { input, charts: { person1, person2 }, settings: { points: ids, houseSystem, includeAsteroids,
+    aspectOrbs: aspectOrbsMap, maxAspects: limit, includeHouseOverlays: input.options?.includeHouseOverlays !== false, includeComposite, includeDavison, includeMarks },
+    aspects, overlays, receptions, ...(composite ? { composite } : {}), ...(davison ? { davison } : {}), ...(marks ? { marks } : {}), ...(transits ? { transits } : {}), ...(annualSync ? { annualSync } : {}), counts: { selectedPoints1: p1.length, selectedPoints2: p2.length, evaluatedPairs: p1.length * p2.length,
       matchedAspects: matched.length, returnedAspects: aspects.length, omittedAspects: matched.length - aspects.length, overlays: overlays.length },
     limitations: [
       transits ? '双人行运仅比较参考时刻流年星体对双方本命点的几何相位（容许度 3°），不直接断言事件结果。' : '未提供参考时刻时仅比较静态本命与组合中点盘，不计算动态行运。',
       '跨盘相位使用黄经最小夹角；落宫使用宫主十二宫头区间；组合中点盘采用最短圆弧黄经中点与中点上升等宫制。',
       '守护互溶只判定不同古典七政交换入庙；单向接纳须伴随已命中相位，按入庙或曜升判断，基于全部命中相位而非截断列表。',
       ...(matched.length > limit ? [`跨盘相位共 ${matched.length} 条，仅返回前 ${limit} 条（当前相位上限为 ${limit}，最高可设 200）。`] : []),
-      ...new Set([...person1.limitations.filter((v) => v.includes('坐标') || v.includes('改用')), ...person2.limitations.filter((v) => v.includes('坐标') || v.includes('改用'))])] };
+      ...new Set([...person1.limitations, ...person2.limitations])] };
 }
 type Data = Awaited<ReturnType<typeof calculateData>>;
 function buildSynastryPatternRelations(data: Data, label1: string, label2: string): string {
@@ -238,11 +277,16 @@ function buildSynastryPatternRelations(data: Data, label1: string, label2: strin
       return bPress - aPress || a.orbRatio - b.orbRatio;
     })
     .slice(0, 6);
+  const outletBodies = new Set(['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn']);
   if (frictions.length) {
     const frictionNotes = frictions.map((a) => {
       const hasRec = receptionMap.has(`${a.person1Point}:${a.person2Point}`);
-      const p1Soft = softAspects.find((s) => s.person1Point === a.person1Point && s.person2Point !== a.person2Point);
-      const p2Soft = softAspects.find((s) => s.person2Point === a.person2Point && s.person1Point !== a.person1Point);
+      const p1Soft = softAspects.find(
+        (s) => s.person1Point === a.person1Point && s.person2Point !== a.person2Point && outletBodies.has(s.person2Point),
+      );
+      const p2Soft = softAspects.find(
+        (s) => s.person2Point === a.person2Point && s.person1Point !== a.person1Point && outletBodies.has(s.person1Point),
+      );
       const buffers = [
         hasRec ? '有传统接纳/互溶缓和' : '',
         p1Soft ? `${label1}${a.person1Name}另与${label2}${p1Soft.person2Name}成${p1Soft.label}出口` : '',
@@ -288,6 +332,12 @@ function render(data: Data, question: string, options?: Input['prompt']) {
     : `${r.receiver === 'person1' ? label1 + r.person1Name : label2 + r.person2Name}以${r.dignity?.join('、')}接纳${r.receiver === 'person1' ? label2 + r.person2Name : label1 + r.person1Name}，伴随${r.aspect}`).join('\n');
   const compositeText = data.composite
     ? `【组合中点盘】\n中点上升：${data.composite.ascendant.sign}${data.composite.ascendant.degreeInSign.toFixed(2)}°（${data.composite.model}）\n中点星位：${data.composite.points.map((pt) => `${pt.name}${pt.sign}${pt.degreeInSign.toFixed(2)}°（第${pt.house}宫）`).join('；')}\n组合盘内部相位（前 ${data.composite.aspects.length}/${data.composite.totalAspects} 条）：\n${data.composite.aspects.map((a) => `${a.point1Name}与${a.point2Name}${a.label}（偏差${a.deviation.toFixed(3)}°）`).join('；') || '无命中相位'}`
+    : '';
+  const formatDerivedBlock = (heading: string, chart: NonNullable<Data['davison']>) =>
+    `【${heading}】\n时空点：UTC ${chart.utcDateTime}，球面坐标(${chart.coordinates.latitude}°, ${chart.coordinates.longitude}°)${chart.coordinates.warning ? `（${chart.coordinates.warning}）` : ''}；ASC ${chart.ascendant.sign}${chart.ascendant.degreeInSign}°｜MC ${chart.mc.sign}${chart.mc.degreeInSign}°\n落座与宫位：${chart.points.map((pt) => `${pt.name}${pt.sign}${pt.degreeInSign}°(第${pt.house}宫${pt.retrograde ? '逆' : ''})`).join('；')}\n紧密相位：${chart.tightAspects.slice(0, 8).map((a) => `${a.point1Name}与${a.point2Name}${a.label}(${a.deviation}°)`).join('；') || '无'}`;
+  const davisonText = data.davison ? formatDerivedBlock('时空盘（Davison）', data.davison) : '';
+  const marksText = data.marks
+    ? `${formatDerivedBlock(`马克思盘（${label1}对${label2}）`, data.marks.person1ToPerson2)}\n\n${formatDerivedBlock(`马克思盘（${label2}对${label1}）`, data.marks.person2ToPerson1)}`
     : '';
   const transitText = data.transits
     ? `【双人行运合参（Transit）】\n参考时刻：${data.transits.referenceTime}（容许度 ${data.transits.transitOrb}°）\n流年对${label1}本命：${data.transits.toPerson1.map((t) => `流年${t.transitName}${t.label}本命${t.natalName}（偏差${t.deviation.toFixed(2)}°）`).join('；') || '无紧密相位'}\n流年对${label2}本命：${data.transits.toPerson2.map((t) => `流年${t.transitName}${t.label}本命${t.natalName}（偏差${t.deviation.toFixed(2)}°）`).join('；') || '无紧密相位'}`
@@ -344,6 +394,8 @@ function render(data: Data, question: string, options?: Input['prompt']) {
     `【传统接纳与互溶】\n${receptions || '所选计算点未见守护互溶或伴随相位的入庙、曜升接纳。'}`,
     `【相位格局与能量制衡关系】\n${buildSynastryPatternRelations(data, label1, label2)}`,
     compositeText,
+    davisonText,
+    marksText,
     transitText,
     syncText,
     schools ? `【流派】\n${schools}` : '', formatAstrolabeClassics(options?.includeClassics),
@@ -358,5 +410,6 @@ export async function astrolabeSynastryIndependent(input: Input, context?: Runti
 export async function promptForSavedAstrolabeSynastryIndependent(data: unknown, source: Source, question: string, options?: Input['prompt'], context?: RuntimeContext) {
   const expected = await calculateData(source, context);
   if (!sameJsonValue(data, expected, 1e-9)) throw new Error('西洋双盘与保存的出生资料不一致。');
-  return render(expected, question, options ?? source.prompt);
+  const fallback = source.prompt ? { ...source.prompt, includeClassics: false } : undefined;
+  return render(expected, question, options ?? fallback);
 }

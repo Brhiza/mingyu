@@ -16,7 +16,7 @@ export interface MethodCategoryGroup {
 }
 
 /**
- * 39 种术数方法的唯一分类与能力注册表（SSOT）。
+ * 46 种术数方法的唯一分类与能力注册表（SSOT）。
  * MCP Router、Web Agent、提示词契约、全局设置与框架路由统一从此处派生，避免多处硬编码漂移。
  */
 export const METHOD_CATEGORY_GROUPS: readonly MethodCategoryGroup[] = [
@@ -24,13 +24,13 @@ export const METHOD_CATEGORY_GROUPS: readonly MethodCategoryGroup[] = [
     id: 'mingli',
     label: '命理合参',
     labelEn: 'BaZi & Natal Destiny',
-    methods: ['bazi', 'bazi-synastry', 'bazi-ziwei', 'bazi-reverse', 'minglu', 'fortune', 'instant'],
+    methods: ['bazi', 'bazi-synastry', 'bazi-ziwei', 'bazi-reverse', 'minglu', 'fortune', 'instant', 'maya'],
   },
   {
     id: 'ziwei-astro',
     label: '紫微星象',
     labelEn: 'Zi Wei Dou Shu & Astrology',
-    methods: ['ziwei', 'ziwei-synastry', 'qizheng', 'qizheng-range', 'astrolabe', 'astrolabe-range', 'astrolabe-synastry'],
+    methods: ['ziwei', 'ziwei-synastry', 'qizheng', 'qizheng-range', 'astrolabe', 'astrolabe-range', 'astrolabe-synastry', 'vedic', 'suyao', 'human-design'],
   },
   {
     id: 'qimen-liuren',
@@ -42,7 +42,7 @@ export const METHOD_CATEGORY_GROUPS: readonly MethodCategoryGroup[] = [
     id: 'divination',
     label: '占卜灵签',
     labelEn: 'I Ching, Tarot & Divination',
-    methods: ['liuyao', 'meihua', 'tarot', 'lenormand', 'random-divination', 'ssgw', 'zhuge', 'number-energy'],
+    methods: ['liuyao', 'meihua', 'tarot', 'lenormand', 'random-divination', 'ssgw', 'sanshan-shengbei', 'zhuge', 'runes', 'horary', 'number-energy'],
   },
   {
     id: 'fengshui',
@@ -63,6 +63,7 @@ export const METHOD_CATEGORY_IDS: readonly MethodCategoryId[] = METHOD_CATEGORY_
 /** 明确不支持古籍经典片段附带（includeClassics）的方法集合 */
 export const NON_CLASSICS_METHODS: ReadonlySet<Method> = new Set<Method>([
   'random-divination',
+  'sanshan-shengbei',
   'chinese-name',
   'chinese-naming',
   'number-energy',
@@ -71,6 +72,9 @@ export const NON_CLASSICS_METHODS: ReadonlySet<Method> = new Set<Method>([
   'character-query',
   'bazi-reverse',
   'zhouyi',
+  'human-design',
+  'maya',
+  'runes',
 ]);
 
 /** 已有专属交付格式、不自动叠套通用算命框架的方法集合 */
@@ -93,9 +97,18 @@ export const WESTERN_ASTRO_METHODS: ReadonlySet<Method> = new Set<Method>([
   'astrolabe-range',
 ]);
 export const QIZHENG_METHODS: ReadonlySet<Method> = new Set<Method>(['qizheng', 'qizheng-range']);
+export const VEDIC_METHODS: ReadonlySet<Method> = new Set<Method>(['vedic']);
+export const SUYAO_METHODS: ReadonlySet<Method> = new Set<Method>(['suyao']);
+export const HUMAN_DESIGN_METHODS: ReadonlySet<Method> = new Set<Method>(['human-design']);
+export const MAYA_METHODS: ReadonlySet<Method> = new Set<Method>(['maya']);
+export const HORARY_METHODS: ReadonlySet<Method> = new Set<Method>(['horary']);
+export const RUNES_METHODS: ReadonlySet<Method> = new Set<Method>(['runes']);
 export const ASTROLOGY_METHODS: ReadonlySet<Method> = new Set<Method>([
   ...WESTERN_ASTRO_METHODS,
   ...QIZHENG_METHODS,
+  ...VEDIC_METHODS,
+  ...SUYAO_METHODS,
+  ...HORARY_METHODS,
 ]);
 export const SYNASTRY_METHODS: ReadonlySet<Method> = new Set<Method>([
   'bazi-synastry',
@@ -110,6 +123,7 @@ export const TRADITIONAL_DIVINATION_METHODS: ReadonlySet<Method> = new Set<Metho
   'jinkoujue',
   'xiaoliuren',
   'taiyi',
+  'sanshan-shengbei',
 ]);
 export const CARD_SIGN_METHODS: ReadonlySet<Method> = new Set<Method>(['tarot', 'lenormand', 'ssgw', 'zhuge']);
 export const FENGSHUI_METHODS: ReadonlySet<Method> = new Set<Method>(['bazhai', 'xuankong', 'residential']);

@@ -41,9 +41,17 @@ test('bazi-synastry 输出【双盘喜忌互补与干支制衡关系】及结构
     ),
   );
   assert.ok(
-    ['天地德合', '天克地冲', '合中有冲（外合内冲）', '克中有合（外克内合）', '日柱合和', '日柱冲刑害', '日柱平和'].includes(
-      bal.dayPillarPattern,
-    ),
+    [
+      '天地德合',
+      '天克地冲',
+      '日柱合刑并见',
+      '合中有冲（外合内冲）',
+      '克中有合（外克内合）',
+      '日柱合和',
+      '日干相冲（支平）',
+      '日柱冲刑害',
+      '日柱平和',
+    ].includes(bal.dayPillarPattern),
   );
   assert.ok(['合多于冲', '冲刑多于合', '合冲并见', '干支平和'].includes(bal.overallBalanceTag));
   assert.equal(typeof bal.harmonyCount, 'number');
@@ -81,14 +89,14 @@ test('ziwei-synastry 默认输出【双向飞化与宫位制衡关系】且局�
   const fb = result.data.selected.evidence.flyingBalance;
   assert.ok(fb);
   assert.ok(
-    ['双向互禄', '单向付出（第一人→第二人）', '单向付出（第二人→第一人）', '未见核心宫位互禄'].includes(fb.luPattern),
+    ['双向互禄', '单向飞禄牵引（第一人→第二人）', '单向飞禄牵引（第二人→第一人）', '未见核心宫位互禄'].includes(fb.luPattern),
   );
   assert.ok(Array.isArray(fb.jiModulations));
   assert.ok(fb.coreOverlays.length >= 2);
 
   // 未开启 feixing 流派时也应默认输出【双向飞化与宫位制衡关系】
   assert.match(result.prompt.text, /【双向飞化与宫位制衡关系】/);
-  assert.match(result.prompt.text, /互禄与付出方向：/);
+  assert.match(result.prompt.text, /互禄与飞禄牵引方向：/);
   assert.match(result.prompt.text, /飞忌冲击与缓解制衡：/);
   assert.match(result.prompt.text, /双向飞化制衡：/);
 
@@ -98,7 +106,7 @@ test('ziwei-synastry 默认输出【双向飞化与宫位制衡关系】且局�
   assert.ok(overlayLine, '应输出重点宫位叠合');
   assert.match(overlayLine, /命宫|夫妻|福德/);
 
-  // 独立验证飞忌有缓解与无明解分支
+  // 独立验证飞忌四态（有缓冲 / 吉煞并见 / 叠忌承压 / 无明解）
   const directBalance = buildZiweiSynastryFlyingBalance(
     result.data.selected.natal.person1,
     result.data.selected.natal.person2,
@@ -106,9 +114,18 @@ test('ziwei-synastry 默认输出【双向飞化与宫位制衡关系】且局�
   );
   assert.equal(directBalance.relationship, 'career');
   for (const item of directBalance.jiModulations) {
-    assert.ok(item.status === '有缓解' || item.status === '无明解');
-    if (item.status === '有缓解') assert.ok(item.reliefFactors.length > 0);
-    else assert.equal(item.reliefFactors.length, 0);
+    assert.ok(['有缓冲', '吉煞并见（须防叠忌/交战）', '叠忌承压', '无明解'].includes(item.status));
+    if (item.status === '有缓冲') {
+      assert.ok(item.reliefFactors.length > 0);
+      assert.equal(item.aggravationFactors?.length ?? 0, 0);
+    } else if (item.status === '吉煞并见（须防叠忌/交战）') {
+      assert.ok(item.reliefFactors.length > 0 && (item.aggravationFactors?.length ?? 0) > 0);
+    } else if (item.status === '叠忌承压') {
+      assert.equal(item.reliefFactors.length, 0);
+      assert.ok(item.aggravationFactors?.some((f) => f.includes('叠忌')));
+    } else {
+      assert.equal(item.reliefFactors.length, 0);
+    }
   }
 });
 

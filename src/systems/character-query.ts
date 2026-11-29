@@ -18,7 +18,7 @@ function render(data: Data, question: string) {
       `字义：${detail.definition ?? '待考'}${detail.strokeNote ? `\n笔画说明：${detail.strokeNote}` : ''}`,
       'kangxiText' in detail ? `康熙字典原文：${detail.kangxiText ?? '未收录。'}` : '未请求康熙字典原文。'].join('\n');
   }).join('\n\n') : 'items' in data.result ? data.result.items.map((item) => `${item.char}（${item.pinyin ?? '待考'}，${item.kangxiStrokes}画，${item.wuxing ?? '五行待考'}）：${item.definition ?? '字义待考'}`).join('\n') || '当前页无匹配汉字。' : '';
-  const section = 'items' in data.result ? `筛选共${data.result.total}字；本页起点${data.result.offset}，下一页${data.result.nextOffset ?? '无'}。` : '';
+  const section = 'items' in data.result ? `筛选共${data.result.total}字；本页起点${data.result.offset}，下一页${data.result.nextOffset ?? '无'}。（仅含摘要字段，未载入《康熙字典》原文及部首结构，严禁补造）` : '';
   const text = [`【汉字资料】\n${section}\n${entries}`, '【任务】\n结合实际资料说明字形、读音、字义及姓名使用；区分字书原文与推测，姓名学五行和笔画为传统取象。原有字库和来源尚待独立校勘，缺失原文不可补造。', `【问题】\n${question}`].join('\n\n');
   return { text };
 }

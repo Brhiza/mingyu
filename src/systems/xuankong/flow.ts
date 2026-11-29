@@ -84,6 +84,6 @@ export function hourFlyingStar(year: number, month: number, day: number, hour: n
     starName: starNames[centerStar - 1],
     direction,
     plate: flyStars(centerStar, direction),
-    rule: `按${isYangDun ? '冬至后阳遁顺飞' : '夏至后阴遁逆飞'}与日支仲孟季起流时紫白。`,
+    rule: `按${isYangDun ? '冬至后阳遁顺飞' : '夏至后阴遁逆飞'}与日支仲孟季起流时紫白（以节气日换遁，${hour === 23 ? '23时按子初换入次日日支，' : ''}与日家紫白按最近甲子日换遁口径不同）。`,
   };
 }

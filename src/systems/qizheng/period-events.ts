@@ -8,7 +8,7 @@ export type PeriodEvent = { kind: '换宫' | '停逆' | '精确吊照'; utcTimes
   signBranch?: string; palace?: string; stationDirection?: '顺行' | '逆行'; targetStar?: string; aspectType?: string; aspectDirection?: '正向' | '逆向'; text: string };
 type Sampler = (timestamp: number, names: readonly string[]) => Array<{ name: string; longitude: number }>;
 const annualBodies = ['太阳', '太白(金)', '荧惑(火)', '岁星(木)', '镇星(土)', '罗睺(火余)'];
-const otherBodies = [...annualBodies, '辰星(水)', '太阴'];
+const otherBodies = [...annualBodies, '辰星(水)', '太阴', '计都(土余)', '紫炁(木余)'];
 const aspectRules = [{ type: '同宫', angle: 0 }, { type: '六合', angle: 60 }, { type: '四正', angle: 90 }, { type: '三方', angle: 120 }, { type: '对照', angle: 180 }] as const;
 const signBranches = [...'戌酉申未午巳辰卯寅丑子亥'];
 const normalize = (value: number) => ((value % 360) + 360) % 360;
@@ -32,13 +32,20 @@ export function createPeriodSampleCache(sample: Sampler = sampleLongitudes) {
 export type PeriodSampleCache = ReturnType<typeof createPeriodSampleCache>;
 
 /** 周期扫描只使用半开窗口；求根后以秒为分辨率记录，不声称亚秒精度。 */
-export function scanPeriodEvents(input: { startUtcMs: number; endUtcMs: number; mode: Mode; timezone: number; timeZoneId?: string; natalStars: Natal[]; palaces: Palace[]; sample?: Sampler }, sharedSamples?: PeriodSampleCache) {
+export function scanPeriodEvents(input: { startUtcMs: number; endUtcMs: number; mode: Mode; timezone: number; timeZoneId?: string; nodeModel?: 'true' | 'mean'; natalStars: Natal[]; palaces: Palace[]; sample?: Sampler }, sharedSamples?: PeriodSampleCache) {
   if (!Number.isFinite(input.startUtcMs) || !Number.isFinite(input.endUtcMs) || input.startUtcMs >= input.endUtcMs || input.endUtcMs - input.startUtcMs > 370 * 86_400_000) throw new Error('七政周期窗口无效或超过一年。');
   if (input.palaces.length !== 12 || input.natalStars.some((star) => !Number.isFinite(star.longitude))) throw new Error('周期扫描需要完整本命宫位及有效星曜黄经。');
   const moving = input.mode === 'yearly' ? annualBodies : otherBodies;
   const natal = input.mode === 'yearly' ? input.natalStars.filter((star) => ['太阳', '太阴', '岁星(木)', '镇星(土)'].includes(star.name)) : input.natalStars;
   const rules = input.mode === 'yearly' ? aspectRules.filter((item) => ['同宫', '三方', '对照'].includes(item.type)) : aspectRules;
-  const at = input.sample ? createPeriodSampleCache(input.sample) : sharedSamples ?? createPeriodSampleCache();
+  const defaultSampler: Sampler = input.nodeModel === 'mean'
+    ? (ts, names) => sampleLongitudes(ts, names, { nodeModel: 'mean' })
+    : sampleLongitudes;
+  const at = input.sample
+    ? createPeriodSampleCache(input.sample)
+    : input.nodeModel === 'mean'
+      ? createPeriodSampleCache(defaultSampler)
+      : sharedSamples ?? createPeriodSampleCache();
   const velocity = (timestamp: number, name: string) => {
     const delta = 60_000, before = at(timestamp - delta, [name]).get(name)!, after = at(timestamp + delta, [name]).get(name)!;
     const speed = wrap(after - before);
@@ -60,8 +67,14 @@ export function scanPeriodEvents(input: { startUtcMs: number; endUtcMs: number; 
   const times: number[] = [];
   for (let timestamp = input.startUtcMs; timestamp < input.endUtcMs; timestamp += step) times.push(timestamp);
   times.push(input.endUtcMs);
+  const skipStationBodies = new Set<string>(['紫炁(木余)']);
+  if (input.nodeModel === 'mean') {
+    skipStationBodies.add('罗睺(火余)');
+    skipStationBodies.add('计都(土余)');
+  }
   const stations: Array<{ name: string; at: number; direction: '顺行' | '逆行' }> = [];
   for (let i = 1; i < times.length; i++) for (const name of moving) {
+    if (!input.sample && skipStationBodies.has(name)) continue;
     const left = times[i - 1], right = times[i];
     const a = velocity(left, name), b = velocity(right, name), before = a === 0 ? velocity(left - 60_000, name) : a, after = b === 0 ? velocity(right + 60_000, name) : b;
     if (before === 0 || after === 0 || Math.sign(before) === Math.sign(after)) continue;

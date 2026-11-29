@@ -226,7 +226,7 @@ export function AstroCalendarPanel({ initialDate, onChange, onResult }: AstroCal
 
     if (resultData.kind === 'solar-term' && Array.isArray(resultData.terms)) {
       return (
-        <div className="culture-grid-list">
+        <div className="culture-grid-list is-solar-terms">
           {(
             resultData.terms as Array<{
               name: string;
@@ -432,7 +432,7 @@ export function AstroCalendarPanel({ initialDate, onChange, onResult }: AstroCal
       </div>
 
       {activeKind === 'solar-term' ? (
-        <div className="workspace-ui-form-row">
+        <div className="almanac-astro-year-row">
           <label className="workspace-ui-field">
             <span>公历年份（1900–2199）</span>
             <input
@@ -448,8 +448,21 @@ export function AstroCalendarPanel({ initialDate, onChange, onResult }: AstroCal
                   buildCalendarPayload(activeKind, selectedDate, nextYear, selectedTime),
                 );
               }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void runCalculation();
+                }
+              }}
             />
           </label>
+          <button
+            type="button"
+            className="workspace-ui-button is-primary"
+            onClick={() => void runCalculation()}
+          >
+            立即换算
+          </button>
         </div>
       ) : (
         <>
@@ -526,18 +539,18 @@ export function AstroCalendarPanel({ initialDate, onChange, onResult }: AstroCal
               </div>
             </div>
           ) : null}
+
+          <div className="workspace-ui-form-actions">
+            <button
+              type="button"
+              className="workspace-ui-button is-primary"
+              onClick={() => void runCalculation()}
+            >
+              立即换算
+            </button>
+          </div>
         </>
       )}
-
-      <div className="workspace-ui-form-actions">
-        <button
-          type="button"
-          className="workspace-ui-button is-primary"
-          onClick={() => void runCalculation()}
-        >
-          立即换算
-        </button>
-      </div>
 
       <div>{renderResult()}</div>
     </section>

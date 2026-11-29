@@ -90,12 +90,42 @@ export function createBoardHeader(
 export function createMetaGrid(items: Array<[string, string | undefined]>): HTMLElement | undefined {
   const valid = items.filter((item): item is [string, string] => Boolean(item[1]));
   if (valid.length === 0) return undefined;
-  const dl = el('dl', valid.length === 1 ? 'wb-meta-grid is-single' : 'wb-meta-grid');
-  for (const [label, value] of valid) {
-    const isWide = value.length > 22 || value.includes('\n');
-    const item = el('div', isWide ? 'wb-meta-item is-wide' : 'wb-meta-item');
-    item.append(el('dt', 'wb-meta-label', label));
-    item.append(el('dd', 'wb-meta-value', value));
+  const entries = valid.map(([label, value]) => ({
+    label,
+    value,
+    isWide: value.length > 28 || value.includes('\n'),
+  }));
+  const wideCount = entries.filter((e) => e.isWide).length;
+  const compactCount = entries.length - wideCount;
+  const compactRuns: number[] = [];
+  let run = 0;
+  for (const entry of entries) {
+    if (entry.isWide) {
+      if (run > 0) compactRuns.push(run);
+      run = 0;
+    } else {
+      run += 1;
+    }
+  }
+  if (run > 0) compactRuns.push(run);
+  const multiCompactRuns = compactRuns.filter((n) => n > 1);
+
+  let gridClass = 'wb-meta-grid';
+  if (entries.length === 1) {
+    gridClass = 'wb-meta-grid is-single';
+  } else if (wideCount === 0 && entries.length === 4) {
+    gridClass = 'wb-meta-grid is-quad';
+  } else if (
+    (wideCount === 0 && entries.length === 2) ||
+    (wideCount > 0 && multiCompactRuns.length > 0 && multiCompactRuns.every((n) => n === 2 || n === 4))
+  ) {
+    gridClass = 'wb-meta-grid is-pair';
+  }
+  const dl = el('dl', gridClass);
+  for (const entry of entries) {
+    const item = el('div', entry.isWide ? 'wb-meta-item is-wide' : 'wb-meta-item');
+    item.append(el('dt', 'wb-meta-label', entry.label));
+    item.append(el('dd', 'wb-meta-value', entry.value));
     dl.append(item);
   }
   return dl;
