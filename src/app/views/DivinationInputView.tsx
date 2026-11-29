@@ -73,15 +73,12 @@ export function DivinationInputView({
           }
         />
       ) : (
-        <>
-          <PageHeader title="占卜起卦" />
-          <SubPillBar
-            ariaLabel="占卜术数选择"
-            value={activeDivId}
-            items={DIVINATION_FLAT_ITEMS}
-            onValueChange={onSelectMethod}
-          />
-        </>
+        <SubPillBar
+          ariaLabel="占卜术数选择"
+          value={activeDivId}
+          items={DIVINATION_FLAT_ITEMS}
+          onValueChange={onSelectMethod}
+        />
       )}
 
       <React.Suspense fallback={<WorkspaceSkeleton variant="form" />}>

@@ -181,7 +181,6 @@ export function XiaoliurenStudio({
 
   return (
     <RitualStageShell
-      title="小六壬"
       showSubmitButton={showSubmitButton}
       submitLabel="掐指起课"
       actions={xlrActions}
@@ -363,7 +362,6 @@ export function MeihuaStudio({
 
   return (
     <RitualStageShell
-      title="梅花易数"
       showSubmitButton={showSubmitButton}
       submitLabel="梅花起卦"
       isComplete={Boolean(liveData)}
@@ -697,7 +695,6 @@ export function JinkoujueStudio({
 
   return (
     <RitualStageShell
-      title="大六壬金口诀"
       showSubmitButton={showSubmitButton}
       submitLabel="起金口课"
       isComplete={Boolean(liveData) || mode === 'random'}

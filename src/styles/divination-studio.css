@@ -3244,7 +3244,7 @@
   --ritual-serif: 'Songti SC', 'STSong', 'Noto Serif SC', 'Source Han Serif SC', 'SimSun', Georgia, serif;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: 8px;
   width: 100%;
   min-width: 0;
   max-width: 100%;
@@ -3268,7 +3268,7 @@
 }
 
 .ritual-sanctuary-head.is-right-only {
-  justify-content: flex-end;
+  justify-content: flex-start;
 }
 
 .ritual-brand-text {
@@ -3457,24 +3457,29 @@
 /* ─── 塔罗与雷诺曼统一仪式台 ─── */
 .card-studio-config-bar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 12px;
-  padding: 8px 12px;
+  gap: 8px;
+  padding: 7px 10px;
   border-radius: 12px;
   border: 1px solid var(--border-soft);
   background: var(--surface-elevated);
 }
 
+.card-studio-config-mode {
+  flex-shrink: 0;
+}
+
 .card-studio-config-select {
-  min-width: 190px;
-  flex: 1 1 220px;
+  min-width: 150px;
+  flex: 1 1 160px;
 }
 
 .card-studio-config-pills {
   display: flex;
-  flex-wrap: wrap;
+  flex-shrink: 0;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 6px;
 }
@@ -4618,21 +4623,28 @@
     flex: 0 0 auto;
     white-space: nowrap;
   }
+}
 
+@media (min-width: 680px) and (max-width: 899px) {
   .card-studio-config-bar {
-    flex-direction: column;
-    align-items: stretch;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
     width: 100%;
     min-width: 0;
     max-width: 100%;
-    overflow: hidden;
-    gap: 6px;
   }
 
   .card-studio-config-select {
     flex: none;
     width: 100%;
     min-width: 0;
+  }
+
+  .card-studio-config-pills {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
   }
 }
 
@@ -4817,13 +4829,27 @@
   }
 
   .card-studio-config-bar {
-    padding: 8px 10px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
+    padding: 7px 8px;
+  }
+
+  .card-studio-config-mode .workspace-ui-tabs {
+    width: 100%;
+    display: flex;
+  }
+
+  .card-studio-config-mode .workspace-ui-tab {
+    flex: 1 1 0;
+    padding-inline: 6px;
+    font-size: 12px;
   }
 
   .card-studio-config-select {
     flex-basis: auto;
     width: 100%;
+    min-width: 0;
   }
 
   .card-studio-config-pills {

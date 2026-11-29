@@ -1272,13 +1272,13 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
     );
   };
 
-  const handleOneClickInstantCast = (itemId: string) => {
-    void quickExecuteHomeTile(itemId);
-  };
-
   const openCustomShortcutTarget = (id: string) => {
     if (id === 'tools') {
       navigateToRoute('tools', { domain: 'tools' });
+      return;
+    }
+    if (id === 'time-reverse') {
+      navigateToRoute('time-reverse', { domain: 'personal-chart' });
       return;
     }
     if (id === 'cases') {
@@ -2391,19 +2391,9 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
             />
           ) : null}
 
-          {/* 工具箱聚合页 */}
+          {/* 工具箱平铺页 */}
           {activeRoute === 'tools' ? (
-            <ToolsHubPage
-              homeInstantTimeStandard={homeInstantTimeStandard}
-              homeInstantPlace={homeInstantPlace}
-              birthPlaceModal={sharedPlaceModal}
-              onToggleTimeStandard={() =>
-                setHomeInstantTimeStandard((s) => (s === 'beijing' ? 'true-solar' : 'beijing'))
-              }
-              onUpdateInstantPlace={setHomeInstantPlace}
-              onOneClickInstantCast={handleOneClickInstantCast}
-              onOpenShortcut={openCustomShortcutTarget}
-            />
+            <ToolsHubPage onOpenShortcut={openCustomShortcutTarget} />
           ) : null}
 
           {/* 移动端个人中心（我的） */}

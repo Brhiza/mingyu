@@ -304,8 +304,6 @@ export function SsgwRitualStudio({
 
   return (
     <RitualStageShell
-      title="三山国王灵签"
-      subtitle="九十二签"
       className={`ssgw-sanctuary${confirmed ? ' is-confirmed' : ''}`}
       stepBar={stepBar}
       actions={actions}

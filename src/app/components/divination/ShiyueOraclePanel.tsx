@@ -375,31 +375,29 @@ export function ShiyueOraclePanel() {
   return (
     <div className="divination-flow-workbench mx-auto grid w-full max-w-[900px] gap-3">
       <RitualStageShell
-        title="时月神谕"
-        subtitle={`${spread.name} · ${cardCount} 张`}
         stepBar={stepBar}
         actions={actions}
         isComplete={mode === 'manual' || cards.length === cardCount}
-        headerRight={
-          <UiSegmentedControl<'random' | 'interactive' | 'manual'>
-            value={mode}
-            options={[
-              { value: 'random', label: '随机抽牌' },
-              { value: 'interactive', label: '逐张抽牌' },
-              { value: 'manual', label: '手动录牌' },
-            ]}
-            onChange={(next) => {
-              clearTimers();
-              poolRef.current = null;
-              setPickedFanIndices([]);
-              setCards([]);
-              setCopied(false);
-              setMode(next);
-            }}
-          />
-        }
         subHeader={
           <div className="card-studio-config-bar">
+            <div className="card-studio-config-mode">
+              <UiSegmentedControl<'random' | 'interactive' | 'manual'>
+                value={mode}
+                options={[
+                  { value: 'random', label: '随机抽牌' },
+                  { value: 'interactive', label: '逐张抽牌' },
+                  { value: 'manual', label: '手动录牌' },
+                ]}
+                onChange={(next) => {
+                  clearTimers();
+                  poolRef.current = null;
+                  setPickedFanIndices([]);
+                  setCards([]);
+                  setCopied(false);
+                  setMode(next);
+                }}
+              />
+            </div>
             <div className="shiyue-question-field">
               <Input
                 type="text"

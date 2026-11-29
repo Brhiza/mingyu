@@ -712,7 +712,7 @@ export function FortunePage({
     <div className="workspace-ui-screen workspace-focused-page grid gap-2.5 sm:gap-3.5 pb-6 sm:pb-10">
       <PageHeader
         title="黄历运势"
-        badgeText={fortuneData?.targetLabel}
+        className="mb-0 min-[680px]:mb-0"
         activeTab={scope}
         tabs={[
           { id: 'daily', label: '日运' },

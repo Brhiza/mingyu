@@ -121,7 +121,7 @@ export function SubPillBar<T extends string = string>({
         'ws-sub-pills flex w-full min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:flex-wrap lg:overflow-visible lg:pb-0',
         isSecondary
           ? 'mt-0 mb-2 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] p-1 w-fit max-w-full sm:mb-3'
-          : 'mt-0 mb-1.5 min-[680px]:-mt-1 lg:mb-3.5',
+          : 'mt-0 mb-1 min-[680px]:mb-0',
         className,
       )}
     >

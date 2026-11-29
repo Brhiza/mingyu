@@ -909,34 +909,32 @@ export function CardDrawStudio({
 
   return (
     <RitualStageShell
-      title={isTarot ? '塔罗占卜' : '雷诺曼牌'}
-      subtitle={`${currentSpread.name} · ${currentSpread.cardCount} 张`}
       showSubmitButton={showSubmitButton}
       stepBar={stepBar}
       actions={actions}
       isComplete={isComplete}
-      headerRight={
-        <UiSegmentedControl<'random' | 'interactive' | 'manual'>
-          value={currentMode}
-          options={[
-            { value: 'random', label: '随机抽牌' },
-            { value: 'interactive', label: '逐张抽牌' },
-            { value: 'manual', label: '手动录牌' },
-          ]}
-          onChange={(next) => {
-            shuffledDeckRef.current = null;
-            if (isTarot) {
-              onChangeTarotDrawnCards([]);
-              onChangeTarotDrawMode(next);
-            } else {
-              onChangeLenormandDrawnCards([]);
-              onChangeLenormandDrawMode(next);
-            }
-          }}
-        />
-      }
       subHeader={
         <div className="card-studio-config-bar">
+          <div className="card-studio-config-mode">
+            <UiSegmentedControl<'random' | 'interactive' | 'manual'>
+              value={currentMode}
+              options={[
+                { value: 'random', label: '随机抽牌' },
+                { value: 'interactive', label: '逐张抽牌' },
+                { value: 'manual', label: '手动录牌' },
+              ]}
+              onChange={(next) => {
+                shuffledDeckRef.current = null;
+                if (isTarot) {
+                  onChangeTarotDrawnCards([]);
+                  onChangeTarotDrawMode(next);
+                } else {
+                  onChangeLenormandDrawnCards([]);
+                  onChangeLenormandDrawMode(next);
+                }
+              }}
+            />
+          </div>
           <div className="card-studio-config-select">
             <Select
               size="sm"

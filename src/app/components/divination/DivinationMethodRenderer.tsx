@@ -122,7 +122,6 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
     const isTimeMode = p.liuyaoCastMode === 'time';
     return (
       <RitualStageShell
-        title="六爻问卦"
         showSubmitButton={p.showSubmit}
         submitLabel="开始占卜"
         stepBar={isTimeMode ? null : p.liuyaoParts.stepBar}
@@ -320,17 +319,9 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
       return p.renderInlineYearStepper(p.wuyunYear, 1, 9999, p.onChangeWuyunYear);
     })();
 
-    const liveTitle =
-      liveMethod === 'qimen'
-        ? '奇门遁甲'
-        : liveMethod === 'liuren'
-          ? '大六壬'
-          : undefined;
-
     return (
       <LiveChartWorkbench
         method={liveMethod}
-        title={liveTitle}
         payload={p.buildPayload()}
         controls={controls}
         showSubmitButton={p.showSubmit}

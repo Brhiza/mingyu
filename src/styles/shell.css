@@ -650,7 +650,7 @@
 .workspace-input-page.is-narrow,
 .workspace-focused-page.workspace-divination-page:not(.is-timing-domain) {
   display: grid;
-  gap: 14px;
+  gap: 10px;
 }
 
 /* ─── 右侧抽屉面板 (.workspace-right-drawer) ─── */
