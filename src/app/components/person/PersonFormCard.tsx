@@ -18,7 +18,7 @@ import {
   type TimeIndexValue,
 } from '../../../v2-ui/cases-store';
 import { validatePersonalCase } from '../../../v2-ui/case-birth';
-import { Checkbox, Select } from '../../../components/ui';
+import { Checkbox, Select, TimeField } from '../../../components/ui';
 import { UiSegmentedControl, type UiSegmentedOption } from '../shared/UiSegmentedControl';
 import { WheelPickerModal, type WheelPickerColumn } from '../shared/WheelPickerModal';
 import { BaziReversePanel } from './BaziReversePanel';
@@ -531,7 +531,7 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
               >
                 {(
                   [
-                    { key: 'year', label: '年', placeholder: '2000' },
+                    { key: 'year', label: '出生年', placeholder: '如 1995' },
                     { key: 'month', label: '月', placeholder: '1-12' },
                     { key: 'day', label: '日', placeholder: '1-31' },
                   ] as const
@@ -547,7 +547,7 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
                           title="用滚轮选择出生日期与时间"
                         >
                           <CalendarDays className="h-3 w-3" aria-hidden="true" />
-                          <span>滚轮</span>
+                          <span>滚轮选择</span>
                         </button>
                       ) : null}
                     </div>
@@ -601,18 +601,20 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
                 <div className={mobileManualDate ? 'workspace-ui-form-row' : 'workspace-ui-form-row hidden min-[680px]:grid'}>
                   <div className="workspace-ui-field">
                     <label htmlFor={`${role}-birth-time-input`}>精准时间</label>
-                    <input
+                    <TimeField
                       id={`${role}-birth-time-input`}
-                      type="time"
-                      className="workspace-ui-control"
+                      title="选择精准出生时间"
+                      ariaLabel="精准时间"
+                      placeholder="选择时分（如 12:00）"
+                      clearable
                       value={
                         person.birthHour !== '' && person.birthMinute !== ''
                           ? `${person.birthHour.padStart(2, '0')}:${person.birthMinute.padStart(2, '0')}`
                           : ''
                       }
-                      onChange={(e) => {
+                      onChange={(nextTime) => {
                         const base = stripReverse(personRef.current);
-                        if (!e.target.value) {
+                        if (!nextTime) {
                           commitPerson({
                             ...base,
                             birthHour: '',
@@ -621,7 +623,7 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
                           });
                           return;
                         }
-                        const [hh = '', mm = ''] = e.target.value.split(':');
+                        const [hh = '', mm = ''] = nextTime.split(':');
                         const matchedIdx = getTimeIndexFromClock(Number(hh), Number(mm));
                         commitPerson({
                           ...base,

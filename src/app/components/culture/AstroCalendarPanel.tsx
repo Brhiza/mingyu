@@ -1,5 +1,6 @@
 import * as React from 'react';
 import type { Method } from '../../../core';
+import { DateField, TimeField } from '../../../components/ui';
 import { loadGlobalRules } from '../../../web-settings';
 import { runCalculateInBackground } from '../../../workers/calc-runner';
 import { openPlacePickerModal } from '../../../v2-ui/birth-place-modal';
@@ -453,14 +454,15 @@ export function AstroCalendarPanel({ initialDate, onChange, onResult }: AstroCal
       ) : (
         <>
           <div className="workspace-ui-form-row is-two-column">
-            <label className="workspace-ui-field">
+            <div className="workspace-ui-field">
               <span>公历日期</span>
-              <input
-                type="date"
-                className="workspace-ui-control"
+              <DateField
+                title="选择公历日期"
+                ariaLabel="公历日期"
+                showTodayAction
                 value={selectedDate}
-                onChange={(e) => {
-                  const nextDate = e.target.value || nowParts.dateStr;
+                onChange={(next) => {
+                  const nextDate = next || nowParts.dateStr;
                   setSelectedDate(nextDate);
                   onChange?.(
                     'calendar',
@@ -468,15 +470,16 @@ export function AstroCalendarPanel({ initialDate, onChange, onResult }: AstroCal
                   );
                 }}
               />
-            </label>
-            <label className="workspace-ui-field">
+            </div>
+            <div className="workspace-ui-field">
               <span>钟表时刻（北京时间）</span>
-              <input
-                type="time"
-                className="workspace-ui-control"
+              <TimeField
+                title="选择钟表时刻（北京时间）"
+                ariaLabel="钟表时刻（北京时间）"
+                showNowAction
                 value={selectedTime}
-                onChange={(e) => {
-                  const nextTime = e.target.value || nowParts.timeStr;
+                onChange={(next) => {
+                  const nextTime = next || nowParts.timeStr;
                   setSelectedTime(nextTime);
                   onChange?.(
                     'calendar',
@@ -484,7 +487,7 @@ export function AstroCalendarPanel({ initialDate, onChange, onResult }: AstroCal
                   );
                 }}
               />
-            </label>
+            </div>
           </div>
 
           {activeKind === 'true-solar' || activeKind === 'solar-illumination' ? (

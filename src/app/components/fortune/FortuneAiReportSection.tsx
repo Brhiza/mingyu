@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { Bot, Check, Copy, Loader2, Maximize2, Minimize2, Send, Sparkles, Square } from 'lucide-react';
-import { Button, Card, Input } from '../../../components/ui';
+import { Button, Card } from '../../../components/ui';
 import { cn } from '../../../lib/utils';
 import { AgentMarkdown } from '../AgentMarkdown';
 import { ExternalAiShareButtons } from '../shared/ExternalAiShareButtons';
@@ -184,38 +184,40 @@ export function FortuneAiReportSection({
           </div>
         )}
 
-        <div className="flex shrink-0 items-center gap-1.5 border-t border-[var(--border-soft)] pt-2.5">
-          <Input
-            type="text"
+        <div className="flex shrink-0 flex-col gap-2 border-t border-[var(--border-soft)] pt-2.5">
+          <textarea
+            rows={2}
             value={followupDraft}
             aria-label="向 AI 提问本期运势"
             onChange={(e) => onChangeFollowupDraft(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 onSendFollowup();
               }
             }}
-            placeholder="直接向 AI 提问，例如：这段时间工作或感情需要注意什么？"
-            className="h-9 flex-1 text-xs"
+            placeholder="直接向 AI 提问，Enter 发送 / Shift+Enter 换行…"
+            className="w-full resize-none rounded-[10px] border border-[var(--border-soft)] bg-[var(--surface-input)] px-3 py-2 text-[13.5px] leading-relaxed text-[var(--text-strong)] outline-none focus:border-[var(--accent)]"
             disabled={aiStreaming}
           />
-          {aiStreaming ? (
-            <Button variant="destructive" size="sm" onClick={onStopStreaming}>
-              <Square className="h-3.5 w-3.5" />
-              <span>停止</span>
-            </Button>
-          ) : (
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={!followupDraft.trim() || !promptText || computing}
-              onClick={onSendFollowup}
-            >
-              <Send className="h-3.5 w-3.5" />
-              <span>发送</span>
-            </Button>
-          )}
+          <div className="flex justify-end">
+            {aiStreaming ? (
+              <Button variant="destructive" size="sm" onClick={onStopStreaming}>
+                <Square className="h-3.5 w-3.5" />
+                <span>停止</span>
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={!followupDraft.trim() || !promptText || computing}
+                onClick={onSendFollowup}
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>发送</span>
+              </Button>
+            )}
+          </div>
         </div>
       </Card>
     </>

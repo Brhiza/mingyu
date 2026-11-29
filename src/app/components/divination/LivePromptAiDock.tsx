@@ -14,7 +14,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import { streamChat, type AiMessage } from '../../../ai';
-import { Button, Input } from '../../../components/ui';
+import { Button, DateField, Input } from '../../../components/ui';
 import { copyPromptText } from '../../../external-ai-share';
 import { cn } from '../../../lib/utils';
 import type { Method } from '../../../method-meta';
@@ -421,13 +421,16 @@ export function LivePromptAiDock({
           })}
         </div>
 
-        <input
-          type="date"
+        <DateField
           value={bgBirthDate}
-          aria-label="出生日期（选填）"
-          title="出生日期（选填，辅助判断命主岁数与干支）"
-          className="workspace-ui-control live-dock-date-input"
-          onChange={(e) => setBgBirthDate(e.target.value)}
+          onChange={setBgBirthDate}
+          placeholder="出生日期（选填）"
+          title="选择问测人出生日期"
+          defaultPickerValue="1995-01-01"
+          clearable
+          compact
+          ariaLabel="出生日期（选填）"
+          className="live-dock-date-input"
         />
 
         {canApplyCase && activeCase ? (

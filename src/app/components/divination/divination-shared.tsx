@@ -6,7 +6,7 @@ import { openPlacePickerModal } from '../../../v2-ui/birth-place-modal';
 import type { DivinationFormMethod } from '../../../v2-ui/chart-tabs';
 import { UiSegmentedControl } from '../shared/UiSegmentedControl';
 import { getBeijingNowParts } from '../culture/GanzhiCalendarPanel';
-import { Select } from '../../../components/ui';
+import { DateField, Select, TimeField } from '../../../components/ui';
 
 export type DrawnCardItem = {
   id: number;
@@ -283,24 +283,26 @@ export function DateTimeInputs({
   return (
     <div className="divination-extra-panel divination-time-panel">
       <div className="workspace-ui-form-row is-two-column">
-        <label className="workspace-ui-field">
+        <div className="workspace-ui-field">
           <span>{`${actionLabel}日期`}</span>
-          <input
-            type="date"
-            className="workspace-ui-control"
+          <DateField
+            title={`选择${actionLabel}日期`}
+            ariaLabel={`${actionLabel}日期`}
+            showTodayAction
             value={customDate}
-            onChange={(e) => onChangeDate(e.target.value || defaultDate)}
+            onChange={(next) => onChangeDate(next || defaultDate)}
           />
-        </label>
-        <label className="workspace-ui-field">
+        </div>
+        <div className="workspace-ui-field">
           <span>{`${actionLabel}时间（北京时间）`}</span>
-          <input
-            type="time"
-            className="workspace-ui-control"
+          <TimeField
+            title={`选择${actionLabel}时间`}
+            ariaLabel={`${actionLabel}时间（北京时间）`}
+            showNowAction
             value={customTime}
-            onChange={(e) => onChangeTime(e.target.value || defaultTime)}
+            onChange={(next) => onChangeTime(next || defaultTime)}
           />
-        </label>
+        </div>
       </div>
     </div>
   );

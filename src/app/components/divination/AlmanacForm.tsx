@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { DateField } from '../../../components/ui';
 import { GanzhiCalendarPanel } from '../culture/GanzhiCalendarPanel';
 import {
   ALMANAC_TOPICS,
@@ -108,13 +109,14 @@ export function AlmanacForm({
             <div className="almanac-date-fields">
               <div className="form-item workspace-ui-field">
                 <label htmlFor="almanac-start-date-input">开始日期</label>
-                <input
+                <DateField
                   id="almanac-start-date-input"
-                  type="date"
-                  className="form-input workspace-ui-control"
+                  title="选择开始日期"
+                  ariaLabel="开始日期"
+                  showTodayAction
                   value={startDate}
-                  onChange={(e) => {
-                    const nextStart = e.target.value || nowDateStr;
+                  onChange={(next) => {
+                    const nextStart = next || nowDateStr;
                     onChangeStartDate(nextStart);
                     if (endDate < nextStart) {
                       onChangeEndDate(addDaysToDateStr(nextStart, 20));
@@ -125,13 +127,14 @@ export function AlmanacForm({
               <span aria-hidden="true">至</span>
               <div className="form-item workspace-ui-field">
                 <label htmlFor="almanac-end-date-input">结束日期</label>
-                <input
+                <DateField
                   id="almanac-end-date-input"
-                  type="date"
-                  className="form-input workspace-ui-control"
-                  min={startDate}
+                  title="选择结束日期"
+                  ariaLabel="结束日期"
+                  minDate={startDate}
+                  showTodayAction
                   value={endDate}
-                  onChange={(e) => onChangeEndDate(e.target.value || startDate)}
+                  onChange={(next) => onChangeEndDate(next || startDate)}
                 />
               </div>
             </div>

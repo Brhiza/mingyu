@@ -985,10 +985,9 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     }
     const showCoreDiv = DIVINATION_CORE_METHODS.has(method);
     const showCardLot = CARD_LOT_METHODS.has(method);
-    const showNatal = NATAL_CHART_METHODS.has(method);
     const isCompat = currentCtx?.mode === 'compatibility';
 
-    if (!showCoreDiv && !showCardLot && !showNatal && !isCompat) {
+    if (!showCoreDiv && !showCardLot && !isCompat) {
       contextExtractBar.hidden = true;
       contextExtractBar.replaceChildren();
       return;
@@ -1030,53 +1029,50 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       genderWrap.append(genderLbl, genderSeg);
       personRow.appendChild(genderWrap);
 
-      if (showCoreDiv || showCardLot) {
-        const yearWrap = document.createElement('label');
-        yearWrap.className = 'context-inline-field';
-        const yearLbl = document.createElement('span');
-        yearLbl.textContent = '生年';
-        const yearInput = document.createElement('input');
-        yearInput.type = 'text';
-        yearInput.inputMode = 'numeric';
-        yearInput.maxLength = 4;
-        yearInput.placeholder = '如1995';
-        yearInput.className = 'context-year-input';
-        yearInput.setAttribute('aria-label', '出生年份');
-        yearInput.value = supplementary.birthYear;
-        let lastSyncedYear = supplementary.birthYear;
-        const commitYear = () => {
-          const clean = yearInput.value.replace(/[^\d]/g, '').slice(0, 4);
-          yearInput.value = clean;
-          if (clean === lastSyncedYear) return;
-          if (clean.length === 0 || clean.length === 4) {
-            lastSyncedYear = clean;
-            supplementary = { ...supplementary, birthYear: clean };
-            void regeneratePromptForQuestion();
-          }
-        };
-        yearInput.addEventListener('input', () => {
-          const clean = yearInput.value.replace(/[^\d]/g, '').slice(0, 4);
-          if (yearInput.value !== clean) yearInput.value = clean;
-          if (clean.length === 4) commitYear();
-        });
-        yearInput.addEventListener('blur', commitYear);
-        yearInput.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            commitYear();
-          }
-        });
-        yearWrap.append(yearLbl, yearInput);
-        personRow.appendChild(yearWrap);
-      }
+      const yearWrap = document.createElement('label');
+      yearWrap.className = 'context-inline-field';
+      const yearLbl = document.createElement('span');
+      yearLbl.textContent = '生年';
+      const yearInput = document.createElement('input');
+      yearInput.type = 'text';
+      yearInput.inputMode = 'numeric';
+      yearInput.maxLength = 4;
+      yearInput.placeholder = '如 1995';
+      yearInput.className = 'context-year-input';
+      yearInput.setAttribute('aria-label', '出生年份');
+      yearInput.value = supplementary.birthYear;
+      let lastSyncedYear = supplementary.birthYear;
+      const commitYear = () => {
+        const clean = yearInput.value.replace(/[^\d]/g, '').slice(0, 4);
+        yearInput.value = clean;
+        if (clean === lastSyncedYear) return;
+        if (clean.length === 0 || clean.length === 4) {
+          lastSyncedYear = clean;
+          supplementary = { ...supplementary, birthYear: clean };
+          void regeneratePromptForQuestion();
+        }
+      };
+      yearInput.addEventListener('input', () => {
+        const clean = yearInput.value.replace(/[^\d]/g, '').slice(0, 4);
+        if (yearInput.value !== clean) yearInput.value = clean;
+        if (clean.length === 4) commitYear();
+      });
+      yearInput.addEventListener('blur', commitYear);
+      yearInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commitYear();
+        }
+      });
+      yearWrap.append(yearLbl, yearInput);
+      personRow.appendChild(yearWrap);
 
       contextExtractBar.appendChild(personRow);
     }
 
-    const scopeRow = document.createElement('div');
-    scopeRow.className = 'context-strip-row is-selects';
-
     if (isCompat) {
+      const scopeRow = document.createElement('div');
+      scopeRow.className = 'context-strip-row is-selects';
       scopeRow.appendChild(
         makeInlineSelect(
           '合盘关系',
@@ -1097,68 +1093,8 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
           },
         ),
       );
-    } else if (showCoreDiv) {
-      scopeRow.appendChild(
-        makeInlineSelect(
-          '问谁',
-          [
-            { value: '', label: '问自己' },
-            { value: '伴侣对象', label: '伴侣对象' },
-            { value: '家人长辈', label: '家人长辈' },
-            { value: '子女晚辈', label: '子女晚辈' },
-            { value: '职场合作方', label: '职场合作方' },
-          ],
-          () => supplementary.subjectRole,
-          (next) => {
-            supplementary = { ...supplementary, subjectRole: next };
-          },
-        ),
-      );
+      contextExtractBar.appendChild(scopeRow);
     }
-
-    const stageOpts = isCompat
-      ? [...getSynastryRelationshipOption(compatRelationship).stageOptions]
-      : [
-          { value: '', label: '不限' },
-          { value: '单身', label: '单身' },
-          { value: '暧昧观察', label: '暧昧' },
-          { value: '恋爱相处', label: '恋爱' },
-          { value: '已婚', label: '已婚' },
-          { value: '分手修复', label: '分手修复' },
-          { value: '在职', label: '在职' },
-          { value: '求职换工', label: '求职换工' },
-          { value: '创业经营', label: '创业' },
-        ];
-
-    scopeRow.appendChild(
-      makeInlineSelect(
-        '处境',
-        stageOpts,
-        () => supplementary.lifeStageContext,
-        (next) => {
-          supplementary = { ...supplementary, lifeStageContext: next };
-        },
-      ),
-    );
-
-    scopeRow.appendChild(
-      makeInlineSelect(
-        '周期',
-        [
-          { value: '', label: '不限' },
-          { value: '近期几天', label: '近期几天' },
-          { value: '一三个月', label: '一三个月' },
-          { value: '半年一年', label: '半年一年' },
-          { value: '长期走向', label: '长期走向' },
-        ],
-        () => supplementary.timeHorizon,
-        (next) => {
-          supplementary = { ...supplementary, timeHorizon: next };
-        },
-      ),
-    );
-
-    contextExtractBar.appendChild(scopeRow);
   }
 
   const composerToolbar = document.createElement('div');
@@ -1596,7 +1532,8 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   const aiExpandToggleBtn = document.createElement('button');
   aiExpandToggleBtn.type = 'button';
   aiExpandToggleBtn.className = 'workspace-ui-button is-secondary is-small workspace-ai-expand-btn';
-  aiExpandToggleBtn.textContent = '放大对话';
+  aiExpandToggleBtn.textContent = '放大';
+  aiExpandToggleBtn.setAttribute('aria-label', '放大对话');
   aiExpandToggleBtn.addEventListener('click', () => {
     desktopAssistantExpanded = !desktopAssistantExpanded;
     if (desktopAssistantExpanded) {
@@ -1886,7 +1823,8 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     if (isAi) {
       aiHeaderCopyHost.replaceChildren();
       if (!mobileMode && !isMinglu && !isHecan) {
-        aiExpandToggleBtn.textContent = desktopAssistantExpanded ? '返回分栏' : '放大对话';
+        aiExpandToggleBtn.textContent = desktopAssistantExpanded ? '还原' : '放大';
+        aiExpandToggleBtn.setAttribute('aria-label', desktopAssistantExpanded ? '还原分栏' : '放大对话');
         aiExpandToggleBtn.setAttribute('aria-pressed', String(desktopAssistantExpanded));
         aiHeaderCopyHost.appendChild(aiExpandToggleBtn);
       }

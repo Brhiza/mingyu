@@ -3,7 +3,7 @@ import { ChevronLeft, Compass, MapPin, Play, Square } from 'lucide-react';
 import type { BirthPlaceModalController } from '../../v2-ui/birth-place-modal';
 import type { PersonalCase } from '../../v2-ui/cases-store';
 import { runRangeScanInBackground } from '../../workers/range-runner';
-import { Button, Card, Input, SegmentedTabs } from '../../components/ui';
+import { Button, Card, DateField, Input, SegmentedTabs } from '../../components/ui';
 
 export interface BirthRangeScanPanelProps {
   birthPlaceModal: BirthPlaceModalController;
@@ -177,10 +177,18 @@ export function BirthRangeScanPanel({
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <label className="grid gap-1.5 text-xs font-bold text-[var(--text-strong)]">
+        <div className="grid gap-1.5 text-xs font-bold text-[var(--text-strong)]">
           <span>出生公历日期</span>
-          <Input type="date" value={birthDate} onChange={(e) => setBirthDate(e.target.value)} />
-        </label>
+          <DateField
+            title="选择出生公历日期"
+            ariaLabel="出生公历日期"
+            defaultPickerValue="1995-01-01"
+            value={birthDate}
+            onChange={(next) => {
+              if (next) setBirthDate(next);
+            }}
+          />
+        </div>
         <label className="grid gap-1.5 text-xs font-bold text-[var(--text-strong)]">
           <span>起始时刻</span>
           <Input value={startTime} onChange={(e) => setStartTime(e.target.value)} placeholder="14:00:00" />

@@ -597,7 +597,7 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
                 {configured ? model.trim() : '尚未填写接口地址或模型'}
               </span>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="ai-headbar-actions">
               {profiles.length >= 2 ? (
                 <Select
                   aria-label="切换模型配置"
@@ -613,7 +613,7 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
                       setStatus(`已切换至方案「${hit.name}」。`);
                     }
                   }}
-                  className="w-auto max-w-[148px] text-[11px] font-semibold"
+                  className="w-auto max-w-[132px] text-[11px] font-semibold"
                 >
                   {profiles.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -621,6 +621,59 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
                     </option>
                   ))}
                 </Select>
+              ) : null}
+              {isStreaming ? (
+                <button
+                  id="ai-stop"
+                  type="button"
+                  onClick={() => streamAbortRef.current?.abort()}
+                >
+                  停止
+                </button>
+              ) : null}
+              {hasConversation && !isStreaming ? (
+                <>
+                  <button
+                    id="ai-start"
+                    type="button"
+                    className="ai-headbar-link"
+                    disabled={!hasOriginalPrompt}
+                    onClick={handleStart}
+                  >
+                    重新解读
+                  </button>
+                  <button
+                    type="button"
+                    className="ai-headbar-link"
+                    onClick={() => {
+                      const md = buildMarkdownExport(messagesView, readLiveConfig().model);
+                      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `mingyu-ai-reading-${new Date().toISOString().slice(0, 10)}.md`;
+                      a.click();
+                      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                      setStatus('');
+                    }}
+                  >
+                    导出
+                  </button>
+                  <button
+                    type="button"
+                    className="ai-headbar-link"
+                    onClick={() => {
+                      removeStoredSingleReading(promptKeyRef.current);
+                      conversationRef.current = [];
+                      reasoningByIndexRef.current = {};
+                      setHasConversation(false);
+                      setMessagesView([]);
+                      setStatus('');
+                    }}
+                  >
+                    清空
+                  </button>
+                </>
               ) : null}
               <button
                 type="button"
@@ -719,58 +772,19 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
             </div>
           </div>
 
-          <div className="ai-action-row">
-            <button
-              id="ai-start"
-              type="button"
-              className="btn-primary"
-              disabled={!hasOriginalPrompt || isStreaming}
-              onClick={handleStart}
-            >
-              {hasConversation ? '重新解读' : '整体解读'}
-            </button>
-            <button
-              id="ai-stop"
-              type="button"
-              disabled={!isStreaming}
-              onClick={() => streamAbortRef.current?.abort()}
-            >
-              停止
-            </button>
-            {hasConversation && !isStreaming ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const md = buildMarkdownExport(messagesView, readLiveConfig().model);
-                    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = `mingyu-ai-reading-${new Date().toISOString().slice(0, 10)}.md`;
-                    a.click();
-                    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-                    setStatus('已导出 Markdown 解读报告。');
-                  }}
-                >
-                  导出 .md
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    removeStoredSingleReading(promptKeyRef.current);
-                    conversationRef.current = [];
-                    reasoningByIndexRef.current = {};
-                    setHasConversation(false);
-                    setMessagesView([]);
-                    setStatus('已清空本盘解读记录。');
-                  }}
-                >
-                  清空
-                </button>
-              </>
-            ) : null}
-          </div>
+          {!hasConversation && !isStreaming ? (
+            <div className="ai-starter-bar">
+              <button
+                id="ai-start"
+                type="button"
+                className="ai-starter-pill"
+                disabled={!hasOriginalPrompt || isStreaming}
+                onClick={handleStart}
+              >
+                整体解读当前盘面
+              </button>
+            </div>
+          ) : null}
 
           <p id="ai-status" role="status">
             {status}
@@ -855,34 +869,30 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
                 ))}
               </div>
             ) : null}
-            <p>
-              <label className="full-width-label">
-                <span>向 AI 提问</span>
-                <textarea
-                  ref={questionInputRef}
-                  id="ai-question"
-                  rows={2}
-                  placeholder="直接输入问题与 AI 对话，Enter 发送 / Shift+Enter 换行…"
-                  value={question}
-                  onChange={(e) => {
-                    questionRevisionRef.current += 1;
-                    setQuestion(e.target.value);
-                  }}
-                  onKeyDown={(e) => {
-                    if (
-                      e.key === 'Enter' &&
-                      !e.shiftKey &&
-                      !e.nativeEvent.isComposing &&
-                      hasOriginalPrompt &&
-                      !isStreaming
-                    ) {
-                      e.preventDefault();
-                      handleAskFollowup();
-                    }
-                  }}
-                />
-              </label>
-            </p>
+            <textarea
+              ref={questionInputRef}
+              id="ai-question"
+              aria-label="向 AI 提问"
+              rows={2}
+              placeholder="直接向 AI 提问，Enter 发送 / Shift+Enter 换行…"
+              value={question}
+              onChange={(e) => {
+                questionRevisionRef.current += 1;
+                setQuestion(e.target.value);
+              }}
+              onKeyDown={(e) => {
+                if (
+                  e.key === 'Enter' &&
+                  !e.shiftKey &&
+                  !e.nativeEvent.isComposing &&
+                  hasOriginalPrompt &&
+                  !isStreaming
+                ) {
+                  e.preventDefault();
+                  handleAskFollowup();
+                }
+              }}
+            />
             <div className="ai-followup-actions">
               <button
                 id="ai-ask"

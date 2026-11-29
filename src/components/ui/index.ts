@@ -12,3 +12,4 @@ export * from './drawer';
 export * from './page-header';
 export * from './toast';
 export * from './empty-state';
+export * from './date-picker';

@@ -3598,12 +3598,7 @@
 
 .live-dock-date-input {
   min-width: 0;
-  flex: 1 1 128px;
-  height: 30px;
-  min-height: 30px;
-  padding: 0 8px;
-  font-size: 11.5px;
-  border-radius: 8px;
+  flex: 1 1 136px;
 }
 
 .live-dock-case-btn {

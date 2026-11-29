@@ -1254,6 +1254,142 @@ label.workspace-ui-field > span:first-child {
   cursor: default;
 }
 
+/* ─── 统一日期/时间选择器触发按钮与快捷栏 (.ui-date-*, .ui-picker-quick*) ─── */
+.ui-date-field-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ui-date-trigger {
+  width: 100%;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ui-date-trigger.has-clear {
+  padding-right: 28px;
+}
+
+.ui-date-trigger.is-compact {
+  min-height: 30px;
+  height: 30px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  border-radius: 8px;
+}
+
+.ui-date-trigger.is-compact.has-clear {
+  padding-right: 26px;
+}
+
+.ui-date-trigger.is-empty .ui-date-trigger-text {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.ui-date-trigger-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.ui-date-trigger-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--accent-strong);
+}
+
+.ui-date-trigger.is-compact .ui-date-trigger-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.ui-date-trigger-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-date-clear-btn {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.ui-date-clear-btn:hover {
+  background: var(--state-hover-surface);
+  color: var(--text-strong);
+}
+
+.ui-picker-quickbar {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ui-picker-quick-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-soft);
+  background: var(--surface-base);
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.ui-picker-quick-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.ui-picker-quick-btn {
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-soft);
+  background: var(--surface-base);
+  color: var(--accent-strong);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ui-picker-quick-btn:hover {
+  border-color: var(--accent-strong);
+}
+
 /* ─── 表单动作外框与合盘聚焦胶囊（供输入工作台与结果工作台共用） ─── */
 .workspace-chart-actions-surface {
   background: transparent;
