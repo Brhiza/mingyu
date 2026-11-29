@@ -2861,7 +2861,7 @@
   }
 
   @media (max-width: 600px) {
-    .workspace-divination-page.is-ssgw-page .divination-form-card {
+    .workspace-divination-page.is-ssgw-page .divination-form-card:not(.is-live-chart-surface) {
       padding: 14px;
     }
 
@@ -3542,6 +3542,10 @@
   border-top: 1px solid var(--border-soft);
 }
 
+.live-dock-footer.is-archive-only {
+  justify-content: flex-end;
+}
+
 .live-dock-preview-toggle {
   display: inline-flex;
   align-items: center;
@@ -3854,6 +3858,328 @@
   display: grid;
   gap: 14px;
   justify-items: center;
+}
+
+/* ─── 沉浸牌桌独立 App（塔罗 / 雷诺曼 / 时月神谕） ─── */
+.card-table-app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.card-table-app > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.card-table-toolbar {
+  width: min(100%, 1020px);
+  margin-inline: auto;
+}
+
+.card-table-app.is-revealed .card-table-toolbar {
+  width: 100%;
+}
+
+.card-table-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  width: 100%;
+  min-width: 0;
+}
+
+.card-table-main-col {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.card-table-main-col > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (min-width: 1024px) {
+  .card-table-split.is-complete {
+    grid-template-columns: minmax(0, 1.48fr) minmax(320px, 0.85fr);
+    gap: 16px;
+  }
+
+  .card-table-split.is-complete .card-table-surface {
+    width: 100%;
+  }
+}
+
+.card-table-surface {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  width: min(100%, 960px);
+  margin-inline: auto;
+  min-width: 0;
+  max-width: 100%;
+  padding: 18px 20px 20px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--accent) 20%, var(--border-soft));
+  background:
+    radial-gradient(
+      ellipse at 50% 35%,
+      color-mix(in srgb, var(--accent-soft) 44%, transparent) 0%,
+      transparent 72%
+    ),
+    radial-gradient(
+      circle at 50% 100%,
+      color-mix(in srgb, var(--secondary) 10%, transparent) 0%,
+      transparent 62%
+    ),
+    var(--surface-elevated-strong);
+  box-shadow:
+    inset 0 0 0 4px color-mix(in srgb, var(--surface-base) 82%, transparent),
+    inset 0 0 0 5px color-mix(in srgb, var(--secondary) 14%, transparent),
+    var(--shadow-sm);
+}
+
+.card-table-surface.is-revealed {
+  justify-items: stretch;
+  padding: 14px 16px 16px;
+}
+
+.card-table-surface-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-soft);
+  min-width: 0;
+}
+
+.card-table-surface-meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.card-table-surface-meta strong {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--text-strong);
+}
+
+.card-table-surface-meta span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-strong);
+}
+
+.card-table-surface-btns {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.card-table-board-stage {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.card-table-board-stage.is-loading {
+  min-height: 180px;
+}
+
+.card-table-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 10px;
+  width: 100%;
+}
+
+/* ─── 三山灵签独立神坛 App ─── */
+.ssgw-altar-app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ssgw-altar-app > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ssgw-altar-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  width: min(100%, 920px);
+  margin-inline: auto;
+  min-width: 0;
+}
+
+.ssgw-altar-app.is-revealed .ssgw-altar-toolbar {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.ssgw-altar-app .ssgw-altar-stage {
+  width: min(100%, 760px);
+  margin-inline: auto;
+}
+
+.ssgw-altar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 10px;
+  width: 100%;
+}
+
+.ssgw-altar-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  width: 100%;
+  min-width: 0;
+}
+
+.ssgw-altar-result-col {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ssgw-altar-result-col > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (min-width: 1024px) {
+  .ssgw-altar-split.is-complete {
+    grid-template-columns: minmax(0, 1.48fr) minmax(320px, 0.85fr);
+    gap: 16px;
+  }
+}
+
+.ssgw-altar-result-head,
+.ssgw-manual-inline-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border-soft));
+  background: var(--surface-elevated-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.ssgw-altar-result-badge,
+.ssgw-manual-inline-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ssgw-altar-mini-shrine {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid var(--border-soft);
+}
+
+.ssgw-altar-result-badge strong,
+.ssgw-manual-inline-label strong {
+  font-family: var(--ssgw-serif);
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text-strong);
+}
+
+.ssgw-altar-result-badge span,
+.ssgw-manual-inline-label span {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent-strong);
+}
+
+.ssgw-manual-inline-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ssgw-manual-number-input.is-inline {
+  width: 62px;
+  min-height: 30px;
+  padding: 2px 6px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.ssgw-altar-board-stage {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ssgw-altar-board-stage.is-loading {
+  min-height: 180px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 767px) {
+  .ssgw-altar-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ssgw-mode-switch .workspace-ui-tabs {
+    width: 100%;
+    display: flex;
+  }
+
+  .ssgw-mode-switch .workspace-ui-tab {
+    flex: 1 1 0;
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+
+  .card-table-surface {
+    padding: 12px 10px 14px;
+    border-radius: 14px;
+    gap: 10px;
+  }
+
+  .card-table-surface.is-revealed {
+    padding: 12px;
+  }
 }
 
 .tarot-preview-cards-row,

@@ -21,14 +21,16 @@ import {
 } from '../../../prompt-profile';
 import { resolveFocusPresetsForContext } from '../../../systems/focus-presets';
 import { isWebAiConfigured, isWebAiEnabled, readWebAiConfig } from '../../../web-ai';
+import type { Method } from '../../../method-meta';
 import { AgentMarkdown } from '../AgentMarkdown';
 import { ExternalAiShareButtons } from '../shared/ExternalAiShareButtons';
 
 export type LiveChartMethod = 'qimen' | 'liuren' | 'taiyi' | 'huangji-jingshi' | 'wuyun-liuqi';
+export type LiveDockMethod = Method | 'shiyue-oracle';
 export type PromptTier = 'brief' | 'standard' | 'deep';
 
 export interface LivePromptAiDockProps {
-  method: LiveChartMethod;
+  method: LiveDockMethod;
   rawPromptText: string;
   question: string;
   onChangeQuestion: (next: string) => void;
@@ -38,6 +40,7 @@ export interface LivePromptAiDockProps {
   isUpdatingPrompt: boolean;
   boardSignature: string;
   showArchiveSubmit?: boolean;
+  hideTierSelector?: boolean;
   onOpenConnect?: () => void;
 }
 
@@ -70,7 +73,7 @@ export function LivePromptAiDock({
   isUpdatingPrompt,
   boardSignature,
   showArchiveSubmit = false,
-  onOpenConnect,
+  hideTierSelector = false,
 }: LivePromptAiDockProps) {
   const [aiReady, setAiReady] = React.useState<boolean>(
     () => isWebAiEnabled() && isWebAiConfigured(readWebAiConfig()),
@@ -130,7 +133,7 @@ export function LivePromptAiDock({
   );
 
   const focusPresets = React.useMemo(
-    () => resolveFocusPresetsForContext('divination', method),
+    () => resolveFocusPresetsForContext('divination', method === 'shiyue-oracle' ? 'tarot' : method),
     [method],
   );
 
@@ -258,36 +261,52 @@ export function LivePromptAiDock({
     !aiStreaming;
 
   return (
-    <aside className="live-prompt-dock" aria-label="AI 与提示词工作舱">
+    <aside className="live-prompt-dock" aria-label={aiReady ? 'AI 解读工作舱' : '专属提示词工作舱'}>
       <div className="live-dock-head">
         <div className="live-dock-title-group">
-          <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--accent-strong)]" aria-hidden="true" />
-          <strong className="text-[13.5px] font-extrabold text-[var(--text-strong)]">
-            AI 与提示词
-          </strong>
-          <span className="live-dock-tok-pill">
-            {isUpdatingPrompt ? '更新中…' : formattedPrompt ? `~${estimatedTokens} tok` : '待生成'}
-          </span>
+          {aiReady ? (
+            <>
+              <Bot className="h-3.5 w-3.5 shrink-0 text-[var(--accent-strong)]" aria-hidden="true" />
+              <strong className="text-[13.5px] font-extrabold text-[var(--text-strong)]">
+                AI 解读
+              </strong>
+            </>
+          ) : (
+            <>
+              <Sparkles
+                className="h-3.5 w-3.5 shrink-0 text-[var(--accent-strong)]"
+                aria-hidden="true"
+              />
+              <strong className="text-[13.5px] font-extrabold text-[var(--text-strong)]">
+                专属提示词
+              </strong>
+              <span className="live-dock-tok-pill">
+                {isUpdatingPrompt ? '更新中…' : formattedPrompt ? `~${estimatedTokens} tok` : '待生成'}
+              </span>
+            </>
+          )}
         </div>
 
-        <div className="live-dock-tier-pills" role="group" aria-label="提示词详略">
-          {PROMPT_TIER_ITEMS.map((item) => {
-            if (item.id === 'deep' && !supportsClassics) return null;
-            const active = effectiveTier === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                title={item.hint}
-                aria-pressed={active}
-                className={cn('live-dock-tier-pill', active && 'is-active')}
-                onClick={() => onChangePromptTier(item.id)}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
+        {!hideTierSelector ? (
+          <div className="live-dock-tier-pills" role="group" aria-label="提示词详略">
+            {PROMPT_TIER_ITEMS.map((item) => {
+              if (item.id === 'deep' && !supportsClassics) return null;
+              const active = effectiveTier === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  title={item.hint}
+                  aria-pressed={active}
+                  className={cn('live-dock-tier-pill', active && 'is-active')}
+                  onClick={() => onChangePromptTier(item.id)}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
       </div>
 
       <div className="live-dock-question-box">
@@ -295,7 +314,7 @@ export function LivePromptAiDock({
           type="text"
           value={question}
           aria-label="输入所问之事"
-          placeholder="输入所问之事，实时同步提示词"
+          placeholder={aiReady ? '输入所问之事，点击即可解读' : '输入所问之事，实时同步提示词'}
           className="h-9 text-[12.5px]"
           onChange={(e) => onChangeQuestion(e.target.value)}
           onKeyDown={(e) => {
@@ -322,15 +341,15 @@ export function LivePromptAiDock({
         </div>
       </div>
 
-      <div className="live-dock-actions">
-        {aiReady ? (
-          <>
+      {aiReady ? (
+        <>
+          <div className="live-dock-actions">
             {aiStreaming ? (
               <Button
                 type="button"
                 variant="destructive"
                 size="sm"
-                className="flex-1"
+                className="w-full"
                 onClick={handleStopStreaming}
               >
                 <Square className="h-3.5 w-3.5" aria-hidden="true" />
@@ -341,7 +360,7 @@ export function LivePromptAiDock({
                 type="button"
                 variant="primary"
                 size="sm"
-                className="flex-1"
+                className="w-full"
                 disabled={!formattedPrompt || isUpdatingPrompt}
                 onClick={handleStartInterpret}
               >
@@ -349,28 +368,115 @@ export function LivePromptAiDock({
                 <span>{aiMessages.length > 0 ? '重新解读' : 'AI 原地解读'}</span>
               </Button>
             )}
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              disabled={!formattedPrompt}
-              onClick={() => void handleCopyPrompt()}
-            >
-              {copiedPrompt ? (
-                <Check className="h-3.5 w-3.5 text-[var(--success-text)]" aria-hidden="true" />
-              ) : (
-                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              <span>{copiedPrompt ? '已复制' : '复制提示词'}</span>
-            </Button>
-          </>
-        ) : (
-          <>
+          </div>
+
+          {isBoardStale ? (
+            <div className="live-dock-stale-bar" role="status">
+              <span>盘面已更新</span>
+              <button
+                type="button"
+                className="live-dock-inline-link"
+                disabled={!formattedPrompt || isUpdatingPrompt}
+                onClick={handleStartInterpret}
+              >
+                按新盘重解
+              </button>
+            </div>
+          ) : null}
+
+          {aiStatus ? <div className="live-dock-status">{aiStatus}</div> : null}
+
+          {aiMessages.length > 0 ? (
+            <div className="live-dock-ai-stream">
+              <div className="live-dock-ai-messages">
+                {aiMessages.map((msg, idx) => (
+                  <div
+                    key={idx}
+                    className={cn(
+                      'live-dock-ai-msg',
+                      msg.role === 'user' ? 'is-user' : 'is-assistant',
+                    )}
+                  >
+                    <div className="live-dock-ai-msg-head">
+                      <span>{msg.role === 'user' ? '追问' : 'AI 解读'}</span>
+                      {msg.role === 'assistant' && msg.content ? (
+                        <button
+                          type="button"
+                          className="live-dock-inline-link"
+                          onClick={() => void handleCopyReply(msg.content, idx)}
+                        >
+                          {copiedReplyIdx === idx ? '已复制' : '复制回复'}
+                        </button>
+                      ) : null}
+                    </div>
+                    {msg.role === 'assistant' ? (
+                      msg.content ? (
+                        <AgentMarkdown content={msg.content} />
+                      ) : (
+                        <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          <span>正在推演解读…</span>
+                        </div>
+                      )
+                    ) : (
+                      <p className="m-0 whitespace-pre-wrap text-xs">{msg.content}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="live-dock-followup-row">
+                <Input
+                  type="text"
+                  value={followupDraft}
+                  placeholder="针对此盘继续追问…"
+                  className="h-8 flex-1 text-xs"
+                  disabled={aiStreaming}
+                  onChange={(e) => setFollowupDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handleSendFollowup();
+                    }
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="xs"
+                  disabled={!followupDraft.trim() || aiStreaming}
+                  onClick={handleSendFollowup}
+                >
+                  <Send className="h-3 w-3" aria-hidden="true" />
+                  <span>发送</span>
+                </Button>
+                <Button type="button" variant="ghost" size="xs" onClick={handleClearAi}>
+                  清空
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          {showArchiveSubmit ? (
+            <div className="live-dock-footer is-archive-only">
+              <button
+                type="submit"
+                className="workspace-ui-button is-secondary live-dock-archive-btn"
+              >
+                存为记录
+              </button>
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <div className="live-dock-actions">
             <Button
               type="button"
               variant="primary"
               size="sm"
-              className="flex-1"
+              className="w-full"
               disabled={!formattedPrompt}
               onClick={() => void handleCopyPrompt()}
             >
@@ -381,134 +487,40 @@ export function LivePromptAiDock({
               )}
               <span>{copiedPrompt ? '已复制提示词' : '复制专属提示词'}</span>
             </Button>
-            {onOpenConnect ? (
-              <Button type="button" variant="secondary" size="sm" onClick={onOpenConnect}>
-                <Bot className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>接入内置 AI</span>
-              </Button>
-            ) : null}
-          </>
-        )}
-      </div>
-
-      <ExternalAiShareButtons promptText={formattedPrompt} disabled={!formattedPrompt} size="xs" />
-
-      {isBoardStale ? (
-        <div className="live-dock-stale-bar" role="status">
-          <span>盘面已更新</span>
-          <button
-            type="button"
-            className="live-dock-inline-link"
-            disabled={!formattedPrompt || isUpdatingPrompt}
-            onClick={handleStartInterpret}
-          >
-            按新盘重解
-          </button>
-        </div>
-      ) : null}
-
-      {aiStatus ? <div className="live-dock-status">{aiStatus}</div> : null}
-
-      {aiMessages.length > 0 ? (
-        <div className="live-dock-ai-stream">
-          <div className="live-dock-ai-messages">
-            {aiMessages.map((msg, idx) => (
-              <div
-                key={idx}
-                className={cn(
-                  'live-dock-ai-msg',
-                  msg.role === 'user' ? 'is-user' : 'is-assistant',
-                )}
-              >
-                <div className="live-dock-ai-msg-head">
-                  <span>{msg.role === 'user' ? '追问' : 'AI 解读'}</span>
-                  {msg.role === 'assistant' && msg.content ? (
-                    <button
-                      type="button"
-                      className="live-dock-inline-link"
-                      onClick={() => void handleCopyReply(msg.content, idx)}
-                    >
-                      {copiedReplyIdx === idx ? '已复制' : '复制回复'}
-                    </button>
-                  ) : null}
-                </div>
-                {msg.role === 'assistant' ? (
-                  msg.content ? (
-                    <AgentMarkdown content={msg.content} />
-                  ) : (
-                    <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                      <span>正在推演解读…</span>
-                    </div>
-                  )
-                ) : (
-                  <p className="m-0 whitespace-pre-wrap text-xs">{msg.content}</p>
-                )}
-              </div>
-            ))}
           </div>
 
-          <div className="live-dock-followup-row">
-            <Input
-              type="text"
-              value={followupDraft}
-              placeholder="针对此盘继续追问…"
-              className="h-8 flex-1 text-xs"
-              disabled={aiStreaming}
-              onChange={(e) => setFollowupDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  handleSendFollowup();
-                }
-              }}
-            />
-            <Button
+          <ExternalAiShareButtons promptText={formattedPrompt} disabled={!formattedPrompt} size="xs" />
+
+          <div className="live-dock-footer">
+            <button
               type="button"
-              variant="primary"
-              size="xs"
-              disabled={!followupDraft.trim() || aiStreaming}
-              onClick={handleSendFollowup}
+              className="live-dock-preview-toggle"
+              disabled={!formattedPrompt}
+              onClick={() => setPreviewOpen((v) => !v)}
             >
-              <Send className="h-3 w-3" aria-hidden="true" />
-              <span>发送</span>
-            </Button>
-            <Button type="button" variant="ghost" size="xs" onClick={handleClearAi}>
-              清空
-            </Button>
+              {previewOpen ? (
+                <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>{previewOpen ? '收起提示词' : '预览提示词'}</span>
+            </button>
+
+            {showArchiveSubmit ? (
+              <button
+                type="submit"
+                className="workspace-ui-button is-secondary live-dock-archive-btn"
+              >
+                存为记录
+              </button>
+            ) : null}
           </div>
-        </div>
-      ) : null}
 
-      <div className="live-dock-footer">
-        <button
-          type="button"
-          className="live-dock-preview-toggle"
-          disabled={!formattedPrompt}
-          onClick={() => setPreviewOpen((v) => !v)}
-        >
-          {previewOpen ? (
-            <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-          ) : (
-            <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-          )}
-          <span>{previewOpen ? '收起提示词' : '预览提示词'}</span>
-        </button>
-
-        {showArchiveSubmit ? (
-          <button
-            type="submit"
-            className="workspace-ui-button is-secondary live-dock-archive-btn"
-          >
-            存为记录
-          </button>
-        ) : null}
-      </div>
-
-      {previewOpen && formattedPrompt ? (
-        <pre className="live-dock-prompt-pre">{formattedPrompt}</pre>
-      ) : null}
+          {previewOpen && formattedPrompt ? (
+            <pre className="live-dock-prompt-pre">{formattedPrompt}</pre>
+          ) : null}
+        </>
+      )}
     </aside>
   );
 }

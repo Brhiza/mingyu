@@ -16,7 +16,9 @@ import {
 import { RitualTimeControl } from './RitualStageShell';
 import { DivinationMethodRenderer } from './DivinationMethodRenderer';
 import {
+  CARD_TABLE_METHODS,
   LIVE_CHART_METHODS,
+  OPEN_STUDIO_METHODS,
   RITUAL_SELF_SUBMIT_METHODS,
   buildDivinationPayload,
   toBeijingPartsFromDate,
@@ -283,7 +285,7 @@ export function DivinationFormPanel({
   const stateSnapshot = React.useMemo<DivinationFormStateSnapshot>(
     () => ({
       method,
-      question: LIVE_CHART_METHODS.has(method) ? liveQuestion : undefined,
+      question: OPEN_STUDIO_METHODS.has(method) ? liveQuestion : undefined,
       nowYear: nowParts.year,
       timeMode,
       customDate,
@@ -875,9 +877,36 @@ export function DivinationFormPanel({
         setSsgwShaking(false);
         setSsgwThrowing(false);
         setFormError(null);
+        setSsgwNumber('');
+        setSsgwConfirmed(false);
+        setSsgwBeiPair(undefined);
+        setSsgwBeiMessage('');
+        setSsgwBeiHistory([]);
         setSsgwMode(next);
       }}
       onChangeSsgwNumber={setSsgwNumber}
+      onRandomDrawSsgw={() => {
+        clearRitualTimer();
+        setSsgwShaking(false);
+        setSsgwThrowing(false);
+        setFormError(null);
+        setSsgwBeiPair(undefined);
+        setSsgwBeiMessage('');
+        setSsgwBeiHistory([]);
+        setSsgwNumber(String(Math.floor(Math.random() * 92) + 1));
+        setSsgwConfirmed(true);
+      }}
+      onResetSsgwRandom={() => {
+        clearRitualTimer();
+        setSsgwShaking(false);
+        setSsgwThrowing(false);
+        setFormError(null);
+        setSsgwNumber('');
+        setSsgwConfirmed(false);
+        setSsgwBeiPair(undefined);
+        setSsgwBeiMessage('');
+        setSsgwBeiHistory([]);
+      }}
       onRequestSsgwShake={() => {
         if (ssgwShaking || ssgwThrowing) return;
         clearRitualTimer();
@@ -924,7 +953,9 @@ export function DivinationFormPanel({
   );
 
   const isLiveChart = LIVE_CHART_METHODS.has(method);
-  const isStudioSurface = RITUAL_SELF_SUBMIT_METHODS.has(method) && !isLiveChart;
+  const isCardTable = CARD_TABLE_METHODS.has(method);
+  const isOpenStudio = OPEN_STUDIO_METHODS.has(method);
+  const isStudioSurface = RITUAL_SELF_SUBMIT_METHODS.has(method) && !isOpenStudio;
 
   return (
     <div
@@ -932,10 +963,12 @@ export function DivinationFormPanel({
         method === 'almanac'
           ? ' is-almanac'
           : method === 'ssgw'
-            ? ' is-ssgw-page'
-            : isLiveChart
-              ? ' is-wide is-live-chart-page'
-              : ''
+            ? ' is-wide is-ssgw-page is-ssgw-altar-page'
+            : isCardTable
+              ? ' is-wide is-card-table-page'
+              : isLiveChart
+                ? ' is-wide is-live-chart-page'
+                : ''
       }`}
     >
       <div className="divination-workspace-shell is-input-only divination-panel-shell">
@@ -964,7 +997,7 @@ export function DivinationFormPanel({
               {formError ? <div className="workspace-ui-form-error">{formError}</div> : null}
               {renderSubmitActions()}
             </>
-          ) : isLiveChart ? (
+          ) : isOpenStudio ? (
             <section className="workspace-ui-form-surface divination-form-card is-live-chart-card is-live-chart-surface">
               {renderMethodContent()}
               {formError ? <div className="workspace-ui-form-error">{formError}</div> : null}

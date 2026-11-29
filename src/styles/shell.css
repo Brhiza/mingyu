@@ -64,7 +64,9 @@
   box-sizing: border-box;
 }
 
-#v2-workspace-root .workspace-divination-page.is-live-chart-page {
+#v2-workspace-root .workspace-divination-page.is-live-chart-page,
+#v2-workspace-root .workspace-divination-page.is-card-table-page,
+#v2-workspace-root .workspace-divination-page.is-ssgw-altar-page {
   width: min(1360px, 100%);
   max-width: min(1360px, 100%);
 }

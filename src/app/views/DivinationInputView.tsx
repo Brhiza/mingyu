@@ -47,6 +47,9 @@ export function DivinationInputView({
   onExecuteDivination,
 }: DivinationInputViewProps) {
   const isLiveChart = LIVE_CHART_METHODS.has(activeDivMethod);
+  const isCardTable =
+    activeDivId === 'tarot' || activeDivId === 'lenormand' || activeDivId === 'shiyue-oracle';
+  const isSsgwAltar = activeDivId === 'ssgw';
 
   React.useEffect(() => {
     if (activeDivId === 'shiyue-oracle') return;
@@ -56,7 +59,13 @@ export function DivinationInputView({
   return (
     <div
       className={`workspace-ui-screen workspace-focused-page workspace-divination-page ${
-        isLiveChart ? 'is-wide is-live-chart-page' : 'is-narrow'
+        isLiveChart
+          ? 'is-wide is-live-chart-page'
+          : isCardTable
+            ? 'is-wide is-card-table-page'
+            : isSsgwAltar
+              ? 'is-wide is-ssgw-altar-page'
+              : 'is-narrow'
       }`}
     >
       {isStandaloneHomeMethod(activeDivId) ? (

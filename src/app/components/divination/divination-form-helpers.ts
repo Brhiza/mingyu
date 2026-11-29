@@ -17,6 +17,15 @@ export const LIVE_CHART_METHODS = new Set<DivinationFormMethod>([
   'wuyun-liuqi',
 ]);
 
+export const CARD_TABLE_METHODS = new Set<DivinationFormMethod>(['tarot', 'lenormand']);
+
+export const OPEN_STUDIO_METHODS = new Set<DivinationFormMethod>([
+  ...LIVE_CHART_METHODS,
+  'tarot',
+  'lenormand',
+  'ssgw',
+]);
+
 export const RITUAL_SELF_SUBMIT_METHODS = new Set<DivinationFormMethod>([
   'ssgw',
   'liuyao',
@@ -322,12 +331,12 @@ export function buildDivinationPayload(s: DivinationFormStateSnapshot): Record<s
         spread: spreadInfo.id,
         ...(s.tarotDeckScope === 'major' ? { deckScope: 'major' } : {}),
       };
-      if (s.tarotDrawMode !== 'random' && s.tarotDrawnCards.length === spreadInfo.cardCount) {
+      if (s.tarotDrawnCards.length === spreadInfo.cardCount) {
         tarotObj.manualCards = s.tarotDrawnCards.map((c) => ({
           id: c.id,
           reversed: Boolean(c.reversed),
         }));
-        tarotObj.selectionMode = s.tarotDrawMode;
+        tarotObj.selectionMode = s.tarotDrawMode === 'manual' ? 'manual' : 'interactive';
       } else if (s.tarotDrawMode === 'random') {
         tarotObj.reversalMode = s.tarotReversalMode;
       }
@@ -339,12 +348,9 @@ export function buildDivinationPayload(s: DivinationFormStateSnapshot): Record<s
         LENORMAND_SPREAD_LIST.find((sp) => sp.id === s.lenormandSpreadId) ??
         LENORMAND_SPREAD_LIST[1]!;
       const lenObj: Record<string, unknown> = { spread: spreadInfo.id };
-      if (
-        s.lenormandDrawMode !== 'random' &&
-        s.lenormandDrawnCards.length === spreadInfo.cardCount
-      ) {
+      if (s.lenormandDrawnCards.length === spreadInfo.cardCount) {
         lenObj.manualCardIds = s.lenormandDrawnCards.map((c) => c.id);
-        lenObj.selectionMode = s.lenormandDrawMode;
+        lenObj.selectionMode = s.lenormandDrawMode === 'manual' ? 'manual' : 'interactive';
       }
       return { question, lenormand: lenObj };
     }
@@ -374,18 +380,17 @@ export function buildDivinationPayload(s: DivinationFormStateSnapshot): Record<s
     }
 
     case 'ssgw': {
-      if (s.ssgwMode === 'manual') {
-        const num = Math.min(92, Math.max(1, Number.parseInt(s.ssgwNumber, 10) || 36));
+      const parsed = Number.parseInt(s.ssgwNumber, 10);
+      if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 92) {
         return {
           question,
-          ssgw: { method: 'manual', number: num },
+          ssgw: { method: 'manual', number: parsed },
         };
       }
-      if (s.ssgwMode === 'interactive' && s.ssgwNumber) {
-        const num = Math.min(92, Math.max(1, Number.parseInt(s.ssgwNumber, 10) || 36));
+      if (s.ssgwMode === 'manual') {
         return {
           question,
-          ssgw: { method: 'manual', number: num },
+          ssgw: { method: 'manual', number: 36 },
         };
       }
       return {

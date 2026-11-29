@@ -18,7 +18,9 @@ import {
 } from '../../../web-boards/tarot-card-art';
 import { UiSegmentedControl } from '../shared/UiSegmentedControl';
 import { Select } from '../../../components/ui';
-import { RitualStageShell } from './RitualStageShell';
+import { clearVisualBoard, renderVisualBoard } from '../../../web-boards';
+import { LivePromptAiDock, type PromptTier } from './LivePromptAiDock';
+import { useLiveDivinationCalc } from './useLiveDivinationCalc';
 import {
   LENORMAND_SPREAD_LIST,
   LabeledSelect,
@@ -578,6 +580,9 @@ function LenormandCardFace({ card }: { card: { id: number; name: string } }) {
 export function CardDrawStudio({
   method,
   showSubmitButton = false,
+  buildPayload,
+  question = '',
+  onChangeQuestion,
   tarotSpreadId,
   tarotDeckScope,
   tarotDrawMode,
@@ -597,6 +602,9 @@ export function CardDrawStudio({
 }: {
   method: 'tarot' | 'lenormand';
   showSubmitButton?: boolean;
+  buildPayload: () => Record<string, unknown>;
+  question?: string;
+  onChangeQuestion?: (next: string) => void;
   tarotSpreadId: string;
   tarotDeckScope: 'all' | 'major';
   tarotDrawMode: 'interactive' | 'random' | 'manual';
@@ -623,10 +631,12 @@ export function CardDrawStudio({
   const [pickedFanIndices, setPickedFanIndices] = React.useState<number[]>([]);
   const [focusedFanIndex, setFocusedFanIndex] = React.useState<number | null>(null);
   const [shuffleSeed, setShuffleSeed] = React.useState(0);
+  const [promptTier, setPromptTier] = React.useState<PromptTier>('standard');
   const shuffledDeckRef = React.useRef<Array<ShuffledTarotCard | ShuffledLenormandCard> | null>(null);
   const drawingRef = React.useRef(false);
   const shuffleTimerRef = React.useRef<number | null>(null);
   const batchTimerRef = React.useRef<number | null>(null);
+  const boardHostRef = React.useRef<HTMLDivElement | null>(null);
 
   const clearCardTimers = React.useCallback(() => {
     if (shuffleTimerRef.current !== null) {
@@ -824,13 +834,68 @@ export function CardDrawStudio({
     else onChangeLenormandDrawnCards([]);
   };
 
-  const allInteractiveDrawn = currentMode === 'interactive' && drawn.length >= currentSpread.cardCount;
-  const isComplete = currentMode !== 'interactive' || allInteractiveDrawn;
+  const triggerDrawAllRandom = async () => {
+    if (isShufflingCards || isBatchDrawing || drawingRef.current) return;
+    drawingRef.current = true;
+    setIsBatchDrawing(true);
+    try {
+      shuffledDeckRef.current = null;
+      setPickedFanIndices([]);
+      let acc: DrawnCardItem[] = [];
+      for (let i = 0; i < currentSpread.cardCount; i += 1) {
+        acc = await drawSingleNext(acc);
+      }
+      if (isTarot) onChangeTarotDrawnCards(acc);
+      else onChangeLenormandDrawnCards(acc);
+    } finally {
+      drawingRef.current = false;
+      setIsBatchDrawing(false);
+    }
+  };
+
+  const hasCompleteSpread = drawn.length === currentSpread.cardCount;
   const nextPositionName = currentSpread.positions[drawn.length] ?? `第 ${drawn.length + 1} 张`;
 
+  const livePayload = React.useMemo(
+    () => (hasCompleteSpread ? buildPayload() : {}),
+    [buildPayload, hasCompleteSpread],
+  );
+
+  const calc = useLiveDivinationCalc({
+    method,
+    enabled: hasCompleteSpread,
+    payload: livePayload,
+    question,
+    promptTier,
+  });
+
+  React.useEffect(() => {
+    const host = boardHostRef.current;
+    if (!host || !hasCompleteSpread || currentMode === 'manual') {
+      if (host) clearVisualBoard(host);
+      return;
+    }
+    if (!calc.result) return;
+    let cancelled = false;
+    void renderVisualBoard(host, method, calc.result).then((ok) => {
+      if (cancelled && host) clearVisualBoard(host);
+      if (!ok && host) clearVisualBoard(host);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [calc.result, currentMode, hasCompleteSpread, method]);
+
+  React.useEffect(() => {
+    const host = boardHostRef.current;
+    return () => {
+      if (host) clearVisualBoard(host);
+    };
+  }, []);
+
   const stepBar =
-    currentMode === 'interactive' ? (
-      <div className="ritual-step-bar card-studio-step-bar" aria-label="抽牌仪式进度">
+    currentMode === 'interactive' && !hasCompleteSpread ? (
+      <div className="ritual-step-bar card-studio-step-bar" aria-label="抽牌进度">
         <span
           className={`ritual-step-pill${shuffleSeed > 0 || drawn.length > 0 ? ' is-done' : ''}${
             isShufflingCards ? ' is-current' : ''
@@ -838,330 +903,390 @@ export function CardDrawStudio({
         >
           壹 洗牌
         </span>
-        <span
-          className={`ritual-step-pill${
-            allInteractiveDrawn ? ' is-done' : !isShufflingCards ? ' is-current' : ''
-          }`}
-        >
+        <span className={`ritual-step-pill${!isShufflingCards ? ' is-current' : ''}`}>
           {`贰 抽牌 (${drawn.length}/${currentSpread.cardCount})`}
         </span>
-        <span className={`ritual-step-pill${allInteractiveDrawn ? ' is-current is-done' : ''}`}>
-          叁 启牌
-        </span>
+        <span className="ritual-step-pill">叁 启牌</span>
         <span className="card-studio-step-label">
-          {isShufflingCards
-            ? '净心洗牌中…'
-            : allInteractiveDrawn
-              ? '牌阵已成'
-              : `待抽：${nextPositionName}`}
+          {isShufflingCards ? '洗牌中…' : `待抽：${nextPositionName}`}
         </span>
       </div>
     ) : null;
 
-  const actions =
-    currentMode === 'interactive' && !allInteractiveDrawn ? (
-      <>
-        <button
-          type="button"
-          className="workspace-ui-button is-primary ritual-primary-btn"
-          disabled={isBatchDrawing || isShufflingCards}
-          onClick={() => void triggerDrawNext(focusedFanIndex ?? undefined)}
-        >
-          {isShufflingCards
-            ? '洗牌中…'
-            : focusedFanIndex !== null
-              ? `翻开第 ${focusedFanIndex + 1} 张 · ${nextPositionName}`
-              : `抽第 ${drawn.length + 1} 张 · ${nextPositionName}`}
-        </button>
-        <button
-          type="button"
-          className="workspace-ui-button is-secondary"
-          disabled={isBatchDrawing || isShufflingCards}
-          onClick={() => void triggerDrawRemaining()}
-        >
-          {isBatchDrawing ? '补抽中…' : '一键补抽'}
-        </button>
-        {drawn.length > 0 ? (
-          <button
-            type="button"
-            className="workspace-ui-button is-secondary manual-reset-inline-btn"
-            disabled={isBatchDrawing || isShufflingCards}
-            onClick={handleResetDrawn}
-          >
-            重洗
-          </button>
-        ) : null}
-      </>
-    ) : showSubmitButton ? (
-      <>
-        <button type="submit" className="workspace-ui-button is-primary ritual-primary-btn">
-          开始占卜
-        </button>
-        {currentMode === 'interactive' && drawn.length > 0 ? (
-          <button type="button" className="workspace-ui-button is-secondary" onClick={handleResetDrawn}>
-            重新洗牌
-          </button>
-        ) : null}
-      </>
-    ) : null;
-
   const previewCount = Math.min(currentSpread.cardCount, 6);
 
-  return (
-    <RitualStageShell
-      showSubmitButton={showSubmitButton}
-      stepBar={stepBar}
-      actions={actions}
-      isComplete={isComplete}
-      subHeader={
-        <div className="card-studio-config-bar">
-          <div className="card-studio-config-mode">
-            <UiSegmentedControl<'random' | 'interactive' | 'manual'>
-              value={currentMode}
+  const configToolbar = (
+    <div className="card-table-toolbar">
+      <div className="card-studio-config-bar">
+        <div className="card-studio-config-mode">
+          <UiSegmentedControl<'random' | 'interactive' | 'manual'>
+            value={currentMode}
+            options={[
+              { value: 'random', label: '随机抽牌' },
+              { value: 'interactive', label: '逐张抽牌' },
+              { value: 'manual', label: '手动录牌' },
+            ]}
+            onChange={(next) => {
+              shuffledDeckRef.current = null;
+              if (isTarot) {
+                onChangeTarotDrawnCards([]);
+                onChangeTarotDrawMode(next);
+              } else {
+                onChangeLenormandDrawnCards([]);
+                onChangeLenormandDrawMode(next);
+              }
+            }}
+          />
+        </div>
+        <div className="card-studio-config-select">
+          <Select
+            size="sm"
+            aria-label={`选择${isTarot ? '塔罗' : '雷诺曼'}牌阵`}
+            value={currentSpreadId}
+            onValueChange={(val) => {
+              shuffledDeckRef.current = null;
+              if (isTarot) {
+                onChangeTarotDrawnCards([]);
+                onChangeTarotSpreadId(val);
+              } else {
+                onChangeLenormandDrawnCards([]);
+                onChangeLenormandSpreadId(val);
+              }
+            }}
+          >
+            {isTarot
+              ? TAROT_SPREAD_CATEGORIES.map((cat) => (
+                  <optgroup key={cat.id} label={cat.label}>
+                    {cat.spreadIds.map((sid) => {
+                      const sp = spreads.find((s) => s.id === sid);
+                      if (!sp) return null;
+                      return (
+                        <option key={sp.id} value={sp.id}>
+                          {`${sp.name}（${sp.cardCount} 张）`}
+                        </option>
+                      );
+                    })}
+                  </optgroup>
+                ))
+              : spreads.map((sp) => (
+                  <option key={sp.id} value={sp.id}>
+                    {`${sp.name}（${sp.cardCount} 张）`}
+                  </option>
+                ))}
+          </Select>
+        </div>
+
+        {isTarot ? (
+          <div className="card-studio-config-pills">
+            <UiSegmentedControl<'all' | 'major'>
+              value={tarotDeckScope}
               options={[
-                { value: 'random', label: '随机抽牌' },
-                { value: 'interactive', label: '逐张抽牌' },
-                { value: 'manual', label: '手动录牌' },
+                { value: 'all', label: '78张' },
+                { value: 'major', label: '大阿22' },
               ]}
-              onChange={(next) => {
+              onChange={(nextScope) => {
                 shuffledDeckRef.current = null;
-                if (isTarot) {
-                  onChangeTarotDrawnCards([]);
-                  onChangeTarotDrawMode(next);
-                } else {
-                  onChangeLenormandDrawnCards([]);
-                  onChangeLenormandDrawMode(next);
-                }
+                onChangeTarotDrawnCards([]);
+                onChangeTarotDeckScope(nextScope);
               }}
             />
-          </div>
-          <div className="card-studio-config-select">
-            <Select
-              size="sm"
-              aria-label={`选择${isTarot ? '塔罗' : '雷诺曼'}牌阵`}
-              value={currentSpreadId}
-              onValueChange={(val) => {
-                shuffledDeckRef.current = null;
-                if (isTarot) {
-                  onChangeTarotDrawnCards([]);
-                  onChangeTarotSpreadId(val);
-                } else {
-                  onChangeLenormandDrawnCards([]);
-                  onChangeLenormandSpreadId(val);
-                }
-              }}
-            >
-              {isTarot
-                ? TAROT_SPREAD_CATEGORIES.map((cat) => (
-                    <optgroup key={cat.id} label={cat.label}>
-                      {cat.spreadIds.map((sid) => {
-                        const sp = spreads.find((s) => s.id === sid);
-                        if (!sp) return null;
-                        return (
-                          <option key={sp.id} value={sp.id}>
-                            {`${sp.name}（${sp.cardCount} 张）`}
-                          </option>
-                        );
-                      })}
-                    </optgroup>
-                  ))
-                : spreads.map((sp) => (
-                    <option key={sp.id} value={sp.id}>
-                      {`${sp.name}（${sp.cardCount} 张）`}
-                    </option>
-                  ))}
-            </Select>
-          </div>
-
-          {isTarot ? (
-            <div className="card-studio-config-pills">
-              <UiSegmentedControl<'all' | 'major'>
-                value={tarotDeckScope}
+            {tarotDrawMode !== 'manual' ? (
+              <UiSegmentedControl<'realistic' | 'balanced' | 'upright-only'>
+                value={tarotReversalMode}
                 options={[
-                  { value: 'all', label: '78张' },
-                  { value: 'major', label: '大阿22' },
+                  { value: 'realistic', label: '30%逆' },
+                  { value: 'balanced', label: '50%逆' },
+                  { value: 'upright-only', label: '仅正位' },
                 ]}
-                onChange={(nextScope) => {
+                onChange={(nextRev) => {
                   shuffledDeckRef.current = null;
                   onChangeTarotDrawnCards([]);
-                  onChangeTarotDeckScope(nextScope);
+                  onChangeTarotReversalMode(nextRev);
                 }}
               />
-              {tarotDrawMode !== 'manual' ? (
-                <UiSegmentedControl<'realistic' | 'balanced' | 'upright-only'>
-                  value={tarotReversalMode}
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+
+  const manualSelectorsSurface = (
+    <div className="card-table-surface">
+      <div className="workspace-ui-form-body card-studio-manual-wrap">
+        <div className="tarot-manual-preview-row">
+          {drawn.slice(0, 6).map((c, idx) =>
+            isTarot ? (
+              <TarotCardFace key={idx} card={c} deckId={activeTarotDeck} />
+            ) : (
+              <LenormandCardFace key={idx} card={c} />
+            ),
+          )}
+        </div>
+
+        {drawn.slice(0, currentSpread.cardCount).map((item, i) => {
+          const posName = currentSpread.positions[i] ?? `第 ${i + 1} 张`;
+          return (
+            <div
+              key={i}
+              className={`workspace-ui-form-row${isTarot ? ' is-two-column' : ''}`}
+            >
+              <LabeledSelect
+                label={`${i + 1}. ${posName}`}
+                options={deckForManual.map((d) => ({
+                  value: String(d.id),
+                  label: `${d.id}. ${d.name}`,
+                }))}
+                value={String(item.id)}
+                onChange={(val) => {
+                  const picked =
+                    deckForManual.find((d) => d.id === Number(val)) ?? deckForManual[0]!;
+                  const next = [...drawn];
+                  next[i] = { ...next[i]!, id: picked.id, name: picked.name };
+                  if (isTarot) onChangeTarotDrawnCards(next);
+                  else onChangeLenormandDrawnCards(next);
+                }}
+              />
+              {isTarot ? (
+                <LabeledSelect
+                  label="正逆位"
                   options={[
-                    { value: 'realistic', label: '30%逆' },
-                    { value: 'balanced', label: '50%逆' },
-                    { value: 'upright-only', label: '仅正位' },
+                    { value: 'false', label: '正位' },
+                    { value: 'true', label: '逆位' },
                   ]}
-                  onChange={(nextRev) => {
-                    shuffledDeckRef.current = null;
-                    onChangeTarotDrawnCards([]);
-                    onChangeTarotReversalMode(nextRev);
+                  value={String(Boolean(item.reversed))}
+                  onChange={(val) => {
+                    const next = [...drawn];
+                    next[i] = { ...next[i]!, reversed: val === 'true' };
+                    onChangeTarotDrawnCards(next);
                   }}
                 />
               ) : null}
             </div>
-          ) : null}
-        </div>
-      }
-    >
-      {currentMode === 'random' ? (
-        <div className="card-studio-table">
-          <div className="tarot-preview-cards-row">
-            {Array.from({ length: previewCount }, (_, i) => {
-              const posName = currentSpread.positions[i] ?? `第 ${i + 1} 牌位`;
-              return (
-                <div key={i} className="card-studio-slot">
-                  <small className="card-studio-slot-pos">{`${i + 1}. ${posName}`}</small>
-                  <CardBackTile
-                    label={posName}
-                    deckTheme={isTarot ? 'tarot' : 'lenormand'}
-                    backUrl={backUrl}
-                  />
-                </div>
-              );
-            })}
-          </div>
-          {currentSpread.cardCount > 6 ? (
-            <div className="card-studio-overflow-note">
-              {`＋ 其余 ${currentSpread.cardCount - 6} 个牌位将在起卦结果中完整展开`}
-            </div>
-          ) : null}
-        </div>
-      ) : currentMode === 'interactive' ? (
-        <div className="interactive-draw-session card-studio-table">
-          <div className="tarot-interactive-spread-row">
-            {Array.from({ length: previewCount }, (_, idx) => {
-              const posName = currentSpread.positions[idx] ?? `第 ${idx + 1} 张`;
-              const drawnCard = drawn[idx];
-              return (
-                <div key={idx} className={`card-studio-slot${drawnCard ? ' is-revealed' : ''}`}>
-                  <small className="card-studio-slot-pos">{`${idx + 1}. ${posName}`}</small>
-                  {drawnCard ? (
-                    <>
-                      <div className="card-studio-reveal-face">
-                        {isTarot ? (
-                          <TarotCardFace card={drawnCard} deckId={activeTarotDeck} />
-                        ) : (
-                          <LenormandCardFace card={drawnCard} />
-                        )}
-                      </div>
-                      <div className="tarot-slot-drawn-caption">
-                        {`${drawnCard.name}${
-                          drawnCard.reversed === undefined
-                            ? ''
-                            : drawnCard.reversed
-                              ? ' · 逆位'
-                              : ' · 正位'
-                        }`}
-                      </div>
-                    </>
-                  ) : (
-                    <CardBackTile
-                      label={posName}
-                      active={idx === drawn.length}
-                      deckTheme={isTarot ? 'tarot' : 'lenormand'}
-                      backUrl={backUrl}
-                      onClick={
-                        idx === drawn.length
-                          ? () => void triggerDrawNext(focusedFanIndex ?? undefined)
-                          : undefined
-                      }
-                    />
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          );
+        })}
+      </div>
+    </div>
+  );
 
-          {drawn.length < currentSpread.cardCount ? (
-            <ScrollableCardDeckPanel
-              fanCount={deckCount}
-              pickedIndices={pickedFanIndices}
-              isShuffling={isShufflingCards}
-              isBusy={isBatchDrawing}
-              shuffleSeed={shuffleSeed}
-              nextPositionName={nextPositionName}
-              deckTheme={isTarot ? 'tarot' : 'lenormand'}
-              backUrl={backUrl}
-              onPickCard={(f) => void triggerDrawNext(f)}
-              onShuffle={triggerShuffleCards}
-              onActiveIndexChange={setFocusedFanIndex}
-            />
-          ) : null}
+  return (
+    <div className={`card-table-app${hasCompleteSpread ? ' is-revealed' : ''}`}>
+      {configToolbar}
 
-          {drawn.length > 0 && currentSpread.cardCount > 6 ? (
-            <div className="manual-record-list">
-              {drawn.map((c, idx) => (
-                <div key={idx} className="manual-record-item is-revealed">
-                  <span>{currentSpread.positions[idx] ?? c.position}</span>
-                  <strong>
-                    {`${c.name}${
-                      c.reversed === undefined ? '' : c.reversed ? ' · 逆位' : ' · 正位'
-                    }`}
-                  </strong>
+      {hasCompleteSpread ? (
+        <div className="card-table-split is-complete">
+          <div className="card-table-main-col">
+            {currentMode === 'manual' ? (
+              manualSelectorsSurface
+            ) : (
+              <div className="card-table-surface is-revealed">
+                <div className="card-table-surface-head">
+                  <div className="card-table-surface-meta">
+                    <strong>{currentSpread.name}</strong>
+                    <span>{`已启 ${drawn.length} 张`}</span>
+                  </div>
+                  <div className="card-table-surface-btns">
+                    {currentMode === 'random' ? (
+                      <button
+                        type="button"
+                        disabled={isBatchDrawing}
+                        className="workspace-ui-button is-secondary"
+                        onClick={() => void triggerDrawAllRandom()}
+                      >
+                        {isBatchDrawing ? '抽牌中…' : '重抽一组'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="workspace-ui-button is-secondary"
+                        onClick={handleResetDrawn}
+                      >
+                        重新洗牌
+                      </button>
+                    )}
+                  </div>
                 </div>
-              ))}
-            </div>
-          ) : null}
-        </div>
-      ) : (
-        <div className="workspace-ui-form-body card-studio-manual-wrap">
-          <div className="tarot-manual-preview-row">
-            {drawn.slice(0, 6).map((c, idx) =>
-              isTarot ? (
-                <TarotCardFace key={idx} card={c} deckId={activeTarotDeck} />
-              ) : (
-                <LenormandCardFace key={idx} card={c} />
-              ),
+
+                {calc.error ? (
+                  <div className="workspace-ui-form-error live-chart-error">
+                    <span>{calc.error}</span>
+                    <button type="button" className="ritual-mini-btn" onClick={calc.retry}>
+                      重试
+                    </button>
+                  </div>
+                ) : null}
+
+                <div className={`card-table-board-stage${calc.loading ? ' is-loading' : ''}`}>
+                  {calc.loading && !calc.result ? (
+                    <div className="tarot-interactive-spread-row">
+                      {drawn.slice(0, previewCount).map((drawnCard, idx) => (
+                        <div key={idx} className="card-studio-slot is-revealed">
+                          <small className="card-studio-slot-pos">
+                            {`${idx + 1}. ${currentSpread.positions[idx] ?? drawnCard.position}`}
+                          </small>
+                          <div className="card-studio-reveal-face">
+                            {isTarot ? (
+                              <TarotCardFace card={drawnCard} deckId={activeTarotDeck} />
+                            ) : (
+                              <LenormandCardFace card={drawnCard} />
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                  <div ref={boardHostRef} className="live-chart-board-host" />
+                </div>
+              </div>
             )}
           </div>
 
-          {drawn.slice(0, currentSpread.cardCount).map((item, i) => {
-            const posName = currentSpread.positions[i] ?? `第 ${i + 1} 张`;
-            return (
-              <div
-                key={i}
-                className={`workspace-ui-form-row${isTarot ? ' is-two-column' : ''}`}
-              >
-                <LabeledSelect
-                  label={`${i + 1}. ${posName}`}
-                  options={deckForManual.map((d) => ({
-                    value: String(d.id),
-                    label: `${d.id}. ${d.name}`,
-                  }))}
-                  value={String(item.id)}
-                  onChange={(val) => {
-                    const picked =
-                      deckForManual.find((d) => d.id === Number(val)) ?? deckForManual[0]!;
-                    const next = [...drawn];
-                    next[i] = { ...next[i]!, id: picked.id, name: picked.name };
-                    if (isTarot) onChangeTarotDrawnCards(next);
-                    else onChangeLenormandDrawnCards(next);
-                  }}
-                />
-                {isTarot ? (
-                  <LabeledSelect
-                    label="正逆位"
-                    options={[
-                      { value: 'false', label: '正位' },
-                      { value: 'true', label: '逆位' },
-                    ]}
-                    value={String(Boolean(item.reversed))}
-                    onChange={(val) => {
-                      const next = [...drawn];
-                      next[i] = { ...next[i]!, reversed: val === 'true' };
-                      onChangeTarotDrawnCards(next);
-                    }}
-                  />
+          <LivePromptAiDock
+            method={method}
+            rawPromptText={calc.rawPromptText}
+            question={question}
+            onChangeQuestion={(next) => onChangeQuestion?.(next)}
+            promptTier={promptTier}
+            onChangePromptTier={setPromptTier}
+            supportsClassics={calc.supportsClassics}
+            isUpdatingPrompt={calc.loading || calc.updatingPrompt}
+            boardSignature={calc.boardSignature}
+            showArchiveSubmit={showSubmitButton}
+          />
+        </div>
+      ) : (
+        <div className="card-table-surface">
+          {stepBar}
+
+          {currentMode === 'random' ? (
+            <div className="card-studio-table">
+              <div className="tarot-preview-cards-row" data-count={previewCount}>
+                {Array.from({ length: previewCount }, (_, i) => {
+                  const posName = currentSpread.positions[i] ?? `第 ${i + 1} 牌位`;
+                  return (
+                    <div key={i} className="card-studio-slot">
+                      <small className="card-studio-slot-pos">{`${i + 1}. ${posName}`}</small>
+                      <CardBackTile
+                        label={posName}
+                        deckTheme={isTarot ? 'tarot' : 'lenormand'}
+                        backUrl={backUrl}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+              {currentSpread.cardCount > 6 ? (
+                <div className="card-studio-overflow-note">
+                  {`＋ 共 ${currentSpread.cardCount} 个牌位将在启牌后完整展开`}
+                </div>
+              ) : null}
+              <div className="card-table-actions">
+                <button
+                  type="button"
+                  disabled={isBatchDrawing || isShufflingCards}
+                  className="workspace-ui-button is-primary ritual-primary-btn"
+                  onClick={() => void triggerDrawAllRandom()}
+                >
+                  {isBatchDrawing ? '抽牌中…' : '一键抽牌'}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="interactive-draw-session card-studio-table">
+              <div className="tarot-interactive-spread-row" data-count={previewCount}>
+                {Array.from({ length: previewCount }, (_, idx) => {
+                  const posName = currentSpread.positions[idx] ?? `第 ${idx + 1} 张`;
+                  const drawnCard = drawn[idx];
+                  return (
+                    <div key={idx} className={`card-studio-slot${drawnCard ? ' is-revealed' : ''}`}>
+                      <small className="card-studio-slot-pos">{`${idx + 1}. ${posName}`}</small>
+                      {drawnCard ? (
+                        <>
+                          <div className="card-studio-reveal-face">
+                            {isTarot ? (
+                              <TarotCardFace card={drawnCard} deckId={activeTarotDeck} />
+                            ) : (
+                              <LenormandCardFace card={drawnCard} />
+                            )}
+                          </div>
+                          <div className="tarot-slot-drawn-caption">
+                            {`${drawnCard.name}${
+                              drawnCard.reversed === undefined
+                                ? ''
+                                : drawnCard.reversed
+                                  ? ' · 逆位'
+                                  : ' · 正位'
+                            }`}
+                          </div>
+                        </>
+                      ) : (
+                        <CardBackTile
+                          label={posName}
+                          active={idx === drawn.length}
+                          deckTheme={isTarot ? 'tarot' : 'lenormand'}
+                          backUrl={backUrl}
+                          onClick={
+                            idx === drawn.length
+                              ? () => void triggerDrawNext(focusedFanIndex ?? undefined)
+                              : undefined
+                          }
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <ScrollableCardDeckPanel
+                fanCount={deckCount}
+                pickedIndices={pickedFanIndices}
+                isShuffling={isShufflingCards}
+                isBusy={isBatchDrawing}
+                shuffleSeed={shuffleSeed}
+                nextPositionName={nextPositionName}
+                deckTheme={isTarot ? 'tarot' : 'lenormand'}
+                backUrl={backUrl}
+                onPickCard={(f) => void triggerDrawNext(f)}
+                onShuffle={triggerShuffleCards}
+                onActiveIndexChange={setFocusedFanIndex}
+              />
+
+              <div className="card-table-actions">
+                <button
+                  type="button"
+                  className="workspace-ui-button is-primary ritual-primary-btn"
+                  disabled={isBatchDrawing || isShufflingCards}
+                  onClick={() => void triggerDrawNext(focusedFanIndex ?? undefined)}
+                >
+                  {isShufflingCards
+                    ? '洗牌中…'
+                    : focusedFanIndex !== null
+                      ? `翻开第 ${focusedFanIndex + 1} 张 · ${nextPositionName}`
+                      : `抽第 ${drawn.length + 1} 张 · ${nextPositionName}`}
+                </button>
+                <button
+                  type="button"
+                  className="workspace-ui-button is-secondary"
+                  disabled={isBatchDrawing || isShufflingCards}
+                  onClick={() => void triggerDrawRemaining()}
+                >
+                  {isBatchDrawing ? '补抽中…' : '一键补抽'}
+                </button>
+                {drawn.length > 0 ? (
+                  <button
+                    type="button"
+                    className="workspace-ui-button is-secondary manual-reset-inline-btn"
+                    disabled={isBatchDrawing || isShufflingCards}
+                    onClick={handleResetDrawn}
+                  >
+                    重洗
+                  </button>
                 ) : null}
               </div>
-            );
-          })}
+            </div>
+          )}
         </div>
       )}
-    </RitualStageShell>
+    </div>
   );
 }

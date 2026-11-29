@@ -123,6 +123,8 @@ export interface DivinationMethodRendererProps {
   onRequestSsgwShake: () => void;
   onCompleteSsgwShake: () => void;
   onRequestSsgwThrow: () => void;
+  onRandomDrawSsgw: () => void;
+  onResetSsgwRandom: () => void;
 }
 
 export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
@@ -384,6 +386,9 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
         key={p.method}
         method={p.method}
         showSubmitButton={p.showSubmit}
+        buildPayload={p.buildPayload}
+        question={p.liveQuestion}
+        onChangeQuestion={p.onChangeLiveQuestion}
         tarotSpreadId={p.tarotSpreadId}
         tarotDeckScope={p.tarotDeckScope}
         tarotDrawMode={p.tarotDrawMode}
@@ -466,6 +471,9 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
         isShaking={p.ssgwShaking}
         isThrowingCups={p.ssgwThrowing}
         showSubmitButton={p.showSubmit}
+        buildPayload={p.buildPayload}
+        question={p.liveQuestion}
+        onChangeQuestion={p.onChangeLiveQuestion}
         onChangeMode={(next) => {
           p.clearRitualTimer();
           p.onChangeSsgwMode(next);
@@ -477,6 +485,8 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
         onRequestShake={p.onRequestSsgwShake}
         onShakeComplete={p.onCompleteSsgwShake}
         onRequestThrow={p.onRequestSsgwThrow}
+        onRandomDraw={p.onRandomDrawSsgw}
+        onResetRandom={p.onResetSsgwRandom}
       />
     );
   }

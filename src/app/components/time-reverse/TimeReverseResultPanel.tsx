@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { Bot, Check, Copy, Send, Square } from 'lucide-react';
 import type { AiMessage } from '../../../ai';
-import { Button, Card, SegmentedTabs } from '../../../components/ui';
+import { Button, Card } from '../../../components/ui';
 import { cn } from '../../../lib/utils';
 import { BIRTH_TIME_OPTIONS } from '../../../v2-ui/cases-store';
 import type {
@@ -46,8 +46,6 @@ export function TimeReverseResultPanel({
   outputSectionRef,
   generatedPrompt,
   webAiEnabled,
-  outputTab,
-  onChangeOutputTab,
   copiedPrompt,
   onCopyPrompt,
   aiConfigured,
@@ -68,55 +66,44 @@ export function TimeReverseResultPanel({
   draftKnown,
   onApplyShichen,
 }: TimeReverseResultPanelProps) {
+  const aiReady = webAiEnabled && aiConfigured;
+
   return (
     <div ref={outputSectionRef} className="grid gap-3">
       <Card className="grid gap-3.5 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border-soft)] pb-3">
           <div className="flex flex-wrap items-center gap-2">
-            {webAiEnabled ? (
-              <SegmentedTabs
-                value={outputTab}
-                onValueChange={onChangeOutputTab}
-                ariaLabel="逆推输出方式切换"
-                options={[
-                  { id: 'ai', label: 'AI 解读' },
-                  { id: 'prompt', label: '提示词' },
-                ]}
-              />
+            {aiReady ? (
+              <strong className="text-[14px] text-[var(--text-strong)]">
+                AI 逆推解读
+              </strong>
             ) : (
-              <div className="flex flex-wrap items-center gap-2">
-                <strong className="text-[14px] text-[var(--text-strong)]">
-                  时辰逆推提示词已就绪
-                </strong>
-                <button
-                  type="button"
-                  onClick={() => window.dispatchEvent(new CustomEvent('mingyu:navigate-connect'))}
-                  className="workspace-assistant-ai-link"
-                >
-                  开启站内 AI →
-                </button>
-              </div>
+              <strong className="text-[14px] text-[var(--text-strong)]">
+                时辰逆推提示词
+              </strong>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-[var(--text-muted)]">
-              约 {generatedPrompt.length} 字
-            </span>
-            <Button variant="secondary" size="sm" onClick={onCopyPrompt}>
-              {copiedPrompt ? (
-                <Check className="h-3.5 w-3.5 text-[var(--success-text)]" aria-hidden="true" />
-              ) : (
-                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              <span>{copiedPrompt ? '已复制' : '复制提示词'}</span>
-            </Button>
-            <ExternalAiShareButtons promptText={generatedPrompt} size="sm" />
-          </div>
+          {!aiReady ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-[var(--text-muted)]">
+                约 {generatedPrompt.length} 字
+              </span>
+              <Button variant="secondary" size="sm" onClick={onCopyPrompt}>
+                {copiedPrompt ? (
+                  <Check className="h-3.5 w-3.5 text-[var(--success-text)]" aria-hidden="true" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>{copiedPrompt ? '已复制' : '复制提示词'}</span>
+              </Button>
+              <ExternalAiShareButtons promptText={generatedPrompt} size="sm" />
+            </div>
+          ) : null}
         </div>
 
-        {/* Tab 1: AI 解读面板 */}
-        {webAiEnabled && outputTab === 'ai' ? (
+        {/* 互斥模式：已启用并配置内置 AI 时仅展示 AI 解读；否则仅展示提示词与跳转 */}
+        {aiReady ? (
           <div className="grid gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] px-3 py-2">
               <div className="flex items-center gap-2 min-w-0">
@@ -256,8 +243,8 @@ export function TimeReverseResultPanel({
           </div>
         ) : null}
 
-        {/* Tab 2: 提示词原文预览 */}
-        {!webAiEnabled || outputTab === 'prompt' ? (
+        {/* Tab 2: 提示词原文预览（仅未接入 AI 时显示） */}
+        {!aiReady ? (
           <div className="grid gap-2">
             <pre className="m-0 max-h-[420px] overflow-auto rounded-xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] p-3.5 font-sans text-[13px] leading-[1.65] whitespace-pre-wrap break-words text-[var(--text-primary)]">
               {generatedPrompt}

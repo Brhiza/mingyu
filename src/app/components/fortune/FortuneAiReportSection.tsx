@@ -69,16 +69,6 @@ export function FortuneAiReportSection({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <Button
-            variant="secondary"
-            size="xs"
-            disabled={!promptText}
-            onClick={onCopyPrompt}
-          >
-            {copiedPrompt ? <Check className="h-3 w-3 text-[var(--success-text)]" /> : <Copy className="h-3 w-3" />}
-            <span>{copiedPrompt ? '已复制' : '复制提示词'}</span>
-          </Button>
-          <ExternalAiShareButtons promptText={promptText} disabled={!promptText} size="xs" />
           {aiStreaming ? (
             <Button variant="destructive" size="xs" onClick={onStopStreaming}>
               <Square className="h-3 w-3" />
