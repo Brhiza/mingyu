@@ -97,6 +97,7 @@ export function ShiyueOraclePanel() {
   const [manualIds, setManualIds] = React.useState<number[]>([1, 2, 3]);
   const [cards, setCards] = React.useState<DrawnShiyueOracleCard[]>([]);
   const [pickedFanIndices, setPickedFanIndices] = React.useState<number[]>([]);
+  const [focusedFanIndex, setFocusedFanIndex] = React.useState<number | null>(null);
   const [isShuffling, setIsShuffling] = React.useState(false);
   const [isBatchDrawing, setIsBatchDrawing] = React.useState(false);
   const [shuffleSeed, setShuffleSeed] = React.useState(0);
@@ -307,9 +308,13 @@ export function ShiyueOraclePanel() {
             type="button"
             className="workspace-ui-button is-primary ritual-primary-btn"
             disabled={isBatchDrawing || isShuffling}
-            onClick={() => handleDrawOne()}
+            onClick={() => handleDrawOne(focusedFanIndex ?? undefined)}
           >
-            {isShuffling ? '洗牌中…' : `抽第 ${cards.length + 1} 张 · ${nextPositionName}`}
+            {isShuffling
+              ? '洗牌中…'
+              : focusedFanIndex !== null
+                ? `翻开第 ${focusedFanIndex + 1} 张 · ${nextPositionName}`
+                : `抽第 ${cards.length + 1} 张 · ${nextPositionName}`}
           </button>
           <button
             type="button"
@@ -477,7 +482,11 @@ export function ShiyueOraclePanel() {
                         active={idx === cards.length}
                         deckTheme="oracle"
                         backUrl={backUrl}
-                        onClick={idx === cards.length ? () => handleDrawOne() : undefined}
+                        onClick={
+                          idx === cards.length
+                            ? () => handleDrawOne(focusedFanIndex ?? undefined)
+                            : undefined
+                        }
                       />
                     )}
                   </div>
@@ -497,6 +506,7 @@ export function ShiyueOraclePanel() {
                 backUrl={backUrl}
                 onPickCard={(f) => handleDrawOne(f)}
                 onShuffle={handleShuffle}
+                onActiveIndexChange={setFocusedFanIndex}
               />
             ) : null}
           </div>

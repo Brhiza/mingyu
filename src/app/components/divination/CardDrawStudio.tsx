@@ -99,6 +99,36 @@ export function CardBackTile({
   );
 }
 
+function findNearestAvailableIndex(
+  fanCount: number,
+  pickedSet: ReadonlySet<number>,
+  target: number,
+  preferDir: 1 | -1 = 1,
+): number | null {
+  if (fanCount <= 0) return null;
+  const clamped = Math.max(0, Math.min(fanCount - 1, Math.round(target)));
+  if (!pickedSet.has(clamped)) return clamped;
+  for (let offset = 1; offset < fanCount; offset += 1) {
+    const first = clamped + preferDir * offset;
+    if (first >= 0 && first < fanCount && !pickedSet.has(first)) return first;
+    const second = clamped - preferDir * offset;
+    if (second >= 0 && second < fanCount && !pickedSet.has(second)) return second;
+  }
+  return null;
+}
+
+function findNextAvailableIndex(
+  fanCount: number,
+  pickedSet: ReadonlySet<number>,
+  current: number,
+  dir: -1 | 1,
+): number {
+  for (let i = current + dir; i >= 0 && i < fanCount; i += dir) {
+    if (!pickedSet.has(i)) return i;
+  }
+  return current;
+}
+
 export function ScrollableCardDeckPanel({
   fanCount,
   pickedIndices,
@@ -110,6 +140,7 @@ export function ScrollableCardDeckPanel({
   backUrl,
   onPickCard,
   onShuffle,
+  onActiveIndexChange,
 }: {
   fanCount: number;
   pickedIndices: readonly number[];
@@ -121,46 +152,114 @@ export function ScrollableCardDeckPanel({
   backUrl?: string;
   onPickCard: (fanIndex: number) => void;
   onShuffle: () => void;
+  onActiveIndexChange?: (index: number | null) => void;
 }) {
-  const scrollRef = React.useRef<HTMLDivElement | null>(null);
+  const stageRef = React.useRef<HTMLDivElement | null>(null);
+  const wheelCooldownRef = React.useRef(0);
+  const suppressClickUntilRef = React.useRef(0);
+  const dragRef = React.useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startIndex: number;
+    dragged: boolean;
+    lockedAxis: 'x' | 'y' | null;
+    stageWidth: number;
+  } | null>(null);
+
   const pickedSet = React.useMemo(() => new Set(pickedIndices), [pickedIndices]);
+  const [activeIndex, setActiveIndex] = React.useState<number | null>(() =>
+    findNearestAvailableIndex(fanCount, new Set(pickedIndices), Math.floor((fanCount - 1) / 2), 1),
+  );
+  const [isScrubbing, setIsScrubbing] = React.useState(false);
+
   const mid = Math.max((fanCount - 1) / 2, 0.5);
 
+  // 洗牌或牌数变化时重置到居中的未抽牌
   React.useEffect(() => {
-    const el = scrollRef.current;
-    if (!el || isShuffling) return;
-    const centerDeck = () => {
-      const overflow = el.scrollWidth - el.clientWidth;
-      if (overflow > 4) {
-        el.scrollLeft = Math.round(overflow / 2);
-      }
-    };
-    const raf = window.requestAnimationFrame(centerDeck);
-    return () => window.cancelAnimationFrame(raf);
-  }, [isShuffling, shuffleSeed, fanCount]);
+    setActiveIndex(
+      findNearestAvailableIndex(fanCount, pickedSet, Math.floor((fanCount - 1) / 2), 1),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shuffleSeed, fanCount]);
 
-  const nudgeScroll = (dir: -1 | 1) => {
-    const el = scrollRef.current;
-    if (!el) return;
-    el.scrollBy({ left: dir * 240, behavior: 'smooth' });
+  // 当前弹起牌被抽走或越界时，自动切换至最近未抽牌
+  React.useEffect(() => {
+    setActiveIndex((prev) => {
+      if (prev !== null && prev >= 0 && prev < fanCount && !pickedSet.has(prev)) {
+        return prev;
+      }
+      const fallbackTarget = prev ?? Math.floor((fanCount - 1) / 2);
+      return findNearestAvailableIndex(fanCount, pickedSet, fallbackTarget, 1);
+    });
+  }, [fanCount, pickedSet]);
+
+  React.useEffect(() => {
+    onActiveIndexChange?.(activeIndex);
+  }, [activeIndex, onActiveIndexChange]);
+
+  const stepFocus = (dir: -1 | 1) => {
+    if (isShuffling || isBusy || activeIndex === null) return;
+    const next = findNextAvailableIndex(fanCount, pickedSet, activeIndex, dir);
+    if (next !== activeIndex) {
+      setActiveIndex(next);
+    }
   };
+
+  const prevDisabled =
+    isShuffling ||
+    isBusy ||
+    activeIndex === null ||
+    findNextAvailableIndex(fanCount, pickedSet, activeIndex, -1) === activeIndex;
+  const nextDisabled =
+    isShuffling ||
+    isBusy ||
+    activeIndex === null ||
+    findNextAvailableIndex(fanCount, pickedSet, activeIndex, 1) === activeIndex;
 
   const remainingCount = Math.max(fanCount - pickedIndices.length, 0);
 
   return (
     <div className="tarot-arc-fan-panel">
       <div className="tarot-arc-fan-head">
-        <div className="tarot-arc-fan-hint">
-          {isShuffling ? '净心洗牌切牌中…' : `滑动牌堆抽取「${nextPositionName}」`}
+        <div className="card-deck-active-status">
+          <span className="card-deck-active-badge" data-testid="deck-active-badge">
+            {isShuffling
+              ? '洗牌中…'
+              : activeIndex !== null
+                ? `第 ${activeIndex + 1} / ${fanCount} 张`
+                : '已抽完'}
+          </span>
+          <span className="tarot-arc-fan-hint">{`待抽：${nextPositionName}`}</span>
         </div>
-        <button
-          type="button"
-          disabled={isShuffling || isBusy}
-          className="ritual-mini-btn card-shuffle-trigger"
-          onClick={onShuffle}
-        >
-          {isShuffling ? '洗牌中…' : '洗牌切牌'}
-        </button>
+        <div className="card-deck-head-actions">
+          <button
+            type="button"
+            className="card-deck-step-btn"
+            aria-label="切到上一张"
+            disabled={prevDisabled}
+            onClick={() => stepFocus(-1)}
+          >
+            <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="card-deck-step-btn"
+            aria-label="切到下一张"
+            disabled={nextDisabled}
+            onClick={() => stepFocus(1)}
+          >
+            <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            disabled={isShuffling || isBusy}
+            className="ritual-mini-btn card-shuffle-trigger"
+            onClick={onShuffle}
+          >
+            {isShuffling ? '洗牌中…' : '洗牌'}
+          </button>
+        </div>
       </div>
 
       {isShuffling ? (
@@ -177,66 +276,179 @@ export function ScrollableCardDeckPanel({
         </div>
       ) : (
         <div className="card-deck-rail-wrap">
-          <button
-            type="button"
-            className="card-deck-nudge is-prev"
-            aria-label="向左浏览牌堆"
-            onClick={() => nudgeScroll(-1)}
-          >
-            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-          </button>
           <div
-            ref={scrollRef}
-            className="tarot-arc-fan-scroll"
-            onWheel={(e) => {
-              const el = scrollRef.current;
-              if (!el || el.scrollWidth <= el.clientWidth) return;
-              if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+            ref={stageRef}
+            className={`card-deck-fan-stage${isScrubbing ? ' is-scrubbing' : ''}`}
+            tabIndex={0}
+            role="slider"
+            aria-label="滑动切换弹起的牌"
+            aria-valuemin={1}
+            aria-valuemax={fanCount}
+            aria-valuenow={activeIndex !== null ? activeIndex + 1 : undefined}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowLeft') {
                 e.preventDefault();
-                el.scrollLeft += e.deltaY;
+                stepFocus(-1);
+              } else if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                stepFocus(1);
+              } else if ((e.key === 'Enter' || e.key === ' ') && activeIndex !== null && !isBusy) {
+                e.preventDefault();
+                onPickCard(activeIndex);
               }
             }}
+            onWheel={(e) => {
+              const absX = Math.abs(e.deltaX);
+              const absY = Math.abs(e.deltaY);
+              const isHorizontal = (absX > absY && absX > 4) || (e.shiftKey && absY > 4);
+              if (!isHorizontal) return;
+              e.preventDefault();
+              const now = Date.now();
+              if (now - wheelCooldownRef.current < 45) return;
+              wheelCooldownRef.current = now;
+              const delta = absX >= absY ? e.deltaX : e.deltaY;
+              stepFocus(delta > 0 ? 1 : -1);
+            }}
+            onPointerDown={(e) => {
+              suppressClickUntilRef.current = 0;
+              if (isShuffling || isBusy || activeIndex === null) return;
+              if (e.pointerType === 'mouse' && e.button !== 0) return;
+              const rect = stageRef.current?.getBoundingClientRect();
+              dragRef.current = {
+                pointerId: e.pointerId,
+                startX: e.clientX,
+                startY: e.clientY,
+                startIndex: activeIndex,
+                dragged: false,
+                lockedAxis: null,
+                stageWidth: rect?.width ?? 320,
+              };
+            }}
+            onPointerMove={(e) => {
+              const drag = dragRef.current;
+              if (!drag || drag.pointerId !== e.pointerId) return;
+              const dx = e.clientX - drag.startX;
+              const dy = e.clientY - drag.startY;
+              if (drag.lockedAxis === null) {
+                if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) {
+                  drag.lockedAxis = 'y';
+                  return;
+                }
+                if (Math.abs(dx) > 6 && Math.abs(dx) >= Math.abs(dy)) {
+                  drag.lockedAxis = 'x';
+                  drag.dragged = true;
+                  setIsScrubbing(true);
+                  try {
+                    stageRef.current?.setPointerCapture(e.pointerId);
+                  } catch {
+                    // 忽略不支持 pointer capture 的环境
+                  }
+                } else {
+                  return;
+                }
+              }
+              if (drag.lockedAxis !== 'x') return;
+              const pxPerCard = Math.max(
+                4,
+                Math.min(18, Math.max(drag.stageWidth - 60, 160) / Math.max(fanCount - 1, 1)),
+              );
+              const deltaCards = Math.round(dx / pxPerCard);
+              const rawTarget = Math.max(0, Math.min(fanCount - 1, drag.startIndex + deltaCards));
+              const preferDir: 1 | -1 = deltaCards >= 0 ? 1 : -1;
+              const resolved = findNearestAvailableIndex(fanCount, pickedSet, rawTarget, preferDir);
+              if (resolved !== null) {
+                setActiveIndex(resolved);
+              }
+            }}
+            onPointerUp={(e) => {
+              const drag = dragRef.current;
+              if (!drag || drag.pointerId !== e.pointerId) return;
+              if (drag.dragged) {
+                suppressClickUntilRef.current = Date.now() + 260;
+              }
+              setIsScrubbing(false);
+              dragRef.current = null;
+              try {
+                if (stageRef.current?.hasPointerCapture?.(e.pointerId)) {
+                  stageRef.current.releasePointerCapture(e.pointerId);
+                }
+              } catch {
+                // 忽略释放异常
+              }
+            }}
+            onPointerCancel={(e) => {
+              const drag = dragRef.current;
+              if (!drag || drag.pointerId !== e.pointerId) return;
+              if (drag.dragged) {
+                suppressClickUntilRef.current = Date.now() + 260;
+              }
+              setIsScrubbing(false);
+              dragRef.current = null;
+            }}
           >
-            <div key={shuffleSeed} className="tarot-arc-fan-track is-blooming">
+            <div key={shuffleSeed} className="card-deck-fan-canvas">
               {Array.from({ length: fanCount }, (_, f) => {
                 const offset = (f - mid) / mid;
-                const angle = offset * 12;
-                const lift = offset * offset * 10;
+                const angle = offset * 11;
+                const lift = offset * offset * 9;
                 const distFromCenter = Math.abs(f - mid) / mid;
+                const cardRatio = fanCount > 1 ? f / (fanCount - 1) : 0.5;
                 const isPicked = pickedSet.has(f);
+                const isFocused = !isPicked && activeIndex === f;
+                const dist = activeIndex !== null ? Math.abs(f - activeIndex) : 999;
+                const neighborLift = !isFocused && !isPicked ? (dist === 1 ? -6 : dist === 2 ? -2 : 0) : 0;
+
                 return (
                   <button
                     key={f}
                     type="button"
                     disabled={isPicked || isBusy}
-                    className={`tarot-arc-fan-card${isPicked ? ' is-picked' : ''}`}
+                    data-active={isFocused ? 'true' : undefined}
+                    className={`tarot-arc-fan-card${isPicked ? ' is-picked' : ''}${
+                      isFocused ? ' is-focused' : ''
+                    }`}
                     style={
                       {
+                        '--card-ratio': cardRatio.toFixed(5),
                         '--fan-angle': `${angle.toFixed(1)}deg`,
                         '--fan-drop': `${lift.toFixed(1)}px`,
+                        '--neighbor-lift': `${neighborLift}px`,
                         '--fan-delay': `${Math.round(distFromCenter * 180)}ms`,
                         zIndex: f + 1,
                       } as React.CSSProperties
                     }
-                    aria-label={isPicked ? '此牌已抽取' : `抽取牌堆第 ${f + 1} 张牌`}
-                    onClick={() => onPickCard(f)}
+                    aria-label={
+                      isPicked
+                        ? '此牌已抽取'
+                        : isFocused
+                          ? `翻开已弹起的第 ${f + 1} 张牌`
+                          : `弹起牌堆第 ${f + 1} 张牌`
+                    }
+                    onClick={() => {
+                      if (Date.now() < suppressClickUntilRef.current || isPicked || isBusy) return;
+                      if (f === activeIndex) {
+                        onPickCard(f);
+                      } else {
+                        setActiveIndex(f);
+                      }
+                    }}
                   >
-                    <CardBackTile deckTheme={deckTheme} backUrl={backUrl} fillHeight />
+                    {isFocused ? <span className="card-fan-active-tag">{`第 ${f + 1} 张`}</span> : null}
+                    <span className="tarot-arc-fan-card-inner is-blooming">
+                      <CardBackTile deckTheme={deckTheme} backUrl={backUrl} fillHeight />
+                    </span>
+                    {isFocused ? (
+                      <span className="card-fan-confirm-pill">
+                        {isScrubbing ? `#${f + 1}` : '点此翻开'}
+                      </span>
+                    ) : null}
                   </button>
                 );
               })}
             </div>
           </div>
-          <button
-            type="button"
-            className="card-deck-nudge is-next"
-            aria-label="向右浏览牌堆"
-            onClick={() => nudgeScroll(1)}
-          >
-            <ChevronRight className="h-4 w-4" aria-hidden="true" />
-          </button>
           <div className="card-deck-swipe-tip">
-            {`共 ${fanCount} 张（余 ${remainingCount} 张）· 左右滑动选牌，点选即翻开`}
+            {`左右滑动切牌 · 点击弹起牌或下方按钮翻开（余 ${remainingCount} 张）`}
           </div>
         </div>
       )}
@@ -409,6 +621,7 @@ export function CardDrawStudio({
   const [isBatchDrawing, setIsBatchDrawing] = React.useState(false);
   const [isShufflingCards, setIsShufflingCards] = React.useState(false);
   const [pickedFanIndices, setPickedFanIndices] = React.useState<number[]>([]);
+  const [focusedFanIndex, setFocusedFanIndex] = React.useState<number | null>(null);
   const [shuffleSeed, setShuffleSeed] = React.useState(0);
   const shuffledDeckRef = React.useRef<Array<ShuffledTarotCard | ShuffledLenormandCard> | null>(null);
   const drawingRef = React.useRef(false);
@@ -652,9 +865,13 @@ export function CardDrawStudio({
           type="button"
           className="workspace-ui-button is-primary ritual-primary-btn"
           disabled={isBatchDrawing || isShufflingCards}
-          onClick={() => void triggerDrawNext()}
+          onClick={() => void triggerDrawNext(focusedFanIndex ?? undefined)}
         >
-          {isShufflingCards ? '洗牌中…' : `抽第 ${drawn.length + 1} 张 · ${nextPositionName}`}
+          {isShufflingCards
+            ? '洗牌中…'
+            : focusedFanIndex !== null
+              ? `翻开第 ${focusedFanIndex + 1} 张 · ${nextPositionName}`
+              : `抽第 ${drawn.length + 1} 张 · ${nextPositionName}`}
         </button>
         <button
           type="button"
@@ -849,7 +1066,11 @@ export function CardDrawStudio({
                       active={idx === drawn.length}
                       deckTheme={isTarot ? 'tarot' : 'lenormand'}
                       backUrl={backUrl}
-                      onClick={idx === drawn.length ? () => void triggerDrawNext() : undefined}
+                      onClick={
+                        idx === drawn.length
+                          ? () => void triggerDrawNext(focusedFanIndex ?? undefined)
+                          : undefined
+                      }
                     />
                   )}
                 </div>
@@ -869,6 +1090,7 @@ export function CardDrawStudio({
               backUrl={backUrl}
               onPickCard={(f) => void triggerDrawNext(f)}
               onShuffle={triggerShuffleCards}
+              onActiveIndexChange={setFocusedFanIndex}
             />
           ) : null}
 

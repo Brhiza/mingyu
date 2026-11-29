@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 export type CoinThrow = {
   coins: [2 | 3, 2 | 3, 2 | 3];
@@ -357,26 +358,44 @@ function CoinTrayVisual({
 
 function YarrowTrayVisual({
   yarrowYaos,
+  selectedSplit,
   lastDayangDetail,
   activeSplitInfo,
   canTap = false,
+  onChangeSelectedSplit,
   onSplitCast,
 }: {
   yarrowYaos: readonly (6 | 7 | 8 | 9)[];
+  selectedSplit: number;
   lastDayangDetail?: DayangLineResult | null;
   activeSplitInfo?: { left: number; phase: 1 | 2 | 3 } | null;
   canTap?: boolean;
+  onChangeSelectedSplit: (nextSplit: number) => void;
   onSplitCast?: (leftSplit: number) => void;
 }) {
+  const matRef = React.useRef<HTMLDivElement | null>(null);
+  const suppressClickUntilRef = React.useRef(0);
+  const dragRef = React.useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startSplit: number;
+    dragged: boolean;
+    lockedAxis: 'x' | 'y' | null;
+    matWidth: number;
+  } | null>(null);
+
   const doneCount = yarrowYaos.length;
   const totalStalks = 49;
+  const minSplit = 6;
+  const maxSplit = 43;
   const phaseLabels: Record<1 | 2 | 3, string> = {
     1: '一变 · 分二挂一',
     2: '二变 · 揲四归奇',
     3: '三变 · 定爻成策',
   };
 
-  let captionText = '轻触竹策任意处 · 分二揲蓍';
+  let captionText = '左右滑动选分二位置 · 点弹起竹策或下方按钮演初爻';
   if (activeSplitInfo) {
     captionText = `${phaseLabels[activeSplitInfo.phase]}（左 ${activeSplitInfo.left} · 右 ${totalStalks - activeSplitInfo.left}）`;
   } else if (doneCount > 0 && doneCount < 6) {
@@ -385,10 +404,23 @@ function YarrowTrayVisual({
     const chain = lastDayangDetail
       ? `（49→${lastDayangDetail.changes.map((c) => c.after).join('→')}）`
       : '';
-    captionText = `${pos}已得 ${YAO_NAME_MAP[latest]}${chain}`;
+    captionText = `${pos}已得 ${YAO_NAME_MAP[latest]}${chain} · 滑动选位再演下一爻`;
   } else if (doneCount >= 6) {
     captionText = '十八变圆满 · 六爻已成';
   }
+
+  const previewSplit = activeSplitInfo?.left ?? selectedSplit;
+  const activeIdx = previewSplit - 1;
+  const isWaitingPick = doneCount < 6 && !activeSplitInfo;
+  const splitInteractive = canTap && isWaitingPick;
+
+  const stepSplit = (delta: -1 | 1) => {
+    if (!splitInteractive) return;
+    const next = Math.max(minSplit, Math.min(maxSplit, selectedSplit + delta));
+    if (next !== selectedSplit) {
+      onChangeSelectedSplit(next);
+    }
+  };
 
   return (
     <div
@@ -413,34 +445,186 @@ function YarrowTrayVisual({
           })}
         </div>
 
-        <div
-          className={`yarrow-mat-stalks${activeSplitInfo ? ' is-split' : ''}${
-            canTap && doneCount < 6 ? ' is-interactive' : ''
-          }`}
-          role="group"
-          aria-label="四十九根大衍蓍草，点击任意位置分二起爻"
-        >
-          {Array.from({ length: totalStalks }, (_, idx) => {
-            const splitPoint = activeSplitInfo?.left ?? 24;
-            const isRight = Boolean(activeSplitInfo) && idx >= splitPoint;
-            const isGap = Boolean(activeSplitInfo) && idx === splitPoint;
-            return (
-              <button
-                key={idx}
-                type="button"
-                disabled={!canTap || doneCount >= 6 || Boolean(activeSplitInfo)}
-                className={`yarrow-single-reed${isRight ? ' is-right-half' : ''}${
-                  isGap ? ' is-split-gap' : ''
-                }`}
-                aria-label={`从第 ${idx + 1} 策处分二`}
-                onClick={() => {
-                  if (!canTap || doneCount >= 6 || activeSplitInfo) return;
-                  const clamped = Math.max(6, Math.min(43, idx + 1));
-                  onSplitCast?.(clamped);
-                }}
-              />
-            );
-          })}
+        {doneCount < 6 ? (
+          <div className="yarrow-split-bar">
+            <button
+              type="button"
+              className="yarrow-step-btn"
+              aria-label="左移一策"
+              disabled={!splitInteractive || selectedSplit <= minSplit}
+              onClick={() => stepSplit(-1)}
+            >
+              <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+            <span className="yarrow-active-badge" data-testid="yarrow-active-badge">
+              {activeSplitInfo
+                ? `${phaseLabels[activeSplitInfo.phase]} · 左 ${activeSplitInfo.left} / 右 ${
+                    totalStalks - activeSplitInfo.left
+                  }`
+                : `第 ${selectedSplit} 策 · 左 ${selectedSplit} / 右 ${totalStalks - selectedSplit}`}
+            </span>
+            <button
+              type="button"
+              className="yarrow-step-btn"
+              aria-label="右移一策"
+              disabled={!splitInteractive || selectedSplit >= maxSplit}
+              onClick={() => stepSplit(1)}
+            >
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
+
+        <div className="yarrow-mat-wrap">
+          {isWaitingPick ? (
+            <span
+              className="yarrow-focus-pin"
+              data-testid="yarrow-focus-pin"
+              style={
+                {
+                  '--split-ratio': ((selectedSplit - 0.5) / totalStalks).toFixed(5),
+                } as React.CSSProperties
+              }
+            >
+              {`第 ${selectedSplit} 策`}
+            </span>
+          ) : null}
+
+          <div
+            ref={matRef}
+            className={`yarrow-mat-stalks${activeSplitInfo ? ' is-split' : ''}${
+              splitInteractive ? ' is-interactive' : ''
+            }`}
+            tabIndex={doneCount < 6 ? 0 : undefined}
+            role="slider"
+            aria-label="滑动调整大衍分二位置，点击弹起竹策演爻"
+            aria-valuemin={minSplit}
+            aria-valuemax={maxSplit}
+            aria-valuenow={selectedSplit}
+            onKeyDown={(e) => {
+              if (!splitInteractive) return;
+              if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                stepSplit(-1);
+              } else if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                stepSplit(1);
+              } else if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onSplitCast?.(selectedSplit);
+              }
+            }}
+            onPointerDown={(e) => {
+              suppressClickUntilRef.current = 0;
+              if (!splitInteractive) return;
+              if (e.pointerType === 'mouse' && e.button !== 0) return;
+              const rect = matRef.current?.getBoundingClientRect();
+              dragRef.current = {
+                pointerId: e.pointerId,
+                startX: e.clientX,
+                startY: e.clientY,
+                startSplit: selectedSplit,
+                dragged: false,
+                lockedAxis: null,
+                matWidth: rect?.width ?? 300,
+              };
+            }}
+            onPointerMove={(e) => {
+              const drag = dragRef.current;
+              if (!drag || drag.pointerId !== e.pointerId) return;
+              const dx = e.clientX - drag.startX;
+              const dy = e.clientY - drag.startY;
+              if (drag.lockedAxis === null) {
+                if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) {
+                  drag.lockedAxis = 'y';
+                  return;
+                }
+                if (Math.abs(dx) > 5 && Math.abs(dx) >= Math.abs(dy)) {
+                  drag.lockedAxis = 'x';
+                  drag.dragged = true;
+                  try {
+                    matRef.current?.setPointerCapture(e.pointerId);
+                  } catch {
+                    // 忽略不支持 pointer capture 的环境
+                  }
+                } else {
+                  return;
+                }
+              }
+              if (drag.lockedAxis !== 'x') return;
+              const pxPerStalk = Math.max(4, Math.min(12, drag.matWidth / totalStalks));
+              const nextSplit = Math.max(
+                minSplit,
+                Math.min(maxSplit, drag.startSplit + Math.round(dx / pxPerStalk)),
+              );
+              onChangeSelectedSplit(nextSplit);
+            }}
+            onPointerUp={(e) => {
+              const drag = dragRef.current;
+              if (!drag || drag.pointerId !== e.pointerId) return;
+              if (drag.dragged) {
+                suppressClickUntilRef.current = Date.now() + 260;
+              }
+              dragRef.current = null;
+              try {
+                if (matRef.current?.hasPointerCapture?.(e.pointerId)) {
+                  matRef.current.releasePointerCapture(e.pointerId);
+                }
+              } catch {
+                // 忽略释放异常
+              }
+            }}
+            onPointerCancel={(e) => {
+              const drag = dragRef.current;
+              if (!drag || drag.pointerId !== e.pointerId) return;
+              if (drag.dragged) {
+                suppressClickUntilRef.current = Date.now() + 260;
+              }
+              dragRef.current = null;
+            }}
+          >
+            {Array.from({ length: totalStalks }, (_, idx) => {
+              const dist = Math.abs(idx - activeIdx);
+              const isFocused = isWaitingPick && idx === activeIdx;
+              const isNear1 = isWaitingPick && dist === 1;
+              const isNear2 = isWaitingPick && dist === 2;
+              const isRightBundle = doneCount < 6 && idx >= previewSplit;
+              const isPreviewGap = isWaitingPick && idx === previewSplit;
+              const isSplitGap = Boolean(activeSplitInfo) && idx === previewSplit;
+              const isRightHalf = Boolean(activeSplitInfo) && idx >= previewSplit;
+              const isEdgeMuted = isWaitingPick && (idx < minSplit - 1 || idx > maxSplit - 1);
+
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  disabled={!splitInteractive}
+                  data-active={isFocused ? 'true' : undefined}
+                  className={`yarrow-single-reed${isFocused ? ' is-focused' : ''}${
+                    isNear1 ? ' is-near-1' : isNear2 ? ' is-near-2' : ''
+                  }${isRightBundle ? ' is-right-bundle' : ''}${
+                    isPreviewGap ? ' is-preview-gap' : ''
+                  }${isRightHalf ? ' is-right-half' : ''}${isSplitGap ? ' is-split-gap' : ''}${
+                    isEdgeMuted ? ' is-edge-muted' : ''
+                  }`}
+                  aria-label={
+                    isFocused
+                      ? `在第 ${idx + 1} 策处分二演爻`
+                      : `将分二位置切到第 ${idx + 1} 策`
+                  }
+                  onClick={() => {
+                    if (Date.now() < suppressClickUntilRef.current || !splitInteractive) return;
+                    const tappedSplit = Math.max(minSplit, Math.min(maxSplit, idx + 1));
+                    if (Math.abs(tappedSplit - selectedSplit) <= 1) {
+                      onSplitCast?.(selectedSplit);
+                    } else {
+                      onChangeSelectedSplit(tappedSplit);
+                    }
+                  }}
+                />
+              );
+            })}
+          </div>
         </div>
 
         <span className="manual-shell-caption">{captionText}</span>
@@ -497,6 +681,7 @@ export function useInteractiveLiuyaoParts({
     left: number;
     phase: 1 | 2 | 3;
   } | null>(null);
+  const [selectedSplit, setSelectedSplit] = React.useState<number>(24);
   const [lastDayangDetail, setLastDayangDetail] = React.useState<DayangLineResult | null>(null);
   const yarrowTimersRef = React.useRef<number[]>([]);
 
@@ -556,7 +741,7 @@ export function useInteractiveLiuyaoParts({
     if (mode === 'coins') {
       onRequestShakeCoin();
     } else if (mode === 'yarrow') {
-      runInteractiveDayangSplit();
+      runInteractiveDayangSplit(selectedSplit);
     }
   };
 
@@ -577,6 +762,7 @@ export function useInteractiveLiuyaoParts({
 
   const handleReset = () => {
     clearYarrowTimers();
+    setSelectedSplit(24);
     setLastDayangDetail(null);
     if (mode === 'coins') onUpdateCoins([]);
     else if (mode === 'yarrow') onUpdateYarrow([]);
@@ -708,9 +894,11 @@ export function useInteractiveLiuyaoParts({
         {headNode}
         <YarrowTrayVisual
           yarrowYaos={yarrowYaos}
+          selectedSplit={selectedSplit}
           lastDayangDetail={lastDayangDetail}
           activeSplitInfo={yarrowSplitInfo}
           canTap={canTapCast}
+          onChangeSelectedSplit={setSelectedSplit}
           onSplitCast={(leftSplit) => runInteractiveDayangSplit(leftSplit)}
         />
       </div>
