@@ -2262,6 +2262,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
               activeDivMethod={activeDivMethod}
               divinationLatestPayloadRef={divinationLatestPayloadRef}
               onNavigateHome={() => navigateToRoute('home', { domain: 'home' })}
+              onOpenConnect={() => navigateToRoute('connect', { domain: 'connect' })}
               onSelectMethod={selectDivinationMethod}
               onExecuteDivination={(m, submitted) => {
                 void executeDivination(m, submitted);

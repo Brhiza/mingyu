@@ -43,6 +43,7 @@ export interface DivinationFormPanelProps {
   tarotMajorOnly?: boolean;
   onChange?: (payload: Record<string, unknown>) => void;
   onSubmit?: (payload: Record<string, unknown>) => void;
+  onOpenConnect?: () => void;
   showSubmitButton?: boolean;
 }
 
@@ -53,6 +54,7 @@ export function DivinationFormPanel({
   tarotMajorOnly = false,
   onChange,
   onSubmit,
+  onOpenConnect,
   showSubmitButton = false,
 }: DivinationFormPanelProps) {
   const [liveNowDate, setLiveNowDate] = React.useState<Date>(() => new Date());
@@ -100,13 +102,14 @@ export function DivinationFormPanel({
   const [meihuaObjectType, setMeihuaObjectType] = React.useState('fire');
 
   // 时课类核心状态
-  const [qimenMethod] = React.useState<'zhuanpan' | 'feipan'>(
+  const [qimenMethod, setQimenMethod] = React.useState<'zhuanpan' | 'feipan'>(
     globalPrefs.casting.qimenDefaultMethod,
   );
   const [qimenScope, setQimenScope] = React.useState<'hour' | 'day' | 'month' | 'year'>('hour');
-  const [liurenGuiRenTable] = React.useState<'jia-wu-geng-chou-wei' | 'jia-yang-wu-geng-niu'>(
-    globalPrefs.liuren.guiRenTable,
-  );
+  const [liurenGuiRenTable, setLiurenGuiRenTable] = React.useState<
+    'jia-wu-geng-chou-wei' | 'jia-yang-wu-geng-niu'
+  >(globalPrefs.liuren.guiRenTable);
+  const [liveQuestion, setLiveQuestion] = React.useState('');
   const [jinkoujueMode, setJinkoujueMode] = React.useState<'time' | 'branch' | 'number' | 'random'>(
     globalPrefs.casting.jinkoujueDefaultMethod,
   );
@@ -280,6 +283,7 @@ export function DivinationFormPanel({
   const stateSnapshot = React.useMemo<DivinationFormStateSnapshot>(
     () => ({
       method,
+      question: LIVE_CHART_METHODS.has(method) ? liveQuestion : undefined,
       nowYear: nowParts.year,
       timeMode,
       customDate,
@@ -370,6 +374,7 @@ export function DivinationFormPanel({
       lenormandDrawnCards,
       lenormandSpreadId,
       liveNowDate,
+      liveQuestion,
       liurenGuiRenTable,
       liuyaoCastMode,
       liuyaoCoinThrows,
@@ -623,7 +628,55 @@ export function DivinationFormPanel({
     },
   });
 
-  const renderUnifiedTime = (fieldLabel = '起卦时间', actionLabel = '起卦', wrapped = true) => {
+  const stepDivinationTime = React.useCallback(
+    (delta: -1 | 1, unit: 'shichen' | 'day' | 'month' | 'year' = 'shichen') => {
+      const baseDateStr = timeMode === 'custom' ? customDate : nowParts.dateStr;
+      const baseTimeStr = timeMode === 'custom' ? customTime : nowParts.timeStr;
+      const [yStr, mStr, dStr] = baseDateStr.split('-');
+      const [hhStr, mmStr] = baseTimeStr.split(':');
+      const dt = new Date(
+        Date.UTC(
+          Number(yStr) || nowParts.year,
+          (Number(mStr) || nowParts.month) - 1,
+          Number(dStr) || nowParts.day,
+          Number(hhStr) || 0,
+          Number(mmStr) || 0,
+        ),
+      );
+      if (unit === 'shichen') {
+        dt.setUTCHours(dt.getUTCHours() + delta * 2);
+      } else if (unit === 'day') {
+        dt.setUTCDate(dt.getUTCDate() + delta);
+      } else if (unit === 'month') {
+        dt.setUTCMonth(dt.getUTCMonth() + delta);
+      } else {
+        dt.setUTCFullYear(dt.getUTCFullYear() + delta);
+      }
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const nextDate = `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}`;
+      const nextTime = `${pad(dt.getUTCHours())}:${pad(dt.getUTCMinutes())}`;
+      setTimeMode('custom');
+      setCustomDate(nextDate);
+      setCustomTime(nextTime);
+    },
+    [
+      customDate,
+      customTime,
+      nowParts.dateStr,
+      nowParts.day,
+      nowParts.month,
+      nowParts.timeStr,
+      nowParts.year,
+      timeMode,
+    ],
+  );
+
+  const renderUnifiedTime = (
+    fieldLabel = '起卦时间',
+    actionLabel = '起卦',
+    wrapped = true,
+    stepUnit?: 'shichen' | 'day' | 'month' | 'year',
+  ) => {
     const timeProps = {
       fieldLabel,
       actionLabel,
@@ -635,6 +688,8 @@ export function DivinationFormPanel({
       useTrueSolar,
       placeDisplayName,
       placeLongitude,
+      stepUnit,
+      onStepTime: stepUnit ? (delta: -1 | 1) => stepDivinationTime(delta, stepUnit) : undefined,
       onChangeTimeMode: setTimeMode,
       onChangeCustomDate: setCustomDate,
       onChangeCustomTime: setCustomTime,
@@ -744,8 +799,15 @@ export function DivinationFormPanel({
       onChangeJinkoujueMode={setJinkoujueMode}
       onChangeJinkoujueBranch={setJinkoujueBranch}
       onChangeJinkoujueNumber={setJinkoujueNumber}
+      qimenMethod={qimenMethod}
       qimenScope={qimenScope}
+      liurenGuiRenTable={liurenGuiRenTable}
+      liveQuestion={liveQuestion}
+      onChangeQimenMethod={setQimenMethod}
       onChangeQimenScope={setQimenScope}
+      onChangeLiurenGuiRenTable={setLiurenGuiRenTable}
+      onChangeLiveQuestion={setLiveQuestion}
+      onOpenConnect={onOpenConnect}
       taiyiScope={taiyiScope}
       taiyiYear={taiyiYear}
       onChangeTaiyiScope={setTaiyiScope}

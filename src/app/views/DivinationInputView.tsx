@@ -24,6 +24,7 @@ export interface DivinationInputViewProps {
   activeDivMethod: DivinationFormMethod;
   divinationLatestPayloadRef: React.MutableRefObject<Record<string, unknown>>;
   onNavigateHome: () => void;
+  onOpenConnect?: () => void;
   onSelectMethod: (id: DivinationCenterMethod) => void;
   onExecuteDivination: (method: Method, payload: Record<string, unknown>) => void;
 }
@@ -41,6 +42,7 @@ export function DivinationInputView({
   activeDivMethod,
   divinationLatestPayloadRef,
   onNavigateHome,
+  onOpenConnect,
   onSelectMethod,
   onExecuteDivination,
 }: DivinationInputViewProps) {
@@ -89,6 +91,7 @@ export function DivinationInputView({
             key={activeDivMethod}
             method={activeDivMethod}
             showSubmitButton
+            onOpenConnect={onOpenConnect}
             onChange={(next) => {
               divinationLatestPayloadRef.current = next;
             }}

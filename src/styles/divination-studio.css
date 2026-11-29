@@ -3006,6 +3006,27 @@
   transform: rotate(90deg);
 }
 
+.utb-step-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 34px;
+  padding: 0;
+  flex-shrink: 0;
+  border-radius: 9px;
+  border: 1px solid var(--border-soft);
+  background: var(--surface-elevated-strong);
+  color: var(--text-strong);
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.utb-step-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
 .unified-place-pill {
   display: inline-flex;
   align-items: center;
@@ -3070,6 +3091,33 @@
   min-width: 0;
   max-width: 100%;
   flex: 1 1 auto;
+}
+
+.live-chart-mode-row {
+  display: contents;
+}
+
+@media (max-width: 1023px) {
+  .live-chart-controls {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .live-chart-controls > .live-chart-divider {
+    display: none;
+  }
+
+  .live-chart-mode-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .live-chart-mode-row .live-chart-divider {
+    display: none;
+  }
 }
 
 .live-chart-controls .unified-time-block,
@@ -3138,6 +3186,8 @@
 
 .live-chart-board-stage {
   position: relative;
+  min-width: 0;
+  max-width: 100%;
   min-height: 220px;
   transition: opacity 0.16s ease;
 }
@@ -3237,6 +3287,311 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+/* ─── 直出盘左右双核：左盘面 + 右 AI 与提示词工作舱 ─── */
+.live-chart-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  width: 100%;
+  min-width: 0;
+}
+
+.live-chart-board-col {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.live-chart-board-col > *,
+.live-prompt-dock > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.live-prompt-dock {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border-soft);
+  background: var(--surface-elevated-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+@media (min-width: 1024px) {
+  .live-chart-split {
+    grid-template-columns: minmax(0, 1.48fr) minmax(320px, 0.85fr);
+    gap: 16px;
+  }
+
+  .live-prompt-dock {
+    position: sticky;
+    top: 72px;
+  }
+}
+
+.live-dock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.live-dock-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.live-dock-tok-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border-soft);
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.live-dock-tier-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  border: 1px solid var(--border-soft);
+  background: var(--surface-soft);
+  flex-shrink: 0;
+}
+
+.live-dock-tier-pill {
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.live-dock-tier-pill.is-active {
+  background: var(--surface-elevated-strong);
+  color: var(--accent-strong);
+  font-weight: 800;
+  box-shadow: var(--shadow-xs, 0 1px 2px rgba(0, 0, 0, 0.06));
+}
+
+.live-dock-question-box {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.live-dock-focus-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 1px;
+}
+
+.live-dock-focus-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.live-dock-focus-chip {
+  flex: 0 0 auto;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-soft);
+  background: var(--surface-soft);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.live-dock-focus-chip:hover {
+  border-color: var(--border-contrast);
+  color: var(--text-strong);
+}
+
+.live-dock-focus-chip.is-active {
+  border-color: var(--accent-strong);
+  background: var(--state-selected-surface);
+  color: var(--state-selected-text);
+  font-weight: 700;
+}
+
+.live-dock-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.live-dock-stale-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border-soft));
+  background: color-mix(in srgb, var(--accent-soft) 58%, var(--surface-base));
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.live-dock-status {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.live-dock-inline-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--accent-strong);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.live-dock-inline-link:hover {
+  text-decoration: underline;
+}
+
+.live-dock-ai-stream {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.live-dock-ai-messages {
+  display: grid;
+  gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.live-dock-ai-msg {
+  display: grid;
+  gap: 4px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-soft);
+  background: var(--surface-base);
+  font-size: 12px;
+}
+
+.live-dock-ai-msg.is-user {
+  border-color: var(--border-contrast);
+  background: var(--state-selected-surface);
+}
+
+.live-dock-ai-msg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.live-dock-followup-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.live-dock-footer {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.live-dock-preview-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  padding: 4px 2px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.live-dock-preview-toggle:hover:not(:disabled) {
+  color: var(--accent-strong);
+}
+
+.live-dock-preview-toggle:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.live-dock-archive-btn {
+  min-height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.live-dock-prompt-pre {
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-soft);
+  background: var(--surface-soft);
+  color: var(--text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+@media (max-width: 679px) {
+  .live-prompt-dock {
+    padding: 10px;
+    gap: 8px;
+  }
 }
 
 /* ─── 全站交互仪式坛底座（小六壬 / 梅花 / 金口诀 / 诸葛 / 六爻） ─── */

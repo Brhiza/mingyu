@@ -64,6 +64,11 @@
   box-sizing: border-box;
 }
 
+#v2-workspace-root .workspace-divination-page.is-live-chart-page {
+  width: min(1360px, 100%);
+  max-width: min(1360px, 100%);
+}
+
 #v2-workspace-root .workspace-focused-page.workspace-calendar-page,
 #v2-workspace-root .culture-tools-page {
   width: min(var(--ws-canvas), 100%);

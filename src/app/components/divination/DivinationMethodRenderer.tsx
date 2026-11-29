@@ -26,6 +26,7 @@ export interface DivinationMethodRendererProps {
     fieldLabel?: string,
     actionLabel?: string,
     wrapped?: boolean,
+    stepUnit?: 'shichen' | 'day' | 'month' | 'year',
   ) => React.ReactNode;
   renderInlineYearStepper: (
     value: string,
@@ -65,8 +66,15 @@ export interface DivinationMethodRendererProps {
   onChangeJinkoujueMode: (next: 'time' | 'branch' | 'number' | 'random') => void;
   onChangeJinkoujueBranch: (next: string) => void;
   onChangeJinkoujueNumber: (next: string) => void;
+  qimenMethod: 'zhuanpan' | 'feipan';
   qimenScope: 'hour' | 'day' | 'month' | 'year';
+  liurenGuiRenTable: 'jia-wu-geng-chou-wei' | 'jia-yang-wu-geng-niu';
+  liveQuestion: string;
+  onChangeQimenMethod: (next: 'zhuanpan' | 'feipan') => void;
   onChangeQimenScope: (next: 'hour' | 'day' | 'month' | 'year') => void;
+  onChangeLiurenGuiRenTable: (next: 'jia-wu-geng-chou-wei' | 'jia-yang-wu-geng-niu') => void;
+  onChangeLiveQuestion: (next: string) => void;
+  onOpenConnect?: () => void;
   taiyiScope: 'year' | 'month' | 'day' | 'hour';
   taiyiYear: string;
   onChangeTaiyiScope: (next: 'year' | 'month' | 'day' | 'hour') => void;
@@ -257,27 +265,65 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
     const liveMethod = p.method as LiveChartMethod;
     const controls = (() => {
       if (liveMethod === 'qimen') {
+        const qimenStepUnit =
+          p.qimenScope === 'hour'
+            ? 'shichen'
+            : p.qimenScope === 'day'
+              ? 'day'
+              : p.qimenScope === 'month'
+                ? 'month'
+                : 'year';
         return (
           <>
-            <UiSegmentedControl<'hour' | 'day' | 'month' | 'year'>
-              value={p.qimenScope}
-              options={[
-                { value: 'hour', label: '时家' },
-                { value: 'day', label: '日家' },
-                { value: 'month', label: '月家' },
-                { value: 'year', label: '年家' },
-              ]}
-              onChange={p.onChangeQimenScope}
-            />
+            <div className="live-chart-mode-row">
+              <UiSegmentedControl<'hour' | 'day' | 'month' | 'year'>
+                value={p.qimenScope}
+                options={[
+                  { value: 'hour', label: '时家' },
+                  { value: 'day', label: '日家' },
+                  { value: 'month', label: '月家' },
+                  { value: 'year', label: '年家' },
+                ]}
+                onChange={p.onChangeQimenScope}
+              />
+              <span className="live-chart-divider" aria-hidden="true" />
+              <UiSegmentedControl<'zhuanpan' | 'feipan'>
+                value={p.qimenMethod}
+                options={[
+                  { value: 'zhuanpan', label: '转盘' },
+                  { value: 'feipan', label: '飞盘' },
+                ]}
+                onChange={p.onChangeQimenMethod}
+              />
+            </div>
             <span className="live-chart-divider" aria-hidden="true" />
-            {p.renderUnifiedTime('起局时间', '排盘', false)}
+            {p.renderUnifiedTime('起局时间', '排盘', false, qimenStepUnit)}
           </>
         );
       }
       if (liveMethod === 'liuren') {
-        return p.renderUnifiedTime('起课时间', '起课', false);
+        return (
+          <>
+            <UiSegmentedControl<'jia-wu-geng-chou-wei' | 'jia-yang-wu-geng-niu'>
+              value={p.liurenGuiRenTable}
+              options={[
+                { value: 'jia-wu-geng-chou-wei', label: '甲戊庚牛羊' },
+                { value: 'jia-yang-wu-geng-niu', label: '甲羊戊庚牛' },
+              ]}
+              onChange={p.onChangeLiurenGuiRenTable}
+            />
+            <span className="live-chart-divider" aria-hidden="true" />
+            {p.renderUnifiedTime('起课时间', '起课', false, 'shichen')}
+          </>
+        );
       }
       if (liveMethod === 'taiyi') {
+        const taiyiStepUnit =
+          p.taiyiScope === 'hour'
+            ? 'shichen'
+            : p.taiyiScope === 'day'
+              ? 'day'
+              : 'month';
         return (
           <>
             <UiSegmentedControl<'year' | 'month' | 'day' | 'hour'>
@@ -293,7 +339,7 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
             <span className="live-chart-divider" aria-hidden="true" />
             {p.taiyiScope === 'year'
               ? p.renderInlineYearStepper(p.taiyiYear, 1900, 2200, p.onChangeTaiyiYear)
-              : p.renderUnifiedTime('起局时间', '排盘', false)}
+              : p.renderUnifiedTime('起局时间', '排盘', false, taiyiStepUnit)}
           </>
         );
       }
@@ -312,7 +358,7 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
             <span className="live-chart-divider" aria-hidden="true" />
             {p.huangjiMode === 'year'
               ? p.renderInlineYearStepper(p.huangjiYear, -3000, 9999, p.onChangeHuangjiYear)
-              : p.renderUnifiedTime('推演时间', '推演', false)}
+              : p.renderUnifiedTime('推演时间', '推演', false, 'shichen')}
           </>
         );
       }
@@ -324,6 +370,9 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
         method={liveMethod}
         payload={p.buildPayload()}
         controls={controls}
+        question={p.liveQuestion}
+        onChangeQuestion={p.onChangeLiveQuestion}
+        onOpenConnect={p.onOpenConnect}
         showSubmitButton={p.showSubmit}
       />
     );

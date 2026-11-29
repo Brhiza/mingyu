@@ -1119,8 +1119,21 @@
 
   .ty-markers {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 4px;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .ty-markers::-webkit-scrollbar {
+    display: none;
+  }
+
+  .ty-markers > * {
+    flex: 0 0 auto;
+    white-space: nowrap;
   }
 
   .ty-center-note {

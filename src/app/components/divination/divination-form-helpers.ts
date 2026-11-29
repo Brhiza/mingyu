@@ -54,6 +54,7 @@ export function toBeijingPartsFromDate(date: Date) {
 
 export interface DivinationFormStateSnapshot {
   method: DivinationFormMethod;
+  question?: string;
   nowYear: number;
   timeMode: 'current' | 'custom';
   customDate: string;
@@ -118,7 +119,7 @@ export interface DivinationFormStateSnapshot {
 }
 
 export function buildDivinationPayload(s: DivinationFormStateSnapshot): Record<string, unknown> {
-  const question = getDefaultQuestionForMethod(s.method);
+  const question = s.question?.trim() || getDefaultQuestionForMethod(s.method);
   const divinationTimeIso =
     s.timeMode === 'custom'
       ? toBeijingIso(s.customDate, s.customTime)

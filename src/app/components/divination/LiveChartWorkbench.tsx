@@ -1,10 +1,12 @@
 import * as React from 'react';
 import type { Method } from '../../../method-meta';
+import { NON_CLASSICS_METHODS } from '../../../method-registry';
 import { preloadCalculateEngine, runCalculateInBackground } from '../../../workers/calc-runner';
 import { applyGlobalRulesToPayload, loadGlobalRules } from '../../../web-settings';
 import { clearVisualBoard, preloadVisualBoardAssets, renderVisualBoard } from '../../../web-boards';
+import { LivePromptAiDock, type LiveChartMethod, type PromptTier } from './LivePromptAiDock';
 
-export type LiveChartMethod = 'qimen' | 'liuren' | 'taiyi' | 'huangji-jingshi' | 'wuyun-liuqi';
+export type { LiveChartMethod };
 
 const MAX_LIVE_CACHE_ENTRIES = 24;
 const liveChartResultCache = new Map<string, unknown>();
@@ -28,12 +30,21 @@ function writeLiveChartCache(key: string, value: unknown): void {
   }
 }
 
+function extractPromptText(res: unknown): string {
+  if (!res || typeof res !== 'object') return '';
+  const p = (res as { prompt?: { text?: unknown } }).prompt;
+  return typeof p?.text === 'string' ? p.text : '';
+}
+
 export function LiveChartWorkbench({
   method,
   title,
   subtitle,
   payload,
   controls,
+  question = '',
+  onChangeQuestion,
+  onOpenConnect,
   showSubmitButton = false,
 }: {
   method: LiveChartMethod;
@@ -41,16 +52,23 @@ export function LiveChartWorkbench({
   subtitle?: string;
   payload: Record<string, unknown>;
   controls: React.ReactNode;
+  question?: string;
+  onChangeQuestion?: (next: string) => void;
+  onOpenConnect?: () => void;
   showSubmitButton?: boolean;
 }) {
   const hostRef = React.useRef<HTMLDivElement | null>(null);
   const reqIdRef = React.useRef(0);
   const hasRenderedRef = React.useRef(false);
+  const lastBoardSigRef = React.useRef('');
   const [loading, setLoading] = React.useState(true);
+  const [updatingPrompt, setUpdatingPrompt] = React.useState(false);
   const [hasBoard, setHasBoard] = React.useState(false);
+  const [rawPromptText, setRawPromptText] = React.useState('');
+  const [promptTier, setPromptTier] = React.useState<PromptTier>('standard');
+  const [debouncedQuestion, setDebouncedQuestion] = React.useState(question);
   const [error, setError] = React.useState<string | null>(null);
   const [retryCount, setRetryCount] = React.useState(0);
-
   const [rulesEpoch, setRulesEpoch] = React.useState(0);
 
   React.useEffect(() => {
@@ -59,12 +77,28 @@ export function LiveChartWorkbench({
     return () => window.removeEventListener('mingyu:global-rules-changed', onRulesChanged);
   }, []);
 
-  const payloadKey = React.useMemo(() => JSON.stringify(payload), [payload]);
-  const rulesSig = React.useMemo(() => {
-    const r = loadGlobalRules();
-    return `${r.qimen.juMethod}:${r.qimen.centerPalace}:${r.qimen.feipanMode}:${r.liuren.guiRenTable}`;
-  }, [payloadKey, retryCount, rulesEpoch]);
-  const cacheKey = `${method}:${rulesSig}:${payloadKey}`;
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQuestion(question), 220);
+    return () => window.clearTimeout(timer);
+  }, [question]);
+
+  const { question: defaultQuestion, ...boardRest } = payload;
+  const boardPayloadKey = React.useMemo(() => JSON.stringify(boardRest), [boardRest]);
+  const effectiveQuestion =
+    debouncedQuestion.trim() || (typeof defaultQuestion === 'string' ? defaultQuestion : '');
+
+  const rules = React.useMemo(() => loadGlobalRules(), [rulesEpoch]);
+  const rulesSig = React.useMemo(
+    () =>
+      `${rules.qimen.juMethod}:${rules.qimen.centerPalace}:${rules.qimen.feipanMode}:${rules.liuren.guiRenTable}`,
+    [rules],
+  );
+
+  const supportsClassics = !NON_CLASSICS_METHODS.has(method as Method);
+  const effectiveTier: PromptTier =
+    !supportsClassics && promptTier === 'deep' ? 'standard' : promptTier;
+  const boardSignature = `${method}:${rulesSig}:${boardPayloadKey}`;
+  const cacheKey = `${boardSignature}:${effectiveTier}:${effectiveQuestion}`;
 
   React.useEffect(() => {
     const container = hostRef.current;
@@ -81,48 +115,88 @@ export function LiveChartWorkbench({
   React.useEffect(() => {
     const reqId = ++reqIdRef.current;
     let cancelled = false;
+    const boardChanged =
+      lastBoardSigRef.current !== boardSignature || !hasRenderedRef.current || retryCount > 0;
 
     const cached = retryCount === 0 ? readLiveChartCache(cacheKey) : undefined;
     if (cached !== undefined && hostRef.current) {
       setError(null);
       setLoading(false);
-      void renderVisualBoard(hostRef.current, method, cached).then((ok) => {
-        if (cancelled || reqId !== reqIdRef.current) return;
-        hasRenderedRef.current = ok;
-        setHasBoard(ok);
-        if (!ok) setError('盘面渲染失败，请点击重试');
-      });
+      setUpdatingPrompt(false);
+      setRawPromptText(extractPromptText(cached));
+      if (boardChanged) {
+        void renderVisualBoard(hostRef.current, method, cached).then((ok) => {
+          if (cancelled || reqId !== reqIdRef.current) return;
+          hasRenderedRef.current = ok;
+          setHasBoard(ok);
+          if (ok) lastBoardSigRef.current = boardSignature;
+          else setError('盘面渲染失败，请点击重试');
+        });
+      }
       return () => {
         cancelled = true;
       };
     }
 
-    setLoading(true);
+    if (boardChanged) {
+      setLoading(true);
+    } else {
+      setUpdatingPrompt(true);
+    }
     setError(null);
     preloadVisualBoardAssets(method);
 
-    const delayMs = hasRenderedRef.current ? 36 : 0;
+    const delayMs = hasRenderedRef.current && boardChanged ? 36 : 0;
     const timer = window.setTimeout(async () => {
       try {
-        const parsedPayload = JSON.parse(payloadKey) as Record<string, unknown>;
-        const result = await runCalculateInBackground(
+        const parsedBoard = JSON.parse(boardPayloadKey) as Record<string, unknown>;
+        const existingPrompt =
+          parsedBoard.prompt && typeof parsedBoard.prompt === 'object'
+            ? (parsedBoard.prompt as Record<string, unknown>)
+            : {};
+        const withRules = applyGlobalRulesToPayload(
           method as Method,
-          applyGlobalRulesToPayload(method as Method, parsedPayload, true),
-          { promptProfile: 'ultra-compact' },
-        );
+          { ...parsedBoard, question: effectiveQuestion },
+          supportsClassics,
+        ) as Record<string, unknown>;
+        const rulesPrompt =
+          withRules.prompt && typeof withRules.prompt === 'object'
+            ? (withRules.prompt as Record<string, unknown>)
+            : {};
+        const finalPayload = {
+          ...withRules,
+          prompt: {
+            ...rulesPrompt,
+            ...existingPrompt,
+            includeClassics: effectiveTier === 'deep' && supportsClassics,
+          },
+        };
+        const result = await runCalculateInBackground(method as Method, finalPayload, {
+          promptGuidance: rules.prompt,
+        });
         if (cancelled || reqId !== reqIdRef.current || !hostRef.current) return;
         writeLiveChartCache(cacheKey, result);
-        const ok = await renderVisualBoard(hostRef.current, method, result);
-        if (cancelled || reqId !== reqIdRef.current) return;
-        hasRenderedRef.current = ok;
-        setHasBoard(ok);
-        setLoading(false);
-        if (!ok) {
-          setError('盘面渲染失败，请点击重试');
+        setRawPromptText(extractPromptText(result));
+        setUpdatingPrompt(false);
+
+        if (boardChanged || !hasRenderedRef.current) {
+          const ok = await renderVisualBoard(hostRef.current, method, result);
+          if (cancelled || reqId !== reqIdRef.current) return;
+          hasRenderedRef.current = ok;
+          setHasBoard(ok);
+          setLoading(false);
+          if (ok) {
+            lastBoardSigRef.current = boardSignature;
+          } else {
+            setError('盘面渲染失败，请点击重试');
+          }
+        } else {
+          setLoading(false);
         }
       } catch (err) {
         if (cancelled || reqId !== reqIdRef.current) return;
         setLoading(false);
+        setUpdatingPrompt(false);
         setError(err instanceof Error ? err.message : '排盘计算失败，请稍后重试');
       }
     }, delayMs);
@@ -131,7 +205,17 @@ export function LiveChartWorkbench({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [cacheKey, method, payloadKey, retryCount]);
+  }, [
+    boardPayloadKey,
+    boardSignature,
+    cacheKey,
+    effectiveQuestion,
+    effectiveTier,
+    method,
+    retryCount,
+    rules.prompt,
+    supportsClassics,
+  ]);
 
   return (
     <div className="live-chart-workbench">
@@ -146,59 +230,72 @@ export function LiveChartWorkbench({
 
       <div className="live-chart-toolbar">
         <div className="live-chart-controls">{controls}</div>
-        {showSubmitButton ? (
-          <div className="live-chart-actions is-mobile-action-dock">
-            <button
-              type="submit"
-              className="workspace-ui-button is-primary live-chart-submit-btn"
-            >
-              深度解读
-            </button>
-          </div>
-        ) : null}
       </div>
 
-      {error ? (
-        <div className="workspace-ui-form-error live-chart-error">
-          <span>{error}</span>
-          <button
-            type="button"
-            className="ritual-mini-btn"
-            onClick={() => setRetryCount((c) => c + 1)}
-          >
-            重试
-          </button>
-        </div>
-      ) : null}
+      <div className="live-chart-split">
+        <div className="live-chart-board-col">
+          {error ? (
+            <div className="workspace-ui-form-error live-chart-error">
+              <span>{error}</span>
+              <button
+                type="button"
+                className="ritual-mini-btn"
+                onClick={() => setRetryCount((c) => c + 1)}
+              >
+                重试
+              </button>
+            </div>
+          ) : null}
 
-      <div className={`live-chart-board-stage${loading ? ' is-loading' : ''}`}>
-        {loading && !hasBoard ? (
-          <div className="live-chart-loader" role="status" aria-live="polite" aria-label="排盘加载中">
-            <div className="live-chart-skeleton" aria-hidden="true">
-              <div className="live-chart-skeleton-head">
-                <span className="ws-skeleton-block is-title" />
-                <div className="live-chart-skeleton-pills">
-                  <span className="ws-skeleton-block is-pill" />
-                  <span className="ws-skeleton-block is-pill" />
-                  <span className="ws-skeleton-block is-pill" />
+          <div className={`live-chart-board-stage${loading ? ' is-loading' : ''}`}>
+            {loading && !hasBoard ? (
+              <div
+                className="live-chart-loader"
+                role="status"
+                aria-live="polite"
+                aria-label="排盘加载中"
+              >
+                <div className="live-chart-skeleton" aria-hidden="true">
+                  <div className="live-chart-skeleton-head">
+                    <span className="ws-skeleton-block is-title" />
+                    <div className="live-chart-skeleton-pills">
+                      <span className="ws-skeleton-block is-pill" />
+                      <span className="ws-skeleton-block is-pill" />
+                      <span className="ws-skeleton-block is-pill" />
+                    </div>
+                  </div>
+                  <div className="live-chart-skeleton-grid">
+                    {Array.from({ length: 9 }, (_, i) => (
+                      <span key={i} className="ws-skeleton-block is-cell" />
+                    ))}
+                  </div>
+                  <div className="live-chart-skeleton-lines">
+                    <span className="ws-skeleton-block is-line" />
+                    <span className="ws-skeleton-block is-line is-short" />
+                  </div>
                 </div>
               </div>
-              <div className="live-chart-skeleton-grid">
-                {Array.from({ length: 9 }, (_, i) => (
-                  <span key={i} className="ws-skeleton-block is-cell" />
-                ))}
-              </div>
-              <div className="live-chart-skeleton-lines">
-                <span className="ws-skeleton-block is-line" />
-                <span className="ws-skeleton-block is-line is-short" />
-              </div>
-            </div>
+            ) : null}
+            {loading && hasBoard ? (
+              <span className="live-chart-refresh-badge" aria-hidden="true" />
+            ) : null}
+            <div ref={hostRef} className="live-chart-board-host" />
           </div>
-        ) : null}
-        {loading && hasBoard ? (
-          <span className="live-chart-refresh-badge" aria-hidden="true" />
-        ) : null}
-        <div ref={hostRef} className="live-chart-board-host" />
+        </div>
+
+        <LivePromptAiDock
+          method={method}
+          rawPromptText={rawPromptText}
+          question={question}
+          onChangeQuestion={(next) => onChangeQuestion?.(next)}
+          promptTier={promptTier}
+          onChangePromptTier={setPromptTier}
+          supportsClassics={supportsClassics}
+          isUpdatingPrompt={loading || updatingPrompt}
+          boardSignature={boardSignature}
+          showArchiveSubmit={showSubmitButton}
+          onOpenConnect={onOpenConnect}
+        />
       </div>
     </div>
   );

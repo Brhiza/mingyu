@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { ArrowUpRight, Check, Sparkles } from 'lucide-react';
+import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
 import tarotData from '../../../systems/tarot-data.json';
 import lenormandData from '../../../systems/lenormand-data.json';
 import { openPlacePickerModal } from '../../../v2-ui/birth-place-modal';
@@ -306,6 +306,13 @@ export function DateTimeInputs({
   );
 }
 
+const UNIFIED_STEP_LABELS: Record<'shichen' | 'day' | 'month' | 'year', readonly [string, string]> = {
+  shichen: ['上一时辰', '下一时辰'],
+  day: ['上一日', '下一日'],
+  month: ['上一月', '下一月'],
+  year: ['上一年', '下一年'],
+};
+
 export function UnifiedTimeBlock({
   fieldLabel = '起卦时间',
   actionLabel = '起卦',
@@ -317,12 +324,14 @@ export function UnifiedTimeBlock({
   useTrueSolar,
   placeDisplayName,
   placeLongitude,
+  stepUnit = 'shichen',
   onChangeTimeMode,
   onChangeCustomDate,
   onChangeCustomTime,
   onChangeUseTrueSolar,
   onChangePlace,
   onRefreshCurrent,
+  onStepTime,
 }: {
   fieldLabel?: string;
   actionLabel?: string;
@@ -335,14 +344,18 @@ export function UnifiedTimeBlock({
   useTrueSolar: boolean;
   placeDisplayName: string;
   placeLongitude: number;
+  stepUnit?: 'shichen' | 'day' | 'month' | 'year';
   onChangeTimeMode: (mode: 'current' | 'custom') => void;
   onChangeCustomDate: (next: string) => void;
   onChangeCustomTime: (next: string) => void;
   onChangeUseTrueSolar: (checked: boolean) => void;
   onChangePlace: (displayName: string, longitude: number, latitude?: number) => void;
   onRefreshCurrent?: () => void;
+  onStepTime?: (delta: -1 | 1) => void;
 }) {
   const currentMoment = `${nowDateStr.slice(5)} ${nowTimeStr}`;
+  const customMoment = `${customDate.slice(5)} ${customTime}`;
+  const [prevStepLabel, nextStepLabel] = UNIFIED_STEP_LABELS[stepUnit];
 
   return (
     <div className="unified-time-block" aria-label={fieldLabel}>
@@ -356,6 +369,17 @@ export function UnifiedTimeBlock({
             ]}
             onChange={onChangeTimeMode}
           />
+          {onStepTime ? (
+            <button
+              type="button"
+              className="utb-step-btn"
+              title={prevStepLabel}
+              aria-label={prevStepLabel}
+              onClick={() => onStepTime(-1)}
+            >
+              <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          ) : null}
           {timeMode === 'current' ? (
             onRefreshCurrent ? (
               <button
@@ -379,6 +403,19 @@ export function UnifiedTimeBlock({
             ) : (
               <span className="utb-now-chip is-static">{currentMoment}</span>
             )
+          ) : (
+            <span className="utb-now-chip is-static">{customMoment}</span>
+          )}
+          {onStepTime ? (
+            <button
+              type="button"
+              className="utb-step-btn"
+              title={nextStepLabel}
+              aria-label={nextStepLabel}
+              onClick={() => onStepTime(1)}
+            >
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
           ) : null}
         </div>
 
