@@ -34,54 +34,82 @@ function OracleCardVisual({
 }) {
   const localUrl = getShiyueOracleImageUrl(card.id);
   const preferredUrl = (skinId && getSkinOracleCardUrl(skinId, card.id)) || localUrl;
+  const imgRef = React.useRef<HTMLImageElement | null>(null);
   const [src, setSrc] = React.useState(preferredUrl);
+  const [loaded, setLoaded] = React.useState(false);
   const [imgFailed, setImgFailed] = React.useState(false);
 
   React.useEffect(() => {
     setSrc(preferredUrl);
     setImgFailed(false);
+    setLoaded(false);
   }, [preferredUrl]);
+
+  React.useLayoutEffect(() => {
+    const el = imgRef.current;
+    if (el && el.complete) {
+      if (el.naturalWidth > 0) {
+        setLoaded(true);
+      } else {
+        setLoaded(false);
+      }
+    }
+  }, [src]);
 
   return (
     <div
       className="tarot-art-card"
       style={{
-        width: compact ? '100%' : undefined,
-        maxWidth: compact ? '108px' : undefined,
+        width: compact ? '100%' : 'clamp(84px, 14vw, 112px)',
+        maxWidth: compact ? '108px' : '112px',
         aspectRatio: '2 / 3',
         position: 'relative',
         overflow: 'hidden',
+        borderRadius: '11px',
+        background: 'var(--surface-soft)',
+        border: '1px solid var(--border-contrast)',
         flexShrink: 0,
       }}
     >
-      {imgFailed ? (
-        <div className="flex h-full w-full flex-col items-center justify-between rounded-xl border border-[var(--border-strong)] bg-[var(--surface-soft)] p-2 text-center">
+      {!loaded || imgFailed ? (
+        <div className="flex h-full w-full flex-col items-center justify-between rounded-[11px] bg-gradient-to-b from-[var(--accent-surface)] to-[var(--surface-base)] p-2 text-center">
           <span className="text-[10px] font-bold text-[var(--accent-strong)]">{card.ganzhi}</span>
-          <strong className="text-xs text-[var(--text-strong)] sm:text-sm">{card.title}</strong>
+          <strong className="text-xs leading-snug text-[var(--text-strong)] sm:text-sm">
+            {card.title}
+          </strong>
           <span className="text-[10px] text-[var(--text-muted)]">{card.nayin}</span>
         </div>
-      ) : (
+      ) : null}
+      {!imgFailed ? (
         <img
+          ref={imgRef}
           src={src}
           alt={`${card.ganzhi} · ${card.title}`}
           width={360}
           height={540}
           loading="eager"
           draggable={false}
+          onLoad={() => setLoaded(true)}
           onError={() => {
             if (src !== localUrl) {
               setSrc(localUrl);
+              setLoaded(false);
             } else {
               setImgFailed(true);
             }
           }}
-          className={
-            compact
-              ? 'h-full w-full rounded-xl object-contain'
-              : 'aspect-[2/3] h-auto w-24 shrink-0 rounded-xl border border-[var(--border-soft)] object-contain sm:w-32'
-          }
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'contain',
+            display: 'block',
+            opacity: loaded ? 1 : 0,
+            transition: 'opacity 0.18s ease',
+          }}
         />
-      )}
+      ) : null}
     </div>
   );
 }
