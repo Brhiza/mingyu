@@ -349,34 +349,60 @@ export function FortunePage({
     removeSavedFortuneReport(reportKey);
   };
 
-  const buildInitialFortuneMessages = (withTimestamp: boolean): AiMessage[] => {
+  const buildFortuneChatApiMessages = (
+    turns: ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>,
+    submittedAtIso: string,
+  ): AiMessage[] => {
     const split = splitPromptIntoSystemAndUser(promptText);
     const msgs: AiMessage[] = [];
     if (split.system) msgs.push({ role: 'system', content: split.system });
-    msgs.push({
-      role: 'user',
-      content: split.user,
-      ...(withTimestamp ? { submittedAt: new Date().toISOString() } : {}),
+    if (turns.length === 0) {
+      msgs.push({ role: 'user', content: split.user, submittedAt: submittedAtIso });
+      return msgs;
+    }
+    const first = turns[0]!;
+    if (first.role === 'user') {
+      msgs.push({
+        role: 'user',
+        content: `${split.user}\n\n【用户提问】\n${first.content}`,
+        ...(turns.length === 1 ? { submittedAt: submittedAtIso } : {}),
+      });
+      for (let i = 1; i < turns.length; i += 1) {
+        const m = turns[i]!;
+        const isLast = i === turns.length - 1;
+        msgs.push({
+          role: m.role,
+          content: m.content,
+          ...(isLast && m.role === 'user' ? { submittedAt: submittedAtIso } : {}),
+        });
+      }
+      return msgs;
+    }
+    msgs.push({ role: 'user', content: split.user });
+    turns.forEach((m, i) => {
+      const isLast = i === turns.length - 1;
+      msgs.push({
+        role: m.role,
+        content: m.content,
+        ...(isLast && m.role === 'user' ? { submittedAt: submittedAtIso } : {}),
+      });
     });
     return msgs;
   };
 
   const handleGenerateAiReport = () => {
-    if (!promptText) return;
-    void runAiStream(buildInitialFortuneMessages(true), []);
+    if (!promptText || aiStreaming) return;
+    const starter = '请结合当前运势盘面做一次整体解读';
+    const nextVisible = [...aiMessages, { role: 'user' as const, content: starter }];
+    void runAiStream(buildFortuneChatApiMessages(nextVisible, new Date().toISOString()), nextVisible);
   };
 
   const handleSendFollowup = () => {
     const q = followupDraft.trim();
-    if (!q || !promptText || aiMessages.length === 0 || aiStreaming) return;
+    if (!q || !promptText || aiStreaming) return;
     setFollowupDraft('');
     const nextVisible = [...aiMessages, { role: 'user' as const, content: q }];
-    const apiMessages: AiMessage[] = [
-      ...buildInitialFortuneMessages(false),
-      ...aiMessages.map((m) => ({ role: m.role, content: m.content })),
-      { role: 'user', content: q, submittedAt: new Date().toISOString() },
-    ];
-    void runAiStream(apiMessages, nextVisible);
+    void runAiStream(buildFortuneChatApiMessages(nextVisible, new Date().toISOString()), nextVisible);
   };
 
   const stepTarget = (delta: number) => {

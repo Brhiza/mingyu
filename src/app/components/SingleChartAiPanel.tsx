@@ -327,6 +327,23 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
       if (el) el.scrollTop = el.scrollHeight;
     }, []);
 
+    const mergeAdjacentUserMessages = React.useCallback((raw: readonly AiMessage[]): AiMessage[] => {
+      const out: AiMessage[] = [];
+      for (const m of raw) {
+        const prev = out[out.length - 1];
+        if (m.role === 'user' && prev && prev.role === 'user') {
+          out[out.length - 1] = {
+            ...prev,
+            content: `${prev.content}\n\n【用户提问】\n${m.content}`,
+            ...(m.submittedAt ? { submittedAt: m.submittedAt } : {}),
+          };
+        } else {
+          out.push({ ...m });
+        }
+      }
+      return out;
+    }, []);
+
     const askModel = React.useCallback(
       async (
         messages: AiMessage[],
@@ -371,7 +388,7 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
         try {
           const result = await streamChat(
             cfg,
-            messages,
+            mergeAdjacentUserMessages(messages),
             (chunk) => {
               if (version !== sessionVersionRef.current || current.signal.aborted) return;
               if (!streamedContent) setStatus('正在生成…');
@@ -486,7 +503,7 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
           }
         }
       },
-      [buildVisibleList, cancelModelList, question, readLiveConfig, scrollOutputToBottom],
+      [buildVisibleList, cancelModelList, mergeAdjacentUserMessages, question, readLiveConfig, scrollOutputToBottom],
     );
 
     const handleListModels = React.useCallback(async () => {
@@ -533,12 +550,16 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
       const submittedDraft = { value: currentValue, revision: questionRevisionRef.current };
       const trimmed = submittedDraft.value.trim();
       if (!trimmed) {
-        setStatus('请填写追问。');
+        setStatus('请填写提问内容。');
         return;
       }
+      const base =
+        conversationRef.current.length > 0
+          ? conversationRef.current
+          : originalMessagesRef.current;
       void askModel(
         [
-          ...conversationRef.current,
+          ...base,
           { role: 'user', content: trimmed, submittedAt: new Date().toISOString() },
         ],
         true,
@@ -706,7 +727,7 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
               disabled={!hasOriginalPrompt || isStreaming}
               onClick={handleStart}
             >
-              {hasConversation ? '重新解读' : 'AI 解读'}
+              {hasConversation ? '重新解读' : '整体解读'}
             </button>
             <button
               id="ai-stop"
@@ -836,12 +857,12 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
             ) : null}
             <p>
               <label className="full-width-label">
-                <span>继续追问</span>
+                <span>向 AI 提问</span>
                 <textarea
                   ref={questionInputRef}
                   id="ai-question"
                   rows={2}
-                  placeholder="输入追问内容，Enter 发送 / Shift+Enter 换行…"
+                  placeholder="直接输入问题与 AI 对话，Enter 发送 / Shift+Enter 换行…"
                   value={question}
                   onChange={(e) => {
                     questionRevisionRef.current += 1;
@@ -852,7 +873,7 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
                       e.key === 'Enter' &&
                       !e.shiftKey &&
                       !e.nativeEvent.isComposing &&
-                      hasConversation &&
+                      hasOriginalPrompt &&
                       !isStreaming
                     ) {
                       e.preventDefault();
@@ -866,10 +887,10 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
               <button
                 id="ai-ask"
                 type="button"
-                disabled={!hasConversation || isStreaming}
+                disabled={!hasOriginalPrompt || isStreaming}
                 onClick={handleAskFollowup}
               >
-                发送追问
+                发送
               </button>
             </div>
           </div>

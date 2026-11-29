@@ -25,9 +25,7 @@ import { applyGlobalRulesToPayload, loadGlobalRules } from '../web-settings';
 import {
   getSynastryRelationshipOption,
   isSynastryRelationship,
-  resolveFocusPresetsForContext,
   SYNASTRY_RELATIONSHIP_OPTIONS,
-  type QuickFocusPreset,
   type SynastryRelationship,
 } from '../systems/focus-presets';
 import { parseQuestionContext } from '../systems/question-context';
@@ -713,13 +711,13 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     if (data?.crossResonance) {
       if (data.crossResonance.resonances.length > 0) {
         badgeItems.push({
-          text: `强共振 ${data.crossResonance.resonances.length} 项`,
+          text: `八字×紫微同向 ${data.crossResonance.resonances.length} 项`,
           tone: 'good',
         });
       }
       if (data.crossResonance.divergences.length > 0) {
         badgeItems.push({
-          text: `张力核验 ${data.crossResonance.divergences.length} 项`,
+          text: `八字×紫微张力 ${data.crossResonance.divergences.length} 项`,
           tone: 'warn',
         });
       }
@@ -744,8 +742,8 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     if (data?.corroboration || resCount > 0) {
       const hcBar = createBoardDetailBar([
         createBoardModalTrigger(
-          '合参共振与互证详析',
-          '跨体系共振、分歧与十维主题对照',
+          '八字×紫微结构化互证详析',
+          '同确切出生时刻的八字×紫微双盘条件对照（其余体系独立呈现）',
           () => {
             const frag = document.createDocumentFragment();
             if (data?.crossResonance && (data.crossResonance.resonances.length > 0 || data.crossResonance.divergences.length > 0)) {
@@ -753,7 +751,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
               sec.className = 'lr-section';
               const h4 = document.createElement('h4');
               h4.className = 'lr-section-title';
-              h4.textContent = `跨盘强共振与分歧核验（${resCount} 项）`;
+              h4.textContent = `八字×紫微结构化互证与张力核验（${resCount} 项）`;
               const list = document.createElement('div');
               list.className = 'wb-computed-list';
               for (const line of data.crossResonance.resonances) {
@@ -761,7 +759,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
                 card.className = 'wb-computed-item is-good';
                 const strong = document.createElement('strong');
                 strong.className = 'wb-computed-title';
-                strong.textContent = '强共振信号';
+                strong.textContent = '八字×紫微同向条件';
                 const p = document.createElement('p');
                 p.className = 'wb-computed-desc';
                 p.textContent = line;
@@ -773,7 +771,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
                 card.className = 'wb-computed-item is-bad';
                 const strong = document.createElement('strong');
                 strong.className = 'wb-computed-title';
-                strong.textContent = '张力核验信号';
+                strong.textContent = '八字×紫微张力条件';
                 const p = document.createElement('p');
                 p.className = 'wb-computed-desc';
                 p.textContent = line;
@@ -1031,7 +1029,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       genderWrap.append(genderLbl, genderSeg);
       personRow.appendChild(genderWrap);
 
-      if (showCoreDiv) {
+      if (showCoreDiv || showCardLot) {
         const yearWrap = document.createElement('label');
         yearWrap.className = 'context-inline-field';
         const yearLbl = document.createElement('span');
@@ -1178,7 +1176,6 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
         questionDraft = selected;
         questionTextarea.value = selected;
         divinationCurrentQuestionStrong.textContent = selected;
-        syncQuickFocusPills();
         void regeneratePromptForQuestion();
       },
     });
@@ -1330,78 +1327,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     window.addEventListener(EXTERNAL_AI_JUMP_CHANGED_EVENT, renderExternalShareButtons);
   }
 
-  // Quick Focus Presets（按板块与断事场景动态切换，AI 解读与提示词共用）
-  let activeFocusPresets: ReadonlyArray<QuickFocusPreset> = resolveFocusPresetsForContext('personal', 'bazi');
-  const focusContainers: HTMLDivElement[] = [];
-  let focusPillButtons: Array<{ btn: HTMLButtonElement; prompt: string }> = [];
-
-  function syncQuickFocusPills() {
-    const trimmed = questionDraft.trim();
-    const defaultPrompt = activeFocusPresets[0]?.prompt ?? '';
-    focusPillButtons.forEach((item) => {
-      const isMatch = trimmed ? item.prompt === trimmed : item.prompt === defaultPrompt;
-      item.btn.classList.toggle('is-active', isMatch);
-      item.btn.setAttribute('aria-pressed', String(isMatch));
-    });
-  }
-
-  function renderQuickFocusIntoContainer(pillsWrap: HTMLDivElement) {
-    pillsWrap.replaceChildren();
-    for (const preset of activeFocusPresets) {
-      const pill = document.createElement('button');
-      pill.type = 'button';
-      pill.className = 'workspace-prompt-focus-pill';
-      pill.textContent = preset.label;
-      pill.addEventListener('click', () => {
-        questionDraft = preset.prompt;
-        questionTextarea.value = preset.prompt;
-        divinationCurrentQuestionStrong.textContent = preset.prompt;
-        if (
-          currentCtx?.mode === 'compatibility'
-          && preset.relationship
-          && compatRelationship !== preset.relationship
-        ) {
-          compatRelationship = preset.relationship;
-          const validStages = new Set(
-            getSynastryRelationshipOption(compatRelationship).stageOptions.map((s) => s.value),
-          );
-          if (!validStages.has(supplementary.lifeStageContext)) {
-            supplementary = { ...supplementary, lifeStageContext: '' };
-          }
-          syncContextExtractBar();
-          syncQuickFocusPills();
-          void loadAndRenderActiveTab();
-          return;
-        }
-        syncQuickFocusPills();
-        void regeneratePromptForQuestion();
-      });
-      focusPillButtons.push({ btn: pill, prompt: preset.prompt });
-      pillsWrap.appendChild(pill);
-    }
-  }
-
-  function rebuildQuickFocusPills() {
-    activeFocusPresets = resolveFocusPresetsForContext(
-      currentCtx?.mode ?? 'personal',
-      currentCtx?.activeMethod ?? 'bazi',
-    );
-    focusPillButtons = [];
-    for (const wrap of focusContainers) {
-      renderQuickFocusIntoContainer(wrap);
-    }
-    syncQuickFocusPills();
-  }
-
-  function createQuickFocusPillsEl(): HTMLDivElement {
-    const pillsWrap = document.createElement('div');
-    pillsWrap.className = 'workspace-prompt-focus-pills';
-    focusContainers.push(pillsWrap);
-    renderQuickFocusIntoContainer(pillsWrap);
-    return pillsWrap;
-  }
-
-  // 共用自定义提问输入模块（在 AI 模式与提示词模式内直接修改，无需来回切换子页）
+  // 共用自定义提问输入模块（在提示词模式内直接修改，自动识别提问方向）
   const divinationCurrentQuestion = document.createElement('div');
   divinationCurrentQuestion.className = 'workspace-prompt-current-question';
   const divinationCurrentQuestionSpan = document.createElement('span');
@@ -1417,10 +1343,9 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   const questionTextarea = document.createElement('textarea');
   questionTextarea.className = 'workspace-ui-control';
   questionTextarea.rows = 2;
-  questionTextarea.placeholder = '输入想问的具体问题…';
+  questionTextarea.placeholder = '输入想问的具体问题（自动识别解读方向）…';
   questionTextarea.addEventListener('input', () => {
     questionDraft = questionTextarea.value;
-    syncQuickFocusPills();
   });
   questionTextarea.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
@@ -1600,14 +1525,6 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   promptTierBar.append(promptTierLabel, promptTierPills);
   syncPromptTierButtons();
 
-  const quickFocusWrap = document.createElement('div');
-  quickFocusWrap.className = 'workspace-prompt-quick-focus';
-  const quickFocusLabel = document.createElement('div');
-  quickFocusLabel.className = 'workspace-prompt-quick-focus-label';
-  quickFocusLabel.textContent = '分析侧重点';
-  const quickFocusPills = createQuickFocusPillsEl();
-  quickFocusWrap.append(quickFocusLabel, quickFocusPills);
-
   const contextExtractHostPrompt = document.createElement('div');
   const composerToolbarHostPrompt = document.createElement('div');
   const questionComposerHostPrompt = document.createElement('div');
@@ -1651,7 +1568,6 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     promptCardHead,
     promptHeroCopyHost,
     promptTierBar,
-    quickFocusWrap,
     customDrawerDetails,
     deliveryPreviewDetails,
   );
@@ -1660,7 +1576,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   promptWorkbenchLayout.className = 'workspace-prompt-layout is-workbench';
   promptWorkbenchLayout.append(promptDeliverySection);
 
-  // 3C. AI 在线解读单一工作台（启用 AI 时展示：以解读为主，复制提示词顺带放置于顶栏）
+  // 3C. AI 对话解读单一工作台（启用 AI 时展示：纯对话交互，无复制提示词/外跳干扰）
   const aiAnswerWorkbench = document.createElement('div');
   aiAnswerWorkbench.className = 'workspace-ai-layout is-answer-workbench';
 
@@ -1672,7 +1588,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   const aiWorkbenchHeading = document.createElement('div');
   aiWorkbenchHeading.className = 'ai-workbench-heading';
   const aiWorkbenchTitle = document.createElement('h3');
-  aiWorkbenchTitle.textContent = 'AI 深度解读';
+  aiWorkbenchTitle.textContent = 'AI 对话解读';
   aiWorkbenchHeading.append(aiWorkbenchTitle);
   const aiHeaderCopyHost = document.createElement('div');
   aiHeaderCopyHost.className = 'ai-workbench-header-actions';
@@ -1680,24 +1596,12 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
 
   const aiContextBar = document.createElement('div');
   aiContextBar.className = 'ai-workbench-context-bar';
-  const composerToolbarHostAi = document.createElement('div');
   const contextExtractHostAi = document.createElement('div');
-  aiContextBar.append(composerToolbarHostAi, contextExtractHostAi);
-
-  const aiQuickGuide = document.createElement('div');
-  aiQuickGuide.className = 'ai-quick-guide';
-  const aiQuickFocusLabel = document.createElement('div');
-  aiQuickFocusLabel.className = 'workspace-prompt-quick-focus-label';
-  aiQuickFocusLabel.textContent = '分析侧重点';
-  const aiQuickFocusPills = createQuickFocusPillsEl();
-  const questionComposerHostAi = document.createElement('div');
-
-  aiQuickGuide.append(aiQuickFocusLabel, aiQuickFocusPills, questionComposerHostAi);
-  syncQuickFocusPills();
+  aiContextBar.append(contextExtractHostAi);
 
   const sharedAiMountPoint = document.createElement('div');
   sharedAiMountPoint.className = 'ai-shared-mount';
-  aiChatSurface.append(aiWorkbenchHeader, aiContextBar, aiQuickGuide, sharedAiMountPoint);
+  aiChatSurface.append(aiWorkbenchHeader, aiContextBar, sharedAiMountPoint);
   aiAnswerWorkbench.appendChild(aiChatSurface);
 
   // 同步 .ai-panel 的对话/流式状态到 aiChatSurface
@@ -1965,25 +1869,12 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
 
     syncContextExtractBar();
 
-    // 单一「复制提示词」按钮与共享编辑组件按当前模式无缝挂载，无需切换子页
+    // 互斥挂载：AI 模式下仅展示对话与背景补充条，不展示复制/外跳提示词控件
     externalShareBar.classList.toggle('is-inline', isAi);
     if (isAi) {
-      deliveryCopyBtn.className =
-        'workspace-ui-button is-secondary is-small workspace-assistant-copy-btn';
-      if (!aiHeaderCopyHost.contains(deliveryCopyBtn)) {
-        aiHeaderCopyHost.appendChild(deliveryCopyBtn);
-      }
-      if (!aiHeaderCopyHost.contains(externalShareBar)) {
-        aiHeaderCopyHost.appendChild(externalShareBar);
-      }
-      if (!composerToolbarHostAi.contains(composerToolbar)) {
-        composerToolbarHostAi.appendChild(composerToolbar);
-      }
+      aiHeaderCopyHost.replaceChildren();
       if (!contextExtractHostAi.contains(contextExtractBar)) {
         contextExtractHostAi.appendChild(contextExtractBar);
-      }
-      if (!questionComposerHostAi.contains(questionComposerBox)) {
-        questionComposerHostAi.appendChild(questionComposerBox);
       }
     } else {
       deliveryCopyBtn.className =
@@ -2250,7 +2141,6 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
           renderTabsBar();
           syncLayoutAndMode();
           syncContextExtractBar();
-          rebuildQuickFocusPills();
           void loadAndRenderActiveTab();
         });
         chartTabsHost.appendChild(btn);
@@ -2287,7 +2177,6 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
           renderTabsBar();
           syncLayoutAndMode();
           syncContextExtractBar();
-          rebuildQuickFocusPills();
           void loadAndRenderActiveTab();
         });
         chartTabsHost.appendChild(btn);
@@ -2344,7 +2233,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
 
   function buildComposedQuestion(method: Method): string {
     const fallbackQuestion = isPersonalHecanMode(method)
-      ? '请综合已选术数，提炼跨体系共振主线、分歧要点与阶段建议。'
+      ? '请按本次已选择并实际计算的体系分别列出盘面事实、本体系规则依据、适用范围和输入缺失；不得为不同术数自创标签映射、投票或强求共识；仅当提示词实际包含同一确切出生时刻八字×紫微的既有 crossSystemBalance 结构化对象时才可复述该配对互证与反证，否则明确“无法比较/依据不足”；给出的阶段建议应可现实核验。'
       : (methodLabels[method] ?? '综合排盘分析');
     const base =
       questionDraft.trim() ||
@@ -2851,7 +2740,6 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     questionDraft = cleanRawCtxQ && !autoDefaultQuestions.has(cleanRawCtxQ) ? cleanRawCtxQ : '';
     lastAppliedQuestion = questionDraft;
     questionTextarea.value = questionDraft;
-    rebuildQuickFocusPills();
 
     renderTabsBar();
     syncLayoutAndMode();
