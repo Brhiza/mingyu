@@ -1,4 +1,5 @@
 import type { DivinationFormMethod } from '../../../v2-ui/chart-tabs';
+import type { GrandTableauLayout } from '../../../systems/lenormand';
 import type { CoinThrow, ShengbeiKind } from './ManualCastStudio';
 import {
   isRecastComplete,
@@ -118,6 +119,7 @@ export interface DivinationFormStateSnapshot {
   tarotReversalMode: 'realistic' | 'balanced' | 'upright-only';
   tarotDrawnCards: DrawnCardItem[];
   lenormandSpreadId: string;
+  lenormandGrandTableauLayout?: GrandTableauLayout;
   lenormandDrawMode: 'interactive' | 'random' | 'manual';
   lenormandDrawnCards: DrawnCardItem[];
   zhugeCastMode: 'text' | 'numbers' | 'coins';
@@ -397,6 +399,9 @@ export function buildDivinationPayload(s: DivinationFormStateSnapshot): Record<s
         LENORMAND_SPREAD_LIST.find((sp) => sp.id === s.lenormandSpreadId) ??
         LENORMAND_SPREAD_LIST[1]!;
       const lenObj: Record<string, unknown> = { spread: spreadInfo.id };
+      if (spreadInfo.id === 'grandTableau') {
+        lenObj.grandTableauLayout = s.lenormandGrandTableauLayout ?? '9x4';
+      }
       if (s.lenormandDrawnCards.length === spreadInfo.cardCount) {
         lenObj.manualCardIds = s.lenormandDrawnCards.map((c) => c.id);
         lenObj.selectionMode = s.lenormandDrawMode === 'manual' ? 'manual' : 'interactive';

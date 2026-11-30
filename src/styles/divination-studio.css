@@ -301,7 +301,7 @@
 
   .divination-card-option.is-active .divination-card-option-mark {
     background: var(--accent-strong);
-    color: #fff;
+    color: var(--accent-contrast);
   }
 
   .divination-card-option-label {
@@ -883,13 +883,14 @@
   .manual-yao-pill.is-active {
     background: var(--accent-strong);
     border-color: var(--accent-strong);
-    color: #fff;
+    color: var(--accent-contrast);
     font-weight: 600;
   }
 
   .manual-yao-pill.is-active.is-moving {
     background: #b45309;
     border-color: #b45309;
+    color: #fff;
   }
 
   .manual-lot-ritual {
@@ -6546,7 +6547,7 @@
 .sssb-recast-attempt .ritual-mini-btn.is-active {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--accent-contrast);
 }
 
 .sssb-recast-strip {

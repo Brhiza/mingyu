@@ -10,6 +10,7 @@ import { resultInputKey } from './result-cache';
 import { NON_CLASSICS_METHODS } from '../method-registry';
 import { buildCompatibilityChartPayload } from './chart-payloads';
 import type { CompatibilityChartTabId } from './chart-tabs';
+import type { calculateAshtakoota } from '../systems/vedic/ashtakoota';
 
 function cleanSubSystemPrompt(raw: string, question: string): string {
   const { body } = splitPromptQuestion(movePromptQuestionToEnd({ text: raw }, question).text);
@@ -23,6 +24,7 @@ export const ALL_COMPAT_SYSTEMS: readonly CompatibilityChartTabId[] = [
   'bazi-synastry',
   'ziwei-synastry',
   'astrolabe-synastry',
+  'vedic',
   'suyao',
   'maya',
   'human-design',
@@ -35,6 +37,7 @@ export const COMPAT_SYSTEM_META: Record<
   'bazi-synastry': { id: 'bazi-synastry', label: '八字合盘', shortLabel: '八字' },
   'ziwei-synastry': { id: 'ziwei-synastry', label: '紫微合盘', shortLabel: '紫微' },
   'astrolabe-synastry': { id: 'astrolabe-synastry', label: '西洋星盘合盘', shortLabel: '星盘' },
+  vedic: { id: 'vedic', label: '印占合盘', shortLabel: '印占' },
   suyao: { id: 'suyao', label: '宿曜关系', shortLabel: '宿曜' },
   maya: { id: 'maya', label: '玛雅合盘', shortLabel: '玛雅' },
   'human-design': { id: 'human-design', label: '人类图合图', shortLabel: '人类图' },
@@ -155,6 +158,24 @@ function summarizeEntry(
         ...summaryLines.slice(0, 2),
         hasDavison || hasMarks ? '含组合盘、时空盘 (Davison) 与双向马盘' : '',
       ].filter(Boolean),
+    };
+  }
+
+  if (id === 'vedic') {
+    const syn = data.synastry as ReturnType<typeof calculateAshtakoota> | undefined;
+    if (!syn || !Array.isArray(syn.kootas)) {
+      return { systemId: id, label: meta.label, headline: summaryLines[0] ?? '双人八部合婚', highlights: summaryLines.slice(1, 4) };
+    }
+    const coreKootas = syn.kootas.filter(({ id }) => ['grahaMaitri', 'gana', 'bhakoot', 'nadi'].includes(id));
+    return {
+      systemId: id,
+      label: meta.label,
+      headline: `八部合婚 ${syn.totalScore}/${syn.maxScore} 分 · ${syn.grade}`,
+      highlights: [
+        coreKootas.map(({ label, score, maxScore }) => `${label} ${score}/${maxScore}`).join(' · '),
+        syn.manglikSummary,
+        syn.warnings.find((warning) => warning !== syn.manglikSummary) ?? syn.cancellationReasons.find((reason) => reason !== syn.manglikSummary),
+      ].filter((line): line is string => Boolean(line)),
     };
   }
 

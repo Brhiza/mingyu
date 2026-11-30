@@ -6,7 +6,7 @@ import { splitPromptQuestion } from '../prompt-question';
 import { sameJsonValue } from '../json-value';
 import { resolveBirthClock } from './birth-time';
 import { createTimezoneOffsetReader, getCivilDateTimeAtFixedOffset } from './huangji/civil-time';
-import { calculateQizhengData, renderQizhengData } from './qizheng';
+import { calculateQizhengData, renderQizhengData, toLegacyQizhengChart } from './qizheng';
 import { formatClassicExcerpts, selectQizhengClassics } from './classics';
 import { createSolarIlluminationCalculator } from './astronomy/solar-illumination';
 import { createQizhengMoonPhaseCalculator } from './qizheng/moon-phase';
@@ -250,6 +250,18 @@ export async function promptForSavedQizhengRange(data: unknown, input: Input, qu
   const expected = savedRange?.merged === true
     ? (await (await import('../qizheng-range-client')).collectQizhengRange(input, (page) => calculateRange(page, context))).data
     : await calculateRange(input, context);
-  if (!sameJsonValue(data, expected, 1e-9)) throw new Error('七政出生范围结果与输入不一致。');
+  const firstSaved = (data as Partial<QizhengRangeData> | undefined)?.branches?.[0]?.first as Record<string, unknown> | undefined;
+  const isLegacy = Boolean(firstSaved && typeof firstSaved === 'object' && !('tenStemTransforms' in firstSaved) && !('patterns' in firstSaved));
+  const comparable = isLegacy
+    ? {
+        ...expected,
+        branches: expected.branches.map((branch) => {
+          const first = toLegacyQizhengChart(branch.first);
+          const last = toLegacyQizhengChart(branch.last);
+          return { ...branch, fingerprint: qizhengRangeFingerprint(first as Chart), first, last };
+        }),
+      }
+    : expected;
+  if (!sameJsonValue(data, comparable, 1e-9)) throw new Error('七政出生范围结果与输入不一致。');
   return renderQizhengRange(expected, question, options);
 }

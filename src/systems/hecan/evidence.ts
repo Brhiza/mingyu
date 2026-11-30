@@ -1,5 +1,8 @@
 import { ASTRO_HOUSE_SYSTEM_LABELS } from '../prompt-format';
 import type { QuestionTopic } from '../question-context';
+import { QIZHENG_PALACE_RULERS, qizhengStarName } from '../qizheng/tradition';
+import { SAV_GRADE_LABELS } from '../vedic/ashtakavarga';
+import { DHAIYA_LABELS, KALA_SARPA_STATUS_LABELS, MANGALIK_SEVERITY_LABELS, SADE_SATI_LABELS, TRANSIT_OUTLOOK_LABELS } from '../vedic/dosha';
 import { HECAN_SYSTEM_MAP, type HecanComputedEntry, type HecanSystemId } from './meta';
 
 function asRec(v: unknown): Record<string, unknown> | undefined {
@@ -18,6 +21,164 @@ function asStr(v: unknown): string {
 
 function asNum(v: unknown): number | undefined {
   return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+}
+
+function lookupLabel(labels: Readonly<Record<string, string>>, key: unknown): string {
+  return typeof key === 'string' && Object.hasOwn(labels, key) ? labels[key] : '';
+}
+
+export function joinHecanAnchors(...values: Array<string | null | undefined>): string {
+  return values.filter(Boolean).join('｜');
+}
+
+export function extractQizhengDepth(data: unknown) {
+  const chart = asRec(data);
+  const current = asRec(asRec(chart?.timeLords)?.currentMajorLimit);
+  const branch = asStr(current?.signBranch);
+  const palace = asStr(current?.palace);
+  const limitRuler = lookupLabel(QIZHENG_PALACE_RULERS, branch);
+  const xiu = asStr(current?.limitXiu);
+  const degree = asNum(current?.limitXiuDegree);
+  const degreeRuler = asStr(current?.limitDuZhu);
+  const referenceTime = asStr(asRec(asRec(chart?.flowing)?.time)?.utcDateTime);
+  const patterns = asArr(chart?.patterns).map((item) => asStr(asRec(item)?.name)).filter(Boolean);
+  return {
+    referenceTime,
+    limit: branch && palace ? joinHecanAnchors(
+      `实测洞微大限（${referenceTime || '出生基准'}）${branch}宫${palace}`,
+      limitRuler && `限主${qizhengStarName(limitRuler) ?? limitRuler}`,
+      xiu && `限度${xiu}宿${degree === undefined ? '' : `${degree.toFixed(2)}°`}`,
+      degreeRuler && `限度主星${qizhengStarName(degreeRuler) ?? degreeRuler}`,
+    ) : '',
+    patterns: patterns.length ? `古典格局：${patterns.join('、')}` : '',
+  };
+}
+
+export function extractVedicDepth(data: unknown) {
+  const chart = asRec(data);
+  const av = asRec(chart?.ashtakavarga);
+  const grades = asArr(av?.savGradesByHouse);
+  const houses = asArr(av?.savByHouse).flatMap((value, i) => {
+    const score = asNum(value);
+    const grade = asStr(grades[i]);
+    const label = lookupLabel(SAV_GRADE_LABELS, grade);
+    return score === undefined ? [] : [{ house: i + 1, grade, text: `第${i + 1}宫${score}点${label ? `（${label}）` : ''}` }];
+  });
+  const strong = houses.filter(({ grade }) => grade === 'strong' || grade === 'very_strong');
+  const weak = houses.filter(({ grade }) => grade === 'weak');
+  const sav = (selected: typeof houses) => selected.length ? `八分盘（Ashtakavarga）${selected.map(({ text }) => text).join('、')}` : '';
+
+  const gochara = asRec(chart?.gochara);
+  const referenceTime = asStr(gochara?.referenceTime);
+  const saturn = asRec(gochara?.saturn);
+  const jupiter = asRec(gochara?.jupiter);
+  const sade = lookupLabel(SADE_SATI_LABELS, saturn?.sadeSatiPhase);
+  const dhaiya = lookupLabel(DHAIYA_LABELS, saturn?.dhaiyaType);
+  const jupiterHouse = asNum(jupiter?.houseFromMoon);
+  const outlook = lookupLabel(TRANSIT_OUTLOOK_LABELS, jupiter?.outlook);
+  const transit = joinHecanAnchors(
+    sade ? `Sade Sati ${sade}` : dhaiya ? `Dhaiya ${dhaiya}` :
+      saturn?.sadeSatiPhase === null && saturn.dhaiyaType === null ? '土星未处于 Sade Sati 或 Dhaiya' : '',
+    jupiterHouse !== undefined ? `木星过境月亮起第${jupiterHouse}宫${outlook ? `（${outlook}${jupiter?.vedhaActive === true ? '、受阻' : ''}）` : ''}` : '',
+  );
+
+  const doshas = asRec(chart?.doshas);
+  const manglik = lookupLabel(MANGALIK_SEVERITY_LABELS, asRec(doshas?.manglik)?.effectiveSeverity);
+  const kalaSarpa = asRec(doshas?.kalaSarpa);
+  const kalaStatus = lookupLabel(KALA_SARPA_STATUS_LABELS, kalaSarpa?.status);
+  return {
+    referenceTime,
+    sav: sav([...strong, ...weak]) || sav(houses),
+    career: sav(houses.filter(({ house }) => [2, 10, 11].includes(house))),
+    relationship: sav(houses.filter(({ house }) => house === 7)),
+    transit: transit ? `Gochara${referenceTime ? `（${referenceTime}）` : ''}：${transit}` : '',
+    dosha: joinHecanAnchors(manglik && `火星煞${manglik}`, kalaStatus && `时蛇煞${kalaStatus}${asStr(kalaSarpa?.typeNameZh) ? `（${asStr(kalaSarpa?.typeNameZh)}）` : ''}`),
+  };
+}
+
+export function extractSuyaoDepth(data: unknown) {
+  const chart = asRec(data);
+  const natal28 = asRec(asRec(asRec(chart?.mansions28)?.person1)?.duty);
+  const duty = asStr(natal28?.fullName);
+  const timing = asRec(chart?.timing);
+  const date = asRec(timing?.referenceDate);
+  const ymd = [asNum(date?.year), asNum(date?.month), asNum(date?.day)];
+  const referenceDate = ymd.every((part) => part !== undefined)
+    ? ymd.map((part, i) => String(part).padStart(i === 0 ? 4 : 2, '0')).join('-') : '';
+  const year = asRec(timing?.year);
+  const yearMansion = asStr(asRec(year?.mansion)?.fullName);
+  const yearRelation = asStr(asRec(year?.relation)?.relation);
+  const lunarYear = asNum(year?.lunarYear);
+  const month = asRec(timing?.month);
+  const ryohan = asRec(month?.ryohan);
+  const start = asNum(ryohan?.startLunarDay);
+  const end = asNum(ryohan?.endLunarDay);
+  const day = asRec(timing?.day);
+  const rokugai = asStr(asRec(day?.relation)?.rokugai);
+  const window = start !== undefined && end !== undefined
+    ? `凌犯：农历${start}–${end}日${day?.isRyohan === true ? '，参考日处于凌犯' : day?.isRyohan === false ? '，参考日在期外' : ''}`
+    : month?.ryohan === null ? '本月无凌犯期间' : '';
+  const timingText = joinHecanAnchors(
+    yearMansion && `${lunarYear === undefined ? '' : `农历${lunarYear}年`}流年宿${yearMansion}${yearRelation ? `（${yearRelation}）` : ''}`,
+    window,
+    rokugai && `六害宿：${rokugai}`,
+  );
+  return {
+    natal: duty ? `二十八宿演禽本命值日宿${duty}` : '',
+    timing: timingText ? `${referenceDate ? `${referenceDate}：` : ''}${timingText}` : '',
+  };
+}
+
+export function extractHumanDesignDepth(data: unknown) {
+  const chart = asRec(data);
+  const life = asRec(chart?.lifeReturns);
+  const solar = asRec(life?.solarReturn);
+  const saturn = asArr(life?.saturnReturns);
+  const transit = asRec(chart?.transitOverlay);
+  const referenceTime = asStr(transit?.referenceTimeUtc);
+  const refMs = Date.parse(referenceTime);
+  const nearestReturn = (label: string, ...events: unknown[]) => {
+    const dates = events.flatMap((event) => {
+      const item = asRec(event);
+      return [item?.primaryPass, ...asArr(item?.passes)].map((pass) => asStr(asRec(pass)?.exactTimeUtc));
+    }).filter((date) => Number.isFinite(Date.parse(date)));
+    const nearest = dates.reduce((best, date) =>
+      !best || (Number.isFinite(refMs) && Math.abs(Date.parse(date) - refMs) < Math.abs(Date.parse(best) - refMs)) ? date : best, '');
+    return nearest ? `${label}${nearest}` : '';
+  };
+  const shifts = asStr(transit?.shiftSummary);
+  const electromagnetic = Array.isArray(transit?.electromagneticChannels) ? transit.electromagneticChannels.length : undefined;
+  const pureTransit = Array.isArray(transit?.pureTransitChannels) ? transit.pureTransitChannels.length : undefined;
+  const overlay = joinHecanAnchors(
+    shifts,
+    electromagnetic === undefined ? '' : `电磁接通${electromagnetic}条`,
+    pureTransit === undefined ? '' : `纯过境通道${pureTransit}条`,
+  );
+  return {
+    returns: joinHecanAnchors(
+      nearestReturn('太阳回归', solar?.personalityReturn),
+      nearestReturn('土星回归', ...saturn),
+      nearestReturn('天王星对分', life?.uranusOpposition),
+      nearestReturn('凯龙星回归', life?.chironReturn),
+    ),
+    transit: transit?.status === 'ok' && overlay
+      ? `过境叠盘${referenceTime ? `（${referenceTime}）` : ''}：${overlay}`
+      : transit?.status === 'out_of_range' && referenceTime ? `过境叠盘（${referenceTime}）超出星历范围` : '',
+  };
+}
+
+export function extractMayaDepth(data: unknown) {
+  const annual = asRec(asRec(data)?.personalYear);
+  const kin = asNum(annual?.personalYearKin);
+  const name = asStr(asRec(annual?.node)?.fullName);
+  const anchorYear = asNum(annual?.anchorYear);
+  const cycle = asRec(annual?.cycle);
+  const castle = asStr(cycle?.castleName);
+  const castleYear = asNum(cycle?.yearInWavespell13);
+  return {
+    annual: kin === undefined ? '' : `${anchorYear === undefined ? '' : `${anchorYear}年生日换年，`}个人流年 Kin ${kin}${name ? ` ${name}` : ''}`,
+    castle: castle ? `52年四城堡：${castle}${castleYear === undefined ? '' : `第${castleYear}/13年`}${cycle?.isGalacticReturnYear === true ? '（银河回归年）' : ''}` : '',
+  };
 }
 
 function formatZiweiStarCompact(star: unknown): string {
@@ -273,7 +434,7 @@ export function extractNamedPromptBlock(rawPromptText: string, headerRe: RegExp)
   return '';
 }
 
-function extractCompactTimingLine(
+export function extractCompactTimingLine(
   systemId: HecanSystemId,
   entry: HecanComputedEntry,
 ): string | null {
@@ -323,6 +484,8 @@ function extractCompactTimingLine(
   }
 
   if (systemId === 'qizheng') {
+    const { limit } = extractQizhengDepth(data);
+    if (limit) return limit;
     const block = extractNamedPromptBlock(promptText, /^【行限与流年小限（压平精要）】$/u);
     if (!block) return null;
     return block.split('\n').slice(0, 2).join('｜');
@@ -331,12 +494,18 @@ function extractCompactTimingLine(
   if (systemId === 'vedic') {
     const active = asRec(asRec(data?.dashas)?.active);
     const vim = asRec(active?.vimshottari);
-    if (vim) {
-      return `Vimshottari ${asStr(vim.maha)} / ${asStr(vim.antar)}${asStr(vim.pratyantar) ? ` / ${asStr(vim.pratyantar)}` : ''}`;
-    }
+    const dasha = [vim?.maha, vim?.antar, vim?.pratyantar].map(asStr).filter(Boolean).join(' / ');
+    const { transit } = extractVedicDepth(data);
+    if (dasha || transit) return joinHecanAnchors(dasha && `Vimshottari ${dasha}`, transit);
     const block = extractNamedPromptBlock(promptText, /^【Vimshottari 120年大运时间线】$/u);
     if (!block) return null;
     return block.split('\n').slice(0, 2).join('｜');
+  }
+
+  if (systemId === 'suyao') return extractSuyaoDepth(data).timing || null;
+  if (systemId === 'human-design') {
+    const { returns, transit } = extractHumanDesignDepth(data);
+    return (transit || returns) || null;
   }
 
   if (systemId === 'qimen-lifetime') {
@@ -634,6 +803,7 @@ function buildQizhengEvidenceCard(entry: HecanComputedEntry): string {
 
   const enNanBalance = extractNamedPromptBlock(promptText, /^【恩用仇难与星曜制衡关系】$/u);
   const compactLimits = extractNamedPromptBlock(promptText, /^【行限与流年小限（压平精要）】$/u);
+  const { limit, patterns } = extractQizhengDepth(data);
 
   const lines = [
     `命度：命宫${mingBranch}、身宫${shenBranch}、命主${asStr(data.mingZhu)}、度主${asStr(mingDu?.duZhu)}${asStr(mingDu?.xiu) ? `（${asStr(mingDu?.xiu)}宿）` : ''}`,
@@ -641,6 +811,8 @@ function buildQizhengEvidenceCard(entry: HecanComputedEntry): string {
     `十一星落宫：${stars}`,
     aspects.length ? `▸ 紧密吊照：${aspects.join('；')}` : '',
     enNanBalance ? `▸ 星曜制衡：\n${enNanBalance}` : '',
+    patterns,
+    limit,
     compactLimits ? `▸ 行限与小限精要：\n${compactLimits}` : '',
   ];
   return lines.filter(Boolean).join('\n');
@@ -673,6 +845,7 @@ function buildVedicEvidenceCard(entry: HecanComputedEntry): string {
       return `${asStr(g?.zhName)}:D1第${String(g?.houseD1 ?? '?')}宫${asStr(g?.signZh)}${asNum(g?.signDeg)?.toFixed(0) ?? ''}°(${asStr(g?.dignityZh)}${tags ? `·${tags}` : ''})｜D9 ${asStr(g?.d9SignZh)}`;
     })
     .join('；');
+  const { sav, dosha, transit } = extractVedicDepth(data);
 
   const lines = [
     `岁差与宫位制：${asStr(basis?.ayanamsaLabel) || 'Lahiri 恒星黄道'} · 整宫制（与回归黄道差约 24°）`,
@@ -685,6 +858,9 @@ function buildVedicEvidenceCard(entry: HecanComputedEntry): string {
     birthMoon || activeVim
       ? `▸ 大运与月宿：出生月宿${asStr(birthMoon?.suyaoZh)}/${asStr(birthMoon?.sanskrit)} Pada ${String(birthMoon?.pada ?? '?')}${activeVim ? `｜当前 Vimshottari：${asStr(activeVim.maha)} / ${asStr(activeVim.antar)} / ${asStr(activeVim.pratyantar)}` : ''}${activeYog?.maha ? `（Yogini：${asStr(activeYog.maha)}/${asStr(activeYog.antar)}）` : ''}`
       : '',
+    sav,
+    dosha,
+    transit,
   ];
   return lines.filter(Boolean).join('\n');
 }
@@ -701,6 +877,7 @@ function buildSuyaoEvidenceCard(entry: HecanComputedEntry): string {
   const weekday = asRec(p1.weekday);
   const dutyMan = asRec(p1.dutyMansion);
   const specialTags = asArr(p1.specialDayTags).filter((x): x is string => typeof x === 'string');
+  const { natal, timing } = extractSuyaoDepth(data);
 
   const lines = [
     `历法基准：公历 ${asStr(p1.solarDate)}｜农历${lunarDate?.isLeapMonth ? '闰' : ''}${String(lunarDate?.effectiveMonth ?? '?')}月${String(lunarDate?.day ?? '?')}日`,
@@ -708,6 +885,8 @@ function buildSuyaoEvidenceCard(entry: HecanComputedEntry): string {
     `天文恒星月亮真宿（Lahiri）：${asStr(siderealMan?.fullName)}（${asStr(siderealMan?.nakshatraSanskrit)} Pada ${String(siderealMan?.pada ?? '?')}，黄经 ${asNum(siderealMan?.moonSiderealLon)?.toFixed(2) ?? '?'}°）`,
     `七曜与值日宿：${asStr(weekday?.yaoName)}（${asStr(weekday?.planetZh)}）｜二十八宿值日「${asStr(dutyMan?.name28)}」（归并 ${asStr(dutyMan?.mergedName27)}）${specialTags.length ? `｜${specialTags.join('、')}` : ''}`,
     `▸ 双口径校验：${asStr(p1.mismatchReason) || '农历查表宿与天文恒星月亮真宿完全重合。'}`,
+    natal,
+    timing,
   ];
   return lines.filter(Boolean).join('\n');
 }
@@ -733,6 +912,7 @@ function buildHumanDesignEvidenceCard(entry: HecanComputedEntry): string {
   const dSun = design.find((p) => asStr(p?.body) === 'sun');
   const pEarth = pers.find((p) => asStr(p?.body) === 'earth');
   const dEarth = design.find((p) => asStr(p?.body) === 'earth');
+  const { returns, transit } = extractHumanDesignDepth(data);
 
   const lines = [
     `机械架构：${asStr(type?.nameZh)}（策略：${asStr(type?.strategyZh)}｜正念${asStr(type?.signatureZh)} / 非我${asStr(type?.notSelfZh)}）`,
@@ -743,6 +923,8 @@ function buildHumanDesignEvidenceCard(entry: HecanComputedEntry): string {
     channels.length
       ? `▸ 已定义通道（${channels.length}条）：${channels.join('；')}`
       : '▸ 已定义通道：无（全开放反映者结构）',
+    returns,
+    transit,
   ];
   return lines.filter(Boolean).join('\n');
 }

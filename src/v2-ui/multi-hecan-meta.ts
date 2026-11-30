@@ -85,20 +85,24 @@ export function getHecanSystemAvailability(
   person: PersonalCase,
   id: HecanSystemId,
   options?: { missingLocationPolicy?: 'skip-coord-systems' | 'default-beijing' },
-): { available: boolean; reason?: string } {
+): { available: boolean; reason?: string; shortReason?: string } {
   const meta = HECAN_SYSTEM_MAP.get(id);
-  if (!meta) return { available: false, reason: '暂不支持该术数' };
+  if (!meta) return { available: false, reason: '暂不支持该术数', shortReason: '暂不支持' };
   const isUnknownTime = resolveCaseBirthClock(person).kind === 'unknown';
 
   if (person.reverseSource && id !== 'bazi' && isUnknownTime) {
-    return { available: false, reason: '四柱反推仅支持八字区间' };
+    return { available: false, reason: '四柱反推仅支持八字区间', shortReason: '仅八字' };
   }
   if (isUnknownTime && meta.needsKnownTime) {
-    return { available: false, reason: '未知时辰' };
+    return { available: false, reason: '未知时辰', shortReason: '缺时辰' };
   }
   const policy = options?.missingLocationPolicy ?? 'skip-coord-systems';
   if (policy === 'skip-coord-systems' && COORD_REQUIRED_SYSTEMS.has(id) && !hasPersonCoordinates(person)) {
-    return { available: false, reason: '缺少出生地经纬度（可在设置中改为估算）' };
+    return {
+      available: false,
+      reason: '缺少出生地经纬度（可在设置中改为估算）',
+      shortReason: '缺经纬度',
+    };
   }
   return { available: true };
 }

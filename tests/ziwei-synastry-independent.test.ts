@@ -80,7 +80,7 @@ test('变化事实逐页完整读取，页内顺序与计数不丢失或重复',
 });
 
 test('关系类型、原双盘追问与完整证据验证', async () => {
-  for (const relationship of ['marriage', 'career', 'friendship', 'children', 'parents', 'siblings']) {
+  for (const relationship of ['general', 'marriage', 'career', 'workplace', 'friendship', 'children', 'parents', 'siblings', 'mentor', 'inlaws']) {
     const result = await calculate('ziwei-synastry', { ...input, relationship }); assert.match(result.prompt.text, /任务/);
   }
   const first = await calculate('ziwei-synastry', input), saved = JSON.parse(JSON.stringify(first));

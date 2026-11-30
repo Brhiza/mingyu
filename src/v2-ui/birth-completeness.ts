@@ -1,3 +1,4 @@
+import { loadGlobalRules } from '../web-settings';
 import { resolveCaseBirthClock } from './case-birth';
 import { enrichPlaceCoordinates, type PersonalCase } from './cases-store';
 import type { CompatibilityChartTabId, PersonalChartTabId } from './chart-tabs';
@@ -84,6 +85,13 @@ export function evaluatePersonalMethodReadiness(
           bannerText: '未填出生时间：农历本命宿不受影响，天文恒星对照宿暂按正午 12:00 估算。',
         };
       }
+      if (!info.hasExactTime) {
+        return {
+          status: 'estimated',
+          missing: ['exactTime'],
+          bannerText: '未填精准时分：农历本命宿不受影响，天文恒星对照宿暂按正午 12:00 估算。',
+        };
+      }
       return { status: 'precise', missing: [], bannerText: null };
 
     case 'bazi':
@@ -99,6 +107,14 @@ export function evaluatePersonalMethodReadiness(
               ? '未填出生时间：紫微命宫暂按未知时辰分支兼容展示，补齐时辰可得定盘结果。'
               : '未填出生时间：八字暂按前三柱未知时辰分支兼容展示，补齐时辰可得完整命盘。',
         };
+      }
+      if (method === 'minglu' && person?.useTrueSolarTime && info.hasExactTime) {
+        if (enrichPlaceCoordinates(person).longitude !== undefined) {
+          return { status: 'precise', missing: [], bannerText: null };
+        }
+        if (loadGlobalRules().hecan.missingLocationPolicy === 'skip-coord-systems') {
+          return { status: 'limited', missing: ['birthPlace'], bannerText: '真太阳时需要出生地经度。' };
+        }
       }
       if (person?.useTrueSolarTime && !info.hasBirthPlace) {
         return {
@@ -207,6 +223,13 @@ export function evaluateCompatMethodReadiness(
         bannerText: '一方或双方未填出生时间：农历三九关系不受影响，天文恒星对照暂按正午估算。',
       };
     }
+    if (!p1.hasExactTime || !p2.hasExactTime) {
+      return {
+        status: 'estimated',
+        missing: ['exactTime'],
+        bannerText: '一方或双方未填精准时分：农历三九关系不受影响，天文恒星对照暂按正午估算。',
+      };
+    }
     return { status: 'precise', missing: [], bannerText: null };
   }
   if (method === 'bazi-synastry' || method === 'ziwei-synastry') {
@@ -229,7 +252,7 @@ export function evaluateCompatMethodReadiness(
     }
     return { status: 'precise', missing: [], bannerText: null };
   }
-  if (method === 'astrolabe-synastry') {
+  if (method === 'astrolabe-synastry' || method === 'vedic') {
     const missing: Array<'time' | 'exactTime' | 'birthPlace'> = [];
     if (!p1.hasAnyTime || !p2.hasAnyTime) missing.push('time');
     else if (!p1.hasExactTime || !p2.hasExactTime) missing.push('exactTime');
@@ -238,7 +261,9 @@ export function evaluateCompatMethodReadiness(
       return {
         status: 'estimated',
         missing,
-        bannerText: `双方尚缺${formatMissingItems(missing)}，星盘比较盘、组合盘与时空盘宫位暂按默认参数估算。`,
+        bannerText: method === 'vedic'
+          ? `一方或双方尚缺${formatMissingItems(missing)}，印占将用时辰中点或正午估算所缺时分，并用北京坐标估算所缺地点。月宿、八部合婚分值与火星煞可能随资料补齐而变化。`
+          : `双方尚缺${formatMissingItems(missing)}，星盘比较盘、组合盘与时空盘宫位暂按默认参数估算。`,
       };
     }
     return { status: 'precise', missing: [], bannerText: null };
@@ -266,21 +291,21 @@ export function summarizeAllCompatReadiness(
   const p2 = inspectPersonBirthCompleteness(person2);
   if (p1.hasExactTime && p2.hasExactTime && p1.hasBirthPlace && p2.hasBirthPlace) {
     return {
-      preciseLabels: ['全部 6 大合盘体系'],
+      preciseLabels: ['全部 7 大合盘体系'],
       estimatedLabels: [],
-      summaryText: '双方资料完整：八字、紫微、西洋星盘（比较/组合/时空/双马）、宿曜、玛雅与人类图合图均可精准出盘。',
+      summaryText: '双方资料完整：八字、紫微、西洋星盘（比较/组合/时空/双马）、印占、宿曜、玛雅与人类图合图均可精准出盘。',
     };
   }
   if (p1.hasAnyTime && p2.hasAnyTime) {
     return {
       preciseLabels: ['八字合盘', '紫微合盘', '宿曜关系', '玛雅合盘'],
-      estimatedLabels: ['星盘合盘/人类图（缺少精准时分或出生地时按默认估算）'],
-      summaryText: '双方已填时辰：八字、紫微、宿曜、玛雅精准可用；补填双方精准时分与出生地可解锁完整星盘（时空/双马盘）与人类图合图。',
+      estimatedLabels: ['星盘合盘/印占/人类图（缺少精准时分或出生地时按默认估算）'],
+      summaryText: '双方已填时辰：八字、紫微、宿曜、玛雅精准可用；补填双方精准时分与出生地可精确计算西洋星盘、印占与人类图合图。',
     };
   }
   return {
     preciseLabels: ['玛雅合盘', '宿曜农历'],
-    estimatedLabels: ['八字/紫微（分支兼容）', '星盘/人类图（正午估算）'],
+    estimatedLabels: ['八字/紫微（分支兼容）', '星盘/印占/人类图（正午估算）'],
     summaryText: '当前缺少一方或双方出生时间：玛雅合盘与宿曜直接精准可用，其余体系自动兼容兼容分支/正午估算。',
   };
 }

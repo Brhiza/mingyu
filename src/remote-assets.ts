@@ -68,6 +68,20 @@ export interface AssetSyncOptions {
 }
 
 let customAssetOriginOverride: string | null = null;
+const DEV_LOCAL_ASSET_PREFIX = (() => {
+  try {
+    const env = (import.meta as unknown as { env?: Record<string, unknown> }).env;
+    if (env?.DEV && env?.VITE_LOCAL_ASSET_PREFIX === '/_dev-assets') {
+      return '/_dev-assets';
+    }
+  } catch {}
+  return '';
+})();
+
+function isDevLocalAssetMode(explicitOrigin?: string): boolean {
+  return Boolean(DEV_LOCAL_ASSET_PREFIX && !explicitOrigin && customAssetOriginOverride === null);
+}
+
 interface AssetSourceState {
   generation: number;
   promise?: Promise<RemoteAssetManifest | null>;
@@ -78,7 +92,6 @@ interface AssetSourceState {
 const assetSources = new Map<string, AssetSourceState>();
 const ASSET_HASH = /^(?:[a-f0-9]{20}|[a-f0-9]{64})$/;
 const THEME_FILE = /^(?:theme\.json|(?:logo|banner)\.webp|(?:cards\/(?:[a-z0-9-]+\/)*|fortune-status\/|xiaoliuren\/)[a-z0-9-]+\.webp)$/;
-const DECK_FILE = /^[a-z0-9-]+\.webp$/;
 const TOKEN_NAMES = new Set([
   '--accent', '--accent-strong', '--accent-deep', '--accent-hover', '--accent-soft', '--accent-soft-strong',
   '--accent-surface', '--accent-surface-solid', '--accent-contrast', '--highlight-soft',
@@ -126,20 +139,13 @@ function normalizeAssetOrigin(raw: string): string {
 }
 
 function packagePrefix(id: string): string | null {
-  const match = /^(theme|deck):([a-z0-9-]+)$/.exec(id);
-  if (!match) return null;
-  const [, type, name] = match;
-  if (type === 'theme') return `/divination-themes/${name}/`;
-  if (name === 'lenormand-') return null;
-  if (name.startsWith('lenormand-')) return `/card-decks/lenormand/${name.slice('lenormand-'.length)}/`;
-  return `/card-decks/tarot/${name}/`;
+  const match = /^theme:([a-z0-9-]+)$/.exec(id);
+  return match ? `/divination-themes/${match[1]}/` : null;
 }
 
 function validPath(path: string): boolean {
   const theme = /^\/divination-themes\/[a-z0-9-]+\/(.+)$/.exec(path);
-  if (theme) return THEME_FILE.test(theme[1]);
-  const deck = /^\/card-decks\/(?:tarot|lenormand)\/[a-z0-9-]+\/(.+)$/.exec(path);
-  return Boolean(deck && DECK_FILE.test(deck[1]));
+  return Boolean(theme && THEME_FILE.test(theme[1]));
 }
 
 export function validateRemoteAssetManifest(value: unknown): RemoteAssetManifest | null {
@@ -191,16 +197,18 @@ function storeManifest(state: AssetSourceState, manifest: RemoteAssetManifest): 
   state.files = new Map(Object.values(manifest.packages).flatMap((pkg) => pkg.files.map((file) => [file.path, file])));
 }
 
-function sourceState(origin: string): AssetSourceState {
+function sourceState(origin: string, skipStorage = false): AssetSourceState {
   const existing = assetSources.get(origin);
   if (existing) return existing;
   const state: AssetSourceState = { generation: 0, files: new Map() };
   assetSources.set(origin, state);
-  try {
-    const raw = localStorage.getItem(REMOTE_MANIFEST_CACHE_PREFIX + origin);
-    const manifest = raw && validateRemoteAssetManifest(JSON.parse(raw));
-    if (manifest) storeManifest(state, manifest);
-  } catch {}
+  if (!skipStorage) {
+    try {
+      const raw = localStorage.getItem(REMOTE_MANIFEST_CACHE_PREFIX + origin);
+      const manifest = raw && validateRemoteAssetManifest(JSON.parse(raw));
+      if (manifest) storeManifest(state, manifest);
+    } catch {}
+  }
   return state;
 }
 
@@ -243,14 +251,14 @@ function applyRemoteSkinStyles(skins: readonly RemoteSkinDefinition[]): void {
 
 export function hydrateCachedRemoteSkins(originOverride?: string): readonly RemoteSkinDefinition[] {
   const origin = getAssetOrigin(originOverride);
-  const skins = origin ? sourceState(origin).manifest?.skins ?? [] : [];
+  const skins = origin ? sourceState(origin, isDevLocalAssetMode(originOverride)).manifest?.skins ?? [] : [];
   if (origin === getAssetOrigin()) applyRemoteSkinStyles(skins);
   return skins;
 }
 
 export function getRemoteSkins(): readonly RemoteSkinDefinition[] {
   const origin = getAssetOrigin();
-  return origin ? sourceState(origin).manifest?.skins ?? [] : [];
+  return origin ? sourceState(origin, isDevLocalAssetMode()).manifest?.skins ?? [] : [];
 }
 
 export function setCustomAssetOriginOverride(origin: string | null): void {
@@ -271,10 +279,6 @@ export function isSkinThemeId(themeId: string): boolean {
 
 export function packageIdForSkinTheme(themeId: string): string | null {
   return isSkinThemeId(themeId) ? `theme:${themeId}` : null;
-}
-
-export function packageIdForTarotDeck(deckId: string): string {
-  return `deck:${deckId}`;
 }
 
 export function formatAssetPackageLabel(packageId: string): string {
@@ -308,8 +312,13 @@ export function resolveRemoteAssetUrl(path: string, originOverride?: string): st
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   if (!validPath(normalizedPath) || !normalizedPath.endsWith('.webp')) return null;
   const origin = getAssetOrigin(originOverride);
-  const file = origin ? sourceState(origin).files.get(normalizedPath) : undefined;
-  if (!file || typeof navigator === 'undefined' || !navigator.serviceWorker?.controller) return null;
+  const useDevLocal = isDevLocalAssetMode(originOverride);
+  const file = origin ? sourceState(origin, useDevLocal).files.get(normalizedPath) : undefined;
+  if (!file) return null;
+  if (useDevLocal) {
+    return `${DEV_LOCAL_ASSET_PREFIX}${normalizedPath}?asset=${encodeURIComponent(file.hash)}`;
+  }
+  if (typeof navigator === 'undefined' || !navigator.serviceWorker?.controller) return null;
   const source = buildRemoteAssetUrl(normalizedPath, file.hash, origin);
   return `${REMOTE_IMAGE_PATH}?src=${encodeURIComponent(source)}`;
 }
@@ -388,7 +397,8 @@ export async function loadAssetManifest(
 ): Promise<RemoteAssetManifest | null> {
   const origin = getAssetOrigin(options?.origin);
   if (!origin) return null;
-  const state = sourceState(origin);
+  const useDevLocal = isDevLocalAssetMode(options?.origin);
+  const state = sourceState(origin, useDevLocal);
   if (!options?.forceRefresh && state.promise) return state.promise;
   if (!options?.forceRefresh && state.manifest) return state.manifest;
 
@@ -396,9 +406,12 @@ export async function loadAssetManifest(
   if (typeof fetcher !== 'function') return state.manifest ?? null;
   const generation = ++state.generation;
   const isCurrent = () => assetSources.get(origin) === state && generation === state.generation;
+  const manifestUrl = useDevLocal
+    ? `${DEV_LOCAL_ASSET_PREFIX}/theme-assets-manifest.json`
+    : `${origin}/theme-assets-manifest.json`;
 
   const request = Promise.resolve().then(async () => {
-    const res = await fetcher(`${origin}/theme-assets-manifest.json`, {
+    const res = await fetcher(manifestUrl, {
       cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
     });
     if (res.status !== 200) throw new Error(`资源清单拉取失败（${res.status}）`);
@@ -406,9 +419,11 @@ export async function loadAssetManifest(
     if (!manifest) throw new Error('资源清单格式无效');
     if (!isCurrent()) return assetSources.get(origin)?.manifest ?? null;
     storeManifest(state, manifest);
-    try {
-      localStorage.setItem(REMOTE_MANIFEST_CACHE_PREFIX + origin, JSON.stringify(manifest));
-    } catch {}
+    if (!useDevLocal) {
+      try {
+        localStorage.setItem(REMOTE_MANIFEST_CACHE_PREFIX + origin, JSON.stringify(manifest));
+      } catch {}
+    }
     if (origin === getAssetOrigin()) {
       applyRemoteSkinStyles(manifest.skins ?? []);
       if (typeof window !== 'undefined') window.dispatchEvent(new Event('mingyu:remote-skins-loaded'));
@@ -473,7 +488,7 @@ async function fetchAndCacheFiles(
 ): Promise<number> {
   if (files.length === 0) return 0;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    throw new Error('当前处于离线状态，无法下载皮肤或牌组资源');
+    throw new Error('当前处于离线状态，无法下载皮肤资源');
   }
   const controller = new AbortController();
   const abortBatch = () => controller.abort();
@@ -549,6 +564,16 @@ export async function ensureAssetPackage(
   const assetPackage = manifest?.packages[packageId];
   if (!assetPackage) {
     return { ok: false, downloaded: 0, totalFiles: 0, reason: `未找到资源包：${packageId}` };
+  }
+  if (isDevLocalAssetMode(options.origin)) {
+    options.onProgress?.({
+      packageId,
+      loadedBytes: assetPackage.bytes,
+      totalBytes: assetPackage.bytes,
+      completedFiles: assetPackage.files.length,
+      totalFiles: assetPackage.files.length,
+    });
+    return { ok: true, downloaded: 0, totalFiles: assetPackage.files.length };
   }
 
   const cache = await cacheStorage.open(ASSET_CACHE_NAME);
@@ -627,11 +652,14 @@ export async function warmAssetPackageInBackground(
   const cacheStorage = options.cacheStorage ?? (typeof caches !== 'undefined' ? caches : undefined);
   const fetcher = options.fetcher ?? globalThis.fetch;
   if (!origin || !cacheStorage || typeof fetcher !== 'function') return;
+  if (isDevLocalAssetMode(options.origin)) {
+    await loadAssetManifest({ origin, fetcher }).catch(() => null);
+    return;
+  }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
   const requestId = `${origin}:${packageId}`;
-  const category = packageId.startsWith('theme:') ? 'skin'
-    : packageId.startsWith('deck:lenormand-') ? 'lenormand' : 'tarot';
+  const category = 'skin';
   const previous = backgroundWarmups.get(category);
   if (previous?.id === requestId && !previous.controller.signal.aborted) return previous.essentials;
   previous?.controller.abort();
@@ -726,15 +754,7 @@ export async function getCachedPackageStats(
       if (origin && url.origin !== origin) continue;
       const { pathname } = url;
       const themeMatch = /^\/divination-themes\/([^/]+)\//.exec(pathname);
-      const deckMatch = /^\/card-decks\/tarot\/([^/]+)\//.exec(pathname);
-      const lenormandMatch = /^\/card-decks\/lenormand\/([^/]+)\//.exec(pathname);
-      const pkgId = themeMatch
-        ? `theme:${themeMatch[1]}`
-        : deckMatch
-          ? `deck:${deckMatch[1]}`
-          : lenormandMatch
-            ? `deck:lenormand-${lenormandMatch[1]}`
-            : 'other';
+      const pkgId = themeMatch ? `theme:${themeMatch[1]}` : 'other';
       groups.set(pkgId, (groups.get(pkgId) ?? 0) + 1);
     } catch {}
   }
@@ -778,11 +798,7 @@ export async function deleteCachedPackage(
   const keys = await cache.keys();
   const prefix = packageId.startsWith('theme:')
     ? `/divination-themes/${packageId.slice('theme:'.length)}/`
-    : packageId === 'deck:lenormand-danjie-leopard'
-      ? '/card-decks/lenormand/danjie-leopard/'
-      : packageId.startsWith('deck:')
-        ? `/card-decks/tarot/${packageId.slice('deck:'.length)}/`
-        : '';
+    : '';
   if (!prefix) return 0;
 
   for (const req of keys) {

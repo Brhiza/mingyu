@@ -119,7 +119,7 @@ function ToolTraceCard({
           ) : (
             <span
               aria-hidden="true"
-              className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--accent-strong)] text-white"
+              className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--accent-strong)] text-[var(--accent-contrast)]"
             >
               <Check className="h-2.5 w-2.5" strokeWidth={3} />
             </span>
@@ -481,7 +481,7 @@ export function AgentChatPanel({
     >
       {/* 会话顶部轻量条：空态居中问候，对话中或全屏态居左标题 */}
       {isHomeHero && !hasMessages ? (
-        <div className="flex flex-col items-center gap-2 text-center">
+        <div className="flex flex-col items-center gap-2.5 min-[680px]:gap-3 text-center">
           {brandSeal ?? (
             <span className="inline-flex size-10 items-center justify-center rounded-2xl bg-[var(--accent-strong)] text-[var(--accent-contrast)] shadow-[0_6px_18px_var(--accent-soft-strong)]">
               {useLocalRouter ? (
@@ -498,7 +498,7 @@ export function AgentChatPanel({
       ) : hasMessages ? (
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="inline-flex size-6.5 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-strong)] text-white">
+            <span className="inline-flex size-6.5 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-strong)] text-[var(--accent-contrast)]">
               <Bot className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
             <strong className="truncate text-[14px] font-extrabold text-[var(--text-strong)]">

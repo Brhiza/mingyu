@@ -236,6 +236,67 @@
     gap: 14px;
   }
 
+  .compat-overview-board-shell {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .compat-overview-toggles {
+    display: flex;
+    gap: 6px;
+    min-width: 0;
+    padding: 2px 2px 5px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+
+  .compat-overview-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+    gap: 10px;
+  }
+
+  .compat-overview-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid var(--border-soft);
+    border-radius: 10px;
+  }
+
+  .compat-overview-card-copy {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+    font-size: 0.8125rem;
+  }
+
+  .compat-overview-headline {
+    font-size: 0.78125rem;
+    font-weight: 600;
+    color: var(--accent-strong);
+  }
+
+  .compat-overview-highlight {
+    font-size: 0.75rem;
+    line-height: 1.45;
+    color: var(--text-secondary);
+  }
+
+  .compat-overview-toggles > button:focus-visible,
+  .compat-overview-card > button:focus-visible {
+    outline: 2px solid var(--accent-strong);
+    outline-offset: -3px;
+  }
+
+  .compat-overview-toggles > button[aria-disabled="true"] {
+    cursor: default;
+  }
+
   .wb-header {
     display: flex;
     flex-wrap: wrap;

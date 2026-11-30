@@ -2,6 +2,7 @@ import * as React from 'react';
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import '../../../styles/divination-studio.css';
 import type { DivinationFormMethod } from '../../../v2-ui/chart-tabs';
+import type { GrandTableauLayout } from '../../../systems/lenormand';
 import { applyGlobalRulesToPayload, loadGlobalRules, saveGlobalRules } from '../../../web-settings';
 import { runCalculateInBackground } from '../../../workers/calc-runner';
 import {
@@ -172,6 +173,8 @@ export function DivinationFormPanel({
   });
   const [tarotDrawnCards, setTarotDrawnCards] = React.useState<DrawnCardItem[]>([]);
   const [lenormandSpreadId, setLenormandSpreadId] = React.useState('three');
+  const [lenormandGrandTableauLayout, setLenormandGrandTableauLayout] =
+    React.useState<GrandTableauLayout>('9x4');
   const [lenormandDrawMode, setLenormandDrawMode] = React.useState<
     'interactive' | 'random' | 'manual'
   >(globalPrefs.casting.lenormandDefaultDrawMode);
@@ -388,6 +391,7 @@ export function DivinationFormPanel({
       tarotReversalMode,
       tarotDrawnCards,
       lenormandSpreadId,
+      lenormandGrandTableauLayout,
       lenormandDrawMode,
       lenormandDrawnCards,
       zhugeCastMode,
@@ -447,6 +451,7 @@ export function DivinationFormPanel({
       kongmingCoins,
       lenormandDrawMode,
       lenormandDrawnCards,
+      lenormandGrandTableauLayout,
       lenormandSpreadId,
       liveNowDate,
       liveQuestion,
@@ -953,9 +958,14 @@ export function DivinationFormPanel({
       onChangeTarotReversalMode={setTarotReversalMode}
       onChangeTarotDrawnCards={setTarotDrawnCards}
       lenormandSpreadId={lenormandSpreadId}
+      lenormandGrandTableauLayout={lenormandGrandTableauLayout}
       lenormandDrawMode={lenormandDrawMode}
       lenormandDrawnCards={lenormandDrawnCards}
-      onChangeLenormandSpreadId={setLenormandSpreadId}
+      onChangeLenormandSpreadId={(spreadId) => {
+        setLenormandSpreadId(spreadId);
+        if (spreadId !== 'grandTableau') setLenormandGrandTableauLayout('9x4');
+      }}
+      onChangeLenormandGrandTableauLayout={setLenormandGrandTableauLayout}
       onChangeLenormandDrawMode={setLenormandDrawMode}
       onChangeLenormandDrawnCards={setLenormandDrawnCards}
       zhugeCastMode={zhugeCastMode}

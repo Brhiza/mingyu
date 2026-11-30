@@ -95,3 +95,48 @@ test('玛雅历：五方神谕守恒、双人合盘 Kin、reprompt 防篡改与 
   });
   assert.equal(mcp.status, 200);
 });
+
+test('玛雅历：闰日生日换年、五十二年银河回归与流年神谕', () => {
+  const person1 = { year: 1992, month: 2, day: 29 };
+  const before = calculateMayaData({ person1, targetDate: { year: 2044, month: 2, day: 27 } });
+  assert.equal(before.personalYear.cycle.age, 51);
+  assert.equal(before.personalYear.cycle.castleColor, 'yellow');
+  assert.equal(before.personalYear.cycle.yearInWavespell13, 13);
+  assert.equal(before.personalYear.cycle.isGalacticReturnYear, false);
+
+  const birthday = calculateMayaData({ person1, targetDate: { year: 2044, month: 2, day: 28 } });
+  assert.deepEqual(birthday.personalYear.anchorDate, { year: 2044, month: 2, day: 28 });
+  assert.equal(birthday.personalYear.personalYearKin, birthday.kin);
+  assert.equal(birthday.personalYear.cycle.castleColor, 'red');
+  assert.equal(birthday.personalYear.cycle.isGalacticReturnYear, true);
+  assert.equal(birthday.personalYear.oracle.destiny.kin + birthday.personalYear.oracle.occult.kin, 261);
+  const leapDay = calculateMayaData({ person1, targetDate: { year: 2044, month: 2, day: 29 } });
+  assert.equal(leapDay.dailyTransit.isHunabKuDay, true);
+  assert.equal(leapDay.dailyTransit.dayKin, birthday.dailyTransit.dayKin);
+  assert.equal(leapDay.dailyTransit.compositeKin, ((leapDay.kin + leapDay.dailyTransit.dayKin - 1) % 260) + 1);
+
+  for (const age of [1, 13, 26, 39, 52]) {
+    const targetDate = { year: person1.year + age, month: 2, day: 28 };
+    const annual = calculateMayaData({ person1, targetDate }).personalYear;
+    assert.equal(annual.personalYearKin, calculateMayaData({ person1: targetDate }).kin);
+    assert.equal(annual.cycle.castleNumber, Math.floor((age % 52) / 13) + 1);
+  }
+});
+
+test('玛雅历：七月二十六日切换年主，默认参考日可跨日复算', async () => {
+  const person1 = { year: 1990, month: 10, day: 1 };
+  const before = calculateMayaData({ person1, targetDate: { year: 2026, month: 7, day: 25 } });
+  assert.equal(before.dailyTransit.yearBearerStartYear, 2025);
+  assert.equal(before.dailyTransit.yearBearerKin, 124);
+  const result = await calculate('maya', {
+    person1, currentTime: '2026-07-26T00:00:00Z', question: '看流年', prompt: { schools: ['dreamspell'] },
+  });
+  assert.equal(result.data.personalYear.anchorYear, 2025);
+  assert.equal(result.data.dailyTransit.yearBearerKin, 229);
+  assert.deepEqual(result.data.input, { person1, prompt: { schools: ['dreamspell'] } });
+  const saved = JSON.parse(JSON.stringify(result));
+  const next = await reprompt({ method: 'maya', result: saved, question: '看年主', currentTime: '2027-07-26T00:00:00Z' });
+  assert.match(next.prompt.text, /印记 229 银河红月/);
+  saved.data.personalYear.oracle.guide.kin = 0;
+  await assert.rejects(() => reprompt({ method: 'maya', result: saved, question: '追问' }), /不一致/);
+});

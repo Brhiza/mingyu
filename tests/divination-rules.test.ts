@@ -190,5 +190,5 @@ test('奇门全飞盘（feipanMode=all-fly）、小六壬三数与换日闰月�
   assert.equal(qizhengAsc.data.mingDu.method, '地平真上升点（ASC）立命');
   assert.equal(qizhengAsc.data.stars.find((s: any) => s.name === '罗睺(火余)').source, 'Moshier 平均月交点');
   const qizhengResumed = await reprompt({ method: 'qizheng', result: qizhengAsc, question: '追问' });
-  assert.match(qizhengResumed.prompt.text, /地平真上升点（ASC）立命度/);
+  assert.match(qizhengResumed.prompt.text, /地平真上升点立命度：/);
 });

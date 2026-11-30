@@ -49,3 +49,58 @@ test('HTTP 与 MCP 都拒绝早于出生的行限时点', async () => {
   assert.equal(body.result.isError, true);
   assert.match(body.result.content[0].text, /不得早于出生时刻/);
 });
+
+test('排盘引擎仅给性别时从出生起算十二宫，流曜仍为空', async () => {
+  const { qizheng } = await import('../src/systems/qizheng');
+  for (const options of [undefined, { mingGongMethod: 'ascendant' as const }]) {
+    const chart = await qizheng({ question: '看本命', birth, gender: 'male', options });
+    const { timeLords: limits, mingDu, twelvePalaces, flowing } = chart.data;
+    assert.equal(flowing, null);
+    assert.equal(limits?.nominalAge, 1);
+    assert.equal(limits?.majorLimitStatus, '按实测命度起洞微大限');
+    assert.deepEqual(limits?.majorLimits.map((limit) => limit.signIndex), [twelvePalaces[0], ...twelvePalaces.slice(1).reverse()].map((palace) => palace.signIndex));
+    assert.ok(Math.abs(limits!.mingYears! - 10 - mingDu.degreeInSign / 3) < 2e-7);
+    assert.ok(Math.abs(limits!.currentMajorLimit!.limitLongitude - mingDu.longitude) < 1e-6);
+    assert.equal(limits?.currentMajorLimit?.limitXiu, mingDu.xiu);
+    assert.equal(limits?.currentMajorLimit?.limitDuZhu, mingDu.duZhu);
+    assert.match(chart.prompt.text, /出生基准洞微大限.*限度主星/);
+  }
+});
+
+test('交限瞬间进入下一宫，百岁循环归命宫，十二宫固定年分不变', async () => {
+  const { resolveDongweiMajorLimit, timeLords } = await import('../src/systems/qizheng/time-lords');
+  const { qizheng } = await import('../src/systems/qizheng');
+  const chart = await qizheng({ question: '看本命', birth, gender: 'female' });
+  const { basis, twelvePalaces, mansionBoundaries } = chart.data;
+  const limits = timeLords({ gender: 'female', birthYear: birth.year, flowYear: birth.year,
+    birthTimestamp: basis.utcTimestamp, flowTimestamp: basis.utcTimestamp, palaces: twelvePalaces,
+    mingDu: { degreeInSign: 15 }, mansionBoundaries });
+  assert.deepEqual(limits.majorLimits.map(({ years }) => years), [15, 10, 11, 15, 8, 7, 11, 4.5, 4.5, 4.5, 5, 5]);
+  assert.equal(limits.totalCycleYears, 100.5);
+  const resolve = (age: number, isNominalAge = true) => resolveDongweiMajorLimit(limits.majorLimits, 15, mansionBoundaries, age, isNominalAge);
+  assert.equal(resolve(15.999).palace, '命宫');
+  assert.equal(resolve(16).palace, '相貌');
+  assert.equal(resolve(16).degreeInPalace, 30);
+  assert.equal(resolve(15, false).palace, '相貌');
+  assert.equal(resolve(21).degreeInPalace, 15);
+  assert.equal(resolve(101.499).palace, '财帛');
+  const next = resolve(101.5);
+  assert.equal(next.cycleNumber, 2);
+  assert.equal(next.isPostCycle, true);
+  assert.equal(next.palace, '命宫');
+  assert.equal(next.limitLongitude, resolve(1).limitLongitude);
+  assert.equal(resolve(-1).limitLongitude, resolve(1).limitLongitude);
+});
+
+test('年份条的小限以出生瞬时或目标年份立春后的年支定位', async () => {
+  const { qizhengAnnualMinorLimit } = await import('../src/systems/qizheng/time-lords');
+  const input = { question: '问题', birth: { ...birth, month: 1 }, gender: 'female', flow: { kind: 'year', year: 2025 } };
+  const chart = await calculate('qizheng', input);
+  const { timeLords, twelvePalaces, shensha } = chart.data;
+  const sample = (year: number) => qizhengAnnualMinorLimit(twelvePalaces, 2024, shensha.basis.yearGanZhi, year);
+  assert.equal(sample(2024).ganZhi, '癸卯');
+  assert.equal(sample(2024).palace, '命宫');
+  const { ganZhi, ...minor } = sample(2025);
+  assert.equal(ganZhi, '乙巳');
+  assert.deepEqual(minor, timeLords.currentMinorLimit);
+});

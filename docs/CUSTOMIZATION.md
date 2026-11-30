@@ -17,11 +17,11 @@
 | `VITE_APP_SLOGAN` | `观四时之命，译数术之语`（站名为命语时） | 首页或关于页展示的品牌副标题 |
 | `VITE_APP_SEAL_CHAR` | `VITE_APP_NAME` 首字（默认 `命`） | 东方印章徽标显示的单字 |
 | `VITE_APP_ORIGIN` | `https://sydf.cc` | 站点公开访问域名（用于 API 文档、OpenAPI 与分享链接） |
-| `VITE_ASSET_ORIGIN` | 空（不启用远程皮肤） | 远程皮肤与扩展牌组资源站根地址，例如 `https://assets.example.com` |
+| `VITE_ASSET_ORIGIN` | 空（不启用远程皮肤） | 远程皮肤资源站根地址，例如 `https://assets.example.com` |
 | `VITE_DEFAULT_THEME` | `blossom` | 新用户首次打开时的默认主题 ID（内置 5 套东方配色：`blossom` 朱砂 / `jade` 松青 / `indigo` 青黛 / `amber` 琥珀 / `violet` 紫檀）；配合 `VITE_ASSET_ORIGIN` 也可直接指定远程皮肤 ID |
 | `VITE_MERIT_BOX_URL` | 空（不显示按钮） | 功德箱 / 赞助页面链接；留空则不在界面显示功德箱入口 |
 | `VITE_BUILTIN_AI_ENABLED` | `false` | 设为 `true` 时前端默认提示可使用站点内置免填 Key AI 代理（需配合服务端变量） |
-| `VITE_CUSTOM_EDITION` | `false`（配置 `VITE_ASSET_ORIGIN` 后自动开启） | 设为 `true` 时启用扩展定制玩法入口与皮肤优先牌组选项（兼容旧别名 `VITE_SYDF_EDITION`） |
+| `VITE_CUSTOM_EDITION` | `false`（配置 `VITE_ASSET_ORIGIN` 后自动开启） | 设为 `true` 时启用扩展定制玩法入口（兼容旧别名 `VITE_SYDF_EDITION`） |
 
 ---
 
@@ -46,11 +46,11 @@
 
 ---
 
-## 三、自定义远程皮肤与扩展牌组（`VITE_ASSET_ORIGIN`）
+## 三、自定义远程皮肤（`VITE_ASSET_ORIGIN`）
 
-如果希望在不增大主源码仓体积的前提下，为站点提供多套东方视觉皮肤、Logo/横幅或定制牌面，只需将静态图片托管到 **Cloudflare Pages** 或 **Cloudflare R2**（开启 CORS），再把 `VITE_ASSET_ORIGIN` 指向该资源站域名。
+如果希望在不增大主源码仓体积的前提下，为站点提供多套视觉皮肤、Logo/横幅或配套牌面，只需将静态图片托管到 **Cloudflare Pages** 或 **Cloudflare R2**（开启 CORS），再把 `VITE_ASSET_ORIGIN` 指向该资源站域名。
 
-可参考公开的静态皮肤与扩展牌组资源仓示例：[`Brhiza/sydf`](https://github.com/Brhiza/sydf)。
+可参考公开的静态皮肤资源仓示例：[`Brhiza/sydf`](https://github.com/Brhiza/sydf)。
 
 ### 1. 资源站目录结构约定
 
@@ -58,20 +58,18 @@
 assets-root/
 ├── _headers
 ├── theme-assets-manifest.json
-├── divination-themes/
-│   └── <skinId>/                      # 仅允许小写字母、数字与连字符（^[a-z0-9-]+$）
-│       ├── logo.webp                  # 站点 Logo
-│       ├── banner.webp                # 主题横幅
-│       └── cards/
-│           ├── tarot/
-│           │   ├── back.webp          # 共用牌背
-│           │   └── 000.webp .. 077.webp
-│           ├── lenormand/
-│           │   └── 01.webp .. 36.webp
-│           └── oracle/                # 可选：神谕卡套牌封面
-│               └── 01.webp .. 60.webp
-└── card-decks/                        # 可选：独立额外塔罗/雷诺曼牌组
-    └── tarot/<deckId>/000.webp .. 077.webp
+└── divination-themes/
+    └── <skinId>/                      # 仅允许小写字母、数字与连字符（^[a-z0-9-]+$）
+        ├── logo.webp                  # 站点 Logo
+        ├── banner.webp                # 主题横幅
+        └── cards/
+            ├── tarot/
+            │   ├── back.webp          # 共用牌背
+            │   └── 000.webp .. 077.webp
+            ├── lenormand/
+            │   └── 01.webp .. 36.webp
+            └── oracle/                # 可选：神谕卡套牌封面
+                └── 01.webp .. 60.webp
 ```
 
 ### 2. `theme-assets-manifest.json` 清单格式
@@ -116,8 +114,8 @@ assets-root/
 ```
 
 - `skins`：动态注册到「设置 → 外观配色」的远程皮肤定义，支持浅色（`light`）与深色（`dark`）CSS 变量覆盖（仅限 `--*` 变量名）。
-- **皮肤 ID 与展示名解耦**：`id` 决定资源目录与本地缓存键，`label` 决定前台显示名称；改名只需更新清单中的 `label`（例如 `sydf` 仓的 `shi` 时、`yue` 月、`mo` 东、`xian` 方、`shanhaijing` 山海经、`lan-yu` 大肥鱼），无需修改目录路径，不影响已有用户缓存。
-- `packages`：`theme:<skinId>` 为皮肤资源包，`deck:<deckId>` / `deck:lenormand-<deckId>` 为可选扩展牌组。
+- **皮肤 ID 与展示名解耦**：`id` 决定资源目录与本地缓存键，`label` 决定前台显示名称；改名只需更新清单中的 `label`（例如 `sydf` 仓的 `shi` 时、`yue` 月、`dong` 东、`fang` 方、`shanhaijing` 山海经、`lan-yu` 大肥鱼），无需修改目录路径，不影响已有用户缓存。
+- `packages`：`theme:<skinId>` 为皮肤资源包。
 
 ### 3. Cloudflare Pages `_headers` 示例
 
@@ -132,8 +130,5 @@ assets-root/
   Cache-Control: no-cache
 
 /divination-themes/*
-  Cache-Control: public, max-age=31536000, immutable
-
-/card-decks/*
   Cache-Control: public, max-age=31536000, immutable
 ```

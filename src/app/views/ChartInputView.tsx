@@ -3,10 +3,6 @@ import { Settings } from 'lucide-react';
 import { Button, PageHeader } from '../../components/ui';
 import { cn } from '../../lib/utils';
 import type { Method } from '../../method-meta';
-import {
-  SYNASTRY_RELATIONSHIP_OPTIONS,
-  type SynastryRelationship,
-} from '../../systems/focus-presets';
 import type { createBirthPlaceModal } from '../../v2-ui/birth-place-modal';
 import {
   inspectPersonBirthCompleteness,
@@ -29,7 +25,6 @@ export interface ChartInputViewProps {
   activeMethod: Method;
   preferredPersonalChartTab: PersonalChartTabId;
   compatibilityMethod: CompatibilityChartTabId;
-  compatRelationship: SynastryRelationship;
   seededPerson: PersonalCase;
   personalCases?: readonly PersonalCase[];
   partnerSeed?: Partial<PersonalCase>;
@@ -59,7 +54,6 @@ export interface ChartInputViewProps {
   onOpenRangeScan: (person: PersonalCase, role: PersonRole) => void;
   onPartnerSeedChange: (partner: Partial<PersonalCase>) => void;
   onPersonFormReady: () => void;
-  onCompatRelationshipChange: (rel: SynastryRelationship) => void;
   onSubmit: () => void;
 }
 
@@ -68,7 +62,6 @@ export function ChartInputView({
   isRangeMode,
   activeMethod,
   preferredPersonalChartTab,
-  compatRelationship,
   seededPerson,
   personalCases = [],
   partnerSeed,
@@ -88,7 +81,6 @@ export function ChartInputView({
   onOpenRangeScan,
   onPartnerSeedChange,
   onPersonFormReady,
-  onCompatRelationshipChange,
   onSubmit,
 }: ChartInputViewProps) {
   const [liveSelf, setLiveSelf] = React.useState<PersonalCase>(seededPerson);
@@ -219,29 +211,6 @@ export function ChartInputView({
               <p className="mb-2.5 text-xs text-[var(--text-secondary)]">
                 待补充{missing.join('、')}。
               </p>
-            ) : null}
-            {isCompatibilityMode ? (
-              <div className="mb-3 flex flex-wrap items-center gap-2">
-                <span className="text-xs font-medium text-[var(--text-secondary)]">
-                  合盘场景
-                </span>
-                <div className="workspace-prompt-focus-pills" role="group" aria-label="选择合盘关系场景">
-                  {SYNASTRY_RELATIONSHIP_OPTIONS.map((opt) => {
-                    const isActive = compatRelationship === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        aria-pressed={isActive}
-                        onClick={() => onCompatRelationshipChange(opt.value)}
-                        className={`workspace-prompt-focus-pill${isActive ? ' is-active' : ''}`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
             ) : null}
             {chartError ? <div className="workspace-ui-form-error">{chartError}</div> : null}
             <div className="workspace-ui-form-actions is-sticky-mobile">

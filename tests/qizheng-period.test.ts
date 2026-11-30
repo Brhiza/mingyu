@@ -104,7 +104,13 @@ test('周期区间、夏令时、提示词明细及原盘重算', async () => {
   assert.ok(result.data.flowing.period.events.length > 20);
   assert.match(result.prompt.text, /其余\d+项见结构化结果/);
   const full = await reprompt({ method: 'qizheng', result: saved, question: '全部', prompt: { eventDetail: 'full' } });
-  assert.ok(full.prompt.text.includes(result.data.flowing.period.events.at(-1).text));
+  const last = result.data.flowing.period.events.at(-1);
+  const [date, clock] = last.localDateTime.split('T');
+  const [year, month, day] = date.split('-').map(Number);
+  const details = last.text.split(/^\S+ UTC\S+ /)[1];
+  assert.match(full.prompt.text, /协调世界时/);
+  assert.ok(full.prompt.text.includes(`${year}年${month}月${day}日 ${clock} 时区偏移`));
+  assert.ok(full.prompt.text.includes(details));
   const altered = structuredClone(saved); altered.data.flowing.period.events[0].movingStar = '伪造';
   await assert.rejects(() => reprompt({ method: 'qizheng', result: altered, question: '问题' }), /不一致/);
   await assert.rejects(() => calculate('qizheng', { question: '问题', birth, periodEvents: true }));

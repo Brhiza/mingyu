@@ -296,9 +296,6 @@ export function SettingsModal({
                 colorScheme={colorScheme}
                 onToggleScheme={toggleScheme}
                 remoteSkins={remoteSkins}
-                hasRemoteAssets={hasRemoteAssets}
-                rulesDraft={rulesDraft}
-                onUpdateCastingRule={updateCastingRule}
               />
             ) : activePage === 'ai' ? (
               <SettingsAiTab

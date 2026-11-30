@@ -2,8 +2,9 @@ import { LunarDay } from 'tyme4ts';
 import { mountains } from '../systems/compass';
 import type { SynastryRelationship } from '../systems/focus-presets';
 import { inferFortuneScope } from '../router-model/fortune-scope';
+import { loadGlobalRules } from '../web-settings';
 import { resolveCaseBirthClock, toV2BirthPayload } from './case-birth';
-import type { PersonalCase } from './cases-store';
+import { enrichPlaceCoordinates, type PersonalCase } from './cases-store';
 import {
   COMPATIBILITY_CHART_TABS,
   DIVINATION_FORM_METHODS,
@@ -156,6 +157,7 @@ export function buildPersonalChartPayload(
       return {
         question,
         birth,
+        ...(flowYear ? { referenceTime: new Date(flowRefIso).toISOString() } : {}),
       };
     }
     case 'maya': {
@@ -168,6 +170,7 @@ export function buildPersonalChartPayload(
           month: astro.month,
           day: astro.day,
         },
+        ...(flowYear ? { targetDate: { year: flowYear, month: 6, day: 15 } } : {}),
       };
     }
     case 'suyao': {
@@ -183,6 +186,7 @@ export function buildPersonalChartPayload(
           ...(withClock ? { hour: astro.hour, minute: astro.minute, second: astro.second } : {}),
           ...(astro.timeZoneId ? { timeZoneId: astro.timeZoneId } : { timezone: astro.timezone }),
         },
+        ...(flowYear ? { targetDate: { year: flowYear, month: 6, day: 15 } } : {}),
       };
     }
     case 'qizheng': {
@@ -237,19 +241,23 @@ export function buildPersonalChartPayload(
       };
     }
     case 'minglu': {
-      const birth = toV2BirthPayload(person, {
-        method: 'minglu',
-      });
+      const { latitude, longitude } = enrichPlaceCoordinates(person);
+      const location = latitude !== undefined && longitude !== undefined
+        ? { latitude, longitude, ...(person.birthPlace?.trim() ? { locationName: person.birthPlace.trim() } : {}) }
+        : loadGlobalRules().hecan.missingLocationPolicy === 'default-beijing'
+          ? { latitude: 39.9042, longitude: 116.4074, locationName: '默认参考地（北京估算）' }
+          : undefined;
+      if (exact && person.useTrueSolarTime && longitude === undefined && !location) {
+        throw new Error('真太阳时需要出生地经度。');
+      }
+      const birth = toV2BirthPayload(person, { method: 'minglu' });
       return {
         question,
         birth,
         gender: person.gender,
         ...(exact ? { referenceTime: refIso } : {}),
-        location: {
-          latitude: person.latitude ?? 39.9042,
-          longitude: person.longitude ?? 116.4074,
-          ...(person.birthPlace ? { locationName: person.birthPlace } : {}),
-        },
+        include: { all: true },
+        ...(location ? { location } : {}),
       };
     }
   }
@@ -323,12 +331,22 @@ export function buildCompatibilityChartPayload(
   },
 ): Record<string, unknown> {
   const question = questionText?.trim() || '请合参双方命盘的契合度、相处模式与磨合建议。';
-  const relationship = options?.relationship ?? 'marriage';
+  const relationship = options?.relationship ?? 'general';
   const bothExact = hasExactBirthTime(person1) && hasExactBirthTime(person2);
   const inferred = inferCompatibilityFlowFromQuestion(question);
   const flowYear = options?.flowYear === undefined ? inferred.flowYear : options.flowYear;
   const flowRefIso = flowYear ? `${flowYear}-06-15T12:00:00+08:00` : (options?.referenceTime ?? wholeSecondIsoNow());
   const syncYears = options?.syncYears === undefined ? inferred.syncYears : options.syncYears;
+
+  if (tabId === 'vedic') {
+    // 与个人印占共用时辰代表时刻或正午估算，只有精确双盘才采用指定流年。
+    return {
+      question,
+      birth: toV2BirthPayload(person1, { method: 'vedic' }),
+      birth2: toV2BirthPayload(person2, { method: 'vedic' }),
+      ...(bothExact ? { referenceTime: flowRefIso } : {}),
+    };
+  }
 
   if (tabId === 'suyao') {
     const a1 = toV2BirthPayload(person1, { method: 'astrolabe-synastry' });
@@ -353,6 +371,7 @@ export function buildCompatibilityChartPayload(
         ...(c2 ? { hour: a2.hour, minute: a2.minute, second: a2.second } : {}),
         ...(a2.timeZoneId ? { timeZoneId: a2.timeZoneId } : { timezone: a2.timezone }),
       },
+      ...(flowYear ? { targetDate: { year: flowYear, month: 6, day: 15 } } : {}),
     };
   }
 
@@ -361,6 +380,7 @@ export function buildCompatibilityChartPayload(
       question,
       birth: toV2BirthPayload(person1, { method: 'human-design' }),
       birth2: toV2BirthPayload(person2, { method: 'human-design' }),
+      ...(flowYear ? { referenceTime: new Date(flowRefIso).toISOString() } : {}),
     };
   }
 
@@ -381,6 +401,7 @@ export function buildCompatibilityChartPayload(
         month: a2.month,
         day: a2.day,
       },
+      ...(flowYear ? { targetDate: { year: flowYear, month: 6, day: 15 } } : {}),
     };
   }
 

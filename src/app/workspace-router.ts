@@ -224,6 +224,7 @@ export function buildWorkspaceUrl(input: WorkspaceUrlBuildInput): string {
 
     case 'result': {
       const method = input.method && VALID_METHODS.has(input.method) ? input.method : 'bazi';
+      const routeSegment = method === 'bazi-ziwei' ? 'hecan' : method;
       const params = new URLSearchParams();
       const mode = input.resultRef?.mode;
 
@@ -255,7 +256,7 @@ export function buildWorkspaceUrl(input: WorkspaceUrlBuildInput): string {
       }
 
       const qs = params.toString();
-      return qs ? `/result/${method}?${qs}` : `/result/${method}`;
+      return qs ? `/result/${routeSegment}?${qs}` : `/result/${routeSegment}`;
     }
   }
 }
@@ -528,7 +529,8 @@ export function parseWorkspaceLocation(
   }
 
   if (head === 'result') {
-    const rawMethod = segments[1] ?? '';
+    const rawSegment = segments[1] ?? '';
+    const rawMethod = rawSegment === 'hecan' ? 'bazi-ziwei' : rawSegment;
     if (!VALID_METHODS.has(rawMethod)) {
       return {
         route: 'home',
@@ -553,7 +555,7 @@ export function parseWorkspaceLocation(
     let mode: ResultMode;
     if (rawMode === 'personal' || rawMode === 'compatibility' || rawMode === 'divination') {
       mode = rawMode;
-    } else if (isCompatibilityChartMethod(method) && !(caseId && isPersonalChartMethod(method))) {
+    } else if (isCompatibilityChartMethod(method) && !isPersonalChartMethod(method)) {
       mode = 'compatibility';
     } else if (
       isPersonalChartMethod(method) &&
@@ -653,7 +655,10 @@ export function resolveResultFallbackTarget(input: {
   nameCharSubTab?: NameCharSubTabId;
 } {
   const { method, mode, featureId, domainHint } = input;
-  if (mode === 'compatibility' || isCompatibilityChartMethod(method)) {
+  if (
+    mode === 'compatibility' ||
+    (mode !== 'personal' && isCompatibilityChartMethod(method) && !isPersonalChartMethod(method))
+  ) {
     return {
       route: 'chart-input',
       featureId: 'compatibility',
@@ -788,7 +793,7 @@ export function resolveWorkspaceDocumentTitle(input: {
     }
     if (
       input.activeFeatureId === 'compatibility' ||
-      isCompatibilityChartMethod(input.activeMethod)
+      (isCompatibilityChartMethod(input.activeMethod) && !isPersonalChartMethod(input.activeMethod))
     ) {
       return `双人合盘 · ${brand}`;
     }
@@ -810,7 +815,10 @@ export function resolveWorkspaceDocumentTitle(input: {
     return `${label} · ${brand}`;
   }
   if (input.route === 'result') {
-    const label = (methodLabels as Record<string, string>)[input.activeMethod] ?? '排盘结果';
+    const label =
+      input.activeMethod === 'bazi-ziwei'
+        ? '多术数合参'
+        : ((methodLabels as Record<string, string>)[input.activeMethod] ?? '排盘结果');
     return `${label} · ${brand}`;
   }
   if (input.activeDomain === 'personal-chart') return `命盘排盘 · ${brand}`;

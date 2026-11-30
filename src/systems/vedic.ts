@@ -1,5 +1,6 @@
 import {
   type Engine,
+  YOGINI_LORDS,
   ashtottariAt,
   dhanaYogas,
   kemadruma,
@@ -23,6 +24,12 @@ import type { vedicInput } from '../schema';
 import { correctBirthClock, resolveBirthClock } from './birth-time';
 import { formatClassicExcerpts, type ClassicExcerpt } from './classics';
 import { buildMethodSituationDigest } from './situation-digest';
+import { ASHTAKAVARGA_PLANETS, calculateAshtakavarga, SAV_GRADE_LABELS } from './vedic/ashtakavarga';
+import { calculateAshtakoota } from './vedic/ashtakoota';
+import {
+  DHAIYA_LABELS, evaluateGochara, evaluateVedicDoshas, KALA_SARPA_STATUS_LABELS,
+  MANGALIK_SEVERITY_LABELS, SADE_SATI_LABELS, TRANSIT_OUTLOOK_LABELS, TRANSIT_WEIGHT_LABELS,
+} from './vedic/dosha';
 import {
   GRAHA_DIGNITY_RULES,
   GRAHA_NAMES,
@@ -30,8 +37,6 @@ import {
   RASHIS,
   VEDIC_AYANAMSA_LABELS,
   VEDIC_SCHOOL_LABELS,
-  VIMSHOTTARI_ORDER,
-  VIMSHOTTARI_YEARS,
   YOGAKARAKA_BY_LAGNA,
   type AyanamsaSchool,
   type GrahaKey,
@@ -71,11 +76,12 @@ export function formatVedicClassics(include?: boolean): string {
 }
 
 type Input = z.infer<typeof vedicInput>;
-type Source = Pick<Input, 'birth' | 'referenceTime' | 'options' | 'prompt'>;
+type Source = Pick<Input, 'birth' | 'birth2' | 'referenceTime' | 'options' | 'prompt'>;
 
 const UNIX_EPOCH_JD = 2_440_587.5;
 const MS_PER_DAY = 86_400_000;
 const DAY_PER_DASHA_YEAR = 365.25;
+const LEGACY_NO_REFERENCE_NOTE = '未指定 referenceTime，当前大运时间线仅列九段起止，未锁定单一参考时刻的三限明细。';
 
 function normalizeDeg(deg: number): number {
   return ((deg % 360) + 360) % 360;
@@ -496,19 +502,12 @@ function computeActiveDashas(
   };
 }
 
-export async function calculateVedicData(source: Source) {
-  const input = {
-    birth: source.birth,
-    ...(source.referenceTime ? { referenceTime: source.referenceTime } : {}),
-    ...(source.options ? { options: source.options } : {}),
-    ...(source.prompt ? { prompt: source.prompt } : {}),
-  };
-  const birth = input.birth;
+async function calculateVedicNatal(birth: Input['birth'], options: Input['options']) {
   if (Math.abs(birth.latitude) === 90) throw new Error('地理极点无法确定完整印占命宫。');
 
-  const ayanamsa: AyanamsaSchool = input.options?.ayanamsa ?? 'lahiri';
+  const ayanamsa: AyanamsaSchool = options?.ayanamsa ?? 'lahiri';
   const zodiacId: Zodiac = `sidereal:${ayanamsa}`;
-  const nodeModel: NodeModel = input.options?.nodeModel ?? 'true';
+  const nodeModel: NodeModel = options?.nodeModel ?? 'true';
   const nodeBodyKey = nodeModel === 'true' ? 'true_node' : 'mean_node';
 
   const clock = {
@@ -581,6 +580,7 @@ export async function calculateVedicData(source: Source) {
   const sunLon = normalizeDeg(d1Chart.bodies.sun.lon);
   const grahaOrder: GrahaKey[] = ['sun', 'moon', 'mars', 'mercury', 'jupiter', 'venus', 'saturn', 'rahu', 'ketu'];
   const grahas = {} as Record<GrahaKey, VedicPlacement>;
+  const rawGrahas = {} as Record<GrahaKey, { lon: number; signIndex: number; isCombust: boolean }>;
 
   for (const key of grahaOrder) {
     let lon: number;
@@ -637,14 +637,54 @@ export async function calculateVedicData(source: Source) {
       d10SignZh: RASHIS[d10SignIndex].zhCN,
       d10House: wholeSignHouse(d10SignIndex, lagnaD10SignIndex),
     };
+    rawGrahas[key] = { lon, signIndex, isCombust: grahas[key].isCombust };
   }
 
+  return {
+    lagna, grahas, rawGrahas, d1Chart, natalJdUt,
+    basis: {
+      utcDateTime: new Date(resolved.utcTimestamp).toISOString(),
+      timezone: resolved.timezone,
+      julianDay: natalJdUt,
+      coordinates: {
+        latitude: birth.latitude,
+        longitude: birth.longitude,
+        accuracy: birth.coordinateAccuracy ?? 'unspecified',
+      },
+      ayanamsa,
+      ayanamsaLabel: VEDIC_AYANAMSA_LABELS[ayanamsa],
+      zodiacId,
+      nodeModel,
+      houseSystem: 'whole_sign' as const,
+      trueSolarTimeCorrection: corrected.correction ?? null,
+      engine: 'caelus 0.24.1',
+    },
+  };
+}
+
+export async function calculateVedicData(source: Source, currentTime?: string) {
+  const input = {
+    birth: source.birth,
+    ...(source.birth2 ? { birth2: source.birth2 } : {}),
+    ...(source.referenceTime ? { referenceTime: source.referenceTime } : {}),
+    ...(source.options ? { options: source.options } : {}),
+    ...(source.prompt ? { prompt: source.prompt } : {}),
+  };
+  const secondBirth = input.birth2;
+  const [natal, secondNatal] = await Promise.all([
+    calculateVedicNatal(input.birth, input.options),
+    secondBirth ? calculateVedicNatal(secondBirth, input.options) : null,
+  ]);
+  const { lagna, grahas, rawGrahas, basis, d1Chart, natalJdUt } = natal;
+  const lagnaSignIndex = lagna.signIndex;
+  const referenceTime = new Date(source.referenceTime ?? currentTime ?? Date.now()).toISOString();
+
   // 120 年 Vimshottari 大运时间线（严格从出生时刻确定性生成）
-  const moonLon = d1Chart.bodies.moon.lon;
+  const moonLon = rawGrahas.moon.lon;
   const vimTimelineRaw = vimshottariDashas(moonLon, natalJdUt, 1, DAY_PER_DASHA_YEAR, 9);
-  const activeSnapshot = source.referenceTime
-    ? computeActiveDashas(engine, natalJdUt, moonLon, source.referenceTime, zodiacId)
-    : null;
+  const active = Date.parse(referenceTime) >= Date.parse(basis.utcDateTime)
+    ? computeActiveDashas(embeddedEphemeris, natalJdUt, moonLon, referenceTime, basis.zodiacId) : null;
+  const activeSnapshot = active?.vimshottari.antarKey ? active : null;
 
   const vimshottariTimeline: VimshottariMahaPeriod[] = vimTimelineRaw.dashas.map((d, idx) => {
     const lord = normalizeGrahaName(d.lord);
@@ -680,8 +720,7 @@ export async function calculateVedicData(source: Source) {
   const verifiedYogas = evaluateClassicalYogas(lagna, grahas, yogakarakaPlanets);
 
   // Jaimini 灵魂星（Atmakaraka）：七曜中星座内度数最高者
-  const sevenKeys: Exclude<GrahaKey, 'rahu' | 'ketu'>[] = ['sun', 'moon', 'mars', 'mercury', 'jupiter', 'venus', 'saturn'];
-  const atmakaraka = sevenKeys
+  const atmakaraka = ASHTAKAVARGA_PLANETS
     .map((k) => grahas[k])
     .sort((a, b) => b.signDeg - a.signDeg)[0];
 
@@ -700,33 +739,39 @@ export async function calculateVedicData(source: Source) {
   });
 
   const limitations = [
-    ...(source.referenceTime ? [] : ['未指定 referenceTime，当前大运时间线仅列九段起止，未锁定单一参考时刻的三限明细。']),
     '默认采用整宫制（Whole Sign）与恒星黄道，与西洋回归黄道约有二十四度岁差，请勿混淆两者星座。',
     '罗睺/计都采用主流 BPHS 视角；不同印占派别对交点旺陷及相位存在差异。',
-    ...(!birth.coordinateAccuracy || birth.coordinateAccuracy !== 'user-provided'
+    ...(input.birth.coordinateAccuracy !== 'user-provided'
       ? ['出生地坐标精度未经确认或为近似值，上升点及分盘落宫可能随时间/坐标微调而变化。']
       : []),
   ];
 
+  const { sun, moon, mars, mercury, jupiter, venus, saturn } = grahas;
+  const ashtakavarga = calculateAshtakavarga({
+    lagna: lagnaSignIndex, sun: sun.signIndex, moon: moon.signIndex, mars: mars.signIndex,
+    mercury: mercury.signIndex, jupiter: jupiter.signIndex, venus: venus.signIndex, saturn: saturn.signIndex,
+  });
+  const gochara = evaluateGochara(rawGrahas, lagnaSignIndex, ashtakavarga, {
+    referenceTime, zodiac: basis.zodiacId, nodeModel: basis.nodeModel, dashaLord: activeSnapshot?.vimshottari.mahaKey,
+  });
+
+  const partner = secondNatal && {
+    basis: secondNatal.basis,
+    lagna: secondNatal.lagna,
+    grahas: secondNatal.grahas,
+    doshas: evaluateVedicDoshas(secondNatal.rawGrahas, secondNatal.lagna.signIndex),
+    warnings: secondNatal.d1Chart.warnings,
+  };
+  const doshas = evaluateVedicDoshas(rawGrahas, lagnaSignIndex, true, partner?.doshas.manglik);
+  const synastry = partner && secondNatal && calculateAshtakoota(
+    toAshtakootaPerson(moon, moonLon, doshas.manglik),
+    toAshtakootaPerson(partner.grahas.moon, secondNatal.rawGrahas.moon.lon, partner.doshas.manglik),
+    'symmetric',
+  );
+
   return {
     input,
-    basis: {
-      utcDateTime: new Date(resolved.utcTimestamp).toISOString(),
-      timezone: resolved.timezone,
-      julianDay: natalJdUt,
-      coordinates: {
-        latitude: birth.latitude,
-        longitude: birth.longitude,
-        accuracy: birth.coordinateAccuracy ?? 'unspecified',
-      },
-      ayanamsa,
-      ayanamsaLabel: VEDIC_AYANAMSA_LABELS[ayanamsa],
-      zodiacId,
-      nodeModel,
-      houseSystem: 'whole_sign' as const,
-      trueSolarTimeCorrection: corrected.correction ?? null,
-      engine: 'caelus 0.24.1',
-    },
+    basis,
     lagna,
     grahas,
     houses,
@@ -747,6 +792,7 @@ export async function calculateVedicData(source: Source) {
           : `${lagna.signZh}上升无单一全吉主星，须看四正宫主与三方宫主联结成格。`,
     },
     dashas: {
+      firstMahaStartJd: vimTimelineRaw.dashas[0].start,
       birthMoonNakshatra: {
         index: grahas.moon.nakshatra.index,
         sanskrit: grahas.moon.nakshatra.sanskrit,
@@ -772,99 +818,159 @@ export async function calculateVedicData(source: Source) {
     },
     warnings: d1Chart.warnings,
     limitations,
+    ashtakavarga,
+    doshas,
+    gochara,
+    ...(partner && synastry ? { partner, synastry } : {}),
+  };
+}
+
+function toAshtakootaPerson(moon: VedicPlacement, longitude: number, manglik: ReturnType<typeof evaluateVedicDoshas>['manglik']) {
+  return {
+    rashiIndex: moon.signIndex,
+    degreeInSign: longitude % 30,
+    nakshatraIndex: moon.nakshatra.index,
+    pada: moon.nakshatra.pada,
+    d9RashiIndex: moon.d9SignIndex,
+    manglik,
   };
 }
 
 type Data = Awaited<ReturnType<typeof calculateVedicData>>;
 
-function renderVedicData(data: Data, question: string, options?: Input['prompt'], fallbackTargetIso?: string) {
+function renderVedicData(data: Data, question: string, options?: Input['prompt']) {
   const birthMeta = [
     data.input.birth.name?.trim() ? `称谓：${data.input.birth.name.trim()}` : '',
     data.input.birth.gender === 'male' ? '性别：男' : data.input.birth.gender === 'female' ? '性别：女' : '',
     data.input.birth.locationName?.trim() ? `出生地：${data.input.birth.locationName.trim()}` : '',
   ].filter(Boolean);
-
   const placementLines = [
-    `- 上升 Lagna：${data.lagna.signZh}（${data.lagna.signSanskrit}）${data.lagna.signDeg.toFixed(2)}°｜${data.lagna.nakshatra.zhCN}/${data.lagna.nakshatra.suyaoZh} Pada ${data.lagna.nakshatra.pada}（宿主：${data.lagna.nakshatra.lordZh}）｜D9:${data.lagna.d9SignZh}｜D10:${data.lagna.d10SignZh}${data.lagna.isVargottama ? '【Vargottama】' : ''}`,
-    ...(Object.values(data.grahas) as VedicPlacement[]).map(
-      (g) =>
-        `- ${g.zhName}(${g.sanskritName})：D1第${g.houseD1}宫 ${g.signZh} ${g.signDeg.toFixed(2)}°${g.retrograde ? '[逆]' : ''}${g.isCombust ? '[灼]' : ''}（${g.dignityZh}）｜${g.nakshatra.zhCN}/${g.nakshatra.suyaoZh} Pada ${g.nakshatra.pada}(宿主:${g.nakshatra.lordZh})｜D9第${g.d9House}宫${g.d9SignZh}｜D10第${g.d10House}宫${g.d10SignZh}${g.isVargottama ? '【Vargottama】' : ''}`,
-    ),
+    `- 上升：${data.lagna.signZh} ${data.lagna.signDeg.toFixed(2)}°｜${data.lagna.nakshatra.zhCN}第${data.lagna.nakshatra.pada}足｜九分盘${data.lagna.d9SignZh}｜十分盘${data.lagna.d10SignZh}`,
+    ...Object.values(data.grahas).map((g) =>
+      `- ${g.zhName}：本命第${g.houseD1}宫 ${g.signZh} ${g.signDeg.toFixed(2)}°${g.retrograde ? '〔逆行〕' : ''}${g.isCombust ? '〔日灼〕' : ''}（${g.dignityZh}）｜${g.nakshatra.zhCN}第${g.nakshatra.pada}足，宿主${g.nakshatra.lordZh}｜九分盘第${g.d9House}宫${g.d9SignZh}｜十分盘第${g.d10House}宫${g.d10SignZh}${g.isVargottama ? '〔本命与九分盘同座〕' : ''}`),
   ].join('\n');
-
   const houseLines = data.houses
-    .map((h) => `第${h.house}宫(${h.signZh})：宫主${h.lordZh}飞第${h.lordHouseD1}宫`)
+    .map((h) => `第${h.house}宫（${h.signZh}）：宫主${h.lordZh}飞第${h.lordHouseD1}宫`)
     .join('；');
-
   const activeYogas = data.yogas.verifiedList
     .filter((y) => y.present)
-    .map((y) => `- **${y.zhName}（${y.sanskritName}）**：${y.evidence} — ${y.interpretation}`)
+    .map((y) => `- ${y.zhName}：${y.evidence.replaceAll('Yogakaraka ', '全吉主星').replaceAll(/\(Kemadruma Bhanga\)|（Parivartana）/g, '')}。${y.interpretation}`)
     .join('\n');
-
   const keyDrishti = data.drishtiNetwork
     .filter((e) => e.targetsInHouse.length > 0)
     .map((e) => `- ${e.note}`)
     .join('\n');
-
-  const active =
-    data.dashas.active ??
-    (fallbackTargetIso
-      ? computeActiveDashas(embeddedEphemeris, data.basis.julianDay, data.grahas.moon.lon, fallbackTargetIso, data.basis.zodiacId as Zodiac)
-      : null);
-
-  const activeJd = active?.targetJdUt;
   const vimLines = data.dashas.vimshottariTimeline
-    .map((d) => {
-      const isNow = activeJd !== undefined ? activeJd >= d.startJd && activeJd < d.endJd : d.isActive;
-      return `- ${d.startYearMonth} ~ ${d.endYearMonth}：${d.lordZh}大运（${d.years}年）${isNow ? ' ◀【当前大运】' : ''}`;
-    })
+    .map((d) => `- ${d.startYearMonth} 至 ${d.endYearMonth}：${d.lordZh}大运（${d.years}年）${d.isActive ? '〔当前大运〕' : ''}`)
     .join('\n');
-
+  const active = data.dashas.active;
+  const yoginiLord = (period: string | null) => {
+    const lord = period ? YOGINI_LORDS[period as keyof typeof YOGINI_LORDS] : undefined;
+    return lord ? GRAHA_NAMES[normalizeGrahaName(lord)].zh : '无活跃记录';
+  };
   const activeDashaLine = active
-    ? `- **推运参考（UTC ${active.targetUtcDateTime}）**：Vimshottari 大运(Maha) = ${active.vimshottari.maha} ｜ 中运(Antar) = ${active.vimshottari.antar} ｜ 小运(Pratyantar) = ${active.vimshottari.pratyantar}\n- 辅运摘要：Yogini(36年制) ${active.yogini.maha ?? '—'}/${active.yogini.antar ?? '—'}；Ashtottari(108年制) ${active.ashtottari.maha ?? '—'}/${active.ashtottari.antar ?? '—'}`
+    ? `- 推运参考：${active.targetUtcDateTime}。大运${active.vimshottari.maha}｜中运${active.vimshottari.antar}｜小运${active.vimshottari.pratyantar}。\n- 辅运主星：三十六年制 ${yoginiLord(active.yogini.maha)}／${yoginiLord(active.yogini.antar)}；一百零八年制 ${active.ashtottari.maha ?? '无活跃记录'}／${active.ashtottari.antar ?? '无活跃记录'}。`
+    : '- 参考时刻无活跃大运记录。';
+
+  const savLines = data.ashtakavarga.savByHouse
+    .map((score, index) => `第${index + 1}宫 ${score} 点（${SAV_GRADE_LABELS[data.ashtakavarga.savGradesByHouse[index]]}）`)
+    .join('；');
+  const { manglik, kalaSarpa } = data.doshas;
+  const describeManglik = (result: typeof manglik) =>
+    `${MANGALIK_SEVERITY_LABELS[result.effectiveSeverity]}，命中 ${result.hitCount} 个参考点`
+    + (result.exemptions.length ? `，豁免依据：${result.exemptions.map(({ label }) => label).join('、')}` : '');
+
+  const { referenceTime, saturn, jupiter, dasha } = data.gochara;
+  const saturnStage = saturn.sadeSatiPhase ? `土星七年半期${SADE_SATI_LABELS[saturn.sadeSatiPhase]}`
+    : saturn.dhaiyaType ? DHAIYA_LABELS[saturn.dhaiyaType] : '未处于七年半期或小土星期';
+  const dashaEvidence = dasha.lord
+    ? `- 大运联动：当前主星为${GRAHA_NAMES[dasha.lord].zh}。${dasha.natalActivation
+      ? (dasha.aspectFromJupiter === 1 ? '过境木星与大运主星本命同宫。' : `过境木星以第${dasha.aspectFromJupiter}宫相位照大运主星本命。`)
+      : '未见过境木星照临大运主星本命。'}${dasha.doubleTransit ? '两颗过境星同宫或对望。' : ''}${dasha.dashaTransitSynergy === 'strong_auspicious' ? '木星月宫与分盘吉点支持较强。' : ''}`
     : '';
+  const gocharaSection = [
+    `参考时刻：${referenceTime}。以下过境以${data.partner ? '甲方' : '本命'}月亮与上升为基准。`,
+    `- 土星：${saturn.signZh}，月亮起第${saturn.houseFromMoon}宫、上升起第${saturn.houseFromLagna}宫。${saturnStage}。单星吉点 ${saturn.bavBindus}、总吉点 ${saturn.savBindus}，${TRANSIT_WEIGHT_LABELS[saturn.weight]}。`,
+    `- 木星：${jupiter.signZh}，月亮起第${jupiter.houseFromMoon}宫、上升起第${jupiter.houseFromLagna}宫，为${TRANSIT_OUTLOOK_LABELS[jupiter.outlook]}。单星吉点 ${jupiter.bavBindus}、总吉点 ${jupiter.savBindus}，${TRANSIT_WEIGHT_LABELS[jupiter.weight]}。${jupiter.vedhaActive ? `第${jupiter.vedhaHouse}宫见${jupiter.vedhaPlanets.map((planet) => GRAHA_NAMES[planet].zh).join('、')}形成过境阻滞。` : ''}`,
+    dashaEvidence,
+  ].filter(Boolean).join('\n');
 
   const schoolSection = formatSchoolGuidance(options?.schools, VEDIC_SCHOOL_LABELS, {
     heading: '解读流派',
     basisLabel: '经典依据',
   });
   const digestLines = buildMethodSituationDigest('vedic', data, question);
+  const { partner, synastry } = data;
+  const synastrySection = partner && synastry ? [
+    `甲方${data.input.birth.name?.trim() ? `（${data.input.birth.name.trim()}）` : ''}：上升${data.lagna.signZh}，月亮${data.grahas.moon.signZh}，${data.grahas.moon.nakshatra.zhCN}第${data.grahas.moon.nakshatra.pada}足。火星煞${describeManglik(manglik)}。`,
+    `乙方${data.input.birth2?.name?.trim() ? `（${data.input.birth2.name.trim()}）` : ''}：上升${partner.lagna.signZh}，月亮${partner.grahas.moon.signZh}，${partner.grahas.moon.nakshatra.zhCN}第${partner.grahas.moon.nakshatra.pada}足，九分盘月亮落${partner.grahas.moon.d9SignZh}。火星煞${describeManglik(partner.doshas.manglik)}。`,
+    `八部合婚：${synastry.totalScore}/${synastry.maxScore} 分，${synastry.grade}。采用双人对称口径。甲方取传统男方视角 ${synastry.p1AsGroomTotalScore} 分，乙方取传统男方视角 ${synastry.p2AsGroomTotalScore} 分。`,
+    synastry.kootas.map((item) => `${item.label} ${item.score}/${item.maxScore}`).join('；'),
+    synastry.manglikSummary,
+    ...synastry.cancellationReasons.filter((reason) => reason !== synastry.manglikSummary),
+    ...synastry.warnings.filter((warning) => warning !== synastry.manglikSummary),
+    ...synastry.nadi.referenceReasons,
+  ].join('\n') : '';
 
-  const text = [
-    `【印度占星（Jyotish）命盘】\n${birthMeta.length ? `${birthMeta.join('；')}；` : ''}出生 UTC ${data.basis.utcDateTime}；岁差：${data.basis.ayanamsaLabel}；交点：${data.basis.nodeModel === 'true' ? '真交点' : '平交点'}；整宫制（Whole Sign）。`,
-    digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【本命 D1 / 九分盘 D9 / 十分盘 D10 与 27 宿】\n${placementLines}`,
-    `【十二整宫与宫主飞宫】\n${houseLines}`,
-    `【命格枢纽与 Jaimini 灵魂星】\n- ${data.yogakarakas.explanation}\n- 灵魂星（Atmakaraka）：${data.atmakaraka.zhName}（${data.atmakaraka.signZh} ${data.atmakaraka.signDeg.toFixed(2)}°，D1 第${data.atmakaraka.houseD1}宫，D9 落${data.atmakaraka.d9SignZh}）\n${keyDrishti || '- 本命暂未见跨宫对星照耀（仅投射空宫）。'}`,
-    `【古典格局（Yoga）实证】\n${activeYogas || '- 暂未触发重点古典大格，宜回归命主星与月亮强弱评估。'}`,
-    `【Vimshottari 120年大运时间线】\n- 出生月宿：${data.dashas.birthMoonNakshatra.zhCN}（${data.dashas.birthMoonNakshatra.suyaoZh}）Pada ${data.dashas.birthMoonNakshatra.pada}，首运主星${data.dashas.birthMoonNakshatra.lordZh}（余运 ${data.dashas.birthMoonNakshatra.balanceYears} 年）\n${activeDashaLine ? `${activeDashaLine}\n` : ''}${vimLines}`,
-    schoolSection,
-    options?.topic ? `【关注主题】\n${topicLabels[options.topic] ?? options.topic}` : '',
-    formatVedicClassics(options?.includeClassics),
-    `【任务】\n严格依据恒星黄道 D1/D9/D10、27 宿与大运实证数据回答问题；区分算盘事实与占星推演，不混淆西洋回归星座，不对医疗/法律/投资做宿命式断言。`,
-    `【限制】\n${data.limitations.join('\n')}`,
-    `【问题】\n${question}`,
-  ]
-    .filter(Boolean)
-    .join('\n\n');
-
-  return { text };
+  return {
+    text: [
+      `${synastry ? '【印度占星双盘】' : '【印度占星（Jyotish）命盘】'}\n${birthMeta.length ? `${birthMeta.join('；')}；` : ''}出生时刻 ${data.basis.utcDateTime}；岁差：${data.basis.ayanamsaLabel}；交点：${data.basis.nodeModel === 'true' ? '真交点' : '平交点'}；整宫制。`,
+      `【局势要点】\n${[
+        synastry ? `八部合婚 ${synastry.totalScore}/${synastry.maxScore} 分，${synastry.grade}。${synastry.manglikSummary}` : '',
+        ...digestLines,
+      ].filter(Boolean).join('\n')}`,
+      synastrySection ? `【双人八部合婚】\n${synastrySection}` : '',
+      `【本命、九分盘、十分盘与月宿】\n${placementLines}`,
+      `【十二整宫与宫主飞宫】\n${houseLines}`,
+      `【命格枢纽与灵魂星】\n- ${data.yogakarakas.explanation.replace('（Yogakaraka）', '').replaceAll(/【([^】]+)】/g, '「$1」')}\n- 灵魂星：${data.atmakaraka.zhName}（${data.atmakaraka.signZh} ${data.atmakaraka.signDeg.toFixed(2)}°，本命第${data.atmakaraka.houseD1}宫，九分盘落${data.atmakaraka.d9SignZh}）\n${keyDrishti || '- 本命暂未见跨宫对星照耀。'}`,
+      `【古典格局实证】\n${activeYogas || '- 暂未触发重点古典大格，宜回归命主星与月亮强弱评估。'}`,
+      `【Vimshottari 120年大运时间线】\n- 出生月宿：${data.dashas.birthMoonNakshatra.zhCN}第${data.dashas.birthMoonNakshatra.pada}足，首运主星${data.dashas.birthMoonNakshatra.lordZh}（余运 ${data.dashas.birthMoonNakshatra.balanceYears} 年）\n${activeDashaLine}\n${vimLines}`,
+      `【八分盘吉点】\n十二宫总计 ${data.ashtakavarga.grandTotal} 点。\n${savLines}`,
+      `【火星煞与蛇局】\n火星煞：${describeManglik(manglik)}。\n蛇局：${KALA_SARPA_STATUS_LABELS[kalaSarpa.status]}${kalaSarpa.typeNameZh ? `，${kalaSarpa.typeNameZh}` : ''}，罗睺第${kalaSarpa.rahuHouse}宫、计都第${kalaSarpa.ketuHouse}宫。`,
+      `【土星与木星过境】\n${gocharaSection}`,
+      schoolSection,
+      options?.topic ? `【关注主题】\n${topicLabels[options.topic]}` : '',
+      formatVedicClassics(options?.includeClassics),
+      `【任务】\n${synastry ? '依据双方月亮、分项得分及未豁免条件分析关系，将甲方过境与双盘合参分开说明。' : '依据恒星黄道分盘、月宿、大运及过境事实回答问题。'}区分盘面事实与传统占星推演。`,
+      `【限制】\n${data.limitations.join('\n').replace('（Whole Sign）', '').replace('BPHS', '《波罗奢罗根本占星》')}`,
+      `【问题】\n${question}`,
+    ].filter(Boolean).join('\n\n'),
+  };
 }
 
 export async function vedic(input: Input, currentTime?: string) {
-  const data = await calculateVedicData(input);
+  const data = await calculateVedicData(input, currentTime ?? input.currentTime);
   const activeCount = data.yogas.verifiedList.filter((y) => y.present).length;
+  const synastry = data.synastry;
   return {
     data,
     summary: {
-      title: '印度占星（Jyotish）',
-      lines: [
+      title: synastry ? '印度占星双盘' : '印度占星（Jyotish）',
+      lines: synastry ? [
+        `八部合婚 ${synastry.totalScore}/${synastry.maxScore} 分 · ${synastry.grade}`,
+        synastry.manglikSummary,
+      ] : [
         `上升 ${data.lagna.signZh} · 月宿 ${data.dashas.birthMoonNakshatra.suyaoZh}(${data.dashas.birthMoonNakshatra.sanskrit})`,
         `命格已命中 ${activeCount} 项古典格局 · ${data.basis.ayanamsaLabel.split('（')[0]}`,
       ],
     },
-    prompt: renderVedicData(data, input.question, input.prompt, currentTime),
+    prompt: renderVedicData(data, input.question, input.prompt),
   };
+}
+
+function matchesLegacyVedicData(saved: unknown, expected: Data, referenceTime?: string): boolean {
+  const { ashtakavarga, doshas, gochara, ...legacy } = expected;
+  const { firstMahaStartJd, ...dashas } = legacy.dashas;
+  if (!referenceTime) {
+    dashas.active = null;
+    dashas.vimshottariTimeline = dashas.vimshottariTimeline.map((period) => ({ ...period, isActive: false }));
+    legacy.limitations = [LEGACY_NO_REFERENCE_NOTE, ...legacy.limitations];
+  } else if (!dashas.active) {
+    const { julianDay, zodiacId } = legacy.basis;
+    const natalMoon = embeddedEphemeris.longitude('moon', julianDay, { zodiac: zodiacId });
+    dashas.active = computeActiveDashas(embeddedEphemeris, julianDay, natalMoon, referenceTime, zodiacId);
+  }
+  return sameJsonValue(saved, { ...legacy, dashas }, 1e-9);
 }
 
 export async function promptForSavedVedic(
@@ -873,9 +979,19 @@ export async function promptForSavedVedic(
   question: string,
   options?: Input['prompt'],
   currentTime?: string,
+  savedCurrentTime?: string,
 ) {
-  const expected = await calculateVedicData(source);
-  if (!sameJsonValue(data, expected, 1e-9)) throw new Error('印占盘面与保存的出生资料不一致。');
+  const validationTime = typeof savedCurrentTime === 'string' && Number.isFinite(Date.parse(savedCurrentTime))
+    ? savedCurrentTime
+    : currentTime;
+  const expected = await calculateVedicData(source, validationTime);
+  if (!sameJsonValue(data, expected, 1e-9)
+    && (source.birth2 || !matchesLegacyVedicData(data, expected, source.referenceTime))) {
+    throw new Error('印占盘面与保存的出生资料不一致。');
+  }
+  // 先按保存时刻验证盘面，再沿用未指定参考时刻的旧请求按当前时间追问的行为。
+  const promptData = !source.referenceTime && currentTime && Date.parse(currentTime) !== Date.parse(expected.gochara.referenceTime)
+    ? await calculateVedicData(source, currentTime) : expected;
   const fallback = source.prompt ? { ...source.prompt, includeClassics: false } : undefined;
-  return renderVedicData(expected, question, options ?? fallback, currentTime);
+  return renderVedicData(promptData, question, options ?? fallback);
 }

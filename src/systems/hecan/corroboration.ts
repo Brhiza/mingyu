@@ -8,6 +8,7 @@ import {
   evaluateBaziZiweiCorroboration,
   type BaziZiweiCorroborationResult,
 } from '../bazi-ziwei-corroboration';
+import { extractHumanDesignDepth, extractQizhengDepth, extractSuyaoDepth, extractVedicDepth, joinHecanAnchors } from './evidence';
 import type {
   BaziZiweiCrossBalanceSummary,
   HecanComputedEntry,
@@ -118,6 +119,15 @@ function evaluateVedicSuyaoPair(
       : asStr(p1?.mismatchReason) || '因《宿曜经》卷下月望略算与天文实测月行速差存在跨宿偏移；社会交互与三九关系参考农历宿，印占大运起算严格取恒星实测月宿',
     kind: dualMatch ? 'corroboration' : 'divergence',
   });
+  const suyao = extractSuyaoDepth(suyaoData);
+  if (suyao.natal && sSidName) {
+    items.push({
+      topic: '恒星本命月宿与演禽值日对照',
+      signals: [`Lahiri 恒星真宿：${sSidName}`, suyao.natal],
+      condition: '恒星真宿按出生瞬时月亮黄经定位，演禽本命值日宿按出生日期查黄历。两项分别陈述。',
+      kind: 'complement',
+    });
+  }
 
   return {
     id: 'vedic-suyao',
@@ -236,6 +246,28 @@ function evaluateAstroTrinity(
     }
   }
 
+  if (present.includes('qizheng') && present.includes('vedic')) {
+    const qizheng = extractQizhengDepth(qizhengData);
+    const vedic = extractVedicDepth(vedicData);
+    if (qizheng.patterns && vedic.sav) {
+      items.push({
+        topic: '同一本命星历的古典结构对照',
+        signals: [qizheng.patterns, vedic.sav],
+        condition: '七政按古典成格条件取象，印占按本命落点计算宫位吉点。各自核对成立条件。',
+        kind: 'complement',
+      });
+    }
+    const reference = Date.parse(qizheng.referenceTime);
+    if (qizheng.limit && vedic.transit && Number.isFinite(reference) && reference === Date.parse(vedic.referenceTime)) {
+      items.push({
+        topic: '同一参考瞬时的洞微与 Gochara',
+        signals: [qizheng.limit, vedic.transit],
+        condition: '参考瞬时一致。洞微按命度与年分行限，Gochara 按恒星黄道过境，各自保留原有时间尺度。',
+        kind: 'complement',
+      });
+    }
+  }
+
   return {
     id: 'astro-trinity',
     title: '天文星历体系（立命坐标与同域主星对照）',
@@ -297,6 +329,16 @@ function evaluateHumanDesignAstrolabe(
       kind: 'complement',
     },
   ];
+
+  const { returns, transit } = extractHumanDesignDepth(hdData);
+  if (aligned && astroSunLon !== undefined && returns) {
+    items.push({
+      topic: '回归与过境的热带黄道坐标参考',
+      signals: [`星盘本命太阳黄经 ${astroSunLon.toFixed(2)}°`, joinHecanAnchors(returns, transit)],
+      condition: '本命太阳黄经可参照太阳回归的目标位置。土星回归、天王星对分、凯龙星回归与临时通道依人类图所列时点分别读取。',
+      kind: 'complement',
+    });
+  }
 
   return {
     id: 'human-design-astrolabe',

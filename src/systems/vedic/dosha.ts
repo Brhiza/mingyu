@@ -1,0 +1,254 @@
+import type { Zodiac } from 'caelus';
+import { embeddedEphemeris } from '../astrology/ephemeris';
+import { ASHTAKAVARGA_PLANETS, type calculateAshtakavarga } from './ashtakavarga';
+import { GRAHA_DIGNITY_RULES, RASHIS, type GrahaKey, type NodeModel } from './constants';
+
+type NatalGrahas = Record<GrahaKey, { signIndex: number; lon: number; isCombust?: boolean }>;
+
+const MANGALIK_WEIGHTS: Readonly<Partial<Record<number, number>>> = {
+  1: 1.5, 2: 1, 4: 1.5, 7: 2, 8: 2, 12: 1.5,
+};
+const MARS_HOUSE_EXEMPTIONS: Readonly<Partial<Record<number, readonly number[]>>> = {
+  2: [2, 5], 4: [0, 7], 7: [9, 3], 8: [8, 11], 12: [1, 6],
+};
+const KENDRAS = [1, 4, 7, 10];
+const JUPITER_ASPECTS = [1, 5, 7, 9];
+const SATURN_ASPECTS = [1, 3, 7, 10];
+
+export const MANGALIK_SEVERITY_LABELS = {
+  none: '未触发', low: '轻度', medium: '中度', high: '重度', cancelled: '已豁免',
+} as const;
+type ManglikSeverity = keyof typeof MANGALIK_SEVERITY_LABELS;
+type ManglikExemption = Readonly<{ id: string; label: string }>;
+
+const MANGALIK_EXEMPTIONS = {
+  mars_own_or_exalted: '火星入本垣或曜升',
+  mars_friendly_or_special_signs: '火星落友星座或符合宫座特免',
+  jupiter_aspect_or_conjunct: '木星与火星同宫或以特殊相位投射火星',
+  venus_aspect_or_conjunct: '金星与火星同宫、对望或有力驻守命宫与第七宫之一',
+  mars_is_yogakaraka_or_lagna_lord: '火星为全吉主星或命宫主星',
+  strong_benefics_in_kendra_or_moon: '月木成四正关系，或土星落入制衡宫位',
+  saturn_aspect_on_mars: '土星同宫或以特殊相位制衡火星或第七宫',
+} as const;
+
+export interface ManglikResult {
+  hits: { from: 'lagna' | 'moon' | 'venus'; house: number; weight: number }[];
+  hitCount: number;
+  weight: number;
+  rawManglik: boolean;
+  rawSeverity: Exclude<ManglikSeverity, 'cancelled'>;
+  effectiveSeverity: ManglikSeverity;
+  exemptions: ManglikExemption[];
+}
+
+export function evaluateManglikMatch(p1?: ManglikResult, p2?: ManglikResult) {
+  const p1Unresolved = Boolean(p1?.rawManglik && p1.effectiveSeverity !== 'cancelled');
+  const p2Unresolved = Boolean(p2?.rawManglik && p2.effectiveSeverity !== 'cancelled');
+  const mutual_manglik_cancellation = p1Unresolved && p2Unresolved;
+  const hasUnresolvedManglik = p1Unresolved !== p2Unresolved;
+  const manglikSummary = mutual_manglik_cancellation
+    ? '双方均有未豁免的火星煞，依双盘规则互抵。'
+    : hasUnresolvedManglik ? `第${p1Unresolved ? '一' : '二'}方火星煞未获豁免，也未形成双盘互抵。`
+      : '双方均无待抵消的火星煞。';
+  return { mutual_manglik_cancellation, hasUnresolvedManglik, manglikSummary };
+}
+
+export function relativeHouse(sign: number, fromSign: number): number {
+  return (sign - fromSign + 12) % 12 + 1;
+}
+
+function normalizeDeg(lon: number): number {
+  const reduced = lon % 360;
+  return reduced < 0 ? reduced + 360 : reduced;
+}
+
+function signOf(lon: number): number {
+  return Math.floor(normalizeDeg(lon) / 30);
+}
+
+function evaluateManglik(grahas: NatalGrahas, lagnaSign: number, includeHouse2: boolean): ManglikResult {
+  const { mars, moon, venus, jupiter, saturn } = grahas;
+  const marsSign = mars.signIndex;
+  const refs = { lagna: lagnaSign, moon: moon.signIndex, venus: venus.signIndex };
+  const houses = {
+    lagna: relativeHouse(marsSign, refs.lagna),
+    moon: relativeHouse(marsSign, refs.moon),
+    venus: relativeHouse(marsSign, refs.venus),
+  };
+  const hits: ManglikResult['hits'] = [];
+  for (const from of ['lagna', 'moon', 'venus'] as const) {
+    const house = houses[from];
+    const weight = MANGALIK_WEIGHTS[house];
+    if (weight !== undefined && (includeHouse2 || house !== 2)) hits.push({ from, house, weight });
+  }
+
+  const hitCount = hits.length;
+  const rawManglik = hitCount > 0;
+  const rawSeverity = !rawManglik ? 'none'
+    : hitCount >= 2 || [7, 8].includes(houses.lagna) ? 'high'
+      : hits.some((hit) => hit.from !== 'venus' && hit.house !== 2) ? 'medium' : 'low';
+
+  const exemptions: ManglikExemption[] = [];
+  if (rawManglik) {
+    const conditions: Record<keyof typeof MANGALIK_EXEMPTIONS, boolean> = {
+      mars_own_or_exalted: [0, 7, 9].includes(marsSign),
+      mars_friendly_or_special_signs: [4, 8, 11].includes(marsSign)
+        || hits.some((hit) => MARS_HOUSE_EXEMPTIONS[hit.house]?.includes(marsSign)),
+      jupiter_aspect_or_conjunct: JUPITER_ASPECTS.includes(relativeHouse(marsSign, jupiter.signIndex)),
+      venus_aspect_or_conjunct: [1, 7].includes(relativeHouse(marsSign, venus.signIndex))
+        || ([1, 7].includes(relativeHouse(venus.signIndex, lagnaSign)) && !venus.isCombust
+          && (GRAHA_DIGNITY_RULES.venus.ownSigns.includes(venus.signIndex)
+            || venus.signIndex === GRAHA_DIGNITY_RULES.venus.exaltation.sign)),
+      mars_is_yogakaraka_or_lagna_lord: [3, 4, 0, 7].includes(lagnaSign),
+      strong_benefics_in_kendra_or_moon: KENDRAS.includes(relativeHouse(jupiter.signIndex, moon.signIndex))
+        || [1, 4, 7, 8, 12].includes(relativeHouse(saturn.signIndex, lagnaSign)),
+      saturn_aspect_on_mars: SATURN_ASPECTS.includes(relativeHouse(marsSign, saturn.signIndex))
+        || SATURN_ASPECTS.includes(relativeHouse((lagnaSign + 6) % 12, saturn.signIndex)),
+    };
+    for (const id of Object.keys(conditions) as (keyof typeof conditions)[]) {
+      if (conditions[id]) exemptions.push({ id, label: MANGALIK_EXEMPTIONS[id] });
+    }
+  }
+
+  return {
+    hits,
+    hitCount,
+    weight: hits.reduce((sum, hit) => sum + hit.weight, 0),
+    rawManglik,
+    rawSeverity,
+    effectiveSeverity: exemptions.length ? 'cancelled' : rawSeverity,
+    exemptions,
+  };
+}
+
+export const KALA_SARPA_NAMES = [
+  'Ananta', 'Kulika', 'Vasuki', 'Shankhapala', 'Padma', 'Mahapadma',
+  'Takshaka', 'Karkotaka', 'Shankhachuda', 'Ghataka', 'Vishadhara', 'Sheshnag',
+] as const;
+
+const KALA_SARPA_ZH_NAMES = [
+  '无尽蛇', '俱利迦蛇', '婆苏吉蛇', '商迦波罗蛇', '莲花蛇', '大莲花蛇',
+  '德叉迦蛇', '迦尔科吒迦蛇', '商迦丘荼蛇', '伽塔迦蛇', '毗沙陀罗蛇', '舍沙蛇',
+] as const;
+
+export const KALA_SARPA_STATUS_LABELS = {
+  none: '未成局', partial: '部分成局', full_with_conjunction: '成局且有合轴', full_strict: '严格成局',
+} as const;
+
+export function evaluateKalaSarpa(
+  longitudes: Record<(typeof ASHTAKAVARGA_PLANETS)[number] | 'rahu', number>,
+  lagnaSign: number,
+  conjunctionOrbDeg = 1,
+) {
+  const rahuLon = normalizeDeg(longitudes.rahu);
+  const rahuHouse = relativeHouse(signOf(rahuLon), lagnaSign);
+  const ketuHouse = (rahuHouse + 5) % 12 + 1;
+  const deltas = ASHTAKAVARGA_PLANETS.map((planet) => ({
+    planet, delta: normalizeDeg(longitudes[planet] - rahuLon),
+  }));
+  const axisConjunctPlanets = deltas
+    .filter(({ delta }) => Math.min(delta, 360 - delta, Math.abs(delta - 180)) <= conjunctionOrbDeg)
+    .map(({ planet }) => planet);
+  // 精确在轴上的星计入两侧。容许度只标记合轴，保留行星实际所在的弧段。
+  const outsideRahuToKetu = deltas.filter(({ delta }) => delta > 180);
+  const outsideKetuToRahu = deltas.filter(({ delta }) => delta > 0 && delta < 180);
+  const rahuToKetu = outsideRahuToKetu.length <= outsideKetuToRahu.length;
+  const outside = rahuToKetu ? outsideRahuToKetu : outsideKetuToRahu;
+  const status = outside.length === 0 ? (axisConjunctPlanets.length ? 'full_with_conjunction' : 'full_strict')
+    : outside.length === 1 ? 'partial' : 'none';
+
+  return {
+    status,
+    direction: status === 'none' ? null : rahuToKetu ? 'anuloma_rahu_to_ketu' : 'viloma_ketu_to_rahu',
+    typeName: status === 'none' ? null : KALA_SARPA_NAMES[rahuHouse - 1],
+    typeNameZh: status === 'none' ? null : KALA_SARPA_ZH_NAMES[rahuHouse - 1],
+    rahuHouse,
+    ketuHouse,
+    outsidePlanets: status === 'partial' ? outside.map(({ planet }) => planet) : [],
+    axisConjunctPlanets,
+  } as const;
+}
+
+export function evaluateVedicDoshas(grahas: NatalGrahas, lagnaSign: number, includeHouse2 = true, partnerManglik?: ManglikResult) {
+  const manglik = evaluateManglik(grahas, lagnaSign, includeHouse2);
+  return {
+    manglik,
+    kalaSarpa: evaluateKalaSarpa({
+      sun: grahas.sun.lon, moon: grahas.moon.lon, mars: grahas.mars.lon, mercury: grahas.mercury.lon,
+      jupiter: grahas.jupiter.lon, venus: grahas.venus.lon, saturn: grahas.saturn.lon, rahu: grahas.rahu.lon,
+    }, lagnaSign),
+    ...(partnerManglik ? { manglikMatch: evaluateManglikMatch(manglik, partnerManglik) } : {}),
+  };
+}
+
+const SADE_SATI_PHASES = { 12: 'rising', 1: 'peak', 2: 'setting' } as const;
+const DHAIYA_TYPES = { 4: 'kantaka_shani', 8: 'ashtama_shani' } as const;
+const JUPITER_VEDHA = { 2: 12, 5: 4, 7: 3, 9: 10, 11: 8 } as const;
+
+export const SADE_SATI_LABELS = { rising: '初入期', peak: '顶峰期', setting: '收尾期' } as const;
+export const DHAIYA_LABELS = { kantaka_shani: '四宫小土星期', ashtama_shani: '八宫小土星期' } as const;
+export const TRANSIT_OUTLOOK_LABELS = { benefic: '吉位', mixed: '调整位', challenging: '承压位' } as const;
+export const TRANSIT_WEIGHT_LABELS = { supportive: '吉点有力', neutral: '吉点平常', weak: '吉点偏弱' } as const;
+
+export function evaluateGochara(
+  grahas: NatalGrahas,
+  lagnaSign: number,
+  ashtakavarga: ReturnType<typeof calculateAshtakavarga>,
+  options: { referenceTime?: string; currentTime?: string; zodiac?: Zodiac; nodeModel?: NodeModel; dashaLord?: GrahaKey | null } = {},
+) {
+  const referenceTime = new Date(options.referenceTime ?? options.currentTime ?? Date.now()).toISOString();
+  const targetJd = Date.parse(referenceTime) / 86_400_000 + 2_440_587.5;
+  const zodiac = options.zodiac ?? 'sidereal:lahiri';
+  const moonSign = grahas.moon.signIndex;
+  const node = options.nodeModel === 'mean' ? 'mean_node' : 'true_node';
+  const rahuLon = embeddedEphemeris.longitude(node, targetJd, { zodiac });
+  const transitLon = (body: GrahaKey) => body === 'rahu' ? rahuLon
+    : body === 'ketu' ? normalizeDeg(rahuLon + 180) : embeddedEphemeris.longitude(body, targetJd, { zodiac });
+
+  const describeTransit = (planet: 'saturn' | 'jupiter') => {
+    const lon = transitLon(planet);
+    const signIndex = signOf(lon);
+    const bavBindus = ashtakavarga.bavBySign[planet][signIndex];
+    const savBindus = ashtakavarga.savBySign[signIndex];
+    const weight = bavBindus <= 2 ? 'weak' : bavBindus >= 4 && savBindus >= 28 ? 'supportive' : 'neutral';
+    return {
+      lon, signIndex, signZh: RASHIS[signIndex].zhCN,
+      houseFromMoon: relativeHouse(signIndex, moonSign),
+      houseFromLagna: relativeHouse(signIndex, lagnaSign),
+      bavBindus, savBindus, weight,
+    } as const;
+  };
+  const saturn = describeTransit('saturn');
+  const jupiter = describeTransit('jupiter');
+  const sadeSatiPhase = SADE_SATI_PHASES[saturn.houseFromMoon as keyof typeof SADE_SATI_PHASES] ?? null;
+  const dhaiyaType = DHAIYA_TYPES[saturn.houseFromMoon as keyof typeof DHAIYA_TYPES] ?? null;
+  const vedhaHouse = JUPITER_VEDHA[jupiter.houseFromMoon as keyof typeof JUPITER_VEDHA] ?? null;
+  // 日土与月水的互不阻滞例外只适用于这些行星互相阻滞，木星不在例外之列。
+  const vedhaPlanets = vedhaHouse === null ? [] : ([...ASHTAKAVARGA_PLANETS, 'rahu', 'ketu'] as const)
+    .filter((planet) => planet !== 'jupiter' && relativeHouse(
+      planet === 'saturn' ? saturn.signIndex : signOf(transitLon(planet)), moonSign,
+    ) === vedhaHouse);
+  const jupiterOutlook = vedhaHouse !== null ? 'benefic'
+    : [6, 8, 12].includes(jupiter.houseFromMoon) ? 'challenging' : 'mixed';
+
+  const dashaLord = options.dashaLord ?? null;
+  const aspectFromJupiter = dashaLord === null ? null : relativeHouse(grahas[dashaLord].signIndex, jupiter.signIndex);
+  const natalActivation = aspectFromJupiter !== null && JUPITER_ASPECTS.includes(aspectFromJupiter);
+  const dashaTransitHouse = dashaLord && dashaLord !== 'jupiter'
+    ? relativeHouse(dashaLord === 'saturn' ? saturn.signIndex : signOf(transitLon(dashaLord)), jupiter.signIndex)
+    : null;
+  const doubleTransit = dashaTransitHouse === 1 || dashaTransitHouse === 7;
+  const dashaTransitSynergy = natalActivation && jupiterOutlook === 'benefic' && jupiter.bavBindus >= 4
+    ? 'strong_auspicious' : natalActivation || doubleTransit ? 'activated' : 'none';
+
+  return {
+    referenceTime,
+    saturn: {
+      ...saturn, sadeSatiPhase, dhaiyaType,
+      kantakaFromLagna: [1, 4, 7, 8, 10].includes(saturn.houseFromLagna),
+      beneficFromMoon: [3, 6, 11].includes(saturn.houseFromMoon),
+    },
+    jupiter: { ...jupiter, outlook: jupiterOutlook, vedhaHouse, vedhaActive: vedhaPlanets.length > 0, vedhaPlanets },
+    dasha: { lord: dashaLord, aspectFromJupiter, natalActivation, doubleTransit, dashaTransitSynergy },
+  } as const;
+}

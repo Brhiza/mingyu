@@ -4,7 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { characterVersion } from './scripts/character-version.mjs';
 import { asteroidAssets } from './scripts/asteroid-version.mjs';
 import { qizhengPeriodAssets, qizhengPeriodDirectory } from './scripts/qizheng-period-version.mjs';
@@ -337,13 +337,60 @@ function brandConfigHtmlPlugin(brand: BrandConfig): Plugin {
   };
 }
 
+function localDevAssetPreviewPlugin(localAssetDir?: string): Plugin {
+  const trimmed = localAssetDir?.trim();
+  const rootDir = trimmed ? resolve(trimmed) : '';
+  return {
+    name: 'mingyu-local-dev-assets',
+    apply: 'serve',
+    configureServer(server) {
+      if (!rootDir || !existsSync(rootDir)) return;
+      server.middlewares.use('/_dev-assets', (request, response, next) => {
+        const method = request.method ?? 'GET';
+        if (method !== 'GET' && method !== 'HEAD') {
+          next();
+          return;
+        }
+        let pathname = '/';
+        try {
+          pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname);
+        } catch {
+          response.statusCode = 400;
+          response.end('Bad request');
+          return;
+        }
+        const target = resolve(rootDir, `.${pathname}`);
+        if (
+          !target.startsWith(`${rootDir}${sep}`) ||
+          !/\.(?:webp|json)$/i.test(target) ||
+          !existsSync(target) ||
+          !statSync(target).isFile()
+        ) {
+          response.statusCode = 404;
+          response.end('Not found');
+          return;
+        }
+        response.setHeader(
+          'content-type',
+          target.endsWith('.webp') ? 'image/webp' : 'application/json; charset=utf-8',
+        );
+        response.setHeader('cache-control', 'no-store');
+        response.end(method === 'HEAD' ? undefined : readFileSync(target));
+      });
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
-  const brand = resolveBrandConfig(loadEnv(mode, configRoot, 'VITE_'));
+  const env = loadEnv(mode, configRoot, 'VITE_');
+  const brand = resolveBrandConfig(env);
+  const localAssetDir = env.VITE_LOCAL_ASSET_DIR || process.env.VITE_LOCAL_ASSET_DIR;
   return {
     plugins: [
       react(),
       tailwindcss(),
       brandConfigHtmlPlugin(brand),
+      localDevAssetPreviewPlugin(localAssetDir),
       characterAssets,
       asteroidData,
       qizhengPeriodData,

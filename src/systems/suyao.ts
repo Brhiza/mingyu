@@ -1,6 +1,6 @@
 import { Engine, nakshatraAt } from 'caelus';
 import { embeddedData } from 'caelus/data-embedded';
-import { SolarDay } from 'tyme4ts';
+import { LunarMonth, SolarDay } from 'tyme4ts';
 import type { z } from 'zod';
 import { sameJsonValue } from '../json-value';
 import { formatSchoolGuidance } from '../prompt-selection';
@@ -9,6 +9,13 @@ import { validateCivilDate } from './huangji/civil-time';
 import { resolveBirthClock } from './birth-time';
 import { formatClassicExcerpts, type ClassicExcerpt } from './classics';
 import { buildMethodSituationDigest } from './situation-digest';
+import { TWENTY_EIGHT_STARS } from './ganzhi-foundation';
+import {
+  calculateDutyMansion28,
+  calculateMansion28Pair,
+  calculateNatalMansions28,
+  type TraditionalMansion,
+} from './suyao/mansions28';
 
 const SUYAO_CLASSICS: readonly ClassicExcerpt[] = [
   {
@@ -89,27 +96,51 @@ export const SUYAO_27_MANSIONS: readonly SuyaoMansionInfo[] = [
   { index27: 26, name: '轸', fullName: '轸宿', quadrant: '南方朱雀', category7: '急速', imageMetaphor: '人手', nakshatraIndex: 12, nakshatraSanskrit: 'Hasta' },
 ] as const;
 
-export const CHINESE_28_MANSIONS: readonly string[] = [
-  '角', '亢', '氐', '房', '心', '尾', '箕',
-  '斗', '牛', '女', '虚', '危', '室', '壁',
-  '奎', '娄', '胃', '昴', '毕', '觜', '参',
-  '井', '鬼', '柳', '星', '张', '翼', '轸',
+export const CHINESE_28_MANSIONS: readonly string[] = TWENTY_EIGHT_STARS;
+
+export const LUNAR_MONTH_MANSION_IDX = [11, 13, 15, 17, 19, 21, 24, 0, 2, 4, 7, 9] as const;
+export const LUNAR_MONTH_DAY1_INDEX27: Record<number, number> = Object.fromEntries(
+  LUNAR_MONTH_MANSION_IDX.map((index, monthIndex) => [monthIndex + 1, index]),
+);
+
+const RYOHAN_INTERVALS = [
+  [[6, 1, 16], [0, 17, 30]], [[1, 1, 14], [2, 15, 30]],
+  [[3, 1, 12], [4, 13, 30]], [[5, 1, 10], [6, 11, 30]],
+  [[0, 1, 8], [1, 9, 30]], [[2, 1, 6], [3, 7, 30]],
+  [[5, 1, 3], [6, 4, 30]], [[2, 1, 27]],
+  [[4, 1, 25], [5, 26, 30]], [[6, 1, 23], [0, 24, 30]],
+  [[2, 1, 20], [3, 21, 30]], [[4, 1, 18], [5, 19, 30]],
 ] as const;
 
-export const LUNAR_MONTH_DAY1_INDEX27: Record<number, number> = {
-  1: 11, // 正月初一 室
-  2: 13, // 二月初一 奎
-  3: 15, // 三月初一 胃
-  4: 17, // 四月初一 毕
-  5: 19, // 五月初一 参
-  6: 21, // 六月初一 鬼
-  7: 24, // 七月初一 张
-  8: 0,  // 八月初一 角
-  9: 2,  // 九月初一 氐
-  10: 4, // 十月初一 心
-  11: 7, // 十一月初一 斗
-  12: 9, // 十二月初一 虚
+export const RYOHAN_LUNAR_MONTH_RULES = RYOHAN_INTERVALS.map((intervals, index) => ({
+  lunarMonth: index + 1,
+  firstDayMansionIdx: LUNAR_MONTH_MANSION_IDX[index],
+  rules: intervals.map(([firstDayWeekday, startLunarDay, endLunarDay]) => ({
+    firstDayWeekday, startLunarDay, endLunarDay,
+  })),
+}));
+
+export const ROKUGAI_MAP = {
+  0: '命宿', 3: '意宿', 9: '事宿', 12: '克宿', 15: '聚宿', 19: '同宿',
+} as const satisfies Record<number, string>;
+
+const ROKUGAI_IMAGES: Record<(typeof ROKUGAI_MAP)[keyof typeof ROKUGAI_MAP], string> = {
+  命宿: '慎重大决定，留意财物与身体',
+  意宿: '慎因情绪波动而仓促判断',
+  事宿: '留意工作差错与名誉纠纷',
+  克宿: '留意耗损及信用压力',
+  聚宿: '留意亲友与伙伴失和',
+  同宿: '留意同伴争执与财务耗损',
 };
+
+function ryohanInterval(lunarMonth: number, firstDayWeekday: number) {
+  return RYOHAN_LUNAR_MONTH_RULES[lunarMonth - 1]?.rules.find((rule) => rule.firstDayWeekday === firstDayWeekday);
+}
+
+export function isRyohanDay(lunarMonth: number, lunarDay: number, firstDayWeekday: number): boolean {
+  const rule = ryohanInterval(lunarMonth, firstDayWeekday);
+  return Boolean(rule && lunarDay >= rule.startLunarDay && lunarDay <= rule.endLunarDay);
+}
 
 const SEVEN_YAO_BY_WEEKDAY = [
   { zhWeekday: '星期日', yaoName: '日曜', planetZh: '太阳' },
@@ -268,6 +299,76 @@ type Input = z.infer<typeof suyaoInput>;
 type PersonInput = Input['person1'];
 type Source = Pick<Input, 'person1' | 'person2' | 'targetDate' | 'options' | 'prompt'>;
 
+const AUSPICIOUS_ROLES = new Set<SanjiuRole>(['胎', '荣', '安', '成', '友', '亲']);
+const INAUSPICIOUS_ROLES = new Set<SanjiuRole>(['衰', '危', '坏']);
+export const SANJIU_POLARITY_LABELS = {
+  auspicious: '传统吉象', neutral: '平', inauspicious: '传统凶象', extreme_inauspicious: '六害大凶',
+} as const;
+
+export function evaluateSanKuWithRyohan(stepDistance: number, isRyohan: boolean) {
+  const d = ((stepDistance % 27) + 27) % 27;
+  const relation = d === 9 ? '业' : d === 18 ? '胎' : SANJIU_STEP_ROLES[d % 9];
+  const distanceTier = d < 9 ? '近距离' : d < 18 ? '中距离' : '远距离';
+  const rokugai = isRyohan ? ROKUGAI_MAP[d as keyof typeof ROKUGAI_MAP] ?? null : null;
+  const normalPolarity: keyof typeof SANJIU_POLARITY_LABELS = AUSPICIOUS_ROLES.has(relation) ? 'auspicious' : INAUSPICIOUS_ROLES.has(relation) ? 'inauspicious' : 'neutral';
+  const polarity: keyof typeof SANJIU_POLARITY_LABELS = rokugai ? 'extreme_inauspicious' : !isRyohan ? normalPolarity :
+    normalPolarity === 'auspicious' ? 'inauspicious' : normalPolarity === 'inauspicious' ? 'auspicious' : 'neutral';
+  return {
+    stepDistance: d, distanceTier, relation, rokugai, normalPolarity, polarity, isReversed: isRyohan,
+    note: rokugai ? ROKUGAI_IMAGES[rokugai] : null,
+  };
+}
+
+export function getSuyaoYearMansion(lunarYear: number): SuyaoMansionInfo {
+  const index = ((lunarYear - 2009) % 28 + 28) % 28;
+  return SUYAO_27_MANSIONS[index < 2 ? 7 : (6 + index) % 27];
+}
+
+export function calculateSuyaoYearFlow(lunarYear: number, natalIndex: number) {
+  const mansion = getSuyaoYearMansion(lunarYear);
+  // 光晴堂旋转宿曜盘，以流年宿为命，顺数至本命宿。
+  return { lunarYear, mansion, relation: evaluateSanKuWithRyohan(natalIndex - mansion.index27, false) };
+}
+
+export function calculateSuyaoMonthFlow(lunarYear: number, signedLunarMonth: number, natalIndex: number) {
+  const month = LunarMonth.fromYm(lunarYear, signedLunarMonth);
+  const lunarMonth = Math.abs(signedLunarMonth);
+  const isLeapMonth = signedLunarMonth < 0;
+  const mansion = SUYAO_27_MANSIONS[LUNAR_MONTH_MANSION_IDX[lunarMonth - 1]];
+  // 闰月沿用前一个常月的朔日规则，结束日按闰月实际天数截断。
+  const ruleMonth = isLeapMonth ? month.next(-1) : month;
+  const ruleWeekday = ruleMonth.getFirstDay().getWeek().getIndex();
+  const firstDayWeekday = month.getFirstDay().getWeek().getIndex();
+  const rule = ryohanInterval(lunarMonth, ruleWeekday);
+  const ryohan = rule ? {
+    startLunarDay: rule.startLunarDay,
+    endLunarDay: Math.min(rule.endLunarDay, month.getDayCount()),
+  } : null;
+  return {
+    lunarYear, lunarMonth, isLeapMonth, mansion, firstDayWeekday, ruleWeekday, ryohan,
+    relation: evaluateSanKuWithRyohan(mansion.index27 - natalIndex, false),
+  };
+}
+
+function calculateSuyaoTiming(target: NonNullable<Input['targetDate']>, natalIndex: number, leapMonthPolicy: SuyaoLeapMonthPolicy) {
+  validateCivilDate(target);
+  const lunar = SolarDay.fromYmd(target.year, target.month, target.day).getLunarDay();
+  const lunarYear = lunar.getYear();
+  const lunarDay = lunar.getDay();
+  const month = calculateSuyaoMonthFlow(lunarYear, lunar.getLunarMonth().getMonthWithLeap(), natalIndex);
+  const { lunarMansion } = getLunarDayMansion(target, leapMonthPolicy);
+  const isRyohan = Boolean(month.ryohan && lunarDay >= month.ryohan.startLunarDay && lunarDay <= month.ryohan.endLunarDay);
+  return {
+    referenceDate: { year: target.year, month: target.month, day: target.day },
+    year: calculateSuyaoYearFlow(lunarYear, natalIndex),
+    month,
+    day: {
+      lunarDay, mansion: lunarMansion, isRyohan,
+      relation: evaluateSanKuWithRyohan(lunarMansion.index27 - natalIndex, isRyohan),
+    },
+  };
+}
+
 function getLunarDayMansion(date: { year: number; month: number; day: number }, leapMonthPolicy: SuyaoLeapMonthPolicy) {
   const lunarDayObj = SolarDay.fromYmd(date.year, date.month, date.day).getLunarDay();
   const rawMonth = lunarDayObj.getMonth();
@@ -418,7 +519,7 @@ function calculateTargetDayInfo(
   };
 }
 
-export async function calculateSuyaoData(source: Source) {
+export async function calculateSuyaoData(source: Source, defaultDate = new Date()) {
   const input = {
     person1: source.person1,
     ...(source.person2 ? { person2: source.person2 } : {}),
@@ -466,6 +567,19 @@ export async function calculateSuyaoData(source: Source) {
       )
     : null;
 
+  const referenceDate = input.targetDate ?? {
+    year: defaultDate.getUTCFullYear(), month: defaultDate.getUTCMonth() + 1, day: defaultDate.getUTCDate(),
+  };
+  const timing = calculateSuyaoTiming(referenceDate, person1.lunarMansion.index27, leapMonthPolicy);
+  const natal28 = calculateNatalMansions28(input.person1, Date.parse(person1.utcDateTime));
+  const partner28 = input.person2 && person2 ? calculateNatalMansions28(input.person2, Date.parse(person2.utcDateTime)) : null;
+  const mansions28 = {
+    person1: natal28,
+    person2: partner28,
+    targetDuty: calculateDutyMansion28(referenceDate),
+    pair: partner28 ? calculateMansion28Pair(natal28.duty, partner28.duty) : null,
+  };
+
   const limitations = [
     '农历查表法采用《宿曜经》卷下月望宿略算展开表（正月一日室宿起），未含卷上《大唐月建图》二十八宿含牛版本。',
     ...(person1.clockProvided ? [] : ['未提供具体出生时分，天文恒星月亮真宿按当地正午 12:00 推算；若当日月亮恰好跨宿边界，真实时辰可能落入前后相邻星宿。']),
@@ -479,6 +593,8 @@ export async function calculateSuyaoData(source: Source) {
     person2,
     synastry,
     targetDay,
+    timing,
+    mansions28,
     limitations,
   };
 }
@@ -516,6 +632,38 @@ function renderSuyaoData(data: Data, question: string, options?: Input['prompt']
       ].join('\n')
     : '';
 
+  const { year, month, day, referenceDate } = data.timing;
+  const describeRelation = (relation: typeof day.relation) =>
+    `${relation.relation} · ${relation.distanceTier} · ${SANJIU_POLARITY_LABELS[relation.polarity]}`;
+  const timingBlock = [
+    '【《宿曜经》二十七宿（含凌犯/流年流月）】',
+    `- 农历 ${year.lunarYear} 年值${year.mansion.fullName}，流年三九为${describeRelation(year.relation)}。`,
+    `- ${month.isLeapMonth ? '闰' : ''}${month.lunarMonth}月值${month.mansion.fullName}，流月三九为${describeRelation(month.relation)}。`,
+    `- ${referenceDate.year}年${referenceDate.month}月${referenceDate.day}日历表日宿为${day.mansion.fullName}，${describeRelation(day.relation)}。`,
+    month.ryohan
+      ? `- 本月凌犯为农历 ${month.ryohan.startLunarDay} 至 ${month.ryohan.endLunarDay} 日。参考日${day.isRyohan ? '处于凌犯' : '在凌犯期之外'}。`
+      : '- 本月朔日查表无凌犯期间。',
+    day.relation.isReversed ? `- 凌犯判定：常规${SANJIU_POLARITY_LABELS[day.relation.normalPolarity]}，当日${SANJIU_POLARITY_LABELS[day.relation.polarity]}${day.relation.rokugai ? `，六害${day.relation.rokugai}，${day.relation.note}` : ''}。` : '',
+  ].filter(Boolean).join('\n');
+  const { mansions28 } = data;
+  const fmtMansion = (mansion: TraditionalMansion) =>
+    `${mansion.fullName}｜${mansion.quadrant}｜${mansion.yaoName}（${mansion.planet}）｜禽${mansion.animal}属${mansion.animalElement}｜${mansion.luck} · ${mansion.dateSelectionImage}`;
+  const fmtNatal = (person: Data['person1'], natal: Data['mansions28']['person1']) => {
+    const { sun, moon } = natal.astronomical;
+    return [
+      `- ${person.name}出生值日：${fmtMansion(natal.duty)}`,
+      `- ${person.name}天文宿位${person.clockProvided ? '' : '（当地正午估算）'}：太阳${sun.mansion.fullName}入宿 ${sun.degreeInMansion.toFixed(2)}°，月亮${moon.mansion.fullName}入宿 ${moon.degreeInMansion.toFixed(2)}°。`,
+    ];
+  };
+  const traditionalBlock = [
+    '【中国传统二十八星宿（演禽全宿）】',
+    '按黄历列出生与目标日值日宿。天文宿位按地心黄经和当日距星区间定位。',
+    ...fmtNatal(data.person1, mansions28.person1),
+    ...(data.person2 && mansions28.person2 ? fmtNatal(data.person2, mansions28.person2) : []),
+    `- ${referenceDate.year}年${referenceDate.month}月${referenceDate.day}日值日：${fmtMansion(mansions28.targetDuty)}`,
+    mansions28.pair ? `- 出生值日双人演禽：${mansions28.pair.summary}。禽五行依《四翼附编》，七曜取日火、月水参与生扶判定。` : '',
+  ].filter(Boolean).join('\n');
+
   const schoolSection = formatSchoolGuidance(options?.schools, SUYAO_SCHOOL_LABELS, {
     heading: '解读流派',
     basisLabel: '传统依据',
@@ -528,6 +676,8 @@ function renderSuyaoData(data: Data, question: string, options?: Input['prompt']
     `【本命宿曜基础盘】\n${formatSingle(data.person1)}${data.person2 ? `\n${formatSingle(data.person2)}` : ''}`,
     synastryBlock,
     targetDayBlock,
+    timingBlock,
+    traditionalBlock,
     schoolSection,
     formatSuyaoClassics(options?.includeClassics),
     `【任务】\n${
@@ -544,8 +694,9 @@ function renderSuyaoData(data: Data, question: string, options?: Input['prompt']
   return { text };
 }
 
-export async function suyao(input: Input) {
-  const data = await calculateSuyaoData(input);
+export async function suyao(input: Input, now?: string) {
+  const ref = now ?? input.currentTime;
+  const data = await calculateSuyaoData(input, ref ? new Date(ref) : undefined);
   const lines = data.synastry
     ? [
         `农历：${data.person1.lunarMansion.fullName} × ${data.person2!.lunarMansion.fullName} → ${data.synastry.lunarRelation.distance ?? ''}${data.synastry.lunarRelation.relationType}`,
@@ -570,9 +721,15 @@ export async function promptForSavedSuyao(
   source: Source,
   question: string,
   options?: Input['prompt'],
+  savedCurrentTime?: string,
 ) {
-  const expected = await calculateSuyaoData(source);
-  if (!sameJsonValue(data, expected, 1e-9)) throw new Error('宿曜盘面与保存的出生资料不一致。');
+  const saved = data as Partial<Data> | null;
+  const parsedTime = savedCurrentTime ? Date.parse(savedCurrentTime) : Number.NaN;
+  const defaultDate = Number.isFinite(parsedTime) ? new Date(parsedTime) : undefined;
+  const expected = await calculateSuyaoData(source, defaultDate);
+  const legacy = !saved?.timing && !saved?.mansions28;
+  const comparable = legacy ? { ...expected, timing: undefined, mansions28: undefined } : expected;
+  if (!sameJsonValue(data, comparable, 1e-9)) throw new Error('宿曜盘面与保存的出生资料不一致。');
   const fallback = source.prompt ? { ...source.prompt, includeClassics: false } : undefined;
   return renderSuyaoData(expected, question, options ?? fallback);
 }

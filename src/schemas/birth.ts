@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { parseWholeSecondIso } from '../whole-second-iso';
 import { base, baziBirth, baziBirthRange, isoTime, requiredQuestion, uniqueArray, wholeSecondIso } from './shared';
 import { baziTopicIds, baziSchoolIds } from '../systems/bazi/prompt-options';
+import { SYNASTRY_RELATIONSHIP_VALUES } from '../systems/focus-presets';
 
 const qizhengPrompt = z.object({
   topicId: z.enum(['general', 'relationship', 'career', 'wealth', 'health', 'family', 'academic', 'timing']).optional(),
@@ -133,7 +134,7 @@ const syncYearsSchema = z.object({
 
 export const ziweiSynastryIndependentInput = z.object({
   ...base, question: requiredQuestion, person1: ziweiIndependentPerson, person2: ziweiIndependentPerson,
-  relationship: z.enum(['marriage', 'career', 'friendship', 'children', 'parents', 'siblings']).optional(),
+  relationship: z.enum(SYNASTRY_RELATIONSHIP_VALUES).optional(),
   referenceTime: isoTime.optional().describe('运限合参参考瞬时；按双方出生地时区转换为当地日期与时辰。'),
   syncYears: syncYearsSchema.optional().describe('可选双人多年流年与大限同步对比（最多 10 年）；须选定双方出生盘。'),
   compareCandidates: z.boolean().optional().describe('比较全部出生候选组合；一方未指定候选时默认启用。'),
@@ -165,7 +166,7 @@ const astroBirth = z.object({
   latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180),
   timezone: z.number().min(-12).max(14).optional(), timeZoneId: z.string().min(1).optional(),
   locationName: z.string().max(200).optional(), useTrueSolarTime: z.boolean().optional(),
-  coordinateAccuracy: z.enum(['user-provided', 'administrative-center', 'province-approximation', 'mixed']).optional(),
+  coordinateAccuracy: z.enum(['user-provided', 'administrative-center', 'province-approximation', 'mixed', 'unspecified']).optional(),
 }).strict().refine((value) => value.timezone !== undefined || value.timeZoneId !== undefined, '需要提供时区偏移或 IANA 时区名');
 const astroSchools = z.array(z.enum(['modern', 'traditional', 'hellenistic', 'timing'])).max(4).optional();
 const astroTopics = z.enum(['life', 'career', 'job-change', 'startup-partnership', 'investment-partnership', 'wealth', 'relationship', 'relationship-push', 'relationship-decision', 'reconciliation-decision', 'marriage', 'children', 'family', 'home-move', 'settle-relocate', 'social', 'emotion', 'growth', 'talent', 'health', 'study', 'study-advance', 'exam-landing', 'recent', 'chat']);
@@ -243,7 +244,8 @@ export const vedicInput = z.object({
   ...base,
   question: requiredQuestion,
   birth: astroBirth.refine((value) => value.year >= 1900 && value.year <= 2100, '印度占星支持 1900 至 2100 年。'),
-  referenceTime: isoTime.optional().describe('可选大运推演参考瞬时（UTC ISO 字符串）；提供时计算当前 Vimshottari / Yogini / Ashtottari 活跃大运。'),
+  birth2: astroBirth.refine((value) => value.year >= 1900 && value.year <= 2100, '印度占星支持 1900 至 2100 年。').optional(),
+  referenceTime: isoTime.optional().describe('运限与过境参考瞬时，省略时使用当前时刻。'),
   options: z.object({
     ayanamsa: vedicAyanamsa.describe('恒星黄道岁差口径：默认 lahiri。'),
     nodeModel: z.enum(['true', 'mean']).optional().describe('罗睺/计都交点模型：默认 true（真交点）。'),
@@ -253,7 +255,7 @@ export const vedicInput = z.object({
     schools: vedicSchools,
     includeClassics: z.boolean().optional(),
   }).strict().optional(),
-}).strict().describe('印度占星（Jyotish）：恒星黄道 D1/D9/D10、27 星宿与四足、120 年 Vimshottari 大运、古典格局与 Graha Drishti 相位。');
+}).strict().describe('印度占星：恒星黄道本命与分盘、月宿、大运、古典格局、八分盘、过境与煞格；提供 birth2 时附双人八部合婚及火星煞互抵。');
 
 const suyaoPerson = z.object({
   name: z.string().trim().min(1).max(100).optional(),
@@ -297,6 +299,7 @@ export const humanDesignInput = z.object({
   question: requiredQuestion,
   birth: astroBirth.refine((value) => value.year >= 1900 && value.year <= 2100, '人类图支持 1900 至 2100 年。'),
   birth2: astroBirth.refine((value) => value.year >= 1900 && value.year <= 2100, '人类图支持 1900 至 2100 年。').optional().describe('可选第二人出生资料；提供时计算双人合图（通道电磁/伴侣/主导/妥协分类与 9 大中心定义叠加）。'),
+  referenceTime: isoTime.optional().describe('可选每日过境与流年太阳回归参考瞬时（UTC ISO 字符串）。'),
   options: z.object({
     nodeModel: z.enum(['true', 'mean']).optional().describe('南北交点口径：默认 true（真交点）。'),
   }).strict().optional(),
@@ -319,6 +322,12 @@ export const mayaInput = z.object({
   question: requiredQuestion,
   person1: mayaPerson,
   person2: mayaPerson.optional().describe('可选第二人公历出生年月日，用于计算玛雅合盘 Kin 与关系特征。'),
+  targetDate: z.object({
+    year: z.number().int().min(1900).max(2100),
+    month: z.number().int().min(1).max(12),
+    day: z.number().int().min(1).max(31),
+  }).strict().refine(({ year, month, day }) => z.iso.date().safeParse(`${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`).success, '目标公历日期不存在。')
+    .optional().describe('可选目标公历日期，用于计算个人流年、每日过境合盘与流年主印记。'),
   prompt: z.object({
     schools: mayaSchools,
   }).strict().optional(),
@@ -367,7 +376,7 @@ const baziIndependentPerson = baziBirth.safeExtend({
 
 export const baziSynastryIndependentInput = z.object({
   ...base, question: requiredQuestion, person1: baziIndependentPerson, person2: baziIndependentPerson,
-  relationship: z.enum(['marriage', 'career', 'friendship', 'children', 'parents', 'siblings']).optional(),
+  relationship: z.enum(SYNASTRY_RELATIONSHIP_VALUES).optional(),
   referenceTime: wholeSecondIso('运限参考时刻须为整秒。').optional().describe('可选岁运合参参考时刻；须双方均提供精确出生时分秒与性别。'),
   syncYears: z.object({
     startYear: z.number().int().min(1900).max(2100),
@@ -394,18 +403,26 @@ export const mingluInput = z.object({
     latitude: z.number().min(-90).max(90),
     longitude: z.number().min(-180).max(180),
     locationName: z.string().max(200).optional(),
-  }).strict().optional().describe('可选出生地经纬度；提供精确公历出生与经纬度时自动聚合西洋星盘。'),
+  }).strict().optional().describe('可选出生地经纬度；提供精确出生时刻与经纬度时自动聚合西洋星盘。'),
+  baziRules: baziIndependentInput.shape.rules,
   ziweiRules: ziweiIndependentInput.shape.rules,
+  astroOptions: astrolabeIndependentInput.shape.options,
+  qizhengOptions: qizhengInput.shape.options,
+  qimenJuMethod: z.enum(['chaibu', 'zhirun']).optional(),
   house: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('mountain'), sitMountain: z.string().length(1) }).strict(),
     z.object({ kind: z.literal('measurement'), reading: z.enum(['sit', 'door-to-interior']), degree: z.number().min(0).max(360), northReference: z.enum(['unspecified', 'true', 'magnetic']).optional(), magneticDeclinationDegrees: z.number().min(-30).max(30).optional(), uncertaintyDegrees: z.number().min(0).max(45).optional() }).strict(),
   ]).optional(),
   include: z.object({
-    all: z.boolean().optional().describe('一键启用全部可算体系（八字、紫微、西洋星盘、七政四余、奇门终身局、八宅命卦）。'),
+    all: z.boolean().optional().describe('一键启用全部 10 项可算本命体系（八字、紫微、西洋星盘、七政四余、奇门终身局、印度占星、宿曜、人类图、玛雅历、八宅命卦）。'),
     ziwei: z.boolean().optional(),
     astrolabe: z.boolean().optional(),
     qizheng: z.boolean().optional(),
     qimenLifetime: z.boolean().optional(),
+    vedic: z.boolean().optional(),
+    suyao: z.boolean().optional(),
+    humanDesign: z.boolean().optional(),
+    maya: z.boolean().optional(),
     bazhai: z.boolean().optional(),
   }).strict().optional(),
   prompt: z.object({

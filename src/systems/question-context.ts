@@ -305,7 +305,13 @@ export function parseQuestionContext(rawQuestion = ''): ParsedQuestionContext {
   const rawSynastryTag = matchTagValue(trimmed, '合盘场景') ?? matchTagValue(trimmed, '关系定位');
   const synastryText = rawSynastryTag ?? trimmed;
   let synastryRelationship: SynastryRelationship | undefined;
-  if (/(合伙|创业|商业合作|职场|共事|同事|上下级|投资|股东)/.test(synastryText)) {
+  if (/(姻亲|婆媳|公婆|岳父|岳母|岳父母|亲家)/.test(synastryText)) {
+    synastryRelationship = 'inlaws';
+  } else if (/(师生|导师|老师|学生|师徒|导学)/.test(synastryText)) {
+    synastryRelationship = 'mentor';
+  } else if (/(上下级|同事|领导|下属|职场协作|上司)/.test(synastryText)) {
+    synastryRelationship = 'workplace';
+  } else if (/(合伙|创业|商业合作|共事|投资|股东)/.test(synastryText)) {
     synastryRelationship = 'career';
   } else if (/(亲子|育儿|子女|孩子|教育|养育)/.test(synastryText)) {
     synastryRelationship = 'children';
@@ -313,10 +319,12 @@ export function parseQuestionContext(rawQuestion = ''): ParsedQuestionContext {
     synastryRelationship = 'parents';
   } else if (/(同胞|手足|兄弟姐妹)/.test(synastryText)) {
     synastryRelationship = 'siblings';
-  } else if (/(友人|朋友|闺蜜|知己|同学|合住)/.test(synastryText)) {
+  } else if (/(友人|知己|朋友|闺蜜|同学|合住)/.test(synastryText)) {
     synastryRelationship = 'friendship';
   } else if (/(合婚|恋爱|婚恋|夫妻|婚姻|伴侣|前任|复合|对象|磨合)/.test(synastryText)) {
     synastryRelationship = 'marriage';
+  } else if (/(通用综合|通用|综合互动|不限)/.test(synastryText)) {
+    synastryRelationship = 'general';
   }
 
   return {

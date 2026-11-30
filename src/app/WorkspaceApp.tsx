@@ -262,10 +262,10 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
       return (
         <span
           className={cn(
-            'relative inline-flex size-16 min-[680px]:size-[72px] shrink-0 items-center justify-center overflow-hidden rounded-[20px] shadow-[0_8px_22px_var(--accent-soft-strong)]',
+            'relative inline-flex shrink-0 items-center justify-center overflow-hidden transition-[width,height] duration-150',
             logoLoaded
-              ? 'bg-transparent text-transparent'
-              : 'bg-[var(--accent-strong)] text-[26px] font-extrabold text-[var(--accent-contrast)]',
+              ? 'size-24 min-[680px]:size-28 rounded-[26px] border border-[var(--border-soft)] bg-[var(--surface-elevated)] text-transparent shadow-[0_12px_30px_var(--accent-soft-strong)]'
+              : 'size-[76px] min-[680px]:size-[88px] rounded-[24px] bg-[var(--accent-strong)] text-[32px] min-[680px]:text-[36px] font-extrabold text-[var(--accent-contrast)] shadow-[0_10px_26px_var(--accent-soft-strong)]',
           )}
           aria-hidden="true"
         >
@@ -322,7 +322,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
       initialLocation.compatibilityMethod ?? 'bazi-synastry',
     );
   const [compatRelationship, setCompatRelationship] =
-    React.useState<SynastryRelationship>('marriage');
+    React.useState<SynastryRelationship>('general');
   const [currentDivinationMethod, setCurrentDivinationMethod] =
     React.useState<DivinationCenterMethod>(
       initialLocation.divinationMethod ?? preferences.defaultDivinationFeature,
@@ -474,7 +474,8 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
   } | null>(null);
 
   const isCompatibilityMode =
-    activeFeatureId === 'compatibility' || isCompatibilityChartMethod(activeMethod);
+    activeFeatureId === 'compatibility' ||
+    (isCompatibilityChartMethod(activeMethod) && !isPersonalChartMethod(activeMethod));
   const isRangeMode =
     activeFeatureId === 'range' ||
     activeMethod === 'astrolabe-range' ||
@@ -506,7 +507,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
       return isStandaloneHomeMethod(activeMethod) ? 'tools' : 'divination';
     }
     if (activeRoute === 'result') {
-      if (isCompatibilityMode || isCompatibilityChartMethod(activeMethod)) return 'personal-chart';
+      if (isCompatibilityMode) return 'personal-chart';
       if (isRangeMode) return 'personal-chart';
       if (activeDomainHint === 'utilities' || activeDomainHint === 'tools') return 'tools';
       if (isUtilitiesToolMethod(activeMethod) || isStandaloneHomeMethod(activeMethod)) {
@@ -551,7 +552,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
     if (activeDomain === 'personal-chart') {
       if (activeRoute === 'time-reverse') return '时辰逆推';
       if (activeRoute === 'result') {
-        if (isCompatibilityMode || isCompatibilityChartMethod(activeMethod)) {
+        if (isCompatibilityMode) {
           return '双人合盘';
         }
         if (isRangeMode) {
@@ -778,7 +779,8 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
       if (route === 'result') {
         const inferredMode: ResultMode =
           params?.resultRef?.mode ??
-          (isCompatibilityChartMethod(resolvedMethod)
+          (resolvedFeatureId === 'compatibility' ||
+          (isCompatibilityChartMethod(resolvedMethod) && !isPersonalChartMethod(resolvedMethod))
             ? 'compatibility'
             : isPersonalChartMethod(resolvedMethod) &&
                 resolvedDomainHint !== 'utilities' &&
@@ -2258,6 +2260,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
           className={cn(
             'workspace-main',
             activeRoute === 'home' && 'is-home',
+            activeRoute === 'home' && !hasActiveHomeChat && 'is-home-idle',
             activeRoute === 'result' && 'is-result',
           )}
         >
@@ -2347,7 +2350,6 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
               activeMethod={activeMethod}
               preferredPersonalChartTab={preferredPersonalChartTab}
               compatibilityMethod={compatibilityMethod}
-              compatRelationship={compatRelationship}
               seededPerson={seededPerson}
               personalCases={sortedCases}
               partnerSeed={partnerSeed}
@@ -2434,7 +2436,6 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
               }}
               onPartnerSeedChange={setPartnerSeed}
               onPersonFormReady={() => setPersonFormReady(true)}
-              onCompatRelationshipChange={setCompatRelationship}
               onSubmit={() => void handleChartSubmit()}
             />
           ) : null}

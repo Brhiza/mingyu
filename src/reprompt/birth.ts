@@ -25,7 +25,8 @@ function makeSavedBirthHandler<M extends BirthSavedMethod>(
     saved: ReturnType<(typeof inputSchemas)[M]['parse']>,
     question: string,
     options: ReturnType<(typeof inputSchemas)[M]['shape']['prompt']['parse']>,
-    context?: RuntimeContext,
+    context: RuntimeContext | undefined,
+    savedCurrentTime: string,
   ) => Promise<{ text: string }>,
 ): RepromptHandler {
   return async ({ request, data, promptOptions, context }) => {
@@ -33,7 +34,7 @@ function makeSavedBirthHandler<M extends BirthSavedMethod>(
     const schema = inputSchemas[method];
     const saved = schema.parse({ ...data.input, question: request.question }) as ReturnType<(typeof inputSchemas)[M]['parse']>;
     const options = schema.shape.prompt.parse(promptOptions) as ReturnType<(typeof inputSchemas)[M]['shape']['prompt']['parse']>;
-    return run(data, saved, request.question, options, context);
+    return run(data, saved, request.question, options, context, request.result.currentTime);
   };
 }
 
@@ -54,24 +55,28 @@ export const birthHandlers = {
     (await import('../systems/qizheng-range')).promptForSavedQizhengRange(data, saved, question, options, context)),
   'qizheng': makeSavedBirthHandler('qizheng', '七政四余结果缺少出生资料。', async (data, saved, question, options, context) =>
     (await import('../systems/qizheng')).promptForSavedQizheng(data, saved, question, options, context)),
-  'suyao': makeSavedBirthHandler('suyao', '宿曜结果缺少出生资料。', async (data, saved, question, options) =>
-    (await import('../systems/suyao')).promptForSavedSuyao(data, saved, question, options)),
-  'human-design': makeSavedBirthHandler('human-design', '人类图结果缺少出生资料。', async (data, saved, question, options) =>
-    (await import('../systems/human-design')).promptForSavedHumanDesign(data, saved, question, options)),
-  'maya': makeSavedBirthHandler('maya', '玛雅历结果缺少出生资料。', async (data, saved, question, options) => {
+  'suyao': makeSavedBirthHandler('suyao', '宿曜结果缺少出生资料。', async (data, saved, question, options, _context, savedCurrentTime) =>
+    (await import('../systems/suyao')).promptForSavedSuyao(data, saved, question, options, savedCurrentTime)),
+  'human-design': makeSavedBirthHandler('human-design', '人类图结果缺少出生资料。', async (data, saved, question, options, _context, savedCurrentTime) =>
+    (await import('../systems/human-design')).promptForSavedHumanDesign(data, saved, question, options, savedCurrentTime)),
+  'maya': makeSavedBirthHandler('maya', '玛雅历结果缺少出生资料。', async (data, saved, question, options, _context, savedCurrentTime) => {
     const { question: _q, currentTime: _t, outputLanguage: _l, ...source } = saved;
-    return (await import('../systems/maya')).promptForSavedMaya(data, source, question, options);
+    return (await import('../systems/maya')).promptForSavedMaya(data, source, question, options, savedCurrentTime);
   }),
   'vedic': async ({ request, data, currentTime, promptOptions }) => {
     requireSavedInput(data, '印占结果缺少出生资料。');
     const saved = inputSchemas['vedic'].parse({ ...data.input, question: request.question });
     const options = inputSchemas['vedic'].shape.prompt.parse(promptOptions);
-    return (await import('../systems/vedic')).promptForSavedVedic(data, saved, request.question, options, currentTime);
+    return (await import('../systems/vedic')).promptForSavedVedic(data, saved, request.question, options, currentTime, request.result.currentTime);
   },
-  'minglu': makeSavedBirthHandler('minglu', '命录结果缺少出生资料。', async (data, saved, question, options, context) => {
+  'minglu': async ({ request, data, promptOptions, context }) => {
+    requireSavedInput(data, '命录结果缺少出生资料。');
+    const schema = inputSchemas.minglu;
+    const saved = schema.parse({ ...data.input, question: request.question });
+    const options = schema.shape.prompt.parse(promptOptions);
     const { question: _q, currentTime: _t, prompt: _p, ...source } = saved;
-    return (await import('../systems/minglu')).promptForSavedMinglu(data, source, question, options, context);
-  }),
+    return (await import('../systems/minglu')).promptForSavedMinglu(data, source, request.question, options, context, request.result.currentTime);
+  },
   'fortune': async ({ request, data, currentTime, promptOptions, context }) => {
     requireSavedInput(data, '运势结果缺少输入资料。');
     const saved = inputSchemas['fortune'].parse({ ...data.input, question: request.question });

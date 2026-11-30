@@ -223,13 +223,14 @@ function renderTarot(container: HTMLElement, data: UnknownRecord): boolean {
   const draw = asRecord(data.draw);
   const drawMethod = asString(draw?.method);
   const isMajorOnly = asNumber(draw?.deckSize) === 22;
+  const ev = asRecord(data.evidenceAnalysis);
   const reversedCount = cards.filter((c) => c.reversed === true).length;
   const uprightCount = cards.length - reversedCount;
   const majorCount = cards.filter((c) => {
     const id = asNumber(c.id);
     return id !== undefined && id <= 22;
   }).length;
-  const courtCount = cards.filter((c) => /侍从|骑士|王后|国王/u.test(asString(c.name) ?? '')).length;
+  const courtCount = cards.filter((c) => /侍者|侍从|骑士|王后|国王/u.test(asString(c.name) ?? '')).length;
 
   const badges: Array<{ text: string; tone?: 'accent' | 'neutral' | 'good' | 'warn' }> = [
     ...(isMajorOnly ? [{ text: '22张大阿卡纳', tone: 'accent' as const }] : [{ text: `大阿卡纳 ${majorCount}/${cards.length}`, tone: 'accent' as const }]),
@@ -275,6 +276,30 @@ function renderTarot(container: HTMLElement, data: UnknownRecord): boolean {
   toolbar.append(viewPills);
   container.append(toolbar);
 
+  const dignityBadges = el('div', 'wb-chip-wrap');
+  dignityBadges.setAttribute('aria-label', '元素尊贵与群聚');
+  for (const value of asArray(ev?.elementalDignities)) {
+    const dignity = asRecord(value);
+    const name = asString(dignity?.name);
+    const label = asString(dignity?.label);
+    if (!name || !label) continue;
+    const tier = asString(dignity?.tier);
+    const tone = tier === 'strengthened' || tier === 'very_strong' ? 'good'
+      : tier === 'weakened' || tier === 'ill_dignified' ? 'warn' : 'neutral';
+    dignityBadges.append(el('span', `wb-badge wb-badge-${tone}`, `${name} · ${label}`));
+  }
+  for (const value of asArray(ev?.numerologyClusters)) {
+    const cluster = asRecord(value);
+    const kind = asString(cluster?.kind);
+    const rank = asString(cluster?.rankLabel);
+    const count = asNumber(cluster?.count);
+    if (!kind || !rank || count === undefined) continue;
+    const badge = el('span', 'wb-badge wb-badge-accent', `${kind} · ${rank} ×${count}`);
+    badge.title = asString(cluster?.themeZh) ?? '';
+    dignityBadges.append(badge);
+  }
+  if (dignityBadges.childElementCount) container.append(dignityBadges);
+
   const detailTriggers: HTMLElement[] = [];
 
   // 空间牌桌视图
@@ -305,11 +330,11 @@ function renderTarot(container: HTMLElement, data: UnknownRecord): boolean {
     );
     slot.type = 'button';
     slot.setAttribute('aria-label', `${position}，${cardName}，${reversed ? '逆位' : '正位'}`);
-    slot.style.setProperty('--spread-x', `${pose.x}%`);
-    slot.style.setProperty('--spread-y', `${pose.y}%`);
-    slot.style.setProperty('--spread-rotation', `${pose.rotation ?? 0}deg`);
-    slot.style.setProperty('--deal-index', String(idx));
-    if (pose.layer !== undefined) slot.style.zIndex = String(pose.layer);
+    slot.style.cssText = [
+      `--spread-x: ${pose.x}%`, `--spread-y: ${pose.y}%`,
+      `--spread-rotation: ${pose.rotation ?? 0}deg`, `--deal-index: ${idx}`,
+      ...(pose.layer === undefined ? [] : [`z-index: ${pose.layer}`]),
+    ].join('; ');
 
     const posTag = el('span', 'cb-spatial-pos');
     posTag.append(el('i', '', String(idx + 1)), document.createTextNode(position));
@@ -407,13 +432,11 @@ function renderTarot(container: HTMLElement, data: UnknownRecord): boolean {
       'article',
       `cb-tarot-slot-card cb-card${reversed ? ' is-reversed' : ''}${spreadType === 'celtic' && idx === 1 ? ' is-crossing' : ''}`,
     );
-    if (slotStyle.gridArea) {
-      item.style.gridArea = slotStyle.gridArea;
-    }
-    if (slotStyle.chakraColor) {
-      item.style.setProperty('--chakra-accent', slotStyle.chakraColor);
-      item.classList.add('is-chakra-slot');
-    }
+    item.style.cssText = [
+      slotStyle.gridArea ? `grid-area: ${slotStyle.gridArea}` : '',
+      slotStyle.chakraColor ? `--chakra-accent: ${slotStyle.chakraColor}` : '',
+    ].filter(Boolean).join('; ');
+    if (slotStyle.chakraColor) item.classList.add('is-chakra-slot');
 
     const posBadge = el('div', 'cb-slot-pos-badge cb-card-top');
     const posLeft = el('div', 'cb-slot-pos-left');
@@ -477,7 +500,6 @@ function renderTarot(container: HTMLElement, data: UnknownRecord): boolean {
   container.append(grid);
 
   // 读取真实 evidenceAnalysis 结构（相邻元素互动 / 重复主题 / 逆位提示）并收拢至弹窗
-  const ev = asRecord(data.evidenceAnalysis);
   const adjacent = asArray(ev?.adjacent).map(asRecord).filter((x): x is UnknownRecord => Boolean(x));
   const recurring = asArray(ev?.recurringThemes).map(asRecord).filter((x): x is UnknownRecord => Boolean(x));
   const reversalNotes = asArray(ev?.reversalConstraints).map(asString).filter((x): x is string => Boolean(x));
@@ -530,18 +552,17 @@ function getLenormandSlotArea(spreadType: string, idx: number): string | undefin
 function renderLenormandGrandTableau(container: HTMLElement, data: UnknownRecord, cards: UnknownRecord[]): boolean {
   const spreadName = asString(data.spreadName) ?? '大桌牌阵';
   const draw = asRecord(data.draw);
+  const geometry = asRecord(asRecord(data.evidenceAnalysis)?.grandTableauGeometry);
+  const eightColumns = data.grandTableauLayout === '8x4+4';
+  const indicators = asArray(geometry?.indicators).map(asRecord).filter((item): item is UnknownRecord => Boolean(item));
   const homeCards = cards.filter((c) => asString(c.name) && asString(c.name) === asString(c.house));
   const peopleCards = cards.filter((c) => ['男士', '女士'].includes(asString(c.name) ?? ''));
 
   container.append(
     createBoardHeader(
       spreadName,
-      ['雷诺曼 36 宫大桌全阵（9列 × 4排）', formatDrawMethodLabel(asString(draw?.method))].filter(Boolean).join(' · '),
-      [
-        { text: '36张全桌', tone: 'accent' },
-        homeCards.length > 0 ? { text: `归宫 ${homeCards.length} 张`, tone: 'good' } : { text: '无归宫牌', tone: 'neutral' },
-        peopleCards.length > 0 ? { text: `人物坐标已定`, tone: 'neutral' } : { text: '' },
-      ],
+      [eightColumns ? '8列 × 4排 · 宿命行' : '9列 × 4排', formatDrawMethodLabel(asString(draw?.method))].filter(Boolean).join(' · '),
+      homeCards.length > 0 ? [{ text: `归宫 ${homeCards.length} 张`, tone: 'good' }] : [],
     ),
   );
 
@@ -560,12 +581,13 @@ function renderLenormandGrandTableau(container: HTMLElement, data: UnknownRecord
     }
   }
 
-  const gtGrid = el('div', 'cb-lenormand-gt-grid');
+  const gtGrid = el('div', `cb-lenormand-gt-grid${eightColumns ? ' is-eight-columns' : ''}`);
   gtGrid.setAttribute('role', 'group');
   gtGrid.setAttribute('aria-label', '雷诺曼三十六宫大桌');
 
   const detailCard = el('div', 'cb-gt-detail');
   const cellButtons: HTMLButtonElement[] = [];
+  const indicatorButtons = new Map<number, HTMLButtonElement>();
 
   const selectIndex = (selectedIdx: number) => {
     cellButtons.forEach((btn, i) => {
@@ -573,6 +595,11 @@ function renderLenormandGrandTableau(container: HTMLElement, data: UnknownRecord
       btn.classList.toggle('is-selected', active);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
+    for (const [idx, button] of indicatorButtons) {
+      const active = idx === selectedIdx;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
     const c = cards[selectedIdx];
     if (!c) return;
     const cid = asNumber(c.id);
@@ -612,6 +639,29 @@ function renderLenormandGrandTableau(container: HTMLElement, data: UnknownRecord
     head.append(badges);
     detailCard.append(head);
 
+    const indicator = indicators.find((item) => asNumber(item.idx) === selectedIdx);
+    if (indicator) {
+      const cross = asRecord(indicator.cross);
+      const diagonals = asRecord(indicator.diagonals);
+      const mirrors = asRecord(indicator.mirrors);
+      const structure = el('div', 'wb-chip-wrap');
+      const parts: [string, unknown[]][] = [
+        ['跳马', asArray(indicator.knightIndices)],
+        ['十字', Object.values(cross ?? {}).flatMap(asArray)],
+        ['斜线', Object.values(diagonals ?? {}).flatMap(asArray)],
+        ['镜像', Object.values(mirrors ?? {})],
+      ];
+      for (const [label, indices] of parts) {
+        const names = [...new Set(indices.map(asNumber))]
+          .map((idx) => idx === undefined ? undefined : asString(cards[idx]?.name))
+          .filter(Boolean);
+        const badge = el('span', 'wb-badge wb-badge-accent', `${label} ${names.length}`);
+        if (names.length) badge.title = names.join('、');
+        structure.append(badge);
+      }
+      detailCard.append(structure);
+    }
+
     detailCard.append(createLenormandCardFace({
       id: cid,
       name: cName,
@@ -622,7 +672,7 @@ function renderLenormandGrandTableau(container: HTMLElement, data: UnknownRecord
       ['所在宫位', cPos],
       ['核心牌义', asString(c.meaning)],
       ['关键词', kws.join(' · ') || undefined],
-      ['九宫四邻', neighbors || undefined],
+      ['近身牌', neighbors || undefined],
     ]);
     if (meta) detailCard.append(meta);
   };
@@ -648,7 +698,44 @@ function renderLenormandGrandTableau(container: HTMLElement, data: UnknownRecord
     gtGrid.append(cell);
   });
 
-  container.append(gtGrid, detailCard);
+  const corners = el('div', 'cb-gt-corners');
+  const cornerLabels = ['左上', '右上', '左下', '右下'];
+  for (const [i, value] of asArray(geometry?.cornerIndices).entries()) {
+    const idx = asNumber(value);
+    if (idx === undefined || !cards[idx]) continue;
+    const card = cards[idx];
+    const name = asString(card.name) ?? '';
+    const button = el('button', 'cb-gt-cell');
+    button.type = 'button';
+    button.append(
+      el('span', 'cb-gt-house', cornerLabels[i]),
+      createLenormandCardFace({ id: asNumber(card.id), name }, { size: 'sm' }),
+      el('strong', 'cb-gt-card-name', name),
+    );
+    button.addEventListener('click', () => selectIndex(idx));
+    corners.append(button);
+  }
+  if (corners.childElementCount) {
+    const cornerSection = el('section', 'lr-section');
+    cornerSection.append(el('h4', 'lr-section-title', '四角定调'), corners);
+    container.append(cornerSection);
+  }
+
+  const focusPicker = el('div', 'wb-chip-wrap');
+  focusPicker.setAttribute('role', 'group');
+  focusPicker.setAttribute('aria-label', '核心指示牌');
+  for (const indicator of indicators) {
+    const idx = asNumber(indicator.idx);
+    if (idx === undefined || !cards[idx]) continue;
+    const button = el('button', 'cb-tarot-view-btn', asString(cards[idx].name));
+    button.type = 'button';
+    button.addEventListener('click', () => selectIndex(idx));
+    indicatorButtons.set(idx, button);
+    focusPicker.append(button);
+  }
+  container.append(gtGrid);
+  if (focusPicker.childElementCount) container.append(focusPicker);
+  container.append(detailCard);
   const firstFocus = cards.findIndex((c) => ['男士', '女士'].includes(asString(c.name) ?? ''));
   selectIndex(firstFocus >= 0 ? firstFocus : 0);
 
@@ -791,7 +878,7 @@ function renderLenormand(container: HTMLElement, data: UnknownRecord): boolean {
       `cb-tarot-slot-card cb-card cb-lenormand-card${isCenter ? ' is-center-focus' : ''}${isHomeHouse ? ' is-home-house' : ''}`,
     );
     const area = getLenormandSlotArea(spreadType, idx);
-    if (area) item.style.gridArea = area;
+    if (area) item.style.cssText = `grid-area: ${area}`;
 
     const top = el('div', 'cb-slot-pos-badge cb-card-top');
     const leftBadge = el('div', 'cb-slot-pos-left');

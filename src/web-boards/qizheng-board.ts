@@ -1,3 +1,6 @@
+import { qizhengAnnualMinorLimit, resolveDongweiMajorLimit, type QizhengMajorLimit } from '../systems/qizheng/time-lords';
+import { qizhengStarName } from '../systems/qizheng/tradition';
+import type { QizhengMansionBoundary } from '../systems/qizheng/mansions';
 import {
   asArray,
   asNumber,
@@ -187,13 +190,14 @@ function buildQizhengWheel(
     const [sx, sy] = polarToXY(cx, cy, 78, angle);
     const [dotX, dotY] = polarToXY(cx, cy, rInner - 3, item.lon);
 
-    const roleClass = roleSets.en.has(fullName)
+    const roleName = qizhengStarName(fullName) ?? fullName;
+    const roleClass = roleSets.en.has(roleName)
       ? 'is-en'
-      : roleSets.nan.has(fullName)
+      : roleSets.nan.has(roleName)
         ? 'is-nan'
-        : roleSets.yong.has(fullName)
+        : roleSets.yong.has(roleName)
           ? 'is-yong'
-          : roleSets.chou.has(fullName)
+          : roleSets.chou.has(roleName)
             ? 'is-chou'
             : '';
 
@@ -230,6 +234,114 @@ function buildQizhengWheel(
   svg.append(c1, c2, c3);
 
   return svg;
+}
+
+function buildQizhengFortuneCard(data: UnknownRecord, twelvePalaces: UnknownRecord[]) {
+  const timeLords = asRecord(data.timeLords);
+  const birthYear = asNumber(asRecord(asRecord(data.input)?.birth)?.year);
+  const birthGanZhi = asString(asRecord(asRecord(data.shensha)?.basis)?.yearGanZhi);
+  const mingDegree = asNumber(timeLords?.mingDegree);
+  const cycleYears = asNumber(timeLords?.totalCycleYears);
+  // 来自同一排盘结果的宫位、宿界与大限数据。
+  const limits = asArray(timeLords?.majorLimits) as QizhengMajorLimit[];
+  const boundaries = asArray(data.mansionBoundaries) as QizhengMansionBoundary[];
+  const palaces = twelvePalaces.flatMap((item) => {
+    const palace = asString(item.palace), signIndex = asNumber(item.signIndex), signBranch = asString(item.signBranch);
+    return palace && signIndex !== undefined && signBranch ? [{ palace, signIndex, signBranch }] : [];
+  });
+  if (birthYear === undefined || !birthGanZhi || mingDegree === undefined || !cycleYears ||
+    limits.length !== 12 || boundaries.length !== 28 || palaces.length !== 12) return;
+
+  const current = asRecord(timeLords?.currentMajorLimit);
+  const currentYear = asNumber(asRecord(asRecord(data.flowing)?.time)?.flowYear);
+  const currentAge = currentYear === undefined ? undefined : asNumber(timeLords?.nominalAge);
+  const cycle = asNumber(timeLords?.cycleNumber) ?? 1;
+  const cycleOffset = (cycle - 1) * cycleYears;
+  const currentIndex = limits.findIndex((limit) => limit.signIndex === asNumber(current?.signIndex));
+  let selectedIndex = Math.max(0, currentIndex);
+  let selectedAge = currentAge ?? 1;
+
+  const card = el('section', 'bazi-fortune-card');
+  const title = cycle > 1 ? `洞微大限 · 第${cycle}轮` : '洞微大限';
+  card.setAttribute('aria-label', title);
+  const details = el('div', 'bazi-fortune-detail');
+  details.setAttribute('aria-live', 'polite');
+
+  function stripRow(label: string) {
+    const row = el('div', 'bazi-fortune-row');
+    const strip = el('div', 'bazi-fortune-strip');
+    strip.setAttribute('role', 'group');
+    strip.setAttribute('aria-label', label);
+    row.append(el('div', 'bazi-fortune-row-title', label), strip);
+    card.append(row);
+    return strip;
+  }
+  const majorStrip = stripRow(title);
+  const yearStrip = stripRow('年份小限');
+  card.append(details);
+
+  function choice(strip: HTMLElement, title: string, subtitle: string, isCurrent: boolean, select: () => void) {
+    const button = el('button', `bazi-fortune-item${isCurrent ? ' is-today' : ''}`);
+    button.type = 'button';
+    button.style.cssText = 'flex-basis: 76px;';
+    button.append(el('span', 'bazi-fortune-top', title), el('span', 'bazi-fortune-sub', subtitle));
+    button.addEventListener('click', select);
+    strip.append(button);
+    return button;
+  }
+  function highlight(buttons: readonly HTMLButtonElement[], selected: number) {
+    buttons.forEach((button, index) => {
+      button.classList.toggle('is-selected', index === selected);
+      button.setAttribute('aria-pressed', String(index === selected));
+    });
+  }
+  const firstAge = (limit: QizhengMajorLimit) => Math.ceil(cycleOffset + limit.startAge + 1);
+  function minorAt(age: number) {
+    const annual = qizhengAnnualMinorLimit(palaces, birthYear!, birthGanZhi!, birthYear! + age - 1);
+    const reference = age === currentAge ? asRecord(timeLords?.currentMinorLimit) : undefined;
+    return { palace: asString(reference?.palace) ?? annual.palace, signBranch: asString(reference?.signBranch) ?? annual.signBranch };
+  }
+  function showYear() {
+    const limit = resolveDongweiMajorLimit(limits, mingDegree!, boundaries, selectedAge);
+    const minor = minorAt(selectedAge);
+    details.textContent = `${birthYear! + selectedAge - 1}年 · 虚岁${selectedAge} · 小限${minor.signBranch}${minor.palace} · 限度${limit.limitXiu}${limit.limitXiuDegree.toFixed(1)}° · ${qizhengStarName(limit.limitDuZhu) ?? limit.limitDuZhu}`;
+  }
+  function showYears() {
+    const limit = limits[selectedIndex];
+    const start = firstAge(limit);
+    yearStrip.replaceChildren();
+    const buttons: HTMLButtonElement[] = [];
+    for (let age = start; age < Math.ceil(cycleOffset + limit.endAge + 1); age += 1) {
+      const minor = minorAt(age);
+      buttons.push(choice(yearStrip, `${birthYear! + age - 1}年`, `${minor.signBranch}${minor.palace}`, age === currentAge, () => {
+        selectedAge = age;
+        highlight(buttons, age - start);
+        showYear();
+      }));
+    }
+    const selected = selectedAge - start;
+    highlight(buttons, selected);
+    yearStrip.scrollLeft = buttons[selected]?.offsetLeft ?? 0;
+    showYear();
+  }
+  const majorButtons = limits.map((limit, index) => {
+    const start = Number((limit.startNominalAge + cycleOffset).toFixed(1));
+    const end = Number((limit.endNominalAge + cycleOffset).toFixed(1));
+    return choice(majorStrip, `${limit.signBranch}${limit.palace}`, `${start}–${end}岁`, currentYear !== undefined && index === currentIndex, () => {
+      if (selectedIndex === index) return;
+      selectedIndex = index;
+      selectedAge = index === currentIndex && currentAge !== undefined ? currentAge : firstAge(limit);
+      highlight(majorButtons, index);
+      showYears();
+    });
+  });
+  highlight(majorButtons, selectedIndex);
+  showYears();
+  requestAnimationFrame(() => {
+    majorStrip.scrollLeft = majorButtons[selectedIndex]?.offsetLeft ?? 0;
+    yearStrip.scrollLeft = yearStrip.querySelector<HTMLButtonElement>('.is-selected')?.offsetLeft ?? 0;
+  });
+  return card;
 }
 
 export function renderQizhengBoard(container: HTMLElement, _method: string, rawData: unknown): boolean {
@@ -309,10 +421,11 @@ export function renderQizhengBoard(container: HTMLElement, _method: string, rawD
     const retro = s.retrograde === true;
 
     let role = '—';
-    if (enSet.has(name)) role = '恩星';
-    else if (nanSet.has(name)) role = '难星';
-    else if (chouSet.has(name)) role = '仇星';
-    else if (yongSet.has(name)) role = '用星';
+    const roleName = qizhengStarName(name) ?? name;
+    if (enSet.has(roleName)) role = '恩星';
+    else if (nanSet.has(roleName)) role = '难星';
+    else if (chouSet.has(roleName)) role = '仇星';
+    else if (yongSet.has(roleName)) role = '用星';
 
     const tr = el('tr');
     tr.append(el('td', 'qz-td-star', `${name}${retro ? ' ℞' : ''}`));
@@ -326,6 +439,8 @@ export function renderQizhengBoard(container: HTMLElement, _method: string, rawD
   starTableWrap.append(table);
   mainGrid.append(starTableWrap);
   container.append(mainGrid);
+  const fortuneCard = buildQizhengFortuneCard(data, twelvePalaces);
+  if (fortuneCard) container.append(fortuneCard);
 
   // 恩难用仇 + 命度 + 昼夜天文基准
   const sunCrossings = asArray(asRecord(illumination?.sunriseSunset)?.crossings)
@@ -341,13 +456,49 @@ export function renderQizhengBoard(container: HTMLElement, _method: string, rawD
     .join(' · ');
 
   const shensha = asRecord(data.shensha);
-  const shenshaStars = asArray(shensha?.stars).map(asRecord).filter((x): x is UnknownRecord => Boolean(x));
+  const shenshaStars = [...asArray(shensha?.stars), ...asArray(shensha?.extendedStars)].map(asRecord).filter((x): x is UnknownRecord => Boolean(x));
   const qzAspects = asArray(data.aspects).map(asRecord).filter((x): x is UnknownRecord => Boolean(x));
-  const timeLords = asRecord(data.timeLords);
-  const flowing = asRecord(data.flowing);
+  const huaYao = asArray(asRecord(data.tenStemTransforms)?.transforms);
+  const patternBadges = el('div', 'wb-chip-wrap');
+  patternBadges.setAttribute('role', 'group');
+  patternBadges.setAttribute('aria-label', '古典格局');
+  for (const item of asArray(data.patterns).map(asRecord)) {
+    const name = asString(item?.name);
+    if (!name) continue;
+    const badge = el('span', `wb-badge wb-badge-${item?.category === 'malefic' ? 'warn' : 'good'}`, name);
+    badge.title = asArray(item?.evidence).map(asString).filter(Boolean).join('；');
+    patternBadges.append(badge);
+  }
+  if (patternBadges.childElementCount) container.append(patternBadges);
+
+  const transformationBadges = el('div', 'wb-chip-wrap');
+  transformationBadges.setAttribute('role', 'group');
+  transformationBadges.setAttribute('aria-label', '十干化曜');
+  for (const item of huaYao.map(asRecord)) {
+    const role = asString(item?.role), star = asString(item?.star);
+    if (!role || !star) continue;
+    const tone = item?.harmsMing ? 'warn' : item?.protectsMing ? 'good' : 'neutral';
+    const badge = el('span', `wb-badge wb-badge-${tone}`, `${role}${star} · ${asString(item?.signBranch) ?? ''}`);
+    badge.title = [asString(item?.palace), asString(item?.palaceStrength), `命主 ${asString(item?.relToMingZhu) ?? '—'}`, `度主 ${asString(item?.relToDuZhu) ?? '—'}`].filter(Boolean).join(' · ');
+    transformationBadges.append(badge);
+  }
+  if (transformationBadges.childElementCount) container.append(transformationBadges);
+
+  const mingBranch = asString(mingPalaceObj?.signBranch);
+  const shenBranch = asString(shenPalaceObj?.signBranch);
+  const shenshaBadges = el('div', 'wb-chip-wrap');
+  shenshaBadges.setAttribute('role', 'group');
+  shenshaBadges.setAttribute('aria-label', '命身宫神煞');
+  for (const item of shenshaStars) {
+    const name = asString(item.name), value = asString(item.value);
+    if (name && value && (mingBranch && value.includes(mingBranch) || shenBranch && value.includes(shenBranch))) {
+      shenshaBadges.append(el('span', 'wb-badge wb-badge-neutral', `${name}${value}`));
+    }
+  }
+  if (shenshaBadges.childElementCount) container.append(shenshaBadges);
   const illumFrac = asNumber(moonPhase?.illuminationFraction);
 
-  if (enNan || mingDu || timeLords || flowing) {
+  if (enNan || mingDu) {
     const enNanMeta = createMetaGrid([
       ['恩用仇难', [
         Array.from(enSet).length ? `恩:${Array.from(enSet).join('、')}` : '',
@@ -359,29 +510,6 @@ export function renderQizhengBoard(container: HTMLElement, _method: string, rawD
         '立命宿度',
         mingDu
           ? `${asString(mingDu.signBranch) ?? ''}宫 ${asString(mingDu.xiu) ?? ''}宿${asNumber(mingDu.xiuDegree)?.toFixed(2) ?? ''}°（度主 ${asString(mingDu.duZhu) ?? ''}）`
-          : undefined,
-      ],
-      [
-        '童限 / 主限',
-        timeLords
-          ? [
-              asString(timeLords.currentStage) ?? asString(timeLords.summary),
-              asString(timeLords.lord) ? `主星 ${asString(timeLords.lord)}` : '',
-            ]
-              .filter(Boolean)
-              .join(' · ')
-          : undefined,
-      ],
-      [
-        '流年小限与太岁',
-        flowing
-          ? [
-              asString(flowing.yearBranch) ? `太岁${asString(flowing.yearBranch)}` : '',
-              asString(flowing.xiaoXian) ? `小限${asString(flowing.xiaoXian)}` : '',
-              asString(flowing.summary),
-            ]
-              .filter(Boolean)
-              .join(' · ')
           : undefined,
       ],
     ]);

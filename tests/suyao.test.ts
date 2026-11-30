@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculate, reprompt } from '../src/core';
-import { computeSanjiuRelation, merge28To27Index } from '../src/systems/suyao';
+import {
+  calculateSuyaoMonthFlow, calculateSuyaoYearFlow, computeSanjiuRelation,
+  evaluateSanKuWithRyohan, getSuyaoYearMansion, isRyohanDay, merge28To27Index, RYOHAN_LUNAR_MONTH_RULES,
+} from '../src/systems/suyao';
+import { calculateDutyMansion28, calculateMansion28Pair, TRADITIONAL_MANSIONS_28 } from '../src/systems/suyao/mansions28';
 import { createDefaultPersonalCase } from '../src/v2-ui/cases-store';
-import { buildPersonalChartPayload } from '../src/v2-ui/chart-payloads';
+import { buildCompatibilityChartPayload, buildPersonalChartPayload } from '../src/v2-ui/chart-payloads';
 import worker from '../src/worker';
 
 test('宿曜占星：《宿曜经》二月初五毕宿校验与二十八宿去牛归并规则', async () => {
@@ -109,4 +113,71 @@ test('宿曜占星：未知出生时间透传 omits 时分且正确标记 clockP
   assert.equal(payload.person1.minute, undefined);
   const res = await calculate('suyao', payload);
   assert.equal(res.data.person1.clockProvided, false);
+});
+
+test('宿曜：凌犯早见表边界、六害反转、斗宿双年及农历换年', async () => {
+  assert.equal(RYOHAN_LUNAR_MONTH_RULES.length, 12);
+  assert.equal(isRyohanDay(8, 27, 2), true);
+  assert.equal(isRyohanDay(8, 28, 2), false);
+  assert.equal(isRyohanDay(8, 27, 3), false);
+  const harms = [[0, '命宿'], [3, '意宿'], [9, '事宿'], [12, '克宿'], [15, '聚宿'], [19, '同宿']] as const;
+  for (const [step, name] of harms) {
+    assert.equal(evaluateSanKuWithRyohan(step, false).rokugai, null);
+    const relation = evaluateSanKuWithRyohan(step, true);
+    assert.equal(relation.rokugai, name);
+    assert.equal(relation.polarity, 'extreme_inauspicious');
+  }
+  assert.equal(evaluateSanKuWithRyohan(1, true).polarity, 'inauspicious');
+  assert.equal(evaluateSanKuWithRyohan(2, true).polarity, 'auspicious');
+  assert.deepEqual([1962, 2009, 2010, 2011, 2019, 2025, 2026, 2027, 2037, 2038].map((year) => getSuyaoYearMansion(year).name),
+    ['胃', '斗', '斗', '女', '昴', '柳', '星', '张', '斗', '斗']);
+  assert.equal(calculateSuyaoYearFlow(2021, 24).relation.relation, '坏');
+  assert.equal(calculateSuyaoMonthFlow(2026, 5, 0).mansion.name, '参');
+  assert.deepEqual(calculateSuyaoMonthFlow(2026, 5, 0).ryohan, { startLunarDay: 9, endLunarDay: 29 });
+  const leap = calculateSuyaoMonthFlow(2023, -2, 0);
+  assert.equal(leap.ruleWeekday, calculateSuyaoMonthFlow(2023, 2, 0).firstDayWeekday);
+  const person1 = { year: 1990, month: 3, day: 1 };
+  const before = await calculate('suyao', { person1, targetDate: { year: 2026, month: 2, day: 16 }, question: '换年' });
+  const after = await calculate('suyao', { person1, targetDate: { year: 2026, month: 2, day: 17 }, question: '换年' });
+  assert.equal(before.data.timing.year.lunarYear, 2025);
+  assert.equal(after.data.timing.year.lunarYear, 2026);
+  const active = await calculate('suyao', { person1, targetDate: { year: 2026, month: 6, day: 23 }, question: '凌犯' });
+  assert.equal(active.data.timing.day.isRyohan, true);
+  assert.match(active.prompt.text, /【《宿曜经》二十七宿（含凌犯\/流年流月）】/);
+  const defaultDay = await calculate('suyao', { person1, currentTime: '2026-06-23T00:00:00Z', question: '凌犯' });
+  assert.deepEqual(defaultDay.data.input, { person1 });
+  assert.deepEqual(defaultDay.data.timing, active.data.timing);
+  const replay = await reprompt({ method: 'suyao', result: JSON.parse(JSON.stringify(defaultDay)), question: '再看凌犯', currentTime: '2026-06-25T00:00:00Z' });
+  assert.match(replay.prompt.text, /2026年6月23日历表日宿/);
+});
+
+test('宿曜：中国传统二十八宿保留牛宿，值日与太阳月亮距星宿分列', async () => {
+  assert.equal(TRADITIONAL_MANSIONS_28.length, 28);
+  assert.equal(new Set(TRADITIONAL_MANSIONS_28.map(({ name }) => name)).size, 28);
+  assert.deepEqual([0, 8, 27].map((i) => TRADITIONAL_MANSIONS_28[i].fullName), ['角木蛟', '牛金牛', '轸水蚓']);
+  assert.ok(TRADITIONAL_MANSIONS_28.every(({ animal, dateSelectionImage }) => animal && dateSelectionImage));
+  const pair = calculateMansion28Pair(TRADITIONAL_MANSIONS_28[0], TRADITIONAL_MANSIONS_28[16]);
+  assert.equal(pair.quadrantRelation, '四象相冲');
+  assert.equal(pair.animalRelation, '同气');
+  assert.equal(pair.yaoRelation, '甲克乙');
+  assert.equal(calculateMansion28Pair(TRADITIONAL_MANSIONS_28[0], TRADITIONAL_MANSIONS_28[18]).yaoRelation, '乙生甲');
+  const person = createDefaultPersonalCase({ year: '2000', month: '1', day: '1', timeIndex: 'unknown' });
+  const options = { flowYear: 2026 };
+  for (const method of ['maya', 'suyao'] as const) {
+    const expected = { year: 2026, month: 6, day: 15 };
+    assert.deepEqual(buildPersonalChartPayload(person, method, '流年', options).targetDate, expected);
+    assert.deepEqual(buildCompatibilityChartPayload(person, person, method, '流年', options).targetDate, expected);
+  }
+  const result = await calculate('suyao', buildCompatibilityChartPayload(person, person, 'suyao', '流年', options));
+  const { mansions28, targetDay } = result.data;
+  assert.equal(result.data.person1.clockProvided, false);
+  assert.equal(mansions28.person1.duty.index28, result.data.person1.dutyMansion.index28);
+  assert.equal(mansions28.targetDuty.index28, targetDay.dutyMansion.index28);
+  assert.equal(mansions28.targetDuty.name, calculateDutyMansion28({ year: 2026, month: 6, day: 15 }).name);
+  for (const position of [mansions28.person1.astronomical.sun, mansions28.person1.astronomical.moon]) {
+    assert.ok(position.longitude >= 0 && position.longitude < 360);
+    assert.ok(position.degreeInMansion >= 0 && position.degreeInMansion < 40);
+  }
+  assert.match(result.prompt.text, /【中国传统二十八星宿（演禽全宿）】/);
+  assert.match(result.prompt.text, /双人演禽/);
 });

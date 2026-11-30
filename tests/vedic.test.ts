@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculate, reprompt } from '../src/core';
 import worker from '../src/worker';
+import { ASHTAKAVARGA_PLANETS, BAV_EXPECTED_TOTALS, BAV_RULES, calculateAshtakavarga, gradeSavBindus } from '../src/systems/vedic/ashtakavarga';
+import { calculateAshtakoota, calcBhakoot, calcNadi, getVashyaTypeIndex, NAKSHATRA_GANA, NAKSHATRA_NADI, YONI_SCORE_MATRIX } from '../src/systems/vedic/ashtakoota';
+import { evaluateGochara, evaluateKalaSarpa, evaluateVedicDoshas, KALA_SARPA_NAMES } from '../src/systems/vedic/dosha';
+import { VIMSHOTTARI_YEARS } from '../src/systems/vedic/constants';
+import { buildVimshottariAntardashas } from '../src/web-boards/vedic-board';
 
 const birth = {
   year: 1990,
@@ -27,6 +32,8 @@ test('印度占星：恒星黄道 D1/D9/D10、Rahu/Ketu 180° 对冲、九大运
   assert.equal(data.basis.ayanamsa, 'lahiri');
   assert.equal(data.basis.houseSystem, 'whole_sign');
   assert.equal(data.houses.length, 12);
+  assert.equal(data.ashtakavarga.grandTotal, 337);
+  assert.equal(data.gochara.referenceTime, '2026-06-15T12:00:00.000Z');
 
   // Rahu 与 Ketu 恒差 180°
   const rahuLon = data.grahas.rahu.lon;
@@ -51,6 +58,12 @@ test('印度占星：恒星黄道 D1/D9/D10、Rahu/Ketu 180° 对冲、九大运
   assert.ok(data.dashas.active);
   assert.ok(data.dashas.active.vimshottari.maha);
   assert.ok(data.dashas.active.vimshottari.antar);
+  assert.equal(data.gochara.dasha.lord, data.dashas.active.vimshottari.mahaKey);
+  const activeIndex = data.dashas.vimshottariTimeline.findIndex((period) => period.isActive);
+  const activePeriod = data.dashas.vimshottariTimeline[activeIndex];
+  const subPeriods = buildVimshottariAntardashas(activePeriod.lord, activeIndex === 0 ? data.dashas.firstMahaStartJd : activePeriod.startJd);
+  const activeSub = subPeriods.find((period) => period.startJd <= data.dashas.active.targetJdUt && data.dashas.active.targetJdUt < period.endJd);
+  assert.equal(activeSub?.lord, data.dashas.active.vimshottari.antarKey);
 
   // Yogas 与 Graha Drishti 网络
   assert.ok(Array.isArray(data.yogas.verifiedList) && data.yogas.verifiedList.length > 0);
@@ -61,14 +74,27 @@ test('印度占星：恒星黄道 D1/D9/D10、Rahu/Ketu 180° 对冲、九大运
 });
 
 test('印度占星：切换岁差口径改变黄经、防篡改 reprompt、Worker HTTP 与 MCP 调用', async () => {
-  const lahiri = await calculate('vedic', { birth, question: '岁差对照', options: { ayanamsa: 'lahiri' } });
+  const lahiri = await calculate('vedic', { birth, question: '岁差对照', options: { ayanamsa: 'lahiri' }, currentTime: '2026-06-15T12:00:00Z' });
   const raman = await calculate('vedic', { birth, question: '岁差对照', options: { ayanamsa: 'raman' } });
   assert.notEqual(lahiri.data.grahas.sun.lon, raman.data.grahas.sun.lon);
   assert.equal(raman.data.basis.ayanamsa, 'raman');
 
   const saved = JSON.parse(JSON.stringify(lahiri));
-  const next = await reprompt({ method: 'vedic', result: saved, question: '感情大运如何？' });
+  const next = await reprompt({ method: 'vedic', result: saved, question: '感情大运如何？', currentTime: '2030-01-01T00:00:00Z' });
   assert.match(next.prompt.text, /感情大运如何？/);
+  assert.equal(lahiri.data.gochara.referenceTime, '2026-06-15T12:00:00.000Z');
+  assert.match(next.prompt.text, /2030-01-01T00:00:00\.000Z/);
+  assert.deepEqual(Object.keys(lahiri.data.input).sort(), ['birth', 'options']);
+
+  const legacy = JSON.parse(JSON.stringify(saved));
+  delete legacy.data.ashtakavarga;
+  delete legacy.data.gochara;
+  delete legacy.data.doshas;
+  delete legacy.data.dashas.firstMahaStartJd;
+  legacy.data.dashas.active = null;
+  for (const period of legacy.data.dashas.vimshottariTimeline) period.isActive = false;
+  legacy.data.limitations.unshift('未指定 referenceTime，当前大运时间线仅列九段起止，未锁定单一参考时刻的三限明细。');
+  assert.match((await reprompt({ method: 'vedic', result: legacy, question: '旧盘追问' })).prompt.text, /旧盘追问/);
 
   saved.data.grahas.sun.lon += 1;
   await assert.rejects(() => reprompt({ method: 'vedic', result: saved, question: '追问' }), /不一致/);
@@ -89,4 +115,163 @@ test('印度占星：切换岁差口径改变黄经、防篡改 reprompt、Worke
   assert.equal(mcp.status, 200);
   const payload: any = await mcp.json();
   assert.equal(payload.result.structuredContent.data.basis.ayanamsa, 'lahiri');
+});
+
+const chartSigns = { sun: 0, moon: 2, mars: 5, mercury: 1, jupiter: 3, venus: 10, saturn: 9, rahu: 11, ketu: 5 };
+function natalGrahas(signs: typeof chartSigns) {
+  const placements = Object.entries(signs).map(([key, signIndex]) => [key, { signIndex, lon: signIndex * 30 + 5 }]);
+  return Object.fromEntries(placements) as Record<keyof typeof chartSigns, { signIndex: number; lon: number }>;
+}
+
+test('八分盘查表：七星分数守恒，任意整宫起点的总吉点恒为 337', () => {
+  for (const key of ASHTAKAVARGA_PLANETS) {
+    assert.equal(Object.values(BAV_RULES[key]).reduce((sum, houses) => sum + new Set(houses).size, 0), BAV_EXPECTED_TOTALS[key]);
+  }
+  for (let seed = 0; seed < 100; seed++) {
+    const signs = Object.fromEntries([...ASHTAKAVARGA_PLANETS, 'lagna'].map((key, index) => [key, (seed * seed + seed * index + index ** 3) % 12]));
+    const result = calculateAshtakavarga(signs as Parameters<typeof calculateAshtakavarga>[0]);
+    assert.equal(result.grandTotal, 337);
+    for (const key of ASHTAKAVARGA_PLANETS) {
+      assert.equal(result.bavBySign[key].reduce((total, score) => total + score), BAV_EXPECTED_TOTALS[key]);
+      assert.equal(result.bavByHouse[key][0], result.bavBySign[key][signs.lagna]);
+    }
+    assert.equal(result.savByHouse.reduce((total, score) => total + score), 337);
+    assert.equal(result.savByHouse[0], result.savBySign[signs.lagna]);
+  }
+  assert.deepEqual([24, 25, 27, 28, 29, 30].map(gradeSavBindus), ['weak', 'average', 'average', 'strong', 'strong', 'very_strong']);
+});
+
+test('土星过境：月亮起算十二、一、二宫依次对应七年半三阶段，四、八宫为小土星期', () => {
+  const referenceTime = '2026-06-15T12:00:00Z';
+  const ashtakavarga = calculateAshtakavarga({ ...chartSigns, lagna: 1 });
+  const transit = evaluateGochara(natalGrahas(chartSigns), 1, ashtakavarga, { referenceTime });
+  const transitSign = transit.saturn.signIndex;
+  assert.equal(transitSign, 11);
+  for (const [house, phase, dhaiya] of [
+    [12, 'rising', null], [1, 'peak', null], [2, 'setting', null],
+    [4, null, 'kantaka_shani'], [8, null, 'ashtama_shani'],
+  ] as const) {
+    const moon = (transitSign - house + 13) % 12;
+    const result = evaluateGochara(natalGrahas({ ...chartSigns, moon }), 1, ashtakavarga, { referenceTime });
+    assert.equal(result.saturn.houseFromMoon, house);
+    assert.equal(result.saturn.sadeSatiPhase, phase);
+    assert.equal(result.saturn.dhaiyaType, dhaiya);
+  }
+  const jupiterSign = transit.jupiter.signIndex;
+  const moon = (jupiterSign + 11) % 12;
+  const supported = structuredClone(ashtakavarga);
+  supported.bavBySign.jupiter[jupiterSign] = 4;
+  supported.savBySign[jupiterSign] = 28;
+  const result = evaluateGochara(natalGrahas({ ...chartSigns, moon, mercury: (jupiterSign + 4) % 12 }), 1, supported, { referenceTime, dashaLord: 'mercury' });
+  assert.equal(result.dasha.natalActivation, true);
+  assert.equal(result.dasha.aspectFromJupiter, 5);
+  assert.equal(result.dasha.dashaTransitSynergy, 'strong_auspicious');
+  assert.equal(result.jupiter.weight, 'supportive');
+  assert.equal(result.jupiter.vedhaHouse, 12);
+  const vedha = evaluateGochara(natalGrahas({ ...chartSigns, moon: 9 }), 1, ashtakavarga, { referenceTime });
+  assert.equal(vedha.jupiter.houseFromMoon, 7);
+  assert.equal(vedha.jupiter.vedhaHouse, 3);
+  assert.equal(vedha.jupiter.vedhaActive, true);
+  assert.ok(vedha.jupiter.vedhaPlanets.includes('saturn'));
+});
+
+test('火星煞分级和豁免，以及跨零度的双向蛇局', () => {
+  const raw = evaluateVedicDoshas(natalGrahas(chartSigns), 1).manglik;
+  assert.deepEqual(raw.hits, [{ from: 'moon', house: 4, weight: 1.5 }, { from: 'venus', house: 8, weight: 2 }]);
+  assert.equal(raw.effectiveSeverity, 'high');
+  const exalted = evaluateVedicDoshas(natalGrahas({ ...chartSigns, mars: 9 }), 2).manglik;
+  assert.equal(exalted.effectiveSeverity, 'cancelled');
+  assert.ok(exalted.exemptions.some(({ id }) => id === 'mars_own_or_exalted'));
+  const special = evaluateVedicDoshas(natalGrahas({ ...chartSigns, moon: 4 }), 1).manglik;
+  assert.ok(special.exemptions.some(({ id }) => id === 'mars_friendly_or_special_signs'));
+  const allAries = Object.fromEntries(Object.keys(chartSigns).map((key) => [key, 0])) as typeof chartSigns;
+  const exempt = evaluateVedicDoshas(natalGrahas(allAries), 0).manglik;
+  assert.deepEqual(exempt.exemptions.map(({ id }) => id), [
+    'mars_own_or_exalted', 'jupiter_aspect_or_conjunct', 'venus_aspect_or_conjunct',
+    'mars_is_yogakaraka_or_lagna_lord', 'strong_benefics_in_kendra_or_moon', 'saturn_aspect_on_mars',
+  ]);
+
+  const longitudes = { rahu: 350, sun: 355, moon: 357, mars: 359, mercury: 0, jupiter: 2, venus: 5, saturn: 10 };
+  for (let lagna = 0; lagna < 12; lagna++) {
+    const result = evaluateKalaSarpa(longitudes, lagna);
+    assert.equal(result.status, 'full_strict');
+    assert.equal(result.direction, 'anuloma_rahu_to_ketu');
+    assert.equal(result.typeName, KALA_SARPA_NAMES[result.rahuHouse - 1]);
+  }
+  assert.equal(evaluateKalaSarpa({ ...longitudes, sun: 170 }, 0).status, 'full_with_conjunction');
+  assert.deepEqual(evaluateKalaSarpa({ ...longitudes, sun: 340 }, 0).outsidePlanets, ['sun']);
+  assert.equal(evaluateKalaSarpa({ ...longitudes, sun: 340, moon: 342 }, 0).status, 'none');
+  const reverse = Object.fromEntries(Object.entries(longitudes).map(([key, lon]) => [key, (700 - lon + 360) % 360]));
+  assert.equal(evaluateKalaSarpa(reverse as typeof longitudes, 0).direction, 'viloma_ketu_to_rahu');
+});
+
+test('八部合婚：八项满分合计 36，自配 28，低分豁免和火星煞互抵独立列明', () => {
+  const self = { rashiIndex: 0, degreeInSign: 1, nakshatraIndex: 0, pada: 1 };
+  const selfScore = calculateAshtakoota(self, self);
+  assert.deepEqual(selfScore.kootas.map(({ score }) => score), [1, 2, 3, 4, 5, 6, 7, 0]);
+  assert.equal(selfScore.maxScore, 36);
+  assert.equal(selfScore.totalScore, 28);
+  assert.equal(selfScore.nadi.cancelled, false);
+  assert.ok(selfScore.warnings.some((warning) => warning.includes('同脉')));
+  assert.deepEqual([8, 9].map((sign) => [14.999, 15].map((degree) => getVashyaTypeIndex(sign, degree))), [[1, 0], [0, 2]]);
+  for (const [index, row] of YONI_SCORE_MATRIX.entries()) {
+    assert.equal(row.length, 14);
+    assert.equal(row[index], 4);
+    assert.equal(row.filter((score) => score === 0).length, 1);
+    assert.ok(row.every((score, column) => score === YONI_SCORE_MATRIX[column][index]));
+  }
+  for (const table of [NAKSHATRA_GANA, NAKSHATRA_NADI]) {
+    for (const kind of new Set(table)) assert.equal(table.filter((value) => value === kind).length, 9);
+  }
+  assert.ok(NAKSHATRA_NADI.every((kind, index) => kind === ['Adi', 'Madhya', 'Antya', 'Antya', 'Madhya', 'Adi'][index % 6]));
+  const sameSign1 = { rashiIndex: 5, degreeInSign: 2, nakshatraIndex: 11, pada: 2 };
+  const sameSign2 = { rashiIndex: 5, degreeInSign: 12, nakshatraIndex: 12, pada: 1 };
+  assert.deepEqual(calcNadi(sameSign1, sameSign2).cancellationReasons, ['同星座异宿']);
+  assert.deepEqual(calcNadi(sameSign1, { ...sameSign1, rashiIndex: 4, degreeInSign: 28, pada: 1 }).cancellationReasons, ['同宿异星座']);
+  assert.deepEqual(calcNadi(sameSign1, { ...sameSign1, degreeInSign: 4, pada: 3 }).cancellationReasons, ['同宿同星座异足']);
+  assert.equal(calcNadi(sameSign1, sameSign2).score, 0);
+  assert.equal(calcBhakoot(9, 10).cancelled, true);
+  assert.equal(calcBhakoot(9, 10).score, 0);
+  assert.equal(calcBhakoot(0, 1, 9, 10).cancelled, true);
+  const other = { rashiIndex: 10, degreeInSign: 19, nakshatraIndex: 23, pada: 4 };
+  const directed = calculateAshtakoota(self, other);
+  assert.equal(calculateAshtakoota(other, self).totalScore, directed.p2AsGroomTotalScore);
+  assert.equal(calculateAshtakoota(self, other, 'p2_as_groom').totalScore, directed.p2AsGroomTotalScore);
+  assert.equal(calculateAshtakoota(self, other, 'symmetric').totalScore, calculateAshtakoota(other, self, 'symmetric').totalScore);
+
+  const manglik = evaluateVedicDoshas(natalGrahas(chartSigns), 1).manglik;
+  assert.equal(evaluateVedicDoshas(natalGrahas(chartSigns), 1, true, manglik).manglikMatch?.mutual_manglik_cancellation, true);
+  const pairing = calculateAshtakoota({ ...self, manglik }, { ...other, manglik });
+  assert.equal(pairing.mutual_manglik_cancellation, true);
+  assert.ok(pairing.cancellationReasons.some((reason) => reason.includes('互抵')));
+  assert.equal(calculateAshtakoota({ ...self, manglik }, other).mutual_manglik_cancellation, false);
+  assert.ok(calculateAshtakoota({ ...self, manglik }, other).warnings.some((warning) => warning.includes('火星煞')));
+});
+
+test('九步中运依大运主起算，首运依据完整大运长度', () => {
+  const antar = buildVimshottariAntardashas('rahu', 2_450_000);
+  assert.deepEqual(antar.map(({ lord }) => lord), ['rahu', 'jupiter', 'saturn', 'mercury', 'ketu', 'venus', 'sun', 'moon', 'mars']);
+  assert.equal(antar[0].years, VIMSHOTTARI_YEARS.rahu * (VIMSHOTTARI_YEARS.rahu / 120));
+  assert.ok(Math.abs(antar[8].endJd - antar[0].startJd - VIMSHOTTARI_YEARS.rahu * 365.25) < 1e-8);
+});
+
+test('双盘本命与参考时刻分开解读，序列化后可追问并拒绝篡改', async () => {
+  const referenceTime = '2027-08-01T12:00:00Z';
+  const result = await calculate('vedic', { birth, birth2: birth, referenceTime, currentTime: '2025-01-01T00:00:00Z', question: '双方如何磨合？' });
+  assert.deepEqual(result.data.partner?.grahas.moon, result.data.grahas.moon);
+  assert.equal(result.data.synastry?.totalScore, 28);
+  assert.deepEqual(Object.keys(result.data.input).sort(), ['birth', 'birth2', 'referenceTime']);
+  const headers = [...result.prompt.text.matchAll(/^【([^】]+)】/gm)].map((match) => match[1]);
+  assert.equal(headers.length, new Set(headers).size);
+  assert.ok(headers.indexOf('局势要点') >= 0 && headers.indexOf('局势要点') <= 2);
+  assert.match(result.prompt.text, /【双人八部合婚】[\s\S]*28\/36/);
+  assert.match(result.prompt.text, /2027-08-01T12:00:00\.000Z/);
+  assert.doesNotMatch(result.prompt.text, /\[object Object\]|\(\)|（）|referenceTime|whole_sign|mutual_manglik_cancellation/);
+  const saved = JSON.parse(JSON.stringify(result));
+  const next = await reprompt({ method: 'vedic', result: saved, question: '谁需要留意同脉？' });
+  assert.match(next.prompt.text, /谁需要留意同脉？/);
+  assert.match(next.prompt.text, /【双人八部合婚】/);
+  assert.match(next.prompt.text, /2027-08-01T12:00:00\.000Z/);
+  saved.data.synastry.totalScore += 1;
+  await assert.rejects(() => reprompt({ method: 'vedic', result: saved, question: '追问' }), /不一致/);
 });

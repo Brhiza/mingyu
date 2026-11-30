@@ -24,7 +24,7 @@ export function renderRunesBoard(host: HTMLElement, raw: unknown): boolean {
   shell.append(
     createBoardHeader(`卢恩符文 · ${spreadNameZh}`, asString(data.drawMethod), [
       { text: `${drawn.length} 枚`, tone: 'accent' },
-      { text: allowReversed === false ? '仅正位' : '启用正逆位' },
+      { text: allowReversed === false ? '仅正位' : '含正逆位' },
     ]),
   );
 
@@ -39,69 +39,71 @@ export function renderRunesBoard(host: HTMLElement, raw: unknown): boolean {
   }
 
   const metaGrid = createMetaGrid([
-    ['埃特分布', Object.entries(aettCounter).map(([k, v]) => `${k}×${v}`).join(' · ') || '—'],
-    ['元素分布', Object.entries(elemCounter).map(([k, v]) => `${k}×${v}`).join(' · ') || '—'],
+    ['埃特分布', Object.entries(aettCounter).map(([k, v]) => `${k} ×${v}`).join(' · ') || '—'],
+    ['元素分布', Object.entries(elemCounter).map(([k, v]) => `${k} ×${v}`).join(' · ') || '—'],
   ]);
   if (metaGrid) shell.append(metaGrid);
 
-  const grid = el('div');
-  grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;';
+  const spreadModeClass =
+    drawn.length === 1
+      ? 'is-spread-single'
+      : drawn.length === 3
+        ? 'is-spread-three'
+        : 'is-spread-multi';
 
-  for (const item of drawn) {
+  const grid = el('div', { className: `runes-spread-grid ${spreadModeClass}` });
+
+  for (const [idx, item] of drawn.entries()) {
     const rune = asRecord(item.rune);
     const reversed = asBoolean(item.reversed) === true;
     const symText = asString(rune?.symbol) ?? '᛭';
-    const card = el('div', { className: 'wb-card' });
-    card.style.cssText = 'padding:12px;display:flex;flex-direction:column;gap:6px;';
+    const posIndex = asNumber(item.positionIndex) ?? idx + 1;
+    const posName = asString(item.positionName) ?? `第 ${posIndex} 位`;
 
-    const top = el('div');
-    top.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;';
-    const pos = el('span', {
-      text: `[${String(asNumber(item.positionIndex) ?? '')}] ${asString(item.positionName) ?? ''}`,
-    });
-    pos.style.cssText = 'font-size:12px;font-weight:700;';
-    const ori = el('span', { text: asString(item.orientationLabel) ?? (reversed ? '逆位' : '正位') });
-    ori.style.cssText = `font-size:11px;padding:2px 6px;border-radius:4px;background:${reversed ? '#fee2e2' : '#ecfdf5'};color:${reversed ? '#991b1b' : '#065f46'};`;
-    top.append(pos, ori);
+    const card = el('article', { className: `wb-card runes-stone-card${reversed ? ' is-reversed' : ''}` });
 
-    const hero = el('div');
-    hero.style.cssText = 'display:flex;align-items:center;gap:10px;';
-    const glyph = el('div', { text: symText });
-    glyph.style.cssText = [
-      'font-size:32px',
-      'line-height:1',
-      'width:44px',
-      'height:44px',
-      'display:flex',
-      'align-items:center',
-      'justify-content:center',
-      'border-radius:8px',
-      'background:var(--surface-muted,#f3f4f6)',
-      reversed ? 'transform:rotate(180deg);' : '',
-    ].join(';');
+    const top = el(
+      'div',
+      { className: 'runes-stone-head' },
+      el(
+        'div',
+        { className: 'runes-stone-pos-wrap' },
+        el('span', { className: 'runes-pos-num', text: String(posIndex) }),
+        el('strong', { className: 'runes-pos-name', text: posName }),
+      ),
+      el('span', {
+        className: `runes-ori-badge ${reversed ? 'is-reversed' : 'is-upright'}`,
+        text: asString(item.orientationLabel) ?? (reversed ? '逆位' : '正位'),
+      }),
+    );
 
-    const titleWrap = el('div');
-    const nameLine = el('div', {
-      text: `${asString(rune?.nameOldNorse) ?? ''} · ${asString(rune?.nameZh) ?? ''}`,
-    });
-    nameLine.style.cssText = 'font-size:13px;font-weight:700;';
-    const subLine = el('div', {
-      text: `${asString(item.positionRole) ?? ''} ｜ ${asString(rune?.elementZh) ?? ''}元素`,
-    });
-    subLine.style.cssText = 'font-size:11px;opacity:0.75;';
-    titleWrap.append(nameLine, subLine);
-    hero.append(glyph, titleWrap);
+    const glyphTile = el(
+      'div',
+      { className: `runes-glyph-tile${reversed ? ' is-reversed' : ''}` },
+      el('span', { className: 'runes-glyph-char', text: symText }),
+    );
 
-    const meaning = el('div', { text: asString(item.activeMeaning) ?? '' });
-    meaning.style.cssText = 'font-size:12px;line-height:1.55;';
+    const titleWrap = el(
+      'div',
+      { className: 'runes-stone-titles' },
+      el('strong', {
+        className: 'runes-stone-name',
+        text: `${asString(rune?.nameZh) ?? ''}${rune?.nameOldNorse ? ` · ${asString(rune.nameOldNorse)}` : ''}`,
+      }),
+      el('div', {
+        className: 'runes-stone-sub',
+        text: `${asString(item.positionRole) ? `${asString(item.positionRole)} ｜ ` : ''}${asString(rune?.elementZh) ?? ''}元素`,
+      }),
+    );
+
+    const hero = el('div', { className: 'runes-stone-hero' }, glyphTile, titleWrap);
+    const meaning = el('div', { className: 'runes-stone-meaning', text: asString(item.activeMeaning) ?? '' });
 
     card.append(top, hero, meaning);
 
     const note = asString(item.orientationNote);
     if (note) {
-      const noteEl = el('div', { text: note });
-      noteEl.style.cssText = 'font-size:11px;opacity:0.78;border-top:1px dashed var(--border,#e5e7eb);padding-top:4px;';
-      card.append(noteEl);
+      card.append(el('div', { className: 'runes-stone-note', text: note }));
     }
 
     grid.append(card);

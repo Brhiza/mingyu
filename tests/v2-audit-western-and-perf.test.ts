@@ -6,6 +6,7 @@ import { embeddedData } from 'caelus/data-embedded';
 import { SolarDay } from 'tyme4ts';
 import { getPromptCatalog } from '../src/catalog';
 import { calculate } from '../src/core';
+import { sameJsonValue } from '../src/json-value';
 import { inferFortuneScope } from '../src/router-model/fortune-scope';
 import { calculateAstrocartographySummary, calculateAstroProfection, computeLoosingOfBondTimeline } from '../src/systems/astrology/advanced';
 import { houseAt } from '../src/systems/astrology/geometry';
@@ -98,11 +99,13 @@ test('七政真交点捕获两组短停逆，真、平交点范围复用公共�
     const a = await calculate('qizheng', input), b = await calculate('qizheng', { ...input, birth: { ...birth, second: 3 } });
     assert.deepEqual(first.flowing!.period, a.data.flowing!.period);
     assert.deepEqual(last.flowing!.period, b.data.flowing!.period);
+    assert.ok(sameJsonValue(first, a.data, 1e-9), `${nodeModel} 首秒单盘`);
+    assert.ok(sameJsonValue(last, b.data, 1e-9), `${nodeModel} 末秒单盘`);
     const stations = a.data.flowing!.period!.events.filter((event) => event.kind === '停逆' && event.movingStar === '罗睺(火余)');
     if (nodeModel === 'mean') {
       assert.deepEqual(stations, []);
-      assert.equal(hash(a.data), '626c0875136bec2274ff65ebcd351a3ca8bcc53f7a30a77a2c2b93bb41531306');
-      assert.equal(hash(scan), 'b7b9e9eebd38fda1eb038768033d990346a2a6aef62e9712f66115a777091a1f');
+      assert.equal(hash(a.data), '9118550feac9cbe292c386fbfc5b59610697a13696458201bb5f3b36e856cab0');
+      assert.equal(hash(scan), 'c6b6d6ffb83fb8dfacea6e6f5d271d0aa483d39954c4d62315eaec342e307403');
     } else {
       const recovered = new Set<number>();
       for (const [time, direction] of [

@@ -266,15 +266,23 @@
 
   .bazi-pillars-cell.is-multiline {
     flex-direction: column;
-    gap: 2px;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
     white-space: pre-line;
     line-height: 1.35;
+    text-align: center;
   }
 
   .bazi-meta-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0 auto;
     font-size: 0.78rem;
     color: var(--text-secondary);
     padding: 2px 5px;
+    text-align: center;
   }
 
   .bazi-cell-muted,
@@ -956,7 +964,7 @@
 
   .astrolabe-svg {
     width: 100%;
-    max-width: 320px;
+    max-width: 420px;
     height: auto;
     display: block;
   }
@@ -985,10 +993,10 @@
   }
 
   .astrolabe-zodiac-label {
-    font-size: 8.5px;
+    font-size: 13.5px;
     fill: var(--text-secondary);
     text-anchor: middle;
-    font-weight: 600;
+    font-weight: 700;
   }
 
   .astrolabe-house-line {
@@ -1004,7 +1012,8 @@
   }
 
   .astrolabe-house-num {
-    font-size: 7.5px;
+    font-size: 10.5px;
+    font-weight: 700;
     fill: var(--text-muted);
     text-anchor: middle;
   }
@@ -1037,10 +1046,10 @@
   }
 
   .astrolabe-planet-label {
-    font-size: 8.5px;
+    font-size: 11.5px;
     fill: var(--text-strong);
     text-anchor: middle;
-    font-weight: 600;
+    font-weight: 700;
   }
 
   .astrolabe-sidebar {
@@ -1151,9 +1160,10 @@
 
   .qz-svg {
     width: 100%;
-    max-width: 400px;
+    max-width: 440px;
     height: auto;
     display: block;
+    margin: 0 auto;
   }
 
   .qz-ring-outer,
@@ -1357,21 +1367,17 @@
     gap: 12px;
   }
 
-  .minglu-dossier-title-wrap {
+  .minglu-dossier-title-group {
     display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .minglu-dossier-eyebrow {
-    font-size: 0.76rem;
-    font-weight: 600;
-    color: var(--accent-strong);
-    letter-spacing: 0.04em;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    min-width: 0;
   }
 
   .minglu-dossier-title {
     font-size: 1.24rem;
+    margin: 0;
   }
 
   .minglu-dossier-badges {
@@ -1379,6 +1385,10 @@
     flex-wrap: wrap;
     gap: 6px;
     margin-top: 2px;
+  }
+
+  .minglu-header-summary {
+    margin-top: 0;
   }
 
   .minglu-copy-report-btn {
@@ -1396,7 +1406,7 @@
 
   .minglu-copy-report-btn:hover {
     background: var(--accent-strong);
-    color: #fff;
+    color: var(--accent-contrast);
   }
 
   .minglu-toc-bar {
@@ -1412,7 +1422,10 @@
   }
 
   .minglu-toc-pill {
-    padding: 5px 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 12px;
     border-radius: var(--radius-pill);
     border: 1px solid var(--border-soft);
     background: var(--surface-soft);
@@ -1420,26 +1433,63 @@
     font-size: 0.8rem;
     font-weight: 600;
     cursor: pointer;
+    text-decoration: none;
     transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
   }
 
-  .minglu-toc-pill:hover {
+  .minglu-toc-index {
+    font-size: 0.7rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+    font-weight: 700;
+  }
+
+  .minglu-toc-pill:hover,
+  .minglu-toc-pill:focus-visible,
+  .minglu-toc-pill.is-active {
     border-color: var(--accent-strong);
     background: var(--accent-soft);
     color: var(--accent-strong);
   }
 
-  .minglu-archetype-banner {
-    background: var(--surface-soft);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-control);
-    padding: 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+  .minglu-toc-pill.is-active .minglu-toc-index {
+    color: var(--accent-strong);
   }
 
-  .minglu-archetype-top {
+  .minglu-section-card {
+    display: grid;
+    gap: 14px;
+    scroll-margin-top: 16px;
+  }
+
+  .minglu-section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .minglu-section-num {
+    font-size: 0.76rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    color: var(--text-muted);
+    letter-spacing: 0.06em;
+  }
+
+  .minglu-subpanel {
+    display: grid;
+    align-content: start;
+    gap: 10px;
+    min-width: 0;
+    padding: 14px;
+    background: var(--surface-soft);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius-control);
+    overflow-wrap: anywhere;
+  }
+
+  .minglu-panel-head {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -1447,216 +1497,880 @@
     gap: 8px;
   }
 
-  .minglu-archetype-tag {
-    display: inline-flex;
-    align-items: center;
-    padding: 3px 10px;
-    border-radius: var(--radius-pill);
-    background: var(--accent-soft);
-    color: var(--accent-strong);
+  .minglu-cross-title {
+    margin: 0;
+    color: var(--text-strong);
+    font-size: 0.94rem;
+    font-weight: 700;
+    line-height: 1.4;
+  }
+
+  .minglu-subblock-label {
+    margin: 0;
     font-size: 0.78rem;
     font-weight: 700;
+    color: var(--text-secondary);
+    letter-spacing: 0.04em;
   }
 
-  .minglu-archetype-sub {
-    font-size: 0.76rem;
-    color: var(--text-muted);
-  }
-
-  .minglu-archetype-headline {
+  .minglu-card-note,
+  .minglu-notice {
     margin: 0;
-    font-family: var(--font-serif);
-    font-size: 1.32rem;
-    font-weight: 800;
-    color: var(--text-strong);
-  }
-
-  .minglu-archetype-desc {
-    margin: 0;
-    font-size: 0.9rem;
-    line-height: 1.65;
-    color: var(--text-primary);
-  }
-
-  .minglu-plain-callout {
-    background: var(--surface-soft);
-    border-left: 3px solid var(--accent-strong);
-    border-radius: var(--radius-compact);
-    padding: 11px 14px;
-    font-size: 0.86rem;
-    line-height: 1.65;
-    color: var(--text-primary);
-  }
-
-  .minglu-dual-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-    gap: 12px;
-  }
-
-  .minglu-guide-subcard,
-  .minglu-pillar-story-card,
-  .minglu-wuxing-card,
-  .minglu-cycle-card,
-  .minglu-shensha-card,
-  .minglu-ziwei-card,
-  .minglu-cross-card,
-  .minglu-bazhai-card,
-  .minglu-glossary-card {
-    background: var(--surface-soft);
-    border: 1px solid var(--border-soft);
-    border-radius: var(--radius-control);
-    padding: 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .minglu-subcard-title,
-  .minglu-subblock-title,
-  .minglu-cross-title {
-    margin: 4px 0 0;
-    font-size: 0.92rem;
-    font-weight: 700;
-    color: var(--text-strong);
-  }
-
-  .minglu-bullet-list {
-    margin: 0;
-    padding-left: 18px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    font-size: 0.84rem;
+    color: var(--text-secondary);
+    font-size: 0.82rem;
     line-height: 1.55;
+  }
+
+  .minglu-notice {
+    padding: 10px 12px;
+    background: var(--accent-soft);
+    border-inline-start: 3px solid var(--accent-strong);
+    border-radius: var(--radius-compact);
     color: var(--text-primary);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+
+  /* 五行字体着色 */
+  .minglu-gz-chars {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 2px;
+  }
+
+  .is-wx-mu {
+    color: var(--wuxing-mu);
+  }
+
+  .is-wx-huo {
+    color: var(--wuxing-huo);
+  }
+
+  .is-wx-tu {
+    color: var(--wuxing-tu);
+  }
+
+  .is-wx-jin {
+    color: var(--wuxing-jin);
+  }
+
+  .is-wx-shui {
+    color: var(--wuxing-shui);
+  }
+
+  /* 1. 四柱命盘 */
+  .minglu-pillars-wrap {
+    display: grid;
+    gap: 12px;
   }
 
   .minglu-pillars-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
   }
 
-  .minglu-pillar-card-top,
-  .minglu-wuxing-card-top,
-  .minglu-cycle-top,
-  .minglu-shensha-top,
-  .minglu-ziwei-card-top,
-  .minglu-bazhai-top,
-  .minglu-glossary-top {
+  .minglu-pillar-card,
+  .minglu-pillar-unknown {
+    display: grid;
+    align-content: start;
+    gap: 10px;
+    min-width: 0;
+    padding: 14px 12px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border-soft);
+    background: var(--surface-soft);
+  }
+
+  .minglu-pillar-card.is-day-master {
+    border-color: var(--accent-strong);
+    background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface-soft));
+  }
+
+  .minglu-pillar-unknown {
+    border-style: dashed;
+    background: transparent;
+    justify-items: center;
+    align-content: center;
+    text-align: center;
+    min-height: 140px;
+    gap: 6px;
+  }
+
+  .minglu-pillar-unknown-title {
+    font-size: 0.92rem;
+    color: var(--text-secondary);
+  }
+
+  .minglu-pillar-unknown-sub {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+  }
+
+  .minglu-pillar-top {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 6px;
   }
 
-  .minglu-pillar-act {
+  .minglu-pillar-label {
     font-size: 0.76rem;
     font-weight: 700;
-    color: var(--accent-strong);
+    color: var(--text-secondary);
   }
 
-  .minglu-pillar-age {
-    font-size: 0.74rem;
-    color: var(--text-muted);
+  .minglu-pillar-god {
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--surface-base);
+    border: 1px solid var(--border-soft);
+    color: var(--text-secondary);
   }
 
-  .minglu-pillar-main-row {
-    display: flex;
-    align-items: center;
-    gap: 12px;
+  .minglu-pillar-god.is-day-master {
+    background: var(--accent-strong);
+    border-color: var(--accent-strong);
+    color: var(--accent-contrast);
   }
 
   .minglu-pillar-gz {
     font-family: var(--font-serif);
-    font-size: 1.65rem;
+    font-size: 1.72rem;
     font-weight: 800;
-    line-height: 1.1;
-    color: var(--text-strong);
+    line-height: 1.15;
+    letter-spacing: 0.06em;
+    padding: 4px 0;
   }
 
-  .minglu-pillar-tags {
+  .minglu-pillar-candidates {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
+    gap: 6px;
   }
 
-  .minglu-pillar-hidden {
+  .minglu-pillar-meta {
+    display: grid;
+    gap: 5px;
+    margin: 0;
+    padding-top: 8px;
+    border-top: 1px dashed var(--border-soft);
     font-size: 0.78rem;
+  }
+
+  .minglu-pillar-meta-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .minglu-pillar-meta-row dt {
+    color: var(--text-muted);
+    font-weight: 600;
+    flex: 0 0 auto;
+  }
+
+  .minglu-pillar-meta-row dd {
+    margin: 0;
+    color: var(--text-primary);
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+
+  .minglu-extra-strip {
+    display: grid;
+    gap: 8px;
+    padding: 12px 14px;
+    border-radius: var(--radius-control);
+    background: var(--surface-base);
+    border: 1px solid var(--border-soft);
+  }
+
+  .minglu-extra-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .minglu-extra-tile {
+    display: grid;
+    gap: 3px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: var(--surface-soft);
+    border: 1px solid var(--border-soft);
+  }
+
+  .minglu-extra-tile-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 0.74rem;
+  }
+
+  .minglu-extra-name {
+    font-weight: 700;
     color: var(--text-secondary);
   }
 
-  .minglu-pillar-desc,
-  .minglu-cycle-desc,
-  .minglu-shensha-desc,
-  .minglu-ziwei-desc,
-  .minglu-bazhai-desc,
-  .minglu-glossary-desc {
-    margin: 0;
-    font-size: 0.82rem;
-    line-height: 1.58;
-    color: var(--text-primary);
+  .minglu-extra-god {
+    font-size: 0.7rem;
+    color: var(--accent-strong);
   }
 
-  .minglu-wuxing-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-    gap: 10px;
-  }
-
-  .minglu-wuxing-card.is-favorable,
-  .minglu-cycle-card.is-current,
-  .minglu-shensha-card.is-lucky {
-    border-color: var(--accent-strong);
-  }
-
-  .minglu-wuxing-name,
-  .minglu-cycle-gz,
-  .minglu-shensha-name,
-  .minglu-ziwei-title,
-  .minglu-glossary-term {
-    font-size: 0.94rem;
+  .minglu-extra-gz {
+    font-family: var(--font-serif);
+    font-size: 1.12rem;
     font-weight: 700;
-    color: var(--text-strong);
   }
 
-  .minglu-wuxing-detail,
-  .minglu-cycle-years,
-  .minglu-ziwei-minors,
-  .minglu-glossary-source {
-    font-size: 0.76rem;
+  .minglu-extra-nayin {
+    font-size: 0.72rem;
     color: var(--text-muted);
   }
 
-  .minglu-cycles-grid,
-  .minglu-shensha-grid,
-  .minglu-ziwei-grid,
-  .minglu-cross-grid,
-  .minglu-bazhai-grid,
-  .minglu-glossary-grid {
+  /* 2. 五行分布、格局与大运 */
+  .minglu-wuxing-wrap {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-    gap: 10px;
+    gap: 12px;
   }
 
-  .minglu-shensha-chips,
-  .minglu-glossary-term-wrap {
+  .minglu-wuxing-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: 12px;
+  }
+
+  .minglu-wuxing-single {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .minglu-wx-bars {
+    display: grid;
+    gap: 9px;
+  }
+
+  .minglu-wx-row {
+    display: grid;
+    grid-template-columns: 76px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.82rem;
+  }
+
+  .minglu-wx-name-col {
     display: inline-flex;
     align-items: center;
     gap: 6px;
   }
 
-  .minglu-ziwei-stars {
-    font-size: 0.84rem;
-    font-weight: 600;
+  .minglu-wx-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: currentColor;
+    flex: 0 0 auto;
+  }
+
+  .minglu-wx-name {
+    font-weight: 700;
+    color: var(--text-strong);
+  }
+
+  .minglu-wx-fav-tag {
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--accent-soft);
     color: var(--accent-strong);
   }
 
-  .minglu-glossary-pinyin {
-    font-size: 0.74rem;
+  .minglu-wx-track {
+    height: 8px;
+    border-radius: 999px;
+    background: var(--surface-base);
+    border: 1px solid var(--border-soft);
+    overflow: hidden;
+  }
+
+  .minglu-wx-fill {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: currentColor;
+    opacity: 0.85;
+  }
+
+  .minglu-wx-count {
+    font-size: 0.76rem;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .minglu-kv-list {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    font-size: 0.83rem;
+    line-height: 1.48;
+  }
+
+  .minglu-kv-list.is-two-col {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 14px;
+  }
+
+  .minglu-kv-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 5px;
+    border-bottom: 1px dashed color-mix(in srgb, var(--border-soft) 75%, transparent);
+  }
+
+  .minglu-kv-row:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+
+  .minglu-kv-row dt {
+    color: var(--text-secondary);
+    font-size: 0.78rem;
+    font-weight: 600;
+    flex: 0 0 auto;
+  }
+
+  .minglu-kv-row dd {
+    margin: 0;
+    color: var(--text-primary);
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+
+  .minglu-special-patterns {
+    display: grid;
+    gap: 6px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-soft);
+  }
+
+  .minglu-special-list {
+    display: grid;
+    gap: 6px;
+  }
+
+  .minglu-special-item {
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: var(--surface-base);
+    border: 1px solid var(--border-soft);
+  }
+
+  .minglu-special-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .minglu-special-name {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--text-strong);
+  }
+
+  .minglu-special-basis {
+    margin: 3px 0 0;
+    font-size: 0.76rem;
+    color: var(--text-secondary);
+    line-height: 1.45;
+  }
+
+  .minglu-dayun-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+    gap: 8px;
+  }
+
+  .minglu-dayun-chip {
+    display: grid;
+    justify-items: center;
+    gap: 3px;
+    padding: 9px 6px;
+    border-radius: 10px;
+    background: var(--surface-base);
+    border: 1px solid var(--border-soft);
+    text-align: center;
+  }
+
+  .minglu-dayun-chip.is-current {
+    border-color: var(--accent-strong);
+    background: var(--accent-soft);
+  }
+
+  .minglu-dayun-step,
+  .minglu-dayun-years {
+    font-size: 0.7rem;
     color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .minglu-dayun-gz {
+    font-family: var(--font-serif);
+    font-size: 1.08rem;
+    font-weight: 700;
+  }
+
+  .minglu-dayun-now {
+    font-size: 0.66rem;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--accent-strong);
+    color: var(--accent-contrast);
+  }
+
+  /* 3. 吉神凶煞紧凑墙 */
+  .minglu-shensha-wall {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .minglu-shensha-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: var(--surface-soft);
+    border: 1px solid var(--border-soft);
+  }
+
+  .minglu-shensha-name {
+    font-size: 0.83rem;
+    font-weight: 700;
+    color: var(--text-strong);
+  }
+
+  .minglu-shensha-pos {
+    font-size: 0.72rem;
+    color: var(--text-secondary);
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--surface-base);
+    border: 1px solid var(--border-soft);
+  }
+
+  /* 4. 紫微十二宫 */
+  .minglu-ziwei-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .minglu-ziwei-card {
+    display: grid;
+    align-content: start;
+    gap: 7px;
+    min-width: 0;
+    padding: 11px 12px;
+    border-radius: var(--radius-control);
+    background: var(--surface-soft);
+    border: 1px solid var(--border-soft);
+  }
+
+  .minglu-ziwei-card.is-ming {
+    border-color: var(--accent-strong);
+    background: color-mix(in srgb, var(--accent-soft) 50%, var(--surface-soft));
+  }
+
+  .minglu-ziwei-card.is-body {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wuxing-tu) 45%, transparent);
+  }
+
+  .minglu-ziwei-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .minglu-ziwei-name-group {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .minglu-ziwei-title {
+    margin: 0;
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--text-strong);
+  }
+
+  .minglu-ziwei-role {
+    font-size: 0.65rem;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
+
+  .minglu-ziwei-role.is-origin {
+    background: color-mix(in srgb, var(--wuxing-mu) 15%, transparent);
+    color: var(--wuxing-mu);
+  }
+
+  .minglu-ziwei-gz {
+    font-family: var(--font-serif);
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
+
+  .minglu-ziwei-majors {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    min-height: 22px;
+    align-items: center;
+  }
+
+  .minglu-ziwei-star {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: var(--surface-base);
+    border: 1px solid var(--border-soft);
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text-strong);
+  }
+
+  .minglu-ziwei-star-bright {
+    font-size: 0.68rem;
+    color: var(--text-muted);
+    font-weight: 500;
+  }
+
+  .minglu-ziwei-mutagen {
+    font-size: 0.66rem;
+    font-weight: 700;
+    padding: 0 4px;
+    border-radius: 4px;
+  }
+
+  .minglu-ziwei-mutagen[data-mutagen='禄'] {
+    background: color-mix(in srgb, var(--wuxing-mu) 16%, transparent);
+    color: var(--wuxing-mu);
+  }
+
+  .minglu-ziwei-mutagen[data-mutagen='权'] {
+    background: color-mix(in srgb, var(--wuxing-huo) 16%, transparent);
+    color: var(--wuxing-huo);
+  }
+
+  .minglu-ziwei-mutagen[data-mutagen='科'] {
+    background: color-mix(in srgb, var(--wuxing-shui) 16%, transparent);
+    color: var(--wuxing-shui);
+  }
+
+  .minglu-ziwei-mutagen[data-mutagen='忌'] {
+    background: color-mix(in srgb, var(--danger-text, #b91c1c) 16%, transparent);
+    color: var(--danger-text, #b91c1c);
+  }
+
+  .minglu-ziwei-empty,
+  .minglu-ziwei-minors {
+    margin: 0;
+    font-size: 0.73rem;
+    color: var(--text-muted);
+    line-height: 1.45;
+  }
+
+  /* 5-7. 其他体系卡片 */
+  .minglu-systems-grid {
+    display: grid;
+    gap: 12px;
+  }
+
+  .minglu-systems-grid.is-cols-1 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .minglu-systems-grid.is-cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .minglu-systems-grid.is-cols-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .minglu-system-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .minglu-system-hero {
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--surface-base);
+    border: 1px solid var(--border-soft);
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--text-strong);
+    line-height: 1.45;
+  }
+
+  /* 8. 跨体系互证与方位 */
+  .minglu-corr-root {
+    display: grid;
+    gap: 14px;
+  }
+
+  .minglu-dim-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .minglu-dim-list {
+    display: grid;
+    gap: 6px;
+  }
+
+  .minglu-dim-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 8px;
+    font-size: 0.8rem;
+    line-height: 1.45;
+  }
+
+  .minglu-dim-sys {
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: var(--surface-base);
+    border: 1px solid var(--border-soft);
+    font-size: 0.71rem;
+    font-weight: 700;
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
+
+  .minglu-dim-val {
+    color: var(--text-primary);
+  }
+
+  .minglu-corr-stack {
+    display: grid;
+    gap: 12px;
+  }
+
+  .minglu-corr-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .minglu-corr-items {
+    display: grid;
+    gap: 8px;
+  }
+
+  .minglu-corr-item {
+    display: grid;
+    gap: 5px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--surface-base);
+    border: 1px solid var(--border-soft);
+  }
+
+  .minglu-corr-item-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .minglu-corr-badge {
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+  }
+
+  .minglu-corr-badge.is-corroboration {
+    background: color-mix(in srgb, var(--wuxing-mu) 16%, transparent);
+    color: var(--wuxing-mu);
+  }
+
+  .minglu-corr-badge.is-complement {
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
+
+  .minglu-corr-badge.is-divergence {
+    background: color-mix(in srgb, var(--wuxing-tu) 18%, transparent);
+    color: #b45309;
+  }
+
+  .minglu-corr-topic {
+    font-size: 0.85rem;
+    color: var(--text-strong);
+  }
+
+  .minglu-corr-signals {
+    margin: 0;
+    padding-left: 16px;
+    display: grid;
+    gap: 3px;
+    font-size: 0.81rem;
+    color: var(--text-primary);
+    line-height: 1.48;
+  }
+
+  .minglu-corr-cond {
+    margin: 0;
+    font-size: 0.77rem;
+    color: var(--text-secondary);
+    line-height: 1.45;
+  }
+
+  .minglu-bazhai-block {
+    display: grid;
+    gap: 10px;
+  }
+
+  .minglu-bazhai-dirs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .minglu-bazhai-dir-tile {
+    display: grid;
+    gap: 3px;
+    padding: 9px 10px;
+    border-radius: 10px;
+    background: var(--surface-base);
+    border: 1px solid var(--border-soft);
+    text-align: center;
+  }
+
+  .minglu-bazhai-dir-label {
+    font-size: 0.74rem;
+    color: var(--text-secondary);
+    font-weight: 600;
+  }
+
+  .minglu-bazhai-dir-val {
+    font-size: 0.96rem;
+    color: var(--text-strong);
+  }
+
+  .minglu-omitted-box {
+    display: grid;
+    gap: 6px;
+    padding: 11px 14px;
+    border-radius: var(--radius-control);
+    background: var(--surface-soft);
+    border: 1px dashed var(--border-strong);
+  }
+
+  .minglu-omitted-list {
+    margin: 0;
+    padding-left: 16px;
+    display: grid;
+    gap: 4px;
+    font-size: 0.81rem;
+    color: var(--text-secondary);
+    line-height: 1.48;
+  }
+
+  /* 9. 术语分组折叠 */
+  .minglu-glossary-groups {
+    display: grid;
+    gap: 8px;
+  }
+
+  .minglu-glossary-group {
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border-soft);
+    background: var(--surface-soft);
+    overflow: hidden;
+  }
+
+  .minglu-glossary-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    cursor: pointer;
+    list-style: none;
+    font-weight: 700;
+    color: var(--text-strong);
+    user-select: none;
+  }
+
+  .minglu-glossary-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .minglu-glossary-cat {
+    font-size: 0.88rem;
+  }
+
+  .minglu-glossary-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 0 12px 12px;
+  }
+
+  .minglu-glossary-item {
+    padding: 9px 11px;
+    border-radius: 8px;
+    background: var(--surface-base);
+    border: 1px solid var(--border-soft);
+  }
+
+  .minglu-glossary-term {
+    margin: 0 0 3px;
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--text-strong);
+  }
+
+  .minglu-glossary-desc {
+    margin: 0;
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+    line-height: 1.5;
   }
 
   .wb-meta-grid.qz-meta-grid {
@@ -1665,11 +2379,12 @@
 
   .bazi-void-hit-badge {
     display: inline-block;
-    margin-left: 4px;
-    padding: 0 4px;
+    margin-left: 0;
+    padding: 1px 5px;
     border-radius: 4px;
     font-size: 0.64rem;
     font-weight: 700;
+    line-height: 1.2;
     background: rgba(217, 119, 6, 0.14);
     color: #b45309;
   }
@@ -1808,7 +2523,7 @@
   }
 
   .astrolabe-axis-tag {
-    font-size: 7.5px;
+    font-size: 10.5px;
     font-weight: 800;
     fill: var(--accent-strong);
     text-anchor: middle;
@@ -1878,7 +2593,7 @@
   }
 
   .qz-mansion-text {
-    font-size: 9px;
+    font-size: 11px;
     font-weight: 700;
     fill: var(--text-secondary);
   }
@@ -1974,6 +2689,14 @@
     min-width: 0;
   }
 
+  .bazi-fortune-detail {
+    min-width: 0;
+    font-size: 0.78rem;
+    line-height: 1.5;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+  }
+
   .bazi-fortune-row {
     display: flex;
     align-items: stretch;
@@ -1999,6 +2722,7 @@
   }
 
   .bazi-fortune-strip {
+    position: relative;
     flex: 1;
     min-width: 0;
     display: flex;
@@ -2006,13 +2730,9 @@
     gap: 4px;
     overflow-x: auto;
     overflow-y: hidden;
-    scrollbar-width: none;
+    scrollbar-width: thin;
     overscroll-behavior-x: contain;
     padding: 1px 0;
-  }
-
-  .bazi-fortune-strip::-webkit-scrollbar {
-    display: none;
   }
 
   .bazi-fortune-item {
@@ -2027,12 +2747,21 @@
     flex-direction: column;
     align-items: center;
     gap: 2px;
+    color: var(--text-strong);
+    text-align: center;
+    overflow-wrap: anywhere;
     cursor: pointer;
     transition: background-color 0.14s ease, border-color 0.14s ease;
   }
 
   .bazi-fortune-item:hover {
     background: var(--state-hover-surface, var(--surface-soft));
+  }
+
+  .bazi-fortune-item:focus-visible,
+  .suyao-cycle-btn:focus-visible {
+    outline: 2px solid var(--accent-strong);
+    outline-offset: -3px;
   }
 
   .bazi-fortune-item.is-selected {
@@ -2057,6 +2786,13 @@
     color: var(--text-muted);
     line-height: 1.15;
     white-space: nowrap;
+  }
+
+  .maya-fortune-kin-name {
+    max-width: 100%;
+    font-size: 0.62rem;
+    line-height: 1.2;
+    color: var(--text-muted);
   }
 
   .bazi-fortune-gz {
@@ -2323,20 +3059,20 @@
     }
 
     .ziwei-star.is-major .ziwei-star-name {
-      font-size: 0.72rem;
+      font-size: 0.74rem;
     }
 
     .ziwei-star-bright,
     .ziwei-mutagen-badge {
-      font-size: 0.56rem;
-      min-width: 11px;
-      height: 12px;
+      font-size: 0.6rem;
+      min-width: 12px;
+      height: 13px;
       padding: 0 2px;
       margin-left: 1px;
     }
 
     .ziwei-palace-name {
-      font-size: 0.68rem;
+      font-size: 0.7rem;
       white-space: nowrap;
     }
 
@@ -2346,17 +3082,17 @@
     }
 
     .ziwei-seal-tag {
-      font-size: 0.54rem;
+      font-size: 0.58rem;
       padding: 1px 2px;
     }
 
     .ziwei-palace-gz {
-      font-size: 0.6rem;
+      font-size: 0.62rem;
       white-space: nowrap;
     }
 
     .ziwei-palace-decadal {
-      font-size: 0.54rem;
+      font-size: 0.6rem;
       white-space: nowrap;
     }
 
@@ -2367,18 +3103,18 @@
     .ziwei-star-row.is-minor {
       display: flex;
       flex-wrap: wrap;
-      gap: 1px 3px;
+      gap: 2px 3px;
     }
 
     .ziwei-star.is-minor .ziwei-star-name {
-      font-size: 0.58rem;
-      opacity: 0.92;
+      font-size: 0.64rem;
+      opacity: 0.94;
     }
 
     .ziwei-center {
-      padding: 6px;
+      padding: 7px 6px;
       justify-content: center;
-      gap: 3px;
+      gap: 4px;
     }
 
     .ziwei-center-head {
@@ -2390,11 +3126,11 @@
     }
 
     .ziwei-center-title {
-      font-size: 0.74rem;
+      font-size: 0.76rem;
     }
 
     .ziwei-center-class {
-      font-size: 0.62rem;
+      font-size: 0.64rem;
       padding: 1px 5px;
     }
 
@@ -2409,17 +3145,17 @@
     }
 
     .ziwei-center-row {
-      font-size: 0.64rem;
+      font-size: 0.68rem;
     }
 
     .ziwei-center-chips {
       display: flex;
       flex-wrap: wrap;
-      gap: 2px;
+      gap: 3px;
     }
 
     .ziwei-center-chips .board-chip {
-      font-size: 0.56rem;
+      font-size: 0.62rem;
       padding: 1px 4px;
       line-height: 1.25;
     }
@@ -2616,26 +3352,6 @@
     }
   }
 
-  @media (min-width: 980px) {
-    .minglu-pillars-grid {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
-
-    .minglu-wuxing-grid {
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-    }
-
-    .minglu-cycles-grid {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
-  }
-
-  @media (min-width: 680px) and (max-width: 979px) {
-    .minglu-pillars-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
   @media (min-width: 680px) and (max-width: 1023px) {
     .bazi-extra-pillars {
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2679,32 +3395,41 @@
       font-size: 0.78rem;
     }
 
-    .minglu-guide-subcard,
-    .minglu-pillar-story-card,
-    .minglu-wuxing-card,
-    .minglu-cycle-card,
-    .minglu-shensha-card,
-    .minglu-ziwei-card,
-    .minglu-cross-card,
-    .minglu-bazhai-card,
-    .minglu-glossary-card {
+    .minglu-subpanel {
       padding: 11px 12px;
-      gap: 6px;
     }
 
     .minglu-pillars-grid,
-    .minglu-wuxing-grid,
-    .minglu-cycles-grid,
-    .minglu-shensha-grid,
+    .minglu-extra-grid,
     .minglu-ziwei-grid,
-    .minglu-cross-grid,
-    .minglu-bazhai-grid,
-    .minglu-glossary-grid {
-      grid-template-columns: 1fr;
+    .minglu-bazhai-dirs {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    .minglu-wuxing-card-top .board-chip {
-      white-space: nowrap;
+    .minglu-wuxing-split,
+    .minglu-kv-list.is-two-col,
+    .minglu-systems-grid.is-cols-2,
+    .minglu-systems-grid.is-cols-3,
+    .minglu-dim-grid,
+    .minglu-glossary-list {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .minglu-wx-row {
+      grid-template-columns: 68px minmax(0, 1fr) auto;
+      gap: 8px;
+    }
+
+    .minglu-dayun-strip {
+      display: flex;
+      overflow-x: auto;
+      scrollbar-width: none;
+      gap: 8px;
+      padding-bottom: 2px;
+    }
+
+    .minglu-dayun-chip {
+      flex: 0 0 84px;
     }
 
     .wb-tabs.ziwei-layer-tabs {
@@ -2850,5 +3575,1971 @@
       font-size: 0.68rem;
       padding: 2px 5px;
     }
+  }
+
+  /* ─── 人类图双栏/三栏响应式（手机不溢出） ─── */
+  .hd-body-grid {
+    display: grid;
+    grid-template-columns: minmax(125px, 1fr) minmax(240px, 1.4fr) minmax(125px, 1fr);
+    gap: 12px;
+    align-items: start;
+  }
+
+  .hd-body-svg-card {
+    padding: 10px;
+  }
+
+  @media (max-width: 719px) {
+    .hd-body-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .hd-body-svg-card {
+      grid-column: 1 / -1;
+      order: -1;
+      padding: 8px;
+    }
+
+    .hd-col-design,
+    .hd-col-personality {
+      min-width: 0;
+    }
+  }
+
+  /* ─── 宿曜二十七宿三九星宿盘 ─── */
+  .suyao-board-shell {
+    container-type: inline-size;
+    container-name: suyao-shell;
+  }
+
+  .suyao-mode-tabs {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 4px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--surface-soft) 78%, var(--surface-base));
+    border: 1px solid var(--border-soft);
+    align-self: flex-start;
+  }
+
+  .suyao-mode-tab {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    font-weight: 700;
+    padding: 6px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+    white-space: nowrap;
+  }
+
+  .suyao-mode-tab:hover {
+    color: var(--text-strong);
+  }
+
+  .suyao-mode-tab.is-active {
+    background: var(--surface-base);
+    color: var(--accent-strong);
+    border-color: var(--border-soft);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .suyao-system-view {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .suyao-system-view[hidden] {
+    display: none;
+  }
+
+  .suyao-layout {
+    display: grid;
+    grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+  }
+
+  @media (max-width: 900px) {
+    .suyao-layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @container suyao-shell (max-width: 580px) {
+    .suyao-layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .suyao-wheel-card {
+    display: grid;
+    gap: 8px;
+    padding: 10px;
+    border-radius: 12px;
+    border: 1px solid var(--border-soft);
+    background: var(--surface-base);
+  }
+
+  .suyao-wheel-svg {
+    width: 100%;
+    max-width: 390px;
+    height: auto;
+    display: block;
+    margin: 0 auto;
+  }
+
+  .suyao-quad-arc {
+    fill: none;
+    stroke-width: 5.5;
+    stroke-linecap: round;
+    opacity: 0.85;
+  }
+
+  .suyao-quad-arc.is-east {
+    stroke: var(--wuxing-mu);
+  }
+
+  .suyao-quad-arc.is-north {
+    stroke: var(--wuxing-shui);
+  }
+
+  .suyao-quad-arc.is-west {
+    stroke: var(--wuxing-jin);
+  }
+
+  .suyao-quad-arc.is-south {
+    stroke: var(--wuxing-huo);
+  }
+
+  .suyao-ring-outer,
+  .suyao-ring-mid,
+  .suyao-ring-inner,
+  .suyao-ring-core {
+    fill: none;
+    stroke: var(--border-strong);
+    stroke-width: 1.1;
+  }
+
+  .suyao-ring-outer {
+    fill: var(--surface-base);
+  }
+
+  .suyao-ring-mid {
+    fill: color-mix(in srgb, var(--surface-soft) 55%, var(--surface-base));
+  }
+
+  .suyao-ring-core {
+    fill: var(--surface-base);
+  }
+
+  .suyao-spoke {
+    stroke: var(--border-soft);
+    stroke-width: 0.75;
+  }
+
+  .suyao-sector {
+    cursor: pointer;
+    outline: none;
+  }
+
+  .suyao-sector-wedge {
+    fill: transparent;
+    transition: fill 140ms ease;
+  }
+
+  .suyao-sector:hover .suyao-sector-wedge {
+    fill: color-mix(in srgb, var(--accent-soft) 45%, transparent);
+  }
+
+  .suyao-sector.is-natal .suyao-sector-wedge {
+    fill: color-mix(in srgb, var(--accent-soft) 80%, transparent);
+  }
+
+  .suyao-sector.is-partner .suyao-sector-wedge {
+    fill: color-mix(in srgb, var(--wuxing-mu) 14%, transparent);
+  }
+
+  .suyao-sector.is-selected .suyao-sector-wedge {
+    stroke: var(--accent-strong);
+    stroke-width: 1.5;
+  }
+
+  .suyao-mansion-name {
+    font-size: 13.5px;
+    font-weight: 800;
+    fill: var(--text-strong);
+  }
+
+  .suyao-mansion-name.is-28 {
+    font-size: 12.6px;
+  }
+
+  .suyao-mansion-name.is-east {
+    fill: var(--wuxing-mu);
+  }
+
+  .suyao-mansion-name.is-north {
+    fill: var(--wuxing-shui);
+  }
+
+  .suyao-mansion-name.is-west {
+    fill: var(--wuxing-jin);
+  }
+
+  .suyao-mansion-name.is-south {
+    fill: var(--wuxing-huo);
+  }
+
+  .suyao-role-char {
+    font-size: 10.5px;
+    font-weight: 700;
+    fill: var(--text-muted);
+  }
+
+  .suyao-role-char.is-28 {
+    font-size: 9.8px;
+  }
+
+  .suyao-role-char.is-self {
+    fill: var(--accent-strong);
+    font-weight: 800;
+  }
+
+  .suyao-sector.is-ox .suyao-sector-wedge {
+    fill: color-mix(in srgb, var(--wuxing-tu) 7%, transparent);
+  }
+
+  .suyao-marker-dot.is-natal {
+    fill: var(--accent-strong);
+  }
+
+  .suyao-marker-dot.is-partner {
+    fill: var(--wuxing-mu);
+  }
+
+  .suyao-marker-dot.is-sidereal {
+    fill: var(--wuxing-shui);
+  }
+
+  .suyao-marker-dot.is-sun {
+    fill: var(--wuxing-huo);
+  }
+
+  .suyao-marker-dot.is-moon {
+    fill: var(--wuxing-shui);
+  }
+
+  .suyao-marker-dot.is-duty {
+    fill: var(--wuxing-tu);
+  }
+
+  .suyao-synastry-chord {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1.5;
+    stroke-dasharray: 4 3;
+    opacity: 0.72;
+  }
+
+  .suyao-core-title {
+    font-size: 18px;
+    font-weight: 800;
+    fill: var(--text-strong);
+  }
+
+  .suyao-core-sub {
+    font-size: 11px;
+    font-weight: 700;
+    fill: var(--accent-strong);
+  }
+
+  .suyao-core-meta {
+    font-size: 10px;
+    font-weight: 600;
+    fill: var(--text-muted);
+  }
+
+  .suyao-wheel-legend {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 12px;
+    font-size: 11px;
+    color: var(--text-secondary);
+  }
+
+  .suyao-wheel-detail {
+    display: grid;
+    gap: 5px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--border-soft);
+    background: color-mix(in srgb, var(--surface-soft) 68%, var(--surface-base));
+    font-size: 12px;
+    line-height: 1.45;
+  }
+
+  .suyao-wheel-detail-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 8px;
+  }
+
+  .suyao-wheel-detail-title {
+    font-size: 13.5px;
+    font-weight: 800;
+    color: var(--text-strong);
+  }
+
+  .suyao-wheel-detail-sub {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+  }
+
+  .suyao-wheel-detail-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .suyao-wheel-detail-text {
+    font-size: 11.5px;
+    color: var(--text-primary);
+  }
+
+  .suyao-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .suyao-legend-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    display: inline-block;
+  }
+
+  .suyao-legend-dot.is-natal {
+    background: var(--accent-strong);
+  }
+
+  .suyao-legend-dot.is-partner {
+    background: var(--wuxing-mu);
+  }
+
+  .suyao-legend-dot.is-sidereal,
+  .suyao-legend-dot.is-moon {
+    background: var(--wuxing-shui);
+  }
+
+  .suyao-legend-dot.is-sun {
+    background: var(--wuxing-huo);
+  }
+
+  .suyao-legend-dot.is-duty {
+    background: var(--wuxing-tu);
+  }
+
+  .suyao-info-col {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+    container-type: inline-size;
+    container-name: suyao-info;
+  }
+
+  .suyao-cards-wrap {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .suyao-person-card {
+    padding: 12px;
+    border: 1px solid var(--border-subtle, var(--border-soft));
+    border-radius: 10px;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .suyao-info-col .wb-meta-grid,
+  .suyao-info-col .wb-meta-grid.is-quad,
+  .suyao-info-col .wb-meta-grid.is-pair {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+  }
+
+  .suyao-info-col .wb-meta-item {
+    padding: 8px 11px;
+  }
+
+  .suyao-info-col .wb-meta-value {
+    line-height: 1.45;
+    word-break: break-word;
+  }
+
+  @container suyao-info (min-width: 520px) {
+    .suyao-info-col .wb-meta-grid,
+    .suyao-info-col .wb-meta-grid.is-quad,
+    .suyao-info-col .wb-meta-grid.is-pair {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px 10px;
+    }
+
+    .suyao-info-col .wb-meta-grid > .wb-meta-item:last-child:nth-child(odd) {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @container suyao-info (min-width: 560px) {
+    .suyao-cards-wrap {
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    }
+  }
+
+  .suyao-person-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+  }
+
+  .suyao-caliber-note {
+    margin-top: 8px;
+    font-size: 11.5px;
+    opacity: 0.78;
+  }
+
+  .suyao-luck-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  .suyao-luck-pill.is-good {
+    background: color-mix(in srgb, var(--wuxing-mu) 14%, transparent);
+    color: var(--wuxing-mu);
+  }
+
+  .suyao-luck-pill.is-bad {
+    background: color-mix(in srgb, var(--danger-text, #b42318) 12%, transparent);
+    color: var(--danger-text, #b42318);
+  }
+
+  /* ─── 三九流年流月升级卡片 ─── */
+  .suyao-cycle-card {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 12px;
+    border: 1px solid var(--border-soft);
+    background: var(--surface-base);
+    min-width: 0;
+    container-type: inline-size;
+    container-name: suyao-cycle;
+  }
+
+  .suyao-cycle-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .suyao-cycle-row-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+
+  .suyao-cycle-strip {
+    position: relative;
+    display: flex;
+    min-width: 0;
+    gap: 7px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    padding: 2px 2px 6px;
+    scrollbar-width: thin;
+  }
+
+  .suyao-cycle-btn {
+    flex: 0 0 auto;
+    min-width: 78px;
+    display: grid;
+    gap: 2px;
+    justify-items: center;
+    padding: 7px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--border-soft);
+    background: color-mix(in srgb, var(--surface-soft) 55%, var(--surface-base));
+    color: var(--text-primary);
+    cursor: pointer;
+    transition: border-color 140ms ease, background-color 140ms ease;
+    white-space: nowrap;
+  }
+
+  .suyao-cycle-btn:hover {
+    border-color: var(--accent);
+  }
+
+  .suyao-cycle-btn.is-today {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border-soft));
+  }
+
+  .suyao-cycle-btn.is-selected {
+    background: var(--state-selected-surface, var(--accent-soft));
+    border-color: var(--accent-strong);
+  }
+
+  .suyao-cycle-time {
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .suyao-cycle-mansion {
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--text-strong);
+  }
+
+  .suyao-cycle-tag {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+  }
+
+  .suyao-cycle-tag.is-good {
+    background: color-mix(in srgb, var(--wuxing-mu) 14%, transparent);
+    color: var(--wuxing-mu);
+  }
+
+  .suyao-cycle-tag.is-bad {
+    background: color-mix(in srgb, var(--danger-text, #b42318) 12%, transparent);
+    color: var(--danger-text, #b42318);
+  }
+
+  .suyao-cycle-tag.is-neutral {
+    background: color-mix(in srgb, var(--text-muted) 12%, transparent);
+    color: var(--text-secondary);
+  }
+
+  .suyao-cycle-summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  @container suyao-cycle (min-width: 560px) {
+    .suyao-cycle-summary {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  .suyao-cycle-stat {
+    display: grid;
+    gap: 3px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--surface-soft) 72%, transparent);
+    min-width: 0;
+  }
+
+  .suyao-cycle-stat.is-alert {
+    background: color-mix(in srgb, var(--danger-text, #b42318) 8%, var(--surface-soft));
+    border: 1px solid color-mix(in srgb, var(--danger-text, #b42318) 28%, transparent);
+  }
+
+  .suyao-cycle-stat-k {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .suyao-cycle-stat-v {
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--text-strong);
+    word-break: break-word;
+  }
+
+  .suyao-cycle-stat-sub {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    line-height: 1.4;
+    word-break: break-word;
+  }
+
+  /* ─── 印度占星（Jyotish）升级盘面与运限卡片 ─── */
+  .vedic-board-shell {
+    container-type: inline-size;
+    container-name: vedic-shell;
+  }
+
+  .vedic-controls-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    margin: 2px 0 10px;
+  }
+
+  .vedic-seg-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 3px;
+    border-radius: 11px;
+    background: color-mix(in srgb, var(--surface-soft) 78%, var(--surface-base));
+    border: 1px solid var(--border-soft);
+  }
+
+  .vedic-seg-btn {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 700;
+    padding: 5px 11px;
+    border-radius: 8px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  }
+
+  .vedic-seg-btn:hover {
+    color: var(--text-strong);
+  }
+
+  .vedic-seg-btn.is-active {
+    background: var(--surface-base);
+    color: var(--accent-strong);
+    border-color: var(--border-soft);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .vedic-layout {
+    display: grid;
+    grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+  }
+
+  @media (max-width: 900px) {
+    .vedic-layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @container vedic-shell (max-width: 580px) {
+    .vedic-layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .vedic-wheel-card {
+    display: grid;
+    gap: 8px;
+    padding: 10px;
+    border-radius: 12px;
+    border: 1px solid var(--border-soft);
+    background: var(--surface-base);
+    min-width: 0;
+  }
+
+  .vedic-chart-svg {
+    width: 100%;
+    max-width: 340px;
+    height: auto;
+    display: block;
+    margin: 0 auto;
+  }
+
+  .vedic-line-frame,
+  .vedic-line-diamond {
+    fill: none;
+    stroke: var(--border-strong);
+    stroke-width: 1.4;
+  }
+
+  .vedic-line-diag {
+    fill: none;
+    stroke: var(--border-soft);
+    stroke-width: 1;
+  }
+
+  .vedic-cell-group {
+    cursor: pointer;
+    outline: none;
+  }
+
+  .vedic-house-hit {
+    fill: transparent;
+    transition: fill 140ms ease;
+  }
+
+  .vedic-south-cell {
+    fill: transparent;
+    stroke: var(--border-soft);
+    stroke-width: 1;
+    transition: fill 140ms ease, stroke 140ms ease;
+  }
+
+  .vedic-cell-group.is-asc .vedic-south-cell {
+    fill: color-mix(in srgb, var(--surface-soft) 55%, transparent);
+    stroke: var(--border-strong);
+    stroke-width: 1.4;
+  }
+
+  .vedic-cell-group:hover .vedic-house-hit,
+  .vedic-cell-group:hover .vedic-south-cell {
+    fill: color-mix(in srgb, var(--accent-soft) 40%, transparent);
+  }
+
+  .vedic-cell-group.is-selected .vedic-house-hit,
+  .vedic-cell-group.is-selected .vedic-south-cell {
+    fill: color-mix(in srgb, var(--accent-soft) 72%, transparent);
+  }
+
+  .vedic-sign-num {
+    font-size: 9.5px;
+    font-weight: 600;
+    fill: var(--text-muted);
+    pointer-events: none;
+  }
+
+  .vedic-graha-txt {
+    font-size: 12px;
+    font-weight: 700;
+    fill: var(--text-strong);
+    pointer-events: none;
+  }
+
+  .vedic-graha-txt.is-sub {
+    font-size: 11px;
+  }
+
+  .vedic-core-title {
+    font-size: 13.5px;
+    font-weight: 800;
+    fill: var(--text-strong);
+  }
+
+  .vedic-core-sub {
+    font-size: 11px;
+    font-weight: 600;
+    fill: var(--accent-strong);
+  }
+
+  .vedic-wheel-detail {
+    display: grid;
+    gap: 4px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--border-soft);
+    background: color-mix(in srgb, var(--surface-soft) 68%, var(--surface-base));
+    font-size: 12px;
+  }
+
+  .vedic-wheel-detail-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .vedic-wheel-detail-text {
+    color: var(--text-secondary);
+    line-height: 1.45;
+  }
+
+  .vedic-info-col {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+    container-type: inline-size;
+    container-name: vedic-info;
+  }
+
+  .vedic-info-col .wb-meta-grid,
+  .vedic-info-col .wb-meta-grid.is-pair {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+  }
+
+  @container vedic-info (min-width: 520px) {
+    .vedic-info-col .wb-meta-grid.is-pair {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .vedic-graha-card,
+  .vedic-dasha-card,
+  .vedic-sav-card,
+  .vedic-subcard {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 12px;
+    border: 1px solid var(--border-soft);
+    background: var(--surface-base);
+    min-width: 0;
+  }
+
+  .vedic-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .vedic-graha-list {
+    display: grid;
+    gap: 4px;
+  }
+
+  .vedic-graha-row {
+    appearance: none;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 9px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: color-mix(in srgb, var(--surface-soft) 52%, transparent);
+    color: var(--text-primary);
+    text-align: left;
+    cursor: pointer;
+    font-size: 12px;
+    transition: border-color 120ms ease, background-color 120ms ease;
+  }
+
+  .vedic-graha-row:hover {
+    border-color: var(--border-strong);
+  }
+
+  .vedic-graha-row.is-highlighted {
+    background: var(--state-selected-surface, var(--accent-soft));
+    border-color: var(--accent);
+  }
+
+  .vedic-graha-main {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+
+  .vedic-graha-name {
+    font-size: 12.5px;
+    color: var(--text-strong);
+  }
+
+  .vedic-graha-pos {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .vedic-graha-tags {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .vedic-nak-tag,
+  .vedic-dig-tag,
+  .vedic-flag-tag {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  .vedic-nak-tag {
+    background: color-mix(in srgb, var(--surface-soft) 90%, transparent);
+    color: var(--text-secondary);
+  }
+
+  .vedic-dig-tag.is-good {
+    background: color-mix(in srgb, var(--wuxing-mu) 14%, transparent);
+    color: var(--wuxing-mu);
+  }
+
+  .vedic-dig-tag.is-warn,
+  .vedic-flag-tag.is-warn {
+    background: color-mix(in srgb, var(--danger-text, #b42318) 12%, transparent);
+    color: var(--danger-text, #b42318);
+  }
+
+  .vedic-dig-tag.is-neutral,
+  .vedic-flag-tag {
+    background: color-mix(in srgb, var(--text-muted) 12%, transparent);
+    color: var(--text-secondary);
+  }
+
+  .vedic-dasha-card {
+    container-type: inline-size;
+    container-name: vedic-dasha;
+  }
+
+  .vedic-strip-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+
+  .vedic-dasha-strip {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 2px 2px 6px;
+    scrollbar-width: none;
+  }
+
+  .vedic-dasha-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .vedic-dasha-btn {
+    flex: 0 0 auto;
+    min-width: 92px;
+    display: grid;
+    gap: 2px;
+    justify-items: center;
+    padding: 7px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--border-soft);
+    background: color-mix(in srgb, var(--surface-soft) 55%, var(--surface-base));
+    color: var(--text-primary);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: border-color 140ms ease, background-color 140ms ease;
+  }
+
+  .vedic-dasha-btn:hover {
+    border-color: var(--accent);
+  }
+
+  .vedic-dasha-btn.is-today {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border-soft));
+  }
+
+  .vedic-dasha-btn.is-selected {
+    background: var(--state-selected-surface, var(--accent-soft));
+    border-color: var(--accent-strong);
+  }
+
+  .vedic-dasha-lord {
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--text-strong);
+  }
+
+  .vedic-dasha-range {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .vedic-dasha-now {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    color: var(--accent-strong);
+  }
+
+  .vedic-dasha-summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  @container vedic-dasha (min-width: 540px) {
+    .vedic-dasha-summary {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  .vedic-dasha-stat {
+    display: grid;
+    gap: 3px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--surface-soft) 72%, transparent);
+  }
+
+  .vedic-dasha-stat-k {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .vedic-dasha-stat-v {
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--text-strong);
+  }
+
+  .vedic-dasha-stat-sub {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    line-height: 1.4;
+  }
+
+  .vedic-sav-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+    gap: 6px;
+  }
+
+  .vedic-sav-btn {
+    appearance: none;
+    padding: 6px 8px;
+    border-radius: 8px;
+    border: 1px solid var(--border-soft);
+    background: color-mix(in srgb, var(--surface-soft) 60%, var(--surface-base));
+    color: var(--text-primary);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: center;
+    white-space: nowrap;
+    transition: border-color 140ms ease, background-color 140ms ease;
+  }
+
+  .vedic-sav-btn.is-good {
+    color: var(--wuxing-mu);
+    border-color: color-mix(in srgb, var(--wuxing-mu) 30%, var(--border-soft));
+  }
+
+  .vedic-sav-btn.is-warn {
+    color: var(--danger-text, #b42318);
+    border-color: color-mix(in srgb, var(--danger-text, #b42318) 28%, var(--border-soft));
+  }
+
+  .vedic-sav-btn.is-selected {
+    background: var(--state-selected-surface, var(--accent-soft));
+    border-color: var(--accent-strong);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+
+  .vedic-sav-detail {
+    display: grid;
+    gap: 6px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--surface-soft) 72%, transparent);
+    font-size: 12px;
+  }
+
+  .vedic-sav-chips,
+  .vedic-exemption-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .vedic-extra-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  @container vedic-shell (min-width: 660px) {
+    .vedic-extra-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .vedic-time-note {
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+
+  .vedic-synastry-meters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    gap: 8px 12px;
+  }
+
+  .vedic-koota-item {
+    display: grid;
+    gap: 3px;
+    font-size: 12px;
+  }
+
+  .vedic-koota-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .vedic-koota-bar {
+    width: 100%;
+    height: 7px;
+    accent-color: var(--accent);
+  }
+
+  .vedic-modal-list {
+    display: grid;
+    gap: 6px;
+  }
+
+  .vedic-modal-row {
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .vedic-modal-heading {
+    margin: 12px 0 6px;
+  }
+
+  /* ─── 玛雅历（Dreamspell）升级盘面 ─── */
+  .maya-board-shell {
+    container-type: inline-size;
+    container-name: maya-shell;
+  }
+
+  .maya-wavespell-card,
+  .maya-cycle-card,
+  .maya-oracle-card,
+  .maya-affirm-card,
+  .maya-comp-card {
+    display: grid;
+    gap: 10px;
+    padding: 12px;
+    border-radius: 12px;
+    border: 1px solid var(--border-soft);
+    background: var(--surface-base);
+    min-width: 0;
+  }
+
+  .maya-cycle-card {
+    container-type: inline-size;
+    container-name: maya-cycle;
+  }
+
+  .maya-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .maya-wavespell-track {
+    display: grid;
+    grid-template-columns: repeat(13, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .maya-wavespell-step {
+    height: 24px;
+    border-radius: 6px;
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    font-weight: 700;
+    background: color-mix(in srgb, var(--surface-soft) 72%, transparent);
+    color: var(--text-muted);
+    border: 1px solid var(--border-soft);
+  }
+
+  .maya-wavespell-step.is-passed {
+    background: color-mix(in srgb, var(--accent-soft) 55%, transparent);
+    color: var(--text-secondary);
+    border-color: color-mix(in srgb, var(--accent) 30%, var(--border-soft));
+  }
+
+  .maya-wavespell-step.is-current {
+    background: var(--accent);
+    color: var(--accent-contrast);
+    border-color: var(--accent-strong);
+  }
+
+  .maya-castle-strip,
+  .maya-year-strip {
+    display: flex;
+    gap: 7px;
+    overflow-x: auto;
+    padding: 2px 2px 6px;
+    scrollbar-width: none;
+  }
+
+  .maya-castle-strip::-webkit-scrollbar,
+  .maya-year-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .maya-castle-btn {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border-soft);
+    background: color-mix(in srgb, var(--surface-soft) 60%, var(--surface-base));
+    color: var(--text-primary);
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: border-color 140ms ease, background-color 140ms ease;
+  }
+
+  .maya-castle-btn.is-selected {
+    background: var(--state-selected-surface, var(--accent-soft));
+    border-color: var(--accent-strong);
+    color: var(--accent-strong);
+  }
+
+  .maya-seal-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+
+  .maya-seal-dot.is-red { background: var(--wuxing-huo, #dc2626); }
+  .maya-seal-dot.is-white { background: var(--text-muted, #94a3b8); }
+  .maya-seal-dot.is-blue { background: var(--wuxing-shui, #2563eb); }
+  .maya-seal-dot.is-yellow { background: var(--wuxing-tu, #d97706); }
+
+  .maya-year-btn {
+    flex: 0 0 auto;
+    min-width: 102px;
+    display: grid;
+    gap: 2px;
+    justify-items: center;
+    padding: 7px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--border-soft);
+    background: color-mix(in srgb, var(--surface-soft) 55%, var(--surface-base));
+    color: var(--text-primary);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: border-color 140ms ease, background-color 140ms ease;
+  }
+
+  .maya-year-btn:hover {
+    border-color: var(--accent);
+  }
+
+  .maya-year-btn.is-today {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border-soft));
+  }
+
+  .maya-year-btn.is-selected {
+    background: var(--state-selected-surface, var(--accent-soft));
+    border-color: var(--accent-strong);
+  }
+
+  .maya-year-top {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .maya-year-kin {
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--text-strong);
+  }
+
+  .maya-year-name {
+    font-size: 11px;
+    color: var(--text-secondary);
+  }
+
+  .maya-cycle-summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  @container maya-cycle (min-width: 540px) {
+    .maya-cycle-summary {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  .maya-cycle-stat {
+    display: grid;
+    gap: 3px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--surface-soft) 72%, transparent);
+    min-width: 0;
+  }
+
+  .maya-cycle-stat-k {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .maya-cycle-stat-v {
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--text-strong);
+    word-break: break-word;
+  }
+
+  .maya-cycle-stat-sub {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    line-height: 1.4;
+    word-break: break-word;
+  }
+
+  .maya-oracle-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    max-width: 560px;
+    width: 100%;
+    margin: 0 auto;
+  }
+
+  .maya-oracle-tile {
+    appearance: none;
+    padding: 10px 8px;
+    border-radius: 10px;
+    display: grid;
+    gap: 3px;
+    justify-items: center;
+    text-align: center;
+    cursor: pointer;
+    border: 1px solid var(--border-soft);
+    background: color-mix(in srgb, var(--surface-soft) 75%, var(--surface-base));
+    color: var(--text-strong);
+    min-width: 0;
+    transition: border-color 140ms ease, transform 140ms ease;
+  }
+
+  .maya-oracle-tile.is-red {
+    background: color-mix(in srgb, var(--wuxing-huo, #dc2626) 11%, var(--surface-base));
+    border-color: color-mix(in srgb, var(--wuxing-huo, #dc2626) 34%, var(--border-soft));
+  }
+
+  .maya-oracle-tile.is-white {
+    background: color-mix(in srgb, var(--surface-soft) 85%, var(--surface-base));
+    border-color: var(--border-strong);
+  }
+
+  .maya-oracle-tile.is-blue {
+    background: color-mix(in srgb, var(--wuxing-shui, #2563eb) 11%, var(--surface-base));
+    border-color: color-mix(in srgb, var(--wuxing-shui, #2563eb) 34%, var(--border-soft));
+  }
+
+  .maya-oracle-tile.is-yellow {
+    background: color-mix(in srgb, var(--wuxing-tu, #d97706) 12%, var(--surface-base));
+    border-color: color-mix(in srgb, var(--wuxing-tu, #d97706) 36%, var(--border-soft));
+  }
+
+  .maya-oracle-tile.is-selected {
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+
+  .maya-oracle-role {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .maya-oracle-kin {
+    font-size: 13.5px;
+    font-weight: 800;
+  }
+
+  .maya-oracle-name {
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .maya-oracle-sub {
+    font-size: 10.5px;
+    color: var(--text-secondary);
+  }
+
+  .maya-oracle-detail {
+    display: grid;
+    gap: 4px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border-soft);
+    background: color-mix(in srgb, var(--surface-soft) 68%, var(--surface-base));
+    font-size: 12px;
+  }
+
+  .maya-oracle-detail-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .maya-oracle-detail-desc,
+  .maya-oracle-detail-power {
+    color: var(--text-secondary);
+    line-height: 1.45;
+  }
+
+  .maya-affirm-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-muted);
+  }
+
+  .maya-affirm-body {
+    font-size: 13px;
+    line-height: 1.65;
+    color: var(--text-primary);
+  }
+
+  .maya-comp-partner {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-strong);
+  }
+
+  .maya-comp-hint {
+    font-size: 12px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+  }
+
+  /* ─── 人类图互动与卡片升级 ─── */
+  .hd-body-svg {
+    width: 100%;
+    max-width: 340px;
+    height: auto;
+    display: block;
+    margin: 0 auto;
+  }
+
+  .hd-center-node {
+    cursor: pointer;
+    outline: none;
+  }
+
+  .hd-center-node.is-selected .hd-center-shape {
+    stroke: var(--accent-strong, #7c3aed);
+    stroke-width: 3;
+  }
+
+  .hd-center-detail {
+    display: grid;
+    gap: 4px;
+    margin-top: 8px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--border-soft);
+    background: color-mix(in srgb, var(--surface-soft) 68%, var(--surface-base));
+    font-size: 12px;
+  }
+
+  .hd-center-detail-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .hd-center-detail-text {
+    color: var(--text-secondary);
+    line-height: 1.45;
+  }
+
+  .hd-col-design,
+  .hd-col-personality {
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .hd-col-head {
+    font-size: 12px;
+    font-weight: 700;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border-soft);
+  }
+
+  .hd-col-head.is-design {
+    color: var(--wuxing-huo, #dc2626);
+  }
+
+  .hd-col-head.is-personality {
+    color: var(--text-strong);
+  }
+
+  .hd-planet-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    padding: 2px 0;
+  }
+
+  .hd-planet-name {
+    color: var(--text-secondary);
+  }
+
+  .hd-planet-gate {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hd-planet-gate.is-design {
+    color: var(--wuxing-huo, #dc2626);
+  }
+
+  .hd-channel-card,
+  .hd-transit-card,
+  .hd-return-card {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 12px;
+    border: 1px solid var(--border-soft);
+    background: var(--surface-base);
+    min-width: 0;
+  }
+
+  .hd-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .hd-chip-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .hd-hanging-details {
+    margin-top: 2px;
+    border-top: 1px dashed var(--border-soft);
+    padding-top: 8px;
+  }
+
+  .hd-hanging-summary {
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    list-style: none;
+  }
+
+  .hd-hanging-chips {
+    margin-top: 8px;
+  }
+
+  .hd-comp-group {
+    display: grid;
+    gap: 5px;
+  }
+
+  .hd-comp-label {
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .hd-empty-note,
+  .hd-transit-note {
+    font-size: 12px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+  }
+
+  .hd-return-strip {
+    display: flex;
+    gap: 7px;
+    overflow-x: auto;
+    padding: 2px 2px 4px;
+    scrollbar-width: none;
+  }
+
+  .hd-return-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .hd-return-btn {
+    flex: 0 0 auto;
+    padding: 7px 13px;
+    border-radius: 999px;
+    border: 1px solid var(--border-soft);
+    background: color-mix(in srgb, var(--surface-soft) 60%, var(--surface-base));
+    color: var(--text-primary);
+    font-size: 12.5px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: border-color 140ms ease, background-color 140ms ease;
+  }
+
+  .hd-return-btn.is-selected {
+    background: var(--state-selected-surface, var(--accent-soft));
+    border-color: var(--accent-strong);
+    color: var(--accent-strong);
+  }
+
+  .hd-return-detail {
+    display: grid;
+    gap: 6px;
+  }
+
+  .hd-return-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px 12px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--surface-soft) 72%, transparent);
+    font-size: 12px;
+  }
+
+  .hd-return-row-k {
+    font-weight: 700;
+    color: var(--text-strong);
+  }
+
+  .hd-return-row-v {
+    color: var(--text-secondary);
+    line-height: 1.45;
+    word-break: break-word;
+  }
+
+  /* ─── 古典卜卦占星（12 宫星盘 + 征象表） ─── */
+  .horary-board-shell {
+    container-type: inline-size;
+    container-name: horary-shell;
+  }
+
+  .horary-layout {
+    display: grid;
+    grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+  }
+
+  @media (max-width: 900px) {
+    .horary-layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @container horary-shell (max-width: 580px) {
+    .horary-layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .horary-wheel-card,
+  .horary-stricture-card,
+  .horary-aspect-card,
+  .horary-table-card {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 12px;
+    border: 1px solid var(--border-soft);
+    background: var(--surface-base);
+    min-width: 0;
+  }
+
+  .horary-wheel-svg {
+    width: 100%;
+    max-width: 390px;
+    height: auto;
+    display: block;
+    margin: 0 auto;
+  }
+
+  .horary-ring-outer,
+  .horary-ring-inner,
+  .horary-ring-core {
+    fill: none;
+    stroke: var(--border-strong);
+    stroke-width: 1.1;
+  }
+
+  .horary-ring-outer { fill: var(--surface-base); }
+  .horary-ring-inner { fill: color-mix(in srgb, var(--surface-soft) 55%, var(--surface-base)); }
+  .horary-ring-core { fill: var(--surface-base); }
+
+  .horary-zodiac-line,
+  .horary-house-line {
+    stroke: var(--border-soft);
+    stroke-width: 0.9;
+  }
+
+  .horary-house-line.is-angle {
+    stroke: var(--accent);
+    stroke-width: 1.5;
+  }
+
+  .horary-zodiac-label { font-size: 13.5px; font-weight: 700; }
+  .horary-zodiac-label.is-fire { fill: var(--wuxing-huo); }
+  .horary-zodiac-label.is-earth { fill: var(--wuxing-tu); }
+  .horary-zodiac-label.is-air { fill: var(--wuxing-jin); }
+  .horary-zodiac-label.is-water { fill: var(--wuxing-shui); }
+
+  .horary-house-num {
+    font-size: 10.5px;
+    font-weight: 700;
+    fill: var(--text-muted);
+  }
+
+  .horary-house-num.is-quesited {
+    fill: var(--wuxing-huo);
+    font-weight: 800;
+  }
+
+  .horary-axis-tag {
+    font-size: 10px;
+    font-weight: 700;
+    fill: var(--accent-strong);
+  }
+
+  .horary-core-title {
+    font-size: 14px;
+    font-weight: 800;
+    fill: var(--text-strong);
+  }
+
+  .horary-core-sub {
+    font-size: 10.5px;
+    font-weight: 600;
+    fill: var(--accent-strong);
+  }
+
+  .horary-planet-tick {
+    stroke: var(--border-strong);
+    stroke-width: 0.8;
+    stroke-dasharray: 2 2;
+  }
+
+  .horary-planet-marker {
+    cursor: pointer;
+    outline: none;
+  }
+
+  .horary-planet-dot {
+    fill: var(--surface-base);
+    stroke: var(--border-strong);
+    stroke-width: 1.4;
+    transition: stroke-width 120ms ease, stroke 120ms ease;
+  }
+
+  .horary-planet-marker.is-querent .horary-planet-dot {
+    fill: color-mix(in srgb, var(--accent-soft) 85%, var(--surface-base));
+    stroke: var(--accent-strong);
+    stroke-width: 2;
+  }
+
+  .horary-planet-marker.is-quesited .horary-planet-dot {
+    fill: color-mix(in srgb, var(--wuxing-mu) 16%, var(--surface-base));
+    stroke: var(--wuxing-mu);
+    stroke-width: 2;
+  }
+
+  .horary-planet-marker.is-moon .horary-planet-dot {
+    fill: color-mix(in srgb, var(--wuxing-shui) 16%, var(--surface-base));
+    stroke: var(--wuxing-shui);
+    stroke-width: 1.8;
+  }
+
+  .horary-planet-marker.is-selected .horary-planet-dot {
+    stroke: var(--text-strong);
+    stroke-width: 2.4;
+  }
+
+  .horary-planet-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    fill: var(--text-strong);
+    pointer-events: none;
+  }
+
+  .horary-wheel-legend {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 12px;
+    font-size: 11px;
+    color: var(--text-secondary);
+  }
+
+  .horary-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .horary-legend-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+  }
+
+  .horary-legend-dot.is-querent { background: var(--accent-strong); }
+  .horary-legend-dot.is-quesited { background: var(--wuxing-mu); }
+  .horary-legend-dot.is-moon { background: var(--wuxing-shui); }
+
+  .horary-wheel-detail {
+    display: grid;
+    gap: 4px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--border-soft);
+    background: color-mix(in srgb, var(--surface-soft) 68%, var(--surface-base));
+    font-size: 12px;
+  }
+
+  .horary-wheel-detail-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .horary-wheel-detail-text {
+    color: var(--text-secondary);
+    line-height: 1.45;
+  }
+
+  .horary-info-col {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .horary-stricture-card {
+    border-left: 3px solid var(--wuxing-tu, #d97706);
+  }
+
+  .horary-card-title {
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--text-strong);
+  }
+
+  .horary-stricture-row {
+    font-size: 12px;
+    color: var(--text-primary);
+    line-height: 1.45;
+  }
+
+  .horary-sig-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 10px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--surface-soft) 65%, transparent);
+    font-size: 12px;
+  }
+
+  .horary-sig-row.is-hit {
+    background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface-soft));
+  }
+
+  .horary-sig-k { font-weight: 700; color: var(--text-strong); }
+  .horary-sig-v { color: var(--text-secondary); }
+
+  .horary-moon-flow {
+    font-size: 12px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+  }
+
+  .horary-highlight-note {
+    font-size: 12px;
+    line-height: 1.45;
+  }
+
+  .horary-highlight-note.is-good { color: var(--wuxing-mu); }
+  .horary-highlight-note.is-accent { color: var(--accent-strong); }
+
+  .horary-table-scroll {
+    overflow-x: auto;
+    min-width: 0;
+  }
+
+  .horary-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    min-width: 440px;
+  }
+
+  .horary-table th {
+    text-align: left;
+    padding: 7px 8px;
+    border-bottom: 1px solid var(--border-strong);
+    color: var(--text-muted);
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .horary-table td {
+    padding: 7px 8px;
+    border-bottom: 1px solid var(--border-soft);
+    color: var(--text-primary);
+    vertical-align: middle;
+  }
+
+  .horary-score-pill {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    background: color-mix(in srgb, var(--surface-soft) 85%, transparent);
+  }
+
+  .horary-score-pill.is-good {
+    background: color-mix(in srgb, var(--wuxing-mu) 14%, transparent);
+    color: var(--wuxing-mu);
+  }
+
+  .horary-score-pill.is-bad {
+    background: color-mix(in srgb, var(--danger-text, #b42318) 12%, transparent);
+    color: var(--danger-text, #b42318);
   }
 }

@@ -104,9 +104,11 @@ export const DIVINATION_METHOD_OPTIONS: ReadonlyArray<{ id: DivinationFormMethod
   { id: 'ssgw', label: '三山国王灵签' },
   { id: 'sanshan-shengbei', label: '三山圣筶' },
   { id: 'zhuge', label: '诸葛神数' },
-  // 牌卡与经世历数
+  // 牌卡与西方占卜
   { id: 'tarot', label: '塔罗占卜' },
   { id: 'lenormand', label: '雷诺曼牌' },
+  { id: 'runes', label: '卢恩符文' },
+  { id: 'horary', label: '卜卦占星' },
   { id: 'huangji-jingshi', label: '皇极经世' },
   { id: 'wuyun-liuqi', label: '五运六气' },
   { id: 'almanac', label: '万年历' },
@@ -139,9 +141,11 @@ export const DIVINATION_FLAT_ITEMS: ReadonlyArray<{
   // 3. 东方灵签与圣筶
   { id: 'ssgw', label: '三山灵签', group: 'oracle' },
   { id: 'sanshan-shengbei', label: '三山圣筶', group: 'oracle' },
-  // 4. 牌卡神谕
+  // 4. 牌卡神谕与星符
+  { id: 'horary', label: '卜卦占星', group: 'cards' },
   { id: 'tarot', label: '塔罗占卜', group: 'cards' },
   { id: 'lenormand', label: '雷诺曼牌', group: 'cards' },
+  { id: 'runes', label: '卢恩符文', group: 'cards' },
   ...(ENABLE_CUSTOM_EDITION
     ? [{ id: 'shiyue-oracle' as const, label: '时月神谕', group: 'cards' as const }]
     : []),

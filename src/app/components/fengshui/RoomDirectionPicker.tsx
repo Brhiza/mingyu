@@ -60,7 +60,7 @@ export function RoomDirectionPicker({
               >
                 <span>{item.label}</span>
                 {placedDir ? (
-                  <span className="rounded-full bg-[var(--accent-strong)] px-1.5 py-0 text-[10px] text-white">
+                  <span className="rounded-full bg-[var(--accent-strong)] px-1.5 py-0 text-[10px] text-[var(--accent-contrast)]">
                     {placedDir === '中' ? '中心' : placedDir}
                   </span>
                 ) : null}

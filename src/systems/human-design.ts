@@ -8,6 +8,14 @@ import { createTimezoneOffsetReader } from './huangji/civil-time';
 import { correctBirthClock, resolveBirthClock } from './birth-time';
 import { buildMethodSituationDigest } from './situation-digest';
 import {
+  calculateLifeReturns,
+  calculateTransitOverlay,
+  mod360,
+  signedAngleDiff,
+  type PlanetaryReturnResult,
+  type TransitChannelResult,
+} from './human-design/cycles';
+import {
   AUTHORITY_META,
   BASE_WIDTH_DEG,
   CENTERS_META,
@@ -119,31 +127,23 @@ function getEngine(): Engine {
 
 export const HUMAN_DESIGN_SCHOOL_LABELS = {
   rave: {
-    label: '经典机械图谱派（Ra Uru Hu）',
+    label: '经典机械图谱派',
     task: '以类型、人生策略与内在权威为核心执行指令，辅以已定义通道、悬空闸门与非我中心陷阱给出实操建议。',
     basis: '经典人类图机械结构（9 中心、36 通道、12 人生角色与 192 轮回交叉）',
   },
   'gene-keys': {
-    label: '基因天命转化派（Gene Keys 阴影→天赋→悉地）',
+    label: '基因天命转化派（阴影→天赋→悉地）',
     task: '重点围绕个性/设计太阳地球四核心闸门及主要通道，剖析限制性阴影习惯向建设性天赋潜能转化的路径。',
     basis: '64 闸门对应的阴影-天赋转化脉络（严格围绕实算闸门号展开）',
   },
   phs: {
-    label: '初级健康与环境变量派（PHS / Variables）',
+    label: '初级健康与环境变量派',
     task: '聚焦四箭头变量（消化/环境/视角/动机），说明饮食吸收节奏、最适物理环境、专注习惯与原生心理动因。',
-    basis: '太阳/地球与南北交点的 Color（色 1–6）与 Tone（调 1–6 左/右箭）',
+    basis: '太阳/地球与南北交点的 色阶（1–6）与音阶（1–6，区分左箭头和右箭头）',
   },
 } as const;
 
-export function mod360(deg: number): number {
-  const r = deg % 360;
-  return r < 0 ? r + 360 : r;
-}
-
-/** 计算 a - b 的有符号最短角差，范围 [-180, 180) */
-export function signedAngleDiff(aDeg: number, bDeg: number): number {
-  return mod360(aDeg - bDeg + 180) - 180;
-}
+export { mod360, signedAngleDiff } from './human-design/cycles';
 
 function pad2(n: number): string {
   return String(Math.trunc(n)).padStart(2, '0');
@@ -308,45 +308,7 @@ export interface BodyGraphAnalysisInput {
   designActivations: ReadonlyArray<{ body: HdBodyKey; gate: number; line: number; color: number; tone: number; base: number }>;
 }
 
-export function analyzeBodyGraphFromActivations(input: BodyGraphAnalysisInput) {
-  const gatePMap = new Map<number, HdBodyKey[]>();
-  const gateDMap = new Map<number, HdBodyKey[]>();
-
-  for (const act of input.personalityActivations) {
-    const list = gatePMap.get(act.gate) ?? [];
-    list.push(act.body);
-    gatePMap.set(act.gate, list);
-  }
-  for (const act of input.designActivations) {
-    const list = gateDMap.get(act.gate) ?? [];
-    list.push(act.body);
-    gateDMap.set(act.gate, list);
-  }
-
-  const allActivatedGateSet = new Set<number>([...gatePMap.keys(), ...gateDMap.keys()]);
-
-  const definedChannels: DefinedChannelInfo[] = [];
-  const channelGateSet = new Set<number>();
-
-  for (const ch of CHANNELS) {
-    const [g1, g2] = ch.gates;
-    if (allActivatedGateSet.has(g1) && allActivatedGateSet.has(g2)) {
-      const pGates: number[] = [];
-      const dGates: number[] = [];
-      if (gatePMap.has(g1)) pGates.push(g1);
-      if (gatePMap.has(g2)) pGates.push(g2);
-      if (gateDMap.has(g1)) dGates.push(g1);
-      if (gateDMap.has(g2)) dGates.push(g2);
-      definedChannels.push({
-        ...ch,
-        personalityGates: pGates,
-        designGates: dGates,
-      });
-      channelGateSet.add(g1);
-      channelGateSet.add(g2);
-    }
-  }
-
+function deriveBodyGraphDefinition(definedChannels: readonly ChannelMeta[]) {
   const definedCenterSet = new Set<CenterId>();
   const adjacency = new Map<CenterId, Set<CenterId>>();
   for (const ch of definedChannels) {
@@ -432,6 +394,51 @@ export function analyzeBodyGraphFromActivations(input: BodyGraphAnalysisInput) {
   } else {
     authorityId = 'mental';
   }
+
+  return { definedCenters, undefinedCenters, components, typeId, authorityId, definitionId };
+}
+
+export function analyzeBodyGraphFromActivations(input: BodyGraphAnalysisInput) {
+  const gatePMap = new Map<number, HdBodyKey[]>();
+  const gateDMap = new Map<number, HdBodyKey[]>();
+
+  for (const act of input.personalityActivations) {
+    const list = gatePMap.get(act.gate) ?? [];
+    list.push(act.body);
+    gatePMap.set(act.gate, list);
+  }
+  for (const act of input.designActivations) {
+    const list = gateDMap.get(act.gate) ?? [];
+    list.push(act.body);
+    gateDMap.set(act.gate, list);
+  }
+
+  const allActivatedGateSet = new Set<number>([...gatePMap.keys(), ...gateDMap.keys()]);
+
+  const definedChannels: DefinedChannelInfo[] = [];
+  const channelGateSet = new Set<number>();
+
+  for (const ch of CHANNELS) {
+    const [g1, g2] = ch.gates;
+    if (allActivatedGateSet.has(g1) && allActivatedGateSet.has(g2)) {
+      const pGates: number[] = [];
+      const dGates: number[] = [];
+      if (gatePMap.has(g1)) pGates.push(g1);
+      if (gatePMap.has(g2)) pGates.push(g2);
+      if (gateDMap.has(g1)) dGates.push(g1);
+      if (gateDMap.has(g2)) dGates.push(g2);
+      definedChannels.push({
+        ...ch,
+        personalityGates: pGates,
+        designGates: dGates,
+      });
+      channelGateSet.add(g1);
+      channelGateSet.add(g2);
+    }
+  }
+
+  const { definedCenters, undefinedCenters, components, typeId, authorityId, definitionId } =
+    deriveBodyGraphDefinition(definedChannels);
 
   const activatedGates: GateActivationSummary[] = Array.from(allActivatedGateSet)
     .sort((a, b) => a - b)
@@ -576,7 +583,7 @@ export function analyzeBodyGraphFromActivations(input: BodyGraphAnalysisInput) {
 }
 
 type Input = z.infer<typeof humanDesignInput>;
-type Source = Pick<Input, 'birth' | 'birth2' | 'options' | 'prompt'>;
+type Source = Pick<Input, 'birth' | 'birth2' | 'referenceTime' | 'options' | 'prompt'>;
 
 export interface CompositeChannelItem {
   id: string;
@@ -785,7 +792,7 @@ function buildCompositeHumanDesign(
   };
 }
 
-export async function calculateHumanDesignData(source: Source) {
+export async function calculateHumanDesignData(source: Source, defaultReferenceTime = new Date().toISOString()) {
   const birth = source.birth;
   const nodeModel = source.options?.nodeModel ?? 'true';
   const p1 = await computeSingleHumanDesign(birth, nodeModel);
@@ -795,12 +802,30 @@ export async function calculateHumanDesignData(source: Source) {
   const p2Name = source.birth2?.name?.trim() || '命主二';
   const composite = p2 ? buildCompositeHumanDesign(p1Name, p1, p2Name, p2) : undefined;
 
+  const referenceMs = Date.parse(source.referenceTime ?? defaultReferenceTime);
+  const natalMs = Date.parse(p1.basis.natalUtcIso);
+  const engine = getEngine();
+  const nodeType = nodeModel === 'mean' ? 'mean_node' : 'true_node';
+  const ephemeris = {
+    longitudeAt: (body: CaelusBody, utcMs: number) =>
+      engine.longitude(body, utcMs / MS_PER_DAY + UNIX_EPOCH_JD, { zodiac: 'tropical' }),
+    activationsAt: (utcMs: number) => computeThirteenActivations(engine, utcMs / MS_PER_DAY + UNIX_EPOCH_JD, nodeType),
+  };
+  const natalGates = p1.activatedGates.map(({ gate }) => gate);
+  const transitOverlay = calculateTransitOverlay(referenceMs, natalGates, ephemeris.activationsAt, deriveBodyGraphDefinition);
+  const lifeReturns = calculateLifeReturns(natalMs, referenceMs, natalGates, ephemeris, {
+    angle: p1.incarnationCross.angle,
+    angleZh: p1.incarnationCross.angleZh,
+    personality: p1.personality,
+    design: p1.design,
+  });
+
   const limitations = [
     '设计时间（红字/潜意识）按太阳黄经精确回溯 -88.0°（非固定减 88 天）结合真实星历推算。',
     '闸门、中心与内在权威由 36 条通道无向连通性严格判定，悬空闸门不点亮能量中心。',
     ...(birth.coordinateAccuracy && birth.coordinateAccuracy === 'user-provided'
       ? []
-      : ['若出生分钟处于闸门/爻或变量 Color/Tone 临界边缘，需以精确医院记录时间为准。']),
+      : ['若出生分钟处于闸门/爻或变量色阶或音阶 临界边缘，需以精确医院记录时间为准。']),
   ];
 
   return {
@@ -808,7 +833,9 @@ export async function calculateHumanDesignData(source: Source) {
     input: {
       birth,
       ...(source.birth2 ? { birth2: source.birth2 } : {}),
-      options: { nodeModel },
+      ...(source.options ? { options: source.options } : {}),
+      ...(source.referenceTime ? { referenceTime: source.referenceTime } : {}),
+      ...(source.prompt ? { prompt: source.prompt } : {}),
     },
     basis: p1.basis,
     personality: p1.personality,
@@ -825,11 +852,17 @@ export async function calculateHumanDesignData(source: Source) {
     activatedGates: p1.activatedGates,
     hangingGates: p1.hangingGates,
     ...(composite ? { composite } : {}),
+    transitOverlay,
+    lifeReturns,
     limitations,
   };
 }
 
 export type HumanDesignData = Awaited<ReturnType<typeof calculateHumanDesignData>>;
+
+function formatHdUtc(iso: string): string {
+  return `${iso.replace('T', ' ').replace(/Z$/, '')}（协调世界时）`;
+}
 
 function renderHumanDesignPrompt(data: HumanDesignData, question: string, options?: Input['prompt']) {
   const birth = data.input.birth;
@@ -839,28 +872,30 @@ function renderHumanDesignPrompt(data: HumanDesignData, question: string, option
     birth.locationName?.trim() ? `出生地：${birth.locationName.trim()}` : '',
   ].filter(Boolean);
 
+  const centerName = (id: CenterId) => id === 'g' ? '自我与方向中心' : CENTERS_META[id].nameZh;
   const centerListZh = (ids: CenterId[]) =>
-    ids.length > 0 ? ids.map((id) => CENTERS_META[id].nameZh).join('、') : '无';
+    ids.length > 0 ? ids.map(centerName).join('、') : '无';
+  const zhOnly = (label: string) => label.replace(/（[A-Za-z][A-Za-z &/-]*）/g, '');
 
   const channelLines = data.definedChannels.length > 0
     ? data.definedChannels
         .map(
           (ch) =>
-            `- ${ch.id} ${ch.nameZh}（${ch.nameEn}｜${CENTERS_META[ch.centers[0]].nameZh}↔${CENTERS_META[ch.centers[1]].nameZh}｜${ch.circuitGroup}/${ch.subCircuit}）`,
+            `- ${ch.id} ${ch.nameZh}（${centerName(ch.centers[0])}↔${centerName(ch.centers[1])}）`,
         )
         .join('\n')
     : '- 无已定义通道（全开放反映者结构）';
 
   const fmtAct = (p: PlanetaryActivation) =>
-    `${p.symbol}${p.nameZh}: ${p.gateLine}（${GATES_META[p.gate].hexagramZh}${p.retrograde ? ' ℞' : ''}）`;
+    `${p.symbol}${p.nameZh}： ${p.gateLine}（${GATES_META[p.gate].hexagramZh}${p.retrograde ? ' ℞' : ''}）`;
 
   const dualGates = data.activatedGates
     .filter((g) => g.activationColor === 'both')
-    .map((g) => `${g.gate}(${g.nameZh})`)
+    .map((g) => `${g.gate}（${g.nameZh}）`)
     .join('、') || '无';
 
   const hangingStr = data.hangingGates
-    .map((g) => `${g.gate}(${g.nameZh}/${g.activationColor === 'both' ? '双色' : g.activationColor === 'personality' ? '黑' : '红'})`)
+    .map((g) => `${g.gate}（${g.nameZh}／${g.activationColor === 'both' ? '双色' : g.activationColor === 'personality' ? '黑' : '红'}）`)
     .join('、') || '无';
 
   const schoolSection = formatSchoolGuidance(options?.schools, HUMAN_DESIGN_SCHOOL_LABELS, {
@@ -895,12 +930,53 @@ function renderHumanDesignPrompt(data: HumanDesignData, question: string, option
       })()
     : '';
 
+  const arrow = (value: VariableArrow) => `${value.direction === 'L' ? '左' : '右'}／${zhOnly(value.colorNameZh)}`;
+  const fmtChannels = (channels: TransitChannelResult[]) =>
+    channels.map((channel) => `${channel.id} ${channel.nameZh}`).join('、') || '无';
+  const fmtReturn = (label: string, result: PlanetaryReturnResult) => {
+    const status = {
+      ok: '',
+      partial_range: '部分搜寻窗口超出星历范围',
+      out_of_range: '超出星历范围（1900–2100 年）',
+      not_found: '窗口内未找到精确交会',
+    }[result.status];
+    const passes = result.passes.map((pass) => `${formatHdUtc(pass.exactTimeUtc)} ${pass.direction === 'direct' ? '顺行' : '逆行'}`);
+    return `- ${label}：${[...passes, status].filter(Boolean).join('；')}`;
+  };
+  const transit = data.transitOverlay;
+  const transitBlock = [
+    `【每日过境叠加】\n参考时刻：${formatHdUtc(transit.referenceTimeUtc)}`,
+    ...(transit.status === 'ok' ? [
+      `- 十三星体：${transit.transitActivations.map(fmtAct).join(' ｜ ')}`,
+      `- 电磁接通：${fmtChannels(transit.electromagneticChannels)}｜纯过境通道：${fmtChannels(transit.pureTransitChannels)}`,
+      `- ${transit.shiftSummary.replace(CENTERS_META.g.nameZh, centerName('g'))}。`,
+    ] : ['- 超出星历范围（1900–2100 年）。']),
+  ].join('\n');
+
+  const { solarReturn, saturnReturns, uranusOpposition, chironReturn } = data.lifeReturns;
+  const core = solarReturn.coreGates;
+  const returnsBlock = [
+    '【四大生命回归】',
+    fmtReturn(`${solarReturn.year} 年太阳回归`, solarReturn.personalityReturn),
+    ...(solarReturn.designReturn ? [fmtReturn('设计太阳回归', solarReturn.designReturn)] : []),
+    ...(core ? [
+      `- 回归核心：太阳 ${core.sunGate}.${core.sunLine}、地球 ${core.earthGate}.${core.earthLine}、北交点 ${core.northNodeGate}、南交点 ${core.southNodeGate}｜轮回交叉 ${solarReturn.incarnationCrossAngleZh}`,
+      `- 回归新增通道：${fmtChannels(solarReturn.newlyBridgedChannels)}`,
+    ] : []),
+    fmtReturn('第一次土星回归', saturnReturns[0]),
+    fmtReturn('第二次土星回归', saturnReturns[1]),
+    fmtReturn('天王星对分', uranusOpposition),
+    fmtReturn('凯龙星回归', chironReturn),
+  ].join('\n');
+
   const text = [
-    `【人类图（Human Design）机械图谱】\n${meta.length ? `${meta.join('；')}；` : ''}出生 UTC ${data.basis.natalUtcIso}；设计时间 UTC ${data.basis.designUtcIso}（太阳 -88.0° 回溯 ${data.basis.rollbackDays} 天）；交点：${data.basis.nodeModel === 'true' ? '真交点' : '平交点'}。`,
+    `【人类图机械图谱】\n${meta.length ? `${meta.join('；')}；` : ''}出生 ${formatHdUtc(data.basis.natalUtcIso)}；设计时间 ${formatHdUtc(data.basis.designUtcIso)}（太阳 -88.0° 回溯 ${data.basis.rollbackDays} 天）；交点：${data.basis.nodeModel === 'true' ? '真交点' : '平交点'}。`,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【核心机械架构】\n- 类型：${data.type.nameZh}（${data.type.nameEn}）｜策略：${data.type.strategyZh}\n- 正念标志 / 非我主题：${data.type.signatureZh} / ${data.type.notSelfZh}\n- 内在权威：${data.authority.nameZh} —— ${data.authority.guidanceZh}\n- 定义：${data.definition.nameZh}（连通区 ${data.definition.componentCount} 块）｜人生角色：${data.profile.code} ${data.profile.nameZh}\n- 轮回交叉：${data.incarnationCross.summary} · ${data.incarnationCross.quarterZh}\n- 变量四箭头：${data.variables.code}（消化:${data.variables.determination.direction}/${data.variables.determination.colorNameZh} · 环境:${data.variables.environment.direction}/${data.variables.environment.colorNameZh} · 动机:${data.variables.motivation.direction}/${data.variables.motivation.colorNameZh} · 视角:${data.variables.perspective.direction}/${data.variables.perspective.colorNameZh}）`,
+    `【核心机械架构】\n- 类型：${data.type.nameZh}｜策略：${zhOnly(data.type.strategyZh)}\n- 正念标志 / 非我主题：${zhOnly(data.type.signatureZh)} / ${zhOnly(data.type.notSelfZh)}\n- 内在权威：${data.authority.nameZh} —— ${zhOnly(data.authority.guidanceZh)}\n- 定义：${data.definition.nameZh}（连通区 ${data.definition.componentCount} 块）｜人生角色：${data.profile.code} ${zhOnly(data.profile.nameZh)}\n- 轮回交叉：${data.incarnationCross.summary} · ${data.incarnationCross.quarterZh}\n- 变量四箭头：消化 ${arrow(data.variables.determination)}｜环境 ${arrow(data.variables.environment)}｜动机 ${arrow(data.variables.motivation)}｜视角 ${arrow(data.variables.perspective)}`,
     `【能量中心与通道分布】\n- 已定义中心（${data.definedCenters.length}/9）：${centerListZh(data.definedCenters)}\n- 开放中心（${data.undefinedCenters.length}/9）：${centerListZh(data.undefinedCenters)}\n- 已定义通道（${data.definedChannels.length}/36）：\n${channelLines}\n- 黑红双色闸门：${dualGates}\n- 悬空闸门：${hangingStr}`,
     compositeBlock,
+    transitBlock,
+    returnsBlock,
     `【黑/个性（意识）与红/设计（潜意识）13 星激活】\n- 个性（黑）：${data.personality.map(fmtAct).join(' ｜ ')}\n- 设计（红）：${data.design.map(fmtAct).join(' ｜ ')}`,
     schoolSection,
     `【任务】\n${
@@ -908,7 +984,7 @@ function renderHumanDesignPrompt(data: HumanDesignData, question: string, option
         ? '结合双方的类型策略、内在权威差异，以及合图的中心定义格局与四类通道（电磁/伴侣/主导/妥协）说明相处吸引力、互补方式与摩擦调适建议；不混入八字或紫微术语。'
         : '严格依据实算的类型、策略、内在权威、已定义通道与开放中心制约机制解答问题；区分图谱事实与生活实践建议，不混入八字或紫微术语，不对医疗/投资做确定性断言。'
     }`,
-    `【限制】\n${data.limitations.join('\n')}`,
+    `【限制】\n${data.limitations.join('\n').replace('Color/Tone', '色阶或音阶')}`,
     `【问题】\n${question}`,
   ]
     .filter(Boolean)
@@ -917,8 +993,8 @@ function renderHumanDesignPrompt(data: HumanDesignData, question: string, option
   return { text };
 }
 
-export async function humanDesign(input: Input) {
-  const data = await calculateHumanDesignData(input);
+export async function humanDesign(input: Input, now?: string) {
+  const data = await calculateHumanDesignData(input, now ?? input.currentTime);
   return {
     data,
     summary: {
@@ -942,9 +1018,14 @@ export async function promptForSavedHumanDesign(
   source: Source,
   question: string,
   options?: Input['prompt'],
+  savedCurrentTime?: string,
 ) {
-  const expected = await calculateHumanDesignData(source);
-  if (!sameJsonValue(data, expected, 1e-9)) throw new Error('人类图盘面与保存的出生资料不一致。');
+  const saved = data as Partial<HumanDesignData> | null;
+  const referenceTime = typeof savedCurrentTime === 'string' && Number.isFinite(Date.parse(savedCurrentTime)) ? savedCurrentTime : undefined;
+  const expected = await calculateHumanDesignData(source, referenceTime);
+  const legacy = !source.referenceTime && !saved?.transitOverlay && !saved?.lifeReturns;
+  const comparable = legacy ? { ...expected, transitOverlay: undefined, lifeReturns: undefined } : expected;
+  if (!sameJsonValue(data, comparable, 1e-9)) throw new Error('人类图盘面与保存的出生资料不一致。');
   const fallback = source.prompt ? { ...source.prompt } : undefined;
   return renderHumanDesignPrompt(expected, question, options ?? fallback);
 }

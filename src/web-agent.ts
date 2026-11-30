@@ -28,7 +28,7 @@ import { readWebAiConfig } from './web-ai';
 import { formatInputError } from './input-error';
 import { applyGlobalRulesToPayload, loadGlobalRules } from './web-settings';
 import { normalizeAgentToolInput, normalizeRelationshipValue } from './tool-input-normalizer';
-import type { SynastryRelationship } from './systems/focus-presets';
+import { isSynastryRelationship, type SynastryRelationship } from './systems/focus-presets';
 
 import {
   AGENT_ACTIVE_SESSION_KEY,
@@ -495,11 +495,10 @@ async function executeAgentToolCall(
         const questionText = typeof rawInput.question === 'string' ? rawInput.question : undefined;
         if (primaryCase && partnerCase && isCompatibilityChartMethod(method)) {
           const relRaw = normalizeRelationshipValue(rawInput.relationship);
-          const rel = (
-            ['marriage', 'career', 'friendship', 'parents', 'children', 'siblings'].includes(String(relRaw))
+          const rel: SynastryRelationship =
+            typeof relRaw === 'string' && isSynastryRelationship(relRaw)
               ? relRaw
-              : 'marriage'
-          ) as SynastryRelationship;
+              : 'general';
           const built = buildCompatibilityChartPayload(
             primaryCase,
             partnerCase,

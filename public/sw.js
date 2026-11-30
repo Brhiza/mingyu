@@ -360,7 +360,7 @@ async function handleRemoteImage(proxyUrl) {
     const hash = source.searchParams.get('asset');
     if (source.protocol !== 'https:' || source.username || source.password || source.hash ||
         !hash || !/^(?:[a-f0-9]{20}|[a-f0-9]{64})$/.test(hash) || source.search !== `?asset=${hash}` ||
-        !/^\/(?:divination-themes\/[a-z0-9-]+\/(?:logo|banner|(?:cards\/(?:[a-z0-9-]+\/)*|fortune-status\/|xiaoliuren\/)[a-z0-9-]+)|card-decks\/(?:tarot|lenormand)\/[a-z0-9-]+\/[a-z0-9-]+)\.webp$/.test(source.pathname)) {
+        !/^\/divination-themes\/[a-z0-9-]+\/(?:logo|banner|(?:cards\/(?:[a-z0-9-]+\/)*|fortune-status\/|xiaoliuren\/)[a-z0-9-]+)\.webp$/.test(source.pathname)) {
       return new Response(null, { status: 404 });
     }
     const cache = await caches.open(REMOTE_ASSET_CACHE).catch(() => null);

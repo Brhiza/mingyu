@@ -29,7 +29,7 @@ describe('问题灵感场景化题库与检索', () => {
     assert.equal(inferInspirationMode('bazi', 'divination'), 'divination');
   });
 
-  it('覆盖断事大库 8 大分类、本命大库 6 大专题与 6 类合盘关系场景', () => {
+  it('覆盖断事大库 8 大分类、本命大库 6 大专题与 10 类合盘关系场景', () => {
     assert.equal(MATTER_INSPIRATION_TABS.length, 8);
     assert.equal(NATAL_INSPIRATION_TABS.length, 6);
     assert.deepEqual(
@@ -60,7 +60,7 @@ describe('问题灵感场景化题库与检索', () => {
       assert.equal(resolved.primaryLabel, '合盘场景');
       assert.equal(resolved.defaultTabId, rel.value);
       assert.equal(resolved.tabs[0]?.id, rel.value);
-      assert.equal(resolved.tabs.length, 6);
+      assert.equal(resolved.tabs.length, SYNASTRY_RELATIONSHIP_OPTIONS.length);
     }
 
     const matterSwitch = resolveInspirationTabs({

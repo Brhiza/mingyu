@@ -309,6 +309,9 @@ export function assembleFullHecanResult(params: {
     ]
       .filter(Boolean)
       .join('；'),
+    computedSystems.some((id) => id === 'qizheng' || id === 'vedic' || id === 'suyao' || id === 'human-design')
+      ? '岁运与过境以各证据条目所列参考时点或参考日为准。'
+      : '',
     alignment?.kind === 'candidates'
       ? `时间对齐：八字与紫微按真实半开时间区间对齐，共 ${alignment.candidates.length} 个候选交集段（未锁定单一出生时刻）`
       : alignment?.kind === 'incompatible'

@@ -361,11 +361,11 @@ const image = (body: string, headers?: Record<string, string>) =>
 const digest = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 20);
 const assetFile = (path: string, body: string) => ({ path, hash: digest(body), bytes: body.length });
 
-test('皮肤和牌组预热隔离，失败批次中止并等待其余下载退出', async () => {
+test('切换皮肤会抢占前序预热，失败批次中止并等待其余下载退出', async () => {
   const origin = 'https://assets-r2.example';
   const cacheStorage = memoryCacheStorage();
   const theme = assetFile('/divination-themes/yue/logo.webp', 'theme');
-  const deck = assetFile('/card-decks/tarot/classic/back.webp', 'deck');
+  const nextTheme = assetFile('/divination-themes/shi/logo.webp', 'shi');
   const failure = assetFile('/divination-themes/bad/logo.webp', 'expected');
   const late = assetFile('/divination-themes/bad/banner.webp', 'late');
   const packageFor = (...files: ReturnType<typeof assetFile>[]) => ({
@@ -380,15 +380,17 @@ test('皮肤和牌组预热隔离，失败批次中止并等待其余下载退�
   const fetcher: typeof fetch = async (url, init) => {
     const path = new URL(String(url)).pathname;
     if (path === '/theme-assets-manifest.json') return Response.json({ version: 1, packages: {
-      'theme:yue': packageFor(theme), 'deck:classic': packageFor(deck), 'theme:bad': packageFor(failure, late),
+      'theme:yue': packageFor(theme), 'theme:shi': packageFor(nextTheme), 'theme:bad': packageFor(failure, late),
     } });
     if (path === theme.path) {
       startedTheme.resolve();
       await finishTheme.promise;
-      assert.equal(init?.signal?.aborted, false);
       return image('theme');
     }
-    if (path === deck.path) return image('deck');
+    if (path === nextTheme.path) {
+      assert.equal(init?.signal?.aborted, false);
+      return image('shi');
+    }
     if (path === failure.path) { await fail.promise; return image('bad bytes'); }
     lateSignal = init?.signal;
     startedLate.resolve();
@@ -398,12 +400,13 @@ test('皮肤和牌组预热隔离，失败批次中止并等待其余下载退�
   const config = { origin, cacheStorage, fetcher };
   const skinWarm = warmAssetPackageInBackground('theme:yue', config);
   await startedTheme.promise;
-  await warmAssetPackageInBackground('deck:classic', config);
+  const nextWarm = warmAssetPackageInBackground('theme:shi', config);
   finishTheme.resolve();
   await skinWarm;
+  await nextWarm;
   await waitForBackgroundWarmup();
-  assert.equal((await ensureAssetPackage('theme:yue', config)).downloaded, 0);
-  assert.equal((await ensureAssetPackage('deck:classic', config)).downloaded, 0);
+  assert.equal((await ensureAssetPackage('theme:shi', config)).downloaded, 0);
+  assert.equal((await ensureAssetPackage('theme:yue', config)).downloaded, 1);
 
   let rejected = false;
   const batch = ensureAssetPackage('theme:bad', config).catch((err) => { rejected = true; return err; });

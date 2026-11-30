@@ -397,14 +397,18 @@ function detectTime(segment: string): {
 }
 
 function detectRelationship(text: string): SynastryRelationship | undefined {
-  if (/(合伙|创业|合作|同事|搭档|共事|老板|上下级)/.test(text)) return 'career';
-  if (/(闺蜜|朋友|兄弟情|室友|友情|铁哥们)/.test(text)) return 'friendship';
+  if (/(婆婆|公公|岳父|岳母|婆媳|公婆|岳父母|姻亲|亲家)/.test(text)) return 'inlaws';
+  if (/(导师|老师|学生|师生|师徒|拜师|导学|弟子)/.test(text)) return 'mentor';
+  if (/(上下级|同事|领导|下属|上司|老板|主管|职场协作)/.test(text)) return 'workplace';
+  if (/(合伙|创业|合作|搭档|共事|股东|投资)/.test(text)) return 'career';
+  if (/(闺蜜|朋友|兄弟情|室友|友情|铁哥们|知己)/.test(text)) return 'friendship';
   if (/(儿子|女儿|孩子|宝宝|亲子|小孩)/.test(text)) return 'children';
-  if (/(父母|爸爸|妈妈|父亲|母亲|长辈|婆婆|公公)/.test(text)) return 'parents';
+  if (/(父母|爸爸|妈妈|父亲|母亲|长辈)/.test(text)) return 'parents';
   if (/(兄弟|姐妹|哥哥|姐姐|弟弟|妹妹|手足)/.test(text)) return 'siblings';
   if (/(结婚|婚恋|合婚|对象|伴侣|男友|女友|男朋友|女朋友|老公|老婆|夫妻|恋爱|感情|复合|分手|暧昧|相亲)/.test(text)) {
     return 'marriage';
   }
+  if (/(通用合盘|通用综合|不限关系)/.test(text)) return 'general';
   return undefined;
 }
 

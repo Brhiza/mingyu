@@ -9,9 +9,8 @@ import {
 } from '../../../interactive';
 import tarotData from '../../../systems/tarot-data.json';
 import lenormandData from '../../../systems/lenormand-data.json';
-import type { TarotDeckId } from '../../../web-settings';
+import type { GrandTableauLayout } from '../../../systems/lenormand';
 import {
-  getActiveTarotDeck,
   getLenormandCardImageUrl,
   getSharedCardBackUrl,
   getTarotCardImageUrl,
@@ -540,16 +539,14 @@ function CardArtFrame({
 
 function TarotCardFace({
   card,
-  deckId,
 }: {
   card: { id: number; name: string; reversed?: boolean };
-  deckId: TarotDeckId;
 }) {
   return (
     <CardArtFrame
       className="tarot-art-card"
       imgClassName="tarot-art-deck-img"
-      src={getTarotCardImageUrl(card, deckId)}
+      src={getTarotCardImageUrl(card)}
       alt={card.name || '塔罗牌面'}
       title={card.name}
       subtitle={card.reversed ? '逆位' : '正位'}
@@ -596,6 +593,7 @@ export function CardDrawStudio({
   tarotReversalMode,
   tarotDrawnCards,
   lenormandSpreadId,
+  lenormandGrandTableauLayout,
   lenormandDrawMode,
   lenormandDrawnCards,
   onChangeTarotSpreadId,
@@ -604,6 +602,7 @@ export function CardDrawStudio({
   onChangeTarotReversalMode,
   onChangeTarotDrawnCards,
   onChangeLenormandSpreadId,
+  onChangeLenormandGrandTableauLayout,
   onChangeLenormandDrawMode,
   onChangeLenormandDrawnCards,
 }: {
@@ -618,6 +617,7 @@ export function CardDrawStudio({
   tarotReversalMode: 'realistic' | 'balanced' | 'upright-only';
   tarotDrawnCards: DrawnCardItem[];
   lenormandSpreadId: string;
+  lenormandGrandTableauLayout: GrandTableauLayout;
   lenormandDrawMode: 'interactive' | 'random' | 'manual';
   lenormandDrawnCards: DrawnCardItem[];
   onChangeTarotSpreadId: (id: string) => void;
@@ -626,12 +626,10 @@ export function CardDrawStudio({
   onChangeTarotReversalMode: (mode: 'realistic' | 'balanced' | 'upright-only') => void;
   onChangeTarotDrawnCards: (cards: DrawnCardItem[]) => void;
   onChangeLenormandSpreadId: (id: string) => void;
+  onChangeLenormandGrandTableauLayout: (layout: GrandTableauLayout) => void;
   onChangeLenormandDrawMode: (mode: 'interactive' | 'random' | 'manual') => void;
   onChangeLenormandDrawnCards: (cards: DrawnCardItem[]) => void;
 }) {
-  const [activeTarotDeck, setActiveTarotDeck] = React.useState<TarotDeckId>(() =>
-    getActiveTarotDeck(),
-  );
   const [skinTick, setSkinTick] = React.useState(0);
   const [isBatchDrawing, setIsBatchDrawing] = React.useState(false);
   const [isShufflingCards, setIsShufflingCards] = React.useState(false);
@@ -663,14 +661,11 @@ export function CardDrawStudio({
 
   React.useEffect(() => {
     const syncDeck = () => {
-      setActiveTarotDeck(getActiveTarotDeck());
       setSkinTick((t) => t + 1);
     };
-    window.addEventListener('mingyu:global-rules-changed', syncDeck);
     window.addEventListener('mingyu:theme-changed', syncDeck);
     window.addEventListener('mingyu:remote-skins-loaded', syncDeck);
     return () => {
-      window.removeEventListener('mingyu:global-rules-changed', syncDeck);
       window.removeEventListener('mingyu:theme-changed', syncDeck);
       window.removeEventListener('mingyu:remote-skins-loaded', syncDeck);
     };
@@ -1032,6 +1027,23 @@ export function CardDrawStudio({
               />
             ) : null}
           </div>
+        ) : currentSpread.id === 'grandTableau' ? (
+          <div className="card-studio-config-pills" role="group" aria-label="大桌布局">
+            {(['9x4', '8x4+4'] as const).map((layout) => {
+              const active = lenormandGrandTableauLayout === layout;
+              return (
+                <button
+                  key={layout}
+                  type="button"
+                  className={`workspace-prompt-focus-pill${active ? ' is-active' : ''}`}
+                  aria-pressed={active}
+                  onClick={() => onChangeLenormandGrandTableauLayout(layout)}
+                >
+                  {layout.replace('x', '×')}
+                </button>
+              );
+            })}
+          </div>
         ) : null}
       </div>
     </div>
@@ -1043,7 +1055,7 @@ export function CardDrawStudio({
         <div className="tarot-manual-preview-row">
           {drawn.slice(0, 6).map((c, idx) =>
             isTarot ? (
-              <TarotCardFace key={idx} card={c} deckId={activeTarotDeck} />
+              <TarotCardFace key={idx} card={c} />
             ) : (
               <LenormandCardFace key={idx} card={c} />
             ),
@@ -1152,7 +1164,7 @@ export function CardDrawStudio({
                           </small>
                           <div className="card-studio-reveal-face">
                             {isTarot ? (
-                              <TarotCardFace card={drawnCard} deckId={activeTarotDeck} />
+                              <TarotCardFace card={drawnCard} />
                             ) : (
                               <LenormandCardFace card={drawnCard} />
                             )}
@@ -1231,7 +1243,7 @@ export function CardDrawStudio({
                         <>
                           <div className="card-studio-reveal-face">
                             {isTarot ? (
-                              <TarotCardFace card={drawnCard} deckId={activeTarotDeck} />
+                              <TarotCardFace card={drawnCard} />
                             ) : (
                               <LenormandCardFace card={drawnCard} />
                             )}

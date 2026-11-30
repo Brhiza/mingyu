@@ -1,6 +1,6 @@
 export interface MingluGlossaryEntry {
   term: string;
-  category: '干支' | '十神' | '神煞' | '星曜' | '格局' | '宫位' | '占星' | '风水';
+  category: '干支' | '十神' | '神煞' | '星曜' | '格局' | '宫位' | '占星' | '风水' | '八字' | '七政四余' | '奇门' | '印度占星' | '宿曜' | '人类图' | '玛雅历';
   pinyin: string;
   shortDesc: string;
   fullDesc: string;
@@ -8,7 +8,7 @@ export interface MingluGlossaryEntry {
   relatedTerms: readonly string[];
 }
 
-export const MINGLU_GLOSSARY_ENTRIES: readonly MingluGlossaryEntry[] = [
+export const ORIGINAL_MINGLU_GLOSSARY_ENTRIES: readonly MingluGlossaryEntry[] = [
   { term: '甲木', category: '干支', pinyin: 'jiǎ mù', shortDesc: '阳木，位居十干之首，常取参天大木之象。', fullDesc: '甲为阳木。《滴天髓》以参天之木为喻，指出旺木得火而敷荣；春秋取用分别随原局气势而变。', classicSource: '《滴天髓·天干论·甲木》：“甲木参天，脱胎要火。”', relatedTerms: ['乙木', '阳木', '天干五合', '仁'] },
   { term: '乙木', category: '干支', pinyin: 'yǐ mù', shortDesc: '阴木，象征花草藤萝、枝叶柔木。', fullDesc: '乙为阴木，古籍以柔木、藤萝为喻。《滴天髓》分别讨论得丙丁、系甲木及虚湿之地等组合。', classicSource: '《滴天髓·天干论·乙木》：“乙木虽柔，刲羊解牛。”', relatedTerms: ['甲木', '藤萝系甲', '阴木'] },
   { term: '丙火', category: '干支', pinyin: 'bǐng huǒ', shortDesc: '阳火，传统常以烈火、日光取象。', fullDesc: '丙为阳火。《滴天髓》以猛烈之火论其与庚辛金、旺水及木火之势的不同关系；具体强弱和取用仍看组合。', classicSource: '《滴天髓·天干论·丙火》：“丙火猛烈，欺霜侮雪。”', relatedTerms: ['丁火', '壬水', '水火既济', '礼'] },
@@ -44,6 +44,34 @@ export const MINGLU_GLOSSARY_ENTRIES: readonly MingluGlossaryEntry[] = [
   { term: '八宅游年', category: '风水', pinyin: 'bā zhái yóu nián', shortDesc: '八宅风水中按宅卦推算八方游星的传统方法。', fullDesc: '八宅游年依宅卦推算生气、延年、天医、伏位、绝命、五鬼、六煞、祸害八种游星方位。传统将其分为四吉、四凶，用于宅内方位分析。', relatedTerms: ['本命卦', '生气', '延年', '天医', '伏位'] },
 ];
 
+export const MINGLU_GLOSSARY_ENTRIES: readonly MingluGlossaryEntry[] = [
+  ...ORIGINAL_MINGLU_GLOSSARY_ENTRIES,
+  { term: '三垣', category: '八字', pinyin: 'sān yuán', shortDesc: '胎元、命宫和身宫是四柱之外的辅助坐标，命录并列显示胎息。', fullDesc: '胎元由月柱推算，胎息由日柱干支的合配推算，命宫与身宫还要用到出生月和时。', relatedTerms: ['胎元', '命宫', '身宫', '胎息'] },
+  { term: '外格', category: '格局', pinyin: 'wài gé', shortDesc: '普通月令格之外的特殊格局，如从格、专旺等。', fullDesc: '须核对整局气势、根气及逆势干支，再判断成格条件。', relatedTerms: ['格局', '从格', '专旺'] },
+  { term: '三柱降级', category: '八字', pinyin: 'sān zhù jiàng jí', shortDesc: '未知时辰时以年、月、日柱为主，时柱留空。', fullDesc: '节气与换日边界可能令前三柱也有候选，起运可在条件足够时给出区间。', relatedTerms: ['时辰', '区间估算大运'] },
+  { term: '命度', category: '七政四余', pinyin: 'mìng dù', shortDesc: '命宫起点所落的二十八宿及宿内度数。', fullDesc: '命度所属宿的主曜称度主，取法随安命与宿度规则变化。', relatedTerms: ['命宫', '度主'] },
+  { term: '恩用仇难', category: '七政四余', pinyin: 'ēn yòng chóu nàn', shortDesc: '以命主为基准区分星曜的生扶、应用与制约角色。', fullDesc: '依昼夜和生克归类，具体作用还需核对星曜躔度与照会。', relatedTerms: ['命主', '躔度'] },
+  { term: '四余', category: '七政四余', pinyin: 'sì yú', shortDesc: '七政体系中的罗睺、计都、月孛、紫气。', fullDesc: '命录按七政引擎所用规则取交点、月孛与紫气，四余为历算点。', relatedTerms: ['罗睺', '计都', '月孛', '紫气'] },
+  { term: '洞微大限', category: '七政四余', pinyin: 'dòng wēi dà xiàn', shortDesc: '洞微行限按宫序和年分划分人生阶段。', fullDesc: '当前盘面可列常法定式参考，精确交限另须核定命度与出童限。', relatedTerms: ['命度', '小限'] },
+  { term: '值符值使', category: '奇门', pinyin: 'zhí fú zhí shǐ', shortDesc: '奇门局中由旬首确定的主值九星与八门。', fullDesc: '值符是当值主星，值使是当值门，二者依时干或时序落宫。', relatedTerms: ['旬首', '九宫', '八门'] },
+  { term: '奇门空亡', category: '奇门', pinyin: 'qí mén kōng wáng', shortDesc: '时柱所属旬中未被配到天干的两个地支及其落宫。', fullDesc: '盘上以旬空所对应的宫位作标记，结合该宫门、星、神使用。', relatedTerms: ['旬空', '年命落宫'] },
+  { term: '年命落宫', category: '奇门', pinyin: 'nián mìng luò gōng', shortDesc: '出生年干在奇门终身局中的落宫。', fullDesc: '甲年须按六甲遁于六仪定位，可分天盘与地盘核对。', relatedTerms: ['六甲', '奇门空亡'] },
+  { term: '恒星黄道', category: '印度占星', pinyin: 'héng xīng huáng dào', shortDesc: '以恒星参照确定黄道起点的坐标体系。', fullDesc: '以岁差值将回归黄经换算为恒星黄经，本盘印占默认 Lahiri 口径。', relatedTerms: ['岁差', '纳沙特拉'] },
+  { term: '纳沙特拉', category: '印度占星', pinyin: 'nà shā tè lā', shortDesc: 'Nakshatra，即把黄道等分为二十七段的印度月宿。', fullDesc: '每宿再分四足，出生月亮所在宿是常用的本命月宿。', relatedTerms: ['恒星黄道', '达莎大运'] },
+  { term: '达莎大运', category: '印度占星', pinyin: 'dá shā dà yùn', shortDesc: 'Vimshottari Dasha 是按九曜顺序推演的 120 年周期。', fullDesc: '第一段主星和剩余时长由出生月亮所在宿及其宿内位置决定。', relatedTerms: ['纳沙特拉', '大运'] },
+  { term: 'D9九分盘', category: '印度占星', pinyin: 'jiǔ fēn pán', shortDesc: 'Navamsa，把每个黄道星座等分九段所得的分盘。', fullDesc: '盘中各星按本命黄经映射到新星座，常用来复核本命行星力量与关系主题。', relatedTerms: ['恒星黄道', '灵魂星'] },
+  { term: '灵魂星', category: '印度占星', pinyin: 'líng hún xīng', shortDesc: 'Atmakaraka，贾米尼体系中按星座内度数选出的主星。', fullDesc: '本盘采用七颗传统行星中座内度数最高者，用于观察个人主题。', relatedTerms: ['D9九分盘', '纳沙特拉'] },
+  { term: '本命二十七宿', category: '宿曜', pinyin: 'běn mìng èr shí qī xiù', shortDesc: '宿曜按出生日期或月亮位置确定的本命宿。', fullDesc: '农历查表和恒星黄道实算各有一套口径，结果可能跨宿。', relatedTerms: ['农历宿与天文真宿', '纳沙特拉'] },
+  { term: '农历宿与天文真宿', category: '宿曜', pinyin: 'nóng lì xiù yǔ tiān wén zhēn xiù', shortDesc: '农历宿按月日查表，天文真宿按月亮恒星黄经实算。', fullDesc: '出生时辰未知时，天文真宿仅能按代表时刻作参考。', relatedTerms: ['本命二十七宿', '恒星黄道'] },
+  { term: '能量类型与策略', category: '人类图', pinyin: 'néng liàng lèi xíng yǔ cè lüè', shortDesc: '类型由能量中心的定义和连通确定，策略随类型而定。', fullDesc: '例如骶骨中心有定义属于生产者群，是否有动力中心连至喉中心再区分细类。', relatedTerms: ['内在权威', '定义与通道'] },
+  { term: '内在权威', category: '人类图', pinyin: 'nèi zài quán wēi', shortDesc: '依已定义中心及其优先顺序确定的决策类别。', fullDesc: '情绪中心有定义时取情绪权威，其余情况按中心定义继续判断。', relatedTerms: ['能量类型与策略'] },
+  { term: '人生角色', category: '人类图', pinyin: 'rén shēng jué sè', shortDesc: '由个性太阳与设计太阳的爻数组成的两位数字。', fullDesc: '例如 3/5，前一位取个性盘太阳爻，后一位取设计盘太阳爻。', relatedTerms: ['闸门', '定义与通道'] },
+  { term: '定义与通道', category: '人类图', pinyin: 'dìng yì yǔ tōng dào', shortDesc: '通道两端闸门同时激活时连接中心，连通区域决定定义类型。', fullDesc: '只有一端激活的悬空闸门不会单独定义中心。', relatedTerms: ['闸门', '能量类型与策略'] },
+  { term: '卓尔金Kin', category: '玛雅历', pinyin: 'zhuó ěr jīn Kin', shortDesc: '命录按 Dreamspell 口径使用 260 日循环的编号。', fullDesc: '20 个太阳图腾与 13 个银河音调配对，每一组在一轮中出现一次。', relatedTerms: ['银河音调', '波符'] },
+  { term: '银河音调', category: '玛雅历', pinyin: 'yín hé yīn diào', shortDesc: '卓尔金日序中从 1 至 13 循环的序号。', fullDesc: '它和太阳图腾共同构成当天印记，也给出在波符中的日次。', relatedTerms: ['卓尔金Kin', '波符'] },
+  { term: '波符', category: '玛雅历', pinyin: 'bō fú', shortDesc: 'Dreamspell 中连续 13 个 Kin 组成的一段。', fullDesc: '以第 1 天的太阳图腾命名，一轮 260 日共有 20 个波符。', relatedTerms: ['卓尔金Kin', '银河音调'] },
+];
+
 const STEM_TERM_MAP: Record<string, string> = {
   甲: '甲木', 乙: '乙木', 丙: '丙火', 丁: '丁火', 戊: '戊土',
   己: '己土', 庚: '庚金', 辛: '辛金', 壬: '壬水', 癸: '癸水',
@@ -57,8 +85,9 @@ export function selectMingluGlossary(options: {
   hasZiwei: boolean;
   hasAstrolabe: boolean;
   hasBazhai: boolean;
+  additionalTerms?: readonly string[];
 }): MingluGlossaryEntry[] {
-  const matchedTerms = new Set<string>();
+  const matchedTerms = new Set(options.additionalTerms);
   for (const stem of options.dayStems) {
     if (STEM_TERM_MAP[stem]) matchedTerms.add(STEM_TERM_MAP[stem]);
   }

@@ -52,16 +52,22 @@ export function normalizeGenderValue(value: unknown): 'male' | 'female' | unknow
 export function normalizeRelationshipValue(value: unknown): string | unknown {
   if (typeof value !== 'string') return value;
   const trimmed = value.trim().toLowerCase();
-  if (['marriage', 'love', 'couple', 'partner', '婚恋', '合婚', '感情', '恋爱', '夫妻', '伴侣'].includes(trimmed)) {
+  if (['general', '通用', '综合', '通用综合', '不限', '默认'].includes(trimmed)) return 'general';
+  if (['marriage', 'love', 'couple', 'partner', '婚恋', '合婚', '感情', '恋爱', '夫妻', '伴侣', '恋爱合婚'].includes(trimmed)) {
     return 'marriage';
   }
-  if (['career', 'business', 'work', 'partnership', '合伙', '商业', '职场', '创业', '合作', '共事'].includes(trimmed)) {
+  if (['career', 'business', 'partnership', '合伙', '商业', '创业', '合作', '共事', '事业合伙'].includes(trimmed)) {
     return 'career';
   }
-  if (['friendship', 'friend', '朋友', '友情', '闺蜜', '交友'].includes(trimmed)) return 'friendship';
-  if (['parents', 'parent', '父母', '长辈'].includes(trimmed)) return 'parents';
-  if (['children', 'child', '亲子', '子女', '孩子'].includes(trimmed)) return 'children';
-  if (['siblings', 'sibling', '兄弟姐妹', '手足', '同胞'].includes(trimmed)) return 'siblings';
+  if (['workplace', 'work', 'colleague', 'boss', 'manager', '同事', '上下级', '领导', '下属', '上司', '老板', '职场', '上下级/同事'].includes(trimmed)) {
+    return 'workplace';
+  }
+  if (['friendship', 'friend', '朋友', '友情', '闺蜜', '知己', '交友', '友人知己'].includes(trimmed)) return 'friendship';
+  if (['parents', 'parent', '父母', '长辈', '父母长辈'].includes(trimmed)) return 'parents';
+  if (['children', 'child', '亲子', '子女', '孩子', '亲子育儿'].includes(trimmed)) return 'children';
+  if (['siblings', 'sibling', '兄弟姐妹', '手足', '同胞', '同胞手足'].includes(trimmed)) return 'siblings';
+  if (['mentor', 'teacher', 'student', '师生', '导师', '老师', '学生', '师徒', '导学', '师生导学'].includes(trimmed)) return 'mentor';
+  if (['inlaws', 'in-laws', '姻亲', '婆媳', '公婆', '岳父母', '岳父', '岳母', '亲家', '姻亲长辈'].includes(trimmed)) return 'inlaws';
   return value;
 }
 

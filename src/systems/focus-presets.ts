@@ -1,12 +1,19 @@
 import type { Method } from '../schema';
 
-export type SynastryRelationship =
-  | 'marriage'
-  | 'career'
-  | 'friendship'
-  | 'children'
-  | 'parents'
-  | 'siblings';
+export const SYNASTRY_RELATIONSHIP_VALUES = [
+  'general',
+  'marriage',
+  'career',
+  'workplace',
+  'friendship',
+  'children',
+  'parents',
+  'siblings',
+  'mentor',
+  'inlaws',
+] as const;
+
+export type SynastryRelationship = (typeof SYNASTRY_RELATIONSHIP_VALUES)[number];
 
 export interface SynastryRelationshipOption {
   value: SynastryRelationship;
@@ -16,6 +23,18 @@ export interface SynastryRelationshipOption {
 }
 
 export const SYNASTRY_RELATIONSHIP_OPTIONS: ReadonlyArray<SynastryRelationshipOption> = [
+  {
+    value: 'general',
+    label: '通用综合',
+    tagLabel: '通用综合·双人互动',
+    stageOptions: [
+      { value: '', label: '不限' },
+      { value: '初识加深了解', label: '初识了解' },
+      { value: '长期稳定相处', label: '长期相处' },
+      { value: '近期沟通磨合', label: '近期磨合' },
+      { value: '面临共同决策', label: '共同决策' },
+    ],
+  },
   {
     value: 'marriage',
     label: '恋爱合婚',
@@ -32,20 +51,31 @@ export const SYNASTRY_RELATIONSHIP_OPTIONS: ReadonlyArray<SynastryRelationshipOp
   {
     value: 'career',
     label: '事业合伙',
-    tagLabel: '事业合伙·职场共事',
+    tagLabel: '事业合伙·创业共事',
     stageOptions: [
       { value: '', label: '不限' },
       { value: '筹备合伙创业', label: '筹备合伙' },
       { value: '合作分工磨合', label: '分工磨合' },
       { value: '权责与利益谈判', label: '权责利益' },
-      { value: '上下级/同事协作', label: '上下级共事' },
       { value: '遇瓶颈考虑拆伙', label: '遇瓶颈调整' },
     ],
   },
   {
+    value: 'workplace',
+    label: '上下级/同事',
+    tagLabel: '上下级/同事·职场协作',
+    stageOptions: [
+      { value: '', label: '不限' },
+      { value: '初建协作关系', label: '初建协作' },
+      { value: '上下级沟通汇报', label: '上下级汇报' },
+      { value: '平级搭档配合', label: '平级配合' },
+      { value: '职场磨合与冲突', label: '职场磨合' },
+    ],
+  },
+  {
     value: 'friendship',
-    label: '友人搭档',
-    tagLabel: '友人搭档·社交相处',
+    label: '友人知己',
+    tagLabel: '友人知己·社交相处',
     stageOptions: [
       { value: '', label: '不限' },
       { value: '初识加深了解', label: '初识了解' },
@@ -88,6 +118,30 @@ export const SYNASTRY_RELATIONSHIP_OPTIONS: ReadonlyArray<SynastryRelationshipOp
       { value: '共同创业/互助', label: '共同互助' },
     ],
   },
+  {
+    value: 'mentor',
+    label: '师生导学',
+    tagLabel: '师生导学·指导传承',
+    stageOptions: [
+      { value: '', label: '不限' },
+      { value: '初识择师/拜师', label: '初识择师' },
+      { value: '日常指导磨合', label: '日常指导' },
+      { value: '关键考核/项目节点', label: '关键节点' },
+      { value: '理念分歧与独立', label: '沟通分歧' },
+    ],
+  },
+  {
+    value: 'inlaws',
+    label: '姻亲长辈',
+    tagLabel: '姻亲长辈·家庭边界',
+    stageOptions: [
+      { value: '', label: '不限' },
+      { value: '见家长与婚前磨合', label: '见家长磨合' },
+      { value: '婚后日常往来', label: '日常往来' },
+      { value: '同住或协助带娃', label: '同住/带娃' },
+      { value: '边界摩擦与调适', label: '边界分歧' },
+    ],
+  },
 ];
 
 export function isSynastryRelationship(value: string): value is SynastryRelationship {
@@ -108,6 +162,11 @@ export interface QuickFocusPreset {
 }
 
 const COMPAT_FOCUS_PRESETS: ReadonlyArray<QuickFocusPreset> = [
+  {
+    label: '综合互动',
+    relationship: 'general',
+    prompt: '不限具体关系标签，请从先天性格、五行/宫位/星体互动、互补优势与易摩擦卡点全面评估双方相处底色。',
+  },
   {
     label: '合婚配对',
     relationship: 'marriage',
@@ -130,7 +189,7 @@ const COMPAT_FOCUS_PRESETS: ReadonlyArray<QuickFocusPreset> = [
   },
   {
     label: '职场协作',
-    relationship: 'career',
+    relationship: 'workplace',
     prompt: '作为上下级或同事搭档，请分析彼此工作节奏、信任建立与最省力的协作方式。',
   },
   {

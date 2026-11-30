@@ -333,7 +333,7 @@ test('全局设置读取和导入逐字段回退，合法值和旧版闰月设�
     ziwei: { fixLeap: false },
     astro: { houseSystem: 'unknown' },
     time: { defaultTimeStandard: 'invalid', defaultPlaceLongitude: 181, defaultPlaceLatitude: -40 },
-    casting: { tarotReversalMode: 'wrong', tarotDeck: 'doubao' },
+    casting: { tarotReversalMode: 'wrong', tarotDeck: 'doujie' },
   });
   storage.setItem(GLOBAL_RULES_STORAGE_KEY, invalid);
   const expected = loadGlobalRules();
@@ -345,7 +345,7 @@ test('全局设置读取和导入逐字段回退，合法值和旧版闰月设�
   assert.equal(expected.time.defaultPlaceLongitude, DEFAULT_GLOBAL_RULES.time.defaultPlaceLongitude);
   assert.equal(expected.time.defaultPlaceLatitude, -40);
   assert.equal(expected.casting.tarotReversalMode, DEFAULT_GLOBAL_RULES.casting.tarotReversalMode);
-  assert.equal(expected.casting.tarotDeck, 'doubao');
+  assert.equal('tarotDeck' in expected.casting, false);
   assert.equal(importLocalDataBackup(backup({ [GLOBAL_RULES_STORAGE_KEY]: invalid })).settingsRestored, 1);
   assert.deepEqual(JSON.parse(storage.getItem(GLOBAL_RULES_STORAGE_KEY)!), expected);
 });
@@ -498,7 +498,7 @@ test('远程清单按源保存且晚到请求无法覆盖，冷启动从 SW 读�
   const cacheStorage = createCacheStorage();
   const first = deferred<Response>();
   const logo = '/divination-themes/aurora/logo.webp';
-  const card = '/card-decks/tarot/doubao/000.webp';
+  const card = '/divination-themes/aurora/cards/tarot/000.webp';
   const hash = (data: string) => createHash('sha256').update(data).digest('hex').slice(0, 20);
   const file = (path: string, body: string) => ({ path, bytes: body.length, hash: hash(body) });
   const manifest = (label: string, body: string) => ({
@@ -506,10 +506,9 @@ test('远程清单按源保存且晚到请求无法覆盖，冷启动从 SW 读�
     skins: [{ id: 'aurora', label, swatches: ['#abc', '#123456', '#fafafa'],
       tokens: { light: { '--accent': '#ff00ff', '--accent-soft': '#fff;color:red', '--font-sans': 'url(https://bad.example/)' } } }],
     packages: {
-      'theme:aurora': { fingerprint: hash(label), bytes: body.length, files: [
+      'theme:aurora': { fingerprint: hash(label), bytes: body.length * 2, files: [
         file(logo, body), file('/divination-themes/aurora/../private.webp', body), file(card, body),
       ] },
-      'deck:doubao': { fingerprint: hash(label), bytes: 4, files: [file(card, 'card')] },
     },
   });
   const slow = loadAssetManifest({ forceRefresh: true, fetcher: () => first.promise });
@@ -518,15 +517,13 @@ test('远程清单按源保存且晚到请求无法覆盖，冷启动从 SW 读�
   await slow;
   assert.equal(getRemoteSkins()[0].label, '最新');
   assert.deepEqual(getRemoteSkins()[0].tokens?.light, { '--accent': '#ff00ff' });
-  assert.deepEqual(accepted?.packages['theme:aurora'].files.map(({ path }) => path), [logo]);
+  assert.deepEqual(accepted?.packages['theme:aurora'].files.map(({ path }) => path), [logo, card]);
   assert.equal(await loadAssetManifest({ origin: 'http://assets.example' }), null);
   await loadAssetManifest({ origin: other, fetcher: async () => Response.json(manifest('其它源', 'else')) });
   assert.equal(getRemoteSkins()[0].label, '最新');
 
-  const fetcher: typeof fetch = async (input) => assetResponse(String(input).includes('/logo.webp') ? 'logo' : 'card', 'image/webp');
-  for (const id of ['theme:aurora', 'deck:doubao']) {
-    assert.equal((await ensureAssetPackage(id, { cacheStorage, fetcher })).downloaded, 1);
-  }
+  const fetcher: typeof fetch = async (input) => assetResponse('logo', 'image/webp');
+  assert.equal((await ensureAssetPackage('theme:aurora', { cacheStorage, fetcher })).downloaded, 2);
   const remoteBucket = await cacheStorage.open(ASSET_CACHE_NAME);
   assert.ok(await remoteBucket.match(`${cdn}${logo}?asset=${hash('logo')}`));
   await assert.rejects(ensureAssetPackage('theme:aurora', {
@@ -539,11 +536,12 @@ test('远程清单按源保存且晚到请求无法覆盖，冷启动从 SW 读�
   assert.equal(getRemoteSkins()[0].label, '最新');
   let network = 0;
   const worker = serviceWorker(cacheStorage, async () => { network++; throw new Error('offline'); });
+  setGlobal(t, 'document', { documentElement: { getAttribute: (name: string) => (name === 'data-accent-theme' ? 'aurora' : null) } });
   const logoUrl = getSkinLogoUrl('aurora')!;
-  const cardUrl = getTarotCardImageUrl({ id: 1, name: '愚人' }, 'doubao');
+  const cardUrl = getTarotCardImageUrl({ id: 1, name: '愚人' });
   assert.match(logoUrl, /^\/_mingyu\/remote-image\?/);
   assert.equal(await (await worker.fetch(logoUrl, 'image')).text(), 'logo');
-  assert.equal(await (await worker.fetch(cardUrl, 'image')).text(), 'card');
+  assert.equal(await (await worker.fetch(cardUrl, 'image')).text(), 'logo');
   assert.equal((await worker.fetch(cardUrl, 'script')).status, 404);
   assert.equal(network, 0);
 

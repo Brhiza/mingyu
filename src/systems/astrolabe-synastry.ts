@@ -330,6 +330,10 @@ function render(data: Data, question: string, options?: Input['prompt']) {
   const schools = options?.schools?.map((school) => ({ modern: '现代占星：结合双方本命位置、组合中点盘和跨盘相位讨论互动。', traditional: '传统占星：核对已列守护互溶及伴随相位的接纳。', hellenistic: '希腊古典：兼顾双方昼夜盘阵营与本命定位星互溶互动。', timing: data.transits ? '时机：结合已列双人流年行运相位讨论阶段议题。' : '时机：本次未提供参考时刻计算动态运限，不推断具体应期。' })[school]).join('\n');
   const natal = (chart: Chart) => selectedPoints(chart, data.settings.points).map((point) => `${point.name}${point.sign}${point.degreeInSign.toFixed(2)}°，第${point.house}宫`).join('；');
   const astroScenarioMap: Record<SynastryRelationship, { label: string; focus: string }> = {
+    general: {
+      label: '通用综合',
+      focus: '不限具体关系标签，综合考察双方太阳、月亮、水星、金星、火星及上升/中天轴线的跨盘相位、互溶与落宫，全面呈现性格吸引力、思维沟通与日常摩擦重点。',
+    },
     marriage: {
       label: '恋爱合婚',
       focus: '优先考察双方金星、火星、月亮、太阳与第七宫/第五宫的互溶落点与合拱刑冲，评估情感吸引力、情绪共振与长久磨合点。',
@@ -338,8 +342,12 @@ function render(data: Data, question: string, options?: Input['prompt']) {
       label: '事业合伙',
       focus: '优先考察双方水星、木星、土星、中天（MC）与第十宫/第二宫/第十一宫的相位与落宫，分析沟通协作、信用稳固度与资源分工边界。',
     },
+    workplace: {
+      label: '上下级/同事',
+      focus: '优先考察双方水星、火星、土星与第六宫/第十宫/第十一宫互动，分析工作节奏、职责配合、权威压力与汇报默契。',
+    },
     friendship: {
-      label: '友人搭档',
+      label: '友人知己',
       focus: '优先考察水星、金星、木星与第十一宫/第三宫互动，评估三观交流频率与互相支持感。',
     },
     children: {
@@ -354,8 +362,16 @@ function render(data: Data, question: string, options?: Input['prompt']) {
       label: '同胞手足',
       focus: '优先考察水星、月亮与第三宫/第四宫互动，评估日常沟通风格与协作默契。',
     },
+    mentor: {
+      label: '师生导学',
+      focus: '优先考察木星、土星、水星与第九宫/第十宫互动，评估知识传承契合度、指引吸收与严松尺度。',
+    },
+    inlaws: {
+      label: '姻亲长辈',
+      focus: '优先考察月亮、土星、金星与第四宫/第七宫/第十宫互动，识别家庭观念差异与长幼边界感。',
+    },
   };
-  const rel = parseQuestionContext(question).synastryRelationship ?? 'marriage';
+  const rel = parseQuestionContext(question).synastryRelationship ?? 'general';
   const scenario = astroScenarioMap[rel];
   const syncText = data.annualSync
     ? [

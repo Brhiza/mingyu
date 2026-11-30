@@ -1,4 +1,3 @@
-import { ENABLE_CUSTOM_EDITION } from './brand-config';
 import { setDefaultPromptGuidanceProvider, type PromptReplyStyle } from './prompt-guidance';
 import {
   setDefaultFortuneTimingModeProvider,
@@ -22,27 +21,6 @@ export interface PromptPresetDefinition {
     'preset' | 'defaultTier' | 'includeClassics' | 'enableContract' | 'replyStyle' | 'timingMode' | 'topTaskAnchor'
   >;
 }
-
-export type TarotDeckId =
-  | 'skin'
-  | 'danjie-leopard'
-  | 'doubao'
-  | 'pleasant-goat'
-  | 'gg-bond'
-  | 'sacred-milk-dragon';
-
-export const TAROT_DECK_OPTIONS: ReadonlyArray<{
-  id: TarotDeckId;
-  label: string;
-  desc: string;
-}> = [
-  { id: 'skin', label: '跟随当前皮肤', desc: '优先使用所选主题皮肤自带牌面' },
-  { id: 'danjie-leopard', label: '蛋姐的豹（默认）', desc: '手绘奇幻豹系套牌' },
-  { id: 'doubao', label: '豆包塔罗', desc: '细腻绘本插画风套牌' },
-  { id: 'pleasant-goat', label: '喜羊羊与灰太狼', desc: '青青草原主题套牌' },
-  { id: 'gg-bond', label: '猪猪侠', desc: '童趣奇幻冒险套牌' },
-  { id: 'sacred-milk-dragon', label: '神圣奶龙', desc: '软萌圣光主题套牌' },
-];
 
 export interface GlobalRulesSettings {
   bazi: {
@@ -150,7 +128,6 @@ export interface GlobalRulesSettings {
     jinkoujueDefaultMethod: 'time' | 'branch' | 'number' | 'random';
     tarotDefaultDrawMode: 'interactive' | 'random' | 'manual';
     tarotReversalMode: 'realistic' | 'balanced' | 'upright-only';
-    tarotDeck: TarotDeckId;
     lenormandDefaultDrawMode: 'interactive' | 'random' | 'manual';
     ssgwDefaultMode: 'interactive' | 'random' | 'manual';
     kongmingDefaultMode: 'manual' | 'random';
@@ -253,7 +230,6 @@ export const DEFAULT_GLOBAL_RULES: GlobalRulesSettings = {
     jinkoujueDefaultMethod: 'time',
     tarotDefaultDrawMode: 'random',
     tarotReversalMode: 'realistic',
-    tarotDeck: ENABLE_CUSTOM_EDITION ? 'skin' : 'danjie-leopard',
     lenormandDefaultDrawMode: 'random',
     ssgwDefaultMode: 'interactive',
     kongmingDefaultMode: 'random',
@@ -747,7 +723,6 @@ for (const [key, options] of Object.entries({
   'casting.jinkoujueDefaultMethod': ['time', 'branch', 'number', 'random'],
   'casting.tarotDefaultDrawMode': ['interactive', 'random', 'manual'],
   'casting.tarotReversalMode': ['realistic', 'balanced', 'upright-only'],
-  'casting.tarotDeck': TAROT_DECK_OPTIONS.map(({ id }) => id),
   'casting.lenormandDefaultDrawMode': ['interactive', 'random', 'manual'],
   'casting.ssgwDefaultMode': ['interactive', 'random', 'manual'],
   'casting.kongmingDefaultMode': ['manual', 'random'],
@@ -893,10 +868,10 @@ export function applyGlobalRulesToPayload(
   const next: Record<string, unknown> = { ...payload };
   let changed = false;
 
-  if (method === 'bazi') {
+  if (method === 'bazi' || method === 'minglu') {
     const diff = collectDiff(settings.bazi, DEFAULT_GLOBAL_RULES.bazi);
     if (Object.keys(diff).length) {
-      mergeNested(next, 'rules', diff);
+      mergeNested(next, method === 'minglu' ? 'baziRules' : 'rules', diff);
       changed = true;
     }
   }
@@ -942,10 +917,10 @@ export function applyGlobalRulesToPayload(
     }
   }
 
-  if (method === 'qizheng' || method === 'qizheng-range') {
+  if (method === 'qizheng' || method === 'qizheng-range' || method === 'minglu') {
     const diff = collectDiff(settings.qizheng, DEFAULT_GLOBAL_RULES.qizheng);
     if (Object.keys(diff).length) {
-      mergeNested(next, 'options', diff);
+      mergeNested(next, method === 'minglu' ? 'qizhengOptions' : 'options', diff);
       changed = true;
     }
   }
@@ -968,9 +943,10 @@ export function applyGlobalRulesToPayload(
     }
   }
 
-  if (method === 'qimen-lifetime') {
-    if (settings.qimen.juMethod === 'zhirun' && next.juMethod === undefined) {
-      next.juMethod = 'zhirun';
+  if (method === 'qimen-lifetime' || method === 'minglu') {
+    const key = method === 'minglu' ? 'qimenJuMethod' : 'juMethod';
+    if (settings.qimen.juMethod === 'zhirun' && next[key] === undefined) {
+      next[key] = 'zhirun';
       changed = true;
     }
   }
@@ -1035,10 +1011,10 @@ export function applyGlobalRulesToPayload(
     }
   }
 
-  if (method === 'astrolabe' || method === 'astrolabe-range' || method === 'astrolabe-synastry') {
+  if (method === 'astrolabe' || method === 'astrolabe-range' || method === 'astrolabe-synastry' || method === 'minglu') {
     const diff = collectDiff(settings.astro, DEFAULT_GLOBAL_RULES.astro);
     if (Object.keys(diff).length) {
-      mergeNested(next, 'options', diff);
+      mergeNested(next, method === 'minglu' ? 'astroOptions' : 'options', diff);
       changed = true;
     }
   }

@@ -714,7 +714,7 @@ export function buildMethodSituationDigest(
       person1?: { name?: string };
       person2?: { name?: string };
     } | undefined;
-    const rel = inp?.relationship ?? ctx.synastryRelationship ?? 'marriage';
+    const rel = inp?.relationship ?? ctx.synastryRelationship ?? 'general';
     const relLabel = getSynastryRelationshipOption(rel).tagLabel;
     const p1Name = inp?.person1?.name?.trim() || '第一人';
     const p2Name = inp?.person2?.name?.trim() || '第二人';
@@ -785,7 +785,7 @@ export function buildMethodSituationDigest(
       person1?: { name?: string };
       person2?: { name?: string };
     } | undefined;
-    const rel = inp?.relationship ?? ctx.synastryRelationship ?? 'marriage';
+    const rel = inp?.relationship ?? ctx.synastryRelationship ?? 'general';
     const relLabel = getSynastryRelationshipOption(rel).tagLabel;
     const p1Name = inp?.person1?.name?.trim() || '第一人';
     const p2Name = inp?.person2?.name?.trim() || '第二人';
@@ -815,14 +815,18 @@ export function buildMethodSituationDigest(
       return lines;
     }
     const focusPalaceMap: Record<SynastryRelationship, string[]> = {
+      general: ['命', '福德', '夫妻', '交友', '官禄'],
       marriage: ['命', '夫妻', '福德'],
       career: ['命', '官禄', '财帛', '交友'],
+      workplace: ['命', '官禄', '交友', '父母'],
       friendship: ['命', '交友', '福德'],
       children: ['命', '子女', '田宅'],
       parents: ['命', '父母', '田宅'],
       siblings: ['命', '兄弟', '田宅'],
+      mentor: ['命', '父母', '交友', '官禄'],
+      inlaws: ['命', '父母', '田宅', '夫妻'],
     };
-    const focusNames = new Set(focusPalaceMap[rel] ?? ['命', '夫妻']);
+    const focusNames = new Set(focusPalaceMap[rel] ?? ['命', '福德']);
     const overlays = (selected.evidence.overlays ?? []).filter(
       (o) =>
         o.sourcePerson === 'person1' &&
@@ -869,7 +873,7 @@ export function buildMethodSituationDigest(
 
   if (method === 'astrolabe-synastry') {
     const inp = rec.input as { person1?: { name?: string }; person2?: { name?: string } } | undefined;
-    const rel = ctx.synastryRelationship ?? 'marriage';
+    const rel = ctx.synastryRelationship ?? 'general';
     const relLabel = getSynastryRelationshipOption(rel).tagLabel;
     const p1Name = inp?.person1?.name?.trim() || '第一人';
     const p2Name = inp?.person2?.name?.trim() || '第二人';

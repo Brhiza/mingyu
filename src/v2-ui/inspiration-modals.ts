@@ -157,7 +157,7 @@ export function resolveInspirationTabs(options: {
   canSwitchToMatter: boolean;
   primaryLabel: string;
 } {
-  const { mode, method, compatRelationship = 'marriage', libraryView = 'primary' } = options;
+  const { mode, method, compatRelationship = 'general', libraryView = 'primary' } = options;
   const special = getSpecialInspirationForMethod(method);
   const specialTab: InspirationTabGroup | null = special
     ? { id: 'special', label: special.label, sections: special.sections }

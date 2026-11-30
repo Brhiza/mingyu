@@ -4,11 +4,7 @@ import { Button, Select } from '../../../components/ui';
 import { cn } from '../../../lib/utils';
 import {
   getSkinLogoUrl,
-  getSkinTarotCardUrl,
-  isSkinThemeId,
   packageIdForSkinTheme,
-  packageIdForTarotDeck,
-  resolveRemoteAssetUrl,
   warmAssetPackageInBackground,
   type RemoteSkinDefinition,
 } from '../../../remote-assets';
@@ -17,7 +13,6 @@ import {
   type DivinationFormMethod,
   type PersonalChartTabId,
 } from '../../../v2-ui/chart-tabs';
-import { TAROT_DECK_OPTIONS, type GlobalRulesSettings } from '../../../web-settings';
 import {
   DIVINATION_FLAT_ITEMS,
   WORKSPACE_THEME_DEFINITIONS,
@@ -35,12 +30,6 @@ export interface SettingsGeneralTabProps {
   colorScheme: 'light' | 'dark';
   onToggleScheme: () => void;
   remoteSkins: readonly RemoteSkinDefinition[];
-  hasRemoteAssets: boolean;
-  rulesDraft: GlobalRulesSettings;
-  onUpdateCastingRule: <K extends keyof GlobalRulesSettings['casting']>(
-    key: K,
-    value: GlobalRulesSettings['casting'][K],
-  ) => void;
 }
 
 export function SettingsGeneralTab({
@@ -49,9 +38,6 @@ export function SettingsGeneralTab({
   colorScheme,
   onToggleScheme,
   remoteSkins,
-  hasRemoteAssets,
-  rulesDraft,
-  onUpdateCastingRule,
 }: SettingsGeneralTabProps) {
   const [failedThemeLogos, setFailedThemeLogos] = React.useState<Record<string, boolean>>({});
 
@@ -126,7 +112,7 @@ export function SettingsGeneralTab({
           <h3 className="m-0 text-[13px] font-extrabold text-[var(--text-strong)]">
             主题皮肤
           </h3>
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-6" role="radiogroup" aria-label="主题皮肤">
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-5" role="radiogroup" aria-label="主题皮肤">
             {remoteSkins.map((skin) => {
               const active = draft.theme === skin.id;
               const [primaryHex, secondaryHex, paperHex] = skin.swatches;
@@ -156,7 +142,7 @@ export function SettingsGeneralTab({
                       src={skinLogoUrl}
                       alt=""
                       loading="lazy"
-                      className="h-7 w-7 rounded-lg border border-black/10 object-cover"
+                      className="h-10 w-10 rounded-xl border border-black/10 object-cover"
                       onError={() =>
                         setFailedThemeLogos((prev) => ({ ...prev, [skin.id]: true }))
                       }
@@ -177,7 +163,7 @@ export function SettingsGeneralTab({
                       />
                     </span>
                   )}
-                  <span className="whitespace-nowrap text-[11.5px]">{skin.label}</span>
+                  <span className="max-w-full truncate text-[11.5px]">{skin.label}</span>
                 </button>
               );
             })}
@@ -230,62 +216,6 @@ export function SettingsGeneralTab({
           </label>
         </div>
       </section>
-
-      {/* 塔罗牌面套牌（仅启用远程素材库时显示） */}
-      {hasRemoteAssets ? (
-        <section className="grid gap-3 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] p-3.5">
-          <h3 className="m-0 text-[13px] font-extrabold text-[var(--text-strong)]">
-            塔罗牌面套牌
-          </h3>
-          <div
-            className="grid grid-cols-2 gap-2 sm:grid-cols-3"
-            role="radiogroup"
-            aria-label="选择塔罗牌面套牌"
-          >
-            {TAROT_DECK_OPTIONS.map((deck) => {
-              const isSelected = rulesDraft.casting.tarotDeck === deck.id;
-              const previewSrc =
-                deck.id === 'skin' && isSkinThemeId(draft.theme)
-                  ? (getSkinTarotCardUrl(draft.theme, 0) ?? '/cards/tarot/000.webp')
-                  : deck.id === 'skin' || deck.id === 'danjie-leopard'
-                    ? '/cards/tarot/000.webp'
-                    : resolveRemoteAssetUrl(`/card-decks/tarot/${deck.id}/000.webp`) ?? '/cards/tarot/000.webp';
-              return (
-                <button
-                  key={deck.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={isSelected}
-                  onClick={() => {
-                    onUpdateCastingRule('tarotDeck', deck.id);
-                    if (deck.id !== 'skin' && deck.id !== 'danjie-leopard') {
-                      void warmAssetPackageInBackground(packageIdForTarotDeck(deck.id));
-                    }
-                  }}
-                  className={cn(
-                    'flex items-center gap-2 rounded-lg border p-2 text-left transition-[border-color,background-color,box-shadow] duration-150 cursor-pointer',
-                    isSelected
-                      ? 'border-[var(--accent)] bg-[var(--state-selected-surface)] shadow-xs'
-                      : 'border-[var(--border-soft)] bg-[var(--surface-base)] hover:border-[var(--border-contrast)]',
-                  )}
-                >
-                  <span className="h-9 w-6 shrink-0 overflow-hidden rounded bg-[var(--surface-soft)]">
-                    <img
-                      src={previewSrc}
-                      alt={deck.label}
-                      loading="lazy"
-                      className="h-full w-full object-cover"
-                    />
-                  </span>
-                  <strong className="min-w-0 flex-1 truncate text-xs font-bold text-[var(--text-strong)]">
-                    {deck.label.replace('（默认）', '')}
-                  </strong>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      ) : null}
     </div>
   );
 }

@@ -4,6 +4,8 @@ import { julianDay } from 'caelus';
 import { calculate, reprompt } from '../src/core';
 import worker from '../src/worker';
 import { inputSchemas } from '../src/schemas';
+import { findExactLongitudePasses } from '../src/systems/human-design/cycles';
+import { buildCompatibilityChartPayload, buildPersonalChartPayload } from '../src/v2-ui/chart-payloads';
 import { createDefaultPersonalCase } from '../src/v2-ui/cases-store';
 import { toV2BirthPayload } from '../src/v2-ui/case-birth';
 import { validateHumanDesignConstants, type HdBodyKey } from '../src/systems/human-design/constants';
@@ -116,6 +118,7 @@ test('人类图：端到端 1990-05-15 北京排盘、reprompt 防篡改、Worke
   };
   const result = await calculate('human-design', {
     birth,
+    currentTime: '2026-06-15T04:00:00Z',
     question: '我的类型、内在权威与人生角色是什么？',
     prompt: { schools: ['rave', 'phs'] },
   });
@@ -129,12 +132,16 @@ test('人类图：端到端 1990-05-15 北京排盘、reprompt 防篡改、Worke
   assert.equal(data.personality[0].gate, 23);
   assert.equal(data.personality[1].gate, 43);
   assert.equal(data.personality[1].line, data.personality[0].line);
-  assert.match(result.prompt.text, /【人类图（Human Design）机械图谱】/);
+  assert.match(result.prompt.text, /【人类图机械图谱】/);
   assert.match(result.prompt.text, /【解读流派】/);
+  assert.equal(Object.hasOwn(data.input, 'referenceTime'), false);
+  assert.deepEqual(Object.keys(data.input).sort(), ['birth', 'prompt']);
+  assert.doesNotMatch(result.prompt.text, /Human Design|Wait to Respond|Satisfaction|Appetite|electromagnetic|（\s*）/);
 
   const saved = JSON.parse(JSON.stringify(result));
-  const next = await reprompt({ method: 'human-design', result: saved, question: '适合怎样的工作环境？' });
+  const next = await reprompt({ method: 'human-design', result: saved, question: '适合怎样的工作环境？', currentTime: '2026-06-16T04:00:00Z' });
   assert.match(next.prompt.text, /适合怎样的工作环境？/);
+  assert.match(next.prompt.text, /参考时刻：2026-06-15 04:00:00.000/);
 
   saved.data.personality[0].gate = 41;
   await assert.rejects(() => reprompt({ method: 'human-design', result: saved, question: '追问' }), /不一致/);
@@ -203,4 +210,76 @@ test('人类图：修复 toV2BirthPayload 转换，支持最小生日兼容与�
   saved.data.composite.person2.profile.code =
     saved.data.composite.person2.profile.code === '1/3' ? '2/4' : '1/3';
   await assert.rejects(() => reprompt({ method: 'human-design', result: saved, question: '追问' }), /不一致/);
+});
+
+test('人类图：求根排除对冲伪根并检查截断窗口的最后一段', () => {
+  const day = 86_400_000;
+  const start = Date.UTC(1900, 0, 1);
+  const falseRoot = findExactLongitudePasses('sun', 0, start, start + day, (_body, ms) => 179 + 3 * (ms - start) / day);
+  assert.equal(falseRoot.status, 'not_found');
+
+  const partial = findExactLongitudePasses('sun', 0, start - day, start + day * 0.6, (_body, ms) => {
+    assert.ok(ms >= start);
+    return 359.45 + (ms - start) / day;
+  });
+  assert.equal(partial.status, 'partial_range');
+  assert.equal(partial.primaryPass?.exactTimeMs, start + day * 0.55);
+  assert.equal(partial.primaryPass?.direction, 'direct');
+
+  const outside = findExactLongitudePasses('chiron', 0, Date.UTC(2101, 0), Date.UTC(2102, 0), () => {
+    assert.fail('越界星历不得调用');
+  });
+  assert.equal(outside.status, 'out_of_range');
+});
+
+test('人类图：过境通道分组、四种回归与顶栏年份透传', async () => {
+  const person = createDefaultPersonalCase({ year: '1990', month: '5', day: '15', timeIndex: 'unknown' });
+  const payload = buildPersonalChartPayload(person, 'human-design', '看过境', { flowYear: 2028 });
+  assert.equal(payload.referenceTime, '2028-06-15T04:00:00.000Z');
+  assert.equal(buildCompatibilityChartPayload(person, person, 'human-design', '看过境', { flowYear: 2028 }).referenceTime, payload.referenceTime);
+  const result = await calculate('human-design', payload);
+  const { transitOverlay: overlay, lifeReturns, personality, activatedGates } = result.data;
+  assert.equal(overlay.status, 'ok');
+  if (overlay.status !== 'ok') assert.fail('预期可计算过境');
+  assert.equal(overlay.transitActivations.length, 13);
+  assert.ok(overlay.electromagneticChannels.length > 0);
+  for (const channel of overlay.electromagneticChannels) {
+    assert.equal(channel.natalGatesPresent.length, 1);
+    assert.ok(channel.gates.every((gate: number) => channel.natalGatesPresent.includes(gate) || channel.transitGatesPresent.includes(gate)));
+  }
+  for (const channel of overlay.pureTransitChannels) {
+    assert.equal(channel.natalGatesPresent.length, 0);
+    assert.equal(channel.transitGatesPresent.length, 2);
+  }
+  assert.deepEqual(overlay.transitingDefinedCenters, overlay.mergedDefinedCenters.filter((center: string) => !overlay.natalDefinedCenters.includes(center)));
+  assert.ok(activatedGates.every(({ gate }: { gate: number }) => overlay.mergedGates.includes(gate)));
+  const solar = lifeReturns.solarReturn;
+  assert.equal(solar.year, 2028);
+  assert.equal(solar.coreGates.sunGate, personality[0].gate);
+  assert.equal(solar.personality.length, 13);
+  assert.equal(solar.design.length, 13);
+  assert.equal(solar.incarnationCrossAngle, result.data.incarnationCross.angle);
+  for (const hit of [solar.personalityReturn, ...lifeReturns.saturnReturns, lifeReturns.uranusOpposition, lifeReturns.chironReturn]) {
+    assert.equal(hit.status, 'ok');
+    assert.ok(hit.passes.length > 0);
+    for (const pass of hit.passes) assert.ok(Math.abs(signedAngleDiff(pass.longitude, hit.targetLongitude)) < 1e-5);
+  }
+  assert.match(result.prompt.text, /【每日过境叠加】/);
+  assert.match(result.prompt.text, /【四大生命回归】/);
+  const saved = JSON.parse(JSON.stringify(result));
+  const next = await reprompt({ method: 'human-design', result: saved, question: '看太阳回归', currentTime: '2029-01-01T00:00:00Z' });
+  assert.match(next.prompt.text, /2028 年太阳回归/);
+  saved.data.transitOverlay.transitActivations[0].gate = 0;
+  await assert.rejects(() => reprompt({ method: 'human-design', result: saved, question: '追问' }), /不一致/);
+});
+
+test('人类图：晚年回归与参考时刻的星历边界返回状态', async () => {
+  const result = await calculate('human-design', {
+    birth: { year: 2042, month: 4, day: 15, hour: 12, minute: 0, timezone: 0, latitude: 0, longitude: 0 },
+    referenceTime: '2101-02-01T00:00:00Z',
+    question: '查询星历范围',
+  });
+  assert.equal(result.data.transitOverlay.status, 'out_of_range');
+  assert.equal(result.data.lifeReturns.solarReturn.personalityReturn.status, 'out_of_range');
+  assert.equal(result.data.lifeReturns.saturnReturns[1].status, 'partial_range');
 });

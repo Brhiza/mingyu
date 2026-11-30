@@ -1,5 +1,6 @@
 import * as React from 'react';
 import type { DivinationFormMethod } from '../../../v2-ui/chart-tabs';
+import type { GrandTableauLayout } from '../../../systems/lenormand';
 import { UiSegmentedControl } from '../shared/UiSegmentedControl';
 import { CardDrawStudio } from './CardDrawStudio';
 import {
@@ -102,9 +103,11 @@ export interface DivinationMethodRendererProps {
   onChangeTarotReversalMode: (next: 'realistic' | 'balanced' | 'upright-only') => void;
   onChangeTarotDrawnCards: (next: DrawnCardItem[]) => void;
   lenormandSpreadId: string;
+  lenormandGrandTableauLayout: GrandTableauLayout;
   lenormandDrawMode: 'interactive' | 'random' | 'manual';
   lenormandDrawnCards: DrawnCardItem[];
   onChangeLenormandSpreadId: (next: string) => void;
+  onChangeLenormandGrandTableauLayout: (next: GrandTableauLayout) => void;
   onChangeLenormandDrawMode: (next: 'interactive' | 'random' | 'manual') => void;
   onChangeLenormandDrawnCards: (next: DrawnCardItem[]) => void;
   zhugeCastMode: 'text' | 'numbers' | 'coins';
@@ -660,6 +663,7 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
         tarotReversalMode={p.tarotReversalMode}
         tarotDrawnCards={p.tarotDrawnCards}
         lenormandSpreadId={p.lenormandSpreadId}
+        lenormandGrandTableauLayout={p.lenormandGrandTableauLayout}
         lenormandDrawMode={p.lenormandDrawMode}
         lenormandDrawnCards={p.lenormandDrawnCards}
         onChangeTarotSpreadId={(val) => {
@@ -685,6 +689,10 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
         onChangeLenormandSpreadId={(val) => {
           p.setFormError(null);
           p.onChangeLenormandSpreadId(val);
+        }}
+        onChangeLenormandGrandTableauLayout={(val) => {
+          p.setFormError(null);
+          p.onChangeLenormandGrandTableauLayout(val);
         }}
         onChangeLenormandDrawMode={(val) => {
           p.setFormError(null);

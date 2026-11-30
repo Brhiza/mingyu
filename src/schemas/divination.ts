@@ -155,9 +155,13 @@ export const lenormandInput = z.object({
   ...base, question: requiredQuestion,
   lenormand: z.object({
     spread: z.enum(['single', 'three', 'five', 'relationship', 'decision', 'nine', 'element', 'grandTableau']).optional(),
+    grandTableauLayout: z.enum(['9x4', '8x4+4']).optional().describe('大桌布局：默认 9x4（九列四排）；8x4+4 为八列四排加四张宿命牌。'),
     manualCardIds: z.array(z.number().int().min(1).max(36)).optional().describe('按牌位顺序提供已选择的牌号 1–36，不可重复；也可由交互界面逐张选择后提交。'),
     selectionMode: z.enum(['manual', 'interactive']).optional().describe('选择牌面时记录来自手工录入还是界面逐张抽取；不传牌面时省略。'),
-  }).strict().refine((value) => !value.selectionMode || !!value.manualCardIds, '指定选牌方式时必须提供牌面').optional(),
+  }).strict()
+    .refine((value) => !value.selectionMode || !!value.manualCardIds, '指定选牌方式时必须提供牌面')
+    .refine((value) => !value.grandTableauLayout || value.spread === 'grandTableau', '仅大桌牌阵可指定布局模式')
+    .optional(),
   prompt: z.object({ ...divinationPrompt, schools: z.array(z.enum(['combination', 'eventline', 'significator'])).max(3).optional() }).strict().optional(),
 }).strict().describe('雷诺曼占问：选择牌阵，可随机抽牌或按牌位提供已选牌号。');
 

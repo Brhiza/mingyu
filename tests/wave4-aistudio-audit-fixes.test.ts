@@ -269,7 +269,9 @@ test('Wave 4B-1 跨体系对齐、八字紫微互证与命录综合修复', asyn
   });
   assert.ok(mlRes.summary.tags.includes('七政四余'));
   assert.ok(mlRes.summary.tags.includes('奇门终身局'));
-  assert.equal(mlRes.data.qizheng.input.flow.year, 2026);
+  assert.deepEqual(mlRes.data.qizheng.input.flow, { kind: 'instant', at: '2026-01-01T01:00:00+08:00' });
+  assert.equal(mlRes.data.qizheng.flowing.time.flowYear, 2026);
+  assert.ok(mlRes.data.qizheng.timeLords);
   assert.equal(mlRes.data.qizheng.basis.palaceTimeStandard, 'true-solar');
   assert.match(mlRes.prompt.text, /八宅资料边界/);
 });

@@ -118,10 +118,10 @@ export function SubPillBar<T extends string = string>({
       role="tablist"
       aria-label={ariaLabel}
       className={cn(
-        'ws-sub-pills flex w-full min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:flex-wrap lg:overflow-visible lg:pb-0',
+        'ws-sub-pills',
         isSecondary
-          ? 'mt-0 mb-2 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] p-1 w-fit max-w-full sm:mb-3'
-          : 'mt-0 mb-1 min-[680px]:mb-0',
+          ? 'flex w-fit max-w-full min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:flex-wrap lg:overflow-visible mt-0 mb-2 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] p-1 sm:mb-3'
+          : 'workspace-ui-tabs mt-0 mb-1 min-[680px]:mb-0 lg:flex-wrap lg:overflow-visible',
         className,
       )}
     >
@@ -135,7 +135,11 @@ export function SubPillBar<T extends string = string>({
               <span
                 aria-hidden="true"
                 data-testid="subpill-group-divider"
-                className="mx-0.5 h-3.5 w-px shrink-0 bg-[var(--border-strong)]/60"
+                className={
+                  isSecondary
+                    ? 'mx-0.5 h-3.5 w-px shrink-0 bg-[var(--border-strong)]/60'
+                    : 'workspace-ui-tab-divider'
+                }
               />
             ) : null}
             <button
@@ -144,20 +148,15 @@ export function SubPillBar<T extends string = string>({
               aria-selected={active}
               onClick={() => onValueChange(item.id)}
               className={cn(
-                'workspace-tier2-method-pill whitespace-nowrap cursor-pointer transition-[color,background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.97]',
                 isSecondary
                   ? cn(
+                      'workspace-tier2-method-pill whitespace-nowrap cursor-pointer transition-[color,background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.97]',
                       'h-7 px-2.5 rounded-lg border-0 font-sans text-[12.5px] sm:px-3',
                       active
                         ? 'is-active bg-[var(--surface-elevated-strong)] text-[var(--accent-strong)] font-extrabold shadow-xs'
                         : 'bg-transparent text-[var(--text-muted)] font-semibold hover:text-[var(--text-strong)]',
                     )
-                  : cn(
-                      'h-[30px] px-2.5 rounded-full border font-sans text-[12.5px] min-[680px]:h-8 min-[680px]:px-3 min-[680px]:text-[13px]',
-                      active
-                        ? 'is-active border-[var(--accent-strong)] bg-[var(--state-selected-surface-strong)] text-[var(--state-selected-text)] font-extrabold'
-                        : 'border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] text-[var(--text-secondary)] font-semibold hover:border-[var(--border-contrast)] hover:text-[var(--text-strong)]',
-                    ),
+                  : cn('workspace-ui-tab', active && 'is-active'),
               )}
             >
               {item.label}

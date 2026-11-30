@@ -89,6 +89,23 @@ describe('workspace-router', () => {
     assert.equal(utilBazhai.domainHint, 'utilities');
     assert.equal(utilBazhai.canonicalPath, '/result/bazhai?domain=utilities&record=rec_2');
 
+    const hecanCanonical = parseWorkspaceLocation('/result/hecan', '?case=case_1', defaults);
+    assert.equal(hecanCanonical.method, 'bazi-ziwei');
+    assert.equal(hecanCanonical.resultRef?.mode, 'personal');
+    assert.equal(hecanCanonical.canonicalPath, '/result/hecan?case=case_1');
+
+    const hecanLegacy = parseWorkspaceLocation('/result/bazi-ziwei', '?case=case_1', defaults);
+    assert.equal(hecanLegacy.method, 'bazi-ziwei');
+    assert.equal(hecanLegacy.canonicalPath, '/result/hecan?case=case_1');
+
+    const suyaoPersonal = parseWorkspaceLocation('/result/suyao', '', defaults);
+    assert.equal(suyaoPersonal.resultRef?.mode, 'personal');
+    assert.equal(suyaoPersonal.canonicalPath, '/result/suyao?mode=personal');
+
+    const suyaoCompat = parseWorkspaceLocation('/result/suyao', '?mode=compatibility&record=cmp_2', defaults);
+    assert.equal(suyaoCompat.resultRef?.mode, 'compatibility');
+    assert.equal(suyaoCompat.canonicalPath, '/result/suyao?mode=compatibility&record=cmp_2');
+
     const invalidMethod = parseWorkspaceLocation('/result/not-a-method', '', defaults);
     assert.equal(invalidMethod.route, 'home');
     assert.equal(invalidMethod.canonicalPath, '/');
@@ -154,6 +171,17 @@ describe('workspace-router', () => {
         currentNameCharSubTab: 'chinese-name',
       }),
       '月运 · 命语',
+    );
+    assert.equal(
+      resolveWorkspaceDocumentTitle({
+        route: 'result',
+        activeDomain: 'personal-chart',
+        activeFeatureId: 'bazi-ziwei',
+        activeMethod: 'bazi-ziwei',
+        currentUtilityMainTab: 'almanac',
+        currentNameCharSubTab: 'chinese-name',
+      }),
+      '多术数合参 · 命语',
     );
     assert.equal(
       resolveWorkspaceDocumentTitle({

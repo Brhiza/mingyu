@@ -3,6 +3,13 @@ import type { CompatibilityChartTabId } from '../v2-ui/chart-tabs';
 import { createBoardHeader } from './dom';
 import { el } from './shared';
 
+const togglePositions = new WeakMap<HTMLElement, {
+  id: CompatibilityChartTabId;
+  pressed: boolean;
+  scrollLeft: number;
+  restoreFocus: boolean;
+}>();
+
 export function renderCompatOverviewBoard(
   container: HTMLElement,
   data: MultiCompatData,
@@ -24,53 +31,65 @@ export function renderCompatOverviewBoard(
     ),
   );
 
-  const toggleBar = el('div');
-  toggleBar.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px;';
+  const toggleBar = el('div', {
+    className: 'compat-overview-toggles',
+    role: 'group',
+    ariaLabel: '选择参合体系',
+  });
   const selectedSet = new Set(data.selectedSystems);
+  const previousToggle = togglePositions.get(container);
+  togglePositions.delete(container);
+  let focusTarget: HTMLButtonElement | undefined;
   for (const id of ALL_COMPAT_SYSTEMS) {
     const active = selectedSet.has(id);
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.textContent = COMPAT_SYSTEM_META[id].label;
-    btn.className = `workspace-prompt-focus-pill${active ? ' is-active' : ''}`;
-    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-    btn.addEventListener('click', () => callbacks.onToggleSystem(id));
-    toggleBar.append(btn);
+    const mustKeep = active && selectedSet.size === 1;
+    const button = el('button', {
+      type: 'button',
+      text: COMPAT_SYSTEM_META[id].label,
+      className: `workspace-prompt-focus-pill${active ? ' is-active' : ''}`,
+      ariaPressed: String(active),
+      onClick: (event) => {
+        if (mustKeep) return;
+        togglePositions.set(container, {
+          id, pressed: !active, scrollLeft: toggleBar.scrollLeft, restoreFocus: event.detail === 0,
+        });
+        callbacks.onToggleSystem(id);
+      },
+    });
+    if (mustKeep) button.setAttribute('aria-disabled', 'true');
+    if (previousToggle?.id === id && previousToggle.pressed === active) focusTarget = button;
+    toggleBar.append(button);
   }
   shell.append(toggleBar);
 
-  const grid = el('div');
-  grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px;';
+  const grid = el('div', { className: 'compat-overview-grid' });
 
   for (const cardData of data.cards) {
-    const card = el('div', { className: 'wb-card' });
-    card.style.cssText = 'padding:12px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;border:1px solid var(--border-subtle,rgba(128,128,128,.2));border-radius:10px;';
+    const card = el('div', { className: 'wb-card compat-overview-card' });
+    const top = el(
+      'div',
+      { className: 'compat-overview-card-copy' },
+      el('strong', { text: cardData.label }),
+      el('div', { className: 'compat-overview-headline', text: cardData.headline }),
+    );
 
-    const top = el('div');
-    top.style.cssText = 'display:flex;flex-direction:column;gap:5px;';
-
-    const titleRow = el('div');
-    titleRow.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:6px;';
-    const titleEl = el('strong', { text: cardData.label });
-    titleEl.style.cssText = 'font-size:13px;';
-    titleRow.append(titleEl);
-
-    const headline = el('div', { text: cardData.headline });
-    headline.style.cssText = 'font-size:12.5px;font-weight:600;color:var(--accent-strong,#9a6700);';
-
-    top.append(titleRow, headline);
-
-    for (const line of cardData.highlights.slice(0, 3)) {
-      const p = el('div', { text: `· ${line}` });
-      p.style.cssText = 'font-size:12px;opacity:0.85;line-height:1.45;';
-      top.append(p);
+    const headlineText = cardData.headline.trim();
+    const seenHighlights = new Set<string>([headlineText]);
+    for (const line of cardData.highlights) {
+      const trimmed = line.trim();
+      if (!trimmed || seenHighlights.has(trimmed)) continue;
+      seenHighlights.add(trimmed);
+      top.append(el('div', { className: 'compat-overview-highlight', text: `· ${line}` }));
+      if (seenHighlights.size >= 4) break;
     }
 
-    const actionBtn = document.createElement('button');
-    actionBtn.type = 'button';
-    actionBtn.className = 'workspace-ui-button is-secondary is-small';
-    actionBtn.textContent = '查看完整盘面 →';
-    actionBtn.addEventListener('click', () => callbacks.onOpenSystemTab(cardData.systemId));
+    const actionBtn = el('button', {
+      type: 'button',
+      className: 'workspace-ui-button is-secondary is-small',
+      text: '查看完整盘面 →',
+      ariaLabel: `查看${cardData.label}完整盘面`,
+      onClick: () => callbacks.onOpenSystemTab(cardData.systemId),
+    });
 
     card.append(top, actionBtn);
     grid.append(card);
@@ -79,5 +98,11 @@ export function renderCompatOverviewBoard(
   shell.append(grid);
   container.replaceChildren(shell);
   container.hidden = false;
+  if (previousToggle && focusTarget) {
+    toggleBar.scrollLeft = previousToggle.scrollLeft;
+    if (previousToggle.restoreFocus && container.ownerDocument.activeElement === container.ownerDocument.body) {
+      focusTarget.focus();
+    }
+  }
   return true;
 }

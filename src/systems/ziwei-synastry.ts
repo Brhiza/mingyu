@@ -15,6 +15,10 @@ type Source = Pick<Input, 'person1' | 'person2' | 'relationship' | 'referenceTim
 type PersonId = 'person1' | 'person2';
 type Natal = ZiweiExactData['natal'];
 const roles = {
+  general: {
+    label: '综合',
+    task: '优先对照双方命宫、福德宫、夫妻宫、交友宫与官禄宫的同支叠合与跨盘生年/飞星四化（禄权科忌流向），客观梳理双方的脾气性格互补度、沟通互动与日常摩擦点，不预设具体关系身份。',
+  },
   marriage: {
     label: '婚恋',
     task: '优先对照双方命宫、夫妻宫与福德宫的同支叠合与跨盘生年/飞星四化（禄权科忌流向），结合真实意愿、沟通和边界讨论合婚契合度与磨合重点，不预设必然结果。',
@@ -22,6 +26,10 @@ const roles = {
   career: {
     label: '合作',
     task: '优先对照双方官禄宫、财帛宫、交友宫（奴仆宫）与迁移宫的跨盘叠合与化禄/化忌流向，结合职责分工、资源互补、决策权与退出机制讨论合伙共事，不保证商业收益。',
+  },
+  workplace: {
+    label: '职场',
+    task: '优先对照双方官禄宫、交友宫、父母宫（长官上司位）与迁移宫的同支叠合与四化流向，分析职责协作、汇报顺畅度与职场沟通边界。',
   },
   friendship: {
     label: '友情',
@@ -39,18 +47,30 @@ const roles = {
     label: '兄弟姐妹',
     task: '优先对照双方兄弟宫、田宅宫与财帛宫叠合四化，结合日常分工、责任界线与家庭背景分析。',
   },
+  mentor: {
+    label: '师生',
+    task: '优先对照双方父母宫（师长位）、官禄宫、交友宫与命宫的同支叠合与化禄化忌，分析指导吸收度、教学节奏差异与相处分寸。',
+  },
+  inlaws: {
+    label: '姻亲',
+    task: '优先对照双方父母宫、田宅宫、夫妻宫与福德宫的跨盘叠合四化，识别两代生活习惯与家庭边界冲突点。',
+  },
 } as const;
 const schools = { sanhe: '三合：结合两盘同支宫位及各自三方四正核对。', feixing: '飞星：分别核对两人本命宫干四化，并按来源宫干将化星定位到对方本命盘；跨盘定位不等于本盘自化。', sihua: '四化：区分来源方的生年四化与对方同名星曜的实际落宫。', zhongzhou: '中州：兼看双方对宫借星、夹宫与双星组合的跨盘呼应。' } as const;
 const stars = (palace: Natal['palaces'][number]) => [...palace.majorStars, ...palace.minorStars, ...palace.adjectiveStars];
 const AUSPICIOUS_RELIEF_STARS = new Set(['禄存', '左辅', '右弼', '天魁', '天钺', '文昌', '文曲']);
 const SELF_KEY_PALACES = new Set(['命', '夫妻', '财帛', '官禄', '福德', '田宅']);
 const RELATION_FOCUS_PALACES: Record<keyof typeof roles, string[]> = {
+  general: ['命', '福德', '夫妻', '交友', '官禄'],
   marriage: ['命', '夫妻', '福德'],
   career: ['命', '官禄', '财帛', '交友'],
+  workplace: ['命', '官禄', '交友', '父母'],
   friendship: ['命', '交友', '福德'],
   children: ['命', '子女', '田宅'],
   parents: ['命', '父母', '田宅'],
   siblings: ['命', '兄弟', '田宅'],
+  mentor: ['命', '父母', '交友', '官禄'],
+  inlaws: ['命', '父母', '田宅', '夫妻'],
 };
 
 function normalizeZiweiPalaceName(name: string): string {
@@ -370,7 +390,7 @@ function buildPersonHoroscope(chart: ZiweiExactData) {
 }
 
 async function calculateData(input: Source, context?: RuntimeContext) {
-  const source = { person1: input.person1, person2: input.person2, relationship: input.relationship ?? 'marriage' as const,
+  const source = { person1: input.person1, person2: input.person2, relationship: input.relationship ?? 'general' as const,
     ...(input.referenceTime ? { referenceTime: input.referenceTime } : {}),
     ...(input.syncYears ? { syncYears: input.syncYears } : {}),
     ...(input.compareCandidates !== undefined ? { compareCandidates: input.compareCandidates } : {}), ...(input.comparisonPage ? { comparisonPage: input.comparisonPage } : {}), ...(input.prompt ? { prompt: input.prompt } : {}) };

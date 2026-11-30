@@ -7,9 +7,7 @@ import {
   getSkinCardBackUrl,
   getSkinLenormandCardUrl,
   getSkinTarotCardUrl,
-  resolveRemoteAssetUrl,
 } from '../remote-assets';
-import { loadGlobalRules, type TarotDeckId } from '../web-settings';
 
 const TAROT_NAME_TO_INDEX = new Map<string, number>(
   tarotData.cards.map((card, index) => [card.name, index]),
@@ -28,15 +26,10 @@ export function getSharedCardBackUrl(): string {
 }
 export const SHARED_CARD_BACK_URL = '/cards/lenormand/back.webp';
 
-export function getActiveTarotDeck(): TarotDeckId {
-  return loadGlobalRules().casting.tarotDeck;
-}
-
 export function getTarotCardImageUrl(
   card: Pick<TarotCardFaceInput, 'id' | 'name'>,
-  deckId: TarotDeckId = getActiveTarotDeck(),
 ): string {
-  return buildTarotImageUrl(deckId, resolveTarotAssetIndex(card));
+  return buildTarotImageUrl(resolveTarotAssetIndex(card));
 }
 
 export function getLenormandCardImageUrl(
@@ -69,21 +62,13 @@ function buildDefaultLenormandImageUrl(id: number): string {
   return `/cards/lenormand/${String(id).padStart(3, '0')}.webp`;
 }
 
-function buildTarotImageUrl(deckId: TarotDeckId, assetIndex: number): string {
-  if (deckId === 'skin') {
-    const skin = getActiveSkinThemeFromDocument();
-    if (skin) {
-      const skinUrl = getSkinTarotCardUrl(skin, assetIndex);
-      if (skinUrl) return skinUrl;
-    }
-    return buildDefaultTarotImageUrl(assetIndex);
+function buildTarotImageUrl(assetIndex: number): string {
+  const skin = getActiveSkinThemeFromDocument();
+  if (skin) {
+    const skinUrl = getSkinTarotCardUrl(skin, assetIndex);
+    if (skinUrl) return skinUrl;
   }
-  if (deckId === 'danjie-leopard' || !getAssetOrigin()) {
-    return buildDefaultTarotImageUrl(assetIndex);
-  }
-  return resolveRemoteAssetUrl(
-    `/card-decks/tarot/${deckId}/${String(assetIndex).padStart(3, '0')}.webp`,
-  ) ?? buildDefaultTarotImageUrl(assetIndex);
+  return buildDefaultTarotImageUrl(assetIndex);
 }
 
 function buildLenormandImageUrl(id: number): string {
@@ -126,12 +111,11 @@ function syncRenderedDeckArtwork(): void {
     delete image.dataset.fallbackApplied;
     if (image.getAttribute('src') !== url) image.src = url;
   };
-  const nextDeck = getActiveTarotDeck();
   document
     .querySelectorAll<HTMLImageElement>('img.tarot-art-deck-img[data-tarot-index]')
     .forEach((img) => {
       const idx = Number(img.dataset.tarotIndex ?? '0');
-      updateSrc(img, buildTarotImageUrl(nextDeck, Number.isInteger(idx) ? idx : 0));
+      updateSrc(img, buildTarotImageUrl(Number.isInteger(idx) ? idx : 0));
     });
   document
     .querySelectorAll<HTMLImageElement>('img.lenormand-art-deck-img[data-lenormand-id]')
@@ -148,7 +132,6 @@ function syncRenderedDeckArtwork(): void {
 function ensureDeckChangeListener(): void {
   if (deckChangeListenerAttached || typeof window === 'undefined') return;
   deckChangeListenerAttached = true;
-  window.addEventListener('mingyu:global-rules-changed', syncRenderedDeckArtwork);
   window.addEventListener('mingyu:theme-changed', syncRenderedDeckArtwork);
   window.addEventListener('mingyu:remote-skins-loaded', syncRenderedDeckArtwork);
 }
@@ -196,7 +179,6 @@ export function createTarotCardFace(
   const maxW = resolveCardMaxWidth(size);
 
   ensureDeckChangeListener();
-  const deckId = getActiveTarotDeck();
   const assetIndex = resolveTarotAssetIndex(card);
 
   const root = createCardFaceRoot(
@@ -207,7 +189,7 @@ export function createTarotCardFace(
   const img = document.createElement('img');
   img.className = 'tarot-art-deck-img';
   img.dataset.tarotIndex = String(assetIndex);
-  img.dataset.deckArtworkUrl = buildTarotImageUrl(deckId, assetIndex);
+  img.dataset.deckArtworkUrl = buildTarotImageUrl(assetIndex);
   img.src = img.dataset.deckArtworkUrl;
   img.alt = card.name || '塔罗牌面';
   img.loading = 'lazy';

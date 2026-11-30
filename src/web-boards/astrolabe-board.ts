@@ -228,9 +228,9 @@ export function renderAstrolabeBoard(container: HTMLElement, value: unknown): bo
   const CX = 210;
   const CY = 210;
   const R_OUTER = 186;
-  const R_ZODIAC_IN = 152;
-  const R_HOUSE_NUM = 140;
-  const R_CORE = 80;
+  const R_ZODIAC_IN = 154;
+  const R_HOUSE_NUM = 144;
+  const R_CORE = 68;
 
   const svg = svgEl('svg', {
     class: 'astrolabe-svg',
@@ -331,7 +331,7 @@ export function renderAstrolabeBoard(container: HTMLElement, value: unknown): bo
     axisBadges.push({ label: '天顶', lon: mcAngle.longitude }, { label: '天底', lon: (mcAngle.longitude + 180) % 360 });
   }
   for (const ax of axisBadges) {
-    const pt = toWheelPoint(ax.lon, ascLongitude, R_OUTER + 12, CX, CY);
+    const pt = toWheelPoint(ax.lon, ascLongitude, R_OUTER + 13, CX, CY);
     svg.append(
       svgEl(
         'text',
@@ -399,10 +399,10 @@ export function renderAstrolabeBoard(container: HTMLElement, value: unknown): bo
   };
 
   for (const point of visiblePoints) {
-    const nearby = placedPoints.filter((p) => angularDiff(p.lon, point.longitude) < 10);
+    const nearby = placedPoints.filter((p) => angularDiff(p.lon, point.longitude) < 13);
     const tier = nearby.length % 3;
     placedPoints.push({ lon: point.longitude, tier });
-    const radius = tier === 0 ? 116 : tier === 1 ? 97 : 128;
+    const radius = tier === 0 ? 106 : tier === 1 ? 83 : 123;
     const pt = toWheelPoint(point.longitude, ascLongitude, radius, CX, CY);
     const rimPt = toWheelPoint(point.longitude, ascLongitude, R_ZODIAC_IN, CX, CY);
     const glyph = PLANET_GLYPHS[point.id] ?? point.name.slice(0, 1);
@@ -427,7 +427,7 @@ export function renderAstrolabeBoard(container: HTMLElement, value: unknown): bo
       svgEl('circle', {
         cx: pt.x.toFixed(2),
         cy: pt.y.toFixed(2),
-        r: 9,
+        r: 12,
         class: 'astrolabe-planet-dot',
       }),
       svgEl(

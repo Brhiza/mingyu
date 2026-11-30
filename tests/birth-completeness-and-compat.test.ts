@@ -15,7 +15,7 @@ import {
   buildPersonalChartPayload,
 } from '../src/v2-ui/chart-payloads';
 import { COMPATIBILITY_CHART_TABS, PERSONAL_CHART_TABS } from '../src/v2-ui/chart-tabs';
-import { assembleMultiCompatResult, type CompatComputedEntry } from '../src/v2-ui/multi-compat';
+import { ALL_COMPAT_SYSTEMS, assembleMultiCompatResult, type CompatComputedEntry } from '../src/v2-ui/multi-compat';
 
 test('统一出生资料完善度检测：仅生日 / 缺出生地 / 完整资料逐项提示与全盘兼容校验', () => {
   const dateOnly = createDefaultPersonalCase({
@@ -71,7 +71,7 @@ test('统一出生资料完善度检测：仅生日 / 缺出生地 / 完整资�
   assert.deepEqual(fullSummary.preciseLabels, ['全部 10 项个人排盘']);
   assert.match(fullSummary.summaryText, /资料完整.*均可精确排盘/);
 
-  // 双人合盘全部 6 项体系（含人类图合图）对最小输入同样兼容
+  // 双人合盘全部 7 项体系（含印占与人类图合图）对最小输入同样兼容
   for (const tab of COMPATIBILITY_CHART_TABS) {
     const compatPayload = buildCompatibilityChartPayload(dateOnly, fullPerson, tab.id, '双方关系如何？');
     assert.doesNotThrow(
@@ -79,15 +79,24 @@ test('统一出生资料完善度检测：仅生日 / 缺出生地 / 完整资�
       `双人合盘 ${tab.id} 对宽容输入应兼容`,
     );
   }
+  const vedic = inputSchemas.vedic.parse(buildCompatibilityChartPayload(dateOnly, fullPerson, 'vedic'));
+  assert.deepEqual([vedic.birth.hour, vedic.birth.minute], [12, 0]);
+  assert.deepEqual([vedic.birth2?.hour, vedic.birth2?.minute], [8, 30]);
+  assert.equal(vedic.referenceTime, undefined);
+  assert.deepEqual(evaluateCompatMethodReadiness(dateOnly, fullPerson, 'vedic').missing, ['time', 'birthPlace']);
+  assert.match(evaluateCompatMethodReadiness(dateOnly, fullPerson, 'vedic').bannerText ?? '', /八部合婚分值/);
+  assert.equal(evaluateCompatMethodReadiness(fullPerson, fullPerson, 'vedic').status, 'precise');
+  const timedVedic = inputSchemas.vedic.parse(buildCompatibilityChartPayload(fullPerson, fullPerson, 'vedic', '感情如何', { flowYear: 2027 }));
+  assert.equal(timedVedic.referenceTime, '2027-06-15T12:00:00+08:00');
 
   assert.ok(evaluateCompatMethodReadiness(dateOnly, fullPerson, 'overview').bannerText?.includes('出生时间'));
   assert.equal(evaluateCompatMethodReadiness(fullPerson, fullPerson, 'overview').bannerText, null);
   const compatSummary = summarizeAllCompatReadiness(fullPerson, fullPerson);
-  assert.deepEqual(compatSummary.preciseLabels, ['全部 6 大合盘体系']);
+  assert.deepEqual(compatSummary.preciseLabels, ['全部 7 大合盘体系']);
   assert.match(compatSummary.summaryText, /双方资料完整.*均可精准出盘/);
 });
 
-test('综合合盘总览聚合：汇总 6 项分盘结果与提示词且不编造跨体系百分比', async () => {
+test('综合合盘总览聚合：汇总 7 项分盘结果与提示词且不编造跨体系百分比', async () => {
   const p1 = createDefaultPersonalCase({
     name: '甲方',
     year: '1990',
@@ -112,6 +121,8 @@ test('综合合盘总览聚合：汇总 6 项分盘结果与提示词且不编�
   });
 
   const selected = COMPATIBILITY_CHART_TABS.map((t) => t.id);
+  assert.equal(selected.length, 7);
+  assert.deepEqual(new Set(selected), new Set(ALL_COMPAT_SYSTEMS));
   const computedMap: Partial<Record<(typeof selected)[number], CompatComputedEntry>> = {};
   for (const id of selected) {
     const payload = buildCompatibilityChartPayload(p1, p2, id, '适合合伙或婚姻吗？', {
@@ -131,8 +142,12 @@ test('综合合盘总览聚合：汇总 6 项分盘结果与提示词且不编�
   });
 
   assert.equal(assembled.data.kind, 'multi-compat');
-  assert.equal(assembled.data.cards.length, 6);
+  assert.equal(assembled.data.cards.length, 7);
+  const vedic = assembled.data.cards.find((card) => card.systemId === 'vedic');
+  assert.match(vedic?.headline ?? '', /八部合婚 \d+(?:\.5)?\/36/);
+  assert.match(vedic?.highlights.join('\n') ?? '', /月宿脉系[\s\S]*火星煞/);
   assert.match(assembled.prompt.text, /【合盘总览原则】/);
   assert.match(assembled.prompt.text, /【人类图合图】/);
+  assert.match(assembled.prompt.text, /【印占合盘】[\s\S]*【双人八部合婚】/);
   assert.match(assembled.prompt.text, /严禁编造跨体系百分比或打分公式/);
 });

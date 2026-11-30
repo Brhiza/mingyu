@@ -203,7 +203,7 @@ test('远程资源包下载支持 AbortSignal 中断且整体进度严格单调�
   try {
     const cacheStorage = createMemoryCacheStorage();
     const files = Array.from({ length: 12 }, (_, idx) => ({
-      path: `/divination-themes/xian/cards/${idx}.webp`,
+      path: `/divination-themes/fang/cards/${idx}.webp`,
       bytes: 1000,
       hash: hash('x'.repeat(1000)),
     }));
@@ -214,8 +214,8 @@ test('远程资源包下载支持 AbortSignal 中断且整体进度严格单调�
           JSON.stringify({
             version: 1,
             packages: {
-              'theme:xian': {
-                fingerprint: hash('fp-xian'),
+              'theme:fang': {
+                fingerprint: hash('fp-fang'),
                 bytes: 12000,
                 files,
               },
@@ -238,7 +238,7 @@ test('远程资源包下载支持 AbortSignal 中断且整体进度严格单调�
     // 验证全量完成时进度单调递增
     const recordedBytes: number[] = [];
     const recordedFiles: number[] = [];
-    await ensureAssetPackage('theme:xian', {
+    await ensureAssetPackage('theme:fang', {
       fetcher,
       cacheStorage,
       onProgress: (p) => {
@@ -258,7 +258,7 @@ test('远程资源包下载支持 AbortSignal 中断且整体进度严格单调�
     const controller = new AbortController();
     let callbacksAfterAbort = 0;
     await assert.rejects(
-      ensureAssetPackage('theme:xian', {
+      ensureAssetPackage('theme:fang', {
         fetcher,
         cacheStorage,
         signal: controller.signal,
@@ -284,7 +284,7 @@ test('皮肤 Logo 与牌背 URL 拼接及两阶段静默后台预热顺序正确
   setCustomAssetOriginOverride('https://assets.example.com');
   try {
     assert.equal(getSkinLogoUrl('yue'), null);
-    assert.equal(getSkinCardBackUrl('xian'), null);
+    assert.equal(getSkinCardBackUrl('fang'), null);
     assert.equal(getSkinLogoUrl('blossom'), null);
 
     const cacheStorage = createMemoryCacheStorage();
@@ -298,12 +298,12 @@ test('皮肤 Logo 与牌背 URL 拼接及两阶段静默后台预热顺序正确
             skins: [
               { id: 'shi', label: '时', swatches: ['#d97ca4', '#b6815e', '#fff4f8'], tokens: { light: { '--accent': '#d97ca4' }, dark: { '--accent': '#ed9bbb' } } },
               { id: 'yue', label: '月', swatches: ['#8368ab', '#a98252', '#f3f2f5'] },
-              { id: 'mo', label: '东', swatches: ['#a46f52', '#a47948', '#f2eee7'] },
-              { id: 'xian', label: '方', swatches: ['#477c7b', '#a17c49', '#f5f1e8'] },
+              { id: 'dong', label: '东', swatches: ['#a46f52', '#a47948', '#f2eee7'] },
+              { id: 'fang', label: '方', swatches: ['#477c7b', '#a17c49', '#f5f1e8'] },
             ],
             packageLabels: {
-              'theme:mo': '东 · 皮肤',
-              'theme:xian': '方 · 皮肤',
+              'theme:dong': '东 · 皮肤',
+              'theme:fang': '方 · 皮肤',
             },
             packages: {
               'theme:yue': {
@@ -331,7 +331,7 @@ test('皮肤 Logo 与牌背 URL 拼接及两阶段静默后台预热顺序正确
       getRemoteSkins().map((s) => s.label),
       ['时', '月', '东', '方'],
     );
-    assert.equal(formatAssetPackageLabel('theme:mo'), '东 · 皮肤');
+    assert.equal(formatAssetPackageLabel('theme:dong'), '东 · 皮肤');
     assert.equal(formatAssetPackageLabel('theme:shi'), '时 · 皮肤');
     const css = buildRemoteSkinCssText(getRemoteSkins());
     assert.ok(css.includes(':root[data-accent-theme="shi"]{--accent:#d97ca4}'));

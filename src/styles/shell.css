@@ -648,7 +648,7 @@ html {
   display: none;
 }
 
-.ws-sub-pills {
+.ws-sub-pills:not(.workspace-ui-tabs) {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -657,6 +657,10 @@ html {
   min-width: 0;
   margin: -4px 0 14px;
   padding: 0;
+}
+
+.ws-sub-pills.workspace-ui-tabs {
+  margin: -4px 0 14px;
 }
 
 .workspace-divination-page {

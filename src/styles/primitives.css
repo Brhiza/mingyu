@@ -52,7 +52,7 @@
   border: 0;
   border-radius: 12px;
   background: linear-gradient(145deg, var(--accent) 0%, var(--accent-strong) 100%);
-  color: #fff;
+  color: var(--accent-contrast);
   font-family: var(--font-sans);
   font-weight: 800;
   letter-spacing: 0.02em;
@@ -242,7 +242,7 @@
 .workspace-ui-button.is-primary {
   border-color: var(--accent-strong);
   background: linear-gradient(180deg, var(--accent) 0%, var(--accent-strong) 100%);
-  color: #fff;
+  color: var(--accent-contrast);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.16),
     0 6px 16px var(--accent-soft-strong);
@@ -818,8 +818,11 @@ label.workspace-ui-field > span:first-child {
 }
 
 .workspace-ui-tabs {
+  width: fit-content;
+  max-width: 100%;
   min-width: 0;
   display: flex;
+  align-items: center;
   gap: 4px;
   padding: 3px;
   overflow-x: auto;
@@ -846,11 +849,27 @@ label.workspace-ui-field > span:first-child {
   font-weight: 750;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
+}
+
+.workspace-ui-tab:hover:not(.is-active) {
+  background: var(--state-hover-surface);
+  color: var(--text-strong);
 }
 
 .workspace-ui-tab.is-active {
   background: var(--state-selected-surface-strong);
   color: var(--state-selected-text);
+}
+
+.workspace-ui-tab-divider {
+  width: 1px;
+  height: 14px;
+  margin: 0 3px;
+  flex: 0 0 1px;
+  background: color-mix(in srgb, var(--border-strong) 55%, transparent);
 }
 
 .workspace-ui-tab:focus-visible,

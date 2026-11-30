@@ -10,8 +10,8 @@ const person1 = { name: '甲', year: 1990, month: 5, day: 15, clock: { kind: 'ex
 const person2 = { name: '乙', year: 1992, month: 8, day: 12, clock: { kind: 'exact', hour: 9, minute: 0, second: 0 }, timezone: 8 };
 const base = { question: '双方如何相处？', currentTime: '2025-01-01T00:00:00Z', person1, person2 };
 
-test('独立双盘覆盖六种关系、双向十神及流派任务', async () => {
-  for (const [relationship, label] of Object.entries({ marriage: '婚恋', career: '合伙', friendship: '友情', children: '子女', parents: '父母', siblings: '兄弟姐妹' })) {
+test('独立双盘覆盖十种关系、双向十神及流派任务', async () => {
+  for (const [relationship, label] of Object.entries({ general: '综合', marriage: '婚恋', career: '合伙', workplace: '职场', friendship: '友情', children: '子女', parents: '父母', siblings: '兄弟姐妹', mentor: '师生', inlaws: '姻亲' })) {
     const result = await calculate('bazi-synastry', { ...base, relationship, prompt: { schools: ['ziping', 'mangpai'] } });
     assert.equal(result.data.compatibility.comparisons.length, 16);
     assert.equal(result.data.compatibility.tenGodMappings.length, 8);

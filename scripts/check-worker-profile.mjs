@@ -442,7 +442,7 @@ try {
   assert.equal(qizhengFlow.status, 200);
   assert.equal(qizhengFlowMcp.json.result.structuredContent.data.flowing.stars.length, 11);
   assert.equal(qizhengFlow.json.data.flowing.time.localDateTime, '2026-02-04T04:02:08');
-  assert.equal(qizhengFlow.json.data.timeLords.majorLimitStatus, '按洞微百岁定式推算');
+  assert.equal(qizhengFlow.json.data.timeLords.majorLimitStatus, '按实测命度起洞微大限');
   assert.equal((await request('/api/prompt', { method: 'qizheng', result: qizhengFlow.json, question: '追问', prompt: { scope: 'natal' } })).status, 200);
   const alteredQizhengFlow = structuredClone(qizhengFlow.json); alteredQizhengFlow.data.flowing.stars[0].longitude += 1;
   assert.equal((await request('/api/prompt', { method: 'qizheng', result: alteredQizhengFlow, question: '追问' })).status, 400);
@@ -464,7 +464,7 @@ try {
   assert.equal(rangeFlow.status, 200);
   assert.deepEqual(rangeFlowMcp.json.result.structuredContent.data, rangeFlow.json.data);
   assert.equal(rangeFlow.json.data.branches[0].first.flowing.stars.length, 11);
-  assert.equal(rangeFlow.json.data.branches[0].first.timeLords.majorLimitStatus, '按洞微百岁定式推算');
+  assert.equal(rangeFlow.json.data.branches[0].first.timeLords.majorLimitStatus, '按实测命度起洞微大限');
   assert.equal((await request('/api/prompt', { method: 'qizheng-range', result: rangeFlow.json, question: '追问' })).status, 200);
   const alteredRangeFlow = structuredClone(rangeFlow.json); alteredRangeFlow.data.branches[0].first.flowing.stars[0].longitude += 1;
   assert.equal((await request('/api/prompt', { method: 'qizheng-range', result: alteredRangeFlow, question: '追问' })).status, 400);

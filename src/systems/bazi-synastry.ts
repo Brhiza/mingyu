@@ -25,6 +25,11 @@ type Source = Pick<Input, 'person1' | 'person2' | 'relationship' | 'referenceTim
 const positions: PillarName[] = ['year', 'month', 'day', 'hour'];
 const labels: Record<PillarName, string> = { year: '年柱', month: '月柱', day: '日柱', hour: '时柱' };
 const relationTasks = {
+  general: {
+    label: '综合',
+    focus: '通用合盘先不预设单一关系身份，全面对照双方日主强弱与调候互补（寒暖燥湿相济）、双方喜用神互助覆盖、天干合化与地支刑冲合害，以及彼此交互十神的天然共振与摩擦模式。',
+    task: '客观梳理双方在性格、节奏、沟通习惯与相处张力上的先天异同，并给出适配日常共处、感情或协作的多维参考，不预设具体身份。',
+  },
   marriage: {
     label: '婚恋',
     focus: '《三命通会》《渊海子平》合婚首重双方日主中和、用神能否相互补益（寒暖燥湿相济），次看日柱夫妻宫是否暗合、德合或天克地冲，再参看年命纳音与配偶星旺衰。',
@@ -33,12 +38,17 @@ const relationTasks = {
   career: {
     label: '合伙',
     focus: '合伙共事重看双方十神互补（如一造食伤生财配一造印比掌舵稳盘）、彼此喜用神能否互助，以及跨柱比劫刑冲是否带来利益分配或决策分歧。',
-    task: '结合双方资源、职责分工、决策风格与利益退出边界讨论合伙或职场共事，不保证商业收益。',
+    task: '结合双方资源、职责分工、决策风格与利益退出边界讨论合伙或创业共事，不保证商业收益。',
+  },
+  workplace: {
+    label: '职场',
+    focus: '上下级或职场搭档重看官杀与印星、食伤与比劫的跨盘制衡，辨析汇报节奏、抗压方式与任务分工中的沟通摩擦。',
+    task: '结合双方职责分工、管理或汇报期待与职场边界讨论协作方式，不替具体职场决定下绝对定论。',
   },
   friendship: {
     label: '友情',
     focus: '友邻社交重看日干情谊合化、比劫与食伤互动氛围及大运流年共频节奏，区分长久同频与阶段性聚散。',
-    task: '结合双方日常相处方式、情绪支持与心理边界讨论友情搭档。',
+    task: '结合双方日常相处方式、情绪支持与心理边界讨论友情知己。',
   },
   children: {
     label: '子女',
@@ -55,11 +65,21 @@ const relationTasks = {
     focus: '手足互动重看月柱与比肩劫财配置及跨盘冲合，区分同甘共苦与利益边界不清。',
     task: '结合双方责任分工、家庭事务沟通与现实处境分析。',
   },
+  mentor: {
+    label: '师生',
+    focus: '师生导学重看双方印星、食伤与官星互照（生扶受教或食伤启迪之机），评估教法与学风是否同频、易在何处产生执念分歧。',
+    task: '结合教学指导或科研配合中的角色期待、节奏差与沟通方式分析，保持客观平实。',
+  },
+  inlaws: {
+    label: '姻亲',
+    focus: '婆媳、岳婿等姻亲关系重看日支夫妻宫与对方印枭/财官的跨盘冲合，识别生活习惯差异、家庭话语权介入与边界分寸感。',
+    task: '结合两代家庭界限、中间协调角色与实际相处事实给出可落地的相处建议。',
+  },
 } as const;
 
 async function buildData(input: Source, context?: RuntimeContext) {
   const unselected = [input.person1, input.person2].some((person) => person.clock.kind !== 'exact' && person.candidateIndex === undefined);
-  const source = { person1: input.person1, person2: input.person2, relationship: input.relationship ?? 'marriage' as const,
+  const source = { person1: input.person1, person2: input.person2, relationship: input.relationship ?? 'general' as const,
     ...(input.referenceTime ? { referenceTime: input.referenceTime } : {}),
     ...(input.syncYears ? { syncYears: input.syncYears } : {}),
     ...(input.compareCandidates || unselected || input.comparisonPage ? { compareCandidates: true } : {}), ...(input.comparisonPage ? { comparisonPage: input.comparisonPage } : {}) };

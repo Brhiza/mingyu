@@ -269,7 +269,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   ]);
   let latestRawPromptText = '';
   let latestFollowUps: Array<{ label: string; question: string; reason?: string }> = [];
-  let compatRelationship: SynastryRelationship = 'marriage';
+  let compatRelationship: SynastryRelationship = 'general';
   let questionDraft = '';
   let lastAppliedQuestion = '';
   let computeToken = 0;
@@ -600,9 +600,16 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
         chartInteractiveBar.hidden = false;
         return;
       }
+
+      if (method === 'vedic' && p1Exact && p2Exact) {
+        renderFlowYearControls('流年参考年份', `当前默认（${flowCurrentYear} 年）`);
+        chartInteractiveBar.hidden = false;
+        return;
+      }
     }
 
-    if (currentCtx?.mode !== 'personal' || !person) {
+    const canSwitchWithoutExactClock = method === 'human-design' || method === 'maya' || method === 'suyao';
+    if (!person || (currentCtx?.mode !== 'personal' && !(currentCtx?.mode === 'compatibility' && canSwitchWithoutExactClock))) {
       chartInteractiveBar.hidden = true;
       return;
     }
@@ -621,17 +628,18 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     }
 
     const canSwitchFlow =
+      canSwitchWithoutExactClock ||
       method === 'ziwei' ||
       method === 'astrolabe' ||
       method === 'qizheng' ||
       method === 'vedic';
 
-    if (!canSwitchFlow || !hasExactBirthTime(person)) {
+    if (!canSwitchFlow || (!canSwitchWithoutExactClock && !hasExactBirthTime(person))) {
       chartInteractiveBar.hidden = true;
       return;
     }
 
-    const isSlice = method === 'astrolabe' || method === 'qizheng' || method === 'vedic';
+    const isSlice = method === 'astrolabe' || method === 'qizheng';
     renderFlowYearControls(
       isSlice ? '流年推运切片' : '流年参考年份',
       isSlice ? '仅看本命盘' : `当前默认（${flowCurrentYear} 年）`,
@@ -742,7 +750,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       if (!avail.available && avail.reason) {
         const tag = document.createElement('span');
         tag.className = 'hecan-system-unavail-tag';
-        tag.textContent = avail.reason;
+        tag.textContent = avail.shortReason ?? avail.reason;
         chip.appendChild(tag);
       } else {
         chip.addEventListener('click', () => {
@@ -1213,7 +1221,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
         scopeRow.appendChild(
           makeInlineSelect(
             '相处阶段',
-            [{ value: '', label: '未指定' }, ...stageOpts],
+            [{ value: '', label: '不限' }, ...stageOpts.filter((s) => s.value)],
             () => supplementary.lifeStageContext,
             (next) => {
               supplementary = { ...supplementary, lifeStageContext: next };
@@ -2585,7 +2593,17 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
         }
         preloadResultWorkspace(tabId);
       };
-      for (const tab of PERSONAL_CHART_TABS) {
+      const createTabDivider = () => {
+        const divider = document.createElement('span');
+        divider.className = 'workspace-ui-tab-divider';
+        divider.setAttribute('aria-hidden', 'true');
+        return divider;
+      };
+      for (let idx = 0; idx < PERSONAL_CHART_TABS.length; idx += 1) {
+        const tab = PERSONAL_CHART_TABS[idx]!;
+        if (idx > 0 && tab.group !== PERSONAL_CHART_TABS[idx - 1]?.group) {
+          chartTabsHost.appendChild(createTabDivider());
+        }
         const btn = document.createElement('button');
         btn.type = 'button';
         const active = currentCtx.activeMethod === tab.id;
@@ -2602,9 +2620,9 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
             (isPersonalHecanMode(tab.id) ? getHecanDisplayLabel() : (methodLabels[tab.id] ?? '综合排盘分析'));
           renderTabsBar();
           syncLayoutAndMode();
-    syncGuideState();
+          syncGuideState();
           syncContextExtractBar();
-    syncGuideState();
+          syncGuideState();
           void loadAndRenderActiveTab();
         });
         chartTabsHost.appendChild(btn);
@@ -2640,7 +2658,19 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       });
       chartTabsHost.appendChild(overviewBtn);
 
-      for (const tab of COMPATIBILITY_CHART_TABS) {
+      const createCompatDivider = () => {
+        const divider = document.createElement('span');
+        divider.className = 'workspace-ui-tab-divider';
+        divider.setAttribute('aria-hidden', 'true');
+        return divider;
+      };
+      chartTabsHost.appendChild(createCompatDivider());
+
+      for (let idx = 0; idx < COMPATIBILITY_CHART_TABS.length; idx += 1) {
+        const tab = COMPATIBILITY_CHART_TABS[idx]!;
+        if (idx > 0 && tab.group !== COMPATIBILITY_CHART_TABS[idx - 1]?.group) {
+          chartTabsHost.appendChild(createCompatDivider());
+        }
         const btn = document.createElement('button');
         btn.type = 'button';
         const active = compatViewMode === 'single' && currentCtx.activeMethod === tab.id;
@@ -2657,9 +2687,9 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
             questionDraft.trim() || (methodLabels[tab.id] ?? '合盘分析');
           renderTabsBar();
           syncLayoutAndMode();
-    syncGuideState();
+          syncGuideState();
           syncContextExtractBar();
-    syncGuideState();
+          syncGuideState();
           void loadAndRenderActiveTab();
         });
         chartTabsHost.appendChild(btn);
@@ -3309,7 +3339,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     compatRelationship =
       initialRelCandidate && isSynastryRelationship(initialRelCandidate)
         ? initialRelCandidate
-        : 'marriage';
+        : 'general';
     const hydrated = hydrateSupplementaryFromQuestion(rawCtxQ);
     if (Object.keys(hydrated).length > 0) {
       supplementary = { ...supplementary, ...hydrated };

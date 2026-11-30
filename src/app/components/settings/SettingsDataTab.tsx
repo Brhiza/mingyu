@@ -263,7 +263,7 @@ export function SettingsDataTab({
         <section className="grid gap-3 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] p-3.5">
           <div className="flex items-center justify-between gap-2">
             <h3 className="m-0 text-[13px] font-extrabold text-[var(--text-strong)]">
-              皮肤与牌组缓存
+              皮肤资源缓存
             </h3>
             {cacheStats.length > 0 ? (
               <Button

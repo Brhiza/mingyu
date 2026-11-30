@@ -55,10 +55,10 @@ const calculators = {
   'astrolabe-synastry': async (input, _now, context) => (await import('./systems/astrolabe-synastry')).astrolabeSynastryIndependent(input, context),
   'astrolabe-range': async (input, _now, context) => (await import('./systems/astrolabe-range')).astrolabeRange(input, context),
   vedic: async (input, now) => (await import('./systems/vedic')).vedic(input, now),
-  suyao: async (input) => (await import('./systems/suyao')).suyao(input),
-  'human-design': async (input) => (await import('./systems/human-design')).humanDesign(input),
-  maya: async (input) => (await import('./systems/maya')).maya(input),
-  minglu: async (input, _now, context) => (await import('./systems/minglu')).minglu(input, context),
+  suyao: async (input, now) => (await import('./systems/suyao')).suyao(input, now),
+  'human-design': async (input, now) => (await import('./systems/human-design')).humanDesign(input, now),
+  maya: async (input, now) => (await import('./systems/maya')).maya(input, now),
+  minglu: async (input, now, context) => (await import('./systems/minglu')).minglu({ ...input, currentTime: now }, context),
   fortune: async (input, _now, context) => (await import('./systems/fortune')).fortune(input, context),
 } satisfies Calculators;
 

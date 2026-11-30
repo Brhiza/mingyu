@@ -476,7 +476,7 @@ function QuestionInspirationDialog({ session }: { session: InspirationModalSessi
                               className={cn(
                                 'inline-flex items-center rounded-md px-1.5 py-0.5 text-[10.5px] font-bold leading-none',
                                 isSelected
-                                  ? 'bg-[var(--accent-strong)] text-white'
+                                  ? 'bg-[var(--accent-strong)] text-[var(--accent-contrast)]'
                                   : 'border border-[var(--border-soft)] bg-[var(--surface-base)] text-[var(--accent-deep)]',
                               )}
                             >

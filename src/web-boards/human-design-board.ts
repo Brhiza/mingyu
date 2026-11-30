@@ -1,3 +1,5 @@
+import type { HumanDesignData } from '../systems/human-design';
+import type { PlanetaryReturnResult, TransitChannelResult } from '../systems/human-design/cycles';
 import {
   CENTERS_META,
   CHANNELS,
@@ -36,6 +38,17 @@ const CENTER_SHORT_ZH: Record<CenterId, string> = {
   sacral: '荐骨',
   root: '根部',
 };
+
+function stripEnParens(text: string): string {
+  return text.replace(/\s*[（(][A-Za-z][^）)]*[）)]/g, '').replace(/\s+/g, ' ').trim();
+}
+
+function formatUtcZh(raw: string): string {
+  const cleaned = raw.trim().replace(/\.\d+Z$/, 'Z');
+  const m = cleaned.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+  if (!m) return cleaned.replace('T', ' ').replace(/Z$/, '');
+  return `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}（世界时）`;
+}
 
 function getCenterPoint(id: CenterId): { x: number; y: number } {
   const s = CENTERS_META[id].svg;
@@ -101,33 +114,34 @@ function channelHalfPath(
 }
 
 function buildCenterShape(id: CenterId, defined: boolean): SVGElement {
-  const fill = defined ? CENTER_FILLS[id] : '#ffffff';
-  const stroke = defined ? '#78350f' : '#9ca3af';
+  const fill = defined ? CENTER_FILLS[id] : 'var(--surface-base, #ffffff)';
+  const stroke = defined ? 'var(--wuxing-tu, #78350f)' : 'var(--border-strong, #9ca3af)';
   const strokeWidth = defined ? '2.4' : '1.6';
 
   switch (id) {
     case 'head':
-      return svgEl('polygon', { points: '166,70 234,70 200,18', fill, stroke, 'stroke-width': strokeWidth });
+      return svgEl('polygon', { points: '166,70 234,70 200,18', fill, stroke, 'stroke-width': strokeWidth, class: 'hd-center-shape' });
     case 'ajna':
-      return svgEl('polygon', { points: '166,94 234,94 200,146', fill, stroke, 'stroke-width': strokeWidth });
+      return svgEl('polygon', { points: '166,94 234,94 200,146', fill, stroke, 'stroke-width': strokeWidth, class: 'hd-center-shape' });
     case 'throat':
-      return svgEl('rect', { x: 172, y: 168, width: 56, height: 56, rx: 6, fill, stroke, 'stroke-width': strokeWidth });
+      return svgEl('rect', { x: 172, y: 168, width: 56, height: 56, rx: 6, fill, stroke, 'stroke-width': strokeWidth, class: 'hd-center-shape' });
     case 'g':
-      return svgEl('polygon', { points: '200,244 242,286 200,328 158,286', fill, stroke, 'stroke-width': strokeWidth });
+      return svgEl('polygon', { points: '200,244 242,286 200,328 158,286', fill, stroke, 'stroke-width': strokeWidth, class: 'hd-center-shape' });
     case 'heart':
-      return svgEl('polygon', { points: '248,326 296,294 296,342', fill, stroke, 'stroke-width': strokeWidth });
+      return svgEl('polygon', { points: '246,326 304,292 304,344', fill, stroke, 'stroke-width': strokeWidth, class: 'hd-center-shape' });
     case 'spleen':
-      return svgEl('polygon', { points: '52,358 106,392 52,426', fill, stroke, 'stroke-width': strokeWidth });
+      return svgEl('polygon', { points: '52,358 106,392 52,426', fill, stroke, 'stroke-width': strokeWidth, class: 'hd-center-shape' });
     case 'solarPlexus':
-      return svgEl('polygon', { points: '348,358 294,392 348,426', fill, stroke, 'stroke-width': strokeWidth });
+      return svgEl('polygon', { points: '348,358 294,392 348,426', fill, stroke, 'stroke-width': strokeWidth, class: 'hd-center-shape' });
     case 'sacral':
-      return svgEl('rect', { x: 172, y: 378, width: 56, height: 56, rx: 6, fill, stroke, 'stroke-width': strokeWidth });
+      return svgEl('rect', { x: 172, y: 378, width: 56, height: 56, rx: 6, fill, stroke, 'stroke-width': strokeWidth, class: 'hd-center-shape' });
     case 'root':
-      return svgEl('rect', { x: 172, y: 466, width: 56, height: 56, rx: 6, fill, stroke, 'stroke-width': strokeWidth });
+      return svgEl('rect', { x: 172, y: 466, width: 56, height: 56, rx: 6, fill, stroke, 'stroke-width': strokeWidth, class: 'hd-center-shape' });
   }
 }
 
-function buildBodyGraphSvg(data: UnknownRecord): SVGElement {
+function buildBodyGraphSection(data: UnknownRecord): HTMLElement {
+  const card = el('div', { className: 'wb-card hd-body-svg-card' });
   const definedCenterSet = new Set<string>(asArray(data.definedCenters).map(asString).filter((x): x is string => Boolean(x)));
   const gateColorMap = new Map<number, 'personality' | 'design' | 'both'>();
   for (const rawGate of asArray(data.activatedGates)) {
@@ -141,10 +155,10 @@ function buildBodyGraphSvg(data: UnknownRecord): SVGElement {
 
   const svg = svgEl('svg', {
     viewBox: '0 0 400 546',
+    class: 'hd-body-svg',
     role: 'img',
     'aria-label': '人类图身体图',
   });
-  svg.style.cssText = 'width:100%;max-width:340px;height:auto;display:block;margin:0 auto;';
 
   const defs = svgEl('defs');
   const pattern = svgEl('pattern', {
@@ -162,7 +176,7 @@ function buildBodyGraphSvg(data: UnknownRecord): SVGElement {
   svg.append(defs);
 
   const colorStroke = (c?: 'personality' | 'design' | 'both') =>
-    c === 'both' ? 'url(#hd-both-stripe)' : c === 'personality' ? '#1f2937' : c === 'design' ? '#dc2626' : '#e5e7eb';
+    c === 'both' ? 'url(#hd-both-stripe)' : c === 'personality' ? '#1f2937' : c === 'design' ? '#dc2626' : 'var(--border-soft, #e5e7eb)';
 
   for (const ch of CHANNELS) {
     const [g1, g2] = ch.gates;
@@ -190,33 +204,85 @@ function buildBodyGraphSvg(data: UnknownRecord): SVGElement {
     );
   }
 
+  const centerNodes = new Map<CenterId, SVGGElement>();
+  const centerDetail = el('div', { className: 'hd-center-detail' });
+  centerDetail.setAttribute('aria-live', 'polite');
+
+  const selectCenter = (centerId: CenterId) => {
+    const meta = CENTERS_META[centerId];
+    const isDefined = definedCenterSet.has(centerId);
+    for (const [id, node] of centerNodes) {
+      node.classList.toggle('is-selected', id === centerId);
+    }
+    const kindTags: string[] = [];
+    if (meta.isMotor) kindTags.push('动力中心');
+    if (meta.isAwareness) kindTags.push('觉察中心');
+    if (meta.isPressure) kindTags.push('压力中心');
+
+    centerDetail.replaceChildren(
+      el(
+        'div',
+        { className: 'hd-center-detail-head' },
+        el('strong', { text: meta.nameZh }),
+        el('span', {
+          className: `wb-badge ${isDefined ? 'wb-badge-good' : 'wb-badge-neutral'}`,
+          text: isDefined ? '已定义（稳定输出）' : '开放空白（受环境放大）',
+        }),
+        ...kindTags.map((t) => el('span', { className: 'board-chip', text: t })),
+      ),
+      el('div', {
+        className: 'hd-center-detail-text',
+        text: isDefined ? meta.definedThemeZh : meta.undefinedThemeZh,
+      }),
+    );
+  };
+
   for (const centerId of Object.keys(CENTERS_META) as CenterId[]) {
     const isDefined = definedCenterSet.has(centerId);
+    const g = svgEl('g', {
+      class: `hd-center-node${isDefined ? ' is-defined' : ' is-open'}`,
+      tabindex: '0',
+      role: 'button',
+      'aria-label': `${CENTERS_META[centerId].nameZh}（${isDefined ? '已定义' : '开放'}）`,
+    });
     const shape = buildCenterShape(centerId, isDefined);
-    svg.append(shape);
+    g.append(shape);
+
     const { x, y } = getCenterPoint(centerId);
-    const labelY = centerId === 'head' ? y + 10 : centerId === 'ajna' ? y - 6 : centerId === 'heart' ? y + 4 : y + 4;
-    const labelX = centerId === 'heart' ? x + 8 : centerId === 'spleen' ? x - 8 : centerId === 'solarPlexus' ? x + 8 : x;
+    const labelY = centerId === 'head' ? y + 10 : centerId === 'ajna' ? y - 6 : centerId === 'heart' ? y + 3 : y + 4;
+    const labelX = centerId === 'heart' ? x + 10 : centerId === 'spleen' ? x - 8 : centerId === 'solarPlexus' ? x + 8 : x;
     const text = svgEl('text', {
       x: labelX,
       y: labelY,
       'text-anchor': 'middle',
-      'font-size': '10.5',
+      'font-size': centerId === 'heart' ? '9.5' : '10.5',
       'font-weight': isDefined ? '700' : '500',
-      fill: isDefined ? '#111827' : '#6b7280',
+      fill: isDefined ? '#111827' : 'var(--text-secondary, #6b7280)',
+      'pointer-events': 'none',
     });
     text.textContent = CENTER_SHORT_ZH[centerId];
-    svg.append(text);
+    g.append(text);
+
+    g.addEventListener('click', () => selectCenter(centerId));
+    g.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        selectCenter(centerId);
+      }
+    });
+    centerNodes.set(centerId, g);
+    svg.append(g);
   }
 
-  return svg;
+  const initialCenter = (Object.keys(CENTERS_META) as CenterId[]).find((c) => definedCenterSet.has(c)) ?? 'g';
+  selectCenter(initialCenter);
+  card.append(svg, centerDetail);
+  return card;
 }
 
 function buildPlanetColumn(title: string, items: unknown[], side: 'design' | 'personality'): HTMLElement {
-  const card = el('div', { className: 'wb-card' });
-  card.style.cssText = 'padding:10px;display:flex;flex-direction:column;gap:4px;';
-  const heading = el('div', { text: title });
-  heading.style.cssText = `font-size:12px;font-weight:700;padding-bottom:6px;border-bottom:1px solid var(--border,#e5e7eb);color:${side === 'design' ? '#dc2626' : '#111827'};`;
+  const card = el('div', { className: `wb-card ${side === 'design' ? 'hd-col-design' : 'hd-col-personality'}` });
+  const heading = el('div', { className: `hd-col-head is-${side}`, text: title });
   card.append(heading);
 
   for (const raw of items) {
@@ -226,15 +292,130 @@ function buildPlanetColumn(title: string, items: unknown[], side: 'design' | 'pe
     const nameZh = asString(rec.nameZh) ?? '';
     const gateLine = asString(rec.gateLine) ?? '';
     const retro = rec.retrograde ? ' ℞' : '';
-    const row = el('div');
-    row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;font-size:12px;padding:2px 0;';
-    const left = el('span', { text: `${symbol} ${nameZh}` });
-    left.style.cssText = 'opacity:0.85;';
-    const right = el('strong', { text: `${gateLine}${retro}` });
-    right.style.cssText = `font-variant-numeric:tabular-nums;color:${side === 'design' ? '#dc2626' : 'inherit'};`;
-    row.append(left, right);
+    const row = el(
+      'div',
+      { className: 'hd-planet-row' },
+      el('span', { className: 'hd-planet-name', text: `${symbol} ${nameZh}` }),
+      el('strong', { className: `hd-planet-gate is-${side}`, text: `${gateLine}${retro}` }),
+    );
     card.append(row);
   }
+  return card;
+}
+
+function formatChannels(channels: TransitChannelResult[]): string {
+  return channels.map(({ id, nameZh }) => `${id} ${nameZh}`).join('、') || '无';
+}
+
+function renderTransitCard(transit: HumanDesignData['transitOverlay']): HTMLElement {
+  const card = el('section', { className: 'wb-card hd-transit-card', ariaLabel: '过境合成通道' });
+  const head = el(
+    'div',
+    { className: 'hd-card-head' },
+    el('strong', { text: '过境合成通道' }),
+    el('span', { className: 'board-chip', text: formatUtcZh(transit.referenceTimeUtc) }),
+  );
+  card.append(head);
+
+  if (transit.status === 'ok') {
+    const meta = createMetaGrid([
+      ['电磁接通通道', formatChannels(transit.electromagneticChannels)],
+      ['纯过境通道', formatChannels(transit.pureTransitChannels)],
+    ]);
+    if (meta) card.append(meta);
+    if (transit.shiftSummary) {
+      card.append(el('div', { className: 'hd-transit-note', text: transit.shiftSummary }));
+    }
+  } else {
+    card.append(el('div', { className: 'hd-transit-note', text: '参考时刻超出星历范围（1900–2100 年）' }));
+  }
+  return card;
+}
+
+function renderReturnsCard(returns: HumanDesignData['lifeReturns']): HTMLElement {
+  const { solarReturn, saturnReturns, uranusOpposition, chironReturn } = returns;
+  const card = el('section', { className: 'wb-card hd-return-card', ariaLabel: '四大生命回归' });
+  const head = el('div', { className: 'hd-card-head' });
+  const statusChip = el('span', { className: 'board-chip is-accent' });
+  head.append(el('strong', { text: '四大生命回归' }), statusChip);
+
+  const strip = el('div', { className: 'hd-return-strip', ariaLabel: '选择回归周期' });
+  const detail = el('div', { className: 'hd-return-detail' });
+  detail.setAttribute('aria-live', 'polite');
+
+  const renderPasses = (label: string, result: PlanetaryReturnResult) => {
+    const status = {
+      ok: '',
+      partial_range: '部分搜寻窗口超出星历范围',
+      out_of_range: '超出 1900–2100 年星历',
+      not_found: '窗口内无精确交会',
+    }[result.status];
+    const times = result.passes.map(({ exactTimeUtc, direction }) =>
+      `${formatUtcZh(exactTimeUtc)} ${direction === 'direct' ? '顺行' : '逆行'}`);
+    return el(
+      'div',
+      { className: 'hd-return-row' },
+      el('span', { className: 'hd-return-row-k', text: label }),
+      el('span', { className: 'hd-return-row-v', text: [...times, status].filter(Boolean).join(' ｜ ') || '无交会记录' }),
+    );
+  };
+
+  const groups: Array<{ label: string; rows: Array<[string, PlanetaryReturnResult]> }> = [
+    {
+      label: '太阳回归',
+      rows: [
+        [`${solarReturn.year} 年本命太阳回归`, solarReturn.personalityReturn],
+        ...(solarReturn.designReturn ? [['设计太阳回归（-88°）', solarReturn.designReturn] as [string, PlanetaryReturnResult]] : []),
+      ],
+    },
+    { label: '土星回归', rows: [['第一次土星回归', saturnReturns[0]], ['第二次土星回归', saturnReturns[1]]] },
+    { label: '天王对分', rows: [['天王星对分', uranusOpposition]] },
+    { label: '凯龙回归', rows: [['凯龙星回归', chironReturn]] },
+  ];
+
+  const buttons = groups.map(({ label }, index) =>
+    el('button', {
+      type: 'button',
+      className: 'hd-return-btn',
+      text: label,
+      onClick: () => select(index),
+    }),
+  );
+
+  function select(index: number) {
+    buttons.forEach((button, i) => {
+      button.classList.toggle('is-selected', i === index);
+      button.setAttribute('aria-pressed', String(i === index));
+    });
+    const grp = groups[index]!;
+    statusChip.textContent = grp.label;
+    const items = grp.rows.map(([label, result]) => renderPasses(label, result));
+    const core = solarReturn.coreGates;
+    if (index === 0 && core) {
+      items.push(
+        el(
+          'div',
+          { className: 'hd-return-row' },
+          el('span', { className: 'hd-return-row-k', text: '流年核心闸门' }),
+          el('span', {
+            className: 'hd-return-row-v',
+            text: `太阳 ${core.sunGate}.${core.sunLine} ｜ 地球 ${core.earthGate}.${core.earthLine} ｜ 南北交点 ${core.southNodeGate}／${core.northNodeGate} ｜ ${solarReturn.incarnationCrossAngleZh}`,
+          }),
+        ),
+        el(
+          'div',
+          { className: 'hd-return-row' },
+          el('span', { className: 'hd-return-row-k', text: '流年接通通道' }),
+          el('span', { className: 'hd-return-row-v', text: formatChannels(solarReturn.newlyBridgedChannels) }),
+        ),
+      );
+    }
+    detail.replaceChildren(...items);
+  }
+
+  strip.append(...buttons);
+  select(0);
+  card.append(head, strip, detail);
   return card;
 }
 
@@ -269,7 +450,7 @@ export function renderHumanDesignBoard(host: HTMLElement, value: unknown): boole
 
     shell.append(
       createBoardHeader(
-        '人类图双人合图（Connection Chart）',
+        '人类图双人合图',
         `${asString(comp.person1Name) ?? '命主一'} × ${asString(comp.person2Name) ?? '命主二'}`,
         [
           { text: asString(comp.centerRatioLabelZh) ?? asString(comp.centerRatio) ?? '', tone: 'accent' },
@@ -293,25 +474,16 @@ export function renderHumanDesignBoard(host: HTMLElement, value: unknown): boole
       ['主导牵引（一方整条覆盖另一方空白）', domList],
       ['妥协磨合（一方整条覆另一方单闸门）', cmpList],
     ];
-    const relCard = el('div', { className: 'wb-card' });
-    relCard.style.cssText = 'padding:12px;display:flex;flex-direction:column;gap:8px;';
+    const relCard = el('div', { className: 'wb-card hd-channel-card' });
     for (const [label, items] of relGroups) {
-      const grp = el('div');
-      grp.style.cssText = 'display:flex;flex-direction:column;gap:4px;';
-      const lbl = el('div', { text: `${label}（${items.length}）` });
-      lbl.style.cssText = 'font-size:12px;font-weight:700;';
-      grp.append(lbl);
+      const grp = el('div', { className: 'hd-comp-group' });
+      grp.append(el('div', { className: 'hd-comp-label', text: `${label}（${items.length}）` }));
       if (items.length === 0) {
-        const empty = el('div', { text: '无' });
-        empty.style.cssText = 'font-size:12px;opacity:0.65;';
-        grp.append(empty);
+        grp.append(el('div', { className: 'hd-empty-note', text: '无' }));
       } else {
-        const wrap = el('div');
-        wrap.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;';
+        const wrap = el('div', { className: 'hd-chip-list' });
         for (const ch of items) {
-          const chip = el('span', { text: `${asString(ch.id) ?? ''} ${asString(ch.nameZh) ?? ''}` });
-          chip.style.cssText = 'font-size:12px;padding:3px 8px;border-radius:6px;background:var(--surface-muted,#f3f4f6);border:1px solid var(--border,#e5e7eb);';
-          wrap.append(chip);
+          wrap.append(el('span', { className: 'board-chip', text: `${asString(ch.id) ?? ''} ${asString(ch.nameZh) ?? ''}` }));
         }
         grp.append(wrap);
       }
@@ -321,65 +493,72 @@ export function renderHumanDesignBoard(host: HTMLElement, value: unknown): boole
   }
 
   shell.append(
-    createBoardHeader(comp ? `${asString(comp.person1Name) ?? '命主一'} 个人 BodyGraph` : '人类图 BodyGraph', undefined, [
+    createBoardHeader(comp ? `${asString(comp.person1Name) ?? '命主一'} 个人人类图` : '人类图 BodyGraph', undefined, [
       { text: asString(typeObj.nameZh) ?? '', tone: 'accent' },
       { text: `${asString(profObj?.code) ?? ''} ${asString(profObj?.nameZh) ?? ''}`.trim(), tone: 'good' },
       { text: asString(defObj?.nameZh) ?? '' },
     ]),
   );
 
+  const strategyZh = stripEnParens(asString(typeObj.strategyZh) ?? '—');
+  const sigZh = stripEnParens(asString(typeObj.signatureZh) ?? '');
+  const notSelfZh = stripEnParens(asString(typeObj.notSelfZh) ?? '');
   const metaGrid = createMetaGrid([
-    ['人生策略', asString(typeObj.strategyZh) ?? '—'],
-    ['内在权威', asString(authObj?.nameZh) ?? '—'],
-    ['轮回交叉', asString(crossObj?.summary) ?? '—'],
+    ['人生策略', strategyZh],
+    ['内在权威', stripEnParens(asString(authObj?.nameZh) ?? '—')],
+    ['轮回交叉', stripEnParens(asString(crossObj?.summary) ?? '—')],
     ['变量箭头', asString(varsObj?.code) ?? '—'],
-    ['正念 / 非我', `${asString(typeObj.signatureZh) ?? ''} / ${asString(typeObj.notSelfZh) ?? ''}`],
-    ['设计回溯', basisObj?.rollbackDays !== undefined ? `-${String(basisObj.rollbackDays)} 天 (-88°)` : '—'],
+    ['正念 / 非我', `${sigZh} / ${notSelfZh}`],
+    ['设计回溯', basisObj?.rollbackDays !== undefined ? `-${String(basisObj.rollbackDays)} 天（太阳 -88°）` : '—'],
   ]);
   if (metaGrid) shell.append(metaGrid);
 
-  const grid = el('div');
-  grid.style.cssText = 'display:grid;grid-template-columns:minmax(125px,1fr) minmax(240px,1.4fr) minmax(125px,1fr);gap:12px;align-items:start;';
-
+  const grid = el('div', { className: 'hd-body-grid' });
   const designCol = buildPlanetColumn('设计（红 · 潜意识）', asArray(data.design), 'design');
-  const svgCard = el('div', { className: 'wb-card' });
-  svgCard.style.cssText = 'padding:10px;';
-  svgCard.append(buildBodyGraphSvg(data));
+  const svgCard = buildBodyGraphSection(data);
   const personalityCol = buildPlanetColumn('个性（黑 · 意识）', asArray(data.personality), 'personality');
 
   grid.append(designCol, svgCard, personalityCol);
   shell.append(grid);
 
-  const channelsCard = el('div', { className: 'wb-card' });
-  channelsCard.style.cssText = 'padding:12px;display:flex;flex-direction:column;gap:6px;';
+  const channelsCard = el('section', { className: 'wb-card hd-channel-card' });
   const channels = asArray(data.definedChannels).map(asRecord).filter((x): x is UnknownRecord => Boolean(x));
-  const chTitle = el('div', { text: `已定义通道（${channels.length}/36）` });
-  chTitle.style.cssText = 'font-size:13px;font-weight:700;';
-  channelsCard.append(chTitle);
+  channelsCard.append(
+    el(
+      'div',
+      { className: 'hd-card-head' },
+      el('strong', { text: `已定义通道（${channels.length}/36）` }),
+      el('span', { className: 'board-chip', text: channels.length === 0 ? '反映者全开放' : `${channels.length} 条接通` }),
+    ),
+  );
 
   if (channels.length === 0) {
-    channelsCard.append(el('div', { text: '无已定义通道（全开放反映者结构）' }));
+    channelsCard.append(el('div', { className: 'hd-empty-note', text: '无已定义通道（全开放反映者结构）' }));
   } else {
-    const chList = el('div');
-    chList.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;';
+    const chList = el('div', { className: 'hd-chip-list' });
     for (const ch of channels) {
-      const chip = el('span', { text: `${asString(ch.id) ?? ''} ${asString(ch.nameZh) ?? ''}` });
-      chip.style.cssText = 'font-size:12px;padding:4px 8px;border-radius:6px;background:var(--surface-muted,#f3f4f6);border:1px solid var(--border,#e5e7eb);';
-      chList.append(chip);
+      chList.append(el('span', { className: 'board-chip is-accent', text: `${asString(ch.id) ?? ''} ${asString(ch.nameZh) ?? ''}` }));
     }
     channelsCard.append(chList);
   }
 
   const hanging = asArray(data.hangingGates).map(asRecord).filter((x): x is UnknownRecord => Boolean(x));
   if (hanging.length > 0) {
-    const hRow = el('div', {
-      text: `悬空闸门：${hanging.map((g) => `${String(g.gate ?? '')}(${asString(g.nameZh) ?? ''})`).join('、')}`,
-    });
-    hRow.style.cssText = 'font-size:12px;opacity:0.8;margin-top:4px;';
-    channelsCard.append(hRow);
+    const detailsEl = el('details', { className: 'hd-hanging-details' });
+    const summaryEl = el('summary', { className: 'hd-hanging-summary', text: `悬空闸门（等待对接通道 · ${hanging.length} 个）` });
+    const chipWrap = el('div', { className: 'hd-chip-list hd-hanging-chips' });
+    for (const g of hanging) {
+      chipWrap.append(
+        el('span', { className: 'board-chip', text: `${String(g.gate ?? '')} ${asString(g.nameZh) ?? ''}` }),
+      );
+    }
+    detailsEl.append(summaryEl, chipWrap);
+    channelsCard.append(detailsEl);
   }
 
   shell.append(channelsCard);
+  if (asRecord(data.transitOverlay)) shell.append(renderTransitCard(data.transitOverlay as HumanDesignData['transitOverlay']));
+  if (asRecord(data.lifeReturns)) shell.append(renderReturnsCard(data.lifeReturns as HumanDesignData['lifeReturns']));
   host.append(shell);
   return true;
 }
