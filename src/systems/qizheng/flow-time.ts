@@ -1,3 +1,4 @@
+import { birthTimezoneMinutes } from '../birth-time';
 import { SolarTerm } from 'tyme4ts';
 import type { z } from 'zod';
 import type { qizhengInput } from '../../schema';
@@ -30,8 +31,7 @@ export function resolveFlowTime(flow: Flow, birth: Input['birth']) {
     timestamp = time.utcTimestamp; flowYear = flow.year;
     note = flow.kind === 'month' ? '月度流曜取当地 15 日正午；不代表整月。' : clock ? '日度流曜取指定当地时刻；不代表整日。' : '日度流曜取当地正午；不代表整日。';
   }
-  const timezone = offsetAt(timestamp);
-  if (!Number.isInteger(timezone * 60)) throw new Error('流曜仅支持整分钟 UTC 偏移。');
+  const timezone = birthTimezoneMinutes(offsetAt(timestamp)) / 60;
   const local = getCivilDateTimeAtFixedOffset(new Date(timestamp), timezone);
   return { kind: flow.kind, flowYear, timestamp, utcDateTime: new Date(timestamp).toISOString(), localDateTime: formatCivilDateTime(local), timezone, note };
 }

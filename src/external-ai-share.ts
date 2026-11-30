@@ -377,19 +377,50 @@ export async function copyPromptText(text: string): Promise<boolean> {
   }
 }
 
+function navigateExternalAiWindow(popup: Window, url: string) {
+  const link = popup.document.createElement('a');
+  link.href = url;
+  link.referrerPolicy = 'no-referrer';
+  popup.document.body.append(link);
+  link.click();
+}
+
 export async function launchExternalAiClient(
   client: Pick<ExternalAiClientConfig, 'appUrl' | 'webUrl' | 'url'>,
   promptText: string,
-): Promise<{ copied: boolean; mode: 'app' | 'web' | 'none' }> {
-  const copied = await copyPromptText(promptText);
+): Promise<{ copied: boolean; mode: 'app' | 'web' | 'none'; webUrl?: string }> {
   const plan = resolveExternalAiLaunchPlan(client);
+  const webUrl = plan?.primaryKind === 'web' ? plan.primaryUrl : plan?.fallbackWebUrl;
+  // Reserve the tab while the click still carries user activation.
+  let popup: Window | null = null;
+  const closePopup = () => {
+    try { if (popup && !popup.closed) popup.close(); } catch {}
+  };
+  if (plan?.primaryKind === 'web' && typeof window !== 'undefined') {
+    try {
+      popup = window.open('', '_blank');
+      if (popup) popup.opener = null;
+    } catch {
+      closePopup();
+      popup = null;
+    }
+  }
+  const copied = await copyPromptText(promptText);
   if (!copied || typeof window === 'undefined' || !plan) {
-    return { copied, mode: plan ? plan.primaryKind : 'none' };
+    closePopup();
+    return { copied, mode: 'none', webUrl };
   }
 
   if (plan.primaryKind === 'web') {
-    window.open(plan.primaryUrl, '_blank', 'noopener,noreferrer');
-    return { copied, mode: 'web' };
+    try {
+      if (popup && !popup.closed) {
+        navigateExternalAiWindow(popup, plan.primaryUrl);
+        return { copied, mode: 'web', webUrl };
+      }
+    } catch {
+      closePopup();
+    }
+    return { copied, mode: 'none', webUrl };
   }
 
   if (plan.fallbackWebUrl && typeof document !== 'undefined') {
@@ -430,7 +461,7 @@ export async function launchExternalAiClient(
   }
 
   window.location.href = plan.primaryUrl;
-  return { copied, mode: 'app' };
+  return { copied, mode: 'app', webUrl };
 }
 
 export async function launchExternalAiApp(
@@ -449,7 +480,7 @@ export async function launchExternalAiApp(
   return { copied };
 }
 
-export async function sharePromptViaSystem(promptText: string): Promise<'shared' | 'copied' | 'failed'> {
+export async function sharePromptViaSystem(promptText: string): Promise<'shared' | 'cancelled' | 'copied' | 'failed'> {
   const clean = promptText.trim();
   if (!clean) return 'failed';
   if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
@@ -457,8 +488,8 @@ export async function sharePromptViaSystem(promptText: string): Promise<'shared'
       await navigator.share(buildExternalAiShareData(clean));
       return 'shared';
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') {
-        return 'shared';
+      if (error instanceof Error && error.name === 'AbortError') {
+        return 'cancelled';
       }
     }
   }

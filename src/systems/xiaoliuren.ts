@@ -33,7 +33,7 @@ type Data = {
   ziHourMode?: '00:00' | '23:00'; leapMonthMode?: 'same' | 'next' | 'split-15'; numbers?: [number, number, number];
   lunarMonth: number; lunarDay: number; isLeapMonth: boolean; hourIndex: number; hourLabel: string;
   ganzhi: { year: string; month: string; day: string; hour: string };
-  calculation: { lunarMonth: number; lunarDay: number; hourNumber: number; monthCount: number; dayCount: number; hourCount: number; monthPalaceIndex: number; dayPalaceIndex: number; hourPalaceIndex: number; dayBoundary: string; leapMonthRule: string };
+  calculation: { lunarMonth: number; lunarDay: number; hourNumber: number; monthCount: number | string; dayCount: number | string; hourCount: number | string; monthPalaceIndex: number; dayPalaceIndex: number; hourPalaceIndex: number; dayBoundary: string; leapMonthRule: string };
   sequence: { month: Palace; day: Palace; hour: Palace }; primary: Palace; palaceOrder: Palace[];
   timeContext?: {
     standard: 'true-solar';
@@ -44,7 +44,7 @@ type Data = {
     totalCorrectionMinutes: number;
   };
   evidenceAnalysis: {
-    source: string; steps: { stage: string; count: number; index: number; palace: string; role: string }[];
+    source: string; steps: { stage: string; count: number | string; index: number; palace: string; role: string }[];
     palaceDetails: {
       month: PalaceMetaEntry & { name: PalaceName };
       day: PalaceMetaEntry & { name: PalaceName };
@@ -273,9 +273,10 @@ function createData(instant: Date, rule: Rule, settings?: NonNullable<Input['xia
   const hourIndex = hour === 23 ? 12 : hour === 0 ? 0 : Math.floor((hour + 1) / 2);
   const hourNumber = (hourIndex % 12) + 1;
   const offset = rule === 'duoneng' ? 1 : 0;
-  const monthCount = numbers ? numbers[0] : effectiveMonth;
-  const dayCount = numbers ? numbers[0] + numbers[1] - 1 + offset : effectiveMonth + lunarDay - 1 + offset;
-  const hourCount = numbers ? numbers[0] + numbers[1] + numbers[2] - 2 + offset : effectiveMonth + lunarDay + hourNumber - 2 + offset;
+  const [monthSteps, daySteps, hourSteps] = (numbers ?? [effectiveMonth, lunarDay, hourNumber]).map(BigInt);
+  const monthCount = monthSteps;
+  const dayCount = monthSteps + daySteps - 1n + BigInt(offset);
+  const hourCount = monthSteps + daySteps + hourSteps - 2n + BigInt(offset);
   const dayBoundaryPrefix = correction ? `真太阳时（经度 ${correction.longitude.toFixed(2)}°）· ` : '';
   const dayBoundary = `${dayBoundaryPrefix}${ziHourMode === '23:00' ? '东八区晚子时（23:00）换日' : '东八区民用日零点换日'}`;
   const leapMonthRule = leapMonthMode === 'next'
@@ -283,11 +284,13 @@ function createData(instant: Date, rule: Rule, settings?: NonNullable<Input['xia
     : leapMonthMode === 'split-15'
       ? '闰月前十五日按本月、十五日后按下月'
       : '闰月沿用同名月序';
+  const exactCount = (count: bigint) => count <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(count) : count.toString();
   const calculation = {
-    lunarMonth, lunarDay, hourNumber, monthCount, dayCount, hourCount,
-    monthPalaceIndex: (monthCount - 1) % 6,
-    dayPalaceIndex: (dayCount - 1) % 6,
-    hourPalaceIndex: (hourCount - 1) % 6,
+    lunarMonth, lunarDay, hourNumber,
+    monthCount: exactCount(monthCount), dayCount: exactCount(dayCount), hourCount: exactCount(hourCount),
+    monthPalaceIndex: Number((monthCount - 1n) % 6n),
+    dayPalaceIndex: Number((dayCount - 1n) % 6n),
+    hourPalaceIndex: Number((hourCount - 1n) % 6n),
     dayBoundary, leapMonthRule,
   };
   return {
@@ -337,9 +340,9 @@ function createData(instant: Date, rule: Rule, settings?: NonNullable<Input['xia
             ? '隔宫起日算法口径（duoneng；古籍卷目正文未经核实，不作原典归属）'
             : '通行掌诀口径（起法参维基文库转录本《玉匣记·杂占篇·李淳风六壬时课》）',
         steps: [
-          { stage: '月宫', count: monthCount, index: calculation.monthPalaceIndex, palace: mName, role: '日数起点' },
-          { stage: '日宫', count: dayCount, index: calculation.dayPalaceIndex, palace: dName, role: '时辰起点' },
-          { stage: '时宫', count: hourCount, index: calculation.hourPalaceIndex, palace: hName, role: '本次占得宫' },
+          { stage: '月宫', count: calculation.monthCount, index: calculation.monthPalaceIndex, palace: mName, role: '日数起点' },
+          { stage: '日宫', count: calculation.dayCount, index: calculation.dayPalaceIndex, palace: dName, role: '时辰起点' },
+          { stage: '时宫', count: calculation.hourCount, index: calculation.hourPalaceIndex, palace: hName, role: '本次占得宫' },
         ],
         palaceDetails: {
           month: { name: mName, ...mMeta },
@@ -450,7 +453,7 @@ function buildPrompt(data: Data, question: string, options: Input['prompt'], now
     `【传统依据】\n小六壬属传统简易占法文化参考，按${rulePromptBasis}的月、日、时逐宫顺数；时宫是本次主占得宫，兼看月日时三宫（起因→过程→落点）生克与时支体用关系。`,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     `【时间】\n起课：${new Date(data.timestamp).toISOString()}；提示词时间：${now}；${data.timeContext ? `真太阳时（经度 ${data.timeContext.longitude}°，修正 ${data.timeContext.totalCorrectionMinutes.toFixed(1)} 分钟）` : '历法时区 UTC+08:00'}。`,
-    `【占卜资料】\n${methodNote}农历${data.isLeapMonth ? '闰' : ''}${data.lunarMonth}月${data.lunarDay}日，${data.hourLabel}；干支：${Object.values(data.ganzhi).join(' ')}。\n月宫（初/起因）：${data.sequence.month.name}（${data.evidenceAnalysis.palaceDetails.month.deity}、${data.evidenceAnalysis.palaceDetails.month.element}）；日宫（中/过程）：${data.sequence.day.name}（${data.evidenceAnalysis.palaceDetails.day.deity}、${data.evidenceAnalysis.palaceDetails.day.element}）；时宫（末/主占）：${data.primary.name}（${hDetail.deity}、${hDetail.direction}、${hDetail.yinYang}${hDetail.element}、成数 ${hDetail.numbers.join('/')}）。\n占得宫通俗掌诀参考（未校刻本，非原典直引）：${data.primary.verse}\n历法口径：${data.calculation.dayBoundary}；${data.calculation.leapMonthRule}。`,
+    `【占卜资料】\n${methodNote}农历${data.isLeapMonth ? '闰' : ''}${data.lunarMonth}月${data.lunarDay}日，${data.hourLabel}；干支：${Object.values(data.ganzhi).join(' ')}。\n月宫（初/起因）：${data.sequence.month.name}（${data.evidenceAnalysis.palaceDetails.month.deity}、${data.evidenceAnalysis.palaceDetails.month.element}）；日宫（中/过程）：${data.sequence.day.name}（${data.evidenceAnalysis.palaceDetails.day.deity}、${data.evidenceAnalysis.palaceDetails.day.element}）；时宫（末/主占）：${data.primary.name}（${hDetail.deity}、${hDetail.direction}、${hDetail.yinYang}${hDetail.element}、成数 ${hDetail.numbers.join('/')}）。\n累积顺数：${data.evidenceAnalysis.steps.map(({ stage, count }) => `${stage}${count}步`).join('、')}。\n占得宫通俗掌诀参考（未校刻本，非原典直引）：${data.primary.verse}\n历法口径：${data.calculation.dayBoundary}；${data.calculation.leapMonthRule}。`,
     `【三宫与体用生克】\n${sanGong.combinationSummary}\n体用关系：${sanGong.tiYongRelation}。`,
     `【三宫递进与体用制衡关系】\n${relations.text}`,
     beijingLunarDateDiscrepancy(data.timestamp) ? `【历法差异】\n${beijingLunarDateDiscrepancy(data.timestamp)}` : '',

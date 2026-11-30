@@ -51,13 +51,19 @@ export interface BuildZiweiAstrolabeInput {
   rules?: Partial<ZiweiEngineRules>;
   /** 可选精确时刻（用于 yearDivide / horoscopeDivide 为 exact 时按真实交节瞬时判定）。 */
   solarTermMoment?: SimpleSolarDate & SimpleClockTime;
+  /** UTC 毫秒，交节按该瞬时的固定东八区钟表判定。 */
+  solarTermTimestamp?: number;
 }
 
 export interface BuildZiweiHoroscopeOptions {
   /** 可选精确参考时刻（用于 horoscopeDivide 为 exact 时按真实交节瞬时判定）。 */
   solarTermMoment?: SimpleSolarDate & SimpleClockTime;
+  /** UTC 毫秒，交节按该瞬时的固定东八区钟表判定。 */
+  solarTermTimestamp?: number;
   /** 公历出生月日（用于 ageDivide === 'birthday' 按公历出生日换岁）。 */
   birthBirthdayMonthDay?: { month: number; day: number };
+  birthCivilDate?: SimpleSolarDate;
+  referenceCivilDate?: SimpleSolarDate;
 }
 
 export function normalizeZiweiRules(rules?: Partial<ZiweiEngineRules>): ZiweiEngineRules {
@@ -107,6 +113,7 @@ export function buildZiweiAstrolabe(input: BuildZiweiAstrolabeInput): ZiweiAstro
     monthDivide: rules.horoscopeDivide,
     leapMonthMode: rules.leapMonthMode,
     solarTermMoment: input.solarTermMoment,
+    solarTermTimestamp: input.solarTermTimestamp,
   });
 
   const lunarDateParts = solarToLunarInfo(effectiveDate);
@@ -247,6 +254,7 @@ export function buildZiweiAstrolabe(input: BuildZiweiAstrolabeInput): ZiweiAstro
     lunarDate: lunarDateParts.toString(true),
     chineseDate: `${natalPillars.yearly.join('')} ${natalPillars.monthly.join('')} ${natalPillars.daily.join('')} ${natalPillars.hourly.join('')}`,
     rawDates: {
+      ...(rules.ageDivide === 'birthday' ? { birthSolarDate: { ...date } } : {}),
       lunarDate: lunarDateParts,
       chineseDate: natalPillars,
     },
@@ -289,14 +297,17 @@ export function buildZiweiHoroscope(
     monthDivide: astrolabe.rules.horoscopeDivide,
     leapMonthMode: astrolabe.rules.leapMonthMode,
     solarTermMoment: options?.solarTermMoment,
+    solarTermTimestamp: options?.solarTermTimestamp,
   });
 
   let nominalAge = targetLunar.lunarYear - birthLunar.lunarYear + 1;
   if (astrolabe.rules.ageDivide === 'birthday') {
-    const birthday = options?.birthBirthdayMonthDay ?? parseSolarDate(astrolabe.solarDate);
-    if (effectiveDate.month < birthday.month || (effectiveDate.month === birthday.month && effectiveDate.day < birthday.day)) {
-      nominalAge -= 1;
-    }
+    const birthDate = options?.birthCivilDate ?? astrolabe.rawDates.birthSolarDate ?? parseSolarDate(astrolabe.solarDate);
+    const birthday = options?.birthBirthdayMonthDay ?? birthDate;
+    const referenceDate = options?.referenceCivilDate ?? date;
+    const beforeBirthday = referenceDate.month < birthday.month
+      || (referenceDate.month === birthday.month && referenceDate.day < birthday.day);
+    nominalAge = referenceDate.year - birthDate.year + 1 - Number(beforeBirthday);
   }
   if (nominalAge < 1) {
     throw new Error('独立紫微预览仅支持 1 岁及以上的有效运限。');

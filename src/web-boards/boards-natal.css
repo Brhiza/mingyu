@@ -198,6 +198,12 @@
     padding: 2px 8px;
   }
 
+  .bazi-pillar-value.is-unknown .bazi-ganzhi-symbol,
+  .bazi-pillar-value.is-unknown .bazi-pillar-tengod {
+    color: var(--text-muted);
+    opacity: 0.72;
+  }
+
   .bazi-pillars-cell.is-hidden-stems {
     min-height: 62px;
     align-items: flex-start;

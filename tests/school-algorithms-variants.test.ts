@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { bundleLicenseEntries } from '../scripts/bundle-licenses.mjs';
+import { methodExamples } from '../scripts/method-examples.mjs';
 import { calculate } from '../src/core';
 import { promptFormSchema } from '../src/web-prompt-schema';
 import { formatCaseLifeEventsForPrompt, normalizeCaseLifeEvents } from '../src/v2-ui/cases-store';
@@ -69,24 +73,47 @@ test('八宅、玄空飞星与西洋星盘（含希腊古典）输出流派算�
   assert.match(astroRes.prompt.text, /希腊古典占星口径.*昼夜阵营/);
 });
 
-test('单科精简包 mingyu-bazi.mjs 仅暴露八字相关方法并拒绝未包含的术数', () => {
-  const bundlePath = join(process.cwd(), 'dist-cli', 'mingyu-bazi.mjs');
-  if (!existsSync(bundlePath)) return;
-  const methodsOut = execFileSync(process.execPath, [bundlePath, 'methods'], { encoding: 'utf8' });
-  const parsed = JSON.parse(methodsOut) as { methods: Array<{ id: string }> };
-  assert.deepEqual(
-    parsed.methods.map((m) => m.id).sort(),
-    ['bazi', 'bazi-reverse', 'bazi-synastry'],
-  );
+test('单科精简包可独立构建并运行八字相关方法，且拒绝未包含的术数', () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'mingyu-cli-variant-'));
+  const buildScript = fileURLToPath(new URL('../scripts/build-cli-variant.mjs', import.meta.url));
+  const bundlePath = join(scratch, 'mingyu-bazi.mjs');
+  const resultPath = join(scratch, 'result.json');
+  const options = { cwd: scratch, encoding: 'utf8' as const };
+  try {
+    execFileSync(process.execPath, [buildScript, '--preset=bazi', '--out-dir', scratch], options);
+    const banner = readFileSync(bundlePath, 'utf8').split('*/', 1)[0];
+    for (const { name, data } of bundleLicenseEntries(fileURLToPath(new URL('..', import.meta.url)))) {
+      assert.ok(banner.includes(`${name}\n\n${data.toString('utf8').trimEnd()}`), `精简 CLI 顶部应包含 ${name}`);
+    }
+    const methodsOut = execFileSync(process.execPath, [bundlePath, 'methods'], options);
+    const { methods } = JSON.parse(methodsOut) as { methods: string[] };
+    assert.deepEqual(methods, ['bazi', 'bazi-synastry', 'bazi-reverse']);
 
-  assert.throws(
-    () =>
-      execFileSync(
-        process.execPath,
-        [bundlePath, 'calculate', 'ziwei', '--input', '{"question":"test","birth":{"year":1990,"month":5,"day":15,"clock":{"kind":"exact","hour":12,"minute":0,"second":0},"timezone":8},"gender":"male"}'],
-        { encoding: 'utf8', stdio: 'pipe' },
-      ),
-  );
+    for (const method of ['bazi', 'bazi-synastry', 'bazi-reverse'] as const) {
+      const output = execFileSync(process.execPath, [
+        bundlePath, 'calculate', method, '--input', JSON.stringify(methodExamples[method]),
+        '--output', resultPath,
+      ], options);
+      const result = JSON.parse(output);
+      assert.equal(result.method, method);
+      assert.ok(result.data);
+      assert.ok(result.prompt.text);
+
+      const followUp = JSON.parse(execFileSync(process.execPath, [
+        bundlePath, 'reprompt', '--result-file', resultPath, '--question', '继续分析',
+      ], options));
+      assert.equal(followUp.method, method);
+      assert.match(followUp.prompt.text, /继续分析/);
+    }
+
+    const rejected = spawnSync(process.execPath, [
+      bundlePath, 'calculate', 'ziwei', '--input', JSON.stringify(methodExamples.ziwei),
+    ], options);
+    assert.equal(rejected.status, 1);
+    assert.match(rejected.stderr, /术数不存在或未启用：ziwei/);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 });
 
 test('占卜、择日、七政与五运六气多流派（含新增流派）输出流派算法口径核验', async () => {

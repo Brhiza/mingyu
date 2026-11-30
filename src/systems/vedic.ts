@@ -1,21 +1,21 @@
 import {
-  Engine,
+  type Engine,
   ashtottariAt,
-  dhanaYogasAt,
-  kemadrumaAt,
+  dhanaYogas,
+  kemadruma,
   nakshatra,
-  nakshatraAt,
-  rajaYogasAt,
+  rajaYogas,
+  yogakarakas,
   varga,
-  vargaChart,
   vimshottariActive,
   vimshottariAt,
   vimshottariDashas,
-  yogasAt,
+  detectYogas,
+  YOGA_PLANETS,
   yoginiAt,
   type Zodiac,
 } from 'caelus';
-import { embeddedData } from 'caelus/data-embedded';
+import { embeddedEphemeris } from './astrology/ephemeris';
 import type { z } from 'zod';
 import { sameJsonValue } from '../json-value';
 import { formatSchoolGuidance } from '../prompt-selection';
@@ -76,14 +76,6 @@ type Source = Pick<Input, 'birth' | 'referenceTime' | 'options' | 'prompt'>;
 const UNIX_EPOCH_JD = 2_440_587.5;
 const MS_PER_DAY = 86_400_000;
 const DAY_PER_DASHA_YEAR = 365.25;
-
-let sharedEngine: Engine | null = null;
-function getEngine(): Engine {
-  if (!sharedEngine) {
-    sharedEngine = new Engine(embeddedData);
-  }
-  return sharedEngine;
-}
 
 function normalizeDeg(deg: number): number {
   return ((deg % 360) + 360) % 360;
@@ -473,11 +465,10 @@ function computeActiveDashas(
   const targetMs = Date.parse(targetIso);
   const targetJdUt = targetMs / MS_PER_DAY + UNIX_EPOCH_JD;
   const activeDirect = vimshottariActive(moonLon, natalJdUt, targetJdUt, DAY_PER_DASHA_YEAR);
-  const vimAt = vimshottariAt(engine, natalJdUt, targetJdUt, zodiacId, DAY_PER_DASHA_YEAR);
   const yoginiRaw = yoginiAt(engine, natalJdUt, targetJdUt, zodiacId);
   const ashtottariRaw = ashtottariAt(engine, natalJdUt, targetJdUt, zodiacId);
 
-  const mahaKey = normalizeGrahaName(activeDirect?.maha ?? vimAt.maha);
+  const mahaKey = normalizeGrahaName(activeDirect?.maha ?? vimshottariAt(engine, natalJdUt, targetJdUt, zodiacId, DAY_PER_DASHA_YEAR).maha);
   const antarKey = activeDirect?.antar ? normalizeGrahaName(activeDirect.antar) : null;
   const pratyantarKey = activeDirect?.pratyantar ? normalizeGrahaName(activeDirect.pratyantar) : null;
 
@@ -535,7 +526,7 @@ export async function calculateVedicData(source: Source) {
   const corrected = await correctBirthClock(clock, resolved);
   const natalJdUt = resolved.utcTimestamp / MS_PER_DAY + UNIX_EPOCH_JD;
 
-  const engine = getEngine();
+  const engine = embeddedEphemeris;
   const d1Chart = engine.chartAt(natalJdUt, birth.latitude, birth.longitude, {
     houseSystem: 'whole_sign',
     zodiac: zodiacId,
@@ -544,15 +535,11 @@ export async function calculateVedicData(source: Source) {
   const lagnaLon = normalizeDeg(d1Chart.angles.asc);
   const lagnaSignIndex = getSignIndex(lagnaLon);
 
-  const classicalBodies = ['sun', 'moon', 'mars', 'mercury', 'jupiter', 'venus', 'saturn', nodeBodyKey];
-  const d9ChartRaw = vargaChart(engine, natalJdUt, 9, classicalBodies, zodiacId);
-  const d10ChartRaw = vargaChart(engine, natalJdUt, 10, classicalBodies, zodiacId);
-
   const lagnaD9SignIndex = ((varga(lagnaLon, 9).sign_index % 12) + 12) % 12;
   const lagnaD10SignIndex = ((varga(lagnaLon, 10).sign_index % 12) + 12) % 12;
 
-  const buildNakInfo = (lon: number, bodyName?: string) => {
-    const raw = bodyName ? nakshatraAt(engine, natalJdUt, bodyName, zodiacId) : nakshatra(lon);
+  const buildNakInfo = (lon: number) => {
+    const raw = nakshatra(lon);
     const idx = ((raw.index % 27) + 27) % 27;
     const meta = NAKSHATRAS_27[idx];
     return {
@@ -599,15 +586,13 @@ export async function calculateVedicData(source: Source) {
     let lon: number;
     let speed: number;
     let retrograde: boolean;
-    let caelusKey: string | undefined;
 
     if (key === 'rahu') {
       const nodeBody = d1Chart.bodies[nodeBodyKey];
       if (!nodeBody) throw new Error(`印占盘面缺少交点：${nodeBodyKey}`);
-      lon = normalizeDeg(nodeBody.lon);
+      lon = nodeBody.lon;
       speed = nodeBody.speed;
       retrograde = nodeBody.retrograde;
-      caelusKey = nodeBodyKey;
     } else if (key === 'ketu') {
       const nodeBody = d1Chart.bodies[nodeBodyKey];
       if (!nodeBody) throw new Error(`印占盘面缺少交点：${nodeBodyKey}`);
@@ -616,25 +601,17 @@ export async function calculateVedicData(source: Source) {
       retrograde = nodeBody.retrograde;
     } else {
       const body = d1Chart.bodies[key];
-      lon = normalizeDeg(body.lon);
+      lon = body.lon;
       speed = body.speed;
       retrograde = body.retrograde;
-      caelusKey = key;
     }
 
     const signIndex = getSignIndex(lon);
     const signDeg = Number((lon % 30).toFixed(4));
     const houseD1 = wholeSignHouse(signIndex, lagnaSignIndex);
-    const lookupKey = key === 'rahu' ? nodeBodyKey : key;
-    const d9SignIndex =
-      key === 'ketu'
-        ? ((varga(lon, 9).sign_index % 12) + 12) % 12
-        : ((d9ChartRaw[lookupKey]?.sign_index ?? varga(lon, 9).sign_index) % 12 + 12) % 12;
-    const d10SignIndex =
-      key === 'ketu'
-        ? ((varga(lon, 10).sign_index % 12) + 12) % 12
-        : ((d10ChartRaw[lookupKey]?.sign_index ?? varga(lon, 10).sign_index) % 12 + 12) % 12;
-    const dignity = evaluateDignity(key, signIndex, signDeg);
+    const d9SignIndex = ((varga(lon, 9).sign_index % 12) + 12) % 12;
+    const d10SignIndex = ((varga(lon, 10).sign_index % 12) + 12) % 12;
+    const dignity = evaluateDignity(key, signIndex, lon % 30);
 
     grahas[key] = {
       key,
@@ -648,7 +625,7 @@ export async function calculateVedicData(source: Source) {
       houseD1,
       retrograde,
       speed: Number(speed.toFixed(4)),
-      nakshatra: buildNakInfo(lon, caelusKey),
+      nakshatra: buildNakInfo(lon),
       dignityState: dignity.state,
       dignityZh: dignity.zh,
       isCombust: isCombustToSun(key, lon, sunLon, retrograde),
@@ -663,7 +640,7 @@ export async function calculateVedicData(source: Source) {
   }
 
   // 120 年 Vimshottari 大运时间线（严格从出生时刻确定性生成）
-  const moonLon = grahas.moon.lon;
+  const moonLon = d1Chart.bodies.moon.lon;
   const vimTimelineRaw = vimshottariDashas(moonLon, natalJdUt, 1, DAY_PER_DASHA_YEAR, 9);
   const activeSnapshot = source.referenceTime
     ? computeActiveDashas(engine, natalJdUt, moonLon, source.referenceTime, zodiacId)
@@ -692,10 +669,12 @@ export async function calculateVedicData(source: Source) {
   });
 
   const drishtiNetwork = buildGrahaDrishtiNetwork(grahas);
-  const engineYogasRaw = yogasAt(engine, natalJdUt, birth.latitude, birth.longitude, zodiacId);
-  const engineKemadrumaRaw = kemadrumaAt(engine, natalJdUt, birth.latitude, birth.longitude, false, false, zodiacId);
-  const engineRajaYogasRaw = rajaYogasAt(engine, natalJdUt, birth.latitude, birth.longitude, zodiacId);
-  const engineDhanaYogasRaw = dhanaYogasAt(engine, natalJdUt, birth.latitude, birth.longitude, zodiacId);
+  const ascSign = Math.floor(d1Chart.angles.asc / 30) % 12;
+  const yogaSigns = Object.fromEntries(YOGA_PLANETS.map((body) => [body, Math.floor(d1Chart.bodies[body].lon / 30) % 12])) as Parameters<typeof detectYogas>[0];
+  const engineYogasRaw = detectYogas(yogaSigns, ascSign);
+  const engineKemadrumaRaw = kemadruma(yogaSigns);
+  const engineRajaYogasRaw = { raja: rajaYogas(yogaSigns, ascSign), yogakarakas: yogakarakas(ascSign) };
+  const engineDhanaYogasRaw = dhanaYogas(yogaSigns, ascSign);
 
   const yogakarakaPlanets = YOGAKARAKA_BY_LAGNA[lagnaSignIndex] ?? [];
   const verifiedYogas = evaluateClassicalYogas(lagna, grahas, yogakarakaPlanets);
@@ -830,7 +809,7 @@ function renderVedicData(data: Data, question: string, options?: Input['prompt']
   const active =
     data.dashas.active ??
     (fallbackTargetIso
-      ? computeActiveDashas(getEngine(), data.basis.julianDay, data.grahas.moon.lon, fallbackTargetIso, data.basis.zodiacId as Zodiac)
+      ? computeActiveDashas(embeddedEphemeris, data.basis.julianDay, data.grahas.moon.lon, fallbackTargetIso, data.basis.zodiacId as Zodiac)
       : null);
 
   const activeJd = active?.targetJdUt;

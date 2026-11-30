@@ -160,27 +160,38 @@ function getSolarDayNineStarAnchors(solarDay: SolarDay) {
     const termDay = SolarTerm.fromIndex(termYear, index).getSolarDay();
     return termDay.next(stepsCloseToJiazi(termDay.getLunarDay().getSixtyCycle().getIndex()));
   };
-  return {
-    winter: anchorFor(year, 0),
-    summer: anchorFor(year, 12),
-    nextWinter: anchorFor(year + 1, 0),
-  };
+  return [
+    { day: anchorFor(year + 1, 0), yang: true },
+    { day: anchorFor(year, 12), yang: false },
+    { day: anchorFor(year, 0), yang: true },
+    { day: anchorFor(year - 1, 12), yang: false },
+  ];
 }
 
-/** 值日九星是否处于阳遁顺行期（冬至前后最近甲子日起顺行，夏至前后最近甲子日起逆行）。 */
+function activeNineStarAnchor(solarDay: SolarDay, anchors: ReturnType<typeof getSolarDayNineStarAnchors>) {
+  return anchors.find(({ day }) => !solarDay.isBefore(day))!;
+}
+
+/** 值日九星是否处于阳遁顺行期。 */
 export function isSolarDayNineStarYangDun(solarDay: SolarDay): boolean {
-  const { winter, summer, nextWinter } = getSolarDayNineStarAnchors(solarDay);
-  if (solarDay.isBefore(winter)) return false;
-  if (solarDay.isBefore(summer)) return true;
-  return !solarDay.isBefore(nextWinter);
+  return activeNineStarAnchor(solarDay, getSolarDayNineStarAnchors(solarDay)).yang;
 }
 
-/** 值日九星（冬至后顺行、夏至后逆行）。 */
-export function getSolarDayNineStar(solarDay: SolarDay) {
-  const { winter, summer, nextWinter } = getSolarDayNineStarAnchors(solarDay);
-  if (solarDay.isBefore(winter)) return getNineStarByIndex(winter.subtract(solarDay) - 1);
-  if (solarDay.isBefore(summer)) return getNineStarByIndex(solarDay.subtract(winter));
-  return getNineStarByIndex(solarDay.isBefore(nextWinter) ? nextWinter.subtract(solarDay) - 1 : solarDay.subtract(nextWinter));
+/** 冬至最近甲子起一白顺数，夏至最近甲子起九紫逆数。 */
+export function getSolarDayNineStar(solarDay: SolarDay, anchors = getSolarDayNineStarAnchors(solarDay)) {
+  const { day, yang } = activeNineStarAnchor(solarDay, anchors);
+  const elapsed = solarDay.subtract(day);
+  return getNineStarByIndex(yang ? elapsed : 8 - elapsed);
+}
+
+export function createSolarDayNineStarReader() {
+  const anchors = new Map<number, ReturnType<typeof getSolarDayNineStarAnchors>>();
+  return (solarDay: SolarDay) => {
+    const year = solarDay.getYear();
+    let value = anchors.get(year);
+    if (!value) { value = getSolarDayNineStarAnchors(solarDay); anchors.set(year, value); }
+    return getSolarDayNineStar(solarDay, value);
+  };
 }
 
 /** 每日胎神占方。 */

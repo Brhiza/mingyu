@@ -6,12 +6,13 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { generateApiDocsHtml, generateApiDocsMarkdown } from '../scripts/generate-api-docs';
-import { buildSkillZipBuffer } from '../scripts/build-skill-package.mjs';
+import { buildSkillZipBuffer, buildStandaloneCli } from '../scripts/build-skill-package.mjs';
+import { bundleLicenseEntries } from '../scripts/bundle-licenses.mjs';
 import { methodIds } from '../src/schema';
 
 const rootDir = fileURLToPath(new URL('..', import.meta.url));
 
-test('API 文档生成器覆盖全部 39 种术数与核心端点', () => {
+test('API 文档生成器覆盖全部已注册术数与核心端点', () => {
   const md = generateApiDocsMarkdown('https://mingyu.example');
   const html = generateApiDocsHtml();
 
@@ -27,7 +28,8 @@ test('API 文档生成器覆盖全部 39 种术数与核心端点', () => {
 });
 
 test('本地 CLI 与 Skill 压缩包可独立运行并完成排盘与追问', () => {
-  const zip = buildSkillZipBuffer(rootDir, { rebuildCli: true });
+  const cliBytes = buildStandaloneCli(rootDir);
+  const zip = buildSkillZipBuffer(rootDir, cliBytes);
   assert.ok(zip.length > 1024 * 1024, 'Skill 压缩包应包含完整打包后的单文件 JS');
   assert.equal(zip.readUInt32LE(0), 0x04034b50, '应输出标准 ZIP 文件头');
 
@@ -36,10 +38,11 @@ test('本地 CLI 与 Skill 压缩包可独立运行并完成排盘与追问', ()
   const mcpConfig = JSON.parse(readFileSync(mcpJsonPath, 'utf8')) as {
     mcpServers?: { mingyu?: { type?: string; url?: string } };
   };
-  assert.equal(mcpConfig.mcpServers?.mingyu?.type, 'streamableHttp');
+  assert.equal(mcpConfig.mcpServers?.mingyu?.type, 'http');
   assert.equal(mcpConfig.mcpServers?.mingyu?.url, 'https://sydf.cc/mcp?mode=router');
 
   const zipBinaryText = zip.toString('latin1');
+  const licenses = bundleLicenseEntries(rootDir);
   for (const expectedEntry of [
     'mingyu/SKILL.md',
     'mingyu/.mcp.json',
@@ -49,17 +52,20 @@ test('本地 CLI 与 Skill 压缩包可独立运行并完成排盘与追问', ()
     'mingyu/references/scenario-divination.md',
     'mingyu/references/scenario-naming.md',
     'mingyu/scripts/mingyu.mjs',
+    ...licenses.map(({ name }) => `mingyu/${name}`),
   ]) {
     assert.ok(zipBinaryText.includes(expectedEntry), `Skill 压缩包应包含 ${expectedEntry}`);
   }
 
-  const cliEntry = join(rootDir, 'dist-cli', 'mingyu.mjs');
-  assert.equal(existsSync(cliEntry), true);
+  const banner = cliBytes.toString('utf8').split('*/', 1)[0];
+  for (const { name, data } of licenses) {
+    assert.ok(banner.includes(`${name}\n\n${data.toString('utf8').trimEnd()}`), `CLI 顶部应包含 ${name}`);
+  }
 
   const scratch = mkdtempSync(join(tmpdir(), 'mingyu-cli-test-'));
   try {
     const standalone = join(scratch, 'mingyu.mjs');
-    writeFileSync(standalone, readFileSync(cliEntry));
+    writeFileSync(standalone, cliBytes);
 
     const methodsOut = JSON.parse(execFileSync(process.execPath, [standalone, 'methods'], { cwd: scratch, encoding: 'utf8' }));
     assert.deepEqual(methodsOut.methods, methodIds);

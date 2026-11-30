@@ -1,15 +1,17 @@
 import { z } from 'zod';
+import { parseWholeSecondIso } from '../whole-second-iso';
+import { isBaziBirthRangeDuration } from '../systems/birth-time';
 
 export const isoTime = z.iso.datetime({ offset: true });
 export const wholeSecondIso = (message: string) =>
-  isoTime.refine((value) => Date.parse(value) % 1000 === 0, message);
+  isoTime.refine((value) => Number.isFinite(parseWholeSecondIso(value)), message);
 
 export function uniqueArray<T extends z.ZodTypeAny>(schema: z.ZodArray<T>, message: string) {
   return schema.refine((items) => new Set(items).size === items.length, message);
 }
 
 export const question = z.string().max(2000).optional();
-export const requiredQuestion = z.string().trim().min(1).max(2000);
+export const requiredQuestion = z.string().min(1).max(2000).regex(/\S/, '问题不能为空。');
 export const outputLanguage = z
   .string()
   .trim()
@@ -38,8 +40,8 @@ export const divinationRange = z.object({
   end: isoTime.describe('不含终点，必须携带 UTC 偏移，区间最长两小时。'),
   pillars: z.object({ year: z.string().length(2), month: z.string().length(2), day: z.string().length(2), hour: z.string().length(2) }).strict().optional().describe('可选的四柱来源；区间内所有盘面必须一致。'),
 }).strict().refine(({ start, end }) => {
-  const a = Date.parse(start), b = Date.parse(end);
-  return Number.isSafeInteger(a) && Number.isSafeInteger(b) && a % 1000 === 0 && b % 1000 === 0 && b > a && b - a <= 7200_000;
+  const a = parseWholeSecondIso(start), b = parseWholeSecondIso(end);
+  return Number.isSafeInteger(a) && Number.isSafeInteger(b) && b > a && b - a <= 7200_000;
 }, '范围须为整秒、起点在前且不超过两小时的半开区间');
 
 export const baziBirth = z.object({
@@ -60,9 +62,9 @@ export const baziBirthRange = z.object({
   timezone: z.number().min(-12).max(14).optional(), timeZoneId: z.string().trim().min(1).max(100).optional(),
   timeStandard: z.enum(['civil', 'true-solar']).optional(), longitude: z.number().min(-180).max(180).optional(),
   pillars: z.object({ year: z.string().length(2), month: z.string().length(2), day: z.string().length(2), hour: z.string().length(2) }).strict().optional().describe('可选四柱反推来源，仅用于标准北京时间；整个范围须与来源一致。'),
-}).strict().refine(({ start, end }) => {
-  const a = Date.parse(start), b = Date.parse(end);
-  return Number.isSafeInteger(a) && Number.isSafeInteger(b) && a % 1000 === 0 && b % 1000 === 0 && b > a && b - a <= 7_200_000;
+}).strict().refine(({ start, end, timeStandard }) => {
+  const a = parseWholeSecondIso(start), b = parseWholeSecondIso(end);
+  return Number.isSafeInteger(a) && Number.isSafeInteger(b) && isBaziBirthRangeDuration(b - a, timeStandard);
 }, '出生范围须为整秒、起点在前且不超过两小时的半开区间')
   .refine((value) => value.timeZoneId === undefined || value.timezone === undefined, '出生范围只能选择固定偏移或 IANA 时区')
   .refine((value) => value.timeStandard === 'true-solar' ? value.longitude !== undefined : value.longitude === undefined, '真太阳时须提供经度；民用时间不接受经度')

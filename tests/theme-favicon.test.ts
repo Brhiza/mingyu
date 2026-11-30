@@ -9,7 +9,7 @@ import {
   resolveThemeFaviconColors,
   syncDocumentFavicon,
 } from '../src/app/theme-favicon';
-import { setCustomAssetOriginOverride } from '../src/remote-assets';
+import { loadAssetManifest, setCustomAssetOriginOverride } from '../src/remote-assets';
 
 interface MockLinkNode {
   tagName: string;
@@ -104,6 +104,23 @@ afterEach(() => {
   resetFaviconSyncStateForTests();
 });
 
+async function enableSkinArtwork(t: import('node:test').TestContext, ...ids: string[]) {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { serviceWorker: { controller: {} } } });
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, 'navigator', descriptor);
+    else Reflect.deleteProperty(globalThis, 'navigator');
+  });
+  const hash = 'a'.repeat(20);
+  setCustomAssetOriginOverride('https://assets.example.com');
+  await loadAssetManifest({ forceRefresh: true, fetcher: async () => Response.json({
+    version: 1,
+    packages: Object.fromEntries(ids.map((id) => [`theme:${id}`, {
+      fingerprint: hash, files: [{ path: `/divination-themes/${id}/logo.webp`, hash, bytes: 1 }],
+    }])),
+  }) });
+}
+  
 describe('theme-favicon', () => {
   it('生成带渐变色和 XML 转义的印章 SVG Data URL', () => {
     const url = buildSealFaviconDataUrl({
@@ -186,8 +203,8 @@ describe('theme-favicon', () => {
     assert.ok(decodeURIComponent(href).includes('#2b5b84'));
   });
 
-  it('远程皮肤先印章兜底、加载成功后切到 logo.webp 且再次切回命中缓存', async () => {
-    setCustomAssetOriginOverride('https://assets.example.com');
+  it('远程皮肤先印章兜底、加载成功后切到 logo.webp 且再次切回命中缓存', async (t) => {
+    await enableSkinArtwork(t, 'leopard');
     const iconLink = createMockLink('icon', '/favicon.png', 'image/png');
     const { doc, head } = createMockDocument([iconLink]);
 
@@ -214,7 +231,7 @@ describe('theme-favicon', () => {
     assert.equal(head.children[0].getAttribute('type'), 'image/webp');
     assert.equal(
       head.children[0].getAttribute('href'),
-      'https://assets.example.com/divination-themes/leopard/logo.webp',
+      `/_mingyu/remote-image?src=${encodeURIComponent('https://assets.example.com/divination-themes/leopard/logo.webp?asset=' + 'a'.repeat(20))}`,
     );
 
     syncDocumentFavicon('jade', { doc, sealChar: '时' });
@@ -232,8 +249,8 @@ describe('theme-favicon', () => {
     assert.equal(head.children[0].getAttribute('type'), 'image/webp');
   });
 
-  it('远程皮肤预加载失败保留印章，且快速切走时旧异步结果不会覆盖新主题', async () => {
-    setCustomAssetOriginOverride('https://assets.example.com');
+  it('远程皮肤预加载失败保留印章，且快速切走时旧异步结果不会覆盖新主题', async (t) => {
+    await enableSkinArtwork(t, 'broken-skin', 'slow-skin');
     const { doc, head } = createMockDocument([createMockLink('icon', '/favicon.png', 'image/png')]);
 
     syncDocumentFavicon('broken-skin', {

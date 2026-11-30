@@ -13,11 +13,9 @@ export function AgentMarkdown({ content, className }: AgentMarkdownProps) {
   React.useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    if (!content) {
-      el.replaceChildren();
-      return;
-    }
-    renderMarkdownContent(el, content);
+    const draft = el.ownerDocument.createDocumentFragment();
+    if (content) renderMarkdownContent(draft, content);
+    el.replaceChildren(draft);
   }, [content]);
 
   return (

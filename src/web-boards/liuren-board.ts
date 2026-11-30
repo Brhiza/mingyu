@@ -410,7 +410,10 @@ function renderJinkoujue(container: HTMLElement, data: UnknownRecord): boolean {
     ['地分', asString(data.diFenBranch)],
     ['旬空', xunKong.length > 0 ? xunKong.join('、') : '无'],
   ]);
-  if (meta) container.append(meta);
+  if (meta) {
+    meta.classList.add('jk-meta-grid');
+    container.append(meta);
+  }
 
   // V1 经典四位竖排矩阵（人元 / 贵神 / 将神 / 地分）
   const table = el('div', 'jk-matrix');
@@ -496,7 +499,10 @@ function renderJinkoujue(container: HTMLElement, data: UnknownRecord): boolean {
       ['贵→地', asString(relations.guiToDi)],
     ];
     const relGrid = createMetaGrid(relItems);
-    if (relGrid) container.append(relGrid);
+    if (relGrid) {
+      relGrid.classList.add('jk-rel-grid');
+      container.append(relGrid);
+    }
   }
 
   const mainLineText = asString(data.mainLine);

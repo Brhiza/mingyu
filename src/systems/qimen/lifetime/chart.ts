@@ -1,5 +1,6 @@
+import { parseWholeSecondIso } from '../../../whole-second-iso';
 import { getCivilDateTimeAtFixedOffset, getHistoricalTimezoneOffsetAt, resolveCivilTime, type CivilDateTimeParts } from '../../huangji/civil-time';
-import { correctBirthClock, resolveBirthClock } from '../../birth-time';
+import { birthTimezoneMinutes, correctBirthClock, resolveBirthClock } from '../../birth-time';
 import { generateQimen } from '../chart';
 import { buildTopicCandidates, extractPersonalMarkers, lifetimeTopics, type LifetimeTopic } from './markers';
 import { buildLifetimeStages, type StagePolicy } from './stages';
@@ -36,22 +37,21 @@ export async function calculateLifetime(input: LifetimeInput) {
   let resolved = resolveBirthClock(birth);
   let birthRange: { startTimestamp: number; endTimestamp: number; endExclusive: true; index: number; timestamp: number; totalSamples: number; nextIndex: number | null } | undefined;
   if (input.birthRange) {
-    const start = Date.parse(input.birthRange.start), end = Date.parse(input.birthRange.end), index = input.birthRange.index ?? 0;
-    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start % 1000 || end % 1000 || end <= start || end - start > 7_200_000) throw new Error('出生范围须为整秒、起点在前且最长两小时的半开区间。');
+    const start = parseWholeSecondIso(input.birthRange.start), end = parseWholeSecondIso(input.birthRange.end), index = input.birthRange.index ?? 0;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end <= start || end - start > 7_200_000) throw new Error('出生范围须为整秒、起点在前且最长两小时的半开区间。');
     if (resolved.utcTimestamp !== start) throw new Error('出生资料必须对应出生范围的起点。');
     const totalSamples = (end - start) / 1000;
     if (!Number.isSafeInteger(index) || index < 0 || index >= totalSamples) throw new Error('出生范围索引超出可用整秒范围。');
     const timestamp = start + index * 1000;
     const timezone = birth.timeZoneId ? getHistoricalTimezoneOffsetAt(new Date(timestamp), birth.timeZoneId) : resolved.timezone;
-    if (!Number.isInteger(timezone * 60)) throw new Error('当前奇门排盘仅支持整分钟 UTC 偏移。');
+    birthTimezoneMinutes(timezone);
     const civil = getCivilDateTimeAtFixedOffset(new Date(timestamp), timezone);
     birth = { ...birth, ...civil, calendar: 'solar', leapMonth: undefined, timezone };
     resolved = resolveCivilTime({ ...civil, timezone, timeZoneId: birth.timeZoneId });
     if (resolved.utcTimestamp !== timestamp) throw new Error('出生范围候选时刻与当地时区不一致。');
     birthRange = { startTimestamp: start, endTimestamp: end, endExclusive: true, index, timestamp, totalSamples, nextIndex: index + 1 < totalSamples ? index + 1 : null };
   }
-  const offsetMinutes = resolved.timezone * 60;
-  if (!Number.isInteger(offsetMinutes)) throw new Error('当前奇门排盘仅支持整分钟 UTC 偏移。');
+  const offsetMinutes = birthTimezoneMinutes(resolved.timezone);
   const instant = new Date(resolved.utcTimestamp);
   const { timestamp: chartTimestamp, correction } = await correctBirthClock(birth, resolved);
   const baseChart = generateQimen(new Date(chartTimestamp), input.method, 'hour', input.juMethod, correction ? instant : undefined, offsetMinutes, birth.timeZoneId);

@@ -9,8 +9,7 @@ import {
 } from '../../systems/focus-presets';
 import type { createBirthPlaceModal } from '../../v2-ui/birth-place-modal';
 import {
-  summarizeAllCompatReadiness,
-  summarizeAllPersonalReadiness,
+  inspectPersonBirthCompleteness,
 } from '../../v2-ui/birth-completeness';
 import { saveTemporaryCase, type PersonalCase } from '../../v2-ui/cases-store';
 import type { CompatibilityChartTabId, PersonalChartTabId } from '../../v2-ui/chart-tabs';
@@ -105,9 +104,14 @@ export function ChartInputView({
     setLivePartner(partnerSeed);
   }, [partnerSeed]);
 
-  const readiness = isCompatibilityMode
-    ? summarizeAllCompatReadiness(liveSelf, livePartner)
-    : summarizeAllPersonalReadiness(liveSelf);
+  const completeness = isCompatibilityMode
+    ? [inspectPersonBirthCompleteness(liveSelf), inspectPersonBirthCompleteness(livePartner)]
+    : [inspectPersonBirthCompleteness(liveSelf)];
+  const missing = [
+    completeness.some((info) => !info.hasDate) ? '出生日期' : '',
+    completeness.some((info) => !info.hasExactTime) ? '精准出生时间' : '',
+    completeness.some((info) => !info.hasBirthPlace) ? '出生地' : '',
+  ].filter(Boolean);
 
   return (
     <div
@@ -211,9 +215,11 @@ export function ChartInputView({
           </React.Suspense>
 
           <div className="workspace-chart-actions-surface">
-            <div className="mb-2.5 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-soft)] px-3 py-2 text-[12px] leading-relaxed text-[var(--text-secondary)]">
-              {readiness.summaryText}
-            </div>
+            {missing.length > 0 && !chartError ? (
+              <p className="mb-2.5 text-xs text-[var(--text-secondary)]">
+                待补充{missing.join('、')}。
+              </p>
+            ) : null}
             {isCompatibilityMode ? (
               <div className="mb-3 flex flex-wrap items-center gap-2">
                 <span className="text-xs font-medium text-[var(--text-secondary)]">

@@ -35,6 +35,7 @@ export interface FullHecanInput {
   includeClassics?: boolean;
   promptPrefs?: HecanPromptPrefs;
   currentTime?: string;
+  missingLocationPolicy?: 'skip-coord-systems' | 'default-beijing';
 }
 
 function wholeSecondIsoNow(now?: string): string {
@@ -63,7 +64,7 @@ function resolveBirthMetaForSuyaoAndSummary(birth: BaziBirthInput, locationName?
     second: baseSecond,
     calendar: birth.calendar,
     leapMonth: birth.leapMonth,
-    timezone: birth.timezone,
+    timezone: exactClock || !birth.timeZoneId ? birth.timezone : undefined,
     timeZoneId: birth.timeZoneId,
     timeStandard: birth.timeStandard,
     longitude: birth.longitude,
@@ -133,13 +134,22 @@ export async function calculateFullHecan(
   const nowIso = wholeSecondIsoNow(input.currentTime);
   const includeClassics = Boolean(input.includeClassics);
   const isExactClock = input.birth.clock.kind === 'exact';
+  const hasExplicitLocation = Boolean(
+    input.location
+    && Number.isFinite(input.location.latitude)
+    && Number.isFinite(input.location.longitude),
+  );
+  const missingLocationPolicy = input.missingLocationPolicy ?? 'skip-coord-systems';
+  const coordRequiredSystems = new Set<HecanSystemId>(['astrolabe', 'qizheng', 'vedic']);
   const latitude = input.location?.latitude ?? 39.9042;
   const longitude = input.location?.longitude ?? input.birth.longitude ?? 116.4074;
+  const effectiveLocationName = input.location?.locationName
+    ?? (!hasExplicitLocation && missingLocationPolicy === 'default-beijing' ? '默认参考地（北京估算）' : undefined);
   const useTrueSolar = input.birth.timeStandard === 'true-solar';
 
   const resolvedMeta = resolveBirthMetaForSuyaoAndSummary(
     input.birth,
-    input.location?.locationName,
+    effectiveLocationName,
   );
   const personMeta: HecanPersonMeta = {
     gender: input.gender,
@@ -163,6 +173,14 @@ export async function calculateFullHecan(
       omitted.push({ id, label: meta.label, reason: '需要提供性别' });
       continue;
     }
+    if (!hasExplicitLocation && missingLocationPolicy === 'skip-coord-systems' && coordRequiredSystems.has(id)) {
+      omitted.push({
+        id,
+        label: meta.label,
+        reason: '缺少出生地经纬度（默认不套用北京坐标，可在设置中改为按默认出生地估算）',
+      });
+      continue;
+    }
     computable.push(id);
   }
 
@@ -178,10 +196,9 @@ export async function calculateFullHecan(
         second: resolvedMeta.solarYmd.second ?? 0,
         latitude,
         longitude,
-        ...(resolvedMeta.timeZoneId
-          ? { timeZoneId: resolvedMeta.timeZoneId }
-          : { timezone: resolvedMeta.timezone }),
-        ...(input.location?.locationName ? { locationName: input.location.locationName } : {}),
+        timezone: resolvedMeta.timezone,
+        ...(resolvedMeta.timeZoneId ? { timeZoneId: resolvedMeta.timeZoneId } : {}),
+        ...(effectiveLocationName ? { locationName: effectiveLocationName } : {}),
         ...(useTrueSolar ? { useTrueSolarTime: true } : {}),
       }
     : null;
@@ -240,9 +257,8 @@ export async function calculateFullHecan(
                 hour: resolvedMeta.solarYmd.hour!,
                 minute: resolvedMeta.solarYmd.minute!,
                 second: resolvedMeta.solarYmd.second ?? 0,
-                ...(resolvedMeta.timeZoneId
-                  ? { timeZoneId: resolvedMeta.timeZoneId }
-                  : { timezone: resolvedMeta.timezone }),
+                timezone: resolvedMeta.timezone,
+                ...(resolvedMeta.timeZoneId ? { timeZoneId: resolvedMeta.timeZoneId } : {}),
                 ...(useTrueSolar
                   ? { timeStandard: 'true-solar' as const, longitude }
                   : {}),
@@ -298,9 +314,8 @@ export async function calculateFullHecan(
                 second: resolvedMeta.solarYmd.second ?? 0,
                 latitude,
                 longitude,
-                ...(resolvedMeta.timeZoneId
-                  ? { timeZoneId: resolvedMeta.timeZoneId }
-                  : { timezone: resolvedMeta.timezone }),
+                timezone: resolvedMeta.timezone,
+                ...(resolvedMeta.timeZoneId ? { timeZoneId: resolvedMeta.timeZoneId } : {}),
                 ...(useTrueSolar ? { timeStandard: 'true-solar' as const } : {}),
               },
               ...(flowYear
@@ -344,9 +359,8 @@ export async function calculateFullHecan(
                       second: resolvedMeta.solarYmd.second,
                     }
                   : {}),
-                ...(resolvedMeta.timeZoneId
-                  ? { timeZoneId: resolvedMeta.timeZoneId }
-                  : { timezone: resolvedMeta.timezone }),
+                ...(!resolvedMeta.timeZoneId || isExactClock ? { timezone: resolvedMeta.timezone } : {}),
+                ...(resolvedMeta.timeZoneId ? { timeZoneId: resolvedMeta.timeZoneId } : {}),
               },
               prompt: { includeClassics },
             };

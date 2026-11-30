@@ -9,6 +9,7 @@ import {
   buildSevenDayBarPoints,
 } from '../../systems/fortune/scenarios';
 import type { PersonalCase } from '../../v2-ui/cases-store';
+import { joinPromptQuestion, splitPromptQuestion } from '../../prompt-question';
 import { splitPromptIntoSystemAndUser } from '../../prompt-profile';
 import { resolveDailyHexagramGuidance } from '../../systems/daily-hexagram-guidance';
 import { isWebAiConfigured, isWebAiEnabled, readWebAiConfig } from '../../web-ai';
@@ -453,11 +454,12 @@ export function FortunePage({
     lines.push('请将此卦象与心态分寸融入今日运势整体建议中，不必另起独立六爻长文。');
     const block = lines.join('\n');
     const anchor = '【解读与交付契约】';
-    const anchorIdx = promptText.indexOf(anchor);
+    const { body, questionSection } = splitPromptQuestion(promptText);
+    const anchorIdx = body.indexOf(anchor);
     if (anchorIdx >= 0) {
-      return `${promptText.slice(0, anchorIdx).trimEnd()}\n\n${block}\n\n${promptText.slice(anchorIdx)}`;
+      return joinPromptQuestion(`${body.slice(0, anchorIdx).trimEnd()}\n\n${block}\n\n${body.slice(anchorIdx)}`, questionSection);
     }
-    return `${promptText.trimEnd()}\n\n${block}`;
+    return joinPromptQuestion(`${body.trimEnd()}\n\n${block}`, questionSection);
   }, [promptText, scope, isCurrentTarget, dailyHexagram]);
 
   const scenarios = React.useMemo(() => {

@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { buildSkillZipBuffer } from '../scripts/build-skill-package.mjs';
+import { buildStandaloneCli } from '../scripts/build-skill-package.mjs';
 import { generateOpenApiDocument } from '../scripts/generate-openapi';
 import { methodExamples } from '../scripts/method-examples.mjs';
 import { calculate } from '../src/core';
@@ -167,12 +167,10 @@ test('紫微飞星流派提示词包含离心自化与对宫集禄集忌脉络',
 });
 
 test('本地 CLI 支持 --compact 与 --token 无损追问', () => {
-  buildSkillZipBuffer(rootDir, { rebuildCli: true });
-  const cliEntry = join(rootDir, 'dist-cli', 'mingyu.mjs');
   const scratch = mkdtempSync(join(tmpdir(), 'mingyu-cli-compact-'));
   try {
     const standalone = join(scratch, 'mingyu.mjs');
-    writeFileSync(standalone, readFileSync(cliEntry));
+    writeFileSync(standalone, buildStandaloneCli(rootDir));
     const fullPath = join(scratch, 'full.json');
 
     const compactOut = JSON.parse(

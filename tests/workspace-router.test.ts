@@ -52,13 +52,13 @@ describe('workspace-router', () => {
     }
   });
 
-  it('区分专项数术的首页归属与常规占卜归属', () => {
+  it('区分工具箱独立数术归属与常规占卜归属', () => {
     const utilCalendar = parseWorkspaceLocation('/utilities/calendar', '', defaults);
     assert.equal(utilCalendar.utilityMainTab, 'almanac');
     assert.equal(utilCalendar.almanacSubTab, 'calendar');
 
     const taiyi = parseWorkspaceLocation('/divination/taiyi', '', defaults);
-    assert.equal(taiyi.domainHint, 'home');
+    assert.equal(taiyi.domainHint, 'tools');
     assert.equal(taiyi.method, 'taiyi');
 
     const qimen = parseWorkspaceLocation('/divination/qimen', '', defaults);
@@ -224,5 +224,27 @@ describe('workspace-router', () => {
     assert.equal(astroRange.domainHint, 'personal-chart');
     assert.equal(astroRange.featureId, 'range');
     assert.equal(astroRange.method, 'astrolabe-range');
+  });
+
+  it('工具箱独立术数与实用姓名汉字结果路由应归属工具箱域并正确回退', () => {
+    for (const m of ['taiyi', 'huangji-jingshi', 'wuyun-liuqi', 'zhuge'] as const) {
+      const parsedInput = parseWorkspaceLocation(`/divination/${m}`, '', defaults);
+      assert.equal(parsedInput.domainHint, 'tools');
+      const parsedResult = parseWorkspaceLocation(`/result/${m}`, '', defaults);
+      assert.equal(parsedResult.domainHint, 'tools');
+      const fb = resolveResultFallbackTarget({ method: m, mode: 'divination' });
+      assert.equal(fb.domain, 'tools');
+      assert.equal(fb.route, 'divination-input');
+    }
+
+    for (const nm of ['chinese-name', 'chinese-naming', 'character-query'] as const) {
+      const parsedResult = parseWorkspaceLocation(`/result/${nm}`, '', defaults);
+      assert.equal(parsedResult.domainHint, 'utilities');
+      const fb = resolveResultFallbackTarget({ method: nm, mode: 'divination' });
+      assert.equal(fb.route, 'utilities');
+      assert.equal(fb.domain, 'utilities');
+      assert.equal(fb.utilityMainTab, 'name-char');
+      assert.equal(fb.nameCharSubTab, nm);
+    }
   });
 });

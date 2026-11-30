@@ -1,5 +1,8 @@
+import type { RuntimeContext } from '../runtime-context';
+import { parseWholeSecondIso } from '../whole-second-iso';
 import type { z } from 'zod';
 import type { qizhengRangeInput } from '../schema';
+import { splitPromptQuestion } from '../prompt-question';
 import { sameJsonValue } from '../json-value';
 import { resolveBirthClock } from './birth-time';
 import { createTimezoneOffsetReader, getCivilDateTimeAtFixedOffset } from './huangji/civil-time';
@@ -7,7 +10,6 @@ import { calculateQizhengData, renderQizhengData } from './qizheng';
 import { formatClassicExcerpts, selectQizhengClassics } from './classics';
 import { createSolarIlluminationCalculator } from './astronomy/solar-illumination';
 import { createQizhengMoonPhaseCalculator } from './qizheng/moon-phase';
-import { createPeriodSampleCache } from './qizheng/period-events';
 import { resolveFlowTime } from './qizheng/flow-time';
 import { renderQizhengStarMeanings } from './qizheng/star-meanings';
 import { buildMethodSituationDigest } from './situation-digest';
@@ -74,8 +76,8 @@ function addMetrics(metrics: Record<string, Metric>, chart: Chart) {
     existing.last = adjusted; existing.min = Math.min(existing.min, adjusted); existing.max = Math.max(existing.max, adjusted);
   }
 }
-async function calculateRange(input: Input) {
-  const start = Date.parse(input.range.start), end = Date.parse(input.range.end), duration = (end - start) / 1000;
+async function calculateRange(input: Input, runtime?: RuntimeContext) {
+  const start = parseWholeSecondIso(input.range.start), end = parseWholeSecondIso(input.range.end), duration = (end - start) / 1000;
   if (!Number.isInteger(duration) || duration < 1 || duration > 7200) throw new Error('七政出生范围必须为 1 至 7200 秒的半开区间。');
   const clock = { ...input.birth, second: input.birth.second ?? 0, ...(input.birth.timeStandard === 'true-solar' ? {} : { longitude: undefined }) };
   if (resolveBirthClock(clock).utcTimestamp !== start) throw new Error('出生钟表时间必须与范围起点表示同一瞬时。');
@@ -89,8 +91,8 @@ async function calculateRange(input: Input) {
     if (flow.timestamp < end - 1000 || flow.flowYear < lastLocal.year) throw new Error('行限的流曜时刻不得早于出生时刻；出生范围的所有候选均须满足。');
   }
   const branches: Branch[] = [];
-  const context = { solarIllumination: createSolarIlluminationCalculator(), moonPhase: createQizhengMoonPhaseCalculator(),
-    ...(input.periodEvents && pageEnd - cursor > 1 ? { periodSamples: createPeriodSampleCache() } : {}) };
+  const context = { qizhengPeriodData: runtime?.qizhengPeriodData, solarIllumination: createSolarIlluminationCalculator(), moonPhase: createQizhengMoonPhaseCalculator(),
+    ...(input.flow && pageEnd - cursor > 1 ? { flowSky: new Map() } : {}) };
   for (let index = cursor; index < pageEnd; index++) {
     const timestamp = start + index * 1000, timezone = readOffset(timestamp);
     const local = getCivilDateTimeAtFixedOffset(new Date(timestamp), timezone);
@@ -105,7 +107,8 @@ async function calculateRange(input: Input) {
     range: { startUtc: new Date(start).toISOString(), endUtc: new Date(end).toISOString(), totalSeconds: duration, startIndex: cursor, endIndex: pageEnd, nextCursor: pageEnd < duration ? pageEnd : null, complete: cursor === 0 && pageEnd === duration, endExclusive: true as const }, branches,
     limitation: `逐秒采样仅覆盖本页；相邻页指纹相同的边界分支属于同一连续分支。连续指标为采样最小最大值；圆周指标相对分支首值展开，可能超出 0–360。${input.periodEvents ? '周期事件仅覆盖结果列出的星曜与相位；时间范围为出生采样所得最小值和最大值。' : '流曜仅为指定瞬时，未扫描周期事件。'}` };
 }
-export type QizhengRangeData = Awaited<ReturnType<typeof calculateRange>>;
+type RangePage = Awaited<ReturnType<typeof calculateRange>>;
+export type QizhengRangeData = RangePage & { range: RangePage['range'] & { merged?: true } };
 type Data = QizhengRangeData;
 export function renderQizhengRange(data: Data, question: string, options?: Input['prompt']) {
   const header = `【七政四余出生时间范围】\nUTC ${data.range.startUtc} 至 ${data.range.endUtc}（不含终点），共 ${data.range.totalSeconds} 秒；${data.range.complete ? '已覆盖整个区间。' : `本页覆盖第 ${data.range.startIndex} 至 ${data.range.endIndex - 1} 秒。${data.range.nextCursor === null ? '没有下一页。' : `下一页 cursor=${data.range.nextCursor}；本页不能代表完整区间。`}`}\n${data.limitation}`;
@@ -137,7 +140,7 @@ export function renderQizhengRange(data: Data, question: string, options?: Input
   const branchOptions = chosen && (chosen.includeStarMeanings || chosen.includeClassics)
     ? { ...chosen, includeStarMeanings: false, includeClassics: false }
     : chosen;
-  const TAIL_HEADERS = new Set(['【主题与任务】', '【限制】', '【问题】']);
+  const TAIL_HEADERS = new Set(['【主题与任务】', '【限制】']);
   const SKIP_BRANCH_HEADERS = new Set(['【局势要点】']);
   const splitSections = (raw: string) =>
     raw.split(/\n{2,}(?=【[^】\n]+】)/u).map((block) => {
@@ -170,7 +173,7 @@ export function renderQizhengRange(data: Data, question: string, options?: Input
     const ranges = rangeRaw ? `\n\n${dedupeHeaderInBlock(rangeRaw, index)}` : '';
 
     const rendered = renderQizhengData(branch.first, question, branchOptions).text;
-    const parts = splitSections(rendered);
+    const parts = splitSections(splitPromptQuestion(rendered).body);
     const bodyParts = parts.filter((p) => !TAIL_HEADERS.has(p.header) && !SKIP_BRANCH_HEADERS.has(p.header));
     if (index === 0) {
       sharedTailBlocks = parts.filter((p) => TAIL_HEADERS.has(p.header)).map((p) => p.block);
@@ -235,15 +238,18 @@ export function renderQizhengRange(data: Data, question: string, options?: Input
     : '';
   const digestLines = buildMethodSituationDigest('qizheng-range', data, question);
   const digestBlock = digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '';
-  const text = [header, digestBlock, diffSummary, meanings, classics, ...texts, ...sharedTailBlocks].filter(Boolean).join('\n\n');
+  const text = [header, digestBlock, diffSummary, meanings, classics, ...texts, ...sharedTailBlocks, `【问题】\n${question}`].filter(Boolean).join('\n\n');
   return { text };
 }
-export async function qizhengRange(input: Input) {
-  const data = await calculateRange(input);
+export async function qizhengRange(input: Input, context?: RuntimeContext) {
+  const data = await calculateRange(input, context);
   return { data, summary: { title: '七政四余出生范围', lines: [`本页 ${data.range.endIndex - data.range.startIndex}/${data.range.totalSeconds} 秒`, `本页分支：${data.branches.length}`, data.range.nextCursor === null ? '已到末页' : `下一页：${data.range.nextCursor}`] }, prompt: renderQizhengRange(data, input.question, input.prompt) };
 }
-export async function promptForSavedQizhengRange(data: unknown, input: Input, question: string, options?: Input['prompt']) {
-  const expected = await calculateRange(input);
+export async function promptForSavedQizhengRange(data: unknown, input: Input, question: string, options?: Input['prompt'], context?: RuntimeContext) {
+  const savedRange = (data as Partial<QizhengRangeData> | undefined)?.range;
+  const expected = savedRange?.merged === true
+    ? (await (await import('../qizheng-range-client')).collectQizhengRange(input, (page) => calculateRange(page, context))).data
+    : await calculateRange(input, context);
   if (!sameJsonValue(data, expected, 1e-9)) throw new Error('七政出生范围结果与输入不一致。');
   return renderQizhengRange(expected, question, options);
 }

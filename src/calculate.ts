@@ -1,3 +1,4 @@
+import { resolvePromptReferenceTime } from './prompt-reference-time';
 import type { z } from 'zod';
 import { applyOutputLanguageToPrompt, normalizeOutputLanguage } from './output-language';
 import { applyPromptGuidance } from './prompt-guidance';
@@ -45,10 +46,10 @@ const calculators = {
   xuankong: async (input) => (await import('./systems/xuankong')).xuankong(input),
   residential: async (input) => (await import('./systems/residential')).residential(input),
   almanac: async (input, _now, context) => (await import('./systems/almanac')).almanac(input, context),
-  qizheng: async (input) => (await import('./systems/qizheng')).qizheng(input),
-  'qizheng-range': async (input) => (await import('./systems/qizheng-range')).qizhengRange(input),
+  qizheng: async (input, _now, context) => (await import('./systems/qizheng')).qizheng(input, context),
+  'qizheng-range': async (input, _now, context) => (await import('./systems/qizheng-range')).qizhengRange(input, context),
   'ziwei': async (input) => (await import('./systems/ziwei')).ziweiIndependent(input),
-  'ziwei-synastry': async (input) => (await import('./systems/ziwei-synastry')).ziweiSynastryIndependent(input),
+  'ziwei-synastry': async (input, _now, context) => (await import('./systems/ziwei-synastry')).ziweiSynastryIndependent(input, context),
   'bazi-ziwei': async (input, _now, context) => (await import('./systems/bazi-ziwei')).baziZiweiIndependent(input, context),
   'astrolabe': async (input, _now, context) => (await import('./systems/astrolabe')).astrolabeIndependent(input, context),
   'astrolabe-synastry': async (input, _now, context) => (await import('./systems/astrolabe-synastry')).astrolabeSynastryIndependent(input, context),
@@ -112,19 +113,6 @@ export function preloadMethodCalculator(method: Method): Promise<unknown> {
 
 type Calculation = Awaited<ReturnType<(typeof calculators)[Method]>>;
 
-function extractGuidanceReferenceTime(input: Record<string, unknown>, currentTime: string): string {
-  if (typeof input.referenceTime === 'string' && input.referenceTime.trim()) return input.referenceTime;
-  for (const key of ['target', 'flow', 'calendar', 'wuyun'] as const) {
-    const obj = input[key];
-    if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
-      const rec = obj as Record<string, unknown>;
-      if (typeof rec.at === 'string' && rec.at.trim()) return rec.at;
-      if (typeof rec.year === 'number' && Number.isFinite(rec.year)) return String(rec.year);
-    }
-  }
-  return currentTime;
-}
-
 export async function calculate(method: Method, value: unknown, context?: RuntimeContext) {
   if (!methodIds.includes(method)) throw new Error(`暂不支持术数：${method}`);
   const input = inputSchemas[method].parse(value);
@@ -153,7 +141,7 @@ export async function calculate(method: Method, value: unknown, context?: Runtim
     && typeof (result.data as { selectedMethod?: unknown }).selectedMethod === 'string'
       ? ((result.data as { selectedMethod: Method }).selectedMethod)
       : method;
-  const anchorRef = extractGuidanceReferenceTime(calcInput as Record<string, unknown>, currentTime);
+  const anchorRef = resolvePromptReferenceTime(method, calcInput, currentTime);
   const rawPromptInput = 'prompt' in calcInput ? calcInput.prompt : undefined;
   const promptProfile = resolveEffectivePromptProfile(
     rawPromptInput,

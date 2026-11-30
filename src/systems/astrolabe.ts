@@ -1,4 +1,5 @@
 import { Engine, isDayChart, lotFortune, lotSpirit, type EngineData } from 'caelus';
+import { embeddedEphemeris } from './astrology/ephemeris';
 import { embeddedData } from 'caelus/data-embedded';
 import type { z } from 'zod';
 import type { astrolabeIndependentInput } from '../schema';
@@ -6,7 +7,8 @@ import type { RuntimeContext } from '../runtime-context';
 import { browserAsteroidData } from '../asteroid-data';
 import { sameJsonValue } from '../json-value';
 import { correctBirthClock, resolveBirthClock } from './birth-time';
-import { houseAt } from './astrology/geometry';
+import type { AstrolabeFlowCache } from './astrolabe-flow';
+import { houseAt, westernChartAt } from './astrology/geometry';
 import { astroEventLabels, astroEventDirections, astroEclipseLabels } from './astrology/event-labels';
 import { natalAspectRules } from './astrology/natal-aspects';
 import { natalEvidence } from './astrology/natal-evidence';
@@ -51,12 +53,17 @@ export function formatAstrolabeClassics(include?: boolean): string {
 
 type Input = z.infer<typeof astrolabeIndependentInput>;
 type Source = Pick<Input, 'birth' | 'options' | 'flow' | 'prompt'>;
-const baseEngine = new Engine(embeddedData);
+const baseEngine = embeddedEphemeris;
 let extendedEngine: Promise<Engine> | undefined;
-let workerEngine: Engine | undefined;
+const enginesByPacks = new WeakMap<object, { packs: unknown[]; engine: Engine }>();
 const asteroidNames = ['ceres', 'pallas', 'juno', 'vesta'] as const;
+class AsteroidEngine extends Engine {
+  override ecliptic(body: string, jde: number) {
+    return asteroidNames.some((name) => name === body) ? super.ecliptic(body, jde) : baseEngine.ecliptic(body, jde);
+  }
+}
 function engineFromPacks([ceres, pallas, juno, vesta]: unknown[]) {
-  return new Engine({ ...embeddedData, chebPacks: { ceres, pallas, juno, vesta } as EngineData['chebPacks'] });
+  return new AsteroidEngine({ ...embeddedData, chebPacks: { ceres, pallas, juno, vesta } as EngineData['chebPacks'] });
 }
 function cacheExtendedEngine(load: () => Promise<Engine>) {
   if (!extendedEngine) {
@@ -67,11 +74,19 @@ function cacheExtendedEngine(load: () => Promise<Engine>) {
   return extendedEngine;
 }
 async function engineWithAsteroids(context?: RuntimeContext) {
+  if (context?.asteroidData) {
+    const load = context.asteroidData;
+    const packs = await Promise.all(asteroidNames.map((name) => load(name)));
+    const first = packs[0];
+    if (first === null || typeof first !== 'object') return engineFromPacks(packs);
+    const cached = enginesByPacks.get(first);
+    if (cached && packs.every((pack, index) => pack === cached.packs[index])) return cached.engine;
+    const engine = engineFromPacks(packs);
+    enginesByPacks.set(first, { packs, engine });
+    return engine;
+  }
   if (typeof __MINGYU_WORKER_ASSETS__ !== 'undefined' && __MINGYU_WORKER_ASSETS__) {
-    if (workerEngine) return workerEngine;
-    if (!context?.asteroidData) throw new Error('小行星星历资源加载器未配置。');
-    const packs = await Promise.all(asteroidNames.map(context.asteroidData));
-    return workerEngine = engineFromPacks(packs);
+    throw new Error('小行星星历资源加载器未配置。');
   } else if (typeof __MINGYU_BROWSER_ASSETS__ !== 'undefined' && __MINGYU_BROWSER_ASSETS__) {
     return cacheExtendedEngine(async () => engineFromPacks(await Promise.all(asteroidNames.map(browserAsteroidData))));
   } else {
@@ -94,21 +109,52 @@ function position(longitude: number) {
   const lon = normalize(longitude), signIndex = Math.floor(lon / 30);
   return { longitude: lon, sign: signs[signIndex], signIndex, degreeInSign: lon - signIndex * 30 };
 }
-export async function calculateAstrolabeIndependentData(source: Source, context?: RuntimeContext) {
-  const input = { birth: source.birth, ...(source.options ? { options: source.options } : {}), ...(source.flow ? { flow: source.flow } : {}), ...(source.prompt ? { prompt: source.prompt } : {}) };
-  const birth = input.birth;
+/** Geocentric moving points in the same order and longitude convention as the natal result. */
+export function movingPositionsAt(jd: number, bodyIds: ReadonlySet<string>) {
+  return bodies.filter(([id]) => bodyIds.has(id)).map(([id, name]) => {
+    const value = baseEngine.position(id, jd);
+    return { id, name, ...position(value.lon), retrograde: value.retrograde };
+  });
+}
+
+async function natalChart(birth: Input['birth'], options?: Input['options'], context?: RuntimeContext) {
   if (Math.abs(birth.latitude) === 90) throw new Error('地理极点无法确定完整星盘宫位。');
   const clock = { year: birth.year, month: birth.month, day: birth.day, hour: birth.hour, minute: birth.minute, second: birth.second ?? 0,
     timezone: birth.timezone, timeZoneId: birth.timeZoneId, ...(birth.useTrueSolarTime ? { timeStandard: 'true-solar' as const, longitude: birth.longitude } : {}) };
   const resolved = resolveBirthClock(clock), corrected = await correctBirthClock(clock, resolved);
-  const engine = input.options?.includeAsteroids ? await engineWithAsteroids(context) : baseEngine;
+  const engine = options?.includeAsteroids ? await engineWithAsteroids(context) : baseEngine;
   const jd = resolved.utcTimestamp / 86_400_000 + 2_440_587.5;
-  const houseSystem = input.options?.houseSystem ?? 'placidus';
-  const chart = engine.chartAt(jd, birth.latitude, birth.longitude, { houseSystem,
-    bodies: input.options?.includeAsteroids ? ['true_lilith', 'ceres', 'pallas', 'juno', 'vesta'] : ['true_lilith'] });
-  const requested = bodies.filter(([id]) => input.options?.includeAsteroids || !['ceres', 'pallas', 'juno', 'vesta'].includes(id));
+  const houseSystem = options?.houseSystem ?? 'placidus';
+  const chart = westernChartAt(engine, jd, birth.latitude, birth.longitude, { houseSystem,
+    bodies: options?.includeAsteroids ? ['true_lilith', 'ceres', 'pallas', 'juno', 'vesta'] : ['true_lilith'] });
+  const requested = bodies.filter(([id]) => options?.includeAsteroids || !['ceres', 'pallas', 'juno', 'vesta'].includes(id));
   const missing = requested.filter(([id]) => !chart.bodies[id]);
   if (missing.length) throw new RangeError(`当前日期无法计算：${missing.map(([, name]) => name).join('、')}。`);
+  return { resolved, corrected, engine, jd, chart, requested };
+}
+
+export async function calculateFortuneAstrolabeData(birth: Input['birth'], flow: NonNullable<Input['flow']>) {
+  const { jd, chart } = await natalChart(birth);
+  const astro = {
+    sunSign: position(chart.bodies.sun.lon).sign,
+    moonSign: position(chart.bodies.moon.lon).sign,
+    ascSign: position(chart.angles.asc).sign,
+  };
+  const natalPoints: Array<{ id: string; name: string; longitude: number }> = bodies.filter(([id]) => ordinaryTransitBodies.has(id)).map(([id, name]) => ({ id, name, longitude: position(chart.bodies[id]!.lon).longitude }));
+  natalPoints.push(
+    { id: 'south_node', name: '南交点', longitude: position(chart.bodies.true_node.lon + 180).longitude },
+    { id: 'asc', name: '上升', longitude: position(chart.angles.asc).longitude },
+    { id: 'mc', name: '天顶', longitude: position(chart.angles.mc).longitude },
+  );
+  const highlights = await (await import('./astrolabe-flow')).calculateAstrolabeFlowHighlights(flow, birth, jd, natalPoints);
+  return { ...astro, ...highlights };
+}
+const ordinaryTransitBodies = new Set(['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto', 'true_node']);
+
+export async function calculateAstrolabeIndependentData(source: Source, context?: RuntimeContext, flowCache?: AstrolabeFlowCache) {
+  const input = { birth: source.birth, ...(source.options ? { options: source.options } : {}), ...(source.flow ? { flow: source.flow } : {}), ...(source.prompt ? { prompt: source.prompt } : {}) };
+  const birth = input.birth;
+  const { resolved, corrected, engine, jd, chart, requested } = await natalChart(birth, input.options, context);
   const points = requested.map(([id, name]) => {
     const body = chart.bodies[id]!;
     return { id, name, ...position(body.lon), latitude: body.lat, distance: body.dist, speed: body.speed, retrograde: body.retrograde, house: body.house, dignities: body.dignities };
@@ -138,7 +184,7 @@ export async function calculateAstrolabeIndependentData(source: Source, context?
     '本命相位按十一种类型与固定容许度计算；格局仅使用十大星体，同座或同宫星群不要求相互合相。',
     '元素、模式与格局是盘面统计和几何事实，不代表人格强弱或现实结果。',
     ...(input.options?.includeAsteroids ? [] : ['默认未计算谷神、智神、婚神和灶神；如需查看可在小行星选项中开启。']),
-    ...(chart.houseSystem !== chart.houseSystemRequested ? [`所选${formatAstroHouseSystem(chart.houseSystemRequested)}宫位制在该纬度不可用，已改用${formatAstroHouseSystem(chart.houseSystem)}。`] : []),
+    ...(chart.houseSystem !== chart.houseSystemRequested ? [chart.fallbackReason ?? `所选${formatAstroHouseSystem(chart.houseSystemRequested)}宫位制在该纬度不可用，已改用${formatAstroHouseSystem(chart.houseSystem)}。`] : []),
     ...(!birth.coordinateAccuracy || birth.coordinateAccuracy !== 'user-provided' ? ['出生地坐标精度未经确认或为近似值，宫位和四轴可能发生变化。'] : []),
   ];
   const natal = { input, basis: { utcDateTime: new Date(resolved.utcTimestamp).toISOString(), timezone: resolved.timezone, julianDay: jd,
@@ -146,7 +192,7 @@ export async function calculateAstrolabeIndependentData(source: Source, context?
     requestedHouseSystem: chart.houseSystemRequested, houseSystem: chart.houseSystem, dayChart,
     trueSolarTimeCorrection: corrected.correction ?? null, engine: 'caelus 0.24.1', zodiac: 'tropical' },
     points, derived, angles, houses, aspects, ...evidence, warnings: chart.warnings, limitations };
-  const flow = source.flow ? await (await import('./astrolabe-flow')).calculateAstrolabeFlow(source.flow, birth, natal) : undefined;
+  const flow = source.flow ? await (await import('./astrolabe-flow')).calculateAstrolabeFlow(source.flow, birth, natal, flowCache) : undefined;
   return { ...natal, ...(flow ? { flow } : {}) };
 }
 type Data = Awaited<ReturnType<typeof calculateAstrolabeIndependentData>>;
@@ -409,7 +455,7 @@ function buildAstrolabeCompactProfection(data: Data, question: string): string {
   return `${chainLine}\n${detailLine}`;
 }
 
-export function renderAstrolabeIndependentData(data: Data, question: string, options?: Input['prompt'], renderOptions?: { includePeriod?: boolean }) {
+export function renderAstrolabeIndependentData(data: Data, question: string, options?: Input['prompt'], renderOptions?: { includePeriod?: boolean; includeQuestion?: boolean }) {
   const sunLon = data.points.find((p) => p.id === 'sun')?.longitude ?? 0;
   const location = (item: { name: string; sign: string; degreeInSign: number; house: number }) => `${item.name}${item.sign}${item.degreeInSign.toFixed(2)}°，第${item.house}宫`;
   const pointLocation = (item: Data['points'][number]) => `${location(item)}${formatPointDignityAndSolar(item, sunLon)}`;
@@ -478,7 +524,7 @@ export function renderAstrolabeIndependentData(data: Data, question: string, opt
     formatAstrolabeClassics(options?.includeClassics),
     `【任务】\n依据列出的盘面解释问题，区分计算事实与占星诠释；对缺失资料明确说明，不虚构未提供的动态运限。`,
     `【限制】\n${data.limitations.join('\n')}${natalWarnings.length ? `\n星历提醒：${natalWarnings.join('；')}` : ''}`,
-    `【问题】\n${question}`].filter(Boolean).join('\n\n');
+    renderOptions?.includeQuestion !== false ? `【问题】\n${question}` : ''].filter(Boolean).join('\n\n');
   return { text };
 }
 export async function astrolabeIndependent(input: Input, context?: RuntimeContext) {

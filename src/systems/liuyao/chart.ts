@@ -7,7 +7,7 @@ import { castLiuyao } from './cast';
 import { getSixAnimals, isSheng, isKe, isLiuhe, isLiuhai, isSanxing, getSanxingType, getSeasonState, getBranchWuxing, isLiuchong } from './relations';
 import { getShiErGong } from './life-stage';
 import {
-  getLiuyaoInHexagramSanhe,
+  collectLiuyaoInHexagramSanhe,
   getLiuyaoSanheWithTriggerFromEntries,
 } from './sanhe';
 import { getLiuyaoChangeDirection, getLiuyaoChangeRelation, getLiuyaoChangeRelations } from './change';
@@ -1063,7 +1063,7 @@ export function generateLiuyaoChart(
   });
   const sanheWithDay = getLiuyaoSanheWithTriggerFromEntries(activeEntries, dayBranch, '日辰');
   const sanheWithMonth = getLiuyaoSanheWithTriggerFromEntries(activeEntries, monthBranch, '月建');
-  const sanheInHexagram = getLiuyaoInHexagramSanhe(
+  const sanheInHexagramAll = collectLiuyaoInHexagramSanhe(
     yaosDetail
       .filter((yao) => yao.isChanging || yao.isHiddenMove)
       .map((yao) => ({
@@ -1073,6 +1073,9 @@ export function generateLiuyaoChart(
         isChanging: yao.isChanging,
       })),
   );
+
+  const firstSanhe = sanheInHexagramAll[0];
+  const sanheInHexagram = firstSanhe && { group: firstSanhe.group, members: [...firstSanhe.members], description: firstSanhe.description };
 
   const sanxingInYaos = collectSanxingInBranches(yaoBranches);
 
@@ -1119,7 +1122,7 @@ export function generateLiuyaoChart(
     fanfuRelations,
     sanheWithDay,
     sanheWithMonth,
-    ...(sanheInHexagram ? { sanheInHexagram } : {}),
+    ...(sanheInHexagram ? { sanheInHexagram, sanheInHexagramAll } : {}),
     sanxingInYaos,
     guaShen,
     generation: resolvedGeneration.generation,

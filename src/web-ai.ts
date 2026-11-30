@@ -39,10 +39,41 @@ export const WEB_AI_STORAGE_KEYS = {
   mode: 'mingyu.v2.ai.mode',
   baseUrl: 'mingyu.v2.ai.baseUrl',
   apiKey: 'mingyu.v2.ai.apiKey',
+  credentials: 'mingyu.v2.ai.credentials',
   model: 'mingyu.v2.ai.model',
   profiles: 'mingyu.v2.ai.profiles',
   activeProfileId: 'mingyu.v2.ai.activeProfileId',
 } as const;
+
+export function normalizeWebAiDraft(config: AiConfig): AiConfig {
+  let url: URL;
+  try {
+    url = new URL(config.baseUrl.trim());
+  } catch {
+    throw new Error('请填写有效的模型接口地址。');
+  }
+  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+    throw new Error('接口须为不含账号、查询参数或片段的 HTTP(S) 地址。');
+  }
+  const apiKey = config.apiKey?.trim() ?? '';
+  if (/\s/.test(apiKey)) throw new Error('模型密钥不能包含空白字符。');
+  return { baseUrl: url.href.replace(/\/+$/, ''), apiKey, model: config.model.trim() };
+}
+
+export function getWebAiProviderOrigin(baseUrl: string): string | null {
+  try {
+    return new URL(normalizeWebAiDraft({ baseUrl, model: '' }).baseUrl).origin;
+  } catch {
+    return null;
+  }
+}
+
+export function changeWebAiDraftBaseUrl(draft: AiConfig, baseUrl: string): AiConfig {
+  const origin = getWebAiProviderOrigin(baseUrl);
+  return origin && origin === getWebAiProviderOrigin(draft.baseUrl)
+    ? { ...draft, baseUrl }
+    : { baseUrl, apiKey: '', model: '' };
+}
 
 export type WebAiMode = 'custom' | 'builtin';
 
@@ -90,7 +121,7 @@ export function isWebAiEnabled(): boolean {
 
 export function isWebAiConfigured(cfg: AiConfig = readWebAiConfig()): boolean {
   if (getWebAiMode() === 'builtin') return true;
-  return Boolean(cfg.baseUrl.trim() && cfg.model.trim());
+  return Boolean(getWebAiProviderOrigin(cfg.baseUrl) && cfg.model.trim());
 }
 
 export function isChatAgentActive(): boolean {
@@ -99,7 +130,7 @@ export function isChatAgentActive(): boolean {
 
 export function notifyWebAiChanged() {
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('mingyu:web-ai-changed'));
+    window.dispatchEvent(new Event('mingyu:web-ai-changed'));
   }
 }
 
@@ -111,17 +142,26 @@ export function setWebAiEnabled(enabled: boolean): void {
 }
 
 export function readWebAiConfig(): AiConfig {
+  return getWebAiMode() === 'builtin'
+    ? { baseUrl: BUILTIN_AI_BASE_URL, apiKey: '', model: 'builtin' }
+    : readCustomWebAiConfig();
+}
+
+export function readCustomWebAiConfig(): AiConfig {
   try {
-    if (getWebAiMode() === 'builtin') {
-      return {
-        baseUrl: BUILTIN_AI_BASE_URL,
-        apiKey: '',
-        model: 'builtin',
-      };
+    const baseUrl = window.localStorage.getItem(WEB_AI_STORAGE_KEYS.baseUrl) ?? '';
+    const origin = getWebAiProviderOrigin(baseUrl);
+    const stored = window.localStorage.getItem(WEB_AI_STORAGE_KEYS.credentials);
+    let apiKey = '';
+    if (origin && stored === null) {
+      apiKey = window.localStorage.getItem(WEB_AI_STORAGE_KEYS.apiKey) ?? '';
+    } else if (origin && stored) {
+      const credentials = JSON.parse(stored) as { origin?: string; apiKey?: string } | null;
+      if (credentials?.origin === origin && typeof credentials.apiKey === 'string') apiKey = credentials.apiKey;
     }
     return {
-      baseUrl: window.localStorage.getItem(WEB_AI_STORAGE_KEYS.baseUrl) ?? '',
-      apiKey: window.localStorage.getItem(WEB_AI_STORAGE_KEYS.apiKey) ?? '',
+      baseUrl,
+      apiKey,
       model: window.localStorage.getItem(WEB_AI_STORAGE_KEYS.model) ?? '',
     };
   } catch {
@@ -133,6 +173,7 @@ export function clearWebAiConfig(): void {
   try {
     window.localStorage.removeItem(WEB_AI_STORAGE_KEYS.baseUrl);
     window.localStorage.removeItem(WEB_AI_STORAGE_KEYS.apiKey);
+    window.localStorage.removeItem(WEB_AI_STORAGE_KEYS.credentials);
     window.localStorage.removeItem(WEB_AI_STORAGE_KEYS.model);
     window.localStorage.removeItem(WEB_AI_STORAGE_KEYS.activeProfileId);
     window.localStorage.removeItem(WEB_AI_STORAGE_KEYS.enabled);
@@ -143,15 +184,22 @@ export function clearWebAiConfig(): void {
 
 export function writeWebAiConfig(patch: Partial<AiConfig>): void {
   try {
+    const storage = window.localStorage;
+    const previousUrl = storage.getItem(WEB_AI_STORAGE_KEYS.baseUrl) ?? '';
+    const origin = getWebAiProviderOrigin(patch.baseUrl ?? previousUrl);
     if (patch.baseUrl !== undefined) {
-      window.localStorage.setItem(WEB_AI_STORAGE_KEYS.baseUrl, patch.baseUrl);
+      if (!origin || getWebAiProviderOrigin(previousUrl) !== origin) {
+        storage.removeItem(WEB_AI_STORAGE_KEYS.apiKey);
+        storage.removeItem(WEB_AI_STORAGE_KEYS.credentials);
+        storage.removeItem(WEB_AI_STORAGE_KEYS.model);
+      }
+      storage.setItem(WEB_AI_STORAGE_KEYS.baseUrl, patch.baseUrl);
     }
-    if (patch.apiKey !== undefined) {
-      window.localStorage.setItem(WEB_AI_STORAGE_KEYS.apiKey, patch.apiKey);
+    if (patch.apiKey !== undefined && origin) {
+      storage.setItem(WEB_AI_STORAGE_KEYS.credentials, JSON.stringify({ origin, apiKey: patch.apiKey }));
+      storage.removeItem(WEB_AI_STORAGE_KEYS.apiKey);
     }
-    if (patch.model !== undefined) {
-      window.localStorage.setItem(WEB_AI_STORAGE_KEYS.model, patch.model);
-    }
+    if (patch.model !== undefined) storage.setItem(WEB_AI_STORAGE_KEYS.model, patch.model);
   } catch {}
   notifyWebAiChanged();
 }
@@ -195,12 +243,12 @@ export function loadWebAiProfiles(): AiConfigProfile[] {
             typeof (item as AiConfigProfile).baseUrl === 'string' &&
             typeof (item as AiConfigProfile).model === 'string',
         );
-        if (valid.length > 0) return valid;
+        return valid;
       }
     }
     // 无多配置列表但已有单组旧配置时，自动平滑映射为方案 1
-    const legacy = readWebAiConfig();
-    if (legacy.baseUrl.trim() || legacy.model.trim()) {
+    const legacy = readCustomWebAiConfig();
+    if (getWebAiProviderOrigin(legacy.baseUrl)) {
       const seeded: AiConfigProfile = {
         id: 'default',
         name: inferProfileName(legacy.baseUrl, legacy.model),
@@ -234,9 +282,7 @@ export function saveWebAiProfile(input: {
   model: string;
 }): AiConfigProfile {
   const profiles = loadWebAiProfiles();
-  const cleanUrl = input.baseUrl.trim();
-  const cleanModel = input.model.trim();
-  const cleanKey = input.apiKey ?? '';
+  const { baseUrl: cleanUrl, model: cleanModel, apiKey: cleanKey = '' } = normalizeWebAiDraft(input);
   const now = new Date().toISOString();
   const targetId = input.id?.trim() || `prof_${Date.now().toString(36)}`;
   const existingIdx = profiles.findIndex((p) => p.id === targetId);
@@ -295,7 +341,9 @@ export function deleteWebAiProfile(id: string): AiConfigProfile[] {
   const nextActive =
     currentActive === id ? (profiles[0]?.id ?? null) : currentActive;
   persistWebAiProfiles(profiles, nextActive);
-  if (currentActive === id && profiles[0]) {
+  if (currentActive === id && profiles.length === 0) {
+    clearWebAiConfig();
+  } else if (currentActive === id && profiles[0]) {
     writeWebAiConfig({
       baseUrl: profiles[0].baseUrl,
       apiKey: profiles[0].apiKey,
@@ -311,26 +359,20 @@ export async function diagnoseWebAiConnection(
   cfg: Pick<AiConfig, 'baseUrl' | 'apiKey' | 'model'>,
   fetchImpl: typeof fetch = fetch,
 ): Promise<AiConnectionDiagnosis> {
-  const cleanUrl = cfg.baseUrl.trim();
-  const cleanModel = cfg.model.trim();
-  if (!cleanUrl) {
-    return { ok: false, latencyMs: 0, message: '请先填写接口地址（例如 https://api.deepseek.com/v1）。' };
-  }
+  let draft: AiConfig;
   try {
-    const parsed = new URL(cleanUrl);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return { ok: false, latencyMs: 0, message: '接口地址格式不对，必须以 http:// 或 https:// 开头。' };
-    }
-  } catch {
-    return { ok: false, latencyMs: 0, message: '接口地址格式无效，请检查是否漏了 https:// 或有多余空格。' };
+    draft = normalizeWebAiDraft(cfg);
+  } catch (err) {
+    return { ok: false, latencyMs: 0, message: (err as Error).message };
   }
+  const cleanModel = draft.model;
 
   const startedAt = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12_000);
   try {
     const models = await listModels(
-      { baseUrl: cleanUrl, apiKey: cfg.apiKey },
+      draft,
       fetchImpl,
       controller.signal,
     );

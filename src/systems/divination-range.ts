@@ -20,11 +20,16 @@ export async function partitionDivinationRange<T>(bounds: Bounds, settings: Cloc
   label: string;
   termOffsetsDays?: number[];
   clockHours?: number[];
+  extraCuts?: readonly number[];
   calculate: (timestamp: number) => T | Promise<T>;
   fingerprint: (value: T) => string;
   check?: (value: T) => void;
 }): Promise<Segment<T>[]> {
   const cuts = await divinationBoundaries(bounds.start, bounds.end, settings, options.termOffsetsDays, options.clockHours);
+  if (options.extraCuts?.length) {
+    cuts.push(...options.extraCuts.filter((timestamp) => timestamp > bounds.start && timestamp < bounds.end && !cuts.includes(timestamp)));
+    cuts.sort((a, b) => a - b);
+  }
   const branches: Segment<T>[] = [];
   let previousKey: string | undefined;
   for (let i = 0; i < cuts.length - 1; i++) {

@@ -54,17 +54,17 @@ function moshierMeanApogeeLongitude(jd: number): number {
   return normalizeLongitude((modArcSeconds(lp - mp + 648_000) / 3600 + 360) % 360);
 }
 
-function trueNodeLongitude(utcMs: number): number {
+function trueNodeLongitude(utcMs: number, moonAt = GeoMoon): number {
   const time = MakeTime(new Date(utcMs));
   const rotation = Rotation_EQJ_ECT(time);
-  const center = GeoMoon(time);
+  const center = moonAt(time);
   // 极短的两点位置差分会在停逆附近放大舍入误差。
   // 在惯性系求四阶速度，随后按同一瞬时旋转r、v，保持真交点的r×v定义。
   const stepDays = 1 / 24;
-  const before = GeoMoon(time.AddDays(-stepDays));
-  const after = GeoMoon(time.AddDays(stepDays));
-  const before2 = GeoMoon(time.AddDays(-2 * stepDays));
-  const after2 = GeoMoon(time.AddDays(2 * stepDays));
+  const before = moonAt(time.AddDays(-stepDays));
+  const after = moonAt(time.AddDays(stepDays));
+  const before2 = moonAt(time.AddDays(-2 * stepDays));
+  const after2 = moonAt(time.AddDays(2 * stepDays));
   const velocity = (axis: 'x' | 'y' | 'z') =>
     (8 * (after[axis] - before[axis]) - (after2[axis] - before2[axis])) / (12 * stepDays);
   const state = RotateState(
@@ -100,20 +100,23 @@ const planets: readonly [string, Body, string][] = [
   ['太阳', Astronomy.Body.Sun, '日'], ['太阴', Astronomy.Body.Moon, '月'], ['辰星(水)', Astronomy.Body.Mercury, '水'],
   ['太白(金)', Astronomy.Body.Venus, '金'], ['荧惑(火)', Astronomy.Body.Mars, '火'], ['岁星(木)', Astronomy.Body.Jupiter, '木'], ['镇星(土)', Astronomy.Body.Saturn, '土'],
 ];
-function planetLongitude(body: Body, timestamp: number) {
-  const time = Astronomy.MakeTime(new Date(timestamp));
+function planetLongitude(body: Body, time: ReturnType<typeof MakeTime>) {
   return body === Astronomy.Body.Moon ? Astronomy.EclipticGeoMoon(time).lon : Astronomy.Ecliptic(Astronomy.GeoVector(body, time, true)).elon;
 }
 
 /** 周期搜索只读取指定星曜的黄经，避免为每次求根重复计算所有星体与逆行状态。 */
-export function sampleLongitudes(timestamp: number, names: readonly string[], options?: { nodeModel?: 'true' | 'mean' }) {
+export function sampleLongitudes(timestamp: number, names: readonly string[], options?: { nodeModel?: 'true' | 'mean' }, moonAt?: typeof GeoMoon) {
   if (!Number.isFinite(timestamp)) throw new Error('星位计算时刻无效。');
   const wanted = new Set(names), result: Array<{ name: string; longitude: number }> = [];
-  for (const [name, body] of planets) if (wanted.has(name)) result.push({ name, longitude: normalizeLongitude(planetLongitude(body, timestamp)) });
+  let time: ReturnType<typeof MakeTime> | undefined;
+  for (const [name, body] of planets) if (wanted.has(name)) {
+    time ??= MakeTime(new Date(timestamp));
+    result.push({ name, longitude: normalizeLongitude(planetLongitude(body, time)) });
+  }
   if (wanted.has('罗睺(火余)') || wanted.has('计都(土余)')) {
     const node = options?.nodeModel === 'mean'
       ? moshierMeanNodeLongitude(timestampToJulianDay(timestamp))
-      : trueNodeLongitude(timestamp);
+      : trueNodeLongitude(timestamp, moonAt);
     if (wanted.has('罗睺(火余)')) result.push({ name: '罗睺(火余)', longitude: node });
     if (wanted.has('计都(土余)')) result.push({ name: '计都(土余)', longitude: normalizeLongitude(node + 180) });
   }
@@ -123,11 +126,30 @@ export function sampleLongitudes(timestamp: number, names: readonly string[], op
   return result;
 }
 
+export function createPeriodLongitudeSampler() {
+  const lunarVectors = new Map<number, ReturnType<typeof GeoMoon>>();
+  const moonAt: typeof GeoMoon = (date) => {
+    const time = MakeTime(date);
+    // GeoMoon's inertial coordinates depend on TT; reuse only exact TT matches.
+    let vector = lunarVectors.get(time.tt);
+    if (!vector) {
+      vector = GeoMoon(time);
+      if (lunarVectors.size >= 16_384) lunarVectors.clear();
+      lunarVectors.set(time.tt, vector);
+    }
+    return vector;
+  };
+  return (timestamp: number, names: readonly string[]) => sampleLongitudes(timestamp, names, undefined, moonAt);
+}
+
 /** 七政使用现代星历；月交点（支持真交点与平均交点）、平均月孛和紫炁分别标记来源。 */
 export function positionsAt(timestamp: number, options?: { nodeModel?: 'true' | 'mean' }) {
   if (!Number.isFinite(timestamp)) throw new Error('星位计算时刻无效。');
-  const regular = planets.map(([name, body, key]) => ({ name, kind: '七政' as const, key, longitude: normalizeLongitude(planetLongitude(body, timestamp)),
-    retrograde: body === Astronomy.Body.Sun || body === Astronomy.Body.Moon ? false : signedAngle(planetLongitude(body, timestamp - 432_000), planetLongitude(body, timestamp + 432_000)) < 0,
+  const center = MakeTime(new Date(timestamp));
+  const before = MakeTime(new Date(timestamp - 432_000));
+  const after = MakeTime(new Date(timestamp + 432_000));
+  const regular = planets.map(([name, body, key]) => ({ name, kind: '七政' as const, key, longitude: normalizeLongitude(planetLongitude(body, center)),
+    retrograde: body === Astronomy.Body.Sun || body === Astronomy.Body.Moon ? false : signedAngle(planetLongitude(body, before), planetLongitude(body, after)) < 0,
     source: 'Astronomy Engine 地心视黄经', precision: '现代天文计算' as const }));
   const useMeanNode = options?.nodeModel === 'mean';
   const lilith = moshierMeanLilithLongitude(timestamp);
@@ -153,10 +175,10 @@ export function ascendantLongitude(timestamp: number, latitude: number, longitud
   const ramc = normalizeLongitude(gst * 15 + longitude) * (Math.PI / 180);
   const eps = Astronomy.e_tilt(time).tobl * (Math.PI / 180);
   const phi = latitude * (Math.PI / 180);
-  return normalizeLongitude(
-    Math.atan2(Math.cos(ramc), -(Math.sin(eps) * Math.tan(phi) + Math.cos(eps) * Math.sin(ramc))) *
-      (180 / Math.PI),
-  );
+  const intersection = Math.atan2(Math.cos(ramc), -(Math.sin(eps) * Math.tan(phi) + Math.cos(eps) * Math.sin(ramc)));
+  // Dot the equatorial intersection vector with the local east direction.
+  const east = -Math.sin(ramc) * Math.cos(intersection) + Math.cos(ramc) * Math.sin(intersection) * Math.cos(eps);
+  return normalizeLongitude((intersection + (east < 0 ? Math.PI : 0)) * (180 / Math.PI));
 }
 
 export function skyAt(timestamp: number, latitude: number, longitude: number) {

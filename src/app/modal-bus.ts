@@ -1,5 +1,6 @@
-import type { Method } from '../schema';
+import type { SynastryRelationship } from '../systems/focus-presets';
 import type { BirthPlaceModalOptions } from '../v2-ui/birth-place-modal';
+import type { InspirationContextMode, InspirationMethod } from '../v2-ui/inspiration-library-data';
 
 export interface PlaceModalSession {
   key: number;
@@ -8,7 +9,9 @@ export interface PlaceModalSession {
 
 export interface InspirationModalSession {
   key: number;
-  method?: Method;
+  method?: InspirationMethod;
+  mode?: InspirationContextMode;
+  compatRelationship?: SynastryRelationship;
   selectedQuestion?: string;
   onSelect: (question: string) => void;
 }

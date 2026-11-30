@@ -18,7 +18,7 @@ import {
 } from '../../../web-boards/tarot-card-art';
 import { UiSegmentedControl } from '../shared/UiSegmentedControl';
 import { Select } from '../../../components/ui';
-import { clearVisualBoard, renderVisualBoard } from '../../../web-boards';
+import { useVisualBoard } from '../../hooks/useVisualBoard';
 import { getDefaultPromptTier, LivePromptAiDock, type PromptTier } from './LivePromptAiDock';
 import { useLiveDivinationCalc } from './useLiveDivinationCalc';
 import {
@@ -571,6 +571,19 @@ function LenormandCardFace({ card }: { card: { id: number; name: string } }) {
   );
 }
 
+export function waitForCardBatch(signal: AbortSignal, delay = 110): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, delay);
+    signal.addEventListener('abort', finish, { once: true });
+  });
+}
+
 export function CardDrawStudio({
   method,
   showSubmitButton = false,
@@ -628,25 +641,25 @@ export function CardDrawStudio({
   const [promptTier, setPromptTier] = React.useState<PromptTier>(() => getDefaultPromptTier(false));
   const [mobileConfigOpen, setMobileConfigOpen] = React.useState(false);
   const shuffledDeckRef = React.useRef<Array<ShuffledTarotCard | ShuffledLenormandCard> | null>(null);
-  const drawingRef = React.useRef(false);
+  const drawingRef = React.useRef<AbortController | null>(null);
   const shuffleTimerRef = React.useRef<number | null>(null);
-  const batchTimerRef = React.useRef<number | null>(null);
   const boardHostRef = React.useRef<HTMLDivElement | null>(null);
 
-  const clearCardTimers = React.useCallback(() => {
+  const invalidateDraw = React.useCallback(() => {
+    drawingRef.current?.abort();
+    drawingRef.current = null;
+    shuffledDeckRef.current = null;
     if (shuffleTimerRef.current !== null) {
       window.clearTimeout(shuffleTimerRef.current);
       shuffleTimerRef.current = null;
     }
-    if (batchTimerRef.current !== null) {
-      window.clearTimeout(batchTimerRef.current);
-      batchTimerRef.current = null;
-    }
-    setIsShufflingCards(false);
-    setIsBatchDrawing(false);
   }, []);
 
-  React.useEffect(() => clearCardTimers, [clearCardTimers]);
+  const clearCardTimers = React.useCallback(() => {
+    invalidateDraw();
+    setIsShufflingCards(false);
+    setIsBatchDrawing(false);
+  }, [invalidateDraw]);
 
   React.useEffect(() => {
     const syncDeck = () => {
@@ -669,6 +682,13 @@ export function CardDrawStudio({
   const currentSpread = spreads.find((s) => s.id === currentSpreadId) ?? spreads[0]!;
   const currentMode = isTarot ? tarotDrawMode : lenormandDrawMode;
   const drawn = isTarot ? tarotDrawnCards : lenormandDrawnCards;
+  React.useLayoutEffect(() => {
+    setIsShufflingCards(false);
+    setIsBatchDrawing(false);
+    setPickedFanIndices([]);
+    return invalidateDraw;
+  }, [method, currentSpreadId, currentMode, tarotDeckScope, tarotReversalMode, invalidateDraw]);
+
   const backUrl = React.useMemo(() => getSharedCardBackUrl(), [skinTick]);
 
   React.useEffect(() => {
@@ -711,14 +731,17 @@ export function CardDrawStudio({
     onChangeTarotDrawnCards,
   ]);
 
-  const drawSingleNext = async (currentCards: DrawnCardItem[], pickIndex?: number) => {
+  const drawSingleNext = async (currentCards: DrawnCardItem[], signal: AbortSignal, pickIndex?: number) => {
+    if (signal.aborted) return null;
     if (!shuffledDeckRef.current || currentCards.length === 0) {
-      shuffledDeckRef.current = isTarot
+      const shuffled = isTarot
         ? await createShuffledTarotDeck({
             majorOnly: tarotDeckScope === 'major',
             reversalMode: tarotReversalMode,
           })
         : await createShuffledLenormandDeck();
+      if (signal.aborted) return null;
+      shuffledDeckRef.current = shuffled;
     }
     const next = await drawNext(
       isTarot ? 'tarot' : 'lenormand',
@@ -736,7 +759,7 @@ export function CardDrawStudio({
         pickIndex,
       },
     );
-    return [...currentCards, next.card];
+    return signal.aborted ? null : [...currentCards, next.card];
   };
 
   const triggerDrawNext = async (fanIndex?: number) => {
@@ -748,7 +771,8 @@ export function CardDrawStudio({
     ) {
       return;
     }
-    drawingRef.current = true;
+    const batch = new AbortController();
+    drawingRef.current = batch;
     try {
       const available = Array.from({ length: deckCount }, (_, i) => i).filter(
         (idx) => !pickedFanIndices.includes(idx),
@@ -759,14 +783,15 @@ export function CardDrawStudio({
           : available.length > 0
             ? available[Math.floor(Math.random() * available.length)]!
             : undefined;
-      const updated = await drawSingleNext(drawn, chosenSlot);
+      const updated = await drawSingleNext(drawn, batch.signal, chosenSlot);
+      if (drawingRef.current !== batch || !updated) return;
       if (typeof chosenSlot === 'number') {
         setPickedFanIndices((prev) => (prev.includes(chosenSlot) ? prev : [...prev, chosenSlot]));
       }
       if (isTarot) onChangeTarotDrawnCards(updated);
       else onChangeLenormandDrawnCards(updated);
     } finally {
-      drawingRef.current = false;
+      if (drawingRef.current === batch) drawingRef.current = null;
     }
   };
 
@@ -787,7 +812,8 @@ export function CardDrawStudio({
 
   const triggerDrawRemaining = async () => {
     if (isShufflingCards || drawingRef.current || drawn.length >= currentSpread.cardCount) return;
-    drawingRef.current = true;
+    const batch = new AbortController();
+    drawingRef.current = batch;
     setIsBatchDrawing(true);
     try {
       let acc = [...drawn];
@@ -800,7 +826,9 @@ export function CardDrawStudio({
           available.length > 0
             ? available[Math.floor(Math.random() * available.length)]!
             : undefined;
-        acc = await drawSingleNext(acc, slot);
+        const next = await drawSingleNext(acc, batch.signal, slot);
+        if (drawingRef.current !== batch || !next) return;
+        acc = next;
         if (typeof slot === 'number') {
           picked = [...picked, slot];
           setPickedFanIndices(picked);
@@ -808,15 +836,15 @@ export function CardDrawStudio({
         if (isTarot) onChangeTarotDrawnCards(acc);
         else onChangeLenormandDrawnCards(acc);
         if (acc.length < currentSpread.cardCount) {
-          await new Promise<void>((resolve) => {
-            batchTimerRef.current = window.setTimeout(resolve, 110);
-          });
+          await waitForCardBatch(batch.signal);
+          if (drawingRef.current !== batch) return;
         }
       }
     } finally {
-      batchTimerRef.current = null;
-      drawingRef.current = false;
-      setIsBatchDrawing(false);
+      if (drawingRef.current === batch) {
+        drawingRef.current = null;
+        setIsBatchDrawing(false);
+      }
     }
   };
 
@@ -831,20 +859,25 @@ export function CardDrawStudio({
 
   const triggerDrawAllRandom = async () => {
     if (isShufflingCards || isBatchDrawing || drawingRef.current) return;
-    drawingRef.current = true;
+    const batch = new AbortController();
+    drawingRef.current = batch;
     setIsBatchDrawing(true);
     try {
       shuffledDeckRef.current = null;
       setPickedFanIndices([]);
       let acc: DrawnCardItem[] = [];
       for (let i = 0; i < currentSpread.cardCount; i += 1) {
-        acc = await drawSingleNext(acc);
+        const next = await drawSingleNext(acc, batch.signal);
+        if (drawingRef.current !== batch || !next) return;
+        acc = next;
       }
       if (isTarot) onChangeTarotDrawnCards(acc);
       else onChangeLenormandDrawnCards(acc);
     } finally {
-      drawingRef.current = false;
-      setIsBatchDrawing(false);
+      if (drawingRef.current === batch) {
+        drawingRef.current = null;
+        setIsBatchDrawing(false);
+      }
     }
   };
 
@@ -865,29 +898,7 @@ export function CardDrawStudio({
     autoSaveMode: currentMode === 'manual' ? 'on-engage' : 'immediate',
   });
 
-  React.useEffect(() => {
-    const host = boardHostRef.current;
-    if (!host || !hasCompleteSpread || currentMode === 'manual') {
-      if (host) clearVisualBoard(host);
-      return;
-    }
-    if (!calc.result) return;
-    let cancelled = false;
-    void renderVisualBoard(host, method, calc.result).then((ok) => {
-      if (cancelled && host) clearVisualBoard(host);
-      if (!ok && host) clearVisualBoard(host);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [calc.result, currentMode, hasCompleteSpread, method]);
-
-  React.useEffect(() => {
-    const host = boardHostRef.current;
-    return () => {
-      if (host) clearVisualBoard(host);
-    };
-  }, []);
+  useVisualBoard(boardHostRef, method, hasCompleteSpread && currentMode !== 'manual' ? calc.result : null);
 
   const stepBar =
     currentMode === 'interactive' && !hasCompleteSpread ? (
@@ -924,7 +935,7 @@ export function CardDrawStudio({
                 { value: 'manual', label: '手动录牌' },
               ]}
               onChange={(next) => {
-                shuffledDeckRef.current = null;
+                clearCardTimers();
                 if (isTarot) {
                   onChangeTarotDrawnCards([]);
                   onChangeTarotDrawMode(next);
@@ -957,7 +968,7 @@ export function CardDrawStudio({
             aria-label={`选择${isTarot ? '塔罗' : '雷诺曼'}牌阵`}
             value={currentSpreadId}
             onValueChange={(val) => {
-              shuffledDeckRef.current = null;
+              clearCardTimers();
               if (isTarot) {
                 onChangeTarotDrawnCards([]);
                 onChangeTarotSpreadId(val);
@@ -1000,7 +1011,7 @@ export function CardDrawStudio({
                 { value: 'major', label: '大阿22' },
               ]}
               onChange={(nextScope) => {
-                shuffledDeckRef.current = null;
+                clearCardTimers();
                 onChangeTarotDrawnCards([]);
                 onChangeTarotDeckScope(nextScope);
               }}
@@ -1014,7 +1025,7 @@ export function CardDrawStudio({
                   { value: 'upright-only', label: '仅正位' },
                 ]}
                 onChange={(nextRev) => {
-                  shuffledDeckRef.current = null;
+                  clearCardTimers();
                   onChangeTarotDrawnCards([]);
                   onChangeTarotReversalMode(nextRev);
                 }}

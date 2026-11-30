@@ -1,4 +1,4 @@
-import { defineConfig, type Plugin, type ViteDevServer } from 'vite';
+import { defineConfig, loadEnv, type Plugin, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { createHash } from 'node:crypto';
@@ -7,11 +7,12 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { characterVersion } from './scripts/character-version.mjs';
 import { asteroidAssets } from './scripts/asteroid-version.mjs';
+import { qizhengPeriodAssets, qizhengPeriodDirectory } from './scripts/qizheng-period-version.mjs';
 import { staticDataAssets } from './scripts/static-data-version.mjs';
 import { generateApiDocsHtml, generateApiDocsMarkdown } from './scripts/generate-api-docs';
 import { generateOpenApiDocument } from './scripts/generate-openapi';
 import { buildSkillZipBuffer } from './scripts/build-skill-package.mjs';
-import { resolveBrandConfig } from './src/brand-config';
+import { resolveApiOrigin, resolveBrandConfig, type BrandConfig } from './src/brand-config';
 
 interface VersionedAssetSpec {
   name: string;
@@ -87,8 +88,19 @@ const asteroidData = versionedJsonAssetsPlugin({
   filePattern: /(?:ceres|pallas|juno|vesta)\.json/,
   loadAssets: (directory) => {
     const { version, assets } = asteroidAssets(directory);
-    return { version, files: assets as Record<string, string> };
+    return { version, files: assets };
   },
+});
+
+const qizhengPeriodData = versionedJsonAssetsPlugin({
+  name: 'qizheng-period-data-assets',
+  urlPrefix: '/qizheng-period-data/',
+  outputPrefix: 'qizheng-period-data',
+  directory: fileURLToPath(new URL('.', import.meta.url)),
+  versionFile: fileURLToPath(new URL(`./${qizhengPeriodDirectory}/version.json`, import.meta.url)),
+  mismatchMessage: '七政周期版本与内容不一致；运行 node scripts/qizheng-period-version.mjs --write。',
+  filePattern: /shard-\d{4}-\d{4}\.json/,
+  loadAssets: qizhengPeriodAssets,
 });
 
 const staticDataPlugin = versionedJsonAssetsPlugin({
@@ -102,7 +114,8 @@ const staticDataPlugin = versionedJsonAssetsPlugin({
   loadAssets: (rootDir) => staticDataAssets(rootDir),
 });
 
-function aiConnectArtifactsPlugin(): Plugin {
+function aiConnectArtifactsPlugin(brand: BrandConfig): Plugin {
+  const apiOrigin = resolveApiOrigin(undefined, brand);
   const rootDir = dirname(fileURLToPath(import.meta.url));
   let cachedZip: Buffer | undefined;
 
@@ -117,25 +130,21 @@ function aiConnectArtifactsPlugin(): Plugin {
           return;
         }
         if (pathname === '/api-docs' || pathname === '/api-docs/' || pathname === '/api-docs/index.html') {
-          const html = generateApiDocsHtml();
+          const html = generateApiDocsHtml(apiOrigin);
           response.setHeader('content-type', 'text/html; charset=utf-8');
           response.setHeader('cache-control', 'no-store');
           response.end(method === 'HEAD' ? undefined : html);
           return;
         }
         if (pathname === '/api-docs.md') {
-          const host = request.headers.host;
-          const base = host ? `http://${host}` : 'https://your-mingyu-domain.example';
-          const md = generateApiDocsMarkdown(base);
+          const md = generateApiDocsMarkdown(apiOrigin);
           response.setHeader('content-type', 'text/markdown; charset=utf-8');
           response.setHeader('cache-control', 'no-store');
           response.end(method === 'HEAD' ? undefined : md);
           return;
         }
         if (pathname === '/openapi.json') {
-          const host = request.headers.host;
-          const base = host ? `http://${host}` : 'https://your-mingyu-domain.example';
-          const spec = JSON.stringify(generateOpenApiDocument(base), null, 2);
+          const spec = JSON.stringify(generateOpenApiDocument(apiOrigin), null, 2);
           response.setHeader('content-type', 'application/json; charset=utf-8');
           response.setHeader('access-control-allow-origin', '*');
           response.setHeader('cache-control', 'no-store');
@@ -143,9 +152,7 @@ function aiConnectArtifactsPlugin(): Plugin {
           return;
         }
         if (pathname === '/downloads/mingyu-skill.zip') {
-          if (!cachedZip) {
-            cachedZip = buildSkillZipBuffer(rootDir, { rebuildCli: true });
-          }
+          cachedZip ??= buildSkillZipBuffer(rootDir);
           response.setHeader('content-type', 'application/zip');
           response.setHeader('content-disposition', 'attachment; filename="mingyu-skill.zip"');
           response.setHeader('content-length', String(cachedZip.length));
@@ -157,10 +164,10 @@ function aiConnectArtifactsPlugin(): Plugin {
       });
     },
     generateBundle() {
-      this.emitFile({ type: 'asset', fileName: 'api-docs/index.html', source: generateApiDocsHtml() });
-      this.emitFile({ type: 'asset', fileName: 'api-docs.md', source: generateApiDocsMarkdown() });
-      this.emitFile({ type: 'asset', fileName: 'openapi.json', source: JSON.stringify(generateOpenApiDocument(), null, 2) });
-      const zipBuffer = buildSkillZipBuffer(rootDir, { rebuildCli: true });
+      this.emitFile({ type: 'asset', fileName: 'api-docs/index.html', source: generateApiDocsHtml(apiOrigin) });
+      this.emitFile({ type: 'asset', fileName: 'api-docs.md', source: generateApiDocsMarkdown(apiOrigin) });
+      this.emitFile({ type: 'asset', fileName: 'openapi.json', source: JSON.stringify(generateOpenApiDocument(apiOrigin), null, 2) });
+      const zipBuffer = buildSkillZipBuffer(rootDir);
       this.emitFile({ type: 'asset', fileName: 'downloads/mingyu-skill.zip', source: zipBuffer });
     },
   };
@@ -206,12 +213,15 @@ function swVersionStampPlugin(): Plugin {
       const swPath = join(outDir, 'sw.js');
       const swSource = readFileSync(swPath, 'utf8');
       if (!swSource.includes('__MINGYU_SW_VERSION__')) return;
-      const hash = createHash('sha256');
+      const hash = createHash('sha256').update(swSource);
       const charVersionPath = join(rootDir, 'src/data/characters/version.json');
       const staticVersionPath = join(rootDir, 'src/data/static-data-version.json');
       const asteroidVersionPath = join(rootDir, 'src/systems/astrology/data/version.json');
       for (const file of [
         join(outDir, 'index.html'),
+        join(outDir, 'manifest.webmanifest'),
+        join(outDir, 'theme-init.js'),
+        join(rootDir, qizhengPeriodDirectory, 'version.json'),
         charVersionPath,
         staticVersionPath,
         asteroidVersionPath,
@@ -239,7 +249,9 @@ function swVersionStampPlugin(): Plugin {
       const staticVersion = (JSON.parse(readFileSync(staticVersionPath, 'utf8')) as { version: string }).version;
       const asteroidVersion = (JSON.parse(readFileSync(asteroidVersionPath, 'utf8')) as { version: string }).version;
 
+      const defaultCardBack = '/cards/lenormand/back.webp';
       const coreAssets = [
+        { url: defaultCardBack, bytes: statSync(join(outDir, defaultCardBack)).size },
         ...listDirFilesWithSizes(join(outDir, 'assets'), '/assets', (name) => !name.endsWith('.map')),
         ...listDirFilesWithSizes(
           join(outDir, 'static-data', staticVersion),
@@ -281,87 +293,96 @@ function swVersionStampPlugin(): Plugin {
   };
 }
 
-function brandConfigHtmlPlugin(): Plugin {
-  const brand = resolveBrandConfig();
-  const defaultSlogan = '观四时之命，译数术之语';
+const configRoot = dirname(fileURLToPath(import.meta.url));
+
+function escapeHtmlText(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function escapeHtmlAttribute(value: string): string {
+  return escapeHtmlText(value).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function brandConfigHtmlPlugin(brand: BrandConfig): Plugin {
+  const renderManifest = (manifestPath: string) => {
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+    return JSON.stringify({
+      ...manifest,
+      name: brand.appFullName,
+      short_name: brand.appName,
+      description: brand.description,
+    }, null, 2) + '\n';
+  };
   return {
     name: 'mingyu-brand-config',
     transformIndexHtml(html) {
-      let next = html.replace(/<title>[^<]*<\/title>/, `<title>${brand.appName}</title>`);
-      if (brand.appName !== '命语') {
-        next = next.replace(
-          /<meta name="apple-mobile-web-app-title" content="[^"]*">/,
-          `<meta name="apple-mobile-web-app-title" content="${brand.appName}">`,
-        );
-      }
-      if (brand.appSlogan && brand.appSlogan !== defaultSlogan) {
-        next = next.replace(defaultSlogan, brand.appSlogan);
-      } else if (brand.appName !== '命语' && !brand.appSlogan) {
-        next = next.replace(`${defaultSlogan}。`, '');
-      }
-      return next;
+      return html
+        .replace(/<title>[^<]*<\/title>/, () => `<title>${escapeHtmlText(brand.appName)}</title>`)
+        .replace(/<meta name="apple-mobile-web-app-title" content="[^"]*">/,
+          () => `<meta name="apple-mobile-web-app-title" content="${escapeHtmlAttribute(brand.appName)}">`)
+        .replace(/<meta name="description" content="[^"]*">/,
+          () => `<meta name="description" content="${escapeHtmlAttribute(brand.description)}">`);
+    },
+    configureServer(server) {
+      server.middlewares.use('/manifest.webmanifest', (request, response, next) => {
+        if (!['GET', 'HEAD'].includes(request.method ?? '')) return next();
+        response.setHeader('content-type', 'application/manifest+json; charset=utf-8');
+        response.end(request.method === 'HEAD' ? undefined : renderManifest(join(configRoot, 'public/manifest.webmanifest')));
+      });
     },
     writeBundle(outputOptions) {
-      if (
-        brand.appName === '命语' &&
-        brand.appFullName === '命语' &&
-        brand.appSlogan === defaultSlogan
-      ) {
-        return;
-      }
-      const outDir = outputOptions.dir ?? join(dirname(fileURLToPath(import.meta.url)), 'dist-independent');
-      const manifestPath = join(outDir, 'manifest.webmanifest');
-      try {
-        const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
-        manifest.name = brand.appFullName;
-        manifest.short_name = brand.appName;
-        if (brand.appSlogan) {
-          manifest.description = `${brand.appSlogan}。`;
-        }
-        writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
-      } catch {}
+      const manifestPath = join(outputOptions.dir ?? join(configRoot, 'dist-independent'), 'manifest.webmanifest');
+      writeFileSync(manifestPath, renderManifest(manifestPath), 'utf8');
     },
   };
 }
 
-export default defineConfig({
-  plugins: [
-    react(),
-    tailwindcss(),
-    brandConfigHtmlPlugin(),
-    characterAssets,
-    asteroidData,
-    staticDataPlugin,
-    aiConnectArtifactsPlugin(),
-    swVersionStampPlugin(),
-  ],
-  define: { __MINGYU_BROWSER_ASSETS__: 'true', __MINGYU_WORKER_ASSETS__: 'false' },
-  worker: { format: 'es' },
-  build: {
-    outDir: 'dist-independent',
-    manifest: true,
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (!id.includes('node_modules')) return undefined;
-          if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) {
-            return 'vendor-react';
-          }
-          if (id.includes('/@radix-ui/') || id.includes('/lucide-react/')) {
-            return 'vendor-ui';
-          }
-          if (id.includes('/astronomy-engine/') || id.includes('/caelus/')) {
-            return 'vendor-astronomy';
-          }
-          if (id.includes('/tyme4ts/')) {
-            return 'vendor-tyme';
-          }
-          if (id.includes('/zod/')) {
-            return 'vendor-zod';
-          }
-          return 'vendor-misc';
+export default defineConfig(({ mode }) => {
+  const brand = resolveBrandConfig(loadEnv(mode, configRoot, 'VITE_'));
+  return {
+    plugins: [
+      react(),
+      tailwindcss(),
+      brandConfigHtmlPlugin(brand),
+      characterAssets,
+      asteroidData,
+      qizhengPeriodData,
+      staticDataPlugin,
+      aiConnectArtifactsPlugin(brand),
+      swVersionStampPlugin(),
+    ],
+    define: {
+      __MINGYU_BROWSER_ASSETS__: 'true',
+      __MINGYU_WORKER_ASSETS__: 'false',
+      __MINGYU_BRAND_CONFIG__: JSON.stringify(brand),
+    },
+    worker: { format: 'es' },
+    build: {
+      outDir: 'dist-independent',
+      manifest: true,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) {
+              return 'vendor-react';
+            }
+            if (id.includes('/@radix-ui/') || id.includes('/lucide-react/')) {
+              return 'vendor-ui';
+            }
+            if (id.includes('/astronomy-engine/') || id.includes('/caelus/')) {
+              return 'vendor-astronomy';
+            }
+            if (id.includes('/tyme4ts/')) {
+              return 'vendor-tyme';
+            }
+            if (id.includes('/zod/')) {
+              return 'vendor-zod';
+            }
+            return 'vendor-misc';
+          },
         },
       },
     },
-  },
+  };
 });

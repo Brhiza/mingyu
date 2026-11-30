@@ -646,6 +646,7 @@ export function AgentChatPanel({
                             )}
                           </button>
                         ) : null}
+                        {msg.status === 'incomplete' ? <span>回复达到长度上限，尚未完成</span> : null}
                         {msg.status === 'stopped' ? <span>已停止</span> : null}
                         {msg.status === 'error' ? (
                           <span className="text-[var(--danger-text)]">请求失败</span>

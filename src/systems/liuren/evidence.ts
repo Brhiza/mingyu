@@ -3,7 +3,8 @@
 import type { LiurenChart } from './chart';
 import type { LiurenData, LiurenLesson, LiurenOrdinaryTransmissionCandidate, LiurenOrdinaryTransmissionStage, LiurenTransmission } from './types';
 import { getBranchWuxing, getStemWuxing, getVoidBranches, isKe, isSheng } from '../calendar';
-import { DAYTIME_BRANCHES, getDayStemResidence, getNoblemanBranch, getGanZhiWuxing } from './plate';
+import { resolveNoblemanDayNight } from '../nobleman-day-night';
+import { getDayStemResidence, getNoblemanBranch, getGanZhiWuxing } from './plate';
 import { formatLiurenOrdinaryStage, getLiurenOrdinaryCandidateStatusLabel } from './ordinary-adjudication';
 
 
@@ -811,14 +812,12 @@ function buildCalculationFact(
   const hourBranch = data.ganzhi.hour.charAt(1);
   const expectedDayNight =
     hourBranch === data.divinationBranch
-      ? DAYTIME_BRANCHES.has(data.divinationBranch)
-        ? '昼占'
-        : '夜占'
+      ? resolveNoblemanDayNight(data.termReferenceTimestamp ?? data.timestamp, hourBranch, { ...data.dayNightLocation, dayNightMode: data.dayNightMode }).dayNight
       : undefined;
   const dayNight =
     expectedDayNight && data.dayNight === expectedDayNight ? expectedDayNight : '未列';
   const expectedNoblemanBranch =
-    dayNight !== '未列' ? getNoblemanBranch(dayStem, dayNight) : undefined;
+    dayNight !== '未列' ? getNoblemanBranch(dayStem, dayNight, data.guiRenTable) : undefined;
   const noblemanBranch =
     expectedNoblemanBranch && data.noblemanBranch === expectedNoblemanBranch
       ? expectedNoblemanBranch
@@ -838,7 +837,7 @@ function buildCalculationFact(
     dayStem,
     dayStemResidence,
     xunKong: [...xunKong],
-    promptText: `四柱干支为年${data.ganzhi.year}、月${data.ganzhi.month}、日${data.ganzhi.day}、时${data.ganzhi.hour}；月将${data.monthLeader}加占时${data.divinationBranch}；${dayNight}，日干贵人${noblemanBranch ?? '未列'}${noblemanGroundBranch ? `临地盘${noblemanGroundBranch}` : ''}；日干${dayStem}寄${dayStemResidence ?? '未列'}；日柱旬空${xunKong.join('、') || '未列'}`,
+    promptText: `四柱干支为年${data.ganzhi.year}、月${data.ganzhi.month}、日${data.ganzhi.day}、时${data.ganzhi.hour}；月将${data.monthLeader}加占时${data.divinationBranch}；${dayNight}，日干贵人${noblemanBranch ?? '未列'}${noblemanGroundBranch ? `临地盘${noblemanGroundBranch}` : ''}；日干${dayStem}寄${dayStemResidence ?? '未列'}；日柱旬空${xunKong.join('、') || '未列'}${data.dayNightRule ? `；${data.dayNightRule}` : ''}`,
     sources: [
       '占时四柱与月将中气切换计算',
       '月将加时天地盘规则',

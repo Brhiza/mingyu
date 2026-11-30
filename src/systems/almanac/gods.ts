@@ -1,5 +1,5 @@
 import { SolarDay, SolarTime } from 'tyme4ts';
-import { EARTHLY_BRANCHES } from '../calendar';
+import { getSolarTermTime, EARTHLY_BRANCHES } from '../calendar';
 import { getBranchIndex, getSixtyCycleIndex } from '../ganzhi-foundation';
 import { getBaseDayGods, getGodLuck } from './rules';
 
@@ -202,7 +202,7 @@ export function getAlmanacSolarDayGods(
   const day = cycleDay.getSixtyCycle();
   const term = referenceTime.getTerm();
   const nextSeason = term.next((3 - term.getIndex() + 24) % 6 || 6);
-  const secondsToNextSeason = nextSeason.getJulianDay().getSolarTime().subtract(referenceTime);
+  const secondsToNextSeason = getSolarTermTime(nextSeason).subtract(referenceTime);
   const earthPeriod = secondsToNextSeason > 0 && secondsToNextSeason <= 18 * 86400;
   const season = Math.floor(month.getEarthBranch().next(-2).getIndex() / 3);
   const motherBranches = earthPeriod ? '巳午' : ['亥子', '寅卯', '辰戌丑未', '申酉'][season];
@@ -214,11 +214,11 @@ export function getAlmanacSolarDayGods(
   }
   const dayTerm = solarDay.getTerm();
   const nextPrincipalTerm = dayTerm.next((24 - dayTerm.getIndex()) % 6 || 6);
-  if (nextPrincipalTerm.getJulianDay().getSolarTime().getSolarDay().subtract(solarDay) === 1) {
+  if (getSolarTermTime(nextPrincipalTerm).getSolarDay().subtract(solarDay) === 1) {
     gods.push({ name: '四离', luck: '凶' });
   }
   const nextSeasonJie = dayTerm.next((3 - dayTerm.getIndex() + 24) % 6 || 6);
-  if (nextSeasonJie.getJulianDay().getSolarTime().getSolarDay().subtract(solarDay) === 1 && !gods.some((god) => god.name === '四绝')) {
+  if (getSolarTermTime(nextSeasonJie).getSolarDay().subtract(solarDay) === 1 && !gods.some((god) => god.name === '四绝')) {
     gods.push({ name: '四绝', luck: '凶' });
   }
   const yearCycle = cycleDay.getYear();

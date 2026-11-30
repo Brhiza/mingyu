@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import type { astrolabeRangeInput } from '../schema';
+import type { AstrolabeFlowCache } from './astrolabe-flow';
 import type { RuntimeContext } from '../runtime-context';
 import { sameJsonValue } from '../json-value';
 import { resolveBirthClock } from './birth-time';
@@ -33,6 +34,11 @@ function dynamicShape(chart: Chart) {
   const flow = chart.flow;
   if (!flow) return null;
   const solar = flow.solarReturn;
+  const { profection, zodiacalReleasing, astrocartography } = flow;
+  const profectionShape = ({ house, signIndex, lordKey, lordNatalState }: NonNullable<Extract<typeof profection, { status: 'calculated' }>>['annual']) =>
+    [house, signIndex, lordKey, lordNatalState.natalSignIndex, lordNatalState.natalWholeSignHouse, lordNatalState.retrograde];
+  const lotShape = ({ lotSignIndex, activeLevels, loosingOfBondEvents }: Extract<typeof zodiacalReleasing, { status: 'calculated' }>['spirit']) =>
+    ({ lotSignIndex, activeLevels, loosingOfBondEvents });
   return {
     selected: flow.selected,
     transit: flow.transit ? { points: pointShape(flow.transit.points.map((p) => ({ ...p, house: p.natalHouse }))), aspects: cross(flow.transit.aspects) } : null,
@@ -40,6 +46,19 @@ function dynamicShape(chart: Chart) {
     solarArc: flow.solarArc?.status === 'calculated' ? { status: flow.solarArc.status, points: pointShape(flow.solarArc.points), aspects: cross(flow.solarArc.aspects) } : flow.solarArc,
     solarReturn: solar?.status === 'calculated' ? { status: solar.status, previousIndex: solar.charts.findIndex((c) => c.utcDateTime === solar.previousUtcDateTime), nextIndex: solar.charts.findIndex((c) => c.utcDateTime === solar.nextUtcDateTime),
       charts: solar.charts.map((c) => ({ date: c.utcDateTime.slice(0, 10), houseSystem: c.houseSystem, points: pointShape(c.points), angles: pointShape(c.angles), houses: c.houses.map(sign), internalAspects: cross(c.internalAspects), natalAspects: cross(c.natalAspects), warnings: c.warnings.map((w) => w.kind) })) } : solar,
+    profection: profection?.status === 'calculated' ? {
+      status: profection.status, ageYears: profection.ageYears, monthIndex: profection.monthIndex,
+      annual: profectionShape(profection.annual), monthly: profectionShape(profection.monthly),
+    } : profection,
+    zodiacalReleasing: zodiacalReleasing?.status === 'calculated' ? {
+      status: zodiacalReleasing.status, isDayChart: zodiacalReleasing.isDayChart,
+      spirit: lotShape(zodiacalReleasing.spirit), fortune: lotShape(zodiacalReleasing.fortune),
+    } : zodiacalReleasing,
+    astrocartography: astrocartography ? {
+      status: astrocartography.status, latBand: astrocartography.latBand,
+      bodyLines: astrocartography.bodyLines.map((line) => [line.body, !!line.ascBandLonRange, !!line.dscBandLonRange]),
+      cityHits: astrocartography.cityHits.map(({ city, hits }) => [city, hits.map(({ body, angle }) => [body, angle]).sort()]),
+    } : null,
     period: flow.period ? { page: flow.period.page, bodies: flow.period.bodies, kinds: flow.period.kinds, identities: astrolabePeriodOccurrences(flow.period.events).map((item) => item.identity).sort() } : null,
   };
 }
@@ -76,6 +95,28 @@ export function astrolabeRangeSamples(chart: Chart): Sample[] {
     item.houses.forEach((longitude, index) => add(`${prefix}.houses.${index + 1}.longitude`, longitude, 360));
     aspectMetrics(`${prefix}.internal`, item.internalAspects); aspectMetrics(`${prefix}.natal`, item.natalAspects);
   }
+  if (flow.profection?.status === 'calculated') {
+    for (const kind of ['annual', 'monthly'] as const) {
+      add(`flow.profection.${kind}.lordNatalState.natalDegreeInSign`, flow.profection[kind].lordNatalState.natalDegreeInSign);
+    }
+  }
+  if (flow.astrocartography) {
+    for (const line of flow.astrocartography.bodyLines) {
+      const prefix = `flow.astrocartography.bodyLines.${line.body}`;
+      add(`${prefix}.mcLonEast`, line.mcLonEast, 360);
+      add(`${prefix}.icLonEast`, line.icLonEast, 360);
+      for (const angle of ['ascBandLonRange', 'dscBandLonRange'] as const) {
+        const band = line[angle];
+        if (!band) continue;
+        add(`${prefix}.${angle}.minLon`, band.minLon);
+        add(`${prefix}.${angle}.maxLon`, band.maxLon);
+        add(`${prefix}.${angle}.sampleMidLon`, band.sampleMidLon, 360);
+      }
+    }
+    for (const { city, hits } of flow.astrocartography.cityHits) for (const hit of hits) {
+      add(`flow.astrocartography.cityHits.${city}.${hit.body}.${hit.angle}.lonDeltaDeg`, hit.lonDeltaDeg);
+    }
+  }
   if (flow.period) for (const { identity, event } of astrolabePeriodOccurrences(flow.period.events)) {
     const prefix = `flow.period.events.${identity}`;
     add(`${prefix}.utcTimestamp`, event.utcTimestamp);
@@ -103,11 +144,15 @@ export async function calculateAstrolabeRangeData(input: Input, context?: Runtim
   const lastLocal = getCivilDateTimeAtFixedOffset(new Date(end - 1000), offsetAt(end - 1000));
   if (lastLocal.year < 1900 || lastLocal.year > 2100) throw new Error('出生范围须完全位于出生地当地 1900 至 2100 年。');
   const branches: AstrolabeRangeBranch[] = [];
+  // The period scanner and range samples use the same embedded ephemeris.
+  const flowCache: AstrolabeFlowCache | undefined = input.flow && pageEnd - cursor > 1
+    ? { transits: new Map() }
+    : undefined;
   for (let index = cursor; index < pageEnd; index++) {
     const timestamp = start + index * 1000, timezone = offsetAt(timestamp), local = getCivilDateTimeAtFixedOffset(new Date(timestamp), timezone);
     if (local.year < 1900 || local.year > 2100) throw new Error('出生范围须完全位于出生地当地 1900 至 2100 年。');
     const candidate = { ...birth, ...local, timezone };
-    const chart = await calculateAstrolabeIndependentData({ birth: candidate, options: input.options, flow: input.flow, prompt: input.prompt }, context);
+    const chart = await calculateAstrolabeIndependentData({ birth: candidate, options: input.options, flow: input.flow, prompt: input.prompt }, context, flowCache);
     if (Date.parse(chart.basis.utcDateTime) !== timestamp) throw new Error('出生候选与真实瞬时不一致。');
     const fingerprint = astrolabeRangeFingerprint(chart), last = branches.at(-1);
     if (last?.fingerprint === fingerprint) { last.endIndex = index + 1; last.last = chart; addMetrics(last.metrics, chart); }
@@ -117,7 +162,8 @@ export async function calculateAstrolabeRangeData(input: Input, context?: Runtim
     range: { startUtc: new Date(start).toISOString(), endUtc: new Date(end).toISOString(), totalSeconds: total, startIndex: cursor, endIndex: pageEnd, nextCursor: pageEnd < total ? pageEnd : null, complete: cursor === 0 && pageEnd === total, endExclusive: true as const }, branches,
     limitation: `逐秒仅计算本页；邻页相同指纹的边界分支可合并。首末盘为实际候选秒，不代表确定出生时刻；连续指标为逐秒采样最小值和最大值，圆周值按顺序展开，可能超出 0–360。${input.flow?.period ? '周期事件仅覆盖所选事件类型、星体与当前周期页；事件时刻范围来自各出生秒的采样。' : '未启用出生范围的周期事件扫描。'}` };
 }
-export type AstrolabeRangeData = Awaited<ReturnType<typeof calculateAstrolabeRangeData>>;
+type RangePage = Awaited<ReturnType<typeof calculateAstrolabeRangeData>>;
+export type AstrolabeRangeData = RangePage & { range: RangePage['range'] & { merged?: true } };
 function formatAstrolabeRangeMetricLine(key: string, v: AstrolabeRangeMetric): string {
   const ptMatch = /^points\.(asc|mc|desc|ic|sun|moon)\.longitude$/.exec(key);
   if (ptMatch) {
@@ -170,7 +216,7 @@ export function renderAstrolabeRange(data: AstrolabeRangeData, question: string,
       }).join('、');
       return `${astroEventLabels[event.kind]} ${details}（同类第${sequence + 1}次）：${new Date(metric.min).toISOString()} 至 ${new Date(metric.max).toISOString()}${touches ? `；${touches}` : ''}`;
     }).join('\n') || '本页无所选事件。'}\n${period.limitations.join('\n')}` : '';
-    const rawBranchBlocks = renderAstrolabeIndependentData(branch.first, question, branchOptions, { includePeriod: false }).text
+    const rawBranchBlocks = renderAstrolabeIndependentData(branch.first, question, branchOptions, { includePeriod: false, includeQuestion: false }).text
       .split(/\n{2,}(?=【[^】\n]+】)/u)
       .filter((b) => !b.trim().startsWith('【局势要点】'))
       .map((b) => dedupeBlockHeader(b, index));
@@ -185,7 +231,7 @@ export function renderAstrolabeRange(data: AstrolabeRangeData, question: string,
   });
   const digestLines = buildMethodSituationDigest('astrolabe-range', data, question);
   const digestBlock = digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '';
-  const text = [header, digestBlock, classics, ...branches].filter(Boolean).join('\n\n');
+  const text = [header, digestBlock, classics, ...branches, `【问题】\n${question}`].filter(Boolean).join('\n\n');
   return { text };
 }
 export async function astrolabeRange(input: Input, context?: RuntimeContext) {
@@ -193,7 +239,10 @@ export async function astrolabeRange(input: Input, context?: RuntimeContext) {
   return { data, summary: { title: '西洋星盘出生范围', lines: [`本页 ${data.range.endIndex - data.range.startIndex}/${data.range.totalSeconds} 秒`, `分支 ${data.branches.length} 个`, data.range.nextCursor === null ? '已到末页' : `下一页：${data.range.nextCursor}`] }, prompt: renderAstrolabeRange(data, input.question, input.prompt) };
 }
 export async function promptForSavedAstrolabeRange(data: unknown, input: Input, question: string, options?: Input['prompt'], context?: RuntimeContext) {
-  const expected = await calculateAstrolabeRangeData(input, context);
+  const savedRange = (data as Partial<AstrolabeRangeData> | undefined)?.range;
+  const expected = savedRange?.merged === true
+    ? (await (await import('../astrolabe-range-client')).collectAstrolabeRange(input, (page) => calculateAstrolabeRangeData(page, context))).data
+    : await calculateAstrolabeRangeData(input, context);
   if (!sameJsonValue(data, expected, 1e-9)) throw new Error('西洋星盘出生范围结果与输入不一致。');
   return renderAstrolabeRange(expected, question, options);
 }

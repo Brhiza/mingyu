@@ -4,7 +4,10 @@ import {
   createEmptyAgentSession,
   loadAgentSessions,
   saveActiveAgentSessionId,
-  saveAgentSessions,
+  commitAgentSessions,
+  mergeCompletedAgentTurn,
+  withAgentSessionWriteLock,
+  onAgentSessionsChange,
   type AgentChatMessage,
   type AgentChatSession,
 } from '../../web-agent-storage';
@@ -46,7 +49,46 @@ export function useAgentChat({
   const [agentStatusText, setAgentStatusText] = React.useState('');
   const agentAbortRef = React.useRef<AbortController | null>(null);
   const agentSessionsRef = React.useRef(agentSessions);
-  agentSessionsRef.current = agentSessions;
+  const writingSessions = React.useRef(false);
+  const runningTurn = React.useRef<{ sessionId: string; messageId: string } | null>(null);
+  const replaceSessions = React.useCallback((sessions: AgentChatSession[]) => {
+    agentSessionsRef.current = sessions;
+    setAgentSessions(sessions);
+  }, []);
+
+  const commitSessions = React.useCallback((update: (current: AgentChatSession[]) => AgentChatSession[]) => withAgentSessionWriteLock(() => {
+    writingSessions.current = true;
+    try {
+      let edited: AgentChatSession[] | undefined;
+      const saved = commitAgentSessions((current) => {
+        edited = update(current);
+        return edited;
+      });
+      const retained = new Set(saved?.map((session) => session.id));
+      const next = saved ? (edited ?? saved).filter((session) => retained.has(session.id))
+        : update(agentSessionsRef.current);
+      replaceSessions(next);
+    } finally {
+      writingSessions.current = false;
+    }
+  }), [replaceSessions]);
+
+  const addAgentSession = React.useCallback((session: AgentChatSession) => {
+    void commitSessions((current) => [session, ...current.filter((item) => item.id !== session.id)]);
+  }, [commitSessions]);
+
+  const updateSession = React.useCallback((
+    id: string,
+    update: (session: AgentChatSession) => AgentChatSession,
+    draft?: AgentChatSession,
+  ) => {
+    return commitSessions((current) => {
+      if (current.some((session) => session.id === id)) {
+        return current.map((session) => session.id === id ? update(session) : session);
+      }
+      return draft ? [update(draft), ...current] : current;
+    });
+  }, [commitSessions]);
   const agentRunningRef = React.useRef(agentRunning);
   agentRunningRef.current = agentRunning;
 
@@ -71,25 +113,44 @@ export function useAgentChat({
   }, [activeAgentSession?.id]);
 
   React.useEffect(() => {
-    if (!agentRunning) {
-      saveAgentSessions(agentSessions);
-    }
-  }, [agentSessions, agentRunning]);
+    const sync = () => {
+      if (writingSessions.current) return;
+      const current = loadAgentSessions();
+      const turn = runningTurn.current;
+      const local = agentSessionsRef.current.find((session) => session.id === turn?.sessionId);
+      const pending = local?.messages.find((message) => message.id === turn?.messageId);
+      const latest = current.map((session) => pending && session.id === turn?.sessionId
+        ? { ...session, messages: session.messages.map((message) => message.id === pending.id ? pending : message) }
+        : session);
+      if (turn && !current.some((session) =>
+        session.id === turn.sessionId && session.messages.some((message) => message.id === turn.messageId))) {
+        agentAbortRef.current?.abort();
+      }
+      replaceSessions(latest.length ? latest : [createEmptyAgentSession(getActiveCaseId())]);
+    };
+    const unsubscribe = onAgentSessionsChange(sync);
+    return () => {
+      unsubscribe();
+      agentAbortRef.current?.abort();
+    };
+  }, [replaceSessions]);
 
   const handleAgentSelectAttachedCase = React.useCallback(
     (caseId: string | null) => {
       if (!activeAgentSession) return;
-      setAgentSessions((prev) =>
-        prev.map((s) => (s.id === activeAgentSession.id ? { ...s, attachedCaseId: caseId } : s)),
+      void updateSession(
+        activeAgentSession.id,
+        (session) => ({ ...session, attachedCaseId: caseId }),
+        activeAgentSession.messages.length === 0 ? activeAgentSession : undefined,
       );
     },
-    [activeAgentSession],
+    [activeAgentSession, updateSession],
   );
 
   const handleAgentNewChat = React.useCallback(() => {
     if (agentRunning) return;
     const fresh = createEmptyAgentSession(activeAgentSession?.attachedCaseId ?? getActiveCaseId());
-    setAgentSessions((prev) => [fresh, ...prev]);
+    addAgentSession(fresh);
     setActiveAgentSessionId(fresh.id);
     if (activeRoute === 'chat' && typeof window !== 'undefined') {
       const nextUrl = buildWorkspaceUrl({
@@ -99,7 +160,7 @@ export function useAgentChat({
       });
       window.history.replaceState(null, '', nextUrl);
     }
-  }, [activeAgentSession?.attachedCaseId, activeDomainHint, activeRoute, agentRunning]);
+  }, [activeAgentSession?.attachedCaseId, activeDomainHint, activeRoute, agentRunning, addAgentSession]);
 
   const handleAgentSelectSession = React.useCallback(
     (id: string) => {
@@ -122,20 +183,12 @@ export function useAgentChat({
   const handleAgentDeleteSession = React.useCallback(
     (id: string) => {
       if (agentRunning && id === activeAgentSession?.id) return;
-      setAgentSessions((prev) => {
-        const filtered = prev.filter((s) => s.id !== id);
-        if (filtered.length > 0) {
-          if (id === activeAgentSession?.id) {
-            setActiveAgentSessionId(filtered[0].id);
-          }
-          return filtered;
-        }
-        const fresh = createEmptyAgentSession(getActiveCaseId());
-        setActiveAgentSessionId(fresh.id);
-        return [fresh];
+      commitSessions((current) => {
+        const filtered = current.filter((session) => session.id !== id);
+        return filtered.length ? filtered : [createEmptyAgentSession(getActiveCaseId())];
       });
     },
-    [activeAgentSession?.id, agentRunning],
+    [activeAgentSession?.id, agentRunning, commitSessions],
   );
 
   const handleAgentStop = React.useCallback(() => {
@@ -143,22 +196,23 @@ export function useAgentChat({
   }, []);
 
   const handleAgentSendMessage = React.useCallback(
-    (text: string) => {
+    async (text: string) => {
       const trimmed = text.trim();
-      if (!trimmed || agentRunning || !activeAgentSession) return;
+      if (!trimmed || agentAbortRef.current || !activeAgentSession) return;
 
       const sessionId = activeAgentSession.id;
       const attachedCase =
         personalCases.find((c) => c.id === activeAgentSession.attachedCaseId) ?? null;
       const nowIso = new Date().toISOString();
+      const turnId = crypto.randomUUID();
       const userMsg: AgentChatMessage = {
-        id: `u_${Date.now().toString(36)}`,
+        id: `u_${turnId}`,
         role: 'user',
         content: trimmed,
         createdAt: nowIso,
         ...(attachedCase ? { attachedCaseName: attachedCase.name } : {}),
       };
-      const assistantMsgId = `a_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const assistantMsgId = `a_${turnId}`;
       const assistantPlaceholder: AgentChatMessage = {
         id: assistantMsgId,
         role: 'assistant',
@@ -173,84 +227,59 @@ export function useAgentChat({
           ? trimmed.slice(0, 18) + (trimmed.length > 18 ? '…' : '')
           : activeAgentSession.title;
 
-      setAgentSessions((prev) =>
-        prev.map((s) =>
-          s.id === sessionId
-            ? {
-                ...s,
-                title: nextTitle,
-                updatedAt: nowIso,
-                messages: [...s.messages, userMsg, assistantPlaceholder],
-              }
-            : s,
-        ),
-      );
-
       const abortController = new AbortController();
       agentAbortRef.current = abortController;
+      let priorApiHistory = activeAgentSession.apiHistory;
+      await updateSession(sessionId, (session) => {
+        priorApiHistory = session.apiHistory;
+        return {
+          ...session,
+          title: session.messages.length === 0 ? nextTitle : session.title,
+          updatedAt: nowIso,
+          messages: [...session.messages, userMsg, { ...assistantPlaceholder, turnSequence: session.messages.length + 1 }],
+        };
+      }, activeAgentSession.messages.length === 0 ? activeAgentSession : undefined);
+      if (!agentSessionsRef.current.some((session) =>
+        session.id === sessionId && session.messages.some((message) => message.id === assistantMsgId))) {
+        agentAbortRef.current = null;
+        runningTurn.current = null;
+        return;
+      }
+      runningTurn.current = { sessionId, messageId: assistantMsgId };
       setAgentRunning(true);
       setAgentStatusText('正在思考并选择合适工具…');
 
-      const priorApiHistory = activeAgentSession.apiHistory;
-
       void import('../../web-agent')
-        .then(({ runAgentTurn }) =>
-          runAgentTurn({
+        .then(async ({ runAgentTurn, compressApiHistoryToolOutputs }) => {
+          const res = await runAgentTurn({
             userText: trimmed,
             priorApiHistory,
             attachedCase,
             signal: abortController.signal,
             callbacks: {
               onAssistantUpdate: ({ content, reasoning, toolTraces, statusText }) => {
+                if (abortController.signal.aborted) return;
                 if (statusText) setAgentStatusText(statusText);
-                setAgentSessions((prev) =>
-                  prev.map((s) =>
-                    s.id === sessionId
-                      ? {
-                          ...s,
-                          messages: s.messages.map((m) =>
-                            m.id === assistantMsgId
-                              ? {
-                                  ...m,
-                                  content,
-                                  ...(reasoning !== undefined ? { reasoning } : {}),
-                                  toolTraces,
-                                }
-                              : m,
-                          ),
-                        }
-                      : s,
-                  ),
-                );
+                replaceSessions(agentSessionsRef.current.map((session) =>
+                  session.id === sessionId ? {
+                    ...session,
+                    messages: session.messages.map((message) =>
+                      message.id === assistantMsgId ? { ...message, content, reasoning, toolTraces } : message),
+                  } : session,
+                ));
               },
             },
-          }),
-        )
-        .then((res) => {
-          setAgentSessions((prev) =>
-            prev.map((s) =>
-              s.id === sessionId
-                ? {
-                    ...s,
-                    updatedAt: new Date().toISOString(),
-                    apiHistory: res.nextApiHistory,
-                    messages: s.messages.map((m) =>
-                      m.id === assistantMsgId
-                        ? {
-                            ...m,
-                            content: res.finalContent,
-                            ...(res.finalReasoning !== undefined ? { reasoning: res.finalReasoning } : {}),
-                            toolTraces: res.toolTraces,
-                            status: 'done',
-                          }
-                        : m,
-                    ),
-                  }
-                : s,
-            ),
-          );
+          });
+          await updateSession(sessionId, (session) => mergeCompletedAgentTurn(session, {
+            ...assistantPlaceholder,
+            content: res.finalContent,
+            reasoning: res.finalReasoning,
+            toolTraces: res.toolTraces,
+            status: res.finishReason === 'length' ? 'incomplete' : res.errorMessage ? 'error' : 'done',
+            errorMessage: res.errorMessage,
+          }, res.nextApiHistory.slice(priorApiHistory.length), compressApiHistoryToolOutputs));
         })
-        .catch((err) => {
+        .catch(async (err) => {
           const isAborted =
             abortController.signal.aborted ||
             (err instanceof DOMException && err.name === 'AbortError');
@@ -261,40 +290,36 @@ export function useAgentChat({
               : err instanceof Error
                 ? err.message
                 : '模型请求失败。';
-          setAgentSessions((prev) =>
-            prev.map((s) =>
-              s.id === sessionId
-                ? {
-                    ...s,
-                    updatedAt: new Date().toISOString(),
-                    messages: s.messages.map((m) =>
-                      m.id === assistantMsgId
-                        ? {
-                            ...m,
-                            status: isAborted ? 'stopped' : 'error',
-                            ...(msgText ? { errorMessage: msgText } : {}),
-                          }
-                        : m,
-                    ),
-                  }
-                : s,
-            ),
-          );
+          const pending = agentSessionsRef.current.find((session) => session.id === sessionId)
+            ?.messages.find((message) => message.id === assistantMsgId);
+          await updateSession(sessionId, (session) => {
+            if (!session.messages.some((message) => message.id === assistantMsgId)) return session;
+            return {
+              ...session,
+              updatedAt: new Date().toISOString(),
+              messages: session.messages.map((message) => message.id === assistantMsgId ? {
+                ...(pending ?? message),
+                status: isAborted ? 'stopped' : 'error',
+                errorMessage: msgText,
+              } : message),
+            };
+          });
         })
         .finally(() => {
           if (agentAbortRef.current === abortController) {
             agentAbortRef.current = null;
+            runningTurn.current = null;
             setAgentRunning(false);
             setAgentStatusText('');
           }
         });
     },
-    [activeAgentSession, agentRunning, personalCases],
+    [activeAgentSession, personalCases, replaceSessions, updateSession],
   );
 
   return {
     agentSessions,
-    setAgentSessions,
+    addAgentSession,
     activeAgentSessionId,
     setActiveAgentSessionId,
     activeAgentSession,

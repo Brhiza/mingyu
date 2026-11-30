@@ -1,3 +1,4 @@
+import { createCdpConnection } from './browser-cdp.mjs';
 import { spawn } from 'node:child_process';
 import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -40,7 +41,7 @@ const chrome = spawn(
   { stdio: 'ignore' },
 );
 
-let socket;
+let cdp;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 try {
@@ -55,50 +56,18 @@ try {
   assert.ok(port, 'Chrome 未启动');
 
   const target = await (
-    await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(pageUrl)}`, {
+    await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, {
       method: 'PUT',
     })
   ).json();
 
-  socket = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    socket.onopen = resolve;
-    socket.onerror = reject;
-  });
-
-  let id = 0;
-  const calls = new Map();
-  const runtimeErrors = [];
-
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  const send = (method, params = {}) =>
-    new Promise((resolve, reject) => {
-      const n = ++id;
-      calls.set(n, { resolve, reject });
-      socket.send(JSON.stringify({ id: n, method, params }));
-    });
-
-  socket.onmessage = (event) => {
-    const msg = JSON.parse(event.data);
-    if (msg.method === 'Runtime.exceptionThrown') {
-      runtimeErrors.push(
-        msg.params?.exceptionDetails?.exception?.description ??
-          msg.params?.exceptionDetails?.text ??
-          'Unknown exception',
-      );
-    } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params?.type === 'error') {
-      runtimeErrors.push(
-        msg.params.args?.map((a) => a.value ?? a.description).join(' ') || 'console.error',
-      );
-    }
-    if (msg.id && calls.has(msg.id)) {
-      const call = calls.get(msg.id);
-      calls.delete(msg.id);
-      msg.error ? call.reject(Error(msg.error.message)) : call.resolve(msg.result);
-    }
-  };
-
+  cdp = createCdpConnection(new WebSocket(target.webSocketDebuggerUrl));
+  const { send, runtimeErrors } = cdp;
+  await cdp.ready;
   await send('Runtime.enable');
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  const navigation = await send('Page.navigate', { url: pageUrl });
+  assert.ok(!navigation.errorText, navigation.errorText);
 
   const evaluate = async (expression) => {
     const r = await send('Runtime.evaluate', {
@@ -114,10 +83,20 @@ try {
 
   const waitFor = async (expression, message, attempts = 120) => {
     for (let i = 0; i < attempts; i++) {
-      if (await evaluate(expression)) return;
+      try {
+        if (await evaluate(expression)) return;
+      } catch (error) {
+        if (!/context.*(?:destroyed|not found)|Cannot find context/i.test(String(error))) throw error;
+      }
       await pause(100);
     }
     throw new Error(message);
+  };
+
+  const reloadPage = async () => {
+    const previousDocument = await evaluate('performance.timeOrigin');
+    await send('Page.reload');
+    await waitFor(`performance.timeOrigin !== ${previousDocument}`, '未完成页面刷新');
   };
 
   const clickByText = (selector, text) =>
@@ -149,6 +128,20 @@ try {
     "Boolean([...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === '开始排盘'))",
     '命盘输入表单未渲染',
   );
+  // 为依赖精准时分的紫微运限录入实际出生时间。
+  await evaluate(`document.querySelector('button[aria-label="精准时分"]')?.click()`);
+  await waitFor(
+    `Boolean(document.querySelector('input[aria-label="选择精准出生时分快捷输入"]'))`,
+    '精准时分录入框未出现',
+  );
+  await evaluate(`(() => {
+    const input = document.querySelector('input[aria-label="选择精准出生时分快捷输入"]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '14:30');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await evaluate(`document.querySelector('input[aria-label="选择精准出生时分快捷输入"]')
+    .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+  await waitFor(`Boolean(document.querySelector('button[data-time-value="14:30"]'))`, '精准时分未保存');
   assert.equal(await clickByText('button', '开始排盘'), true);
   await waitFor(
     "Boolean(document.querySelector('.workspace-result-page-shell:not([hidden]) .board-view svg, .workspace-result-page-shell:not([hidden]) .board-view > *'))",
@@ -162,16 +155,22 @@ try {
   })()`);
   assert.equal(hasBazhaiInPersonalNav, false, '八宅不应再出现在个人命盘结果导航栏中');
 
-  // 切换流年年份
-  assert.equal(await clickByText('.workspace-result-navigation button', '八字'), true);
-  await waitFor("Boolean(document.querySelector('select[aria-label=\"选择推运年份\"]'))", '流年年份选择器未出现');
-  await evaluate(`(() => {
-    const sel = document.querySelector('select[aria-label="选择推运年份"]');
-    sel.value = '2028';
-    sel.dispatchEvent(new Event('change', { bubbles: true }));
-  })()`);
+  // 紫微运限使用自定义下拉，选项列表挂在 document.body。
+  assert.equal(await evaluate(`(() => {
+    const next = [...document.querySelectorAll('.workspace-result-navigation button')]
+      .find((button) => button.textContent?.includes('紫微'));
+    if (!next) return false;
+    next.click();
+    return document.querySelector('.workspace-prompt-preview-body pre')?.textContent === '' &&
+      document.querySelector('button.is-hero-copy')?.disabled === true;
+  })()`), true, '切盘时旧提示词和复制入口应同步失效');
+  const yearTrigger = 'button[role="combobox"][aria-label="选择推运年份"]';
+  await waitFor(`Boolean(document.querySelector('.board-view:not([hidden]) .ziwei-board-shell') && document.querySelector('${yearTrigger}'))`, '流年年份选择器未出现');
+  await evaluate(`document.querySelector('${yearTrigger}').click()`);
+  assert.equal(await clickByText('[role="listbox"][aria-label="选择推运年份"] [role="option"]', '2028 年'), true);
   await waitFor(
-    "(document.querySelector('.workspace-prompt-preview-body pre')?.textContent ?? '').includes('2028')",
+    `document.querySelector('${yearTrigger}')?.textContent?.includes('2028 年') &&
+      (document.querySelector('.workspace-prompt-preview-body pre')?.textContent ?? '').includes('2028')`,
     '切换流年年份后未更新 2028 岁运',
   );
 
@@ -185,8 +184,24 @@ try {
   assert.equal(await clickByText('button', '事业合伙'), true);
   assert.equal(await clickByText('button', '开始合盘'), true);
   await waitFor(
-    "Boolean(document.querySelector('.workspace-result-page-shell:not([hidden])') && (document.querySelector('.workspace-prompt-preview-body pre')?.textContent ?? '').includes('【合伙任务】'))",
-    '双人合盘事业合伙场景未注入【合伙任务】',
+    "Boolean(document.querySelector('.workspace-result-page-shell:not([hidden])') && (document.querySelector('.workspace-prompt-preview-body pre')?.textContent ?? '').includes('关系场景：事业合伙'))",
+    '综合合盘未使用事业合伙场景',
+  );
+
+  await reloadPage();
+  await waitFor(
+    "Boolean(document.querySelector('.compat-overview-board-shell')?.textContent?.includes('事业合伙'))",
+    '刷新后未恢复事业合伙总览',
+  );
+  assert.equal(await clickByText('.compat-overview-board-shell button', '查看完整盘面'), true);
+  await waitFor(
+    "Boolean(document.querySelector('.board-view:not([hidden]) > *') && !document.querySelector('.compat-overview-board-shell'))",
+    '合盘分项未打开',
+  );
+  await reloadPage();
+  await waitFor(
+    "Boolean(document.querySelector('.board-view:not([hidden]) > *') && !document.querySelector('.compat-overview-board-shell'))",
+    '刷新后未恢复合盘分项',
   );
 
   // 4. 出生范围扫描（直达 /chart/range 并验证 Web Worker 异步扫描）
@@ -202,16 +217,11 @@ try {
     240,
   );
 
-  // 5. 统一首页输入框 + 桌面直接展开的独立工具页面：万年历（含天文历法 5 项时间尺度）与周易经文
+  // 工具箱是万年历、风水和经籍工具的桌面入口。
   const openStandaloneUtility = async (cardLabel) => {
-    await pause(120);
-    assert.equal(await clickByText('.workspace-topbar-tab', '首页'), true);
-    await waitFor("location.pathname === '/'", '切换回首页超时');
-    await waitFor(
-      `Boolean([...document.querySelectorAll('button')].some((b) => b.textContent?.includes('${cardLabel}')))`,
-      `首页入口「${cardLabel}」未渲染`,
-    );
-    assert.equal(await clickByText('button', cardLabel), true);
+    assert.equal(await clickByText('.workspace-topbar-tab', '工具箱'), true);
+    await waitFor(`Boolean(document.querySelector('[data-testid="tools-hub-page"] button'))`, '工具箱入口未渲染');
+    assert.equal(await clickByText('[data-testid="tools-hub-page"] button', cardLabel), true, `未找到工具「${cardLabel}」`);
   };
 
   await openStandaloneUtility('万年历');
@@ -233,9 +243,8 @@ try {
     '关闭天文历法弹窗后未回到万年历页面',
   );
 
-  await openStandaloneUtility('汉字经籍');
+  await openStandaloneUtility('周易经文');
   await waitFor("Boolean(document.querySelector('[aria-label=\"汉字经籍子模块\"]'))", '汉字经籍子模块未加载');
-  assert.equal(await clickByText('[aria-label="汉字经籍子模块"] button', '周易经文'), true);
   await waitFor(
     "Boolean([...document.querySelectorAll('button')].some((b) => b.textContent?.includes('查询经文')))",
     '周易经文检索界面未就绪',
@@ -252,7 +261,7 @@ try {
   // 6a. CaseEditorModal 新建与保存个人档案
   assert.equal(await clickByText('.workspace-topbar-tab', '命盘排盘'), true);
   await waitFor("Boolean(document.querySelector('.person-form-workspace'))", '命盘工作区未加载');
-  await evaluate("window.dispatchEvent(new CustomEvent('mingyu:open-case-picker'))");
+  assert.equal(await clickByText('.person-form-workspace button', '选择档案'), true);
   await waitFor(
     "Boolean([...document.querySelectorAll('button')].some((b) => b.textContent?.includes('新建档案')))",
     '个人档案抽屉未打开',
@@ -266,7 +275,7 @@ try {
     const dlg = [...document.querySelectorAll('[role="dialog"]')].find((node) =>
       node.textContent?.includes('保存档案'),
     );
-    const nameInput = dlg?.querySelector('input[placeholder*="姓名"], input[type="text"]');
+    const nameInput = dlg?.querySelector('input[placeholder="请输入姓名"]');
     if (!nameInput) throw new Error('未找到档案姓名输入框');
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
     setter.call(nameInput, '自动化测试命例');
@@ -283,15 +292,19 @@ try {
     '新建的个人档案未出现在列表中',
   );
   await evaluate(`(() => {
-    const closeBtn = document.querySelector('[aria-label="关闭"], [aria-label="关闭面板"]');
+    const closeBtn = document.querySelector('[data-testid="cases-drawer"] [aria-label="收起抽屉"]');
     if (closeBtn) closeBtn.click();
   })()`);
+  await waitFor("!document.querySelector('[data-testid=\"cases-drawer\"]')", '个人档案抽屉未关闭');
 
   // 6b. 六爻连摇六次并起卦
   assert.equal(await clickByText('.workspace-topbar-tab', '占卜起卦'), true);
-  await waitFor("Boolean(document.querySelector('.divination-card-selector-grid'))", '占卜输入页未加载');
-  assert.equal(await clickByText('button', '一键连摇六爻'), true);
-  await waitFor("(document.body.textContent ?? '').includes('6 / 6')", '六爻未完成 6 爻连摇');
+  await waitFor("Boolean(document.querySelector('[role=\"tablist\"][aria-label=\"占卜术数选择\"]'))", '占卜输入页未加载');
+  assert.equal(await clickByText('[role="tablist"][aria-label="占卜术数选择"] button', '六爻'), true);
+  await waitFor("Boolean([...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === '三钱摇卦'))", '六爻起卦方式未渲染');
+  assert.equal(await clickByText('button', '三钱摇卦'), true);
+  assert.equal(await clickByText('button', '一键连摇'), true);
+  await waitFor("document.querySelector('.manual-progress-pill')?.textContent === '6 / 6'", '六爻未完成 6 爻连摇');
   assert.equal(await clickByText('button', '开始占卜'), true);
   await waitFor(
     "Boolean(document.querySelector('.workspace-result-page-shell:not([hidden])') && (document.querySelector('.workspace-prompt-preview-body pre')?.textContent ?? '').length > 40)",
@@ -300,15 +313,12 @@ try {
 
   // 6c. 塔罗牌阵抽牌与起卦
   assert.equal(await clickByText('.workspace-topbar-tab', '占卜起卦'), true);
-  await waitFor("Boolean(document.querySelector('.divination-card-selector-grid'))", '返回占卜页面失败');
-  assert.equal(await clickByText('button', '塔罗占卜'), true);
+  await waitFor("Boolean(document.querySelector('[role=\"tablist\"][aria-label=\"占卜术数选择\"]'))", '返回占卜页面失败');
+  assert.equal(await clickByText('[role="tablist"][aria-label="占卜术数选择"] button', '塔罗占卜'), true);
+  await waitFor("Boolean(document.querySelector('.card-studio-table .tarot-preview-cards-row'))", '塔罗工作台未渲染');
+  assert.equal(await clickByText('.card-table-actions button', '一键抽牌'), true);
   await waitFor(
-    "Boolean(document.querySelector('.tarot-spread-preview-table, .interactive-draw-session'))",
-    '塔罗工作台未渲染',
-  );
-  assert.equal(await clickByText('button', '开始占卜'), true);
-  await waitFor(
-    "Boolean(document.querySelector('.workspace-result-page-shell:not([hidden])') && (document.querySelector('.workspace-prompt-preview-body pre')?.textContent ?? '').length > 40)",
+    "Boolean(document.querySelector('.card-table-board-stage .live-chart-board-host > *'))",
     '塔罗占卜结果未生成',
   );
 
@@ -362,24 +372,17 @@ try {
   );
 
   // 6f. 汉字字典查询
-  await openUtilitiesTab('汉字经籍');
-  await waitFor("Boolean(document.querySelector('[aria-label=\"汉字经籍子模块\"]'))", '汉字经籍子模块未加载');
-  assert.equal(await clickByText('[aria-label="汉字经籍子模块"] button', '汉字字典'), true);
-  await waitFor("Boolean(document.querySelector('.workspace-culture-page input'))", '汉字字典输入框未就绪');
+  await openUtilitiesTab('汉字字典');
+  const hanziInput = 'input[placeholder="输入待查询的汉字"]';
+  await waitFor(`Boolean(document.querySelector('${hanziInput}'))`, '汉字字典输入框未就绪');
   await evaluate(`(() => {
-    const inp = document.querySelector('.workspace-culture-page input[type="text"], .workspace-culture-page input:not([type])');
-    if (!inp) throw new Error('汉字字典输入框缺失');
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-    setter.call(inp, '易');
-    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    const input = document.querySelector('${hanziInput}');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '易');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
-  await evaluate(`(() => {
-    const btn = document.querySelector('.workspace-culture-page button[type="submit"], .workspace-culture-page .workspace-ui-button.is-primary');
-    if (!btn) throw new Error('汉字字典提交按钮缺失');
-    btn.click();
-  })()`);
+  assert.equal(await clickByText('.culture-tools-primary', '解析汉字'), true);
   await waitFor(
-    "Boolean(document.querySelector('.workspace-result-page-shell:not([hidden])') && (document.querySelector('.workspace-prompt-preview-body pre')?.textContent ?? '').includes('易'))",
+    "(document.querySelector('.culture-tools-result-panel')?.textContent ?? '').includes('易')",
     '汉字字典查询结果未显示「易」字内容',
   );
 
@@ -391,9 +394,7 @@ try {
   assert.deepEqual(runtimeErrors, [], `页面运行产生未捕获异常：${runtimeErrors.join('; ')}`);
   console.log('真实 React 工作台端到端浏览器检查通过。');
 } finally {
-  try {
-    socket?.close();
-  } catch {}
+  cdp?.close();
   chrome.kill('SIGKILL');
   await rm(dir, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
 }

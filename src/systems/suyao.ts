@@ -5,6 +5,7 @@ import type { z } from 'zod';
 import { sameJsonValue } from '../json-value';
 import { formatSchoolGuidance } from '../prompt-selection';
 import type { suyaoInput } from '../schema';
+import { validateCivilDate } from './huangji/civil-time';
 import { resolveBirthClock } from './birth-time';
 import { formatClassicExcerpts, type ClassicExcerpt } from './classics';
 import { buildMethodSituationDigest } from './situation-digest';
@@ -27,7 +28,7 @@ const SUYAO_CLASSICS: readonly ClassicExcerpt[] = [
     textType: 'paraphrase',
     edition: '大正藏 T21 No.1299 典籍概要释义（非原文）',
     quote: '凡七曜与二十七宿合，或成甘露吉祥之日，或成金刚峰决断之日，或值罗刹忌举之辰，当随曜宿审其宜忌。',
-    explanation: '结合当日星期七曜与二十八宿值日（牛宿默认归并入女宿），可察当日气场趋向与个人值日宿三九关系。',
+    explanation: '甘露、金刚峰与罗刹日取当日七曜和月望宿起例所推日宿；值日宿三九关系仍用归并后的二十八宿值日。',
     condition: '宿曜七曜直日与当日值日星宿核对',
   },
 ];
@@ -120,7 +121,7 @@ const SEVEN_YAO_BY_WEEKDAY = [
   { zhWeekday: '星期六', yaoName: '土曜', planetZh: '土星' },
 ] as const;
 
-const GANLU_MANSION_BY_WEEKDAY: Record<number, number> = { 0: 26, 1: 17, 2: 5, 3: 22, 4: 21, 5: 3, 6: 23 };
+const GANLU_MANSION_BY_WEEKDAY: Record<number, number> = { 0: 19, 1: 17, 2: 5, 3: 22, 4: 21, 5: 3, 6: 23 };
 const JINGANGFENG_MANSION_BY_WEEKDAY: Record<number, number> = { 0: 5, 1: 4, 2: 12, 3: 16, 4: 20, 5: 24, 6: 1 };
 const LUOCHA_MANSION_BY_WEEKDAY: Record<number, number> = { 0: 15, 1: 21, 2: 25, 3: 19, 4: 2, 5: 13, 6: 22 };
 
@@ -267,6 +268,23 @@ type Input = z.infer<typeof suyaoInput>;
 type PersonInput = Input['person1'];
 type Source = Pick<Input, 'person1' | 'person2' | 'targetDate' | 'options' | 'prompt'>;
 
+function getLunarDayMansion(date: { year: number; month: number; day: number }, leapMonthPolicy: SuyaoLeapMonthPolicy) {
+  const lunarDayObj = SolarDay.fromYmd(date.year, date.month, date.day).getLunarDay();
+  const rawMonth = lunarDayObj.getMonth();
+  const lunarDayNum = lunarDayObj.getDay();
+  const isLeapMonth = rawMonth < 0;
+  let effectiveMonth = Math.abs(rawMonth);
+  if (isLeapMonth && leapMonthPolicy === 'split_15' && lunarDayNum >= 16) {
+    effectiveMonth = effectiveMonth === 12 ? 1 : effectiveMonth + 1;
+  }
+
+  const day1Idx27 = LUNAR_MONTH_DAY1_INDEX27[effectiveMonth];
+  const lunarIdx27 = (day1Idx27 + lunarDayNum - 1) % 27;
+  const lunarMansion = SUYAO_27_MANSIONS[lunarIdx27];
+
+  return { rawMonth, effectiveMonth, lunarDayNum, isLeapMonth, lunarIdx27, lunarMansion };
+}
+
 function calculateSingle(
   person: PersonInput,
   fallbackName: string,
@@ -289,18 +307,7 @@ function calculateSingle(
     timeZoneId: person.timeZoneId,
   });
 
-  const lunarDayObj = SolarDay.fromYmd(person.year, person.month, person.day).getLunarDay();
-  const rawMonth = lunarDayObj.getMonth();
-  const lunarDayNum = lunarDayObj.getDay();
-  const isLeapMonth = rawMonth < 0;
-  let effectiveMonth = Math.abs(rawMonth);
-  if (isLeapMonth && leapMonthPolicy === 'split_15' && lunarDayNum >= 16) {
-    effectiveMonth = effectiveMonth === 12 ? 1 : effectiveMonth + 1;
-  }
-
-  const day1Idx27 = LUNAR_MONTH_DAY1_INDEX27[effectiveMonth];
-  const lunarIdx27 = (day1Idx27 + lunarDayNum - 1) % 27;
-  const lunarMansion = SUYAO_27_MANSIONS[lunarIdx27];
+  const { rawMonth, effectiveMonth, lunarDayNum, isLeapMonth, lunarIdx27, lunarMansion } = getLunarDayMansion(person, leapMonthPolicy);
 
   const engine = getEngine();
   const jdUt = clock.utcTimestamp / MS_PER_DAY + UNIX_EPOCH_JD;
@@ -326,13 +333,13 @@ function calculateSingle(
   const mergedMansion = SUYAO_27_MANSIONS[mergedIndex27];
 
   const specialDayTags: string[] = [];
-  if (GANLU_MANSION_BY_WEEKDAY[weekdayIdx] === mergedIndex27) {
+  if (GANLU_MANSION_BY_WEEKDAY[weekdayIdx] === lunarIdx27) {
     specialDayTags.push('甘露吉祥日（宜修福、合作、立业）');
   }
-  if (JINGANGFENG_MANSION_BY_WEEKDAY[weekdayIdx] === mergedIndex27) {
+  if (JINGANGFENG_MANSION_BY_WEEKDAY[weekdayIdx] === lunarIdx27) {
     specialDayTags.push('金刚峰日（宜果断决事、破障推进）');
   }
-  if (LUOCHA_MANSION_BY_WEEKDAY[weekdayIdx] === mergedIndex27) {
+  if (LUOCHA_MANSION_BY_WEEKDAY[weekdayIdx] === lunarIdx27) {
     specialDayTags.push('罗刹日（宜守成慎行、忌急躁起事）');
   }
 
@@ -348,7 +355,7 @@ function calculateSingle(
       isLeapMonth,
       leapMonthPolicy,
     },
-    lunarMansion,
+    lunarMansion: { ...lunarMansion },
     siderealMansion: {
       ...siderealMeta,
       moonSiderealLon,
@@ -377,7 +384,10 @@ function calculateTargetDayInfo(
   natalLunarIdx27: number,
   natalSiderealIdx27: number,
   oxMergeRule: SuyaoOxMergeRule,
+  leapMonthPolicy: SuyaoLeapMonthPolicy,
 ) {
+  validateCivilDate(targetDate);
+  const { lunarIdx27, lunarMansion } = getLunarDayMansion(targetDate, leapMonthPolicy);
   const jdn = gregorianToJdn(targetDate.year, targetDate.month, targetDate.day);
   const weekdayIdx = (((jdn + 1) % 7) + 7) % 7;
   const weekdayMeta = SEVEN_YAO_BY_WEEKDAY[weekdayIdx];
@@ -387,13 +397,14 @@ function calculateTargetDayInfo(
   const mergedMansion = SUYAO_27_MANSIONS[mergedIndex27];
 
   const specialDayTags: string[] = [];
-  if (GANLU_MANSION_BY_WEEKDAY[weekdayIdx] === mergedIndex27) specialDayTags.push('甘露吉祥日');
-  if (JINGANGFENG_MANSION_BY_WEEKDAY[weekdayIdx] === mergedIndex27) specialDayTags.push('金刚峰日');
-  if (LUOCHA_MANSION_BY_WEEKDAY[weekdayIdx] === mergedIndex27) specialDayTags.push('罗刹日');
+  if (GANLU_MANSION_BY_WEEKDAY[weekdayIdx] === lunarIdx27) specialDayTags.push('甘露吉祥日');
+  if (JINGANGFENG_MANSION_BY_WEEKDAY[weekdayIdx] === lunarIdx27) specialDayTags.push('金刚峰日');
+  if (LUOCHA_MANSION_BY_WEEKDAY[weekdayIdx] === lunarIdx27) specialDayTags.push('罗刹日');
 
   return {
     date: `${targetDate.year}-${String(targetDate.month).padStart(2, '0')}-${String(targetDate.day).padStart(2, '0')}`,
     weekday: { index: weekdayIdx, ...weekdayMeta },
+    lunarMansion: { ...lunarMansion },
     dutyMansion: {
       index28: dutyIndex28,
       name28: `${dutyName28}宿`,
@@ -451,6 +462,7 @@ export async function calculateSuyaoData(source: Source) {
         person1.lunarMansion.index27,
         person1.siderealMansion.index27,
         oxMergeRule,
+        leapMonthPolicy,
       )
     : null;
 
@@ -479,7 +491,7 @@ function renderSuyaoData(data: Data, question: string, options?: Input['prompt']
       `- **${p.name}**：公历 ${p.solarDate}｜农历${p.lunarDate.isLeapMonth ? '闰' : ''}${p.lunarDate.effectiveMonth}月${p.lunarDate.day}日`,
       `  - 农历查表宿（《宿曜经》卷下正月室起）：**${p.lunarMansion.fullName}**（${p.lunarMansion.quadrant} · ${p.lunarMansion.category7} · 象${p.lunarMansion.imageMetaphor}）`,
       `  - 天文恒星月亮真宿（Lahiri）：**${p.siderealMansion.fullName}**（${p.siderealMansion.nakshatraSanskrit} Pada ${p.siderealMansion.pada}，黄经 ${p.siderealMansion.moonSiderealLon}°）`,
-      `  - 本命七曜与出生值日：${p.weekday.yaoName}（${p.weekday.planetZh}）｜二十八宿值日「${p.dutyMansion.name28}」（归并27宿：${p.dutyMansion.mergedName27}）${p.specialDayTags.length ? `｜${p.specialDayTags.join('、')}` : ''}`,
+      `  - 本命七曜与出生值日：${p.weekday.yaoName}（${p.weekday.planetZh}）｜二十八宿值日「${p.dutyMansion.name28}」（归并27宿：${p.dutyMansion.mergedName27}）｜月望起例日宿「${p.lunarMansion.fullName}」${p.specialDayTags.length ? `｜${p.specialDayTags.join('、')}` : ''}`,
       p.mismatchReason ? `  - 双口径差异：${p.mismatchReason}` : '  - 双口径一致：农历查表宿与天文月亮真宿重合。',
     ].join('\n');
 
@@ -498,7 +510,7 @@ function renderSuyaoData(data: Data, question: string, options?: Input['prompt']
   const targetDayBlock = data.targetDay
     ? [
         `【目标日值日宿与流日关系（${data.targetDay.date}）】`,
-        `- 当日七曜与值日：${data.targetDay.weekday.yaoName}（${data.targetDay.weekday.planetZh}）｜值日「${data.targetDay.dutyMansion.name28}」（归并27宿：${data.targetDay.dutyMansion.mergedName27}）${data.targetDay.specialDayTags.length ? `｜${data.targetDay.specialDayTags.join('、')}` : ''}`,
+        `- 当日七曜与值日：${data.targetDay.weekday.yaoName}（${data.targetDay.weekday.planetZh}）｜值日「${data.targetDay.dutyMansion.name28}」（归并27宿：${data.targetDay.dutyMansion.mergedName27}）｜月望起例日宿「${data.targetDay.lunarMansion.fullName}」${data.targetDay.specialDayTags.length ? `｜${data.targetDay.specialDayTags.join('、')}` : ''}`,
         `- 对农历本命宿：${data.targetDay.relationToLunarNatal.directionSummary}`,
         `- 对恒星本命宿：${data.targetDay.relationToSiderealNatal.directionSummary}`,
       ].join('\n')

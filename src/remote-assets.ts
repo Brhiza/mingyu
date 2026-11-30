@@ -2,7 +2,8 @@ import { ASSET_ORIGIN } from './brand-config';
 import { warnDev } from './lib/dev-log';
 
 export const ASSET_CACHE_NAME = 'mingyu-remote-assets-v1';
-const REMOTE_SKINS_CACHE_KEY = 'mingyu.remote.skins.v1';
+const REMOTE_MANIFEST_CACHE_PREFIX = 'mingyu.remote.manifest.v1:';
+const REMOTE_IMAGE_PATH = '/_mingyu/remote-image';
 const REMOTE_SKIN_STYLE_ID = 'mingyu-remote-skin-tokens';
 
 const BUILT_IN_COLOR_THEME_IDS = new Set(['blossom', 'jade', 'indigo', 'amber', 'violet']);
@@ -67,22 +68,140 @@ export interface AssetSyncOptions {
 }
 
 let customAssetOriginOverride: string | null = null;
-let manifestPromise: Promise<RemoteAssetManifest | null> | null = null;
-let cachedManifest: RemoteAssetManifest | null = null;
-let remoteSkins: RemoteSkinDefinition[] = [];
-let remotePackageLabels: Record<string, string> = {};
-const assetIndex = new Map<string, RemoteAssetFile>();
+interface AssetSourceState {
+  generation: number;
+  promise?: Promise<RemoteAssetManifest | null>;
+  manifest?: RemoteAssetManifest;
+  files: Map<string, RemoteAssetFile>;
+}
+
+const assetSources = new Map<string, AssetSourceState>();
+const ASSET_HASH = /^(?:[a-f0-9]{20}|[a-f0-9]{64})$/;
+const THEME_FILE = /^(?:theme\.json|(?:logo|banner)\.webp|(?:cards\/(?:[a-z0-9-]+\/)*|fortune-status\/|xiaoliuren\/)[a-z0-9-]+\.webp)$/;
+const DECK_FILE = /^[a-z0-9-]+\.webp$/;
+const TOKEN_NAMES = new Set([
+  '--accent', '--accent-strong', '--accent-deep', '--accent-hover', '--accent-soft', '--accent-soft-strong',
+  '--accent-surface', '--accent-surface-solid', '--accent-contrast', '--highlight-soft',
+  '--secondary', '--secondary-strong', '--secondary-soft', '--secondary-soft-strong',
+  '--surface-base', '--surface-base-rgb', '--surface-panel', '--surface-page', '--surface-page-end',
+  '--surface-soft', '--surface-soft-solid', '--surface-muted', '--surface-muted-solid',
+  '--surface-elevated', '--surface-elevated-strong', '--surface-overlay', '--ws-canvas',
+  '--border', '--border-soft', '--border-strong', '--border-contrast', '--backdrop-scrim',
+  '--text-primary', '--text-secondary', '--text-strong', '--text-soft', '--text-muted', '--text-body', '--text-heading',
+  '--state-idle-surface', '--state-hover-surface', '--state-selected-surface', '--state-selected-surface-strong',
+  '--state-selected-text', '--danger-text', '--success-text',
+]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isColor(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length > 160) return false;
+  const color = value.trim();
+  return /^(?:#[a-f0-9]{3,8}|transparent|currentcolor)$/i.test(color) ||
+    /^(?:rgb|rgba|hsl|hsla)\([0-9.,% +\/-]+\)$/i.test(color);
+}
+
+function sanitizeTokens(value: unknown): Record<string, string> {
+  if (!isRecord(value)) return {};
+  return Object.fromEntries(Object.entries(value).flatMap(([key, token]) =>
+    TOKEN_NAMES.has(key) && (isColor(token) ||
+      (key === '--surface-base-rgb' && typeof token === 'string' && /^\s*\d{1,3}(?:[, ]+\d{1,3}){2}\s*$/.test(token)))
+      ? [[key, (token as string).trim()]] : [],
+  ));
+}
 
 function formatCssVarsBlock(vars: Record<string, string> | undefined): string {
-  if (!vars) return '';
-  const decls: string[] = [];
-  for (const [k, v] of Object.entries(vars)) {
-    if (!/^--[a-z0-9-]+$/.test(k) || typeof v !== 'string') continue;
-    const clean = v.trim();
-    if (!clean || /[{}]/.test(clean)) continue;
-    decls.push(`${k}:${clean}`);
+  return Object.entries(sanitizeTokens(vars)).map(([key, value]) => `${key}:${value}`).join(';');
+}
+
+function normalizeAssetOrigin(raw: string): string {
+  try {
+    const url = new URL(raw.trim());
+    if (url.protocol === 'https:' && !url.username && !url.password &&
+      url.pathname === '/' && !url.search && !url.hash) return url.origin;
+  } catch {}
+  return '';
+}
+
+function packagePrefix(id: string): string | null {
+  const match = /^(theme|deck):([a-z0-9-]+)$/.exec(id);
+  if (!match) return null;
+  const [, type, name] = match;
+  if (type === 'theme') return `/divination-themes/${name}/`;
+  if (name === 'lenormand-') return null;
+  if (name.startsWith('lenormand-')) return `/card-decks/lenormand/${name.slice('lenormand-'.length)}/`;
+  return `/card-decks/tarot/${name}/`;
+}
+
+function validPath(path: string): boolean {
+  const theme = /^\/divination-themes\/[a-z0-9-]+\/(.+)$/.exec(path);
+  if (theme) return THEME_FILE.test(theme[1]);
+  const deck = /^\/card-decks\/(?:tarot|lenormand)\/[a-z0-9-]+\/(.+)$/.exec(path);
+  return Boolean(deck && DECK_FILE.test(deck[1]));
+}
+
+export function validateRemoteAssetManifest(value: unknown): RemoteAssetManifest | null {
+  if (!isRecord(value) || value.version !== 1 || !isRecord(value.packages)) return null;
+  const packages: RemoteAssetManifest['packages'] = Object.create(null);
+  const seenPaths = new Set<string>();
+  for (const [id, pkg] of Object.entries(value.packages)) {
+    const prefix = packagePrefix(id);
+    if (!prefix || !isRecord(pkg) || typeof pkg.fingerprint !== 'string' || !ASSET_HASH.test(pkg.fingerprint) ||
+      !Array.isArray(pkg.files)) continue;
+    const files: RemoteAssetFile[] = [];
+    for (const file of pkg.files) {
+      if (!isRecord(file) || typeof file.path !== 'string' || !file.path.startsWith(prefix) ||
+        !validPath(file.path) || seenPaths.has(file.path) || typeof file.hash !== 'string' || !ASSET_HASH.test(file.hash) ||
+        typeof file.bytes !== 'number' || !Number.isSafeInteger(file.bytes) || file.bytes <= 0) continue;
+      seenPaths.add(file.path);
+      files.push({ path: file.path, hash: file.hash, bytes: file.bytes });
+    }
+    if (files.length) packages[id] = { fingerprint: pkg.fingerprint, files, bytes: files.reduce((sum, file) => sum + file.bytes, 0) };
   }
-  return decls.join(';');
+  const packageLabels: Record<string, string> = Object.create(null);
+  if (isRecord(value.packageLabels)) {
+    for (const [id, label] of Object.entries(value.packageLabels)) {
+      if (packagePrefix(id) && typeof label === 'string' && label.trim()) packageLabels[id] = label.trim();
+    }
+  }
+  const skins: RemoteSkinDefinition[] = [];
+  const seenSkins = new Set<string>();
+  if (Array.isArray(value.skins)) {
+    for (const skin of value.skins) {
+      if (!isRecord(skin) || typeof skin.id !== 'string' || !VALID_REMOTE_SKIN_ID.test(skin.id) ||
+        BUILT_IN_COLOR_THEME_IDS.has(skin.id) || seenSkins.has(skin.id) ||
+        typeof skin.label !== 'string' || !skin.label.trim() || !Array.isArray(skin.swatches) ||
+        skin.swatches.length !== 3 || !skin.swatches.every(isColor)) continue;
+      seenSkins.add(skin.id);
+      skins.push({
+        id: skin.id,
+        label: skin.label.trim(),
+        swatches: [skin.swatches[0].trim(), skin.swatches[1].trim(), skin.swatches[2].trim()],
+        ...(isRecord(skin.tokens) ? { tokens: { light: sanitizeTokens(skin.tokens.light), dark: sanitizeTokens(skin.tokens.dark) } } : {}),
+      });
+    }
+  }
+  return { version: 1, skins, packageLabels, packages };
+}
+
+function storeManifest(state: AssetSourceState, manifest: RemoteAssetManifest): void {
+  state.manifest = manifest;
+  state.files = new Map(Object.values(manifest.packages).flatMap((pkg) => pkg.files.map((file) => [file.path, file])));
+}
+
+function sourceState(origin: string): AssetSourceState {
+  const existing = assetSources.get(origin);
+  if (existing) return existing;
+  const state: AssetSourceState = { generation: 0, files: new Map() };
+  assetSources.set(origin, state);
+  try {
+    const raw = localStorage.getItem(REMOTE_MANIFEST_CACHE_PREFIX + origin);
+    const manifest = raw && validateRemoteAssetManifest(JSON.parse(raw));
+    if (manifest) storeManifest(state, manifest);
+  } catch {}
+  return state;
 }
 
 export function buildRemoteSkinCssText(skins: readonly RemoteSkinDefinition[]): string {
@@ -123,58 +242,31 @@ function applyRemoteSkinStyles(skins: readonly RemoteSkinDefinition[]): void {
 }
 
 export function hydrateCachedRemoteSkins(originOverride?: string): readonly RemoteSkinDefinition[] {
-  if (!getAssetOrigin(originOverride)) {
-    remoteSkins = [];
-    remotePackageLabels = {};
-    applyRemoteSkinStyles([]);
-    return remoteSkins;
-  }
-  if (typeof localStorage !== 'undefined') {
-    try {
-      const raw = localStorage.getItem(REMOTE_SKINS_CACHE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as {
-          skins?: RemoteSkinDefinition[];
-          packageLabels?: Record<string, string>;
-        };
-        if (Array.isArray(parsed.skins)) {
-          remoteSkins = parsed.skins;
-        }
-        if (parsed.packageLabels && typeof parsed.packageLabels === 'object') {
-          remotePackageLabels = parsed.packageLabels;
-        }
-        applyRemoteSkinStyles(remoteSkins);
-      }
-    } catch {}
-  }
-  return remoteSkins;
+  const origin = getAssetOrigin(originOverride);
+  const skins = origin ? sourceState(origin).manifest?.skins ?? [] : [];
+  if (origin === getAssetOrigin()) applyRemoteSkinStyles(skins);
+  return skins;
 }
 
 export function getRemoteSkins(): readonly RemoteSkinDefinition[] {
-  if (!getAssetOrigin()) return [];
-  return remoteSkins;
+  const origin = getAssetOrigin();
+  return origin ? sourceState(origin).manifest?.skins ?? [] : [];
 }
 
 export function setCustomAssetOriginOverride(origin: string | null): void {
-  customAssetOriginOverride = origin === null ? null : origin.trim().replace(/\/+$/, '');
-  manifestPromise = null;
-  cachedManifest = null;
-  remoteSkins = [];
-  remotePackageLabels = {};
-  assetIndex.clear();
-  applyRemoteSkinStyles([]);
+  customAssetOriginOverride = origin === null ? null : normalizeAssetOrigin(origin);
+  assetSources.clear();
+  for (const task of backgroundWarmups.values()) task.controller.abort();
+  hydrateCachedRemoteSkins();
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('mingyu:remote-skins-loaded'));
 }
 
 export function getAssetOrigin(explicitOrigin?: string): string {
-  if (typeof explicitOrigin === 'string') return explicitOrigin.trim().replace(/\/+$/, '');
-  if (customAssetOriginOverride !== null) return customAssetOriginOverride;
-  return ASSET_ORIGIN;
+  return normalizeAssetOrigin(explicitOrigin ?? customAssetOriginOverride ?? ASSET_ORIGIN);
 }
 
 export function isSkinThemeId(themeId: string): boolean {
-  if (!themeId || BUILT_IN_COLOR_THEME_IDS.has(themeId)) return false;
-  if (remoteSkins.some((skin) => skin.id === themeId)) return true;
-  return Boolean(getAssetOrigin()) && VALID_REMOTE_SKIN_ID.test(themeId);
+  return Boolean(getAssetOrigin()) && VALID_REMOTE_SKIN_ID.test(themeId) && !BUILT_IN_COLOR_THEME_IDS.has(themeId);
 }
 
 export function packageIdForSkinTheme(themeId: string): string | null {
@@ -186,10 +278,13 @@ export function packageIdForTarotDeck(deckId: string): string {
 }
 
 export function formatAssetPackageLabel(packageId: string): string {
-  if (remotePackageLabels[packageId]) return remotePackageLabels[packageId];
+  const origin = getAssetOrigin();
+  const manifest = origin ? sourceState(origin).manifest : undefined;
+  const label = manifest?.packageLabels?.[packageId];
+  if (label) return label;
   if (packageId.startsWith('theme:')) {
     const sid = packageId.slice('theme:'.length);
-    const matched = remoteSkins.find((skin) => skin.id === sid);
+    const matched = manifest?.skins?.find((skin) => skin.id === sid);
     if (matched) return `${matched.label} · 皮肤`;
   }
   return packageId;
@@ -209,10 +304,14 @@ export function buildRemoteAssetUrl(path: string, hash?: string, originOverride?
   return hash ? `${base}?asset=${encodeURIComponent(hash)}` : base;
 }
 
-export function resolveRemoteAssetUrl(path: string, originOverride?: string): string {
+export function resolveRemoteAssetUrl(path: string, originOverride?: string): string | null {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  const file = assetIndex.get(normalizedPath);
-  return buildRemoteAssetUrl(normalizedPath, file?.hash, originOverride);
+  if (!validPath(normalizedPath) || !normalizedPath.endsWith('.webp')) return null;
+  const origin = getAssetOrigin(originOverride);
+  const file = origin ? sourceState(origin).files.get(normalizedPath) : undefined;
+  if (!file || typeof navigator === 'undefined' || !navigator.serviceWorker?.controller) return null;
+  const source = buildRemoteAssetUrl(normalizedPath, file.hash, origin);
+  return `${REMOTE_IMAGE_PATH}?src=${encodeURIComponent(source)}`;
 }
 
 export function isEssentialSkinAssetPath(path: string): boolean {
@@ -225,17 +324,17 @@ export function isEssentialSkinAssetPath(path: string): boolean {
 }
 
 export function getSkinLogoUrl(themeId: string, originOverride?: string): string | null {
-  if (!isSkinThemeId(themeId) || !getAssetOrigin(originOverride)) return null;
+  if (!VALID_REMOTE_SKIN_ID.test(themeId) || BUILT_IN_COLOR_THEME_IDS.has(themeId) || !getAssetOrigin(originOverride)) return null;
   return resolveRemoteAssetUrl(`/divination-themes/${themeId}/logo.webp`, originOverride);
 }
 
 export function getSkinBannerUrl(themeId: string, originOverride?: string): string | null {
-  if (!isSkinThemeId(themeId) || !getAssetOrigin(originOverride)) return null;
+  if (!VALID_REMOTE_SKIN_ID.test(themeId) || BUILT_IN_COLOR_THEME_IDS.has(themeId) || !getAssetOrigin(originOverride)) return null;
   return resolveRemoteAssetUrl(`/divination-themes/${themeId}/banner.webp`, originOverride);
 }
 
 export function getSkinCardBackUrl(themeId: string, originOverride?: string): string | null {
-  if (!isSkinThemeId(themeId) || !getAssetOrigin(originOverride)) return null;
+  if (!VALID_REMOTE_SKIN_ID.test(themeId) || BUILT_IN_COLOR_THEME_IDS.has(themeId) || !getAssetOrigin(originOverride)) return null;
   return resolveRemoteAssetUrl(`/divination-themes/${themeId}/cards/tarot/back.webp`, originOverride);
 }
 
@@ -244,7 +343,7 @@ export function getSkinTarotCardUrl(
   index: number,
   originOverride?: string,
 ): string | null {
-  if (!isSkinThemeId(themeId) || !getAssetOrigin(originOverride)) return null;
+  if (!VALID_REMOTE_SKIN_ID.test(themeId) || BUILT_IN_COLOR_THEME_IDS.has(themeId) || !getAssetOrigin(originOverride)) return null;
   if (!Number.isInteger(index) || index < 0 || index > 77) return null;
   return resolveRemoteAssetUrl(
     `/divination-themes/${themeId}/cards/tarot/${String(index).padStart(3, '0')}.webp`,
@@ -257,7 +356,7 @@ export function getSkinLenormandCardUrl(
   id: number,
   originOverride?: string,
 ): string | null {
-  if (!isSkinThemeId(themeId) || !getAssetOrigin(originOverride)) return null;
+  if (!VALID_REMOTE_SKIN_ID.test(themeId) || BUILT_IN_COLOR_THEME_IDS.has(themeId) || !getAssetOrigin(originOverride)) return null;
   if (!Number.isInteger(id) || id < 1 || id > 36) return null;
   return resolveRemoteAssetUrl(
     `/divination-themes/${themeId}/cards/lenormand/${String(id).padStart(2, '0')}.webp`,
@@ -270,7 +369,7 @@ export function getSkinOracleCardUrl(
   id: number,
   originOverride?: string,
 ): string | null {
-  if (!isSkinThemeId(themeId) || !getAssetOrigin(originOverride)) return null;
+  if (!VALID_REMOTE_SKIN_ID.test(themeId) || BUILT_IN_COLOR_THEME_IDS.has(themeId) || !getAssetOrigin(originOverride)) return null;
   if (!Number.isInteger(id) || id < 1 || id > 60) return null;
   return resolveRemoteAssetUrl(
     `/divination-themes/${themeId}/cards/oracle/${String(id).padStart(2, '0')}.webp`,
@@ -284,76 +383,69 @@ export function getActiveSkinThemeFromDocument(): SkinThemeId | null {
   return isSkinThemeId(attr) ? attr : null;
 }
 
-function indexManifest(manifest: RemoteAssetManifest): void {
-  cachedManifest = manifest;
-  assetIndex.clear();
-  for (const pkg of Object.values(manifest.packages)) {
-    for (const file of pkg.files) {
-      assetIndex.set(file.path, file);
-    }
-  }
-  if (Array.isArray(manifest.skins)) {
-    remoteSkins = manifest.skins;
-  }
-  if (manifest.packageLabels && typeof manifest.packageLabels === 'object') {
-    remotePackageLabels = manifest.packageLabels;
-  }
-  if (typeof localStorage !== 'undefined' && (Array.isArray(manifest.skins) || manifest.packageLabels)) {
-    try {
-      localStorage.setItem(
-        REMOTE_SKINS_CACHE_KEY,
-        JSON.stringify({ skins: remoteSkins, packageLabels: remotePackageLabels }),
-      );
-    } catch {}
-  }
-  applyRemoteSkinStyles(remoteSkins);
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('mingyu:remote-skins-loaded'));
-  }
-}
-
 export async function loadAssetManifest(
   options?: { forceRefresh?: boolean; origin?: string; fetcher?: typeof fetch },
 ): Promise<RemoteAssetManifest | null> {
   const origin = getAssetOrigin(options?.origin);
   if (!origin) return null;
-  if (!options?.forceRefresh && cachedManifest) return cachedManifest;
-  if (!options?.forceRefresh && manifestPromise) return manifestPromise;
+  const state = sourceState(origin);
+  if (!options?.forceRefresh && state.promise) return state.promise;
+  if (!options?.forceRefresh && state.manifest) return state.manifest;
 
   const fetcher = options?.fetcher ?? globalThis.fetch;
-  if (typeof fetcher !== 'function') return null;
+  if (typeof fetcher !== 'function') return state.manifest ?? null;
+  const generation = ++state.generation;
+  const isCurrent = () => assetSources.get(origin) === state && generation === state.generation;
 
-  manifestPromise = fetcher(`${origin}/theme-assets-manifest.json`, { cache: 'no-store' })
-    .then(async (res) => {
-      if (!res.ok) throw new Error(`资源清单拉取失败（${res.status}）`);
-      const manifest = (await res.json()) as RemoteAssetManifest;
-      if (manifest.version !== 1 || !manifest.packages || typeof manifest.packages !== 'object') {
-        throw new Error('资源清单格式无效');
-      }
-      indexManifest(manifest);
-      return manifest;
-    })
-    .catch((err) => {
-      manifestPromise = null;
-      throw err;
+  const request = Promise.resolve().then(async () => {
+    const res = await fetcher(`${origin}/theme-assets-manifest.json`, {
+      cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
     });
-
-  return manifestPromise;
+    if (res.status !== 200) throw new Error(`资源清单拉取失败（${res.status}）`);
+    const manifest = validateRemoteAssetManifest(await res.json());
+    if (!manifest) throw new Error('资源清单格式无效');
+    if (!isCurrent()) return assetSources.get(origin)?.manifest ?? null;
+    storeManifest(state, manifest);
+    try {
+      localStorage.setItem(REMOTE_MANIFEST_CACHE_PREFIX + origin, JSON.stringify(manifest));
+    } catch {}
+    if (origin === getAssetOrigin()) {
+      applyRemoteSkinStyles(manifest.skins ?? []);
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('mingyu:remote-skins-loaded'));
+    }
+    return manifest;
+  }).catch((err) => {
+    if (!isCurrent()) return assetSources.get(origin)?.manifest ?? null;
+    if (state.manifest) return state.manifest;
+    throw err;
+  }).finally(() => {
+    if (isCurrent()) state.promise = undefined;
+  });
+  state.promise = request;
+  return request;
 }
 
 async function cleanupOutdatedCacheEntries(cache: Cache, origin: string): Promise<void> {
-  const keys = await cache.keys();
-  for (const request of keys) {
-    try {
-      const url = new URL(request.url, origin || 'https://assets.local');
-      const current = assetIndex.get(url.pathname);
-      if (!current || url.searchParams.get('asset') !== current.hash) {
-        await cache.delete(request);
-      }
-    } catch {
-      await cache.delete(request);
-    }
+  for (const request of await cache.keys()) {
+    const url = new URL(request.url);
+    if (url.origin !== origin) continue;
+    const files = assetSources.get(origin)?.files;
+    if (!files) return;
+    const current = files.get(url.pathname);
+    if (!current || url.searchParams.get('asset') !== current.hash) await cache.delete(request);
   }
+}
+
+const VERIFIED_HASH_HEADER = 'x-mingyu-verified-asset-sha256';
+
+function isAssetResponse(file: RemoteAssetFile, response: Response | undefined): boolean {
+  const contentType = response?.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+  return response?.status === 200 && response.body !== null &&
+    contentType === (file.path.endsWith('.webp') ? 'image/webp' : 'application/json');
+}
+
+function isCachedAsset(file: RemoteAssetFile, response: Response | undefined): boolean {
+  return isAssetResponse(file, response) && response?.headers.get(VERIFIED_HASH_HEADER) === file.hash;
 }
 
 function makeAbortError(): Error {
@@ -383,31 +475,57 @@ async function fetchAndCacheFiles(
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     throw new Error('当前处于离线状态，无法下载皮肤或牌组资源');
   }
+  const controller = new AbortController();
+  const abortBatch = () => controller.abort();
+  throwIfAborted(options.signal);
+  options.signal?.addEventListener('abort', abortBatch, { once: true });
   let cursor = 0;
   let downloaded = 0;
   const workerCount = Math.min(options.concurrency ?? 8, files.length);
   const worker = async () => {
     while (cursor < files.length) {
-      throwIfAborted(options.signal);
+      throwIfAborted(controller.signal);
       const file = files[cursor++];
       if (!file) return;
       const url = buildRemoteAssetUrl(file.path, file.hash, options.origin);
       const response = await options.fetcher(url, {
         cache: 'force-cache',
-        mode: 'cors',
-        signal: options.signal,
+        mode: 'cors', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+        signal: controller.signal,
       });
-      throwIfAborted(options.signal);
-      if (!response.ok) {
+      throwIfAborted(controller.signal);
+      if (!isAssetResponse(file, response)) {
         throw new Error(`资源下载失败（${response.status}）：${file.path}`);
       }
-      await options.cache.put(url, response);
-      throwIfAborted(options.signal);
+      const content = await response.arrayBuffer();
+      const digest = await crypto.subtle.digest('SHA-256', content);
+      const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      if (content.byteLength !== file.bytes || !hash.startsWith(file.hash)) {
+        throw new Error(`资源校验失败：${file.path}`);
+      }
+      throwIfAborted(controller.signal);
+      await options.cache.put(url, new Response(content, {
+        headers: {
+          'content-type': response.headers.get('content-type')!,
+          [VERIFIED_HASH_HEADER]: file.hash,
+        },
+      }));
+      throwIfAborted(controller.signal);
       downloaded += 1;
       options.onFileDone?.(file);
     }
   };
-  await Promise.all(Array.from({ length: workerCount }, worker));
+  let firstError: { cause: unknown } | undefined;
+  try {
+    await Promise.all(Array.from({ length: workerCount }, () => worker().catch((error) => {
+      firstError ??= { cause: error };
+      controller.abort();
+    })));
+    if (firstError) throw firstError.cause;
+    throwIfAborted(controller.signal);
+  } finally {
+    options.signal?.removeEventListener('abort', abortBatch);
+  }
   return downloaded;
 }
 
@@ -445,7 +563,7 @@ export async function ensureAssetPackage(
     throwIfAborted(options.signal);
     const url = buildRemoteAssetUrl(file.path, file.hash, origin);
     const hit = await cache.match(url);
-    if (hit) {
+    if (isCachedAsset(file, hit)) {
       loadedBytes += file.bytes;
       completedFiles += 1;
     } else {
@@ -467,6 +585,7 @@ export async function ensureAssetPackage(
     });
   };
   report();
+  throwIfAborted(options.signal);
 
   if (pending.length === 0) {
     return { ok: true, downloaded: 0, totalFiles };
@@ -487,12 +606,17 @@ export async function ensureAssetPackage(
   return { ok: true, downloaded, totalFiles };
 }
 
-let activeBgPackageId: string | null = null;
-let activeBgController: AbortController | null = null;
-let activeBgPromise: Promise<void> | null = null;
+interface BackgroundWarmup {
+  id: string;
+  controller: AbortController;
+  essentials: Promise<void>;
+  done: Promise<void>;
+}
 
-export function waitForBackgroundWarmup(): Promise<void> {
-  return activeBgPromise ?? Promise.resolve();
+const backgroundWarmups = new Map<string, BackgroundWarmup>();
+
+export async function waitForBackgroundWarmup(): Promise<void> {
+  await Promise.all([...backgroundWarmups.values()].map((task) => task.done));
 }
 
 export async function warmAssetPackageInBackground(
@@ -505,93 +629,49 @@ export async function warmAssetPackageInBackground(
   if (!origin || !cacheStorage || typeof fetcher !== 'function') return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
-  if (activeBgPackageId === packageId && activeBgController && !activeBgController.signal.aborted) {
-    return;
-  }
-
-  activeBgController?.abort();
+  const requestId = `${origin}:${packageId}`;
+  const category = packageId.startsWith('theme:') ? 'skin'
+    : packageId.startsWith('deck:lenormand-') ? 'lenormand' : 'tarot';
+  const previous = backgroundWarmups.get(category);
+  if (previous?.id === requestId && !previous.controller.signal.aborted) return previous.essentials;
+  previous?.controller.abort();
   const controller = new AbortController();
-  activeBgPackageId = packageId;
-  activeBgController = controller;
+  let essentialsReady!: () => void;
+  const essentials = new Promise<void>((resolve) => { essentialsReady = resolve; });
 
-  try {
-    const manifest = await loadAssetManifest({ origin, fetcher });
-    if (controller.signal.aborted) return;
-    const assetPackage = manifest?.packages[packageId];
-    if (!assetPackage) return;
+  const done = (async () => {
+    try {
+      await previous?.done;
+      throwIfAborted(controller.signal);
+      const manifest = await loadAssetManifest({ origin, fetcher });
+      throwIfAborted(controller.signal);
+      const assetPackage = manifest?.packages[packageId];
+      if (!assetPackage) return;
 
-    const cache = await cacheStorage.open(ASSET_CACHE_NAME);
-    await cleanupOutdatedCacheEntries(cache, origin);
-    if (controller.signal.aborted) return;
-
-    const isTheme = packageId.startsWith('theme:');
-    const essentialList: RemoteAssetFile[] = [];
-    const backgroundList: RemoteAssetFile[] = [];
-
-    assetPackage.files.forEach((file, index) => {
-      const essential = isTheme ? isEssentialSkinAssetPath(file.path) : index < 2;
-      if (essential) essentialList.push(file);
-      else backgroundList.push(file);
-    });
-
-    const filterPending = async (list: readonly RemoteAssetFile[]) => {
-      const missing: RemoteAssetFile[] = [];
-      for (const file of list) {
-        if (controller.signal.aborted) return [];
+      const cache = await cacheStorage.open(ASSET_CACHE_NAME);
+      await cleanupOutdatedCacheEntries(cache, origin);
+      const first: RemoteAssetFile[] = [];
+      const rest: RemoteAssetFile[] = [];
+      for (const [index, file] of assetPackage.files.entries()) {
+        throwIfAborted(controller.signal);
         const hit = await cache.match(buildRemoteAssetUrl(file.path, file.hash, origin));
-        if (!hit) missing.push(file);
+        if (isCachedAsset(file, hit)) continue;
+        const essential = packageId.startsWith('theme:') ? isEssentialSkinAssetPath(file.path) : index < 2;
+        (essential ? first : rest).push(file);
       }
-      return missing;
-    };
-
-    const missingEssentials = await filterPending(essentialList);
-    if (missingEssentials.length > 0 && !controller.signal.aborted) {
-      await fetchAndCacheFiles(missingEssentials, {
-        origin,
-        cache,
-        fetcher,
-        signal: controller.signal,
-        concurrency: 4,
-      });
+      const syncOptions = { origin, cache, fetcher, signal: controller.signal };
+      await fetchAndCacheFiles(first, { ...syncOptions, concurrency: 4 });
+      essentialsReady();
+      await fetchAndCacheFiles(rest, { ...syncOptions, concurrency: 6 });
+    } catch (err) {
+      if (!controller.signal.aborted) warnDev('remote-assets', '后台预热远程资源失败', err);
+    } finally {
+      essentialsReady();
+      if (backgroundWarmups.get(category)?.controller === controller) backgroundWarmups.delete(category);
     }
-
-    if (backgroundList.length > 0 && !controller.signal.aborted) {
-      const bgTask = (async () => {
-        try {
-          const missingRest = await filterPending(backgroundList);
-          if (missingRest.length > 0 && !controller.signal.aborted) {
-            await fetchAndCacheFiles(missingRest, {
-              origin,
-              cache,
-              fetcher,
-              signal: controller.signal,
-              concurrency: 6,
-            });
-          }
-        } catch {
-          // 后台预热静默容错，不干扰前台交互
-        } finally {
-          if (activeBgController === controller) {
-            activeBgPackageId = null;
-            activeBgController = null;
-            activeBgPromise = null;
-          }
-        }
-      })();
-      activeBgPromise = bgTask;
-    } else if (activeBgController === controller) {
-      activeBgPackageId = null;
-      activeBgController = null;
-      activeBgPromise = null;
-    }
-  } catch (err) {
-    warnDev('remote-assets', '后台预热远程资源失败', err);
-    if (activeBgController === controller) {
-      activeBgPackageId = null;
-      activeBgController = null;
-      activeBgPromise = null;
-    }
-  }
+  })();
+  backgroundWarmups.set(category, { id: requestId, controller, essentials, done });
+  await essentials;
 }
 
 export async function getCachedPackageStats(
@@ -615,7 +695,7 @@ export async function getCachedPackageStats(
           let cachedBytes = 0;
           for (const file of pkg.files) {
             const url = buildRemoteAssetUrl(file.path, file.hash, origin);
-            if (cachedUrls.has(url)) {
+            if (cachedUrls.has(url) && isCachedAsset(file, await cache.match(url))) {
               cachedFiles += 1;
               cachedBytes += file.bytes;
             }
@@ -642,7 +722,9 @@ export async function getCachedPackageStats(
   const groups = new Map<string, number>();
   for (const urlStr of cachedUrls) {
     try {
-      const pathname = new URL(urlStr, 'https://assets.local').pathname;
+      const url = new URL(urlStr);
+      if (origin && url.origin !== origin) continue;
+      const { pathname } = url;
       const themeMatch = /^\/divination-themes\/([^/]+)\//.exec(pathname);
       const deckMatch = /^\/card-decks\/tarot\/([^/]+)\//.exec(pathname);
       const lenormandMatch = /^\/card-decks\/lenormand\/([^/]+)\//.exec(pathname);
@@ -705,8 +787,9 @@ export async function deleteCachedPackage(
 
   for (const req of keys) {
     try {
-      const pathname = new URL(req.url, 'https://assets.local').pathname;
-      if (pathname.startsWith(prefix) && (await cache.delete(req))) {
+      const url = new URL(req.url);
+      if (origin && url.origin !== origin) continue;
+      if (url.pathname.startsWith(prefix) && (await cache.delete(req))) {
         removed += 1;
       }
     } catch {}
@@ -719,5 +802,7 @@ export async function clearAllCachedPackages(
 ): Promise<boolean> {
   const cacheStorage = options.cacheStorage ?? (typeof caches !== 'undefined' ? caches : undefined);
   if (!cacheStorage) return false;
+  for (const task of backgroundWarmups.values()) task.controller.abort();
+  await waitForBackgroundWarmup();
   return cacheStorage.delete(ASSET_CACHE_NAME);
 }

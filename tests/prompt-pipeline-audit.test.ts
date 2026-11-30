@@ -250,8 +250,14 @@ test('含古籍切回标准时剥离全部 8 类典籍与来源段落，字数�
 test('distillPromptForBrief 深度精简核心术数至少省 35% 字数且保留核心盘面事实与问题', async () => {
   const keys = ['bazi', 'ziwei', 'xiaoliuren', 'meihua', 'liuyao', 'qimen', 'astrolabe', 'lenormand', 'tarot'] as const;
   const briefs = new Map<string, string>();
+  const fixtures = {
+    liuyao: { ...webExamples.liuyao, liuyao: { method: 'manual', yaos: [6, 7, 8, 9, 7, 8] } },
+    tarot: { ...webExamples.tarot, tarot: { spread: 'three', manualCards: [1, 2, 3].map((id) => ({ id, reversed: false })) } },
+    lenormand: { ...webExamples.lenormand, lenormand: { spread: 'three', manualCardIds: [1, 2, 3] } },
+  };
   for (const m of keys) {
-    const res = (await calculate(m, webExamples[m], {
+    const fixture = m === 'liuyao' || m === 'tarot' || m === 'lenormand' ? fixtures[m] : webExamples[m];
+    const res = (await calculate(m, { ...fixture, currentTime: '2025-01-01T00:00:00Z' }, {
       promptGuidance: { enableContract: true, replyStyle: 'standard', topTaskAnchor: true },
     })) as { prompt: { text: string } };
     const std = distillPromptForUser(res.prompt.text, { includeClassics: false });

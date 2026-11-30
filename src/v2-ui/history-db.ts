@@ -31,6 +31,7 @@ function openHistoryDb(): Promise<IDBDatabase | null> {
   dbOpenPromise = new Promise<IDBDatabase | null>((resolve) => {
     try {
       const request = indexedDB.open(HISTORY_DB_NAME, HISTORY_DB_VERSION);
+      let abandoned = false;
       request.onupgradeneeded = () => {
         const db = request.result;
         if (!db.objectStoreNames.contains(HISTORY_META_STORE)) {
@@ -43,6 +44,7 @@ function openHistoryDb(): Promise<IDBDatabase | null> {
       };
       request.onsuccess = () => {
         const db = request.result;
+        if (abandoned) { db.close(); return; }
         db.onversionchange = () => {
           db.close();
           dbOpenPromise = null;
@@ -52,21 +54,21 @@ function openHistoryDb(): Promise<IDBDatabase | null> {
         };
         resolve(db);
       };
-      request.onerror = () => {
-        dbOpenPromise = null;
-        resolve(null);
-      };
+      request.onerror = () => resolve(null);
       request.onblocked = () => {
-        dbOpenPromise = null;
+        abandoned = true;
         resolve(null);
       };
     } catch {
-      dbOpenPromise = null;
       resolve(null);
     }
   });
 
-  return dbOpenPromise;
+  const attempt = dbOpenPromise;
+  void attempt.then((db) => {
+    if (!db && dbOpenPromise === attempt) dbOpenPromise = null;
+  });
+  return attempt;
 }
 
 /** 清理无法被 IndexedDB Structured Clone 序列化的字段（如函数、DOM 节点等）。 */
@@ -108,59 +110,52 @@ export async function readAllHistoryRecordsFromDb<T extends HistoryDbRecordShape
   });
 }
 
-export async function putHistoryRecordToDb<T extends HistoryDbRecordShape>(
-  meta: T,
-  result?: unknown,
-): Promise<boolean> {
+export async function updateHistoryBatchInDb<T extends HistoryDbRecordShape, R>(
+  plan: (existing: T[]) => {
+    entries: ReadonlyArray<{ meta: T; result?: unknown }>;
+    deleteIds: readonly string[];
+    result: R;
+  },
+): Promise<R | null> {
   const db = await openHistoryDb();
-  if (!db) return false;
+  if (!db) return null;
 
   try {
-    const stores = result !== undefined ? [HISTORY_META_STORE, HISTORY_RESULT_STORE] : [HISTORY_META_STORE];
-    const tx = db.transaction(stores, 'readwrite');
-    tx.objectStore(HISTORY_META_STORE).put(sanitizeForStructuredClone(meta));
-    if (result !== undefined) {
-      const resultEntry: StoredResultEntry = {
-        id: meta.id,
-        result: sanitizeForStructuredClone(result),
-        updatedAt: meta.updatedAt,
-      };
-      tx.objectStore(HISTORY_RESULT_STORE).put(resultEntry);
-    }
-    return await awaitTransaction(tx);
-  } catch {
-    return false;
-  }
-}
-
-export async function putHistoryBatchToDb<T extends HistoryDbRecordShape>(
-  entries: ReadonlyArray<{ meta: T; result?: unknown }>,
-): Promise<boolean> {
-  if (entries.length === 0) return true;
-  const db = await openHistoryDb();
-  if (!db) return false;
-
-  try {
-    const hasAnyResult = entries.some((e) => e.result !== undefined);
-    const stores = hasAnyResult ? [HISTORY_META_STORE, HISTORY_RESULT_STORE] : [HISTORY_META_STORE];
-    const tx = db.transaction(stores, 'readwrite');
+    const tx = db.transaction([HISTORY_META_STORE, HISTORY_RESULT_STORE], 'readwrite');
+    const completion = awaitTransaction(tx);
     const metaStore = tx.objectStore(HISTORY_META_STORE);
-    const resultStore = hasAnyResult ? tx.objectStore(HISTORY_RESULT_STORE) : null;
-
-    for (const entry of entries) {
-      metaStore.put(sanitizeForStructuredClone(entry.meta));
-      if (resultStore && entry.result !== undefined) {
-        const resultEntry: StoredResultEntry = {
-          id: entry.meta.id,
-          result: sanitizeForStructuredClone(entry.result),
-          updatedAt: entry.meta.updatedAt,
-        };
-        resultStore.put(resultEntry);
-      }
+    const resultStore = tx.objectStore(HISTORY_RESULT_STORE);
+    let result: R | null = null;
+    try {
+      const request = metaStore.getAll();
+      request.onsuccess = () => {
+        try {
+          const changes = plan(request.result as T[]);
+          for (const entry of changes.entries) {
+            metaStore.put(sanitizeForStructuredClone(entry.meta));
+            if (entry.result !== undefined) {
+              resultStore.put({
+                id: entry.meta.id,
+                result: sanitizeForStructuredClone(entry.result),
+                updatedAt: entry.meta.updatedAt,
+              } satisfies StoredResultEntry);
+            }
+          }
+          for (const id of changes.deleteIds) {
+            metaStore.delete(id);
+            resultStore.delete(id);
+          }
+          result = changes.result;
+        } catch {
+          tx.abort();
+        }
+      };
+    } catch {
+      tx.abort();
     }
-    return await awaitTransaction(tx);
+    return await completion ? result : null;
   } catch {
-    return false;
+    return null;
   }
 }
 

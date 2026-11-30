@@ -9,8 +9,8 @@
 </p>
 
 <p align="center">
-  <strong>Công cụ an sao, tính toán thiên văn – lịch pháp 39 bộ môn Đông &amp; Tây phương mã nguồn mở, tối ưu cho AI.</strong><br>
-  Tử Vi Đẩu Số · Bát Tự (Tứ Trụ) · Chiêm Tinh Phương Tây · Kỳ Môn Độn Giáp · Kinh Dịch / Lục Hào · Tarot · Phong Thủy · Xem Ngày Tốt
+  <strong>Công cụ an sao, tính toán thiên văn – lịch pháp 46 bộ môn Đông &amp; Tây phương mã nguồn mở, tối ưu cho AI.</strong><br>
+  Tử Vi · Bát Tự · Chiêm Tinh Tây/Ấn Độ/Tú Diệu · Human Design · Lịch Maya · Kỳ Môn · Cổ Tự Rune · Horary · Phong Thủy
 </p>
 
 <p align="center">
@@ -39,7 +39,7 @@
 </p>
 
 > **Đừng để AI "tính nhẩm" lá số Tử Vi hay Tứ Trụ của bạn.**  
-> Mingyu V2 tách biệt hoàn toàn **phần lập lá số chính xác bằng thuật toán** (tiết khí, Giờ Mặt Trời Thực, lịch âm dương, chứng cứ cổ thư) khỏi **phần AI luận giải**. Khi gọi API, MCP hoặc CLI với `"outputLanguage": "vi"`, AI sẽ luận giải trực tiếp bằng **thuật ngữ Tử Vi / Bát Tự / Phong Thủy chuẩn tiếng Việt** mà không làm sai lệch bất kỳ dữ liệu gốc nào.
+> Mingyu V2 tách biệt hoàn toàn **phần lập lá số chính xác bằng thuật toán** (tiết khí, Giờ Mặt Trời Thực, lịch âm dương, chứng cứ cổ thư) khỏi **phần AI luận giải** (hỗ trợ đối chiếu 8 hệ phái cùng lúc, hợp tuổi 6 hệ phái, lưu trữ lịch sử IndexedDB cục bộ tới 5.000 bản ghi và 974 bài kiểm thử tự động). Khi gọi API, MCP hoặc CLI với `"outputLanguage": "vi"`, AI sẽ luận giải trực tiếp bằng **thuật ngữ Tử Vi / Bát Tự / Phong Thủy chuẩn tiếng Việt** mà không làm sai lệch bất kỳ dữ liệu gốc nào.
 
 ---
 
@@ -89,16 +89,18 @@ POST https://sydf.cc/api/prompt
 
 ---
 
-## 🔮 Danh mục 39 bộ môn hỗ trợ
+## 🔮 Danh mục 46 bộ môn hỗ trợ
 
 | Nhóm | Method ID | Tính năng chính |
 | :--- | :--- | :--- |
-| **Bát Tự & Mệnh Lý (7)** | `bazi`, `bazi-synastry`, `bazi-ziwei`, `bazi-reverse`, `minglu`, `fortune`, `instant` | Bát Tự Tứ Trụ (Giờ Mặt Trời Thực, 362 quy tắc điều hậu, 71+50 Thần Sát), hợp tuổi đôi bên, đối chiếu Bát Tự – Tử Vi, mở nhánh khi không rõ giờ sinh |
-| **Tử Vi & Chiêm Tinh (7)** | `ziwei`, `ziwei-synastry`, `qizheng`, `qizheng-range`, `astrolabe`, `astrolabe-range`, `astrolabe-synastry` | An sao Tử Vi (55 cách cục, Tứ Hóa phi tinh), Thất Chính Tứ Dư, Chiêm Tinh Phương Tây (12 hệ nhà, Transit, Solar Return, Progression, Solar Arc), quét khoảng sinh từng giây |
+| **Bát Tự & Mệnh Lý (8)** | `bazi`, `bazi-synastry`, `bazi-ziwei`, `bazi-reverse`, `minglu`, `fortune`, `instant`, `maya` | Bát Tự Tứ Trụ (Giờ Mặt Trời Thực, 362 quy tắc điều hậu, 71+50 Thần Sát), hợp tuổi đôi bên, đối chiếu Bát Tự – Tử Vi, mở nhánh khi không rõ giờ sinh, lịch Maya (Kin/Wavespell/hợp lá số) |
+| **Tử Vi & Chiêm Tinh (10)** | `ziwei`, `ziwei-synastry`, `qizheng`, `qizheng-range`, `astrolabe`, `astrolabe-range`, `astrolabe-synastry`, `vedic`, `suyao`, `human-design` | An sao Tử Vi (55 cách cục, Tứ Hóa phi tinh), Thất Chính Tứ Dư, Chiêm Tinh Phương Tây (12 hệ nhà, Profection, ZR, ACG, Davison), Chiêm tinh Ấn Độ (Vedic D1/D9/D10 & Dasha), Tú Diệu 27 sao, Human Design (-88° Bodygraph) |
 | **Kỳ Môn & Lục Nhâm (6)** | `qimen`, `qimen-lifetime`, `liuren`, `jinkoujue`, `xiaoliuren`, `taiyi` | Kỳ Môn Độn Giáp (Chuyển bàn / Phi bàn / chung thân cục), Đại Lục Nhâm, Kim Khẩu Quyết, Tiểu Lục Nhâm, Thái Ất Thần Số |
-| **Kinh Dịch, Tarot & Xăm (8)** | `liuyao`, `meihua`, `tarot`, `lenormand`, `random-divination`, `ssgw`, `zhuge`, `number-energy` | Lục Hào, Mai Hoa Dịch Số, hỏi nối tiếp giữ nguyên quẻ qua `repromptToken`, trải bài Tarot & Lenormand, 92 quẻ xăm Tam Sơn Quốc Vương, 384 quẻ Gia Cát Thần Số, năng lượng con số |
+| **Kinh Dịch, Tarot & Xăm (11)** | `liuyao`, `meihua`, `tarot`, `lenormand`, `random-divination`, `ssgw`, `sanshan-shengbei`, `zhuge`, `runes`, `horary`, `number-energy` | Lục Hào (đồng xu / cỏ thi 18 biến), Mai Hoa Dịch Số, hỏi nối tiếp giữ nguyên quẻ qua `repromptToken`, trải bài Tarot & Lenormand, 92 quẻ xăm & 81 quẻ Thánh Bôi Tam Sơn Quốc Vương, 384 quẻ Gia Cát, 24 Cổ tự Rune, Chiêm tinh Horary |
 | **Phong Thủy & Lịch Pháp (5)** | `bazhai`, `xuankong`, `residential`, `almanac`, `calendar` | Bát Trạch & Huyền Không Phi Tinh (kèm sai số độ la kinh), chọn ngày tốt Hoàng Đạo trong 180 ngày (tránh xung tuổi), 24 tiết khí & pha Mặt Trăng |
-| **Đặt Tên & Cổ Thư (6)** | `chinese-name`, `chinese-naming`, `zhouyi`, `character-query`, `wuyun-liuqi`, `huangji-jingshi` | Phân tích Ngũ Cách – Ngũ Hành, tra cứu toàn văn *Kinh Dịch* (64 quẻ + Thập Dực), 4.096 quẻ *Tiêu Thị Dịch Lâm*, từ điển Khang Hy |
+| **Đặt Tên & Cổ Thư (6)** | `chinese-name`, `chinese-naming`, `zhouyi`, `character-query`, `wuyun-liuqi`, `huangji-jingshi` | Phân tích Ngũ Cách – Ngũ Hành, tra cứu toàn văn *Kinh Dịch* (64 quẻ + Thập Dực), 4.096 quẻ *Tiêu Thị Dịch Lâm*, từ điển Khang Hy, Ngũ Vận Lục Khí & Hoàng Cực Kinh Thế |
+
+> Giao diện web còn tích hợp sẵn bộ bài **60 Giáp Tý Oracle (12 trải bài)**, **đối chiếu 8 hệ phái cùng lúc** và **hợp lá số 6 hệ phái**.
 
 ---
 

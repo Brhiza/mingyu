@@ -658,12 +658,22 @@
     padding: 0 10px calc(58px + env(safe-area-inset-bottom, 0px));
   }
 
-  .workspace-main:not(.is-home):has(.workspace-divination-page) .workspace-page {
+  .workspace-main:not(.is-home):has(.workspace-divination-page) .workspace-page,
+  .workspace-main:not(.is-home):has(.live-divination-mobile-dock) .workspace-page {
     padding-bottom: calc(136px + env(safe-area-inset-bottom, 0px));
   }
 
-  .workspace-shell.is-mobile-bottombar-hidden .workspace-main:not(.is-home):has(.workspace-divination-page) .workspace-page {
+  .workspace-shell.is-mobile-bottombar-hidden .workspace-main:not(.is-home):has(.workspace-divination-page) .workspace-page,
+  .workspace-shell.is-mobile-bottombar-hidden .workspace-main:not(.is-home):has(.live-divination-mobile-dock) .workspace-page {
     padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .workspace-main:not(.is-home):has(.live-prompt-dock.is-chat-mode.is-mobile-active) .workspace-page {
+    padding-bottom: calc(112px + env(safe-area-inset-bottom, 0px));
+  }
+
+  html.is-mobile-keyboard-open .workspace-main:not(.is-home):has(.live-prompt-dock.is-chat-mode.is-mobile-active) .workspace-page {
+    padding-bottom: 12px;
   }
 
   .workspace-main:not(.is-home):has(.workspace-input-page) .workspace-page {
@@ -1155,9 +1165,74 @@
 
   .workspace-shell:has(.wb-detail-sheet.is-open) .workspace-result-ai-fab,
   .workspace-shell:has(.wb-detail-sheet.is-open) .workspace-result-mobile-dock,
-  .workspace-shell:has(.wb-detail-sheet.is-open) .workspace-mobile-bottombar {
+  .workspace-shell:has(.wb-detail-sheet.is-open) .workspace-mobile-bottombar,
+  .workspace-shell:has(.workspace-right-drawer) .live-divination-mobile-dock,
+  .workspace-shell:has(.live-prompt-dock.is-expanded) .live-divination-mobile-dock {
     pointer-events: none;
     opacity: 0;
+  }
+
+  /* ─── 手机端占卜页底部快捷切换（盘面 / 提示词|AI 解读 + 一键复制提示词） ─── */
+  #v2-workspace-root .live-divination-mobile-dock {
+    display: flex;
+    bottom: calc(52px + env(safe-area-inset-bottom, 0px));
+    padding: 8px 12px;
+    z-index: 880;
+  }
+
+  #v2-workspace-root .workspace-shell.is-mobile-bottombar-hidden .live-divination-mobile-dock {
+    bottom: 0;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+
+  html.is-mobile-keyboard-open #v2-workspace-root .live-divination-mobile-dock {
+    display: none !important;
+  }
+
+  #v2-workspace-root .live-prompt-dock.is-mobile-dock-managed.is-mobile-hidden {
+    display: none;
+  }
+
+  #v2-workspace-root .live-chart-split:has(> .live-prompt-dock.is-mobile-active) > .live-chart-board-col,
+  #v2-workspace-root .card-table-split.is-complete:has(> .live-prompt-dock.is-mobile-active) > .card-table-main-col,
+  #v2-workspace-root .ssgw-altar-split.is-complete:has(> .live-prompt-dock.is-mobile-active) > .ssgw-altar-result-col,
+  #v2-workspace-root .live-chart-workbench:has(.live-prompt-dock.is-mobile-active) > .live-chart-toolbar,
+  #v2-workspace-root .live-chart-workbench:has(.live-prompt-dock.is-mobile-active) > .ritual-sanctuary-head,
+  #v2-workspace-root .card-table-app:has(.live-prompt-dock.is-mobile-active) > .card-table-toolbar,
+  #v2-workspace-root .ssgw-altar-app:has(.live-prompt-dock.is-mobile-active) > .ssgw-altar-toolbar {
+    display: none;
+  }
+
+  #v2-workspace-root .live-prompt-dock.is-mobile-active {
+    padding: 4px 0 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  #v2-workspace-root .live-prompt-dock.is-mobile-active:not(.is-chat-mode) .live-dock-actions,
+  #v2-workspace-root .live-prompt-dock.is-mobile-active .live-dock-expand-btn {
+    display: none;
+  }
+
+  #v2-workspace-root .live-prompt-dock.is-chat-mode.is-mobile-active {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    height: calc(100dvh - 196px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    min-height: 280px;
+  }
+
+  #v2-workspace-root .live-prompt-dock.is-chat-mode.is-mobile-active .live-dock-chat-thread {
+    flex: 1 1 0;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+  }
+
+  html.is-mobile-keyboard-open #v2-workspace-root .live-prompt-dock.is-chat-mode.is-mobile-active {
+    height: calc(100dvh - 76px);
   }
 
   /* 提示词模式：释放一切高度与 overflow 锁死，保持原生顺滑整页滚动 */
@@ -1466,7 +1541,8 @@
   }
 
   .workspace-shell.is-chat-view .workspace-global-footer,
-  .workspace-main.is-result-ai-stage .workspace-global-footer {
+  .workspace-main.is-result-ai-stage .workspace-global-footer,
+  .workspace-main:has(.live-prompt-dock.is-chat-mode.is-mobile-active) .workspace-global-footer {
     display: none;
   }
 }

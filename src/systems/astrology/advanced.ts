@@ -1,6 +1,8 @@
 import {
-  Engine,
-  astrocartography,
+  type Engine,
+  DEG,
+  gast,
+  planetLines,
   profectionAt,
   zrAt,
   zrRelease,
@@ -8,7 +10,7 @@ import {
   type HouseSystem,
   type Zodiac,
 } from 'caelus';
-import { embeddedData } from 'caelus/data-embedded';
+import { embeddedEphemeris } from './ephemeris';
 
 const UNIX_EPOCH_JD = 2_440_587.5;
 const MS_PER_DAY = 86_400_000;
@@ -54,14 +56,6 @@ const PLANET_NAMES_ZH: Record<string, string> = {
   true_node: '北交点',
 };
 
-let sharedEngine: Engine | null = null;
-function getEngine(): Engine {
-  if (!sharedEngine) {
-    sharedEngine = new Engine(embeddedData);
-  }
-  return sharedEngine;
-}
-
 const normalizeDeg = (deg: number) => ((deg % 360) + 360) % 360;
 const getSignIndex = (lon: number) => Math.floor(normalizeDeg(lon) / 30) % 12;
 const jdToIsoUtc = (jd: number) => new Date(Math.round((jd - UNIX_EPOCH_JD) * MS_PER_DAY)).toISOString();
@@ -82,7 +76,7 @@ export function calculateAstroProfection(
   latitude: number,
   longitude: number,
   zodiac: Zodiac = 'tropical',
-  engine: Engine = getEngine(),
+  engine: Engine = embeddedEphemeris,
 ) {
   const prof = profectionAt(engine, natalJd, targetJd, latitude, longitude, zodiac);
   const natalChart = engine.chartAt(natalJd, latitude, longitude, {
@@ -142,7 +136,7 @@ export function calculateAstroProfection(
       lordNatalState: monthlyLord,
     },
     summaryText:
-      `周岁 ${prof.age_years} 岁：年小限激活第 ${prof.annual.house} 宫（${WESTERN_SIGNS_ZH[annualSignIndex]}），` +
+      `按回归年计龄 ${prof.age_years} 岁：年小限激活第 ${prof.annual.house} 宫（${WESTERN_SIGNS_ZH[annualSignIndex]}），` +
       `年主星【${annualLord.lordZh}】本命落整宫第 ${annualLord.natalWholeSignHouse} 宫 ${annualLord.natalSignZh}${annualLord.retrograde ? '（逆行）' : ''}；` +
       `月小限（第 ${prof.month} 月）激活第 ${prof.monthly.house} 宫（${WESTERN_SIGNS_ZH[monthlySignIndex]}），月主星【${monthlyLord.lordZh}】本命落第 ${monthlyLord.natalWholeSignHouse} 宫。`,
   };
@@ -181,7 +175,7 @@ export function computeLoosingOfBondTimeline(
       const lbJd = cursorJd + FULL_L2_CYCLE_DAYS;
       if (lbJd <= endHorizonJd) {
         const prevSign = (l1Sign + 11) % 12;
-        const jumpToSign = (prevSign + 6) % 12;
+        const jumpToSign = (l1Sign + 6) % 12;
         events.push({
           l1SignZh: WESTERN_SIGNS_ZH[l1Sign],
           l1StartDate: jdToIsoUtc(cursorJd).slice(0, 10),
@@ -202,7 +196,7 @@ export function calculateAstroZodiacalReleasing(
   latitude: number,
   longitude: number,
   zodiac: Zodiac = 'tropical',
-  engine: Engine = getEngine(),
+  engine: Engine = embeddedEphemeris,
 ) {
   const spiritAt = zrAt(engine, natalJd, targetJd, latitude, longitude, 'spirit', zodiac);
   const fortuneAt = zrAt(engine, natalJd, targetJd, latitude, longitude, 'fortune', zodiac);
@@ -304,22 +298,7 @@ export const DEFAULT_ACG_CITIES = [
 
 function lonDeltaDeg(a: number, b: number): number {
   const diff = Math.abs((((a - b) % 360) + 540) % 360 - 180);
-  return Number(diff.toFixed(2));
-}
-
-/** 注意：caelus `astrocartography` 的 asc/dsc 点坐标格式为 [lon, lat] */
-function interpolateCurveLonAtLat(points: Array<[number, number]>, targetLat: number): number | null {
-  if (!points.length) return null;
-  let bestIdx = 0;
-  let bestDist = Infinity;
-  for (let i = 0; i < points.length; i++) {
-    const d = Math.abs(points[i][1] - targetLat);
-    if (d < bestDist) {
-      bestDist = d;
-      bestIdx = i;
-    }
-  }
-  return bestDist <= 5 ? points[bestIdx][0] : null;
+  return diff;
 }
 
 export function calculateAstrocartographySummary(
@@ -329,7 +308,7 @@ export function calculateAstrocartographySummary(
     latBand?: [number, number];
     maxOrbDeg?: number;
   },
-  engine: Engine = getEngine(),
+  engine: Engine = embeddedEphemeris,
 ) {
   const bodies: BodyId[] = options?.bodies ?? [
     'sun', 'moon', 'mercury', 'venus', 'mars',
@@ -338,7 +317,10 @@ export function calculateAstrocartographySummary(
   const latBand: [number, number] = options?.latBand ?? [20, 55];
   const maxOrbDeg = options?.maxOrbDeg ?? 2.5;
 
-  const rawAcg = astrocartography(engine, natalJd, bodies, -60, 60, 5);
+  const siderealTime = gast(engine.data, natalJd) / DEG;
+  const equatorial = new Map(bodies.map((body) => [body, engine.position(body, natalJd)]));
+  const rawAcg = Object.fromEntries([...equatorial].map(([body, { ra, dec }]) =>
+    [body, planetLines(ra, dec, siderealTime, -60, 60, 5)]));
 
   const bodyLines = bodies.flatMap((body) => {
     const line = rawAcg[body];
@@ -380,21 +362,13 @@ export function calculateAstrocartographySummary(
       if (!line) continue;
       const bodyZh = PLANET_NAMES_ZH[body] ?? body;
 
-      const dMc = lonDeltaDeg(city.lonEast, line.mc);
-      if (dMc <= maxOrbDeg) hits.push({ body, bodyZh, angle: 'MC', lonDeltaDeg: dMc });
-      const dIc = lonDeltaDeg(city.lonEast, line.ic);
-      if (dIc <= maxOrbDeg) hits.push({ body, bodyZh, angle: 'IC', lonDeltaDeg: dIc });
-
-      const ascLon = interpolateCurveLonAtLat(line.asc, city.lat);
-      if (ascLon !== null) {
-        const dAsc = lonDeltaDeg(city.lonEast, ascLon);
-        if (dAsc <= maxOrbDeg) hits.push({ body, bodyZh, angle: 'ASC', lonDeltaDeg: dAsc });
-      }
-
-      const dscLon = interpolateCurveLonAtLat(line.dsc, city.lat);
-      if (dscLon !== null) {
-        const dDsc = lonDeltaDeg(city.lonEast, dscLon);
-        if (dDsc <= maxOrbDeg) hits.push({ body, bodyZh, angle: 'DSC', lonDeltaDeg: dDsc });
+      const { ra, dec } = equatorial.get(body)!;
+      const atLatitude = planetLines(ra, dec, siderealTime, city.lat, city.lat);
+      const candidates = [['MC', line.mc], ['IC', line.ic], ['ASC', atLatitude.asc[0]?.[0]], ['DSC', atLatitude.dsc[0]?.[0]]] as const;
+      for (const [angle, longitude] of candidates) {
+        if (longitude === undefined) continue;
+        const delta = lonDeltaDeg(city.lonEast, longitude);
+        if (delta <= maxOrbDeg) hits.push({ body, bodyZh, angle, lonDeltaDeg: Number(delta.toFixed(2)) });
       }
     }
     if (hits.length > 0) {
@@ -477,7 +451,7 @@ export function buildDerivedChartSummary(
   geo: GeoMidpointResult,
   houseSystem: HouseSystem = 'placidus',
   zodiac: Zodiac = 'tropical',
-  engine: Engine = getEngine(),
+  engine: Engine = embeddedEphemeris,
 ) {
   const chart = engine.chartAt(jdUt, geo.latitude, geo.longitude, { houseSystem, zodiac });
   const keys = ['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'] as const;
@@ -589,7 +563,7 @@ export function calculateDavisonChart(
   person2: { julianDay: number; latitude: number; longitude: number },
   houseSystem: HouseSystem = 'placidus',
   zodiac: Zodiac = 'tropical',
-  engine: Engine = getEngine(),
+  engine: Engine = embeddedEphemeris,
 ) {
   const jdDavison = (person1.julianDay + person2.julianDay) / 2;
   const geoDavison = sphericalGeoMidpoint(
@@ -606,7 +580,7 @@ export function calculateMarksCharts(
   person2: { label: string; julianDay: number; latitude: number; longitude: number },
   houseSystem: HouseSystem = 'placidus',
   zodiac: Zodiac = 'tropical',
-  engine: Engine = getEngine(),
+  engine: Engine = embeddedEphemeris,
 ) {
   const jdDavison = (person1.julianDay + person2.julianDay) / 2;
   const geoDavison = sphericalGeoMidpoint(

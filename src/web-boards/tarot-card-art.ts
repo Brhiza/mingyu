@@ -78,12 +78,12 @@ function buildTarotImageUrl(deckId: TarotDeckId, assetIndex: number): string {
     }
     return buildDefaultTarotImageUrl(assetIndex);
   }
-  if (deckId === 'danjie-leopard') {
+  if (deckId === 'danjie-leopard' || !getAssetOrigin()) {
     return buildDefaultTarotImageUrl(assetIndex);
   }
   return resolveRemoteAssetUrl(
     `/card-decks/tarot/${deckId}/${String(assetIndex).padStart(3, '0')}.webp`,
-  );
+  ) ?? buildDefaultTarotImageUrl(assetIndex);
 }
 
 function buildLenormandImageUrl(id: number): string {
@@ -120,25 +120,28 @@ function createCardFaceRoot(className: string, maxW: string): HTMLElement {
 
 let deckChangeListenerAttached = false;
 function syncRenderedDeckArtwork(): void {
+  const updateSrc = (image: HTMLImageElement, url: string) => {
+    if (image.dataset.deckArtworkUrl === url) return;
+    image.dataset.deckArtworkUrl = url;
+    delete image.dataset.fallbackApplied;
+    if (image.getAttribute('src') !== url) image.src = url;
+  };
   const nextDeck = getActiveTarotDeck();
   document
     .querySelectorAll<HTMLImageElement>('img.tarot-art-deck-img[data-tarot-index]')
     .forEach((img) => {
       const idx = Number(img.dataset.tarotIndex ?? '0');
-      delete img.dataset.fallbackApplied;
-      img.src = buildTarotImageUrl(nextDeck, Number.isInteger(idx) ? idx : 0);
+      updateSrc(img, buildTarotImageUrl(nextDeck, Number.isInteger(idx) ? idx : 0));
     });
   document
     .querySelectorAll<HTMLImageElement>('img.lenormand-art-deck-img[data-lenormand-id]')
     .forEach((img) => {
       const id = Number(img.dataset.lenormandId ?? '1');
-      delete img.dataset.fallbackApplied;
-      img.src = buildLenormandImageUrl(Number.isInteger(id) ? id : 1);
+      updateSrc(img, buildLenormandImageUrl(Number.isInteger(id) ? id : 1));
     });
   const backUrl = getSharedCardBackUrl();
   document.querySelectorAll<HTMLImageElement>('img.tarot-back-deck-img').forEach((img) => {
-    delete img.dataset.fallbackApplied;
-    img.src = backUrl;
+    updateSrc(img, backUrl);
   });
 }
 
@@ -147,6 +150,7 @@ function ensureDeckChangeListener(): void {
   deckChangeListenerAttached = true;
   window.addEventListener('mingyu:global-rules-changed', syncRenderedDeckArtwork);
   window.addEventListener('mingyu:theme-changed', syncRenderedDeckArtwork);
+  window.addEventListener('mingyu:remote-skins-loaded', syncRenderedDeckArtwork);
 }
 
 export interface TarotCardFaceInput {
@@ -203,7 +207,8 @@ export function createTarotCardFace(
   const img = document.createElement('img');
   img.className = 'tarot-art-deck-img';
   img.dataset.tarotIndex = String(assetIndex);
-  img.src = buildTarotImageUrl(deckId, assetIndex);
+  img.dataset.deckArtworkUrl = buildTarotImageUrl(deckId, assetIndex);
+  img.src = img.dataset.deckArtworkUrl;
   img.alt = card.name || '塔罗牌面';
   img.loading = 'lazy';
   img.draggable = false;
@@ -274,7 +279,8 @@ export function createTarotCardBack(options?: TarotCardBackOptions): HTMLElement
   const img = document.createElement('img');
   img.className = 'tarot-back-deck-img';
   img.dataset.deckTheme = deckTheme;
-  img.src = getSharedCardBackUrl();
+  img.dataset.deckArtworkUrl = getSharedCardBackUrl();
+  img.src = img.dataset.deckArtworkUrl;
   img.alt = options?.label
     ? `${options.label}牌背`
     : deckTheme === 'lenormand'
@@ -284,6 +290,11 @@ export function createTarotCardBack(options?: TarotCardBackOptions): HTMLElement
   img.draggable = false;
   img.style.cssText = 'width:100%;height:100%;object-fit:contain;display:block;';
   img.addEventListener('error', () => {
+    if (!img.dataset.fallbackApplied && img.getAttribute('src') !== SHARED_CARD_BACK_URL) {
+      img.dataset.fallbackApplied = '1';
+      img.src = SHARED_CARD_BACK_URL;
+      return;
+    }
     img.remove();
     const fallback = el('div', 'tarot-back-text-fallback');
     fallback.style.cssText =
@@ -337,7 +348,8 @@ export function createLenormandCardFace(
   const img = document.createElement('img');
   img.className = 'lenormand-art-deck-img';
   img.dataset.lenormandId = String(assetId);
-  img.src = buildLenormandImageUrl(assetId);
+  img.dataset.deckArtworkUrl = buildLenormandImageUrl(assetId);
+  img.src = img.dataset.deckArtworkUrl;
   img.alt = card.name || '雷诺曼牌面';
   img.loading = 'lazy';
   img.draggable = false;

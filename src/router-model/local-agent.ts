@@ -30,7 +30,9 @@ import {
   type FrameworkId,
   type RecommendedFrameworkResult,
 } from './frameworks';
-import type { MethodId, RouterInput, RouterResult } from './index';
+import type { RouterResult } from './index';
+import { detectExplicitDivinationIntent, METHOD_LABELS, type MethodId, type RouterInput } from './features';
+import { EXCLUDED_ROUTER_METHODS, loadLocalRouterDefaults, loadLocalRouterDisabledMethods } from './local-preferences';
 
 export {
   formatFrameworkPromptBlock,
@@ -346,21 +348,13 @@ export async function runLocalAgentPlan(
   const inferredBirthTimeStatus: RouterInput['birthTimeStatus'] =
     options?.birthTimeStatus ??
     (extracted.profiles.length > 0
-      ? extracted.profiles.every((p) => p.timeIndex !== 'unknown')
+      ? extracted.profiles.every((p) => p.timeKind === 'exact')
         ? 'exact'
-        : 'unknown'
+        : extracted.profiles.every((p) => p.timeKind === 'exact' || p.timeKind === 'range')
+          ? 'range'
+          : 'unknown'
       : undefined);
 
-  // 动态按需加载权重和推理引擎，避免打入首屏主包
-  const [
-    { METHOD_LABELS, recommendMethods },
-    { detectExplicitDivinationIntent },
-    { EXCLUDED_ROUTER_METHODS, loadLocalRouterDefaults, loadLocalRouterDisabledMethods },
-  ] = await Promise.all([
-    import('./index'),
-    import('./features'),
-    import('./local-preferences'),
-  ]);
   const storedDefaults = loadLocalRouterDefaults();
   const preferredChart =
     options?.preferredChart !== undefined ? options.preferredChart : storedDefaults.preferredChart;
@@ -382,15 +376,33 @@ export async function runLocalAgentPlan(
       ? `${extracted.profiles.map((p) => p.summary).join('；')}。${extracted.question}`
       : cleanQuery;
 
-  const rawRouting = recommendMethods({
-    query: routingInputQuery,
-    birthTimeStatus: inferredBirthTimeStatus,
-    depthPref: options?.depthPref,
-    traditionPref: options?.traditionPref,
-    preferredChart,
-    preferredDivination,
-    disabledMethods,
-  });
+  const st = extracted.structured;
+  const explicitMethod = st.explicitMethod;
+  const detectedDomain = explicitMethod ? detectDomain(effectiveQuestion, explicitMethod) : undefined;
+  const rawRouting: RouterResult = explicitMethod && detectedDomain
+    ? {
+        recommendations: [{
+          method: explicitMethod,
+          label: METHOD_LABELS[explicitMethod],
+          confidence: 1,
+          reason: `已按你明确指定的「${METHOD_LABELS[explicitMethod]}」定位。`,
+          missingInfoHint: '',
+          calibrationSuggested: false,
+        }],
+        detectedDomain,
+        recommendedFramework: selectPromptFramework({ query: effectiveQuestion }, explicitMethod, detectedDomain),
+        calibrationSuggested: false,
+        latencyMs: 0,
+      }
+    : (await import('./index')).recommendMethods({
+        query: routingInputQuery,
+        birthTimeStatus: inferredBirthTimeStatus,
+        depthPref: options?.depthPref,
+        traditionPref: options?.traditionPref,
+        preferredChart,
+        preferredDivination,
+        disabledMethods,
+      });
 
   const promoteMethod = (
     list: RouterResult['recommendations'],
@@ -410,7 +422,6 @@ export async function runLocalAgentPlan(
   };
 
   let recommendations = rawRouting.recommendations;
-  const st = extracted.structured;
 
   // 纠偏 1：若没有四柱干支也未点名「四柱反推」，禁止误推 bazi-reverse
   if (
@@ -421,16 +432,8 @@ export async function runLocalAgentPlan(
     recommendations = recommendations.filter((r) => r.method !== 'bazi-reverse');
   }
 
-  // 纠偏 2：用户明确点名了某个术数（如「紫微斗数」「西洋星盘」「六爻」「塔罗」「太乙神数」），即使在自动路由中关闭，点名时仍 100% 尊重（已永久移除项除外）
-  if (st.explicitMethod && !EXCLUDED_ROUTER_METHODS.includes(st.explicitMethod)) {
-    recommendations = promoteMethod(
-      recommendations,
-      st.explicitMethod,
-      `已按你明确指定的「${METHOD_LABELS[st.explicitMethod] ?? st.explicitMethod}」定位。`,
-    );
-  }
-  // 纠偏 3：提取出双人生辰，优先合盘
-  else if (extracted.profiles.length >= 2) {
+  // 识别双人生辰时优先合盘，保留用户明确点名的方法。
+  if (!explicitMethod && extracted.profiles.length >= 2) {
     const first = recommendations[0]?.method;
     if (first !== 'bazi-synastry' && first !== 'ziwei-synastry' && first !== 'astrolabe-synastry') {
       const targetSynastry = (
@@ -446,7 +449,7 @@ export async function runLocalAgentPlan(
     }
   }
   // 纠偏 4：提取出手机号 / 车牌号且无生辰信息，优先数字能量
-  else if (st.numberEnergy && extracted.profiles.length === 0 && !disabledSet.has('number-energy')) {
+  else if (!explicitMethod && st.numberEnergy && extracted.profiles.length === 0 && !disabledSet.has('number-energy')) {
     recommendations = promoteMethod(
       recommendations,
       'number-energy',
@@ -455,7 +458,7 @@ export async function runLocalAgentPlan(
   }
   // 纠偏 5：提取出单人明确生辰且未问起名/测名/明确起卦占卜，优先用户设定的默认排盘（未设则尊重命盘排序）
   else if (
-    extracted.profiles.length === 1 &&
+    !explicitMethod && extracted.profiles.length === 1 &&
     !extracted.isTwoPerson &&
     !detectExplicitDivinationIntent(cleanQuery) &&
     !/(?:四柱反推|反推日期|起名|取名|测名|改名)/.test(effectiveQuestion)

@@ -1,11 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
+import { applyOutputLanguageToPrompt, normalizeOutputLanguage } from '../src/output-language';
 import { sameJsonValue } from '../src/json-value';
 
 type Prompt = { text: string };
 type Collection<D> = { data: D; summary: unknown; prompt: Prompt };
-type RangeInput = { question: string; currentTime?: string; prompt?: unknown };
-type RangeData = { input: object };
+type RangeInput = { question: string; currentTime?: string; prompt?: unknown; outputLanguage?: string };
+type RangeData = { input: object; range: { merged?: true } };
 type Adapter<I extends RangeInput, D extends RangeData> = {
   method: 'qizheng-range' | 'astrolabe-range';
   parse: (value: unknown) => I;
@@ -26,14 +27,14 @@ export async function runRangeCli<I extends RangeInput, D extends RangeData>(ada
     if (endpoint && !['http:', 'https:'].includes(new URL(endpoint).protocol)) throw new Error('HTTP计算接口URL必须使用 http 或 https。');
     const raw: unknown = JSON.parse(await readFile(file, 'utf8'));
     const kind = `${adapter.method}-collection`;
-    let previous: { version: string; method: string; kind: string; currentTime: string; data: D; promptOptions?: unknown } | undefined;
+    let previous: { version: string; method: string; kind: string; currentTime: string; data: D; promptOptions?: unknown; outputLanguage?: string } | undefined;
     if (reprompt) {
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('范围结果格式无效。');
       const value = raw as Record<string, unknown>;
       if ((value.version !== '2.0.0' && value.version !== '2-preview') || value.method !== adapter.method || value.kind !== kind || !z.iso.datetime({ offset: true }).safeParse(value.currentTime).success || !value.data || typeof value.data !== 'object' || Array.isArray(value.data) || !('input' in value.data)) throw new Error('范围结果类型或起始资料无效。');
       previous = value as typeof previous;
     }
-    const input = adapter.parse(reprompt ? { ...previous!.data.input, question } : raw);
+    const input = adapter.parse(reprompt ? { ...previous!.data.input, question, outputLanguage: previous!.outputLanguage } : raw);
     const currentTime = previous?.currentTime ?? input.currentTime ?? new Date().toISOString();
     const fetchPage = async (page: I, signal?: AbortSignal): Promise<D> => {
       if (!endpoint) return adapter.calculate(page);
@@ -44,11 +45,18 @@ export async function runRangeCli<I extends RangeInput, D extends RangeData>(ada
       return payload.data;
     };
     const result = await adapter.collect(input, fetchPage, { onProgress: (completed, total) => { process.stderr.write(`\r已收集 ${completed}/${total} 秒`); } });
-    if (previous && !sameJsonValue(previous.data, result.data, 1e-9)) throw new Error('出生范围结果与原始输入不一致。');
+    if (previous) {
+      // Older dedicated CLI collections did not include the merge marker.
+      const data = previous.data.range?.merged === undefined
+        ? { ...previous.data, range: { ...previous.data.range, merged: true } }
+        : previous.data;
+      if (!sameJsonValue(data, result.data, 1e-9)) throw new Error('出生范围结果与原始输入不一致。');
+    }
     const promptOptions = previous?.promptOptions ?? input.prompt;
-    const prompt = reprompt ? adapter.render(result.data, input.question, promptOptions) : result.prompt;
+    const outputLanguage = normalizeOutputLanguage(input.outputLanguage);
+    const prompt = reprompt ? applyOutputLanguageToPrompt(adapter.render(result.data, input.question, promptOptions), outputLanguage, adapter.method) : result.prompt;
     const output = { version: '2.0.0', method: adapter.method, kind, currentTime,
-      data: result.data, summary: result.summary, prompt, ...(promptOptions === undefined ? {} : { promptOptions }) };
+      data: result.data, summary: result.summary, prompt, ...(promptOptions === undefined ? {} : { promptOptions }), ...(outputLanguage ? { outputLanguage } : {}) };
     process.stderr.write('\n');
     process.stdout.write(`${JSON.stringify(output, null, 2)}\n`);
   } catch (error) {

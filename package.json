@@ -6,7 +6,7 @@
   "type": "module",
   "packageManager": "pnpm@11.25.0",
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
@@ -15,8 +15,8 @@
     "build:cli": "vite build --config vite.cli.config.ts",
     "build:cli-variant": "node scripts/build-cli-variant.mjs",
     "build:skill": "node scripts/build-skill-package.mjs",
-    "deploy": "wrangler deploy",
-    "dev:worker": "wrangler dev --local",
+    "deploy": "npm run build && wrangler deploy",
+    "dev:worker": "npm run build && wrangler dev --local",
     "test": "node --import tsx --test tests/*.test.ts",
     "typecheck": "tsc --noEmit",
     "check:worker-profile": "node scripts/check-worker-profile.mjs",

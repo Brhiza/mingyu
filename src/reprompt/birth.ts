@@ -46,14 +46,14 @@ export const birthHandlers = {
     (await import('../systems/astrolabe')).promptForSavedAstrolabeIndependent(data, saved, question, options, context)),
   'bazi-ziwei': makeSavedBirthHandler('bazi-ziwei', '合参结果缺少出生资料。', async (data, saved, question, options, context) =>
     (await import('../systems/bazi-ziwei')).promptForSavedBaziZiweiIndependent(data, saved, question, options, context)),
-  'ziwei-synastry': makeSavedBirthHandler('ziwei-synastry', '紫微双盘结果缺少双方出生资料。', async (data, saved, question, options) =>
-    (await import('../systems/ziwei-synastry')).promptForSavedZiweiSynastryIndependent(data, saved, question, options)),
+  'ziwei-synastry': makeSavedBirthHandler('ziwei-synastry', '紫微双盘结果缺少双方出生资料。', async (data, saved, question, options, context) =>
+    (await import('../systems/ziwei-synastry')).promptForSavedZiweiSynastryIndependent(data, saved, question, options, context)),
   'ziwei': makeSavedBirthHandler('ziwei', '紫微结果缺少出生资料。', async (data, saved, question, options) =>
     (await import('../systems/ziwei')).promptForSavedZiweiIndependent(data, saved, question, options)),
-  'qizheng-range': makeSavedBirthHandler('qizheng-range', '七政出生范围结果缺少输入。', async (data, saved, question, options) =>
-    (await import('../systems/qizheng-range')).promptForSavedQizhengRange(data, saved, question, options)),
-  'qizheng': makeSavedBirthHandler('qizheng', '七政四余结果缺少出生资料。', async (data, saved, question, options) =>
-    (await import('../systems/qizheng')).promptForSavedQizheng(data, saved, question, options)),
+  'qizheng-range': makeSavedBirthHandler('qizheng-range', '七政出生范围结果缺少输入。', async (data, saved, question, options, context) =>
+    (await import('../systems/qizheng-range')).promptForSavedQizhengRange(data, saved, question, options, context)),
+  'qizheng': makeSavedBirthHandler('qizheng', '七政四余结果缺少出生资料。', async (data, saved, question, options, context) =>
+    (await import('../systems/qizheng')).promptForSavedQizheng(data, saved, question, options, context)),
   'suyao': makeSavedBirthHandler('suyao', '宿曜结果缺少出生资料。', async (data, saved, question, options) =>
     (await import('../systems/suyao')).promptForSavedSuyao(data, saved, question, options)),
   'human-design': makeSavedBirthHandler('human-design', '人类图结果缺少出生资料。', async (data, saved, question, options) =>

@@ -39,7 +39,14 @@ export function getQimenPatternTags({ zhiFu, zhiShi, zhiShiLandingPalace, jiuGon
   else if (placements.every((item) => item.landing === (getOppositePalace(item.home) ?? item.home))) tags.push('星反吟');
   const doorHome = doorPalaces[zhiShi];
   if (!doorHome) throw new Error(`值使门 "${zhiShi}" 无法识别。`);
-  if (zhiShiLandingPalace === doorHome) tags.push('门伏吟');
+  if (jiuGongGe.some((palace) => palace.renPan.door === '中门')) {
+    const doorPlacements = jiuGongGe.map(({ gong, renPan }) => ({
+      home: renPan.door === '中门' ? 5 : doorPalaces[renPan.door],
+      landing: gong,
+    }));
+    if (doorPlacements.every(({ home, landing }) => landing === home)) tags.push('门伏吟');
+    else if (doorPlacements.every(({ home, landing }) => landing === (getOppositePalace(home) ?? home))) tags.push('门反吟');
+  } else if (zhiShiLandingPalace === doorHome) tags.push('门伏吟');
   else if (zhiShiLandingPalace === getOppositePalace(doorHome)) tags.push('门反吟');
   for (const palace of jiuGongGe) if (palace.renPan.door && palace.renPan.door !== '中门' && isKe(getDoorElement(palace.renPan.door), palace.element)) tags.push(`门迫（${palace.name}${palace.renPan.door}）`);
   for (const palace of jiuGongGe.filter((item) => hasTianPanStem(item, activeStem))) {
@@ -73,7 +80,7 @@ export function getQimenPatternTags({ zhiFu, zhiShi, zhiShiLandingPalace, jiuGon
 }
 
 export function buildPatternDetails(tags: string[]) {
-  const exact: Record<string, string> = { 星伏吟: '九星回原位，事情多原地盘旋、推进偏慢。', 星反吟: '九星临对冲宫，局势波动较大，易反复。', 门伏吟: '八门回原位，事项推进迟滞，宜耐心等待。', 门反吟: '八门落反吟位，节奏多突变，计划易临时调整。' };
+  const exact: Record<string, string> = { 星伏吟: '九星回原位，事情多原地盘旋、推进偏慢。', 星反吟: '九星临对冲宫，局势波动较大，易反复。', 门伏吟: '人盘各门回原位，事项推进迟滞，宜耐心等待。', 门反吟: '人盘各门落反吟位，节奏多突变，计划易临时调整。' };
   return tags.map((tag) => {
     const label = tag.match(/^[击刑入墓]+（(年干|月干|日干|时干)/u)?.[1] ?? '主动干';
     const summary = exact[tag] ?? (tag.startsWith('门迫') ? '门克宫，该宫事项易受压制，行动阻力偏大。'

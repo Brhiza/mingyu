@@ -1,8 +1,9 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import ts from 'typescript';
 import { build } from 'vite';
+import { cliLicensePlugin } from './bundle-licenses.mjs';
 
 const PRESETS = {
   bazi: ['bazi', 'bazi-synastry', 'bazi-reverse'],
@@ -13,145 +14,101 @@ const PRESETS = {
   astrology: ['astrolabe', 'astrolabe-synastry', 'astrolabe-range', 'qizheng', 'qizheng-range'],
 };
 
-function parseCliArgs(argv) {
-  let methodsRaw = '';
-  let preset = '';
-  let name = '';
-  for (let i = 0; i < argv.length; i++) {
-    const token = argv[i];
-    if (token === '--methods' && argv[i + 1]) {
-      methodsRaw = argv[++i];
-    } else if (token === '--preset' && argv[i + 1]) {
-      preset = argv[++i];
-    } else if (token === '--name' && argv[i + 1]) {
-      name = argv[++i];
-    } else if (token === '--list-presets') {
-      console.log('可用预设分组：');
-      for (const [k, v] of Object.entries(PRESETS)) {
-        console.log(`  ${k}: ${v.join(', ')}`);
-      }
-      process.exit(0);
+const { values } = parseArgs({
+  args: process.argv.slice(process.argv[2] === '--' ? 3 : 2),
+  options: {
+    methods: { type: 'string' },
+    preset: { type: 'string' },
+    name: { type: 'string' },
+    'out-dir': { type: 'string' },
+    'list-presets': { type: 'boolean' },
+  },
+});
+if (values['list-presets']) {
+  console.log('可用预设分组：');
+  for (const [name, methods] of Object.entries(PRESETS)) {
+    console.log(`  ${name}: ${methods.join(', ')}`);
+  }
+  process.exit(0);
+}
+
+if (values.preset && !Object.hasOwn(PRESETS, values.preset)) {
+  throw new Error(`未知预设：${values.preset}。运行 --list-presets 查看可用预设。`);
+}
+const requestedMethods = values.preset
+  ? PRESETS[values.preset]
+  : (values.methods ?? '').split(',').map((method) => method.trim()).filter(Boolean);
+if (!requestedMethods.length) {
+  throw new Error('用法：node scripts/build-cli-variant.mjs --preset <预设名> 或 --methods <方法1,方法2> [--name <输出后缀>]');
+}
+const keepMethods = new Set(requestedMethods);
+const suffix = values.name ?? values.preset ?? requestedMethods[0];
+if (!/^[a-z0-9][a-z0-9_-]*$/i.test(suffix)) {
+  throw new Error(`无效的输出后缀：${suffix}`);
+}
+
+function pruneMethodTable(code, file, tableName) {
+  const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
+  const table = source.statements
+    .filter(ts.isVariableStatement)
+    .flatMap((statement) => [...statement.declarationList.declarations])
+    .find((declaration) => ts.isIdentifier(declaration.name) && declaration.name.text === tableName);
+  const initializer = table?.initializer;
+  const object = initializer && ts.isSatisfiesExpression(initializer) ? initializer.expression : initializer;
+  if (!object || !ts.isObjectLiteralExpression(object)) {
+    throw new Error(`${file} 中找不到方法表 ${tableName}`);
+  }
+
+  const available = new Set();
+  const replacements = [];
+  for (const property of object.properties) {
+    if (!ts.isPropertyAssignment(property) || !(ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))) {
+      throw new Error(`无法裁剪 ${tableName} 中的属性：${property.getText(source)}`);
+    }
+    const method = property.name.text;
+    available.add(method);
+    if (!keepMethods.has(method)) {
+      replacements.push({
+        start: property.initializer.getStart(source),
+        end: property.initializer.end,
+        text: `async () => { throw new Error(${JSON.stringify(`当前单科精简包未包含术数：${method}`)}); }`,
+      });
     }
   }
-  const methods = preset
-    ? PRESETS[preset]
-    : methodsRaw
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-  if (!methods || !methods.length) {
-    console.error('用法：node scripts/build-cli-variant.mjs --preset <预设名> 或 --methods <方法1,方法2> [--name <输出后缀>]');
-    console.error('查看预设：node scripts/build-cli-variant.mjs --list-presets');
-    process.exit(1);
+  if (tableName === 'calculators') {
+    const unknown = [...keepMethods].filter((method) => !available.has(method));
+    if (unknown.length) throw new Error(`未知术数：${unknown.join(', ')}`);
   }
-  const suffix = name || preset || methods[0];
-  return { methods: new Set(methods), suffix };
+
+  for (const { start, end, text } of replacements.reverse()) {
+    code = code.slice(0, start) + text + code.slice(end);
+  }
+  return { code, map: null };
 }
 
-function pruneCalculatePlugin(keepSet) {
-  const normalized = (p) => p.replaceAll('\\', '/');
-  return {
-    name: 'mingyu-prune-calculators',
-    transform(code, id) {
-      const file = normalized(id);
-      if (file.endsWith('/src/calculate.ts')) {
-        const lines = code.split('\n');
-        let inCalculators = false;
-        const out = lines.map((line) => {
-          if (line.startsWith('const calculators = {')) {
-            inCalculators = true;
-            return line;
-          }
-          if (inCalculators && line.startsWith('} satisfies Calculators;')) {
-            inCalculators = false;
-            return line;
-          }
-          if (inCalculators) {
-            const match = line.match(/^\s*(?:'([^']+)'|([a-zA-Z0-9_-]+)):\s*async\b/);
-            if (match) {
-              const methodId = match[1] ?? match[2];
-              if (!keepSet.has(methodId)) {
-                const keyText = match[1] ? `'${methodId}'` : methodId;
-                return `  ${keyText}: async () => { throw new Error('当前单科精简包未包含术数：${methodId}'); },`;
-              }
-            }
-          }
-          return line;
-        });
-        return { code: out.join('\n'), map: null };
-      }
+const prunePlugin = {
+  name: 'mingyu-prune-methods',
+  enforce: 'pre',
+  transform(code, id) {
+    const file = id.replaceAll('\\', '/');
+    if (file.endsWith('/src/calculate.ts')) {
+      return pruneMethodTable(code, file, 'calculators');
+    }
+    const handlerFile = /\/src\/reprompt\/(birth|divination|reference)\.ts$/.exec(file);
+    if (handlerFile) {
+      return pruneMethodTable(code, file, `${handlerFile[1]}Handlers`);
+    }
+    if (file.endsWith('/src/cli.ts')) {
+      const original = "import { enabledMethods } from './mcp';";
+      if (!code.includes(original)) throw new Error('CLI 中找不到 enabledMethods 导入。');
+      return { code: code.replace(original, `const enabledMethods = () => ${JSON.stringify([...keepMethods])};`), map: null };
+    }
+    return null;
+  },
+};
 
-      if (file.includes('/src/reprompt/') && !file.endsWith('/shared.ts')) {
-        const systemToMethod = new Map([
-          ['astrolabe-range', 'astrolabe-range'],
-          ['astrolabe-synastry', 'astrolabe-synastry'],
-          ['astrolabe', 'astrolabe'],
-          ['bazi-ziwei', 'bazi-ziwei'],
-          ['ziwei-synastry', 'ziwei-synastry'],
-          ['ziwei', 'ziwei'],
-          ['qizheng-range', 'qizheng-range'],
-          ['qizheng', 'qizheng'],
-          ['minglu', 'minglu'],
-          ['fortune', 'fortune'],
-          ['bazi-synastry', 'bazi-synastry'],
-          ['bazi', 'bazi'],
-          ['qimen-lifetime', 'qimen-lifetime'],
-          ['qimen', 'qimen'],
-          ['taiyi', 'taiyi'],
-          ['liuyao-range', 'liuyao'],
-          ['liuyao', 'liuyao'],
-          ['meihua', 'meihua'],
-          ['liuren', 'liuren'],
-          ['jinkoujue', 'jinkoujue'],
-          ['wuyun', 'wuyun-liuqi'],
-          ['xiaoliuren', 'xiaoliuren'],
-          ['tarot', 'tarot'],
-          ['lenormand', 'lenormand'],
-          ['ssgw', 'ssgw'],
-          ['zhuge', 'zhuge'],
-          ['chinese-name', 'chinese-name'],
-          ['chinese-naming', 'chinese-naming'],
-          ['zhouyi', 'zhouyi'],
-          ['calendar-tool', 'calendar'],
-          ['bazi-reverse', 'bazi-reverse'],
-          ['character-query', 'character-query'],
-          ['number-energy', 'number-energy'],
-          ['instant', 'instant'],
-          ['almanac', 'almanac'],
-          ['huangji-chart', 'huangji-jingshi'],
-          ['huangji-tables', 'huangji-jingshi'],
-          ['residential', 'residential'],
-          ['xuankong', 'xuankong'],
-          ['bazhai', 'bazhai'],
-        ]);
-        const replaced = code.replace(/import\((['"])\.\.\/systems\/([^'"]+)\1\)/g, (full, _q, sysName) => {
-          const methodId = systemToMethod.get(sysName);
-          if (methodId && !keepSet.has(methodId)) {
-            return `Promise.reject(new Error('当前单科精简包未包含术数：${methodId}'))`;
-          }
-          return full;
-        });
-        return { code: replaced, map: null };
-      }
-
-      if (file.endsWith('/src/cli.ts')) {
-        const allowList = JSON.stringify([...keepSet]);
-        const replaced = code.replace(
-          "import { enabledMethods } from './mcp';",
-          `const enabledMethods = ${allowList};`,
-        );
-        return { code: replaced, map: null };
-      }
-
-      return null;
-    },
-  };
-}
-
-const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
-const { methods, suffix } = parseCliArgs(process.argv.slice(2));
-const outDir = join(rootDir, 'dist-cli');
-mkdirSync(outDir, { recursive: true });
+const rootDir = resolve(import.meta.dirname, '..');
+const outDir = values['out-dir'] ? resolve(values['out-dir']) : join(rootDir, 'dist-cli');
 const fileName = `mingyu-${suffix}.mjs`;
 
 await build({
@@ -161,10 +118,10 @@ await build({
   logLevel: 'warn',
   define: { __MINGYU_BROWSER_ASSETS__: 'false', __MINGYU_WORKER_ASSETS__: 'false' },
   ssr: { target: 'node', noExternal: true },
-  plugins: [pruneCalculatePlugin(methods)],
+  plugins: [prunePlugin, cliLicensePlugin(rootDir)],
   build: {
     ssr: 'src/cli.ts',
-    outDir: 'dist-cli',
+    outDir,
     emptyOutDir: false,
     target: 'node20',
     minify: 'esbuild',
@@ -179,4 +136,4 @@ await build({
 
 const outPath = join(outDir, fileName);
 const sizeBytes = statSync(outPath).size;
-console.log(`已生成单科精简包：${outPath} (${(sizeBytes / 1024).toFixed(1)} KiB, 包含方法: ${[...methods].join(', ')})`);
+console.log(`已生成单科精简包：${outPath} (${(sizeBytes / 1024).toFixed(1)} KiB, 包含方法: ${[...keepMethods].join(', ')})`);

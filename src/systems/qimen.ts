@@ -211,7 +211,7 @@ function collectQimenFocalClassicInputs(data: QimenData, schools?: string[]) {
 
 function buildPrompt(data: QimenData, question: string, options: Options, now: string) {
   const evidence = data.evidenceAnalysis ?? analyzeQimenEvidence(data);
-  const selection = resolvePromptSelection('qimen', { ...options, scope: options?.scope ?? scopes[data.scope!] });
+  const selection = resolvePromptSelection('qimen', options, scopes[data.scope!]);
   const schools = formatSchoolGuidance(options?.schools, reference.schools, {
     multiNote: '多口径合参：分别依据各口径分析，再比较共同点、分歧及其对应盘面依据。',
   });

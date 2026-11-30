@@ -159,6 +159,7 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
     if (p.liuyaoCastMode === 'time') {
       return (
         <LiveChartWorkbench
+          key={p.method}
           method="liuyao"
           payload={p.buildPayload()}
           mobilePrimary={p.renderCompactTimeStepper('shichen')}
@@ -236,6 +237,7 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
     if (p.meihuaCastMode === 'time') {
       return (
         <LiveChartWorkbench
+          key={p.method}
           method="meihua"
           payload={p.buildPayload()}
           mobilePrimary={p.renderCompactTimeStepper('shichen')}
@@ -311,6 +313,7 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
     if (p.xiaoliurenMode === 'time') {
       return (
         <LiveChartWorkbench
+          key={p.method}
           method="xiaoliuren"
           payload={p.buildPayload()}
           mobilePrimary={p.renderCompactTimeStepper('shichen')}
@@ -365,6 +368,7 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
     if (p.jinkoujueMode === 'time') {
       return (
         <LiveChartWorkbench
+          key={p.method}
           method="jinkoujue"
           payload={p.buildPayload()}
           mobilePrimary={p.renderCompactTimeStepper('shichen')}
@@ -627,6 +631,7 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
 
     return (
       <LiveChartWorkbench
+        key={p.method}
         method={liveMethod}
         payload={p.buildPayload()}
         controls={controls}
@@ -831,14 +836,5 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
     );
   }
 
-  // random-divination
-  return (
-    <div className="divination-workbench-cols is-single-col">
-      <div className="divination-workbench-col is-left">
-        <div className="workspace-ui-notice">
-          <span>随机抽取一门术数即时起卦</span>
-        </div>
-      </div>
-    </div>
-  );
+  return null;
 }

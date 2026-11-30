@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import type { astrolabeSynastryIndependentInput } from '../schema';
 import type { RuntimeContext } from '../runtime-context';
 import { sameJsonValue } from '../json-value';
-import { calculateAstrolabeIndependentData, formatAstrolabeClassics } from './astrolabe';
+import { calculateAstrolabeIndependentData, formatAstrolabeClassics, movingPositionsAt } from './astrolabe';
 import { houseAt } from './astrology/geometry';
 import { calculateDavisonChart, calculateMarksCharts } from './astrology/advanced';
 import { parseQuestionContext } from './question-context';
@@ -25,7 +25,7 @@ const exaltations: (PointId | null)[] = ['sun', 'moon', null, 'jupiter', null, '
 const seven = new Set<PointId>(['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn']);
 const transitBodies = new Set<string>(['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto', 'true_node']);
 const outerTransitBodies = new Set<string>(['jupiter', 'saturn', 'uranus', 'neptune', 'pluto', 'true_node']);
-function matchTransitPoints(moving: Point[], natalPoints: Point[], transitOrb: number) {
+function matchTransitPoints(moving: Array<Pick<Point, 'id' | 'name' | 'longitude'>>, natalPoints: Point[], transitOrb: number) {
   return moving.flatMap((tr) => natalPoints.flatMap((nat) => {
     const delta = Math.abs(tr.longitude - nat.longitude), actual = Math.min(delta, 360 - delta);
     for (const rule of rules) {
@@ -170,18 +170,11 @@ async function calculateData(source: Source, context?: RuntimeContext) {
         houseSystem,
       )
     : null;
-  const transits = input.referenceTime ? await (async () => {
-    const refDate = new Date(Date.parse(input.referenceTime!));
-    if (refDate.getUTCFullYear() < 1900 || refDate.getUTCFullYear() > 2100) throw new Error('推运参考时刻年份须在 1900 至 2100 年之间。');
-    const sky = await calculateAstrolabeIndependentData({
-      birth: {
-        year: refDate.getUTCFullYear(), month: refDate.getUTCMonth() + 1, day: refDate.getUTCDate(),
-        hour: refDate.getUTCHours(), minute: refDate.getUTCMinutes(), second: refDate.getUTCSeconds(),
-        latitude: input.person1.latitude, longitude: input.person1.longitude, timezone: 0,
-      },
-      options: { includeAsteroids: false },
-    }, context);
-    const moving = [...sky.points, ...sky.derived].filter((pt) => transitBodies.has(pt.id));
+  const transits = input.referenceTime ? (() => {
+    const timestamp = Date.parse(input.referenceTime!);
+    const year = new Date(timestamp).getUTCFullYear();
+    if (year < 1900 || year > 2100) throw new Error('推运参考时刻年份须在 1900 至 2100 年之间。');
+    const moving = movingPositionsAt(timestamp / 86_400_000 + 2_440_587.5, transitBodies);
     const transitOrb = 3;
     const toPerson1 = matchTransitPoints(moving, p1, transitOrb);
     const toPerson2 = matchTransitPoints(moving, p2, transitOrb);
@@ -194,31 +187,23 @@ async function calculateData(source: Source, context?: RuntimeContext) {
         longitude: pt.longitude,
         sign: pt.sign,
         degreeInSign: pt.degreeInSign,
-        retrograde: 'retrograde' in pt ? pt.retrograde : false,
+        retrograde: pt.retrograde,
       })),
       toPerson1: toPerson1.slice(0, 20),
       toPerson2: toPerson2.slice(0, 20),
     };
   })() : undefined;
-  const annualSync = input.syncYears ? await (async () => {
+  const annualSync = input.syncYears ? (() => {
     const transitOrb = 3;
-    const years = await Promise.all(
-      Array.from({ length: input.syncYears!.endYear - input.syncYears!.startYear + 1 }, async (_, i) => {
-        const year = input.syncYears!.startYear + i;
-        const sky = await calculateAstrolabeIndependentData({
-          birth: {
-            year, month: 6, day: 15, hour: 4, minute: 0, second: 0,
-            latitude: input.person1.latitude, longitude: input.person1.longitude, timezone: 0,
-          },
-          options: { includeAsteroids: false },
-        }, context);
-        const moving = [...sky.points, ...sky.derived].filter((pt) => outerTransitBodies.has(pt.id));
-        const toPerson1 = matchTransitPoints(moving, p1, transitOrb).slice(0, 8);
-        const toPerson2 = matchTransitPoints(moving, p2, transitOrb).slice(0, 8);
-        const sharedBodies = [...new Set(toPerson1.map((t) => t.transitName).filter((name) => toPerson2.some((u) => u.transitName === name)))];
-        return { year, sharedBodies, toPerson1, toPerson2 };
-      }),
-    );
+    const years = Array.from({ length: input.syncYears!.endYear - input.syncYears!.startYear + 1 }, (_, i) => {
+      const year = input.syncYears!.startYear + i;
+      const jd = Date.UTC(year, 5, 15, 4) / 86_400_000 + 2_440_587.5;
+      const moving = movingPositionsAt(jd, outerTransitBodies);
+      const toPerson1 = matchTransitPoints(moving, p1, transitOrb).slice(0, 8);
+      const toPerson2 = matchTransitPoints(moving, p2, transitOrb).slice(0, 8);
+      const sharedBodies = [...new Set(toPerson1.map((t) => t.transitName).filter((name) => toPerson2.some((u) => u.transitName === name)))];
+      return { year, sharedBodies, toPerson1, toPerson2 };
+    });
     return {
       startYear: input.syncYears!.startYear,
       endYear: input.syncYears!.endYear,
@@ -232,7 +217,7 @@ async function calculateData(source: Source, context?: RuntimeContext) {
     aspects, overlays, receptions, ...(composite ? { composite } : {}), ...(davison ? { davison } : {}), ...(marks ? { marks } : {}), ...(transits ? { transits } : {}), ...(annualSync ? { annualSync } : {}), counts: { selectedPoints1: p1.length, selectedPoints2: p2.length, evaluatedPairs: p1.length * p2.length,
       matchedAspects: matched.length, returnedAspects: aspects.length, omittedAspects: matched.length - aspects.length, overlays: overlays.length },
     limitations: [
-      transits ? '双人行运仅比较参考时刻流年星体对双方本命点的几何相位（容许度 3°），不直接断言事件结果。' : '未提供参考时刻时仅比较静态本命与组合中点盘，不计算动态行运。',
+      transits ? '双人行运仅比较参考时刻流年星体对双方本命点的几何相位（容许度 3°），不直接断言事件结果。' : annualSync ? '已计算双人年度同步运限。未提供参考时刻，未计算双人行运快照。' : '未提供参考时刻时仅比较静态本命与组合中点盘，不计算动态行运。',
       '跨盘相位使用黄经最小夹角；落宫使用宫主十二宫头区间；组合中点盘采用最短圆弧黄经中点与中点上升等宫制。',
       '守护互溶只判定不同古典七政交换入庙；单向接纳须伴随已命中相位，按入庙或曜升判断，基于全部命中相位而非截断列表。',
       ...(matched.length > limit ? [`跨盘相位共 ${matched.length} 条，仅返回前 ${limit} 条（当前相位上限为 ${limit}，最高可设 200）。`] : []),

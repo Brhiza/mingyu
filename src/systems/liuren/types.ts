@@ -1,3 +1,7 @@
+import type { NoblemanDayNightBasis } from '../nobleman-day-night';
+
+export type LiurenShehaiMode = 'depth' | 'meng-zhong-ji';
+
 export interface BaseGanZhi { year: string; month: string; day: string; hour: string }
 export interface LiurenPlateItem {
   branch: string;
@@ -117,7 +121,9 @@ export interface LiurenShenShaFact {
   limitations: string[];
 }
 
-export interface LiurenData {
+export interface LiurenData extends Partial<NoblemanDayNightBasis> {
+  shehaiMode?: LiurenShehaiMode;
+  dayNightRule?: string;
   /** 四柱干支（年/月/日/时） */
   ganzhi: BaseGanZhi;
   /** Unix 时间戳（毫秒） */

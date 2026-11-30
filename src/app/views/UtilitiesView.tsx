@@ -155,7 +155,7 @@ export function UtilitiesView({
               onClick={onNavigateHome}
             >
               <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>返回首页</span>
+              <span>返回</span>
             </Button>
           </>
         }

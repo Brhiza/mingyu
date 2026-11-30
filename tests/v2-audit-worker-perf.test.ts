@@ -1,0 +1,234 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { methodExamples } from '../scripts/method-examples.mjs';
+import { asteroidAssets } from '../scripts/asteroid-version.mjs';
+import { staticDataSpecs } from '../scripts/static-data-version.mjs';
+import type worker from '../src/worker';
+import { packRepromptToken, unpackRepromptToken, type CompactableCalculationResult } from '../src/compact';
+import { searchCharacters } from '../src/systems/characters';
+import { loadStaticDataset } from '../src/systems/static-data-loader';
+import { checkRemoteBudget, REMOTE_COMPACT_BYTES } from '../src/worker-budget';
+
+const require = createRequire(import.meta.url);
+const root = fileURLToPath(new URL('..', import.meta.url));
+const headers = { 'content-type': 'application/json', accept: 'application/json, text/event-stream' };
+const currentTime = '2026-06-15T04:00:00Z';
+type Worker = typeof worker;
+type Env = Parameters<Worker['fetch']>[1];
+let handler: Worker;
+let directory: string;
+
+before(async () => {
+  directory = await mkdtemp(join(tmpdir(), 'mingyu-worker-perf-test-'));
+  const { build } = createRequire(require.resolve('wrangler/package.json'))('esbuild');
+  const outfile = join(directory, 'worker.mjs');
+  await build({ entryPoints: [join(root, 'src/worker.ts')], bundle: true, outfile, platform: 'node', format: 'esm',
+    minify: true, define: { __MINGYU_WORKER_ASSETS__: 'true', __MINGYU_BROWSER_ASSETS__: 'false' } });
+  handler = (await import(pathToFileURL(outfile).href)).default;
+});
+after(async () => { if (directory) await rm(directory, { recursive: true, force: true }); });
+
+function post(path: string, body: unknown, env: Env, extraHeaders?: Record<string, string>) {
+  return handler.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { ...headers, ...extraHeaders },
+    body: JSON.stringify(body) }), env, { waitUntil() {} });
+}
+const missing = async () => new Response('missing', { status: 404 });
+const envMissing = { ASSETS: { fetch: missing } };
+const compute = (method: keyof typeof methodExamples, input: object, env: Env = envMissing) =>
+  post('/api/calculate', { method, input: { ...input, currentTime } }, env);
+const rpc = (id: number, name: string, args: object) =>
+  ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
+
+const glyphs = Array.from({ length: 32 }, (_, index) => String.fromCodePoint(0x4e00 + index));
+const records = glyphs.map((char) => [char, char, char, 1, null, '木', 'yī', 1, 1, null, null, null, true]);
+const glyphMap = Object.fromEntries(glyphs.map((char, index) => [char, index]));
+const order = glyphs.map((_, i) => i);
+
+function dictionaryFetch(request: Request) {
+  const file = new URL(request.url).pathname.split('/').at(-1)!;
+  if (file === 'index.json') return Response.json({ glyphs: glyphMap, records });
+  if (file === 'search-order.json') return Response.json(order);
+  return Response.json({ [Number(file.slice(-7, -5))]: file });
+}
+
+test('同 scope 新 ASSETS 包装命中缓存，各资源域缺失不受其他域影响', async () => {
+  const asteroids = asteroidAssets(join(root, 'src/systems/astrology/data')).assets;
+  const byFile = new Map(staticDataSpecs.map((spec) => [spec.fileName, spec.relativePath]));
+  let hits = 0;
+  async function fetch(request: Request) {
+    hits++;
+    const [kind, , file] = new URL(request.url).pathname.slice(1).split('/');
+    if (kind === 'character-data') return dictionaryFetch(request);
+    const data = kind === 'static-data' ? await readFile(join(root, byFile.get(file)!)) : asteroids[file];
+    return new Response(data, { headers: { 'content-type': 'application/json' } });
+  }
+  const fresh = (scope?: string, load = fetch) => ({ MINGYU_ASSET_CACHE_SCOPE: scope, ASSETS: { fetch: load } });
+  const tests = [
+    ['character-query', { ...methodExamples['character-query'], query: { kind: 'text', text: glyphs[0], includeReferences: false } }],
+    ['bazi', methodExamples.bazi],
+    ['astrolabe', { ...methodExamples.astrolabe, options: { includeAsteroids: true } }],
+  ] as const;
+  for (const [method, input] of tests) {
+    const first = await compute(method, input, fresh('assets-A'));
+    assert.equal(first.status, 200, await first.clone().text());
+    const body = await first.text();
+    const beforeHits = hits;
+    const second = await compute(method, input, fresh('assets-A', missing));
+    assert.equal(second.status, 200);
+    assert.equal(await second.text(), body);
+    assert.equal(hits, beforeHits);
+    assert.equal((await compute(method, input, fresh('assets-B', missing))).status, 503);
+    assert.equal((await compute(method, input, fresh(undefined, missing))).status, 503);
+    assert.equal(await (await compute(method, input, fresh('assets-A', missing))).text(), body);
+
+    const unscoped = fresh(undefined);
+    assert.equal((await compute(method, input, unscoped)).status, 200);
+    assert.equal((await compute(method, input, fresh(undefined, missing))).status, 503);
+    assert.equal((await compute(method, input, unscoped)).status, 200);
+  }
+});
+
+test('scope 内后续分片缺项使用当前 invocation 的绑定', async () => {
+  const input = (text: string) => ({ question: '查字', query: { kind: 'text', text, includeReferences: false } });
+  const request = (text: string, fetch: Env['ASSETS']['fetch']) =>
+    compute('character-query', input(text), { MINGYU_ASSET_CACHE_SCOPE: 'current-invocation', ASSETS: { fetch } });
+  let bound = true;
+  assert.equal((await request(glyphs[0], async (r) => {
+    assert.ok(bound);
+    return dictionaryFetch(r);
+  })).status, 200);
+  bound = false;
+  const paths: string[] = [];
+  assert.equal((await request(glyphs[1], async (r) => {
+    paths.push(new URL(r.url).pathname.split('/').at(-1)!);
+    return dictionaryFetch(r);
+  })).status, 200);
+  assert.deepEqual(paths, ['definitions-01.json']);
+});
+
+test('普通 Node 入口优先采用显式字库和静态数据加载器', async () => {
+  const { parseCharacterIndex } = await import('../src/character-data');
+  const index = await parseCharacterIndex(Response.json({ glyphs: glyphMap, records }));
+  const result = await searchCharacters({ offset: 3, limit: 2 }, async (_kind, shard) => ({ [shard]: '注入释义' }),
+    async () => ({ index, searchOrder: order }));
+  assert.deepEqual(result.items.map(({ char, definition }) => [char, definition]), [[glyphs[3], '注入释义'], [glyphs[4], '注入释义']]);
+  assert.deepEqual([result.total, result.nextOffset], [32, 5]);
+  const first = [{ label: 'A' }];
+  assert.equal(await loadStaticDataset('bazi-climate-rules', async () => first), first);
+  await assert.rejects(loadStaticDataset('bazi-climate-rules', async () => { throw new Error('B 缺资源'); }), /B 缺资源/);
+});
+
+test('同一个旧版 MCP 批次共享 42 次资产调用额度，后续请求重置额度', async () => {
+  let reads = 0;
+  const env = { ASSETS: { fetch: async (request: Request) => { reads++; return dictionaryFetch(request); } },
+    ENABLED_METHODS: 'character-query' };
+  const input = (text: string) => ({ question: '查字', currentTime, query: { kind: 'text', text, includeReferences: true } });
+  const first = input(glyphs.slice(0, 16).join('')), second = input(glyphs.slice(16).join(''));
+  const response = await post('/mcp', [rpc(1, 'character-query', first), rpc(2, 'character-query', second)], env,
+    { 'mcp-protocol-version': '2025-03-26' });
+  assert.equal(response.status, 200);
+  const batch = await response.json() as Array<{ result: { isError?: boolean; content: Array<{ text: string }> } }>;
+  assert.equal(reads, 42);
+  assert.ok(batch.some(({ result }) => result.isError && /42 项未缓存/.test(result.content[0].text)));
+  assert.equal((await compute('character-query', first, env)).status, 200);
+  assert.equal((await compute('character-query', second, env)).status, 200);
+  assert.equal(reads, 66);
+});
+
+test('compact 只合并执行中的编码，远端在解压与 JSON 解析之前限制载荷', async () => {
+  const result: CompactableCalculationResult = { version: '2.0.0', method: 'tarot', currentTime, prompt: { text: '' }, data: { note: 'first' } };
+  const pending = packRepromptToken(result);
+  assert.equal(packRepromptToken(result), pending);
+  const first = await pending;
+  result.data.note = 'second';
+  const second = await packRepromptToken(result);
+  assert.notEqual(first, second);
+  assert.deepEqual((await unpackRepromptToken(second)).data, { note: 'second' });
+  result.data.note = '字'.repeat(REMOTE_COMPACT_BYTES / 2);
+  const large = await packRepromptToken(result);
+  assert.equal((await unpackRepromptToken(large)).data.note, result.data.note);
+  await assert.rejects(packRepromptToken(result, REMOTE_COMPACT_BYTES), /原始字节上限/);
+  const tooLarge = await post('/api/prompt', { repromptToken: large, question: '继续' }, envMissing);
+  assert.equal(tooLarge.status, 400);
+  assert.match(await tooLarge.text(), /解压后超出大小限制/);
+  const reply = await post('/mcp', rpc(1, 'reprompt', { repromptToken: large, question: '继续' }), envMissing);
+  assert.equal(reply.status, 200);
+  assert.match(await reply.text(), /解压后超出大小限制/);
+  const encoded = 'mingyu:v2:d1:' + 'A'.repeat(Math.ceil(REMOTE_COMPACT_BYTES * 4 / 3) + 2000);
+  await assert.rejects(unpackRepromptToken(encoded, REMOTE_COMPACT_BYTES), /压缩数据格式无效或超出大小限制/);
+});
+
+test('远端计算与追问限制页负载，保留正常分页与一年奇门扫描', async () => {
+  const almanac = { ...methodExamples.almanac, startDate: '2026-01-01', endDate: '2026-03-01' };
+  const participant = { name: '甲', birth: methodExamples.bazi.birth };
+  const people = (n: number) => Array.from({ length: n }, (_, i) => ({ ...participant, name: `甲${i}` }));
+  const bad = [
+    ['almanac', { ...almanac, page: { limit: 22 } }],
+    ['almanac', { ...almanac, includeMoonPhase: true, page: { limit: 8 } }],
+    ['almanac', { ...almanac, prompt: { detailMode: 'full' }, page: { limit: 8 } }],
+    ['almanac', { ...almanac, page: { limit: 1 }, participants: people(30) }],
+    ['almanac', { ...almanac, page: { limit: 7 }, participants: people(8), includeBaziMatch: true }],
+    ['astrolabe-synastry', { ...methodExamples['astrolabe-synastry'], syncYears: { startYear: 2024, endYear: 2025 } }],
+    ['qimen-lifetime', { ...methodExamples['qimen-lifetime'], periodRange: { startDate: '1996-01-01', endDate: '2026-12-31' } }],
+    ['bazi-reverse', { ...methodExamples['bazi-reverse'], startYear: 1400, endYear: 2000 }],
+    ['bazi-reverse', { ...methodExamples['bazi-reverse'], startYear: 1700, endYear: 2000, longitude: 116 }],
+  ] as const;
+  for (const [method, input] of bad) assert.equal((await compute(method, input)).status, 422, method);
+  assert.doesNotThrow(() => checkRemoteBudget('almanac', { ...almanac, page: { limit: 21 } }));
+  assert.doesNotThrow(() => checkRemoteBudget('almanac', { ...almanac, page: { limit: 7 }, includeMoonPhase: true }));
+  const page = await compute('almanac', { ...almanac, page: { limit: 8 } });
+  assert.equal(page.status, 200);
+  const follow = await post('/api/prompt', { method: 'almanac', result: await page.json(), question: '继续', prompt: { detailMode: 'full' } }, envMissing);
+  assert.equal(follow.status, 422);
+  assert.equal((await compute('qimen-lifetime', { ...methodExamples['qimen-lifetime'],
+    periodRange: { startDate: '2026-01-01', endDate: '2026-12-31' } })).status, 200);
+});
+
+test('双盘按实际候选组合限制远端计算，本地保留双侧未知与远端单侧未知', async () => {
+  const { calculate } = await import('../src/core');
+  const specs = new Map(staticDataSpecs.map((spec) => [spec.fileName, spec.relativePath]));
+  const env = { ASSETS: { async fetch(request: Request) {
+    const path = specs.get(new URL(request.url).pathname.split('/').at(-1)!);
+    return path ? new Response(await readFile(join(root, path)), { headers: { 'content-type': 'application/json' } }) : missing();
+  } } };
+  const clock = { kind: 'unknown' } as const;
+  const bazi = methodExamples['bazi-synastry'], ziwei = methodExamples['ziwei-synastry'];
+  const pairs = [
+    ['bazi-synastry', bazi, { ...bazi.person1, clock }, { ...bazi.person2, clock }],
+    ['ziwei-synastry', ziwei, { ...ziwei.person1, birth: { ...ziwei.person1.birth, clock } },
+      { ...ziwei.person2, birth: { ...ziwei.person2.birth, clock } }],
+  ] as const;
+  for (const [method, base, person1, person2] of pairs) {
+    const one = { ...base, person1, comparisonPage: { limit: 10 } };
+    const both = { ...one, person2 };
+    assert.equal((await compute(method, one, env)).status, 200);
+    assert.equal((await compute(method, both, env)).status, 422);
+    const local = await calculate(method, { ...both, currentTime });
+    const follow = await post('/api/prompt', { method, result: local, question: '继续' }, env);
+    assert.equal(follow.status, 422);
+  }
+});
+
+test('共享星历和行星时保留 Caelus 的原始数值与浮点时间戳', async () => {
+  const { Engine, jdTT, julianDay, planetaryHour } = await import('caelus');
+  const { embeddedData } = await import('caelus/data-embedded');
+  const { embeddedEphemeris } = await import('../src/systems/astrology/ephemeris');
+  const { solarPlanetaryHour } = await import('../src/systems/astrology/planetary-hour');
+  const reference = new Engine(embeddedData);
+  const points = ['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto', 'true_node'];
+  for (const [year, month, day] of [[1900, 1, 1], [1990, 5, 15], [2024, 4, 8], [2026, 6, 21], [2099, 12, 31]]) {
+    const jd = julianDay(year, month, day, 4, 0, 0);
+    for (const body of points) {
+      assert.deepEqual(embeddedEphemeris.ecliptic(body, jdTT(jd)), reference.ecliptic(body, jdTT(jd)), `${year} ${body}`);
+    }
+    for (const [latitude, longitude] of [[0, 0], [39.9, 116.4], [65, -21], [78.2, 15.6], [-66, -45]]) {
+      assert.deepEqual(solarPlanetaryHour(embeddedEphemeris, jd, latitude, longitude),
+        planetaryHour(reference, jd, latitude, longitude), `${year} ${latitude}`);
+    }
+  }
+});

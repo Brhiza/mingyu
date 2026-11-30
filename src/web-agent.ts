@@ -37,7 +37,6 @@ import {
   loadActiveAgentSessionId,
   loadAgentSessions,
   saveActiveAgentSessionId,
-  saveAgentSessions,
   type AgentChatMessage,
   type AgentChatSession,
   type AgentResultSummary,
@@ -51,7 +50,6 @@ export {
   loadActiveAgentSessionId,
   loadAgentSessions,
   saveActiveAgentSessionId,
-  saveAgentSessions,
   type AgentChatMessage,
   type AgentChatSession,
   type AgentResultSummary,
@@ -327,26 +325,36 @@ export async function restoreToolTraceResult(trace: AgentToolTrace): Promise<{
   return null;
 }
 
+function validateAgentToolCall(call: AgentToolCall): Record<string, unknown> | undefined {
+  if (!call.id.trim() || call.type !== 'function') return;
+  const definition = AGENT_TOOLS.find((tool) => tool.function.name === call.function.name);
+  if (!definition) return;
+  let args: Record<string, unknown>;
+  try {
+    args = JSON.parse(call.function.arguments);
+  } catch {
+    return;
+  }
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return;
+  const { properties, required = [] } = definition.function.parameters as {
+    properties: Record<string, { type: string; enum?: string[] }>;
+    required?: string[];
+  };
+  if (required.some((key) => !Object.hasOwn(args, key))) return;
+  for (const [key, value] of Object.entries(args)) {
+    if (!Object.hasOwn(properties, key)) return;
+    const property = properties[key];
+    if (typeof value !== property.type || (property.type === 'object' && (!value || Array.isArray(value)))
+      || (property.enum && !property.enum.includes(value as string))) return;
+  }
+  return args;
+}
+
 async function executeAgentToolCall(
   toolCall: AgentToolCall,
+  parsedArgs: Record<string, unknown>,
 ): Promise<{ contentForModel: string; tracePatch: Partial<AgentToolTrace> }> {
   const name = toolCall.function.name;
-  let parsedArgs: Record<string, unknown> = {};
-  try {
-    const raw = toolCall.function.arguments.trim();
-    const val = raw ? (JSON.parse(raw) as unknown) : {};
-    if (!val || typeof val !== 'object' || Array.isArray(val)) {
-      throw new Error('工具参数必须是 JSON 对象。');
-    }
-    parsedArgs = val as Record<string, unknown>;
-  } catch (err) {
-    const message = err instanceof Error ? err.message : '参数 JSON 解析失败';
-    return {
-      contentForModel: JSON.stringify({ error: `工具参数格式错误：${message}` }),
-      tracePatch: { status: 'error', errorMessage: `参数解析失败：${message}` },
-    };
-  }
-
   const displayLabel = formatToolDisplayLabel(name, parsedArgs);
 
   try {
@@ -750,6 +758,7 @@ export interface RunAgentTurnResult {
   toolTraces: AgentToolTrace[];
   nextApiHistory: AgentApiMessage[];
   finishReason: string;
+  errorMessage?: string;
 }
 
 export async function runAgentTurn(params: {
@@ -847,50 +856,46 @@ export async function runAgentTurn(params: {
       params.signal,
     );
 
-    if (turn.toolCalls.length === 0) {
-      workingHistory.push({
-        role: 'assistant',
-        content: turn.content,
-      });
+    const ids = new Set(turn.toolCalls.map((call) => call.id));
+    const calls = turn.finishReason === 'tool_calls' && ids.size === turn.toolCalls.length
+      ? turn.toolCalls.flatMap((call) => {
+          const args = validateAgentToolCall(call);
+          return args ? [{ call, args }] : [];
+        })
+      : [];
+    // 工具调用与历史消息成组提交，避免把不完整的调用序列发回模型。
+    if (!calls.length || calls.length !== turn.toolCalls.length) {
+      allTraces.splice(roundStartTraceIndex);
+      if (turn.content) workingHistory.push({ role: 'assistant', content: turn.content });
+      const errorMessage = turn.finishReason === 'content_filter' ? '模型内容审核中止了回复。'
+        : turn.finishReason === 'tool_calls' ? '模型返回的工具调用不完整或未通过参数校验。'
+        : turn.finishReason === 'missing_finish_reason' ? '模型未返回工具调用终止状态。'
+        : undefined;
       return {
         finalContent: latestContent || turn.content,
         ...(latestReasoning ? { finalReasoning: latestReasoning } : {}),
         toolTraces: allTraces,
         nextApiHistory: compressApiHistoryToolOutputs(workingHistory, 2),
         finishReason: turn.finishReason,
+        ...(errorMessage ? { errorMessage } : {}),
       };
     }
 
-    // Record assistant tool_calls message
-    workingHistory.push({
-      role: 'assistant',
-      content: turn.content || null,
-      tool_calls: turn.toolCalls,
-    });
-
-    // Execute each tool call locally in the browser
-    const roundTraces: AgentToolTrace[] = turn.toolCalls.map((tc, idx) => {
-      let argsObj: Record<string, unknown> = {};
-      try {
-        argsObj = tc.function.arguments ? (JSON.parse(tc.function.arguments) as Record<string, unknown>) : {};
-      } catch (err) {
-        warnDev('web-agent', `解析工具 ${tc.function.name} 参数 JSON 失败`, err);
-      }
-      return {
-        id: tc.id || `call_${round}_${idx}`,
-        name: tc.function.name,
-        label: formatToolDisplayLabel(tc.function.name, argsObj),
-        status: 'running',
-        argsText: tc.function.arguments,
-      };
-    });
+    workingHistory.push({ role: 'assistant', content: turn.content || null, tool_calls: turn.toolCalls });
+    const roundTraces: AgentToolTrace[] = calls.map(({ call, args }) => ({
+      id: call.id,
+      name: call.function.name,
+      label: formatToolDisplayLabel(call.function.name, args),
+      status: 'running',
+      argsText: call.function.arguments,
+    }));
     allTraces.splice(roundStartTraceIndex, allTraces.length - roundStartTraceIndex, ...roundTraces);
 
     for (let i = 0; i < turn.toolCalls.length; i++) {
       if (params.signal?.aborted) {
         throw new DOMException('Aborted', 'AbortError');
       }
-      const tc = turn.toolCalls[i];
+      const { call: tc, args } = calls[i];
       const trace = roundTraces[i];
       params.callbacks.onAssistantUpdate({
         content: latestContent,
@@ -898,7 +903,7 @@ export async function runAgentTurn(params: {
         statusText: `正在执行：${trace.label}…`,
       });
 
-      const executed = await executeAgentToolCall(tc);
+      const executed = await executeAgentToolCall(tc, args);
       Object.assign(trace, executed.tracePatch);
       params.callbacks.onAssistantUpdate({
         content: latestContent,
@@ -936,11 +941,12 @@ export async function runAgentTurn(params: {
     },
     params.signal,
   );
-  workingHistory.push({ role: 'assistant', content: finalTurn.content });
+  if (finalTurn.content) workingHistory.push({ role: 'assistant', content: finalTurn.content });
   return {
     finalContent: latestContent || finalTurn.content,
     toolTraces: allTraces,
     nextApiHistory: workingHistory,
     finishReason: finalTurn.finishReason,
+    ...(finalTurn.finishReason === 'content_filter' ? { errorMessage: '模型内容审核中止了回复。' } : {}),
   };
 }

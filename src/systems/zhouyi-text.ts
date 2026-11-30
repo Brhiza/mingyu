@@ -1,3 +1,4 @@
+import { freezeJsonValue } from '../json-value';
 import type { StaticDatasetLoader } from '../static-data';
 import type { ClassicExcerpt } from './classics/types';
 import { loadStaticDataset } from './static-data-loader';
@@ -12,24 +13,24 @@ export type ZhouyiWingEntry = {
   trigrams?: string[];
   text: string;
 };
-export const source = {
+export const source = Object.freeze({
   title: '《周易》六十四卦', edition: '项目转录，按维基文库逐卦页面核对；校订于 2026-09-11', attribution: '维基文库《周易》各页贡献者',
   license: 'CC BY-SA 4.0；古典原文本身属公版', licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
   note: '转录使用简体字形，卦辞和爻辞去掉段末句号；卦名与卦序沿用项目资料，未对不同古籍底本进行异文校勘。',
-};
+});
 
 let loadedHexagrams: readonly Hexagram[] | null = null;
 let loadedWings: readonly ZhouyiWingEntry[] | null = null;
 
 export async function ensureZhouyiTextsLoaded(load?: StaticDatasetLoader): Promise<readonly Hexagram[]> {
   const data = await loadStaticDataset<Hexagram[]>('zhouyi-texts', load);
-  loadedHexagrams = data;
+  loadedHexagrams = freezeJsonValue(data);
   return data;
 }
 
 export async function ensureZhouyiWingsLoaded(load?: StaticDatasetLoader): Promise<readonly ZhouyiWingEntry[]> {
   const data = await loadStaticDataset<ZhouyiWingEntry[]>('zhouyi-wings', load);
-  loadedWings = data;
+  loadedWings = freezeJsonValue(data);
   return data;
 }
 
@@ -133,7 +134,7 @@ export function searchWings(params: WingSearchParams = {}) {
       return [];
     }
     const excerpt = textQuery ? buildExcerpt(entry.text, textQuery) : undefined;
-    return [{ ...entry, ...(excerpt ? { excerpt } : {}) }];
+    return [{ ...entry, ...(entry.trigrams ? { trigrams: [...entry.trigrams] } : {}), ...(excerpt ? { excerpt } : {}) }];
   });
 
   const offset = params.offset ?? 0;

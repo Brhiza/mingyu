@@ -111,32 +111,23 @@ export async function calculateBaziIndependentData(input: Source, context?: Runt
     ...(input.dailyRange ? { dailyRange: input.dailyRange } : {}),
     ...(input.rules ? { rules: input.rules } : {}),
   };
+  const resolvedRules = resolveBaziRules(source.rules);
   if (source.birthRange) {
     const { start, end, pillars, ...settings } = source.birthRange;
-    const unknown = await calculateBaziTimeRange({ ...settings, startTimestamp: Date.parse(start), endTimestamp: Date.parse(end) }, source.gender, context?.staticDataset);
+    const unknown = await calculateBaziTimeRange({ ...settings, startTimestamp: Date.parse(start), endTimestamp: Date.parse(end) }, source.gender, context?.staticDataset, resolvedRules);
     if (pillars && unknown.segments.some((segment) => positions.some((position) => segment.pillars[position].ganZhi !== pillars[position]))) throw new Error('出生范围内的干支与所给四柱来源不一致。');
     return { input: source, chart: null, unknown, fortune: null, located: null };
   }
   if (!source.birth) throw new Error('缺少出生资料或出生范围。');
   if (source.birth.clock.kind !== 'exact') {
     const { clock, ...birth } = source.birth;
-    return { input: source, chart: null, unknown: await calculateUnknownBaziTime({ ...birth, ...(clock.kind === 'shichen' ? { shichenIndex: clock.index } : {}) }, source.gender, context?.staticDataset), fortune: null, located: null };
+    return { input: source, chart: null, unknown: await calculateUnknownBaziTime({ ...birth, ...(clock.kind === 'shichen' ? { shichenIndex: clock.index } : {}) }, source.gender, context?.staticDataset, resolvedRules), fortune: null, located: null };
   }
   const baseChart = await calculateBaziPillars({ ...source.birth, clock: source.birth.clock }, source.gender, source.rules, context?.staticDataset);
   const chart = { ...baseChart, usefulGod: determineUsefulGod(baseChart) };
   const fortune = source.gender && source.birth.clock.kind === 'exact' ? calculateBaziFortune(chart, source.gender, source.rules?.fortuneRule) : null;
-  const resolvedRules = resolveBaziRules(source.rules);
   const located = source.referenceTime && fortune
-    ? locateBaziFortune(chart, fortune, Date.parse(source.referenceTime), {
-        yangRenMode: resolvedRules.yangRenMode,
-        kongWangMode: resolvedRules.kongWangMode,
-        shenshaBaseMode: resolvedRules.shenshaBaseMode,
-        xueTangMode: resolvedRules.xueTangMode,
-        tianYiMode: resolvedRules.tianYiMode,
-        tianGuanMode: resolvedRules.tianGuanMode,
-        hongYanMode: resolvedRules.hongYanMode,
-        tongZiMode: resolvedRules.tongZiMode,
-      })
+    ? locateBaziFortune(chart, fortune, Date.parse(source.referenceTime), resolvedRules)
     : null;
   const timeline = source.timelineYear !== undefined && fortune ? (await import('./bazi/fortune-timeline')).calculateFortuneYear(chart, fortune, source.timelineYear) : undefined;
   const dailyRange = source.dailyRange ? resolveDailyRange(source.dailyRange, source.referenceTime ? Date.parse(source.referenceTime) : undefined) : undefined;
@@ -162,7 +153,7 @@ async function render(data: Data, question: string, options: Options, context?: 
       const pillarText = positions.map((position) => `${labels[position]}${segment.pillars[position].ganZhi}`).join('、');
       const relations = options?.detailMode === 'full' ? `；原局关系：${segment.natalFacts.relations.map((item) => `${item.positions.map((position) => labels[position]).join('、')}${item.name}${item.element ?? ''}`).join('、') || '未命中所列关系'}；调候说明：${segment.climate.candidates.map((item) => `${item.label}${climateDetail(item.id)}`).join('；') || '无'}` : '';
       const stemConditions = `格神月令${segment.patternEvidence.monthGate?.status ?? segment.patternEvidence.decision?.monthGate ?? '不适用'}；普通格局条件模型${segment.patternEvidence.decision?.status ?? '不适用'}；可参与透干${segment.patternEvidence.visible.filter((item) => item.effective).map((item) => `${labels[item.position]}${item.stem}${item.tenGod}`).join('、') || '无'}`;
-      return `${index + 1}｜${iso(segment.startTimestamp)} 至 ${iso(segment.endTimestamp)}（终点不含）；当地 UTC${segment.timezone >= 0 ? '+' : ''}${segment.timezone}；${pillarText}；神煞${formatBaziShenshaHits(shensha.differences[index], options?.detailMode === 'full', '无额外命中')}；司权${segment.monthCommander.stem}；旺衰模型${segment.strength.status}；普通取格候选${segment.ordinaryPattern.candidate}；化气${segment.transformation ? `${segment.transformation.pattern}（${segment.transformation.status}）` : '未见日干配合'}；曲直${segment.quzhi ? `${segment.quzhi.route}（${segment.quzhi.status}）` : '未命中'}；从儿${segment.conger?.route ? `${segment.conger.route}（${segment.conger.status}）` : '未命中'}；从财优先${segment.conger?.competingWealth ?? '未命中'}；已核算路线优先${segment.patternOverview.pattern}；${stemConditions}；基础有利方向${segment.usefulBaseline.favorable.join('、') || '随运平衡'}、不利方向${segment.usefulBaseline.unfavorable.join('、') || '随运避偏'}；${summarizeClimate(segment.climate)}；${summarizeClimateDecision(segment.climateDecision)}；${summarizeUsefulStrategy(segment.usefulStrategy)}；用神裁定${segment.usefulGod.incrementStatus}（主用${segment.usefulGod.useful}、喜${segment.usefulGod.favorableWuxing.join('、') || '随运平衡'}、忌${segment.usefulGod.unfavorableWuxing.join('、') || '随运避偏'}）${relations}`;
+      return `${index + 1}｜${iso(segment.startTimestamp)} 至 ${iso(segment.endTimestamp)}（终点不含）；当地 UTC${segment.timezone >= 0 ? '+' : ''}${segment.timezone}；${pillarText}；神煞${formatBaziShenshaHits(shensha.differences[index], options?.detailMode === 'full', '无额外命中')}；司权${segment.monthCommander.stem}；旺衰模型${segment.strength.status}；普通取格候选${segment.ordinaryPattern.candidate}；化气${segment.transformation ? `${segment.transformation.pattern}（${segment.transformation.status}）` : '未见日干配合'}；曲直${segment.quzhi ? `${segment.quzhi.route}（${segment.quzhi.status}）` : '未命中'}；从儿${segment.conger?.route ? `${segment.conger.route}（${segment.conger.status}）` : '未命中'}；从财优先${segment.conger?.competingWealth ?? '未命中'}；已核算路线优先${segment.patternOverview.pattern}${segment.patternOverview.mode === 'special-first' ? `（${segment.patternOverview.source}）` : ''}；${stemConditions}；基础有利方向${segment.usefulBaseline.favorable.join('、') || '随运平衡'}、不利方向${segment.usefulBaseline.unfavorable.join('、') || '随运避偏'}；${summarizeClimate(segment.climate)}；${summarizeClimateDecision(segment.climateDecision)}；${summarizeUsefulStrategy(segment.usefulStrategy)}；用神裁定${segment.usefulGod.incrementStatus}（主用${segment.usefulGod.useful}、喜${segment.usefulGod.favorableWuxing.join('、') || '随运平衡'}、忌${segment.usefulGod.unfavorableWuxing.join('、') || '随运避偏'}）${relations}`;
     });
     const common = positions.map((position) => `${labels[position]}：${unknown.common[position] ?? `不确定（${unknown.possible[position].join('、')}）`}`).join('；');
     const shichen = unknown.source.shichen, range = data.input.birthRange;
@@ -193,9 +184,16 @@ async function render(data: Data, question: string, options: Options, context?: 
         )
       : '';
     const genderLabel = data.input.gender === 'male' ? '乾造（男）' : data.input.gender === 'female' ? '坤造（女）' : '';
+    const formatApproxAge = (age: { years: number; months: number; days: number }) =>
+      `${age.years}岁${age.months ? `${age.months}月` : ''}${age.days ? `${age.days}天` : ''}`;
+    const approxFortune = unknown.approximateFortune;
+    const approxFortuneSection = approxFortune
+      ? `【参考大运（区间估算，非精确起运）】\n${approxFortune.direction === 'forward' ? '顺行' : '逆行'}；起运岁数约 ${formatApproxAge(approxFortune.minStartAge)} 至 ${formatApproxAge(approxFortune.maxStartAge)}（${approxFortune.limitation}）；十二步大运：${approxFortune.cycles.map((c) => `${c.ganZhi}${c.pillar?.tenGod ? `(${c.pillar.tenGod})` : ''}`).join(' → ')}。`
+      : '';
     const text = [`【八字出生时段】\n${genderLabel ? `性别：${genderLabel}；` : ''}${range ? '指定出生范围；' : `当地公历日 ${unknown.source.solarDate}；${shichen ? `选择当地民用钟表 ${String(shichen.startHour).padStart(2, '0')}:00 至 ${String(shichen.endHour).padStart(2, '0')}:00（终点不含）；` : '时辰未知；'}`}日时依据：${unknown.input.timeStandard === 'true-solar' ? `真太阳时，经度 ${unknown.input.longitude}°` : '当地民用时间'}；${range ? '所选范围覆盖的' : '当地日覆盖的'}真实瞬时范围 ${iso(unknown.source.startTimestamp)} 至 ${iso(unknown.source.endTimestamp)}（终点不含）；所选范围或偏移以外排除 ${unknown.source.excludedSeconds} 秒。${range?.pillars ? '四柱来源已核对所有分段。' : ''}`,
       `【稳定与候选】\n${common}；月令司权：${unknown.commonMonthCommander ?? `不确定（${unknown.possibleMonthCommanders.join('、')}）`}；旺衰模型：${unknown.commonStrength ?? `不确定（${unknown.possibleStrengths.join('、')}）`}；普通取格候选：${unknown.commonOrdinaryPattern ?? `不确定（${unknown.possibleOrdinaryPatterns.join('、')}）`}。`,
       `【各候选共同的神煞】\n${formatBaziShenshaHits(shensha.common, options?.detailMode === 'full', '没有共同命中项')}\n【候选时段：神煞仅列与共同项的差异】\n${segments.join('\n')}\n${options?.detailMode === 'full' ? `${unknown.segments[0].shensha.rule}\n` : ''}${unknown.segments[0].shensha.limitation}`,
+      approxFortuneSection,
       classics,
       baziPromptTask(options),
       `【限制与任务】\n${unknown.limitation} 不得将某个候选时段当作已确定出生时间。逐项比较稳定事实与候选差异，明确资料缺口；不虚构大运或具体应期。旺衰、普通格局成败、化气、曲直和从儿仅按各时段所列条件模型计算，不能据此确定出生时辰；其他特殊格、完整成败和最终用神尚未完成。双人合盘需另用 bazi-synastry，仍有专业分析缺口。`,
@@ -356,7 +354,7 @@ async function render(data: Data, question: string, options: Options, context?: 
     chart.quzhi || isFull ? `【曲直格条件】\n${formatQuzhi(chart.quzhi)}` : '',
     chart.conger?.route || chart.conger?.competingWealth || isFull ? `【从儿与从财条件】\n${formatCongEr(chart.conger)}` : '',
     chart.extreme?.candidate || isFull ? `【专旺与通用从格条件】\n${formatExtremePattern(chart.extreme)}` : '',
-    isFull ? `【已迁移路线的格局排序】\n${chart.patternOverview.pattern}（${chart.patternOverview.source}）。${chart.patternOverview.limitation}` : '',
+    isFull || chart.patternOverview.mode === 'special-first' ? `【已迁移路线的格局排序】\n${chart.patternOverview.pattern}（${chart.patternOverview.source}）。${chart.patternOverview.limitation}` : '',
     `【格局组合与互制关系】\n${formatPatternRelations(patternRelations, { compact: !isFull })}`,
     `【格局透干与根气条件】\n${patternEvidenceText}`,
     isFull ? `【取用基础取向】\n${usefulBaselineText}` : '',
@@ -407,8 +405,18 @@ async function render(data: Data, question: string, options: Options, context?: 
 
 export async function baziIndependent(input: Input, context?: RuntimeContext) {
   const data = await calculateBaziIndependentData(input, context);
-  if (!data.chart) return { data, summary: { title: '八字出生时段', tags: [data.input.birthRange ? '指定出生范围' : data.unknown!.source.shichen ? '指定时辰' : '未知时辰', `${data.unknown!.segments.length} 个候选时段`],
-    lines: ['候选时段不能当作已确定的出生时间。', '未计算精确起运。'] }, prompt: await render(data, input.question, input.prompt, context) };
+  if (!data.chart) {
+    const approx = data.unknown!.approximateFortune;
+    const fmtAge = (age: { years: number; months: number; days: number }) =>
+      `${age.years}岁${age.months ? `${age.months}月` : ''}${age.days ? `${age.days}天` : ''}`;
+    return { data, summary: { title: '八字出生时段', tags: [data.input.birthRange ? '指定出生范围' : data.unknown!.source.shichen ? '指定时辰' : '未知时辰', `${data.unknown!.segments.length} 个候选时段`],
+      lines: [
+        '候选时段不能当作已确定的出生时间。',
+        approx
+          ? `未计算精确起运；区间参考起运约 ${fmtAge(approx.minStartAge)}～${fmtAge(approx.maxStartAge)}（十二步大运干支已定）。`
+          : '未计算精确起运。',
+      ] }, prompt: await render(data, input.question, input.prompt, context) };
+  }
   return { data, summary: { title: '八字命盘', tags: positions.map((position) => data.chart.pillars[position].ganZhi),
     lines: [data.chart.basis.precision === 'shichen' ? '时辰使用中点，不能代表整个时段。' : '已按明确出生时分秒排盘。', data.fortune ? '已计算十二步大运。' : '未计算大运。', data.located ? '已定位指定时刻岁运。' : '未指定岁运时刻。'] },
     prompt: await render(data, input.question, input.prompt, context) };

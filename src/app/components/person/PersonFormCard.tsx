@@ -163,6 +163,12 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
       nextSave: boolean = saveToCaseRef.current,
       emitChange = true,
     ) => {
+      const previous = personRef.current;
+      if (nextPerson.id === previous.id && nextPerson.birthTimeKind === previous.birthTimeKind &&
+          (nextPerson.birthHour !== previous.birthHour || nextPerson.birthMinute !== previous.birthMinute ||
+            nextPerson.birthSecond !== previous.birthSecond || nextPerson.timeIndex !== previous.timeIndex)) {
+        nextPerson = { ...nextPerson, birthTimeKind: undefined };
+      }
       personRef.current = nextPerson;
       inputModeRef.current = nextMode;
       saveToCaseRef.current = nextSave;

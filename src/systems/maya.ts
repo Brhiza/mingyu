@@ -247,10 +247,10 @@ function getAntipodeSealId(sealId: number): number {
 
 function getEarthFamilyZh(sealId: number): string {
   const earthFamilies = [
-    '通道家族（Gateway：开启门户）',
+    '枢轴家族（Cardinal：确立方位）',
     '核心家族（Core：地心共振）',
     '信号家族（Signal：传递解码）',
-    '枢轴家族（Cardinal：确立方位）',
+    '通道家族（Gateway：开启门户）',
     '极性家族（Polar：稳定两极）',
   ] as const;
   return earthFamilies[(sealId - 1) % 5]!;

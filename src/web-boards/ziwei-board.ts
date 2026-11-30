@@ -137,12 +137,53 @@ interface ZiweiBoardRules {
   leapMonthMode?: string;
 }
 
-function extractZiweiBundle(value: unknown): {
+type ZiweiBundle = {
   natal: ZiweiNatal;
   layers?: Partial<Record<Exclude<LayerKey, 'natal'>, ZiweiScopeLayer>>;
   referenceLunar?: string;
   rules?: ZiweiBoardRules;
+};
+
+type ZiweiUnknownCandidateItem = {
+  startTimestamp: number;
+  endTimestamp: number;
+  timezone: number;
+  bundle: ZiweiBundle;
+};
+
+function extractZiweiUnknownCandidates(value: unknown): {
+  isShichen: boolean;
+  candidates: ZiweiUnknownCandidateItem[];
 } | undefined {
+  const data = unwrapBoardData(value);
+  if (!data || ('natal' in data && data.natal)) return undefined;
+  const unknown = data.unknown as Record<string, unknown> | undefined;
+  if (!unknown || !Array.isArray(unknown.candidates) || unknown.candidates.length === 0) return undefined;
+  const source = unknown.source as { shichen?: unknown } | undefined;
+  const parsed: ZiweiUnknownCandidateItem[] = [];
+  for (const rawCand of unknown.candidates) {
+    if (!rawCand || typeof rawCand !== 'object') continue;
+    const cand = rawCand as Record<string, unknown>;
+    const bundle = extractZiweiBundle(cand.chart);
+    if (!bundle) continue;
+    parsed.push({
+      startTimestamp: Number(cand.startTimestamp ?? 0),
+      endTimestamp: Number(cand.endTimestamp ?? 0),
+      timezone: Number(cand.timezone ?? 8),
+      bundle,
+    });
+  }
+  if (!parsed.length) return undefined;
+  return { isShichen: Boolean(source?.shichen), candidates: parsed };
+}
+
+function formatZiweiHm(timestamp: number, timezone: number): string {
+  const d = new Date(timestamp + (timezone || 8) * 3600_000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+}
+
+function extractZiweiBundle(value: unknown): ZiweiBundle | undefined {
   const data = unwrapBoardData(value);
   if (!data) return undefined;
   const natal = ('natal' in data && data.natal && typeof data.natal === 'object' ? data.natal : data) as Record<
@@ -261,14 +302,10 @@ function createStarTag(
   return tag;
 }
 
-export function renderZiweiBoard(container: HTMLElement, value: unknown): boolean {
-  const bundle = extractZiweiBundle(value);
-  if (!bundle) {
-    container.hidden = true;
-    container.replaceChildren();
-    return false;
-  }
-
+function buildZiweiShell(
+  bundle: ZiweiBundle,
+  options?: { degradedChip?: string; subtitle?: string },
+): HTMLElement {
   const { natal, layers, rules } = bundle;
   const palaceByIndex = new Map<number, ZiweiPalace>();
   for (const palace of natal.palaces) {
@@ -291,6 +328,12 @@ export function renderZiweiBoard(container: HTMLElement, value: unknown): boolea
   const head = el('div', { className: 'board-head' });
   const titleGroup = el('div', { className: 'board-title-group' });
   titleGroup.append(el('h3', { className: 'board-title', text: '紫微十二宫方盘' }));
+  if (options?.subtitle) {
+    titleGroup.append(el('span', { className: 'board-subtitle', text: options.subtitle }));
+  }
+  if (options?.degradedChip) {
+    titleGroup.append(el('span', { className: 'board-chip is-accent', text: options.degradedChip }));
+  }
   if (natal.fiveElementsClass) {
     titleGroup.append(el('span', { className: 'board-chip is-accent', text: natal.fiveElementsClass }));
   }
@@ -875,7 +918,77 @@ export function renderZiweiBoard(container: HTMLElement, value: unknown): boolea
 
   renderSelectedState();
 
+  return shell;
+}
+
+export function renderZiweiBoard(container: HTMLElement, value: unknown): boolean {
+  const bundle = extractZiweiBundle(value);
+  if (bundle) {
+    container.hidden = false;
+    container.replaceChildren(buildZiweiShell(bundle));
+    return true;
+  }
+
+  const unknownBundle = extractZiweiUnknownCandidates(value);
+  if (!unknownBundle) {
+    container.hidden = true;
+    container.replaceChildren();
+    return false;
+  }
+
+  const { isShichen, candidates } = unknownBundle;
+  if (candidates.length === 1) {
+    const only = candidates[0]!;
+    container.hidden = false;
+    container.replaceChildren(
+      buildZiweiShell(only.bundle, {
+        degradedChip: isShichen ? '时辰降级盘' : '单候选降级盘',
+        subtitle: `${formatZiweiHm(only.startTimestamp, only.timezone)}–${formatZiweiHm(only.endTimestamp, only.timezone)}`,
+      }),
+    );
+    return true;
+  }
+
+  const wrapper = el('div', { className: 'ziwei-unknown-board-wrap' });
+  const tabBar = el('div', { className: 'wb-tabs ziwei-candidate-tabs', role: 'tablist', ariaLabel: '紫微候选时段切换' });
+  const boardHost = el('div');
+  let activeIndex = 0;
+
+  const renderAt = (idx: number) => {
+    const item = candidates[idx] ?? candidates[0]!;
+    return buildZiweiShell(item.bundle, {
+      degradedChip: isShichen ? `时辰跨界候选 ${idx + 1}/${candidates.length}` : `候选盘 ${idx + 1}/${candidates.length}`,
+      subtitle: `${formatZiweiHm(item.startTimestamp, item.timezone)}–${formatZiweiHm(item.endTimestamp, item.timezone)}`,
+    });
+  };
+
+  const buttons: HTMLButtonElement[] = [];
+  for (let i = 0; i < candidates.length; i++) {
+    const item = candidates[i]!;
+    const hm = formatZiweiHm(item.startTimestamp, item.timezone);
+    const btn = el('button', {
+      type: 'button',
+      role: 'tab',
+      className: `wb-tab${i === activeIndex ? ' is-active' : ''}`,
+      text: `${hm} 命宫${item.bundle.natal.soulBranch}`,
+      onClick: () => {
+        activeIndex = i;
+        buttons.forEach((b, bi) => {
+          const sel = bi === activeIndex;
+          b.classList.toggle('is-active', sel);
+          b.setAttribute('aria-selected', String(sel));
+        });
+        boardHost.replaceChildren(renderAt(activeIndex));
+      },
+    });
+    btn.setAttribute('aria-selected', String(i === activeIndex));
+    buttons.push(btn);
+    tabBar.append(btn);
+  }
+
+  boardHost.replaceChildren(renderAt(0));
+  wrapper.append(tabBar, boardHost);
   container.hidden = false;
-  container.replaceChildren(shell);
+  container.replaceChildren(wrapper);
   return true;
 }

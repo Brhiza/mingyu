@@ -38,10 +38,11 @@ const upperFuTou = new Set(['甲子', '己卯', '甲午', '己酉']);
 const yuanNames = ['上元', '中元', '下元'];
 const ganZhi = (day: SolarDay) => day.getLunarDay().getSixtyCycle().getName();
 const dayDiff = (from: SolarDay, to: SolarDay) => Math.round(Number(to.getJulianDay()) - Number(from.getJulianDay()));
+const termClockTimestamp = (time: SolarTime) => createUtcTimestamp(time.getYear(), time.getMonth() - 1, time.getDay(), time.getHour() - 8, time.getMinute(), time.getSecond());
 const termDay = (term: SolarTerm, offsetMinutes = 480, timeZoneId?: string) => {
   const time = term.getJulianDay().getSolarTime();
   if (offsetMinutes === 480 && !timeZoneId) return time.getHour() >= 23 ? time.getSolarDay().next(1) : time.getSolarDay();
-  const instant = createUtcTimestamp(time.getYear(), time.getMonth() - 1, time.getDay(), time.getHour() - 8, time.getMinute(), time.getSecond());
+  const instant = termClockTimestamp(time);
   const offset = timeZoneId ? getHistoricalTimezoneOffsetAt(new Date(instant), timeZoneId) * 60 : offsetMinutes;
   const local = new Date(instant + offset * 60_000);
   const localTime = SolarTime.fromYmdHms(local.getUTCFullYear(), local.getUTCMonth() + 1, local.getUTCDate(), local.getUTCHours(), local.getUTCMinutes(), local.getUTCSeconds());
@@ -69,12 +70,16 @@ export function getQimenJuShu(
           const bj = new Date(utcMs + 8 * 3_600_000);
           return SolarTime.fromYmdHms(bj.getUTCFullYear(), bj.getUTCMonth() + 1, bj.getUTCDate(), bj.getUTCHours(), bj.getUTCMinutes(), bj.getUTCSeconds());
         })();
-  const actualTerm = termTime.getTerm();
-  const actualJieQi = actualTerm.getName();
-
   if (juMethod === 'maoshan') {
-    const elapsedDays = termTime.getJulianDay().getDay() - actualTerm.getJulianDay().getDay();
-    const yuanIndex = Math.min(2, Math.max(0, Math.floor(elapsedDays / 5)));
+    const timestamp = termClockTimestamp(termTime);
+    let term = termTime.getSolarDay().getTerm();
+    let startTimestamp = termClockTimestamp(term.getJulianDay().getSolarTime());
+    if (timestamp < startTimestamp) {
+      term = term.next(-1);
+      startTimestamp = termClockTimestamp(term.getJulianDay().getSolarTime());
+    }
+    const actualJieQi = term.getName();
+    const yuanIndex = Math.min(2, Math.floor((timestamp - startTimestamp) / (5 * 86_400_000)));
     const activeRule = rule(actualJieQi);
     return {
       isYangDun: activeRule.isYangDun, juShu: activeRule.ju[yuanIndex], yuan: yuanNames[yuanIndex],
@@ -83,6 +88,8 @@ export function getQimenJuShu(
     };
   }
 
+  const actualTerm = termTime.getTerm();
+  const actualJieQi = actualTerm.getName();
   if (juMethod === 'chaibu') {
     const index = cycle.indexOf(ganZhi(today));
     if (index < 0) throw new Error('无法识别定局日干支。');

@@ -140,7 +140,7 @@ export function arrangeJiuGongGe(
     }
   }
 
-  if (method === 'feipan' && feipanMode === 'all-fly') {
+  if (isAllFly) {
     const doorHomeIdx = feipanDoors.indexOf(zhiShi);
     for (let i = 0; i < 9; i++) {
       palaces[mod(doorLanding - 1 + (isYangDun ? i : -i), 9)].renPan.door = feipanDoors[(doorHomeIdx + i) % 9];

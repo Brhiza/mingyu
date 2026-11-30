@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { clearVisualBoard, renderVisualBoard } from '../../../web-boards';
+import { useVisualBoard } from '../../hooks/useVisualBoard';
 import { UiSegmentedControl } from '../shared/UiSegmentedControl';
 import { getDefaultPromptTier, LivePromptAiDock, type PromptTier } from './LivePromptAiDock';
 import type { ShengbeiFace, ShengbeiKind } from './ManualCastStudio';
@@ -230,29 +230,7 @@ export function SsgwRitualStudio({
     autoSaveMode: mode === 'manual' ? 'on-engage' : 'immediate',
   });
 
-  React.useEffect(() => {
-    const host = boardHostRef.current;
-    if (!host || !lotReady) {
-      if (host) clearVisualBoard(host);
-      return;
-    }
-    if (!calc.result) return;
-    let cancelled = false;
-    void renderVisualBoard(host, 'ssgw', calc.result).then((ok) => {
-      if (cancelled && host) clearVisualBoard(host);
-      if (!ok && host) clearVisualBoard(host);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [calc.result, lotReady]);
-
-  React.useEffect(() => {
-    const host = boardHostRef.current;
-    return () => {
-      if (host) clearVisualBoard(host);
-    };
-  }, []);
+  useVisualBoard(boardHostRef, 'ssgw', lotReady ? calc.result : null);
 
   const stepBar =
     mode === 'interactive' ? (

@@ -5,7 +5,7 @@ import type { QimenMethod, QimenCenterPalace, QimenFeipanMode } from './layout';
 import { getQimenJuShu, type QimenJuMethod, type QimenJuShuResult } from './jushu';
 import { getDivinationTime, getSolarTermName, getVoidBranches } from '../calendar';
 import { getMonthQimenJuShu, getYearQimenJuShu } from './year-month';
-import { arrangeJiuGongGe, checkSpecialHourConditions, getDunJiaStem, getZhiFuZhiShiByGanZhi, resolveZhiShiLandingPalace } from './layout';
+import { arrangeJiuGongGe, checkSpecialHourConditions, getDunJiaStem, getZhiFuZhiShiByGanZhi } from './layout';
 import { getQimenPatternTags, buildPatternDetails, buildPalaceInsights } from './patterns';
 import { getStemRelations } from './stem-relations';
 import { buildDirectionAdvice } from './directions';
@@ -137,7 +137,7 @@ export function generateQimen(
 
   // 步骤 3：寻值符与值使（旬首法）
   const zhiFuShiResult = getZhiFuShiForScope(scope, activeGanZhi, ganzhi, jushuResult, centerPalace);
-  const { zhiFu, zhiShi, zhiFuPalace, specialConditions } = zhiFuShiResult;
+  const { zhiFu, zhiShi, specialConditions } = zhiFuShiResult;
 
   // ── 后续步骤 4-12 与 scope 无关，共用同一套排盘逻辑 ──
 
@@ -171,14 +171,8 @@ export function generateQimen(
   if (zhiFuLandingPalace === undefined) {
     throw new Error(`找不到值符星 "${zhiFu}" 落宫。`);
   }
-  const zhiShiLandingPalace = resolveZhiShiLandingPalace(
-    isYangDun,
-    zhiShi,
-    activeGanZhi,
-    zhiFuPalace,
-    method,
-    centerPalace,
-  );
+  const zhiShiLandingPalace = jiuGongGe.find((gong) => gong.renPan.door === zhiShi)?.gong;
+  if (zhiShiLandingPalace === undefined) throw new Error(`找不到值使门 "${zhiShi}" 落宫。`);
 
   // 步骤 6：基础格局标签
   const patternTags = getQimenPatternTags({

@@ -11,6 +11,10 @@ dist-cli/
 # 本地调试与环境配置
 .wrangler/
 .dev.vars*
+.env.local
+.env.*.local
+.env.production
+wrangler.preview.jsonc
 output/
 *.log
 

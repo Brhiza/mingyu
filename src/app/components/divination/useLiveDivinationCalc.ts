@@ -1,11 +1,11 @@
 import * as React from 'react';
 import type { Method } from '../../../method-meta';
 import { NON_CLASSICS_METHODS } from '../../../method-registry';
-import { applyGlobalRulesToPayload, loadGlobalRules } from '../../../web-settings';
+import { applyGlobalRulesToPayload, GLOBAL_RULES_CHANGED_EVENT, GLOBAL_RULES_STORAGE_KEY, loadGlobalRules } from '../../../web-settings';
 import { preloadVisualBoardAssets } from '../../../web-boards';
 import { preloadCalculateEngine, runCalculateInBackground } from '../../../workers/calc-runner';
 import type { PromptTier } from './LivePromptAiDock';
-import { useAutoDivinationHistory } from './useAutoDivinationHistory';
+import { currentLiveDivinationSnapshot, useAutoDivinationHistory, type LiveDivinationSnapshot } from './useAutoDivinationHistory';
 
 const MAX_CACHE_ENTRIES = 24;
 const calcResultCache = new Map<string, { result: unknown; payload: Record<string, unknown> }>();
@@ -69,9 +69,7 @@ export function useLiveDivinationCalc({
 }: UseLiveDivinationCalcOptions): UseLiveDivinationCalcResult {
   const reqIdRef = React.useRef(0);
   const lastBoardSigRef = React.useRef('');
-  const [result, setResult] = React.useState<unknown | null>(null);
-  const [latestPayload, setLatestPayload] = React.useState<Record<string, unknown> | null>(null);
-  const [rawPromptText, setRawPromptText] = React.useState('');
+  const [snapshot, setSnapshot] = React.useState<LiveDivinationSnapshot | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [updatingPrompt, setUpdatingPrompt] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -81,8 +79,15 @@ export function useLiveDivinationCalc({
 
   React.useEffect(() => {
     const onRulesChanged = () => setRulesEpoch((n) => n + 1);
-    window.addEventListener('mingyu:global-rules-changed', onRulesChanged);
-    return () => window.removeEventListener('mingyu:global-rules-changed', onRulesChanged);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === GLOBAL_RULES_STORAGE_KEY || event.key === null) onRulesChanged();
+    };
+    window.addEventListener(GLOBAL_RULES_CHANGED_EVENT, onRulesChanged);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(GLOBAL_RULES_CHANGED_EVENT, onRulesChanged);
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
 
   React.useEffect(() => {
@@ -97,31 +102,36 @@ export function useLiveDivinationCalc({
 
   const { question: defaultQuestion, ...boardRest } = payload;
   const boardPayloadKey = React.useMemo(() => JSON.stringify(boardRest), [boardRest]);
-  const effectiveQuestion =
-    debouncedQuestion.trim() || (typeof defaultQuestion === 'string' ? defaultQuestion : '');
+  const questionFor = (value: string) => value.trim() || (typeof defaultQuestion === 'string' ? defaultQuestion : '');
+  const effectiveQuestion = questionFor(debouncedQuestion);
 
   const rules = React.useMemo(() => loadGlobalRules(), [rulesEpoch]);
-  const rulesSig = React.useMemo(
-    () =>
-      `${rules.qimen.juMethod}:${rules.qimen.centerPalace}:${rules.qimen.feipanMode}:${rules.liuren.guiRenTable}:${rules.prompt.replyStyle}:${rules.prompt.customFramework}`,
-    [rules],
-  );
+  const rulesSig = React.useMemo(() => JSON.stringify({ ...rules, prompt: undefined }), [rules]);
 
   const supportsClassics = !NON_CLASSICS_METHODS.has(method);
   const effectiveTier: PromptTier =
     !supportsClassics && promptTier === 'deep' ? 'standard' : promptTier;
   const boardSignature = `${method}:${rulesSig}:${boardPayloadKey}`;
-  const cacheKey = `${boardSignature}:${effectiveTier}:${effectiveQuestion}`;
+  const keyFor = (value: string) => JSON.stringify([boardSignature, effectiveTier, value, rules.prompt]);
+  const cacheKey = keyFor(effectiveQuestion);
+  const currentKey = keyFor(questionFor(question));
+  const calculationKey = `${cacheKey}:${retryCount}`;
 
   React.useEffect(() => {
     const reqId = ++reqIdRef.current;
     let cancelled = false;
+    const isCurrent = () => !cancelled && reqId === reqIdRef.current;
+    const commit = (result: unknown, payload: Record<string, unknown>) => {
+      setSnapshot({
+        boardSignature, calculationKey, payload, result,
+        prompt: extractDivinationPromptText(result),
+        question: effectiveQuestion,
+      });
+    };
 
     if (!enabled) {
       lastBoardSigRef.current = '';
-      setResult(null);
-      setLatestPayload(null);
-      setRawPromptText('');
+      setSnapshot(null);
       setLoading(false);
       setUpdatingPrompt(false);
       setError(null);
@@ -131,14 +141,12 @@ export function useLiveDivinationCalc({
     }
 
     const boardChanged =
-      lastBoardSigRef.current !== boardSignature || result === null || retryCount > 0;
+      lastBoardSigRef.current !== boardSignature || retryCount > 0;
     const cached = retryCount === 0 ? readCalcCache(cacheKey) : undefined;
 
     if (cached !== undefined) {
       lastBoardSigRef.current = boardSignature;
-      setResult(cached.result);
-      setLatestPayload(cached.payload);
-      setRawPromptText(extractDivinationPromptText(cached.result));
+      commit(cached.result, cached.payload);
       setLoading(false);
       setUpdatingPrompt(false);
       setError(null);
@@ -165,6 +173,7 @@ export function useLiveDivinationCalc({
           method,
           { ...parsedBoard, question: effectiveQuestion },
           supportsClassics,
+          rules,
         ) as Record<string, unknown>;
         const rulesPrompt =
           withRules.prompt && typeof withRules.prompt === 'object'
@@ -181,16 +190,14 @@ export function useLiveDivinationCalc({
         const calculated = await runCalculateInBackground(method, finalPayload, {
           promptGuidance: rules.prompt,
         });
-        if (cancelled || reqId !== reqIdRef.current) return;
+        if (!isCurrent()) return;
         writeCalcCache(cacheKey, calculated, finalPayload);
         lastBoardSigRef.current = boardSignature;
-        setResult(calculated);
-        setLatestPayload(finalPayload);
-        setRawPromptText(extractDivinationPromptText(calculated));
+        commit(calculated, finalPayload);
         setLoading(false);
         setUpdatingPrompt(false);
       } catch (err) {
-        if (cancelled || reqId !== reqIdRef.current) return;
+        if (!isCurrent()) return;
         setLoading(false);
         setUpdatingPrompt(false);
         setError(err instanceof Error ? err.message : '测算失败，请稍后重试');
@@ -205,12 +212,13 @@ export function useLiveDivinationCalc({
     boardPayloadKey,
     boardSignature,
     cacheKey,
+    calculationKey,
     effectiveQuestion,
     effectiveTier,
     enabled,
     method,
     retryCount,
-    rules.prompt,
+    rules,
     supportsClassics,
   ]);
 
@@ -218,21 +226,24 @@ export function useLiveDivinationCalc({
     setRetryCount((c) => c + 1);
   }, []);
 
+  const current = currentLiveDivinationSnapshot(
+    snapshot, boardSignature, `${currentKey}:${retryCount}`, enabled && !error,
+  );
   const { saveNow: saveHistoryNow } = useAutoDivinationHistory({
-    enabled: enabled && autoSaveMode !== 'off',
+    enabled: Boolean(current) && autoSaveMode !== 'off',
     method,
     boardSignature,
-    question: question.trim() || effectiveQuestion,
-    payload: latestPayload,
-    result,
+    question: current?.question ?? '',
+    payload: current?.payload ?? null,
+    result: current?.result ?? null,
     mode: autoSaveMode === 'on-engage' ? 'on-engage' : 'immediate',
   });
 
   return {
-    result,
-    rawPromptText,
+    result: current?.result ?? null,
+    rawPromptText: current?.prompt ?? '',
     loading,
-    updatingPrompt,
+    updatingPrompt: updatingPrompt || (enabled && !error && !current),
     error,
     supportsClassics,
     boardSignature,

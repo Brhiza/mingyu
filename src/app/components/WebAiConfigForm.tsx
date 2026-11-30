@@ -21,15 +21,17 @@ import {
   getWebAiMode,
   isChatAgentActive,
   loadWebAiProfiles,
-  readWebAiConfig,
+  readCustomWebAiConfig,
   saveWebAiProfile,
   setWebAiEnabled,
   setWebAiMode,
-  writeWebAiConfig,
+  changeWebAiDraftBaseUrl,
+  normalizeWebAiDraft,
   type AiConfigProfile,
   type WebAiMode,
 } from '../../web-ai';
 import { Badge, Button, Input } from '../../components/ui';
+import { clearLegacyAiCredentials, hasLegacyAiCredentials } from '../../v2-ui/legacy-migration';
 import { cn } from '../../lib/utils';
 
 function formatWebAiConnectionError(err: unknown): string {
@@ -59,10 +61,7 @@ export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
   const [builtinStatus, setBuiltinStatus] = React.useState<{ builtinEnabled: boolean; model?: string }>({
     builtinEnabled: false,
   });
-  const savedInit = React.useMemo(() => {
-    const raw = readWebAiConfig();
-    return raw.baseUrl === 'builtin://site' ? { baseUrl: '', apiKey: '', model: '' } : raw;
-  }, []);
+  const [savedInit] = React.useState(readCustomWebAiConfig);
   const [baseUrl, setBaseUrl] = React.useState(savedInit.baseUrl);
   const [apiKey, setApiKey] = React.useState(savedInit.apiKey ?? '');
   const [model, setModel] = React.useState(savedInit.model);
@@ -81,6 +80,37 @@ export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
   const [webAiMsgTone, setWebAiMsgTone] = React.useState<'muted' | 'good' | 'warn'>('muted');
   const [webAiSaved, setWebAiSaved] = React.useState(false);
   const modelInputId = React.useId();
+  const requestVersion = React.useRef(0);
+  const [hasLegacyCredentials, setHasLegacyCredentials] = React.useState(hasLegacyAiCredentials);
+  const invalidateModelRequests = () => {
+    requestVersion.current++;
+    setAvailableModels([]);
+    setModelMenuOpen(false);
+    setModelFilterActive(false);
+    setFetchingModels(false);
+    setTestingConn(false);
+  };
+  React.useEffect(() => () => { requestVersion.current++; }, []);
+
+  const updateBaseUrl = (nextUrl: string) => {
+    const next = changeWebAiDraftBaseUrl({ baseUrl, apiKey, model }, nextUrl);
+    invalidateModelRequests();
+    setBaseUrl(next.baseUrl);
+    setApiKey(next.apiKey ?? '');
+    setModel(next.model);
+    setWebAiSaved(false);
+  };
+
+  const getValidatedDraft = () => {
+    try {
+      return normalizeWebAiDraft({ baseUrl, apiKey, model });
+    } catch (err) {
+      setWebAiSaved(false);
+      setWebAiMsgTone('warn');
+      setWebAiMsg((err as Error).message);
+      return null;
+    }
+  };
 
   React.useEffect(() => {
     if (!BUILTIN_AI_HINT && getWebAiMode() !== 'builtin') return;
@@ -93,12 +123,6 @@ export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
       setAiMode(getWebAiMode());
       setProfiles(loadWebAiProfiles());
       setActiveProfileId(getActiveWebAiProfileId());
-      const cfg = readWebAiConfig();
-      if (cfg.baseUrl !== 'builtin://site') {
-        setBaseUrl(cfg.baseUrl);
-        setApiKey(cfg.apiKey ?? '');
-        setModel(cfg.model);
-      }
     };
     window.addEventListener('mingyu:web-ai-changed', sync);
     return () => window.removeEventListener('mingyu:web-ai-changed', sync);
@@ -123,27 +147,21 @@ export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
   }, [modelMenuOpen]);
 
   const handleSaveWebAi = (asNewProfile = false) => {
-    const cleanUrl = baseUrl.trim();
-    const cleanModel = model.trim();
-    if (!cleanUrl) {
-      setWebAiSaved(false);
-      setWebAiMsgTone('warn');
-      setWebAiMsg('请先选择预设或填写接口地址');
-      return;
-    }
-    if (!cleanModel) {
+    const draft = getValidatedDraft();
+    if (!draft) return;
+    if (!draft.model) {
       setWebAiSaved(false);
       setWebAiMsgTone('warn');
       setWebAiMsg('请先填写或选择模型名称');
       return;
     }
-    setBaseUrl(cleanUrl);
-    setModel(cleanModel);
+    invalidateModelRequests();
+    setBaseUrl(draft.baseUrl);
+    setApiKey(draft.apiKey ?? '');
+    setModel(draft.model);
     const savedProfile = saveWebAiProfile({
+      ...draft,
       id: asNewProfile ? undefined : (activeProfileId ?? undefined),
-      baseUrl: cleanUrl,
-      apiKey,
-      model: cleanModel,
     });
     setProfiles(loadWebAiProfiles());
     setActiveProfileId(savedProfile.id);
@@ -159,6 +177,7 @@ export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
   };
 
   const handleClearWebAi = () => {
+    invalidateModelRequests();
     clearWebAiConfig();
     setBaseUrl('');
     setApiKey('');
@@ -172,41 +191,47 @@ export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
   };
 
   const handleFetchModels = async () => {
+    const draft = getValidatedDraft();
+    if (!draft) return;
+    const version = requestVersion.current;
     setFetchingModels(true);
     setWebAiSaved(false);
     setWebAiMsgTone('muted');
     setWebAiMsg('获取中…');
     try {
-      const models = await listModels({ baseUrl, apiKey }, fetch);
+      const models = await listModels(draft, fetch);
+      if (version !== requestVersion.current) return;
       setAvailableModels(models);
       setModelFilterActive(false);
-      if (models.length && !model.trim()) {
-        setModel(models[0]);
-        writeWebAiConfig({ model: models[0] });
-      }
+      if (models.length) setModel((current) => current.trim() ? current : models[0]);
       if (models.length > 1) {
         setModelMenuOpen(true);
       }
       setWebAiMsgTone(models.length ? 'good' : 'muted');
       setWebAiMsg(models.length ? `已获取 ${models.length} 个模型` : '已连通，请手动填写模型名');
     } catch (err) {
+      if (version !== requestVersion.current) return;
       setWebAiMsgTone('warn');
       setWebAiMsg(formatWebAiConnectionError(err));
     } finally {
-      setFetchingModels(false);
+      if (version === requestVersion.current) setFetchingModels(false);
     }
   };
 
   const handleTestWebAiConnection = async () => {
+    const draft = getValidatedDraft();
+    if (!draft) return;
+    const version = requestVersion.current;
     setTestingConn(true);
     setWebAiMsgTone('muted');
     setWebAiMsg('检测中…');
     try {
-      const diag = await diagnoseWebAiConnection({ baseUrl, apiKey, model }, fetch);
+      const diag = await diagnoseWebAiConnection(draft, fetch);
+      if (version !== requestVersion.current) return;
       setWebAiMsgTone(diag.ok ? 'good' : 'warn');
       setWebAiMsg(diag.hint ? `${diag.message} ${diag.hint}` : diag.message);
     } finally {
-      setTestingConn(false);
+      if (version === requestVersion.current) setTestingConn(false);
     }
   };
 
@@ -241,6 +266,14 @@ export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
           </Badge>
         </div>
 
+        {hasLegacyCredentials ? (
+          <Button type="button" variant="ghost" size="xs" onClick={() => {
+            clearLegacyAiCredentials();
+            setHasLegacyCredentials(hasLegacyAiCredentials());
+          }}>
+            清理旧版密钥
+          </Button>
+        ) : null}
         {hasAnyConfig ? (
           <Button type="button" variant="ghost" size="xs" onClick={handleClearWebAi}>
             清空
@@ -305,6 +338,7 @@ export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
                       onClick={() => {
                         const activated = activateWebAiProfile(prof.id);
                         if (activated) {
+                          invalidateModelRequests();
                           setActiveProfileId(activated.id);
                           setBaseUrl(activated.baseUrl);
                           setApiKey(activated.apiKey);
@@ -317,25 +351,27 @@ export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
                     >
                       {prof.name}
                     </Button>
-                    {profiles.length > 1 ? (
-                      <button
-                        type="button"
-                        aria-label={`删除方案 ${prof.name}`}
-                        title="删除此方案"
-                        onClick={() => {
-                          const next = deleteWebAiProfile(prof.id);
-                          setProfiles(next);
-                          setActiveProfileId(getActiveWebAiProfileId());
-                          const nextCfg = readWebAiConfig();
+                    <button
+                      type="button"
+                      aria-label={`删除方案 ${prof.name}`}
+                      title="删除此方案"
+                      onClick={() => {
+                        const next = deleteWebAiProfile(prof.id);
+                        setProfiles(next);
+                        setActiveProfileId(getActiveWebAiProfileId());
+                        if (isActive) {
+                          invalidateModelRequests();
+                          const nextCfg = readCustomWebAiConfig();
                           setBaseUrl(nextCfg.baseUrl);
                           setApiKey(nextCfg.apiKey ?? '');
                           setModel(nextCfg.model);
-                        }}
-                        className="inline-flex h-5 w-5 items-center justify-center rounded-full border-0 bg-transparent text-[var(--text-muted)] hover:bg-[var(--state-hover-surface)] hover:text-[var(--danger-text)] cursor-pointer"
-                      >
-                        <X className="h-3 w-3" aria-hidden="true" />
-                      </button>
-                    ) : null}
+                          setWebAiSaved(false);
+                        }
+                      }}
+                      className="inline-flex h-5 w-5 items-center justify-center rounded-full border-0 bg-transparent text-[var(--text-muted)] hover:bg-[var(--state-hover-surface)] hover:text-[var(--danger-text)] cursor-pointer"
+                    >
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
                   </span>
                 );
               })}
@@ -353,10 +389,8 @@ export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
                 variant={normalizedCurUrl === preset.baseUrl ? 'pillActive' : 'pill'}
                 size="xs"
                 onClick={() => {
-                  setBaseUrl(preset.baseUrl);
+                  updateBaseUrl(preset.baseUrl);
                   setModelHint(preset.modelHint);
-                  setWebAiSaved(false);
-                  writeWebAiConfig({ baseUrl: preset.baseUrl });
                 }}
               >
                 {preset.label}
@@ -382,9 +416,7 @@ export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
                 value={baseUrl}
                 placeholder="https://api.deepseek.com/v1"
                 onChange={(e) => {
-                  setBaseUrl(e.target.value);
-                  setWebAiSaved(false);
-                  writeWebAiConfig({ baseUrl: e.target.value });
+                  updateBaseUrl(e.target.value);
                 }}
               />
             </label>
@@ -397,9 +429,9 @@ export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
                 value={apiKey}
                 placeholder="仅存本地浏览器"
                 onChange={(e) => {
+                  invalidateModelRequests();
                   setApiKey(e.target.value);
                   setWebAiSaved(false);
-                  writeWebAiConfig({ apiKey: e.target.value });
                 }}
               />
             </label>
@@ -435,7 +467,6 @@ export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
                     const nextVal = e.target.value;
                     setModel(nextVal);
                     setWebAiSaved(false);
-                    writeWebAiConfig({ model: nextVal });
                     if (availableModels.length > 0) {
                       setModelFilterActive(true);
                       setModelMenuOpen(true);
@@ -479,7 +510,6 @@ export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
                           onClick={() => {
                             setModel(m);
                             setWebAiSaved(false);
-                            writeWebAiConfig({ model: m });
                             setModelFilterActive(false);
                             setModelMenuOpen(false);
                           }}

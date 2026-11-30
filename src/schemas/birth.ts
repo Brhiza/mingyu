@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { parseWholeSecondIso } from '../whole-second-iso';
 import { base, baziBirth, baziBirthRange, isoTime, requiredQuestion, uniqueArray, wholeSecondIso } from './shared';
 import { baziTopicIds, baziSchoolIds } from '../systems/bazi/prompt-options';
 
@@ -39,7 +40,7 @@ export const qizhengInput = z.object({
   birth: qizhengBirth,
   gender: z.enum(['male', 'female']).optional().describe('与 flow 同时提供时计算小限与年分；缺少时仅计算流曜。'),
   flow: qizhengFlow.optional(),
-  periodEvents: z.boolean().optional().describe('选择流曜时可启用周期事件扫描；年度开销较高。'),
+  periodEvents: z.boolean().optional().describe('选择流曜时可启用周期事件扫描；网页与 Worker 内置 1900–2100 立春年静态预计算，其他年份和本地 CLI/MCP 实时计算。'),
   options: qizhengOptions,
   prompt: qizhengPrompt,
 }).strict().refine((input) => !input.gender || !!input.flow, '性别用于行限，须同时提供 flow。')
@@ -277,7 +278,8 @@ export const suyaoInput = z.object({
     year: z.number().int().min(1900).max(2100),
     month: z.number().int().min(1).max(12),
     day: z.number().int().min(1).max(31),
-  }).strict().optional().describe('可选目标公历日期，用于查看当日值日宿、甘露/金刚峰/罗刹日及对本命宿的三九关系。'),
+  }).strict().refine(({ year, month, day }) => z.iso.date().safeParse(`${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`).success, '目标公历日期不存在。')
+    .optional().describe('可选目标公历日期，用于查看当日值日宿、甘露/金刚峰/罗刹日及对本命宿的三九关系。'),
   options: z.object({
     leapMonthPolicy: z.enum(['base_month', 'split_15']).optional().describe('闰月查表策略：默认 base_month（按本月），split_15 为十六日起归下月。'),
     oxMergeRule: z.enum(['nv', 'dou']).optional().describe('二十八宿值日遇牛宿时的归并规则：默认 nv（归女宿）。'),
@@ -353,7 +355,7 @@ export const baziIndependentInput = z.object({
   prompt: z.object({ topic: z.enum(baziTopicIds).optional(), schools: z.array(z.enum(baziSchoolIds)).max(5).optional(), detailMode: z.enum(['compact', 'full']).optional(), includeClassics: z.boolean().optional(),
     scope: z.enum(['natal', 'full', 'dayun', 'year', 'month', 'day', 'hour']).optional().describe('默认 full；选择具体岁运层级需要已保存的 referenceTime。') }).strict().optional(),
 }).strict().refine((value) => !!value.birth !== !!value.birthRange, '出生资料与出生范围必须且只能提供一种')
-  .refine((value) => !value.referenceTime || (value.gender !== undefined && value.birth?.clock.kind === 'exact' && Date.parse(value.referenceTime) % 1000 === 0), '指定岁运时刻需要性别、精确出生时分秒和整秒参考时刻')
+  .refine((value) => !value.referenceTime || (value.gender !== undefined && value.birth?.clock.kind === 'exact' && Number.isFinite(parseWholeSecondIso(value.referenceTime))), '指定岁运时刻需要性别、精确出生时分秒和整秒参考时刻')
   .refine((value) => value.timelineYear === undefined || (value.gender !== undefined && value.birth?.clock.kind === 'exact'), '查询流月时间线需要性别和精确出生时分秒')
   .describe('八字排盘：birth 与 birthRange 必须且只能提供一种；支持四柱、十神、旺衰格局、调候用神裁定、大运流年流月与 71 项本命神煞（出生范围不计算精确起运及岁运）。');
 
@@ -413,7 +415,7 @@ export const mingluInput = z.object({
   }).strict().optional(),
 }).strict()
   .refine((value) => !!value.birth !== !!value.birthRange, '出生资料与出生范围必须且只能提供一种')
-  .refine((value) => !value.referenceTime || (value.gender !== undefined && value.birth?.clock.kind === 'exact' && Date.parse(value.referenceTime) % 1000 === 0), '指定岁运时刻需要性别、精确出生时分秒和整秒参考时刻')
+  .refine((value) => !value.referenceTime || (value.gender !== undefined && value.birth?.clock.kind === 'exact' && Number.isFinite(parseWholeSecondIso(value.referenceTime))), '指定岁运时刻需要性别、精确出生时分秒和整秒参考时刻')
   .refine((value) => value.timelineYear === undefined || (value.gender !== undefined && value.birth?.clock.kind === 'exact'), '查询流月时间线需要性别和精确出生时分秒')
   .describe('命录综合资料：以八字为基础，按实际资料按需聚合紫微、西洋星盘与八宅命卦，生成分节 Markdown 与提示词。');
 
@@ -434,7 +436,7 @@ export const fortuneInput = z.object({
     latitude: z.number().min(-90).max(90),
     longitude: z.number().min(-180).max(180),
     locationName: z.string().trim().min(1).max(200).optional(),
-  }).strict().optional().describe('可选出生地经纬度；提供精确公历出生与经纬度时叠加西洋星盘行运。'),
+  }).strict().optional().describe('可选出生地经纬度；提供精确出生资料与经纬度时叠加西洋星盘行运。'),
   prompt: z.object({
     topic: z.enum(['general', 'career', 'wealth', 'relationship', 'academic', 'health', 'decision']).optional(),
     detailMode: z.enum(['compact', 'full']).optional(),

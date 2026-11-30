@@ -1,3 +1,5 @@
+import type { NoblemanDayNightBasis } from '../nobleman-day-night';
+
 export type JinkoujueDivinationMethod = 'time' | 'branch' | 'number' | 'random';
 export type JinkoujueGuiRenTable = 'jia-wu-geng-chou-wei' | 'jia-yang-wu-geng-niu';
 
@@ -32,7 +34,7 @@ export interface JinkoujueMovement {
   source: string;
 }
 
-export interface JinkoujueData {
+export interface JinkoujueData extends Partial<NoblemanDayNightBasis> {
   method: JinkoujueDivinationMethod;
   methodLabel: string;
   guiRenTable?: JinkoujueGuiRenTable;

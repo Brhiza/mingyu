@@ -65,12 +65,12 @@ export function dayFlyingStar(year: number, month: number, day: number) {
 }
 
 /** 流时紫白九星（冬至后甲己仲日一白起子顺飞、夏至后九紫起子逆飞）。 */
-export function hourFlyingStar(year: number, month: number, day: number, hour: number) {
+export function hourFlyingStar(year: number, month: number, day: number, hour: number, hourDunMode: 'solstice' | 'nearest-jiazi' = 'solstice') {
   if (!Number.isInteger(year) || year < 1900 || year > 2100) throw new Error('流时年份须在 1900 至 2100 之间。');
   resolveCivilTime({ year, month, day, hour, minute: 0, second: 0, timezone: 8 });
   const solarTime = SolarTime.fromYmdHms(year, month, day, hour, 0, 0);
   const solarDay = solarTime.getSolarDay();
-  const isYangDun = isYangDunSolarDay(solarDay);
+  const isYangDun = hourDunMode === 'nearest-jiazi' ? isSolarDayNineStarYangDun(solarDay) : isYangDunSolarDay(solarDay);
   const dayBranch = solarTime.getSixtyCycleHour().getDay().getEarthBranch().getName();
   const hourBranchIndex = Math.floor((hour + 1) / 2) % 12;
   const baseIdx = [8, 5, 2][getBranchIndex(dayBranch) % 3];
@@ -84,6 +84,8 @@ export function hourFlyingStar(year: number, month: number, day: number, hour: n
     starName: starNames[centerStar - 1],
     direction,
     plate: flyStars(centerStar, direction),
-    rule: `按${isYangDun ? '冬至后阳遁顺飞' : '夏至后阴遁逆飞'}与日支仲孟季起流时紫白（以节气日换遁，${hour === 23 ? '23时按子初换入次日日支，' : ''}与日家紫白按最近甲子日换遁口径不同）。`,
+    rule: hourDunMode === 'nearest-jiazi'
+      ? `流时与日家紫白按同一公历日，以${isYangDun ? '冬至前后最近甲子日换阳遁顺飞' : '夏至前后最近甲子日换阴遁逆飞'}，按日支仲孟季起星${hour === 23 ? '，23时按子初换入次日日支' : ''}。`
+      : `按${isYangDun ? '冬至后阳遁顺飞' : '夏至后阴遁逆飞'}与日支仲孟季起流时紫白（以节气日换遁，${hour === 23 ? '23时按子初换入次日日支，' : ''}与日家紫白按最近甲子日换遁口径不同）。`,
   };
 }

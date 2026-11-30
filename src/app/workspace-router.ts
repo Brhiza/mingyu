@@ -1,3 +1,4 @@
+import type { ResultViewState } from '../v2-ui/result-page';
 import { APP_NAME } from '../brand-config';
 import type { FortuneScope } from '../systems/fortune/types';
 import { methodIds, methodLabels, type Method } from '../method-meta';
@@ -82,6 +83,8 @@ export interface StoredResultSnapshot {
     prompt?: { text: string };
     data?: unknown;
   };
+  viewState?: ResultViewState;
+  entryId?: string;
 }
 
 export const UTILITY_SINGLE_PAGE_TITLES: Record<UtilityMainTabId, string> = {
@@ -224,7 +227,9 @@ export function buildWorkspaceUrl(input: WorkspaceUrlBuildInput): string {
       const params = new URLSearchParams();
       const mode = input.resultRef?.mode;
 
-      if (
+      if (mode && isPersonalChartMethod(method) && isCompatibilityChartMethod(method)) {
+        params.set('mode', mode);
+      } else if (
         mode === 'divination' &&
         ((isPersonalChartMethod(method) && input.domainHint !== 'utilities') ||
           input.featureId === 'instant')
@@ -372,7 +377,7 @@ export function parseWorkspaceLocation(
     const divMethod: DivinationCenterMethod = VALID_DIVINATION_METHODS.has(rawSub)
       ? (rawSub as DivinationCenterMethod)
       : resolveDefaultDivinationMethod(defaults.defaultDivinationFeature);
-    const domainHint: TopDomainId = isStandaloneHomeMethod(divMethod) ? 'home' : 'divination';
+    const domainHint: TopDomainId = isStandaloneHomeMethod(divMethod) ? 'tools' : 'divination';
     return {
       route: 'divination-input',
       domainHint,
@@ -548,7 +553,7 @@ export function parseWorkspaceLocation(
     let mode: ResultMode;
     if (rawMode === 'personal' || rawMode === 'compatibility' || rawMode === 'divination') {
       mode = rawMode;
-    } else if (isCompatibilityChartMethod(method)) {
+    } else if (isCompatibilityChartMethod(method) && !(caseId && isPersonalChartMethod(method))) {
       mode = 'compatibility';
     } else if (
       isPersonalChartMethod(method) &&
@@ -573,6 +578,9 @@ export function parseWorkspaceLocation(
       domainHint = 'personal-chart';
     } else if (
       method === 'zhouyi' ||
+      method === 'chinese-name' ||
+      method === 'chinese-naming' ||
+      method === 'character-query' ||
       method === 'number-energy' ||
       method === 'almanac' ||
       method === 'residential' ||
@@ -582,7 +590,7 @@ export function parseWorkspaceLocation(
     ) {
       domainHint = 'utilities';
     } else if (isStandaloneHomeMethod(method)) {
-      domainHint = 'home';
+      domainHint = 'tools';
     } else {
       domainHint = 'divination';
     }
@@ -606,7 +614,7 @@ export function parseWorkspaceLocation(
       domainHint,
       featureId,
       method,
-      ...(isCompatibilityChartMethod(method) ? { compatibilityMethod: method } : {}),
+      ...(mode === 'compatibility' && isCompatibilityChartMethod(method) ? { compatibilityMethod: method } : {}),
       ...(mode === 'personal' && isPersonalChartMethod(method)
         ? { personalChartTab: method }
         : {}),
@@ -661,14 +669,19 @@ export function resolveResultFallbackTarget(input: {
       domain: 'personal-chart',
     };
   }
-  if (method === 'zhouyi') {
+  if (
+    method === 'zhouyi' ||
+    method === 'chinese-name' ||
+    method === 'chinese-naming' ||
+    method === 'character-query'
+  ) {
     return {
       route: 'utilities',
-      featureId: 'zhouyi',
-      method: 'zhouyi',
+      featureId: method,
+      method,
       domain: 'utilities',
       utilityMainTab: 'name-char',
-      nameCharSubTab: 'zhouyi',
+      nameCharSubTab: method,
     };
   }
   if (method === 'calendar') {
@@ -730,7 +743,7 @@ export function resolveResultFallbackTarget(input: {
       route: 'divination-input',
       featureId: method,
       method,
-      domain: isStandaloneHomeMethod(method) ? 'home' : 'divination',
+      domain: isStandaloneHomeMethod(method) ? 'tools' : 'divination',
     };
   }
   return { route: 'home', domain: 'home' };
@@ -804,23 +817,51 @@ export function resolveWorkspaceDocumentTitle(input: {
   return brand;
 }
 
+const RESULT_SNAPSHOT_LIMIT = 6;
+
+function resultSnapshotKey(entryId?: string): string {
+  return entryId ? `${RESULT_SNAPSHOT_STORAGE_KEY}:${entryId}` : RESULT_SNAPSHOT_STORAGE_KEY;
+}
+
 export function saveResultSnapshot(snapshot: StoredResultSnapshot): void {
   if (typeof window === 'undefined') return;
   try {
-    window.sessionStorage.setItem(RESULT_SNAPSHOT_STORAGE_KEY, JSON.stringify(snapshot));
-  } catch {
-    try {
-      const compact: StoredResultSnapshot = { ...snapshot };
-      delete compact.initialResult;
-      window.sessionStorage.setItem(RESULT_SNAPSHOT_STORAGE_KEY, JSON.stringify(compact));
-    } catch {}
-  }
+    const storage = window.sessionStorage;
+    const key = resultSnapshotKey(snapshot.entryId);
+    const prefix = `${RESULT_SNAPSHOT_STORAGE_KEY}:`;
+    const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index))
+      .filter((item): item is string => Boolean(item?.startsWith(prefix) && item !== key))
+      .map((item) => {
+        try {
+          return { key: item, savedAt: Number(JSON.parse(storage.getItem(item) ?? '{}')?.savedAt) || 0 };
+        } catch {
+          return { key: item, savedAt: 0 };
+        }
+      })
+      .sort((a, b) => a.savedAt - b.savedAt);
+    while (keys.length >= RESULT_SNAPSHOT_LIMIT) storage.removeItem(keys.shift()!.key);
+    const raw = JSON.stringify({ ...snapshot, savedAt: Date.now() });
+    for (;;) {
+      try {
+        storage.setItem(key, raw);
+        return;
+      } catch {
+        const oldest = keys.shift();
+        if (!oldest) break;
+        storage.removeItem(oldest.key);
+      }
+    }
+    if (snapshot.mode !== 'divination') {
+      storage.setItem(key, JSON.stringify({ ...snapshot, initialResult: undefined, savedAt: Date.now() }));
+    }
+  } catch {}
 }
 
-export function loadResultSnapshot(): StoredResultSnapshot | null {
+export function loadResultSnapshot(entryId?: string): StoredResultSnapshot | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.sessionStorage.getItem(RESULT_SNAPSHOT_STORAGE_KEY);
+    const storage = window.sessionStorage;
+    const raw = storage.getItem(resultSnapshotKey(entryId)) ?? storage.getItem(RESULT_SNAPSHOT_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<StoredResultSnapshot>;
     if (!parsed || typeof parsed.activeMethod !== 'string' || !VALID_METHODS.has(parsed.activeMethod)) {

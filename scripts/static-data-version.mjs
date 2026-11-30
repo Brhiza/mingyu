@@ -13,8 +13,10 @@ export const staticDataSpecs = [
   { name: 'zhouyi-wings', fileName: 'zhouyi-wings.json', relativePath: 'src/data/zhouyi/wings.json' },
 ];
 
+/** @param {string} rootDir */
 export function staticDataAssets(rootDir) {
   const hash = createHash('sha256');
+  /** @type {Record<string, Buffer>} */
   const files = {};
   for (const spec of staticDataSpecs) {
     const raw = readFileSync(join(rootDir, spec.relativePath));

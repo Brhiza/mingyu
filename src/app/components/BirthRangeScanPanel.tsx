@@ -1,7 +1,9 @@
 import * as React from 'react';
 import { ChevronLeft, Compass, MapPin, Play, Square } from 'lucide-react';
 import type { BirthPlaceModalController } from '../../v2-ui/birth-place-modal';
-import type { PersonalCase } from '../../v2-ui/cases-store';
+import { toV2BirthPayload } from '../../v2-ui/case-birth';
+import { resolveCivilTime, type CivilTimeZoneInput } from '../../systems/huangji/civil-time';
+import { enrichPlaceCoordinates, ensureCaseLocationResolverLoaded, type PersonalCase } from '../../v2-ui/cases-store';
 import { runRangeScanInBackground } from '../../workers/range-runner';
 import { Button, Card, DateField, Input, SegmentedTabs, TimeField } from '../../components/ui';
 
@@ -17,28 +19,51 @@ export interface BirthRangeScanPanelProps {
   ) => void;
 }
 
-function buildInitialRangeSeed(person?: Partial<PersonalCase>) {
-  const y = person?.year?.trim() ? person.year.trim().padStart(4, '0') : '1990';
-  const m = person?.month?.trim() ? person.month.trim().padStart(2, '0') : '05';
-  const d = person?.day?.trim() ? person.day.trim().padStart(2, '0') : '15';
-  const hhNum = person?.birthHour !== undefined && person.birthHour !== ''
-    ? Math.min(23, Math.max(0, Number.parseInt(person.birthHour, 10) || 0))
-    : 14;
-  const mmNum = person?.birthMinute !== undefined && person.birthMinute !== ''
-    ? Math.min(59, Math.max(0, Number.parseInt(person.birthMinute, 10) || 0))
-    : 0;
+function scanLocation(person?: Partial<PersonalCase>) {
+  if (!person?.birthPlace?.trim()) {
+    return { longitude: person?.longitude ?? 116.4074, latitude: person?.latitude ?? 39.9042,
+      zone: person?.timeZoneId ? { timeZoneId: person.timeZoneId } : { timezone: person?.timezone ?? 8 } };
+  }
+  const { longitude, latitude, timezone, timeZoneId } = enrichPlaceCoordinates(person);
+  return longitude !== undefined && latitude !== undefined && (timeZoneId || timezone !== undefined)
+    ? { longitude, latitude, zone: timeZoneId ? { timeZoneId } : { timezone } }
+    : null;
+}
+
+export async function resolveRangeScanLocation(person?: Partial<PersonalCase>) {
+  const location = scanLocation(person);
+  if (location) return location;
+  await ensureCaseLocationResolverLoaded();
+  return scanLocation(person);
+}
+
+export function buildInitialRangeSeed(person?: Partial<PersonalCase>) {
+  const birth = toV2BirthPayload({
+    year: '1990', month: '05', day: '15',
+    birthPlace: '北京市 东城区',
+    ...person,
+  }, { method: 'astrolabe-range' });
+  const { year, month, day, hour: hhNum, minute: mmNum } = birth;
   const endTotalMinutes = Math.min(23 * 60 + 59, hhNum * 60 + mmNum + 5);
   const endH = Math.floor(endTotalMinutes / 60);
   const endM = endTotalMinutes % 60;
   const pad2 = (n: number) => String(n).padStart(2, '0');
   return {
-    birthDate: `${y}-${m}-${d}`,
-    startTime: `${pad2(hhNum)}:${pad2(mmNum)}:00`,
-    endTime: `${pad2(endH)}:${pad2(endM)}:00`,
+    birthDate: `${String(year).padStart(4, '0')}-${pad2(month)}-${pad2(day)}`,
+    startTime: `${pad2(hhNum)}:${pad2(mmNum)}:${pad2(birth.second)}`,
+    endTime: `${pad2(endH)}:${pad2(endM)}:${pad2(endTotalMinutes === 1439 ? 59 : birth.second)}`,
     placeDisplay: person?.birthPlace?.trim() || '北京市 东城区',
-    longitude: typeof person?.longitude === 'number' && Number.isFinite(person.longitude) ? person.longitude : 116.416,
-    latitude: typeof person?.latitude === 'number' && Number.isFinite(person.latitude) ? person.latitude : 39.928,
+    location: scanLocation(person),
   };
+}
+
+export function resolveScanEndpoints(birthDate: string, startTime: string, endTime: string, zone: CivilTimeZoneInput) {
+  const [year, month, day] = birthDate.split('-').map(Number);
+  const resolveEndpoint = (time: string) => {
+    const [hour, minute, second = 0] = time.split(':').map(Number);
+    return resolveCivilTime({ year, month, day, hour, minute, second, ...zone });
+  };
+  return { start: resolveEndpoint(startTime), end: resolveEndpoint(endTime) };
 }
 
 export function BirthRangeScanPanel({
@@ -56,48 +81,69 @@ export function BirthRangeScanPanel({
   const [startTime, setStartTime] = React.useState(initialSeed.startTime);
   const [endTime, setEndTime] = React.useState(initialSeed.endTime);
   const [placeDisplay, setPlaceDisplay] = React.useState(initialSeed.placeDisplay);
-  const [longitude, setLongitude] = React.useState(initialSeed.longitude);
-  const [latitude, setLatitude] = React.useState(initialSeed.latitude);
+  const [location, setLocation] = React.useState(initialSeed.location);
+  const [resolvingPlace, setResolvingPlace] = React.useState(!initialSeed.location);
+  const placeGeneration = React.useRef(0);
 
   React.useEffect(() => {
     setTargetMethod(initialMethod);
   }, [initialMethod]);
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
+    const generation = ++placeGeneration.current;
     setBirthDate(initialSeed.birthDate);
     setStartTime(initialSeed.startTime);
     setEndTime(initialSeed.endTime);
     setPlaceDisplay(initialSeed.placeDisplay);
-    setLongitude(initialSeed.longitude);
-    setLatitude(initialSeed.latitude);
-  }, [initialSeed]);
+    setLocation(initialSeed.location);
+    setResolvingPlace(!initialSeed.location);
+    if (!initialSeed.location) {
+      void resolveRangeScanLocation(initialPerson).then((resolved) => {
+        if (generation !== placeGeneration.current) return;
+        setLocation(resolved);
+        setResolvingPlace(false);
+      });
+    }
+    return () => { placeGeneration.current++; };
+  }, [initialPerson, initialSeed]);
   const [question, setQuestion] = React.useState('请比较这段出生时间内不同时间分支的盘面变化。');
   const [running, setRunning] = React.useState(false);
   const [progressText, setProgressText] = React.useState('');
   const [error, setError] = React.useState<string | null>(null);
   const abortRef = React.useRef<AbortController | null>(null);
-
-  const normalizeHms = (raw: string) => {
-    const parts = raw.trim().split(':');
-    const hh = String(Math.min(23, Math.max(0, Number.parseInt(parts[0] || '0', 10) || 0))).padStart(2, '0');
-    const mm = String(Math.min(59, Math.max(0, Number.parseInt(parts[1] || '0', 10) || 0))).padStart(2, '0');
-    const ss = String(Math.min(59, Math.max(0, Number.parseInt(parts[2] || '0', 10) || 0))).padStart(2, '0');
-    return { hh, mm, ss, text: `${hh}:${mm}:${ss}` };
+  const generation = React.useRef(0);
+  const invalidateScan = React.useCallback(() => {
+    generation.current++;
+    abortRef.current?.abort();
+    abortRef.current = null;
+  }, []);
+  const cancelScan = () => {
+    invalidateScan();
+    setRunning(false);
+    setProgressText('');
   };
+  React.useLayoutEffect(() => {
+    setRunning(false);
+    setProgressText('');
+    setError(null);
+    return invalidateScan;
+  }, [initialMethod, initialSeed, invalidateScan]);
 
   const handleScan = async () => {
-    if (running) return;
+    if (abortRef.current || !location) return;
+    const { latitude, longitude, zone } = location;
     setError(null);
-    const [y, m, d] = birthDate.split('-').map((n) => Number.parseInt(n, 10));
-    if (!y || !m || !d) {
-      setError('请选择有效的公历出生日期。');
+    let endpoints: ReturnType<typeof resolveScanEndpoints>;
+    try {
+      endpoints = resolveScanEndpoints(birthDate, startTime, endTime, zone);
+    } catch (err) {
+      setError(err instanceof Error
+        ? err.message.replace('请同时提供与原始记录一致的 timezone 固定偏移。', '请选择非重复时刻作为区间端点。')
+        : '无法解析扫描时间。');
       return;
     }
-    const s = normalizeHms(startTime);
-    const e = normalizeHms(endTime);
-    const startIso = `${birthDate}T${s.text}+08:00`;
-    const endIso = `${birthDate}T${e.text}+08:00`;
-    const totalSec = Math.floor((Date.parse(endIso) - Date.parse(startIso)) / 1000);
+    const { start, end } = endpoints;
+    const totalSec = (end.utcTimestamp - start.utcTimestamp) / 1000;
     if (!Number.isFinite(totalSec) || totalSec <= 0) {
       setError('结束时间必须晚于开始时间。');
       return;
@@ -110,42 +156,41 @@ export function BirthRangeScanPanel({
     const payload: Record<string, unknown> = {
       question: question.trim() || '请比较出生时间段内不同分支的盘面变化。',
       birth: {
-        year: y,
-        month: m,
-        day: d,
-        hour: Number(s.hh),
-        minute: Number(s.mm),
-        second: Number(s.ss),
+        ...start.localTime,
         latitude,
         longitude,
-        timezone: 8,
+        timezone: start.timezone,
+        ...(zone.timeZoneId ? { timeZoneId: zone.timeZoneId } : {}),
       },
       range: {
-        start: startIso,
-        end: endIso,
+        start: start.utcDateTime,
+        end: end.utcDateTime,
         pageSize: targetMethod === 'astrolabe-range' ? 20 : 30,
       },
     };
 
     const controller = new AbortController();
+    const requestId = ++generation.current;
+    const isCurrent = () => requestId === generation.current && !controller.signal.aborted;
     abortRef.current = controller;
     setRunning(true);
-    setProgressText(`准备扫描共 ${totalSec} 秒（后台线程运行中，页面不会卡顿）…`);
+    setProgressText(`准备扫描，共 ${totalSec} 秒`);
     try {
       const result = await runRangeScanInBackground(targetMethod, payload, {
         signal: controller.signal,
         onProgress: (completed, total) => {
+          if (!isCurrent()) return;
           setProgressText(`正在逐秒推算：${completed} / ${total} 秒…`);
         },
       });
-      onScanComplete(targetMethod, payload, result);
+      if (isCurrent()) onScanComplete(targetMethod, payload, result);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '范围扫描失败。');
+      if (isCurrent()) setError(err instanceof Error ? err.message : '范围扫描失败。');
     } finally {
       if (abortRef.current === controller) {
         abortRef.current = null;
+        setRunning(false);
       }
-      setRunning(false);
     }
   };
 
@@ -157,7 +202,7 @@ export function BirthRangeScanPanel({
           <span>生时区间边界扫描</span>
         </h3>
         {onBack ? (
-          <Button type="button" variant="secondary" size="sm" onClick={onBack}>
+          <Button type="button" variant="secondary" size="sm" onClick={() => { cancelScan(); onBack(); }}>
             <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
             <span>返回排盘</span>
           </Button>
@@ -168,7 +213,7 @@ export function BirthRangeScanPanel({
         <span className="text-xs font-bold text-[var(--text-strong)]">选择扫描术数</span>
         <SegmentedTabs
           value={targetMethod}
-          onValueChange={setTargetMethod}
+          onValueChange={(next) => { cancelScan(); setTargetMethod(next); }}
           options={[
             { id: 'astrolabe-range', label: '西洋星盘范围' },
             { id: 'qizheng-range', label: '七政四余范围' },
@@ -185,7 +230,7 @@ export function BirthRangeScanPanel({
             defaultPickerValue="1995-01-01"
             value={birthDate}
             onChange={(next) => {
-              if (next) setBirthDate(next);
+              if (next) { cancelScan(); setBirthDate(next); }
             }}
           />
         </div>
@@ -196,7 +241,7 @@ export function BirthRangeScanPanel({
             ariaLabel="起始时刻"
             value={startTime.slice(0, 5)}
             onChange={(next) => {
-              if (next) setStartTime(`${next}:00`);
+              if (next) { cancelScan(); setStartTime(`${next}:00`); }
             }}
           />
         </div>
@@ -207,7 +252,7 @@ export function BirthRangeScanPanel({
             ariaLabel="结束时刻"
             value={endTime.slice(0, 5)}
             onChange={(next) => {
-              if (next) setEndTime(`${next}:00`);
+              if (next) { cancelScan(); setEndTime(`${next}:00`); }
             }}
           />
         </div>
@@ -219,13 +264,20 @@ export function BirthRangeScanPanel({
           type="button"
           className="flex h-10 w-full cursor-pointer items-center justify-between rounded-xl border border-[var(--border-soft)] bg-[var(--surface-input)] px-3 text-left text-sm font-normal text-[var(--text-strong)]"
           onClick={() => {
+            const generation = placeGeneration.current;
             birthPlaceModal.open({
               purpose: 'birth',
               initialPlace: placeDisplay,
               onConfirm: (sel) => {
+                if (generation !== placeGeneration.current) return;
+                cancelScan();
                 setPlaceDisplay(sel.displayName);
-                setLongitude(sel.longitude);
-                setLatitude(sel.latitude ?? 39.928);
+                placeGeneration.current++;
+                setResolvingPlace(false);
+                setLocation(scanLocation({
+                  birthPlace: sel.displayName, longitude: sel.longitude, latitude: sel.latitude,
+                  timezone: sel.timezone, timeZoneId: sel.timeZoneId,
+                }));
               },
             });
           }}
@@ -233,7 +285,7 @@ export function BirthRangeScanPanel({
           <span className="flex items-center gap-1.5 truncate">
             <MapPin className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
             <span>
-              {placeDisplay}（东经 {longitude.toFixed(2)}°，北纬 {latitude.toFixed(2)}°）
+              {placeDisplay}{location ? `（${location.longitude.toFixed(2)}°，${location.latitude.toFixed(2)}°）` : null}
             </span>
           </span>
           <span className="text-xs text-[var(--accent)]">更换</span>
@@ -242,7 +294,7 @@ export function BirthRangeScanPanel({
 
       <label className="grid gap-1.5 text-xs font-bold text-[var(--text-strong)]">
         <span>分析问题</span>
-        <Input value={question} onChange={(e) => setQuestion(e.target.value)} />
+        <Input value={question} onChange={(e) => { cancelScan(); setQuestion(e.target.value); }} />
       </label>
 
       {progressText ? (
@@ -250,15 +302,16 @@ export function BirthRangeScanPanel({
           {progressText}
         </div>
       ) : null}
+      {!location ? <div role="status">{resolvingPlace ? '正在解析出生地点…' : '无法确认出生地点，请重新选择地点后扫描。'}</div> : null}
       {error ? <div className="workspace-ui-form-error">{error}</div> : null}
 
       <div className="flex flex-wrap gap-2">
-        <Button variant="primary" size="lg" onClick={() => void handleScan()} disabled={running}>
+        <Button variant="primary" size="lg" onClick={() => void handleScan()} disabled={running || !location}>
           <Play className="h-4 w-4" />
           <span>{running ? '扫描中…' : '开始扫描'}</span>
         </Button>
         {running ? (
-          <Button variant="secondary" size="lg" onClick={() => abortRef.current?.abort()}>
+          <Button variant="secondary" size="lg" onClick={cancelScan}>
             <Square className="h-4 w-4" />
             <span>停止</span>
           </Button>

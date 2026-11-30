@@ -1,48 +1,26 @@
+import { joinPromptQuestion, splitPromptQuestion } from './prompt-question';
 import { ASTRO_HOUSE_SYSTEM_LABELS } from './systems/prompt-format';
 import { OUTPUT_LANGUAGE_HEADER } from './output-language';
 
-function formatIsoToBeijing(iso: string, includeSeconds = false): string {
-  const parsed = Date.parse(iso);
-  if (!Number.isFinite(parsed)) return iso;
-  const bj = new Date(parsed + 8 * 3_600_000);
-  const y = bj.getUTCFullYear();
-  const m = String(bj.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(bj.getUTCDate()).padStart(2, '0');
-  const hh = String(bj.getUTCHours()).padStart(2, '0');
-  const mm = String(bj.getUTCMinutes()).padStart(2, '0');
-  if (!includeSeconds) return `${y}-${m}-${d} ${hh}:${mm}`;
-  const ss = String(bj.getUTCSeconds()).padStart(2, '0');
-  return `${y}-${m}-${d} ${hh}:${mm}:${ss}`;
+function beijingTimestamp(iso: string): string {
+  const local = new Date(Date.parse(iso) + 8 * 3_600_000).toISOString().slice(0, 19).replace('T', ' ');
+  const fraction = /\.(\d+)Z$/.exec(iso)?.[1];
+  return fraction && /[1-9]/.test(fraction) ? `${local}.${fraction}` : local;
 }
 
 function replaceIsoTimestamps(text: string): string {
-  let out = text;
-  // 1. 节气/历法类已并列“UTC ISO｜北京时间 YYYY-MM-DD(T| )HH:MM:SS”时直接去重，保留精确秒数
-  out = out.replace(
-    /(?:UTC\s+)?\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s*[｜|]\s*北京时间\s*(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})/g,
-    '北京时间 $1 $2',
-  );
-  // 2. 出生范围/周期事件等秒级起止区间保留秒数，避免起止时间被砍秒后完全一致
-  out = out.replace(
-    /(?:UTC\s+)?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)\s*至\s*(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)/g,
-    (_m, startIso: string, endIso: string) =>
-      `${formatIsoToBeijing(startIso, true)} 至 ${formatIsoToBeijing(endIso, true)}`,
-  );
-  // 3. 常规带 Z 的完整 UTC ISO 字符串简化为东八区日期与分钟
-  out = out.replace(
-    /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g,
-    (match) => formatIsoToBeijing(match, false),
-  );
-  // 4. 不带 Z 的本地 T 分隔日期时间，仅当秒为 :00 且非“北京时间”精度字段时省略秒数
-  out = out.replace(
-    /(?<!北京时间\s)(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}):00(?!Z)/g,
-    '$1 $2',
-  );
-  out = out.replace(
-    /(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?!Z)/g,
-    '$1 $2',
-  );
-  return out;
+  return text
+    .replace(
+      /(?:UTC\s+)?\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s*[｜|]\s*北京时间\s*(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})/g,
+      '北京时间 $1 $2',
+    )
+    .replace(
+      /(?:UTC\s+)?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)\s*至\s*(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)/g,
+      (match, start: string, end: string) => Number.isFinite(Date.parse(start)) && Number.isFinite(Date.parse(end))
+        ? `${beijingTimestamp(start)} 至 ${beijingTimestamp(end)}（UTC+08:00）`
+        : match,
+    )
+    .replace(/(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2}(?:\.\d+)?)/g, '$1 $2');
 }
 
 function translateAstroHouseSystems(text: string): string {
@@ -58,7 +36,6 @@ function translateAstroHouseSystems(text: string): string {
 function cleanTimeSectionBody(body: string): string {
   let out = body;
   out = out.replace(/[；;，,]?\s*提示词时间[：:][^。\n；;]*[。]?/g, '');
-  out = out.replace(/[；;，,]?\s*(?:历法时区|时区偏移|历法口径)[：:\s]*UTC[+-]?\d{1,2}(?::\d{2})?(?:（[^）]*）)?/g, '');
   out = out.replace(
     /实际起(?:课|局)[：:][^；;\n]+[；;]\s*(真太阳时钟表[：:][^（\n]+)（[^）]*）/g,
     '$1',
@@ -87,8 +64,6 @@ function cleanCastMethodBody(body: string): string {
 
 function cleanBaziOrZiweiHeaderBody(body: string): string {
   let out = replaceIsoTimestamps(body);
-  out = out.replace(/[；;，,]?\s*真实出生瞬时[：:][^；;\n]+/g, '');
-  out = out.replace(/[；;，,]?\s*出生瞬时\s*\d{4}-\d{2}-\d{2}\s*\d{2}:\d{2}(?::\d{2})?[，,]?\s*/g, '');
   out = out.replace(/[；;，,]?\s*排盘口径[：:][^\n。]+。?/g, '');
   out = out.replace(/[；;，,]?\s*安星日\s*\d{4}-\d{2}-\d{2}[、，,]?\s*时辰索引\s*\d+/g, '');
   out = out.replace(/[；;，,]?\s*时辰索引\s*\d+/g, '');
@@ -122,16 +97,12 @@ function cleanBodyNoise(header: string, body: string, includeClassics: boolean):
   });
 
   // 2. 清理时间与口径噪声
-  out = out.replace(/[；;，,]?\s*真实出生瞬时[：:][^；;\n]+/g, '');
-  out = out.replace(/[；;，,]?\s*出生瞬时\s*\d{4}-\d{2}-\d{2}\s*\d{2}:\d{2}(?::\d{2})?(?:[；;，,]\s*)?/g, '');
   out = out.replace(/[；;，,]?\s*排盘口径[：:][^\n。]+。?/g, '');
   out = out.replace(/[；;，,]?\s*时辰索引\s*\d+/g, '');
   out = out.replace(/出生当地(?:公历)?钟表[：:]/g, '出生时间：');
   out = out.replace(/出生地钟表\s*(\d{4}-\d{2}-\d{2}\s*\d{2}:\d{2}(?::\d{2})?)[，,]?\s*排盘钟表\s*\1/g, '出生时间：$1');
   out = out.replace(/日时依据[：:]\s*当地民用时间/g, '');
   out = out.replace(/（终点不含）/g, '');
-  out = out.replace(/\bUTC\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?::\d{2})?)/g, '$1');
-  out = out.replace(/（UTC\+\d+(?::\d{2})?）/g, '');
 
   // 3. 清除维基文库 / CC BY-SA 版权声明与链接，并清理残余空括号；
   //    但开启古籍时，保留典籍依据/典籍片段段落中的出处链接，避免破坏可追溯版本信息。
@@ -225,7 +196,6 @@ const ALWAYS_DROP_HEADERS = new Set([
   '【计算口径】',
   '【限制】',
   '【限制与任务】',
-  '【解读选择】',
   '【阳宅风水】',
   '【主题：综合】',
   '【任务】',
@@ -415,8 +385,10 @@ export function distillPromptForUser(
   const isCompactMode = mode === 'agent' || mode === 'brief';
   const dedupeRedundant = options?.dedupeRedundantSections ?? true;
 
-  const parsedBlocks = splitPromptBlocks(rawText);
+  const { body: promptBody, questionSection } = splitPromptQuestion(rawText);
+  const parsedBlocks = splitPromptBlocks(promptBody);
   const headerSet = new Set(parsedBlocks.map((b) => b.header).filter(Boolean));
+  const hasExplicitSelection = headerSet.has('【解读选择】');
   const hasContract = headerSet.has('【解读与交付契约】') || isCompactMode;
   const hasBaziSummaryCore =
     headerSet.has('【用神裁定与落位】') && headerSet.has('【格局组合与互制关系】');
@@ -432,7 +404,7 @@ export function distillPromptForUser(
       continue;
     }
 
-    if (ALWAYS_DROP_HEADERS.has(rawHeader)) continue;
+    if (ALWAYS_DROP_HEADERS.has(rawHeader) && !(hasExplicitSelection && rawHeader === '【任务】')) continue;
     if (!includeClassics && CLASSICS_DROP_HEADERS.has(rawHeader)) {
       strippedClassics = true;
       continue;
@@ -504,7 +476,7 @@ export function distillPromptForUser(
     cleanedBlocks.push(`${header}\n${body}`);
   }
 
-  return cleanedBlocks.join('\n\n').trim();
+  return joinPromptQuestion(cleanedBlocks.join('\n\n'), questionSection);
 }
 
 /** 面向站内对话式 AI Agent 的高密度纯事实精炼器（剥离单轮锚点、交付契约与噪声）。 */
@@ -543,10 +515,9 @@ export function splitPromptIntoSystemAndUser(promptText: string): {
   system?: string;
   user: string;
 } {
-  const trimmed = promptText.trim();
-  if (!trimmed) return { user: '' };
-
-  const blocks = splitPromptBlocks(trimmed);
+  if (!promptText.trim()) return { user: '' };
+  const { body, questionSection } = splitPromptQuestion(promptText);
+  const blocks = splitPromptBlocks(body);
   const systemParts: string[] = [];
   const userParts: string[] = [];
 
@@ -565,12 +536,12 @@ export function splitPromptIntoSystemAndUser(promptText: string): {
   }
 
   if (systemParts.length === 0) {
-    return { user: trimmed };
+    return { user: promptText };
   }
 
   // 已有独立 system 规则时，剔除 user 顶部冗余的【顶部任务锚点】（避免重复说教），但把时间基准同步进 system 头部
   const anchorPart = userParts.find((part) => part.startsWith('【顶部任务锚点】'));
-  const yearNoteMatch = anchorPart?.match(/（时间基准：[^）]+）/);
+  const yearNoteMatch = anchorPart?.match(/（时间基准：\d{4}年为[^）]+）/);
   const filteredUserParts = userParts.filter((part) => !part.startsWith('【顶部任务锚点】'));
   const userText = (filteredUserParts.length ? filteredUserParts : userParts).join('\n\n').trim();
   const baseSystemLead =
@@ -584,7 +555,7 @@ export function splitPromptIntoSystemAndUser(promptText: string): {
     ...systemParts,
   ].join('\n\n').trim();
 
-  return { system: systemText, user: userText };
+  return { system: systemText, user: joinPromptQuestion(userText, questionSection) };
 }
 
 /**
@@ -604,14 +575,15 @@ export type PromptProfile = 'standard' | 'user' | 'agent' | 'ultra-compact' | 'a
  * 只清除内部实现泄露与明显噪声，不删减任何领域事实、任务要求、边界限制或精确时间戳。
  */
 export function sanitizeSourcePromptStandard(rawText: string): string {
-  let out = rawText;
+  const { body, questionSection } = splitPromptQuestion(rawText);
+  let out = body;
   out = out.replace(/timeZoneId\s*[：:]\s*"?Asia\/Shanghai"?/gi, '中国标准时区');
   out = out.replace(/\bAsia\/Shanghai\b/g, '中国标准时区');
   out = out.replace(/[；;，,]?\s*完整资料见结构化结果。?/g, '');
   out = out.replace(/（\s*）/g, '').replace(/\(\s*\)/g, '');
   out = out.replace(/[；;]{2,}/g, '；');
   out = out.replace(/\n{3,}/g, '\n\n');
-  return out.trim();
+  return joinPromptQuestion(out.trim(), questionSection);
 }
 
 export function resolveEffectivePromptProfile(
@@ -650,4 +622,9 @@ export function applyPromptProfileToPrompt<T extends { text?: string }>(
   }
   if (nextText === prompt.text) return prompt;
   return { ...prompt, text: nextText };
+}
+
+/** 移除引擎自动填充的兜底【问题】/【所问】分段，便于用户直接复制完整盘面与规则而无需附加默认提问。 */
+export function stripQuestionSectionFromPrompt(promptText: string): string {
+  return splitPromptQuestion(promptText).body || promptText;
 }

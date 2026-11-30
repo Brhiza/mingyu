@@ -1,7 +1,9 @@
+import { AGENT_SESSIONS_STORAGE_KEY, mergeAgentSessions } from '../web-agent-storage';
+import { GLOBAL_RULES_STORAGE_KEY, normalizeGlobalRules, notifyGlobalRulesChanged } from '../web-settings';
 import {
   exportAllDivinationRecordsForBackup,
   MAX_DIVINATION_RECORDS,
-  mergeDivinationRecordsIntoStore,
+  importDivinationRecords,
 } from './cases-store';
 
 export const BACKUP_FORMAT_TAG = 'mingyu-local-backup';
@@ -12,7 +14,7 @@ export const BACKUP_ARRAY_KEYS = [
   'mingyu.v2.personal.cases',
   'mingyu.v2.compatibility.records',
   'mingyu.v2.history.records',
-  'mingyu.v2.agent.sessions',
+  AGENT_SESSIONS_STORAGE_KEY,
 ] as const;
 
 export const BACKUP_SCALAR_KEYS = [
@@ -20,7 +22,7 @@ export const BACKUP_SCALAR_KEYS = [
   'mingyu.v2.agent.activeSessionId',
   'mingyu.v2.fortune.reports',
   'mingyu-theme-mode',
-  'mingyu:global-rules:v1',
+  GLOBAL_RULES_STORAGE_KEY,
   'mingyu_workspace_preferences_v5',
   'mingyu.v2.drawerPinned',
   'mingyu.v2.externalAiJump.v1',
@@ -41,6 +43,7 @@ export interface LocalDataImportSummary {
   historyAdded: number;
   chatSessionsAdded: number;
   settingsRestored: number;
+  failedItems: string[];
 }
 
 function safeGet(storage: Storage, key: string): string | null {
@@ -51,27 +54,29 @@ function safeGet(storage: Storage, key: string): string | null {
   }
 }
 
-function safeSet(storage: Storage, key: string, value: string): void {
+function safeSet(storage: Storage, key: string, value: string): boolean {
   try {
     storage.setItem(key, value);
+    return true;
   } catch {
-    // 忽略隐私模式或配额不足
+    return false;
   }
 }
 
-function parseJsonArray(raw: string | null): unknown[] {
-  if (!raw) return [];
+function parseJsonArray(raw: string | null): unknown[] | null {
+  if (raw === null) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? parsed : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
 function mergeArrayById(existing: unknown[], incoming: unknown[], maxLimit: number): {
   merged: unknown[];
   added: number;
+  invalid: boolean;
 } {
   const seenIds = new Set<string>();
   const merged: unknown[] = [];
@@ -84,18 +89,19 @@ function mergeArrayById(existing: unknown[], incoming: unknown[], maxLimit: numb
     }
   }
 
-  let added = 0;
+  let invalid = false;
   for (const item of incoming) {
-    if (!item || typeof item !== 'object') continue;
+    if (!item || typeof item !== 'object') { invalid = true; continue; }
     const id = (item as { id?: unknown }).id;
     const key = typeof id === 'string' ? id.trim() : '';
-    if (key && seenIds.has(key)) continue;
+    if (!key) { invalid = true; continue; }
+    if (seenIds.has(key)) continue;
     merged.push(item);
-    if (key) seenIds.add(key);
-    added++;
+    seenIds.add(key);
   }
 
-  return { merged: merged.slice(0, maxLimit), added };
+  const retained = merged.slice(0, maxLimit);
+  return { merged: retained, added: Math.max(0, retained.length - existing.length), invalid: invalid || merged.length > maxLimit };
 }
 
 /** 导出当前浏览器内的个人档案、合盘、占卜历史、对话记录与偏好设置（不含 AI 密钥）。 */
@@ -156,41 +162,64 @@ export function importLocalDataBackup(
     historyAdded: 0,
     chatSessionsAdded: 0,
     settingsRestored: 0,
+    failedItems: [],
   };
 
-  const arrayLimits: Record<(typeof BACKUP_ARRAY_KEYS)[number], number> = {
+  const arrayLimits: Record<Exclude<(typeof BACKUP_ARRAY_KEYS)[number], typeof AGENT_SESSIONS_STORAGE_KEY>, number> = {
     'mingyu.v2.personal.cases': 200,
     'mingyu.v2.compatibility.records': 100,
     'mingyu.v2.history.records': MAX_DIVINATION_RECORDS,
-    'mingyu.v2.agent.sessions': 80,
   };
 
   for (const key of BACKUP_ARRAY_KEYS) {
+    if (!Object.hasOwn(incomingItems, key)) continue;
     const rawValue = incomingItems[key];
-    if (typeof rawValue !== 'string') continue;
-    const incomingList = parseJsonArray(rawValue);
+    const incomingList = typeof rawValue === 'string' ? parseJsonArray(rawValue) : null;
+    if (!incomingList) {
+      summary.failedItems.push(key);
+      continue;
+    }
     if (!incomingList.length) continue;
-    const existingList = parseJsonArray(safeGet(storage, key));
-    const { merged, added } = mergeArrayById(existingList, incomingList, arrayLimits[key]);
-    if (added > 0) {
-      safeSet(storage, key, JSON.stringify(merged));
+    if (key === AGENT_SESSIONS_STORAGE_KEY) {
+      const result = mergeAgentSessions(incomingList, storage);
+      summary.chatSessionsAdded = result.added;
+      if (result.failed) summary.failedItems.push(key);
+      continue;
+    }
+    try {
+      const existingList = parseJsonArray(storage.getItem(key)) ?? [];
+      const { merged, added, invalid } = mergeArrayById(existingList, incomingList, arrayLimits[key]);
+      const saved = added === 0 || safeSet(storage, key, JSON.stringify(merged));
+      if (invalid || !saved) summary.failedItems.push(key);
+      if (!saved) continue;
       if (key === 'mingyu.v2.personal.cases') summary.personalCasesAdded = added;
       else if (key === 'mingyu.v2.compatibility.records') summary.compatibilityAdded = added;
-      else if (key === 'mingyu.v2.history.records') summary.historyAdded = added;
-      else if (key === 'mingyu.v2.agent.sessions') summary.chatSessionsAdded = added;
+      else summary.historyAdded = added;
+    } catch {
+      summary.failedItems.push(key);
     }
   }
 
   for (const key of BACKUP_SCALAR_KEYS) {
-    const rawValue = incomingItems[key];
-    if (typeof rawValue !== 'string') continue;
-    safeSet(storage, key, rawValue);
-    summary.settingsRestored++;
+    if (!Object.hasOwn(incomingItems, key)) continue;
+    try {
+      const rawValue = incomingItems[key];
+      if (typeof rawValue !== 'string') throw new Error();
+      const rules = key === GLOBAL_RULES_STORAGE_KEY ? normalizeGlobalRules(JSON.parse(rawValue)) : null;
+      if (safeSet(storage, key, rules ? JSON.stringify(rules) : rawValue)) {
+        summary.settingsRestored++;
+        if (rules && typeof window !== 'undefined' && storage === window.localStorage) notifyGlobalRulesChanged(rules);
+      } else {
+        summary.failedItems.push(key);
+      }
+    } catch {
+      summary.failedItems.push(key);
+    }
   }
 
   if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-    window.dispatchEvent(new CustomEvent('mingyu:v2:cases-store'));
-    window.dispatchEvent(new CustomEvent('mingyu:history-records'));
+    window.dispatchEvent(new Event('mingyu:v2:cases-store'));
+    window.dispatchEvent(new Event('mingyu:history-records'));
   }
 
   return summary;
@@ -248,7 +277,7 @@ export async function importLocalDataBackupAsync(
   }
   const { items: incomingItems } = parseAndValidateBackupPayload(rawText);
   const rawHistory = incomingItems['mingyu.v2.history.records'];
-  const incomingHistory = typeof rawHistory === 'string' ? parseJsonArray(rawHistory) : [];
+  const incomingHistory = typeof rawHistory === 'string' ? parseJsonArray(rawHistory) : null;
 
   const { 'mingyu.v2.history.records': _ignoredHistory, ...otherItems } = incomingItems;
   const summary = importLocalDataBackup(
@@ -260,8 +289,12 @@ export async function importLocalDataBackupAsync(
     storage,
   );
 
-  if (incomingHistory.length > 0) {
-    summary.historyAdded = await mergeDivinationRecordsIntoStore(incomingHistory);
+  if (incomingHistory?.length) {
+    const result = await importDivinationRecords(incomingHistory, storage);
+    summary.historyAdded = result.added;
+    if (result.failed) summary.failedItems.push('mingyu.v2.history.records');
+  } else if (incomingHistory === null && Object.hasOwn(incomingItems, 'mingyu.v2.history.records')) {
+    summary.failedItems.push('mingyu.v2.history.records');
   }
 
   return summary;

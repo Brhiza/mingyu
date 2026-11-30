@@ -39,6 +39,19 @@ export function getSolarYmdDaySixtyCycle(year: number, month: number, day: numbe
   return getSixtyCycleName(DAY_GANZHI_ANCHOR_INDEX + dayOffset);
 }
 
+const solarTermTimes = new Map<number, SolarTime>();
+
+export function getSolarTermTime(term: SolarTerm): SolarTime {
+  const key = term.getYear() * 24 + term.getIndex();
+  let time = solarTermTimes.get(key);
+  if (!time) {
+    time = term.getJulianDay().getSolarTime();
+    if (solarTermTimes.size >= 384) solarTermTimes.delete(solarTermTimes.keys().next().value!);
+    solarTermTimes.set(key, time);
+  }
+  return time;
+}
+
 /** 从 tyme4ts 历表定位给定时刻所处的最新节气“节”（按 JulianDay 精确比较，修正公元早期 getTerm 的日期构造偏移）。 */
 export function resolveActiveJie(st: ReturnType<typeof SolarTime.fromYmdHms>): {
   jie: ReturnType<typeof SolarTerm.fromIndex>;
@@ -46,7 +59,7 @@ export function resolveActiveJie(st: ReturnType<typeof SolarTime.fromYmdHms>): {
 } {
   if (st.getYear() === 1 && st.getMonth() === 1) {
     const xiaoHan1 = SolarTerm.fromIndex(1, 1);
-    if (st.isBefore(xiaoHan1.getJulianDay().getSolarTime())) {
+    if (st.isBefore(getSolarTermTime(xiaoHan1))) {
       return { jie: xiaoHan1, beforeYear1XiaoHan: true };
     }
     return { jie: xiaoHan1, beforeYear1XiaoHan: false };
@@ -55,21 +68,33 @@ export function resolveActiveJie(st: ReturnType<typeof SolarTime.fromYmdHms>): {
   let jie = term.isJie() ? term : term.next(-1);
   for (let i = 0; i < 4; i++) {
     if (jie.getYear() === 1 && jie.getIndex() <= 1) {
-      if (st.isBefore(jie.getJulianDay().getSolarTime())) {
+      if (st.isBefore(getSolarTermTime(jie))) {
         return { jie, beforeYear1XiaoHan: true };
       }
       break;
     }
-    if (!st.isBefore(jie.getJulianDay().getSolarTime())) break;
+    if (!st.isBefore(getSolarTermTime(jie))) break;
     jie = jie.next(-2);
   }
   for (let i = 0; i < 4; i++) {
     if (jie.getYear() === 9999 && jie.getIndex() >= 23) break;
     const nextJie = jie.next(2);
-    if (st.isBefore(nextJie.getJulianDay().getSolarTime())) break;
+    if (st.isBefore(getSolarTermTime(nextJie))) break;
     jie = nextJie;
   }
   return { jie, beforeYear1XiaoHan: false };
+}
+
+export function createActiveJieReader() {
+  let cached: { start: SolarTime; end: SolarTime; value: ReturnType<typeof resolveActiveJie> } | undefined;
+  return (time: SolarTime) => {
+    if (cached && !time.isBefore(cached.start) && time.isBefore(cached.end)) return cached.value;
+    const value = resolveActiveJie(time);
+    if (!value.beforeYear1XiaoHan && value.jie.getYear() < 9999) {
+      cached = { start: getSolarTermTime(value.jie), end: getSolarTermTime(value.jie.next(2)), value };
+    }
+    return value;
+  };
 }
 
 /** 仅向 tyme4ts 读取交节瞬时以定位当前节，四柱全部由自研干支算子（五虎遁/五鼠遁/连续日序）推导。 */
@@ -80,9 +105,10 @@ export function getSolarYmdHmsPillars(
   hour: number,
   minute: number,
   second: number,
+  readJie = resolveActiveJie,
 ): { year: string; month: string; day: string; hour: string; solarTermYear: number; jieName: string } {
   const st = SolarTime.fromYmdHms(year, month, day, hour, minute, second);
-  const { jie, beforeYear1XiaoHan } = resolveActiveJie(st);
+  const { jie, beforeYear1XiaoHan } = readJie(st);
   const jieName = beforeYear1XiaoHan ? '大雪' : jie.getName();
   const monthIdx = beforeYear1XiaoHan ? 10 : JIE_TERM_MONTH_INDEX[jieName];
   if (monthIdx === undefined) throw new Error(`历表节气名称异常：${jieName}`);

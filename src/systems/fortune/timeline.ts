@@ -1,7 +1,7 @@
 import { SolarDay, SolarTerm, SolarTime } from 'tyme4ts';
 import { collectFolkTabooGods, getAlmanacSolarDayGods } from '../almanac/gods';
 import { getDayDuty, getDayTwelveStar, getDayTwentyEightStar, getHourTwelveStar } from '../almanac/rules';
-import { getDivinationTime } from '../calendar';
+import { getSolarTermTime, getDivinationTime } from '../calendar';
 import {
   getLifeStage,
   getTenStar,
@@ -12,6 +12,8 @@ import {
   isStemHe,
   stepSixtyCycle,
 } from '../ganzhi-foundation';
+import { findLiuqiStepAt, type LiuqiStep } from '../wuyun/index';
+import type { ZiweiMonthlySample } from '../ziwei';
 import { chinaParts, chinaTimestamp } from '../luck';
 import {
   CHANGSHENG_ZERO_SCORE,
@@ -181,13 +183,7 @@ function evaluatePillarMatch(
   return { scoreDelta: delta, tenGod, clashNotes, harmonyNotes, favHit, unfavHit };
 }
 
-/** 统一单日日运打分核心函数：供月历逐日与未来 7 天节律共用，避免同一天两套评分打架 */
-export function scoreSingleCalendarDay(
-  year: number,
-  month: number,
-  day: number,
-  bazi?: MinimalBaziDayContext | null,
-): MonthlyDaySlice & { solarTermInfo?: { name: string; date: string; time: string } } {
+function calculateDailyCalendarFacts(year: number, month: number, day: number) {
   const solarDay = SolarDay.fromYmd(year, month, day);
   const lunar = solarDay.getLunarDay();
   const noon = SolarTime.fromYmdHms(year, month, day, 12, 0, 0);
@@ -203,7 +199,7 @@ export function scoreSingleCalendarDay(
 
   let solarTermInfo: { name: string; date: string; time: string } | undefined;
   const term = solarDay.getTerm();
-  const termTime = term.getJulianDay().getSolarTime();
+  const termTime = getSolarTermTime(term);
   if (termTime.getYear() === year && termTime.getMonth() === month && termTime.getDay() === day) {
     solarTermInfo = {
       name: term.getName(),
@@ -234,6 +230,29 @@ export function scoreSingleCalendarDay(
     calDelta += Math.max(-7.5, penalty);
   }
 
+  return { utcDay, lunarDate: lunar.toString(), dayGanZhi, monthGanZhi, dayOfficer, twelveStar, calDelta, tabooNames, solarTermInfo };
+}
+
+const dailyFacts = new Map<number, ReturnType<typeof calculateDailyCalendarFacts>>();
+function dailyCalendarFacts(year: number, month: number, day: number) {
+  const key = year * 512 + month * 32 + day;
+  let facts = dailyFacts.get(key);
+  if (!facts) {
+    facts = calculateDailyCalendarFacts(year, month, day);
+    if (dailyFacts.size >= 384) dailyFacts.delete(dailyFacts.keys().next().value!);
+    dailyFacts.set(key, facts);
+  }
+  return facts;
+}
+
+/** 统一单日日运打分核心函数：供月历逐日与未来 7 天节律共用，避免同一天两套评分打架 */
+export function scoreSingleCalendarDay(
+  year: number,
+  month: number,
+  day: number,
+  bazi?: MinimalBaziDayContext | null,
+): MonthlyDaySlice & { solarTermInfo?: { name: string; date: string; time: string } } {
+  const { utcDay, lunarDate, dayGanZhi, monthGanZhi, dayOfficer, twelveStar, calDelta, tabooNames, solarTermInfo } = dailyCalendarFacts(year, month, day);
   const match = evaluatePillarMatch(dayGanZhi, bazi, monthGanZhi);
   const sigmas = [5.8];
   if (bazi) {
@@ -262,7 +281,7 @@ export function scoreSingleCalendarDay(
     day,
     weekday: WEEKDAYS[utcDay]!,
     weekdayIndex: utcDay,
-    lunarDate: lunar.toString(),
+    lunarDate,
     dayGanZhi,
     dayOfficer,
     twelveStar,
@@ -270,7 +289,7 @@ export function scoreSingleCalendarDay(
     score: clamped,
     rating,
     tag,
-    ...(solarTermInfo ? { solarTermInfo } : {}),
+    ...(solarTermInfo ? { solarTermInfo: { ...solarTermInfo } } : {}),
   };
 }
 
@@ -385,23 +404,11 @@ export function buildMonthlyTimeline(
   return { solarTerms, days };
 }
 
-export function buildYearlyMonthsTimeline(
-  year: number,
-  bazi?: PersonalBaziSummary | null,
-  ziweiMonthly?: ReadonlyArray<{
-    lunarMonth: number;
-    heavenlyStem: string;
-    earthlyBranch: string;
-    natalPalaceName: string;
-    mutagen: string[];
-    mutagenPlacements?: ReadonlyArray<{ mutagen: string; star: string; natalPalace?: string; targetPalace?: string; targetName?: string }>;
-  }>,
-  wuyunQiStepKinds?: readonly string[],
-): YearlyMonthSlice[] {
+export function getYearlyMonthWindows(year: number) {
   const first = SolarTerm.fromIndex(year, 3); // 立春
   const terms = Array.from({ length: 13 }, (_, index) => {
     const term = first.next(index * 2);
-    const t = term.getJulianDay().getSolarTime();
+    const t = getSolarTermTime(term);
     const ts = chinaTimestamp({
       year: t.getYear(),
       month: t.getMonth(),
@@ -413,10 +420,21 @@ export function buildYearlyMonthsTimeline(
     return { name: term.getName(), timestamp: ts };
   });
 
-  return Array.from({ length: 12 }, (_, idx) => {
-    const startTs = terms[idx]!.timestamp;
-    const endTs = terms[idx + 1]!.timestamp;
-    const midTs = Math.floor((startTs + endTs) / 2);
+  return terms.slice(0, -1).map(({ name: jieName, timestamp: startTs }, idx) => {
+    const endTs = terms[idx + 1].timestamp;
+    const midTs = Math.floor((startTs + endTs) / 2000) * 1000;
+    return { jieName, startTs, endTs, midTs };
+  });
+}
+
+export function buildYearlyMonthsTimeline(
+  windows: ReturnType<typeof getYearlyMonthWindows>,
+  bazi?: PersonalBaziSummary | null,
+  ziweiMonthly?: readonly ZiweiMonthlySample[],
+  qiSteps?: readonly LiuqiStep[],
+): YearlyMonthSlice[] {
+  const ziweiByTimestamp = new Map(ziweiMonthly?.map((sample) => [sample.sampleTimestamp, sample]));
+  return windows.map(({ jieName, startTs, endTs, midTs }, idx) => {
     const startParts = chinaParts(startTs);
     const endParts = chinaParts(endTs);
     const gz = getDivinationTime(new Date(midTs)).ganzhi;
@@ -426,7 +444,8 @@ export function buildYearlyMonthsTimeline(
     const monthCalendar = scoreMonthVsYearGanZhi(monthGanZhi, yearGanZhi);
     let totalDelta = monthCalendar.delta;
 
-    const wuyunKind = wuyunQiStepKinds?.[Math.floor(idx / 2)];
+    const qiStep = qiSteps && findLiuqiStepAt(qiSteps, midTs);
+    const wuyunKind = qiStep?.hostGuestRelation.kind;
     if (wuyunKind) {
       totalDelta += WUYUN_STEP_ZERO_SCORE[wuyunKind] ?? 0;
     }
@@ -434,15 +453,15 @@ export function buildYearlyMonthsTimeline(
     const match = evaluatePillarMatch(monthGanZhi, bazi);
     totalDelta += match.scoreDelta;
 
-    const zw = ziweiMonthly?.[idx];
+    const zw = ziweiByTimestamp.get(midTs);
     const ziweiMutagens = zw?.mutagenPlacements?.map(
-      (p) => `${p.star}化${p.mutagen}→${p.natalPalace ?? p.targetPalace ?? p.targetName ?? ''}`,
+      (p) => `${p.star}化${p.mutagen}→${p.natalPalace}`,
     );
     if (zw) {
       const mutagens = (zw.mutagenPlacements ?? []).map((p) => ({
         mutagen: p.mutagen,
         star: p.star,
-        targetPalace: p.natalPalace ?? p.targetPalace ?? p.targetName ?? '',
+        targetPalace: p.natalPalace,
       }));
       const zwScore = scoreZiweiLayerZeroMean({
         activePalace: zw.natalPalaceName,
@@ -468,17 +487,21 @@ export function buildYearlyMonthsTimeline(
     if (match.tenGod) noteParts.push(`${match.tenGod}月`);
     if (match.favHit) noteParts.push('喜用临月');
     if (monthCalendar.tags.length) noteParts.push(monthCalendar.tags[0]!);
-    if (wuyunKind && (wuyunKind === '客生主' || wuyunKind === '客克主')) {
-      noteParts.push(`气步${wuyunKind}`);
-    }
+    if (qiStep) noteParts.push(`${qiStep.label}（${wuyunKind}）`);
     if (match.clashNotes.length) noteParts.push(match.clashNotes.join('、'));
     else if (match.harmonyNotes.length) noteParts.push(match.harmonyNotes.join('、'));
-    if (zw?.natalPalaceName) noteParts.push(`流月叠${zw.natalPalaceName}`);
-    if (!noteParts.length) noteParts.push(`${terms[idx]!.name}节令，流月${monthGanZhi}`);
+    if (zw) noteParts.push(`紫微采样日${zw.lunarDate}，流月叠${zw.natalPalaceName}`);
+    if (!noteParts.length) noteParts.push(`${jieName}节令，流月${monthGanZhi}`);
+    const mid = chinaParts(midTs);
+    const sampleTime = `${formatDateYmd(mid.year, mid.month, mid.day)}T${pad2(mid.hour)}:${pad2(mid.minute)}:${pad2(mid.second)}+08:00`;
+    noteParts.push(`节气月中点采样 ${sampleTime}`);
 
     return {
       monthIndex: idx + 1,
-      jieName: terms[idx]!.name,
+      jieName,
+      sampleTime,
+      ...(qiStep ? { wuyunQiStep: qiStep.label, wuyunQiRelation: qiStep.hostGuestRelation.kind } : {}),
+      ...(zw ? { ziweiLunarDate: zw.lunarDate } : {}),
       startDate: formatDateYmd(startParts.year, startParts.month, startParts.day),
       endDate: formatDateYmd(endParts.year, endParts.month, endParts.day),
       monthGanZhi,

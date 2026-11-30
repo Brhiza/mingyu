@@ -4,6 +4,7 @@ import type { z } from 'zod';
 import { sameJsonValue } from '../json-value';
 import { formatSchoolGuidance } from '../prompt-selection';
 import type { humanDesignInput } from '../schema';
+import { createTimezoneOffsetReader } from './huangji/civil-time';
 import { correctBirthClock, resolveBirthClock } from './birth-time';
 import { buildMethodSituationDigest } from './situation-digest';
 import {
@@ -604,12 +605,7 @@ async function computeSingleHumanDesign(birth: Input['birth'], nodeModel: 'true'
   };
   const resolved = resolveBirthClock(clock);
   const corrected = await correctBirthClock(clock, resolved);
-  const effectiveUtcTimestamp =
-    birth.useTrueSolarTime && corrected.correction
-      ? resolved.utcTimestamp + corrected.correction.totalCorrectionMinutes * 60_000
-      : resolved.utcTimestamp;
-
-  const natalJdUt = effectiveUtcTimestamp / MS_PER_DAY + UNIX_EPOCH_JD;
+  const natalJdUt = resolved.utcTimestamp / MS_PER_DAY + UNIX_EPOCH_JD;
   const tzOffsetMinutes = Math.round(resolved.timezone * 60);
   const nodeType = nodeModel === 'mean' ? 'mean_node' : 'true_node';
 
@@ -617,6 +613,10 @@ async function computeSingleHumanDesign(birth: Input['birth'], nodeModel: 'true'
   const natalSunLon = engine.longitude('sun', natalJdUt, { zodiac: 'tropical' });
   const designRoot = solveDesignJulianDay(natalJdUt, natalSunLon, engine);
 
+  const designUtcIso = julianDayToUtcIso(designRoot.designJdUt);
+  const designOffsetMinutes = birth.timeZoneId
+    ? Math.round(createTimezoneOffsetReader(birth.timeZoneId)(Date.parse(designUtcIso)) * 60)
+    : tzOffsetMinutes;
   const personality = computeThirteenActivations(engine, natalJdUt, nodeType);
   const design = computeThirteenActivations(engine, designRoot.designJdUt, nodeType);
 
@@ -628,11 +628,11 @@ async function computeSingleHumanDesign(birth: Input['birth'], nodeModel: 'true'
   return {
     basis: {
       natalJdUt: Number(natalJdUt.toFixed(8)),
-      natalUtcIso: new Date(effectiveUtcTimestamp).toISOString(),
+      natalUtcIso: new Date(resolved.utcTimestamp).toISOString(),
       natalLocalIso: julianDayToLocalIso(natalJdUt, tzOffsetMinutes),
       designJdUt: Number(designRoot.designJdUt.toFixed(8)),
-      designUtcIso: julianDayToUtcIso(designRoot.designJdUt),
-      designLocalIso: julianDayToLocalIso(designRoot.designJdUt, tzOffsetMinutes),
+      designUtcIso,
+      designLocalIso: julianDayToLocalIso(designRoot.designJdUt, designOffsetMinutes),
       rollbackDays: Number((natalJdUt - designRoot.designJdUt).toFixed(4)),
       targetDesignSunLon: Number(designRoot.targetSunLon.toFixed(6)),
       actualDesignSunLon: Number(designRoot.actualSunLon.toFixed(6)),

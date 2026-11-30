@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "mingyu": {
-      "type": "streamableHttp",
+      "type": "http",
       "url": "https://sydf.cc/mcp?mode=router"
     }
   }

@@ -1,3 +1,4 @@
+import type { LiuyaoInHexagramSanheResult } from './sanhe';
 import type { castYarrow } from './cast';
 
 export interface BaseGanZhi {
@@ -205,6 +206,7 @@ export interface LiuyaoData extends BaseHexagramData {
     members: string[];
     description: string;
   } | null;
+  sanheInHexagramAll?: LiuyaoInHexagramSanheResult[];
   /** 爻中的三刑 */
   sanxingInYaos?: Array<{
     branches: string[];

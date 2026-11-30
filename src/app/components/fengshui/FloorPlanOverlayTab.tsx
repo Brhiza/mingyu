@@ -111,6 +111,14 @@ export function FloorPlanOverlayTab({
   const draggingCompassPointerRef = React.useRef<number | null>(null);
   const draggingMarkerRef = React.useRef<{ id: string; pointerId: number } | null>(null);
   const activeUrlRef = React.useRef('');
+  const uploadRef = React.useRef<AbortController | null>(null);
+  const imageGeneration = React.useRef(0);
+  React.useLayoutEffect(() => () => {
+    imageGeneration.current++;
+    uploadRef.current?.abort();
+    if (activeUrlRef.current) URL.revokeObjectURL(activeUrlRef.current);
+    activeUrlRef.current = '';
+  }, [profile.id]);
 
   const hasImage = Boolean(imageUrl && fp.imageWidth > 0 && fp.imageHeight > 0);
   const canGenerate = hasImage && fp.topDirection !== 'unknown';
@@ -148,7 +156,8 @@ export function FloorPlanOverlayTab({
   );
 
   React.useEffect(() => {
-    let alive = true;
+    const generation = imageGeneration.current;
+    const isCurrent = () => generation === imageGeneration.current;
     if (activeUrlRef.current) {
       URL.revokeObjectURL(activeUrlRef.current);
       activeUrlRef.current = '';
@@ -156,11 +165,11 @@ export function FloorPlanOverlayTab({
     setImageUrl('');
     loadFloorPlanImageBlob(profile.id, isDefaultProfile)
       .then(async (blob) => {
-        if (!alive || !blob) return;
+        if (!isCurrent() || !blob) return;
         const url = URL.createObjectURL(blob);
         try {
           const img = await loadHtmlImage(url);
-          if (!alive) {
+          if (!isCurrent()) {
             URL.revokeObjectURL(url);
             return;
           }
@@ -191,13 +200,6 @@ export function FloorPlanOverlayTab({
       })
       .catch(() => undefined);
 
-    return () => {
-      alive = false;
-      if (activeUrlRef.current) {
-        URL.revokeObjectURL(activeUrlRef.current);
-        activeUrlRef.current = '';
-      }
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile.id]);
 
@@ -223,6 +225,9 @@ export function FloorPlanOverlayTab({
   };
 
   const acceptFile = async (file: File) => {
+    const generation = ++imageGeneration.current;
+    uploadRef.current?.abort();
+    const isCurrent = () => generation === imageGeneration.current;
     setMessage('');
     if (
       !/\.(png|jpe?g|webp)$/i.test(file.name) &&
@@ -235,27 +240,38 @@ export function FloorPlanOverlayTab({
       setMessage('图片为空或超过 50MB。');
       return;
     }
+    const controller = new AbortController();
+    uploadRef.current = controller;
+    const profileId = profile.id;
     const url = URL.createObjectURL(file);
     try {
       const img = await loadHtmlImage(url);
+      if (!isCurrent()) return;
       if (!img.naturalWidth || !img.naturalHeight) throw new Error('无效图片');
+      await saveFloorPlanImageBlob(profileId, file, controller.signal);
+      if (!isCurrent()) return;
       if (activeUrlRef.current) URL.revokeObjectURL(activeUrlRef.current);
       activeUrlRef.current = url;
       setImageUrl(url);
-      updateFloorPlan({
-        imageName: file.name.slice(0, 180),
-        imageWidth: img.naturalWidth,
-        imageHeight: img.naturalHeight,
-        compassCenterX: 50,
-        compassCenterY: 50,
-        topDirection: fp.topDirection === 'unknown' ? 'north' : fp.topDirection,
-        fineAngle: 0,
-      });
-      await saveFloorPlanImageBlob(profile.id, file);
-      setMessage('户型图已载入，点下方房间按钮即可在图上标出位置。');
+      onUpdateProfile((prev) => ({
+        ...prev,
+        floorPlan: {
+          ...prev.floorPlan,
+          imageName: file.name.slice(0, 180),
+          imageWidth: img.naturalWidth,
+          imageHeight: img.naturalHeight,
+          compassCenterX: 50,
+          compassCenterY: 50,
+          topDirection: prev.floorPlan.topDirection === 'unknown' ? 'north' : prev.floorPlan.topDirection,
+          fineAngle: 0,
+        },
+      }));
+      setMessage('户型图已载入。');
     } catch {
-      URL.revokeObjectURL(url);
-      setMessage('图片解析失败，请换一张图片。');
+      if (isCurrent()) setMessage('无法载入户型图，请重试。');
+    } finally {
+      if (activeUrlRef.current !== url) URL.revokeObjectURL(url);
+      if (uploadRef.current === controller) uploadRef.current = null;
     }
   };
 
@@ -423,11 +439,19 @@ export function FloorPlanOverlayTab({
   };
 
   const handleRemoveImage = async () => {
+    const generation = ++imageGeneration.current;
+    uploadRef.current?.abort();
+    try {
+      await deleteFloorPlanImageBlob(profile.id, isDefaultProfile);
+    } catch {
+      if (generation === imageGeneration.current) setMessage('户型图移除失败，请重试。');
+      return;
+    }
+    if (generation !== imageGeneration.current) return;
     if (activeUrlRef.current) URL.revokeObjectURL(activeUrlRef.current);
     activeUrlRef.current = '';
     setImageUrl('');
     updateFloorPlan({ imageName: '', imageWidth: 0, imageHeight: 0 });
-    await deleteFloorPlanImageBlob(profile.id, isDefaultProfile);
     setMessage('户型图已移除。');
   };
 

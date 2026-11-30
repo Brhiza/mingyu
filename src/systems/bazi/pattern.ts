@@ -1,14 +1,25 @@
-import { getTenStar } from '../ganzhi-foundation';
+import { getTenStar, TEN_STAR_NAMES, type TenStarName } from '../ganzhi-foundation';
 import type { BaziPillar, PillarName } from './pillars';
 import type { buildTransformation } from './transformation';
 import type { buildQuzhi } from './quzhi';
 import type { buildCongEr } from './conger';
+import type { SpecialPatternMatch } from './special-patterns';
 import type { buildExtremePattern } from './extreme';
 
 type Pillars = Record<PillarName, BaziPillar>;
 const lu: Record<string, string> = { 甲: '寅', 乙: '卯', 丙: '巳', 丁: '午', 戊: '巳', 己: '午', 庚: '申', 辛: '酉', 壬: '亥', 癸: '子' };
 const blade: Record<string, string> = { 甲: '卯', 丙: '午', 戊: '午', 庚: '酉', 壬: '子' };
 const exposedOrder = ['month', 'hour', 'year'] as const;
+
+export type OrdinaryPatternRule = TenStarName | 'jian-lu' | 'month-blade';
+const ordinaryRulesByLabel = new Map<string, OrdinaryPatternRule>([
+  ...TEN_STAR_NAMES.flatMap((god): [string, OrdinaryPatternRule][] => [[`${god}格`, god], [`杂气${god}格`, god]]),
+  ['偏官格', '七杀'], ['杂气偏官格', '七杀'], ['建禄格', 'jian-lu'],
+  ['月刃格', 'month-blade'], ['阳刃格', 'month-blade'], ['羊刃格', 'month-blade'],
+]);
+
+/** 兼容仅保存了完整中文格名的旧盘。 */
+export const ordinaryPatternRuleFromLabel = (label: string) => ordinaryRulesByLabel.get(label);
 
 /** 普通月令取格只生成候选，不抢先排除特殊格、合化或格局成败。 */
 export function buildOrdinaryPattern(pillars: Pillars, commanderStem: string) {
@@ -18,6 +29,8 @@ export function buildOrdinaryPattern(pillars: Pillars, commanderStem: string) {
   const principal = hidden[0];
   if (!principal) throw new Error('月支缺少本气藏干。');
   const commanderGod = tenGod(commanderStem);
+  const principalRule: OrdinaryPatternRule = principal.tenGod === '比肩' && lu[day] === branch ? 'jian-lu'
+    : principal.tenGod === '劫财' && blade[day] === branch ? 'month-blade' : tenGod(principal.stem);
   const patternFor = (god: string) => god === '比肩' && lu[day] === branch ? '建禄格' : god === '劫财' && blade[day] === branch ? '月刃格' : `${god}格`;
   const exposedHidden = hidden.map((item, index) => ({ ...item, hiddenIndex: index, positions: exposures(item.stem) }));
   const prioritized = exposedHidden.find((item) => item.positions.length && item.tenGod !== '比肩' && item.tenGod !== '劫财');
@@ -30,8 +43,9 @@ export function buildOrdinaryPattern(pillars: Pillars, commanderStem: string) {
   else if (prioritized) { pattern = `${isStorage && prioritized.stem !== commanderStem ? '杂气' : ''}${prioritized.tenGod}格`; source = '月支藏干透干'; selectedStem = prioritized.stem; }
   else if (commanderGod !== '比肩' && commanderGod !== '劫财') { pattern = patternFor(commanderGod); source = '司权'; selectedStem = commanderStem; }
   else { pattern = patternFor(principal.tenGod); source = '月支本气'; selectedStem = principal.stem; }
-  return { candidate: pattern, source, selectedStem, dayMaster: day, monthBranch: branch,
-    monthPrincipal: { stem: principal.stem, tenGod: principal.tenGod, pattern: patternFor(principal.tenGod) },
+  const rule: OrdinaryPatternRule = lu[day] === branch ? 'jian-lu' : blade[day] === branch ? 'month-blade' : tenGod(selectedStem);
+  return { candidate: pattern, rule, source, selectedStem, dayMaster: day, monthBranch: branch,
+    monthPrincipal: { stem: principal.stem, tenGod: principal.tenGod, rule: principalRule, pattern: patternFor(principal.tenGod) },
     commander: { stem: commanderStem, tenGod: commanderGod, isMonthHidden: hidden.some((item) => item.stem === commanderStem), positions: exposures(commanderStem), pattern: patternFor(commanderGod) },
     monthHiddenStems: exposedHidden,
     limitation: '仅为普通月令取格候选；特殊格另按所列条件模型核验，也未判断成败、调候或用神。' };
@@ -40,15 +54,19 @@ export function buildOrdinaryPattern(pillars: Pillars, commanderStem: string) {
 export type BaziPatternMode = 'standard' | 'main-qi-first' | 'special-first';
 
 /** 当前已迁移路线按化气、曲直、从财、从儿和普通取格排序；支持按口径切换月令本气优先或外格优先。 */
-export function summarizePattern(ordinary: ReturnType<typeof buildOrdinaryPattern>, transformation: ReturnType<typeof buildTransformation>, quzhi: ReturnType<typeof buildQuzhi>, conger?: ReturnType<typeof buildCongEr>, extreme?: ReturnType<typeof buildExtremePattern>, patternMode: BaziPatternMode = 'standard') {
+export function summarizePattern(ordinary: ReturnType<typeof buildOrdinaryPattern>, transformation: ReturnType<typeof buildTransformation>, quzhi: ReturnType<typeof buildQuzhi>, conger?: ReturnType<typeof buildCongEr>, extreme?: ReturnType<typeof buildExtremePattern>, patternMode: BaziPatternMode = 'standard', specialPatterns: readonly SpecialPatternMatch[] = []) {
   const specialChoice = transformation?.status === '成化' ? { pattern: transformation.pattern, source: '五合化气条件模型' }
     : quzhi?.status === '条件成立' ? { pattern: quzhi.pattern, source: '曲直条件模型' }
       : conger?.competingWealth ? { pattern: '从财格', source: '从财优先条件模型' }
         : conger?.route && conger.status === '条件成立' ? { pattern: '从儿格', source: '从儿条件模型' }
           : extreme?.status === '条件成立' ? { pattern: extreme.candidate, source: '专旺或通用从格条件模型' }
             : null;
+  const external = patternMode === 'special-first' && specialPatterns.find((match) => match.status === '条件成立');
+  const externalChoice = external ? { pattern: external.name, source: '外格优先条件模型' } : null;
   const choice = patternMode === 'main-qi-first'
-    ? { pattern: ordinary.monthPrincipal.pattern, source: '普通月令取格候选' }
-    : (specialChoice ?? { pattern: ordinary.candidate, source: '普通月令取格候选' });
-  return { ...choice, ...(patternMode !== 'standard' ? { mode: patternMode } : {}), limitation: '按化气、曲直、从儿、从财、专旺、通用从格与普通月令路线完成一级排序；格局成败与最终用神见格局裁定与用神层。' };
+    ? { pattern: ordinary.monthPrincipal.pattern, source: '普通月令取格候选', ordinaryRule: ordinary.monthPrincipal.rule }
+    : (specialChoice ?? externalChoice ?? { pattern: ordinary.candidate, source: '普通月令取格候选', ordinaryRule: ordinary.rule });
+  return { ...choice, ...(patternMode !== 'standard' ? { mode: patternMode } : {}), limitation: patternMode === 'special-first'
+      ? '化气、曲直、从财、从儿、专旺及通用从格优先，其次采用条件成立的外格，再取普通月令格；格局成败与最终用神见格局裁定与用神层。'
+      : '按化气、曲直、从儿、从财、专旺、通用从格与普通月令路线完成一级排序；格局成败与最终用神见格局裁定与用神层。' };
 }

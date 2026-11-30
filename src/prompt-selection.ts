@@ -46,7 +46,7 @@ export function formatSchoolGuidance<K extends string>(
 }
 
 /** Resolve only actual choices; labels and task instructions come from one contract. */
-export function resolvePromptSelection(method: Method, options?: Options) {
+export function resolvePromptSelection(method: Method, options?: Options, defaultScope?: string) {
   if (!options || (options.topicId === undefined && options.subtopicId === undefined && options.scope === undefined)) return null;
   const capability = catalog[method];
   const topic = options.topicId ?? 'general';
@@ -54,14 +54,15 @@ export function resolvePromptSelection(method: Method, options?: Options) {
   const subtopics = capability.subtopics as Record<string, { id: string; label: string }[]>;
   const subtopic = options.subtopicId === undefined ? undefined : subtopics[topic]?.find((item) => item.id === options.subtopicId);
   if (options.subtopicId !== undefined && !subtopic) throw new Error('所选子主题不属于当前主题。');
-  const scope = options.scope ?? capability.defaultScope;
+  const scope = options.scope ?? defaultScope ?? capability.defaultScope;
   if (!capability.scopeIds.includes(scope)) throw new Error(`${methods[method].label}不支持范围：${scope}`);
   const topicLabel = topics[topic], scopeLabel = scopes[scope];
   const focus = topic === 'general'
     ? `先组织${methods[method].facts}，说明整体主线与相互制约。`
     : `围绕${topicLabel}${subtopic ? `（${subtopic.label}）` : ''}，结合${methods[method].facts}说明主题主线、成立条件和现实核验点。`;
+  const task = `${focus} 以${scopeLabel}为问题边界，区分盘面事实、传统取义和条件性判断；未提供对应时间资料时明确说明缺口。`;
   return {
     section: [`方法：${methods[method].label}`, `解读主题：${topicLabel}`, subtopic ? `主题细项：${subtopic.label}` : '', `分析范围：${scopeLabel}`].filter(Boolean).join('\n'),
-    task: `${focus} 以${scopeLabel}为问题边界，区分盘面事实、传统取义和条件性判断；未提供对应时间资料时明确说明缺口。`,
+    task,
   };
 }

@@ -518,9 +518,6 @@ function buildTimingClues(
   else if (targetBalance > baseBalance) pace = '先抑后扬 · 过坎即快';
   else if (targetBalance < baseBalance) pace = '初畅后敛 · 须提前收口';
 
-  for (let i = 0; i < 4; i++) {
-    if (recastTraces[i]) continue;
-  }
   const milestones: string[] = [];
   if (recastTraces.length === 0) {
     milestones.push(`下一节气观测窗：「${nextJieName}」（${nextJieDate}）前后。`);

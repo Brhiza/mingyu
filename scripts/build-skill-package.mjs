@@ -1,8 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
+import { bundleLicenseEntries } from './bundle-licenses.mjs';
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -92,22 +94,27 @@ export function createZipBuffer(entries) {
   return Buffer.concat([...localParts, ...centralParts, eocd]);
 }
 
-export function ensureCliBundle(rootDir) {
-  const cliEntry = join(rootDir, 'dist-cli', 'mingyu.mjs');
-  const viteBin = join(rootDir, 'node_modules', 'vite', 'bin', 'vite.js');
-  if (!existsSync(viteBin)) {
-    throw new Error(`未找到 Vite 可执行文件：${viteBin}`);
+/** @param {string} rootDir */
+export function buildStandaloneCli(rootDir) {
+  const outDir = mkdtempSync(join(tmpdir(), 'mingyu-cli-build-'));
+  const viteBin = join(dirname(fileURLToPath(import.meta.resolve('vite/package.json'))), 'bin', 'vite.js');
+  try {
+    execFileSync(process.execPath, [viteBin, 'build', '--config', 'vite.cli.config.ts', '--outDir', outDir, '--emptyOutDir'], {
+      cwd: rootDir,
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    return readFileSync(join(outDir, 'mingyu.mjs'));
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
   }
-  execFileSync(process.execPath, [viteBin, 'build', '--config', 'vite.cli.config.ts'], {
-    cwd: rootDir,
-    stdio: 'pipe',
-  });
-  return readFileSync(cliEntry);
 }
 
-export function buildSkillZipBuffer(rootDir, { rebuildCli = true } = {}) {
-  const cliPath = join(rootDir, 'dist-cli', 'mingyu.mjs');
-  const cliBytes = rebuildCli || !existsSync(cliPath) ? ensureCliBundle(rootDir) : readFileSync(cliPath);
+/**
+ * @param {string} rootDir
+ * @param {Buffer} [cliBytes]
+ * @returns {Buffer}
+ */
+export function buildSkillZipBuffer(rootDir, cliBytes = buildStandaloneCli(rootDir)) {
   const skillDir = join(rootDir, 'skills', 'mingyu');
   const refDir = join(skillDir, 'references');
   const refFiles = readdirSync(refDir)
@@ -117,6 +124,7 @@ export function buildSkillZipBuffer(rootDir, { rebuildCli = true } = {}) {
   const mcpConfigPath = join(skillDir, '.mcp.json');
   const entries = [
     { name: 'mingyu/SKILL.md', data: readFileSync(join(skillDir, 'SKILL.md')) },
+    ...bundleLicenseEntries(rootDir).map(({ name, data }) => ({ name: `mingyu/${name}`, data })),
     ...(existsSync(mcpConfigPath)
       ? [{ name: 'mingyu/.mcp.json', data: readFileSync(mcpConfigPath) }]
       : []),
@@ -130,12 +138,13 @@ export function buildSkillZipBuffer(rootDir, { rebuildCli = true } = {}) {
   return createZipBuffer(entries);
 }
 
-const isDirectRun = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+const isDirectRun = process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1]);
 if (isDirectRun) {
   const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
   const outPath = join(rootDir, 'dist-cli', 'mingyu-skill.zip');
   mkdirSync(dirname(outPath), { recursive: true });
-  const zipBuffer = buildSkillZipBuffer(rootDir, { rebuildCli: true });
+  const cliPath = process.env.MINGYU_SKILL_CLI_PATH;
+  const zipBuffer = buildSkillZipBuffer(rootDir, cliPath ? readFileSync(resolve(cliPath)) : undefined);
   writeFileSync(outPath, zipBuffer);
   console.log(`已生成 Skill 压缩包：${outPath} (${(zipBuffer.length / (1024 * 1024)).toFixed(2)} MiB)`);
 }

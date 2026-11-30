@@ -12,13 +12,13 @@ import { dayFlyingStar, hourFlyingStar, monthFlyingStar, yearFlyingStar } from '
 import { castleGate } from './xuankong/castle-gate';
 
 type Input = z.infer<typeof xuankongInput>;
-type Source = Pick<Input, 'construction' | 'orientation' | 'mode' | 'confirmJianXiang' | 'flow'>;
+type Source = Pick<Input, 'construction' | 'orientation' | 'mode' | 'hourDunMode' | 'confirmJianXiang' | 'flow'>;
 const schoolGuidance: Record<'shenshi' | 'wuchang', SchoolGuidanceEntry> = {
   shenshi: { label: '沈氏玄空', task: '重挨星排盘、令星入囚、三般卦与合十等星盘格局，结合实地门路纳气核验。', basis: '《沈氏玄空学》九星生克与格局' },
   wuchang: { label: '无常派玄空', task: '重向首、城门一诀与流年太岁飞星引动，辨别当令旺星与衰死之气的实地受气。', basis: '《玄空秘旨》《紫白诀》城门与引动' },
 };
 function calculateData(source: Source) {
-  const input = { construction: source.construction, orientation: source.orientation, ...(source.mode ? { mode: source.mode } : {}), ...(source.confirmJianXiang !== undefined ? { confirmJianXiang: source.confirmJianXiang } : {}), ...(source.flow ? { flow: source.flow } : {}) };
+  const input = { construction: source.construction, orientation: source.orientation, ...(source.mode ? { mode: source.mode } : {}), ...(source.confirmJianXiang !== undefined ? { confirmJianXiang: source.confirmJianXiang } : {}), ...(source.flow ? { flow: source.flow } : {}), ...(source.hourDunMode ? { hourDunMode: source.hourDunMode } : {}) };
   const mode = resolveXuankongMode(input.mode);
   if (mode === '替卦' ? input.confirmJianXiang !== true : input.confirmJianXiang === true) throw new Error('替卦须显式确认已核定兼向；下卦不接受兼向确认。');
   const { year, month, day } = input.construction;
@@ -49,7 +49,7 @@ function calculateData(source: Source) {
           const monthPlate = monthFlyingStar(input.flow.year, input.flow.month, input.flow.day);
           const dayPlate = dayFlyingStar(input.flow.year, input.flow.month, input.flow.day);
           const hourPlate = input.flow.hour !== undefined
-            ? hourFlyingStar(input.flow.year, input.flow.month, input.flow.day, input.flow.hour)
+            ? hourFlyingStar(input.flow.year, input.flow.month, input.flow.day, input.flow.hour, input.hourDunMode)
             : null;
           return { year: monthPlate.yearPlate, month: monthPlate, day: dayPlate, hour: hourPlate };
         })()
@@ -270,7 +270,7 @@ function render(data: Data, question: string, options?: Input['prompt']) {
   const text = [`【玄空飞星】\n${measurement}\n运期${data.periodBoundary === '交界双候选' ? '跨立春交运边界，保留多个候选' : '按所给精度确定'}；共${data.charts.length}盘。`,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     data.flow
-      ? `【流年流月${data.flow.day ? '流日' : ''}${data.flow.hour ? '流时' : ''}】\n年${data.flow.year.year}，中宫${data.flow.year.centerStar}${data.flow.month ? `；${data.flow.month.rule} 月支${data.flow.month.monthBranch}，中宫${data.flow.month.centerStar}` : '；年星以所指定立春节气年计算。'}${data.flow.day ? `；流日${data.flow.day.direction}，中宫${data.flow.day.centerStar}` : ''}${data.flow.hour ? `；流时（${data.flow.hour.date.hour}时）${data.flow.hour.direction}，中宫${data.flow.hour.centerStar}` : ''}`
+      ? `【流年流月${data.flow.day ? '流日' : ''}${data.flow.hour ? '流时' : ''}】\n年${data.flow.year.year}，中宫${data.flow.year.centerStar}${data.flow.month ? `；${data.flow.month.rule} 月支${data.flow.month.monthBranch}，中宫${data.flow.month.centerStar}` : '；年星以所指定立春节气年计算。'}${data.flow.day ? `；流日${data.flow.day.direction}，中宫${data.flow.day.centerStar}` : ''}${data.flow.hour ? `；流时（${data.flow.hour.date.hour}时）${data.flow.hour.direction}，中宫${data.flow.hour.centerStar}${data.input.hourDunMode === 'nearest-jiazi' ? `；${data.flow.hour.rule}` : ''}` : ''}`
       : '【流年流月】\n未指定流年或日期，不附加流年飞星。',
     `【候选盘】\n${charts.join('\n\n')}`,
     `【方位格局与理气制衡关系】\n${buildXuankongPatternRelations(data)}`,

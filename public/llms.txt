@@ -1,10 +1,10 @@
 # 命语 V2（Mingyu V2）
 
-Deterministic calculation & AI-prompt engine for **39 Eastern and Western metaphysics & calendar methods** (BaZi / Four Pillars, Zi Wei Dou Shu, Western Astrology, Qi Zheng Si Yu, Qi Men Dun Jia, Da Liu Ren, I Ching / Liu Yao, Tarot, Lenormand, Feng Shui, Chinese Almanac, Naming & Classical Texts). Code handles all astronomical, calendar, and classical rule calculations deterministically; AI only interprets the verified chart and evidence.
+Deterministic calculation & AI-prompt engine for **46 Eastern and Western metaphysics & calendar methods** (BaZi / Four Pillars, Zi Wei Dou Shu, Western Astrology, Qi Zheng Si Yu, Qi Men Dun Jia, Da Liu Ren, I Ching / Liu Yao, Tarot, Lenormand, Feng Shui, Chinese Almanac, Naming & Classical Texts). Code handles all astronomical, calendar, and classical rule calculations deterministically; AI only interprets the verified chart and evidence.
 
 Supports **any AI output language** via optional `outputLanguage` (`en`, `zh-TW`, `ja`, `ko`, `vi`, or any language tag/name; defaults to Simplified Chinese `zh-CN`).
 
-命语提供 39 项东方与西洋术数排盘、天文历法推算、典籍检索、考时分支展开及可直接交给任意大模型解读的自包含提示词工作台。排盘与规则证据均由确定性代码计算；AI 只负责解读，不参与或改写排盘。
+命语提供 46 项东方与西洋术数排盘、天文历法推算、典籍检索、考时分支展开及可直接交给任意大模型解读的自包含提示词工作台。排盘与规则证据均由确定性代码计算；AI 只负责解读，不参与或改写排盘。
 
 ## Quick Method Routing / 日常请求识别
 

@@ -1,4 +1,6 @@
-function readBuildEnv(key: string): string {
+declare const __MINGYU_BRAND_CONFIG__: BrandConfig | undefined;
+
+function readBuildEnv(key: string): string | undefined {
   try {
     const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> }).env;
     if (metaEnv && typeof metaEnv[key] === 'string') {
@@ -10,15 +12,17 @@ function readBuildEnv(key: string): string {
       return process.env[key]!.trim();
     }
   } catch {}
-  return '';
+  return undefined;
 }
 
 export interface BrandConfig {
   appName: string;
   appFullName: string;
   appSlogan: string;
+  description: string;
   sealChar: string;
   appOrigin: string;
+  explicitAppOrigin: string;
   assetOrigin: string;
   defaultTheme: string;
   meritBoxUrl: string;
@@ -26,20 +30,34 @@ export interface BrandConfig {
   enableCustomEdition: boolean;
 }
 
+function parseOrigin(value: string | undefined, httpsOnly = false): string {
+  if (!value) return '';
+  try {
+    const url = new URL(value);
+    if ((url.protocol === 'https:' || (!httpsOnly && url.protocol === 'http:')) &&
+        !url.username && !url.password && !url.search && !url.hash && /^\/+$/.test(url.pathname)) {
+      return url.origin;
+    }
+  } catch {}
+  return '';
+}
+
 export function resolveBrandConfig(overrides?: Partial<Record<string, string>>): BrandConfig {
-  const get = (key: string) => (overrides && key in overrides ? String(overrides[key] ?? '').trim() : readBuildEnv(key));
+  const get = (key: string) => (overrides && key in overrides ? overrides[key]?.trim() : readBuildEnv(key));
 
   const appName = get('VITE_APP_NAME') || '命语';
   const appFullName = get('VITE_APP_FULL_NAME') || appName;
-  const defaultSlogan = appName === '命语' ? '观四时之命，译数术之语' : '';
-  const appSlogan = get('VITE_APP_SLOGAN') || defaultSlogan;
+  const defaultSlogan = appName === '命语' && appFullName === '命语' ? '观四时之命，译数术之语' : '';
+  const appSlogan = get('VITE_APP_SLOGAN') ?? defaultSlogan;
+  const description = appSlogan
+    ? `${appSlogan.replace(/[。！？]$/, '')}。在线术数排盘与 AI 解读工具。`
+    : `${appFullName}提供在线术数排盘与 AI 解读。`;
   const sealChar = get('VITE_APP_SEAL_CHAR') || appName.slice(0, 1) || '命';
-  const rawOrigin = get('VITE_APP_ORIGIN') || 'https://sydf.cc';
-  const appOrigin = rawOrigin.replace(/\/+$/, '');
-  const rawAssetOrigin = get('VITE_ASSET_ORIGIN');
-  const assetOrigin = rawAssetOrigin ? rawAssetOrigin.replace(/\/+$/, '') : '';
+  const explicitAppOrigin = parseOrigin(get('VITE_APP_ORIGIN'));
+  const appOrigin = explicitAppOrigin || 'https://sydf.cc';
+  const assetOrigin = parseOrigin(get('VITE_ASSET_ORIGIN'), true);
   const defaultTheme = get('VITE_DEFAULT_THEME') || 'blossom';
-  const meritBoxUrl = get('VITE_MERIT_BOX_URL');
+  const meritBoxUrl = get('VITE_MERIT_BOX_URL') ?? '';
   const builtinAiHint = get('VITE_BUILTIN_AI_ENABLED') === 'true';
   const enableCustomEdition =
     Boolean(assetOrigin) ||
@@ -50,8 +68,10 @@ export function resolveBrandConfig(overrides?: Partial<Record<string, string>>):
     appName,
     appFullName,
     appSlogan,
+    description,
     sealChar,
     appOrigin,
+    explicitAppOrigin,
     assetOrigin,
     defaultTheme,
     meritBoxUrl,
@@ -60,7 +80,15 @@ export function resolveBrandConfig(overrides?: Partial<Record<string, string>>):
   };
 }
 
-export const BRAND_CONFIG = resolveBrandConfig();
+export const BRAND_CONFIG = typeof __MINGYU_BRAND_CONFIG__ !== 'undefined'
+  ? __MINGYU_BRAND_CONFIG__ : resolveBrandConfig();
+
+export function resolveApiOrigin(
+  locationOrigin?: string,
+  brand: Pick<BrandConfig, 'explicitAppOrigin'> = BRAND_CONFIG,
+): string {
+  return brand.explicitAppOrigin || parseOrigin(locationOrigin) || '/';
+}
 export const APP_NAME = BRAND_CONFIG.appName;
 export const APP_FULL_NAME = BRAND_CONFIG.appFullName;
 export const APP_SLOGAN = BRAND_CONFIG.appSlogan;

@@ -3486,6 +3486,10 @@
   box-shadow: var(--shadow-sm);
 }
 
+.live-divination-mobile-dock {
+  display: none;
+}
+
 @media (min-width: 1024px) {
   .live-chart-split {
     grid-template-columns: minmax(0, 1.38fr) minmax(380px, 0.96fr);
@@ -3658,73 +3662,89 @@
   min-width: 0;
 }
 
-.live-dock-guide-strip {
+.live-dock-guide-row {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  align-items: stretch;
   gap: 6px;
-}
-
-.live-dock-guide-chips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-  flex: 1 1 auto;
+  width: 100%;
   min-width: 0;
 }
 
-.live-dock-guide-prefix {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-muted);
-  white-space: nowrap;
-  margin-right: 1px;
-}
-
-@media (max-width: 960px) {
-  .live-dock-guide-prefix {
-    display: none;
-  }
-}
-
-@media (max-width: 520px) {
-  .live-dock-guide-chips {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 5px;
-  }
-
-  .live-dock-guide-chip {
-    justify-content: center;
-  }
-}
-
-.live-dock-guide-chip {
-  display: inline-flex;
+.live-dock-guide-trigger {
+  display: flex;
   align-items: center;
-  padding: 2px 7px;
-  border-radius: 999px;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 10px;
   border: 1px solid var(--border-soft);
   background: var(--surface-soft);
   color: var(--text-secondary);
   font: inherit;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
   transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
 }
 
-.live-dock-guide-chip:hover {
+.live-dock-inspiration-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border-contrast);
+  background: var(--accent-surface);
+  color: var(--accent-deep);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.live-dock-inspiration-btn:hover {
+  border-color: var(--accent-strong);
+}
+
+.live-dock-guide-trigger:hover {
   border-color: var(--border-contrast);
   color: var(--text-strong);
 }
 
-.live-dock-guide-chip.is-filled {
-  border-color: color-mix(in srgb, var(--accent) 42%, var(--border-soft));
-  background: var(--accent-soft);
-  color: var(--accent-deep);
+.live-dock-guide-trigger.is-open,
+.live-dock-guide-trigger.has-filled {
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--border-soft));
+}
+
+.live-dock-guide-trigger-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.live-dock-guide-trigger-label {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.live-dock-guide-trigger-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent-strong);
+  flex-shrink: 0;
 }
 
 .live-dock-guide-count {
@@ -3735,22 +3755,6 @@
   font-size: 10.5px;
   font-weight: 700;
   white-space: nowrap;
-}
-
-.live-dock-guide-toggle {
-  border: 0;
-  background: transparent;
-  padding: 2px 4px;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--accent-strong);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.live-dock-guide-toggle:hover {
-  text-decoration: underline;
 }
 
 .live-dock-guide-drawer {

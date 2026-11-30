@@ -48,6 +48,15 @@ export interface AgentActionDeps {
   openResult: (ctx: Parameters<ResultPageController['openWithContext']>[0]) => Promise<void>;
 }
 
+function canUsePointTime(person: PersonalCase): boolean {
+  if (person.birthTimeKind && person.birthTimeKind !== 'exact') return Boolean(person.birthHour && person.birthMinute);
+  return person.timeIndex !== 'unknown';
+}
+
+const personalMethodsRequiringPointTime = new Set<Method>([
+  'astrolabe', 'qizheng', 'vedic', 'human-design', 'qimen-lifetime', 'minglu',
+]);
+
 export async function applyLocalAgentRecommendationAction(
   deps: AgentActionDeps,
   payload: LocalAgentApplyPayload,
@@ -60,6 +69,7 @@ export async function applyLocalAgentRecommendationAction(
     defaultName: string,
   ): PersonalCase => {
     const nowIso = new Date().toISOString();
+    const exact = profile.timeKind === 'exact' && profile.hour !== undefined;
     return {
       ...deps.seededPerson,
       ...base,
@@ -74,9 +84,10 @@ export async function applyLocalAgentRecommendationAction(
       month: String(profile.month),
       day: String(profile.day),
       timeIndex: profile.timeIndex,
-      birthHour: profile.hour !== undefined ? String(profile.hour) : '',
-      birthMinute: profile.hour !== undefined ? String(profile.minute ?? 0) : '',
-      birthSecond: profile.hour !== undefined ? String(profile.second ?? 0) : '',
+      birthTimeKind: profile.timeKind,
+      birthHour: exact ? String(profile.hour) : '',
+      birthMinute: exact ? String(profile.minute ?? 0) : '',
+      birthSecond: exact ? String(profile.second ?? 0) : '',
       ...(profile.birthPlace
         ? {
             birthPlace: profile.birthPlace,
@@ -84,7 +95,7 @@ export async function applyLocalAgentRecommendationAction(
             longitude: profile.longitude ?? base.longitude,
             ...(profile.timezone !== undefined ? { timezone: profile.timezone } : {}),
             ...(profile.timeZoneId ? { timeZoneId: profile.timeZoneId } : {}),
-            useTrueSolarTime: true,
+            useTrueSolarTime: exact,
           }
         : {}),
       updatedAt: nowIso,
@@ -128,16 +139,14 @@ export async function applyLocalAgentRecommendationAction(
 
   const method = payload.method;
 
-  if (isCompatibilityChartMethod(method) || payload.profiles.length >= 2) {
-    const targetCompatMethod: CompatibilityChartTabId = isCompatibilityChartMethod(method)
-      ? method
-      : 'bazi-synastry';
+  if (isCompatibilityChartMethod(method) && (!isPersonalChartMethod(method) || payload.isTwoPerson || (firstCase && secondCase))) {
+    const targetCompatMethod = method;
     deps.setCompatibilityMethod(targetCompatMethod);
-    const needsExactTime = targetCompatMethod === 'astrolabe-synastry';
+    const needsExactTime = targetCompatMethod === 'astrolabe-synastry' || targetCompatMethod === 'human-design';
     const canDirectRun =
       Boolean(firstCase && secondCase) &&
       (!needsExactTime ||
-        (firstCase!.timeIndex !== 'unknown' && secondCase!.timeIndex !== 'unknown'));
+        (canUsePointTime(firstCase!) && canUsePointTime(secondCase!)));
 
     if (canDirectRun && firstCase && secondCase) {
       deps.pendingChartQuestionRef.current = '';
@@ -153,6 +162,7 @@ export async function applyLocalAgentRecommendationAction(
         method: targetCompatMethod,
         question: qText,
         inputJson: JSON.stringify(compatPayload),
+        relationship: rel,
       });
       deps.navigateToRoute('result', {
         featureId: 'compatibility',
@@ -184,9 +194,9 @@ export async function applyLocalAgentRecommendationAction(
 
   if (isPersonalChartMethod(method)) {
     deps.setPreferredPersonalChartTab(method);
-    const needsExactTime = method === 'astrolabe' || method === 'qizheng' || method === 'minglu';
+    const needsExactTime = personalMethodsRequiringPointTime.has(method);
     const canDirectRun =
-      Boolean(firstCase) && (!needsExactTime || firstCase!.timeIndex !== 'unknown');
+      Boolean(firstCase) && (!needsExactTime || canUsePointTime(firstCase!));
 
     if (canDirectRun && firstCase) {
       deps.pendingChartQuestionRef.current = '';
@@ -210,6 +220,11 @@ export async function applyLocalAgentRecommendationAction(
       method,
       domain: 'personal-chart',
     });
+    return;
+  }
+
+  if (method === 'astrolabe-range' || method === 'qizheng-range') {
+    deps.navigateToRoute('chart-input', { featureId: 'range', method, domain: 'personal-chart' });
     return;
   }
 

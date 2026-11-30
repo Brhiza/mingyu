@@ -143,7 +143,7 @@ export function DailyHexagramCard({ todayStr, todayLabel, onHexagramChange }: Da
         nextRecord.changedName && nextRecord.changedName !== nextRecord.name
           ? `${nextRecord.name} → ${nextRecord.changedName}`
           : nextRecord.name;
-      saveDivinationRecord({
+      await saveDivinationRecord({
         type: 'divination',
         method: 'liuyao',
         methodLabel: '每日一卦',

@@ -4,8 +4,11 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const asteroidNames = ['ceres', 'pallas', 'juno', 'vesta'];
+/** @param {string} directory */
 export function asteroidAssets(directory) {
-  const hash = createHash('sha256'), assets = {};
+  const hash = createHash('sha256');
+  /** @type {Record<string, string>} */
+  const assets = {};
   for (const name of asteroidNames) {
     const file = `${name}_cheb.js`, source = readFileSync(join(directory, file), 'utf8');
     const match = /^\/\/[^\n]*\nexport default ([\s\S]*);\s*$/.exec(source);

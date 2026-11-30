@@ -13,14 +13,14 @@ function makeCase(overrides: Partial<PersonalCase> = {}): PersonalCase {
     id: 'case-1',
     name: '测试命主',
     gender: 'male',
-    calendarType: 'solar',
-    year: 1990,
-    month: 5,
-    day: 15,
+    calendar: 'solar',
+    year: '1990',
+    month: '5',
+    day: '15',
     timeIndex: 7,
-    exactHour: 14,
-    exactMinute: 30,
-    exactSecond: 0,
+    birthHour: '14',
+    birthMinute: '30',
+    birthSecond: '0',
     useTrueSolarTime: false,
     birthPlace: '北京市',
     latitude: 39.9042,
@@ -45,7 +45,7 @@ test('resolveSyncYearsRange 正确计算各预设的起止年份并限制在合�
 
 test('buildCompatibilityChartPayload 在三种合盘中正确携带流年与多年同步参数', () => {
   const p1 = makeCase({ id: 'p1', name: '甲', gender: 'male' });
-  const p2 = makeCase({ id: 'p2', name: '乙', gender: 'female', year: 1992, month: 8, day: 12 });
+  const p2 = makeCase({ id: 'p2', name: '乙', gender: 'female', year: '1992', month: '8', day: '12' });
   const syncYears = { startYear: 2026, endYear: 2030 };
 
   const baziPayload = buildCompatibilityChartPayload(p1, p2, 'bazi-synastry', '合盘看流年', {

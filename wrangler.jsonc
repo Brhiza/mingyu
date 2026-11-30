@@ -4,11 +4,12 @@
   "compatibility_date": "2026-06-01",
   "compatibility_flags": ["nodejs_compat"],
   "minify": true,
+  "vars": { "MINGYU_ASSET_CACHE_SCOPE": "v2-prod" },
   "define": { "__MINGYU_WORKER_ASSETS__": "true", "__MINGYU_BROWSER_ASSETS__": "false" },
   "assets": {
     "directory": "./dist-independent",
     "binding": "ASSETS",
-    "run_worker_first": ["/api", "/api/*", "/mcp", "/mcp/*", "/sse"],
+    "run_worker_first": ["/api", "/api/*", "/mcp", "/mcp/*", "/sse", "/sse/"],
     "not_found_handling": "single-page-application"
   }
 }

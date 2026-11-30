@@ -31,14 +31,29 @@ export const liuyaoInput = z.object({
   }).strict().optional(),
 }).strict().refine((value) => !value.range || !value.divinationTime, '范围起卦不能同时提供单一起卦时间').describe('六爻单事占问：支持手工爻值、三钱、蓍草和起卦时间范围；默认时间起卦是时间戳确定性模拟，不代表实摇或传统年月日时取数。');
 
+const noblemanDayNight = {
+  dayNightMode: z.enum(['mao-you', 'sunrise-sunset']).optional().describe('默认卯至申为昼、酉至寅为夜；也可按实际占时与当地日出日落。'),
+  latitude: z.number().min(-90).max(90).optional().describe('仅日出日落分界可用，省略时使用北京参考纬度。'),
+  longitude: z.number().min(-180).max(180).optional().describe('真太阳时必填；日出日落分界可选，省略时使用北京参考经度。'),
+};
+
+function validNoblemanLongitude(value: { timeStandard?: string; dayNightMode?: string; longitude?: number }) {
+  if (value.timeStandard === 'true-solar') return value.longitude !== undefined;
+  return value.dayNightMode === 'sunrise-sunset' || value.longitude === undefined;
+}
+
+const noblemanLongitudeMessage = '真太阳时必须提供经度；仅真太阳时或日出日落分界接受经度。';
+
 export const liurenInput = z.object({
   ...base, question: requiredQuestion, divinationTime: isoTime.optional().describe('实际起课时刻；省略时使用本次 currentTime。'),
   range: divinationRange.optional(),
   liuren: z.object({
     timeStandard: z.enum(['beijing', 'true-solar']).optional().describe('默认北京时间；true-solar 以经度校正日时，节气和月将依据实际时刻。'),
-    longitude: z.number().min(-180).max(180).optional().describe('真太阳时必填，经度东正西负。'),
+    ...noblemanDayNight,
+    shehaiMode: z.enum(['depth', 'meng-zhong-ji']).optional().describe('涉害默认深度优先；亦可先比所临地盘孟仲季。'),
     guiRenTable: z.enum(['jia-wu-geng-chou-wei', 'jia-yang-wu-geng-niu']).optional().describe('贵人起例口诀：默认 jia-wu-geng-chou-wei（甲戊庚牛羊）；jia-yang-wu-geng-niu 为古本甲羊戊庚牛。'),
-  }).strict().refine((value) => value.timeStandard === 'true-solar' ? value.longitude !== undefined : value.longitude === undefined, '真太阳时必须提供经度；北京时间不接受经度').optional(),
+  }).strict().refine(validNoblemanLongitude, noblemanLongitudeMessage)
+    .refine((value) => value.dayNightMode === 'sunrise-sunset' || value.latitude === undefined, '仅日出日落分界接受纬度。').optional(),
   prompt: z.object({
     ...divinationPrompt,
     liurenTemplate: z.enum(['general', 'ganqing', 'shiye', 'caifu']).optional(),
@@ -54,7 +69,7 @@ export const jinkoujueInput = z.object({
     branch: z.enum(['子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥']).optional(),
     number: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
     timeStandard: z.enum(['beijing', 'true-solar']).optional().describe('默认北京时间；true-solar 以经度校正日时，节气和月将依据实际时刻。'),
-    longitude: z.number().min(-180).max(180).optional().describe('真太阳时必填，经度东正西负。'),
+    ...noblemanDayNight,
     guiRenTable: z.enum(['jia-wu-geng-chou-wei', 'jia-yang-wu-geng-niu']).optional().describe('贵人起例口诀：默认 jia-wu-geng-chou-wei（甲戊庚牛羊）；jia-yang-wu-geng-niu 为古本甲羊戊庚牛。'),
   }).strict().refine((value) => {
     const method = value.method ?? 'time';
@@ -62,7 +77,8 @@ export const jinkoujueInput = z.object({
       : method === 'number' ? value.number !== undefined && value.branch === undefined
       : value.branch === undefined && value.number === undefined;
   }, '指定地分或数字起课时须提供对应参数，其他起课方式不接受地分或数字')
-    .refine((value) => value.timeStandard === 'true-solar' ? value.longitude !== undefined : value.longitude === undefined, '真太阳时必须提供经度；北京时间不接受经度').optional(),
+    .refine(validNoblemanLongitude, noblemanLongitudeMessage)
+    .refine((value) => value.dayNightMode === 'sunrise-sunset' || value.latitude === undefined, '仅日出日落分界接受纬度。').optional(),
   prompt: z.object({ ...divinationPrompt, schools: z.array(z.enum(['siwei', 'fayong', 'wudong'])).max(3).optional() }).strict().optional(),
 }).strict().refine((value) => !value.range || !value.divinationTime, '范围起课不能同时提供单一占时').describe('金口诀单事占问：按时间、指定地分、数字或随机方式起课，支持真太阳时与起课时间范围。');
 

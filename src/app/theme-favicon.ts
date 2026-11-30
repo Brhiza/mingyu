@@ -85,7 +85,7 @@ export function inferFaviconMimeType(href: string): string {
   const clean = href.trim().toLowerCase();
   if (clean.startsWith('data:image/svg+xml')) return 'image/svg+xml';
   const pathOnly = clean.split(/[?#]/, 1)[0] ?? clean;
-  if (pathOnly.endsWith('.webp')) return 'image/webp';
+  if (pathOnly.endsWith('.webp') || pathOnly === '/_mingyu/remote-image') return 'image/webp';
   if (pathOnly.endsWith('.svg')) return 'image/svg+xml';
   if (pathOnly.endsWith('.ico')) return 'image/x-icon';
   return 'image/png';

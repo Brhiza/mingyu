@@ -1,3 +1,4 @@
+import { freezeJsonValue } from '../../json-value';
 import type { StaticDatasetLoader } from '../../static-data';
 import { loadStaticDataset } from '../static-data-loader';
 import { assessClimateRule, type ClimateContext, type ClimateRule } from './climate-match';
@@ -19,9 +20,9 @@ function validateClimateRules(rules: readonly ClimateRule[]) {
 
 /** 按需加载并校验《穷通宝鉴》调候规则集，避免将该 JSON 直接打入 Worker/主包。 */
 export async function ensureClimateRulesLoaded(load?: StaticDatasetLoader): Promise<readonly ClimateRule[]> {
-  const rules = await loadStaticDataset<ClimateRule[]>('bazi-climate-rules', load);
+  const rules = freezeJsonValue(await loadStaticDataset<ClimateRule[]>('bazi-climate-rules', load));
   validateClimateRules(rules);
-  if (!load || (typeof __MINGYU_WORKER_ASSETS__ !== 'undefined' && __MINGYU_WORKER_ASSETS__)) {
+  if (!load) {
     loadedClimateRules = rules;
   }
   return rules;
@@ -32,7 +33,7 @@ function matchesKnown(values: string[] | undefined, value: string | undefined) {
 }
 /** 条件候选与参考用途分开记录，协调结果另见调候条件层。 */
 export function buildClimateCandidates(pillars: Pillars, strength: ReturnType<typeof buildDayMasterStrength>, pattern: ReturnType<typeof summarizePattern>, currentJieqi?: string, rulesOverride?: readonly ClimateRule[]) {
-  if (pattern.source !== '普通月令取格候选') return { applicability: '特殊格暂不套用普通调候' as const, currentJieqi: currentJieqi ?? null, candidates: [], limitation: '特殊格以顺从旺势为先，不直接套用普通扶抑调候；寒暖需求在不逆破格势前提下配合，见用神权衡层。' };
+  if (pattern.source !== '普通月令取格候选' && pattern.source !== '外格优先条件模型') return { applicability: '特殊格暂不套用普通调候' as const, currentJieqi: currentJieqi ?? null, candidates: [], limitation: '特殊格以顺从旺势为先，不直接套用普通扶抑调候；寒暖需求在不逆破格势前提下配合，见用神权衡层。' };
   const climateRules = rulesOverride ?? loadedClimateRules;
   if (!climateRules) throw new Error('八字调候规则尚未加载。');
   validateClimateRules(climateRules);
@@ -50,8 +51,8 @@ export function buildClimateCandidates(pillars: Pillars, strength: ReturnType<ty
     .filter(({ assessment }) => assessment.status !== '不满足')
     .sort((a, b) => (b.rule.priority || 0) - (a.rule.priority || 0))
     .map(({ rule, assessment }) => ({ id: rule.id, label: rule.label as string, priority: (rule.priority ?? 0) as number, status: assessment.status, missingInputs: assessment.missingInputs,
-      mode: (rule.policy?.mode ?? 'reference') as string, usefulElement: rule.usefulWuxing as string, favorableOrder: (rule.favorableOrder ?? []) as string[],
-      recommendationStems: (rule.recommendationStems ?? []) as string[], hint: rule.hint as string,
+      mode: (rule.policy?.mode ?? 'reference') as string, usefulElement: rule.usefulWuxing as string, favorableOrder: [...(rule.favorableOrder ?? [])],
+      recommendationStems: [...(rule.recommendationStems ?? [])], hint: rule.hint as string,
       ...(rule.policy ? { source: structuredClone(rule.policy.source), effects: structuredClone(rule.policy.effects) } : {}) }));
   return { applicability: '普通格调候候选' as const, currentJieqi: currentJieqi ?? null, candidates,
     limitation: '候选仅记录规则条件与资料缺口；优先级与冲突另见调候条件层，格局作用、病药及岁运尚未综合，不可直接作为最终用神。' };

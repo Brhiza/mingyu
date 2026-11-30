@@ -1,4 +1,5 @@
-import { enrichPlaceCoordinates, normalizeTimeIndex, type PersonalCase } from './cases-store';
+import { resolveCaseBirthClock } from './case-birth';
+import { enrichPlaceCoordinates, type PersonalCase } from './cases-store';
 import type { CompatibilityChartTabId, PersonalChartTabId } from './chart-tabs';
 
 export interface PersonBirthCompleteness {
@@ -37,12 +38,10 @@ export function inspectPersonBirthCompleteness(
     Boolean(String(person.year ?? '').trim()) &&
     Boolean(String(person.month ?? '').trim()) &&
     Boolean(String(person.day ?? '').trim());
-  const hasExactTime =
-    String(person.birthHour ?? '').trim() !== '' &&
-    String(person.birthMinute ?? '').trim() !== '';
-  const idx = normalizeTimeIndex(person.timeIndex);
-  const hasShichen = typeof idx === 'number';
-  const hasAnyTime = hasExactTime || hasShichen;
+  const clock = resolveCaseBirthClock(person);
+  const hasExactTime = clock.kind === 'exact';
+  const hasShichen = clock.kind === 'shichen';
+  const hasAnyTime = clock.kind !== 'unknown';
   const enriched = enrichPlaceCoordinates(person);
   const hasBirthPlace = Boolean(
     person.birthPlace?.trim() &&

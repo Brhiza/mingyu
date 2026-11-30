@@ -804,7 +804,7 @@ function buildUsefulGodTradeoffAnalysis(
     }),
   );
 
-  if (isSpecial && patternOverview.source !== '五合化气条件模型') {
+  if (isSpecial && patternOverview.source !== '五合化气条件模型' && patternOverview.source !== '外格优先条件模型') {
     if (opposingVisibleOrMain.length === 0 && opposingResidual.length === 0) {
       followEdgeAssessment = {
         kind: '真从纯格',
@@ -1042,7 +1042,7 @@ export function determineUsefulGod(input: UsefulGodInput): UsefulGodResult {
   const { pillars, strength, patternOverview, patternEvidence, transformation, climate, climateDecision, monthCommander } = input;
   const dmWuxing = pillars.day.stemElement;
   const monthBranch = pillars.month.zhi;
-  const isSpecial = patternOverview.source !== '普通月令取格候选';
+  const isSpecial = patternOverview.source !== '普通月令取格候选' && patternOverview.source !== '外格优先条件模型';
 
   if (patternOverview.source === '五合化气条件模型' && transformation?.status === '成化') {
     const element = transformation.element;

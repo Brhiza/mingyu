@@ -411,6 +411,7 @@ export function evaluateHecanCorroborations(params: {
         )
       : undefined;
 
+  let baziZiweiError: string | undefined;
   let baziZiwei: BaziZiweiCorroborationResult | undefined;
   if (alignment?.kind === 'exact' && baziChart && baziChart.isThreePillars !== true && ziweiExact) {
     try {
@@ -418,8 +419,8 @@ export function evaluateHecanCorroborations(params: {
         baziChart as unknown as Parameters<typeof evaluateBaziZiweiCorroboration>[0],
         ziweiExact as unknown as Parameters<typeof evaluateBaziZiweiCorroboration>[1],
       );
-    } catch {
-      baziZiwei = undefined;
+    } catch (error) {
+      baziZiweiError = error instanceof Error ? error.message : String(error);
     }
   }
   const crossResonance =
@@ -432,41 +433,40 @@ export function evaluateHecanCorroborations(params: {
     pairedSet.add('ziwei');
   }
 
-  // 若八字或紫微存在时间未定（candidates）或不兼容（incompatible），不对涉及未锁定时间基准的体系硬跑互证
-  const hasTimeIncompatible = alignment?.kind === 'incompatible';
-
-  if (!hasTimeIncompatible) {
-    const vedicData = has('vedic') ? asRec(computedMap.vedic?.result.data) : undefined;
-    const suyaoData = has('suyao') ? asRec(computedMap.suyao?.result.data) : undefined;
-    const astroData = has('astrolabe') ? asRec(computedMap.astrolabe?.result.data) : undefined;
-    const hdData = has('human-design') ? asRec(computedMap['human-design']?.result.data) : undefined;
-    const qimenData = has('qimen-lifetime')
-      ? asRec(computedMap['qimen-lifetime']?.result.data)
-      : undefined;
-
-    const vedicSuyao = evaluateVedicSuyaoPair(vedicData, suyaoData);
-    if (vedicSuyao) {
-      pairedCorroborations.push(vedicSuyao);
-      for (const s of vedicSuyao.systems) pairedSet.add(s);
-    }
-
-    const astroTrinity = evaluateAstroTrinity(computedMap);
-    if (astroTrinity) {
-      pairedCorroborations.push(astroTrinity);
-      for (const s of astroTrinity.systems) pairedSet.add(s);
-    }
-
-    const hdAstro = evaluateHumanDesignAstrolabe(hdData, astroData);
-    if (hdAstro) {
-      pairedCorroborations.push(hdAstro);
-      for (const s of hdAstro.systems) pairedSet.add(s);
-    }
-
-    const baziQimen = evaluateBaziQimenPair(baziChart, qimenData);
-    if (baziQimen) {
-      pairedCorroborations.push(baziQimen);
-      for (const s of baziQimen.systems) pairedSet.add(s);
-    }
+  const dataFor = (id: HecanSystemId) => has(id) ? asRec(computedMap[id]?.result.data) : undefined;
+  const vedic = dataFor('vedic'), suyao = dataFor('suyao'), astro = dataFor('astrolabe');
+  const humanDesign = dataFor('human-design'), qimen = dataFor('qimen-lifetime');
+  const qizheng = dataFor('qizheng');
+  const basis = (data: Record<string, unknown> | undefined) => asRec(data?.basis);
+  const isoTimestamp = (value: unknown) => Date.parse(asStr(value));
+  const sameInstant = (a: number | undefined, b: number | undefined) => Number.isFinite(a) && a === b;
+  const astroTime = isoTimestamp(basis(astro)?.utcDateTime);
+  const vedicTime = isoTimestamp(basis(vedic)?.utcDateTime);
+  const qizhengTime = asNum(basis(qizheng)?.utcTimestamp);
+  const suyaoBirth = asRec(suyao?.person1);
+  const trinityCharts = [
+    ['astrolabe', astroTime], ['qizheng', qizhengTime], ['vedic', vedicTime],
+  ] as const;
+  const trinityByTime = new Map<number, Partial<Record<HecanSystemId, HecanComputedEntry>>>();
+  for (const [id, timestamp] of trinityCharts) {
+    if (timestamp === undefined || !Number.isFinite(timestamp)) continue;
+    const group = trinityByTime.get(timestamp) ?? {};
+    group[id] = computedMap[id];
+    trinityByTime.set(timestamp, group);
+  }
+  const pairs = [
+    suyaoBirth?.clockProvided === true && sameInstant(vedicTime, isoTimestamp(suyaoBirth.utcDateTime))
+      ? evaluateVedicSuyaoPair(vedic, suyao) : undefined,
+    ...[...trinityByTime.values()].map(evaluateAstroTrinity),
+    sameInstant(astroTime, isoTimestamp(basis(humanDesign)?.natalUtcIso))
+      ? evaluateHumanDesignAstrolabe(humanDesign, astro) : undefined,
+    sameInstant(asNum(basis(baziChart)?.utcTimestamp), asNum(basis(qimen)?.birthTimestamp))
+      ? evaluateBaziQimenPair(baziChart, qimen) : undefined,
+  ];
+  for (const pair of pairs) {
+    if (!pair) continue;
+    pairedCorroborations.push(pair);
+    for (const id of pair.systems) pairedSet.add(id);
   }
 
   const pairedSystems = computedSystems.filter((id) => pairedSet.has(id));
@@ -475,6 +475,7 @@ export function evaluateHecanCorroborations(params: {
   return {
     alignment,
     baziZiwei,
+    ...(baziZiweiError ? { baziZiweiError } : {}),
     crossResonance,
     pairedCorroborations,
     pairedSystems,

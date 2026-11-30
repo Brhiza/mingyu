@@ -185,7 +185,7 @@ async function compute(settings: Settings, now: string) {
 function buildPrompt(result: ReturnType<typeof generateTaiyi>, question: string, options: Input['prompt'], now: string, correction?: Awaited<ReturnType<typeof compute>>['correction']) {
   const scope = scopes[result.scope];
   if (options?.scope && options.scope !== scope) throw new Error('提示词时间范围与太乙计式不一致。');
-  const selection = resolvePromptSelection('taiyi', { ...options, scope });
+  const selection = resolvePromptSelection('taiyi', options, scope);
   const schoolText = formatSchoolGuidance(options?.schools, reference.schools);
   const classics = options?.includeClassics
     ? formatReferenceClassics(
@@ -259,7 +259,7 @@ function buildPrompt(result: ReturnType<typeof generateTaiyi>, question: string,
     schoolText,
     classics,
     classicExcerpts,
-    `【任务】\n依据本计积数、主客定算、宫位及门将条件回应问题，分别说明支持、反证、成立条件与适用边界。${selection ? `\n${selection.task}` : ''}\n传统模型和条件不能直接证明现实胜负、成功率或唯一应期。`,
+    `【任务】\n依据本计积数、主客定算、宫位及门将条件回应问题，分别说明支持、反证、成立条件与适用边界。\n传统模型和条件不能直接证明现实胜负、成功率或唯一应期。${selection ? `\n${selection.task}` : ''}`,
     `【问题】\n${question}`,
   ].filter(Boolean).join('\n\n');
   return { text: user };

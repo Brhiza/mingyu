@@ -1,21 +1,29 @@
 import {
   DOMICILE,
   EXALTATION,
-  Engine,
+  type Engine,
+  DEG,
+  angles,
+  housesRegiomontanus,
+  housesAlcabitius,
+  housesWholeSign,
+  separation,
+  CAZIMI_DEG,
+  COMBUST_DEG,
+  UNDER_BEAMS_DEG,
   angularity,
-  aspectBetween,
   aspectPhase,
   dignities,
   dignityScore,
   inSect,
   isDayChart,
   julianDay,
-  planetaryHour,
-  solarPhase,
-  voidOfCourse,
-  type Body,
+  ASPECTS,
+  SIGNS,
+  mod,
 } from 'caelus';
-import { embeddedData } from 'caelus/data-embedded';
+import { embeddedEphemeris } from './astrology/ephemeris';
+import { solarPlanetaryHour } from './astrology/planetary-hour';
 import type { z } from 'zod';
 import { sameJsonValue } from '../json-value';
 import { formatSchoolGuidance } from '../prompt-selection';
@@ -270,13 +278,7 @@ const ASPECT_NAME_ZH: Record<string, string> = {
   opposition: '对冲 (180°)',
 };
 
-let engineSingleton: Engine | null = null;
-function getEngine(): Engine {
-  if (!engineSingleton) {
-    engineSingleton = new Engine(embeddedData);
-  }
-  return engineSingleton;
-}
+
 
 function normDeg(deg: number): number {
   return ((deg % 360) + 360) % 360;
@@ -383,6 +385,67 @@ function evaluateRadicality(
   };
 }
 
+function scanVoidOfCourse(engine: Engine, jdUt: number, planets: Record<ClassicalPlanet, PlanetHoraryStatus>, raw: PlanetPositions) {
+  const samples = new Map(CLASSICAL_PLANETS.map((body) => [body, new Map([[jdUt, raw[body].lon]])]));
+  const longitudeAt = (body: ClassicalPlanet, time: number) => {
+    let byTime = samples.get(body);
+    if (!byTime) samples.set(body, byTime = new Map());
+    let lon = byTime.get(time);
+    if (lon === undefined) { lon = engine.longitude(body, time); byTime.set(time, lon); }
+    return lon;
+  };
+  const wrap = (angle: number) => mod(angle + 180, 360) - 180;
+  const crosses = (a: number, b: number) => a * b < 0 && Math.abs(b - a) < 180;
+  const root = (left: number, right: number, evaluate: (time: number) => number) => {
+    let value = evaluate(left);
+    for (let i = 0; i < 45; i++) {
+      const middle = (left + right) / 2;
+      if (middle === left || middle === right) break;
+      const next = evaluate(middle);
+      if (value * next <= 0) right = middle;
+      else { left = middle; value = next; }
+    }
+    return (left + right) / 2;
+  };
+  const sign = mod(Math.floor(longitudeAt('moon', jdUt) / 30), 12), boundary = mod((sign + 1) * 30, 360);
+  const edge = (time: number) => wrap(longitudeAt('moon', time) - boundary);
+  const step = 0.125, frames = [jdUt];
+  let signExit = jdUt + 14, last = edge(jdUt);
+  for (let time = jdUt + step; time <= signExit; time += step) {
+    const value = edge(time);
+    if (crosses(last, value)) { signExit = root(time - step, time, edge); break; }
+    frames.push(time);
+    last = value;
+  }
+  if (frames.at(-1)! < signExit) frames.push(signExit);
+
+  let nextAspect: number | null = null;
+  const finalIntervalAspects: Array<MoonAspectScanItem & { julianDay: number }> = [];
+  for (let i = 1; i < frames.length; i++) {
+    const left = frames[i - 1], right = frames[i], finalInterval = right - left < step;
+    if (nextAspect !== null && !finalInterval) continue;
+    for (const body of CLASSICAL_PLANETS) {
+      if (body === 'moon') continue;
+      const separation = (time: number) => longitudeAt('moon', time) - longitudeAt(body, time);
+      const before = separation(left), after = separation(right);
+      for (const [aspect, angle] of Object.entries(ASPECTS)) {
+        for (const target of angle === 0 || angle === 180 ? [angle] : [angle, -angle]) {
+          if (!crosses(wrap(before - target), wrap(after - target))) continue;
+          const hit = root(left, right, (time) => wrap(separation(time) - target));
+          if (hit <= jdUt || hit >= signExit) continue;
+          if (nextAspect === null || hit < nextAspect) nextAspect = hit;
+          if (finalInterval) finalIntervalAspects.push({
+            other: body, aspect, aspectDeg: angle, phase: 'applying', julianDay: hit,
+            orbDeg: Number(Math.abs(wrap(planets.moon.lon - planets[body].lon - target)).toFixed(3)),
+          });
+        }
+      }
+    }
+  }
+  finalIntervalAspects.sort((a, b) => a.julianDay - b.julianDay);
+  return { isVoid: nextAspect === null, sign: SIGNS[sign], signExit, nextAspect, finalIntervalAspects };
+}
+
 function scanMoonSignFlow(
   planets: Record<ClassicalPlanet, PlanetHoraryStatus>,
 ): { lastAspect: MoonAspectScanItem | null; nextAspectBeforeSignExit: MoonAspectScanItem | null } {
@@ -434,36 +497,49 @@ function scanMoonSignFlow(
   };
 }
 
+// Caelus chartAt assigns left-closed arcs without snapping.
+function horaryHouse(longitude: number, cusps: number[]) {
+  for (let i = 0; i < 12; i++) {
+    if (mod(longitude - cusps[i], 360) < mod(cusps[(i + 1) % 12] - cusps[i], 360)) return i + 1;
+  }
+  return 12;
+}
+
+const aspectAngles = Object.entries(ASPECTS);
+type PlanetPositions = Record<ClassicalPlanet, { lon: number; speed: number }>;
 function queryPairAspect(
-  engine: Engine,
-  jdUt: number,
   a: ClassicalPlanet,
   b: ClassicalPlanet,
+  raw: PlanetPositions,
   planets: Record<ClassicalPlanet, PlanetHoraryStatus>,
   orbs: Record<string, number>,
 ): HoraryAspectRecord | null {
   if (a === b) return null;
-  const hit = aspectBetween(engine, a as Body, b as Body, jdUt, 'tropical', orbs);
-  if (!hit) return null;
-  const aspName = String(hit.aspect).toLowerCase();
+  const distance = separation(raw[a].lon, raw[b].lon);
+  let aspName = '', orb = Infinity;
+  for (const [name, angle] of aspectAngles) {
+    const difference = distance - angle;
+    if (Math.abs(difference) <= (orbs[name] ?? 0) && Math.abs(difference) < Math.abs(orb)) {
+      aspName = name;
+      orb = difference;
+    }
+  }
   const aspDef = PTOLEMAIC_ASPECTS.find((x) => x.name === aspName);
   if (!aspDef) return null;
-
   const phase = aspectPhase(planets[a].lon, planets[a].speed, planets[b].lon, planets[b].speed, aspDef.deg);
   return {
     from: a,
     to: b,
     aspect: aspName,
     aspectDeg: aspDef.deg,
-    orb: Number(hit.orb.toFixed(3)),
-    separation: Number(hit.separation.toFixed(3)),
+    orb: Number(orb.toFixed(3)),
+    separation: Number(distance.toFixed(3)),
     phase,
   };
 }
 
 function detectLightTransfers(
-  engine: Engine,
-  jdUt: number,
+  raw: PlanetPositions,
   querent: ClassicalPlanet,
   quesited: ClassicalPlanet,
   planets: Record<ClassicalPlanet, PlanetHoraryStatus>,
@@ -477,8 +553,8 @@ function detectLightTransfers(
   for (const c of CLASSICAL_PLANETS) {
     if (c === querent || c === quesited) continue;
     const speedC = Math.abs(planets[c].speed);
-    const aspCA = queryPairAspect(engine, jdUt, c, querent, planets, orbs);
-    const aspCB = queryPairAspect(engine, jdUt, c, quesited, planets, orbs);
+    const aspCA = queryPairAspect(c, querent, raw, planets, orbs);
+    const aspCB = queryPairAspect(c, quesited, raw, planets, orbs);
     if (!aspCA || !aspCB) continue;
 
     if (speedC > speedA && speedC > speedB) {
@@ -578,13 +654,16 @@ export function calculateHoraryData(input: HoraryCalculationSource) {
     d.getUTCSeconds(),
   );
 
-  const engine = getEngine();
-  const chart = engine.chartAt(jdUt, lat, lon, { houseSystem, zodiac: 'tropical' });
+  const engine = embeddedEphemeris;
+  const [asc, mc, armc, eps] = angles(engine.data, jdUt, lat, lon);
+  const degrees = (rad: number) => mod(rad / DEG, 360);
+  const ascLon = degrees(asc), mcLon = degrees(mc);
+  const cusps = (houseSystem === 'regiomontanus' ? housesRegiomontanus(armc, lat * DEG, eps)
+    : houseSystem === 'alcabitius' ? housesAlcabitius(armc, lat * DEG, eps) : housesWholeSign(asc)).map(degrees);
+  const raw = Object.fromEntries(CLASSICAL_PLANETS.map((p) => [p, engine.position(p, jdUt)])) as Record<ClassicalPlanet, ReturnType<Engine['position']>>;
   const dayFlag = isDayChart(engine, jdUt, lat, lon);
   const sect: 'day' | 'night' = dayFlag ? 'day' : 'night';
 
-  const ascLon = chart.angles.asc;
-  const mcLon = chart.angles.mc;
   const ascSignInfo = signFromLon(ascLon);
   const ascSignZh = SIGN_ZH[ascSignInfo.sign] ?? ascSignInfo.sign;
   const ascLord = getClassicalSignRulerByIndex(ascSignInfo.signIndex);
@@ -592,21 +671,20 @@ export function calculateHoraryData(input: HoraryCalculationSource) {
   const mcSignInfo = signFromLon(mcLon);
   const mcSignZh = SIGN_ZH[mcSignInfo.sign] ?? mcSignInfo.sign;
 
-  const cusps = chart.cusps.slice(0, 12);
   const quesitedSignInfo = signFromLon(cusps[quesitedHouse - 1]!);
   const quesitedLord = getClassicalSignRulerByIndex(quesitedSignInfo.signIndex);
 
   const planets = {} as Record<ClassicalPlanet, PlanetHoraryStatus>;
   for (const p of CLASSICAL_PLANETS) {
-    const body = chart.bodies[p as Body];
-    if (!body) {
-      throw new Error(`缺少古典星体 ${p} 位置数据。`);
-    }
+    const body = raw[p];
+    const house = horaryHouse(body.lon, cusps);
     const sInfo = signFromLon(body.lon);
     const sZh = SIGN_ZH[sInfo.sign] ?? sInfo.sign;
     const dScore = dignityScore(p, body.lon, sect);
     const basicDignities = dignities(p, sInfo.signIndex);
-    const solarCond = solarPhase(engine, p as Body, jdUt, 'tropical');
+    const sunDistance = separation(body.lon, raw.sun.lon);
+    const solarCond = sunDistance <= CAZIMI_DEG ? 'cazimi' : sunDistance <= COMBUST_DEG ? 'combust'
+      : sunDistance <= UNDER_BEAMS_DEG ? 'under_beams' : null;
     const sectMatched = Boolean(inSect(p, dayFlag));
 
     planets[p] = {
@@ -618,14 +696,14 @@ export function calculateHoraryData(input: HoraryCalculationSource) {
       signIndex: sInfo.signIndex,
       signDeg: Number(sInfo.signDeg.toFixed(4)),
       formattedDeg: formatSignDeg(sZh, sInfo.signDeg),
-      house: body.house,
-      angularity: angularity(body.house),
+      house,
+      angularity: angularity(house),
       speed: Number(body.speed.toFixed(5)),
       retrograde: body.retrograde,
       solarCondition: p === 'sun' ? null : solarCond,
       inSect: sectMatched,
       viaCombusta: isViaCombusta(body.lon),
-      dignities: Array.isArray(basicDignities) ? basicDignities.map(String) : body.dignities ?? [],
+      dignities: Array.isArray(basicDignities) ? basicDignities.map(String) : [],
       dignityBreakdown: {
         rulership: dScore.rulership,
         exaltation: dScore.exaltation,
@@ -640,7 +718,7 @@ export function calculateHoraryData(input: HoraryCalculationSource) {
     };
   }
 
-  const pHour = planetaryHour(engine, jdUt, lat, lon);
+  const pHour = solarPlanetaryHour(engine, jdUt, lat, lon);
   const radicality = evaluateRadicality(
     pHour?.ruler ?? null,
     pHour?.dayRuler ?? null,
@@ -649,9 +727,13 @@ export function calculateHoraryData(input: HoraryCalculationSource) {
     ascSignInfo.sign,
   );
 
-  const voc = voidOfCourse(engine, jdUt, 'tropical');
+  const voc = scanVoidOfCourse(engine, jdUt, planets, raw);
   const moonFlow = scanMoonSignFlow(planets);
   if (voc.isVoid) moonFlow.nextAspectBeforeSignExit = null;
+  else if (voc.finalIntervalAspects[0]?.julianDay === voc.nextAspect) {
+    const { julianDay: _julianDay, ...aspect } = voc.finalIntervalAspects[0];
+    moonFlow.nextAspectBeforeSignExit = aspect;
+  }
 
   const strictures: StrictureItem[] = [];
   if (ascSignInfo.signDeg < 3) {
@@ -681,15 +763,15 @@ export function calculateHoraryData(input: HoraryCalculationSource) {
 
   const orbs = { ...DEFAULT_HORARY_ORBS };
   const significatorAspects = {
-    querentToQuesited: queryPairAspect(engine, jdUt, ascLord, quesitedLord, planets, orbs),
-    moonToQuesited: queryPairAspect(engine, jdUt, 'moon', quesitedLord, planets, orbs),
-    moonToQuerent: queryPairAspect(engine, jdUt, 'moon', ascLord, planets, orbs),
+    querentToQuesited: queryPairAspect(ascLord, quesitedLord, raw, planets, orbs),
+    moonToQuesited: queryPairAspect('moon', quesitedLord, raw, planets, orbs),
+    moonToQuerent: queryPairAspect('moon', ascLord, raw, planets, orbs),
   };
 
   const lightTransfers = [
-    ...detectLightTransfers(engine, jdUt, ascLord, quesitedLord, planets, orbs),
+    ...detectLightTransfers(raw, ascLord, quesitedLord, planets, orbs),
     ...(ascLord !== 'moon' && quesitedLord !== 'moon'
-      ? detectLightTransfers(engine, jdUt, 'moon', quesitedLord, planets, orbs)
+      ? detectLightTransfers(raw, 'moon', quesitedLord, planets, orbs)
       : []),
   ];
 
@@ -782,7 +864,8 @@ export function calculateHoraryData(input: HoraryCalculationSource) {
     radicality,
     strictures,
     isChartFitForJudgment: !strictures.some((s) => s.severity === 'warning'),
-    voidOfCourse: { isVoid: Boolean(voc.isVoid), sign: String(voc.sign), signExit: voc.signExit, nextAspect: voc.nextAspect },
+    voidOfCourse: { isVoid: Boolean(voc.isVoid), sign: String(voc.sign), signExit: voc.signExit, nextAspect: voc.nextAspect,
+      ...(voc.finalIntervalAspects.length ? { finalIntervalAspects: voc.finalIntervalAspects } : {}) },
     moonFlow,
     planets,
     significatorAspects,

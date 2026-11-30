@@ -10,7 +10,7 @@ import { bazhaiPalaces, starPalaceRelations } from './bazhai/foundation';
 import { buildMethodSituationDigest } from './situation-digest';
 
 type Input = z.infer<typeof residentialInput>;
-type Source = Pick<Input, 'person' | 'orientation' | 'construction' | 'mode' | 'confirmJianXiang' | 'flow'>;
+type Source = Pick<Input, 'person' | 'orientation' | 'construction' | 'mode' | 'hourDunMode' | 'confirmJianXiang' | 'flow'>;
 const schoolGuidance: Record<'bazhaimingjing' | 'shenshi' | 'hecan', SchoolGuidanceEntry> = {
   bazhaimingjing: { label: '八宅明镜', task: '以八宅人宅适配为主线，优先对照命卦与宅卦的东四西四及八方游年吉凶。', basis: '《八宅明镜》游年翻卦与人宅相配' },
   shenshi: { label: '沈氏玄空', task: '以玄空宅运、山向飞星与当令旺衰为主线，核对各宫挨星与流年引动。', basis: '《沈氏玄空学》宅运与飞星格局' },
@@ -28,6 +28,7 @@ export interface ResidentialAgreement {
 }
 
 function buildAgreements(params: {
+  hasHouse: boolean;
   bazhaiData: BazhaiData | null;
   xuanData: XuanKongData | null;
   measurement: MeasurementData | null;
@@ -37,6 +38,7 @@ function buildAgreements(params: {
   const { bazhaiData, xuanData, measurement, xuankongStatus, northReferenceUnspecified } = params;
   const items: ResidentialAgreement[] = [];
   if (!bazhaiData && !xuanData) {
+    if (params.hasHouse) return [{ level: '资料不足', title: '已完成宅卦层', detail: '已按坐山排出宅卦与八方游年。补充住宅建造或起运年份可排玄空宅运盘，补充居住人资料可核对命宅关系。' }];
     return [{ level: '资料不足', title: '缺少可用资料', detail: '至少提供山向或居住人信息之一，才能形成住宅风水结果。' }];
   }
   if (bazhaiData && !xuanData) {
@@ -55,6 +57,17 @@ function buildAgreements(params: {
       detail: '已有山向与运盘，但未提供居住人出生年性别或命卦，暂不做八宅人宅适配。',
     });
   }
+  const comparisons = bazhaiData?.comparisons ?? [];
+  const matchChangesWithBirthYear = comparisons.some((item) => comparisons.some(
+    (other) => item.sitMountain === other.sitMountain && item.match !== other.match,
+  ));
+  if (matchChangesWithBirthYear) {
+    items.push({
+      level: '资料不足',
+      title: '命卦随出生年界候选变化',
+      detail: '同一坐向下，立春前后命卦候选可得同组或异组；请补充出生月日或准确时刻核定命卦。',
+    });
+  }
   if (bazhaiData && xuanData) {
     const xuankongBoundarySensitive = (xuanData.measurement?.candidates.length ?? 0) > 1;
     const houseBoundarySensitive = measurement?.stability === '宅卦不稳定';
@@ -65,13 +78,15 @@ function buildAgreements(params: {
     const formationSummary = [...new Set(xuanData.charts.map((chart) => chart.formation))].join(' / ');
     const mingGuas = [...new Set(bazhaiData.persons.map((person) => person.gua))].join('或');
     const candidateMatches = new Set(bazhaiData.comparisons.map((item) => item.match));
-    const matchChangesWithOrientation = candidateMatches.size > 1;
+    const matchChangesWithOrientation = bazhaiData.comparisons.some((item) => bazhaiData.comparisons.some(
+      (other) => item.mingGua === other.mingGua && item.match !== other.match,
+    ));
     const singleMatch = [...candidateMatches][0];
 
     items.push({
       level: '可互补',
       title: '宅运与人宅分层并观',
-      detail: `玄空见${periodLabel}、${northReferenceUnspecified ? '按原始读数暂列的' : ''}${formationSummary}${xuankongBoundarySensitive ? '（中心读数盘，待复测核定）' : ''}；八宅${birthBoundarySensitive ? '暂按' : ''}命卦${mingGuas}、${birthBoundarySensitive || northReferenceUnspecified ? '暂按' : ''}${matchChangesWithOrientation ? `候选命宅关系${[...candidateMatches].join('或')}` : `命宅关系${singleMatch}`}。宅运结构与人宅适配分层并列。`,
+      detail: `玄空见${periodLabel}、${northReferenceUnspecified ? '按原始读数暂列的' : ''}${formationSummary}${xuankongBoundarySensitive ? '（中心读数盘，待复测核定）' : ''}；八宅${birthBoundarySensitive ? '暂按' : ''}命卦${mingGuas}、${birthBoundarySensitive || northReferenceUnspecified ? '暂按' : ''}${candidateMatches.size > 1 ? `候选命宅关系${[...candidateMatches].join('或')}` : `命宅关系${singleMatch}`}。宅运结构与人宅适配分层并列。`,
     });
 
     if (matchChangesWithOrientation) {
@@ -80,7 +95,8 @@ function buildAgreements(params: {
         title: '命宅关系随候选坐向变化',
         detail: `${northReferenceUnspecified ? '按原始读数暂列：' : ''}测量误差范围内，${bazhaiData.comparisons.map((item) => `${item.sitMountain}山${item.houseGua}宅命宅${item.match}`).join('、')}；需${northReferenceUnspecified ? '核定北向基准并' : ''}复测坐向后确定命宅关系。`,
       });
-    } else if (!xuankongBoundarySensitive && !northReferenceUnspecified && !birthBoundarySensitive && !periodBoundarySensitive) {
+    }
+    if (!matchChangesWithOrientation && !matchChangesWithBirthYear && !xuankongBoundarySensitive && !northReferenceUnspecified && !birthBoundarySensitive && !periodBoundarySensitive) {
       items.push(
         singleMatch === '同组'
           ? { level: '一致关注', title: '命宅同组可提高关注优先级', detail: '八宅显示命宅同组，与玄空中的山向、当运结构并列作为关注资料。' }
@@ -190,7 +206,7 @@ function buildAdvice(params: {
 function calculateData(source: Source) {
   const input = { ...(source.person ? { person: source.person } : {}), ...(source.orientation ? { orientation: source.orientation } : {}),
     ...(source.construction ? { construction: source.construction } : {}), ...(source.mode ? { mode: source.mode } : {}),
-    ...(source.confirmJianXiang !== undefined ? { confirmJianXiang: source.confirmJianXiang } : {}), ...(source.flow ? { flow: source.flow } : {}) };
+    ...(source.confirmJianXiang !== undefined ? { confirmJianXiang: source.confirmJianXiang } : {}), ...(source.flow ? { flow: source.flow } : {}), ...(source.hourDunMode ? { hourDunMode: source.hourDunMode } : {}) };
   if (!input.person && !input.orientation) throw new Error('须提供居住人资料或住宅坐向。');
   if (input.construction && !input.orientation) throw new Error('提供建造或起运年份时还需住宅坐向。');
   if ((input.mode !== undefined || input.confirmJianXiang !== undefined || input.flow !== undefined) && (!input.construction || !input.orientation)) throw new Error('玄空起法或流年流月需要建造年份及住宅坐向。');
@@ -207,7 +223,7 @@ function calculateData(source: Source) {
   const xuanOrientation = orientation?.kind === 'mountain' ? { kind: 'mountain' as const, sitMountain: orientation.sitMountain }
     : orientation?.kind === 'degree' ? { ...orientation, reading: orientation.reading === 'facing' ? 'facing' as const : 'sit' as const } : undefined;
   const bazhaiResult = input.person ? bazhai({ question: '住宅资料', person: input.person, ...(house ? { house } : {}) }) : null;
-  const xuanResult = input.construction && xuanOrientation ? xuankong({ question: '住宅资料', construction: input.construction, orientation: xuanOrientation, mode: input.mode, confirmJianXiang: input.confirmJianXiang, flow: input.flow }) : null;
+  const xuanResult = input.construction && xuanOrientation ? xuankong({ question: '住宅资料', construction: input.construction, orientation: xuanOrientation, mode: input.mode, confirmJianXiang: input.confirmJianXiang, flow: input.flow, hourDunMode: input.hourDunMode }) : null;
   const links = bazhaiResult && xuanResult ? bazhaiResult.data.comparisons.flatMap((person) => xuanResult.data.charts.flatMap((chart, chartIndex) => {
     if (chart.sitMountain !== person.sitMountain) return [];
     const directions = person.directions.map((direction) => {
@@ -229,7 +245,7 @@ function calculateData(source: Source) {
   const xuanData = xuanResult?.data ?? null;
   const xuankongStatus: XuankongStatus = xuanData ? '已排盘' : houses.length > 0 ? '缺少建造年或起运年' : '缺少山向';
   const northReferenceUnspecified = orientation?.kind === 'degree' && (orientation.northReference ?? 'unspecified') === 'unspecified';
-  const agreements = buildAgreements({ bazhaiData, xuanData, measurement, xuankongStatus, northReferenceUnspecified });
+  const agreements = buildAgreements({ hasHouse: houses.length > 0, bazhaiData, xuanData, measurement, xuankongStatus, northReferenceUnspecified });
   const advice = buildAdvice({ bazhaiData, xuanData, measurement, agreements, xuankongStatus, northReferenceUnspecified });
   return { data: { input, measurement, houses, housePalaces: houses.map((house) => ({ sitMountain: house.sitMountain, houseGua: house.houseGua, palaces: bazhaiPalaces(house.houseGua), starPalaces: starPalaceRelations(house.houseGua) })),
     bazhai: bazhaiData, xuankong: xuanData, links, agreements, advice,

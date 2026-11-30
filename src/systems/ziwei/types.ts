@@ -82,6 +82,7 @@ export interface ZiweiAstrolabe {
   lunarDate: string;
   chineseDate: string;
   rawDates: {
+    birthSolarDate?: { year: number; month: number; day: number };
     lunarDate: LunarDateParts;
     chineseDate: ChineseDatePillars;
   };

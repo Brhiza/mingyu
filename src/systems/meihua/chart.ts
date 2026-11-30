@@ -51,39 +51,48 @@ const MEIHUA_METHOD_INPUTS: Partial<Record<NonNullable<MeihuaSettings['method']>
   random: [],
 };
 
-/**
- * 体用生克关系判定字串
- */
-function getTiYongRelation(yongElement: string, tiElement: string): string {
+function elementRelationDirection(source: string, target: string) {
+  if (source === target) return 'equal';
+  if (isSheng(source, target)) return 'generates';
+  if (isSheng(target, source)) return 'generated-by';
+  if (isKe(source, target)) return 'controls';
+  if (isKe(target, source)) return 'controlled-by';
+  return 'mixed';
+}
+
+const tiYongLabels = {
+  equal: '比和', generates: '用生体', 'generated-by': '体生用',
+  controls: '用克体', 'controlled-by': '体克用', mixed: '杂',
+} as const;
+
+function tiYongDirection(yongElement: string, tiElement: string) {
   if (!VALID_WUXING.has(yongElement) || !VALID_WUXING.has(tiElement)) {
     throw new Error(`梅花易数体用五行无效：用${yongElement || '空'}、体${tiElement || '空'}。`);
   }
-  if (yongElement === tiElement) return '比和';
-  if (isSheng(yongElement, tiElement)) return '用生体';
-  if (isSheng(tiElement, yongElement)) return '体生用';
-  if (isKe(yongElement, tiElement)) return '用克体';
-  if (isKe(tiElement, yongElement)) return '体克用';
-  return '杂';
+  return elementRelationDirection(yongElement, tiElement);
 }
 
-function getInterRelationToOriginalTi(
+function getTiYongRelation(yongElement: string, tiElement: string): string {
+  return tiYongLabels[tiYongDirection(yongElement, tiElement)];
+}
+
+function interRelationToOriginalTi(
   sourceLabel: '体互' | '用互',
   sourceElement: string,
   originalTiElement: string,
-): string {
+) {
   if (!VALID_WUXING.has(sourceElement) || !VALID_WUXING.has(originalTiElement)) {
     throw new Error(
       `梅花易数${sourceLabel}五行无效：${sourceLabel}${sourceElement || '空'}、原体${originalTiElement || '空'}。`,
     );
   }
-  if (sourceElement === originalTiElement) return `${sourceLabel}与原体比和`;
-  if (isSheng(sourceElement, originalTiElement)) return `${sourceLabel}生原体`;
-  if (isSheng(originalTiElement, sourceElement)) return `原体生${sourceLabel}`;
-  if (isKe(sourceElement, originalTiElement)) return `${sourceLabel}克原体`;
-  if (isKe(originalTiElement, sourceElement)) return `原体克${sourceLabel}`;
-  throw new Error(
-    `梅花易数无法判断${sourceLabel}${sourceElement}与原体${originalTiElement}的关系。`,
-  );
+  const direction = elementRelationDirection(sourceElement, originalTiElement);
+  if (direction === 'mixed') throw new Error(`梅花易数无法判断${sourceLabel}${sourceElement}与原体${originalTiElement}的关系。`);
+  const labels = {
+    equal: `${sourceLabel}与原体比和`, generates: `${sourceLabel}生原体`, 'generated-by': `原体生${sourceLabel}`,
+    controls: `${sourceLabel}克原体`, 'controlled-by': `原体克${sourceLabel}`,
+  };
+  return { direction, label: labels[direction] } as const;
 }
 
 export function getMeihuaTiYongSeasonEvaluation(
@@ -143,33 +152,19 @@ export function evaluateMeihuaTimelineTrend(params: {
     changedTiElement = tiElement,
   } = params;
 
-  const startRelation = getTiYongRelation(originalYongElement, tiElement);
-  const interTiRelation = getInterRelationToOriginalTi('体互', interTiElement, tiElement);
-  const interYongRelation = getInterRelationToOriginalTi('用互', interYongElement, tiElement);
-  const endRelation = getTiYongRelation(changedYongElement, changedTiElement);
-
-  // 1. 初阶段（主卦用对体）：用生体、比和、体克用属偏顺/可成；用克体、体生用属受制/泄气
-  const startFavorable =
-    startRelation === '用生体' || startRelation === '比和' || startRelation === '体克用';
-  const startDifficult = startRelation === '用克体' || startRelation === '体生用';
-
-  // 2. 中阶段（互卦对原体）
-  const interRelations = [interTiRelation, interYongRelation];
-  const midFavorable = interRelations.every(
-    (relation) =>
-      relation.includes('生原体') ||
-      relation.includes('与原体比和') ||
-      relation.startsWith('原体克'),
-  );
-  const midDifficult = interRelations.some(
-    (relation) => relation.includes('克原体') || relation.startsWith('原体生'),
-  );
-
-  // 3. 终阶段（变卦用对变后体）
-  const endFavorable =
-    endRelation === '用生体' || endRelation === '比和' || endRelation === '体克用';
-  const endDifficult = endRelation === '用克体' || endRelation === '体生用';
-  const summary = `主卦用/体：${startRelation}；互卦：${interTiRelation}、${interYongRelation}；变卦用/体：${endRelation}`;
+  const start = tiYongDirection(originalYongElement, tiElement);
+  const interTi = interRelationToOriginalTi('体互', interTiElement, tiElement);
+  const interYong = interRelationToOriginalTi('用互', interYongElement, tiElement);
+  const end = tiYongDirection(changedYongElement, changedTiElement);
+  const favorable = (direction: ReturnType<typeof elementRelationDirection>) =>
+    direction === 'generates' || direction === 'equal' || direction === 'controlled-by';
+  const difficult = (direction: ReturnType<typeof elementRelationDirection>) =>
+    direction === 'controls' || direction === 'generated-by';
+  const startFavorable = favorable(start), endFavorable = favorable(end);
+  const startDifficult = difficult(start), endDifficult = difficult(end);
+  const midFavorable = favorable(interTi.direction) && favorable(interYong.direction);
+  const midDifficult = difficult(interTi.direction) || difficult(interYong.direction);
+  const summary = `主卦用/体：${tiYongLabels[start]}；互卦：${interTi.label}、${interYong.label}；变卦用/体：${tiYongLabels[end]}`;
 
   if (startDifficult && endFavorable) {
     return {
@@ -451,8 +446,8 @@ export function generateMeihuaChart(date: Date, settings?: MeihuaSettings, saved
       tiSeasonState,
       yongSeasonState,
       // 体互最紧、用互次之，二者分别与原体核验，不把上下互的位置写反。
-      inter1Relation: getInterRelationToOriginalTi('体互', interTiGua.element, tiGua.element),
-      inter2Relation: getInterRelationToOriginalTi('用互', interYongGua.element, tiGua.element),
+      inter1Relation: interRelationToOriginalTi('体互', interTiGua.element, tiGua.element).label,
+      inter2Relation: interRelationToOriginalTi('用互', interYongGua.element, tiGua.element).label,
       changedRelation: MeihuaHelpers.getElementRelation(
         changedTiYong.yongGua.element,
         changedTiYong.tiGua.element,

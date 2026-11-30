@@ -10,7 +10,9 @@ import { mansionBoundaries, locateMansion } from './qizheng/mansions';
 import { ascendantLongitude, positionsAt, skyAt } from './qizheng/positions';
 import { resolveFlowTime, resolveFlowWindow } from './qizheng/flow-time';
 import { timeLords } from './qizheng/time-lords';
-import { scanPeriodEvents, type PeriodSampleCache } from './qizheng/period-events';
+import { browserQizhengPeriodDataset, qizhengPeriodShardName } from '../qizheng-period-data';
+import type { RuntimeContext } from '../runtime-context';
+import { scanPeriodEvents, unpackPrecomputedYearlyWindow } from './qizheng/period-events';
 import { solarIllumination } from './astronomy/solar-illumination';
 import { qizhengEnNan, qizhengShensha } from './qizheng/tradition';
 import { qizhengMoonPhase } from './qizheng/moon-phase';
@@ -49,8 +51,7 @@ const aspects = [{ type: '同宫', angle: 0, orb: 8 }, { type: '六合', angle: 
 const labels: Record<string, string> = { general: '通用', relationship: '感情', career: '事业', wealth: '财运', health: '身心', family: '家庭', academic: '学业', timing: '时机' };
 
 type Palace = { palace: string; signIndex: number; signBranch: string };
-function starsAt(timestamp: number, natalPalaces: Palace[], positions = positionsAt(timestamp)) {
-  const boundaries = mansionBoundaries(new Date(timestamp));
+function starsAt(timestamp: number, natalPalaces: Palace[], positions = positionsAt(timestamp), boundaries = mansionBoundaries(new Date(timestamp))) {
   const stars = positions.map((star) => {
     const signIndex = Math.floor(star.longitude / 30), signBranch = signs[signIndex], mansion = locateMansion(star.longitude, boundaries);
     const labels = ['庙', '旺', '喜', '乐'];
@@ -73,7 +74,13 @@ function matchAspect(first: Star, second: Star, cross: boolean) {
 }
 const sortAspects = (items: ReturnType<typeof matchAspect>) => items.sort((a, b) => a.orbRatio - b.orbRatio || a.orb - b.orb);
 
-export async function calculateQizhengData(source: Source, context?: { solarIllumination: typeof solarIllumination; moonPhase?: typeof qizhengMoonPhase; periodSamples?: PeriodSampleCache }) {
+type FlowSky = { positions: ReturnType<typeof positionsAt>; boundaries: ReturnType<typeof mansionBoundaries> };
+type CalculationContext = Pick<RuntimeContext, 'qizhengPeriodData'> & {
+  solarIllumination?: typeof solarIllumination;
+  moonPhase?: typeof qizhengMoonPhase;
+  flowSky?: Map<string, FlowSky>;
+};
+export async function calculateQizhengData(source: Source, context?: CalculationContext) {
   const input = { birth: source.birth, ...(source.gender ? { gender: source.gender } : {}), ...(source.flow ? { flow: source.flow } : {}), ...(source.periodEvents !== undefined ? { periodEvents: source.periodEvents } : {}), ...(source.options ? { options: source.options } : {}), ...(source.prompt ? { prompt: source.prompt } : {}) }, birth = input.birth;
   const clock = { year: birth.year, month: birth.month, day: birth.day, hour: birth.hour, minute: birth.minute, second: birth.second ?? 0,
     timezone: birth.timezone, timeZoneId: birth.timeZoneId, timeStandard: birth.timeStandard, ...(birth.timeStandard === 'true-solar' ? { longitude: birth.longitude } : {}) };
@@ -108,9 +115,36 @@ export async function calculateQizhengData(source: Source, context?: { solarIllu
   const shensha = qizhengShensha(timestamp, resolved.timezone), enNan = qizhengEnNan({ daylight: illumination.daylight, mingZhu: masters[signs[mingGong]], stars, aspects: relations });
   const flowTime = input.flow ? resolveFlowTime(input.flow, birth) : null;
   const limits = flowTime && input.gender ? timeLords({ gender: input.gender, birthYear: birth.year, flowYear: flowTime.flowYear, birthTimestamp: timestamp, flowTimestamp: flowTime.timestamp, palaces: twelvePalaces }) : null;
-  const flowing = flowTime ? (() => { const result = starsAt(flowTime.timestamp, twelvePalaces, positionsAt(flowTime.timestamp, resolvedOptions));
-    const period = input.periodEvents && input.flow ? scanPeriodEvents({ ...resolveFlowWindow(input.flow, birth, flowTime), timezone: birth.timezone ?? flowTime.timezone, timeZoneId: birth.timeZoneId, nodeModel: resolvedOptions.nodeModel, natalStars: stars, palaces: twelvePalaces }, context?.periodSamples) : null;
-    return { time: flowTime, mansionBoundaries: result.boundaries, stars: result.stars,
+  const flowing = flowTime ? await (async () => {
+    const key = `${resolvedOptions.nodeModel}:${flowTime.timestamp}`;
+    let sky = context?.flowSky?.get(key);
+    if (!sky) {
+      sky = { positions: positionsAt(flowTime.timestamp, resolvedOptions), boundaries: mansionBoundaries(new Date(flowTime.timestamp)) };
+      context?.flowSky?.set(key, sky);
+    }
+    const result = starsAt(flowTime.timestamp, twelvePalaces, sky.positions, sky.boundaries);
+    let period: ReturnType<typeof scanPeriodEvents> | null = null;
+    if (input.periodEvents && input.flow) {
+      const window = resolveFlowWindow(input.flow, birth, flowTime);
+      const { nodeModel } = resolvedOptions;
+      let precomputedWindow: ReturnType<typeof unpackPrecomputedYearlyWindow> | undefined;
+      if (input.flow.kind === 'year') {
+        const { year } = input.flow;
+        const shard = qizhengPeriodShardName(year);
+        if (shard) {
+          let load = context?.qizhengPeriodData;
+          if (!load && typeof __MINGYU_WORKER_ASSETS__ !== 'undefined' && __MINGYU_WORKER_ASSETS__) {
+            throw new Error('七政周期资源加载器未配置。');
+          }
+          if (!load && typeof __MINGYU_BROWSER_ASSETS__ !== 'undefined' && __MINGYU_BROWSER_ASSETS__) {
+            load = browserQizhengPeriodDataset;
+          }
+          if (load) precomputedWindow = unpackPrecomputedYearlyWindow(await load(shard), year, nodeModel, window.startUtcMs, window.endUtcMs);
+        }
+      }
+      period = scanPeriodEvents({ ...window, timezone: birth.timezone ?? flowTime.timezone, timeZoneId: birth.timeZoneId, nodeModel, natalStars: stars, palaces: twelvePalaces, precomputedWindow });
+    }
+    return { time: flowTime, mansionBoundaries: context?.flowSky ? result.boundaries.map((boundary) => ({ ...boundary })) : result.boundaries, stars: result.stars,
       transits: sortAspects(result.stars.flatMap((first) => stars.flatMap((second) => matchAspect(first, second, true)))), period,
       limitation: period ? '流曜盘为单点；周期事件仅覆盖所列星曜与相位。' : '仅列目标时刻流曜与本命吊照，不代表整个周期；未启用周期事件扫描。' }; })() : null;
   return { input, basis: { utcTimestamp: timestamp, utcDateTime: new Date(timestamp).toISOString(), localDateTime: resolved.localDateTime, timezone: resolved.timezone,
@@ -346,12 +380,13 @@ function buildQizhengCompactFortune(
   const birthYear = data.input.birth.year;
   const refYear = flowing?.time.flowYear;
   const refTs = flowing?.time.timestamp;
-  const fScope = inferFortuneScope(question, refYear, refTs, birthYear);
+  const maxYear = 2200;
+  const fScope = inferFortuneScope(question, refYear, refTs, birthYear, undefined, { minYear: 1900, maxYear });
   if (fScope.granularity === 'natal') return '';
 
   let targetYears = fScope.years.filter((y) => y >= birthYear);
   if (!targetYears.length) targetYears = [Math.max(fScope.referenceYear, birthYear)];
-  while (targetYears.length < 3) targetYears.push(targetYears[targetYears.length - 1] + 1);
+  while (targetYears.length < 3 && targetYears.at(-1)! < maxYear) targetYears.push(targetYears.at(-1)! + 1);
   if (targetYears.length > 5) targetYears = targetYears.slice(0, 5);
 
   const enNanRole = (shortMaster: string): string => {
@@ -387,12 +422,16 @@ function buildQizhengCompactFortune(
     line1 = `洞微大限：${refNominalAge}虚岁行${active.signBranch}宫${active.palace}（${active.startAge}–${active.endAge}岁·主星${dwMaster}[${enNanRole(dwMaster)}]·常法定式）｜命主${data.mingZhu}(${data.enNan.mingElement})`;
   }
 
-  const yearEntries = targetYears.map((y) => {
+  const yearEntries = [...new Set(targetYears)].flatMap((y) => {
     const gz = getYearSixtyCycle(y);
-    const nominalAge = y - birthYear + 1;
-    const minor = limits && y === flowing?.time.flowYear
-      ? limits.currentMinorLimit
-      : data.twelvePalaces[((nominalAge - 1) % 12 + 12) % 12];
+    let computed = y === flowing?.time.flowYear ? limits : null;
+    if (!computed && flowing && data.input.gender) {
+      const target = resolveFlowTime({ kind: 'year', year: y }, data.input.birth);
+      if (target.timestamp < data.basis.utcTimestamp) return [];
+      computed = timeLords({ gender: data.input.gender, birthYear, flowYear: y, birthTimestamp: data.basis.utcTimestamp, flowTimestamp: target.timestamp, palaces: data.twelvePalaces });
+    }
+    const nominalAge = computed?.nominalAge ?? y - birthYear + 1;
+    const minor = computed?.currentMinorLimit ?? data.twelvePalaces[(nominalAge - 1) % 12];
     const masterShort = masters[minor.signBranch];
     const role = enNanRole(masterShort);
     const curTag = y === fScope.referenceYear ? '·当前' : '';
@@ -439,6 +478,8 @@ export function renderQizhengData(data: Data, question: string, options: Input['
     `【恩难仇用】\n${enNan.sect}（${enNan.sectSummary}），命主${enNan.mingZhu}${enNan.mingZhu === enNan.mingElement ? '' : `（五行${enNan.mingElement}）`}；恩${enNan.enStars.join('、')}，难${enNan.nanStars.join('、')}，仇${enNan.chouStars.join('、')}，用${enNan.yongStars.join('、')}。\n${enNan.interactions.map((item) => `${item.role}${item.star}与命主形成${item.aspect}吊照`).join('；') || '命主未见所列恩难交会。'}\n${enNan.limitation}`,
     `【恩用仇难与星曜制衡关系】\n${buildQizhengPatternRelations(data)}`,
     (() => {
+      // 兼容未指定范围的自动时间窗，明确选择本命时不推算流年。
+      if (options?.scope === 'natal' || (flowing && !limits)) return '';
       const compact = buildQizhengCompactFortune(data, question, flowing, limits);
       return compact ? `【行限与流年小限（压平精要）】\n${compact}` : '';
     })(),
@@ -475,12 +516,12 @@ export function renderQizhengData(data: Data, question: string, options: Input['
     `【问题】\n${question}`].filter(Boolean).join('\n\n');
   return { text };
 }
-export async function qizheng(input: Input) {
-  const data = await calculateQizhengData(input);
+export async function qizheng(input: Input, context?: RuntimeContext) {
+  const data = await calculateQizhengData(input, context);
   return { data, summary: { title: '七政四余', lines: [`命宫：${signs[data.mingGong]}`, `本命星曜：${data.stars.length}`, `流曜：${data.flowing ? data.flowing.time.localDateTime : '未指定'}`] }, prompt: renderQizhengData(data, input.question, input.prompt) };
 }
-export async function promptForSavedQizheng(data: unknown, source: Source, question: string, options?: Input['prompt']) {
-  const expected = await calculateQizhengData(source);
+export async function promptForSavedQizheng(data: unknown, source: Source, question: string, options?: Input['prompt'], context?: RuntimeContext) {
+  const expected = await calculateQizhengData(source, context);
   // 天文库内部缓存导致末位浮点抖动；字段和文本仍严格一致，数值允许 1e-9 的绝对误差。
   if (!sameJsonValue(data, expected, 1e-9)) throw new Error('七政四余结果与出生资料不一致。');
   const fallback = source.prompt ? { ...source.prompt, includeClassics: false } : undefined;

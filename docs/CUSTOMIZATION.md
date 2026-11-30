@@ -31,16 +31,16 @@
 
 | 变量名 | 说明 |
 | :--- | :--- |
-| `ENABLED_METHODS` | 逗号分隔的开放术数方法列表（例如 `bazi,ziwei,liuyao`）；留空表示开放全部 39 项 |
+| `ENABLED_METHODS` | 逗号分隔的开放术数方法列表（例如 `bazi,ziwei,liuyao`）；留空表示开放方法注册表中的全部方法 |
 | `ACCESS_TOKEN` | 建议使用 `wrangler secret put ACCESS_TOKEN` 写入；设置后 `/api/*` 与 `/mcp` 须携带 `Authorization: Bearer <令牌>` |
 | `MINGYU_MCP_MODE` | `/mcp` 默认工具注册模式：`full`（全量工具）或 `router`（精简 4 工具路由模式） |
 | `CORS_ORIGIN` | 浏览器跨域允许的来源（默认 `*`） |
 | `AI_BUILTIN_ENABLED` | 服务端设为 `true` 后开启 `/api/ai/status` 与 `/api/ai/chat` 流式代理 |
 | `AI_API_KEY` | 站内内置 AI 调用的上游模型 API Key（请用 Secret 存储，勿写进公开配置） |
 | `AI_BASE_URL` | 上游 OpenAI 兼容接口地址（如 `https://api.openai.com/v1`） |
-| `AI_API_TYPE` | 上游协议类型（如 `openai` / `responses`） |
+| `AI_API_TYPE` | 上游 Chat Completions 流式协议，设为 `openai` 或 `chat`，也可省略 |
 | `AI_MODEL` | 上游模型 ID |
-| `AI_TRUSTED_ORIGINS` | 允许调用站内免费内置 AI 代理的来源域名列表（逗号分隔），防止接口被第三方站点盗刷 |
+| `AI_TRUSTED_ORIGINS` | 允许调用内置 AI 代理的 Origin 列表（逗号分隔）。配置后，无 Origin 的请求须通过 `ACCESS_TOKEN` 鉴权 |
 
 > 提示：核心排盘计算、档案管理与多术数合参主要在浏览器本地执行；远程 Workers 仅承载静态资源、轻量 API 与 `/mcp` 端点，正常个人与中小流量完全符合 Cloudflare Workers 免费额度。
 

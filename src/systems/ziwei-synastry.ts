@@ -1,7 +1,9 @@
+import { normalizeZiweiRules } from './ziwei/index';
 import type { z } from 'zod';
 import type { ziweiSynastryIndependentInput } from '../schema';
+import type { RuntimeContext } from '../runtime-context';
 import { sameJsonValue } from '../json-value';
-import { calculateZiweiIndependentData, selectZiweiClassicsForPalaces, type ZiweiExactData } from './ziwei';
+import { calculateZiweiIndependentData, type ZiweiBirthSegments, selectZiweiClassicsForPalaces, type ZiweiExactData } from './ziwei';
 import { formatNatalFlying, formatScopeMutagens } from './ziwei-flying';
 import { formatCrossFlying, locateCrossFlying } from './ziwei-cross-flying';
 import { isLunarDateDiscrepancyWarning } from './birth-time';
@@ -367,20 +369,31 @@ function buildPersonHoroscope(chart: ZiweiExactData) {
   };
 }
 
-async function calculateData(input: Source) {
+async function calculateData(input: Source, context?: RuntimeContext) {
   const source = { person1: input.person1, person2: input.person2, relationship: input.relationship ?? 'marriage' as const,
     ...(input.referenceTime ? { referenceTime: input.referenceTime } : {}),
     ...(input.syncYears ? { syncYears: input.syncYears } : {}),
     ...(input.compareCandidates !== undefined ? { compareCandidates: input.compareCandidates } : {}), ...(input.comparisonPage ? { comparisonPage: input.comparisonPage } : {}), ...(input.prompt ? { prompt: input.prompt } : {}) };
-  const person = async (value: Input['person1']) => {
-    const data = await calculateZiweiIndependentData({ birth: value.birth, gender: value.gender, rules: value.rules, referenceTime: input.referenceTime });
+  const shouldCompare = input.compareCandidates ?? (!!input.comparisonPage || [source.person1, source.person2]
+    .some((value) => value.birth.clock.kind !== 'exact' && value.candidateIndex === undefined));
+  let firstSegments: ZiweiBirthSegments | undefined;
+  let secondSegments: ZiweiBirthSegments | undefined;
+  if (context?.checkCandidatePairs && shouldCompare && source.person1.birth.clock.kind !== 'exact' && source.person2.birth.clock.kind !== 'exact') {
+    const { ziweiBirthSegments } = await import('./ziwei-birth-range');
+    [firstSegments, secondSegments] = await Promise.all([
+      ziweiBirthSegments(source.person1.birth, normalizeZiweiRules(source.person1.rules)),
+      ziweiBirthSegments(source.person2.birth, normalizeZiweiRules(source.person2.rules)),
+    ]);
+    context.checkCandidatePairs(firstSegments.segments.length, secondSegments.segments.length);
+  }
+  const person = async (value: Input['person1'], prepared?: ZiweiBirthSegments) => {
+    const data = await calculateZiweiIndependentData({ birth: value.birth, gender: value.gender, rules: value.rules, referenceTime: input.referenceTime }, undefined, prepared);
     const variants: Variant[] = 'unknown' in data ? data.unknown.candidates.map((item, index) => ({ index, chart: item.chart })) : [{ index: null, chart: data }];
     if (value.candidateIndex !== undefined && !variants[value.candidateIndex]) throw new Error(`紫微出生候选索引超出范围：共有 ${variants.length} 项。`);
     const chosen = 'unknown' in data ? (value.candidateIndex === undefined ? null : variants[value.candidateIndex]) : variants[0];
     return { data, variants, chosen };
   };
-  const first = await person(source.person1), second = await person(source.person2);
-  const shouldCompare = input.compareCandidates ?? (!!input.comparisonPage || !first.chosen || !second.chosen);
+  const first = await person(source.person1, firstSegments), second = await person(source.person2, secondSegments);
   if (!shouldCompare && (!first.chosen || !second.chosen)) throw new Error('不比较全部候选时，须为出生时间不确定者指定候选。');
   const selected = first.chosen && second.chosen ? (() => {
     const baseEvidence = compatibility(first.chosen.chart.natal, second.chosen.chart.natal);
@@ -572,12 +585,12 @@ function render(data: Data, question: string, options?: Input['prompt']) {
     `【限制】\n${data.limitation}\n同支宫位与跨盘四化不代表关系结果；未命中也不代表有利或不利。`, `【问题】\n${question}`].filter(Boolean).join('\n\n');
   return { text };
 }
-export async function ziweiSynastryIndependent(input: Input) {
-  const data = await calculateData(input);
+export async function ziweiSynastryIndependent(input: Input, context?: RuntimeContext) {
+  const data = await calculateData(input, context);
   return { data, summary: { title: '紫微双人合盘', lines: [data.selected ? `已选择双盘：${data.selected.evidence.overlays.length} 条宫位叠合` : '出生候选尚未确定', ...(data.comparison ? [`候选组合：${data.comparison.total}`] : [])] }, prompt: render(data, input.question, input.prompt) };
 }
-export async function promptForSavedZiweiSynastryIndependent(data: unknown, source: Source, question: string, options?: Input['prompt']) {
-  const expected = await calculateData(source);
+export async function promptForSavedZiweiSynastryIndependent(data: unknown, source: Source, question: string, options?: Input['prompt'], context?: RuntimeContext) {
+  const expected = await calculateData(source, context);
   if (!sameJsonValue(data, expected)) throw new Error('紫微双盘与双方出生资料不一致。');
   const fallback = source.prompt ? { ...source.prompt, includeClassics: false } : undefined;
   return render(expected, question, options ?? fallback);

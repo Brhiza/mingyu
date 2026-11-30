@@ -269,7 +269,7 @@ export function detectBaziSpecialPatterns(
       name: '六阴朝阳格',
       category: '暗拱暗冲格',
       status: breaking.length === 0 ? '条件成立' : '成中有破',
-      basis: '辛金日主配戊子时，以子中癸水暗动合巳中丙火官星',
+      basis: '辛金日主配戊子时，时干戊合子中癸，戊禄在巳引出丙火正官',
       breakingFactors: breaking,
       guidance: '六阴朝阳喜西北金水运助势，忌丙丁午火填实冲子',
     });

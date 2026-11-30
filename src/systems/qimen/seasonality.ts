@@ -29,6 +29,8 @@ const officers: Record<string, { fortune: '吉' | '凶' | '平'; meaning: string
 export function buildSeasonality(ganzhi: { year: string; month: string; day: string; hour: string }, date: Date, referenceDate: Date = date, offsetMinutes = 480): NonNullable<QimenData['seasonality']> {
   const local = new Date(date.getTime() + offsetMinutes * 60_000);
   const year = local.getUTCFullYear(), month = local.getUTCMonth() + 1, day = local.getUTCDate();
+  const civilYear = new Date(referenceDate.getTime() + offsetMinutes * 60_000).getUTCFullYear();
+  if (civilYear < 1900 || civilYear > 2200) throw new Error('奇门月相证据当前支持 1900-2200 年的当地钟表。');
   const reference = new Date(referenceDate.getTime() + 8 * 3_600_000);
   const time = SolarTime.fromYmdHms(reference.getUTCFullYear(), reference.getUTCMonth() + 1, reference.getUTCDate(), reference.getUTCHours(), reference.getUTCMinutes(), reference.getUTCSeconds());
   const term = time.getTerm(), currentJieQi = term.getName(), start = term.getJulianDay().getSolarTime();
@@ -46,7 +48,6 @@ export function buildSeasonality(ganzhi: { year: string; month: string; day: str
   else if (isSheng(dayElement, seasonalElement)) { seasonRelation = '被耗'; seasonRelationDescription = `${dayStem}之${dayElement}生节令${seasonalElement}，泄气被耗。`; }
   else if (isKe(seasonalElement, dayElement)) { seasonRelation = '受克'; seasonRelationDescription = `节令${seasonalElement}克${dayStem}之${dayElement}，受制不吉。`; }
   else { seasonRelation = '持平'; seasonRelationDescription = `${dayStem}之${dayElement}克节令${seasonalElement}，虽能克令但亦耗力，持平。`; }
-  if (reference.getUTCFullYear() < 1900 || reference.getUTCFullYear() > 2200) throw new Error('奇门月相证据当前支持 1900-2200 年的当地钟表。');
   const lunarDay = SolarDay.fromYmd(year, month, day).getLunarDay();
   const lunar = lunarDay.getPhase(), lunarPhaseDetail = lunar.getName();
   const lunarPhase = (['新月', '上弦', '上弦', '满月', '满月', '下弦', '下弦', '下弦'] as const)[lunar.getIndex()];

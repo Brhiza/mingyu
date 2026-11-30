@@ -3,7 +3,7 @@ import { z, ZodError } from 'zod';
 import { calculate, inputSchemas, reprompt, repromptInput, type Method } from './core';
 import { getPromptCatalog } from './catalog';
 import { enabledMethods } from './mcp';
-import { createRepromptInput, methodLabels } from './schema';
+import { createRepromptRequest, methodLabels } from './schema';
 import { resolveRepromptPayload, toCompactResult, type CompactableCalculationResult } from './compact';
 import { normalizeAgentToolInput } from './tool-input-normalizer';
 
@@ -13,9 +13,26 @@ interface ParsedArgs {
   flags: Map<string, string | boolean>;
 }
 
+const commonValues = ['output'];
+const commandValues: Record<string, readonly string[]> = {
+  methods: [],
+  schema: ['method'],
+  prompts: ['method'],
+  calculate: ['method', 'input', 'input-file', 'lang', 'output-language'],
+  reprompt: ['method', 'input', 'input-file', 'lang', 'output-language', 'result', 'result-file',
+    'token', 'token-file', 'question', 'current-time', 'prompt'],
+};
+const commandBooleans: Record<string, readonly string[]> = {
+  calculate: ['stdin', 'compact'],
+  reprompt: ['stdin'],
+};
+
 function parseArgs(argv: string[]): ParsedArgs {
   const positionals: string[] = [];
   const flags = new Map<string, string | boolean>();
+  // Flags may precede the command. The group of value-taking names is shared
+  // for scanning, then each flag is checked against the selected command.
+  const allValues = new Set([...commonValues, ...Object.values(commandValues).flat()]);
 
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i];
@@ -23,30 +40,27 @@ function parseArgs(argv: string[]): ParsedArgs {
       positionals.push(...argv.slice(i + 1));
       break;
     }
-    if (token === '-h' || token === '--help') {
-      flags.set('help', true);
-      continue;
+    if (token === '-h') { flags.set('help', true); continue; }
+    if (!token.startsWith('--')) { positionals.push(token); continue; }
+    const eq = token.indexOf('=');
+    const key = token.slice(2, eq === -1 ? undefined : eq);
+    if (allValues.has(key)) {
+      const value = eq === -1 ? argv[i + 1] : token.slice(eq + 1);
+      if (!value || (eq === -1 && (value.startsWith('--') || value === '-h'))) throw new Error(`--${key} 缺少参数值。`);
+      flags.set(key, value);
+      if (eq === -1) i++;
+    } else {
+      const value = eq === -1 ? undefined : token.slice(eq + 1);
+      if (value !== undefined && value !== 'true' && value !== 'false') throw new Error(`--${key} 只接受 true 或 false。`);
+      flags.set(key, value === undefined || value === 'true');
     }
-    if (token.startsWith('--')) {
-      const eq = token.indexOf('=');
-      if (eq !== -1) {
-        flags.set(token.slice(2, eq), token.slice(eq + 1));
-      } else {
-        const key = token.slice(2);
-        const next = argv[i + 1];
-        if (next !== undefined && !next.startsWith('-')) {
-          flags.set(key, next);
-          i++;
-        } else {
-          flags.set(key, true);
-        }
-      }
-      continue;
-    }
-    positionals.push(token);
   }
 
   const [command, ...rest] = positionals;
+  if (command && Object.hasOwn(commandValues, command)) {
+    const allowed = new Set([...commonValues, 'help', 'pretty', ...commandValues[command], ...(commandBooleans[command] ?? [])]);
+    for (const key of flags.keys()) if (!allowed.has(key)) throw new Error(`${command} 不支持 --${key}。`);
+  }
   return { command, positionals: rest, flags };
 }
 
@@ -152,7 +166,7 @@ async function main() {
     await emitOutput(
       {
         methods: Object.fromEntries(selected.map((m) => [m, z.toJSONSchema(inputSchemas[m])])),
-        reprompt: z.toJSONSchema(createRepromptInput(selected)),
+        reprompt: z.toJSONSchema(createRepromptRequest(selected)),
       },
       flags,
     );
@@ -236,7 +250,7 @@ async function main() {
           : parsedPayload;
     }
 
-    const { payload } = await resolveRepromptPayload(rawPayload);
+    const { payload } = await resolveRepromptPayload(createRepromptRequest(enabled).parse(rawPayload));
     const parsed = repromptInput.parse(payload);
     if (!enabled.includes(parsed.method)) {
       throw new Error(`术数不存在或未启用：${parsed.method}`);

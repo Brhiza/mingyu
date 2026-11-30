@@ -5,23 +5,27 @@ on:
     branches: [main, master, v2]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
         with:
-          version: 11.25.0
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          cache: true
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -40,6 +44,9 @@ jobs:
 
       - name: Build standalone CLI bundle
         run: pnpm build:cli
+
+      - name: Build BaZi CLI preset
+        run: pnpm build:cli-variant -- --preset=bazi
 
       - name: Verify Worker & MCP profiles
         run: |

@@ -1,9 +1,18 @@
 import { defineConfig } from 'vite';
+import { bundleLicenseEntries } from './scripts/bundle-licenses.mjs';
 
 export default defineConfig({
   publicDir: false,
   define: { __MINGYU_BROWSER_ASSETS__: 'false', __MINGYU_WORKER_ASSETS__: 'false' },
   ssr: { target: 'node', noExternal: true },
+  plugins: [{
+    name: 'mingyu-mcp-licenses',
+    generateBundle() {
+      for (const { name, data } of bundleLicenseEntries(import.meta.dirname)) {
+        this.emitFile({ type: 'asset', fileName: name, source: data });
+      }
+    },
+  }],
   build: {
     ssr: 'src/mcp-stdio.ts',
     outDir: 'dist-mcp',

@@ -20,6 +20,25 @@ export interface UseAutoDivinationHistoryOptions {
   restoredRecord?: RestoredDivinationRef | null;
 }
 
+export interface LiveDivinationSnapshot {
+  boardSignature: string;
+  calculationKey: string;
+  payload: Record<string, unknown>;
+  result: unknown;
+  prompt: string;
+  question: string;
+}
+
+export function currentLiveDivinationSnapshot(
+  snapshot: LiveDivinationSnapshot | null,
+  boardSignature: string,
+  calculationKey: string,
+  available: boolean,
+): LiveDivinationSnapshot | null {
+  return available && snapshot?.boardSignature === boardSignature &&
+    snapshot.calculationKey === calculationKey ? snapshot : null;
+}
+
 /**
  * 从算子返回结果中提取可用于历史记录展示的摘要标题。
  */
@@ -109,9 +128,15 @@ export function useAutoDivinationHistory(options: UseAutoDivinationHistoryOption
     }
   }, []);
 
-  const commitNow = React.useCallback(() => {
+  const savingRef = React.useRef(false);
+  const queuedSaveRef = React.useRef(false);
+  const commitNow = React.useCallback(async function commit() {
     clearPendingTimer();
     const cur = latestRef.current;
+    if (savingRef.current) {
+      queuedSaveRef.current = true;
+      return;
+    }
     if (!cur.enabled || !cur.boardSignature || !cur.payload || !cur.payloadJson || !cur.result) {
       return;
     }
@@ -119,30 +144,12 @@ export function useAutoDivinationHistory(options: UseAutoDivinationHistoryOption
     const effectiveTitle = cur.question.trim() || summaryTitle || '';
     const prev = savedRef.current;
 
-    if (prev && prev.boardSignature === cur.boardSignature) {
-      if (prev.lastQuestion === effectiveTitle && prev.lastInputJson === cur.payloadJson) {
-        return;
-      }
-      const updated = saveDivinationRecord({
-        id: prev.recordId,
-        type: 'divination',
-        method: cur.method,
-        ...(cur.methodLabel ? { methodLabel: cur.methodLabel } : {}),
-        question: effectiveTitle,
-        caseId: null,
-        inputJson: cur.payloadJson,
-        result: cur.result,
-      });
-      savedRef.current = {
-        boardSignature: cur.boardSignature,
-        recordId: updated.id,
-        lastQuestion: effectiveTitle,
-        lastInputJson: cur.payloadJson,
-      };
-      return;
-    }
+    const sameBoard = prev?.boardSignature === cur.boardSignature;
+    if (sameBoard && prev.lastQuestion === effectiveTitle && prev.lastInputJson === cur.payloadJson) return;
 
-    const created = saveDivinationRecord({
+    savingRef.current = true;
+    const saved = await saveDivinationRecord({
+      ...(sameBoard ? { id: prev.recordId } : {}),
       type: 'divination',
       method: cur.method,
       ...(cur.methodLabel ? { methodLabel: cur.methodLabel } : {}),
@@ -151,12 +158,22 @@ export function useAutoDivinationHistory(options: UseAutoDivinationHistoryOption
       inputJson: cur.payloadJson,
       result: cur.result,
     });
-    savedRef.current = {
-      boardSignature: cur.boardSignature,
-      recordId: created.id,
-      lastQuestion: effectiveTitle,
-      lastInputJson: cur.payloadJson,
-    };
+    savingRef.current = false;
+    if (saved && savedRef.current === prev) {
+      savedRef.current = {
+        boardSignature: cur.boardSignature,
+        recordId: saved.id,
+        lastQuestion: effectiveTitle,
+        lastInputJson: cur.payloadJson,
+      };
+    }
+    const latest = latestRef.current;
+    const queued = queuedSaveRef.current;
+    queuedSaveRef.current = false;
+    if ((queued && latest !== cur) || (latest.boardSignature === cur.boardSignature &&
+        (latest.question !== cur.question || latest.payloadJson !== cur.payloadJson))) {
+      void commit();
+    }
   }, [clearPendingTimer]);
 
   React.useEffect(() => {
@@ -179,14 +196,14 @@ export function useAutoDivinationHistory(options: UseAutoDivinationHistoryOption
 
     if (!isSameSavedBoard) {
       if (mode === 'immediate') {
-        commitNow();
+        void commitNow();
       }
       return;
     }
 
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
-      commitNow();
+      void commitNow();
     }, 450);
 
     return clearPendingTimer;
@@ -202,5 +219,12 @@ export function useAutoDivinationHistory(options: UseAutoDivinationHistoryOption
     result,
   ]);
 
-  return { saveNow: commitNow };
+  const saveNow = React.useCallback(() => {
+    const latest = latestRef.current;
+    if (!enabled || latest.boardSignature !== boardSignature || latest.result !== result ||
+      latest.payloadJson !== payloadJson || latest.question !== question) return;
+    void commitNow();
+  }, [boardSignature, commitNow, enabled, payloadJson, question, result]);
+
+  return { saveNow };
 }

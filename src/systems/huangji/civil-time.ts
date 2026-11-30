@@ -21,12 +21,15 @@ export function formatFixedTimezoneOffset(value: number) {
 export function formatCivilDateTime(value: CivilDateTimeParts) {
   return `${String(value.year).padStart(4, '0')}-${pad(value.month)}-${pad(value.day)}T${pad(value.hour)}:${pad(value.minute)}:${pad(value.second)}`;
 }
-function validate(value: CivilDateTimeParts) {
+export function validateCivilDate(value: Pick<CivilDateTimeParts, 'year' | 'month' | 'day'>) {
   if (!Number.isInteger(value.year) || value.year < 1 || value.year > 9999) throw new Error('公历年份需在 1-9999 之间。');
   if (!Number.isInteger(value.month) || value.month < 1 || value.month > 12) throw new Error('月份需在 1-12 之间。');
   const leap = value.year % 4 === 0 && (value.year % 100 !== 0 || value.year % 400 === 0);
   const max = value.month === 2 ? (leap ? 29 : 28) : [4, 6, 9, 11].includes(value.month) ? 30 : 31;
   if (!Number.isInteger(value.day) || value.day < 1 || value.day > max) throw new Error(`${value.year}年${value.month}月不存在第${value.day}日。`);
+}
+function validate(value: CivilDateTimeParts) {
+  validateCivilDate(value);
   if (![value.hour, value.minute, value.second].every(Number.isInteger) || value.hour < 0 || value.hour > 23 || value.minute < 0 || value.minute > 59 || value.second < 0 || value.second > 59) throw new Error('当地钟表时间需使用有效的 24 小时时分秒。');
 }
 function formatter(timeZoneId: string) {

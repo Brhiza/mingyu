@@ -35,6 +35,7 @@ export interface HomeActionNavigate {
 }
 
 export interface HomeExecutionDeps {
+  isCurrent: () => boolean;
   personalCases: PersonalCase[];
   homeInstantTimeStandard: 'beijing' | 'true-solar';
   homeInstantPlace: {
@@ -60,11 +61,12 @@ function pickRandomHomeCastId(): string | null {
 export async function launchInstantFromHomeAction(
   deps: Pick<
     HomeExecutionDeps,
-    'homeInstantTimeStandard' | 'homeInstantPlace' | 'navigateToRoute' | 'openResult'
+    'homeInstantTimeStandard' | 'homeInstantPlace' | 'isCurrent' | 'navigateToRoute' | 'openResult'
   >,
   customQuestion?: string,
   overrideChoice?: 'bazi' | 'ziwei' | 'astrolabe' | 'qimen' | 'liuren' | 'qizheng',
 ): Promise<void> {
+  if (!deps.isCurrent()) return;
   const choice = overrideChoice ?? 'bazi';
   const userQ = customQuestion?.trim() ?? '';
   const q = userQ || '未指定具体问题';
@@ -83,9 +85,10 @@ export async function launchInstantFromHomeAction(
     prompt?: { text: string };
     data?: unknown;
   };
+  if (!deps.isCurrent()) return;
   const isDirectInstant = method === 'qimen' || method === 'liuren';
   const finalMethod: Method = isDirectInstant ? method : 'instant';
-  const savedInstant = saveDivinationRecord({
+  const savedInstant = await saveDivinationRecord({
     type: 'instant',
     method: finalMethod,
     question: userQ,
@@ -96,13 +99,14 @@ export async function launchInstantFromHomeAction(
     inputJson: JSON.stringify(payload),
     result: res,
   });
+  if (!deps.isCurrent()) return;
   deps.navigateToRoute('result', {
     featureId: finalMethod,
     method: finalMethod,
     domain: 'divination',
     resultRef: {
       mode: 'divination',
-      recordId: savedInstant.id,
+      recordId: savedInstant?.id,
     },
   });
   await deps.openResult({
@@ -120,6 +124,7 @@ export async function quickExecuteHomeTileAction(
   customQuestion?: string,
   castNumbers?: number[],
 ): Promise<void> {
+  if (!deps.isCurrent()) return;
   const targetId = itemId === 'random-divination' ? pickRandomHomeCastId() : itemId;
   if (!targetId) return;
 
@@ -297,7 +302,8 @@ export async function quickExecuteHomeTileAction(
     prompt?: { text: string };
     data?: unknown;
   };
-  const savedDiv = saveDivinationRecord({
+  if (!deps.isCurrent()) return;
+  const savedDiv = await saveDivinationRecord({
     type: 'divination',
     method: calcMethod,
     question: userQ,
@@ -305,6 +311,7 @@ export async function quickExecuteHomeTileAction(
     inputJson: JSON.stringify(payload),
     result: res,
   });
+  if (!deps.isCurrent()) return;
   deps.setCurrentDivinationMethod(calcMethod as DivinationCenterMethod);
   deps.navigateToRoute('result', {
     featureId: calcMethod,
@@ -312,7 +319,7 @@ export async function quickExecuteHomeTileAction(
     domain: 'divination',
     resultRef: {
       mode: 'divination',
-      recordId: savedDiv.id,
+      recordId: savedDiv?.id,
     },
   });
   await deps.openResult({

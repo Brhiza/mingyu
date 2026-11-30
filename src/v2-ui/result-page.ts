@@ -19,8 +19,8 @@ import {
   preloadVisualBoardAssets,
   renderVisualBoard,
 } from '../web-boards';
-import { createBoardDetailBar, createBoardModalTrigger } from '../web-boards/dom';
-import { clearReportView, extractReportSections, renderReportView } from '../web-report';
+import { createBoardDetailBar, createBoardModalTrigger, destroyBoardModal } from '../web-boards/dom';
+import { clearReportView, extractReportSections, hasReportContent, renderReportView } from '../web-report';
 import { applyGlobalRulesToPayload, loadGlobalRules } from '../web-settings';
 import {
   getSynastryRelationshipOption,
@@ -45,22 +45,32 @@ import {
 } from '../router-model/chart-assistant';
 import {
   formatCaseSummary,
+  getActiveCaseId,
+  getPersonalCaseById,
   type PersonalCase,
 } from './cases-store';
+import { resultInputKey, ResultCache } from './result-cache';
 import { createCustomSelect } from './custom-select';
 import {
   DEFAULT_SUPPLEMENTARY_VALUES,
   formatSupplementaryAppendix,
+  inferInspirationMode,
   openQuestionInspirationModal,
   type SupplementaryInfoValues,
 } from './inspiration-modals';
-import { distillPromptForBrief, distillPromptForUser } from '../prompt-profile';
+import {
+  distillPromptForBrief,
+  distillPromptForUser,
+  stripQuestionSectionFromPrompt,
+} from '../prompt-profile';
 import {
   evaluateCompatMethodReadiness,
   evaluatePersonalMethodReadiness,
 } from './birth-completeness';
 import {
-  assembleMultiCompatResult,
+  normalizeCompatibilityPayload,
+  normalizeCompatSystems,
+  type MultiCompatData,
   readSavedCompatSystems,
   runMultiCompat,
   saveCompatSystems,
@@ -73,6 +83,7 @@ import {
   buildCompatibilityChartPayload,
   buildPersonalChartPayload,
   inferCompatibilityFlowFromQuestion,
+  hasExactBirthTime,
   isCompatibilityChartMethod,
   isPersonalChartMethod,
   resolveSyncYearsRange,
@@ -126,12 +137,22 @@ function supportsUiClassicsTier(method: Method): boolean {
   return supportsClassicalReferences(method) && !METHODS_WITHOUT_CLASSICS_TIER.has(method);
 }
 
+export interface ResultViewState {
+  compatibilityView: 'overview' | 'single';
+  flowYear: number | null;
+  syncYearsPreset: SyncYearsPreset;
+  referenceTime?: string;
+  relationship?: SynastryRelationship;
+  selectedCompatSystems?: CompatibilityChartTabId[];
+}
+
 export interface ResultPageContext {
   mode: 'personal' | 'compatibility' | 'divination';
   activeMethod: Method;
   person?: PersonalCase;
   partner?: PersonalCase;
   compatibilityRelationship?: SynastryRelationship;
+  viewState?: ResultViewState;
   question?: string;
   initialPayload?: Record<string, unknown>;
   initialResult?: {
@@ -144,9 +165,10 @@ export interface ResultPageContext {
 export interface ResultPageOptions {
   container: HTMLElement;
   sharedAiPane: HTMLElement | null;
-  onBackToForm: (method: Method) => void;
+  onBackToForm: (method: Method, mode?: ResultPageContext['mode']) => void;
   onOpenSwitchPerson?: () => void;
   onActiveMethodChange?: (method: Method) => void;
+  onResultInvalidated?: () => void;
   onActiveResultChange?: (
     method: Method,
     payload: Record<string, unknown>,
@@ -156,11 +178,13 @@ export interface ResultPageOptions {
       data?: unknown;
       followUps?: Array<{ label: string; question: string; reason?: string }>;
     },
+    viewState?: ResultViewState,
   ) => void;
   onMobileAssistantToggle?: (isOpen: boolean) => void;
 }
 
 export interface ResultPageController {
+  dispose: () => void;
   openWithContext: (ctx: ResultPageContext) => Promise<void>;
   prepareForTransition: (mode?: 'personal' | 'compatibility' | 'divination', method?: Method) => void;
   refreshForActiveCase: (person: PersonalCase) => Promise<void>;
@@ -227,6 +251,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     onOpenSwitchPerson,
     onActiveMethodChange,
     onActiveResultChange,
+    onResultInvalidated,
     onMobileAssistantToggle,
   } = options;
 
@@ -248,6 +273,10 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   let questionDraft = '';
   let lastAppliedQuestion = '';
   let computeToken = 0;
+  let disposed = false;
+  const lifetime = new AbortController();
+  const listenerOptions = { signal: lifetime.signal };
+  let unbindViewport: (() => void) | undefined;
 
   let latestPayload: Record<string, unknown> = {};
   let latestResult: {
@@ -259,7 +288,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   } | null = null;
 
   let selectedHecanSystems: HecanSystemId[] = readSavedHecanSystems();
-  const hecanSystemCache = new Map<string, HecanComputedEntry>();
+  const hecanSystemCache = new ResultCache<HecanComputedEntry>();
   let latestHecanComputedMap: Partial<Record<HecanSystemId, HecanComputedEntry>> = {};
   let latestHecanOmitted: HecanOmittedEntry[] = [];
   let latestHecanIncludeClassics = includeClassics;
@@ -267,8 +296,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
 
   let compatViewMode: 'overview' | 'single' = 'overview';
   let selectedCompatSystems: CompatibilityChartTabId[] = readSavedCompatSystems();
-  const compatSystemCache = new Map<string, CompatComputedEntry>();
-  let latestCompatComputedMap: Partial<Record<CompatibilityChartTabId, CompatComputedEntry>> = {};
+  const compatSystemCache = new ResultCache<CompatComputedEntry>();
 
   function isCompatOverviewMode(): boolean {
     return currentCtx?.mode === 'compatibility' && compatViewMode === 'overview';
@@ -288,26 +316,24 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     return names.length > 3 ? `多术数合参（${names.length}项）` : '多术数合参';
   }
 
-  const resultCache = new Map<
-    string,
-    {
-      payload: Record<string, unknown>;
-      result: { summary?: unknown; prompt?: { text: string }; data?: unknown };
-    }
-  >();
+  const resultCache = new ResultCache<{
+    payload: Record<string, unknown>;
+    result: NonNullable<ResultPageContext['initialResult']>;
+  }>();
+  let referenceTime = '';
 
-  function getCaseSignature(
-    person?: PersonalCase,
-    partner?: PersonalCase,
-    question?: string,
-  ): string {
-    const classicsKey = includeClassics ? 'cls:1' : 'cls:0';
-    if (!person) return `div:${question ?? ''}:${classicsKey}`;
-    const p1 = `${person.id}:${person.gender}:${person.calendar}:${person.isLeapMonth}:${person.year}-${person.month}-${person.day}:${person.timeIndex}:${person.birthHour}:${person.birthMinute}:${person.useTrueSolarTime}:${person.birthPlace}:${person.longitude ?? ''}`;
-    const p2 = partner
-      ? `|${partner.id}:${partner.gender}:${partner.calendar}:${partner.year}-${partner.month}-${partner.day}:${partner.timeIndex}:${partner.birthHour}:${partner.birthMinute}`
-      : '';
-    return `${p1}${p2}|q:${question ?? ''}|${classicsKey}`;
+  function getResultViewState(): ResultViewState | undefined {
+    if (currentCtx?.mode !== 'compatibility' && currentCtx?.mode !== 'personal') return undefined;
+    return {
+      compatibilityView: compatViewMode,
+      flowYear: selectedFlowYear,
+      syncYearsPreset: selectedSyncYearsPreset,
+      referenceTime,
+      ...(currentCtx.mode === 'compatibility' ? {
+        relationship: compatRelationship,
+        selectedCompatSystems,
+      } : {}),
+    };
   }
 
   let mobileAssistantOpen = false;
@@ -381,6 +407,8 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
 
   function showLoadingError(message: string) {
     loadingBanner.className = 'workspace-ui-surface workspace-result-skeleton is-error';
+    loadingBanner.removeAttribute('aria-busy');
+    loadingBanner.setAttribute('aria-label', '排盘计算失败');
     loadingBanner.textContent = `排盘计算失败：${message}`;
     loadingBanner.hidden = false;
   }
@@ -396,7 +424,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   birthCompletenessAction.className = 'workspace-ui-button is-secondary is-small';
   birthCompletenessAction.textContent = '补齐资料';
   birthCompletenessAction.addEventListener('click', () => {
-    onBackToForm(currentCtx?.activeMethod ?? 'bazi');
+    onBackToForm(currentCtx?.activeMethod ?? 'bazi', currentCtx?.mode);
   });
   birthCompletenessBanner.append(birthCompletenessText, birthCompletenessAction);
 
@@ -538,8 +566,8 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
         chartInteractiveBar.hidden = true;
         return;
       }
-      const p1Exact = person.timeIndex !== 'unknown' && !person.reverseSource;
-      const p2Exact = partner.timeIndex !== 'unknown' && !partner.reverseSource;
+      const p1Exact = hasExactBirthTime(person);
+      const p2Exact = hasExactBirthTime(partner);
 
       if (method === 'bazi-synastry') {
         const canBaziFortune = p1Exact && p2Exact && Boolean(person.gender) && Boolean(partner.gender);
@@ -558,15 +586,15 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       }
 
       if (method === 'ziwei-synastry') {
-        renderFlowYearControls('流年参考年份', `当前默认（${flowCurrentYear} 年）`);
         if (p1Exact && p2Exact) {
+          renderFlowYearControls('流年参考年份', `当前默认（${flowCurrentYear} 年）`);
           renderSyncYearsControls(method);
         }
-        chartInteractiveBar.hidden = false;
+        chartInteractiveBar.hidden = chartInteractiveBar.childElementCount === 0;
         return;
       }
 
-      if (method === 'astrolabe-synastry') {
+      if (method === 'astrolabe-synastry' && p1Exact && p2Exact) {
         renderFlowYearControls('流年行运切片', '仅看本命合盘');
         renderSyncYearsControls(method);
         chartInteractiveBar.hidden = false;
@@ -581,8 +609,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
 
     if (method === 'bazi-ziwei') {
       const canHecanFlow =
-        person.timeIndex !== 'unknown' &&
-        !person.reverseSource &&
+        hasExactBirthTime(person) &&
         selectedHecanSystems.some(
           (id) => id === 'bazi' || id === 'ziwei' || id === 'astrolabe' || id === 'qizheng',
         );
@@ -599,7 +626,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       method === 'qizheng' ||
       method === 'vedic';
 
-    if (!canSwitchFlow) {
+    if (!canSwitchFlow || !hasExactBirthTime(person)) {
       chartInteractiveBar.hidden = true;
       return;
     }
@@ -613,7 +640,8 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   }
 
   function renderHecanConfigPanel(person: PersonalCase, data?: MultiHecanData | null) {
-    const availableIds = getAvailableHecanSystems(person);
+    const hecanPolicy = loadGlobalRules().hecan.missingLocationPolicy;
+    const availableIds = getAvailableHecanSystems(person, { missingLocationPolicy: hecanPolicy });
     const allAvailableSelected =
       availableIds.length > 0 && availableIds.every((id) => selectedHecanSystems.includes(id));
 
@@ -672,7 +700,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     grid.setAttribute('aria-label', '选择参与合参的术数');
 
     for (const sys of HECAN_SYSTEMS) {
-      const avail = getHecanSystemAvailability(person, sys.id);
+      const avail = getHecanSystemAvailability(person, sys.id, { missingLocationPolicy: hecanPolicy });
       const isSelected = selectedHecanSystems.includes(sys.id);
       const chip = document.createElement('button');
       chip.type = 'button';
@@ -911,6 +939,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   function attachReportModalTrigger() {
     for (const stale of Array.from(boardContainer.querySelectorAll<HTMLElement>('[data-report-modal-trigger="1"]'))) {
       const parentBar = stale.parentElement;
+      destroyBoardModal(stale);
       stale.remove();
       if (parentBar?.classList.contains('wb-detail-actions-bar') && parentBar.childElementCount === 0) {
         parentBar.remove();
@@ -1056,11 +1085,13 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     return wrap;
   }
 
+  let customDrawerEl: HTMLElement | null = null;
   function syncContextExtractBar() {
     const method = currentCtx?.activeMethod;
     if (!method) {
       contextExtractBar.hidden = true;
       contextExtractBar.replaceChildren();
+      if (customDrawerEl) customDrawerEl.hidden = true;
       return;
     }
     const showCoreDiv = DIVINATION_CORE_METHODS.has(method);
@@ -1070,10 +1101,12 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     if (!showCoreDiv && !showCardLot && !isCompat) {
       contextExtractBar.hidden = true;
       contextExtractBar.replaceChildren();
+      if (customDrawerEl) customDrawerEl.hidden = true;
       return;
     }
 
     contextExtractBar.hidden = false;
+    if (customDrawerEl) customDrawerEl.hidden = false;
     contextExtractBar.replaceChildren();
 
     if (!isCompat && (showCoreDiv || showCardLot)) {
@@ -1192,17 +1225,22 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     }
   }
 
-  const composerToolbar = document.createElement('div');
-  composerToolbar.className = 'workspace-prompt-composer-toolbar';
-
   const inspirationBtn = document.createElement('button');
   inspirationBtn.type = 'button';
-  inspirationBtn.className =
-    'workspace-ui-button is-secondary is-small workspace-question-picker-trigger';
+  inspirationBtn.className = 'workspace-prompt-inspiration-btn';
   inspirationBtn.textContent = '✦ 问题灵感';
   inspirationBtn.addEventListener('click', () => {
+    const activeMethod = currentCtx?.activeMethod;
+    const mode =
+      currentCtx?.mode === 'compatibility'
+        ? 'compatibility'
+        : currentCtx?.mode === 'divination'
+          ? 'divination'
+          : inferInspirationMode(activeMethod);
     openQuestionInspirationModal({
-      method: currentCtx?.activeMethod,
+      method: activeMethod,
+      mode,
+      compatRelationship: mode === 'compatibility' ? compatRelationship : undefined,
       selectedQuestion: questionDraft.trim(),
       onSelect: (selected) => {
         questionDraft = selected;
@@ -1213,14 +1251,9 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     });
   });
 
-  composerToolbar.append(inspirationBtn);
-
   // 提示词复制辅助函数（全页唯一复制按钮）
   async function copyActivePrompt(triggerBtn?: HTMLButtonElement, labelEl?: HTMLElement) {
-    const text =
-      latestResult?.prompt?.text ??
-      deliveryPreviewPre.textContent ??
-      '';
+    const text = resolveShareText();
     if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
@@ -1307,7 +1340,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   const externalShareBar = document.createElement('div');
   externalShareBar.className = 'workspace-external-share-bar';
   const resolveShareText = () =>
-    (latestResult?.prompt?.text ?? deliveryPreviewPre.textContent ?? '').trim();
+    (latestResult?.prompt?.text ?? '').trim();
 
   function renderExternalShareButtons() {
     externalShareBar.replaceChildren();
@@ -1327,9 +1360,20 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       shareBtn.addEventListener('click', async () => {
         const text = resolveShareText();
         if (!text) return;
-        const { copied } = await launchExternalAiClient(client, text);
+        const { copied, mode, webUrl } = await launchExternalAiClient(client, text);
+        if (disposed || text !== resolveShareText()) return;
         if (copied) {
           labelSpan.textContent = '已复制';
+          if (mode === 'none' && webUrl && !shareBtn.nextElementSibling?.matches('[data-share-web-fallback]')) {
+            const link = document.createElement('a');
+            link.className = 'workspace-ui-button is-secondary is-small';
+            link.dataset.shareWebFallback = '';
+            link.href = webUrl;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = '打开网页版';
+            shareBtn.after(link);
+          }
           setTimeout(() => {
             labelSpan.textContent = client.label;
           }, 1800);
@@ -1351,12 +1395,14 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       });
       externalShareBar.appendChild(nativeShareBtn);
     }
+    externalShareBar.dataset.count = String(externalShareBar.childElementCount);
     externalShareBar.hidden = externalShareBar.childElementCount === 0;
+    for (const button of externalShareBar.querySelectorAll('button')) button.disabled = !resolveShareText();
   }
 
   renderExternalShareButtons();
   if (typeof window !== 'undefined') {
-    window.addEventListener(EXTERNAL_AI_JUMP_CHANGED_EVENT, renderExternalShareButtons);
+    window.addEventListener(EXTERNAL_AI_JUMP_CHANGED_EVENT, renderExternalShareButtons, listenerOptions);
   }
 
   // 共用自定义提问输入模块（在提示词模式内直接修改，自动识别提问方向）
@@ -1376,19 +1422,37 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   questionFieldTitle.hidden = true;
   const questionTextarea = document.createElement('textarea');
   questionTextarea.className = 'workspace-ui-control';
-  questionTextarea.rows = 4;
-  questionTextarea.setAttribute('aria-label', '输入想问的具体问题');
-  questionTextarea.placeholder = '输入想问的事，自动识别解读方向…';
+  let questionInputTimer: number | null = null;
+  questionTextarea.rows = 3;
+  questionTextarea.setAttribute('aria-label', '输入想问的具体问题（选填）');
+  questionTextarea.placeholder = '选填：直接复制可不填问题，也可在此写清想问的事…';
   questionTextarea.addEventListener('input', () => {
     questionDraft = questionTextarea.value;
+    if (questionInputTimer !== null) {
+      window.clearTimeout(questionInputTimer);
+    }
+    questionInputTimer = window.setTimeout(() => {
+      questionInputTimer = null;
+      if (questionDraft.trim() !== lastAppliedQuestion) {
+        void applyCustomQuestionFromInput();
+      }
+    }, 320);
   });
   questionTextarea.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
+      if (questionInputTimer !== null) {
+        window.clearTimeout(questionInputTimer);
+        questionInputTimer = null;
+      }
       void applyCustomQuestionFromInput();
     }
   });
   questionTextarea.addEventListener('blur', () => {
+    if (questionInputTimer !== null) {
+      window.clearTimeout(questionInputTimer);
+      questionInputTimer = null;
+    }
     if (questionDraft.trim() !== lastAppliedQuestion) {
       void applyCustomQuestionFromInput();
     }
@@ -1453,6 +1517,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   async function applyCustomQuestionFromInput() {
     const trimmed = questionDraft.trim();
     lastAppliedQuestion = trimmed;
+    if (currentCtx && isCompatOverviewMode()) currentCtx.question = trimmed;
     divinationCurrentQuestionStrong.textContent =
       trimmed || (methodLabels[currentCtx?.activeMethod ?? 'bazi'] ?? '综合排盘分析');
     await regeneratePromptForQuestion();
@@ -1463,19 +1528,42 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   let guideDrawerOpen = false;
   let guideDebounceTimer: number | null = null;
 
-  const guideChipStrip = document.createElement('div');
-  guideChipStrip.className = 'workspace-prompt-guide-strip';
-  const guideChipsHost = document.createElement('div');
-  guideChipsHost.className = 'workspace-prompt-guide-chips';
+  const guideTriggerBtn = document.createElement('button');
+  guideTriggerBtn.type = 'button';
+  guideTriggerBtn.className = 'workspace-prompt-guide-trigger';
+  guideTriggerBtn.setAttribute('aria-expanded', 'false');
+
+  const guideTriggerMain = document.createElement('span');
+  guideTriggerMain.className = 'workspace-prompt-guide-trigger-main';
+  const guideTriggerLabel = document.createElement('span');
+  guideTriggerLabel.className = 'workspace-prompt-guide-trigger-label';
+  guideTriggerLabel.textContent = '补充背景';
   const guideStatusPill = document.createElement('span');
   guideStatusPill.className = 'workspace-prompt-guide-count';
   guideStatusPill.hidden = true;
-  const guideToggleBtn = document.createElement('button');
-  guideToggleBtn.type = 'button';
-  guideToggleBtn.className = 'workspace-prompt-guide-toggle';
-  guideToggleBtn.setAttribute('aria-expanded', 'false');
-  guideToggleBtn.textContent = '展开';
-  guideChipStrip.append(guideChipsHost, guideStatusPill, guideToggleBtn);
+  guideTriggerMain.append(guideTriggerLabel, guideStatusPill);
+
+  const guideTriggerAction = document.createElement('span');
+  guideTriggerAction.className = 'workspace-prompt-guide-trigger-action';
+  const guideToggleText = document.createElement('span');
+  guideToggleText.textContent = '展开';
+  const guideChevronSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  guideChevronSvg.setAttribute('viewBox', '0 0 24 24');
+  guideChevronSvg.setAttribute('width', '14');
+  guideChevronSvg.setAttribute('height', '14');
+  guideChevronSvg.setAttribute('fill', 'none');
+  guideChevronSvg.setAttribute('stroke', 'currentColor');
+  guideChevronSvg.setAttribute('stroke-width', '2');
+  guideChevronSvg.setAttribute('stroke-linecap', 'round');
+  guideChevronSvg.setAttribute('stroke-linejoin', 'round');
+  guideChevronSvg.setAttribute('aria-hidden', 'true');
+  guideChevronSvg.setAttribute('class', 'workspace-prompt-guide-chevron');
+  const guideChevronPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  guideChevronPath.setAttribute('d', 'm6 9 6 6 6-6');
+  guideChevronSvg.appendChild(guideChevronPath);
+  guideTriggerAction.append(guideToggleText, guideChevronSvg);
+
+  guideTriggerBtn.append(guideTriggerMain, guideTriggerAction);
 
   const guideDrawer = document.createElement('div');
   guideDrawer.className = 'workspace-prompt-guide-drawer';
@@ -1641,23 +1729,17 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     guideFieldDesired.label,
     guideFooterRow,
   );
-  guideBox.append(guideChipStrip, guideDrawer);
+  const guideRow = document.createElement('div');
+  guideRow.className = 'workspace-prompt-guide-row';
+  guideRow.append(guideTriggerBtn, inspirationBtn);
+  guideBox.append(guideRow, guideDrawer);
 
   function syncGuideStatusOnly() {
     const filled = countFilledGuideFields();
     guideStatusPill.textContent = `已补 ${filled} 项`;
     guideStatusPill.hidden = filled === 0;
+    guideTriggerBtn.classList.toggle('has-filled', filled > 0);
     guideClearBtn.hidden = filled === 0;
-  }
-
-  function openGuideAndFocus(target: 'situation' | 'facts' | 'desired' | 'horizon' | 'role') {
-    guideDrawerOpen = true;
-    guideDrawer.hidden = false;
-    guideToggleBtn.setAttribute('aria-expanded', 'true');
-    guideToggleBtn.textContent = '收起';
-    if (target === 'situation') guideFieldSituation.input.focus();
-    else if (target === 'facts') guideFieldFacts.input.focus();
-    else if (target === 'desired') guideFieldDesired.input.focus();
   }
 
   function syncGuideState() {
@@ -1669,14 +1751,15 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       CARD_LOT_METHODS.has(method);
 
     questionTextarea.placeholder = isCompat
-      ? '输入想合盘的事，如：近期推进节奏、磨合卡点或相处建议…'
+      ? '选填：直接复制可不填问题，也可写明合盘关注点与磨合方向…'
       : isDivination
-        ? '输入想问的事，可顺手写清起由、对象与时间范围…'
-        : '输入想问的事，可写上当前近况与最关注的时间节点…';
+        ? '选填：直接复制可不填问题，也可写清起由、对象与时间范围…'
+        : '选填：直接复制可不填问题，也可写上当前近况与关注节点…';
 
     guideDrawer.hidden = !guideDrawerOpen;
-    guideToggleBtn.setAttribute('aria-expanded', String(guideDrawerOpen));
-    guideToggleBtn.textContent = guideDrawerOpen ? '收起' : '展开';
+    guideTriggerBtn.setAttribute('aria-expanded', String(guideDrawerOpen));
+    guideTriggerBtn.classList.toggle('is-open', guideDrawerOpen);
+    guideToggleText.textContent = guideDrawerOpen ? '收起' : '展开';
 
     guideRoleRow.hidden = !isDivination;
     for (const [val, btn] of guideRoleBtns.entries()) {
@@ -1723,49 +1806,10 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       guideFieldDesired.input.placeholder = '例如：未来一两年什么时候变动或发力更稳…';
     }
 
-    const chipDefs: Array<{
-      label: string;
-      filled: boolean;
-      target: 'situation' | 'facts' | 'desired' | 'horizon' | 'role';
-    }> = isCompat
-      ? [
-          { label: '+ 相处现状', filled: Boolean(supplementary.currentSituation.trim()), target: 'situation' },
-          { label: '+ 核心卡点', filled: Boolean(supplementary.knownFacts.trim()), target: 'facts' },
-          { label: '+ 期望方向', filled: Boolean(supplementary.desiredOutcome.trim()), target: 'desired' },
-          { label: '+ 关注时间', filled: Boolean(supplementary.timeHorizon), target: 'horizon' },
-        ]
-      : isDivination
-        ? [
-            { label: '+ 事情起因', filled: Boolean(supplementary.currentSituation.trim()), target: 'situation' },
-            { label: '+ 已知线索', filled: Boolean(supplementary.knownFacts.trim()), target: 'facts' },
-            { label: '+ 期望方向', filled: Boolean(supplementary.desiredOutcome.trim()), target: 'desired' },
-            { label: '+ 所问对象', filled: Boolean(supplementary.subjectRole), target: 'role' },
-          ]
-        : [
-            { label: '+ 当前近况', filled: Boolean(supplementary.currentSituation.trim()), target: 'situation' },
-            { label: '+ 现实限制', filled: Boolean(supplementary.knownFacts.trim()), target: 'facts' },
-            { label: '+ 期望方向', filled: Boolean(supplementary.desiredOutcome.trim()), target: 'desired' },
-            { label: '+ 关注时间', filled: Boolean(supplementary.timeHorizon), target: 'horizon' },
-          ];
-
-    guideChipsHost.replaceChildren();
-    const prefix = document.createElement('span');
-    prefix.className = 'workspace-prompt-guide-prefix';
-    prefix.textContent = '补充背景';
-    guideChipsHost.appendChild(prefix);
-    for (const def of chipDefs) {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = `workspace-prompt-guide-chip${def.filled ? ' is-filled' : ''}`;
-      chip.textContent = def.label;
-      chip.addEventListener('click', () => openGuideAndFocus(def.target));
-      guideChipsHost.appendChild(chip);
-    }
-
     syncGuideStatusOnly();
   }
 
-  guideToggleBtn.addEventListener('click', () => {
+  guideTriggerBtn.addEventListener('click', () => {
     guideDrawerOpen = !guideDrawerOpen;
     syncGuideState();
   });
@@ -1850,8 +1894,11 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
 
   function formatPromptForTier(rawText: string, tier: PromptDensityTier): string {
     if (!rawText) return '';
-    if (tier === 'brief') return distillPromptForBrief(rawText);
-    return distillPromptForUser(rawText, { includeClassics: tier === 'deep' });
+    const distilled =
+      tier === 'brief'
+        ? distillPromptForBrief(rawText)
+        : distillPromptForUser(rawText, { includeClassics: tier === 'deep' });
+    return questionDraft.trim() ? distilled : stripQuestionSectionFromPrompt(distilled);
   }
 
   function syncPromptTierButtons() {
@@ -1901,7 +1948,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
         syncPromptPreviewMeta(nextText);
         if (latestResult) {
           latestResult = { ...latestResult, prompt: { text: nextText } };
-          onActiveResultChange?.(method, latestPayload, { ...latestResult, followUps: latestFollowUps });
+          onActiveResultChange?.(method, latestPayload, { ...latestResult, followUps: latestFollowUps }, getResultViewState());
         }
       }
     });
@@ -1912,18 +1959,14 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   syncPromptTierButtons();
 
   const contextExtractHostPrompt = document.createElement('div');
-  const composerToolbarHostPrompt = document.createElement('div');
   const questionComposerHostPrompt = document.createElement('div');
 
   const customDrawerDetails = document.createElement('section');
+  customDrawerEl = customDrawerDetails;
   customDrawerDetails.className = 'workspace-prompt-custom-drawer';
   const customDrawerBody = document.createElement('div');
   customDrawerBody.className = 'workspace-prompt-custom-drawer-body';
-  customDrawerBody.append(
-    contextExtractHostPrompt,
-    composerToolbarHostPrompt,
-    questionComposerHostPrompt,
-  );
+  customDrawerBody.append(contextExtractHostPrompt);
   customDrawerDetails.append(customDrawerBody);
 
   // Collapsible Raw Prompt Preview (`<details class="workspace-prompt-preview">`)
@@ -1951,9 +1994,10 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
 
   promptDeliverySection.append(
     promptCardHead,
-    customDrawerDetails,
     promptHeroCopyHost,
+    customDrawerDetails,
     deliveryPreviewDetails,
+    questionComposerHostPrompt,
   );
 
   const promptWorkbenchLayout = document.createElement('div');
@@ -2039,7 +2083,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       onOpenSwitchPerson();
       return;
     }
-    onBackToForm(currentCtx?.activeMethod ?? 'bazi');
+    onBackToForm(currentCtx?.activeMethod ?? 'bazi', currentCtx?.mode);
   });
 
   const switchCaseBtn = document.createElement('button');
@@ -2052,7 +2096,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     if (onOpenSwitchPerson) {
       onOpenSwitchPerson();
     } else {
-      onBackToForm(currentCtx?.activeMethod ?? 'bazi');
+      onBackToForm(currentCtx?.activeMethod ?? 'bazi', currentCtx?.mode);
     }
   });
 
@@ -2061,7 +2105,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   chartBackBtn.className = 'workspace-ui-button is-ghost is-small workspace-result-back-btn';
   chartBackBtn.textContent = '← 修改生辰';
   chartBackBtn.addEventListener('click', () => {
-    onBackToForm(currentCtx?.activeMethod ?? 'bazi');
+    onBackToForm(currentCtx?.activeMethod ?? 'bazi', currentCtx?.mode);
   });
 
   function createSplitToggleButton(): HTMLButtonElement {
@@ -2145,7 +2189,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   divinationRestartBtn.className = 'workspace-ui-button is-secondary is-small';
   divinationRestartBtn.textContent = '重新起卦';
   divinationRestartBtn.addEventListener('click', () => {
-    onBackToForm(currentCtx?.activeMethod ?? 'liuyao');
+    onBackToForm(currentCtx?.activeMethod ?? 'liuyao', currentCtx?.mode);
   });
   divinationHeadActions.append(divinationSplitToggleBtn, divinationRestartBtn);
   divinationPanelHead.append(divinationPanelTitle, divinationHeadActions);
@@ -2290,9 +2334,6 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       }
       if (!promptHeroCopyHost.contains(externalShareBar)) {
         promptHeroCopyHost.appendChild(externalShareBar);
-      }
-      if (!composerToolbarHostPrompt.contains(composerToolbar)) {
-        composerToolbarHostPrompt.appendChild(composerToolbar);
       }
       if (!contextExtractHostPrompt.contains(contextExtractBar)) {
         contextExtractHostPrompt.appendChild(contextExtractBar);
@@ -2509,6 +2550,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
   function scrollActiveResultTabIntoView() {
     if (typeof requestAnimationFrame === 'undefined') return;
     requestAnimationFrame(() => {
+      if (disposed) return;
       const activeBtn = chartTabsHost.querySelector<HTMLElement>('.workspace-ui-tab.is-active');
       if (activeBtn && chartTabsHost.scrollWidth > chartTabsHost.clientWidth) {
         chartTabsHost.scrollLeft = Math.max(
@@ -2721,6 +2763,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     refreshLocalAgentFollowUps(method, result);
     deliveryCopyBtn.disabled = !promptText;
     dockCopyBtn.disabled = !promptText;
+    for (const button of externalShareBar.querySelectorAll('button')) button.disabled = !promptText;
 
     const payloadQ =
       typeof payload.question === 'string' ? payload.question.trim() : '';
@@ -2752,6 +2795,11 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
 
   async function regeneratePromptForQuestion() {
     if (!currentCtx) return;
+    if (isCompatOverviewMode()) {
+      await loadAndRenderActiveTab();
+      return;
+    }
+    if (!latestResult) return;
     const method = currentCtx.activeMethod;
     const baseQ = questionDraft.trim();
     const q = buildComposedQuestion(method);
@@ -2762,29 +2810,6 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       baseQ || (isPersonalHecanMode(method) ? getHecanDisplayLabel() : (methodLabels[method] ?? '综合排盘分析'));
 
     if (
-      isCompatOverviewMode() &&
-      currentCtx.person &&
-      currentCtx.partner &&
-      Object.keys(latestCompatComputedMap).length > 0
-    ) {
-      const assembled = assembleMultiCompatResult({
-        person1: currentCtx.person,
-        person2: currentCtx.partner,
-        selectedSystems: selectedCompatSystems,
-        computedMap: latestCompatComputedMap,
-        relationship: compatRelationship,
-        question: q,
-      });
-      const nextPayload: Record<string, unknown> = {
-        ...latestPayload,
-        ...(q ? { question: q } : {}),
-      };
-      const displayResult = syncResultPromptDisplay(method, nextPayload, assembled);
-      onActiveResultChange?.(method, nextPayload, { ...displayResult, followUps: latestFollowUps });
-      return;
-    }
-
-    if (
       isPersonalHecanMode(method) &&
       currentCtx.person &&
       Object.keys(latestHecanComputedMap).length > 0
@@ -2793,7 +2818,9 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
         await loadAndRenderActiveTab();
         return;
       }
+      const token = computeToken;
       const { assembleMultiHecanResult } = await import('./multi-hecan');
+      if (token !== computeToken) return;
       const assembled = assembleMultiHecanResult({
         person: currentCtx.person,
         selectedSystems: selectedHecanSystems,
@@ -2810,7 +2837,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
         ...(q ? { question: q } : {}),
       });
       const displayResult = syncResultPromptDisplay(method, nextPayload, assembled);
-      onActiveResultChange?.(method, nextPayload, { ...displayResult, followUps: latestFollowUps });
+      onActiveResultChange?.(method, nextPayload, { ...displayResult, followUps: latestFollowUps }, getResultViewState());
       return;
     }
 
@@ -2870,9 +2897,10 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
           }
           attachReportModalTrigger();
         }
-        onActiveResultChange?.(method, nextPayload, { ...updatedResult, followUps: latestFollowUps });
+        onActiveResultChange?.(method, nextPayload, { ...updatedResult, followUps: latestFollowUps }, getResultViewState());
         return;
       } catch {
+        if (token !== computeToken) return;
         // 占卜盘禁止回退重算以免覆盖原本随机抽得的卦象/牌阵
         if (currentCtx.mode === 'divination') return;
       }
@@ -2893,81 +2921,73 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     },
     token: number,
   ) {
-    const displayResult = syncResultPromptDisplay(method, payload, result);
-
-    // 渲染新盘前先隐藏上下容器并保留骨架屏，避免底部报告先于顶部排盘露面
     boardContainer.hidden = true;
     reportDetails.hidden = true;
     if (loadingBanner.hidden) {
       showLoadingSkeleton(`正在排盘「${(methodLabels[method] ?? method).replace(/（(?:基础)?预览）/g, '')}」`);
     }
 
-    const renderedBoard = await renderVisualBoard(boardContainer, method, result);
+    const renderedBoard = await renderVisualBoard(boardContainer, method, result).catch(() => false);
     if (token !== computeToken) return;
     lastHasBoard = renderedBoard;
-
-    const realSections = extractReportSections(result);
-    const hasDigestMethod = [
-      'bazi',
-      'bazi-ziwei',
-      'bazi-synastry',
-      'ziwei-synastry',
-      'astrolabe-synastry',
-      'qimen-lifetime',
-      'liuyao',
-      'meihua',
-      'qimen',
-      'liuren',
-      'residential',
-      'bazhai',
-      'xuankong',
-      'fortune',
-      'tarot',
-      'lenormand',
-      'ssgw',
-    ].includes(method);
-    const hasMeaningfulReport =
-      method !== 'minglu' &&
-      (Boolean(realSections && realSections.length > 0) || hasDigestMethod || !renderedBoard);
-    const composedQ = buildComposedQuestion(method);
-
-    const probeReportHost = renderedBoard ? document.createElement('div') : reportContainer;
-    if (hasMeaningfulReport && renderReportView(probeReportHost, result, { method, question: composedQ })) {
-      lastHasReport = true;
-      latestReportContext = { result, method, question: composedQ };
-      if (renderedBoard) {
-        clearReportView(reportContainer);
-      } else {
-        reportDetails.open = true;
-      }
-    } else {
-      clearReportView(reportContainer);
-      lastHasReport = false;
-      latestReportContext = null;
-    }
+    const reportOptions = { method, question: buildComposedQuestion(method) };
+    lastHasReport = method !== 'minglu' && (renderedBoard
+      ? hasReportContent(result, reportOptions)
+      : renderReportView(reportContainer, result, reportOptions));
+    latestReportContext = lastHasReport ? { result, ...reportOptions } : null;
+    if (renderedBoard || !lastHasReport) clearReportView(reportContainer);
+    if (lastHasReport && !renderedBoard) reportDetails.open = true;
+    const displayResult = syncResultPromptDisplay(method, payload, result);
     attachReportModalTrigger();
 
     loadingBanner.hidden = true;
     loadingBanner.removeAttribute('aria-busy');
     applyChartViewMode(method);
-    onActiveResultChange?.(method, payload, { ...displayResult, followUps: latestFollowUps });
+    onActiveResultChange?.(method, payload, { ...displayResult, followUps: latestFollowUps }, getResultViewState());
+  }
+
+  function invalidateResult() {
+    latestPayload = {};
+    latestResult = null;
+    latestRawPromptText = '';
+    latestFollowUps = [];
+    latestHecanComputedMap = {};
+    latestHecanOmitted = [];
+    hecanComputing = false;
+    lastHasBoard = false;
+    lastHasReport = false;
+    latestReportContext = null;
+    clearReportView(reportContainer);
+    reportDetails.hidden = true;
+    chartInteractiveBar.hidden = true;
+    deliveryPreviewPre.textContent = '';
+    for (const link of externalShareBar.querySelectorAll('[data-share-web-fallback]')) link.remove();
+    deliveryCopyBtn.disabled = true;
+    dockCopyBtn.disabled = true;
+    for (const button of externalShareBar.querySelectorAll('button')) button.disabled = true;
+    syncPromptPreviewMeta('');
+    syncPromptTierButtons();
+    onResultInvalidated?.();
+    clearVisualBoard(boardContainer);
   }
 
   function prepareForTransition(
     mode?: 'personal' | 'compatibility' | 'divination',
     method?: Method,
   ) {
+    if (disposed) return;
+    cancelQuestionTimers();
     computeToken += 1;
+    destroyBoardModal(container);
+    currentCtx = null;
+    invalidateResult();
     birthCompletenessBanner.hidden = true;
     birthCompletenessBanner.style.display = 'none';
-    boardContainer.hidden = true;
-    reportDetails.hidden = true;
-    chartInteractiveBar.hidden = true;
-    clearVisualBoard(boardContainer);
-    clearReportView(reportContainer);
-    lastHasBoard = false;
-    lastHasReport = false;
-    latestReportContext = null;
+    if (!mode) {
+      loadingBanner.hidden = true;
+      loadingBanner.removeAttribute('aria-busy');
+      return;
+    }
 
     if (mode === 'divination') {
       chartShell.hidden = true;
@@ -2998,19 +3018,15 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     if (!currentCtx) return;
     const token = ++computeToken;
     const method = currentCtx.activeMethod;
-    const rulesSig = JSON.stringify(loadGlobalRules());
+    invalidateResult();
+    const rules = loadGlobalRules();
 
     if (isCompatOverviewMode() && currentCtx.person && currentCtx.partner) {
-      clearReportView(reportContainer);
-      reportDetails.hidden = true;
       showLoadingSkeleton('正在生成双人综合合盘总览');
-      lastHasReport = false;
-      latestReportContext = null;
 
       try {
         const activeQuestion = buildComposedQuestion(method);
-        const caseSig = getCaseSignature(currentCtx.person, currentCtx.partner, currentCtx.question);
-        const { result: compatRes, computedMap } = await runMultiCompat({
+        const { result: compatRes } = await runMultiCompat({
           person1: currentCtx.person,
           person2: currentCtx.partner,
           selectedSystems: selectedCompatSystems,
@@ -3024,53 +3040,17 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
             ),
             includeClassics,
             cache: compatSystemCache,
-            rulesSig,
-            caseSig,
+            referenceTime,
           },
         });
         if (token !== computeToken) return;
-        latestCompatComputedMap = computedMap;
-
-        const { renderCompatOverviewBoard } = await import('../web-boards/compat-overview-board');
-        if (token !== computeToken) return;
-
         const compatPayload: Record<string, unknown> = {
           question: activeQuestion,
           selectedSystems: selectedCompatSystems,
           relationship: compatRelationship,
           prompt: { includeClassics },
         };
-        const displayResult = syncResultPromptDisplay(method, compatPayload, compatRes);
-        renderCompatOverviewBoard(boardContainer, compatRes.data, {
-          onToggleSystem: (sysId) => {
-            const exists = selectedCompatSystems.includes(sysId);
-            if (exists && selectedCompatSystems.length <= 1) return;
-            const next = exists
-              ? selectedCompatSystems.filter((s) => s !== sysId)
-              : [...selectedCompatSystems, sysId];
-            selectedCompatSystems = saveCompatSystems(next);
-            void loadAndRenderActiveTab();
-          },
-          onOpenSystemTab: (sysId) => {
-            if (!currentCtx) return;
-            compatViewMode = 'single';
-            currentCtx.activeMethod = sysId;
-            onActiveMethodChange?.(sysId);
-            renderTabsBar();
-            syncLayoutAndMode();
-            syncGuideState();
-            syncContextExtractBar();
-            void loadAndRenderActiveTab();
-          },
-        });
-        lastHasBoard = true;
-        loadingBanner.hidden = true;
-        loadingBanner.removeAttribute('aria-busy');
-        applyChartViewMode(method);
-        onActiveResultChange?.(method, compatPayload, {
-          ...displayResult,
-          followUps: latestFollowUps,
-        });
+        await renderCompatOverview(method, compatPayload, compatRes, token);
       } catch (err) {
         if (token !== computeToken) return;
         showLoadingError(err instanceof Error ? err.message : '请检查双方出生资料是否完整');
@@ -3080,25 +3060,16 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
 
     if (isPersonalHecanMode(method) && currentCtx.person) {
       hecanComputing = true;
-      clearReportView(reportContainer);
-      reportDetails.hidden = true;
       loadingBanner.hidden = true;
       loadingBanner.removeAttribute('aria-busy');
       lastHasBoard = true;
-      lastHasReport = false;
-      latestReportContext = null;
-      const prevHecanData =
-        latestResult?.data &&
-        typeof latestResult.data === 'object' &&
-        (latestResult.data as { kind?: unknown }).kind === 'multi-hecan'
-          ? (latestResult.data as MultiHecanData)
-          : null;
-      renderHecanConfigPanel(currentCtx.person, prevHecanData);
+      renderHecanConfigPanel(currentCtx.person);
       applyChartViewMode(method);
 
       try {
         const activeQuestion = buildComposedQuestion(method);
         const { runMultiHecan } = await import('./multi-hecan');
+        if (token !== computeToken) return;
         const { result: hecanRes, computedMap, omitted } = await runMultiHecan({
           person: currentCtx.person,
           selectedSystems: selectedHecanSystems,
@@ -3107,7 +3078,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
             flowYear: selectedFlowYear,
             includeClassics,
             cache: hecanSystemCache,
-            rulesSig,
+            rulesSig: JSON.stringify(rules),
             applyGlobalRules: true,
           },
         });
@@ -3133,7 +3104,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
         onActiveResultChange?.(method, hecanPayload, {
           ...displayResult,
           followUps: latestFollowUps,
-        });
+        }, getResultViewState());
       } catch (err) {
         if (token !== computeToken) return;
         hecanComputing = false;
@@ -3142,27 +3113,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       return;
     }
 
-    const sig = `${getCaseSignature(
-      currentCtx.person,
-      currentCtx.partner,
-      currentCtx.question,
-    )}::${method}::${rulesSig}::cls:${includeClassics ? 1 : 0}::flow:${selectedFlowYear ?? 'default'}::sync:${selectedSyncYearsPreset}::rel:${compatRelationship}`;
-
-    boardContainer.hidden = true;
-    reportDetails.hidden = true;
-    chartInteractiveBar.hidden = true;
-    clearVisualBoard(boardContainer);
-    clearReportView(reportContainer);
-    lastHasBoard = false;
-    lastHasReport = false;
-    latestReportContext = null;
     showLoadingSkeleton(`正在排盘计算「${(methodLabels[method] ?? method).replace(/（(?:基础)?预览）/g, '')}」`);
-
-    const cached = resultCache.get(sig);
-    if (cached) {
-      await renderResultToPanes(method, cached.payload, cached.result, token);
-      return;
-    }
 
     // 与后端/引擎计算并发预加载盘面渲染器、域 CSS 与经典卡片，减少等待链路
     preloadVisualBoardAssets(method);
@@ -3173,6 +3124,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
       if (currentCtx.mode === 'personal' && currentCtx.person && isPersonalChartMethod(method)) {
         rawPayload = buildPersonalChartPayload(currentCtx.person, method, activeQuestion, {
           flowYear: selectedFlowYear,
+          referenceTime,
         });
       } else if (
         currentCtx.mode === 'compatibility' &&
@@ -3187,6 +3139,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
           activeQuestion,
           {
             relationship: compatRelationship,
+            referenceTime,
             flowYear: selectedFlowYear,
             syncYears: resolveSyncYearsRange(
               selectedSyncYearsPreset,
@@ -3201,23 +3154,29 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
         };
       }
 
-      const supportsClassics = supportsClassicalReferences(method);
-      const withGlobalRules = applyGlobalRulesToPayload(
-        method,
-        rawPayload,
-        supportsClassics,
-      ) as Record<string, unknown>;
-      const payload = applyExplicitClassicsOption(method, withGlobalRules);
+      const payload = currentCtx.mode === 'compatibility' && isCompatibilityChartMethod(method)
+        ? normalizeCompatibilityPayload(method, rawPayload, includeClassics, rules)
+        : applyExplicitClassicsOption(method, applyGlobalRulesToPayload(
+            method, rawPayload, supportsClassicalReferences(method), rules,
+          ) as Record<string, unknown>);
+      const key = resultInputKey(method, payload, rules.prompt);
+      const cached = currentCtx.mode === 'compatibility'
+        ? compatSystemCache.get(key) ?? resultCache.get(key)
+        : currentCtx.mode === 'personal' ? resultCache.get(key) : undefined;
+      if (cached) {
+        await renderResultToPanes(method, cached.payload, cached.result, token);
+        return;
+      }
 
       const res = (await runCalculateInBackground(method, payload, {
-        promptGuidance: loadGlobalRules().prompt,
+        promptGuidance: rules.prompt,
       })) as {
         summary?: unknown;
         prompt?: { text: string };
         data?: unknown;
       };
       if (token !== computeToken) return;
-      resultCache.set(sig, { payload, result: res });
+      resultCache.set(key, { payload, result: res });
       await renderResultToPanes(method, payload, res, token);
     } catch (err) {
       if (token !== computeToken) return;
@@ -3225,17 +3184,76 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     }
   }
 
+  async function renderCompatOverview(
+    method: Method,
+    payload: Record<string, unknown>,
+    result: NonNullable<ResultPageContext['initialResult']> & { data: MultiCompatData },
+    token: number,
+  ) {
+    const { renderCompatOverviewBoard } = await import('../web-boards/compat-overview-board');
+    if (token !== computeToken) return;
+    renderCompatOverviewBoard(boardContainer, result.data, {
+      onToggleSystem: (sysId) => {
+        const exists = selectedCompatSystems.includes(sysId);
+        if (exists && selectedCompatSystems.length <= 1) return;
+        selectedCompatSystems = saveCompatSystems(exists
+          ? selectedCompatSystems.filter((id) => id !== sysId)
+          : [...selectedCompatSystems, sysId]);
+        void loadAndRenderActiveTab();
+      },
+      onOpenSystemTab: (sysId) => {
+        if (!currentCtx) return;
+        compatViewMode = 'single';
+        currentCtx.activeMethod = sysId;
+        onActiveMethodChange?.(sysId);
+        renderTabsBar();
+        syncLayoutAndMode();
+        syncGuideState();
+        syncContextExtractBar();
+        void loadAndRenderActiveTab();
+      },
+    });
+    const display = syncResultPromptDisplay(method, payload, result);
+    lastHasBoard = true;
+    loadingBanner.hidden = true;
+    loadingBanner.removeAttribute('aria-busy');
+    applyChartViewMode(method);
+    onActiveResultChange?.(method, payload, { ...display, followUps: latestFollowUps }, getResultViewState());
+  }
+
   async function openWithContext(ctx: ResultPageContext) {
+    if (disposed) return;
     prepareForTransition(ctx.mode, ctx.activeMethod);
     currentCtx = { ...ctx };
+    const initialData = ctx.initialResult?.data as MultiCompatData | undefined;
+    const restoredOverview = ctx.mode === 'compatibility' && initialData?.kind === 'multi-compat'
+      ? initialData : undefined;
+    const storedView = ctx.viewState?.compatibilityView;
+    compatViewMode = storedView === 'overview' || storedView === 'single'
+      ? storedView
+      : ctx.mode === 'compatibility' && ctx.initialResult && !restoredOverview ? 'single' : 'overview';
     if (ctx.mode === 'compatibility') {
-      compatViewMode = 'overview';
+      const savedSystems = restoredOverview?.selectedSystems ?? ctx.viewState?.selectedCompatSystems ?? ctx.initialPayload?.selectedSystems;
+      selectedCompatSystems = Array.isArray(savedSystems)
+        ? normalizeCompatSystems(savedSystems)
+        : readSavedCompatSystems();
     }
     if (ctx.mode === 'personal' && ctx.activeMethod === 'bazi-ziwei') {
       selectedHecanSystems = readSavedHecanSystems();
     }
+    const storedYear = ctx.viewState?.flowYear;
     selectedFlowYear = null;
-    selectedSyncYearsPreset = 'none';
+    if (typeof storedYear === 'number' && Number.isInteger(storedYear) && storedYear >= 1900 && storedYear <= 2100) {
+      selectedFlowYear = storedYear;
+    } else if (!ctx.viewState && ctx.mode === 'compatibility') {
+      selectedFlowYear = inferCompatibilityFlowFromQuestion(ctx.question ?? '').flowYear;
+    }
+    const storedPreset = ctx.viewState?.syncYearsPreset;
+    selectedSyncYearsPreset = storedPreset && ['none', 'next3', 'next5', 'around5', 'next10'].includes(storedPreset)
+      ? storedPreset : 'none';
+    const storedReference = ctx.viewState?.referenceTime;
+    referenceTime = typeof storedReference === 'string' && Number.isFinite(Date.parse(storedReference))
+      ? storedReference : new Date(Math.floor(Date.now() / 1000) * 1000).toISOString();
     mobileAssistantOpen = false;
     onMobileAssistantToggle?.(false);
     supplementary = { ...DEFAULT_SUPPLEMENTARY_VALUES };
@@ -3282,6 +3300,8 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
         : '');
     const initialRelCandidate =
       ctx.compatibilityRelationship
+      ?? ctx.viewState?.relationship
+      ?? restoredOverview?.relationship
       ?? (typeof ctx.initialPayload?.relationship === 'string'
         ? ctx.initialPayload.relationship
         : undefined)
@@ -3293,6 +3313,24 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     const hydrated = hydrateSupplementaryFromQuestion(rawCtxQ);
     if (Object.keys(hydrated).length > 0) {
       supplementary = { ...supplementary, ...hydrated };
+    }
+    const activeCaseId = getActiveCaseId();
+    const activeCaseForDiv = activeCaseId ? getPersonalCaseById(activeCaseId) : null;
+    if (ctx.mode === 'divination' && activeCaseForDiv) {
+      if (!supplementary.gender) {
+        supplementary.gender =
+          activeCaseForDiv.gender === 'male'
+            ? '男'
+            : activeCaseForDiv.gender === 'female'
+              ? '女'
+              : '';
+      }
+      if (!supplementary.birthYear) {
+        const yNum = Number.parseInt(activeCaseForDiv.year, 10);
+        if (Number.isInteger(yNum) && yNum >= 1800 && yNum <= 2200) {
+          supplementary.birthYear = String(yNum);
+        }
+      }
     }
     syncContextExtractBar();
     syncGuideState();
@@ -3314,15 +3352,22 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
           (ctx.initialResult.data as { kind?: unknown }).kind === 'multi-hecan',
       );
     if (ctx.initialResult && ctx.initialPayload && canUseInitialHecan) {
-      const rulesSig = JSON.stringify(loadGlobalRules());
-      const sig = `${getCaseSignature(
-        ctx.person,
-        ctx.partner,
-        ctx.question,
-      )}::${ctx.activeMethod}::${rulesSig}::cls:${includeClassics ? 1 : 0}::flow:${selectedFlowYear ?? 'default'}::sync:${selectedSyncYearsPreset}::rel:${compatRelationship}`;
-      resultCache.set(sig, { payload: ctx.initialPayload, result: ctx.initialResult });
       const token = ++computeToken;
-      await renderResultToPanes(ctx.activeMethod, ctx.initialPayload, ctx.initialResult, token);
+      const guidance = loadGlobalRules().prompt;
+      if (restoredOverview) {
+        for (const entry of Object.values(restoredOverview.computedResults ?? {})) {
+          if (!entry?.payload || !entry.result) continue;
+          compatSystemCache.set(resultInputKey(entry.systemId, entry.payload, guidance), entry);
+        }
+        await renderCompatOverview(ctx.activeMethod, ctx.initialPayload, {
+          ...ctx.initialResult, data: restoredOverview,
+        }, token);
+      } else {
+        resultCache.set(resultInputKey(ctx.activeMethod, ctx.initialPayload, guidance), {
+          payload: ctx.initialPayload, result: ctx.initialResult,
+        });
+        await renderResultToPanes(ctx.activeMethod, ctx.initialPayload, ctx.initialResult, token);
+      }
       return;
     }
 
@@ -3340,34 +3385,35 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
           ? 'standard'
           : nextPromptRules.defaultTier;
       syncPromptTierButtons();
-      if (currentCtx && (currentCtx.mode === 'personal' || currentCtx.mode === 'compatibility')) {
+      if (!container.hidden && currentCtx && (currentCtx.mode === 'personal' || currentCtx.mode === 'compatibility')) {
         void loadAndRenderActiveTab();
       }
-    });
+    }, listenerOptions);
     window.addEventListener('mingyu:web-ai-changed', () => {
       syncLayoutAndMode();
-    syncGuideState();
-    });
+      syncGuideState();
+    }, listenerOptions);
     if (typeof window.matchMedia === 'function') {
       const phoneMql = window.matchMedia('(max-width: 679px)');
       const handleViewportChange = () => {
         syncLayoutAndMode();
-    syncGuideState();
+        syncGuideState();
         const isMinglu = currentCtx?.mode !== 'divination' && currentCtx?.activeMethod === 'minglu';
         const isHecan = isPersonalHecanMode();
         onMobileAssistantToggle?.(mobileAssistantOpen && isMobileViewport() && !isMinglu && !isHecan);
       };
       phoneMql.addEventListener('change', handleViewportChange);
+      unbindViewport = () => phoneMql.removeEventListener('change', handleViewportChange);
     }
 
     // 手机端结果页左右滑动手势：左滑切「提示词 / AI 解读」，右滑回「盘面」
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && desktopAssistantExpanded) {
+      if (!e.defaultPrevented && e.key === 'Escape' && desktopAssistantExpanded) {
         desktopAssistantExpanded = false;
         syncLayoutAndMode();
-    syncGuideState();
+        syncGuideState();
       }
-    });
+    }, listenerOptions);
     let swipeStartX = 0;
     let swipeStartY = 0;
     let swipeIgnored = false;
@@ -3395,7 +3441,7 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
         swipeStartX = touch.clientX;
         swipeStartY = touch.clientY;
       },
-      { passive: true },
+      { ...listenerOptions, passive: true },
     );
     container.addEventListener(
       'touchend',
@@ -3414,12 +3460,12 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
           setMobileAssistantOpen(false);
         }
       },
-      { passive: true },
+      { ...listenerOptions, passive: true },
     );
   }
 
   async function refreshForActiveCase(person: PersonalCase) {
-    if (!currentCtx || currentCtx.mode !== 'personal') return;
+    if (container.hidden || !currentCtx || currentCtx.mode !== 'personal') return;
     currentCtx.person = { ...person };
     renderTabsBar();
     syncLayoutAndMode();
@@ -3427,7 +3473,28 @@ export function createResultPageController(options: ResultPageOptions): ResultPa
     await loadAndRenderActiveTab();
   }
 
+  function cancelQuestionTimers() {
+    if (questionInputTimer !== null) window.clearTimeout(questionInputTimer);
+    if (guideDebounceTimer !== null) window.clearTimeout(guideDebounceTimer);
+    questionInputTimer = guideDebounceTimer = null;
+  }
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    computeToken++;
+    currentCtx = null;
+    lifetime.abort();
+    unbindViewport?.();
+    cancelQuestionTimers();
+    visibilityObserver.disconnect();
+    aiStateObserver.disconnect();
+    destroyBoardModal(container);
+    clearVisualBoard(boardContainer);
+  }
+
   return {
+    dispose,
     openWithContext,
     prepareForTransition,
     refreshForActiveCase,

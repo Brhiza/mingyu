@@ -4,10 +4,10 @@ import { cn } from '../../../lib/utils';
 import type { Method } from '../../../method-meta';
 import { NON_CLASSICS_METHODS } from '../../../method-registry';
 import { preloadCalculateEngine, runCalculateInBackground } from '../../../workers/calc-runner';
-import { applyGlobalRulesToPayload, loadGlobalRules } from '../../../web-settings';
+import { applyGlobalRulesToPayload, GLOBAL_RULES_CHANGED_EVENT, GLOBAL_RULES_STORAGE_KEY, loadGlobalRules } from '../../../web-settings';
 import { clearVisualBoard, preloadVisualBoardAssets, renderVisualBoard } from '../../../web-boards';
 import { getDefaultPromptTier, LivePromptAiDock, type LiveChartMethod, type PromptTier } from './LivePromptAiDock';
-import { useAutoDivinationHistory } from './useAutoDivinationHistory';
+import { currentLiveDivinationSnapshot, useAutoDivinationHistory, type LiveDivinationSnapshot } from './useAutoDivinationHistory';
 
 export type { LiveChartMethod };
 
@@ -80,9 +80,7 @@ export function LiveChartWorkbench({
   const [loading, setLoading] = React.useState(true);
   const [updatingPrompt, setUpdatingPrompt] = React.useState(false);
   const [hasBoard, setHasBoard] = React.useState(false);
-  const [latestResult, setLatestResult] = React.useState<unknown | null>(null);
-  const [latestPayload, setLatestPayload] = React.useState<Record<string, unknown> | null>(null);
-  const [rawPromptText, setRawPromptText] = React.useState('');
+  const [snapshot, setSnapshot] = React.useState<LiveDivinationSnapshot | null>(null);
   const [promptTier, setPromptTier] = React.useState<PromptTier>(() => getDefaultPromptTier());
   const [debouncedQuestion, setDebouncedQuestion] = React.useState(question);
   const [error, setError] = React.useState<string | null>(null);
@@ -96,8 +94,15 @@ export function LiveChartWorkbench({
 
   React.useEffect(() => {
     const onRulesChanged = () => setRulesEpoch((n) => n + 1);
-    window.addEventListener('mingyu:global-rules-changed', onRulesChanged);
-    return () => window.removeEventListener('mingyu:global-rules-changed', onRulesChanged);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === GLOBAL_RULES_STORAGE_KEY || event.key === null) onRulesChanged();
+    };
+    window.addEventListener(GLOBAL_RULES_CHANGED_EVENT, onRulesChanged);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(GLOBAL_RULES_CHANGED_EVENT, onRulesChanged);
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
 
   React.useEffect(() => {
@@ -107,21 +112,20 @@ export function LiveChartWorkbench({
 
   const { question: defaultQuestion, ...boardRest } = payload;
   const boardPayloadKey = React.useMemo(() => JSON.stringify(boardRest), [boardRest]);
-  const effectiveQuestion =
-    debouncedQuestion.trim() || (typeof defaultQuestion === 'string' ? defaultQuestion : '');
+  const questionFor = (value: string) => value.trim() || (typeof defaultQuestion === 'string' ? defaultQuestion : '');
+  const effectiveQuestion = questionFor(debouncedQuestion);
 
   const rules = React.useMemo(() => loadGlobalRules(), [rulesEpoch]);
-  const rulesSig = React.useMemo(
-    () =>
-      `${rules.qimen.juMethod}:${rules.qimen.centerPalace}:${rules.qimen.feipanMode}:${rules.liuren.guiRenTable}:${rules.casting.xiaoliurenDefaultRule}`,
-    [rules],
-  );
+  const rulesSig = React.useMemo(() => JSON.stringify({ ...rules, prompt: undefined }), [rules]);
 
   const supportsClassics = !NON_CLASSICS_METHODS.has(method as Method);
   const effectiveTier: PromptTier =
     !supportsClassics && promptTier === 'deep' ? 'standard' : promptTier;
   const boardSignature = `${method}:${rulesSig}:${boardPayloadKey}`;
-  const cacheKey = `${boardSignature}:${effectiveTier}:${effectiveQuestion}`;
+  const keyFor = (value: string) => JSON.stringify([boardSignature, effectiveTier, value, rules.prompt]);
+  const cacheKey = keyFor(effectiveQuestion);
+  const currentKey = keyFor(questionFor(question));
+  const calculationKey = `${cacheKey}:${retryCount}`;
 
   React.useEffect(() => {
     const container = hostRef.current;
@@ -138,29 +142,42 @@ export function LiveChartWorkbench({
   React.useEffect(() => {
     const reqId = ++reqIdRef.current;
     let cancelled = false;
+    const isCurrent = () => !cancelled && reqId === reqIdRef.current;
+    const commit = (result: unknown, payload: Record<string, unknown>) => {
+      setSnapshot({
+        boardSignature, calculationKey, payload, result,
+        prompt: extractPromptText(result),
+        question: effectiveQuestion,
+      });
+    };
     const boardChanged =
       lastBoardSigRef.current !== boardSignature || !hasRenderedRef.current || retryCount > 0;
 
     const cached = retryCount === 0 ? readLiveChartCache(cacheKey) : undefined;
     if (cached !== undefined && hostRef.current) {
+      const host = hostRef.current;
       setError(null);
-      setLoading(false);
+      setLoading(boardChanged);
       setUpdatingPrompt(false);
-      setLatestResult(cached.result);
-      setLatestPayload(cached.payload);
-      setRawPromptText(extractPromptText(cached.result));
-      if (boardChanged) {
-        void renderVisualBoard(hostRef.current, method, cached.result).then((ok) => {
-          if (cancelled || reqId !== reqIdRef.current) return;
+      void (async () => {
+        try {
+          const ok = !boardChanged || await renderVisualBoard(host, method, cached.result);
+          if (!isCurrent()) return;
           hasRenderedRef.current = ok;
           setHasBoard(ok);
-          if (ok) lastBoardSigRef.current = boardSignature;
-          else setError('盘面渲染失败，请点击重试');
-        });
-      }
-      return () => {
-        cancelled = true;
-      };
+          if (ok) {
+            lastBoardSigRef.current = boardSignature;
+            commit(cached.result, cached.payload);
+          } else {
+            setError('盘面渲染失败，请点击重试');
+          }
+        } catch {
+          if (isCurrent()) setError('盘面渲染失败，请点击重试');
+        } finally {
+          if (isCurrent()) setLoading(false);
+        }
+      })();
+      return () => { cancelled = true; };
     }
 
     if (boardChanged) {
@@ -183,6 +200,7 @@ export function LiveChartWorkbench({
           method as Method,
           { ...parsedBoard, question: effectiveQuestion },
           supportsClassics,
+          rules,
         ) as Record<string, unknown>;
         const rulesPrompt =
           withRules.prompt && typeof withRules.prompt === 'object'
@@ -199,16 +217,11 @@ export function LiveChartWorkbench({
         const result = await runCalculateInBackground(method as Method, finalPayload, {
           promptGuidance: rules.prompt,
         });
-        if (cancelled || reqId !== reqIdRef.current || !hostRef.current) return;
-        writeLiveChartCache(cacheKey, result, finalPayload);
-        setLatestResult(result);
-        setLatestPayload(finalPayload);
-        setRawPromptText(extractPromptText(result));
-        setUpdatingPrompt(false);
+        if (!isCurrent() || !hostRef.current) return;
 
         if (boardChanged || !hasRenderedRef.current) {
           const ok = await renderVisualBoard(hostRef.current, method, result);
-          if (cancelled || reqId !== reqIdRef.current) return;
+          if (!isCurrent()) return;
           hasRenderedRef.current = ok;
           setHasBoard(ok);
           setLoading(false);
@@ -216,12 +229,16 @@ export function LiveChartWorkbench({
             lastBoardSigRef.current = boardSignature;
           } else {
             setError('盘面渲染失败，请点击重试');
+            setUpdatingPrompt(false);
+            return;
           }
-        } else {
-          setLoading(false);
         }
+        writeLiveChartCache(cacheKey, result, finalPayload);
+        commit(result, finalPayload);
+        setLoading(false);
+        setUpdatingPrompt(false);
       } catch (err) {
-        if (cancelled || reqId !== reqIdRef.current) return;
+        if (!isCurrent()) return;
         setLoading(false);
         setUpdatingPrompt(false);
         setError(err instanceof Error ? err.message : '排盘计算失败，请稍后重试');
@@ -236,21 +253,25 @@ export function LiveChartWorkbench({
     boardPayloadKey,
     boardSignature,
     cacheKey,
+    calculationKey,
     effectiveQuestion,
     effectiveTier,
     method,
     retryCount,
-    rules.prompt,
+    rules,
     supportsClassics,
   ]);
 
+  const current = currentLiveDivinationSnapshot(
+    snapshot, boardSignature, `${currentKey}:${retryCount}`, hasBoard && !error,
+  );
   const { saveNow } = useAutoDivinationHistory({
-    enabled: hasBoard && Boolean(latestResult),
+    enabled: Boolean(current),
     method,
     boardSignature,
-    question: question.trim() || effectiveQuestion,
-    payload: latestPayload,
-    result: latestResult,
+    question: current?.question ?? '',
+    payload: current?.payload ?? null,
+    result: current?.result ?? null,
     mode: 'on-engage',
   });
 
@@ -351,13 +372,13 @@ export function LiveChartWorkbench({
 
         <LivePromptAiDock
           method={method}
-          rawPromptText={rawPromptText}
+          rawPromptText={current?.prompt ?? ''}
           question={question}
           onChangeQuestion={(next) => onChangeQuestion?.(next)}
           promptTier={promptTier}
           onChangePromptTier={setPromptTier}
           supportsClassics={supportsClassics}
-          isUpdatingPrompt={loading || updatingPrompt}
+          isUpdatingPrompt={!error && (!current || loading || updatingPrompt)}
           boardSignature={boardSignature}
           showArchiveSubmit={showSubmitButton}
           onUserEngage={saveNow}

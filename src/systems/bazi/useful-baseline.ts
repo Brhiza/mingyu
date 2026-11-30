@@ -19,7 +19,7 @@ export function buildUsefulBaseline(pillars: Pillars, strength: ReturnType<typeo
     rule = '化神顺势'; favorable = coldEarth ? [resourceOfTransform, element] : [element, resourceOfTransform]; unfavorable = [previous(controls, element)];
     basis = `以化神${element}为取向主体${coldEarth ? '；冬月化土先取火温土' : ''}`;
     conditional = [`化神偏旺时以所泄${generates[element]}疏通、所克${controls[element]}分势；化神偏弱则专取生扶`, `克化神的${previous(controls, element)}在顺势基线列忌，仅在化神过亢无泄时作权变制化参考`];
-  } else if (pattern.source !== '普通月令取格候选') {
+  } else if (pattern.source !== '普通月令取格候选' && pattern.source !== '外格优先条件模型') {
     switch (pattern.pattern) {
       case '曲直格': rule = '曲直顺势'; favorable = [resource, companion, output]; unfavorable = [officer]; basis = '印比顺势、食伤泄秀；土财见火通关可用，无火克印则忌'; break;
       case '专旺格': rule = '专旺顺势'; favorable = [resource, companion]; unfavorable = [wealth, officer]; basis = '印比顺势'; conditional = ['原局印轻时食伤可泄秀为喜，印重则食伤与印相碍不取']; break;

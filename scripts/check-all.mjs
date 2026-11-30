@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 function runStep(label, command, args, extraEnv = {}) {
   console.log(`\n==> [${label}]`);
@@ -49,7 +50,8 @@ const testFiles = readdirSync('tests')
   .sort()
   .map((file) => join('tests', file));
 
-await runStep('typecheck', './node_modules/.bin/tsc', ['--noEmit']);
+const tsc = fileURLToPath(import.meta.resolve('typescript/bin/tsc'));
+await runStep('typecheck', process.execPath, [tsc, '--noEmit']);
 await runStep('test', process.execPath, ['--import', 'tsx', '--test', ...testFiles]);
 await runStep('build', process.execPath, ['./node_modules/vite/bin/vite.js', 'build']);
 await runStep('build:mcp', process.execPath, [

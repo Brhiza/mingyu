@@ -65,6 +65,7 @@ export interface FortuneScope {
 
 const MIN_YEAR = 1900;
 const MAX_YEAR = 2100;
+type YearRange = { minYear: number; maxYear: number };
 const MAX_RETURNED_YEARS = 6;
 const BEIJING_OFFSET_MS = 8 * 3_600_000;
 
@@ -115,10 +116,6 @@ function normalizeChineseYears(text: string): string {
   return out;
 }
 
-function clampYear(y: number): number {
-  return Math.min(MAX_YEAR, Math.max(MIN_YEAR, y));
-}
-
 function getBeijingYMD(refTimestamp?: number): TargetDate {
   const ts = typeof refTimestamp === 'number' && Number.isFinite(refTimestamp) ? refTimestamp : Date.now();
   const d = new Date(ts + BEIJING_OFFSET_MS);
@@ -130,13 +127,6 @@ function addDays(base: TargetDate, delta: number): TargetDate {
   return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
 }
 
-function addMonths(year: number, month: number, delta: number): TargetMonth {
-  const total = year * 12 + (month - 1) + delta;
-  const y = Math.floor(total / 12);
-  const m = ((total % 12) + 12) % 12 + 1;
-  return { year: clampYear(y), month: m };
-}
-
 function daysInMonth(year: number, month: number): TargetDate[] {
   const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
   return Array.from({ length: lastDay }, (_, i) => ({ year, month, day: i + 1 }));
@@ -145,15 +135,15 @@ function daysInMonth(year: number, month: number): TargetDate[] {
 function stripBirthYearMentions(text: string, refYear: number): string {
   let cleaned = text;
   cleaned = cleaned.replace(
-    /(?:出生[于在]?|生于|公历|阳历|农历|阴历)\s*(?:19\d{2}|20\d{2})\s*年?(?:\s*\d{1,2}\s*月(?:\s*\d{1,2}\s*[日号])?)?/g,
+    /(?:出生[于在]?|生于|公历|阳历|农历|阴历)\s*(?:[12]\d{3})\s*年?(?:\s*\d{1,2}\s*月(?:\s*\d{1,2}\s*[日号])?)?/g,
     ' ',
   );
   cleaned = cleaned.replace(
-    /(?:19\d{2}|20\d{2})\s*年?\s*(?:出生|生人|生的|生(?=[，。,\s]|$)|[男女](?=[，。,\s]|$))/g,
+    /(?:[12]\d{3})\s*年?\s*(?:出生|生人|生的|生(?=[，。,\s]|$)|[男女](?=[，。,\s]|$))/g,
     ' ',
   );
   cleaned = cleaned.replace(
-    /(19\d{2}|20\d{2})\s*(?:年|[-/.])\s*\d{1,2}\s*(?:月|[-/.])\s*\d{1,2}\s*[日号]?/g,
+    /([12]\d{3})\s*(?:年|[-/.])\s*\d{1,2}\s*(?:月|[-/.])\s*\d{1,2}\s*[日号]?/g,
     (match, yStr: string) => {
       const y = Number(yStr);
       return y < refYear - 12 ? ' ' : match;
@@ -162,25 +152,28 @@ function stripBirthYearMentions(text: string, refYear: number): string {
   return cleaned;
 }
 
-function extractExplicitDates(text: string, ref: TargetDate): TargetDate[] {
+function extractExplicitDates(text: string, ref: TargetDate, { minYear, maxYear }: YearRange): TargetDate[] {
   const cleaned = stripBirthYearMentions(text, ref.year);
   const found: TargetDate[] = [];
   const seen = new Set<string>();
   const pushDate = (y: number, m: number, d: number) => {
-    if (y < MIN_YEAR || y > MAX_YEAR || m < 1 || m > 12 || d < 1 || d > 31) return;
+    if (y < minYear || y > maxYear || m < 1 || m > 12 || d < 1 || d > 31) return;
+    const date = new Date(Date.UTC(y, m - 1, d));
+    if (date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return;
     const key = `${y}-${m}-${d}`;
     if (seen.has(key)) return;
     seen.add(key);
     found.push({ year: y, month: m, day: d });
   };
 
-  const fullRe = /(19\d{2}|20\d{2})\s*(?:年|[-/.])\s*(\d{1,2})\s*(?:月|[-/.])\s*(\d{1,2})\s*[日号]?/g;
-  for (const m of cleaned.matchAll(fullRe)) {
-    pushDate(Number(m[1]), Number(m[2]), Number(m[3]));
-  }
+  const fullRe = /([12]\d{3})\s*(?:年|[-/.])\s*(\d{1,2})\s*(?:月|[-/.])\s*(\d{1,2})\s*[日号]?/g;
+  const remaining = cleaned.replace(fullRe, (match, year: string, month: string, day: string) => {
+    pushDate(Number(year), Number(month), Number(day));
+    return ' '.repeat(match.length);
+  });
 
   const mdRe = /(明年|后年|今年)?\s*(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]/g;
-  for (const m of cleaned.matchAll(mdRe)) {
+  for (const m of remaining.matchAll(mdRe)) {
     const prefix = m[1] || '';
     const month = Number(m[2]);
     const day = Number(m[3]);
@@ -196,19 +189,20 @@ function extractExplicitDates(text: string, ref: TargetDate): TargetDate[] {
   return found.slice(0, 5);
 }
 
-function extractExplicitMonths(text: string, ref: TargetDate): TargetMonth[] {
-  const cleaned = stripBirthYearMentions(text, ref.year);
+function extractExplicitMonths(text: string, ref: TargetDate, { minYear, maxYear }: YearRange): TargetMonth[] {
+  const cleaned = stripBirthYearMentions(text, ref.year)
+    .replace(/(?:[12]\d{3}\s*年|明年|后年|今年)?\s*\d{1,2}\s*月\s*\d{1,2}\s*[日号]/g, ' ');
   const found: TargetMonth[] = [];
   const seen = new Set<string>();
   const pushM = (y: number, m: number) => {
-    if (y < MIN_YEAR || y > MAX_YEAR || m < 1 || m > 12) return;
+    if (y < minYear || y > maxYear || m < 1 || m > 12) return;
     const key = `${y}-${m}`;
     if (seen.has(key)) return;
     seen.add(key);
     found.push({ year: y, month: m });
   };
 
-  const re = /(?:(19\d{2}|20\d{2})\s*年|(明年|后年|今年))?\s*(\d{1,2})\s*月(?!\s*\d{1,2}\s*[日号])/g;
+  const re = /(?:([12]\d{3})\s*年|(明年|后年|今年))?\s*(\d{1,2})\s*月(?!\s*\d{1,2}\s*[日号])/g;
   for (const m of cleaned.matchAll(re)) {
     const month = Number(m[3]);
     if (month < 1 || month > 12) continue;
@@ -222,12 +216,14 @@ function extractExplicitMonths(text: string, ref: TargetDate): TargetMonth[] {
   return found.slice(0, 6);
 }
 
-function extractSeasonalOrQuarterMonths(text: string, ref: TargetDate): TargetMonth[] {
+function extractSeasonalOrQuarterMonths(text: string, ref: TargetDate, addMonths: (year: number, month: number, delta: number) => TargetMonth): TargetMonth[] {
   const targetYear = /明年/.test(text) ? ref.year + 1 : ref.year;
-  if (/Q1|第一季度|第1季度/i.test(text)) return [1, 2, 3].map((m) => ({ year: targetYear, month: m }));
-  if (/Q2|第二季度|第2季度/i.test(text)) return [4, 5, 6].map((m) => ({ year: targetYear, month: m }));
-  if (/Q3|第三季度|第3季度/i.test(text)) return [7, 8, 9].map((m) => ({ year: targetYear, month: m }));
-  if (/Q4|第四季度|第4季度/i.test(text)) return [10, 11, 12].map((m) => ({ year: targetYear, month: m }));
+  const quarter = /(?:([12]\d{3})\s*年?\s*|(明年|后年|今年)\s*)?(?:Q([1-4])(?!\d)|第([一二三四1-4])季度)/i.exec(text);
+  if (quarter) {
+    const year = quarter[1] ? Number(quarter[1]) : quarter[2] === '后年' ? ref.year + 2 : quarter[2] === '今年' ? ref.year : targetYear;
+    const number = quarter[3] ? Number(quarter[3]) : '一二三四'.includes(quarter[4]) ? '一二三四'.indexOf(quarter[4]) + 1 : Number(quarter[4]);
+    return [1, 2, 3].map((month) => ({ year, month: month + (number - 1) * 3 }));
+  }
   if (/明年上半年/.test(text)) return [1, 2, 3, 4, 5, 6].map((m) => ({ year: ref.year + 1, month: m }));
   if (/明年下半年/.test(text)) return [7, 8, 9, 10, 11, 12].map((m) => ({ year: ref.year + 1, month: m }));
   if (/上半年/.test(text)) return [1, 2, 3, 4, 5, 6].map((m) => ({ year: targetYear, month: m }));
@@ -267,8 +263,8 @@ function resolveWeekdayDates(text: string, ref: TargetDate): TargetDate[] {
   return [addDays(anchor, -1), anchor, addDays(anchor, 1)];
 }
 
-function extractAgeYears(text: string, birthYear?: number): number[] {
-  if (!birthYear || birthYear < 1900 || birthYear > 2050) return [];
+function extractAgeYears(text: string, birthYear: number | undefined, maxBirthYear: number, clampYear: (year: number) => number): number[] {
+  if (!birthYear || birthYear < 1900 || birthYear > maxBirthYear) return [];
   const found = new Set<number>();
   const rangeRe = /(\d{1,2})\s*岁?\s*(?:-|~|～|到|至)\s*(\d{1,2})\s*岁/g;
   for (const m of text.matchAll(rangeRe)) {
@@ -292,29 +288,29 @@ function extractAgeYears(text: string, birthYear?: number): number[] {
   return [...found].sort((a, b) => a - b);
 }
 
-function extractExplicitYears(text: string, refYear: number): number[] {
+function extractExplicitYears(text: string, refYear: number, { minYear, maxYear }: YearRange): number[] {
   const cleaned = stripBirthYearMentions(text, refYear);
   const found = new Set<number>();
 
-  const rangeRe = /(19\d{2}|20\d{2})\s*年?\s*(?:-|~|～|到|至)\s*(19\d{2}|20\d{2})\s*年?/g;
+  const rangeRe = /([12]\d{3})\s*年?\s*(?:-|~|～|到|至)\s*([12]\d{3})\s*年?/g;
   for (const m of cleaned.matchAll(rangeRe)) {
     const start = Number(m[1]);
     const end = Number(m[2]);
-    if (start >= MIN_YEAR && end <= MAX_YEAR && end >= start && end - start <= 10) {
+    if (start >= minYear && end <= maxYear && end >= start && end - start <= 10) {
       for (let y = start; y <= end; y++) found.add(y);
     }
   }
 
-  const singleRe = /(?<!\d)(19\d{2}|20\d{2})(?!\d)/g;
+  const singleRe = /(?<!\d)([12]\d{3})(?!\d)/g;
   for (const m of cleaned.matchAll(singleRe)) {
     const y = Number(m[1]);
-    if (y >= MIN_YEAR && y <= MAX_YEAR) found.add(y);
+    if (y >= minYear && y <= maxYear) found.add(y);
   }
 
   return [...found].sort((a, b) => a - b);
 }
 
-function expandExplicitYears(explicitYears: number[]): number[] {
+function expandExplicitYears(explicitYears: number[], clampYear: (year: number) => number): number[] {
   const expanded = new Set<number>();
   for (const y of explicitYears) {
     expanded.add(clampYear(y - 1));
@@ -343,10 +339,19 @@ export function inferFortuneScope(
   referenceTimestamp?: number,
   birthYear?: number,
   explicitMode?: FortuneTimingMode,
+  yearRange: YearRange = { minYear: MIN_YEAR, maxYear: MAX_YEAR },
 ): FortuneScope {
+  const { minYear, maxYear } = yearRange;
+  const clampYear = (year: number) => Math.min(maxYear, Math.max(minYear, year));
+  const addMonths = (year: number, month: number, delta: number): TargetMonth => {
+    const total = year * 12 + (month - 1) + delta;
+    const y = Math.floor(total / 12);
+    const m = ((total % 12) + 12) % 12 + 1;
+    return { year: clampYear(y), month: m };
+  };
   const refDate = getBeijingYMD(referenceTimestamp);
   const refYear =
-    typeof referenceYear === 'number' && Number.isInteger(referenceYear) && referenceYear >= MIN_YEAR && referenceYear <= MAX_YEAR
+    typeof referenceYear === 'number' && Number.isInteger(referenceYear) && referenceYear >= minYear && referenceYear <= maxYear
       ? referenceYear
       : refDate.year;
   const effectiveRef: TargetDate = { year: refYear, month: refDate.month, day: refDate.day };
@@ -408,7 +413,7 @@ export function inferFortuneScope(
 
   // 1. 整月流日请求（如“12月整月流日”“下个月每天运势”）
   if (FULL_MONTH_DAILY_RE.test(q)) {
-    const explicitM = extractExplicitMonths(q, effectiveRef);
+    const explicitM = extractExplicitMonths(q, effectiveRef, yearRange);
     const targetM =
       explicitM[0] ??
       (/下个月|下月/.test(q) ? addMonths(effectiveRef.year, effectiveRef.month, 1) : { year: effectiveRef.year, month: effectiveRef.month });
@@ -446,7 +451,7 @@ export function inferFortuneScope(
   }
 
   // 3. 明确具体日期（如“12月8日”“2026-12-08”）
-  const explicitDates = extractExplicitDates(q, effectiveRef);
+  const explicitDates = extractExplicitDates(q, effectiveRef, yearRange);
   if (explicitDates.length > 0) {
     const anchor = explicitDates[0];
     const dates =
@@ -509,8 +514,9 @@ export function inferFortuneScope(
   }
 
   // 6. 明确月份 / 季节 / 季度 / 最近几个月
-  const explicitMonths = extractExplicitMonths(q, effectiveRef);
-  const seasonalMonths = extractSeasonalOrQuarterMonths(q, effectiveRef);
+  const explicitMonths = extractExplicitMonths(q, effectiveRef, yearRange);
+  const seasonalMonths = extractSeasonalOrQuarterMonths(q, effectiveRef, addMonths)
+    .filter(({ year }) => year >= minYear && year <= maxYear);
   if (explicitMonths.length > 0 || seasonalMonths.length > 0 || MONTH_TERM_RE.test(q)) {
     let months: TargetMonth[];
     if (explicitMonths.length >= 2) {
@@ -539,9 +545,9 @@ export function inferFortuneScope(
   }
 
   // 7. 年龄换算年份（如“35岁那年”“30到35岁”）
-  const ageYears = extractAgeYears(q, birthYear);
+  const ageYears = extractAgeYears(q, birthYear, maxYear === MAX_YEAR ? 2050 : maxYear, clampYear);
   if (ageYears.length > 0) {
-    const years = expandExplicitYears(ageYears);
+    const years = expandExplicitYears(ageYears, clampYear);
     return {
       focus: 'explicit-years',
       granularity: 'year',
@@ -555,9 +561,9 @@ export function inferFortuneScope(
   }
 
   // 8. 明确年份
-  const explicitYears = extractExplicitYears(q, refYear);
+  const explicitYears = extractExplicitYears(q, refYear, yearRange);
   if (explicitYears.length > 0) {
-    const years = expandExplicitYears(explicitYears);
+    const years = expandExplicitYears(explicitYears, clampYear);
     return {
       focus: 'explicit-years',
       granularity: 'year',

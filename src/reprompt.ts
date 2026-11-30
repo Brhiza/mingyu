@@ -1,3 +1,4 @@
+import { resolvePromptReferenceTime } from './prompt-reference-time';
 import { applyOutputLanguageToPrompt, normalizeOutputLanguage } from './output-language';
 import { applyPromptGuidance } from './prompt-guidance';
 import { applyPromptProfileToPrompt, resolveEffectivePromptProfile } from './prompt-profile';
@@ -21,20 +22,7 @@ export async function reprompt(value: unknown, context?: RuntimeContext) {
     request.method === 'random-divination' && typeof data.selectedMethod === 'string'
       ? (data.selectedMethod as Method)
       : request.method;
-  const savedInput = data.input && typeof data.input === 'object' && !Array.isArray(data.input)
-    ? (data.input as Record<string, unknown>)
-    : undefined;
-  const anchorRef =
-    (typeof savedInput?.referenceTime === 'string' && savedInput.referenceTime.trim()
-      ? savedInput.referenceTime
-      : undefined)
-    ?? (savedInput?.flow && typeof savedInput.flow === 'object' && typeof (savedInput.flow as { year?: unknown }).year === 'number'
-      ? String((savedInput.flow as { year: number }).year)
-      : undefined)
-    ?? (savedInput?.target && typeof savedInput.target === 'object' && typeof (savedInput.target as { year?: unknown }).year === 'number'
-      ? String((savedInput.target as { year: number }).year)
-      : undefined)
-    ?? currentTime;
+  const anchorRef = resolvePromptReferenceTime(request.method, data.input, request.currentTime ?? request.result.currentTime);
   const promptProfile = resolveEffectivePromptProfile(promptOptions, context?.promptProfile);
   const includeClassics = Boolean(
     promptOptions

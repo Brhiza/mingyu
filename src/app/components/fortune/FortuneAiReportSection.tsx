@@ -49,18 +49,25 @@ export function FortuneAiReportSection({
 
   if (!aiReady) {
     return (
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      <Card className="grid gap-2.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] p-3 sm:p-4">
+        <div className="flex items-center gap-2">
+          <Sparkles className="h-4 w-4 shrink-0 text-[var(--accent-strong)]" aria-hidden="true" />
+          <strong className="text-[13.5px] font-extrabold text-[var(--text-strong)]">AI 提示词</strong>
+        </div>
+
         <CopyButton
-          variant="secondary"
-          size="sm"
+          variant="primary"
+          size="md"
+          className="min-h-[42px] w-full justify-center font-bold shadow-[0_6px_18px_var(--accent-soft-strong)]"
           text={promptText}
           label="复制提示词"
-          copiedLabel="已复制"
+          copiedLabel="已复制提示词"
           toastSuccess="已复制提示词"
           disabled={!promptText}
         />
-        <ExternalAiShareButtons promptText={promptText} disabled={!promptText} size="sm" />
-      </div>
+
+        <ExternalAiShareButtons promptText={promptText} disabled={!promptText} size="xs" />
+      </Card>
     );
   }
 

@@ -1,9 +1,9 @@
 import { methodLabels } from '../method-meta';
-import { WEB_AI_STORAGE_KEYS, type AiConfigProfile } from '../web-ai';
+import { getWebAiProviderOrigin, WEB_AI_STORAGE_KEYS, type AiConfigProfile } from '../web-ai';
 import {
   createDefaultPersonalCase,
   getTimeIndexFromClock,
-  mergeDivinationRecordsIntoStore,
+  importDivinationRecords,
   type DivinationRecord,
   type PersonalCase,
 } from './cases-store';
@@ -20,6 +20,33 @@ const LEGACY_GUANGXING_BIRTH_KEY = 'guangxing-birth';
 const LEGACY_ACTIVE_CASE_KEY = 'shiyue-active-case-v1';
 const LEGACY_PREFERENCES_KEY = 'shiyue-preferences';
 const LEGACY_AI_KEYS_KEY = 'shiyue-ai-keys-v1';
+
+export function hasLegacyAiCredentials(): boolean {
+  try {
+    const storage = window.localStorage;
+    const prefs = parseJson<Record<string, unknown>>(safeGet(storage, LEGACY_PREFERENCES_KEY));
+    const hasKey = (value: unknown) => Boolean(value && typeof value === 'object' && 'apiKey' in value && value.apiKey);
+    return Boolean(safeGet(storage, LEGACY_AI_KEYS_KEY)) || hasKey(prefs?.aiConfig) ||
+      (Array.isArray(prefs?.aiChannels) && prefs.aiChannels.some(hasKey));
+  } catch {
+    return false;
+  }
+}
+
+export function clearLegacyAiCredentials(): void {
+  try {
+    const storage = window.localStorage;
+    storage.removeItem(LEGACY_AI_KEYS_KEY);
+    const prefs = parseJson<Record<string, unknown>>(safeGet(storage, LEGACY_PREFERENCES_KEY));
+    if (!prefs || typeof prefs !== 'object') return;
+    const removeKey = (value: unknown) => {
+      if (value && typeof value === 'object' && 'apiKey' in value) delete value.apiKey;
+    };
+    removeKey(prefs.aiConfig);
+    if (Array.isArray(prefs.aiChannels)) prefs.aiChannels.forEach(removeKey);
+    storage.setItem(LEGACY_PREFERENCES_KEY, JSON.stringify(prefs));
+  } catch {}
+}
 
 const LEGACY_HISTORY_KEYS = ['shiyue-history', 'sydf-history', 'guangxing-history'] as const;
 
@@ -281,7 +308,7 @@ function collectLegacyAiChannels(storage: Storage): {
       const keyFromStore = typeof keysMap[id] === 'string' ? (keysMap[id] as string).trim() : '';
       const keyFromChannel = typeof obj.apiKey === 'string' ? obj.apiKey.trim() : '';
       const apiKey = keyFromStore || keyFromChannel;
-      if (!baseUrl || (!model && !apiKey)) continue;
+      if (!getWebAiProviderOrigin(baseUrl) || (!model && !apiKey)) continue;
 
       const name = (typeof obj.name === 'string' && obj.name.trim()) || model || `自定义接口 ${i + 1}`;
       channels.push({ id, name, baseUrl, model, apiKey });
@@ -291,7 +318,7 @@ function collectLegacyAiChannels(storage: Storage): {
     const baseUrl = typeof legacyCfg.baseUrl === 'string' ? legacyCfg.baseUrl.trim() : '';
     const model = typeof legacyCfg.model === 'string' ? legacyCfg.model.trim() : '';
     const apiKey = typeof legacyCfg.apiKey === 'string' ? legacyCfg.apiKey.trim() : '';
-    if (legacyCfg.enabled === true && baseUrl && (model || apiKey)) {
+    if (legacyCfg.enabled === true && getWebAiProviderOrigin(baseUrl) && (model || apiKey)) {
       channels.push({
         id: 'legacy-custom-1',
         name: model || '自定义配置',
@@ -359,7 +386,9 @@ function migrateLegacyAiConfig(storage: Storage): { aiProfilesAdded: number; aiC
       channels.find((c) => c.baseUrl && c.model);
     if (picked) {
       safeSet(storage, WEB_AI_STORAGE_KEYS.baseUrl, picked.baseUrl);
-      safeSet(storage, WEB_AI_STORAGE_KEYS.apiKey, picked.apiKey);
+      safeSet(storage, WEB_AI_STORAGE_KEYS.credentials, JSON.stringify({
+        origin: getWebAiProviderOrigin(picked.baseUrl), apiKey: picked.apiKey,
+      }));
       safeSet(storage, WEB_AI_STORAGE_KEYS.model, picked.model);
       safeSet(storage, WEB_AI_STORAGE_KEYS.activeProfileId, picked.id);
       safeSet(storage, WEB_AI_STORAGE_KEYS.mode, 'custom');
@@ -584,8 +613,8 @@ export async function migrateLegacyHistoryToDb(
     .map(convertLegacyHistoryEntry)
     .filter((item): item is DivinationRecord => item !== null);
 
-  const historyAdded = converted.length > 0 ? await mergeDivinationRecordsIntoStore(converted) : 0;
-  safeSet(storage, LEGACY_HISTORY_MIGRATED_KEY, '1');
+  const result = await importDivinationRecords(converted, storage);
+  if (!result.failed) safeSet(storage, LEGACY_HISTORY_MIGRATED_KEY, '1');
 
-  return { skipped: false, historyAdded };
+  return { skipped: false, historyAdded: result.added };
 }

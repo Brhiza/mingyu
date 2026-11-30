@@ -1,3 +1,4 @@
+import { joinPromptQuestion, movePromptQuestionToEnd, splitPromptQuestion } from './prompt-question';
 import type { Method } from './schema';
 import {
   ASTROLOGY_METHODS,
@@ -908,14 +909,11 @@ function resolveAnchorYear(referenceTime?: string): number {
   return new Date(Date.now() + 8 * 3_600_000).getUTCFullYear();
 }
 
-function buildTopTaskAnchor(question: string, anchorYear?: number): string {
-  const clean = question.replace(/\s+/g, ' ').trim();
+function buildTopTaskAnchor(method: Method, anchorYear?: number): string {
   const baseYear = anchorYear ?? new Date(Date.now() + 8 * 3_600_000).getUTCFullYear();
-  const yearNote = `（时间基准：${baseYear}年为${getYearSixtyCycle(baseYear)}年，立春前仍属${getYearSixtyCycle(baseYear - 1)}年，${baseYear + 1}年为${getYearSixtyCycle(baseYear + 1)}年）`;
-  const focus = clean && clean !== '问题'
-    ? `紧扣问题“${clean.slice(0, 60)}${clean.length > 60 ? '…' : ''}”直接推演；`
-    : '紧扣文末问题直接推演；';
-  return `${TOP_ANCHOR_HEADER}\n${focus}${yearNote}严格沿用下方引擎既定盘面与指标作答。`;
+  const boundary = method === 'wuyun-liuqi' ? '大寒' : '立春';
+  const yearNote = `（时间基准：${baseYear}年为${getYearSixtyCycle(baseYear)}年，${boundary}前仍属${getYearSixtyCycle(baseYear - 1)}年，${baseYear + 1}年为${getYearSixtyCycle(baseYear + 1)}年）`;
+  return `${TOP_ANCHOR_HEADER}\n紧扣文中问题直接推演；${yearNote}严格沿用下方引擎既定盘面与指标作答。`;
 }
 
 /**
@@ -925,8 +923,9 @@ function buildTopTaskAnchor(question: string, anchorYear?: number): string {
  */
 export function mergeFrameworkIntoPrompt(promptText: string, frameworkBlock: string): string {
   if (!promptText.trim() || !frameworkBlock.trim()) return promptText;
-  if (/【(?:指定|推荐)解读框架：/.test(promptText)) return promptText;
-  let next = promptText.trimEnd();
+  const { body, questionSection } = splitPromptQuestion(promptText);
+  if (/^【(?:指定|推荐)解读框架：/m.test(body)) return promptText;
+  let next = body.trimEnd();
   // 若已有【AI 报告输出规范】（如运势页），与外部指定框架二选一，避免三套格式并存
   next = next.replace(/\n{2,}【AI 报告输出规范】[\s\S]*?(?=\n{2,}【|$)/u, '');
   if (next.includes(GUIDANCE_HEADER)) {
@@ -935,7 +934,7 @@ export function mergeFrameworkIntoPrompt(promptText: string, frameworkBlock: str
       '$1输出格式：严格按下方【指定解读框架】分步结构输出，每节带简短小标题与清晰要点，先给通俗结论再顺带点明盘面依据，每段不超过 3 句，不机械罗列审查标签。',
     );
   }
-  return `${next}\n\n${frameworkBlock.trim()}`;
+  return joinPromptQuestion(`${next}\n\n${frameworkBlock.trim()}`, questionSection);
 }
 
 export function applyPromptGuidance<T extends { text?: string } | undefined>(
@@ -947,7 +946,8 @@ export function applyPromptGuidance<T extends { text?: string } | undefined>(
 ): T {
   if (!prompt || typeof prompt.text !== 'string' || !prompt.text.trim()) return prompt;
   const resolved = resolveGuidanceOptions(options);
-  let text = prompt.text;
+  const { body, questionSection } = splitPromptQuestion(movePromptQuestionToEnd(prompt, question).text!);
+  let text = body;
 
   if (resolved.customFramework) {
     text = text.replace(/\n{2,}【AI 报告输出规范】[\s\S]*?(?=\n{2,}【|$)/u, '');
@@ -955,18 +955,19 @@ export function applyPromptGuidance<T extends { text?: string } | undefined>(
 
   if (
     resolved.topTaskAnchor
-    && text.length >= LONG_PROMPT_ANCHOR_THRESHOLD
-    && !text.includes(TOP_ANCHOR_HEADER)
+    && prompt.text.length >= LONG_PROMPT_ANCHOR_THRESHOLD
+    && !text.split(/\r?\n/).includes(TOP_ANCHOR_HEADER)
   ) {
-    text = `${buildTopTaskAnchor(question, resolveAnchorYear(referenceTime))}\n\n${text}`;
+    text = `${buildTopTaskAnchor(method, resolveAnchorYear(referenceTime))}\n\n${text}`;
   }
 
-  if (!text.includes(GUIDANCE_HEADER)) {
+  if (!text.split(/\r?\n/).includes(GUIDANCE_HEADER)) {
     const guidance = buildPromptGuidance(method, question, text, resolved);
     if (guidance) {
       text = `${text}\n\n${guidance}`;
     }
   }
 
+  text = joinPromptQuestion(text, questionSection);
   return text === prompt.text ? prompt : { ...prompt, text };
 }

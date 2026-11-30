@@ -3,11 +3,11 @@ import type { baziSynastryIndependentInput } from '../schema';
 import type { RuntimeContext } from '../runtime-context';
 import { sameJsonValue } from '../json-value';
 import { calculateBaziPillars, type PillarName } from './bazi/pillars';
-import { calculateBaziFortune, locateBaziFortune } from './bazi/fortune';
+import { calculateBaziFortune, intersectBaziFortuneYear, locateBaziFortune } from './bazi/fortune';
 import { comparePillars, stemElementOf } from './bazi/natal-facts';
 import { buildBaziCompatibility } from './bazi/compatibility';
 import { baziSchools } from './bazi/prompt-options';
-import { calculateUnknownBaziTime } from './bazi/unknown-time';
+import { calculateUnknownBaziTime, resolveUnknownBaziSegments } from './bazi/unknown-time';
 import { formatCivilDateTime } from './huangji/civil-time';
 import { aggregateBaziCompatibility } from './bazi/compatibility-aggregate';
 import { summarizeClimate } from './bazi/climate';
@@ -63,7 +63,19 @@ async function buildData(input: Source, context?: RuntimeContext) {
     ...(input.referenceTime ? { referenceTime: input.referenceTime } : {}),
     ...(input.syncYears ? { syncYears: input.syncYears } : {}),
     ...(input.compareCandidates || unselected || input.comparisonPage ? { compareCandidates: true } : {}), ...(input.comparisonPage ? { comparisonPage: input.comparisonPage } : {}) };
-  const calculatePerson = async (person: Input['person1']) => {
+  const segmentInput = (person: Input['person1']) => {
+    const { name: _name, candidateIndex: _candidate, gender: _gender, clock, ...birth } = person;
+    return { ...birth, ...(clock.kind === 'shichen' ? { shichenIndex: clock.index } : {}) };
+  };
+  let firstSegments: Awaited<ReturnType<typeof resolveUnknownBaziSegments>> | undefined;
+  let secondSegments: typeof firstSegments;
+  if (context?.checkCandidatePairs && source.compareCandidates && source.person1.clock.kind !== 'exact' && source.person2.clock.kind !== 'exact') {
+    [firstSegments, secondSegments] = await Promise.all([
+      resolveUnknownBaziSegments(segmentInput(source.person1)), resolveUnknownBaziSegments(segmentInput(source.person2)),
+    ]);
+    context.checkCandidatePairs(firstSegments.states.length, secondSegments.states.length);
+  }
+  const calculatePerson = async (person: Input['person1'], prepared?: typeof firstSegments) => {
     const { name: _name, candidateIndex, gender, ...birth } = person;
     if (birth.clock.kind === 'exact') {
       const baseChart = await calculateBaziPillars({ ...birth, clock: birth.clock }, gender, undefined, context?.staticDataset);
@@ -74,8 +86,8 @@ async function buildData(input: Source, context?: RuntimeContext) {
         : null;
       return { chart, exactChart: chart, fortune, located, gender, variants: [{ index: null, pillars: chart.pillars }], candidates: [] };
     }
-    const { clock, ...day } = birth;
-    const range = await calculateUnknownBaziTime({ ...day, ...(clock.kind === 'shichen' ? { shichenIndex: clock.index } : {}) }, gender, context?.staticDataset);
+    const { clock: _clock, ...day } = birth;
+    const range = await calculateUnknownBaziTime(segmentInput(person), gender, context?.staticDataset, undefined, prepared);
     const candidates = range.segments.map((item, index) => ({ index, startTimestamp: item.startTimestamp, endTimestamp: item.endTimestamp, endExclusive: true as const, timezone: item.timezone,
       pillars: Object.fromEntries(positions.map((position) => [position, item.pillars[position].ganZhi])), monthCommander: item.monthCommander.stem }));
     const variants = range.segments.map((item, index) => ({ index, pillars: item.pillars }));
@@ -90,7 +102,7 @@ async function buildData(input: Source, context?: RuntimeContext) {
         candidates } };
     return { chart, exactChart: null, fortune: null, located: null, gender, variants, candidates };
   };
-  const [first, second] = await Promise.all([calculatePerson(source.person1), calculatePerson(source.person2)]);
+  const [first, second] = await Promise.all([calculatePerson(source.person1, firstSegments), calculatePerson(source.person2, secondSegments)]);
   const person1 = first.chart, person2 = second.chart;
   if (!person1 || !person2) return { input: source, charts: { person1, person2 }, candidates: { person1: first.candidates, person2: second.candidates }, compatibility: null,
     candidateComparison: aggregateBaziCompatibility(first.variants, second.variants, source.comparisonPage) };
@@ -133,7 +145,10 @@ async function buildData(input: Source, context?: RuntimeContext) {
     };
     const years = Array.from({ length: source.syncYears!.endYear - source.syncYears!.startYear + 1 }, (_, i) => {
       const year = source.syncYears!.startYear + i;
-      const sampleTs = Date.UTC(year, 5, 15, 4, 0, 0);
+      const overlap = intersectBaziFortuneYear(year, [f1, f2]);
+      if (!overlap) return { year, sampleTimestamp: null, reason: '该立春流年与双方有效岁运没有共同时间区间。' };
+      const preferred = Date.UTC(year, 5, 15, 4, 0, 0);
+      const sampleTs = Math.min(Math.max(preferred, overlap.startTimestamp), overlap.endTimestamp - 1000);
       const loc1 = locateBaziFortune(first.exactChart, f1, sampleTs);
       const loc2 = locateBaziFortune(second.exactChart, f2, sampleTs);
       const p1SpouseRel = comparePillars(loc1.year, first.exactChart.pillars.day).map((r) => r.name);
@@ -151,6 +166,7 @@ async function buildData(input: Source, context?: RuntimeContext) {
             : '中性并行' as const;
       return {
         year,
+        sampleTimestamp: sampleTs,
         yearGanZhi: loc1.year.ganZhi,
         person1: { dayun: loc1.cycle?.ganZhi ?? '童限', yearTendency: p1Tendency, spousePalaceRelations: p1SpouseRel },
         person2: { dayun: loc2.cycle?.ganZhi ?? '童限', yearTendency: p2Tendency, spousePalaceRelations: p2SpouseRel },
@@ -162,7 +178,7 @@ async function buildData(input: Source, context?: RuntimeContext) {
       startYear: source.syncYears!.startYear,
       endYear: source.syncYears!.endYear,
       years,
-      limitation: '流年同步按公历年中立春后干支与双方原局日支、天干喜忌比对，不含流月逐日细节，不代表必然现实事件。',
+      limitation: '流年同步按双方有效岁运与立春流年的共同区间选取代表瞬时，并以该瞬时的干支与双方原局日支、天干喜忌比对，不含流月逐日细节，不代表必然现实事件。',
     };
   })() : undefined;
   const baseCompatibility = buildBaziCompatibility(person1.pillars, person2.pillars);
@@ -548,7 +564,7 @@ function render(data: Data, question: string, options: Input['prompt']) {
   const sync = compatibility.annualSync;
   const syncText = sync ? [
     `【双方多年流年同步（${sync.startYear}–${sync.endYear}）】`,
-    ...sync.years.map((item) =>
+    ...sync.years.map((item) => item.sampleTimestamp === null ? `${item.year} 年：${item.reason}` :
       `${item.year} ${item.yearGanZhi}年（${item.syncAssessment}）：${persons.person1}[大运${item.person1.dayun}，流年${item.person1.yearTendency}${item.person1.spousePalaceRelations.length ? `，日支${item.person1.spousePalaceRelations.join('、')}` : ''}]；${persons.person2}[大运${item.person2.dayun}，流年${item.person2.yearTendency}${item.person2.spousePalaceRelations.length ? `，日支${item.person2.spousePalaceRelations.join('、')}` : ''}]${item.crossDayunRelations.length ? `；大运关系：${item.crossDayunRelations.join('、')}` : ''}。`,
     ),
     sync.limitation,
@@ -558,6 +574,7 @@ function render(data: Data, question: string, options: Input['prompt']) {
   const hasCandidate = Boolean(charts.person1.candidate || charts.person2.candidate);
   const timingGapNote = fc
     ? '双方大运与流年已按参考时刻比较。'
+    : sync ? '双方动态岁运已按所选流年核对共同取样区间。'
     : hasTimingReq
       ? `已提供参考时刻或同步年份，但因${[
           hasCandidate ? '至少一方非精确出生（当前仅选定候选时段）' : '',

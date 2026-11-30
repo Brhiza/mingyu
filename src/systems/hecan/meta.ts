@@ -149,6 +149,7 @@ export interface HecanPairedCorroboration {
 export interface HecanCorroborationBundle {
   alignment?: BaziZiweiAlignmentOutcome;
   baziZiwei?: BaziZiweiCorroborationResult;
+  baziZiweiError?: string;
   crossResonance?: BaziZiweiCrossBalanceSummary;
   pairedCorroborations: HecanPairedCorroboration[];
   pairedSystems: HecanSystemId[];
@@ -187,6 +188,7 @@ export interface MultiHecanData {
   omitted: HecanOmittedEntry[];
   alignment?: BaziZiweiAlignmentOutcome;
   corroboration?: BaziZiweiCorroborationResult;
+  baziZiweiError?: string;
   crossResonance?: BaziZiweiCrossBalanceSummary;
   pairedCorroborations?: HecanPairedCorroboration[];
   pairedSystems?: HecanSystemId[];

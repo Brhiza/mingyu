@@ -1,3 +1,4 @@
+import { resolveCaseBirthClock } from './case-birth';
 import {
   ALL_HECAN_SYSTEMS,
   DEFAULT_HECAN_SYSTEMS,
@@ -70,16 +71,24 @@ export function saveHecanSystems(systems: readonly HecanSystemId[]): HecanSystem
   return normalized;
 }
 
+const COORD_REQUIRED_SYSTEMS = new Set<HecanSystemId>(['astrolabe', 'qizheng', 'vedic']);
+
+export function hasPersonCoordinates(person: Partial<PersonalCase>): boolean {
+  return (
+    (typeof person.latitude === 'number' && Number.isFinite(person.latitude)
+      && typeof person.longitude === 'number' && Number.isFinite(person.longitude))
+    || Boolean(person.birthPlace?.trim())
+  );
+}
+
 export function getHecanSystemAvailability(
   person: PersonalCase,
   id: HecanSystemId,
+  options?: { missingLocationPolicy?: 'skip-coord-systems' | 'default-beijing' },
 ): { available: boolean; reason?: string } {
   const meta = HECAN_SYSTEM_MAP.get(id);
   if (!meta) return { available: false, reason: '暂不支持该术数' };
-  const hasExplicitClock =
-    String(person.birthHour ?? '').trim() !== '' &&
-    String(person.birthMinute ?? '').trim() !== '';
-  const isUnknownTime = person.timeIndex === 'unknown' && !hasExplicitClock;
+  const isUnknownTime = resolveCaseBirthClock(person).kind === 'unknown';
 
   if (person.reverseSource && id !== 'bazi' && isUnknownTime) {
     return { available: false, reason: '四柱反推仅支持八字区间' };
@@ -87,9 +96,16 @@ export function getHecanSystemAvailability(
   if (isUnknownTime && meta.needsKnownTime) {
     return { available: false, reason: '未知时辰' };
   }
+  const policy = options?.missingLocationPolicy ?? 'skip-coord-systems';
+  if (policy === 'skip-coord-systems' && COORD_REQUIRED_SYSTEMS.has(id) && !hasPersonCoordinates(person)) {
+    return { available: false, reason: '缺少出生地经纬度（可在设置中改为估算）' };
+  }
   return { available: true };
 }
 
-export function getAvailableHecanSystems(person: PersonalCase): HecanSystemId[] {
-  return ALL_HECAN_SYSTEMS.filter((id) => getHecanSystemAvailability(person, id).available);
+export function getAvailableHecanSystems(
+  person: PersonalCase,
+  options?: { missingLocationPolicy?: 'skip-coord-systems' | 'default-beijing' },
+): HecanSystemId[] {
+  return ALL_HECAN_SYSTEMS.filter((id) => getHecanSystemAvailability(person, id, options).available);
 }

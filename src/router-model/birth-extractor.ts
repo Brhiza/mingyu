@@ -12,7 +12,9 @@ import {
   searchLocations,
   type LocationEntry,
 } from '../systems/location';
-import type { MethodId } from './features';
+import { detectExplicitMethod, type MethodId } from './features';
+
+export type ExtractedBirthTimeKind = 'exact' | 'range' | 'unknown' | 'invalid';
 
 export interface ExtractedBirthProfile {
   name?: string;
@@ -25,6 +27,7 @@ export interface ExtractedBirthProfile {
   hour?: number;
   minute?: number;
   second?: number;
+  timeKind: ExtractedBirthTimeKind;
   timeIndex: number | 'unknown';
   birthPlace?: string;
   latitude?: number;
@@ -276,16 +279,17 @@ function detectTime(segment: string): {
   hour?: number;
   minute?: number;
   second?: number;
+  timeKind: ExtractedBirthTimeKind;
   timeIndex: number | 'unknown';
 } {
   // 0. 明确表示不知道时辰
   if (/(?:不知道时辰|时辰不详|时辰未知|忘了几点|不清楚几点|忘记时辰|不知时辰)/.test(segment)) {
-    return { timeIndex: 'unknown' };
+    return { timeKind: 'unknown', timeIndex: 'unknown' };
   }
 
   // 1. 精确时钟 HH:MM(:SS) 或 HH.MM（排除 2000.5.20 这种日期）
   const colonMatch =
-    /(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里)?\s*(?<!\d[.-])(\d{1,2})\s*[:：.]\s*(\d{2})(?:\s*[:：]\s*(\d{2}))?(?![.-]\d)/.exec(
+    /(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里)?\s*(?<!\d[.-])(\d+)\s*[:：.]\s*(\d+)(?:\s*[:：]\s*(\d+))?(?![\d.-])/.exec(
       segment,
     );
   if (colonMatch) {
@@ -301,8 +305,9 @@ function detectTime(segment: string): {
       } else if (period === '凌晨' && h === 12) {
         h = 0;
       }
-      return { hour: h, minute: m, second: s, timeIndex: hourToTimeIndex(h) };
+      return { timeKind: 'exact', hour: h, minute: m, second: s, timeIndex: hourToTimeIndex(h) };
     }
+    return { timeKind: 'invalid', timeIndex: 'unknown' };
   }
 
   // 2a. 口语双数字区间「早上七八点 / 下午三四点 / 晚上九十点」-> 取中点
@@ -321,13 +326,16 @@ function detectTime(segment: string): {
       } else if (period === '中午' && h >= 1 && h <= 11) {
         h += 12;
       }
-      return { hour: h, minute: 30, second: 0, timeIndex: hourToTimeIndex(h) };
+      const firstIndex = hourToTimeIndex(h);
+      const lastIndex = hourToTimeIndex(h + 1);
+      return { timeKind: 'range', hour: h, minute: 30, second: 0, timeIndex: firstIndex === lastIndex ? firstIndex : 'unknown' };
     }
+    return { timeKind: 'invalid', timeIndex: 'unknown' };
   }
 
   // 2b. 口语“下午两点半 / 上午9点15分 / 14点30 / 晚上八点 / 12点整”
   const spokenMatch =
-    /(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里)?\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*[点时]\s*(半|整|(\d{1,2}|[一二三四五六七八九十]{1,3})\s*分?)?/.exec(
+    /(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里)?\s*(\d+|[零一二两三四五六七八九十]{1,3})\s*[点时]\s*(半|整|(\d+|[零一二三四五六七八九十]{1,3})\s*分?)?(?:\s*(\d+|[零一二三四五六七八九十]{1,3})\s*秒)?/.exec(
       segment,
     );
   if (spokenMatch) {
@@ -347,16 +355,22 @@ function detectTime(segment: string): {
         m = 30;
       } else if (spokenMatch[4]) {
         const pm = parseCnNumber(spokenMatch[4]);
-        if (pm !== null && pm >= 0 && pm <= 59) m = pm;
+        if (pm === null || pm < 0 || pm > 59) return { timeKind: 'invalid', timeIndex: 'unknown' };
+        m = pm;
       }
-      return { hour: h, minute: m, second: 0, timeIndex: hourToTimeIndex(h) };
+      const second = spokenMatch[5] === undefined ? 0 : parseCnNumber(spokenMatch[5]);
+      if (second === null || second < 0 || second > 59) return { timeKind: 'invalid', timeIndex: 'unknown' };
+      const trailing = segment.slice(spokenMatch.index + spokenMatch[0].length);
+      const timeKind = /^\s*(?:左右|前后|多|许)/.test(trailing) ? 'range' : 'exact';
+      return { timeKind, hour: h, minute: m, second, timeIndex: hourToTimeIndex(h) };
     }
+    return { timeKind: 'invalid', timeIndex: 'unknown' };
   }
 
   // 3. 十二地支时辰
   for (const item of SHICHEN_MAP) {
     if (item.chars.some((c) => segment.includes(c))) {
-      return { hour: item.repHour, minute: 0, second: 0, timeIndex: item.index };
+      return { timeKind: 'range', hour: item.repHour, minute: 0, second: 0, timeIndex: item.index };
     }
   }
 
@@ -367,19 +381,19 @@ function detectTime(segment: string): {
     if (!full4.startsWith('19') && !full4.startsWith('20')) {
       const h = Number.parseInt(compactTimeMatch[1]!, 10);
       const m = Number.parseInt(compactTimeMatch[2]!, 10);
-      return { hour: h, minute: m, second: 0, timeIndex: hourToTimeIndex(h) };
+      return { timeKind: 'exact', hour: h, minute: m, second: 0, timeIndex: hourToTimeIndex(h) };
     }
   }
 
   // 5. 明确模糊时段词兜底（无具体钟点时定位代表时辰）
-  if (/(?:半夜|深夜|子夜|午夜前后|凌晨)/.test(segment)) return { hour: 0, minute: 0, second: 0, timeIndex: 0 };
-  if (/(?:大清早|清晨|拂晓|天刚亮|蒙蒙亮|天亮)/.test(segment)) return { hour: 6, minute: 0, second: 0, timeIndex: 3 };
-  if (/(?:早饭前后|吃完早饭|早上上班)/.test(segment)) return { hour: 8, minute: 0, second: 0, timeIndex: 4 };
-  if (/(?:正午|大中午|中午)/.test(segment)) return { hour: 12, minute: 0, second: 0, timeIndex: 6 };
-  if (/(?:傍晚|黄昏|日落|快天黑)/.test(segment)) return { hour: 18, minute: 0, second: 0, timeIndex: 9 };
-  if (/(?:晚饭后|吃完晚饭|刚入夜|夜里)/.test(segment)) return { hour: 20, minute: 0, second: 0, timeIndex: 10 };
+  if (/(?:半夜|深夜|子夜|午夜前后|凌晨)/.test(segment)) return { timeKind: 'range', hour: 0, minute: 0, second: 0, timeIndex: 0 };
+  if (/(?:大清早|清晨|拂晓|天刚亮|蒙蒙亮|天亮)/.test(segment)) return { timeKind: 'range', hour: 6, minute: 0, second: 0, timeIndex: 3 };
+  if (/(?:早饭前后|吃完早饭|早上上班)/.test(segment)) return { timeKind: 'range', hour: 8, minute: 0, second: 0, timeIndex: 4 };
+  if (/(?:正午|大中午|中午)/.test(segment)) return { timeKind: 'range', hour: 12, minute: 0, second: 0, timeIndex: 6 };
+  if (/(?:傍晚|黄昏|日落|快天黑)/.test(segment)) return { timeKind: 'range', hour: 18, minute: 0, second: 0, timeIndex: 9 };
+  if (/(?:晚饭后|吃完晚饭|刚入夜|夜里)/.test(segment)) return { timeKind: 'range', hour: 20, minute: 0, second: 0, timeIndex: 10 };
 
-  return { timeIndex: 'unknown' };
+  return { timeKind: 'unknown', timeIndex: 'unknown' };
 }
 
 function detectRelationship(text: string): SynastryRelationship | undefined {
@@ -398,32 +412,8 @@ function detectStructuredInputs(text: string): ExtractedStructuredInputs {
   const out: ExtractedStructuredInputs = {};
 
   // 1. 明确指定的术数方法
-  if (/(?:紫微合盘|紫微双盘)/.test(text)) out.explicitMethod = 'ziwei-synastry';
-  else if (/(?:星盘合盘|比较盘|组合盘|马盘)/.test(text)) out.explicitMethod = 'astrolabe-synastry';
-  else if (/(?:八字合盘|八字合婚)/.test(text)) out.explicitMethod = 'bazi-synastry';
-  else if (/(?:八字紫微|星平合参)/.test(text)) out.explicitMethod = 'bazi-ziwei';
-  else if (/(?:紫微斗数|紫微盘|排紫微)/.test(text)) out.explicitMethod = 'ziwei';
-  else if (/(?:西洋星盘|占星|本命星盘|排星盘)/.test(text)) out.explicitMethod = 'astrolabe';
-  else if (/(?:七政四余)/.test(text)) out.explicitMethod = 'qizheng';
-  else if (/(?:奇门终身|终身奇门)/.test(text)) out.explicitMethod = 'qimen-lifetime';
-  else if (/(?:奇门遁甲|奇门起局|排奇门)/.test(text)) out.explicitMethod = 'qimen';
-  else if (/(?:六爻|摇卦|铜钱卦)/.test(text)) out.explicitMethod = 'liuyao';
-  else if (/(?:梅花易数|梅花起卦)/.test(text)) out.explicitMethod = 'meihua';
-  else if (/(?:大六壬|六壬)/.test(text)) out.explicitMethod = 'liuren';
-  else if (/(?:小六壬)/.test(text)) out.explicitMethod = 'xiaoliuren';
-  else if (/(?:金口诀)/.test(text)) out.explicitMethod = 'jinkoujue';
-  else if (/(?:塔罗牌|抽塔罗|塔罗占卜|塔罗)/.test(text)) out.explicitMethod = 'tarot';
-  else if (/(?:雷诺曼)/.test(text)) out.explicitMethod = 'lenormand';
-  else if (/(?:观音灵签|抽签|求签|灵签)/.test(text)) out.explicitMethod = 'ssgw';
-  else if (/(?:诸葛神算)/.test(text)) out.explicitMethod = 'zhuge';
-  else if (/(?:玄空飞星|九宫飞星)/.test(text)) out.explicitMethod = 'xuankong';
-  else if (/(?:八宅风水|八宅)/.test(text)) out.explicitMethod = 'bazhai';
-  else if (/(?:阳宅风水|看风水|住宅风水)/.test(text)) out.explicitMethod = 'residential';
-  else if (/(?:黄历|择吉|择日|选吉日|挑日子)/.test(text)) out.explicitMethod = 'almanac';
-  else if (/(?:数字能量|测手机号|测车牌|手机号码吉凶|车牌号吉凶)/.test(text)) out.explicitMethod = 'number-energy';
-  else if (/(?:四柱反推|八字反推)/.test(text)) out.explicitMethod = 'bazi-reverse';
-  else if (/(?:宝宝起名|给孩子起名|起个名字|取名字|帮忙起名|起名)/.test(text)) out.explicitMethod = 'chinese-naming';
-  else if (/(?:测名字|测姓名|姓名评测|名字打分)/.test(text)) out.explicitMethod = 'chinese-name';
+  const named = detectExplicitMethod(text);
+  if (named) out.explicitMethod = named;
 
   // 2. 四柱干支检测（至少 4 组独立六十甲子）
   const gzMatches = text.match(SIXTY_GANZHI_RE) ?? [];
@@ -675,7 +665,11 @@ function buildProfileFromWindow(
 
   const calLabel = hit.calendarType === 'lunar' ? (hit.isLeapMonth ? '农历闰' : '农历') : '公历';
   const timeLabel =
-    timeInfo.hour !== undefined
+    timeInfo.timeKind === 'range'
+      ? '约略时段'
+      : timeInfo.timeKind === 'invalid'
+        ? '出生时间无效'
+        : timeInfo.hour !== undefined
       ? `${String(timeInfo.hour).padStart(2, '0')}:${String(timeInfo.minute ?? 0).padStart(2, '0')}`
       : '时辰待定';
   const genderLabel = gender === 'male' ? '男' : gender === 'female' ? '女' : '性别待定';
@@ -720,6 +714,7 @@ function buildProfileFromWindow(
           ...(timeInfo.second ? { second: timeInfo.second } : {}),
         }
       : {}),
+    timeKind: timeInfo.timeKind,
     timeIndex: timeInfo.timeIndex,
     ...(placeRes.birthPlace
       ? {

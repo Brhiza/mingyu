@@ -183,13 +183,12 @@ export function analyzeMagneticChainRelations(data: Data): MagneticChainRelation
       continue;
     }
     const start = idx;
-    while (idx < pairs.length && (pairs[idx].nature === '考验' || (idx > start && pairs[idx].name === '伏位'))) idx++;
+    while (idx < pairs.length && pairs[idx].nature === '考验') idx++;
     const end = idx - 1;
     const length = end - start + 1;
     if (length >= 2) {
       const nextAfter = pairs[end + 1];
       if (!nextAfter || nextAfter.nature !== '助益') {
-        const endsWithFuwei = pairs[end]?.name === '伏位';
         unrescuedRiskSegments.push({
           startIndex: start + 1,
           endIndex: end + 1,
@@ -198,9 +197,7 @@ export function analyzeMagneticChainRelations(data: Data): MagneticChainRelation
           spans: pairs.slice(start, end + 1).map((item) => item.span),
           tailReason: nextAfter
             ? `后接${nextAfter.name}（${nextAfter.nature}），无助益星直接衔接`
-            : endsWithFuwei
-              ? '尾随伏位（守成延续）并落于序列末尾，无助益星衔接'
-              : '落于序列末尾，无助益星衔接',
+            : '落于序列末尾，无助益星衔接',
         });
       }
     }

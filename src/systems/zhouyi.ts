@@ -23,9 +23,9 @@ function calculate(query: Query) {
   if (query.kind === 'hexagram') {
     const record = findHexagram(query.id ?? query.name!);
     if (!record) throw new Error('未找到该卦；请提供六十四卦卦序、全名或简称。');
-    const { sourceRevision, shortName, ...content } = record;
+    const { sourceRevision, shortName, ...content } = structuredClone(record);
     const hexagram = { ...content, shortName, yaos: query.line ? content.yaos.filter((line) => line.position === query.line) : content.yaos, sourceUrl: sourceUrl(record) };
-    return { input: { query }, result: { kind: 'hexagram' as const, hexagram }, source };
+    return { input: { query }, result: { kind: 'hexagram' as const, hexagram }, source: { ...source } };
   }
   if (query.kind === 'wings') {
     const wingsResult = searchWings({
@@ -36,7 +36,7 @@ function calculate(query: Query) {
       offset: query.offset,
       limit: query.limit,
     });
-    return { input: { query }, result: { kind: 'wings' as const, ...wingsResult }, source };
+    return { input: { query }, result: { kind: 'wings' as const, ...wingsResult }, source: { ...source } };
   }
   const entries = getAllHexagrams().flatMap((item) => {
     const matches = fields(item).flatMap(({ field, text }) => {
@@ -47,7 +47,7 @@ function calculate(query: Query) {
   });
   const offset = query.offset ?? 0, limit = query.limit ?? 10;
   return { input: { query }, result: { kind: 'search' as const, items: entries.slice(offset, offset + limit), total: entries.length,
-    offset, limit, nextOffset: offset + limit < entries.length ? offset + limit : null }, source };
+    offset, limit, nextOffset: offset + limit < entries.length ? offset + limit : null }, source: { ...source } };
 }
 type Data = ReturnType<typeof calculate>;
 import huangjiHexagrams from './huangji-hexagrams.json';

@@ -1,5 +1,5 @@
 import versionData from './data/characters/version.json';
-import { parseJsonObjectAsset } from './json-asset';
+import { JsonAssetError, parseJsonAsset, parseJsonObjectAsset } from './json-asset';
 
 export const characterDataVersion = versionData.version;
 export type CharacterShardKind = 'definitions' | 'references';
@@ -7,7 +7,10 @@ export type CharacterShardLoader = (kind: CharacterShardKind, shard: number) => 
 
 export interface RawCharacterIndex {
   glyphs: Record<string, number>;
-  records: Array<Array<string | number | boolean | null>>;
+  records: Array<[char: string, simplified: string, traditional: string, strokes: number,
+    radical: string | null, element: string | null, pinyin: string | null, simplifiedStrokes: number | null,
+    traditionalStrokes: number | null, structure: string | null, volume: string | null, section: string | null,
+    common: boolean, readingNote?: string | null, strokeNote?: string | null]>;
 }
 
 export interface CharacterIndexData {
@@ -17,12 +20,33 @@ export interface CharacterIndexData {
 
 export type CharacterIndexLoader = () => Promise<CharacterIndexData>;
 
-export function parseCharacterShard(response: Response) {
-  return parseJsonObjectAsset(
+export async function parseCharacterShard(response: Response): Promise<Record<string, string | null>> {
+  const values = await parseJsonObjectAsset(
     response,
     '字库资源缺失或无效，请重新构建静态资源。',
     '字库资源格式无效。',
-  ) as Promise<Record<string, string | null>>;
+  );
+  if (Object.entries(values).some(([id, value]) => !/^\d+$/.test(id) || (value !== null && typeof value !== 'string'))) {
+    throw new JsonAssetError('字库资源格式无效。');
+  }
+  return values as Record<string, string | null>;
+}
+
+function nullableString(value: unknown) {
+  return value === null || typeof value === 'string';
+}
+
+function validRecord(row: unknown) {
+  if (!Array.isArray(row) || row.length < 13 || row.length > 15) return false;
+  const [char, simplified, traditional, strokes, radical, element, pinyin, simplifiedStrokes, traditionalStrokes,
+    structure, volume, section, common, readingNote, strokeNote] = row;
+  return [char, simplified, traditional].every((value) => typeof value === 'string' && value.length > 0)
+    && Number.isInteger(strokes) && (simplifiedStrokes === null || Number.isInteger(simplifiedStrokes))
+    && (traditionalStrokes === null || Number.isInteger(traditionalStrokes))
+    && [radical, element, pinyin, structure, volume, section].every(nullableString)
+    && typeof common === 'boolean'
+    && (row.length < 14 || nullableString(readingNote))
+    && (row.length < 15 || nullableString(strokeNote));
 }
 
 export async function parseCharacterIndex(response: Response): Promise<RawCharacterIndex> {
@@ -31,21 +55,26 @@ export async function parseCharacterIndex(response: Response): Promise<RawCharac
     '字库资源缺失或无效，请重新构建静态资源。',
     '字库索引资源格式无效。',
   );
-  if (!data.glyphs || typeof data.glyphs !== 'object' || Array.isArray(data.glyphs) || !Array.isArray(data.records)) {
-    throw new Error('字库索引资源格式无效。');
+  const { glyphs, records } = data;
+  if (!glyphs || typeof glyphs !== 'object' || Array.isArray(glyphs) || !Array.isArray(records)
+    || !records.every(validRecord)
+    || Object.values(glyphs).some((id) => !Number.isInteger(id) || id < 0 || id >= records.length)) {
+    throw new JsonAssetError('字库索引资源格式无效。');
   }
   return data as unknown as RawCharacterIndex;
 }
 
 export async function parseCharacterSearchOrder(response: Response): Promise<number[]> {
-  if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
-    throw new Error('字库资源缺失或无效，请重新构建静态资源。');
-  }
-  const value = await response.json();
-  if (!Array.isArray(value)) {
-    throw new Error('字库排序索引格式无效。');
+  const value = await parseJsonAsset(response, '字库资源缺失或无效，请重新构建静态资源。', '字库排序索引格式无效。');
+  if (!Array.isArray(value) || !value.every((id) => Number.isInteger(id) && id >= 0)) {
+    throw new JsonAssetError('字库排序索引格式无效。');
   }
   return value as number[];
+}
+
+export function combineCharacterIndex(index: RawCharacterIndex, searchOrder: number[]): CharacterIndexData {
+  if (searchOrder.some((id) => id >= index.records.length)) throw new JsonAssetError('字库排序索引超出记录范围。');
+  return { index, searchOrder };
 }
 
 const browserShards = new Map<string, Promise<Record<string, string | null>>>();
@@ -66,7 +95,7 @@ export const browserCharacterIndex: CharacterIndexLoader = async () => {
     const pending = Promise.all([
       fetch(`/character-data/${characterDataVersion}/index.json`).then(parseCharacterIndex),
       fetch(`/character-data/${characterDataVersion}/search-order.json`).then(parseCharacterSearchOrder),
-    ]).then(([index, searchOrder]) => ({ index, searchOrder }));
+    ]).then(([index, searchOrder]) => combineCharacterIndex(index, searchOrder));
     browserIndexPromise = pending;
   }
   const active = browserIndexPromise;

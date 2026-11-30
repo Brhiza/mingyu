@@ -1,3 +1,4 @@
+import { getCivilDateTimeAtFixedOffset } from './huangji/civil-time';
 import type { z } from 'zod';
 import { sameJsonValue } from '../json-value';
 import type { RuntimeContext } from '../runtime-context';
@@ -124,6 +125,17 @@ async function computeMinglu(source: MingluSource, question: string, context?: R
     ...(source.timelineYear !== undefined ? { timelineYear: source.timelineYear } : {}),
   }, context);
 
+  const birthBasis = baziResult.data.chart?.basis;
+  const astronomicalBirth = birthBasis && source.location ? {
+    ...getCivilDateTimeAtFixedOffset(new Date(birthBasis.utcTimestamp), birthBasis.timezone),
+    timezone: birthBasis.timezone,
+    ...(source.birth?.timeZoneId ? { timeZoneId: source.birth.timeZoneId } : {}),
+    ...source.location,
+  } : undefined;
+  const chinaDstBasis = birthBasis?.usedChinaDstCorrection ? {
+    usedChinaDstCorrection: true as const, localDateTime: birthBasis.localDateTime,
+  } : undefined;
+
   let ziweiResult: Awaited<ReturnType<typeof ziweiIndependent>> | null = null;
   if (source.include?.ziwei === false) {
     omitted.push({ system: '紫微斗数', reason: '调用方已关闭紫微斗数。' });
@@ -156,17 +168,7 @@ async function computeMinglu(source: MingluSource, question: string, context?: R
     astrolabeResult = await astrolabeIndependent({
       question,
       birth: {
-        year: source.birth.year,
-        month: source.birth.month,
-        day: source.birth.day,
-        hour: source.birth.clock.hour,
-        minute: source.birth.clock.minute,
-        second: source.birth.clock.second,
-        latitude: source.location.latitude,
-        longitude: source.location.longitude,
-        ...(source.birth.timezone !== undefined ? { timezone: source.birth.timezone } : {}),
-        ...(source.birth.timeZoneId ? { timeZoneId: source.birth.timeZoneId } : {}),
-        ...(source.location.locationName ? { locationName: source.location.locationName } : {}),
+        ...astronomicalBirth!,
         ...(source.birth.timeStandard === 'true-solar' ? { useTrueSolarTime: true } : {}),
       },
     }, context);
@@ -190,7 +192,8 @@ async function computeMinglu(source: MingluSource, question: string, context?: R
         month: source.birth.month,
         day: source.birth.day,
         gender: source.gender,
-        ...(source.birth.clock.kind === 'exact' ? { clock: { hour: source.birth.clock.hour, minute: source.birth.clock.minute, second: source.birth.clock.second } } : {}),
+        ...(source.birth.clock.kind === 'exact' ? { clock: { hour: source.birth.clock.hour, minute: source.birth.clock.minute, second: source.birth.clock.second } } : source.birth.clock.kind === 'shichen' ? { clock: source.birth.clock } : {}),
+        ...(source.birth.applyChinaDst ? { applyChinaDst: true } : {}),
         ...(source.birth.timezone !== undefined ? { timezone: source.birth.timezone } : {}),
         ...(source.birth.timeZoneId ? { timeZoneId: source.birth.timeZoneId } : {}),
       },
@@ -213,18 +216,8 @@ async function computeMinglu(source: MingluSource, question: string, context?: R
       qizhengResult = await qizheng({
         question,
         birth: {
-          year: source.birth.year,
-          month: source.birth.month,
-          day: source.birth.day,
-          hour: source.birth.clock.hour,
-          minute: source.birth.clock.minute,
-          second: source.birth.clock.second,
-          latitude: source.location.latitude,
-          longitude: source.location.longitude,
-          ...(source.birth.timezone !== undefined ? { timezone: source.birth.timezone } : {}),
-          ...(source.birth.timeZoneId ? { timeZoneId: source.birth.timeZoneId } : {}),
+          ...astronomicalBirth!,
           ...(source.birth.timeStandard ? { timeStandard: source.birth.timeStandard } : {}),
-          ...(source.location.locationName ? { locationName: source.location.locationName } : {}),
         },
         ...(source.referenceTime ? { flow: { kind: 'year' as const, year: resolveLocalYear(source.referenceTime, source.birth.timeZoneId, source.birth.timezone) } } : {}),
       });
@@ -251,7 +244,15 @@ async function computeMinglu(source: MingluSource, question: string, context?: R
     }
   }
 
-  return { baziResult, ziweiResult, astrolabeResult, bazhaiResult, qizhengResult, qimenLifetimeResult, omitted };
+  return {
+    chinaDstBasis, baziResult, ziweiResult, bazhaiResult, qimenLifetimeResult, omitted,
+    astrolabeResult: astrolabeResult && {
+      ...astrolabeResult, data: { ...astrolabeResult.data, basis: { ...astrolabeResult.data.basis, ...chinaDstBasis } },
+    },
+    qizhengResult: qizhengResult && {
+      ...qizhengResult, data: { ...qizhengResult.data, basis: { ...qizhengResult.data.basis, ...chinaDstBasis } },
+    },
+  };
 }
 
 function buildCrossSynthesis(
@@ -543,6 +544,7 @@ function renderMinglu(
     `【命录综合资料（V2 聚合）】\n${source.gender === 'male' ? '性别：乾造（男）；' : source.gender === 'female' ? '性别：坤造（女）；' : ''}主题：${topicLabels[topic]}；详略：${detailMode === 'full' ? '完整' : '精简'}。`,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     ...(southernHemisphereNote ? [`【南半球节令对照说明】\n${southernHemisphereNote}`] : []),
+    ...(computed.chinaDstBasis ? [`【出生时间校正】\n统一按中国历史夏令时回拨一小时，排盘钟表 ${computed.chinaDstBasis.localDateTime}。`] : []),
     synthesisText,
     ...sections.map((section) => `【${section.title}】\n${section.markdown}`),
     glossaryText,
@@ -603,7 +605,8 @@ export async function promptForSavedMinglu(
   context?: RuntimeContext,
 ) {
   const computed = await computeMinglu(source, question, context);
-  const expected = renderMinglu(source, computed, question, options).data;
+  const rendered = renderMinglu(source, computed, question, options);
+  const expected = rendered.data;
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('命录结果格式无效。');
   const saved = data as Record<string, unknown>;
   if (
@@ -619,5 +622,5 @@ export async function promptForSavedMinglu(
   ) {
     throw new Error('命录结果与保存的出生资料不一致。');
   }
-  return renderMinglu(source, computed, question, options).prompt;
+  return rendered.prompt;
 }

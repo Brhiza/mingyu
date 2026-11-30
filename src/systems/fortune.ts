@@ -14,6 +14,9 @@ import {
   getSolarDayNineStar,
 } from './almanac/rules';
 import { getSolarYmdHmsPillars } from './calendar';
+import { resolveBirthClock } from './birth-time';
+import type { LiuqiStep } from './wuyun/index';
+import type { ZiweiMonthlySample } from './ziwei';
 import {
   getBranchWuxing,
   getLifeStage,
@@ -33,7 +36,7 @@ import {
 } from './ganzhi-foundation';
 import { chinaParts, chinaTimestamp } from './luck';
 import { buildFortuneOverview } from './fortune/scoring';
-import { buildDailyHoursTimeline, buildMonthlyTimeline, buildYearlyMonthsTimeline } from './fortune/timeline';
+import { buildDailyHoursTimeline, buildMonthlyTimeline, buildYearlyMonthsTimeline, getYearlyMonthWindows } from './fortune/timeline';
 import type {
   BaziPillarHit,
   DailyHourSlice,
@@ -133,6 +136,114 @@ const HIGH_WEIGHT_GOOD_GODS = new Set([
   '圣心',
   '福生',
 ]);
+
+async function calculateFortuneQimen(scope: FortuneScope, anchorIso: string): Promise<FortuneQimenSummary | null> {
+  try {
+    const { generateQimen } = await import('./qimen/chart');
+    const qScope = scope === 'daily' ? 'day' : scope === 'monthly' ? 'month' : 'year';
+    const qData = generateQimen(
+      new Date(anchorIso),
+      'zhuanpan',
+      qScope,
+      qScope === 'day' ? 'chaibu' : undefined,
+      undefined,
+      480,
+      undefined,
+      { evidence: false },
+    );
+    const zhiShiPalace = qData.jiuGongGe.find((p) => p.renPan.door === qData.zhiShi);
+    const voidSet = new Set((qData.voidPalaces ?? []).map((v) => v.palace));
+    const goodSet = new Set<number>();
+    const riskSet = new Set<number>();
+    for (const ins of qData.palaceInsights ?? []) {
+      if (ins.gong === 5) continue;
+      if (ins.level === '有利') goodSet.add(ins.gong);
+      else if (ins.level === '风险') riskSet.add(ins.gong);
+    }
+    const topGoodPattern = (qData.classicPatterns ?? []).find((p) => p.type === 'good')?.name;
+    const topBadPattern = (qData.classicPatterns ?? []).find((p) => p.type === 'bad')?.name;
+    const doorElementMap: Record<string, string> = {
+      休门: '水', 生门: '土', 伤门: '木', 杜门: '木', 景门: '火', 死门: '土', 惊门: '金', 开门: '金',
+    };
+    const zhiShiDoorEl = doorElementMap[qData.zhiShi];
+    let doorPalaceRelation: FortuneQimenSummary['doorPalaceRelation'];
+    if (zhiShiPalace && zhiShiDoorEl) {
+      if (zhiShiDoorEl === zhiShiPalace.element) doorPalaceRelation = '比和';
+      else if (isSheng(zhiShiPalace.element, zhiShiDoorEl)) doorPalaceRelation = '宫生门';
+      else if (isSheng(zhiShiDoorEl, zhiShiPalace.element)) doorPalaceRelation = '门生宫';
+      else if (isKe(zhiShiDoorEl, zhiShiPalace.element)) doorPalaceRelation = '门迫';
+      else doorPalaceRelation = '宫克门';
+    }
+
+    const { getDunJiaStem } = await import('./qimen/layout');
+    const activeGanZhi =
+      scope === 'daily'
+        ? qData.ganzhi.day
+        : scope === 'monthly'
+          ? qData.ganzhi.month
+          : qData.ganzhi.year;
+    const activeStem = getDunJiaStem(activeGanZhi);
+    const stemPalace = qData.jiuGongGe.find(
+      (p) => p.gong !== 5 && (p.tianPan.stem === activeStem || p.tianPan.companionStem === activeStem),
+    );
+    const stemInsight = stemPalace
+      ? (qData.palaceInsights ?? []).find((ins) => ins.gong === stemPalace.gong)
+      : undefined;
+    const stemDoorEl = stemPalace ? doorElementMap[stemPalace.renPan.door] : undefined;
+    const stemPalaceMenPo = Boolean(stemPalace && stemDoorEl && isKe(stemDoorEl, stemPalace.element));
+    const stemPalaceVoid = Boolean(stemPalace && voidSet.has(stemPalace.gong));
+
+    const goodPatternCount = (qData.classicPatterns ?? []).filter(
+      (p) => p.type === 'good' && p.name !== '宫生门' && p.name !== '门生宫',
+    ).length;
+    const badPatternCount = (qData.classicPatterns ?? []).filter(
+      (p) => p.type === 'bad' && p.name !== '门迫',
+    ).length;
+
+    return {
+      juLabel: `${qData.isYangDun ? '阳' : '阴'}${qData.juShu}局`,
+      zhiFu: qData.zhiFu,
+      zhiShi: qData.zhiShi,
+      zhiShiPalace: zhiShiPalace?.name ?? '',
+      zhiShiDirection: zhiShiPalace?.direction ?? '',
+      zhiShiGod: zhiShiPalace?.shenPan.god ?? '',
+      zhiShiVoid: zhiShiPalace ? voidSet.has(zhiShiPalace.gong) : false,
+      ...(doorPalaceRelation ? { doorPalaceRelation } : {}),
+      ...(stemInsight ? { stemPalaceLevel: stemInsight.level } : {}),
+      ...(stemPalace ? { stemPalaceVoid, stemPalaceMenPo } : {}),
+      goodPalaceCount: goodSet.size,
+      riskPalaceCount: riskSet.size,
+      goodPatternCount,
+      badPatternCount,
+      ...(topGoodPattern ? { topGoodPattern } : {}),
+      ...(topBadPattern ? { topBadPattern } : {}),
+      ...(qData.directions?.goodDirections?.[0]?.direction
+        ? { goodDirection: qData.directions.goodDirections[0].direction }
+        : {}),
+      ...(qData.directions?.avoidDirections?.[0]?.direction
+        ? { avoidDirection: qData.directions.avoidDirections[0].direction }
+        : {}),
+      ...(qData.horseStar?.name ? { horseDirection: qData.horseStar.name } : {}),
+      ...(qData.seasonality?.lunarPhase ? { lunarPhase: qData.seasonality.lunarPhase } : {}),
+      ...(qData.seasonality?.seasonRelation ? { seasonRelation: qData.seasonality.seasonRelation } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+const fortuneQimen = new Map<string, FortuneQimenSummary>();
+async function fortuneQimenAt(scope: FortuneScope, anchorIso: string) {
+  const key = `${scope}:${anchorIso}`;
+  const cached = fortuneQimen.get(key);
+  if (cached) return { ...cached };
+  const summary = await calculateFortuneQimen(scope, anchorIso);
+  if (summary) {
+    if (fortuneQimen.size >= 128) fortuneQimen.delete(fortuneQimen.keys().next().value!);
+    fortuneQimen.set(key, { ...summary });
+  }
+  return summary;
+}
 
 function buildCalendarContext(year: number, month: number, day: number): FortuneCalendarContext {
   const solarDay = SolarDay.fromYmd(year, month, day);
@@ -332,32 +443,26 @@ async function computeFortune(
   const target = resolveTargetDate(scope, source.target, effectiveTimeIso);
   const calendar = buildCalendarContext(target.year, target.month, target.day);
   const anchorTs = Date.parse(target.anchorIso);
+  const yearlyMonthWindows = scope === 'yearly' ? getYearlyMonthWindows(target.year) : undefined;
   let wuyunAnnualRelationKind: string | null = null;
   let wuyunSummary: string | null = null;
   let wuyunFacts: string | null = null;
-  let wuyunQiStepKinds: string[] | undefined;
+  let wuyunQiSteps: LiuqiStep[] | undefined;
   let wuyunMonthStepKind: string | null = null;
   if (scope === 'yearly' || scope === 'monthly') {
-    const { calculateWuyunLiuqi, formatWuyunLiuqiFacts } = await import('./wuyun/index');
+    const { calculateWuyunLiuqi, findLiuqiStepAt, formatWuyunLiuqiFacts } = await import('./wuyun/index');
     let wuyunResult = calculateWuyunLiuqi({ year: target.year });
     if (scope === 'monthly') {
       const firstBoundary = wuyunResult.qiSteps[0]?.boundaryTime?.startTimestamp;
       if (firstBoundary !== undefined && anchorTs < firstBoundary && target.year > 1900) {
         wuyunResult = calculateWuyunLiuqi({ year: target.year - 1 });
       }
-      const matchedStep = wuyunResult.qiSteps.find(
-        (step) =>
-          step.boundaryTime &&
-          anchorTs >= step.boundaryTime.startTimestamp &&
-          anchorTs < step.boundaryTime.endTimestampExclusive,
-      );
-      const fallbackIdx = Math.min(5, Math.max(0, Math.floor(((target.month + 10) % 12) / 2)));
-      wuyunMonthStepKind = (matchedStep ?? wuyunResult.qiSteps[fallbackIdx])?.hostGuestRelation.kind ?? null;
+      wuyunMonthStepKind = findLiuqiStepAt(wuyunResult.qiSteps, anchorTs)?.hostGuestRelation.kind ?? null;
     } else {
       wuyunAnnualRelationKind = wuyunResult.annualRelation.kind ?? null;
       wuyunSummary = `${wuyunResult.input.yearGanZhi}年岁运「${wuyunResult.annualMovement.element}${wuyunResult.annualMovement.strength}」，司天「${wuyunResult.sitian.name}」，在泉「${wuyunResult.zaiquan.name}」`;
       wuyunFacts = formatWuyunLiuqiFacts(wuyunResult);
-      wuyunQiStepKinds = wuyunResult.qiSteps.map((step) => step.hostGuestRelation.kind);
+      wuyunQiSteps = [...wuyunResult.qiSteps, ...calculateWuyunLiuqi({ year: target.year + 1 }).qiSteps];
     }
   }
 
@@ -366,132 +471,21 @@ async function computeFortune(
 
   let baziSummary: PersonalBaziSummary | null = null;
   let ziweiSummary: PersonalZiweiSummary | null = null;
-  let ziweiMonthlyTimeline:
-    | Array<{
-        lunarMonth: number;
-        heavenlyStem: string;
-        earthlyBranch: string;
-        natalPalaceName: string;
-        mutagen: string[];
-        mutagenPlacements?: Array<{ mutagen: string; star: string; natalPalace?: string; targetPalace?: string; targetName?: string }>;
-      }>
-    | undefined;
+  let ziweiMonthlySamples: ZiweiMonthlySample[] | undefined;
   let ziweiMajorStars: string[] = [];
   let astrolabeSummary: PersonalAstrolabeSummary | null = null;
 
-  const qimenTask = (async (): Promise<FortuneQimenSummary | null> => {
-    try {
-      const { generateQimen } = await import('./qimen/chart');
-      const qScope = scope === 'daily' ? 'day' : scope === 'monthly' ? 'month' : 'year';
-      const qData = generateQimen(
-        new Date(target.anchorIso),
-        'zhuanpan',
-        qScope,
-        qScope === 'day' ? 'chaibu' : undefined,
-        undefined,
-        480,
-        undefined,
-        { evidence: false },
-      );
-      const zhiShiPalace = qData.jiuGongGe.find((p) => p.renPan.door === qData.zhiShi);
-      const voidSet = new Set((qData.voidPalaces ?? []).map((v) => v.palace));
-      const goodSet = new Set<number>();
-      const riskSet = new Set<number>();
-      for (const ins of qData.palaceInsights ?? []) {
-        if (ins.gong === 5) continue;
-        if (ins.level === '有利') goodSet.add(ins.gong);
-        else if (ins.level === '风险') riskSet.add(ins.gong);
-      }
-      const topGoodPattern = (qData.classicPatterns ?? []).find((p) => p.type === 'good')?.name;
-      const topBadPattern = (qData.classicPatterns ?? []).find((p) => p.type === 'bad')?.name;
-      const doorElementMap: Record<string, string> = {
-        休门: '水', 生门: '土', 伤门: '木', 杜门: '木', 景门: '火', 死门: '土', 惊门: '金', 开门: '金',
-      };
-      const zhiShiDoorEl = doorElementMap[qData.zhiShi];
-      let doorPalaceRelation: FortuneQimenSummary['doorPalaceRelation'];
-      if (zhiShiPalace && zhiShiDoorEl) {
-        if (zhiShiDoorEl === zhiShiPalace.element) doorPalaceRelation = '比和';
-        else if (isSheng(zhiShiPalace.element, zhiShiDoorEl)) doorPalaceRelation = '宫生门';
-        else if (isSheng(zhiShiDoorEl, zhiShiPalace.element)) doorPalaceRelation = '门生宫';
-        else if (isKe(zhiShiDoorEl, zhiShiPalace.element)) doorPalaceRelation = '门迫';
-        else doorPalaceRelation = '宫克门';
-      }
-
-      const { getDunJiaStem } = await import('./qimen/layout');
-      const activeGanZhi =
-        scope === 'daily'
-          ? qData.ganzhi.day
-          : scope === 'monthly'
-            ? qData.ganzhi.month
-            : qData.ganzhi.year;
-      const activeStem = getDunJiaStem(activeGanZhi);
-      const stemPalace = qData.jiuGongGe.find(
-        (p) => p.gong !== 5 && (p.tianPan.stem === activeStem || p.tianPan.companionStem === activeStem),
-      );
-      const stemInsight = stemPalace
-        ? (qData.palaceInsights ?? []).find((ins) => ins.gong === stemPalace.gong)
-        : undefined;
-      const stemDoorEl = stemPalace ? doorElementMap[stemPalace.renPan.door] : undefined;
-      const stemPalaceMenPo = Boolean(stemPalace && stemDoorEl && isKe(stemDoorEl, stemPalace.element));
-      const stemPalaceVoid = Boolean(stemPalace && voidSet.has(stemPalace.gong));
-
-      const goodPatternCount = (qData.classicPatterns ?? []).filter(
-        (p) => p.type === 'good' && p.name !== '宫生门' && p.name !== '门生宫',
-      ).length;
-      const badPatternCount = (qData.classicPatterns ?? []).filter(
-        (p) => p.type === 'bad' && p.name !== '门迫',
-      ).length;
-
-      return {
-        juLabel: `${qData.isYangDun ? '阳' : '阴'}${qData.juShu}局`,
-        zhiFu: qData.zhiFu,
-        zhiShi: qData.zhiShi,
-        zhiShiPalace: zhiShiPalace?.name ?? '',
-        zhiShiDirection: zhiShiPalace?.direction ?? '',
-        zhiShiGod: zhiShiPalace?.shenPan.god ?? '',
-        zhiShiVoid: zhiShiPalace ? voidSet.has(zhiShiPalace.gong) : false,
-        ...(doorPalaceRelation ? { doorPalaceRelation } : {}),
-        ...(stemInsight ? { stemPalaceLevel: stemInsight.level } : {}),
-        ...(stemPalace ? { stemPalaceVoid, stemPalaceMenPo } : {}),
-        goodPalaceCount: goodSet.size,
-        riskPalaceCount: riskSet.size,
-        goodPatternCount,
-        badPatternCount,
-        ...(topGoodPattern ? { topGoodPattern } : {}),
-        ...(topBadPattern ? { topBadPattern } : {}),
-        ...(qData.directions?.goodDirections?.[0]?.direction
-          ? { goodDirection: qData.directions.goodDirections[0].direction }
-          : {}),
-        ...(qData.directions?.avoidDirections?.[0]?.direction
-          ? { avoidDirection: qData.directions.avoidDirections[0].direction }
-          : {}),
-        ...(qData.horseStar?.name ? { horseDirection: qData.horseStar.name } : {}),
-        ...(qData.seasonality?.lunarPhase ? { lunarPhase: qData.seasonality.lunarPhase } : {}),
-        ...(qData.seasonality?.seasonRelation ? { seasonRelation: qData.seasonality.seasonRelation } : {}),
-      };
-    } catch {
-      return null;
-    }
-  })();
+  const qimenTask = fortuneQimenAt(scope, target.anchorIso);
 
   if (hasCase) {
-    // 检查精确出生时是否早于目标运势日
-    const canAttachExactRef =
-      source.birth?.clock.kind === 'exact' && source.gender !== undefined;
-    let useReferenceTime = canAttachExactRef;
-    if (canAttachExactRef && source.birth) {
-      const approxBirthTs = chinaTimestamp({
-        year: source.birth.year,
-        month: source.birth.month,
-        day: source.birth.day,
-        hour: source.birth.clock.kind === 'exact' ? source.birth.clock.hour : 12,
-        minute: source.birth.clock.kind === 'exact' ? source.birth.clock.minute : 0,
-        second: 0,
-      });
-      if (anchorTs < approxBirthTs) {
-        useReferenceTime = false;
-        omitted.push({ system: '流运大运对比', reason: '所选运势时期早于出生时间，已跳过岁运交接对照，仅保留本命结构参考。' });
-      }
+    const birth = source.birth;
+    const resolvedBirth = birth?.clock.kind === 'exact'
+      ? resolveBirthClock({ ...birth, ...birth.clock })
+      : undefined;
+    const canAttachExactRef = resolvedBirth !== undefined && source.gender !== undefined;
+    const useReferenceTime = canAttachExactRef && anchorTs >= resolvedBirth.utcTimestamp;
+    if (canAttachExactRef && !useReferenceTime) {
+      omitted.push({ system: '流运大运对比', reason: '所选运势时期早于出生时间，已跳过岁运交接对照，仅保留本命结构参考。' });
     }
 
     const baziTask = (async () => {
@@ -647,7 +641,7 @@ async function computeFortune(
     const ziweiTask = (async (): Promise<{
       summary: PersonalZiweiSummary | null;
       majorStars: string[];
-      monthlyTimeline?: typeof ziweiMonthlyTimeline;
+      monthlySamples?: ZiweiMonthlySample[];
       omittedReason?: string;
     }> => {
       if (!source.birth) {
@@ -656,20 +650,13 @@ async function computeFortune(
       if (!source.gender) {
         return { summary: null, majorStars: [], omittedReason: '未提供性别，无法排定紫微大限与流运。' };
       }
-      if (!useReferenceTime && source.birth.clock.kind === 'exact') {
-        return { summary: null, majorStars: [], omittedReason: '目标运势日期早于出生日期。' };
-      }
       try {
-        const { collectZiweiMajorStars, ziweiIndependent } = await import('./ziwei');
-        const zwRes = await ziweiIndependent({
-          question,
+        const { collectZiweiMajorStars, calculateZiweiIndependentData } = await import('./ziwei');
+        const zwData = await calculateZiweiIndependentData({
           birth: source.birth,
           gender: source.gender,
-          ...(source.birth.clock.kind === 'exact'
-            ? { referenceTime: target.anchorIso, includeTimeline: scope === 'yearly' }
-            : {}),
-        });
-        const zwData = zwRes.data;
+          ...(useReferenceTime ? { referenceTime: target.anchorIso } : {}),
+        }, yearlyMonthWindows?.map(({ midTs }) => midTs));
         if (!('unknown' in zwData) && zwData.reference) {
           const majorStars = collectZiweiMajorStars(zwData.natal.palaces);
           const layers = zwData.reference.layers;
@@ -686,10 +673,12 @@ async function computeFortune(
               dailyMutagens: mapMutagens(layers.daily.mutagenPlacements),
             },
             majorStars,
-            monthlyTimeline: zwData.reference.monthlyTimeline,
+            monthlySamples: zwData.monthlySamples,
           };
         }
-        return { summary: null, majorStars: [], omittedReason: '出生时辰未精确到时分秒，紫微流年/流月/流日宫位需先定盘时辰。' };
+        return 'unknown' in zwData
+          ? { summary: null, majorStars: [], omittedReason: '出生时辰未精确到时分秒，紫微流年/流月/流日宫位需先定盘时辰。' }
+          : { summary: null, majorStars: [], monthlySamples: zwData.monthlySamples, omittedReason: '目标运势日期早于出生日期。' };
       } catch (err) {
         return { summary: null, majorStars: [], omittedReason: err instanceof Error ? err.message : '紫微流运暂不可用。' };
       }
@@ -699,76 +688,34 @@ async function computeFortune(
       summary: PersonalAstrolabeSummary | null;
       omittedReason?: string;
     }> => {
-      if (!source.birth || source.birth.clock.kind !== 'exact') {
+      if (!birth || !resolvedBirth) {
         return { summary: null, omittedReason: '需要精确出生时分秒才可计算流年/流日行运相位。' };
-      }
-      if (source.birth.calendar === 'lunar') {
-        return { summary: null, omittedReason: '当前仅支持公历出生直接计算西洋星盘行运。' };
       }
       if (!source.location) {
         return { summary: null, omittedReason: '未提供出生地经纬度，无法定位行运落宫与四轴相位。' };
       }
-      if (source.birth.timezone === undefined && !source.birth.timeZoneId) {
+      if (birth.timezone === undefined && !birth.timeZoneId && !birth.applyChinaDst) {
         return { summary: null, omittedReason: '缺少时区配置，无法定位西洋星盘行运。' };
       }
       try {
-        const { astrolabeIndependent } = await import('./astrolabe');
+        const { calculateFortuneAstrolabeData } = await import('./astrolabe');
         const flowRef =
           scope === 'daily'
             ? ({ kind: 'day', year: target.year, month: target.month, day: target.day } as const)
             : scope === 'monthly'
               ? ({ kind: 'month', year: target.year, month: target.month } as const)
               : ({ kind: 'year', year: target.year } as const);
-        const astroRes = await astrolabeIndependent(
-          {
-            question,
-            birth: {
-              year: source.birth.year,
-              month: source.birth.month,
-              day: source.birth.day,
-              hour: source.birth.clock.hour,
-              minute: source.birth.clock.minute,
-              second: source.birth.clock.second,
-              latitude: source.location.latitude,
-              longitude: source.location.longitude,
-              ...(source.birth.timezone !== undefined ? { timezone: source.birth.timezone } : {}),
-              ...(source.birth.timeZoneId ? { timeZoneId: source.birth.timeZoneId } : {}),
-              ...(source.location.locationName ? { locationName: source.location.locationName } : {}),
-              ...(source.birth.timeStandard === 'true-solar' ? { useTrueSolarTime: true } : {}),
-            },
-            flow: {
-              reference: flowRef,
-              techniques: scope === 'yearly' ? ['transit', 'solar-return'] : ['transit'],
-            },
-          },
-          context,
-        );
-        const aData = astroRes.data;
-        const sunSign = aData.points.find((p) => p.id === 'sun')?.sign ?? '';
-        const moonSign = aData.points.find((p) => p.id === 'moon')?.sign ?? '';
-        const ascSign = aData.angles.find((a) => a.id === 'asc')?.sign ?? '';
-        const aspects = aData.flow?.transit?.aspects ?? [];
-        return {
-          summary: {
-            sunSign,
-            moonSign,
-            ascSign,
-            topAspects: aspects.slice(0, 6).map((a) => ({
-              movingName: a.movingName,
-              aspectLabel: a.label,
-              natalName: a.natalName,
-              strength: Math.round(a.strength),
-              phase: a.phase,
-            })),
-            ...(aData.flow?.solarReturn && aData.flow.solarReturn.status === 'calculated' && aData.flow.solarReturn.charts[0]
-              ? {
-                  solarReturnHighlights: aData.flow.solarReturn.charts[0].natalAspects
-                    .slice(0, 4)
-                    .map((x) => `返照${x.movingName}${x.label}本命${x.natalName}`),
-                }
-              : {}),
-          },
-        };
+        const summary = await calculateFortuneAstrolabeData({
+          ...resolvedBirth.localTime,
+          latitude: source.location.latitude,
+          longitude: source.location.longitude,
+          timezone: resolvedBirth.timezone,
+          ...(resolvedBirth.timeZoneId ? { timeZoneId: resolvedBirth.timeZoneId } : {}),
+        }, {
+          reference: flowRef,
+          techniques: scope === 'yearly' ? ['transit', 'solar-return'] : ['transit'],
+        });
+        return { summary };
       } catch (err) {
         return { summary: null, omittedReason: err instanceof Error ? err.message : '西洋行运暂不可用。' };
       }
@@ -778,7 +725,7 @@ async function computeFortune(
     baziSummary = baziOutcome ? enrichPersonalBaziSummary(baziOutcome, scope) : null;
     ziweiSummary = ziweiOutcome.summary;
     ziweiMajorStars = ziweiOutcome.majorStars;
-    ziweiMonthlyTimeline = ziweiOutcome.monthlyTimeline;
+    ziweiMonthlySamples = ziweiOutcome.monthlySamples;
     if (ziweiOutcome.omittedReason) {
       omitted.push({ system: '紫微流运', reason: ziweiOutcome.omittedReason });
     }
@@ -799,8 +746,8 @@ async function computeFortune(
     dailyHours = buildDailyHoursTimeline(target.year, target.month, target.day, baziSummary);
   } else if (scope === 'monthly') {
     monthlyTimeline = buildMonthlyTimeline(target.year, target.month, baziSummary);
-  } else {
-    yearlyMonths = buildYearlyMonthsTimeline(target.year, baziSummary, ziweiMonthlyTimeline, wuyunQiStepKinds);
+  } else if (yearlyMonthWindows) {
+    yearlyMonths = buildYearlyMonthsTimeline(yearlyMonthWindows, baziSummary, ziweiMonthlySamples, wuyunQiSteps);
   }
 
   const overview = buildFortuneOverview({

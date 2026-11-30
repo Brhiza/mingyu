@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { resolveApiOrigin } from '../src/brand-config';
 import { getPromptCatalog } from '../src/catalog';
 import { METHOD_CATEGORY_GROUPS } from '../src/method-registry';
 import { inputSchemas, methodEnglishLabels, methodIds, methodLabels, type Method } from '../src/schema';
@@ -157,7 +158,8 @@ function verifyCategoryCoverage(): void {
   }
 }
 
-export function generateApiDocsMarkdown(baseUrl = 'https://your-mingyu-domain.example'): string {
+export function generateApiDocsMarkdown(baseUrl = resolveApiOrigin()): string {
+  const origin = baseUrl.replace(/\/+$/, '');
   verifyCategoryCoverage();
   const catalog = getPromptCatalog(methodIds) as Record<string, unknown>;
   const lines: string[] = [];
@@ -169,14 +171,15 @@ export function generateApiDocsMarkdown(baseUrl = 'https://your-mingyu-domain.ex
   lines.push('## Quickstart for Global Developers & AI Agents (English)');
   lines.push('');
   lines.push(`- **Base URL**: \`${baseUrl}\` (replace with your deployed origin, or \`http://127.0.0.1:18788\` locally).`);
-  lines.push(`- **Compact Router MCP (Recommended for AI Agents)**: \`${baseUrl}/mcp?mode=router\` (4 tools: \`list_methods\`, \`get_method_schema\`, \`calculate\`, \`reprompt\` — ~97% smaller context footprint than full mode).`);
+  lines.push(`- **Compact Router MCP (Recommended for AI Agents)**: \`${origin}/mcp?mode=router\` (4 tools: \`list_methods\`, \`get_method_schema\`, \`calculate\`, \`reprompt\` — ~97% smaller context footprint than full mode).`);
   lines.push('- **Multilingual AI Output (`outputLanguage`)**: Pass optional `"outputLanguage"` in `POST /api/calculate`, `POST /api/prompt`, or MCP `calculate` / `reprompt` (supports `"en"`, `"zh-TW"`, `"ja"`, `"ko"`, `"vi"`, or any language tag/name; defaults to Simplified Chinese `zh-CN`). Deterministic chart `data` stays unchanged while `prompt.text` enforces mainstream metaphysics terminology for that language.');
   lines.push('- **Low-Token Follow-ups**: Send `"responseMode": "compact"` in `POST /api/calculate` to receive `summary`, `prompt.text`, and `repromptToken`, then pass `{ "repromptToken": "...", "question": "..." }` to `POST /api/prompt` without re-casting.');
   lines.push('');
   lines.push(`- **服务基础地址（示例）**：\`${baseUrl}\`（接入时请替换为实际部署域名，例如本地开发通常为 \`http://127.0.0.1:18788\`）`);
   lines.push('- **数据格式与跨域**：全接口使用 `application/json; charset=utf-8`，支持标准浏览器跨域（CORS 与 `OPTIONS` 预检）。');
   lines.push('- **OpenAPI 3.1 规范**：`/openapi.json`（可直接导入 Dify、Coze、FastGPT、n8n、Swagger）。');
-  lines.push('- **MCP 极简路由模式**：`/mcp?mode=router` 仅注册 4 个核心工具（`list_methods` / `get_method_schema` / `calculate` / `reprompt`），比全量 42 个工具节省约 97% 上下文 Token。');
+  lines.push('- **MCP 极简路由模式**：`/mcp?mode=router` 提供 4 个核心工具（`list_methods` / `get_method_schema` / `calculate` / `reprompt`）。');
+  lines.push(`- **术数方法数量**：${methodIds.length} 项，以方法注册表为准。`);
   lines.push('- **多语言输出（`outputLanguage`）**：在 `/api/calculate`、`/api/prompt` 或 MCP 中传入可选 `outputLanguage`（如 `"en"`、`"zh-TW"`、`"ja"`、`"ko"`、`"vi"` 或任意语种），即可让 AI 按对应语言与国际主流术数术语解读，原盘结构化 `data` 保持不变。');
   lines.push('- **访问令牌（可选）**：若服务端配置了 `ACCESS_TOKEN` 环境变量，所有 `/api/*` 与 `/mcp` 请求须附带请求头 `Authorization: Bearer <你的令牌>`；未配置时公开访问。');
   lines.push('- **请求体上限**：单次请求体最大 1 MiB（1,048,576 字节）。');
@@ -191,7 +194,7 @@ export function generateApiDocsMarkdown(baseUrl = 'https://your-mingyu-domain.ex
   lines.push('| `GET` | `/api/methods` | 查询当前服务开放的所有术数方法 ID | 无 |');
   lines.push('| `GET` | `/api/schema` | 获取所有（或指定）术数的输入 JSON Schema 与追问 Schema | 可选 `?method=bazi`（不传则返回全部） |');
   lines.push('| `GET` | `/api/prompts` | 获取所有（或指定）术数的提示词主题、流派与范围选项 | 可选 `?method=bazi` |');
-  lines.push('| `POST` | `/api/calculate` | 执行排盘/占卜计算；可选 `responseMode: "compact"` 与 `outputLanguage` | `{ "method": "方法名", "input": { ... }, "responseMode"?: "full" | "compact", "outputLanguage"?: "en" }` |');
+  lines.push('| `POST` | `/api/calculate` | 执行排盘/占卜计算；可选 `responseMode: "compact"` 与 `outputLanguage` | `{ "method": "方法名", "input": { ... }, "responseMode"?: "full" \\| "compact", "outputLanguage"?: "en" }` |');
   lines.push('| `POST` | `/api/prompt` | 基于 `repromptToken` 或完整 `result` 生成追问提示词（免重排，支持 `outputLanguage`） | `{ "repromptToken": "...", "question": "新问题", "outputLanguage"?: "en" }` |');
   lines.push('| `GET` | `/openapi.json` | 导出标准 OpenAPI 3.1 规范文件（静态资产） | 无 |');
   lines.push('');
@@ -236,7 +239,7 @@ export function generateApiDocsMarkdown(baseUrl = 'https://your-mingyu-domain.ex
         lines.push('| 参数路径 | 类型 | 必填 | 说明 |');
         lines.push('| --- | --- | --- | --- |');
         for (const row of fields) {
-          lines.push(`| \`${row.path}\` | \`${escapeMdCell(row.type)}\` | ${row.required ? '是' : '否'} | ${escapeMdCell(row.description)} |`);
+          lines.push(`| \`${escapeMdCell(row.path)}\` | \`${escapeMdCell(row.type)}\` | ${row.required ? '是' : '否'} | ${escapeMdCell(row.description)} |`);
         }
         lines.push('');
       }
@@ -264,7 +267,7 @@ export function generateApiDocsMarkdown(baseUrl = 'https://your-mingyu-domain.ex
   lines.push('### Node.js (22.12+，原生 `fetch`)');
   lines.push('');
   lines.push('```javascript');
-  lines.push(`const BASE_URL = '${baseUrl}';`);
+  lines.push(`const BASE_URL = process.env.MINGYU_BASE_URL || '${origin || 'http://127.0.0.1:18788'}';`);
   lines.push(`const ACCESS_TOKEN = ''; // 若服务端启用了 ACCESS_TOKEN 请填写`);
   lines.push('');
   lines.push('async function postApi(path, body) {');
@@ -301,9 +304,10 @@ export function generateApiDocsMarkdown(baseUrl = 'https://your-mingyu-domain.ex
   lines.push('');
   lines.push('```python');
   lines.push('import json');
+  lines.push('import os');
   lines.push('from urllib.request import Request, urlopen');
   lines.push('');
-  lines.push(`BASE_URL = '${baseUrl}'`);
+  lines.push(`BASE_URL = os.getenv('MINGYU_BASE_URL', '${origin || 'http://127.0.0.1:18788'}')`);
   lines.push("ACCESS_TOKEN = ''  # 可选");
   lines.push('');
   lines.push('def post_api(path, payload):');
@@ -335,19 +339,22 @@ export function generateApiDocsMarkdown(baseUrl = 'https://your-mingyu-domain.ex
   lines.push('## 五、远程 MCP 与工作流平台对接指引');
   lines.push('');
   lines.push('- **AI Agent 远程 MCP（强烈推荐极简路由模式）**：');
-  lines.push(`  - 端点地址：\`${baseUrl}/mcp?mode=router\`（Streamable HTTP）`);
-  lines.push('  - 该模式仅暴露 4 个工具：`list_methods`、`get_method_schema`、`calculate`（默认 `compact` 并返 `repromptToken`）、`reprompt`，相比全量 42 工具模式节省约 97% 上下文 Token。');
-  lines.push(`  - 全量兼容端点：\`${baseUrl}/mcp\`（直接注册全部方法名与 \`reprompt\` / \`prompt_catalog\`）。`);
-  lines.push(`- **Dify / Coze / FastGPT / n8n 工作流导入**：直接填入 \`${baseUrl}/openapi.json\` 导入标准 OpenAPI 3.1 规范。`);
+  lines.push(`  - 端点地址：\`${origin}/mcp?mode=router\`（Streamable HTTP）`);
+  lines.push('  - 该模式仅暴露 4 个工具：`list_methods`、`get_method_schema`、`calculate`（默认 `compact` 并返 `repromptToken`）、`reprompt`。');
+  lines.push(`  - 全量兼容端点：\`${origin}/mcp\`（直接注册全部方法名与 \`reprompt\` / \`prompt_catalog\`）。`);
+  lines.push(`- **Dify / Coze / FastGPT / n8n 工作流导入**：直接填入 \`${origin}/openapi.json\` 导入标准 OpenAPI 3.1 规范。`);
   lines.push('');
 
   return lines.join('\n');
 }
 
-export function generateApiDocsHtml(): string {
+export function generateApiDocsHtml(baseUrl = resolveApiOrigin()): string {
+  const configuredOrigin = baseUrl.replace(/\/+$/, '');
+  const htmlOrigin = escapeHtml(configuredOrigin);
+  const exampleOrigin = htmlOrigin || 'http://127.0.0.1:18788';
   verifyCategoryCoverage();
   const catalog = getPromptCatalog(methodIds) as Record<string, unknown>;
-  const markdownContent = generateApiDocsMarkdown('https://your-mingyu-domain.example');
+  const markdownContent = generateApiDocsMarkdown(baseUrl);
 
   const navGroupsHtml = METHOD_CATEGORY_GROUPS.map((group) => {
     const links = group.methods
@@ -401,7 +408,7 @@ export function generateApiDocsHtml(): string {
   </div>
   <div class="code-box">
     <div class="code-head"><span>cURL · 直接调用</span><button type="button" class="copy-btn" data-copy-target="next">复制 cURL</button></div>
-    <pre class="curl-snippet" data-curl-json="${escapeHtml(JSON.stringify({ method, input: methodExamples[method] }))}">curl -X POST 'https://your-mingyu-domain.example/api/calculate' -H 'content-type: application/json' -d '${escapeHtml(
+    <pre class="curl-snippet" data-curl-json="${escapeHtml(JSON.stringify({ method, input: methodExamples[method] }))}">curl -X POST '${htmlOrigin}/api/calculate' -H 'content-type: application/json' -d '${escapeHtml(
           JSON.stringify({ method, input: methodExamples[method] }).replace(/'/g, `'\\''`),
         )}'</pre>
   </div>
@@ -632,7 +639,7 @@ export function generateApiDocsHtml(): string {
 
       <section class="doc-card" id="endpoints">
         <h2 class="section-heading">一、核心 HTTP 端点</h2>
-        <p>当前检测到的服务地址：<code id="live-origin-label">https://your-mingyu-domain.example</code>（若部署了 <code>ACCESS_TOKEN</code>，所有请求须加 <code>Authorization: Bearer &lt;令牌&gt;</code> 请求头）。</p>
+        <p>当前检测到的服务地址：<code id="live-origin-label">${htmlOrigin || '/'}</code>（若部署了 <code>ACCESS_TOKEN</code>，所有请求须加 <code>Authorization: Bearer &lt;令牌&gt;</code> 请求头）。</p>
         <div class="doc-table-wrap">
           <table class="doc-table">
             <thead><tr><th>方法</th><th>路径</th><th>用途</th><th>参数 / 请求体</th></tr></thead>
@@ -666,7 +673,7 @@ export function generateApiDocsHtml(): string {
         <h2 class="section-heading">三、零依赖客户端代码范例（compact + repromptToken）</h2>
         <div class="code-box">
           <div class="code-head"><span>Node.js (22.12+) · compact + repromptToken</span><button type="button" class="copy-btn" data-copy-target="next">复制 JS 代码</button></div>
-          <pre class="origin-replace-pre">const BASE_URL = 'https://your-mingyu-domain.example';
+          <pre class="origin-replace-pre">const BASE_URL = '${exampleOrigin}';
 const res = await fetch(\`\${BASE_URL}/api/calculate\`, {
   method: 'POST',
   headers: { 'content-type': 'application/json' },
@@ -692,7 +699,7 @@ console.log(followup.prompt.text);</pre>
           <pre class="origin-replace-pre">import json
 from urllib.request import Request, urlopen
 
-BASE_URL = 'https://your-mingyu-domain.example'
+BASE_URL = '${exampleOrigin}'
 
 def post_api(path, payload):
     req = Request(f'{BASE_URL}{path}', data=json.dumps(payload, ensure_ascii=False).encode('utf-8'),
@@ -716,9 +723,9 @@ print(followup['prompt']['text'])</pre>
   <script id="raw-markdown-data" type="application/json">${JSON.stringify(markdownContent).replace(/</g, '\\u003c')}</script>
   <script>
     (function () {
-      const origin = (window.location.origin && window.location.origin !== 'null')
-        ? window.location.origin
-        : 'https://your-mingyu-domain.example';
+      const configuredOrigin = ${JSON.stringify(configuredOrigin).replace(/</g, '\\u003c')};
+      const origin = configuredOrigin || (window.location.origin !== 'null' ? window.location.origin : '');
+      const localExampleOrigin = 'http://127.0.0.1:18788';
       const mdUrl = origin + '/api-docs.md';
       const openApiUrl = origin + '/openapi.json';
       const mcpRouterUrl = origin + '/mcp?mode=router';
@@ -743,7 +750,7 @@ print(followup['prompt']['text'])</pre>
       });
 
       document.querySelectorAll('.origin-replace-pre').forEach(function (node) {
-        node.textContent = node.textContent.replaceAll('https://your-mingyu-domain.example', origin);
+        if (!configuredOrigin && origin) node.textContent = node.textContent.replaceAll(localExampleOrigin, origin);
       });
 
       function copyWithFeedback(btn, text) {
@@ -766,7 +773,7 @@ print(followup['prompt']['text'])</pre>
       });
       document.getElementById('copy-full-md-btn').addEventListener('click', function () {
         const rawMd = JSON.parse(document.getElementById('raw-markdown-data').textContent || '""');
-        copyWithFeedback(this, rawMd.replaceAll('https://your-mingyu-domain.example', origin));
+        copyWithFeedback(this, rawMd);
       });
       document.querySelectorAll('.copy-btn[data-copy-target="next"]').forEach(function (btn) {
         btn.addEventListener('click', function () {

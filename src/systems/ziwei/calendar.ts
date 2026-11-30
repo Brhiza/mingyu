@@ -1,5 +1,5 @@
-import { SolarDay } from 'tyme4ts';
-import { getSolarYmdHmsPillars } from '../calendar';
+import { LunarDay, SolarDay } from 'tyme4ts';
+import { getDivinationTime, getSolarYmdHmsPillars } from '../calendar';
 import { getYearSixtyCycle } from '../ganzhi-foundation';
 import { EARTHLY_BRANCHES, HEAVENLY_STEMS, TIGER_RULE } from './constants';
 import type {
@@ -103,15 +103,29 @@ export function formatChineseLunarYear(year: number): string {
   return String(year).split('').map((d) => LUNAR_DIGITS[Number(d)] ?? d).join('');
 }
 
+/** 以历表同一农历月的首日与月长复用朔、闰月计算。 */
+export function createLunarDateReader() {
+  let month: { year: number; signedMonth: number; start: SolarDay; length: number; label: string } | undefined;
+  return (solar: SolarDay) => {
+    let offset = month ? solar.subtract(month.start) : -1;
+    if (!month || offset < 0 || offset >= month.length) {
+      const lunar = solar.getLunarDay();
+      const lunarMonth = lunar.getLunarMonth();
+      offset = lunar.getDay() - 1;
+      month = { year: lunar.getYear(), signedMonth: lunar.getMonth(), start: solar.next(-offset),
+        length: lunarMonth.getDayCount(), label: lunarMonth.toString() };
+    }
+    return { year: month.year, signedMonth: month.signedMonth, day: offset + 1, monthLength: month.length,
+      label: month.label + LunarDay.NAMES[offset] };
+  };
+}
+const readLunarDate = createLunarDateReader();
+
 export function solarToLunarInfo(date: SimpleSolarDate): LunarDateParts {
-  const solar = SolarDay.fromYmd(date.year, date.month, date.day);
-  const lunar = solar.getLunarDay();
-  const lunarYear = lunar.getYear();
-  const rawMonth = lunar.getMonth();
-  const lunarMonth = Math.abs(rawMonth);
-  const lunarDay = lunar.getDay();
-  const isLeap = rawMonth < 0;
-  const maxDaysInMonth = lunar.getLunarMonth().getDayCount();
+  const { year: lunarYear, signedMonth, day: lunarDay, monthLength: maxDaysInMonth } =
+    readLunarDate(SolarDay.fromYmd(date.year, date.month, date.day));
+  const lunarMonth = Math.abs(signedMonth);
+  const isLeap = signedMonth < 0;
 
   return {
     lunarYear,
@@ -155,29 +169,35 @@ export function getStemBranchSet(
     monthDivide: DivideMode;
     leapMonthMode?: LeapMonthMode;
     solarTermMoment?: SimpleSolarDate & SimpleClockTime;
+    solarTermTimestamp?: number;
   },
 ): ChineseDatePillars {
   const clampedTimeIndex = Math.max(0, Math.min(12, Math.trunc(timeIndex)));
   const repHour = Math.max(clampedTimeIndex * 2 - 1, 0);
   const moment = options.solarTermMoment;
-  const lunar = SolarDay.fromYmd(date.year, date.month, date.day).getLunarDay();
-  const termPillars = moment
-    ? getSolarYmdHmsPillars(moment.year, moment.month, moment.day, moment.hour, moment.minute, moment.second)
-    : getSolarYmdHmsPillars(date.year, date.month, date.day, repHour, 30, 0);
+  const lunar = options.yearDivide === 'exact' && options.monthDivide === 'exact'
+    ? undefined : readLunarDate(SolarDay.fromYmd(date.year, date.month, date.day));
   const repPillars = getSolarYmdHmsPillars(date.year, date.month, date.day, repHour, 30, 0);
+  const termPillars = options.yearDivide === 'exact' || options.monthDivide === 'exact'
+    ? options.solarTermTimestamp !== undefined
+      ? getDivinationTime(new Date(options.solarTermTimestamp)).ganzhi
+      : moment
+        ? getSolarYmdHmsPillars(moment.year, moment.month, moment.day, moment.hour, moment.minute, moment.second)
+        : repPillars
+    : repPillars;
 
   const yearly = options.yearDivide === 'exact'
     ? splitGanZhi(termPillars.year)
-    : splitGanZhi(getYearSixtyCycle(lunar.getYear()));
+    : splitGanZhi(getYearSixtyCycle(lunar!.year));
 
   let monthly: [HeavenlyStem, EarthlyBranch];
   if (options.monthDivide === 'exact') {
     monthly = splitGanZhi(termPillars.month);
   } else {
-    const rawMonth = lunar.getMonth();
+    const rawMonth = lunar!.signedMonth;
     const leapMode = options.leapMonthMode ?? 'split-15';
     const fixLeapOffset = rawMonth < 0
-      ? (leapMode === 'next' ? 1 : leapMode === 'split-15' && lunar.getDay() > 15 ? 1 : 0)
+      ? (leapMode === 'next' ? 1 : leapMode === 'split-15' && lunar!.day > 15 ? 1 : 0)
       : 0;
     const monthOffset = Math.abs(rawMonth) - 1 + fixLeapOffset;
     const startStem = TIGER_RULE[yearly[0]];

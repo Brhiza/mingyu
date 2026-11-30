@@ -602,6 +602,7 @@ test('复杂星盘复合条件（2/10宫聚星+紧相位+T字刑+庙旺）与非
       payload: {},
       result: {
         data: {
+          basis: { utcDateTime: '1990-05-15T06:30:00.000Z' },
           points: [
             { id: 'sun', name: '太阳', sign: '金牛座', house: 10, dignity: '旺' },
             { id: 'mercury', name: '水星', sign: '金牛座', house: 10, dignity: '庙' },
@@ -631,6 +632,7 @@ test('复杂星盘复合条件（2/10宫聚星+紧相位+T字刑+庙旺）与非
       payload: {},
       result: {
         data: {
+          basis: { utcTimestamp: Date.parse('1990-05-15T06:30:00.000Z') },
           mingZhu: '日',
           mingDu: { duZhu: '木' },
           twelvePalaces: [{ palace: '命宫', signBranch: '午' }],

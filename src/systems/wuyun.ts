@@ -17,7 +17,7 @@ type Input = z.infer<typeof wuyunInput>;
 type Result = ReturnType<typeof calculateWuyunLiuqi>;
 
 function buildPrompt(result: Result, question: string, options: Input['prompt'], now: string) {
-  const selection = resolvePromptSelection('wuyun-liuqi', { ...options, scope: 'yearly' });
+  const selection = resolvePromptSelection('wuyun-liuqi', options, 'yearly');
   const schoolText = formatSchoolGuidance(options?.schools, reference.schools);
   const classics = options?.includeClassics
     ? formatReferenceClassics(

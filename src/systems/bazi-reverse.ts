@@ -4,7 +4,7 @@ import type { baziReverseInput } from '../schema';
 import { sameJsonValue } from '../json-value';
 import { getDivinationTime } from './calendar';
 import { getSixtyCycleIndex, getSixtyCycleName, getYearMonthGanZhi, getYearSixtyCycle } from './ganzhi-foundation';
-import { CHINA_DST_RANGES } from './birth-time';
+import { CHINA_DST_RANGES, isBaziBirthRangeDuration } from './birth-time';
 import { trueSolarTime } from './astronomy/true-solar';
 import { civilDayHour } from './bazi/civil-day-hour';
 import { buildPillarFacts } from './bazi/pillars';
@@ -165,6 +165,7 @@ export function searchBaziDates(source: Source) {
       const hourEnd = source.longitude !== undefined ? invertTrueSolarBoundary(nominalHourEnd, source.longitude) : nominalHourEnd;
       const startTimestamp = Math.max(from, hourStart), endTimestamp = Math.min(to, hourEnd);
       if (startTimestamp >= endTimestamp) continue;
+      if (!isBaziBirthRangeDuration(endTimestamp - startTimestamp, source.longitude === undefined ? 'civil' : 'true-solar')) throw new Error('反推出生范围超过正排支持的时长。');
       if (!matches(startTimestamp, source.pillars, source.longitude) || !matches(endTimestamp - 1000, source.pillars, source.longitude)) throw new Error('反推候选的边界与正向排盘不一致。');
       const start = beijing(startTimestamp), end = beijing(endTimestamp);
       const chinaDst = source.applyChinaDst ? chinaDstAnnotation(startTimestamp, endTimestamp) : undefined;

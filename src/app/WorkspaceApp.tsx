@@ -1,3 +1,4 @@
+import { toast } from '../components/ui/toast';
 import * as React from 'react';
 import {
   ChevronLeft,
@@ -35,8 +36,6 @@ import {
   getActiveCaseId,
   getActiveOrTemporaryCase,
   getPersonalCaseById,
-  hasRenderableDivinationResult,
-  loadDivinationRecordResult,
   loadTemporaryCase,
   saveDivinationRecord,
   saveTemporaryCase,
@@ -62,8 +61,9 @@ import {
   type CompatibilityChartTabId,
   type DivinationFormMethod,
   type PersonalChartTabId,
+  resolveChartEditTarget,
 } from '../v2-ui/chart-tabs';
-import type { ResultPageController } from '../v2-ui/result-page';
+import type { ResultPageController, ResultViewState } from '../v2-ui/result-page';
 import {
   applyGlobalRulesToPayload,
   loadGlobalRules,
@@ -100,7 +100,7 @@ import {
   preloadDomainAssets,
   schedulePostMountIdlePrefetch,
 } from './preload-scheduler';
-import type { ActiveResultMeta } from './workspace-result-restore';
+import { buildCompatibilityRestoreContext, readSavedDivinationResult, restoreResultFromLocationAction, type ActiveResultMeta } from './workspace-result-restore';
 
 const ChartInputView = React.lazy(() => import('./views/ChartInputView'));
 const DivinationInputView = React.lazy(() => import('./views/DivinationInputView'));
@@ -198,10 +198,16 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
   const [failedLogoUrl, setFailedLogoUrl] = React.useState<string | null>(null);
   const [loadedLogoUrl, setLoadedLogoUrl] = React.useState<string | null>(null);
 
+  const [assetRevision, setAssetRevision] = React.useState(0);
   React.useEffect(() => {
-    if (getAssetOrigin()) {
-      void loadAssetManifest().catch(() => {});
-    }
+    const refresh = () => {
+      if (getAssetOrigin() && navigator.onLine !== false) {
+        void loadAssetManifest({ forceRefresh: true }).catch(() => {});
+      }
+    };
+    refresh();
+    window.addEventListener('online', refresh);
+    return () => window.removeEventListener('online', refresh);
   }, []);
 
   React.useEffect(() => {
@@ -210,7 +216,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
     if (pkgId) {
       void warmAssetPackageInBackground(pkgId);
     }
-  }, [preferences.theme]);
+  }, [preferences.theme, assetRevision]);
 
   React.useEffect(() => {
     const onThemeChanged = (event: Event) => {
@@ -220,13 +226,18 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
       }
     };
     const onRemoteSkinsLoaded = () => {
+      setAssetRevision((revision) => revision + 1);
+      setFailedLogoUrl(null);
       syncDocumentThemeColor();
     };
+    const onControllerChange = () => window.dispatchEvent(new Event('mingyu:remote-skins-loaded'));
+    navigator.serviceWorker?.addEventListener('controllerchange', onControllerChange);
     window.addEventListener('mingyu:theme-changed', onThemeChanged);
     window.addEventListener('mingyu:remote-skins-loaded', onRemoteSkinsLoaded);
     return () => {
       window.removeEventListener('mingyu:theme-changed', onThemeChanged);
       window.removeEventListener('mingyu:remote-skins-loaded', onRemoteSkinsLoaded);
+      navigator.serviceWorker?.removeEventListener('controllerchange', onControllerChange);
     };
   }, []);
 
@@ -417,7 +428,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
 
   const {
     agentSessions,
-    setAgentSessions,
+    addAgentSession,
     activeAgentSessionId,
     setActiveAgentSessionId,
     activeAgentSession,
@@ -469,6 +480,18 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
     activeMethod === 'astrolabe-range' ||
     activeMethod === 'qizheng-range';
 
+  const isUtilitiesToolMethod = (m: Method): boolean =>
+    m === 'zhouyi' ||
+    m === 'chinese-name' ||
+    m === 'chinese-naming' ||
+    m === 'character-query' ||
+    m === 'number-energy' ||
+    m === 'almanac' ||
+    m === 'residential' ||
+    m === 'xuankong' ||
+    m === 'calendar' ||
+    (m === 'bazhai' && activeDomainHint === 'utilities');
+
   const resolveActiveTopDomain = React.useCallback((): TopDomainId => {
     if (activeRoute === 'home') return 'home';
     if (activeRoute === 'fortune') return 'fortune';
@@ -480,16 +503,19 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
     if (activeRoute === 'tools' || activeRoute === 'utilities') return 'tools';
     if (activeRoute === 'chart-input' || activeRoute === 'time-reverse') return 'personal-chart';
     if (activeRoute === 'divination-input') {
-      return isStandaloneHomeMethod(activeMethod) ? 'home' : 'divination';
+      return isStandaloneHomeMethod(activeMethod) ? 'tools' : 'divination';
     }
     if (activeRoute === 'result') {
       if (isCompatibilityMode || isCompatibilityChartMethod(activeMethod)) return 'personal-chart';
       if (isRangeMode) return 'personal-chart';
       if (activeDomainHint === 'utilities' || activeDomainHint === 'tools') return 'tools';
+      if (isUtilitiesToolMethod(activeMethod) || isStandaloneHomeMethod(activeMethod)) {
+        return 'tools';
+      }
       if (isPersonalChartMethod(activeMethod) && activeDomainHint === 'personal-chart') {
         return 'personal-chart';
       }
-      return isStandaloneHomeMethod(activeMethod) ? 'home' : 'divination';
+      return 'divination';
     }
     return activeDomainHint;
   }, [activeRoute, activeDomainHint, activeMethod, isCompatibilityMode, isRangeMode]);
@@ -507,13 +533,13 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
     if (activeRoute === 'result' && mobileResultAssistantOpen) {
       return isWebAiEnabled() ? 'AI 解读' : '专属提示词';
     }
+    if (
+      (activeRoute === 'divination-input' || activeRoute === 'result') &&
+      isStandaloneHomeMethod(activeMethod)
+    ) {
+      return methodLabels[activeMethod] ?? '专项数术';
+    }
     if (activeDomain === 'home') {
-      if (
-        (activeRoute === 'divination-input' || activeRoute === 'result') &&
-        isStandaloneHomeMethod(activeMethod)
-      ) {
-        return methodLabels[activeMethod] ?? '专项数术';
-      }
       return APP_NAME;
     }
     if (activeDomain === 'chat') return 'AI 对话';
@@ -540,12 +566,17 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
       if (isRangeMode) return '出生范围扫描';
       return isCompatibilityMode ? '双人合盘' : '命盘排盘';
     }
-    if (activeRoute === 'utilities' || activeDomain === 'utilities') {
+    if (activeRoute === 'utilities') {
       return UTILITY_SINGLE_PAGE_TITLES[currentUtilityMainTab];
     }
     if (activeDomain === 'connect') return '开发者接入';
     if (activeRoute === 'result') {
-      return methodLabels[activeMethod] ?? '占卜排盘';
+      return (methodLabels[activeMethod] ?? '占卜排盘')
+        .replace(/（(?:基础)?预览）/g, '')
+        .replace('住宅风水', '阳宅风水');
+    }
+    if (activeDomain === 'utilities') {
+      return UTILITY_SINGLE_PAGE_TITLES[currentUtilityMainTab];
     }
     return '占卜起卦';
   };
@@ -561,10 +592,24 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
   const lastResultContextRef = React.useRef<{
     person?: PersonalCase;
     partner?: PersonalCase;
-    question?: string;
   }>({});
 
+  interface NavBackSnapshot {
+    route: WorkspaceRouteId;
+    domain: TopDomainId;
+    featureId: string;
+    method: Method;
+    fortuneScope: FortuneScope;
+    utilityMainTab: UtilityMainTabId;
+    almanacSubTab: AlmanacSubTabId;
+    nameCharSubTab: NameCharSubTabId;
+    chatSessionId: string;
+  }
+
+  const navBackStackRef = React.useRef<NavBackSnapshot[]>([]);
+
   const routeStateRef = React.useRef({
+    activeRoute,
     activeMethod,
     activeFeatureId,
     activeDomainHint,
@@ -575,6 +620,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
     activeAgentSessionId,
   });
   routeStateRef.current = {
+    activeRoute,
     activeMethod,
     activeFeatureId,
     activeDomainHint,
@@ -584,6 +630,10 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
     currentNameCharSubTab,
     activeAgentSessionId,
   };
+
+  const resultOpenGeneration = React.useRef(0);
+  const rangeNavigationGeneration = React.useRef(0);
+  const rangeRequestContext = rangeNavigationGeneration.current;
 
   const navigateToRoute = React.useCallback(
     (
@@ -599,8 +649,61 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
         chatSessionId?: string;
         resultRef?: WorkspaceResultRef;
         historyMode?: 'push' | 'replace' | 'none';
+        resetBackStack?: boolean;
+        skipBackStack?: boolean;
       },
     ) => {
+      resultOpenGeneration.current++;
+      const prev = routeStateRef.current;
+      if (route !== prev.activeRoute ||
+          (params?.featureId !== undefined && params.featureId !== prev.activeFeatureId) ||
+          (params?.method !== undefined && params.method !== prev.activeMethod)) {
+        rangeNavigationGeneration.current++;
+      }
+      if (params?.resetBackStack) {
+        navBackStackRef.current = [];
+      } else if (
+        !params?.skipBackStack &&
+        params?.historyMode !== 'replace' &&
+        params?.historyMode !== 'none'
+      ) {
+        const nextMethod = params?.method ?? prev.activeMethod;
+        const nextFeatureId = params?.featureId ?? prev.activeFeatureId;
+        const isSameTarget =
+          prev.activeRoute === route &&
+          prev.activeMethod === nextMethod &&
+          prev.activeFeatureId === nextFeatureId &&
+          (route !== 'utilities' ||
+            (prev.currentUtilityMainTab === (params?.utilityMainTab ?? prev.currentUtilityMainTab) &&
+              prev.currentAlmanacSubTab === (params?.almanacSubTab ?? prev.currentAlmanacSubTab) &&
+              prev.currentNameCharSubTab === (params?.nameCharSubTab ?? prev.currentNameCharSubTab)));
+        if (!isSameTarget) {
+          const snap: NavBackSnapshot = {
+            route: prev.activeRoute,
+            domain: prev.activeDomainHint,
+            featureId: prev.activeFeatureId,
+            method: prev.activeMethod,
+            fortuneScope: prev.fortuneScope,
+            utilityMainTab: prev.currentUtilityMainTab,
+            almanacSubTab: prev.currentAlmanacSubTab,
+            nameCharSubTab: prev.currentNameCharSubTab,
+            chatSessionId: prev.activeAgentSessionId,
+          };
+          const top = navBackStackRef.current[navBackStackRef.current.length - 1];
+          if (
+            !top ||
+            top.route !== snap.route ||
+            top.method !== snap.method ||
+            top.featureId !== snap.featureId ||
+            top.utilityMainTab !== snap.utilityMainTab
+          ) {
+            navBackStackRef.current.push(snap);
+            if (navBackStackRef.current.length > 20) {
+              navBackStackRef.current.shift();
+            }
+          }
+        }
+      }
       if (route === 'result') {
         const targetMode =
           params?.resultRef?.mode ??
@@ -625,7 +728,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
             setActiveAgentSessionId(existingEmpty.id);
           } else {
             const fresh = createEmptyAgentSession(getActiveCaseId());
-            setAgentSessions((prev) => [fresh, ...prev]);
+            addAgentSession(fresh);
             setActiveAgentSessionId(fresh.id);
           }
         }
@@ -653,7 +756,8 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
       } else if (route === 'chart-input' || route === 'time-reverse') {
         resolvedDomainHint = 'personal-chart';
       } else if (route === 'divination-input') {
-        resolvedDomainHint = 'divination';
+        const divMethod = params?.method ?? routeStateRef.current.activeMethod;
+        resolvedDomainHint = isStandaloneHomeMethod(divMethod) ? 'tools' : 'divination';
       } else {
         resolvedDomainHint = routeStateRef.current.activeDomainHint;
       }
@@ -711,11 +815,14 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
               : undefined,
         });
         const currentUrl = window.location.pathname + window.location.search;
-        if (currentUrl !== targetUrl) {
+        const anonymousResult = route === 'result' &&
+          !activeResultMetaRef.current.caseId && !activeResultMetaRef.current.recordId;
+        const historyState = anonymousResult ? { mingyuResultEntryId: crypto.randomUUID() } : null;
+        if (currentUrl !== targetUrl || anonymousResult) {
           if (params?.historyMode === 'replace') {
-            window.history.replaceState(null, '', targetUrl);
+            window.history.replaceState(historyState, '', targetUrl);
           } else {
-            window.history.pushState(null, '', targetUrl);
+            window.history.pushState(historyState, '', targetUrl);
           }
         }
       }
@@ -827,75 +934,85 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
 
   const lastAiMethodRef = React.useRef<Method | null>(null);
 
+  const didInitialRouteSyncRef = React.useRef(false);
   const resultControllerPromiseRef = React.useRef<Promise<ResultPageController | null> | null>(null);
+
+  React.useLayoutEffect(() => () => {
+    didInitialRouteSyncRef.current = false;
+    resultOpenGeneration.current++;
+    resultControllerPromiseRef.current = null;
+    resultControllerRef.current?.dispose();
+    resultControllerRef.current = null;
+  }, []);
 
   const ensureResultController = React.useCallback(async (): Promise<ResultPageController | null> => {
     if (resultControllerRef.current) return resultControllerRef.current;
     const resultHost = resultStageRef.current;
     if (!resultHost) return null;
     if (!resultControllerPromiseRef.current) {
-      resultControllerPromiseRef.current = import('../v2-ui/result-page')
+      const pending = import('../v2-ui/result-page')
         .then(({ createResultPageController }) => {
-          if (!resultControllerRef.current && resultStageRef.current) {
+          if (resultControllerPromiseRef.current !== pending || resultStageRef.current !== resultHost) return null;
+          if (!resultControllerRef.current) {
             resultControllerRef.current = createResultPageController({
-              container: resultStageRef.current,
+              container: resultHost,
               sharedAiPane,
-              onBackToForm: (m) => callbacksRef.current.onBackToForm(m),
+              onBackToForm: (m, mode) => callbacksRef.current.onBackToForm(m, mode),
               onOpenSwitchPerson: () => callbacksRef.current.onOpenSwitchPerson(),
               onActiveMethodChange: (m) => callbacksRef.current.onActiveMethodChange(m),
-              onActiveResultChange: (m, p, r) => callbacksRef.current.onActiveResultChange(m, p, r),
+              onActiveResultChange: (m, p, r, view) => callbacksRef.current.onActiveResultChange(m, p, r, view),
+              onResultInvalidated: () => callbacksRef.current.onResultInvalidated(),
               onMobileAssistantToggle: (open) => callbacksRef.current.onMobileAssistantToggle(open),
             });
           }
           return resultControllerRef.current;
         })
         .finally(() => {
+          if (resultControllerPromiseRef.current !== pending) return;
           if (resultControllerRef.current) {
             setResultControllerReady(true);
           }
           resultControllerPromiseRef.current = null;
         });
+      resultControllerPromiseRef.current = pending;
     }
     return resultControllerPromiseRef.current;
   }, [sharedAiPane]);
 
   const openResult = React.useCallback(
-    async (ctx: Parameters<ResultPageController['openWithContext']>[0]) => {
+    async (ctx: Parameters<ResultPageController['openWithContext']>[0], commit?: () => void, expectedGeneration?: number) => {
+      if (expectedGeneration !== undefined && expectedGeneration !== resultOpenGeneration.current) return;
+      const generation = expectedGeneration ?? ++resultOpenGeneration.current;
       preloadChartExecution(ctx.activeMethod);
       const ctrl = await ensureResultController();
-      if (!ctrl) return;
+      if (!ctrl || generation !== resultOpenGeneration.current) return;
+      commit?.();
+      const openedGeneration = resultOpenGeneration.current;
       lastAiMethodRef.current = ctx.activeMethod;
       lastResultContextRef.current = {
         person: ctx.person,
         partner: ctx.partner,
-        question: ctx.question,
-      };
-      const resolvedCaseId =
-        ctx.person && !ctx.person.isTemporary && ctx.person.id && ctx.person.id !== 'temporary'
-          ? ctx.person.id
-          : activeResultMetaRef.current.caseId;
-      activeResultMetaRef.current = {
-        ...activeResultMetaRef.current,
-        mode: ctx.mode,
-        ...(resolvedCaseId ? { caseId: resolvedCaseId } : {}),
       };
       bridge.clearReading();
       await ctrl.openWithContext(ctx);
-      ensureAiPaneDockedForResult();
+      if (openedGeneration === resultOpenGeneration.current) ensureAiPaneDockedForResult();
     },
     [bridge, ensureAiPaneDockedForResult, ensureResultController],
   );
 
   const restoreResultFromLocation = React.useCallback(
     async (parsed: ParsedWorkspaceLocation) => {
-      const { restoreResultFromLocationAction } = await import('./workspace-result-restore');
+      const generation = ++resultOpenGeneration.current;
       await restoreResultFromLocationAction(
         {
           activeResultMetaRef,
           setCompatibilityMethod,
           setPreferredPersonalChartTab,
-          openResult,
-          navigateToRoute,
+          isCurrent: () => generation === resultOpenGeneration.current,
+          openResult: (ctx, commit) => openResult(ctx, commit, generation),
+          navigateToRoute: (...args) => {
+            if (generation === resultOpenGeneration.current) navigateToRoute(...args);
+          },
         },
         parsed,
       );
@@ -905,9 +1022,10 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
 
   // Fresh handler ref for imperative resultController callbacks
   const callbacksRef = React.useRef<{
-    onBackToForm: (method: Method) => void;
+    onBackToForm: (method: Method, mode?: ResultMode) => void;
     onOpenSwitchPerson: () => void;
     onActiveMethodChange: (method: Method) => void;
+    onResultInvalidated: () => void;
     onActiveResultChange: (
       method: Method,
       payload: Record<string, unknown>,
@@ -917,6 +1035,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
         data?: unknown;
         followUps?: Array<{ label: string; question: string; reason?: string }>;
       },
+      viewState?: ResultViewState,
     ) => void;
     onMobileAssistantToggle: (open: boolean) => void;
   }>({
@@ -924,31 +1043,33 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
     onOpenSwitchPerson: () => {},
     onActiveMethodChange: () => {},
     onActiveResultChange: () => {},
+    onResultInvalidated: () => {},
     onMobileAssistantToggle: () => {},
   });
 
   callbacksRef.current = {
-    onBackToForm: (method: Method) => {
+    onBackToForm: (method: Method, mode?: ResultMode) => {
+      const target = resolveChartEditTarget(method, mode);
       if (method === 'astrolabe-range' || method === 'qizheng-range') {
         navigateToRoute('chart-input', {
           featureId: 'range',
           method,
           domain: 'personal-chart',
         });
-      } else if (method === 'calendar' || method === 'zhouyi') {
+      } else if (
+        method === 'calendar' ||
+        method === 'zhouyi' ||
+        method === 'chinese-name' ||
+        method === 'chinese-naming' ||
+        method === 'character-query'
+      ) {
         navigateToUtilities(method);
-      } else if (isCompatibilityChartMethod(method)) {
-        setCompatibilityMethod(method);
+      } else if (target) {
+        if (target.mode === 'compatibility') setCompatibilityMethod(target.method);
+        else setPreferredPersonalChartTab(target.method);
         navigateToRoute('chart-input', {
-          featureId: 'compatibility',
-          method,
-          domain: 'personal-chart',
-        });
-      } else if (isPersonalChartMethod(method) && activeDomainHint !== 'utilities') {
-        setPreferredPersonalChartTab(method);
-        navigateToRoute('chart-input', {
-          featureId: method,
-          method,
+          featureId: target.featureId,
+          method: target.method,
           domain: 'personal-chart',
         });
       } else if (
@@ -973,7 +1094,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
         navigateToRoute('divination-input', {
           featureId: divId,
           method: divId as Method,
-          domain: isStandaloneHomeMethod(divId) ? 'home' : 'divination',
+          domain: isStandaloneHomeMethod(divId) ? 'tools' : 'divination',
         });
       }
     },
@@ -981,9 +1102,11 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
       navigateToRoute('cases', { domain: 'cases' });
     },
     onActiveMethodChange: (method) => {
+      resultOpenGeneration.current++;
       setActiveMethod(method);
     },
-    onActiveResultChange: (method, payload, res) => {
+    onResultInvalidated: bridge.clearReading,
+    onActiveResultChange: (method, payload, res, viewState) => {
       setActiveMethod(method);
       recordLocalRouterMethodChoice(method as RouterMethodId);
       if (lastAiMethodRef.current !== null && lastAiMethodRef.current !== method) {
@@ -996,13 +1119,13 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
           ...(Array.isArray(res.followUps) ? { followUps: res.followUps } : {}),
         });
       }
-      if (isPersonalChartMethod(method) && activeDomainHint === 'personal-chart') {
+      const meta = activeResultMetaRef.current;
+      if (meta.mode === 'personal' && isPersonalChartMethod(method)) {
         setPreferredPersonalChartTab(method);
-      } else if (isCompatibilityChartMethod(method)) {
+      } else if (meta.mode === 'compatibility' && isCompatibilityChartMethod(method)) {
         setCompatibilityMethod(method);
       }
 
-      const meta = activeResultMetaRef.current;
       const nextUrl = buildWorkspaceUrl({
         route: 'result',
         method,
@@ -1020,7 +1143,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
         window.location.pathname.startsWith('/result') &&
         window.location.pathname + window.location.search !== nextUrl
       ) {
-        window.history.replaceState(null, '', nextUrl);
+        window.history.replaceState(window.history.state, '', nextUrl);
       }
       saveResultSnapshot({
         url: nextUrl,
@@ -1032,15 +1155,15 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
         ...(meta.recordId ? { recordId: meta.recordId } : {}),
         ...(lastResultContextRef.current.person ? { person: lastResultContextRef.current.person } : {}),
         ...(lastResultContextRef.current.partner ? { partner: lastResultContextRef.current.partner } : {}),
-        ...(lastResultContextRef.current.question ? { question: lastResultContextRef.current.question } : {}),
+        ...(typeof payload.question === 'string' ? { question: payload.question } : {}),
         initialPayload: payload,
         initialResult: res,
+        viewState,
+        entryId: window.history.state?.mingyuResultEntryId,
       });
     },
     onMobileAssistantToggle: (open) => setMobileResultAssistantOpen(open),
   };
-
-  const didInitialRouteSyncRef = React.useRef(false);
 
   // Sync initial canonical URL & restore initial /result route lazily if needed
   React.useEffect(() => {
@@ -1049,7 +1172,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
       if (typeof window !== 'undefined') {
         const currentUrl = window.location.pathname + window.location.search;
         if (currentUrl !== initialLocation.canonicalPath) {
-          window.history.replaceState(null, '', initialLocation.canonicalPath);
+          window.history.replaceState(window.history.state, '', initialLocation.canonicalPath);
         }
       }
       if (initialLocation.route === 'result') {
@@ -1110,6 +1233,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
         chatSessionId: parsed.chatSessionId,
         resultRef: parsed.resultRef,
         historyMode: 'none',
+        skipBackStack: true,
       });
 
       if (parsed.route === 'result') {
@@ -1161,10 +1285,14 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
     ) as DivinationCenterMethod;
     setCurrentDivinationMethod(normalizedId);
     const targetMethod: Method = normalizedId as Method;
+    const isStandalone = isStandaloneHomeMethod(normalizedId);
     navigateToRoute('divination-input', {
       featureId: normalizedId,
       method: targetMethod,
-      domain: isStandaloneHomeMethod(normalizedId) ? 'home' : 'divination',
+      domain: isStandalone ? 'tools' : 'divination',
+      ...(!isStandalone && routeStateRef.current.activeRoute === 'divination-input'
+        ? { skipBackStack: true }
+        : {}),
     });
   };
 
@@ -1227,12 +1355,14 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
     customQuestion?: string,
     castNumbers?: number[],
   ) => {
+    const generation = ++resultOpenGeneration.current;
     const { quickExecuteHomeTileAction } = await import('./workspace-home-actions');
     await quickExecuteHomeTileAction(
       {
         personalCases,
         homeInstantTimeStandard,
         homeInstantPlace,
+        isCurrent: () => generation === resultOpenGeneration.current,
         openHomeTileWorkbench,
         setPreferredPersonalChartTab,
         setCurrentDivinationMethod,
@@ -1249,11 +1379,13 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
     customQuestion?: string,
     overrideChoice?: 'bazi' | 'ziwei' | 'astrolabe' | 'qimen' | 'liuren' | 'qizheng',
   ) => {
+    const generation = ++resultOpenGeneration.current;
     const { launchInstantFromHomeAction } = await import('./workspace-home-actions');
     await launchInstantFromHomeAction(
       {
         homeInstantTimeStandard,
         homeInstantPlace,
+        isCurrent: () => generation === resultOpenGeneration.current,
         navigateToRoute,
         openResult,
       },
@@ -1335,6 +1467,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
   };
 
   const executeDivination = async (method: Method, rawPayload: Record<string, unknown>) => {
+    const generation = ++resultOpenGeneration.current;
     const payload = applyGlobalRulesToPayload(method, rawPayload, method !== 'random-divination') as Record<
       string,
       unknown
@@ -1346,8 +1479,9 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
       prompt?: { text: string };
       data?: unknown;
     };
+    if (generation !== resultOpenGeneration.current) return;
     const q = typeof payload.question === 'string' ? payload.question : '';
-    const savedDiv = saveDivinationRecord({
+    const savedDiv = await saveDivinationRecord({
       type: 'divination',
       method,
       question: q,
@@ -1355,13 +1489,14 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
       inputJson: JSON.stringify(payload),
       result: res,
     });
+    if (generation !== resultOpenGeneration.current) return;
     navigateToRoute('result', {
       featureId: method,
       method,
       domain: activeDomain === 'utilities' ? 'utilities' : 'divination',
       resultRef: {
         mode: 'divination',
-        recordId: savedDiv.id,
+        recordId: savedDiv?.id,
       },
     });
     await openResult({
@@ -1399,6 +1534,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
         method: compatibilityMethod,
         question: initialQuestion,
         inputJson: JSON.stringify(payload),
+        relationship: compatRelationship,
       });
       navigateToRoute('result', {
         featureId: 'compatibility',
@@ -1441,6 +1577,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
   };
 
   const restoreHistoryRecord = async (rec: DivinationRecord) => {
+    const generation = ++resultOpenGeneration.current;
     let payload: Record<string, unknown> = {};
     try {
       payload = JSON.parse(rec.inputJson) as Record<string, unknown>;
@@ -1468,27 +1605,25 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
       isPersonalChartMethod(method) && activeDomainHint === 'personal-chart'
         ? 'personal'
         : 'divination';
-    const resolvedResult = hasRenderableDivinationResult(rec.result)
-      ? rec.result
-      : await loadDivinationRecordResult(rec.id);
-    navigateToRoute('result', {
-      featureId: rec.type === 'instant' ? 'instant' : method,
-      method,
-      domain: 'divination',
-      resultRef: {
-        mode: resolvedMode,
-        recordId: rec.id,
-      },
-    });
+    const initialResult = await readSavedDivinationResult(rec);
+    if (generation !== resultOpenGeneration.current) return;
+    if (!initialResult) {
+      toast.error('这条历史缺少原盘，无法恢复。');
+      return;
+    }
     await openResult({
       mode: resolvedMode,
       activeMethod: method,
       question: rec.question,
       initialPayload: payload,
-      ...(hasRenderableDivinationResult(resolvedResult)
-        ? { initialResult: resolvedResult as { summary?: unknown; prompt?: { text: string }; data?: unknown } }
-        : {}),
-    });
+      initialResult,
+    }, () => navigateToRoute('result', {
+      featureId: rec.type === 'instant' ? 'instant' : method,
+      method,
+      domain: 'divination',
+      resultRef: { mode: resolvedMode, recordId: rec.id },
+    }), generation);
+
   };
 
   const handleSelectHistoryDivination = (rec: DivinationRecord) => {
@@ -1509,13 +1644,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
         recordId: rec.id,
       },
     });
-    void openResult({
-      mode: 'compatibility',
-      activeMethod: tab,
-      person: rec.person1,
-      partner: rec.person2,
-      question: rec.question,
-    });
+    void openResult(buildCompatibilityRestoreContext(rec, tab));
   };
 
   const handleDeleteHistoryRecord = (
@@ -1529,7 +1658,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
     if (kind === 'compatibility') {
       deleteCompatibilityRecord(id);
     } else {
-      deleteDivinationRecord(id);
+      void deleteDivinationRecord(id);
     }
     setStoreRevision((n) => n + 1);
   };
@@ -1561,11 +1690,16 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
       if (personWorkspaceRef.current?.selfCard) {
         personWorkspaceRef.current.selfCard.setPerson(picked ?? loadTemporaryCase());
       }
-      if (activeRoute === 'result' && isPersonalChartMethod(activeMethod) && picked) {
-        void resultControllerRef.current?.refreshForActiveCase(picked);
+      if (activeRoute === 'result' && activeResultMetaRef.current.mode === 'personal' && !activeResultMetaRef.current.recordId) {
+        const person = picked ?? loadTemporaryCase();
+        resultOpenGeneration.current++;
+        activeResultMetaRef.current.caseId = picked?.id;
+        lastResultContextRef.current.person = person;
+        if (!picked) window.history.replaceState({ ...window.history.state, mingyuResultEntryId: crypto.randomUUID() }, '');
+        void resultControllerRef.current?.refreshForActiveCase(person);
       }
     },
-    [activeMethod, activeRoute, handleAgentSelectAttachedCase, setStoreRevision],
+    [activeRoute, handleAgentSelectAttachedCase, setStoreRevision],
   );
 
   // Divination derived module
@@ -1605,7 +1739,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
     {
       id: 'home',
       label: '首页',
-      onClick: () => navigateToRoute('home', { domain: 'home' }),
+      onClick: () => navigateToRoute('home', { domain: 'home', resetBackStack: true }),
     },
     {
       id: 'fortune',
@@ -1615,6 +1749,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
           featureId: 'fortune',
           method: 'fortune',
           domain: 'fortune',
+          resetBackStack: true,
         }),
     },
     {
@@ -1625,6 +1760,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
           featureId: preferredPersonalChartTab,
           method: preferredPersonalChartTab,
           domain: 'personal-chart',
+          resetBackStack: true,
         }),
     },
     {
@@ -1640,20 +1776,21 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
           featureId: targetMethod,
           method: targetMethod,
           domain: 'divination',
+          resetBackStack: true,
         });
       },
     },
     {
       id: 'tools',
       label: '工具箱',
-      onClick: () => navigateToRoute('tools', { domain: 'tools' }),
+      onClick: () => navigateToRoute('tools', { domain: 'tools', resetBackStack: true }),
     },
   ];
 
   const showMobileBottomBar =
     activeRoute === 'home' ||
     activeRoute === 'chart-input' ||
-    activeRoute === 'divination-input' ||
+    (activeRoute === 'divination-input' && !isStandaloneHomeMethod(activeMethod)) ||
     activeRoute === 'me';
 
   const showMobileBack =
@@ -1669,24 +1806,70 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
     (activeRoute === 'divination-input' && isStandaloneHomeMethod(activeMethod));
 
   const handleMobileBack = () => {
+    if (
+      activeRoute === 'result' &&
+      mobileResultAssistantOpen &&
+      resultControllerRef.current?.isMobileAssistantOpen()
+    ) {
+      resultControllerRef.current.setMobileAssistantOpen(false);
+      return;
+    }
+
+    while (navBackStackRef.current.length > 0) {
+      const prev = navBackStackRef.current.pop()!;
+      const sameAsCurrent =
+        prev.route === activeRoute &&
+        prev.method === activeMethod &&
+        prev.featureId === activeFeatureId &&
+        (prev.route !== 'utilities' ||
+          (prev.utilityMainTab === currentUtilityMainTab &&
+            prev.almanacSubTab === currentAlmanacSubTab &&
+            prev.nameCharSubTab === currentNameCharSubTab));
+      if (sameAsCurrent) continue;
+      if (prev.route === 'result') {
+        continue;
+      }
+      navigateToRoute(prev.route, {
+        domain: prev.domain,
+        featureId: prev.featureId,
+        method: prev.method,
+        fortuneScope: prev.fortuneScope,
+        utilityMainTab: prev.utilityMainTab,
+        almanacSubTab: prev.almanacSubTab,
+        nameCharSubTab: prev.nameCharSubTab,
+        chatSessionId: prev.chatSessionId,
+        historyMode: 'replace',
+        skipBackStack: true,
+      });
+      return;
+    }
+
     if (activeRoute === 'time-reverse') {
       navigateToRoute('chart-input', {
         featureId: isCompatibilityMode ? 'compatibility' : preferredPersonalChartTab,
         method: isCompatibilityMode ? compatibilityMethod : preferredPersonalChartTab,
         domain: 'personal-chart',
+        skipBackStack: true,
       });
       return;
     }
     if (activeRoute === 'result') {
-      if (mobileResultAssistantOpen && resultControllerRef.current?.isMobileAssistantOpen()) {
-        resultControllerRef.current.setMobileAssistantOpen(false);
-        return;
-      }
-      callbacksRef.current.onBackToForm(activeMethod);
+      callbacksRef.current.onBackToForm(activeMethod, activeResultMetaRef.current.mode);
       return;
     }
     if (activeRoute === 'utilities') {
-      navigateToRoute('tools', { domain: activeDomainHint === 'me' ? 'me' : 'tools' });
+      navigateToRoute('tools', { domain: activeDomainHint === 'me' ? 'me' : 'tools', skipBackStack: true });
+      return;
+    }
+    if (activeRoute === 'divination-input' && isStandaloneHomeMethod(activeMethod)) {
+      navigateToRoute('tools', { domain: 'tools', skipBackStack: true });
+      return;
+    }
+    if (activeRoute === 'chat') {
+      navigateToRoute(activeDomainHint === 'history' ? 'history' : 'home', {
+        domain: activeDomainHint === 'history' ? 'history' : 'home',
+        skipBackStack: true,
+      });
       return;
     }
     const isNarrowMobile = typeof window !== 'undefined' && window.innerWidth < 680;
@@ -1697,10 +1880,10 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
         activeRoute === 'connect' ||
         (activeRoute === 'tools' && activeDomainHint === 'me'))
     ) {
-      navigateToRoute('me', { domain: 'me' });
+      navigateToRoute('me', { domain: 'me', skipBackStack: true });
       return;
     }
-    navigateToRoute('home', { domain: 'home' });
+    navigateToRoute('home', { domain: 'home', skipBackStack: true });
   };
 
   const edgeSwipe = useEdgeSwipeBack({
@@ -2027,7 +2210,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
             <button
               type="button"
               className="workspace-mobile-back"
-              aria-label={activeRoute === 'result' ? '返回修改' : '返回首页'}
+              aria-label={activeRoute === 'result' ? '返回修改' : '返回上一页'}
               onClick={handleMobileBack}
             >
               <ChevronLeft className="h-5 w-5" />
@@ -2197,6 +2380,11 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
                 })
               }
               onRangeScanComplete={(rangeMethod, payload, res) => {
+                const route = routeStateRef.current;
+                const inRange = route.activeFeatureId === 'range' ||
+                  route.activeMethod === 'astrolabe-range' || route.activeMethod === 'qizheng-range';
+                if (rangeRequestContext !== rangeNavigationGeneration.current ||
+                    route.activeRoute !== 'chart-input' || !inRange) return;
                 navigateToRoute('result', {
                   featureId: 'range',
                   method: rangeMethod,
@@ -2275,7 +2463,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
               activeDivMethod={activeDivMethod}
               divinationLatestPayloadRef={divinationLatestPayloadRef}
               shiyueRestorePayload={shiyueRestorePayload}
-              onNavigateHome={() => navigateToRoute('home', { domain: 'home' })}
+              onNavigateHome={handleMobileBack}
               onOpenConnect={() => openSettings('ai')}
               onSelectMethod={selectDivinationMethod}
               onExecuteDivination={(m, submitted) => {
@@ -2293,7 +2481,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
               personalCases={personalCases}
               almanacPreset={almanacPreset}
               divinationLatestPayloadRef={divinationLatestPayloadRef}
-              onNavigateHome={() => navigateToRoute('home', { domain: 'home' })}
+              onNavigateHome={handleMobileBack}
               onNavigateToUtilities={navigateToUtilities}
               onOpenAlmanacPreset={(topic, participants) => {
                 setAlmanacPreset({
@@ -2446,7 +2634,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
           {/* AI 连接 */}
           {activeRoute === 'connect' ? (
             <ConnectPage
-              onNavigateHome={() => navigateToRoute('home', { domain: 'home' })}
+              onNavigateHome={handleMobileBack}
             />
           ) : null}
                   </div>
@@ -2538,7 +2726,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
                 Icon: Home,
                 label: '首页',
                 active: activeDomain === 'home',
-                onClick: () => navigateToRoute('home', { domain: 'home' }),
+                onClick: () => navigateToRoute('home', { domain: 'home', resetBackStack: true }),
               },
               {
                 id: 'personal-chart',
@@ -2550,6 +2738,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
                     featureId: preferredPersonalChartTab,
                     method: preferredPersonalChartTab,
                     domain: 'personal-chart',
+                    resetBackStack: true,
                   }),
               },
               {
@@ -2569,6 +2758,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
                     featureId: targetMethod,
                     method: targetMethod,
                     domain: 'divination',
+                    resetBackStack: true,
                   });
                 },
               },
@@ -2577,7 +2767,7 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
                 Icon: User,
                 label: '我的',
                 active: activeDomain === 'me',
-                onClick: () => navigateToRoute('me', { domain: 'me' }),
+                onClick: () => navigateToRoute('me', { domain: 'me', resetBackStack: true }),
               },
             ] as const
           ).map(({ id, Icon, label, active, onClick }) => {
@@ -2620,7 +2810,11 @@ export function WorkspaceApp({ bridge, sharedAiPane }: WorkspaceAppProps) {
               setStoreRevision((n) => n + 1);
               if (activeRoute === 'chart-input' && personWorkspaceRef.current) {
                 personWorkspaceRef.current.selfCard?.setPerson(saved);
-              } else if (activeRoute === 'result') {
+              } else if (activeRoute === 'result' && activeResultMetaRef.current.mode === 'personal' &&
+                !activeResultMetaRef.current.recordId) {
+                resultOpenGeneration.current++;
+                activeResultMetaRef.current.caseId = saved.id;
+                lastResultContextRef.current.person = saved;
                 void resultControllerRef.current?.refreshForActiveCase(saved);
               }
             }}

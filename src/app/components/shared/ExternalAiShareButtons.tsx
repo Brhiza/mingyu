@@ -22,6 +22,7 @@ export function ExternalAiShareButtons({
   onShare?: () => void;
 }) {
   const [status, setStatus] = React.useState('');
+  const [webFallback, setWebFallback] = React.useState<string>();
   const [settings, setSettings] = React.useState(() => loadExternalAiQuickJumpSettings());
   const timerRef = React.useRef<number | undefined>(undefined);
 
@@ -40,7 +41,8 @@ export function ExternalAiShareButtons({
 
   const visibleClients = getVisibleExternalAiClients(settings);
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
-  if (visibleClients.length === 0 && !canShare) return null;
+  const totalItems = visibleClients.length + (canShare ? 1 : 0);
+  if (totalItems === 0) return null;
 
   const flash = (msg: string) => {
     setStatus(msg);
@@ -49,13 +51,15 @@ export function ExternalAiShareButtons({
   };
 
   const handleClient = async (client: ExternalAiClientConfig) => {
+    setWebFallback(undefined);
     onShare?.();
-    const { copied, mode } = await launchExternalAiClient(client, promptText);
+    const { copied, mode, webUrl } = await launchExternalAiClient(client, promptText);
     if (!copied) {
       flash('复制失败，请手动复制');
       return;
     }
-    flash(mode === 'app' ? `已复制并唤起${client.label}` : `已复制并打开${client.label}`);
+    if (mode === 'none') setWebFallback(webUrl);
+    flash(mode === 'web' ? `已复制并打开${client.label}` : '已复制');
   };
 
   const handleShare = async () => {
@@ -66,33 +70,46 @@ export function ExternalAiShareButtons({
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      {visibleClients.map((client) => (
-        <Button
-          key={client.id}
-          type="button"
-          variant="secondary"
-          size={size}
-          disabled={disabled || !promptText.trim()}
-          onClick={() => void handleClient(client)}
-        >
-          <Send className="h-3 w-3" aria-hidden="true" />
-          <span>{client.label}</span>
-        </Button>
-      ))}
-      {canShare ? (
-        <Button
-          type="button"
-          variant="secondary"
-          size={size}
-          disabled={disabled || !promptText.trim()}
-          onClick={() => void handleShare()}
-        >
-          <Share2 className="h-3 w-3" aria-hidden="true" />
-          <span>分享</span>
-        </Button>
+    <div className="external-ai-share-wrap">
+      <div className="external-ai-share-grid" data-count={totalItems}>
+        {visibleClients.map((client) => (
+          <Button
+            key={client.id}
+            type="button"
+            variant="secondary"
+            size={size}
+            className="w-full min-w-0 justify-center px-2"
+            disabled={disabled || !promptText.trim()}
+            onClick={() => void handleClient(client)}
+          >
+            <Send className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span className="truncate">{client.label}</span>
+          </Button>
+        ))}
+        {canShare ? (
+          <Button
+            type="button"
+            variant="secondary"
+            size={size}
+            className="w-full min-w-0 justify-center px-2"
+            disabled={disabled || !promptText.trim()}
+            onClick={() => void handleShare()}
+          >
+            <Share2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span className="truncate">分享</span>
+          </Button>
+        ) : null}
+      </div>
+      {webFallback && !disabled && promptText.trim() ? (
+        <a className="text-center text-xs underline" href={webFallback} target="_blank" rel="noopener noreferrer">
+          打开网页版
+        </a>
       ) : null}
-      {status ? <span className="text-[11px] text-[var(--text-muted)]">{status}</span> : null}
+      {status ? (
+        <span className="mt-1.5 block text-center text-[11px] text-[var(--text-muted)]">
+          {status}
+        </span>
+      ) : null}
     </div>
   );
 }

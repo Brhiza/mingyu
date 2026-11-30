@@ -1,33 +1,46 @@
 #!/usr/bin/env node
-import { execSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
 
 const require = createRequire(import.meta.url);
 const ROOT = resolve(import.meta.dirname, '..');
+const { values } = parseArgs({
+  options: {
+    playwright: { type: 'string' },
+    chrome: { type: 'string' },
+    output: { type: 'string', short: 'o' },
+    help: { type: 'boolean', short: 'h' },
+  },
+});
+if (values.help) {
+  console.log('用法：node scripts/check-orphan-wrap.mjs [--playwright <路径>] [--chrome <路径>] [-o <报告文件>]');
+  console.log('默认从当前目录或项目依赖解析 Playwright，也可通过 PLAYWRIGHT_PATH 指定。请先运行 npm run build。');
+  process.exit(0);
+}
 
 function findPlaywright() {
-  if (process.env.PLAYWRIGHT_PATH && existsSync(process.env.PLAYWRIGHT_PATH)) {
-    return process.env.PLAYWRIGHT_PATH;
+  const configured = values.playwright ?? process.env.PLAYWRIGHT_PATH;
+  if (configured) {
+    const path = resolve(configured);
+    if (existsSync(path)) return path;
+    throw new Error(`找不到指定的 Playwright：${path}`);
   }
-  const candidates = [
-    join(ROOT, 'node_modules/playwright'),
-    '/Users/alice/Documents/github/_archive/panel/node_modules/playwright',
-  ];
-  for (const c of candidates) {
-    if (existsSync(c)) return c;
+  try {
+    return require.resolve('playwright', { paths: [process.cwd(), ROOT] });
+  } catch (error) {
+    throw new Error('找不到 Playwright。请在当前项目安装 playwright，或用 --playwright / PLAYWRIGHT_PATH 指定已安装的包路径。', { cause: error });
   }
-  const found = execSync('find /Users -maxdepth 6 -name "playwright" -type d 2>/dev/null | head -n 1', {
-    encoding: 'utf8',
-  }).trim();
-  if (!found) throw new Error('Playwright package not found. Set PLAYWRIGHT_PATH.');
-  return found;
 }
 
 function findChrome() {
-  if (process.env.CHROME_BIN && existsSync(process.env.CHROME_BIN)) {
-    return process.env.CHROME_BIN;
+  const configured = values.chrome ?? process.env.CHROME_BIN;
+  if (configured) {
+    const path = resolve(configured);
+    if (existsSync(path)) return path;
+    throw new Error(`找不到指定的 Chrome：${path}`);
   }
   const candidates = [
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -214,7 +227,7 @@ async function main() {
   const executablePath = findChrome();
   const port = 4186;
   const BASE = `http://127.0.0.1:${port}`;
-  const srv = spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+  const srv = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
     cwd: ROOT,
     stdio: 'ignore',
   });
@@ -316,7 +329,7 @@ async function main() {
     srv.kill();
   }
 
-  const reportPath = process.env.ORPHAN_REPORT_PATH || '';
+  const reportPath = values.output ?? process.env.ORPHAN_REPORT_PATH;
   if (reportPath) {
     writeFileSync(reportPath, JSON.stringify({ overflows, consoleErrors, summary }, null, 2));
   }

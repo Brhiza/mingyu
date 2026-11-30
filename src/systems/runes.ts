@@ -218,8 +218,9 @@ export function calculateRunesData(
       if (!def.reversible && item.reversed === true) {
         throw new Error(`对称不可逆符文 ${def.nameOldNorse}(${def.symbol}) 物理上无逆位，禁止设为 reversed: true`);
       }
+      if (item.reversed && !allowReversed) throw new Error(`第 ${idx + 1} 枚卢恩符文录入为逆位，但本次设置禁止逆位。`);
       const slot = slots[idx]!;
-      drawn.push(buildDrawnRune(def, Boolean(item.reversed) && allowReversed, idx + 1, slot.name, slot.role));
+      drawn.push(buildDrawnRune(def, Boolean(item.reversed), idx + 1, slot.name, slot.role));
     }
   } else {
     drawMethod = allowReversed

@@ -12,6 +12,7 @@ import { warnDev } from '../../../lib/dev-log';
 import {
   applyPwaUpdate,
   clearOfflinePackCache,
+  prepareOfflinePack,
   getStorageUsageEstimate,
 } from '../../../lib/pwa';
 import { cn } from '../../../lib/utils';
@@ -96,7 +97,9 @@ export function SettingsDataTab({
     pwa.offlinePhase === 'paused' ||
     storageBytes > 0;
 
+  const canPrepareOffline = pwa.swReady && typeof caches !== 'undefined';
   const showAppSection =
+    canPrepareOffline ||
     pwa.isStandalone ||
     Boolean(onInstallPwa) ||
     pwa.updateAvailable ||
@@ -117,7 +120,7 @@ export function SettingsDataTab({
               {pwa.offlinePhase === 'ready' ? (
                 <Badge variant="good">
                   <CheckCircle2 className="h-3 w-3" />
-                  <span>离线就绪</span>
+                  <span>基础离线就绪</span>
                 </Badge>
               ) : pwa.offlinePhase === 'syncing' ? (
                 <Badge variant="outline">离线准备中 {pwa.offlinePercent}%</Badge>
@@ -140,6 +143,17 @@ export function SettingsDataTab({
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
                   <span>立即更新</span>
+                </Button>
+              ) : null}
+              {canPrepareOffline && pwa.offlinePhase !== 'ready' && pwa.offlinePhase !== 'syncing' ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="xs"
+                  disabled={cacheBusy || !pwa.isOnline}
+                  onClick={() => void prepareOfflinePack().then(refreshStorageUsage)}
+                >
+                  {pwa.offlinePhase === 'paused' ? '重试离线准备' : '准备离线'}
                 </Button>
               ) : null}
               {hasOfflineCache ? (
@@ -218,8 +232,9 @@ export function SettingsDataTab({
                 const res = await importLocalDataBackupAsync(text);
                 onRulesRestored(loadGlobalRules());
                 setBackupNotice({
-                  tone: 'good',
-                  text: `导入成功：档案 ${res.personalCasesAdded} · 合盘 ${res.compatibilityAdded} · 历史 ${res.historyAdded} · 对话 ${res.chatSessionsAdded}`,
+                  tone: res.failedItems.length ? 'warn' : 'good',
+                  text: `已导入：档案 ${res.personalCasesAdded} · 合盘 ${res.compatibilityAdded} · 历史 ${res.historyAdded} · 对话 ${res.chatSessionsAdded} · 设置 ${res.settingsRestored}` +
+                    (res.failedItems.length ? `。部分条目未能恢复：${res.failedItems.join('、')}` : ''),
                 });
               } catch (err) {
                 setBackupNotice({

@@ -75,6 +75,7 @@ export function TimeReversePage({
   const [aiStatus, setAiStatus] = React.useState('');
   const [followupDraft, setFollowupDraft] = React.useState('');
 
+  const generation = React.useRef(0);
   const abortRef = React.useRef<AbortController | null>(null);
   const outputSectionRef = React.useRef<HTMLDivElement>(null);
 
@@ -91,6 +92,7 @@ export function TimeReversePage({
 
   React.useEffect(() => {
     return () => {
+      generation.current++;
       abortRef.current?.abort();
     };
   }, []);
@@ -160,6 +162,7 @@ export function TimeReversePage({
   };
 
   const handleReset = () => {
+    generation.current++;
     abortRef.current?.abort();
     abortRef.current = null;
     setDraft(createEmptyTimeReverseDraft(initialPerson));
@@ -169,16 +172,20 @@ export function TimeReversePage({
     setConversation([]);
     setStreamingContent('');
     setIsStreaming(false);
+    setIsComputing(false);
+    setFollowupDraft('');
     setAiStatus('');
   };
 
   const runGenerate = async (autoStartAi: boolean): Promise<string> => {
+    const requestId = generation.current;
     setIsComputing(true);
     let computed: TimeReverseCandidatesResult | null = null;
     try {
       if (hasValidBirthDateForCandidates(draft.known)) {
         computed = await computeTimeReverseCandidates(draft.known);
       }
+      if (requestId !== generation.current) return '';
       setCandidatesResult(computed);
       const nextPrompt = buildTimeReversePrompt(draft, computed);
       setGeneratedPrompt(nextPrompt);
@@ -187,24 +194,26 @@ export function TimeReversePage({
         setOutputTab('ai');
       }
       window.setTimeout(() => {
+        if (requestId !== generation.current) return;
         outputSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 60);
       return nextPrompt;
     } finally {
-      setIsComputing(false);
+      if (requestId === generation.current) setIsComputing(false);
     }
   };
 
   const startAiStream = async (messagesToSend: AiMessage[], isFollowup: boolean) => {
-    if (isStreaming) return;
+    if (abortRef.current) return;
     if (!aiConfigured) {
       setAiStatus('尚未配置或开启网页 AI 模型，请先到「接入 AI」填写接口地址与模型。');
       return;
     }
 
-    abortRef.current?.abort();
+    const requestId = generation.current;
     const ctrl = new AbortController();
     abortRef.current = ctrl;
+    const isCurrent = () => requestId === generation.current && abortRef.current === ctrl;
     setIsStreaming(true);
     setStreamingContent('');
     setAiStatus('正在连接模型推演最可能的出生时辰…');
@@ -225,13 +234,14 @@ export function TimeReversePage({
         aiConfig,
         baseMessages,
         (chunk) => {
-          if (ctrl.signal.aborted) return;
+          if (!isCurrent() || ctrl.signal.aborted) return;
           accumulated += chunk;
           setStreamingContent(accumulated);
           setAiStatus('正在生成逆推分析…');
         },
         ctrl.signal,
       );
+      if (!isCurrent()) return;
       if (ctrl.signal.aborted) {
         setAiStatus('已停止生成，已收到的内容保留在下方。');
         if (accumulated) {
@@ -252,6 +262,7 @@ export function TimeReversePage({
           : `回答未完整结束（${res.finishReason}），已保留本次内容，可重试或继续追问。`,
       );
     } catch (err) {
+      if (!isCurrent()) return;
       if (ctrl.signal.aborted) {
         setAiStatus('已停止生成。');
         if (accumulated) {
@@ -268,27 +279,31 @@ export function TimeReversePage({
         );
       }
     } finally {
-      if (abortRef.current === ctrl) abortRef.current = null;
-      setIsStreaming(false);
+      if (isCurrent()) {
+        abortRef.current = null;
+        setIsStreaming(false);
+      }
     }
   };
 
   const handleGenerateOnly = async () => {
+    const requestId = generation.current;
     const prompt = await runGenerate(false);
-    if (!aiConfigured) {
-      setOutputTab('prompt');
-    }
-    void prompt;
+    if (requestId === generation.current && prompt && !aiConfigured) setOutputTab('prompt');
   };
 
   const handleGenerateAndAnalyze = async () => {
+    const requestId = generation.current;
     const prompt = await runGenerate(true);
+    if (!prompt || requestId !== generation.current) return;
     setConversation([]);
     await startAiStream([{ role: 'user', content: prompt }], false);
   };
 
   const handleStartAiFromPrompt = async () => {
+    const requestId = generation.current;
     const prompt = isDirtySinceGenerate || !generatedPrompt ? await runGenerate(true) : generatedPrompt;
+    if (!prompt || requestId !== generation.current) return;
     setOutputTab('ai');
     setConversation([]);
     await startAiStream([{ role: 'user', content: prompt }], false);

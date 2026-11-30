@@ -1007,11 +1007,11 @@ export function buildMethodSituationDigest(
     const aspects = Array.isArray(rec.aspects)
       ? (rec.aspects as Array<{ first?: string; second?: string; name?: string; deviation?: number }>)
       : [];
-    const asc = angles.find((a) => a.id === 'asc' || a.name?.includes('上升'));
-    const sun = points.find((p) => p.id === 'sun');
-    const moon = points.find((p) => p.id === 'moon');
-    const nameMap = Object.fromEntries(points.map((p) => [p.id ?? '', p.name ?? '']));
-    lines.push(
+    const asc = angles.find((a) => a?.id === 'asc' || (typeof a?.name === 'string' && a.name.includes('上升')));
+    const sun = points.find((p) => p?.id === 'sun');
+    const moon = points.find((p) => p?.id === 'moon');
+    const nameMap = Object.fromEntries(points.filter((p) => typeof p?.id === 'string' && typeof p.name === 'string').map((p) => [p.id!, p.name!]));
+    if (asc || sun || moon) lines.push(
       `本命骨架：${basis?.dayChart ? '昼盘' : '夜盘'}，${asc ? `上升${asc.sign}` : ''}${sun ? `、太阳${sun.sign}${sun.house}宫` : ''}${moon ? `、月亮${moon.sign}${moon.house}宫` : ''}。`,
     );
     const CORE_ASTRO_BODIES = new Set([
@@ -1019,7 +1019,7 @@ export function buildMethodSituationDigest(
     ]);
     const MAJOR_ASTRO_ASPECTS = new Set(['合相', '冲相', '刑相', '拱相', '六合']);
     const validAspects = [...aspects]
-      .filter((a) => typeof a.deviation === 'number')
+      .filter((a) => Number.isFinite(a?.deviation))
       .sort((a, b) => (a.deviation ?? 99) - (b.deviation ?? 99));
     const preferredAspects = validAspects.filter(
       (a) =>
@@ -1041,7 +1041,8 @@ export function buildMethodSituationDigest(
       );
     }
     const flow = rec.flow as { transit?: { aspects?: Array<{ movingName?: string; natalName?: string; label?: string; deviation?: number }> } } | undefined;
-    const tightTransit = [...(flow?.transit?.aspects ?? [])]
+    const transitAspects = flow?.transit?.aspects;
+    const tightTransit = (Array.isArray(transitAspects) ? transitAspects.filter((aspect) => Number.isFinite(aspect?.deviation)) : [])
       .sort((a, b) => (a.deviation ?? 99) - (b.deviation ?? 99))
       .slice(0, 2);
     if (tightTransit.length) {

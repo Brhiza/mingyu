@@ -1,3 +1,4 @@
+import { createCdpConnection } from './browser-cdp.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -111,7 +112,7 @@ const chrome = spawn(
   { stdio: 'ignore' },
 );
 
-let socket;
+let cdp;
 try {
   let port;
   for (let i = 0; i < 100; i++) {
@@ -124,34 +125,18 @@ try {
   assert.ok(port, 'Chrome 未启动');
 
   const target = await (
-    await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(pageUrl)}`, {
+    await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, {
       method: 'PUT',
     })
   ).json();
 
-  socket = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    socket.onopen = resolve;
-    socket.onerror = reject;
-  });
-
-  let id = 0;
-  const pending = new Map();
-  socket.onmessage = (event) => {
-    const msg = JSON.parse(event.data);
-    if (msg.id && pending.has(msg.id)) {
-      const call = pending.get(msg.id);
-      pending.delete(msg.id);
-      msg.error ? call.reject(Error(msg.error.message)) : call.resolve(msg.result);
-    }
-  };
-
-  const send = (method, params = {}) =>
-    new Promise((resolve, reject) => {
-      const n = ++id;
-      pending.set(n, { resolve, reject });
-      socket.send(JSON.stringify({ id: n, method, params }));
-    });
+  cdp = createCdpConnection(new WebSocket(target.webSocketDebuggerUrl));
+  const { send, runtimeErrors } = cdp;
+  await cdp.ready;
+  await send('Runtime.enable');
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  const navigation = await send('Page.navigate', { url: pageUrl });
+  assert.ok(!navigation.errorText, navigation.errorText);
 
   const evaluate = async (expression) => {
     const result = await send('Runtime.evaluate', {
@@ -169,7 +154,11 @@ try {
 
   const waitFor = async (expression, message) => {
     for (let i = 0; i < 120; i++) {
-      if (await evaluate(expression)) return;
+      try {
+        if (await evaluate(expression)) return;
+      } catch (error) {
+        if (!/context.*(?:destroyed|not found)|Cannot find context/i.test(String(error))) throw error;
+      }
       await pause(100);
     }
     throw new Error(message);
@@ -189,61 +178,57 @@ try {
     'React 工作台未挂载',
   );
 
-  // 1. 打开「接入 AI」页验证配置界面并开启站内 AI
-  assert.equal(await clickByText('.workspace-topbar-tab', '接入 AI'), true);
-  await waitFor("Boolean(document.querySelector('[role=\"switch\"]'))", '接入 AI 页面未打开');
-  await evaluate("document.querySelector('[role=\"switch\"]')?.click()");
-  await waitFor("Boolean(document.querySelector('input[type=\"url\"]'))", '站内 AI 接口配置表单未展开');
+  const click = (selector) => evaluate(`(() => {
+    const button = document.querySelector(${JSON.stringify(selector)});
+    if (!button || button.disabled) return false;
+    button.click();
+    return true;
+  })()`);
+  const setField = (selector, value) => evaluate(`(() => {
+    const field = document.querySelector(${JSON.stringify(selector)});
+    if (!field) throw new Error('配置输入框未找到');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(value)});
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
 
-  // 进入命盘排盘结果页（sharedAiPane 会自动挂载至结果页右侧）
+  // 通过设置中的 AI 模型表单配置连接并拉取模型。
+  assert.equal(await click('.workspace-topbar-action-btn[aria-label="设置"]'), true);
+  await waitFor("Boolean(document.querySelector('[role=dialog]'))", '设置未打开');
+  assert.equal(await clickByText('.workspace-settings-modal [aria-label="设置分页"] button', 'AI 模型'), true);
+  const baseField = '[role="dialog"] input[type="url"]';
+  await waitFor(`Boolean(document.querySelector(${JSON.stringify(baseField)}))`, 'AI 模型表单未展开');
+  await setField(baseField, `${base}/simple`);
+  assert.equal(await clickByText('[role="dialog"] button', '获取模型'), true);
+  await waitFor(
+    "document.querySelector('[role=dialog] [role=status]')?.textContent?.includes('已获取')",
+    '无密钥模型列表拉取未成功',
+  );
+  assert.ok(listCalls.includes('/simple/models'));
+  assert.equal(simplePreflights, 0, '无密钥模型列表不应触发跨域预检');
+
+  await setField(baseField, `${base}/v1`);
+  await setField('[role="dialog"] input[type="password"]', 'test-key');
+  assert.equal(await clickByText('[role="dialog"] button', '获取模型'), true);
+  await waitFor(
+    "document.querySelector('[role=dialog] [role=status]')?.textContent?.includes('已获取')",
+    '带密钥模型列表拉取未成功',
+  );
+  assert.ok(listCalls.includes('/v1/models'));
+  assert.equal(await click('[role="dialog"] [aria-label="展开模型列表"]'), true);
+  assert.equal(await clickByText('[role="listbox"][aria-label="可选模型列表"] [role="option"]', 'mock-model'), true);
+  assert.equal(await clickByText('[role="dialog"] button', '保存模型'), true);
+  await waitFor(
+    "document.querySelector('[role=dialog] [role=status]')?.textContent?.includes('已保存方案')",
+    'AI 模型未保存',
+  );
+  assert.equal(await clickByText('.workspace-settings-head button', '关闭'), true);
+
   assert.equal(await clickByText('.workspace-topbar-tab', '命盘排盘'), true);
   await waitFor(
     "Boolean([...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === '开始排盘'))",
     '命盘输入表单未就绪',
   );
   assert.equal(await clickByText('button', '开始排盘'), true);
-  await waitFor("Boolean(document.querySelector('#ai-list'))", '结果页共享 AI 面板未挂载');
-
-  // 先测试无密钥简单跨域模型拉取不触发预检
-  await evaluate(`(() => {
-    localStorage.setItem('mingyu.v2.ai.webEnabled', 'true');
-    localStorage.setItem('mingyu.v2.ai.baseUrl', ${JSON.stringify(`${base}/simple`)});
-    localStorage.setItem('mingyu.v2.ai.apiKey', '');
-    localStorage.setItem('mingyu.v2.ai.model', 'mock-model');
-    window.dispatchEvent(new CustomEvent('mingyu:web-ai-changed'));
-    const baseInput = document.querySelector('#ai-base');
-    const keyInput = document.querySelector('#ai-key');
-    baseInput.value = ${JSON.stringify(`${base}/simple`)};
-    keyInput.value = '';
-    baseInput.dispatchEvent(new Event('input', { bubbles: true }));
-    keyInput.dispatchEvent(new Event('input', { bubbles: true }));
-    document.querySelector('#ai-list').click();
-  })()`);
-  await waitFor(
-    "document.querySelector('#ai-status')?.textContent?.includes('已获取')",
-    '无密钥模型列表拉取未成功',
-  );
-  assert.ok(listCalls.includes('/simple/models'));
-  assert.equal(simplePreflights, 0, '无密钥模型列表不应触发跨域预检');
-
-  // 切换到带密钥配置并等待 #ai-start 就绪
-  await evaluate(`(() => {
-    localStorage.setItem('mingyu.v2.ai.webEnabled', 'true');
-    localStorage.setItem('mingyu.v2.ai.baseUrl', ${JSON.stringify(`${base}/v1`)});
-    localStorage.setItem('mingyu.v2.ai.apiKey', 'test-key');
-    localStorage.setItem('mingyu.v2.ai.model', 'mock-model');
-    window.dispatchEvent(new CustomEvent('mingyu:web-ai-changed'));
-    const syncField = (selector, val) => {
-      const el = document.querySelector(selector);
-      if (el) {
-        el.value = val;
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-    };
-    syncField('#ai-base', ${JSON.stringify(`${base}/v1`)});
-    syncField('#ai-key', 'test-key');
-    syncField('#ai-model', 'mock-model');
-  })()`);
   await waitFor("Boolean(document.querySelector('#ai-start') && !document.querySelector('#ai-start').disabled)", '结果页 AI 面板未就绪');
 
   await evaluate("document.querySelector('#ai-start').click()");
@@ -255,10 +240,11 @@ try {
   // 测试继续追问
   await evaluate(`(() => {
     const q = document.querySelector('#ai-question');
-    q.value = '追问测试';
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(q, '追问测试');
     q.dispatchEvent(new Event('input', { bubbles: true }));
-    document.querySelector('#ai-ask').click();
   })()`);
+  await waitFor("Boolean(document.querySelector('#ai-ask:not(:disabled)'))", '追问按钮未就绪');
+  assert.equal(await click('#ai-ask'), true);
   await waitFor(
     "(document.querySelector('#ai-output')?.textContent ?? '').includes('追问回复完成')",
     'AI 追问流式回复未完成',
@@ -267,10 +253,11 @@ try {
   // 测试流式中止
   await evaluate(`(() => {
     const q = document.querySelector('#ai-question');
-    q.value = '停止测试';
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(q, '停止测试');
     q.dispatchEvent(new Event('input', { bubbles: true }));
-    document.querySelector('#ai-ask').click();
   })()`);
+  await waitFor("Boolean(document.querySelector('#ai-ask:not(:disabled)'))", '追问按钮未就绪');
+  assert.equal(await click('#ai-ask'), true);
   await waitFor(
     "(document.querySelector('#ai-output')?.textContent ?? '').includes('已收到部分') && !document.querySelector('#ai-stop').disabled",
     '中止测试未收到流式片段',
@@ -283,11 +270,13 @@ try {
 
   assert.equal(calls.length, 3);
   assert.equal(calls[0].auth, 'Bearer test-key');
+  assert.ok(calls.every((call) => call.body.model === 'mock-model' && call.body.stream === true));
+  assert.ok(calls[1].body.messages.some((message) => message.role === 'assistant' && message.content === '首次回复完成'));
+  assert.ok(calls[2].body.messages.some((message) => message.role === 'assistant' && message.content === '追问回复完成'));
+  assert.deepEqual(runtimeErrors, [], `页面产生控制台错误或未捕获异常：${runtimeErrors.join(' | ')}`);
   console.log('真实 React 工作台 AI 接入与流式解读检查通过。');
 } finally {
-  try {
-    socket?.close();
-  } catch {}
+  cdp?.close();
   chrome.kill('SIGKILL');
   provider.closeAllConnections?.();
   provider.close();

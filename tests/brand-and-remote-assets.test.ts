@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { resolveBrandConfig } from '../src/brand-config';
 import {
+  buildRemoteAssetUrl,
   buildRemoteSkinCssText,
   clearAllCachedPackages,
   deleteCachedPackage,
@@ -17,6 +19,9 @@ import {
   waitForBackgroundWarmup,
   warmAssetPackageInBackground,
 } from '../src/remote-assets';
+
+const hash = (body: string) => createHash('sha256').update(body).digest('hex').slice(0, 20);
+const image = (body: string) => new Response(body, { headers: { 'content-type': 'image/webp' } });
 
 function createMemoryCacheStorage() {
   const stores = new Map<string, Map<string, Response>>();
@@ -71,7 +76,6 @@ test('品牌部署配置支持默认命语与环境变量一键切换时月东�
   const defaultCfg = resolveBrandConfig({
     VITE_APP_NAME: '',
     VITE_APP_FULL_NAME: '',
-    VITE_APP_SLOGAN: '',
     VITE_APP_SEAL_CHAR: '',
     VITE_APP_ORIGIN: '',
     VITE_ASSET_ORIGIN: '',
@@ -90,25 +94,25 @@ test('品牌部署配置支持默认命语与环境变量一键切换时月东�
   assert.equal(defaultCfg.builtinAiHint, false);
   assert.equal(defaultCfg.enableCustomEdition, false);
 
-  const sydfCfg = resolveBrandConfig({
+  const customCfg = resolveBrandConfig({
     VITE_APP_NAME: '时月东方',
     VITE_APP_SLOGAN: '明时月之序，见东方之理',
-    VITE_APP_ORIGIN: 'https://sydf.cc/',
-    VITE_ASSET_ORIGIN: 'https://assets.sydf.cc/',
+    VITE_APP_ORIGIN: 'https://app.example.com/',
+    VITE_ASSET_ORIGIN: 'https://assets.example.com/',
     VITE_DEFAULT_THEME: 'yue',
-    VITE_MERIT_BOX_URL: 'https://lk.sydf.cc/',
+    VITE_MERIT_BOX_URL: 'https://support.example.com/',
     VITE_BUILTIN_AI_ENABLED: 'true',
   });
-  assert.equal(sydfCfg.appName, '时月东方');
-  assert.equal(sydfCfg.appFullName, '时月东方');
-  assert.equal(sydfCfg.appSlogan, '明时月之序，见东方之理');
-  assert.equal(sydfCfg.sealChar, '时');
-  assert.equal(sydfCfg.appOrigin, 'https://sydf.cc');
-  assert.equal(sydfCfg.assetOrigin, 'https://assets.sydf.cc');
-  assert.equal(sydfCfg.defaultTheme, 'yue');
-  assert.equal(sydfCfg.meritBoxUrl, 'https://lk.sydf.cc/');
-  assert.equal(sydfCfg.builtinAiHint, true);
-  assert.equal(sydfCfg.enableCustomEdition, true);
+  assert.equal(customCfg.appName, '时月东方');
+  assert.equal(customCfg.appFullName, '时月东方');
+  assert.equal(customCfg.appSlogan, '明时月之序，见东方之理');
+  assert.equal(customCfg.sealChar, '时');
+  assert.equal(customCfg.appOrigin, 'https://app.example.com');
+  assert.equal(customCfg.assetOrigin, 'https://assets.example.com');
+  assert.equal(customCfg.defaultTheme, 'yue');
+  assert.equal(customCfg.meritBoxUrl, 'https://support.example.com/');
+  assert.equal(customCfg.builtinAiHint, true);
+  assert.equal(customCfg.enableCustomEdition, true);
 
   const customFlagCfg = resolveBrandConfig({
     VITE_ASSET_ORIGIN: '',
@@ -118,7 +122,7 @@ test('品牌部署配置支持默认命语与环境变量一键切换时月东�
 });
 
 test('远程皮肤与牌组按需下载、增量清理与本地缓存管理可用', async () => {
-  setCustomAssetOriginOverride('https://assets.sydf.cc');
+  setCustomAssetOriginOverride('https://assets.example.com');
   try {
     const cacheStorage = createMemoryCacheStorage();
     let manifestVersion = 'hash-v1';
@@ -133,11 +137,11 @@ test('远程皮肤与牌组按需下载、增量清理与本地缓存管理可�
             version: 1,
             packages: {
               'theme:yue': {
-                fingerprint: manifestVersion,
-                bytes: 20,
+                fingerprint: hash(manifestVersion),
+                bytes: 17,
                 files: [
-                  { path: '/divination-themes/yue/banner.webp', bytes: 10, hash: manifestVersion },
-                  { path: '/divination-themes/yue/logo.webp', bytes: 10, hash: 'fixed-logo' },
+                  { path: '/divination-themes/yue/banner.webp', bytes: manifestVersion.length, hash: hash(manifestVersion) },
+                  { path: '/divination-themes/yue/logo.webp', bytes: 10, hash: hash('fixed-logo') },
                 ],
               },
             },
@@ -145,14 +149,15 @@ test('远程皮肤与牌组按需下载、增量清理与本地缓存管理可�
           { status: 200, headers: { 'content-type': 'application/json' } },
         );
       }
-      return new Response('img-bytes', { status: 200 });
+      return image(url.includes('/logo.webp') ? 'fixed-logo' : manifestVersion);
     }) as typeof fetch;
 
     const manifest = await loadAssetManifest({ forceRefresh: true, fetcher });
     assert.ok(manifest?.packages['theme:yue']);
+    assert.equal(resolveRemoteAssetUrl('/divination-themes/yue/banner.webp'), null);
     assert.equal(
-      resolveRemoteAssetUrl('/divination-themes/yue/banner.webp'),
-      'https://assets.sydf.cc/divination-themes/yue/banner.webp?asset=hash-v1',
+      buildRemoteAssetUrl('/divination-themes/yue/banner.webp', hash('hash-v1')),
+      `https://assets.example.com/divination-themes/yue/banner.webp?asset=${hash('hash-v1')}`,
     );
 
     const progressEvents: number[] = [];
@@ -194,13 +199,13 @@ test('远程皮肤与牌组按需下载、增量清理与本地缓存管理可�
 });
 
 test('远程资源包下载支持 AbortSignal 中断且整体进度严格单调不倒退', async () => {
-  setCustomAssetOriginOverride('https://assets.sydf.cc');
+  setCustomAssetOriginOverride('https://assets.example.com');
   try {
     const cacheStorage = createMemoryCacheStorage();
     const files = Array.from({ length: 12 }, (_, idx) => ({
       path: `/divination-themes/xian/cards/${idx}.webp`,
       bytes: 1000,
-      hash: `h-${idx}`,
+      hash: hash('x'.repeat(1000)),
     }));
     const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -210,7 +215,7 @@ test('远程资源包下载支持 AbortSignal 中断且整体进度严格单调�
             version: 1,
             packages: {
               'theme:xian': {
-                fingerprint: 'fp-xian',
+                fingerprint: hash('fp-xian'),
                 bytes: 12000,
                 files,
               },
@@ -225,7 +230,7 @@ test('远程资源包下载支持 AbortSignal 中断且整体进度严格单调�
         throw err;
       }
       await new Promise((r) => setTimeout(r, 8));
-      return new Response('img', { status: 200 });
+      return image('x'.repeat(1000));
     }) as typeof fetch;
 
     await loadAssetManifest({ forceRefresh: true, fetcher });
@@ -276,16 +281,10 @@ test('皮肤 Logo 与牌背 URL 拼接及两阶段静默后台预热顺序正确
   assert.deepEqual(getRemoteSkins(), []);
   assert.equal(getSkinLogoUrl('yue'), null);
 
-  setCustomAssetOriginOverride('https://assets.sydf.cc');
+  setCustomAssetOriginOverride('https://assets.example.com');
   try {
-    assert.equal(
-      getSkinLogoUrl('yue'),
-      'https://assets.sydf.cc/divination-themes/yue/logo.webp',
-    );
-    assert.equal(
-      getSkinCardBackUrl('xian'),
-      'https://assets.sydf.cc/divination-themes/xian/cards/tarot/back.webp',
-    );
+    assert.equal(getSkinLogoUrl('yue'), null);
+    assert.equal(getSkinCardBackUrl('xian'), null);
     assert.equal(getSkinLogoUrl('blossom'), null);
 
     const cacheStorage = createMemoryCacheStorage();
@@ -308,13 +307,13 @@ test('皮肤 Logo 与牌背 URL 拼接及两阶段静默后台预热顺序正确
             },
             packages: {
               'theme:yue': {
-                fingerprint: 'fp-yue',
-                bytes: 400,
+                fingerprint: hash('fp-yue'),
+                bytes: 12,
                 files: [
-                  { path: '/divination-themes/yue/cards/tarot/000.webp', bytes: 100, hash: 'h0' },
-                  { path: '/divination-themes/yue/cards/tarot/001.webp', bytes: 100, hash: 'h1' },
-                  { path: '/divination-themes/yue/logo.webp', bytes: 100, hash: 'hlogo' },
-                  { path: '/divination-themes/yue/banner.webp', bytes: 100, hash: 'hban' },
+                  { path: '/divination-themes/yue/cards/tarot/000.webp', bytes: 3, hash: hash('img') },
+                  { path: '/divination-themes/yue/cards/tarot/001.webp', bytes: 3, hash: hash('img') },
+                  { path: '/divination-themes/yue/logo.webp', bytes: 3, hash: hash('img') },
+                  { path: '/divination-themes/yue/banner.webp', bytes: 3, hash: hash('img') },
                 ],
               },
             },
@@ -324,7 +323,7 @@ test('皮肤 Logo 与牌背 URL 拼接及两阶段静默后台预热顺序正确
       }
       fetchedPaths.push(new URL(url).pathname);
       await new Promise((r) => setTimeout(r, 4));
-      return new Response('img', { status: 200 });
+      return image('img');
     }) as typeof fetch;
 
     await loadAssetManifest({ forceRefresh: true, fetcher });

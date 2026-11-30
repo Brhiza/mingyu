@@ -1,3 +1,6 @@
+import { toast } from '../components/ui/toast';
+import type { SynastryRelationship } from '../systems/focus-presets';
+import type { ExtractedBirthTimeKind } from '../router-model/birth-extractor';
 import { methodLabels, type Method } from '../method-meta';
 import type { LocationEntry } from '../systems/location';
 import {
@@ -5,8 +8,7 @@ import {
   getAllHistoryResultsFromDb,
   getHistoryResultFromDb,
   isIndexedDbAvailable,
-  putHistoryBatchToDb,
-  putHistoryRecordToDb,
+  updateHistoryBatchInDb,
   readAllHistoryRecordsFromDb,
 } from './history-db';
 
@@ -192,6 +194,7 @@ export interface PersonalCase {
   useTrueSolarTime: boolean;
   /** 0..12 为早子时至晚子时，'unknown' 为未知时辰，'' 为未选择 */
   timeIndex: TimeIndexValue;
+  birthTimeKind?: ExtractedBirthTimeKind;
   birthHour: string;
   birthMinute: string;
   birthSecond: string;
@@ -229,6 +232,7 @@ export interface CompatibilityRecord {
   method: string;
   question?: string;
   inputJson?: string;
+  relationship?: SynastryRelationship;
   result?: unknown;
   pinned?: boolean;
   createdAt: string;
@@ -370,7 +374,7 @@ export function enrichPlaceCoordinates(draft: Partial<PersonalCase>): {
   let districtName = draft.districtName?.trim() ?? '';
 
   const placeText = draft.birthPlace?.trim() ?? '';
-  if (placeText && (longitude === undefined || latitude === undefined || !provinceName)) {
+  if (placeText && (longitude === undefined || latitude === undefined || (timezone === undefined && !timeZoneId) || !provinceName)) {
     if (!loadedLocationModule) {
       void ensureCaseLocationResolverLoaded();
     } else {
@@ -439,6 +443,7 @@ export function createDefaultPersonalCase(overrides: Partial<PersonalCase> = {})
     pinned: Boolean(overrides.pinned),
     generatedName: Boolean(overrides.generatedName),
     isTemporary: Boolean(overrides.isTemporary),
+    ...(overrides.birthTimeKind ? { birthTimeKind: overrides.birthTimeKind } : {}),
     birthText: overrides.birthText || buildBirthText({ year, month, day }),
     reverseSource: overrides.reverseSource ?? null,
     ...(overrides.workspaceSource ? { workspaceSource: overrides.workspaceSource } : {}),
@@ -501,6 +506,9 @@ function normalizeStoredPersonalCase(raw: unknown): PersonalCase | null {
     day: normalizeDigitString(inputObj.day),
     useTrueSolarTime: Boolean(inputObj.useTrueSolarTime),
     timeIndex: normalizeTimeIndex(inputObj.timeIndex),
+    ...(inputObj.birthTimeKind === 'exact' || inputObj.birthTimeKind === 'range' || inputObj.birthTimeKind === 'unknown' || inputObj.birthTimeKind === 'invalid'
+      ? { birthTimeKind: inputObj.birthTimeKind }
+      : {}),
     birthHour: normalizeDigitString(inputObj.birthHour),
     birthMinute: normalizeDigitString(inputObj.birthMinute),
     birthSecond: normalizeDigitString(inputObj.birthSecond),
@@ -761,6 +769,7 @@ export function upsertCompatibilityRecord(
     method?: string;
     question?: string;
     inputJson?: string;
+    relationship?: SynastryRelationship;
     result?: unknown;
   } = {},
 ): CompatibilityRecord {
@@ -796,9 +805,10 @@ export function upsertCompatibilityRecord(
     person1: p1,
     person2: p2,
     method: options.method || existing?.method || 'bazi-synastry',
-    ...(options.question ? { question: options.question } : {}),
-    ...(options.inputJson ? { inputJson: options.inputJson } : {}),
-    ...(options.result !== undefined ? { result: options.result } : {}),
+    question: options.question ?? existing?.question,
+    inputJson: options.inputJson ?? existing?.inputJson,
+    relationship: options.relationship ?? existing?.relationship,
+    result: options.result ?? existing?.result,
     pinned: Boolean(existing?.pinned),
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
@@ -828,13 +838,14 @@ export function extractSummaryTitleFromResult(result: unknown): string | undefin
 export function hasRenderableDivinationResult(result: unknown): boolean {
   if (!result || typeof result !== 'object') return false;
   const candidate = result as { data?: unknown; prompt?: { text?: unknown } };
-  if (candidate.data !== undefined) return true;
+  if (candidate.data != null) return true;
   return typeof candidate.prompt?.text === 'string' && candidate.prompt.text.trim().length > 0;
 }
 
 interface NormalizedDivinationEntry {
   meta: DivinationRecord;
   fullResult?: unknown;
+  replaces?: string[];
 }
 
 function normalizeRawDivinationRecord(item: unknown): NormalizedDivinationEntry | null {
@@ -852,7 +863,8 @@ function normalizeRawDivinationRecord(item: unknown): NormalizedDivinationEntry 
   const summaryTitle =
     (typeof rec.summaryTitle === 'string' && rec.summaryTitle.trim() ? rec.summaryTitle.trim() : undefined) ??
     extractSummaryTitleFromResult(rec.result);
-  const fullResult = hasRenderableDivinationResult(rec.result) ? rec.result : undefined;
+  const fullResult = hasRenderableDivinationResult(rec.fullResult) ? rec.fullResult
+    : hasRenderableDivinationResult(rec.result) ? rec.result : undefined;
 
   const meta: DivinationRecord = {
     id: rec.id,
@@ -881,6 +893,7 @@ function normalizeRawDivinationRecord(item: unknown): NormalizedDivinationEntry 
   return {
     meta,
     ...(fullResult !== undefined ? { fullResult } : {}),
+    ...(Array.isArray(rec.replaces) ? { replaces: rec.replaces.filter((id): id is string => typeof id === 'string') } : {}),
   };
 }
 
@@ -909,8 +922,7 @@ let divinationRecordsCache: DivinationRecord[] | null = null;
 const divinationResultMemCache = new Map<string, unknown>();
 let historyHydratePromise: Promise<DivinationRecord[]> | null = null;
 let historyHydrated = false;
-const pendingUpserts = new Map<string, { meta: DivinationRecord; result?: unknown }>();
-const pendingDeletes = new Set<string>();
+let historySaveQueue = Promise.resolve();
 
 function cacheDivinationResultInMemory(id: string, result: unknown): void {
   if (!hasRenderableDivinationResult(result)) return;
@@ -928,12 +940,31 @@ function cacheDivinationResultInMemory(id: string, result: unknown): void {
   }
 }
 
-function writeLocalStorageHistoryMirror(records: readonly DivinationRecord[]): void {
-  const compactSlice = records.slice(0, LOCAL_STORAGE_HISTORY_MIRROR_LIMIT).map((item) => {
-    const { result: _dropped, ...metaOnly } = item;
-    return metaOnly;
-  });
-  writeStorage(DIVINATION_RECORDS_STORAGE_KEY, JSON.stringify(compactSlice));
+function mergeHistoryFallbacks(records: readonly DivinationRecord[], local: readonly NormalizedDivinationEntry[]) {
+  const merged = new Map(records.map((record) => [record.id, record]));
+  for (const { meta, fullResult, replaces } of local) {
+    if (fullResult === undefined) continue;
+    const existing = merged.get(meta.id);
+    if (existing && existing.updatedAt > meta.updatedAt) continue;
+    for (const id of replaces ?? []) merged.delete(id);
+    merged.set(meta.id, meta);
+  }
+  return merged;
+}
+
+function writeLocalStorageHistoryMirror(
+  records: readonly DivinationRecord[],
+  fallback?: NormalizedDivinationEntry,
+  committedId?: string,
+): boolean {
+  const local = new Map(readDivinationRecordsFromLocalStorageRaw().map((entry) => [entry.meta.id, entry]));
+  return writeHistoryToLocalStorage(records.flatMap((meta, index) => {
+    const entry = meta.id === fallback?.meta.id ? fallback : local.get(meta.id);
+    if (meta.id !== committedId && entry?.fullResult !== undefined && entry.meta.updatedAt >= meta.updatedAt) {
+      return [{ ...meta, fullResult: entry.fullResult, replaces: entry.replaces }];
+    }
+    return index < LOCAL_STORAGE_HISTORY_MIRROR_LIMIT ? [meta] : [];
+  }));
 }
 
 function recordsSignatureChanged(prev: readonly DivinationRecord[] | null, next: readonly DivinationRecord[]): boolean {
@@ -978,22 +1009,9 @@ export async function ensureDivinationHistoryReady(): Promise<DivinationRecord[]
         return fallback;
       }
 
-      const mergedMap = new Map<string, DivinationRecord>();
-      for (const dbItem of dbRecords) {
-        const normalized = normalizeRawDivinationRecord(dbItem);
-        if (normalized) {
-          mergedMap.set(normalized.meta.id, normalized.meta);
-        }
-      }
-
-      for (const [id, pending] of pendingUpserts.entries()) {
-        if (!pendingDeletes.has(id)) {
-          mergedMap.set(id, pending.meta);
-        }
-      }
-      for (const deletedId of pendingDeletes) {
-        mergedMap.delete(deletedId);
-      }
+      const mergedMap = mergeHistoryFallbacks(
+        dbRecords.flatMap((row) => normalizeRawDivinationRecord(row)?.meta ?? []), ls,
+      );
 
       const sorted = sortDivinationRecords(Array.from(mergedMap.values()));
       const finalList = sorted.slice(0, MAX_DIVINATION_RECORDS);
@@ -1014,8 +1032,6 @@ export async function ensureDivinationHistoryReady(): Promise<DivinationRecord[]
 
       const prev = divinationRecordsCache;
       divinationRecordsCache = finalList;
-      pendingUpserts.clear();
-      pendingDeletes.clear();
       historyHydrated = true;
 
       if (recordsSignatureChanged(prev, finalList)) {
@@ -1037,6 +1053,7 @@ if (typeof window !== 'undefined' && isIndexedDbAvailable()) {
     if (e.key === DIVINATION_RECORDS_STORAGE_KEY || e.key === null) {
       historyHydrated = false;
       historyHydratePromise = null;
+      divinationResultMemCache.clear();
       void ensureDivinationHistoryReady();
     }
   });
@@ -1060,46 +1077,50 @@ export function loadDivinationRecords(): DivinationRecord[] {
 
 export async function loadDivinationRecordResult(id: string): Promise<unknown | undefined> {
   if (!id) return undefined;
-  const cached = divinationResultMemCache.get(id);
-  if (cached !== undefined) return cached;
-
+  const local = readDivinationRecordsFromLocalStorageRaw().find((entry) => entry.meta.id === id);
   if (isIndexedDbAvailable()) {
-    await ensureDivinationHistoryReady();
+    const cached = divinationResultMemCache.get(id);
+    if (cached !== undefined) return cached;
+    const records = await ensureDivinationHistoryReady();
+    if (local?.fullResult !== undefined) {
+      const current = records.find((record) => record.id === id);
+      if (!current || current.updatedAt <= local.meta.updatedAt) return local.fullResult;
+    }
     const fromDb = await getHistoryResultFromDb(id);
     if (fromDb !== undefined) {
       cacheDivinationResultInMemory(id, fromDb);
       return fromDb;
     }
   }
-
-  const ls = readDivinationRecordsFromLocalStorageRaw();
-  const matched = ls.find((e) => e.meta.id === id);
-  if (matched?.fullResult !== undefined) {
-    cacheDivinationResultInMemory(id, matched.fullResult);
-    return matched.fullResult;
-  }
-  return undefined;
+  return local?.fullResult;
 }
 
-function persistDivinationRecordsWithoutIdb(records: readonly DivinationRecord[]): void {
-  const compactSlice = records.slice(0, MAX_DIVINATION_RECORDS).map((item) => {
-    const { result: _dropped, ...metaOnly } = item;
-    return metaOnly;
+function writeHistoryToLocalStorage(records: readonly unknown[]): boolean {
+  try {
+    return writeStorage(DIVINATION_RECORDS_STORAGE_KEY, JSON.stringify(records));
+  } catch {
+    return false;
+  }
+}
+
+type DivinationSaveEntry = Omit<DivinationRecord, 'id' | 'createdAt' | 'updatedAt' | 'methodLabel' | 'type'> & {
+  id?: string;
+  type?: 'divination' | 'instant';
+  methodLabel?: string;
+};
+
+export function saveDivinationRecord(entry: DivinationSaveEntry): Promise<DivinationRecord | null> {
+  const save = historySaveQueue.then(() => commitDivinationRecord(entry)).catch(() => {
+    toast.error('占卜历史未保存，浏览器存储写入失败。');
+    return null;
   });
-  if (writeStorage(DIVINATION_RECORDS_STORAGE_KEY, JSON.stringify(compactSlice))) {
-    return;
-  }
-  writeLocalStorageHistoryMirror(compactSlice);
+  historySaveQueue = save.then(() => {});
+  return save;
 }
 
-export function saveDivinationRecord(
-  entry: Omit<DivinationRecord, 'id' | 'createdAt' | 'updatedAt' | 'methodLabel' | 'type'> & {
-    id?: string;
-    type?: 'divination' | 'instant';
-    methodLabel?: string;
-  },
-): DivinationRecord {
-  const records = loadDivinationRecords();
+async function commitDivinationRecord(entry: DivinationSaveEntry): Promise<DivinationRecord> {
+  const hasDb = isIndexedDbAvailable();
+  const records = await ensureDivinationHistoryReady();
   const now = new Date().toISOString();
   const activeCase = entry.caseId
     ? getPersonalCaseById(entry.caseId)
@@ -1121,151 +1142,206 @@ export function saveDivinationRecord(
     item.id === targetId ||
     (item.method === entry.method && item.question === cleanQuestion && item.inputJson === entry.inputJson);
 
-  const replaced = records.filter(matchesTarget);
-  const deduped = records.filter((item) => !matchesTarget(item));
-  const preservedCreatedAt =
-    records.find((item) => item.id === targetId)?.createdAt ?? replaced[0]?.createdAt ?? now;
+  function plan(records: DivinationRecord[]) {
+    const replaced = records.filter(matchesTarget);
+    const deduped = records.filter((item) => !matchesTarget(item));
+    const preservedCreatedAt =
+      records.find((item) => item.id === targetId)?.createdAt ?? replaced[0]?.createdAt ?? now;
 
-  const meta: DivinationRecord = {
-    id: targetId,
-    type: entry.type ?? (entry.method === 'instant' ? 'instant' : 'divination'),
-    method: entry.method,
-    methodLabel,
-    ...(entry.requestedMethod ? { requestedMethod: entry.requestedMethod } : {}),
-    question: cleanQuestion,
-    ...(summaryTitle ? { summaryTitle } : {}),
-    ...(entry.supplementaryInfo ? { supplementaryInfo: entry.supplementaryInfo } : {}),
-    caseId: entry.caseId !== undefined ? entry.caseId : activeCase?.id ?? null,
-    ...(entry.caseName || activeCase?.name ? { caseName: entry.caseName ?? activeCase?.name } : {}),
-    ...(entry.instantType ? { instantType: entry.instantType } : {}),
-    ...(entry.timeStandard ? { timeStandard: entry.timeStandard } : {}),
-    inputJson: entry.inputJson,
-    ...(entry.promptOptions !== undefined ? { promptOptions: entry.promptOptions } : {}),
-    pinned: Boolean(entry.pinned ?? records.find((item) => item.id === targetId)?.pinned),
-    createdAt: preservedCreatedAt,
-    updatedAt: now,
-  };
+    const meta: DivinationRecord = {
+      id: targetId,
+      type: entry.type ?? (entry.method === 'instant' ? 'instant' : 'divination'),
+      method: entry.method,
+      methodLabel,
+      ...(entry.requestedMethod ? { requestedMethod: entry.requestedMethod } : {}),
+      question: cleanQuestion,
+      ...(summaryTitle ? { summaryTitle } : {}),
+      ...(entry.supplementaryInfo ? { supplementaryInfo: entry.supplementaryInfo } : {}),
+      caseId: entry.caseId !== undefined ? entry.caseId : activeCase?.id ?? null,
+      ...(entry.caseName || activeCase?.name ? { caseName: entry.caseName ?? activeCase?.name } : {}),
+      ...(entry.instantType ? { instantType: entry.instantType } : {}),
+      ...(entry.timeStandard ? { timeStandard: entry.timeStandard } : {}),
+      inputJson: entry.inputJson,
+      ...(entry.promptOptions !== undefined ? { promptOptions: entry.promptOptions } : {}),
+      pinned: Boolean(entry.pinned ?? records.find((item) => item.id === targetId)?.pinned),
+      createdAt: preservedCreatedAt,
+      updatedAt: now,
+    };
 
-  const merged = [meta, ...deduped];
-  const next = merged.slice(0, MAX_DIVINATION_RECORDS);
-  const droppedIds = [
-    ...replaced.filter((item) => item.id !== meta.id).map((item) => item.id),
-    ...merged.slice(MAX_DIVINATION_RECORDS).map((item) => item.id),
-  ];
+    const merged = [meta, ...deduped];
+    const next = merged.slice(0, MAX_DIVINATION_RECORDS);
+    const droppedIds = [
+      ...replaced.filter((item) => item.id !== meta.id).map((item) => item.id),
+      ...merged.slice(MAX_DIVINATION_RECORDS).map((item) => item.id),
+    ];
 
-  if (fullResult !== undefined) {
-    cacheDivinationResultInMemory(meta.id, fullResult);
+    return { meta, next, droppedIds };
   }
 
-  if (isIndexedDbAvailable()) {
-    divinationRecordsCache = next;
-    if (!historyHydrated) {
-      pendingUpserts.set(meta.id, { meta, ...(fullResult !== undefined ? { result: fullResult } : {}) });
-      pendingDeletes.delete(meta.id);
-      for (const droppedId of droppedIds) {
-        pendingDeletes.add(droppedId);
-        pendingUpserts.delete(droppedId);
+  const result = fullResult ?? await loadDivinationRecordResult(targetId);
+  if (!hasRenderableDivinationResult(result)) throw new Error('占卜原盘无法保存。');
+
+  function replacementIds(local: readonly NormalizedDivinationEntry[], droppedIds: string[]) {
+    const replaced = new Set(droppedIds);
+    for (const row of local) {
+      if (row.meta.id === targetId || replaced.has(row.meta.id)) {
+        for (const id of row.replaces ?? []) replaced.add(id);
       }
     }
-    void putHistoryRecordToDb(meta, fullResult);
-    if (droppedIds.length > 0) {
-      void deleteHistoryRecordsFromDb(droppedIds);
-    }
-    writeLocalStorageHistoryMirror(next);
-  } else {
-    persistDivinationRecordsWithoutIdb(next);
+    replaced.delete(targetId);
+    return [...replaced];
   }
 
+  const committed = hasDb ? await updateHistoryBatchInDb<DivinationRecord, ReturnType<typeof plan>>((existing) => {
+    const local = readDivinationRecordsFromLocalStorageRaw();
+    const merged = mergeHistoryFallbacks(
+      existing.flatMap((row) => normalizeRawDivinationRecord(row)?.meta ?? []), local,
+    );
+    const changes = plan(sortDivinationRecords([...merged.values()]));
+    return {
+      entries: [{ meta: changes.meta, result }],
+      deleteIds: replacementIds(local, changes.droppedIds),
+      result: changes,
+    };
+  }) : null;
+
+  const local = readDivinationRecordsFromLocalStorageRaw();
+  const { meta, next, droppedIds } = committed ?? plan(sortDivinationRecords([
+    ...mergeHistoryFallbacks(divinationRecordsCache ?? records, local).values(),
+  ]));
+  if (committed) {
+    writeLocalStorageHistoryMirror(next, undefined, meta.id);
+  } else {
+    const fallback = { meta, fullResult: result, replaces: replacementIds(local, droppedIds) };
+    const localResults = new Map(local.map((row) => [row.meta.id, row.fullResult]));
+    const saved = hasDb
+      ? writeLocalStorageHistoryMirror(next, fallback)
+      : writeHistoryToLocalStorage(next.map((item) => ({
+          ...item,
+          result: item.id === meta.id ? result : localResults.get(item.id),
+        })));
+    if (!saved) throw new Error('占卜历史无法保存。');
+  }
+
+  divinationRecordsCache = next;
+  for (const id of droppedIds) divinationResultMemCache.delete(id);
+  cacheDivinationResultInMemory(meta.id, result);
   emitStoreChange();
   return meta;
 }
 
-export function deleteDivinationRecord(id: string): DivinationRecord[] {
-  const next = loadDivinationRecords().filter((item) => item.id !== id);
-  divinationResultMemCache.delete(id);
-
-  if (isIndexedDbAvailable()) {
-    divinationRecordsCache = next;
-    if (!historyHydrated) {
-      pendingDeletes.add(id);
-      pendingUpserts.delete(id);
+export function deleteDivinationRecord(id: string): Promise<DivinationRecord[]> {
+  const deletion = historySaveQueue.then(async () => {
+    const records = await ensureDivinationHistoryReady();
+    const local = readDivinationRecordsFromLocalStorageRaw();
+    const replaces = local.find(({ meta }) => meta.id === id)?.replaces ?? [];
+    const hasDb = isIndexedDbAvailable();
+    if ((hasDb || replaces.length > 0) && !await deleteHistoryRecordsFromDb([id, ...replaces])) {
+      toast.error('占卜历史移除失败，请重试。');
+      return records;
     }
-    void deleteHistoryRecordsFromDb([id]);
-    writeLocalStorageHistoryMirror(next);
-  } else {
-    persistDivinationRecordsWithoutIdb(next);
-  }
-
-  emitStoreChange();
-  return next;
+    const next = (divinationRecordsCache ?? records).filter((item) => item.id !== id);
+    const localSaved = hasDb
+      ? writeLocalStorageHistoryMirror(next)
+      : writeHistoryToLocalStorage(loadDivinationRecords().filter((item) => item.id !== id));
+    if (!localSaved && (!hasDb || local.some((row) => row.meta.id === id && row.fullResult !== undefined))) {
+      toast.error('占卜历史移除失败，请重试。');
+      return records;
+    }
+    divinationRecordsCache = next;
+    divinationResultMemCache.delete(id);
+    emitStoreChange();
+    return next;
+  });
+  historySaveQueue = deletion.then(() => {}, () => {});
+  return deletion;
 }
 
 export async function exportAllDivinationRecordsForBackup(): Promise<DivinationRecord[]> {
   const records = await ensureDivinationHistoryReady();
-  if (!isIndexedDbAvailable()) {
-    const ls = readDivinationRecordsFromLocalStorageRaw();
-    const lsResultMap = new Map<string, unknown>();
-    for (const entry of ls) {
-      if (entry.fullResult !== undefined) lsResultMap.set(entry.meta.id, entry.fullResult);
-    }
-    return records.map((rec) => {
-      const res = divinationResultMemCache.get(rec.id) ?? lsResultMap.get(rec.id);
-      return res !== undefined ? { ...rec, result: res } : rec;
-    });
-  }
-
-  const resultsMap = await getAllHistoryResultsFromDb();
+  const local = new Map(readDivinationRecordsFromLocalStorageRaw().map((entry) => [entry.meta.id, entry]));
+  const resultsMap = isIndexedDbAvailable() ? await getAllHistoryResultsFromDb() : undefined;
   return records.map((rec) => {
-    const res = divinationResultMemCache.get(rec.id) ?? resultsMap.get(rec.id);
+    const fallback = local.get(rec.id);
+    const fullResult = fallback && fallback.meta.updatedAt >= rec.updatedAt ? fallback.fullResult : undefined;
+    const res = divinationResultMemCache.get(rec.id) ?? fullResult ?? resultsMap?.get(rec.id);
     return res !== undefined ? { ...rec, result: res } : rec;
   });
 }
 
-export async function mergeDivinationRecordsIntoStore(incoming: readonly unknown[]): Promise<number> {
-  const existing = await ensureDivinationHistoryReady();
-  const seenIds = new Set(existing.map((r) => r.id));
-  const toAdd: Array<{ meta: DivinationRecord; result?: unknown }> = [];
+export async function importDivinationRecords(
+  incoming: readonly unknown[],
+  storage?: Storage,
+): Promise<{ added: number; failed: boolean }> {
+  const valid = incoming.flatMap((item) => normalizeRawDivinationRecord(item) ?? []);
+  const invalid = valid.length < incoming.length;
+  if (!valid.length) return { added: 0, failed: invalid };
 
-  for (const raw of incoming) {
-    const normalized = normalizeRawDivinationRecord(raw);
-    if (!normalized) continue;
-    if (seenIds.has(normalized.meta.id)) continue;
-    seenIds.add(normalized.meta.id);
-    toAdd.push({
-      meta: normalized.meta,
-      ...(normalized.fullResult !== undefined ? { result: normalized.fullResult } : {}),
+  function plan(existing: readonly DivinationRecord[]) {
+    const seen = new Set(existing.map((item) => item.id));
+    const toAdd = valid.filter(({ meta }) => {
+      if (seen.has(meta.id)) return false;
+      seen.add(meta.id);
+      return true;
     });
+    const sorted = sortDivinationRecords([...existing, ...toAdd.map(({ meta }) => meta)]);
+    const retained = sorted.slice(0, MAX_DIVINATION_RECORDS);
+    const ids = new Set(retained.map(({ id }) => id));
+    return {
+      entries: toAdd.filter(({ meta }) => ids.has(meta.id)).map(({ meta, fullResult }) => ({ meta, result: fullResult })),
+      deleteIds: existing.filter(({ id }) => !ids.has(id)).map(({ id }) => id),
+      withoutRoom: toAdd.some(({ meta }) => !ids.has(meta.id)),
+      result: retained,
+    };
   }
 
-  if (toAdd.length === 0) return 0;
-
-  const sorted = sortDivinationRecords([...existing, ...toAdd.map((item) => item.meta)]);
-  const merged = sorted.slice(0, MAX_DIVINATION_RECORDS);
-  const droppedIds = sorted.slice(MAX_DIVINATION_RECORDS).map((item) => item.id);
-  const addedIdSet = new Set(merged.map((item) => item.id));
-  const dbBatch = toAdd.filter((item) => addedIdSet.has(item.meta.id));
-
-  for (const item of dbBatch) {
-    if (item.result !== undefined) {
-      cacheDivinationResultInMemory(item.meta.id, item.result);
+  if (isIndexedDbAvailable() && (!storage || storage === globalThis.localStorage)) {
+    if (historyHydratePromise) await historyHydratePromise;
+    const before = new Map((divinationRecordsCache ?? []).map((row) => [row.id, row]));
+    const committed = await updateHistoryBatchInDb<DivinationRecord, ReturnType<typeof plan>>((existing) => {
+      const merged = mergeHistoryFallbacks(existing.flatMap((row) => normalizeRawDivinationRecord(row)?.meta ?? []),
+        readDivinationRecordsFromLocalStorageRaw());
+      const changes = plan([...merged.values()]);
+      return { ...changes, result: changes };
+    });
+    if (!committed) return { added: 0, failed: true };
+    const records = new Map(committed.result.map((row) => [row.id, row]));
+    // An ordinary save made while the transaction was pending may already be in the UI.
+    const current = new Map((divinationRecordsCache ?? []).map((row) => [row.id, row]));
+    const dropped = new Set(committed.deleteIds);
+    for (const id of before.keys()) if (!current.has(id)) records.delete(id);
+    for (const [id, row] of current) if (!dropped.has(id) && row !== before.get(id)) records.set(id, row);
+    divinationRecordsCache = sortDivinationRecords([...records.values()]).slice(0, MAX_DIVINATION_RECORDS);
+    for (const id of committed.deleteIds) divinationResultMemCache.delete(id);
+    for (const { meta, result } of committed.entries) {
+      if (result !== undefined) cacheDivinationResultInMemory(meta.id, result);
     }
+    historyHydrated = true;
+    const mirrored = writeLocalStorageHistoryMirror(divinationRecordsCache);
+    emitStoreChange();
+    return { added: committed.entries.length, failed: invalid || committed.withoutRoom || !mirrored };
   }
 
-  if (isIndexedDbAvailable()) {
-    divinationRecordsCache = merged;
-    if (dbBatch.length > 0) {
-      await putHistoryBatchToDb(dbBatch);
-    }
-    if (droppedIds.length > 0) {
-      await deleteHistoryRecordsFromDb(droppedIds);
-    }
-    writeLocalStorageHistoryMirror(merged);
-  } else {
-    persistDivinationRecordsWithoutIdb(merged);
+  try {
+    const target = storage ?? globalThis.localStorage;
+    const stored = target.getItem(DIVINATION_RECORDS_STORAGE_KEY);
+    let raw: unknown;
+    try { raw = stored ? JSON.parse(stored) : []; } catch { raw = []; }
+    const existing = Array.isArray(raw) ? raw.flatMap((item) => normalizeRawDivinationRecord(item) ?? []) : [];
+    const { entries, result, withoutRoom } = plan(existing.map(({ meta }) => meta));
+    if (!entries.length) return { added: 0, failed: invalid || withoutRoom };
+    const results = new Map(existing.map(({ meta, fullResult }) => [meta.id, fullResult]));
+    for (const entry of entries) results.set(entry.meta.id, entry.result);
+    target.setItem(DIVINATION_RECORDS_STORAGE_KEY, JSON.stringify(result.map((meta) => ({ ...meta, result: results.get(meta.id) }))));
+    emitStoreChange();
+    return { added: entries.length, failed: invalid || withoutRoom };
+  } catch {
+    return { added: 0, failed: true };
   }
+}
 
-  emitStoreChange();
-  return toAdd.length;
+export async function mergeDivinationRecordsIntoStore(incoming: readonly unknown[]): Promise<number> {
+  return (await importDivinationRecords(incoming)).added;
 }
 
 export function onCasesStoreChange(listener: () => void): () => void {

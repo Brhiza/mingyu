@@ -7,7 +7,8 @@ import {
 import { NON_CLASSICS_METHODS } from './method-registry';
 import type { Method } from './schema';
 
-const STORAGE_KEY = 'mingyu:global-rules:v1';
+export const GLOBAL_RULES_CHANGED_EVENT = 'mingyu:global-rules-changed';
+export const GLOBAL_RULES_STORAGE_KEY = 'mingyu:global-rules:v1';
 
 export type PromptDefaultTier = 'brief' | 'standard' | 'deep';
 export type PromptPresetId = 'standard' | 'brief' | 'classics' | 'raw' | 'custom';
@@ -66,7 +67,7 @@ export interface GlobalRulesSettings {
   ziwei: {
     ageDivide: 'normal' | 'birthday';
     algorithm: 'default' | 'zhongzhou' | 'beipai';
-    mutagenSchool: 'default' | 'zhongzhou' | 'quanshu' | 'tianfu';
+    mutagenSchool: 'default' | 'zhongzhou' | 'zhanyan' | 'quanshu' | 'tianfu';
     leapMonthMode: 'split-15' | 'same' | 'next';
     plateType: 'heaven' | 'earth' | 'human';
     tianmaMode: 'year' | 'month';
@@ -86,9 +87,21 @@ export interface GlobalRulesSettings {
   };
   liuren: {
     guiRenTable: 'jia-wu-geng-chou-wei' | 'jia-yang-wu-geng-niu';
+    dayNightMode: 'mao-you' | 'sunrise-sunset';
+    shehaiMode: 'depth' | 'meng-zhong-ji';
   };
   jinkoujue: {
     guiRenTable: 'jia-wu-geng-chou-wei' | 'jia-yang-wu-geng-niu';
+    dayNightMode: 'mao-you' | 'sunrise-sunset';
+  };
+  xuankong: {
+    hourDunMode: 'solstice' | 'nearest-jiazi';
+  };
+  almanac: {
+    screeningMode: 'standard' | 'strict';
+  };
+  hecan: {
+    missingLocationPolicy: 'skip-coord-systems' | 'default-beijing';
   };
   liuyao: {
     ziHourMode: '23:00' | '00:00';
@@ -189,9 +202,21 @@ export const DEFAULT_GLOBAL_RULES: GlobalRulesSettings = {
   },
   liuren: {
     guiRenTable: 'jia-wu-geng-chou-wei',
+    dayNightMode: 'mao-you',
+    shehaiMode: 'depth',
   },
   jinkoujue: {
     guiRenTable: 'jia-wu-geng-chou-wei',
+    dayNightMode: 'mao-you',
+  },
+  xuankong: {
+    hourDunMode: 'solstice',
+  },
+  almanac: {
+    screeningMode: 'standard',
+  },
+  hecan: {
+    missingLocationPolicy: 'skip-coord-systems',
   },
   liuyao: {
     ziHourMode: '23:00',
@@ -457,7 +482,8 @@ export const GLOBAL_RULE_SECTIONS: GlobalRuleSectionDescriptor[] = [
         kind: 'select', id: 'gs-ziwei-mutagenSchool', group: 'ziwei', key: 'mutagenSchool', label: '紫微四化口诀流派',
         options: [
           { value: 'default', label: '通行 / 飞星主流（默认）' },
-          { value: 'zhongzhou', label: '中州派（庚：阳武同相）' },
+          { value: 'zhongzhou', label: '中州派（王亭之：庚阳武府同）' },
+          { value: 'zhanyan', label: '占验派（庚：阳武同相）' },
           { value: 'quanshu', label: '《全书》古法（戊日科·庚同阴·壬府科）' },
           { value: 'tianfu', label: '天府化科派（庚壬天府科）' },
         ],
@@ -536,10 +562,31 @@ export const GLOBAL_RULE_SECTIONS: GlobalRuleSectionDescriptor[] = [
         ],
       },
       {
+        kind: 'select', id: 'gs-liuren-dayNightMode', group: 'liuren', key: 'dayNightMode', label: '大六壬昼夜贵人分界',
+        options: [
+          { value: 'mao-you', label: '卯至申为昼、酉至寅为夜（默认）' },
+          { value: 'sunrise-sunset', label: '按占时与出生地/默认地实际日出日落' },
+        ],
+      },
+      {
+        kind: 'select', id: 'gs-liuren-shehaiMode', group: 'liuren', key: 'shehaiMode', label: '大六壬涉害课取法',
+        options: [
+          { value: 'depth', label: '涉害深者优先，复等比孟仲季（《大全》默认）' },
+          { value: 'meng-zhong-ji', label: '所临地盘孟仲季优先（《指南》见机察微）' },
+        ],
+      },
+      {
         kind: 'select', id: 'gs-jinkoujue-guiRenTable', group: 'jinkoujue', key: 'guiRenTable', label: '金口诀贵人起例',
         options: [
           { value: 'jia-wu-geng-chou-wei', label: '甲戊庚牛羊（通行，默认）' },
           { value: 'jia-yang-wu-geng-niu', label: '甲羊戊庚牛（古本）' },
+        ],
+      },
+      {
+        kind: 'select', id: 'gs-jinkoujue-dayNightMode', group: 'jinkoujue', key: 'dayNightMode', label: '金口诀昼夜贵人分界',
+        options: [
+          { value: 'mao-you', label: '卯至申为昼、酉至寅为夜（默认）' },
+          { value: 'sunrise-sunset', label: '按占时与出生地/默认地实际日出日落' },
         ],
       },
       {
@@ -557,6 +604,32 @@ export const GLOBAL_RULE_SECTIONS: GlobalRuleSectionDescriptor[] = [
           { value: 'meridian', label: '子午圈制' },
           { value: 'polich_page', label: '波利希-佩奇制（顶点制）' },
           { value: 'vehlow', label: '维洛等宫制' },
+        ],
+      },
+    ],
+  },
+  {
+    title: '风水 / 择日 / 合参口径',
+    fields: [
+      {
+        kind: 'select', id: 'gs-xuankong-hourDunMode', group: 'xuankong', key: 'hourDunMode', label: '玄空流时紫白换遁分界',
+        options: [
+          { value: 'solstice', label: '冬至、夏至节气日换遁（默认）' },
+          { value: 'nearest-jiazi', label: '冬夏至前后最近甲子日（与日家一致）' },
+        ],
+      },
+      {
+        kind: 'select', id: 'gs-almanac-screeningMode', group: 'almanac', key: 'screeningMode', label: '黄历择日初筛严格度',
+        options: [
+          { value: 'standard', label: '标准分级（清晰提示不暗箱一票掩盖，默认）' },
+          { value: 'strict', label: '严格初筛（未明列宜、交节与大煞直列限制）' },
+        ],
+      },
+      {
+        kind: 'select', id: 'gs-hecan-missingLocationPolicy', group: 'hecan', key: 'missingLocationPolicy', label: '全术数合参缺出生地坐标时',
+        options: [
+          { value: 'skip-coord-systems', label: '跳过强依赖经纬度盘（不套用北京坐标，默认）' },
+          { value: 'default-beijing', label: '按默认出生地经纬度估算并注明' },
         ],
       },
     ],
@@ -655,68 +728,88 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
-function mergeGroup<T extends Record<string, unknown>>(defaults: T, raw: unknown): T {
+const enumOptions = new Map<string, readonly string[]>();
+for (const section of GLOBAL_RULE_SECTIONS) {
+  for (const field of section.fields) {
+    if (field.kind === 'select') enumOptions.set(`${field.group}.${field.key}`, field.options.map(({ value }) => value));
+  }
+}
+for (const [key, options] of Object.entries({
+  'prompt.preset': [...PROMPT_PRESETS.map(({ id }) => id), 'custom'],
+  'prompt.defaultTier': ['brief', 'standard', 'deep'],
+  'prompt.replyStyle': ['standard', 'concise', 'deep'],
+  'prompt.timingMode': ['auto', 'natal', 'years', 'months', 'days'],
+  'time.defaultDivinationTimeMode': ['current', 'custom'],
+  'time.defaultTimeStandard': ['beijing', 'true-solar'],
+  'casting.preferManualMode': ['manual', 'auto'],
+  'casting.liuyaoDefaultMethod': ['coins', 'manual', 'yarrow', 'time'],
+  'casting.meihuaDefaultMethod': ['time', 'number', 'character', 'sound', 'direction'],
+  'casting.jinkoujueDefaultMethod': ['time', 'branch', 'number', 'random'],
+  'casting.tarotDefaultDrawMode': ['interactive', 'random', 'manual'],
+  'casting.tarotReversalMode': ['realistic', 'balanced', 'upright-only'],
+  'casting.tarotDeck': TAROT_DECK_OPTIONS.map(({ id }) => id),
+  'casting.lenormandDefaultDrawMode': ['interactive', 'random', 'manual'],
+  'casting.ssgwDefaultMode': ['interactive', 'random', 'manual'],
+  'casting.kongmingDefaultMode': ['manual', 'random'],
+  'casting.qimenDefaultMethod': ['zhuanpan', 'feipan'],
+  'casting.xiaoliurenDefaultRule': ['common', 'duoneng'],
+})) enumOptions.set(key, options);
+
+function mergeGroup<T extends Record<string, unknown>>(group: keyof GlobalRulesSettings, defaults: T, raw: unknown): T {
   if (!isPlainObject(raw)) return { ...defaults };
   const result: Record<string, unknown> = { ...defaults };
   for (const key of Object.keys(defaults)) {
     const val = raw[key];
-    if (typeof val === typeof defaults[key]) {
-      result[key] = val;
+    if (typeof val !== typeof defaults[key]) continue;
+    const options = enumOptions.get(`${group}.${key}`);
+    if (typeof val === 'string' && options && !options.includes(val)) continue;
+    if (typeof val === 'number') {
+      const limit = key === 'defaultPlaceLatitude' ? 90 : 180;
+      if (!Number.isFinite(val) || Math.abs(val) > limit) continue;
     }
+    result[key] = val;
   }
   return result as T;
 }
 
-/** 从 localStorage 读取全局排盘与流派偏好设置（缺失字段自动回落主流默认）。 */
+export function normalizeGlobalRules(parsed: unknown): GlobalRulesSettings {
+  if (!isPlainObject(parsed)) return structuredClone(DEFAULT_GLOBAL_RULES);
+  return {
+    bazi: mergeGroup('bazi', DEFAULT_GLOBAL_RULES.bazi, parsed.bazi),
+    ziwei: (() => {
+      const merged = mergeGroup('ziwei', DEFAULT_GLOBAL_RULES.ziwei, parsed.ziwei);
+      if (isPlainObject(parsed.ziwei) && parsed.ziwei.leapMonthMode === undefined && parsed.ziwei.fixLeap === false) {
+        merged.leapMonthMode = 'same';
+      }
+      return merged;
+    })(),
+    qizheng: mergeGroup('qizheng', DEFAULT_GLOBAL_RULES.qizheng, parsed.qizheng),
+    qimen: mergeGroup('qimen', DEFAULT_GLOBAL_RULES.qimen, parsed.qimen),
+    liuren: mergeGroup('liuren', DEFAULT_GLOBAL_RULES.liuren, parsed.liuren),
+    jinkoujue: mergeGroup('jinkoujue', DEFAULT_GLOBAL_RULES.jinkoujue, parsed.jinkoujue),
+    xuankong: mergeGroup('xuankong', DEFAULT_GLOBAL_RULES.xuankong, parsed.xuankong),
+    almanac: mergeGroup('almanac', DEFAULT_GLOBAL_RULES.almanac, parsed.almanac),
+    hecan: mergeGroup('hecan', DEFAULT_GLOBAL_RULES.hecan, parsed.hecan),
+    liuyao: mergeGroup('liuyao', DEFAULT_GLOBAL_RULES.liuyao, parsed.liuyao),
+    xiaoliuren: mergeGroup('xiaoliuren', DEFAULT_GLOBAL_RULES.xiaoliuren, parsed.xiaoliuren),
+    astro: mergeGroup('astro', DEFAULT_GLOBAL_RULES.astro, parsed.astro),
+    prompt: (() => {
+      const merged = mergeGroup('prompt', DEFAULT_GLOBAL_RULES.prompt, parsed.prompt);
+      const rawPrompt = isPlainObject(parsed.prompt) ? parsed.prompt : {};
+      if (rawPrompt.defaultTier === undefined && merged.includeClassics) {
+        merged.defaultTier = 'deep';
+      }
+      merged.preset = detectPromptPreset(merged);
+      return merged;
+    })(),
+    time: mergeGroup('time', DEFAULT_GLOBAL_RULES.time, parsed.time),
+    casting: mergeGroup('casting', DEFAULT_GLOBAL_RULES.casting, parsed.casting),
+  };
+}
+
 export function loadGlobalRules(): GlobalRulesSettings {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return structuredClone(DEFAULT_GLOBAL_RULES);
-    const parsed: unknown = JSON.parse(raw);
-    if (!isPlainObject(parsed)) return structuredClone(DEFAULT_GLOBAL_RULES);
-    return {
-      bazi: mergeGroup(DEFAULT_GLOBAL_RULES.bazi, parsed.bazi),
-      ziwei: (() => {
-        const merged = mergeGroup(DEFAULT_GLOBAL_RULES.ziwei, parsed.ziwei);
-        if (isPlainObject(parsed.ziwei) && parsed.ziwei.leapMonthMode === undefined && parsed.ziwei.fixLeap === false) {
-          merged.leapMonthMode = 'same';
-        }
-        return merged;
-      })(),
-      qizheng: mergeGroup(DEFAULT_GLOBAL_RULES.qizheng, parsed.qizheng),
-      qimen: mergeGroup(DEFAULT_GLOBAL_RULES.qimen, parsed.qimen),
-      liuren: mergeGroup(DEFAULT_GLOBAL_RULES.liuren, parsed.liuren),
-      jinkoujue: mergeGroup(DEFAULT_GLOBAL_RULES.jinkoujue, parsed.jinkoujue),
-      liuyao: mergeGroup(DEFAULT_GLOBAL_RULES.liuyao, parsed.liuyao),
-      xiaoliuren: mergeGroup(DEFAULT_GLOBAL_RULES.xiaoliuren, parsed.xiaoliuren),
-      astro: mergeGroup(DEFAULT_GLOBAL_RULES.astro, parsed.astro),
-      prompt: (() => {
-        const merged = mergeGroup(DEFAULT_GLOBAL_RULES.prompt, parsed.prompt);
-        const rawPrompt = isPlainObject(parsed.prompt) ? parsed.prompt : {};
-        if (!['brief', 'standard', 'deep'].includes(merged.defaultTier)) {
-          merged.defaultTier = merged.includeClassics ? 'deep' : 'standard';
-        }
-        if (rawPrompt.defaultTier === undefined && merged.includeClassics) {
-          merged.defaultTier = 'deep';
-        }
-        if (!['auto', 'natal', 'years', 'months', 'days'].includes(merged.timingMode)) {
-          merged.timingMode = 'auto';
-        }
-        if (!['standard', 'concise', 'deep'].includes(merged.replyStyle)) {
-          merged.replyStyle = 'standard';
-        }
-        merged.preset = detectPromptPreset(merged);
-        return merged;
-      })(),
-      time: mergeGroup(DEFAULT_GLOBAL_RULES.time, parsed.time),
-      casting: (() => {
-        const merged = mergeGroup(DEFAULT_GLOBAL_RULES.casting, parsed.casting);
-        if (!TAROT_DECK_OPTIONS.some((d) => d.id === merged.tarotDeck)) {
-          merged.tarotDeck = ENABLE_CUSTOM_EDITION ? 'skin' : 'danjie-leopard';
-        }
-        return merged;
-      })(),
-    };
+    return normalizeGlobalRules(JSON.parse(localStorage.getItem(GLOBAL_RULES_STORAGE_KEY) ?? 'null'));
   } catch {
     return structuredClone(DEFAULT_GLOBAL_RULES);
   }
@@ -724,12 +817,16 @@ export function loadGlobalRules(): GlobalRulesSettings {
 
 export function saveGlobalRules(settings: GlobalRulesSettings): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+    localStorage.setItem(GLOBAL_RULES_STORAGE_KEY, JSON.stringify(settings));
   } catch {
     // 忽略隐私模式或配额限制
   }
+  notifyGlobalRulesChanged(settings);
+}
+
+export function notifyGlobalRulesChanged(settings: GlobalRulesSettings): void {
   if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-    window.dispatchEvent(new CustomEvent('mingyu:global-rules-changed', { detail: settings }));
+    window.dispatchEvent(new CustomEvent(GLOBAL_RULES_CHANGED_EVENT, { detail: settings }));
   }
 }
 
@@ -750,6 +847,9 @@ const ENGINE_RULE_GROUPS = [
   'qimen',
   'liuren',
   'jinkoujue',
+  'xuankong',
+  'almanac',
+  'hecan',
   'liuyao',
   'xiaoliuren',
   'astro',
@@ -774,9 +874,13 @@ function mergeNested(target: Record<string, unknown>, key: string, additions: Re
  * 将用户改动过的非默认流派规则自动注入对应术数的请求载荷。
  * 默认开启附经典依据时，也会为支持典籍的方法自动附带 includeClassics: true。
  */
-export function applyGlobalRulesToPayload(method: Method, payload: unknown, supportsIncludeClassics: boolean): unknown {
+export function applyGlobalRulesToPayload(
+  method: Method,
+  payload: unknown,
+  supportsIncludeClassics: boolean,
+  settings = loadGlobalRules(),
+): unknown {
   if (!isPlainObject(payload)) return payload;
-  const settings = loadGlobalRules();
   const needsClassicsInjection =
     supportsIncludeClassics
     && !NON_CLASSICS_METHODS.has(method)
@@ -872,17 +976,45 @@ export function applyGlobalRulesToPayload(method: Method, payload: unknown, supp
   }
 
   if (method === 'liuren') {
-    const diff = collectDiff(settings.liuren, DEFAULT_GLOBAL_RULES.liuren);
+    const diff = collectDiff(settings.liuren, DEFAULT_GLOBAL_RULES.liuren) as Record<string, unknown>;
     if (Object.keys(diff).length) {
+      const existing = isPlainObject(next.liuren) ? next.liuren : {};
+      const effectiveMode = existing.dayNightMode ?? diff.dayNightMode;
+      if (effectiveMode === 'sunrise-sunset') {
+        if (existing.latitude === undefined) diff.latitude = settings.time.defaultPlaceLatitude;
+        if (existing.longitude === undefined) diff.longitude = settings.time.defaultPlaceLongitude;
+      }
       mergeNested(next, 'liuren', diff);
       changed = true;
     }
   }
 
   if (method === 'jinkoujue') {
-    const diff = collectDiff(settings.jinkoujue, DEFAULT_GLOBAL_RULES.jinkoujue);
+    const diff = collectDiff(settings.jinkoujue, DEFAULT_GLOBAL_RULES.jinkoujue) as Record<string, unknown>;
     if (Object.keys(diff).length) {
+      const existing = isPlainObject(next.jinkoujue) ? next.jinkoujue : {};
+      const effectiveMode = existing.dayNightMode ?? diff.dayNightMode;
+      if (effectiveMode === 'sunrise-sunset') {
+        if (existing.latitude === undefined) diff.latitude = settings.time.defaultPlaceLatitude;
+        if (existing.longitude === undefined) diff.longitude = settings.time.defaultPlaceLongitude;
+      }
       mergeNested(next, 'jinkoujue', diff);
+      changed = true;
+    }
+  }
+
+  if (method === 'xuankong' || method === 'residential') {
+    const diff = collectDiff(settings.xuankong, DEFAULT_GLOBAL_RULES.xuankong);
+    if (diff.hourDunMode !== undefined && next.hourDunMode === undefined) {
+      next.hourDunMode = diff.hourDunMode;
+      changed = true;
+    }
+  }
+
+  if (method === 'almanac') {
+    const diff = collectDiff(settings.almanac, DEFAULT_GLOBAL_RULES.almanac);
+    if (diff.screeningMode !== undefined && next.screeningMode === undefined) {
+      next.screeningMode = diff.screeningMode;
       changed = true;
     }
   }

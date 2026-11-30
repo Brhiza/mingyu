@@ -4,6 +4,7 @@ import type {
   LiurenOrdinaryTransmissionCandidate,
   LiurenOrdinaryTransmissionStage,
   LiurenPlateItem,
+  LiurenShehaiMode,
 } from './types';
 import { HEAVENLY_STEMS } from '../calendar';
 import { getBranchIndex, isKe } from '../calendar';
@@ -48,6 +49,7 @@ export interface ResolveTransmissionContext {
   hourStem?: string;
   hourBranch?: string;
   heavenlyPlate: LiurenPlateItem[];
+  shehaiMode?: LiurenShehaiMode;
 }
 
 export interface InitialTransmissionResult {
@@ -292,21 +294,28 @@ function pickByHarmDepth(candidates: KeCandidate[], context: ResolveTransmission
     throw new Error('涉害法没有可供比较的候选课。');
   }
 
-  // 《六壬大全》卷四《涉害课》：“以涉害深者为用”。先取受克层数最多者，
-  // 不能先按孟仲季淘汰深度较大的候选。
-  const maxDepth = Math.max(...ranked.map((item) => item.depth));
-  let tied = ranked.filter((item) => item.depth === maxDepth);
-
-  // 深浅相同时，先比较候选上神所临地盘的四孟、四仲、四季。
-  // 《六壬大全》以“午加庚四孟位”为例，午为上神，庚寄申为孟位。
-  for (const branchGroup of [MENG_BRANCHES, ZHONG_BRANCHES, JI_BRANCHES]) {
-    const sameClass = tied.filter((item) =>
-      branchGroup.has(getUnderByUpper(context.heavenlyPlate, item.candidate.lesson.upper)),
-    );
-    if (sameClass.length > 0) {
-      tied = sameClass;
-      break;
+  let tied = ranked;
+  const pickClassGroup = <T extends { candidate: KeCandidate }>(pool: T[]) => {
+    for (const branchGroup of [MENG_BRANCHES, ZHONG_BRANCHES, JI_BRANCHES]) {
+      const sameClass = pool.filter((item) =>
+        branchGroup.has(getUnderByUpper(context.heavenlyPlate, item.candidate.lesson.upper)),
+      );
+      if (sameClass.length > 0) return sameClass;
     }
+    return pool;
+  };
+  const pickMaxDepth = <T extends { depth: number }>(pool: T[]) => {
+    const maxDepth = Math.max(...pool.map((item) => item.depth));
+    return pool.filter((item) => item.depth === maxDepth);
+  };
+
+  if (context.shehaiMode === 'meng-zhong-ji') {
+    // 《六壬指南》“见机察微”口径：先比所临地盘四孟、四仲、四季，同位次再取涉害最深者。
+    tied = pickMaxDepth(pickClassGroup(tied));
+  } else {
+    // 《六壬大全》卷四《涉害课》：“以涉害深者为用”。先取受克层数最多者，
+    // 不能先按孟仲季淘汰深度较大的候选。
+    tied = pickClassGroup(pickMaxDepth(tied));
   }
 
   // 涉害与所临孟仲季均复等时，阳日先见干上神，阴日先见支上神。
@@ -663,6 +672,55 @@ function buildOrdinaryTransmissionAdjudication(args: {
       candidate,
       assessment: getHarmAssessment(candidate, args.context),
     }));
+    const preferredUpper = YANG_STEMS.has(args.context.dayStem)
+      ? getUpperByUnder(args.context.heavenlyPlate, args.context.dayStemResidence)
+      : getUpperByUnder(args.context.heavenlyPlate, args.context.dayBranch);
+
+    if (args.context.shehaiMode === 'meng-zhong-ji') {
+      const selectedClass =
+        [MENG_BRANCHES, ZHONG_BRANCHES, JI_BRANCHES].find((branchGroup) =>
+          ranked.some((item) =>
+            branchGroup.has(getUnderByUpper(args.context.heavenlyPlate, item.candidate.lesson.upper)),
+          ),
+        ) ?? null;
+      const classPool = selectedClass
+        ? ranked.filter((item) =>
+            selectedClass.has(getUnderByUpper(args.context.heavenlyPlate, item.candidate.lesson.upper)),
+          )
+        : ranked;
+      const maxClassDepth = Math.max(...classPool.map((item) => item.assessment.depth));
+      const depthTied = classPool.filter((item) => item.assessment.depth === maxClassDepth);
+      const preferred = depthTied.find((item) => item.candidate.lesson.upper === preferredUpper);
+      for (const item of ranked) {
+        const output = values.find((candidate) => candidate.upper === item.candidate.lesson.upper);
+        if (!output) continue;
+        const depth = item.assessment.depth;
+        if (
+          selectedClass &&
+          !selectedClass.has(getUnderByUpper(args.context.heavenlyPlate, output.upper))
+        ) {
+          output.reasons.push('按所临地盘孟仲季优先（见机察微）未取');
+        } else if (classPool.length === 1) {
+          output.reasons.push('按所临地盘孟仲季优先（见机察微）唯一取定');
+        } else if (depth < maxClassDepth) {
+          output.reasons.push(`同孟仲季类中涉害深度${depth}低于最大深度${maxClassDepth}`);
+        } else if (depthTied.length === 1) {
+          output.reasons.push(`所临孟仲季相同，涉害深度${depth}为最大深度，取为初传`);
+        } else if (preferred) {
+          output.reasons.push(
+            output.upper === preferredUpper
+              ? `所临孟仲季及涉害深度复等，先取${YANG_STEMS.has(args.context.dayStem) ? '干上神' : '支上神'}`
+              : `所临孟仲季及涉害深度复等，未先见${YANG_STEMS.has(args.context.dayStem) ? '干上神' : '支上神'}`,
+          );
+        } else if (output.upper === args.result.initial) {
+          output.reasons.push('所临孟仲季与涉害深度相同，依原课序取定');
+        } else {
+          output.reasons.push('所临孟仲季与涉害深度相同，按原课序未取');
+        }
+      }
+      return;
+    }
+
     const maxDepth = Math.max(...ranked.map((item) => item.assessment.depth));
     const tied = ranked.filter((item) => item.assessment.depth === maxDepth);
     const selectedClass =
@@ -678,9 +736,6 @@ function buildOrdinaryTransmissionAdjudication(args: {
           ),
         )
       : tied;
-    const preferredUpper = YANG_STEMS.has(args.context.dayStem)
-      ? getUpperByUnder(args.context.heavenlyPlate, args.context.dayStemResidence)
-      : getUpperByUnder(args.context.heavenlyPlate, args.context.dayBranch);
     const preferred = classTied.find((item) => item.candidate.lesson.upper === preferredUpper);
     const selectedClassCount = selectedClass ? classTied.length : 0;
 
@@ -842,14 +897,18 @@ function buildOrdinaryTransmissionAdjudication(args: {
           'directSheHai',
           3,
           'selected',
-          ['比较归本家途中涉害深浅', '深浅复等时按干支上神与孟仲季次序取舍'],
+          args.context.shehaiMode === 'meng-zhong-ji'
+            ? ['按所临地盘孟仲季次序优先（见机察微）', '复等时再比涉害深浅与干支上神']
+            : ['比较归本家途中涉害深浅', '深浅复等时按干支上神与孟仲季次序取舍'],
           plan.sheHaiCandidates
             .map(
               (candidate) =>
                 activeOutput.find((item) => item.upper === candidate.lesson.upper)?.key,
             )
             .filter((key): key is string => Boolean(key)),
-          '按涉害深浅及复等次序取定初传',
+          args.context.shehaiMode === 'meng-zhong-ji'
+            ? '按所临地盘孟仲季优先（见机察微）取定初传'
+            : '按涉害深浅及复等次序取定初传',
           [SHE_HAI_METHOD_SOURCE],
           selectedCandidateKey ?? undefined,
         ),
@@ -997,14 +1056,18 @@ function buildOrdinaryTransmissionAdjudication(args: {
           'remoteSheHai',
           6,
           'selected',
-          ['比较遥克候选归本家途中涉害深浅', '深浅复等时按干支上神与孟仲季次序取舍'],
+          args.context.shehaiMode === 'meng-zhong-ji'
+            ? ['按遥克候选所临地盘孟仲季优先（见机察微）', '复等时再比涉害深浅与干支上神']
+            : ['比较遥克候选归本家途中涉害深浅', '深浅复等时按干支上神与孟仲季次序取舍'],
           plan.sheHaiCandidates
             .map(
               (candidate) =>
                 activeOutput.find((item) => item.upper === candidate.lesson.upper)?.key,
             )
             .filter((key): key is string => Boolean(key)),
-          '按遥克候选涉害深浅及复等次序取定初传',
+          args.context.shehaiMode === 'meng-zhong-ji'
+            ? '按遥克候选孟仲季优先（见机察微）取定初传'
+            : '按遥克候选涉害深浅及复等次序取定初传',
           [SHE_HAI_METHOD_SOURCE],
           selectedCandidateKey ?? undefined,
         ),

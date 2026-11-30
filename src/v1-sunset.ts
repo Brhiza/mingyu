@@ -38,12 +38,12 @@ export function resolveLegacyWebRedirect(pathname: string): string | null {
 
 /** 判断是否为已下线的 V1 公开接口或旧版 SSE 端点。 */
 export function isLegacyApiPath(pathname: string): boolean {
-  return pathname === '/api/v1' || pathname.startsWith('/api/v1/') || pathname === '/sse';
+  return pathname === '/api/v1' || pathname.startsWith('/api/v1/') || /^\/sse\/*$/.test(pathname);
 }
 
 /** 生成 HTTP 410 Gone 退场提示（同时便于开发者与 AI 客户端自动迁移）。 */
 export function buildLegacyApiGonePayload(pathname: string) {
-  const isSse = pathname === '/sse';
+  const isSse = /^\/sse\/*$/.test(pathname);
   return {
     error: isSse
       ? '旧版 SSE 端点已下线，请改用 Streamable HTTP MCP 端点 /mcp（推荐 /mcp?mode=router）。'

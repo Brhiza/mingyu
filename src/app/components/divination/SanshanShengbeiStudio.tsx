@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { clearVisualBoard, renderVisualBoard } from '../../../web-boards';
+import { useVisualBoard } from '../../hooks/useVisualBoard';
 import { UiSegmentedControl } from '../shared/UiSegmentedControl';
 import { getDefaultPromptTier, LivePromptAiDock, type PromptTier } from './LivePromptAiDock';
 import { rollShengbeiResult, type ShengbeiFace, type ShengbeiKind } from './ManualCastStudio';
@@ -165,28 +165,7 @@ export function SanshanShengbeiStudio({
     autoSaveMode: mode === 'manual' ? 'on-engage' : 'immediate',
   });
 
-  React.useEffect(() => {
-    const host = boardHostRef.current;
-    if (!host || !ready) {
-      if (host) clearVisualBoard(host);
-      return;
-    }
-    if (!calc.result) return;
-    let cancelled = false;
-    void renderVisualBoard(host, 'sanshan-shengbei', calc.result).then((ok) => {
-      if ((cancelled || !ok) && host) clearVisualBoard(host);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [calc.result, ready]);
-
-  React.useEffect(() => {
-    const host = boardHostRef.current;
-    return () => {
-      if (host) clearVisualBoard(host);
-    };
-  }, []);
+  useVisualBoard(boardHostRef, 'sanshan-shengbei', ready ? calc.result : null);
 
   const displayPair: readonly [ShengbeiFace, ShengbeiFace] = lastPair ?? ['yang', 'yin'];
 

@@ -18,7 +18,7 @@ export const zhouyiInput = z.object({
       limit: z.number().int().min(1).max(50).optional(),
     }).strict(),
   ]),
-}).strict().describe('查询周易六十四卦的卦辞、彖辞、大象、爻辞、小象与乾坤用辞，按原文检索，或检索《文言》《系辞》《说卦》《序卦》《杂卦》十翼原文。');
+}).strict().describe('查询周易六十四卦的卦辞、彖辞、大象、爻辞、小象与乾坤用辞，按原文检索，或以 query.kind=wings 检索《文言》《系辞》《说卦》《序卦》《杂卦》十翼原文。');
 
 export const calendarInput = z.object({
   ...base,

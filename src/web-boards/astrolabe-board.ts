@@ -1,4 +1,4 @@
-import { createBoardDetailBar, createBoardModalTrigger } from './dom';
+import { asNumber, asRecord, asString, createBoardDetailBar, createBoardModalTrigger } from './dom';
 import { el, svgEl, unwrapBoardData } from './shared';
 import { formatAstroChartWarnings } from '../systems/prompt-format';
 
@@ -111,11 +111,48 @@ const HOUSE_SYSTEM_NAMES: Record<string, string> = {
 const TENSE_ASPECTS = new Set(['square', 'opposition', 'semi-square', 'sesquiquadrate']);
 const HARMONIOUS_ASPECTS = new Set(['trine', 'sextile']);
 
-function extractAstrolabePayload(value: unknown): AstrolabePayload | undefined {
+export function extractAstrolabePayload(value: unknown): AstrolabePayload | undefined {
   const data = unwrapBoardData(value);
-  if (!data) return undefined;
-  if (!Array.isArray(data.points) || !Array.isArray(data.houses)) return undefined;
-  return data as unknown as AstrolabePayload;
+  if (!data || !Array.isArray(data.points) || !Array.isArray(data.houses)) return undefined;
+  const zodiacPosition = (item: unknown) => {
+    const row = asRecord(item);
+    return row && asNumber(row.longitude) !== undefined &&
+      asNumber(row.degreeInSign) !== undefined && Boolean(asString(row.sign));
+  };
+  const validPoint = (item: unknown): item is AstrolabePoint => {
+    const row = asRecord(item);
+    return Boolean(row && zodiacPosition(row) && asString(row.id) && asString(row.name) &&
+      (row.house === undefined || asNumber(row.house) !== undefined));
+  };
+  const points = data.points.filter(validPoint);
+  const houses = data.houses.filter((item): item is AstrolabeHouse => {
+    const row = asRecord(item);
+    const house = asNumber(row?.house);
+    return house !== undefined && Number.isInteger(house) && house >= 1 && house <= 12 && Boolean(zodiacPosition(row));
+  });
+  if (!points.length || new Set(houses.map((house) => house.house)).size !== 12) return undefined;
+  const basis = asRecord(data.basis);
+  return {
+    ...data,
+    points,
+    houses: [...new Map(houses.map((house) => [house.house, house])).values()],
+    basis: {
+      utcDateTime: asString(basis?.utcDateTime),
+      houseSystem: asString(basis?.houseSystem),
+      dayChart: typeof basis?.dayChart === 'boolean' ? basis.dayChart : undefined,
+    },
+    derived: Array.isArray(data.derived) ? data.derived.filter(validPoint) : [],
+    angles: Array.isArray(data.angles) ? data.angles.filter(validPoint) : [],
+    aspects: Array.isArray(data.aspects) ? data.aspects.flatMap((item) => {
+      const row = asRecord(item);
+      const first = asString(row?.first), second = asString(row?.second);
+      const type = asString(row?.type), name = asString(row?.name);
+      return first && second && type && name ? [{
+        first, second, type, name, deviation: asNumber(row?.deviation), strength: asNumber(row?.strength),
+        applying: typeof row?.applying === 'boolean' ? row.applying : undefined,
+      }] : [];
+    }) : [],
+  };
 }
 
 /**

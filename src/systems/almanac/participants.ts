@@ -1,8 +1,8 @@
 import type { z } from 'zod';
 import type { StaticDatasetLoader } from '../../static-data';
 import type { almanacInput } from '../../schema';
-import { calculateBaziPillars } from '../bazi/pillars';
-import { calculateUnknownBaziTime } from '../bazi/unknown-time';
+import { calculateBaziPillars, resolveBaziPillarClock } from '../bazi/pillars';
+import { resolveUnknownBaziSegments } from '../bazi/unknown-time';
 import { determineUsefulGod } from '../bazi/useful-god';
 import { getStemWuxing } from '../ganzhi-foundation';
 import { getSanxingType, isLiuchong, isLiuhai, isLiupo, isSanxing } from '../liuyao/relations';
@@ -29,10 +29,10 @@ export async function participantProfile(person: Participant, index: number, opt
   let baziUsefulGod: { dayMaster: string; dayMasterElement: string; incrementStatus: string; favorable: string[]; primaryUnfavorable: string[]; unfavorable: string[]; climateReferenceOrder: string[] } | undefined;
   let baziUsefulGodNote: string | undefined;
   if (clock.kind === 'exact') {
-    const chart = await calculateBaziPillars({ ...birth, clock }, person.gender, undefined, options?.staticDataset);
-    variants = [{ yearBranch: chart.pillars.year.zhi, dayBranch: chart.pillars.day.zhi, intervals: [] }];
-    basis = { precision: '精确时刻', excludedSeconds: 0, utcTimestamp: chart.basis.utcTimestamp };
     if (options?.includeBaziMatch) {
+      const chart = await calculateBaziPillars({ ...birth, clock }, person.gender, undefined, options.staticDataset);
+      variants = [{ yearBranch: chart.pillars.year.zhi, dayBranch: chart.pillars.day.zhi, intervals: [] }];
+      basis = { precision: '精确时刻', excludedSeconds: 0, utcTimestamp: chart.basis.utcTimestamp };
       const usefulGod = determineUsefulGod(chart);
       baziUsefulGod = {
         dayMaster: chart.pillars.day.gan,
@@ -43,12 +43,16 @@ export async function participantProfile(person: Participant, index: number, opt
         unfavorable: usefulGod.unfavorableWuxing,
         climateReferenceOrder: usefulGod.decisionEvidence.climateReferenceOrder ?? [],
       };
+    } else {
+      const { names, resolved } = await resolveBaziPillarClock({ ...birth, clock });
+      variants = [{ yearBranch: names.year[1], dayBranch: names.day[1], intervals: [] }];
+      basis = { precision: '精确时刻', excludedSeconds: 0, utcTimestamp: resolved.utcTimestamp };
     }
   } else {
-    const result = await calculateUnknownBaziTime({ ...birth, ...(clock.kind === 'shichen' ? { shichenIndex: clock.index } : {}) }, person.gender, options?.staticDataset);
+    const result = await resolveUnknownBaziSegments({ ...birth, ...(clock.kind === 'shichen' ? { shichenIndex: clock.index } : {}) });
     variants = [];
-    for (const segment of result.segments) {
-      const yearBranch = segment.pillars.year.zhi, dayBranch = segment.pillars.day.zhi;
+    for (const segment of result.states) {
+      const yearBranch = segment.names.year[1], dayBranch = segment.names.day[1];
       let variant = variants.find((item) => item.yearBranch === yearBranch && item.dayBranch === dayBranch);
       if (!variant) { variant = { yearBranch, dayBranch, intervals: [] }; variants.push(variant); }
       const previous = variant.intervals.at(-1);

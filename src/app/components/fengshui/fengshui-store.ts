@@ -450,20 +450,38 @@ function openImageDatabase(): Promise<IDBDatabase> {
 async function runImageStoreRequest<T>(
   mode: IDBTransactionMode,
   action: (store: IDBObjectStore) => IDBRequest<T>,
+  signal?: AbortSignal,
 ): Promise<T> {
   if (typeof indexedDB === 'undefined') throw new Error('浏览器存储不可用');
   const db = await openImageDatabase();
-  return new Promise<T>((resolve, reject) => {
-    const tx = db.transaction(IMAGE_STORE_NAME, mode);
-    const req = action(tx.objectStore(IMAGE_STORE_NAME));
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('浏览器存储失败'));
-    tx.oncomplete = () => db.close();
-    tx.onerror = () => {
-      db.close();
-      reject(tx.error || new Error('浏览器存储失败'));
-    };
-  });
+  try {
+    signal?.throwIfAborted();
+    return await new Promise<T>((resolve, reject) => {
+      const tx = db.transaction(IMAGE_STORE_NAME, mode);
+      let request: IDBRequest<T>;
+      try {
+        request = action(tx.objectStore(IMAGE_STORE_NAME));
+      } catch (error) {
+        try { tx.abort(); } catch {}
+        reject(error);
+        return;
+      }
+      const abort = () => {
+        try { tx.abort(); } catch {}
+      };
+      signal?.addEventListener('abort', abort, { once: true });
+      tx.oncomplete = () => {
+        signal?.removeEventListener('abort', abort);
+        resolve(request.result);
+      };
+      tx.onabort = () => {
+        signal?.removeEventListener('abort', abort);
+        reject(signal?.reason ?? tx.error ?? new Error('浏览器存储失败'));
+      };
+    });
+  } finally {
+    db.close();
+  }
 }
 
 function imageRecordKey(profileId: string): string {
@@ -490,24 +508,19 @@ export async function loadFloorPlanImageBlob(
   }
 }
 
-export async function saveFloorPlanImageBlob(profileId: string, blob: Blob): Promise<void> {
-  await runImageStoreRequest('readwrite', (store) => store.put(blob, imageRecordKey(profileId))).catch(
-    () => undefined,
-  );
+export async function saveFloorPlanImageBlob(profileId: string, blob: Blob, signal?: AbortSignal): Promise<void> {
+  await runImageStoreRequest('readwrite', (store) => store.put(blob, imageRecordKey(profileId)), signal);
 }
 
 export async function deleteFloorPlanImageBlob(
   profileId: string,
   clearLegacyAlso = false,
 ): Promise<void> {
-  await runImageStoreRequest('readwrite', (store) =>
-    store.delete(imageRecordKey(profileId)),
-  ).catch(() => undefined);
-  if (clearLegacyAlso) {
-    await runImageStoreRequest('readwrite', (store) =>
-      store.delete(LEGACY_IMAGE_RECORD_KEY),
-    ).catch(() => undefined);
-  }
+  await runImageStoreRequest('readwrite', (store) => {
+    const request = store.delete(imageRecordKey(profileId));
+    if (clearLegacyAlso) store.delete(LEGACY_IMAGE_RECORD_KEY);
+    return request;
+  });
 }
 
 /**

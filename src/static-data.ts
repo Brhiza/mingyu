@@ -1,3 +1,4 @@
+import { JsonAssetError, parseJsonAsset } from './json-asset';
 import versionData from './data/static-data-version.json';
 
 export const staticDataVersion = versionData.version;
@@ -18,29 +19,21 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 export async function parseStaticDataset(response: Response, name: StaticDatasetName): Promise<unknown> {
-  if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
-    throw new Error('静态典籍资源缺失或无效，请重新构建静态资源。');
-  }
-  let data: unknown;
-  try {
-    data = await response.json();
-  } catch {
-    throw new Error('静态典籍资源格式无效。');
-  }
+  const data = await parseJsonAsset(response, '静态典籍资源缺失或无效，请重新构建静态资源。', '静态典籍资源格式无效。');
   if (name === 'yilin') {
     if (!isPlainObject(data) || !Array.isArray(data.hexagrams) || !Array.isArray(data.entries)) {
-      throw new Error('静态典籍资源格式无效。');
+      throw new JsonAssetError('静态典籍资源格式无效。');
     }
     return data;
   }
   if (name === 'bazi-climate-details') {
     if (!isPlainObject(data)) {
-      throw new Error('静态典籍资源格式无效。');
+      throw new JsonAssetError('静态典籍资源格式无效。');
     }
     return data;
   }
   if (!Array.isArray(data)) {
-    throw new Error('静态典籍资源格式无效。');
+    throw new JsonAssetError('静态典籍资源格式无效。');
   }
   return data;
 }

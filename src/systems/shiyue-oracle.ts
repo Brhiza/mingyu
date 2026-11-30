@@ -1,5 +1,4 @@
 const SHIYUE_ORACLE_ART_PATH = '/cards/oracle';
-const RECOMPOSED_CARD_IDS = new Set([10, 39, 41, 42, 44, 47, 48, 54, 56]);
 
 export const SHIYUE_ORACLE_BACK_IMAGE_URL = `${SHIYUE_ORACLE_ART_PATH}/back.webp`;
 
@@ -300,14 +299,15 @@ export function drawShiyueOracleCards(
   spreadId: ShiyueOracleSpreadSpec['id'],
   selectedIds?: readonly number[],
 ): DrawnShiyueOracleCard[] {
+  if (!Object.hasOwn(SHIYUE_ORACLE_SPREADS, spreadId)) return [];
   const spread = SHIYUE_ORACLE_SPREADS[spreadId];
   const count = spread.positions.length;
 
-  if (selectedIds && selectedIds.length === count) {
-    return spread.positions.map((position, idx) => {
-      const card = SHIYUE_ORACLE_CARDS.find((c) => c.id === selectedIds[idx]) ?? SHIYUE_ORACLE_CARDS[0]!;
-      return { ...card, position };
-    });
+  if (selectedIds !== undefined) {
+    if (!Array.isArray(selectedIds) || selectedIds.length > count || new Set(selectedIds).size !== selectedIds.length) return [];
+    const cards = [...selectedIds].map((id) => Number.isInteger(id) && id >= 1 ? SHIYUE_ORACLE_CARDS[id - 1] : undefined);
+    if (cards.some((card) => !card)) return [];
+    return cards.map((card, index) => ({ ...card!, position: spread.positions[index] }));
   }
 
   const pool = [...SHIYUE_ORACLE_CARDS];
@@ -327,8 +327,7 @@ export function getShiyueOracleImageUrl(cardId: number): string {
   const id = Number.isInteger(cardId) && cardId >= 1 && cardId <= SHIYUE_ORACLE_CARDS.length
     ? cardId
     : 1;
-  const revision = RECOMPOSED_CARD_IDS.has(id) ? '-v2' : '';
-  return `${SHIYUE_ORACLE_ART_PATH}/${String(id).padStart(3, '0')}${revision}.webp`;
+  return `${SHIYUE_ORACLE_ART_PATH}/${String(id).padStart(3, '0')}.webp`;
 }
 
 export const SHIYUE_ORACLE_ELEMENTS: readonly ShiyueOracleElement[] = ['木', '火', '土', '金', '水'];

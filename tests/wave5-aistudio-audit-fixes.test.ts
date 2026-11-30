@@ -98,7 +98,7 @@ test('Wave 5 十项引擎扫尾审计修复（反推/姓名/汉字/周易/塔罗
   assert.ok(lenDecision.data.combinations.some((c: any) => c.position1 === '当前处境' && c.position2 === '选择B'));
   assert.equal(lenDecision.data.combinations.some((c: any) => c.position1 === '选择A走向' && c.position2 === '选择B'), false);
 
-  // 7. number-energy：识别 0 隐藏削弱、考研接伏位连续段，并严禁恐吓宿命断言
+  // 7. number-energy：识别 0 隐藏削弱、考验段后接伏位，并严禁恐吓宿命断言
   const numRes: any = await calculate('number-energy', {
     question: '分析 13912071222 号码',
     purpose: 'phone',
@@ -106,7 +106,7 @@ test('Wave 5 十项引擎扫尾审计修复（反推/姓名/汉字/周易/塔罗
   });
   const rel = analyzeMagneticChainRelations(numRes.data);
   assert.ok(rel.remedyLinks.some((l) => l.pattern === '绝命→天医' && l.effect.includes('含 0 隐藏')));
-  assert.ok(rel.unrescuedRiskSegments.some((seg) => seg.stars.includes('绝命') && seg.stars.includes('伏位')));
+  assert.ok(rel.unrescuedRiskSegments.some((seg) => seg.stars.includes('绝命') && !seg.stars.includes('伏位') && seg.tailReason === '后接伏位（守成），无助益星直接衔接'));
   assert.match(numRes.prompt.text, /严禁将“绝命、五鬼、六煞、祸害”及数理“凶\/大凶”字面恐吓化或宿命化/);
 
   // 8. ssgw & zhuge：铜钱空格兼容、带【局势要点】、close includeClassics 不泄传统取象，ssgw 禁编典故

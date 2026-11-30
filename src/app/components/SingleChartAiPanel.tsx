@@ -282,6 +282,7 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
       setMessagesView([]);
       setStatus('');
       setQuestion('');
+      setFollowUps([]);
     }, [cancelModelList]);
 
     const setAiPrompt = React.useCallback((prompt: { text: string; followUps?: SingleChartFollowUpItem[] }) => {

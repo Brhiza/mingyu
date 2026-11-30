@@ -181,7 +181,7 @@ function getModel(): DecodedModel {
   return cachedModel;
 }
 
-const METHOD_BASE_REASONS: Record<MethodId, string> = {
+const METHOD_BASE_REASONS: Partial<Record<MethodId, string>> = {
   instant: '按事件发生的当下时刻起盘看气象与走势，与个人出生盘区分清晰，非常适合记录关键节点。',
   'random-divination': '由系统自动从免生辰占卜中随机选定一门术数并一步起盘，省心直接。',
   calendar: '专门处理二十四节气精确交节、真太阳时换算、日出日落、月相朔望与历法对照。',
@@ -315,7 +315,7 @@ function buildDynamicReason(
   isCalibration: boolean,
   explicitMatch: boolean,
 ): string {
-  const base = METHOD_BASE_REASONS[method];
+  const base = METHOD_BASE_REASONS[method] ?? '';
   const bt = input.birthTimeStatus ?? 'not_provided';
 
   if (explicitMatch) {

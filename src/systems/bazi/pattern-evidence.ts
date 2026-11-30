@@ -1,6 +1,6 @@
 import { getTenStar } from '../ganzhi-foundation';
 import type { BaziPillar, PillarName } from './pillars';
-import type { summarizePattern } from './pattern';
+import { ordinaryPatternRuleFromLabel, type summarizePattern } from './pattern';
 import { collectTraditionalRoots } from './strength';
 import { buildPatternPaths } from './pattern-paths';
 import { decideOrdinaryPattern } from './pattern-decision';
@@ -34,13 +34,13 @@ export function buildPatternEvidence(pillars: Pillars, pattern: ReturnType<typeo
       rootType: rootFacts.some((root) => root.stem === pillar.gan) ? '本根' : rootFacts.length ? '同类根' : '无根',
       roots: structuredClone(rootFacts), monthControlled, ...(monthControlled ? { controller: principal } : {}), actionable, harmony, effective: actionable && harmony.length === 0 };
   });
-  const normalized = pattern.pattern.replace(/^杂气/, '').replace(/^偏官/, '七杀');
-  const target = ['正官', '七杀', '正财', '偏财', '正印', '偏印', '食神', '伤官'].find((god) => normalized.includes(god));
+  const rule = 'ordinaryRule' in pattern ? pattern.ordinaryRule : ordinaryPatternRuleFromLabel(pattern.pattern);
+  const target = rule && ['正官', '七杀', '正财', '偏财', '正印', '偏印', '食神', '伤官'].includes(rule) ? rule : undefined;
   const monthGods = pillars.month.hiddenStems.filter((item) => item.tenGod === target);
   const commanderGod = getTenStar(pillars.day.gan, commanderStem);
   const gate = pattern.source === '普通月令取格候选' && target ? { target, status: monthGods.length || commanderGod === target ? '满足' : '不满足',
     monthHiddenStems: monthGods.map((item) => item.stem), commanderStem, commanderGod, commanderMatches: commanderGod === target } : null;
-  const paths = buildPatternPaths(pillars, pattern.pattern, pattern.source, visible, harmonies);
+  const paths = buildPatternPaths(pillars, pattern.pattern, pattern.source, visible, harmonies, rule);
   const decision = decideOrdinaryPattern(pillars, pattern.pattern, pattern.source, commanderStem, visible, paths, strength);
   return { visible, harmonies, monthGate: gate, paths, decision,
     limitation: '以上按月令取格、透干根气与制化路径直接裁定，终局喜忌并见用神层。' };

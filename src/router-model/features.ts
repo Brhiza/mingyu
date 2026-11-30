@@ -1,3 +1,5 @@
+import { methodIds, methodLabels, type Method } from '../method-meta';
+
 /**
  * 浏览器端 39 项术数推荐决策小模型 — V2 鲁棒特征提取与野生输入归一化模块
  * 纯 TypeScript、零 Node 专属依赖，训练脚本与浏览器推理共享同一套特征提取逻辑。
@@ -51,7 +53,7 @@ export const CANONICAL_METHODS = [
   'fortune',
 ] as const;
 
-export type MethodId = (typeof CANONICAL_METHODS)[number];
+export type MethodId = Method;
 
 export type BirthTimeStatus = 'exact' | 'range' | 'unknown' | 'not_provided';
 export type TraditionPref = 'any' | 'eastern' | 'western_cards' | 'folk_signs';
@@ -80,6 +82,7 @@ export interface RouterInput {
 }
 
 export const METHOD_LABELS: Record<MethodId, string> = {
+  ...methodLabels,
   instant: '即时起盘',
   'random-divination': '随机起卦',
   calendar: '历法与天文',
@@ -447,8 +450,24 @@ export function detectExplicitChartIntent(rawQuery: string): boolean {
   return /(排[一个]?命?盘|起[一个]?命盘|算[一个]?命|看[一下个]?命盘|排个盘)/.test(q);
 }
 
+const EXPLICIT_METHOD_LABELS = methodIds
+  .map((method) => [normalizeQuery(methodLabels[method]), method] as const)
+  .sort(([a], [b]) => b.length - a.length);
+
 export function detectExplicitMethod(rawQuery: string): MethodId | null {
   const q = normalizeQuery(rawQuery);
+  const ids = rawQuery.toLowerCase().match(/[a-z]+(?:-[a-z]+)*/g) ?? [];
+  const explicitId = ids.find((id) => methodIds.includes(id as Method)) as Method | undefined;
+  if (explicitId) return explicitId;
+
+  if (/三山圣[筶杯]|擲筶|掷筶/.test(q)) return 'sanshan-shengbei';
+  if (/卢恩|鲁恩|如尼|符文占卜/.test(q)) return 'runes';
+  if (/卜卦占星|占卜占星/.test(q)) return 'horary';
+  if (/印度占星|吠陀占星|jyotish/.test(q)) return 'vedic';
+  if (/宿曜|二十七宿/.test(q)) return 'suyao';
+  if (/人类图|human design/.test(q)) return 'human-design';
+  if (/玛雅历|玛雅印记|卓尔金|tzolk.in/.test(q)) return 'maya';
+
 
   // Check more specific compound methods BEFORE their base methods
   if (/(随机起卦|随机选一个|随机抽一种|随机挑一种|占卜盲盒|盲盒占卜|交给缘分|交给天意|随便随机)/.test(q)) {
@@ -567,7 +586,9 @@ export function detectExplicitMethod(rawQuery: string): MethodId | null {
   ) {
     return 'fortune';
   }
-  return null;
+  if (/宝宝起名|给孩子起名|起个名字|取名字|帮忙起名|起名/.test(q)) return 'chinese-naming';
+  if (/测名字|测姓名|姓名评测|名字打分/.test(q)) return 'chinese-name';
+  return EXPLICIT_METHOD_LABELS.find(([label]) => q.includes(label))?.[1] ?? null;
 }
 
 const PURE_INVOCATION_CHUNK_RE =

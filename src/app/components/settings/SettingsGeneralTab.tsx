@@ -249,7 +249,7 @@ export function SettingsGeneralTab({
                   ? (getSkinTarotCardUrl(draft.theme, 0) ?? '/cards/tarot/000.webp')
                   : deck.id === 'skin' || deck.id === 'danjie-leopard'
                     ? '/cards/tarot/000.webp'
-                    : resolveRemoteAssetUrl(`/card-decks/tarot/${deck.id}/000.webp`);
+                    : resolveRemoteAssetUrl(`/card-decks/tarot/${deck.id}/000.webp`) ?? '/cards/tarot/000.webp';
               return (
                 <button
                   key={deck.id}

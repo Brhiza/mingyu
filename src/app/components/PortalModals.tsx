@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { BookOpen, MapPin, Search, Sparkles } from 'lucide-react';
+import { BookOpen, MapPin, Search, Sparkles, X } from 'lucide-react';
 import {
   buildSelectionFromDistrict,
   findCascadeDistrictByPlace,
@@ -7,10 +7,9 @@ import {
   type CascadeDistrictOption,
 } from '../../v2-ui/birth-place-index';
 import {
-  INSPIRATION_CATEGORIES,
-  INSPIRATION_LIBRARY,
-  getSpecialInspirationForMethod,
-  type InspirationCategoryId,
+  inferInspirationMode,
+  resolveInspirationTabs,
+  searchInspirationTabs,
   type QuestionInspirationSection,
 } from '../../v2-ui/inspiration-modals';
 import { lookupMetaphysicsTerm } from '../../systems/terms';
@@ -292,43 +291,54 @@ function BirthPlaceDialog({ session }: { session: PlaceModalSession | null }) {
 }
 
 function QuestionInspirationDialog({ session }: { session: InspirationModalSession | null }) {
-  const special = React.useMemo(
-    () => (session?.method ? getSpecialInspirationForMethod(session.method) : undefined),
-    [session],
+  const mode = React.useMemo(
+    () => inferInspirationMode(session?.method, session?.mode),
+    [session?.method, session?.mode],
   );
-  const filters = React.useMemo(
-    () => [
-      ...(special ? [{ value: 'special', label: special.label }] : []),
-      ...INSPIRATION_CATEGORIES.map((cat) => ({ value: cat.id, label: cat.label })),
-    ],
-    [special],
+  const [libraryView, setLibraryView] = React.useState<'primary' | 'matter'>('primary');
+  const resolved = React.useMemo(
+    () =>
+      resolveInspirationTabs({
+        mode,
+        method: session?.method,
+        compatRelationship: session?.compatRelationship,
+        libraryView,
+      }),
+    [mode, session?.method, session?.compatRelationship, libraryView],
   );
-  const [activeFilter, setActiveFilter] = React.useState('marriage');
+  const [activeFilter, setActiveFilter] = React.useState(resolved.defaultTabId);
   const [searchQuery, setSearchQuery] = React.useState('');
 
   React.useEffect(() => {
     if (!session) return;
-    setActiveFilter(special ? 'special' : 'marriage');
+    setLibraryView('primary');
+    const initial = resolveInspirationTabs({
+      mode: inferInspirationMode(session.method, session.mode),
+      method: session.method,
+      compatRelationship: session.compatRelationship,
+      libraryView: 'primary',
+    });
+    setActiveFilter(initial.defaultTabId);
     setSearchQuery('');
-  }, [session, special]);
+  }, [session]);
 
-  const matchedSections = React.useMemo<QuestionInspirationSection[]>(() => {
-    const kw = searchQuery.trim();
-    const raw =
-      activeFilter === 'special' && special
-        ? special.sections
-        : INSPIRATION_LIBRARY[activeFilter as Exclude<InspirationCategoryId, 'special'>] ??
-          INSPIRATION_LIBRARY.marriage;
-    return raw
-      .map((sec, idx) => ({
-        id: `${activeFilter}-${idx}`,
-        heading: sec.heading,
-        items: sec.questions
-          .filter((q) => !kw || q.includes(kw))
-          .map((q, qIdx) => ({ id: `${activeFilter}-${idx}-${qIdx}`, question: q })),
-      }))
-      .filter((sec) => sec.items.length > 0);
-  }, [activeFilter, special, searchQuery]);
+  const handleSwitchLibraryView = (nextView: 'primary' | 'matter') => {
+    if (nextView === libraryView) return;
+    setLibraryView(nextView);
+    const nextResolved = resolveInspirationTabs({
+      mode,
+      method: session?.method,
+      compatRelationship: session?.compatRelationship,
+      libraryView: nextView,
+    });
+    setActiveFilter(nextResolved.defaultTabId);
+  };
+
+  const hasSearch = searchQuery.trim().length > 0;
+  const matchedSections = React.useMemo<QuestionInspirationSection[]>(
+    () => searchInspirationTabs(resolved.tabs, activeFilter, searchQuery),
+    [resolved.tabs, activeFilter, searchQuery],
+  );
 
   return (
     <Dialog
@@ -337,39 +347,98 @@ function QuestionInspirationDialog({ session }: { session: InspirationModalSessi
         if (!open) closeQuestionInspirationSession();
       }}
     >
-      <DialogContent layer="nested" className="max-w-[740px]">
-        <DialogHeader>
+      <DialogContent layer="nested" className="max-w-[760px]">
+        <DialogHeader className="flex-row flex-wrap items-center justify-between gap-2">
           <DialogTitle className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-[var(--accent-strong)]" />
             <span>问题灵感</span>
           </DialogTitle>
+          {resolved.canSwitchToMatter ? (
+            <div
+              className="inline-flex items-center rounded-lg border border-[var(--border-soft)] bg-[var(--surface-soft)] p-0.5"
+              role="group"
+              aria-label="切换题库视角"
+            >
+              <button
+                type="button"
+                aria-pressed={libraryView === 'primary'}
+                onClick={() => handleSwitchLibraryView('primary')}
+                className={cn(
+                  'rounded-md border-0 px-2.5 py-1 text-[11px] font-bold cursor-pointer transition-colors',
+                  libraryView === 'primary'
+                    ? 'bg-[var(--surface-elevated-strong)] text-[var(--accent-strong)] shadow-xs'
+                    : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-strong)]',
+                )}
+              >
+                {resolved.primaryLabel}
+              </button>
+              <button
+                type="button"
+                aria-pressed={libraryView === 'matter'}
+                onClick={() => handleSwitchLibraryView('matter')}
+                className={cn(
+                  'rounded-md border-0 px-2.5 py-1 text-[11px] font-bold cursor-pointer transition-colors',
+                  libraryView === 'matter'
+                    ? 'bg-[var(--surface-elevated-strong)] text-[var(--accent-strong)] shadow-xs'
+                    : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-strong)]',
+                )}
+              >
+                日常断事
+              </button>
+            </div>
+          ) : null}
         </DialogHeader>
 
-        <DialogBody className="grid gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {filters.map((f) => (
-              <Button
-                key={f.value}
-                variant={activeFilter === f.value ? 'pillActive' : 'pill'}
-                size="xs"
-                onClick={() => setActiveFilter(f.value)}
-              >
-                {f.label}
-              </Button>
-            ))}
-          </div>
+        <DialogBody className="flex flex-col gap-3">
+          <div className="grid shrink-0 gap-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {resolved.tabs.map((tab) => {
+                const isActive = !hasSearch && activeFilter === tab.id;
+                return (
+                  <Button
+                    key={tab.id}
+                    variant={isActive ? 'pillActive' : 'pill'}
+                    size="xs"
+                    onClick={() => {
+                      if (hasSearch) setSearchQuery('');
+                      setActiveFilter(tab.id);
+                    }}
+                  >
+                    {tab.label}
+                  </Button>
+                );
+              })}
+            </div>
 
-          <Input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="搜索常见问题关键词..."
-            autoFocus
-          />
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]"
+                aria-hidden="true"
+              />
+              <Input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="搜索关键词（如：跳槽、正缘、二胎、复合、官司…）"
+                className="pl-8 pr-8"
+                autoFocus
+              />
+              {hasSearch ? (
+                <button
+                  type="button"
+                  aria-label="清空搜索"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute top-1/2 right-2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md border-0 bg-transparent text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-strong)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
+            </div>
+          </div>
 
           {matchedSections.length === 0 ? (
             <div className="py-10 text-center text-xs text-[var(--text-muted)]">
-              没有找到匹配的问题
+              没有找到匹配的问题，试试换个关键词
             </div>
           ) : (
             <div className="grid gap-4">
@@ -380,25 +449,43 @@ function QuestionInspirationDialog({ session }: { session: InspirationModalSessi
                       {sec.heading}
                     </h3>
                   ) : null}
-                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {sec.items.map((item) => {
-                      const isSelected = session?.selectedQuestion === item.question;
+                      const selectValue = item.prompt ?? item.question;
+                      const isSelected =
+                        Boolean(session?.selectedQuestion) &&
+                        (session?.selectedQuestion === item.question ||
+                          session?.selectedQuestion === selectValue);
                       return (
                         <button
                           key={item.id}
                           type="button"
                           onClick={() => {
-                            session?.onSelect(item.question);
+                            session?.onSelect(selectValue);
                             closeQuestionInspirationSession();
                           }}
                           className={cn(
-                            'rounded-xl border px-3 py-2.5 text-left text-xs leading-relaxed cursor-pointer transition-colors',
+                            'flex flex-col items-start gap-1 rounded-xl border px-3 py-2.5 text-left cursor-pointer transition-colors',
                             isSelected
-                              ? 'border-[var(--accent-strong)] bg-[var(--state-selected-surface)] font-bold text-[var(--state-selected-text)]'
+                              ? 'border-[var(--accent-strong)] bg-[var(--state-selected-surface)] text-[var(--state-selected-text)]'
                               : 'border-[var(--border-soft)] bg-[var(--surface-soft)] text-[var(--text-primary)] hover:border-[var(--border-contrast)] hover:bg-[var(--surface-base)]',
                           )}
                         >
-                          {item.question}
+                          {item.label ? (
+                            <span
+                              className={cn(
+                                'inline-flex items-center rounded-md px-1.5 py-0.5 text-[10.5px] font-bold leading-none',
+                                isSelected
+                                  ? 'bg-[var(--accent-strong)] text-white'
+                                  : 'border border-[var(--border-soft)] bg-[var(--surface-base)] text-[var(--accent-deep)]',
+                              )}
+                            >
+                              {item.label}
+                            </span>
+                          ) : null}
+                          <span className={cn('text-xs leading-relaxed', isSelected && 'font-semibold')}>
+                            {item.question}
+                          </span>
                         </button>
                       );
                     })}

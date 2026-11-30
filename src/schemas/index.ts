@@ -106,3 +106,31 @@ export function createRepromptInput(enabled: readonly Method[]) {
 }
 
 export const repromptInput = createRepromptInput(methodIds);
+
+export const responseMode = z.enum(['compact', 'full']).optional();
+
+export function createCalculateRequest(enabled: readonly Method[]) {
+  return z.object({
+    method: z.enum(enabled),
+    input: z.record(z.string(), z.unknown()),
+    responseMode,
+    outputLanguage,
+  }).strict();
+}
+
+export function createRepromptRequest(enabled: readonly Method[]) {
+  const { method, result, ...common } = createRepromptInput(enabled).shape;
+  return z.object({
+    ...common,
+    method: method.optional(),
+    result: result.optional(),
+    repromptToken: z.string().min(1).optional().describe('上一轮 compact 结果的 repromptToken，可代替 method 与完整 result。'),
+    responseMode: responseMode.describe('已弃用的兼容字段；追问始终返回相同的提示词响应结构。').meta({ deprecated: true }),
+  }).strict().refine(
+    ({ method, result, repromptToken }) => repromptToken !== undefined ? result === undefined : method !== undefined && result !== undefined,
+    '请提供 repromptToken，或同时提供 method 与完整 result。',
+  ).meta({ oneOf: [
+    { required: ['repromptToken'], not: { required: ['result'] } },
+    { required: ['method', 'result'], not: { required: ['repromptToken'] } },
+  ] });
+}

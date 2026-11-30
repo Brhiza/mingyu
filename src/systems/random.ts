@@ -14,6 +14,7 @@ export function randomContext(source?: () => number) {
     return value;
   }
   function integer(max: number) {
+    if (!Number.isInteger(max) || max < 1 || max > range) throw new RangeError('随机整数上限必须是 1 至 2^32 的整数。');
     const bucket = Math.floor(range / max);
     const limit = bucket * max;
     let value: number;

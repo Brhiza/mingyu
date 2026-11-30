@@ -203,6 +203,69 @@ function isPillar(value: unknown): value is BaziPillarData {
   );
 }
 
+interface BaziStartAge {
+  years?: number;
+  months?: number;
+  days?: number;
+}
+
+interface BaziApproxFortune {
+  direction?: 'forward' | 'backward';
+  minStartAge?: BaziStartAge;
+  maxStartAge?: BaziStartAge;
+  cycles?: BaziFortuneCycle[];
+  limitation?: string;
+}
+
+interface BaziUnknownSegment {
+  startTimestamp: number;
+  endTimestamp: number;
+  timezone: number;
+  localStart?: { year: number; month: number; day: number; hour: number; minute: number; second: number };
+  pillars: BaziChartPayload['chart']['pillars'];
+  shensha?: BaziChartPayload['chart']['shensha'];
+  strength?: unknown;
+  patternOverview?: unknown;
+  usefulGod?: unknown;
+  climateDecision?: unknown;
+  natalFacts?: unknown;
+}
+
+interface BaziUnknownBundle {
+  input?: {
+    gender?: string;
+    birthRange?: unknown;
+  };
+  unknown: {
+    input?: { timeStandard?: string };
+    source?: {
+      solarDate?: string;
+      shichen?: { index: number; startHour: number; endHour: number };
+    };
+    possible?: Record<string, string[]>;
+    segments: BaziUnknownSegment[];
+    approximateFortune?: BaziApproxFortune;
+  };
+}
+
+function formatApproxAgeText(age?: BaziStartAge): string {
+  if (!age) return '0岁';
+  const y = age.years ?? 0;
+  const m = age.months ?? 0;
+  const d = age.days ?? 0;
+  return `${y}岁${m ? `${m}月` : ''}${d ? `${d}天` : ''}`;
+}
+
+function formatSegmentLocalClock(seg: BaziUnknownSegment): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (seg.localStart) {
+    const s = seg.localStart;
+    return `${s.year}-${pad(s.month)}-${pad(s.day)} ${pad(s.hour)}:${pad(s.minute)}:${pad(s.second)}`;
+  }
+  const d = new Date(seg.startTimestamp + (seg.timezone || 8) * 3600_000);
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
+}
+
 function extractBaziPayload(value: unknown): BaziChartPayload | undefined {
   const data = unwrapBoardData(value);
   if (!data || !data.chart || typeof data.chart !== 'object') return undefined;
@@ -213,6 +276,57 @@ function extractBaziPayload(value: unknown): BaziChartPayload | undefined {
     return undefined;
   }
   return data as unknown as BaziChartPayload;
+}
+
+function extractBaziUnknownBundle(value: unknown): BaziUnknownBundle | undefined {
+  const data = unwrapBoardData(value);
+  if (!data || data.chart) return undefined;
+  const unknown = data.unknown as Record<string, unknown> | undefined;
+  if (!unknown || !Array.isArray(unknown.segments) || unknown.segments.length === 0) return undefined;
+  const firstSeg = unknown.segments[0] as Record<string, unknown> | undefined;
+  const pillars = firstSeg?.pillars as Record<string, unknown> | undefined;
+  if (!pillars || !isPillar(pillars.year) || !isPillar(pillars.month) || !isPillar(pillars.day) || !isPillar(pillars.hour)) {
+    return undefined;
+  }
+  return data as unknown as BaziUnknownBundle;
+}
+
+function segmentToChartPayload(
+  seg: BaziUnknownSegment,
+  bundle: BaziUnknownBundle,
+  forThreePillar: boolean,
+): BaziChartPayload {
+  const approx = bundle.unknown.approximateFortune;
+  const dateOnly = bundle.unknown.source?.solarDate;
+  const localClock = forThreePillar && dateOnly
+    ? `${dateOnly} 12:00:00`
+    : formatSegmentLocalClock(seg);
+  return {
+    ...(bundle.input ? { input: bundle.input } : {}),
+    chart: {
+      basis: {
+        localDateTime: localClock,
+        timeStandard: bundle.unknown.input?.timeStandard,
+        utcTimestamp: seg.startTimestamp,
+      },
+      pillars: seg.pillars,
+      shensha: seg.shensha,
+      ...(seg.strength ? { strength: seg.strength } : {}),
+      ...(seg.patternOverview ? { patternOverview: seg.patternOverview } : {}),
+      ...(seg.usefulGod ? { usefulGod: seg.usefulGod } : {}),
+      ...(seg.climateDecision ? { climateDecision: seg.climateDecision } : {}),
+      ...(seg.natalFacts ? { natalFacts: seg.natalFacts } : {}),
+    },
+    ...(approx?.cycles?.length
+      ? {
+          fortune: {
+            direction: approx.direction,
+            startAge: approx.minStartAge,
+            cycles: approx.cycles,
+          },
+        }
+      : {}),
+  } as BaziChartPayload;
 }
 
 function termButton(
@@ -308,46 +422,59 @@ function groupShenshaByPosition(entries: BaziShenshaEntry[] | undefined): Record
   return map;
 }
 
-export function renderBaziBoard(container: HTMLElement, value: unknown): boolean {
-  const payload = extractBaziPayload(value);
-  if (!payload) {
-    container.hidden = true;
-    container.replaceChildren();
-    return false;
-  }
+interface BaziShellOptions {
+  hideHourColumn?: boolean;
+  degradedChips?: string[];
+  approximateFortune?: BaziApproxFortune;
+  subtitleOverride?: string;
+}
 
+function buildBaziChartShell(
+  payload: BaziChartPayload,
+  openTerm: (query: string) => void,
+  options?: BaziShellOptions,
+): HTMLElement {
   const { chart, fortune } = payload;
+  const hideHourColumn = options?.hideHourColumn === true;
+  const approxFortune = options?.approximateFortune;
   const located = payload.located;
   const annualPillar = located?.year ?? payload.timeline?.year;
   const activeCycleIndex = located?.cycle?.index;
   const startYears = fortune?.startAge?.years ?? 0;
   const cyclesList = fortune?.cycles ?? [];
 
-  const columns: Array<{ key: PillarKey; label: string; caption?: string; pillar: BaziPillarData; isDay?: boolean }> = [
+  const columns: Array<{ key: PillarKey; label: string; caption?: string; pillar: BaziPillarData; isDay?: boolean; isUnknown?: boolean }> = [
     { key: 'year', label: '年柱', pillar: chart.pillars.year },
     { key: 'month', label: '月柱', pillar: chart.pillars.month },
     { key: 'day', label: '日柱', caption: '日主', pillar: chart.pillars.day, isDay: true },
-    { key: 'hour', label: '时柱', pillar: chart.pillars.hour },
+    { key: 'hour', label: '时柱', caption: hideHourColumn ? '未知' : undefined, pillar: chart.pillars.hour, isUnknown: hideHourColumn },
   ];
-  const shenshaByPos = groupShenshaByPosition(chart.shensha?.entries);
+  const filteredShenshaEntries = hideHourColumn
+    ? chart.shensha?.entries?.filter((e) => e.position !== 'hour')
+    : chart.shensha?.entries;
+  const shenshaByPos = groupShenshaByPosition(filteredShenshaEntries);
 
-  const termPanel = createTermPanel();
-  const openTerm = (query: string) => termPanel.open(query);
-
-  const shell = el('section', { className: 'board-card bazi-board-shell', ariaLabel: '八字四柱命盘' });
+  const shell = el('section', {
+    className: 'board-card bazi-board-shell',
+    ariaLabel: hideHourColumn ? '八字三柱命盘（未知时辰）' : '八字四柱命盘',
+  });
 
   // 头部信息
   const head = el('div', { className: 'board-head' });
   const titleGroup = el('div', { className: 'board-title-group' });
-  titleGroup.append(el('h3', { className: 'board-title', text: '八字四柱盘' }));
-  if (chart.basis?.localDateTime) {
+  titleGroup.append(el('h3', { className: 'board-title', text: hideHourColumn ? '八字三柱盘' : '八字四柱盘' }));
+  const subtitleText = options?.subtitleOverride ?? chart.basis?.localDateTime?.replace('T', ' ');
+  if (subtitleText) {
     titleGroup.append(
-      el('span', { className: 'board-subtitle', text: chart.basis.localDateTime.replace('T', ' ') }),
+      el('span', { className: 'board-subtitle', text: subtitleText }),
     );
   }
   head.append(titleGroup);
 
   const metaChips = el('div', { className: 'board-chips' });
+  for (const chipLabel of options?.degradedChips ?? []) {
+    metaChips.append(el('span', { className: 'board-chip is-accent', text: chipLabel }));
+  }
   if (chart.basis?.timeStandard) {
     const stdMap: Record<string, string> = {
       'true-solar': '真太阳时',
@@ -367,7 +494,14 @@ export function renderBaziBoard(container: HTMLElement, value: unknown): boolean
       }),
     );
   }
-  if (fortune?.startAge) {
+  if (approxFortune) {
+    metaChips.append(
+      el('span', {
+        className: 'board-chip is-accent',
+        text: `参考起运 ${formatApproxAgeText(approxFortune.minStartAge)}～${formatApproxAgeText(approxFortune.maxStartAge)}（估算）`,
+      }),
+    );
+  } else if (fortune?.startAge) {
     const years = fortune.startAge.years ?? 0;
     const months = fortune.startAge.months ?? 0;
     const days = fortune.startAge.days ?? 0;
@@ -378,7 +512,7 @@ export function renderBaziBoard(container: HTMLElement, value: unknown): boolean
       }),
     );
   }
-  const firstCycleTs = fortune?.cycles?.[0]?.startTimestamp;
+  const firstCycleTs = !approxFortune ? fortune?.cycles?.[0]?.startTimestamp : undefined;
   if (firstCycleTs) {
     const dt = new Date(firstCycleTs + 8 * 3600_000);
     const yyyy = dt.getUTCFullYear();
@@ -521,7 +655,7 @@ export function renderBaziBoard(container: HTMLElement, value: unknown): boolean
   );
   let showFortuneColumns = hasFortuneColumnsAvailable;
 
-  const visibleStems = new Set(columns.map((c) => c.pillar.gan).filter(Boolean));
+  const visibleStems = new Set(columns.filter((c) => !c.isUnknown).map((c) => c.pillar.gan).filter(Boolean));
   const modeBar = el('div', { className: 'bazi-table-mode-bar' });
   const modeHint = el('span', { className: 'bazi-table-mode-hint' });
   const modeToggleGroup = el('div', { className: 'bazi-table-mode-pills', role: 'group', ariaLabel: '盘面显示列切换' });
@@ -542,6 +676,7 @@ export function renderBaziBoard(container: HTMLElement, value: unknown): boolean
     caption?: string;
     pillar: BaziPillarData;
     isDay?: boolean;
+    isUnknown?: boolean;
     isFortune?: boolean;
     isFortuneStart?: boolean;
     shensha: string[];
@@ -550,7 +685,7 @@ export function renderBaziBoard(container: HTMLElement, value: unknown): boolean
   const renderPillarsTable = () => {
     const displayColumns: DisplayColumn[] = columns.map((col) => ({
       ...col,
-      shensha: shenshaByPos[col.key] ?? [],
+      shensha: col.isUnknown ? [] : (shenshaByPos[col.key] ?? []),
     }));
 
     if (showFortuneColumns && hasFortuneColumnsAvailable) {
@@ -720,6 +855,21 @@ export function renderBaziBoard(container: HTMLElement, value: unknown): boolean
     // 命式主格（天干十神 → 超大宋楷干支 → 地支十神）
     table.append(el('div', { className: 'bazi-pillars-cell is-label is-pillar-label', text: '命式' }));
     for (const col of displayColumns) {
+      if (col.isUnknown) {
+        const unknownBox = el('div', { className: 'bazi-pillar-value is-unknown' });
+        unknownBox.append(
+          el('span', { className: 'bazi-pillar-tengod', text: '未定' }),
+          el(
+            'div',
+            { className: 'bazi-pillar-ganzhi' },
+            el('span', { className: 'bazi-ganzhi-symbol', text: '未' }),
+            el('span', { className: 'bazi-ganzhi-symbol', text: '知' }),
+          ),
+          el('span', { className: 'bazi-pillar-tengod is-branch-god', text: '三柱' }),
+        );
+        table.append(el('div', { className: 'bazi-pillars-cell is-pillar' }, unknownBox));
+        continue;
+      }
       const ganTenGod = col.pillar.tenGod ?? (col.isDay ? '日主' : '—');
       const zhiTenGod = col.pillar.hiddenStems?.[0]?.tenGod ?? '—';
       const ganWx = col.pillar.stemElement ?? getWuxing(col.pillar.gan);
@@ -755,12 +905,12 @@ export function renderBaziBoard(container: HTMLElement, value: unknown): boolean
     // 藏干行（天干五行色 + 十神小字）
     table.append(el('div', { className: 'bazi-pillars-cell is-label', text: '藏干' }));
     for (const col of displayColumns) {
-      const hidden = col.pillar.hiddenStems ?? [];
+      const hidden = col.isUnknown ? [] : (col.pillar.hiddenStems ?? []);
       const cell = el('div', {
         className: `bazi-pillars-cell is-hidden-stems${colToneClass(col)}`.trim(),
       });
       if (!hidden.length) {
-        cell.append(el('span', { className: 'bazi-shensha-empty', text: '无' }));
+        cell.append(el('span', { className: 'bazi-shensha-empty', text: col.isUnknown ? '—' : '无' }));
       } else {
         const hasAnyRevealed = hidden.some((item) => visibleStems.has(item.stem));
         const list = el('div', {
@@ -792,11 +942,12 @@ export function renderBaziBoard(container: HTMLElement, value: unknown): boolean
     // 纳音
     table.append(el('div', { className: 'bazi-pillars-cell is-label', text: '纳音' }));
     for (const col of displayColumns) {
+      const naYin = col.isUnknown ? '—' : (col.pillar.naYin ?? '—');
       table.append(
         el(
           'div',
           { className: `bazi-pillars-cell${colToneClass(col)}`.trim() },
-          termButton(col.pillar.naYin ?? '—', col.pillar.naYin ?? '', openTerm, { className: 'bazi-meta-btn' }),
+          termButton(naYin, naYin === '—' ? '' : naYin, openTerm, { className: 'bazi-meta-btn' }),
         ),
       );
     }
@@ -804,7 +955,7 @@ export function renderBaziBoard(container: HTMLElement, value: unknown): boolean
     // 自坐
     table.append(el('div', { className: 'bazi-pillars-cell is-label', text: '自坐' }));
     for (const col of displayColumns) {
-      const selfStage = col.pillar.selfLifeStage ?? '—';
+      const selfStage = col.isUnknown ? '—' : (col.pillar.selfLifeStage ?? '—');
       table.append(
         el(
           'div',
@@ -817,7 +968,7 @@ export function renderBaziBoard(container: HTMLElement, value: unknown): boolean
     // 星运（十二长生）
     table.append(el('div', { className: 'bazi-pillars-cell is-label', text: '星运' }));
     for (const col of displayColumns) {
-      const stage = col.pillar.lifeStage ?? '—';
+      const stage = col.isUnknown ? '—' : (col.pillar.lifeStage ?? '—');
       table.append(
         el(
           'div',
@@ -831,12 +982,12 @@ export function renderBaziBoard(container: HTMLElement, value: unknown): boolean
     const dayVoidSet = new Set(chart.pillars.day.voidBranches ?? []);
     table.append(el('div', { className: 'bazi-pillars-cell is-label', text: '空亡' }));
     for (const col of displayColumns) {
-      const voids = col.pillar.voidBranches?.length ? col.pillar.voidBranches.join('') : '无';
-      const isHitDayVoid = !col.isDay && dayVoidSet.has(col.pillar.zhi);
+      const voids = col.isUnknown ? '—' : (col.pillar.voidBranches?.length ? col.pillar.voidBranches.join('') : '无');
+      const isHitDayVoid = !col.isUnknown && !col.isDay && dayVoidSet.has(col.pillar.zhi);
       const cell = el('div', {
         className: `bazi-pillars-cell is-multiline${colToneClass(col)}`.trim(),
       });
-      cell.append(termButton(voids, '旬空', openTerm, { className: 'bazi-meta-btn' }));
+      cell.append(termButton(voids, voids === '—' ? '' : '旬空', openTerm, { className: 'bazi-meta-btn' }));
       if (isHitDayVoid) {
         cell.append(el('span', { className: 'bazi-void-hit-badge', text: '日空', title: `${col.label}地支${col.pillar.zhi}落入日柱旬空` }));
       }
@@ -851,7 +1002,7 @@ export function renderBaziBoard(container: HTMLElement, value: unknown): boolean
         className: `bazi-pillars-cell is-shensha${colToneClass(col)}`.trim(),
       });
       if (!items.length) {
-        cell.append(el('span', { className: 'bazi-shensha-empty', text: col.isFortune ? '—' : '无' }));
+        cell.append(el('span', { className: 'bazi-shensha-empty', text: col.isFortune || col.isUnknown ? '—' : '无' }));
       } else {
         const list = el('div', { className: 'bazi-shensha-list' });
         for (const item of items) {
@@ -1052,7 +1203,11 @@ export function renderBaziBoard(container: HTMLElement, value: unknown): boolean
     const secTitleWrap = el('div', { className: 'bazi-dayun-head-left' });
     secTitleWrap.append(el('div', { className: 'bazi-dayun-title', text: '岁运' }));
     const subParts: string[] = [];
-    if (fortune?.startAge) subParts.push(`${startYears}岁起运`);
+    if (approxFortune) {
+      subParts.push(`区间估算起运 ${formatApproxAgeText(approxFortune.minStartAge)}～${formatApproxAgeText(approxFortune.maxStartAge)}（未定精确交运日）`);
+    } else if (fortune?.startAge) {
+      subParts.push(`${startYears}岁起运`);
+    }
     if (located?.smallFortune?.pillar?.ganZhi) {
       subParts.push(
         `小运 ${located.smallFortune.pillar.ganZhi}${located.smallFortune.nominalAge ? `(${located.smallFortune.nominalAge}岁)` : ''}`,
@@ -1642,9 +1797,130 @@ export function renderBaziBoard(container: HTMLElement, value: unknown): boolean
   const finalDetailBar = createBoardDetailBar([strengthBasisTrigger, fortuneShenshaTrigger]);
   if (finalDetailBar) shell.append(finalDetailBar);
 
-  shell.append(termPanel.element);
+  return shell;
+}
 
+function formatHm(timestamp: number, timezone: number): string {
+  const d = new Date(timestamp + (timezone || 8) * 3600_000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+}
+
+export function renderBaziBoard(container: HTMLElement, value: unknown): boolean {
+  const exactPayload = extractBaziPayload(value);
+  const termPanel = createTermPanel();
+  const openTerm = (query: string) => termPanel.open(query);
+
+  if (exactPayload) {
+    const shell = buildBaziChartShell(exactPayload, openTerm);
+    shell.append(termPanel.element);
+    container.hidden = false;
+    container.replaceChildren(shell);
+    return true;
+  }
+
+  const unknownBundle = extractBaziUnknownBundle(value);
+  if (!unknownBundle) {
+    container.hidden = true;
+    container.replaceChildren();
+    return false;
+  }
+
+  const { unknown, input } = unknownBundle;
+  const segments = unknown.segments;
+  const isPureUnknownDay = !unknown.source?.shichen && !input?.birthRange && segments.length > 1;
+  const approxFortune = unknown.approximateFortune;
+
+  const boundaryNotes: string[] = [];
+  if (unknown.possible?.year && unknown.possible.year.length > 1) {
+    boundaryNotes.push(`年柱跨交界（${unknown.possible.year.join('/')}）`);
+  }
+  if (unknown.possible?.month && unknown.possible.month.length > 1) {
+    boundaryNotes.push(`月柱跨节气（${unknown.possible.month.join('/')}）`);
+  }
+  if (unknown.possible?.day && unknown.possible.day.length > 1) {
+    boundaryNotes.push(`日柱跨换日（${unknown.possible.day.join('/')}）`);
+  }
+
+  const renderForSelection = (index: number): HTMLElement => {
+    const isThreePillar = index < 0;
+    const seg = segments[isThreePillar ? 0 : index] ?? segments[0]!;
+    const synthetic = segmentToChartPayload(seg, unknownBundle, isThreePillar);
+    const degradedChips: string[] = [];
+    if (isThreePillar) {
+      degradedChips.push('未知时辰 · 三柱排盘');
+    } else if (unknown.source?.shichen) {
+      degradedChips.push(segments.length === 1 ? '指定时辰降级盘' : `时辰跨界候选 ${index + 1}/${segments.length}`);
+    } else if (input?.birthRange) {
+      degradedChips.push(segments.length === 1 ? '出生范围降级盘' : `出生范围候选 ${index + 1}/${segments.length}`);
+    } else {
+      degradedChips.push(`候选时辰 ${formatHm(seg.startTimestamp, seg.timezone)} ${seg.pillars.hour.ganZhi}时`);
+    }
+    if (isThreePillar && boundaryNotes.length) {
+      degradedChips.push(`${boundaryNotes.join('、')}（暂列主段）`);
+    }
+    return buildBaziChartShell(synthetic, openTerm, {
+      hideHourColumn: isThreePillar,
+      degradedChips,
+      approximateFortune: approxFortune,
+      subtitleOverride: isThreePillar
+        ? `${unknown.source?.solarDate ?? ''}（时辰未知）`.trim()
+        : `${formatHm(seg.startTimestamp, seg.timezone)}–${formatHm(seg.endTimestamp, seg.timezone)}`,
+    });
+  };
+
+  if (!isPureUnknownDay && segments.length === 1) {
+    const shell = renderForSelection(0);
+    shell.append(termPanel.element);
+    container.hidden = false;
+    container.replaceChildren(shell);
+    return true;
+  }
+
+  const wrapper = el('div', { className: 'bazi-unknown-board-wrap' });
+  const tabBar = el('div', { className: 'wb-tabs bazi-candidate-tabs', role: 'tablist', ariaLabel: '八字候选时段切换' });
+  const boardHost = el('div');
+  let activeIndex = isPureUnknownDay ? -1 : 0;
+
+  const entries: Array<{ index: number; label: string }> = [];
+  if (isPureUnknownDay) {
+    entries.push({ index: -1, label: '三柱（未知时辰）' });
+  }
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i]!;
+    entries.push({
+      index: i,
+      label: `${formatHm(seg.startTimestamp, seg.timezone)} ${seg.pillars.hour.ganZhi}时`,
+    });
+  }
+
+  const buttons: Array<{ index: number; btn: HTMLButtonElement }> = [];
+  const updateSelection = (nextIndex: number) => {
+    activeIndex = nextIndex;
+    for (const item of buttons) {
+      const selected = item.index === activeIndex;
+      item.btn.classList.toggle('is-active', selected);
+      item.btn.setAttribute('aria-selected', String(selected));
+    }
+    boardHost.replaceChildren(renderForSelection(activeIndex));
+  };
+
+  for (const item of entries) {
+    const btn = el('button', {
+      type: 'button',
+      role: 'tab',
+      className: `wb-tab${item.index === activeIndex ? ' is-active' : ''}`,
+      text: item.label,
+      onClick: () => updateSelection(item.index),
+    });
+    btn.setAttribute('aria-selected', String(item.index === activeIndex));
+    buttons.push({ index: item.index, btn });
+    tabBar.append(btn);
+  }
+
+  boardHost.replaceChildren(renderForSelection(activeIndex));
+  wrapper.append(tabBar, boardHost, termPanel.element);
   container.hidden = false;
-  container.replaceChildren(shell);
+  container.replaceChildren(wrapper);
   return true;
 }

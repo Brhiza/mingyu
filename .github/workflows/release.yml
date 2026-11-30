@@ -6,26 +6,49 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
-    name: 构建并发布单文件产物
+  build:
+    name: 构建并验证发布产物
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - name: 检出仓库
         uses: actions/checkout@v4
-
-      - name: 安装 pnpm
-        uses: pnpm/action-setup@v4
         with:
-          version: 11.25.0
+          persist-credentials: false
 
       - name: 安装 Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
+
+      - name: 验证发版标签
+        id: version
+        if: github.ref_type == 'tag'
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync, readFileSync } from 'node:fs';
+          const tag = process.env.GITHUB_REF_NAME;
+          // SemVer 2.0.0: numeric prerelease identifiers cannot have leading zeroes.
+          const number = '(?:0|[1-9][0-9]*)';
+          const identifier = `(?:${number}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)`;
+          const pattern = new RegExp(`^v${number}\\.${number}\\.${number}(?:-(${identifier}(?:\\.${identifier})*))?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$`);
+          const match = pattern.exec(tag);
+          if (!match) throw new Error(`标签 ${tag} 不是合法的 v<SemVer>。`);
+          const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+          if (tag !== `v${version}`) throw new Error(`标签 ${tag} 与 package.json 版本 ${version} 不一致。`);
+          appendFileSync(process.env.GITHUB_OUTPUT, `prerelease=${Boolean(match[1])}\n`);
+          NODE
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          cache: true
 
       - name: 安装依赖
         run: pnpm install --frozen-lockfile
@@ -35,37 +58,74 @@ jobs:
           pnpm typecheck
           pnpm test
 
-      - name: 构建独立 CLI、Skill 与 MCP 产物
+      - name: 构建 Web 与验证 Worker
+        run: |
+          pnpm build
+          pnpm check:worker-profile
+
+      - name: 构建独立 CLI、Skill、MCP 与八字精简预设
         run: |
           pnpm build:cli
-          pnpm build:skill
+          MINGYU_SKILL_CLI_PATH=dist-cli/mingyu.mjs pnpm build:skill
           pnpm build:mcp
+          pnpm build:cli-variant -- --preset=bazi
           pnpm check:mcp-profile
 
-      - name: 整理发布产物与校验值
+      - name: 归档并校验发布产物
         shell: bash
         run: |
-          mkdir -p release-artifacts
-          cp dist-cli/mingyu.mjs release-artifacts/mingyu.mjs
-          cp dist-cli/mingyu-skill.zip release-artifacts/mingyu-skill.zip
-          (cd dist-mcp && zip -qr ../release-artifacts/mingyu-mcp.zip .)
-          (cd release-artifacts && sha256sum mingyu.mjs mingyu-skill.zip mingyu-mcp.zip > SHA256SUMS.txt)
+          artifacts="$RUNNER_TEMP/mingyu-release"
+          extracted="$(mktemp -d "$RUNNER_TEMP/mingyu-smoke.XXXXXX")"
+          mkdir -p "$artifacts"
+          cp dist-cli/mingyu.mjs dist-cli/mingyu-skill.zip "$artifacts/"
+          (cd dist-mcp && zip -qr "$artifacts/mingyu-mcp.zip" .)
+          (
+            cd "$artifacts"
+            sha256sum mingyu.mjs mingyu-skill.zip mingyu-mcp.zip > SHA256SUMS.txt
+            sha256sum --check SHA256SUMS.txt
+            unzip -q mingyu-skill.zip -d "$extracted/skill"
+            unzip -q mingyu-mcp.zip -d "$extracted/mcp"
+          )
+          node scripts/smoke-release.mjs "$artifacts/mingyu.mjs" "$extracted/skill/mingyu" "$extracted/mcp"
 
-      - name: 上传工作流构建产物
+      - name: 上传已验证的工作流产物
         uses: actions/upload-artifact@v4
         with:
-          name: mingyu-release-${{ github.run_number }}
-          path: release-artifacts/
+          name: mingyu-release
+          path: ${{ runner.temp }}/mingyu-release/
+          if-no-files-found: error
           retention-days: 14
 
-      - name: 发布 GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+  publish:
+    name: 发布 GitHub Release
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: 下载已验证的产物
+        uses: actions/download-artifact@v4
+        with:
+          name: mingyu-release
+          path: ${{ runner.temp }}/mingyu-release/
+
+      - name: 校验下载并发布
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
         run: |
+          cd "$RUNNER_TEMP/mingyu-release"
+          sha256sum --check SHA256SUMS.txt
+          flags=()
+          if [[ "$PRERELEASE" == "true" ]]; then
+            flags+=(--prerelease)
+          fi
           gh release create "$GITHUB_REF_NAME" \
-            release-artifacts/* \
+            mingyu.mjs mingyu-skill.zip mingyu-mcp.zip SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
             --generate-notes \
-            --title "命语 ${GITHUB_REF_NAME#v}"
+            --title "命语 ${GITHUB_REF_NAME#v}" \
+            "${flags[@]}"

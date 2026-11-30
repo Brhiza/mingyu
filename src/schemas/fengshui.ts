@@ -18,6 +18,7 @@ export const almanacInput = z.object({
   page: z.object({ offset: z.number().int().min(0).max(179).optional(), limit: z.number().int().min(1).max(180).optional() }).strict().optional().describe('按日期分页；offset 从 0 开始，limit 默认 7。省略 page 返回完整范围。'),
   participants: z.array(z.object({ name: z.string().trim().min(1).max(100), birth: baziBirth, gender: z.enum(['male', 'female']).optional() }).strict()).max(30).optional().describe('参与人的出生资料，年支与日支用于候选日及时辰冲突核对。'),
   includeBaziMatch: z.boolean().optional().describe('按需结合参与人精确出生八字喜用五行与避忌五行，匹配候选日与时辰干支五行并参与排序。'),
+  screeningMode: z.enum(['standard', 'strict']).optional().describe('严格初筛将事项未列宜、交节及主要大煞列为明确限制。'),
   includeMoonPhase: z.boolean().optional().describe('按需计算每日北京时间正午的月相背景；不参与择日初筛。'),
   weekendPreference: z.enum(['any', 'prefer', 'avoid']).optional(),
   timePreferences: uniqueArray(z.array(z.enum(['work-hours', 'morning', 'afternoon'])).max(3), '时段偏好不得重复').optional(),
@@ -34,7 +35,11 @@ export const bazhaiInput = z.object({
   person: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('gua'), mingGua: z.enum(['坎', '艮', '震', '巽', '离', '坤', '兑', '乾']) }).strict(),
     z.object({ kind: z.literal('birth'), year: z.number().int().min(1900).max(2100), gender: z.enum(['male', 'female']), month: z.number().int().min(1).max(12).optional(), day: z.number().int().min(1).max(31).optional(),
-      clock: z.object({ hour: z.number().int().min(0).max(23), minute: z.number().int().min(0).max(59), second: z.number().int().min(0).max(59) }).strict().optional(),
+      clock: z.union([
+        z.object({ hour: z.number().int().min(0).max(23), minute: z.number().int().min(0).max(59), second: z.number().int().min(0).max(59) }).strict(),
+        z.object({ kind: z.literal('shichen'), index: z.number().int().min(0).max(12) }).strict(),
+      ]).optional(),
+      applyChinaDst: baziBirth.shape.applyChinaDst,
       timezone: z.number().min(-12).max(14).optional(), timeZoneId: z.string().trim().min(1).max(100).optional() }).strict(),
   ]),
   house: z.discriminatedUnion('kind', [
@@ -55,6 +60,7 @@ export const xuankongInput = z.object({
     degreeMeasurement(['sit', 'facing']),
   ]),
   mode: z.enum(['下卦', '替卦']).optional(),
+  hourDunMode: z.enum(['solstice', 'nearest-jiazi']).optional().describe('流时换遁默认按冬至、夏至节气日，也可按最近甲子日。'),
   confirmJianXiang: z.boolean().optional().describe('替卦需显式确认已核定兼向；角度输入还须确保整个误差范围处于外侧三度。'),
   flow: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('year'), year: z.number().int().min(1900).max(2100) }).strict(),
@@ -79,6 +85,7 @@ export const residentialInput = z.object({
     degreeMeasurement(['sit', 'facing', 'door-to-interior']),
   ]).optional(),
   construction: xuankongInput.shape.construction.optional(), mode: xuankongInput.shape.mode,
+  hourDunMode: xuankongInput.shape.hourDunMode,
   confirmJianXiang: xuankongInput.shape.confirmJianXiang, flow: xuankongInput.shape.flow,
   prompt: z.object({
     schools: uniqueArray(z.array(z.enum(['bazhaimingjing', 'shenshi', 'hecan'])).max(3), '解读流派不得重复。').optional(),

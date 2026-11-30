@@ -6,6 +6,7 @@
  * 2. 破格因子与救应链（具体病灶干支 → 所需救应机制 → 原局是否已救成）
  * 3. 格局、调候与旺衰扶抑之间的层级优先级关系
  */
+import { ordinaryPatternRuleFromLabel, type OrdinaryPatternRule } from './pattern';
 import type { BaziPillar, PillarName } from './pillars';
 import { detectBaziSpecialPatterns, type SpecialPatternMatch } from './special-patterns';
 import type { buildDayMasterStrength } from './strength';
@@ -76,7 +77,7 @@ export function buildPatternRelations(input: {
   pillars: Pillars;
   strength: Strength;
   patternOverview: { pattern: string; source: string };
-  ordinaryPattern: { candidate: string };
+  ordinaryPattern: { candidate: string; rule?: OrdinaryPatternRule };
   usefulGod: UsefulGodResult;
 }): PatternRelationsResult {
   const { pillars, strength, patternOverview, ordinaryPattern, usefulGod } = input;
@@ -87,6 +88,7 @@ export function buildPatternRelations(input: {
 
   const mainPat = patternOverview.pattern;
   const ordPat = ordinaryPattern.candidate;
+  const ordinaryRule = ordinaryPattern.rule ?? ordinaryPatternRuleFromLabel(ordPat);
   const isSpecial = patternOverview.source !== '普通月令取格候选';
   const isStrong = ['身强', '偏强', '极强'].includes(strength.status);
 
@@ -162,7 +164,7 @@ export function buildPatternRelations(input: {
   }
 
   // 1f. 财旺生官 / 官印相生
-  if ((ordPat.includes('财') || visWealth.length > 0) && (ordPat.includes('正官') || visOfficer.length > 0)) {
+  if (((ordinaryRule === '正财' || ordinaryRule === '偏财') || visWealth.length > 0) && (ordPat.includes('正官') || visOfficer.length > 0)) {
     synergies.push({
       name: '财旺生官',
       relation: '成格协同',

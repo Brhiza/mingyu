@@ -26,6 +26,7 @@ import { civilDayHour } from './civil-day-hour';
 import { getMonthCommanderAt, type BaziCommanderMode } from './season';
 import { buildNatalFacts } from './natal-facts';
 import { buildDayMasterStrength } from './strength';
+import { detectBaziSpecialPatterns } from './special-patterns';
 import { buildOrdinaryPattern, summarizePattern, type BaziPatternMode } from './pattern';
 import { buildTransformation } from './transformation';
 import { buildQuzhi } from './quzhi';
@@ -109,13 +110,13 @@ function toBeijingSolarTime(timestamp: number) {
   return SolarTime.fromYmdHms(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds());
 }
 
-function resolveTermTimestamp(utcTimestamp: number, solarTermMode?: BaziRules['solarTermMode']) {
+export function resolveBaziTermTimestamp(utcTimestamp: number, solarTermMode?: BaziRules['solarTermMode']) {
   if (solarTermMode !== 'civil-day') return utcTimestamp;
   const d = new Date(utcTimestamp + 8 * 3_600_000);
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23 - 8, 59, 59);
 }
 
-function resolveYearGanZhi(termTimestamp: number, defaultYear: string, yearBoundary?: BaziRules['yearBoundary']) {
+export function resolveBaziYearGanZhi(termTimestamp: number, defaultYear: string, yearBoundary?: BaziRules['yearBoundary']) {
   if (!yearBoundary || yearBoundary === 'lichun') return defaultYear;
   const st = toBeijingSolarTime(termTimestamp);
   if (yearBoundary === 'lunar-new-year') return getYearSixtyCycle(st.getSolarDay().getLunarDay().getYear());
@@ -123,21 +124,14 @@ function resolveYearGanZhi(termTimestamp: number, defaultYear: string, yearBound
   return termName === '冬至' || termName === '小寒' || termName === '大寒' ? stepSixtyCycle(defaultYear, 1) : defaultYear;
 }
 
-function resolveDayHourGanZhi(
-  corrected: number,
-  timezone: number,
-  localGanzhi: { day: string; hour: string },
-  ziHourMode?: BaziRules['ziHourMode'],
-  nightZiStemMode?: BaziRules['nightZiStemMode'],
+export function resolveBaziDayHour(
+  clock: Pick<ReturnType<typeof getCivilDateTimeAtFixedOffset>, 'year' | 'month' | 'day' | 'hour'>,
+  rules: Pick<BaziRules, 'ziHourMode' | 'nightZiStemMode'>,
 ) {
-  if (ziHourMode !== 'split-zi') return { day: localGanzhi.day, hour: localGanzhi.hour };
-  const calcClock = getCivilDateTimeAtFixedOffset(new Date(corrected), timezone);
-  if (calcClock.hour !== 23) return { day: localGanzhi.day, hour: localGanzhi.hour };
-  const earlyZi = civilDayHour({ year: calcClock.year, month: calcClock.month, day: calcClock.day, hour: 0 });
-  return {
-    day: earlyZi.day,
-    hour: nightZiStemMode === 'current-day' ? earlyZi.hour : localGanzhi.hour,
-  };
+  const dayHour = civilDayHour(clock);
+  if (rules.ziHourMode !== 'split-zi' || clock.hour !== 23) return dayHour;
+  const earlyZi = civilDayHour({ ...clock, hour: 0 });
+  return { day: earlyZi.day, hour: rules.nightZiStemMode === 'current-day' ? earlyZi.hour : dayHour.hour };
 }
 
 function buildExtraPalaces(names: PillarNames, termTimestamp: number, dayMaster: string, mingGongMethod: BaziRules['mingGongMethod'] = 'traditional', earthRule?: EarthRule): BaziExtraPalaces {
@@ -194,8 +188,8 @@ export function buildPillarFacts(names: PillarNames, earthRule?: EarthRule): Rec
   return Object.fromEntries(keys.map((key) => [key, buildPillarFact(names[key], dayMaster, key === 'day', earthRule)])) as Record<PillarName, BaziPillar>;
 }
 
-/** 年月由实际瞬时对应的东八区节气确定，日时由当地钟表或真太阳时确定；支持可选排盘口径。 */
-export async function calculateBaziPillars(birth: BaziBirth, gender?: 'male' | 'female', rules?: BaziRules, staticDataset?: StaticDatasetLoader) {
+/** 解析出生钟表和四柱边界，可用于只需要干支的计算。 */
+export async function resolveBaziPillarClock(birth: BaziBirth, rules?: BaziRules) {
   if (!Number.isInteger(birth.year) || birth.year < 1900 || birth.year > 2100) throw new Error('出生年份须在 1900 至 2100 之间。');
   if (!birth.clock || !['exact', 'shichen'].includes(birth.clock.kind)) throw new Error('须提供明确时分秒或时辰。');
   if (birth.clock.kind === 'shichen' && birth.timeStandard === 'true-solar') throw new Error('真太阳时须提供精确出生时分秒。');
@@ -208,19 +202,23 @@ export async function calculateBaziPillars(birth: BaziBirth, gender?: 'male' | '
   const clock = { year: birth.year, month: birth.month, day: birth.day, hour, minute, second, calendar: birth.calendar, leapMonth: birth.leapMonth, timezone: birth.timezone, timeZoneId: birth.timeZoneId, applyChinaDst: birth.applyChinaDst, timeStandard: birth.timeStandard, longitude: birth.longitude };
   const resolved = resolveBirthClock(clock);
   const chinaDstWarning = chinaDstAdvisory(clock);
-  const offsetMinutes = resolved.timezone * 60;
   const { timestamp: corrected, correction: trueSolar } = await correctBirthClock(clock, resolved);
   const resolvedRules = resolveBaziRules(rules);
-  const termTimestamp = resolveTermTimestamp(resolved.utcTimestamp, resolvedRules.solarTermMode);
+  const termTimestamp = resolveBaziTermTimestamp(resolved.utcTimestamp, resolvedRules.solarTermMode);
   const actual = getDivinationTime(new Date(termTimestamp));
-  const local = getDivinationTime(new Date(corrected), offsetMinutes);
-  const dayHour = resolveDayHourGanZhi(corrected, resolved.timezone, local.ganzhi, resolvedRules.ziHourMode, resolvedRules.nightZiStemMode);
+  const calculationClock = getCivilDateTimeAtFixedOffset(new Date(corrected), resolved.timezone);
+  const dayHour = resolveBaziDayHour(calculationClock, resolvedRules);
   const names: PillarNames = {
-    year: resolveYearGanZhi(termTimestamp, actual.ganzhi.year, resolvedRules.yearBoundary),
+    year: resolveBaziYearGanZhi(termTimestamp, actual.ganzhi.year, resolvedRules.yearBoundary),
     month: actual.ganzhi.month,
     day: dayHour.day,
     hour: dayHour.hour,
   };
+  return { names, resolved, chinaDstWarning, trueSolar, resolvedRules, termTimestamp, calculationClock };
+}
+
+export async function calculateBaziPillars(birth: BaziBirth, gender?: 'male' | 'female', rules?: BaziRules, staticDataset?: StaticDatasetLoader) {
+  const { names, resolved, chinaDstWarning, trueSolar, resolvedRules, termTimestamp, calculationClock } = await resolveBaziPillarClock(birth, rules);
   const pillars = buildPillarFacts(names, resolvedRules.earthRule);
   const monthCommander = getMonthCommanderAt(termTimestamp, resolvedRules.commanderMode);
   const strength = buildDayMasterStrength(pillars, monthCommander.stem);
@@ -229,7 +227,8 @@ export async function calculateBaziPillars(birth: BaziBirth, gender?: 'male' | '
   const quzhi = buildQuzhi(pillars);
   const conger = buildCongEr(pillars, strength, monthCommander.stem);
   const extreme = buildExtremePattern(pillars, strength, monthCommander.stem, quzhi, conger);
-  const patternOverview = summarizePattern(ordinaryPattern, transformation, quzhi, conger, extreme, resolvedRules.patternMode);
+  const patternOverview = summarizePattern(ordinaryPattern, transformation, quzhi, conger, extreme, resolvedRules.patternMode,
+      resolvedRules.patternMode === 'special-first' ? detectBaziSpecialPatterns(pillars, strength) : undefined);
   const usefulBaseline = buildUsefulBaseline(pillars, strength, patternOverview, transformation);
   const climateRules = await ensureClimateRulesLoaded(staticDataset);
   const climate = buildClimateCandidates(pillars, strength, patternOverview, getSolarTermName(termTimestamp), climateRules);
@@ -244,7 +243,7 @@ export async function calculateBaziPillars(birth: BaziBirth, gender?: 'male' | '
       ...('usedChinaDstCorrection' in resolved && resolved.usedChinaDstCorrection ? { usedChinaDstCorrection: true } : {}),
       ...(chinaDstWarning ? { chinaDstWarning } : {}),
       timeStandard: birth.timeStandard ?? 'civil',
-      calculationClock: getCivilDateTimeAtFixedOffset(new Date(corrected), resolved.timezone), ...(trueSolar ? { trueSolar } : {}),
+      calculationClock, ...(resolvedRules.earthRule !== 'follow-fire' ? { earthRule: resolvedRules.earthRule } : {}), ...(trueSolar ? { trueSolar } : {}),
       ...(birth.clock.kind === 'shichen' ? { limitation: '时辰按区间中点作为示例；区间内可能跨节气、司权或换日，不能据此断言全部时刻相同。' } : {}) },
     pillars,
     ...(extraPalaces ? { extraPalaces } : {}),

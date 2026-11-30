@@ -30,11 +30,10 @@ export function clearReportView(container: HTMLElement) {
   container.replaceChildren();
 }
 
-export function renderReportView(
-  container: HTMLElement,
+function getReportContent(
   value: unknown,
   options?: { method?: string; question?: string },
-): boolean {
+) {
   const sections = extractReportSections(value);
   const summary =
     value && typeof value === 'object' && 'summary' in value && value.summary && typeof value.summary === 'object'
@@ -52,6 +51,20 @@ export function renderReportView(
         (Array.isArray(summary.lines) && summary.lines.some((l) => typeof l === 'string' && l.length > 0))),
   );
 
+  return { sections, summary, digestLines, hasSummary };
+}
+
+export function hasReportContent(value: unknown, options?: { method?: string; question?: string }): boolean {
+  const { sections, digestLines, hasSummary } = getReportContent(value, options);
+  return Boolean(sections || hasSummary || digestLines.length);
+}
+
+export function renderReportView(
+  container: HTMLElement,
+  value: unknown,
+  options?: { method?: string; question?: string },
+): boolean {
+  const { sections, summary, digestLines, hasSummary } = getReportContent(value, options);
   if (!sections && !hasSummary && digestLines.length === 0) {
     clearReportView(container);
     return false;

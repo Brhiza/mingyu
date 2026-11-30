@@ -64,31 +64,18 @@ export function validatePersonalCase(
   }
 
   const needPrecise = Boolean(person.useTrueSolarTime || options.forcePreciseBirthPlace);
-  const hasHourMinute =
-    String(person.birthHour ?? '').trim() !== '' && String(person.birthMinute ?? '').trim() !== '';
+  const hasHourMinute = resolveCaseBirthClock(person).kind === 'exact';
 
   if (needPrecise) {
     if (!hasHourMinute) {
       return { ok: false, message: `请填写${label}的精准出生时间（时:分）` };
     }
-    const hh = Number(person.birthHour);
-    const mm = Number(person.birthMinute);
-    if (!Number.isInteger(hh) || hh < 0 || hh > 23 || !Number.isInteger(mm) || mm < 0 || mm > 59) {
-      return { ok: false, message: `${label}精准时间需在 00:00–23:59 范围内` };
-    }
     const enriched = enrichPlaceCoordinates(person);
     if (!person.birthPlace?.trim() || enriched.longitude === undefined) {
       return { ok: false, message: `请先为${label}选择出生地` };
     }
-  } else if (!hasHourMinute) {
-    if (person.timeIndex === '' || person.timeIndex === undefined) {
-      if (options.allowUnknownTime === false) {
-        return { ok: false, message: `请选择${label}的出生时辰` };
-      }
-    }
-    if (person.timeIndex === 'unknown' && options.allowUnknownTime === false) {
-      return { ok: false, message: `当前术数不支持未知时辰，请选择${label}的具体时辰` };
-    }
+  } else if (options.allowUnknownTime === false && resolveCaseBirthClock(person).kind === 'unknown') {
+    return { ok: false, message: `请选择${label}的出生时辰` };
   }
 
   return { ok: true };
@@ -187,28 +174,23 @@ function resolveSolarYmd(
   }
 }
 
-function resolveHourMinuteSecond(
-  person: Partial<PersonalCase>,
-): { hour: number; minute: number; second: number; hasExplicitClock: boolean } {
-  const rawH = String(person.birthHour ?? '').trim();
-  const rawM = String(person.birthMinute ?? '').trim();
-  const rawS = String(person.birthSecond ?? '').trim();
-  if (rawH !== '' && rawM !== '') {
-    const hour = Math.min(23, Math.max(0, Math.trunc(Number(rawH) || 0)));
-    const minute = Math.min(59, Math.max(0, Math.trunc(Number(rawM) || 0)));
-    const second = rawS !== '' ? Math.min(59, Math.max(0, Math.trunc(Number(rawS) || 0))) : 0;
-    return { hour, minute, second, hasExplicitClock: true };
+export function resolveCaseBirthClock(person: Partial<PersonalCase>): V2BirthClock {
+  const index = normalizeTimeIndex(person.timeIndex);
+  if (person.birthTimeKind === 'unknown' || person.birthTimeKind === 'invalid' || index === 'unknown') {
+    return { kind: 'unknown' };
   }
-  const idx = normalizeTimeIndex(person.timeIndex);
-  if (typeof idx === 'number' && BIRTH_TIME_OPTIONS[idx]) {
-    return {
-      hour: BIRTH_TIME_OPTIONS[idx].hour,
-      minute: BIRTH_TIME_OPTIONS[idx].minute,
-      second: 0,
-      hasExplicitClock: false,
-    };
+  const rawHour = String(person.birthHour ?? '').trim();
+  const rawMinute = String(person.birthMinute ?? '').trim();
+  const rawSecond = String(person.birthSecond ?? '').trim();
+  const hour = Number(rawHour);
+  const minute = Number(rawMinute);
+  const second = Number(rawSecond);
+  if (person.birthTimeKind !== 'range' && rawHour && rawMinute &&
+      [hour, minute, second].every(Number.isInteger) &&
+      hour >= 0 && hour < 24 && minute >= 0 && minute < 60 && second >= 0 && second < 60) {
+    return { kind: 'exact', hour, minute, second };
   }
-  return { hour: 12, minute: 0, second: 0, hasExplicitClock: false };
+  return typeof index === 'number' ? { kind: 'shichen', index } : { kind: 'unknown' };
 }
 
 export function toV2BirthPayload(
@@ -247,9 +229,15 @@ export function toV2BirthPayload(
   const latitude = placeInfo.latitude ?? 39.9042;
   const timeZoneId = placeInfo.timeZoneId;
   const timezone = timeZoneId ? undefined : (placeInfo.timezone ?? 8);
-  const useTrueSolar = Boolean(person.useTrueSolarTime);
-
-  const { hour, minute, second, hasExplicitClock } = resolveHourMinuteSecond(person);
+  const clock = resolveCaseBirthClock(person);
+  // These engines require a clock even for a natal estimate.
+  const representative = clock.kind === 'shichen' ? BIRTH_TIME_OPTIONS[clock.index] : undefined;
+  const { hour, minute, second } = clock.kind === 'exact' ? clock : {
+    hour: representative?.hour ?? 12,
+    minute: representative?.minute ?? 0,
+    second: 0,
+  };
+  const useTrueSolar = clock.kind === 'exact' && Boolean(person.useTrueSolarTime);
   const method = options.method;
 
   if (method === 'astrolabe' || method === 'astrolabe-synastry' || method === 'astrolabe-range' || method === 'vedic' || method === 'human-design') {
@@ -306,25 +294,6 @@ export function toV2BirthPayload(
         : { timeStandard: 'civil' }),
     };
     return qimenBirth;
-  }
-
-  const normalizedIdx = normalizeTimeIndex(person.timeIndex);
-  const useExactClock =
-    useTrueSolar ||
-    Boolean(options.forcePreciseBirthPlace) ||
-    (hasExplicitClock && Boolean(person.reverseSource));
-
-  let clock: V2BirthClock;
-  if (useExactClock) {
-    clock = { kind: 'exact', hour, minute, second };
-  } else if (
-    normalizedIdx === 'unknown' ||
-    (normalizedIdx === '' && options.allowUnknownTime !== false)
-  ) {
-    clock = { kind: 'unknown' };
-  } else {
-    const shichenIndex = typeof normalizedIdx === 'number' ? normalizedIdx : 6;
-    clock = { kind: 'shichen', index: shichenIndex };
   }
 
   const baziPayload: V2BaziBirthPayload = {

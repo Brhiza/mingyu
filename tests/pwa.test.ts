@@ -135,7 +135,7 @@ test('downloadOfflinePack 支持分桶存储、跳过已缓存项、中断取消
 
   const { cacheStorage, buckets } = createMemoryCacheStorage();
   const runtimeBucket = await cacheStorage.open('mingyu-v2-runtime-abcd1234');
-  await runtimeBucket.put('/assets/index-1.js', new Response('already-cached'));
+  await runtimeBucket.put('/assets/index-1.js', new Response('already-cached', { headers: { 'content-type': 'application/javascript' } }));
 
   const fetchedUrls: string[] = [];
   const fetcher: typeof fetch = async (input) => {

@@ -7,7 +7,7 @@ import {
   KeyRound,
   PlugZap,
 } from 'lucide-react';
-import { APP_NAME, APP_ORIGIN } from '../../brand-config';
+import { APP_NAME, resolveApiOrigin } from '../../brand-config';
 import type { Method } from '../../schema';
 import { webExamples } from '../../web-examples';
 import {
@@ -48,10 +48,8 @@ const ENDPOINTS: ReadonlyArray<{ method: 'GET' | 'POST'; path: string; summary: 
 ];
 
 function getOrigin(): string {
-  if (typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null') {
-    return window.location.origin;
-  }
-  return APP_ORIGIN;
+  const origin = resolveApiOrigin(typeof window !== 'undefined' ? window.location?.origin : undefined);
+  return origin === '/' ? '' : origin;
 }
 
 function parseMcpInitializeResponse(raw: string, contentType: string): unknown {

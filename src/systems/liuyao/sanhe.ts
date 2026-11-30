@@ -60,54 +60,63 @@ export function getLiuyaoSanheWithTriggerFromEntries(
   return null;
 }
 
+type ActiveYao = LiuyaoSanheEntry & {
+  changedBranch?: string;
+  isChanging: boolean;
+};
+
+export interface LiuyaoInHexagramSanheResult extends LiuyaoSanheResult {
+  trigram: '内卦' | '外卦' | '跨内外卦';
+  positions: number[];
+}
+
 /**
  * 检测不依赖日月的卦内自成三合局（《增删卜易·三合章》）：
  * 1) 卦中至少三爻（明动/暗动）原爻支合齐三合局三支；
  * 2) 初三两爻动（或四六两爻动）合其变出之爻共成三合局三支。
  */
-export function getLiuyaoInHexagramSanhe(
-  activeYaos: readonly {
-    position: number;
-    branch: string;
-    changedBranch?: string;
-    isChanging: boolean;
-  }[],
-): LiuyaoSanheResult | null {
-  if (activeYaos.length < 2) return null;
+export function collectLiuyaoInHexagramSanhe(activeYaos: readonly ActiveYao[]): LiuyaoInHexagramSanheResult[] {
+  const results: LiuyaoInHexagramSanheResult[] = [];
+  const trigrams = [
+    { label: '内卦', first: 1, last: 3 },
+    { label: '外卦', first: 4, last: 6 },
+  ] as const;
   for (const [group, members] of Object.entries(SANHE_GROUPS)) {
-    const byOwn = activeYaos.filter((y) => members.includes(y.branch));
-    if (
-      new Set(byOwn.map((y) => y.position)).size >= 3 &&
-      members.every((m) => byOwn.some((y) => y.branch === m))
-    ) {
-      return {
-        group,
-        members: [...members],
-        description: `卦内三动爻（${byOwn.map((y) => `第${y.position}爻${y.branch}`).join('、')}）自成三合${group}`,
-      };
-    }
+    const byOwn = activeYaos.filter((yao) => members.includes(yao.branch));
+    const hasThreeBranches = (yaos: readonly ActiveYao[]) => new Set(yaos.map((yao) => yao.position)).size >= 3
+      && members.every((member) => yaos.some((yao) => yao.branch === member));
+    const addOwn = (yaos: readonly ActiveYao[], trigram: LiuyaoInHexagramSanheResult['trigram']) => {
+      results.push({
+        group, members: [...members], trigram,
+        positions: [...new Set(yaos.map((yao) => yao.position))].sort((a, b) => a - b),
+        description: `卦内三动爻（${yaos.map((yao) => `第${yao.position}爻${yao.branch}`).join('、')}）自成三合${group}`,
+      });
+    };
+    const localMatches = trigrams.map(({ first, last, label }) => ({
+      label, yaos: byOwn.filter(({ position }) => position >= first && position <= last),
+    })).filter(({ yaos }) => hasThreeBranches(yaos));
+    for (const { yaos, label } of localMatches) addOwn(yaos, label);
+    if (!localMatches.length && hasThreeBranches(byOwn)) addOwn(byOwn, '跨内外卦');
 
-    for (const [posA, posB] of [
-      [1, 3],
-      [4, 6],
-    ] as const) {
-      const yaoA = activeYaos.find((y) => y.position === posA && y.isChanging);
-      const yaoB = activeYaos.find((y) => y.position === posB && y.isChanging);
-      if (!yaoA || !yaoB) continue;
-      const pool = [
-        yaoA.branch,
-        yaoB.branch,
-        ...(yaoA.changedBranch ? [yaoA.changedBranch] : []),
-        ...(yaoB.changedBranch ? [yaoB.changedBranch] : []),
-      ];
-      if (members.every((m) => pool.includes(m))) {
-        return {
-          group,
-          members: [...members],
-          description: `第${posA}、${posB}两爻动合变爻成三合${group}`,
-        };
+    for (const { first, last, label } of trigrams) {
+      if (localMatches.some((match) => match.label === label)) continue;
+      const firstYao = activeYaos.find((yao) => yao.position === first && yao.isChanging);
+      const lastYao = activeYaos.find((yao) => yao.position === last && yao.isChanging);
+      if (!firstYao || !lastYao) continue;
+      const branches = [firstYao.branch, lastYao.branch, firstYao.changedBranch, lastYao.changedBranch];
+      if (members.every((member) => branches.includes(member))) {
+        results.push({
+          group, members: [...members], trigram: label, positions: [first, last],
+          description: `第${first}、${last}两爻动合变爻成三合${group}`,
+        });
       }
     }
   }
-  return null;
+  return results;
+}
+
+/** 保留只消费首局的调用方式。 */
+export function getLiuyaoInHexagramSanhe(activeYaos: readonly ActiveYao[]): LiuyaoSanheResult | null {
+  const first = collectLiuyaoInHexagramSanhe(activeYaos)[0];
+  return first ? { group: first.group, members: first.members, description: first.description } : null;
 }

@@ -12,7 +12,7 @@ metadata:
 
 用户要求使用命语排盘、查典或解读时，按以下优先级接入：
 1. **本地离线脚本优先**：检查技能目录下是否存在 `scripts/mingyu.mjs` 且环境支持 Node.js；若存在，优先通过命令行本地执行 `node scripts/mingyu.mjs`（完全离线、不消耗远程额度）。
-2. **远程 MCP / HTTP 服务**：若无本地脚本，使用本技能包自带 `.mcp.json` 自举的远程 MCP（默认精简路由模式 `https://sydf.cc/mcp?mode=router`），或用户已配置/指定的 V2 MCP / HTTP 服务。
+2. **远程 MCP / HTTP 服务**：若无本地脚本，使用已注册的命语 MCP（精简路由端点 `https://sydf.cc/mcp?mode=router`）或用户指定的 V2 MCP / HTTP 服务。随包 `.mcp.json` 是 Claude Code 项目配置模板，客户端注册方式见 [FAQ](references/FAQ.md)。
 
 开始前先确认实际开放的方法与入参：
 - 本地脚本：`node scripts/mingyu.mjs methods`、`node scripts/mingyu.mjs schema <方法名>`、`node scripts/mingyu.mjs prompts [方法名]`

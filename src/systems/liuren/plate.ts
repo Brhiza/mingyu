@@ -5,7 +5,7 @@ import { BAZI_RELATION_MAPPINGS, GANZHI_RELATION_TABLES } from './relations';
 
 export const DIZHI = EARTHLY_BRANCHES;
 export const TIANGAN = HEAVENLY_STEMS;
-export const DAYTIME_BRANCHES = new Set(['卯', '辰', '巳', '午', '未', '申']);
+export { DAYTIME_BRANCHES } from '../nobleman-day-night';
 const VALID_WUXING = new Set(['木', '火', '土', '金', '水']);
 
 /**

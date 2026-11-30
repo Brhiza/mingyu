@@ -173,7 +173,9 @@ export function buildLiuyaoPatternRelations(data: LiuyaoData, evidence: Evidence
   }
   if (data.sanheWithDay) structureTags.push(`日合${data.sanheWithDay.group}`);
   if (data.sanheWithMonth) structureTags.push(`月合${data.sanheWithMonth.group}`);
-  if (data.sanheInHexagram) structureTags.push(`卦内${data.sanheInHexagram.group}`);
+  if (data.sanheInHexagramAll && data.sanheInHexagramAll.length > 1) {
+    structureTags.push(...data.sanheInHexagramAll.map(({ trigram, group }) => `${trigram}${group}`));
+  } else if (data.sanheInHexagram) structureTags.push(`卦内${data.sanheInHexagram.group}`);
 
   const shiYao = data.yaosDetail.find((y) => y.isWorld);
   const yingYao = data.yaosDetail.find((y) => y.isResponse);
@@ -601,7 +603,8 @@ export function reconstruct(data: LiuyaoData & { evidenceAnalysis?: unknown }) {
     timeCtx ? { timeStandard: 'true-solar', longitude: timeCtx.longitude } : undefined,
   );
   const { evidenceAnalysis: _cached, ...saved } = data;
-  if (!sameJsonValue(saved, chart)) throw new Error('六爻卦盘与起卦记录不一致。');
+  const expected = saved.sanheInHexagramAll === undefined ? { ...chart, sanheInHexagramAll: undefined } : chart;
+  if (!sameJsonValue(saved, expected)) throw new Error('六爻卦盘与起卦记录不一致。');
   return { chart, cast };
 }
 

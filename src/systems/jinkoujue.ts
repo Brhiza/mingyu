@@ -14,6 +14,7 @@ import {
   type ReferenceClassicEntry,
 } from './classics';
 import reference from './jinkoujue-reference.json';
+import { noblemanDayNightRange, readNoblemanDayNightBasis, type SunlightAt } from './nobleman-day-night';
 import { assertRangePillars, parseDivinationRange, partitionDivinationRange } from './divination-range';
 import { buildLiurenLifeYearSection, buildMethodSituationDigest } from './situation-digest';
 
@@ -206,13 +207,13 @@ function publicResult(chart: JinkoujueData) {
 type Result = ReturnType<typeof publicResult>;
 type Settings = NonNullable<Input['jinkoujue']>;
 
-async function compute(date: Date, settings: Settings = {}, randomOutcome?: number): Promise<Result> {
+async function compute(date: Date, settings: Settings = {}, randomOutcome?: number, sunlight?: SunlightAt): Promise<Result> {
   const method = settings.method ?? 'time';
   const correction = settings.timeStandard === 'true-solar' ? (await import('./astronomy/true-solar')).trueSolarTime(date, settings.longitude!) : undefined;
   const chart = generateJinkoujue({ method, customDate: correction ? new Date(correction.effectiveTimestamp) : date, ...(correction ? { termReferenceDate: date } : {}),
     ...(method === 'branch' ? { branch: settings.branch } : {}), ...(method === 'number' ? { number: settings.number } : {}),
     ...(method === 'random' && randomOutcome !== undefined ? { randomOutcome } : {}),
-    ...(settings.guiRenTable ? { guiRenTable: settings.guiRenTable } : {}) });
+    guiRenTable: settings.guiRenTable, dayNightMode: settings.dayNightMode, longitude: settings.longitude, latitude: settings.latitude, sunlight });
   if (correction) chart.timeContext = { standard: 'true-solar', longitude: correction.longitude, referenceTimestamp: date.getTime(), longitudeCorrectionMinutes: correction.longitudeCorrectionMinutes, equationOfTimeMinutes: correction.equationOfTimeMinutes, totalCorrectionMinutes: correction.totalCorrectionMinutes };
   return publicResult(chart);
 }
@@ -301,7 +302,8 @@ export async function generateJinkouRange(range: Range, settings: Settings = {},
   const method = settings.method ?? 'time';
   const outcome = method === 'random' ? fixedOutcome ?? (await compute(new Date(start), settings)).calculation.inputBase : undefined;
   if (outcome !== undefined && (!Number.isInteger(outcome) || outcome < 1 || outcome > 12)) throw new Error('金口诀随机地分无效。');
-  const segments = await partitionDivinationRange({ start, end }, settings, { label: '金口诀', calculate: (timestamp) => compute(new Date(timestamp), settings, outcome), fingerprint: chartFacts,
+  const { sunlight, extraCuts } = noblemanDayNightRange(start, end, settings);
+  const segments = await partitionDivinationRange({ start, end }, settings, { label: '金口诀', extraCuts, calculate: (timestamp) => compute(new Date(timestamp), settings, outcome, sunlight), fingerprint: chartFacts,
     check: (data) => assertRangePillars(range.pillars, data.ganzhi, '金口诀') });
   const branches = segments.map(({ startTimestamp, endTimestamp, endExclusive, first }) => ({ startTimestamp, endTimestamp, endExclusive, data: first }));
   return { kind: 'range', input: { range, jinkoujue: settings }, source: { startTimestamp: start, endTimestamp: end, endExclusive: true, timezone: 'UTC+08:00' }, status: branches.length === 1 ? 'stable' : 'conditional', branches };
@@ -363,6 +365,7 @@ export async function promptForJinkoujue(value: unknown, question: string, optio
     ...(data.method === 'branch' ? { branch: data.diFenBranch as Settings['branch'] } : {}),
     ...(data.method === 'number' ? { number: data.calculation.inputBase } : {}),
     ...(data.guiRenTable ? { guiRenTable: data.guiRenTable } : {}),
+    ...readNoblemanDayNightBasis(data),
     ...(context ? { timeStandard: 'true-solar', longitude: context.longitude } : {}),
   };
   const rebuilt = await compute(new Date(context?.referenceTimestamp ?? data.timestamp), settings, data.method === 'random' ? data.calculation.inputBase : undefined);

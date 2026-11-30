@@ -1,7 +1,6 @@
 import type { z } from 'zod';
 import type { liurenInput } from '../schema';
 import type { LiurenData } from './liuren/types';
-import type { LiurenGuiRenTable } from './liuren/plate';
 import { analyzeLiurenEvidence, type LiurenEvidenceAnalysis } from './liuren/evidence';
 import { generateLiurenChart } from './liuren/chart';
 import { buildLiurenTemplateText } from './liuren-template';
@@ -18,6 +17,7 @@ import {
 import reference from './liuren-reference.json';
 import { buildLiurenLifeYearSection, buildMethodSituationDigest } from './situation-digest';
 import { parseQuestionContext } from './question-context';
+import { noblemanDayNightRange, readNoblemanDayNightBasis, type SunlightAt } from './nobleman-day-night';
 import { assertRangePillars, parseDivinationRange, partitionDivinationRange } from './divination-range';
 
 type Input = z.infer<typeof liurenInput>;
@@ -291,9 +291,9 @@ export function buildLiurenPatternRelations(data: LiurenData): string {
   return [patternLine, evolutionLine, factorsLine, yingQiLine].filter(Boolean).join('\n');
 } 
 
-async function generateLiuren(date: Date, longitude?: number, guiRenTable?: LiurenGuiRenTable): Promise<LiurenResult> {
-  const correction = longitude === undefined ? undefined : (await import('./astronomy/true-solar')).trueSolarTime(date, longitude);
-  const chart = generateLiurenChart(correction ? new Date(correction.effectiveTimestamp) : date, correction ? date : undefined, { guiRenTable });
+async function generateLiuren(date: Date, settings: Settings = {}, sunlight?: SunlightAt): Promise<LiurenResult> {
+  const correction = settings.timeStandard === 'true-solar' ? (await import('./astronomy/true-solar')).trueSolarTime(date, settings.longitude!) : undefined;
+  const chart = generateLiurenChart(correction ? new Date(correction.effectiveTimestamp) : date, correction ? date : undefined, { ...settings, sunlight });
   if (correction) chart.timeContext = { standard: 'true-solar', longitude: correction.longitude, referenceTimestamp: date.getTime(), longitudeCorrectionMinutes: correction.longitudeCorrectionMinutes, equationOfTimeMinutes: correction.equationOfTimeMinutes, totalCorrectionMinutes: correction.totalCorrectionMinutes };
   return { ...chart, evidenceAnalysis: analyzeLiurenEvidence(chart) };
 }
@@ -479,9 +479,8 @@ function chartFacts(data: LiurenResult) {
 /** 范围只对离散课盘分段；每段保留起点对应的完整课盘。 */
 export async function generateLiurenRange(range: RangeInput, liuren: Settings = {}): Promise<LiurenRange> {
   const { start, end } = parseDivinationRange(range, '大六壬');
-  const longitude = liuren.timeStandard === 'true-solar' ? liuren.longitude : undefined;
-  const guiRenTable = liuren.guiRenTable;
-  const segments = await partitionDivinationRange({ start, end }, liuren, { label: '大六壬', calculate: (timestamp) => generateLiuren(new Date(timestamp), longitude, guiRenTable), fingerprint: chartFacts,
+  const { sunlight, extraCuts } = noblemanDayNightRange(start, end, liuren);
+  const segments = await partitionDivinationRange({ start, end }, liuren, { label: '大六壬', extraCuts, calculate: (timestamp) => generateLiuren(new Date(timestamp), liuren, sunlight), fingerprint: chartFacts,
     check: (data) => assertRangePillars(range.pillars, data.ganzhi, '大六壬') });
   const branches = segments.map(({ startTimestamp, endTimestamp, endExclusive, first }) => ({ startTimestamp, endTimestamp, endExclusive, data: first }));
   return { kind: 'range', input: { range, liuren }, source: { startTimestamp: start, endTimestamp: end, endExclusive: true, timezone: 'UTC+08:00' }, status: branches.length === 1 ? 'stable' : 'conditional', branches };
@@ -515,7 +514,7 @@ export async function liuren(input: Input, now: string) {
     return { data, summary: { title: '大六壬范围起课', tags: [data.status === 'stable' ? '课盘稳定' : '条件分支', `${data.branches.length} 段`], lines: data.branches.map((branch, index) => `分支 ${index + 1}：${new Date(branch.startTimestamp).toISOString()} 至 ${new Date(branch.endTimestamp).toISOString()}（终点不含）；月将${branch.data.monthLeader}，发用${branch.data.transmissionRule}`) },
       prompt: rangePrompt(data, input.question, input.prompt, now) };
   }
-  const data = await generateLiuren(new Date(input.divinationTime ?? now), input.liuren?.timeStandard === 'true-solar' ? input.liuren.longitude : undefined, input.liuren?.guiRenTable);
+  const data = await generateLiuren(new Date(input.divinationTime ?? now), input.liuren);
   const evidence = data.evidenceAnalysis!;
   return {
     data,
@@ -534,7 +533,12 @@ export async function promptForLiuren(value: unknown, question: string, options:
   if (data.guiRenTable !== undefined && data.guiRenTable !== 'jia-wu-geng-chou-wei' && data.guiRenTable !== 'jia-yang-wu-geng-niu') {
     throw new Error('大六壬结果的贵人起例口诀无效。');
   }
-  const rebuilt = await generateLiuren(new Date(context?.referenceTimestamp ?? data.timestamp), context?.longitude, data.guiRenTable);
+  if (data.shehaiMode !== undefined && data.shehaiMode !== 'meng-zhong-ji') throw new Error('大六壬结果的涉害口径无效。');
+  const rebuilt = await generateLiuren(new Date(context?.referenceTimestamp ?? data.timestamp), {
+    guiRenTable: data.guiRenTable, shehaiMode: data.shehaiMode,
+    ...readNoblemanDayNightBasis(data),
+    ...(context ? { timeStandard: 'true-solar', longitude: context.longitude } : {}),
+  });
   const { evidenceAnalysis: _cached, ...saved } = data;
   const { evidenceAnalysis: _rebuilt, ...expected } = rebuilt;
   if (!sameJsonValue(saved, expected)) throw new Error('大六壬课盘与起课时间不一致。');

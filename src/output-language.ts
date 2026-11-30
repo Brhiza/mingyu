@@ -1,3 +1,4 @@
+import { joinPromptQuestion, splitPromptQuestion } from './prompt-question';
 import type { Method } from './method-meta';
 import {
   BAZI_METHODS,
@@ -65,7 +66,7 @@ export function normalizeOutputLanguage(raw: unknown): string | undefined {
   if (!trimmed) return undefined;
   const lower = trimmed.toLowerCase();
   if (DEFAULT_SIMPLIFIED_ALIASES.has(lower)) return undefined;
-  if (lower in TRADITIONAL_CHINESE_ALIASES) return TRADITIONAL_CHINESE_ALIASES[lower];
+  if (Object.hasOwn(TRADITIONAL_CHINESE_ALIASES, lower)) return TRADITIONAL_CHINESE_ALIASES[lower];
   if (lower === 'en' || lower === 'eng' || lower === 'english' || /^en[-_]/.test(lower)) {
     return /^en[-_]/.test(lower) ? `en-${trimmed.slice(3).toUpperCase()}` : 'en';
   }
@@ -275,14 +276,15 @@ export function buildOutputLanguageDirective(outputLanguage: string | undefined,
   ].join('\n');
 }
 
-export function applyOutputLanguageToPrompt<T extends { text?: string }>(
+export function applyOutputLanguageToPrompt<T extends { text?: string; renderedOutputLanguage?: string }>(
   prompt: T,
   outputLanguage: string | undefined,
   method: Method,
 ): T {
   if (!prompt || typeof prompt.text !== 'string' || !prompt.text.trim()) return prompt;
-  if (prompt.text.includes(OUTPUT_LANGUAGE_HEADER)) return prompt;
+  if (prompt.renderedOutputLanguage) return prompt;
   const directive = buildOutputLanguageDirective(outputLanguage, method);
   if (!directive) return prompt;
-  return { ...prompt, text: `${prompt.text.trimEnd()}\n\n${directive}` };
+  const { body, questionSection } = splitPromptQuestion(prompt.text);
+  return { ...prompt, renderedOutputLanguage: outputLanguage, text: joinPromptQuestion(`${body.trimEnd()}\n\n${directive}`, questionSection) };
 }

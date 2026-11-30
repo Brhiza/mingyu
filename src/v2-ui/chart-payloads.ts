@@ -2,7 +2,7 @@ import { LunarDay } from 'tyme4ts';
 import { mountains } from '../systems/compass';
 import type { SynastryRelationship } from '../systems/focus-presets';
 import { inferFortuneScope } from '../router-model/fortune-scope';
-import { toV2BirthPayload } from './case-birth';
+import { resolveCaseBirthClock, toV2BirthPayload } from './case-birth';
 import type { PersonalCase } from './cases-store';
 import {
   COMPATIBILITY_CHART_TABS,
@@ -38,11 +38,8 @@ function toIsoBeijingRangeEndpoint(value: string): string {
   return match ? `${match[1]}T${match[2]}+08:00` : trimmed;
 }
 
-function hasKnownPersonTime(person: Partial<PersonalCase>): boolean {
-  const hasExplicit =
-    String(person.birthHour ?? '').trim() !== '' && String(person.birthMinute ?? '').trim() !== '';
-  if (hasExplicit) return true;
-  return person.timeIndex !== 'unknown' && person.timeIndex !== '' && person.timeIndex !== undefined;
+export function hasExactBirthTime(person: Partial<PersonalCase>): boolean {
+  return !person.reverseSource && resolveCaseBirthClock(person).kind === 'exact';
 }
 
 /**
@@ -55,11 +52,12 @@ export function buildPersonalChartPayload(
   options?: {
     bazhaiSitMountain?: string;
     flowYear?: number | null;
+    referenceTime?: string;
   },
 ): Record<string, unknown> {
   const question = questionText?.trim() || '请综合分析此命盘的核心结构、优势短板与阶段运势。';
-  const hasKnownTime = person.timeIndex !== 'unknown';
-  const refIso = wholeSecondIsoNow();
+  const exact = hasExactBirthTime(person);
+  const refIso = options?.referenceTime ?? wholeSecondIsoNow();
   const flowYear =
     typeof options?.flowYear === 'number' && Number.isInteger(options.flowYear)
       ? options.flowYear
@@ -86,7 +84,6 @@ export function buildPersonalChartPayload(
       }
       const birth = toV2BirthPayload(person, {
         method: 'bazi',
-        forcePreciseBirthPlace: hasKnownTime,
       });
       return {
         question,
@@ -103,25 +100,23 @@ export function buildPersonalChartPayload(
     case 'ziwei': {
       const birth = toV2BirthPayload(person, {
         method: 'ziwei',
-        forcePreciseBirthPlace: hasKnownTime,
       });
       return {
         question,
         birth,
         gender: person.gender,
-        referenceTime: flowRefIso,
+        ...(exact ? { referenceTime: flowRefIso } : {}),
       };
     }
     case 'bazi-ziwei': {
       const birth = toV2BirthPayload(person, {
         method: 'bazi-ziwei',
-        forcePreciseBirthPlace: hasKnownTime,
       });
       return {
         question,
         birth,
         gender: person.gender,
-        ...(birth.clock.kind === 'exact' ? { referenceTime: flowRefIso } : {}),
+        ...(exact ? { referenceTime: flowRefIso } : {}),
       };
     }
     case 'qimen-lifetime': {
@@ -138,7 +133,7 @@ export function buildPersonalChartPayload(
       return {
         question,
         birth,
-        ...(flowYear
+        ...(exact && flowYear
           ? {
               flow: {
                 reference: { kind: 'year', year: flowYear },
@@ -153,7 +148,7 @@ export function buildPersonalChartPayload(
       return {
         question,
         birth,
-        referenceTime: flowRefIso,
+        ...(exact ? { referenceTime: flowRefIso } : {}),
       };
     }
     case 'human-design': {
@@ -177,7 +172,7 @@ export function buildPersonalChartPayload(
     }
     case 'suyao': {
       const astro = toV2BirthPayload(person, { method: 'astrolabe' });
-      const withClock = hasKnownPersonTime(person);
+      const withClock = hasExactBirthTime(person);
       return {
         question,
         person1: {
@@ -195,7 +190,7 @@ export function buildPersonalChartPayload(
       return {
         question,
         birth,
-        ...(flowYear
+        ...(exact && flowYear
           ? {
               gender: person.gender,
               flow: { kind: 'year', year: flowYear },
@@ -244,13 +239,12 @@ export function buildPersonalChartPayload(
     case 'minglu': {
       const birth = toV2BirthPayload(person, {
         method: 'minglu',
-        forcePreciseBirthPlace: hasKnownTime,
       });
       return {
         question,
         birth,
         gender: person.gender,
-        ...(birth.clock.kind === 'exact' ? { referenceTime: refIso } : {}),
+        ...(exact ? { referenceTime: refIso } : {}),
         location: {
           latitude: person.latitude ?? 39.9042,
           longitude: person.longitude ?? 116.4074,
@@ -324,25 +318,23 @@ export function buildCompatibilityChartPayload(
   options?: {
     relationship?: SynastryRelationship;
     flowYear?: number | null;
+    referenceTime?: string;
     syncYears?: { startYear: number; endYear: number } | null;
   },
 ): Record<string, unknown> {
   const question = questionText?.trim() || '请合参双方命盘的契合度、相处模式与磨合建议。';
   const relationship = options?.relationship ?? 'marriage';
-  const p1Known = person1.timeIndex !== 'unknown';
-  const p2Known = person2.timeIndex !== 'unknown';
-  const p1Exact = p1Known && !person1.reverseSource;
-  const p2Exact = p2Known && !person2.reverseSource;
+  const bothExact = hasExactBirthTime(person1) && hasExactBirthTime(person2);
   const inferred = inferCompatibilityFlowFromQuestion(question);
-  const flowYear = options?.flowYear ?? inferred.flowYear;
-  const flowRefIso = flowYear ? `${flowYear}-06-15T12:00:00+08:00` : wholeSecondIsoNow();
-  const syncYears = options?.syncYears ?? inferred.syncYears;
+  const flowYear = options?.flowYear === undefined ? inferred.flowYear : options.flowYear;
+  const flowRefIso = flowYear ? `${flowYear}-06-15T12:00:00+08:00` : (options?.referenceTime ?? wholeSecondIsoNow());
+  const syncYears = options?.syncYears === undefined ? inferred.syncYears : options.syncYears;
 
   if (tabId === 'suyao') {
     const a1 = toV2BirthPayload(person1, { method: 'astrolabe-synastry' });
     const a2 = toV2BirthPayload(person2, { method: 'astrolabe-synastry' });
-    const c1 = hasKnownPersonTime(person1);
-    const c2 = hasKnownPersonTime(person2);
+    const c1 = hasExactBirthTime(person1);
+    const c2 = hasExactBirthTime(person2);
     return {
       question,
       person1: {
@@ -397,50 +389,34 @@ export function buildCompatibilityChartPayload(
       question,
       person1: toV2BirthPayload(person1, { method: 'astrolabe-synastry' }),
       person2: toV2BirthPayload(person2, { method: 'astrolabe-synastry' }),
-      ...(flowYear ? { referenceTime: flowRefIso } : {}),
-      ...(syncYears ? { syncYears } : {}),
+      ...(bothExact && flowYear ? { referenceTime: flowRefIso } : {}),
+      ...(bothExact && syncYears ? { syncYears } : {}),
     };
   }
 
   if (tabId === 'ziwei-synastry') {
-    const canSync = p1Exact && p2Exact;
     return {
       question,
       person1: {
         name: person1.name || '命主一',
         gender: person1.gender,
-        birth: toV2BirthPayload(person1, {
-          method: 'ziwei-synastry',
-          forcePreciseBirthPlace: p1Known,
-        }),
+        birth: toV2BirthPayload(person1, { method: 'ziwei-synastry' }),
       },
       person2: {
         name: person2.name || '命主二',
         gender: person2.gender,
-        birth: toV2BirthPayload(person2, {
-          method: 'ziwei-synastry',
-          forcePreciseBirthPlace: p2Known,
-        }),
+        birth: toV2BirthPayload(person2, { method: 'ziwei-synastry' }),
       },
       relationship,
-      referenceTime: flowRefIso,
-      ...(canSync && syncYears ? { syncYears } : {}),
+      ...(bothExact ? { referenceTime: flowRefIso } : {}),
+      ...(bothExact && syncYears ? { syncYears } : {}),
     };
   }
 
-  const b1 = toV2BirthPayload(person1, {
-    method: 'bazi-synastry',
-    forcePreciseBirthPlace: p1Known,
-  });
-  const b2 = toV2BirthPayload(person2, {
-    method: 'bazi-synastry',
-    forcePreciseBirthPlace: p2Known,
-  });
+  const b1 = toV2BirthPayload(person1, { method: 'bazi-synastry' });
+  const b2 = toV2BirthPayload(person2, { method: 'bazi-synastry' });
   const canBaziFortune =
-    p1Exact &&
-    p2Exact &&
-    b1.clock.kind === 'exact' &&
-    b2.clock.kind === 'exact' &&
+    bothExact &&
     Boolean(person1.gender) &&
     Boolean(person2.gender);
   return {

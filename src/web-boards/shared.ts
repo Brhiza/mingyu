@@ -4,7 +4,7 @@ import {
   openTermModalSession,
   type TermModalFallback,
 } from '../app/modal-bus';
-import { createBoardSvgIcon } from './dom';
+import { activateBoardModal, createBoardSvgIcon } from './dom';
 
 export type Wuxing = '木' | '火' | '土' | '金' | '水';
 
@@ -260,7 +260,6 @@ export function createMobileDetailSheet(
     'div',
     {
       className: 'wb-detail-sheet-panel',
-      role: 'dialog',
       ariaLabel: options?.label ?? '宫位详情',
     },
     bar,
@@ -269,22 +268,20 @@ export function createMobileDetailSheet(
 
   sheet.append(backdrop, panel);
 
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') {
-      close();
-    }
-  };
-
-  const close = () => {
-    sheet.classList.remove('is-open');
-    document.removeEventListener('keydown', onKeyDown);
-  };
+  let deactivate: (() => void) | undefined;
+  const close = () => deactivate?.();
 
   const open = () => {
     if (typeof window !== 'undefined' && window.innerWidth >= 900) return;
+    if (deactivate || !sheet.isConnected) return;
     sheet.classList.add('is-open');
+    panel.setAttribute('role', 'dialog');
     panel.scrollTop = 0;
-    document.addEventListener('keydown', onKeyDown);
+    deactivate = activateBoardModal(sheet, sheet, panel, closeBtn, () => {
+      sheet.classList.remove('is-open');
+      panel.removeAttribute('role');
+      deactivate = undefined;
+    });
   };
 
   return { element: sheet, open, close };

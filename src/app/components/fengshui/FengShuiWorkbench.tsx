@@ -1,3 +1,4 @@
+import { toast } from '../../../components/ui/toast';
 import * as React from 'react';
 import {
   ArrowLeft,
@@ -110,11 +111,11 @@ export default function FengShuiWorkbench({
   }, [store]);
 
   const updateActiveProfile = React.useCallback(
-    (updater: (prev: HouseProfile) => HouseProfile) => {
+    (updater: (prev: HouseProfile) => HouseProfile, profileId?: string) => {
       setStore((prevStore) => ({
         ...prevStore,
         profiles: prevStore.profiles.map((item) =>
-          item.id === prevStore.activeId
+          item.id === (profileId ?? prevStore.activeId)
             ? { ...updater(item), updatedAt: new Date().toISOString() }
             : item,
         ),
@@ -147,7 +148,7 @@ export default function FengShuiWorkbench({
 
   const handleRemoveProfile = (id: string) => {
     if (store.profiles.length <= 1) return;
-    void deleteFloorPlanImageBlob(id, false);
+    void deleteFloorPlanImageBlob(id, false).catch(() => toast.error('户型图移除失败。'));
     setStore((prev) => {
       const remaining = prev.profiles.filter((p) => p.id !== id);
       const nextActive = prev.activeId === id ? remaining[0]!.id : prev.activeId;
@@ -839,12 +840,13 @@ export default function FengShuiWorkbench({
           <DialogBody>
             {floorPlanModalOpen ? (
               <FloorPlanOverlayTab
+                key={activeProfile.id}
                 profile={activeProfile}
                 snapshot={snapshot}
                 isDefaultProfile={
                   activeProfile.id === 'house_default' || store.profiles[0]?.id === activeProfile.id
                 }
-                onUpdateProfile={updateActiveProfile}
+                onUpdateProfile={(updater) => updateActiveProfile(updater, activeProfile.id)}
               />
             ) : null}
           </DialogBody>

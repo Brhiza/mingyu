@@ -15,7 +15,7 @@ const bridges = [
 
 /** 司权及病药排序只调整当前有利集合；通关是关系候选，不替代实际作用核验。 */
 export function buildUsefulStrategy(pillars: Pillars, strength: ReturnType<typeof buildDayMasterStrength>, pattern: ReturnType<typeof summarizePattern>, commanderStem: string, climate: ReturnType<typeof resolveClimate>) {
-  const dayElement = pillars.day.stemElement, special = pattern.source !== '普通月令取格候选';
+  const dayElement = pillars.day.stemElement, special = pattern.source !== '普通月令取格候选' && pattern.source !== '外格优先条件模型';
   const strong = ['极强', '身强', '偏强'].includes(strength.status), weak = ['极弱', '身弱', '偏弱'].includes(strength.status);
   const commanderElement = stemElementOf(commanderStem);
   let favorable = [...climate.favorable];

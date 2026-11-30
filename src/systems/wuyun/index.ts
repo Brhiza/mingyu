@@ -98,9 +98,10 @@ export interface LiuqiStep {
   order: number;
   label: '初之气' | '二之气' | '三之气' | '四之气' | '五之气' | '终之气';
   solarTerms: string[];
-  /** 本步所覆盖的首末北京时间日期；交节当日可同时出现在相邻两步，瞬时归属以 boundaryTime 为准。 */
+  /** 仅供显示的首末北京时间日期；交节当日可同时出现在相邻两步。 */
   gregorianStart?: string;
   gregorianEnd?: string;
+  gregorianDateRole?: 'display-only';
   /** 现代节气历表的北京时间交节瞬时，仅用于节令分段，不等同传统六气交司时刻。 */
   boundaryTime?: {
     startTimestamp: number;
@@ -672,6 +673,7 @@ function buildQiSteps(sitianName: LiuqiName, year?: number): LiuqiStep[] {
       const next = index + 1 < starts.length ? starts[index + 1] : nextYearStart;
       steps[index].gregorianStart = formatCivilDate(start.date);
       steps[index].gregorianEnd = formatCivilDate(beijingCivilDateAt(next.timestamp - 1));
+      steps[index].gregorianDateRole = 'display-only';
       steps[index].boundaryTime = {
         startTimestamp: start.timestamp,
         endTimestampExclusive: next.timestamp,
@@ -681,6 +683,12 @@ function buildQiSteps(sitianName: LiuqiName, year?: number): LiuqiStep[] {
     }
   }
   return steps;
+}
+
+/** 通过交节瞬时确定六气归属，起点包含、终点排除。 */
+export function findLiuqiStepAt(steps: readonly LiuqiStep[], timestamp: number) {
+  return steps.find(({ boundaryTime }) => boundaryTime
+    && timestamp >= boundaryTime.startTimestamp && timestamp < boundaryTime.endTimestampExclusive);
 }
 
 function formatElementDirection(
@@ -830,7 +838,7 @@ export function calculateWuyunLiuqi(input: WuyunLiuqiInput): WuyunLiuqiCalculati
       '公历交司日期支持1900—2199年；其他年份按节气和传统序日表达五步、六步边界。',
       '五步交司按《运气要诀》所列平气序日（73日余）标注在现代定气节气上，步长随定气实际天数（约70—76日）及是否含交节当日而有数日差异。',
       '客运五步太少依《素问·六元正纪大论》及吴谦《运气要诀》“重角羽”口径推演（部分后世注本如《类经图翼》另依十干太少直替，除丁壬年外四五运不同）。',
-      '六步主客气依《运气要诀》按节令分段；北京时间秒级数值为现代节气交节参考，并非传统六气交司时刻。',
+      '六步主客气依《运气要诀》按节令分段。归属以北京时间交节瞬时的半开区间（含起点、不含终点）判断；首末短日期仅供显示。现代节气时刻与传统六气交司口径有别。',
       '结果为年度传统节律结构，不含逐日气候计算。',
       '传统运气模型不能替代地域气象资料、个人健康资料或医疗诊断。',
       '符会与气运关系按吴谦《运气要诀》通行口径核验，不延伸为疾病轻重或现实事件预测。',

@@ -61,8 +61,8 @@ export async function drawNext(
     ? (await import('./systems/tarot-data.json')).default
     : (await import('./systems/lenormand-data.json')).default;
   const spreads = reference.spreads as Record<string, { name: string; positions: string[] }>;
+  if (!Object.hasOwn(spreads, spreadId)) throw new Error('未知的牌阵。');
   const spread = spreads[spreadId];
-  if (!spread) throw new Error('未知的牌阵。');
   if (chosen.length >= spread.positions.length) throw new Error('本次牌阵已经抽完。');
   const ids = new Set(chosen.map((card) => card.id));
   const fullDeck = reference.cards.map((card) => ({ id: 'id' in card ? card.id : card.number, name: card.name }));

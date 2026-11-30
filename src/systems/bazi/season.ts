@@ -1,6 +1,6 @@
 import { SolarTime } from 'tyme4ts';
 import { createUtcTimestamp, getCivilDateTimeAtFixedOffset } from '../huangji/civil-time';
-import { resolveActiveJie } from '../calendar';
+import { getSolarTermTime, resolveActiveJie } from '../calendar';
 import { EARTHLY_BRANCHES, JIE_TERM_MONTH_INDEX } from '../ganzhi-foundation';
 
 export type BaziCommanderMode = 'standard' | 'yuanhai';
@@ -21,7 +21,7 @@ const yuanhaiPeriods: Record<string, readonly (readonly [string, number])[]> = {
 };
 const DAY = 86_400_000;
 export function termTimestamp(term: ReturnType<ReturnType<typeof SolarTime.fromYmdHms>['getTerm']>) {
-  const t = term.getJulianDay().getSolarTime();
+  const t = getSolarTermTime(term);
   return createUtcTimestamp(t.getYear(), t.getMonth() - 1, t.getDay(), t.getHour() - 8, t.getMinute(), t.getSecond());
 }
 

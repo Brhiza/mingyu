@@ -131,12 +131,71 @@ export function createMetaGrid(items: Array<[string, string | undefined]>): HTML
   return dl;
 }
 
+let activeBoardModal: { owner: HTMLElement; close: () => void } | undefined;
+
+export function destroyBoardModal(container: HTMLElement): void {
+  if (activeBoardModal && container.contains(activeBoardModal.owner)) activeBoardModal.close();
+}
+
+export function activateBoardModal(
+  owner: HTMLElement,
+  overlay: HTMLElement,
+  dialog: HTMLElement,
+  initialFocus: HTMLElement,
+  onClose: () => void,
+): () => void {
+  activeBoardModal?.close();
+  const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const inertElements: HTMLElement[] = [];
+  for (let current: HTMLElement | null = overlay; current?.parentElement && current !== document.body; current = current.parentElement) {
+    for (const sibling of current.parentElement.children) {
+      if (sibling !== current && sibling instanceof HTMLElement && !sibling.inert) {
+        sibling.inert = true;
+        inertElements.push(sibling);
+      }
+    }
+  }
+  dialog.setAttribute('aria-modal', 'true');
+  const close = () => {
+    if (activeBoardModal?.close !== close) return;
+    activeBoardModal = undefined;
+    document.removeEventListener('keydown', onKeyDown);
+    dialog.removeAttribute('aria-modal');
+    for (const item of inertElements) item.inert = false;
+    onClose();
+    if (previousFocus?.isConnected && previousFocus !== document.body) previousFocus.focus();
+    else if (owner.isConnected) owner.focus();
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.defaultPrevented) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      close();
+    } else if (event.key === 'Tab') {
+      const focusable = [...dialog.querySelectorAll<HTMLElement>(
+        'button, a[href], input, select, textarea, summary, [tabindex]',
+      )].filter((node) => node.tabIndex >= 0 && !node.matches(':disabled') && node.getClientRects().length > 0);
+      const index = focusable.indexOf(document.activeElement as HTMLElement);
+      const next = event.shiftKey ? focusable.at(-1) : focusable[0];
+      if (index < 0 || index === (event.shiftKey ? 0 : focusable.length - 1)) {
+        event.preventDefault();
+        (next ?? initialFocus).focus();
+      }
+    }
+  };
+  activeBoardModal = { owner, close };
+  document.addEventListener('keydown', onKeyDown);
+  initialFocus.focus();
+  return close;
+}
+
 export function openBoardInfoModal(
   title: string,
   buildContent: () => HTMLElement | DocumentFragment,
+  owner?: HTMLElement,
 ): void {
   if (typeof document === 'undefined') return;
-  document.querySelector('.wb-info-modal-overlay')?.remove();
+  activeBoardModal?.close();
 
   const overlay = el('div', 'wb-info-modal-overlay');
   const dialog = el('div', 'wb-info-modal-dialog');
@@ -158,23 +217,16 @@ export function openBoardInfoModal(
   dialog.append(head, body);
   overlay.append(dialog);
 
-  const close = () => {
-    document.removeEventListener('keydown', onKeyDown);
-    overlay.remove();
-  };
-
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') {
-      close();
-    }
-  };
+  document.body.append(overlay);
+  const close = activateBoardModal(
+    owner ?? (document.activeElement instanceof HTMLElement ? document.activeElement : overlay),
+    overlay, dialog, closeBtn, () => overlay.remove(),
+  );
 
   overlay.addEventListener('click', (event) => {
     if (event.target === overlay) close();
   });
   closeBtn.addEventListener('click', close);
-  document.addEventListener('keydown', onKeyDown);
-  document.body.append(overlay);
 }
 
 export function createBoardModalTrigger(
@@ -192,7 +244,7 @@ export function createBoardModalTrigger(
   const arrow = el('span', 'wb-detail-trigger-arrow');
   arrow.append(createBoardSvgIcon('m9 18 6-6-6-6', 14));
   btn.append(arrow);
-  btn.addEventListener('click', () => openBoardInfoModal(title, buildContent));
+  btn.addEventListener('click', () => openBoardInfoModal(title, buildContent, btn));
   return btn;
 }
 

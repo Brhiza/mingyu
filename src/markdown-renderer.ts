@@ -144,7 +144,7 @@ function buildListNode(items: ParsedListItem[], startIdx: number, baseIndent: nu
   return [listEl, i];
 }
 
-export function renderMarkdownContent(container: HTMLElement, markdown: string) {
+export function renderMarkdownContent(container: HTMLElement | DocumentFragment, markdown: string) {
   const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
   let i = 0;
 

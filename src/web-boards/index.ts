@@ -1,3 +1,4 @@
+import { destroyBoardModal } from './dom';
 import {
   asArray,
   asNumber,
@@ -178,25 +179,22 @@ export function preloadVisualBoardAssets(method: string): void {
 
 export function clearVisualBoard(container: HTMLElement): void {
   renderTokens.set(container, (renderTokens.get(container) ?? 0) + 1);
+  destroyBoardModal(container);
   container.replaceChildren();
   container.hidden = true;
 }
 
-function resolvePayload(method: string, value: unknown): { effectiveMethod: string; data: unknown } {
+export function resolveBoardPayload(method: string, value: unknown): { effectiveMethod: string; data: unknown; result: unknown } {
   const rec = asRecord(value);
   const rawData = rec && 'data' in rec ? rec.data : value;
   const dataRec = asRecord(rawData);
-
-  if (method === 'random-divination' && dataRec) {
-    const selected = asString(dataRec.selectedMethod);
-    if (selected && 'result' in dataRec) {
-      return { effectiveMethod: selected, data: dataRec.result };
-    }
-    if (selected) {
-      return { effectiveMethod: selected, data: rawData };
-    }
+  const selected = method === 'random-divination' ? asString(dataRec?.selectedMethod) : undefined;
+  if (selected && dataRec) {
+    const result = dataRec.result ?? value;
+    const child = asRecord(result);
+    return { effectiveMethod: selected, data: child && 'data' in child ? child.data : result, result };
   }
-  return { effectiveMethod: method, data: rawData };
+  return { effectiveMethod: method, data: rawData, result: value };
 }
 
 function normalizeBaziPayload(raw: unknown): unknown {
@@ -543,19 +541,30 @@ export async function renderVisualBoard(
   const token = (renderTokens.get(container) ?? 0) + 1;
   renderTokens.set(container, token);
 
-  const { effectiveMethod, data } = resolvePayload(method, value);
+  try {
+    return await renderVisualBoardForToken(container, method, value, token);
+  } catch (error) {
+    if (renderTokens.get(container) === token) {
+      clearVisualBoard(container);
+      warnDev('web-boards', `加载盘面失败（${method}）`, error);
+    }
+    return false;
+  }
+}
+
+async function renderVisualBoardForToken(container: HTMLElement, method: string, value: unknown, token: number) {
+  const { effectiveMethod, data, result } = resolveBoardPayload(method, value);
   if (!data) {
     clearVisualBoard(container);
     return false;
   }
 
   const dataRec = asRecord(data);
-  const [cssResult, , classicsModule] = await Promise.all([
+  const [, , classicsModule] = await Promise.all([
     ensureBoardsCssLoaded(effectiveMethod, dataRec),
     loadBoardModulesForMethod(effectiveMethod),
     effectiveMethod !== 'minglu' ? import('./classics-card') : Promise.resolve(null),
   ]);
-  void cssResult;
   if (renderTokens.get(container) !== token) return false;
   let rendered = false;
   const tempHost = document.createElement('div');
@@ -564,13 +573,13 @@ export async function renderVisualBoard(
     case 'bazi': {
       const { renderBaziBoard } = await import('./bazi-board');
       if (renderTokens.get(container) !== token) return false;
-      rendered = renderBaziBoard(tempHost, value);
+      rendered = renderBaziBoard(tempHost, result);
       break;
     }
     case 'ziwei': {
       const { renderZiweiBoard } = await import('./ziwei-board');
       if (renderTokens.get(container) !== token) return false;
-      rendered = renderZiweiBoard(tempHost, value);
+      rendered = renderZiweiBoard(tempHost, result);
       break;
     }
     case 'bazi-ziwei': {
@@ -586,8 +595,8 @@ export async function renderVisualBoard(
       }
       const baziHost = document.createElement('div');
       const ziweiHost = document.createElement('div');
-      const okBazi = renderBaziBoard(baziHost, normalizeBaziPayload(charts?.bazi ?? value));
-      const okZiwei = renderZiweiBoard(ziweiHost, charts?.ziwei ?? value);
+      const okBazi = renderBaziBoard(baziHost, normalizeBaziPayload(charts?.bazi ?? result));
+      const okZiwei = renderZiweiBoard(ziweiHost, charts?.ziwei ?? result);
       if (okBazi) tempHost.append(...Array.from(baziHost.childNodes));
       if (okZiwei) tempHost.append(...Array.from(ziweiHost.childNodes));
       rendered = okBazi || okZiwei;
@@ -596,7 +605,7 @@ export async function renderVisualBoard(
     case 'minglu': {
       const { renderMingluWikiBoard } = await import('./minglu-wiki-board');
       if (renderTokens.get(container) !== token) return false;
-      rendered = renderMingluWikiBoard(tempHost, value);
+      rendered = renderMingluWikiBoard(tempHost, result);
       break;
     }
     case 'bazi-synastry': {
@@ -611,7 +620,7 @@ export async function renderVisualBoard(
       const finalCov = asRecord(compat?.finalUsefulGodCoverage);
       const p1Cov = asRecord(finalCov?.person1FromPerson2);
       const p2Cov = asRecord(finalCov?.person2FromPerson1);
-      const sumInfo = extractSummaryInfo(value);
+      const sumInfo = extractSummaryInfo(result);
 
       const headerShell = el('section', 'wb-shell');
       headerShell.setAttribute('aria-label', '八字合盘关系摘要');
@@ -814,7 +823,7 @@ export async function renderVisualBoard(
       const input = asRecord(dataRec?.input);
       const p1Name = asString(asRecord(input?.person1)?.name) ?? '命主一';
       const p2Name = asString(asRecord(input?.person2)?.name) ?? '命主二';
-      const sumInfo = extractSummaryInfo(value);
+      const sumInfo = extractSummaryInfo(result);
 
       const headerShell = el('section', 'wb-shell');
       headerShell.setAttribute('aria-label', '紫微合盘叠宫与四化摘要');
@@ -986,7 +995,7 @@ export async function renderVisualBoard(
       const overlays = asArray(dataRec?.overlays)
         .map(asRecord)
         .filter((x): x is UnknownRecord => Boolean(x));
-      const sumInfo = extractSummaryInfo(value);
+      const sumInfo = extractSummaryInfo(result);
 
       const davison = asRecord(dataRec?.davison);
       const marks = asRecord(dataRec?.marks);
@@ -1305,7 +1314,7 @@ export async function renderVisualBoard(
     case 'astrolabe': {
       const { renderAstrolabeBoard } = await import('./astrolabe-board');
       if (renderTokens.get(container) !== token) return false;
-      rendered = renderAstrolabeBoard(tempHost, value);
+      rendered = renderAstrolabeBoard(tempHost, result);
       break;
     }
     case 'qimen':
@@ -1438,37 +1447,37 @@ export async function renderVisualBoard(
     case 'vedic': {
       const { renderVedicBoard } = await import('./vedic-board');
       if (renderTokens.get(container) !== token) return false;
-      rendered = renderVedicBoard(tempHost, value);
+      rendered = renderVedicBoard(tempHost, result);
       break;
     }
     case 'suyao': {
       const { renderSuyaoBoard } = await import('./suyao-board');
       if (renderTokens.get(container) !== token) return false;
-      rendered = renderSuyaoBoard(tempHost, value);
+      rendered = renderSuyaoBoard(tempHost, result);
       break;
     }
     case 'human-design': {
       const { renderHumanDesignBoard } = await import('./human-design-board');
       if (renderTokens.get(container) !== token) return false;
-      rendered = renderHumanDesignBoard(tempHost, value);
+      rendered = renderHumanDesignBoard(tempHost, result);
       break;
     }
     case 'maya': {
       const { renderMayaBoard } = await import('./maya-board');
       if (renderTokens.get(container) !== token) return false;
-      rendered = renderMayaBoard(tempHost, value);
+      rendered = renderMayaBoard(tempHost, result);
       break;
     }
     case 'runes': {
       const { renderRunesBoard } = await import('./runes-board');
       if (renderTokens.get(container) !== token) return false;
-      rendered = renderRunesBoard(tempHost, value);
+      rendered = renderRunesBoard(tempHost, result);
       break;
     }
     case 'horary': {
       const { renderHoraryBoard } = await import('./horary-board');
       if (renderTokens.get(container) !== token) return false;
-      rendered = renderHoraryBoard(tempHost, value);
+      rendered = renderHoraryBoard(tempHost, result);
       break;
     }
     case 'fortune': {
@@ -1503,22 +1512,20 @@ export async function renderVisualBoard(
   if (renderTokens.get(container) !== token) return false;
 
   if (!rendered) {
-    container.replaceChildren();
-    container.hidden = true;
+    clearVisualBoard(container);
     return false;
   }
 
   // 将经典古籍参断收拢至统一底部弹窗按钮栏（非命录页）
-  if (effectiveMethod !== 'minglu') {
-    const { buildBoardClassicsTrigger } = await import('./classics-card');
-    if (renderTokens.get(container) !== token) return false;
-    const classicsBtn = await buildBoardClassicsTrigger(effectiveMethod, data);
+  if (classicsModule) {
+    const classicsBtn = await classicsModule.buildBoardClassicsTrigger(effectiveMethod, data);
     if (renderTokens.get(container) !== token) return false;
     if (classicsBtn) {
       appendBoardTriggerButton(tempHost, classicsBtn);
     }
   }
 
+  destroyBoardModal(container);
   container.replaceChildren(...Array.from(tempHost.childNodes));
   container.hidden = false;
   return true;

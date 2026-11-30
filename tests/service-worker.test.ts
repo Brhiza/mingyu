@@ -60,7 +60,11 @@ function loadSwSandbox(options?: {
     Response,
     setTimeout,
     clearTimeout,
-    fetch: options?.fetchImpl ?? (async () => new Response('ok', { status: 200 })),
+    fetch: options?.fetchImpl ?? (async (input: string) => new Response(input === '/' ? workspaceShell : 'ok', {
+      headers: { 'content-type': input.endsWith('.png') ? 'image/png'
+        : input.endsWith('.webmanifest') ? 'application/manifest+json'
+        : input.endsWith('.js') ? 'application/javascript' : 'text/html' },
+    })),
   };
 
   const swPath = join(process.cwd(), 'public', 'sw.js');
@@ -108,6 +112,8 @@ test('Service Worker 激活时清理旧版分桶并保留持久化数据缓存�
   );
 });
 
+const workspaceShell = '<div id="v2-workspace-root"></div><script type="module" src="/assets/index.js"></script>';
+
 test('Service Worker 安装不强行接管，仅在收到 SKIP_WAITING 消息后触发 skipWaiting', async () => {
   const { listeners, getSkipWaitingCalls } = loadSwSandbox();
   const install = listeners.get('install');
@@ -132,7 +138,7 @@ test('Service Worker 安装不强行接管，仅在收到 SKIP_WAITING 消息后
 });
 
 test('Service Worker 导航离线时优先回退缓存壳，无缓存时返回中文兜底页，且放行 API 与离线清单', async () => {
-  const cachedNav = new Response('<html>cached-shell</html>', {
+  const cachedNav = new Response(workspaceShell, {
     status: 200,
     headers: { 'content-type': 'text/html; charset=utf-8' },
   });
@@ -161,7 +167,7 @@ test('Service Worker 导航离线时优先回退缓存壳，无缓存时返回�
     });
     assert.ok(responded);
     const res = await responded;
-    assert.equal(await res.text(), '<html>cached-shell</html>');
+    assert.equal(await res.text(), workspaceShell);
   }
 
   // 2) 无缓存且断网时返回 503 中文兜底页，并验证 /api 与 /pwa-offline-manifest.json 不拦截

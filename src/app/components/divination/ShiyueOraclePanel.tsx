@@ -50,35 +50,6 @@ function getSpreadColumns(cardCount: number): 1 | 3 | 4 | 5 {
   return 3;
 }
 
-function buildNextManualIds(
-  prev: readonly number[],
-  targetLen: number,
-  deckSize: number,
-): number[] {
-  const next: number[] = [];
-  const used = new Set<number>();
-  for (let i = 0; i < targetLen; i += 1) {
-    const candidate = prev[i];
-    if (
-      typeof candidate === 'number' &&
-      candidate >= 1 &&
-      candidate <= deckSize &&
-      !used.has(candidate)
-    ) {
-      next.push(candidate);
-      used.add(candidate);
-    } else {
-      let fallback = 1;
-      while (used.has(fallback) && fallback <= deckSize) {
-        fallback += 1;
-      }
-      next.push(fallback);
-      used.add(fallback);
-    }
-  }
-  return next;
-}
-
 function OracleCardVisual({
   card,
   skinId,
@@ -222,10 +193,11 @@ export function ShiyueOraclePanel({ restorePayload = null }: ShiyueOraclePanelPr
   const spreadCols = getSpreadColumns(cardCount);
   const deckCount = SHIYUE_ORACLE_CARDS.length;
 
-  const manualDrawnCards = React.useMemo(
-    () => drawShiyueOracleCards(spreadId, manualIds.slice(0, cardCount)),
-    [cardCount, manualIds, spreadId],
-  );
+  const manualDrawnCards = React.useMemo(() => {
+    const picks = manualIds.flatMap((id, index) => id === 0 ? [] : [{ id, index }]);
+    return drawShiyueOracleCards(spreadId, picks.map(({ id }) => id)).map((card, index) =>
+      ({ ...card, position: spread.positions[picks[index].index] }));
+  }, [manualIds, spread, spreadId]);
 
   const displayedResultCards = mode === 'manual' ? manualDrawnCards : cards;
   const hasCompleteSpread = displayedResultCards.length === cardCount;
@@ -250,10 +222,13 @@ export function ShiyueOraclePanel({ restorePayload = null }: ShiyueOraclePanelPr
     if (!restorePayload || restorePayload.nonce === lastRestoreNonceRef.current) return;
     lastRestoreNonceRef.current = restorePayload.nonce;
     clearTimers();
-    const targetSpread = SHIYUE_ORACLE_SPREADS[restorePayload.spreadId] ? restorePayload.spreadId : 'three';
+    const validSpread = Object.hasOwn(SHIYUE_ORACLE_SPREADS, restorePayload.spreadId);
+    const targetSpread = validSpread ? restorePayload.spreadId : 'three';
     setSpreadId(targetSpread);
     setMode('random');
-    setCards(drawShiyueOracleCards(targetSpread, restorePayload.cardIds));
+    const restored = validSpread ? drawShiyueOracleCards(targetSpread, restorePayload.cardIds ?? []) : [];
+    setCards(restored);
+    setManualIds(restored.map((card) => card.id));
     setPickedFanIndices([]);
     setFocusedFanIndex(null);
     if (restorePayload.question !== undefined) {
@@ -289,7 +264,7 @@ export function ShiyueOraclePanel({ restorePayload = null }: ShiyueOraclePanelPr
 
   const restoredRecordRef = React.useMemo(
     () =>
-      restorePayload
+      restorePayload && Array.isArray(restorePayload.cardIds)
         ? {
             boardSignature: `shiyue-oracle:${restorePayload.spreadId}:${restorePayload.cardIds.join(',')}`,
             recordId: restorePayload.recordId,
@@ -481,7 +456,7 @@ export function ShiyueOraclePanel({ restorePayload = null }: ShiyueOraclePanelPr
               setCards([]);
               setSpreadId(next);
               const len = SHIYUE_ORACLE_SPREADS[next].positions.length;
-              setManualIds((prev) => buildNextManualIds(prev, len, deckCount));
+              setManualIds((prev) => prev.slice(0, len));
             }}
           >
             {SHIYUE_ORACLE_SPREAD_CATEGORIES.map((cat) => (
@@ -540,6 +515,33 @@ export function ShiyueOraclePanel({ restorePayload = null }: ShiyueOraclePanelPr
     </section>
   );
 
+  const manualForm = mode === 'manual' ? (
+    <div className="workspace-ui-form-body card-studio-manual-wrap">
+      <div className="tarot-manual-preview-row shiyue-spread-grid" data-spread-cols={spreadCols}>
+        {manualDrawnCards.map((card) => (
+          <div key={card.id} className="card-studio-slot is-revealed">
+            <small className="card-studio-slot-pos">{card.position}</small>
+            <OracleCardVisual card={card} skinId={skinId} compact />
+          </div>
+        ))}
+      </div>
+      {spread.positions.map((position, index) => (
+        <LabeledSelect
+          key={position}
+          label={`${index + 1}. ${position}`}
+          value={String(manualIds[index] ?? 0)}
+          options={[
+            { value: '0', label: '请选择' },
+            ...SHIYUE_ORACLE_CARDS
+              .filter((card) => card.id === manualIds[index] || !manualIds.includes(card.id))
+              .map((card) => ({ value: String(card.id), label: `${card.id}. ${card.ganzhi} · ${card.title}` })),
+          ]}
+          onChange={(raw) => setManualIds((prev) => spread.positions.map((_, i) => i === index ? Number(raw) : prev[i] ?? 0))}
+        />
+      ))}
+    </div>
+  ) : null;
+
   return (
     <div className={`card-table-app${hasCompleteSpread ? ' is-revealed' : ''}`}>
       {toolbar}
@@ -549,35 +551,7 @@ export function ShiyueOraclePanel({ restorePayload = null }: ShiyueOraclePanelPr
           <div className="card-table-main-col">
             <div className="card-table-surface is-revealed">
               {mode === 'manual' ? (
-                <div className="workspace-ui-form-body card-studio-manual-wrap">
-                  <div
-                    className="tarot-manual-preview-row shiyue-spread-grid"
-                    data-spread-cols={spreadCols}
-                  >
-                    {manualDrawnCards.map((c, idx) => (
-                      <div key={`${c.id}-${idx}`} className="card-studio-slot is-revealed">
-                        <small className="card-studio-slot-pos">{`${idx + 1}. ${c.position}`}</small>
-                        <OracleCardVisual card={c} skinId={skinId} compact />
-                      </div>
-                    ))}
-                  </div>
-
-                  {spread.positions.map((pos, idx) => (
-                    <LabeledSelect
-                      key={pos}
-                      label={`${idx + 1}. ${pos}`}
-                      value={String(manualIds[idx] ?? idx + 1)}
-                      options={SHIYUE_ORACLE_CARDS.map((c) => ({
-                        value: String(c.id),
-                        label: `${c.id}. ${c.ganzhi} · ${c.title}`,
-                      }))}
-                      onChange={(raw) => {
-                        const val = Number(raw);
-                        setManualIds((prev) => prev.map((item, i) => (i === idx ? val : item)));
-                      }}
-                    />
-                  ))}
-                </div>
+                manualForm
               ) : (
                 <>
                   <div className="card-table-surface-head">
@@ -652,7 +626,7 @@ export function ShiyueOraclePanel({ restorePayload = null }: ShiyueOraclePanelPr
             <span className="shiyue-spread-focus">{spread.focus}</span>
           </div>
 
-          {mode === 'random' ? (
+          {mode === 'manual' ? manualForm : mode === 'random' ? (
             <div className="card-studio-table">
               <div
                 className="tarot-preview-cards-row shiyue-spread-grid"
@@ -661,7 +635,7 @@ export function ShiyueOraclePanel({ restorePayload = null }: ShiyueOraclePanelPr
                 {spread.positions.map((posName, i) => (
                   <div key={posName} className="card-studio-slot">
                     <small className="card-studio-slot-pos">{`${i + 1}. ${posName}`}</small>
-                    <CardBackTile label={posName} deckTheme="oracle" backUrl={backUrl} />
+                    {cards[i] ? <OracleCardVisual card={cards[i]} skinId={skinId} compact /> : <CardBackTile label={posName} deckTheme="oracle" backUrl={backUrl} />}
                   </div>
                 ))}
               </div>

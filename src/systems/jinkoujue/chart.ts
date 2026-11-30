@@ -1,6 +1,7 @@
 // 金口诀排盘：调用方保存最终地分，追问时按地分和时间核对，不记录随机过程。
 import { EARTHLY_BRANCHES, HEAVENLY_STEMS, getBranchIndex, getBranchWuxing, getSeasonState, getStemWuxing, isKe, isSheng, getVoidBranches, getDivinationTime, getMonthLeaderByZhongqi } from '../calendar';
 import { getJinkouPositionRole, formatJinkoujuePositionPromptText, getJinkoujueElementRelation, getGuiShenOnDiFen, getJinkouNoblemanBranch, getYuanStemOnBranch } from './utils';
+import { resolveNoblemanDayNight, type NoblemanDayNightSettings, type SunlightAt } from '../nobleman-day-night';
 import { randomContext } from '../random';
 import type { JinkoujueData, JinkoujueDivinationMethod, JinkoujueFourPosition, JinkoujueGuiRenTable, JinkoujueMovement, JinkoujuePositionName, JinkoujueYinYang } from './types';
 
@@ -11,7 +12,6 @@ const METHOD_LABELS: Record<JinkoujueDivinationMethod, string> = {
   random: '随机起课',
 };
 
-const DAYTIME_BRANCHES = new Set(['卯', '辰', '巳', '午', '未', '申']);
 const VALID_WUXING = new Set(['木', '火', '土', '金', '水']);
 
 function assertMethod(method: JinkoujueDivinationMethod): void {
@@ -256,7 +256,7 @@ function resolveDiFenBranch(params: {
   };
 }
 
-export function generateJinkoujue(params: { method: JinkoujueDivinationMethod; branch?: string; number?: number; customDate: Date; termReferenceDate?: Date; randomOutcome?: number; guiRenTable?: JinkoujueGuiRenTable }): JinkoujueData {
+export function generateJinkoujue(params: NoblemanDayNightSettings & { sunlight?: SunlightAt; method: JinkoujueDivinationMethod; branch?: string; number?: number; customDate: Date; termReferenceDate?: Date; randomOutcome?: number; guiRenTable?: JinkoujueGuiRenTable }): JinkoujueData {
   const method = params.method;
   assertMethod(method);
   const guiRenTable: JinkoujueGuiRenTable = params.guiRenTable ?? 'jia-wu-geng-chou-wei';
@@ -266,8 +266,9 @@ export function generateJinkoujue(params: { method: JinkoujueDivinationMethod; b
   const dayStem = ganzhi.day.charAt(0);
   const monthBranch = ganzhi.month.charAt(1);
   const hourBranch = ganzhi.hour.charAt(1);
-  const dayNight: '昼占' | '夜占' = DAYTIME_BRANCHES.has(hourBranch) ? '昼占' : '夜占';
-  const monthLeader = getMonthLeaderByZhongqi(params.termReferenceDate?.getTime() ?? timestamp);
+  const actualTimestamp = params.termReferenceDate?.getTime() ?? timestamp;
+  const { dayNight, basis, rule } = resolveNoblemanDayNight(actualTimestamp, hourBranch, params, params.sunlight);
+  const monthLeader = getMonthLeaderByZhongqi(actualTimestamp);
   const noblemanBranch = getJinkouNoblemanBranch(dayStem, dayNight, guiRenTable);
   const xunKong = getVoidBranches(ganzhi.day);
 
@@ -353,6 +354,7 @@ export function generateJinkoujue(params: { method: JinkoujueDivinationMethod; b
     timestamp,
     timezoneOffsetMinutes,
     ...(params.termReferenceDate ? { termReferenceTimestamp: params.termReferenceDate.getTime() } : {}),
+    ...basis,
     dayNight,
     monthLeader,
     divinationBranch: hourBranch,
@@ -373,7 +375,7 @@ export function generateJinkoujue(params: { method: JinkoujueDivinationMethod; b
       diFenNote: diFenResolved.note,
       monthLeaderRule: '按已交中气定月将',
       yuanDunRule: '五子元遁分别求人元、神干与将干',
-      dayNightRule:
+      dayNightRule: rule ??
         '本次按卯至申昼占、酉至寅夜占的固定时支约定起贵人；《六壬神课金口诀·贵神治旦暮》以星没为旦、星出为暮。',
       noblemanRule: `${dayNight}贵人起${noblemanBranch}，从贵人起十二贵神排至地分${diFen.branch}`,
       noblemanDirection: guiShenResolved.direction,

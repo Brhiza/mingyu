@@ -1,6 +1,6 @@
 import { SolarTerm } from 'tyme4ts';
-import { createUtcTimestamp, resolveCivilDayStart } from '../huangji/civil-time';
-import { resolveBirthClock } from '../birth-time';
+import { createUtcTimestamp } from '../huangji/civil-time';
+import { birthTimezoneMinutes, civilShichenHours, resolveBirthCivilDay, resolveBirthClock } from '../birth-time';
 import { mountainTrigram, trigrams } from '../compass';
 import { isKe, isSheng } from '../calendar';
 import { bazhaiPalaces } from './palaces';
@@ -59,30 +59,55 @@ export function compareMingHouse(mingGua: string, sitMountain: string) {
 }
 
 /** 命卦以立春为界；仅知道出生年或当地日期时保留所有年界候选。 */
-export function birthYearCandidates(input: { year: number; month?: number; day?: number; clock?: { hour: number; minute: number; second: number }; timezone?: number; timeZoneId?: string }) {
+export function birthYearCandidates(input: { year: number; month?: number; day?: number; clock?: { hour: number; minute: number; second: number } | { kind: 'shichen'; index: number }; timezone?: number; timeZoneId?: string; applyChinaDst?: boolean }) {
   if (!Number.isInteger(input.year) || input.year < 1900 || input.year > 2100) throw new Error('出生年份须在 1900 至 2100 之间。');
   if ((input.month === undefined) !== (input.day === undefined) || (input.clock && input.month === undefined)) throw new Error('出生月日须同时提供，出生时刻须提供完整日期。');
   if (input.month === undefined || input.day === undefined) {
-    if (input.timezone !== undefined || input.timeZoneId !== undefined) throw new Error('仅有年份时不接受时区设置。');
+    if (input.timezone !== undefined || input.timeZoneId !== undefined || input.applyChinaDst) throw new Error('仅有年份时不接受时区设置。');
     return { years: [input.year - 1, input.year], status: '交界双候选' as const, rule: '未提供出生月日，列出立春前后年份候选。' };
   }
   const term = SolarTerm.fromIndex(input.year, 3).getJulianDay().getSolarTime();
   const boundary = createUtcTimestamp(term.getYear(), term.getMonth() - 1, term.getDay(), term.getHour() - 8, term.getMinute(), term.getSecond());
-  if (input.clock) {
-    const birth = resolveBirthClock({ year: input.year, month: input.month, day: input.day, ...input.clock, timezone: input.timezone, timeZoneId: input.timeZoneId });
-    return { years: [birth.utcTimestamp < boundary ? input.year - 1 : input.year], status: '已核定' as const, boundary, rule: '按实际出生瞬时与立春瞬时比较。' };
+  const { year, month, day, clock, timezone, timeZoneId, applyChinaDst } = input;
+  if (clock && 'hour' in clock) {
+    const birth = resolveBirthClock({ year, month, day, ...clock, timezone, timeZoneId, applyChinaDst });
+    return { years: [birth.utcTimestamp < boundary ? year - 1 : year], status: '已核定' as const, boundary, rule: '按实际出生瞬时与立春瞬时比较。' };
   }
-  if (input.timeZoneId && input.timezone !== undefined) throw new Error('仅提供出生日期时不能同时按固定偏移筛选 IANA 时区，请提供精确时刻。');
-  const timezone = input.timezone ?? (input.timeZoneId ? undefined : 8);
-  const dayStart = resolveCivilDayStart({ year: input.year, month: input.month, day: input.day, timezone, timeZoneId: input.timeZoneId }).utcTimestamp;
-  const wall = createUtcTimestamp(input.year, input.month - 1, input.day);
-  let dayEnd: number | undefined;
-  for (let delta = 1; delta <= 3; delta++) {
-    const following = new Date(wall + delta * 86_400_000);
-    try { dayEnd = resolveCivilDayStart({ year: following.getUTCFullYear(), month: following.getUTCMonth() + 1, day: following.getUTCDate(), timezone, timeZoneId: input.timeZoneId }).utcTimestamp; break; }
-    catch (error) { if (!(error instanceof Error) || !error.message.includes('整日不存在')) throw error; }
+  if (!clock && timeZoneId && timezone !== undefined) throw new Error('仅提供出生日期时不能同时按固定偏移筛选 IANA 时区，请提供精确时刻。');
+  const { startUtcMs, endUtcMs, civilOffsetAt } = resolveBirthCivilDay({ year, month, day }, input);
+  const { startHour, endHour } = civilShichenHours(clock?.index);
+  const wallStart = createUtcTimestamp(year, month - 1, day, startHour);
+  const wallEnd = createUtcTimestamp(year, month - 1, day, endHour);
+  const requiredOffset = timeZoneId && timezone !== undefined ? birthTimezoneMinutes(timezone) / 60 : undefined;
+  const years = new Set<number>();
+  const include = (start: number, end: number, offset: number) => {
+    if (requiredOffset !== undefined && offset !== requiredOffset) return;
+    const from = Math.max(start, wallStart - offset * 3_600_000);
+    const to = Math.min(end, wallEnd - offset * 3_600_000);
+    if (from >= to) return;
+    if (from < boundary) years.add(year - 1);
+    if (to > boundary) years.add(year);
+  };
+  if (!clock) {
+    if (startUtcMs < boundary) years.add(year - 1);
+    if (endUtcMs > boundary) years.add(year);
+  } else {
+    for (let start = startUtcMs; start < endUtcMs;) {
+      let end = Math.min(start + 60_000, endUtcMs);
+      const offset = civilOffsetAt(start);
+      if (civilOffsetAt(end - 1000) !== offset) {
+        let left = start / 1000, right = (end - 1000) / 1000;
+        while (right - left > 1) {
+          const mid = Math.floor((left + right) / 2);
+          if (civilOffsetAt(mid * 1000) === offset) left = mid; else right = mid;
+        }
+        end = right * 1000;
+      }
+      include(start, end, offset);
+      start = end;
+    }
   }
-  if (dayEnd === undefined || dayEnd <= dayStart) throw new Error('无法确定出生当地日的完整范围。');
-  const years = dayStart < boundary && dayEnd > boundary ? [input.year - 1, input.year] : [dayEnd <= boundary ? input.year - 1 : input.year];
-  return { years, status: years.length > 1 ? '交界双候选' as const : '已核定' as const, boundary, rule: '按当地公历日与立春瞬时比较；跨立春时保留两种候选。' };
+  if (!years.size) throw new Error('指定当地日、时辰或时区偏移没有有效候选时刻。');
+  return { years: [...years], status: years.size > 1 ? '交界双候选' as const : '已核定' as const, boundary,
+    rule: `按当地公历${clock ? '时辰' : '日'}与立春瞬时比较；跨立春时保留两种候选。` };
 }

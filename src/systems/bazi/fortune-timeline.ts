@@ -31,7 +31,8 @@ export function calculateFortuneYear(chart: Chart, fortune: Fortune, year: numbe
     const childhood = !!fortune.childhood && fortune.childhood.startTimestamp <= timestamp && timestamp < fortune.childhood.endTimestamp;
     if (monthIndex < 0 || monthIndex >= 12 || (!cycle && !childhood)) throw new Error('无法定位流月或大运区间。');
     const ganZhi = getDivinationTime(new Date(timestamp)).ganzhi;
-    const flowYear = buildPillarFact(ganZhi.year, dayMaster), month = buildPillarFact(ganZhi.month, dayMaster);
+    const flowYear = buildPillarFact(ganZhi.year, dayMaster, false, chart.basis.earthRule);
+    const month = buildPillarFact(ganZhi.month, dayMaster, false, chart.basis.earthRule);
     const active = [
       ...(cycle ? [{ id: 'dayun' as const, ganZhi: cycle.ganZhi, pillar: cycle.pillar }] : []),
       { id: 'year' as const, ganZhi: flowYear.ganZhi, pillar: flowYear },

@@ -76,55 +76,50 @@ interface ParsedDateTimeParts {
   calendar?: 'solar' | 'lunar';
 }
 
-function parseLooseDateTimeString(raw: string): ParsedDateTimeParts | null {
-  const s = raw.trim();
-  if (!s) return null;
-  const isLunar = /农历|阴历|lunar/i.test(s);
-  // ISO or YYYY-MM-DD[ T]HH:MM(:SS)?(Z|+08:00)?
-  const iso =
-    /(\d{4})[-/年.](\d{1,2})[-/月.](\d{1,2})日?(?:[\sT,，]+(\d{1,2})[:点时](\d{1,2})(?:[:分](\d{1,2}))?)?(?:(Z)|([+-]\d{2}):?(\d{2}))?/i.exec(
-      s,
-    );
-  if (!iso) return null;
-  const year = Number(iso[1]);
-  const month = Number(iso[2]);
-  const day = Number(iso[3]);
-  if (!Number.isInteger(year) || month < 1 || month > 12 || day < 1 || day > 31) return null;
-  const hour = iso[4] !== undefined ? Number(iso[4]) : undefined;
-  const minute = iso[5] !== undefined ? Number(iso[5]) : /半/.test(s) ? 30 : hour !== undefined ? 0 : undefined;
-  const second = iso[6] !== undefined ? Number(iso[6]) : hour !== undefined ? 0 : undefined;
-  let timezone: number | undefined;
-  if (iso[7] === 'Z') {
-    timezone = 0;
-  } else if (iso[8]) {
-    const sign = iso[8].startsWith('-') ? -1 : 1;
-    timezone = sign * (Math.abs(Number(iso[8])) + Number(iso[9] ?? 0) / 60);
+function clockNumber(value: unknown, field: string, max: number): number | undefined {
+  if (value === undefined) return undefined;
+  const number = toFiniteInt(value);
+  if (number === undefined || number < 0 || number > max) {
+    throw new Error(`出生时间 ${field} 须为 0 至 ${max} 的整数。`);
   }
+  return number;
+}
+
+function parseLooseDateTimeString(raw: string): ParsedDateTimeParts | null {
+  const isLunar = /农历|阴历|lunar/i.test(raw);
+  const s = raw.trim().replace(/^(?:农历|阴历|lunar|公历|阳历)\s*|\s*(?:农历|阴历|lunar|公历|阳历)$/gi, '');
+  const date = /^(\d{4})[-/年.](\d{1,2})[-/月.](\d{1,2})日?/.exec(s);
+  if (!date) return null;
+  const [, year, month, day] = date;
+  const remainder = s.slice(date[0].length).replace(/^[\sT,，]+/, '');
+  const clock = remainder
+    ? parseClockString(remainder)
+    : undefined;
+  if (remainder && !clock) throw new Error('出生时间格式无效。');
   return {
-    year,
-    month,
-    day,
-    ...(hour !== undefined && hour >= 0 && hour <= 23 ? { hour } : {}),
-    ...(minute !== undefined && minute >= 0 && minute <= 59 ? { minute } : {}),
-    ...(second !== undefined && second >= 0 && second <= 59 ? { second } : {}),
-    ...(timezone !== undefined ? { timezone } : {}),
-    ...(isLunar ? { calendar: 'lunar' as const } : {}),
+    year: Number(year), month: Number(month), day: Number(day),
+    ...clock,
+    ...(isLunar ? { calendar: 'lunar' } : {}),
   };
 }
 
-function parseClockString(raw: string): { hour: number; minute: number; second: number } | null {
-  const m = /^(\d{1,2})[:点时](\d{1,2})(?:[:分](\d{1,2}))?/.exec(raw.trim());
-  if (!m) return null;
-  const hour = Number(m[1]);
-  const minute = Number(m[2]);
-  const second = m[3] !== undefined ? Number(m[3]) : 0;
-  if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) return null;
-  return { hour, minute, second };
+function parseClockString(raw: string): { hour: number; minute: number; second: number; timezone?: number } | null {
+  const s = raw.trim();
+  const iso = /^(\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.\d+)?)?\s*(Z|([+-])(\d{2}):?(\d{2}))?$/i.exec(s);
+  const spoken = iso ? null : /^(\d{1,2})\s*[点时]\s*(半|整|(?:(\d+)\s*分?)?)\s*(?:(\d+)\s*秒)?$/.exec(s);
+  if (!iso && !spoken) return null;
+  const hour = clockNumber(iso?.[1] ?? spoken?.[1], 'hour', 23)!;
+  const minute = clockNumber(iso?.[2] ?? spoken?.[3], 'minute', 59) ?? (spoken?.[2] === '半' ? 30 : 0);
+  const second = clockNumber(iso?.[3] ?? spoken?.[4], 'second', 59) ?? 0;
+  const timezone = iso?.[4]?.toUpperCase() === 'Z' ? 0 : iso?.[5]
+    ? (iso[5] === '-' ? -1 : 1) * (clockNumber(iso[6], 'timezone hour', 23)! + clockNumber(iso[7], 'timezone minute', 59)! / 60)
+    : undefined;
+  return { hour, minute, second, ...(timezone === undefined ? {} : { timezone }) };
 }
 
 function toFiniteInt(v: unknown): number | undefined {
-  if (typeof v === 'number' && Number.isFinite(v)) return Math.trunc(v);
-  if (typeof v === 'string' && /^-?\d+$/.test(v.trim())) return Number.parseInt(v.trim(), 10);
+  if (typeof v === 'number' && Number.isSafeInteger(v)) return v;
+  if (typeof v === 'string' && /^-?\d+$/.test(v.trim()) && Number.isSafeInteger(Number(v))) return Number(v);
   return undefined;
 }
 
@@ -167,11 +162,12 @@ function normalizeClockBirthObject(
   }
 
   // Handle clock specified as string or incomplete object or flat hour/minute
-  const flatHour = toFiniteInt(out.hour);
-  const flatMinute = toFiniteInt(out.minute);
-  const flatSecond = toFiniteInt(out.second);
+  const flatHour = clockNumber(out.hour, 'hour', 23);
+  const flatMinute = clockNumber(out.minute, 'minute', 59);
+  const flatSecond = clockNumber(out.second, 'second', 59);
 
   if (out.clock === undefined) {
+    if (flatHour === undefined && (flatMinute !== undefined || flatSecond !== undefined)) throw new Error('出生时间缺少 hour。');
     if (flatHour !== undefined) {
       out.clock = {
         kind: 'exact',
@@ -185,21 +181,22 @@ function normalizeClockBirthObject(
       out.clock = { kind: 'unknown' };
     } else {
       const parsedClock = parseClockString(out.clock);
-      if (parsedClock) {
-        out.clock = { kind: 'exact', ...parsedClock };
-      }
+      if (!parsedClock) throw new Error('出生时间格式无效。');
+      const { timezone, ...time } = parsedClock;
+      out.clock = { kind: 'exact', ...time };
+      if (out.timezone === undefined && out.timeZoneId === undefined && timezone !== undefined) out.timezone = timezone;
     }
   } else if (isPlainRecord(out.clock)) {
     const c: Record<string, unknown> = { ...out.clock };
     if (c.kind === undefined) {
-      if (toFiniteInt(c.hour) !== undefined) c.kind = 'exact';
+      if (c.hour !== undefined || c.minute !== undefined || c.second !== undefined) c.kind = 'exact';
       else if (toFiniteInt(c.index) !== undefined) c.kind = 'shichen';
       else c.kind = 'unknown';
     }
     if (c.kind === 'exact') {
-      const h = toFiniteInt(c.hour);
-      const m = toFiniteInt(c.minute);
-      const s = toFiniteInt(c.second);
+      const h = clockNumber(c.hour, 'hour', 23);
+      const m = clockNumber(c.minute, 'minute', 59);
+      const s = clockNumber(c.second, 'second', 59);
       if (h !== undefined) c.hour = h;
       c.minute = m ?? 0;
       c.second = s ?? 0;
@@ -263,18 +260,27 @@ function normalizeFlatAstroBirthObject(
 
   if (isPlainRecord(out.clock)) {
     const c = out.clock;
-    if (out.hour === undefined && toFiniteInt(c.hour) !== undefined) out.hour = toFiniteInt(c.hour);
-    if (out.minute === undefined && toFiniteInt(c.minute) !== undefined) out.minute = toFiniteInt(c.minute);
-    if (out.second === undefined && toFiniteInt(c.second) !== undefined) out.second = toFiniteInt(c.second);
+    if (out.hour === undefined) out.hour = clockNumber(c.hour, 'hour', 23);
+    if (out.minute === undefined) out.minute = clockNumber(c.minute, 'minute', 59);
+    if (out.second === undefined) out.second = clockNumber(c.second, 'second', 59);
   }
+  if (typeof out.clock === 'string') {
+    const parsed = parseClockString(out.clock);
+    if (!parsed) throw new Error('出生时间格式无效。');
+    if (out.hour === undefined) out.hour = parsed.hour;
+    if (out.minute === undefined) out.minute = parsed.minute;
+    if (out.second === undefined) out.second = parsed.second;
+    if (out.timezone === undefined && out.timeZoneId === undefined) out.timezone = parsed.timezone;
+  }
+
   delete out.clock;
   delete out.calendar;
   delete out.leapMonth;
   if (!allowLocationName) delete out.locationName;
 
-  if (out.hour === undefined) out.hour = 12;
-  if (out.minute === undefined) out.minute = 0;
-  if (out.second === undefined) out.second = 0;
+  out.hour = clockNumber(out.hour, 'hour', 23) ?? 12;
+  out.minute = clockNumber(out.minute, 'minute', 59) ?? 0;
+  out.second = clockNumber(out.second, 'second', 59) ?? 0;
 
   if (out.latitude === undefined) out.latitude = defaultLat;
   else {
@@ -295,7 +301,7 @@ function normalizeFlatAstroBirthObject(
   return out;
 }
 
-function normalizeWholeSecondIsoIfNeeded(value: unknown): unknown {
+function normalizeIsoTime(value: unknown): unknown {
   if (typeof value !== 'string') return value;
   const trimmed = value.trim();
   // "2026-06-15 12:00:00" -> "2026-06-15T12:00:00+08:00"
@@ -303,8 +309,7 @@ function normalizeWholeSecondIsoIfNeeded(value: unknown): unknown {
   if (localMatch) {
     return `${localMatch[1]}T${localMatch[2]}:${localMatch[3] ?? '00'}+08:00`;
   }
-  // Strip milliseconds ".123Z" -> "Z"
-  return trimmed.replace(/\.\d{1,6}(Z|[+-]\d{2}:?\d{2})$/, '$1');
+  return trimmed;
 }
 
 /**
@@ -340,10 +345,10 @@ export function normalizeAgentToolInput(
     next.relationship = normalizeRelationshipValue(next.relationship);
   }
   if ('referenceTime' in next) {
-    next.referenceTime = normalizeWholeSecondIsoIfNeeded(next.referenceTime);
+    next.referenceTime = normalizeIsoTime(next.referenceTime);
   }
   if ('currentTime' in next) {
-    next.currentTime = normalizeWholeSecondIsoIfNeeded(next.currentTime);
+    next.currentTime = normalizeIsoTime(next.currentTime);
   }
 
   // 2. 顶层误放 includeClassics 时自动归位到 prompt.includeClassics
@@ -442,7 +447,7 @@ export function normalizeAgentToolInput(
 
   // 6. 奇门/大六壬/六爻常见时点简写归一化
   if ((method === 'qimen' || method === 'liuren' || method === 'jinkoujue') && 'at' in next) {
-    next.at = normalizeWholeSecondIsoIfNeeded(next.at);
+    next.at = normalizeIsoTime(next.at);
   }
 
   return next;

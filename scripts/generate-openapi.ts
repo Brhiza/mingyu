@@ -1,12 +1,14 @@
 import { z } from 'zod';
+import { resolveApiOrigin } from '../src/brand-config';
 import { inputSchemas, methodEnglishLabels, methodIds, methodLabels, repromptInput } from '../src/schema';
 import { methodExamples } from './method-examples.mjs';
 
-export function generateOpenApiDocument(serverUrl = 'https://your-mingyu-domain.example') {
+export function generateOpenApiDocument(serverUrl = resolveApiOrigin()) {
   const methodInputSchemas = Object.fromEntries(
     methodIds.map((method) => [method, z.toJSONSchema(inputSchemas[method])]),
   );
 
+  const unauthorized = { description: 'Missing or invalid Bearer token / 缺少或无效访问令牌' };
   return {
     openapi: '3.1.0',
     info: {
@@ -24,6 +26,7 @@ export function generateOpenApiDocument(serverUrl = 'https://your-mingyu-domain.
         description: 'Current deployment endpoint / 当前部署服务端点',
       },
     ],
+    security: [{}, { bearerAuth: [] }],
     components: {
       securitySchemes: {
         bearerAuth: {
@@ -91,6 +94,7 @@ export function generateOpenApiDocument(serverUrl = 'https://your-mingyu-domain.
           operationId: 'getHealth',
           summary: 'Health check / 健康检查',
           responses: {
+            '401': unauthorized,
             '200': {
               description: 'Service is healthy / 服务状态正常',
               content: {
@@ -114,6 +118,7 @@ export function generateOpenApiDocument(serverUrl = 'https://your-mingyu-domain.
           operationId: 'listMethods',
           summary: 'List enabled method IDs / 列出当前开放的所有术数方法',
           responses: {
+            '401': unauthorized,
             '200': {
               description: 'List of enabled method IDs / 成功返回方法 ID 列表',
               content: {
@@ -144,6 +149,7 @@ export function generateOpenApiDocument(serverUrl = 'https://your-mingyu-domain.
             },
           ],
           responses: {
+            '401': unauthorized,
             '200': { description: 'Method schema(s) and reprompt schema / 返回输入 Schema 与追问 Schema' },
             '400': { description: 'Unknown method or duplicate query param / 方法不存在或参数重复' },
           },
@@ -162,6 +168,7 @@ export function generateOpenApiDocument(serverUrl = 'https://your-mingyu-domain.
             },
           ],
           responses: {
+            '401': unauthorized,
             '200': { description: 'Prompt catalog / 返回提示词目录' },
             '400': { description: 'Unknown method or duplicate query param / 方法不存在或参数重复' },
           },
@@ -180,9 +187,9 @@ export function generateOpenApiDocument(serverUrl = 'https://your-mingyu-domain.
             },
           },
           responses: {
+            '401': unauthorized,
             '200': { description: 'Success, returns chart summary/data & prompt.text / 计算成功' },
             '400': { description: 'Validation error or disabled method / 参数校验失败或方法未启用' },
-            '401': { description: 'Missing or invalid Bearer token / 缺少或无效访问令牌' },
             '413': { description: 'Request body exceeds 1 MiB / 请求体超过 1 MiB' },
           },
         },
@@ -200,9 +207,9 @@ export function generateOpenApiDocument(serverUrl = 'https://your-mingyu-domain.
             },
           },
           responses: {
+            '401': unauthorized,
             '200': { description: 'Follow-up prompt generated / 生成追问提示词成功' },
             '400': { description: 'Invalid arguments or tampered chart / 参数无效或盘面不一致' },
-            '401': { description: 'Missing or invalid Bearer token / 缺少或无效访问令牌' },
             '413': { description: 'Request body exceeds 1 MiB / 请求体超过 1 MiB' },
           },
         },

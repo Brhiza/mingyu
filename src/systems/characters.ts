@@ -9,19 +9,22 @@ export interface CharacterDetail {
 }
 
 export interface CharacterDictionary {
-  glyphs: Record<string, number>;
-  records: CharacterDetail[];
-  searchOrder: number[];
+  glyphs: Readonly<Record<string, number>>;
+  rows: CharacterIndexData['index']['records'];
+  detailAt: (id: number) => CharacterDetail;
+  searchOrder: readonly number[];
   recordId: (char: string) => number | undefined;
   metadata: (char: string) => CharacterDetail | null;
-  searchOrdered: () => readonly CharacterDetail[];
+  searchReadings: (id: number) => readonly string[];
 }
 
 function buildDictionary({ index, searchOrder }: CharacterIndexData): CharacterDictionary {
-  const glyphs: Record<string, number> = index.glyphs;
-  const records: CharacterDetail[] = index.records.map((row) => {
+  const glyphs = Object.freeze({ ...index.glyphs });
+  const details: CharacterDetail[] = [];
+  const detailAt = (id: number) => details[id] ??= (() => {
+    const row = index.records[id];
     const [char, simplified, traditional, kangxiStrokes, radical, wuxing, pinyin, simplifiedStrokes, traditionalStrokes, structure, kangxiVolume, kangxiSection, common, readingNote, strokeNote] = row;
-    return {
+    return Object.freeze({
       char, simplified, traditional, kangxiStrokes,
       ...(radical === null ? {} : { radical }),
       wuxing,
@@ -29,30 +32,31 @@ function buildDictionary({ index, searchOrder }: CharacterIndexData): CharacterD
       simplifiedStrokes, traditionalStrokes, structure, kangxiVolume, kangxiSection, common,
       ...(readingNote == null ? {} : { readingNote }),
       ...(strokeNote == null ? {} : { strokeNote }),
-    } as CharacterDetail;
-  });
+    } as CharacterDetail);
+  })();
   const recordId = (char: string) => (Object.hasOwn(glyphs, char) ? glyphs[char] : undefined);
   const metadata = (char: string) => {
     const id = recordId(char);
-    return id === undefined ? null : { ...records[id] };
+    return id === undefined ? null : { ...detailAt(id) };
   };
-  const searchOrdered = () => searchOrder.map((idx) => records[idx]);
-  return { glyphs, records, searchOrder, recordId, metadata, searchOrdered };
+  const readings: Array<readonly string[] | undefined> = [];
+  const searchReadings = (id: number) => readings[id] ??= Object.freeze(normalizePinyin(index.records[id][6] ?? '').split(/[^a-zv]+/));
+  return Object.freeze({ glyphs, rows: index.records, detailAt, searchOrder, recordId, metadata, searchReadings });
 }
 
 let defaultDictionaryPromise: Promise<CharacterDictionary> | undefined;
-const customDictionaryCache = new WeakMap<CharacterIndexLoader, Promise<CharacterDictionary>>();
+const customDictionaryCache = new WeakMap<CharacterIndexData, CharacterDictionary>();
 
 /** 按需加载并缓存康熙字库字典索引与排序表。 */
 export async function loadCharacterDictionary(loadIndex?: CharacterIndexLoader): Promise<CharacterDictionary> {
   if (loadIndex) {
-    let pending = customDictionaryCache.get(loadIndex);
-    if (!pending) {
-      pending = loadCharacterIndexData(loadIndex).then(buildDictionary);
-      customDictionaryCache.set(loadIndex, pending);
+    const indexData = await loadCharacterIndexData(loadIndex);
+    let dictionary = customDictionaryCache.get(indexData);
+    if (!dictionary) {
+      dictionary = buildDictionary(indexData);
+      customDictionaryCache.set(indexData, dictionary);
     }
-    try { return await pending; }
-    catch (error) { if (customDictionaryCache.get(loadIndex) === pending) customDictionaryCache.delete(loadIndex); throw error; }
+    return dictionary;
   }
   if (!defaultDictionaryPromise) {
     defaultDictionaryPromise = loadCharacterIndexData().then(buildDictionary);
@@ -64,7 +68,7 @@ export async function loadCharacterDictionary(loadIndex?: CharacterIndexLoader):
 
 async function completeDetails(dict: CharacterDictionary, ids: number[], loadShard?: CharacterShardLoader) {
   const definitions = await characterEntries('definitions', ids, loadShard);
-  return Object.fromEntries(ids.map((id) => [id, { ...dict.records[id], definition: definitions[id] ?? null }]));
+  return Object.fromEntries(ids.map((id) => [id, { ...dict.detailAt(id), definition: definitions[id] ?? null }]));
 }
 
 export async function characterDetail(char: string, loadShard?: CharacterShardLoader, loadIndex?: CharacterIndexLoader) {
@@ -125,14 +129,19 @@ export async function searchCharacters(
   if (filter.strokesMin !== undefined && filter.strokesMax !== undefined && filter.strokesMin > filter.strokesMax) throw new Error('最小笔画不能大于最大笔画。');
   const dict = await loadCharacterDictionary(loadIndex);
   const pinyin = normalizePinyin(filter.pinyin ?? ''), offset = filter.offset ?? 0, limit = filter.limit ?? 50;
-  const matched = dict.searchOrder.filter((index) => {
-    const item = dict.records[index];
-    return (!(filter.commonOnly ?? true) || item.common) && (filter.strokes === undefined || item.kangxiStrokes === filter.strokes)
-      && (filter.strokesMin === undefined || item.kangxiStrokes >= filter.strokesMin) && (filter.strokesMax === undefined || item.kangxiStrokes <= filter.strokesMax)
-      && (!filter.wuxing || item.wuxing === filter.wuxing) && (!filter.radical || item.radical === filter.radical)
-      && (!pinyin || normalizePinyin(item.pinyin ?? '').split(/[^a-zv]+/).some((reading) => reading.startsWith(pinyin)));
-  });
-  const selected = matched.slice(offset, offset + limit), details = await completeDetails(dict, selected, loadShard);
+  const { strokes, strokesMin, strokesMax, wuxing, radical, commonOnly = true } = filter;
+  const selected: number[] = [];
+  let total = 0;
+  for (const id of dict.searchOrder) {
+    const [, , , count, root, element, , , , , , , common] = dict.rows[id];
+    if ((commonOnly && !common) || (strokes !== undefined && count !== strokes) ||
+        (strokesMin !== undefined && count < strokesMin) || (strokesMax !== undefined && count > strokesMax) ||
+        (wuxing && element !== wuxing) || (radical && root !== radical) ||
+        (pinyin && !dict.searchReadings(id).some((reading) => reading.startsWith(pinyin)))) continue;
+    if (total >= offset && selected.length < limit) selected.push(id);
+    total++;
+  }
+  const details = await completeDetails(dict, selected, loadShard);
   const items = selected.map((id) => details[id]);
-  return { items, total: matched.length, offset, nextOffset: offset + items.length < matched.length ? offset + items.length : null };
+  return { items, total, offset, nextOffset: offset + items.length < total ? offset + items.length : null };
 }

@@ -1,3 +1,4 @@
+import { movePromptQuestionToEnd, splitPromptQuestion } from '../prompt-question';
 import { applyGlobalRulesToPayload, loadGlobalRules } from '../web-settings';
 import { runCalculateInBackground } from '../workers/calc-runner';
 import {
@@ -5,12 +6,15 @@ import {
   type SynastryRelationship,
 } from '../systems/focus-presets';
 import type { PersonalCase } from './cases-store';
+import { resultInputKey } from './result-cache';
+import { NON_CLASSICS_METHODS } from '../method-registry';
 import { buildCompatibilityChartPayload } from './chart-payloads';
 import type { CompatibilityChartTabId } from './chart-tabs';
 
-function cleanSubSystemPrompt(raw: string): string {
-  return raw
-    .replace(/^【(?:局势要点|提示词说明|输出要求)】[\s\S]*?(?=\n\n【|$)/gm, '')
+function cleanSubSystemPrompt(raw: string, question: string): string {
+  const { body } = splitPromptQuestion(movePromptQuestionToEnd({ text: raw }, question).text);
+  return body
+    .replace(/^【(?:局势要点|提示词说明|输出要求|[^】]*任务)】[\s\S]*?(?=\n\n【|(?![\s\S]))/gm, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
@@ -235,7 +239,7 @@ export function assembleMultiCompatResult(params: {
     if (!entry) continue;
     cards.push(summarizeEntry(id, entry));
     const rawText = entry.result.prompt?.text ?? '';
-    const cleaned = cleanSubSystemPrompt(rawText);
+    const cleaned = cleanSubSystemPrompt(rawText, typeof entry.payload.question === 'string' ? entry.payload.question : '');
     if (cleaned) {
       sections.push(`## 【${COMPAT_SYSTEM_META[id].label}】\n${cleaned}`);
     }
@@ -273,6 +277,23 @@ export function assembleMultiCompatResult(params: {
   };
 }
 
+export function normalizeCompatibilityPayload(
+  method: CompatibilityChartTabId,
+  rawPayload: Record<string, unknown>,
+  includeClassics: boolean,
+  rules = loadGlobalRules(),
+): Record<string, unknown> {
+  const supportsClassics = !NON_CLASSICS_METHODS.has(method);
+  const payload = applyGlobalRulesToPayload(method, rawPayload, supportsClassics, rules) as Record<string, unknown>;
+  return supportsClassics ? {
+    ...payload,
+    prompt: {
+      ...(typeof payload.prompt === 'object' && payload.prompt ? payload.prompt : {}),
+      includeClassics,
+    },
+  } : payload;
+}
+
 export async function runMultiCompat(params: {
   person1: PersonalCase;
   person2: PersonalCase;
@@ -284,44 +305,30 @@ export async function runMultiCompat(params: {
     syncYears?: { startYear: number; endYear: number } | null;
     includeClassics?: boolean;
     cache: Map<string, CompatComputedEntry>;
-    rulesSig: string;
-    caseSig: string;
+    referenceTime?: string;
   };
 }) {
   const { person1, person2, selectedSystems, relationship, question, options } = params;
+  const rules = loadGlobalRules();
   const computedMap: Partial<Record<CompatibilityChartTabId, CompatComputedEntry>> = {};
 
   await Promise.all(
     selectedSystems.map(async (id) => {
-      const cacheKey = `${options.caseSig}::${id}::${options.rulesSig}::cls:${options.includeClassics ? 1 : 0}::flow:${options.flowYear ?? 'd'}::rel:${relationship}`;
+      const rawPayload = buildCompatibilityChartPayload(person1, person2, id, question, {
+        relationship,
+        flowYear: options.flowYear,
+        syncYears: options.syncYears,
+        referenceTime: options.referenceTime,
+      });
+      const payload = normalizeCompatibilityPayload(id, rawPayload, Boolean(options.includeClassics), rules);
+      const cacheKey = resultInputKey(id, payload, rules.prompt);
       const hit = options.cache.get(cacheKey);
       if (hit) {
         computedMap[id] = hit;
         return;
       }
-      const rawPayload = buildCompatibilityChartPayload(person1, person2, id, question, {
-        relationship,
-        flowYear: options.flowYear,
-        syncYears: options.syncYears,
-      });
-      const payload = applyGlobalRulesToPayload(
-        id,
-        rawPayload,
-        id === 'bazi-synastry' || id === 'ziwei-synastry' || id === 'astrolabe-synastry' || id === 'suyao',
-      ) as Record<string, unknown>;
-      if (
-        id === 'bazi-synastry' ||
-        id === 'ziwei-synastry' ||
-        id === 'astrolabe-synastry' ||
-        id === 'suyao'
-      ) {
-        payload.prompt = {
-          ...(typeof payload.prompt === 'object' && payload.prompt ? payload.prompt : {}),
-          includeClassics: Boolean(options.includeClassics),
-        };
-      }
       const res = (await runCalculateInBackground(id, payload, {
-        promptGuidance: loadGlobalRules().prompt,
+        promptGuidance: rules.prompt,
       })) as CompatComputedEntry['result'];
       const entry: CompatComputedEntry = { systemId: id, payload, result: res };
       options.cache.set(cacheKey, entry);

@@ -1,16 +1,17 @@
 // 大六壬课盘：共用 V2 历法，按天地盘、四课、九宗门和三传计算。
-import type { LiurenData, LiurenTransmission } from './types';
+import type { LiurenData, LiurenShehaiMode, LiurenTransmission } from './types';
 import { getDivinationTime, getVoidBranches, getBranchWuxing, getSeasonState, getMonthLeaderByZhongqi, getSolarTermName } from '../calendar';
-import { buildHeavenlyPlate, DAYTIME_BRANCHES, DIZHI, describeRelation, getDayStemResidence, getNoblemanBranch, getPlateItemByBranch, getUnderByUpper, getUpperByUnder, TIANJIANG_ATTRIBUTES, type LiurenGuiRenTable, type TianJiangName } from './plate';
+import { buildHeavenlyPlate, DIZHI, describeRelation, getDayStemResidence, getNoblemanBranch, getPlateItemByBranch, getUnderByUpper, getUpperByUnder, TIANJIANG_ATTRIBUTES, type LiurenGuiRenTable, type TianJiangName } from './plate';
 import { buildFourLessons, resolveInitialTransmission } from './lessons';
 import { resolveLiurenClassicalRules } from './classical-rules';
 import { buildLiurenFocusEvidence, buildLiurenTimingEvidence, buildTransmissionDetail, buildTransmissionNote, getLiurenGuaTiFacts, getPatternTag, getTransmissionPattern } from './transmission';
+import { resolveNoblemanDayNight, type NoblemanDayNightSettings, type SunlightAt } from '../nobleman-day-night';
 import { buildShenShaFacts } from './shensha';
 
 declare const chartBrand: unique symbol;
 export type LiurenChart = LiurenData & { readonly [chartBrand]: true };
 
-export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, options?: { guiRenTable?: LiurenGuiRenTable }): LiurenChart {
+export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, options?: NoblemanDayNightSettings & { guiRenTable?: LiurenGuiRenTable; shehaiMode?: LiurenShehaiMode; sunlight?: SunlightAt }): LiurenChart {
   const guiRenTable: LiurenGuiRenTable = options?.guiRenTable ?? 'jia-wu-geng-chou-wei';
   const clock = getDivinationTime(customDate);
   const actual = termReferenceDate ? getDivinationTime(termReferenceDate) : clock;
@@ -20,8 +21,8 @@ export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, 
   const dayBranch = ganzhi.day.charAt(1);
   const hourStem = ganzhi.hour.charAt(0);
   const hourBranch = ganzhi.hour.charAt(1);
-  const dayNight: '昼占' | '夜占' = DAYTIME_BRANCHES.has(hourBranch) ? '昼占' : '夜占';
   const termTimestamp = termReferenceDate?.getTime() ?? timestamp;
+  const { dayNight, basis, rule } = resolveNoblemanDayNight(termTimestamp, hourBranch, options, options?.sunlight);
   const monthLeader = getMonthLeaderByZhongqi(termTimestamp);
   const noblemanBranch = getNoblemanBranch(dayStem, dayNight, guiRenTable);
   const xunKong = getVoidBranches(ganzhi.day);
@@ -49,6 +50,7 @@ export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, 
     hourStem,
     hourBranch,
     heavenlyPlate,
+    shehaiMode: options?.shehaiMode,
   });
   const chu = initialResult.initial;
   let zhong: string;
@@ -90,7 +92,9 @@ export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, 
       ...(index === 0 ? { residenceRelation: describeRelation(branch, dayStemResidence) } : {}),
     };
   }) satisfies LiurenTransmission[];
-  const classicalRules = resolveLiurenClassicalRules(initialResult.rule);
+  const classicalRules = options?.shehaiMode === 'meng-zhong-ji' && initialResult.rule.includes('涉害')
+    ? [{ source: '《六壬指南》', rule: initialResult.rule, category: '取传', summary: '见机察微，先比较所临地盘孟仲季，同类再比较涉害深度，复等取干支上神。' }]
+    : resolveLiurenClassicalRules(initialResult.rule);
 
   const transmissionDetail = buildTransmissionDetail(
     initialResult.rule,
@@ -179,6 +183,8 @@ export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, 
     timezoneOffsetMinutes,
     ...(termReferenceDate ? { termReferenceTimestamp: termTimestamp } : {}),
     ...(guiRenTable === 'jia-yang-wu-geng-niu' ? { guiRenTable } : {}),
+    ...(basis ? { ...basis, dayNightRule: rule } : {}),
+    ...(options?.shehaiMode === 'meng-zhong-ji' ? { shehaiMode: options.shehaiMode } : {}),
     dayNight,
     monthLeader,
     divinationBranch: hourBranch,

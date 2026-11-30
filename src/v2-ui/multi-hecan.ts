@@ -7,10 +7,6 @@ import {
   type HecanPersonMeta,
   type HecanPromptPrefs,
 } from '../systems/hecan';
-import { applyGlobalRulesToPayload, loadGlobalRules } from '../web-settings';
-import { runCalculateInBackground } from '../workers/calc-runner';
-import { BIRTH_TIME_OPTIONS, normalizeTimeIndex, type PersonalCase } from './cases-store';
-import { buildPersonalChartPayload } from './chart-payloads';
 import {
   ALL_HECAN_SYSTEMS,
   DEFAULT_HECAN_SYSTEMS,
@@ -18,6 +14,7 @@ import {
   HECAN_SYSTEMS,
   getAvailableHecanSystems,
   getHecanSystemAvailability,
+  hasPersonCoordinates,
   normalizeHecanSystems,
   readSavedHecanSystems,
   saveHecanSystems,
@@ -29,6 +26,11 @@ import {
   type MultiHecanData,
   type MultiHecanResult,
 } from './multi-hecan-meta';
+import { applyGlobalRulesToPayload, DEFAULT_GLOBAL_RULES, loadGlobalRules } from '../web-settings';
+import { runCalculateInBackground } from '../workers/calc-runner';
+import { resolveCaseBirthClock } from './case-birth';
+import { BIRTH_TIME_OPTIONS, type PersonalCase } from './cases-store';
+import { buildPersonalChartPayload } from './chart-payloads';
 
 export {
   ALL_HECAN_SYSTEMS,
@@ -54,19 +56,15 @@ function formatBirthSummaryLine(person: PersonalCase): string {
   const cal = (person.calendar ?? person.dateType) === 'lunar' ? '农历' : '公历';
   const leap = cal === '农历' && person.isLeapMonth ? '闰' : '';
   const datePart = `${cal}${person.year}年${leap}${person.month}月${person.day}日`;
-  const hasClock =
-    String(person.birthHour ?? '').trim() !== '' &&
-    String(person.birthMinute ?? '').trim() !== '';
+  const clock = resolveCaseBirthClock(person);
   let timePart = '未知时辰';
-  if (hasClock) {
-    const hh = String(person.birthHour).padStart(2, '0');
-    const mm = String(person.birthMinute).padStart(2, '0');
+  if (clock.kind === 'exact') {
+    const hh = String(clock.hour).padStart(2, '0');
+    const mm = String(clock.minute).padStart(2, '0');
     timePart = `${hh}:${mm}${person.useTrueSolarTime ? '（真太阳时校正）' : ''}`;
-  } else {
-    const idx = normalizeTimeIndex(person.timeIndex);
-    if (typeof idx === 'number' && BIRTH_TIME_OPTIONS[idx]) {
-      timePart = `${BIRTH_TIME_OPTIONS[idx].label}（${BIRTH_TIME_OPTIONS[idx].range}）`;
-    }
+  } else if (clock.kind === 'shichen') {
+    const time = BIRTH_TIME_OPTIONS[clock.index];
+    if (time) timePart = `${time.label}（${time.range}）`;
   }
   const placePart = person.birthPlace?.trim() ? ` · ${person.birthPlace.trim()}` : '';
   return `${datePart} ${timePart}${placePart}`;
@@ -122,6 +120,7 @@ export function assembleMultiHecanResult(params: {
 function buildPersonCacheSignature(person: PersonalCase): string {
   return [
     person.id,
+    person.name,
     person.gender,
     person.calendar,
     person.isLeapMonth,
@@ -129,6 +128,7 @@ function buildPersonCacheSignature(person: PersonalCase): string {
     person.month,
     person.day,
     person.timeIndex,
+    person.birthTimeKind,
     person.birthHour,
     person.birthMinute,
     person.birthSecond,
@@ -150,6 +150,7 @@ export function buildHecanSystemCacheKey(params: {
   rulesSig?: string;
   includeClassics?: boolean;
   flowYear?: number | null;
+  missingLocationPolicy?: 'skip-coord-systems' | 'default-beijing';
 }): string {
   const meta = HECAN_SYSTEM_MAP.get(params.systemId);
   const flowPart = meta?.supportsFlowYear ? String(params.flowYear ?? 'default') : 'na';
@@ -158,7 +159,11 @@ export function buildHecanSystemCacheKey(params: {
     : params.includeClassics
       ? '1'
       : '0';
-  return `${buildPersonCacheSignature(params.person)}::${params.systemId}::${params.rulesSig ?? ''}::cls:${clsPart}::flow:${flowPart}`;
+  const locPart =
+    params.systemId === 'astrolabe' || params.systemId === 'qizheng' || params.systemId === 'vedic'
+      ? `::loc:${params.missingLocationPolicy ?? 'skip-coord-systems'}`
+      : '';
+  return `${buildPersonCacheSignature(params.person)}::${params.systemId}::${params.rulesSig ?? ''}::cls:${clsPart}::flow:${flowPart}${locPart}`;
 }
 
 export async function runMultiHecan(params: {
@@ -171,6 +176,7 @@ export async function runMultiHecan(params: {
     cache?: Map<string, HecanComputedEntry>;
     rulesSig?: string;
     applyGlobalRules?: boolean;
+    missingLocationPolicy?: 'skip-coord-systems' | 'default-beijing';
   };
 }): Promise<{
   result: MultiHecanResult;
@@ -183,6 +189,24 @@ export async function runMultiHecan(params: {
   const includeClassics = Boolean(options?.includeClassics);
   const cache = options?.cache;
   const applyRules = options?.applyGlobalRules !== false;
+  const globalRules = (() => {
+    try {
+      return loadGlobalRules();
+    } catch {
+      return DEFAULT_GLOBAL_RULES;
+    }
+  })();
+  const missingLocationPolicy =
+    options?.missingLocationPolicy ?? globalRules.hecan.missingLocationPolicy;
+  const effectivePerson: PersonalCase =
+    missingLocationPolicy === 'default-beijing' && !hasPersonCoordinates(person)
+      ? {
+          ...person,
+          birthPlace: `${globalRules.time.defaultPlaceDisplayName}（默认参考地估算）`,
+          longitude: globalRules.time.defaultPlaceLongitude,
+          latitude: globalRules.time.defaultPlaceLatitude,
+        }
+      : person;
 
   const computedMap: Partial<Record<HecanSystemId, HecanComputedEntry>> = {};
   const omitted: HecanOmittedEntry[] = [];
@@ -190,18 +214,19 @@ export async function runMultiHecan(params: {
 
   for (const sysId of selectedSystems) {
     const label = HECAN_SYSTEM_MAP.get(sysId)?.label ?? sysId;
-    const avail = getHecanSystemAvailability(person, sysId);
+    const avail = getHecanSystemAvailability(person, sysId, { missingLocationPolicy });
     if (!avail.available) {
       omitted.push({ id: sysId, label, reason: avail.reason ?? '当前资料暂不可算' });
       continue;
     }
 
     const cacheKey = buildHecanSystemCacheKey({
-      person,
+      person: effectivePerson,
       systemId: sysId,
       rulesSig: options?.rulesSig,
       includeClassics,
       flowYear,
+      missingLocationPolicy,
     });
     const hit = cache?.get(cacheKey);
     if (hit) {
@@ -216,7 +241,7 @@ export async function runMultiHecan(params: {
       pendingSystems.map(async (sysId) => {
         const label = HECAN_SYSTEM_MAP.get(sysId)?.label ?? sysId;
         try {
-          const basePayload = buildPersonalChartPayload(person, sysId, question, {
+          const basePayload = buildPersonalChartPayload(effectivePerson, sysId, question, {
             flowYear,
           });
           const hdBirthFallback =
@@ -224,7 +249,7 @@ export async function runMultiHecan(params: {
             typeof (basePayload.birth as { latitude?: unknown } | undefined)?.latitude !== 'number'
               ? {
                   ...basePayload,
-                  birth: buildPersonalChartPayload(person, 'astrolabe', question, { flowYear }).birth,
+                  birth: buildPersonalChartPayload(effectivePerson, 'astrolabe', question, { flowYear }).birth,
                 }
               : basePayload;
           const rawPayload = hdBirthFallback;
@@ -260,11 +285,12 @@ export async function runMultiHecan(params: {
             result: res,
           };
           const cacheKey = buildHecanSystemCacheKey({
-            person,
+            person: effectivePerson,
             systemId: sysId,
             rulesSig: options?.rulesSig,
             includeClassics,
             flowYear,
+            missingLocationPolicy,
           });
           cache?.set(cacheKey, entry);
           return { ok: true as const, sysId, entry };
@@ -289,7 +315,7 @@ export async function runMultiHecan(params: {
   }
 
   const result = assembleMultiHecanResult({
-    person,
+    person: effectivePerson,
     selectedSystems,
     computedMap,
     omitted,

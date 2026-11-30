@@ -1,25 +1,31 @@
+import { joinPromptQuestion, splitPromptQuestion } from '../../../prompt-question';
 import * as React from 'react';
 import {
   Bot,
+  Check,
   ChevronDown,
   ChevronUp,
+  Copy,
   Maximize2,
   Minimize2,
   Sparkles,
   UserRound,
 } from 'lucide-react';
 import { streamChat, type AiMessage } from '../../../ai';
-import { Button, CopyButton, DateField } from '../../../components/ui';
+import { Button, CopyButton, copyTextToClipboard, DateField, toast } from '../../../components/ui';
 import { cn } from '../../../lib/utils';
 import type { Method } from '../../../method-meta';
 import {
   distillPromptForBrief,
   distillPromptForUser,
   splitPromptIntoSystemAndUser,
+  stripQuestionSectionFromPrompt,
 } from '../../../prompt-profile';
 import {
   DEFAULT_SUPPLEMENTARY_VALUES,
   formatSupplementaryAppendix,
+  inferInspirationMode,
+  openQuestionInspirationModal,
   type SupplementaryInfoValues,
 } from '../../../v2-ui/inspiration-modals';
 import {
@@ -127,6 +133,17 @@ function formatCaseBirthDate(c: PersonalCase): string {
   return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
+function extractCaseBackground(c: PersonalCase | null): {
+  gender: '' | '男' | '女';
+  birthDate: string;
+} {
+  if (!c) return { gender: '', birthDate: '' };
+  return {
+    gender: c.gender === 'male' ? '男' : c.gender === 'female' ? '女' : '',
+    birthDate: formatCaseBirthDate(c),
+  };
+}
+
 function estimatePromptTokens(text: string): number {
   if (!text) return 0;
   let cjk = 0;
@@ -146,7 +163,7 @@ const PROMPT_TIER_ITEMS: ReadonlyArray<{ id: PromptTier; label: string; hint: st
 ];
 
 export function LivePromptAiDock({
-  method: _method,
+  method,
   rawPromptText,
   question,
   onChangeQuestion,
@@ -166,16 +183,18 @@ export function LivePromptAiDock({
     const id = getActiveCaseId();
     return id ? getPersonalCaseById(id) : null;
   });
-  const [bgGender, setBgGender] = React.useState<'' | '男' | '女'>('');
-  const [bgBirthDate, setBgBirthDate] = React.useState('');
+  const initialCaseBg = React.useMemo(() => extractCaseBackground(activeCase), []);
+  const [bgGender, setBgGender] = React.useState<'' | '男' | '女'>(initialCaseBg.gender);
+  const [bgBirthDate, setBgBirthDate] = React.useState(initialCaseBg.birthDate);
+  const [bgSource, setBgSource] = React.useState<'case' | 'manual'>(() =>
+    initialCaseBg.gender || initialCaseBg.birthDate ? 'case' : 'manual',
+  );
+  const lastActiveCaseIdRef = React.useRef<string | null>(activeCase?.id ?? null);
   const [bgDrawerOpen, setBgDrawerOpen] = React.useState(false);
   const [suppValues, setSuppValues] = React.useState<SupplementaryInfoValues>(
     () => ({ ...DEFAULT_SUPPLEMENTARY_VALUES }),
   );
   const [guideOpen, setGuideOpen] = React.useState(false);
-  const situationInputRef = React.useRef<HTMLInputElement | null>(null);
-  const factsInputRef = React.useRef<HTMLInputElement | null>(null);
-  const desiredInputRef = React.useRef<HTMLInputElement | null>(null);
 
   const [previewOpen, setPreviewOpen] = React.useState(false);
   const [aiMessages, setAiMessages] = React.useState<
@@ -186,9 +205,12 @@ export function LivePromptAiDock({
   const [chatDraft, setChatDraft] = React.useState('');
   const [chatExpanded, setChatExpanded] = React.useState(false);
   const [interpretedSignature, setInterpretedSignature] = React.useState<string | null>(null);
+  const [mobileView, setMobileView] = React.useState<'board' | 'assistant'>('board');
+  const [dockCopied, setDockCopied] = React.useState(false);
 
   const aiAbortRef = React.useRef<AbortController | null>(null);
   const chatThreadRef = React.useRef<HTMLDivElement | null>(null);
+  const dockCopyTimerRef = React.useRef<number | null>(null);
 
   React.useEffect(() => {
     const syncAi = () => setAiReady(isWebAiEnabled() && isWebAiConfigured(readWebAiConfig()));
@@ -208,8 +230,33 @@ export function LivePromptAiDock({
   React.useEffect(() => {
     return () => {
       aiAbortRef.current?.abort();
+      if (dockCopyTimerRef.current !== null) {
+        window.clearTimeout(dockCopyTimerRef.current);
+      }
     };
   }, []);
+
+  React.useEffect(() => {
+    setMobileView('board');
+    setChatExpanded(false);
+  }, [method]);
+
+  React.useEffect(() => {
+    const prevId = lastActiveCaseIdRef.current;
+    const nextId = activeCase?.id ?? null;
+    const nextBg = extractCaseBackground(activeCase);
+    if (nextId !== prevId) {
+      lastActiveCaseIdRef.current = nextId;
+      setBgGender(nextBg.gender);
+      setBgBirthDate(nextBg.birthDate);
+      setBgSource(nextBg.gender || nextBg.birthDate ? 'case' : 'manual');
+      return;
+    }
+    if (bgSource === 'case') {
+      setBgGender(nextBg.gender);
+      setBgBirthDate(nextBg.birthDate);
+    }
+  }, [activeCase, bgSource]);
 
   React.useEffect(() => {
     if (!supportsClassics && promptTier === 'deep') {
@@ -229,17 +276,29 @@ export function LivePromptAiDock({
   useExpandableOverlay(chatExpanded, () => setChatExpanded(false));
 
   const effectiveTier: PromptTier = !supportsClassics && promptTier === 'deep' ? 'standard' : promptTier;
+  const hasExplicitUserQuestion = Boolean(question.trim());
 
   const formattedPrompt = React.useMemo(() => {
-    if (!rawPromptText) return '';
-    const base =
+    if (isUpdatingPrompt || !rawPromptText) return '';
+    const distilled =
       effectiveTier === 'brief'
         ? distillPromptForBrief(rawPromptText)
         : distillPromptForUser(rawPromptText, {
             includeClassics: effectiveTier === 'deep' && supportsClassics,
           });
-    return appendQuerentContext(base, bgGender, bgBirthDate, suppValues);
-  }, [bgBirthDate, bgGender, effectiveTier, rawPromptText, suppValues, supportsClassics]);
+    const base = hasExplicitUserQuestion ? distilled : stripQuestionSectionFromPrompt(distilled);
+    const { body, questionSection } = splitPromptQuestion(base);
+    return joinPromptQuestion(appendQuerentContext(body, bgGender, bgBirthDate, suppValues), questionSection);
+  }, [
+    bgBirthDate,
+    bgGender,
+    effectiveTier,
+    hasExplicitUserQuestion,
+    isUpdatingPrompt,
+    rawPromptText,
+    suppValues,
+    supportsClassics,
+  ]);
 
   const estimatedTokens = React.useMemo(
     () => estimatePromptTokens(formattedPrompt),
@@ -248,11 +307,41 @@ export function LivePromptAiDock({
 
   const canApplyCase = Boolean(activeCase && (activeCase.gender || formatCaseBirthDate(activeCase)));
 
+  const handleSelectMobileView = React.useCallback((next: 'board' | 'assistant') => {
+    setMobileView(next);
+    if (next === 'board') {
+      setChatExpanded(false);
+    }
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
+  }, []);
+
+  const handleDockCopy = React.useCallback(async () => {
+    if (!formattedPrompt) return;
+    const ok = await copyTextToClipboard(formattedPrompt);
+    if (!ok) {
+      toast.error('复制失败，请切换到提示词页展开预览复制');
+      return;
+    }
+    onUserEngage?.();
+    setDockCopied(true);
+    toast.success('已复制专属提示词');
+    if (dockCopyTimerRef.current !== null) {
+      window.clearTimeout(dockCopyTimerRef.current);
+    }
+    dockCopyTimerRef.current = window.setTimeout(() => {
+      setDockCopied(false);
+      dockCopyTimerRef.current = null;
+    }, 1800);
+  }, [formattedPrompt, onUserEngage]);
+
   const handleApplyActiveCase = () => {
     if (!activeCase) return;
-    setBgGender(activeCase.gender === 'male' ? '男' : activeCase.gender === 'female' ? '女' : '');
-    const d = formatCaseBirthDate(activeCase);
-    if (d) setBgBirthDate(d);
+    const nextBg = extractCaseBackground(activeCase);
+    setBgGender(nextBg.gender);
+    setBgBirthDate(nextBg.birthDate);
+    setBgSource('case');
   };
 
   const buildChatApiMessages = (
@@ -355,7 +444,8 @@ export function LivePromptAiDock({
 
   const sendChatMessage = (starterText?: string) => {
     const text = (starterText ?? chatDraft).trim();
-    if (!text || !formattedPrompt || aiStreaming || isUpdatingPrompt) return;
+    if (!text || !formattedPrompt || aiStreaming || isUpdatingPrompt ||
+      (interpretedSignature && interpretedSignature !== boardSignature)) return;
     onUserEngage?.();
     if (starterText === undefined) {
       setChatDraft('');
@@ -384,6 +474,7 @@ export function LivePromptAiDock({
 
   const handleReinterpretNewBoard = () => {
     if (!formattedPrompt || aiStreaming || isUpdatingPrompt) return;
+    onUserEngage?.();
     const firstUser = aiMessages.find((m) => m.role === 'user')?.content || '请结合新盘面重新解读';
     const nextVisible = [{ role: 'user' as const, content: firstUser }];
     const apiMessages = buildChatApiMessages(nextVisible, new Date().toISOString());
@@ -408,55 +499,56 @@ export function LivePromptAiDock({
   if (filledGuideCount > 0) bgSummaryParts.push(`背景+${filledGuideCount}`);
   const bgSummary = bgSummaryParts.join(' · ');
 
-  const openGuideTarget = (target: 'situation' | 'facts' | 'desired' | 'role') => {
-    setGuideOpen(true);
-    if (target === 'situation' || target === 'facts' || target === 'desired') {
-      window.requestAnimationFrame(() => {
-        if (target === 'situation') situationInputRef.current?.focus();
-        else if (target === 'facts') factsInputRef.current?.focus();
-        else desiredInputRef.current?.focus();
-      });
-    }
-  };
-
   const renderGuidedSupplement = (compactInAi = false) => {
-    const chips: Array<{
-      label: string;
-      filled: boolean;
-      target: 'situation' | 'facts' | 'desired' | 'role';
-    }> = [
-      { label: '+ 事情起因', filled: Boolean(suppValues.currentSituation.trim()), target: 'situation' },
-      { label: '+ 已知线索', filled: Boolean(suppValues.knownFacts.trim()), target: 'facts' },
-      { label: '+ 期望方向', filled: Boolean(suppValues.desiredOutcome.trim()), target: 'desired' },
-      { label: '+ 所问对象', filled: Boolean(suppValues.subjectRole), target: 'role' },
-    ];
     return (
       <div className={cn('live-dock-guide-box', compactInAi && 'is-ai-compact')}>
-        <div className="live-dock-guide-strip">
-          <div className="live-dock-guide-chips">
-            <span className="live-dock-guide-prefix">补充背景</span>
-            {chips.map((c) => (
-              <button
-                key={c.label}
-                type="button"
-                className={cn('live-dock-guide-chip', c.filled && 'is-filled')}
-                onClick={() => openGuideTarget(c.target)}
-              >
-                {c.label}
-              </button>
-            ))}
-          </div>
-          {filledGuideCount > 0 ? (
-            <span className="live-dock-guide-count">{`已补 ${filledGuideCount} 项`}</span>
-          ) : null}
+        <div className="live-dock-guide-row">
           <button
             type="button"
-            className="live-dock-guide-toggle"
+            className={cn(
+              'live-dock-guide-trigger',
+              guideOpen && 'is-open',
+              filledGuideCount > 0 && 'has-filled',
+            )}
             aria-expanded={guideOpen}
             onClick={() => setGuideOpen((v) => !v)}
           >
-            {guideOpen ? '收起' : '展开'}
+            <span className="live-dock-guide-trigger-main">
+              <span className="live-dock-guide-trigger-label">补充背景</span>
+              {filledGuideCount > 0 ? (
+                <span className="live-dock-guide-count">{`已补 ${filledGuideCount} 项`}</span>
+              ) : null}
+            </span>
+            <span className="live-dock-guide-trigger-action">
+              <span>{guideOpen ? '收起' : '展开'}</span>
+              {guideOpen ? (
+                <ChevronUp size={14} aria-hidden="true" />
+              ) : (
+                <ChevronDown size={14} aria-hidden="true" />
+              )}
+            </span>
           </button>
+
+          {!compactInAi ? (
+            <button
+              type="button"
+              className="live-dock-inspiration-btn"
+              onClick={() =>
+                openQuestionInspirationModal({
+                  method,
+                  mode: inferInspirationMode(method),
+                  selectedQuestion: question.trim(),
+                  onSelect: (selected) => {
+                    onChangeQuestion(selected);
+                    onUserEngage?.();
+                  },
+                })
+              }
+            >
+              <Sparkles size={13} aria-hidden="true" />
+              <span>问题灵感</span>
+            </button>
+          ) : null}
         </div>
 
         {guideOpen ? (
@@ -514,7 +606,6 @@ export function LivePromptAiDock({
             <label className="live-dock-guide-field">
               <span>事情起因</span>
               <input
-                ref={situationInputRef}
                 type="text"
                 className="workspace-ui-control"
                 placeholder="例如：刚提交转岗申请，目前还在等二面消息…"
@@ -528,7 +619,6 @@ export function LivePromptAiDock({
             <label className="live-dock-guide-field">
               <span>已知线索</span>
               <input
-                ref={factsInputRef}
                 type="text"
                 className="workspace-ui-control"
                 placeholder="例如：已有竞争者人选，或预算/期限较紧…"
@@ -542,7 +632,6 @@ export function LivePromptAiDock({
             <label className="live-dock-guide-field">
               <span>期望方向</span>
               <input
-                ref={desiredInputRef}
                 type="text"
                 className="workspace-ui-control"
                 placeholder="例如：本周是否值得主动跟进，结果如何…"
@@ -582,7 +671,10 @@ export function LivePromptAiDock({
                 type="button"
                 aria-pressed={active}
                 className={cn('live-dock-gender-pill', active && 'is-active')}
-                onClick={() => setBgGender(active ? '' : g)}
+                onClick={() => {
+                  setBgSource('manual');
+                  setBgGender(active ? '' : g);
+                }}
               >
                 {g}
               </button>
@@ -592,7 +684,10 @@ export function LivePromptAiDock({
 
         <DateField
           value={bgBirthDate}
-          onChange={setBgBirthDate}
+          onChange={(nextDate) => {
+            setBgSource('manual');
+            setBgBirthDate(nextDate);
+          }}
           placeholder="出生日期（选填）"
           title="选择问测人出生日期"
           defaultPickerValue="1995-01-01"
@@ -602,7 +697,15 @@ export function LivePromptAiDock({
           className="live-dock-date-input"
         />
 
-        {canApplyCase && activeCase ? (
+        {canApplyCase && activeCase && bgSource === 'case' && (bgGender || bgBirthDate) ? (
+          <span
+            className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent-deep)]"
+            title="已自动带入当前案例，手动修改后优先使用你的输入"
+          >
+            <UserRound className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span>{`案例·${activeCase.name}`}</span>
+          </span>
+        ) : canApplyCase && activeCase ? (
           <button
             type="button"
             className="live-dock-case-btn"
@@ -618,6 +721,7 @@ export function LivePromptAiDock({
             type="button"
             className="live-dock-bg-clear"
             onClick={() => {
+              setBgSource('manual');
               setBgGender('');
               setBgBirthDate('');
             }}
@@ -640,7 +744,14 @@ export function LivePromptAiDock({
         />
       ) : null}
       <aside
-        className={cn('live-prompt-dock', aiReady && 'is-chat-mode', aiReady && chatExpanded && 'is-expanded')}
+        className={cn(
+          'live-prompt-dock',
+          'is-mobile-dock-managed',
+          mobileView === 'assistant' ? 'is-mobile-active' : 'is-mobile-hidden',
+          aiReady && 'is-chat-mode',
+          aiReady && chatExpanded && 'is-expanded',
+        )}
+        data-mobile-view={mobileView}
         aria-label={aiReady ? 'AI 对话解读' : '专属提示词工作舱'}
       >
       <div className="live-dock-head">
@@ -775,26 +886,13 @@ export function LivePromptAiDock({
             onSend={() => sendChatMessage()}
             onStop={handleStopStreaming}
             streaming={aiStreaming}
-            sendDisabled={!chatDraft.trim() || !formattedPrompt || isUpdatingPrompt}
+            sendDisabled={!chatDraft.trim() || !formattedPrompt || isUpdatingPrompt || isBoardStale}
             variant="dock"
             stopPropagationOnEnter
           />
         </>
       ) : (
         <>
-          <div className="live-dock-question-box">
-            <textarea
-              rows={4}
-              value={question}
-              aria-label="输入所问之事"
-              placeholder="输入想问的事，可顺手写清起由、对象与时间范围…"
-              className="workspace-ui-control live-dock-question-textarea"
-              onChange={(e) => onChangeQuestion(e.target.value)}
-            />
-            {renderBackgroundBar(false)}
-            {renderGuidedSupplement(false)}
-          </div>
-
           <div className="live-dock-actions">
             <CopyButton
               variant="primary"
@@ -815,6 +913,8 @@ export function LivePromptAiDock({
             onShare={() => onUserEngage?.()}
           />
 
+          {renderBackgroundBar(false)}
+
           <div className="live-dock-footer">
             <button
               type="button"
@@ -834,9 +934,74 @@ export function LivePromptAiDock({
           {previewOpen && formattedPrompt ? (
             <pre className="live-dock-prompt-pre">{formattedPrompt}</pre>
           ) : null}
+
+          <div className="live-dock-question-box">
+            <textarea
+              rows={3}
+              value={question}
+              aria-label="输入所问之事（选填）"
+              placeholder="选填：直接复制可不填问题，也可在此写清想问的事…"
+              className="workspace-ui-control live-dock-question-textarea"
+              onChange={(e) => onChangeQuestion(e.target.value)}
+            />
+          </div>
+
+          {renderGuidedSupplement(false)}
         </>
       )}
     </aside>
+
+      <div
+        className="workspace-result-mobile-dock live-divination-mobile-dock"
+        data-testid="divination-mobile-dock"
+      >
+        <div
+          className="workspace-result-mobile-dock-seg"
+          role="tablist"
+          aria-label="盘面与提示词切换"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileView === 'board'}
+            className={cn(
+              'workspace-result-mobile-dock-tab',
+              mobileView === 'board' && 'is-active',
+            )}
+            onClick={() => handleSelectMobileView('board')}
+          >
+            盘面
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileView === 'assistant'}
+            className={cn(
+              'workspace-result-mobile-dock-tab',
+              mobileView === 'assistant' && 'is-active',
+            )}
+            onClick={() => handleSelectMobileView('assistant')}
+          >
+            {aiReady ? 'AI 解读' : '提示词'}
+          </button>
+        </div>
+
+        <button
+          type="button"
+          className="workspace-result-mobile-dock-copy"
+          disabled={!formattedPrompt}
+          onClick={() => {
+            void handleDockCopy();
+          }}
+        >
+          {dockCopied ? (
+            <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          ) : (
+            <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          )}
+          <span>{dockCopied ? '已复制' : '复制提示词'}</span>
+        </button>
+      </div>
     </>
   );
 }

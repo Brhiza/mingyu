@@ -111,6 +111,10 @@ export interface YearlyMonthSlice {
   startDate: string;
   endDate: string;
   monthGanZhi: string;
+  sampleTime: string;
+  wuyunQiStep?: string;
+  wuyunQiRelation?: string;
+  ziweiLunarDate?: string;
   tenGod?: string;
   ziweiPalace?: string;
   ziweiMutagens?: string[];

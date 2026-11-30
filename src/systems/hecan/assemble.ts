@@ -198,7 +198,7 @@ function buildMultiHecanContract(params: {
       '输出格式：① 候选时间交集与边界说明（明确当前出生时刻未定，严禁从候选盘挑一个凑互证或把多候选合并为单一结论）→ ② 各候选段的共同倾向、分化点与缺失输入（逐项注明候选段编号与本体系盘面依据）→ ③ 定盘核验线索（列出可用于核对真实出生时段的现实特征，说明确认出生时刻后再作单盘细断）。';
   } else if (alignmentStatus === 'incompatible') {
     outputFormat =
-      '输出格式：① 时间基准差异说明（明确指出各盘面时间或精度不兼容、无法比较，严禁强行跨盘合并）→ ② 各体系独立盘面事实、规则命中与缺失输入拆解 → ③ 核正出生时间后再合参的核验要点。';
+      '输出格式：① 时间基准差异说明（明确指出八字与紫微的时间或精度不兼容；其他组合按已列结构化证据核对）→ ② 各体系独立盘面事实、规则命中与缺失输入拆解 → ③ 核正出生时间后再合参的核验要点。';
   } else if (isMulti && hasAnyCorroboration) {
     const scopeText = hasExactBaziZiweiBalance
       ? '同确切出生时刻八字×紫微专用结构化互证及其他已提供同源结构化互证条目'
@@ -221,7 +221,7 @@ function buildMultiHecanContract(params: {
   const evidenceGateRule = hasUnknownTime || alignmentStatus === 'candidates'
     ? '候选边界约束：出生时刻未锁定单一候选时，只按真实时间交集分段比较，严禁从候选盘挑一个凑互证，也严禁把多个候选合并为单一结论或伪造跨体系共识。'
     : alignmentStatus === 'incompatible'
-      ? '时间基准约束：所选盘面时间基准或精度不一致时，明确标注“无法比较/依据不足”，严禁跨盘印证，须按各体系独立事实作答。'
+      ? '时间基准约束：八字与紫微时间基准或精度不一致，须各自独立说明；其余组合仅复述已列的同源互证。'
       : hasAnyCorroboration
         ? `证据门控约束：禁止将不同体系的术语、宫位、星曜、五行标签自创映射、投票或合成一个分数；仅允许复述上方已真实传入的同源结构化互证${hasExactBaziZiweiBalance ? '（含同确切出生时刻八字×紫微专用结构化互证）' : ''}及其成立条件与反证边界，其他无同源配对体系或未提供结构化证据的维度一律明确“无法比较/依据不足”，不得以同对象、同时间或同口径为由自行发明跨范式映射。`
         : '证据门控约束：禁止将不同体系的术语、宫位、星曜、五行标签自创映射、投票或合成一个分数；本次未提供结构化跨体系互证对象，跨体系维度一律明确“无法比较/依据不足”并逐体系独立陈述，不得以同对象、同时间或同口径为由自行发明跨体系映射或硬凑共识。';
@@ -249,18 +249,12 @@ function buildMultiHecanContract(params: {
 }
 
 function buildTopTaskAnchorIfNeeded(
-  question: string,
   flowYear: number | null,
   promptPrefs?: HecanPromptPrefs,
 ): string {
   if (!promptPrefs?.topTaskAnchor) return '';
   const baseYear = flowYear ?? new Date().getFullYear();
-  const clean = question.replace(/\s+/g, ' ').trim();
-  const focus =
-    clean && clean !== '问题'
-      ? `请紧扣用户问题“${clean.slice(0, 60)}${clean.length > 60 ? '…' : ''}”直接合参作答；`
-      : '请紧扣文末用户问题直接合参作答；';
-  return `【顶部任务锚点】\n${focus}（时间基准：${baseYear}年为${getYearSixtyCycle(baseYear)}年，${baseYear + 1}年为${getYearSixtyCycle(baseYear + 1)}年）下方已整理好已选术数的独立盘面精要与可核验对照资料，严禁自行重算、脑补未选术数或强凑跨盘一致结论。`;
+  return `【顶部任务锚点】\n请紧扣文末用户问题直接合参作答；（时间基准：${baseYear}年为${getYearSixtyCycle(baseYear)}年，${baseYear + 1}年为${getYearSixtyCycle(baseYear + 1)}年）下方已整理好已选术数的独立盘面精要与可核验对照资料，严禁自行重算、脑补未选术数或强凑跨盘一致结论。`;
 }
 
 export function assembleFullHecanResult(params: {
@@ -280,7 +274,7 @@ export function assembleFullHecanResult(params: {
   const computedSystems = selectedSystems.filter((id) => Boolean(computedMap[id]));
   const flowYear = options?.flowYear ?? null;
   const cleanQuestion =
-    params.question.trim() ||
+    (params.question.trim() ? params.question : '') ||
     '请按本次已选术数分别列出本体系盘面事实、规则命中、适用阶段与缺失输入；仅复述上方已提供的结构化互证与反证条件，无法比较处明确标注“依据不足/无法比较”并给出阶段建议。';
 
   const anchors: Partial<Record<HecanSystemId, string>> = {};
@@ -293,7 +287,7 @@ export function assembleFullHecanResult(params: {
   const baziChart = asRec(baziRaw?.chart);
 
   const bundle = evaluateHecanCorroborations({ computedSystems, computedMap });
-  const { alignment, baziZiwei: corroboration, crossResonance, pairedCorroborations, pairedSystems, unpairedSystems } = bundle;
+  const { alignment, baziZiwei: corroboration, baziZiweiError, crossResonance, pairedCorroborations, pairedSystems, unpairedSystems } = bundle;
 
   const hasUnknownTime =
     alignment?.kind === 'candidates' ||
@@ -320,6 +314,7 @@ export function assembleFullHecanResult(params: {
       : alignment?.kind === 'incompatible'
         ? `时间对齐：不兼容（${alignment.reason}）`
         : '',
+    baziZiweiError ? `八字与紫微互证计算失败：${baziZiweiError}` : '',
     omitted.length > 0
       ? `未纳入：${omitted.map((o) => `${o.label}（${o.reason}）`).join('、')}`
       : '',
@@ -344,25 +339,23 @@ export function assembleFullHecanResult(params: {
     (alignment?.kind === 'exact' && Boolean(corroboration)) || pairedCorroborations.length > 0;
 
   const layer3Parts: string[] = [];
-  if (!hasUnknownTime && !hasIncompatibleAlignment) {
-    if (alignment?.kind === 'exact' && corroboration) {
-      layer3Parts.push(
-        '范围说明（八字×紫微）：以下结构化对照仅适用于同一确切出生时刻的八字×紫微专用结构化互证，不代表全术数投票、打分或通用跨体系映射；除显式列出的同源互证外，不得自行补造其他跨体系互证。',
-      );
-      layer3Parts.push(formatCorroborationSection(corroboration));
-      if (crossResonance?.formattedText) {
-        layer3Parts.push(crossResonance.formattedText);
-      }
-      const supplementaryBalance = formatBaziZiweiSupplementaryBalanceLines(corroboration);
-      if (supplementaryBalance) {
-        layer3Parts.push(supplementaryBalance);
-      }
+  if (alignment?.kind === 'exact' && corroboration) {
+    layer3Parts.push(
+      '范围说明（八字×紫微）：以下结构化对照仅适用于同一确切出生时刻的八字×紫微专用结构化互证，不代表全术数投票、打分或通用跨体系映射；除显式列出的同源互证外，不得自行补造其他跨体系互证。',
+    );
+    layer3Parts.push(formatCorroborationSection(corroboration));
+    if (crossResonance?.formattedText) {
+      layer3Parts.push(crossResonance.formattedText);
     }
-
-    for (const pair of pairedCorroborations) {
-      layer3Parts.push(formatPairedCorroborationSection(pair));
+    const supplementaryBalance = formatBaziZiweiSupplementaryBalanceLines(corroboration);
+    if (supplementaryBalance) {
+      layer3Parts.push(supplementaryBalance);
     }
-
+  }
+  for (const pair of pairedCorroborations) {
+    layer3Parts.push(formatPairedCorroborationSection(pair));
+  }
+  if (!hasUnknownTime && (!hasIncompatibleAlignment || hasAnyCorroboration)) {
     if (hasAnyCorroboration && unpairedSystems.length > 0) {
       const unpairedLabels = unpairedSystems.map((id) => HECAN_SYSTEM_MAP.get(id)?.label ?? id);
       layer3Parts.push(
@@ -438,7 +431,7 @@ export function assembleFullHecanResult(params: {
     includeClassics,
     promptPrefs: options?.promptPrefs,
   });
-  const topAnchor = buildTopTaskAnchorIfNeeded(cleanQuestion, flowYear, options?.promptPrefs);
+  const topAnchor = buildTopTaskAnchorIfNeeded(flowYear, options?.promptPrefs);
 
   const text = [
     topAnchor,
@@ -448,8 +441,8 @@ export function assembleFullHecanResult(params: {
     layer3,
     ...layer4Cards,
     classicsSection,
-    questionSection,
     contractSection,
+    questionSection,
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -497,6 +490,7 @@ export function assembleFullHecanResult(params: {
       omitted,
       ...(alignment ? { alignment } : {}),
       ...(corroboration ? { corroboration } : {}),
+      ...(baziZiweiError ? { baziZiweiError } : {}),
       ...(crossResonance ? { crossResonance } : {}),
       ...(pairedCorroborations.length ? { pairedCorroborations } : {}),
       ...(pairedSystems.length ? { pairedSystems } : {}),

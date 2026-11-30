@@ -4,6 +4,12 @@ import '../../../styles/divination-studio.css';
 import type { DivinationFormMethod } from '../../../v2-ui/chart-tabs';
 import { applyGlobalRulesToPayload, loadGlobalRules, saveGlobalRules } from '../../../web-settings';
 import { runCalculateInBackground } from '../../../workers/calc-runner';
+import {
+  getActiveCaseId,
+  getPersonalCaseById,
+  onCasesStoreChange,
+  type PersonalCase,
+} from '../../../v2-ui/cases-store';
 import { AlmanacForm } from './AlmanacForm';
 import {
   rollShengbeiResult,
@@ -255,10 +261,42 @@ export function DivinationFormPanel({
   const [fengshuiConstructionYear, setFengshuiConstructionYear] = React.useState(2024);
   const [fengshuiFlowYear, setFengshuiFlowYear] = React.useState(nowParts.year);
   const [fengshuiMode, setFengshuiMode] = React.useState<'下卦' | '替卦'>('下卦');
-  const [fengshuiPersonYear, setFengshuiPersonYear] = React.useState('1990');
-  const [fengshuiPersonGender, setFengshuiPersonGender] = React.useState<'male' | 'female'>(
-    'female',
+  const initialGlobalCase = React.useMemo(() => {
+    const id = getActiveCaseId();
+    return id ? getPersonalCaseById(id) : null;
+  }, []);
+  const readCaseYear = (c: PersonalCase | null): string | null => {
+    const y = c ? Number.parseInt(c.year, 10) : NaN;
+    return Number.isInteger(y) && y >= 1900 && y <= 2100 ? String(y) : null;
+  };
+  const [fengshuiPersonYear, setFengshuiPersonYear] = React.useState(
+    () => readCaseYear(initialGlobalCase) ?? '1990',
   );
+  const [fengshuiPersonGender, setFengshuiPersonGender] = React.useState<'male' | 'female'>(
+    () => (initialGlobalCase?.gender === 'male' ? 'male' : 'female'),
+  );
+  const fengshuiManualRef = React.useRef(false);
+  const lastFengshuiCaseIdRef = React.useRef<string | null>(initialGlobalCase?.id ?? null);
+
+  React.useEffect(() => {
+    const syncCase = () => {
+      const id = getActiveCaseId();
+      const c = id ? getPersonalCaseById(id) : null;
+      const nextId = c?.id ?? null;
+      const caseChanged = nextId !== lastFengshuiCaseIdRef.current;
+      if (caseChanged) {
+        lastFengshuiCaseIdRef.current = nextId;
+        fengshuiManualRef.current = false;
+      }
+      if (!c || (!caseChanged && fengshuiManualRef.current)) return;
+      const yr = readCaseYear(c);
+      if (yr) setFengshuiPersonYear(yr);
+      if (c.gender === 'male' || c.gender === 'female') {
+        setFengshuiPersonGender(c.gender);
+      }
+    };
+    return onCasesStoreChange(syncCase);
+  }, []);
 
   const [formError, setFormError] = React.useState<string | null>(null);
   const ritualTimerRef = React.useRef<number | null>(null);

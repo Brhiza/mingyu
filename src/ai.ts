@@ -123,6 +123,194 @@ export async function listModels(config: Pick<AiConfig, 'baseUrl' | 'apiKey'>, f
   return [...new Set(result.data.flatMap((item: unknown) => item && typeof item === 'object' && 'id' in item && typeof item.id === 'string' && item.id ? [item.id] : []))].sort();
 }
 
+const CONNECT_TIMEOUT_MS = 30_000;
+const STREAM_IDLE_TIMEOUT_MS = 60_000;
+const FINISH_TAIL_MS = 250;
+
+function waitFor<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
+type CompletionPiece = Record<string, unknown> & {
+  content?: unknown;
+  tool_calls?: Array<{ index?: unknown; id?: unknown; type?: unknown; function?: { name?: unknown; arguments?: unknown } }>;
+};
+
+async function decodeCompletion(
+  url: string,
+  init: RequestInit,
+  callbacks: StreamAgentCallbacks,
+  callerSignal: AbortSignal | undefined,
+  fetcher: typeof fetch,
+  agent: boolean,
+): Promise<StreamAgentTurnResult> {
+  const controller = new AbortController();
+  const signal = callerSignal ? AbortSignal.any([controller.signal, callerSignal]) : controller.signal;
+  const timeout = (message: string) => new DOMException(message, 'TimeoutError');
+  let idleTimer = setTimeout(() => controller.abort(timeout('连接模型服务超时。')), CONNECT_TIMEOUT_MS);
+  let tailTimer: ReturnType<typeof setTimeout> | undefined;
+  const tail = timeout('已收到模型终止帧。');
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let content = '', reasoning = '', finishReason: string | undefined;
+  let done = false;
+  const calls = new Map<number, AgentToolCall>();
+  const invalidCallIndexes = new Set<number>();
+  const emitReasoning = (text: string) => {
+    reasoning += text;
+    callbacks.onReasoning?.(text);
+  };
+  const splitter = createThinkTagSplitter((text) => {
+    content += text;
+    callbacks.onText?.(text);
+  }, emitReasoning);
+  const toolCalls = () => [...calls.entries()].sort(([a], [b]) => a - b).map(([index, call]) => ({
+    ...call,
+    id: invalidCallIndexes.has(index) ? '' : call.id,
+    function: { ...call.function },
+  }));
+  const progress = () => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => controller.abort(timeout('模型流长时间没有进展，已保留收到的内容。')), STREAM_IDLE_TIMEOUT_MS);
+  };
+  const consume = (raw: string, streaming: boolean) => {
+    let parsed: { choices?: Array<{ delta?: CompletionPiece; message?: CompletionPiece; finish_reason?: unknown }>; error?: { message?: unknown } };
+    try { parsed = JSON.parse(raw); }
+    catch { throw new Error('模型返回了无法解析的完成响应数据。'); }
+    if (!parsed || typeof parsed !== 'object' || parsed.error) {
+      const detail = typeof parsed?.error?.message === 'string' ? `：${parsed.error.message.slice(0, 160)}` : '';
+      throw new Error(`模型返回错误${detail}。`);
+    }
+    const choice = parsed.choices?.[0];
+    const piece = streaming ? choice?.delta : choice?.message;
+    const thought = extractReasoningText(piece);
+    if (thought) emitReasoning(thought);
+    const text = typeof piece?.content === 'string' ? piece.content : '';
+    if (text) splitter.push(text);
+    const changes = agent && Array.isArray(piece?.tool_calls) ? piece.tool_calls : [];
+    for (const [position, part] of changes.entries()) {
+      if (!part || typeof part !== 'object') continue;
+      const index = typeof part.index === 'number' ? part.index : streaming ? 0 : position;
+      const call = calls.get(index) ?? { id: '', type: 'function', function: { name: '', arguments: '' } };
+      if (!Number.isSafeInteger(index) || index < 0 || (part.type !== undefined && part.type !== 'function')
+        || (part.id !== undefined && (typeof part.id !== 'string' || !part.id || (call.id && call.id !== part.id)))
+        || (part.function?.name !== undefined && typeof part.function.name !== 'string')
+        || (part.function?.arguments !== undefined && typeof part.function.arguments !== 'string')) invalidCallIndexes.add(index);
+      if (typeof part.id === 'string' && part.id) call.id = part.id;
+      if (typeof part.function?.name === 'string') call.function.name += part.function.name;
+      if (typeof part.function?.arguments === 'string') call.function.arguments += part.function.arguments;
+      calls.set(index, call);
+    }
+    if (changes.length) callbacks.onToolCallDelta?.(toolCalls());
+    if (text || thought || changes.length) progress();
+    if (typeof choice?.finish_reason === 'string' && choice.finish_reason) {
+      if (finishReason === undefined || choice.finish_reason === 'content_filter'
+        || (finishReason === 'tool_calls' && choice.finish_reason !== 'tool_calls')) {
+        finishReason = choice.finish_reason;
+      }
+      if (streaming && tailTimer === undefined) {
+        clearTimeout(idleTimer);
+        tailTimer = setTimeout(() => controller.abort(tail), FINISH_TAIL_MS);
+      }
+    }
+  };
+
+  try {
+    signal.throwIfAborted();
+    const response = await waitFor(fetcher(url, { ...init, signal }), signal);
+    progress();
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => undefined);
+      throw new Error(`模型请求失败（HTTP ${response.status}）。`);
+    }
+    if (!response.body) throw new Error('模型服务未返回内容。');
+    reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    const contentType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+    let streaming = contentType === 'text/event-stream' ? true : contentType?.includes('json') ? false : undefined;
+    let buffer = '';
+    let dataLines: string[] = [];
+
+    const event = () => {
+      if (!dataLines.length) return;
+      const data = dataLines.join('\n');
+      dataLines = [];
+      if (data.trim() === '[DONE]') done = true;
+      else consume(data, true);
+    };
+    const line = (value: string) => {
+      if (!value) event();
+      else if (value.startsWith('data:')) dataLines.push(value.slice(5).replace(/^ /, ''));
+    };
+    const drain = (final: boolean) => {
+      if (streaming === undefined) {
+        const prefix = buffer.trimStart();
+        if (!final && !/^(?:[{\[]|:)|[\r\n]/.test(prefix)) return;
+        streaming = !/^[{\[]/.test(prefix);
+      }
+      if (!streaming) {
+        if (final) { consume(buffer, false); done = true; }
+        return;
+      }
+      while (!done) {
+        const match = /\r\n|\r|\n/.exec(buffer);
+        if (!match || (!final && match[0] === '\r' && match.index === buffer.length - 1)) break;
+        line(buffer.slice(0, match.index));
+        buffer = buffer.slice(match.index + match[0].length);
+      }
+      if (final && !done) {
+        if (buffer) line(buffer);
+        event();
+      }
+    };
+
+    try {
+      while (!done) {
+        const chunk = await waitFor(reader.read(), signal);
+        if (chunk.done) {
+          buffer += decoder.decode();
+          drain(true);
+          break;
+        }
+        buffer += decoder.decode(chunk.value, { stream: true });
+        if (streaming === false) progress();
+        drain(false);
+      }
+    } catch (error) {
+      if (error !== tail || callerSignal?.aborted) throw error;
+    }
+  } finally {
+    clearTimeout(idleTimer);
+    clearTimeout(tailTimer);
+    if (reader) {
+      void reader.cancel().catch(() => undefined);
+      reader.releaseLock();
+    }
+    splitter.end();
+  }
+  if (!done && !finishReason) throw new Error('模型流提前中断，已保留收到的内容。');
+  const completedCalls = toolCalls();
+  if (!content && !completedCalls.length && finishReason !== 'length' && finishReason !== 'content_filter' && !(agent && finishReason === 'tool_calls')) {
+    throw new Error(agent ? '模型未返回文本或工具调用。' : '模型未返回文本内容。');
+  }
+  return { content, ...(reasoning ? { reasoning } : {}), toolCalls: completedCalls, finishReason: finishReason ?? (completedCalls.length ? 'missing_finish_reason' : 'stop') };
+}
+
+function completionRequest(body: object, apiKey?: string, builtin = false): RequestInit {
+  return {
+    method: 'POST',
+    headers: headers(builtin ? undefined : apiKey),
+    credentials: builtin ? 'same-origin' : 'omit',
+    redirect: 'error',
+    referrerPolicy: 'no-referrer',
+    body: JSON.stringify({ ...body, stream: true }),
+  };
+}
+
 /** Browser-to-provider stream; the caller owns credentials and conversation state. */
 export async function streamChat(
   config: AiConfig,
@@ -133,97 +321,18 @@ export async function streamChat(
   onReasoning?: (text: string) => void,
 ) {
   if (!messages.length || messages.some((message) => !['system', 'user', 'assistant'].includes(message.role) || typeof message.content !== 'string' || !message.content.trim())) throw new Error('对话消息不能为空。');
-  const isBuiltinSite = config.baseUrl.trim() === BUILTIN_AI_BASE_URL;
-  if (!isBuiltinSite && !config.model.trim()) throw new Error('请填写模型名称。');
-  const requestUrl = isBuiltinSite ? '/api/ai/chat' : endpoint(config.baseUrl, 'chat/completions');
-  const response = await fetcher(requestUrl, {
-    method: 'POST',
-    headers: isBuiltinSite ? { 'content-type': 'application/json' } : headers(config.apiKey),
-    credentials: isBuiltinSite ? 'same-origin' : 'omit',
-    redirect: 'error',
-    referrerPolicy: 'no-referrer',
-    signal,
-    body: JSON.stringify({
-      ...(isBuiltinSite ? {} : { model: config.model.trim() }),
-      messages: messages.map(({ role, content, submittedAt }) => ({
-        role,
-        content: role === 'user' && submittedAt ? `${content}\n\n【本次发送时间（UTC）】\n${submittedAt}` : content,
-      })),
-      stream: true,
-    }),
-  });
-  if (!response.ok) throw new Error(`模型请求失败（HTTP ${response.status}）。`);
-  if (!response.body) throw new Error('模型服务未返回流式内容。');
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '', dataLines: string[] = [], content = '', reasoning = '', finishReason: string | null = null, done = false;
-
-  const emitContent = (text: string) => {
-    content += text;
-    onText(text);
-  };
-  const emitReasoning = (text: string) => {
-    reasoning += text;
-    onReasoning?.(text);
-  };
-  const splitter = createThinkTagSplitter(emitContent, emitReasoning);
-
-  const event = () => {
-    if (!dataLines.length) return;
-    const data = dataLines.join('\n'); dataLines = [];
-    if (data === '[DONE]') { done = true; return; }
-    let parsed: {
-      choices?: Array<{
-        delta?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown };
-        finish_reason?: unknown;
-      }>;
-      error?: unknown;
-    };
-    try { parsed = JSON.parse(data); } catch { throw new Error('模型返回了无法解析的流式数据。'); }
-    if (!parsed || typeof parsed !== 'object' || parsed.error) throw new Error('模型流返回错误。');
-    const choice = parsed.choices?.[0];
-    const rChunk = extractReasoningText(choice?.delta as Record<string, unknown> | undefined);
-    if (rChunk) emitReasoning(rChunk);
-    if (typeof choice?.delta?.content === 'string' && choice.delta.content) {
-      splitter.push(choice.delta.content);
-    }
-    if (typeof choice?.finish_reason === 'string') finishReason = choice.finish_reason;
-  };
-  const line = (value: string) => {
-    if (!value) event();
-    else if (value.startsWith('data:')) dataLines.push(value.slice(5).replace(/^ /, ''));
-  };
-  const drain = (final: boolean) => {
-    for (;;) {
-      const match = /\r\n|\r|\n/.exec(buffer);
-      if (!match) break;
-      const index = match.index;
-      if (!final && match[0] === '\r' && index === buffer.length - 1) break;
-      line(buffer.slice(0, index));
-      buffer = buffer.slice(index + match[0].length);
-      if (done) return;
-    }
-    if (final) { if (buffer) line(buffer); buffer = ''; event(); }
-  };
-  try {
-    while (!done) {
-      const chunk = await reader.read();
-      if (chunk.done) { buffer += decoder.decode(); drain(true); break; }
-      buffer += decoder.decode(chunk.value, { stream: true });
-      drain(false);
-    }
-    splitter.end();
-    if (!done && !finishReason) throw new Error('模型流提前中断，已保留收到的内容。');
-    if (!content) throw new Error('模型未返回文本内容。');
-    return {
-      content,
-      ...(reasoning ? { reasoning } : {}),
-      finishReason: finishReason ?? 'stop',
-    };
-  } finally {
-    await reader.cancel().catch(() => undefined);
-    reader.releaseLock();
-  }
+  const builtin = config.baseUrl.trim() === BUILTIN_AI_BASE_URL;
+  if (!builtin && !config.model.trim()) throw new Error('请填写模型名称。');
+  const requestUrl = builtin ? '/api/ai/chat' : endpoint(config.baseUrl, 'chat/completions');
+  const init = completionRequest({
+    ...(builtin ? {} : { model: config.model.trim() }),
+    messages: messages.map(({ role, content, submittedAt }) => ({
+      role,
+      content: role === 'user' && submittedAt ? `${content}\n\n【本次发送时间（UTC）】\n${submittedAt}` : content,
+    })),
+  }, config.apiKey, builtin);
+  const { toolCalls: _, ...result } = await decodeCompletion(requestUrl, init, { onText, onReasoning }, signal, fetcher, false);
+  return result;
 }
 
 /** Browser-to-provider OpenAI-compatible agent turn with streaming text and tool_calls. */
@@ -237,249 +346,10 @@ export async function streamAgentCompletion(
 ): Promise<StreamAgentTurnResult> {
   if (!config.model.trim()) throw new Error('请填写模型名称。');
   if (!messages.length) throw new Error('对话消息不能为空。');
-
-  const response = await fetcher(endpoint(config.baseUrl, 'chat/completions'), {
-    method: 'POST',
-    headers: headers(config.apiKey),
-    credentials: 'omit',
-    redirect: 'error',
-    referrerPolicy: 'no-referrer',
-    signal,
-    body: JSON.stringify({
-      model: config.model.trim(),
-      messages,
-      ...(tools.length ? { tools, tool_choice: 'auto' } : {}),
-      stream: true,
-    }),
-  });
-
-  if (!response.ok) {
-    let detail = '';
-    try {
-      const errJson = (await response.json()) as { error?: { message?: unknown }; message?: unknown };
-      const rawMsg =
-        typeof errJson?.error?.message === 'string'
-          ? errJson.error.message
-          : typeof errJson?.message === 'string'
-            ? errJson.message
-            : '';
-      if (rawMsg) detail = `：${rawMsg.slice(0, 160)}`;
-    } catch {}
-    throw new Error(`模型请求失败（HTTP ${response.status}${detail}）。`);
-  }
-
-  const contentType = response.headers.get('content-type') ?? '';
-  if (contentType.includes('application/json') || !response.body) {
-    const json = (await response.json()) as {
-      choices?: Array<{
-        message?: {
-          content?: unknown;
-          tool_calls?: Array<{ id?: unknown; type?: unknown; function?: { name?: unknown; arguments?: unknown } }>;
-        };
-        finish_reason?: unknown;
-      }>;
-      error?: { message?: unknown };
-    };
-    if (json?.error) {
-      throw new Error(typeof json.error.message === 'string' ? json.error.message : '模型返回错误。');
-    }
-    const msg = json.choices?.[0]?.message as
-      | {
-          content?: unknown;
-          reasoning_content?: unknown;
-          reasoning?: unknown;
-          tool_calls?: Array<{ id?: unknown; type?: unknown; function?: { name?: unknown; arguments?: unknown } }>;
-        }
-      | undefined;
-    let content = '';
-    let reasoning = extractReasoningText(msg as Record<string, unknown> | undefined);
-    if (reasoning) callbacks.onReasoning?.(reasoning);
-    const nonStreamSplitter = createThinkTagSplitter(
-      (t) => {
-        content += t;
-        callbacks.onText?.(t);
-      },
-      (r) => {
-        reasoning += r;
-        callbacks.onReasoning?.(r);
-      },
-    );
-    if (typeof msg?.content === 'string' && msg.content) {
-      nonStreamSplitter.push(msg.content);
-      nonStreamSplitter.end();
-    }
-    const toolCalls: AgentToolCall[] = Array.isArray(msg?.tool_calls)
-      ? msg.tool_calls.map((tc, idx) => ({
-          id: typeof tc.id === 'string' && tc.id ? tc.id : `call_${idx + 1}`,
-          type: 'function',
-          function: {
-            name: typeof tc.function?.name === 'string' ? tc.function.name : '',
-            arguments: typeof tc.function?.arguments === 'string' ? tc.function.arguments : '{}',
-          },
-        }))
-      : [];
-    if (toolCalls.length) callbacks.onToolCallDelta?.(toolCalls);
-    const finishReason =
-      typeof json.choices?.[0]?.finish_reason === 'string'
-        ? json.choices[0].finish_reason
-        : toolCalls.length
-          ? 'tool_calls'
-          : 'stop';
-    if (!content && !toolCalls.length) throw new Error('模型未返回文本或工具调用。');
-    return { content, ...(reasoning ? { reasoning } : {}), toolCalls, finishReason };
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  let dataLines: string[] = [];
-  let content = '';
-  let reasoning = '';
-  let finishReason: string | null = null;
-  let done = false;
-  const toolCallMap = new Map<number, AgentToolCall>();
-
-  const agentSplitter = createThinkTagSplitter(
-    (t) => {
-      content += t;
-      callbacks.onText?.(t);
-    },
-    (r) => {
-      reasoning += r;
-      callbacks.onReasoning?.(r);
-    },
-  );
-
-  const snapshotToolCalls = (): AgentToolCall[] =>
-    [...toolCallMap.entries()]
-      .sort((a, b) => a[0] - b[0])
-      .map(([idx, tc]) => ({
-        id: tc.id || `call_${idx + 1}`,
-        type: 'function' as const,
-        function: { ...tc.function },
-      }));
-
-  const event = () => {
-    if (!dataLines.length) return;
-    const data = dataLines.join('\n');
-    dataLines = [];
-    if (data === '[DONE]') {
-      done = true;
-      return;
-    }
-    let parsed: {
-      choices?: Array<{
-        delta?: {
-          content?: unknown;
-          tool_calls?: Array<{
-            index?: unknown;
-            id?: unknown;
-            type?: unknown;
-            function?: { name?: unknown; arguments?: unknown };
-          }>;
-        };
-        finish_reason?: unknown;
-      }>;
-      error?: { message?: unknown } | unknown;
-    };
-    try {
-      parsed = JSON.parse(data);
-    } catch {
-      throw new Error('模型返回了无法解析的流式数据。');
-    }
-    if (!parsed || typeof parsed !== 'object' || parsed.error) {
-      const msg =
-        parsed &&
-        typeof parsed.error === 'object' &&
-        parsed.error &&
-        'message' in parsed.error &&
-        typeof (parsed.error as { message?: unknown }).message === 'string'
-          ? `：${(parsed.error as { message: string }).message.slice(0, 160)}`
-          : '';
-      throw new Error(`模型流返回错误${msg}。`);
-    }
-    const choice = parsed.choices?.[0];
-    const rChunk = extractReasoningText(choice?.delta as Record<string, unknown> | undefined);
-    if (rChunk) {
-      reasoning += rChunk;
-      callbacks.onReasoning?.(rChunk);
-    }
-    if (typeof choice?.delta?.content === 'string' && choice.delta.content) {
-      agentSplitter.push(choice.delta.content);
-    }
-    if (Array.isArray(choice?.delta?.tool_calls)) {
-      let changed = false;
-      for (const tc of choice.delta.tool_calls) {
-        const idx = typeof tc.index === 'number' ? tc.index : 0;
-        const existing = toolCallMap.get(idx) ?? {
-          id: '',
-          type: 'function' as const,
-          function: { name: '', arguments: '' },
-        };
-        if (typeof tc.id === 'string' && tc.id) existing.id = tc.id;
-        if (typeof tc.function?.name === 'string' && tc.function.name) {
-          existing.function.name += tc.function.name;
-        }
-        if (typeof tc.function?.arguments === 'string' && tc.function.arguments) {
-          existing.function.arguments += tc.function.arguments;
-        }
-        toolCallMap.set(idx, existing);
-        changed = true;
-      }
-      if (changed) {
-        callbacks.onToolCallDelta?.(snapshotToolCalls());
-      }
-    }
-    if (typeof choice?.finish_reason === 'string') {
-      finishReason = choice.finish_reason;
-    }
-  };
-
-  const line = (value: string) => {
-    if (!value) event();
-    else if (value.startsWith('data:')) dataLines.push(value.slice(5).replace(/^ /, ''));
-  };
-
-  const drain = (final: boolean) => {
-    for (;;) {
-      const match = /\r\n|\r|\n/.exec(buffer);
-      if (!match) break;
-      const index = match.index;
-      if (!final && match[0] === '\r' && index === buffer.length - 1) break;
-      line(buffer.slice(0, index));
-      buffer = buffer.slice(index + match[0].length);
-      if (done) return;
-    }
-    if (final) {
-      if (buffer) line(buffer);
-      buffer = '';
-      event();
-    }
-  };
-
-  try {
-    while (!done) {
-      const chunk = await reader.read();
-      if (chunk.done) {
-        buffer += decoder.decode();
-        drain(true);
-        break;
-      }
-      buffer += decoder.decode(chunk.value, { stream: true });
-      drain(false);
-    }
-    agentSplitter.end();
-    const toolCalls = snapshotToolCalls();
-    if (!done && !finishReason) throw new Error('模型流提前中断，已保留收到的内容。');
-    if (!content && !toolCalls.length) throw new Error('模型未返回文本或工具调用。');
-    return {
-      content,
-      ...(reasoning ? { reasoning } : {}),
-      toolCalls,
-      finishReason: finishReason ?? (toolCalls.length ? 'tool_calls' : 'stop'),
-    };
-  } finally {
-    await reader.cancel().catch(() => undefined);
-    reader.releaseLock();
-  }
+  const init = completionRequest({
+    model: config.model.trim(),
+    messages,
+    ...(tools.length ? { tools, tool_choice: 'auto' } : {}),
+  }, config.apiKey);
+  return decodeCompletion(endpoint(config.baseUrl, 'chat/completions'), init, callbacks, signal, fetcher, true);
 }

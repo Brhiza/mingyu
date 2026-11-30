@@ -19,16 +19,17 @@ import {
   getFetusDayName,
   getHourTaboos,
   getHourTwelveStar,
-  getSolarDayNineStar,
+  createSolarDayNineStarReader,
 } from './almanac/rules';
-import { getSolarYmdHmsPillars } from './calendar';
-import { getNayin, getVoidBranches, stepSixtyCycle } from './ganzhi-foundation';
-import { buildAlmanacRecommendations, evaluateBaziElementMatch, screenAlmanac } from './almanac/screening';
+import { createLunarDateReader } from './ziwei/calendar';
+import { getSolarTermTime, createActiveJieReader, getSolarYmdHmsPillars } from './calendar';
+import { getHourSixtyCycle, getNayin, getVoidBranches, stepSixtyCycle } from './ganzhi-foundation';
+import { almanacHourCautions, buildAlmanacRecommendations, evaluateBaziElementMatch, screenAlmanac, participantScreeningReasons } from './almanac/screening';
 import { almanacTradition } from './almanac/tradition';
 import { lunarDateDiscrepancy } from './birth-time';
 
 type Input = z.infer<typeof almanacInput>;
-type Source = Pick<Input, 'topic' | 'customKeyword' | 'startDate' | 'endDate' | 'page' | 'participants' | 'includeBaziMatch' | 'includeMoonPhase' | 'weekendPreference' | 'timePreferences' | 'prompt'>;
+type Source = Pick<Input, 'topic' | 'customKeyword' | 'startDate' | 'endDate' | 'page' | 'participants' | 'includeBaziMatch' | 'screeningMode' | 'includeMoonPhase' | 'weekendPreference' | 'timePreferences' | 'prompt'>;
 const schoolGuidance: Record<'xiejibianfang' | 'tongshu', SchoolGuidanceEntry> = {
   xiejibianfang: { label: '协纪辨方书', task: '依建除十二神、月令四时及正统宜忌条例核对吉凶宜忌，优先辨别四离四绝与岁破月破。', basis: '《钦定协纪辨方书》建除、神煞与正统择日例' },
   tongshu: { label: '民间通书', task: '结合通书常见宜忌条目、二十八宿、九星及民间避忌，对照实际事项与时辰可用性。', basis: '民间通书宜忌、二十八宿与彭祖百忌' },
@@ -42,6 +43,7 @@ const topics: Record<Input['topic'], { label: string; keywords: readonly string[
   renovation: { label: '修造动土', keywords: ['修造', '动土', '竖柱', '上梁', '盖屋', '起基'] }, custom: { label: '自定义事项', keywords: [] },
 };
 const hourRanges = ['00:00-01:00', '01:00-03:00', '03:00-05:00', '05:00-07:00', '07:00-09:00', '09:00-11:00', '11:00-13:00', '13:00-15:00', '15:00-17:00', '17:00-19:00', '19:00-21:00', '21:00-23:00', '23:00-24:00'];
+const hourBranches = [...'子丑寅卯辰巳午未申酉戌亥子'];
 const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
 function match(recommends: string[], avoids: string[], keywords: readonly string[]) {
   const support = recommends.filter((item) => keywords.some((keyword) => item.includes(keyword)));
@@ -51,7 +53,8 @@ function match(recommends: string[], avoids: string[], keywords: readonly string
   return { support, caution, restriction };
 }
 async function calculateData(source: Source, context?: RuntimeContext) {
-  const input = { topic: source.topic, ...(source.customKeyword !== undefined ? { customKeyword: source.customKeyword } : {}), startDate: source.startDate, endDate: source.endDate, ...(source.page ? { page: source.page } : {}), ...(source.participants ? { participants: source.participants } : {}), ...(source.includeBaziMatch !== undefined ? { includeBaziMatch: source.includeBaziMatch } : {}), ...(source.includeMoonPhase !== undefined ? { includeMoonPhase: source.includeMoonPhase } : {}), ...(source.weekendPreference ? { weekendPreference: source.weekendPreference } : {}), ...(source.timePreferences ? { timePreferences: source.timePreferences } : {}), ...(source.prompt ? { prompt: source.prompt } : {}) };
+  const input = { topic: source.topic, ...(source.customKeyword !== undefined ? { customKeyword: source.customKeyword } : {}), startDate: source.startDate, endDate: source.endDate, ...(source.page ? { page: source.page } : {}), ...(source.participants ? { participants: source.participants } : {}), ...(source.includeBaziMatch !== undefined ? { includeBaziMatch: source.includeBaziMatch } : {}), ...(source.screeningMode ? { screeningMode: source.screeningMode } : {}), ...(source.includeMoonPhase !== undefined ? { includeMoonPhase: source.includeMoonPhase } : {}), ...(source.weekendPreference ? { weekendPreference: source.weekendPreference } : {}), ...(source.timePreferences ? { timePreferences: source.timePreferences } : {}), ...(source.prompt ? { prompt: source.prompt } : {}) };
+  const strictScreening = input.screeningMode === 'strict';
   const start = Date.parse(`${input.startDate}T00:00:00Z`), end = Date.parse(`${input.endDate}T00:00:00Z`);
   const startYear = Number(input.startDate.slice(0, 4)), endYear = Number(input.endDate.slice(0, 4));
   if (!Number.isFinite(start) || !Number.isFinite(end) || startYear < 1900 || endYear > 2100) throw new Error('日期须在 1900 至 2100 年之间。');
@@ -66,20 +69,35 @@ async function calculateData(source: Source, context?: RuntimeContext) {
   const timePreferences = input.timePreferences ?? [], weekendPreference = input.weekendPreference ?? 'any';
   const fourTerminations = new Map<string, string>();
   for (let year = startYear; year <= endYear; year++) for (const index of [3, 9, 15, 21]) {
-    const term = SolarTerm.fromIndex(year, index), time = term.getJulianDay().getSolarTime();
+    const term = SolarTerm.fromIndex(year, index), time = getSolarTermTime(term);
     const previous = new Date(Date.UTC(time.getYear(), time.getMonth() - 1, time.getDay() - 1));
     fourTerminations.set(previous.toISOString().slice(0, 10), term.getName());
   }
-  const moonPhaseAt = input.includeMoonPhase ? (await import('./astronomy/moon-phase-evidence')).calculateCivilMoonPhaseEvidence : undefined;
+  const moonPhaseAt = input.includeMoonPhase ? (await import('./astronomy/moon-phase-evidence')).createAlmanacMoonPhaseReader() : undefined;
+  const lunarAt = createLunarDateReader(), jieAt = createActiveJieReader(), nineStarAt = createSolarDayNineStarReader();
+  const hourPreferences = hourBranches.map((branch) => ({
+    withinWorkHours: !timePreferences.includes('work-hours') || '巳午未申'.includes(branch),
+    preferredTime: (!timePreferences.includes('morning') && !timePreferences.includes('afternoon'))
+      || (timePreferences.includes('morning') && '辰巳午'.includes(branch)) || (timePreferences.includes('afternoon') && '未申酉'.includes(branch)),
+  }));
+  const hourReasons = new Map(hourBranches.slice(0, 12).map((branch) => [branch, participantScreeningReasons(branch, participants, 'hour')]));
+  const dayReasons = new Map<string, ReturnType<typeof participantScreeningReasons>>();
+  const hourMatchCache = new Map<string, ReturnType<typeof match>>();
+  const elementMatches = new Map<string, ReturnType<typeof evaluateBaziElementMatch>>();
+  const baziMatchAt = (ganzhi: string) => {
+    if (!input.includeBaziMatch) return undefined;
+    if (!elementMatches.has(ganzhi)) elementMatches.set(ganzhi, evaluateBaziElementMatch(ganzhi, participants));
+    return elementMatches.get(ganzhi);
+  };
   const days = Array.from({ length: count }, (_, index) => {
     const date = new Date(start + (offset + index) * 86_400_000), year = date.getUTCFullYear(), month = date.getUTCMonth() + 1, day = date.getUTCDate();
-    const solarDay = SolarDay.fromYmd(year, month, day), lunar = solarDay.getLunarDay();
-    const noon = SolarTime.fromYmdHms(year, month, day, 12, 0, 0), noonPillars = getSolarYmdHmsPillars(year, month, day, 12, 0, 0);
-    const term = solarDay.getTerm(), termTime = term.getJulianDay().getSolarTime();
+    const solarDay = SolarDay.fromYmd(year, month, day), lunar = lunarAt(solarDay);
+    const noon = SolarTime.fromYmdHms(year, month, day, 12, 0, 0), noonPillars = getSolarYmdHmsPillars(year, month, day, 12, 0, 0, jieAt);
+    const term = solarDay.getTerm(), termTime = getSolarTermTime(term);
     let jieBoundary: null | { name: string; time: string; before: { year: string; month: string }; after: { year: string; month: string } } = null;
     if (['立春', '惊蛰', '清明', '立夏', '芒种', '小暑', '立秋', '白露', '寒露', '立冬', '大雪', '小寒'].includes(term.getName()) && termTime.getSolarDay().toString() === solarDay.toString()) {
-      const before = getSolarYmdHmsPillars(year, month, day, 0, 0, 0);
-      const after = getSolarYmdHmsPillars(year, month, day, 23, 59, 59);
+      const before = getSolarYmdHmsPillars(year, month, day, 0, 0, 0, jieAt);
+      const after = getSolarYmdHmsPillars(year, month, day, 23, 59, 59, jieAt);
       if (before.month !== after.month) jieBoundary = { name: term.getName(), time: [termTime.getHour(), termTime.getMinute(), termTime.getSecond()].map((part) => String(part).padStart(2, '0')).join(':'), before: { year: before.year, month: before.month }, after: { year: after.year, month: after.month } };
     }
     const monthGanZhi = noonPillars.month;
@@ -92,47 +110,44 @@ async function calculateData(source: Source, context?: RuntimeContext) {
       ...g,
       source: classifyAlmanacGodSource(g.name),
     }));
-    for (const folkGod of collectFolkTabooGods(lunar.getMonth(), lunar.getDay(), dayGanZhi)) {
+    for (const folkGod of collectFolkTabooGods(lunar.signedMonth, lunar.day, dayGanZhi)) {
       if (!gods.some((g) => g.name === folkGod.name)) {
         gods.push({ name: folkGod.name, luck: '凶', source: classifyAlmanacGodSource(folkGod.name) });
       }
     }
-    const sourceHours = lunar.getHours();
-    if (sourceHours.length !== hourRanges.length) throw new Error('历法时辰资料数量异常。');
-    const hours = sourceHours.map((hour, i) => {
-      const ganzhi = hour.getSixtyCycle().getName();
-      const expected = [...'子丑寅卯辰巳午未申酉戌亥子'][i];
-      if (!ganzhi.endsWith(expected)) throw new Error('历法时辰地支与时段不一致。');
+    const hours = hourRanges.map((range, i) => {
+      const expected = hourBranches[i];
       const effectiveDayGanZhi = i === 12 ? stepSixtyCycle(dayGanZhi, 1) : dayGanZhi;
+      const ganzhi = getHourSixtyCycle(effectiveDayGanZhi, Math.max(0, i * 2 - 1));
       const { recommends: hourRecommends, avoids: hourAvoids } = getHourTaboos(effectiveDayGanZhi, expected);
-      const hourMatch = match(hourRecommends, hourAvoids, keywords);
-      const withinWorkHours = !timePreferences.includes('work-hours') || '巳午未申'.includes(expected);
-      const hasDaypartPreference = timePreferences.includes('morning') || timePreferences.includes('afternoon');
-      const preferredTime = !hasDaypartPreference || (timePreferences.includes('morning') && '辰巳午'.includes(expected)) || (timePreferences.includes('afternoon') && '未申酉'.includes(expected));
-      const hourBaziMatch = input.includeBaziMatch ? evaluateBaziElementMatch(ganzhi, participants) : undefined;
-      return { name: i === 0 ? '早子时' : i === 12 ? '晚子时' : `${expected}时`, range: hourRanges[i], ganzhi, twelveStar: getHourTwelveStar(effectiveDayGanZhi[1], expected), recommends: hourRecommends, avoids: hourAvoids, match: hourMatch,
-        screening: screenAlmanac(hourMatch, expected, participants, { scope: 'hour' }), ...(hourBaziMatch ? { baziMatch: hourBaziMatch } : {}), preference: { withinWorkHours, preferredTime } };
+      const matchKey = `${effectiveDayGanZhi}:${expected}`;
+      let hourMatch = hourMatchCache.get(matchKey);
+      if (!hourMatch) {
+        hourMatch = match(hourRecommends, hourAvoids, keywords);
+        hourMatchCache.set(matchKey, hourMatch);
+      }
+      const hourBaziMatch = baziMatchAt(ganzhi);
+      const { dayBreak, wuBuYu } = almanacHourCautions(ganzhi, effectiveDayGanZhi);
+      const hourCautions = [...(dayBreak ? ['日破时'] : []), ...(wuBuYu ? ['五不遇时'] : [])];
+      return { name: i === 0 ? '早子时' : i === 12 ? '晚子时' : `${expected}时`, range, ganzhi, effectiveDayGanZhi, twelveStar: getHourTwelveStar(effectiveDayGanZhi[1], expected), recommends: hourRecommends, avoids: hourAvoids, match: hourMatch,
+        ...(hourCautions.length ? { hourCautions } : {}), screening: screenAlmanac(hourMatch, expected, participants, { scope: 'hour', participantReasons: hourReasons.get(expected) }), ...(hourBaziMatch ? { baziMatch: hourBaziMatch } : {}), preference: hourPreferences[i] };
     });
     const dateKey = date.toISOString().slice(0, 10), fourTermination = fourTerminations.get(dateKey) ?? null;
-    const phase = moonPhaseAt?.(Date.parse(`${dateKey}T04:00:00Z`));
-    const moonPhase = phase ? { utcDateTime: phase.utcDateTime, eightPhaseName: phase.eightPhaseName, waxing: phase.waxing,
-      phaseAngleDegrees: phase.phaseAngleDegrees, illuminationFraction: phase.illuminationFraction,
-      previous: { name: phase.previousPrincipalPhase.name, utcDateTime: phase.previousPrincipalPhase.utcDateTime },
-      ...(phase.currentPrincipalPhase ? { current: { name: phase.currentPrincipalPhase.name, utcDateTime: phase.currentPrincipalPhase.utcDateTime } } : {}),
-      next: { name: phase.nextPrincipalPhase.name, utcDateTime: phase.nextPrincipalPhase.utcDateTime } } : undefined;
+    const moonPhase = moonPhaseAt?.(date.getTime() + 4 * 3_600_000);
     const dayMatch = match(recommends, avoids, keywords), fourSeparation = gods.some((god) => god.name === '四离');
-    const special = input.topic === 'custom' ? [] : [...(fourTermination ? [`四绝（${fourTermination}前一日）：当前预设事项列为传统限制`] : []), ...(fourSeparation ? ['四离：当前预设事项列为传统限制'] : [])];
+    const special = input.topic === 'custom' && !strictScreening ? [] : [...(fourTermination ? [`四绝（${fourTermination}前一日）：${strictScreening ? '严格初筛列为传统限制' : '当前预设事项列为传统限制'}`] : []), ...(fourSeparation ? [strictScreening ? '四离：严格初筛列为传统限制' : '四离：当前预设事项列为传统限制'] : [])];
     const eligibleHours = hours.filter((hour) => hour.preference.withinWorkHours);
     const noUsableHours = !eligibleHours.some((hour) => hour.screening.status !== '有明确限制');
-    const screening = screenAlmanac(dayMatch, dayBranch, participants, { scope: 'day', special, noUsableHours, ...(jieBoundary ? { boundary: `${jieBoundary.name} ${jieBoundary.time}交节，需核对具体时刻` } : {}) });
+    if (!dayReasons.has(dayBranch)) dayReasons.set(dayBranch, participantScreeningReasons(dayBranch, participants, 'day'));
+    const screening = screenAlmanac(dayMatch, dayBranch, participants, { scope: 'day', strict: strictScreening, gods, participantReasons: dayReasons.get(dayBranch), special, noUsableHours, ...(jieBoundary ? { boundary: `${jieBoundary.name} ${jieBoundary.time}交节，需核对具体时刻` } : {}) });
     const isWeekend = date.getUTCDay() === 0 || date.getUTCDay() === 6;
     const twentyEightStar = getDayTwentyEightStar(date.getUTCDay(), dayBranch);
-    const nineStar = getSolarDayNineStar(solarDay);
+    const nineStar = nineStarAt(solarDay);
     const branchRel = getDayBranchRelations(dayBranch);
     const tradition = almanacTradition(noonPillars.year[1], dayGanZhi);
     const lunarDateWarning = lunarDateDiscrepancy({ year, month, day });
-    const dayBaziMatch = input.includeBaziMatch ? evaluateBaziElementMatch(dayGanZhi, participants) : undefined;
-    return { date: dateKey, weekday: weekdays[date.getUTCDay()], lunarDate: lunar.toString(), ...(lunarDateWarning ? { lunarDateWarning } : {}), jieBoundary, fourTermination, ...(moonPhase ? { moonPhase } : {}),
+    const dayBaziMatch = baziMatchAt(dayGanZhi);
+    return { date: dateKey, weekday: weekdays[date.getUTCDay()], lunarDate: lunar.label, ...(lunarDateWarning ? { lunarDateWarning } : {}), jieBoundary, fourTermination, ...(moonPhase ? { moonPhase } : {}),
       ganzhi: { year: noonPillars.year, month: noonPillars.month, day: noonPillars.day },
       dayOfficer: getDayDuty(monthBranch, dayBranch), twelveStar: getDayTwelveStar(monthBranch, dayBranch), twentyEightStar: twentyEightStar.name, nineStar: nineStar.name,
       traditionalFacts: {
@@ -147,7 +162,7 @@ async function calculateData(source: Source, context?: RuntimeContext) {
   });
   const recommendations = buildAlmanacRecommendations(days);
   const lunarWarnings = [...new Set(days.map((day) => day.lunarDateWarning).filter((w): w is string => Boolean(w)))];
-  return { input, ...(page ? { page } : {}), topicLabel: topic.label, keywords, preferences: { weekendPreference, timePreferences }, days, participants, recommendations, limitations: ['日期按北京时间正午历法取日；时辰按北京时间，早晚子时分别列出。交节日的正午日历事实不适用于全部时刻，须按交节前后核对。', '初筛与综合分级结合原始宜忌、四离四绝、岁破月破等核心神煞、建除黄黑道及参与人年支日支关系；逐时状态须与当日状态一并核对。', ...(moonPhaseAt ? ['月相仅为北京时间正午的天文背景，不参与初筛；几何照明不代表实际可见性，四正事件求根分辨率不等于观测精度。'] : []), ...lunarWarnings, '事项关键词及地支关系不代表现实结果；就医应以医嘱和病情为先。'] };
+  return { input, ...(page ? { page } : {}), topicLabel: topic.label, keywords, preferences: { weekendPreference, timePreferences }, days, participants, recommendations, limitations: ['日期按北京时间正午历法取日；时辰按北京时间，早晚子时分别列出。交节日的正午日历事实不适用于全部时刻，须按交节前后核对。', '初筛与综合分级结合原始宜忌、四离四绝、岁破月破等核心神煞、建除黄黑道及参与人年支日支关系；逐时状态须与当日状态一并核对。', ...(moonPhaseAt ? ['月相仅为北京时间正午的天文背景，不参与初筛；几何照明不代表实际可见性，四正事件求根分辨率不等于观测精度。'] : []), ...(strictScreening ? ['当前为严格模式，事项未明确列宜、交节或命中主要大煞的日期列为明确限制。'] : []), ...lunarWarnings, '事项关键词及地支关系不代表现实结果；就医应以医嘱和病情为先。'] };
 }
 type Data = Awaited<ReturnType<typeof calculateData>>;
 function render(data: Data, question: string, options: Input['prompt']) {
@@ -174,7 +189,7 @@ function render(data: Data, question: string, options: Input['prompt']) {
         const screenStr = hour.screening.status === '未见已列限制'
           ? '无限制'
           : `${hour.screening.status}${hour.screening.reasons.length ? `(${hour.screening.reasons.map((r) => r.text).join('、')})` : ''}`;
-        return `${hour.name}${rangeStr} ${hour.ganzhi}［${hourMatchText(hour.match)}｜${screenStr}${!hour.preference.withinWorkHours ? '｜工作时间外' : ''}${!hour.preference.preferredTime ? '｜非优先' : ''}］`;
+        return `${hour.name}${rangeStr} ${hour.ganzhi}［${hourMatchText(hour.match)}｜${screenStr}${hour.hourCautions?.length ? `｜${hour.hourCautions.join('、')}` : ''}${!hour.preference.withinWorkHours ? '｜工作时间外' : ''}${!hour.preference.preferredTime ? '｜非优先' : ''}］`;
       }).join('；');
     }
     return (['未见已列限制', '需要核对', '有明确限制'] as const).flatMap((status) => {
@@ -186,7 +201,7 @@ function render(data: Data, question: string, options: Input['prompt']) {
   const days = selected.map((day, idx) => {
     const screeningReasonText = day.screening.reasons.length ? `（${day.screening.reasons.map((reason) => reason.text).join('；')}）` : '';
     const baziDayText = day.baziMatch ? `八字喜忌：${day.baziMatch.summary}。` : '';
-    const overview = `${day.date} ${day.weekday} ${day.lunarDate} ${day.ganzhi.day}日（${day.traditionalFacts.nayin}，旬空${day.traditionalFacts.kongWang.join('')}） ${day.dayOfficer}日 ${day.twelveStar} ${day.clash}：${matchText(day.match)}。初筛${day.screening.status}${screeningReasonText}；${baziDayText}${data.preferences.weekendPreference === 'any' ? '周末不限' : `${day.preference.matchesWeekend ? '符合' : '不符合'}周末偏好`}。${day.fourTermination ? `四绝：${day.fourTermination}前一日，${data.input.topic === 'custom' ? '自定义事项须逐项核对' : '当前预设事项列为传统限制'}。` : ''}${day.jieBoundary ? `${day.jieBoundary.name}于北京时间${day.jieBoundary.time}交节；前为${day.jieBoundary.before.year}年${day.jieBoundary.before.month}月，后为${day.jieBoundary.after.year}年${day.jieBoundary.after.month}月，正午事实需按具体时刻核对。` : ''}`;
+    const overview = `${day.date} ${day.weekday} ${day.lunarDate} ${day.ganzhi.day}日（${day.traditionalFacts.nayin}，旬空${day.traditionalFacts.kongWang.join('')}） ${day.dayOfficer}日 ${day.twelveStar} ${day.clash}：${matchText(day.match)}。初筛${day.screening.status}${screeningReasonText}；${baziDayText}${data.preferences.weekendPreference === 'any' ? '周末不限' : `${day.preference.matchesWeekend ? '符合' : '不符合'}周末偏好`}。${day.fourTermination ? `四绝：${day.fourTermination}前一日，${data.input.screeningMode === 'strict' ? '严格初筛列为传统限制' : data.input.topic === 'custom' ? '自定义事项须逐项核对' : '当前预设事项列为传统限制'}。` : ''}${day.jieBoundary ? `${day.jieBoundary.name}于北京时间${day.jieBoundary.time}交节；前为${day.jieBoundary.before.year}年${day.jieBoundary.before.month}月，后为${day.jieBoundary.after.year}年${day.jieBoundary.after.month}月，正午事实需按具体时刻核对。` : ''}`;
     const showAnnualDirs = idx === 0 || day.ganzhi.year !== selected[idx - 1].ganzhi.year;
     const dirs = day.traditionalFacts.dailyDirections;
     const dailyDirText = `吉神方：喜神${dirs.joy}、财神${dirs.wealth}、福神${dirs.mascot}、阳贵${dirs.yangGui}、阴贵${dirs.yinGui}；胎神：${day.traditionalFacts.fetusGod}`;

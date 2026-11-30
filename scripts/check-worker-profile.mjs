@@ -6,10 +6,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { characterVersion } from './character-version.mjs';
+import { qizhengPeriodAssets } from './qizheng-period-version.mjs';
 import { asteroidAssets } from './asteroid-version.mjs';
 import { staticDataAssets, staticDataSpecs } from './static-data-version.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
+const wranglerManifest = fileURLToPath(import.meta.resolve('wrangler/package.json'));
+const { bin } = JSON.parse(await readFile(wranglerManifest, 'utf8'));
+const wrangler = join(dirname(wranglerManifest), bin.wrangler);
 const output = await mkdtemp(join(tmpdir(), 'mingyu-worker-profile-'));
 try {
   // Uses the same Wrangler build as deployment; run pnpm build first.
@@ -45,7 +49,11 @@ try {
       `独立网页缺少 ${method} (${name}) 按需分片`,
     );
   }
-  const build = execFileSync(join(root, 'node_modules/.bin/wrangler'), ['deploy', '--dry-run', '--outdir', output, '--metafile', join(output, 'meta.json')], { cwd: root, encoding: 'utf8' });
+  const build = execFileSync(process.execPath, [wrangler, 'deploy', '--dry-run', '--outdir', output, '--metafile', join(output, 'meta.json')], {
+    cwd: root,
+    encoding: 'utf8',
+    env: { ...process.env, WRANGLER_LOG_PATH: join(output, 'logs') },
+  });
   console.log(build.trim());
   const uploadMatch = /Total Upload:\s*([\d.]+)\s*KiB/.exec(build);
   if (uploadMatch) {
@@ -98,6 +106,11 @@ try {
   for (const [name, contents] of Object.entries(asteroids.assets)) {
     assert.equal(await readFile(join(root, 'dist-independent/asteroid-data', asteroidVersion, name), 'utf8'), contents, `星历资源不一致：${name}`);
   }
+  const qizhengPeriods = qizhengPeriodAssets(root);
+  assert.ok(!Object.keys(workerOutput.inputs).some((path) => path.includes('/qizheng/period-data/shard-')), '七政周期分片不应打入 Worker');
+  for (const [name, contents] of Object.entries(qizhengPeriods.files)) {
+    assert.deepEqual(await readFile(join(root, 'dist-independent/qizheng-period-data', qizhengPeriods.version, name)), contents);
+  }
   const staticAssetsBundle = staticDataAssets(root);
   const staticDataVersion = JSON.parse(await readFile(join(root, 'src/data/static-data-version.json'), 'utf8')).version;
   assert.equal(staticAssetsBundle.version, staticDataVersion, '静态典籍资源版本与内容不一致');
@@ -117,6 +130,7 @@ try {
   const worker = (await import(pathToFileURL(join(output, 'worker.js')).href)).default;
   let missingAsteroid = false;
   const asteroidRequests = [];
+  const qizhengPeriodRequests = [];
   const staticFileSet = new Set(Object.keys(staticAssetsBundle.files));
   const env = { ASSETS: { fetch: async (request) => {
     const path = new URL(request.url).pathname;
@@ -124,6 +138,12 @@ try {
       asteroidRequests.push(path);
       if (missingAsteroid) return new Response('missing', { status: 404 });
       return new Response(await readFile(join(root, 'dist-independent', path)), { headers: { 'content-type': 'application/json' } });
+    }
+    if (path.startsWith(`/qizheng-period-data/${qizhengPeriods.version}/`)) {
+      const file = path.split('/').at(-1);
+      if (!Object.hasOwn(qizhengPeriods.files, file)) return new Response('missing', { status: 404 });
+      qizhengPeriodRequests.push(path);
+      return new Response(qizhengPeriods.files[file], { headers: { 'content-type': 'application/json' } });
     }
     if (path.startsWith(`/static-data/${staticDataVersion}/`)) {
       const fileName = path.slice(`/static-data/${staticDataVersion}/`.length);
@@ -149,7 +169,7 @@ try {
   assert.equal(asteroidRequests.length, 0, '普通本命盘不应加载小行星星历');
   missingAsteroid = true;
   const unavailable = await request('/api/calculate', { method: 'astrolabe', input: asteroidInput });
-  assert.equal(unavailable.status, 400); assert.match(unavailable.json.error, /星历资源缺失/);
+  assert.equal(unavailable.status, 503); assert.match(unavailable.json.error, /星历资源缺失/);
   missingAsteroid = false;
   asteroidRequests.length = 0;
   const asteroidResult = await request('/api/calculate', { method: 'astrolabe', input: asteroidInput });
@@ -166,7 +186,7 @@ try {
     const input = { ...methodExamples[method], currentTime: '2025-01-01T00:00:00Z', ...(method === 'astrolabe-range' ? { options: { includeAsteroids: true } } : {}) };
     missingAsteroid = true;
     const missing = await request('/api/calculate', { method, input }, env, fresh);
-    assert.equal(missing.status, 400, method); assert.match(missing.json.error, /星历资源缺失/, method);
+    assert.equal(missing.status, 503, method); assert.match(missing.json.error, /星历资源缺失/, method);
     missingAsteroid = false;
     asteroidRequests.length = 0;
     const computed = await request('/api/calculate', { method, input }, env, fresh);
@@ -247,10 +267,10 @@ try {
   }
   const missingStaticWorker = (await import(`${pathToFileURL(join(output, 'worker.js')).href}?missing-static`)).default;
   const missingStaticRes = await request('/api/calculate', { method: 'zhuge', input: methodExamples.zhuge }, { ASSETS: { fetch: async () => new Response('not found', { status: 404 }) } }, missingStaticWorker);
-  assert.equal(missingStaticRes.status, 400);
+  assert.equal(missingStaticRes.status, 503);
   assert.match(missingStaticRes.json.error, /静态典籍资源缺失或无效/);
   const missingDictionary = await request('/api/calculate', { method: 'character-query', input: methodExamples['character-query'] }, { ASSETS: { fetch: async () => new Response('not found', { status: 404 }) } });
-  assert.equal(missingDictionary.status, 400);
+  assert.equal(missingDictionary.status, 503);
   assert.match(missingDictionary.json.error, /字库资源缺失或无效/);
   const characterSearch = await request('/api/calculate', { method: 'character-query', input: { question: '问题', query: { kind: 'search', wuxing: '木', limit: 20 } } });
   assert.equal(characterSearch.status, 200);
@@ -426,13 +446,16 @@ try {
   assert.equal((await request('/api/prompt', { method: 'qizheng', result: qizhengFlow.json, question: '追问', prompt: { scope: 'natal' } })).status, 200);
   const alteredQizhengFlow = structuredClone(qizhengFlow.json); alteredQizhengFlow.data.flowing.stars[0].longitude += 1;
   assert.equal((await request('/api/prompt', { method: 'qizheng', result: alteredQizhengFlow, question: '追问' })).status, 400);
+  assert.equal(qizhengPeriodRequests.length, 0, '单点算盘不应读取周期分片');
   const qizhengPeriodInput = { ...qizhengFlowInput, periodEvents: true };
   const qizhengPeriod = await request('/api/calculate', { method: 'qizheng', input: qizhengPeriodInput });
   const qizhengPeriodMcp = await request('/mcp', { jsonrpc: '2.0', id: 28, method: 'tools/call', params: { name: 'qizheng', arguments: qizhengPeriodInput } });
-  assert.equal(qizhengPeriod.status, 200);
+  assert.equal(qizhengPeriod.status, 200, JSON.stringify(qizhengPeriod.json));
+  assert.deepEqual(qizhengPeriodRequests, [`/qizheng-period-data/${qizhengPeriods.version}/shard-2025-2049.json`]);
   assert.ok(qizhengPeriod.json.data.flowing.period.events.length > 0);
   assert.equal(qizhengPeriodMcp.json.result.structuredContent.data.flowing.period.events.length, qizhengPeriod.json.data.flowing.period.events.length);
   assert.equal((await request('/api/prompt', { method: 'qizheng', result: qizhengPeriod.json, question: '全部事件', prompt: { eventDetail: 'full' } })).status, 200);
+  assert.equal(qizhengPeriodRequests.length, 1, '同一实例的年度算盘和追问应复用周期分片');
   const alteredQizhengPeriod = structuredClone(qizhengPeriod.json); alteredQizhengPeriod.data.flowing.period.events[0].movingStar = '伪造';
   assert.equal((await request('/api/prompt', { method: 'qizheng', result: alteredQizhengPeriod, question: '追问' })).status, 400);
   const rangeFlowInput = { ...methodExamples['qizheng-range'], gender: 'female', flow: { kind: 'year', year: 2026 }, prompt: { topicId: 'timing', scope: 'yearly' } };

@@ -4,17 +4,10 @@ import { EARTHLY_BRANCHES, HEAVENLY_STEMS, getStemYinYang, isKe } from '../calen
 
 type Participant = Awaited<ReturnType<typeof participantProfile>>;
 type Match = { support: string[]; caution: string[]; restriction: string | null };
-type Reason = { source: '事项忌项' | '通用限制' | '参与人关系' | '四离四绝' | '交节' | '事项未明确列宜' | '时段限制'; text: string; strength: '明确限制' | '条件提示' };
+type Reason = { source: '事项忌项' | '通用限制' | '参与人关系' | '四离四绝' | '交节' | '事项未明确列宜' | '时段限制' | '主要大煞'; text: string; strength: '明确限制' | '条件提示' };
 
-/** 本次已迁移依据的初筛，结果不等于完整择日结论。 */
-export function screenAlmanac(match: Match, branch: string, participants: Participant[], options: { scope: 'day' | 'hour'; special?: string[]; boundary?: string; noUsableHours?: boolean }) {
+export function participantScreeningReasons(branch: string, participants: Participant[], scope: 'day' | 'hour') {
   const reasons: Reason[] = [];
-  if (match.caution.length) reasons.push({ source: '事项忌项', text: `原始忌项命中：${match.caution.join('、')}`, strength: '明确限制' });
-  if (match.restriction) reasons.push({ source: '通用限制', text: match.restriction, strength: '明确限制' });
-  for (const text of options.special ?? []) reasons.push({ source: '四离四绝', text, strength: '明确限制' });
-  if (options.boundary) reasons.push({ source: '交节', text: options.boundary, strength: '条件提示' });
-  if (options.scope === 'day' && !match.support.length) reasons.push({ source: '事项未明确列宜', text: '原始宜项未命中当前事项，结合具体活动场景酌情取用', strength: '条件提示' });
-  if (options.noUsableHours) reasons.push({ source: '时段限制', text: '所选时间范围内未筛出没有明确限制的时辰', strength: '条件提示' });
   for (const person of participants) {
     const record = person.relationsByBranch.find((item) => item.candidateBranch === branch);
     if (!record) throw new Error('参与人关系缺少候选地支。');
@@ -22,11 +15,40 @@ export function screenAlmanac(match: Match, branch: string, participants: Partic
     const union = [...new Set(conflictSets.flatMap((set) => [...set]))];
     const common = union.filter((item) => conflictSets.every((set) => set.has(item)));
     const conditional = union.filter((item) => !common.includes(item));
-    if (common.length) reasons.push({ source: '参与人关系', text: `${person.name}：候选${options.scope === 'day' ? '日' : '时'}支${branch}与${common.join('、')}`, strength: '明确限制' });
-    if (conditional.length) reasons.push({ source: '参与人关系', text: `${person.name}：出生时段未定时，候选${options.scope === 'day' ? '日' : '时'}支${branch}可能与${conditional.join('、')}（仅部分出生候选触发）`, strength: '条件提示' });
+    if (common.length) reasons.push({ source: '参与人关系', text: `${person.name}：候选${scope === 'day' ? '日' : '时'}支${branch}与${common.join('、')}`, strength: '明确限制' });
+    if (conditional.length) reasons.push({ source: '参与人关系', text: `${person.name}：出生时段未定时，候选${scope === 'day' ? '日' : '时'}支${branch}可能与${conditional.join('、')}（仅部分出生候选触发）`, strength: '条件提示' });
   }
+  return reasons;
+}
+
+/** 本次已迁移依据的初筛，结果不等于完整择日结论。 */
+export function screenAlmanac(match: Match, branch: string, participants: Participant[], options: { scope: 'day' | 'hour'; special?: string[]; boundary?: string; noUsableHours?: boolean; participantReasons?: readonly Reason[]; strict?: boolean; gods?: Array<{ name: string }> }) {
+  const reasons: Reason[] = [];
+  if (match.caution.length) reasons.push({ source: '事项忌项', text: `原始忌项命中：${match.caution.join('、')}`, strength: '明确限制' });
+  if (match.restriction) reasons.push({ source: '通用限制', text: match.restriction, strength: '明确限制' });
+  for (const text of options.special ?? []) reasons.push({ source: '四离四绝', text, strength: '明确限制' });
+  const strict = options.strict === true;
+  if (strict) {
+    const major = options.gods?.filter(({ name }) => MAJOR_TABOO_GODS.has(name) && name !== '四离' && name !== '四绝');
+    if (major?.length) reasons.push({ source: '主要大煞', text: major.map(({ name }) => name).join('、'), strength: '明确限制' });
+  }
+  const strength = strict ? '明确限制' : '条件提示';
+  if (options.boundary) reasons.push({ source: '交节', text: options.boundary, strength });
+  if (options.scope === 'day' && !match.support.length) reasons.push({ source: '事项未明确列宜', text: strict ? '原始宜项未明确列出当前事项' : '原始宜项未命中当前事项，结合具体活动场景酌情取用', strength });
+  if (options.noUsableHours) reasons.push({ source: '时段限制', text: '所选时间范围内未筛出没有明确限制的时辰', strength: '条件提示' });
+  reasons.push(...(options.participantReasons ?? participantScreeningReasons(branch, participants, options.scope)));
   return { status: reasons.some((reason) => reason.strength === '明确限制') ? '有明确限制' as const : reasons.length ? '需要核对' as const : '未见已列限制' as const,
-    reasons, limitation: '仅按已列规则初筛，不等于完整择日、现实适宜或成功率。' };
+    reasons, limitation: strict ? '当前为严格初筛，仅按已列规则核对。' : '仅按已列规则初筛，不等于完整择日、现实适宜或成功率。' };
+}
+
+/** 时辰层的传统扣分因素，以该时辰实际采用的日干支为准。 */
+export function almanacHourCautions(hourGanZhi: string, effectiveDayGanZhi?: string) {
+  const dayBranchIdx = EARTHLY_BRANCHES.indexOf(effectiveDayGanZhi?.[1] ?? '');
+  const dayBreak = dayBranchIdx >= 0 && EARTHLY_BRANCHES.indexOf(hourGanZhi[1]) === (dayBranchIdx + 6) % 12;
+  const dayStem = effectiveDayGanZhi?.[0], hourStem = hourGanZhi[0];
+  const wuBuYu = !!dayStem && HEAVENLY_STEMS.includes(dayStem) && HEAVENLY_STEMS.includes(hourStem)
+    && getStemYinYang(hourStem) === getStemYinYang(dayStem) && isKe(getStemWuxing(hourStem), getStemWuxing(dayStem));
+  return { dayBreak, wuBuYu };
 }
 
 const MAJOR_AUSPICIOUS_GODS = new Set(['天德', '月德', '天德合', '月德合', '天赦', '天愿', '岁德', '岁德合', '三合', '六合', '母仓', '五富', '天喜', '益后', '续世']);
@@ -126,6 +148,7 @@ export interface DayForRecommendation {
     name: string;
     range: string;
     ganzhi: string;
+    effectiveDayGanZhi?: string;
     twelveStar: string;
     match: Match;
     screening: ReturnType<typeof screenAlmanac>;
@@ -141,36 +164,29 @@ export function buildAlmanacRecommendations(days: readonly DayForRecommendation[
     const majorTabooGods = day.gods.filter((g) => MAJOR_TABOO_GODS.has(g.name)).map((g) => g.name);
     const isHuangdao = HUANGDAO_STARS.has(day.twelveStar);
     const starLuck = day.traditionalFacts.twentyEightStar.luck;
-    const dayGz = day.ganzhi?.day;
-    const dayStem = dayGz && dayGz.length >= 2 ? dayGz[0] : undefined;
-    const dayBranch = dayGz && dayGz.length >= 2 ? dayGz[1] : undefined;
-    const dayBranchIdx = dayBranch ? EARTHLY_BRANCHES.indexOf(dayBranch) : -1;
-    const isHourDayBreak = (hGz: string) =>
-      dayBranchIdx >= 0 && hGz.length >= 2 && EARTHLY_BRANCHES.indexOf(hGz[1]) === (dayBranchIdx + 6) % 12;
-    const isWuBuYuShi = (hGz: string) => {
-      if (!dayStem || hGz.length < 2) return false;
-      const hStem = hGz[0];
-      if (!HEAVENLY_STEMS.includes(hStem) || !HEAVENLY_STEMS.includes(dayStem)) return false;
-      return getStemYinYang(hStem) === getStemYinYang(dayStem) && isKe(getStemWuxing(hStem), getStemWuxing(dayStem));
-    };
+    const cautionsFor = (hour: DayForRecommendation['hours'][number]) =>
+      almanacHourCautions(hour.ganzhi, hour.effectiveDayGanZhi ?? day.ganzhi?.day);
     const bestHours = day.hours
       .filter((h) => h.screening.status !== '有明确限制' && h.preference.withinWorkHours)
       .sort((a, b) => {
-        const scoreHour = (h: typeof a) =>
-          (h.screening.status === '未见已列限制' && h.match.support.length ? 10 : h.screening.status === '未见已列限制' ? 2 : 0)
+        const scoreHour = (h: typeof a) => {
+          const { dayBreak, wuBuYu } = cautionsFor(h);
+          return (h.screening.status === '未见已列限制' && h.match.support.length ? 10 : h.screening.status === '未见已列限制' ? 2 : 0)
           + (h.match.support.length ? 6 : -4)
           + (HUANGDAO_STARS.has(h.twelveStar) ? 4 : 0)
-          + (isHourDayBreak(h.ganzhi) ? -12 : 0)
-          + (isWuBuYuShi(h.ganzhi) ? -10 : 0)
+          + (dayBreak ? -12 : 0)
+          + (wuBuYu ? -10 : 0)
           + (h.preference.preferredTime ? 3 : 0)
           + (h.baziMatch?.scoreDelta ?? 0);
+        };
         return scoreHour(b) - scoreHour(a);
       })
       .slice(0, 4)
       .map((h) => {
+        const { dayBreak, wuBuYu } = cautionsFor(h);
         const hourCautions = [
-          ...(isHourDayBreak(h.ganzhi) ? ['日破时'] : []),
-          ...(isWuBuYuShi(h.ganzhi) ? ['五不遇时'] : []),
+          ...(dayBreak ? ['日破时'] : []),
+          ...(wuBuYu ? ['五不遇时'] : []),
           ...(!h.match.support.length ? ['原始时宜未明确列宜'] : []),
         ];
         return {

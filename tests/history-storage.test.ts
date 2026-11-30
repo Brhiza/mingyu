@@ -49,11 +49,11 @@ test('extractSummaryTitleFromResult 与 hasRenderableDivinationResult 正确处�
   assert.equal(hasRenderableDivinationResult({ prompt: { text: '解盘提示词' } }), true);
 });
 
-test('saveDivinationRecord 压缩元数据、保留 summaryTitle、按 id/内容去重并突破 100 条限制', async () => {
+test('saveDivinationRecord 保留摘要与本地盘面、按 id/内容去重并突破 100 条限制', async () => {
   const storage = installMemoryLocalStorage();
   assert.equal(MAX_DIVINATION_RECORDS, 5000);
 
-  const first = saveDivinationRecord({
+  const first = await saveDivinationRecord({
     type: 'divination',
     method: 'qimen',
     question: '今天工作如何',
@@ -65,6 +65,7 @@ test('saveDivinationRecord 压缩元数据、保留 summaryTitle、按 id/内容
     },
   });
 
+  assert.ok(first);
   assert.equal(first.summaryTitle, '阴遁三局 · 值符天冲');
   assert.equal('result' in first, false);
 
@@ -72,7 +73,7 @@ test('saveDivinationRecord 压缩元数据、保留 summaryTitle、按 id/内容
   assert.equal(hasRenderableDivinationResult(cachedResult), true);
 
   // 用同一 id 更新问题，createdAt 应保留，summaryTitle 也保留
-  const updated = saveDivinationRecord({
+  const updated = await saveDivinationRecord({
     id: first.id,
     type: 'divination',
     method: 'qimen',
@@ -83,13 +84,14 @@ test('saveDivinationRecord 压缩元数据、保留 summaryTitle、按 id/内容
       data: { updated: true },
     },
   });
+  assert.ok(updated);
   assert.equal(updated.id, first.id);
   assert.equal(updated.createdAt, first.createdAt);
   assert.equal(loadDivinationRecords().length, 1);
 
   // 连续写入超过 100 条（155 条），不应触发旧版 100 条截断
   for (let i = 0; i < 154; i++) {
-    saveDivinationRecord({
+    await saveDivinationRecord({
       type: 'divination',
       method: 'liuyao',
       question: `批量测算-${i}`,
@@ -102,7 +104,10 @@ test('saveDivinationRecord 压缩元数据、保留 summaryTitle、按 id/内容
   assert.equal(all.length, 155);
 
   const rawLs = JSON.parse(storage.getItem('mingyu.v2.history.records') ?? '[]') as Array<Record<string, unknown>>;
-  assert.equal(rawLs.some((item) => 'result' in item), false);
+  assert.deepEqual(rawLs.find((item) => item.id === first.id)?.result, {
+    summary: { title: '阴遁三局 · 值符天冲' }, data: { updated: true },
+  });
+  assert.equal(rawLs.every((item) => 'result' in item), true);
 
   // merge 去重 + delete
   const added = await mergeDivinationRecordsIntoStore([
@@ -112,6 +117,6 @@ test('saveDivinationRecord 压缩元数据、保留 summaryTitle、按 id/内容
   assert.equal(added, 1);
   assert.equal(loadDivinationRecords().length, 156);
 
-  const afterDel = deleteDivinationRecord('imported-1');
+  const afterDel = await deleteDivinationRecord('imported-1');
   assert.equal(afterDel.length, 155);
 });

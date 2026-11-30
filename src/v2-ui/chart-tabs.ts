@@ -108,3 +108,11 @@ export function isPersonalChartMethod(method: string): method is PersonalChartTa
 export function isCompatibilityChartMethod(method: string): method is CompatibilityChartTabId {
   return COMPATIBILITY_CHART_TABS.some((item) => item.id === method);
 }
+
+export function resolveChartEditTarget(method: string, mode?: 'personal' | 'compatibility' | 'divination') {
+  if (mode === 'personal' && isPersonalChartMethod(method)) return { mode, method, featureId: method };
+  if (mode === 'compatibility' && isCompatibilityChartMethod(method)) {
+    return { mode, method, featureId: 'compatibility' };
+  }
+  return null;
+}
