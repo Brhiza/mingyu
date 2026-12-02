@@ -10,8 +10,10 @@ import {
 } from '../v2-ui/cases-store';
 import {
   isCompatibilityChartMethod,
+  isDivinationFormMethod,
   isPersonalChartMethod,
   type CompatibilityChartTabId,
+  type DivinationFormMethod,
   type PersonalChartTabId,
 } from '../v2-ui/chart-tabs';
 import type { ResultPageController } from '../v2-ui/result-page';
@@ -21,10 +23,12 @@ import type { TopDomainId, WorkspaceRouteId } from './workspace-catalog';
 import type { WorkspaceResultRef } from './workspace-router';
 
 export interface AgentActionDeps {
+  isCurrent: () => boolean;
   seededPerson: PersonalCase;
   partnerSeed?: Partial<PersonalCase>;
   compatRelationship: SynastryRelationship;
   pendingChartQuestionRef: React.MutableRefObject<string>;
+  pendingDivinationQuestionRef?: React.MutableRefObject<{ method: DivinationFormMethod; text: string } | null>;
   setPartnerSeed: (partner: Partial<PersonalCase> | undefined) => void;
   setCompatRelationship: (rel: SynastryRelationship) => void;
   setCompatibilityMethod: (method: CompatibilityChartTabId) => void;
@@ -57,12 +61,20 @@ const personalMethodsRequiringPointTime = new Set<Method>([
   'astrolabe', 'qizheng', 'vedic', 'human-design', 'qimen-lifetime', 'minglu',
 ]);
 
+const utilitiesWorkbenchMethods = new Set<string>([
+  'almanac', 'calendar', 'bazhai', 'xuankong', 'residential',
+  'name-char', 'character-query', 'chinese-name', 'chinese-naming',
+  'zhouyi', 'terms', 'number-energy', 'fortune', 'compatibility', 'birth-range',
+]);
+
 export async function applyLocalAgentRecommendationAction(
   deps: AgentActionDeps,
   payload: LocalAgentApplyPayload,
 ): Promise<void> {
+  if (!deps.isCurrent()) return;
   const qText = payload.query.trim();
-  deps.pendingChartQuestionRef.current = qText;
+  deps.pendingChartQuestionRef.current = '';
+  if (deps.pendingDivinationQuestionRef) deps.pendingDivinationQuestionRef.current = null;
   const toPersonalCasePatch = (
     profile: LocalAgentApplyPayload['profiles'][number],
     base: Partial<PersonalCase>,
@@ -151,6 +163,7 @@ export async function applyLocalAgentRecommendationAction(
     if (canDirectRun && firstCase && secondCase) {
       deps.pendingChartQuestionRef.current = '';
       const { buildCompatibilityChartPayload } = await import('../v2-ui/chart-payloads');
+      if (!deps.isCurrent()) return;
       const compatPayload = buildCompatibilityChartPayload(
         firstCase,
         secondCase,
@@ -158,23 +171,29 @@ export async function applyLocalAgentRecommendationAction(
         qText,
         { relationship: rel },
       );
-      const savedCompat = upsertCompatibilityRecord(firstCase, secondCase, {
-        method: targetCompatMethod,
-        question: qText,
-        inputJson: JSON.stringify(compatPayload),
-        relationship: rel,
-      });
+      let savedCompat: ReturnType<typeof upsertCompatibilityRecord> | undefined;
+      try {
+        savedCompat = upsertCompatibilityRecord(firstCase, secondCase, {
+          method: targetCompatMethod,
+          question: qText,
+          inputJson: JSON.stringify(compatPayload),
+          relationship: rel,
+        });
+      } catch {
+        // failCaseWrite has already surfaced the storage warning; still open the chart.
+      }
       deps.navigateToRoute('result', {
         featureId: 'compatibility',
         method: targetCompatMethod,
         domain: 'personal-chart',
         resultRef: {
           mode: 'compatibility',
-          recordId: savedCompat.id,
+          ...(savedCompat?.id ? { recordId: savedCompat.id } : {}),
         },
       });
       await deps.openResult({
         mode: 'compatibility',
+        recordUpdatedAt: savedCompat?.updatedAt,
         activeMethod: targetCompatMethod,
         person: firstCase,
         partner: secondCase,
@@ -184,6 +203,7 @@ export async function applyLocalAgentRecommendationAction(
       return;
     }
 
+    deps.pendingChartQuestionRef.current = qText;
     deps.navigateToRoute('chart-input', {
       featureId: 'compatibility',
       method: targetCompatMethod,
@@ -215,6 +235,7 @@ export async function applyLocalAgentRecommendationAction(
       return;
     }
 
+    deps.pendingChartQuestionRef.current = qText;
     deps.navigateToRoute('chart-input', {
       featureId: method,
       method,
@@ -235,6 +256,7 @@ export async function applyLocalAgentRecommendationAction(
       : /^[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼]/.test(val)
         ? 'plate'
         : 'general';
+    deps.pendingChartQuestionRef.current = '';
     await deps.executeDivination('number-energy', {
       value: val,
       purpose,
@@ -244,6 +266,7 @@ export async function applyLocalAgentRecommendationAction(
   }
 
   if (method === 'chinese-name' && payload.structured.targetName) {
+    deps.pendingChartQuestionRef.current = '';
     await deps.executeDivination('chinese-name', {
       fullName: payload.structured.targetName,
       question: qText || `请综合评测姓名「${payload.structured.targetName}」的音形义与数理吉凶。`,
@@ -260,6 +283,9 @@ export async function applyLocalAgentRecommendationAction(
     'xiaoliuren',
     'tarot',
     'lenormand',
+    'runes',
+    'ziwei-cards',
+    'yapai',
     'ssgw',
     'sanshan-shengbei',
     'zhuge',
@@ -267,33 +293,35 @@ export async function applyLocalAgentRecommendationAction(
     'random-divination',
   ]);
   if (directDivinationMethods.has(method)) {
+    deps.pendingChartQuestionRef.current = '';
     await deps.quickExecuteHomeTile(method, qText, payload.structured.castNumbers);
     return;
   }
 
-  deps.openHomeTileWorkbench(method);
-
-  if (qText && typeof window !== 'undefined') {
-    window.setTimeout(() => {
-      const input = document.querySelector<HTMLTextAreaElement | HTMLInputElement>(
-        '.workspace-divination-page textarea.workspace-ui-control, .workspace-divination-page input[placeholder*="问"], .workspace-divination-page textarea[placeholder*="问"]',
-      );
-      if (input && !input.value.trim()) {
-        input.value = qText;
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        input.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-    }, 60);
+  if (
+    qText
+    && deps.pendingDivinationQuestionRef
+    && !utilitiesWorkbenchMethods.has(method)
+    && !isPersonalChartMethod(method)
+    && isDivinationFormMethod(method)
+  ) {
+    deps.pendingDivinationQuestionRef.current = { method, text: qText };
   }
+
+  deps.openHomeTileWorkbench(method);
 }
 
 export async function openVisualResultFromAgentAction(
-  deps: Pick<AgentActionDeps, 'navigateToRoute' | 'openResult'>,
+  deps: Pick<AgentActionDeps, 'isCurrent' | 'navigateToRoute' | 'openResult'>,
   trace: AgentToolTrace,
 ): Promise<void> {
   const { restoreToolTraceResult } = await import('../web-agent');
-  const restored = await restoreToolTraceResult(trace);
-  if (!restored) return;
+  if (!deps.isCurrent()) return;
+  const restored = await restoreToolTraceResult(trace).catch((error: unknown) => {
+    if (deps.isCurrent()) throw error;
+    return null;
+  });
+  if (!restored || !deps.isCurrent()) return;
   const targetMethod = restored.method;
   const domain: TopDomainId = isPersonalChartMethod(targetMethod)
     ? 'personal-chart'

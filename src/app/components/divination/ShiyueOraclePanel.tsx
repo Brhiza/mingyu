@@ -23,6 +23,7 @@ import { Select } from '../../../components/ui';
 import { UiSegmentedControl } from '../shared/UiSegmentedControl';
 import {
   CardBackTile,
+  CardStageBanner,
   ScrollableCardDeckPanel,
 } from './CardDrawStudio';
 import { getDefaultPromptTier, LivePromptAiDock, type PromptTier } from './LivePromptAiDock';
@@ -41,15 +42,6 @@ export interface ShiyueOraclePanelProps {
   restorePayload?: ShiyueOracleRestorePayload | null;
 }
 
-function getSpreadColumns(cardCount: number): 1 | 3 | 4 | 5 {
-  if (cardCount <= 1) return 1;
-  if (cardCount === 4) return 4;
-  if (cardCount === 5) return 5;
-  if (cardCount === 6) return 3;
-  if (cardCount >= 7) return 4;
-  return 3;
-}
-
 function OracleCardVisual({
   card,
   skinId,
@@ -66,7 +58,7 @@ function OracleCardVisual({
   const [loaded, setLoaded] = React.useState(false);
   const [imgFailed, setImgFailed] = React.useState(false);
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     setSrc(preferredUrl);
     setImgFailed(false);
     setLoaded(false);
@@ -88,7 +80,7 @@ function OracleCardVisual({
       className="tarot-art-card"
       style={{
         width: compact ? '100%' : 'clamp(84px, 14vw, 112px)',
-        maxWidth: compact ? '108px' : '112px',
+        maxWidth: compact ? '116px' : '112px',
         aspectRatio: '2 / 3',
         position: 'relative',
         overflow: 'hidden',
@@ -109,6 +101,7 @@ function OracleCardVisual({
       ) : null}
       {!imgFailed ? (
         <img
+          key={src}
           ref={imgRef}
           src={src}
           alt={`${card.ganzhi} · ${card.title}`}
@@ -141,6 +134,18 @@ function OracleCardVisual({
   );
 }
 
+export function subscribeOracleSkinAssets(host: Window, refresh: () => void): () => void {
+  const worker = host.navigator.serviceWorker;
+  host.addEventListener('mingyu:theme-changed', refresh);
+  host.addEventListener('mingyu:remote-skins-loaded', refresh);
+  worker?.addEventListener('controllerchange', refresh);
+  return () => {
+    host.removeEventListener('mingyu:theme-changed', refresh);
+    host.removeEventListener('mingyu:remote-skins-loaded', refresh);
+    worker?.removeEventListener('controllerchange', refresh);
+  };
+}
+
 export function ShiyueOraclePanel({ restorePayload = null }: ShiyueOraclePanelProps) {
   const [question, setQuestion] = React.useState('');
   const [spreadId, setSpreadId] = React.useState<ShiyueOracleSpreadId>('three');
@@ -154,9 +159,8 @@ export function ShiyueOraclePanel({ restorePayload = null }: ShiyueOraclePanelPr
   const [shuffleSeed, setShuffleSeed] = React.useState(0);
   const [promptTier, setPromptTier] = React.useState<PromptTier>(() => getDefaultPromptTier(false));
   const [mobileConfigOpen, setMobileConfigOpen] = React.useState(false);
-  const [skinId, setSkinId] = React.useState<string | null>(() =>
-    getActiveSkinThemeFromDocument(),
-  );
+  const [, refreshSkinAssets] = React.useReducer((revision: number) => revision + 1, 0);
+  const skinId = getActiveSkinThemeFromDocument();
 
   const shuffleTimerRef = React.useRef<number | null>(null);
   const batchTimerRef = React.useRef<number | null>(null);
@@ -178,19 +182,15 @@ export function ShiyueOraclePanel({ restorePayload = null }: ShiyueOraclePanelPr
   React.useEffect(() => clearTimers, [clearTimers]);
 
   React.useEffect(() => {
-    const syncSkin = () => setSkinId(getActiveSkinThemeFromDocument());
-    window.addEventListener('mingyu:theme-changed', syncSkin);
-    window.addEventListener('mingyu:remote-skins-loaded', syncSkin);
-    return () => {
-      window.removeEventListener('mingyu:theme-changed', syncSkin);
-      window.removeEventListener('mingyu:remote-skins-loaded', syncSkin);
-    };
+    const unsubscribe = subscribeOracleSkinAssets(window, refreshSkinAssets);
+    refreshSkinAssets();
+    return unsubscribe;
   }, []);
 
   const backUrl = (skinId && getSkinCardBackUrl(skinId)) || SHIYUE_ORACLE_BACK_IMAGE_URL;
   const spread = SHIYUE_ORACLE_SPREADS[spreadId];
   const cardCount = spread.positions.length;
-  const spreadCols = getSpreadColumns(cardCount);
+  const previewCount = Math.min(cardCount, 6);
   const deckCount = SHIYUE_ORACLE_CARDS.length;
 
   const manualDrawnCards = React.useMemo(() => {
@@ -432,7 +432,7 @@ export function ShiyueOraclePanel({ restorePayload = null }: ShiyueOraclePanelPr
             aria-expanded={mobileConfigOpen}
             onClick={() => setMobileConfigOpen((v) => !v)}
           >
-            <span>{`${spread.name} · ${cardCount}张`}</span>
+            <span>{spread.name}</span>
             {mobileConfigOpen ? (
               <ChevronUp className="h-3 w-3 shrink-0" aria-hidden="true" />
             ) : (
@@ -517,12 +517,9 @@ export function ShiyueOraclePanel({ restorePayload = null }: ShiyueOraclePanelPr
 
   const manualForm = mode === 'manual' ? (
     <div className="workspace-ui-form-body card-studio-manual-wrap">
-      <div className="tarot-manual-preview-row shiyue-spread-grid" data-spread-cols={spreadCols}>
-        {manualDrawnCards.map((card) => (
-          <div key={card.id} className="card-studio-slot is-revealed">
-            <small className="card-studio-slot-pos">{card.position}</small>
-            <OracleCardVisual card={card} skinId={skinId} compact />
-          </div>
+      <div className="tarot-manual-preview-row">
+        {manualDrawnCards.slice(0, 6).map((card) => (
+          <OracleCardVisual key={card.id} card={card} skinId={skinId} compact />
         ))}
       </div>
       {spread.positions.map((position, index) => (
@@ -558,7 +555,6 @@ export function ShiyueOraclePanel({ restorePayload = null }: ShiyueOraclePanelPr
                     <div className="card-table-surface-meta">
                       <strong>{spread.name}</strong>
                       <span>{`已启 ${displayedResultCards.length} 张`}</span>
-                      <span className="shiyue-spread-focus">{spread.focus}</span>
                     </div>
                     <div className="card-table-surface-btns">
                       {mode === 'random' ? (
@@ -582,8 +578,8 @@ export function ShiyueOraclePanel({ restorePayload = null }: ShiyueOraclePanelPr
                   </div>
 
                   <div
-                    className="tarot-preview-cards-row shiyue-spread-grid"
-                    data-spread-cols={spreadCols}
+                    className="tarot-preview-cards-row"
+                    data-count={displayedResultCards.length}
                   >
                     {displayedResultCards.map((drawnCard, i) => (
                       <div key={`${drawnCard.id}-${i}`} className="card-studio-slot is-revealed">
@@ -619,43 +615,38 @@ export function ShiyueOraclePanel({ restorePayload = null }: ShiyueOraclePanelPr
         </div>
       ) : (
         <div className="card-table-surface">
+          {mode !== 'manual' ? <CardStageBanner /> : null}
           {stepBar}
-          <div className="shiyue-spread-head">
-            <strong>{spread.name}</strong>
-            <span>{`${cardCount} 张`}</span>
-            <span className="shiyue-spread-focus">{spread.focus}</span>
-          </div>
 
           {mode === 'manual' ? manualForm : mode === 'random' ? (
             <div className="card-studio-table">
-              <div
-                className="tarot-preview-cards-row shiyue-spread-grid"
-                data-spread-cols={spreadCols}
-              >
-                {spread.positions.map((posName, i) => (
+              <div className="tarot-preview-cards-row" data-count={previewCount}>
+                {spread.positions.slice(0, previewCount).map((posName, i) => (
                   <div key={posName} className="card-studio-slot">
                     <small className="card-studio-slot-pos">{`${i + 1}. ${posName}`}</small>
                     {cards[i] ? <OracleCardVisual card={cards[i]} skinId={skinId} compact /> : <CardBackTile label={posName} deckTheme="oracle" backUrl={backUrl} />}
                   </div>
                 ))}
               </div>
+              {cardCount > 6 ? (
+                <div className="card-studio-overflow-note">
+                  {`＋ 共 ${cardCount} 个牌位将在启牌后完整展开`}
+                </div>
+              ) : null}
               <div className="card-table-actions">
                 <button
                   type="button"
                   className="workspace-ui-button is-primary ritual-primary-btn"
                   onClick={handleDrawRandom}
                 >
-                  抽取神谕
+                  一键抽牌
                 </button>
               </div>
             </div>
           ) : (
             <div className="interactive-draw-session card-studio-table">
-              <div
-                className="tarot-interactive-spread-row shiyue-spread-grid"
-                data-spread-cols={spreadCols}
-              >
-                {spread.positions.map((posName, idx) => {
+              <div className="tarot-interactive-spread-row" data-count={previewCount}>
+                {spread.positions.slice(0, previewCount).map((posName, idx) => {
                   const drawnCard = cards[idx];
                   return (
                     <div key={posName} className={`card-studio-slot${drawnCard ? ' is-revealed' : ''}`}>

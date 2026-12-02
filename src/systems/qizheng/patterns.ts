@@ -28,7 +28,7 @@ const describes = (star: QizhengStarPlacement) => `${qizhengStarName(star.name)}
 const samePalace = (first: QizhengStarPlacement, second: QizhengStarPlacement) => first.signBranch === second.signBranch;
 
 export function detectQizhengPatterns(input: {
-  stars: readonly QizhengStarPlacement[];
+  stars: ReadonlyArray<QizhengStarPlacement & { dignity?: string }>;
   palaces: ReadonlyArray<{ palace: string; signBranch: string }>;
   daylight: boolean;
   monthBranch?: string;
@@ -37,11 +37,12 @@ export function detectQizhengPatterns(input: {
   transforms: ReturnType<typeof qizhengTenStemTransforms>['transforms'];
   shensha: ReadonlyArray<{ name: string; value: string }>;
   voidBranches: readonly string[];
+  legacy?: boolean;
 }): PatternResult[] {
   const { stars, palaces, mingDu, daylight } = input;
   const byName = new Map(stars.map((star) => [qizhengStarName(star.name), star]));
   const get = (name: string) => byName.get(qizhengStarName(name));
-  const pick = (...names: string[]) => names.map(get).filter((star): star is QizhengStarPlacement => Boolean(star));
+  const pick = (...names: string[]) => names.map(get).filter((star): star is QizhengStarPlacement & { dignity?: string } => Boolean(star));
   const palaceBranch = (name: string) => palaces.find((palace) => palace.palace === name)?.signBranch ?? '';
   const ming = mingDu.signBranch, mingZhu = get(input.mingZhu), duZhu = get(mingDu.duZhu);
   const palaceRuler = (branch: string) => get(QIZHENG_PALACE_RULERS[branch] ?? '');
@@ -83,8 +84,13 @@ export function detectQizhengPatterns(input: {
   const nearSun = sun ? direct.filter((star) => close(star, sun, 60)) : [];
   const facingMing = direct.filter((star) => [0, 4, 6, 8, 9, 10, 11].includes(fromMing(star)));
   const gathering = nearSun.length >= facingMing.length ? nearSun : facingMing;
-  add('five_planets_gathering', '五星朝拱', gathering.length >= 4
-    ? [`${gathering.length}颗顺行纬星${gathering === nearSun ? '聚朝太阳' : '向命或向官禄'}`, ...gathering.map(describes)] : [], gathering.length === 5 ? 'high' : 'medium');
+  const gatheringEvidence = [`${gathering.length}颗顺行纬星${gathering === nearSun ? '聚朝太阳' : '向命或向官禄'}`, ...gathering.map(describes)];
+  if (input.legacy) {
+    add('five_planets_gathering', '五星朝拱', gathering.length >= 4 ? gatheringEvidence : [], gathering.length === 5 ? 'high' : 'medium');
+  } else {
+    add('five_planets_gathering', '五星朝拱', gathering.length === 5 ? gatheringEvidence : [], 'high');
+    add('four_planets_gathering', '四曜朝拱', gathering.length === 4 ? gatheringEvidence : []);
+  }
 
   const assistants = metal && water && sun && [metal, water].every((star) =>
     !star.retrograde && [0, 1, 11].includes(offset(star, sun)) && !(lilith && close(star, lilith, 5)));
@@ -111,12 +117,23 @@ export function detectQizhengPatterns(input: {
     daylight || (input.monthBranch && '寅卯辰巳午未'.includes(input.monthBranch)) ? 'high' : 'medium');
 
   const flankers = pick('火星', '罗睺', '计都', '月孛');
-  const before = flankers.find((star) => fromMing(star) === 1), after = flankers.find((star) => fromMing(star) === 11);
   const rescuers = [...pick('太阳', '木星', '金星'), transform('天禄'), transform('天贵')].filter(
-    (star): star is QizhengStarPlacement => Boolean(star && !flankers.includes(star) && [0, 1, 11, 4, 8].includes(fromMing(star))),
+    (star): star is QizhengStarPlacement & { dignity?: string } => Boolean(star && !flankers.includes(star) && [0, 1, 11, 4, 8].includes(fromMing(star))),
   );
-  add('fire_rahu_flank_ming', '火罗夹命', before && after ? ['煞曜分占命宫两邻', describes(before), describes(after),
-    ...new Set(rescuers.map((star) => `${describes(star)}可解`))] : [], rescuers.length ? 'medium' : 'high', 'malefic');
+  const relief = [...new Set(rescuers.map((star) => `${describes(star)}可解`))];
+  const flankGrade = rescuers.length ? 'medium' : 'high';
+  if (input.legacy) {
+    const before = flankers.find((star) => fromMing(star) === 1), after = flankers.find((star) => fromMing(star) === 11);
+    add('fire_rahu_flank_ming', '火罗夹命', before && after ? ['煞曜分占命宫两邻', describes(before), describes(after), ...relief] : [], flankGrade, 'malefic');
+  } else {
+    const rahu = get('罗睺');
+    const specificFlank = fire && rahu && paired(fire, rahu, [1, 11]) ? [fire, rahu] : [];
+    const otherFlanks = flankers.filter((star) => fromMing(star) === 1).flatMap((first) =>
+      flankers.filter((second) => fromMing(second) === 11 && !(specificFlank.includes(first) && specificFlank.includes(second)))
+        .map((second) => `${describes(first)}、${describes(second)}分占命宫两邻`));
+    add('fire_rahu_flank_ming', '火罗夹命', specificFlank.length ? ['火星与罗睺分占命宫两邻', ...specificFlank.map(describes), ...relief] : [], flankGrade, 'malefic');
+    add('double_malefics_flank_ming', '双煞夹命', otherFlanks.length ? [...otherFlanks, ...relief] : [], flankGrade, 'malefic');
+  }
 
   const obscurers = moon ? pick('土星', '计都').filter((star) =>
     samePalace(star, moon) || offset(star, moon) === 6 && 180 - qizhengAngularDistance(star.longitude, moon.longitude) < 10) : [];
@@ -126,7 +143,8 @@ export function detectQizhengPatterns(input: {
 
   const supportive = enStars.filter((star) => {
     const linked = [0, 4, 8].includes(fromMing(star)) || moon && samePalace(star, moon);
-    return linked && !/陷/.test(star.dignity ?? '') &&
+    const notFall = input.legacy ? !/陷/.test(star.dignity ?? '') : !star.dignityStates?.includes('fall');
+    return linked && notFall &&
       !stars.some((other) => samePalace(star, other) && canControl(star, other));
   });
   add('en_star_guard_ming', '恩星拱命', supportive.map((star) =>

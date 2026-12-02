@@ -1,15 +1,23 @@
-import { SolarTime } from 'tyme4ts';
+import { isSnapshotTimestamp, makeSnapshotTimeBasis, verifySnapshotTime } from '../reprompt/snapshot-verifier';
 import type { z } from 'zod';
 import { resolvePromptSelection } from '../prompt-selection';
 import type { sanshanShengbeiInput } from '../schema';
 import { trueSolarTime } from './astronomy/true-solar';
 import {
   EARTHLY_BRANCHES,
+  getProlepticGregorianDaySixtyCycle,
+  getSolarTermPillarsAt,
+  getSolarTermTime,
   getSolarYmdHmsPillars,
   getSplitSolarPillars,
+  getUtcSolarTermTimestamp,
+  isPreGregorianReformUtc,
   resolveActiveJie,
+  resolveActiveJieAt,
+  solarTimeFromCivilParts,
 } from './calendar';
-import { JIE_TERM_MONTH_INDEX } from './ganzhi-foundation';
+import { getCivilDateTimeAtFixedOffset } from './shared/civil-time';
+import { getHourSixtyCycle, JIE_TERM_MONTH_INDEX } from './ganzhi-foundation';
 import { randomContext } from './random';
 import { buildMethodSituationDigest } from './situation-digest';
 
@@ -411,51 +419,50 @@ export function rollPhysicalBei(rng: ReturnType<typeof randomContext>): { kind: 
     : { kind: 'yin', pair: ['yin', 'yin'] };
 }
 
-function resolveTimeContext(timestamp: number, timeStandard: 'beijing' | 'true-solar', longitude?: number) {
+function resolveTimeContext(timestamp: number, timeStandard: 'beijing' | 'true-solar', longitude?: number, legacyCalendar = false) {
   if (!Number.isSafeInteger(timestamp) || !Number.isFinite(new Date(timestamp).getTime())) {
     throw new Error('起局时间无效。');
   }
-  const actualDate = new Date(timestamp);
-  const actualBj = new Date(timestamp + 8 * 3_600_000);
-  const termClock = {
-    year: actualBj.getUTCFullYear(),
-    month: actualBj.getUTCMonth() + 1,
-    day: actualBj.getUTCDate(),
-    hour: actualBj.getUTCHours(),
-    minute: actualBj.getUTCMinutes(),
-    second: actualBj.getUTCSeconds(),
-  };
-
   let effectiveTs = timestamp;
   if (timeStandard === 'true-solar') {
     if (longitude === undefined) throw new Error('真太阳时必须提供经度。');
-    effectiveTs = trueSolarTime(actualDate, longitude).effectiveTimestamp;
+    effectiveTs = trueSolarTime(new Date(timestamp), longitude).effectiveTimestamp;
   }
-  const effBj = new Date(effectiveTs + 8 * 3_600_000);
-  const dayClock = {
-    year: effBj.getUTCFullYear(),
-    month: effBj.getUTCMonth() + 1,
-    day: effBj.getUTCDate(),
-    hour: effBj.getUTCHours(),
-  };
-
-  const ganzhi = getSplitSolarPillars(termClock, dayClock);
-  const termPillars = getSolarYmdHmsPillars(
-    termClock.year, termClock.month, termClock.day, termClock.hour, termClock.minute, termClock.second,
-  );
-  const st = SolarTime.fromYmdHms(
-    termClock.year, termClock.month, termClock.day, termClock.hour, termClock.minute, termClock.second,
-  );
-  const { jie, beforeYear1XiaoHan } = resolveActiveJie(st);
+  const dayClock = getCivilDateTimeAtFixedOffset(new Date(effectiveTs));
+  if (legacyCalendar) {
+    const termClock = getCivilDateTimeAtFixedOffset(new Date(timestamp));
+    const ganzhi = getSplitSolarPillars(termClock, dayClock);
+    const termPillars = getSolarYmdHmsPillars(
+      termClock.year, termClock.month, termClock.day, termClock.hour, termClock.minute, termClock.second,
+    );
+    const { jie, beforeYear1XiaoHan } = resolveActiveJie(solarTimeFromCivilParts(termClock));
+    const nextJieTerm = beforeYear1XiaoHan ? jie : jie.next(2);
+    const nextJieSt = getSolarTermTime(nextJieTerm);
+    const nextJieDate = `${String(nextJieSt.getYear()).padStart(4, '0')}-${String(nextJieSt.getMonth()).padStart(2, '0')}-${String(nextJieSt.getDay()).padStart(2, '0')}`;
+    const jieMonthIndex = beforeYear1XiaoHan ? 10 : (JIE_TERM_MONTH_INDEX[termPillars.jieName] ?? 0);
+    return {
+      ganzhi,
+      solarTerm: {
+        currentJie: termPillars.jieName,
+        jieMonthIndex,
+        nextJieName: nextJieTerm.getName(),
+        nextJieDate,
+      },
+    };
+  }
+  const { year, month, jieName } = getSolarTermPillarsAt(timestamp);
+  const day = getProlepticGregorianDaySixtyCycle(dayClock);
+  const ganzhi = { year, month, day, hour: getHourSixtyCycle(day, dayClock.hour) };
+  const { jie, beforeYear1XiaoHan } = resolveActiveJieAt(timestamp);
   const nextJieTerm = beforeYear1XiaoHan ? jie : jie.next(2);
-  const nextJieSt = nextJieTerm.getJulianDay().getSolarTime();
-  const nextJieDate = `${String(nextJieSt.getYear()).padStart(4, '0')}-${String(nextJieSt.getMonth()).padStart(2, '0')}-${String(nextJieSt.getDay()).padStart(2, '0')}`;
-  const jieMonthIndex = beforeYear1XiaoHan ? 10 : (JIE_TERM_MONTH_INDEX[termPillars.jieName] ?? 0);
+  const nextJieWall = getCivilDateTimeAtFixedOffset(new Date(getUtcSolarTermTimestamp(nextJieTerm)));
+  const nextJieDate = `${String(nextJieWall.year).padStart(4, '0')}-${String(nextJieWall.month).padStart(2, '0')}-${String(nextJieWall.day).padStart(2, '0')}`;
+  const jieMonthIndex = beforeYear1XiaoHan ? 10 : (JIE_TERM_MONTH_INDEX[jieName] ?? 0);
 
   return {
     ganzhi,
     solarTerm: {
-      currentJie: termPillars.jieName,
+      currentJie: jieName,
       jieMonthIndex,
       nextJieName: nextJieTerm.getName(),
       nextJieDate,
@@ -550,9 +557,10 @@ function buildCoreData(params: {
   timestamp: number;
   timeStandard: 'beijing' | 'true-solar';
   longitude?: number;
+  legacyCalendar?: boolean;
 }): SanshanShengbeiData {
-  const { method, casts, recasts, timestamp, timeStandard, longitude } = params;
-  const timeCtx = resolveTimeContext(timestamp, timeStandard, longitude);
+  const { method, casts, recasts, timestamp, timeStandard, longitude, legacyCalendar } = params;
+  const timeCtx = resolveTimeContext(timestamp, timeStandard, longitude, legacyCalendar);
 
   const slots = SEAT_SPECS.map((spec, idx) => {
     const kind = casts[idx]!;
@@ -859,7 +867,7 @@ export async function calculateSanshanShengbei(
   const method: DrawMethod = cfg?.method ?? 'random';
   const timeStandard = cfg?.timeStandard ?? 'beijing';
   const longitude = cfg?.longitude;
-  const timestamp = new Date(input.divinationTime ?? now).getTime();
+  const { timestamp, timeBasis } = makeSnapshotTimeBasis(now, input.divinationTime, '起局时间无效。');
 
   let casts: [BeiKind, BeiKind, BeiKind, BeiKind];
   let recasts: Array<{ slot: SlotIndex; throws: BeiKind[] }> = [];
@@ -896,7 +904,7 @@ export async function calculateSanshanShengbei(
     : `第${data.base.juNumber}局→第${data.target.juNumber}局 · ${data.patrol.final.name}`;
 
   return {
-    data,
+    data: { ...data, timeBasis },
     summary: {
       title: '三山圣筶',
       tags: [summaryTitle, data.target.tripod.name, data.climate.name],
@@ -916,12 +924,12 @@ export async function promptForSanshanShengbei(
   question: string,
   options: Input['prompt'],
   now: string,
+  savedCurrentTime?: string,
 ) {
-  const data = (value && typeof value === 'object' ? value : undefined) as Partial<SanshanShengbeiData> | undefined;
+  const data = (value && typeof value === 'object' ? value : undefined) as (Partial<SanshanShengbeiData> & { timeBasis?: unknown }) | undefined;
   if (
     !data ||
-    typeof data.timestamp !== 'number' ||
-    !Number.isFinite(data.timestamp) ||
+    !isSnapshotTimestamp(data.timestamp) ||
     !data.draw ||
     !['random', 'manual', 'interactive'].includes(data.draw.method) ||
     !Array.isArray(data.draw.casts) ||
@@ -931,6 +939,7 @@ export async function promptForSanshanShengbei(
     throw new Error('三山圣筶结果缺少有效的四筶记录或起局时间。');
   }
 
+  verifySnapshotTime(data.timestamp, data.timeBasis, savedCurrentTime, '三山圣筶起局时间与原计算时间资料不一致。');
   const timeStandard = data.timeStandard === 'true-solar' ? 'true-solar' : 'beijing';
   if (timeStandard === 'true-solar' && (typeof data.longitude !== 'number' || !Number.isFinite(data.longitude))) {
     throw new Error('真太阳时结果缺少经度信息。');
@@ -970,20 +979,40 @@ export async function promptForSanshanShengbei(
     longitude: data.longitude,
   });
 
-  if (
-    !data.base ||
-    !data.target ||
-    !data.patrol?.final ||
-    !data.ganzhi ||
-    data.base.juNumber !== canonical.base.juNumber ||
-    data.base.tripodNumber !== canonical.base.tripodNumber ||
-    data.target.juNumber !== canonical.target.juNumber ||
-    data.target.tripodNumber !== canonical.target.tripodNumber ||
-    data.patrol.final.id !== canonical.patrol.final.id ||
-    Object.entries(canonical.ganzhi).some(([key, val]) => data.ganzhi?.[key as keyof SanshanShengbeiData['ganzhi']] !== val)
-  ) {
-    throw new Error('局号、鼎势、营盘或时间资料与四筶记录不一致。');
+  const matchesCore = (candidate: SanshanShengbeiData) => (
+    Boolean(data.base && data.target && data.patrol?.final && data.ganzhi) &&
+    data.base!.juNumber === candidate.base.juNumber &&
+    data.base!.tripodNumber === candidate.base.tripodNumber &&
+    data.target!.juNumber === candidate.target.juNumber &&
+    data.target!.tripodNumber === candidate.target.tripodNumber &&
+    data.patrol!.final.id === candidate.patrol.final.id &&
+    !Object.entries(candidate.ganzhi).some(([key, val]) => data.ganzhi?.[key as keyof SanshanShengbeiData['ganzhi']] !== val)
+  );
+
+  let verified = canonical;
+  if (!matchesCore(canonical)) {
+    let matchedLegacy = false;
+    if (isPreGregorianReformUtc(data.timestamp)) {
+      try {
+        const legacy = buildCoreData({
+          method: data.draw.method,
+          casts: [...data.draw.casts] as [BeiKind, BeiKind, BeiKind, BeiKind],
+          recasts,
+          timestamp: data.timestamp,
+          timeStandard,
+          longitude: data.longitude,
+          legacyCalendar: true,
+        });
+        if (matchesCore(legacy)) {
+          verified = legacy;
+          matchedLegacy = true;
+        }
+      } catch {
+        matchedLegacy = false;
+      }
+    }
+    if (!matchedLegacy) throw new Error('局号、鼎势、营盘或时间资料与四筶记录不一致。');
   }
 
-  return buildPrompt(canonical, question, options, now);
+  return buildPrompt(verified, question, options, now);
 }

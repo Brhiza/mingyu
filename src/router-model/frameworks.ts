@@ -3,12 +3,13 @@
  * 用于在前端本地提前锁定“回答结构框架 + 主题看盘侧重点”，大幅减轻下游大模型负担并防跑偏。
  */
 
-import type { Method } from '../method-meta';
-import { AUTO_SKIP_FRAMEWORK_METHODS } from '../method-registry';
+import { AUTO_SKIP_FRAMEWORK_METHODS, FENGSHUI_METHODS, NAMING_METHODS, SYNASTRY_METHODS } from '../method-registry';
 import { parseQuestionContext } from '../systems/question-context';
 import {
   DIVINATION_METHODS,
+  ROUTER_METHOD_TRAITS,
   normalizeQuery,
+  type MethodFamily,
   type MethodId,
   type RouterInput,
 } from './features';
@@ -54,98 +55,6 @@ export interface DomainDefinition {
   generalFocus: string[];
   byMethodFamily: Partial<Record<MethodFamily, string[]>>;
   safetyNote?: string;
-}
-
-type MethodFamily =
-  | 'bazi'
-  | 'ziwei'
-  | 'astrolabe'
-  | 'qizheng'
-  | 'vedic'
-  | 'suyao'
-  | 'horary'
-  | 'human-design'
-  | 'maya'
-  | 'qimen'
-  | 'liuyao'
-  | 'liuren'
-  | 'meihua'
-  | 'cards'
-  | 'runes'
-  | 'fengshui'
-  | 'almanac'
-  | 'naming'
-  | 'macro';
-
-function getMethodFamily(method: Method | MethodId): MethodFamily {
-  switch (method) {
-    case 'bazi':
-    case 'bazi-synastry':
-    case 'bazi-reverse':
-    case 'bazi-ziwei':
-    case 'minglu':
-      return 'bazi';
-    case 'ziwei':
-    case 'ziwei-synastry':
-      return 'ziwei';
-    case 'astrolabe':
-    case 'astrolabe-synastry':
-    case 'astrolabe-range':
-      return 'astrolabe';
-    case 'qizheng':
-    case 'qizheng-range':
-      return 'qizheng';
-    case 'vedic':
-      return 'vedic';
-    case 'suyao':
-      return 'suyao';
-    case 'horary':
-      return 'horary';
-    case 'human-design':
-      return 'human-design';
-    case 'maya':
-      return 'maya';
-    case 'qimen':
-    case 'qimen-lifetime':
-      return 'qimen';
-    case 'liuyao':
-    case 'zhouyi':
-      return 'liuyao';
-    case 'liuren':
-    case 'jinkoujue':
-    case 'xiaoliuren':
-      return 'liuren';
-    case 'meihua':
-    case 'zhuge':
-    case 'ssgw':
-    case 'sanshan-shengbei':
-    case 'instant':
-    case 'random-divination':
-      return 'meihua';
-    case 'tarot':
-    case 'lenormand':
-      return 'cards';
-    case 'runes':
-      return 'runes';
-    case 'bazhai':
-    case 'xuankong':
-    case 'residential':
-      return 'fengshui';
-    case 'almanac':
-    case 'calendar':
-      return 'almanac';
-    case 'chinese-name':
-    case 'chinese-naming':
-    case 'character-query':
-    case 'number-energy':
-      return 'naming';
-    case 'wuyun-liuqi':
-    case 'taiyi':
-    case 'huangji-jingshi':
-    case 'fortune':
-    default:
-      return 'macro';
-  }
 }
 
 const READABLE_FORMAT_LEAD =
@@ -551,7 +460,7 @@ export function detectDomain(rawQuery: string, primaryMethod: MethodId): Detecte
   }
 
   const def = DOMAIN_DEFINITIONS[bestDomain];
-  const family = getMethodFamily(primaryMethod);
+  const { family } = ROUTER_METHOD_TRAITS[primaryMethod];
   const methodSpecific = def.byMethodFamily[family] ?? [];
   const focusPoints = [...methodSpecific, ...def.generalFocus];
   if (def.safetyNote) {
@@ -571,11 +480,11 @@ export function detectDomain(rawQuery: string, primaryMethod: MethodId): Detecte
  * 2. 命盘类单点主题短问（例如只问“事业如何？”）不强行套用包含感情/性格的全景模板，避免把 AI 带跑题。
  */
 export function resolveAutoFrameworkForPrompt(
-  method: Method | MethodId,
+  method: MethodId,
   query: string,
   recommendedId: FrameworkId,
 ): FrameworkId | null {
-  if (AUTO_SKIP_FRAMEWORK_METHODS.has(method as MethodId)) return null;
+  if (AUTO_SKIP_FRAMEWORK_METHODS.has(method)) return null;
   if (recommendedId === 'natal-panorama') {
     const q = normalizeQuery(query);
     const wantsPanorama = /(综合|全盘|全景|整体|一生|性格|天赋|大运|路线图|命格|格局|总览|命录)/.test(q);
@@ -597,21 +506,12 @@ export function selectPromptFramework(
   let reason = '';
 
   // 1. Naming / Character / Aesthetic domain
-  if (
-    primaryMethod === 'chinese-name' ||
-    primaryMethod === 'chinese-naming' ||
-    primaryMethod === 'character-query'
-  ) {
+  if (NAMING_METHODS.has(primaryMethod) || primaryMethod === 'character-query') {
     id = 'naming-aesthetic';
     reason = '提问涉及姓名评测、起新名或单字甄选，最适合采用音形义与谐音避讳并重的审美框架。';
   }
   // 2. Space / Fengshui / Almanac date selection
-  else if (
-    primaryMethod === 'bazhai' ||
-    primaryMethod === 'xuankong' ||
-    primaryMethod === 'residential' ||
-    primaryMethod === 'almanac'
-  ) {
+  else if (FENGSHUI_METHODS.has(primaryMethod) || primaryMethod === 'almanac') {
     id = 'space-layout';
     reason = '提问属于阳宅风水布局或黄历择吉场景，直接按吉凶定性、功能区实操与避忌步骤输出最实用。';
   }
@@ -626,9 +526,7 @@ export function selectPromptFramework(
   }
   // 4. Synastry / Relationship diagnosis
   else if (
-    primaryMethod === 'bazi-synastry' ||
-    primaryMethod === 'ziwei-synastry' ||
-    primaryMethod === 'astrolabe-synastry' ||
+    SYNASTRY_METHODS.has(primaryMethod) ||
     (/(原谅他|怎么想我|合不合|吵架|磨合|沟通不来|关系.*修复|搭档顺不顺|合不合财|婆媳|相处)/.test(q) &&
       !/(能不能过|成不成|会不会分|会不会回复)/.test(q))
   ) {
@@ -655,30 +553,14 @@ export function selectPromptFramework(
     (/(今年(?!\d{1,2}岁)|明年|未来三年|未来五年|202\d年|本月|这个月|这周|今日|今天.*运势|流年|年运|月运|日运|太阳返照|行运|流曜)/.test(
       q,
     ) &&
-      !DIVINATION_METHODS.has(primaryMethod) &&
-      (primaryMethod as string) !== 'horary' &&
-      (primaryMethod as string) !== 'runes' &&
-      (primaryMethod as string) !== 'sanshan-shengbei')
+      !DIVINATION_METHODS.has(primaryMethod))
   ) {
     id = 'period-roadmap';
     reason = '提问关注特定年度、月份或时代周期的节奏规划，流年周期框架能清晰标出上升窗口与防守红线。';
   }
   // 7. Long-term natal panorama
   else if (
-    primaryMethod === 'bazi' ||
-    primaryMethod === 'ziwei' ||
-    primaryMethod === 'bazi-ziwei' ||
-    primaryMethod === 'astrolabe' ||
-    primaryMethod === 'astrolabe-range' ||
-    primaryMethod === 'qizheng' ||
-    primaryMethod === 'qizheng-range' ||
-    primaryMethod === 'qimen-lifetime' ||
-    primaryMethod === 'minglu' ||
-    primaryMethod === 'bazi-reverse' ||
-    (primaryMethod as string) === 'vedic' ||
-    (primaryMethod as string) === 'human-design' ||
-    (primaryMethod as string) === 'maya' ||
-    (primaryMethod as string) === 'suyao'
+    ROUTER_METHOD_TRAITS[primaryMethod].category === 'natal' || primaryMethod === 'bazi-reverse'
   ) {
     id = 'natal-panorama';
     reason = '提问指向本命格局、先天禀赋或长期大运路线，本命全景框架能系统梳理根基、天赋与阶段走势。';

@@ -1,7 +1,13 @@
+import { matchesChinaHistoricalDstOffset } from '../reprompt/compat-runner';
+import { buildLifetimeStages, isQimenLifetimeStageActive, locateQimenLifetimeStage } from './qimen/lifetime/stages';
+import { getSolarTermBoundary } from './calendar';
+import { evaluateQimenStagePalaceFacts } from './qimen/lifetime/palace-facts';
 import type { z } from 'zod';
 import type { qimenLifetimeInput } from '../schema';
 import { sameJsonValue } from '../json-value';
-import { calculateLifetime, type LifetimeInput } from './qimen/lifetime/chart';
+import { calculateLifetime, resolveLifetimeBirth, type LifetimeInput } from './qimen/lifetime/chart';
+import { correctBirthClock, legacyUnwrappedBirthClock } from './birth-time';
+import { scanLifetimeDynamic } from './qimen/lifetime/dynamic';
 import { buildQimenStarDoorStateSummary } from './qimen/evidence';
 import { formatQimenPatternRelations } from './qimen/patterns';
 import {
@@ -14,15 +20,37 @@ import reference from './qimen-reference.json';
 import { buildMethodSituationDigest } from './situation-digest';
 import { inferFortuneScope } from '../router-model/fortune-scope';
 import { getYearSixtyCycle, isKe } from './ganzhi-foundation';
-import { getDunJiaStem } from './qimen/layout';
-import { doorElements, getTianPanStems, hasTianPanStar, hasTianPanStem, stemTombs } from './qimen/palace';
+import { getCivilDateTimeAtFixedOffset, getHistoricalTimezoneOffsetAt } from './huangji/civil-time';
+import { generateQimen } from './qimen/chart';
+import { withLegacyQimenIntercalation } from './qimen/jushu';
+import { buildDecadalLifetimeStages } from './qimen/lifetime/decadal';
+import { buildTopicCandidates, extractPersonalMarkers } from './qimen/lifetime/markers';
+import { getDunJiaStem, isLegacyQimenChartWithoutHiddenStems, stripQimenHiddenStems } from './qimen/layout';
+import { withLegacyQimenDayOfficer } from './qimen/seasonality';
+import { branchPalaces, QIMEN_PUNISHMENTS, doorElements, getTianPanStems, hasTianPanStar, hasTianPanStem, stemTombs } from './qimen/palace';
 
 type Input = z.infer<typeof qimenLifetimeInput>;
-type Data = Awaited<ReturnType<typeof calculateLifetime>>;
+export type QimenLifetimeData = Awaited<ReturnType<typeof calculateLifetime>>;
+type Data = QimenLifetimeData;
+export { locateQimenLifetimeStage } from './qimen/lifetime/stages';
 type Options = Input['prompt'];
 
-const BEIJING_OFFSET_MS = 8 * 3_600_000;
-const QIMEN_PUNISHMENTS: Record<string, number> = { 戊: 3, 己: 2, 庚: 8, 辛: 9, 壬: 4, 癸: 4 };
+
+export function describeQimenLifetimeTiming(data: Data, timestamp: number): string | null {
+  if (!Number.isFinite(timestamp) || timestamp < data.basis.birthTimestamp) return null;
+  const year = new Date(timestamp + 8 * 3_600_000).getUTCFullYear();
+  const ganZhi = getYearSixtyCycle(timestamp < getSolarTermBoundary(year, 3).utcTimestamp ? year - 1 : year);
+  const stem = getDunJiaStem(ganZhi);
+  const stage = locateQimenLifetimeStage(data, timestamp);
+  const natal = data.baseChart.jiuGongGe;
+  const annual = natal.find((p) => p.gong === branchPalaces[ganZhi[1]]);
+  const stemPalace = natal.find((p) => p.gong !== 5 && hasTianPanStem(p, stem)) ?? natal.find((p) => hasTianPanStem(p, stem));
+  return [
+    stage ? stage.title + '，主导宫' + (stage.dominantPalaces.map((p) => p.name).join('、') || '待起运') : '',
+    annual ? ganZhi + '流年太岁落' + annual.name + '（' + [annual.renPan.door, annual.tianPan.star, annual.shenPan.god].filter(Boolean).join('·') + '）' : '',
+    stemPalace ? '岁干' + stem + '落' + stemPalace.name : '',
+  ].filter(Boolean).join('；') || null;
+}
 
 function buildCompactQimenFortuneBlock(
   data: Data,
@@ -34,25 +62,14 @@ function buildCompactQimenFortuneBlock(
 
   const parsedNow = Date.parse(now);
   const refTs = Number.isFinite(parsedNow) ? parsedNow : Date.now();
-  const refDate = new Date(refTs + BEIJING_OFFSET_MS);
+  const offset = data.basis.timeZoneId
+    ? getHistoricalTimezoneOffsetAt(new Date(refTs), data.basis.timeZoneId)
+    : data.basis.timezone;
+  const refDate = new Date(refTs + offset * 3_600_000);
   const refYear = refDate.getUTCFullYear();
   const refDateStr = refDate.toISOString().slice(0, 10);
   const birthYear = Number(data.basis.localDateTime.slice(0, 4));
-  const currentNominalAge = Number.isFinite(birthYear) ? refYear - birthYear + 1 : NaN;
-
-  let currentStageIndex = -1;
-  const ageMatches = stages.filter(
-    (s) => Number.isFinite(currentNominalAge) && currentNominalAge >= s.ageStart && currentNominalAge <= s.ageEnd,
-  );
-  if (ageMatches.length === 1) {
-    currentStageIndex = ageMatches[0].stageIndex;
-  } else if (ageMatches.length > 1) {
-    const exact = ageMatches.find((s) => refDateStr >= s.calendarStart && refDateStr <= s.calendarEnd);
-    currentStageIndex = (exact ?? ageMatches[ageMatches.length - 1]).stageIndex;
-  } else {
-    const calMatch = stages.find((s) => refDateStr >= s.calendarStart && refDateStr <= s.calendarEnd);
-    if (calMatch) currentStageIndex = calMatch.stageIndex;
-  }
+  const currentStageIndex = stages.find((stage) => isQimenLifetimeStageActive(stage, refTs, refDateStr))?.stageIndex;
 
   const maxStages = 8;
   const visibleStages = stages.length <= maxStages
@@ -72,12 +89,21 @@ function buildCompactQimenFortuneBlock(
     })
     .join('｜');
 
-  const fortuneScope = inferFortuneScope(question, refYear, refTs, Number.isFinite(birthYear) ? birthYear : undefined);
+  const fortuneScope = inferFortuneScope(question, refYear, {
+    year: refYear, month: refDate.getUTCMonth() + 1, day: refDate.getUTCDate(),
+  }, Number.isFinite(birthYear) ? birthYear : undefined);
   if (fortuneScope.granularity === 'natal') return '';
   const voidSet = new Set((data.baseChart.voidPalaces ?? []).map((v) => v.palace));
   const palaces = data.baseChart.jiuGongGe;
 
-  const yearLine = fortuneScope.years
+  // Start the annual window at the requested day for relative day questions.
+  const firstRequestedDay = fortuneScope.focus === 'day-term'
+    ? fortuneScope.anchorDate ?? fortuneScope.dates[0]
+    : undefined;
+  const years = firstRequestedDay && firstRequestedDay.year !== refYear
+    ? [...new Set(fortuneScope.years.map((year) => Math.min(2100, Math.max(1900, firstRequestedDay.year + year - refYear))))]
+    : fortuneScope.years;
+  const yearLine = years
     .map((year) => {
       const ganZhi = getYearSixtyCycle(year);
       const rawStem = ganZhi[0];
@@ -112,7 +138,7 @@ function compactStageFact(text: string): string {
     .replace(/，传统(?:门|神|取)象(?:对应|涉及).+$/u, '');
 }
 
-function render(data: Data, question: string, options: Options, now: string) {
+export function renderQimenLifetime(data: Data, question: string, options: Options, now: string) {
   const evidence = data.baseChart.evidenceAnalysis;
   if (!evidence) throw new Error('终身局缺少本命盘证据。');
   const scope = options?.scope ?? 'full';
@@ -308,19 +334,133 @@ const STAGE_MODEL_NAMES: Record<string, string> = {
   fushiAlternating: '符使交替',
 };
 
-export async function qimenLifetime(input: Input, now: string) {
+export async function qimenLifetime(input: Input, now: string, options?: { legacyAsiaShanghaiDst?: boolean }) {
   const { birth, birthRange, name, gender, method, juMethod, topics, stagePolicy, periodRange } = input;
-  const data = await calculateLifetime({ birth, birthRange, name, gender, method, juMethod, topics, stagePolicy, periodRange });
+  const data = await calculateLifetime({ birth, birthRange, name, gender, method, juMethod, topics, stagePolicy, periodRange }, options);
   const birthTimeLabel = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(data.basis.localDateTime)
     ? data.basis.localDateTime.replace('T', ' ').slice(0, 16)
     : data.basis.localDateTime;
   const modelLabel = STAGE_MODEL_NAMES[data.basis.stagePolicy.model] ?? data.basis.stagePolicy.model;
   const summary = { title: '奇门终身局', tags: [`${data.baseChart.isYangDun ? '阳遁' : '阴遁'}${data.baseChart.juShu}局`, `${data.stages.length} 个阶段`], lines: [`出生时刻：${birthTimeLabel}`, ...(data.birthRange ? [`出生范围候选：第 ${data.birthRange.index + 1}/${data.birthRange.totalSamples} 个整秒`] : []), `阶段模型：${modelLabel}`, periodRange ? `动态范围：${periodRange.startDate} 至 ${periodRange.endDate}` : '可选指定动态扫描日期范围。', ...(data.baseChart.seasonality?.lunarDateWarning ? [data.baseChart.seasonality.lunarDateWarning] : [])] };
-  return { data, summary, prompt: render(data, input.question, input.prompt, now) };
+  return { data, summary, prompt: renderQimenLifetime(data, input.question, input.prompt, now) };
+}
+
+export function matchesSavedQimenLifetimeBaseChart(savedBase: unknown, expectedBase: Data['baseChart']): boolean {
+  if (sameJsonValue(savedBase, expectedBase)) return true;
+  const historical = withLegacyQimenDayOfficer(expectedBase);
+  if (!isLegacyQimenChartWithoutHiddenStems(savedBase)) {
+    return sameJsonValue(savedBase, historical);
+  }
+  const strippedSaved = stripQimenHiddenStems(savedBase as { jiuGongGe: ReadonlyArray<Record<string, unknown>> });
+  const matches = (candidate: typeof expectedBase) =>
+    sameJsonValue(strippedSaved, stripQimenHiddenStems(candidate as unknown as { jiuGongGe: ReadonlyArray<Record<string, unknown>> }));
+  return matches(expectedBase) || matches(historical);
+}
+
+export function legacyQimenLifetimeStages(expected: Data): Data['stages'] {
+  return expected.stages.map((stage) => ({
+    ...stage,
+    ...(expected.basis.stagePolicy.model === 'decadalGanzhi'
+      ? { supportFacts: [], constraintFacts: [] }
+      : evaluateQimenStagePalaceFacts(expected.baseChart, stage.dominantPalaces.map((p) => p.palace), undefined, true)),
+  })) as Data['stages'];
+}
+
+export function matchesSavedQimenLifetimeData(saved: Partial<Data> | null, expected: Data): boolean {
+  if (sameJsonValue(saved, expected)) return true;
+  if (!saved || !matchesSavedQimenLifetimeBaseChart(saved.baseChart, expected.baseChart)) return false;
+  const comparable = { ...expected, baseChart: null };
+  const actual = { ...saved, baseChart: null };
+  return sameJsonValue(actual, comparable)
+    || sameJsonValue(actual, { ...comparable, stages: legacyQimenLifetimeStages(expected) });
+}
+
+function replayLegacyQimenLifetimeIntercalation(civil: Data, civilTimezone: number): Data {
+  const { input, basis } = civil;
+  const { birthTimestamp, timezone, timeZoneId, stagePolicy } = basis;
+  const { timestamp, timezoneOffsetMinutes = timezone * 60, timeContext } = civil.baseChart;
+  const offsetMinutes = Math.trunc(timezoneOffsetMinutes);
+  const residualMs = Math.round((timezoneOffsetMinutes - offsetMinutes) * 60_000);
+  const reference = timeContext || residualMs ? new Date(birthTimestamp) : undefined;
+  const chartTimeZoneId = civilTimezone === timezone ? timeZoneId : undefined;
+  const baseChart = withLegacyQimenIntercalation(() => generateQimen(new Date(timestamp + residualMs), input.method,
+    'hour', 'zhirun', reference, offsetMinutes, chartTimeZoneId));
+  if (!timeContext) delete baseChart.termReferenceTimestamp;
+  Object.assign(baseChart, { timestamp, timezoneOffsetMinutes, timeContext });
+  const natal = { ...civil, baseChart, personalMarkers: extractPersonalMarkers(baseChart),
+    topicCandidates: buildTopicCandidates(baseChart, input.gender, input.topics) };
+  const stageTimezone = timeContext ? timezone : civilTimezone;
+  if (stagePolicy.model === 'decadalGanzhi') {
+    const result = buildDecadalLifetimeStages(baseChart, { birthTimestamp, gender: input.gender!, timezone: stageTimezone, timeZoneId,
+      ageSystem: stagePolicy.ageSystem });
+    return { ...natal, basis: { ...basis, decadalLuck: result.basis }, stages: result.stages };
+  }
+  const birthCivilDate = getCivilDateTimeAtFixedOffset(new Date(timestamp), stageTimezone);
+  const stages = buildLifetimeStages(baseChart, { birthCivilDate, clockStandard: basis.timeStandard, timezone: stageTimezone, timeZoneId,
+    gender: input.gender, policy: stagePolicy });
+  return { ...natal, stages };
 }
 
 export async function promptForQimenLifetime(data: unknown, savedInput: LifetimeInput, question: string, options: Options, now: string) {
-  const expected = await calculateLifetime(savedInput);
-  if (!sameJsonValue(data, expected)) throw new Error('奇门终身局结果与出生资料和计算规则不一致。');
-  return render(expected, question, options, now);
+  const saved = data && typeof data === 'object' && !Array.isArray(data) ? (data as Partial<Data>) : null;
+  const { periodRange, ...natalInput } = savedInput;
+  const { dynamicFacts, ...savedNatal } = saved ?? {};
+  type ClockOptions = NonNullable<Parameters<typeof calculateLifetime>[1]>;
+  const mismatch = () => new Error('奇门终身局结果与出生资料和计算规则不一致。');
+  if (!saved?.basis || !saved.baseChart || !sameJsonValue(saved.input, savedInput)) throw mismatch();
+  let { birth, birthRange, resolved } = resolveLifetimeBirth(natalInput);
+  const legacyAsiaShanghaiDst = matchesChinaHistoricalDstOffset(birth.timeZoneId, resolved.timezone, saved.basis.timezone);
+  if (legacyAsiaShanghaiDst) ({ birth, birthRange, resolved } = resolveLifetimeBirth(natalInput, { legacyAsiaShanghaiDst }));
+  if (saved.basis.birthTimestamp !== resolved.utcTimestamp || saved.basis.timezone !== resolved.timezone
+    || saved.basis.localDateTime !== resolved.localDateTime || !sameJsonValue(saved.birthRange, birthRange)) throw mismatch();
+
+  const corrected = await correctBirthClock(birth, resolved);
+  const unwrapped = legacyUnwrappedBirthClock(corrected);
+  const legacyUnwrappedClock = corrected.dateLineDays !== 0 && saved.baseChart.timestamp === unwrapped.timestamp;
+  const expectedClock = legacyUnwrappedClock ? unwrapped : corrected;
+  if (saved.baseChart.timestamp !== expectedClock.timestamp
+    || saved.baseChart.timezoneOffsetMinutes !== Math.round(resolved.timezone * 3_600_000) / 60_000
+    || (expectedClock.correction && (saved.baseChart.termReferenceTimestamp !== resolved.utcTimestamp
+      || !sameJsonValue(saved.baseChart.timeContext, {
+        standard: 'true-solar', ...expectedClock.correction, referenceTimestamp: resolved.utcTimestamp,
+      }, 1e-9)))) throw mismatch();
+
+  const common = { legacyAsiaShanghaiDst, legacyUnwrappedClock, savedStageStart: saved.stages?.[0]?.calendarStart };
+  const clocks: ClockOptions[] = [common];
+  if (corrected.correction) {
+    if (corrected.dateLineDays && !legacyUnwrappedClock) clocks.push({ ...common, legacyTermClock: 'unwrapped' });
+    // Older charts could use the civil term clock with either birth clock.
+    clocks.push({ ...common, legacyTermClock: true });
+  }
+  let replayError: unknown;
+  for (const clock of clocks) {
+    let candidate: Data;
+    try {
+      candidate = { ...await calculateLifetime(natalInput, clock), input: savedInput };
+    } catch (error) {
+      replayError ??= error;
+      continue;
+    }
+    if (!matchesSavedQimenLifetimeData(savedNatal, candidate)) {
+      const current = candidate.baseChart.timeInfo;
+      const archived = saved.baseChart.timeInfo;
+      // Older civil-term charts can still be in an intercalary segment after the current rule advances.
+      if (natalInput.juMethod !== 'zhirun' || (corrected.correction && clock.legacyTermClock !== true) || !archived
+        || (!legacyUnwrappedClock && (corrected.dateLineDays !== 0 || archived.isZhiRun !== 'true'))
+        || (archived.juTerm === current.juTerm && archived.isZhiRun === current.isZhiRun)) continue;
+      const civilTimezone = ('civilTimezone' in resolved ? resolved.civilTimezone : undefined) ?? resolved.timezone;
+      candidate = replayLegacyQimenLifetimeIntercalation(candidate, civilTimezone);
+      if (!matchesSavedQimenLifetimeData(savedNatal, candidate)) continue;
+    }
+    if (!periodRange) {
+      if (dynamicFacts !== undefined) throw mismatch();
+      return renderQimenLifetime(candidate, question, options, now);
+    }
+    const { basis, baseChart, stages } = candidate;
+    const timezone = basis.timeZoneId ? getHistoricalTimezoneOffsetAt(new Date(basis.birthTimestamp), basis.timeZoneId) : basis.timezone;
+    const facts = scanLifetimeDynamic(baseChart, stages, periodRange, { timezone, timeZoneId: basis.timeZoneId });
+    if (!sameJsonValue(dynamicFacts, facts)) throw mismatch();
+    return renderQimenLifetime({ ...candidate, dynamicFacts: facts }, question, options, now);
+  }
+  throw replayError ?? mismatch();
 }

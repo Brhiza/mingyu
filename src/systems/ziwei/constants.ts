@@ -4,7 +4,7 @@ import type {
   FiveElementsClass,
   HeavenlyStem,
   Mutagen,
-  MutagenSchool,
+  MutagenTable,
   ScopeName,
   StarType,
   YinYang,
@@ -78,7 +78,7 @@ export const STEM_MUTAGENS: Record<HeavenlyStem, readonly [string, string, strin
 
 /** 多流派十天干四化对照表 */
 export const STEM_MUTAGENS_BY_SCHOOL: Record<
-  MutagenSchool,
+  MutagenTable,
   Record<HeavenlyStem, readonly [string, string, string, string]>
 > = {
   default: STEM_MUTAGENS,
@@ -94,7 +94,14 @@ export const STEM_MUTAGENS_BY_SCHOOL: Record<
     ...STEM_MUTAGENS,
     庚: ['太阳', '武曲', '天同', '天相'],
   },
+  /** 《紫微斗数全书》卷二〈安禄权科忌四星变化诀〉（维基文库本）。 */
   quanshu: {
+    ...STEM_MUTAGENS,
+    戊: ['贪狼', '太阴', '右弼', '天机'],
+    庚: ['太阳', '武曲', '太阴', '天同'],
+    壬: ['天梁', '紫微', '天府', '武曲'],
+  },
+  'legacy-quanshu': {
     ...STEM_MUTAGENS,
     戊: ['贪狼', '太阴', '太阳', '天机'],
     庚: ['太阳', '武曲', '天同', '太阴'],
@@ -122,7 +129,11 @@ export const BRANCH_META: Record<EarthlyBranch, { yinYang: YinYang; soul: string
   亥: { yinYang: '阴', soul: '巨门', body: '天机' },
 };
 
-/** 十四主星及六吉六煞亮度表（按宫位从寅宫 0 开始至丑宫 11） */
+/**
+ * 引擎现行数字化庙旺表。覆盖十四主星、昌曲、火铃羊陀，寅宫起至丑宫止。
+ * 与 iztro 现代排盘表大体同系，保留本引擎既有差值；古籍《星垣论》及中州星表供校勘。
+ * 空串为本表未赋档。左右、魁钺、空劫等未设行，沿用引擎现行处理。
+ */
 export const STAR_BRIGHTNESS: Record<string, readonly Brightness[]> = {
   紫微: ['旺', '旺', '得', '旺', '庙', '庙', '旺', '旺', '得', '旺', '平', '庙'],
   天机: ['得', '旺', '利', '平', '庙', '陷', '得', '旺', '利', '平', '庙', '陷'],
@@ -145,6 +156,26 @@ export const STAR_BRIGHTNESS: Record<string, readonly Brightness[]> = {
   擎羊: ['', '陷', '庙', '', '陷', '庙', '', '陷', '庙', '', '陷', '庙'],
   陀罗: ['陷', '', '庙', '陷', '', '庙', '陷', '', '庙', '陷', '', '庙'],
 };
+
+/** 校勘只描述可核对的档位，安星与四化流派选项沿用这张庙旺表。 */
+export const STAR_BRIGHTNESS_METADATA = {
+  id: 'mingyu-ziwei-brightness-v1',
+  base: '命语现行数字化庙旺表（与 iztro 现代排盘表大体同系，含命语差值）',
+  branchOrder: [...EARTHLY_BRANCHES.slice(2), ...EARTHLY_BRANCHES.slice(0, 2)],
+  grades: ['庙', '旺', '得', '利', '平', '不', '陷'] as const,
+  ungraded: '',
+  coverage: { majorStars: 14, gradedMinorStars: ['文昌', '文曲', '火星', '铃星', '擎羊', '陀罗'] },
+  references: {
+    quanshu: '《紫微斗数全书》卷一〈星垣论〉',
+    zhongzhou: '王亭之《紫微斗数讲义·安星法》生时星曜庙陷表',
+    iztro: 'iztro src/data/stars.ts',
+  },
+  comparisons: [
+    { star: '文曲', branch: '午', engine: STAR_BRIGHTNESS.文曲[4], quanshu: '庙', zhongzhou: '陷', iztro: '陷' },
+    { star: '文昌', branch: '卯', engine: STAR_BRIGHTNESS.文昌[1], zhongzhou: '平', iztro: '利' },
+    { star: '太阴', branch: '酉', engine: STAR_BRIGHTNESS.太阴[7], iztro: '旺' },
+  ],
+} as const;
 
 export const CHANGSHENG_12_STARS: readonly string[] = [
   '长生', '沐浴', '冠带', '临官', '帝旺', '衰', '病', '死', '墓', '绝', '胎', '养',

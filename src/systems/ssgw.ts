@@ -1,3 +1,4 @@
+import { isSnapshotTimestamp, makeSnapshotTimeBasis, verifySnapshotTime } from '../reprompt/snapshot-verifier';
 import { getSplitSolarPillars } from './calendar';
 import type { z } from 'zod';
 import type { ssgwInput } from '../schema';
@@ -16,7 +17,7 @@ type Data = {
 };
 
 function timeFacts(timestamp: number) {
-  if (!Number.isSafeInteger(timestamp) || !Number.isFinite(new Date(timestamp).getTime())) throw new Error('求签时间无效。');
+  if (!isSnapshotTimestamp(timestamp)) throw new Error('求签时间无效。');
   const wall = new Date(timestamp + 8 * 60 * 60 * 1000);
   const year = wall.getUTCFullYear();
   const month = wall.getUTCMonth() + 1;
@@ -106,10 +107,11 @@ export async function calculateSsgw(
     ? (Number.isInteger(input.ssgw?.number) ? signs.find((item) => item.id === input.ssgw!.number) : undefined)
     : signs[randomContext(source).integer(signs.length)];
   if (!sign) throw new Error('签号不在签谱中。');
-  const data = makeData(sign, signs.length, new Date(input.divinationTime ?? now).getTime(), method);
+  const { timestamp, timeBasis } = makeSnapshotTimeBasis(now, input.divinationTime, '求签时间无效。');
+  const data = makeData(sign, signs.length, timestamp, method);
   const analysis = evidence(data);
   return {
-    data: { ...data, evidenceAnalysis: analysis },
+    data: { ...data, timeBasis, evidenceAnalysis: analysis },
     summary: { title: '三山国王灵签', tags: [`第${data.number}签`, data.title], lines: [data.poem] },
     prompt: buildPrompt(data, input.question, input.prompt, now),
   };
@@ -121,10 +123,12 @@ export async function promptForSsgw(
   options: Input['prompt'],
   now: string,
   staticDataset?: StaticDatasetLoader,
+  savedCurrentTime?: string,
 ) {
   const signs = await loadStaticDataset<Sign[]>('ssgw-data', staticDataset);
-  const data = (value && typeof value === 'object' ? value : undefined) as Data | undefined;
-  if (!data || !Number.isInteger(data.number) || typeof data.timestamp !== 'number' || !Number.isFinite(data.timestamp) || !['random', 'manual'].includes(data.draw?.method)) throw new Error('灵签结果缺少有效签号或求签方式。');
+  const data = (value && typeof value === 'object' ? value : undefined) as (Data & { timeBasis?: unknown }) | undefined;
+  if (!data || !Number.isInteger(data.number) || !isSnapshotTimestamp(data.timestamp) || !['random', 'manual'].includes(data.draw?.method)) throw new Error('灵签结果缺少有效签号或求签方式。');
+  verifySnapshotTime(data.timestamp, data.timeBasis, savedCurrentTime, '灵签求签时间与原计算时间资料不一致。');
   const sign = signs.find((item) => item.id === data.number);
   if (!sign) throw new Error('签号不在签谱中。');
   const canonical = makeData(sign, signs.length, data.timestamp, data.draw.method);

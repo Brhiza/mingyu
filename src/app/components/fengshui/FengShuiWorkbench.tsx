@@ -50,6 +50,7 @@ import {
   getSimpleDirectionLabel,
   loadHouseProfilesStore,
   personalCaseToResident,
+  parseHouseYear,
   residentToAlmanacParticipant,
   saveHouseProfilesStore,
   type HouseProfile,
@@ -83,6 +84,31 @@ function facingSideEightDir(facingDeg: number): string {
   return dirs[idx]!;
 }
 
+function HouseYearField({ draft, optional, onChange, onBlur }: {
+  draft: string;
+  optional?: boolean;
+  onChange: (draft: string) => void;
+  onBlur: () => void;
+}) {
+  const invalid = parseHouseYear(draft) === undefined && !(optional && draft === '');
+  return (
+    <>
+      <Input
+        inputMode="numeric"
+        value={draft}
+        placeholder="1864–2100"
+        aria-invalid={invalid}
+        onChange={(event) => onChange(event.target.value.replace(/[^\d]/g, '').slice(0, 4))}
+        onBlur={onBlur}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur();
+        }}
+      />
+      {invalid ? <span className="workspace-ui-form-error">请输入 1864–2100 年</span> : null}
+    </>
+  );
+}
+
 export default function FengShuiWorkbench({
   personalCases,
   onExecuteDivination,
@@ -98,6 +124,7 @@ export default function FengShuiWorkbench({
     activeProfile.hasCompletedWizard ? 'report' : 'wizard',
   );
   const [wizardStep, setWizardStep] = React.useState<1 | 2 | 3>(1);
+  const [yearDrafts, setYearDrafts] = React.useState<{ constructionYear?: string; moveInYear?: string }>({});
   const [showProCalib, setShowProCalib] = React.useState(false);
   const [showCasePick, setShowCasePick] = React.useState(false);
   const [showAddMember, setShowAddMember] = React.useState(false);
@@ -124,7 +151,22 @@ export default function FengShuiWorkbench({
     [],
   );
 
+  const commitHouseYears = () => {
+    if (yearDrafts.constructionYear === undefined && yearDrafts.moveInYear === undefined) return true;
+    const constructionYear = parseHouseYear(yearDrafts.constructionYear ?? activeProfile.constructionYear);
+    const moveInYear = parseHouseYear(yearDrafts.moveInYear ?? activeProfile.moveInYear);
+    if (constructionYear === undefined || (yearDrafts.moveInYear && moveInYear === undefined)) return false;
+    updateActiveProfile((prev) => ({ ...prev, constructionYear, moveInYear }));
+    setYearDrafts({});
+    return true;
+  };
+
+  const goToWizardStep = (step: 1 | 2 | 3) => {
+    if (commitHouseYears()) setWizardStep(step);
+  };
+
   const handleSelectProfile = (id: string) => {
+    if (!commitHouseYears()) return;
     const next = store.profiles.find((p) => p.id === id);
     setStore((prev) => ({ ...prev, activeId: id }));
     setViewMode(next?.hasCompletedWizard ? 'report' : 'wizard');
@@ -132,6 +174,7 @@ export default function FengShuiWorkbench({
   };
 
   const handleAddProfile = () => {
+    if (!commitHouseYears()) return;
     const next = createDefaultHouseProfile({
       name: `候选房源 ${store.profiles.length + 1}`,
       residents: activeProfile.residents.map((r) => ({ ...r })),
@@ -148,6 +191,7 @@ export default function FengShuiWorkbench({
 
   const handleRemoveProfile = (id: string) => {
     if (store.profiles.length <= 1) return;
+    if (id === activeProfile.id) setYearDrafts({});
     void deleteFloorPlanImageBlob(id, false).catch(() => toast.error('户型图移除失败。'));
     setStore((prev) => {
       const remaining = prev.profiles.filter((p) => p.id !== id);
@@ -175,6 +219,7 @@ export default function FengShuiWorkbench({
   );
 
   const finishWizardToReport = () => {
+    if (!commitHouseYears()) return;
     updateActiveProfile((prev) => ({ ...prev, hasCompletedWizard: true }));
     setViewMode('report');
   };
@@ -238,7 +283,7 @@ export default function FengShuiWorkbench({
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    onClick={() => setWizardStep(stepNum)}
+                    onClick={() => goToWizardStep(stepNum)}
                     className={cn(
                       'fs-step-pill',
                       active && 'is-active',
@@ -479,7 +524,7 @@ export default function FengShuiWorkbench({
                   variant="primary"
                   size="md"
                   className="w-full justify-center sm:w-auto"
-                  onClick={() => setWizardStep(2)}
+                  onClick={() => goToWizardStep(2)}
                 >
                   <span>下一步</span>
                   <ArrowRight className="h-4 w-4" />
@@ -520,9 +565,10 @@ export default function FengShuiWorkbench({
                       <button
                         key={p.year}
                         type="button"
-                        onClick={() =>
-                          updateActiveProfile((prev) => ({ ...prev, constructionYear: p.year }))
-                        }
+                        onClick={() => {
+                          setYearDrafts((drafts) => ({ ...drafts, constructionYear: undefined }));
+                          updateActiveProfile((prev) => ({ ...prev, constructionYear: p.year }));
+                        }}
                         className={cn('fs-simple-dir-btn', active && 'is-active')}
                       >
                         {plainPeriodLabel}
@@ -534,37 +580,19 @@ export default function FengShuiWorkbench({
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <label className="grid gap-1 font-semibold text-[var(--text-secondary)]">
                     <span>建成年份</span>
-                    <Input
-                      value={String(activeProfile.constructionYear)}
-                      placeholder="例如 2024"
-                      onChange={(e) => {
-                        const yr = Number.parseInt(e.target.value.replace(/[^\d]/g, ''), 10);
-                        if (yr >= 1900 && yr <= 2100) {
-                          updateActiveProfile((prev) => ({ ...prev, constructionYear: yr }));
-                        }
-                      }}
+                    <HouseYearField
+                      draft={yearDrafts.constructionYear ?? String(activeProfile.constructionYear)}
+                      onChange={(constructionYear) => setYearDrafts((drafts) => ({ ...drafts, constructionYear }))}
+                      onBlur={commitHouseYears}
                     />
                   </label>
                   <label className="grid gap-1 font-semibold text-[var(--text-secondary)]">
                     <span>入住或大翻新年份（选填）</span>
-                    <Input
-                      value={activeProfile.moveInYear ? String(activeProfile.moveInYear) : ''}
-                      placeholder="例如 2026"
-                      onChange={(e) => {
-                        const cleaned = e.target.value.replace(/[^\d]/g, '').slice(0, 4);
-                        if (!cleaned) {
-                          updateActiveProfile((prev) => {
-                            const next = { ...prev };
-                            delete next.moveInYear;
-                            return next;
-                          });
-                          return;
-                        }
-                        const yr = Number.parseInt(cleaned, 10);
-                        if (yr >= 1900 && yr <= 2100) {
-                          updateActiveProfile((prev) => ({ ...prev, moveInYear: yr }));
-                        }
-                      }}
+                    <HouseYearField
+                      draft={yearDrafts.moveInYear ?? activeProfile.moveInYear?.toString() ?? ''}
+                      optional
+                      onChange={(moveInYear) => setYearDrafts((drafts) => ({ ...drafts, moveInYear }))}
+                      onBlur={commitHouseYears}
                     />
                   </label>
                   <label className="grid gap-1 font-semibold text-[var(--text-secondary)]">
@@ -744,7 +772,7 @@ export default function FengShuiWorkbench({
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-soft)] pt-3">
-                <Button type="button" variant="secondary" size="md" onClick={() => setWizardStep(1)}>
+                <Button type="button" variant="secondary" size="md" onClick={() => goToWizardStep(1)}>
                   <ArrowLeft className="h-4 w-4" />
                   <span>上一步</span>
                 </Button>
@@ -752,7 +780,7 @@ export default function FengShuiWorkbench({
                   <Button type="button" variant="ghost" size="md" onClick={finishWizardToReport}>
                     直接看报告
                   </Button>
-                  <Button type="button" variant="primary" size="md" onClick={() => setWizardStep(3)}>
+                  <Button type="button" variant="primary" size="md" onClick={() => goToWizardStep(3)}>
                     <span>下一步</span>
                     <ArrowRight className="h-4 w-4" />
                   </Button>
@@ -774,7 +802,7 @@ export default function FengShuiWorkbench({
               />
 
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-soft)] pt-3">
-                <Button type="button" variant="secondary" size="md" onClick={() => setWizardStep(2)}>
+                <Button type="button" variant="secondary" size="md" onClick={() => goToWizardStep(2)}>
                   <ArrowLeft className="h-4 w-4" />
                   <span>上一步</span>
                 </Button>

@@ -1,9 +1,6 @@
 import { Select, Switch } from '../../../components/ui';
-import {
-  GLOBAL_RULE_SECTIONS,
-  type GlobalRuleFieldDescriptor,
-  type GlobalRulesSettings,
-} from '../../../web-settings';
+import { GLOBAL_RULE_SECTIONS } from '../../../web-settings-ui';
+import type { GlobalRulesSettings } from '../../../web-settings';
 
 export interface SettingsSchoolTabProps {
   rulesDraft: GlobalRulesSettings;
@@ -29,7 +26,7 @@ export function SettingsSchoolTab({
             {section.title}
           </h3>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {(section.fields as ReadonlyArray<GlobalRuleFieldDescriptor>).map((field) => {
+            {section.fields.map((field) => {
               const bucket = rulesDraft[field.group] as Record<string, unknown>;
               const cur = bucket[field.key];
               if (field.kind === 'checkbox') {

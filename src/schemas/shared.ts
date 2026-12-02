@@ -44,6 +44,10 @@ export const divinationRange = z.object({
   return Number.isSafeInteger(a) && Number.isSafeInteger(b) && b > a && b - a <= 7200_000;
 }, '范围须为整秒、起点在前且不超过两小时的半开区间');
 
+export function validTrueSolarLongitude(value: { timeStandard?: string; longitude?: number }) {
+  return (value.timeStandard === 'true-solar') === (value.longitude !== undefined);
+}
+
 export const baziBirth = z.object({
   year: z.number().int().min(1900).max(2100), month: z.number().int().min(1).max(12), day: z.number().int().min(1).max(31),
   clock: z.discriminatedUnion('kind', [
@@ -55,7 +59,7 @@ export const baziBirth = z.object({
   timezone: z.number().min(-12).max(14).optional(), timeZoneId: z.string().trim().min(1).max(100).optional(),
   applyChinaDst: z.boolean().optional().describe('是否对 1986–1991 年中国历史夏令时期间的东八区钟表时间减 1 小时校正；与 timeZoneId 互斥。'),
   timeStandard: z.enum(['civil', 'true-solar']).optional(), longitude: z.number().min(-180).max(180).optional(),
-}).strict().refine((value) => value.timeStandard === 'true-solar' ? value.longitude !== undefined : value.longitude === undefined, '真太阳时须提供经度；民用时间不接受经度');
+}).strict().refine(validTrueSolarLongitude, '真太阳时须提供经度；民用时间不接受经度');
 
 export const baziBirthRange = z.object({
   start: isoTime.describe('范围起点，含；需带 UTC 偏移，精度为整秒。'), end: isoTime.describe('范围终点，不含；需带 UTC 偏移，最长两小时。'),
@@ -67,5 +71,27 @@ export const baziBirthRange = z.object({
   return Number.isSafeInteger(a) && Number.isSafeInteger(b) && isBaziBirthRangeDuration(b - a, timeStandard);
 }, '出生范围须为整秒、起点在前且不超过两小时的半开区间')
   .refine((value) => value.timeZoneId === undefined || value.timezone === undefined, '出生范围只能选择固定偏移或 IANA 时区')
-  .refine((value) => value.timeStandard === 'true-solar' ? value.longitude !== undefined : value.longitude === undefined, '真太阳时须提供经度；民用时间不接受经度')
+  .refine(validTrueSolarLongitude, '真太阳时须提供经度；民用时间不接受经度')
   .refine((value) => !value.pillars || (value.timeZoneId === undefined && (value.timezone === undefined || value.timezone === 8) && value.timeStandard !== 'true-solar'), '四柱反推来源仅支持标准北京时间');
+
+export const syncYearsSchema = z.object({
+  startYear: z.number().int().min(1900).max(2100),
+  endYear: z.number().int().min(1900).max(2100),
+}).strict().refine((v) => v.endYear >= v.startYear && v.endYear - v.startYear <= 9, '流年同步范围须在 1 至 10 年之间。');
+
+export const targetDateSchema = z.object({
+  year: z.number().int().min(1900).max(2100),
+  month: z.number().int().min(1).max(12),
+  day: z.number().int().min(1).max(31),
+}).strict().refine(({ year, month, day }) => z.iso.date().safeParse(`${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`).success, '目标公历日期不存在。');
+
+export const comparisonPageSchema = z.object({ offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(200).optional() }).strict().optional().describe('候选变化事实分页；默认从 0 开始，每页 100 条。');
+
+export const houseSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('mountain'), sitMountain: z.string().length(1) }).strict(),
+  z.object({ kind: z.literal('measurement'), reading: z.enum(['sit', 'door-to-interior']), degree: z.number().min(0).max(360), northReference: z.enum(['unspecified', 'true', 'magnetic']).optional(), magneticDeclinationDegrees: z.number().min(-30).max(30).optional(), uncertaintyDegrees: z.number().min(0).max(45).optional() }).strict(),
+]);
+
+export function validComparisonPage(input: { compareCandidates?: boolean; comparisonPage?: unknown }) {
+  return input.compareCandidates !== false || input.comparisonPage === undefined;
+}

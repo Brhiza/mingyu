@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFile } from 'node:fs/promises';
 import { calculate, reprompt } from '../src/core';
 import { sampleLongitudes, positionsAt } from '../src/systems/qizheng/positions';
-import { scanPeriodEvents } from '../src/systems/qizheng/period-events';
+import { scanPeriodEvents, unpackPrecomputedYearlyWindow } from '../src/systems/qizheng/period-events';
+import { qizhengPeriodDataVersion, type QizhengPeriodShard } from '../src/qizheng-period-data';
 import * as AstronomyEngine from 'astronomy-engine';
 
 const birth = { year: 1990, month: 5, day: 15, hour: 14, minute: 30, latitude: 39.9, longitude: 116.4, timezone: 8 };
@@ -115,4 +117,22 @@ test('周期区间、夏令时、提示词明细及原盘重算', async () => {
   await assert.rejects(() => reprompt({ method: 'qizheng', result: altered, question: '问题' }), /不一致/);
   await assert.rejects(() => calculate('qizheng', { question: '问题', birth, periodEvents: true }));
   await assert.rejects(() => calculate('qizheng', { question: '问题', birth, flow: { kind: 'year', year: 2026 }, prompt: { eventDetail: 'full' } }), /启用周期扫描/);
+});
+
+test('年度静态窗口按版本、交点模型与区间复用已解码数据', async () => {
+  const shard: QizhengPeriodShard = JSON.parse(await readFile(new URL('../src/systems/qizheng/period-data/shard-2025-2049.json', import.meta.url), 'utf8'));
+  const year = 2026, packed = shard.years[year];
+  const unpack = (model: 'true' | 'mean', version = qizhengPeriodDataVersion) => unpackPrecomputedYearlyWindow(shard, year, model, packed.start, packed.end, version);
+  const first = unpack('true');
+  assert.strictEqual(unpack('true'), first);
+  assert.ok(Object.isFrozen(first) && Object.isFrozen(first.segments[0]));
+  assert.notStrictEqual(unpack('mean'), first);
+  const otherVersion = unpack('true', 'test-version');
+  assert.notStrictEqual(otherVersion, first);
+  assert.deepEqual(otherVersion, first);
+  assert.throws(() => unpackPrecomputedYearlyWindow(shard, year, 'true', packed.start + 1, packed.end, qizhengPeriodDataVersion), /窗口不匹配/);
+  const options = { birth, flow: { kind: 'year' as const, year }, periodEvents: true, question: '查看周期' };
+  const context = { qizhengPeriodData: async () => shard };
+  const [a, b] = await Promise.all([calculate('qizheng', options, context), calculate('qizheng', options, context)]);
+  assert.deepEqual(a.data.flowing.period, b.data.flowing.period);
 });

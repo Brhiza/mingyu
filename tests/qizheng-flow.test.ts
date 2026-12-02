@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculate, reprompt } from '../src/core';
 import { sameJsonValue } from '../src/json-value';
-import { calculateQizhengData } from '../src/systems/qizheng';
+import { calculateQizhengData, toLegacyQizhengChart } from '../src/systems/qizheng';
 import worker from '../src/worker';
 
 const birth = { year: 1990, month: 5, day: 15, hour: 14, minute: 30, latitude: 39.9, longitude: 116.4, timezone: 8 };
@@ -83,22 +83,26 @@ test('实测限度、化曜和古典格局进入摘要和局势要点，追问�
 });
 
 test('升级前定式存盘仍可追问，先核对旧字段再用实测结果渲染', async () => {
-  const { timeLords } = await import('../src/systems/qizheng/time-lords');
   const input = { question: '原问题', birth, gender: 'female', flow: { kind: 'year', year: 2026 } };
   const result = await calculate('qizheng', input);
-  const saved = JSON.parse(JSON.stringify(result));
+  const saved = JSON.parse(JSON.stringify({ ...result, data: toLegacyQizhengChart(result.data) }));
   const { data } = saved;
-  delete data.tenStemTransforms;
-  delete data.patterns;
-  delete data.shensha.extendedStars;
-  delete data.shensha.douBiaoBasis;
-  data.shensha.limitation = '只列传统年支及日干对应，不直接推断现实结果。';
-  data.limitations[0] = '命宫宿度与洞微百岁定式已提供参考；实测交限童限岁数依各派校法不同，未作唯一裁定。';
-  data.limitations[2] = '真太阳时只校正命身宫的时辰，不改变天体实际计算瞬时或神煞的民用日干。';
-  data.timeLords = timeLords({ gender: 'female', birthYear: birth.year, flowYear: 2026,
-    birthTimestamp: data.basis.utcTimestamp, flowTimestamp: data.flowing.time.timestamp, palaces: data.twelvePalaces });
+  assert.equal('role' in data.timeLords.dongweiStandard, false);
+  assert.equal('dignityStates' in data.stars[0], false);
+  assert.match(data.timeLords.ageNote, /小限按节令年支定位/);
   const next = await reprompt({ method: 'qizheng', result: saved, question: '追问' });
   assert.match(next.prompt.text, /实测洞微大限.*限度主星/);
   data.shensha.stars[0].value = '伪造';
   await assert.rejects(() => reprompt({ method: 'qizheng', result: saved, question: '追问' }), /不一致/);
+});
+
+test('命度实测大限与十五年定式分歧时，提示词和摘要使用实测宫位', async () => {
+  const result = await calculate('qizheng', { question: '今年行限', birth, gender: 'female', flow: { kind: 'year', year: 2005 } });
+  const { currentMajorLimit: active, dongweiStandard, nominalAge } = result.data.timeLords;
+  assert.notEqual(active.palace, dongweiStandard.activeLimit.palace);
+  assert.equal(dongweiStandard.role, '参考');
+  assert.ok(result.prompt.text.includes(`洞微大限：${nominalAge}虚岁行${active.signBranch}宫${active.palace}`));
+  assert.ok(result.prompt.text.includes(`实测洞微大限：${active.signBranch}宫${active.palace}`));
+  assert.ok(result.summary.lines.some((line: string) => line.includes(`洞微大限：${active.signBranch}宫${active.palace}`)));
+  assert.match(result.prompt.text, /近似式 10 \+ 宫内命度 \/ 3/);
 });

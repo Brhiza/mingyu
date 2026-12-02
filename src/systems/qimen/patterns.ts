@@ -1,6 +1,7 @@
+import { indexQimenPalaces } from './palace-index';
 import type { QimenData, QimenJiuGongGe } from './types';
 import { isKe, isSheng } from '../calendar';
-import { doorPalaces, getDoorElement, getOppositePalace, getTianPanStemForStar, getTianPanStems, hasTianPanStar, hasTianPanStem, palaceStars, stemTombs } from './palace';
+import { QIMEN_PUNISHMENTS, QIMEN_PALACE_ELEMENTS, doorPalaces, getDoorElement, getOppositePalace, getTianPanStemForStar, getTianPanStems, hasTianPanStar, palaceStars, stemTombs } from './palace';
 
 const qiNames: Record<string, string> = { 乙: '乙奇（日奇）', 丙: '丙奇（月奇）', 丁: '丁奇（星奇）' };
 const qiInstruments: Record<string, { stems: string; heads: string }> = {
@@ -11,7 +12,6 @@ const qiRoaming: Record<string, Record<string, [string, string, string]>> = {
   丙: { 戊: ['甲子', '甲申', '庚'], 庚: ['甲申', '甲子', '戊'] },
   丁: { 壬: ['甲辰', '甲寅', '癸'], 癸: ['甲寅', '甲辰', '壬'] },
 };
-const punishments: Record<string, number> = { 戊: 3, 己: 2, 庚: 8, 辛: 9, 壬: 4, 癸: 4 };
 const goodDoors = new Set(['开门', '休门', '生门']);
 const badDoors = new Set(['伤门', '死门', '惊门']);
 const goodGods = new Set(['值符', '六合', '九天', '太阴']);
@@ -24,16 +24,16 @@ interface PatternParams {
 }
 
 /** 只根据当前九宫已出现的门、星、干与马星生成基础格局。 */
-export function getQimenPatternTags({ zhiFu, zhiShi, zhiShiLandingPalace, jiuGongGe, activeGanForFind: activeStem, activeGanLabel: label, horsePalace, horsePalaceName }: PatternParams): string[] {
+export function getQimenPatternTags({ zhiFu, zhiShi, zhiShiLandingPalace, jiuGongGe, activeGanForFind: activeStem, activeGanLabel: label, horsePalace, horsePalaceName }: PatternParams, index = indexQimenPalaces(jiuGongGe)): string[] {
   const tags: string[] = [];
   if (!palaceStars.includes(zhiFu)) throw new Error(`值符星 "${zhiFu}" 无法识别。`);
-  const placements = palaceStars.map((star, index) => {
-    const palace = jiuGongGe.find((item) => hasTianPanStar(item, star));
+  const placements = palaceStars.map((star, position) => {
+    const palace = index.byStar[star];
     const companionHostHome =
       star === '天禽' && palace?.tianPan.companionStar === star
         ? palaceStars.indexOf(palace.tianPan.star) + 1
         : 0;
-    return { home: companionHostHome > 0 ? companionHostHome : index + 1, landing: palace?.gong };
+    return { home: companionHostHome > 0 ? companionHostHome : position + 1, landing: palace?.gong };
   });
   if (placements.every((item) => item.landing === item.home)) tags.push('星伏吟');
   else if (placements.every((item) => item.landing === (getOppositePalace(item.home) ?? item.home))) tags.push('星反吟');
@@ -49,19 +49,25 @@ export function getQimenPatternTags({ zhiFu, zhiShi, zhiShiLandingPalace, jiuGon
   } else if (zhiShiLandingPalace === doorHome) tags.push('门伏吟');
   else if (zhiShiLandingPalace === getOppositePalace(doorHome)) tags.push('门反吟');
   for (const palace of jiuGongGe) if (palace.renPan.door && palace.renPan.door !== '中门' && isKe(getDoorElement(palace.renPan.door), palace.element)) tags.push(`门迫（${palace.name}${palace.renPan.door}）`);
-  for (const palace of jiuGongGe.filter((item) => hasTianPanStem(item, activeStem))) {
-    if (punishments[activeStem] === palace.gong) tags.push(`击刑（${label}${activeStem}落${palace.name}）`);
+  const firstStemPalace = index.byHeavenStem[activeStem];
+  for (const palace of firstStemPalace ? [firstStemPalace, ...(index.repeatedHeavenStems[activeStem] ?? [])] : []) {
+    if (QIMEN_PUNISHMENTS[activeStem] === palace.gong) tags.push(`击刑（${label}${activeStem}落${palace.name}）`);
     if (stemTombs[activeStem]?.palace === palace.gong) tags.push(`入墓（${label}${activeStem}落${palace.name}）`);
   }
-  for (const palace of jiuGongGe.filter((item) => goodDoors.has(item.renPan.door))) {
-    for (const stem of getTianPanStems(palace).filter((item) => qiNames[item])) tags.push(`三奇得吉门（${qiNames[stem]}合${palace.renPan.door}于${palace.name}）`);
+  for (const palace of jiuGongGe) {
+    if (!goodDoors.has(palace.renPan.door)) continue;
+    for (const stem of getTianPanStems(palace)) {
+      if (qiNames[stem]) tags.push(`三奇得吉门（${qiNames[stem]}合${palace.renPan.door}于${palace.name}）`);
+    }
   }
   if (goodDoors.has(zhiShi)) {
-    const palace = jiuGongGe.find((item) => item.renPan.door === zhiShi && qiNames[item.diPan.stem]);
+    const first = index.byDoor[zhiShi];
+    const palace = first && qiNames[first.diPan.stem] ? first
+      : index.repeatedDoors[zhiShi]?.find((item) => qiNames[item.diPan.stem]);
     if (palace) tags.push(`宝鉴三奇得使（值使${zhiShi}加地盘${qiNames[palace.diPan.stem]}于${palace.name}）`);
   }
-  const fu = jiuGongGe.find((item) => hasTianPanStar(item, zhiFu));
-  const shi = jiuGongGe.find((item) => item.renPan.door === zhiShi);
+  const fu = index.byStar[zhiFu];
+  const shi = index.byDoor[zhiShi];
   if (fu && shi && fu.gong === shi.gong) tags.push(`符使同宫（值符${zhiFu}与值使${zhiShi}同落${fu.name}）`);
   for (const palace of jiuGongGe) for (const stem of getTianPanStems(palace)) {
     const config = qiInstruments[stem];
@@ -73,7 +79,7 @@ export function getQimenPatternTags({ zhiFu, zhiShi, zhiShiLandingPalace, jiuGon
     if (config) tags.push(`三奇游六仪（${config[0]}${stem}值符加${qiNames[qi] || `${qi}奇`}于${fu.name}，游${config[1]}${config[2]}）`);
   }
   if (horsePalace !== undefined) {
-    const palace = jiuGongGe.find((item) => item.gong === horsePalace);
+    const palace = index.byGong[horsePalace];
     if (palace) tags.push(`马星（驿马落${horsePalaceName || palace.name}）`);
   }
   return tags;
@@ -199,7 +205,7 @@ export function analyzeQimenPatternRelations(data: QimenData): QimenPatternRelat
         negativeFactors.push('击刑');
       }
     }
-    const isMenPo = Boolean(door && doorEl && isKe(doorEl, palace.element));
+    const isMenPo = Boolean(door && doorEl && isKe(doorEl, QIMEN_PALACE_ELEMENTS[gong]));
     if (isMenPo) negativeFactors.push(`门迫（${door}克${name}）`);
 
     const rumuItems = palaceClassic.filter((item) => item.type === 'bad' && item.name.endsWith('入墓'));
@@ -259,7 +265,7 @@ export function analyzeQimenPatternRelations(data: QimenData): QimenPatternRelat
       if (door && goodDoors.has(door)) rescueFactors.push(`吉门${door}`);
       const sanQiInPalace = getTianPanStems(palace).filter((stem) => QIMEN_SAN_QI.has(stem));
       for (const qi of sanQiInPalace) rescueFactors.push(`天盘${qi}奇`);
-      if (door && doorEl && isSheng(palace.element, doorEl)) rescueFactors.push(`宫生门（${name}生${door}）`);
+      if (door && doorEl && isSheng(QIMEN_PALACE_ELEMENTS[gong], doorEl)) rescueFactors.push(`宫生门（${name}生${door}）`);
       if (shenPan.god === '值符' || hasTianPanStar(palace, data.zhiFu)) {
         rescueFactors.push(shenPan.god === '值符' ? '值符神护持' : `值符星${data.zhiFu}护持`);
       }

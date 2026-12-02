@@ -1,11 +1,22 @@
 // 梅花起卦计算，证据层仍由过渡适配器调用旧实现。
-import { SolarTime } from 'tyme4ts';
+import { SolarDay } from 'tyme4ts';
 import type { MeihuaSettings } from './types';
+import { createLunarDateReader } from '../lunar-calendar';
 import { trueSolarTime } from '../astronomy/true-solar';
-import { getDivinationTime, getSolarTermName, getBranchWuxing, getSeasonState, isSheng, isKe } from '../calendar';
+import {
+  getDivinationTime,
+  getHistoricalBeijingSolarDayAt,
+  getLegacyDivinationTime,
+  getLegacySolarTermName,
+  getSolarTermName,
+  getBranchWuxing,
+  getSeasonState,
+  isSheng,
+  isKe,
+} from '../calendar';
 import { trigrams } from './trigrams';
 import { findHexagramByTrigrams, resolveTiYongByMovingYao } from './hexagram';
-import { estimateYingQi } from './timing';
+import { estimateYingQiText } from './timing';
 import { resolveTimeMethod, resolveNumberMethod, resolveSoundMethod, resolveCharacterMethod, resolveDirectionMethod, resolveRandomMethod, type MeihuaMethodResult } from './methods';
 
 const MeihuaHelpers = {
@@ -204,14 +215,16 @@ export function evaluateMeihuaTimelineTrend(params: {
 }
 
 // savedRandom is only for rebuilding a previously drawn chart, never a public input.
-export function generateMeihuaChart(date: Date, settings?: MeihuaSettings, savedRandom?: { upperTrigramIndex: number; lowerTrigramIndex: number; movingYaoIndex: number }) {
-  const actualDiv = getDivinationTime(date);
+export function generateMeihuaChart(date: Date, settings?: MeihuaSettings, savedRandom?: { upperTrigramIndex: number; lowerTrigramIndex: number; movingYaoIndex: number }, legacyCalendar = false) {
+  const readTime = legacyCalendar ? getLegacyDivinationTime : getDivinationTime;
+  const readTermName = legacyCalendar ? getLegacySolarTermName : getSolarTermName;
+  const actualDiv = readTime(date);
   const timestamp = actualDiv.timestamp;
   const useTrueSolar =
     settings?.timeStandard === 'true-solar' && settings.longitude !== undefined;
   const correction = useTrueSolar ? trueSolarTime(date, settings.longitude!) : undefined;
   const effectiveDiv = correction
-    ? getDivinationTime(new Date(correction.effectiveTimestamp))
+    ? readTime(new Date(correction.effectiveTimestamp))
     : actualDiv;
   const ganzhi = correction
     ? {
@@ -222,9 +235,12 @@ export function generateMeihuaChart(date: Date, settings?: MeihuaSettings, saved
       }
     : actualDiv.ganzhi;
   const wall = new Date(effectiveDiv.timestamp + 8 * 3_600_000);
-  const lunarDay = SolarTime.fromYmdHms(wall.getUTCFullYear(), wall.getUTCMonth() + 1, wall.getUTCDate(), wall.getUTCHours(), wall.getUTCMinutes(), 0).getLunarHour().getLunarDay();
-  const lunar = { yearInChinese: lunarDay.toString().split('年')[0] + '年', monthNumber: Math.abs(lunarDay.getMonth()), dayNumber: lunarDay.getDay() };
-  const timeInfo = { jieQi: getSolarTermName(timestamp) };
+  const solarDay = legacyCalendar
+    ? SolarDay.fromYmd(wall.getUTCFullYear(), wall.getUTCMonth() + 1, wall.getUTCDate())
+    : getHistoricalBeijingSolarDayAt(effectiveDiv.timestamp);
+  const readLunarDate = createLunarDateReader();
+  const lunarMonth = Math.abs(readLunarDate(solarDay).signedMonth);
+  const timeInfo = { jieQi: readTermName(timestamp) };
   const method = settings?.method ?? 'time';
   const acceptedInputs = MEIHUA_METHOD_INPUTS[method];
   if (acceptedInputs) for (const field of MEIHUA_INPUT_FIELDS) {
@@ -251,7 +267,7 @@ export function generateMeihuaChart(date: Date, settings?: MeihuaSettings, saved
       case 'random':
         return resolveRandomMethod(savedRandom);
       case 'time':
-        return resolveTimeMethod(ganzhi, lunar);
+        return resolveTimeMethod(ganzhi, solarDay);
       default:
         throw new Error(`未知的梅花易数起卦方式: ${method}`);
     }
@@ -370,7 +386,7 @@ export function generateMeihuaChart(date: Date, settings?: MeihuaSettings, saved
   const season: '春' | '夏' | '秋' | '冬' =
     seasonByJieQi !== '未知'
       ? (seasonByJieQi as '春' | '夏' | '秋' | '冬')
-      : MeihuaHelpers.getSeasonByMonth(lunar.monthNumber);
+      : MeihuaHelpers.getSeasonByMonth(lunarMonth);
 
   const result = {
     originalName: mainHexagram.name,
@@ -470,7 +486,7 @@ export function generateMeihuaChart(date: Date, settings?: MeihuaSettings, saved
         changedYongElement: changedTiYong.yongGua.element,
         changedTiElement: changedTiYong.tiGua.element,
       }),
-      yingQi: estimateYingQi({
+      yingQi: estimateYingQiText({
         movingYaoIndex,
         tiElement: tiGua.element,
         yongElement: yongGua.element,

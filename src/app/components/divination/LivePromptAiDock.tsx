@@ -1,5 +1,5 @@
-import { joinPromptQuestion, splitPromptQuestion } from '../../../prompt-question';
 import * as React from 'react';
+import { joinPromptQuestion, splitPromptQuestion } from '../../../prompt-question';
 import {
   Bot,
   Check,
@@ -11,17 +11,17 @@ import {
   Sparkles,
   UserRound,
 } from 'lucide-react';
-import { streamChat, type AiMessage } from '../../../ai';
+import type { AiMessage } from '../../../ai';
 import { Button, CopyButton, copyTextToClipboard, DateField, toast } from '../../../components/ui';
 import { cn } from '../../../lib/utils';
 import type { Method } from '../../../method-meta';
 import {
   distillPromptForBrief,
   distillPromptForUser,
-  splitPromptIntoSystemAndUser,
   stripQuestionSectionFromPrompt,
 } from '../../../prompt-profile';
 import {
+  closeQuestionInspirationModal,
   DEFAULT_SUPPLEMENTARY_VALUES,
   formatSupplementaryAppendix,
   inferInspirationMode,
@@ -39,8 +39,11 @@ import { loadGlobalRules } from '../../../web-settings';
 import {
   AiFollowupComposer,
   AiMessageList,
+  type AiChatMessage,
   useExpandableOverlay,
 } from '../shared/AiReadingBlocks';
+import { appendPromptContext, countPromptContextFields, PromptContextDrawer } from '../shared/PromptContextDrawer';
+import { chartPromptMessages, formatChartReadingError, mergeChartUserMessages, useStreamingChartReading } from '../shared/useStreamingChartReading';
 import { ExternalAiShareButtons } from '../shared/ExternalAiShareButtons';
 
 export type LiveChartMethod =
@@ -110,17 +113,9 @@ function appendQuerentContext(
   if (bgParts.length > 0) blocks.push(`【问测人背景】\n${bgParts.join('；')}`);
   const suppBlock = formatSupplementaryAppendix(suppValues);
   if (suppBlock) blocks.push(suppBlock);
-  if (blocks.length === 0) return prompt;
-
-  const combined = blocks.join('\n\n');
-  const anchor = '【解读与交付契约】';
-  const idx = prompt.indexOf(anchor);
-  if (idx >= 0) {
-    const before = prompt.slice(0, idx).trimEnd();
-    const after = prompt.slice(idx);
-    return `${before}\n\n${combined}\n\n${after}`;
-  }
-  return `${prompt.trimEnd()}\n\n${combined}`;
+  if (blocks.length) return appendPromptContext(prompt, blocks.join('\n\n'));
+  const { body, questionSection } = splitPromptQuestion(prompt);
+  return joinPromptQuestion(body, questionSection);
 }
 
 function formatCaseBirthDate(c: PersonalCase): string {
@@ -197,39 +192,29 @@ export function LivePromptAiDock({
   const [guideOpen, setGuideOpen] = React.useState(false);
 
   const [previewOpen, setPreviewOpen] = React.useState(false);
-  const [aiMessages, setAiMessages] = React.useState<
-    Array<{ role: 'user' | 'assistant'; content: string }>
-  >([]);
+  const [aiMessages, setAiMessages] = React.useState<AiChatMessage[]>([]);
   const [aiStatus, setAiStatus] = React.useState('');
-  const [aiStreaming, setAiStreaming] = React.useState(false);
   const [chatDraft, setChatDraft] = React.useState('');
   const [chatExpanded, setChatExpanded] = React.useState(false);
   const [interpretedSignature, setInterpretedSignature] = React.useState<string | null>(null);
   const [mobileView, setMobileView] = React.useState<'board' | 'assistant'>('board');
   const [dockCopied, setDockCopied] = React.useState(false);
 
-  const aiAbortRef = React.useRef<AbortController | null>(null);
   const chatThreadRef = React.useRef<HTMLDivElement | null>(null);
   const dockCopyTimerRef = React.useRef<number | null>(null);
 
-  React.useEffect(() => {
-    const syncAi = () => setAiReady(isWebAiEnabled() && isWebAiConfigured(readWebAiConfig()));
-    window.addEventListener('mingyu:web-ai-changed', syncAi);
-    window.addEventListener('storage', syncAi);
-    const unsubCases = onCasesStoreChange(() => {
-      const id = getActiveCaseId();
-      setActiveCase(id ? getPersonalCaseById(id) : null);
-    });
-    return () => {
-      window.removeEventListener('mingyu:web-ai-changed', syncAi);
-      window.removeEventListener('storage', syncAi);
-      unsubCases();
-    };
-  }, []);
+  const { isStreaming: aiStreaming, isActive, run, stop, reset } = useStreamingChartReading(
+    () => setAiReady(isWebAiEnabled() && isWebAiConfigured(readWebAiConfig())),
+    true,
+  );
+
+  React.useEffect(() => onCasesStoreChange(() => {
+    const id = getActiveCaseId();
+    setActiveCase(id ? getPersonalCaseById(id) : null);
+  }), []);
 
   React.useEffect(() => {
     return () => {
-      aiAbortRef.current?.abort();
       if (dockCopyTimerRef.current !== null) {
         window.clearTimeout(dockCopyTimerRef.current);
       }
@@ -264,14 +249,28 @@ export function LivePromptAiDock({
     }
   }, [onChangePromptTier, promptTier, supportsClassics]);
 
+  const nearThreadBottom = React.useRef(true);
   React.useEffect(() => {
-    const el = chatThreadRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    const frame = requestAnimationFrame(() => {
+      const el = chatThreadRef.current;
+      if (el && nearThreadBottom.current) el.scrollTop = el.scrollHeight;
+    });
+    return () => cancelAnimationFrame(frame);
   }, [aiMessages]);
 
   React.useEffect(() => {
     if (!aiReady && chatExpanded) setChatExpanded(false);
   }, [aiReady, chatExpanded]);
+
+  const inspirationKeyRef = React.useRef<number | undefined>(undefined);
+  const latestMethodRef = React.useRef(method);
+  latestMethodRef.current = method;
+  React.useEffect(() => () => {
+    if (inspirationKeyRef.current !== undefined) {
+      closeQuestionInspirationModal(inspirationKeyRef.current);
+      inspirationKeyRef.current = undefined;
+    }
+  }, [method]);
 
   useExpandableOverlay(chatExpanded, () => setChatExpanded(false));
 
@@ -287,8 +286,7 @@ export function LivePromptAiDock({
             includeClassics: effectiveTier === 'deep' && supportsClassics,
           });
     const base = hasExplicitUserQuestion ? distilled : stripQuestionSectionFromPrompt(distilled);
-    const { body, questionSection } = splitPromptQuestion(base);
-    return joinPromptQuestion(appendQuerentContext(body, bgGender, bgBirthDate, suppValues), questionSection);
+    return appendQuerentContext(base, bgGender, bgBirthDate, suppValues);
   }, [
     bgBirthDate,
     bgGender,
@@ -348,45 +346,21 @@ export function LivePromptAiDock({
     turns: ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>,
     submittedAtIso: string,
   ): AiMessage[] => {
-    const split = splitPromptIntoSystemAndUser(formattedPrompt);
-    const apiMsgs: AiMessage[] = [];
-    if (split.system) apiMsgs.push({ role: 'system', content: split.system });
-    if (turns.length === 0) {
-      apiMsgs.push({ role: 'user', content: split.user, submittedAt: submittedAtIso });
-      return apiMsgs;
+    const apiMessages = chartPromptMessages(formattedPrompt);
+    const stamped = turns.map((turn, index) => ({
+      ...turn,
+      ...(index === turns.length - 1 && turn.role === 'user' ? { submittedAt: submittedAtIso } : {}),
+    }));
+    const first = stamped[0];
+    if (!first) apiMessages[apiMessages.length - 1]!.submittedAt = submittedAtIso;
+    if (first?.role === 'user') {
+      apiMessages[apiMessages.length - 1] = mergeChartUserMessages(apiMessages[apiMessages.length - 1]!, first);
+      return [...apiMessages, ...stamped.slice(1)];
     }
-    const first = turns[0]!;
-    if (first.role === 'user') {
-      const mergedContent = `${split.user}\n\n【用户提问】\n${first.content}`;
-      apiMsgs.push({
-        role: 'user',
-        content: mergedContent,
-        ...(turns.length === 1 ? { submittedAt: submittedAtIso } : {}),
-      });
-      for (let i = 1; i < turns.length; i += 1) {
-        const m = turns[i]!;
-        const isLast = i === turns.length - 1;
-        apiMsgs.push({
-          role: m.role,
-          content: m.content,
-          ...(isLast && m.role === 'user' ? { submittedAt: submittedAtIso } : {}),
-        });
-      }
-      return apiMsgs;
-    }
-    apiMsgs.push({ role: 'user', content: split.user });
-    turns.forEach((m, i) => {
-      const isLast = i === turns.length - 1;
-      apiMsgs.push({
-        role: m.role,
-        content: m.content,
-        ...(isLast && m.role === 'user' ? { submittedAt: submittedAtIso } : {}),
-      });
-    });
-    return apiMsgs;
+    return [...apiMessages, ...stamped];
   };
 
-  const runAiStream = async (
+  const runAiStream = (
     messagesForApi: AiMessage[],
     visibleHistory: Array<{ role: 'user' | 'assistant'; content: string }>,
     sigSnapshot: string,
@@ -396,55 +370,41 @@ export function LivePromptAiDock({
       setAiStatus('请先配置并启用内置 AI 接口');
       return;
     }
-    aiAbortRef.current?.abort();
-    const controller = new AbortController();
-    aiAbortRef.current = controller;
-    setAiStreaming(true);
-    setAiStatus('');
-    setInterpretedSignature(sigSnapshot);
-    setAiMessages([...visibleHistory, { role: 'assistant', content: '' }]);
-    let collected = '';
-
-    try {
-      const res = await streamChat(
-        cfg,
-        messagesForApi,
-        (chunk) => {
-          if (controller.signal.aborted) return;
-          collected += chunk;
-          setAiMessages([...visibleHistory, { role: 'assistant', content: collected }]);
-        },
-        controller.signal,
-      );
-      if (controller.signal.aborted) {
-        setAiStatus('已停止生成');
-        return;
+    const showReply = (content: string, status?: AiChatMessage['status']) => {
+      setAiMessages(content || status === 'streaming'
+        ? [...visibleHistory, { role: 'assistant', content, status }]
+        : visibleHistory);
+    };
+    void run(cfg, messagesForApi, (frame) => {
+      switch (frame.phase) {
+        case 'started':
+          setAiStatus('');
+          setInterpretedSignature(sigSnapshot);
+          showReply('', 'streaming');
+          break;
+        case 'streaming':
+          if (frame.channel === 'content') showReply(frame.content, 'streaming');
+          break;
+        case 'completed':
+        case 'incomplete':
+          showReply(frame.content);
+          setAiStatus(frame.phase === 'completed' ? '' : `生成未完整结束（${frame.finishReason}）`);
+          break;
+        case 'stopped':
+          showReply(frame.content);
+          setAiStatus('已停止生成');
+          break;
+        case 'failed':
+          showReply(frame.content);
+          setAiStatus(formatChartReadingError(frame.error, 'live'));
+          break;
       }
-      setAiMessages([...visibleHistory, { role: 'assistant', content: res.content }]);
-      setAiStatus(res.finishReason === 'stop' ? '' : `生成未完整结束（${res.finishReason}）`);
-    } catch (err) {
-      if (controller.signal.aborted) {
-        setAiStatus('已停止生成');
-      } else {
-        setAiStatus(
-          err instanceof TypeError
-            ? '无法连接 AI 服务，请检查接口地址或网络。'
-            : err instanceof Error
-              ? err.message
-              : 'AI 解读失败',
-        );
-      }
-    } finally {
-      if (aiAbortRef.current === controller) {
-        aiAbortRef.current = null;
-        setAiStreaming(false);
-      }
-    }
+    });
   };
 
   const sendChatMessage = (starterText?: string) => {
     const text = (starterText ?? chatDraft).trim();
-    if (!text || !formattedPrompt || aiStreaming || isUpdatingPrompt ||
+    if (!text || !formattedPrompt || isActive() || isUpdatingPrompt ||
       (interpretedSignature && interpretedSignature !== boardSignature)) return;
     onUserEngage?.();
     if (starterText === undefined) {
@@ -459,21 +419,17 @@ export function LivePromptAiDock({
     void runAiStream(apiMessages, nextVisible, boardSignature);
   };
 
-  const handleStopStreaming = () => {
-    aiAbortRef.current?.abort();
-    aiAbortRef.current = null;
-    setAiStreaming(false);
-  };
+  const handleStopStreaming = stop;
 
   const handleClearAi = () => {
-    handleStopStreaming();
+    reset();
     setAiMessages([]);
     setAiStatus('');
     setInterpretedSignature(null);
   };
 
   const handleReinterpretNewBoard = () => {
-    if (!formattedPrompt || aiStreaming || isUpdatingPrompt) return;
+    if (!formattedPrompt || isActive() || isUpdatingPrompt) return;
     onUserEngage?.();
     const firstUser = aiMessages.find((m) => m.role === 'user')?.content || '请结合新盘面重新解读';
     const nextVisible = [{ role: 'user' as const, content: firstUser }];
@@ -490,174 +446,41 @@ export function LivePromptAiDock({
   const bgSummaryParts: string[] = [];
   if (bgGender) bgSummaryParts.push(bgGender);
   if (bgBirthDate) bgSummaryParts.push(bgBirthDate);
-  const filledGuideCount =
-    (suppValues.subjectRole ? 1 : 0) +
-    (suppValues.timeHorizon ? 1 : 0) +
-    (suppValues.currentSituation.trim() ? 1 : 0) +
-    (suppValues.knownFacts.trim() ? 1 : 0) +
-    (suppValues.desiredOutcome.trim() ? 1 : 0);
+  const filledGuideCount = countPromptContextFields(suppValues);
   if (filledGuideCount > 0) bgSummaryParts.push(`背景+${filledGuideCount}`);
   const bgSummary = bgSummaryParts.join(' · ');
 
-  const renderGuidedSupplement = (compactInAi = false) => {
-    return (
-      <div className={cn('live-dock-guide-box', compactInAi && 'is-ai-compact')}>
-        <div className="live-dock-guide-row">
-          <button
-            type="button"
-            className={cn(
-              'live-dock-guide-trigger',
-              guideOpen && 'is-open',
-              filledGuideCount > 0 && 'has-filled',
-            )}
-            aria-expanded={guideOpen}
-            onClick={() => setGuideOpen((v) => !v)}
-          >
-            <span className="live-dock-guide-trigger-main">
-              <span className="live-dock-guide-trigger-label">补充背景</span>
-              {filledGuideCount > 0 ? (
-                <span className="live-dock-guide-count">{`已补 ${filledGuideCount} 项`}</span>
-              ) : null}
-            </span>
-            <span className="live-dock-guide-trigger-action">
-              <span>{guideOpen ? '收起' : '展开'}</span>
-              {guideOpen ? (
-                <ChevronUp size={14} aria-hidden="true" />
-              ) : (
-                <ChevronDown size={14} aria-hidden="true" />
-              )}
-            </span>
-          </button>
-
-          {!compactInAi ? (
-            <button
-              type="button"
-              className="live-dock-inspiration-btn"
-              onClick={() =>
-                openQuestionInspirationModal({
-                  method,
-                  mode: inferInspirationMode(method),
-                  selectedQuestion: question.trim(),
-                  onSelect: (selected) => {
-                    onChangeQuestion(selected);
-                    onUserEngage?.();
-                  },
-                })
-              }
-            >
-              <Sparkles size={13} aria-hidden="true" />
-              <span>问题灵感</span>
-            </button>
-          ) : null}
-        </div>
-
-        {guideOpen ? (
-          <div className="live-dock-guide-drawer">
-            <div className="live-dock-guide-pills-row">
-              <span className="live-dock-guide-row-label">所问对象</span>
-              <div className="live-dock-guide-pill-group">
-                {(['自己', '伴侣对象', '家人长辈', '职场合作方'] as const).map((roleVal) => {
-                  const active = suppValues.subjectRole === roleVal;
-                  return (
-                    <button
-                      key={roleVal}
-                      type="button"
-                      aria-pressed={active}
-                      className={cn('live-dock-guide-pill', active && 'is-active')}
-                      onClick={() =>
-                        setSuppValues((prev) => ({
-                          ...prev,
-                          subjectRole: prev.subjectRole === roleVal ? '' : roleVal,
-                        }))
-                      }
-                    >
-                      {roleVal}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="live-dock-guide-pills-row">
-              <span className="live-dock-guide-row-label">关注时间</span>
-              <div className="live-dock-guide-pill-group">
-                {(['近期几天', '一三个月', '半年一年', '长期走向'] as const).map((hVal) => {
-                  const active = suppValues.timeHorizon === hVal;
-                  return (
-                    <button
-                      key={hVal}
-                      type="button"
-                      aria-pressed={active}
-                      className={cn('live-dock-guide-pill', active && 'is-active')}
-                      onClick={() =>
-                        setSuppValues((prev) => ({
-                          ...prev,
-                          timeHorizon: prev.timeHorizon === hVal ? '' : hVal,
-                        }))
-                      }
-                    >
-                      {hVal}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <label className="live-dock-guide-field">
-              <span>事情起因</span>
-              <input
-                type="text"
-                className="workspace-ui-control"
-                placeholder="例如：刚提交转岗申请，目前还在等二面消息…"
-                value={suppValues.currentSituation}
-                onChange={(e) =>
-                  setSuppValues((prev) => ({ ...prev, currentSituation: e.target.value }))
-                }
-              />
-            </label>
-
-            <label className="live-dock-guide-field">
-              <span>已知线索</span>
-              <input
-                type="text"
-                className="workspace-ui-control"
-                placeholder="例如：已有竞争者人选，或预算/期限较紧…"
-                value={suppValues.knownFacts}
-                onChange={(e) =>
-                  setSuppValues((prev) => ({ ...prev, knownFacts: e.target.value }))
-                }
-              />
-            </label>
-
-            <label className="live-dock-guide-field">
-              <span>期望方向</span>
-              <input
-                type="text"
-                className="workspace-ui-control"
-                placeholder="例如：本周是否值得主动跟进，结果如何…"
-                value={suppValues.desiredOutcome}
-                onChange={(e) =>
-                  setSuppValues((prev) => ({ ...prev, desiredOutcome: e.target.value }))
-                }
-              />
-            </label>
-
-            {filledGuideCount > 0 ? (
-              <div className="live-dock-guide-footer">
-                <button
-                  type="button"
-                  className="live-dock-bg-clear"
-                  onClick={() => setSuppValues({ ...DEFAULT_SUPPLEMENTARY_VALUES })}
-                >
-                  清空补充
-                </button>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-    );
-  };
+  const renderGuidedSupplement = (compactInAi = false) => (
+    <PromptContextDrawer
+      values={suppValues}
+      onChange={setSuppValues}
+      open={guideOpen}
+      onToggle={() => setGuideOpen((v) => !v)}
+      compactInAi={compactInAi}
+      action={!compactInAi ? (
+        <button
+          type="button"
+          className="live-dock-inspiration-btn"
+          onClick={() => {
+            const targetMethod = method;
+            inspirationKeyRef.current = openQuestionInspirationModal({
+              method: targetMethod,
+              mode: inferInspirationMode(targetMethod),
+              selectedQuestion: question.trim(),
+              onSelect: (selected) => {
+                if (latestMethodRef.current !== targetMethod) return;
+                onChangeQuestion(selected);
+                onUserEngage?.();
+              },
+            });
+          }}
+        >
+          <Sparkles size={13} aria-hidden="true" />
+          <span>问题灵感</span>
+        </button>
+      ) : null}
+    />
+  );
 
   const renderBackgroundBar = (includeGuide = false) => (
     <div className="live-dock-bg-bar">
@@ -862,7 +685,14 @@ export function LivePromptAiDock({
 
           {aiStatus ? <div className="live-dock-status">{aiStatus}</div> : null}
 
-          <div ref={chatThreadRef} className="live-dock-chat-thread">
+          <div
+            ref={chatThreadRef}
+            className="live-dock-chat-thread"
+            onScroll={(event) => {
+              const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
+              nearThreadBottom.current = scrollHeight - scrollTop - clientHeight <= 80;
+            }}
+          >
             {aiMessages.length === 0 ? (
               <div className="live-dock-chat-empty">
                 <button

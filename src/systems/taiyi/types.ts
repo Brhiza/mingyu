@@ -29,6 +29,7 @@ export interface TaiyiResult {
   shiJiPalace: number;
   jiShenPosition: string;
   jiShenPalace: number;
+  setEyePosition: string;
   lordCount: number;
   guestCount: number;
   setCount: number;
@@ -49,6 +50,7 @@ export interface TaiyiResult {
   sixteenGods: { branch: string; god: string }[];
   /** 三门、五将与阴阳和的盘面条件；只记录可复算关系，不生成成败分数。 */
   conditions: import('./conditions').TaiyiRuleConditions;
+  adjudication: ReturnType<typeof import('./adjudication').evaluateTaiyiAdjudication>;
   judgments: string[];
   model: TaiyiModelInfo;
   evidenceAnalysis: import('./evidence').TaiyiEvidenceAnalysis;

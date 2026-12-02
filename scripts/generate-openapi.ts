@@ -1,19 +1,72 @@
 import { z } from 'zod';
+import { APP_VERSION } from '../src/app-version';
 import { resolveApiOrigin } from '../src/brand-config';
-import { inputSchemas, methodEnglishLabels, methodIds, methodLabels, repromptInput } from '../src/schema';
+import { createCalculateRequest, inputSchemas, methodEnglishLabels, methodIds, methodLabels, createRepromptRequest } from '../src/schema';
+import { isoTime, outputLanguage } from '../src/schemas/shared';
+import { domainErrorBodySchema } from '../src/domain-error';
 import { methodExamples } from './method-examples.mjs';
+
+const jsonObject = z.looseObject({});
+const responseFields = {
+  version: z.string(),
+  method: z.enum(methodIds),
+  currentTime: isoTime,
+  prompt: z.looseObject({ text: z.string() }),
+  outputLanguage,
+};
+const calculateResponseFields = {
+  ...responseFields,
+  promptOptions: jsonObject.optional(),
+  summary: z.looseObject({
+    title: z.string(),
+    tags: z.array(z.string()).optional(),
+    lines: z.array(z.string()).optional(),
+  }).optional(),
+};
+const fullResponse = z.looseObject({
+  ...calculateResponseFields,
+  data: jsonObject.describe('Method-specific calculation result / 依术数而定的完整盘面与结果'),
+}).meta({ not: { required: ['repromptToken'] } });
+const compactResponse = z.strictObject({
+  ...calculateResponseFields,
+  repromptToken: z.string().min(1),
+  pagination: z.strictObject({
+    range: jsonObject.optional(),
+    page: jsonObject.optional(),
+    comparison: jsonObject.optional(),
+    period: jsonObject.optional(),
+  }).optional(),
+});
+const repromptResponse = z.strictObject({
+  ...responseFields,
+  source: z.literal('caller-supplied-result'),
+});
 
 export function generateOpenApiDocument(serverUrl = resolveApiOrigin()) {
   const methodInputSchemas = Object.fromEntries(
-    methodIds.map((method) => [method, z.toJSONSchema(inputSchemas[method])]),
+    methodIds.map((method) => [method, z.toJSONSchema(inputSchemas[method], { io: 'input' })]),
+  );
+  const calculateInputComponents = Object.fromEntries(
+    methodIds.map((method) => {
+      const { $schema: _dialect, ...schema } = methodInputSchemas[method];
+      return [`CalculateInput-${method}`, schema];
+    }),
   );
 
-  const unauthorized = { description: 'Missing or invalid Bearer token / 缺少或无效访问令牌' };
+  const serviceError = (description: string) => ({
+    description,
+    content: { 'application/json': { schema: { $ref: '#/components/schemas/ServiceError' } } },
+  });
+  const remoteErrors = {
+    '422': serviceError('Computational budget exceeded / 超出远端计算预算'),
+    '503': serviceError('Required data temporarily unavailable / 计算所需资源暂不可用'),
+  };
+  const unauthorized = serviceError('Missing or invalid Bearer token / 缺少或无效访问令牌');
   return {
     openapi: '3.1.0',
     info: {
       title: 'Mingyu V2 (命语 V2) HTTP REST API',
-      version: '2.0.0',
+      version: APP_VERSION,
       description:
         `Stateless Chinese & Western metaphysics calculation and AI prompt engine covering ${methodIds.length} methods (BaZi, Zi Wei Dou Shu, Qi Men Dun Jia, Western Astrology, Tarot, Feng Shui, Almanac, Classics). Supports responseMode: "compact" with repromptToken and optional outputLanguage ("en", "zh-TW", "ja", "ko", "vi", or any language). / 无状态传统术数与占星排盘及 AI 提示词服务，覆盖 ${methodIds.length} 种术数与典籍入口。`,
       license: {
@@ -36,32 +89,22 @@ export function generateOpenApiDocument(serverUrl = resolveApiOrigin()) {
         },
       },
       schemas: {
+        ...calculateInputComponents,
         MethodId: {
           type: 'string',
           enum: [...methodIds],
           description: `Enabled ${methodIds.length} method IDs / 已开放的 ${methodIds.length} 种术数方法标识`,
         },
         CalculateRequest: {
-          type: 'object',
-          required: ['method', 'input'],
-          properties: {
-            method: { $ref: '#/components/schemas/MethodId' },
-            input: {
-              type: 'object',
-              description: 'Method-specific input object (query GET /api/schema?method=<id>). Accepts optional outputLanguage inside input or top-level. / 对应术数入参，可通过 /api/schema 查询。',
+          ...z.toJSONSchema(createCalculateRequest(methodIds), { io: 'input' }),
+          oneOf: methodIds.map((method) => ({
+            type: 'object',
+            required: ['method', 'input'],
+            properties: {
+              method: { const: method },
+              input: { $ref: `#/components/schemas/CalculateInput-${method}` },
             },
-            responseMode: {
-              type: 'string',
-              enum: ['full', 'compact'],
-              default: 'full',
-              description: 'Use "compact" to return summary, prompt.text, and repromptToken without the large data tree. / compact 模式仅返回摘要、prompt.text 与 repromptToken。',
-            },
-            outputLanguage: {
-              type: 'string',
-              description: 'Optional AI reading output language (e.g. "en", "zh-TW", "ja", "ko", "vi", or any language tag/name). Defaults to Simplified Chinese (zh-CN). / 可选 AI 解读输出语言，省略默认简体中文。',
-              example: 'en',
-            },
-          },
+          })),
           example: {
             method: 'bazi',
             input: methodExamples.bazi,
@@ -69,23 +112,17 @@ export function generateOpenApiDocument(serverUrl = resolveApiOrigin()) {
             outputLanguage: 'en',
           },
         },
-        RepromptRequest: {
+        RepromptRequest: z.toJSONSchema(createRepromptRequest(methodIds)),
+        CalculateResponse: {
           oneOf: [
-            {
-              type: 'object',
-              required: ['repromptToken', 'question'],
-              properties: {
-                repromptToken: { type: 'string', description: 'Compact repromptToken from prior compact calculation / 紧凑追问令牌' },
-                question: { type: 'string', minLength: 1, maxLength: 2000 },
-                prompt: { type: 'object', description: 'Optional prompt options override; pass {} to reset / 可选覆盖提示词选项' },
-                currentTime: { type: 'string', format: 'date-time' },
-                outputLanguage: { type: 'string', description: 'Optional output language override (inherits prior language if omitted) / 可选覆盖输出语言' },
-                method: { $ref: '#/components/schemas/MethodId' },
-              },
-            },
-            z.toJSONSchema(repromptInput),
+            { $ref: '#/components/schemas/FullCalculateResponse' },
+            { $ref: '#/components/schemas/CompactCalculateResponse' },
           ],
         },
+        FullCalculateResponse: z.toJSONSchema(fullResponse),
+        CompactCalculateResponse: z.toJSONSchema(compactResponse),
+        RepromptResponse: z.toJSONSchema(repromptResponse),
+        ServiceError: z.toJSONSchema(domainErrorBodySchema),
       },
     },
     paths: {
@@ -103,7 +140,7 @@ export function generateOpenApiDocument(serverUrl = resolveApiOrigin()) {
                     type: 'object',
                     properties: {
                       status: { type: 'string', example: 'ok' },
-                      version: { type: 'string', example: '2.0.0' },
+                      version: { type: 'string', example: APP_VERSION },
                       methodsCount: { type: 'integer', example: methodIds.length },
                     },
                   },
@@ -188,9 +225,14 @@ export function generateOpenApiDocument(serverUrl = resolveApiOrigin()) {
           },
           responses: {
             '401': unauthorized,
-            '200': { description: 'Success, returns chart summary/data & prompt.text / 计算成功' },
-            '400': { description: 'Validation error or disabled method / 参数校验失败或方法未启用' },
-            '413': { description: 'Request body exceeds 1 MiB / 请求体超过 1 MiB' },
+            '200': {
+              description: 'Success, returns full data or a compact reprompt token / 计算成功，返回完整盘面或紧凑追问令牌',
+              content: { 'application/json': { schema: { $ref: '#/components/schemas/CalculateResponse' } } },
+            },
+            '400': serviceError('Validation error or disabled method / 参数校验失败或方法未启用'),
+            '413': serviceError('Request body exceeds 1 MiB / 请求体超过 1 MiB'),
+            '500': serviceError('Internal error / 服务内部错误'),
+            ...remoteErrors,
           },
         },
       },
@@ -208,9 +250,14 @@ export function generateOpenApiDocument(serverUrl = resolveApiOrigin()) {
           },
           responses: {
             '401': unauthorized,
-            '200': { description: 'Follow-up prompt generated / 生成追问提示词成功' },
-            '400': { description: 'Invalid arguments or tampered chart / 参数无效或盘面不一致' },
-            '413': { description: 'Request body exceeds 1 MiB / 请求体超过 1 MiB' },
+            '200': {
+              description: 'Follow-up prompt generated / 生成追问提示词成功',
+              content: { 'application/json': { schema: { $ref: '#/components/schemas/RepromptResponse' } } },
+            },
+            '400': serviceError('Invalid arguments or tampered chart / 参数无效或盘面不一致'),
+            '413': serviceError('Request body exceeds 1 MiB / 请求体超过 1 MiB'),
+            '500': serviceError('Internal error / 服务内部错误'),
+            ...remoteErrors,
           },
         },
       },

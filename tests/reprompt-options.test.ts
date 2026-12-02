@@ -15,6 +15,7 @@ const methodOptions: Partial<Record<Method, Record<string, unknown>>> = {
   'number-energy': { topicId: 'general' }, 'chinese-name': { topicId: 'general' }, 'chinese-naming': { topicId: 'general' },
   tarot: { topicId: 'timing' }, lenormand: { topicId: 'timing' }, xiaoliuren: { topicId: 'timing' }, ssgw: { topicId: 'timing' },
   'sanshan-shengbei': { topicId: 'timing' },
+  'ziwei-cards': { schools: ['xingqing'] }, yapai: { schools: ['xiangyi'] },
   zhuge: { topicId: 'timing' }, runes: { schools: ['aettir'] }, horary: { schools: ['modern-horary'], includeClassics: true }, 'wuyun-liuqi': { topicId: 'timing' },
   'huangji-jingshi': { topicId: 'timing' }, jinkoujue: { topicId: 'timing' }, liuren: { topicId: 'timing' }, meihua: { topicId: 'timing' },
   liuyao: { topicId: 'timing' }, taiyi: { topicId: 'timing' }, qimen: { topicId: 'timing' }, 'qimen-lifetime': { schools: ['gongwei'] },

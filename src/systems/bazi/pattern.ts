@@ -35,10 +35,15 @@ export function buildOrdinaryPattern(pillars: Pillars, commanderStem: string) {
   const exposedHidden = hidden.map((item, index) => ({ ...item, hiddenIndex: index, positions: exposures(item.stem) }));
   const prioritized = exposedHidden.find((item) => item.positions.length && item.tenGod !== '比肩' && item.tenGod !== '劫财');
   const isStorage = '辰戌丑未'.includes(branch);
+  // 《子平真诠·论用神变化》以辛生寅月甲丙并透为财主官兼。
+  const companionPatterns = day === '辛' && branch === '寅' && exposures('甲').length && exposures('丙').length
+    ? [{ pattern: '正官格', rule: '正官' as const, stem: '丙', positions: exposures('丙'), isCommander: commanderStem === '丙' }]
+    : [];
   let pattern: string, source: string, selectedStem: string;
   if (lu[day] === branch) { pattern = '建禄格'; source = '月支禄位'; selectedStem = principal.stem; }
   else if (blade[day] === branch) { pattern = '月刃格'; source = '月支刃位'; selectedStem = principal.stem; }
   else if (principal.tenGod === '劫财') { pattern = '劫财格'; source = '月支本气'; selectedStem = principal.stem; }
+  else if (companionPatterns.length) { pattern = '正财格'; source = '月令甲丙并透，财主官兼'; selectedStem = '甲'; }
   else if (exposures(commanderStem).length && commanderGod !== '比肩' && commanderGod !== '劫财') { pattern = patternFor(commanderGod); source = '司权透干'; selectedStem = commanderStem; }
   else if (prioritized) { pattern = `${isStorage && prioritized.stem !== commanderStem ? '杂气' : ''}${prioritized.tenGod}格`; source = '月支藏干透干'; selectedStem = prioritized.stem; }
   else if (commanderGod !== '比肩' && commanderGod !== '劫财') { pattern = patternFor(commanderGod); source = '司权'; selectedStem = commanderStem; }
@@ -47,6 +52,7 @@ export function buildOrdinaryPattern(pillars: Pillars, commanderStem: string) {
   return { candidate: pattern, rule, source, selectedStem, dayMaster: day, monthBranch: branch,
     monthPrincipal: { stem: principal.stem, tenGod: principal.tenGod, rule: principalRule, pattern: patternFor(principal.tenGod) },
     commander: { stem: commanderStem, tenGod: commanderGod, isMonthHidden: hidden.some((item) => item.stem === commanderStem), positions: exposures(commanderStem), pattern: patternFor(commanderGod) },
+    ...(companionPatterns.length ? { companionPatterns } : {}),
     monthHiddenStems: exposedHidden,
     limitation: '仅为普通月令取格候选；特殊格另按所列条件模型核验，也未判断成败、调候或用神。' };
 }
@@ -61,12 +67,18 @@ export function summarizePattern(ordinary: ReturnType<typeof buildOrdinaryPatter
         : conger?.route && conger.status === '条件成立' ? { pattern: '从儿格', source: '从儿条件模型' }
           : extreme?.status === '条件成立' ? { pattern: extreme.candidate, source: '专旺或通用从格条件模型' }
             : null;
-  const external = patternMode === 'special-first' && specialPatterns.find((match) => match.status === '条件成立');
+  const external = patternMode === 'special-first' && specialPatterns.find((match) => match.id === 'jin-shen' && match.status === '条件成立');
   const externalChoice = external ? { pattern: external.name, source: '外格优先条件模型' } : null;
   const choice = patternMode === 'main-qi-first'
     ? { pattern: ordinary.monthPrincipal.pattern, source: '普通月令取格候选', ordinaryRule: ordinary.monthPrincipal.rule }
     : (specialChoice ?? externalChoice ?? { pattern: ordinary.candidate, source: '普通月令取格候选', ordinaryRule: ordinary.rule });
-  return { ...choice, ...(patternMode !== 'standard' ? { mode: patternMode } : {}), limitation: patternMode === 'special-first'
-      ? '化气、曲直、从财、从儿、专旺及通用从格优先，其次采用条件成立的外格，再取普通月令格；格局成败与最终用神见格局裁定与用神层。'
+  const companions = patternMode === 'special-first'
+    ? specialPatterns.filter((match) => match.name !== choice.pattern).map((match) => ({ name: match.name, status: match.status, basis: match.basis }))
+    : [];
+  return { ...choice,
+    ...(choice.pattern === ordinary.candidate && ordinary.companionPatterns?.length ? { companionPatterns: ordinary.companionPatterns } : {}),
+    ...(companions.length ? { externalCompanions: companions } : {}),
+    ...(patternMode !== 'standard' ? { mode: patternMode } : {}), limitation: patternMode === 'special-first'
+      ? '化气、曲直、从财、从儿、专旺及通用从格优先，其次采用火制得力的金神格，再取普通月令格；其余外格列为兼象；格局成败与最终用神见格局裁定与用神层。'
       : '按化气、曲直、从儿、从财、专旺、通用从格与普通月令路线完成一级排序；格局成败与最终用神见格局裁定与用神层。' };
 }

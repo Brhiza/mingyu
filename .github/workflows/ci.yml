@@ -36,14 +36,16 @@ jobs:
       - name: Run unit tests
         run: pnpm test
 
+      - name: Build standalone CLI bundle
+        run: pnpm build:cli
+
       - name: Build web & Worker assets (including API docs, OpenAPI, Skill ZIP)
+        env:
+          MINGYU_SKILL_CLI_PATH: dist-cli/mingyu.mjs
         run: pnpm build
 
       - name: Build standalone MCP bundle
         run: pnpm build:mcp
-
-      - name: Build standalone CLI bundle
-        run: pnpm build:cli
 
       - name: Build BaZi CLI preset
         run: pnpm build:cli-variant -- --preset=bazi

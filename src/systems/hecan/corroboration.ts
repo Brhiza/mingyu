@@ -1,3 +1,9 @@
+import { shortestArcDegrees } from '../astronomy/circle-math';
+import type { calculateBaziIndependentData } from '../bazi';
+import type { ZiweiExactData } from '../ziwei';
+import type { QimenLifetimeData } from '../qimen-lifetime';
+import { locateQimenLifetimeStage } from '../qimen/lifetime/stages';
+import { evaluateQimenStagePalaceFacts } from '../qimen/lifetime/palace-facts';
 import {
   alignBaziZiweiCharts,
   type BaziAlignmentLike,
@@ -6,6 +12,7 @@ import {
 } from '../bazi-ziwei-alignment';
 import {
   evaluateBaziZiweiCorroboration,
+  evaluateBaziZiweiTiming,
   type BaziZiweiCorroborationResult,
 } from '../bazi-ziwei-corroboration';
 import { extractHumanDesignDepth, extractQizhengDepth, extractSuyaoDepth, extractVedicDepth, joinHecanAnchors } from './evidence';
@@ -34,11 +41,6 @@ function asStr(v: unknown): string {
 
 function asNum(v: unknown): number | undefined {
   return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
-}
-
-function angularDiffDeg(a: number, b: number): number {
-  const diff = Math.abs((((a - b) % 360) + 360) % 360);
-  return diff > 180 ? 360 - diff : diff;
 }
 
 /** 仅由八字×紫微既有结构化 crossSystemBalance 派生摘要。 */
@@ -292,7 +294,7 @@ function evaluateHumanDesignAstrolabe(
 
   const hdSunLon = asNum(hdSun.lon);
   const astroSunLon = asNum(astroSun.longitude);
-  const diff = hdSunLon !== undefined && astroSunLon !== undefined ? angularDiffDeg(hdSunLon, astroSunLon) : undefined;
+  const diff = hdSunLon !== undefined && astroSunLon !== undefined ? shortestArcDegrees(hdSunLon, astroSunLon) : undefined;
   const aligned = diff !== undefined ? diff < 0.5 : true;
 
   const hdType = asRec(hdData.type);
@@ -354,6 +356,8 @@ function evaluateHumanDesignAstrolabe(
 function evaluateBaziQimenPair(
   baziChart: Record<string, unknown> | undefined,
   qimenData: Record<string, unknown> | undefined,
+  located: Awaited<ReturnType<typeof calculateBaziIndependentData>>['located'],
+  legacyEastern: boolean,
 ): HecanPairedCorroboration | undefined {
   if (!baziChart || baziChart.isThreePillars === true || !qimenData) return undefined;
   const base = asRec(qimenData.baseChart);
@@ -405,6 +409,39 @@ function evaluateBaziQimenPair(
     },
   ];
 
+  if (!legacyEastern && Array.isArray(base.jiuGongGe) && base.ganzhi && Array.isArray(qimenData.stages)) {
+    const qimen = qimenData as unknown as QimenLifetimeData;
+    const markerPalaces = [...dayMarkers, ...yearMarkers].flatMap((marker) => {
+      const palace = asNum(marker?.palace);
+      return asStr(marker?.layer) === 'tianPan' && palace !== undefined && qimen.baseChart.jiuGongGe.some((p) => p.gong === palace) ? [palace] : [];
+    });
+    const natalFacts = evaluateQimenStagePalaceFacts(qimen.baseChart, markerPalaces);
+    const selectedFacts = [...natalFacts.constraintFacts, ...natalFacts.supportFacts]
+      .filter((fact) => /门迫|击刑|入墓|吉格|凶格|旬空/.test(fact));
+    if (selectedFacts.length) items.push({
+      topic: '日干与年干天盘宫格制约',
+      signals: selectedFacts,
+      condition: '按各落宫实见门迫、击刑、入墓、旬空及吉凶格核验行动约束。',
+      kind: 'complement',
+    });
+    const stage = located ? locateQimenLifetimeStage(qimen, located.timestamp) : undefined;
+    if (located && stage && qimen.basis.stagePolicy.model === 'decadalGanzhi' && 'ganzhi' in stage && typeof stage.ganzhi === 'string') {
+      const cycle = located.cycle?.pillar.ganZhi;
+      const matched = cycle === stage.ganzhi;
+      const facts = evaluateQimenStagePalaceFacts(qimen.baseChart, stage.dominantPalaces.map((p) => p.palace), stage.ganzhi);
+      items.push({
+        topic: '同瞬大运干支与落宫',
+        signals: [
+          '八字大运' + (cycle ?? '童限') + '、流年' + located.year.ganZhi + '，奇门' + stage.title,
+          ...[...facts.supportFacts, ...facts.constraintFacts].filter((fact) => fact.startsWith('运干')),
+          ...facts.constraintFacts.filter((fact) => /门迫|击刑|入墓|凶格/.test(fact)).slice(0, 3),
+        ],
+        condition: '以同一参考瞬时定位分运；生克、格局和行动条件仍按各盘逐项核验。',
+        kind: matched ? 'corroboration' : 'divergence',
+      });
+    }
+  }
+
   return {
     id: 'bazi-qimen',
     title: '八字 × 奇门终身局（同源四柱干支 × 空间落宫对照）',
@@ -435,6 +472,7 @@ export function formatPairedCorroborationSection(pair: HecanPairedCorroboration)
 /** 计算并汇总全术数合参中的全部第一性原理同源结构化互证结果。 */
 export function evaluateHecanCorroborations(params: {
   computedSystems: readonly HecanSystemId[];
+  legacyEastern?: boolean;
   computedMap: Partial<Record<HecanSystemId, HecanComputedEntry>>;
 }): HecanCorroborationBundle {
   const { computedSystems, computedMap } = params;
@@ -442,6 +480,7 @@ export function evaluateHecanCorroborations(params: {
 
   const baziRaw = has('bazi') ? asRec(computedMap.bazi?.result.data) : undefined;
   const ziweiRaw = has('ziwei') ? asRec(computedMap.ziwei?.result.data) : undefined;
+  const baziData = baziRaw as unknown as Awaited<ReturnType<typeof calculateBaziIndependentData>> | undefined;
   const baziChart = asRec(baziRaw?.chart);
   const ziweiExact = ziweiRaw && !('unknown' in ziweiRaw) ? ziweiRaw : undefined;
 
@@ -460,6 +499,7 @@ export function evaluateHecanCorroborations(params: {
       baziZiwei = evaluateBaziZiweiCorroboration(
         baziChart as unknown as Parameters<typeof evaluateBaziZiweiCorroboration>[0],
         ziweiExact as unknown as Parameters<typeof evaluateBaziZiweiCorroboration>[1],
+        !params.legacyEastern && baziData?.located ? evaluateBaziZiweiTiming(baziData, ziweiExact as unknown as ZiweiExactData) : undefined,
       );
     } catch (error) {
       baziZiweiError = error instanceof Error ? error.message : String(error);
@@ -503,7 +543,7 @@ export function evaluateHecanCorroborations(params: {
     sameInstant(astroTime, isoTimestamp(basis(humanDesign)?.natalUtcIso))
       ? evaluateHumanDesignAstrolabe(humanDesign, astro) : undefined,
     sameInstant(asNum(basis(baziChart)?.utcTimestamp), asNum(basis(qimen)?.birthTimestamp))
-      ? evaluateBaziQimenPair(baziChart, qimen) : undefined,
+      ? evaluateBaziQimenPair(baziChart, qimen, baziData?.located ?? null, Boolean(params.legacyEastern)) : undefined,
   ];
   for (const pair of pairs) {
     if (!pair) continue;

@@ -55,6 +55,8 @@ test('宿曜占星：三九秘法方向性（角0 vs 房3 近距离安坏主客�
   assert.equal(basePolicy.data.person1.lunarDate.isLeapMonth, true);
   assert.equal(basePolicy.data.person1.lunarDate.effectiveMonth, 2);
   assert.equal(splitPolicy.data.person1.lunarDate.effectiveMonth, 3);
+  assert.match(splitPolicy.prompt.text, /农历闰2月16日｜宿曜按三月起例/);
+  assert.doesNotMatch(splitPolicy.prompt.text, /农历闰3月16日/);
   assert.notEqual(basePolicy.data.person1.lunarMansion.name, splitPolicy.data.person1.lunarMansion.name);
 });
 

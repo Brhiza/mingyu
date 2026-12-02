@@ -1,4 +1,6 @@
-import type { FortuneSource } from '../../systems/fortune';
+import { timeReverseRangePayload } from '../../v2-ui/history-codec';
+import { applyGlobalRulesToPayload, GLOBAL_RULES_STORAGE_KEY, loadGlobalRules } from '../../web-settings';
+import { runCalculateInBackground } from '../../workers/calc-runner';
 import type { FortuneScope } from '../../systems/fortune/types';
 import type { PersonalCase } from '../../v2-ui/cases-store';
 
@@ -207,12 +209,11 @@ export interface FortuneQueryParams {
 }
 
 const HOME_FORTUNE_PREVIEW_PREFIX = 'mingyu.home.fortune.v6:';
-const GLOBAL_RULES_STORAGE_KEY = 'mingyu:global-rules:v1';
 const MAX_FORTUNE_CACHE_ENTRIES = 20;
 
-const resultCache = new Map<string, FortuneCacheResult>();
-const inFlightDataRequests = new Map<string, Promise<FortuneCacheResult>>();
-const inFlightPromptRequests = new Map<string, Promise<FortuneCacheResult>>();
+type FortuneCacheEntry = { result: FortuneCacheResult; hasPrompt: boolean };
+const resultCache = new Map<string, FortuneCacheEntry>();
+const inFlightRequests = new Map<string, Promise<FortuneCacheResult>>();
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
@@ -247,7 +248,7 @@ function readGlobalRulesSignature(): string {
   }
 }
 
-function hashStringShort(text: string): string {
+export function hashFortuneInput(text: string): string {
   let h = 2166136261;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);
@@ -266,9 +267,16 @@ export function buildFortuneCacheKey(params: FortuneQueryParams): string {
   const { scope, year, month, day, selectedCase } = params;
   const datePart = formatTargetDateKey(scope, year, month, day);
   const casePart = selectedCase
-    ? `${selectedCase.id}:${selectedCase.updatedAt ?? ''}:${selectedCase.reverseSource ? 'rev' : 'std'}`
+    ? `${selectedCase.id}:${hashFortuneInput(JSON.stringify([
+        selectedCase.updatedAt, selectedCase.name, selectedCase.gender, selectedCase.calendar,
+        selectedCase.isLeapMonth, selectedCase.year, selectedCase.month, selectedCase.day,
+        selectedCase.birthTimeKind, selectedCase.timeIndex, selectedCase.birthHour, selectedCase.birthMinute,
+        selectedCase.birthSecond, selectedCase.useTrueSolarTime, selectedCase.birthPlace, selectedCase.longitude,
+        selectedCase.latitude, selectedCase.timeZoneId, selectedCase.timezone,
+        selectedCase.reverseSource, selectedCase.timeReverseBirthRange,
+      ]))}`
     : 'general';
-  const rulesSig = hashStringShort(readGlobalRulesSignature());
+  const rulesSig = hashFortuneInput(readGlobalRulesSignature());
   return `${scope}:${datePart}:${casePart}:${rulesSig}`;
 }
 
@@ -298,8 +306,8 @@ function writePreviewToSession(cacheKey: string, preview: HomeFortunePreview): v
 }
 
 export function readCachedHomeFortunePreview(cacheKey: string): HomeFortunePreview | null {
-  const mem = resultCache.get(cacheKey);
-  if (mem) return mem.preview;
+  const cached = readMemoryCache(cacheKey);
+  if (cached) return cached.result.preview;
   if (typeof sessionStorage === 'undefined') return null;
   try {
     const raw = sessionStorage.getItem(`${HOME_FORTUNE_PREVIEW_PREFIX}${cacheKey}`);
@@ -317,13 +325,17 @@ export function readCachedHomeFortunePreview(cacheKey: string): HomeFortunePrevi
 }
 
 export function getCachedFortuneResult(cacheKey: string): FortuneCacheResult | null {
-  return resultCache.get(cacheKey) ?? null;
+  const cached = readMemoryCache(cacheKey);
+  return cached?.hasPrompt ? cached.result : null;
 }
 
-function setMemoryCache(cacheKey: string, entry: FortuneCacheResult): void {
-  const prev = resultCache.get(cacheKey);
-  const merged: FortuneCacheResult =
-    prev && prev.promptText && !entry.promptText ? { ...entry, promptText: prev.promptText } : entry;
+function readMemoryCache(cacheKey: string): FortuneCacheEntry | undefined {
+  const cached = resultCache.get(cacheKey);
+  if (cached) setMemoryCache(cacheKey, cached);
+  return cached;
+}
+
+function setMemoryCache(cacheKey: string, entry: FortuneCacheEntry): void {
   if (resultCache.has(cacheKey)) {
     resultCache.delete(cacheKey);
   } else if (resultCache.size >= MAX_FORTUNE_CACHE_ENTRIES) {
@@ -332,7 +344,7 @@ function setMemoryCache(cacheKey: string, entry: FortuneCacheResult): void {
       resultCache.delete(oldestKey);
     }
   }
-  resultCache.set(cacheKey, merged);
+  resultCache.set(cacheKey, entry);
 }
 
 function cacheDailyPreviewIfToday(cacheKey: string, params: FortuneQueryParams, dateKey: string, preview: HomeFortunePreview) {
@@ -344,7 +356,7 @@ function cacheDailyPreviewIfToday(cacheKey: string, params: FortuneQueryParams, 
   }
 }
 
-export async function buildFortunePayload(params: FortuneQueryParams): Promise<Record<string, unknown>> {
+export async function buildFortunePayload(params: FortuneQueryParams, rules = loadGlobalRules()): Promise<Record<string, unknown>> {
   const { scope, year, month, day, selectedCase } = params;
   const target =
     scope === 'daily'
@@ -365,7 +377,9 @@ export async function buildFortunePayload(params: FortuneQueryParams): Promise<R
   };
 
   if (selectedCase) {
-    if (selectedCase.reverseSource) {
+    if (selectedCase.timeReverseBirthRange) {
+      raw.birthRange = timeReverseRangePayload(selectedCase.timeReverseBirthRange);
+    } else if (selectedCase.reverseSource) {
       raw.birthRange = {
         start: toIsoRangeEndpoint(selectedCase.reverseSource.intervalStart),
         end: toIsoRangeEndpoint(selectedCase.reverseSource.intervalEnd),
@@ -395,112 +409,55 @@ export async function buildFortunePayload(params: FortuneQueryParams): Promise<R
     }
   }
 
-  const { applyGlobalRulesToPayload } = await import('../../web-settings');
-  return applyGlobalRulesToPayload('fortune', raw, true) as Record<string, unknown>;
+  return applyGlobalRulesToPayload('fortune', raw, true, rules) as Record<string, unknown>;
 }
 
-/**
- * 轻量直算今日/当月/当年运势结构化盘面（跳过全量 Zod Schema 与大型 AI 提示词构建），
- * 首页与切换日期均优先走此通道实现首帧极速出数。
- */
-export function loadFortuneDataOnly(params: FortuneQueryParams): Promise<FortuneCacheResult> {
+export function loadFortuneDataOnly(
+  params: FortuneQueryParams,
+  { previewOnly = false }: { previewOnly?: boolean } = {},
+): Promise<FortuneCacheResult> {
   const cacheKey = buildFortuneCacheKey(params);
-  const cached = resultCache.get(cacheKey);
-  if (cached) {
-    return Promise.resolve(cached);
-  }
+  const cached = readMemoryCache(cacheKey);
+  if (cached && (cached.hasPrompt || previewOnly)) return Promise.resolve(cached.result);
 
-  const existing = inFlightDataRequests.get(cacheKey);
-  if (existing) {
-    return existing;
-  }
+  const requestKey = previewOnly ? `${cacheKey}:preview` : cacheKey;
+  const existing = inFlightRequests.get(cacheKey) ?? inFlightRequests.get(requestKey);
+  if (existing) return existing;
 
-  const dateKey = formatTargetDateKey(params.scope, params.year, params.month, params.day);
+  const rules = loadGlobalRules();
   const task = (async () => {
-    const [payload, { fortuneDataOnly }] = await Promise.all([
-      buildFortunePayload(params),
-      import('../../systems/fortune'),
-    ]);
-    const { question, prompt: _prompt, currentTime, ...source } = payload as FortuneSource & {
-      question: string;
-      prompt?: unknown;
-      currentTime?: string;
-    };
-    const data = (await fortuneDataOnly(source, question, currentTime)) as unknown as FortuneCalculatedData;
-    const entry: FortuneCacheResult = {
-      data,
-      promptText: '',
-      preview: deriveHomeFortunePreview(data, dateKey),
-    };
-    setMemoryCache(cacheKey, entry);
-    cacheDailyPreviewIfToday(cacheKey, params, dateKey, entry.preview);
-    return resultCache.get(cacheKey) ?? entry;
-  })();
-
-  inFlightDataRequests.set(cacheKey, task);
-  void task.finally(() => {
-    if (inFlightDataRequests.get(cacheKey) === task) {
-      inFlightDataRequests.delete(cacheKey);
+    const payload = await buildFortunePayload(params, rules);
+    let data: FortuneCalculatedData;
+    let promptText = '';
+    if (previewOnly) {
+      const [{ fortuneDataOnly }, { fortuneInput }] = await Promise.all([
+        import('../../systems/fortune'),
+        import('../../schemas/birth'),
+      ]);
+      const { question, currentTime, prompt: _prompt, ...source } = fortuneInput.parse(payload);
+      data = await fortuneDataOnly(source, question, currentTime);
+    } else {
+      const [res, { distillPromptForUser }] = await Promise.all([
+        runCalculateInBackground<{ data: FortuneCalculatedData; prompt?: { text: string } }>(
+          'fortune', payload, { promptGuidance: rules.prompt },
+        ),
+        import('../../prompt-profile'),
+      ]);
+      data = res.data;
+      const rawPrompt = res.prompt?.text ?? '';
+      promptText = distillPromptForUser(rawPrompt, { includeClassics: rules.prompt.includeClassics }) || rawPrompt;
     }
-  });
+    const dateKey = formatTargetDateKey(params.scope, params.year, params.month, params.day);
+    const result = { data, promptText, preview: deriveHomeFortunePreview(data, dateKey) };
+    const fullResult = previewOnly ? getCachedFortuneResult(cacheKey) : null;
+    if (fullResult) return fullResult;
+    setMemoryCache(cacheKey, { result, hasPrompt: !previewOnly });
+    cacheDailyPreviewIfToday(cacheKey, params, dateKey, result.preview);
+    return result;
+  })().finally(() => inFlightRequests.delete(requestKey));
+
+  inFlightRequests.set(requestKey, task);
   return task;
 }
 
-/** 为运势页补充完整的 AI 提示词与追问签名（后台静默生成，不阻塞主盘面呈现）。 */
-export function ensureFortunePrompt(params: FortuneQueryParams): Promise<FortuneCacheResult> {
-  const cacheKey = buildFortuneCacheKey(params);
-  const cached = resultCache.get(cacheKey);
-  if (cached && cached.promptText) {
-    return Promise.resolve(cached);
-  }
-
-  const existing = inFlightPromptRequests.get(cacheKey);
-  if (existing) {
-    return existing;
-  }
-
-  const dateKey = formatTargetDateKey(params.scope, params.year, params.month, params.day);
-  const task = (async () => {
-    const [
-      payload,
-      { runCalculateInBackground },
-      { loadGlobalRules },
-      { distillPromptForUser },
-    ] = await Promise.all([
-      buildFortunePayload(params),
-      import('../../workers/calc-runner'),
-      import('../../web-settings'),
-      import('../../prompt-profile'),
-    ]);
-
-    const rules = loadGlobalRules();
-    const res = (await runCalculateInBackground('fortune', payload, {
-      promptGuidance: rules.prompt,
-    })) as {
-      data: FortuneCalculatedData;
-      prompt?: { text: string };
-    };
-
-    const cleanPrompt =
-      distillPromptForUser(res.prompt?.text ?? '', { includeClassics: rules.prompt.includeClassics }) ||
-      res.prompt?.text ||
-      '';
-
-    const entry: FortuneCacheResult = {
-      data: res.data,
-      promptText: cleanPrompt,
-      preview: deriveHomeFortunePreview(res.data, dateKey),
-    };
-    setMemoryCache(cacheKey, entry);
-    cacheDailyPreviewIfToday(cacheKey, params, dateKey, entry.preview);
-    return entry;
-  })();
-
-  inFlightPromptRequests.set(cacheKey, task);
-  void task.finally(() => {
-    if (inFlightPromptRequests.get(cacheKey) === task) {
-      inFlightPromptRequests.delete(cacheKey);
-    }
-  });
-  return task;
-}
+export const ensureFortunePrompt = loadFortuneDataOnly;

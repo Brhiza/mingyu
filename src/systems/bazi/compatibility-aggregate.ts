@@ -3,9 +3,10 @@ import type { BaziPillar, PillarName } from './pillars';
 
 type Candidate = { index: number | null; pillars: Record<PillarName, BaziPillar> };
 type Compatibility = ReturnType<typeof buildBaziCompatibility>;
+type PairRelation = Compatibility['comparisons'][number]['relations'][number];
 type Fact =
   | { kind: '日主关系'; value: Compatibility['dayMasterRelation'] }
-  | { kind: '跨柱关系'; person1Pillar: PillarName; person2Pillar: PillarName; name: string; values: string[]; subtype?: string }
+  | ({ kind: '跨柱关系'; person1Pillar: PillarName; person2Pillar: PillarName; relationKind: PairRelation['kind'] } & Omit<PairRelation, 'kind'>)
   | { kind: '跨盘组合'; value: Compatibility['combinations'][number] }
   | { kind: '双向十神'; value: Compatibility['tenGodMappings'][number] };
 
@@ -18,7 +19,7 @@ export function aggregateBaziCompatibility(first: Candidate[], second: Candidate
     const evidence = buildBaziCompatibility(a.pillars, b.pillars);
     const entries: Fact[] = [
       { kind: '日主关系', value: evidence.dayMasterRelation },
-      ...evidence.comparisons.flatMap((pair) => pair.relations.map((item) => ({ kind: '跨柱关系' as const, person1Pillar: pair.person1Pillar, person2Pillar: pair.person2Pillar, ...item }))),
+      ...evidence.comparisons.flatMap((pair) => pair.relations.map(({ kind: relationKind, ...item }) => ({ kind: '跨柱关系' as const, person1Pillar: pair.person1Pillar, person2Pillar: pair.person2Pillar, relationKind, ...item }))),
       ...evidence.combinations.map((value) => ({ kind: '跨盘组合' as const, value })),
       ...evidence.tenGodMappings.map((value) => ({ kind: '双向十神' as const, value })),
     ];

@@ -1,4 +1,5 @@
 // Facts are derived only from a freshly calculated chart. Saved charts are checked before this runs.
+import { getXunHead } from '../ganzhi-foundation';
 import type { JinkoujueData, JinkoujueFourPosition, JinkoujueMovement } from './types';
 
 export interface JinkoujuePositionFact {
@@ -56,7 +57,7 @@ export interface JinkoujueFocusFact {
 export interface JinkoujueCounterEvidenceFact {
   key: string;
   ownerKey: string;
-  type: '旬空' | '月令限制' | '受克' | '主证受限';
+  type: '旬空' | '四大空亡' | '月令限制' | '受克' | '主证受限';
   status: '已触发';
   detail: string;
   promptText: string;
@@ -133,7 +134,34 @@ function buildRelationFact(
   };
 }
 
+const FOUR_GREAT_VOID: Record<string, '水' | '金' | null> = {
+  甲子: '水', 甲戌: null, 甲申: '金', 甲午: '水', 甲辰: null, 甲寅: '金',
+};
+
+export function analyzeFourGreatVoid(chart: JinkoujueData) {
+  const xunHead = getXunHead(chart.ganzhi.day);
+  const voidElement = FOUR_GREAT_VOID[xunHead];
+  const { renYuan, guiShen, jiangShen, diFen } = chart.positions;
+  const positions = [renYuan, guiShen, jiangShen, diFen].map(({ name, element, elementBasis }) => ({
+    name, element, elementBasis, isVoid: element === voidElement, isUsePosition: name === chart.yinYangUse.usePosition,
+  }));
+  return { xunHead, voidElement, positions, usePositionIsVoid: positions.some((position) => position.isUsePosition && position.isVoid),
+    source: '《六壬神课金口诀古本·四大空亡》' };
+}
+
+export function formatJinkoujueUseLine(data: JinkoujueData, fourGreatVoid: ReturnType<typeof analyzeFourGreatVoid>, legacy = false) {
+  const position = Object.values(data.positions).find(({ name }) => name === data.yinYangUse.usePosition)!;
+  const dayVoidText = position.isVoid ? '落日旬空' : '未落日旬空';
+  const fourGreatVoidText = fourGreatVoid.usePositionIsVoid ? `落四大空亡（${fourGreatVoid.voidElement}）` : '未落四大空亡';
+  const explicit = `${position.promptText.replace(/；(?:旬空|不空)$/u, '')}；${dayVoidText}；${fourGreatVoidText}`;
+  const from = legacy ? explicit : position.promptText;
+  const to = legacy ? position.promptText : explicit;
+  return data.mainLine.replace(`取${from}为用`, () => `取${to}为用`);
+}
+
 export function analyzeJinkoujueEvidence(data: JinkoujueData) {
+  const fourGreatVoid = analyzeFourGreatVoid(data);
+  const mainLine = formatJinkoujueUseLine(data, fourGreatVoid);
   const { diFen, jiangShen, guiShen, renYuan } = data.positions;
   const relationPairs = [
     [guiShen, jiangShen, data.relations.guiToJiang],
@@ -224,6 +252,19 @@ export function analyzeJinkoujueEvidence(data: JinkoujueData) {
         limitation: COUNTER_LIMITATION,
       });
     }
+    if (fourGreatVoid.voidElement === position.element) {
+      const detail = `${position.position}（${position.element}）落四大空亡`;
+      counterEvidenceFacts.push({
+        key: `jinkoujue:counter:four-great-void:${position.position}`,
+        ownerKey: position.key,
+        type: '四大空亡',
+        status: '已触发',
+        detail,
+        promptText: detail,
+        sources: [fourGreatVoid.source],
+        limitation: COUNTER_LIMITATION,
+      });
+    }
     if (position.constraints.some((item) => item.startsWith('月令'))) {
       counterEvidenceFacts.push({
         key: `jinkoujue:counter:season:${position.position}`,
@@ -258,7 +299,7 @@ export function analyzeJinkoujueEvidence(data: JinkoujueData) {
     (position) => position.position === data.yinYangUse.usePosition,
   );
   const mainPositionConstrained =
-    Boolean(usePosition?.constraints.length) ||
+    fourGreatVoid.usePositionIsVoid || Boolean(usePosition?.constraints.length) ||
     counterEvidenceFacts.some((fact) => fact.type === '受克' && fact.ownerKey === usePosition?.key);
   const summaryFact: JinkoujueEvidenceSummaryFact = {
     key: 'jinkoujue:evidence-summary',
@@ -267,7 +308,7 @@ export function analyzeJinkoujueEvidence(data: JinkoujueData) {
     relationCount: relations.length,
     focusCount: focusFacts.length,
     counterCount: counterEvidenceFacts.length,
-    promptText: `金口诀证据：四位${positions.length}项、关系${relations.length}项、焦点${focusFacts.length}项、反证${counterEvidenceFacts.length}项；主线${data.mainLine}`,
+    promptText: `金口诀证据：四位${positions.length}项、关系${relations.length}项、焦点${focusFacts.length}项、反证${counterEvidenceFacts.length}项；主线${mainLine}`,
     sources: ['阴阳次第五用', '五动三动', '四位生克与空亡月令核验'],
     limitation: '证据汇总只统计四位、关系、焦点与反证覆盖，不得按数量生成吉凶总分或成功率',
   };
@@ -314,5 +355,5 @@ export function analyzeJinkoujueEvidence(data: JinkoujueData) {
       '计算事实只证明地分、月将、贵神、遁干与发用如何形成当前课体；不证明现实结论' as const,
   };
 
-  return { key: 'jinkoujue:evidence' as const, status: '已计算' as const, mainLine: data.mainLine, calculationFact, positions, relations, movementFacts, focusFacts, counterEvidenceFacts, summaryFact };
+  return { key: 'jinkoujue:evidence' as const, status: '已计算' as const, mainLine, calculationFact, positions, relations, movementFacts, focusFacts, counterEvidenceFacts, summaryFact, fourGreatVoid };
 }

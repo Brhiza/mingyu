@@ -15,7 +15,8 @@ test('独立双盘覆盖十种关系、双向十神及流派任务', async () =>
     const result = await calculate('bazi-synastry', { ...base, relationship, prompt: { schools: ['ziping', 'mangpai'] } });
     assert.equal(result.data.compatibility.comparisons.length, 16);
     assert.equal(result.data.compatibility.tenGodMappings.length, 8);
-    assert.equal(result.data.compatibility.usefulGodCoverage.status, '待计算');
+    assert.equal(result.data.compatibility.usefulGodCoverage.status, result.data.compatibility.finalUsefulGodCoverage.person1FromPerson2.status);
+    assert.equal(result.data.compatibility.usefulGodCoverage.status, '已判定');
     assert.ok(result.data.compatibility.spousePalaceDeep);
     assert.ok(['双向喜用覆盖', '单向喜用覆盖', '未见喜用覆盖', '资料不足'].includes(result.data.compatibility.usefulGodComplementarity.level));
     assert.match(result.prompt.text, /互补等级：/);
@@ -131,4 +132,28 @@ test('八字双盘支持双方最终用神跨盘覆盖与指定时刻双人岁�
   const saved = JSON.parse(JSON.stringify(result));
   const followed = await reprompt({ method: 'bazi-synastry', result: saved, question: '今年合作要注意什么？' });
   assert.match(followed.prompt.text, /【双方岁运合参】/);
+});
+
+test('日支按结构枚举核对六合、冲、害、刑及跨柱制衡', async () => {
+  const person = (month: number, day: number) => ({
+    year: 2024, month, day, timezone: 8, clock: { kind: 'exact', hour: 12, minute: 0, second: 0 },
+  });
+  for (const fixture of [
+    { dates: [person(1, 1), person(1, 26)], pillars: ['甲子', '己丑'], kinds: ['tianhe', 'liuhe'], branch: '六合', pattern: '天地德合' },
+    { dates: [person(1, 1), person(1, 7)], pillars: ['甲子', '庚午'], kinds: ['tiankediChong', 'tianchong', 'liuchong'], branch: '六冲', pattern: '天克地冲' },
+    { dates: [person(1, 1), person(1, 8)], pillars: ['甲子', '辛未'], kinds: ['liuhai'], branch: '相害', pattern: '日柱冲刑害' },
+    { dates: [person(2, 23), person(2, 14)], pillars: ['丁巳', '戊申'], kinds: ['liuhe', 'po', 'xing'], branch: '六合', pattern: '日柱合刑并见' },
+  ]) {
+    const result = await calculate('bazi-synastry', { ...base, person1: fixture.dates[0], person2: fixture.dates[1] });
+    const { spousePalaceDeep: spouse, synastryBalance: balance, comparisons, combinations } = result.data.compatibility;
+    assert.deepEqual([spouse.person1DayGanZhi, spouse.person2DayGanZhi], fixture.pillars);
+    assert.deepEqual(spouse.relations.map(({ kind }: { kind: string }) => kind), fixture.kinds);
+    assert.equal(spouse.branchRelation, fixture.branch);
+    assert.equal(balance.dayPillarPattern, fixture.pattern);
+    if (fixture.kinds.includes('xing')) assert.match(spouse.judgment, /合刑并存/);
+    const predicates = comparisons.flatMap((pair: { relations: Array<{ kind: string }> }) => pair.relations);
+    assert.equal(balance.harmonyCount, combinations.length + predicates.filter(({ kind }: { kind: string }) => ['tianhe', 'liuhe'].includes(kind)).length);
+    assert.equal(balance.clashHarmCount, predicates.filter(({ kind }: { kind: string }) => ['tianchong', 'liuchong', 'liuhai', 'xing'].includes(kind)).length);
+    if (fixture.branch === '六冲') assert.ok(balance.crossPillarModulations.some((line: string) => /冲中有合.*地支六合/.test(line)));
+  }
 });

@@ -1,100 +1,115 @@
 import * as React from 'react';
+import {
+  closePlaceModalSession,
+  closeQuestionInspirationSession,
+  closeTermModalSession,
+  getModalBusSnapshot,
+  subscribeModalBus,
+} from '../modal-bus';
 
 const MODAL_HISTORY_FLAG = '__mingyuModal';
 
-function hasModalHistoryState(): boolean {
-  if (typeof window === 'undefined') return false;
-  const state = window.history.state as Record<string, unknown> | null;
-  return Boolean(state && state[MODAL_HISTORY_FLAG] === true);
+type ModalDismissLayer = {
+  id: string;
+  dismiss: () => void;
+};
+
+export function closeWorkspacePortalModals(): void {
+  const { place, inspiration } = getModalBusSnapshot();
+  closeTermModalSession();
+  if (inspiration) closeQuestionInspirationSession(inspiration.key);
+  if (place) closePlaceModalSession(place.key);
 }
 
-/**
- * 为移动端 / Android PWA 硬件返回键提供“先关顶层弹窗、再退页面”的历史栈协同。
- * 与主路由 popstate 监听共用 `consumePopState()`，避免竞态与多余跳转。
- */
-export function useModalBackDismiss({
-  isOpen,
-  onDismiss,
-}: {
-  isOpen: boolean;
-  onDismiss: () => void;
-}): { consumePopState: () => boolean } {
-  const isOpenRef = React.useRef(isOpen);
-  isOpenRef.current = isOpen;
-  const onDismissRef = React.useRef(onDismiss);
-  onDismissRef.current = onDismiss;
-
-  const pushedRef = React.useRef(false);
-  const ignoringSelfBackRef = React.useRef(false);
-  const ignoreTimerRef = React.useRef<number | null>(null);
-
-  React.useEffect(() => {
-    if (typeof window === 'undefined') return;
-
-    if (isOpen) {
-      if (!pushedRef.current && !hasModalHistoryState()) {
-        try {
-          const prev =
-            window.history.state && typeof window.history.state === 'object'
-              ? (window.history.state as Record<string, unknown>)
-              : {};
-          window.history.pushState(
-            { ...prev, [MODAL_HISTORY_FLAG]: true },
-            '',
-            window.location.href,
-          );
-          pushedRef.current = true;
-        } catch {
-          pushedRef.current = false;
-        }
-      }
-      return;
-    }
-
-    if (pushedRef.current) {
-      pushedRef.current = false;
-      if (hasModalHistoryState()) {
-        ignoringSelfBackRef.current = true;
-        if (ignoreTimerRef.current !== null) {
-          window.clearTimeout(ignoreTimerRef.current);
-        }
-        ignoreTimerRef.current = window.setTimeout(() => {
-          ignoringSelfBackRef.current = false;
-          ignoreTimerRef.current = null;
-        }, 250);
-        try {
-          window.history.back();
-        } catch {
-          ignoringSelfBackRef.current = false;
-        }
-      }
-    }
-  }, [isOpen]);
-
-  React.useEffect(() => {
-    return () => {
-      if (ignoreTimerRef.current !== null) {
-        window.clearTimeout(ignoreTimerRef.current);
-      }
-    };
-  }, []);
-
-  const consumePopState = React.useCallback((): boolean => {
-    if (ignoringSelfBackRef.current) {
-      ignoringSelfBackRef.current = false;
-      if (ignoreTimerRef.current !== null) {
-        window.clearTimeout(ignoreTimerRef.current);
-        ignoreTimerRef.current = null;
-      }
-      return true;
-    }
-    if (isOpenRef.current && pushedRef.current) {
-      pushedRef.current = false;
-      onDismissRef.current();
-      return true;
-    }
-    return false;
-  }, []);
-
-  return { consumePopState };
+function getTopPortalDismiss(): (() => void) | undefined {
+  const { place, inspiration, term } = getModalBusSnapshot();
+  const newestKey = Math.max(place?.key ?? 0, inspiration?.key ?? 0, term?.key ?? 0);
+  if (place?.key === newestKey) return () => closePlaceModalSession(place.key);
+  if (inspiration?.key === newestKey) return () => closeQuestionInspirationSession(inspiration.key);
+  if (term?.key === newestKey) return closeTermModalSession;
 }
+
+export function createModalBackDismiss(host: Pick<Window, 'history' | 'location'>) {
+  const { history, location } = host;
+  let reactLayers: ModalDismissLayer[] = [];
+  let guardUrl: string | undefined;
+
+  const getGuard = (): true | 'dismissed' | undefined => history.state?.[MODAL_HISTORY_FLAG];
+  const syncGuard = () => {
+    const guard = getGuard();
+    const open = reactLayers.length > 0 || Boolean(getTopPortalDismiss());
+    guardUrl = guard ? location.href : undefined;
+    if (open ? guard === true : guard !== true) return;
+
+    try {
+      const state = { ...history.state, [MODAL_HISTORY_FLAG]: open ? true : 'dismissed' };
+      if (guard) history.replaceState(state, '', location.href);
+      else history.pushState(state, '', location.href);
+      guardUrl = location.href;
+    } catch {
+      // The browser may restrict history writes until the document is interactive.
+    }
+  };
+
+  return {
+    syncGuard,
+    parkGuard() {
+      if (getGuard() !== true) return;
+      try {
+        history.replaceState({ ...history.state, [MODAL_HISTORY_FLAG]: 'dismissed' }, '', location.href);
+      } catch {
+        // Navigation can still proceed if the history entry is read-only.
+      }
+    },
+    setReactLayers(layers: ModalDismissLayer[]) {
+      const next = new Map(layers.map((layer) => [layer.id, layer]));
+      const ordered: ModalDismissLayer[] = [];
+      for (const { id } of reactLayers) {
+        const layer = next.get(id);
+        if (layer) ordered.push(layer);
+        next.delete(id);
+      }
+      reactLayers = [...ordered, ...next.values()];
+      syncGuard();
+    },
+    consumePopState(): boolean {
+      const fromGuard = guardUrl === location.href && !getGuard();
+      guardUrl = getGuard() ? location.href : undefined;
+      if (!fromGuard) return false;
+
+      const dismissPortal = getTopPortalDismiss();
+      const dismissLayer = dismissPortal ?? reactLayers.pop()?.dismiss;
+      if (dismissLayer) {
+        dismissLayer();
+        syncGuard();
+      } else {
+        // A button-close parks the guard synchronously so it can't undo a route push.
+        // A later browser Back skips the parked entry's identical underlying URL.
+        history.back();
+      }
+      return true;
+    },
+  };
+}
+
+/** 让浏览器返回键每次关闭一层弹窗。 */
+export function useModalBackDismiss(layers: ModalDismissLayer[]) {
+  const [controller] = React.useState(() =>
+    typeof window === 'undefined' ? null : createModalBackDismiss(window),
+  );
+
+  React.useLayoutEffect(() => {
+    if (!controller) return;
+    return subscribeModalBus(controller.syncGuard);
+  }, [controller]);
+  React.useLayoutEffect(() => {
+    controller?.setReactLayers(layers);
+  });
+
+  return {
+    consumePopState: controller?.consumePopState ?? ignorePopState,
+    parkGuard: controller?.parkGuard ?? ignorePopState,
+  };
+}
+
+const ignorePopState = () => false;

@@ -1,6 +1,51 @@
 export type AiMessage = { role: 'system' | 'user' | 'assistant'; content: string; submittedAt?: string };
 export type AiConfig = { baseUrl: string; apiKey?: string; model: string };
 export const BUILTIN_AI_BASE_URL = 'builtin://site';
+export const BUILTIN_CHAT_REQUEST_BYTES = 1024 * 1024;
+export const BUILTIN_CHAT_MAX_RAW_MESSAGES = 128;
+export const MAX_AGENT_TOOL_CALLS_PER_ROUND = 8;
+export const AGENT_TOOL_CALL_LIMIT_FINISH_REASON = 'tool_call_limit';
+
+export function isInterruptedAgentFinishReason(reason: string | null | undefined): boolean {
+  return reason != null && reason !== 'stop' && reason !== 'tool_calls';
+}
+
+const MAX_BUILTIN_MESSAGES = 32;
+const MAX_AGENT_TOOL_ARGUMENT_LENGTH = 256 * 1024;
+const MAX_AGENT_TOOL_IDENTIFIER_LENGTH = 256;
+const MAX_AGENT_TOOL_EXTRA_CONTENT_BYTES = 256 * 1024;
+const MAX_AGENT_TOOL_EXTRA_CONTENT_DEPTH = 24;
+const MAX_COMPLETION_RESPONSE_BYTES = 4 * 1024 * 1024;
+
+export class BuiltinChatSizeError extends Error {}
+export class AiCompletionSizeError extends Error {}
+
+export function fitBuiltinChatMessages(messages: readonly AiMessage[], maxBytes: number): AiMessage[] {
+  const encoder = new TextEncoder();
+  if (messages.length <= MAX_BUILTIN_MESSAGES && encoder.encode(JSON.stringify(messages)).byteLength <= maxBytes) return [...messages];
+  const size = (message: AiMessage) => encoder.encode(JSON.stringify(message)).byteLength + 1;
+  let split = 0;
+  while (messages[split]?.role === 'system') split++;
+  const fixed = messages.slice(0, split);
+  let used = 1 + fixed.reduce((total, message) => total + size(message), 0);
+  if (fixed.length > MAX_BUILTIN_MESSAGES || used > maxBytes) {
+    throw new BuiltinChatSizeError('内置 AI 的固定系统上下文超出消息数量或字节限制。');
+  }
+  const turnStarts = messages.flatMap((message, index) => message.role === 'user' ? [index] : []);
+  if (!turnStarts.length && split < messages.length) turnStarts.push(split);
+  let first = messages.length;
+  for (let index = turnStarts.length - 1; index >= 0; index--) {
+    const start = turnStarts[index];
+    const turnSize = messages.slice(start, first).reduce((total, message) => total + size(message), 0);
+    if (fixed.length + messages.length - start > MAX_BUILTIN_MESSAGES || used + turnSize > maxBytes) {
+      if (first === messages.length) throw new BuiltinChatSizeError('固定系统上下文与最近一轮对话合计超出内置 AI 限制。');
+      break;
+    }
+    used += turnSize;
+    first = start;
+  }
+  return [...fixed, ...messages.slice(first)];
+}
 
 export interface AgentToolDefinition {
   type: 'function';
@@ -14,6 +59,7 @@ export interface AgentToolDefinition {
 export interface AgentToolCall {
   id: string;
   type: 'function';
+  extra_content?: Record<string, unknown>;
   function: {
     name: string;
     arguments: string;
@@ -21,8 +67,9 @@ export interface AgentToolCall {
 }
 
 export type AgentApiMessage =
-  | { role: 'system' | 'user'; content: string }
-  | { role: 'assistant'; content: string | null; tool_calls?: AgentToolCall[] }
+  | { role: 'system'; content: string }
+  | { role: 'user'; content: string }
+  | { role: 'assistant'; content: string | null; reasoning_content?: string; tool_calls?: AgentToolCall[] }
   | { role: 'tool'; tool_call_id: string; name?: string; content: string };
 
 export interface StreamAgentCallbacks {
@@ -34,6 +81,7 @@ export interface StreamAgentCallbacks {
 export interface StreamAgentTurnResult {
   content: string;
   reasoning?: string;
+  reasoning_content?: string;
   toolCalls: AgentToolCall[];
   finishReason: string;
 }
@@ -101,12 +149,82 @@ function extractReasoningText(obj: Record<string, unknown> | undefined): string 
   return '';
 }
 
-function endpoint(baseUrl: string, path: string) {
+function parseBaseUrl(baseUrl: string): URL {
   let url: URL;
   try { url = new URL(baseUrl.trim()); } catch { throw new Error('模型接口地址无效。'); }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error('模型接口地址须为不含账号、查询参数或片段的 HTTP(S) 地址。');
+  return url;
+}
+
+function endpoint(baseUrl: string, path: string) {
+  const url = parseBaseUrl(baseUrl);
   url.pathname = `${url.pathname.replace(/\/+$/, '')}/${path}`;
   return url.toString();
+}
+
+export interface AgentProviderOrigin {
+  baseUrl: string;
+  model: string;
+}
+
+export function normalizeAgentProviderOrigin(value: unknown): AgentProviderOrigin | undefined {
+  if (!isJsonObject(value)) return;
+  const { baseUrl, model } = value;
+  if (typeof baseUrl !== 'string' || baseUrl.length > 4096 || typeof model !== 'string' || model.length > 512 || !model.trim()) return;
+  try {
+    const url = parseBaseUrl(baseUrl);
+    const canonicalBaseUrl = url.origin + url.pathname.replace(/\/+$/, '');
+    if (canonicalBaseUrl.length <= 4096) return { baseUrl: canonicalBaseUrl, model: model.trim() };
+  } catch { /* Invalid or credential-bearing URLs cannot establish provenance. */ }
+}
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+export function sanitizeToolCallExtraContent(value: unknown): Record<string, unknown> | undefined {
+  if (!isJsonObject(value)) return;
+  const invalid = Symbol();
+  let budget = MAX_AGENT_TOOL_EXTRA_CONTENT_BYTES;
+  function copyJsonValue(entry: unknown, depth: number): unknown {
+    if (--budget < 0 || depth > MAX_AGENT_TOOL_EXTRA_CONTENT_DEPTH) return invalid;
+    if (typeof entry === 'string') return (budget -= entry.length) >= 0 ? entry : invalid;
+    if (typeof entry === 'number') return Number.isFinite(entry) ? entry : invalid;
+    if (entry === null || typeof entry === 'boolean') return entry;
+    if (Array.isArray(entry)) {
+      const items: unknown[] = [];
+      for (const item of entry) {
+        const copy = copyJsonValue(item, depth + 1);
+        if (copy === invalid) return invalid;
+        items.push(copy);
+      }
+      return items;
+    }
+    if (!isJsonObject(entry)) return invalid;
+    const entries: [string, unknown][] = [];
+    for (const [key, item] of Object.entries(entry)) {
+      if ((budget -= key.length) < 0) return invalid;
+      const copy = copyJsonValue(item, depth + 1);
+      if (copy === invalid) return invalid;
+      entries.push([key, copy]);
+    }
+    return Object.fromEntries(entries);
+  }
+  // Drop the entire field when invalid. Truncation could corrupt an opaque signature.
+  const copy = copyJsonValue(value, 0);
+  if (isJsonObject(copy) && new TextEncoder().encode(JSON.stringify(copy)).byteLength <= MAX_AGENT_TOOL_EXTRA_CONTENT_BYTES) return copy;
+}
+
+function mergeToolCallExtraContent(previous: Record<string, unknown>, delta: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...previous,
+    ...Object.fromEntries(Object.entries(delta).map(([key, value]) => {
+      const existing = Object.hasOwn(previous, key) ? previous[key] : undefined;
+      return [key, isJsonObject(existing) && isJsonObject(value) ? mergeToolCallExtraContent(existing, value) : value];
+    })),
+  };
 }
 
 function headers(apiKey?: string, json = true): HeadersInit {
@@ -138,8 +256,44 @@ function waitFor<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
 
 type CompletionPiece = Record<string, unknown> & {
   content?: unknown;
-  tool_calls?: Array<{ index?: unknown; id?: unknown; type?: unknown; function?: { name?: unknown; arguments?: unknown } }>;
+  tool_calls?: Array<{
+    index?: unknown; id?: unknown; type?: unknown; extra_content?: unknown;
+    function?: { name?: unknown; arguments?: unknown };
+  }>;
 };
+
+type ToolCallFragment = {
+  sequence: number;
+  id: string;
+  name: string;
+  args: string;
+  extra: Record<string, unknown> | undefined;
+  invalid: boolean;
+};
+
+type ToolCallSlot = {
+  call: AgentToolCall;
+  fragments: ToolCallFragment[];
+  invalid: boolean;
+};
+
+function createToolCallSlot(): ToolCallSlot {
+  return { call: { id: '', type: 'function', function: { name: '', arguments: '' } }, fragments: [], invalid: false };
+}
+
+function appendToolCallFragment(slot: ToolCallSlot, fragment: ToolCallFragment) {
+  const { call } = slot;
+  const { id, name, args, extra, invalid } = fragment;
+  slot.invalid ||= invalid || (id !== '' && call.id !== '' && call.id !== id);
+  if (id) call.id = id;
+  call.function.name += name;
+  call.function.arguments += args;
+  if (extra) {
+    const merged = call.extra_content ? sanitizeToolCallExtraContent(mergeToolCallExtraContent(call.extra_content, extra)) : extra;
+    if (merged) call.extra_content = merged;
+  }
+  slot.fragments.push(fragment);
+}
 
 async function decodeCompletion(
   url: string,
@@ -157,25 +311,45 @@ async function decodeCompletion(
   const tail = timeout('已收到模型终止帧。');
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   let content = '', reasoning = '', finishReason: string | undefined;
+  let nativeReasoning: string | undefined;
+  let streaming: boolean | undefined;
+  let buffer = '';
+  let dataLines: string[] = [];
   let done = false;
-  const calls = new Map<number, AgentToolCall>();
-  const invalidCallIndexes = new Set<number>();
+  let responseBytes = 0;
+  let argumentLength = 0;
+  let fragmentSequence = 0;
+  let preserveArrivalOrder = false;
+  const calls = new Map<number | string, ToolCallSlot>();
   const emitReasoning = (text: string) => {
+    callerSignal?.throwIfAborted();
     reasoning += text;
     callbacks.onReasoning?.(text);
   };
   const splitter = createThinkTagSplitter((text) => {
+    callerSignal?.throwIfAborted();
     content += text;
     callbacks.onText?.(text);
   }, emitReasoning);
-  const toolCalls = () => [...calls.entries()].sort(([a], [b]) => a - b).map(([index, call]) => ({
+  const toolCalls = () => [...calls.entries()].sort(([a, first], [b, second]) => {
+    // A late index identifies a slot without changing its position in a mixed batch.
+    if (!preserveArrivalOrder && typeof a === 'number' && typeof b === 'number') return a - b;
+    return first.fragments[0].sequence - second.fragments[0].sequence;
+  }).map(([, { call, invalid }]) => ({
     ...call,
-    id: invalidCallIndexes.has(index) ? '' : call.id,
+    id: invalid ? '' : call.id,
     function: { ...call.function },
+    ...(call.extra_content && { extra_content: structuredClone(call.extra_content) }),
   }));
   const progress = () => {
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => controller.abort(timeout('模型流长时间没有进展，已保留收到的内容。')), STREAM_IDLE_TIMEOUT_MS);
+  };
+  const rejectToolBatch = (reason: string) => {
+    // Discard the round before exposing a partial batch for execution.
+    calls.clear();
+    finishReason = reason;
+    done = true;
   };
   const consume = (raw: string, streaming: boolean) => {
     let parsed: { choices?: Array<{ delta?: CompletionPiece; message?: CompletionPiece; finish_reason?: unknown }>; error?: { message?: unknown } };
@@ -187,29 +361,100 @@ async function decodeCompletion(
     }
     const choice = parsed.choices?.[0];
     const piece = streaming ? choice?.delta : choice?.message;
+    const changes = agent && Array.isArray(piece?.tool_calls) ? piece.tool_calls : [];
+    if (changes.length > MAX_AGENT_TOOL_CALLS_PER_ROUND) {
+      rejectToolBatch(AGENT_TOOL_CALL_LIMIT_FINISH_REASON);
+      return;
+    }
+    if (typeof piece?.reasoning_content === 'string') nativeReasoning = (nativeReasoning ?? '') + piece.reasoning_content;
     const thought = extractReasoningText(piece);
     if (thought) emitReasoning(thought);
     const text = typeof piece?.content === 'string' ? piece.content : '';
     if (text) splitter.push(text);
-    const changes = agent && Array.isArray(piece?.tool_calls) ? piece.tool_calls : [];
+    const isOmitted = (value: unknown) => value === undefined || (streaming && value === null);
     for (const [position, part] of changes.entries()) {
-      if (!part || typeof part !== 'object') continue;
-      const index = typeof part.index === 'number' ? part.index : streaming ? 0 : position;
-      const call = calls.get(index) ?? { id: '', type: 'function', function: { name: '', arguments: '' } };
-      if (!Number.isSafeInteger(index) || index < 0 || (part.type !== undefined && part.type !== 'function')
-        || (part.id !== undefined && (typeof part.id !== 'string' || !part.id || (call.id && call.id !== part.id)))
-        || (part.function?.name !== undefined && typeof part.function.name !== 'string')
-        || (part.function?.arguments !== undefined && typeof part.function.arguments !== 'string')) invalidCallIndexes.add(index);
-      if (typeof part.id === 'string' && part.id) call.id = part.id;
-      if (typeof part.function?.name === 'string') call.function.name += part.function.name;
-      if (typeof part.function?.arguments === 'string') call.function.arguments += part.function.arguments;
-      calls.set(index, call);
+      if (!part || typeof part !== 'object' || Array.isArray(part)) {
+        rejectToolBatch('tool_calls');
+        return;
+      }
+      let slot: number | string;
+      const id = typeof part.id === 'string' ? part.id : '';
+      if (part.index !== undefined) {
+        slot = typeof part.index === 'number' ? part.index : NaN;
+      } else if (!streaming) {
+        slot = position;
+      } else if (id) {
+        slot = [...calls].find(([, entry]) => entry.call.id === id)?.[0] ?? id;
+      } else {
+        const indexlessSlots = [...calls.keys()].filter((key) => typeof key === 'string');
+        if (indexlessSlots.length !== 1) {
+          rejectToolBatch('tool_calls');
+          return;
+        }
+        slot = indexlessSlots[0];
+      }
+      const existing = calls.get(slot);
+      // An index with an assigned ID already identifies a call. Conflicting IDs fail validation below.
+      const indexless = streaming && typeof slot === 'number' && Number.isSafeInteger(slot) && slot >= 0 && id && !existing?.call.id
+        ? calls.get(id)
+        : undefined;
+      const rawName = part.function?.name;
+      const name = typeof rawName === 'string' ? rawName : '';
+      const args = typeof part.function?.arguments === 'string' ? part.function.arguments : '';
+      const nameLength = (existing?.call.function.name.length ?? 0) + (indexless?.call.function.name.length ?? 0) + name.length;
+      if (argumentLength + args.length > MAX_AGENT_TOOL_ARGUMENT_LENGTH
+        || nameLength > MAX_AGENT_TOOL_IDENTIFIER_LENGTH
+        || id.length > MAX_AGENT_TOOL_IDENTIFIER_LENGTH) {
+        rejectToolBatch(AGENT_TOOL_CALL_LIMIT_FINISH_REASON);
+        return;
+      }
+      let entry = existing ?? indexless ?? createToolCallSlot();
+      if (indexless) {
+        calls.delete(id);
+        if (existing) {
+          // Both slots can have received intervening fragments before the ID tied them together.
+          entry = createToolCallSlot();
+          const fragments = [...existing.fragments, ...indexless.fragments].sort((a, b) => a.sequence - b.sequence);
+          for (const fragment of fragments) appendToolCallFragment(entry, fragment);
+        }
+      }
+      const idOmitted = isOmitted(part.id) || (typeof slot === 'string' && part.id === '');
+      appendToolCallFragment(entry, {
+        sequence: fragmentSequence++,
+        id,
+        name,
+        args,
+        extra: sanitizeToolCallExtraContent(part.extra_content),
+        invalid: (typeof slot === 'number' && (!Number.isSafeInteger(slot) || slot < 0))
+          || (!isOmitted(part.type) && part.type !== 'function')
+          || (!idOmitted && !id)
+          || (!isOmitted(rawName) && typeof rawName !== 'string')
+          || (part.function?.arguments !== undefined && typeof part.function.arguments !== 'string'),
+      });
+      argumentLength += args.length;
+      calls.set(slot, entry);
+      if (typeof slot === 'string') preserveArrivalOrder = true;
+      if (calls.size > MAX_AGENT_TOOL_CALLS_PER_ROUND) {
+        // An anonymous index can still merge with a call that arrived by ID alone.
+        let indexedCount = 0;
+        let identifiedCount = 0;
+        for (const [key, { call }] of calls) {
+          if (typeof key === 'number') indexedCount++;
+          if (call.id) identifiedCount++;
+        }
+        if (indexedCount > MAX_AGENT_TOOL_CALLS_PER_ROUND || identifiedCount > MAX_AGENT_TOOL_CALLS_PER_ROUND) {
+          rejectToolBatch(AGENT_TOOL_CALL_LIMIT_FINISH_REASON);
+          return;
+        }
+      }
     }
-    if (changes.length) callbacks.onToolCallDelta?.(toolCalls());
+    callerSignal?.throwIfAborted();
+    if (changes.length && calls.size <= MAX_AGENT_TOOL_CALLS_PER_ROUND) callbacks.onToolCallDelta?.(toolCalls());
     if (text || thought || changes.length) progress();
     if (typeof choice?.finish_reason === 'string' && choice.finish_reason) {
       if (finishReason === undefined || choice.finish_reason === 'content_filter'
-        || (finishReason === 'tool_calls' && choice.finish_reason !== 'tool_calls')) {
+        || (finishReason === 'tool_calls' && choice.finish_reason !== 'tool_calls')
+        || (agent && finishReason === 'stop' && isInterruptedAgentFinishReason(choice.finish_reason))) {
         finishReason = choice.finish_reason;
       }
       if (streaming && tailTimer === undefined) {
@@ -231,9 +476,8 @@ async function decodeCompletion(
     reader = response.body.getReader();
     const decoder = new TextDecoder();
     const contentType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
-    let streaming = contentType === 'text/event-stream' ? true : contentType?.includes('json') ? false : undefined;
-    let buffer = '';
-    let dataLines: string[] = [];
+    streaming = contentType === 'text/event-stream' ? true : contentType?.includes('json') ? false : undefined;
+    let skipLeadingLf = false;
 
     const event = () => {
       if (!dataLines.length) return;
@@ -256,32 +500,41 @@ async function decodeCompletion(
         if (final) { consume(buffer, false); done = true; }
         return;
       }
+      if (skipLeadingLf && buffer) {
+        if (buffer.startsWith('\n')) buffer = buffer.slice(1);
+        skipLeadingLf = false;
+      }
       while (!done) {
         const match = /\r\n|\r|\n/.exec(buffer);
-        if (!match || (!final && match[0] === '\r' && match.index === buffer.length - 1)) break;
+        if (!match) break;
         line(buffer.slice(0, match.index));
         buffer = buffer.slice(match.index + match[0].length);
-      }
-      if (final && !done) {
-        if (buffer) line(buffer);
-        event();
+        skipLeadingLf = match[0] === '\r' && !buffer;
       }
     };
 
-    try {
-      while (!done) {
-        const chunk = await waitFor(reader.read(), signal);
-        if (chunk.done) {
-          buffer += decoder.decode();
-          drain(true);
-          break;
-        }
-        buffer += decoder.decode(chunk.value, { stream: true });
-        if (streaming === false) progress();
-        drain(false);
+    while (!done) {
+      let chunk: ReadableStreamReadResult<Uint8Array>;
+      try {
+        chunk = await waitFor(reader.read(), signal);
+      } catch (error) {
+        callerSignal?.throwIfAborted();
+        if (error !== tail && finishReason !== 'stop' && finishReason !== 'tool_calls') throw error;
+        break;
       }
-    } catch (error) {
-      if (error !== tail || callerSignal?.aborted) throw error;
+      callerSignal?.throwIfAborted();
+      if (chunk.done) {
+        buffer += decoder.decode();
+        drain(true);
+        break;
+      }
+      responseBytes += chunk.value.byteLength;
+      if (responseBytes > MAX_COMPLETION_RESPONSE_BYTES) {
+        throw new AiCompletionSizeError('模型完成响应超过 4 MiB 大小限制。');
+      }
+      buffer += decoder.decode(chunk.value, { stream: true });
+      if (streaming === false) progress();
+      drain(false);
     }
   } finally {
     clearTimeout(idleTimer);
@@ -290,14 +543,33 @@ async function decodeCompletion(
       void reader.cancel().catch(() => undefined);
       reader.releaseLock();
     }
-    splitter.end();
+    if (!callerSignal?.aborted) splitter.end();
   }
-  if (!done && !finishReason) throw new Error('模型流提前中断，已保留收到的内容。');
+  callerSignal?.throwIfAborted();
+  if (calls.size > MAX_AGENT_TOOL_CALLS_PER_ROUND) rejectToolBatch(AGENT_TOOL_CALL_LIMIT_FINISH_REASON);
   const completedCalls = toolCalls();
-  if (!content && !completedCalls.length && finishReason !== 'length' && finishReason !== 'content_filter' && !(agent && finishReason === 'tool_calls')) {
+  if (!done && !finishReason && (!agent || buffer.trim() || dataLines.length || (!content && !reasoning && !completedCalls.length))) {
+    throw new Error('模型流提前中断，已保留收到的内容。');
+  }
+  // The finish reason records the model outcome independently of the stream terminator.
+  if (streaming && (done || agent)) finishReason ??= 'missing_finish_reason';
+  // Gemini SSE can end with "stop" after sending a complete tool batch.
+  if (agent && finishReason === 'stop' && completedCalls.length && streaming) finishReason = 'tool_calls';
+  const agentTerminal = agent && finishReason !== undefined;
+  if (!content && !completedCalls.length && finishReason !== 'length' && finishReason !== 'content_filter' && !agentTerminal) {
     throw new Error(agent ? '模型未返回文本或工具调用。' : '模型未返回文本内容。');
   }
-  return { content, ...(reasoning ? { reasoning } : {}), toolCalls: completedCalls, finishReason: finishReason ?? (completedCalls.length ? 'missing_finish_reason' : 'stop') };
+  return {
+    content,
+    ...(reasoning ? { reasoning } : {}),
+    ...(nativeReasoning !== undefined ? { reasoning_content: nativeReasoning } : {}),
+    toolCalls: completedCalls,
+    finishReason: finishReason ?? (completedCalls.length ? 'missing_finish_reason' : 'stop'),
+  };
+}
+
+function serializeCompletionRequest(body: object): string {
+  return JSON.stringify({ ...body, stream: true });
 }
 
 function completionRequest(body: object, apiKey?: string, builtin = false): RequestInit {
@@ -307,7 +579,7 @@ function completionRequest(body: object, apiKey?: string, builtin = false): Requ
     credentials: builtin ? 'same-origin' : 'omit',
     redirect: 'error',
     referrerPolicy: 'no-referrer',
-    body: JSON.stringify({ ...body, stream: true }),
+    body: serializeCompletionRequest(body),
   };
 }
 
@@ -324,14 +596,17 @@ export async function streamChat(
   const builtin = config.baseUrl.trim() === BUILTIN_AI_BASE_URL;
   if (!builtin && !config.model.trim()) throw new Error('请填写模型名称。');
   const requestUrl = builtin ? '/api/ai/chat' : endpoint(config.baseUrl, 'chat/completions');
-  const init = completionRequest({
-    ...(builtin ? {} : { model: config.model.trim() }),
-    messages: messages.map(({ role, content, submittedAt }) => ({
-      role,
-      content: role === 'user' && submittedAt ? `${content}\n\n【本次发送时间（UTC）】\n${submittedAt}` : content,
-    })),
-  }, config.apiKey, builtin);
-  const { toolCalls: _, ...result } = await decodeCompletion(requestUrl, init, { onText, onReasoning }, signal, fetcher, false);
+  const outbound = messages.map(({ role, content, submittedAt }) => ({
+    role,
+    content: role === 'user' && submittedAt ? `${content}\n\n【本次发送时间（UTC）】\n${submittedAt}` : content,
+  }));
+  const body = { messages: outbound, ...(builtin ? {} : { model: config.model.trim() }) };
+  if (builtin) {
+    const envelopeBytes = new TextEncoder().encode(serializeCompletionRequest({ ...body, messages: [] })).byteLength - 2;
+    body.messages = fitBuiltinChatMessages(outbound, BUILTIN_CHAT_REQUEST_BYTES - envelopeBytes);
+  }
+  const init = completionRequest(body, config.apiKey, builtin);
+  const { toolCalls: _, reasoning_content: _nativeReasoning, ...result } = await decodeCompletion(requestUrl, init, { onText, onReasoning }, signal, fetcher, false);
   return result;
 }
 
@@ -344,8 +619,11 @@ export async function streamAgentCompletion(
   signal?: AbortSignal,
   fetcher: typeof fetch = fetch,
 ): Promise<StreamAgentTurnResult> {
-  if (!config.model.trim()) throw new Error('请填写模型名称。');
   if (!messages.length) throw new Error('对话消息不能为空。');
+  if (config.baseUrl.trim() === BUILTIN_AI_BASE_URL) {
+    throw new Error('站内内置 AI 仅支持盘面与运势解读，多轮工具对话请配置支持工具调用的自定义模型接口。');
+  }
+  if (!config.model.trim()) throw new Error('请填写模型名称。');
   const init = completionRequest({
     model: config.model.trim(),
     messages,

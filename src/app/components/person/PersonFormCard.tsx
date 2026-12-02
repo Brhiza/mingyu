@@ -1,3 +1,4 @@
+import { toast } from '../../../components/ui/toast';
 import * as React from 'react';
 import { CalendarDays, FolderOpen } from 'lucide-react';
 import {
@@ -13,7 +14,7 @@ import {
   getTimeIndexFromClock,
   getTrueSolarTimeHintLabel,
   setActiveCaseId,
-  upsertPersonalCase,
+  savePersonalCase,
   type PersonalCase,
   type TimeIndexValue,
 } from '../../../v2-ui/cases-store';
@@ -133,6 +134,7 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
       Boolean(defaultSaveToCase),
     );
     const [wheelOpen, setWheelOpen] = React.useState(false);
+    const [personRevision, setPersonRevision] = React.useState(0);
     const [manualDateMode, setManualDateMode] = React.useState(false);
     const [wheelDraft, setWheelDraft] = React.useState<string[]>([]);
     const [wheelQuickText, setWheelQuickText] = React.useState('');
@@ -164,10 +166,17 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
       emitChange = true,
     ) => {
       const previous = personRef.current;
-      if (nextPerson.id === previous.id && nextPerson.birthTimeKind === previous.birthTimeKind &&
+      if (emitChange && nextPerson.id === previous.id && nextPerson.birthTimeKind === previous.birthTimeKind &&
           (nextPerson.birthHour !== previous.birthHour || nextPerson.birthMinute !== previous.birthMinute ||
             nextPerson.birthSecond !== previous.birthSecond || nextPerson.timeIndex !== previous.timeIndex)) {
         nextPerson = { ...nextPerson, birthTimeKind: undefined };
+      }
+      if (emitChange && previous.timeReverseBirthRange && nextPerson.timeReverseBirthRange === previous.timeReverseBirthRange &&
+          (['year', 'month', 'day', 'calendar', 'isLeapMonth', 'birthHour', 'birthMinute', 'birthSecond',
+            'timeIndex', 'birthTimeKind', 'birthPlace', 'timezone', 'timeZoneId', 'longitude', 'latitude',
+            'useTrueSolarTime', 'reverseSource'] as const).some((key) => nextPerson[key] !== previous[key])) {
+        nextPerson = { ...nextPerson, timeReverseBirthRange: undefined,
+          birthTimeKind: nextPerson.birthTimeKind === 'candidate-midpoint' ? undefined : nextPerson.birthTimeKind };
       }
       personRef.current = nextPerson;
       inputModeRef.current = nextMode;
@@ -180,6 +189,13 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
       }
     };
 
+    const replacePerson = (next: Partial<PersonalCase>, emitChange = false) => {
+      const replacement = normalizeInitialPerson(next, forcePrecise);
+      commitPerson(replacement, deriveInputMode(replacement), saveToCaseRef.current, false);
+      setPersonRevision((value) => value + 1);
+      if (emitChange) onChange?.(replacement, { inputMode: inputModeRef.current, saveToCase: saveToCaseRef.current });
+    };
+
     const stripReverse = (p: PersonalCase): PersonalCase =>
       p.reverseSource ? { ...p, reverseSource: null } : p;
 
@@ -188,12 +204,8 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
       () => ({
         getPerson: () => ({ ...personRef.current }),
         setPerson: (next) => {
-          const merged = normalizeInitialPerson(
-            { ...personRef.current, ...next },
-            forcePrecise,
-          );
-          const derivedMode = deriveInputMode(merged);
-          commitPerson(merged, derivedMode, saveToCaseRef.current, false);
+          // Existing workspace callers use this entry point for complete case replacements.
+          replacePerson(next);
         },
         getInputMode: () => inputModeRef.current,
         setInputMode: (mode) => {
@@ -201,6 +213,7 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
           setInputModeState(mode);
         },
         shouldSaveToCase: () => saveToCaseRef.current,
+        setSaveToCase: (save) => commitPerson(personRef.current, inputModeRef.current, save, false),
         validate: () =>
           validatePersonalCase(personRef.current, {
             label: role === 'partner' ? '命主二' : '命主一',
@@ -210,7 +223,7 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
           }),
         saveToCasesStore: () => {
           const cur = personRef.current;
-          const saved = upsertPersonalCase(cur, cur.isTemporary ? undefined : cur.id);
+          const saved = savePersonalCase(cur, cur.isTemporary ? undefined : cur.id);
           const nextSaved = { ...saved };
           personRef.current = nextSaved;
           setPersonState(nextSaved);
@@ -224,8 +237,7 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
       if (role === 'self') {
         setActiveCaseId(isTemporary || !selected.id ? null : selected.id);
       }
-      const next = normalizeInitialPerson(selected, forcePrecise);
-      commitPerson(next, deriveInputMode(next));
+      replacePerson(selected, true);
     };
 
     const handleOpenPickerDialog = () => {
@@ -280,6 +292,8 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
     const useTrueSolarTime = forcePrecise || Boolean(person.useTrueSolarTime);
     const trueSolarHint = getTrueSolarTimeHintLabel(person.birthHour, person.birthMinute);
     const dropdownOptions = getBirthTimeDropdownOptions(allowUnknownTime);
+    const candidateMidpoint = person.birthTimeKind === 'candidate-midpoint';
+    const birthTimeLabel = candidateMidpoint ? '候选区间中点（估算）' : '精准时分（选填）';
     const currentTimeSelectValue =
       person.timeIndex === 'unknown'
         ? 'unknown'
@@ -413,15 +427,15 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
     }, [allowUnknownTime, isLunar, person.day, person.month, person.year, useTrueSolarTime, wheelDraft]);
 
     const wheelTimeSummary = React.useMemo(() => {
-      if (useTrueSolarTime) {
+      if (useTrueSolarTime || candidateMidpoint) {
         return person.birthHour !== '' && person.birthMinute !== ''
-          ? `${person.birthHour.padStart(2, '0')}:${person.birthMinute.padStart(2, '0')}`
+          ? `${person.birthHour.padStart(2, '0')}:${person.birthMinute.padStart(2, '0')}${candidateMidpoint ? '（中点估算）' : ''}`
           : '精准时间';
       }
       if (person.timeIndex === 'unknown') return '未知时辰';
       if (person.timeIndex === '') return '选择时辰';
       return BIRTH_TIME_OPTIONS[Number(person.timeIndex)]?.label ?? '选择时辰';
-    }, [person.birthHour, person.birthMinute, person.timeIndex, useTrueSolarTime]);
+    }, [person.birthHour, person.birthMinute, person.timeIndex, useTrueSolarTime, candidateMidpoint]);
 
     const mobileDateDisplay = `${isLunar ? (person.isLeapMonth ? '农历闰' : '农历') : '公历'} ${
       person.year || '----'
@@ -516,6 +530,7 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
 
           {inputMode === 'pillars' ? (
             <BaziReversePanel
+              key={personRevision}
               source={person.reverseSource}
               onInvalidate={() => {
                 if (personRef.current.reverseSource) {
@@ -623,11 +638,11 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
 
               <div className="workspace-ui-form-row">
                 <div className="workspace-ui-field">
-                  <label htmlFor={`${role}-birth-time-input`}>精准时分（选填）</label>
+                  <label htmlFor={`${role}-birth-time-input`}>{birthTimeLabel}</label>
                   <TimeField
                     id={`${role}-birth-time-input`}
                     title="选择精准出生时分"
-                    ariaLabel="精准时分"
+                    ariaLabel={candidateMidpoint ? '候选区间中点（估算）' : '精准时分'}
                     placeholder="选填精准时分（如 14:30）"
                     clearable
                     value={
@@ -782,7 +797,15 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
                     type="button"
                     className="person-unknown-time-trigger"
                     data-testid={`${role}-unknown-minute-range-btn`}
-                    onClick={() => onOpenRangeScan({ ...personRef.current }, role)}
+                    onClick={() => {
+                      const current = personRef.current;
+                      const validation = validatePersonalCase({ ...current, useTrueSolarTime: false });
+                      if (!validation.ok) {
+                        toast.error(validation.message);
+                        return;
+                      }
+                      onOpenRangeScan({ ...current }, role);
+                    }}
                   >
                     <strong>我不知道具体分秒</strong>
                     <span>按时间段排查边界 →</span>

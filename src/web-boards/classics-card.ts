@@ -181,7 +181,7 @@ async function resolveBoardClassicsData(
           import('../systems/classics/yilin'),
           import('../systems/zhouyi-text'),
         ]);
-        await Promise.all([ensureZhouyiLoaded(), ensureYilinLoaded()]);
+        const [, yilinEntries] = await Promise.all([ensureZhouyiLoaded(), ensureYilinLoaded()]);
         const zhouyiLines: string[] = [];
         const orig = originalName ? findHexagram(originalName) : undefined;
         const chg = changedName ? findHexagram(changedName) : undefined;
@@ -205,6 +205,7 @@ async function resolveBoardClassicsData(
           fanFuYin: structText,
           originalHexagram: originalName || undefined,
           changedHexagram: changedName || undefined,
+          yilinEntries,
         });
         return { title: '《周易》经文与古籍断诀', excerpts, zhouyiLines };
       }
@@ -220,7 +221,7 @@ async function resolveBoardClassicsData(
           import('../systems/classics/yilin'),
           import('../systems/zhouyi-text'),
         ]);
-        await Promise.all([ensureZhouyiLoaded(), ensureYilinLoaded()]);
+        const [, yilinEntries] = await Promise.all([ensureZhouyiLoaded(), ensureYilinLoaded()]);
         const zhouyiLines: string[] = [];
         const orig = originalName ? findHexagram(originalName) : undefined;
         const chg = changedName ? findHexagram(changedName) : undefined;
@@ -239,6 +240,7 @@ async function resolveBoardClassicsData(
           relation,
           originalHexagram: originalName || undefined,
           changedHexagram: changedName || undefined,
+          yilinEntries,
         });
         return { title: '《周易》卦爻辞与梅花古诀', excerpts, zhouyiLines };
       }

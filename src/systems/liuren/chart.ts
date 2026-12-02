@@ -1,20 +1,61 @@
 // 大六壬课盘：共用 V2 历法，按天地盘、四课、九宗门和三传计算。
 import type { LiurenData, LiurenShehaiMode, LiurenTransmission } from './types';
-import { getDivinationTime, getVoidBranches, getBranchWuxing, getSeasonState, getMonthLeaderByZhongqi, getSolarTermName } from '../calendar';
-import { buildHeavenlyPlate, DIZHI, describeRelation, getDayStemResidence, getNoblemanBranch, getPlateItemByBranch, getUnderByUpper, getUpperByUnder, TIANJIANG_ATTRIBUTES, type LiurenGuiRenTable, type TianJiangName } from './plate';
-import { buildFourLessons, resolveInitialTransmission } from './lessons';
+import {
+  getDivinationTime,
+  getLegacyDivinationTime,
+  getLegacyMonthLeaderByZhongqi,
+  getLegacySolarTermName,
+  getMonthLeaderByZhongqi,
+  getSolarTermName,
+  getVoidBranches,
+  getBranchWuxing,
+  getSeasonState,
+} from '../calendar';
+import { buildHeavenlyPlate, DIZHI, describeRelation, getDayStemResidence, getNoblemanBranch, getPlateItemByBranch, getUnderByUpper, getUpperByUnder, placeLiurenXunStems, TIANJIANG_ATTRIBUTES, type LiurenGuiRenTable, type TianJiangName } from './plate';
+import { buildFourLessons, resolveInitialTransmission, type ResolveTransmissionContext } from './lessons';
 import { resolveLiurenClassicalRules } from './classical-rules';
 import { buildLiurenFocusEvidence, buildLiurenTimingEvidence, buildTransmissionDetail, buildTransmissionNote, getLiurenGuaTiFacts, getPatternTag, getTransmissionPattern } from './transmission';
 import { resolveNoblemanDayNight, type NoblemanDayNightSettings, type SunlightAt } from '../nobleman-day-night';
 import { buildShenShaFacts } from './shensha';
+import { getXunHead } from '../ganzhi-foundation';
+
+type XunDingFact = ReturnType<typeof buildShenShaFacts>[number] & {
+  name: '旬丁';
+  lessonNames: LiurenData['fourLessons'][number]['name'][];
+  transmissionStages: LiurenTransmission['stage'][];
+};
 
 declare const chartBrand: unique symbol;
-export type LiurenChart = LiurenData & { readonly [chartBrand]: true };
+export type LiurenChart = LiurenData & {
+  readonly [chartBrand]: true;
+  heavenlyPlate: ReturnType<typeof placeLiurenXunStems>;
+  threeTransmissions: Array<LiurenTransmission & Pick<ReturnType<typeof placeLiurenXunStems>[number], 'xunStem' | 'isVoid'>>;
+  shenShaFacts: Array<ReturnType<typeof buildShenShaFacts>[number] | XunDingFact>;
+};
 
-export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, options?: NoblemanDayNightSettings & { guiRenTable?: LiurenGuiRenTable; shehaiMode?: LiurenShehaiMode; sunlight?: SunlightAt }): LiurenChart {
+/** 历法定日与月将后，直接在盘上取四课和三传。 */
+export function resolveLiurenLessonChart(context: ResolveTransmissionContext, xunKong: string[]) {
+  const fourLessons = buildFourLessons({ ...context, xunKong });
+  const initialResult = resolveInitialTransmission(fourLessons, context);
+  const { initial: chu, branches, rule } = initialResult;
+  if (branches) {
+    if (branches.length !== 3 || branches[0] !== chu) {
+      throw new Error(`${rule}返回的三传结构不完整或与初传不一致。`);
+    }
+    return { fourLessons, initialResult, transmissionBranches: branches };
+  }
+  const zhong = getUpperByUnder(context.heavenlyPlate, chu);
+  const mo = getUpperByUnder(context.heavenlyPlate, zhong);
+  return { fourLessons, initialResult, transmissionBranches: [chu, zhong, mo] };
+}
+
+export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, options?: NoblemanDayNightSettings & { guiRenTable?: LiurenGuiRenTable; shehaiMode?: LiurenShehaiMode; sunlight?: SunlightAt; legacyCalendar?: boolean }): LiurenChart {
   const guiRenTable: LiurenGuiRenTable = options?.guiRenTable ?? 'jia-wu-geng-chou-wei';
-  const clock = getDivinationTime(customDate);
-  const actual = termReferenceDate ? getDivinationTime(termReferenceDate) : clock;
+  const readTime = options?.legacyCalendar ? getLegacyDivinationTime : getDivinationTime;
+  const readLeader = options?.legacyCalendar ? getLegacyMonthLeaderByZhongqi : getMonthLeaderByZhongqi;
+  const readTermName = options?.legacyCalendar ? getLegacySolarTermName : getSolarTermName;
+  const clock = readTime(customDate);
+  const actual = termReferenceDate ? readTime(termReferenceDate) : clock;
   const { timestamp, timezoneOffsetMinutes } = clock;
   const ganzhi = { ...clock.ganzhi, year: actual.ganzhi.year, month: actual.ganzhi.month };
   const dayStem = ganzhi.day.charAt(0);
@@ -23,49 +64,24 @@ export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, 
   const hourBranch = ganzhi.hour.charAt(1);
   const termTimestamp = termReferenceDate?.getTime() ?? timestamp;
   const { dayNight, basis, rule } = resolveNoblemanDayNight(termTimestamp, hourBranch, options, options?.sunlight);
-  const monthLeader = getMonthLeaderByZhongqi(termTimestamp);
+  const monthLeader = readLeader(termTimestamp);
   const noblemanBranch = getNoblemanBranch(dayStem, dayNight, guiRenTable);
   const xunKong = getVoidBranches(ganzhi.day);
-  const heavenlyPlate = buildHeavenlyPlate({
+  const heavenlyPlate = placeLiurenXunStems(buildHeavenlyPlate({
     monthLeader,
     divinationBranch: hourBranch,
     noblemanBranch,
     dayNight,
-  });
+  }), ganzhi.day);
   const noblemanGroundBranch = getUnderByUpper(heavenlyPlate, noblemanBranch);
 
   const dayStemResidence = getDayStemResidence(dayStem);
-  const fourLessons = buildFourLessons({
-    heavenlyPlate,
-    dayStem,
-    dayBranch,
-    dayStemResidence,
-    xunKong,
-  });
-
-  const initialResult = resolveInitialTransmission(fourLessons, {
-    dayStem,
-    dayBranch,
-    dayStemResidence,
-    hourStem,
-    hourBranch,
-    heavenlyPlate,
+  const { fourLessons, initialResult, transmissionBranches } = resolveLiurenLessonChart({
+    dayStem, dayBranch, dayStemResidence, hourStem, hourBranch, heavenlyPlate,
     shehaiMode: options?.shehaiMode,
-  });
-  const chu = initialResult.initial;
-  let zhong: string;
-  let mo: string;
-  if (initialResult.branches) {
-    if (initialResult.branches.length !== 3 || initialResult.branches[0] !== chu) {
-      throw new Error(`${initialResult.rule}返回的三传结构不完整或与初传不一致。`);
-    }
-    [, zhong, mo] = initialResult.branches;
-  } else {
-    zhong = getUpperByUnder(heavenlyPlate, chu);
-    mo = getUpperByUnder(heavenlyPlate, zhong);
-  }
+  }, xunKong);
+  const [chu, zhong, mo] = transmissionBranches;
   const transmissionPattern = getTransmissionPattern(chu, zhong, mo, initialResult.rule);
-  const transmissionBranches = [chu, zhong, mo];
   const transmissionStages: LiurenTransmission['stage'][] = ['初传', '中传', '末传'];
   const stemToNativeBranch: Record<string, string> = {
     甲: '寅', 乙: '卯', 丙: '巳', 丁: '午', 戊: '辰', 己: '未', 庚: '申', 辛: '酉', 壬: '亥', 癸: '子',
@@ -86,12 +102,13 @@ export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, 
       note: buildTransmissionNote(transmissionStages[index], relation),
       wuxing,
       seasonState: getSeasonState(wuxing, ganzhi.month.charAt(1)),
-      isVoid: xunKong.includes(branch),
+      xunStem: plateItem.xunStem,
+      isVoid: plateItem.isVoid,
       dayRelation: describeRelation(branch, dayBranch),
       dayStemRelation,
       ...(index === 0 ? { residenceRelation: describeRelation(branch, dayStemResidence) } : {}),
     };
-  }) satisfies LiurenTransmission[];
+  });
   const classicalRules = options?.shehaiMode === 'meng-zhong-ji' && initialResult.rule.includes('涉害')
     ? [{ source: '《六壬指南》', rule: initialResult.rule, category: '取传', summary: '见机察微，先比较所临地盘孟仲季，同类再比较涉害深度，复等取干支上神。' }]
     : resolveLiurenClassicalRules(initialResult.rule);
@@ -106,12 +123,13 @@ export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, 
   const patternTags = [
     `${threeTransmissions[0].god}发用`,
     initialResult.tag,
-    threeTransmissions.some((item) => xunKong.includes(item.branch)) ? '空亡入传' : '传不逢空',
+    threeTransmissions.some((item) => item.isVoid) ? '空亡入传' : '传不逢空',
     getPatternTag(transmissionPattern),
   ];
   const initialGroundBranch = getPlateItemByBranch(heavenlyPlate, chu).under;
   const guaTiFacts = getLiurenGuaTiFacts({
     transmissionBranches,
+    transmissionGods: threeTransmissions.map(({ god }) => god),
     initialGroundBranch,
     initialGod: threeTransmissions[0].god,
     yearBranch: ganzhi.year.charAt(1),
@@ -133,11 +151,22 @@ export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, 
   const transmissionSummary = `三传${transmissionPattern}，主线依次为${threeTransmissions
     .map((item) => `${item.stage}${item.branch}`)
     .join(' → ')}。`;
-  const shenShaFacts = buildShenShaFacts(
+  const shenShaFacts: LiurenChart['shenShaFacts'] = buildShenShaFacts(
     ganzhi.month.charAt(1),
     ganzhi.day.charAt(1),
     ganzhi.day.charAt(0),
   );
+  const xunDing = heavenlyPlate.find((item) => item.xunStem === '丁')!;
+  const lessonNames = fourLessons.filter((lesson) => lesson.upper === xunDing.branch).map((lesson) => lesson.name);
+  const dingTransmissionStages = threeTransmissions.filter((item) => item.xunStem === '丁').map((item) => item.stage);
+  if (lessonNames.length) patternTags.push('旬丁入课');
+  if (dingTransmissionStages.length) patternTags.push('旬丁入传');
+  shenShaFacts.push({
+    name: '旬丁', target: xunDing.branch, targetType: '地支', category: '十天干神煞', basis: '日干',
+    input: ganzhi.day, rule: `日柱属${getXunHead(ganzhi.day)}旬，旬首顺布十干，丁遁${xunDing.branch}`,
+    sources: ['《六壬粹言》卷一〈丁作动神〉'], limitations: ['按天盘上神核对四课三传入位'],
+    lessonNames, transmissionStages: dingTransmissionStages,
+  });
   const shenShaSummary = shenShaFacts.map((item) => `${item.name}在${item.target}`);
   const focusEvidence = buildLiurenFocusEvidence({
     rule: initialResult.rule,
@@ -202,7 +231,7 @@ export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, 
     threeTransmissions,
     patternTags,
     classicalRules,
-    lessonSummary: `${lessonSummary} 当前节气为${getSolarTermName(termTimestamp)}。`,
+    lessonSummary: `${lessonSummary} 当前节气为${readTermName(termTimestamp)}。`,
     transmissionSummary,
     guaTi,
     guaTiFacts,

@@ -75,7 +75,7 @@ const RAW_FORBIDDEN_REGEXPS: ReadonlyArray<{ label: string; pattern: RegExp }> =
   { label: '空括号', pattern: /\(\)|（）/ },
 ];
 
-test('底层源头直出 S 级守卫（不经精炼器）：39 术数原始输出零脏词、零英文参数、零重复标题与置顶摘要', async () => {
+test('底层源头直出 S 级守卫（不经精炼器）：48 术数原始输出零脏词、零英文参数、零重复标题与置顶摘要', async () => {
   for (const method of methodIds) {
     const res = (await calculate(method, webExamples[method], {
       promptGuidance: { enableContract: true, replyStyle: 'standard', topTaskAnchor: true },
@@ -236,7 +236,7 @@ test('跨体系提示词隔离、非古籍体系免责省略与运势评分口�
   assert.match(fortunePrompt, /禁止自创跨体系术语映射或另行合成新分数/);
   assert.doesNotMatch(fortunePrompt, /不生成旧版加权评分|自行加权、投票或重算综合分/);
 
-  // 全量 46 术数标准档关闭古籍时不出现多余“本次没有可核验的古籍原文”，契约内不含 ### / ** 符号
+  // 全量 48 术数标准档关闭古籍时不出现多余“本次没有可核验的古籍原文”，契约内不含 ### / ** 符号
   for (const method of methodIds) {
     const res = (await calculate(method, webExamples[method], opts)) as { prompt: { text: string } };
     assert.doesNotMatch(

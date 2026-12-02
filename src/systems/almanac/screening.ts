@@ -1,6 +1,7 @@
 import type { participantProfile } from './participants';
 import { getBranchWuxing, getStemWuxing } from '../ganzhi-foundation';
-import { EARTHLY_BRANCHES, HEAVENLY_STEMS, getStemYinYang, isKe } from '../calendar';
+import { isHuangdaoStar, shichenCautions } from '../shichen-facts';
+import type { assessAlmanacTaboos } from './gods';
 
 type Participant = Awaited<ReturnType<typeof participantProfile>>;
 type Match = { support: string[]; caution: string[]; restriction: string | null };
@@ -22,38 +23,28 @@ export function participantScreeningReasons(branch: string, participants: Partic
 }
 
 /** 本次已迁移依据的初筛，结果不等于完整择日结论。 */
-export function screenAlmanac(match: Match, branch: string, participants: Participant[], options: { scope: 'day' | 'hour'; special?: string[]; boundary?: string; noUsableHours?: boolean; participantReasons?: readonly Reason[]; strict?: boolean; gods?: Array<{ name: string }> }) {
+export function screenAlmanac(match: Match, branch: string, participants: Participant[], options: { scope: 'day' | 'hour'; taboos?: ReturnType<typeof assessAlmanacTaboos>; boundary?: string; noUsableHours?: boolean | '条件提示'; hourRestrictions?: { dayBreak: boolean; wuBuYu: boolean }; participantReasons?: readonly Reason[]; strict?: boolean }) {
   const reasons: Reason[] = [];
   if (match.caution.length) reasons.push({ source: '事项忌项', text: `原始忌项命中：${match.caution.join('、')}`, strength: '明确限制' });
   if (match.restriction) reasons.push({ source: '通用限制', text: match.restriction, strength: '明确限制' });
-  for (const text of options.special ?? []) reasons.push({ source: '四离四绝', text, strength: '明确限制' });
-  const strict = options.strict === true;
-  if (strict) {
-    const major = options.gods?.filter(({ name }) => MAJOR_TABOO_GODS.has(name) && name !== '四离' && name !== '四绝');
-    if (major?.length) reasons.push({ source: '主要大煞', text: major.map(({ name }) => name).join('、'), strength: '明确限制' });
+  for (const taboo of options.taboos ?? []) {
+    reasons.push({ source: taboo.source, text: `${taboo.name}（${taboo.basis}）：${taboo.strength}`, strength: taboo.strength });
   }
+  const strict = options.strict === true;
   const strength = strict ? '明确限制' : '条件提示';
   if (options.boundary) reasons.push({ source: '交节', text: options.boundary, strength });
   if (options.scope === 'day' && !match.support.length) reasons.push({ source: '事项未明确列宜', text: strict ? '原始宜项未明确列出当前事项' : '原始宜项未命中当前事项，结合具体活动场景酌情取用', strength });
-  if (options.noUsableHours) reasons.push({ source: '时段限制', text: '所选时间范围内未筛出没有明确限制的时辰', strength: '条件提示' });
+  if (options.scope === 'hour' && strict) {
+    if (options.hourRestrictions?.dayBreak) reasons.push({ source: '时段限制', text: '日破时', strength });
+    if (options.hourRestrictions?.wuBuYu) reasons.push({ source: '时段限制', text: '五不遇时', strength });
+  }
+  if (options.noUsableHours) reasons.push({ source: '时段限制', text: '所选时间范围内未筛出没有明确限制的时辰', strength: options.noUsableHours === '条件提示' ? '条件提示' : strength });
   reasons.push(...(options.participantReasons ?? participantScreeningReasons(branch, participants, options.scope)));
   return { status: reasons.some((reason) => reason.strength === '明确限制') ? '有明确限制' as const : reasons.length ? '需要核对' as const : '未见已列限制' as const,
     reasons, limitation: strict ? '当前为严格初筛，仅按已列规则核对。' : '仅按已列规则初筛，不等于完整择日、现实适宜或成功率。' };
 }
 
-/** 时辰层的传统扣分因素，以该时辰实际采用的日干支为准。 */
-export function almanacHourCautions(hourGanZhi: string, effectiveDayGanZhi?: string) {
-  const dayBranchIdx = EARTHLY_BRANCHES.indexOf(effectiveDayGanZhi?.[1] ?? '');
-  const dayBreak = dayBranchIdx >= 0 && EARTHLY_BRANCHES.indexOf(hourGanZhi[1]) === (dayBranchIdx + 6) % 12;
-  const dayStem = effectiveDayGanZhi?.[0], hourStem = hourGanZhi[0];
-  const wuBuYu = !!dayStem && HEAVENLY_STEMS.includes(dayStem) && HEAVENLY_STEMS.includes(hourStem)
-    && getStemYinYang(hourStem) === getStemYinYang(dayStem) && isKe(getStemWuxing(hourStem), getStemWuxing(dayStem));
-  return { dayBreak, wuBuYu };
-}
-
 const MAJOR_AUSPICIOUS_GODS = new Set(['天德', '月德', '天德合', '月德合', '天赦', '天愿', '岁德', '岁德合', '三合', '六合', '母仓', '五富', '天喜', '益后', '续世']);
-const MAJOR_TABOO_GODS = new Set(['岁破', '月破', '大耗', '四离', '四绝', '受死', '往亡', '十恶大败', '杨公忌', '三娘煞', '五墓', '天吏', '致死']);
-const HUANGDAO_STARS = new Set(['青龙', '明堂', '金匮', '天德', '玉堂', '司命']);
 const FAVORABLE_OFFICERS = new Set(['成', '开', '定', '满']);
 const CAUTION_OFFICERS = new Set(['破', '闭']);
 
@@ -141,6 +132,7 @@ export interface DayForRecommendation {
   traditionalFacts: { twentyEightStar: { name: string; luck: string } };
   match: Match;
   gods: Array<{ name: string; luck: string }>;
+  taboos: ReturnType<typeof assessAlmanacTaboos>;
   screening: ReturnType<typeof screenAlmanac>;
   baziMatch?: BaziElementMatch;
   preference: { isWeekend: boolean; matchesWeekend: boolean };
@@ -161,11 +153,11 @@ export interface DayForRecommendation {
 export function buildAlmanacRecommendations(days: readonly DayForRecommendation[]) {
   const evaluated = days.map((day) => {
     const keyAuspiciousGods = day.gods.filter((g) => MAJOR_AUSPICIOUS_GODS.has(g.name)).map((g) => g.name);
-    const majorTabooGods = day.gods.filter((g) => MAJOR_TABOO_GODS.has(g.name)).map((g) => g.name);
-    const isHuangdao = HUANGDAO_STARS.has(day.twelveStar);
+    const majorTabooGods = day.taboos.map((taboo) => taboo.name);
+    const isHuangdao = isHuangdaoStar(day.twelveStar);
     const starLuck = day.traditionalFacts.twentyEightStar.luck;
     const cautionsFor = (hour: DayForRecommendation['hours'][number]) =>
-      almanacHourCautions(hour.ganzhi, hour.effectiveDayGanZhi ?? day.ganzhi?.day);
+      shichenCautions(hour.ganzhi, hour.effectiveDayGanZhi ?? day.ganzhi?.day);
     const bestHours = day.hours
       .filter((h) => h.screening.status !== '有明确限制' && h.preference.withinWorkHours)
       .sort((a, b) => {
@@ -173,7 +165,7 @@ export function buildAlmanacRecommendations(days: readonly DayForRecommendation[
           const { dayBreak, wuBuYu } = cautionsFor(h);
           return (h.screening.status === '未见已列限制' && h.match.support.length ? 10 : h.screening.status === '未见已列限制' ? 2 : 0)
           + (h.match.support.length ? 6 : -4)
-          + (HUANGDAO_STARS.has(h.twelveStar) ? 4 : 0)
+          + (isHuangdaoStar(h.twelveStar) ? 4 : 0)
           + (dayBreak ? -12 : 0)
           + (wuBuYu ? -10 : 0)
           + (h.preference.preferredTime ? 3 : 0)
@@ -194,7 +186,7 @@ export function buildAlmanacRecommendations(days: readonly DayForRecommendation[
           range: h.range,
           ganzhi: h.ganzhi,
           twelveStar: h.twelveStar,
-          huangdao: HUANGDAO_STARS.has(h.twelveStar),
+          huangdao: isHuangdaoStar(h.twelveStar),
           status: h.screening.status,
           ...(hourCautions.length ? { hourCautions } : {}),
           ...(h.baziMatch ? { baziMatchSummary: h.baziMatch.summary } : {}),
@@ -216,8 +208,10 @@ export function buildAlmanacRecommendations(days: readonly DayForRecommendation[
     if (day.baziMatch) rankScore += day.baziMatch.scoreDelta;
     const hasTopBlessing = keyAuspiciousGods.some((g) => ['天德', '月德', '天赦', '天德合', '月德合'].includes(g));
     const hasPrimaryBaziClash = Boolean(day.baziMatch?.hasPrimaryUnfavorable);
+    const bestHoursReason = bestHours.length ? undefined : day.screening.reasons.find((reason) => reason.source === '时段限制');
     const tier: '优选' | '次选' | '慎用' =
       day.screening.status === '未见已列限制'
+      && bestHours.length > 0
       && majorTabooGods.length === 0
       && !CAUTION_OFFICERS.has(day.dayOfficer)
       && day.dayOfficer !== '危'
@@ -239,6 +233,7 @@ export function buildAlmanacRecommendations(days: readonly DayForRecommendation[
       majorTabooGods,
       ...(day.baziMatch ? { baziMatchSummary: day.baziMatch.summary } : {}),
       bestHours,
+      ...(bestHoursReason?.strength === '明确限制' ? { bestHoursReason: bestHoursReason.text } : {}),
     };
   });
   const sorted = [...evaluated].sort((a, b) => b.rankScore - a.rankScore || a.date.localeCompare(b.date));

@@ -1,7 +1,7 @@
 // Six-day mapping with explicit epoch or proportional winter-solstice years.
-import { SolarTerm, type SolarTime } from 'tyme4ts';
-import { getSolarYmdDaySixtyCycle } from '../calendar';
-import { assertFixedTimezoneHours, formatCivilDateTime, formatFixedTimezoneOffset, getCivilDateTimeAtFixedOffset, resolveCivilDayStart, resolveCivilTime, createUtcTimestamp, getHistoricalTimezoneOffsetAt, type CivilDateTimeParts, type CivilTimeZoneInput } from './civil-time';
+import { SolarTerm } from 'tyme4ts';
+import { getProlepticGregorianDaySixtyCycle, getSolarTermBoundary, getSolarYmdDaySixtyCycle } from '../calendar';
+import { BEIJING_TIMEZONE_HOURS, assertFixedTimezoneHours, formatCivilDateTime, formatFixedTimezoneOffset, getCivilDateTimeAtFixedOffset, resolveCivilDayStart, resolveCivilTime, createUtcTimestamp, getHistoricalTimezoneOffsetAt, type CivilDateTimeParts, type CivilTimeZoneInput } from '../shared/civil-time';
 import { HUANGJI_CIRCLE_HEXAGRAMS, type HuangjiHexagramSummary } from './standard';
 import { summarizeHexagram, getHexagramByShortName } from './hexagram';
 import { SIXTY_CYCLE } from './ganzhi';
@@ -158,7 +158,7 @@ export interface HuangjiSixDayProportionalDateResult extends HuangjiSixDayDateRe
 export type HuangjiSixDayDateResult =
   HuangjiSixDayExplicitDateResult | HuangjiSixDayProportionalDateResult;
 
-const HUANGJI_SOLAR_TERM_TIMEZONE = 8;
+const HUANGJI_SOLAR_TERM_TIMEZONE = BEIJING_TIMEZONE_HOURS;
 const HUANGJI_LOGICAL_DAYS = 360;
 const MILLISECONDS_PER_DAY = 86400000;
 
@@ -403,39 +403,53 @@ function formatLocalDateTime(
   return `${formatCivilDateTime(value)}${millisecond ? `.${String(millisecond).padStart(3, '0')}` : ''}${formatFixedTimezoneOffset(timezone)}`;
 }
 
-function getSolarTimeParts(solarTime: ReturnType<typeof SolarTime.fromYmdHms>): CivilDateTimeParts {
-  return {
+function resolveLegacyTermTimestamp(term: ReturnType<typeof SolarTerm.fromIndex>): number {
+  const solarTime = term.getJulianDay().getSolarTime();
+  return resolveCivilTime({
     year: solarTime.getYear(),
     month: solarTime.getMonth(),
     day: solarTime.getDay(),
     hour: solarTime.getHour(),
     minute: solarTime.getMinute(),
     second: solarTime.getSecond(),
-  };
+    timezone: HUANGJI_SOLAR_TERM_TIMEZONE,
+  }).utcTimestamp;
 }
 
-function resolveSolarTermTimestamp(term: ReturnType<typeof SolarTerm.fromIndex>): number {
-  const civilTime = getSolarTimeParts(term.getJulianDay().getSolarTime());
-  return resolveCivilTime({ ...civilTime, timezone: HUANGJI_SOLAR_TERM_TIMEZONE }).utcTimestamp;
-}
-
-function resolveWinterSolstice(termYear: number) {
-  // tyme4ts 的冬至 termYear 指向下一公历年，只能由公元 1 至 9999 年的历表确定。
-  const term = SolarTerm.fromName(termYear, '冬至');
-  const solarTime = term.getJulianDay().getSolarTime();
-  const civilTime = getSolarTimeParts(solarTime);
-  const resolved = resolveCivilTime({ ...civilTime, timezone: HUANGJI_SOLAR_TERM_TIMEZONE });
+function resolveWinterSolstice(termYear: number, legacyHistoricalTerms = false) {
+  if (legacyHistoricalTerms) {
+    const solarTime = SolarTerm.fromName(termYear, '冬至').getJulianDay().getSolarTime();
+    const civilTime = {
+      year: solarTime.getYear(),
+      month: solarTime.getMonth(),
+      day: solarTime.getDay(),
+      hour: solarTime.getHour(),
+      minute: solarTime.getMinute(),
+      second: solarTime.getSecond(),
+    };
+    const resolved = resolveCivilTime({ ...civilTime, timezone: HUANGJI_SOLAR_TERM_TIMEZONE });
+    return {
+      termYear,
+      civilTime,
+      utcTimestamp: resolved.utcTimestamp,
+      utcDateTime: resolved.utcDateTime,
+    };
+  }
+  // 索引 0 是节气年的起点，对应上一历年的冬至。
+  const { utcTimestamp } = getSolarTermBoundary(termYear, 0);
+  const date = new Date(utcTimestamp);
   return {
     termYear,
-    civilTime,
-    utcTimestamp: resolved.utcTimestamp,
-    utcDateTime: resolved.utcDateTime,
+    civilTime: getCivilDateTimeAtFixedOffset(date),
+    utcTimestamp,
+    utcDateTime: date.toISOString(),
   };
 }
 
 function resolveWinterSolsticeDayStart(
   term: ReturnType<typeof resolveWinterSolstice>,
   target: ReturnType<typeof resolveCivilTime>,
+  legacyHistoricalTerms = false,
 ) {
   const dayStartTimezone = target.timeZoneId
     ? getHistoricalTimezoneOffsetAt(new Date(term.utcTimestamp), target.timeZoneId)
@@ -460,12 +474,9 @@ function resolveWinterSolsticeDayStart(
         second: 0,
         timezone: dayStartTimezone,
       });
-  const dayGanZhi = getSolarYmdDaySixtyCycle(
-    localTermTime.year,
-    localTermTime.month,
-    localTermTime.day,
-    0,
-  );
+  const dayGanZhi = legacyHistoricalTerms
+    ? getSolarYmdDaySixtyCycle(localTermTime.year, localTermTime.month, localTermTime.day, 0)
+    : getProlepticGregorianDaySixtyCycle({ ...localTermTime, hour: 0 });
   const dayBoundary: HuangjiSixDayProportionalDateResult['anchor']['dayBoundary'] =
     dayStart.localTime.hour === 0 &&
     dayStart.localTime.minute === 0 &&
@@ -489,19 +500,20 @@ function resolveWinterSolsticeDayStart(
 function resolveWinterSolsticeAnchors(
   target: ReturnType<typeof resolveCivilTime>,
   targetTimestamp: number,
+  legacyHistoricalTerms = false,
 ) {
   const year = target.localTime.year;
   const terms = [year, year + 1, year + 2]
     .filter((termYear) => termYear >= 2 && termYear <= 10000)
-    .map(resolveWinterSolstice);
+    .map((termYear) => resolveWinterSolstice(termYear, legacyHistoricalTerms));
   const firstAfterTarget = terms.findIndex((term) => term.utcTimestamp > targetTimestamp);
   const anchor = firstAfterTarget < 0 ? terms.at(-1) : terms[firstAfterTarget - 1];
   const nextAnchor = terms[firstAfterTarget];
   if (!anchor) throw new Error('六日逐爻冬至岁周比例模型缺少前冬至锚（历表下界）。');
   if (!nextAnchor) throw new Error('六日逐爻冬至岁周比例模型缺少后冬至锚（历表上界）。');
   return {
-    anchor: resolveWinterSolsticeDayStart(anchor, target),
-    nextAnchor: resolveWinterSolsticeDayStart(nextAnchor, target),
+    anchor: resolveWinterSolsticeDayStart(anchor, target, legacyHistoricalTerms),
+    nextAnchor: resolveWinterSolsticeDayStart(nextAnchor, target, legacyHistoricalTerms),
   };
 }
 
@@ -607,6 +619,7 @@ function resolveExplicitEpoch(input: HuangjiSixDayExplicitDateInput, targetMilli
 /** 从经校定历元与当地公历时间直接适配书绪言六日逐爻坐标。 */
 function calculateHuangjiSixDayCycleFromExplicitDate(
   input: HuangjiSixDayExplicitDateInput,
+  legacyHistoricalTerms = false,
 ): HuangjiSixDayExplicitDateResult {
   const millisecond = assertSixDayMillisecond(input.millisecond);
   const resolved = resolveExplicitEpoch(input, millisecond);
@@ -624,14 +637,17 @@ function calculateHuangjiSixDayCycleFromExplicitDate(
     epoch.timezone,
   );
   const beijingYear = getCivilDateTimeAtFixedOffset(new Date(targetTimestamp), HUANGJI_SOLAR_TERM_TIMEZONE).year;
-  if (beijingYear < 1 || (beijingYear === 1 && targetTimestamp < resolveSolarTermTimestamp(SolarTerm.fromIndex(1, 1)))) {
+  const lowerBound = legacyHistoricalTerms
+    ? resolveLegacyTermTimestamp(SolarTerm.fromIndex(1, 1))
+    : getSolarTermBoundary(1, 1).utcTimestamp;
+  if (beijingYear < 1 || (beijingYear === 1 && targetTimestamp < lowerBound)) {
     throw new Error('六日逐爻显式历元模型的北京时间年标缺少前冬至锚（历表下界）。');
   }
   if (beijingYear > 9999) throw new Error('六日逐爻显式历元模型的北京时间年标缺少后冬至锚（历表上界）。');
   const calendar: HuangjiSixDayExplicitDateResult['calendar'] = {
     model: HUANGJI_SIX_DAY_CALENDAR_MODEL,
     mapping: 'explicit-epoch-civil-days',
-    targetYear: resolveCalendar(new Date(targetTimestamp)).forecastYear,
+    targetYear: resolveCalendar(new Date(targetTimestamp), undefined, { legacyHistoricalTerms }).forecastYear,
     actualElapsedDays,
     actualElapsedSeconds,
     logicalElapsedDays: actualElapsedDays,
@@ -685,6 +701,7 @@ function calculateHuangjiSixDayCycleFromExplicitDate(
  */
 function calculateHuangjiSixDayCycleFromProportionalDate(
   input: HuangjiSixDayProportionalDateInput,
+  legacyHistoricalTerms = false,
 ): HuangjiSixDayProportionalDateResult {
   const millisecond = assertSixDayMillisecond(input.millisecond);
   const target = resolveCivilTime({
@@ -698,7 +715,7 @@ function calculateHuangjiSixDayCycleFromProportionalDate(
     ...(input.timeZoneId !== undefined ? { timeZoneId: input.timeZoneId } : {}),
   });
   const targetTimestamp = target.utcTimestamp + millisecond;
-  const { anchor, nextAnchor } = resolveWinterSolsticeAnchors(target, targetTimestamp);
+  const { anchor, nextAnchor } = resolveWinterSolsticeAnchors(target, targetTimestamp, legacyHistoricalTerms);
   const yearLengthMilliseconds = nextAnchor.dayStartUtcTimestamp - anchor.dayStartUtcTimestamp;
   const actualElapsedMilliseconds = targetTimestamp - anchor.dayStartUtcTimestamp;
   const actualElapsedDays = Math.floor(actualElapsedMilliseconds / MILLISECONDS_PER_DAY);
@@ -793,13 +810,15 @@ function calculateHuangjiSixDayCycleFromProportionalDate(
 /** 从带时区的真实公历时间定位六日逐爻坐标；两种模型共用此入口。 */
 export function calculateHuangjiSixDayCycleFromDate(
   input: HuangjiSixDayDateInput,
+  options?: { legacyHistoricalTerms?: boolean },
 ): HuangjiSixDayDateResult {
   if (!input || typeof input !== 'object') throw new Error('六日逐爻公历输入不能为空。');
+  const legacyHistoricalTerms = Boolean(options?.legacyHistoricalTerms);
   if (input.calendarModel === HUANGJI_SIX_DAY_CALENDAR_MODEL) {
-    return calculateHuangjiSixDayCycleFromExplicitDate(input);
+    return calculateHuangjiSixDayCycleFromExplicitDate(input, legacyHistoricalTerms);
   }
   if (input.calendarModel === HUANGJI_SIX_DAY_PROPORTIONAL_CALENDAR_MODEL) {
-    return calculateHuangjiSixDayCycleFromProportionalDate(input);
+    return calculateHuangjiSixDayCycleFromProportionalDate(input, legacyHistoricalTerms);
   }
   throw new Error(
     `六日逐爻公历换算暂只支持${HUANGJI_SIX_DAY_CALENDAR_MODEL}或${HUANGJI_SIX_DAY_PROPORTIONAL_CALENDAR_MODEL}模型。`,

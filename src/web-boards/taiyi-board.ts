@@ -11,7 +11,7 @@ import {
   svgEl,
   type UnknownRecord,
 } from './dom';
-import { createMobileDetailSheet } from './shared';
+import { createMobileDetailSheet, createTermChipsBar } from './shared';
 import { formatHuangjiTableLabel } from '../systems/prompt-format';
 
 const TAIYI_NINE_GRID: Array<{ palace: number; gua: string; sym: string; dir: string }> = [
@@ -150,6 +150,7 @@ function renderTaiyi(container: HTMLElement, data: UnknownRecord): boolean {
     ['天目直门', threeGateRoles || undefined],
   ]);
   if (meta) container.append(meta);
+  container.append(createTermChipsBar(['太乙主客算', '五行生克', '旺相休囚死'], '通论'));
 
   // 九宫内盘格局
   const gateByPalace = asRecord(threeGates?.gateByPalace);

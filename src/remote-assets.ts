@@ -2,6 +2,7 @@ import { ASSET_ORIGIN } from './brand-config';
 import { warnDev } from './lib/dev-log';
 
 export const ASSET_CACHE_NAME = 'mingyu-remote-assets-v1';
+export const REMOTE_IMAGE_CACHE_NAME = 'mingyu-remote-images-v1';
 const REMOTE_MANIFEST_CACHE_PREFIX = 'mingyu.remote.manifest.v1:';
 const REMOTE_IMAGE_PATH = '/_mingyu/remote-image';
 const REMOTE_SKIN_STYLE_ID = 'mingyu-remote-skin-tokens';
@@ -386,6 +387,97 @@ export function getSkinOracleCardUrl(
   );
 }
 
+export function getSkinRuneCardBackUrl(themeId: string, originOverride?: string): string | null {
+  if (!VALID_REMOTE_SKIN_ID.test(themeId) || BUILT_IN_COLOR_THEME_IDS.has(themeId) || !getAssetOrigin(originOverride)) return null;
+  return (
+    resolveRemoteAssetUrl(`/divination-themes/${themeId}/cards/runes/back.webp`, originOverride) ??
+    getSkinCardBackUrl(themeId, originOverride)
+  );
+}
+
+export function getSkinRuneCardUrl(
+  themeId: string,
+  number: number,
+  runeId?: string,
+  originOverride?: string,
+): string | null {
+  if (!VALID_REMOTE_SKIN_ID.test(themeId) || BUILT_IN_COLOR_THEME_IDS.has(themeId) || !getAssetOrigin(originOverride)) return null;
+  if (!Number.isInteger(number) || number < 1 || number > 24) return null;
+  const candidates = [
+    `/divination-themes/${themeId}/cards/runes/${String(number).padStart(2, '0')}.webp`,
+    `/divination-themes/${themeId}/cards/runes/${String(number).padStart(3, '0')}.webp`,
+  ];
+  const cleanSlug = typeof runeId === 'string' ? runeId.trim().toLowerCase() : '';
+  if (cleanSlug && /^[a-z0-9-]+$/.test(cleanSlug)) {
+    candidates.push(`/divination-themes/${themeId}/cards/runes/${cleanSlug}.webp`);
+  }
+  for (const path of candidates) {
+    const resolved = resolveRemoteAssetUrl(path, originOverride);
+    if (resolved) return resolved;
+  }
+  return null;
+}
+
+export function getSkinZiweiCardBackUrl(themeId: string, originOverride?: string): string | null {
+  if (!VALID_REMOTE_SKIN_ID.test(themeId) || BUILT_IN_COLOR_THEME_IDS.has(themeId) || !getAssetOrigin(originOverride)) return null;
+  return resolveRemoteAssetUrl(`/divination-themes/${themeId}/cards/ziwei-cards/back.webp`, originOverride);
+}
+
+export function getSkinZiweiCardUrl(
+  themeId: string,
+  number: number,
+  cardId?: string,
+  originOverride?: string,
+): string | null {
+  if (!VALID_REMOTE_SKIN_ID.test(themeId) || BUILT_IN_COLOR_THEME_IDS.has(themeId) || !getAssetOrigin(originOverride)) return null;
+  if (!Number.isInteger(number) || number < 1 || number > 28) return null;
+  const candidates = [
+    `/divination-themes/${themeId}/cards/ziwei-cards/${String(number).padStart(2, '0')}.webp`,
+    `/divination-themes/${themeId}/cards/ziwei-cards/${String(number).padStart(3, '0')}.webp`,
+  ];
+  const cleanSlug = typeof cardId === 'string' ? cardId.trim().toLowerCase() : '';
+  if (cleanSlug && /^[a-z0-9-]+$/.test(cleanSlug)) {
+    candidates.push(`/divination-themes/${themeId}/cards/ziwei-cards/${cleanSlug}.webp`);
+  }
+  for (const path of candidates) {
+    const resolved = resolveRemoteAssetUrl(path, originOverride);
+    if (resolved) return resolved;
+  }
+  return null;
+}
+
+export type ZiweiSihuaSlug = 'lu' | 'quan' | 'ke' | 'ji';
+
+export function getSkinZiweiSihuaUrl(
+  themeId: string,
+  slug: ZiweiSihuaSlug,
+  originOverride?: string,
+): string | null {
+  if (!VALID_REMOTE_SKIN_ID.test(themeId) || BUILT_IN_COLOR_THEME_IDS.has(themeId) || !getAssetOrigin(originOverride)) {
+    return null;
+  }
+  return resolveRemoteAssetUrl(
+    `/divination-themes/${themeId}/cards/ziwei-cards/sihua/${slug}.webp`,
+    originOverride,
+  );
+}
+
+export function getSkinZiweiCombinationUrl(
+  themeId: string,
+  comboId: string,
+  originOverride?: string,
+): string | null {
+  if (!VALID_REMOTE_SKIN_ID.test(themeId) || BUILT_IN_COLOR_THEME_IDS.has(themeId) || !getAssetOrigin(originOverride)) {
+    return null;
+  }
+  const cleanId = typeof comboId === 'string' ? comboId.trim().toLowerCase() : '';
+  if (!cleanId || !/^[a-z0-9-]+$/.test(cleanId)) return null;
+  return resolveRemoteAssetUrl(
+    `/divination-themes/${themeId}/cards/ziwei-cards/combinations/${cleanId}.webp`,
+    originOverride,
+  );
+}
+
 export function getActiveSkinThemeFromDocument(): SkinThemeId | null {
   if (typeof document === 'undefined') return null;
   const attr = document.documentElement?.getAttribute('data-accent-theme') ?? '';
@@ -702,6 +794,11 @@ export async function warmAssetPackageInBackground(
   await essentials;
 }
 
+async function openOptionalCache(cacheStorage: CacheStorage, name: string): Promise<Cache | null> {
+  if (typeof cacheStorage.has === 'function' && !(await cacheStorage.has(name))) return null;
+  return cacheStorage.open(name);
+}
+
 export async function getCachedPackageStats(
   options: { origin?: string; fetcher?: typeof fetch; cacheStorage?: CacheStorage } = {},
 ): Promise<CachedAssetPackageStat[]> {
@@ -709,9 +806,12 @@ export async function getCachedPackageStats(
   const cacheStorage = options.cacheStorage ?? (typeof caches !== 'undefined' ? caches : undefined);
   if (!cacheStorage) return [];
 
-  const cache = await cacheStorage.open(ASSET_CACHE_NAME);
-  const keys = await cache.keys();
-  const cachedUrls = new Set(keys.map((req) => req.url));
+  const assetCache = await cacheStorage.open(ASSET_CACHE_NAME);
+  const imageCache = await openOptionalCache(cacheStorage, REMOTE_IMAGE_CACHE_NAME);
+  const cachedUrls = new Set([
+    ...(await assetCache.keys()).map((req) => req.url),
+    ...(imageCache ? (await imageCache.keys()).map((req) => req.url) : []),
+  ]);
 
   if (origin) {
     try {
@@ -723,7 +823,10 @@ export async function getCachedPackageStats(
           let cachedBytes = 0;
           for (const file of pkg.files) {
             const url = buildRemoteAssetUrl(file.path, file.hash, origin);
-            if (cachedUrls.has(url) && isCachedAsset(file, await cache.match(url))) {
+            if (!cachedUrls.has(url)) continue;
+            const hit = isCachedAsset(file, await assetCache.match(url))
+              || (imageCache !== null && isCachedAsset(file, await imageCache.match(url)));
+            if (hit) {
               cachedFiles += 1;
               cachedBytes += file.bytes;
             }
@@ -775,7 +878,9 @@ export async function deleteCachedPackage(
   const cacheStorage = options.cacheStorage ?? (typeof caches !== 'undefined' ? caches : undefined);
   if (!cacheStorage) return 0;
 
-  const cache = await cacheStorage.open(ASSET_CACHE_NAME);
+  const assetCache = await cacheStorage.open(ASSET_CACHE_NAME);
+  const imageCache = await openOptionalCache(cacheStorage, REMOTE_IMAGE_CACHE_NAME);
+  const activeCaches = [assetCache, ...(imageCache ? [imageCache] : [])];
   const origin = getAssetOrigin(options.origin);
   let removed = 0;
 
@@ -786,7 +891,9 @@ export async function deleteCachedPackage(
       if (pkg) {
         for (const file of pkg.files) {
           const url = buildRemoteAssetUrl(file.path, file.hash, origin);
-          if (await cache.delete(url)) removed += 1;
+          for (const bucket of activeCaches) {
+            if (await bucket.delete(url)) removed += 1;
+          }
         }
         return removed;
       }
@@ -795,20 +902,22 @@ export async function deleteCachedPackage(
     }
   }
 
-  const keys = await cache.keys();
   const prefix = packageId.startsWith('theme:')
     ? `/divination-themes/${packageId.slice('theme:'.length)}/`
     : '';
   if (!prefix) return 0;
 
-  for (const req of keys) {
-    try {
-      const url = new URL(req.url);
-      if (origin && url.origin !== origin) continue;
-      if (url.pathname.startsWith(prefix) && (await cache.delete(req))) {
-        removed += 1;
-      }
-    } catch {}
+  for (const bucket of activeCaches) {
+    const keys = await bucket.keys();
+    for (const req of keys) {
+      try {
+        const url = new URL(req.url);
+        if (origin && url.origin !== origin) continue;
+        if (url.pathname.startsWith(prefix) && (await bucket.delete(req))) {
+          removed += 1;
+        }
+      } catch {}
+    }
   }
   return removed;
 }
@@ -820,5 +929,9 @@ export async function clearAllCachedPackages(
   if (!cacheStorage) return false;
   for (const task of backgroundWarmups.values()) task.controller.abort();
   await waitForBackgroundWarmup();
-  return cacheStorage.delete(ASSET_CACHE_NAME);
+  const [assetsDeleted, imagesDeleted] = await Promise.all([
+    cacheStorage.delete(ASSET_CACHE_NAME),
+    cacheStorage.delete(REMOTE_IMAGE_CACHE_NAME),
+  ]);
+  return Boolean(assetsDeleted || imagesDeleted);
 }

@@ -1,8 +1,9 @@
 // 六爻排盘：起卦结果和历法是输入，证据由调用方独立生成。
 import type { LiuyaoData } from './types';
 import { trueSolarTime } from '../astronomy/true-solar';
+import { getTrueSolarDayHour, projectTrueSolarClock } from '../true-solar-clock';
 import { resolveLiuyaoZiHourMode } from '../defaults';
-import { getDivinationTime, getVoidBranches } from '../calendar';
+import { getDivinationTime, getLegacyDivinationTime, getVoidBranches } from '../calendar';
 import { castLiuyao } from './cast';
 import { getSixAnimals, isSheng, isKe, isLiuhe, isLiuhai, isSanxing, getSanxingType, getSeasonState, getBranchWuxing, isLiuchong } from './relations';
 import { getShiErGong } from './life-stage';
@@ -10,7 +11,7 @@ import {
   collectLiuyaoInHexagramSanhe,
   getLiuyaoSanheWithTriggerFromEntries,
 } from './sanhe';
-import { getLiuyaoChangeDirection, getLiuyaoChangeRelation, getLiuyaoChangeRelations } from './change';
+import { getLegacyLiuyaoChangeRelation, getLiuyaoChangeDirection, getLiuyaoChangeRelations } from './change';
 import hexagramsData from '../huangji-hexagrams.json';
 import tables from './tables.json';
 const wuxing: Record<string, string[]> = tables.wuxing;
@@ -58,7 +59,7 @@ function isDayClash(branch: string, dayBranch: string): boolean {
 }
 
 /**
- * 静爻日冲：月令旺相或旬空冲起可为暗动，静爻月破另存其破。
+ * 静爻日冲：月令旺相、旬空冲起或有效明动生扶可为暗动，静爻月破另存其破。
  * 《增删卜易》暗动章、用神元神忌神仇神章的丑土、寅木例均为旬空日冲；
  * 天时章蹇卦戌父例明确静爻月破不能仅因再逢日冲而起用。
  * 这里只定参与资格，旬空、月破与月令旺衰仍各存原身份。
@@ -79,9 +80,11 @@ export function isLiuyaoHiddenMove(
   if (season === '旺' || season === '相' || hasMovingSupport) {
     return true;
   }
-  const dayElem = getBranchWuxing(dayBranch);
-  const monthElem = getBranchWuxing(monthBranch);
-  return isVoid && !isKe(dayElem, yaoElem) && !isKe(monthElem, yaoElem);
+  return isVoid && voidCanRise(yaoElem, dayBranch, monthBranch);
+}
+
+function voidCanRise(element: string, dayBranch: string, monthBranch: string) {
+  return !isKe(getBranchWuxing(dayBranch), element) && !isKe(getBranchWuxing(monthBranch), element);
 }
 
 /**
@@ -816,8 +819,19 @@ function toHexagramBinary(yaos: string[]): string {
   return [...lines.slice(3, 6), ...lines.slice(0, 3)].join('');
 }
 
+export type LiuyaoHiddenMoveBasis =
+  | { kind: '月令旺相'; seasonState: '旺' | '相' }
+  | { kind: '旬空冲起' }
+  | { kind: '明动生扶'; positions: number[] };
+
 declare const chartBrand: unique symbol;
-export type LiuyaoChart = LiuyaoData & { readonly [chartBrand]: true };
+export type LiuyaoChart = Omit<LiuyaoData, 'yaosDetail'> & {
+  readonly [chartBrand]: true;
+  yaosDetail: Array<LiuyaoData['yaosDetail'][number] & {
+    changeCombination?: '合中带克';
+    hiddenMoveBasis?: LiuyaoHiddenMoveBasis[];
+  }>;
+};
 
 export type LiuyaoZiHourMode = '23:00' | '00:00';
 
@@ -827,6 +841,8 @@ export function generateLiuyaoChart(
   timezoneOffsetMinutes = 480,
   ziHourMode: LiuyaoZiHourMode = resolveLiuyaoZiHourMode(),
   timeOptions?: { timeStandard?: 'beijing' | 'true-solar'; longitude?: number },
+  legacyCalendar = false,
+  legacyTrueSolar = false,
 ): LiuyaoChart {
   if (ziHourMode !== '23:00' && ziHourMode !== '00:00') {
     throw new Error(`未知的早晚子时换日口径：${String(ziHourMode)}`);
@@ -834,25 +850,28 @@ export function generateLiuyaoChart(
   const useTrueSolar =
     timeOptions?.timeStandard === 'true-solar' && timeOptions.longitude !== undefined;
   const correction = useTrueSolar ? trueSolarTime(date, timeOptions.longitude!) : undefined;
-  const effectiveDate = correction ? new Date(correction.effectiveTimestamp) : date;
-  const actualDiv = getDivinationTime(date, timezoneOffsetMinutes);
-  const { ganzhi: rawEffectiveGanzhi, timestamp: effectiveTimestamp } = getDivinationTime(
-    effectiveDate,
-    timezoneOffsetMinutes,
-  );
-  const local = new Date(effectiveTimestamp + timezoneOffsetMinutes * 60_000);
-  const rawGanzhi = correction
-    ? {
-        year: actualDiv.ganzhi.year,
-        month: actualDiv.ganzhi.month,
-        day: rawEffectiveGanzhi.day,
-        hour: rawEffectiveGanzhi.hour,
-      }
-    : actualDiv.ganzhi;
-  const timestamp = actualDiv.timestamp;
-  const ganzhi = ziHourMode === '00:00' && local.getUTCHours() === 23
-    ? { ...rawGanzhi, day: getDivinationTime(new Date(effectiveTimestamp - 2 * 3_600_000), timezoneOffsetMinutes).ganzhi.day }
-    : rawGanzhi;
+  const readTime = legacyCalendar ? getLegacyDivinationTime : getDivinationTime;
+  const { ganzhi: actualGanzhi, timestamp } = readTime(date, timezoneOffsetMinutes);
+  const local = new Date(timestamp + timezoneOffsetMinutes * 60_000);
+  let ganzhi = actualGanzhi;
+  if (correction && legacyTrueSolar) {
+    const effectiveDate = new Date(correction.effectiveTimestamp);
+    const { ganzhi: rawEffectiveGanzhi, timestamp: effectiveTimestamp } = readTime(effectiveDate, timezoneOffsetMinutes);
+    const effectiveLocal = new Date(effectiveTimestamp + timezoneOffsetMinutes * 60_000);
+    const rawGanzhi = {
+      year: actualGanzhi.year,
+      month: actualGanzhi.month,
+      day: rawEffectiveGanzhi.day,
+      hour: rawEffectiveGanzhi.hour,
+    };
+    ganzhi = ziHourMode === '00:00' && effectiveLocal.getUTCHours() === 23
+      ? { ...rawGanzhi, day: readTime(new Date(effectiveTimestamp - 2 * 3_600_000), timezoneOffsetMinutes).ganzhi.day }
+      : rawGanzhi;
+  } else if (correction) {
+    ganzhi = { ...actualGanzhi, ...getTrueSolarDayHour(projectTrueSolarClock(timestamp, correction.longitude, correction.equationOfTimeMinutes), ziHourMode) };
+  } else if (ziHourMode === '00:00' && local.getUTCHours() === 23) {
+    ganzhi = { ...actualGanzhi, day: readTime(new Date(timestamp - 2 * 3_600_000), timezoneOffsetMinutes).ganzhi.day };
+  }
   const resolvedGeneration = cast;
   const rawYaos = cast.yaos;
   const mainYaos = rawYaos.map((yao) => (yao === 7 || yao === 9 ? '阳' : '阴'));
@@ -927,52 +946,46 @@ export function generateLiuyaoChart(
       ? [{ position: index + 1, branch: info.dizhi }]
       : [],
   );
-  const yaosDetail = yaosInfo.map((info, index) => {
+  const lineStates = yaosInfo.map((info, index) => {
     const isChanging = rawYaos[index] === 6 || rawYaos[index] === 9;
     const changedInfo = isChanging ? changedYaosInfo[index] : null;
+    const seasonState = getSeasonState(info.wuxing, monthBranch);
+    const changeRelations = changedInfo
+      ? getLiuyaoChangeRelations(info.wuxing, changedInfo.wuxing, info.dizhi, changedInfo.dizhi, voids.includes(changedInfo.dizhi))
+      : [];
+    // 《增删卜易·元神忌神衰旺章》：休囚而动化克者无力生用。
+    const canSupport = isChanging && (seasonState === '旺' || seasonState === '相' || !changeRelations.includes('回头克'));
+    return { isChanging, changedInfo, seasonState, changeRelations, canSupport };
+  });
+  const yaosDetail: LiuyaoChart['yaosDetail'] = yaosInfo.map((info, index) => {
+    const { isChanging, changedInfo, seasonState, changeRelations } = lineStates[index];
     const isDayClashFlag = isDayClash(info.dizhi, dayBranch);
     const isMonthBreakFlag = isMonthBreak(info.dizhi, monthBranch);
     const changeDirection = changedInfo
       ? getLiuyaoChangeDirection(info.dizhi, changedInfo.dizhi)
       : null;
 
-    const hasMovingSupport = yaosInfo.some(
-      (other, otherIdx) =>
-        otherIdx !== index
-        && (rawYaos[otherIdx] === 6 || rawYaos[otherIdx] === 9)
-        && isSheng(other.wuxing, info.wuxing),
-    );
-    // 月令旺衰只记录月建层，日冲旬空的作用另行判断。
-    const seasonState = getSeasonState(info.wuxing, monthBranch);
+    const isVoid = voids.includes(info.dizhi);
+    const supportingPositions = !isChanging && isDayClashFlag && !isMonthBreakFlag
+      ? yaosInfo.flatMap((other, otherIndex) => lineStates[otherIndex].canSupport && isSheng(other.wuxing, info.wuxing) ? [otherIndex + 1] : [])
+      : [];
     // 动爻逢日冲另属“动散章”，原文强调不能见冲即断散，因此只记录日辰冲动事实。
     const isHiddenMove = isLiuyaoHiddenMove(
       info.dizhi,
       monthBranch,
       dayBranch,
       isChanging,
-      voids.includes(info.dizhi),
-      hasMovingSupport,
+      isVoid,
+      supportingPositions.length > 0,
     );
+    const hiddenMoveBasis: LiuyaoHiddenMoveBasis[] = [];
+    if (isHiddenMove) {
+      if (seasonState === '旺' || seasonState === '相') hiddenMoveBasis.push({ kind: '月令旺相', seasonState });
+      if (isVoid && voidCanRise(info.wuxing, dayBranch, monthBranch)) hiddenMoveBasis.push({ kind: '旬空冲起' });
+      if (supportingPositions.length) hiddenMoveBasis.push({ kind: '明动生扶', positions: supportingPositions });
+    }
     const isDayBreakFlag = !isChanging && isDayClashFlag && !isHiddenMove;
-    // 回头生克冲：动爻变出之爻对动爻本身的关系（仅动爻有变爻时计算）。
-    const changeRelation = changedInfo
-      ? getLiuyaoChangeRelation(
-          info.wuxing,
-          changedInfo.wuxing,
-          info.dizhi,
-          changedInfo.dizhi,
-          voids.includes(changedInfo.dizhi),
-        )
-      : null;
-    const changeRelations = changedInfo
-      ? getLiuyaoChangeRelations(
-          info.wuxing,
-          changedInfo.wuxing,
-          info.dizhi,
-          changedInfo.dizhi,
-          voids.includes(changedInfo.dizhi),
-        )
-      : [];
+    const changeRelation = getLegacyLiuyaoChangeRelation(changeRelations);
     const dayLifeStage = getShiErGong(info.wuxing, dayBranch);
     // 动爻对本爻的生旺墓绝须来自另一爻；本爻自身的十二长生已由 shiErGong 单独记录。
     const movingLifeStages = movingBranches
@@ -991,7 +1004,7 @@ export function generateLiuyaoChart(
     const yaoSanxing =
       !isSelfSanxingBranch && (isSanxing(info.dizhi, dayBranch) || isSanxing(info.dizhi, monthBranch));
 
-    return {
+    const line: LiuyaoChart['yaosDetail'][number] = {
       position: index + 1,
       rawValue: rawYaos[index],
       yaoType: mainYaos[index] as '阳' | '阴',
@@ -1003,7 +1016,7 @@ export function generateLiuyaoChart(
       wuxing: info.wuxing,
       isWorld: shiYing.shi === index + 1,
       isResponse: shiYing.ying === index + 1,
-      isVoid: voids.includes(info.dizhi),
+      isVoid,
       isDayClash: isDayClashFlag,
       isDayBreak: isDayBreakFlag,
       isMonthBreak: isMonthBreakFlag,
@@ -1011,7 +1024,9 @@ export function generateLiuyaoChart(
       seasonState: seasonState,
       changeDirection: changeDirection,
       changeRelation: changeRelation,
-      changeRelations,
+      // 旧调用方的盘型保留原关系类型，完整数组保留新增的回头合。
+      changeRelations: changeRelations as LiuyaoData['yaosDetail'][number]['changeRelations'],
+      ...(changeRelations.includes('回头合') && changeRelations.includes('回头克') ? { changeCombination: '合中带克' as const } : {}),
       // 新增长支关系检测（临月建或日辰得令时不误标自刑）
       isSanxing: yaoSanxing,
       sanxingType: yaoSanxing ? getSanxingType(info.dizhi) || undefined : undefined,
@@ -1039,6 +1054,9 @@ export function generateLiuyaoChart(
           }
         : null,
     };
+    // Keep the saved chart shape stable. The evidence payload serializes this derived basis.
+    if (hiddenMoveBasis.length) Object.defineProperty(line, 'hiddenMoveBasis', { value: hiddenMoveBasis });
+    return line;
   });
   const hiddenSpirits = buildHiddenSpirits({
     originalName: mainHexagram.name,
@@ -1048,25 +1066,19 @@ export function generateLiuyaoChart(
     monthBranch,
   });
 
-  // 三合局只取明动、暗动及其变爻，且须至少两不同爻位参与（禁止单动爻+自身变爻+日月凑局）。
+  // 三合局取有力明动、暗动及变爻，且须至少两处不同爻位参与。
   const yaoBranches = yaosInfo.map((i) => i.dizhi);
-  const activeEntries = yaosDetail.flatMap((yao) => {
-    if (!yao.isChanging && !yao.isHiddenMove) {
-      return [];
-    }
-    return yao.changedYao
+  const sanheYaos = yaosDetail.filter((yao, index) => lineStates[index].canSupport || yao.isHiddenMove);
+  const activeEntries = sanheYaos.flatMap((yao) => yao.changedYao
       ? [
           { position: yao.position, branch: yao.najiaDizhi },
           { position: yao.position, branch: yao.changedYao.dizhi },
         ]
-      : [{ position: yao.position, branch: yao.najiaDizhi }];
-  });
+      : [{ position: yao.position, branch: yao.najiaDizhi }]);
   const sanheWithDay = getLiuyaoSanheWithTriggerFromEntries(activeEntries, dayBranch, '日辰');
   const sanheWithMonth = getLiuyaoSanheWithTriggerFromEntries(activeEntries, monthBranch, '月建');
   const sanheInHexagramAll = collectLiuyaoInHexagramSanhe(
-    yaosDetail
-      .filter((yao) => yao.isChanging || yao.isHiddenMove)
-      .map((yao) => ({
+    sanheYaos.map((yao) => ({
         position: yao.position,
         branch: yao.najiaDizhi,
         changedBranch: yao.changedYao?.dizhi,

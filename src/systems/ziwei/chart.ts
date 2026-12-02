@@ -38,6 +38,7 @@ import {
 import type {
   EarthlyBranch,
   GenderLabel,
+  MutagenTable,
   ZiweiAstrolabe,
   ZiweiEngineRules,
   ZiweiHoroscope,
@@ -49,6 +50,8 @@ export interface BuildZiweiAstrolabeInput {
   timeIndex: number;
   gender: 'male' | 'female' | 'neutral' | GenderLabel;
   rules?: Partial<ZiweiEngineRules>;
+  mutagenTable?: MutagenTable;
+  legacyPrimaryVoidOnly?: boolean;
   /** 可选精确时刻（用于 yearDivide / horoscopeDivide 为 exact 时按真实交节瞬时判定）。 */
   solarTermMoment?: SimpleSolarDate & SimpleClockTime;
   /** UTC 毫秒，交节按该瞬时的固定东八区钟表判定。 */
@@ -64,6 +67,7 @@ export interface BuildZiweiHoroscopeOptions {
   birthBirthdayMonthDay?: { month: number; day: number };
   birthCivilDate?: SimpleSolarDate;
   referenceCivilDate?: SimpleSolarDate;
+  mutagenTable?: MutagenTable;
 }
 
 export function normalizeZiweiRules(rules?: Partial<ZiweiEngineRules>): ZiweiEngineRules {
@@ -151,7 +155,7 @@ export function buildZiweiAstrolabe(input: BuildZiweiAstrolabeInput): ZiweiAstro
     ziweiIndex,
     tianfuIndex,
     yearStem,
-    mutagenSchool: rules.mutagenSchool,
+    mutagenSchool: input.mutagenTable ?? rules.mutagenSchool,
   });
   const minorStars = getMinorStars({
     solarDate: effectiveDate,
@@ -159,7 +163,7 @@ export function buildZiweiAstrolabe(input: BuildZiweiAstrolabeInput): ZiweiAstro
     leapMonthMode: rules.leapMonthMode,
     yearStem,
     yearBranch,
-    mutagenSchool: rules.mutagenSchool,
+    mutagenSchool: input.mutagenTable ?? rules.mutagenSchool,
     tianmaMode: rules.tianmaMode,
   });
   const yearly12 = getYearly12(yearBranch, rules.algorithm);
@@ -176,6 +180,7 @@ export function buildZiweiAstrolabe(input: BuildZiweiAstrolabeInput): ZiweiAstro
     horoscopeYearStem: yearStem,
     horoscopeYearBranch: yearBranch,
     suiqian12: yearly12.suiqian12,
+    legacyPrimaryVoidOnly: input.legacyPrimaryVoidOnly,
   });
 
   const isNeutral = gender === '中性';
@@ -273,6 +278,32 @@ export function buildZiweiAstrolabe(input: BuildZiweiAstrolabeInput): ZiweiAstro
   };
 }
 
+/** 分别计算换岁与流年分界，再求半开区间交集（支持跨午夜回拨产生的多段生辰区间）。 */
+export async function buildZiweiYearlyIntervals(
+  ageRange: [number, number],
+  birthAgeYear: number,
+  birthTimestamp: number,
+  ageYearSpans: (year: number) => Promise<ReadonlyArray<{ startTimestamp: number; endTimestamp: number }>>,
+  flowYearStart: (year: number) => Promise<number>,
+) {
+  const intervals: Array<{ age: number; solarYear: number; startTimestamp: number; endTimestamp: number }> = [];
+  for (let age = ageRange[0]; age <= ageRange[1]; age++) {
+    const ageYear = birthAgeYear + age - 1;
+    const spans = await ageYearSpans(ageYear);
+    for (const span of spans) {
+      const start = Math.max(birthTimestamp, span.startTimestamp);
+      const end = span.endTimestamp;
+      if (start >= end) continue;
+      for (let solarYear = ageYear - 1; solarYear <= ageYear + 1; solarYear++) {
+        const startTimestamp = Math.max(start, await flowYearStart(solarYear));
+        const endTimestamp = Math.min(end, await flowYearStart(solarYear + 1));
+        if (startTimestamp < endTimestamp) intervals.push({ age, solarYear, startTimestamp, endTimestamp });
+      }
+    }
+  }
+  return intervals.sort((a, b) => a.startTimestamp - b.startTimestamp || a.age - b.age || a.solarYear - b.solarYear);
+}
+
 export function buildZiweiHoroscope(
   astrolabe: ZiweiAstrolabe,
   targetSolarDate: SimpleSolarDate | string,
@@ -368,20 +399,21 @@ export function buildZiweiHoroscope(
     heavenlyStem: stem,
     earthlyBranch: branch,
     palaceNames: getPalaceNames(index),
-    mutagen: getMutagensByStem(stem, astrolabe.rules.mutagenSchool),
+    mutagen: getMutagensByStem(stem, options?.mutagenTable ?? astrolabe.rules.mutagenSchool),
     ...(scope ? { stars: getHoroscopeStars(stem, branch, scope) } : {}),
   });
 
   return {
     solarDate: solarDateStr,
     lunarDate: targetLunar.toString(true),
-    decadal: buildLayer(
-      decadalPalace.index,
-      isChildhood ? '童限' : '大限',
-      decadalPalace.heavenlyStem,
-      decadalPalace.earthlyBranch,
-      'decadal',
-    ),
+    lunarYear: targetLunar.lunarYear,
+    decadal: {
+      ...buildLayer(decadalPalace.index, isChildhood ? '童限' : '大限', decadalPalace.heavenlyStem, decadalPalace.earthlyBranch, 'decadal'),
+      kind: isChildhood ? 'childhood' : 'decadal',
+      range: isChildhood
+        ? [1, decadalStartAge - 1]
+        : [decadalPalace.decadal.range[0] + nominalAge - ageInDecadalCycle, decadalPalace.decadal.range[1] + nominalAge - ageInDecadalCycle],
+    },
     age: {
       ...buildLayer(agePalace.index, '小限', agePalace.heavenlyStem, agePalace.earthlyBranch),
       nominalAge,
@@ -390,7 +422,14 @@ export function buildZiweiHoroscope(
       ...buildLayer(yearlyIndex, '流年', pillars.yearly[0], pillars.yearly[1], 'yearly'),
       yearlyDecStar: getYearly12(pillars.yearly[1], astrolabe.rules.algorithm),
     },
-    monthly: buildLayer(monthlyIndex, '流月', pillars.monthly[0], pillars.monthly[1], 'monthly'),
+    monthly: {
+      ...buildLayer(monthlyIndex, '流月', pillars.monthly[0], pillars.monthly[1], 'monthly'),
+      monthLabel: astrolabe.rules.horoscopeDivide === 'exact'
+        ? `节气${pillars.monthly[1]}月`
+        : `农历${targetLunar.isLeap ? '闰' : ''}${targetLunar.lunarMonth}月${targetLunar.isLeap && astrolabe.rules.leapMonthMode === 'split-15'
+          ? (targetLeapAddition ? '（十六至月末）' : '（初一至十五）')
+          : ''}`,
+    },
     daily: buildLayer(dailyIndex, '流日', pillars.daily[0], pillars.daily[1], 'daily'),
     hourly: buildLayer(hourlyIndex, '流时', pillars.hourly[0], pillars.hourly[1], 'hourly'),
   };

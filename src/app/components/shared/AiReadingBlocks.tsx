@@ -7,6 +7,7 @@ import { AgentMarkdown } from '../AgentMarkdown';
 export interface AiChatMessage {
   role: 'user' | 'assistant';
   content: string;
+  status?: 'streaming';
 }
 
 /**
@@ -76,7 +77,7 @@ export function AiMessageList({
                   {assistantLabel}
                 </strong>
               )}
-              {msg.content ? (
+              {msg.content && msg.status !== 'streaming' ? (
                 <CopyButton
                   variant="inline"
                   showIcon={!isDock}
@@ -87,7 +88,9 @@ export function AiMessageList({
                 />
               ) : null}
             </div>
-            {msg.content ? (
+            {msg.content ? msg.status === 'streaming' ? (
+              <p className="m-0 whitespace-pre-wrap break-words">{msg.content}</p>
+            ) : (
               <AgentMarkdown content={msg.content} />
             ) : (
               <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">

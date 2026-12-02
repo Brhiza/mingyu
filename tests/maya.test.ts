@@ -140,3 +140,17 @@ test('玛雅历：七月二十六日切换年主，默认参考日可跨日复�
   saved.data.personalYear.oracle.guide.kin = 0;
   await assert.rejects(() => reprompt({ method: 'maya', result: saved, question: '追问' }), /不一致/);
 });
+
+test('个人流年以真实出生日期为下限，闰日出生的二月二十八日不能提前起算', async () => {
+  const person1 = { year: 2000, month: 2, day: 29 };
+  for (const targetDate of [{ year: 1999, month: 8, day: 1 }, { year: 2000, month: 2, day: 28 }]) {
+    const result = await calculate('maya', { person1, targetDate, question: '看流年' });
+    assert.deepEqual(result.data.personalYear, { status: 'before_birth' });
+    assert.match(result.prompt.text, /早于出生日期，个人流年尚未开始/);
+    const next = await reprompt({ method: 'maya', result, question: '再看流年' });
+    assert.doesNotMatch(next.prompt.text, /生日换年|流年五方神谕/);
+  }
+  const annual = calculateMayaData({ person1, targetDate: person1 }).personalYear;
+  assert.equal(annual.status, 'active');
+  assert.equal(annual.cycle?.age, 0);
+});

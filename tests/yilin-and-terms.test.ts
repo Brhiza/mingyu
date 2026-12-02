@@ -99,15 +99,47 @@ test('梅花与六爻仅在开启 includeClassics 时附带《焦氏易林》片
   assert.ok(liuyaoWithClassics.prompt.text.includes('《焦氏易林》'));
 });
 
-test('术数术语百科词典共 257 条，支持精确、别名、分类与关键词检索', () => {
-  assert.equal(METAPHYSICS_TERMS.length, 257);
-  assert.ok(TERM_CATEGORIES.length === 10);
+test('术数术语百科词典覆盖全站 16 个分类、零空分类且消除跨类短字误匹配', () => {
+  assert.ok(METAPHYSICS_TERMS.length >= 500);
+  assert.equal(TERM_CATEGORIES.length, 16);
 
+  // 每个分类均不得为空，5 大抽牌体系单牌全覆盖
+  for (const cat of TERM_CATEGORIES) {
+    assert.ok(listTermsByCategory(cat).length > 0, `分类不应为空：${cat}`);
+  }
+  assert.ok(listTermsByCategory('塔罗').length >= 78);
+  assert.ok(listTermsByCategory('雷诺曼').length >= 36);
+  assert.ok(listTermsByCategory('卢恩').length >= 24);
+  assert.ok(listTermsByCategory('紫微').length >= 28);
+  assert.ok(listTermsByCategory('牙牌').length >= 29);
+
+  // 修复回归：塔罗小牌不得误命中紫微「化权」或仅花色总纲
+  assert.equal(lookupMetaphysicsTerm('权杖十')?.term, '权杖十');
+  assert.equal(lookupMetaphysicsTerm('权杖十', { category: '塔罗' })?.term, '权杖十');
+  assert.equal(lookupMetaphysicsTerm('圣杯五')?.term, '圣杯五');
+  assert.equal(lookupMetaphysicsTerm('圣杯五', { category: '塔罗' })?.term, '圣杯五');
+
+  // 分类优先防串味：同名术语按术数体系分流
+  assert.equal(lookupMetaphysicsTerm('腾蛇', { category: '奇门' })?.category, '奇门');
+  assert.equal(lookupMetaphysicsTerm('腾蛇', { category: '六壬' })?.category, '六壬');
+  assert.equal(lookupMetaphysicsTerm('螣蛇', { category: '六爻' })?.category, '六爻');
+  assert.equal(lookupMetaphysicsTerm('太阳', { category: '塔罗' })?.category, '塔罗');
+  assert.equal(lookupMetaphysicsTerm('太阳', { category: '占星' })?.term, '太阳（行星）');
+
+  // 基础与新增各系统核心术语精确查找
   assert.equal(lookupMetaphysicsTerm('甲')?.term, '甲木');
   assert.equal(lookupMetaphysicsTerm('子')?.term, '子水');
   assert.equal(lookupMetaphysicsTerm('cross')?.term, '十字架');
   assert.equal(lookupMetaphysicsTerm('【紫微星】')?.term, '紫微星');
   assert.equal(lookupMetaphysicsTerm('生年紫微星')?.term, '紫微星');
+  assert.equal(lookupMetaphysicsTerm('开门', { category: '奇门' })?.category, '奇门');
+  assert.equal(lookupMetaphysicsTerm('贼克课', { category: '六壬' })?.category, '六壬');
+  assert.equal(lookupMetaphysicsTerm('上升点', { category: '占星' })?.category, '占星');
+  assert.equal(lookupMetaphysicsTerm('罗睺', { category: '七政宿曜' })?.category, '七政宿曜');
+  assert.equal(lookupMetaphysicsTerm('生气', { category: '风水' })?.category, '风水');
+  assert.equal(lookupMetaphysicsTerm('生产者', { category: '人类图与玛雅' })?.category, '人类图与玛雅');
+  assert.equal(lookupMetaphysicsTerm('费胡', { category: '卢恩' })?.category, '卢恩');
+  assert.equal(lookupMetaphysicsTerm('不同', { category: '牙牌' })?.category, '牙牌');
 
   const baziTerms = listTermsByCategory('八字');
   assert.ok(baziTerms.length > 0);

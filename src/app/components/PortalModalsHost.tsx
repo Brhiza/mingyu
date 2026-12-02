@@ -1,34 +1,58 @@
 import * as React from 'react';
-import { getModalBusSnapshot, subscribeModalBus } from '../modal-bus';
+import {
+  closePlaceModalSession, closeQuestionInspirationSession, closeTermModalSession,
+  getModalBusSnapshot, subscribeModalBus,
+} from '../modal-bus';
+import { ChunkErrorBoundary } from './WorkspaceSkeleton';
 
-const LazyPortalModals = React.lazy(() =>
-  import('./PortalModals').then((m) => ({ default: m.PortalModals })),
+const BirthPlaceModal = React.lazy(() =>
+  import('./BirthPlaceModal').then((module) => ({ default: module.BirthPlaceModal })),
+);
+const QuestionInspirationModal = React.lazy(() =>
+  import('./QuestionInspirationModal').then((module) => ({ default: module.QuestionInspirationModal })),
+);
+const TermDetailModal = React.lazy(() =>
+  import('./TermDetailModal').then((module) => ({ default: module.TermDetailModal })),
 );
 
-/**
- * 按需挂载弹窗集合：只有当任一全局弹窗被打开过时，才异步加载
- * 省市区县词典、术语词典与周易全文等大型静态资源。
- */
 export function PortalModalsHost() {
-  const [everOpened, setEverOpened] = React.useState(() => {
-    const snap = getModalBusSnapshot();
-    return Boolean(snap.place || snap.inspiration || snap.term);
-  });
+  const { place, inspiration, term } = React.useSyncExternalStore(
+    subscribeModalBus,
+    getModalBusSnapshot,
+    getModalBusSnapshot,
+  );
 
-  React.useEffect(() => {
-    if (everOpened) return;
-    return subscribeModalBus(() => {
-      const snap = getModalBusSnapshot();
-      if (snap.place || snap.inspiration || snap.term) {
-        setEverOpened(true);
-      }
-    });
-  }, [everOpened]);
-
-  if (!everOpened) return null;
   return (
-    <React.Suspense fallback={null}>
-      <LazyPortalModals />
-    </React.Suspense>
+    <div
+      className="contents"
+      onFocus={(event) => {
+        // Keep the fallback's focus inside its layer so Radix doesn't dismiss the underlying dialog.
+        if (event.target.closest('[role="dialog"][aria-modal="true"]')) event.stopPropagation();
+      }}
+    >
+      {place && (
+        <ChunkErrorBoundary key={place.key} resetKey={`place-${place.key}`} modal onReset={() => closePlaceModalSession(place.key)}>
+          <React.Suspense fallback={null}>
+            <BirthPlaceModal session={place} />
+          </React.Suspense>
+        </ChunkErrorBoundary>
+      )}
+      {inspiration && (
+        <ChunkErrorBoundary key={inspiration.key} resetKey={`inspiration-${inspiration.key}`} modal onReset={() => closeQuestionInspirationSession(inspiration.key)}>
+          <React.Suspense fallback={null}>
+            <QuestionInspirationModal session={inspiration} />
+          </React.Suspense>
+        </ChunkErrorBoundary>
+      )}
+      {term && (
+        <ChunkErrorBoundary key={term.key} resetKey={`term-${term.key}`} modal onReset={() => {
+          if (getModalBusSnapshot().term?.key === term.key) closeTermModalSession();
+        }}>
+          <React.Suspense fallback={null}>
+            <TermDetailModal session={term} />
+          </React.Suspense>
+        </ChunkErrorBoundary>
+      )}
+    </div>
   );
 }

@@ -1,12 +1,13 @@
-import { EARTHLY_BRANCHES, HEAVENLY_STEMS, getDivinationTime, isKe, isSheng } from '../calendar';
+import { GUO_YIN, LU_SHEN, SANHE_SHENSHA, tianyiBranches, wenchangBranch, YANG_REN_GUANDAI } from '../shared/shensha-tables';
+import { EARTHLY_BRANCHES, HEAVENLY_STEMS, getProlepticGregorianDaySixtyCycle, getSolarTermPillarsAt, isKe, isSheng } from '../calendar';
+import { birthTimezoneMinutes } from '../birth-time';
+import { getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
 import { getTwentyEightStarSevenStar } from '../ganzhi-foundation';
 
-const guiRen: Record<string, string> = { 甲: '丑未', 戊: '丑未', 庚: '丑未', 乙: '子申', 己: '子申', 丙: '亥酉', 丁: '亥酉', 壬: '卯巳', 癸: '卯巳', 辛: '寅午' };
-const yearGroups = [{ members: '申子辰', values: '寅巳酉辰' }, { members: '寅午戌', values: '申亥卯戌' }, { members: '巳酉丑', values: '亥寅午丑' }, { members: '亥卯未', values: '巳申子未' }];
 const seasonGroups = [{ members: '亥子丑', values: '寅戌' }, { members: '寅卯辰', values: '巳丑' }, { members: '巳午未', values: '申辰' }, { members: '申酉戌', values: '亥未' }];
-const stemStars = { 禄勋: '寅卯巳午巳午申酉亥子', 阳刃: '卯辰午未午未酉戌子丑', 唐符: '酉戌子丑子丑卯辰午未',
-  国印: '戌亥丑寅丑寅辰巳未申', 文昌: '巳午申酉申酉亥戌寅卯', 天厨: '巳午子巳午申寅午酉亥' };
-const branchStars = { 飞廉: '申酉戌巳午未寅卯辰亥子丑', 的杀: '巳丑酉巳丑酉巳丑酉巳丑酉', 亡神: '亥申巳寅亥申巳寅亥申巳寅' };
+const tangFu = '酉戌子丑子丑卯辰午未';
+const tianChu = '巳午子巳午申寅午酉亥';
+const branchStars = { 飞廉: '申酉戌巳午未寅卯辰亥子丑', 的杀: '巳丑酉巳丑酉巳丑酉巳丑酉' };
 
 export function getDouBiaoBranch(monthBranch: string, hourBranch: string) {
   const month = EARTHLY_BRANCHES.indexOf(monthBranch), hour = EARTHLY_BRANCHES.indexOf(hourBranch);
@@ -15,17 +16,24 @@ export function getDouBiaoBranch(monthBranch: string, hourBranch: string) {
 }
 
 /** 年支按出生真实瞬时的节气年，日干按出生地民用钟表取值。 */
-export function qizhengShensha(timestamp: number, timezone: number, douBiao?: { monthBranch?: string; hourBranch: string }) {
-  const { ganzhi } = getDivinationTime(new Date(timestamp), timezone * 60), dayStem = ganzhi.day[0], yearBranch = ganzhi.year[1];
-  const group = yearGroups.find((item) => item.members.includes(yearBranch)), season = seasonGroups.find((item) => item.members.includes(yearBranch)), noble = guiRen[dayStem];
+export function qizhengShensha(timestamp: number, civilTimezone: number, douBiao?: { monthBranch?: string; hourBranch: string }, timeZoneId?: string) {
+  const timezone = timeZoneId ? civilTimezone : birthTimezoneMinutes(civilTimezone) / 60;
+  const local = getCivilDateTimeAtFixedOffset(new Date(timestamp), timezone);
+  const ganzhi = { ...getSolarTermPillarsAt(timestamp), day: getProlepticGregorianDaySixtyCycle(local) };
+  const dayStem = ganzhi.day[0], yearBranch = ganzhi.year[1];
+  const group = SANHE_SHENSHA[yearBranch], season = seasonGroups.find((item) => item.members.includes(yearBranch)), noble = tianyiBranches(dayStem);
   if (!group || !season || !noble) throw new Error('七政神煞年支或日干无效。');
-  const values = [noble, ...group.values, ...season.values];
+  const values = [noble, group.yima, group.jiesha, group.taohua, group.huagai, ...season.values];
   const stemIndex = HEAVENLY_STEMS.indexOf(ganzhi.year[0]), yearIndex = EARTHLY_BRANCHES.indexOf(yearBranch);
+  const yearStem = ganzhi.year[0];
   const extendedStars = [
-    ...Object.entries(stemStars).map(([name, table]) => ({ name, value: table[stemIndex] })),
+    { name: '禄勋', value: LU_SHEN[yearStem] }, { name: '阳刃', value: YANG_REN_GUANDAI[yearStem] },
+    { name: '唐符', value: tangFu[stemIndex] }, { name: '国印', value: GUO_YIN[yearStem] },
+    { name: '文昌', value: wenchangBranch(yearStem, 'qizheng-xin-xu') }, { name: '天厨', value: tianChu[stemIndex] },
     { name: '岁驾', value: yearBranch }, { name: '剑锋', value: yearBranch },
     { name: '地雌', value: EARTHLY_BRANCHES[(yearIndex + 2) % 12] }, { name: '天雄', value: EARTHLY_BRANCHES[(yearIndex + 8) % 12] },
     ...Object.entries(branchStars).map(([name, table]) => ({ name, value: table[yearIndex] })),
+    { name: '亡神', value: group.wangshen },
     { name: '红鸾', value: EARTHLY_BRANCHES[(15 - yearIndex) % 12] }, { name: '天喜', value: EARTHLY_BRANCHES[(21 - yearIndex) % 12] },
   ];
   const douBiaoBasis = douBiao ? { monthBranch: douBiao.monthBranch ?? ganzhi.month[1], hourBranch: douBiao.hourBranch } : undefined;
@@ -82,6 +90,18 @@ export function qizhengEnNan(input: { daylight: boolean; mingZhu: string; stars:
     ...roles, interactions, limitation: '以本命星位和传统五行关系描述恩难交会；昼夜按当地太阳上缘升落划分，不推断现实吉凶。' };
 }
 
+export const qizhengDignityLabels = { temple: '庙', exalted: '旺', favored: '喜', rejoicing: '乐', fall: '陷' } as const;
+type QizhengDignityState = keyof typeof qizhengDignityLabels;
+const dignityPalaces: Record<string, readonly [string, string, string, string, string]> = {
+  日: ['戌', '巳', '寅', '午', '子辰'], 月: ['戌', '酉', '亥', '未', '卯丑'], 水: ['午', '子巳', '辰', '巳申', '寅亥'],
+  金: ['辰', '午亥', '午', '辰酉', '卯戌'], 火: ['卯', '丑', '申', '卯戌', '辰酉'], 木: ['亥', '未亥', '未', '亥寅', '巳申'],
+  土: ['丑', '卯辰', '午', '子丑', '午未'],
+};
+
+export function qizhengDignityStates(key: string, signBranch: string): QizhengDignityState[] {
+  return (Object.keys(qizhengDignityLabels) as QizhengDignityState[]).filter((_, index) => dignityPalaces[key][index].includes(signBranch));
+}
+
 export type QizhengStarPlacement = {
   name: string;
   longitude: number;
@@ -89,7 +109,7 @@ export type QizhengStarPlacement = {
   palace: string;
   xiu: string;
   retrograde?: boolean;
-  dignity?: string;
+  dignityStates?: readonly QizhengDignityState[];
 };
 
 export const QIZHENG_HUAYAO_ROLES = ['天禄', '天暗', '天福', '天耗', '天荫', '天贵', '天刑', '天印', '天囚', '天权'] as const;

@@ -1,4 +1,4 @@
-import type { AgentApiMessage } from './ai';
+import { normalizeAgentProviderOrigin, sanitizeToolCallExtraContent, type AgentApiMessage, type AgentProviderOrigin, type AgentToolCall } from './ai';
 import { methodLabels, type Method } from './method-meta';
 
 export const AGENT_SESSIONS_STORAGE_KEY = 'mingyu.v2.agent.sessions';
@@ -18,6 +18,7 @@ export interface AgentToolTrace {
   label: string;
   status: 'running' | 'success' | 'error';
   argsText: string;
+  extra_content?: Record<string, unknown>;
   method?: Method;
   methodLabel?: string;
   question?: string;
@@ -42,14 +43,18 @@ export interface AgentChatMessage {
   errorMessage?: string;
 }
 
+export type AgentHistoryMessage = Exclude<AgentApiMessage, { role: 'user' }>
+  | { role: 'user'; content: string; providerOrigin?: AgentProviderOrigin };
+
 export interface AgentChatSession {
   id: string;
   title: string;
   createdAt: string;
   updatedAt: string;
   attachedCaseId: string | null;
+  attachmentVersion?: number;
   messages: AgentChatMessage[];
-  apiHistory: AgentApiMessage[];
+  apiHistory: AgentHistoryMessage[];
   apiHistoryTurnIds?: string[];
 }
 
@@ -70,6 +75,20 @@ export function createEmptyAgentSession(attachedCaseId: string | null = null): A
   };
 }
 
+export function readAttachmentVersion(session: AgentChatSession): number {
+  return session.attachmentVersion ?? 0;
+}
+
+export function setAgentSessionAttachedCase(session: AgentChatSession, caseId: string | null): AgentChatSession {
+  const version = readAttachmentVersion(session);
+  return {
+    ...session,
+    attachedCaseId: caseId,
+    attachmentVersion: version === Number.MAX_SAFE_INTEGER ? 0 : version + 1,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -86,12 +105,14 @@ function sanitizeTrace(raw: unknown): AgentToolTrace | null {
   if (!isRecord(raw) || typeof raw.id !== 'string' || typeof raw.name !== 'string' ||
       typeof raw.label !== 'string' || typeof raw.argsText !== 'string' ||
       (raw.status !== 'running' && raw.status !== 'success' && raw.status !== 'error')) return null;
+  const extraContent = sanitizeToolCallExtraContent(raw.extra_content);
   return {
     id: raw.id,
     name: raw.name,
     label: raw.label,
     status: raw.status,
     argsText: raw.argsText,
+    ...(extraContent && { extra_content: extraContent }),
     method: typeof raw.method === 'string' && Object.hasOwn(methodLabels, raw.method) ? raw.method as Method : undefined,
     methodLabel: optionalString(raw.methodLabel),
     question: optionalString(raw.question),
@@ -107,13 +128,13 @@ function sanitizeTrace(raw: unknown): AgentToolTrace | null {
   };
 }
 
-function validToolCall(raw: unknown): boolean {
+function validToolCall(raw: unknown): raw is AgentToolCall {
   return isRecord(raw) && typeof raw.id === 'string' && raw.type === 'function' &&
     isRecord(raw.function) && typeof raw.function.name === 'string' && typeof raw.function.arguments === 'string';
 }
 
-function sanitizeApiHistory(raw: unknown[]): AgentApiMessage[] {
-  const history: AgentApiMessage[] = [];
+function sanitizeApiHistory(raw: unknown[]): AgentHistoryMessage[] {
+  const history: AgentHistoryMessage[] = [];
   let pending = new Set<string>();
   let toolStart = 0;
   for (const entry of raw) {
@@ -129,19 +150,25 @@ function sanitizeApiHistory(raw: unknown[]): AgentApiMessage[] {
       history.length = toolStart;
       pending.clear();
     }
-    if ((role === 'user' || role === 'system') && typeof content === 'string') {
-      history.push({ role, content });
+    if (role === 'user' && typeof content === 'string') {
+      const providerOrigin = normalizeAgentProviderOrigin(entry.providerOrigin);
+      history.push({ role, content, ...(providerOrigin && { providerOrigin }) });
     } else if (role === 'assistant' && (content === null || typeof content === 'string')) {
+      const reasoning = typeof entry.reasoning_content === 'string' ? { reasoning_content: entry.reasoning_content } : {};
       if (Array.isArray(entry.tool_calls) && entry.tool_calls.length > 0 && entry.tool_calls.every(validToolCall)) {
-        const toolCalls = entry.tool_calls as NonNullable<Extract<AgentApiMessage, { role: 'assistant' }>['tool_calls']>;
+        const toolCalls = entry.tool_calls;
         pending = new Set(toolCalls.map((call) => call.id));
         if (pending.size !== toolCalls.length) { pending.clear(); continue; }
         toolStart = history.length;
-        history.push({ role, content, tool_calls: toolCalls.map(({ id, function: fn }) => ({
-          id, type: 'function', function: { name: fn.name, arguments: fn.arguments },
-        })) });
+        history.push({ role, content, ...reasoning, tool_calls: toolCalls.map((call) => {
+          const extraContent = sanitizeToolCallExtraContent(call.extra_content);
+          return {
+            id: call.id, type: 'function', function: { name: call.function.name, arguments: call.function.arguments },
+            ...(extraContent && { extra_content: extraContent }),
+          };
+        }) });
       } else if (typeof content === 'string') {
-        history.push({ role, content });
+        history.push({ role, content, ...reasoning });
       }
     }
   }
@@ -169,7 +196,7 @@ function sanitizeMessage(raw: unknown): AgentChatMessage | null {
 }
 
 function orderAgentHistory(
-  history: readonly AgentApiMessage[],
+  history: readonly AgentHistoryMessage[],
   turnIds: readonly string[],
   messages: readonly AgentChatMessage[],
 ) {
@@ -198,12 +225,15 @@ export function sanitizeAgentSessions(entries: readonly unknown[]): AgentChatSes
         !Array.isArray(raw.messages) || !Array.isArray(raw.apiHistory)) continue;
     ids.add(raw.id);
     const messages = raw.messages.flatMap((message) => sanitizeMessage(message) ?? []);
+    const { attachmentVersion } = raw;
     sessions.push({
       id: raw.id,
       title: raw.title,
       createdAt: raw.createdAt,
       updatedAt: raw.updatedAt,
       attachedCaseId: optionalString(raw.attachedCaseId) ?? null,
+      ...(typeof attachmentVersion === 'number' && Number.isSafeInteger(attachmentVersion) && attachmentVersion >= 0
+        ? { attachmentVersion } : {}),
       messages,
       ...orderAgentHistory(sanitizeApiHistory(raw.apiHistory), stringList(raw.apiHistoryTurnIds) ?? [], messages),
     });
@@ -220,13 +250,22 @@ function getAgentStorage(): Storage | undefined {
 }
 
 export function loadAgentSessions(storage = getAgentStorage()): AgentChatSession[] {
+  return readStoredAgentSessions(storage) ?? [];
+}
+
+export function readStoredAgentSessions(storage = getAgentStorage()): AgentChatSession[] | null {
   try {
-    const raw = storage?.getItem(AGENT_SESSIONS_STORAGE_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? sanitizeAgentSessions(parsed) : [];
+    return storage ? readSessions(storage) : null;
   } catch {
-    return [];
+    return null;
   }
+}
+
+function readSessions(storage: Storage): AgentChatSession[] {
+  const raw = storage.getItem(AGENT_SESSIONS_STORAGE_KEY);
+  let parsed: unknown;
+  try { parsed = raw ? JSON.parse(raw) : []; } catch { parsed = []; }
+  return Array.isArray(parsed) ? sanitizeAgentSessions(parsed) : [];
 }
 
 /** 每次只应用当前操作，保留其他标签页或备份导入写入的会话。 */
@@ -236,10 +275,7 @@ export function commitAgentSessions(
 ): AgentChatSession[] | null {
   try {
     if (!storage) return null;
-    const raw = storage.getItem(AGENT_SESSIONS_STORAGE_KEY);
-    let parsed: unknown;
-    try { parsed = raw ? JSON.parse(raw) : []; } catch { parsed = []; }
-    const current = Array.isArray(parsed) ? sanitizeAgentSessions(parsed) : [];
+    const current = readSessions(storage);
     const next = update(current);
     if (next === current) return current;
     const retained = sanitizeAgentSessions(next).slice(0, MAX_STORED_SESSIONS);
@@ -261,8 +297,8 @@ export function withAgentSessionWriteLock<T>(write: () => T): Promise<T> {
 export function mergeCompletedAgentTurn(
   session: AgentChatSession,
   assistant: AgentChatMessage,
-  apiTurn: readonly AgentApiMessage[],
-  compactHistory: (history: AgentApiMessage[]) => AgentApiMessage[],
+  apiTurn: readonly AgentHistoryMessage[],
+  compactHistory: (history: AgentHistoryMessage[]) => AgentHistoryMessage[],
 ): AgentChatSession {
   if (session.apiHistoryTurnIds?.includes(assistant.id) ||
       !session.messages.some((message) => message.id === assistant.id && message.role === 'assistant')) return session;

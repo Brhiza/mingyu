@@ -1,8 +1,12 @@
 import { z } from 'zod';
 import { parseWholeSecondIso } from '../whole-second-iso';
-import { base, baziBirth, baziBirthRange, isoTime, requiredQuestion, uniqueArray, wholeSecondIso } from './shared';
+import {
+  base, baziBirth, baziBirthRange, comparisonPageSchema, houseSchema, isoTime, requiredQuestion,
+  syncYearsSchema, targetDateSchema, uniqueArray, validComparisonPage, wholeSecondIso,
+} from './shared';
 import { baziTopicIds, baziSchoolIds } from '../systems/bazi/prompt-options';
 import { SYNASTRY_RELATIONSHIP_VALUES } from '../systems/focus-presets';
+import { isVedicEphemerisYear, VEDIC_EPHEMERIS_RANGE } from '../systems/vedic/ephemeris-range';
 
 const qizhengPrompt = z.object({
   topicId: z.enum(['general', 'relationship', 'career', 'wealth', 'health', 'family', 'academic', 'timing']).optional(),
@@ -41,7 +45,7 @@ export const qizhengInput = z.object({
   birth: qizhengBirth,
   gender: z.enum(['male', 'female']).optional().describe('与 flow 同时提供时计算小限与年分；缺少时仅计算流曜。'),
   flow: qizhengFlow.optional(),
-  periodEvents: z.boolean().optional().describe('选择流曜时可启用周期事件扫描；网页与 Worker 内置 1900–2100 立春年静态预计算，其他年份和本地 CLI/MCP 实时计算。'),
+  periodEvents: z.boolean().optional().describe('选择流曜时可启用周期事件扫描；Worker 年度扫描支持已有预计算的 1900–2100 立春年，其他年份可在浏览器和本地 CLI/MCP 实时计算。'),
   options: qizhengOptions,
   prompt: qizhengPrompt,
 }).strict().refine((input) => !input.gender || !!input.flow, '性别用于行限，须同时提供 flow。')
@@ -54,7 +58,7 @@ export const qizhengRangeInput = z.object({
   birth: qizhengBirth,
   gender: qizhengInput.shape.gender,
   flow: qizhengFlow.optional().describe('可选指定流曜时点；逐秒比较本命候选对应的流曜与行限。'),
-  periodEvents: z.boolean().optional().describe('逐候选扫描流曜周期事件，计算量较大；启用时每页默认 1 秒，最多 4 秒。'),
+  periodEvents: z.boolean().optional().describe('逐候选扫描流曜周期事件，启用时每页默认 1 秒，最多 4 秒；Worker 年度扫描每页最多 2 秒，月度扫描请在本地运行。'),
   options: qizhengOptions,
   range: z.object({
     start: wholeSecondIso('起点须为整秒。'),
@@ -127,21 +131,16 @@ const ziweiIndependentPerson = z.object({
   candidateIndex: z.number().int().min(0).max(200).optional().describe('可选：聚焦出生时段候选；精确出生不接受。'),
 }).strict().refine((person) => person.birth.clock.kind !== 'exact' || person.candidateIndex === undefined, '精确出生不接受候选索引。');
 
-const syncYearsSchema = z.object({
-  startYear: z.number().int().min(1900).max(2100),
-  endYear: z.number().int().min(1900).max(2100),
-}).strict().refine((v) => v.endYear >= v.startYear && v.endYear - v.startYear <= 9, '流年同步范围须在 1 至 10 年之间。');
-
 export const ziweiSynastryIndependentInput = z.object({
   ...base, question: requiredQuestion, person1: ziweiIndependentPerson, person2: ziweiIndependentPerson,
   relationship: z.enum(SYNASTRY_RELATIONSHIP_VALUES).optional(),
   referenceTime: isoTime.optional().describe('运限合参参考瞬时；按双方出生地时区转换为当地日期与时辰。'),
   syncYears: syncYearsSchema.optional().describe('可选双人多年流年与大限同步对比（最多 10 年）；须选定双方出生盘。'),
   compareCandidates: z.boolean().optional().describe('比较全部出生候选组合；一方未指定候选时默认启用。'),
-  comparisonPage: z.object({ offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(200).optional() }).strict().optional().describe('候选变化事实分页；默认从 0 开始，每页 100 条。'),
+  comparisonPage: comparisonPageSchema,
   prompt: z.object({ schools: ziweiSchools.optional(), detailMode: z.enum(['compact', 'full']).optional(), includeClassics: z.boolean().optional() }).strict().optional(),
 }).strict().refine((input) => input.compareCandidates !== false || [input.person1, input.person2].every((person) => person.birth.clock.kind === 'exact' || person.candidateIndex !== undefined), '不比较全部候选时，每位出生时间不确定的人须指定 candidateIndex。')
-  .refine((input) => input.compareCandidates !== false || input.comparisonPage === undefined, '关闭候选比较时不能提供比较分页。')
+  .refine(validComparisonPage, '关闭候选比较时不能提供比较分页。')
   .describe('独立紫微双盘：双方同支宫位、生年四化跨盘定位与出生候选组合比较。');
 
 export const baziZiweiIndependentInput = z.object({
@@ -164,7 +163,7 @@ const astroBirth = z.object({
   year: z.number().int(), month: z.number().int().min(1).max(12), day: z.number().int().min(1).max(31),
   hour: z.number().int().min(0).max(23), minute: z.number().int().min(0).max(59), second: z.number().int().min(0).max(59).optional(),
   latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180),
-  timezone: z.number().min(-12).max(14).optional(), timeZoneId: z.string().min(1).optional(),
+  timezone: z.number().min(-12).max(14).optional(), timeZoneId: z.string().min(1).max(100).optional(),
   locationName: z.string().max(200).optional(), useTrueSolarTime: z.boolean().optional(),
   coordinateAccuracy: z.enum(['user-provided', 'administrative-center', 'province-approximation', 'mixed', 'unspecified']).optional(),
 }).strict().refine((value) => value.timezone !== undefined || value.timeZoneId !== undefined, '需要提供时区偏移或 IANA 时区名');
@@ -185,9 +184,10 @@ export const astrolabeIndependentInput = z.object({
       z.object({ kind: z.literal('day'), year: z.number().int().min(1900).max(2100), month: z.number().int().min(1).max(12), day: z.number().int().min(1).max(31) }).strict(),
     ]),
     techniques: uniqueArray(
-      z.array(z.enum(['transit', 'solar-return', 'secondary', 'solar-arc', 'profection', 'zodiacal-releasing', 'astrocartography'])).min(1).max(7),
+      z.array(z.enum(['transit', 'solar-return', 'secondary', 'solar-arc', 'profection', 'zodiacal-releasing', 'astrocartography', 'firdaria'])).min(1).max(8),
       '推运方法不能重复。',
     ).optional(),
+    firdariaSchool: z.enum(['al-biruni', 'bonatti']).optional().describe('法达星限流派。仅在选择法达星限或省略推运方法时可指定。'),
     solarReturnLocation: z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).strict().optional().describe('返照盘使用的地点经纬度；省略时使用出生地。仅影响返照盘宫位，不改变返照瞬时。'),
     period: z.object({
       start: wholeSecondIso('周期起点须精确到秒。'),
@@ -197,7 +197,14 @@ export const astrolabeIndependentInput = z.object({
       kinds: uniqueArray(z.array(z.enum(['transit_aspect', 'sky_aspect', 'station', 'sign_ingress', 'house_ingress', 'moon_phase', 'eclipse'])).min(1).max(7), '事件类型不能重复。').optional(),
       bodies: uniqueArray(z.array(z.enum(['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto', 'true_node'])).min(1).max(11), '流运行星不能重复。').optional(),
     }).strict().optional().describe('可选周期扫描，半开窗口最多 370 日，每页最多 7 日。'),
-  }).strict().refine((value) => !value.solarReturnLocation || !value.techniques || value.techniques.includes('solar-return'), '返照地点仅适用于选择太阳返照的推运。').optional(),
+  }).strict().refine((value) => !value.solarReturnLocation || !value.techniques || value.techniques.includes('solar-return'), '返照地点仅适用于选择太阳返照的推运。')
+    .refine((value) => !value.firdariaSchool || !value.techniques || value.techniques.includes('firdaria'),
+      { message: '法达流派仅适用于选择法达星限的推运。', path: ['firdariaSchool'] })
+    .meta({
+      if: { required: ['firdariaSchool'] },
+      then: { properties: { techniques: { contains: { const: 'firdaria' } } } },
+    })
+    .optional(),
   prompt: z.object({ topic: astroTopics.optional(), schools: astroSchools, eventDetail: z.enum(['summary', 'full']).optional(), includeClassics: z.boolean().optional() }).strict().optional(),
 }).strict().describe('独立西洋星盘预览：本命与指定参考时点的行运、返照、次限和太阳弧。');
 
@@ -240,13 +247,19 @@ export const astrolabeSynastryIndependentInput = z.object({
 const vedicSchools = uniqueArray(z.array(z.enum(['parashari', 'kp', 'jaimini', 'timing'])).max(4), '解读流派不得重复。').optional();
 const vedicAyanamsa = z.enum(['lahiri', 'raman', 'krishnamurti', 'fagan_bradley', 'yukteshwar']).optional();
 
-export const vedicInput = z.object({
+const vedicBirth = astroBirth.refine(({ year }) => isVedicEphemerisYear(year), `印度占星出生年须在 ${VEDIC_EPHEMERIS_RANGE}。`);
+const vedicReferenceTime = isoTime.refine((value) => isVedicEphemerisYear(new Date(value).getUTCFullYear()),
+  `印度占星参考时刻须在星历覆盖范围（UTC ${VEDIC_EPHEMERIS_RANGE}）内。`);
+
+const vedicInputShape = {
   ...base,
   question: requiredQuestion,
-  birth: astroBirth.refine((value) => value.year >= 1900 && value.year <= 2100, '印度占星支持 1900 至 2100 年。'),
-  birth2: astroBirth.refine((value) => value.year >= 1900 && value.year <= 2100, '印度占星支持 1900 至 2100 年。').optional(),
-  referenceTime: isoTime.optional().describe('运限与过境参考瞬时，省略时使用当前时刻。'),
+  birth: vedicBirth,
+  birth2: vedicBirth.optional(),
+  referenceTime: vedicReferenceTime.optional().describe('运限与过境参考瞬时，省略时使用当前时刻。'),
   options: z.object({
+    perspective: z.enum(['symmetric', 'p1_as_groom', 'p2_as_groom']).optional()
+      .describe('八部合婚主评分视角，默认无性别对称口径。两个传统有向分始终并列。'),
     ayanamsa: vedicAyanamsa.describe('恒星黄道岁差口径：默认 lahiri。'),
     nodeModel: z.enum(['true', 'mean']).optional().describe('罗睺/计都交点模型：默认 true（真交点）。'),
   }).strict().optional(),
@@ -255,7 +268,14 @@ export const vedicInput = z.object({
     schools: vedicSchools,
     includeClassics: z.boolean().optional(),
   }).strict().optional(),
-}).strict().describe('印度占星：恒星黄道本命与分盘、月宿、大运、古典格局、八分盘、过境与煞格；提供 birth2 时附双人八部合婚及火星煞互抵。');
+};
+
+export const vedicInput = z.object(vedicInputShape).strict().describe('印度占星：恒星黄道本命与分盘、月宿、大运、古典格局、八分盘、过境与煞格；提供 birth2 时附双人八部合婚及火星煞互抵。');
+
+export const vedicSavedInput = z.object({
+  ...vedicInputShape,
+  referenceTime: isoTime.optional(),
+}).strict();
 
 const suyaoPerson = z.object({
   name: z.string().trim().min(1).max(100).optional(),
@@ -276,11 +296,7 @@ export const suyaoInput = z.object({
   question: requiredQuestion,
   person1: suyaoPerson,
   person2: suyaoPerson.optional().describe('可选第二人出生资料；提供时计算三九秘法双人星宿关系。'),
-  targetDate: z.object({
-    year: z.number().int().min(1900).max(2100),
-    month: z.number().int().min(1).max(12),
-    day: z.number().int().min(1).max(31),
-  }).strict().refine(({ year, month, day }) => z.iso.date().safeParse(`${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`).success, '目标公历日期不存在。')
+  targetDate: targetDateSchema
     .optional().describe('可选目标公历日期，用于查看当日值日宿、甘露/金刚峰/罗刹日及对本命宿的三九关系。'),
   options: z.object({
     leapMonthPolicy: z.enum(['base_month', 'split_15']).optional().describe('闰月查表策略：默认 base_month（按本月），split_15 为十六日起归下月。'),
@@ -313,7 +329,11 @@ const mayaPerson = z.object({
   year: z.number().int().min(1900).max(2100),
   month: z.number().int().min(1).max(12),
   day: z.number().int().min(1).max(31),
-}).strict();
+  hour: z.number().int().min(0).max(23).optional().describe('当地出生小时，二月二十九日以正午区分本命印记。'),
+  minute: z.number().int().min(0).max(59).optional(),
+  timezone: z.number().min(-12).max(14).optional(),
+  timeZoneId: z.string().trim().min(1).max(100).optional(),
+}).strict().refine((person) => person.minute === undefined || person.hour !== undefined, '填写出生分钟时须同时提供小时。');
 
 const mayaSchools = uniqueArray(z.array(z.enum(['dreamspell', 'oracle'])).max(2), '解读流派不得重复。').optional();
 
@@ -322,11 +342,7 @@ export const mayaInput = z.object({
   question: requiredQuestion,
   person1: mayaPerson,
   person2: mayaPerson.optional().describe('可选第二人公历出生年月日，用于计算玛雅合盘 Kin 与关系特征。'),
-  targetDate: z.object({
-    year: z.number().int().min(1900).max(2100),
-    month: z.number().int().min(1).max(12),
-    day: z.number().int().min(1).max(31),
-  }).strict().refine(({ year, month, day }) => z.iso.date().safeParse(`${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`).success, '目标公历日期不存在。')
+  targetDate: targetDateSchema
     .optional().describe('可选目标公历日期，用于计算个人流年、每日过境合盘与流年主印记。'),
   prompt: z.object({
     schools: mayaSchools,
@@ -383,10 +399,10 @@ export const baziSynastryIndependentInput = z.object({
     endYear: z.number().int().min(1900).max(2100),
   }).strict().refine((v) => v.endYear >= v.startYear && v.endYear - v.startYear <= 9, '流年同步范围须在 1 至 10 年之间。').optional().describe('可选双人多年流年同步对比（最多 10 年）；须双方均提供精确出生时分秒与性别。'),
   compareCandidates: z.boolean().optional().describe('比较双方全部出生候选组合；一方未选择候选或提供 comparisonPage 时默认启用。'),
-  comparisonPage: z.object({ offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(200).optional() }).strict().optional().describe('候选变化事实分页；默认从 0 开始，每页 100 条。'),
+  comparisonPage: comparisonPageSchema,
   prompt: z.object({ schools: z.array(z.enum(baziSchoolIds)).max(5).optional(), detailMode: z.enum(['compact', 'full']).optional(), includeClassics: z.boolean().optional() }).strict().optional(),
 }).strict().refine((input) => input.compareCandidates !== false || [input.person1, input.person2].every((person) => person.clock.kind === 'exact' || person.candidateIndex !== undefined), '关闭全部候选比较时，每位出生时间不确定的人须指定 candidateIndex。')
-  .refine((input) => input.compareCandidates !== false || input.comparisonPage === undefined, '关闭候选比较时不能提供比较分页。')
+  .refine(validComparisonPage, '关闭候选比较时不能提供比较分页。')
   .refine((input) => !input.referenceTime || ([input.person1, input.person2].every((person) => person.clock.kind === 'exact' && person.gender !== undefined)), '指定双人岁运参考时刻需要双方均提供性别与精确出生时分秒。')
   .refine((input) => !input.syncYears || ([input.person1, input.person2].every((person) => person.clock.kind === 'exact' && person.gender !== undefined)), '指定双人流年同步范围需要双方均提供性别与精确出生时分秒。')
   .describe('独立八字双人合盘预览：精确时刻或出生候选组合比较，支持双方用神覆盖与可选岁运合参。');
@@ -409,10 +425,7 @@ export const mingluInput = z.object({
   astroOptions: astrolabeIndependentInput.shape.options,
   qizhengOptions: qizhengInput.shape.options,
   qimenJuMethod: z.enum(['chaibu', 'zhirun']).optional(),
-  house: z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('mountain'), sitMountain: z.string().length(1) }).strict(),
-    z.object({ kind: z.literal('measurement'), reading: z.enum(['sit', 'door-to-interior']), degree: z.number().min(0).max(360), northReference: z.enum(['unspecified', 'true', 'magnetic']).optional(), magneticDeclinationDegrees: z.number().min(-30).max(30).optional(), uncertaintyDegrees: z.number().min(0).max(45).optional() }).strict(),
-  ]).optional(),
+  house: houseSchema.optional(),
   include: z.object({
     all: z.boolean().optional().describe('一键启用全部 10 项可算本命体系（八字、紫微、西洋星盘、七政四余、奇门终身局、印度占星、宿曜、人类图、玛雅历、八宅命卦）。'),
     ziwei: z.boolean().optional(),

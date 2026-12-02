@@ -1,27 +1,15 @@
 import * as React from 'react';
 import { BookOpen, Search } from 'lucide-react';
-import termsData from '../../../data/terms.json';
+import {
+  METAPHYSICS_TERMS,
+  TERM_CATEGORIES,
+  type MetaphysicsTerm,
+} from '../../../systems/terms';
 import { Button, Card, Input } from '../../../components/ui';
-
-interface MetaphysicsTerm {
-  term: string;
-  category: string;
-  pinyin?: string;
-  summary: string;
-  positive?: string;
-  negative?: string;
-  advice?: string;
-  detail?: string;
-  classicRef?: string;
-  aliases?: string[];
-  tags?: string[];
-}
-
-const ALL_TERMS = termsData as readonly MetaphysicsTerm[];
 
 const MERGED_TERMS: readonly MetaphysicsTerm[] = (() => {
   const groups = new Map<string, MetaphysicsTerm[]>();
-  for (const item of ALL_TERMS) {
+  for (const item of METAPHYSICS_TERMS) {
     const key = `${item.category}::${item.summary.trim()}`;
     const list = groups.get(key);
     if (list) list.push(item);
@@ -77,14 +65,28 @@ const MERGED_TERMS: readonly MetaphysicsTerm[] = (() => {
   return result;
 })();
 
-const CATEGORIES = ['全部', ...Array.from(new Set(MERGED_TERMS.map((item) => item.category)))];
+const CATEGORY_COUNTS = (() => {
+  const counts = new Map<string, number>();
+  for (const item of MERGED_TERMS) {
+    counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
+  }
+  return counts;
+})();
+
+const CATEGORIES = [
+  '全部',
+  ...TERM_CATEGORIES.filter((cat) => (CATEGORY_COUNTS.get(cat) ?? 0) > 0),
+];
+
+const PAGE_SIZE = 60;
 
 export function TermGlossaryPanel() {
   const [query, setQuery] = React.useState('');
   const [category, setCategory] = React.useState('全部');
+  const [visibleLimit, setVisibleLimit] = React.useState(PAGE_SIZE);
   const [selected, setSelected] = React.useState<MetaphysicsTerm | null>(null);
 
-  const filtered = React.useMemo(() => {
+  const allMatched = React.useMemo(() => {
     const q = query.trim().toLowerCase();
     return MERGED_TERMS.filter((item) => {
       if (category !== '全部' && item.category !== category) return false;
@@ -92,11 +94,17 @@ export function TermGlossaryPanel() {
       return (
         item.term.toLowerCase().includes(q) ||
         item.summary.toLowerCase().includes(q) ||
+        item.detail.toLowerCase().includes(q) ||
         (item.aliases ?? []).some((a) => a.toLowerCase().includes(q)) ||
         (item.tags ?? []).some((t) => t.toLowerCase().includes(q))
       );
-    }).slice(0, 60);
+    });
   }, [category, query]);
+
+  const filtered = React.useMemo(
+    () => allMatched.slice(0, visibleLimit),
+    [allMatched, visibleLimit],
+  );
 
   return (
     <div className="grid gap-3">
@@ -106,29 +114,34 @@ export function TermGlossaryPanel() {
           <Input
             type="text"
             value={query}
-            placeholder="搜索术数术语，例如：天乙贵人、化忌、用神、伏吟"
+            placeholder="搜索术数术语，例如：天乙贵人、化忌、开门、贵人、上升点、权杖十"
             className="pl-9"
             onChange={(e) => {
               setQuery(e.target.value);
+              setVisibleLimit(PAGE_SIZE);
               setSelected(null);
             }}
           />
         </div>
         <div className="flex flex-wrap gap-1.5">
-          {CATEGORIES.map((cat) => (
-            <Button
-              key={cat}
-              type="button"
-              size="xs"
-              variant={category === cat ? 'pillActive' : 'pill'}
-              onClick={() => {
-                setCategory(cat);
-                setSelected(null);
-              }}
-            >
-              {cat}
-            </Button>
-          ))}
+          {CATEGORIES.map((cat) => {
+            const count = cat === '全部' ? MERGED_TERMS.length : (CATEGORY_COUNTS.get(cat) ?? 0);
+            return (
+              <Button
+                key={cat}
+                type="button"
+                size="xs"
+                variant={category === cat ? 'pillActive' : 'pill'}
+                onClick={() => {
+                  setCategory(cat);
+                  setVisibleLimit(PAGE_SIZE);
+                  setSelected(null);
+                }}
+              >
+                {`${cat} (${count})`}
+              </Button>
+            );
+          })}
         </div>
       </Card>
 
@@ -187,6 +200,17 @@ export function TermGlossaryPanel() {
             <Card className="p-6 text-center text-xs text-[var(--text-muted)] sm:col-span-2">
               未找到匹配术语
             </Card>
+          ) : allMatched.length > filtered.length ? (
+            <div className="flex justify-center pt-1 sm:col-span-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setVisibleLimit((prev) => prev + PAGE_SIZE)}
+              >
+                {`加载更多（还有 ${allMatched.length - filtered.length} 条）`}
+              </Button>
+            </div>
           ) : null}
         </div>
       )}

@@ -1,3 +1,4 @@
+import { createAsyncGeneration } from '../../../lib/async-generation';
 import * as React from 'react';
 import { BookA, Inbox, Sparkles } from 'lucide-react';
 import type { Method } from '../../../core';
@@ -274,21 +275,38 @@ export default function CultureToolsPanel({
     ],
   );
 
+  const [requestGeneration] = React.useState(createAsyncGeneration);
+  const submittedKey = React.useRef('');
+  const draftKey = JSON.stringify([activeTab, buildCurrentPayload()]);
+
+  React.useLayoutEffect(() => {
+    if (submittedKey.current !== draftKey) {
+      requestGeneration.invalidate();
+      setIsLoading(false);
+    }
+  }, [draftKey, requestGeneration]);
+
+  React.useLayoutEffect(() => () => requestGeneration.invalidate(), [requestGeneration]);
+
   const executeAndRenderCard = React.useCallback(
     async (modeOverride?: 'text' | 'search', textOverride?: string) => {
+      const generation = requestGeneration.begin();
       const m = modeOverride ?? hanziMode;
       const t = textOverride ?? hanziText;
       const missingErr = validateBeforeRun(m, t);
       if (missingErr) {
+        setIsLoading(false);
         setErrorMsg(null);
         setResultData(undefined);
         setIdleGuideMsg(missingErr);
         return;
       }
       const payload = buildCurrentPayload(m, t);
+      submittedKey.current = JSON.stringify([activeTab, payload]);
       onChange?.(activeTab, payload);
       setIdleGuideMsg(null);
       setErrorMsg(null);
+      setResultData(undefined);
       setIsLoading(true);
       try {
         if (activeTab === 'chinese-name') {
@@ -303,28 +321,24 @@ export default function CultureToolsPanel({
           data?: unknown;
           prompt?: { text?: string };
         };
+        if (!requestGeneration.isCurrent(generation)) return;
         onResult?.(activeTab, payload, res);
         setSelectedCandidateIdx(0);
         setResultData(res.data ?? null);
       } catch (err) {
-        setErrorMsg(formatFriendlyCultureError(err));
+        if (requestGeneration.isCurrent(generation)) setErrorMsg(formatFriendlyCultureError(err));
       } finally {
-        setIsLoading(false);
+        if (requestGeneration.isCurrent(generation)) setIsLoading(false);
       }
     },
-    [activeTab, buildCurrentPayload, hanziMode, hanziText, onChange, onResult, validateBeforeRun],
+    [activeTab, buildCurrentPayload, hanziMode, hanziText, onChange, onResult, requestGeneration, validateBeforeRun],
   );
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     setErrorMsg(null);
     setResultData(undefined);
-    const missing = validateBeforeRun();
-    if (missing) {
-      setIdleGuideMsg(null);
-    } else {
-      setIdleGuideMsg(null);
-      void executeAndRenderCard();
-    }
+    setIdleGuideMsg(null);
+    if (!validateBeforeRun()) void executeAndRenderCard();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
 

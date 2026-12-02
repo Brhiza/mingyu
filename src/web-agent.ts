@@ -1,18 +1,22 @@
 import {
+  AGENT_TOOL_CALL_LIMIT_FINISH_REASON,
+  isInterruptedAgentFinishReason,
+  MAX_AGENT_TOOL_CALLS_PER_ROUND,
+  normalizeAgentProviderOrigin,
   streamAgentCompletion,
   type AgentApiMessage,
+  type AgentProviderOrigin,
   type AgentToolCall,
   type AgentToolDefinition,
   type AiConfig,
+  type StreamAgentTurnResult,
 } from './ai';
 import { warnDev } from './lib/dev-log';
-import { resolveRepromptPayload, toCompactResult, unpackRepromptToken, type CompactableCalculationResult } from './compact';
-import { inputSchemas, methodIds, methodLabels, repromptInput, type Method } from './schema';
+import { toCompactResult, unpackRepromptToken, type CompactableCalculationResult } from './compact';
+import { inputSchemas, methodIds, methodLabels, type Method } from './schema';
 import { runCalculateInBackground, runRepromptInBackground } from './workers/calc-runner';
 import {
   BIRTH_TIME_OPTIONS,
-  getActiveCaseId,
-  loadPersonalCases,
   type PersonalCase,
 } from './v2-ui/cases-store';
 import { toV2BirthPayload } from './v2-ui/case-birth';
@@ -39,6 +43,7 @@ import {
   saveActiveAgentSessionId,
   type AgentChatMessage,
   type AgentChatSession,
+  type AgentHistoryMessage,
   type AgentResultSummary,
   type AgentToolTrace,
 } from './web-agent-storage';
@@ -59,10 +64,9 @@ export {
 import { METHOD_CATEGORY_GROUPS } from './method-registry';
 
 const MAX_TOOL_ROUNDS = 8;
+const TOOL_CALL_LIMIT_MESSAGE = `模型返回的工具调用超出单轮限制（最多 ${MAX_AGENT_TOOL_CALLS_PER_ROUND} 次，参数和标识长度有限）。请缩小问题范围后重试。`;
 
-export const AGENT_METHOD_CATEGORIES = METHOD_CATEGORY_GROUPS;
-
-export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
+export const AGENT_TOOLS = [
   {
     type: 'function',
     function: {
@@ -113,9 +117,10 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
           },
           input: {
             type: 'object',
-            description: '传给该术数方法的 JSON 参数对象，通常含 question 及该术数所需字段。个人命盘可直接传 caseId 自动填入档案；双人合盘可直接传 caseId、partnerCaseId 与 relationship（如 marriage/career）自动填入双人档案。',
+            description: '传给该术数方法的 JSON 参数对象，通常含 question 及该术数所需字段。可用 caseId 自动填入本轮附加的个人档案；若双方均已附加，合盘可传 caseId、partnerCaseId 与 relationship（如 marriage/career）。',
             additionalProperties: true,
           },
+          outputLanguage: { type: 'string', maxLength: 64, description: '可选的解读语言标签或名称（如 en、zh-TW）；input.outputLanguage 优先。' },
         },
         required: ['method', 'input'],
         additionalProperties: false,
@@ -126,7 +131,7 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'reprompt',
-      description: '基于已有 calculate 返回的 repromptToken 对同一盘面/卦象继续追问，不重新起卦或抽牌。',
+      description: '基于原盘继续追问。使用 calculate 返回的 repromptToken，或同时提供 method 与完整 result。',
       parameters: {
         type: 'object',
         properties: {
@@ -134,17 +139,25 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
             type: 'string',
             description: '上一次 calculate 返回的 repromptToken',
           },
+          method: { type: 'string', description: '完整原盘的术数方法标识。' },
+          result: { type: 'object', description: '上一次 calculate 返回的完整原盘。', additionalProperties: true },
           question: {
             type: 'string',
             description: '用户的追问问题',
           },
+          currentTime: { type: 'string', format: 'date-time', description: '可选的追问参考时间，须含时区。' },
+          outputLanguage: { type: 'string', maxLength: 64, description: '可选的解读语言标签或名称；省略时沿用原盘。' },
           prompt: {
             type: 'object',
             description: '可选的提示词选项（如流派或焦点主题）',
             additionalProperties: true,
           },
         },
-        required: ['repromptToken', 'question'],
+        required: ['question'],
+        oneOf: [
+          { required: ['repromptToken'], not: { required: ['result'] } },
+          { required: ['method', 'result'], not: { required: ['repromptToken'] } },
+        ],
         additionalProperties: false,
       },
     },
@@ -153,7 +166,7 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
     type: 'function',
     function: {
       name: 'list_personal_cases',
-      description: '读取用户当前浏览器中保存的「个人档案」（命造列表：姓名、性别、公历/农历生日、时辰、出生地点及经纬度）。若指定 method（如 bazi, ziwei, bazi-ziwei, astrolabe, qizheng, qimen-lifetime, minglu, bazhai），还会直接附带可直接传给 calculate 的 suggestedInput。',
+      description: '读取本轮已附加的个人档案。若指定 method（如 bazi、ziwei、astrolabe、minglu），会附带可传给 calculate 的 suggestedInput。',
       parameters: {
         type: 'object',
         properties: {
@@ -178,7 +191,7 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
       },
     },
   },
-];
+] as const satisfies readonly AgentToolDefinition[];
 
 function summarizeCaseForAgent(record: PersonalCase, activeId: string | null, method?: string) {
   const timeOption =
@@ -350,268 +363,300 @@ function validateAgentToolCall(call: AgentToolCall): Record<string, unknown> | u
   return args;
 }
 
+type AgentToolResult = { contentForModel: string; tracePatch: Partial<AgentToolTrace> };
+type AgentToolName = (typeof AGENT_TOOLS)[number]['function']['name'];
+type AgentCaseAccess = {
+  allowedCaseIds: ReadonlySet<string>;
+  cases: ReadonlyMap<string, PersonalCase>;
+  attachedCaseId: string | null;
+};
+type AgentToolHandler = (
+  args: Record<string, unknown>, label: string, signal: AbortSignal | undefined, caseAccess: AgentCaseAccess,
+) => AgentToolResult | Promise<AgentToolResult>;
+
+function listAgentMethods(category: unknown) {
+  const groups = METHOD_CATEGORY_GROUPS.filter((group) => !category || group.id === category).map((group) => ({
+    id: group.id,
+    label: group.label,
+    methods: group.methods.map((id) => ({
+      id,
+      label: methodLabels[id],
+      description: inputSchemas[id].description ?? methodLabels[id],
+    })),
+  }));
+  return { count: methodIds.length, categories: groups };
+}
+
+const agentToolHandlers: Record<AgentToolName, AgentToolHandler> = {
+  list_methods: (parsedArgs, displayLabel) => {
+    const out = listAgentMethods(parsedArgs.category);
+    return {
+      contentForModel: JSON.stringify(out),
+      tracePatch: {
+        label: displayLabel,
+        status: 'success',
+        outputPreview: `已列出 ${out.categories.reduce((acc, g) => acc + g.methods.length, 0)} 项术数工具`,
+      },
+    };
+  },
+  get_method_schema: async (parsedArgs, displayLabel, signal) => {
+    const method = parsedArgs.method as Method;
+    if (!methodIds.includes(method)) {
+      return {
+        contentForModel: JSON.stringify({
+          error: `未知的术数方法：${String(parsedArgs.method)}`,
+          availableMethods: methodIds,
+        }),
+        tracePatch: {
+          label: displayLabel,
+          status: 'error',
+          errorMessage: `未知术数：${String(parsedArgs.method)}`,
+        },
+      };
+    }
+    const [{ z }, { webExamples }, { getPromptCatalog }] = await Promise.all([
+      import('zod'),
+      import('./web-examples'),
+      import('./catalog'),
+    ]);
+    signal?.throwIfAborted();
+    const out = {
+      method,
+      label: methodLabels[method],
+      description: inputSchemas[method].description ?? methodLabels[method],
+      example: webExamples[method],
+      inputSchema: z.toJSONSchema(inputSchemas[method]),
+      promptCatalog: getPromptCatalog([method])[method] ?? null,
+    };
+    return {
+      contentForModel: JSON.stringify(out),
+      tracePatch: {
+        label: displayLabel,
+        status: 'success',
+        method,
+        methodLabel: methodLabels[method],
+        outputPreview: `已获取「${methodLabels[method]}」参数格式与示例`,
+      },
+    };
+  },
+  list_personal_cases: (parsedArgs, displayLabel, _signal, { allowedCaseIds, cases, attachedCaseId }) => {
+    if (!allowedCaseIds.size) throw new Error('请先附加本轮需要使用的个人档案。');
+    const targetMethod = typeof parsedArgs.method === 'string' ? parsedArgs.method : undefined;
+    const items = [...cases.values()].map((item) => summarizeCaseForAgent(item, attachedCaseId, targetMethod));
+    return {
+      contentForModel: JSON.stringify({
+        count: items.length,
+        activeCaseId: attachedCaseId,
+        cases: items,
+      }),
+      tracePatch: {
+        label: displayLabel,
+        status: 'success',
+        outputPreview: `读取到 ${items.length} 份已附加档案`,
+      },
+    };
+  },
+  get_current_time: (_parsedArgs, displayLabel) => {
+    const rules = loadGlobalRules();
+    const now = new Date();
+    const out = {
+      iso: now.toISOString(),
+      localString: now.toLocaleString('zh-CN', { hour12: false }),
+      defaultTimeStandard: rules.time.defaultTimeStandard,
+      defaultPlace: {
+        displayName: rules.time.defaultPlaceDisplayName,
+        longitude: rules.time.defaultPlaceLongitude,
+        latitude: rules.time.defaultPlaceLatitude,
+      },
+    };
+    return {
+      contentForModel: JSON.stringify(out),
+      tracePatch: {
+        label: displayLabel,
+        status: 'success',
+        outputPreview: `当前时间：${out.localString}`,
+      },
+    };
+  },
+  calculate: async (parsedArgs, displayLabel, signal, { allowedCaseIds, cases }) => {
+    const method = parsedArgs.method as Method;
+    if (!methodIds.includes(method)) {
+      return {
+        contentForModel: JSON.stringify({
+          error: `未知术数方法：${String(parsedArgs.method)}`,
+          availableMethods: methodIds,
+        }),
+        tracePatch: {
+          label: displayLabel,
+          status: 'error',
+          errorMessage: `未知术数：${String(parsedArgs.method)}`,
+        },
+      };
+    }
+    const rawInput =
+      parsedArgs.input && typeof parsedArgs.input === 'object' && !Array.isArray(parsedArgs.input)
+        ? ({ ...(parsedArgs.input as Record<string, unknown>) })
+        : {};
+    if (parsedArgs.outputLanguage !== undefined && rawInput.outputLanguage === undefined) {
+      rawInput.outputLanguage = parsedArgs.outputLanguage;
+    }
+
+    // 档案代填只使用本轮附加的档案。
+    const rules = loadGlobalRules();
+    let resolvedInput: Record<string, unknown> = rawInput;
+    const caseIdArg = typeof rawInput.caseId === 'string' ? rawInput.caseId.trim() : '';
+    const partnerCaseIdArg = typeof rawInput.partnerCaseId === 'string' ? rawInput.partnerCaseId.trim() : '';
+    if ((Object.hasOwn(rawInput, 'caseId') && !allowedCaseIds.has(caseIdArg))
+        || (Object.hasOwn(rawInput, 'partnerCaseId') && !allowedCaseIds.has(partnerCaseIdArg))) {
+      throw new Error('只能使用本轮已附加的个人档案。');
+    }
+    if (caseIdArg) {
+      const primaryCase = cases.get(caseIdArg);
+      const partnerCase = cases.get(partnerCaseIdArg);
+      const { caseId: _c1, partnerCaseId: _c2, ...extraOverrides } = rawInput;
+      const questionText = typeof rawInput.question === 'string' ? rawInput.question : undefined;
+      if (primaryCase && partnerCase && isCompatibilityChartMethod(method)) {
+        const relRaw = normalizeRelationshipValue(rawInput.relationship);
+        const rel: SynastryRelationship =
+          typeof relRaw === 'string' && isSynastryRelationship(relRaw)
+            ? relRaw
+            : 'general';
+        const built = buildCompatibilityChartPayload(
+          primaryCase,
+          partnerCase,
+          method as CompatibilityChartTabId,
+          questionText,
+          { relationship: rel },
+        );
+        resolvedInput = { ...built, ...extraOverrides };
+      } else if (primaryCase && isPersonalChartMethod(method)) {
+        const built = buildPersonalChartPayload(
+          primaryCase,
+          method as PersonalChartTabId,
+          questionText,
+        );
+        resolvedInput = { ...built, ...extraOverrides };
+      } else {
+        resolvedInput = extraOverrides;
+      }
+    }
+
+    // G1 宽松入参自动归一化：自动纠偏性别中文、日期字符串、东方/星占结构错位与缺失默认时区坐标
+    const normalizedInput = normalizeAgentToolInput(method, resolvedInput, {
+      defaultLongitude: rules.time.defaultPlaceLongitude,
+      defaultLatitude: rules.time.defaultPlaceLatitude,
+      defaultTimezone: 8,
+    });
+
+    // 对话式 Agent 通道不默认强塞上千字古籍原文（避免吃爆多轮上下文），由核心管线按 agent 档位源头直出
+    const appliedPayload = applyGlobalRulesToPayload(
+      method,
+      normalizedInput,
+      false,
+      rules,
+    ) as Record<string, unknown>;
+
+    try {
+      signal?.throwIfAborted();
+      const fullResult = (await runCalculateInBackground(method, appliedPayload, {
+        promptGuidance: rules.prompt,
+        promptProfile: 'agent',
+      })) as CompactableCalculationResult;
+      signal?.throwIfAborted();
+      const compact = await toCompactResult(fullResult);
+      signal?.throwIfAborted();
+      const summary = buildResultSummary(compact);
+      const question =
+        typeof appliedPayload.question === 'string' ? appliedPayload.question.trim() : undefined;
+      const modelPayload = {
+        version: compact.version,
+        method: compact.method,
+        label: methodLabels[method],
+        currentTime: compact.currentTime,
+        summary: compact.summary ?? null,
+        promptText: compact.prompt.text,
+        repromptToken: compact.repromptToken,
+      };
+      return {
+        contentForModel: JSON.stringify(modelPayload),
+        tracePatch: {
+          label: displayLabel,
+          status: 'success',
+          method,
+          methodLabel: methodLabels[method],
+          ...(question ? { question } : {}),
+          ...(summary ? { summary } : {}),
+          repromptToken: compact.repromptToken,
+          payload: appliedPayload,
+          fullResult,
+          outputPreview: summary?.title ?? `${methodLabels[method]}计算完成`,
+        },
+      };
+    } catch (err) {
+      signal?.throwIfAborted();
+      const formatted = formatInputError(err);
+      const { webExamples } = await import('./web-examples');
+      signal?.throwIfAborted();
+      return {
+        contentForModel: JSON.stringify({
+          error: formatted,
+          method,
+          exampleInput: webExamples[method],
+          hint: '请对照 exampleInput 或调用 get_method_schema 检查参数格式后重试。',
+        }),
+        tracePatch: {
+          label: displayLabel,
+          status: 'error',
+          method,
+          methodLabel: methodLabels[method],
+          errorMessage: formatted,
+        },
+      };
+    }
+  },
+  reprompt: async (parsedArgs, _displayLabel, signal) => {
+    const { prepareReprompt } = await import('./reprompt');
+    signal?.throwIfAborted();
+    const parsed = await prepareReprompt(parsedArgs);
+    signal?.throwIfAborted();
+    const res = await runRepromptInBackground<{ currentTime: string; prompt: { text: string } }>(
+      parsed,
+      { promptProfile: 'agent' },
+    );
+    signal?.throwIfAborted();
+    const method = parsed.method;
+    return {
+      contentForModel: JSON.stringify({
+        method,
+        label: methodLabels[method],
+        currentTime: res.currentTime,
+        promptText: res.prompt.text,
+      }),
+      tracePatch: {
+        label: `追问重排「${methodLabels[method]}」`,
+        status: 'success',
+        method,
+        methodLabel: methodLabels[method],
+        question: parsed.question,
+        outputPreview: `已基于原盘生成新追问依据`,
+      },
+    };
+  },
+};
+
 async function executeAgentToolCall(
   toolCall: AgentToolCall,
   parsedArgs: Record<string, unknown>,
-): Promise<{ contentForModel: string; tracePatch: Partial<AgentToolTrace> }> {
+  caseAccess: AgentCaseAccess,
+  signal?: AbortSignal,
+): Promise<AgentToolResult> {
+  signal?.throwIfAborted();
   const name = toolCall.function.name;
   const displayLabel = formatToolDisplayLabel(name, parsedArgs);
 
   try {
-    if (name === 'list_methods') {
-      const category = typeof parsedArgs.category === 'string' ? parsedArgs.category : undefined;
-      const groups = AGENT_METHOD_CATEGORIES.filter((g) => !category || g.id === category).map((g) => ({
-        id: g.id,
-        label: g.label,
-        methods: g.methods.map((id) => ({
-          id,
-          label: methodLabels[id],
-          description: inputSchemas[id].description ?? methodLabels[id],
-        })),
-      }));
-      const out = { count: methodIds.length, categories: groups };
-      return {
-        contentForModel: JSON.stringify(out),
-        tracePatch: {
-          label: displayLabel,
-          status: 'success',
-          outputPreview: `已列出 ${groups.reduce((acc, g) => acc + g.methods.length, 0)} 项术数工具`,
-        },
-      };
-    }
-
-    if (name === 'get_method_schema') {
-      const method = parsedArgs.method as Method;
-      if (!methodIds.includes(method)) {
-        return {
-          contentForModel: JSON.stringify({
-            error: `未知的术数方法：${String(parsedArgs.method)}`,
-            availableMethods: methodIds,
-          }),
-          tracePatch: {
-            label: displayLabel,
-            status: 'error',
-            errorMessage: `未知术数：${String(parsedArgs.method)}`,
-          },
-        };
-      }
-      const [{ z }, { webExamples }, { getPromptCatalog }] = await Promise.all([
-        import('zod'),
-        import('./web-examples'),
-        import('./catalog'),
-      ]);
-      const out = {
-        method,
-        label: methodLabels[method],
-        description: inputSchemas[method].description ?? methodLabels[method],
-        example: webExamples[method],
-        inputSchema: z.toJSONSchema(inputSchemas[method]),
-        promptCatalog: getPromptCatalog([method])[method] ?? null,
-      };
-      return {
-        contentForModel: JSON.stringify(out),
-        tracePatch: {
-          label: displayLabel,
-          status: 'success',
-          method,
-          methodLabel: methodLabels[method],
-          outputPreview: `已获取「${methodLabels[method]}」参数格式与示例`,
-        },
-      };
-    }
-
-    if (name === 'list_personal_cases') {
-      const cases = loadPersonalCases();
-      const activeId = getActiveCaseId();
-      const targetMethod = typeof parsedArgs.method === 'string' ? parsedArgs.method : undefined;
-      const items = cases.map((item) => summarizeCaseForAgent(item, activeId, targetMethod));
-      return {
-        contentForModel: JSON.stringify({
-          count: items.length,
-          activeCaseId: activeId,
-          cases: items,
-        }),
-        tracePatch: {
-          label: displayLabel,
-          status: 'success',
-          outputPreview: items.length ? `读取到 ${items.length} 份已保存命造` : '当前暂无已保存个人档案',
-        },
-      };
-    }
-
-    if (name === 'get_current_time') {
-      const rules = loadGlobalRules();
-      const now = new Date();
-      const out = {
-        iso: now.toISOString(),
-        localString: now.toLocaleString('zh-CN', { hour12: false }),
-        defaultTimeStandard: rules.time.defaultTimeStandard,
-        defaultPlace: {
-          displayName: rules.time.defaultPlaceDisplayName,
-          longitude: rules.time.defaultPlaceLongitude,
-          latitude: rules.time.defaultPlaceLatitude,
-        },
-      };
-      return {
-        contentForModel: JSON.stringify(out),
-        tracePatch: {
-          label: displayLabel,
-          status: 'success',
-          outputPreview: `当前时间：${out.localString}`,
-        },
-      };
-    }
-
-    if (name === 'calculate') {
-      const method = parsedArgs.method as Method;
-      if (!methodIds.includes(method)) {
-        return {
-          contentForModel: JSON.stringify({
-            error: `未知术数方法：${String(parsedArgs.method)}`,
-            availableMethods: methodIds,
-          }),
-          tracePatch: {
-            label: displayLabel,
-            status: 'error',
-            errorMessage: `未知术数：${String(parsedArgs.method)}`,
-          },
-        };
-      }
-      const rawInput =
-        parsedArgs.input && typeof parsedArgs.input === 'object' && !Array.isArray(parsedArgs.input)
-          ? ({ ...(parsedArgs.input as Record<string, unknown>) })
-          : {};
-
-      // G1 快捷档案代填：允许大模型直接传 caseId（单人命盘）或 caseId + partnerCaseId（双人合盘）
-      const rules = loadGlobalRules();
-      let resolvedInput: Record<string, unknown> = rawInput;
-      const caseIdArg = typeof rawInput.caseId === 'string' ? rawInput.caseId.trim() : '';
-      const partnerCaseIdArg = typeof rawInput.partnerCaseId === 'string' ? rawInput.partnerCaseId.trim() : '';
-      if (caseIdArg) {
-        const storedCases = loadPersonalCases();
-        const primaryCase = storedCases.find((c) => c.id === caseIdArg);
-        const partnerCase = partnerCaseIdArg ? storedCases.find((c) => c.id === partnerCaseIdArg) : undefined;
-        const { caseId: _c1, partnerCaseId: _c2, ...extraOverrides } = rawInput;
-        const questionText = typeof rawInput.question === 'string' ? rawInput.question : undefined;
-        if (primaryCase && partnerCase && isCompatibilityChartMethod(method)) {
-          const relRaw = normalizeRelationshipValue(rawInput.relationship);
-          const rel: SynastryRelationship =
-            typeof relRaw === 'string' && isSynastryRelationship(relRaw)
-              ? relRaw
-              : 'general';
-          const built = buildCompatibilityChartPayload(
-            primaryCase,
-            partnerCase,
-            method as CompatibilityChartTabId,
-            questionText,
-            { relationship: rel },
-          );
-          resolvedInput = { ...built, ...extraOverrides };
-        } else if (primaryCase && isPersonalChartMethod(method)) {
-          const built = buildPersonalChartPayload(
-            primaryCase,
-            method as PersonalChartTabId,
-            questionText,
-          );
-          resolvedInput = { ...built, ...extraOverrides };
-        } else {
-          resolvedInput = extraOverrides;
-        }
-      }
-
-      // G1 宽松入参自动归一化：自动纠偏性别中文、日期字符串、东方/星占结构错位与缺失默认时区坐标
-      const normalizedInput = normalizeAgentToolInput(method, resolvedInput, {
-        defaultLongitude: rules.time.defaultPlaceLongitude,
-        defaultLatitude: rules.time.defaultPlaceLatitude,
-        defaultTimezone: 8,
-      });
-
-      // 对话式 Agent 通道不默认强塞上千字古籍原文（避免吃爆多轮上下文），由核心管线按 agent 档位源头直出
-      const appliedPayload = applyGlobalRulesToPayload(
-        method,
-        normalizedInput,
-        false,
-      ) as Record<string, unknown>;
-
-      try {
-        const fullResult = (await runCalculateInBackground(method, appliedPayload, {
-          promptGuidance: rules.prompt,
-          promptProfile: 'agent',
-        })) as CompactableCalculationResult;
-        const compact = await toCompactResult(fullResult);
-        const summary = buildResultSummary(compact);
-        const question =
-          typeof appliedPayload.question === 'string' ? appliedPayload.question.trim() : undefined;
-        const modelPayload = {
-          version: compact.version,
-          method: compact.method,
-          label: methodLabels[method],
-          currentTime: compact.currentTime,
-          summary: compact.summary ?? null,
-          promptText: compact.prompt.text,
-          repromptToken: compact.repromptToken,
-        };
-        return {
-          contentForModel: JSON.stringify(modelPayload),
-          tracePatch: {
-            label: displayLabel,
-            status: 'success',
-            method,
-            methodLabel: methodLabels[method],
-            ...(question ? { question } : {}),
-            ...(summary ? { summary } : {}),
-            repromptToken: compact.repromptToken,
-            payload: appliedPayload,
-            fullResult,
-            outputPreview: summary?.title ?? `${methodLabels[method]}计算完成`,
-          },
-        };
-      } catch (err) {
-        const formatted = formatInputError(err);
-        const { webExamples } = await import('./web-examples');
-        return {
-          contentForModel: JSON.stringify({
-            error: formatted,
-            method,
-            exampleInput: webExamples[method],
-            hint: '请对照 exampleInput 或调用 get_method_schema 检查参数格式后重试。',
-          }),
-          tracePatch: {
-            label: displayLabel,
-            status: 'error',
-            method,
-            methodLabel: methodLabels[method],
-            errorMessage: formatted,
-          },
-        };
-      }
-    }
-
-    if (name === 'reprompt') {
-      const { payload } = await resolveRepromptPayload(parsedArgs);
-      const parsed = repromptInput.parse(payload);
-      const res = await runRepromptInBackground<{ currentTime: string; prompt: { text: string } }>(
-        parsed,
-        { promptProfile: 'agent' },
-      );
-      const method = parsed.method;
-      return {
-        contentForModel: JSON.stringify({
-          method,
-          label: methodLabels[method],
-          currentTime: res.currentTime,
-          promptText: res.prompt.text,
-        }),
-        tracePatch: {
-          label: `追问重排「${methodLabels[method]}」`,
-          status: 'success',
-          method,
-          methodLabel: methodLabels[method],
-          question: parsed.question,
-          outputPreview: `已基于原盘生成新追问依据`,
-        },
-      };
-    }
+    const handler = Object.hasOwn(agentToolHandlers, name) ? agentToolHandlers[name as AgentToolName] : undefined;
+    if (handler) return await handler(parsedArgs, displayLabel, signal, caseAccess);
 
     return {
       contentForModel: JSON.stringify({ error: `未注册的工具：${name}` }),
@@ -622,6 +667,7 @@ async function executeAgentToolCall(
       },
     };
   } catch (err) {
+    signal?.throwIfAborted();
     const msg = err instanceof Error ? err.message : '工具执行失败';
     return {
       contentForModel: JSON.stringify({ error: msg }),
@@ -646,8 +692,8 @@ function buildAgentSystemPrompt(attachedCase: PersonalCase | null): string {
     '【工作规则】',
     '1. 遇到算命、占卜、排盘、合盘、择吉、起名、字典查字、数字能量等问题，必须调用本地工具计算，严禁凭空编造卦象、牌面、四柱、宫位或吉日。',
     '2. 常用术数速查：',
-    '   - 占卜类（可即时起卦/抽牌，无需反复向用户确认）：liuyao（六爻）、meihua（梅花易数）、xiaoliuren（小六壬）、qimen（奇门遁甲）、liuren（大六壬）、jinkoujue（金口诀）、horary（古典卜卦占星）、tarot（塔罗）、lenormand（雷诺曼）、runes（卢恩符文）、ssgw（三山灵签）、sanshan-shengbei（三山圣筶）、zhuge（诸葛神数）、taiyi（太乙神数）、random-divination（随机起卦）。',
-    '   - 个人命盘类（需出生日期时间与性别；若用户已附加档案或提到保存的档案，先调用 list_personal_cases）：bazi（八字）、ziwei（紫微斗数）、bazi-ziwei（星平合参）、astrolabe（西洋星盘）、qizheng（七政四余）、vedic（印度占星）、suyao（宿曜占星）、human-design（人类图）、maya（玛雅历）、qimen-lifetime（奇门终身）、minglu（综合命录）、fortune（日运/月运/年运，可传个人档案也可不传看通用运势）。',
+    '   - 占卜类（可即时起卦/抽牌，无需反复向用户确认）：liuyao（六爻）、meihua（梅花易数）、xiaoliuren（小六壬）、qimen（奇门遁甲）、liuren（大六壬）、jinkoujue（金口诀）、horary（古典卜卦占星）、tarot（塔罗）、lenormand（雷诺曼）、runes（卢恩符文）、ziwei-cards（紫微牌）、yapai（牙牌神数）、ssgw（三山灵签）、sanshan-shengbei（三山圣筶）、zhuge（诸葛神数）、taiyi（太乙神数）、random-divination（随机起卦）。',
+    '   - 个人命盘类（需出生日期时间与性别；可通过 list_personal_cases 查询本轮已附加档案）：bazi（八字）、ziwei（紫微斗数）、bazi-ziwei（星平合参）、astrolabe（西洋星盘）、qizheng（七政四余）、vedic（印度占星）、suyao（宿曜占星）、human-design（人类图）、maya（玛雅历）、qimen-lifetime（奇门终身）、minglu（综合命录）、fortune（日运/月运/年运，可传个人档案也可不传看通用运势）。',
     '   - 实用类：almanac（择吉万年历）、residential/bazhai/xuankong（风水）、chinese-name（姓名分析）、chinese-naming（起名方案）、character-query（汉字字典）、number-energy（数字能量）、zhouyi（周易经文查询）、calendar（节气月相历法）。',
     '3. 在不熟悉某个工具的具体入参结构时，先调用 get_method_schema（它会返回 example 和 schema），再调用 calculate。若 calculate 返回参数错误，请对照返回的 exampleInput 修正参数后重试。',
     '4. 同一盘面/卦象在多轮对话中继续追问不同方向时，优先用上次 calculate 返回的 repromptToken 调用 reprompt，不要重新起卦或重抽牌，除非用户明确要求重新占卜。',
@@ -656,12 +702,10 @@ function buildAgentSystemPrompt(attachedCase: PersonalCase | null): string {
   ];
 
   if (attachedCase) {
-    const activeSummary = summarizeCaseForAgent(attachedCase, attachedCase.id);
     lines.push(
       '',
       '【用户当前附加的个人档案】',
-      `当用户提到“帮我算算”“看看我的命盘”等本人测算需求时，可优先使用该档案（可调用 list_personal_cases 获取对应术数的 suggestedInput）：`,
-      JSON.stringify(activeSummary),
+      `当用户提到“帮我算算”“看看我的命盘”等本人测算需求时，可在 calculate 的 input 中传入 caseId: ${JSON.stringify(attachedCase.id)}，或通过 list_personal_cases 获取档案详情。`,
     );
   }
 
@@ -673,9 +717,9 @@ function buildAgentSystemPrompt(attachedCase: PersonalCase | null): string {
  * 较早轮次的 calculate / reprompt 工具返回值压缩为 summary + repromptToken，显著降低长对话 Token 占用。
  */
 export function compressApiHistoryToolOutputs(
-  history: readonly AgentApiMessage[],
+  history: readonly AgentHistoryMessage[],
   keepRecentToolMessages = 2,
-): AgentApiMessage[] {
+): AgentHistoryMessage[] {
   const toolIndices: number[] = [];
   for (let i = 0; i < history.length; i++) {
     if (history[i]?.role === 'tool') toolIndices.push(i);
@@ -706,10 +750,142 @@ export function compressApiHistoryToolOutputs(
   });
 }
 
-async function buildLocalRouterHintForAgent(
-  userText: string,
-  attachedCase: PersonalCase | null,
-): Promise<string> {
+const DETACHED_CASE_REASON = '该档案已从当前对话解绑';
+const DETACHED_CASE_RESULT = JSON.stringify({ redacted: true, reason: DETACHED_CASE_REASON });
+
+function historyObject(text: string): Record<string, unknown> | undefined {
+  try {
+    const value = JSON.parse(text);
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+  } catch { /* Older or imported history may contain unstructured results. */ }
+}
+
+// The storage sanitizer retains user content and turn boundaries verbatim.
+const TURN_HISTORY_PREFIX = '\x1emingyu:agent-turn:v1:';
+
+function readHistoryTurn(content: string) {
+  if (!content.startsWith(TURN_HISTORY_PREFIX)) return;
+  const entry = historyObject(content.slice(TURN_HISTORY_PREFIX.length));
+  const ids: unknown = entry?.attachedCaseIds;
+  if (typeof entry?.text !== 'string' || !Array.isArray(ids) ||
+    !ids.every((id): id is string => typeof id === 'string' && id.length > 0)) return;
+  return { text: entry.text, attachedCaseIds: ids };
+}
+
+function redactDetachedCaseHistory(history: readonly AgentHistoryMessage[], allowedCaseIds: ReadonlySet<string>): AgentHistoryMessage[] {
+  let scopeAllowed = false;
+  let sequence = 0;
+  const originalIds = new Set(history.flatMap((message) => message.role === 'assistant'
+    ? message.tool_calls?.map(({ id }) => id) ?? [] : []));
+  const redactedCalls = new Map<string, { id: string; catalogArgs?: Record<string, unknown> }>();
+  return history.flatMap((message): AgentHistoryMessage[] => {
+    if (message.role === 'system') return [];
+    if (message.role === 'user') {
+      const turn = readHistoryTurn(message.content);
+      scopeAllowed = turn?.attachedCaseIds.every((id) => allowedCaseIds.has(id)) ?? false;
+      redactedCalls.clear();
+      return [{ ...message, content: turn?.text ?? message.content }];
+    }
+    if (scopeAllowed) return [message];
+    if (message.role === 'assistant') {
+      redactedCalls.clear();
+      return [{
+        role: 'assistant',
+        content: message.tool_calls?.length ? null : `【${DETACHED_CASE_REASON}】`,
+        ...(message.tool_calls && { tool_calls: message.tool_calls.map((call) => {
+          const { name } = call.function;
+          const catalogArgs = name === 'list_methods' ? validateAgentToolCall(call) : undefined;
+          let id: string;
+          do { id = `redacted-call-${++sequence}`; } while (originalIds.has(id));
+          redactedCalls.set(call.id, { id, catalogArgs });
+          return {
+            id,
+            type: 'function',
+            function: {
+              name: Object.hasOwn(agentToolHandlers, name) ? name : 'redacted_tool',
+              arguments: JSON.stringify(catalogArgs ?? {}),
+            },
+          };
+        }) }),
+      }];
+    }
+    if (message.role !== 'tool') return [];
+    const call = redactedCalls.get(message.tool_call_id);
+    if (!call) return [];
+    redactedCalls.delete(message.tool_call_id);
+    const { id, catalogArgs } = call;
+    const result = catalogArgs && historyObject(message.content);
+    // Only the static catalog is independent of the original model and case data.
+    const catalog = catalogArgs && result && !Object.hasOwn(result, 'error') ? listAgentMethods(catalogArgs.category) : undefined;
+    return [{
+      role: 'tool',
+      tool_call_id: id,
+      ...(catalog && { name: 'list_methods' }),
+      content: catalog ? JSON.stringify(catalog) : DETACHED_CASE_RESULT,
+    }];
+  });
+}
+
+function replayAgentHistory(
+  history: readonly AgentHistoryMessage[],
+  origin: AgentProviderOrigin | undefined,
+  requiresToolReasoning: boolean,
+): AgentApiMessage[] {
+  const messages: AgentApiMessage[] = [];
+  let sameOrigin = false;
+  let pendingTools: Map<string, string> | undefined;
+  let summary: { role: 'assistant'; content: string; reasoning_content: string } | undefined;
+  for (const message of history) {
+    if (message.role === 'tool') {
+      const name = pendingTools?.get(message.tool_call_id);
+      if (name === undefined) continue;
+      pendingTools?.delete(message.tool_call_id);
+      if (summary) summary.content += `\n【工具结果 · ${name}】\n${message.content}`;
+      else messages.push(message);
+      continue;
+    }
+
+    pendingTools = undefined;
+    summary = undefined;
+    if (message.role === 'user') {
+      sameOrigin = Boolean(origin && message.providerOrigin?.baseUrl === origin.baseUrl && message.providerOrigin.model === origin.model);
+      messages.push({ role: 'user', content: message.content });
+      continue;
+    }
+    if (message.role === 'system') continue;
+
+    const { content, reasoning_content, tool_calls } = message;
+    if (tool_calls?.length) {
+      pendingTools = new Map(tool_calls.map(({ id, function: { name } }) => [id, name]));
+      if (requiresToolReasoning && (!sameOrigin || typeof reasoning_content !== 'string')) {
+        // Only use visible text and already-redacted tool results for incompatible rounds.
+        summary = {
+          role: 'assistant',
+          content: content ? `${content}\n\n【历史工具调用】` : '【历史工具调用】',
+          reasoning_content: '',
+        };
+        messages.push(summary);
+        continue;
+      }
+    }
+
+    if (sameOrigin) {
+      messages.push(requiresToolReasoning && typeof reasoning_content !== 'string'
+        ? { ...message, reasoning_content: '' }
+        : message);
+    } else if (content || tool_calls?.length) {
+      messages.push({
+        role: 'assistant',
+        content,
+        ...(requiresToolReasoning && { reasoning_content: '' }),
+        ...(tool_calls && { tool_calls: tool_calls.map(({ extra_content: _extra, ...call }) => call) }),
+      });
+    }
+  }
+  return messages;
+}
+
+async function buildLocalRouterHintForAgent(userText: string): Promise<string> {
   try {
     const { runLocalAgentPlan } = await import('./router-model/local-agent');
     const plan = await runLocalAgentPlan(userText);
@@ -725,15 +901,10 @@ async function buildLocalRouterHintForAgent(
       `识别主题：${plan.analysis.domain.label}；推荐回答结构：${plan.analysis.recommendedFramework.name}`,
     );
     if (plan.analysis.extractedBirth.isTwoPerson) {
-      lines.push('检测到双人合盘诉求：若双方档案均已保存，可直接传 caseId + partnerCaseId 调用对应合盘工具。');
+      lines.push('检测到双人合盘诉求：若双方档案均已附加，可直接传 caseId + partnerCaseId 调用对应合盘工具。');
     }
     if (plan.analysis.fortuneScope.explicitYears.length > 0) {
       lines.push(`关注年份：${plan.analysis.fortuneScope.explicitYears.join('、')} 年`);
-    }
-    if (attachedCase) {
-      lines.push(
-        `当前已附加档案「${attachedCase.name || '当前档案'}」（caseId: "${attachedCase.id}"），调用单人命盘工具时可直接传 input: { caseId: "${attachedCase.id}", question: "..." } 一步直达 calculate，无需重复查询档案或 schema。`,
-      );
     }
     return lines.join('\n');
   } catch (err) {
@@ -755,36 +926,139 @@ export interface RunAgentTurnResult {
   finalContent: string;
   finalReasoning?: string;
   toolTraces: AgentToolTrace[];
-  nextApiHistory: AgentApiMessage[];
+  nextApiHistory: AgentHistoryMessage[];
   finishReason: string;
   errorMessage?: string;
 }
 
+function assistantApiMessage(turn: StreamAgentTurnResult, withTools = false): AgentApiMessage {
+  return {
+    role: 'assistant',
+    content: withTools ? turn.content || null : turn.content,
+    ...(turn.reasoning_content !== undefined ? { reasoning_content: turn.reasoning_content } : {}),
+    ...(withTools ? { tool_calls: turn.toolCalls } : {}),
+  };
+}
+
 export async function runAgentTurn(params: {
   userText: string;
-  priorApiHistory: readonly AgentApiMessage[];
+  priorApiHistory: readonly AgentHistoryMessage[];
   attachedCase: PersonalCase | null;
+  attachedPartnerCase?: PersonalCase | null;
+  getAllowedCaseIds?: () => readonly string[];
   config?: AiConfig;
   signal?: AbortSignal;
   callbacks: RunAgentTurnCallbacks;
 }): Promise<RunAgentTurnResult> {
+  const { signal, callbacks } = params;
+  signal?.throwIfAborted();
   const cfg = params.config ?? readWebAiConfig();
-  const baseSystemPrompt = buildAgentSystemPrompt(params.attachedCase);
-  const localRouterHint = await buildLocalRouterHintForAgent(params.userText, params.attachedCase);
+  const origin = normalizeAgentProviderOrigin(cfg);
+  const requiresToolReasoning = /(?:^|\/)deepseek-(?:reasoner|v4-pro|v4-flash|flash)$/i.test(cfg.model.trim());
+  const localRouterHint = await buildLocalRouterHintForAgent(params.userText);
+  signal?.throwIfAborted();
+  const readAllowedCaseIds = () => {
+    try { return params.getAllowedCaseIds ? new Set(params.getAllowedCaseIds()) : undefined; }
+    catch { return new Set<string>(); }
+  };
+  const initiallyAllowed = readAllowedCaseIds();
+  const cases = new Map<string, PersonalCase>();
+  for (const record of [params.attachedCase, params.attachedPartnerCase]) {
+    if (record?.id && !cases.has(record.id) && (!initiallyAllowed || initiallyAllowed.has(record.id))) cases.set(record.id, record);
+  }
+  const caseAccess: AgentCaseAccess = {
+    allowedCaseIds: new Set(cases.keys()),
+    cases,
+    attachedCaseId: params.attachedCase && cases.has(params.attachedCase.id) ? params.attachedCase.id : null,
+  };
+  function assertAttachmentAccess() {
+    signal?.throwIfAborted();
+    const live = readAllowedCaseIds();
+    // A pending response or tool call can still contain data from any case the model saw.
+    if (live && [...caseAccess.allowedCaseIds].some((id) => !live.has(id))) {
+      throw new DOMException('本轮个人档案授权已变更。', 'AbortError');
+    }
+  }
+  const baseSystemPrompt = buildAgentSystemPrompt(caseAccess.attachedCaseId ? params.attachedCase : null);
   const systemPrompt = localRouterHint ? `${baseSystemPrompt}\n${localRouterHint}` : baseSystemPrompt;
-  const workingHistory: AgentApiMessage[] = [
-    ...compressApiHistoryToolOutputs(params.priorApiHistory, 2),
-    { role: 'user', content: params.userText },
+  const workingHistory: AgentHistoryMessage[] = [
+    { role: 'user', content: params.userText, ...(origin && { providerOrigin: origin }) },
   ];
+  const priorHistory = compressApiHistoryToolOutputs(params.priorApiHistory, 2);
+  const modelHistory = replayAgentHistory(redactDetachedCaseHistory(priorHistory, caseAccess.allowedCaseIds), origin, requiresToolReasoning);
+
+  function nextApiHistory(keepTurn: boolean, finishReason: string): AgentHistoryMessage[] {
+    if (!keepTurn) return [...params.priorApiHistory];
+    const scopeReply = finishReason !== AGENT_TOOL_CALL_LIMIT_FINISH_REASON || caseAccess.allowedCaseIds.size > 0;
+    const hasRecordedContext = workingHistory.some(({ role }) => role === 'tool') ||
+      (workingHistory.length > 1 && scopeReply);
+    const hasProviderFields = workingHistory.some((message) => message.role === 'assistant' &&
+      (message.reasoning_content !== undefined || message.tool_calls?.some((call) => call.extra_content !== undefined)));
+    const user: AgentHistoryMessage = {
+      role: 'user',
+      content: hasRecordedContext
+        ? TURN_HISTORY_PREFIX + JSON.stringify({ text: params.userText, attachedCaseIds: [...caseAccess.allowedCaseIds] })
+        : params.userText,
+      ...(hasRecordedContext && hasProviderFields && origin && { providerOrigin: origin }),
+    };
+    return compressApiHistoryToolOutputs([...priorHistory, user, ...workingHistory.slice(1)], 2);
+  }
 
   let latestContent = '';
   let latestReasoning = '';
   const allTraces: AgentToolTrace[] = [];
 
+  function finishTurn(turn: StreamAgentTurnResult, toolError?: string): RunAgentTurnResult {
+    const { finishReason } = turn;
+    const hasContent = Boolean(turn.content.trim());
+    const hasReasoning = Boolean(turn.reasoning_content?.trim());
+    const hitToolCallLimit = finishReason === AGENT_TOOL_CALL_LIMIT_FINISH_REASON;
+    const hitLengthLimit = finishReason === 'length';
+    const keepReply = finishReason === 'stop' && !toolError ? hasContent || hasReasoning
+      : hasContent && (hitLengthLimit || hitToolCallLimit);
+    const errorMessage = finishReason === 'content_filter' ? '模型内容审核中止了回复。'
+      : hitLengthLimit ? '模型回复达到长度上限，尚未完成。'
+      : finishReason === 'insufficient_system_resource' ? '模型服务资源不足，回复已中断。'
+      : hitToolCallLimit ? TOOL_CALL_LIMIT_MESSAGE
+      : finishReason === 'missing_finish_reason' ? '模型未返回终止状态，回复已中断。'
+      : isInterruptedAgentFinishReason(finishReason) ? '模型回复已中断。'
+      : toolError ?? (!hasContent ? '模型未返回最终回复正文。' : undefined);
+    if (keepReply) workingHistory.push(assistantApiMessage(turn));
+    const keepTurn = keepReply || (finishReason === 'stop' && turn.toolCalls.length > 0)
+      || hitToolCallLimit || (hitLengthLimit && workingHistory.length > 1);
+    return {
+      finalContent: latestContent || turn.content,
+      ...(latestReasoning ? { finalReasoning: latestReasoning } : {}),
+      toolTraces: allTraces,
+      nextApiHistory: nextApiHistory(keepTurn, finishReason),
+      finishReason,
+      ...(errorMessage ? { errorMessage } : {}),
+    };
+  }
+
+  function streamCallbacks(statusText: string) {
+    let text = '';
+    const prefix = latestContent && !latestContent.endsWith('\n\n')
+      ? latestContent + (latestContent.endsWith('\n') ? '\n' : '\n\n') : latestContent;
+    return {
+      onReasoning(chunk: string) {
+        signal?.throwIfAborted();
+        latestReasoning += chunk;
+        callbacks.onAssistantUpdate({ content: latestContent, reasoning: latestReasoning,
+          toolTraces: [...allTraces], statusText: '模型正在深度思考…' });
+      },
+      onText(chunk: string) {
+        signal?.throwIfAborted();
+        text += chunk;
+        latestContent = prefix + text;
+        callbacks.onAssistantUpdate({ content: latestContent,
+          ...(latestReasoning ? { reasoning: latestReasoning } : {}), toolTraces: [...allTraces], statusText });
+      },
+    };
+  }
+
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-    if (params.signal?.aborted) {
-      throw new DOMException('Aborted', 'AbortError');
-    }
+    signal?.throwIfAborted();
 
     params.callbacks.onAssistantUpdate({
       content: latestContent,
@@ -793,39 +1067,22 @@ export async function runAgentTurn(params: {
       statusText: round === 0 ? '正在思考并选择合适工具…' : '正在整理排盘结果并继续推演…',
     });
 
-    let roundText = '';
-    const baseContentBeforeRound = latestContent;
+    assertAttachmentAccess();
     const roundStartTraceIndex = allTraces.length;
+    const currentHistory = replayAgentHistory(workingHistory, origin, requiresToolReasoning);
+    if (currentHistory.at(-1)?.role === 'assistant') {
+      // The last tool result became plain text, so open a continuation after it.
+      currentHistory.push({ role: 'user', content: '请结合以上工具结果继续回答本轮问题。' });
+    }
 
     const turn = await streamAgentCompletion(
       cfg,
-      [{ role: 'system', content: systemPrompt }, ...workingHistory],
+      [{ role: 'system', content: systemPrompt }, ...modelHistory, ...currentHistory],
       AGENT_TOOLS,
       {
-        onReasoning: (rChunk) => {
-          latestReasoning += rChunk;
-          params.callbacks.onAssistantUpdate({
-            content: latestContent,
-            reasoning: latestReasoning,
-            toolTraces: [...allTraces],
-            statusText: '模型正在深度思考…',
-          });
-        },
-        onText: (chunk) => {
-          roundText += chunk;
-          const prefix =
-            baseContentBeforeRound && !baseContentBeforeRound.endsWith('\n')
-              ? `${baseContentBeforeRound}\n\n`
-              : baseContentBeforeRound;
-          latestContent = `${prefix}${roundText}`;
-          params.callbacks.onAssistantUpdate({
-            content: latestContent,
-            ...(latestReasoning ? { reasoning: latestReasoning } : {}),
-            toolTraces: [...allTraces],
-            statusText: '正在生成回复…',
-          });
-        },
+        ...streamCallbacks('正在生成回复…'),
         onToolCallDelta: (partialCalls) => {
+          signal?.throwIfAborted();
           const previewTraces: AgentToolTrace[] = partialCalls.map((tc, idx) => {
             let parsedName = tc.function.name || 'tool';
             let previewLabel = `准备调用工具 ${parsedName}…`;
@@ -852,8 +1109,9 @@ export async function runAgentTurn(params: {
           });
         },
       },
-      params.signal,
+      signal,
     );
+    assertAttachmentAccess();
 
     const ids = new Set(turn.toolCalls.map((call) => call.id));
     const calls = turn.finishReason === 'tool_calls' && ids.size === turn.toolCalls.length
@@ -865,36 +1123,22 @@ export async function runAgentTurn(params: {
     // 工具调用与历史消息成组提交，避免把不完整的调用序列发回模型。
     if (!calls.length || calls.length !== turn.toolCalls.length) {
       allTraces.splice(roundStartTraceIndex);
-      if (turn.content) workingHistory.push({ role: 'assistant', content: turn.content });
-      const errorMessage = turn.finishReason === 'content_filter' ? '模型内容审核中止了回复。'
-        : turn.finishReason === 'tool_calls' ? '模型返回的工具调用不完整或未通过参数校验。'
-        : turn.finishReason === 'missing_finish_reason' ? '模型未返回工具调用终止状态。'
-        : undefined;
-      return {
-        finalContent: latestContent || turn.content,
-        ...(latestReasoning ? { finalReasoning: latestReasoning } : {}),
-        toolTraces: allTraces,
-        nextApiHistory: compressApiHistoryToolOutputs(workingHistory, 2),
-        finishReason: turn.finishReason,
-        ...(errorMessage ? { errorMessage } : {}),
-      };
+      return finishTurn(turn, turn.finishReason === 'tool_calls' ? '模型返回的工具调用不完整或未通过参数校验。' : undefined);
     }
 
-    workingHistory.push({ role: 'assistant', content: turn.content || null, tool_calls: turn.toolCalls });
+    workingHistory.push(assistantApiMessage(turn, true));
     const roundTraces: AgentToolTrace[] = calls.map(({ call, args }) => ({
       id: call.id,
       name: call.function.name,
       label: formatToolDisplayLabel(call.function.name, args),
       status: 'running',
       argsText: call.function.arguments,
+      ...(call.extra_content && { extra_content: call.extra_content }),
     }));
     allTraces.splice(roundStartTraceIndex, allTraces.length - roundStartTraceIndex, ...roundTraces);
 
-    for (let i = 0; i < turn.toolCalls.length; i++) {
-      if (params.signal?.aborted) {
-        throw new DOMException('Aborted', 'AbortError');
-      }
-      const { call: tc, args } = calls[i];
+    for (const [i, { call: tc, args }] of calls.entries()) {
+      assertAttachmentAccess();
       const trace = roundTraces[i];
       params.callbacks.onAssistantUpdate({
         content: latestContent,
@@ -902,7 +1146,9 @@ export async function runAgentTurn(params: {
         statusText: `正在执行：${trace.label}…`,
       });
 
-      const executed = await executeAgentToolCall(tc, args);
+      assertAttachmentAccess();
+      const executed = await executeAgentToolCall(tc, args, caseAccess, signal);
+      assertAttachmentAccess();
       Object.assign(trace, executed.tracePatch);
       params.callbacks.onAssistantUpdate({
         content: latestContent,
@@ -910,6 +1156,7 @@ export async function runAgentTurn(params: {
         statusText: trace.status === 'success' ? `已完成：${trace.label}` : `工具提示：${trace.label}`,
       });
 
+      signal?.throwIfAborted();
       workingHistory.push({
         role: 'tool',
         tool_call_id: tc.id,
@@ -920,32 +1167,20 @@ export async function runAgentTurn(params: {
   }
 
   // Fallback if max tool rounds reached: ask model for final answer without tools
+  assertAttachmentAccess();
   const finalTurn = await streamAgentCompletion(
     cfg,
     [
       { role: 'system', content: systemPrompt },
-      ...workingHistory,
+      ...modelHistory,
+      ...replayAgentHistory(workingHistory, origin, requiresToolReasoning),
       { role: 'user', content: '请根据以上已经调用并取得的工具结果，直接为用户做出完整清晰的总结与解答。' },
     ],
     [],
-    {
-      onText: (chunk) => {
-        latestContent += chunk;
-        params.callbacks.onAssistantUpdate({
-          content: latestContent,
-          toolTraces: [...allTraces],
-          statusText: '正在生成最终回复…',
-        });
-      },
-    },
-    params.signal,
+    streamCallbacks('正在生成最终回复…'),
+    signal,
   );
-  if (finalTurn.content) workingHistory.push({ role: 'assistant', content: finalTurn.content });
-  return {
-    finalContent: latestContent || finalTurn.content,
-    toolTraces: allTraces,
-    nextApiHistory: workingHistory,
-    finishReason: finalTurn.finishReason,
-    ...(finalTurn.finishReason === 'content_filter' ? { errorMessage: '模型内容审核中止了回复。' } : {}),
-  };
+  assertAttachmentAccess();
+  return finishTurn(finalTurn, finalTurn.finishReason === 'tool_calls' || finalTurn.toolCalls.length
+    ? '模型在最终总结时返回了工具调用，未能完成回复。' : undefined);
 }

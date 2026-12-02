@@ -31,6 +31,8 @@ export interface TimeReverseResultPanelProps {
   onSendFollowup: () => void;
   candidatesResult: TimeReverseCandidatesResult | null;
   draftKnown: TimeReverseKnownInfo;
+  candidatesKnown?: TimeReverseKnownInfo | null;
+  candidatesStale?: boolean;
   onApplyShichen: (
     shichenIndex: number,
     known: TimeReverseKnownInfo,
@@ -56,8 +58,11 @@ export function TimeReverseResultPanel({
   onSendFollowup,
   candidatesResult,
   draftKnown,
+  candidatesKnown,
+  candidatesStale = false,
   onApplyShichen,
 }: TimeReverseResultPanelProps) {
+  const applyKnown = candidatesKnown ?? draftKnown;
   const aiReady = webAiEnabled && aiConfigured;
 
   return (
@@ -286,14 +291,16 @@ export function TimeReverseResultPanel({
                   <Button
                     variant="secondary"
                     size="xs"
-                    onClick={() => onApplyShichen(cand.shichenIndex, draftKnown, false)}
+                    disabled={candidatesStale}
+                    onClick={() => onApplyShichen(cand.shichenIndex, { ...applyKnown, selectedCandidate: cand }, false)}
                   >
                     回填时辰
                   </Button>
                   <Button
                     variant="outline"
                     size="xs"
-                    onClick={() => onApplyShichen(cand.shichenIndex, draftKnown, true)}
+                    disabled={candidatesStale}
+                    onClick={() => onApplyShichen(cand.shichenIndex, { ...applyKnown, selectedCandidate: cand }, true)}
                   >
                     直接排盘 →
                   </Button>

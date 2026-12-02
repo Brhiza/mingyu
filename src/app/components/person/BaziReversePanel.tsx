@@ -1,6 +1,7 @@
+import { decodeBaziReverseSource } from '../../../v2-ui/history-codec';
 import * as React from 'react';
 import '../../../v2-ui/styles/BaziReverseInput.css';
-import { loadGlobalRules } from '../../../web-settings';
+import { applyGlobalRulesToPayload, loadGlobalRules } from '../../../web-settings';
 import { runCalculateInBackground } from '../../../workers/calc-runner';
 import {
   BRANCH_WUXING,
@@ -8,6 +9,7 @@ import {
   HEAVENLY_STEMS,
   SIXTY_CYCLE,
   STEM_WUXING,
+  getHourSixtyCycle,
   type EarthlyBranch,
   type HeavenlyStem,
 } from '../../../systems/ganzhi-foundation';
@@ -125,7 +127,9 @@ export interface BaziReversePanelProps {
   onInvalidate?: () => void;
 }
 
-export function BaziReversePanel({ source, onSelect, onInvalidate }: BaziReversePanelProps) {
+export function BaziReversePanel({ source: rawSource, onSelect, onInvalidate }: BaziReversePanelProps) {
+  const source = decodeBaziReverseSource(rawSource);
+  const settings = loadGlobalRules();
   const [pillars, setPillars] = React.useState<BaziReversePillars>(() => ({
     year: source?.pillars.year ?? '',
     month: source?.pillars.month ?? '',
@@ -160,9 +164,18 @@ export function BaziReversePanel({ source, onSelect, onInvalidate }: BaziReverse
     return false;
   };
 
+  const getReverseHourOptions = (day: string): readonly string[] => {
+    const hours = getBaziHourPillarOptions(day);
+    if (!hours.length || settings.bazi.ziHourMode !== 'split-zi' || settings.bazi.nightZiStemMode !== 'next-day') {
+      return hours;
+    }
+    const followingDay = SIXTY_CYCLE[(SIXTY_CYCLE.indexOf(day) + 1) % SIXTY_CYCLE.length];
+    return [...hours, getHourSixtyCycle(followingDay, 23)];
+  };
+
   const getValidCycles = (key: keyof BaziReversePillars): readonly string[] => {
     if (key === 'month') return getBaziMonthPillarOptions(pillars.year);
-    if (key === 'hour') return getBaziHourPillarOptions(pillars.day);
+    if (key === 'hour') return getReverseHourOptions(pillars.day);
     return SIXTY_CYCLE;
   };
 
@@ -179,10 +192,16 @@ export function BaziReversePanel({ source, onSelect, onInvalidate }: BaziReverse
     return EARTHLY_BRANCHES.filter((branch) => cycles.includes(`${stem}${branch}`));
   };
 
+  const searchTokenRef = React.useRef(0);
+  const searchedPillarsRef = React.useRef<BaziReversePillars | null>(null);
+
   const invalidateResults = () => {
+    searchTokenRef.current += 1;
+    searchedPillarsRef.current = null;
     setCandidates([]);
     setCandidateCount(0);
     setHasSearched(false);
+    setIsSearching(false);
     setErrorText('');
     onInvalidate?.();
   };
@@ -190,38 +209,44 @@ export function BaziReversePanel({ source, onSelect, onInvalidate }: BaziReverse
   const canSearch = PILLAR_FIELDS.every((f) => pillars[f.key].length === 2) && !isSearching;
 
   const runSearch = async () => {
+    const token = ++searchTokenRef.current;
+    const submittedPillars = { ...pillars };
+    searchedPillarsRef.current = null;
     onInvalidate?.();
     setErrorText('');
     setCandidates([]);
     setCandidateCount(0);
-    if (!PILLAR_FIELDS.every((f) => pillars[f.key].length === 2)) {
+    if (!PILLAR_FIELDS.every((f) => submittedPillars[f.key].length === 2)) {
       setErrorText('请先选齐完整四柱。');
       return;
     }
     setIsSearching(true);
     try {
-      const res = (await runCalculateInBackground(
-        'bazi-reverse',
-        {
-          pillars: { ...pillars },
-          startYear: selectedDynasty.startYear,
-          endYear: selectedDynasty.endYear,
-        },
-        { promptGuidance: loadGlobalRules().prompt },
-      )) as {
+      const rules = loadGlobalRules();
+      const payload = applyGlobalRulesToPayload('bazi-reverse', {
+        pillars: submittedPillars,
+        startYear: selectedDynasty.startYear,
+        endYear: selectedDynasty.endYear,
+      }, false, rules);
+      const res = await runCalculateInBackground<{
         data?: {
           candidates?: BaziReverseCandidateItem[];
           candidateCount?: number;
         };
-      };
+      }>('bazi-reverse', payload, { promptGuidance: rules.prompt });
+      if (token !== searchTokenRef.current) return;
       const next = res.data?.candidates ?? [];
+      searchedPillarsRef.current = submittedPillars;
       setCandidates(next);
       setCandidateCount(res.data?.candidateCount ?? next.length);
       setHasSearched(true);
     } catch (err) {
+      if (token !== searchTokenRef.current) return;
       setErrorText(err instanceof Error ? err.message : '暂时无法完成四柱反推，请检查四柱选择。');
     } finally {
-      setIsSearching(false);
+      if (token === searchTokenRef.current) {
+        setIsSearching(false);
+      }
     }
   };
 
@@ -241,7 +266,7 @@ export function BaziReversePanel({ source, onSelect, onInvalidate }: BaziReverse
       if (
         activePillar === 'day' &&
         nextPillars.hour &&
-        !getBaziHourPillarOptions(nextPillars.day).includes(nextPillars.hour)
+        !getReverseHourOptions(nextPillars.day).includes(nextPillars.hour)
       ) {
         nextPillars.hour = '';
         delete nextPending.hour;
@@ -267,7 +292,7 @@ export function BaziReversePanel({ source, onSelect, onInvalidate }: BaziReverse
     if (
       activePillar === 'day' &&
       nextPillars.hour &&
-      !getBaziHourPillarOptions(nextPillars.day).includes(nextPillars.hour)
+      !getReverseHourOptions(nextPillars.day).includes(nextPillars.hour)
     ) {
       nextPillars.hour = '';
       delete nextPending.hour;
@@ -561,7 +586,7 @@ export function BaziReversePanel({ source, onSelect, onInvalidate }: BaziReverse
                           birthMinute: String(parsedStart.minute).padStart(2, '0'),
                           birthSecond: String(parsedStart.second).padStart(2, '0'),
                           source: {
-                            pillars: { ...pillars },
+                            pillars: { ...(searchedPillarsRef.current ?? pillars) },
                             intervalStart: parsedStart.displayText,
                             intervalEnd: parsedEnd?.displayText ?? cand.end,
                             startTimestamp: cand.startTimestamp,

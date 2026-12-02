@@ -77,16 +77,31 @@ export function combineCharacterIndex(index: RawCharacterIndex, searchOrder: num
   return { index, searchOrder };
 }
 
-const browserShards = new Map<string, Promise<Record<string, string | null>>>();
+export const BROWSER_CHARACTER_SHARD_LIMIT = 16;
+const browserShards = new Map<string, Record<string, string | null>>();
+const pendingBrowserShards = new Map<string, Promise<Record<string, string | null>>>();
+
 export const browserCharacterShard: CharacterShardLoader = async (kind, shard) => {
   const name = `${kind}-${String(shard).padStart(2, '0')}.json`;
-  let pending = browserShards.get(name);
-  if (!pending) {
-    pending = (async () => parseCharacterShard(await fetch(`/character-data/${characterDataVersion}/${name}`)))();
-    browserShards.set(name, pending);
+  const cached = browserShards.get(name);
+  if (cached) {
+    browserShards.delete(name);
+    browserShards.set(name, cached);
+    return cached;
   }
-  try { return await pending; }
-  catch (error) { if (browserShards.get(name) === pending) browserShards.delete(name); throw error; }
+
+  const existing = pendingBrowserShards.get(name);
+  if (existing) return existing;
+  const pending = (async () => {
+    const data = await parseCharacterShard(await fetch(`/character-data/${characterDataVersion}/${name}`));
+    browserShards.set(name, data);
+    if (browserShards.size > BROWSER_CHARACTER_SHARD_LIMIT) {
+      browserShards.delete(browserShards.keys().next().value!);
+    }
+    return data;
+  })().finally(() => pendingBrowserShards.delete(name));
+  pendingBrowserShards.set(name, pending);
+  return pending;
 };
 
 let browserIndexPromise: Promise<CharacterIndexData> | undefined;

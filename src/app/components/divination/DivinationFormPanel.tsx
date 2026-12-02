@@ -1,38 +1,40 @@
+import { normalizeCoordinate, normalizeYear } from '../../../shared/date-coord-normalize';
 import * as React from 'react';
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import '../../../styles/divination-studio.css';
 import type { DivinationFormMethod } from '../../../v2-ui/chart-tabs';
 import type { GrandTableauLayout } from '../../../systems/lenormand';
-import { applyGlobalRulesToPayload, loadGlobalRules, saveGlobalRules } from '../../../web-settings';
-import { runCalculateInBackground } from '../../../workers/calc-runner';
+import type { ZiweiCardDeckScope, ZiweiCardSpread, ZiweiCardThreeMode } from '../../../systems/ziwei-cards-meta';
+import type { YapaiSpread } from '../../../systems/yapai-meta';
+import { loadGlobalRules, saveGlobalRules } from '../../../web-settings';
+import { useLiveDivinationCalc } from './useLiveDivinationCalc';
 import {
   getActiveCaseId,
   getPersonalCaseById,
   onCasesStoreChange,
   type PersonalCase,
 } from '../../../v2-ui/cases-store';
-import { AlmanacForm } from './AlmanacForm';
 import {
   rollShengbeiResult,
   rollThreeCoins,
   rollYarrowSingleLine,
-  useInteractiveLiuyaoParts,
   type CoinThrow,
-  type LiuyaoLivePreview,
   type ShengbeiKind,
-} from './ManualCastStudio';
-import {
-  generateRandomSanshanCast,
-  type SanshanRecastItem,
-} from './SanshanShengbeiStudio';
+} from './ritual-rng';
+import type { LiuyaoLivePreview, useInteractiveLiuyaoParts } from './ManualCastStudio';
+import type { SanshanRecastItem } from './SanshanShengbeiStudio';
 import { RitualTimeControl } from './RitualStageShell';
-import { DivinationMethodRenderer } from './DivinationMethodRenderer';
+import { DivinationMethodRenderer, DivinationStudioFallback } from './DivinationMethodRenderer';
 import {
   CARD_TABLE_METHODS,
   LIVE_CHART_METHODS,
   OPEN_STUDIO_METHODS,
   RITUAL_SELF_SUBMIT_METHODS,
   buildDivinationPayload,
+  createRunesDraw,
+  createYapaiDraw,
+  createZiweiCardsDraw,
+  getPendingSanshanRecastSlot,
   toBeijingPartsFromDate,
   validateDivinationFormInput,
   type DivinationFormStateSnapshot,
@@ -43,6 +45,10 @@ import {
   type AlmanacParticipantDraft,
   type DrawnCardItem,
 } from './divination-shared';
+
+const AlmanacForm = React.lazy(() =>
+  import('./AlmanacForm').then((module) => ({ default: module.AlmanacForm })),
+);
 
 export interface AlmanacPreset {
   topic: 'move' | 'renovation';
@@ -88,10 +94,10 @@ export function DivinationFormPanel({
     globalPrefs.time.defaultPlaceDisplayName || '北京市 东城区',
   );
   const [placeLatitude, setPlaceLatitude] = React.useState(
-    globalPrefs.time.defaultPlaceLatitude || 39.9042,
+    normalizeCoordinate(globalPrefs.time.defaultPlaceLatitude, 'latitude') ?? 39.9042,
   );
   const [placeLongitude, setPlaceLongitude] = React.useState(
-    globalPrefs.time.defaultPlaceLongitude || 116.416,
+    normalizeCoordinate(globalPrefs.time.defaultPlaceLongitude, 'longitude') ?? 116.416,
   );
 
   // 六爻状态
@@ -102,7 +108,6 @@ export function DivinationFormPanel({
   const [liuyaoShaking, setLiuyaoShaking] = React.useState(false);
   const [liuyaoHoldingShell, setLiuyaoHoldingShell] = React.useState(false);
   const [liuyaoCascading, setLiuyaoCascading] = React.useState(false);
-  const [liuyaoPreview, setLiuyaoPreview] = React.useState<LiuyaoLivePreview | null>(null);
   const [liuyaoManualYaos, setLiuyaoManualYaos] = React.useState<Array<6 | 7 | 8 | 9>>([
     7, 8, 7, 8, 7, 8,
   ]);
@@ -126,7 +131,12 @@ export function DivinationFormPanel({
   const [liurenGuiRenTable, setLiurenGuiRenTable] = React.useState<
     'jia-wu-geng-chou-wei' | 'jia-yang-wu-geng-niu'
   >(globalPrefs.liuren.guiRenTable);
-  const [liveQuestion, setLiveQuestion] = React.useState('');
+  const initialQuestion = typeof initialPayload.question === 'string' ? initialPayload.question : '';
+  const [liveQuestion, setLiveQuestion] = React.useState(initialQuestion);
+  React.useEffect(() => {
+    if (!initialQuestion) return;
+    setLiveQuestion((prev) => (prev.trim() ? prev : initialQuestion));
+  }, [initialQuestion]);
   const [jinkoujueMode, setJinkoujueMode] = React.useState<'time' | 'branch' | 'number' | 'random'>(
     globalPrefs.casting.jinkoujueDefaultMethod,
   );
@@ -217,10 +227,36 @@ export function DivinationFormPanel({
   >(undefined);
   const [sssbThrowing, setSssbThrowing] = React.useState(false);
 
-  // 卢恩符文与古典卜卦状态
+  // 牌卡与古典卜卦状态
   const [runesSpread, setRunesSpread] = React.useState<'single' | 'three' | 'five' | 'nine'>('three');
   const [runesThreeMode, setRunesThreeMode] = React.useState<'time' | 'situation'>('time');
   const [runesAllowReversed, setRunesAllowReversed] = React.useState(true);
+  const [runesDrawMode, setRunesDrawMode] = React.useState<'interactive' | 'random' | 'manual'>('random');
+  const [{ runesDrawnCards, runesDrawnAt }, setRunesDraw] = React.useState(
+    () => createRunesDraw(runesSpread, runesThreeMode, []),
+  );
+  const updateRunesDraw = React.useCallback((cards: DrawnCardItem[]) => {
+    setRunesDraw(createRunesDraw(runesSpread, runesThreeMode, cards));
+  }, [runesSpread, runesThreeMode]);
+  const [ziweiCardsSpread, setZiweiCardsSpread] = React.useState<ZiweiCardSpread>('three');
+  const [ziweiCardsThreeMode, setZiweiCardsThreeMode] = React.useState<ZiweiCardThreeMode>('time');
+  const [ziweiCardsDeckScope, setZiweiCardsDeckScope] = React.useState<ZiweiCardDeckScope>('full');
+  const [ziweiCardsEnableSihua, setZiweiCardsEnableSihua] = React.useState(true);
+  const [ziweiCardsDrawMode, setZiweiCardsDrawMode] = React.useState<'interactive' | 'random' | 'manual'>('random');
+  const [{ ziweiCardsDrawnCards, ziweiCardsDrawnAt }, setZiweiCardsDraw] = React.useState(
+    () => createZiweiCardsDraw(ziweiCardsSpread, []),
+  );
+  const updateZiweiCardsDraw = React.useCallback((cards: DrawnCardItem[]) => {
+    setZiweiCardsDraw(createZiweiCardsDraw(ziweiCardsSpread, cards));
+  }, [ziweiCardsSpread]);
+  const [yapaiSpread, setYapaiSpread] = React.useState<YapaiSpread>('classic-three');
+  const [yapaiDrawMode, setYapaiDrawMode] = React.useState<'interactive' | 'random' | 'manual'>('random');
+  const [{ yapaiDrawnCards, yapaiDrawnAt }, setYapaiDraw] = React.useState(
+    () => createYapaiDraw(yapaiSpread, []),
+  );
+  const updateYapaiDraw = React.useCallback((cards: DrawnCardItem[]) => {
+    setYapaiDraw(createYapaiDraw(yapaiSpread, cards));
+  }, [yapaiSpread]);
   const [horaryQuesitedHouse, setHoraryQuesitedHouse] = React.useState(7);
   const [horaryHouseSystem, setHoraryHouseSystem] = React.useState<
     'regiomontanus' | 'alcabitius' | 'whole_sign'
@@ -256,21 +292,19 @@ export function DivinationFormPanel({
   }, [almanacPreset, method]);
 
   // 八宅 / 玄空 / 住宅风水状态
-  const [fengshuiOrientationKind, setFengshuiOrientationKind] = React.useState<
-    'mountain' | 'degree'
-  >('mountain');
-  const [fengshuiSitMountain, setFengshuiSitMountain] = React.useState('子');
-  const [fengshuiDegree, setFengshuiDegree] = React.useState(0);
-  const [fengshuiConstructionYear, setFengshuiConstructionYear] = React.useState(2024);
-  const [fengshuiFlowYear, setFengshuiFlowYear] = React.useState(nowParts.year);
-  const [fengshuiMode, setFengshuiMode] = React.useState<'下卦' | '替卦'>('下卦');
+  const fengshuiOrientationKind = 'mountain';
+  const fengshuiSitMountain = '子';
+  const fengshuiDegree = 0;
+  const fengshuiConstructionYear = 2024;
+  const fengshuiFlowYear = nowParts.year;
+  const fengshuiMode = '下卦';
   const initialGlobalCase = React.useMemo(() => {
     const id = getActiveCaseId();
     return id ? getPersonalCaseById(id) : null;
   }, []);
   const readCaseYear = (c: PersonalCase | null): string | null => {
-    const y = c ? Number.parseInt(c.year, 10) : NaN;
-    return Number.isInteger(y) && y >= 1900 && y <= 2100 ? String(y) : null;
+    const year = c ? normalizeYear(c.year, 'birth') : undefined;
+    return year === undefined ? null : String(year);
   };
   const [fengshuiPersonYear, setFengshuiPersonYear] = React.useState(
     () => readCaseYear(initialGlobalCase) ?? '1990',
@@ -407,6 +441,20 @@ export function DivinationFormPanel({
       runesSpread,
       runesThreeMode,
       runesAllowReversed,
+      runesDrawMode,
+      runesDrawnCards,
+      runesDrawnAt,
+      ziweiCardsSpread,
+      ziweiCardsThreeMode,
+      ziweiCardsDeckScope,
+      ziweiCardsEnableSihua,
+      ziweiCardsDrawMode,
+      ziweiCardsDrawnCards,
+      ziweiCardsDrawnAt,
+      yapaiSpread,
+      yapaiDrawMode,
+      yapaiDrawnCards,
+      yapaiDrawnAt,
       horaryQuesitedHouse,
       horaryHouseSystem,
       almanacTopic,
@@ -473,8 +521,22 @@ export function DivinationFormPanel({
       qimenMethod,
       qimenScope,
       runesAllowReversed,
+      runesDrawMode,
+      runesDrawnCards,
+      runesDrawnAt,
       runesSpread,
       runesThreeMode,
+      ziweiCardsSpread,
+      ziweiCardsThreeMode,
+      ziweiCardsDeckScope,
+      ziweiCardsEnableSihua,
+      ziweiCardsDrawMode,
+      ziweiCardsDrawnCards,
+      ziweiCardsDrawnAt,
+      yapaiSpread,
+      yapaiDrawMode,
+      yapaiDrawnCards,
+      yapaiDrawnAt,
       horaryHouseSystem,
       horaryQuesitedHouse,
       ssgwConfirmed,
@@ -542,68 +604,29 @@ export function DivinationFormPanel({
   );
 
   // 六爻满 6 爻时实时算出本卦 / 变卦 / 宫位供「成卦印鉴」展示
-  React.useEffect(() => {
-    if (method !== 'liuyao' || liuyaoCastMode === 'time') {
-      setLiuyaoPreview(null);
-      return;
-    }
-    const yaos =
-      liuyaoCastMode === 'coins'
-        ? liuyaoCoinThrows.map((t) => t.total)
-        : liuyaoCastMode === 'manual'
-          ? liuyaoManualYaos
-          : liuyaoYarrowYaos;
+  const liuyaoLineCount = liuyaoCastMode === 'coins' ? liuyaoCoinThrows.length
+    : liuyaoCastMode === 'manual' ? liuyaoManualYaos.length : liuyaoYarrowYaos.length;
+  const liuyaoPreviewEnabled = method === 'liuyao' && liuyaoCastMode !== 'time' && liuyaoLineCount >= 6;
+  const liuyaoCalc = useLiveDivinationCalc({
+    method: 'liuyao', enabled: liuyaoPreviewEnabled,
+    payload: liuyaoPreviewEnabled ? buildPayload() : {}, preview: 'liuyao',
+  });
+  const previewData = (liuyaoCalc.result as { data?: {
+    originalName?: string;
+    changedName?: string;
+    palace?: { name?: string; wuxing?: string };
+    palaceStage?: string;
+  } } | null)?.data;
+  const palace = previewData?.palace;
+  const liuyaoPreview: LiuyaoLivePreview | null = previewData?.originalName ? {
+    originalName: previewData.originalName,
+    changedName: previewData.changedName,
+    palaceText: palace?.name
+      ? `${palace.name}宫${palace.wuxing ?? ''}${previewData.palaceStage ? ` · ${previewData.palaceStage}` : ''}`
+      : undefined,
+  } : null;
 
-    if (yaos.length < 6) {
-      setLiuyaoPreview(null);
-      return;
-    }
-
-    let cancelled = false;
-    const timer = window.setTimeout(async () => {
-      try {
-        const parsed = buildDivinationPayload(stateSnapshot);
-        const res = (await runCalculateInBackground(
-          'liuyao',
-          applyGlobalRulesToPayload('liuyao', parsed, false),
-          { promptGuidance: loadGlobalRules().prompt },
-        )) as {
-          data?: {
-            originalName?: string;
-            changedName?: string;
-            palace?: { name?: string; wuxing?: string };
-            palaceStage?: string;
-          };
-        } | null;
-        if (cancelled || !res?.data?.originalName) return;
-        const p = res.data.palace;
-        const palaceStr = p?.name
-          ? `${p.name}宫${p.wuxing ?? ''}${res.data.palaceStage ? ` · ${res.data.palaceStage}` : ''}`
-          : undefined;
-        setLiuyaoPreview({
-          originalName: res.data.originalName,
-          changedName: res.data.changedName,
-          palaceText: palaceStr,
-        });
-      } catch {
-        if (!cancelled) setLiuyaoPreview(null);
-      }
-    }, 60);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [
-    liuyaoCastMode,
-    liuyaoCoinThrows,
-    liuyaoManualYaos,
-    liuyaoYarrowYaos,
-    method,
-    stateSnapshot,
-  ]);
-
-  const liuyaoParts = useInteractiveLiuyaoParts({
+  const liuyaoCast: Parameters<typeof useInteractiveLiuyaoParts>[0] = {
     mode: liuyaoCastMode === 'time' ? 'coins' : liuyaoCastMode,
     coinThrows: liuyaoCoinThrows,
     manualYaos: liuyaoManualYaos,
@@ -715,7 +738,7 @@ export function DivinationFormPanel({
       setLiuyaoYarrowYaos(next);
       clearRitualTimer();
     },
-  });
+  };
 
   const stepDivinationTime = React.useCallback(
     (delta: -1 | 1, unit: 'shichen' | 'day' | 'month' | 'year' = 'shichen') => {
@@ -905,7 +928,7 @@ export function DivinationFormPanel({
       liuyaoCastMode={liuyaoCastMode}
       onChangeLiuyaoCastMode={setLiuyaoCastMode}
       onStopLiuyaoShaking={() => setLiuyaoShaking(false)}
-      liuyaoParts={liuyaoParts}
+      liuyaoCast={liuyaoCast}
       meihuaCastMode={meihuaCastMode}
       meihuaNumber={meihuaNumber}
       meihuaCharText={meihuaCharText}
@@ -1090,20 +1113,13 @@ export function DivinationFormPanel({
         setSssbThrowing(false);
         setFormError(null);
         setSssbLastPair(undefined);
-        if (next === 'random') {
-          const generated = generateRandomSanshanCast();
-          setSssbCasts(generated.casts);
-          setSssbRecasts(generated.recasts);
-          setSssbLastPair(generated.lastPair);
-        } else {
-          setSssbCasts([null, null, null, null]);
-          setSssbRecasts([]);
-        }
+        setSssbCasts([null, null, null, null]);
+        setSssbRecasts([]);
         setSssbMode(next);
       }}
       onChangeSssbCasts={setSssbCasts}
       onChangeSssbRecasts={setSssbRecasts}
-      onRandomizeSssb={() => {
+      onRandomizeSssb={(generateRandomSanshanCast) => {
         clearRitualTimer();
         setSssbThrowing(false);
         setFormError(null);
@@ -1125,13 +1141,7 @@ export function DivinationFormPanel({
         const nextBase = sssbCasts.findIndex((c) => c === null);
         const fourDone = nextBase < 0;
         const pendingRecastSlot = fourDone
-          ? ([0, 1, 2, 3] as const).find((slot) => {
-              if (sssbCasts[slot] !== 'laugh') return false;
-              const item = sssbRecasts.find((r) => r.slot === slot);
-              if (!item || item.throws.length === 0) return true;
-              const last = item.throws[item.throws.length - 1];
-              return last === 'laugh' && item.throws.length < 3;
-            }) ?? null
+          ? getPendingSanshanRecastSlot(sssbCasts, sssbRecasts)
           : null;
         if (fourDone && pendingRecastSlot === null) return;
 
@@ -1164,9 +1174,31 @@ export function DivinationFormPanel({
       runesSpread={runesSpread}
       runesThreeMode={runesThreeMode}
       runesAllowReversed={runesAllowReversed}
+      runesDrawMode={runesDrawMode}
+      runesDrawnCards={runesDrawnCards}
       onChangeRunesSpread={setRunesSpread}
       onChangeRunesThreeMode={setRunesThreeMode}
       onChangeRunesAllowReversed={setRunesAllowReversed}
+      onChangeRunesDrawMode={setRunesDrawMode}
+      onChangeRunesDrawnCards={updateRunesDraw}
+      ziweiCardsSpread={ziweiCardsSpread}
+      onChangeZiweiCardsSpread={setZiweiCardsSpread}
+      ziweiCardsThreeMode={ziweiCardsThreeMode}
+      onChangeZiweiCardsThreeMode={setZiweiCardsThreeMode}
+      ziweiCardsDeckScope={ziweiCardsDeckScope}
+      onChangeZiweiCardsDeckScope={setZiweiCardsDeckScope}
+      ziweiCardsEnableSihua={ziweiCardsEnableSihua}
+      onChangeZiweiCardsEnableSihua={setZiweiCardsEnableSihua}
+      ziweiCardsDrawMode={ziweiCardsDrawMode}
+      onChangeZiweiCardsDrawMode={setZiweiCardsDrawMode}
+      ziweiCardsDrawnCards={ziweiCardsDrawnCards}
+      onChangeZiweiCardsDrawnCards={updateZiweiCardsDraw}
+      yapaiSpread={yapaiSpread}
+      onChangeYapaiSpread={setYapaiSpread}
+      yapaiDrawMode={yapaiDrawMode}
+      onChangeYapaiDrawMode={setYapaiDrawMode}
+      yapaiDrawnCards={yapaiDrawnCards}
+      onChangeYapaiDrawnCards={updateYapaiDraw}
       horaryQuesitedHouse={horaryQuesitedHouse}
       horaryHouseSystem={horaryHouseSystem}
       onChangeHoraryQuesitedHouse={setHoraryQuesitedHouse}
@@ -1199,7 +1231,7 @@ export function DivinationFormPanel({
       <div className="divination-workspace-shell is-input-only divination-panel-shell">
         <form className="workspace-ui-surface is-plain divination-form-panel" onSubmit={handleSubmit}>
           {method === 'almanac' ? (
-            <>
+            <React.Suspense fallback={<DivinationStudioFallback />}>
               <section className="workspace-ui-form-surface divination-form-card">
                 <AlmanacForm
                   topic={almanacTopic}
@@ -1221,7 +1253,7 @@ export function DivinationFormPanel({
               </section>
               {formError ? <div className="workspace-ui-form-error">{formError}</div> : null}
               {renderSubmitActions()}
-            </>
+            </React.Suspense>
           ) : isOpenStudio ? (
             <section className="workspace-ui-form-surface divination-form-card is-live-chart-card is-live-chart-surface">
               {renderMethodContent()}

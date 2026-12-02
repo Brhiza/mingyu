@@ -5,7 +5,10 @@
  * - 零说教、零防御性废话、零冗余 ISO 时间戳
  * - 逐运/逐年计算干支喜忌匹配、破格救应链（补药救格 / 引动病灶）与月日支六冲引动
  */
+import { resolveChinaDstCandidateClock } from '../birth-time';
+import { getSolarTermPillarsAt } from '../calendar';
 import { getSixtyCycleName, getYearMonthGanZhi, getYearSixtyCycle } from '../ganzhi-foundation';
+import { BEIJING_TIMEZONE_HOURS, createTimezoneOffsetReader, HOUR_MS } from '../shared/civil-time';
 import { buildPillarFact, type BaziPillar, type PillarName } from './pillars';
 import { branchesClash } from './natal-facts';
 import type { calculateBaziFortune } from './fortune';
@@ -19,7 +22,8 @@ type Fortune = ReturnType<typeof calculateBaziFortune>;
 export interface CompactFortuneDynamicsInput {
   chart: {
     pillars: Pillars;
-    basis: { utcTimestamp: number };
+    basis: { utcTimestamp: number; timezone?: number; timeZoneId?: string };
+    input?: { applyChinaDst?: boolean };
     usefulGod: UsefulGodResult;
   };
   fortune: Fortune;
@@ -96,7 +100,7 @@ export interface CompactFortuneDynamics {
   bestDayun: CompactFortuneStep[];
 }
 
-const BEIJING_OFFSET_MS = 8 * 3_600_000;
+const BEIJING_OFFSET_MS = BEIJING_TIMEZONE_HOURS * HOUR_MS;
 const BASE_DAY_UTC = Date.UTC(2000, 0, 1); // 2000-01-01 = 戊午 (index 54)
 
 function getGregorianDayGanZhi(year: number, month: number, day: number): string {
@@ -114,6 +118,23 @@ function getGregorianMidMonthGanZhi(year: number, month: number): string {
 
 function beijingYear(ts: number): number {
   return new Date(ts + BEIJING_OFFSET_MS).getUTCFullYear();
+}
+
+/** Keep requested calendar dates fixed while anchoring the annual context to the active pillar year. */
+export function annualYearsForCivilScope(scope: FortuneScope, annualYear: number, maxYear = 2100) {
+  const targeted = scope.focus === 'explicit-years' || scope.focus === 'explicit-dates' || scope.focus === 'full-month-days';
+  if (targeted || annualYear === scope.referenceYear || !scope.years.length) return [...new Set(scope.years)];
+  const clamp = (year: number) => Math.min(maxYear, Math.max(1900, year));
+  const monthYears = scope.months.map(({ year }) => year);
+  // Automatic month scopes contain two contextual years and any target years.
+  // The manual month scope can also have a third contextual year.
+  const thirdYear = clamp(scope.referenceYear + 2);
+  const context = scope.focus === 'month-term'
+    ? [scope.referenceYear, clamp(scope.referenceYear + 1),
+      ...(scope.years.includes(thirdYear) && !monthYears.includes(thirdYear) ? [thirdYear] : [])]
+    : scope.years;
+  const years = context.map((year) => clamp(annualYear + year - scope.referenceYear));
+  return [...new Set([...years, ...monthYears, ...scope.dates.map(({ year }) => year)])].sort((a, b) => a - b);
 }
 
 function evaluateWuxingAlignment(
@@ -238,9 +259,17 @@ export function buildCompactFortuneDynamics(
         ? Date.parse(input.referenceTime)
         : Date.now();
 
-  const refYear = input.referenceYear ?? beijingYear(refTimestamp);
+  const refYear = input.referenceYear ?? getSolarTermPillarsAt(refTimestamp).solarTermYear;
+  const { timeZoneId, timezone = BEIJING_TIMEZONE_HOURS } = chart.basis;
+  const offsetAt = timeZoneId ? createTimezoneOffsetReader(timeZoneId) : (timestamp: number) =>
+    chart.input?.applyChinaDst && resolveChinaDstCandidateClock(timestamp).usedChinaDstCorrection ? 9 : timezone;
+  // The scope parser reads its timestamp in UTC+8. Encode the native civil date in that clock.
+  const civilAnchor = refTimestamp + (offsetAt(refTimestamp) - BEIJING_TIMEZONE_HOURS) * HOUR_MS;
+  const civilYear = beijingYear(civilAnchor);
   const birthYear = beijingYear(fortune.birthTimestamp);
-  const scope = inferFortuneScope(question, refYear, refTimestamp, birthYear);
+  const civilBirthYear = new Date(fortune.birthTimestamp + offsetAt(fortune.birthTimestamp) * HOUR_MS).getUTCFullYear();
+  const civilScope = inferFortuneScope(question, civilYear, civilAnchor, civilBirthYear);
+  const scope = { ...civilScope, years: annualYearsForCivilScope(civilScope, refYear) };
 
   const dayun: CompactFortuneStep[] = fortune.cycles.slice(0, 8).map((cycle) => {
     const startYear = beijingYear(cycle.startTimestamp);

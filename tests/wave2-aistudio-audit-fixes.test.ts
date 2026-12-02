@@ -69,7 +69,7 @@ test('Wave 2A 三式与金口诀修复：贵人全十干、天罗地网、课体
   assert.match(yiWei.description, /三奇时干入墓/);
   assert.doesNotMatch(yiWei.description, /三奇日时干入墓/);
 
-  // 5. 奇门 seasonality 保持民用历日建除一致，且修正“宜不宜动土”笔误与 phaseIndex 下界保护
+  // 5. 奇门 seasonality 从同盘月支与日支推导建除，且修正“宜不宜动土”笔误与 phaseIndex 下界保护
   const earlyDay = buildSeasonality(
     { year: '丙午', month: '丙申', day: '甲子', hour: '甲子' },
     new Date('2026-08-15T14:00:00+08:00'),
@@ -78,7 +78,8 @@ test('Wave 2A 三式与金口诀修复：贵人全十干、天罗地网、课体
     { year: '丙午', month: '丙申', day: '乙丑', hour: '丙子' },
     new Date('2026-08-15T23:30:00+08:00'),
   );
-  assert.equal(lateZi.dayOfficer, earlyDay.dayOfficer);
+  assert.equal(earlyDay.dayOfficer, '定');
+  assert.equal(lateZi.dayOfficer, '执');
   assert.ok(lateZi.jieQiPhase.phaseIndex >= 0);
   const jianDay = buildSeasonality(
     { year: '丙午', month: '丙申', day: '甲申', hour: '甲子' },

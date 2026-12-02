@@ -1,6 +1,6 @@
 import { dedupeExcerpts, type ClassicExcerpt } from './types';
 import { selectYilinClassic } from './yilin';
-import { selectZhouyiWingClassics } from '../zhouyi-text';
+import { selectZhouyiWingClassics, type ZhouyiEdition } from '../zhouyi-text';
 
 interface MeihuaRelationEntry {
   relationType: string;
@@ -143,6 +143,8 @@ export function selectMeihuaClassics({
   schools,
   originalHexagram,
   changedHexagram,
+  zhouyiEdition,
+  yilinEntries,
 }: {
   trigrams?: string[];
   relation?: string;
@@ -153,6 +155,8 @@ export function selectMeihuaClassics({
   schools?: readonly string[];
   originalHexagram?: string;
   changedHexagram?: string;
+  zhouyiEdition?: ZhouyiEdition;
+  yilinEntries?: readonly string[];
 } = {}): ClassicExcerpt[] {
   const results: ClassicExcerpt[] = [];
   const schoolLabel = schools?.length ? schools.join(' / ') : '《梅花易数》体用生克通论';
@@ -261,6 +265,7 @@ export function selectMeihuaClassics({
   const yilinExcerpt = selectYilinClassic({
     baseHexagram: originalHexagram,
     targetHexagram: changedHexagram,
+    entries: yilinEntries,
   });
   if (yilinExcerpt) {
     results.push(yilinExcerpt);
@@ -271,6 +276,7 @@ export function selectMeihuaClassics({
       trigrams,
       originalHexagram,
       changedHexagram,
+      edition: zhouyiEdition,
     }),
   );
 

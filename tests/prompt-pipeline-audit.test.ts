@@ -22,7 +22,7 @@ import { resolveAutoFrameworkForPrompt } from '../src/router-model/frameworks';
 import { formatFrameworkPromptBlock } from '../src/router-model/local-agent';
 import { promptFormSchema, schoolOptionLabels } from '../src/web-prompt-schema';
 
-test('全量 39 术数精炼器无吞问题、无病句截断、无英文字段漏网、保留秒级精度', async () => {
+test('全量 48 术数精炼器无吞问题、无病句截断、无英文字段漏网、保留秒级精度', async () => {
   for (const method of methodIds) {
     const ex = webExamples[method];
     const res = (await calculate(method, ex, {
@@ -144,7 +144,7 @@ test('源头去重：住宅双层合参仅输出 1 次理气制衡，七政范�
   assert.match(qzr.prompt.text, /【十一星（仅列变化项）】/);
 });
 
-test('流派中文标签全覆盖 39 术数 schema，且 MCP router 目录包含 fortune', async () => {
+test('流派中文标签全覆盖 48 术数 schema，且 MCP router 目录包含 fortune', async () => {
   for (const method of methodIds) {
     const js = z.toJSONSchema(inputSchemas[method]) as {
       properties?: { prompt?: { properties?: Record<string, { items?: { enum?: string[] } }> } };
@@ -179,7 +179,7 @@ test('流派中文标签全覆盖 39 术数 schema，且 MCP router 目录包含
   }
 });
 
-test('SSOT 方法注册表完整覆盖全部 39 种术数且无遗漏或重复', () => {
+test('SSOT 方法注册表完整覆盖全部 48 种术数且无遗漏或重复', () => {
   const registered = METHOD_CATEGORY_GROUPS.flatMap((group) => group.methods);
   const missing = methodIds.filter((id) => !registered.includes(id));
   const extra = registered.filter((id) => !methodIds.includes(id));

@@ -82,14 +82,14 @@ export const referenceHandlers = {
     const saved = inputSchemas.residential.parse({ ...data.input, question: request.question });
     const options = inputSchemas.residential.shape.prompt.parse(promptOptions);
     const module = await import('../systems/residential');
-    return module.promptForSavedResidential(data, { person: saved.person, orientation: saved.orientation, construction: saved.construction, mode: saved.mode, confirmJianXiang: saved.confirmJianXiang, flow: saved.flow }, request.question, options);
+    return module.promptForSavedResidential(data, saved, request.question, options);
   },
   'xuankong': async ({ request, data, promptOptions }) => {
     requireSavedInput(data, '玄空结果缺少原始资料。');
     const saved = inputSchemas.xuankong.parse({ ...data.input, question: request.question });
     const options = inputSchemas.xuankong.shape.prompt.parse(promptOptions);
     const module = await import('../systems/xuankong');
-    return module.promptForSavedXuankong(data, { construction: saved.construction, orientation: saved.orientation, mode: saved.mode, confirmJianXiang: saved.confirmJianXiang, flow: saved.flow }, request.question, options);
+    return module.promptForSavedXuankong(data, saved, request.question, options);
   },
   'bazhai': async ({ request, data, promptOptions }) => {
     requireSavedInput(data, '八宅结果缺少原始资料。');

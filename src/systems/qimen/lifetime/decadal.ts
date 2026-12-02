@@ -1,3 +1,4 @@
+import { evaluateQimenStagePalaceFacts } from './palace-facts';
 import { formatCivilDateTime, formatFixedTimezoneOffset, getCivilDateTimeAtFixedOffset, getHistoricalTimezoneOffsetAt } from '../../huangji/civil-time';
 import { calculateDecadalTimeline, chinaParts, chinaTimestamp, shiftCivilYears } from '../../luck';
 import { getDunJiaStem } from '../layout';
@@ -67,7 +68,7 @@ export function buildDecadalLifetimeStages(chart: QimenData, input: DecadalInput
       startDateTime: format(start), endDateTimeExclusive: format(end), ...(ganzhi ? { ganzhi } : {}),
       dominantPalaces: [...palaces].map((palace) => ({ palace, name: chart.jiuGongGe.find((p) => p.gong === palace)?.name ?? `${palace}宫` })),
       associatedMarkers: locations, stageTheme: ganzhi ? `以${ganzhi}运干支的分层定位，结合本命门、星、神、格局及流年判断本运。` : '以本命局与对应流年观察早年成长。',
-      supportFacts: [], constraintFacts: [], limitations: [] });
+      ...evaluateQimenStagePalaceFacts(chart, palaces, ganzhi), limitations: [] });
   };
   append(input.birthTimestamp, firstTimestamp);
   for (const cycle of timeline.cycles) append(cycle.startTimestamp, cycle.endTimestamp, cycle.ganZhi, cycle.index + 1);

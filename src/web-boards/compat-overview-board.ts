@@ -14,8 +14,9 @@ export function renderCompatOverviewBoard(
   container: HTMLElement,
   data: MultiCompatData,
   callbacks: {
-    onToggleSystem: (id: CompatibilityChartTabId) => void;
+    onToggleSystems: (systems: CompatibilityChartTabId[]) => void;
     onOpenSystemTab: (id: CompatibilityChartTabId) => void;
+    onRetrySystem: (id: CompatibilityChartTabId) => void;
   },
 ): boolean {
   const shell = el('section', {
@@ -26,7 +27,7 @@ export function renderCompatOverviewBoard(
   shell.append(
     createBoardHeader(
       `综合合盘 · ${data.person1Name} × ${data.person2Name}`,
-      `${data.relationshipLabel} · 已参合 ${data.cards.length} 项体系`,
+      data.relationshipLabel,
       [{ text: `${data.cards.length}/${ALL_COMPAT_SYSTEMS.length} 体系`, tone: 'accent' }],
     ),
   );
@@ -36,30 +37,39 @@ export function renderCompatOverviewBoard(
     role: 'group',
     ariaLabel: '选择参合体系',
   });
-  const selectedSet = new Set(data.selectedSystems);
+  let selected = [...data.selectedSystems];
   const previousToggle = togglePositions.get(container);
   togglePositions.delete(container);
-  let focusTarget: HTMLButtonElement | undefined;
+  const buttons = new Map<CompatibilityChartTabId, HTMLButtonElement>();
+  const syncToggles = () => {
+    for (const [id, button] of buttons) {
+      const active = selected.includes(id);
+      button.className = `workspace-prompt-focus-pill${active ? ' is-active' : ''}`;
+      button.setAttribute('aria-pressed', String(active));
+      button.setAttribute('aria-disabled', String(active && selected.length === 1));
+    }
+  };
   for (const id of ALL_COMPAT_SYSTEMS) {
-    const active = selectedSet.has(id);
-    const mustKeep = active && selectedSet.size === 1;
     const button = el('button', {
       type: 'button',
       text: COMPAT_SYSTEM_META[id].label,
-      className: `workspace-prompt-focus-pill${active ? ' is-active' : ''}`,
-      ariaPressed: String(active),
       onClick: (event) => {
-        if (mustKeep) return;
+        const active = selected.includes(id);
+        if (active && selected.length === 1) return;
+        selected = active ? selected.filter((system) => system !== id) : [...selected, id];
+        syncToggles();
         togglePositions.set(container, {
           id, pressed: !active, scrollLeft: toggleBar.scrollLeft, restoreFocus: event.detail === 0,
         });
-        callbacks.onToggleSystem(id);
+        callbacks.onToggleSystems([...selected]);
       },
     });
-    if (mustKeep) button.setAttribute('aria-disabled', 'true');
-    if (previousToggle?.id === id && previousToggle.pressed === active) focusTarget = button;
+    buttons.set(id, button);
     toggleBar.append(button);
   }
+  syncToggles();
+  const focusTarget = previousToggle && selected.includes(previousToggle.id) === previousToggle.pressed
+    ? buttons.get(previousToggle.id) : undefined;
   shell.append(toggleBar);
 
   const grid = el('div', { className: 'compat-overview-grid' });
@@ -82,6 +92,9 @@ export function renderCompatOverviewBoard(
       top.append(el('div', { className: 'compat-overview-highlight', text: `· ${line}` }));
       if (seenHighlights.size >= 4) break;
     }
+    if (cardData.precisionNote) {
+      top.append(el('div', { className: 'compat-overview-highlight', text: cardData.precisionNote }));
+    }
 
     const actionBtn = el('button', {
       type: 'button',
@@ -93,6 +106,23 @@ export function renderCompatOverviewBoard(
 
     card.append(top, actionBtn);
     grid.append(card);
+  }
+
+  for (const { systemId, label, reason } of data.errors) {
+    grid.append(el('div', { className: 'wb-card compat-overview-card' },
+      el('div', { className: 'compat-overview-card-copy' },
+        el('strong', { text: label }),
+        el('div', { className: 'compat-overview-headline', text: '计算失败' }),
+        reason === '排盘失败' ? undefined : el('div', { className: 'compat-overview-highlight', text: reason }),
+      ),
+      el('button', {
+        type: 'button',
+        className: 'workspace-ui-button is-secondary is-small',
+        text: '重试',
+        ariaLabel: `重试${label}`,
+        onClick: () => callbacks.onRetrySystem(systemId),
+      }),
+    ));
   }
 
   shell.append(grid);

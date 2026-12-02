@@ -2,7 +2,15 @@ import { Astronomy } from './engine';
 import { createTimezoneOffsetReader, formatCivilDateTime, getCivilDateTimeAtFixedOffset } from '../huangji/civil-time';
 
 /** 太阳上中天时角为零；民用重历日可有多个正午。 */
-export function solarNoons(start: number, end: number, latitude: number, longitude: number, timezone: number, timeZoneId?: string) {
+export function solarNoons(
+  start: number,
+  end: number,
+  latitude: number,
+  longitude: number,
+  timezone: number,
+  timeZoneId?: string,
+  intervals?: ReadonlyArray<{ startUtcMs: number; endUtcMs: number }>,
+) {
   if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) {
     throw new Error('太阳正午查询范围无效。');
   }
@@ -16,11 +24,13 @@ export function solarNoons(start: number, end: number, latitude: number, longitu
     const instant = Astronomy.SearchHourAngle(Astronomy.Body.Sun, observer, 0, new Date(cursor), 1).time.date.getTime();
     if (instant >= end) break;
     if (instant < cursor) throw new Error('太阳正午搜索未按真实瞬时递增。');
-    const offset = offsetAt(instant);
-    events.push({ utcTimestamp: instant, utcDateTime: new Date(instant).toISOString(), timezone: offset,
-      localDateTime: formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(instant), offset)) });
+    if (!intervals || intervals.some((span) => instant >= span.startUtcMs && instant < span.endUtcMs)) {
+      const offset = offsetAt(instant);
+      events.push({ utcTimestamp: instant, utcDateTime: new Date(instant).toISOString(), timezone: offset,
+        localDateTime: formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(instant), offset)) });
+      if (events.length > 16) throw new Error('太阳正午数量异常。');
+    }
     cursor = instant + 1000;
-    if (events.length > 16) throw new Error('太阳正午数量异常。');
   }
   return events;
 }

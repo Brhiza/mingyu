@@ -1,4 +1,4 @@
-import { buildMethodSituationDigest } from './systems/situation-digest';
+import { warnDev } from './lib/dev-log';
 import { renderMarkdownContent } from './markdown-renderer';
 export { renderMarkdownContent };
 
@@ -30,20 +30,12 @@ export function clearReportView(container: HTMLElement) {
   container.replaceChildren();
 }
 
-function getReportContent(
-  value: unknown,
-  options?: { method?: string; question?: string },
-) {
+function getReportContent(value: unknown) {
   const sections = extractReportSections(value);
   const summary =
     value && typeof value === 'object' && 'summary' in value && value.summary && typeof value.summary === 'object'
       ? (value.summary as ReportSummary)
       : undefined;
-  const rawData =
-    value && typeof value === 'object' && 'data' in value ? (value as { data: unknown }).data : value;
-  const digestLines = options?.method
-    ? buildMethodSituationDigest(options.method, rawData, options.question ?? '')
-    : [];
   const hasSummary = Boolean(
     summary &&
       ((typeof summary.title === 'string' && summary.title.length > 0) ||
@@ -51,20 +43,40 @@ function getReportContent(
         (Array.isArray(summary.lines) && summary.lines.some((l) => typeof l === 'string' && l.length > 0))),
   );
 
-  return { sections, summary, digestLines, hasSummary };
+  return { sections, summary, hasSummary };
 }
 
-export function hasReportContent(value: unknown, options?: { method?: string; question?: string }): boolean {
-  const { sections, digestLines, hasSummary } = getReportContent(value, options);
-  return Boolean(sections || hasSummary || digestLines.length);
+export async function loadReportDigest(value: unknown, method: string, question: string): Promise<string[]> {
+  const rawData =
+    value && typeof value === 'object' && 'data' in value ? (value as { data: unknown }).data : value;
+  if (!rawData || typeof rawData !== 'object') return [];
+  try {
+    const { buildMethodSituationDigest } = await import('./systems/situation-digest');
+    return buildMethodSituationDigest(method, rawData, question);
+  } catch (error) {
+    warnDev('web-report', '加载局势摘要失败', error);
+    return [];
+  }
+}
+
+interface ReportOptions {
+  digestLines?: readonly string[];
+  method?: string;
+  question?: string;
+}
+
+export function hasReportContent(value: unknown, options?: ReportOptions): boolean {
+  const { sections, hasSummary } = getReportContent(value);
+  return Boolean(sections || hasSummary || options?.digestLines?.length);
 }
 
 export function renderReportView(
   container: HTMLElement,
   value: unknown,
-  options?: { method?: string; question?: string },
+  options?: ReportOptions,
 ): boolean {
-  const { sections, summary, digestLines, hasSummary } = getReportContent(value, options);
+  const { sections, summary, hasSummary } = getReportContent(value);
+  const digestLines = options?.digestLines ?? [];
   if (!sections && !hasSummary && digestLines.length === 0) {
     clearReportView(container);
     return false;

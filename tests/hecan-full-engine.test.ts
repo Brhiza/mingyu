@@ -27,7 +27,7 @@ const exactInput = {
 };
 
 test('calculateFullHecan 纯后端并行跑通全量 8 大本命体系并激活全部 5 大同源互证插件', async () => {
-  const { result, omitted } = await calculateFullHecan({
+  const { result, computedMap, omitted } = await calculateFullHecan({
     ...exactInput,
     systems: ALL_HECAN_SYSTEMS,
     includeClassics: true,
@@ -46,6 +46,10 @@ test('calculateFullHecan 纯后端并行跑通全量 8 大本命体系并激活�
   ]);
   assert.equal(Object.keys(result.data.charts).length, 8);
   assert.equal(Object.keys(result.data.anchors).length, 8);
+  const suyao = computedMap.suyao!.result.data as { timing: { referenceDate: unknown } };
+  const hd = computedMap['human-design']!.result.data as { lifeReturns: { solarReturn: { year: number } } };
+  assert.deepEqual(suyao.timing.referenceDate, { year: 2028, month: 6, day: 15 });
+  assert.equal(hd.lifeReturns.solarReturn.year, 2028);
 
   // 5 大同源插件全部到位
   assert.ok(result.data.corroboration);

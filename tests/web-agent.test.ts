@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { streamAgentCompletion, type AgentToolDefinition } from '../src/ai';
+import { calculate } from '../src/calculate';
+import { toCompactResult } from '../src/compact';
+import { getDefaultFortuneTimingModeProvider, setDefaultFortuneTimingModeProvider, type FortuneTimingMode } from '../src/router-model/fortune-timing-provider';
 import {
   AGENT_TOOLS,
   restoreToolTraceResult,
@@ -258,5 +261,31 @@ test('runAgentTurn 能通过 tool_calls 调用本地术数工具并还原专业�
   } finally {
     globalThis.fetch = originalFetch;
     env.restore();
+  }
+});
+
+test('a saved Minglu tool trace restores after browser timing returns to auto', async () => {
+  const previousProvider = getDefaultFortuneTimingModeProvider();
+  let timingMode: FortuneTimingMode = 'months';
+  setDefaultFortuneTimingModeProvider(() => timingMode);
+  try {
+    const method = 'minglu';
+    const payload = {
+      question: '2029年事业如何？', currentTime: '2026-06-15T04:00:00Z', gender: 'male',
+      birth: { year: 1990, month: 5, day: 15, timezone: 8, clock: { kind: 'exact', hour: 14, minute: 30, second: 0 } },
+      location: { latitude: 39.9, longitude: 116.4 }, include: { all: true }, prompt: { detailMode: 'full' },
+    };
+    const issued = await calculate(method, payload);
+    const { repromptToken } = await toCompactResult(issued);
+    assert.match(repromptToken, /^mingyu:v2:d2:/u);
+    timingMode = 'auto';
+    const restored = await restoreToolTraceResult({ id: 'minglu-1', name: 'calculate', label: '命录',
+      status: 'success', argsText: '', method, payload, repromptToken });
+    assert.deepEqual(restored?.result.data, issued.data);
+    const expected = await calculate(method, payload);
+    assert.notEqual(issued.prompt.text, expected.prompt.text);
+    assert.equal(restored?.result.prompt?.text, expected.prompt.text);
+  } finally {
+    setDefaultFortuneTimingModeProvider(previousProvider);
   }
 });

@@ -87,17 +87,24 @@ export const COLOR_WIDTH_DEG = 0.15625;      // 0.9375 / 6
 export const TONE_WIDTH_DEG = 0.15625 / 6;   // ~0.0260416667°
 export const BASE_WIDTH_DEG = TONE_WIDTH_DEG / 5;
 
+function deepFreeze<T extends object>(value: T): T {
+  for (const child of Object.values(value)) {
+    if (child !== null && typeof child === 'object') deepFreeze(child);
+  }
+  return Object.freeze(value);
+}
+
 /**
  * Rave Mandala 64 闸门精确黄经顺序（自 302.0° 起逆时针/黄道递增方向）
  */
-export const RAVE_MANDALA_ORDER: readonly number[] = [
+export const RAVE_MANDALA_ORDER: readonly number[] = Object.freeze([
   41, 19, 13, 49, 30, 55, 37, 63, 22, 36, 25, 17, 21, 51, 42, 3,
   27, 24, 2, 23, 8, 20, 16, 35, 45, 12, 15, 52, 39, 53, 62, 56,
   31, 33, 7, 4, 29, 59, 40, 64, 47, 6, 46, 18, 48, 57, 32, 50,
   28, 44, 1, 43, 14, 34, 9, 5, 26, 11, 10, 58, 38, 54, 61, 60,
-] as const;
+]);
 
-export const PLANET_ORDER: readonly HdBodyKey[] = [
+export const PLANET_ORDER: readonly HdBodyKey[] = Object.freeze([
   'sun',
   'earth',
   'north_node',
@@ -111,7 +118,7 @@ export const PLANET_ORDER: readonly HdBodyKey[] = [
   'uranus',
   'neptune',
   'pluto',
-] as const;
+]);
 
 export const PLANET_META: Record<
   HdBodyKey,
@@ -274,7 +281,7 @@ export interface GateMeta {
   quarter: QuarterId;
 }
 
-export const GATES_META: Record<number, GateMeta> = {
+export const GATES_META = deepFreeze<Record<number, GateMeta>>({
   1: { gate: 1, center: 'g', hexagramZh: '乾为天', nameZh: '自我表达之门', nameEn: 'Self-Expression', keywordZh: '独特创造、独立表达', quarter: 'mutation' },
   2: { gate: 2, center: 'g', hexagramZh: '坤为地', nameZh: '方向之门', nameEn: 'Direction of the Self', keywordZh: '内在磁极、顺势引导', quarter: 'civilization' },
   3: { gate: 3, center: 'sacral', hexagramZh: '水雷屯', nameZh: '秩序之门', nameEn: 'Ordering', keywordZh: '始生之难、突破混沌', quarter: 'initiation' },
@@ -339,7 +346,7 @@ export const GATES_META: Record<number, GateMeta> = {
   62: { gate: 62, center: 'throat', hexagramZh: '雷山小过', nameZh: '细节表达之门', nameEn: 'Details', keywordZh: '事实条理、精准命名', quarter: 'civilization' },
   63: { gate: 63, center: 'head', hexagramZh: '水火既济', nameZh: '怀疑求证之门', nameEn: 'Doubt', keywordZh: '质疑检验、防范风险', quarter: 'initiation' },
   64: { gate: 64, center: 'head', hexagramZh: '火水未济', nameZh: '困惑灵感之门', nameEn: 'Confusion', keywordZh: '图像回放、悬而待悟', quarter: 'duality' },
-};
+});
 
 export interface ChannelMeta {
   id: string; // 统一按小号在前: "1-8"
@@ -351,7 +358,7 @@ export interface ChannelMeta {
   subCircuit: SubCircuitId;
 }
 
-export const CHANNELS: readonly ChannelMeta[] = [
+export const CHANNELS: readonly ChannelMeta[] = deepFreeze<ChannelMeta[]>([
   // Head <-> Ajna (3)
   { id: '47-64', gates: [47, 64], centers: ['ajna', 'head'], nameEn: 'Abstraction', nameZh: '抽象通道（困惑与领悟）', circuitGroup: 'collective', subCircuit: 'sensing' },
   { id: '24-61', gates: [24, 61], centers: ['ajna', 'head'], nameEn: 'Awareness', nameZh: '察觉通道（思想者）', circuitGroup: 'individual', subCircuit: 'knowing' },
@@ -421,7 +428,15 @@ export const CHANNELS: readonly ChannelMeta[] = [
   { id: '19-49', gates: [19, 49], centers: ['root', 'solarPlexus'], nameEn: 'Synthesis', nameZh: '综合通道（敏感与原则）', circuitGroup: 'tribal', subCircuit: 'ego' },
   { id: '39-55', gates: [39, 55], centers: ['root', 'solarPlexus'], nameEn: 'Emoting', nameZh: '情绪波动通道（灵性丰盛）', circuitGroup: 'individual', subCircuit: 'knowing' },
   { id: '30-41', gates: [30, 41], centers: ['solarPlexus', 'root'], nameEn: 'Recognition', nameZh: '梦想实现通道（渴望体验）', circuitGroup: 'collective', subCircuit: 'sensing' },
-] as const;
+]);
+
+export function copyChannelMeta<T extends ChannelMeta>(channel: T) {
+  return {
+    ...channel,
+    gates: [...channel.gates] as [number, number],
+    centers: [...channel.centers] as [CenterId, CenterId],
+  };
+}
 
 export const TYPE_META: Record<
   HumanDesignTypeId,
@@ -902,12 +917,12 @@ export const QUARTER_META: Record<QuarterId, { nameZh: string; nameEn: string; t
   mutation: { nameZh: '突变之境（第四象限）', nameEn: 'Quarter of Mutation', themeZh: '通过转化跃迁与内在能量实现目的' },
 };
 
-export const PHS_COLORS = {
+export const PHS_COLORS = deepFreeze({
   determination: ['', '食欲（Appetite）', '品味（Taste）', '饥渴（Thirst）', '触觉（Touch）', '声音（Sound）', '光线（Light）'] as const,
   environment: ['', '洞穴（Caves）', '市场（Markets）', '厨房（Kitchens）', '山岳（Mountains）', '山谷（Valleys）', '海岸（Shores）'] as const,
   perspective: ['', '生存（Survival）', '可能性（Possibility）', '权力（Power）', '欲望（Wanting）', '概率（Probability）', '个人（Personal）'] as const,
   motivation: ['', '恐惧（Fear）', '希望（Hope）', '欲望（Desire）', '需求（Need）', '内疚（Guilt）', '纯真（Innocence）'] as const,
-};
+});
 
 /**
  * 常量表自检：确认 64 闸门不重不漏、36 通道合法且与中心归属一致

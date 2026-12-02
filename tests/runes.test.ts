@@ -136,4 +136,48 @@ test('卢恩符文：手工校验、reprompt 防篡改（严禁伪造不可逆�
     params: { name: 'runes', arguments: input },
   });
   assert.equal(mcp.status, 200);
+
+  // selectionMode: 'interactive' 正确透传抽符方式，且禁止不传 manualRunes 时单独携带 selectionMode
+  const interactiveRes = await calculate('runes', {
+    question: '逐张抽符测试',
+    runes: {
+      spread: 'single',
+      selectionMode: 'interactive',
+      manualRunes: [{ id: 'fehu', reversed: false }],
+    },
+  });
+  assert.equal(interactiveRes.data.drawMethod, '界面逐张亲手抽符');
+
+  await assert.rejects(
+    () =>
+      calculate('runes', {
+        question: '非法只传 selectionMode',
+        runes: { spread: 'single', selectionMode: 'interactive' },
+      }),
+    /必须提供符文/,
+  );
+});
+
+test('保存的卢恩快照校验设置、资料完整性与正逆位约束', async () => {
+  const result = await calculate('runes', { question: '如何推进', currentTime: '2026-04-01T00:00:00Z', runes: {
+    spread: 'three', threeMode: 'situation', allowReversed: false,
+    manualRunes: [{ id: 'fehu' }, { id: 'uruz' }, { id: 'thurisaz' }],
+  } });
+  for (const change of [
+    (data) => { data.drawn[0].reversed = true; },
+    (data) => { data.spread = 'unknown'; },
+    (data) => { data.allowReversed = 'false'; },
+    (data) => { data.drawn.pop(); },
+    (data) => { data.drawn[1] = data.drawn[0]; },
+    (data) => { data.drawn[0].rune.keywords.push('伪造'); },
+    (data) => { data.drawn[0].positionIndex = 4; },
+    (data) => { data.threeMode = 'unknown'; },
+    (data) => { data.limitations = null; },
+    (data) => { data.drawMethod = '伪造'; },
+    (data) => { data.timestamp += 1; },
+  ]) {
+    const forged = JSON.parse(JSON.stringify(result));
+    change(forged.data);
+    await assert.rejects(() => reprompt({ method: 'runes', result: forged, question: '追问' }), /结构与资料一致性校验失败/);
+  }
 });

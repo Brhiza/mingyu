@@ -1,3 +1,4 @@
+import { createBoardDisposer } from './disposer';
 import type { minglu } from '../systems/minglu';
 import { partitionBaziShensha } from '../systems/bazi/shensha';
 import { formatAstroHouseSystem } from '../systems/prompt-format';
@@ -518,7 +519,7 @@ function buildSystemChapters(data: MingluData): ChapterModel[] {
   const east: SystemCardSpec[] = [];
   if (qizheng) {
     const { mingDu, mingZhu, enNan, timeLords } = qizheng;
-    const limit = timeLords?.dongweiStandard.activeLimit;
+    const limit = timeLords?.currentMajorLimit;
     east.push({
       title: '七政四余',
       tags: [mingDu.method],
@@ -527,7 +528,7 @@ function buildSystemChapters(data: MingluData): ChapterModel[] {
         ['命宫与命度', `${mingDu.signBranch}宫 · ${mingDu.xiu}${mingDu.xiuDegree.toFixed(2)}°`],
         ['命主与度主', `${mingZhu} / ${mingDu.duZhu}`],
         ['恩用仇难', `恩 ${enNan.enStars.join('、')} · 用 ${enNan.yongStars.join('、')} · 仇 ${enNan.chouStars.join('、')} · 难 ${enNan.nanStars.join('、')}`],
-        ['洞微大限（定式）', limit && `${limit.signBranch}宫${limit.palace} · ${timeLords.nominalAge}虚岁`],
+        ['实测洞微大限', limit ? `${limit.signBranch}宫${limit.palace} · ${timeLords!.nominalAge}虚岁` : undefined],
       ],
     });
   }
@@ -875,13 +876,26 @@ export function buildCopyMarkdown(value: unknown): string {
   return parts.join('\n\n');
 }
 
+const disposers = new WeakMap<HTMLElement, ReturnType<typeof createBoardDisposer>>();
+
+export function disposeMingluWikiBoard(container: HTMLElement): void {
+  const disposer = disposers.get(container);
+  disposers.delete(container);
+  disposer?.dispose();
+}
+
 export function renderMingluWikiBoard(container: HTMLElement, value: unknown): boolean {
+  disposeMingluWikiBoard(container);
   container.replaceChildren();
   const data = readData(value);
   if (!data) return false;
   const chapters = buildChapters(data);
   if (!chapters.length) return false;
 
+  const disposer = createBoardDisposer();
+  disposers.set(container, disposer);
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
+  disposer.add(() => clearTimeout(copyTimer));
   const copy = el('button', {
     type: 'button',
     className: 'minglu-copy-report-btn',
@@ -889,10 +903,12 @@ export function renderMingluWikiBoard(container: HTMLElement, value: unknown): b
     onClick: async () => {
       try {
         await navigator.clipboard.writeText(buildCopyMarkdown(data));
+        if (disposer.signal.aborted) return;
         copy.textContent = '已复制';
-        setTimeout(() => { copy.textContent = '复制命录'; }, 2000);
+        clearTimeout(copyTimer);
+        copyTimer = setTimeout(() => { copy.textContent = '复制命录'; }, 2000);
       } catch {
-        copy.textContent = '复制失败';
+        if (!disposer.signal.aborted) copy.textContent = '复制失败';
       }
     },
   });
@@ -916,8 +932,7 @@ export function renderMingluWikiBoard(container: HTMLElement, value: unknown): b
       el('span', { className: 'minglu-toc-label', text: chapter.title }));
     link.href = `#${chapter.id}`;
     link.addEventListener('click', () => {
-      for (const item of tocLinks.values()) item.classList?.remove?.('is-active');
-      link.classList?.add?.('is-active');
+      for (const item of tocLinks.values()) item.className = item === link ? 'minglu-toc-pill is-active' : 'minglu-toc-pill';
     });
     tocLinks.set(chapter.id, link);
     toc.append(link);
@@ -941,13 +956,15 @@ export function renderMingluWikiBoard(container: HTMLElement, value: unknown): b
 
   if (typeof IntersectionObserver !== 'undefined' && sectionNodes.length > 1) {
     const observer = new IntersectionObserver((entries) => {
+      if (disposer.signal.aborted) return;
       const visible = entries.find((entry) => entry.isIntersecting);
       const id = visible?.target?.id;
       if (!id || !tocLinks.has(id)) return;
       for (const [key, link] of tocLinks.entries()) {
-        link.classList.toggle('is-active', key === id);
+        link.className = key === id ? 'minglu-toc-pill is-active' : 'minglu-toc-pill';
       }
     }, { rootMargin: '-12% 0px -70% 0px', threshold: 0.01 });
+    disposer.add(() => observer.disconnect());
     for (const node of sectionNodes) observer.observe(node);
   }
 

@@ -1,18 +1,11 @@
 import { Astronomy } from './engine';
+import { normalizeDegrees } from './circle-math';
+
+export * from './circle-math';
 
 export const DAY_MS = 86_400_000;
 export const UNIX_EPOCH_JD = 2_440_587.5;
 export const J2000_JD = 2_451_545;
-
-/** 将角度归一化到 [0, 360) 区间。 */
-export function normalizeDegrees(degrees: number): number {
-  return ((degrees % 360) + 360) % 360;
-}
-
-/** 计算两个黄经角的最小有符号差值，结果落在 [-180, 180) 区间。 */
-export function signedDegreesDifference(value: number, target: number): number {
-  return ((value - target + 540) % 360) - 180;
-}
 
 export function timestampToJulianDay(utcTimestamp: number): number {
   return utcTimestamp / DAY_MS + UNIX_EPOCH_JD;
@@ -20,6 +13,10 @@ export function timestampToJulianDay(utcTimestamp: number): number {
 
 export function julianDayToTimestamp(julianDay: number): number {
   return (julianDay - UNIX_EPOCH_JD) * DAY_MS;
+}
+
+export function jdToUtcIso(julianDay: number): string {
+  return new Date(Math.round(julianDayToTimestamp(julianDay))).toISOString();
 }
 
 /** 通过主天文星历（Astronomy Engine）获取指定天体或日月地心视黄经。 */

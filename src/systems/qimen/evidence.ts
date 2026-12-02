@@ -1,3 +1,4 @@
+import { indexQimenPalaces } from './palace-index';
 // Only internally generated, or canonically regenerated and checked, charts reach this formatter.
 import type { QimenData, QimenJiuGongGe } from './types';
 import { getBranchWuxing, getSeasonState, isKe, isSheng } from '../calendar';
@@ -310,6 +311,8 @@ export interface QimenEvidenceAnalysis {
   counterEvidenceFacts: QimenCounterEvidenceFact[];
   counterSummaryFact: QimenCounterSummaryFact;
   timingFacts: QimenTimingFact[];
+  candidateTriggers?: import('./ying-qi').QimenTimingTrigger[];
+  timingBoundary?: string;
   timingSummaryFact: QimenTimingSummaryFact;
   directionFacts: QimenDirectionFact[];
   directionSummaryFact: QimenDirectionSummaryFact;
@@ -362,16 +365,19 @@ function getBasicPatternTone(tag: string): QimenPatternEvidenceFact['traditional
   return '中性';
 }
 
+const sanZhaDetails: Record<string, { god: string; pattern: RegExp }> = {
+  真诈: { god: '太阴', pattern: /[乙丙丁]奇、(?:开|休|生)门、太阴同宫/u },
+  重诈: { god: '九地', pattern: /[乙丙丁]奇、(?:开|休|生)门、九地同宫/u },
+  休诈: { god: '六合', pattern: /[乙丙丁]奇、(?:开|休|生)门、六合同宫/u },
+};
+
 export function formatQimenClassicPatternSummary(name: string, summary: string): string {
   let text = summary
     .replaceAll(`，乃${name}之格`, '')
     .replaceAll(`；乃${name}之格`, '')
     .replace(/（([乙丙丁戊己庚辛壬癸])在此宫落于相刑之位）/gu, '');
-  const sanZhaGod =
-    name === '真诈' ? '太阴' : name === '重诈' ? '九地' : name === '休诈' ? '六合' : '';
-  if (sanZhaGod && new RegExp(`[乙丙丁]奇、(?:开|休|生)门、${sanZhaGod}同宫`, 'u').test(text)) {
-    text = text.replace(`，三奇、吉门、${sanZhaGod}同宫`, '');
-  }
+  const sanZha = Object.hasOwn(sanZhaDetails, name) ? sanZhaDetails[name] : undefined;
+  if (sanZha?.pattern.test(text)) text = text.replace(`，三奇、吉门、${sanZha.god}同宫`, '');
   const stemPair = text.match(
     /^天盘([乙丙丁戊己庚辛壬癸])加地盘([乙丙丁戊己庚辛壬癸])于[^，]+，\1加地盘\2为([^，；。]+)/u,
   );
@@ -602,7 +608,9 @@ function collectCandidateSources(data: QimenData) {
   const sourceMap = new Map<number, QimenCandidateSource[]>();
   const add = (gong: number | undefined, source: QimenCandidateSource) => {
     if (gong === undefined) return;
-    sourceMap.set(gong, unique([...(sourceMap.get(gong) ?? []), source]) as QimenCandidateSource[]);
+    const sources = sourceMap.get(gong);
+    if (!sources) sourceMap.set(gong, [source]);
+    else if (!sources.includes(source)) sources.push(source);
   };
   const activeGanZhi = getActiveGanZhi(data);
   const activeStem = getDunJiaStem(activeGanZhi);
@@ -629,11 +637,10 @@ function buildPalaceEvidence(
   data: QimenData,
   palace: QimenJiuGongGe,
   sources: QimenCandidateSource[],
-  patternFacts: QimenPatternEvidenceFact[],
+  palacePatternFacts: readonly QimenPatternEvidenceFact[],
 ): QimenPalaceEvidence {
   const isVoid = Boolean(data.voidPalaces?.some((item) => item.palace === palace.gong));
   const hasHorse = data.horseStar?.palace === palace.gong;
-  const palacePatternFacts = patternFacts.filter((item) => item.palaces.includes(palace.gong));
   const formatPatternFact = (item: QimenPatternEvidenceFact) => {
     const basis = formatQimenPatternBasis(item);
     return basis === item.name ? item.name : `${item.name}：${basis}`;
@@ -691,7 +698,7 @@ function buildPalaceFact(
   data: QimenData,
   palace: QimenJiuGongGe,
   candidateSources: QimenCandidateSource[],
-  patternFacts: QimenPatternEvidenceFact[],
+  patternFacts: readonly QimenPatternEvidenceFact[],
 ): QimenPalaceFact {
   const evidence = buildPalaceEvidence(data, palace, candidateSources, patternFacts);
   const palaceFactKey = `九宫:${palace.gong}:${palace.name}`;
@@ -727,9 +734,7 @@ function buildPalaceFact(
       sources: ['当前宫天盘干与地盘干', '天干生克、合、墓、刑与命名格局规则'],
       limitation: STEM_RELATION_FACT_LIMITATION,
     }));
-  const patternFactKeys = patternFacts
-    .filter((item) => item.palaces.includes(palace.gong))
-    .map((item) => item.key);
+  const patternFactKeys = patternFacts.map((item) => item.key);
   const focalSources = candidateSources.filter(
     (s) => s !== '盘面洞察' && s !== '经典格局',
   );
@@ -785,7 +790,7 @@ const limitations = [
   '方位仅供路线和行动条件复核，使用前必须核实现实安全、权限、天气与事项用神；不得输出吉凶总分、成功率、医疗法律财务定论或保证有效建议',
 ];
 
-export function analyzeQimenEvidence(data: QimenData): QimenEvidenceAnalysis {
+export function analyzeQimenEvidence(data: QimenData, index = indexQimenPalaces(data.jiuGongGe)): QimenEvidenceAnalysis {
   const scope = data.scope === undefined ? 'hour' : data.scope;
   if (typeof scope !== 'string' || !Object.hasOwn(SCOPE_LABELS, scope)) {
     throw new Error(`未知的奇门排盘级别: ${String(scope)}`);
@@ -804,13 +809,23 @@ export function analyzeQimenEvidence(data: QimenData): QimenEvidenceAnalysis {
         isBasicPatternCoveredByClassic(item.name, item.palaces, classicFactsForPrompt)
       ),
   );
-  const candidatePatternFacts = patternFacts.filter(
-    (item) => item.kind === '复合格局' || promptPatternFacts.includes(item),
-  );
+  const promptPatternSet = new Set(promptPatternFacts);
+  const candidatePatternsByGong = new Map<number, QimenPatternEvidenceFact[]>();
+  for (const item of patternFacts) {
+    if (item.kind !== '复合格局' && !promptPatternSet.has(item)) continue;
+    // Presence in a palace is what matters even on legacy data with repeated palace numbers.
+    for (let i = 0; i < item.palaces.length; i++) {
+      const gong = item.palaces[i];
+      if (item.palaces.indexOf(gong) !== i) continue;
+      const list = candidatePatternsByGong.get(gong);
+      if (list) list.push(item);
+      else candidatePatternsByGong.set(gong, [item]);
+    }
+  }
   const palaceFacts = [...data.jiuGongGe]
     .sort((left, right) => left.gong - right.gong)
     .map((palace) =>
-      buildPalaceFact(data, palace, sourceMap.get(palace.gong) ?? [], candidatePatternFacts),
+      buildPalaceFact(data, palace, sourceMap.get(palace.gong) ?? [], candidatePatternsByGong.get(palace.gong) ?? []),
     );
   const expectedGongs = Array.from({ length: 9 }, (_, index) => index + 1);
   const rawGongs = data.jiuGongGe.map((item) => item.gong);
@@ -870,8 +885,8 @@ export function analyzeQimenEvidence(data: QimenData): QimenEvidenceAnalysis {
   const setupPromptText = isYearOrMonth
     ? `${scopeLabel}定局：干支年${data.ganzhi.year}属${data.timeInfo.epoch}，取阴遁${data.juShu}局`
     : `${scopeLabel}定局规则：采用${juMethodLabel}，节气、三元与主动干支共同确定阴阳遁和局数${data.timeInfo?.juMethodNote ? `；${data.timeInfo.juMethodNote}` : ''}`;
-  const zhiFuPalace = data.jiuGongGe.find((item) => hasTianPanStar(item, data.zhiFu));
-  const zhiShiPalace = data.jiuGongGe.find((item) => item.renPan.door === data.zhiShi);
+  const zhiFuPalace = index.byStar[data.zhiFu];
+  const zhiShiPalace = index.byDoor[data.zhiShi];
   const ruleSourceFacts: QimenRuleSourceFact[] = [
     {
       key: 'rule:qimen:setup',
@@ -1011,8 +1026,8 @@ export function analyzeQimenEvidence(data: QimenData): QimenEvidenceAnalysis {
   ];
   const candidates = Array.from(sourceMap.entries())
     .map(([gong, sources]) => {
-      const palace = data.jiuGongGe.find((item) => item.gong === gong);
-      return palace ? buildPalaceEvidence(data, palace, sources, candidatePatternFacts) : null;
+      const palace = index.byGong[gong];
+      return palace ? buildPalaceEvidence(data, palace, sources, candidatePatternsByGong.get(palace.gong) ?? []) : null;
     })
     .filter((item): item is QimenPalaceEvidence => Boolean(item))
     .sort((left, right) => {

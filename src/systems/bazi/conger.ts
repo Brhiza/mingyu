@@ -1,4 +1,4 @@
-import { KE_MAP, SHENG_MAP } from '../ganzhi-foundation';
+import { KE_MAP, SHENG_MAP, TIAN_GAN_CHONG, TIAN_GAN_HE, type HeavenlyStem } from '../ganzhi-foundation';
 import type { BaziPillar, PillarName } from './pillars';
 import { branchesClash, seasonalState, stemElementOf } from './natal-facts';
 import { collectTraditionalRoots, type buildDayMasterStrength } from './strength';
@@ -9,8 +9,6 @@ const positions: PillarName[] = ['year', 'month', 'day', 'hour'];
 const labels: Record<PillarName, string> = { year: '年柱', month: '月柱', day: '日柱', hour: '时柱' };
 const generates: Record<string, string> = SHENG_MAP;
 const controls: Record<string, string> = KE_MAP;
-const pair: Record<string, string> = { 甲: '己', 己: '甲', 乙: '庚', 庚: '乙', 丙: '辛', 辛: '丙', 丁: '壬', 壬: '丁', 戊: '癸', 癸: '戊' };
-const stemClash: Record<string, string> = { 甲: '庚', 庚: '甲', 乙: '辛', 辛: '乙', 丙: '壬', 壬: '丙', 丁: '癸', 癸: '丁' };
 const resource = (god: string) => god === '正印' || god === '偏印';
 const companion = (god: string) => god === '比肩' || god === '劫财';
 const output = (god: string) => god === '食神' || god === '伤官';
@@ -54,9 +52,9 @@ export function buildCongEr(pillars: Pillars, strength: Strength, commanderStem:
     if (!actionableWealthRoots.length || controls[wealthElement] !== stemElementOf(stem)) return false;
     for (const fact of visibleWealth) {
       if (fact.position !== position && !adjacent(position, fact.position)) continue;
-      if (pillars[position].gan === stem && pair[fact.stem] === stem) {
+      if (pillars[position].gan === stem && TIAN_GAN_HE[fact.stem as HeavenlyStem]?.partner === stem) {
         const participants = new Set([position, fact.position]);
-        const broken = positions.some((p) => p !== 'day' && !participants.has(p) && (pillars[p].gan === stemClash[stem] || pillars[p].gan === stemClash[fact.stem]));
+        const broken = positions.some((p) => p !== 'day' && !participants.has(p) && (pillars[p].gan === TIAN_GAN_CHONG[stem as HeavenlyStem] || pillars[p].gan === TIAN_GAN_CHONG[fact.stem as HeavenlyStem]));
         if (!broken) continue;
       }
       const note = `${labels[fact.position]}${fact.stem}财星有根，制${labels[position]}${stem}印星`;

@@ -3,6 +3,7 @@ import type { Method } from './method-meta';
 import {
   BAZI_METHODS,
   CARD_SIGN_METHODS,
+  CHINESE_CARDS_METHODS,
   FENGSHUI_METHODS,
   HORARY_METHODS,
   HUMAN_DESIGN_METHODS,
@@ -104,7 +105,7 @@ function getMethodFamilyFlags(method: Method) {
   const isMaya = MAYA_METHODS.has(method);
   const isRunes = RUNES_METHODS.has(method);
   const isTraditionalDivination = TRADITIONAL_DIVINATION_METHODS.has(method) || method === 'qimen-lifetime' || method === 'random-divination' || method === 'zhouyi';
-  const isCardOrNumber = CARD_SIGN_METHODS.has(method) || method === 'number-energy' || method === 'random-divination';
+  const isCardOrNumber = CARD_SIGN_METHODS.has(method) || CHINESE_CARDS_METHODS.has(method) || method === 'number-energy' || method === 'random-divination';
   const isFengshuiOrAlmanac = FENGSHUI_METHODS.has(method) || method === 'almanac' || method === 'calendar';
   return {
     isBazi,

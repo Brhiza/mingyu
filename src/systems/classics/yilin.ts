@@ -44,9 +44,12 @@ const FULL_NAME_TO_SHORT = new Map<string, string>([
 let loadedYilinEntries: readonly string[] | null = null;
 
 /** 按需加载《焦氏易林》4,096 条林辞索引，避免将 425 KB 数据直接打入主包或 Worker。 */
-export async function ensureYilinLoaded(load?: StaticDatasetLoader): Promise<void> {
+export async function ensureYilinLoaded(load?: StaticDatasetLoader): Promise<readonly string[]> {
   const data = await loadStaticDataset<YilinDataset>('yilin', load);
-  loadedYilinEntries = data.entries;
+  if (!load || !loadedYilinEntries) {
+    loadedYilinEntries = data.entries;
+  }
+  return data.entries;
 }
 
 const HEXAGRAM_ALIASES: Record<string, string> = {
@@ -117,7 +120,11 @@ export function normalizeYilinHexagramName(value: string): string | undefined {
 /**
  * 按本卦与变卦查询《焦氏易林》4,096 卦变林辞（未加载时安全返回 undefined）。
  */
-export function getYilinEntry(baseHexagram: string, targetHexagram: string): YilinEntry | undefined {
+export function getYilinEntry(
+  baseHexagram: string,
+  targetHexagram: string,
+  entries: readonly string[] | null = loadedYilinEntries,
+): YilinEntry | undefined {
   const base = normalizeYilinHexagramName(baseHexagram);
   const target = normalizeYilinHexagramName(targetHexagram);
   if (!base || !target) return undefined;
@@ -126,10 +133,10 @@ export function getYilinEntry(baseHexagram: string, targetHexagram: string): Yil
   const targetIdx = HEXAGRAM_INDEX.get(target);
   if (baseIdx === undefined || targetIdx === undefined) return undefined;
 
-  if (!loadedYilinEntries) {
+  if (!entries) {
     return undefined;
   }
-  const text = loadedYilinEntries[baseIdx * YILIN_HEXAGRAM_ORDER.length + targetIdx];
+  const text = entries[baseIdx * YILIN_HEXAGRAM_ORDER.length + targetIdx];
   if (text === undefined) return undefined;
 
   return {
@@ -143,7 +150,11 @@ export function getYilinEntry(baseHexagram: string, targetHexagram: string): Yil
 /**
  * 严格查询《焦氏易林》林辞，无效卦名或未加载时抛出中文错误。
  */
-export function queryYilinEntry(baseHexagram: string, targetHexagram: string): YilinEntry {
+export function queryYilinEntry(
+  baseHexagram: string,
+  targetHexagram: string,
+  entries: readonly string[] | null = loadedYilinEntries,
+): YilinEntry {
   const base = normalizeYilinHexagramName(baseHexagram);
   if (!base) {
     throw new Error(`本卦不是有效的六十四卦名：${baseHexagram || '（空）'}。`);
@@ -152,10 +163,10 @@ export function queryYilinEntry(baseHexagram: string, targetHexagram: string): Y
   if (!target) {
     throw new Error(`变卦不是有效的六十四卦名：${targetHexagram || '（空）'}。`);
   }
-  if (!loadedYilinEntries) {
+  if (!entries) {
     throw new Error('《焦氏易林》资料尚未加载。');
   }
-  const entry = getYilinEntry(base, target);
+  const entry = getYilinEntry(base, target, entries);
   if (!entry) {
     throw new Error(`《焦氏易林》中未找到 ${base}之${target} 条目。`);
   }
@@ -188,12 +199,14 @@ const YILIN_EDITION =
 export function selectYilinClassic({
   baseHexagram,
   targetHexagram,
+  entries,
 }: {
   baseHexagram?: string;
   targetHexagram?: string;
+  entries?: readonly string[];
 } = {}): ClassicExcerpt | undefined {
   if (!baseHexagram || !targetHexagram) return undefined;
-  const entry = getYilinEntry(baseHexagram, targetHexagram);
+  const entry = getYilinEntry(baseHexagram, targetHexagram, entries);
   if (!entry) return undefined;
 
   return {

@@ -73,6 +73,7 @@ export interface TaiyiEvidenceInput {
   setAssistant: number;
   sixteenGods: { branch: string; god: string }[];
   conditions: TaiyiRuleConditions;
+  adjudication: ReturnType<typeof import('./adjudication').evaluateTaiyiAdjudication>;
   model: TaiyiModelInfo;
 }
 
@@ -93,6 +94,7 @@ export interface TaiyiEvidenceAnalysis {
   limitations: string[];
   limitationFacts: TaiyiLimitationFact[];
   summaryFact: TaiyiSummaryFact;
+  adjudication: ReturnType<typeof import('./adjudication').evaluateTaiyiAdjudication>;
   methodology: string[];
 }
 
@@ -785,6 +787,7 @@ export function buildTaiyiEvidence(data: TaiyiEvidenceInput): TaiyiEvidenceAnaly
     limitations,
     limitationFacts,
     summaryFact,
+    adjudication: data.adjudication,
     methodology: [
       '先按所选计式独立计算积数、360周期余数、72/60数段、阴阳遁与七十二局；数段只用于复算，不替代尚未统一版本口径的元纪。',
       '再按立成定位太乙、文昌、始击与主客算；定算立成采用六合定目、正间逐宫取算法，比较同宫结构并定位将参。',

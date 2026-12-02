@@ -256,7 +256,16 @@ function walkBranches(start: string, end: string) {
   return branches;
 }
 
+const harmAssessments = Symbol('liurenHarmAssessments');
+type HarmContext = ResolveTransmissionContext & {
+  [harmAssessments]?: Map<string, { walkedBranches: string[]; depth: number }>;
+};
+
 function getHarmAssessment(candidate: KeCandidate, context: ResolveTransmissionContext) {
+  const cache = (context as HarmContext)[harmAssessments];
+  const key = candidate.type + candidate.lesson.upper;
+  const existing = cache?.get(key);
+  if (existing) return existing;
   const upperElement = getGanZhiWuxing(candidate.lesson.upper);
   const startUnder = getUnderByUpper(context.heavenlyPlate, candidate.lesson.upper);
   const walkedBranches = walkBranches(startUnder, candidate.lesson.upper);
@@ -281,7 +290,9 @@ function getHarmAssessment(candidate: KeCandidate, context: ResolveTransmissionC
     return count + branchHit + stemHits;
   }, 0);
 
-  return { walkedBranches, depth };
+  const assessment = { walkedBranches, depth };
+  cache?.set(key, assessment);
+  return assessment;
 }
 
 function pickByHarmDepth(candidates: KeCandidate[], context: ResolveTransmissionContext) {
@@ -1335,6 +1346,8 @@ export function resolveInitialTransmission(
   context: ResolveTransmissionContext,
 ) {
   assertValidResolveTransmissionInput(lessons, context);
+  const chartContext: HarmContext = { ...context, [harmAssessments]: new Map() };
+  context = chartContext;
 
   if (isFuyinPlate(context.heavenlyPlate)) {
     const result = resolveFuyinTransmission(lessons, context);

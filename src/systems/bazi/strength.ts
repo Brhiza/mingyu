@@ -70,7 +70,7 @@ const SOLID_ROOT_KINDS = new Set(['本气', '正库', '生禄']);
 /** 保留藏干层次和传统根类；二者不是同一个概念。 */
 export function collectTraditionalRoots(pillars: Pillars, element: string) {
   return collectAdjudicatedRoots(pillars, element).map((root) => {
-    const stage = getLifeStage(root.stem, root.branch);
+    const stage = getLifeStage(root.stem, root.branch, { earthRule: pillars.day.earthRule });
     const kind = root.hiddenIndex === 0 ? '本气' : storage[root.branch] === root.stem ? '正库' : residual[root.branch] === root.stem ? '余气' : strongStages.has(stage) ? '生禄' : '弱藏';
     return { ...root, stage, kind, strongStage: strongStages.has(stage) };
   });

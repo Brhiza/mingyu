@@ -26,10 +26,38 @@ export function measureSitDirection(input: { degree: number; northReference?: 'u
   if (!Number.isFinite(uncertainty) || uncertainty < 0 || uncertainty > 45) throw new Error('测量误差须在 0 至 45 度之间。');
   if (reference === 'magnetic' ? declination === undefined || !Number.isFinite(declination) || Math.abs(declination) > 30 : declination !== undefined) throw new Error('仅磁北读数须提供 -30 至 30 度的磁偏角。');
   const corrected = normalize(degree + (declination ?? 0));
-  const candidates = mountains.flatMap((sitMountain, index) => distance(corrected, index * 15) <= uncertainty + 7.5 + 1e-10 ? [{ sitMountain, facingMountain: mountains[(index + 12) % 24], houseGua: mountainTrigram(sitMountain) }] : []);
+  const primary = mountainAt(corrected);
+  const delta = distance(corrected, primary.centerDegree);
+  const minDeviation = Math.max(0, delta - uncertainty), maxDeviation = delta + uncertainty;
+  const epsilon = 1e-10;
+  const jianXiang = {
+    reachesOuterBand: maxDeviation >= 6 - epsilon,
+    extendsBeyondLowerPlate: maxDeviation > 4.5 + epsilon,
+    whollyWithinSubstituteBand: minDeviation > 4.5 + epsilon && maxDeviation < 7.5 - epsilon,
+  };
+  const jianXiangWarning = jianXiang.reachesOuterBand
+    ? '读数或误差范围偏离山中线至少 6°，逼近 7.5° 分界（兼向或骑缝空亡边缘，建议实地复测；若实测跨八卦界线须防大空亡）。'
+    : jianXiang.extendsBeyondLowerPlate
+      ? '读数或误差范围偏离山中线超过 4.5°（常规下卦界外，部分玄空流派按兼向替卦起星论，请结合实地核定）。'
+      : undefined;
+  const candidates = mountains.flatMap((sitMountain, index) => distance(corrected, index * 15) <= uncertainty + 7.5 + 1e-10 ? [{ sitMountain, facingMountain: mountains[(index + 12) % 24], houseGua: mountainTrigram(sitMountain), isCenterReading: index === primary.index }] : []);
   const houseGuas = [...new Set(candidates.map((item) => item.houseGua))];
   return { input: { degree, northReference: reference, magneticDeclinationDegrees: declination ?? null, uncertaintyDegrees: uncertainty },
-    correctedDegree: corrected, primary: mountainAt(corrected), candidates, houseGuas,
+    correctedDegree: corrected, primary, candidates, houseGuas, jianXiang,
     stability: houseGuas.length > 1 ? '宅卦不稳定' : candidates.length > 1 ? '山向边界敏感' : '稳定',
-    warnings: [...(reference === 'unspecified' ? ['北向基准未声明，须核对是否需要磁偏角修正。'] : []), ...(candidates.length > 1 ? ['测量范围涉及多个坐山，应并列核对。'] : [])] };
+    warnings: [
+      ...(reference === 'unspecified' ? ['北向基准未声明，须核对是否需要磁偏角修正。'] : []),
+      ...(candidates.length > 1 ? ['测量范围涉及多个坐山，应并列核对。'] : []),
+      ...(jianXiangWarning ? [jianXiangWarning] : []),
+    ] };
+
+}
+
+export function toHistoricalSitMeasurement<T extends ReturnType<typeof measureSitDirection>>(expected: T) {
+  const { jianXiang, candidates, warnings, ...measurement } = expected;
+  return {
+    ...measurement,
+    candidates: candidates.map(({ isCenterReading: _center, ...candidate }) => candidate),
+    warnings: jianXiang.reachesOuterBand || jianXiang.extendsBeyondLowerPlate ? warnings.slice(0, -1) : warnings,
+  };
 }

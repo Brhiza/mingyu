@@ -2,7 +2,7 @@ import * as React from 'react';
 import { useVisualBoard } from '../../hooks/useVisualBoard';
 import { UiSegmentedControl } from '../shared/UiSegmentedControl';
 import { getDefaultPromptTier, LivePromptAiDock, type PromptTier } from './LivePromptAiDock';
-import type { ShengbeiFace, ShengbeiKind } from './ManualCastStudio';
+import type { ShengbeiFace, ShengbeiKind } from './ritual-rng';
 import { useLiveDivinationCalc } from './useLiveDivinationCalc';
 
 const CN_DIGITS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'] as const;
@@ -20,7 +20,7 @@ export function toChineseLotNumber(num: number): string {
   return `第${tensPart}${onesPart}签`;
 }
 
-function FallbackCupSvg({ face }: { face: 'yang' | 'yin' }) {
+export function FallbackCupSvg({ face }: { face: 'yang' | 'yin' }) {
   return (
     <svg
       className={`ssgw-fallback-cup is-${face}`}

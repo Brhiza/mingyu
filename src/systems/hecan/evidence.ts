@@ -1,7 +1,9 @@
+import type { locateBaziFortune } from '../bazi/fortune';
 import { ASTRO_HOUSE_SYSTEM_LABELS } from '../prompt-format';
 import type { QuestionTopic } from '../question-context';
 import { QIZHENG_PALACE_RULERS, qizhengStarName } from '../qizheng/tradition';
 import { SAV_GRADE_LABELS } from '../vedic/ashtakavarga';
+import { GRAHA_NAMES, type GrahaKey } from '../vedic/constants';
 import { DHAIYA_LABELS, KALA_SARPA_STATUS_LABELS, MANGALIK_SEVERITY_LABELS, SADE_SATI_LABELS, TRANSIT_OUTLOOK_LABELS } from '../vedic/dosha';
 import { HECAN_SYSTEM_MAP, type HecanComputedEntry, type HecanSystemId } from './meta';
 
@@ -54,6 +56,14 @@ export function extractQizhengDepth(data: unknown) {
   };
 }
 
+const VEDIC_KEY_YOGAS = new Set(['raja', 'mahapurusha', 'neechabhanga']);
+
+function vedicYogaLabel(yoga: ReturnType<typeof asRec>): string {
+  const name = asStr(yoga?.zhName);
+  const sanskrit = asStr(yoga?.sanskritName);
+  return name && sanskrit ? `${name}（${sanskrit}）` : name || sanskrit;
+}
+
 export function extractVedicDepth(data: unknown) {
   const chart = asRec(data);
   const av = asRec(chart?.ashtakavarga);
@@ -75,7 +85,7 @@ export function extractVedicDepth(data: unknown) {
   const sade = lookupLabel(SADE_SATI_LABELS, saturn?.sadeSatiPhase);
   const dhaiya = lookupLabel(DHAIYA_LABELS, saturn?.dhaiyaType);
   const jupiterHouse = asNum(jupiter?.houseFromMoon);
-  const outlook = lookupLabel(TRANSIT_OUTLOOK_LABELS, jupiter?.outlook);
+  const outlook = lookupLabel(TRANSIT_OUTLOOK_LABELS, jupiter?.effectiveOutlook ?? jupiter?.outlook);
   const transit = joinHecanAnchors(
     sade ? `Sade Sati ${sade}` : dhaiya ? `Dhaiya ${dhaiya}` :
       saturn?.sadeSatiPhase === null && saturn.dhaiyaType === null ? '土星未处于 Sade Sati 或 Dhaiya' : '',
@@ -86,7 +96,47 @@ export function extractVedicDepth(data: unknown) {
   const manglik = lookupLabel(MANGALIK_SEVERITY_LABELS, asRec(doshas?.manglik)?.effectiveSeverity);
   const kalaSarpa = asRec(doshas?.kalaSarpa);
   const kalaStatus = lookupLabel(KALA_SARPA_STATUS_LABELS, kalaSarpa?.status);
+  const strengthData = asRec(chart?.shadbala);
+  const ranking = asArr(strengthData?.ranking);
+  const strength = (value: unknown) => {
+    const entry = asRec(value);
+    const key = entry?.key;
+    const name = typeof key === 'string' && Object.hasOwn(GRAHA_NAMES, key) ? GRAHA_NAMES[key as GrahaKey].zh : '';
+    const total = asNum(entry?.totalVirupas);
+    const minimum = asNum(entry?.minimumVirupas);
+    return name && total !== undefined && minimum !== undefined
+      ? `${name} ${total.toFixed(1)}/${minimum}${entry?.meetsMinimum === true ? '达标' : '未达'}` : '';
+  };
+  const strongest = strength(ranking[0]);
+  const weakest = strength(ranking.at(-1));
+  const version = asStr(strengthData?.shadbalaVersion) || '旧版口径';
+  const tribhagaBasis = asRec(strengthData?.tribhaga)?.basis;
+  const tribhaga = tribhagaBasis === 'apparent-sunrise-sunset-arc' ? '昼夜按实际日出日落分三段'
+    : tribhagaBasis === 'fixed-apparent-solar-06-18-fallback' ? '日出日落弧未判定，三分力用固定昼夜近似' : '';
+  const shadbala = strongest && weakest
+    ? `Shadbala 六力最强 ${strongest}、最弱 ${weakest}（Virupas 模型估算/门槛，${version}${tribhaga ? `，${tribhaga}` : ''}）` : '';
+  const yogaEntries = asArr(asRec(chart?.yogas)?.verifiedList).map(asRec).filter((item) =>
+    (item?.present === true && VEDIC_KEY_YOGAS.has(asStr(item.category))) ||
+    (item?.present === false && item.category === 'neechabhanga' && item.status === 'weakened'));
+  const yogaLabel = (item: ReturnType<typeof asRec>) =>
+    item?.present === false ? `${vedicYogaLabel(item)}（完整解救未成立）` : vedicYogaLabel(item);
+  const yogas = yogaEntries.map((item) => {
+    const notes = asArr(item?.counterevidence).map((note) => asStr(asRec(note)?.text)).filter(Boolean);
+    return joinHecanAnchors(yogaLabel(item), asStr(item?.evidence), notes.length ? `反证 ${notes.join('、')}` : '');
+  }).join('；');
+  const keyYogas = yogaEntries.map(yogaLabel).filter(Boolean).join('、');
+  const sameSigns = asArr(asRec(chart?.vargottama)?.matches).map((placement) => {
+    const entry = asRec(placement);
+    const name = entry?.key === 'lagna' ? '上升' : asStr(entry?.zhName);
+    const sign = asStr(entry?.signZh);
+    return name && sign ? `${name}${sign}${entry?.dignityState === 'debilitated' ? '（同座仍落陷）' : ''}` : '';
+  }).filter(Boolean);
+
   return {
+    shadbala,
+    yogas,
+    keyYogas,
+    vargottama: sameSigns.length ? `Vargottama D1/D9 同座 ${sameSigns.join('、')}` : '',
     referenceTime,
     sav: sav([...strong, ...weak]) || sav(houses),
     career: sav(houses.filter(({ house }) => [2, 10, 11].includes(house))),
@@ -442,17 +492,11 @@ export function extractCompactTimingLine(
   const promptText = entry.result.prompt?.text ?? '';
 
   if (systemId === 'bazi') {
-    const located = asRec(data?.located);
+    const located = asRec(data?.located) as ReturnType<typeof locateBaziFortune> | undefined;
     if (!located) return null;
-    const cycle = asRec(located.cycle);
-    const year = asRec(located.year);
-    const cycleLabel = cycle
-      ? `大运${asStr(cycle.ganZhi)}（${asStr(asRec(cycle.pillar)?.tenGod) || ''}）`
-      : '童限';
-    const yearLabel = year
-      ? `流年${asStr(year.ganZhi)}（${asStr(asRec(year.pillar)?.tenGod) || ''}）`
-      : '';
-    return [cycleLabel, yearLabel].filter(Boolean).join(' · ') || null;
+    const { cycle, year } = located;
+    const cycleLabel = cycle ? `大运${cycle.ganZhi}（${cycle.pillar.tenGod}）` : '童限';
+    return `${cycleLabel} · 流年${year.ganZhi}（${year.tenGod}）`;
   }
 
   if (systemId === 'ziwei') {
@@ -833,7 +877,11 @@ function buildVedicEvidenceCard(entry: HecanComputedEntry): string {
   const yogaKaraka = asRec(data.yogakarakas);
   const verifiedYogas = asArr(asRec(data.yogas)?.verifiedList)
     .map(asRec)
-    .filter((y) => y?.present === true)
+    .filter((y) => y?.present === true && y.cancelled !== true && !VEDIC_KEY_YOGAS.has(asStr(y.category)))
+    .filter((y) => y?.id !== 'kemadruma' || (
+      !asStr(y.zhName).includes('已破格') &&
+      !asArr(y.counterevidence).some((note) => asRec(note)?.code === 'kemadruma_cancellation')
+    ))
     .slice(0, 6)
     .map((y) => `${asStr(y?.zhName)}（${asStr(y?.evidence)}）`);
 
@@ -845,7 +893,7 @@ function buildVedicEvidenceCard(entry: HecanComputedEntry): string {
       return `${asStr(g?.zhName)}:D1第${String(g?.houseD1 ?? '?')}宫${asStr(g?.signZh)}${asNum(g?.signDeg)?.toFixed(0) ?? ''}°(${asStr(g?.dignityZh)}${tags ? `·${tags}` : ''})｜D9 ${asStr(g?.d9SignZh)}`;
     })
     .join('；');
-  const { sav, dosha, transit } = extractVedicDepth(data);
+  const { sav, dosha, transit, shadbala, yogas, vargottama } = extractVedicDepth(data);
 
   const lines = [
     `岁差与宫位制：${asStr(basis?.ayanamsaLabel) || 'Lahiri 恒星黄道'} · 整宫制（与回归黄道差约 24°）`,
@@ -854,7 +902,10 @@ function buildVedicEvidenceCard(entry: HecanComputedEntry): string {
       : '',
     grahaLine ? `九曜落宫（D1/D9）：${grahaLine}` : '',
     atma ? `灵魂星 Atmakaraka：${asStr(atma.zhName)}（${asStr(atma.signZh)}·D1第${String(atma.houseD1 ?? '?')}宫·D9 ${asStr(atma.d9SignZh)}）${asStr(yogaKaraka?.explanation) ? `｜${asStr(yogaKaraka?.explanation)}` : ''}` : '',
-    verifiedYogas.length ? `▸ 已触发古典格局：${verifiedYogas.join('；')}` : '',
+    shadbala,
+    vargottama,
+    yogas ? `▸ 关键古典格局：${yogas}` : '',
+    verifiedYogas.length ? `▸ 其他古典格局：${verifiedYogas.join('；')}` : '',
     birthMoon || activeVim
       ? `▸ 大运与月宿：出生月宿${asStr(birthMoon?.suyaoZh)}/${asStr(birthMoon?.sanskrit)} Pada ${String(birthMoon?.pada ?? '?')}${activeVim ? `｜当前 Vimshottari：${asStr(activeVim.maha)} / ${asStr(activeVim.antar)} / ${asStr(activeVim.pratyantar)}` : ''}${activeYog?.maha ? `（Yogini：${asStr(activeYog.maha)}/${asStr(activeYog.antar)}）` : ''}`
       : '',
@@ -1063,6 +1114,7 @@ export function buildCrossTopicMatrix(
     if (num !== undefined && name) qimenGongMap.set(num, name);
   }
   const qimenTopics = asArr(qimenData?.topicCandidates).map(asRec);
+  const vDepth = extractVedicDepth(vedicData);
   const vLagna = asRec(vedicData?.lagna);
   const vGrahas = Object.values(asRec(vedicData?.grahas) ?? {}).map(asRec);
   const vHouses = asArr(vedicData?.houses).map(asRec);
@@ -1112,7 +1164,7 @@ export function buildCrossTopicMatrix(
   }
   if (vedicData && vLagna) {
     pEntries.push(
-      `印占[恒星升${asStr(vLagna.signZh)}·月宿${asStr(vMoonNak?.suyaoZh)}·D9 ${asStr(vLagna.d9SignZh)}]`,
+      `印占[恒星升${asStr(vLagna.signZh)}·月宿${asStr(vMoonNak?.suyaoZh)}·D9 ${asStr(vLagna.d9SignZh)}${vDepth.shadbala ? `·${vDepth.shadbala}` : ''}${vDepth.vargottama ? `·${vDepth.vargottama}` : ''}]`,
     );
   }
   if (syP1) {
@@ -1156,10 +1208,10 @@ export function buildCrossTopicMatrix(
     cEntries.push(`七政[官(${gStars || '无主星'})/财(${cStars || '无主星'})]`);
   }
   if (vedicData && vLagna) {
-    const h10 = vHouses.find((h) => Number(h?.house) === 10);
+    const tenthLord = asRec(asRec(vedicData.dashamsha)?.tenthLord);
     const g10 = vGrahas.filter((g) => Number(g?.houseD1) === 10).map((g) => asStr(g?.zhName)).join('、');
     cEntries.push(
-      `印占[D10升${asStr(vLagna.d10SignZh)}·10宫主${asStr(h10?.lordZh)}飞第${String(h10?.lordHouseD1 ?? '?')}宫${g10 ? `·10宫(${g10})` : ''}]`,
+      `印占[D10升${asStr(vLagna.d10SignZh)}${tenthLord ? `·D1十宫主${asStr(tenthLord.nameZh)}落D10第${String(tenthLord.d10House)}宫${asStr(tenthLord.d10SignZh)}` : ''}${g10 ? `·D1第10宫(${g10})` : ''}${vDepth.keyYogas ? `·重点格局 ${vDepth.keyYogas}` : ''}]`,
     );
   }
   if (hdData) {

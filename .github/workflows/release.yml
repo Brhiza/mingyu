@@ -58,15 +58,12 @@ jobs:
           pnpm typecheck
           pnpm test
 
-      - name: 构建 Web 与验证 Worker
-        run: |
-          pnpm build
-          pnpm check:worker-profile
-
-      - name: 构建独立 CLI、Skill、MCP 与八字精简预设
+      - name: 构建独立 CLI、Skill、Web、MCP 与验证
         run: |
           pnpm build:cli
           MINGYU_SKILL_CLI_PATH=dist-cli/mingyu.mjs pnpm build:skill
+          MINGYU_SKILL_CLI_PATH=dist-cli/mingyu.mjs pnpm build
+          pnpm check:worker-profile
           pnpm build:mcp
           pnpm build:cli-variant -- --preset=bazi
           pnpm check:mcp-profile

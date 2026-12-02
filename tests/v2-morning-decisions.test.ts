@@ -262,7 +262,8 @@ test('安全头、外置主题脚本、Service Worker 无内联事件与自动�
   assert.match(headers, /X-Frame-Options:\s*SAMEORIGIN/);
   assert.match(headers, /Referrer-Policy:/);
   assert.match(headers, /Permissions-Policy:/);
-  assert.match(headers, /Content-Security-Policy-Report-Only:/);
+  assert.match(headers, /^[ \t]+Content-Security-Policy:/mi);
+  assert.doesNotMatch(headers, /^[ \t]*Content-Security-Policy-Report-Only:/mi);
 });
 
 test('七政 1900–2100 静态周期分片与实时计算逐字段一致，并由按需加载器复用缓存', async () => {
@@ -362,7 +363,20 @@ test('全局流派分歧接入设置并提供默认值与按需分叉（八字/�
   const bzStd = await calculate('bazi', { question: '看格局', birth: baziBirth, gender: 'male', rules: { patternMode: 'standard' } });
   const bzSf = await calculate('bazi', { question: '看格局', birth: baziBirth, gender: 'male', rules: { patternMode: 'special-first' } });
   assert.equal((bzStd.data as { chart: { patternOverview: { pattern: string } } }).chart.patternOverview.pattern, '正财格');
-  assert.equal((bzSf.data as { chart: { patternOverview: { pattern: string } } }).chart.patternOverview.pattern, '日德格');
+  const bzSfOverview = (bzSf.data as { chart: { patternOverview: { pattern: string; externalCompanions?: Array<{ name: string }> } } }).chart.patternOverview;
+  assert.equal(bzSfOverview.pattern, '正财格');
+  assert.ok(bzSfOverview.externalCompanions?.some((item) => item.name === '日德格'));
+  const jinShenBirth = {
+    year: 2020,
+    month: 5,
+    day: 6,
+    clock: { kind: 'exact' as const, hour: 2, minute: 0, second: 0 },
+    timezone: 8,
+  };
+  const jsStd = await calculate('bazi', { question: '看金神格', birth: jinShenBirth, gender: 'male', rules: { patternMode: 'standard' } });
+  const jsSf = await calculate('bazi', { question: '看金神格', birth: jinShenBirth, gender: 'male', rules: { patternMode: 'special-first' } });
+  assert.equal((jsStd.data as { chart: { patternOverview: { pattern: string } } }).chart.patternOverview.pattern, '伤官格');
+  assert.equal((jsSf.data as { chart: { patternOverview: { pattern: string } } }).chart.patternOverview.pattern, '金神格');
 
   // 2. 大六壬涉害 depth vs meng-zhong-ji（2026-01-04T22:00:00Z 实测分叉）
   const lrDepth = await calculate('liuren', {

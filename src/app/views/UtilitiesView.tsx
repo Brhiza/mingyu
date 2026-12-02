@@ -1,3 +1,4 @@
+import { normalizeNumberEnergyInput, validateNumberEnergyInput } from '../../shared/number-energy-input';
 import * as React from 'react';
 import '../../styles/divination-studio.css';
 import { ChevronLeft, Sun } from 'lucide-react';
@@ -104,8 +105,9 @@ export function UtilitiesView({
   }, [currentUtilityMainTab]);
 
   const handleNumberEnergySubmit = () => {
-    if (!numVal.trim()) {
-      setNumError('请先输入号码或数字序列后再开始推演。');
+    const error = validateNumberEnergyInput(normalizeNumberEnergyInput(numVal));
+    if (error) {
+      setNumError(error);
       return;
     }
     setNumError(null);

@@ -1,0 +1,59 @@
+import { isKe, isSheng } from '../../ganzhi-foundation';
+import { getDunJiaStem } from '../layout';
+import { hasTianPanStem, inspectQimenPalaceObstructions, QIMEN_PALACE_ELEMENTS } from '../palace';
+import type { QimenData, QimenJiuGongGe } from '../types';
+
+const positiveDoors: Record<string, string> = { 开门: '对外事务与开通', 休门: '休养与交流', 生门: '生发与经营' };
+const difficultDoors: Record<string, string> = { 死门: '收束与停滞', 伤门: '冲突与损耗', 惊门: '突发变化与言语争议' };
+
+function basicPalaceFacts(chart: QimenData, palace: QimenJiuGongGe) {
+  const number = palace.gong;
+  const support: string[] = [], constraints: string[] = [];
+  const door = palace.renPan.door, god = palace.shenPan.god;
+  if (positiveDoors[door]) support.push(`临${door}，传统门象对应${positiveDoors[door]}`);
+  else if (difficultDoors[door]) constraints.push(`临${door}，传统门象涉及${difficultDoors[door]}`);
+  else if (door === '杜门') constraints.push('临杜门，传统门象涉及闭藏与专注');
+  else if (door === '景门') support.push('临景门，传统门象涉及文书、呈现与声誉议题');
+  if (['值符', '太阴', '六合', '九天', '九地'].includes(god)) support.push(`临${god}，传统神象对应助力与协同线索`);
+  else if (['白虎', '螣蛇', '玄武'].includes(god)) constraints.push(`临${god}，传统神象涉及阻力或变动议题`);
+  if (chart.voidPalaces?.some((p) => p.palace === number)) constraints.push('宫逢旬空，该宫议题须待出空、填实或冲实之期方能兑现');
+  if (chart.horseStar?.palace === number) support.push('临驿马星，传统取象涉及移动与变化');
+  for (const pattern of chart.classicPatterns ?? []) if (pattern.palaces.includes(number)) {
+    if (pattern.type === 'good') support.push(`成吉格「${pattern.name}」：${pattern.summary}`);
+    if (pattern.type === 'bad') constraints.push(`逢凶格「${pattern.name}」：${pattern.summary}`);
+  }
+  return { support, constraints };
+}
+
+/** 逐宫核对本命盘，另列流运天盘干与本命日干宫的五行关系。 */
+export function evaluateQimenStagePalaceFacts(
+  chart: QimenData, palaces: Iterable<number>, activeGanZhi?: string, legacy = false,
+) {
+  const supportFacts: string[] = [], constraintFacts: string[] = [];
+  const activeStem = activeGanZhi ? getDunJiaStem(activeGanZhi) : undefined;
+  const dayStem = activeStem ? getDunJiaStem(chart.ganzhi.day) : undefined;
+  const day = dayStem ? chart.jiuGongGe.find((p) => p.gong !== 5 && hasTianPanStem(p, dayStem))
+    ?? chart.jiuGongGe.find((p) => hasTianPanStem(p, dayStem)) : undefined;
+  for (const number of new Set(palaces)) {
+    const palace = chart.jiuGongGe.find((p) => p.gong === number);
+    if (!palace) throw new Error('终身局缺少' + number + '宫。');
+    const prefix = legacy ? '' : palace.name + '：';
+    const { support, constraints } = basicPalaceFacts(chart, palace);
+    supportFacts.push(...support.map((fact) => prefix + fact));
+    constraintFacts.push(...constraints.map((fact) => prefix + fact));
+    if (legacy) continue;
+    const element = QIMEN_PALACE_ELEMENTS[number];
+    const { doorPressure, punishments, tombs } = inspectQimenPalaceObstructions(palace);
+    if (doorPressure) constraintFacts.push(prefix + '门迫（门克宫）');
+    constraintFacts.push(...punishments.map((stem) => prefix + stem + '击刑'), ...tombs.map(({ stem }) => prefix + stem + '入墓'));
+    if (day && activeStem && hasTianPanStem(palace, activeStem)) {
+      const dayElement = QIMEN_PALACE_ELEMENTS[day.gong];
+      const relation = element === dayElement ? '比和' : isSheng(element, dayElement) ? '运宫生日干宫'
+        : isSheng(dayElement, element) ? '日干宫生运宫（泄力）'
+        : isKe(element, dayElement) ? '运宫克日干宫' : '日干宫克运宫（需主动制约）';
+      const target = element === dayElement || isSheng(element, dayElement) ? supportFacts : constraintFacts;
+      target.push('运干' + activeStem + '落' + palace.name + '与本命日干' + dayStem + '落' + day.name + '：' + relation);
+    }
+  }
+  return { supportFacts: [...new Set(supportFacts)], constraintFacts: [...new Set(constraintFacts)] };
+}

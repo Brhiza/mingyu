@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  COMPAT_INSPIRATION_TABS,
-  MATTER_INSPIRATION_TABS,
-  NATAL_INSPIRATION_TABS,
+  closeQuestionInspirationModal,
   inferInspirationMode,
+  loadInspirationLibrary,
+  openQuestionInspirationModal,
   resolveInspirationTabs,
   searchInspirationTabs,
   type InspirationMethod,
 } from '../src/v2-ui/inspiration-modals';
+import { getModalBusSnapshot } from '../src/app/modal-bus';
 import { SYNASTRY_RELATIONSHIP_OPTIONS } from '../src/systems/focus-presets';
 
 describe('问题灵感场景化题库与检索', () => {
@@ -29,7 +30,8 @@ describe('问题灵感场景化题库与检索', () => {
     assert.equal(inferInspirationMode('bazi', 'divination'), 'divination');
   });
 
-  it('覆盖断事大库 8 大分类、本命大库 6 大专题与 10 类合盘关系场景', () => {
+  it('覆盖断事大库 8 大分类、本命大库 6 大专题与 10 类合盘关系场景', async () => {
+    const { MATTER_INSPIRATION_TABS, NATAL_INSPIRATION_TABS, COMPAT_INSPIRATION_TABS } = await loadInspirationLibrary();
     assert.equal(MATTER_INSPIRATION_TABS.length, 8);
     assert.equal(NATAL_INSPIRATION_TABS.length, 6);
     assert.deepEqual(
@@ -49,9 +51,10 @@ describe('问题灵感场景化题库与检索', () => {
     assert.ok(natalCount >= 30, `expected natalCount >= 30, got ${natalCount}`);
   });
 
-  it('合盘模式下根据当前关系自动置顶并激活对应场景标签', () => {
+  it('合盘模式下根据当前关系自动置顶并激活对应场景标签', async () => {
+    const library = await loadInspirationLibrary();
     for (const rel of SYNASTRY_RELATIONSHIP_OPTIONS) {
-      const resolved = resolveInspirationTabs({
+      const resolved = resolveInspirationTabs(library, {
         mode: 'compatibility',
         method: 'bazi-synastry',
         compatRelationship: rel.value,
@@ -63,7 +66,7 @@ describe('问题灵感场景化题库与检索', () => {
       assert.equal(resolved.tabs.length, SYNASTRY_RELATIONSHIP_OPTIONS.length);
     }
 
-    const matterSwitch = resolveInspirationTabs({
+    const matterSwitch = resolveInspirationTabs(library, {
       mode: 'compatibility',
       method: 'bazi-synastry',
       compatRelationship: 'career',
@@ -71,11 +74,12 @@ describe('问题灵感场景化题库与检索', () => {
     });
     assert.deepEqual(
       matterSwitch.tabs.map((t) => t.id),
-      MATTER_INSPIRATION_TABS.map((t) => t.id),
+      library.MATTER_INSPIRATION_TABS.map((t) => t.id),
     );
   });
 
-  it('主要术数与工具页均挂载专属灵感页签且支持视角切换', () => {
+  it('主要术数与工具页均挂载专属灵感页签且支持视角切换', async () => {
+    const library = await loadInspirationLibrary();
     const expectedMethods: InspirationMethod[] = [
       'bazi',
       'ziwei',
@@ -102,26 +106,27 @@ describe('问题灵感场景化题库与检索', () => {
 
     for (const method of expectedMethods) {
       const mode = inferInspirationMode(method);
-      const resolved = resolveInspirationTabs({ mode, method });
+      const resolved = resolveInspirationTabs(library, { mode, method });
       assert.equal(resolved.defaultTabId, 'special', `method=${method}`);
       assert.equal(resolved.tabs[0]?.id, 'special', `method=${method}`);
       assert.ok((resolved.tabs[0]?.sections.length ?? 0) > 0, `method=${method}`);
     }
 
-    const natalBazi = resolveInspirationTabs({ mode: 'natal', method: 'bazi' });
+    const natalBazi = resolveInspirationTabs(library, { mode: 'natal', method: 'bazi' });
     assert.equal(natalBazi.canSwitchToMatter, true);
     assert.equal(natalBazi.primaryLabel, '本命专题');
     assert.ok(natalBazi.tabs.map((t) => t.id).includes('natal-core'));
 
-    const divLiuren = resolveInspirationTabs({ mode: 'divination', method: 'liuren' });
+    const divLiuren = resolveInspirationTabs(library, { mode: 'divination', method: 'liuren' });
     assert.equal(divLiuren.canSwitchToMatter, false);
     assert.equal(divLiuren.tabs[0]?.label, '六壬断课');
   });
 
-  it('支持跨分类全局搜索与同义词命中且结果不重复', () => {
-    const matterResolved = resolveInspirationTabs({ mode: 'divination', method: 'liuren' });
-    const natalResolved = resolveInspirationTabs({ mode: 'natal', method: 'bazi' });
-    const compatResolved = resolveInspirationTabs({
+  it('支持跨分类全局搜索与同义词命中且结果不重复', async () => {
+    const library = await loadInspirationLibrary();
+    const matterResolved = resolveInspirationTabs(library, { mode: 'divination', method: 'liuren' });
+    const natalResolved = resolveInspirationTabs(library, { mode: 'natal', method: 'bazi' });
+    const compatResolved = resolveInspirationTabs(library, {
       mode: 'compatibility',
       method: 'bazi-synastry',
       compatRelationship: 'marriage',
@@ -144,5 +149,23 @@ describe('问题灵感场景化题库与检索', () => {
 
     const multiTokenHits = searchInspirationTabs(matterResolved.tabs, 'special', '事业 跳槽');
     assert.ok(multiTokenHits.flatMap((s) => s.items).some((i) => i.label === '离职时机'));
+  });
+
+  it('按会话键隔离并关闭灵感弹窗，防止覆盖已切换的新会话', () => {
+    const firstKey = openQuestionInspirationModal({
+      method: 'bazi',
+      mode: 'natal',
+      onSelect() {},
+    });
+    assert.equal(getModalBusSnapshot().inspiration?.key, firstKey);
+    const secondKey = openQuestionInspirationModal({
+      method: 'ziwei',
+      mode: 'natal',
+      onSelect() {},
+    });
+    closeQuestionInspirationModal(firstKey);
+    assert.equal(getModalBusSnapshot().inspiration?.key, secondKey);
+    closeQuestionInspirationModal(secondKey);
+    assert.equal(getModalBusSnapshot().inspiration, null);
   });
 });

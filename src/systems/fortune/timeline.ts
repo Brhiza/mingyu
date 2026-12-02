@@ -1,8 +1,10 @@
-import { SolarDay, SolarTerm, SolarTime } from 'tyme4ts';
+import { SolarDay, SolarTime } from 'tyme4ts';
 import { collectFolkTabooGods, getAlmanacSolarDayGods } from '../almanac/gods';
-import { getDayDuty, getDayTwelveStar, getDayTwentyEightStar, getHourTwelveStar } from '../almanac/rules';
-import { getSolarTermTime, getDivinationTime } from '../calendar';
+import { getDayDuty, getDayTwelveStar, getDayTwentyEightStar } from '../almanac/rules';
+import { dailyShichenFacts } from '../shichen-facts';
+import { getSolarTermTime, getDivinationTime, getLichunYearBoundaries } from '../calendar';
 import {
+  classifySanheRelation,
   getLifeStage,
   getTenStar,
   isLiuchong,
@@ -10,11 +12,11 @@ import {
   isLiuhe,
   isSanxing,
   isStemHe,
-  stepSixtyCycle,
 } from '../ganzhi-foundation';
 import { findLiuqiStepAt, type LiuqiStep } from '../wuyun/index';
 import type { ZiweiMonthlySample } from '../ziwei';
-import { chinaParts, chinaTimestamp } from '../luck';
+import { chinaParts } from '../luck';
+import { remember } from './cache';
 import {
   CHANGSHENG_ZERO_SCORE,
   clampRange,
@@ -43,38 +45,8 @@ import type {
   YearlyMonthSlice,
 } from './types';
 
-const HOUR_RANGES = [
-  '00:00-01:00',
-  '01:00-03:00',
-  '03:00-05:00',
-  '05:00-07:00',
-  '07:00-09:00',
-  '09:00-11:00',
-  '11:00-13:00',
-  '13:00-15:00',
-  '15:00-17:00',
-  '17:00-19:00',
-  '19:00-21:00',
-  '21:00-23:00',
-  '23:00-24:00',
-];
-
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 const HUANGDAO_TWELVE = new Set(['青龙', '明堂', '金匮', '天德', '玉堂', '司命']);
-
-/** 五不遇时对照表（日干 → 时干支：时干七杀克日干） */
-const WUBUYU_HOUR_GANZHI: Record<string, string> = {
-  甲: '庚午',
-  乙: '辛巳',
-  丙: '壬辰',
-  丁: '癸卯',
-  戊: '甲寅',
-  己: '乙丑',
-  庚: '丙子',
-  辛: '丁酉',
-  壬: '戊申',
-  癸: '己未',
-};
 
 export interface MinimalBaziDayContext {
   dayMaster?: string;
@@ -99,16 +71,6 @@ function formatDateYmd(year: number, month: number, day: number): string {
 function daysInGregorianMonth(year: number, month: number): number {
   const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
   return month === 2 ? (leap ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31;
-}
-
-function isHalfSanheBranchPair(b1: string, b2: string): boolean {
-  const groups = [
-    ['申', '子', '辰'],
-    ['亥', '卯', '未'],
-    ['寅', '午', '戌'],
-    ['巳', '酉', '丑'],
-  ];
-  return b1 !== b2 && groups.some((g) => g.includes(b1) && g.includes(b2));
 }
 
 function evaluatePillarMatch(
@@ -183,7 +145,7 @@ function evaluatePillarMatch(
   return { scoreDelta: delta, tenGod, clashNotes, harmonyNotes, favHit, unfavHit };
 }
 
-function calculateDailyCalendarFacts(year: number, month: number, day: number) {
+function calculateDailyCalendarFacts(year: number, month: number, day: number, legacySanhe: boolean) {
   const solarDay = SolarDay.fromYmd(year, month, day);
   const lunar = solarDay.getLunarDay();
   const noon = SolarTime.fromYmdHms(year, month, day, 12, 0, 0);
@@ -213,7 +175,7 @@ function calculateDailyCalendarFacts(year: number, month: number, day: number) {
   calDelta += DAY_OFFICER_ZERO_SCORE[officerClean] ?? 0;
   calDelta += TWELVE_STAR_ZERO_SCORE[twelveStar] ?? 0;
   calDelta += star28.luck === '吉' ? 1.8 : -2.1;
-  calDelta += scoreDayMonthBranchRelation(dayBranch, monthBranch).delta;
+  calDelta += scoreDayMonthBranchRelation(dayBranch, monthBranch, legacySanhe).delta;
   calDelta += scorePillarFlow(dayGanZhi, 1.0);
   calDelta += scoreNayinRelation(dayGanZhi, monthGanZhi, 0.9);
 
@@ -234,16 +196,15 @@ function calculateDailyCalendarFacts(year: number, month: number, day: number) {
 }
 
 const dailyFacts = new Map<number, ReturnType<typeof calculateDailyCalendarFacts>>();
-function dailyCalendarFacts(year: number, month: number, day: number) {
+function dailyCalendarFacts(year: number, month: number, day: number, legacySanhe: boolean) {
+  if (legacySanhe) return calculateDailyCalendarFacts(year, month, day, true);
   const key = year * 512 + month * 32 + day;
-  let facts = dailyFacts.get(key);
-  if (!facts) {
-    facts = calculateDailyCalendarFacts(year, month, day);
-    if (dailyFacts.size >= 384) dailyFacts.delete(dailyFacts.keys().next().value!);
-    dailyFacts.set(key, facts);
-  }
-  return facts;
+  return remember(dailyFacts, key, 384, () => calculateDailyCalendarFacts(year, month, day, false));
 }
+
+const generalDayScale = computeEffectiveScale([5.8], SCOPE_RHO.daily);
+const exactBaziDayScale = computeEffectiveScale([5.8, 5.2], SCOPE_RHO.daily);
+const approximateBaziDayScale = computeEffectiveScale([5.8, 4.4], SCOPE_RHO.daily);
 
 /** 统一单日日运打分核心函数：供月历逐日与未来 7 天节律共用，避免同一天两套评分打架 */
 export function scoreSingleCalendarDay(
@@ -251,15 +212,13 @@ export function scoreSingleCalendarDay(
   month: number,
   day: number,
   bazi?: MinimalBaziDayContext | null,
+  legacySanhe = false,
 ): MonthlyDaySlice & { solarTermInfo?: { name: string; date: string; time: string } } {
-  const { utcDay, lunarDate, dayGanZhi, monthGanZhi, dayOfficer, twelveStar, calDelta, tabooNames, solarTermInfo } = dailyCalendarFacts(year, month, day);
+  const { utcDay, lunarDate, dayGanZhi, monthGanZhi, dayOfficer, twelveStar, calDelta, tabooNames, solarTermInfo } = dailyCalendarFacts(year, month, day, legacySanhe);
   const match = evaluatePillarMatch(dayGanZhi, bazi, monthGanZhi);
-  const sigmas = [5.8];
-  if (bazi) {
-    const hasExactHour = isValidTwoCharGanZhi(bazi.natalPillars?.hour);
-    sigmas.push(hasExactHour ? 5.2 : 4.4);
-  }
-  const effectiveScale = computeEffectiveScale(sigmas, SCOPE_RHO.daily);
+  const effectiveScale = bazi
+    ? isValidTwoCharGanZhi(bazi.natalPillars?.hour) ? exactBaziDayScale : approximateBaziDayScale
+    : generalDayScale;
   const z = (calDelta + match.scoreDelta) / effectiveScale;
   const clamped = mapZScoreToScore(z, 'daily');
 
@@ -293,39 +252,48 @@ export function scoreSingleCalendarDay(
   };
 }
 
+const LEGACY_WUBUYU_HOUR_GANZHI: Record<string, string> = {
+  甲: '庚午',
+  乙: '辛巳',
+  丙: '壬辰',
+  丁: '癸卯',
+  戊: '甲寅',
+  己: '乙丑',
+  庚: '丙子',
+  辛: '丁酉',
+  壬: '戊申',
+  癸: '己未',
+};
+
 export function buildDailyHoursTimeline(
   year: number,
   month: number,
   day: number,
   bazi?: PersonalBaziSummary | null,
   dayBaselineZ?: number,
+  legacyHourly = false,
+  legacySanhe = false,
 ): DailyHourSlice[] {
   const lunar = SolarDay.fromYmd(year, month, day).getLunarDay();
   const dayGanZhi = lunar.getSixtyCycle().getName();
   const dayStem = dayGanZhi[0] ?? '甲';
-  const dayBranch = dayGanZhi[1] ?? '子';
-  const wubuyuTarget = WUBUYU_HOUR_GANZHI[dayStem];
-  const hours = lunar.getHours();
-
+  const legacyWuBuYuTarget = LEGACY_WUBUYU_HOUR_GANZHI[dayStem];
   const sigmas = [4.3];
   if (bazi) sigmas.push(3.6);
   const effectiveScale = computeEffectiveScale(sigmas, SCOPE_RHO.daily);
 
-  return hours.map((hour, index) => {
-    const ganzhi = hour.getSixtyCycle().getName();
-    const branch = ganzhi[1] ?? '子';
-    const effectiveDayBranch = index === 12 ? stepSixtyCycle(dayGanZhi, 1)[1]! : dayBranch;
-    const twelveStar = getHourTwelveStar(effectiveDayBranch, branch);
-    const isHuangdao = HUANGDAO_TWELVE.has(twelveStar);
-    const isWuBuYu = ganzhi === wubuyuTarget;
+  return dailyShichenFacts(dayGanZhi).map(({ name, range, ganzhi, branch, effectiveDayGanZhi, twelveStar, huangdao: isHuangdao, wuBuYu: wuBuYuFact, dayBreak, nayin }) => {
+    const effectiveDayBranch = effectiveDayGanZhi[1];
+    const isWuBuYu = legacyHourly ? ganzhi === legacyWuBuYuTarget : wuBuYuFact;
 
     let hourDelta = TWELVE_STAR_ZERO_SCORE[twelveStar] ?? 0;
-    if (isLiuchong(branch, effectiveDayBranch)) {
+    const sanhe = classifySanheRelation([branch, effectiveDayBranch]);
+    if (dayBreak) {
       hourDelta -= 3.5;
     } else if (isLiuhe(branch, effectiveDayBranch)) {
       hourDelta += 2.8;
-    } else if (isHalfSanheBranchPair(branch, effectiveDayBranch)) {
-      hourDelta += 2.0;
+    } else if (sanhe) {
+      hourDelta += sanhe.kind === '拱合' && !legacySanhe ? 0.8 : 2.0;
     } else if (branch !== effectiveDayBranch && isSanxing(branch, effectiveDayBranch)) {
       hourDelta -= 2.0;
     } else if (isLiuhai(branch, effectiveDayBranch)) {
@@ -336,7 +304,9 @@ export function buildDailyHoursTimeline(
 
     hourDelta += isWuBuYu ? -5.5 : 0.46;
     hourDelta += scorePillarFlow(ganzhi, 0.9);
-    hourDelta += scoreNayinRelation(ganzhi, dayGanZhi, 0.8);
+    hourDelta += legacyHourly
+      ? scoreNayinRelation(ganzhi, dayGanZhi, 0.8)
+      : (nayin.relation === '同' || nayin.relation === '时生日' ? 1.5 : nayin.relation === '日生时' ? -0.4 : -1.3) * 0.8;
 
     const match = evaluatePillarMatch(ganzhi, bazi);
     const baziHourDelta = bazi ? match.scoreDelta * 0.72 : 0;
@@ -367,8 +337,8 @@ export function buildDailyHoursTimeline(
     else if (!isWuBuYu && rating === '慎') noteParts.push('大事先缓');
 
     return {
-      name: index === 0 ? '早子时' : index === 12 ? '晚子时' : `${branch}时`,
-      range: HOUR_RANGES[index] ?? '',
+      name,
+      range,
       ganzhi,
       twelveStar,
       ...(match.tenGod ? { tenGod: match.tenGod } : {}),
@@ -383,6 +353,7 @@ export function buildMonthlyTimeline(
   year: number,
   month: number,
   bazi?: PersonalBaziSummary | null,
+  legacySanhe = false,
 ): {
   solarTerms: Array<{ name: string; date: string; time: string }>;
   days: MonthlyDaySlice[];
@@ -393,7 +364,7 @@ export function buildMonthlyTimeline(
 
   const days: MonthlyDaySlice[] = Array.from({ length: totalDays }, (_, idx) => {
     const day = idx + 1;
-    const { solarTermInfo, ...slice } = scoreSingleCalendarDay(year, month, day, bazi);
+    const { solarTermInfo, ...slice } = scoreSingleCalendarDay(year, month, day, bazi, legacySanhe);
     if (solarTermInfo && !seenTerms.has(solarTermInfo.name)) {
       seenTerms.add(solarTermInfo.name);
       solarTerms.push(solarTermInfo);
@@ -404,21 +375,8 @@ export function buildMonthlyTimeline(
   return { solarTerms, days };
 }
 
-export function getYearlyMonthWindows(year: number) {
-  const first = SolarTerm.fromIndex(year, 3); // 立春
-  const terms = Array.from({ length: 13 }, (_, index) => {
-    const term = first.next(index * 2);
-    const t = getSolarTermTime(term);
-    const ts = chinaTimestamp({
-      year: t.getYear(),
-      month: t.getMonth(),
-      day: t.getDay(),
-      hour: t.getHour(),
-      minute: t.getMinute(),
-      second: t.getSecond(),
-    });
-    return { name: term.getName(), timestamp: ts };
-  });
+function calculateYearlyMonthWindows(year: number) {
+  const terms = getLichunYearBoundaries(year);
 
   return terms.slice(0, -1).map(({ name: jieName, timestamp: startTs }, idx) => {
     const endTs = terms[idx + 1].timestamp;
@@ -427,21 +385,40 @@ export function getYearlyMonthWindows(year: number) {
   });
 }
 
+const yearlyWindows = new Map<number, ReturnType<typeof calculateYearlyMonthWindows>>();
+
+export function getYearlyMonthWindows(year: number) {
+  return remember(yearlyWindows, year, 16, () => calculateYearlyMonthWindows(year))
+    .map((window) => ({ ...window }));
+}
+
+function calculateYearlyMidpoint(midTs: number, legacySanhe: boolean) {
+  const { ganzhi } = getDivinationTime(new Date(midTs));
+  const mid = chinaParts(midTs);
+  const sampleTime = `${formatDateYmd(mid.year, mid.month, mid.day)}T${pad2(mid.hour)}:${pad2(mid.minute)}:${pad2(mid.second)}+08:00`;
+  return {
+    monthGanZhi: ganzhi.month,
+    monthCalendar: scoreMonthVsYearGanZhi(ganzhi.month, ganzhi.year, legacySanhe),
+    sampleTime,
+  };
+}
+
+const yearlyMidpoints = new Map<number, ReturnType<typeof calculateYearlyMidpoint>>();
+
 export function buildYearlyMonthsTimeline(
   windows: ReturnType<typeof getYearlyMonthWindows>,
   bazi?: PersonalBaziSummary | null,
   ziweiMonthly?: readonly ZiweiMonthlySample[],
   qiSteps?: readonly LiuqiStep[],
+  legacySanhe = false,
 ): YearlyMonthSlice[] {
-  const ziweiByTimestamp = new Map(ziweiMonthly?.map((sample) => [sample.sampleTimestamp, sample]));
+  const ziweiByTimestamp = ziweiMonthly && new Map(ziweiMonthly.map((sample) => [sample.sampleTimestamp, sample]));
+  const baziSigma = bazi ? (isValidTwoCharGanZhi(bazi.natalPillars?.hour) ? 5.6 : 4.4) : undefined;
   return windows.map(({ jieName, startTs, endTs, midTs }, idx) => {
     const startParts = chinaParts(startTs);
     const endParts = chinaParts(endTs);
-    const gz = getDivinationTime(new Date(midTs)).ganzhi;
-    const yearGanZhi = gz.year;
-    const monthGanZhi = gz.month;
-
-    const monthCalendar = scoreMonthVsYearGanZhi(monthGanZhi, yearGanZhi);
+    const { monthGanZhi, monthCalendar, sampleTime } = legacySanhe ? calculateYearlyMidpoint(midTs, true)
+      : remember(yearlyMidpoints, midTs, 192, () => calculateYearlyMidpoint(midTs, false));
     let totalDelta = monthCalendar.delta;
 
     const qiStep = qiSteps && findLiuqiStepAt(qiSteps, midTs);
@@ -453,7 +430,7 @@ export function buildYearlyMonthsTimeline(
     const match = evaluatePillarMatch(monthGanZhi, bazi);
     totalDelta += match.scoreDelta;
 
-    const zw = ziweiByTimestamp.get(midTs);
+    const zw = ziweiByTimestamp?.get(midTs);
     const ziweiMutagens = zw?.mutagenPlacements?.map(
       (p) => `${p.star}化${p.mutagen}→${p.natalPalace}`,
     );
@@ -472,10 +449,7 @@ export function buildYearlyMonthsTimeline(
 
     const sigmas = [5.8];
     if (wuyunKind) sigmas.push(2.0);
-    if (bazi) {
-      const hasExactHour = isValidTwoCharGanZhi(bazi.natalPillars?.hour);
-      sigmas.push(hasExactHour ? 5.6 : 4.4);
-    }
+    if (baziSigma !== undefined) sigmas.push(baziSigma);
     if (zw) sigmas.push(3.5);
 
     const effectiveScale = computeEffectiveScale(sigmas, SCOPE_RHO.monthly);
@@ -492,8 +466,6 @@ export function buildYearlyMonthsTimeline(
     else if (match.harmonyNotes.length) noteParts.push(match.harmonyNotes.join('、'));
     if (zw) noteParts.push(`紫微采样日${zw.lunarDate}，流月叠${zw.natalPalaceName}`);
     if (!noteParts.length) noteParts.push(`${jieName}节令，流月${monthGanZhi}`);
-    const mid = chinaParts(midTs);
-    const sampleTime = `${formatDateYmd(mid.year, mid.month, mid.day)}T${pad2(mid.hour)}:${pad2(mid.minute)}:${pad2(mid.second)}+08:00`;
     noteParts.push(`节气月中点采样 ${sampleTime}`);
 
     return {

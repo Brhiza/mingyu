@@ -25,6 +25,7 @@ export interface MeihuaCalculation {
   objectTrigramIndex?: number;
   directionTrigramIndex?: number;
   totalWithTime?: number;
+  totalWithTimeExact?: string;
   month?: number;
   day?: number;
   yearZhi?: string;

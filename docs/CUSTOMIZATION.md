@@ -68,7 +68,10 @@ assets-root/
             │   └── 000.webp .. 077.webp
             ├── lenormand/
             │   └── 01.webp .. 36.webp
-            └── oracle/                # 可选：神谕卡套牌封面
+            ├── runes/                   # 可选：古弗萨克 24 枚卢恩符文牌面
+            │   ├── back.webp            # 可选：卢恩专用牌背（不提供时复用 tarot/back.webp）
+            │   └── 01.webp .. 24.webp   # 也兼容 001.webp .. 024.webp 或 fehu.webp 等符文 ID
+            └── oracle/                  # 可选：神谕卡套牌封面
                 └── 01.webp .. 60.webp
 ```
 

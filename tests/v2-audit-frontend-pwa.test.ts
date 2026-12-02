@@ -3,8 +3,26 @@ import { createHash, webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test, { type TestContext } from 'node:test';
 import vm from 'node:vm';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { currentLiveDivinationSnapshot } from '../src/app/components/divination/useAutoDivinationHistory';
-import { waitForCardBatch } from '../src/app/components/divination/CardDrawStudio';
+import { CardBackTile, waitForCardBatch } from '../src/app/components/divination/CardDrawStudio';
+import {
+  buildDivinationPayload,
+  validateDivinationFormInput,
+  type DivinationFormStateSnapshot,
+} from '../src/app/components/divination/divination-form-helpers';
+import { getZiweiCardsSpreadList, YAPAI_SPREAD_LIST } from '../src/app/components/divination/divination-shared';
+import {
+  CUSTOM_SHORTCUT_CATALOG,
+  DIVINATION_CARDS_SUB_ITEMS,
+  DIVINATION_FLAT_ITEMS,
+  HOME_INSTANT_CAST_CATALOG,
+  resolveDivinationTopTab,
+} from '../src/app/workspace-catalog';
+import { quickExecuteHomeTileAction, type HomeExecutionDeps } from '../src/app/workspace-home-actions';
+import { createShuffledYapaiDeck, createShuffledZiweiCardsDeck, drawNext } from '../src/interactive';
+import { yapaiInput, ziweiCardsInput } from '../src/schemas/divination';
 import { resolveApiOrigin, resolveBrandConfig } from '../src/brand-config';
 import { applyPwaUpdate, downloadOfflinePack, initPwaLifecycle, inspectOfflinePackStatus, type PwaOfflineManifest } from '../src/lib/pwa';
 import { ASSET_CACHE_NAME, ensureAssetPackage, getRemoteSkins, getSkinLogoUrl, loadAssetManifest, setCustomAssetOriginOverride, warmAssetPackageInBackground } from '../src/remote-assets';
@@ -62,6 +80,141 @@ function deferred<T>() {
   const promise = new Promise<T>((done) => { resolve = done; });
   return { promise, resolve };
 }
+
+test('新牌组可从牌卡分组和首页进入，牌背可用本地素材', () => {
+  for (const method of ['ziwei-cards', 'yapai'] as const) {
+    assert.equal(resolveDivinationTopTab(method), 'cards');
+    assert.equal(DIVINATION_FLAT_ITEMS.find(({ id }) => id === method)?.group, 'cards');
+    for (const catalog of [DIVINATION_CARDS_SUB_ITEMS, CUSTOM_SHORTCUT_CATALOG, HOME_INSTANT_CAST_CATALOG]) {
+      assert.ok(catalog.some(({ id }) => id === method));
+    }
+    const markup = renderToStaticMarkup(createElement(CardBackTile, { deckTheme: method }));
+    if (method === 'yapai') {
+      assert.match(markup, /<img[^>]+src="\/cards\/yapai\/back\.webp"/);
+      assert.match(markup, /alt="牙牌牌背"/);
+    } else {
+      assert.match(markup, /<svg/);
+      assert.doesNotMatch(markup, /<img|<link|\bsrc=/);
+    }
+  }
+});
+
+test('首页一键起占将三种牌卡术数分发至各自引擎', async (t) => {
+  useStorage(t);
+  const opened: Parameters<HomeExecutionDeps['openResult']>[0][] = [];
+  const deps: HomeExecutionDeps = {
+    isCurrent: () => true,
+    personalCases: [],
+    homeInstantTimeStandard: 'beijing',
+    homeInstantPlace: { displayName: '北京市', latitude: 39.9, longitude: 116.4 },
+    openHomeTileWorkbench(id) { assert.fail(`未完成一键起占：${id}`); },
+    setPreferredPersonalChartTab() {},
+    setCurrentDivinationMethod() {},
+    navigateToRoute() {},
+    async openResult(result) { opened.push(result); },
+  };
+  const question = '事情如何发展？';
+  const cases = [
+    ['runes', { question, runes: { spread: 'three' } }],
+    ['ziwei-cards', { question, ziweiCards: { spread: 'three' } }],
+    ['yapai', { question, yapai: { spread: 'classic-three' } }],
+  ] as const;
+  for (const [method, expected] of cases) {
+    await quickExecuteHomeTileAction(deps, method, ` ${question} `);
+    const result = opened.at(-1);
+    assert.equal(result?.activeMethod, method);
+    assert.deepEqual(result?.initialPayload, expected);
+    assert.equal((result?.initialResult as { method?: string })?.method, method);
+  }
+});
+
+test('紫微牌仅在三张牌阵提交三才视角，逐张抽满后提交星牌字符串 ID', async () => {
+  const form = {
+    method: 'ziwei-cards',
+    question: '事情如何发展？',
+    timeMode: 'custom',
+    customDate: '2026-08-24',
+    customTime: '15:30',
+    ziweiCardsSpread: 'three',
+    ziweiCardsThreeMode: 'situation',
+    ziweiCardsDeckScope: 'major',
+    ziweiCardsEnableSihua: false,
+    ziweiCardsDrawMode: 'interactive',
+    ziweiCardsDrawnCards: [],
+  } as DivinationFormStateSnapshot;
+  assert.match(validateDivinationFormInput(form) ?? '', /全部 3 张牌/);
+  const pending = ziweiCardsInput.parse(buildDivinationPayload(form));
+  assert.equal(pending.divinationTime, '2026-08-24T15:30:00+08:00');
+  assert.deepEqual(pending.ziweiCards, { spread: 'three', threeMode: 'situation', deckScope: 'major', enableSihua: false });
+  assert.deepEqual(getZiweiCardsSpreadList('situation').find(({ id }) => id === 'three')?.positions, ['处境', '阻力', '建议']);
+
+  const deck = await createShuffledZiweiCardsDeck({ deckScope: 'major' }, () => 0);
+  assert.equal(deck.length, 14);
+  assert.equal((await createShuffledZiweiCardsDeck({ deckScope: 'full' }, () => 0)).length, 28);
+  for (let index = 0; index < 3; index += 1) {
+    const { card } = await drawNext('ziwei-cards', 'three', form.ziweiCardsDrawnCards, undefined, {
+      ziweiThreeMode: 'situation', ziweiDeckScope: 'major', preShuffledDeck: deck, pickIndex: index,
+    });
+    form.ziweiCardsDrawnCards.push(card);
+  }
+  assert.equal(validateDivinationFormInput(form), null);
+  assert.deepEqual(form.ziweiCardsDrawnCards.map(({ position }) => position), ['处境', '阻力', '建议']);
+  assert.deepEqual(ziweiCardsInput.parse(buildDivinationPayload(form)).ziweiCards, {
+    ...pending.ziweiCards,
+    manualCardIds: ['tianji', 'taiyang', 'wuqu'],
+    selectionMode: 'interactive',
+  });
+  assert.deepEqual(ziweiCardsInput.parse(buildDivinationPayload({ ...form, ziweiCardsDrawMode: 'random' })).ziweiCards, {
+    ...pending.ziweiCards,
+    manualCardIds: ['tianji', 'taiyang', 'wuqu'],
+    selectionMode: 'random',
+  });
+  assert.deepEqual(ziweiCardsInput.parse(buildDivinationPayload({
+    ...form, ziweiCardsSpread: 'single', ziweiCardsDrawMode: 'manual',
+    ziweiCardsDrawnCards: [{ id: 1, cardId: 'ziwei', name: '紫微', position: '核心' }],
+  })).ziweiCards, {
+    spread: 'single', deckScope: 'major', enableSihua: false, manualCardIds: ['ziwei'], selectionMode: 'manual',
+  });
+});
+
+test('牙牌按牌阵校验抽取数量并保留数字 ID 与牌位顺序', async () => {
+  const form = {
+    method: 'yapai',
+    question: '事情如何发展？',
+    timeMode: 'current',
+    liveNowDate: new Date('2026-08-24T07:30:00Z'),
+    yapaiSpread: 'classic-three',
+    yapaiDrawMode: 'interactive',
+    yapaiDrawnCards: [],
+  } as DivinationFormStateSnapshot;
+  assert.match(validateDivinationFormInput(form) ?? '', /全部 9 张牌/);
+  assert.deepEqual(yapaiInput.parse(buildDivinationPayload(form)).yapai, { spread: 'classic-three' });
+  assert.deepEqual(YAPAI_SPREAD_LIST.map(({ id, cardCount }) => [id, cardCount]), [
+    ['classic-three', 9], ['single-set', 3], ['pair', 2], ['classical-full', 96],
+  ]);
+
+  const deck = await createShuffledYapaiDeck(() => 0);
+  assert.equal(deck.length, 32);
+  for (let index = 0; index < 9; index += 1) {
+    const { card } = await drawNext('yapai', 'classic-three', form.yapaiDrawnCards, undefined, {
+      preShuffledDeck: deck, pickIndex: index,
+    });
+    form.yapaiDrawnCards.push(card);
+  }
+  assert.equal(validateDivinationFormInput(form), null);
+  assert.deepEqual(form.yapaiDrawnCards.map(({ position }) => position), [
+    '上副1', '上副2', '上副3', '中副1', '中副2', '中副3', '下副1', '下副2', '下副3',
+  ]);
+  assert.deepEqual(yapaiInput.parse(buildDivinationPayload(form)).yapai, {
+    spread: 'classic-three', manualTileIds: [2, 3, 4, 5, 6, 7, 8, 9, 10], selectionMode: 'interactive',
+  });
+  assert.deepEqual(yapaiInput.parse(buildDivinationPayload({ ...form, yapaiDrawMode: 'random' })).yapai, {
+    spread: 'classic-three', manualTileIds: [2, 3, 4, 5, 6, 7, 8, 9, 10], selectionMode: 'random',
+  });
+  assert.deepEqual(yapaiInput.parse(buildDivinationPayload({
+    ...form, yapaiSpread: 'pair', yapaiDrawMode: 'manual', yapaiDrawnCards: form.yapaiDrawnCards.slice(0, 2),
+  })).yapai, { spread: 'pair', manualTileIds: [2, 3], selectionMode: 'manual' });
+});
 
 test('跨源草稿清除密钥和模型，诊断使用校验后的草稿，末个方案可删除', async (t) => {
   const { storage } = useStorage(t);
@@ -170,10 +323,13 @@ test('备份仅计实际保留的档案和对话，配额错误按数据键报�
   const history = 'mingyu.v2.history.records';
   const theme = 'mingyu-theme-mode';
   const storage = createStorage([compatibility, history, theme]);
-  storage.setItem(cases, JSON.stringify(Array.from({ length: 199 }, (_, id) => ({ id: String(id) }))));
+  storage.setItem(cases, JSON.stringify(Array.from({ length: 199 }, (_, id) => ({ id: String(id), year: 1990, month: 1, day: 1 }))));
   storage.setItem(AGENT_SESSIONS_STORAGE_KEY, JSON.stringify(Array.from({ length: 24 }, () => createEmptyAgentSession())));
   const summary = await importLocalDataBackupAsync(backup({
-    [cases]: '[{"id":"a"},{"id":"b"}]',
+    [cases]: JSON.stringify([
+      { id: 'a', year: 1990, month: 5, day: 15 },
+      { id: 'b', year: 1992, month: 8, day: 12 },
+    ]),
     [compatibility]: '[{"id":"c"}]',
     [history]: '[{"id":"h","method":"tarot"}]',
     [AGENT_SESSIONS_STORAGE_KEY]: JSON.stringify([createEmptyAgentSession(), createEmptyAgentSession()]),
@@ -214,7 +370,18 @@ test('导入历史在同一 IndexedDB 事务提交写入与淘汰，中止不会
   let failDelete = true;
 
   const database = {
-    transaction(stores: string[], mode: string) {
+    close() {},
+    transaction(stores: string[] | string, mode: string) {
+      if (mode === 'readonly') {
+        assert.equal(stores, HISTORY_META_STORE);
+        return { objectStore: () => ({
+          getAll() {
+            const request = { result: [...meta.values()], onsuccess() {} };
+            queueMicrotask(() => request.onsuccess());
+            return request;
+          },
+        }) };
+      }
       assert.deepEqual(stores, [HISTORY_META_STORE, HISTORY_RESULT_STORE]);
       assert.equal(mode, 'readwrite');
       const stagedMeta = new Map(meta);
@@ -266,25 +433,39 @@ test('导入历史在同一 IndexedDB 事务提交写入与淘汰，中止不会
     { ...row('new', '2025-01-01'), result: { summary: { title: '新记录' }, data: { id: 'new' } } },
     row('too-old', '2019-01-01'),
   ]) });
-  const failed = await importLocalDataBackupAsync(data);
-  assert.equal(failed.historyAdded, 0);
-  assert.deepEqual(failed.failedItems, [history]);
-  assert.equal(storage.getItem(history), null);
+  const preserved = await importLocalDataBackupAsync(data);
+  assert.equal(preserved.historyAdded, 0);
+  assert.equal(meta.size, MAX_DIVINATION_RECORDS);
   assert.equal(meta.has('new'), false);
   assert.equal(results.has('0'), true);
 
-  failDelete = false;
-  const success = await importLocalDataBackupAsync(data);
-  assert.equal(success.historyAdded, 1);
-  assert.equal(meta.size, MAX_DIVINATION_RECORDS);
-  assert.equal(meta.has('too-old'), false);
-  assert.equal(results.has('0'), false);
+  meta.delete('4999');
+  meta.set('0', { ...row('0', '2020-01-01') });
+  const atomicData = backup({ [history]: JSON.stringify([
+    { ...row('new', '2025-01-01'), result: { summary: { title: '新记录' }, data: { id: 'new' } } },
+  ]) });
+  const failed = await importLocalDataBackupAsync(atomicData);
+  assert.equal(failed.historyAdded, 1);
   assert.equal(results.has('new'), true);
   assert.equal(JSON.parse(storage.getItem(history)!)[0].id, 'new');
-  assert.deepEqual(operations[1], [
-    `put:${HISTORY_META_STORE}`, `put:${HISTORY_RESULT_STORE}`,
-    `delete:${HISTORY_META_STORE}`, `delete:${HISTORY_RESULT_STORE}`,
-  ]);
+
+  storage.removeItem(history);
+  meta.delete('new');
+  results.delete('new');
+  const rolledBack = await (async () => {
+    const { deleteDivinationRecord } = await import('../src/v2-ui/cases-store');
+    await deleteDivinationRecord('0');
+    return results.has('0');
+  })();
+  assert.equal(rolledBack, true);
+  assert.equal(storage.getItem(history), null);
+
+  failDelete = false;
+  const { deleteDivinationRecord } = await import('../src/v2-ui/cases-store');
+  await deleteDivinationRecord('0');
+  assert.equal(results.has('0'), false);
+  assert.ok(operations.at(-1)!.includes(`delete:${HISTORY_META_STORE}`));
+  assert.ok(operations.at(-1)!.includes(`delete:${HISTORY_RESULT_STORE}`));
 });
 
 test('实时结果必须与当前盘面和提示词请求同时匹配', () => {
@@ -382,10 +563,12 @@ const workspaceShell = '<div id="v2-workspace-root"></div><script type="module" 
 const assetResponse = (body: string, mime: string, status = 200) =>
   new Response(body, { status, headers: { 'content-type': mime } });
 
-function serviceWorker(cacheStorage: CacheStorage, fetcher: typeof fetch) {
+function serviceWorker(cacheStorage: CacheStorage, fetcher: typeof fetch, dataPrefixes: string[] = []) {
   const listeners = new Map<string, (event: Record<string, unknown>) => void>();
   vm.runInNewContext(readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8')
-    .replace("'__MINGYU_PRECACHE_ASSETS__'", "['/assets/current.js']"), {
+    .replace("'__MINGYU_PRECACHE_ASSETS__'", "['/assets/current.js']")
+    .replace("'__MINGYU_DATA_PREFIXES__'", JSON.stringify(dataPrefixes))
+    .replace("'__MINGYU_CARD_BACKS__'", "['/cards/runes/back.webp']"), {
     self: {
       location: { origin: swOrigin },
       clients: { async claim() {} },
@@ -394,6 +577,11 @@ function serviceWorker(cacheStorage: CacheStorage, fetcher: typeof fetch) {
     caches: cacheStorage, URL, Response, fetch: fetcher, crypto: webcrypto, setTimeout, clearTimeout,
   });
   return {
+    activate() {
+      let pending!: Promise<unknown>;
+      listeners.get('activate')!({ waitUntil: (promise: Promise<unknown>) => { pending = promise; } });
+      return pending;
+    },
     install() {
       let pending!: Promise<unknown>;
       listeners.get('install')!({ waitUntil: (promise: Promise<unknown>) => { pending = promise; } });
@@ -436,6 +624,38 @@ test('SW 拒绝缺件或 MIME 不符的核心壳，导航遇到 503 或非 HTML 
   await worker.install();
   assert.equal(await (await worker.fetch('/chart', 'document')).text(), workspaceShell);
   assert.equal(await (await worker.fetch('/history', 'document')).text(), workspaceShell);
+});
+
+test('SW 激活修剪过期分片与可变媒体，保留当前数据和默认卡背', async () => {
+  const storage = createCacheStorage();
+  const current = `/static-data/${'a'.repeat(64)}/tables.json`;
+  const old = `/static-data/${'b'.repeat(64)}/tables.json`;
+  const data = await storage.open('mingyu-v2-data-v1');
+  const remoteAssets = await storage.open('mingyu-remote-assets-v1');
+  const remoteImages = await storage.open('mingyu-remote-images-v1');
+  const put = (cache: Cache, path: string) => cache.put(swOrigin + path, Response.json({}));
+  await put(data, current);
+  await put(data, old);
+  await put(data, '/cards/runes/back.webp');
+  await put(await storage.open('mingyu-v2-data-obsolete'), old);
+  for (let index = 0; index < 260; index++) {
+    await put(data, `/cards/face-${index}.webp`);
+    await put(remoteAssets, `/pack-${index}.webp`);
+    await put(remoteImages, `/remote-${index}.webp`);
+  }
+  const worker = serviceWorker(storage, async () => Response.json({ network: true }), [current.slice(0, -'tables.json'.length)]);
+  await worker.activate();
+  assert.equal(await storage.has('mingyu-v2-data-obsolete'), false);
+  assert.ok(await data.match(swOrigin + current));
+  assert.ok(await data.match(swOrigin + '/cards/runes/back.webp'));
+  assert.equal(await data.match(swOrigin + old), undefined);
+  assert.equal((await data.keys()).length, 258);
+  assert.equal((await remoteAssets.keys()).length, 260);
+  assert.equal((await remoteImages.keys()).length, 256);
+  assert.equal(await data.match(swOrigin + '/cards/face-0.webp'), undefined);
+  assert.ok(await data.match(swOrigin + '/cards/face-259.webp'));
+  assert.deepEqual(await (await worker.fetch(old, '')).json(), { network: true });
+  assert.equal(await data.match(swOrigin + old), undefined);
 });
 
 test('离线包逐项检查当前可读桶，旧版命中需复制后才计入', async () => {
@@ -581,9 +801,12 @@ test('品牌 HTML、浏览器配置和 API 文档采用同一解析，默认 Ope
   assert.equal(runtime.description, brand.description);
   assert.equal(runtime.explicitAppOrigin, brand.explicitAppOrigin);
 
+  const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
   const api = generateOpenApiDocument(resolveApiOrigin(undefined, runtime));
+  assert.equal(api.info.version, packageJson.version);
   assert.equal(api.servers[0].url, 'https://brand.example');
-  assert.equal(generateOpenApiDocument().servers[0].url, '/');
+  const sameOrigin = generateOpenApiDocument().servers[0].url;
+  assert.equal(sameOrigin, '/');
   assert.deepEqual(api.security, [{}, { bearerAuth: [] }]);
   for (const path of ['/api/health', '/api/methods', '/api/schema', '/api/prompts'] as const) {
     assert.ok(api.paths[path].get.responses['401']);
@@ -593,5 +816,16 @@ test('品牌 HTML、浏览器配置和 API 文档采用同一解析，默认 Ope
   assert.match(md, new RegExp(`全部 ${methodIds.length} 种术数方法`));
   assert.match(md, /"full" \\\| "compact"/);
   assert.doesNotMatch(md, /your-mingyu-domain\.example|全量 42/);
-  assert.match(generateApiDocsHtml(api.servers[0].url), /const configuredOrigin = "https:\/\/brand\.example"/);
+  const brandedDocs = generateApiDocsHtml(api.servers[0].url);
+  const sameOriginDocs = generateApiDocsHtml(sameOrigin);
+  assert.match(brandedDocs, /data-configured-origin="https:\/\/brand\.example"/);
+  assert.match(sameOriginDocs, /data-configured-origin="">\/<\/code>/);
+  for (const docs of [brandedDocs, sameOriginDocs]) {
+    const scripts = [...docs.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+    assert.deepEqual(scripts.map(([, attributes]) => attributes), [
+      ' id="raw-markdown-data" type="application/json"',
+      ' defer src="/api-docs/app.js"',
+    ]);
+    assert.equal(scripts[1][2], '');
+  }
 });

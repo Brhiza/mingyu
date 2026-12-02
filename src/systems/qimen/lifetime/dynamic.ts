@@ -1,18 +1,18 @@
 import { birthTimezoneMinutes } from '../../birth-time';
-import { getSolarTermTime } from '../../calendar';
-import { SolarDay, SolarTerm } from 'tyme4ts';
-import { createTimezoneOffsetReader, createUtcTimestamp, formatCivilDateTime, getCivilDateTimeAtFixedOffset, resolveCivilDayStart } from '../../huangji/civil-time';
+import { getSolarTermBoundary, getSolarYmdDaySixtyCycle } from '../../calendar';
+import { createTimezoneOffsetReader, createUtcTimestamp, formatCivilDateTime, getCivilDateTimeAtFixedOffset, getUtcDateParts, resolveCivilDateThreshold, resolveCivilDayStart, resolveCivilDayWindow, shiftUtcTimestampByTimezone } from '../../shared/civil-time';
+import { getBranchIndex, getSixtyCycleIndex, getSixtyCycleName, LIUCHONG_MAP, type EarthlyBranch } from '../../ganzhi-foundation';
 import { branchPalaces } from '../palace';
 import { generateQimen } from '../chart';
 import type { QimenData } from '../types';
-import type { LifetimeStage } from './stages';
+import { isQimenLifetimeStageActive, type LifetimeStage } from './stages';
 import type { DecadalStage } from './decadal';
 
 type Stage = LifetimeStage | DecadalStage;
 export interface DynamicRange { startDate: string; endDate: string }
 export interface DynamicContext { timezone: number; timeZoneId?: string }
 export interface DynamicFact {
-  kind: 'annual' | 'month-clash' | 'daily';
+  kind: 'annual' | 'month-clash' | 'daily' | 'calendar-note';
   label: string;
   stageIndices: number[];
   interval?: { startTimestamp: number; endTimestamp: number; endExclusive: true };
@@ -29,8 +29,6 @@ export interface DynamicFact {
 }
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
-const opposite: Record<string, string> = { 子: '午', 丑: '未', 寅: '申', 卯: '酉', 辰: '戌', 巳: '亥', 午: '子', 未: '丑', 申: '寅', 酉: '卯', 戌: '辰', 亥: '巳' };
-const monthTerm: Record<string, number> = { 寅: 3, 卯: 5, 辰: 7, 巳: 9, 午: 11, 未: 13, 申: 15, 酉: 17, 戌: 19, 亥: 21, 子: 23, 丑: 1 };
 const pad = (n: number) => String(n).padStart(2, '0');
 const dateText = (year: number, month: number, day: number) => `${String(year).padStart(4, '0')}-${pad(month)}-${pad(day)}`;
 function parseDate(value: string) {
@@ -38,37 +36,37 @@ function parseDate(value: string) {
   if (!match) throw new Error('动态日期须为 YYYY-MM-DD。');
   const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
   const stamp = createUtcTimestamp(year, month - 1, day);
-  const check = new Date(stamp);
-  if (year < 1900 || year > 2200 || check.getUTCFullYear() !== year || check.getUTCMonth() + 1 !== month || check.getUTCDate() !== day) throw new Error('动态日期须为 1900 至 2200 年的有效公历日。');
+  const check = getUtcDateParts(new Date(stamp));
+  if (year < 1900 || year > 2200 || check.year !== year || check.month !== month || check.day !== day) throw new Error('动态日期须为 1900 至 2200 年的有效公历日。');
   return { year, month, day, stamp };
 }
 function termInstant(year: number, index: number) {
-  const t = getSolarTermTime(SolarTerm.fromIndex(year, index));
-  return createUtcTimestamp(t.getYear(), t.getMonth() - 1, t.getDay(), t.getHour() - 8, t.getMinute(), t.getSecond());
+  return getSolarTermBoundary(year, index).utcTimestamp;
 }
 const offsetReaders = new WeakMap<DynamicContext, (instant: number) => number>();
 function offsetAt(timestamp: number, context: DynamicContext) {
-  let offset = context.timezone;
   if (context.timeZoneId) {
     let reader = offsetReaders.get(context);
     if (!reader) {
       reader = createTimezoneOffsetReader(context.timeZoneId);
       offsetReaders.set(context, reader);
     }
-    offset = reader(timestamp);
+    return reader(timestamp);
   }
-  return birthTimezoneMinutes(offset);
+  return birthTimezoneMinutes(context.timezone) / 60;
 }
-function local(timestamp: number, context: DynamicContext) { return getCivilDateTimeAtFixedOffset(new Date(timestamp), offsetAt(timestamp, context) / 60); }
+function local(timestamp: number, context: DynamicContext) { return getCivilDateTimeAtFixedOffset(new Date(timestamp), offsetAt(timestamp, context)); }
 function localDate(timestamp: number, context: DynamicContext) { const p = local(timestamp, context); return dateText(p.year, p.month, p.day); }
 function dayStart(parts: { year: number; month: number; day: number }, context: DynamicContext) {
-  return resolveCivilDayStart({ ...parts, timezone: context.timeZoneId ? undefined : context.timezone, timeZoneId: context.timeZoneId }).utcTimestamp;
+  if (context.timeZoneId) {
+    // 跳日的零点阈值落在跳变瞬时，与下一有效日期共用边界。
+    return resolveCivilDateThreshold({ ...parts, timeZoneId: context.timeZoneId }).firstStartUtcMs;
+  }
+  return resolveCivilDayStart({ ...parts, timezone: context.timezone }).utcTimestamp;
 }
-function shiftedDay(stamp: number, amount: number) { const d = new Date(stamp + amount * DAY); return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() }; }
+function shiftedDay(stamp: number, amount: number) { return getUtcDateParts(new Date(stamp + amount * DAY)); }
 function stageAtInstant(stages: readonly Stage[], instant: number, date: string) {
-  return stages.filter((s) => 'startDateTime' in s && s.startDateTime && 'endDateTimeExclusive' in s && s.endDateTimeExclusive
-    ? Date.parse(s.startDateTime) <= instant && instant < Date.parse(s.endDateTimeExclusive)
-    : s.calendarStart <= date && date <= s.calendarEnd).map((s) => s.stageIndex);
+  return stages.filter((stage) => isQimenLifetimeStageActive(stage, instant, date)).map((stage) => stage.stageIndex);
 }
 function stageAtDate(stages: readonly Stage[], date: string) { return stages.filter((s) => s.calendarStart <= date && date <= s.calendarEnd).map((s) => s.stageIndex); }
 function stagesInInterval(stages: readonly Stage[], start: number, end: number, context: DynamicContext) {
@@ -84,8 +82,13 @@ function lifetimeYearFacts(method: QimenData['method'], year: number, context: D
   const key = JSON.stringify([method, year, context.timeZoneId ?? context.timezone]);
   let facts = yearFacts.get(key);
   if (!facts) {
-    const sample = createUtcTimestamp(year, 5, 15, 12), offset = offsetAt(sample, context);
-    const chart = generateQimen(new Date(sample), method, 'year', 'chaibu', undefined, offset, context.timeZoneId, { evidence: false, seasonality: false });
+    const sample = createUtcTimestamp(year, 5, 15, 12);
+    const offsetMs = Math.round(offsetAt(sample, context) * HOUR);
+    const minutes = Math.trunc(offsetMs / 60_000);
+    const residualMs = offsetMs - minutes * 60_000;
+    // Keep the annual chart's wall clock and the instant used for solar terms separate.
+    const chart = generateQimen(new Date(sample + residualMs), method, 'year', 'chaibu',
+      residualMs ? new Date(sample) : undefined, minutes, context.timeZoneId, { evidence: false, seasonality: false });
     facts = Object.freeze({ ganzhi: chart.ganzhi.year, classicPatterns: chart.classicPatterns });
     if (yearFacts.size >= 128) yearFacts.delete(yearFacts.keys().next().value!);
     yearFacts.set(key, facts);
@@ -131,13 +134,13 @@ export function scanLifetimeDynamic(chart: QimenData, stages: readonly Stage[], 
       if (natal.shenPan.god === '六合') { topics.add('marriage'); topics.add('partnership'); supports.push('太岁宫同见六合，传统神象关联合作与协调。'); }
       if (chart.voidBranches?.includes(branch)) supports.push(`流年支${branch}同本命旬空，形成填实条件。`);
       if (chart.horseStar?.branch === branch) { topics.add('relocation'); supports.push(`流年支${branch}同本命驿马，传统取象涉及迁动。`); }
-      if (chart.horseStar && opposite[chart.horseStar.branch] === branch) { topics.add('relocation'); supports.push(`流年支${branch}冲本命驿马${chart.horseStar.branch}，传统取象涉及迁动。`); }
+      if (chart.horseStar && LIUCHONG_MAP[chart.horseStar.branch as EarthlyBranch] === branch) { topics.add('relocation'); supports.push(`流年支${branch}冲本命驿马${chart.horseStar.branch}，传统取象涉及迁动。`); }
       for (const pattern of yearChart.classicPatterns ?? []) if (pattern.palaces.includes(palace)) {
         if (pattern.type === 'good') supports.push(`年盘吉格「${pattern.name}」命中太岁宫。`);
         if (pattern.type === 'bad') constraints.push(`年盘凶格「${pattern.name}」命中太岁宫。`);
       }
       facts.push({ kind: 'annual', label: `${year}年${phase}（${ganzhi}）`, stageIndices: stagesInInterval(stages, a, b, context), interval: { startTimestamp: a, endTimestamp: b, endExclusive: true }, flowYear: ganzhi, branch, palace, details, supports, constraints, topics: [...topics] });
-      const clash = opposite[branch], index = monthTerm[clash];
+      const clash = LIUCHONG_MAP[branch as EarthlyBranch], index = (getBranchIndex(clash) * 2 + 23) % 24;
       const instant = termInstant(clash === '丑' ? flowYear + 1 : flowYear, index);
       if (instant >= a && instant < b) {
         const date = localDate(instant, context), localTime = formatCivilDateTime(local(instant, context));
@@ -146,22 +149,32 @@ export function scanLifetimeDynamic(chart: QimenData, stages: readonly Stage[], 
     }
   }
   const groups = new Map<string, NonNullable<DynamicFact['dates']>>();
-  const firstDayCycle = SolarDay.fromYmd(start.year, start.month, start.day).getLunarDay().getSixtyCycle();
+  const firstDayIndex = getSixtyCycleIndex(getSolarYmdDaySixtyCycle(start.year, start.month, start.day));
   const date = new Date(start.stamp);
-  for (let stamp = start.stamp, offset = 0; stamp <= end.stamp; stamp += DAY, offset++) {
+  for (let stamp = start.stamp, dayIndex = firstDayIndex; stamp <= end.stamp; stamp += DAY, dayIndex++) {
     date.setTime(stamp);
-    const year = date.getUTCFullYear(), month = date.getUTCMonth() + 1, day = date.getUTCDate(), text = dateText(year, month, day);
+    const { year, month, day } = getUtcDateParts(date);
+    const text = dateText(year, month, day);
     if (context.timeZoneId) {
-      // Verify local noon with sampled offsets; unusual gaps or overlaps fall back to full resolver.
+      // 当地正午有效即可确认该日存在；遇跳时再核对完整日期窗口。
       const noon = stamp + 12 * HOUR, offsets = new Set([-36, 0, 36].map((hours) => offsetAt(noon + hours * HOUR, context)));
       const candidates = [...offsets].filter((offset) => {
-        const p = local(noon - offset * 60_000, context);
+        const p = local(shiftUtcTimestampByTimezone(noon, -offset), context);
         return p.year === year && p.month === month && p.day === day && p.hour === 12 && p.minute === 0 && p.second === 0;
       });
-      if (candidates.length !== 1) throw new Error(`${context.timeZoneId} 的 ${text} 当地正午不存在或存在歧义。`);
+      if (!candidates.length) {
+        try {
+          resolveCivilDayWindow({ year, month, day, timeZoneId: context.timeZoneId });
+        } catch (error) {
+          if (!(error instanceof Error) || !error.message.endsWith('整日不存在。')) throw error;
+          facts.push({ kind: 'calendar-note', label: `${text} 当地公历日缺失`, stageIndices: stageAtDate(stages, text),
+            details: [`${context.timeZoneId} 的 ${text} 整日不存在，已跳过该日的日支扫描。`], supports: [], constraints: [] });
+          continue;
+        }
+      }
     }
-    const ganzhi = firstDayCycle.next(offset).getName(), branch = ganzhi[1];
-    const relations = [chart.voidBranches?.includes(branch) ? '本命空亡填实' : '', chart.horseStar?.branch === branch ? '日支同本命驿马' : '', chart.horseStar && opposite[chart.horseStar.branch] === branch ? '日支冲本命驿马' : ''].filter(Boolean);
+    const ganzhi = getSixtyCycleName(dayIndex), branch = ganzhi[1];
+    const relations = [chart.voidBranches?.includes(branch) ? '本命空亡填实' : '', chart.horseStar?.branch === branch ? '日支同本命驿马' : '', chart.horseStar && LIUCHONG_MAP[chart.horseStar.branch as EarthlyBranch] === branch ? '日支冲本命驿马' : ''].filter(Boolean);
     for (const relation of relations) {
       const key = `${year}:${relation}`, list = groups.get(key) ?? [];
       list.push({ date: text, ganzhi, relation, stageIndices: stageAtDate(stages, text) }); groups.set(key, list);

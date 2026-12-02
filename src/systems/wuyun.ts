@@ -82,6 +82,9 @@ export function wuyun(input: Input, now: string) {
 export function promptForWuyun(data: Record<string, unknown>, input: Input, now: string) {
   const result = calculateWuyunLiuqi(input.wuyun);
   const expected = result;
-  if (!sameJsonValue(data.chart, expected)) throw new Error('五运六气盘面与年份或年干支不一致。');
+  const { guestMovementDivergentSteps: _steps, ...historical } = expected;
+  const limitations = [...historical.limitations];
+  limitations[2] = '客运五步太少依《素问·六元正纪大论》及吴谦《运气要诀》“重角羽”口径推演（部分后世注本如《类经图翼》另依十干太少直替，除丁壬年外四五运不同）。';
+  if (!sameJsonValue(data.chart, expected) && !sameJsonValue(data.chart, { ...historical, limitations })) throw new Error('五运六气盘面与年份或年干支不一致。');
   return buildPrompt(result, input.question, input.prompt, now);
 }

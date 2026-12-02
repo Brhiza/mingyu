@@ -1,6 +1,7 @@
+import { formatTaiyiAdjudication } from './taiyi/adjudication';
 import type { z } from 'zod';
 import type { taiyiInput } from '../schema';
-import { generateTaiyi } from './taiyi/chart';
+import { buildTaiyiChart, getTaiyiGanZhiFromDate, getTaiyiSolsticeBoundaries, type generateTaiyi } from './taiyi/chart';
 import { sameJsonValue } from '../json-value';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt-selection';
 import { evaluateTaiyiSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
@@ -13,7 +14,7 @@ import {
 } from './classics';
 import reference from './taiyi-reference.json';
 import { assertRangePillars, parseDivinationRange, partitionDivinationRange } from './divination-range';
-import { getDivinationTime } from './calendar';
+import { historicalBeijingLabelToUtcTimestamp, utcTimestampToHistoricalBeijingLabel } from './calendar';
 
 type Input = z.infer<typeof taiyiInput>;
 type Settings = Input['taiyi'];
@@ -169,20 +170,59 @@ function buildTaiyiExtendedAnalysis(result: ReturnType<typeof generateTaiyi>): s
   ].join('\n\n');
 }
 
-async function compute(settings: Settings, now: string) {
+const HOUR_GATES = {
+  阳遁: ['开门', '生门', '惊门', '休门'],
+  阴遁: ['杜门', '死门', '伤门', '景门'],
+} as const;
+
+async function resolveHourDirectGate(
+  yinYang: '阳遁' | '阴遁',
+  solstice: NonNullable<ReturnType<typeof buildTaiyiChart>['hourSolstice']>,
+  chartClock: Date,
+  longitude?: number,
+) {
+  const startClock = longitude === undefined ? solstice.utcTimestamp
+    : (await import('./astronomy/true-solar')).trueSolarTime(new Date(solstice.utcTimestamp), longitude).effectiveTimestamp;
+  const doubleHour = (instant: number) => Math.floor((instant + 9 * 3_600_000) / 7_200_000);
+  const elapsed = doubleHour(historicalBeijingLabelToUtcTimestamp(chartClock.getTime())) - doubleHour(startClock);
+  const gateIndex = Math.floor(elapsed / 30) % 4;
+  const startTimestamp = utcTimestampToHistoricalBeijingLabel(solstice.utcTimestamp);
+  return {
+    solstice: solstice.name, startTimestamp, accumulatedHours: elapsed + 1, gateIndex,
+    ...(startTimestamp !== solstice.utcTimestamp ? { startUtcTimestamp: solstice.utcTimestamp } : {}),
+    hourInGate: elapsed % 30 + 1, gate: HOUR_GATES[yinYang][gateIndex],
+    source: '《太乙金镜式经》卷一·推八门用法',
+  };
+}
+
+async function compute(settings: Settings, now: string, compat?: { legacyTrueSolar?: boolean }) {
   const scope = settings.scope ?? 'year';
   const date = scope === 'year' ? undefined : new Date(settings.date ?? now);
-  const correction = date && settings.timeStandard === 'true-solar' ? (await import('./astronomy/true-solar')).trueSolarTime(date, settings.longitude!) : undefined;
+  const legacyTrueSolar = Boolean(compat?.legacyTrueSolar);
+  const correction = date && settings.timeStandard === 'true-solar'
+    ? (await import('./astronomy/true-solar')).trueSolarTime(
+        legacyTrueSolar ? date : new Date(historicalBeijingLabelToUtcTimestamp(date.getTime())),
+        settings.longitude!,
+      )
+    : undefined;
   const input = scope === 'year'
     ? { scope, year: settings.year!, ...(settings.ganZhi ? { ganZhi: settings.ganZhi } : {}) }
     : { scope, date: date!.toISOString(), ...(settings.ganZhi ? { ganZhi: settings.ganZhi } : {}), ...(settings.timeStandard ? { timeStandard: settings.timeStandard } : {}), ...(settings.longitude !== undefined ? { longitude: settings.longitude } : {}) };
-  const result = scope === 'year'
-    ? generateTaiyi({ scope, year: settings.year, ganZhi: settings.ganZhi })
-    : generateTaiyi({ scope, date: correction ? new Date(correction.effectiveTimestamp) : date, ...(correction ? { termReferenceDate: date } : {}), ganZhi: settings.ganZhi });
-  return { input, result, correction };
+  const chartClock = correction
+    ? new Date(legacyTrueSolar ? correction.effectiveTimestamp : utcTimestampToHistoricalBeijingLabel(correction.effectiveTimestamp))
+    : date;
+  const { chart, hourSolstice } = scope === 'year'
+    ? buildTaiyiChart({ scope, year: settings.year, ganZhi: settings.ganZhi })
+    : buildTaiyiChart({ scope, date: chartClock, ...(correction ? { termReferenceDate: date } : {}), ganZhi: settings.ganZhi });
+  const hourDirectGate = hourSolstice && !legacyTrueSolar
+    ? await resolveHourDirectGate(chart.yinYang, hourSolstice, chartClock!, correction?.longitude)
+    : undefined;
+  return { input, result: { ...chart, ...(hourDirectGate ? { hourDirectGate } : {}) }, correction };
 }
 
-function buildPrompt(result: ReturnType<typeof generateTaiyi>, question: string, options: Input['prompt'], now: string, correction?: Awaited<ReturnType<typeof compute>>['correction']) {
+type TaiyiChartWithPrompt = Awaited<ReturnType<typeof compute>>['result'];
+
+function buildPrompt(result: TaiyiChartWithPrompt, question: string, options: Input['prompt'], now: string, correction?: Awaited<ReturnType<typeof compute>>['correction']) {
   const scope = scopes[result.scope];
   if (options?.scope && options.scope !== scope) throw new Error('提示词时间范围与太乙计式不一致。');
   const selection = resolvePromptSelection('taiyi', options, scope);
@@ -239,8 +279,10 @@ function buildPrompt(result: ReturnType<typeof generateTaiyi>, question: string,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     correction ? `【时间】\n经度 ${correction.longitude}°；经度修正 ${correction.longitudeCorrectionMinutes.toFixed(3)} 分钟，均时差 ${correction.equationOfTimeMinutes.toFixed(3)} 分钟；日时按真太阳时钟表，节气、年月及阴阳遁按实际起局时刻。提示词时间：${now}。` : `【时间】\n提示词时间：${now}。`,
     result.prompt,
+    result.hourDirectGate ? `【时计直门（卷一时节法）】\n${result.hourDirectGate.source}，${result.hourDirectGate.solstice}交节（${new Date(result.hourDirectGate.startTimestamp + 8 * 3_600_000).toISOString().slice(0, 19).replace('T', ' ')}，北京时间）起积时。${result.yinYang}第${result.hourDirectGate.accumulatedHours}时辰，时节法按${result.hourDirectGate.gate}直使（本门第${result.hourDirectGate.hourInGate}时辰，每三十时辰换门）；上文盘面与下文三门具否判据均依积数240周对照直使（${result.conditions.threeGates.directGate}），两法并列对照。` : '',
     buildTaiyiExtendedAnalysis(result),
     `【主客算与将神制衡关系】\n${analyzeTaiyiRelations(result).text}`,
+    `【主客判据】\n${formatTaiyiAdjudication(result.adjudication)} 定目${result.setEyePosition}，按本计支六合复算得${result.setCount}。${options?.includeClassics ? `\n典据：${result.adjudication.sources.join('、')}。` : ''}`,
     `【模型口径】\n${result.model.precision}`,
     `【计算与条件】\n${evidence.calculationSteps
       .filter((item) => !['taiyi:calculation:three-gates', 'taiyi:calculation:five-generals', 'taiyi:calculation:yinyang-harmony'].includes(item.key))
@@ -266,7 +308,7 @@ function buildPrompt(result: ReturnType<typeof generateTaiyi>, question: string,
 }
 
 type Range = NonNullable<Input['range']>;
-type Chart = Omit<ReturnType<typeof generateTaiyi>, 'prompt'>;
+type Chart = Omit<TaiyiChartWithPrompt, 'prompt'>;
 type TaiyiRange = { kind: 'range'; input: { range: Range; taiyi: Settings }; source: { startTimestamp: number; endTimestamp: number; endExclusive: true; timezone: 'UTC+08:00' }; status: 'stable' | 'conditional'; branches: Array<{ startTimestamp: number; endTimestamp: number; endExclusive: true; chart: Chart }> };
 
 function chartFacts(chart: ReturnType<typeof generateTaiyi>) {
@@ -274,20 +316,34 @@ function chartFacts(chart: ReturnType<typeof generateTaiyi>) {
   return JSON.stringify(facts);
 }
 
-export async function generateTaiyiRange(range: Range, settings: Settings): Promise<TaiyiRange> {
+export async function generateTaiyiRange(
+  range: Range,
+  settings: Settings,
+  compat?: { legacyTrueSolar?: boolean },
+): Promise<TaiyiRange> {
+  const legacyTrueSolar = Boolean(compat?.legacyTrueSolar);
   const { start, end } = parseDivinationRange(range, '太乙');
   if ((settings.scope ?? 'year') === 'year' || settings.date || settings.year !== undefined) throw new Error('太乙范围起局仅支持不指定单一日期的月、日、时计。');
   const make = async (timestamp: number) => {
-    const actual = new Date(timestamp), value = await compute({ ...settings, date: actual.toISOString() }, actual.toISOString());
+    const actual = new Date(timestamp), value = await compute({ ...settings, date: actual.toISOString() }, actual.toISOString(), compat);
     if (range.pillars) {
-      const date = value.correction ? new Date(value.correction.effectiveTimestamp) : actual;
-      const clock = getDivinationTime(date).ganzhi, term = getDivinationTime(actual).ganzhi;
-      const pillars = { ...clock, year: term.year, month: term.month };
-      assertRangePillars(range.pillars, pillars, '太乙');
+      const date = value.correction
+        ? new Date(legacyTrueSolar ? value.correction.effectiveTimestamp : utcTimestampToHistoricalBeijingLabel(value.correction.effectiveTimestamp))
+        : actual;
+      assertRangePillars(range.pillars, getTaiyiGanZhiFromDate(date, actual), '太乙');
     }
     return value;
   };
-  const segments = await partitionDivinationRange({ start, end }, settings, { label: '太乙', calculate: make, fingerprint: (value) => chartFacts(value.result) });
+  const nextSolstice = !legacyTrueSolar && settings.scope === 'hour' ? getTaiyiSolsticeBoundaries(new Date(start)).next : undefined;
+  const extraCuts = nextSolstice ? [utcTimestampToHistoricalBeijingLabel(nextSolstice.utcTimestamp)] : [];
+  const segments = await partitionDivinationRange({ start, end }, settings, {
+    label: '太乙',
+    termTimestampBasis: 'historical-beijing-label',
+    trueSolarClockBasis: legacyTrueSolar ? 'utc' : 'historical-beijing-label',
+    extraCuts,
+    calculate: make,
+    fingerprint: (value) => chartFacts(value.result),
+  });
   const branches = segments.map(({ startTimestamp, endTimestamp, endExclusive, first }) => {
     const { prompt: _prompt, ...chart } = first.result;
     return { startTimestamp, endTimestamp, endExclusive, chart };
@@ -295,10 +351,16 @@ export async function generateTaiyiRange(range: Range, settings: Settings): Prom
   return { kind: 'range', input: { range, taiyi: settings }, source: { startTimestamp: start, endTimestamp: end, endExclusive: true, timezone: 'UTC+08:00' }, status: branches.length === 1 ? 'stable' : 'conditional', branches };
 }
 
-async function rangePrompt(range: TaiyiRange, question: string, options: Input['prompt'], now: string) {
+async function rangePrompt(
+  range: TaiyiRange,
+  question: string,
+  options: Input['prompt'],
+  now: string,
+  compat?: { legacyTrueSolar?: boolean },
+) {
   const format = (timestamp: number) => `${new Date(timestamp + 8 * 3_600_000).toISOString().slice(0, 19).replace('T', ' ')}（北京时间）`;
   const sections = await Promise.all(range.branches.map(async (branch, index) => {
-    const { result, correction } = await compute({ ...range.input.taiyi, date: new Date(branch.startTimestamp).toISOString() }, now);
+    const { result, correction } = await compute({ ...range.input.taiyi, date: new Date(branch.startTimestamp).toISOString() }, now, compat);
     return `【分支 ${index + 1}】\n${format(branch.startTimestamp)} 至 ${format(branch.endTimestamp)}（起点含、终点不含）；以下盘面时间为该分支起点的代表时刻。\n${buildPrompt(result, question, options, now, correction).text}`;
   }));
   const standard = range.input.taiyi.timeStandard === 'true-solar' ? `真太阳时（经度 ${range.input.taiyi.longitude}°）` : '北京时间';
@@ -307,8 +369,46 @@ async function rangePrompt(range: TaiyiRange, question: string, options: Input['
   return { text };
 }
 
-function withoutCachedEvidence(range: TaiyiRange) {
-  return { ...range, branches: range.branches.map((branch) => { const { evidenceAnalysis: _evidence, ...chart } = branch.chart; return { ...branch, chart }; }) };
+function sameSavedTaiyiChart(value: unknown, expected: Chart) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const { evidenceAnalysis: _cached, ...saved } = value as Record<string, unknown>;
+  const { evidenceAnalysis: _rebuilt, ...rebuilt } = expected;
+  let adjudication: unknown = rebuilt.adjudication;
+  if (!Object.hasOwn(saved, 'adjudication')) adjudication = undefined;
+  else if (saved.adjudication && typeof saved.adjudication === 'object' && !Object.hasOwn(saved.adjudication, 'ruleBasis')) {
+    const { ruleBasis, formations, host, guest, ...facts } = rebuilt.adjudication;
+    const previousFormation = ({ classification, direction, ...formation }: typeof formations[number]) => ({
+      ...formation, direction: direction === '外' ? '内' : direction === '内' ? '外' : null,
+    });
+    adjudication = {
+      ...facts,
+      formations: formations.map(previousFormation),
+      host: { ...host, constraints: host.constraints.map(previousFormation) },
+      guest: { ...guest, constraints: guest.constraints.map(previousFormation) },
+    };
+  }
+  const comparable = {
+    ...rebuilt, adjudication,
+    ...(!Object.hasOwn(saved, 'hourDirectGate') && { hourDirectGate: undefined }),
+  };
+  if (sameJsonValue(saved, comparable)) return true;
+  if (Object.hasOwn(saved, 'adjudication') || Object.hasOwn(saved, 'setEyePosition')) return false;
+  const { setEyePosition: _eye, ...historical } = comparable;
+  const precision = '年计按积年起局；月计按逐月节气换局；日、时计采用现代历法定位，时计按冬夏至分阴阳遁；三门、五将、阴阳和按所列《太乙金镜式经》条文复算，仍属于传统规则条件';
+  return sameJsonValue(saved, { ...historical, model: { ...historical.model, precision } });
+}
+
+function matchesSavedTaiyiRange(saved: TaiyiRange, expected: TaiyiRange) {
+  const { branches, ...metadata } = saved;
+  const { branches: expectedBranches, ...expectedMetadata } = expected;
+  return sameJsonValue(metadata, expectedMetadata)
+    && branches.length === expectedBranches.length
+    && branches.every((branch, index) => {
+      if (!branch || typeof branch !== 'object') return false;
+      const { chart, ...interval } = branch;
+      const { chart: expectedChart, ...expectedInterval } = expectedBranches[index];
+      return sameJsonValue(interval, expectedInterval) && sameSavedTaiyiChart(chart, expectedChart);
+    });
 }
 
 export async function promptForTaiyiRange(data: unknown, input: Input, now: string) {
@@ -316,8 +416,21 @@ export async function promptForTaiyiRange(data: unknown, input: Input, now: stri
   const saved = data as TaiyiRange;
   if (saved.kind !== 'range' || !saved.input || !Array.isArray(saved.branches)) throw new Error('太乙范围结果缺少原始输入或分支。');
   const expected = await generateTaiyiRange(input.range, input.taiyi);
-  if (!sameJsonValue(withoutCachedEvidence(saved), withoutCachedEvidence(expected))) throw new Error('太乙范围结果与原始输入不一致。');
-  return rangePrompt(expected, input.question, input.prompt, now);
+  if (matchesSavedTaiyiRange(saved, expected)) {
+    return rangePrompt(expected, input.question, input.prompt, now);
+  }
+  const allowsLegacyTrueSolar = Boolean(
+    input.taiyi.timeStandard === 'true-solar'
+    && saved.branches.length > 0
+    && saved.branches.every((branch) => branch?.chart && typeof branch.chart === 'object' && !Object.hasOwn(branch.chart, 'hourDirectGate')),
+  );
+  if (allowsLegacyTrueSolar) {
+    const legacyExpected = await generateTaiyiRange(input.range, input.taiyi, { legacyTrueSolar: true });
+    if (matchesSavedTaiyiRange(saved, legacyExpected)) {
+      return rangePrompt(legacyExpected, input.question, input.prompt, now, { legacyTrueSolar: true });
+    }
+  }
+  throw new Error('太乙范围结果与原始输入不一致。');
 }
 
 export async function taiyi(input: Input, now: string) {
@@ -339,8 +452,16 @@ export async function promptForTaiyi(data: Record<string, unknown>, input: Input
   if ((input.taiyi.scope ?? 'year') !== 'year' && !input.taiyi.date) throw new Error('太乙结果缺少原始起局时刻。');
   const { result, correction } = await compute(input.taiyi, now);
   if (!data.chart || typeof data.chart !== 'object' || Array.isArray(data.chart)) throw new Error('太乙结果缺少盘面。');
-  const { evidenceAnalysis: _cached, ...saved } = data.chart as Record<string, unknown>;
-  const { evidenceAnalysis: _rebuilt, prompt: _prompt, ...expected } = result;
-  if (!sameJsonValue(saved, expected)) throw new Error('太乙盘面与计式或起局资料不一致。');
-  return buildPrompt(result, input.question, input.prompt, now, correction);
+  const { prompt: _prompt, ...expected } = result;
+  if (sameSavedTaiyiChart(data.chart, expected)) {
+    return buildPrompt(result, input.question, input.prompt, now, correction);
+  }
+  if (input.taiyi.timeStandard === 'true-solar' && !Object.hasOwn(data.chart, 'hourDirectGate')) {
+    const legacy = await compute(input.taiyi, now, { legacyTrueSolar: true });
+    const { prompt: _legacyPrompt, ...legacyExpected } = legacy.result;
+    if (sameSavedTaiyiChart(data.chart, legacyExpected)) {
+      return buildPrompt(legacy.result, input.question, input.prompt, now, legacy.correction);
+    }
+  }
+  throw new Error('太乙盘面与计式或起局资料不一致。');
 }

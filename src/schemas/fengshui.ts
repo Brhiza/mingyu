@@ -54,7 +54,7 @@ export const bazhaiInput = z.object({
 
 export const xuankongInput = z.object({
   ...base, question: requiredQuestion,
-  construction: z.object({ year: z.number().int().min(1900).max(2100), month: z.number().int().min(1).max(12).optional(), day: z.number().int().min(1).max(31).optional() }).strict().describe('建造或起运公历年份；提供月日时以北京时间当地日核对立春。'),
+  construction: z.object({ year: z.number().int().min(1864).max(2100), month: z.number().int().min(1).max(12).optional(), day: z.number().int().min(1).max(31).optional() }).strict().describe('建造或起运公历年份；提供月日时以北京时间当地日核对立春。'),
   orientation: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('mountain'), sitMountain: z.string().length(1) }).strict(),
     degreeMeasurement(['sit', 'facing']),

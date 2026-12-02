@@ -1,6 +1,25 @@
+import { LIUREN_RI_DE, LU_SHEN, MONTH_TIAN_DE, MONTH_TIAN_MA, SANHE_SHENSHA } from '../shared/shensha-tables';
 import type { LiurenShenShaFact } from './types';
 import { getYiMa } from './relations';
 import { DAY_STEM_RESIDENCE_MAP, DIZHI } from './plate';
+
+export function getLiurenNetRules(dayBranch: string, dayStem: string) {
+  const residence = DAY_STEM_RESIDENCE_MAP[dayStem] ?? dayBranch;
+  const index = DIZHI.indexOf(residence as (typeof DIZHI)[number]);
+  const branchIndex = DIZHI.indexOf(dayBranch as (typeof DIZHI)[number]);
+  return {
+    residence,
+    heavenNet: DIZHI[(index + 1) % 12],
+    earthOpposite: { ruleId: 'di-wang-tian-luo-opposite', target: DIZHI[(index + 7) % 12] },
+    earthDayAhead: { ruleId: 'di-wang-day-branch-ahead', target: DIZHI[(branchIndex + 1) % 12] },
+  };
+}
+
+/** 卷一逐月表按四月一周排地支。 */
+export function legacyLiurenMonthVirtue(monthBranch: string) {
+  const index = '寅卯辰巳午未申酉戌亥子丑'.indexOf(monthBranch);
+  return index < 0 ? undefined : '巳寅亥申'[index % 4];
+}
 
 /**
  * 按《六壬大全》分层计算无需本命资料即可确定的月煞和日煞。
@@ -10,15 +29,16 @@ export function buildShenShaFacts(
   monthBranch: string,
   dayBranch: string,
   dayStem: string,
-): LiurenShenShaFact[] {
-  const facts: LiurenShenShaFact[] = [];
+) {
+  type Fact = LiurenShenShaFact & { ruleId?: string };
+  const facts: Fact[] = [];
   const commonLimitations = [
     '只定位神煞所在干支',
     '须核对是否入课、入传或临干支',
     '不得单项定吉凶',
   ];
   const addFact = (
-    fact: Omit<LiurenShenShaFact, 'sources' | 'limitations'> & {
+    fact: Omit<Fact, 'sources' | 'limitations'> & {
       source: string;
     },
   ) => {
@@ -54,21 +74,7 @@ export function buildShenShaFacts(
     });
   }
 
-  const jieShaMap: Record<string, string> = {
-    子: '巳',
-    申: '巳',
-    辰: '巳',
-    亥: '申',
-    卯: '申',
-    未: '申',
-    寅: '亥',
-    午: '亥',
-    戌: '亥',
-    巳: '寅',
-    酉: '寅',
-    丑: '寅',
-  };
-  const jieSha = jieShaMap[monthBranch];
+  const jieSha = SANHE_SHENSHA[monthBranch]?.jiesha;
   if (jieSha) {
     addFact({
       name: '劫煞',
@@ -82,21 +88,7 @@ export function buildShenShaFacts(
     });
   }
 
-  const wangShenMap: Record<string, string> = {
-    子: '亥',
-    申: '亥',
-    辰: '亥',
-    亥: '寅',
-    卯: '寅',
-    未: '寅',
-    寅: '巳',
-    午: '巳',
-    戌: '巳',
-    巳: '申',
-    酉: '申',
-    丑: '申',
-  };
-  const wangShen = wangShenMap[monthBranch];
+  const wangShen = SANHE_SHENSHA[monthBranch]?.wangshen;
   if (wangShen) {
     addFact({
       name: '亡神',
@@ -110,21 +102,7 @@ export function buildShenShaFacts(
     });
   }
 
-  const xianChiMap: Record<string, string> = {
-    寅: '卯',
-    午: '卯',
-    戌: '卯',
-    亥: '子',
-    卯: '子',
-    未: '子',
-    申: '酉',
-    子: '酉',
-    辰: '酉',
-    巳: '午',
-    酉: '午',
-    丑: '午',
-  };
-  const xianChi = xianChiMap[monthBranch];
+  const xianChi = SANHE_SHENSHA[monthBranch]?.taohua;
   if (xianChi) {
     addFact({
       name: '咸池',
@@ -168,48 +146,30 @@ export function buildShenShaFacts(
     });
   }
 
-  const residenceBranch = DAY_STEM_RESIDENCE_MAP[dayStem] ?? dayBranch;
-  const residenceIndex = DIZHI.findIndex((branch) => branch === residenceBranch);
-  if (residenceIndex >= 0) {
-    const tianLuo = DIZHI[(residenceIndex + 1) % DIZHI.length];
-    const diWang = DIZHI[(residenceIndex + 7) % DIZHI.length];
+  const { residence, heavenNet, earthOpposite, earthDayAhead } = getLiurenNetRules(dayBranch, dayStem);
+  if (DIZHI.some((branch) => branch === residence)) {
+    const input = `${dayStem}(寄${residence})`;
+    const dayBased = { targetType: '地支', category: '罗网神煞', basis: '日干', input } as const;
     addFact({
-      name: '天罗',
-      target: tianLuo,
-      targetType: '地支',
-      category: '罗网神煞',
-      basis: '日干',
-      input: `${dayStem}(寄${residenceBranch})`,
+      ...dayBased, name: '天罗', target: heavenNet,
       rule: '日前一位（日干寄宫前一支）为天罗',
       source: '《六壬大全》卷七/卷九《罗网课》',
     });
     addFact({
-      name: '地网',
-      target: diWang,
-      targetType: '地支',
-      category: '罗网神煞',
-      basis: '日干',
-      input: `${dayStem}(寄${residenceBranch})`,
-      rule: '天罗对冲之支为地网（另有日支前一位为地网一说）',
+      ...dayBased, name: '地网', ...earthOpposite,
+      rule: '天罗对冲之支为地网',
       source: '《六壬大全》卷七/卷九《罗网课》',
     });
   }
+  if (DIZHI.some((branch) => branch === dayBranch)) {
+    addFact({
+      name: '地网', ...earthDayAhead, targetType: '地支', category: '罗网神煞',
+      basis: '日支', input: dayBranch, rule: '日支前一位为地网',
+      source: '《六壬大全》卷九《订讹》罗网、卷十干支天罗地网',
+    });
+  }
 
-  const tianDeMap: Record<string, string> = {
-    寅: '丁',
-    卯: '申',
-    辰: '壬',
-    巳: '辛',
-    午: '亥',
-    未: '甲',
-    申: '癸',
-    酉: '寅',
-    戌: '丙',
-    亥: '乙',
-    子: '巳',
-    丑: '庚',
-  };
-  const tianDe = tianDeMap[monthBranch];
+  const tianDe = MONTH_TIAN_DE[monthBranch];
   if (tianDe) {
     addFact({
       name: '天德',
@@ -223,21 +183,9 @@ export function buildShenShaFacts(
     });
   }
 
-  const yueDeMap: Record<string, string> = {
-    寅: '丙',
-    午: '丙',
-    戌: '丙',
-    申: '壬',
-    子: '壬',
-    辰: '壬',
-    亥: '甲',
-    卯: '甲',
-    未: '甲',
-    巳: '庚',
-    酉: '庚',
-    丑: '庚',
-  };
-  const yueDe = yueDeMap[monthBranch];
+  // 卷一逐月表的正月巳位是地支落点。这里依卷八德庆课的干神起例，
+  // 同《六壬粹言》卷三“德神会聚”所用的丙、甲、壬、庚次序。
+  const yueDe = SANHE_SHENSHA[monthBranch]?.yuede;
   if (yueDe) {
     addFact({
       name: '月德',
@@ -246,26 +194,12 @@ export function buildShenShaFacts(
       category: '逐月神煞',
       basis: '月建',
       input: monthBranch,
-      rule: '寅午戌月丙、申子辰月壬、亥卯未月甲、巳酉丑月庚',
-      source: '《六壬大全》卷一“逐月神煞”表',
+      rule: '寅午戌月丙、申子辰月壬、亥卯未月甲、巳酉丑月庚（取天干；卷一逐月表正月巳为地支读法）',
+      source: '《六壬大全》卷八“德庆课”月德诀',
     });
   }
 
-  const tianMaMap: Record<string, string> = {
-    寅: '午',
-    卯: '申',
-    辰: '戌',
-    巳: '子',
-    午: '寅',
-    未: '辰',
-    申: '午',
-    酉: '申',
-    戌: '戌',
-    亥: '子',
-    子: '寅',
-    丑: '辰',
-  };
-  const tianMa = tianMaMap[monthBranch];
+  const tianMa = MONTH_TIAN_MA[monthBranch];
   if (tianMa) {
     addFact({
       name: '天马',
@@ -279,19 +213,7 @@ export function buildShenShaFacts(
     });
   }
 
-  const riDeMap: Record<string, string> = {
-    甲: '寅',
-    己: '寅',
-    乙: '申',
-    庚: '申',
-    丙: '巳',
-    辛: '巳',
-    丁: '亥',
-    壬: '亥',
-    戊: '巳',
-    癸: '巳',
-  };
-  const riDe = riDeMap[dayStem];
+  const riDe = LIUREN_RI_DE[dayStem];
   if (riDe) {
     addFact({
       name: '日德',
@@ -305,19 +227,7 @@ export function buildShenShaFacts(
     });
   }
 
-  const luMap: Record<string, string> = {
-    甲: '寅',
-    乙: '卯',
-    丙: '巳',
-    丁: '午',
-    戊: '巳',
-    己: '午',
-    庚: '申',
-    辛: '酉',
-    壬: '亥',
-    癸: '子',
-  };
-  const lu = luMap[dayStem];
+  const lu = LU_SHEN[dayStem];
   if (lu) {
     addFact({
       name: '日禄',

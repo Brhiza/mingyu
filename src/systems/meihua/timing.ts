@@ -1,7 +1,8 @@
-import { isKe, isSheng } from '../calendar';
+import { BRANCH_WUXING, EARTHLY_BRANCHES, isKe, isSheng } from '../ganzhi-foundation';
+import { trigrams } from './trigrams';
 
 /** 动爻、体用与月令只给相对触发条件，不换算固定日期。 */
-export function estimateYingQi(params: {
+export function estimateYingQiText(params: {
   movingYaoIndex: number;
   tiElement: string;
   yongElement: string;
@@ -37,4 +38,48 @@ export function estimateYingQi(params: {
     periods.push(`体卦月令${seasonState}，可作应期偏缓的盘内参考`);
   }
   return periods;
+}
+
+type Trigram = { name: string; element: string };
+const xiantianNumbers = Object.fromEntries(Object.entries(trigrams).map(([number, gua]) => [gua.name, Number(number)]));
+
+export function estimateYingQi(params: Parameters<typeof estimateYingQiText>[0] & {
+  ti: Trigram;
+  yong: Trigram;
+  changedTi: Trigram;
+  changedYong: Trigram;
+  interTi: Trigram;
+  interYong: Trigram;
+  directionTiming?: { totalWithTime: number; timeZhiIndex: number };
+}) {
+  const { ti, yong, changedTi, changedYong, interTi, interYong, movingYaoIndex, directionTiming } = params;
+  const scale = '动事先验较近的时日，静事先验较远的月度；实际单位按事项期限核验';
+  const base = directionTiming?.totalWithTime ?? xiantianNumbers[ti.name] + xiantianNumbers[yong.name] + movingYaoIndex;
+  const numberTrigger = directionTiming
+    ? { kind: '方位数基数' as const, base, scale, timeZhiIndex: directionTiming.timeZhiIndex,
+        condition: `物象卦数、方位卦数加时支序${directionTiming.timeZhiIndex}得${base}。${scale}` }
+    : { kind: '先天数基数' as const, base, scale, condition: `${ti.name}${yong.name}先天卦数加动爻位得${base}。${scale}` };
+  const windows = ([['主卦', ti, yong], ['变卦', changedTi, changedYong]] as const).flatMap(([stage, body, use]) => {
+    const window = (kind: '用卦当令' | '制克护体', elements: readonly string[]) => {
+      const branches = EARTHLY_BRANCHES.filter((branch) => elements.includes(BRANCH_WUXING[branch]));
+      return { kind, stage, elements, branches, condition: stage + kind + '可观察' + elements.join('、') + '气的' + branches.join('、') + '月日' };
+    };
+    const windows = [window('用卦当令', [use.element])];
+    if (isKe(use.element, body.element)) {
+      windows.push(window('制克护体', [...new Set(Object.values(BRANCH_WUXING))].filter((element) => isKe(element, use.element) || isSheng(element, body.element))));
+    }
+    return windows;
+  });
+  const interElements = [interTi.element, interYong.element];
+  const interPressure = interElements.some((element) => isKe(element, ti.element) || isSheng(ti.element, element));
+  return {
+    description: estimateYingQiText(params),
+    candidateTriggers: [
+      numberTrigger,
+      ...windows,
+      { kind: '互卦转折' as const, elements: interElements, condition: '体互' + interTi.name + '、用互' + interYong.name
+        + (interPressure ? '见克泄，观察中程约束是否解除或投入是否下降' : '观察中程配合、资源或外部条件是否实际接续') },
+    ],
+    boundary: '以上均为条件窗口，卦数与支月支日不确定应验日期。',
+  };
 }

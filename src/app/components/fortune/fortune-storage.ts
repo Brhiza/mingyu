@@ -1,8 +1,9 @@
+import { isReadingMessageList, type ReadingMessage } from '../../../lib/reading-messages';
 import type { FortuneScope } from '../../../systems/fortune/types';
 
 export const WEEKDAY_HEADERS = ['一', '二', '三', '四', '五', '六', '日'] as const;
 
-const FORTUNE_REPORT_STORAGE_KEY = 'mingyu.v2.fortune.reports';
+export const FORTUNE_REPORT_STORAGE_KEY = 'mingyu.v2.fortune.reports';
 const DAILY_HEXAGRAM_STORAGE_KEY = 'mingyu.v2.daily-hexagram.v1';
 const MAX_SAVED_FORTUNE_REPORTS = 15;
 
@@ -55,7 +56,7 @@ export function writeTodayDailyHexagram(record: SavedDailyHexagramRecord): void 
 }
 
 export interface SavedFortuneReportEntry {
-  messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+  messages: ReadingMessage[];
   status: string;
   updatedAt: number;
 }
@@ -79,6 +80,7 @@ export function buildFortuneReportKey(
   month: number,
   day: number,
   caseId: string | null,
+  fingerprint?: string,
 ): string {
   const target =
     scope === 'daily'
@@ -86,16 +88,37 @@ export function buildFortuneReportKey(
       : scope === 'monthly'
         ? `${year}-${pad2(month)}`
         : String(year);
-  return `${scope}:${target}:${caseId ?? 'general'}`;
+  const key = `${scope}:${target}:${caseId ?? 'general'}`;
+  return fingerprint ? `${key}:v2:${fingerprint}` : key;
 }
 
-export function readSavedFortuneReports(): Record<string, SavedFortuneReportEntry> {
-  if (typeof window === 'undefined') return {};
+export function sanitizeFortuneReports(value: Record<string, unknown>): Record<string, SavedFortuneReportEntry> {
+  return Object.fromEntries(Object.entries(value).filter(
+    (entry): entry is [string, SavedFortuneReportEntry] => {
+      const report = entry[1] as Partial<SavedFortuneReportEntry> | null;
+      return Boolean(report && typeof report === 'object' &&
+        typeof report.status === 'string' && Number.isFinite(report.updatedAt) &&
+        isReadingMessageList(report.messages));
+    },
+  ));
+}
+
+export function mergeFortuneReports(
+  local: Record<string, SavedFortuneReportEntry>,
+  incoming: Record<string, SavedFortuneReportEntry>,
+): { reports: Record<string, SavedFortuneReportEntry>; changed: boolean } {
+  const newer = Object.entries(incoming).filter(([key, report]) =>
+    !Object.hasOwn(local, key) || report.updatedAt > local[key]!.updatedAt);
+  return { reports: { ...local, ...Object.fromEntries(newer) }, changed: newer.length > 0 };
+}
+
+export function readSavedFortuneReports(storage?: Storage): Record<string, SavedFortuneReportEntry> {
   try {
-    const raw = window.localStorage.getItem(FORTUNE_REPORT_STORAGE_KEY);
+    const target = storage ?? (typeof window === 'undefined' ? undefined : window.localStorage);
+    const raw = target?.getItem(FORTUNE_REPORT_STORAGE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, SavedFortuneReportEntry>) : {};
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? sanitizeFortuneReports(parsed) : {};
   } catch {
     return {};
   }
@@ -103,17 +126,19 @@ export function readSavedFortuneReports(): Record<string, SavedFortuneReportEntr
 
 export function writeSavedFortuneReport(
   key: string,
-  messages: Array<{ role: 'user' | 'assistant'; content: string }>,
+  messages: ReadingMessage[],
   status: string,
 ): void {
   if (typeof window === 'undefined' || messages.length === 0) return;
   try {
-    const store = readSavedFortuneReports();
-    store[key] = { messages, status, updatedAt: Date.now() };
-    const entries = Object.entries(store)
-      .sort((a, b) => (b[1]?.updatedAt ?? 0) - (a[1]?.updatedAt ?? 0))
+    const store = { ...readSavedFortuneReports(), [key]: { messages, status, updatedAt: Date.now() } };
+    const entries = Object.entries(store);
+    const isFingerprinted = ([reportKey]: [string, SavedFortuneReportEntry]) => /:v2:[0-9a-z]+$/.test(reportKey);
+    const recent = entries.filter(isFingerprinted)
+      .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
       .slice(0, MAX_SAVED_FORTUNE_REPORTS);
-    window.localStorage.setItem(FORTUNE_REPORT_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
+    const snapshots = entries.filter((entry) => !isFingerprinted(entry));
+    window.localStorage.setItem(FORTUNE_REPORT_STORAGE_KEY, JSON.stringify(Object.fromEntries([...snapshots, ...recent])));
   } catch {}
 }
 
@@ -121,7 +146,7 @@ export function removeSavedFortuneReport(key: string): void {
   if (typeof window === 'undefined') return;
   try {
     const store = readSavedFortuneReports();
-    if (!(key in store)) return;
+    if (!Object.hasOwn(store, key)) return;
     delete store[key];
     window.localStorage.setItem(FORTUNE_REPORT_STORAGE_KEY, JSON.stringify(store));
   } catch {}

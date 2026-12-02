@@ -1,8 +1,7 @@
-import { SolarTerm } from 'tyme4ts';
-import { createUtcTimestamp } from '../huangji/civil-time';
+import { createUtcTimestamp, shiftUtcTimestampByTimezone } from '../shared/civil-time';
 import { birthTimezoneMinutes, civilShichenHours, resolveBirthCivilDay, resolveBirthClock } from '../birth-time';
 import { mountainTrigram, trigrams } from '../compass';
-import { isKe, isSheng } from '../calendar';
+import { getSolarTermBoundary, isKe, isSheng } from '../calendar';
 import { bazhaiPalaces } from './palaces';
 export { bazhaiPalaces } from './palaces';
 
@@ -66,8 +65,7 @@ export function birthYearCandidates(input: { year: number; month?: number; day?:
     if (input.timezone !== undefined || input.timeZoneId !== undefined || input.applyChinaDst) throw new Error('仅有年份时不接受时区设置。');
     return { years: [input.year - 1, input.year], status: '交界双候选' as const, rule: '未提供出生月日，列出立春前后年份候选。' };
   }
-  const term = SolarTerm.fromIndex(input.year, 3).getJulianDay().getSolarTime();
-  const boundary = createUtcTimestamp(term.getYear(), term.getMonth() - 1, term.getDay(), term.getHour() - 8, term.getMinute(), term.getSecond());
+  const { utcTimestamp: boundary } = getSolarTermBoundary(input.year, 3);
   const { year, month, day, clock, timezone, timeZoneId, applyChinaDst } = input;
   if (clock && 'hour' in clock) {
     const birth = resolveBirthClock({ year, month, day, ...clock, timezone, timeZoneId, applyChinaDst });
@@ -82,8 +80,8 @@ export function birthYearCandidates(input: { year: number; month?: number; day?:
   const years = new Set<number>();
   const include = (start: number, end: number, offset: number) => {
     if (requiredOffset !== undefined && offset !== requiredOffset) return;
-    const from = Math.max(start, wallStart - offset * 3_600_000);
-    const to = Math.min(end, wallEnd - offset * 3_600_000);
+    const from = Math.max(start, shiftUtcTimestampByTimezone(wallStart, -offset));
+    const to = Math.min(end, shiftUtcTimestampByTimezone(wallEnd, -offset));
     if (from >= to) return;
     if (from < boundary) years.add(year - 1);
     if (to > boundary) years.add(year);

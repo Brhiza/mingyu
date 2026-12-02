@@ -1,3 +1,5 @@
+import { freezeJsonValue } from '../../json-value';
+
 export type AyanamsaSchool =
   | 'lahiri'
   | 'raman'
@@ -36,7 +38,7 @@ export interface NakshatraMeta {
   lord: GrahaKey;
 }
 
-export const RASHIS: readonly RashiMeta[] = [
+export const RASHIS = freezeJsonValue<readonly RashiMeta[]>([
   { index: 0, sanskrit: 'Mesha', english: 'Aries', zhCN: '白羊座', lord: 'mars', element: '火', modality: '本位' },
   { index: 1, sanskrit: 'Vrishabha', english: 'Taurus', zhCN: '金牛座', lord: 'venus', element: '土', modality: '固定' },
   { index: 2, sanskrit: 'Mithuna', english: 'Gemini', zhCN: '双子座', lord: 'mercury', element: '风', modality: '变动' },
@@ -49,9 +51,9 @@ export const RASHIS: readonly RashiMeta[] = [
   { index: 9, sanskrit: 'Makara', english: 'Capricorn', zhCN: '摩羯座', lord: 'saturn', element: '土', modality: '本位' },
   { index: 10, sanskrit: 'Kumbha', english: 'Aquarius', zhCN: '水瓶座', lord: 'saturn', element: '风', modality: '固定' },
   { index: 11, sanskrit: 'Meena', english: 'Pisces', zhCN: '双鱼座', lord: 'jupiter', element: '水', modality: '变动' },
-] as const;
+]);
 
-export const GRAHA_NAMES: Record<GrahaKey, { zh: string; sanskrit: string }> = {
+export const GRAHA_NAMES = freezeJsonValue<Record<GrahaKey, { zh: string; sanskrit: string }>>({
   sun: { zh: '太阳', sanskrit: 'Surya' },
   moon: { zh: '月亮', sanskrit: 'Chandra' },
   mars: { zh: '火星', sanskrit: 'Mangala' },
@@ -61,17 +63,17 @@ export const GRAHA_NAMES: Record<GrahaKey, { zh: string; sanskrit: string }> = {
   saturn: { zh: '土星', sanskrit: 'Shani' },
   rahu: { zh: '罗睺', sanskrit: 'Rahu' },
   ketu: { zh: '计都', sanskrit: 'Ketu' },
-};
+});
 
 export interface GrahaDignityRule {
-  ownSigns: number[];
+  ownSigns: readonly number[];
   moolatrikona?: { sign: number; minDeg: number; maxDeg: number };
   exaltation: { sign: number; peakDeg?: number };
   debilitation: { sign: number; deepDeg?: number };
-  specialAspects: number[];
+  specialAspects: readonly number[];
 }
 
-export const GRAHA_DIGNITY_RULES: Record<GrahaKey, GrahaDignityRule> = {
+export const GRAHA_DIGNITY_RULES = freezeJsonValue<Record<GrahaKey, GrahaDignityRule>>({
   sun: {
     ownSigns: [4],
     moolatrikona: { sign: 4, minDeg: 0, maxDeg: 20 },
@@ -133,9 +135,9 @@ export const GRAHA_DIGNITY_RULES: Record<GrahaKey, GrahaDignityRule> = {
     debilitation: { sign: 1 },
     specialAspects: [5, 9],
   },
-};
+});
 
-export const NAKSHATRAS_27: readonly NakshatraMeta[] = [
+export const NAKSHATRAS_27 = freezeJsonValue<readonly NakshatraMeta[]>([
   { index: 0, sanskrit: 'Ashwini', zhCN: '马头宿（阿什维尼）', suyaoZh: '娄宿', lord: 'ketu' },
   { index: 1, sanskrit: 'Bharani', zhCN: '大阴宿（巴拉尼）', suyaoZh: '胃宿', lord: 'venus' },
   { index: 2, sanskrit: 'Krittika', zhCN: '剃刀宿（克里提卡）', suyaoZh: '昴宿', lord: 'sun' },
@@ -163,9 +165,9 @@ export const NAKSHATRAS_27: readonly NakshatraMeta[] = [
   { index: 24, sanskrit: 'Purva Bhadrapada', zhCN: '前贤足宿（前跋陀罗）', suyaoZh: '室宿', lord: 'jupiter' },
   { index: 25, sanskrit: 'Uttara Bhadrapada', zhCN: '后贤足宿（后跋陀罗）', suyaoZh: '壁宿', lord: 'saturn' },
   { index: 26, sanskrit: 'Revati', zhCN: '丰饶宿（瑞瓦蒂）', suyaoZh: '奎宿', lord: 'mercury' },
-] as const;
+]);
 
-export const VIMSHOTTARI_ORDER: readonly GrahaKey[] = [
+export const VIMSHOTTARI_ORDER = freezeJsonValue<readonly GrahaKey[]>([
   'ketu',
   'venus',
   'sun',
@@ -175,9 +177,9 @@ export const VIMSHOTTARI_ORDER: readonly GrahaKey[] = [
   'jupiter',
   'saturn',
   'mercury',
-] as const;
+]);
 
-export const VIMSHOTTARI_YEARS: Record<GrahaKey, number> = {
+export const VIMSHOTTARI_YEARS = freezeJsonValue<Record<GrahaKey, number>>({
   ketu: 7,
   venus: 20,
   sun: 6,
@@ -187,9 +189,9 @@ export const VIMSHOTTARI_YEARS: Record<GrahaKey, number> = {
   jupiter: 16,
   saturn: 19,
   mercury: 17,
-};
+});
 
-export const YOGAKARAKA_BY_LAGNA: Record<number, GrahaKey[]> = {
+export const YOGAKARAKA_BY_LAGNA = freezeJsonValue<Readonly<Record<number, readonly GrahaKey[]>>>({
   0: [],
   1: ['saturn'],
   2: [],
@@ -202,9 +204,9 @@ export const YOGAKARAKA_BY_LAGNA: Record<number, GrahaKey[]> = {
   9: ['venus'],
   10: ['venus'],
   11: [],
-};
+});
 
-export const VEDIC_SCHOOL_LABELS: Record<'parashari' | 'kp' | 'jaimini' | 'timing', { label: string; task: string; basis: string }> = {
+export const VEDIC_SCHOOL_LABELS = freezeJsonValue<Record<'parashari' | 'kp' | 'jaimini' | 'timing', { label: string; task: string; basis: string }>>({
   parashari: {
     label: '帕拉沙里古典派（Parashari）',
     task: '以整宫制（Rasi D1）、九分盘（D9）、行星尊贵与 Graha Drishti 特殊相位为核心判断格局成败。',
@@ -225,12 +227,18 @@ export const VEDIC_SCHOOL_LABELS: Record<'parashari' | 'kp' | 'jaimini' | 'timin
     task: '以 Vimshottari 120 年大运主线为核心，结合 Yogini 与 Ashtottari 辅运评估大运/中运主星的 D1/D9/D10 表现。',
     basis: 'Vimshottari / Yogini / Ashtottari 三运同参规范',
   },
-};
+});
 
-export const VEDIC_AYANAMSA_LABELS: Record<AyanamsaSchool, string> = {
+export const VEDIC_AYANAMSA_LABELS = freezeJsonValue<Record<AyanamsaSchool, string>>({
   lahiri: 'Lahiri（印度官方历法标准）',
   raman: 'B.V. Raman（拉曼体系）',
   krishnamurti: 'Krishnamurti（KP 体系）',
   fagan_bradley: 'Fagan-Bradley（西方恒星标准）',
   yukteshwar: 'Sri Yukteswar（尤克泰斯瓦体系）',
-};
+});
+
+// Moolatrikona uses a start-inclusive, end-exclusive interval within its sign.
+export function isMoolatrikona(key: GrahaKey, sign: number, degree: number): boolean {
+  const interval = GRAHA_DIGNITY_RULES[key].moolatrikona;
+  return interval !== undefined && sign === interval.sign && degree >= interval.minDeg && degree < interval.maxDeg;
+}

@@ -53,18 +53,23 @@ const testFiles = readdirSync('tests')
 const tsc = fileURLToPath(import.meta.resolve('typescript/bin/tsc'));
 await runStep('typecheck', process.execPath, [tsc, '--noEmit']);
 await runStep('test', process.execPath, ['--import', 'tsx', '--test', ...testFiles]);
-await runStep('build', process.execPath, ['./node_modules/vite/bin/vite.js', 'build']);
-await runStep('build:mcp', process.execPath, [
-  './node_modules/vite/bin/vite.js',
-  'build',
-  '--config',
-  'vite.mcp.config.ts',
-]);
 await runStep('build:cli', process.execPath, [
   './node_modules/vite/bin/vite.js',
   'build',
   '--config',
   'vite.cli.config.ts',
+]);
+await runStep(
+  'build',
+  process.execPath,
+  ['./node_modules/vite/bin/vite.js', 'build'],
+  { MINGYU_SKILL_CLI_PATH: 'dist-cli/mingyu.mjs' },
+);
+await runStep('build:mcp', process.execPath, [
+  './node_modules/vite/bin/vite.js',
+  'build',
+  '--config',
+  'vite.mcp.config.ts',
 ]);
 await runStep('check:mcp-profile', process.execPath, ['scripts/check-mcp-profile.mjs']);
 await runStep('check:worker-profile', process.execPath, ['scripts/check-worker-profile.mjs']);

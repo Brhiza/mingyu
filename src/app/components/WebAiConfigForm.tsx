@@ -19,7 +19,8 @@ import {
   fetchBuiltinAiStatus,
   getActiveWebAiProfileId,
   getWebAiMode,
-  isChatAgentActive,
+  isWebAiConfigured,
+  isWebAiEnabled,
   loadWebAiProfiles,
   readCustomWebAiConfig,
   saveWebAiProfile,
@@ -56,7 +57,7 @@ export interface WebAiConfigFormProps {
 }
 
 export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
-  const [aiReady, setAiReady] = React.useState(() => isChatAgentActive());
+  const [aiReady, setAiReady] = React.useState(() => isWebAiEnabled() && isWebAiConfigured());
   const [aiMode, setAiMode] = React.useState<WebAiMode>(() => getWebAiMode());
   const [builtinStatus, setBuiltinStatus] = React.useState<{ builtinEnabled: boolean; model?: string }>({
     builtinEnabled: false,
@@ -99,6 +100,7 @@ export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
     setApiKey(next.apiKey ?? '');
     setModel(next.model);
     setWebAiSaved(false);
+    setWebAiMsg('');
   };
 
   const getValidatedDraft = () => {
@@ -119,7 +121,7 @@ export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
 
   React.useEffect(() => {
     const sync = () => {
-      setAiReady(isChatAgentActive());
+      setAiReady(isWebAiEnabled() && isWebAiConfigured());
       setAiMode(getWebAiMode());
       setProfiles(loadWebAiProfiles());
       setActiveProfileId(getActiveWebAiProfileId());
@@ -166,7 +168,7 @@ export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
     setProfiles(loadWebAiProfiles());
     setActiveProfileId(savedProfile.id);
     setWebAiEnabled(true);
-    setAiReady(isChatAgentActive());
+    setAiReady(isWebAiEnabled() && isWebAiConfigured());
     setWebAiSaved(true);
     setWebAiMsgTone('good');
     setWebAiMsg(
@@ -318,8 +320,8 @@ export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
           {aiMode === 'builtin' && builtinStatus.builtinEnabled ? (
             <p className="m-0 text-xs text-[var(--text-secondary)]">
               {builtinStatus.model
-                ? `当前使用站内内置模型：${builtinStatus.model}`
-                : '当前使用站内内置模型服务'}
+                ? `当前使用站内内置模型：${builtinStatus.model}（用于盘面与运势解读；多轮工具对话请切至自定义接口）`
+                : '当前使用站内内置模型（用于盘面与运势解读；多轮工具对话请切至自定义接口）'}
             </p>
           ) : (
           <>
@@ -410,7 +412,7 @@ export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
                 compact && 'sm:col-span-2',
               )}
             >
-              <span>接口地址</span>
+              <span>接口地址（HTTPS 或本地 HTTP）</span>
               <Input
                 type="url"
                 value={baseUrl}

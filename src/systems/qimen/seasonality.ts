@@ -2,7 +2,8 @@ import { SolarDay, SolarTime } from 'tyme4ts';
 import { findCivilSolarTermEvidence, type SolarTermName } from '../astronomy/solar-term-evidence';
 import { calculateCivilMoonPhaseEvidence } from '../astronomy/moon-phase-evidence';
 import type { QimenData } from './types';
-import { getStemWuxing, isKe, isSheng } from '../calendar';
+import { getBranchIndex, getSolarTermTime, getStemWuxing, isKe, isSheng } from '../calendar';
+import { getQimenLunarPhase, getQimenSolarTerm } from './calendar-cache';
 import { analyzeGanzhiInteractions } from './interactions';
 import { lunarDateDiscrepancy } from '../birth-time';
 
@@ -25,6 +26,42 @@ const officers: Record<string, { fortune: '吉' | '凶' | '平'; meaning: string
   闭: { fortune: '凶', meaning: '闭为天狱，宜安葬、收藏，忌开市出行' },
 };
 
+const moonPhaseCache = new Map<number, ReturnType<typeof calculateCivilMoonPhaseEvidence>>();
+
+function getMoonPhaseEvidence(timestamp: number) {
+  let evidence = moonPhaseCache.get(timestamp);
+  if (!evidence) {
+    evidence = calculateCivilMoonPhaseEvidence(timestamp);
+    if (moonPhaseCache.size >= 32) moonPhaseCache.delete(moonPhaseCache.keys().next().value!);
+    moonPhaseCache.set(timestamp, evidence);
+  }
+  // Results and saved charts may be edited by callers. Keep cached nested facts isolated.
+  return structuredClone(evidence);
+}
+
+export function legacyQimenDayOfficer(date: Date, offsetMinutes = 480) {
+  const local = new Date(date.getTime() + offsetMinutes * 60_000);
+  const dayOfficer = SolarDay.fromYmd(local.getUTCFullYear(), local.getUTCMonth() + 1, local.getUTCDate()).getLunarDay().getDuty().getName();
+  const officer = officers[dayOfficer];
+  if (!officer) throw new Error(`无法识别建除十二神 "${dayOfficer}"。`);
+  return { dayOfficer, dayOfficerFortuneLabel: officer.fortune, dayOfficerAdvice: officer.meaning };
+}
+
+export function withLegacyQimenDayOfficer<T extends {
+  timestamp: number;
+  timezoneOffsetMinutes?: number;
+  seasonality?: { dayOfficer: string; dayOfficerFortuneLabel: string; dayOfficerAdvice: string } | null;
+}>(chart: T): T {
+  if (!chart.seasonality) return chart;
+  return {
+    ...chart,
+    seasonality: {
+      ...chart.seasonality,
+      ...legacyQimenDayOfficer(new Date(chart.timestamp), chart.timezoneOffsetMinutes ?? 480),
+    },
+  };
+}
+
 /** 北京时间的节气、日干、月相、建除与四柱背景。 */
 export function buildSeasonality(ganzhi: { year: string; month: string; day: string; hour: string }, date: Date, referenceDate: Date = date, offsetMinutes = 480): NonNullable<QimenData['seasonality']> {
   const local = new Date(date.getTime() + offsetMinutes * 60_000);
@@ -33,7 +70,7 @@ export function buildSeasonality(ganzhi: { year: string; month: string; day: str
   if (civilYear < 1900 || civilYear > 2200) throw new Error('奇门月相证据当前支持 1900-2200 年的当地钟表。');
   const reference = new Date(referenceDate.getTime() + 8 * 3_600_000);
   const time = SolarTime.fromYmdHms(reference.getUTCFullYear(), reference.getUTCMonth() + 1, reference.getUTCDate(), reference.getUTCHours(), reference.getUTCMinutes(), reference.getUTCSeconds());
-  const term = time.getTerm(), currentJieQi = term.getName(), start = term.getJulianDay().getSolarTime();
+  const term = getQimenSolarTerm(time), currentJieQi = term.getName(), start = getSolarTermTime(term);
   const diff = Math.max(0, Math.floor(time.getJulianDay().getDay() - start.getJulianDay().getDay()));
   const phaseIndex = Math.min(2, Math.floor(diff / 5));
   const phase = (['上元', '中元', '下元'] as const)[phaseIndex];
@@ -48,16 +85,18 @@ export function buildSeasonality(ganzhi: { year: string; month: string; day: str
   else if (isSheng(dayElement, seasonalElement)) { seasonRelation = '被耗'; seasonRelationDescription = `${dayStem}之${dayElement}生节令${seasonalElement}，泄气被耗。`; }
   else if (isKe(seasonalElement, dayElement)) { seasonRelation = '受克'; seasonRelationDescription = `节令${seasonalElement}克${dayStem}之${dayElement}，受制不吉。`; }
   else { seasonRelation = '持平'; seasonRelationDescription = `${dayStem}之${dayElement}克节令${seasonalElement}，虽能克令但亦耗力，持平。`; }
-  const lunarDay = SolarDay.fromYmd(year, month, day).getLunarDay();
-  const lunar = lunarDay.getPhase(), lunarPhaseDetail = lunar.getName();
-  const lunarPhase = (['新月', '上弦', '上弦', '满月', '满月', '下弦', '下弦', '下弦'] as const)[lunar.getIndex()];
-  const moonPhaseEvidence = calculateCivilMoonPhaseEvidence(referenceDate.getTime());
-  const dayOfficer = lunarDay.getDuty().getName(), officer = officers[dayOfficer];
-  if (!officer) throw new Error(`无法识别建除十二神 "${dayOfficer}"。`);
+  const { index: lunarIndex, name: lunarPhaseDetail } = getQimenLunarPhase(SolarDay.fromYmd(year, month, day));
+  const lunarPhase = (['新月', '上弦', '上弦', '满月', '满月', '下弦', '下弦', '下弦'] as const)[lunarIndex];
+  const moonPhaseEvidence = getMoonPhaseEvidence(referenceDate.getTime());
+  const lunarDateWarning = lunarDateDiscrepancy({ year, month, day });
+  const dayBranchIndex = getBranchIndex(ganzhi.day[1]);
+  const monthBranchIndex = getBranchIndex(ganzhi.month[1]);
+  const dayOfficer = '建除满平定执破危成收开闭'[(dayBranchIndex - monthBranchIndex + 12) % 12];
+  const officer = officers[dayOfficer];
   return {
     currentJieQi, seasonalElement, jieQiPhase, dayStem, dayElement, seasonRelation, seasonRelationDescription,
     lunarPhase, lunarPhaseDetail, moonPhaseEvidence, lunarPhaseConsistency: lunarPhaseDetail === moonPhaseEvidence.eightPhaseName,
-    ...(lunarDateDiscrepancy({ year, month, day }) ? { lunarDateWarning: lunarDateDiscrepancy({ year, month, day }) } : {}),
+    ...(lunarDateWarning ? { lunarDateWarning } : {}),
     dayOfficer, dayOfficerFortuneLabel: officer.fortune, dayOfficerAdvice: officer.meaning,
     ganzhiInteractions: analyzeGanzhiInteractions(ganzhi),
   };

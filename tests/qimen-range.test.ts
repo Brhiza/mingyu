@@ -38,7 +38,7 @@ test('交节秒按半开区间切分四种层级，分支保持完整盘面及�
   }
 });
 
-test('稳定时段合并，午夜、时辰及节气五日阶段在边界切分', async () => {
+test('稳定时段和午夜合并，子初、时辰及节气五日阶段在边界切分', async () => {
   async function run(start: string, end: string, scope = 'hour') {
     return (await calculate('qimen', { question: '问题', currentTime, range: { start, end }, qimen: { scope } })).data as any;
   }
@@ -46,7 +46,9 @@ test('稳定时段合并，午夜、时辰及节气五日阶段在边界切分',
   assert.equal(stable.status, 'stable');
   assert.equal(stable.branches.length, 1);
   const midnight = await run('2024-02-04T15:00:00Z', '2024-02-04T17:00:00Z');
-  assert.deepEqual(midnight.branches.map((branch: any) => branch.endTimestamp), [Date.parse('2024-02-04T16:00:00Z'), Date.parse('2024-02-04T17:00:00Z')]);
+  assert.equal(midnight.status, 'stable');
+  const lateZi = await run('2024-02-04T14:59:59Z', '2024-02-04T15:00:01Z');
+  assert.deepEqual(lateZi.branches.map((branch: any) => branch.data.seasonality.dayOfficer), ['成', '收']);
   const hour = await run('2024-02-19T02:59:59Z', '2024-02-19T03:00:01Z');
   assert.equal(hour.branches.length, 2);
   assert.notEqual(hour.branches[0].data.ganzhi.hour, hour.branches[1].data.ganzhi.hour);
@@ -113,7 +115,8 @@ test('真太阳时范围逐秒覆盖修正时辰与日界，并保留真实交�
     assert.match(result.prompt.text, /真太阳时/);
     for (const branch of data.branches) {
       const single = await calculate('qimen', { question: '问题', currentTime, divinationTime: new Date(branch.startTimestamp).toISOString(), qimen: input.qimen });
-      assert.deepEqual(branch.data, single.data);
+      const { pointSnapshotTime: _pointSnapshotTime, ...singleData } = single.data as Record<string, unknown>;
+      assert.deepEqual(branch.data, singleData);
       assert.equal(branch.moonPhaseEvidence.start.utcTimestamp, branch.startTimestamp);
       assert.equal(branch.moonPhaseEvidence.end.utcTimestamp, branch.endTimestamp - 1000);
     }
@@ -137,7 +140,8 @@ test('真太阳时范围逐秒覆盖修正时辰与日界，并保留真实交�
     const scoped = await calculate('qimen', { question: '问题', currentTime, range: rain, qimen: { scope, method, timeStandard: 'true-solar', longitude: 116.4 } });
     for (const branch of (scoped.data as any).branches) {
       const single = await calculate('qimen', { question: '问题', currentTime, divinationTime: new Date(branch.startTimestamp).toISOString(), qimen: { scope, method, timeStandard: 'true-solar', longitude: 116.4 } });
-      assert.deepEqual(branch.data, single.data);
+      const { pointSnapshotTime: _pointSnapshotTime, ...singleData } = single.data as Record<string, unknown>;
+      assert.deepEqual(branch.data, singleData);
     }
   }
 });

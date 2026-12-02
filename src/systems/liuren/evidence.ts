@@ -1,5 +1,6 @@
 // Evidence is built only from a freshly calculated V2 chart. Saved results are
 // checked against a reconstructed chart before this module is called.
+import { analyzeLiurenBalance } from './balance';
 import type { LiurenChart } from './chart';
 import type { LiurenData, LiurenLesson, LiurenOrdinaryTransmissionCandidate, LiurenOrdinaryTransmissionStage, LiurenTransmission } from './types';
 import { getBranchWuxing, getStemWuxing, getVoidBranches, isKe, isSheng } from '../calendar';
@@ -280,6 +281,7 @@ export interface LiurenEvidenceAnalysis {
   lessons: LiurenLessonEvidence[];
   transmissions: LiurenTransmissionEvidence[];
   transitionFacts: LiurenTransitionFact[];
+  transmissionBalance: ReturnType<typeof analyzeLiurenBalance>;
   transitions: string[];
   counterEvidenceFacts: LiurenCounterEvidenceFact[];
   counterSummaryFact: LiurenCounterSummaryFact;
@@ -1541,6 +1543,7 @@ export function analyzeLiurenEvidence(data: LiurenChart): LiurenEvidenceAnalysis
     transmissions,
     transitionFacts,
     transitions,
+    transmissionBalance: analyzeLiurenBalance(data),
     counterEvidenceFacts,
     counterSummaryFact,
     counterEvidence,

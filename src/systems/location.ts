@@ -292,21 +292,25 @@ export function resolveLocationCoordinates(
         const matchedDistrict = matchRegionName(matchedCity.districts, third);
         return matchedDistrict ? toChinaEntry(province, matchedCity, matchedDistrict) : null;
       }
-      // 兼容直辖市直接传 (province, district) 的简写，例如 ('北京市', '朝阳区')
+      // 兼容直辖市或无市辖重名直写 (province, district) 的简写，例如 ('北京市', '朝阳区')；重名区县保留歧义
       if (!third) {
+        const matches: LocationEntry[] = [];
         for (const c of province.cities) {
           const matchedDistrict = matchRegionName(c.districts, second);
-          if (matchedDistrict) return toChinaEntry(province, c, matchedDistrict);
+          if (matchedDistrict) matches.push(toChinaEntry(province, c, matchedDistrict));
         }
+        return matches.length === 1 ? matches[0] : null;
       }
       return null;
     }
 
     if (third) {
+      const matches: LocationEntry[] = [];
       for (const c of province.cities) {
         const matchedDistrict = matchRegionName(c.districts, third);
-        if (matchedDistrict) return toChinaEntry(province, c, matchedDistrict);
+        if (matchedDistrict) matches.push(toChinaEntry(province, c, matchedDistrict));
       }
+      return matches.length === 1 ? matches[0] : null;
     }
     return null;
   }

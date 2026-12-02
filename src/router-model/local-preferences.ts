@@ -1,7 +1,15 @@
 /**
  * R4 · 纯本地端侧路由个人偏好与配置（零隐私上传，仅存浏览器 localStorage）。
  */
-import type { MethodId, TraditionPref } from './features';
+import { methodIds, methodLabels } from '../method-meta';
+import {
+  NATAL_METHODS,
+  ROUTER_CATEGORY_LABELS,
+  ROUTER_METHOD_TRAITS,
+  type MethodId,
+  type RouterMethodCategoryId,
+  type TraditionPref,
+} from './features';
 
 const STORAGE_KEY = 'mingyu.v2.router.userMethodPrefs';
 const ROUTER_SETTINGS_STORAGE_KEY = 'mingyu.v2.router.settings';
@@ -16,86 +24,30 @@ export interface RouterMethodItem {
 }
 
 export interface RouterMethodCategory {
-  id: string;
+  id: RouterMethodCategoryId;
   label: string;
   items: readonly RouterMethodItem[];
 }
 
-export const EXCLUDED_ROUTER_METHODS: readonly MethodId[] = ['random-divination', 'instant'];
+export const EXCLUDED_ROUTER_METHODS: readonly MethodId[] =
+  methodIds.filter((id) => ROUTER_METHOD_TRAITS[id].category === null);
 
-export const ROUTER_METHOD_CATALOG: readonly RouterMethodCategory[] = [
-  {
-    id: 'natal',
-    label: '命盘与合盘',
-    items: [
-      { id: 'bazi', label: '八字' },
-      { id: 'ziwei', label: '紫微斗数' },
-      { id: 'bazi-ziwei', label: '八字紫微合参' },
-      { id: 'astrolabe', label: '西洋星盘', linkedIds: ['astrolabe-range'] },
-      { id: 'qizheng', label: '七政四余', linkedIds: ['qizheng-range'] },
-      { id: 'minglu', label: '命录' },
-      { id: 'qimen-lifetime', label: '奇门终身局' },
-      { id: 'bazi-synastry', label: '八字合盘' },
-      { id: 'ziwei-synastry', label: '紫微合盘' },
-      { id: 'astrolabe-synastry', label: '星盘合盘' },
-    ],
-  },
-  {
-    id: 'eastern-divination',
-    label: '东方占卜',
-    items: [
-      { id: 'liuyao', label: '六爻' },
-      { id: 'meihua', label: '梅花易数' },
-      { id: 'qimen', label: '奇门遁甲' },
-      { id: 'liuren', label: '大六壬' },
-      { id: 'jinkoujue', label: '金口诀' },
-      { id: 'xiaoliuren', label: '小六壬' },
-      { id: 'taiyi', label: '太乙神数', defaultDisabled: true },
-    ],
-  },
-  {
-    id: 'cards-lots',
-    label: '牌阵与灵签',
-    items: [
-      { id: 'tarot', label: '塔罗牌' },
-      { id: 'lenormand', label: '雷诺曼' },
-      { id: 'ssgw', label: '三山国王灵签' },
-      { id: 'zhuge', label: '诸葛神数', defaultDisabled: true },
-    ],
-  },
-  {
-    id: 'fengshui-almanac',
-    label: '风水与历法',
-    items: [
-      { id: 'almanac', label: '黄历择吉' },
-      { id: 'bazhai', label: '八宅' },
-      { id: 'xuankong', label: '玄空飞星' },
-      { id: 'residential', label: '阳宅风水' },
-      { id: 'calendar', label: '干支天文历' },
-    ],
-  },
-  {
-    id: 'name-tools',
-    label: '姓名与文字',
-    items: [
-      { id: 'chinese-name', label: '姓名评测' },
-      { id: 'chinese-naming', label: '中文起名' },
-      { id: 'character-query', label: '汉字查询' },
-      { id: 'number-energy', label: '数字能量' },
-      { id: 'zhouyi', label: '周易经文' },
-      { id: 'bazi-reverse', label: '四柱反推' },
-    ],
-  },
-  {
-    id: 'cycle-fortune',
-    label: '运势与宏观周期',
-    items: [
-      { id: 'fortune', label: '日/月/年运势', defaultDisabled: true },
-      { id: 'wuyun-liuqi', label: '五运六气', defaultDisabled: true },
-      { id: 'huangji-jingshi', label: '皇极经世', defaultDisabled: true },
-    ],
-  },
-];
+export const ROUTER_METHOD_CATALOG: readonly RouterMethodCategory[] =
+  (Object.keys(ROUTER_CATEGORY_LABELS) as RouterMethodCategoryId[]).map((category) => ({
+    id: category,
+    label: ROUTER_CATEGORY_LABELS[category],
+    items: methodIds
+      .filter((id) => ROUTER_METHOD_TRAITS[id].category === category && !ROUTER_METHOD_TRAITS[id].linkedTo)
+      .map((id) => {
+        const linkedIds = methodIds.filter((candidate) => ROUTER_METHOD_TRAITS[candidate].linkedTo === id);
+        return {
+          id,
+          label: methodLabels[id],
+          ...(linkedIds.length ? { linkedIds } : {}),
+          ...(ROUTER_METHOD_TRAITS[id].defaultDisabled ? { defaultDisabled: true } : {}),
+        };
+      }),
+  }));
 
 export const DEFAULT_BROWSER_DISABLED_ROUTER_METHODS: readonly MethodId[] =
   ROUTER_METHOD_CATALOG.flatMap((cat) =>
@@ -122,31 +74,9 @@ export const DEFAULT_LOCAL_ROUTER_SETTINGS: LocalRouterSettings = {
   learnFromHistory: true,
 };
 
-const VALID_PREFERRED_CHARTS = new Set<MethodId>([
-  'bazi',
-  'ziwei',
-  'bazi-ziwei',
-  'astrolabe',
-  'qizheng',
-  'minglu',
-  'qimen-lifetime',
-]);
-
-const VALID_PREFERRED_DIVINATIONS = new Set<MethodId>([
-  'liuyao',
-  'meihua',
-  'qimen',
-  'liuren',
-  'jinkoujue',
-  'xiaoliuren',
-  'tarot',
-  'lenormand',
-  'ssgw',
-  'zhuge',
-  'taiyi',
-  'huangji-jingshi',
-  'wuyun-liuqi',
-]);
+const VALID_PREFERRED_DIVINATIONS = new Set(
+  methodIds.filter((id) => ROUTER_METHOD_TRAITS[id].preferredDivination),
+);
 
 export interface LocalRouterDefaults {
   preferredChart: MethodId | null;
@@ -154,7 +84,7 @@ export interface LocalRouterDefaults {
 }
 
 function normalizePreferredChart(raw: unknown): MethodId | null {
-  return typeof raw === 'string' && VALID_PREFERRED_CHARTS.has(raw as MethodId)
+  return typeof raw === 'string' && NATAL_METHODS.includes(raw as MethodId)
     ? (raw as MethodId)
     : null;
 }

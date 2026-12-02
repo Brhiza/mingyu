@@ -92,7 +92,7 @@ test('交限瞬间进入下一宫，百岁循环归命宫，十二宫固定年�
   assert.equal(resolve(-1).limitLongitude, resolve(1).limitLongitude);
 });
 
-test('年份条的小限以出生瞬时或目标年份立春后的年支定位', async () => {
+test('年份条的立春对照与生日小限分别定位', async () => {
   const { qizhengAnnualMinorLimit } = await import('../src/systems/qizheng/time-lords');
   const input = { question: '问题', birth: { ...birth, month: 1 }, gender: 'female', flow: { kind: 'year', year: 2025 } };
   const chart = await calculate('qizheng', input);
@@ -102,5 +102,39 @@ test('年份条的小限以出生瞬时或目标年份立春后的年支定位',
   assert.equal(sample(2024).palace, '命宫');
   const { ganZhi, ...minor } = sample(2025);
   assert.equal(ganZhi, '乙巳');
-  assert.deepEqual(minor, timeLords.currentMinorLimit);
+  assert.deepEqual(minor, timeLords.lichunMinorLimit);
+  assert.equal(timeLords.currentMinorLimit.completedAge, 1);
+  assert.equal(timeLords.currentMinorLimit.palace, twelvePalaces[1].palace);
+  assert.notEqual(timeLords.currentMinorLimit.palace, minor.palace);
+});
+
+test('洞微小限在民用生日钟点换宫，生日和立春前后独立', async () => {
+  const request = (timestamp: string) => calculate('qizheng', at(timestamp));
+  const beforeLichun = await request('2025-01-31T03:24:48Z');
+  const before = await request('2025-02-19T03:24:47Z');
+  const atBirthday = await request('2025-02-19T03:24:48Z');
+  const a = beforeLichun.data.timeLords, b = before.data.timeLords, c = atBirthday.data.timeLords;
+  assert.notEqual(a.annualBranch, b.annualBranch);
+  assert.equal(b.annualBranch, c.annualBranch);
+  assert.deepEqual([a.currentMinorLimit.completedAge, b.currentMinorLimit.completedAge, c.currentMinorLimit.completedAge], [0, 0, 1]);
+  assert.equal(b.currentMinorLimit.palace, '命宫');
+  assert.equal(c.currentMinorLimit.palace, '财帛');
+  assert.match(atBirthday.prompt.text, /生日及钟点换岁/);
+});
+
+test('闰日出生在平年二月末按民用钟点换宫', async () => {
+  const person = { ...birth, month: 2, day: 29 };
+  const calculateAt = (time: string) => calculate('qizheng', { ...at(time), birth: person });
+  for (const [time, age] of [['2025-02-28T03:24:47Z', 0], ['2025-02-28T03:24:48Z', 1]] as const) {
+    assert.equal((await calculateAt(time)).data.timeLords.currentMinorLimit.completedAge, age);
+  }
+});
+
+test('生日钟点遇 IANA 回拨时，小限从第一次生日钟点起持续生效', async () => {
+  const person = { ...birth, year: 2023, month: 11, day: 3, hour: 1, minute: 30, second: 0,
+    timezone: -4, timeZoneId: 'America/New_York', latitude: 40.7, longitude: -74 };
+  const samples = ['2024-11-03T05:29:59Z', '2024-11-03T05:30:00Z', '2024-11-03T06:15:00Z'];
+  const ages = await Promise.all(samples.map(async (time) =>
+    (await calculate('qizheng', { ...at(time), birth: person })).data.timeLords.currentMinorLimit.completedAge));
+  assert.deepEqual(ages, [0, 1, 1]);
 });

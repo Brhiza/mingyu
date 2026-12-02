@@ -1,16 +1,24 @@
+import type { BoardFrameScheduler } from './disposer';
 import { SolarTime } from 'tyme4ts';
 import { comparePillars } from '../systems/bazi/natal-facts';
 import {
   getCurrentSolarTermMonthIndex,
-  getFlowDayHours,
+  getFlowDayHoursForDay,
   getFlowMonthDays,
   getFlowMonthStartMeta,
   getShichenIndexForBeijingHour,
+  type BaziFlowDayItem,
 } from '../systems/bazi/flow-calendar';
 import { buildPillarFact, type BaziPillar } from '../systems/bazi/pillars';
+import { getHistoricalBeijingDateTimeParts } from '../systems/calendar';
 import { EARTHLY_BRANCHES, getYearMonthList, getYearSixtyCycle } from '../systems/ganzhi-foundation';
 import { createBoardDetailBar, createBoardModalTrigger } from './dom';
-import { createTermPanel, el, getWuxing, unwrapBoardData } from './shared';
+import { createTermPanel, el, formatCandidateClock, getWuxing, unwrapBoardData } from './shared';
+
+function getHoursInFlowMonth(day: BaziFlowDayItem) {
+  return getFlowDayHoursForDay(day).map((hour) =>
+    hour.range.includes('–') ? { ...hour, range: `${hour.range}（交节）` } : hour);
+}
 
 interface BaziHiddenStem {
   stem: string;
@@ -256,16 +264,6 @@ function formatApproxAgeText(age?: BaziStartAge): string {
   return `${y}岁${m ? `${m}月` : ''}${d ? `${d}天` : ''}`;
 }
 
-function formatSegmentLocalClock(seg: BaziUnknownSegment): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  if (seg.localStart) {
-    const s = seg.localStart;
-    return `${s.year}-${pad(s.month)}-${pad(s.day)} ${pad(s.hour)}:${pad(s.minute)}:${pad(s.second)}`;
-  }
-  const d = new Date(seg.startTimestamp + (seg.timezone || 8) * 3600_000);
-  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
-}
-
 function extractBaziPayload(value: unknown): BaziChartPayload | undefined {
   const data = unwrapBoardData(value);
   if (!data || !data.chart || typeof data.chart !== 'object') return undefined;
@@ -300,7 +298,7 @@ function segmentToChartPayload(
   const dateOnly = bundle.unknown.source?.solarDate;
   const localClock = forThreePillar && dateOnly
     ? `${dateOnly} 12:00:00`
-    : formatSegmentLocalClock(seg);
+    : formatCandidateClock(seg.startTimestamp, seg.timezone, seg.localStart, true);
   return {
     ...(bundle.input ? { input: bundle.input } : {}),
     chart: {
@@ -432,6 +430,7 @@ interface BaziShellOptions {
 function buildBaziChartShell(
   payload: BaziChartPayload,
   openTerm: (query: string) => void,
+  scheduleFrame: BoardFrameScheduler,
   options?: BaziShellOptions,
 ): HTMLElement {
   const { chart, fortune } = payload;
@@ -621,14 +620,16 @@ function buildBaziChartShell(
     located?.month?.ganZhi ? initialMonthsList.indexOf(located.month.ganZhi) : -1;
   let selectedMonthIdx = locatedMonthIdx >= 0 ? locatedMonthIdx : todaySolarMonthIdx;
 
-  const locatedYmdKey = (() => {
-    if (!located?.timestamp) return '';
-    const d = new Date(located.timestamp + 8 * 3600_000);
-    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
-  })();
+  const locatedBeijingParts = located?.timestamp ? getHistoricalBeijingDateTimeParts(located.timestamp) : null;
+  const locatedYmdKey = locatedBeijingParts
+    ? `${locatedBeijingParts.year}-${String(locatedBeijingParts.month).padStart(2, '0')}-${String(locatedBeijingParts.day).padStart(2, '0')}`
+    : '';
   let selectedDayKey = locatedYmdKey || currentYmdKey;
   let selectedHourIdx = (() => {
     if (located?.hour?.zhi) {
+      if (located.hour.zhi === '子' && locatedBeijingParts) {
+        return getShichenIndexForBeijingHour(locatedBeijingParts.hour);
+      }
       const idx = EARTHLY_BRANCHES.indexOf(located.hour.zhi as (typeof EARTHLY_BRANCHES)[number]);
       if (idx >= 0) return idx;
     }
@@ -642,11 +643,10 @@ function buildBaziChartShell(
       activeDay = daysList.find((d) => d.key === currentYmdKey) ?? daysList[0];
       if (activeDay) selectedDayKey = activeDay.key;
     }
-    const hoursList = activeDay?.ganZhi ? getFlowDayHours(activeDay.ganZhi) : [];
-    const safeHourIdx =
-      selectedHourIdx >= 0 && selectedHourIdx < hoursList.length ? selectedHourIdx : 0;
-    selectedHourIdx = safeHourIdx;
-    const activeHour = hoursList[safeHourIdx];
+    const hoursList = activeDay?.ganZhi ? getHoursInFlowMonth(activeDay) : [];
+    const activeHour = hoursList.find(({ index }) => index === selectedHourIdx) ??
+      (selectedHourIdx > (hoursList.at(-1)?.index ?? -1) ? hoursList.at(-1) : hoursList[0]);
+    if (activeHour) selectedHourIdx = activeHour.index;
     return { daysList, activeDay, hoursList, activeHour };
   };
 
@@ -762,11 +762,12 @@ function buildBaziChartShell(
       }
 
       const { activeDay, activeHour } = resolveActiveDayAndHour();
+      const activeDayGanZhi = activeHour?.dayGanZhi ?? activeDay?.ganZhi;
       const dayPillar: BaziPillarData | undefined =
-        activeDay?.ganZhi && located?.day?.ganZhi === activeDay.ganZhi && locatedYmdKey === activeDay.key
+        activeDayGanZhi && located?.day?.ganZhi === activeDayGanZhi && locatedYmdKey === activeDay?.key
           ? located.day
-          : activeDay?.ganZhi && dmGan
-            ? (buildPillarFact(activeDay.ganZhi, dmGan) as BaziPillarData)
+          : activeDayGanZhi && dmGan
+            ? (buildPillarFact(activeDayGanZhi, dmGan) as BaziPillarData)
             : located?.day;
       if (dayPillar?.ganZhi) {
         const dayMatchLayer = fortuneShenshaLayers.find(
@@ -1412,7 +1413,8 @@ function buildBaziChartShell(
         const hourStrip = el('div', { className: 'bazi-fortune-strip' });
         for (const h of hoursList) {
           const isSelected = h.index === activeHour?.index;
-          const isNowHour = activeDay?.key === currentYmdKey && h.index === currentShichenIdx;
+          const isNowHour = activeDay?.key === currentYmdKey && h.index === currentShichenIdx &&
+            activeDay.monthOverlap.startTimestamp <= nowTs && nowTs < activeDay.monthOverlap.endTimestamp;
           const btn = el('button', {
             type: 'button',
             className: `bazi-fortune-item${isSelected ? ' is-selected' : ''}${isNowHour ? ' is-today' : ''}`,
@@ -1433,7 +1435,7 @@ function buildBaziChartShell(
         appendRow('hour', '流时', hourStrip);
       }
 
-      requestAnimationFrame(() => {
+      scheduleFrame(shell, () => {
         for (const { rowKey, strip } of stripsToSync) {
           const shouldCenter = !recenterRows || recenterRows.has(rowKey);
           if (shouldCenter) {
@@ -1800,19 +1802,16 @@ function buildBaziChartShell(
   return shell;
 }
 
-function formatHm(timestamp: number, timezone: number): string {
-  const d = new Date(timestamp + (timezone || 8) * 3600_000);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
-}
-
-export function renderBaziBoard(container: HTMLElement, value: unknown): boolean {
+export function renderBaziBoard(
+  container: HTMLElement, value: unknown,
+  scheduleFrame: BoardFrameScheduler = (_, draw) => { if (typeof requestAnimationFrame === 'function') requestAnimationFrame(draw); },
+): boolean {
   const exactPayload = extractBaziPayload(value);
-  const termPanel = createTermPanel();
+  const termPanel = createTermPanel('八字');
   const openTerm = (query: string) => termPanel.open(query);
 
   if (exactPayload) {
-    const shell = buildBaziChartShell(exactPayload, openTerm);
+    const shell = buildBaziChartShell(exactPayload, openTerm, scheduleFrame);
     shell.append(termPanel.element);
     container.hidden = false;
     container.replaceChildren(shell);
@@ -1845,6 +1844,7 @@ export function renderBaziBoard(container: HTMLElement, value: unknown): boolean
   const renderForSelection = (index: number): HTMLElement => {
     const isThreePillar = index < 0;
     const seg = segments[isThreePillar ? 0 : index] ?? segments[0]!;
+    const startTime = formatCandidateClock(seg.startTimestamp, seg.timezone, seg.localStart);
     const synthetic = segmentToChartPayload(seg, unknownBundle, isThreePillar);
     const degradedChips: string[] = [];
     if (isThreePillar) {
@@ -1854,18 +1854,18 @@ export function renderBaziBoard(container: HTMLElement, value: unknown): boolean
     } else if (input?.birthRange) {
       degradedChips.push(segments.length === 1 ? '出生范围降级盘' : `出生范围候选 ${index + 1}/${segments.length}`);
     } else {
-      degradedChips.push(`候选时辰 ${formatHm(seg.startTimestamp, seg.timezone)} ${seg.pillars.hour.ganZhi}时`);
+      degradedChips.push(`候选时辰 ${startTime} ${seg.pillars.hour.ganZhi}时`);
     }
     if (isThreePillar && boundaryNotes.length) {
       degradedChips.push(`${boundaryNotes.join('、')}（暂列主段）`);
     }
-    return buildBaziChartShell(synthetic, openTerm, {
+    return buildBaziChartShell(synthetic, openTerm, scheduleFrame, {
       hideHourColumn: isThreePillar,
       degradedChips,
       approximateFortune: approxFortune,
       subtitleOverride: isThreePillar
         ? `${unknown.source?.solarDate ?? ''}（时辰未知）`.trim()
-        : `${formatHm(seg.startTimestamp, seg.timezone)}–${formatHm(seg.endTimestamp, seg.timezone)}`,
+        : `${startTime}–${formatCandidateClock(seg.endTimestamp, seg.timezone)}`,
     });
   };
 
@@ -1890,7 +1890,7 @@ export function renderBaziBoard(container: HTMLElement, value: unknown): boolean
     const seg = segments[i]!;
     entries.push({
       index: i,
-      label: `${formatHm(seg.startTimestamp, seg.timezone)} ${seg.pillars.hour.ganZhi}时`,
+      label: `${formatCandidateClock(seg.startTimestamp, seg.timezone, seg.localStart)} ${seg.pillars.hour.ganZhi}时`,
     });
   }
 

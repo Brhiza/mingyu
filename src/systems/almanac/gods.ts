@@ -9,6 +9,7 @@ export interface AlmanacGodEntry {
   name: string;
   luck: '吉' | '凶';
   source?: AlmanacGodSource;
+  adjacentTerm?: string;
 }
 
 const SHIE_DABAI_DAYS = new Set(['甲辰', '乙巳', '丙申', '丁亥', '戊戌', '己丑', '庚辰', '辛巳', '壬申', '癸亥']);
@@ -215,11 +216,11 @@ export function getAlmanacSolarDayGods(
   const dayTerm = solarDay.getTerm();
   const nextPrincipalTerm = dayTerm.next((24 - dayTerm.getIndex()) % 6 || 6);
   if (getSolarTermTime(nextPrincipalTerm).getSolarDay().subtract(solarDay) === 1) {
-    gods.push({ name: '四离', luck: '凶' });
+    gods.push({ name: '四离', luck: '凶', adjacentTerm: nextPrincipalTerm.getName() });
   }
   const nextSeasonJie = dayTerm.next((3 - dayTerm.getIndex() + 24) % 6 || 6);
   if (getSolarTermTime(nextSeasonJie).getSolarDay().subtract(solarDay) === 1 && !gods.some((god) => god.name === '四绝')) {
-    gods.push({ name: '四绝', luck: '凶' });
+    gods.push({ name: '四绝', luck: '凶', adjacentTerm: nextSeasonJie.getName() });
   }
   const yearCycle = cycleDay.getYear();
   const yearStemIdx = yearCycle.getHeavenStem().getIndex();
@@ -240,3 +241,18 @@ export function getAlmanacSolarDayGods(
   return gods;
 }
 
+
+const MAJOR_TABOO_GODS = new Set(['岁破', '月破', '大耗', '四离', '四绝', '受死', '往亡', '十恶大败', '杨公忌', '三娘煞', '五墓', '天吏', '致死']);
+
+/** 当前核心避忌适用于各预设与自定义事项，民俗大煞在标准初筛中按条件提示。 */
+export function assessAlmanacTaboos(gods: readonly AlmanacGodEntry[], strict: boolean) {
+  return gods.filter(({ name, luck }) => luck === '凶' && MAJOR_TABOO_GODS.has(name)).map((god) => {
+    const seasonal = god.name === '四离' || god.name === '四绝';
+    const source = seasonal ? '四离四绝' as const : '主要大煞' as const;
+    const strength = seasonal || strict ? '明确限制' as const : '条件提示' as const;
+    const tradition = god.source ?? classifyAlmanacGodSource(god.name);
+    const basis = god.adjacentTerm ? `${god.adjacentTerm}前一日`
+      : tradition === 'tongshu-folk' ? '通书民俗避忌' : '协纪择日神煞';
+    return { name: god.name, appliesTo: '全部事项' as const, source, strength, basis };
+  });
+}

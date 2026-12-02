@@ -16,8 +16,14 @@ export interface PersonFormCardHandle {
   getInputMode: () => PersonInputMode;
   setInputMode: (mode: PersonInputMode) => void;
   shouldSaveToCase: () => boolean;
+  setSaveToCase: (save: boolean) => void;
   validate: () => ValidationResult;
   saveToCasesStore: () => PersonalCase;
+}
+
+export interface PersonFormSaveChoices {
+  self: boolean;
+  partner: boolean;
 }
 
 export interface PersonFormWorkspaceHandle {
@@ -26,6 +32,17 @@ export interface PersonFormWorkspaceHandle {
   getState: () => { self: PersonalCase; partner?: PersonalCase };
   validate: () => ValidationResult;
   persistIfRequested: () => { self: PersonalCase; partner?: PersonalCase };
+}
+
+export function persistOptionalPersonCase(
+  card: Pick<PersonFormCardHandle, 'shouldSaveToCase' | 'saveToCasesStore' | 'getPerson'>,
+): PersonalCase {
+  if (!card.shouldSaveToCase()) return card.getPerson();
+  try {
+    return card.saveToCasesStore();
+  } catch {
+    return { ...card.getPerson(), id: 'temporary', isTemporary: true };
+  }
 }
 
 const FIRST_MONTH_STEM_BY_YEAR_STEM: Record<HeavenlyStem, HeavenlyStem> = {

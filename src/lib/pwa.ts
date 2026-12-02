@@ -1,4 +1,6 @@
+import { isCompleteOfflineCore, isOfflineManifestItem } from '../shared/offline-manifest-rules';
 import { toast } from '../components/ui/toast';
+import { createClientId } from './client-id';
 
 export type PwaInstallPlatform =
   | 'standalone'
@@ -35,6 +37,7 @@ export interface PwaOfflineManifest {
   characterCount: number;
   characterBytes: number;
   coreAssets: PwaOfflineAssetItem[];
+  shellAssets?: string[];
   characterAssets: PwaOfflineAssetItem[];
 }
 
@@ -45,6 +48,16 @@ export interface OfflinePackStatus {
   characterCached: number;
   characterTotal: number;
   characterCachedBytes: number;
+}
+
+type OfflinePackScope = 'core' | 'characters';
+type OfflineSyncMessage = { type: 'cleared' } | { type: 'ready'; version: string };
+type SharedOfflineReady = { version: string; source: 'storage' | 'broadcast' };
+
+interface OfflineInspectionOptions {
+  scope?: OfflinePackScope;
+  signal?: AbortSignal;
+  deepVerify?: boolean;
 }
 
 export interface OfflineDownloadProgress {
@@ -65,10 +78,26 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 const DATA_CACHE_NAME = 'mingyu-v2-data-v1';
+const OFFLINE_MANIFEST_URL = '/pwa-offline-manifest.json';
+const SHELL_INTEGRITY_URL = '/_mingyu/cache-shell-integrity';
+const SHELL_HASH_HEADER = 'x-mingyu-shell-sha256';
+const VALIDATED_JSON_VERSION_HEADER = 'x-mingyu-validated-json-version';
 const OFFLINE_READY_VERSION_KEY = 'mingyu.pwa.offlineReadyVersion';
 const CHARS_READY_VERSION_KEY = 'mingyu.pwa.charsReadyVersion';
+const OFFLINE_CACHE_CLEAR_KEY = 'mingyu.pwa.offlineCacheClear';
+const OFFLINE_SYNC_CHANNEL_NAME = 'mingyu-pwa-offline-sync';
+const OFFLINE_PACK_LOCK_NAME = 'mingyu-pwa-offline-pack';
 const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
 const AUTO_OFFLINE_DELAY_MS = 4000;
+const SCHEMA_VALIDATED_DATASETS = [
+  'yilin',
+  'zhuge-signs',
+  'ssgw-data',
+  'bazi-climate-rules',
+  'bazi-climate-details',
+  'zhouyi-texts',
+  'zhouyi-wings',
+] as const satisfies readonly import('../static-data').StaticDatasetName[];
 
 function readNavigatorConnection(): NetworkConnectionLike | null {
   if (typeof navigator === 'undefined') return null;
@@ -172,6 +201,13 @@ let lastUpdateCheckAt = 0;
 let offlineWarmTask: Promise<void> | undefined;
 let autoWarmPausedThisSession = false;
 let autoWarmAbortController: AbortController | null = null;
+let offlineClearGeneration = 0;
+let observedOfflineReadyVersion: string | null | undefined;
+let observedOfflineCacheClear: string | null | undefined;
+let offlineSyncChannel: BroadcastChannel | undefined;
+let offlineReadyCheck: Promise<void> | undefined;
+let offlineReadyCheckAbortController: AbortController | null = null;
+let pendingOfflineReady: SharedOfflineReady | undefined;
 
 let currentSnapshot: PwaSnapshot = { ...SERVER_SNAPSHOT };
 const listeners = new Set<() => void>();
@@ -202,6 +238,7 @@ function buildSnapshot(partial?: Partial<PwaSnapshot>): PwaSnapshot {
 currentSnapshot = buildSnapshot();
 
 function updateSnapshot(partial: Partial<PwaSnapshot>): void {
+  if (partial.offlinePhase !== undefined) cancelOfflineReadyCheck();
   const next = buildSnapshot(partial);
   if (
     next.isStandalone === currentSnapshot.isStandalone &&
@@ -223,6 +260,7 @@ function updateSnapshot(partial: Partial<PwaSnapshot>): void {
 
 export function subscribePwaStatus(listener: () => void): () => void {
   listeners.add(listener);
+  verifyCachedOfflineReadiness();
   return () => {
     listeners.delete(listener);
   };
@@ -252,30 +290,162 @@ function safeRemoveStorage(key: string): void {
   } catch {}
 }
 
-function runAutoOfflineWarm(): Promise<void> {
+function safeReadStorage(key: string): string | null | undefined {
+  try {
+    return typeof localStorage === 'undefined' ? undefined : localStorage.getItem(key);
+  } catch {
+    return undefined;
+  }
+}
+
+function persistOfflineReadyVersion(version: string | null): void {
+  if (version === null) safeRemoveStorage(OFFLINE_READY_VERSION_KEY);
+  else safeWriteStorage(OFFLINE_READY_VERSION_KEY, version);
+  observedOfflineReadyVersion = safeReadStorage(OFFLINE_READY_VERSION_KEY);
+}
+
+function cancelOfflineReadyCheck(): void {
+  offlineReadyCheckAbortController?.abort();
+  offlineReadyCheckAbortController = null;
+  offlineReadyCheck = undefined;
+}
+
+function resetOfflineReadiness(): void {
+  offlineClearGeneration++;
+  autoWarmPausedThisSession = true;
+  pendingOfflineReady = undefined;
+  autoWarmAbortController?.abort();
+  observedOfflineReadyVersion = undefined;
+  updateSnapshot({ offlinePhase: 'idle', offlinePercent: 0 });
+}
+
+async function withOfflinePackLock<T>(work: () => Promise<T>): Promise<T> {
+  const locks = globalThis.navigator?.locks;
+  return typeof locks?.request === 'function' ? locks.request(OFFLINE_PACK_LOCK_NAME, work) : work();
+}
+
+async function adoptSharedOfflineReadiness(ready: SharedOfflineReady): Promise<void> {
+  if (typeof caches === 'undefined' || typeof navigator === 'undefined' || !navigator.serviceWorker?.controller) return;
+  pendingOfflineReady = ready;
+  while (offlineWarmTask) {
+    await offlineWarmTask;
+    if (pendingOfflineReady !== ready) return;
+  }
+  pendingOfflineReady = undefined;
+  await startOfflineTask((signal) => restoreOfflineReadiness(signal, ready).catch(() => {}));
+}
+
+function initOfflineSyncChannel(): void {
+  if (!('caches' in window) || typeof BroadcastChannel !== 'function') return;
+  try {
+    const channel = new BroadcastChannel(OFFLINE_SYNC_CHANNEL_NAME);
+    // Node exposes BroadcastChannel too. A test tab must not keep the runner alive.
+    (channel as BroadcastChannel & { unref?: () => void }).unref?.();
+    channel.onmessage = ({ data }: MessageEvent<OfflineSyncMessage>) => {
+      if (data?.type === 'cleared') resetOfflineReadiness();
+      else if (data?.type === 'ready' && typeof data.version === 'string' && /^[a-f0-9]{8}$/.test(data.version)) {
+        void adoptSharedOfflineReadiness({ version: data.version, source: 'broadcast' });
+      }
+    };
+    offlineSyncChannel = channel;
+  } catch {}
+}
+
+function broadcastOfflineSync(message: OfflineSyncMessage): void {
+  try {
+    offlineSyncChannel?.postMessage(message);
+  } catch {}
+}
+
+function syncSharedOfflineReadiness(): void {
+  const cacheClear = safeReadStorage(OFFLINE_CACHE_CLEAR_KEY);
+  const version = safeReadStorage(OFFLINE_READY_VERSION_KEY);
+  const cacheWasCleared = observedOfflineCacheClear !== undefined && cacheClear !== undefined &&
+    cacheClear !== observedOfflineCacheClear;
+  const lostReadyMarker = version === null && typeof observedOfflineReadyVersion === 'string';
+  observedOfflineCacheClear = cacheClear;
+  if (cacheWasCleared || (lostReadyMarker && currentSnapshot.offlinePhase === 'ready')) {
+    resetOfflineReadiness();
+  }
+  if (version === undefined || version === observedOfflineReadyVersion) return;
+  observedOfflineReadyVersion = version;
+  if (version) void adoptSharedOfflineReadiness({ version, source: 'storage' });
+}
+
+function verifyCachedOfflineReadiness(): void {
+  if (currentSnapshot.offlinePhase !== 'ready' || typeof caches === 'undefined') return;
+  cancelOfflineReadyCheck();
+  const controller = new AbortController();
+  offlineReadyCheckAbortController = controller;
+  const { signal } = controller;
+  const workers = typeof navigator === 'undefined' ? undefined : navigator.serviceWorker;
+  const controllingWorker = workers?.controller;
+  const check = readCachedOfflineManifest(caches).then(async (manifest) => {
+    return manifest !== null && !signal.aborted &&
+      await hasCachedOfflineCore(manifest, signal) &&
+      await hasControlledOfflineShell(manifest.version, workers, signal) &&
+      !signal.aborted && await hasCachedOfflineCore(manifest, signal) &&
+      workers?.controller === controllingWorker;
+  }).then((ready) => {
+    if (!ready && offlineReadyCheck === check && !signal.aborted && currentSnapshot.offlinePhase === 'ready') {
+      persistOfflineReadyVersion(null);
+      resetOfflineReadiness();
+    }
+  }, () => {}).finally(() => {
+    if (offlineReadyCheck === check) cancelOfflineReadyCheck();
+  });
+  offlineReadyCheck = check;
+}
+
+function refreshOfflineReadiness(): void {
+  syncSharedOfflineReadiness();
+  verifyCachedOfflineReadiness();
+}
+
+async function runAutoOfflineWarm(): Promise<void> {
+  // A reconnect can discover a clear that did not reach this tab through storage or broadcast.
+  while (offlineReadyCheck) await offlineReadyCheck;
   return prepareOfflinePack(false);
 }
 
-export function prepareOfflinePack(manual = true): Promise<void> {
-  if (typeof window === 'undefined' || !('caches' in window)) return Promise.resolve();
-  if (offlineWarmTask) return offlineWarmTask;
-  if (!manual && autoWarmPausedThisSession) return Promise.resolve();
-  if (manual ? !readIsOnline() : !shouldAllowAutoOfflineWarm()) {
-    updateSnapshot({ offlinePhase: 'paused' });
-    return Promise.resolve();
+export async function prepareOfflinePack(manual = true): Promise<void> {
+  if (typeof window === 'undefined' || !('caches' in window)) return;
+  while (offlineWarmTask) {
+    if (!autoWarmAbortController?.signal.aborted) return offlineWarmTask;
+    await offlineWarmTask;
+  }
+  if (!manual && autoWarmPausedThisSession) return;
+  const online = readIsOnline();
+  if (online && !manual && !shouldAllowAutoOfflineWarm()) {
+    if (currentSnapshot.offlinePhase !== 'ready') updateSnapshot({ offlinePhase: 'paused' });
+    return;
   }
   if (manual) autoWarmPausedThisSession = false;
-  offlineWarmTask = warmOfflinePack().finally(() => { offlineWarmTask = undefined; });
-  return offlineWarmTask;
+  return startOfflineTask(online ? warmOfflinePack : restoreOfflineReadiness);
+}
+
+function startOfflineTask(work: (signal: AbortSignal) => Promise<void>): Promise<void> {
+  const controller = new AbortController();
+  autoWarmAbortController = controller;
+  const { signal } = controller;
+  const nextTask = work(signal).catch(() => {
+    if (!signal.aborted) updateSnapshot({ offlinePhase: 'paused' });
+  }).finally(() => {
+    if (offlineWarmTask === nextTask) offlineWarmTask = undefined;
+    if (autoWarmAbortController === controller) autoWarmAbortController = null;
+  });
+  offlineWarmTask = nextTask;
+  return nextTask;
 }
 
 export async function hasControlledOfflineShell(
   version: string,
   workers: Pick<ServiceWorkerContainer, 'controller'> | undefined,
   signal?: AbortSignal,
+  options?: { repair?: boolean },
 ): Promise<boolean> {
   const worker = workers?.controller;
-  if (!worker || signal?.aborted) return false;
+  if (!worker || signal?.aborted || typeof MessageChannel === 'undefined') return false;
   const channel = new MessageChannel();
   return new Promise<boolean>((resolve) => {
     const finish = (ready: boolean) => {
@@ -286,98 +456,137 @@ export async function hasControlledOfflineShell(
       resolve(ready);
     };
     const abort = () => finish(false);
-    const timer = setTimeout(abort, 2000);
+    const timer = setTimeout(abort, options?.repair ? 15000 : 2000);
     signal?.addEventListener('abort', abort, { once: true });
     channel.port1.onmessage = ({ data }) => {
       finish(workers?.controller === worker && data?.version === version && data?.shell === true);
     };
     try {
-      worker.postMessage({ type: 'CHECK_OFFLINE_SHELL' }, [channel.port2]);
+      worker.postMessage(
+        options?.repair ? { type: 'CHECK_OFFLINE_SHELL', repair: true } : { type: 'CHECK_OFFLINE_SHELL' },
+        [channel.port2],
+      );
     } catch {
       finish(false);
     }
   });
 }
 
-async function warmOfflinePack(): Promise<void> {
-  updateSnapshot({ offlinePhase: 'syncing', offlinePercent: 0 });
-  const controller = new AbortController();
-  autoWarmAbortController = controller;
+async function readCachedOfflineManifest(cacheStorage: CacheStorage): Promise<PwaOfflineManifest | null> {
+  if (!(await cacheStorage.keys()).includes(DATA_CACHE_NAME)) return null;
+  const cache = await cacheStorage.open(DATA_CACHE_NAME);
+  const response = await cache.match(OFFLINE_MANIFEST_URL);
+  return parseOfflineManifest(response).catch(() => null);
+}
 
-  try {
-    const manifest = await fetchOfflineManifest((url, init) => fetch(url, { ...init, signal: controller.signal }));
-    if (controller.signal.aborted) return;
-    if (!manifest) {
-      updateSnapshot({ offlinePhase: 'paused' });
-      return;
-    }
+async function hasCachedOfflineCore(manifest: PwaOfflineManifest, signal?: AbortSignal): Promise<boolean> {
+  const { coreCached, coreTotal } = await inspectOfflinePackStatus(manifest, caches, { scope: 'core', signal });
+  return coreCached === coreTotal;
+}
 
-    const { coreCached, coreTotal, characterCached, characterTotal } = await inspectOfflinePackStatus(manifest);
-    const alreadyReady = coreCached === coreTotal;
-    if (controller.signal.aborted) return;
-
-    if (!alreadyReady) {
-      updateSnapshot({ offlinePhase: 'syncing', offlinePercent: 0 });
-      const res = await downloadOfflinePack(
-        manifest,
-        'core',
-        (progress) => {
-          const pct =
-            progress.total > 0
-              ? Math.round((progress.completed / progress.total) * 100)
-              : 100;
-          updateSnapshot({ offlinePhase: 'syncing', offlinePercent: pct });
-        },
-        { signal: controller.signal, concurrency: 2 },
-      );
-
-      if (controller.signal.aborted) return;
-      if (res.failed > 0 || !readIsOnline()) {
-        updateSnapshot({ offlinePhase: 'paused' });
-        return;
-      }
-      const status = await inspectOfflinePackStatus(manifest);
-      if (controller.signal.aborted) return;
-      if (status.coreCached !== status.coreTotal) {
-        updateSnapshot({ offlinePhase: 'paused' });
-        return;
-      }
-    }
-    const workers = typeof navigator === 'undefined' ? undefined : navigator.serviceWorker;
+async function restoreOfflineReadiness(signal: AbortSignal, shared?: SharedOfflineReady): Promise<void> {
+  const manifest = await readCachedOfflineManifest(caches);
+  let ready = false;
+  if (manifest && !signal.aborted && (!shared || manifest.version === shared.version)) {
+    const workers = navigator.serviceWorker;
     const controllingWorker = workers?.controller;
-    const hasShell = await hasControlledOfflineShell(manifest.version, workers, controller.signal);
-    if (controller.signal.aborted) return;
-    if (!hasShell || workers?.controller !== controllingWorker) {
-      safeRemoveStorage(OFFLINE_READY_VERSION_KEY);
-      updateSnapshot({ offlinePhase: 'paused' });
-      return;
+    ready = await hasCachedOfflineCore(manifest, signal) &&
+      await hasControlledOfflineShell(manifest.version, workers, signal) &&
+      !signal.aborted && await hasCachedOfflineCore(manifest, signal) &&
+      workers?.controller === controllingWorker;
+  }
+  if (!signal.aborted) {
+    if (!shared) persistOfflineReadyVersion(ready && manifest ? manifest.version : null);
+    else if (!ready || (shared.source === 'storage' && safeReadStorage(OFFLINE_READY_VERSION_KEY) !== shared.version)) return;
+    updateSnapshot({ offlinePhase: ready ? 'ready' : 'paused', offlinePercent: ready ? 100 : 0 });
+  }
+}
+
+async function warmOfflinePack(signal: AbortSignal): Promise<void> {
+  const generation = offlineClearGeneration;
+  const clearMarker = safeReadStorage(OFFLINE_CACHE_CLEAR_KEY);
+  const wasCleared = () => generation !== offlineClearGeneration ||
+    safeReadStorage(OFFLINE_CACHE_CLEAR_KEY) !== clearMarker;
+  updateSnapshot({ offlinePhase: 'syncing', offlinePercent: 0 });
+  const manifest = await fetchOfflineManifest((url, init) => fetch(url, { ...init, signal }));
+  if (signal.aborted) return;
+  if (!manifest) {
+    updateSnapshot({ offlinePhase: 'paused' });
+    return;
+  }
+
+  const core = await downloadOfflinePack(manifest, 'core', ({ completed, total }) => {
+    const offlinePercent = total > 0 ? Math.round(completed / total * 100) : 100;
+    updateSnapshot({ offlinePhase: 'syncing', offlinePercent });
+  }, { signal, concurrency: 2 });
+  if (signal.aborted) return;
+  if (core.downloaded + core.skipped !== manifest.coreAssets.length || !readIsOnline()) {
+    persistOfflineReadyVersion(null);
+    updateSnapshot({ offlinePhase: 'paused' });
+    return;
+  }
+  const workers = typeof navigator === 'undefined' ? undefined : navigator.serviceWorker;
+  const controllingWorker = workers?.controller;
+  const hasShell = await hasControlledOfflineShell(manifest.version, workers, signal, { repair: true });
+  if (signal.aborted) return;
+  if (!hasShell || workers?.controller !== controllingWorker) {
+    persistOfflineReadyVersion(null);
+    updateSnapshot({ offlinePhase: 'paused' });
+    return;
+  }
+  const packReady = await withOfflinePackLock(async () => {
+    if (signal.aborted) return false;
+    const coreReady = !wasCleared() && await hasCachedOfflineCore(manifest, signal);
+    if (signal.aborted) return false;
+    if (!coreReady || wasCleared()) {
+      resetOfflineReadiness();
+      return false;
     }
-    safeWriteStorage(OFFLINE_READY_VERSION_KEY, manifest.version);
+    const cache = await caches.open(DATA_CACHE_NAME);
+    if (signal.aborted) return false;
 
-    updateSnapshot({ offlinePhase: 'ready', offlinePercent: 100 });
-
-    if (
-      readIsStandalone() &&
-      shouldAllowAutoCharacterWarm() &&
-      characterCached < characterTotal &&
-      !controller.signal.aborted
-    ) {
-      const charRes = await downloadOfflinePack(manifest, 'characters', undefined, {
-        signal: controller.signal,
-        concurrency: 2,
-      });
-      const status = await inspectOfflinePackStatus(manifest);
-      if (!controller.signal.aborted && charRes.failed === 0 && status.characterCached === status.characterTotal) {
-        safeWriteStorage(CHARS_READY_VERSION_KEY, manifest.version);
+    let verified = false;
+    try {
+      await cache.put(OFFLINE_MANIFEST_URL, new Response(JSON.stringify(manifest), {
+        headers: { 'content-type': 'application/json; charset=utf-8' },
+      }));
+      // A cache handle can still serve a captured response after its bucket has been deleted.
+      verified = (await readCachedOfflineManifest(caches))?.version === manifest.version &&
+        await hasCachedOfflineCore(manifest, signal) &&
+        (await caches.keys()).includes(DATA_CACHE_NAME) &&
+        !signal.aborted && !wasCleared() && workers?.controller === controllingWorker;
+    } finally {
+      if (!verified) await cache.delete(OFFLINE_MANIFEST_URL).catch(() => {});
+    }
+    if (signal.aborted) return false;
+    if (!verified) {
+      if (workers?.controller !== controllingWorker) {
+        persistOfflineReadyVersion(null);
+        updateSnapshot({ offlinePhase: 'paused' });
+      } else {
+        resetOfflineReadiness();
       }
+      return false;
     }
-  } catch {
-    if (!controller.signal.aborted) {
-      updateSnapshot({ offlinePhase: 'paused' });
-    }
-  } finally {
-    if (autoWarmAbortController === controller) {
-      autoWarmAbortController = null;
+    persistOfflineReadyVersion(manifest.version);
+    updateSnapshot({ offlinePhase: 'ready', offlinePercent: 100 });
+    broadcastOfflineSync({ type: 'ready', version: manifest.version });
+    return true;
+  });
+  if (!packReady) return;
+
+  if (
+    readIsStandalone() &&
+    shouldAllowAutoCharacterWarm() &&
+    manifest.characterAssets.length > 0 &&
+    !signal.aborted
+  ) {
+    const charRes = await downloadOfflinePack(manifest, 'characters', undefined, {
+      signal,
+      concurrency: 2,
+    });
+    if (!signal.aborted && charRes.downloaded + charRes.skipped === manifest.characterAssets.length) {
+      safeWriteStorage(CHARS_READY_VERSION_KEY, manifest.version);
     }
   }
 }
@@ -408,18 +617,20 @@ function scheduleAutoOfflineWarm(): void {
 }
 
 function watchInstallingWorker(worker: ServiceWorker): void {
-  worker.addEventListener('statechange', () => {
-    if (
-      worker.state === 'installed' &&
-      typeof navigator !== 'undefined' &&
-      navigator.serviceWorker?.controller
-    ) {
+  const onChange = () => {
+    if (worker.state === 'installed' || worker.state === 'redundant') {
+      worker.removeEventListener('statechange', onChange);
+    }
+    if (worker.state === 'installed' && navigator.serviceWorker?.controller) {
       updateSnapshot({ updateAvailable: true });
     }
-  });
+  };
+  worker.addEventListener('statechange', onChange);
+  onChange();
 }
 
 function bindRegistration(reg: ServiceWorkerRegistration): void {
+  if (swRegistration === reg) return;
   swRegistration = reg;
   updateSnapshot({
     swReady: true,
@@ -435,10 +646,39 @@ function bindRegistration(reg: ServiceWorkerRegistration): void {
   });
 }
 
+function readClientBuildTag(): string | undefined {
+  // The document's entry stays the same when a newer worker takes control.
+  const src = document.querySelector?.('script[type="module"][src^="/assets/"]')?.getAttribute('src');
+  return src && /^\/assets\/[\w.-]+\.m?js$/i.test(src) ? src : undefined;
+}
+
 export function initPwaLifecycle(options: { isProd: boolean }): void {
   if (lifecycleInitialized || typeof window === 'undefined') return;
   lifecycleInitialized = true;
   currentSnapshot = buildSnapshot();
+  observedOfflineCacheClear = safeReadStorage(OFFLINE_CACHE_CLEAR_KEY);
+  initOfflineSyncChannel();
+  window.addEventListener('storage', (event) => {
+    if (event.key !== null && event.key !== OFFLINE_READY_VERSION_KEY && event.key !== OFFLINE_CACHE_CLEAR_KEY) return;
+    try {
+      if (event.storageArea && event.storageArea !== window.localStorage) return;
+    } catch {
+      return;
+    }
+    syncSharedOfflineReadiness();
+  });
+  if (typeof document !== 'undefined') {
+    document.addEventListener?.('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      refreshOfflineReadiness();
+      if (!swRegistration) return;
+      const now = Date.now();
+      if (now - lastUpdateCheckAt < UPDATE_CHECK_INTERVAL_MS) return;
+      lastUpdateCheckAt = now;
+      void swRegistration.update().catch(() => {});
+    });
+  }
+  window.addEventListener('focus', refreshOfflineReadiness);
 
   window.addEventListener('beforeinstallprompt', (event) => {
     event.preventDefault();
@@ -459,6 +699,7 @@ export function initPwaLifecycle(options: { isProd: boolean }): void {
   window.addEventListener('online', () => {
     const wasOffline = !currentSnapshot.isOnline;
     updateSnapshot({ isOnline: true });
+    refreshOfflineReadiness();
     if (wasOffline) {
       toast.success('网络已恢复');
     }
@@ -478,6 +719,7 @@ export function initPwaLifecycle(options: { isProd: boolean }): void {
       isOnline: false,
       ...(currentSnapshot.offlinePhase === 'syncing' ? { offlinePhase: 'paused' as const } : {}),
     });
+    refreshOfflineReadiness();
   });
 
   if (typeof window.matchMedia === 'function') {
@@ -490,23 +732,36 @@ export function initPwaLifecycle(options: { isProd: boolean }): void {
 
   void requestPersistentStorage();
 
-  if (
-    options.isProd &&
-    typeof navigator !== 'undefined' &&
-    'serviceWorker' in navigator
-  ) {
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      safeRemoveStorage(OFFLINE_READY_VERSION_KEY);
+  const serviceWorker = options.isProd && typeof navigator !== 'undefined' ? navigator.serviceWorker : undefined;
+  if (serviceWorker && typeof document !== 'undefined') {
+    const buildTag = readClientBuildTag();
+    const reportClientBuild = (recipient: ServiceWorker | MessagePort | null | undefined) => {
+      if (!buildTag || !recipient) return;
+      try {
+        recipient.postMessage({ type: 'MINGYU_CLIENT_BUILD', buildTag });
+      } catch {}
+    };
+    serviceWorker.addEventListener('message', (event) => {
+      if (event.data?.type === 'MINGYU_REPORT_BUILD') {
+        reportClientBuild(event.ports?.[0] ?? (event.source as ServiceWorker | null));
+      }
+    });
+    serviceWorker.startMessages?.();
+    serviceWorker.addEventListener('controllerchange', () => {
+      reportClientBuild(serviceWorker.controller);
       updateSnapshot({ offlinePhase: 'idle', offlinePercent: 0 });
       autoWarmAbortController?.abort();
       void Promise.resolve(offlineWarmTask).then(() => runAutoOfflineWarm());
     });
     const registerSw = () => {
+      reportClientBuild(serviceWorker.controller);
       lastUpdateCheckAt = Date.now();
-      void navigator.serviceWorker
+      void serviceWorker
         .register('/sw.js')
         .then((reg) => {
           bindRegistration(reg);
+          reportClientBuild(reg.active ?? serviceWorker.controller);
+          reportClientBuild(reg.waiting);
         })
         .catch(() => {});
     };
@@ -517,15 +772,8 @@ export function initPwaLifecycle(options: { isProd: boolean }): void {
       window.addEventListener('load', registerSw, { once: true });
     }
 
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState !== 'visible' || !swRegistration) return;
-      const now = Date.now();
-      if (now - lastUpdateCheckAt < UPDATE_CHECK_INTERVAL_MS) return;
-      lastUpdateCheckAt = now;
-      void swRegistration.update().catch(() => {});
-    });
-
-    scheduleAutoOfflineWarm();
+    if (readIsOnline()) scheduleAutoOfflineWarm();
+    else void runAutoOfflineWarm();
   }
 }
 
@@ -606,17 +854,18 @@ export async function checkForPwaUpdate(): Promise<
     if (reg.installing) {
       const installing = reg.installing;
       const detected = await new Promise<boolean>((resolve) => {
-        const timer = window.setTimeout(() => resolve(false), 4000);
-        const onChange = () => {
-          if (installing.state === 'installed') {
-            window.clearTimeout(timer);
-            resolve(Boolean(navigator.serviceWorker.controller));
-          } else if (installing.state === 'redundant') {
-            window.clearTimeout(timer);
-            resolve(false);
-          }
+        const finish = (available: boolean) => {
+          window.clearTimeout(timer);
+          installing.removeEventListener('statechange', onChange);
+          resolve(available);
         };
+        const onChange = () => {
+          if (installing.state === 'installed') finish(Boolean(navigator.serviceWorker.controller));
+          else if (installing.state === 'redundant') finish(false);
+        };
+        const timer = window.setTimeout(() => finish(false), 4000);
         installing.addEventListener('statechange', onChange);
+        onChange();
       });
       updateSnapshot({ checkingUpdate: false, updateAvailable: detected });
       return detected ? 'update-available' : 'up-to-date';
@@ -671,35 +920,39 @@ export async function fetchOfflineManifest(
   fetcher: typeof fetch = fetch,
 ): Promise<PwaOfflineManifest | null> {
   try {
-    const response = await fetcher('/pwa-offline-manifest.json', { cache: 'no-store' });
-    if (!response.ok) return null;
-    const data = (await response.json()) as Partial<PwaOfflineManifest>;
-    if (
-      !data ||
-      typeof data.version !== 'string' || !/^[a-f0-9]{8}$/.test(data.version) ||
-      !Array.isArray(data.coreAssets) ||
-      !Array.isArray(data.characterAssets) ||
-      !data.coreAssets.every((item) => isOfflineManifestItem(item, 'core')) ||
-      !data.characterAssets.every((item) => isOfflineManifestItem(item, 'characters'))
-    ) {
-      return null;
-    }
-    return {
-      version: data.version,
-      coreCount: data.coreCount ?? data.coreAssets.length,
-      coreBytes:
-        data.coreBytes ??
-        data.coreAssets.reduce((sum, item) => sum + (Number(item.bytes) || 0), 0),
-      characterCount: data.characterCount ?? data.characterAssets.length,
-      characterBytes:
-        data.characterBytes ??
-        data.characterAssets.reduce((sum, item) => sum + (Number(item.bytes) || 0), 0),
-      coreAssets: data.coreAssets,
-      characterAssets: data.characterAssets,
-    };
+    return await parseOfflineManifest(await fetcher(OFFLINE_MANIFEST_URL, { cache: 'no-store' }));
   } catch {
     return null;
   }
+}
+
+async function parseOfflineManifest(response: Response | undefined): Promise<PwaOfflineManifest | null> {
+  if (!response?.ok) return null;
+  const data = (await response.json()) as Partial<PwaOfflineManifest>;
+  if (
+    !data ||
+    typeof data.version !== 'string' || !/^[a-f0-9]{8}$/.test(data.version) ||
+    !isCompleteOfflineCore(data.coreAssets, data.shellAssets) ||
+    !Array.isArray(data.characterAssets) ||
+    !data.characterAssets.every((item) => isOfflineManifestItem(item, 'characters')) ||
+    new Set(data.characterAssets.map(({ url }) => url)).size !== data.characterAssets.length
+  ) {
+    return null;
+  }
+  return {
+    version: data.version,
+    coreCount: data.coreCount ?? data.coreAssets.length,
+    coreBytes:
+      data.coreBytes ??
+      data.coreAssets.reduce((sum, item) => sum + (Number(item.bytes) || 0), 0),
+    characterCount: data.characterCount ?? data.characterAssets.length,
+    characterBytes:
+      data.characterBytes ??
+      data.characterAssets.reduce((sum, item) => sum + (Number(item.bytes) || 0), 0),
+    coreAssets: data.coreAssets,
+    shellAssets: data.shellAssets,
+    characterAssets: data.characterAssets,
+  };
 }
 
 function offlineAssetType(path: string): RegExp | undefined {
@@ -717,80 +970,201 @@ function validOfflineAsset(path: string, response: Response | undefined): respon
   return response?.status === 200 && response.body !== null && offlineAssetType(path)?.test(type) === true;
 }
 
+function checkOfflineAbort(signal?: AbortSignal): void {
+  if (signal?.aborted) throw signal.reason;
+}
+
+function isOfflineShellCode(path: string): boolean {
+  return /\.(?:css|m?js)$/.test(path);
+}
+
+async function readOfflineShellIntegrity(
+  cacheStorage: CacheStorage,
+  names: readonly string[],
+  version: string,
+): Promise<Record<string, string>> {
+  const name = `mingyu-v2-static-${version}`;
+  if (!names.includes(name)) return {};
+  try {
+    const cache = await cacheStorage.open(name);
+    const response = await cache.match(SHELL_INTEGRITY_URL);
+    return (await response?.json()) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+async function validateOfflineAssetResponse(
+  path: string,
+  response: Response | undefined,
+  version: string,
+  { signal, deepVerify }: Pick<OfflineInspectionOptions, 'signal' | 'deepVerify'>,
+  expectedHash?: string,
+  fromNetwork = false,
+): Promise<Response | undefined> {
+  checkOfflineAbort(signal);
+  if (!validOfflineAsset(path, response)) return;
+  if (isOfflineShellCode(path)) {
+    try {
+      const body = await response.clone().arrayBuffer();
+      checkOfflineAbort(signal);
+      const encoding = response.headers.get('content-encoding')?.toLowerCase();
+      const length = response.headers.get('content-length');
+      if (!body.byteLength || ((!encoding || encoding === 'identity') && length !== null &&
+          (!/^\d+$/.test(length) || Number(length) !== body.byteLength))) return;
+      const expected = expectedHash ?? response.headers.get(SHELL_HASH_HEADER);
+      if (expected === null && (!fromNetwork || !globalThis.crypto?.subtle)) return response;
+      const digest = await crypto.subtle.digest('SHA-256', body);
+      checkOfflineAbort(signal);
+      const actual = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      if (expected !== null) return actual === expected ? response : undefined;
+      const headers = new Headers(response.headers);
+      headers.set(SHELL_HASH_HEADER, actual);
+      return new Response(response.body, { headers, status: response.status, statusText: response.statusText });
+    } catch {
+      checkOfflineAbort(signal);
+      return;
+    }
+  }
+  if (!path.endsWith('.json')) return response;
+  const datasetName = /^\/static-data\/[a-f0-9]{64}\/([a-z0-9-]+)\.json$/.exec(path)?.[1];
+  const dataset = SCHEMA_VALIDATED_DATASETS.find((name) => name === datasetName);
+  // Earlier packs used a syntax-only marker for these datasets.
+  const validationVersion = dataset ? `schema:${version}` : version;
+  const marked = response.headers.get(VALIDATED_JSON_VERSION_HEADER) === validationVersion;
+  if (marked && !deepVerify) return response;
+
+  try {
+    const data: unknown = await response.clone().json();
+    checkOfflineAbort(signal);
+    if (dataset) {
+      const { validateStaticDataset } = await import('../static-data');
+      checkOfflineAbort(signal);
+      validateStaticDataset(data, dataset);
+    }
+  } catch {
+    checkOfflineAbort(signal);
+    if (fromNetwork && dataset) toast.error(`离线准备失败：静态典籍资源格式无效（${dataset}）。`);
+    return;
+  }
+  if (marked) return response;
+
+  // Keep the validation record on the cache entry so replacement or eviction clears it.
+  const headers = new Headers(response.headers);
+  headers.set(VALIDATED_JSON_VERSION_HEADER, validationVersion);
+  return new Response(response.body, { headers, status: response.status, statusText: response.statusText });
+}
+
+async function hasValidOfflineCachedAsset(
+  cache: Cache,
+  path: string,
+  version: string,
+  options: Pick<OfflineInspectionOptions, 'signal' | 'deepVerify'>,
+  expectedHash?: string,
+): Promise<boolean> {
+  checkOfflineAbort(options.signal);
+  const cached = await cache.match(path);
+  const validated = await validateOfflineAssetResponse(path, cached, version, options, expectedHash);
+  checkOfflineAbort(options.signal);
+  if (!validated) {
+    if (cached) await cache.delete(path).catch(() => {});
+    return false;
+  }
+  if (validated !== cached) await cache.put(path, validated).catch(() => {});
+  return true;
+}
+
 function offlineCacheNames(version: string, path: string): string[] {
   return path.startsWith('/assets/')
     ? [`mingyu-v2-static-${version}`, `mingyu-v2-runtime-${version}`]
     : [DATA_CACHE_NAME];
 }
 
-function isOfflineManifestItem(item: unknown, scope: 'core' | 'characters'): item is PwaOfflineAssetItem {
-  if (!item || typeof item !== 'object') return false;
-  const { url, bytes } = item as Partial<PwaOfflineAssetItem>;
-  if (typeof url !== 'string' || typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 0) return false;
-  const validPath = scope === 'characters'
-    ? /^\/character-data\/[a-f0-9]{64}\/[a-z0-9-]+\.json$/
-    : /^\/(?:assets\/[\w.-]+|cards\/lenormand\/back\.webp|(?:static-data|asteroid-data)\/[a-f0-9]{64}\/[a-z0-9-]+\.json)$/;
-  return validPath.test(url) && offlineAssetType(url) !== undefined;
-}
-
 export async function inspectOfflinePackStatus(
   manifest: PwaOfflineManifest,
   cacheStorage: CacheStorage | undefined = typeof caches !== 'undefined' ? caches : undefined,
+  options: OfflineInspectionOptions = {},
 ): Promise<OfflinePackStatus> {
-  if (!cacheStorage) {
-    return {
-      coreCached: 0,
-      coreTotal: manifest.coreAssets.length,
-      coreCachedBytes: 0,
-      characterCached: 0,
-      characterTotal: manifest.characterAssets.length,
-      characterCachedBytes: 0,
-    };
-  }
+  const { signal, scope } = options;
+  checkOfflineAbort(signal);
+  const status: OfflinePackStatus = {
+    coreCached: 0,
+    coreTotal: manifest.coreAssets.length,
+    coreCachedBytes: 0,
+    characterCached: 0,
+    characterTotal: manifest.characterAssets.length,
+    characterCachedBytes: 0,
+  };
+  if (!cacheStorage) return status;
 
-  const names = new Set(await cacheStorage.keys());
+  const keys = await cacheStorage.keys();
+  const names = new Set(keys);
+  const integrity = scope === 'characters' ? {} : await readOfflineShellIntegrity(cacheStorage, keys, manifest.version);
   const opened = new Map<string, Promise<Cache>>();
+  checkOfflineAbort(signal);
   const hasAsset = async (item: PwaOfflineAssetItem) => {
     for (const name of offlineCacheNames(manifest.version, item.url)) {
+      checkOfflineAbort(signal);
       if (!names.has(name)) continue;
-      if (!opened.has(name)) opened.set(name, cacheStorage.open(name));
-      const cache = await opened.get(name);
-      if (validOfflineAsset(item.url, await cache?.match(item.url))) return true;
+      let bucket = opened.get(name);
+      if (!bucket) {
+        bucket = cacheStorage.open(name);
+        opened.set(name, bucket);
+      }
+      if (await hasValidOfflineCachedAsset(await bucket, item.url, manifest.version, options, integrity[item.url])) return true;
     }
     return false;
   };
 
-  let coreCached = 0;
-  let coreCachedBytes = 0;
-  for (const item of manifest.coreAssets) {
-    if (await hasAsset(item)) {
-      coreCached++;
-      coreCachedBytes += item.bytes;
+  // A scoped inspection reports only that scope's cached entries, with both manifest totals.
+  if (scope !== 'characters') {
+    for (const item of manifest.coreAssets) {
+      if (await hasAsset(item)) {
+        status.coreCached++;
+        status.coreCachedBytes += item.bytes;
+      }
     }
   }
-
-  let characterCached = 0;
-  let characterCachedBytes = 0;
-  for (const item of manifest.characterAssets) {
-    if (await hasAsset(item)) {
-      characterCached++;
-      characterCachedBytes += item.bytes;
+  if (scope !== 'core') {
+    for (const item of manifest.characterAssets) {
+      if (await hasAsset(item)) {
+        status.characterCached++;
+        status.characterCachedBytes += item.bytes;
+      }
     }
   }
+  checkOfflineAbort(signal);
+  return status;
+}
 
-  return {
-    coreCached,
-    coreTotal: manifest.coreAssets.length,
-    coreCachedBytes,
-    characterCached,
-    characterTotal: manifest.characterAssets.length,
-    characterCachedBytes,
-  };
+function combineAbortSignals(signals: Array<AbortSignal | undefined>): {
+  signal: AbortSignal;
+  cleanup: () => void;
+} {
+  const inputs = signals.filter((signal): signal is AbortSignal => signal !== undefined);
+  if (inputs.length === 1) return { signal: inputs[0]!, cleanup: () => {} };
+  if (typeof AbortSignal.any === 'function') {
+    return { signal: AbortSignal.any(inputs), cleanup: () => {} };
+  }
+
+  const controller = new AbortController();
+  const alreadyAborted = inputs.find((signal) => signal.aborted);
+  if (alreadyAborted) {
+    controller.abort(alreadyAborted.reason);
+    return { signal: controller.signal, cleanup: () => {} };
+  }
+
+  const listeners = inputs.map((signal) => {
+    const abort = () => controller.abort(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    return () => signal.removeEventListener('abort', abort);
+  });
+  return { signal: controller.signal, cleanup: () => listeners.forEach((remove) => remove()) };
 }
 
 export async function downloadOfflinePack(
   manifest: PwaOfflineManifest,
-  scope: 'core' | 'characters',
+  scope: OfflinePackScope,
   onProgress?: (progress: OfflineDownloadProgress) => void,
   options?: {
     signal?: AbortSignal;
@@ -805,6 +1179,7 @@ export async function downloadOfflinePack(
   if (!cacheStorage) return { downloaded: 0, skipped: 0, failed: items.length };
 
   const names = await cacheStorage.keys();
+  const integrity = scope === 'core' ? await readOfflineShellIntegrity(cacheStorage, names, manifest.version) : {};
   const oldBuckets = names.filter((name) => /^mingyu-v2-(?:static|runtime)-/.test(name) &&
     !name.endsWith(`-${manifest.version}`));
   const opened = new Map<string, Promise<Cache>>();
@@ -825,17 +1200,22 @@ export async function downloadOfflinePack(
   let downloaded = 0;
   let failed = 0;
   let cursor = 0;
+  const quotaStop = new AbortController();
+  const { signal, cleanup } = combineAbortSignals([options?.signal, quotaStop.signal]);
   const concurrency = Math.max(1, Math.min(options?.concurrency ?? 6, total));
 
   const worker = async () => {
-    while (!options?.signal?.aborted && cursor < total) {
+    while (!signal.aborted && cursor < total) {
       const item = items[cursor++]!;
       try {
         const readable = offlineCacheNames(manifest.version, item.url);
         const targetName = readable.at(-1)!;
+        const expectedHash = integrity[item.url];
         let hit = false;
         for (const name of readable) {
-          if (names.includes(name) && validOfflineAsset(item.url, await (await open(name)).match(item.url))) {
+          if (!names.includes(name)) continue;
+          const cache = await open(name);
+          if (await hasValidOfflineCachedAsset(cache, item.url, manifest.version, { signal }, expectedHash)) {
             hit = true;
             break;
           }
@@ -847,11 +1227,14 @@ export async function downloadOfflinePack(
 
         if (item.url.startsWith('/assets/')) {
           for (const name of oldBuckets) {
-            const cached = await (await open(name)).match(item.url);
-            if (!validOfflineAsset(item.url, cached)) continue;
-            options?.signal?.throwIfAborted();
+            const cache = await open(name);
+            const cached = await validateOfflineAssetResponse(item.url, await cache.match(item.url), manifest.version, {
+              signal, deepVerify: true,
+            }, expectedHash);
+            if (!cached) continue;
+            if (signal.aborted) return;
             const target = await open(targetName);
-            options?.signal?.throwIfAborted();
+            if (signal.aborted) return;
             await target.put(item.url, cached);
             hit = true;
             break;
@@ -862,20 +1245,29 @@ export async function downloadOfflinePack(
           }
         }
 
-        const response = await fetcher(item.url, { signal: options?.signal });
-        options?.signal?.throwIfAborted();
-        if (!validOfflineAsset(item.url, response)) {
+        if (signal.aborted) return;
+        const response = await validateOfflineAssetResponse(item.url, await fetcher(item.url, {
+          signal,
+          ...(isOfflineShellCode(item.url) ? { cache: 'reload' } : {}),
+        }), manifest.version, { signal, deepVerify: true }, expectedHash, true);
+        if (!response) {
           failed++;
           continue;
         }
         const target = await open(targetName);
-        options?.signal?.throwIfAborted();
+        if (signal.aborted) return;
         await target.put(item.url, response);
         downloaded++;
-      } catch {
-        if (!options?.signal?.aborted) failed++;
+      } catch (err) {
+        if (signal.aborted) return;
+        failed++;
+        if (err instanceof DOMException && err.name === 'QuotaExceededError') {
+          quotaStop.abort();
+          toast.error('浏览器存储空间已满，离线下载已暂停。');
+          return;
+        }
       } finally {
-        if (!options?.signal?.aborted) {
+        if (!signal.aborted) {
           completed++;
           completedBytes += item.bytes;
           onProgress?.({ completed, total, completedBytes, totalBytes });
@@ -884,26 +1276,41 @@ export async function downloadOfflinePack(
     }
   };
 
-  onProgress?.({ completed, total, completedBytes, totalBytes });
-  await Promise.all(Array.from({ length: concurrency }, worker));
-  return { downloaded, skipped, failed };
+  try {
+    onProgress?.({ completed, total, completedBytes, totalBytes });
+    await Promise.all(Array.from({ length: concurrency }, worker));
+    return { downloaded, skipped, failed };
+  } finally {
+    cleanup();
+  }
 }
 
 export async function clearOfflinePackCache(
   cacheStorage: CacheStorage | undefined = typeof caches !== 'undefined' ? caches : undefined,
 ): Promise<void> {
+  offlineClearGeneration++;
+  cancelOfflineReadyCheck();
   autoWarmAbortController?.abort();
   autoWarmPausedThisSession = true;
   await offlineWarmTask;
-  safeRemoveStorage(OFFLINE_READY_VERSION_KEY);
-  safeRemoveStorage(CHARS_READY_VERSION_KEY);
-  if (cacheStorage) {
-    const keys = await cacheStorage.keys();
-    await Promise.all(
-      keys
-        .filter((key) => key === DATA_CACHE_NAME || key.startsWith('mingyu-v2-runtime-'))
-        .map((key) => cacheStorage.delete(key)),
-    );
-  }
-  updateSnapshot({ offlinePhase: 'idle', offlinePercent: 0 });
+  await withOfflinePackLock(async () => {
+    try {
+      if (cacheStorage) {
+        const keys = await cacheStorage.keys();
+        await Promise.all(
+          keys
+            .filter((key) => key === DATA_CACHE_NAME || key.startsWith('mingyu-v2-runtime-'))
+            .map((key) => cacheStorage.delete(key)),
+        );
+      }
+    } finally {
+      persistOfflineReadyVersion(null);
+      safeRemoveStorage(CHARS_READY_VERSION_KEY);
+      // Notify peers even if no tab had finished preparing the core pack yet.
+      safeWriteStorage(OFFLINE_CACHE_CLEAR_KEY, createClientId());
+      observedOfflineCacheClear = safeReadStorage(OFFLINE_CACHE_CLEAR_KEY);
+      resetOfflineReadiness();
+      broadcastOfflineSync({ type: 'cleared' });
+    }
+  });
 }

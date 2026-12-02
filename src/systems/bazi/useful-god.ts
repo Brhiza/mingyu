@@ -1,3 +1,4 @@
+import { JIN_SHEN_USEFUL_RULE } from './special-patterns';
 import { KE_MAP, SHENG_MAP, WUXING } from '../ganzhi-foundation';
 import type { BaziPillar, PillarName } from './pillars';
 import { collectTraditionalRoots, type buildDayMasterStrength } from './strength';
@@ -1083,6 +1084,24 @@ export function determineUsefulGod(input: UsefulGodInput): UsefulGodResult {
       climate.candidates,
       buildUsefulGodTradeoffAnalysis(input, transformState, dmWuxing, true),
     );
+  }
+
+  if (patternOverview.source === '外格优先条件模型' && patternOverview.pattern === '金神格') {
+    const { id: ruleId, reason, favorable, unfavorable, basis } = JIN_SHEN_USEFUL_RULE;
+    const state: DecisionState = {
+      favorableWuxing: [...favorable],
+      unfavorableWuxing: [...unfavorable],
+      trace: [basis],
+      primaryReason: reason,
+      matchedRuleIds: [ruleId],
+      decisionEvidence: {
+        base: { favorable: [...favorable], unfavorable: [...unfavorable], ruleId },
+        climateCandidates: [],
+        appliedLayers: [reason],
+        conflicts: [],
+      },
+    };
+    return finalizeUsefulGod(state, pillars, dmWuxing, climate.candidates);
   }
 
   const matchedRule = isSpecial

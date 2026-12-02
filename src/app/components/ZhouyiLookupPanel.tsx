@@ -1,9 +1,16 @@
 import * as React from 'react';
 import { BookOpen, Search, Sparkles } from 'lucide-react';
+import { createAsyncGeneration } from '../../lib/async-generation';
 import { runCalculateInBackground } from '../../workers/calc-runner';
 import { Button, Card, CopyButton, Input, SegmentedTabs, Select } from '../../components/ui';
 
 type ZhouyiMode = 'hexagram' | 'search' | 'wings';
+
+interface ZhouyiLookupResponse {
+  summary?: { title?: string; lines?: string[] };
+  prompt?: { text?: string };
+  data?: { result?: Record<string, unknown> };
+}
 
 const WING_OPTIONS = [
   { value: '', label: '全部十翼' },
@@ -29,13 +36,14 @@ export function ZhouyiLookupPanel({ onOpenInResult }: ZhouyiLookupPanelProps) {
   const [question, setQuestion] = React.useState('请结合这段《周易》经文解读其核心意涵与处事启发。');
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const [result, setResult] = React.useState<{
-    summary?: { title?: string; lines?: string[] };
-    prompt?: { text?: string };
-    data?: { result?: Record<string, unknown> };
+  const [queryGeneration] = React.useState(createAsyncGeneration);
+  const [lookup, setLookup] = React.useState<{
+    payload: { question: string; query: Record<string, unknown> };
+    response: ZhouyiLookupResponse;
   } | null>(null);
 
   const runQuery = React.useCallback(async () => {
+    const token = queryGeneration.begin();
     setLoading(true);
     setError(null);
     try {
@@ -64,14 +72,18 @@ export function ZhouyiLookupPanel({ onOpenInResult }: ZhouyiLookupPanelProps) {
         question: question.trim() || '请解读这段《周易》原文。',
         query,
       };
-      const res = (await runCalculateInBackground('zhouyi', payload)) as typeof result;
-      setResult(res);
+      const response = (await runCalculateInBackground('zhouyi', payload)) as ZhouyiLookupResponse;
+      if (queryGeneration.isCurrent(token)) setLookup({ payload, response });
     } catch (err) {
-      setError(err instanceof Error ? err.message : '检索失败，请检查输入内容。');
+      if (queryGeneration.isCurrent(token)) {
+        setError(err instanceof Error ? err.message : '检索失败，请检查输入内容。');
+      }
     } finally {
-      setLoading(false);
+      if (queryGeneration.isCurrent(token)) setLoading(false);
     }
-  }, [mode, hexQuery, lineNum, searchText, wingName, wingText, question]);
+  }, [mode, hexQuery, lineNum, searchText, wingName, wingText, question, queryGeneration]);
+
+  React.useLayoutEffect(() => () => queryGeneration.invalidate(), [queryGeneration]);
 
   React.useEffect(() => {
     void runQuery();
@@ -79,6 +91,7 @@ export function ZhouyiLookupPanel({ onOpenInResult }: ZhouyiLookupPanelProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const result = lookup?.response;
   const promptText = result?.prompt?.text ?? '';
   const dataResult = result?.data?.result;
   const hexagram = dataResult?.kind === 'hexagram' ? (dataResult.hexagram as Record<string, unknown>) : null;
@@ -204,11 +217,11 @@ export function ZhouyiLookupPanel({ onOpenInResult }: ZhouyiLookupPanelProps) {
               copiedLabel="已复制"
             />
           ) : null}
-          {result && onOpenInResult ? (
+          {lookup && onOpenInResult ? (
             <Button
               variant="secondary"
               size="md"
-              onClick={() => onOpenInResult({ question, query: result }, result)}
+              onClick={() => onOpenInResult(lookup.payload, lookup.response)}
             >
               <Sparkles className="h-4 w-4" />
               <span>深度解读</span>

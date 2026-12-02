@@ -1,3 +1,5 @@
+import { buildArcPath, buildWedgePath, polarXY } from './wheel-svg';
+import { createBoardDisposer, type BoardFrameScheduler } from './disposer';
 import {
   type calculateSuyaoData,
   calculateSuyaoMonthFlow,
@@ -19,7 +21,7 @@ import {
   createMetaGrid,
   type UnknownRecord,
 } from './dom';
-import { el, svgEl, unwrapBoardData } from './shared';
+import { createTermChipsBar, el, renderOptionalBoardSection, svgEl, unwrapBoardData } from './shared';
 
 const SANJIU_ROLES = ['命', '荣', '衰', '安', '危', '成', '坏', '友', '亲'] as const;
 
@@ -60,40 +62,6 @@ const QUADRANT28_RANGES: ReadonlyArray<{
   { quadrant: '西方白虎', cls: 'west', startIdx: 14, endIdx: 20 },
   { quadrant: '南方朱雀', cls: 'south', startIdx: 21, endIdx: 27 },
 ];
-
-function polarXY(cx: number, cy: number, r: number, degFromTop: number): [number, number] {
-  const rad = ((degFromTop - 90) * Math.PI) / 180;
-  return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
-}
-
-function buildArcPath(cx: number, cy: number, r: number, startDeg: number, endDeg: number): string {
-  const [x1, y1] = polarXY(cx, cy, r, startDeg);
-  const [x2, y2] = polarXY(cx, cy, r, endDeg);
-  const largeArc = endDeg - startDeg > 180 ? 1 : 0;
-  return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`;
-}
-
-function buildWedgePath(
-  cx: number,
-  cy: number,
-  rInner: number,
-  rOuter: number,
-  startDeg: number,
-  endDeg: number,
-): string {
-  const [ix1, iy1] = polarXY(cx, cy, rInner, startDeg);
-  const [ox1, oy1] = polarXY(cx, cy, rOuter, startDeg);
-  const [ox2, oy2] = polarXY(cx, cy, rOuter, endDeg);
-  const [ix2, iy2] = polarXY(cx, cy, rInner, endDeg);
-  return [
-    `M ${ix1.toFixed(2)} ${iy1.toFixed(2)}`,
-    `L ${ox1.toFixed(2)} ${oy1.toFixed(2)}`,
-    `A ${rOuter} ${rOuter} 0 0 1 ${ox2.toFixed(2)} ${oy2.toFixed(2)}`,
-    `L ${ix2.toFixed(2)} ${iy2.toFixed(2)}`,
-    `A ${rInner} ${rInner} 0 0 0 ${ix1.toFixed(2)} ${iy1.toFixed(2)}`,
-    'Z',
-  ].join(' ');
-}
 
 function appendSectorMarkers(
   g: SVGGElement,
@@ -140,6 +108,206 @@ function polarityBadgeTone(polarity: keyof typeof SANJIU_POLARITY_LABELS): 'good
   return 'neutral';
 }
 
+interface MansionWheelSector {
+  index: number;
+  name: string;
+  fullName: string;
+  quadrant: string;
+  quadrantClass: string;
+  role: string;
+  classes: string[];
+  markers: string[];
+}
+
+interface MansionWheelSpec {
+  ariaLabel: string;
+  quadrantGap: number;
+  quadrants: readonly { cls: string; startIdx: number; endIdx: number }[];
+  sectors: readonly MansionWheelSector[];
+  selectedIndex: number;
+  partnerIndex?: number;
+  isTraditional?: boolean;
+  center: readonly [string, string, string];
+  legend: readonly { cls: string; text: string }[];
+  detail: (index: number) => { subtitle: string; tags: string[]; text: string; luck?: string };
+}
+
+function buildMansionWheelSection(spec: MansionWheelSpec): HTMLElement {
+  const section = el('section', { className: 'suyao-wheel-card' });
+
+  const cx = 210;
+  const cy = 210;
+  const rArc = 200;
+  const rOut = 191;
+  const rMid = 148;
+  const rIn = 112;
+  const rCore = 70;
+  const stepDeg = 360 / spec.sectors.length;
+
+  const svg = svgEl('svg', {
+    class: 'suyao-wheel-svg',
+    viewBox: '0 0 420 420',
+    role: 'img',
+    'aria-label': spec.ariaLabel,
+  });
+
+  for (const q of spec.quadrants) {
+    const startDeg = q.startIdx * stepDeg - stepDeg / 2 + spec.quadrantGap;
+    const endDeg = (q.endIdx + 1) * stepDeg - stepDeg / 2 - spec.quadrantGap;
+    svg.append(
+      svgEl('path', {
+        d: buildArcPath(cx, cy, rArc, startDeg, endDeg),
+        class: `suyao-quad-arc is-${q.cls}`,
+      }),
+    );
+  }
+
+  svg.append(
+    svgEl('circle', { cx, cy, r: rOut, class: 'suyao-ring-outer' }),
+    svgEl('circle', { cx, cy, r: rMid, class: 'suyao-ring-mid' }),
+    svgEl('circle', { cx, cy, r: rIn, class: 'suyao-ring-inner' }),
+    svgEl('circle', { cx, cy, r: rCore, class: 'suyao-ring-core' }),
+  );
+
+  if (spec.partnerIndex !== undefined && spec.partnerIndex !== spec.selectedIndex) {
+    const deg1 = spec.selectedIndex * stepDeg;
+    const deg2 = spec.partnerIndex * stepDeg;
+    const [x1, y1] = polarXY(cx, cy, rIn - 16, deg1);
+    const [x2, y2] = polarXY(cx, cy, rIn - 16, deg2);
+    svg.append(
+      svgEl('path', {
+        d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${cx} ${cy} ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+        class: 'suyao-synastry-chord',
+      }),
+    );
+  }
+
+  const sectorByIndex = new Map<number, SVGGElement>();
+  const detailBox = el('div', { className: 'suyao-wheel-detail' });
+  detailBox.setAttribute('aria-live', 'polite');
+
+  const traditionalClass = spec.isTraditional ? ' is-28' : '';
+  const updateDetail = (idx: number) => {
+    const sector = spec.sectors[idx];
+    if (!sector) return;
+    for (const [sectorIdx, g] of sectorByIndex) {
+      g.classList.toggle('is-selected', sectorIdx === idx);
+    }
+
+    const { subtitle, tags, text, luck } = spec.detail(idx);
+    detailBox.replaceChildren(
+      el(
+        'div',
+        'suyao-wheel-detail-head',
+        el('strong', 'suyao-wheel-detail-title', sector.fullName),
+        luck && el('span', `suyao-luck-pill ${luck === '吉' ? 'is-good' : 'is-bad'}`, `${luck}宿`),
+        el('span', 'suyao-wheel-detail-sub', subtitle),
+      ),
+      tags.length > 0
+        ? el(
+            'div',
+            'suyao-wheel-detail-tags',
+            ...tags.map((tag, index) => el('span', `board-chip${index === 0 ? ' is-accent' : ''}`, tag)),
+          )
+        : '',
+      el('div', 'suyao-wheel-detail-text', text),
+    );
+  };
+
+  for (const sector of spec.sectors) {
+    const idx = sector.index;
+    const centerDeg = idx * stepDeg;
+    const startDeg = centerDeg - stepDeg / 2;
+    const endDeg = centerDeg + stepDeg / 2;
+
+    const g = svgEl('g', {
+      class: ['suyao-sector', ...sector.classes].join(' '),
+      tabindex: '0',
+      role: 'button',
+      'aria-label': `${sector.fullName}（${sector.quadrant}）`,
+    });
+
+    g.append(
+      svgEl('path', {
+        d: buildWedgePath(cx, cy, rIn, rOut, startDeg, endDeg),
+        class: 'suyao-sector-wedge',
+      }),
+    );
+
+    const [sx1, sy1] = polarXY(cx, cy, rIn, startDeg);
+    const [sx2, sy2] = polarXY(cx, cy, rOut, startDeg);
+    g.append(
+      svgEl('line', {
+        x1: sx1.toFixed(1),
+        y1: sy1.toFixed(1),
+        x2: sx2.toFixed(1),
+        y2: sy2.toFixed(1),
+        class: 'suyao-spoke',
+      }),
+    );
+
+    const [tx, ty] = polarXY(cx, cy, (rOut + rMid) / 2, centerDeg);
+    g.append(
+      svgEl(
+        'text',
+        {
+          x: tx.toFixed(1),
+          y: ty.toFixed(1),
+          class: `suyao-mansion-name${traditionalClass} is-${sector.quadrantClass}`,
+          'text-anchor': 'middle',
+          'dominant-baseline': 'central',
+        },
+        sector.name,
+      ),
+    );
+
+    const [rx, ry] = polarXY(cx, cy, (rMid + rIn) / 2, centerDeg);
+    g.append(
+      svgEl(
+        'text',
+        {
+          x: rx.toFixed(1),
+          y: ry.toFixed(1),
+          class: `suyao-role-char${traditionalClass}${idx === spec.selectedIndex ? ' is-self' : ''}`,
+          'text-anchor': 'middle',
+          'dominant-baseline': 'central',
+        },
+        sector.role,
+      ),
+    );
+
+    appendSectorMarkers(g, cx, cy, rIn - 8, centerDeg, sector.markers);
+
+    g.addEventListener('click', () => updateDetail(idx));
+    g.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        updateDetail(idx);
+      }
+    });
+    sectorByIndex.set(idx, g);
+    svg.append(g);
+  }
+
+  const [centerTop, centerMid, centerSub] = spec.center;
+  svg.append(
+    svgEl('text', { x: cx, y: cy - 16, class: 'suyao-core-title', 'text-anchor': 'middle', 'dominant-baseline': 'central' }, centerTop),
+    svgEl('text', { x: cx, y: cy + 4, class: 'suyao-core-sub', 'text-anchor': 'middle', 'dominant-baseline': 'central' }, centerMid),
+    svgEl('text', { x: cx, y: cy + 22, class: 'suyao-core-meta', 'text-anchor': 'middle', 'dominant-baseline': 'central' }, centerSub),
+  );
+
+  const legend = el('div', { className: 'suyao-wheel-legend' });
+  for (const item of spec.legend) {
+    legend.append(
+      el('span', { className: 'suyao-legend-item' }, el('span', { className: `suyao-legend-dot ${item.cls}` }), el('span', { text: item.text })),
+    );
+  }
+
+  section.append(svg, legend, detailBox);
+  updateDetail(spec.selectedIndex);
+  return section;
+}
+
 function buildSuyaoWheelSection(
   person1: UnknownRecord,
   person2: UnknownRecord | undefined,
@@ -164,193 +332,6 @@ function buildSuyaoWheelSection(
   const activeDutyIdx = tDutyIdx ?? p1DutyIdx;
   const lunarRel = asRecord(synastry?.lunarRelation);
 
-  const section = el('section', { className: 'suyao-wheel-card' });
-
-  const cx = 210;
-  const cy = 210;
-  const rArc = 200;
-  const rOut = 191;
-  const rMid = 148;
-  const rIn = 112;
-  const rCore = 70;
-  const stepDeg = 360 / 27;
-
-  const svg = svgEl('svg', {
-    class: 'suyao-wheel-svg',
-    viewBox: '0 0 420 420',
-    role: 'img',
-    'aria-label': '宿曜二十七宿三九星宿盘',
-  });
-
-  for (const q of QUADRANT_RANGES) {
-    const startDeg = q.startIdx * stepDeg - stepDeg / 2 + 1.2;
-    const endDeg = (q.endIdx + 1) * stepDeg - stepDeg / 2 - 1.2;
-    svg.append(
-      svgEl('path', {
-        d: buildArcPath(cx, cy, rArc, startDeg, endDeg),
-        class: `suyao-quad-arc is-${q.cls}`,
-      }),
-    );
-  }
-
-  svg.append(
-    svgEl('circle', { cx, cy, r: rOut, class: 'suyao-ring-outer' }),
-    svgEl('circle', { cx, cy, r: rMid, class: 'suyao-ring-mid' }),
-    svgEl('circle', { cx, cy, r: rIn, class: 'suyao-ring-inner' }),
-    svgEl('circle', { cx, cy, r: rCore, class: 'suyao-ring-core' }),
-  );
-
-  if (p2LunarIdx !== undefined && p2LunarIdx !== p1LunarIdx) {
-    const deg1 = p1LunarIdx * stepDeg;
-    const deg2 = p2LunarIdx * stepDeg;
-    const [x1, y1] = polarXY(cx, cy, rIn - 16, deg1);
-    const [x2, y2] = polarXY(cx, cy, rIn - 16, deg2);
-    svg.append(
-      svgEl('path', {
-        d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${cx} ${cy} ${x2.toFixed(1)} ${y2.toFixed(1)}`,
-        class: 'suyao-synastry-chord',
-      }),
-    );
-  }
-
-  const sectorByIndex = new Map<number, SVGGElement>();
-  const detailBox = el('div', { className: 'suyao-wheel-detail' });
-  detailBox.setAttribute('aria-live', 'polite');
-
-  const updateDetail = (idx: number) => {
-    const info = SUYAO_27_MANSIONS[idx];
-    if (!info) return;
-    for (const [sectorIdx, g] of sectorByIndex) {
-      g.classList.toggle('is-selected', sectorIdx === idx);
-    }
-
-    const tags: string[] = [];
-    if (idx === p1LunarIdx) tags.push(`${asString(person1.name) ?? '命主'}农历命宿`);
-    if (!person2 && idx === p1SiderealIdx) tags.push('恒星真宿');
-    if (person2 && idx === p2LunarIdx) tags.push(`${asString(person2.name) ?? '命主二'}农历命宿`);
-    if (idx === activeDutyIdx) tags.push(targetDay ? '目标值日宿' : '出生值日宿');
-
-    const rel = describeSanjiuStep(p1LunarIdx, idx);
-    detailBox.replaceChildren(
-      el(
-        'div',
-        { className: 'suyao-wheel-detail-head' },
-        el('strong', { className: 'suyao-wheel-detail-title', text: info.fullName }),
-        el('span', {
-          className: 'suyao-wheel-detail-sub',
-          text: `${info.quadrant} · ${info.category7}宿 · 象意「${info.imageMetaphor}」`,
-        }),
-      ),
-      tags.length > 0
-        ? el(
-            'div',
-            { className: 'suyao-wheel-detail-tags' },
-            ...tags.map((text, bIdx) =>
-              el('span', { className: `board-chip${bIdx === 0 ? ' is-accent' : ''}`, text }),
-            ),
-          )
-        : '',
-      el('div', {
-        className: 'suyao-wheel-detail-text',
-        text: `${person2 ? `相对${asString(person1.name) ?? '命主一'}` : '三九秘法'}：${rel.fullLabel} · 印占对照 ${info.nakshatraSanskrit}`,
-      }),
-    );
-  };
-
-  for (const mansion of SUYAO_27_MANSIONS) {
-    const idx = mansion.index27;
-    const centerDeg = idx * stepDeg;
-    const startDeg = centerDeg - stepDeg / 2;
-    const endDeg = centerDeg + stepDeg / 2;
-    const isP1Lunar = idx === p1LunarIdx;
-    const isP1Sidereal = !person2 && p1SiderealIdx !== undefined && idx === p1SiderealIdx && idx !== p1LunarIdx;
-    const isP2Lunar = person2 !== undefined && idx === p2LunarIdx;
-    const isDuty = activeDutyIdx !== undefined && idx === activeDutyIdx;
-
-    const g = svgEl('g', {
-      class: [
-        'suyao-sector',
-        isP1Lunar ? 'is-natal' : '',
-        isP1Sidereal ? 'is-sidereal' : '',
-        isP2Lunar ? 'is-partner' : '',
-        isDuty ? 'is-duty' : '',
-      ]
-        .filter(Boolean)
-        .join(' '),
-      tabindex: '0',
-      role: 'button',
-      'aria-label': `${mansion.fullName}（${mansion.quadrant}）`,
-    });
-
-    g.append(
-      svgEl('path', {
-        d: buildWedgePath(cx, cy, rIn, rOut, startDeg, endDeg),
-        class: 'suyao-sector-wedge',
-      }),
-    );
-
-    const [sx1, sy1] = polarXY(cx, cy, rIn, startDeg);
-    const [sx2, sy2] = polarXY(cx, cy, rOut, startDeg);
-    g.append(
-      svgEl('line', {
-        x1: sx1.toFixed(1),
-        y1: sy1.toFixed(1),
-        x2: sx2.toFixed(1),
-        y2: sy2.toFixed(1),
-        class: 'suyao-spoke',
-      }),
-    );
-
-    const [tx, ty] = polarXY(cx, cy, (rOut + rMid) / 2, centerDeg);
-    const quadCls = QUADRANT_CLASS[mansion.quadrant];
-    g.append(
-      svgEl(
-        'text',
-        {
-          x: tx.toFixed(1),
-          y: ty.toFixed(1),
-          class: `suyao-mansion-name is-${quadCls}`,
-          'text-anchor': 'middle',
-          'dominant-baseline': 'central',
-        },
-        mansion.name,
-      ),
-    );
-
-    const role = describeSanjiuStep(p1LunarIdx, idx);
-    const [rx, ry] = polarXY(cx, cy, (rMid + rIn) / 2, centerDeg);
-    g.append(
-      svgEl(
-        'text',
-        {
-          x: rx.toFixed(1),
-          y: ry.toFixed(1),
-          class: `suyao-role-char${idx === p1LunarIdx ? ' is-self' : ''}`,
-          'text-anchor': 'middle',
-          'dominant-baseline': 'central',
-        },
-        role.shortChar,
-      ),
-    );
-
-    const markerClasses: string[] = [];
-    if (isP1Lunar) markerClasses.push('is-natal');
-    if (isP2Lunar) markerClasses.push('is-partner');
-    if (isP1Sidereal) markerClasses.push('is-sidereal');
-    if (isDuty) markerClasses.push('is-duty');
-    appendSectorMarkers(g, cx, cy, rIn - 8, centerDeg, markerClasses);
-
-    g.addEventListener('click', () => updateDetail(idx));
-    g.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        updateDetail(idx);
-      }
-    });
-    sectorByIndex.set(idx, g);
-    svg.append(g);
-  }
-
   const centerTop = person2 && lunarRel
     ? `${asString(lunarRel.relationType) ?? '关系'}`
     : `${asString(p1Lunar?.fullName) ?? ''}`;
@@ -361,14 +342,7 @@ function buildSuyaoWheelSection(
     ? `${asString(p1Lunar?.name) ?? ''}宿 ↔ ${asString(p2Lunar?.name) ?? ''}宿`
     : `${asString(p1Weekday?.yaoName) ?? ''}${p1Duty?.name28 ? ` · 值日${asString(p1Duty.name28)}` : ''}`;
 
-  svg.append(
-    svgEl('text', { x: cx, y: cy - 16, class: 'suyao-core-title', 'text-anchor': 'middle', 'dominant-baseline': 'central' }, centerTop),
-    svgEl('text', { x: cx, y: cy + 4, class: 'suyao-core-sub', 'text-anchor': 'middle', 'dominant-baseline': 'central' }, centerMid),
-    svgEl('text', { x: cx, y: cy + 22, class: 'suyao-core-meta', 'text-anchor': 'middle', 'dominant-baseline': 'central' }, centerSub),
-  );
-
-  const legend = el('div', { className: 'suyao-wheel-legend' });
-  const legendItems: Array<{ cls: string; text: string }> = [
+  const legend = [
     { cls: 'is-natal', text: `${person2 ? (asString(person1.name) ?? '命主一') : '本命'}农历宿` },
     ...(person2 && p2LunarIdx !== undefined
       ? [{ cls: 'is-partner', text: `${asString(person2.name) ?? '命主二'}宿` }]
@@ -378,15 +352,51 @@ function buildSuyaoWheelSection(
       : []),
     ...(activeDutyIdx !== undefined ? [{ cls: 'is-duty', text: targetDay ? '目标值日宿' : '出生值日宿' }] : []),
   ];
-  for (const item of legendItems) {
-    legend.append(
-      el('span', { className: 'suyao-legend-item' }, el('span', { className: `suyao-legend-dot ${item.cls}` }), el('span', { text: item.text })),
-    );
-  }
 
-  section.append(svg, legend, detailBox);
-  updateDetail(p1LunarIdx);
-  return section;
+  return buildMansionWheelSection({
+    ariaLabel: '宿曜二十七宿三九星宿盘',
+    quadrantGap: 1.2,
+    quadrants: QUADRANT_RANGES,
+    selectedIndex: p1LunarIdx,
+    partnerIndex: p2LunarIdx,
+    center: [centerTop, centerMid, centerSub],
+    legend,
+    sectors: SUYAO_27_MANSIONS.map((mansion) => {
+      const idx = mansion.index27;
+      const isP1Lunar = idx === p1LunarIdx;
+      const isP1Sidereal = !person2 && p1SiderealIdx !== undefined && idx === p1SiderealIdx && idx !== p1LunarIdx;
+      const isP2Lunar = person2 !== undefined && idx === p2LunarIdx;
+      const isDuty = activeDutyIdx !== undefined && idx === activeDutyIdx;
+      const markerClasses: string[] = [];
+      if (isP1Lunar) markerClasses.push('is-natal');
+      if (isP2Lunar) markerClasses.push('is-partner');
+      if (isP1Sidereal) markerClasses.push('is-sidereal');
+      if (isDuty) markerClasses.push('is-duty');
+      return {
+        index: idx, name: mansion.name, fullName: mansion.fullName, quadrant: mansion.quadrant,
+        quadrantClass: QUADRANT_CLASS[mansion.quadrant],
+        role: describeSanjiuStep(p1LunarIdx, idx).shortChar,
+        classes: [...(isP1Lunar ? ['is-natal'] : []), ...(isP1Sidereal ? ['is-sidereal'] : []),
+          ...(isP2Lunar ? ['is-partner'] : []), ...(isDuty ? ['is-duty'] : [])],
+        markers: markerClasses,
+      };
+    }),
+    detail: (idx) => {
+      const info = SUYAO_27_MANSIONS[idx]!;
+      const tags: string[] = [];
+      if (idx === p1LunarIdx) tags.push(`${asString(person1.name) ?? '命主'}农历命宿`);
+      if (!person2 && idx === p1SiderealIdx) tags.push('恒星真宿');
+      if (person2 && idx === p2LunarIdx) tags.push(`${asString(person2.name) ?? '命主二'}农历命宿`);
+      if (idx === activeDutyIdx) tags.push(targetDay ? '目标值日宿' : '出生值日宿');
+
+      const rel = describeSanjiuStep(p1LunarIdx, idx);
+      return {
+        subtitle: `${info.quadrant} · ${info.category7}宿 · 象意「${info.imageMetaphor}」`,
+        tags,
+        text: `${person2 ? `相对${asString(person1.name) ?? '命主一'}` : '三九秘法'}：${rel.fullLabel} · 印占对照 ${info.nakshatraSanskrit}`,
+      };
+    },
+  });
 }
 
 function renderSingleCard(person: UnknownRecord) {
@@ -409,7 +419,7 @@ function renderSingleCard(person: UnknownRecord) {
   const card = el('div', { className: 'wb-card suyao-person-card' });
   const title = `${asString(person.name) ?? '命主'} · ${asString(person.solarDate) ?? ''}`;
   const lunarText = lunarDate
-    ? `农历${lunarDate.isLeapMonth ? '闰' : ''}${asNumber(lunarDate.effectiveMonth) ?? ''}月${asNumber(lunarDate.day) ?? ''}日`
+    ? `农历${lunarDate.isLeapMonth ? '闰' : ''}${Math.abs(asNumber(lunarDate.rawMonth) ?? asNumber(lunarDate.effectiveMonth) ?? 0) || ''}月${asNumber(lunarDate.day) ?? ''}日`
     : '';
   const badgeText = match
     ? '农历与恒星同宿'
@@ -448,7 +458,11 @@ function renderSingleCard(person: UnknownRecord) {
 
 type SuyaoData = Awaited<ReturnType<typeof calculateSuyaoData>>;
 
-function renderSuyaoCycles(timing: SuyaoData['timing'], natalIndex: number): HTMLElement {
+function renderSuyaoCycles(timing: SuyaoData['timing'], natalIndex: number, scheduleFrame: BoardFrameScheduler): HTMLElement | undefined {
+  if (!SUYAO_27_MANSIONS[natalIndex] || !Number.isInteger(timing.year?.lunarYear) ||
+      !Number.isInteger(timing.month?.lunarMonth) || timing.month.lunarMonth < 1 || timing.month.lunarMonth > 12 ||
+      !asString(timing.month.mansion?.fullName) || !asString(timing.month.relation?.relation) ||
+      !asString(timing.day?.mansion?.fullName) || !asString(timing.day.relation?.polarity)) return;
   const card = el('section', { className: 'wb-card suyao-cycle-card', ariaLabel: '三九流年流月' });
   const head = el('div', { className: 'suyao-cycle-head' });
   const headTitle = el('strong', { text: '三九流年流月' });
@@ -580,14 +594,14 @@ function renderSuyaoCycles(timing: SuyaoData['timing'], natalIndex: number): HTM
   );
   update();
 
-  requestAnimationFrame(() => {
-    for (const strip of [yearStrip, monthStrip]) {
+  for (const strip of [yearStrip, monthStrip]) {
+    scheduleFrame(strip, () => {
       const active = strip.querySelector<HTMLElement>('.is-selected');
       if (active) {
         strip.scrollLeft = Math.max(0, active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2);
       }
-    }
-  });
+    });
+  }
   return card;
 }
 
@@ -607,196 +621,6 @@ function buildMansions28WheelSection(
   const p2DutyIdx = data.person2?.duty.index28;
   const targetDutyIdx = data.targetDuty.index28;
 
-  const section = el('section', { className: 'suyao-wheel-card' });
-  const cx = 210;
-  const cy = 210;
-  const rArc = 200;
-  const rOut = 191;
-  const rMid = 148;
-  const rIn = 112;
-  const rCore = 70;
-  const stepDeg = 360 / 28;
-
-  const svg = svgEl('svg', {
-    class: 'suyao-wheel-svg',
-    viewBox: '0 0 420 420',
-    role: 'img',
-    'aria-label': '中国传统二十八星宿演禽盘',
-  });
-
-  for (const q of QUADRANT28_RANGES) {
-    const startDeg = q.startIdx * stepDeg - stepDeg / 2 + 1.1;
-    const endDeg = (q.endIdx + 1) * stepDeg - stepDeg / 2 - 1.1;
-    svg.append(
-      svgEl('path', {
-        d: buildArcPath(cx, cy, rArc, startDeg, endDeg),
-        class: `suyao-quad-arc is-${q.cls}`,
-      }),
-    );
-  }
-
-  svg.append(
-    svgEl('circle', { cx, cy, r: rOut, class: 'suyao-ring-outer' }),
-    svgEl('circle', { cx, cy, r: rMid, class: 'suyao-ring-mid' }),
-    svgEl('circle', { cx, cy, r: rIn, class: 'suyao-ring-inner' }),
-    svgEl('circle', { cx, cy, r: rCore, class: 'suyao-ring-core' }),
-  );
-
-  if (p2DutyIdx !== undefined && p2DutyIdx !== p1DutyIdx) {
-    const deg1 = p1DutyIdx * stepDeg;
-    const deg2 = p2DutyIdx * stepDeg;
-    const [x1, y1] = polarXY(cx, cy, rIn - 16, deg1);
-    const [x2, y2] = polarXY(cx, cy, rIn - 16, deg2);
-    svg.append(
-      svgEl('path', {
-        d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${cx} ${cy} ${x2.toFixed(1)} ${y2.toFixed(1)}`,
-        class: 'suyao-synastry-chord',
-      }),
-    );
-  }
-
-  const sectorByIndex = new Map<number, SVGGElement>();
-  const detailBox = el('div', { className: 'suyao-wheel-detail' });
-  detailBox.setAttribute('aria-live', 'polite');
-
-  const updateDetail = (idx: number) => {
-    const m = TRADITIONAL_MANSIONS_28[idx];
-    if (!m) return;
-    for (const [sectorIdx, g] of sectorByIndex) {
-      g.classList.toggle('is-selected', sectorIdx === idx);
-    }
-
-    const tags: string[] = [];
-    if (idx === p1DutyIdx) tags.push(`${p1Name}出生值日`);
-    if (p2DutyIdx !== undefined && idx === p2DutyIdx) tags.push(`${p2Name}出生值日`);
-    if (p2DutyIdx === undefined && idx === p1SunIdx) tags.push(`太阳距星（${data.person1.astronomical.sun.degreeInMansion.toFixed(1)}°）`);
-    if (p2DutyIdx === undefined && idx === p1MoonIdx) tags.push(`月亮距星（${data.person1.astronomical.moon.degreeInMansion.toFixed(1)}°）`);
-    if (idx === targetDutyIdx) tags.push(dateLabel ? `${dateLabel}值日` : '参考日值日');
-    if (m.name === '牛') tags.push('二十八宿含牛位');
-
-    const luckCls = m.luck === '吉' ? 'suyao-luck-pill is-good' : 'suyao-luck-pill is-bad';
-    detailBox.replaceChildren(
-      el(
-        'div',
-        { className: 'suyao-wheel-detail-head' },
-        el('strong', { className: 'suyao-wheel-detail-title', text: m.fullName }),
-        el('span', { className: luckCls, text: `${m.luck}宿` }),
-        el('span', {
-          className: 'suyao-wheel-detail-sub',
-          text: `${m.quadrant} · ${m.yaoName}${m.planet} · 禽${m.animal}属${m.animalElement}`,
-        }),
-      ),
-      tags.length > 0
-        ? el(
-            'div',
-            { className: 'suyao-wheel-detail-tags' },
-            ...tags.map((text, bIdx) =>
-              el('span', { className: `board-chip${bIdx === 0 ? ' is-accent' : ''}`, text }),
-            ),
-          )
-        : '',
-      el('div', {
-        className: 'suyao-wheel-detail-text',
-        text: `择日象意：${m.dateSelectionImage}`,
-      }),
-    );
-  };
-
-  for (const m of TRADITIONAL_MANSIONS_28) {
-    const idx = m.index28;
-    const centerDeg = idx * stepDeg;
-    const startDeg = centerDeg - stepDeg / 2;
-    const endDeg = centerDeg + stepDeg / 2;
-    const isP1Duty = idx === p1DutyIdx;
-    const isP2Duty = p2DutyIdx !== undefined && idx === p2DutyIdx;
-    const isSun = p2DutyIdx === undefined && idx === p1SunIdx;
-    const isMoon = p2DutyIdx === undefined && idx === p1MoonIdx;
-    const isTarget = idx === targetDutyIdx;
-
-    const g = svgEl('g', {
-      class: [
-        'suyao-sector',
-        isP1Duty ? 'is-natal' : '',
-        isP2Duty ? 'is-partner' : '',
-        isTarget ? 'is-duty' : '',
-        m.name === '牛' ? 'is-ox' : '',
-      ]
-        .filter(Boolean)
-        .join(' '),
-      tabindex: '0',
-      role: 'button',
-      'aria-label': `${m.fullName}（${m.quadrant}）`,
-    });
-
-    g.append(
-      svgEl('path', {
-        d: buildWedgePath(cx, cy, rIn, rOut, startDeg, endDeg),
-        class: 'suyao-sector-wedge',
-      }),
-    );
-
-    const [sx1, sy1] = polarXY(cx, cy, rIn, startDeg);
-    const [sx2, sy2] = polarXY(cx, cy, rOut, startDeg);
-    g.append(
-      svgEl('line', {
-        x1: sx1.toFixed(1),
-        y1: sy1.toFixed(1),
-        x2: sx2.toFixed(1),
-        y2: sy2.toFixed(1),
-        class: 'suyao-spoke',
-      }),
-    );
-
-    const [tx, ty] = polarXY(cx, cy, (rOut + rMid) / 2, centerDeg);
-    const quadCls = QUADRANT28_CLASS[m.quadrant];
-    g.append(
-      svgEl(
-        'text',
-        {
-          x: tx.toFixed(1),
-          y: ty.toFixed(1),
-          class: `suyao-mansion-name is-28 is-${quadCls}`,
-          'text-anchor': 'middle',
-          'dominant-baseline': 'central',
-        },
-        m.name,
-      ),
-    );
-
-    const [ax, ay] = polarXY(cx, cy, (rMid + rIn) / 2, centerDeg);
-    g.append(
-      svgEl(
-        'text',
-        {
-          x: ax.toFixed(1),
-          y: ay.toFixed(1),
-          class: `suyao-role-char is-28${isP1Duty ? ' is-self' : ''}`,
-          'text-anchor': 'middle',
-          'dominant-baseline': 'central',
-        },
-        m.animal,
-      ),
-    );
-
-    const markerClasses: string[] = [];
-    if (isP1Duty) markerClasses.push('is-natal');
-    if (isP2Duty) markerClasses.push('is-partner');
-    if (isSun) markerClasses.push('is-sun');
-    if (isMoon) markerClasses.push('is-moon');
-    if (isTarget) markerClasses.push('is-duty');
-    appendSectorMarkers(g, cx, cy, rIn - 8, centerDeg, markerClasses);
-
-    g.addEventListener('click', () => updateDetail(idx));
-    g.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        updateDetail(idx);
-      }
-    });
-    sectorByIndex.set(idx, g);
-    svg.append(g);
-  }
-
   const centerTop = data.pair
     ? `${data.pair.quadrantRelation}`
     : data.person1.duty.fullName;
@@ -807,28 +631,60 @@ function buildMansions28WheelSection(
     ? `${data.pair.person1.name}宿 ↔ ${data.pair.person2.name}宿`
     : `${data.person1.duty.yaoName}${data.person1.duty.planet} · 禽属${data.person1.duty.animalElement}`;
 
-  svg.append(
-    svgEl('text', { x: cx, y: cy - 16, class: 'suyao-core-title', 'text-anchor': 'middle', 'dominant-baseline': 'central' }, centerTop),
-    svgEl('text', { x: cx, y: cy + 4, class: 'suyao-core-sub', 'text-anchor': 'middle', 'dominant-baseline': 'central' }, centerMid),
-    svgEl('text', { x: cx, y: cy + 22, class: 'suyao-core-meta', 'text-anchor': 'middle', 'dominant-baseline': 'central' }, centerSub),
-  );
-
-  const legend = el('div', { className: 'suyao-wheel-legend' });
-  const legendItems: Array<{ cls: string; text: string }> = [
+  const legend = [
     { cls: 'is-natal', text: `${p2 ? p1Name : '出生'}值日宿` },
     ...(p2DutyIdx !== undefined ? [{ cls: 'is-partner', text: `${p2Name}值日宿` }] : []),
     ...(p2DutyIdx === undefined ? [{ cls: 'is-sun', text: '太阳距星宿' }, { cls: 'is-moon', text: '月亮距星宿' }] : []),
     { cls: 'is-duty', text: dateLabel ? `${dateLabel}值日` : '参考日值日' },
   ];
-  for (const item of legendItems) {
-    legend.append(
-      el('span', { className: 'suyao-legend-item' }, el('span', { className: `suyao-legend-dot ${item.cls}` }), el('span', { text: item.text })),
-    );
-  }
 
-  section.append(svg, legend, detailBox);
-  updateDetail(p1DutyIdx);
-  return section;
+  return buildMansionWheelSection({
+    ariaLabel: '中国传统二十八星宿演禽盘',
+    quadrantGap: 1.1,
+    quadrants: QUADRANT28_RANGES,
+    isTraditional: true,
+    selectedIndex: p1DutyIdx,
+    partnerIndex: p2DutyIdx,
+    center: [centerTop, centerMid, centerSub],
+    legend,
+    sectors: TRADITIONAL_MANSIONS_28.map((m) => {
+      const idx = m.index28;
+      const isP1Duty = idx === p1DutyIdx;
+      const isP2Duty = p2DutyIdx !== undefined && idx === p2DutyIdx;
+      const isSun = p2DutyIdx === undefined && idx === p1SunIdx;
+      const isMoon = p2DutyIdx === undefined && idx === p1MoonIdx;
+      const isTarget = idx === targetDutyIdx;
+      const markerClasses: string[] = [];
+      if (isP1Duty) markerClasses.push('is-natal');
+      if (isP2Duty) markerClasses.push('is-partner');
+      if (isSun) markerClasses.push('is-sun');
+      if (isMoon) markerClasses.push('is-moon');
+      if (isTarget) markerClasses.push('is-duty');
+      return {
+        index: idx, name: m.name, fullName: m.fullName, quadrant: m.quadrant,
+        quadrantClass: QUADRANT28_CLASS[m.quadrant],
+        role: m.animal,
+        classes: markerClasses.filter((cls) => cls !== 'is-sun' && cls !== 'is-moon').concat(m.name === '牛' ? ['is-ox'] : []),
+        markers: markerClasses,
+      };
+    }),
+    detail: (idx) => {
+      const m = TRADITIONAL_MANSIONS_28[idx]!;
+      const tags: string[] = [];
+      if (idx === p1DutyIdx) tags.push(`${p1Name}出生值日`);
+      if (p2DutyIdx !== undefined && idx === p2DutyIdx) tags.push(`${p2Name}出生值日`);
+      if (p2DutyIdx === undefined && idx === p1SunIdx) tags.push(`太阳距星（${data.person1.astronomical.sun.degreeInMansion.toFixed(1)}°）`);
+      if (p2DutyIdx === undefined && idx === p1MoonIdx) tags.push(`月亮距星（${data.person1.astronomical.moon.degreeInMansion.toFixed(1)}°）`);
+      if (idx === targetDutyIdx) tags.push(dateLabel ? `${dateLabel}值日` : '参考日值日');
+      if (m.name === '牛') tags.push('二十八宿含牛位');
+      return {
+        subtitle: `${m.quadrant} · ${m.yaoName}${m.planet} · 禽${m.animal}属${m.animalElement}`,
+        tags,
+        text: `择日象意：${m.dateSelectionImage}`,
+        luck: m.luck,
+      };
+    },
+  });
 }
 
 function renderMansions28InfoCol(
@@ -909,12 +765,13 @@ function renderMansions28InfoCol(
   return infoCol;
 }
 
-export function renderSuyaoBoard(container: HTMLElement, value: unknown): boolean {
+export function renderSuyaoBoard(container: HTMLElement, value: unknown, disposer?: ReturnType<typeof createBoardDisposer>): boolean {
   const data = unwrapBoardData(value);
   if (!data || !data.person1) return false;
 
   const person1 = asRecord(data.person1);
   if (!person1) return false;
+  const frameDisposer = disposer ?? createBoardDisposer();
   const person2 = asRecord(data.person2);
   const synastry = asRecord(data.synastry);
   const targetDay = asRecord(data.targetDay);
@@ -925,8 +782,8 @@ export function renderSuyaoBoard(container: HTMLElement, value: unknown): boolea
 
   shell.append(
     createBoardHeader(
-      '宿曜占星 · 二十七宿与二十八星宿',
-      person2 ? '三九秘法与演禽合参' : '东亚宿曜与传统演禽对照',
+      '宿曜占星',
+      person2 ? '双人三九关系' : '二十七宿本命',
       [
         ...(lunarRel
           ? [{ text: `农历：${asString(lunarRel.distance) ?? ''}${asString(lunarRel.relationType) ?? ''}`, tone: 'accent' as const }]
@@ -955,6 +812,23 @@ export function renderSuyaoBoard(container: HTMLElement, value: unknown): boolea
   cardsWrap.append(renderSingleCard(person1));
   if (person2) cardsWrap.append(renderSingleCard(person2));
   infoCol.append(cardsWrap);
+  const relType = asString(lunarRel?.relationType);
+  const mappedRelTerm =
+    relType === '荣亲' || relType === '安坏' || relType === '危成' || relType === '友衰'
+      ? `${relType}关系`
+      : relType === '业' || relType === '胎' || relType === '业胎'
+        ? '胎关系'
+        : undefined;
+  infoCol.append(
+    createTermChipsBar(
+      [
+        '本命宿',
+        ...(mappedRelTerm ? [mappedRelTerm] : ['荣亲关系', '安坏关系', '危成关系', '友衰关系']),
+        '凌犯期间',
+      ],
+      '七政宿曜',
+    ),
+  );
 
   if (targetDay) {
     const tDuty = asRecord(targetDay.dutyMansion);
@@ -979,13 +853,23 @@ export function renderSuyaoBoard(container: HTMLElement, value: unknown): boolea
   const natalIndex = asNumber(asRecord(person1.lunarMansion)?.index27);
   const timing = asRecord(data.timing) ? (data.timing as SuyaoData['timing']) : undefined;
   if (timing && natalIndex !== undefined) {
-    view27.append(renderSuyaoCycles(timing, natalIndex));
+    const cycles = renderOptionalBoardSection(() => renderSuyaoCycles(timing, natalIndex, frameDisposer.requestFrame));
+    if (cycles) view27.append(cycles);
   }
 
   const mansions28Data = asRecord(data.mansions28) ? (data.mansions28 as SuyaoData['mansions28']) : undefined;
-  if (mansions28Data) {
+  const view28 = mansions28Data && renderOptionalBoardSection(() => {
+    if (!asString(mansions28Data.targetDuty?.fullName) ||
+        !TRADITIONAL_MANSIONS_28[mansions28Data.targetDuty.index28] ||
+        (person2 && !mansions28Data.person2)) return;
+    for (const person of [mansions28Data.person1, ...(mansions28Data.person2 ? [mansions28Data.person2] : [])]) {
+      if (!person?.duty || !TRADITIONAL_MANSIONS_28[person.duty.index28] ||
+          ![person.astronomical?.sun, person.astronomical?.moon].every((point) =>
+            point?.mansion && TRADITIONAL_MANSIONS_28[point.mansion.index28] && Number.isFinite(point.degreeInMansion))) return;
+    }
     const ref = timing?.referenceDate;
-    const dateLabel = ref ? `${ref.year}年${ref.month}月${ref.day}日` : undefined;
+    const dateLabel = ref && [ref.year, ref.month, ref.day].every(Number.isInteger)
+      ? `${ref.year}年${ref.month}月${ref.day}日` : undefined;
     const view28 = el('div', { className: 'suyao-system-view' });
     view28.hidden = true;
     const layout28 = el('div', { className: 'suyao-layout' });
@@ -994,7 +878,10 @@ export function renderSuyaoBoard(container: HTMLElement, value: unknown): boolea
       renderMansions28InfoCol(mansions28Data, [person1, person2], dateLabel),
     );
     view28.append(layout28);
+    return view28;
+  });
 
+  if (view28) {
     const tabsBar = el('div', { className: 'suyao-mode-tabs', role: 'tablist', ariaLabel: '宿曜体系视图切换' });
     const btn27 = el('button', {
       type: 'button',
@@ -1031,5 +918,6 @@ export function renderSuyaoBoard(container: HTMLElement, value: unknown): boolea
 
   container.replaceChildren(shell);
   container.hidden = false;
+  if (!disposer) frameDisposer.didMount();
   return true;
 }

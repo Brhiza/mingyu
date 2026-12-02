@@ -5,7 +5,7 @@ import { formatSchoolGuidance, type SchoolGuidanceEntry } from '../prompt-select
 import { formatClassicExcerpts, selectBazhaiClassics } from './classics';
 import { evaluateBazhaiSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
 import { buildMethodSituationDigest } from './situation-digest';
-import { mountains, mountainTrigram, measureSitDirection } from './compass';
+import { mountains, mountainTrigram, measureSitDirection, toHistoricalSitMeasurement } from './compass';
 import { bazhaiPalaces, bazhaiStarGuidance, birthYearCandidates, compareMingHouse, guaGroup, mingGuaForYear, starPalaceRelations, trigramProfiles } from './bazhai/foundation';
 
 type Input = z.infer<typeof bazhaiInput>;
@@ -154,8 +154,17 @@ export function bazhai(input: Input) {
   const data = calculateData(input);
   return { data, summary: { title: '八宅', lines: [`命卦候选：${data.persons.map((person) => person.gua).join('、')}`, `坐山候选：${data.houses.length}`] }, prompt: render(data, input.question, input.prompt) };
 }
+export { toHistoricalSitMeasurement };
+
+export function sameSavedBazhaiData(saved: unknown, expected: Data | null) {
+  if (sameJsonValue(saved, expected)) return true;
+  if (!expected?.measurement) return false;
+  const measurement = toHistoricalSitMeasurement(expected.measurement);
+  return sameJsonValue(saved, { ...expected, measurement, houses: measurement.candidates });
+}
+
 export function promptForSavedBazhai(data: unknown, source: Source, question: string, options?: Input['prompt']) {
   const expected = calculateData(source);
-  if (!sameJsonValue(data, expected)) throw new Error('八宅结果与输入资料不一致。');
+  if (!sameSavedBazhaiData(data, expected)) throw new Error('八宅结果与输入资料不一致。');
   return render(expected, question, options);
 }

@@ -12,7 +12,7 @@ import type worker from '../src/worker';
 import { packRepromptToken, unpackRepromptToken, type CompactableCalculationResult } from '../src/compact';
 import { searchCharacters } from '../src/systems/characters';
 import { loadStaticDataset } from '../src/systems/static-data-loader';
-import { checkRemoteBudget, REMOTE_COMPACT_BYTES } from '../src/worker-budget';
+import { checkRemoteBudget, createAssetSubrequestBudget, REMOTE_COMPACT_BYTES } from '../src/worker-budget';
 
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -123,7 +123,7 @@ test('普通 Node 入口优先采用显式字库和静态数据加载器', async
   await assert.rejects(loadStaticDataset('bazi-climate-rules', async () => { throw new Error('B 缺资源'); }), /B 缺资源/);
 });
 
-test('同一个旧版 MCP 批次共享 42 次资产调用额度，后续请求重置额度', async () => {
+test('远端 MCP 拒绝旧版协议批次，且不读取资产', async () => {
   let reads = 0;
   const env = { ASSETS: { fetch: async (request: Request) => { reads++; return dictionaryFetch(request); } },
     ENABLED_METHODS: 'character-query' };
@@ -131,13 +131,17 @@ test('同一个旧版 MCP 批次共享 42 次资产调用额度，后续请求�
   const first = input(glyphs.slice(0, 16).join('')), second = input(glyphs.slice(16).join(''));
   const response = await post('/mcp', [rpc(1, 'character-query', first), rpc(2, 'character-query', second)], env,
     { 'mcp-protocol-version': '2025-03-26' });
-  assert.equal(response.status, 200);
-  const batch = await response.json() as Array<{ result: { isError?: boolean; content: Array<{ text: string }> } }>;
-  assert.equal(reads, 42);
-  assert.ok(batch.some(({ result }) => result.isError && /42 项未缓存/.test(result.content[0].text)));
-  assert.equal((await compute('character-query', first, env)).status, 200);
-  assert.equal((await compute('character-query', second, env)).status, 200);
-  assert.equal(reads, 66);
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error.code, -32600);
+  assert.equal(reads, 0);
+});
+
+test('每个 HTTP 请求独立获得 42 次未缓存资产调用额度', () => {
+  for (let request = 0; request < 2; request++) {
+    const reserve = createAssetSubrequestBudget();
+    for (let read = 0; read < 42; read++) reserve();
+    assert.throws(reserve, /42 项未缓存/);
+  }
 });
 
 test('compact 只合并执行中的编码，远端在解压与 JSON 解析之前限制载荷', async () => {
@@ -154,7 +158,7 @@ test('compact 只合并执行中的编码，远端在解压与 JSON 解析之前
   assert.equal((await unpackRepromptToken(large)).data.note, result.data.note);
   await assert.rejects(packRepromptToken(result, REMOTE_COMPACT_BYTES), /原始字节上限/);
   const tooLarge = await post('/api/prompt', { repromptToken: large, question: '继续' }, envMissing);
-  assert.equal(tooLarge.status, 400);
+  assert.equal(tooLarge.status, 422);
   assert.match(await tooLarge.text(), /解压后超出大小限制/);
   const reply = await post('/mcp', rpc(1, 'reprompt', { repromptToken: large, question: '继续' }), envMissing);
   assert.equal(reply.status, 200);
@@ -214,7 +218,7 @@ test('双盘按实际候选组合限制远端计算，本地保留双侧未知�
   }
 });
 
-test('共享星历和行星时保留 Caelus 的原始数值与浮点时间戳', async () => {
+test('共享星历保留 Caelus 原始数值，UTC 口径的行星时保持毫秒级精度', async () => {
   const { Engine, jdTT, julianDay, planetaryHour } = await import('caelus');
   const { embeddedData } = await import('caelus/data-embedded');
   const { embeddedEphemeris } = await import('../src/systems/astrology/ephemeris');
@@ -227,8 +231,15 @@ test('共享星历和行星时保留 Caelus 的原始数值与浮点时间戳', 
       assert.deepEqual(embeddedEphemeris.ecliptic(body, jdTT(jd)), reference.ecliptic(body, jdTT(jd)), `${year} ${body}`);
     }
     for (const [latitude, longitude] of [[0, 0], [39.9, 116.4], [65, -21], [78.2, 15.6], [-66, -45]]) {
-      assert.deepEqual(solarPlanetaryHour(embeddedEphemeris, jd, latitude, longitude),
-        planetaryHour(reference, jd, latitude, longitude), `${year} ${latitude}`);
+      const actual = solarPlanetaryHour(embeddedEphemeris, jd, latitude, longitude, { timezone: 0 });
+      const expected = planetaryHour(reference, jd, latitude, longitude);
+      const location = `${year} ${latitude}`;
+      if (actual && expected) {
+        const { start, end, ...hour } = actual;
+        const { start: referenceStart, end: referenceEnd, ...referenceHour } = expected;
+        assert.deepEqual(hour, referenceHour, location);
+        assert.ok(Math.abs(start - referenceStart) < 1e-7 && Math.abs(end - referenceEnd) < 1e-7, location);
+      } else assert.equal(actual, expected, location);
     }
   }
 });

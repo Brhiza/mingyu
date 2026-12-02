@@ -5,6 +5,25 @@ export interface RunRangeScanOptions {
   onProgress?: (completed: number, total: number) => void;
 }
 
+type RangeScanErrorCode = 'WORKER_UNAVAILABLE' | 'WORKER_LOAD_FAILED' | 'CALCULATION_FAILED' | 'MESSAGE_ERROR';
+
+const rangeErrorMessages: Record<RangeScanErrorCode, string> = {
+  WORKER_UNAVAILABLE: '当前浏览器不支持后台计算线程，请更换现代浏览器重试。',
+  WORKER_LOAD_FAILED: '范围扫描线程加载失败，请重试。',
+  CALCULATION_FAILED: '范围扫描计算失败。',
+  MESSAGE_ERROR: '无法传输范围扫描消息。',
+};
+
+export class RangeScanError extends Error {
+  constructor(readonly code: RangeScanErrorCode, cause?: unknown) {
+    const detail = typeof cause === 'string' ? cause
+      : cause && typeof cause === 'object' && 'message' in cause && typeof cause.message === 'string'
+        ? cause.message : '';
+    super(detail ? `${rangeErrorMessages[code]} ${detail}` : rangeErrorMessages[code], { cause });
+    this.name = 'RangeScanError';
+  }
+}
+
 let workerSeq = 0;
 
 /**
@@ -17,13 +36,14 @@ export async function runRangeScanInBackground(
   options: RunRangeScanOptions = {},
 ): Promise<unknown> {
   options.signal?.throwIfAborted();
+  const requiresWorker = typeof __MINGYU_BROWSER_ASSETS__ !== 'undefined' && __MINGYU_BROWSER_ASSETS__;
   if (typeof Worker !== 'undefined' && typeof window !== 'undefined') {
     return new Promise((resolve, reject) => {
       let worker: Worker;
       try {
         worker = new Worker(new URL('./range.worker.ts', import.meta.url), { type: 'module' });
-      } catch {
-        void runOnMainThread().then(resolve, reject);
+      } catch (cause) {
+        reject(new RangeScanError('WORKER_LOAD_FAILED', cause));
         return;
       }
 
@@ -53,33 +73,41 @@ export async function runRangeScanInBackground(
         }
         cleanup();
         if (msg.type === 'error') {
-          reject(new Error(msg.error));
+          reject(new RangeScanError('CALCULATION_FAILED', msg.error));
           return;
         }
         resolve(msg.result);
       };
-      worker.onerror = () => {
+      worker.onerror = (event) => {
         if (finished) return;
         cleanup();
-        void runOnMainThread().then(resolve, reject);
+        reject(new RangeScanError('WORKER_LOAD_FAILED', event.error ?? event));
+      };
+      worker.onmessageerror = (event) => {
+        if (finished) return;
+        cleanup();
+        reject(new RangeScanError('MESSAGE_ERROR', event));
       };
       const req: RangeWorkerRequest = { id, kind, payload };
       try {
         worker.postMessage(req);
       } catch (err) {
         cleanup();
-        reject(err);
+        reject(new RangeScanError('MESSAGE_ERROR', err));
       }
     });
   }
 
-  return runOnMainThread();
+  if (requiresWorker) throw new RangeScanError('WORKER_UNAVAILABLE');
+  try {
+    return await runOnMainThread();
+  } catch (cause) {
+    options.signal?.throwIfAborted();
+    throw new RangeScanError('CALCULATION_FAILED', cause);
+  }
 
   async function runOnMainThread(): Promise<unknown> {
     options.signal?.throwIfAborted();
-    if (typeof __MINGYU_BROWSER_ASSETS__ !== 'undefined' && __MINGYU_BROWSER_ASSETS__) {
-      throw new Error('当前浏览器不支持后台计算线程，请刷新或更换现代浏览器重试。');
-    }
     const progressOptions = {
       signal: options.signal,
       onProgress: options.onProgress,

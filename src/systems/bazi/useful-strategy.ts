@@ -1,3 +1,4 @@
+import { JIN_SHEN_USEFUL_RULE } from './special-patterns';
 import { SHENG_MAP } from '../ganzhi-foundation';
 import type { BaziPillar, PillarName } from './pillars';
 import type { buildDayMasterStrength } from './strength';
@@ -18,6 +19,19 @@ export function buildUsefulStrategy(pillars: Pillars, strength: ReturnType<typeo
   const dayElement = pillars.day.stemElement, special = pattern.source !== '普通月令取格候选' && pattern.source !== '外格优先条件模型';
   const strong = ['极强', '身强', '偏强'].includes(strength.status), weak = ['极弱', '身弱', '偏弱'].includes(strength.status);
   const commanderElement = stemElementOf(commanderStem);
+  if (pattern.source === '外格优先条件模型' && pattern.pattern === '金神格') {
+    return {
+      commander: { stem: commanderStem, element: commanderElement, applied: false },
+      therapeutic: { candidate: null, applied: false },
+      favorable: [...JIN_SHEN_USEFUL_RULE.favorable],
+      unfavorable: [...JIN_SHEN_USEFUL_RULE.unfavorable],
+      conditionalFavorableStems: [],
+      conditionalUnfavorableStems: [],
+      disease: { status: '不适用', reason: JIN_SHEN_USEFUL_RULE.basis },
+      bridges: [],
+      limitation: '按金神火制核定取向，岁运继续核对火根与水势。',
+    };
+  }
   let favorable = [...climate.favorable];
   const commanderApplied = !special && favorable.includes(commanderElement);
   if (commanderApplied) favorable = [commanderElement, ...favorable.filter((item) => item !== commanderElement)];

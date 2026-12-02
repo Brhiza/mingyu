@@ -1,6 +1,8 @@
 import { z } from 'zod';
+import { ZIWEI_CARD_COMBINATION_COUNT } from '../systems/ziwei-card-combinations';
+import { YAPAI_ROUND_SIZE, YAPAI_SPREAD_COUNTS } from '../systems/yapai-settings';
 import { randomDivinationMethods } from '../random-methods';
-import { base, divinationPrompt, divinationRange, isoTime, requiredQuestion, safeInteger, uniqueArray } from './shared';
+import { base, divinationPrompt, divinationRange, isoTime, requiredQuestion, safeInteger, uniqueArray, validTrueSolarLongitude } from './shared';
 
 export const randomDivinationInput = z.object({
   ...base, question: requiredQuestion,
@@ -23,7 +25,7 @@ export const liuyaoInput = z.object({
     ziHourMode: z.enum(['23:00', '00:00']).optional().describe('早晚子时换日口径：默认 23:00（23点换日柱）；00:00 为0点换日柱。'),
     timeStandard: z.enum(['beijing', 'true-solar']).optional().describe('默认北京时间；true-solar 以经度校正日时，年月仍按实际瞬时。'),
     longitude: z.number().min(-180).max(180).optional().describe('真太阳时必填，经度东正西负。'),
-  }).strict().refine((value) => value.timeStandard === 'true-solar' ? value.longitude !== undefined : value.longitude === undefined, '真太阳时必须提供经度；北京时间不接受经度').optional(),
+  }).strict().refine(validTrueSolarLongitude, '真太阳时必须提供经度；北京时间不接受经度').optional(),
   prompt: z.object({
     ...divinationPrompt,
     liuyaoTemplate: z.enum(['general', 'ganqing', 'shiye', 'caifu', 'guaishen']).optional(),
@@ -98,7 +100,7 @@ export const taiyiInput = z.object({
     timeStandard: z.enum(['beijing', 'true-solar']).optional().describe('月、日、时计可选择真太阳时；年月节气及阴阳遁仍按实际瞬时。'),
     longitude: z.number().min(-180).max(180).optional().describe('真太阳时必填，经度东正西负。'),
   }).strict().refine((value) => (value.scope ?? 'year') === 'year' ? value.year !== undefined && value.date === undefined && value.timeStandard === undefined && value.longitude === undefined : value.year === undefined, '年计须提供 year，不接受 date 或时间口径；月、日、时计不接受 year')
-    .refine((value) => value.timeStandard === 'true-solar' ? value.longitude !== undefined : value.longitude === undefined, '真太阳时必须提供经度；北京时间不接受经度'),
+    .refine(validTrueSolarLongitude, '真太阳时必须提供经度；北京时间不接受经度'),
   prompt: z.object({ ...divinationPrompt, schools: z.array(z.enum(['zhuke', 'gongwei', 'jisuan'])).max(3).optional() }).strict().optional(),
 }).strict().refine((value) => taiyiScopeMatches(value.taiyi.scope ?? 'year', value.prompt?.scope), '提示词时间范围与太乙计式不一致')
   .refine((value) => !value.range || ((value.taiyi.scope ?? 'year') !== 'year' && !value.taiyi.date), '范围起局仅支持月、日、时计，不能同时提供单一日期').describe('太乙神数：按年、月、日、时计排盘；年计须提供年份，月日时计支持起局时间范围。');
@@ -120,7 +122,7 @@ export const huangjiInput = z.object({
     z.object({ mode: z.literal('year'), year: safeInteger.refine((value) => value !== 0, '通行公元纪年没有公元 0 年') }).strict(),
     z.object({ mode: z.literal('datetime'), date: isoTime.optional().describe('实际起盘时刻，须包含时区偏移；范围起盘不提供单一时刻。'),
       timeStandard: z.enum(['beijing', 'true-solar']).optional(), longitude: z.number().min(-180).max(180).optional().describe('真太阳时必填，经度东正西负。'),
-    }).strict().refine((value) => value.timeStandard === 'true-solar' ? value.longitude !== undefined : value.longitude === undefined, '真太阳时必须提供经度；北京时间不接受经度'),
+    }).strict().refine(validTrueSolarLongitude, '真太阳时必须提供经度；北京时间不接受经度'),
     z.object({ mode: z.literal('coordinate'), epochYear: safeInteger, year: safeInteger.optional(), elapsedYears: safeInteger.min(0).optional() }).strict()
       .refine((value) => (value.year === undefined) !== (value.elapsedYears === undefined), '自定义纪元须且只能提供目标年坐标或已过年数'),
     z.object({
@@ -145,9 +147,10 @@ export const tarotInput = z.object({
     spread: z.enum(['single', 'three', 'love', 'career', 'decision', 'celtic', 'chakra', 'year', 'mindBodySpirit', 'horseshoe', 'holyTriangle', 'universal', 'fourElements', 'hexagram', 'relationship', 'wealth', 'problemSolving', 'twelveHouses']).optional(),
     deckScope: z.enum(['all', 'major']).optional().describe('牌组范围：默认 all（78张全牌）；major 为仅使用 22 张大阿卡纳。'),
     reversalMode: z.enum(['realistic', 'balanced', 'upright-only']).optional().describe('洗牌正逆位模式：默认 realistic（约 30% 逆位，贴近现实洗牌手感）；balanced（经典对半 50%）；upright-only（仅正位，0% 逆位）。'),
-    manualCards: z.array(z.object({ id: z.number().int().min(1).max(78), reversed: z.boolean() }).strict()).optional().describe('按牌位顺序提供已选择的牌号 1–78 和正逆位；也可由交互界面逐张选择后提交。'),
+    manualCards: z.array(z.object({ id: z.number().int().min(1).max(78), reversed: z.boolean() }).strict()).max(78).optional().describe('按牌位顺序提供已选择的牌号 1–78 和正逆位；也可由交互界面逐张选择后提交。'),
     selectionMode: z.enum(['manual', 'interactive']).optional().describe('选择牌面时记录来自手工录入还是界面逐张抽取；不传牌面时省略。'),
-  }).strict().refine((value) => !value.selectionMode || !!value.manualCards, '指定选牌方式时必须提供牌面').optional(),
+  }).strict().refine((value) => !value.selectionMode || !!value.manualCards, '指定选牌方式时必须提供牌面')
+    .meta({ if: { required: ['selectionMode'] }, then: { required: ['manualCards'] } }).optional(),
   prompt: z.object({ ...divinationPrompt, schools: z.array(z.enum(['rws', 'yuansu', 'narrative', 'marseille'])).max(4).optional() }).strict().optional(),
 }).strict().describe('塔罗占问：选择牌阵，可随机抽牌或按牌位提供已选牌号与正逆位。');
 
@@ -156,7 +159,7 @@ export const lenormandInput = z.object({
   lenormand: z.object({
     spread: z.enum(['single', 'three', 'five', 'relationship', 'decision', 'nine', 'element', 'grandTableau']).optional(),
     grandTableauLayout: z.enum(['9x4', '8x4+4']).optional().describe('大桌布局：默认 9x4（九列四排）；8x4+4 为八列四排加四张宿命牌。'),
-    manualCardIds: z.array(z.number().int().min(1).max(36)).optional().describe('按牌位顺序提供已选择的牌号 1–36，不可重复；也可由交互界面逐张选择后提交。'),
+    manualCardIds: z.array(z.number().int().min(1).max(36)).max(36).optional().describe('按牌位顺序提供已选择的牌号 1–36，不可重复；也可由交互界面逐张选择后提交。'),
     selectionMode: z.enum(['manual', 'interactive']).optional().describe('选择牌面时记录来自手工录入还是界面逐张抽取；不传牌面时省略。'),
   }).strict()
     .refine((value) => !value.selectionMode || !!value.manualCardIds, '指定选牌方式时必须提供牌面')
@@ -174,7 +177,7 @@ export const xiaoliurenInput = z.object({
     numbers: z.tuple([z.number().int().positive(), z.number().int().positive(), z.number().int().positive()]).optional().describe('三数起课法：提供三个正整数直接起月宫、日宫、时宫。'),
     timeStandard: z.enum(['beijing', 'true-solar']).optional().describe('默认北京时间；true-solar 以经度校正日时、农历日与时辰。'),
     longitude: z.number().min(-180).max(180).optional().describe('真太阳时必填，经度东正西负。'),
-  }).strict().refine((value) => value.timeStandard === 'true-solar' ? value.longitude !== undefined : value.longitude === undefined, '真太阳时必须提供经度；北京时间不接受经度').optional(),
+  }).strict().refine(validTrueSolarLongitude, '真太阳时必须提供经度；北京时间不接受经度').optional(),
   prompt: z.object({ ...divinationPrompt, schools: z.array(z.enum(['shunshu', 'gongjue', 'daoliu'])).max(3).optional() }).strict().optional(),
 }).strict().describe('小六壬占问：按指定或当前时刻（或三数活起）起课，支持通行或多能鄙事口径、晚子时换日与闰月折算。');
 
@@ -281,7 +284,7 @@ export const meihuaInput = z.object({
     objectType: z.enum(['heaven', 'lake', 'fire', 'thunder', 'wind', 'water', 'mountain', 'earth']).optional(),
     timeStandard: z.enum(['beijing', 'true-solar']).optional().describe('默认北京时间；true-solar 以经度校正日时、农历日与时辰取数，年月仍按实际瞬时。'),
     longitude: z.number().min(-180).max(180).optional().describe('真太阳时必填，经度东正西负。'),
-  }).strict().refine((value) => value.timeStandard === 'true-solar' ? value.longitude !== undefined : value.longitude === undefined, '真太阳时必须提供经度；北京时间不接受经度').optional(),
+  }).strict().refine(validTrueSolarLongitude, '真太阳时必须提供经度；北京时间不接受经度').optional(),
   prompt: z.object({ ...divinationPrompt, schools: z.array(z.enum(['tiyong', 'xiangshu', 'yaoci'])).max(3).optional() }).strict().optional(),
 }).strict().describe('梅花易数占问：按时间、数字、声音、文字、方位物象或随机方式起卦。');
 
@@ -305,7 +308,7 @@ export const qimenInput = z.object({
     timeZoneId: z.string().trim().min(1).max(100).optional().describe('civil 模式可指定 IANA 时区，自动处理夏令时，与 timezone 二选一。'),
   }).strict().refine((value) => !value.feipanMode || value.method === 'feipan', 'feipanMode 仅适用于飞盘法（method=feipan）')
     .refine((value) => !value.juMethod || !['month', 'year'].includes(value.scope ?? 'hour'), '月家和年家不能指定拆补或置闰')
-    .refine((value) => value.timeStandard === 'true-solar' ? value.longitude !== undefined : value.longitude === undefined, '真太阳时必须提供经度；其他口径不接受经度')
+    .refine(validTrueSolarLongitude, '真太阳时必须提供经度；其他口径不接受经度')
     .refine((value) => value.timeStandard === 'civil' ? (value.timezone !== undefined) !== (value.timeZoneId !== undefined) : value.timezone === undefined && value.timeZoneId === undefined, 'civil 模式需要且只能提供 timezone 或 timeZoneId；其他口径不接受时区参数').optional(),
   prompt: z.object({ ...divinationPrompt, schools: z.array(z.enum(['gongwei', 'geju', 'zhuke'])).max(3).optional() }).strict().optional(),
 }).strict().refine((value) => qimenScopeMatches(value.qimen?.scope ?? 'hour', value.prompt?.scope), '提示词时间范围与奇门盘层级不一致')
@@ -356,8 +359,12 @@ export const runesInput = z.object({
     manualRunes: z.array(z.object({
       id: z.string().trim().min(1).max(30),
       reversed: z.boolean().optional(),
-    }).strict()).min(1).max(9).optional().describe('按牌位顺序手工录入的卢恩符文 ID（1~9枚）与可选正逆位；不可逆符文禁止设为 reversed: true。'),
-  }).strict().refine((value) => !value.threeMode || (value.spread ?? 'three') === 'three', 'threeMode 仅适用于三符阵。').optional(),
+    }).strict()).min(1).max(9).optional().describe('按牌位顺序提供的已抽取或手工录入的卢恩符文 ID（1~9枚）与可选正逆位；不可逆符文禁止设为 reversed: true。'),
+    selectionMode: z.enum(['random', 'interactive', 'manual']).optional().describe('选符方式：随机一键抽取、界面逐张抽取或手工录入。随机模式可提供已抽符文以沿用本次结果。'),
+  }).strict()
+    .refine((value) => !value.threeMode || (value.spread ?? 'three') === 'three', 'threeMode 仅适用于三符阵。')
+    .refine((value) => !value.selectionMode || value.selectionMode === 'random' || !!value.manualRunes, '逐张抽取或手工录入时必须提供符文')
+    .optional(),
   prompt: z.object({
     schools: uniqueArray(z.array(z.enum(['elder-futhark', 'aettir'])).max(2), '解读流派不得重复。').optional(),
   }).strict().optional(),
@@ -370,11 +377,58 @@ export const horaryInput = z.object({
   horary: z.object({
     latitude: z.number().min(-90).max(90).optional().describe('起卦地点纬度，默认北京 39.9042。'),
     longitude: z.number().min(-180).max(180).optional().describe('起卦地点经度（东正西负），默认北京 116.4074。'),
+    timezone: z.number().min(-12).max(14).optional().describe('起卦地点固定 UTC 偏移小时。'),
+    timeZoneId: z.string().trim().min(1).max(100).optional().describe('起卦地点 IANA 时区，用于确定日出所属的民用星期。'),
     quesitedHouse: z.number().int().min(1).max(12).optional().describe('事体对应本义或转宫宫位（1~12宫），默认第7宫（合作/伴侣/对手）。'),
     houseSystem: z.enum(['regiomontanus', 'alcabitius', 'whole_sign']).optional().describe('宫位制：默认 regiomontanus（雷格蒙塔努斯古典卜卦标准制）。'),
-  }).strict().optional(),
+  }).strict().refine((value) => value.timezone === undefined || value.timeZoneId === undefined, '地点时区只能指定 timezone 或 timeZoneId 之一。').optional(),
   prompt: z.object({
     schools: uniqueArray(z.array(z.enum(['lilly', 'modern-horary'])).max(2), '解读流派不得重复。').optional(),
     includeClassics: z.boolean().optional(),
   }).strict().optional(),
 }).strict().describe('古典卜卦占星（William Lilly 体系）：以 Regiomontanus 宫位与古典七星计算审盘警示、合根性、月亮空亡、尊贵接纳、入出相与光线传递/收集。');
+
+export const ziweiCardsInput = z.object({
+  ...base,
+  question: requiredQuestion,
+  divinationTime: isoTime.optional().describe('占卜参考时刻（须带 UTC 偏移）；用于换算占时日干并映射四化。'),
+  ziweiCards: z.object({
+    spread: z.enum(['single', 'three', 'five', 'relationship', 'decision']).optional().describe('牌阵：single（单星直断）/ three（三张牌阵，默认）/ five（五星五维）/ relationship（双人合参五张）/ decision（抉择两难五张）。'),
+    threeMode: z.enum(['time', 'situation']).optional().describe('三张牌视角：time（起因-现状-趋势，默认）或 situation（处境-阻力-建议）。'),
+    deckScope: z.enum(['full', 'major']).optional().describe('牌组范围：默认 full（28张：14主星+14辅煞）；major 为仅用14主星。'),
+    enableSihua: z.boolean().optional().describe('是否依占时日干或指定天干映射《紫微斗数》四化（禄权科忌），默认 true。'),
+    siHuaStem: z.enum(['甲', '乙', '丙', '丁', '戊', '己', '庚', '辛', '壬', '癸']).optional().describe('可选手动指定引动四化的天干；省略时按占时日干计算。'),
+    manualCardIds: z.array(z.string().trim().min(1).max(24)).min(1).max(5).optional().describe('按牌位顺序提供的紫微牌 ID，不可重复且须属于当前牌组。'),
+    selectionMode: z.enum(['random', 'interactive', 'manual']).optional().describe('选牌方式：随机一键抽取、界面逐张选取或手工录入。'),
+  }).strict()
+    .refine((value) => !value.threeMode || (value.spread ?? 'three') === 'three', 'threeMode 仅适用于三张牌阵。')
+    .refine((value) => value.enableSihua !== false || value.siHuaStem === undefined, '关闭四化时不可指定四化天干。')
+    .refine((value) => !value.selectionMode || value.selectionMode === 'random' || !!value.manualCardIds, '逐张选牌或手工录入时必须提供牌面')
+    .optional(),
+  prompt: z.object({
+    schools: uniqueArray(z.array(z.enum(['xingqing', 'sihua-geju'])).max(2), '解读流派不得重复。').optional(),
+  }).strict().optional(),
+}).strict().describe(`紫微牌（28张：14主星+14辅煞）：支持单/三/五/关系/抉择牌阵、占时日干四化联动、${ZIWEI_CARD_COMBINATION_COUNT} 类经典组合与牌阵五行生克。`);
+
+export const yapaiInput = z.object({
+  ...base,
+  question: requiredQuestion,
+  yapai: z.object({
+    spread: z.enum(['classic-three', 'single-set', 'pair', 'classical-full']).optional().describe('牌阵：classic-three（九张三副简式，默认）/ single-set（单副3张）/ pair（双牌2张）/ classical-full（古法整排计开，32张连排三轮）。'),
+    manualTileIds: z.array(z.number().int().min(1).max(32)).min(2).max(YAPAI_SPREAD_COUNTS['classical-full']).optional().describe('按顺序提供牙牌 ID（1–32）。整排按三轮依次录入，每轮恰好用齐32张。'),
+    selectionMode: z.enum(['random', 'interactive', 'manual']).optional().describe('选牌方式：随机一键抽取、界面逐张选取或手工录入。'),
+  }).strict()
+    .refine((value) => !value.selectionMode || value.selectionMode === 'random' || !!value.manualTileIds, '逐张选牌或手工录入时必须提供牙牌')
+    .refine(({ spread, manualTileIds }) => {
+      if (!manualTileIds || spread !== 'classical-full') return true;
+      if (manualTileIds.length !== YAPAI_SPREAD_COUNTS[spread]) return false;
+      for (let offset = 0; offset < manualTileIds.length; offset += YAPAI_ROUND_SIZE) {
+        if (new Set(manualTileIds.slice(offset, offset + YAPAI_ROUND_SIZE)).size !== YAPAI_ROUND_SIZE) return false;
+      }
+      return true;
+    }, { path: ['manualTileIds'], message: '整排计开须提供三轮牌序，每轮的32张牙牌不可重复。' })
+    .optional(),
+  prompt: z.object({
+    schools: uniqueArray(z.array(z.enum(['fushu', 'xiangyi'])).max(2), '解读流派不得重复。').optional(),
+  }).strict().optional(),
+}).strict().describe('牙牌神数（传统32张文武骨牌）：支持古法三轮整排计开、九张三副简式、单副直断与双牌合参，保存成副依据与 SHA-256 快照。');

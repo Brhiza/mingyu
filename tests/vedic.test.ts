@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculate, reprompt } from '../src/core';
 import worker from '../src/worker';
+import { dashamshaSignIndex } from '../src/systems/vedic';
 import { ASHTAKAVARGA_PLANETS, BAV_EXPECTED_TOTALS, BAV_RULES, calculateAshtakavarga, gradeSavBindus } from '../src/systems/vedic/ashtakavarga';
 import { calculateAshtakoota, calcBhakoot, calcNadi, getVashyaTypeIndex, NAKSHATRA_GANA, NAKSHATRA_NADI, YONI_SCORE_MATRIX } from '../src/systems/vedic/ashtakoota';
 import { evaluateGochara, evaluateKalaSarpa, evaluateVedicDoshas, KALA_SARPA_NAMES } from '../src/systems/vedic/dosha';
@@ -87,6 +88,9 @@ test('印度占星：切换岁差口径改变黄经、防篡改 reprompt、Worke
   assert.deepEqual(Object.keys(lahiri.data.input).sort(), ['birth', 'options']);
 
   const legacy = JSON.parse(JSON.stringify(saved));
+  delete legacy.data.charakarakas;
+  delete legacy.data.karakamshaLagna;
+  delete legacy.data.dashamsha;
   delete legacy.data.ashtakavarga;
   delete legacy.data.gochara;
   delete legacy.data.doshas;
@@ -168,7 +172,14 @@ test('土星过境：月亮起算十二、一、二宫依次对应七年半三�
   assert.equal(result.dasha.dashaTransitSynergy, 'strong_auspicious');
   assert.equal(result.jupiter.weight, 'supportive');
   assert.equal(result.jupiter.vedhaHouse, 12);
-  const vedha = evaluateGochara(natalGrahas({ ...chartSigns, moon: 9 }), 1, ashtakavarga, { referenceTime });
+  const vedha = evaluateGochara(natalGrahas({ ...chartSigns, moon: 9, mercury: (jupiterSign + 4) % 12 }), 1, supported, { referenceTime, dashaLord: 'mercury' });
+  assert.equal(vedha.jupiter.outlook, 'benefic');
+  assert.equal(vedha.jupiter.effectiveOutlook, 'mixed');
+  assert.equal(vedha.dasha.dashaTransitSynergy, 'activated');
+  const weak = evaluateGochara(natalGrahas({ ...chartSigns, moon: 9, mercury: (jupiterSign + 4) % 12 }), 1,
+    { ...supported, bavBySign: { ...supported.bavBySign, jupiter: supported.bavBySign.jupiter.map(() => 3) } },
+    { referenceTime, dashaLord: 'mercury' });
+  assert.equal(weak.dasha.dashaTransitSynergy, 'obstructed');
   assert.equal(vedha.jupiter.houseFromMoon, 7);
   assert.equal(vedha.jupiter.vedhaHouse, 3);
   assert.equal(vedha.jupiter.vedhaActive, true);
@@ -205,12 +216,12 @@ test('火星煞分级和豁免，以及跨零度的双向蛇局', () => {
   assert.equal(evaluateKalaSarpa(reverse as typeof longitudes, 0).direction, 'viloma_ketu_to_rahu');
 });
 
-test('八部合婚：八项满分合计 36，自配 28，低分豁免和火星煞互抵独立列明', () => {
+test('八部合婚：八项满分合计 36，自配 27，低分豁免和火星煞互抵独立列明', () => {
   const self = { rashiIndex: 0, degreeInSign: 1, nakshatraIndex: 0, pada: 1 };
   const selfScore = calculateAshtakoota(self, self);
-  assert.deepEqual(selfScore.kootas.map(({ score }) => score), [1, 2, 3, 4, 5, 6, 7, 0]);
+  assert.deepEqual(selfScore.kootas.map(({ score }) => score), [1, 2, 3, 3, 5, 6, 7, 0]);
   assert.equal(selfScore.maxScore, 36);
-  assert.equal(selfScore.totalScore, 28);
+  assert.equal(selfScore.totalScore, 27);
   assert.equal(selfScore.nadi.cancelled, false);
   assert.ok(selfScore.warnings.some((warning) => warning.includes('同脉')));
   assert.deepEqual([8, 9].map((sign) => [14.999, 15].map((degree) => getVashyaTypeIndex(sign, degree))), [[1, 0], [0, 2]]);
@@ -234,8 +245,10 @@ test('八部合婚：八项满分合计 36，自配 28，低分豁免和火星�
   assert.equal(calcBhakoot(9, 10).score, 0);
   assert.equal(calcBhakoot(0, 1, 9, 10).cancelled, true);
   const other = { rashiIndex: 10, degreeInSign: 19, nakshatraIndex: 23, pada: 4 };
-  const directed = calculateAshtakoota(self, other);
-  assert.equal(calculateAshtakoota(other, self).totalScore, directed.p2AsGroomTotalScore);
+  const directed = calculateAshtakoota(self, other, 'p1_as_groom');
+  assert.equal(directed.yoni.score, 4);
+  assert.equal(calculateAshtakoota(other, self, 'p1_as_groom').totalScore, directed.p2AsGroomTotalScore);
+  assert.equal(calculateAshtakoota(self, other).perspectiveLabel, '无性别对称口径');
   assert.equal(calculateAshtakoota(self, other, 'p2_as_groom').totalScore, directed.p2AsGroomTotalScore);
   assert.equal(calculateAshtakoota(self, other, 'symmetric').totalScore, calculateAshtakoota(other, self, 'symmetric').totalScore);
 
@@ -259,12 +272,12 @@ test('双盘本命与参考时刻分开解读，序列化后可追问并拒绝�
   const referenceTime = '2027-08-01T12:00:00Z';
   const result = await calculate('vedic', { birth, birth2: birth, referenceTime, currentTime: '2025-01-01T00:00:00Z', question: '双方如何磨合？' });
   assert.deepEqual(result.data.partner?.grahas.moon, result.data.grahas.moon);
-  assert.equal(result.data.synastry?.totalScore, 28);
+  assert.equal(result.data.synastry?.totalScore, 27);
   assert.deepEqual(Object.keys(result.data.input).sort(), ['birth', 'birth2', 'referenceTime']);
   const headers = [...result.prompt.text.matchAll(/^【([^】]+)】/gm)].map((match) => match[1]);
   assert.equal(headers.length, new Set(headers).size);
   assert.ok(headers.indexOf('局势要点') >= 0 && headers.indexOf('局势要点') <= 2);
-  assert.match(result.prompt.text, /【双人八部合婚】[\s\S]*28\/36/);
+  assert.match(result.prompt.text, /【双人八部合婚】[\s\S]*27\/36/);
   assert.match(result.prompt.text, /2027-08-01T12:00:00\.000Z/);
   assert.doesNotMatch(result.prompt.text, /\[object Object\]|\(\)|（）|referenceTime|whole_sign|mutual_manglik_cancellation/);
   const saved = JSON.parse(JSON.stringify(result));
@@ -274,4 +287,53 @@ test('双盘本命与参考时刻分开解读，序列化后可追问并拒绝�
   assert.match(next.prompt.text, /2027-08-01T12:00:00\.000Z/);
   saved.data.synastry.totalScore += 1;
   await assert.rejects(() => reprompt({ method: 'vedic', result: saved, question: '追问' }), /不一致/);
+});
+
+test('分层火星煞：单盘土星所在宫位无豁免，月亮起特例只缓和上升重煞', () => {
+  const saturnInLagna = evaluateVedicDoshas(natalGrahas({ ...chartSigns, saturn: 1 }), 1).manglik;
+  assert.ok(!saturnInLagna.exemptions.some(({ id }) => id === 'strong_benefics_in_kendra_or_moon'));
+  assert.notEqual(saturnInLagna.effectiveSeverity, 'cancelled');
+  const moonExemption = evaluateVedicDoshas(natalGrahas({ ...chartSigns, moon: 4 }), 11).manglik;
+  assert.equal(moonExemption.rawSeverity, 'high');
+  assert.deepEqual(moonExemption.hits.find(({ from }) => from === 'lagna')?.house, 7);
+  assert.equal(moonExemption.effectiveSeverity, 'mitigated');
+});
+
+test('蛇轴浮点尾差不改变成局方向，1°合轴行星仍保留其实际弧段', () => {
+  const positions = { rahu: 180.1, sun: 0.10000000000002274, moon: 200, mars: 220, mercury: 245, jupiter: 250, venus: 280, saturn: 300 };
+  const onAxis = evaluateKalaSarpa(positions, 0);
+  assert.equal(onAxis.status, 'full_with_conjunction');
+  assert.deepEqual(onAxis.outsidePlanets, []);
+  const nearAxis = evaluateKalaSarpa({ ...positions, sun: 0.2 }, 0);
+  assert.deepEqual(nearAxis.axisConjunctPlanets, ['sun']);
+  assert.deepEqual(nearAxis.outsidePlanets, ['sun']);
+});
+
+test('D10 奇偶星座分宫、十宫主证据、有向口径与星历边界', async () => {
+  assert.deepEqual([0, 2.999, 3, 27, 30, 33, 57, 60, 330, 359].map(dashamshaSignIndex), [0, 0, 1, 9, 9, 10, 6, 2, 7, 4]);
+  const pair = { birth: { ...birth, gender: 'female' }, birth2: { ...birth, gender: 'male', day: 25 }, question: '事业与合婚' };
+  const symmetric = await calculate('vedic', { ...pair, referenceTime: '2100-12-31T23:59:59Z' });
+  assert.equal(symmetric.data.synastry?.perspective, 'symmetric');
+  assert.equal(symmetric.data.synastry?.genderBasedPerspective, 'p2_as_groom');
+  assert.equal(symmetric.data.dashamsha.tenthLord.d10SignZh, symmetric.data.grahas[symmetric.data.houses[9].lord].d10SignZh);
+  assert.match(symmetric.prompt.text, /十分盘（Dashamsha）.*第十宫主/);
+  const directed = await calculate('vedic', { ...pair, options: { perspective: 'p2_as_groom' }, referenceTime: '1900-01-01T00:00:00Z' });
+  assert.equal(directed.data.synastry?.totalScore, directed.data.synastry?.perspectiveScores.p2_as_groom);
+  assert.match(directed.prompt.text, /无性别对称口径.*p1_as_groom.*p2_as_groom/);
+  for (const referenceTime of ['1899-12-31T23:59:59Z', '2101-01-01T00:00:00Z', '9999-01-01T00:00:00Z', '1900-01-01T00:00:00+08:00']) {
+    await assert.rejects(() => calculate('vedic', { ...pair, referenceTime }), /1900 至 2100/);
+  }
+  await assert.rejects(() => calculate('vedic', { ...pair, currentTime: '9999-01-01T00:00:00Z' }), /1900 至 2100/);
+  await assert.rejects(() => calculate('vedic', { ...pair, birth2: { ...birth, year: 1899 } }), /1900 至 2100/);
+  await assert.rejects(() => calculate('vedic', { ...pair, birth2: { ...birth, year: 2101 } }), /1900 至 2100/);
+  const earlyBoundary = await calculate('vedic', {
+    ...pair,
+    birth2: { ...birth, year: 1900, month: 1, day: 1, hour: 0, minute: 30, timezone: 8 },
+  });
+  assert.equal(earlyBoundary.data.partner?.basis.utcDateTime, '1899-12-31T16:30:00.000Z');
+  const lateBoundary = await calculate('vedic', {
+    ...pair,
+    birth2: { ...birth, year: 2100, month: 12, day: 31, hour: 23, minute: 30, timezone: -5 },
+  });
+  assert.equal(lateBoundary.data.partner?.basis.utcDateTime, '2101-01-01T04:30:00.000Z');
 });

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { julianDay } from 'caelus';
+import { Engine, julianDay } from 'caelus';
+import { embeddedData } from 'caelus/data-embedded';
 import { calculate, reprompt } from '../src/core';
 import worker from '../src/worker';
 import { inputSchemas } from '../src/schemas';
@@ -8,9 +9,10 @@ import { findExactLongitudePasses } from '../src/systems/human-design/cycles';
 import { buildCompatibilityChartPayload, buildPersonalChartPayload } from '../src/v2-ui/chart-payloads';
 import { createDefaultPersonalCase } from '../src/v2-ui/cases-store';
 import { toV2BirthPayload } from '../src/v2-ui/case-birth';
-import { validateHumanDesignConstants, type HdBodyKey } from '../src/systems/human-design/constants';
+import { CHANNELS, validateHumanDesignConstants, type CenterId, type ChannelMeta, type HdBodyKey } from '../src/systems/human-design/constants';
 import {
   analyzeBodyGraphFromActivations,
+  calculateHumanDesignData,
   longitudeToGateSubstructure,
   signedAngleDiff,
   solveDesignJulianDay,
@@ -212,6 +214,49 @@ test('人类图：修复 toV2BirthPayload 转换，支持最小生日兼容与�
   await assert.rejects(() => reprompt({ method: 'human-design', result: saved, question: '追问' }), /不一致/);
 });
 
+test('人类图：修改本命、合图和过境的通道数组后，重算与原快照追问仍一致', async () => {
+  const birth = { year: 1990, month: 5, day: 15, hour: 14, minute: 30, latitude: 39.9042, longitude: 116.4074, timezone: 8 };
+  const input = {
+    birth,
+    birth2: { ...birth, year: 1992, month: 8, day: 12 },
+    currentTime: '2026-06-15T04:00:00Z',
+    question: '两人合图机制如何？',
+  };
+  const result = await calculate('human-design', input);
+  const saved = structuredClone(result);
+  const { composite, definedChannels, lifeReturns, transitOverlay } = result.data;
+  assert.ok(composite);
+  assert.equal(transitOverlay.status, 'ok');
+  const channelLists: ReadonlyArray<ReadonlyArray<Pick<ChannelMeta, 'id' | 'gates' | 'centers'>>> = [
+    definedChannels,
+    composite.person2.definedChannels,
+    ...Object.values(composite.channels),
+    transitOverlay.electromagneticChannels,
+    transitOverlay.companionshipChannels,
+    transitOverlay.dominanceChannels,
+    transitOverlay.compromiseChannels,
+    transitOverlay.pureTransitChannels,
+    transitOverlay.natalNewChannels,
+    lifeReturns.solarReturn.newlyBridgedChannels,
+  ];
+  assert.ok(definedChannels.length > 0 && Object.values(composite.channels).some((channels) => channels.length > 0));
+  assert.ok(transitOverlay.natalNewChannels.length > 0);
+  for (const channels of channelLists) {
+    for (const channel of channels) {
+      const meta = CHANNELS.find(({ id }) => id === channel.id)!;
+      assert.notEqual(channel.gates, meta.gates);
+      assert.notEqual(channel.centers, meta.centers);
+      (channel.gates as [number, number])[0] = 0;
+      (channel.centers as [CenterId, CenterId])[0] = channel.centers[0] === 'head' ? 'root' : 'head';
+    }
+  }
+  assert.ok(Object.isFrozen(CHANNELS));
+  assert.ok(CHANNELS.every((channel) => Object.isFrozen(channel) && Object.isFrozen(channel.gates) && Object.isFrozen(channel.centers)));
+  assert.deepEqual((await calculate('human-design', input)).data, saved.data);
+  const follow = await reprompt({ method: 'human-design', result: saved, question: '比较双方的能量中心' });
+  assert.match(follow.prompt.text, /比较双方的能量中心/);
+});
+
 test('人类图：求根排除对冲伪根并检查截断窗口的最后一段', () => {
   const day = 86_400_000;
   const start = Date.UTC(1900, 0, 1);
@@ -282,4 +327,101 @@ test('人类图：晚年回归与参考时刻的星历边界返回状态', async
   assert.equal(result.data.transitOverlay.status, 'out_of_range');
   assert.equal(result.data.lifeReturns.solarReturn.personalityReturn.status, 'out_of_range');
   assert.equal(result.data.lifeReturns.saturnReturns[1].status, 'partial_range');
+});
+
+const exactEngine = new Engine(embeddedData);
+const dayMs = 86_400_000;
+const realLongitude = (body: Parameters<typeof findExactLongitudePasses>[0], timestamp: number) =>
+  exactEngine.longitude(body, timestamp / dayMs + 2_440_587.5);
+
+test('人类图：元旦与年末按跨年周年窗口各得一次太阳回归', async () => {
+  for (const [year, month, day, hour, referenceYear, expectedDate] of [
+    [1990, 1, 1, 2, 2001, '2000-12-31'],
+    [1989, 12, 31, 14, 1991, '1990-12-31'],
+  ] as const) {
+    const data = await calculateHumanDesignData({
+      birth: { year, month, day, hour, minute: 0, timezone: 0, latitude: 0, longitude: 0 },
+      referenceTime: `${referenceYear}-06-15T04:00:00Z`,
+    });
+    const result = data.lifeReturns.solarReturn.personalityReturn;
+    assert.equal(result.status, 'ok');
+    assert.equal(result.passes.length, 1);
+    assert.ok(result.primaryPass?.exactTimeUtc.startsWith(expectedDate));
+    assert.notEqual(result.windowStartUtc.slice(0, 4), result.windowEndUtc.slice(0, 4));
+  }
+});
+
+test('人类图：慢行星索引与直接全扫描逐根一致，覆盖首尾年份和逆行', () => {
+  for (const body of ['saturn', 'uranus', 'chiron'] as const) {
+    for (const [year, endYear] of [[1900, 1905], [1986, 1991], [1999, 2004], [2096, 2101]]) {
+      const target = realLongitude(body, Date.UTC(year + 2, 5, 15, 12));
+      const start = Date.UTC(year, 0) - dayMs;
+      const end = Date.UTC(endYear, 0);
+      const full = findExactLongitudePasses(body, target, start, end, realLongitude);
+      let samples = 0;
+      const indexed = findExactLongitudePasses(body, target, start, end, (id, time) => {
+        samples++;
+        assert.ok(time >= Date.UTC(1900, 0) && time < Date.UTC(2101, 0));
+        return realLongitude(id, time);
+      }, 1, true);
+      assert.deepEqual(indexed, full, `${body}/${year}`);
+      assert.ok(samples < 80, `${body}/${year} 调用星历 ${samples} 次`);
+    }
+  }
+});
+
+test('人类图：慢行星折返在六小时内有双根，停驻相切为单根', () => {
+  for (const [body, iso, fromMaximum] of [
+    ['saturn', '2024-06-29T19:06:38.834Z', true],
+    ['uranus', '2024-01-27T07:34:46.251Z', false],
+    ['chiron', '2024-07-26T13:59:03.205Z', true],
+  ] as const) {
+    const station = Date.parse(iso);
+    const longitude = realLongitude(body, station);
+    const crossing = longitude + (fromMaximum ? -1 : 1) * 1e-6;
+    const start = station - dayMs, end = station + dayMs;
+    const indexed = findExactLongitudePasses(body, crossing, start, end, realLongitude, 1, true);
+    const full = findExactLongitudePasses(body, crossing, start, end, realLongitude, 1 / 48);
+    assert.deepEqual(indexed.passes.map(({ direction }) => direction), fromMaximum ? ['direct', 'retrograde'] : ['retrograde', 'direct']);
+    assert.ok(indexed.passes[1].exactTimeMs - indexed.passes[0].exactTimeMs < 6 * 3_600_000);
+    for (const [index, pass] of indexed.passes.entries()) assert.ok(Math.abs(pass.exactTimeMs - full.passes[index].exactTimeMs) < 1000);
+    const tangent = findExactLongitudePasses(body, longitude, start, end, realLongitude, 1, true);
+    assert.equal(tangent.passes.length, 1);
+    assert.equal(tangent.primaryPass?.direction, 'stationary');
+    assert.ok(Math.abs(tangent.primaryPass!.exactTimeMs - station) < 5000);
+  }
+});
+
+test('人类图：边界出生按真实 UTC 精确取本命目标，求根独立裁切', async () => {
+  for (const [year, month, day, hour, timezone, utcYear] of [
+    [1900, 1, 1, 3, 8, 1899], [2100, 12, 31, 23, -12, 2101],
+  ] as const) {
+    const data = await calculateHumanDesignData({
+      birth: { year, month, day, hour, minute: 0, timezone, latitude: 0, longitude: 0 },
+      referenceTime: `${year}-06-15T04:00:00Z`,
+    });
+    const natal = Date.parse(data.basis.natalUtcIso);
+    assert.equal(new Date(natal).getUTCFullYear(), utcYear);
+    assert.equal(data.lifeReturns.solarReturn.personalityReturn.targetLongitude, realLongitude('sun', natal));
+    assert.equal(data.lifeReturns.saturnReturns[0].targetLongitude, realLongitude('saturn', natal));
+    assert.equal(data.lifeReturns.chironReturn.targetLongitude, realLongitude('chiron', natal));
+    assert.equal(data.lifeReturns.chironReturn.status, year === 1900 ? 'ok' : 'out_of_range');
+  }
+});
+
+test('人类图：热路径变更参考日的平均 CPU 低于 5 ms', async () => {
+  const birth = { year: 1990, month: 5, day: 15, hour: 12, minute: 0, timezone: 8, latitude: 39.9, longitude: 116.4 };
+  for (let i = 0; i < 16; i++) {
+    await calculate('human-design', { birth, question: '查看周期', referenceTime: '2028-06-01T04:00:00Z' });
+  }
+  const count = 24;
+  const before = process.cpuUsage();
+  for (let i = 1; i <= count; i++) {
+    const referenceTime = new Date(Date.UTC(2028, 6, i, 4)).toISOString();
+    const { data } = await calculate('human-design', { birth, question: '查看周期', referenceTime });
+    assert.equal(data.lifeReturns.solarReturn.personalityReturn.status, 'ok');
+  }
+  const cpu = process.cpuUsage(before);
+  const meanMs = (cpu.user + cpu.system) / (count * 1000);
+  assert.ok(meanMs < 5, `平均 CPU ${meanMs.toFixed(2)} ms`);
 });

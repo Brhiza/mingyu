@@ -1,9 +1,8 @@
 import { SolarTerm } from 'tyme4ts';
 import { createUtcTimestamp, resolveCivilDayStart } from '../huangji/civil-time';
-import { mountains, mountainTrigram } from '../compass';
+import { mountains, mountainTrigram, type measureSitDirection } from '../compass';
 import {
   detectXuankongCombinations,
-  type Formation,
   type PalaceKey,
   type XuankongPalaceResult,
 } from './combinations';
@@ -31,10 +30,14 @@ const home: Record<number, readonly [string, string, string]> = {
   1: ['壬', '子', '癸'], 2: ['未', '坤', '申'], 3: ['甲', '卯', '乙'], 4: ['辰', '巽', '巳'],
   6: ['戌', '乾', '亥'], 7: ['庚', '酉', '辛'], 8: ['丑', '艮', '寅'], 9: ['丙', '午', '丁'],
 };
+// 《沈氏玄空学》卷一〈论起星·挨星口诀〉。五组依次为贪狼、巨门、武曲、破军、右弼。
+// 武曲一组原文有“连戌”，右弼只有四山。二十四山中十三山实际换星，十一山保留原星。
 const substituteGroups: ReadonlyArray<readonly [string, number]> = [
   ['子癸甲申', 1], ['壬卯乙未坤', 2], ['乾亥辰巽巳戌', 6], ['酉辛丑艮丙', 7], ['寅午庚丁', 9],
 ];
 const trigramGong: Record<string, number> = { 坎: 1, 坤: 2, 震: 3, 巽: 4, 乾: 6, 兑: 7, 艮: 8, 离: 9 };
+const MIN_CONSTRUCTION_YEAR = 1800;
+const MAX_CONSTRUCTION_YEAR = 2200;
 const forwardMountains = '壬甲丙庚艮寅巽巳坤申乾亥';
 type Direction = '顺飞' | '逆飞';
 
@@ -53,8 +56,16 @@ export function flyStars(center: number, direction: Direction) {
 
 /** 按 1864 年一运的二十年周期；交运首年只给年份时保留交界双候选标记。 */
 export function resolvePeriod(year: number) {
-  if (!Number.isInteger(year) || year < 1800 || year > 2200) {
+  if (!Number.isInteger(year) || year < MIN_CONSTRUCTION_YEAR || year > MAX_CONSTRUCTION_YEAR) {
     throw new Error('建造或起运年份须在 1800 至 2200 之间。');
+  }
+  return resolveEffectivePeriod(year);
+}
+
+/** 立春前的最早公历输入可落入上一节气年。 */
+export function resolveEffectivePeriod(year: number) {
+  if (!Number.isInteger(year) || year < MIN_CONSTRUCTION_YEAR - 1 || year > MAX_CONSTRUCTION_YEAR) {
+    throw new Error('有效节气年份超出建造或起运支持范围。');
   }
   const elapsed = Math.floor((year - 1864) / 20);
   const yun = ((elapsed % 9) + 9) % 9 + 1;
@@ -76,16 +87,28 @@ function resolveMountainLeg(mountain: string, originalCenterStar: number) {
   const referenceMountain = originalCenterStar === 5 ? mountain : home[originalCenterStar]?.[yuan];
   if (!referenceMountain) throw new Error('无法确定飞星参考山。');
   const direction: Direction = forwardMountains.includes(referenceMountain) ? '顺飞' : '逆飞';
-  return { yuan, referenceMountain, direction };
+  return { referenceMountain, direction };
 }
 
-function replacementLeg(mountain: string, originalCenterStar: number) {
-  const { referenceMountain, direction } = resolveMountainLeg(mountain, originalCenterStar);
+const yuanDragons = ['地元龙', '天元龙', '人元龙'] as const;
+
+function replacementLeg(mountain: string, sourcePalace: number, originalCenterStar: number, leg: ReturnType<typeof resolveMountainLeg>) {
+  const { referenceMountain, direction } = leg;
+  // 宁波府基例以原星本宫同元之山定顺逆，替后仍沿用。五黄无元旦卦宫，依本山阴阳飞五。
   const replacementStar = originalCenterStar === 5
     ? 5
     : substituteGroups.find(([group]) => group.includes(referenceMountain))?.[1];
   if (!replacementStar) throw new Error('无法确定替星。');
-  return { originalCenterStar, referenceMountain, replacementStar, direction };
+  return {
+    sourcePalace,
+    yuanDragon: yuanDragons[(mountains.indexOf(mountain) + 1) % 3],
+    originalCenterStar,
+    referenceMountain,
+    replacementStar,
+    direction,
+    reason: originalCenterStar === 5 ? '五黄仍入中' as const
+      : replacementStar === originalCenterStar ? '同星无需替换' as const : '依口诀替星' as const,
+  };
 }
 
 function classify(yun: number, sit: number, facing: number, shan: number[], xiang: number[]) {
@@ -98,7 +121,7 @@ function classify(yun: number, sit: number, facing: number, shan: number[], xian
 
 /** 按立春切分 1800–2200 年建造/起运年份候选（东八区基准，跨立春保留双候选）。 */
 export function solarTermYearCandidates(input: { year: number; month: number; day: number; timezone?: number }) {
-  if (!Number.isInteger(input.year) || input.year < 1800 || input.year > 2200) {
+  if (!Number.isInteger(input.year) || input.year < MIN_CONSTRUCTION_YEAR || input.year > MAX_CONSTRUCTION_YEAR) {
     throw new Error('建造或起运年份须在 1800 至 2200 之间。');
   }
   const timezone = input.timezone ?? 8;
@@ -111,30 +134,46 @@ export function solarTermYearCandidates(input: { year: number; month: number; da
   return { years, status: years.length > 1 ? '交界双候选' as const : '已核定' as const };
 }
 
-/** 按已确定的坐山计算下卦或替卦；替卦的兼向核定由上层完成。 */
-export function calculateXuanKongPlate(year: number, sitMountain: string, mode: '下卦' | '替卦', evaluationYun?: number) {
-  const period = resolvePeriod(year);
+type Measurement = ReturnType<typeof measureSitDirection>;
+
+function resolveSubstituteSide(sitMountain: string, measurement?: Measurement | null) {
+  if (!measurement || measurement.primary.mountain !== sitMountain) return undefined;
+  const { correctedDegree, primary, input, jianXiang } = measurement;
+  const offset = ((correctedDegree - primary.centerDegree + 540) % 360) - 180;
+  if (!offset) return undefined;
+  const step = Math.sign(offset);
+  const sittingNeighbor = mountains[(primary.index + step + 24) % 24];
+  const facingNeighbor = mountains[(primary.index + step + 36) % 24];
+  return {
+    sittingNeighbor, facingNeighbor, offsetDegrees: offset, uncertaintyDegrees: input.uncertaintyDegrees,
+    crossesTrigram: measurement.houseGuas.length > 1,
+    adjacentTrigramDiffers: mountainTrigram(sittingNeighbor) !== mountainTrigram(sitMountain),
+    mixesPolarity: forwardMountains.includes(sittingNeighbor) !== forwardMountains.includes(sitMountain),
+    verified: input.northReference !== 'unspecified' && jianXiang.whollyWithinSubstituteBand && measurement.candidates.length === 1,
+  };
+}
+
+/** 按已确定的坐山计算下卦或替卦；兼向例外按测量所偏的一侧核定。 */
+export function calculateXuanKongPlate(year: number, sitMountain: string, mode: '下卦' | '替卦', evaluationYun?: number, measurement?: Measurement | null) {
+  const period = resolveEffectivePeriod(year);
   const index = mountains.indexOf(sitMountain);
   if (index < 0 || !['下卦', '替卦'].includes(mode)) throw new Error('须提供有效二十四坐山及起法。');
   const facingMountain = mountains[(index + 12) % 24];
   const sitGong = trigramGong[mountainTrigram(sitMountain)];
   const facingGong = trigramGong[mountainTrigram(facingMountain)];
   const yun = flyStars(period.yun, '顺飞');
-  const initialShan = flyStars(yun[sitGong - 1], resolveMountainLeg(sitMountain, yun[sitGong - 1]).direction);
-  const initialXiang = flyStars(yun[facingGong - 1], resolveMountainLeg(facingMountain, yun[facingGong - 1]).direction);
-
+  const mountainStar = yun[sitGong - 1];
+  const facingStar = yun[facingGong - 1];
+  const mountainLeg = resolveMountainLeg(sitMountain, mountainStar);
+  const facingLeg = resolveMountainLeg(facingMountain, facingStar);
   const replacement = mode === '替卦'
     ? {
-        mountain: replacementLeg(sitMountain, yun[sitGong - 1]),
-        facing: replacementLeg(facingMountain, yun[facingGong - 1]),
+        mountain: replacementLeg(sitMountain, sitGong, mountainStar, mountainLeg),
+        facing: replacementLeg(facingMountain, facingGong, facingStar, facingLeg),
       }
     : undefined;
-  const shan = replacement
-    ? flyStars(replacement.mountain.replacementStar, replacement.mountain.direction)
-    : initialShan;
-  const xiang = replacement
-    ? flyStars(replacement.facing.replacementStar, replacement.facing.direction)
-    : initialXiang;
+  const shan = flyStars(replacement?.mountain.replacementStar ?? mountainStar, mountainLeg.direction);
+  const xiang = flyStars(replacement?.facing.replacementStar ?? facingStar, facingLeg.direction);
 
   const replacementApplied = Boolean(
     replacement && (
@@ -143,10 +182,15 @@ export function calculateXuanKongPlate(year: number, sitMountain: string, mode: 
     ),
   );
   const plateFormation = classify(period.yun, sitGong, facingGong, shan, xiang);
-  const nonSubstitutable = (period.yun === 4 && '甲庚'.includes(sitMountain)) || (period.yun === 8 && '丑未'.includes(sitMountain));
-  const formation = replacement && plateFormation === '旺山旺向' && !replacementApplied && nonSubstitutable
-    ? '替卦到山到向未成旺局'
-    : plateFormation;
+  // 《沈氏玄空学》卷一蔡金台案：沿用原星的到山到向，须再核实际兼出卦或阴阳互兼。
+  const conditionalExample = replacement && plateFormation === '旺山旺向' && !replacementApplied
+    && ((period.yun === 4 && '甲庚'.includes(sitMountain)) || (period.yun === 8 && '丑未'.includes(sitMountain)));
+  const substituteSide = conditionalExample ? resolveSubstituteSide(sitMountain, measurement) : undefined;
+  const downgraded = substituteSide?.verified && (substituteSide.adjacentTrigramDiffers || substituteSide.mixesPolarity);
+  const formation = downgraded ? '替卦到山到向未成旺局' : plateFormation;
+  const substituteLimitation = !conditionalExample ? undefined : !substituteSide?.verified
+    ? '沿用原星，盘面到山到向。实际兼向邻山及测量误差待核，暂不裁定兼向例外。'
+    : `沿用原星，坐兼${substituteSide.sittingNeighbor}、向兼${substituteSide.facingNeighbor}。${substituteSide.adjacentTrigramDiffers ? '所偏邻山跨卦。' : '所偏邻山同卦。'}${substituteSide.mixesPolarity ? '所兼阴阳相异。' : '所兼阴阳相同。'}测量误差完整落在本山兼向带。`;
 
   const palaceGrid: XuankongPalaceResult[] = PALACE_DEFS.map((def) => ({
     ...def,
@@ -156,9 +200,18 @@ export function calculateXuanKongPlate(year: number, sitMountain: string, mode: 
   }));
   const palaces = [...palaceGrid].sort((a, b) => a.earth - b.earth);
   const facingPalace = PALACE_DEFS.find((def) => def.earth === facingGong)!.key;
+  const sittingPalace = PALACE_DEFS.find((def) => def.earth === sitGong)!.key;
+  const formationEvidence = {
+    plateFormation,
+    period: period.yun,
+    sitting: { palace: sittingPalace, mountain: shan[sitGong - 1], water: xiang[sitGong - 1] },
+    facing: { palace: facingPalace, mountain: shan[facingGong - 1], water: xiang[facingGong - 1] },
+    ...(substituteSide ? { substituteSide } : {}),
+    ...(substituteLimitation ? { limitation: substituteLimitation } : {}),
+  };
   const combinations = detectXuankongCombinations(
     period.yun,
-    formation as Formation,
+    plateFormation,
     facingPalace,
     replacement ? palaces : palaceGrid,
     evaluationYun ?? period.yun,
@@ -171,6 +224,7 @@ export function calculateXuanKongPlate(year: number, sitMountain: string, mode: 
     mode,
     plates: { yun, shan, xiang },
     formation,
+    formationEvidence,
     replacement,
     replacementApplied,
     palaces,

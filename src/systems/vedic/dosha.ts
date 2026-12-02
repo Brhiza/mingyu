@@ -1,7 +1,10 @@
+import { normalizeDegrees as normalizeDeg, zodiacSignIndex as signOf } from '../astronomy/circle-math';
+import { timestampToJulianDay } from '../astronomy/ephemeris';
 import type { Zodiac } from 'caelus';
 import { embeddedEphemeris } from '../astrology/ephemeris';
 import { ASHTAKAVARGA_PLANETS, type calculateAshtakavarga } from './ashtakavarga';
 import { GRAHA_DIGNITY_RULES, RASHIS, type GrahaKey, type NodeModel } from './constants';
+import { normalizeVedicReferenceTime } from './ephemeris-range';
 
 type NatalGrahas = Record<GrahaKey, { signIndex: number; lon: number; isCombust?: boolean }>;
 
@@ -14,12 +17,14 @@ const MARS_HOUSE_EXEMPTIONS: Readonly<Partial<Record<number, readonly number[]>>
 const KENDRAS = [1, 4, 7, 10];
 const JUPITER_ASPECTS = [1, 5, 7, 9];
 const SATURN_ASPECTS = [1, 3, 7, 10];
+const SATURN_VEDHA: Readonly<Partial<Record<number, number>>> = { 3: 12, 12: 3, 6: 9, 9: 6, 11: 5, 5: 11 };
+const SATURN_BENEFIC_HOUSES = [3, 6, 11];
 
 export const MANGALIK_SEVERITY_LABELS = {
-  none: '未触发', low: '轻度', medium: '中度', high: '重度', cancelled: '已豁免',
+  none: '未触发', low: '轻度', medium: '中度', high: '重度', mitigated: '部分缓和', cancelled: '严格豁免',
 } as const;
 type ManglikSeverity = keyof typeof MANGALIK_SEVERITY_LABELS;
-type ManglikExemption = Readonly<{ id: string; label: string }>;
+type ManglikExemption = Readonly<{ id: string; label: string; effect: 'cancelled' | 'mitigated' }>;
 
 const MANGALIK_EXEMPTIONS = {
   mars_own_or_exalted: '火星入本垣或曜升',
@@ -27,7 +32,7 @@ const MANGALIK_EXEMPTIONS = {
   jupiter_aspect_or_conjunct: '木星与火星同宫或以特殊相位投射火星',
   venus_aspect_or_conjunct: '金星与火星同宫、对望或有力驻守命宫与第七宫之一',
   mars_is_yogakaraka_or_lagna_lord: '火星为全吉主星或命宫主星',
-  strong_benefics_in_kendra_or_moon: '月木成四正关系，或土星落入制衡宫位',
+  strong_benefics_in_kendra_or_moon: '月木成四正关系',
   saturn_aspect_on_mars: '土星同宫或以特殊相位制衡火星或第七宫',
 } as const;
 
@@ -36,7 +41,7 @@ export interface ManglikResult {
   hitCount: number;
   weight: number;
   rawManglik: boolean;
-  rawSeverity: Exclude<ManglikSeverity, 'cancelled'>;
+  rawSeverity: Exclude<ManglikSeverity, 'cancelled' | 'mitigated'>;
   effectiveSeverity: ManglikSeverity;
   exemptions: ManglikExemption[];
 }
@@ -55,15 +60,6 @@ export function evaluateManglikMatch(p1?: ManglikResult, p2?: ManglikResult) {
 
 export function relativeHouse(sign: number, fromSign: number): number {
   return (sign - fromSign + 12) % 12 + 1;
-}
-
-function normalizeDeg(lon: number): number {
-  const reduced = lon % 360;
-  return reduced < 0 ? reduced + 360 : reduced;
-}
-
-function signOf(lon: number): number {
-  return Math.floor(normalizeDeg(lon) / 30);
 }
 
 function evaluateManglik(grahas: NatalGrahas, lagnaSign: number, includeHouse2: boolean): ManglikResult {
@@ -90,23 +86,26 @@ function evaluateManglik(grahas: NatalGrahas, lagnaSign: number, includeHouse2: 
 
   const exemptions: ManglikExemption[] = [];
   if (rawManglik) {
+    const hasHouseExemption = (hit: ManglikResult['hits'][number]) => MARS_HOUSE_EXEMPTIONS[hit.house]?.includes(marsSign);
     const conditions: Record<keyof typeof MANGALIK_EXEMPTIONS, boolean> = {
       mars_own_or_exalted: [0, 7, 9].includes(marsSign),
       mars_friendly_or_special_signs: [4, 8, 11].includes(marsSign)
-        || hits.some((hit) => MARS_HOUSE_EXEMPTIONS[hit.house]?.includes(marsSign)),
+        || hits.some(hasHouseExemption),
       jupiter_aspect_or_conjunct: JUPITER_ASPECTS.includes(relativeHouse(marsSign, jupiter.signIndex)),
       venus_aspect_or_conjunct: [1, 7].includes(relativeHouse(marsSign, venus.signIndex))
         || ([1, 7].includes(relativeHouse(venus.signIndex, lagnaSign)) && !venus.isCombust
           && (GRAHA_DIGNITY_RULES.venus.ownSigns.includes(venus.signIndex)
             || venus.signIndex === GRAHA_DIGNITY_RULES.venus.exaltation.sign)),
       mars_is_yogakaraka_or_lagna_lord: [3, 4, 0, 7].includes(lagnaSign),
-      strong_benefics_in_kendra_or_moon: KENDRAS.includes(relativeHouse(jupiter.signIndex, moon.signIndex))
-        || [1, 4, 7, 8, 12].includes(relativeHouse(saturn.signIndex, lagnaSign)),
+      strong_benefics_in_kendra_or_moon: KENDRAS.includes(relativeHouse(jupiter.signIndex, moon.signIndex)),
       saturn_aspect_on_mars: SATURN_ASPECTS.includes(relativeHouse(marsSign, saturn.signIndex))
         || SATURN_ASPECTS.includes(relativeHouse((lagnaSign + 6) % 12, saturn.signIndex)),
     };
     for (const id of Object.keys(conditions) as (keyof typeof conditions)[]) {
-      if (conditions[id]) exemptions.push({ id, label: MANGALIK_EXEMPTIONS[id] });
+      if (!conditions[id]) continue;
+      const strict = id === 'mars_own_or_exalted'
+        || (id === 'mars_friendly_or_special_signs' && hits.every(hasHouseExemption));
+      exemptions.push({ id, label: MANGALIK_EXEMPTIONS[id], effect: strict ? 'cancelled' : 'mitigated' });
     }
   }
 
@@ -116,7 +115,8 @@ function evaluateManglik(grahas: NatalGrahas, lagnaSign: number, includeHouse2: 
     weight: hits.reduce((sum, hit) => sum + hit.weight, 0),
     rawManglik,
     rawSeverity,
-    effectiveSeverity: exemptions.length ? 'cancelled' : rawSeverity,
+    effectiveSeverity: exemptions.some(({ effect }) => effect === 'cancelled') ? 'cancelled'
+      : exemptions.length ? 'mitigated' : rawSeverity,
     exemptions,
   };
 }
@@ -139,19 +139,22 @@ export function evaluateKalaSarpa(
   longitudes: Record<(typeof ASHTAKAVARGA_PLANETS)[number] | 'rahu', number>,
   lagnaSign: number,
   conjunctionOrbDeg = 1,
+  axisEpsilonDeg = 1e-6,
 ) {
   const rahuLon = normalizeDeg(longitudes.rahu);
   const rahuHouse = relativeHouse(signOf(rahuLon), lagnaSign);
   const ketuHouse = (rahuHouse + 5) % 12 + 1;
-  const deltas = ASHTAKAVARGA_PLANETS.map((planet) => ({
-    planet, delta: normalizeDeg(longitudes[planet] - rahuLon),
-  }));
+  const deltas = ASHTAKAVARGA_PLANETS.map((planet) => {
+    const delta = normalizeDeg(longitudes[planet] - rahuLon);
+    const axisDistance = Math.min(delta, 360 - delta, Math.abs(delta - 180));
+    return { planet, delta, axisDistance };
+  });
   const axisConjunctPlanets = deltas
-    .filter(({ delta }) => Math.min(delta, 360 - delta, Math.abs(delta - 180)) <= conjunctionOrbDeg)
+    .filter(({ axisDistance }) => axisDistance <= conjunctionOrbDeg)
     .map(({ planet }) => planet);
   // 精确在轴上的星计入两侧。容许度只标记合轴，保留行星实际所在的弧段。
-  const outsideRahuToKetu = deltas.filter(({ delta }) => delta > 180);
-  const outsideKetuToRahu = deltas.filter(({ delta }) => delta > 0 && delta < 180);
+  const outsideRahuToKetu = deltas.filter(({ delta, axisDistance }) => axisDistance > axisEpsilonDeg && delta > 180);
+  const outsideKetuToRahu = deltas.filter(({ delta, axisDistance }) => axisDistance > axisEpsilonDeg && delta < 180);
   const rahuToKetu = outsideRahuToKetu.length <= outsideKetuToRahu.length;
   const outside = rahuToKetu ? outsideRahuToKetu : outsideKetuToRahu;
   const status = outside.length === 0 ? (axisConjunctPlanets.length ? 'full_with_conjunction' : 'full_strict')
@@ -194,16 +197,19 @@ export function evaluateGochara(
   grahas: NatalGrahas,
   lagnaSign: number,
   ashtakavarga: ReturnType<typeof calculateAshtakavarga>,
-  options: { referenceTime?: string; currentTime?: string; zodiac?: Zodiac; nodeModel?: NodeModel; dashaLord?: GrahaKey | null } = {},
+  options: { referenceTime?: string; currentTime?: string; zodiac?: Zodiac; nodeModel?: NodeModel; dashaLord?: GrahaKey | null; antarKey?: GrahaKey | null; allowLegacyReferenceTime?: boolean; legacyDoubleTransit?: boolean } = {},
 ) {
-  const referenceTime = new Date(options.referenceTime ?? options.currentTime ?? Date.now()).toISOString();
-  const targetJd = Date.parse(referenceTime) / 86_400_000 + 2_440_587.5;
+  const referenceTime = normalizeVedicReferenceTime(
+    options.referenceTime ?? options.currentTime ?? Date.now(),
+    options.allowLegacyReferenceTime,
+  );
+  const targetJd = timestampToJulianDay(Date.parse(referenceTime));
   const zodiac = options.zodiac ?? 'sidereal:lahiri';
   const moonSign = grahas.moon.signIndex;
   const node = options.nodeModel === 'mean' ? 'mean_node' : 'true_node';
   const rahuLon = embeddedEphemeris.longitude(node, targetJd, { zodiac });
-  const transitLon = (body: GrahaKey) => body === 'rahu' ? rahuLon
-    : body === 'ketu' ? normalizeDeg(rahuLon + 180) : embeddedEphemeris.longitude(body, targetJd, { zodiac });
+  const transitLongitudes: Partial<Record<GrahaKey, number>> = { rahu: rahuLon, ketu: normalizeDeg(rahuLon + 180) };
+  const transitLon = (body: GrahaKey) => transitLongitudes[body] ??= embeddedEphemeris.longitude(body, targetJd, { zodiac });
 
   const describeTransit = (planet: 'saturn' | 'jupiter') => {
     const lon = transitLon(planet);
@@ -231,24 +237,60 @@ export function evaluateGochara(
   const jupiterOutlook = vedhaHouse !== null ? 'benefic'
     : [6, 8, 12].includes(jupiter.houseFromMoon) ? 'challenging' : 'mixed';
 
+  const vedhaActive = vedhaPlanets.length > 0;
+  const effectiveOutlook = vedhaActive ? 'mixed' : jupiterOutlook;
+
   const dashaLord = options.dashaLord ?? null;
   const aspectFromJupiter = dashaLord === null ? null : relativeHouse(grahas[dashaLord].signIndex, jupiter.signIndex);
   const natalActivation = aspectFromJupiter !== null && JUPITER_ASPECTS.includes(aspectFromJupiter);
-  const dashaTransitHouse = dashaLord && dashaLord !== 'jupiter'
-    ? relativeHouse(dashaLord === 'saturn' ? saturn.signIndex : signOf(transitLon(dashaLord)), jupiter.signIndex)
-    : null;
-  const doubleTransit = dashaTransitHouse === 1 || dashaTransitHouse === 7;
-  const dashaTransitSynergy = natalActivation && jupiterOutlook === 'benefic' && jupiter.bavBindus >= 4
-    ? 'strong_auspicious' : natalActivation || doubleTransit ? 'activated' : 'none';
+  const antarLord = options.antarKey ?? null;
+  const beneficFromMoon = SATURN_BENEFIC_HOUSES.includes(saturn.houseFromMoon);
+  const saturnVedhaHouse = SATURN_VEDHA[saturn.houseFromMoon] ?? null;
+  const saturnVedhaPlanets = saturnVedhaHouse === null ? [] : ([...ASHTAKAVARGA_PLANETS, 'rahu', 'ketu'] as const)
+    .filter((planet) => planet !== 'saturn' && planet !== 'sun' &&
+      relativeHouse(signOf(transitLon(planet)), moonSign) === saturnVedhaHouse);
+  const activatedTarget = (signIndex: number) => {
+    const aspectFromSaturn = relativeHouse(signIndex, saturn.signIndex);
+    const aspectFromJupiter = relativeHouse(signIndex, jupiter.signIndex);
+    return { signIndex, aspectFromSaturn, aspectFromJupiter,
+      active: SATURN_ASPECTS.includes(aspectFromSaturn) && JUPITER_ASPECTS.includes(aspectFromJupiter) };
+  };
+  const doubleTransitTargets = {
+    maha: dashaLord === null ? null : { lord: dashaLord, ...activatedTarget(grahas[dashaLord].signIndex) },
+    antar: antarLord === null ? null : { lord: antarLord, ...activatedTarget(grahas[antarLord].signIndex) },
+    houses: ([1, 7, 10] as const).map((house) => ({ house, ...activatedTarget((lagnaSign + house - 1) % 12) })),
+  };
+  const nodalPlacement = (body: 'rahu' | 'ketu') => {
+    const lon = transitLon(body), signIndex = signOf(lon);
+    return { lon, signIndex, houseFromMoon: relativeHouse(signIndex, moonSign), houseFromLagna: relativeHouse(signIndex, lagnaSign) };
+  };
+  const doubleTransit = options.legacyDoubleTransit
+    ? dashaLord !== null && dashaLord !== 'jupiter' && [1, 7].includes(relativeHouse(signOf(transitLon(dashaLord)), jupiter.signIndex))
+    : [doubleTransitTargets.maha, doubleTransitTargets.antar, ...doubleTransitTargets.houses].some((target) => target?.active);
+  const strongSupport = natalActivation && jupiterOutlook === 'benefic' && jupiter.bavBindus >= 4;
+  const dashaTransitSynergy = strongSupport && !vedhaActive ? 'strong_auspicious'
+    : strongSupport ? 'activated'
+    : natalActivation || doubleTransit ? (vedhaActive ? 'obstructed' : 'activated') : 'none';
 
   return {
     referenceTime,
     saturn: {
       ...saturn, sadeSatiPhase, dhaiyaType,
       kantakaFromLagna: [1, 4, 7, 8, 10].includes(saturn.houseFromLagna),
-      beneficFromMoon: [3, 6, 11].includes(saturn.houseFromMoon),
+      beneficFromMoon,
+      vedhaHouse: saturnVedhaHouse, vedhaActive: saturnVedhaPlanets.length > 0, vedhaPlanets: saturnVedhaPlanets,
+      vedhaKind: saturnVedhaHouse === null ? null : beneficFromMoon ? 'obstruction' : 'reverse',
     },
-    jupiter: { ...jupiter, outlook: jupiterOutlook, vedhaHouse, vedhaActive: vedhaPlanets.length > 0, vedhaPlanets },
-    dasha: { lord: dashaLord, aspectFromJupiter, natalActivation, doubleTransit, dashaTransitSynergy },
+    jupiter: { ...jupiter, outlook: jupiterOutlook, effectiveOutlook, vedhaHouse, vedhaActive, vedhaPlanets },
+    nodes: { rahu: nodalPlacement('rahu'), ketu: nodalPlacement('ketu') },
+    dasha: { lord: dashaLord, aspectFromJupiter, natalActivation, doubleTransit, dashaTransitSynergy, antarLord, doubleTransitTargets },
   } as const;
+}
+
+/** Project a recomputed pre-B2 Gochara onto its saved JSON contract. */
+export function legacyGocharaProjection(gochara: ReturnType<typeof evaluateGochara>) {
+  const { nodes, saturn, dasha, ...rest } = gochara;
+  const { vedhaHouse, vedhaActive, vedhaPlanets, vedhaKind, ...oldSaturn } = saturn;
+  const { antarLord, doubleTransitTargets, ...oldDasha } = dasha;
+  return { ...rest, saturn: oldSaturn, dasha: oldDasha };
 }

@@ -1,56 +1,36 @@
+import { SANHE_SHENSHA } from '../shared/shensha-tables';
 // 时局计算及证据由 V2 维护；格局和天文证据仍使用旧模块。
-import type { QimenData, QimenJiuGongGe, QimenScope } from './types';
+import type { QimenData, QimenScope } from './types';
 import { getClassicPatterns, type ClassicPattern, type PatternContext } from './classic-patterns';
 import type { QimenMethod, QimenCenterPalace, QimenFeipanMode } from './layout';
 import { getQimenJuShu, type QimenJuMethod, type QimenJuShuResult } from './jushu';
-import { getDivinationTime, getSolarTermName, getVoidBranches } from '../calendar';
+import { getDivinationTime, getLegacyDivinationTime, getLegacySolarTermName, getSolarTermName, getVoidBranches } from '../calendar';
 import { getMonthQimenJuShu, getYearQimenJuShu } from './year-month';
 import { arrangeJiuGongGe, checkSpecialHourConditions, getDunJiaStem, getZhiFuZhiShiByGanZhi } from './layout';
 import { getQimenPatternTags, buildPatternDetails, buildPalaceInsights } from './patterns';
 import { getStemRelations } from './stem-relations';
 import { buildDirectionAdvice } from './directions';
-import { estimateYingQi } from './ying-qi';
+import { estimateYingQiRhythm } from './ying-qi';
 import { buildSeasonality } from './seasonality';
 import { detectQimenPatternCombos } from './pattern-combos';
 import { analyzeQimenEvidence } from './evidence';
-import { branchPalaces as diPanPalaces, stemTombs as STEM_TOMB_MAP, hasTianPanStar, hasTianPanStem } from './palace';
-
-function getPalaceName(jiuGongGe: QimenJiuGongGe[], palace: number): string {
-  return jiuGongGe.find((item) => item.gong === palace)?.name || `${palace}宫`;
-}
+import { branchPalaces as diPanPalaces, stemTombs as STEM_TOMB_MAP, hasTianPanStem } from './palace';
+import { indexQimenPalaces, type QimenPalaceIndex } from './palace-index';
 
 /**
  * 根据地支解析所属宫位
  *
  * @param branch     地支（如"子""午"）
- * @param jiuGongGe  九宫格数据
+ * @param index  九宫格索引
  * @returns 宫位对象（含地支、宫号、宫名），找不到时返回 null
  */
 function resolveQimenBranchPalace(
   branch: string,
-  jiuGongGe: QimenJiuGongGe[],
+  index: QimenPalaceIndex,
 ): { branch: string; palace: number; name: string } | null {
   const palace = diPanPalaces[branch];
   if (!palace) return null;
-  return { branch, palace, name: getPalaceName(jiuGongGe, palace) };
-}
-
-/**
- * 获取驿马地支
- *
- * 《烟波钓叟歌》：「天马方为动应之神，驿马冲则事速」
- * 寅午戌马在申，申子辰马在寅，
- * 巳酉丑马在亥，亥卯未马在巳。
- *
- * @param sourceBranch 时支
- * @returns 驿马地支，无匹配时返回空字符串
- */
-function getHorseBranch(sourceBranch: string): string {
-  if (['申', '子', '辰'].includes(sourceBranch)) return '寅';
-  if (['寅', '午', '戌'].includes(sourceBranch)) return '申';
-  if (['亥', '卯', '未'].includes(sourceBranch)) return '巳';
-  if (['巳', '酉', '丑'].includes(sourceBranch)) return '亥';
-  return '';
+  return { branch, palace, name: index.byGong[palace]?.name || `${palace}宫` };
 }
 
 function isHorseActivated(
@@ -98,21 +78,24 @@ export function generateQimen(
   referenceDate?: Date,
   timezoneOffsetMinutes = 480,
   timeZoneId?: string,
-  options?: { evidence?: boolean; seasonality?: boolean; centerPalace?: QimenCenterPalace; feipanMode?: QimenFeipanMode },
-): QimenData {
+  options?: { evidence?: boolean; seasonality?: boolean; centerPalace?: QimenCenterPalace; feipanMode?: QimenFeipanMode; legacyCalendar?: boolean },
+): QimenData & { jiuGongGe: ReturnType<typeof arrangeJiuGongGe> } {
   if (options?.seasonality === false && options.evidence !== false) throw new Error('跳过节令背景时不能生成完整证据。');
   assertQimenScope(scope);
   const centerPalace: QimenCenterPalace = options?.centerPalace ?? 'kun2';
   const feipanMode: QimenFeipanMode = options?.feipanMode ?? 'star-only';
-  const corrected = getDivinationTime(customDate, timezoneOffsetMinutes);
-  const reference = getDivinationTime(referenceDate ?? customDate);
+  const readTime = options?.legacyCalendar ? getLegacyDivinationTime : getDivinationTime;
+  const readTermName = options?.legacyCalendar ? getLegacySolarTermName : getSolarTermName;
+  const corrected = readTime(customDate, timezoneOffsetMinutes);
+  const reference = !referenceDate && timezoneOffsetMinutes === 480
+    ? corrected : readTime(referenceDate ?? customDate);
   const timestamp = corrected.timestamp;
   const ganzhi = { ...corrected.ganzhi, year: reference.ganzhi.year, month: reference.ganzhi.month };
   const local = new Date(timestamp + timezoneOffsetMinutes * 60_000);
   const solar = { year: local.getUTCFullYear(), month: local.getUTCMonth() + 1, day: local.getUTCDate(), hour: local.getUTCHours(), minute: local.getUTCMinutes(), second: local.getUTCSeconds() };
   const termLocal = new Date(reference.timestamp + 8 * 3_600_000);
   const referenceSolar = { year: termLocal.getUTCFullYear(), month: termLocal.getUTCMonth() + 1, day: termLocal.getUTCDate(), hour: termLocal.getUTCHours(), minute: termLocal.getUTCMinutes(), second: termLocal.getUTCSeconds() };
-  const jieQi = getSolarTermName(reference.timestamp);
+  const jieQi = readTermName(reference.timestamp);
   const timeInfo = { solar, jieQi };
   const actualOffsetMinutes = timezoneOffsetMinutes;
   const solarSecond = solar.second;
@@ -152,8 +135,9 @@ export function generateQimen(
     centerPalace,
     feipanMode,
   );
-  if (scope === 'day') checkDayRuMu(ganzhi.day, jiuGongGe, specialConditions);
-  enrichLiuGuiTianWang(specialConditions, jiuGongGe);
+  const palaceIndex = indexQimenPalaces(jiuGongGe);
+  if (scope === 'day') checkDayRuMu(ganzhi.day, palaceIndex, specialConditions);
+  enrichLiuGuiTianWang(specialConditions, palaceIndex);
 
   // 步骤 5：辅助数据（空亡、驿马）
   const activeZhi = activeGanZhi.charAt(1);
@@ -161,17 +145,17 @@ export function generateQimen(
 
   const voidBranches = getVoidBranches(activeGanZhi) || [];
   const voidPalaces = voidBranches
-    .map((branch: string) => resolveQimenBranchPalace(branch, jiuGongGe))
+    .map((branch: string) => resolveQimenBranchPalace(branch, palaceIndex))
     .filter((item): item is { branch: string; palace: number; name: string } => Boolean(item));
 
-  const horseBranch = getHorseBranch(activeZhi);
-  const horsePalace = horseBranch ? resolveQimenBranchPalace(horseBranch, jiuGongGe) : null;
+  const horseBranch = SANHE_SHENSHA[activeZhi]?.yima ?? '';
+  const horsePalace = horseBranch ? resolveQimenBranchPalace(horseBranch, palaceIndex) : null;
 
-  const zhiFuLandingPalace = jiuGongGe.find((gong) => hasTianPanStar(gong, zhiFu))?.gong;
+  const zhiFuLandingPalace = palaceIndex.byStar[zhiFu]?.gong;
   if (zhiFuLandingPalace === undefined) {
     throw new Error(`找不到值符星 "${zhiFu}" 落宫。`);
   }
-  const zhiShiLandingPalace = jiuGongGe.find((gong) => gong.renPan.door === zhiShi)?.gong;
+  const zhiShiLandingPalace = palaceIndex.byDoor[zhiShi]?.gong;
   if (zhiShiLandingPalace === undefined) throw new Error(`找不到值使门 "${zhiShi}" 落宫。`);
 
   // 步骤 6：基础格局标签
@@ -185,7 +169,7 @@ export function generateQimen(
     activeGanLabel: getActiveGanLabel(scope),
     horsePalace: horsePalace?.palace,
     horsePalaceName: horsePalace?.name,
-  });
+  }, palaceIndex);
 
   // 步骤 7：标签详情
   const patternDetails = buildPatternDetails(patternTags);
@@ -206,7 +190,7 @@ export function generateQimen(
     ...(scope === 'day' || scope === 'hour' ? { dayStem, dayGanZhi: ganzhi.day } : {}),
     ...(scope === 'hour' ? { hourGanZhi: ganzhi.hour } : {}),
   };
-  const classicPatternsRaw = getClassicPatterns(classicPatternContext);
+  const classicPatternsRaw = getClassicPatterns(classicPatternContext, palaceIndex);
   const classicPatterns = mapClassicPatterns(classicPatternsRaw);
 
   // 步骤 9：天地盘干关系
@@ -241,7 +225,7 @@ export function generateQimen(
   const hasHorse = isHorseActivated(horsePalace?.palace, [zhiFuLandingPalace, zhiShiLandingPalace]);
   // 未按具体事项选定用神时，第二参数保持省略，让应期结果明确标为值符通用参考，
   // 同时避免把值符宫作为“用神”再重复计入一次。
-  const yingQi = estimateYingQi({
+  const yingQi = estimateYingQiRhythm({
     isFuyin,
     isFanyin,
     hasHorse,
@@ -270,11 +254,11 @@ export function generateQimen(
     epoch: yuan,
     ...(scope === 'hour' ? { hourGanZhi: ganzhi.hour, hourStem, hourBranch } : {}),
     jiuGongGe,
-  });
+  }, palaceIndex);
 
   // 步骤 15：返回完整 QimenData
   const isYearOrMonthScope = scope === 'year' || scope === 'month';
-  const result: QimenData = {
+  const result: QimenData & { jiuGongGe: typeof jiuGongGe } = {
     timezoneOffsetMinutes: actualOffsetMinutes,
     ...(referenceDate ? { termReferenceTimestamp: reference.timestamp } : {}),
     method,
@@ -322,7 +306,7 @@ export function generateQimen(
     yingQi,
     timestamp,
   };
-  if (options?.evidence !== false) result.evidenceAnalysis = analyzeQimenEvidence(result);
+  if (options?.evidence !== false) result.evidenceAnalysis = analyzeQimenEvidence(result, palaceIndex);
   return result;
 }
 
@@ -471,17 +455,15 @@ function getZhiFuShiForScope(
  */
 function checkDayRuMu(
   dayGanZhi: string,
-  jiuGongGe: QimenJiuGongGe[],
+  index: QimenPalaceIndex,
   conditions: Exclude<QimenData['specialConditions'], undefined>,
 ): void {
   const dayGan = dayGanZhi.charAt(0);
   const activeStem = getDunJiaStem(dayGanZhi);
   const ruMuInfo = STEM_TOMB_MAP[activeStem];
   if (!ruMuInfo) return;
-  const palace = jiuGongGe.find(
-    (item) => item.gong === ruMuInfo.palace && hasTianPanStem(item, activeStem),
-  );
-  if (!palace) return;
+  const palace = index.byGong[ruMuInfo.palace];
+  if (!palace || !hasTianPanStem(palace, activeStem)) return;
   conditions.isRiGanRuMu = true;
   const stemLabel =
     dayGan === activeStem ? `日干${dayGan}` : `日干${dayGan}（${dayGanZhi}遁${activeStem}）`;
@@ -497,11 +479,11 @@ function checkDayRuMu(
  */
 function enrichLiuGuiTianWang(
   conditions: QimenData['specialConditions'],
-  jiuGongGe: QimenJiuGongGe[],
+  index: QimenPalaceIndex,
 ): void {
   if (!conditions?.isLiuGuiHour) return;
 
-  const guiPalace = jiuGongGe.find((palace) => hasTianPanStem(palace, '癸'));
+  const guiPalace = index.byHeavenStem.癸;
   if (!guiPalace) return;
 
   switch (guiPalace.gong) {

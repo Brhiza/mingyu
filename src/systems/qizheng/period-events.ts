@@ -1,6 +1,7 @@
+import { normalizeLongitude as normalize } from '../astronomy/circle-math';
 import { JsonAssetError } from '../../json-asset';
 import { freezeJsonValue } from '../../json-value';
-import { createTimezoneOffsetReader, formatFixedTimezoneOffset, getCivilDateTimeAtFixedOffset } from '../huangji/civil-time';
+import { createTimezoneOffsetReader, formatCivilDateTime, formatFixedTimezoneOffset, getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
 import { createPeriodLongitudeSampler, sampleLongitudes } from './positions';
 import { mergePeriodFrames, yearlyGrid, YEARLY_PERIOD_STEP_MS, type QizhengPeriodShard } from './period-data/format';
 
@@ -14,7 +15,6 @@ export const annualBodies = ['太阳', '太白(金)', '荧惑(火)', '岁星(木
 const otherBodies = [...annualBodies, '辰星(水)', '太阴', '计都(土余)', '紫炁(木余)'];
 const aspectRules = [{ type: '同宫', angle: 0 }, { type: '六合', angle: 60 }, { type: '四正', angle: 90 }, { type: '三方', angle: 120 }, { type: '对照', angle: 180 }] as const;
 const signBranches = [...'戌酉申未午巳辰卯寅丑子亥'];
-const normalize = (value: number) => ((value % 360) + 360) % 360;
 const wrap = (value: number) => { const angle = normalize(value); return angle > 180 ? angle - 360 : angle; };
 const signIndex = (value: number) => Math.floor(normalize(value) / 30) % 12;
 const nearZero = (value: number) => Math.abs(value) <= Number.EPSILON * Math.max(1, Math.abs(value));
@@ -37,7 +37,7 @@ export function createPeriodSampleCache(sample: Sampler = createPeriodLongitudeS
 }
 export type PeriodSampleCache = ReturnType<typeof createPeriodSampleCache>;
 
-type ScanInput = { startUtcMs: number; endUtcMs: number; mode: Mode; timezone: number; timeZoneId?: string; nodeModel?: 'true' | 'mean'; natalStars: Natal[]; palaces: Palace[]; sample?: Sampler; precomputedWindow?: PeriodWindow };
+type ScanInput = { startUtcMs: number; endUtcMs: number; intervals?: ReadonlyArray<{ startUtcMs: number; endUtcMs: number }>; mode: Mode; timezone: number; timeZoneId?: string; nodeModel?: 'true' | 'mean'; natalStars: Natal[]; palaces: Palace[]; sample?: Sampler; precomputedWindow?: PeriodWindow };
 type Station = { name: string; at: number; direction: '顺行' | '逆行' };
 type Segment = { name: string; left: number; right: number; before: number; after: number; ingress?: { at: number; sign: number } };
 
@@ -204,9 +204,10 @@ type PeriodWindow = ReturnType<typeof prepareWindow>;
 const windows = new Map<string, PeriodWindow>();
 
 function periodWindow(input: WindowInput, at: PeriodSampleCache, precomputed?: PeriodWindow) {
+  if (precomputed) return freezeJsonValue(precomputed);
   const key = `${input.nodeModel ?? 'true'}:${input.mode}:${input.startUtcMs}:${input.endUtcMs}`;
   const cached = windows.get(key);
-  const window = precomputed ? freezeJsonValue(precomputed) : cached ?? freezeJsonValue(prepareWindow(input, at));
+  const window = cached ?? freezeJsonValue(prepareWindow(input, at));
   windows.delete(key);
   if (windows.size >= 8) windows.delete(windows.keys().next().value!);
   windows.set(key, window);
@@ -226,7 +227,11 @@ function decodeSamples(encoded: string, count: number) {
     const mask = bytes.charCodeAt(i >> 3);
     output[offset + 7] = mask & (1 << (i & 7)) ? bytes.charCodeAt(exceptions++) : 0x40;
   }
-  if (exceptions !== bytes.length) throw new Error('采样点数不匹配');
+  if (input > bytes.length || exceptions !== bytes.length) throw new Error('采样点数不匹配');
+  for (let i = 0; i < count; i++) {
+    const longitude = view.getFloat64(i * 8, true);
+    if (!Number.isFinite(longitude) || longitude < 0 || longitude >= 360) throw new Error('采样黄经越界');
+  }
   return view;
 }
 
@@ -238,27 +243,47 @@ function decodeRecords(encoded: string, recordSize: number) {
   return new DataView(buffer.buffer);
 }
 
-function unpackStations(encoded: string): Station[] {
+function unpackStations(encoded: string, coarse: number, start: number, end: number): Station[] {
   const records = decodeRecords(encoded, 9);
+  if (!Number.isInteger(coarse) || coarse < 0 || coarse > records.byteLength / 9) throw new Error('停驻段索引越界');
   const stations: Station[] = [];
   for (let i = 0; i < records.byteLength; i += 9) {
     const code = records.getUint8(i);
-    stations.push({ name: annualBodies[code >> 1], at: records.getFloat64(i + 1, true), direction: code & 1 ? '逆行' : '顺行' });
+    const name = annualBodies[code >> 1], at = records.getFloat64(i + 1, true);
+    if (!name || !Number.isFinite(at) || at < start || at >= end) throw new Error('停驻星体或时刻越界');
+    stations.push({ name, at, direction: code & 1 ? '逆行' : '顺行' });
   }
   return stations;
 }
 
+const decodedYearlyWindows = new Map<string, {
+  packed: QizhengPeriodShard['years'][string];
+  encoded: Array<number | string>;
+  window: PeriodWindow;
+}>();
+
 /** 两个交点模型共用行星黄经；保留各自的停逆切点及原始段顺序。 */
-export function unpackPrecomputedYearlyWindow(shardData: QizhengPeriodShard, year: number, nodeModel: 'true' | 'mean', startUtcMs: number, endUtcMs: number): PeriodWindow {
+export function unpackPrecomputedYearlyWindow(shardData: QizhengPeriodShard, year: number, nodeModel: 'true' | 'mean', startUtcMs: number, endUtcMs: number, dataVersion?: string): PeriodWindow {
   try {
+    if (!Number.isFinite(startUtcMs) || !Number.isFinite(endUtcMs) || startUtcMs >= endUtcMs || endUtcMs - startUtcMs > 367 * 86_400_000) {
+      throw new Error('周期窗口无效');
+    }
     const packed = shardData.years[year];
     if (!packed || packed.start !== startUtcMs || packed.end !== endUtcMs) throw new Error('立春窗口不匹配');
-    const grid = yearlyGrid(startUtcMs, endUtcMs);
+    const key = dataVersion && `${dataVersion}:${nodeModel}:${year}:${startUtcMs}:${endUtcMs}`;
     const model = packed[nodeModel];
-    const stations = unpackStations(model.stations);
-    const frameTimes = stations.slice(0, model.coarse).map(({ at }) => at);
     const other = packed[nodeModel === 'true' ? 'mean' : 'true'];
-    const otherTimes = unpackStations(other.stations).slice(0, other.coarse).map(({ at }) => at);
+    const encoded = [packed.planets, model.coarse, model.stations, model.node, model.ingresses, other.coarse, other.stations];
+    const cached = key ? decodedYearlyWindows.get(key) : undefined;
+    if (key && cached?.packed === packed && encoded.every((value, i) => value === cached.encoded[i])) {
+      decodedYearlyWindows.delete(key);
+      decodedYearlyWindows.set(key, cached);
+      return cached.window;
+    }
+    const grid = yearlyGrid(startUtcMs, endUtcMs);
+    const stations = unpackStations(model.stations, model.coarse, startUtcMs, endUtcMs);
+    const frameTimes = stations.slice(0, model.coarse).map(({ at }) => at);
+    const otherTimes = unpackStations(other.stations, other.coarse, startUtcMs, endUtcMs).slice(0, other.coarse).map(({ at }) => at);
     const planetFrames = mergePeriodFrames(grid, frameTimes, otherTimes);
     const frames = mergePeriodFrames(grid, frameTimes);
     const frameSet = new Set(frames);
@@ -290,9 +315,19 @@ export function unpackPrecomputedYearlyWindow(shardData: QizhengPeriodShard, yea
     const ingresses = decodeRecords(model.ingresses, 10);
     for (let i = 0; i < ingresses.byteLength; i += 10) {
       const code = ingresses.getUint16(i, true);
-      segments[code >> 4].ingress = { at: ingresses.getFloat64(i + 2, true), sign: code & 15 };
+      const segment = segments[code >> 4], sign = code & 15, at = ingresses.getFloat64(i + 2, true);
+      if (!segment || segment.ingress || sign >= 12 || !Number.isFinite(at) || at < segment.left || at > segment.right || at >= endUtcMs) {
+        throw new Error('换宫宫序、时刻或段索引越界');
+      }
+      segment.ingress = { at, sign };
     }
-    return { stations, segments };
+    const window = freezeJsonValue({ stations, segments });
+    if (key) {
+      decodedYearlyWindows.delete(key);
+      if (decodedYearlyWindows.size >= 8) decodedYearlyWindows.delete(decodedYearlyWindows.keys().next().value!);
+      decodedYearlyWindows.set(key, { packed, encoded, window });
+    }
+    return window;
   } catch (cause) {
     throw new JsonAssetError('七政周期分片与立春窗口不匹配或格式无效。', { cause });
   }
@@ -314,14 +349,15 @@ export function scanPeriodEvents(input: ScanInput, sharedSamples?: PeriodSampleC
   const offsetAt = input.timeZoneId ? createTimezoneOffsetReader(input.timeZoneId) : () => input.timezone;
   const describeTime = (timestamp: number) => {
     const timezone = offsetAt(timestamp), local = getCivilDateTimeAtFixedOffset(new Date(timestamp), timezone);
-    const pad = (value: number) => String(value).padStart(2, '0');
-    return { timezone, localDateTime: `${local.year}-${pad(local.month)}-${pad(local.day)}T${pad(local.hour)}:${pad(local.minute)}:${pad(local.second)}` };
+    return { timezone, localDateTime: formatCivilDateTime(local) };
   };
   const eventTime = (raw: number) => Math.floor(raw / 1000) * 1000;
   const events: PeriodEvent[] = [];
   const add = (raw: number, event: Omit<PeriodEvent, 'utcTimestamp' | 'localDateTime' | 'timezone' | 'text'>, text: string) => {
     if (raw < input.startUtcMs || raw >= input.endUtcMs) return;
-    const utcTimestamp = eventTime(raw), time = describeTime(utcTimestamp);
+    const utcTimestamp = eventTime(raw);
+    if (input.intervals && !input.intervals.some((span) => utcTimestamp >= span.startUtcMs && utcTimestamp < span.endUtcMs)) return;
+    const time = describeTime(utcTimestamp);
     events.push({ ...event, utcTimestamp, ...time, text: `${time.localDateTime} UTC${formatFixedTimezoneOffset(time.timezone)} ${text}` });
   };
   for (const station of stations) add(station.at, { kind: '停逆', movingStar: station.name, stationDirection: station.direction }, `流曜${station.name}${station.direction === '逆行' ? '由顺转逆' : '由逆转顺'}`);

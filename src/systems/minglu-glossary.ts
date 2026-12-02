@@ -109,5 +109,10 @@ export function selectMingluGlossary(options: {
   if (options.hasBazhai) {
     matchedTerms.add('八宅游年');
   }
-  return MINGLU_GLOSSARY_ENTRIES.filter((entry) => matchedTerms.has(entry.term));
+  return MINGLU_GLOSSARY_ENTRIES
+    .filter((entry) => matchedTerms.has(entry.term))
+    .map((entry) => ({
+      ...entry,
+      relatedTerms: [...entry.relatedTerms],
+    }));
 }

@@ -1,9 +1,11 @@
 import { getTenStar } from '../ganzhi-foundation';
 import { isKe, isSheng } from '../calendar';
 import { branchFormationGroups, comparePillars } from './natal-facts';
+import type { buildUsefulGodCoverage } from './direction-coverage';
 import type { BaziPillar, PillarName } from './pillars';
 
 type Pillars = Record<PillarName, BaziPillar>;
+export const pendingUsefulGodCoverage = { status: '待计算', reason: '独立八字尚未完成双方喜用与忌神分析。' } as const;
 const positions: PillarName[] = ['year', 'month', 'day', 'hour'];
 const personIds = ['person1', 'person2'] as const;
 const relation = (source: string, target: string) => source === target ? '同类' : isSheng(source, target) ? '生对方' : isSheng(target, source) ? '受对方生' : isKe(source, target) ? '克对方' : '受对方克';
@@ -19,7 +21,7 @@ export function buildBaziCompatibility(person1: Pillars, person2: Pillars) {
   const comparisons = positions.flatMap((left) => positions.map((right) => {
     const a = person1[left], b = person2[right], relations = comparePillars(a, b);
     // 同柱伏吟已包含同支；另列同支以保留地支单独覆盖事实。
-    if (a.zhi === b.zhi && !relations.some((item) => item.name === '地支同支')) relations.push({ name: '地支同支', values: [a.zhi, b.zhi] });
+    if (a.zhi === b.zhi && !relations.some((item) => item.kind === 'sameBranch')) relations.push({ kind: 'sameBranch', name: '地支同支', values: [a.zhi, b.zhi] });
     return { person1Pillar: left, person2Pillar: right, person1GanZhi: a.ganZhi, person2GanZhi: b.ganZhi, relations };
   }));
   const combinations = branchFormationGroups.flatMap((group) => {
@@ -36,6 +38,13 @@ export function buildBaziCompatibility(person1: Pillars, person2: Pillars) {
     });
   });
   return { dayMasterRelation, comparisons, combinations, tenGodMappings,
-    usefulGodCoverage: { status: '待计算' as const, reason: '独立八字尚未完成双方喜用与忌神分析。' },
+    usefulGodCoverage: pendingUsefulGodCoverage,
     limitation: '双方干支配对、十神映射及三支齐备仅为结构事实；不证明成化、双方感情、相处行为、合作收益或事件结果。' };
+}
+
+export function summarizeUsefulGodCoverage(final: Record<'person1FromPerson2' | 'person2FromPerson1', ReturnType<typeof buildUsefulGodCoverage>>) {
+  return {
+    status: Object.values(final).every(({ status }) => status === '已判定')
+      ? '已判定' as const : '部分判定' as const,
+  };
 }

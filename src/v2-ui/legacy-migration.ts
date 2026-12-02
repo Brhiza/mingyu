@@ -1,19 +1,24 @@
 import { methodLabels } from '../method-meta';
 import { getWebAiProviderOrigin, WEB_AI_STORAGE_KEYS, type AiConfigProfile } from '../web-ai';
+import { ACTIVE_CASE_ID_STORAGE_KEY, MAX_PERSONAL_CASES, PERSONAL_CASES_STORAGE_KEY, parseJsonArray } from './history-codec';
+import { readLocalValueStrict, readStoredHistoryForImport } from './history-tx';
 import {
+  PERSONAL_CASE_DELETED_ERROR,
+  PERSONAL_CASE_PREFIX,
+  PersonalCaseCapacityError,
+  PersonalCaseWriteError,
+  caseRowId,
   createDefaultPersonalCase,
   getTimeIndexFromClock,
   importDivinationRecords,
+  rankStoredPersonalCaseRows,
+  writePersonalCaseChanges,
   type DivinationRecord,
   type PersonalCase,
 } from './cases-store';
 
 export const LEGACY_SYNC_MIGRATED_KEY = 'mingyu.v2.migrated.legacy.sync.v1';
 export const LEGACY_HISTORY_MIGRATED_KEY = 'mingyu.v2.migrated.legacy.history.v1';
-
-const PERSONAL_CASES_STORAGE_KEY = 'mingyu.v2.personal.cases';
-const ACTIVE_CASE_ID_STORAGE_KEY = 'mingyu.v2.activeCaseId';
-const MAX_PERSONAL_CASES = 200;
 
 const LEGACY_CASES_KEY = 'shiyue-cases';
 const LEGACY_GUANGXING_BIRTH_KEY = 'guangxing-birth';
@@ -66,7 +71,9 @@ const SUPPORTED_LEGACY_HISTORY_KINDS = new Set([
 
 export interface LegacySyncMigrationResult {
   skipped: boolean;
+  failed?: true;
   casesAdded: number;
+  casesSkippedCapacity: number;
   activeCaseRestored: boolean;
   aiProfilesAdded: number;
   aiConfigured: boolean;
@@ -80,11 +87,13 @@ function safeGet(storage: Storage, key: string): string | null {
   }
 }
 
-function safeSet(storage: Storage, key: string, value: string): void {
+function safeSet(storage: Storage, key: string, value: string): boolean {
   try {
     storage.setItem(key, value);
+    return true;
   } catch {
     // 忽略隐私模式或配额限制
+    return false;
   }
 }
 
@@ -209,66 +218,108 @@ function convertLegacyCaseToPersonalCase(raw: unknown, index: number): PersonalC
   });
 }
 
-function migrateLegacyCases(storage: Storage): { casesAdded: number; activeCaseRestored: boolean } {
-  const rawList = parseJson<unknown>(safeGet(storage, LEGACY_CASES_KEY));
+function readExistingArray(storage: Storage, key: string): unknown[] {
+  const rows = parseJsonArray(storage.getItem(key));
+  if (!rows) throw new Error(`本地迁移数据损坏（${key}）。`);
+  return rows;
+}
+
+function collectLegacyCases(storage: Storage): PersonalCase[] {
+  const rawList = parseJson<unknown>(storage.getItem(LEGACY_CASES_KEY));
   let legacyItems: unknown[] = Array.isArray(rawList) ? rawList : [];
 
   if (legacyItems.length === 0) {
-    const oldBirth = parseJson<Record<string, unknown>>(safeGet(storage, LEGACY_GUANGXING_BIRTH_KEY));
+    const oldBirth = parseJson<Record<string, unknown>>(storage.getItem(LEGACY_GUANGXING_BIRTH_KEY));
     if (oldBirth && typeof oldBirth === 'object' && !Array.isArray(oldBirth)) {
       legacyItems = [{ ...oldBirth, id: 'legacy-guangxing-birth', isDefault: true }];
     }
   }
 
-  const converted = legacyItems
+  return legacyItems
     .map((item, idx) => convertLegacyCaseToPersonalCase(item, idx))
     .filter((item): item is PersonalCase => item !== null);
+}
 
+function migrateLegacyCases(
+  storage: Storage,
+  converted: readonly PersonalCase[],
+  expectedBeforeByKey: ReadonlyMap<string, string | null>,
+  existingActiveId: string | undefined,
+  legacyActiveId: string | undefined,
+  pendingIds?: ReadonlySet<string>,
+) {
   if (converted.length === 0) {
-    return { casesAdded: 0, activeCaseRestored: false };
+    return { casesAdded: 0, pendingIds: [], activeCaseRestored: false, failed: false };
   }
 
-  const existingRaw = parseJson<unknown>(safeGet(storage, PERSONAL_CASES_STORAGE_KEY));
-  const existingList = Array.isArray(existingRaw) ? existingRaw : [];
-  const seenIds = new Set<string>();
-  for (const item of existingList) {
-    if (item && typeof item === 'object') {
-      const id = (item as { id?: unknown }).id;
-      if (typeof id === 'string' && id.trim()) seenIds.add(id.trim());
+  let persistedIds = new Set<string>();
+  let remaining: string[] = [];
+  let casesAdded = 0;
+  let failed = false;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    if (storage.getItem(LEGACY_SYNC_MIGRATED_KEY) === '1') {
+      casesAdded = 0;
+      remaining = [];
+      failed = false;
+      break;
     }
-  }
+    const liveExisting = rankStoredPersonalCaseRows(
+      readExistingArray(storage, PERSONAL_CASES_STORAGE_KEY), storage, {},
+    ).map(({ row }) => row);
+    persistedIds = new Set(liveExisting.map(caseRowId).filter(Boolean));
+    const seenIds = new Set(persistedIds);
+    const toAppend: PersonalCase[] = [];
+    for (const c of converted) {
+      if (seenIds.has(c.id) || (pendingIds && !pendingIds.has(c.id))) continue;
+      const key = PERSONAL_CASE_PREFIX + c.id;
+      if (expectedBeforeByKey.get(key) === 'null' || readLocalValueStrict(key, storage) === 'null') continue;
+      seenIds.add(c.id);
+      toAppend.push(c);
+    }
 
-  const toAppend: PersonalCase[] = [];
-  for (const c of converted) {
-    if (seenIds.has(c.id)) continue;
-    seenIds.add(c.id);
-    toAppend.push(c);
-  }
+    const available = Math.max(0, MAX_PERSONAL_CASES - liveExisting.length);
+    toAppend.sort((left, right) => Number(Boolean(right.pinned)) - Number(Boolean(left.pinned)));
+    const append = toAppend.slice(0, available);
+    remaining = toAppend.slice(available).map(({ id }) => id);
+    if (append.length === 0) break;
 
-  const merged = [...existingList, ...toAppend].slice(0, MAX_PERSONAL_CASES);
-  if (toAppend.length > 0) {
-    safeSet(storage, PERSONAL_CASES_STORAGE_KEY, JSON.stringify(merged));
+    try {
+      failed = !writePersonalCaseChanges(
+        [...liveExisting, ...append], append, [], storage, undefined, undefined, expectedBeforeByKey, true,
+      );
+    } catch (cause) {
+      if (attempt < 3 && (cause instanceof PersonalCaseCapacityError ||
+          (cause instanceof PersonalCaseWriteError && cause.message !== PERSONAL_CASE_DELETED_ERROR))) {
+        continue;
+      }
+      failed = true;
+    }
+    if (!failed) {
+      for (const { id } of append) persistedIds.add(id);
+      casesAdded = append.length;
+    }
+    break;
   }
 
   let activeCaseRestored = false;
-  const existingActiveId = safeGet(storage, ACTIVE_CASE_ID_STORAGE_KEY)?.trim() ?? '';
   if (!existingActiveId) {
-    const rawLegacyActive = safeGet(storage, LEGACY_ACTIVE_CASE_KEY)?.trim() ?? '';
-    const legacyActiveId = rawLegacyActive.replace(/^"|"$/g, '');
     const defaultPinnedId = converted.find((c) => c.pinned)?.id ?? '';
     const candidateId =
-      legacyActiveId && seenIds.has(legacyActiveId)
+      legacyActiveId && persistedIds.has(legacyActiveId)
         ? legacyActiveId
-        : defaultPinnedId && seenIds.has(defaultPinnedId)
+        : defaultPinnedId && persistedIds.has(defaultPinnedId)
           ? defaultPinnedId
           : '';
-    if (candidateId) {
-      safeSet(storage, ACTIVE_CASE_ID_STORAGE_KEY, candidateId);
-      activeCaseRestored = true;
+    if (candidateId && !storage.getItem(ACTIVE_CASE_ID_STORAGE_KEY)?.trim()) {
+      if (safeSet(storage, ACTIVE_CASE_ID_STORAGE_KEY, candidateId)) {
+        activeCaseRestored = true;
+      } else {
+        failed = true;
+      }
     }
   }
 
-  return { casesAdded: toAppend.length, activeCaseRestored };
+  return { casesAdded, pendingIds: remaining, activeCaseRestored, failed };
 }
 
 interface LegacyChannelCandidate {
@@ -283,12 +334,12 @@ function collectLegacyAiChannels(storage: Storage): {
   channels: LegacyChannelCandidate[];
   activeChannelId: string;
 } {
-  const prefs = parseJson<Record<string, unknown>>(safeGet(storage, LEGACY_PREFERENCES_KEY));
+  const prefs = parseJson<Record<string, unknown>>(storage.getItem(LEGACY_PREFERENCES_KEY));
   if (!prefs || typeof prefs !== 'object' || Array.isArray(prefs)) {
     return { channels: [], activeChannelId: '' };
   }
 
-  const keysMapRaw = parseJson<Record<string, unknown>>(safeGet(storage, LEGACY_AI_KEYS_KEY));
+  const keysMapRaw = parseJson<Record<string, unknown>>(storage.getItem(LEGACY_AI_KEYS_KEY));
   const keysMap =
     keysMapRaw && typeof keysMapRaw === 'object' && !Array.isArray(keysMapRaw) ? keysMapRaw : {};
   const activeChannelId = typeof prefs.activeAiChannelId === 'string' ? prefs.activeAiChannelId.trim() : '';
@@ -332,24 +383,17 @@ function collectLegacyAiChannels(storage: Storage): {
   return { channels, activeChannelId };
 }
 
-function migrateLegacyAiConfig(storage: Storage): { aiProfilesAdded: number; aiConfigured: boolean } {
-  const { channels, activeChannelId } = collectLegacyAiChannels(storage);
+function migrateLegacyAiConfig(
+  storage: Storage,
+  { channels, activeChannelId }: ReturnType<typeof collectLegacyAiChannels>,
+  existingProfiles: readonly unknown[],
+  existing: ReadonlyMap<string, string | null>,
+) {
   if (channels.length === 0) {
-    return { aiProfilesAdded: 0, aiConfigured: false };
+    return { aiProfilesAdded: 0, aiConfigured: false, failed: false };
   }
 
-  const existingRaw = parseJson<unknown>(safeGet(storage, WEB_AI_STORAGE_KEYS.profiles));
-  const existingProfiles: AiConfigProfile[] = Array.isArray(existingRaw)
-    ? existingRaw.filter(
-        (item): item is AiConfigProfile =>
-          Boolean(item) &&
-          typeof item === 'object' &&
-          typeof (item as AiConfigProfile).id === 'string' &&
-          typeof (item as AiConfigProfile).baseUrl === 'string',
-      )
-    : [];
-
-  const seenIds = new Set(existingProfiles.map((p) => p.id));
+  const seenIds = new Set(existingProfiles.map((profile) => legacyObject(profile)?.id));
   const now = new Date().toISOString();
   const addedProfiles: AiConfigProfile[] = [];
   for (const ch of channels) {
@@ -365,39 +409,45 @@ function migrateLegacyAiConfig(storage: Storage): { aiProfilesAdded: number; aiC
     });
   }
 
+  let aiProfilesAdded = 0;
+  let failed = false;
   if (addedProfiles.length > 0) {
-    safeSet(
-      storage,
-      WEB_AI_STORAGE_KEYS.profiles,
-      JSON.stringify([...existingProfiles, ...addedProfiles]),
-    );
-  }
-
-  let aiConfigured = false;
-  const hasExistingBase = Boolean(safeGet(storage, WEB_AI_STORAGE_KEYS.baseUrl)?.trim());
-  const hasExistingModel = Boolean(safeGet(storage, WEB_AI_STORAGE_KEYS.model)?.trim());
-  if (!hasExistingBase && !hasExistingModel) {
-    const activeMatch = activeChannelId
-      ? channels.find((c) => c.id === activeChannelId && c.baseUrl && c.model)
-      : undefined;
-    const picked =
-      activeMatch ??
-      channels.find((c) => c.baseUrl && c.model && c.apiKey) ??
-      channels.find((c) => c.baseUrl && c.model);
-    if (picked) {
-      safeSet(storage, WEB_AI_STORAGE_KEYS.baseUrl, picked.baseUrl);
-      safeSet(storage, WEB_AI_STORAGE_KEYS.credentials, JSON.stringify({
-        origin: getWebAiProviderOrigin(picked.baseUrl), apiKey: picked.apiKey,
-      }));
-      safeSet(storage, WEB_AI_STORAGE_KEYS.model, picked.model);
-      safeSet(storage, WEB_AI_STORAGE_KEYS.activeProfileId, picked.id);
-      safeSet(storage, WEB_AI_STORAGE_KEYS.mode, 'custom');
-      safeSet(storage, WEB_AI_STORAGE_KEYS.enabled, 'true');
-      aiConfigured = true;
+    if (safeSet(storage, WEB_AI_STORAGE_KEYS.profiles, JSON.stringify([...existingProfiles, ...addedProfiles]))) {
+      aiProfilesAdded = addedProfiles.length;
+    } else {
+      failed = true;
     }
   }
 
-  return { aiProfilesAdded: addedProfiles.length, aiConfigured };
+  let aiConfigured = false;
+  const existingBase = existing.get(WEB_AI_STORAGE_KEYS.baseUrl)?.trim();
+  const existingModel = existing.get(WEB_AI_STORAGE_KEYS.model)?.trim();
+  const existingEnabled = existing.get(WEB_AI_STORAGE_KEYS.enabled);
+  const hasExistingEnabled = existingEnabled === 'true' || existingEnabled === 'false';
+  if (!(existingBase && existingModel && hasExistingEnabled)) {
+    const candidates = channels.filter((channel) => channel.baseUrl && channel.model &&
+      (!existingBase || channel.baseUrl === existingBase) && (!existingModel || channel.model === existingModel));
+    const picked =
+      candidates.find((channel) => channel.id === activeChannelId) ??
+      candidates.find((channel) => channel.apiKey) ??
+      candidates[0];
+    if (picked) {
+      const setIfMissing = (key: string, value: string) => existing.get(key) != null || safeSet(storage, key, value);
+      const configuredOk =
+        setIfMissing(WEB_AI_STORAGE_KEYS.credentials, JSON.stringify({
+          origin: getWebAiProviderOrigin(picked.baseUrl), apiKey: picked.apiKey,
+        })) &&
+        setIfMissing(WEB_AI_STORAGE_KEYS.activeProfileId, picked.id) &&
+        setIfMissing(WEB_AI_STORAGE_KEYS.mode, 'custom') &&
+        (Boolean(existingBase) || safeSet(storage, WEB_AI_STORAGE_KEYS.baseUrl, picked.baseUrl)) &&
+        (Boolean(existingModel) || safeSet(storage, WEB_AI_STORAGE_KEYS.model, picked.model)) &&
+        (hasExistingEnabled || safeSet(storage, WEB_AI_STORAGE_KEYS.enabled, 'true'));
+      aiConfigured = configuredOk;
+      if (!configuredOk) failed = true;
+    }
+  }
+
+  return { aiProfilesAdded, aiConfigured, failed };
 }
 
 /**
@@ -407,214 +457,438 @@ function migrateLegacyAiConfig(storage: Storage): { aiProfilesAdded: number; aiC
 export function migrateLegacySyncStorage(
   storage: Storage | undefined = typeof localStorage !== 'undefined' ? localStorage : undefined,
 ): LegacySyncMigrationResult {
-  if (!storage || safeGet(storage, LEGACY_SYNC_MIGRATED_KEY) === '1') {
-    return {
-      skipped: true,
-      casesAdded: 0,
-      activeCaseRestored: false,
-      aiProfilesAdded: 0,
-      aiConfigured: false,
-    };
-  }
-
-  const { casesAdded, activeCaseRestored } = migrateLegacyCases(storage);
-  const { aiProfilesAdded, aiConfigured } = migrateLegacyAiConfig(storage);
-  safeSet(storage, LEGACY_SYNC_MIGRATED_KEY, '1');
-
-  return {
-    skipped: false,
-    casesAdded,
-    activeCaseRestored,
-    aiProfilesAdded,
-    aiConfigured,
+  const empty = {
+    casesAdded: 0, casesSkippedCapacity: 0, activeCaseRestored: false, aiProfilesAdded: 0, aiConfigured: false,
   };
+  try {
+    const marker = storage?.getItem(LEGACY_SYNC_MIGRATED_KEY) ?? null;
+    if (!storage || marker === '1') return { ...empty, skipped: true };
+
+    const converted = collectLegacyCases(storage);
+    const ai = collectLegacyAiChannels(storage);
+    // Read all existing destinations before either migration writes.
+    const expectedBeforeByKey = new Map<string, string | null>();
+    for (const { id } of converted) {
+      const key = PERSONAL_CASE_PREFIX + id;
+      if (!expectedBeforeByKey.has(key)) expectedBeforeByKey.set(key, readLocalValueStrict(key, storage));
+    }
+    const activeCaseId = converted.length ? storage.getItem(ACTIVE_CASE_ID_STORAGE_KEY)?.trim() : undefined;
+    const legacyActiveId = converted.length && !activeCaseId
+      ? storage.getItem(LEGACY_ACTIVE_CASE_KEY)?.trim().replace(/^"|"$/g, '')
+      : undefined;
+    const existingProfiles = ai.channels.length ? readExistingArray(storage, WEB_AI_STORAGE_KEYS.profiles) : [];
+    const aiKeys = [
+      WEB_AI_STORAGE_KEYS.baseUrl, WEB_AI_STORAGE_KEYS.model, WEB_AI_STORAGE_KEYS.enabled,
+      WEB_AI_STORAGE_KEYS.credentials, WEB_AI_STORAGE_KEYS.activeProfileId, WEB_AI_STORAGE_KEYS.mode,
+    ];
+    const existingAi = new Map(ai.channels.length ? aiKeys.map((key) => [key, storage.getItem(key)]) : []);
+
+    const pending = parseJsonArray(marker)?.filter((id): id is string => typeof id === 'string');
+    const { casesAdded, pendingIds, activeCaseRestored, failed: casesFailed } = migrateLegacyCases(
+      storage, converted, expectedBeforeByKey, activeCaseId, legacyActiveId,
+      marker && pending ? new Set(pending) : undefined,
+    );
+    const { aiProfilesAdded, aiConfigured, failed: aiFailed } = migrateLegacyAiConfig(
+      storage, ai, existingProfiles, existingAi,
+    );
+    const marked = !casesFailed && (storage.getItem(LEGACY_SYNC_MIGRATED_KEY) === '1' ||
+      safeSet(storage, LEGACY_SYNC_MIGRATED_KEY, pendingIds.length || aiFailed ? JSON.stringify(pendingIds) : '1'));
+    return {
+      skipped: false, casesAdded, casesSkippedCapacity: pendingIds.length, activeCaseRestored, aiProfilesAdded, aiConfigured,
+      ...(!marked || aiFailed ? { failed: true } : {}),
+    };
+  } catch {
+    return { ...empty, skipped: false, failed: true };
+  }
 }
 
-function toIsoTimestamp(raw: unknown): string {
-  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
-    return new Date(raw).toISOString();
-  }
-  if (typeof raw === 'string' && raw.trim()) {
-    const asNum = Number(raw);
-    if (Number.isFinite(asNum) && asNum > 0) {
-      return new Date(asNum).toISOString();
-    }
-    const parsed = Date.parse(raw);
-    if (Number.isFinite(parsed)) {
-      return new Date(parsed).toISOString();
-    }
-  }
-  return new Date().toISOString();
+function toIsoTimestamp(raw: unknown): string | undefined {
+  if (typeof raw !== 'number' && (typeof raw !== 'string' || !raw.trim())) return;
+  const numeric = Number(raw);
+  const timestamp = Number.isSafeInteger(numeric) ? numeric
+    : typeof raw === 'string' && /(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw.trim()) ? Date.parse(raw) : NaN;
+  const date = new Date(timestamp);
+  if (Number.isFinite(date.getTime())) return date.toISOString();
 }
 
-function extractLegacySummaryTitle(result: Record<string, unknown> | undefined): string | undefined {
-  if (!result) return undefined;
-  const directCandidates = [
-    result.originalName,
-    result.title,
-    result.patternName,
-    result.summary,
-  ];
-  for (const cand of directCandidates) {
-    if (typeof cand === 'string' && cand.trim()) {
-      const firstLine = cand.trim().split('\n')[0]?.trim() ?? '';
-      if (firstLine) return firstLine.slice(0, 60);
-    }
-  }
-  if (result.mainHexagram && typeof result.mainHexagram === 'object') {
-    const name = (result.mainHexagram as { name?: unknown }).name;
-    if (typeof name === 'string' && name.trim()) return name.trim();
-  }
-  return undefined;
+function legacyObject(raw: unknown): Record<string, unknown> | undefined {
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : undefined;
 }
 
-function extractLegacyYear(result: Record<string, unknown> | undefined, isoTime: string): number {
-  const candidates = [result?.year, result?.targetYear];
-  for (const raw of candidates) {
-    const num = Number(raw);
-    if (Number.isInteger(num) && num >= 1 && num <= 9999) return num;
+function legacyTitle(value: unknown): string | undefined {
+  return typeof value === 'string' ? value.trim().split('\n')[0]?.trim() || undefined : undefined;
+}
+
+function legacyHexagramNames(data?: Record<string, unknown>) {
+  return [data?.originalName, legacyObject(data?.mainHexagram)?.name];
+}
+
+function legacySummaryTitles(result?: Record<string, unknown>, data = result) {
+  return [
+    ...legacyHexagramNames(data), data?.title, data?.patternName,
+    legacyObject(result?.summary)?.title ?? result?.summary,
+  ].flatMap((value) => legacyTitle(value) ?? []);
+}
+
+function legacyInteger(raw: unknown): number | undefined {
+  const value = typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw) : raw;
+  return typeof value === 'number' && Number.isSafeInteger(value) ? value : undefined;
+}
+
+function buildLegacyMeihuaSettings(
+  entry: Record<string, unknown>,
+  data?: Record<string, unknown>,
+): Record<string, unknown> | undefined {
+  const calculation = legacyObject(data?.calculation);
+  const saved = legacyObject(entry.meihua) ?? legacyObject(entry.meihuaSettings) ?? legacyObject(data?.meihuaSettings);
+  const draft = legacyObject(entry.draft) ?? legacyObject(entry.input);
+  const source = { ...data, ...calculation, ...saved };
+  const number = legacyInteger(source.number ?? draft?.meihuaNumber ?? entry.meihuaNumber);
+  const soundCount = legacyInteger(source.soundCount ?? draft?.meihuaSoundCount);
+  const method = saved?.method ?? draft?.meihuaMethod ?? entry.meihuaMethod ?? calculation?.methodKey ??
+    data?.methodKey ?? data?.method ?? (number !== undefined ? 'number' : soundCount !== undefined ? 'sound' : undefined);
+  const basis = {
+    ...(source.timeStandard === 'true-solar' ? { timeStandard: source.timeStandard, longitude: source.longitude } : {}),
+  };
+  switch (method) {
+    case 'number': return number !== undefined ? { method, number, ...basis } : undefined;
+    case 'sound': return soundCount !== undefined ? { method, soundCount, ...basis } : undefined;
+    case 'time': return { method, ...basis };
+    case 'direction': return { method, direction: source.direction ?? draft?.meihuaDirection, objectType: source.objectType ?? draft?.meihuaObjectType, ...basis };
+    case 'character': return {
+      method,
+      characterText: source.characterText ?? draft?.meihuaCharacterText,
+      characterCount: source.characterCount,
+      characterTones: source.characterTones,
+      characterStrokeCounts: source.characterStrokeCounts,
+      characterLeftStrokes: legacyInteger(source.characterLeftStrokes ?? draft?.meihuaCharacterLeftStrokes),
+      characterRightStrokes: legacyInteger(source.characterRightStrokes ?? draft?.meihuaCharacterRightStrokes),
+      ...basis,
+    };
+    // 仅存了先天卦序或随机卦象时，V2 没有可核验的公开起盘参数。
+    default: return undefined;
   }
-  if (result?.ganzhi && typeof result.ganzhi === 'object') {
-    const gYear = Number((result.ganzhi as { yearNum?: unknown }).yearNum);
-    if (Number.isInteger(gYear) && gYear >= 1 && gYear <= 9999) return gYear;
-  }
-  const parsed = new Date(isoTime);
-  return Number.isNaN(parsed.getTime()) ? new Date().getFullYear() : parsed.getFullYear();
 }
 
 function buildLegacyInputJson(
   kind: string,
   question: string,
-  divinationTime: string,
-  result: Record<string, unknown> | undefined,
-): Record<string, unknown> {
+  divinationTime: string | undefined,
+  entry: Record<string, unknown>,
+  data: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  const saved = legacyObject(typeof entry.inputJson === 'string' ? parseJson<unknown>(entry.inputJson) : entry.inputJson)
+    ?? legacyObject(entry.input);
+  const timed = { question, divinationTime, currentTime: divinationTime };
+  const settingsKey = kind === 'huangji-jingshi' ? 'huangji' : kind === 'wuyun-liuqi' ? 'wuyun' : kind;
+  if (saved && (saved[settingsKey] !== undefined || saved.range || saved.divinationTime ||
+      (kind === 'almanac' && saved.topic))) {
+    // 只重放有确定性来源的起卦输入。
+    const settings = legacyObject(saved[kind]);
+    if ((['meihua', 'ssgw', 'jinkoujue'].includes(kind) && settings?.method === 'random') ||
+        (kind === 'ssgw' && settings?.method !== 'manual') ||
+        (kind === 'liuyao' && ((settings?.method === 'coins' && !settings.coinThrows) ||
+          (settings?.method === 'yarrow' && !settings.yarrowSplits)))) return;
+    if (['meihua', 'liuyao', 'liuren', 'jinkoujue', 'qimen', 'xiaoliuren'].includes(kind) &&
+        !saved.range && !saved.divinationTime && !saved.currentTime && !divinationTime) return;
+    const taiyi = legacyObject(saved.taiyi);
+    const huangji = legacyObject(saved.huangji);
+    if (!saved.range && !saved.currentTime &&
+        ((taiyi && taiyi.scope && taiyi.scope !== 'year' && !taiyi.date) ||
+         (huangji?.mode === 'datetime' && !huangji.date))) return;
+    return { ...saved, question, ...(divinationTime ? { currentTime: saved.currentTime ?? divinationTime } : {}) };
+  }
+
   switch (kind) {
     case 'liuyao': {
-      const rawYao = Array.isArray(result?.yaoArray)
-        ? result.yaoArray.map(Number).filter((n) => n === 6 || n === 7 || n === 8 || n === 9)
-        : [];
-      if (rawYao.length === 6) {
-        return {
-          question,
-          divinationTime,
-          liuyao: { method: 'manual', yaos: rawYao },
-        };
+      const yaos = Array.isArray(data?.yaoArray) ? data.yaoArray.map(legacyInteger) : [];
+      if (divinationTime && yaos.length === 6 && yaos.every((n) => n !== undefined && n >= 6 && n <= 9)) {
+        return { ...timed, liuyao: { method: 'manual', yaos } };
       }
-      return {
-        question,
-        divinationTime,
-        liuyao: { method: 'time' },
-      };
+      return;
     }
-
     case 'ssgw': {
-      const lotNum = Number(result?.number);
-      if (Number.isInteger(lotNum) && lotNum >= 1 && lotNum <= 92) {
-        return { question, ssgw: { method: 'manual', number: lotNum } };
-      }
-      return { question, ssgw: {} };
+      const number = legacyInteger(data?.number);
+      if (number !== undefined && number >= 1 && number <= 92) return { ...timed, ssgw: { method: 'manual', number } };
+      return;
     }
-
-    case 'meihua':
-      return { question, divinationTime, meihua: { method: 'time' } };
-
+    case 'meihua': {
+      const meihua = buildLegacyMeihuaSettings(entry, data);
+      if (divinationTime && meihua) return { ...timed, meihua };
+      return;
+    }
     case 'qimen': {
-      const rawScope = typeof result?.scope === 'string' ? result.scope : '';
-      const scope = ['hour', 'day', 'month', 'year'].includes(rawScope) ? rawScope : 'hour';
-      const layout = result?.layout === 'feipan' ? '飞盘' : '转盘';
-      return {
-        question,
-        divinationTime,
-        qimen: { method: layout, scope },
-      };
+      const scope = data?.scope;
+      const layout = data?.layout;
+      if (divinationTime && typeof scope === 'string' && ['hour', 'day', 'month', 'year'].includes(scope) &&
+          (layout === 'feipan' || layout === 'zhuanpan')) {
+        return { ...timed, qimen: { method: layout, scope, juMethod: data?.juMethod } };
+      }
+      return;
     }
-
-    case 'liuren':
-      return { question, divinationTime, liuren: {} };
-
-    case 'xiaoliuren':
-      return { question, divinationTime, xiaoliuren: { rule: 'common' } };
-
-    case 'jinkoujue':
-      return { question, divinationTime, jinkoujue: { method: 'time' } };
-
-    case 'taiyi':
-      return { question, taiyi: { scope: 'hour', date: divinationTime } };
-
-    case 'wuyun-liuqi':
-      return { question, wuyun: { year: extractLegacyYear(result, divinationTime) } };
-
-    case 'huangji-jingshi':
-      return { question, huangji: { mode: 'datetime', date: divinationTime } };
-
-    case 'almanac':
-      return { question, divinationTime, almanac: {} };
-
+    case 'wuyun-liuqi': {
+      const year = legacyInteger(data?.year ?? data?.targetYear);
+      if (year !== undefined) return { question, wuyun: { year } };
+      return;
+    }
     default:
-      return { question, divinationTime };
+      // 这些盘的算法口径、计式、日期或参与者无法从保存时间推定。
+      return;
   }
 }
 
-function convertLegacyHistoryEntry(item: unknown): DivinationRecord | null {
-  if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
-  const obj = item as Record<string, unknown>;
-  const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : '';
-  const kind = typeof obj.kind === 'string' ? obj.kind.trim() : '';
-  if (!id || !SUPPORTED_LEGACY_HISTORY_KINDS.has(kind)) return null;
+function matchesLegacyResult(
+  result: unknown,
+  titles: readonly string[],
+  original?: Record<string, unknown>,
+): boolean {
+  const reconstructed = legacyObject(result);
+  const data = legacyObject(reconstructed?.data);
+  if (!data) return false;
+  const summary = legacyObject(reconstructed?.summary);
+  const labels = [
+    ...legacySummaryTitles(reconstructed, data),
+    ...(Array.isArray(summary?.tags) ? summary.tags : []),
+    ...(Array.isArray(summary?.lines) ? summary.lines : []),
+  ].flatMap((value) => legacyTitle(value) ?? []);
+  const normalize = (value: string) => value.replace(/[\s:：]/g, '');
+  const allLabels = new Set(labels.map(normalize));
+  if (titles.some((title) => title.split(/\s+·\s+/).some((part) => !allLabels.has(normalize(part))))) return false;
 
-  const isoTime = toIsoTimestamp(obj.createdAt);
+  const fields = ['originalName', 'interName', 'changedName', 'number', 'yaoArray', 'movingYao',
+    'monthLeader', 'diFenBranch', 'juShu', 'zhiFu', 'zhiShi', 'bureau', 'poem'];
+  const matchedBoardLabel = titles.some((title) => normalize(title) !== normalize(legacyTitle(summary?.title) ?? ''));
+  const originalCalculation = legacyObject(original?.calculation);
+  const calculation = legacyObject(data.calculation);
+  const hexagramPairs: Array<[unknown, unknown]> = [
+    [legacyObject(original?.mainHexagram)?.name ?? original?.originalName, legacyObject(data.mainHexagram)?.name ?? data.originalName],
+    [legacyObject(original?.interHexagram)?.name ?? original?.interName, legacyObject(data.interHexagram)?.name ?? data.interName],
+    [legacyObject(original?.changedHexagram)?.name ?? original?.changedName, legacyObject(data.changedHexagram)?.name ?? data.changedName],
+  ];
+  const hasBoardEvidence = matchedBoardLabel ||
+    fields.some((key) => original?.[key] !== undefined && data[key] !== undefined) ||
+    hexagramPairs.some(([old, next]) => old !== undefined && next !== undefined);
+  const comparisons = [
+    ...hexagramPairs,
+    [original?.number, data.number ?? calculation?.number],
+    [original?.soundCount, data.soundCount ?? calculation?.soundCount],
+    ...[...fields.filter((key) => key !== 'number'), 'scope', 'layout', 'isYangDun', 'yinYang', 'timestamp'].map((key) => [original?.[key], data[key]]),
+    ...['methodKey', 'upperTrigramIndex', 'lowerTrigramIndex', 'movingYaoIndex', 'number', 'soundCount']
+      .map((key) => [originalCalculation?.[key], calculation?.[key]]),
+  ].filter(([old, next]) => old !== undefined && next !== undefined);
+  return hasBoardEvidence &&
+    comparisons.every(([old, next]) => {
+      if (Array.isArray(old) && Array.isArray(next)) {
+        return old.length === next.length && old.every((item, index) => (legacyInteger(item) ?? item) === next[index]);
+      }
+      if (typeof next === 'number') return legacyInteger(old) === next;
+      const oldObject = legacyObject(old);
+      const nextObject = legacyObject(next);
+      if (oldObject && nextObject) {
+        return Object.keys(oldObject).every((key) => !Object.hasOwn(nextObject, key) ||
+          JSON.stringify(oldObject[key]) === JSON.stringify(nextObject[key]));
+      }
+      return old === next;
+    });
+}
+
+function buildLegacySnapshotResult(
+  methodLabel: string,
+  question: string,
+  isoTime: string,
+  summaryTitle: string | undefined,
+  entry: Record<string, unknown>,
+) {
+  const notice = '旧版原盘快照，起盘参数或重算结果无法核验，无法直接按参数重算。';
+  return {
+    summary: { title: summaryTitle || methodLabel, lines: [notice, `占问：${question}`, `时间：${isoTime}`, '完整原始记录见提示词。'] },
+    prompt: {
+      text: [
+        `【旧版记录回放 · ${methodLabel}】`,
+        notice,
+        `所问：${question}`,
+        `记录时间：${isoTime}`,
+        ...(summaryTitle ? [`摘要：${summaryTitle}`] : []),
+        `原始快照：\n${JSON.stringify(entry, null, 2)}`,
+      ].join('\n'),
+    },
+  };
+}
+
+function convertLegacyHistoryEntry(obj: Record<string, unknown>, id: string, kind: string): {
+  record: Omit<DivinationRecord, 'inputJson'>;
+  payload?: Record<string, unknown>;
+  titles: string[];
+  original?: Record<string, unknown>;
+  fallbackResult: ReturnType<typeof buildLegacySnapshotResult>;
+} {
+  const isoTime = toIsoTimestamp(obj.createdAt) ?? new Date().toISOString();
   const methodLabel =
     (typeof obj.methodLabel === 'string' && obj.methodLabel.trim()) ||
     (methodLabels as Record<string, string>)[kind] ||
     kind;
   const question = (typeof obj.question === 'string' && obj.question.trim()) || `${methodLabel}排盘`;
-  const resultObj =
-    obj.result && typeof obj.result === 'object' && !Array.isArray(obj.result)
-      ? (obj.result as Record<string, unknown>)
-      : undefined;
-  const summaryTitle = extractLegacySummaryTitle(resultObj);
-  const payload = buildLegacyInputJson(kind, question, isoTime, resultObj);
+  const resultObj = legacyObject(obj.result);
+  const original = legacyObject(resultObj?.data) ?? resultObj;
+  const titles = [legacyTitle(obj.summaryTitle), ...legacySummaryTitles(resultObj, original)]
+    .filter((title): title is string => Boolean(title));
+  const summaryTitle = titles[0];
+  const divinationTime = [obj.divinationTime, original?.divinationTime, original?.timestamp, obj.createdAt]
+    .map(toIsoTimestamp).find((time) => time !== undefined);
+  const payload = buildLegacyInputJson(kind, question, divinationTime, obj, original);
+  const fallbackResult = buildLegacySnapshotResult(methodLabel, question, isoTime, summaryTitle, obj);
 
   return {
-    id,
-    type: 'divination',
-    method: kind,
-    methodLabel,
-    question,
-    ...(summaryTitle ? { summaryTitle } : {}),
-    ...(typeof obj.caseId === 'string' && obj.caseId.trim() ? { caseId: obj.caseId.trim() } : {}),
-    inputJson: JSON.stringify(payload),
-    createdAt: isoTime,
-    updatedAt: isoTime,
+    record: {
+      id,
+      type: 'divination',
+      method: kind,
+      methodLabel,
+      question,
+      ...(summaryTitle ? { summaryTitle } : {}),
+      ...(typeof obj.caseId === 'string' && obj.caseId.trim() ? { caseId: obj.caseId.trim() } : {}),
+      createdAt: isoTime,
+      updatedAt: isoTime,
+    },
+    payload,
+    titles,
+    original,
+    fallbackResult,
   };
 }
 
-/**
- * 异步将旧版时月东方（shiyue-history / sydf-history / guangxing-history）占卜记录
- * 转换为 V2 可重算参数后写入 IndexedDB（不修改原旧键，支持回滚）。
- */
-export async function migrateLegacyHistoryToDb(
+type LegacyHistoryMigrationResult = { skipped: boolean; historyAdded: number; failed?: true };
+
+const historyMigrations = new WeakMap<Storage, Promise<LegacyHistoryMigrationResult>>();
+
+/** 记录已被删除的旧占卜 ID，防止部分迁移因进度键写入失败而在后续重试时复活。 */
+export function markLegacyHistoryProcessed(
+  ids: Iterable<string>,
   storage: Storage | undefined = typeof localStorage !== 'undefined' ? localStorage : undefined,
-): Promise<{ skipped: boolean; historyAdded: number }> {
-  if (!storage || safeGet(storage, LEGACY_HISTORY_MIGRATED_KEY) === '1') {
-    return { skipped: true, historyAdded: 0 };
+): void {
+  if (!storage) return;
+  const targetIds = new Set([...ids].map((id) => id.trim()).filter(Boolean));
+  if (!targetIds.size) return;
+  for (const key of LEGACY_HISTORY_KEYS) {
+    const marker = `${LEGACY_HISTORY_MIGRATED_KEY}:${key}`;
+    const progress = safeGet(storage, marker);
+    if (progress === '1') continue;
+    const rows = parseJson<unknown>(safeGet(storage, key));
+    if (!Array.isArray(rows) || !rows.length) continue;
+    const sourceIds = new Set(
+      rows.flatMap((row) => {
+        const obj = legacyObject(row);
+        const id = typeof obj?.id === 'string' ? obj.id.trim() : '';
+        return id && targetIds.has(id) ? [id] : [];
+      }),
+    );
+    if (!sourceIds.size) continue;
+    const processed = new Set((parseJsonArray(progress) ?? []).filter((id): id is string => typeof id === 'string'));
+    const before = processed.size;
+    for (const id of sourceIds) processed.add(id);
+    if (processed.size > before) safeSet(storage, marker, JSON.stringify([...processed]));
+  }
+}
+
+/** 迁移旧占卜记录与可核验的重算参数，保留旧存储键。 */
+export function migrateLegacyHistoryToDb(
+  storage: Storage | undefined = typeof localStorage !== 'undefined' ? localStorage : undefined,
+): Promise<LegacyHistoryMigrationResult> {
+  if (!storage) return Promise.resolve({ skipped: true, historyAdded: 0 });
+  const active = historyMigrations.get(storage);
+  if (active) return active;
+  const locks = globalThis.navigator?.locks;
+  const work = Promise.resolve(typeof locks?.request === 'function'
+    ? locks.request(LEGACY_HISTORY_MIGRATED_KEY, () => migrateLegacyHistory(storage))
+    : migrateLegacyHistory(storage))
+    .catch((): LegacyHistoryMigrationResult => ({ skipped: false, historyAdded: 0, failed: true }))
+    .finally(() => historyMigrations.delete(storage));
+  historyMigrations.set(storage, work);
+  return work;
+}
+
+async function migrateLegacyHistory(storage: Storage): Promise<LegacyHistoryMigrationResult> {
+  const sources = LEGACY_HISTORY_KEYS.flatMap((key) => {
+    const rows = parseJson<unknown>(storage.getItem(key));
+    const marker = `${LEGACY_HISTORY_MIGRATED_KEY}:${key}`;
+    return Array.isArray(rows) && rows.length ? [{ key, rows, marker, progress: storage.getItem(marker) }] : [];
+  });
+  const pending = sources.filter(({ progress }) => progress !== '1');
+  const alreadyMigrated = storage.getItem(LEGACY_HISTORY_MIGRATED_KEY) === '1';
+  if (!pending.length) {
+    if (!alreadyMigrated) safeSet(storage, LEGACY_HISTORY_MIGRATED_KEY, '1');
+    return { skipped: alreadyMigrated, historyAdded: 0 };
   }
 
-  let rawEntries: unknown[] = [];
-  for (const key of LEGACY_HISTORY_KEYS) {
-    const parsed = parseJson<unknown>(safeGet(storage, key));
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      rawEntries = parsed;
-      break;
+  readStoredHistoryForImport(storage);
+  const calcModule = await import('../calculate').catch(() => null);
+  if (!calcModule) return { skipped: false, historyAdded: 0 };
+  const { calculate } = calcModule;
+
+  let historyAdded = 0;
+  let complete = true;
+  const seen = new Set<string>();
+  // 旧的全局标记只覆盖首个有记录的来源。
+  const oldFirstSource = alreadyMigrated &&
+      sources.every(({ progress }) => progress !== '1')
+    ? sources[0]?.key : undefined;
+  for (const { key, rows, marker } of sources) {
+    let progress: string | null;
+    try {
+      progress = storage.getItem(marker);
+    } catch {
+      return { skipped: false, historyAdded, failed: true };
+    }
+    const processed = new Set((parseJsonArray(progress) ?? []).filter((id): id is string => typeof id === 'string'));
+    const prepared = rows.flatMap((row) => {
+      const obj = legacyObject(row);
+      if (!obj || typeof obj.id !== 'string' || typeof obj.kind !== 'string') return [];
+      const id = obj.id.trim();
+      const kind = obj.kind.trim();
+      if (!id || !SUPPORTED_LEGACY_HISTORY_KINDS.has(kind) || seen.has(id)) return [];
+      seen.add(id);
+      if (progress === '1' || key === oldFirstSource || processed.has(id)) return [];
+      return [convertLegacyHistoryEntry(obj, id, kind)];
+    });
+    if (progress === '1') continue;
+    if (key === oldFirstSource) {
+      if (!safeSet(storage, marker, '1')) complete = false;
+      continue;
+    }
+
+    const converted: DivinationRecord[] = [];
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < prepared.length) {
+        const index = cursor++;
+        const { record, payload, titles, original, fallbackResult } = prepared[index]!;
+        const reconstructed = payload && await calculate(
+          record.method as Parameters<typeof calculate>[0],
+          payload,
+        ).catch(() => null);
+        converted[index] = payload && matchesLegacyResult(reconstructed, titles, original)
+          ? { ...record, inputJson: JSON.stringify(payload), result: reconstructed }
+          : {
+              ...record,
+              inputJson: JSON.stringify({ ...payload, question: record.question, legacySnapshotOnly: true }),
+              result: fallbackResult,
+            };
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, prepared.length) }, worker));
+    const result = await importDivinationRecords(converted, storage).catch(() => null);
+    if (!result) return { skipped: false, historyAdded, failed: true };
+    historyAdded += result.added;
+    if (result.failed) {
+      complete = false;
+      if ('processedIds' in result && Array.isArray(result.processedIds)) {
+        for (const id of result.processedIds) if (typeof id === 'string') processed.add(id);
+        if (processed.size) safeSet(storage, marker, JSON.stringify([...processed]));
+      }
+    } else {
+      if (!safeSet(storage, marker, '1')) complete = false;
     }
   }
-
-  const converted = rawEntries
-    .map(convertLegacyHistoryEntry)
-    .filter((item): item is DivinationRecord => item !== null);
-
-  const result = await importDivinationRecords(converted, storage);
-  if (!result.failed) safeSet(storage, LEGACY_HISTORY_MIGRATED_KEY, '1');
-
-  return { skipped: false, historyAdded: result.added };
+  if (complete) safeSet(storage, LEGACY_HISTORY_MIGRATED_KEY, '1');
+  return { skipped: false, historyAdded };
 }

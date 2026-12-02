@@ -9,7 +9,7 @@ import {
   isLiuhai,
   isLiuhe,
   isLiupo,
-  isSanhe,
+  classifySanheRelation,
   isSanxing,
   isSheng,
   isStemChong,
@@ -187,7 +187,7 @@ export function scoreNayinRelation(targetGz: string, baseGz: string, scale = 1):
 }
 
 /** 评估日支与月建关系（含稀疏去偏） */
-export function scoreDayMonthBranchRelation(dayBranch: string, monthBranch: string): {
+export function scoreDayMonthBranchRelation(dayBranch: string, monthBranch: string, legacySanhe = false): {
   delta: number;
   relationLabel?: string;
 } {
@@ -198,20 +198,11 @@ export function scoreDayMonthBranchRelation(dayBranch: string, monthBranch: stri
   if (isLiuhe(dayBranch, monthBranch)) {
     return { delta: 2.3, relationLabel: '日合月建' };
   }
-  if (isSanhe([dayBranch, monthBranch]) || isHalfSanheMatch(dayBranch, monthBranch)) {
-    return { delta: 1.5, relationLabel: '日会月建' };
-  }
+  const sanhe = classifySanheRelation([dayBranch, monthBranch]);
+  if (sanhe) return sanhe.kind === '拱合' && !legacySanhe
+    ? { delta: 0.7, relationLabel: '日拱月建' }
+    : { delta: 1.5, relationLabel: '日会月建' };
   return { delta: 0.1 };
-}
-
-function isHalfSanheMatch(b1: string, b2: string): boolean {
-  const groups = [
-    ['申', '子', '辰'],
-    ['亥', '卯', '未'],
-    ['寅', '午', '戌'],
-    ['巳', '酉', '丑'],
-  ];
-  return b1 !== b2 && groups.some((g) => g.includes(b1) && g.includes(b2));
 }
 
 /** 八字喜忌五行条件去偏评分（防止喜忌数量不均造成系统性偏高/偏低） */
@@ -263,7 +254,7 @@ export function scoreTenGodWithTone(tenGod: string | undefined, tone: 'fav' | 'u
 }
 
 /** 评估流月干支相对于流年干支的岁时生克刑冲合害（用于通用/个人 12 流月分化） */
-export function scoreMonthVsYearGanZhi(monthGanZhi: string, yearGanZhi: string): {
+export function scoreMonthVsYearGanZhi(monthGanZhi: string, yearGanZhi: string, legacySanhe = false): {
   delta: number;
   isSuiPo: boolean;
   isHeSui: boolean;
@@ -285,7 +276,8 @@ export function scoreMonthVsYearGanZhi(monthGanZhi: string, yearGanZhi: string):
   // 1. 流月地支 vs 太岁地支
   const isSuiPo = isLiuchong(yBranch, mBranch);
   const isHeSui = isLiuhe(yBranch, mBranch);
-  const isSanHeSui = isHalfSanheMatch(yBranch, mBranch);
+  const sanhe = classifySanheRelation([yBranch, mBranch]);
+  const isSanHeSui = Boolean(sanhe && (legacySanhe || sanhe.kind !== '拱合'));
   if (isSuiPo) {
     delta -= 5.0;
     tags.push('冲太岁月');
@@ -294,7 +286,10 @@ export function scoreMonthVsYearGanZhi(monthGanZhi: string, yearGanZhi: string):
     tags.push('合太岁月');
   } else if (isSanHeSui) {
     delta += 2.8;
-    tags.push('三合太岁月');
+    tags.push(legacySanhe ? '三合太岁月' : '半合太岁月');
+  } else if (sanhe?.kind === '拱合') {
+    delta += 1.2;
+    tags.push('拱合太岁月');
   } else if (mBranch === yBranch) {
     delta += 1.4;
     tags.push('值岁同气');

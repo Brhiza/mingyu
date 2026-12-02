@@ -1,3 +1,8 @@
+import type { calculateBaziIndependentData } from './bazi';
+import { buildLocatedBaziDynamicTriggers } from './bazi/fortune';
+import { formatBaziDynamicTriggers } from './bazi/dynamic-triggers';
+import { buildThreeTierMutagenOverlay } from './ziwei-flying';
+import type { ZiweiExactData } from './ziwei';
 /**
  * @file 八字与紫微斗数跨体系合参互证条件
  * @传统依据 《滴天髓》《紫微斗数全书》《星平会海》：
@@ -95,6 +100,7 @@ export interface BaziZiweiCorroborationResult {
   shaYao: ShaYaoCorroborationResult;
   guiRen: GuiRenCorroborationResult;
   crossSystemBalance: CrossSystemBalanceResult;
+  timing?: ReturnType<typeof evaluateBaziZiweiTiming>;
   corroborationPoints: string[];
   summary: string;
 }
@@ -149,6 +155,7 @@ export interface ZiweiCorroborationInput {
   } | null;
   reference?: {
     localDateTime: string;
+    utcTimestamp?: number;
     layers?: Partial<Record<'decadal' | 'yearly' | 'monthly' | 'daily' | 'hourly' | 'age', ZiweiCorroborationScopeLayer>>;
   } | null;
 }
@@ -722,6 +729,7 @@ export function evaluateCrossSystemBalance(
   ziwei: ZiweiCorroborationInput,
   _shaYao?: ShaYaoCorroborationResult,
   _guiRen?: GuiRenCorroborationResult,
+  legacyWeakTension = false,
 ): CrossSystemBalanceResult {
   const resonances: CrossSystemSignalPair[] = [];
   const complements: CrossSystemSignalPair[] = [];
@@ -866,7 +874,9 @@ export function evaluateCrossSystemBalance(
     const hasShaPoLang = zwRel.synergies.some((s) => s.includes('杀破狼')) || zwInauspicious.some((p) => p.name.includes('杀破狼'));
     const bzStrong = isStrongDayMasterStatus(bazi.strength.status);
     const bzWeak = bazi.strength.status === '身弱' || bazi.strength.status === '偏弱' || bazi.strength.status === '极弱';
-    const isSpecialFollowPattern = bazi.patternOverview.source !== '普通格局' && bazi.strength.status === '极弱';
+    const isSpecialFollowPattern = legacyWeakTension
+      ? bazi.patternOverview.source !== '普通格局' && bazi.strength.status === '极弱'
+      : ['从财格', '从杀格', '从儿格', '从势格'].includes(bazi.patternOverview.pattern);
 
     if (bzStrong && (soulEmpty || soulFallen)) {
       tensions.push({
@@ -922,18 +932,65 @@ export function evaluateCrossSystemBalance(
   };
 }
 
+type BaziData = Awaited<ReturnType<typeof calculateBaziIndependentData>>;
+
+export function evaluateBaziZiweiTiming(
+  bazi: Pick<BaziData, 'chart' | 'located'>,
+  ziwei: Pick<ZiweiExactData, 'natal' | 'reference'>,
+) {
+  const { chart, located } = bazi;
+  const reference = ziwei.reference;
+  if (!chart || !located || reference?.utcTimestamp !== located.timestamp) return undefined;
+  const { favorableWuxing, unfavorableWuxing } = chart.usefulGod;
+  const condition = (element: string) => favorableWuxing.includes(element) ? '喜' : unfavorableWuxing.includes(element) ? '忌' : '中性';
+  const active = ([['大运', located.cycle?.pillar], ['流年', located.year]] as const).flatMap(([layer, pillar]) =>
+    pillar ? [{ layer, ganzhi: pillar.ganZhi, stem: condition(pillar.stemElement), branch: condition(pillar.branchElement) }] : []);
+  const triggers = buildLocatedBaziDynamicTriggers(chart, located);
+  const triggerText = formatBaziDynamicTriggers(triggers, 1);
+  const overlay = buildThreeTierMutagenOverlay(ziwei.natal.palaces,
+    reference.layers.decadal.mutagenPlacements, reference.layers.yearly.mutagenPlacements)
+    .filter((item) => item.kind === 'multi-lu' || item.kind === 'multi-ji');
+  const hasFavorable = active.some((layer) => layer.stem === '喜' || layer.branch === '喜');
+  const hasAdverse = active.some((layer) => layer.stem === '忌' || layer.branch === '忌')
+    || triggers.pillarPairs.some((item) => item.layer !== 'month' && item.fanyin);
+  const comparisons = overlay.map((item) => {
+    const isLu = item.kind === 'multi-lu';
+    const matches = isLu ? hasFavorable : hasAdverse;
+    const diverges = isLu ? hasAdverse : hasFavorable;
+    const relation = matches && diverges ? '喜忌并见' : matches ? '同向' : diverges ? '有张力' : '互补';
+    return { ...item, relation };
+  });
+  return {
+    timestamp: located.timestamp, active, triggerText, comparisons,
+    boundary: '同一瞬时对照。八字岁运与紫微大限、流年各循本门历法；喜忌及禄忌落点仅供条件互证。',
+  };
+}
+
+export function formatBaziZiweiTiming(timing: NonNullable<ReturnType<typeof evaluateBaziZiweiTiming>>) {
+  return [
+    '同瞬岁运' + new Date(timing.timestamp).toISOString() + '：' + timing.active.map((item) =>
+      item.layer + item.ganzhi + '（干' + item.stem + '、支' + item.branch + '）').join('、'),
+    timing.triggerText,
+    ...timing.comparisons.map((item) => item.label + '·' + item.relation + '：' + item.detail),
+    timing.boundary,
+  ].filter(Boolean).join('\n');
+}
+
 /** 跨体系合参综合互证。 */
 export function evaluateBaziZiweiCorroboration(
   bazi: BaziCorroborationInput,
   ziwei: ZiweiCorroborationInput,
+  timing?: ReturnType<typeof evaluateBaziZiweiTiming>,
+  legacyWeakTension = false,
 ): BaziZiweiCorroborationResult {
   const shaYao = evaluateShaYaoCorroboration(bazi, ziwei);
   const guiRen = evaluateGuiRenCorroboration(bazi, ziwei);
-  const crossSystemBalance = evaluateCrossSystemBalance(bazi, ziwei, shaYao, guiRen);
+  const crossSystemBalance = evaluateCrossSystemBalance(bazi, ziwei, shaYao, guiRen, legacyWeakTension);
   return {
     shaYao,
     guiRen,
     crossSystemBalance,
+    ...(timing ? { timing } : {}),
     corroborationPoints: [shaYao.judgment, guiRen.judgment],
     summary: `八字紫微互证：${shaYao.judgment}；${guiRen.judgment}`,
   };
@@ -944,6 +1001,7 @@ export function formatCorroborationSection(result: BaziZiweiCorroborationResult)
   return [
     `煞曜同参（羊刃/擎羊陀罗火铃）：${result.shaYao.judgment}`,
     `贵人同参（天乙贵人/辅弼魁钺）：${result.guiRen.judgment}`,
+    ...(result.timing ? [formatBaziZiweiTiming(result.timing)] : []),
   ].join('\n');
 }
 

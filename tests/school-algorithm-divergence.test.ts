@@ -261,13 +261,11 @@ test('非八字核心术数（紫微/奇门/六爻/大六壬/梅花）流派均�
   // 3. 六爻三流派（《增删卜易》 vs 《卜筮正宗》 vs 《火珠林》）
   const lyEvals = evaluateLiuyaoSchoolAlgorithms(
     {
-      monthBranch: '寅',
-      dayBranch: '午',
       focusRelative: '妻财',
       yaosDetail: [
-        { position: 1, sixRelative: '子孙', sixGod: '青龙', najiaDizhi: '寅', najiaWuxing: '木', isChanging: true, changeDirection: '化进神', seasonState: '旺' },
-        { position: 2, sixRelative: '妻财', sixGod: '朱雀', najiaDizhi: '午', najiaWuxing: '火', isShi: true, seasonState: '相' },
-        { position: 5, sixRelative: '兄弟', sixGod: '白虎', najiaDizhi: '子', najiaWuxing: '水', isYing: true, seasonState: '休', isMonthBreak: false },
+        { position: 1, sixRelative: '子孙', sixGod: '青龙', najiaDizhi: '寅', wuxing: '木', isChanging: true, changeDirection: '化进神', seasonState: '旺' },
+        { position: 2, sixRelative: '妻财', sixGod: '朱雀', najiaDizhi: '午', wuxing: '火', isWorld: true, seasonState: '相' },
+        { position: 5, sixRelative: '兄弟', sixGod: '白虎', najiaDizhi: '子', wuxing: '水', isResponse: true, seasonState: '休', isMonthBreak: false },
       ],
     },
     ['zengshanbuyi', 'bushizhengzong', 'huozhulin'],
@@ -281,6 +279,15 @@ test('非八字核心术数（紫微/奇门/六爻/大六壬/梅花）流派均�
     (zengshan.structuredVerdict!.score ?? 0) > (huozhulin.structuredVerdict!.score ?? 0),
     '用神旺相动进而应克世时，《增删卜易》评分应高于重世应主客的《火珠林》',
   );
+
+  const realLiuyao = await calculate('liuyao', {
+    question: '求财如何',
+    divinationTime: '2026-11-19T14:30:00+08:00',
+    liuyao: { method: 'manual', yaos: [7, 8, 9, 7, 6, 8] },
+    prompt: { schools: ['zengshanbuyi', 'bushizhengzong', 'huozhulin'] },
+  });
+  assert.match(realLiuyao.prompt.text, /主用妻财（第4爻午/);
+  assert.match(realLiuyao.prompt.text, /世爻第5爻.+应爻第2爻.+应生世/);
 
   // 4. 大六壬三流派（三传走势评分 vs 四课交涉分 vs 天将神煞分）
   const lr = (await calculate('liuren', {

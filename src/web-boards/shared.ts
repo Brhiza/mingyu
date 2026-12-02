@@ -1,10 +1,42 @@
-import { lookupMetaphysicsTerm, type MetaphysicsTerm } from '../systems/terms';
 import {
   closeTermModalSession,
   openTermModalSession,
   type TermModalFallback,
 } from '../app/modal-bus';
-import { activateBoardModal, createBoardSvgIcon } from './dom';
+import {
+  BEIJING_TIMEZONE_HOURS,
+  formatCivilDateTime,
+  getUtcDateTimeParts,
+  shiftUtcTimestampByTimezone,
+  type CivilDateTimeParts,
+} from '../systems/shared/fixed-offset-time';
+import { activateBoardModal, asNumber, asRecord, createBoardSvgIcon, el } from './dom';
+export { el, svgEl, type DomChild } from './dom';
+
+export function formatCandidateClock(
+  timestamp: unknown,
+  timezone: unknown,
+  localStart?: unknown,
+  includeDate = false,
+): string {
+  const local = asRecord(localStart);
+  let clock: string | undefined;
+  if (local && ['year', 'month', 'day', 'hour', 'minute', 'second'].every((key) => Number.isInteger(local[key]))) {
+    const formatted = formatCivilDateTime(local as unknown as CivilDateTimeParts);
+    const date = new Date(`${formatted}Z`);
+    if (Number.isFinite(date.getTime()) && date.toISOString() === `${formatted}.000Z`) clock = formatted;
+  }
+
+  if (!clock) {
+    const instant = asNumber(timestamp);
+    if (instant === undefined || !Number.isFinite(new Date(instant).getTime())) return '—';
+    const offset = asNumber(timezone) ?? BEIJING_TIMEZONE_HOURS;
+    const shifted = new Date(shiftUtcTimestampByTimezone(instant, offset));
+    if (!Number.isFinite(shifted.getTime())) return '—';
+    clock = formatCivilDateTime(getUtcDateTimeParts(shifted));
+  }
+  return includeDate ? clock.replace('T', ' ') : clock.slice(-8, -3);
+}
 
 export type Wuxing = '木' | '火' | '土' | '金' | '水';
 
@@ -43,71 +75,13 @@ export function getWuxing(value: string | undefined): Wuxing | undefined {
   return WUXING_MAP[value.trim()];
 }
 
-export type DomChild = Node | string | number | null | undefined | false;
-
-export function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  attrs?: {
-    className?: string;
-    text?: string;
-    title?: string;
-    role?: string;
-    type?: 'button' | 'submit' | 'reset';
-    dataset?: Record<string, string | undefined>;
-    ariaLabel?: string;
-    ariaPressed?: string;
-    onClick?: (event: MouseEvent) => void;
-  },
-  ...children: DomChild[]
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (attrs) {
-    if (attrs.className) node.className = attrs.className;
-    if (attrs.text !== undefined) node.textContent = attrs.text;
-    if (attrs.title) node.title = attrs.title;
-    if (attrs.role) node.setAttribute('role', attrs.role);
-    if (attrs.type && node instanceof HTMLButtonElement) node.type = attrs.type;
-    if (attrs.ariaLabel) node.setAttribute('aria-label', attrs.ariaLabel);
-    if (attrs.ariaPressed) node.setAttribute('aria-pressed', attrs.ariaPressed);
-    if (attrs.dataset) {
-      for (const [key, val] of Object.entries(attrs.dataset)) {
-        if (val !== undefined) node.dataset[key] = val;
-      }
-    }
-    if (attrs.onClick) {
-      const handler = attrs.onClick;
-      node.addEventListener('click', (event) => handler(event as MouseEvent));
-    }
+export function renderOptionalBoardSection(render: () => HTMLElement | undefined): HTMLElement | undefined {
+  try {
+    return render();
+  } catch {
+    // Saved results may predate the data required by an optional section.
+    return undefined;
   }
-  for (const child of children) {
-    if (child === null || child === undefined || child === false) continue;
-    node.append(typeof child === 'number' ? String(child) : child);
-  }
-  return node;
-}
-
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
-export function svgEl<K extends keyof SVGElementTagNameMap>(
-  tag: K,
-  attrs?: Record<string, string | number | undefined>,
-  ...children: (SVGElement | string | null | undefined | false)[]
-): SVGElementTagNameMap[K] {
-  const node = document.createElementNS(SVG_NS, tag);
-  if (attrs) {
-    for (const [key, val] of Object.entries(attrs)) {
-      if (val !== undefined) node.setAttribute(key, String(val));
-    }
-  }
-  for (const child of children) {
-    if (!child) continue;
-    if (typeof child === 'string') {
-      node.append(document.createTextNode(child));
-    } else {
-      node.append(child);
-    }
-  }
-  return node;
 }
 
 export function unwrapBoardData(value: unknown): Record<string, unknown> | undefined {
@@ -117,56 +91,6 @@ export function unwrapBoardData(value: unknown): Record<string, unknown> | undef
     return record.data as Record<string, unknown>;
   }
   return record;
-}
-
-function renderTermContent(panel: HTMLElement, query: string, term: MetaphysicsTerm | undefined) {
-  panel.replaceChildren();
-
-  const header = el('div', { className: 'board-term-head' });
-  const titleWrap = el('div', { className: 'board-term-title-wrap' });
-  titleWrap.append(
-    el('strong', { className: 'board-term-title', text: term ? term.term : query }),
-  );
-  if (term?.category) {
-    titleWrap.append(el('span', { className: 'board-term-badge', text: term.category }));
-  }
-  if (term?.pinyin) {
-    titleWrap.append(el('span', { className: 'board-term-pinyin', text: term.pinyin }));
-  }
-
-  const closeBtn = el('button', {
-    type: 'button',
-    className: 'board-term-close',
-    text: '关闭',
-    ariaLabel: '关闭术语解释',
-    onClick: () => {
-      panel.hidden = true;
-      panel.replaceChildren();
-    },
-  });
-
-  header.append(titleWrap, closeBtn);
-  panel.append(header);
-
-  if (!term) {
-    panel.append(
-      el('p', {
-        className: 'board-term-detail',
-        text: `暂未收录「${query}」的术语词条，可前往术语百科检索相近概念。`,
-      }),
-    );
-    return;
-  }
-
-  if (term.summary) {
-    panel.append(el('p', { className: 'board-term-summary', text: term.summary }));
-  }
-  if (term.detail) {
-    panel.append(el('p', { className: 'board-term-detail', text: term.detail }));
-  }
-  if (term.classicRef) {
-    panel.append(el('p', { className: 'board-term-ref', text: `典籍出处：${term.classicRef}` }));
-  }
 }
 
 export interface TermPanelController {
@@ -198,7 +122,7 @@ export function createTermTrigger(
   });
 }
 
-export function createTermPanel(): TermPanelController {
+export function createTermPanel(defaultCategory?: string): TermPanelController {
   const element = el('aside', {
     className: 'board-term-panel',
     ariaLabel: '术语解释',
@@ -210,7 +134,7 @@ export function createTermPanel(): TermPanelController {
     open(query: string) {
       const cleaned = query.trim();
       if (!cleaned) return;
-      openTermModal(cleaned);
+      openTermModal(cleaned, defaultCategory ? { category: defaultCategory } : undefined);
     },
     close() {
       element.hidden = true;
@@ -220,11 +144,33 @@ export function createTermPanel(): TermPanelController {
   };
 }
 
+/** 创建轻量级术语胶囊导航栏，点击直达对应分类的术语百科弹窗。 */
+export function createTermChipsBar(
+  items: ReadonlyArray<string | { label: string; query: string }>,
+  category: string,
+  extraClass = 'wb-chip-wrap',
+): HTMLElement {
+  const wrap = el('div', { className: extraClass });
+  const seen = new Set<string>();
+  for (const item of items) {
+    const label = typeof item === 'string' ? item : item.label;
+    const query = typeof item === 'string' ? item : item.query;
+    const cleaned = label.trim();
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    wrap.append(createTermTrigger(cleaned, query, 'wb-badge wb-badge-neutral', { category }));
+  }
+  return wrap;
+}
+
 export interface MobileDetailSheetController {
   element: HTMLElement;
   open: () => void;
   close: () => void;
 }
+
+// 与 boards-common.css 中抽屉布局生效的查询一致。
+const DETAIL_SHEET_MEDIA_QUERY = '(max-width: 899px)';
 
 /**
  * 移动端 (< 900px) 宫位详情底部抽屉包装器：桌面端保持原地静态展示，移动端点击宫位后以 Bottom Sheet 滑出。
@@ -272,8 +218,9 @@ export function createMobileDetailSheet(
   const close = () => deactivate?.();
 
   const open = () => {
-    if (typeof window !== 'undefined' && window.innerWidth >= 900) return;
     if (deactivate || !sheet.isConnected) return;
+    const media = window.matchMedia(DETAIL_SHEET_MEDIA_QUERY);
+    if (!media.matches) return;
     sheet.classList.add('is-open');
     panel.setAttribute('role', 'dialog');
     panel.scrollTop = 0;
@@ -281,7 +228,7 @@ export function createMobileDetailSheet(
       sheet.classList.remove('is-open');
       panel.removeAttribute('role');
       deactivate = undefined;
-    });
+    }, media);
   };
 
   return { element: sheet, open, close };

@@ -1,5 +1,6 @@
-import { LunarDay } from 'tyme4ts';
-import type { PersonalCase } from '../../../v2-ui/cases-store';
+import { lunarToCivilDate } from '../../../systems/birth-time';
+import { resolveCaseBirthClock } from '../../../v2-ui/case-birth';
+import { enrichPlaceCoordinates, type PersonalCase } from '../../../v2-ui/cases-store';
 import type { AlmanacParticipantDraft } from '../divination/divination-shared';
 
 export type PlanDirection =
@@ -41,12 +42,20 @@ export interface FloorPlanConfig {
   markers: FloorPlanMarker[];
 }
 
+export type ResidentClock =
+  | { hour: number; minute: number; second: number }
+  | { kind: 'shichen'; index: number };
+
 export interface ResidentMember {
   id: string;
   name: string;
   birthYear: number;
   birthMonth?: number;
   birthDay?: number;
+  clock?: ResidentClock;
+  timezone?: number;
+  timeZoneId?: string;
+  applyChinaDst?: boolean;
   gender: 'male' | 'female';
   role?: string;
   caseId?: string;
@@ -175,6 +184,15 @@ function todayDateStr(): string {
   return `${y}-${m}-${d}`;
 }
 
+const MIN_HOUSE_YEAR = 1864;
+const MAX_HOUSE_YEAR = 2100;
+
+export function parseHouseYear(value: unknown): number | undefined {
+  const year = typeof value === 'string' && /^\d{4}$/.test(value) ? Number(value) : value;
+  return typeof year === 'number' && Number.isInteger(year) && year >= MIN_HOUSE_YEAR && year <= MAX_HOUSE_YEAR
+    ? year : undefined;
+}
+
 export function clampNumber(value: unknown, fallback: number, min: number, max: number): number {
   const num = Number(value);
   return Number.isFinite(num) ? Math.min(max, Math.max(min, num)) : fallback;
@@ -249,9 +267,8 @@ function tryMigrateLegacyImageWorkspace(): Partial<HouseProfile> | null {
     const topDir = PLAN_DIRECTION_OPTIONS.some((o) => o.value === src.topDirection)
       ? (src.topDirection as PlanDirection)
       : 'unknown';
-    const parsedYear = Number.parseInt(String(src.builtYear ?? '').replace(/[^\d]/g, ''), 10);
-    const constructionYear =
-      Number.isInteger(parsedYear) && parsedYear >= 1900 && parsedYear <= 2100 ? parsedYear : 2024;
+    const legacyYear = String(src.builtYear ?? '').replace(/[^\d]/g, '');
+    const constructionYear = parseHouseYear(legacyYear) ?? 2024;
     const floorPlan: FloorPlanConfig = {
       ...createDefaultFloorPlan(),
       imageName: typeof src.imageName === 'string' ? src.imageName.slice(0, 180) : '',
@@ -308,6 +325,10 @@ function sanitizeProfile(raw: Partial<HouseProfile>, fallbackIndex: number): Hou
           ...(typeof r.birthDay === 'number' && r.birthDay >= 1 && r.birthDay <= 31
             ? { birthDay: Math.round(r.birthDay) }
             : {}),
+          ...(r.clock && typeof r.clock === 'object' ? { clock: r.clock } : {}),
+          ...(typeof r.timezone === 'number' && Number.isFinite(r.timezone) ? { timezone: r.timezone } : {}),
+          ...(typeof r.timeZoneId === 'string' && r.timeZoneId.trim() ? { timeZoneId: r.timeZoneId.trim() } : {}),
+          ...(r.applyChinaDst === true ? { applyChinaDst: true } : {}),
           gender: r.gender === 'female' ? ('female' as const) : ('male' as const),
           ...(typeof r.role === 'string' && r.role.trim() ? { role: r.role.trim().slice(0, 20) } : {}),
           ...(typeof r.caseId === 'string' && r.caseId.trim() ? { caseId: r.caseId.trim() } : {}),
@@ -354,10 +375,8 @@ function sanitizeProfile(raw: Partial<HouseProfile>, fallbackIndex: number): Hou
         : 'true',
     magneticDeclination: clampNumber(raw.magneticDeclination, 0, -30, 30),
     uncertaintyDegrees: clampNumber(raw.uncertaintyDegrees, 1, 0, 15),
-    constructionYear: Math.round(clampNumber(raw.constructionYear, 2024, 1900, 2100)),
-    ...(typeof raw.moveInYear === 'number' && raw.moveInYear >= 1900 && raw.moveInYear <= 2100
-      ? { moveInYear: Math.round(raw.moveInYear) }
-      : {}),
+    constructionYear: parseHouseYear(raw.constructionYear) ?? 2024,
+    moveInYear: parseHouseYear(raw.moveInYear),
     xuankongMode: raw.xuankongMode === '替卦' ? '替卦' : '下卦',
     flowGranularity: raw.flowGranularity === 'date' ? 'date' : 'year',
     flowYear: Math.round(clampNumber(raw.flowYear, new Date().getFullYear(), 1900, 2100)),
@@ -537,25 +556,22 @@ export function personalCaseToResident(c: PersonalCase): ResidentMember {
 
   if ((c.calendar ?? c.dateType) === 'lunar' && birthMonth && birthDay) {
     try {
-      const solar = LunarDay.fromYmd(
-        rawYear,
-        c.isLeapMonth ? -birthMonth : birthMonth,
-        birthDay,
-      ).getSolarDay();
-      birthYear = solar.getYear();
-      birthMonth = solar.getMonth();
-      birthDay = solar.getDay();
+      const solar = lunarToCivilDate(rawYear, birthMonth, birthDay, Boolean(c.isLeapMonth));
+      birthYear = solar.year;
+      birthMonth = solar.month;
+      birthDay = solar.day;
     } catch {
-      try {
-        const solar = LunarDay.fromYmd(rawYear, birthMonth, birthDay).getSolarDay();
-        birthYear = solar.getYear();
-        birthMonth = solar.getMonth();
-        birthDay = solar.getDay();
-      } catch {
-        // 回退原始数值
-      }
+      // 回退原始数值
     }
   }
+  const caseClock = resolveCaseBirthClock(c);
+  const clock: ResidentClock | undefined =
+    caseClock.kind === 'exact'
+      ? { hour: caseClock.hour, minute: caseClock.minute, second: caseClock.second }
+      : caseClock.kind === 'shichen'
+        ? { kind: 'shichen', index: caseClock.index }
+        : undefined;
+  const placeInfo = enrichPlaceCoordinates(c);
 
   return {
     id: `case_${c.id}`,
@@ -563,6 +579,12 @@ export function personalCaseToResident(c: PersonalCase): ResidentMember {
     birthYear,
     ...(birthMonth ? { birthMonth } : {}),
     ...(birthDay ? { birthDay } : {}),
+    ...(clock ? { clock } : {}),
+    ...(placeInfo.timeZoneId
+      ? { timeZoneId: placeInfo.timeZoneId }
+      : placeInfo.timezone !== undefined
+        ? { timezone: placeInfo.timezone }
+        : {}),
     gender: c.gender === 'female' ? 'female' : 'male',
     caseId: c.id,
   };

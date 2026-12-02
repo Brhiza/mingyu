@@ -1,4 +1,4 @@
-import { SANHE_GROUPS } from './relations';
+import { SANHE_GROUPS, type EarthlyBranch } from '../ganzhi-foundation';
 
 export interface LiuyaoSanheEntry {
   position: number;
@@ -19,7 +19,7 @@ export function getLiuyaoSanheWithTrigger(
 ): LiuyaoSanheResult | null {
   const activeBranchSet = new Set(activeBranches);
   for (const [group, members] of Object.entries(SANHE_GROUPS)) {
-    if (!members.includes(triggerBranch)) continue;
+    if (!members.includes(triggerBranch as EarthlyBranch)) continue;
     const requiredYaoBranches = members.filter((member) => member !== triggerBranch);
     if (requiredYaoBranches.every((member) => activeBranchSet.has(member))) {
       return {
@@ -41,9 +41,9 @@ export function getLiuyaoSanheWithTriggerFromEntries(
   triggerLabel: '日辰' | '月建',
 ): LiuyaoSanheResult | null {
   for (const [group, members] of Object.entries(SANHE_GROUPS)) {
-    if (!members.includes(triggerBranch)) continue;
+    if (!members.includes(triggerBranch as EarthlyBranch)) continue;
     const requiredYaoBranches = members.filter((member) => member !== triggerBranch);
-    const matchedEntries = entries.filter((entry) => requiredYaoBranches.includes(entry.branch));
+    const matchedEntries = entries.filter((entry) => requiredYaoBranches.includes(entry.branch as EarthlyBranch));
     const hasAllBranches = requiredYaoBranches.every((b) =>
       matchedEntries.some((entry) => entry.branch === b),
     );
@@ -82,7 +82,7 @@ export function collectLiuyaoInHexagramSanhe(activeYaos: readonly ActiveYao[]): 
     { label: '外卦', first: 4, last: 6 },
   ] as const;
   for (const [group, members] of Object.entries(SANHE_GROUPS)) {
-    const byOwn = activeYaos.filter((yao) => members.includes(yao.branch));
+    const byOwn = activeYaos.filter((yao) => members.includes(yao.branch as EarthlyBranch));
     const hasThreeBranches = (yaos: readonly ActiveYao[]) => new Set(yaos.map((yao) => yao.position)).size >= 3
       && members.every((member) => yaos.some((yao) => yao.branch === member));
     const addOwn = (yaos: readonly ActiveYao[], trigram: LiuyaoInHexagramSanheResult['trigram']) => {

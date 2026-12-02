@@ -1,6 +1,5 @@
-import { SolarTime } from 'tyme4ts';
-import { createUtcTimestamp, getCivilDateTimeAtFixedOffset } from '../huangji/civil-time';
-import { getSolarTermTime, resolveActiveJie } from '../calendar';
+import type { SolarTerm } from 'tyme4ts';
+import { getSolarTermBoundaries, getUtcSolarTermTimestamp } from '../calendar';
 import { EARTHLY_BRANCHES, JIE_TERM_MONTH_INDEX } from '../ganzhi-foundation';
 
 export type BaziCommanderMode = 'standard' | 'yuanhai';
@@ -20,19 +19,18 @@ const yuanhaiPeriods: Record<string, readonly (readonly [string, number])[]> = {
   亥: [['戊', 7], ['甲', 5], ['壬', 18]],
 };
 const DAY = 86_400_000;
-export function termTimestamp(term: ReturnType<ReturnType<typeof SolarTime.fromYmdHms>['getTerm']>) {
-  const t = getSolarTermTime(term);
-  return createUtcTimestamp(t.getYear(), t.getMonth() - 1, t.getDay(), t.getHour() - 8, t.getMinute(), t.getSecond());
+export function termTimestamp(term: SolarTerm) {
+  return getUtcSolarTermTimestamp(term);
 }
 
 /** 月令分日按实际交节瞬时计算，返回所选口径与可复核半开区间。 */
 export function getMonthCommanderAt(timestamp: number, mode: BaziCommanderMode = 'standard') {
   if (!Number.isSafeInteger(timestamp) || timestamp % 1000 !== 0) throw new Error('月令时间须为整秒有效瞬时。');
-  const civil = getCivilDateTimeAtFixedOffset(new Date(timestamp), 8);
-  const time = SolarTime.fromYmdHms(civil.year, civil.month, civil.day, civil.hour, civil.minute, civil.second);
-  const { jie, beforeYear1XiaoHan } = resolveActiveJie(time);
-  if (beforeYear1XiaoHan) throw new Error('无法确定交节和月令司权范围。');
-  const next = jie.next(2), start = termTimestamp(jie), end = termTimestamp(next);
+  const boundaries = getSolarTermBoundaries(timestamp, 'jie');
+  if (!boundaries.active) throw new Error('无法确定交节和月令司权范围。');
+  const { term: jie, utcTimestamp: start } = boundaries.active;
+  const next = boundaries.next?.term ?? jie.next(2);
+  const end = boundaries.next?.utcTimestamp ?? termTimestamp(next);
   const branchIdx = JIE_TERM_MONTH_INDEX[jie.getName()];
   if (branchIdx === undefined) throw new Error('无法确定交节和月令司权范围。');
   const branch = EARTHLY_BRANCHES[(2 + branchIdx) % 12];

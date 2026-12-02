@@ -1,9 +1,11 @@
+import { applyGlobalRulesToPayload, loadGlobalRules } from '../../web-settings';
 import * as React from 'react';
 import { ChevronLeft, Compass, MapPin, Play, Square } from 'lucide-react';
 import type { BirthPlaceModalController } from '../../v2-ui/birth-place-modal';
-import { toV2BirthPayload } from '../../v2-ui/case-birth';
-import { resolveCivilTime, type CivilTimeZoneInput } from '../../systems/huangji/civil-time';
+import { listRepeatedCivilTimeOffsets, selectRepeatedCivilTimeOffset, toV2BirthPayload, validatePersonalCase } from '../../v2-ui/case-birth';
+import { formatFixedTimezoneOffset, resolveCivilTime, type CivilTimeZoneInput } from '../../systems/huangji/civil-time';
 import { enrichPlaceCoordinates, ensureCaseLocationResolverLoaded, type PersonalCase } from '../../v2-ui/cases-store';
+import { hasInvalidCaseTimeZone } from '../../v2-ui/history-codec';
 import { runRangeScanInBackground } from '../../workers/range-runner';
 import { Button, Card, DateField, Input, SegmentedTabs, TimeField } from '../../components/ui';
 
@@ -20,6 +22,7 @@ export interface BirthRangeScanPanelProps {
 }
 
 function scanLocation(person?: Partial<PersonalCase>) {
+  if (hasInvalidCaseTimeZone(person)) return null;
   if (!person?.birthPlace?.trim()) {
     return { longitude: person?.longitude ?? 116.4074, latitude: person?.latitude ?? 39.9042,
       zone: person?.timeZoneId ? { timeZoneId: person.timeZoneId } : { timezone: person?.timezone ?? 8 } };
@@ -37,33 +40,72 @@ export async function resolveRangeScanLocation(person?: Partial<PersonalCase>) {
   return scanLocation(person);
 }
 
+function buildRangeBirth(person: Partial<PersonalCase>) {
+  return toV2BirthPayload(person, { method: 'astrolabe-range' });
+}
+
 export function buildInitialRangeSeed(person?: Partial<PersonalCase>) {
-  const birth = toV2BirthPayload({
-    year: '1990', month: '05', day: '15',
-    birthPlace: '北京市 东城区',
-    ...person,
-  }, { method: 'astrolabe-range' });
+  const defaults = { year: '1990', month: '05', day: '15' };
+  const seed = { ...defaults, ...person, useTrueSolarTime: false };
+  let birth: ReturnType<typeof buildRangeBirth>;
+  let dateError: string | undefined;
+  try {
+    const validation = validatePersonalCase(seed);
+    if (!validation.ok) throw new Error(validation.message);
+    birth = buildRangeBirth(seed);
+  } catch (err) {
+    birth = buildRangeBirth({ ...seed, ...defaults, calendar: 'solar', dateType: 'solar', isLeapMonth: false, timeReverseBirthRange: undefined, timeZoneId: undefined });
+    dateError = err instanceof Error ? err.message : '请重新选择出生日期。';
+  }
   const { year, month, day, hour: hhNum, minute: mmNum } = birth;
+  const preferredOffset = birth.timeZoneId ? birth.timezone : undefined;
+  const location = scanLocation(person);
+  if (location && preferredOffset !== undefined) location.zone.timezone = preferredOffset;
   const endTotalMinutes = Math.min(23 * 60 + 59, hhNum * 60 + mmNum + 5);
   const endH = Math.floor(endTotalMinutes / 60);
   const endM = endTotalMinutes % 60;
   const pad2 = (n: number) => String(n).padStart(2, '0');
   return {
-    birthDate: `${String(year).padStart(4, '0')}-${pad2(month)}-${pad2(day)}`,
+    dateError,
+    birthDate: dateError ? '' : `${String(year).padStart(4, '0')}-${pad2(month)}-${pad2(day)}`,
     startTime: `${pad2(hhNum)}:${pad2(mmNum)}:${pad2(birth.second)}`,
     endTime: `${pad2(endH)}:${pad2(endM)}:${pad2(endTotalMinutes === 1439 ? 59 : birth.second)}`,
+    preferredOffset,
     placeDisplay: person?.birthPlace?.trim() || '北京市 东城区',
-    location: scanLocation(person),
+    location,
   };
 }
 
-export function resolveScanEndpoints(birthDate: string, startTime: string, endTime: string, zone: CivilTimeZoneInput) {
+function scanCivilParts(birthDate: string, time: string) {
   const [year, month, day] = birthDate.split('-').map(Number);
-  const resolveEndpoint = (time: string) => {
-    const [hour, minute, second = 0] = time.split(':').map(Number);
-    return resolveCivilTime({ year, month, day, hour, minute, second, ...zone });
+  const [hour, minute, second = 0] = time.split(':').map(Number);
+  return { year, month, day, hour, minute, second };
+}
+
+function scanOffsetOptions(birthDate: string, time: string, timeZoneId?: string): number[] {
+  return birthDate && timeZoneId ? listRepeatedCivilTimeOffsets(scanCivilParts(birthDate, time), timeZoneId) : [];
+}
+
+export function resolveScanEndpoints(
+  birthDate: string, startTime: string, endTime: string, zone: CivilTimeZoneInput,
+  offsets: { start?: number | null; end?: number | null } = {},
+) {
+  const resolveEndpoint = (time: string, choice?: number | null) => {
+    const parts = scanCivilParts(birthDate, time);
+    if (!zone.timeZoneId) return resolveCivilTime({ ...parts, ...zone });
+    const preferred = choice === undefined ? zone.timezone : choice;
+    const timezone = selectRepeatedCivilTimeOffset(scanOffsetOptions(birthDate, time, zone.timeZoneId), preferred);
+    return resolveCivilTime({ ...parts, timeZoneId: zone.timeZoneId, timezone });
   };
-  return { start: resolveEndpoint(startTime), end: resolveEndpoint(endTime) };
+  return { start: resolveEndpoint(startTime, offsets.start), end: resolveEndpoint(endTime, offsets.end) };
+}
+
+export function prepareRangeScanPayload(
+  method: 'astrolabe-range' | 'qizheng-range',
+  payload: Record<string, unknown>,
+  rules = loadGlobalRules(),
+): Record<string, unknown> {
+  return applyGlobalRulesToPayload(method, payload, true, rules) as Record<string, unknown>;
 }
 
 export function BirthRangeScanPanel({
@@ -80,6 +122,8 @@ export function BirthRangeScanPanel({
   const [birthDate, setBirthDate] = React.useState(initialSeed.birthDate);
   const [startTime, setStartTime] = React.useState(initialSeed.startTime);
   const [endTime, setEndTime] = React.useState(initialSeed.endTime);
+  const [startOffset, setStartOffset] = React.useState(initialSeed.preferredOffset);
+  const [endOffset, setEndOffset] = React.useState(initialSeed.preferredOffset);
   const [placeDisplay, setPlaceDisplay] = React.useState(initialSeed.placeDisplay);
   const [location, setLocation] = React.useState(initialSeed.location);
   const [resolvingPlace, setResolvingPlace] = React.useState(!initialSeed.location);
@@ -94,6 +138,8 @@ export function BirthRangeScanPanel({
     setBirthDate(initialSeed.birthDate);
     setStartTime(initialSeed.startTime);
     setEndTime(initialSeed.endTime);
+    setStartOffset(initialSeed.preferredOffset);
+    setEndOffset(initialSeed.preferredOffset);
     setPlaceDisplay(initialSeed.placeDisplay);
     setLocation(initialSeed.location);
     setResolvingPlace(!initialSeed.location);
@@ -125,20 +171,20 @@ export function BirthRangeScanPanel({
   React.useLayoutEffect(() => {
     setRunning(false);
     setProgressText('');
-    setError(null);
+    setError(initialSeed.dateError ?? null);
     return invalidateScan;
   }, [initialMethod, initialSeed, invalidateScan]);
 
   const handleScan = async () => {
-    if (abortRef.current || !location) return;
+    if (abortRef.current || !location || !birthDate) return;
     const { latitude, longitude, zone } = location;
     setError(null);
     let endpoints: ReturnType<typeof resolveScanEndpoints>;
     try {
-      endpoints = resolveScanEndpoints(birthDate, startTime, endTime, zone);
+      endpoints = resolveScanEndpoints(birthDate, startTime, endTime, zone, { start: startOffset ?? null, end: endOffset ?? null });
     } catch (err) {
       setError(err instanceof Error
-        ? err.message.replace('请同时提供与原始记录一致的 timezone 固定偏移。', '请选择非重复时刻作为区间端点。')
+        ? err.message.replace('请同时提供与原始记录一致的 timezone 固定偏移。', '请选择该端点在回拨前或回拨后的 UTC 偏移。')
         : '无法解析扫描时间。');
       return;
     }
@@ -153,7 +199,7 @@ export function BirthRangeScanPanel({
       return;
     }
 
-    const payload: Record<string, unknown> = {
+    const payload = prepareRangeScanPayload(targetMethod, {
       question: question.trim() || '请比较出生时间段内不同分支的盘面变化。',
       birth: {
         ...start.localTime,
@@ -167,7 +213,7 @@ export function BirthRangeScanPanel({
         end: end.utcDateTime,
         pageSize: targetMethod === 'astrolabe-range' ? 20 : 30,
       },
-    };
+    });
 
     const controller = new AbortController();
     const requestId = ++generation.current;
@@ -192,6 +238,23 @@ export function BirthRangeScanPanel({
         setRunning(false);
       }
     }
+  };
+
+  const renderOffset = (label: string, time: string, offset: number | undefined, select: (offset: number | undefined) => void) => {
+    const options = scanOffsetOptions(birthDate, time, location?.zone.timeZoneId);
+    if (options.length < 2) return null;
+    return (
+      <label className="grid gap-1">
+        {label} UTC 偏移
+        <select value={offset !== undefined && options.includes(offset) ? offset : ''}
+          onChange={(event) => { cancelScan(); setError(null); select(event.target.value === '' ? undefined : Number(event.target.value)); }}>
+          <option value="">选择回拨前或回拨后</option>
+          {options.map((candidate, index) => (
+            <option key={candidate} value={candidate}>{index === 0 ? '回拨前' : '回拨后'} UTC{formatFixedTimezoneOffset(candidate)}</option>
+          ))}
+        </select>
+      </label>
+    );
   };
 
   return (
@@ -230,7 +293,7 @@ export function BirthRangeScanPanel({
             defaultPickerValue="1995-01-01"
             value={birthDate}
             onChange={(next) => {
-              if (next) { cancelScan(); setBirthDate(next); }
+              if (next) { cancelScan(); setBirthDate(next); setStartOffset(undefined); setEndOffset(undefined); setError(null); }
             }}
           />
         </div>
@@ -244,6 +307,7 @@ export function BirthRangeScanPanel({
               if (next) { cancelScan(); setStartTime(`${next}:00`); }
             }}
           />
+          {renderOffset('起始时刻', startTime, startOffset, setStartOffset)}
         </div>
         <div className="grid gap-1.5 text-xs font-bold text-[var(--text-strong)]">
           <span>结束时刻</span>
@@ -255,6 +319,7 @@ export function BirthRangeScanPanel({
               if (next) { cancelScan(); setEndTime(`${next}:00`); }
             }}
           />
+          {renderOffset('结束时刻', endTime, endOffset, setEndOffset)}
         </div>
       </div>
 
@@ -272,6 +337,8 @@ export function BirthRangeScanPanel({
                 if (generation !== placeGeneration.current) return;
                 cancelScan();
                 setPlaceDisplay(sel.displayName);
+                setStartOffset(undefined);
+                setEndOffset(undefined);
                 placeGeneration.current++;
                 setResolvingPlace(false);
                 setLocation(scanLocation({
@@ -306,7 +373,7 @@ export function BirthRangeScanPanel({
       {error ? <div className="workspace-ui-form-error">{error}</div> : null}
 
       <div className="flex flex-wrap gap-2">
-        <Button variant="primary" size="lg" onClick={() => void handleScan()} disabled={running || !location}>
+        <Button variant="primary" size="lg" onClick={() => void handleScan()} disabled={running || !location || !birthDate}>
           <Play className="h-4 w-4" />
           <span>{running ? '扫描中…' : '开始扫描'}</span>
         </Button>

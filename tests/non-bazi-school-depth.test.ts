@@ -1,3 +1,4 @@
+import { generateTaiyi } from '../src/systems/taiyi/chart';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -149,7 +150,7 @@ test('大六壬与梅花易数流派深度推演：三传初末走势、体用�
 
 test('太乙与塔罗流派兜底不再输出待核', () => {
   const taiyiText = formatSchoolAlgorithmSection(
-    evaluateTaiyiSchoolAlgorithms({ scope: 'year' }, ['gongwei']),
+    evaluateTaiyiSchoolAlgorithms(generateTaiyi({ scope: 'year', year: 2025 }), ['gongwei']),
   );
   const tarotText = formatSchoolAlgorithmSection(
     evaluateTarotSchoolAlgorithms({ spreadName: '三牌阵', cards: [] }, ['yuansu']),

@@ -47,7 +47,8 @@ test('地方时范围按换时、地方时辰及日界分段，逐秒保留实�
     }
     for (const branch of data.branches) {
       const single = await calculate('qimen', { question, currentTime, divinationTime: new Date(branch.startTimestamp).toISOString(), qimen });
-      assert.deepEqual(branch.data, single.data);
+      const { pointSnapshotTime: _pointSnapshotTime, ...singleData } = single.data as Record<string, unknown>;
+      assert.deepEqual(branch.data, singleData);
       assert.equal(branch.moonPhaseEvidence.start.utcTimestamp, branch.startTimestamp);
       assert.equal(branch.moonPhaseEvidence.end.utcTimestamp, branch.endTimestamp - 1000);
     }

@@ -1,4 +1,4 @@
-import { isKe, isSheng, isXing } from '../calendar';
+import { isKe, isSheng } from '../calendar';
 import { comparePillars, stemElementOf } from './natal-facts';
 import type { BaziPillar, PillarName } from './pillars';
 import type { buildUsefulStrategy } from './useful-strategy';
@@ -75,24 +75,29 @@ export function formatUsefulGodCoverage(value: ReturnType<typeof buildUsefulGodC
 /** 评估双方日柱夫妻宫天干五合/相冲与地支六合/六冲（含天地德合、天克地冲）。 */
 export function evaluateSpousePalaceDeep(person1: Pillars, person2: Pillars) {
   const d1 = person1.day, d2 = person2.day;
-  const rels = comparePillars(d1, d2).map((item) => item.name);
+  const relations = comparePillars(d1, d2);
+  const kinds = new Set(relations.map((item) => item.kind));
+  const stemOvercomes = isKe(d1.stemElement, d2.stemElement) || isKe(d2.stemElement, d1.stemElement);
+  const stemConflict = kinds.has('tianchong') || (stemOvercomes && !kinds.has('tianhe'));
   let stemRelation: '五合' | '天干冲' | '相生' | '相克' | '比和' = '比和';
-  if (rels.includes('天干五合')) stemRelation = '五合';
-  else if (rels.includes('天干相冲')) stemRelation = '天干冲';
+  if (kinds.has('tianhe')) stemRelation = '五合';
+  else if (kinds.has('tianchong')) stemRelation = '天干冲';
   else if (isSheng(d1.stemElement, d2.stemElement) || isSheng(d2.stemElement, d1.stemElement)) stemRelation = '相生';
-  else if (isKe(d1.stemElement, d2.stemElement) || isKe(d2.stemElement, d1.stemElement)) stemRelation = '相克';
+  else if (stemOvercomes) stemRelation = '相克';
 
-  let branchRelation: '同支' | '六合' | '六冲' | '相刑' | '相害' | '相生' | '相克' | '无明显刑冲合害' = '无明显刑冲合害';
-  if (d1.zhi === d2.zhi) branchRelation = '同支';
-  else if (rels.includes('地支六合')) branchRelation = '六合';
-  else if (rels.includes('地支六冲')) branchRelation = '六冲';
-  else if (isXing(d1.zhi, d2.zhi)) branchRelation = '相刑';
-  else if (rels.includes('地支六害')) branchRelation = '相害';
+  let branchRelation: '同支' | '六合' | '六冲' | '相刑' | '相害' | '相破' | '相生' | '相克' | '无明显刑冲合害' = '无明显刑冲合害';
+  if (kinds.has('sameBranch') || kinds.has('fuyin')) branchRelation = '同支';
+  else if (kinds.has('liuhe')) branchRelation = '六合';
+  else if (kinds.has('liuchong')) branchRelation = '六冲';
+  else if (kinds.has('xing')) branchRelation = '相刑';
+  else if (kinds.has('liuhai')) branchRelation = '相害';
+  else if (kinds.has('po')) branchRelation = '相破';
   else if (isSheng(d1.branchElement, d2.branchElement) || isSheng(d2.branchElement, d1.branchElement)) branchRelation = '相生';
   else if (isKe(d1.branchElement, d2.branchElement) || isKe(d2.branchElement, d1.branchElement)) branchRelation = '相克';
 
-  const isTianDeHe = stemRelation === '五合' && branchRelation === '六合';
-  const isTianKeDiChong = (stemRelation === '天干冲' || stemRelation === '相克') && branchRelation === '六冲';
+  const isTianDeHe = kinds.has('tianhe') && kinds.has('liuhe');
+  const isTianKeDiChong = stemConflict && kinds.has('liuchong');
+  const coexistingPunishment = kinds.has('liuhe') && kinds.has('xing') ? '地支另见相刑，合刑并存。' : '';
   const judgment = isTianDeHe
     ? '日柱天干五合、地支六合，构成天地德合结构；具体合化与相处仍须结合双方原局及现实核验。'
     : isTianKeDiChong
@@ -102,10 +107,12 @@ export function evaluateSpousePalaceDeep(person1: Pillars, person2: Pillars) {
     person1DayGanZhi: d1.ganZhi,
     person2DayGanZhi: d2.ganZhi,
     stemRelation,
+    stemConflict,
     branchRelation,
+    relations,
     isTianDeHe,
     isTianKeDiChong,
-    judgment,
+    judgment: judgment + coexistingPunishment,
   };
 }
 

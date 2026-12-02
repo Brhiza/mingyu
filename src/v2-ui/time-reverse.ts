@@ -1,13 +1,19 @@
+import { EARTHLY_BRANCHES } from '../systems/ganzhi-foundation';
+import { enrichPlaceCoordinates, ensureCaseLocationResolverLoaded, type TimeReverseBirthRange } from './history-codec';
+import { resolveTimeReverseMidpoint } from './case-birth';
 import { LunarDay, SolarDay } from 'tyme4ts';
 import { applyGlobalRulesToPayload, loadGlobalRules } from '../web-settings';
 import { runCalculateInBackground } from '../workers/calc-runner';
 import {
   BIRTH_TIME_OPTIONS,
-  getTimeIndexFromClock,
   type PersonalCase,
 } from './cases-store';
 
-export interface TimeReverseKnownInfo {
+type ReversePlace = Pick<Partial<PersonalCase>,
+  'longitude' | 'latitude' | 'timezone' | 'timeZoneId' |
+  'provinceId' | 'provinceName' | 'cityId' | 'cityName' | 'districtId' | 'districtName'>;
+
+export interface TimeReverseKnownInfo extends ReversePlace {
   name: string;
   gender: '' | 'male' | 'female';
   calendar: 'solar' | 'lunar';
@@ -16,14 +22,11 @@ export interface TimeReverseKnownInfo {
   month: string;
   day: string;
   birthPlace: string;
-  longitude?: number;
-  latitude?: number;
-  timezone?: number;
-  timeZoneId?: string;
   fuzzyTimeSlot: string;
   fuzzyHourFrom: string;
   fuzzyHourTo: string;
   birthMemory: string;
+  selectedCandidate?: TimeReverseCandidateItem;
 }
 
 export interface TimeReverseProfileInfo {
@@ -82,6 +85,8 @@ export interface TimeReverseDraft {
 }
 
 export interface TimeReverseCandidateItem {
+  birthRange: TimeReverseBirthRange;
+  civilOffset: number;
   shichenIndex: number;
   shichenLabel: string;
   timeWindow: string;
@@ -91,10 +96,38 @@ export interface TimeReverseCandidateItem {
   ziweiNote: string;
 }
 
+function getCandidateMidpoint(start: number, end: number): number {
+  return start + Math.floor((end - start) / 2000) * 1000;
+}
+
+export function buildTimeReverseCandidatePatch(candidate: TimeReverseCandidateItem): Partial<PersonalCase> {
+  const { birthRange, shichenIndex } = candidate;
+  const local = resolveTimeReverseMidpoint(birthRange);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return {
+    calendar: 'solar',
+    dateType: 'solar',
+    isLeapMonth: false,
+    year: String(local.year),
+    month: String(local.month),
+    day: String(local.day),
+    birthHour: pad(local.hour),
+    birthMinute: pad(local.minute),
+    birthSecond: pad(local.second),
+    birthTimeKind: 'candidate-midpoint',
+    timeIndex: shichenIndex,
+    timezone: local.timezone,
+    timeZoneId: birthRange.timeZoneId,
+    useTrueSolarTime: birthRange.timeStandard === 'true-solar',
+    timeReverseBirthRange: birthRange,
+  };
+}
+
 export interface TimeReverseCandidatesResult {
   solarDate: string;
   calendarNote: string;
   candidates: TimeReverseCandidateItem[];
+  known?: TimeReverseKnownInfo;
   error?: string;
 }
 
@@ -134,6 +167,24 @@ export const TIME_REVERSE_CHIPS = {
   recentTrend: ['事业卡顿想换方向', '感情波动分合不定', '财运大起大落', '身体疲惫精力下滑', '迎来新转机或贵人'],
 } as const;
 
+export function timeReversePlacePatch(birthPlace: string, place?: ReversePlace): ReversePlace & { birthPlace: string } {
+  return {
+    birthPlace: birthPlace.trim(),
+    longitude: place?.longitude, latitude: place?.latitude,
+    timezone: place?.timezone, timeZoneId: place?.timeZoneId,
+    provinceId: place?.provinceId, provinceName: place?.provinceName,
+    cityId: place?.cityId, cityName: place?.cityName,
+    districtId: place?.districtId, districtName: place?.districtName,
+  };
+}
+
+export async function resolveTimeReverseKnownPlace(known: TimeReverseKnownInfo): Promise<TimeReverseKnownInfo> {
+  if (!known.birthPlace.trim()) return known;
+  await ensureCaseLocationResolverLoaded();
+  const { longitude, latitude, timezone, timeZoneId, provinceName, cityName, districtName } = enrichPlaceCoordinates(timeReversePlacePatch(known.birthPlace, known));
+  return { ...known, longitude, latitude, timezone, timeZoneId, provinceName, cityName, districtName };
+}
+
 export function createEmptyTimeReverseDraft(person?: Partial<PersonalCase>): TimeReverseDraft {
   const calendar: 'solar' | 'lunar' =
     person && (person.calendar === 'lunar' || person.dateType === 'lunar') ? 'lunar' : 'solar';
@@ -146,11 +197,7 @@ export function createEmptyTimeReverseDraft(person?: Partial<PersonalCase>): Tim
       year: person?.year?.trim() ?? '',
       month: person?.month?.trim() ?? '',
       day: person?.day?.trim() ?? '',
-      birthPlace: person?.birthPlace?.trim() ?? '',
-      ...(person?.longitude !== undefined ? { longitude: person.longitude } : {}),
-      ...(person?.latitude !== undefined ? { latitude: person.latitude } : {}),
-      ...(person?.timezone !== undefined ? { timezone: person.timezone } : {}),
-      ...(person?.timeZoneId ? { timeZoneId: person.timeZoneId } : {}),
+      ...timeReversePlacePatch(person?.birthPlace ?? '', person),
       fuzzyTimeSlot: '',
       fuzzyHourFrom: '',
       fuzzyHourTo: '',
@@ -258,14 +305,20 @@ function formatHm(hour: number, minute: number): string {
 }
 
 export async function computeTimeReverseCandidates(
-  known: TimeReverseKnownInfo,
+  input: TimeReverseKnownInfo,
 ): Promise<TimeReverseCandidatesResult | null> {
-  if (!hasValidBirthDateForCandidates(known)) return null;
+  if (!hasValidBirthDateForCandidates(input)) return null;
+  const known = await resolveTimeReverseKnownPlace(input);
 
   const year = Number(known.year.trim());
   const month = Number(known.month.trim());
   const day = Number(known.day.trim());
   const hasPlaceCoords = typeof known.longitude === 'number' && Number.isFinite(known.longitude);
+  const zone = known.timeZoneId ? { timeZoneId: known.timeZoneId } : { timezone: known.timezone ?? 8 };
+  const timeBasis = hasPlaceCoords
+    ? { timeStandard: 'true-solar' as const, longitude: known.longitude }
+    : { timeStandard: 'civil' as const };
+  const rules = loadGlobalRules();
   const baseBirth: Record<string, unknown> = {
     year,
     month,
@@ -273,12 +326,8 @@ export async function computeTimeReverseCandidates(
     calendar: known.calendar,
     ...(known.calendar === 'lunar' ? { leapMonth: known.isLeapMonth } : {}),
     clock: { kind: 'unknown' },
-    ...(known.timeZoneId
-      ? { timeZoneId: known.timeZoneId }
-      : known.timezone !== undefined
-        ? { timezone: known.timezone }
-        : { timezone: 8 }),
-    ...(hasPlaceCoords ? { timeStandard: 'true-solar', longitude: known.longitude } : { timeStandard: 'civil' }),
+    ...zone,
+    ...timeBasis,
   };
 
   try {
@@ -290,9 +339,10 @@ export async function computeTimeReverseCandidates(
         question: '未知时辰候选对照',
       },
       false,
+      rules,
     );
     const baziRes = (await runCalculateInBackground('bazi', baziRawPayload, {
-      promptGuidance: loadGlobalRules().prompt,
+      promptGuidance: rules.prompt,
     })) as {
       data?: {
         unknown?: {
@@ -351,9 +401,10 @@ export async function computeTimeReverseCandidates(
           question: '未知时辰候选对照',
         },
         false,
+        rules,
       );
       const ziweiRes = (await runCalculateInBackground('ziwei', ziweiRawPayload, {
-        promptGuidance: loadGlobalRules().prompt,
+        promptGuidance: rules.prompt,
       })) as {
         data?: { unknown?: { candidates?: ZiweiCand[] } };
       };
@@ -363,7 +414,8 @@ export async function computeTimeReverseCandidates(
     }
 
     const candidates: TimeReverseCandidateItem[] = segments.map((seg) => {
-      const shichenIdx = Math.max(0, getTimeIndexFromClock(seg.localStart.hour, seg.localStart.minute));
+      const branchIndex = EARTHLY_BRANCHES.findIndex((branch) => branch === seg.pillars.hour.ganZhi[1]);
+      const shichenIdx = branchIndex === 0 && seg.localStart.hour >= 12 ? 12 : Math.max(0, branchIndex);
       const optionMeta = BIRTH_TIME_OPTIONS[shichenIdx];
       const offsetHours = typeof seg.timezone === 'number' ? seg.timezone : 8;
       const endLocal = new Date(seg.endTimestamp - 1000 + offsetHours * 3600_000);
@@ -378,9 +430,8 @@ export async function computeTimeReverseCandidates(
       const unfav = seg.usefulGod?.unfavorableWuxing?.join('、') || '待判';
       const baziNote = `旺衰${seg.strength?.status ?? '待核'} · ${seg.ordinaryPattern?.candidate ?? '格局待核'} · 喜${fav}/忌${unfav}`;
 
-      const matchedZw = ziweiCandidates.find(
-        (z) => Math.max(seg.startTimestamp, z.startTimestamp) < Math.min(seg.endTimestamp, z.endTimestamp),
-      );
+      const middle = getCandidateMidpoint(seg.startTimestamp, seg.endTimestamp);
+      const matchedZw = ziweiCandidates.find((z) => z.startTimestamp <= middle && middle < z.endTimestamp);
       let ziweiNote = '';
       if (matchedZw) {
         const natal = matchedZw.chart.natal;
@@ -397,8 +448,16 @@ export async function computeTimeReverseCandidates(
       }
 
       return {
+        birthRange: {
+          startTimestamp: seg.startTimestamp,
+          endTimestamp: seg.endTimestamp,
+          endExclusive: true,
+          ...zone,
+          ...timeBasis,
+        },
+        civilOffset: offsetHours,
         shichenIndex: shichenIdx,
-        shichenLabel: optionMeta?.label ?? `时辰${shichenIdx}`,
+        shichenLabel: branchIndex === 0 && hasPlaceCoords ? '子时' : optionMeta?.label ?? `时辰${shichenIdx}`,
         timeWindow,
         pillarsText,
         hourPillar: seg.pillars.hour.ganZhi,
@@ -411,6 +470,7 @@ export async function computeTimeReverseCandidates(
       solarDate: baziRes.data?.unknown?.source?.solarDate ?? `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
       calendarNote: `${known.calendar === 'lunar' ? `农历${known.isLeapMonth ? '闰' : ''}${month}月${day}日` : `公历 ${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`}${hasPlaceCoords ? `（按出生地 ${known.birthPlace || ''} 经度校正真太阳时）` : '（按民用钟表时间）'}`,
       candidates,
+      known,
     };
   } catch (err) {
     return {

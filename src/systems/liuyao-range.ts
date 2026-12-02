@@ -3,14 +3,13 @@ import { SolarTime } from 'tyme4ts';
 import type { liuyaoInput } from '../schema';
 import type { RuntimeContext } from '../runtime-context';
 import { sameJsonValue } from '../json-value';
-import { getSolarTermName } from './calendar';
+import { getLegacySolarTermName, getSolarTermBoundaries, getSolarTermName, isPreGregorianReformUtc } from './calendar';
 import { getCivilDateTimeAtFixedOffset } from './huangji/civil-time';
 import { lunarDateDiscrepancy } from './birth-time';
 import { assertRangePillars, parseDivinationRange, partitionDivinationRange } from './divination-range';
 import { castLiuyao } from './liuyao/cast';
-import { generateLiuyaoChart } from './liuyao/chart';
-import { analyzeLiuyaoEvidence } from './liuyao/evidence';
-import { buildPrompt, reconstruct } from './liuyao';
+import { projectTrueSolarClock } from './true-solar-clock';
+import { buildLiuyaoEvidence, buildPrompt, calculateLiuyaoChart, liuyaoTimeOptions, reconstruct } from './liuyao';
 import type { LiuyaoData } from './liuyao/types';
 
 type Input = z.infer<typeof liuyaoInput>;
@@ -18,14 +17,17 @@ type Cast = ReturnType<typeof castLiuyao>;
 type Settings = NonNullable<Input['liuyao']>;
 type Range = NonNullable<Input['range']>;
 
-function background(timestamp: number, offset: number) {
-  const wall = getCivilDateTimeAtFixedOffset(new Date(timestamp), offset / 60);
+function background(
+  timestamp: number,
+  wall: ReturnType<typeof getCivilDateTimeAtFixedOffset>,
+  options?: { legacyCalendar?: boolean; legacyLeapMonthFlag?: boolean },
+) {
   const lunar = SolarTime.fromYmdHms(wall.year, wall.month, wall.day, wall.hour, wall.minute, wall.second).getLunarHour().getLunarDay();
   const month = lunar.getLunarMonth();
   const lunarDateWarning = lunarDateDiscrepancy(wall);
   return { solar: { year: wall.year, month: wall.month, day: wall.day }, ...(lunarDateWarning ? { lunarDateWarning } : {}),
-    lunar: { year: month.getYear(), month: Math.abs(month.getMonth()), day: lunar.getDay(), monthName: month.getName(), dayName: lunar.getName(), isLeapMonth: month.getMonth() < 0 },
-    solarTerm: getSolarTermName(timestamp) };
+    lunar: { year: month.getYear(), month: month.getMonth(), day: lunar.getDay(), monthName: month.getName(), dayName: lunar.getName(), isLeapMonth: options?.legacyLeapMonthFlag ? false : month.isLeap() },
+    solarTerm: options?.legacyCalendar ? getLegacySolarTermName(timestamp) : getSolarTermName(timestamp) };
 }
 
 function checkCast(start: number, settings: Settings, cast: Cast) {
@@ -48,20 +50,46 @@ function checkCast(start: number, settings: Settings, cast: Cast) {
   } else if (!sameJsonValue(castLiuyao(start, settings), cast)) throw new Error('六爻范围起卦记录与输入不一致。');
 }
 
-async function generate(range: Range, settings: Settings, options: Input['prompt'], fixed?: Cast) {
+async function generate(
+  range: Range,
+  settings: Settings,
+  options: Input['prompt'],
+  fixed?: Cast,
+  compat?: { legacyCalendar?: boolean; legacyCivilTrueSolar?: boolean; legacyLeapMonthFlag?: boolean },
+) {
+  const legacyCalendar = Boolean(compat?.legacyCalendar);
+  const legacyCivilTrueSolar = Boolean(compat?.legacyCivilTrueSolar);
+  const legacyLeapMonthFlag = Boolean(compat?.legacyLeapMonthFlag);
   const bounds = parseDivinationRange(range, '六爻');
   const offset = settings.timezoneOffsetMinutes ?? 480;
   if (!Number.isInteger(offset) || offset < -720 || offset > 840) throw new Error('时区偏移必须是 -720 至 840 分钟的整数。');
   const cast = fixed ?? castLiuyao(bounds.start, settings);
   checkCast(bounds.start, settings, cast);
-  const segments = await partitionDivinationRange(bounds, { timeStandard: 'civil', timezone: offset / 60 }, {
+  const effectiveSettings = legacyCivilTrueSolar
+    ? { ...settings, timeStandard: 'beijing' as const, longitude: undefined }
+    : settings;
+  const timeOptions = legacyCivilTrueSolar ? undefined : liuyaoTimeOptions(settings);
+  const civil = { timeStandard: 'civil' as const, timezone: offset / 60 };
+  const nextTerm = legacyCalendar ? undefined : getSolarTermBoundaries(bounds.start).next;
+  const segments = await partitionDivinationRange(bounds, timeOptions ?? civil, {
+    termTimestampBasis: legacyCalendar ? 'historical-beijing-label' : 'utc',
+    extraCuts: nextTerm ? [nextTerm.utcTimestamp] : [],
     label: '六爻',
-    calculate: (timestamp) => ({ chart: generateLiuyaoChart(new Date(timestamp), cast, offset, settings.ziHourMode), background: background(timestamp, offset) }),
-    fingerprint: ({ chart, background: facts }) => { const { timestamp: _timestamp, ...rest } = chart; return JSON.stringify({ chart: rest, background: facts }); },
+    calculate: (timestamp) => {
+      const chart = calculateLiuyaoChart(new Date(timestamp), cast, effectiveSettings, legacyCalendar);
+      const wall = chart.timeContext
+        ? projectTrueSolarClock(timestamp, chart.timeContext.longitude, chart.timeContext.equationOfTimeMinutes)
+        : getCivilDateTimeAtFixedOffset(new Date(timestamp), offset / 60);
+      return { chart, background: background(timestamp, wall, { legacyCalendar, legacyLeapMonthFlag }) };
+    },
+    fingerprint: ({ chart, background: facts }) => {
+      const { timestamp: _timestamp, timeContext: _context, ...rest } = chart;
+      return JSON.stringify({ chart: rest, background: facts });
+    },
     check: ({ chart }) => assertRangePillars(range.pillars, chart.ganzhi, '六爻'),
   });
   const branches = segments.map(({ startTimestamp, endTimestamp, first }) => ({ startTimestamp, endTimestamp, endExclusive: true as const,
-    background: first.background, data: { ...first.chart, evidenceAnalysis: analyzeLiuyaoEvidence(first.chart, { topic: options?.liuyaoTemplate ?? 'general', ...(options?.schools?.length ? { schools: options.schools } : {}) }) } }));
+    background: first.background, data: { ...first.chart, evidenceAnalysis: buildLiuyaoEvidence(first.chart, { topic: options?.liuyaoTemplate ?? 'general', ...(options?.schools?.length ? { schools: options.schools } : {}) }) } }));
   return { kind: 'range' as const, input: { range, liuyao: settings }, source: { startTimestamp: bounds.start, endTimestamp: bounds.end, endExclusive: true as const, timezoneOffsetMinutes: offset },
     status: branches.length === 1 ? 'stable' as const : 'conditional' as const, branches };
 }
@@ -100,7 +128,49 @@ export async function promptForLiuyaoRange(value: unknown, input: Input, now: st
   const first = saved.branches[0].data as LiuyaoData & { evidenceAnalysis?: unknown };
   const { cast } = reconstruct(first);
   if (first.timestamp !== Date.parse(input.range.start)) throw new Error('六爻范围起卦代表时间与范围不一致。');
-  const expected = await generate(input.range, input.liuyao ?? {}, input.prompt, cast);
-  if (!sameJsonValue(withoutEvidence(saved), withoutEvidence(expected))) throw new Error('六爻范围结果与起卦记录或时间分支不一致。');
-  return render(expected, input.question, input.prompt, now, context);
+  const settings = input.liuyao ?? {};
+  const expected = await generate(input.range, settings, input.prompt, cast);
+  const savedClean = withoutEvidence(saved);
+  let verified = expected;
+  if (!sameJsonValue(savedClean, withoutEvidence(expected))) {
+    let matchedLegacy = false;
+    const preGregorian =
+      isPreGregorianReformUtc(Date.parse(input.range.start))
+      || isPreGregorianReformUtc(Date.parse(input.range.end) - 1000);
+    const missingTrueSolarContext =
+      settings.timeStandard === 'true-solar'
+      && saved.branches.every((branch) => branch?.data && !Object.hasOwn(branch.data, 'timeContext'));
+    const hasLegacyLeapFlag = saved.branches.some((branch) => {
+      const lunar = branch?.background?.lunar;
+      return Boolean(
+        lunar
+        && lunar.isLeapMonth === false
+        && typeof lunar.monthName === 'string'
+        && lunar.monthName.startsWith('闰'),
+      );
+    });
+    const legacyAttempts: Array<{ legacyCalendar?: boolean; legacyCivilTrueSolar?: boolean; legacyLeapMonthFlag?: boolean }> = [];
+    for (const legacyCivilTrueSolar of missingTrueSolarContext ? [false, true] : [false]) {
+      for (const legacyCalendar of preGregorian ? [false, true] : [false]) {
+        for (const legacyLeapMonthFlag of hasLegacyLeapFlag ? [false, true] : [false]) {
+          if (!legacyCivilTrueSolar && !legacyCalendar && !legacyLeapMonthFlag) continue;
+          legacyAttempts.push({ legacyCalendar, legacyCivilTrueSolar, legacyLeapMonthFlag });
+        }
+      }
+    }
+    for (const attempt of legacyAttempts) {
+      try {
+        const legacyExpected = await generate(input.range, settings, input.prompt, cast, attempt);
+        if (sameJsonValue(savedClean, withoutEvidence(legacyExpected))) {
+          verified = legacyExpected;
+          matchedLegacy = true;
+          break;
+        }
+      } catch {
+        // 尝试下一种旧口径组合
+      }
+    }
+    if (!matchedLegacy) throw new Error('六爻范围结果与起卦记录或时间分支不一致。');
+  }
+  return render(verified, input.question, input.prompt, now, context);
 }

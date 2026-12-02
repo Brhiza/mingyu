@@ -252,10 +252,20 @@ const KOOTA_META = {
   nadi: { label: '月宿脉系', maxScore: 8 },
 } as const;
 
+export const ASHTAKOOTA_PERSPECTIVE_LABELS = {
+  symmetric: '无性别对称口径',
+  p1_as_groom: '甲方取传统男方视角',
+  p2_as_groom: '乙方取传统男方视角',
+} as const;
+
+export function ashtakootaGrade(score: number) {
+  return score < 18 ? '低于传统门槛' : score <= 24 ? '中等可配' : score <= 32 ? '优良' : '极佳';
+}
+
 export function calculateAshtakoota(
   p1: AshtakootaPerson,
   p2: AshtakootaPerson,
-  perspective: AshtakootaPerspective = 'p1_as_groom',
+  perspective: AshtakootaPerspective = 'symmetric',
 ) {
   const r1 = p1.rashiIndex, r2 = p2.rashiIndex;
   const n1 = p1.nakshatraIndex, n2 = p2.nakshatraIndex;
@@ -263,7 +273,9 @@ export function calculateAshtakoota(
   const varnaReverse = Number(VARNA_BY_RASHI[r2] >= VARNA_BY_RASHI[r1]);
   const vashya = VASHYA_SCORE_MATRIX[getVashyaTypeIndex(r1, p1.degreeInSign)][getVashyaTypeIndex(r2, p2.degreeInSign)];
   const tara = calcTaraKoota(n1, n2);
-  const yoni = YONI_SCORE_MATRIX[NAKSHATRA_YONI[n1].animalIdx][NAKSHATRA_YONI[n2].animalIdx];
+  const yoni1 = NAKSHATRA_YONI[n1], yoni2 = NAKSHATRA_YONI[n2];
+  const yoni = yoni1.animalIdx === yoni2.animalIdx && yoni1.gender === yoni2.gender
+    ? 3 : YONI_SCORE_MATRIX[yoni1.animalIdx][yoni2.animalIdx];
   const grahaMaitri = calcGrahaMaitri(r1, r2);
   const g1 = GANA_TYPES.indexOf(NAKSHATRA_GANA[n1]);
   const g2 = GANA_TYPES.indexOf(NAKSHATRA_GANA[n2]);
@@ -308,12 +320,19 @@ export function calculateAshtakoota(
 
   return {
     perspective,
+    perspectiveLabel: ASHTAKOOTA_PERSPECTIVE_LABELS[perspective],
     kootas,
     totalScore,
     maxScore,
-    grade: totalScore < 18 ? '低于传统门槛' : totalScore <= 24 ? '中等可配' : totalScore <= 32 ? '优良' : '极佳',
+    grade: ashtakootaGrade(totalScore),
     p1AsGroomTotalScore: undirected + varnaForward + ganaForward,
     p2AsGroomTotalScore: undirected + varnaReverse + ganaReverse,
+    perspectiveScores: {
+      symmetric: undirected + Math.max(varnaForward, varnaReverse) + GANA_SYMMETRIC_MATRIX[g1][g2],
+      p1_as_groom: undirected + varnaForward + ganaForward,
+      p2_as_groom: undirected + varnaReverse + ganaReverse,
+    },
+    yoni: { p1: { ...yoni1 }, p2: { ...yoni2 }, score: yoni, rule: '同兽异性 4 分，同兽同性 3 分，异兽按对称动物矩阵。性别取自月宿。' },
     tara,
     bhakoot,
     nadi,

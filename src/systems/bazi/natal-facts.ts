@@ -1,3 +1,5 @@
+import { chinaDstAdvisoryText, legacyChinaDstAdvisoryText } from '../birth-time';
+import { sameJsonValue } from '../../json-value';
 import { getTenStar, STEM_WUXING } from '../ganzhi-foundation';
 import type { BaziPillar, PillarName } from './pillars';
 
@@ -5,12 +7,23 @@ const positions: PillarName[] = ['year', 'month', 'day', 'hour'];
 const stemElements: Record<string, string> = STEM_WUXING;
 const pairs = (values: string[]) => new Set(values.flatMap(([a, b]) => [a + b, b + a]));
 const branchPairs = {
-  六合: pairs(['子丑', '寅亥', '卯戌', '辰酉', '巳申', '午未']),
-  六冲: pairs(['子午', '丑未', '寅申', '卯酉', '辰戌', '巳亥']),
-  六害: pairs(['子未', '丑午', '寅巳', '卯辰', '申亥', '酉戌']),
-  相破: pairs(['子酉', '丑辰', '寅亥', '卯午', '巳申', '未戌']),
+  liuhe: pairs(['子丑', '寅亥', '卯戌', '辰酉', '巳申', '午未']),
+  liuchong: pairs(['子午', '丑未', '寅申', '卯酉', '辰戌', '巳亥']),
+  liuhai: pairs(['子未', '丑午', '寅巳', '卯辰', '申亥', '酉戌']),
+  po: pairs(['子酉', '丑辰', '寅亥', '卯午', '巳申', '未戌']),
 };
-const stemPairs = { 天干五合: pairs(['甲己', '乙庚', '丙辛', '丁壬', '戊癸']), 天干相冲: pairs(['甲庚', '乙辛', '丙壬', '丁癸']) };
+const stemPairs = { tianhe: pairs(['甲己', '乙庚', '丙辛', '丁壬', '戊癸']), tianchong: pairs(['甲庚', '乙辛', '丙壬', '丁癸']) };
+const pairLabels = {
+  fuyin: '同柱伏吟', sameStem: '天干同干', sameBranch: '地支同支', tiankediChong: '天克地冲',
+  tianhe: '天干五合', tianchong: '天干相冲', liuhe: '六合', liuchong: '六冲', liuhai: '六害', xing: '相刑', po: '相破',
+} as const;
+export type PillarRelationKind = keyof typeof pairLabels;
+type PillarRelation = { kind: PillarRelationKind; name: string; values: string[]; subtype?: string };
+const pairTables = {
+  stems: Object.entries(stemPairs) as Array<[keyof typeof stemPairs, Set<string>]>,
+  branches: Object.entries(branchPairs) as Array<[keyof typeof branchPairs, Set<string>]>,
+};
+
 export const branchFormationGroups = [
   { name: '三合局', element: '水', members: '申子辰' }, { name: '三合局', element: '木', members: '亥卯未' },
   { name: '三合局', element: '火', members: '寅午戌' }, { name: '三合局', element: '金', members: '巳酉丑' },
@@ -43,7 +56,7 @@ export function seasonalState(monthElement: string, element: string) {
   if (!state) throw new Error(`无法确定月令五行状态：${monthElement}/${element}`);
   return state;
 }
-export function branchesClash(first: string, second: string) { return branchPairs.六冲.has(first + second); }
+export function branchesClash(first: string, second: string) { return branchPairs.liuchong.has(first + second); }
 const overcome = pairs(['木土', '土水', '水火', '火金', '金木']);
 
 function punishment(a: string, b: string) {
@@ -56,23 +69,25 @@ function punishment(a: string, b: string) {
 
 type Pillars = Record<PillarName, BaziPillar>;
 export interface NatalRelation {
-  name: string; positions: PillarName[]; values: string[]; element?: string; subtype?: string;
+  name: string; positions: PillarName[]; values: string[]; element?: string; subtype?: string; kind?: PillarRelationKind;
 }
 
 /** 两柱之间只返回固定干支配对；同柱伏吟不重复计同干、同支。 */
 export function comparePillars(a: BaziPillar, b: BaziPillar) {
   const stems = a.gan + b.gan, branches = a.zhi + b.zhi;
-  const result: Array<{ name: string; values: string[]; subtype?: string }> = [];
-  if (a.ganZhi === b.ganZhi) result.push({ name: '同柱伏吟', values: [a.ganZhi, b.ganZhi] });
+  const result: PillarRelation[] = [];
+  if (a.ganZhi === b.ganZhi) result.push({ kind: 'fuyin', name: pairLabels.fuyin, values: [a.ganZhi, b.ganZhi] });
   else {
-    if (a.gan === b.gan) result.push({ name: '天干同干', values: [...stems] });
-    if (a.zhi === b.zhi) result.push({ name: '地支同支', values: [...branches] });
+    if (a.gan === b.gan) result.push({ kind: 'sameStem', name: pairLabels.sameStem, values: [...stems] });
+    if (a.zhi === b.zhi) result.push({ kind: 'sameBranch', name: pairLabels.sameBranch, values: [...branches] });
   }
-  if (overcome.has(a.stemElement + b.stemElement) && branchPairs.六冲.has(branches)) result.push({ name: '天克地冲', values: [a.ganZhi, b.ganZhi] });
-  for (const [name, table] of Object.entries(stemPairs)) if (table.has(stems)) result.push({ name, values: [...stems] });
-  for (const [name, table] of Object.entries(branchPairs)) if (table.has(branches)) result.push({ name, values: [...branches] });
+  if (overcome.has(a.stemElement + b.stemElement) && branchPairs.liuchong.has(branches)) {
+    result.push({ kind: 'tiankediChong', name: pairLabels.tiankediChong, values: [a.ganZhi, b.ganZhi] });
+  }
+  for (const [kind, table] of pairTables.stems) if (table.has(stems)) result.push({ kind, name: pairLabels[kind], values: [...stems] });
+  for (const [kind, table] of pairTables.branches) if (table.has(branches)) result.push({ kind, name: pairLabels[kind], values: [...branches] });
   const subtype = punishment(a.zhi, b.zhi);
-  if (subtype) result.push({ name: '相刑', values: [...branches], subtype });
+  if (subtype) result.push({ kind: 'xing', name: pairLabels.xing, values: [...branches], subtype });
   return result;
 }
 
@@ -94,7 +109,7 @@ export function buildNatalFacts(pillars: Pillars, commanderStem?: string) {
     const { gan: stem, stemElement, tenGod } = pillars[position];
     const sources = positions.flatMap((rootPosition) => {
       const root = pillars[rootPosition];
-      const clashSources = positions.filter((other) => other !== rootPosition && branchPairs.六冲.has(root.zhi + pillars[other].zhi))
+      const clashSources = positions.filter((other) => other !== rootPosition && branchPairs.liuchong.has(root.zhi + pillars[other].zhi))
         .map((other) => ({ position: other, branch: pillars[other].zhi }));
       return root.hiddenStems.flatMap((hidden, index) => stemElements[hidden.stem] === stemElement ? [{
         position: rootPosition, branch: root.zhi, stem: hidden.stem, hiddenIndex: index,
@@ -123,4 +138,33 @@ export function buildNatalFacts(pillars: Pillars, commanderStem?: string) {
   }));
   return { relations, roots, tenGodDistribution, tenGodFamilies, exposedStems,
     limitation: '配对和透藏只反映原局结构；是否合化、冲根、作用成立或身强身弱，须另行分析。' };
+}
+
+const legacyRelationLabels: Record<string, string> = { ...pairLabels, suiyun: '岁运并临' };
+
+/** 旧柱象配对缺 kind，旧候选关系事实缺 relationKind。仍核对名称、成员、柱位及计数。 */
+export function sameSavedBaziData(saved: unknown, expected: unknown, tolerance = 0) {
+  if (sameJsonValue(saved, expected, tolerance)) return true;
+
+  function project(actual: unknown, rebuilt: unknown, field?: string): unknown {
+    if (field === 'chinaDstWarning' && actual === legacyChinaDstAdvisoryText && rebuilt === chinaDstAdvisoryText) return rebuilt;
+    if (!actual || !rebuilt || typeof actual !== 'object' || typeof rebuilt !== 'object') return actual;
+    if (Array.isArray(actual)) {
+      return Array.isArray(rebuilt) ? actual.map((item, index) => project(item, rebuilt[index], field)) : actual;
+    }
+    if (Array.isArray(rebuilt)) return actual;
+
+    const fields = actual as Record<string, unknown>;
+    const reference = rebuilt as Record<string, unknown>;
+    const kindField = field === 'relations' || field === 'crossDayunRelations' ? 'kind'
+      : field === 'fact' && fields.kind === '跨柱关系' && reference.kind === fields.kind ? 'relationKind'
+      : undefined;
+    const kind = kindField && typeof reference[kindField] === 'string' ? reference[kindField] : undefined;
+    if (kindField && kind && Object.hasOwn(legacyRelationLabels, kind) && reference.name === legacyRelationLabels[kind]
+      && fields.name === reference.name && Array.isArray(reference.values) && !Object.hasOwn(fields, kindField)) {
+      return { ...fields, [kindField]: kind };
+    }
+    return Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, project(value, reference[key], key)]));
+  }
+  return sameJsonValue(project(saved, expected), expected, tolerance);
 }

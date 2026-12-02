@@ -1,5 +1,7 @@
-import { BRANCH_ORDER, isKe, isLiuchong, isSheng } from './relations';
+import { getBranchIndex } from '../ganzhi-foundation';
+import { isKe, isLiuchong, isLiuhe, isSheng } from './relations';
 type LiuyaoChangeRelation = '回头生' | '回头克' | '回头冲' | '化空' | '比和' | '化泄' | '化耗';
+export type LiuyaoFullChangeRelation = LiuyaoChangeRelation | '回头合';
 const wuxing = { 木: 1, 火: 1, 土: 1, 金: 1, 水: 1 };
 
 /**
@@ -28,12 +30,15 @@ export function getLiuyaoChangeRelation(
     changedBranch,
     changedIsVoid,
   );
-  if (changedIsVoid) return '化空';
-  const relation = relations[0];
+  const relation = getLegacyLiuyaoChangeRelation(relations);
   if (!relation) {
     throw new Error(`动变五行关系无法判定：${originalWuxing}→${changedWuxing}`);
   }
   return relation;
+}
+
+export function getLegacyLiuyaoChangeRelation(relations: readonly LiuyaoFullChangeRelation[]) {
+  return relations.includes('化空') ? '化空' : relations.find((item) => item !== '回头合') ?? null;
 }
 
 /**
@@ -48,11 +53,11 @@ export function getLiuyaoChangeRelations(
   originalBranch: string,
   changedBranch: string,
   changedIsVoid: boolean,
-): LiuyaoChangeRelation[] {
+): LiuyaoFullChangeRelation[] {
   if (!VALID_LIUYAO_WUXING.has(originalWuxing) || !VALID_LIUYAO_WUXING.has(changedWuxing)) {
     throw new Error(`六爻动变五行无效：${originalWuxing || '空'}→${changedWuxing || '空'}`);
   }
-  if (!BRANCH_ORDER.includes(originalBranch) || !BRANCH_ORDER.includes(changedBranch)) {
+  if (getBranchIndex(originalBranch) < 0 || getBranchIndex(changedBranch) < 0) {
     throw new Error(`六爻动变地支无效：${originalBranch || '空'}→${changedBranch || '空'}`);
   }
   if (typeof changedIsVoid !== 'boolean') {
@@ -71,9 +76,10 @@ export function getLiuyaoChangeRelations(
             : (() => {
                 throw new Error(`动变五行关系无法判定：${originalWuxing}→${changedWuxing}`);
               })();
-  const relations: LiuyaoChangeRelation[] = isLiuchong(originalBranch, changedBranch)
+  const relations: LiuyaoFullChangeRelation[] = isLiuchong(originalBranch, changedBranch)
     ? ['回头冲', wuxingRelation]
     : [wuxingRelation];
+  if (isLiuhe(originalBranch, changedBranch)) relations.push('回头合');
   if (changedIsVoid) relations.push('化空');
   return relations;
 }

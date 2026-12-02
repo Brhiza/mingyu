@@ -2,7 +2,8 @@
 import type { QimenBranchPalace, QimenJiuGongGe } from './types';
 import type { ClassicPattern } from './classic-patterns';
 import { EARTHLY_BRANCHES as branches, HEAVENLY_STEMS, getBranchWuxing, isKe as isControlling, isSheng as isGenerating } from '../calendar';
-import { branchPalaces as diPanPalaces, doorElements, getTianPanStars, getTianPanStems, hasTianPanStar, hasTianPanStem } from './palace';
+import { doorElements, getTianPanStars, getTianPanStems } from './palace';
+import { indexQimenPalaces, palaceForBranch, type QimenPalaceIndex } from './palace-index';
 
 const auspiciousDoors = ['开门', '休门', '生门'];
 const difficultDoors = ['伤门', '死门', '惊门'];
@@ -43,6 +44,8 @@ export interface PatternComboContext {
   hourBranch?: string;
   jiuGongGe: QimenJiuGongGe[];
 }
+
+type IndexedComboContext = PatternComboContext & { palaces: QimenPalaceIndex };
 
 type MonthGeneralTargetLabels = {
   monthGeneral: string;
@@ -142,43 +145,16 @@ const doorObjectClues: Record<string, string> = {
   开门: '主通利刚健、圆转能动',
 };
 
-function hasName(patterns: ClassicPattern[], name: string): boolean {
-  return patterns.some((pattern) => pattern.name === name);
-}
-
 function hasTag(tags: string[], tag: string): boolean {
   return tags.some((item) => item === tag || item.includes(tag));
 }
 
-function getPalaceName(jiuGongGe: QimenJiuGongGe[], palace: number): string {
-  return jiuGongGe.find((item) => item.gong === palace)?.name || `${palace}宫`;
+function getPalaceName(index: QimenPalaceIndex, palace: number): string {
+  return index.byGong[palace]?.name || `${palace}宫`;
 }
 
-function getPalace(jiuGongGe: QimenJiuGongGe[], palace?: number): QimenJiuGongGe | undefined {
-  if (!palace) return undefined;
-  return jiuGongGe.find((item) => item.gong === palace);
-}
-
-function findStarPalace(jiuGongGe: QimenJiuGongGe[], star?: string): QimenJiuGongGe | undefined {
-  if (!star) return undefined;
-  return jiuGongGe.find((item) => hasTianPanStar(item, star));
-}
-
-function findDoorPalace(jiuGongGe: QimenJiuGongGe[], door?: string): QimenJiuGongGe | undefined {
-  if (!door) return undefined;
-  return jiuGongGe.find((item) => item.renPan.door === door);
-}
-
-function findGodPalace(jiuGongGe: QimenJiuGongGe[], god: string): QimenJiuGongGe | undefined {
-  return jiuGongGe.find((item) => item.shenPan.god === god);
-}
-
-function findTianStemPalace(
-  jiuGongGe: QimenJiuGongGe[],
-  stem?: string,
-): QimenJiuGongGe | undefined {
-  if (!stem) return undefined;
-  return jiuGongGe.find((item) => hasTianPanStem(item, stem));
+function getPalace(index: QimenPalaceIndex, palace?: number): QimenJiuGongGe | undefined {
+  return palace ? index.byGong[palace] : undefined;
 }
 
 function getDoorSeasonQiState(
@@ -476,19 +452,12 @@ const xunZhongDiBingDay: Record<string, { xun: string; branch: string }> = {
   丙辰: { xun: '甲寅旬', branch: '辰' },
 };
 
-function getPalaceByBranch(
-  jiuGongGe: QimenJiuGongGe[],
-  branch: string,
-): QimenJiuGongGe | undefined {
-  return getPalace(jiuGongGe, diPanPalaces[branch]);
-}
-
 function getBranchPalaceLabels(
-  jiuGongGe: QimenJiuGongGe[],
+  index: QimenPalaceIndex,
   branchList: string[],
 ): string[] | undefined {
   const labels = branchList.map((branch) => {
-    const palace = getPalaceByBranch(jiuGongGe, branch);
+    const palace = palaceForBranch(index, branch);
     return palace ? `${branch}支${palace.name}` : undefined;
   });
   if (labels.some((label) => !label)) return undefined;
@@ -496,11 +465,11 @@ function getBranchPalaceLabels(
 }
 
 function getNamedBranchPalaceLabels(
-  jiuGongGe: QimenJiuGongGe[],
+  index: QimenPalaceIndex,
   branchList: Array<{ name: string; branch: string }>,
 ): string[] | undefined {
   const labels = branchList.map((item) => {
-    const palace = getPalaceByBranch(jiuGongGe, item.branch);
+    const palace = palaceForBranch(index, item.branch);
     return palace ? `${item.name}在${item.branch}支${palace.name}` : undefined;
   });
   if (labels.some((label) => !label)) return undefined;
@@ -565,7 +534,7 @@ function getMonthGeneralGroundBranch(
 }
 
 function getMonthGeneralTargetLabels(
-  jiuGongGe: QimenJiuGongGe[],
+  index: QimenPalaceIndex,
   targets: Array<{ name: string; branch: string }>,
   monthGeneral?: string,
   hourBranch?: string,
@@ -582,14 +551,14 @@ function getMonthGeneralTargetLabels(
       branch: branches[(hourIndex + targetIndex - monthGeneralIndex + 12) % 12],
     };
   });
-  const labels = getNamedBranchPalaceLabels(jiuGongGe, targetBranches);
+  const labels = getNamedBranchPalaceLabels(index, targetBranches);
   return labels
     ? { monthGeneral, labels, targetBranches: targetBranches.map((item) => item.branch) }
     : undefined;
 }
 
 function getEarthPrivateDoorLabels(
-  jiuGongGe: QimenJiuGongGe[],
+  index: QimenPalaceIndex,
   dayStem?: string,
   dayBranch?: string,
   monthGeneral?: string,
@@ -613,7 +582,7 @@ function getEarthPrivateDoorLabels(
   const nobleGround = getMonthGeneralGroundBranch(monthGeneral, hourBranch, nobleBranch);
   const nobleGroundIndex = nobleGround ? branches.indexOf(nobleGround.branch) : -1;
   const nobleGroundPalace = nobleGround
-    ? getPalaceByBranch(jiuGongGe, nobleGround.branch)
+    ? palaceForBranch(index, nobleGround.branch)
     : undefined;
   if (!nobleBranch || !nobleGround || nobleGroundIndex === -1 || !nobleGroundPalace) {
     return undefined;
@@ -627,7 +596,7 @@ function getEarthPrivateDoorLabels(
         ? (nobleGroundIndex + step) % 12
         : (nobleGroundIndex - step + 12) % 12;
       const branch = branches[branchIndex];
-      const palace = getPalaceByBranch(jiuGongGe, branch);
+      const palace = palaceForBranch(index, branch);
       return palace ? `${general}在${branch}支${palace.name}` : undefined;
     })
     .filter(Boolean);
@@ -645,27 +614,27 @@ function getEarthPrivateDoorLabels(
 }
 
 function getTianSanMenLabels(
-  jiuGongGe: QimenJiuGongGe[],
+  index: QimenPalaceIndex,
   monthGeneral?: string,
   hourBranch?: string,
 ): MonthGeneralTargetLabels | undefined {
-  return getMonthGeneralTargetLabels(jiuGongGe, tianSanMenTargets, monthGeneral, hourBranch);
+  return getMonthGeneralTargetLabels(index, tianSanMenTargets, monthGeneral, hourBranch);
 }
 
 function getTianMaLabels(
-  jiuGongGe: QimenJiuGongGe[],
+  index: QimenPalaceIndex,
   monthGeneral?: string,
   hourBranch?: string,
 ): MonthGeneralTargetLabels | undefined {
-  return getMonthGeneralTargetLabels(jiuGongGe, tianMaTargets, monthGeneral, hourBranch);
+  return getMonthGeneralTargetLabels(index, tianMaTargets, monthGeneral, hourBranch);
 }
 
 function getTianGangLabels(
-  jiuGongGe: QimenJiuGongGe[],
+  index: QimenPalaceIndex,
   monthGeneral?: string,
   hourBranch?: string,
 ): MonthGeneralTargetLabels | undefined {
-  return getMonthGeneralTargetLabels(jiuGongGe, tianGangTargets, monthGeneral, hourBranch);
+  return getMonthGeneralTargetLabels(index, tianGangTargets, monthGeneral, hourBranch);
 }
 
 function getMengZhongJiRoute(
@@ -677,12 +646,12 @@ function getMengZhongJiRoute(
   return undefined;
 }
 
-function getDiSiHuLabels(jiuGongGe: QimenJiuGongGe[], hourBranch?: string): string[] | undefined {
+function getDiSiHuLabels(index: QimenPalaceIndex, hourBranch?: string): string[] | undefined {
   if (!hourBranch) return undefined;
   const hourIndex = branches.indexOf(hourBranch);
   if (hourIndex === -1) return undefined;
   return getNamedBranchPalaceLabels(
-    jiuGongGe,
+    index,
     diSiHuOffsets.map((item) => ({
       name: item.name,
       branch: branches[(hourIndex + item.offset) % 12],
@@ -691,18 +660,18 @@ function getDiSiHuLabels(jiuGongGe: QimenJiuGongGe[], hourBranch?: string): stri
 }
 
 function getTingTingBaiJianLabels(
-  jiuGongGe: QimenJiuGongGe[],
+  index: QimenPalaceIndex,
   monthGeneral?: string,
   hourBranch?: string,
 ): { monthGeneral: string; tingTing: string[]; baiJian: string[] } | undefined {
   const tingTing = getMonthGeneralTargetLabels(
-    jiuGongGe,
+    index,
     tingTingBaiJianTargets.tingTing,
     monthGeneral,
     hourBranch,
   );
   const baiJian = getMonthGeneralTargetLabels(
-    jiuGongGe,
+    index,
     tingTingBaiJianTargets.baiJian,
     monthGeneral,
     hourBranch,
@@ -732,18 +701,19 @@ function isMenPoTagForPalace(tag: string, palace: QimenJiuGongGe): boolean {
   return tag.startsWith('门迫') && tag.includes(`（${palace.name}`);
 }
 
-function pushPalaceCombos(ctx: PatternComboContext, out: QimenPatternCombo[]): void {
+function pushPalaceCombos(ctx: IndexedComboContext, out: QimenPatternCombo[]): void {
   const patterns = ctx.classicPatterns || [];
-  const voidPalaces = new Set((ctx.voidPalaces || []).map((item) => item.palace));
   const byPalace = new Map<number, ClassicPattern[]>();
 
   for (const pattern of patterns) {
     if (!pattern.palace) continue;
-    byPalace.set(pattern.palace, [...(byPalace.get(pattern.palace) || []), pattern]);
+    const list = byPalace.get(pattern.palace);
+    if (list) list.push(pattern);
+    else byPalace.set(pattern.palace, [pattern]);
   }
 
   for (const [palace, list] of byPalace.entries()) {
-    const palaceName = getPalaceName(ctx.jiuGongGe, palace);
+    const palaceName = getPalaceName(ctx.palaces, palace);
     // 得使临吉门包含同宫的得使本格，聚气计数只取一次。
     const goodPatterns = list.filter(
       (pattern) =>
@@ -754,7 +724,7 @@ function pushPalaceCombos(ctx: PatternComboContext, out: QimenPatternCombo[]): v
         ),
     );
     const badPatterns = list.filter((pattern) => pattern.tone === 'bad');
-    const palaceIsVoid = voidPalaces.has(palace);
+    const palaceIsVoid = ctx.voidPalaces?.some((item) => item.palace === palace);
 
     if (palaceIsVoid && goodPatterns.length > 0 && badPatterns.length === 0) {
       out.push({
@@ -804,14 +774,29 @@ function pushPalaceCombos(ctx: PatternComboContext, out: QimenPatternCombo[]): v
   }
 }
 
-function pushNamedCombos(ctx: PatternComboContext, out: QimenPatternCombo[]): void {
+const indexedPatternNames = new Set(['白虎猖狂', '丁壬化木', '青龙返首', '飞鸟跌穴', '朱雀投江', '螣蛇夭矫']);
+
+function pushNamedCombos(ctx: IndexedComboContext, out: QimenPatternCombo[]): void {
   const patterns = ctx.classicPatterns || [];
   const tags = ctx.patternTags || [];
 
+  const names = new Set<string>();
+  const namedPalacePatterns: Partial<Record<string, ClassicPattern[]>> = Object.create(null);
+  const badPatterns: ClassicPattern[] = [];
+  let hasDunPattern = false;
+  for (const pattern of patterns) {
+    names.add(pattern.name);
+    if (pattern.tone === 'bad') badPatterns.push(pattern);
+    if (pattern.tone === 'good' && pattern.name.endsWith('遁')) hasDunPattern = true;
+    if (pattern.palace && indexedPatternNames.has(pattern.name)) {
+      (namedPalacePatterns[pattern.name] ??= []).push(pattern);
+    }
+  }
+
   if (
-    hasName(patterns, '乙奇升殿') &&
-    hasName(patterns, '丙奇升殿') &&
-    hasName(patterns, '丁奇升殿')
+    names.has('乙奇升殿') &&
+    names.has('丙奇升殿') &&
+    names.has('丁奇升殿')
   ) {
     out.push({
       key: 'combo:sanQiAllGood',
@@ -822,9 +807,9 @@ function pushNamedCombos(ctx: PatternComboContext, out: QimenPatternCombo[]): vo
     });
   }
 
-  const yiQiBlocked = hasName(patterns, '日奇入墓');
-  const bingQiBlocked = hasName(patterns, '月奇入墓');
-  const dingQiBlocked = hasName(patterns, '星奇入墓');
+  const yiQiBlocked = names.has('日奇入墓');
+  const bingQiBlocked = names.has('月奇入墓');
+  const dingQiBlocked = names.has('星奇入墓');
   if (yiQiBlocked && bingQiBlocked && dingQiBlocked) {
     out.push({
       key: 'combo:sanQiAllBad',
@@ -837,10 +822,7 @@ function pushNamedCombos(ctx: PatternComboContext, out: QimenPatternCombo[]): vo
     });
   }
 
-  const hasDunPattern = patterns.some(
-    (pattern) => pattern.name.endsWith('遁') && pattern.tone === 'good',
-  );
-  if (hasDunPattern && (hasName(patterns, '青龙返首') || hasName(patterns, '飞鸟跌穴'))) {
+  if (hasDunPattern && (names.has('青龙返首') || names.has('飞鸟跌穴'))) {
     out.push({
       key: 'combo:dunPlusReturning',
       name: '遁格返首叠加',
@@ -855,12 +837,11 @@ function pushNamedCombos(ctx: PatternComboContext, out: QimenPatternCombo[]): vo
     });
   }
 
-  const baihuBad = patterns.find((pattern) => {
-    if (pattern.name !== '白虎猖狂') return false;
-    return hasDoorGodCombo(getPalace(ctx.jiuGongGe, pattern.palace), difficultDoors, difficultGods);
-  });
+  const baihuPatterns = namedPalacePatterns.白虎猖狂;
+  const baihuBad = baihuPatterns?.find((pattern) =>
+    hasDoorGodCombo(getPalace(ctx.palaces, pattern.palace), difficultDoors, difficultGods));
   if (baihuBad) {
-    const palace = getPalace(ctx.jiuGongGe, baihuBad.palace);
+    const palace = getPalace(ctx.palaces, baihuBad.palace);
     out.push({
       key: 'combo:baihuPlusKill',
       name: '白虎助凶',
@@ -871,9 +852,8 @@ function pushNamedCombos(ctx: PatternComboContext, out: QimenPatternCombo[]): vo
     });
   }
 
-  const baihuPatterns = patterns.filter((pattern) => pattern.name === '白虎猖狂' && pattern.palace);
-  for (const pattern of baihuPatterns) {
-    const palace = getPalace(ctx.jiuGongGe, pattern.palace);
+  for (const pattern of baihuPatterns ?? []) {
+    const palace = getPalace(ctx.palaces, pattern.palace);
     const door = palace?.renPan.door;
     if (!palace || !door) continue;
 
@@ -901,7 +881,7 @@ function pushNamedCombos(ctx: PatternComboContext, out: QimenPatternCombo[]): vo
     }
   }
 
-  if (hasName(patterns, '太白入荧') && hasName(patterns, '荧入太白')) {
+  if (names.has('太白入荧') && names.has('荧入太白')) {
     out.push({
       key: 'combo:bingGengDual',
       name: '主客互攻',
@@ -911,11 +891,9 @@ function pushNamedCombos(ctx: PatternComboContext, out: QimenPatternCombo[]): vo
     });
   }
 
-  const dingRenPatterns = patterns.filter(
-    (pattern) => pattern.name === '丁壬化木' && pattern.palace,
-  );
-  for (const pattern of dingRenPatterns) {
-    const palace = getPalace(ctx.jiuGongGe, pattern.palace);
+  const dingRenPatterns = namedPalacePatterns.丁壬化木;
+  for (const pattern of dingRenPatterns ?? []) {
+    const palace = getPalace(ctx.palaces, pattern.palace);
     const door = palace?.renPan.door;
     if (!palace || !door) continue;
 
@@ -944,8 +922,8 @@ function pushNamedCombos(ctx: PatternComboContext, out: QimenPatternCombo[]): vo
   }
 
   if (
-    hasName(patterns, '玉女守门') &&
-    patterns.some((pattern) => ['人遁', '地遁'].includes(pattern.name))
+    names.has('玉女守门') &&
+    (names.has('人遁') || names.has('地遁'))
   ) {
     out.push({
       key: 'combo:yunvPlusYinDe',
@@ -959,7 +937,6 @@ function pushNamedCombos(ctx: PatternComboContext, out: QimenPatternCombo[]): vo
   }
 
   // 伏吟、反吟与凶格的并见关系按明确 tone 归集，不再以任意绝对分阈值筛“大凶格”。
-  const badPatterns = patterns.filter((pattern) => pattern.tone === 'bad');
   if (hasTag(tags, '伏吟') && badPatterns.length > 0) {
     out.push({
       key: 'combo:fuyinPlusBad',
@@ -982,8 +959,8 @@ function pushNamedCombos(ctx: PatternComboContext, out: QimenPatternCombo[]): vo
 
   const menPoBadPalace = ctx.jiuGongGe.find(
     (palace) =>
-      tags.some((tag) => isMenPoTagForPalace(tag, palace)) &&
-      hasDoorGodCombo(palace, difficultDoors, difficultGods),
+      hasDoorGodCombo(palace, difficultDoors, difficultGods) &&
+      tags.some((tag) => isMenPoTagForPalace(tag, palace)),
   );
   if (menPoBadPalace) {
     out.push({
@@ -999,13 +976,13 @@ function pushNamedCombos(ctx: PatternComboContext, out: QimenPatternCombo[]): vo
   const luckyQi = patterns.find((pattern) => {
     if (!pattern.name.endsWith('奇得使')) return false;
     return hasDoorGodCombo(
-      getPalace(ctx.jiuGongGe, pattern.palace),
+      getPalace(ctx.palaces, pattern.palace),
       auspiciousDoors,
       supportiveGods,
     );
   });
   if (luckyQi) {
-    const palace = getPalace(ctx.jiuGongGe, luckyQi.palace);
+    const palace = getPalace(ctx.palaces, luckyQi.palace);
     out.push({
       key: 'combo:luckPlusQi',
       name: '吉门三奇',
@@ -1036,11 +1013,9 @@ function pushNamedCombos(ctx: PatternComboContext, out: QimenPatternCombo[]): vo
     });
   }
 
-  const qingLongReturningPatterns = patterns.filter(
-    (pattern) => pattern.name === '青龙返首' && pattern.palace,
-  );
-  for (const pattern of qingLongReturningPatterns) {
-    const palace = getPalace(ctx.jiuGongGe, pattern.palace);
+  const qingLongReturningPatterns = namedPalacePatterns.青龙返首;
+  for (const pattern of qingLongReturningPatterns ?? []) {
+    const palace = getPalace(ctx.palaces, pattern.palace);
     if (!palace) continue;
 
     out.push({
@@ -1053,11 +1028,9 @@ function pushNamedCombos(ctx: PatternComboContext, out: QimenPatternCombo[]): vo
     });
   }
 
-  const flyingBirdPatterns = patterns.filter(
-    (pattern) => pattern.name === '飞鸟跌穴' && pattern.palace,
-  );
-  for (const pattern of flyingBirdPatterns) {
-    const palace = getPalace(ctx.jiuGongGe, pattern.palace);
+  const flyingBirdPatterns = namedPalacePatterns.飞鸟跌穴;
+  for (const pattern of flyingBirdPatterns ?? []) {
+    const palace = getPalace(ctx.palaces, pattern.palace);
     if (!palace) continue;
 
     out.push({
@@ -1081,11 +1054,9 @@ function pushNamedCombos(ctx: PatternComboContext, out: QimenPatternCombo[]): vo
     }
   }
 
-  const zhuqueToujiangPatterns = patterns.filter(
-    (pattern) => pattern.name === '朱雀投江' && pattern.palace,
-  );
-  for (const pattern of zhuqueToujiangPatterns) {
-    const palace = getPalace(ctx.jiuGongGe, pattern.palace);
+  const zhuqueToujiangPatterns = namedPalacePatterns.朱雀投江;
+  for (const pattern of zhuqueToujiangPatterns ?? []) {
+    const palace = getPalace(ctx.palaces, pattern.palace);
     if (!palace) continue;
 
     out.push({
@@ -1098,13 +1069,11 @@ function pushNamedCombos(ctx: PatternComboContext, out: QimenPatternCombo[]): vo
     });
   }
 
-  const tengsheYaoyaoPatterns = patterns.filter(
-    (pattern) => pattern.name === '螣蛇夭矫' && pattern.palace,
-  );
-  const wuPalace = findTianStemPalace(ctx.jiuGongGe, '戊');
-  const jiPalace = findTianStemPalace(ctx.jiuGongGe, '己');
-  for (const pattern of tengsheYaoyaoPatterns) {
-    const palace = getPalace(ctx.jiuGongGe, pattern.palace);
+  const tengsheYaoyaoPatterns = namedPalacePatterns.螣蛇夭矫;
+  const wuPalace = ctx.palaces.byHeavenStem['戊'];
+  const jiPalace = ctx.palaces.byHeavenStem['己'];
+  for (const pattern of tengsheYaoyaoPatterns ?? []) {
+    const palace = getPalace(ctx.palaces, pattern.palace);
     if (!palace) continue;
 
     out.push({
@@ -1129,13 +1098,13 @@ function pushNamedCombos(ctx: PatternComboContext, out: QimenPatternCombo[]): vo
   }
 }
 
-function pushXingDeKaiHeCombo(ctx: PatternComboContext, out: QimenPatternCombo[]): void {
+function pushXingDeKaiHeCombo(ctx: IndexedComboContext, out: QimenPatternCombo[]): void {
   const xingDe = ctx.solarTerm ? xingDeBySolarTerm[ctx.solarTerm] : undefined;
   const polarity = getStarPolarity(ctx.zhiFu);
   if (!ctx.solarTerm || !ctx.hourBranch || !ctx.zhiFu || !xingDe || !polarity) return;
 
-  const dePalace = getPalaceByBranch(ctx.jiuGongGe, xingDe.deBranch);
-  const xingPalace = getPalaceByBranch(ctx.jiuGongGe, xingDe.xingBranch);
+  const dePalace = palaceForBranch(ctx.palaces, xingDe.deBranch);
+  const xingPalace = palaceForBranch(ctx.palaces, xingDe.xingBranch);
   if (!dePalace || !xingPalace) return;
 
   const hourGanZhi =
@@ -1243,8 +1212,7 @@ function getStarPalaceHostGuestEntries(jiuGongGe: QimenJiuGongGe[]): StarPalaceH
   return entries;
 }
 
-function pushStarPalaceHostGuestCombo(ctx: PatternComboContext, out: QimenPatternCombo[]): void {
-  const entries = getStarPalaceHostGuestEntries(ctx.jiuGongGe);
+function pushStarPalaceHostGuestCombo(entries: StarPalaceHostGuestEntry[], out: QimenPatternCombo[]): void {
   if (!entries.length) return;
 
   const entryTexts = entries.map(
@@ -1341,8 +1309,7 @@ function getDoorPalaceHostGuestEntries(jiuGongGe: QimenJiuGongGe[]): DoorPalaceH
   return entries;
 }
 
-function pushDoorPalaceHostGuestCombo(ctx: PatternComboContext, out: QimenPatternCombo[]): void {
-  const entries = getDoorPalaceHostGuestEntries(ctx.jiuGongGe);
+function pushDoorPalaceHostGuestCombo(entries: DoorPalaceHostGuestEntry[], out: QimenPatternCombo[]): void {
   if (!entries.length) return;
 
   const entryTexts = entries.map(
@@ -1371,35 +1338,33 @@ function isHostGuestGeneratingRelation(relation: HostGuestRelation): boolean {
 }
 
 function pushStarDoorHostGuestInjuryCombo(
-  ctx: PatternComboContext,
+  starEntries: StarPalaceHostGuestEntry[],
+  doorEntries: DoorPalaceHostGuestEntry[],
   out: QimenPatternCombo[],
 ): void {
-  const starEntries = getStarPalaceHostGuestEntries(ctx.jiuGongGe);
-  const doorEntriesByGong = new Map(
-    getDoorPalaceHostGuestEntries(ctx.jiuGongGe).map((entry) => [entry.gong, entry]),
-  );
+  const doorEntriesByGong: Partial<Record<number, DoorPalaceHostGuestEntry>> = Object.create(null);
+  for (const entry of doorEntries) doorEntriesByGong[entry.gong] = entry;
 
-  const injuryEntries = starEntries.flatMap((starEntry) => {
-    const doorEntry = doorEntriesByGong.get(starEntry.gong);
-    if (!doorEntry) return [];
+  const injuryEntries = [];
+  for (const starEntry of starEntries) {
+    const doorEntry = doorEntriesByGong[starEntry.gong];
+    if (!doorEntry) continue;
 
     const starIsControl = isHostGuestControlRelation(starEntry.relation);
     const doorIsControl = isHostGuestControlRelation(doorEntry.relation);
     const starIsGenerating = isHostGuestGeneratingRelation(starEntry.relation);
     const doorIsGenerating = isHostGuestGeneratingRelation(doorEntry.relation);
     if (!((starIsControl && doorIsGenerating) || (starIsGenerating && doorIsControl))) {
-      return [];
+      continue;
     }
 
-    return [
-      {
-        gong: starEntry.gong,
-        palaceName: starEntry.palaceName,
-        starText: `${starEntry.star}${starEntry.starElement}${starEntry.relation}${starEntry.advice}`,
-        doorText: `${doorEntry.door}${doorEntry.doorElement}${doorEntry.relation}${doorEntry.advice}`,
-      },
-    ];
-  });
+    injuryEntries.push({
+      gong: starEntry.gong,
+      palaceName: starEntry.palaceName,
+      starText: `${starEntry.star}${starEntry.starElement}${starEntry.relation}${starEntry.advice}`,
+      doorText: `${doorEntry.door}${doorEntry.doorElement}${doorEntry.relation}${doorEntry.advice}`,
+    });
+  }
 
   if (!injuryEntries.length) return;
 
@@ -1417,7 +1382,7 @@ function pushStarDoorHostGuestInjuryCombo(
   });
 }
 
-function pushDoorSeasonQiCombo(ctx: PatternComboContext, out: QimenPatternCombo[]): void {
+function pushDoorSeasonQiCombo(ctx: IndexedComboContext, out: QimenPatternCombo[]): void {
   const monthElement = ctx.monthBranch ? branchElements[ctx.monthBranch] : undefined;
   if (!ctx.monthBranch || !monthElement) return;
 
@@ -1449,7 +1414,7 @@ function pushDoorSeasonQiCombo(ctx: PatternComboContext, out: QimenPatternCombo[
   });
 }
 
-function pushObjectClueCombo(ctx: PatternComboContext, out: QimenPatternCombo[]): void {
+function pushObjectClueCombo(ctx: IndexedComboContext, out: QimenPatternCombo[]): void {
   const entries = ctx.jiuGongGe
     .map((palace) => {
       const clues: string[] = [];
@@ -1488,7 +1453,7 @@ function pushObjectClueCombo(ctx: PatternComboContext, out: QimenPatternCombo[])
   });
 }
 
-function pushStemPressureCombo(ctx: PatternComboContext, out: QimenPatternCombo[]): void {
+function pushStemPressureCombo(ctx: IndexedComboContext, out: QimenPatternCombo[]): void {
   const entries = ctx.jiuGongGe
     .flatMap((palace) =>
       getTianPanStems(palace).map((stem) => {
@@ -1519,13 +1484,13 @@ function pushStemPressureCombo(ctx: PatternComboContext, out: QimenPatternCombo[
   });
 }
 
-function pushStrategicDirectionCombos(ctx: PatternComboContext, out: QimenPatternCombo[]): void {
+function pushStrategicDirectionCombos(ctx: IndexedComboContext, out: QimenPatternCombo[]): void {
   const monthGeneral = ctx.actualSolarTerm
     ? monthGeneralBySolarTerm[ctx.actualSolarTerm]
     : undefined;
-  const tianYiPalace = findStarPalace(ctx.jiuGongGe, ctx.zhiFu);
-  const jiuTianPalace = findGodPalace(ctx.jiuGongGe, '九天');
-  const shengMenPalace = findDoorPalace(ctx.jiuGongGe, '生门');
+  const tianYiPalace = ctx.zhiFu ? ctx.palaces.byStar[ctx.zhiFu] : undefined;
+  const jiuTianPalace = ctx.palaces.byGod['九天'];
+  const shengMenPalace = ctx.palaces.byDoor['生门'];
 
   if (tianYiPalace) {
     const openCloseState = zhiFuOpenPalaces.has(tianYiPalace.gong)
@@ -1570,7 +1535,7 @@ function pushStrategicDirectionCombos(ctx: PatternComboContext, out: QimenPatter
   }
 
   const tianYiOppositePalace = tianYiPalace
-    ? getPalace(ctx.jiuGongGe, palaceOppositeMap[tianYiPalace.gong])
+    ? getPalace(ctx.palaces, palaceOppositeMap[tianYiPalace.gong])
     : undefined;
   if (tianYiPalace && tianYiOppositePalace) {
     out.push({
@@ -1583,8 +1548,8 @@ function pushStrategicDirectionCombos(ctx: PatternComboContext, out: QimenPatter
     });
   }
 
-  const jiuDiPalace = findGodPalace(ctx.jiuGongGe, '九地');
-  const zhiShiPalace = findDoorPalace(ctx.jiuGongGe, ctx.zhiShi);
+  const jiuDiPalace = ctx.palaces.byGod['九地'];
+  const zhiShiPalace = ctx.zhiShi ? ctx.palaces.byDoor[ctx.zhiShi] : undefined;
 
   if (tianYiPalace && jiuTianPalace && shengMenPalace && jiuDiPalace && zhiShiPalace) {
     out.push({
@@ -1641,8 +1606,8 @@ function pushStrategicDirectionCombos(ctx: PatternComboContext, out: QimenPatter
 
   const youDuBranch = ctx.dayStem ? youDuBranchByDayStem[ctx.dayStem] : undefined;
   const luDuBranch = youDuBranch ? clashBranch(youDuBranch) : undefined;
-  const youDuPalace = youDuBranch ? getPalaceByBranch(ctx.jiuGongGe, youDuBranch) : undefined;
-  const luDuPalace = luDuBranch ? getPalaceByBranch(ctx.jiuGongGe, luDuBranch) : undefined;
+  const youDuPalace = youDuBranch ? palaceForBranch(ctx.palaces, youDuBranch) : undefined;
+  const luDuPalace = luDuBranch ? palaceForBranch(ctx.palaces, luDuBranch) : undefined;
 
   if (youDuBranch && luDuBranch && youDuPalace && luDuPalace) {
     out.push({
@@ -1660,10 +1625,10 @@ function pushStrategicDirectionCombos(ctx: PatternComboContext, out: QimenPatter
   const xunShouGanZhi = getXunShouGanZhi(ctx.activeGanZhi);
   const tianMuDiEr = xunShouGanZhi ? tianMuDiErByXun[xunShouGanZhi] : undefined;
   const tianMuPalace = tianMuDiEr
-    ? getPalaceByBranch(ctx.jiuGongGe, tianMuDiEr.tianMu.branch)
+    ? palaceForBranch(ctx.palaces, tianMuDiEr.tianMu.branch)
     : undefined;
   const diErPalace = tianMuDiEr
-    ? getPalaceByBranch(ctx.jiuGongGe, tianMuDiEr.diEr.branch)
+    ? palaceForBranch(ctx.palaces, tianMuDiEr.diEr.branch)
     : undefined;
   if (ctx.activeGanZhi && xunShouGanZhi && tianMuDiEr && tianMuPalace && diErPalace) {
     out.push({
@@ -1679,8 +1644,8 @@ function pushStrategicDirectionCombos(ctx: PatternComboContext, out: QimenPatter
   }
 
   const guXu = xunShouGanZhi ? guXuByXun[xunShouGanZhi] : undefined;
-  const guLabels = guXu ? getBranchPalaceLabels(ctx.jiuGongGe, guXu.gu) : undefined;
-  const xuLabels = guXu ? getBranchPalaceLabels(ctx.jiuGongGe, guXu.xu) : undefined;
+  const guLabels = guXu ? getBranchPalaceLabels(ctx.palaces, guXu.gu) : undefined;
+  const xuLabels = guXu ? getBranchPalaceLabels(ctx.palaces, guXu.xu) : undefined;
   if (ctx.activeGanZhi && xunShouGanZhi && guXu && guLabels && xuLabels) {
     out.push({
       key: 'combo:xunGuXu',
@@ -1694,7 +1659,7 @@ function pushStrategicDirectionCombos(ctx: PatternComboContext, out: QimenPatter
     });
   }
 
-  const tianMa = getTianMaLabels(ctx.jiuGongGe, monthGeneral, ctx.hourBranch);
+  const tianMa = getTianMaLabels(ctx.palaces, monthGeneral, ctx.hourBranch);
   if (ctx.monthBranch && ctx.hourBranch && tianMa) {
     out.push({
       key: 'combo:tianMaDirection',
@@ -1705,7 +1670,7 @@ function pushStrategicDirectionCombos(ctx: PatternComboContext, out: QimenPatter
     });
   }
 
-  const tianGang = getTianGangLabels(ctx.jiuGongGe, monthGeneral, ctx.hourBranch);
+  const tianGang = getTianGangLabels(ctx.palaces, monthGeneral, ctx.hourBranch);
   if (ctx.monthBranch && ctx.hourBranch && tianGang) {
     out.push({
       key: 'combo:tianGangTime',
@@ -1718,7 +1683,7 @@ function pushStrategicDirectionCombos(ctx: PatternComboContext, out: QimenPatter
 
   const tianGangBranch = tianGang?.targetBranches[0];
   const tianGangPalace = tianGangBranch
-    ? getPalaceByBranch(ctx.jiuGongGe, tianGangBranch)
+    ? palaceForBranch(ctx.palaces, tianGangBranch)
     : undefined;
   const lostRoute = tianGangBranch ? getMengZhongJiRoute(tianGangBranch) : undefined;
   if (
@@ -1742,9 +1707,9 @@ function pushStrategicDirectionCombos(ctx: PatternComboContext, out: QimenPatter
     });
   }
 
-  const tianSanMen = getTianSanMenLabels(ctx.jiuGongGe, monthGeneral, ctx.hourBranch);
+  const tianSanMen = getTianSanMenLabels(ctx.palaces, monthGeneral, ctx.hourBranch);
   const diSiHuLabels =
-    ctx.monthBranch && ctx.hourBranch ? getDiSiHuLabels(ctx.jiuGongGe, ctx.hourBranch) : undefined;
+    ctx.monthBranch && ctx.hourBranch ? getDiSiHuLabels(ctx.palaces, ctx.hourBranch) : undefined;
   if (ctx.monthBranch && ctx.hourBranch && tianSanMen && diSiHuLabels) {
     out.push({
       key: 'combo:tianSanMenDiSiHu',
@@ -1758,7 +1723,7 @@ function pushStrategicDirectionCombos(ctx: PatternComboContext, out: QimenPatter
   const dayStem = ctx.dayStem || ctx.dayGanZhi?.charAt(0);
   const dayBranch = ctx.dayBranch || ctx.dayGanZhi?.charAt(1);
   const earthPrivateDoor = getEarthPrivateDoorLabels(
-    ctx.jiuGongGe,
+    ctx.palaces,
     dayStem,
     dayBranch,
     monthGeneral,
@@ -1778,7 +1743,7 @@ function pushStrategicDirectionCombos(ctx: PatternComboContext, out: QimenPatter
     });
   }
 
-  const tingTingBaiJian = getTingTingBaiJianLabels(ctx.jiuGongGe, monthGeneral, ctx.hourBranch);
+  const tingTingBaiJian = getTingTingBaiJianLabels(ctx.palaces, monthGeneral, ctx.hourBranch);
   if (ctx.monthBranch && ctx.hourBranch && tingTingBaiJian) {
     out.push({
       key: 'combo:tingTingBaiJian',
@@ -1793,10 +1758,10 @@ function pushStrategicDirectionCombos(ctx: PatternComboContext, out: QimenPatter
   }
 
   const qingLongStem = xunShouGanZhi ? dunJiaStemByXun[xunShouGanZhi] : undefined;
-  const tianMenPalace = findTianStemPalace(ctx.jiuGongGe, '戊');
-  const diHuPalace = findTianStemPalace(ctx.jiuGongGe, '己');
-  const guoTaiYinPalace = findTianStemPalace(ctx.jiuGongGe, '丁');
-  const qingLongPalace = findTianStemPalace(ctx.jiuGongGe, qingLongStem);
+  const tianMenPalace = ctx.palaces.byHeavenStem['戊'];
+  const diHuPalace = ctx.palaces.byHeavenStem['己'];
+  const guoTaiYinPalace = ctx.palaces.byHeavenStem['丁'];
+  const qingLongPalace = qingLongStem ? ctx.palaces.byHeavenStem[qingLongStem] : undefined;
   if (
     ctx.activeGanZhi &&
     xunShouGanZhi &&
@@ -1823,12 +1788,12 @@ function pushStrategicDirectionCombos(ctx: PatternComboContext, out: QimenPatter
   const campRolePalaces = qingLongStem
     ? [
         { role: '大将', label: `本旬六甲遁${qingLongStem}`, palace: qingLongPalace },
-        { role: '旗鼓', label: '天盘乙', palace: findTianStemPalace(ctx.jiuGongGe, '乙') },
-        { role: '士卒', label: '天盘丙', palace: findTianStemPalace(ctx.jiuGongGe, '丙') },
+        { role: '旗鼓', label: '天盘乙', palace: ctx.palaces.byHeavenStem['乙'] },
+        { role: '士卒', label: '天盘丙', palace: ctx.palaces.byHeavenStem['丙'] },
         { role: '伏兵', label: '天盘丁', palace: guoTaiYinPalace },
-        { role: '判断', label: '天盘辛', palace: findTianStemPalace(ctx.jiuGongGe, '辛') },
-        { role: '囚系粮储', label: '天盘壬', palace: findTianStemPalace(ctx.jiuGongGe, '壬') },
-        { role: '所藏', label: '天盘癸', palace: findTianStemPalace(ctx.jiuGongGe, '癸') },
+        { role: '判断', label: '天盘辛', palace: ctx.palaces.byHeavenStem['辛'] },
+        { role: '囚系粮储', label: '天盘壬', palace: ctx.palaces.byHeavenStem['壬'] },
+        { role: '所藏', label: '天盘癸', palace: ctx.palaces.byHeavenStem['癸'] },
       ]
     : [];
   if (
@@ -1882,7 +1847,7 @@ function pushStrategicDirectionCombos(ctx: PatternComboContext, out: QimenPatter
     ? daJiangJunBranchByYearBranch[ctx.yearBranch]
     : undefined;
   const daJiangJunPalace = daJiangJunBranch
-    ? getPalaceByBranch(ctx.jiuGongGe, daJiangJunBranch)
+    ? palaceForBranch(ctx.palaces, daJiangJunBranch)
     : undefined;
   if (ctx.yearBranch && daJiangJunBranch && daJiangJunPalace) {
     out.push({
@@ -1896,7 +1861,7 @@ function pushStrategicDirectionCombos(ctx: PatternComboContext, out: QimenPatter
   }
 
   const taiSuiPalace = ctx.yearBranch
-    ? getPalaceByBranch(ctx.jiuGongGe, ctx.yearBranch)
+    ? palaceForBranch(ctx.palaces, ctx.yearBranch)
     : undefined;
   if (ctx.yearBranch && taiSuiPalace) {
     out.push({
@@ -1910,7 +1875,7 @@ function pushStrategicDirectionCombos(ctx: PatternComboContext, out: QimenPatter
   }
 
   const yueJianPalace = ctx.monthBranch
-    ? getPalaceByBranch(ctx.jiuGongGe, ctx.monthBranch)
+    ? palaceForBranch(ctx.palaces, ctx.monthBranch)
     : undefined;
   if (ctx.monthBranch && yueJianPalace) {
     out.push({
@@ -1923,7 +1888,7 @@ function pushStrategicDirectionCombos(ctx: PatternComboContext, out: QimenPatter
     });
   }
 
-  const taiYinPalace = findGodPalace(ctx.jiuGongGe, '太阴');
+  const taiYinPalace = ctx.palaces.byGod['太阴'];
   if (taiYinPalace) {
     out.push({
       key: 'combo:taiYinDirection',
@@ -1935,7 +1900,7 @@ function pushStrategicDirectionCombos(ctx: PatternComboContext, out: QimenPatter
     });
   }
 
-  const liuHePalace = findGodPalace(ctx.jiuGongGe, '六合');
+  const liuHePalace = ctx.palaces.byGod['六合'];
   if (jiuTianPalace && jiuDiPalace && taiYinPalace && liuHePalace) {
     out.push({
       key: 'combo:fourGodDirections',
@@ -1951,7 +1916,7 @@ function pushStrategicDirectionCombos(ctx: PatternComboContext, out: QimenPatter
     });
   }
 
-  const heKuiPalace = getPalaceByBranch(ctx.jiuGongGe, '戌');
+  const heKuiPalace = palaceForBranch(ctx.palaces, '戌');
   if (heKuiPalace) {
     out.push({
       key: 'combo:heKuiDirection',
@@ -1965,7 +1930,7 @@ function pushStrategicDirectionCombos(ctx: PatternComboContext, out: QimenPatter
 
   const wuJiang = ctx.dayBranch ? wuJiangDirectionByDayBranch[ctx.dayBranch] : undefined;
   if (ctx.dayBranch && wuJiang) {
-    const palaceName = getPalaceName(ctx.jiuGongGe, wuJiang.palace);
+    const palaceName = getPalaceName(ctx.palaces, wuJiang.palace);
     out.push({
       key: 'combo:wuJiangDirection',
       name: '五将方',
@@ -1989,8 +1954,8 @@ function pushStrategicDirectionCombos(ctx: PatternComboContext, out: QimenPatter
 
   const xiongBranch = ctx.monthBranch ? xiongBranchByMonthBranch[ctx.monthBranch] : undefined;
   const ciBranch = xiongBranch ? clashBranch(xiongBranch) : undefined;
-  const xiongPalace = xiongBranch ? getPalaceByBranch(ctx.jiuGongGe, xiongBranch) : undefined;
-  const ciPalace = ciBranch ? getPalaceByBranch(ctx.jiuGongGe, ciBranch) : undefined;
+  const xiongPalace = xiongBranch ? palaceForBranch(ctx.palaces, xiongBranch) : undefined;
+  const ciPalace = ciBranch ? palaceForBranch(ctx.palaces, ciBranch) : undefined;
 
   if (ctx.monthBranch && xiongBranch && ciBranch && xiongPalace && ciPalace) {
     out.push({
@@ -2008,7 +1973,7 @@ function pushStrategicDirectionCombos(ctx: PatternComboContext, out: QimenPatter
   const attackAvoidance = ctx.dayStem ? attackAvoidanceByDayStem[ctx.dayStem] : undefined;
   if (attackAvoidance) {
     const palaceNames = attackAvoidance.palaces.map((palace) =>
-      getPalaceName(ctx.jiuGongGe, palace),
+      getPalaceName(ctx.palaces, palace),
     );
     out.push({
       key: 'combo:dayStemAttackAvoidance',
@@ -2023,14 +1988,17 @@ function pushStrategicDirectionCombos(ctx: PatternComboContext, out: QimenPatter
   }
 }
 
-export function detectQimenPatternCombos(ctx: PatternComboContext): QimenPatternCombo[] {
+export function detectQimenPatternCombos(context: PatternComboContext, palaces = indexQimenPalaces(context.jiuGongGe)): QimenPatternCombo[] {
+  const ctx = { ...context, palaces };
   const out: QimenPatternCombo[] = [];
   pushPalaceCombos(ctx, out);
   pushNamedCombos(ctx, out);
   pushXingDeKaiHeCombo(ctx, out);
-  pushStarPalaceHostGuestCombo(ctx, out);
-  pushDoorPalaceHostGuestCombo(ctx, out);
-  pushStarDoorHostGuestInjuryCombo(ctx, out);
+  const stars = getStarPalaceHostGuestEntries(ctx.jiuGongGe);
+  const doors = getDoorPalaceHostGuestEntries(ctx.jiuGongGe);
+  pushStarPalaceHostGuestCombo(stars, out);
+  pushDoorPalaceHostGuestCombo(doors, out);
+  pushStarDoorHostGuestInjuryCombo(stars, doors, out);
   pushDoorSeasonQiCombo(ctx, out);
   pushObjectClueCombo(ctx, out);
   pushStemPressureCombo(ctx, out);

@@ -1,21 +1,23 @@
+import { canReplayChinaHistoricalDst, verifyWithCompatPlan } from '../reprompt/compat-runner';
 import type { z } from 'zod';
 import type { qizhengInput } from '../schema';
 import { sameJsonValue } from '../json-value';
 import { resolveQizhengOptions } from './defaults';
-import { correctBirthClock, resolveBirthClock } from './birth-time';
-import { getTwentyEightStarSevenStar, getYearSixtyCycle } from './ganzhi-foundation';
+import { birthSolarDateLineDays, birthTimezoneMinutes, correctBirthClock, isChinaHistoricalDstZone, legacyUnwrappedBirthClock, resolveBirthClock } from './birth-time';
+import { getTwentyEightStarSevenStar, getYearSixtyCycle, isKe, isSheng } from './ganzhi-foundation';
 import { EARTHLY_BRANCHES, getVoidBranches } from './calendar';
 import { inferFortuneScope } from '../router-model/fortune-scope';
-import { getCivilDateTimeAtFixedOffset } from './huangji/civil-time';
+import { locateInCyclicIntervals, normalizeDegrees, shortestArcDegrees } from './astronomy/circle-math';
+import { civilDateAtReference, civilDateTimeToUtcTimestamp, formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './huangji/civil-time';
 import { mansionBoundaries, locateMansion } from './qizheng/mansions';
 import { ascendantLongitude, positionsAt, skyAt } from './qizheng/positions';
 import { resolveFlowTime, resolveFlowWindow } from './qizheng/flow-time';
-import { timeLords } from './qizheng/time-lords';
-import { browserQizhengPeriodDataset, qizhengPeriodShardName } from '../qizheng-period-data';
+import { qizhengBirthdayMinorLimit, timeLords } from './qizheng/time-lords';
+import { browserQizhengPeriodDataset, qizhengPeriodDataVersion, qizhengPeriodShardName } from '../qizheng-period-data';
 import type { RuntimeContext } from '../runtime-context';
 import { scanPeriodEvents, unpackPrecomputedYearlyWindow } from './qizheng/period-events';
-import { solarIllumination } from './astronomy/solar-illumination';
-import { QIZHENG_PALACE_RULERS as masters, qizhengEnNan, qizhengShensha, qizhengStarName, qizhengStarElement, qizhengTenStemTransforms } from './qizheng/tradition';
+import { createSolarIlluminationCalculator, solarIllumination } from './astronomy/solar-illumination';
+import { QIZHENG_PALACE_RULERS as masters, qizhengDignityLabels, qizhengDignityStates, qizhengEnNan, qizhengShensha, qizhengStarName, qizhengStarElement, qizhengTenStemTransforms } from './qizheng/tradition';
 import { detectQizhengPatterns } from './qizheng/patterns';
 import { qizhengMoonPhase } from './qizheng/moon-phase';
 import { qizhengFocus } from './qizheng/prompt-focus';
@@ -44,59 +46,129 @@ type Input = z.infer<typeof qizhengInput>;
 type Source = Pick<Input, 'birth' | 'gender' | 'flow' | 'periodEvents' | 'options' | 'prompt'>;
 const signs = [...'戌酉申未午巳辰卯寅丑子亥'];
 const palaces = ['命宫', '财帛', '兄弟', '田宅', '男女', '奴仆', '妻妾', '疾厄', '迁移', '官禄', '福德', '相貌'];
-const dignities: Record<string, readonly [string, string, string, string]> = {
-  日: ['戌', '巳', '寅', '午'], 月: ['戌', '酉', '亥', '未'], 水: ['午', '子巳', '辰', '巳申'],
-  金: ['辰', '午亥', '午', '辰酉'], 火: ['卯', '丑', '申', '卯戌'], 木: ['亥', '未亥', '未', '亥寅'], 土: ['丑', '卯辰', '午', '子丑'],
-};
 const aspects = [{ type: '同宫', angle: 0, orb: 8 }, { type: '六合', angle: 60, orb: 4 }, { type: '四正', angle: 90, orb: 6 }, { type: '三方', angle: 120, orb: 6 }, { type: '对照', angle: 180, orb: 8 }] as const;
 const labels: Record<string, string> = { general: '通用', relationship: '感情', career: '事业', wealth: '财运', health: '身心', family: '家庭', academic: '学业', timing: '时机' };
 
 type Palace = { palace: string; signIndex: number; signBranch: string };
-function starsAt(timestamp: number, natalPalaces: Palace[], positions = positionsAt(timestamp), boundaries = mansionBoundaries(new Date(timestamp))) {
-  const stars = positions.map((star) => {
-    const signIndex = Math.floor(star.longitude / 30), signBranch = signs[signIndex], mansion = locateMansion(star.longitude, boundaries);
-    const labels = ['庙', '旺', '喜', '乐'];
-    const states = star.key ? dignities[star.key].flatMap((branches, index) => branches.includes(signBranch) ? [labels[index]] : []) : [];
-    return { ...star, ...mansion, sevenStar: getTwentyEightStarSevenStar(mansion.xiu), signIndex, signBranch,
-      palace: natalPalaces.find((palace) => palace.signIndex === signIndex)!.palace, dignity: star.key ? states.join('/') || '平' : '—' };
+function starsAt(natalPalaces: Palace[], { positions, boundaries, mansionLongitudes }: FlowSky) {
+  return positions.map((star) => {
+    // These longitudes come from the sorted, continuous mansion model. Share
+    // the longitude table across every star in this sample.
+    const target = normalizeDegrees(star.longitude);
+    const mansion = boundaries[locateInCyclicIntervals(target, mansionLongitudes, 1, 1e-9)];
+    const xiuDegree = shortestArcDegrees(target, mansion.longitude) <= 1e-9 ? 0 : normalizeDegrees(target - mansion.longitude);
+    const signIndex = Math.floor(star.longitude / 30), signBranch = signs[signIndex];
+    const dignityStates = star.key ? qizhengDignityStates(star.key, signBranch) : [];
+    return { ...star, xiu: mansion.mansion, xiuDegree, sevenStar: getTwentyEightStarSevenStar(mansion.mansion), signIndex, signBranch,
+      palace: natalPalaces.find((palace) => palace.signIndex === signIndex)!.palace, dignityStates, dignity: star.key ? dignityStates.map((state) => qizhengDignityLabels[state]).join('/') || '平' : '—' };
   });
-  return { boundaries, stars };
 }
-type Star = ReturnType<typeof starsAt>['stars'][number];
+type Star = ReturnType<typeof starsAt>[number];
 function matchAspect(first: Star, second: Star, cross: boolean) {
   const raw = Math.abs(first.longitude - second.longitude), angle = Math.min(raw, 360 - raw);
-  const rule = aspects.map((item) => ({ ...item, deviation: Math.abs(angle - item.angle) })).filter((item) => item.deviation <= item.orb).sort((a, b) => a.deviation / a.orb - b.deviation / b.orb)[0];
+  // The aspect windows are disjoint, so at most one rule can match.
+  const rule = aspects.find(({ angle: exact, orb }) => Math.abs(angle - exact) <= orb);
   if (!rule) return [];
-  const ratio = rule.deviation / rule.orb;
+  const deviation = Math.abs(angle - rule.angle);
+  const ratio = deviation / rule.orb;
   return [{ star1: `${cross ? '流曜' : ''}${first.name}`, star2: `${cross ? '本命' : ''}${second.name}`, type: rule.type, exactAngle: rule.angle,
-    actualAngle: Number(angle.toFixed(4)), orb: Number(rule.deviation.toFixed(4)), allowedOrb: rule.orb, orbRatio: Number(ratio.toFixed(4)),
+    actualAngle: Number(angle.toFixed(4)), orb: Number(deviation.toFixed(4)), allowedOrb: rule.orb, orbRatio: Number(ratio.toFixed(4)),
     closeness: ratio <= 1 / 3 ? '紧密' as const : ratio <= 2 / 3 ? '中等' as const : '宽松' as const,
     precisionClass: first.precision === '现代天文计算' && second.precision === '现代天文计算' ? '同层现代天文' as const : '混合模型' as const }];
 }
 const sortAspects = (items: ReturnType<typeof matchAspect>) => items.sort((a, b) => a.orbRatio - b.orbRatio || a.orb - b.orb);
 
-type FlowSky = { positions: ReturnType<typeof positionsAt>; boundaries: ReturnType<typeof mansionBoundaries> };
+type FlowSky = {
+  positions: ReturnType<typeof positionsAt>;
+  boundaries: ReturnType<typeof mansionBoundaries>;
+  mansionLongitudes: number[];
+};
+const recentSky = new Map<string, FlowSky>();
+
+function exactSky(timestamp: number, options: ReturnType<typeof resolveQizhengOptions>) {
+  // Geocentric samples depend only on the instant and node model. They contain
+  // no palaces or request-specific data, and starsAt copies them for each chart.
+  const key = `${options.nodeModel}:${timestamp}`;
+  let sky = recentSky.get(key);
+  if (!sky) {
+    const boundaries = mansionBoundaries(new Date(timestamp));
+    sky = { positions: positionsAt(timestamp, options), boundaries, mansionLongitudes: boundaries.map(({ longitude }) => longitude) };
+    if (recentSky.size >= 128) recentSky.delete(recentSky.keys().next().value!);
+    recentSky.set(key, sky);
+  }
+  return sky;
+}
+
+const recentSolarDays = new Map<string, ReturnType<typeof createSolarIlluminationCalculator>>();
+
+function natalIllumination(input: Parameters<typeof solarIllumination>[0]) {
+  const { year, month, day, latitude, longitude, timeZoneId, timezone } = input;
+  const key = JSON.stringify([year, month, day, latitude, longitude, timeZoneId ?? timezone]);
+  let calculate = recentSolarDays.get(key);
+  if (!calculate) {
+    calculate = createSolarIlluminationCalculator();
+    if (recentSolarDays.size >= 32) recentSolarDays.delete(recentSolarDays.keys().next().value!);
+    recentSolarDays.set(key, calculate);
+  }
+  return calculate(input);
+}
 type CalculationContext = Pick<RuntimeContext, 'qizhengPeriodData'> & {
   solarIllumination?: typeof solarIllumination;
   moonPhase?: typeof qizhengMoonPhase;
   flowSky?: Map<string, FlowSky>;
+  resolvedFlowTime?: ReturnType<typeof resolveFlowTime>;
 };
-export async function calculateQizhengData(source: Source, context?: CalculationContext) {
+function qizhengBirthBasis(
+  birth: Source['birth'],
+  resolved: Pick<ReturnType<typeof resolveBirthClock>, 'utcTimestamp' | 'localDateTime' | 'timezone'>,
+  civilTimezone: number,
+  palaceClock: ReturnType<typeof getCivilDateTimeAtFixedOffset>,
+  trueSolarCorrection: Awaited<ReturnType<typeof correctBirthClock>>['correction'],
+  timeBranchIndex: number,
+) {
+  const { utcTimestamp, localDateTime, timezone } = resolved;
+  return { utcTimestamp, utcDateTime: new Date(utcTimestamp).toISOString(), localDateTime, timezone,
+    ...(civilTimezone !== timezone ? { civilTimezone } : {}),
+    timeZoneId: birth.timeZoneId ?? null, latitude: birth.latitude, longitude: birth.longitude, palaceTimeStandard: birth.timeStandard ?? 'civil',
+    palaceClock, trueSolarCorrection: trueSolarCorrection ?? null, timeBranchIndex };
+}
+
+type QizhengCalculationOptions = {
+  legacyDayWindow?: boolean;
+  legacyAsiaShanghaiDst?: boolean;
+  resolvedInstant?: { timestamp: number; civilTimezone: number };
+  verifyNatal?: (basis: ReturnType<typeof qizhengBirthBasis>, stars: Star[]) => void;
+};
+
+export async function calculateQizhengData(source: Source, context?: CalculationContext, options?: QizhengCalculationOptions) {
+  const { legacyDayWindow, legacyAsiaShanghaiDst, resolvedInstant } = options ?? {};
   const input = { birth: source.birth, ...(source.gender ? { gender: source.gender } : {}), ...(source.flow ? { flow: source.flow } : {}), ...(source.periodEvents !== undefined ? { periodEvents: source.periodEvents } : {}), ...(source.options ? { options: source.options } : {}), ...(source.prompt ? { prompt: source.prompt } : {}) }, birth = input.birth;
   const clock = { year: birth.year, month: birth.month, day: birth.day, hour: birth.hour, minute: birth.minute, second: birth.second ?? 0,
     timezone: birth.timezone, timeZoneId: birth.timeZoneId, timeStandard: birth.timeStandard, ...(birth.timeStandard === 'true-solar' ? { longitude: birth.longitude } : {}) };
-  const resolved = resolveBirthClock(clock), corrected = await correctBirthClock(clock, resolved), timestamp = resolved.utcTimestamp;
+  const resolved = resolvedInstant ? (() => {
+    const { timestamp: utcTimestamp, civilTimezone } = resolvedInstant;
+    const timezone = !legacyAsiaShanghaiDst && isChinaHistoricalDstZone(birth.timeZoneId) && civilTimezone === 9
+      ? 8 : birth.timeZoneId ? civilTimezone : birthTimezoneMinutes(civilTimezone) / 60;
+    const localTime = getCivilDateTimeAtFixedOffset(new Date(utcTimestamp), timezone);
+    return { utcTimestamp, utcDateTime: new Date(utcTimestamp).toISOString(), localTime,
+      localDateTime: formatCivilDateTime(localTime), timezone, civilTimezone };
+  })() : resolveBirthClock(clock, { legacyAsiaShanghaiDst });
+  const corrected = await correctBirthClock(clock, resolved), timestamp = resolved.utcTimestamp;
+  const civilTimezone = ('civilTimezone' in resolved ? resolved.civilTimezone : undefined) ?? resolved.timezone;
   const wall = getCivilDateTimeAtFixedOffset(new Date(corrected.timestamp), resolved.timezone);
   const timeBranchIndex = Math.floor((wall.hour + 1) / 2) % 12;
   const resolvedOptions = resolveQizhengOptions(source.options);
-  const locations = positionsAt(timestamp, resolvedOptions);
+  const natalSky = exactSky(timestamp, resolvedOptions);
+  const { positions: locations, boundaries } = natalSky;
   const sunSign = Math.floor(locations[0].longitude / 30), moonSign = Math.floor(locations[1].longitude / 30);
   const useAscendant = resolvedOptions.mingGongMethod === 'ascendant';
   const ascLon = useAscendant ? ascendantLongitude(timestamp, birth.latitude, birth.longitude) : undefined;
   const mingGong = useAscendant ? Math.floor(ascLon! / 30) % 12 : (sunSign - 3 + timeBranchIndex + 12) % 12;
   const shenGong = (moonSign - timeBranchIndex + 9 + 12) % 12;
   const twelvePalaces = palaces.map((palace, index) => ({ palace, signIndex: (mingGong + index) % 12, signBranch: signs[(mingGong + index) % 12] }));
-  const { boundaries, stars } = starsAt(timestamp, twelvePalaces, locations);
+  const stars = starsAt(twelvePalaces, natalSky);
+  const basis = qizhengBirthBasis(birth, resolved, civilTimezone, wall, corrected.correction, timeBranchIndex);
+  options?.verifyNatal?.(basis, stars);
   const sunDegreeInSign = locations[0].longitude % 30;
   const mingDuDegreeInSign = useAscendant ? ascLon! % 30 : sunDegreeInSign;
   const mingDuLongitude = useAscendant ? ascLon! : (mingGong * 30 + sunDegreeInSign) % 360;
@@ -111,10 +183,13 @@ export async function calculateQizhengData(source: Source, context?: Calculation
     duZhu: getTwentyEightStarSevenStar(mingDuMansion.xiu),
   };
   const relations = sortAspects(stars.flatMap((first, index) => stars.slice(index + 1).flatMap((second) => matchAspect(first, second, false))));
-  const illumination = (context?.solarIllumination ?? solarIllumination)({ timestamp, year: birth.year, month: birth.month, day: birth.day, latitude: birth.latitude, longitude: birth.longitude, timezone: resolved.timezone, timeZoneId: birth.timeZoneId });
+  const solarInput = { timestamp, year: birth.year, month: birth.month, day: birth.day, latitude: birth.latitude, longitude: birth.longitude, timezone: resolved.timezone, timeZoneId: birth.timeZoneId };
+  const illumination = (legacyDayWindow
+    ? solarIllumination(solarInput, { legacyWindow: true })
+    : (context?.solarIllumination ?? natalIllumination)(solarInput)) as ReturnType<typeof solarIllumination>;
   const moonPhase = (context?.moonPhase ?? qizhengMoonPhase)(timestamp);
   const mingZhu = masters[signs[mingGong]];
-  const shensha = qizhengShensha(timestamp, resolved.timezone, { hourBranch: EARTHLY_BRANCHES[timeBranchIndex] });
+  const shensha = qizhengShensha(timestamp, civilTimezone, { hourBranch: EARTHLY_BRANCHES[timeBranchIndex] }, birth.timeZoneId);
   const enNan = qizhengEnNan({ daylight: illumination.daylight, mingZhu, stars, aspects: relations });
   const tenStemTransforms = qizhengTenStemTransforms({ yearStem: shensha.basis.yearGanZhi[0], mingZhu, mingDu, stars, palaces: twelvePalaces });
   const patterns = detectQizhengPatterns({
@@ -122,23 +197,24 @@ export async function calculateQizhengData(source: Source, context?: Calculation
     mingZhu, mingDu, transforms: tenStemTransforms.transforms, shensha: [...shensha.stars, ...shensha.extendedStars],
     voidBranches: getVoidBranches(shensha.basis.dayGanZhi),
   }).filter((pattern) => pattern.matched);
-  const flowTime = input.flow ? resolveFlowTime(input.flow, birth) : null;
+  const flowTime = input.flow ? context?.resolvedFlowTime ?? resolveFlowTime(input.flow, birth) : null;
   const limits = input.gender ? timeLords({
     gender: input.gender, birthYear: birth.year, flowYear: flowTime?.flowYear ?? birth.year,
     birthTimestamp: timestamp, flowTimestamp: flowTime?.timestamp ?? timestamp, palaces: twelvePalaces,
+    birthTimezone: civilTimezone, flowTimezone: flowTime?.timezone ?? civilTimezone, timeZoneId: birth.timeZoneId,
     mingDu: { degreeInSign: mingDuDegreeInSign }, mansionBoundaries: boundaries,
   }) : null;
   const flowing = flowTime ? await (async () => {
     const key = `${resolvedOptions.nodeModel}:${flowTime.timestamp}`;
     let sky = context?.flowSky?.get(key);
     if (!sky) {
-      sky = { positions: positionsAt(flowTime.timestamp, resolvedOptions), boundaries: mansionBoundaries(new Date(flowTime.timestamp)) };
+      sky = exactSky(flowTime.timestamp, resolvedOptions);
       context?.flowSky?.set(key, sky);
     }
-    const result = starsAt(flowTime.timestamp, twelvePalaces, sky.positions, sky.boundaries);
+    const flowStars = starsAt(twelvePalaces, sky);
     let period: ReturnType<typeof scanPeriodEvents> | null = null;
     if (input.periodEvents && input.flow) {
-      const window = resolveFlowWindow(input.flow, birth, flowTime);
+      const window = resolveFlowWindow(input.flow, birth, flowTime, legacyDayWindow ? { legacyWindow: true } : undefined);
       const { nodeModel } = resolvedOptions;
       let precomputedWindow: ReturnType<typeof unpackPrecomputedYearlyWindow> | undefined;
       if (input.flow.kind === 'year') {
@@ -152,37 +228,31 @@ export async function calculateQizhengData(source: Source, context?: Calculation
           if (!load && typeof __MINGYU_BROWSER_ASSETS__ !== 'undefined' && __MINGYU_BROWSER_ASSETS__) {
             load = browserQizhengPeriodDataset;
           }
-          if (load) precomputedWindow = unpackPrecomputedYearlyWindow(await load(shard), year, nodeModel, window.startUtcMs, window.endUtcMs);
+          if (load) precomputedWindow = unpackPrecomputedYearlyWindow(await load(shard), year, nodeModel, window.startUtcMs, window.endUtcMs, qizhengPeriodDataVersion);
         }
       }
       period = scanPeriodEvents({ ...window, timezone: birth.timezone ?? flowTime.timezone, timeZoneId: birth.timeZoneId, nodeModel, natalStars: stars, palaces: twelvePalaces, precomputedWindow });
     }
-    return { time: flowTime, mansionBoundaries: context?.flowSky ? result.boundaries.map((boundary) => ({ ...boundary })) : result.boundaries, stars: result.stars,
-      transits: sortAspects(result.stars.flatMap((first) => stars.flatMap((second) => matchAspect(first, second, true)))), period,
+    return { time: { ...flowTime }, mansionBoundaries: sky.boundaries.map((boundary) => ({ ...boundary })), stars: flowStars,
+      transits: sortAspects(flowStars.flatMap((first) => stars.flatMap((second) => matchAspect(first, second, true)))), period,
       limitation: period ? '流曜盘为单点；周期事件仅覆盖所列星曜与相位。' : '仅列目标时刻流曜与本命吊照，不代表整个周期；未启用周期事件扫描。' }; })() : null;
-  return { input, basis: { utcTimestamp: timestamp, utcDateTime: new Date(timestamp).toISOString(), localDateTime: resolved.localDateTime, timezone: resolved.timezone,
-    timeZoneId: birth.timeZoneId ?? null, latitude: birth.latitude, longitude: birth.longitude, palaceTimeStandard: birth.timeStandard ?? 'civil', palaceClock: wall,
-    trueSolarCorrection: corrected.correction ?? null, timeBranchIndex },
+  return { input, basis,
     mansionModel: { epoch: 'J2000 / ICRS', source: 'SIMBAD 距星坐标和自行；Astronomy Engine J2000 到目标日期真黄道变换', limitation: '现代距星坐标复原不等于某一历史历元的古赤道距度表；距宿界 1e-9° 内按边界处理。' },
-    mansionBoundaries: boundaries, stars, mingGong, shenGong, mingZhu, mingDu, twelvePalaces, aspects: relations, shensha, enNan, tenStemTransforms, patterns,
+    mansionBoundaries: boundaries.map((boundary) => ({ ...boundary })), stars, mingGong, shenGong, mingZhu, mingDu, twelvePalaces, aspects: relations, shensha, enNan, tenStemTransforms, patterns,
     illumination, moonPhase, flowing, timeLords: limits,
     sky: { ...skyAt(timestamp, birth.latitude, birth.longitude), moonPhaseDegrees: moonPhase.phaseAngleDegrees, moonIlluminationFraction: moonPhase.illuminationFraction },
-    limitations: ['洞微交限采用命度三度折一年；童限岁数及化曜格局按所列规则解释。', '紫炁为传统均速模型，罗睺/计都取北交点（升交点）/南交点（降交点）；安身宫依《星平会海》逆数法（《果老星宗》另重太阴所躔之宫），庙旺与吊照为传统规则，不证明现实结果。', ...(useAscendant && Math.abs(birth.latitude) > 66.5 ? ['纬度绝对值超过66.5度时，地平真上升点存在拱极跳变风险，立命度仅供参考。'] : []), '真太阳时仅用于命身宫与斗杓的生时，不改变天体计算瞬时或神煞的民用日干。'] };
+    limitations: ['洞微命宫年分采用近似式 10 + 宫内命度 / 3；童限岁数及化曜格局按所列规则解释。', '紫炁为传统均速模型，罗睺/计都取北交点（升交点）/南交点（降交点）；安身宫依《星平会海》逆数法（《果老星宗》另重太阴所躔之宫），庙旺与吊照为传统规则，不证明现实结果。', ...(useAscendant && Math.abs(birth.latitude) > 66.5 ? ['纬度绝对值超过66.5度时，地平真上升点存在拱极跳变风险，立命度仅供参考。'] : []), '真太阳时仅用于命身宫与斗杓的生时，不改变天体计算瞬时或神煞的民用日干。'] };
 }
-type Data = Awaited<ReturnType<typeof calculateQizhengData>>;
-const qizhengWeakPalaces: Record<string, string> = {
-  日: '子辰', 月: '卯丑', 水: '寅亥', 金: '卯戌', 火: '辰酉', 木: '巳申', 土: '午未',
-};
-const elementSheng: Record<string, string> = { 木: '火', 火: '土', 土: '金', 金: '水', 水: '木' };
-const elementKe: Record<string, string> = { 木: '土', 土: '水', 水: '火', 火: '金', 金: '木' };
+export type QizhengData = Awaited<ReturnType<typeof calculateQizhengData>>;
+type Data = QizhengData;
 
 function buildQizhengPatternRelations(data: Data): string {
   const starByName = new Map(data.stars.map((star) => [qizhengStarName(star.name), star]));
   const resolveStar = (name: string) => starByName.get(qizhengStarName(name));
 
   const starState = (s: Star): { strong: boolean; weak: boolean; label: string } => {
-    const isStrong = /庙|旺|喜|乐/.test(s.dignity);
-    const isFall = Boolean(s.key && qizhengWeakPalaces[s.key]?.includes(s.signBranch));
+    const isStrong = s.dignityStates.some((state) => state !== 'fall');
+    const isFall = s.dignityStates.includes('fall');
     const tags: string[] = [];
     if (isStrong) tags.push(s.dignity);
     else if (isFall) tags.push('参考失陷(西占)');
@@ -218,11 +288,11 @@ function buildQizhengPatternRelations(data: Data): string {
       ? '命主与度主同星（气脉归一）'
       : mingElem === duElem
         ? '命主与度主五行比和'
-        : elementSheng[duElem] === mingElem
+        : isSheng(duElem, mingElem)
           ? '度主生命主（得度相扶）'
-          : elementSheng[mingElem] === duElem
+          : isSheng(mingElem, duElem)
             ? '命主生度主（气泄于度）'
-            : elementKe[duElem] === mingElem
+            : isKe(duElem, mingElem)
               ? '度主克命主（内耗受制）'
               : '命主克度主（以主制用）';
     const asp = mingStar.name === duStar.name ? null : aspectBetween(mingStar, duStar);
@@ -357,7 +427,7 @@ function qizhengUpgradeHighlights(data: Data, limit: NonNullable<Data['timeLords
     role === '天禄' || role === '天刑' || protectsMing || harmsMing || turnsDifficult);
   return [
     `${data.tenStemTransforms.yearStem}干化曜：${transformations.map((item) => `${item.role}${item.star}${item.harmsMing ? '克命' : item.turnsDifficult ? '转难' : item.protectsMing ? '护命' : ''}`).join('、')}。`,
-    `古典格局：${data.patterns.map((pattern) => pattern.name).join('、') || '所核十二格未见成格'}。`,
+    `古典格局：${data.patterns.map((pattern) => pattern.name).join('、') || '所核格局未见成格'}。`,
     limit ? `${hasFlow ? '流曜参考' : '出生基准'}洞微大限：${describeMeasuredLimit(limit)}。` : '',
   ].filter(Boolean);
 }
@@ -374,12 +444,16 @@ function buildQizhengCompactFortune(
   question: string,
   flowing: Data['flowing'],
   limits: Data['timeLords'],
+  referenceTime?: string,
 ): string {
   const birthYear = data.input.birth.year;
-  const refYear = flowing?.time.flowYear;
-  const refTs = flowing?.time.timestamp;
+  const reference = flowing ? new Date(flowing.time.timestamp) : referenceTime;
+  const civilReference = reference && Number.isFinite(new Date(reference).getTime())
+    ? civilDateAtReference(reference, data.input.birth, 8) : undefined;
+  // The question parser reads its reference timestamp as a Beijing civil date.
+  const refTs = civilReference && civilDateTimeToUtcTimestamp(civilReference, 8);
   const maxYear = 2200;
-  const fScope = inferFortuneScope(question, refYear, refTs, birthYear, undefined, { minYear: 1900, maxYear });
+  const fScope = inferFortuneScope(question, civilReference?.year, refTs, birthYear, undefined, { minYear: 1900, maxYear });
   if (fScope.granularity === 'natal') return '';
 
   let targetYears = fScope.years.filter((y) => y >= birthYear);
@@ -398,10 +472,10 @@ function buildQizhengCompactFortune(
   };
 
   let line1: string;
-  if (limits) {
-    const active = limits.dongweiStandard.activeLimit;
-    const dwMaster = masters[active.signBranch];
-    line1 = `洞微大限：${limits.nominalAge}虚岁行${active.signBranch}宫${active.palace}（${active.startAge}–${active.endAge}岁·主星${dwMaster}[${enNanRole(dwMaster)}]）｜流年太岁${limits.annualBranch}入${limits.annualPalace.palace}`;
+  const activeLimit = limits?.currentMajorLimit;
+  if (limits && activeLimit) {
+    const dwMaster = masters[activeLimit.signBranch];
+    line1 = `洞微大限：${limits.nominalAge}虚岁行${activeLimit.signBranch}宫${activeLimit.palace}（${activeLimit.startNominalAge.toFixed(2)}–${activeLimit.endNominalAge.toFixed(2)}虚岁·主星${dwMaster}[${enNanRole(dwMaster)}]）${flowing ? `｜流年太岁${limits.annualBranch}入${limits.annualPalace.palace}` : '｜出生基准'}`;
   } else {
     const refNominalAge = Math.max(1, fScope.referenceYear - birthYear + 1);
     let cursor = 1;
@@ -417,29 +491,33 @@ function buildQizhengCompactFortune(
     const cycleAge = ((refNominalAge - 1) % totalSpan) + 1;
     const active = stdLimits.find((item) => cycleAge >= item.startAge && cycleAge < item.endAge) ?? stdLimits.at(-1)!;
     const dwMaster = masters[active.signBranch];
-    line1 = `洞微大限：${refNominalAge}虚岁行${active.signBranch}宫${active.palace}（${active.startAge}–${active.endAge}岁·主星${dwMaster}[${enNanRole(dwMaster)}]·常法定式）｜命主${data.mingZhu}(${data.enNan.mingElement})`;
+    line1 = `洞微大限：${refNominalAge}虚岁行${active.signBranch}宫${active.palace}（${active.startAge}–${active.endAge}岁·主星${dwMaster}[${enNanRole(dwMaster)}]·命宫十五年定式参考）｜命主${data.mingZhu}(${data.enNan.mingElement})`;
   }
 
-  const yearEntries = [...new Set(targetYears)].flatMap((y) => {
-    const gz = getYearSixtyCycle(y);
-    let computed = y === flowing?.time.flowYear ? limits : null;
-    if (!computed && flowing && data.input.gender) {
-      const target = resolveFlowTime({ kind: 'year', year: y }, data.input.birth);
-      if (target.timestamp < data.basis.utcTimestamp) return [];
-      computed = timeLords({ gender: data.input.gender, birthYear, flowYear: y, birthTimestamp: data.basis.utcTimestamp, flowTimestamp: target.timestamp, palaces: data.twelvePalaces });
-    }
-    const nominalAge = computed?.nominalAge ?? y - birthYear + 1;
-    const minor = computed?.currentMinorLimit ?? data.twelvePalaces[(nominalAge - 1) % 12];
+  const yearEntries = [...new Set(targetYears)].map((y) => {
+    const target = y === flowing?.time.flowYear ? flowing.time : resolveFlowTime({ kind: 'year', year: y }, data.input.birth);
+    const minor = y === flowing?.time.flowYear && limits
+      ? limits.currentMinorLimit
+      : qizhengBirthdayMinorLimit(data.twelvePalaces, data.basis.utcTimestamp, Math.max(data.basis.utcTimestamp, target.timestamp),
+        (data.basis.civilTimezone ?? data.basis.timezone), target.timestamp < data.basis.utcTimestamp ? (data.basis.civilTimezone ?? data.basis.timezone) : target.timezone, data.input.birth.timeZoneId);
+    const gz = y === flowing?.time.flowYear && limits
+      ? limits.annualGanZhi
+      : target.timestamp < data.basis.utcTimestamp ? data.shensha.basis.yearGanZhi : getYearSixtyCycle(y);
     const masterShort = masters[minor.signBranch];
-    const role = enNanRole(masterShort);
-    const curTag = y === fScope.referenceYear ? '·当前' : '';
-    return `${y}${gz}(${nominalAge}虚岁·小限${minor.signBranch}${minor.palace}·主星${masterShort}[${role}]${curTag})`;
+    const curTag = flowing && y === flowing.time.flowYear ? '·当前' : '';
+    return `${y}${gz}(${minor.completedAge}周岁·小限${minor.signBranch}${minor.palace}·主星${masterShort}[${enNanRole(masterShort)}]${curTag})`;
   });
-  const line2 = `流年小限：${yearEntries.join('｜')}`;
+  const line2 = `流年小限：${yearEntries.join('｜')}（生日换岁，干支作立春对照）`;
   return `${line1}\n${line2}`;
 }
 
-export function renderQizhengData(data: Data, question: string, options: Input['prompt']) {
+export function renderQizhengData(data: Data, question: string, options: Input['prompt'], historical = false, referenceTime?: string) {
+  if (historical) {
+    const displayStars = (stars: Data['stars']) => previousQizhengStars(stars).map(({ dignity }, index) =>
+      ({ ...stars[index], dignity }));
+    data = { ...data, stars: displayStars(data.stars),
+      flowing: data.flowing && { ...data.flowing, stars: displayStars(data.flowing.stars) } };
+  }
   const topic = options?.topicId ?? 'general', subtopics = topics.subtopics as Record<string, { id: string; label: string }[]>;
   const subtopic = options?.subtopicId ? subtopics[topic]?.find((item) => item.id === options.subtopicId) : undefined;
   if (options?.subtopicId && !subtopic) throw new Error('所选子主题不属于当前主题。');
@@ -455,15 +533,20 @@ export function renderQizhengData(data: Data, question: string, options: Input['
   const measuredLimit = limits?.currentMajorLimit ?? null;
   const compactFortune = options?.scope === 'natal' || (flowing && !limits)
     ? ''
-    : buildQizhengCompactFortune(data, question, flowing, flowing ? limits : null);
+    : buildQizhengCompactFortune(data, question, flowing, limits, referenceTime);
   const flowText = flowing ? `【流曜取样】\n当地${formatQizhengClock(flowing.time.localDateTime)}（时区偏移${flowing.time.timezone >= 0 ? '+' : ''}${flowing.time.timezone}），协调世界时${formatQizhengClock(flowing.time.utcDateTime)}。${flowing.time.note}\n${flowing.stars.map((star) => `流曜${star.name}：${star.xiu}宿${star.xiuDegree.toFixed(4)}°，入本命${star.signBranch}宫${star.palace}，${star.dignity}`).join('；')}\n【流曜与本命吊照】\n${flowing.transits.map((item) => `${item.star1}与${item.star2}${item.type}（夹角${item.actualAngle}°、偏差${item.orb}°、${item.closeness}）`).join('；') || '未命中所列相位。'}\n${flowing.limitation}` : '';
+  const priorLimits = historical && limits
+    ? previousQizhengLimits(limits, data.input.birth.year, flowing?.time.flowYear ?? data.input.birth.year)
+    : null;
   const limitText = limits && measuredLimit ? [
     '【行限】',
-    flowing ? `${limits.ageNote}\n小限${limits.currentMinorLimit.signBranch}宫${limits.currentMinorLimit.palace}；流年太岁${limits.annualBranch}入${limits.annualPalace.palace}。` : '按出生时点列洞微大限基准。',
+    flowing && priorLimits ? `${priorLimits.ageNote}\n小限${priorLimits.currentMinorLimit.signBranch}宫${priorLimits.currentMinorLimit.palace}；流年太岁${priorLimits.annualBranch}入${priorLimits.annualPalace.palace}。`
+      : flowing ? `${limits.ageNote}\n小限${limits.currentMinorLimit.signBranch}宫${limits.currentMinorLimit.palace}（${limits.currentMinorLimit.completedAge}周岁）；流年太岁${limits.annualBranch}入${limits.annualPalace.palace}，年支对照小限${limits.lichunMinorLimit.signBranch}宫${limits.lichunMinorLimit.palace}。` : '按出生时点列洞微大限基准。',
     `实测洞微大限：${describeMeasuredLimit(measuredLimit)}，自虚岁${measuredLimit.startNominalAge.toFixed(2)}起至${measuredLimit.endNominalAge.toFixed(2)}交入下一宫。`,
     `洞微十二宫：${limits.majorLimits.map((item) => `${item.signBranch}宫${item.palace}${Number(item.years.toFixed(2))}年`).join('、')}。`,
+    ...(historical ? [] : [limits.minorLimitBasis]),
     '洞微百岁定式参考：以命宫十五年起限。',
-    limits.limitation,
+    priorLimits?.limitation ?? limits.limitation,
   ].join('\n') : flowing ? '【行限】\n未提供性别，不计算小限或洞微年分。' : '';
   const transformText = `【十干化曜】\n节气年干${data.tenStemTransforms.yearStem}。\n${data.tenStemTransforms.transforms.map((item) => {
     const effects = [item.protectsMing ? '护命' : '', item.harmsMing ? '克命' : '', item.turnsDifficult ? '吉化转难' : '',
@@ -474,7 +557,7 @@ export function renderQizhengData(data: Data, question: string, options: Input['
     return `${item.role}${item.star}落${item.signBranch}宫${item.palace}，${item.palaceStrength}；对命主为${item.relToMingZhu}，对度主为${item.relToDuZhu}${effects.length ? `；${effects.join('、')}` : ''}。`;
   }).join('\n')}`;
   const patternText = `【古典格局】\n${data.patterns.map((pattern) =>
-    `${pattern.name}，${pattern.category === 'auspicious' ? '吉格' : '凶格'}，${patternGrades[pattern.grade]}等：${pattern.evidence.join('；')}。`).join('\n') || '所核十二格未见成格。'}`;
+    `${pattern.name}，${pattern.category === 'auspicious' ? '吉格' : '凶格'}，${patternGrades[pattern.grade]}等：${pattern.evidence.join('；')}。`).join('\n') || (historical ? '所核十二格未见成格。' : '所核格局未见成格。')}`;
   const period = flowing?.period;
   const eventItems = period ? options?.eventDetail === 'full' ? period.events : period.events.slice(0, 20) : [];
   const eventText = period ? `【流曜周期事件】\n协调世界时 ${formatQizhengClock(new Date(period.startUtcMs).toISOString())} 至 ${formatQizhengClock(new Date(period.endUtcMs).toISOString())}（终点不含）。扫描流曜：${period.movingStars.join('、')}；本命：${period.natalStars.join('、')}；相位：${period.aspectTypes.join('、')}。共${period.events.length}项，提示词列出${eventItems.length}项${eventItems.length < period.events.length ? `，其余${period.events.length - eventItems.length}项见结构化结果` : ''}。\n事件聚集：${period.windows.map((window) => `${formatQizhengClock(new Date(window.startUtcMs).toISOString())}至${formatQizhengClock(new Date(window.endUtcMs).toISOString())}（${window.count}项：${window.kinds.map((kind) => `${kind.kind}${kind.count}项`).join('、')}）`).join('；') || '未形成多个事件的聚集窗口'}。\n${eventItems.map((event) => formatQizhengClock(event.text).replace(' UTC', ' 时区偏移')).join('\n') || '所列范围未见事件。'}\n${period.limitation}` : '';
@@ -516,7 +599,7 @@ export function renderQizhengData(data: Data, question: string, options: Input['
               '太阳',
               '太阴',
               ...data.stars
-                .filter((s) => s.palace === '命宫' || focus.palaces.includes(s.palace) || /庙|旺/.test(s.dignity))
+                .filter((s) => s.palace === '命宫' || focus.palaces.includes(s.palace) || s.dignityStates.some((state) => state === 'temple' || state === 'exalted'))
                 .map((s) => s.name),
               ...enNan.interactions.map((i) => i.star),
             ],
@@ -534,44 +617,169 @@ export function renderQizhengData(data: Data, question: string, options: Input['
     `【问题】\n${question}`].filter(Boolean).join('\n\n');
   return { text };
 }
-export async function qizheng(input: Input, context?: RuntimeContext) {
-  const data = await calculateQizhengData(input, context);
+export async function qizheng(input: Input, context?: RuntimeContext, options?: { legacyAsiaShanghaiDst?: boolean }) {
+  const data = await calculateQizhengData(input, context, options);
   const lines = [
     `命宫：${signs[data.mingGong]}，本命星曜${data.stars.length}颗。`,
     ...qizhengUpgradeHighlights(data, data.timeLords?.currentMajorLimit ?? null, Boolean(data.flowing)),
     `流曜：${data.flowing ? formatQizhengClock(data.flowing.time.localDateTime) : '未指定'}`,
   ];
-  return { data, summary: { title: '七政四余', lines }, prompt: renderQizhengData(data, input.question, input.prompt) };
+  return { data, summary: { title: '七政四余', lines }, prompt: renderQizhengData(data, input.question, input.prompt, false, input.currentTime) };
 }
 
 export function toLegacyQizhengChart(expected: Data) {
   const { tenStemTransforms: _transforms, patterns: _patterns, ...legacy } = expected;
   const { input, flowing, basis, twelvePalaces } = legacy;
-  const oldLimits = flowing && input.gender ? timeLords({
+  const limits = flowing && input.gender ? timeLords({
     gender: input.gender, birthYear: input.birth.year, flowYear: flowing.time.flowYear,
     birthTimestamp: basis.utcTimestamp, flowTimestamp: flowing.time.timestamp, palaces: twelvePalaces,
   }) : null;
+  const oldLimits = limits ? previousQizhengLimits(limits, input.birth.year, flowing!.time.flowYear) : null;
+  const oldStars = previousQizhengStars;
   const limitations = [...legacy.limitations];
   limitations[0] = '命宫宿度与洞微百岁定式已提供参考；实测交限童限岁数依各派校法不同，未作唯一裁定。';
   limitations[limitations.length - 1] = '真太阳时只校正命身宫的时辰，不改变天体实际计算瞬时或神煞的民用日干。';
   if (limitations.length === 4) limitations[2] = '高纬度（|纬度| > 66.5°）极圈范围内地平真上升点存在拱极跳变风险，立命度仅供参考。';
   return {
     ...legacy,
+    stars: oldStars(legacy.stars),
+    flowing: flowing ? { ...flowing, stars: oldStars(flowing.stars) } : null,
     timeLords: oldLimits,
     shensha: { basis: legacy.shensha.basis, stars: legacy.shensha.stars, limitation: '只列传统年支及日干对应，不直接推断现实结果。' },
     limitations,
   };
 }
 
-function matchesLegacyQizheng(data: unknown, expected: Data) {
-  if (!data || typeof data !== 'object' || 'tenStemTransforms' in data || 'patterns' in data) return false;
-  return sameJsonValue(data, toLegacyQizhengChart(expected), 1e-9);
+function previousQizhengLimits(limits: NonNullable<Data['timeLords']>, birthYear: number, flowYear: number) {
+  const { currentMinorLimit: _minor, lichunMinorLimit, annualGanZhi: _year, minorLimitBasis: _basis, dongweiStandard, ...fields } = limits;
+  const { role: _role, ...standard } = dongweiStandard;
+  return {
+    ...fields, dongweiStandard: standard, currentMinorLimit: lichunMinorLimit,
+    ageNote: `民用公元年${flowYear}减出生年${birthYear}加一得名义虚岁${limits.nominalAge}；小限按节令年支定位。`,
+    limitation: limits.currentMajorLimit
+      ? '命宫按十年加宫内命度除以三起限，各宫内等速退行，以本命实测距星定限宿。交限以年龄区间表示，童限整数虚岁为约数。'
+      : limits.limitation,
+  };
 }
 
-export async function promptForSavedQizheng(data: unknown, source: Source, question: string, options?: Input['prompt'], context?: RuntimeContext) {
-  const expected = await calculateQizhengData(source, context);
-  // 天文库内部缓存导致末位浮点抖动；字段和文本仍严格一致，数值允许 1e-9 的绝对误差。
-  if (!sameJsonValue(data, expected, 1e-9) && !matchesLegacyQizheng(data, expected)) throw new Error('七政四余结果与出生资料不一致。');
+function previousQizhengStars(stars: Data['stars']) {
+  return stars.map(({ dignityStates, ...star }) => ({
+    ...star, dignity: star.key ? dignityStates.filter((state) => state !== 'fall').map((state) => qizhengDignityLabels[state]).join('/') || '平' : '—',
+  }));
+}
+
+export function toPreDignityQizhengChart(expected: Data) {
+  const { flowing } = expected;
+  return {
+    ...expected,
+    stars: previousQizhengStars(expected.stars),
+    flowing: flowing ? { ...flowing, stars: previousQizhengStars(flowing.stars) } : null,
+  };
+}
+
+export function toBaselineQizhengNatal<T extends Pick<Data, 'stars' | 'illumination' | 'limitations'>>(expected: T) {
+  const { illumination } = expected;
+  const window = { startUtcMs: illumination.window.startUtcMs, endUtcMs: illumination.window.endUtcMs, endExclusive: illumination.window.endExclusive };
+  return {
+    ...expected,
+    stars: previousQizhengStars(expected.stars),
+    illumination: { ...illumination, window },
+    limitations: ['洞微交限采用命度三度折一年；童限岁数及化曜格局按所列规则解释。', ...expected.limitations.slice(1)],
+  };
+}
+
+function previousQizhengPatterns(expected: Data) {
+  return detectQizhengPatterns({
+    stars: previousQizhengStars(expected.stars),
+    palaces: expected.twelvePalaces,
+    daylight: expected.illumination.daylight,
+    monthBranch: expected.shensha.douBiaoBasis?.monthBranch,
+    mingZhu: expected.mingZhu,
+    mingDu: expected.mingDu,
+    transforms: expected.tenStemTransforms.transforms,
+    shensha: [...expected.shensha.stars, ...expected.shensha.extendedStars],
+    voidBranches: getVoidBranches(expected.shensha.basis.dayGanZhi),
+    legacy: true,
+  }).filter((pattern) => pattern.matched);
+}
+
+export function toBaselineQizhengChart(expected: Data) {
+  const { flowing, input, timeLords: limits } = expected;
+  return {
+    ...toBaselineQizhengNatal(expected),
+    patterns: previousQizhengPatterns(expected),
+    flowing: flowing ? { ...flowing, stars: previousQizhengStars(flowing.stars) } : null,
+    timeLords: limits ? previousQizhengLimits(limits, input.birth.year, flowing?.time.flowYear ?? input.birth.year) : null,
+  };
+}
+
+export function matchesSavedQizheng(data: unknown, expected: Data, allowMixedLegacy = true) {
+  if (sameJsonValue(data, expected, 1e-9)) return true;
+  if (!data || typeof data !== 'object') return false;
+  if (!('tenStemTransforms' in data) && !('patterns' in data)) {
+    return sameJsonValue(data, toLegacyQizhengChart(expected), 1e-9);
+  }
+  if (sameJsonValue(data, toPreDignityQizhengChart(expected), 1e-9)
+    || sameJsonValue(data, toBaselineQizhengChart(expected), 1e-9)) return true;
+  if (!allowMixedLegacy) return false;
+  const { flowing, input, timeLords: limits } = expected;
+  return sameJsonValue(data, {
+    ...expected,
+    stars: previousQizhengStars(expected.stars),
+    flowing: flowing ? { ...flowing, stars: previousQizhengStars(flowing.stars) } : null,
+    timeLords: limits ? previousQizhengLimits(limits, input.birth.year, flowing?.time.flowYear ?? input.birth.year) : null,
+    limitations: ['洞微交限采用命度三度折一年；童限岁数及化曜格局按所列规则解释。', ...expected.limitations.slice(1)],
+  }, 1e-9);
+}
+
+function unwrappedQizhengBasis(basis: Data['basis']): Data['basis'] | undefined {
+  const correction = basis.trueSolarCorrection;
+  const dateLineDays = correction ? birthSolarDateLineDays(correction.longitude, basis.timezone) : 0;
+  if (!correction || !dateLineDays) return;
+  const timestamp = civilDateTimeToUtcTimestamp(basis.palaceClock, basis.timezone);
+  const clock = legacyUnwrappedBirthClock({ timestamp, correction, dateLineDays });
+  return { ...basis, palaceClock: getCivilDateTimeAtFixedOffset(new Date(clock.timestamp), basis.timezone),
+    trueSolarCorrection: clock.correction ?? null };
+}
+
+export async function promptForSavedQizheng(data: unknown, source: Source, question: string, options?: Input['prompt'], context?: RuntimeContext, referenceTime?: string) {
+  const saved = data as Partial<Data> | null;
   const fallback = source.prompt ? { ...source.prompt, includeClassics: false } : undefined;
-  return renderQizhengData(expected, question, options ?? fallback);
+  const mismatch = new Error('七政四余结果与出生资料不一致。');
+  let civilTimezone: number | undefined;
+  const replay = async (clockOptions: QizhengCalculationOptions = {}) => {
+    let legacyBasis: Data['basis'] | undefined;
+    const expected = await calculateQizhengData(source, context, {
+      ...clockOptions,
+      verifyNatal(basis, stars) {
+        if (!clockOptions.legacyAsiaShanghaiDst) civilTimezone = basis.civilTimezone;
+        if (!sameJsonValue(saved?.basis, basis, 1e-9)) {
+          legacyBasis = unwrappedQizhengBasis(basis);
+          if (!legacyBasis || !sameJsonValue(saved?.basis, legacyBasis, 1e-9)) throw mismatch;
+        }
+        if (!sameJsonValue(saved?.stars, stars, 1e-9)
+          && !sameJsonValue(saved?.stars, previousQizhengStars(stars), 1e-9)) throw mismatch;
+      },
+    });
+    // A whole-day shift leaves the hour branch and UTC astronomy intact.
+    const candidate = legacyBasis ? { ...expected, basis: legacyBasis } : expected;
+    return matchesSavedQizheng(data, candidate, !clockOptions.legacyDayWindow) ? candidate : undefined;
+  };
+  const expected = await replay().catch((error: unknown) => {
+    if (error !== mismatch) throw error;
+    return undefined;
+  });
+  const plan = () => canReplayChinaHistoricalDst(source.birth.timeZoneId) && civilTimezone === 9
+    ? [{ legacyAsiaShanghaiDst: true }, { legacyAsiaShanghaiDst: true, legacyDayWindow: true }, { legacyDayWindow: true }]
+    : [{ legacyDayWindow: true }];
+  const verified = await verifyWithCompatPlan(expected, expected !== undefined, plan, async (clockOptions) => {
+    try {
+      return await replay(clockOptions);
+    } catch {
+      // 旧日窗口可能无法构建，继续核对其他已发布的口径。
+      return undefined;
+    }
+  });
+  if (verified) return renderQizhengData(verified, question, options ?? fallback, false, referenceTime);
+  throw mismatch;
 }

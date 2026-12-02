@@ -1,9 +1,9 @@
+import { normalizeLongitude as normalize } from '../astronomy/circle-math';
 import { Astronomy } from '../astronomy/engine';
 import { calculateMoonGeometry } from '../astronomy/moon-geometry';
 import { sampleLongitudes } from './positions';
 const phases = ['朔', '上弦', '望', '下弦'] as const;
 const eightPhases = ['新月', '蛾眉月', '上弦月', '盈凸月', '满月', '亏凸月', '下弦月', '残月'] as const;
-const normalize = (angle: number) => ((angle % 360) + 360) % 360;
 const signed = (angle: number) => ((angle + 540) % 360) - 180;
 const phaseAt = (timestamp: number) => { const values = sampleLongitudes(timestamp, ['太阳', '太阴']); return normalize(values[1].longitude - values[0].longitude); };
 
@@ -49,8 +49,20 @@ function requireSurrounding(events: readonly Event[], timestamp: number) {
   return result;
 }
 
+const recentQuarterEvents = new Map<number, Event[]>();
+const quarterCacheSize = 64;
+
+function cachedSearchPhases(timestamp: number) {
+  const cached = recentQuarterEvents.get(timestamp);
+  if (cached) recentQuarterEvents.delete(timestamp);
+  const events = cached ?? searchPhases(timestamp);
+  if (recentQuarterEvents.size >= quarterCacheSize) recentQuarterEvents.delete(recentQuarterEvents.keys().next().value!);
+  recentQuarterEvents.set(timestamp, events);
+  return events;
+}
+
 export function qizhengMoonPhase(timestamp: number) {
-  return atTime(timestamp, (time) => requireSurrounding(searchPhases(time), time));
+  return atTime(timestamp, (time) => requireSurrounding(cachedSearchPhases(time), time));
 }
 
 /** 仅在一次范围请求内复用已求根事件，跨越已缓存区间时重新搜索。 */
@@ -59,7 +71,7 @@ export function createQizhengMoonPhaseCalculator() {
   return (timestamp: number) => atTime(timestamp, (time) => {
     const found = surrounding(events, time);
     if (found) return found;
-    events = searchPhases(time);
+    events = cachedSearchPhases(time);
     return requireSurrounding(events, time);
   });
 }

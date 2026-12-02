@@ -1,56 +1,13 @@
 import * as React from 'react';
 import type { Method } from '../../../method-meta';
-import { applyGlobalRulesToPayload, loadGlobalRules } from '../../../web-settings';
-import { runCalculateInBackground } from '../../../workers/calc-runner';
+import { useLiveDivinationCalc } from './useLiveDivinationCalc';
 import { UiSegmentedControl } from '../shared/UiSegmentedControl';
 import { MEIHUA_DIRECTIONS, MEIHUA_OBJECTS } from './divination-shared';
 import { RitualStageShell } from './RitualStageShell';
 
-function useLiveDivinationData<T>(
-  method: Method,
-  payload: Record<string, unknown> | null,
-): { data: T | null; loading: boolean } {
-  const reqIdRef = React.useRef(0);
-  const [data, setData] = React.useState<T | null>(null);
-  const [loading, setLoading] = React.useState(false);
-
-  const payloadKey = React.useMemo(() => (payload ? JSON.stringify(payload) : ''), [payload]);
-
-  React.useEffect(() => {
-    if (!payloadKey) {
-      setData(null);
-      setLoading(false);
-      return;
-    }
-
-    const reqId = ++reqIdRef.current;
-    let cancelled = false;
-    setLoading(true);
-
-    const timer = window.setTimeout(async () => {
-      try {
-        const parsed = JSON.parse(payloadKey) as Record<string, unknown>;
-        const res = (await runCalculateInBackground(
-          method,
-          applyGlobalRulesToPayload(method, parsed, false),
-          { promptGuidance: loadGlobalRules().prompt },
-        )) as { data?: T } | null;
-        if (cancelled || reqId !== reqIdRef.current) return;
-        setData(res?.data ?? null);
-        setLoading(false);
-      } catch {
-        if (cancelled || reqId !== reqIdRef.current) return;
-        setLoading(false);
-      }
-    }, 90);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [method, payloadKey]);
-
-  return { data, loading };
+function useFolkPreview<T>(method: Method, payload: Record<string, unknown> | null): T | null {
+  const { result } = useLiveDivinationCalc({ method, enabled: payload !== null, payload: payload ?? {}, preview: 'folk' });
+  return (result as { data?: T } | null)?.data ?? null;
 }
 
 const XIAOLIUREN_PALACES: ReadonlyArray<{
@@ -102,7 +59,7 @@ export function XiaoliurenStudio({
   onChangeMode: (next: 'time' | 'numbers') => void;
   onChangeNumbers: (next: [string, string, string]) => void;
 }) {
-  const { data: liveData } = useLiveDivinationData<XiaoliurenPreviewData>(
+  const liveData = useFolkPreview<XiaoliurenPreviewData>(
     'xiaoliuren',
     previewPayload,
   );
@@ -352,7 +309,7 @@ export function MeihuaStudio({
   onChangeDirection: (next: string) => void;
   onChangeObjectType: (next: string) => void;
 }) {
-  const { data: liveData } = useLiveDivinationData<MeihuaPreviewData>('meihua', previewPayload);
+  const liveData = useFolkPreview<MeihuaPreviewData>('meihua', previewPayload);
   const [gongPulseKey, setGongPulseKey] = React.useState(0);
   const activeDir = MEIHUA_DIRECTIONS.find((d) => d.value === direction) ?? MEIHUA_DIRECTIONS[1]!;
   const activeObj = MEIHUA_OBJECTS.find((o) => o.value === objectType) ?? MEIHUA_OBJECTS[2]!;
@@ -645,7 +602,7 @@ export function JinkoujueStudio({
   onChangeBranch: (next: string) => void;
   onChangeNumber: (next: string) => void;
 }) {
-  const { data: liveData } = useLiveDivinationData<JinkoujuePreviewData>(
+  const liveData = useFolkPreview<JinkoujuePreviewData>(
     'jinkoujue',
     mode === 'random' ? null : previewPayload,
   );

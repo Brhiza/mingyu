@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { computeDayangThreeChanges } from '../src/app/components/divination/ManualCastStudio';
 import {
   createShuffledLenormandDeck,
+  createShuffledRunesDeck,
   createShuffledTarotDeck,
   drawNext,
 } from '../src/interactive';
+import { NON_REVERSIBLE_RUNE_IDS } from '../src/systems/runes';
 import { SHIYUE_ORACLE_CARDS } from '../src/systems/shiyue-oracle';
 
 describe('大衍揲蓍真实三变数学推演', () => {
@@ -84,5 +86,40 @@ describe('牌占真实牌库张数与洗牌点选一一对应', () => {
     assert.equal(lenDraw.card.id, lenTarget.id);
     assert.equal(lenDraw.card.name, lenTarget.name);
     assert.equal(lenDraw.card.reversed, undefined);
+  });
+
+  it('createShuffledRunesDeck 含 24 枚符文、对称符绝不逆位，drawNext 支持按槽位精准抽符', async () => {
+    const deck = await createShuffledRunesDeck({ allowReversed: true }, () => 0.1);
+    assert.equal(deck.length, 24);
+    assert.equal(new Set(deck.map((r) => r.runeId)).size, 24);
+    for (const item of deck) {
+      if (NON_REVERSIBLE_RUNE_IDS.has(item.runeId)) {
+        assert.equal(item.reversed, false, `${item.runeId} 为对称不可逆符文`);
+      } else {
+        assert.equal(item.reversed, true);
+      }
+    }
+
+    const picked0 = deck[5]!;
+    const picked1 = deck[23]!;
+    const d1 = await drawNext('runes', 'three', [], undefined, {
+      threeMode: 'situation',
+      allowReversed: true,
+      preShuffledDeck: deck,
+      pickIndex: 5,
+    });
+    assert.equal(d1.card.id, picked0.id);
+    assert.equal(d1.card.runeId, picked0.runeId);
+    assert.equal(d1.card.position, '现状');
+
+    const d2 = await drawNext('runes', 'three', [d1.card], undefined, {
+      threeMode: 'situation',
+      allowReversed: true,
+      preShuffledDeck: deck,
+      pickIndex: 23,
+    });
+    assert.equal(d2.card.id, picked1.id);
+    assert.equal(d2.card.position, '阻碍/课题');
+    assert.notEqual(d2.card.id, d1.card.id);
   });
 });

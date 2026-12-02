@@ -1,5 +1,5 @@
 /**
- * 轻量级智能岁运时间窗推断（纯同步正则/规则，0 权重依赖，< 0.5ms）
+ * 轻量级智能岁运时间窗推断（同步正则与历法规则）
  *
  * 全面覆盖野生自然语言时间表达，自动决定附带的流日 / 流月 / 流年 / 大运粒度：
  * - 整月流日（如“12月整月流日”“下个月每天”）→ 自动展开整月 28–31 天
@@ -9,6 +9,9 @@
  * - 年龄换算（如“35岁那年”“30到35岁”，传入 birthYear 时）→ 自动换算对应公历年份
  * - 简写/汉字年份（如“二零二六年”“26年”“2028-2030年”）→ 自动提取并扩窗
  */
+import { getCivilDateTimeAtFixedOffset } from '../systems/shared/fixed-offset-time';
+import { lunarToCivilDate } from '../systems/birth-time';
+import { getLunarDayForSolarDate } from '../systems/lunar-calendar';
 
 export type FortuneScopeFocus =
   | 'natal'
@@ -25,21 +28,21 @@ export type FortuneScopeFocus =
 
 export type FortuneGranularity = 'natal' | 'day' | 'month' | 'year' | 'lifetime';
 
-export type FortuneTimingMode = 'auto' | 'natal' | 'years' | 'months' | 'days';
+import {
+  getDefaultFortuneTimingModeProvider,
+  getTransientFortuneTimingMode,
+  setDefaultFortuneTimingModeProvider,
+  setTransientFortuneTimingMode,
+  type FortuneTimingMode,
+  type FortuneTimingModeProvider,
+} from './fortune-timing-provider';
 
-type FortuneTimingModeProvider = () => FortuneTimingMode | undefined;
-let defaultTimingModeProvider: FortuneTimingModeProvider | null = null;
-let transientTimingModeOverride: FortuneTimingMode | undefined;
-
-/** 供浏览器全局配置注册默认岁运时间窗偏好；Node/Worker 无状态环境默认不注册。 */
-export function setDefaultFortuneTimingModeProvider(provider: FortuneTimingModeProvider | null): void {
-  defaultTimingModeProvider = provider;
-}
-
-/** 供结果页单次查看或快捷切换临时指定岁运时间窗（传入 undefined 恢复全局设置）。 */
-export function setTransientFortuneTimingMode(mode: FortuneTimingMode | undefined): void {
-  transientTimingModeOverride = mode;
-}
+export {
+  setDefaultFortuneTimingModeProvider,
+  setTransientFortuneTimingMode,
+  type FortuneTimingMode,
+  type FortuneTimingModeProvider,
+};
 
 export interface TargetMonth {
   year: number;
@@ -60,6 +63,8 @@ export interface FortuneScope {
   explicitYears: number[];
   months: TargetMonth[];
   dates: TargetDate[];
+  /** 明确请求的单日，流日窗口可包含相邻日期。 */
+  anchorDate?: TargetDate;
   reason: string;
 }
 
@@ -67,13 +72,12 @@ const MIN_YEAR = 1900;
 const MAX_YEAR = 2100;
 type YearRange = { minYear: number; maxYear: number };
 const MAX_RETURNED_YEARS = 6;
-const BEIJING_OFFSET_MS = 8 * 3_600_000;
 
 const FULL_MONTH_DAILY_RE =
   /(?:整月|全月|整个月).{0,4}(?:流日|每天|每日|运势)|(?:这个月|本月|下个月|下月|\d{1,2}月).{0,3}(?:每天|每日|所有流日|全部流日)/;
 
 const FULL_WEEK_DAILY_RE =
-  /(?:这周|本周|下周|未来一周|这一周|下一周|接下来[7七]天|未来[7七]天).{0,4}(?:每天|每日|所有流日|全部流日|流日|安排|运势)?|(?:一周|7天|七天)(?:所有|全部)?流日/;
+  /(?:(?:这周|本周|下周)(?![一二三四五六日天])|未来一周|这一周|下一周|接下来[7七]天|未来[7七]天).{0,4}(?:每天|每日|所有流日|全部流日|流日|安排|运势)?|(?:一周|7天|七天)(?:所有|全部)?流日/;
 
 const WEEKDAY_RE = /(?:(这周|本周|下周|下个星期|这个星期|星期)(一|二|三|四|五|六|日|天|末)|(周)(一|二|三|四|五|六|日|末)(?!年|岁|期|边|围|到|转|折))/;
 
@@ -94,6 +98,59 @@ const MEDIUM_TERM_RE =
 
 const SHORT_TERM_RE =
   /(今年|明年|后年|一两年|近期|最近|眼下|当下|这半年|半年内|很快|马上)/;
+
+export type LegacyFortuneScope = 'pre-v22-calendar' | 'pre-v23-calendar';
+let legacyFortuneScope: LegacyFortuneScope | undefined;
+
+/** Synchronous caption rendering for archived Minglu digests. */
+export function withLegacyFortuneScope<T>(scope: LegacyFortuneScope | undefined, render: () => T): T {
+  if (!scope) return render();
+  const previous = legacyFortuneScope;
+  legacyFortuneScope = scope;
+  try {
+    return render();
+  } finally {
+    legacyFortuneScope = previous;
+  }
+}
+
+const CALENDAR_PREFIX = String.raw`(?:(公历|阳历|农历|阴历)\s*)?`;
+const NUMERIC_DATE = String.raw`[12]\d{3}\s*[-/.]\s*\d{1,2}\s*[-/.]\s*\d{1,2}(?!\d)`;
+const LUNAR_CALENDAR = '(?:农历|阴历)';
+const LUNAR_YEAR = String.raw`(?:[12]\d{3}\s*年|(?:今年|明年|后年)(?:\s*的)?)`;
+const LUNAR_PREFIX = String.raw`(?:${LUNAR_CALENDAR}\s*(?:${LUNAR_YEAR}\s*)?|${LUNAR_YEAR}\s*${LUNAR_CALENDAR}\s*)`;
+const LUNAR_MONTH = String.raw`(?:\d{1,2}|正|冬|腊|十[一二]?|[一二三四五六七八九])`;
+const LUNAR_DAY = String.raw`(?:\d{1,2}|初[一二三四五六七八九十]|[二三]?十[一二三四五六七八九]?|廿[一二三四五六七八九]?|[一二三四五六七八九])(?![\d一二三四五六七八九十廿])`;
+const LUNAR_DATE = String.raw`(?<!\d)(?:${LUNAR_PREFIX}(?:闰\s*)?${LUNAR_MONTH}\s*月\s*${LUNAR_DAY}|${LUNAR_CALENDAR}\s*${NUMERIC_DATE})\s*[日号]?`;
+const LUNAR_DATE_RE = new RegExp(LUNAR_DATE, 'g');
+const LUNAR_MONTH_DAY_RE = new RegExp(String.raw`(?:(闰)\s*)?(${LUNAR_MONTH})\s*月\s*(${LUNAR_DAY})`);
+const LUNAR_YEAR_RE = /[12]\d{3}(?=\s*年)|今年|明年|后年/;
+const GREGORIAN_DATE = String.raw`(?<!\d)([12]\d{3})\s*(?:年|[-/.])\s*(\d{1,2})\s*(?:月|[-/.])\s*(\d{1,2})(?!\d)\s*[日号]?`;
+const GREGORIAN_DATE_RE = new RegExp(GREGORIAN_DATE, 'g');
+const EXPLICIT_DATE_RE = new RegExp(String.raw`${LUNAR_DATE}|${GREGORIAN_DATE}`, 'g');
+
+const BIRTH_PREFIX = String.raw`(?:出生(?:年月日|日期|时间|年月|于|在)?|生[于日])\s*[:：]?\s*`;
+const BIRTH_MARKER = String.raw`(?:出生|生人|生的|[生男女](?=[，。！？；,;!?\s]|$))`;
+const BIRTH_PAUSE = String.raw`\s*[,，、]?\s*`;
+const BIRTH_CLOCK_NUMBER = String.raw`(?:\d{1,2}|[零一二两三四五六七八九十百]{1,3})`;
+function birthClock(number: string) {
+  return String.raw`(?:(?:凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|夜里|深夜)\s*)?(?:\d{1,2}\s*[:：]\s*\d{2}(?:[:：]\d{2})?|${number}\s*[点时](?:\s*(?:半|${number}\s*分?))?|[子丑寅卯辰巳午未申酉戌亥]\s*时)`;
+}
+const BIRTH_SUFFIX = String.raw`${BIRTH_PAUSE}(?:(?:${birthClock(BIRTH_CLOCK_NUMBER)}|${BIRTH_CLOCK_NUMBER}\s*分)${BIRTH_PAUSE})?${BIRTH_MARKER}`;
+const DATE_QUERY_PREFIX_RE = /(?:回顾|复盘|回看|回溯|重温|查看|查询|看|查|问|比较|对比)(?:一下)?[\s，,、：:]*$/;
+const DATE_QUERY_JOIN_RE = /^(?:[\s]*[，,、]+|[\s，,、]*(?:和|与|跟|及|以及|对比|比较|至|到|vs\.?))[\s，,、]*$/i;
+const ISO_TIME = String.raw`T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?`;
+const YEAR_DATE_MENTION = String.raw`([12]\d{3})(?!\d)(?:(\s*(?:年|[-/.])\s*\d{1,2}\s*(?:月|[-/.])\s*\d{1,2}(?!\d)(?:${ISO_TIME})?\s*[日号]?)|\s*年?(?:\s*\d{1,2}\s*月(?:\s*\d{1,2}\s*[日号])?)?)`;
+const YEARLESS_DATE = String.raw`\d{1,2}\s*月\s*\d{1,2}\s*[日号]`;
+
+const DATE_MENTION_RE = new RegExp(
+  String.raw`(?<!\d)(${BIRTH_PREFIX})?(?:(${LUNAR_DATE})(?:${ISO_TIME})?|${CALENDAR_PREFIX}(?:${YEAR_DATE_MENTION}|${YEARLESS_DATE}))(${BIRTH_SUFFIX})?`,
+  'gi',
+);
+const PRE_V23_DATE_MENTION_RE = new RegExp(
+  String.raw`(?<!\d)(${BIRTH_PREFIX})?${CALENDAR_PREFIX}${YEAR_DATE_MENTION}(\s*(?:${birthClock(String.raw`\d{1,2}`)}\s*)?${BIRTH_MARKER})?`,
+  'gi',
+);
 
 const CN_DIGIT_MAP: Record<string, string> = {
   零: '0', 〇: '0', 一: '1', 二: '2', 三: '3', 四: '4', 五: '5', 六: '6', 七: '7', 八: '8', 九: '9',
@@ -118,8 +175,8 @@ function normalizeChineseYears(text: string): string {
 
 function getBeijingYMD(refTimestamp?: number): TargetDate {
   const ts = typeof refTimestamp === 'number' && Number.isFinite(refTimestamp) ? refTimestamp : Date.now();
-  const d = new Date(ts + BEIJING_OFFSET_MS);
-  return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
+  const { year, month, day } = getCivilDateTimeAtFixedOffset(new Date(ts));
+  return { year, month, day };
 }
 
 function addDays(base: TargetDate, delta: number): TargetDate {
@@ -132,28 +189,81 @@ function daysInMonth(year: number, month: number): TargetDate[] {
   return Array.from({ length: lastDay }, (_, i) => ({ year, month, day: i + 1 }));
 }
 
-function stripBirthYearMentions(text: string, refYear: number): string {
-  let cleaned = text;
-  cleaned = cleaned.replace(
-    /(?:出生[于在]?|生于|公历|阳历|农历|阴历)\s*(?:[12]\d{3})\s*年?(?:\s*\d{1,2}\s*月(?:\s*\d{1,2}\s*[日号])?)?/g,
-    ' ',
-  );
-  cleaned = cleaned.replace(
-    /(?:[12]\d{3})\s*年?\s*(?:出生|生人|生的|生(?=[，。,\s]|$)|[男女](?=[，。,\s]|$))/g,
-    ' ',
-  );
-  cleaned = cleaned.replace(
-    /([12]\d{3})\s*(?:年|[-/.])\s*\d{1,2}\s*(?:月|[-/.])\s*\d{1,2}\s*[日号]?/g,
-    (match, yStr: string) => {
-      const y = Number(yStr);
-      return y < refYear - 12 ? ' ' : match;
-    },
-  );
-  return cleaned;
+function stripBirthYearMentions(text: string, refYear: number, legacyScope: LegacyFortuneScope | undefined): string {
+  if (legacyScope === 'pre-v22-calendar') {
+    return text
+      .replace(/(?:出生[于在]?|生于|公历|阳历|农历|阴历)\s*[12]\d{3}\s*年?(?:\s*\d{1,2}\s*月(?:\s*\d{1,2}\s*[日号])?)?/g, ' ')
+      .replace(/[12]\d{3}\s*年?\s*(?:出生|生人|生的|生(?=[，。,\s]|$)|[男女](?=[，。,\s]|$))/g, ' ')
+      .replace(/([12]\d{3})\s*(?:年|[-/.])\s*\d{1,2}\s*(?:月|[-/.])\s*\d{1,2}\s*[日号]?/g,
+        (match, year: string) => Number(year) < refYear - 12 ? ' ' : match);
+  }
+  if (legacyScope === 'pre-v23-calendar') {
+    return text.replace(PRE_V23_DATE_MENTION_RE, (match, birthPrefix, calendarPrefix, year, fullDate, birthSuffix, offset: number) => {
+      if (birthPrefix || birthSuffix) return ' ';
+      const likelyBirthDate = (calendarPrefix || fullDate) && Number(year) < refYear - 12;
+      return !likelyBirthDate || /(?:看|查|问|回顾|比较|对比|复盘)\s*$/.test(text.slice(0, offset)) ? match : ' ';
+    });
+  }
+  let lastKeptQueryDateEnd = -1;
+  return text.replace(DATE_MENTION_RE, (match, birthPrefix, lunarDate, calendarPrefix, year, fullDate, birthSuffix, offset: number) => {
+    if (birthPrefix || birthSuffix) return ' ';
+    const mentionedYear = lunarDate ? /[12]\d{3}/.exec(lunarDate)?.[0] : year;
+    const likelyBirthDate = (lunarDate || calendarPrefix || fullDate) && Number(mentionedYear) < refYear - 12;
+    if (
+      DATE_QUERY_PREFIX_RE.test(text.slice(0, offset)) ||
+      (lastKeptQueryDateEnd >= 0 && DATE_QUERY_JOIN_RE.test(text.slice(lastKeptQueryDateEnd, offset)))
+    ) {
+      lastKeptQueryDateEnd = offset + match.length;
+      return match;
+    }
+    return likelyBirthDate ? ' ' : match;
+  });
 }
 
-function extractExplicitDates(text: string, ref: TargetDate, { minYear, maxYear }: YearRange): TargetDate[] {
-  const cleaned = stripBirthYearMentions(text, ref.year);
+function lunarDateNumber(text: string): number {
+  if (/^\d+$/.test(text)) return Number(text);
+  if (text === '正') return 1;
+  if (text === '冬') return 11;
+  if (text === '腊') return 12;
+  const digits = text.replace(/^初/, '');
+  if (digits.startsWith('廿')) return 20 + Number(CN_DIGIT_MAP[digits[1]] ?? 0);
+  if (!digits.includes('十')) return Number(CN_DIGIT_MAP[digits]);
+  const [tens, units] = digits.split('十');
+  return 10 * Number(CN_DIGIT_MAP[tens] ?? 1) + Number(CN_DIGIT_MAP[units] ?? 0);
+}
+
+function resolveLunarTarget(text: string, ref: TargetDate, { minYear, maxYear }: YearRange): TargetDate | undefined {
+  const chineseDate = LUNAR_MONTH_DAY_RE.exec(text);
+  const [yearTerm, monthText, dayText] = chineseDate
+    ? [LUNAR_YEAR_RE.exec(text)?.[0], chineseDate[2], chineseDate[3]]
+    : text.match(/\d+/g)!;
+  const month = lunarDateNumber(monthText);
+  const day = lunarDateNumber(dayText);
+  if (month < 1 || month > 12 || day < 1 || day > 30) return;
+
+  let year: number;
+  if (yearTerm === '今年') year = ref.year;
+  else if (yearTerm === '明年') year = ref.year + 1;
+  else if (yearTerm === '后年') year = ref.year + 2;
+  else if (yearTerm) year = Number(yearTerm);
+  else year = getLunarDayForSolarDate(addDays(ref, 0)).getLunarMonth().getYear();
+  const convert = (lunarYear: number) => {
+    if (lunarYear < minYear - 1 || lunarYear > maxYear) return;
+    try {
+      return lunarToCivilDate(lunarYear, month, day, Boolean(chineseDate?.[1]));
+    } catch {
+      // 无效的闰月或超出当月天数的日期不生成流日。
+      return;
+    }
+  };
+  const date = convert(year);
+  if (!yearTerm && date && Date.UTC(date.year, date.month - 1, date.day) < Date.UTC(ref.year, ref.month - 1, ref.day - 7)) {
+    return convert(year + 1);
+  }
+  return date;
+}
+
+function extractExplicitDates(text: string, ref: TargetDate, { minYear, maxYear }: YearRange, parseLunar: boolean): TargetDate[] {
   const found: TargetDate[] = [];
   const seen = new Set<string>();
   const pushDate = (y: number, m: number, d: number) => {
@@ -166,9 +276,14 @@ function extractExplicitDates(text: string, ref: TargetDate, { minYear, maxYear 
     found.push({ year: y, month: m, day: d });
   };
 
-  const fullRe = /([12]\d{3})\s*(?:年|[-/.])\s*(\d{1,2})\s*(?:月|[-/.])\s*(\d{1,2})\s*[日号]?/g;
-  const remaining = cleaned.replace(fullRe, (match, year: string, month: string, day: string) => {
-    pushDate(Number(year), Number(month), Number(day));
+  // Consume the full lunar token even if conversion fails.
+  const remaining = text.replace(parseLunar ? EXPLICIT_DATE_RE : GREGORIAN_DATE_RE, (match, year: string | undefined, month: string, day: string) => {
+    if (year) {
+      pushDate(Number(year), Number(month), Number(day));
+    } else {
+      const date = resolveLunarTarget(match, ref, { minYear, maxYear });
+      if (date) pushDate(date.year, date.month, date.day);
+    }
     return ' '.repeat(match.length);
   });
 
@@ -189,8 +304,8 @@ function extractExplicitDates(text: string, ref: TargetDate, { minYear, maxYear 
   return found.slice(0, 5);
 }
 
-function extractExplicitMonths(text: string, ref: TargetDate, { minYear, maxYear }: YearRange): TargetMonth[] {
-  const cleaned = stripBirthYearMentions(text, ref.year)
+function extractExplicitMonths(text: string, ref: TargetDate, { minYear, maxYear }: YearRange, parseLunar: boolean): TargetMonth[] {
+  const cleaned = (parseLunar ? text.replace(LUNAR_DATE_RE, ' ') : text)
     .replace(/(?:[12]\d{3}\s*年|明年|后年|今年)?\s*\d{1,2}\s*月\s*\d{1,2}\s*[日号]/g, ' ');
   const found: TargetMonth[] = [];
   const seen = new Set<string>();
@@ -240,9 +355,9 @@ function extractSeasonalOrQuarterMonths(text: string, ref: TargetDate, addMonths
   return [];
 }
 
-function resolveWeekdayDates(text: string, ref: TargetDate): TargetDate[] {
+function resolveWeekdayWindow(text: string, ref: TargetDate): Pick<FortuneScope, 'dates' | 'anchorDate'> | undefined {
   const m = text.match(WEEKDAY_RE);
-  if (!m) return [];
+  if (!m) return undefined;
   const prefix = m[1] || m[3] || '';
   const dayChar = m[2] || m[4] || '';
   const curDow = new Date(Date.UTC(ref.year, ref.month - 1, ref.day)).getUTCDay(); // 0=Sun..6=Sat
@@ -251,16 +366,16 @@ function resolveWeekdayDates(text: string, ref: TargetDate): TargetDate[] {
 
   if (dayChar === '末') {
     const satDelta = (6 - curMonBased) + (isNextWeek ? 7 : curMonBased > 6 ? 7 : 0);
-    return [addDays(ref, satDelta), addDays(ref, satDelta + 1)];
+    return { dates: [addDays(ref, satDelta), addDays(ref, satDelta + 1)] };
   }
   const map: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 7, 天: 7 };
   const targetDow = map[dayChar];
-  if (!targetDow) return [];
+  if (!targetDow) return undefined;
   let delta = targetDow - curMonBased;
   if (isNextWeek) delta += 7;
   else if (delta < 0 && !prefix.startsWith('这') && !prefix.startsWith('本')) delta += 7;
-  const anchor = addDays(ref, delta);
-  return [addDays(anchor, -1), anchor, addDays(anchor, 1)];
+  const anchorDate = addDays(ref, delta);
+  return { dates: [addDays(anchorDate, -1), anchorDate, addDays(anchorDate, 1)], anchorDate };
 }
 
 function extractAgeYears(text: string, birthYear: number | undefined, maxBirthYear: number, clampYear: (year: number) => number): number[] {
@@ -288,8 +403,8 @@ function extractAgeYears(text: string, birthYear: number | undefined, maxBirthYe
   return [...found].sort((a, b) => a - b);
 }
 
-function extractExplicitYears(text: string, refYear: number, { minYear, maxYear }: YearRange): number[] {
-  const cleaned = stripBirthYearMentions(text, refYear);
+function extractExplicitYears(text: string, { minYear, maxYear }: YearRange, parseLunar: boolean): number[] {
+  const cleaned = parseLunar ? text.replace(LUNAR_DATE_RE, ' ') : text;
   const found = new Set<number>();
 
   const rangeRe = /([12]\d{3})\s*年?\s*(?:-|~|～|到|至)\s*([12]\d{3})\s*年?/g;
@@ -336,7 +451,7 @@ function expandExplicitYears(explicitYears: number[], clampYear: (year: number) 
 export function inferFortuneScope(
   question: string,
   referenceYear?: number,
-  referenceTimestamp?: number,
+  reference?: number | TargetDate,
   birthYear?: number,
   explicitMode?: FortuneTimingMode,
   yearRange: YearRange = { minYear: MIN_YEAR, maxYear: MAX_YEAR },
@@ -349,14 +464,15 @@ export function inferFortuneScope(
     const m = ((total % 12) + 12) % 12 + 1;
     return { year: clampYear(y), month: m };
   };
-  const refDate = getBeijingYMD(referenceTimestamp);
+  const refDate = typeof reference === 'object' ? reference : getBeijingYMD(reference);
   const refYear =
     typeof referenceYear === 'number' && Number.isInteger(referenceYear) && referenceYear >= minYear && referenceYear <= maxYear
       ? referenceYear
       : refDate.year;
   const effectiveRef: TargetDate = { year: refYear, month: refDate.month, day: refDate.day };
 
-  const mode = explicitMode ?? transientTimingModeOverride ?? defaultTimingModeProvider?.() ?? 'auto';
+  const mode =
+    explicitMode ?? getTransientFortuneTimingMode() ?? getDefaultFortuneTimingModeProvider()?.() ?? 'auto';
   if (mode === 'natal') {
     return {
       focus: 'natal',
@@ -409,11 +525,12 @@ export function inferFortuneScope(
     };
   }
 
-  const q = normalizeChineseYears((question || '').trim());
+  const parseLunar = legacyFortuneScope === undefined;
+  const q = stripBirthYearMentions(normalizeChineseYears((question || '').trim()), refYear, legacyFortuneScope);
 
   // 1. 整月流日请求（如“12月整月流日”“下个月每天运势”）
   if (FULL_MONTH_DAILY_RE.test(q)) {
-    const explicitM = extractExplicitMonths(q, effectiveRef, yearRange);
+    const explicitM = extractExplicitMonths(q, effectiveRef, yearRange, parseLunar);
     const targetM =
       explicitM[0] ??
       (/下个月|下月/.test(q) ? addMonths(effectiveRef.year, effectiveRef.month, 1) : { year: effectiveRef.year, month: effectiveRef.month });
@@ -431,7 +548,28 @@ export function inferFortuneScope(
     };
   }
 
-  // 2. 整周 7 天流日请求（如“下周每天”“本周每日”“未来一周每天”）
+  // 2. 明确具体日期（含 ISO 时间戳的日期部分）优先于相对周、日。
+  const explicitDates = extractExplicitDates(q, effectiveRef, yearRange, parseLunar);
+  if (explicitDates.length > 0) {
+    const anchor = explicitDates[0];
+    const singleDate = explicitDates.length === 1;
+    const dates = singleDate ? [addDays(anchor, -1), anchor, addDays(anchor, 1)] : explicitDates;
+    const months = [0, 1, 2].map((i) => addMonths(anchor.year, anchor.month, i));
+    const years = [...new Set([anchor.year, anchor.year + 1].map(clampYear))];
+    return {
+      focus: 'explicit-dates',
+      granularity: 'day',
+      referenceYear: refYear,
+      years,
+      explicitYears: [anchor.year],
+      months,
+      dates,
+      ...(singleDate && { anchorDate: anchor }),
+      reason: `指定日期流日窗（${explicitDates.map((d) => `${d.month}月${d.day}日`).join('、')}）`,
+    };
+  }
+
+  // 3. 整周 7 天流日请求（如“下周每天”“本周每日”“未来一周每天”）
   if (FULL_WEEK_DAILY_RE.test(q)) {
     const curDow = new Date(Date.UTC(effectiveRef.year, effectiveRef.month - 1, effectiveRef.day)).getUTCDay();
     const curMonBased = curDow === 0 ? 7 : curDow;
@@ -450,31 +588,9 @@ export function inferFortuneScope(
     };
   }
 
-  // 3. 明确具体日期（如“12月8日”“2026-12-08”）
-  const explicitDates = extractExplicitDates(q, effectiveRef, yearRange);
-  if (explicitDates.length > 0) {
-    const anchor = explicitDates[0];
-    const dates =
-      explicitDates.length === 1
-        ? [addDays(anchor, -1), anchor, addDays(anchor, 1)]
-        : explicitDates;
-    const months = [0, 1, 2].map((i) => addMonths(anchor.year, anchor.month, i));
-    const years = [...new Set([anchor.year, anchor.year + 1].map(clampYear))];
-    return {
-      focus: 'explicit-dates',
-      granularity: 'day',
-      referenceYear: refYear,
-      years,
-      explicitYears: [anchor.year],
-      months,
-      dates,
-      reason: `指定日期流日窗（${explicitDates.map((d) => `${d.month}月${d.day}日`).join('、')}）`,
-    };
-  }
-
   // 4. 明确星期/周末（如“下周三”“本周末”“这周五”）
-  const weekdayDates = resolveWeekdayDates(q, effectiveRef);
-  if (weekdayDates.length > 0) {
+  const weekdayWindow = resolveWeekdayWindow(q, effectiveRef);
+  if (weekdayWindow) {
     const months = [0, 1].map((i) => addMonths(effectiveRef.year, effectiveRef.month, i));
     return {
       focus: 'day-term',
@@ -483,22 +599,25 @@ export function inferFortuneScope(
       years: [refYear, refYear + 1].map(clampYear),
       explicitYears: [],
       months,
-      dates: weekdayDates,
-      reason: `指定星期流日窗（${weekdayDates.length}天）`,
+      ...weekdayWindow,
+      reason: `指定星期流日窗（${weekdayWindow.dates.length}天）`,
     };
   }
 
   // 5. 相对日期/挑日子（若句中同时出现终身/大运诉求且无明确挑日子意图，不被“今天想算一辈子”误劫持）
   if (DAY_TERM_RE.test(q) && (!LIFETIME_RE.test(q) || EXPLICIT_DAILY_ASK_RE.test(q))) {
-    let startOffset = 0;
+    let targetOffset: number | undefined;
+    let leadIn = 0;
     let count = 5;
-    if (/大前天/.test(q)) { startOffset = -3; count = 4; }
-    else if (/前天/.test(q)) { startOffset = -2; count = 4; }
-    else if (/昨天|昨日/.test(q)) { startOffset = -1; count = 4; }
-    else if (/大后天/.test(q)) { startOffset = 2; count = 4; }
-    else if (/后天/.test(q)) { startOffset = 1; count = 4; }
-    else if (/明天|明日/.test(q)) { startOffset = 1; count = 5; }
-    else if (/十天半个月|半个月/.test(q)) { startOffset = 0; count = 10; }
+    if (/大前天/.test(q)) { targetOffset = -3; count = 4; }
+    else if (/前天/.test(q)) { targetOffset = -2; count = 4; }
+    else if (/昨天|昨日/.test(q)) { targetOffset = -1; count = 4; }
+    else if (/大后天/.test(q)) { targetOffset = 3; leadIn = 1; count = 4; }
+    else if (/后天/.test(q)) { targetOffset = 2; leadIn = 1; count = 4; }
+    else if (/明天|明日/.test(q)) { targetOffset = 1; }
+    else if (/十天半个月|半个月/.test(q)) { count = 10; }
+    else if (/今天|今日/.test(q)) { targetOffset = 0; }
+    const startOffset = (targetOffset ?? 0) - leadIn;
     const dates = Array.from({ length: count }, (_, i) => addDays(effectiveRef, startOffset + i));
     const months = [0, 1, 2].map((i) => addMonths(effectiveRef.year, effectiveRef.month, i));
     return {
@@ -509,12 +628,13 @@ export function inferFortuneScope(
       explicitYears: [],
       months,
       dates,
+      ...(targetOffset !== undefined && { anchorDate: dates[leadIn] }),
       reason: `近日/择日流日窗（${count}天+3月）`,
     };
   }
 
   // 6. 明确月份 / 季节 / 季度 / 最近几个月
-  const explicitMonths = extractExplicitMonths(q, effectiveRef, yearRange);
+  const explicitMonths = extractExplicitMonths(q, effectiveRef, yearRange, parseLunar);
   const seasonalMonths = extractSeasonalOrQuarterMonths(q, effectiveRef, addMonths)
     .filter(({ year }) => year >= minYear && year <= maxYear);
   if (explicitMonths.length > 0 || seasonalMonths.length > 0 || MONTH_TERM_RE.test(q)) {
@@ -561,7 +681,7 @@ export function inferFortuneScope(
   }
 
   // 8. 明确年份
-  const explicitYears = extractExplicitYears(q, refYear, yearRange);
+  const explicitYears = extractExplicitYears(q, yearRange, parseLunar);
   if (explicitYears.length > 0) {
     const years = expandExplicitYears(explicitYears, clampYear);
     return {

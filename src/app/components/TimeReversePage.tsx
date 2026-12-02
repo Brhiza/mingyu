@@ -16,6 +16,7 @@ import type { PersonRole } from './person/person-form-helpers';
 import {
   buildTimeReversePrompt,
   computeTimeReverseCandidates,
+  timeReversePlacePatch,
   countFilledTimeReverseClues,
   createEmptyTimeReverseDraft,
   FUZZY_TIME_SLOTS,
@@ -76,6 +77,10 @@ export function TimeReversePage({
   const [followupDraft, setFollowupDraft] = React.useState('');
 
   const generation = React.useRef(0);
+  const draftRevisionRef = React.useRef(0);
+  const [draftRevision, setDraftRevision] = React.useState(0);
+  const [candidatesRevision, setCandidatesRevision] = React.useState(-1);
+  const [candidatesKnown, setCandidatesKnown] = React.useState<TimeReverseKnownInfo | null>(null);
   const abortRef = React.useRef<AbortController | null>(null);
   const outputSectionRef = React.useRef<HTMLDivElement>(null);
 
@@ -98,6 +103,8 @@ export function TimeReversePage({
   }, []);
 
   const updateKnown = (patch: Partial<TimeReverseKnownInfo>) => {
+    draftRevisionRef.current += 1;
+    setDraftRevision(draftRevisionRef.current);
     setDraft((prev) => ({ ...prev, known: { ...prev.known, ...patch } }));
     if (generatedPrompt) setIsDirtySinceGenerate(true);
   };
@@ -123,13 +130,7 @@ export function TimeReversePage({
       purpose: 'birth',
       initialPlace: draft.known.birthPlace,
       onConfirm: (sel) => {
-        updateKnown({
-          birthPlace: sel.displayName,
-          longitude: sel.longitude,
-          latitude: sel.latitude,
-          ...(sel.timezone !== undefined ? { timezone: sel.timezone } : {}),
-          ...(sel.timeZoneId ? { timeZoneId: sel.timeZoneId } : { timeZoneId: undefined }),
-        });
+        updateKnown(timeReversePlacePatch(sel.displayName, sel));
       },
     });
   };
@@ -163,10 +164,14 @@ export function TimeReversePage({
 
   const handleReset = () => {
     generation.current++;
+    draftRevisionRef.current += 1;
+    setDraftRevision(draftRevisionRef.current);
     abortRef.current?.abort();
     abortRef.current = null;
     setDraft(createEmptyTimeReverseDraft(initialPerson));
     setCandidatesResult(null);
+    setCandidatesRevision(-1);
+    setCandidatesKnown(null);
     setGeneratedPrompt('');
     setIsDirtySinceGenerate(false);
     setConversation([]);
@@ -179,17 +184,23 @@ export function TimeReversePage({
 
   const runGenerate = async (autoStartAi: boolean): Promise<string> => {
     const requestId = generation.current;
+    const submitRevision = draftRevisionRef.current;
+    const submittedDraft = draft;
+    const submittedKnown = { ...submittedDraft.known };
     setIsComputing(true);
     let computed: TimeReverseCandidatesResult | null = null;
     try {
-      if (hasValidBirthDateForCandidates(draft.known)) {
-        computed = await computeTimeReverseCandidates(draft.known);
+      if (hasValidBirthDateForCandidates(submittedKnown)) {
+        computed = await computeTimeReverseCandidates(submittedKnown);
       }
       if (requestId !== generation.current) return '';
+      const resolvedKnown = computed?.known ?? submittedKnown;
       setCandidatesResult(computed);
-      const nextPrompt = buildTimeReversePrompt(draft, computed);
+      setCandidatesRevision(computed ? submitRevision : -1);
+      setCandidatesKnown(computed ? resolvedKnown : null);
+      const nextPrompt = buildTimeReversePrompt({ ...submittedDraft, known: resolvedKnown }, computed);
       setGeneratedPrompt(nextPrompt);
-      setIsDirtySinceGenerate(false);
+      setIsDirtySinceGenerate(submitRevision !== draftRevisionRef.current);
       if (autoStartAi && aiConfigured) {
         setOutputTab('ai');
       }
@@ -493,7 +504,7 @@ export function TimeReversePage({
             <span>，出生地大概在</span>
             <ClozeBlank
               value={draft.known.birthPlace}
-              onChange={(v) => updateKnown({ birthPlace: v })}
+              onChange={(v) => updateKnown({ ...timeReversePlacePatch(v), birthPlace: v })}
               placeholder="如 四川成都 / 不填"
               widthClass="min-w-[150px]"
               ariaLabel="出生地点"
@@ -790,6 +801,8 @@ export function TimeReversePage({
           onSendFollowup={() => void handleSendFollowup()}
           candidatesResult={candidatesResult}
           draftKnown={draft.known}
+          candidatesKnown={candidatesKnown}
+          candidatesStale={candidatesResult !== null && candidatesRevision !== draftRevision}
           onApplyShichen={onApplyShichen}
         />
       ) : null}

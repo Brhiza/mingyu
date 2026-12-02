@@ -1,3 +1,6 @@
+import type { SolarDay } from 'tyme4ts';
+import { createLunarDateReader } from '../lunar-calendar';
+import { getYearSixtyCycle } from '../ganzhi-foundation';
 import type { MeihuaCalculation, MeihuaDirection, MeihuaObjectType, MeihuaSettings } from './types';
 import { EARTHLY_BRANCHES as dizhi } from '../calendar';
 import { randomContext } from '../random';
@@ -6,19 +9,26 @@ export interface MeihuaMethodResult {
   upperTrigramIndex: number;
   lowerTrigramIndex: number;
   movingYaoIndex: number;
-  calculation: MeihuaCalculation;
+  calculation: MeihuaCalculation & { totalWithTimeExact?: string };
 }
 
 type DivinationGanzhi = { year: string; month: string; day: string; hour: string };
+const readLunarDate = createLunarDateReader();
+
 type DivinationLunar = { yearInChinese: string; monthNumber: number; dayNumber: number };
 
-function getLunarYearBranch(lunar: DivinationLunar) {
-  const lunarYearText = lunar.yearInChinese.replace(/^农历/, '');
-  const yearBranch = lunarYearText.charAt(1);
+function lunarDateParts(date: SolarDay) {
+  const lunar = readLunarDate(date);
+  return [getYearSixtyCycle(lunar.year)[1], Math.abs(lunar.signedMonth), lunar.day] as const;
+}
+
+// 兼容尚未传入钟表日期的调用。
+function legacyLunarParts(lunar: DivinationLunar) {
+  const yearBranch = lunar.yearInChinese.replace(/^农历/, '').charAt(1);
   if (!dizhi.includes(yearBranch)) {
     throw new Error(`梅花易数无法识别农历年支 "${lunar.yearInChinese}"。`);
   }
-  return yearBranch;
+  return [yearBranch, lunar.monthNumber, lunar.dayNumber] as const;
 }
 
 function assertIntegerRange(value: number, label: string, min: number, max: number): void {
@@ -66,11 +76,11 @@ function positiveSafeInteger(value: number | undefined, label: string): number {
 
 export function resolveTimeMethod(
   ganzhi: DivinationGanzhi,
-  lunar: DivinationLunar,
+  date: SolarDay | DivinationLunar,
 ): MeihuaMethodResult {
-  const yearZhi = getLunarYearBranch(lunar);
-  const month = lunar.monthNumber;
-  const day = lunar.dayNumber;
+  const [yearZhi, month, day] = 'getJulianDay' in date
+    ? lunarDateParts(date)
+    : legacyLunarParts(date);
   assertIntegerRange(month, '农历月份', 1, 12);
   assertIntegerRange(day, '农历日期', 1, 30);
   const timeZhi = getHourBranch(ganzhi);
@@ -100,6 +110,11 @@ export function resolveTimeMethod(
   };
 }
 
+function recordSum(value: number, timeIndex: number) {
+  if (value <= Number.MAX_SAFE_INTEGER - timeIndex) return { totalWithTime: value + timeIndex };
+  return { totalWithTimeExact: (BigInt(value) + BigInt(timeIndex)).toString() };
+}
+
 export function resolveNumberMethod(number: number, timeBranch: string): MeihuaMethodResult {
   positiveSafeInteger(number, '数字起卦');
   const timeZhiIndex = dizhi.indexOf(timeBranch) + 1;
@@ -108,12 +123,8 @@ export function resolveNumberMethod(number: number, timeBranch: string): MeihuaM
   }
 
   const upperTrigramIndex = number % 8 || 8;
-  const totalWithTime = number + timeZhiIndex;
-  if (!Number.isSafeInteger(totalWithTime)) {
-    throw new Error('数字与时辰序数之和必须在安全整数范围内');
-  }
   const lowerTrigramIndex = timeZhiIndex % 8 || 8;
-  const movingYaoIndex = totalWithTime % 6 || 6;
+  const movingYaoIndex = ((number % 6 + timeZhiIndex % 6) % 6) || 6;
 
   return {
     upperTrigramIndex,
@@ -125,7 +136,7 @@ export function resolveNumberMethod(number: number, timeBranch: string): MeihuaM
       number,
       timeZhi: timeBranch,
       timeZhiIndex,
-      totalWithTime,
+      ...recordSum(number, timeZhiIndex),
       upperTrigramIndex,
       lowerTrigramIndex,
       movingYaoIndex,
@@ -141,12 +152,8 @@ export function resolveSoundMethod(soundCount: number, timeBranch: string): Meih
   }
 
   const upperTrigramIndex = soundCount % 8 || 8;
-  const totalWithTime = soundCount + timeZhiIndex;
-  if (!Number.isSafeInteger(totalWithTime)) {
-    throw new Error('声音数与时辰序数之和必须在安全整数范围内');
-  }
-  const lowerTrigramIndex = totalWithTime % 8 || 8;
-  const movingYaoIndex = totalWithTime % 6 || 6;
+  const lowerTrigramIndex = ((soundCount % 8 + timeZhiIndex % 8) % 8) || 8;
+  const movingYaoIndex = ((soundCount % 6 + timeZhiIndex % 6) % 6) || 6;
 
   return {
     upperTrigramIndex,
@@ -158,7 +165,7 @@ export function resolveSoundMethod(soundCount: number, timeBranch: string): Meih
       soundCount,
       timeZhi: timeBranch,
       timeZhiIndex,
-      totalWithTime,
+      ...recordSum(soundCount, timeZhiIndex),
       upperTrigramIndex,
       lowerTrigramIndex,
       movingYaoIndex,
@@ -342,6 +349,17 @@ export function resolveDirectionMethod(
       movingYaoIndex,
     },
   };
+}
+
+export function getDirectionTiming(calculation: MeihuaCalculation) {
+  if (calculation.methodKey !== 'direction') return undefined;
+  const { objectTrigramIndex, directionTrigramIndex, timeZhiIndex, totalWithTime } = calculation;
+  if (objectTrigramIndex === undefined || directionTrigramIndex === undefined || timeZhiIndex === undefined) {
+    throw new Error('方位起卦应期缺少物象、方位或时支序。');
+  }
+  const total = objectTrigramIndex + directionTrigramIndex + timeZhiIndex;
+  if (totalWithTime !== undefined && totalWithTime !== total) throw new Error('方位起卦总数与时支取数不一致。');
+  return { totalWithTime: totalWithTime ?? total, timeZhiIndex };
 }
 
 export function resolveRandomMethod(saved?: { upperTrigramIndex: number; lowerTrigramIndex: number; movingYaoIndex: number }): MeihuaMethodResult {

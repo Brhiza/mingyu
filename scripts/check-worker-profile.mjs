@@ -1,25 +1,55 @@
+import { isCompleteOfflineCore, isOfflineManifestItem } from '../src/shared/offline-manifest-rules.mjs';
 import assert from 'node:assert/strict';
 import { calendarExamples, methodExamples } from './method-examples.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { characterVersion } from './character-version.mjs';
 import { qizhengPeriodAssets } from './qizheng-period-version.mjs';
 import { asteroidAssets } from './asteroid-version.mjs';
 import { staticDataAssets, staticDataSpecs } from './static-data-version.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const wranglerManifest = fileURLToPath(import.meta.resolve('wrangler/package.json'));
-const { bin } = JSON.parse(await readFile(wranglerManifest, 'utf8'));
-const wrangler = join(dirname(wranglerManifest), bin.wrangler);
-const output = await mkdtemp(join(tmpdir(), 'mingyu-worker-profile-'));
-try {
+export function resolveDynamicManifestEntry(manifest, sourcePath) {
+  const name = sourcePath.split('/').at(-1).replace(/\.[^.]+$/, '');
+  const exact = Object.entries(manifest).filter(([key, entry]) =>
+    entry.isDynamicEntry && (key === sourcePath || entry.src === sourcePath));
+  const candidates = exact.length ? exact : Object.entries(manifest).filter(([, entry]) =>
+    entry.isDynamicEntry && !entry.src && entry.name === name);
+  assert.equal(candidates.length, 1, `构建清单中应有唯一动态入口：${sourcePath}（${candidates.map(([key]) => key).join(', ')}）`);
+  return candidates[0][0];
+}
+
+export function collectStaticManifestDeps(manifest, entryKey, seen = new Set()) {
+  if (seen.has(entryKey)) return seen;
+  const entry = manifest[entryKey];
+  assert.ok(entry?.file, `构建清单缺少静态依赖：${entryKey}`);
+  seen.add(entryKey);
+  for (const dependency of entry.imports ?? []) {
+    collectStaticManifestDeps(manifest, dependency, seen);
+  }
+  return seen;
+}
+
+export function checkResultPageClosure(manifest) {
+  const key = resolveDynamicManifestEntry(manifest, 'src/v2-ui/result-page.ts');
+  const deps = [...collectStaticManifestDeps(manifest, key)];
+  for (const forbidden of ['vendor-zod', 'location', 'local-agent', 'multi-hecan', 'situation-digest']) {
+    assert.ok(
+      !deps.some((dep) => dep.includes(forbidden) || manifest[dep].file.includes(forbidden)),
+      `result-page.ts 不应静态依赖 ${forbidden}：${deps.join(', ')}`,
+    );
+  }
+}
+
+async function checkWorkerProfile(output, wrangler) {
   // Uses the same Wrangler build as deployment; run pnpm build first.
   const manifest = JSON.parse(await readFile(join(root, 'dist-independent/.vite/manifest.json'), 'utf8'));
   const webSources = Object.keys(manifest);
-  assert.ok(!webSources.some((path) => path.includes('legacy-') || path.includes('tests/legacy/') || path.includes('packages/core/')), '精简网页不得引用旧核心');
+  assert.ok(!webSources.some((path) => path.includes('src/legacy-') || path.includes('tests/legacy/') || path.includes('packages/core/')), '精简网页不得引用旧核心');
   assert.ok(!webSources.some((path) => /src\/data\/characters\/(?:index|search-order|(?:definitions|references)-\d\d)\.json$/.test(path)), '网页和 Worker 应共用静态字库，不重复打包索引、字义和原文');
   assert.ok(!webSources.some((path) => /src\/systems\/astrology\/data\/(ceres|pallas|juno|vesta)_cheb\.js$/.test(path)), '网页和 Worker 应共用小行星星历，不重复打包脚本');
   for (const spec of staticDataSpecs) {
@@ -37,6 +67,36 @@ try {
     !entryStaticImports.some((imp) => /(?:^|[_/])(?:calculate|reprompt)-/.test(imp)),
     `首屏入口不应静态打入 calculate/reprompt：${entryStaticImports.join(', ')}`,
   );
+  const homeClosureFiles = new Set();
+  for (const key of collectStaticManifestDeps(manifest, 'index.html')) {
+    const entry = manifest[key];
+    if (entry?.file) homeClosureFiles.add(entry.file);
+    for (const cssFile of entry?.css ?? []) homeClosureFiles.add(cssFile);
+  }
+  for (const name of ['vendor-astronomy-engine', 'vendor-caelus']) {
+    const file = builtAssetFiles.find((entry) => entry.startsWith(`${name}-`) && entry.endsWith('.js'));
+    assert.ok(file, `缺少天文分片：${name}`);
+    assert.ok(!homeClosureFiles.has(`assets/${file}`), `首页静态闭包不应加载 ${file}`);
+    assert.ok((await stat(join(root, 'dist-independent/assets', file))).size < 500_000, `天文分片超过 500 kB：${file}`);
+  }
+  let homeClosureRawBytes = 0;
+  let homeClosureGzipBytes = 0;
+  for (const relPath of homeClosureFiles) {
+    const buf = await readFile(join(root, 'dist-independent', relPath));
+    homeClosureRawBytes += buf.length;
+    homeClosureGzipBytes += gzipSync(buf).length;
+  }
+  console.log(
+    `首页静态闭包：${homeClosureFiles.size} 个文件，${(homeClosureRawBytes / 1024).toFixed(1)} KiB raw / ${(homeClosureGzipBytes / 1024).toFixed(1)} KiB gzip`,
+  );
+  assert.ok(
+    homeClosureRawBytes > 0 && homeClosureRawBytes < 1400 * 1024,
+    `首页静态闭包原始体积超出红线（${(homeClosureRawBytes / 1024).toFixed(1)} KiB >= 1400 KiB）`,
+  );
+  assert.ok(
+    homeClosureGzipBytes > 0 && homeClosureGzipBytes <= 275 * 1024,
+    `首页静态闭包 gzip 体积超出红线（${(homeClosureGzipBytes / 1024).toFixed(1)} KiB > 275 KiB）`,
+  );
   for (const chunkBase of ['huangji-tables', 'zhuge', 'ssgw', 'pillars']) {
     const matched = builtAssetFiles.filter((name) => name.startsWith(`${chunkBase}-`) && name.endsWith('.js'));
     assert.equal(matched.length, 1, `构建目录中 ${chunkBase} 应仅有 1 份按需分片，不应主包/Worker 重复打包（当前：${matched.join(', ')}）`);
@@ -49,48 +109,46 @@ try {
       `独立网页缺少 ${method} (${name}) 按需分片`,
     );
   }
+  checkResultPageClosure(manifest);
   const build = execFileSync(process.execPath, [wrangler, 'deploy', '--dry-run', '--outdir', output, '--metafile', join(output, 'meta.json')], {
     cwd: root,
     encoding: 'utf8',
     env: { ...process.env, WRANGLER_LOG_PATH: join(output, 'logs') },
   });
   console.log(build.trim());
-  const uploadMatch = /Total Upload:\s*([\d.]+)\s*KiB/.exec(build);
-  if (uploadMatch) {
-    const uploadKiB = Number(uploadMatch[1]);
-    // Cloudflare Workers 免费/付费版已统一为 64 MiB 未压缩上限；此红线用于防止误打包大字库/典籍。
-    assert.ok(uploadKiB < 9000, `Worker 上传总体积超出红线（${uploadKiB} KiB >= 9000 KiB）`);
-  }
+  const metadata = JSON.parse(await readFile(join(output, 'meta.json'), 'utf8'));
+  const totalWorkerBytes = Object.entries(metadata.outputs ?? {}).reduce(
+    (sum, [file, item]) => (file.endsWith('.map') ? sum : sum + (item?.bytes ?? 0)),
+    0,
+  );
+  const workerBundle = await readFile(join(output, 'worker.js'));
+  const workerGzipBytes = gzipSync(workerBundle).length;
+  console.log(
+    `Worker 构建体积：${(totalWorkerBytes / 1024).toFixed(1)} KiB raw（worker.js ${(workerBundle.length / 1024).toFixed(1)} KiB raw / ${(workerGzipBytes / 1024).toFixed(1)} KiB gzip）`,
+  );
+  // Cloudflare Workers 免费/付费版已统一为 64 MiB 未压缩上限；此红线用于防止误打包大字库/典籍。
+  assert.ok(
+    totalWorkerBytes > 0 && totalWorkerBytes < 9000 * 1024,
+    `Worker 上传总体积超出红线（${(totalWorkerBytes / 1024).toFixed(1)} KiB >= 9000 KiB）`,
+  );
+  assert.ok(
+    workerGzipBytes > 0 && workerGzipBytes < 3000 * 1024,
+    `Worker gzip 体积超出红线（${(workerGzipBytes / 1024).toFixed(1)} KiB >= 3000 KiB）`,
+  );
   const headersContent = await readFile(join(root, 'dist-independent/_headers'), 'utf8');
   assert.ok(headersContent.includes('/assets/*') && headersContent.includes('immutable'), 'dist-independent/_headers 缺少 /assets/* immutable 缓存头');
   assert.ok(headersContent.includes('/static-data/*') && headersContent.includes('immutable'), 'dist-independent/_headers 缺少 /static-data/* immutable 缓存头');
+  assert.ok(headersContent.includes('/qizheng-period-data/*') && headersContent.includes('immutable'), 'dist-independent/_headers 缺少 /qizheng-period-data/* immutable 缓存头');
 
-  const collectStaticManifestDeps = (entryKey, seen = new Set()) => {
-    if (!entryKey || seen.has(entryKey)) return seen;
-    seen.add(entryKey);
-    const entry = manifest[entryKey];
-    if (!entry) return seen;
-    for (const imp of entry.imports || []) {
-      collectStaticManifestDeps(imp, seen);
-    }
-    return seen;
-  };
-  const resultPageDeps = [...collectStaticManifestDeps('src/v2-ui/result-page.ts')];
-  for (const forbidden of ['vendor-zod', 'location', 'local-agent', 'multi-hecan', 'situation-digest']) {
-    assert.ok(
-      !resultPageDeps.some((dep) => dep.includes(forbidden) || String(manifest[dep]?.file || '').includes(forbidden)),
-      `result-page.ts 不应静态依赖 ${forbidden}：${resultPageDeps.join(', ')}`,
-    );
-  }
-  const fortuneDeps = [...collectStaticManifestDeps('src/systems/fortune.ts')];
+  const fortuneKey = resolveDynamicManifestEntry(manifest, 'src/systems/fortune.ts');
+  const fortuneDeps = [...collectStaticManifestDeps(manifest, fortuneKey)];
   for (const forbidden of ['vendor-zod', 'situation-digest', 'astrolabe', 'bazi', 'ziwei']) {
     assert.ok(
       !fortuneDeps.some((dep) => dep.includes(forbidden) || String(manifest[dep]?.file || '').includes(forbidden)),
       `fortune.ts 不应静态依赖 ${forbidden}：${fortuneDeps.join(', ')}`,
     );
   }
-  const metadata = JSON.parse(await readFile(join(output, 'meta.json'), 'utf8'));
-  const workerOutput = Object.entries(metadata.outputs).find(([name]) => name.endsWith('/worker.js'))?.[1];
+  const workerOutput = Object.entries(metadata.outputs).find(([name]) => name.endsWith('/worker.js') || name === 'worker.js')?.[1];
   assert.ok(workerOutput, '缺少 Worker 构建产物');
   const legacy = Object.keys(workerOutput.inputs).filter((path) => path.includes('packages/core/') || path.includes('src/legacy-') || path.includes('tests/legacy/'));
   assert.deepEqual(legacy, [], '独立术数 Worker 不得引用旧核心');
@@ -110,6 +168,23 @@ try {
   assert.ok(!Object.keys(workerOutput.inputs).some((path) => path.includes('/qizheng/period-data/shard-')), '七政周期分片不应打入 Worker');
   for (const [name, contents] of Object.entries(qizhengPeriods.files)) {
     assert.deepEqual(await readFile(join(root, 'dist-independent/qizheng-period-data', qizhengPeriods.version, name)), contents);
+  }
+  const offlineManifest = JSON.parse(await readFile(join(root, 'dist-independent/pwa-offline-manifest.json'), 'utf8'));
+  assert.match(String(offlineManifest.version ?? ''), /^[a-f0-9]{8}$/, 'pwa-offline-manifest.json version 格式无效');
+  assert.ok(isCompleteOfflineCore(offlineManifest.coreAssets, offlineManifest.shellAssets), 'pwa-offline-manifest.json 核心资源不完整或重复');
+  assert.deepEqual(new Set(offlineManifest.shellAssets), new Set([...homeClosureFiles].map((file) => `/${file}`)),
+    '离线清单中的核心壳必须覆盖首页静态闭包');
+  assert.ok(Array.isArray(offlineManifest.characterAssets) && offlineManifest.characterAssets.length > 0, 'pwa-offline-manifest.json 缺少 characterAssets');
+  for (const item of offlineManifest.characterAssets) {
+    assert.ok(
+      isOfflineManifestItem(item, 'characters'),
+      `pwa-offline-manifest.json characterAssets 存在非法条目：${JSON.stringify(item)}`,
+    );
+  }
+  const coreUrls = new Set(offlineManifest.coreAssets.map((item) => item.url));
+  for (const name of Object.keys(qizhengPeriods.files)) {
+    const expectedUrl = `/qizheng-period-data/${qizhengPeriods.version}/${name}`;
+    assert.ok(coreUrls.has(expectedUrl), `pwa-offline-manifest.json 缺少七政周期分片：${expectedUrl}`);
   }
   const staticAssetsBundle = staticDataAssets(root);
   const staticDataVersion = JSON.parse(await readFile(join(root, 'src/data/static-data-version.json'), 'utf8')).version;
@@ -206,7 +281,11 @@ try {
   const mcpFollow = await request('/mcp', { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'reprompt', arguments: { method: 'astrolabe', result: mcpAsteroid.json.result.structuredContent, question: '继续追问' } } }, env, mcpFresh);
   assert.equal(mcpFollow.status, 200); assert.match(mcpFollow.json.result.structuredContent.prompt.text, /继续追问/);
   assert.equal(asteroidRequests.length, 4);
+  const { version: packageVersion } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
   const expected = Object.keys(methodExamples);
+  const health = await request('/api/health');
+  assert.equal(health.status, 200);
+  assert.equal(health.json.version, packageVersion, '/api/health version 应与 package.json 一致');
   const methods = await request('/api/methods');
   assert.deepEqual(methods.json.methods, expected);
   const schema = await request('/api/schema');
@@ -741,7 +820,19 @@ try {
   const solarHttp = await request('/api/calculate', { method: 'qimen', input: solarInput });
   const solarMcp = await request('/mcp', { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'qimen', arguments: solarInput } });
   assert.equal(solarHttp.status, 200);
-  assert.deepEqual(solarMcp.json.result.structuredContent.data, solarHttp.json.data);
+  const solarHttpData = structuredClone(solarHttp.json.data);
+  const solarMcpData = structuredClone(solarMcp.json.result.structuredContent.data);
+  assert.ok(Number.isFinite(solarHttpData.timestamp));
+  for (const { pointSnapshotTime } of [solarHttpData, solarMcpData]) {
+    assert.equal(pointSnapshotTime.version, 1);
+    assert.equal(pointSnapshotTime.divinationTime, solarInput.divinationTime);
+    assert.equal(pointSnapshotTime.timestamp, solarHttpData.timestamp);
+    const currentTimestamp = Date.parse(pointSnapshotTime.currentTime);
+    assert.ok(Number.isFinite(currentTimestamp));
+    assert.equal(pointSnapshotTime.currentTime, new Date(currentTimestamp).toISOString());
+    delete pointSnapshotTime.currentTime;
+  }
+  assert.deepEqual(solarMcpData, solarHttpData);
   assert.match(solarHttp.json.prompt.text, /真太阳时/);
   assert.equal((await request('/api/prompt', { method: 'qimen', result: solarHttp.json, question: '继续追问' })).status, 200);
   const alteredSolar = structuredClone(solarHttp.json); alteredSolar.data.timeContext.longitude++;
@@ -804,6 +895,16 @@ try {
   assert.equal((await request('/api/methods', undefined, { ...env, ENABLED_METHODS: 'bazi-independent' })).status, 500);
   assert.equal((await request('/api/methods', undefined, { ...env, ACCESS_TOKEN: 'test-token' })).status, 401);
   console.log(`独立术数网页及 Worker：旧核心未打包；${expected.length} 项计算、追问、目录、MCP 与访问控制通过。`);
-} finally {
-  await rm(output, { recursive: true, force: true });
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const wranglerManifest = fileURLToPath(import.meta.resolve('wrangler/package.json'));
+  const { bin } = JSON.parse(await readFile(wranglerManifest, 'utf8'));
+  const wrangler = join(dirname(wranglerManifest), bin.wrangler);
+  const output = await mkdtemp(join(tmpdir(), 'mingyu-worker-profile-'));
+  try {
+    await checkWorkerProfile(output, wrangler);
+  } finally {
+    await rm(output, { recursive: true, force: true });
+  }
 }

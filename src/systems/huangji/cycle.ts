@@ -2,6 +2,9 @@
 import { calculateStandardHuangjiForecast, civilYearToSerial, serialYearToCivil, formatHuangjiCivilYear, HUANGJI_STANDARD_EPOCH, type HuangjiStandardForecast } from './standard';
 import { evaluateHuangjiEraTrend, type HuangjiEraTrendResult } from './trend';
 
+import { calculateHuangjiGuayi, formatHuangjiGuayi, HUANGJI_GUAYI_LIMITATION, HUANGJI_GUAYI_SOURCES } from './guayi';
+import { sameJsonValue } from '../../json-value';
+
 type HuangjiJingshiInput = { epochYear?: number; year?: number; elapsedYears?: number };
 export const HUANGJI_CYCLE_YEARS = Object.freeze({
   shi: 30,
@@ -81,8 +84,9 @@ export interface HuangjiJingshiCalculation {
     yearsPerYuan: 129600;
   };
   calculationChain: string[];
-  sources: Array<{ title: string; scope: string }>;
+  sources: Array<{ title: string; scope: string; url?: string }>;
   limitations: string[];
+  guayi: ReturnType<typeof calculateHuangjiGuayi>;
   forecast?: HuangjiStandardForecast;
   eraTrend?: HuangjiEraTrendResult;
 }
@@ -255,6 +259,7 @@ export function calculateCycle(input: HuangjiJingshiInput): HuangjiJingshiCalcul
     elapsedYears: normalized.elapsedYears,
   };
 
+  const guayi = calculateHuangjiGuayi(offsetInYuan);
   const calculation: HuangjiJingshiCalculation = {
     input: publicInput,
     position: {
@@ -320,8 +325,9 @@ export function calculateCycle(input: HuangjiJingshiInput): HuangjiJingshiCalcul
           `本元第 ${huiIndex} 会、第 ${yunIndexInYuan} 运、第 ${shiIndexInYuan} 世`,
           `本运第 ${shiIndexInYun} 世，本世第 ${yearIndexInShi} 年`,
         ],
-    sources: HUANGJI_JINGSHI_SOURCES.map((source) => ({ ...source })),
-    limitations: forecast
+    guayi,
+    sources: [...HUANGJI_JINGSHI_SOURCES, ...HUANGJI_GUAYI_SOURCES].map((source) => ({ ...source })),
+    limitations: [...guayiLimitations(guayi), ...(forecast
       ? [
           '值年卦描述年度公共时势取象，个人事项需结合现实背景分析。',
           '通行值年卦锚点（1984甲子值鼎、反推元始前67017年）与邵雍《皇极经世书》以唐尧甲辰（前2357年）定“辰二千一百五十七”所推午会起点存在约60年历法锚点差异。',
@@ -331,9 +337,29 @@ export function calculateCycle(input: HuangjiJingshiInput): HuangjiJingshiCalcul
           '结果使用整数年坐标，不自动解释为公元、民国或其他历史纪年。',
           '纪元由调用方明确提供；更换纪元会改变全部元会运世位置。',
           '自定义纪元模式只计算元会运世位置，不附通行值年卦。',
-        ],
+        ])],
     ...(forecast ? { forecast, eraTrend: evaluateHuangjiEraTrend(forecast) } : {}),
   };
 
   return calculation;
+}
+
+function guayiLimitations(guayi: HuangjiJingshiCalculation['guayi']) {
+  return [formatHuangjiGuayi(guayi), HUANGJI_GUAYI_LIMITATION];
+}
+
+/** Compare every saved field, allowing only the Hangyi additions to be absent. */
+export function matchesHuangjiCycleSnapshot(saved: unknown, expected: Pick<HuangjiJingshiCalculation, 'guayi' | 'sources' | 'limitations'>) {
+  if (sameJsonValue(saved, expected)) return true;
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return false;
+  const fields = saved as Record<string, unknown>;
+  const { guayi, sources, limitations, ...core } = expected;
+  const legacySources = sources.slice(0, HUANGJI_JINGSHI_SOURCES.length);
+  const legacyLimitations = limitations.slice(guayiLimitations(guayi).length);
+  return sameJsonValue(fields, {
+    ...core,
+    ...(Object.hasOwn(fields, 'guayi') ? { guayi } : {}),
+    sources: sameJsonValue(fields.sources, legacySources) ? legacySources : sources,
+    limitations: sameJsonValue(fields.limitations, legacyLimitations) ? legacyLimitations : limitations,
+  });
 }

@@ -2,6 +2,7 @@ import { freezeJsonValue } from '../json-value';
 import type { StaticDatasetLoader } from '../static-data';
 import type { ClassicExcerpt } from './classics/types';
 import { loadStaticDataset } from './static-data-loader';
+import { trigrams } from './trigrams';
 
 export type Hexagram = { id: number; name: string; shortName: string; upper: string; lower: string; palace: string; guaCi: string; tuanCi: string; daXiang: string;
   wenYan?: string; yongCi?: string; yaos: Array<{ position: number; positionName: string; yaoCi: string; xiaoXiang: string; explanation?: string }>; sourceRevision: number };
@@ -19,46 +20,66 @@ export const source = Object.freeze({
   note: '转录使用简体字形，卦辞和爻辞去掉段末句号；卦名与卦序沿用项目资料，未对不同古籍底本进行异文校勘。',
 });
 
-let loadedHexagrams: readonly Hexagram[] | null = null;
-let loadedWings: readonly ZhouyiWingEntry[] | null = null;
+type DatasetCache<T> = { pending?: Promise<readonly T[]>; value?: readonly T[] };
 
-export async function ensureZhouyiTextsLoaded(load?: StaticDatasetLoader): Promise<readonly Hexagram[]> {
-  const data = await loadStaticDataset<Hexagram[]>('zhouyi-texts', load);
-  loadedHexagrams = freezeJsonValue(data);
-  return data;
+function cacheDataset<T>(name: 'zhouyi-texts' | 'zhouyi-wings') {
+  const byLoader = new WeakMap<StaticDatasetLoader, DatasetCache<T>>();
+  const defaults: DatasetCache<T> = {};
+  return {
+    defaults,
+    load(loader?: StaticDatasetLoader) {
+      let cache = loader ? byLoader.get(loader) : defaults;
+      if (!cache) byLoader.set(loader!, cache = {});
+      const entry = cache;
+      return entry.pending ??= loadStaticDataset<T[]>(name, loader)
+        .then((data) => entry.value = freezeJsonValue(data))
+        .catch((error) => {
+          delete entry.pending;
+          throw error;
+        });
+    },
+  };
 }
 
-export async function ensureZhouyiWingsLoaded(load?: StaticDatasetLoader): Promise<readonly ZhouyiWingEntry[]> {
-  const data = await loadStaticDataset<ZhouyiWingEntry[]>('zhouyi-wings', load);
-  loadedWings = freezeJsonValue(data);
-  return data;
-}
+const texts = cacheDataset<Hexagram>('zhouyi-texts');
+const wings = cacheDataset<ZhouyiWingEntry>('zhouyi-wings');
+export const ensureZhouyiTextsLoaded = texts.load;
+export const ensureZhouyiWingsLoaded = wings.load;
 
-export async function ensureZhouyiLoaded(load?: StaticDatasetLoader): Promise<void> {
-  await Promise.all([ensureZhouyiTextsLoaded(load), ensureZhouyiWingsLoaded(load)]);
+// Synchronous classics consumers use the runtime's default edition. In the
+// Worker the first successful classics load supplies that edition via ASSETS.
+export type ZhouyiEdition = { hexagrams: readonly Hexagram[]; wings: readonly ZhouyiWingEntry[] };
+
+let classicsEdition: ZhouyiEdition | undefined;
+export async function ensureZhouyiLoaded(load?: StaticDatasetLoader): Promise<ZhouyiEdition> {
+  const [hexagrams, entries] = await Promise.all([ensureZhouyiTextsLoaded(load), ensureZhouyiWingsLoaded(load)]);
+  const edition = { hexagrams, wings: entries };
+  if (load) classicsEdition ??= edition;
+  return edition;
 }
 
 export function getAllHexagrams(): readonly Hexagram[] {
-  if (!loadedHexagrams) throw new Error('周易经文资料尚未加载。');
-  return loadedHexagrams;
+  const entries = texts.defaults.value ?? classicsEdition?.hexagrams;
+  if (!entries) throw new Error('周易经文资料尚未加载。');
+  return entries;
 }
 
 export function getAllWings(): readonly ZhouyiWingEntry[] {
-  if (!loadedWings) throw new Error('周易十翼资料尚未加载。');
-  return loadedWings;
+  const entries = wings.defaults.value ?? classicsEdition?.wings;
+  if (!entries) throw new Error('周易十翼资料尚未加载。');
+  return entries;
 }
 
 export function sourceUrl(hexagram: Hexagram) { return `https://zh.wikisource.org/w/index.php?oldid=${hexagram.sourceRevision}`; }
-export function findHexagram(value: number | string) {
-  const hexagrams = getAllHexagrams();
+export function findHexagram(value: number | string, hexagrams = getAllHexagrams()) {
   if (typeof value === 'number') return hexagrams.find((item) => item.id === value);
   const name = value.trim().replace(/卦$/u, '').replace(/遯/g, '遁');
   return hexagrams.find((item) => item.name === name || item.shortName === name);
 }
 
 /** 仅按实际动爻提供原文，不将静爻伪称为动爻。 */
-export function hexagramClassics(originalName: string, changedName: string, moving: readonly number[]) {
-  const original = findHexagram(originalName), changed = findHexagram(changedName);
+export function hexagramClassics(originalName: string, changedName: string, moving: readonly number[], hexagrams = getAllHexagrams()) {
+  const original = findHexagram(originalName, hexagrams), changed = findHexagram(changedName, hexagrams);
   if (!original || !changed) throw new Error('六爻卦名与周易资料不一致。');
   const selected = original.yaos.filter((line) => moving.includes(line.position));
   if (selected.length !== new Set(moving).size) throw new Error('六爻动爻位置与周易资料不一致。');
@@ -69,7 +90,13 @@ export function hexagramClassics(originalName: string, changedName: string, movi
     `经文来源：${source.attribution}；${source.edition}；${source.license}（${source.licenseUrl}）。本卦版本：${sourceUrl(original)}${changed.id !== original.id ? `；变卦版本：${sourceUrl(changed)}` : ''}。${source.note}`].join('\n');
 }
 
-const TRIGRAM_SET = new Set(['乾', '坤', '震', '巽', '坎', '离', '艮', '兑']);
+const trigramAliases = new Map(Object.values(trigrams).flatMap(({ name, symbol, nature }) =>
+  [name, symbol, nature].map((alias) => [alias, name] as const),
+));
+trigramAliases.set('離', '离');
+trigramAliases.set('兌', '兑');
+trigramAliases.set('風', '巽');
+trigramAliases.set('澤', '兑');
 const WING_ALIASES: Record<string, string[]> = {
   文言: ['文言传'],
   文言传: ['文言传'],
@@ -94,11 +121,8 @@ function normalizeWingFilter(wing?: string): string[] | null {
   return WING_ALIASES[cleaned] ?? [cleaned];
 }
 
-function normalizeTrigram(raw?: string): string | null {
-  if (!raw) return null;
-  const trimmed = raw.trim().replace(/卦$/u, '');
-  const first = trimmed.slice(0, 1);
-  return TRIGRAM_SET.has(first) ? first : null;
+export function normalizeTrigram(raw: unknown): string | null {
+  return typeof raw === 'string' ? trigramAliases.get(raw.trim().replace(/卦$/u, '')) ?? null : null;
 }
 
 function buildExcerpt(text: string, keyword: string): string | undefined {
@@ -119,14 +143,14 @@ export interface WingSearchParams {
 }
 
 /** 按篇名、章节、八卦名或关键词检索《周易》十翼原文。 */
-export function searchWings(params: WingSearchParams = {}) {
-  const wings = getAllWings();
+export function searchWings(params: WingSearchParams = {}, wings?: ReturnType<typeof getAllWings>) {
   const wingTargets = normalizeWingFilter(params.wing);
   const chapterQuery = params.chapter?.trim();
-  const trigramQuery = normalizeTrigram(params.trigram);
+  const trigramQuery = params.trigram === undefined ? undefined : normalizeTrigram(params.trigram);
+  if (trigramQuery === null) throw new Error(`trigram 须为有效的八卦名或别名：${params.trigram}`);
   const textQuery = params.text?.trim();
 
-  const matched = wings.flatMap((entry) => {
+  const matched = (wings ?? getAllWings()).flatMap((entry) => {
     if (wingTargets && !wingTargets.includes(entry.wing)) return [];
     if (chapterQuery && !entry.chapter.includes(chapterQuery) && !entry.title.includes(chapterQuery)) return [];
     if (trigramQuery && !entry.trigrams?.includes(trigramQuery) && !entry.text.includes(trigramQuery)) return [];
@@ -149,8 +173,7 @@ export function searchWings(params: WingSearchParams = {}) {
   };
 }
 
-function extractShuoguaTrigramQuote(trigram: string): string | null {
-  const wings = getAllWings();
+function extractShuoguaTrigramQuote(trigram: string, wings = getAllWings()): string | null {
   const virtueEntry = wings.find((w) => w.id === 'shuogua-7');
   const imageryEntry = wings.find((w) => w.id === 'shuogua-11');
   const virtue = virtueEntry?.text
@@ -174,15 +197,19 @@ export function selectZhouyiWingClassics({
   originalHexagram,
   changedHexagram,
   movingCount,
+  edition,
 }: {
   trigrams?: string[];
   originalHexagram?: string;
   changedHexagram?: string;
   movingCount?: number;
+  edition?: ZhouyiEdition;
 } = {}): ClassicExcerpt[] {
   const results: ClassicExcerpt[] = [];
-  const orig = originalHexagram ? findHexagram(originalHexagram) : undefined;
-  const changed = changedHexagram ? findHexagram(changedHexagram) : undefined;
+  const hexagrams = () => edition?.hexagrams ?? getAllHexagrams();
+  const wings = () => edition?.wings ?? getAllWings();
+  const orig = originalHexagram ? findHexagram(originalHexagram, hexagrams()) : undefined;
+  const changed = changedHexagram ? findHexagram(changedHexagram, hexagrams()) : undefined;
 
   const rawTrigrams = trigrams?.length
     ? trigrams
@@ -192,7 +219,7 @@ export function selectZhouyiWingClassics({
   const uniqueTrigrams = [...new Set(rawTrigrams.map((t) => normalizeTrigram(t)).filter((t): t is string => !!t))];
 
   for (const trigram of uniqueTrigrams.slice(0, 4)) {
-    const quote = extractShuoguaTrigramQuote(trigram);
+    const quote = extractShuoguaTrigramQuote(trigram, wings());
     if (quote) {
       results.push({
         book: '周易·说卦传',
@@ -213,7 +240,7 @@ export function selectZhouyiWingClassics({
   }
 
   if (orig?.id === 1 || changed?.id === 1) {
-    const qianWenyan = getAllWings().find((w) => w.id === 'wenyan-qian');
+    const qianWenyan = wings().find((w) => w.id === 'wenyan-qian');
     const firstParagraph = qianWenyan?.text.split('\n')[0];
     if (firstParagraph) {
       const url = orig?.id === 1 ? sourceUrl(orig) : changed?.id === 1 ? sourceUrl(changed) : ZHOUYI_WINGS_URL;
@@ -236,7 +263,7 @@ export function selectZhouyiWingClassics({
   }
 
   if (orig?.id === 2 || changed?.id === 2) {
-    const kunWenyan = getAllWings().find((w) => w.id === 'wenyan-kun');
+    const kunWenyan = wings().find((w) => w.id === 'wenyan-kun');
     const firstParagraph = kunWenyan?.text.split('\n')[0];
     if (firstParagraph) {
       const url = orig?.id === 2 ? sourceUrl(orig) : changed?.id === 2 ? sourceUrl(changed) : ZHOUYI_WINGS_URL;

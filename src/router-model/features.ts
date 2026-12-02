@@ -1,7 +1,7 @@
 import { methodIds, methodLabels, type Method } from '../method-meta';
 
 /**
- * 浏览器端 39 项术数推荐决策小模型 — V2 鲁棒特征提取与野生输入归一化模块
+ * 浏览器端术数推荐决策小模型 — V2 鲁棒特征提取与野生输入归一化模块
  * 纯 TypeScript、零 Node 专属依赖，训练脚本与浏览器推理共享同一套特征提取逻辑。
  *
  * V2 升级亮点：
@@ -11,7 +11,8 @@ import { methodIds, methodLabels, type Method } from '../method-meta';
  * 4. 多意图/复合提问的次意图识别，确保 Top-3 同时照顾主意图与次意图。
  */
 
-export const CANONICAL_METHODS = [
+/** 权重矩阵各列的固定类别与顺序。 */
+export const CLASSIFIER_METHODS = [
   'instant',
   'random-divination',
   'calendar',
@@ -51,7 +52,10 @@ export const CANONICAL_METHODS = [
   'astrolabe-range',
   'minglu',
   'fortune',
-] as const;
+] as const satisfies readonly Method[];
+
+/** @deprecated 分类器类别请使用 CLASSIFIER_METHODS。 */
+export const CANONICAL_METHODS = CLASSIFIER_METHODS;
 
 export type MethodId = Method;
 
@@ -81,63 +85,115 @@ export interface RouterInput {
   disabledMethods?: readonly MethodId[];
 }
 
-export const METHOD_LABELS: Record<MethodId, string> = {
-  ...methodLabels,
-  instant: '即时起盘',
-  'random-divination': '随机起卦',
-  calendar: '历法与天文',
-  zhouyi: '周易经文',
-  'number-energy': '数字能量',
-  'character-query': '汉字查询',
-  'chinese-name': '姓名分析',
-  'chinese-naming': '中文起名',
-  'bazi-reverse': '四柱反推',
-  tarot: '塔罗牌',
-  lenormand: '雷诺曼',
-  xiaoliuren: '小六壬',
-  ssgw: '三山国王灵签',
-  zhuge: '诸葛神数',
-  'wuyun-liuqi': '五运六气',
-  'huangji-jingshi': '皇极经世',
-  jinkoujue: '金口诀',
-  liuren: '大六壬',
-  meihua: '梅花易数',
-  liuyao: '六爻',
-  taiyi: '太乙神数',
-  qimen: '奇门遁甲',
-  'qimen-lifetime': '奇门终身局',
-  bazi: '八字排盘',
-  'bazi-synastry': '八字合盘',
-  bazhai: '八宅风水',
-  xuankong: '玄空飞星',
-  residential: '阳宅风水',
-  almanac: '黄历择日',
-  qizheng: '七政四余',
-  'qizheng-range': '七政四余出生范围',
-  ziwei: '紫微斗数',
-  'ziwei-synastry': '紫微合盘',
-  'bazi-ziwei': '八字紫微合参',
-  astrolabe: '西洋星盘',
-  'astrolabe-synastry': '西洋星盘合盘',
-  'astrolabe-range': '西洋星盘出生范围',
-  minglu: '命录',
-  fortune: '流运运势',
-};
+export const METHOD_LABELS = methodLabels;
 
-export const DIVINATION_METHODS = new Set<MethodId>([
-  'liuyao',
-  'meihua',
-  'qimen',
-  'liuren',
-  'jinkoujue',
-  'xiaoliuren',
-  'tarot',
-  'lenormand',
-  'ssgw',
-  'zhuge',
-  'instant',
-  'random-divination',
-]);
+export const ROUTER_CATEGORY_LABELS = {
+  'natal': '命盘与合盘',
+  'eastern-divination': '东方占卜',
+  'cards-lots': '牌阵与灵签',
+  'western-divination': '西方占卜',
+  'fengshui-almanac': '风水与历法',
+  'name-tools': '姓名与文字',
+  'cycle-fortune': '运势与宏观周期',
+} as const;
+
+export type RouterMethodCategoryId = keyof typeof ROUTER_CATEGORY_LABELS;
+
+export type MethodFamily =
+  | 'bazi'
+  | 'ziwei'
+  | 'astrolabe'
+  | 'qizheng'
+  | 'vedic'
+  | 'suyao'
+  | 'horary'
+  | 'human-design'
+  | 'maya'
+  | 'qimen'
+  | 'liuyao'
+  | 'liuren'
+  | 'meihua'
+  | 'cards'
+  | 'runes'
+  | 'fengshui'
+  | 'almanac'
+  | 'naming'
+  | 'macro';
+
+interface RouterMethodTraits {
+  category: RouterMethodCategoryId | null;
+  family: MethodFamily;
+  linkedTo?: Method;
+  natalPreferenceOrder?: number;
+  preferredDivination?: true;
+  defaultDisabled?: true;
+}
+
+/** 术数 ID 与名称来自 method-meta，此表只记录路由与解读框架所需的信息。 */
+const routerMethodTraits = {
+  instant: { category: null, family: 'meihua' },
+  'random-divination': { category: null, family: 'meihua' },
+  calendar: { category: 'fengshui-almanac', family: 'almanac' },
+  zhouyi: { category: 'name-tools', family: 'liuyao' },
+  'number-energy': { category: 'name-tools', family: 'naming' },
+  'character-query': { category: 'name-tools', family: 'naming' },
+  'chinese-name': { category: 'name-tools', family: 'naming' },
+  'chinese-naming': { category: 'name-tools', family: 'naming' },
+  'bazi-reverse': { category: 'name-tools', family: 'bazi' },
+  tarot: { category: 'cards-lots', family: 'cards', preferredDivination: true },
+  lenormand: { category: 'cards-lots', family: 'cards', preferredDivination: true },
+  xiaoliuren: { category: 'eastern-divination', family: 'liuren', preferredDivination: true },
+  ssgw: { category: 'cards-lots', family: 'meihua', preferredDivination: true },
+  'sanshan-shengbei': { category: 'cards-lots', family: 'meihua' },
+  zhuge: { category: 'cards-lots', family: 'meihua', preferredDivination: true, defaultDisabled: true },
+  runes: { category: 'western-divination', family: 'runes' },
+  'ziwei-cards': { category: 'cards-lots', family: 'cards' },
+  yapai: { category: 'cards-lots', family: 'cards' },
+  horary: { category: 'western-divination', family: 'horary' },
+  'wuyun-liuqi': { category: 'cycle-fortune', family: 'macro', preferredDivination: true, defaultDisabled: true },
+  'huangji-jingshi': { category: 'cycle-fortune', family: 'macro', preferredDivination: true, defaultDisabled: true },
+  jinkoujue: { category: 'eastern-divination', family: 'liuren', preferredDivination: true },
+  liuren: { category: 'eastern-divination', family: 'liuren', preferredDivination: true },
+  meihua: { category: 'eastern-divination', family: 'meihua', preferredDivination: true },
+  liuyao: { category: 'eastern-divination', family: 'liuyao', preferredDivination: true },
+  taiyi: { category: 'eastern-divination', family: 'macro', preferredDivination: true, defaultDisabled: true },
+  qimen: { category: 'eastern-divination', family: 'qimen', preferredDivination: true },
+  'qimen-lifetime': { category: 'natal', family: 'qimen', natalPreferenceOrder: 7 },
+  bazi: { category: 'natal', family: 'bazi', natalPreferenceOrder: 1 },
+  'bazi-synastry': { category: 'natal', family: 'bazi' },
+  bazhai: { category: 'fengshui-almanac', family: 'fengshui' },
+  xuankong: { category: 'fengshui-almanac', family: 'fengshui' },
+  residential: { category: 'fengshui-almanac', family: 'fengshui' },
+  almanac: { category: 'fengshui-almanac', family: 'almanac' },
+  qizheng: { category: 'natal', family: 'qizheng', natalPreferenceOrder: 5 },
+  'qizheng-range': { category: 'natal', family: 'qizheng', linkedTo: 'qizheng' },
+  ziwei: { category: 'natal', family: 'ziwei', natalPreferenceOrder: 2 },
+  'ziwei-synastry': { category: 'natal', family: 'ziwei' },
+  'bazi-ziwei': { category: 'natal', family: 'bazi', natalPreferenceOrder: 3 },
+  astrolabe: { category: 'natal', family: 'astrolabe', natalPreferenceOrder: 4 },
+  'astrolabe-synastry': { category: 'natal', family: 'astrolabe' },
+  'astrolabe-range': { category: 'natal', family: 'astrolabe', linkedTo: 'astrolabe' },
+  vedic: { category: 'natal', family: 'vedic' },
+  suyao: { category: 'natal', family: 'suyao' },
+  'human-design': { category: 'natal', family: 'human-design' },
+  maya: { category: 'natal', family: 'maya' },
+  minglu: { category: 'natal', family: 'bazi', natalPreferenceOrder: 6 },
+  fortune: { category: 'cycle-fortune', family: 'macro', defaultDisabled: true },
+} as const satisfies Record<Method, RouterMethodTraits>;
+
+export const ROUTER_METHOD_TRAITS: Readonly<Record<Method, RouterMethodTraits>> = routerMethodTraits;
+
+export const NATAL_METHODS = methodIds
+  .filter((id) => ROUTER_METHOD_TRAITS[id].natalPreferenceOrder !== undefined)
+  .sort((a, b) =>
+    ROUTER_METHOD_TRAITS[a].natalPreferenceOrder! - ROUTER_METHOD_TRAITS[b].natalPreferenceOrder!,
+  );
+
+export const DIVINATION_METHODS: ReadonlySet<MethodId> = new Set(methodIds.filter((id) => {
+  const { category, family } = ROUTER_METHOD_TRAITS[id];
+  return category === null || category === 'cards-lots' || category === 'western-divination' ||
+    (category === 'eastern-divination' && family !== 'macro');
+}));
 
 export const CALIBRATION_NATAL_METHODS = new Set<MethodId>([
   'bazi',
@@ -461,6 +517,8 @@ export function detectExplicitMethod(rawQuery: string): MethodId | null {
   if (explicitId) return explicitId;
 
   if (/三山圣[筶杯]|擲筶|掷筶/.test(q)) return 'sanshan-shengbei';
+  if (/紫[微薇]牌|紫[微薇]抽牌|紫[微薇]占卜牌/.test(q)) return 'ziwei-cards';
+  if (/牙牌|牙牌神数|骨牌占|天九占|参禅图谱/.test(q)) return 'yapai';
   if (/卢恩|鲁恩|如尼|符文占卜/.test(q)) return 'runes';
   if (/卜卦占星|占卜占星/.test(q)) return 'horary';
   if (/印度占星|吠陀占星|jyotish/.test(q)) return 'vedic';

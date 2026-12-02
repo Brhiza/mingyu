@@ -77,7 +77,7 @@ export const HECAN_SYSTEMS: ReadonlyArray<HecanSystemMeta> = [
     shortLabel: '宿曜',
     family: 'astro-sidereal',
     needsKnownTime: false,
-    supportsFlowYear: false,
+    supportsFlowYear: true,
   },
   {
     id: 'human-design',
@@ -85,7 +85,7 @@ export const HECAN_SYSTEMS: ReadonlyArray<HecanSystemMeta> = [
     shortLabel: '人类图',
     family: 'bodygraph',
     needsKnownTime: true,
-    supportsFlowYear: false,
+    supportsFlowYear: true,
   },
 ];
 

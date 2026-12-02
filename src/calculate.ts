@@ -1,117 +1,137 @@
 import { resolvePromptReferenceTime } from './prompt-reference-time';
 import type { z } from 'zod';
-import { applyOutputLanguageToPrompt, normalizeOutputLanguage } from './output-language';
-import { applyPromptGuidance } from './prompt-guidance';
-import { applyPromptProfileToPrompt, resolveEffectivePromptProfile } from './prompt-profile';
+import { normalizeOutputLanguage } from './output-language';
+import { finalizePrompt } from './prompt-finalize';
 import { inputSchemas, methodIds, type Method } from './schema';
 import type { RuntimeContext } from './runtime-context';
+import { savePointSnapshotTime } from './reprompt/snapshot-verifier';
+import type { CompactableCalculationResult } from './compact';
+import { checkRemoteMingluCompactBudget, isRemoteSnapshotContext } from './worker-budget';
 
+type Calculator<I, R> = (input: I, currentTime: string, context?: RuntimeContext) => Promise<R>;
 type Calculators = {
-  [M in Method]: (input: z.output<(typeof inputSchemas)[M]>, currentTime: string, context?: RuntimeContext) => object | Promise<object>;
+  [M in Method]: Calculator<z.output<(typeof inputSchemas)[M]>, object> & {
+    preload: () => Promise<unknown>;
+  };
 };
 
-// 每个方法只声明一次计算入口；动态导入让网页和 Node 按使用情况加载。
+function lazyCalculator<I, M, R>(
+  load: () => Promise<M>,
+  run: (module: M, input: I, now: string, context?: RuntimeContext) => R,
+) {
+  return Object.assign(
+    async (input: I, now: string, context?: RuntimeContext) => run(await load(), input, now, context),
+    { preload: load },
+  );
+}
+
+const loadHuangjiChart = () => import('./systems/huangji-chart');
+
+// CLI 精简包会用占位函数替换此表中未启用的方法。
 const calculators = {
-  instant: async (input, now, context) => (await import('./systems/instant')).instant(input, now, context),
-  'random-divination': async (input, now, context) => (await import('./systems/random-divination')).randomDivination(input, now, context, calculate),
-  calendar: async (input) => (await import('./systems/calendar-tool')).calendarTool(input),
-  zhouyi: async (input, _now, context) => (await import('./systems/zhouyi')).zhouyi(input, context),
-  'number-energy': async (input) => (await import('./systems/number-energy')).numberEnergy(input),
-  'character-query': async (input, _now, context) => (await import('./systems/character-query')).characterQuery(input, context?.characterShard, context?.characterIndex),
-  'chinese-name': async (input, _now, context) => (await import('./systems/chinese-name')).chineseName(input, context?.characterShard, context?.characterIndex, context?.staticDataset),
-  'chinese-naming': async (input, _now, context) => (await import('./systems/chinese-naming')).chineseNaming(input, context?.characterShard, context?.characterIndex, context?.staticDataset),
-  'bazi-reverse': async (input) => (await import('./systems/bazi-reverse')).baziReverse(input),
-  tarot: async (input, now) => (await import('./systems/tarot')).calculateTarot(input, now),
-  lenormand: async (input, now) => (await import('./systems/lenormand')).calculateLenormand(input, now),
-  xiaoliuren: async (input, now) => (await import('./systems/xiaoliuren')).calculateXiaoliuren(input, now),
-  ssgw: async (input, now, context) => (await import('./systems/ssgw')).calculateSsgw(input, now, undefined, context?.staticDataset),
-  'sanshan-shengbei': async (input, now) => (await import('./systems/sanshan-shengbei')).calculateSanshanShengbei(input, now),
-  zhuge: async (input, now, context) => (await import('./systems/zhuge')).calculateZhuge(input, now, undefined, context?.staticDataset),
-  runes: async (input, now) => (await import('./systems/runes')).runes(input, now),
-  horary: async (input, now) => (await import('./systems/horary')).horary(input, now),
-  'wuyun-liuqi': async (input, now) => (await import('./systems/wuyun')).wuyun(input, now),
-  'huangji-jingshi': async (input, now) => input.huangji.mode === 'reference'
-    ? (await import('./systems/huangji-tables')).huangjiReference({ ...input, huangji: input.huangji }, now)
-    : (await import('./systems/huangji-chart')).huangjiChart({ ...input, huangji: input.huangji }, now),
-  jinkoujue: async (input, now) => (await import('./systems/jinkoujue')).jinkoujue(input, now),
-  liuren: async (input, now) => (await import('./systems/liuren')).liuren(input, now),
-  meihua: async (input, now, context) => (await import('./systems/meihua')).meihua(input, now, context),
-  liuyao: async (input, now, context) => (await import('./systems/liuyao')).liuyao(input, now, context),
-  taiyi: async (input, now) => (await import('./systems/taiyi')).taiyi(input, now),
-  qimen: async (input, now) => (await import('./systems/qimen')).qimen(input, now),
-  'qimen-lifetime': async (input, now) => (await import('./systems/qimen-lifetime')).qimenLifetime(input, now),
-  'bazi': async (input, _now, context) => (await import('./systems/bazi')).baziIndependent(input, context),
-  'bazi-synastry': async (input, _now, context) => (await import('./systems/bazi-synastry')).baziSynastryIndependent(input, context),
-  bazhai: async (input) => (await import('./systems/bazhai')).bazhai(input),
-  xuankong: async (input) => (await import('./systems/xuankong')).xuankong(input),
-  residential: async (input) => (await import('./systems/residential')).residential(input),
-  almanac: async (input, _now, context) => (await import('./systems/almanac')).almanac(input, context),
-  qizheng: async (input, _now, context) => (await import('./systems/qizheng')).qizheng(input, context),
-  'qizheng-range': async (input, _now, context) => (await import('./systems/qizheng-range')).qizhengRange(input, context),
-  'ziwei': async (input) => (await import('./systems/ziwei')).ziweiIndependent(input),
-  'ziwei-synastry': async (input, _now, context) => (await import('./systems/ziwei-synastry')).ziweiSynastryIndependent(input, context),
-  'bazi-ziwei': async (input, _now, context) => (await import('./systems/bazi-ziwei')).baziZiweiIndependent(input, context),
-  'astrolabe': async (input, _now, context) => (await import('./systems/astrolabe')).astrolabeIndependent(input, context),
-  'astrolabe-synastry': async (input, _now, context) => (await import('./systems/astrolabe-synastry')).astrolabeSynastryIndependent(input, context),
-  'astrolabe-range': async (input, _now, context) => (await import('./systems/astrolabe-range')).astrolabeRange(input, context),
-  vedic: async (input, now) => (await import('./systems/vedic')).vedic(input, now),
-  suyao: async (input, now) => (await import('./systems/suyao')).suyao(input, now),
-  'human-design': async (input, now) => (await import('./systems/human-design')).humanDesign(input, now),
-  maya: async (input, now) => (await import('./systems/maya')).maya(input, now),
-  minglu: async (input, now, context) => (await import('./systems/minglu')).minglu({ ...input, currentTime: now }, context),
-  fortune: async (input, _now, context) => (await import('./systems/fortune')).fortune(input, context),
+  instant: lazyCalculator(() => import('./systems/instant'), (module, input, now, context) => module.instant(input, now, context)),
+  'random-divination': lazyCalculator(() => import('./systems/random-divination'), (module, input, now, context) => module.randomDivination(input, now, context, calculate)),
+  calendar: lazyCalculator(() => import('./systems/calendar-tool'), (module, input) => module.calendarTool(input)),
+  zhouyi: lazyCalculator(() => import('./systems/zhouyi'), (module, input, _now, context) => module.zhouyi(input, context)),
+  'number-energy': lazyCalculator(() => import('./systems/number-energy'), (module, input) => module.numberEnergy(input)),
+  'character-query': lazyCalculator(() => import('./systems/character-query'), (module, input, _now, context) => module.characterQuery(input, context?.characterShard, context?.characterIndex)),
+  'chinese-name': lazyCalculator(() => import('./systems/chinese-name'), (module, input, _now, context) => module.chineseName(input, context?.characterShard, context?.characterIndex, context?.staticDataset)),
+  'chinese-naming': lazyCalculator(() => import('./systems/chinese-naming'), (module, input, _now, context) => module.chineseNaming(input, context?.characterShard, context?.characterIndex, context?.staticDataset)),
+  'bazi-reverse': lazyCalculator(() => import('./systems/bazi-reverse'), (module, input) => module.baziReverse(input)),
+  tarot: lazyCalculator(() => import('./systems/tarot'), (module, input, now) => module.calculateTarot(input, now)),
+  lenormand: lazyCalculator(() => import('./systems/lenormand'), (module, input, now) => module.calculateLenormand(input, now)),
+  xiaoliuren: lazyCalculator(() => import('./systems/xiaoliuren'), (module, input, now) => module.calculateXiaoliuren(input, now)),
+  ssgw: lazyCalculator(() => import('./systems/ssgw'), (module, input, now, context) => module.calculateSsgw(input, now, undefined, context?.staticDataset)),
+  'sanshan-shengbei': lazyCalculator(() => import('./systems/sanshan-shengbei'), (module, input, now) => module.calculateSanshanShengbei(input, now)),
+  zhuge: lazyCalculator(() => import('./systems/zhuge'), (module, input, now, context) => module.calculateZhuge(input, now, undefined, context?.staticDataset)),
+  runes: lazyCalculator(() => import('./systems/runes'), (module, input, now) => module.runes(input, now)),
+  'ziwei-cards': lazyCalculator(() => import('./systems/ziwei-cards'), (module, input, now) => module.ziweiCards(input, now)),
+  yapai: lazyCalculator(() => import('./systems/yapai'), (module, input, now) => module.yapai(input, now)),
+  horary: lazyCalculator(() => import('./systems/horary'), (module, input, now) => module.horary(input, now)),
+  'wuyun-liuqi': lazyCalculator(() => import('./systems/wuyun'), (module, input, now) => module.wuyun(input, now)),
+  'huangji-jingshi': Object.assign(
+    async (input: z.output<typeof inputSchemas['huangji-jingshi']>, now: string) => input.huangji.mode === 'reference'
+      ? (await import('./systems/huangji-tables')).huangjiReference({ ...input, huangji: input.huangji }, now)
+      : (await loadHuangjiChart()).huangjiChart({ ...input, huangji: input.huangji }, now),
+    { preload: loadHuangjiChart },
+  ),
+  jinkoujue: lazyCalculator(() => import('./systems/jinkoujue'), (module, input, now) => module.jinkoujue(input, now)),
+  liuren: lazyCalculator(() => import('./systems/liuren'), (module, input, now) => module.liuren(input, now)),
+  meihua: lazyCalculator(() => import('./systems/meihua'), (module, input, now, context) => module.meihua(input, now, context)),
+  liuyao: lazyCalculator(() => import('./systems/liuyao'), (module, input, now, context) => module.liuyao(input, now, context)),
+  taiyi: lazyCalculator(() => import('./systems/taiyi'), (module, input, now) => module.taiyi(input, now)),
+  qimen: lazyCalculator(() => import('./systems/qimen'), (module, input, now) => module.qimen(input, now)),
+  'qimen-lifetime': lazyCalculator(() => import('./systems/qimen-lifetime'), (module, input, now) => module.qimenLifetime(input, now)),
+  'bazi': lazyCalculator(() => import('./systems/bazi'), (module, input, now, context) => module.baziIndependent(input, context, now)),
+  'bazi-synastry': lazyCalculator(() => import('./systems/bazi-synastry'), (module, input, _now, context) => module.baziSynastryIndependent(input, context)),
+  bazhai: lazyCalculator(() => import('./systems/bazhai'), (module, input) => module.bazhai(input)),
+  xuankong: lazyCalculator(() => import('./systems/xuankong'), (module, input) => module.xuankong(input)),
+  residential: lazyCalculator(() => import('./systems/residential'), (module, input) => module.residential(input)),
+  almanac: lazyCalculator(() => import('./systems/almanac'), (module, input, _now, context) => module.almanac(input, context)),
+  qizheng: lazyCalculator(() => import('./systems/qizheng'), (module, input, now, context) => module.qizheng({ ...input, currentTime: now }, context)),
+  'qizheng-range': lazyCalculator(() => import('./systems/qizheng-range'), (module, input, now, context) => module.qizhengRange({ ...input, currentTime: now }, context)),
+  'ziwei': lazyCalculator(() => import('./systems/ziwei'), (module, input, now) => module.ziweiIndependent(input, now)),
+  'ziwei-synastry': lazyCalculator(() => import('./systems/ziwei-synastry'), (module, input, _now, context) => module.ziweiSynastryIndependent(input, context)),
+  'bazi-ziwei': lazyCalculator(() => import('./systems/bazi-ziwei'), (module, input, _now, context) => module.baziZiweiIndependent(input, context)),
+  'astrolabe': lazyCalculator(() => import('./systems/astrolabe'), (module, input, now, context) => module.astrolabeIndependent({ ...input, currentTime: now }, context)),
+  'astrolabe-synastry': lazyCalculator(() => import('./systems/astrolabe-synastry'), (module, input, _now, context) => module.astrolabeSynastryIndependent(input, context)),
+  'astrolabe-range': lazyCalculator(() => import('./systems/astrolabe-range'), (module, input, now, context) => module.astrolabeRange({ ...input, currentTime: now }, context)),
+  vedic: lazyCalculator(() => import('./systems/vedic'), (module, input, now) => module.vedic(input, now)),
+  suyao: lazyCalculator(() => import('./systems/suyao'), (module, input, now) => module.suyao(input, now)),
+  'human-design': lazyCalculator(() => import('./systems/human-design'), (module, input, now) => module.humanDesign(input, now)),
+  maya: lazyCalculator(() => import('./systems/maya'), (module, input, now) => module.maya(input, now)),
+  minglu: lazyCalculator(() => import('./systems/minglu'), (module, input, now, context) => module.minglu({ ...input, currentTime: now }, context)),
+  fortune: lazyCalculator(() => import('./systems/fortune'), (module, input, now, context) => module.fortune({ ...input, currentTime: now }, context)),
 } satisfies Calculators;
 
-const methodPreloaders: Partial<Record<Method, () => Promise<unknown>>> = {
-  instant: () => import('./systems/instant'),
-  'random-divination': () => import('./systems/random-divination'),
-  calendar: () => import('./systems/calendar-tool'),
-  zhouyi: () => import('./systems/zhouyi'),
-  'number-energy': () => import('./systems/number-energy'),
-  'bazi-reverse': () => import('./systems/bazi-reverse'),
-  tarot: () => import('./systems/tarot'),
-  lenormand: () => import('./systems/lenormand'),
-  xiaoliuren: () => import('./systems/xiaoliuren'),
-  ssgw: () => import('./systems/ssgw'),
-  'sanshan-shengbei': () => import('./systems/sanshan-shengbei'),
-  zhuge: () => import('./systems/zhuge'),
-  runes: () => import('./systems/runes'),
-  horary: () => import('./systems/horary'),
-  'wuyun-liuqi': () => import('./systems/wuyun'),
-  'huangji-jingshi': () => import('./systems/huangji-chart'),
-  jinkoujue: () => import('./systems/jinkoujue'),
-  liuren: () => import('./systems/liuren'),
-  meihua: () => import('./systems/meihua'),
-  liuyao: () => import('./systems/liuyao'),
-  taiyi: () => import('./systems/taiyi'),
-  qimen: () => import('./systems/qimen'),
-  'qimen-lifetime': () => import('./systems/qimen-lifetime'),
-  bazi: () => import('./systems/bazi'),
-  'bazi-synastry': () => import('./systems/bazi-synastry'),
-  bazhai: () => import('./systems/bazhai'),
-  xuankong: () => import('./systems/xuankong'),
-  residential: () => import('./systems/residential'),
-  almanac: () => import('./systems/almanac'),
-  qizheng: () => import('./systems/qizheng'),
-  ziwei: () => import('./systems/ziwei'),
-  'ziwei-synastry': () => import('./systems/ziwei-synastry'),
-  'bazi-ziwei': () => import('./systems/bazi-ziwei'),
-  astrolabe: () => import('./systems/astrolabe'),
-  'astrolabe-synastry': () => import('./systems/astrolabe-synastry'),
-  vedic: () => import('./systems/vedic'),
-  suyao: () => import('./systems/suyao'),
-  'human-design': () => import('./systems/human-design'),
-  maya: () => import('./systems/maya'),
-  minglu: () => import('./systems/minglu'),
-  fortune: () => import('./systems/fortune'),
-};
-
 export function preloadMethodCalculator(method: Method): Promise<unknown> {
-  const loader = methodPreloaders[method];
-  return loader ? loader() : Promise.resolve();
+  if (!Object.hasOwn(calculators, method)) return Promise.resolve();
+  return calculators[method].preload?.() ?? Promise.resolve();
 }
 
 type Calculation = Awaited<ReturnType<(typeof calculators)[Method]>>;
+
+type RepromptEnvelope = Pick<CompactableCalculationResult, 'version' | 'method' | 'currentTime' | 'timeBasis'
+  | 'pointTimeInput' | 'promptOptions' | 'outputLanguage' | 'snapshotQuestion'>;
+
+export function buildRebuildDigestPayload(envelope: RepromptEnvelope, data: Record<string, unknown>) {
+  return {
+    version: envelope.version,
+    method: envelope.method,
+    currentTime: envelope.currentTime,
+    timeBasis: envelope.timeBasis,
+    pointTimeInput: envelope.pointTimeInput,
+    promptOptions: envelope.promptOptions,
+    outputLanguage: envelope.outputLanguage,
+    snapshotQuestion: envelope.snapshotQuestion,
+    data,
+  };
+}
+
+export function repromptSnapshot(result: CompactableCalculationResult) {
+  return buildRebuildDigestPayload(result, result.data);
+}
+
+const remoteResponse = Symbol('remoteResponse');
+type RemoteResponseContext = RuntimeContext & { [remoteResponse]?: true };
+
+/** Worker responses consume the calculation directly, before exposing it to callers. */
+export function remoteResponseContext(context: RuntimeContext): RemoteResponseContext {
+  return { ...context, [remoteResponse]: true };
+}
+
+const freshSnapshots = new WeakMap<object, { context: RuntimeContext; signature?: string }>();
+
+export function takeFreshRemoteSnapshot(result: CompactableCalculationResult, context: RuntimeContext | undefined, signature: string) {
+  const fresh = freshSnapshots.get(result);
+  freshSnapshots.delete(result);
+  if (!fresh || fresh.context !== context || (fresh.signature !== undefined && fresh.signature !== signature)) return false;
+  // Full responses can avoid token compression and still serve these charts.
+  if (result.method === 'minglu' && (context as RemoteResponseContext)[remoteResponse]) {
+    checkRemoteMingluCompactBudget(result.data.input, result.promptOptions);
+  }
+  return true;
+}
 
 export async function calculate(method: Method, value: unknown, context?: RuntimeContext) {
   if (!methodIds.includes(method)) throw new Error(`暂不支持术数：${method}`);
@@ -129,7 +149,7 @@ export async function calculate(method: Method, value: unknown, context?: Runtim
     : input;
   const savedOptions = 'prompt' in calcInput && calcInput.prompt !== undefined ? { promptOptions: calcInput.prompt } : {};
   // 键和输入来自同一次 schema 查找；类型系统无法将动态索引关联到对应输入。
-  const calculator = calculators[method] as (value: typeof input, now: string, context?: RuntimeContext) => Promise<Calculation>;
+  const calculator = calculators[method] as Calculator<typeof input, Calculation>;
   const result = await calculator(calcInput, currentTime, context);
   const question = 'question' in calcInput && typeof calcInput.question === 'string' ? calcInput.question : '';
   const guidanceMethod: Method =
@@ -143,46 +163,34 @@ export async function calculate(method: Method, value: unknown, context?: Runtim
       : method;
   const anchorRef = resolvePromptReferenceTime(method, calcInput, currentTime);
   const rawPromptInput = 'prompt' in calcInput ? calcInput.prompt : undefined;
-  const promptProfile = resolveEffectivePromptProfile(
-    rawPromptInput,
-    context?.promptProfile,
-  );
-  const includeClassics = Boolean(
-    rawPromptInput
-    && typeof rawPromptInput === 'object'
-    && !Array.isArray(rawPromptInput)
-    && (rawPromptInput as { includeClassics?: unknown }).includeClassics === true,
-  );
-  const skipGuidance = promptProfile === 'agent' || promptProfile === 'ultra-compact';
   const enriched =
     'prompt' in result && result.prompt && typeof result.prompt === 'object'
       ? {
           ...result,
-          prompt: applyOutputLanguageToPrompt(
-            applyPromptProfileToPrompt(
-              skipGuidance
-                ? (result.prompt as { text?: string })
-                : applyPromptGuidance(
-                    guidanceMethod,
-                    result.prompt as { text?: string },
-                    question,
-                    context?.promptGuidance,
-                    anchorRef,
-                  ),
-              promptProfile,
-              { includeClassics },
-            ),
-            requestedOutputLanguage,
-            guidanceMethod,
-          ),
+          prompt: finalizePrompt(guidanceMethod, result.prompt as { text?: string }, {
+            question, guidance: context?.promptGuidance, referenceTime: anchorRef,
+            promptOptions: rawPromptInput, profile: context?.promptProfile,
+            outputLanguage: requestedOutputLanguage,
+          }),
         }
       : result;
-  return {
+  const response = {
     version: '2.0.0',
     method,
     currentTime,
     ...enriched,
+    ...savePointSnapshotTime(method, enriched, currentTime, calcInput),
+    ...(method === 'minglu' ? { snapshotQuestion: question } : {}),
     ...savedOptions,
     ...(requestedOutputLanguage ? { outputLanguage: requestedOutputLanguage } : {}),
   };
+  if ((method === 'bazi-ziwei' || method === 'minglu') && isRemoteSnapshotContext(context)
+      && (!context.enabledMethods || context.enabledMethods.includes(method))) {
+    // Direct responses stay inside the handler. Other callers can edit the result before compacting it.
+    const signature = (context as RemoteResponseContext)[remoteResponse]
+      ? undefined
+      : JSON.stringify(repromptSnapshot(response as CompactableCalculationResult));
+    freshSnapshots.set(response, { context, signature });
+  }
+  return response;
 }

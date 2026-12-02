@@ -3,14 +3,25 @@ import { Settings } from 'lucide-react';
 import { Button, PageHeader } from '../../components/ui';
 import { cn } from '../../lib/utils';
 import type { Method } from '../../method-meta';
+import {
+  SYNASTRY_RELATIONSHIP_OPTIONS,
+  type SynastryRelationship,
+} from '../../systems/focus-presets';
 import type { createBirthPlaceModal } from '../../v2-ui/birth-place-modal';
+import { formatFixedTimezoneOffset } from '../../systems/huangji/civil-time';
+import {
+  INVALID_CASE_TIME_ZONE_MESSAGE,
+  listCaseBirthRepeatedOffsets,
+  selectRepeatedCivilTimeOffset,
+} from '../../v2-ui/case-birth';
 import {
   inspectPersonBirthCompleteness,
 } from '../../v2-ui/birth-completeness';
 import { saveTemporaryCase, type PersonalCase } from '../../v2-ui/cases-store';
-import type { CompatibilityChartTabId, PersonalChartTabId } from '../../v2-ui/chart-tabs';
+import type { PersonalChartTabId } from '../../v2-ui/chart-tabs';
+import { hasInvalidCaseTimeZone } from '../../v2-ui/history-codec';
 import { WorkspaceSkeleton } from '../components/WorkspaceSkeleton';
-import type { PersonFormWorkspaceHandle, PersonRole } from '../components/person/person-form-helpers';
+import type { PersonFormSaveChoices, PersonFormWorkspaceHandle, PersonRole } from '../components/person/person-form-helpers';
 
 const LazyPersonFormWorkspace = React.lazy(
   () => import('../components/person/PersonFormWorkspace'),
@@ -24,10 +35,12 @@ export interface ChartInputViewProps {
   isRangeMode: boolean;
   activeMethod: Method;
   preferredPersonalChartTab: PersonalChartTabId;
-  compatibilityMethod: CompatibilityChartTabId;
+  compatRelationship?: SynastryRelationship;
+  onCompatRelationshipChange?: (next: SynastryRelationship) => void;
   seededPerson: PersonalCase;
   personalCases?: readonly PersonalCase[];
   partnerSeed?: Partial<PersonalCase>;
+  compatibilitySaveChoices?: PersonFormSaveChoices;
   rangeScanContext: {
     person: PersonalCase;
     method: 'astrolabe-range' | 'qizheng-range';
@@ -62,9 +75,12 @@ export function ChartInputView({
   isRangeMode,
   activeMethod,
   preferredPersonalChartTab,
+  compatRelationship = 'general',
+  onCompatRelationshipChange,
   seededPerson,
   personalCases = [],
   partnerSeed,
+  compatibilitySaveChoices,
   rangeScanContext,
   sharedPlaceModal,
   personWorkspaceRef,
@@ -96,14 +112,30 @@ export function ChartInputView({
     setLivePartner(partnerSeed);
   }, [partnerSeed]);
 
-  const completeness = isCompatibilityMode
-    ? [inspectPersonBirthCompleteness(liveSelf), inspectPersonBirthCompleteness(livePartner)]
-    : [inspectPersonBirthCompleteness(liveSelf)];
+  const people = isCompatibilityMode
+    ? [{ role: 'self' as const, person: liveSelf }, { role: 'partner' as const, person: livePartner }]
+    : [{ role: 'self' as const, person: liveSelf }];
+  const invalidTimeZone = people.some(({ person }) => hasInvalidCaseTimeZone(person));
+  const completeness = people.map(({ person }) => inspectPersonBirthCompleteness(person));
+  const selfOffsets = React.useMemo(() => listCaseBirthRepeatedOffsets(liveSelf), [liveSelf]);
+  const partnerOffsets = React.useMemo(() => livePartner ? listCaseBirthRepeatedOffsets(livePartner) : [], [livePartner]);
+  const offsetFields = people.map(({ role, person }) => {
+    const offsets = role === 'self' ? selfOffsets : partnerOffsets;
+    return { role, offsets, selected: selectRepeatedCivilTimeOffset(offsets, person?.timezone) };
+  }).filter(({ offsets }) => offsets.length > 0);
   const missing = [
     completeness.some((info) => !info.hasDate) ? '出生日期' : '',
     completeness.some((info) => !info.hasExactTime) ? '精准出生时间' : '',
     completeness.some((info) => !info.hasBirthPlace) ? '出生地' : '',
   ].filter(Boolean);
+  const updatePeople = (state: { self: PersonalCase; partner?: PersonalCase }) => {
+    setLiveSelf(state.self);
+    if (state.self.isTemporary) saveTemporaryCase(state.self);
+    if (state.partner) {
+      setLivePartner(state.partner);
+      onPartnerSeedChange(state.partner);
+    }
+  };
 
   return (
     <div
@@ -189,35 +221,79 @@ export function ChartInputView({
               initialSelf={seededPerson}
               initialPartner={partnerSeed ?? undefined}
               defaultSaveToCase
+              initialSaveChoices={isCompatibilityMode ? compatibilitySaveChoices : undefined}
               onRequestCasePicker={onRequestCasePicker}
               onOpenTimeReverse={onOpenTimeReverse}
               onOpenRangeScan={onOpenRangeScan}
-              onChange={(state) => {
-                setLiveSelf(state.self);
-                if (state.self.isTemporary) {
-                  saveTemporaryCase(state.self);
-                }
-                if (state.partner) {
-                  setLivePartner(state.partner);
-                  onPartnerSeedChange(state.partner);
-                }
-              }}
+              onChange={updatePeople}
               onReady={onPersonFormReady}
             />
           </React.Suspense>
 
           <div className="workspace-chart-actions-surface">
+            {personFormReady && offsetFields.map(({ role, offsets, selected }) => (
+              <label key={role} className="mb-2.5 grid gap-1 text-xs text-[var(--text-secondary)]">
+                {isCompatibilityMode ? (role === 'self' ? '命主一' : '命主二') : '出生时间'}夏令时回拨偏移
+                <select
+                  className="workspace-ui-control"
+                  value={selected ?? ''}
+                  onChange={(event) => {
+                    const workspace = personWorkspaceRef.current;
+                    const card = role === 'self' ? workspace?.selfCard : workspace?.partnerCard;
+                    if (!workspace || !card) return;
+                    const timezone = event.target.value ? Number(event.target.value) : undefined;
+                    card.setPerson({ ...card.getPerson(), timezone });
+                    updatePeople(workspace.getState());
+                  }}
+                >
+                  <option value="">选择回拨前或回拨后</option>
+                  {offsets.map((offset, index) => (
+                    <option key={offset} value={offset}>
+                      {index === 0 ? '回拨前' : '回拨后'} UTC{formatFixedTimezoneOffset(offset)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+            {isCompatibilityMode ? (
+              <div
+                role="group"
+                aria-label="合盘关系场景"
+                className="mb-3 flex flex-wrap items-center gap-1.5"
+              >
+                {SYNASTRY_RELATIONSHIP_OPTIONS.map((item) => {
+                  const active = compatRelationship === item.value;
+                  return (
+                    <button
+                      key={item.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onCompatRelationshipChange?.(item.value)}
+                      className={cn(
+                        'workspace-prompt-focus-pill',
+                        active && 'is-active',
+                      )}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
             {missing.length > 0 && !chartError ? (
               <p className="mb-2.5 text-xs text-[var(--text-secondary)]">
                 待补充{missing.join('、')}。
               </p>
             ) : null}
-            {chartError ? <div className="workspace-ui-form-error">{chartError}</div> : null}
+            {invalidTimeZone || chartError ? (
+              <div className="workspace-ui-form-error">{invalidTimeZone ? INVALID_CASE_TIME_ZONE_MESSAGE : chartError}</div>
+            ) : null}
             <div className="workspace-ui-form-actions is-sticky-mobile">
               {personFormReady ? (
                 <Button
                   variant="primary"
                   size="lg"
+                  disabled={invalidTimeZone || offsetFields.some(({ selected }) => selected === undefined)}
                   className="w-full min-[680px]:w-auto min-[680px]:min-w-[168px]"
                   onClick={onSubmit}
                 >

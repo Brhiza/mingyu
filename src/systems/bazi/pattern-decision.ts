@@ -1,4 +1,5 @@
-import { getTenStar } from '../ganzhi-foundation';
+import { LU_SHEN as lu, YANG_REN } from '../shared/shensha-tables';
+import { getStemYinYang, getTenStar } from '../ganzhi-foundation';
 import type { BaziPillar, PillarName } from './pillars';
 import type { buildPatternPaths } from './pattern-paths';
 import { collectTraditionalRoots } from './strength';
@@ -8,8 +9,6 @@ type Stem = { position: PillarName; stem: string; tenGod: string; rooted: boolea
 type Condition = '满足' | '不满足' | '暗藏待透' | '透而减力' | '暗藏或遥隔待引';
 type Decision = '成格' | '破格' | '破而复成' | '平常' | '格成待扶承财' | '轻度破格偏破' | '破格有救意' | '格神暗藏待透' | '偏成待运引透';
 const positions: PillarName[] = ['year', 'month', 'day', 'hour'];
-const lu: Record<string, string> = { 甲: '寅', 乙: '卯', 丙: '巳', 丁: '午', 戊: '巳', 己: '午', 庚: '申', 辛: '酉', 壬: '亥', 癸: '子' };
-const blade: Record<string, string> = { 甲: '卯', 丙: '午', 戊: '午', 庚: '酉', 壬: '子' };
 
 /** 已列普通格局条件的有限模型；不推断未列的流派规则或最终用神。 */
 export function decideOrdinaryPattern(pillars: Pillars, pattern: string, source: string, commander: string, visible: Stem[], paths: ReturnType<typeof buildPatternPaths>, strength?: string) {
@@ -19,7 +18,7 @@ export function decideOrdinaryPattern(pillars: Pillars, pattern: string, source:
   const isLu = name.includes('建禄'), isBlade = name.includes('月刃');
   if (!target && !isLu && !isBlade) return null;
   const commanderGod = getTenStar(pillars.day.gan, commander);
-  const monthGate = isLu ? pillars.month.zhi === lu[pillars.day.gan] : isBlade ? pillars.month.zhi === blade[pillars.day.gan]
+  const monthGate = isLu ? pillars.month.zhi === lu[pillars.day.gan] : isBlade ? getStemYinYang(pillars.day.gan) === '阳' && pillars.month.zhi === YANG_REN[pillars.day.gan]
     : pillars.month.hiddenStems.some((item) => item.tenGod === target) || commanderGod === target;
   const itemsFor = (gods: string[]) => visible.filter((item) => gods.includes(item.tenGod));
   const usable = (gods: string[]) => {

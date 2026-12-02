@@ -1,6 +1,8 @@
 import * as React from 'react';
 import { RefreshCw } from 'lucide-react';
-import { Button, Card } from '../../components/ui';
+import { createPortal } from 'react-dom';
+import { Button } from '../../components/ui/button';
+import { Card } from '../../components/ui/card';
 import { cn } from '../../lib/utils';
 
 export type WorkspaceSkeletonVariant = 'page' | 'form' | 'almanac' | 'calendar';
@@ -190,62 +192,81 @@ export function triggerSafeChunkReload(): boolean {
 interface ChunkErrorBoundaryProps {
   resetKey: string;
   children: React.ReactNode;
+  onReset?: () => void;
+  modal?: boolean;
 }
 
 interface ChunkErrorBoundaryState {
-  hasError: boolean;
+  failure: 'chunk' | 'runtime' | null;
 }
 
-/**
- * 捕获懒加载页面模块在版本发布或弱网瞬断时的加载异常，避免页面永久卡在加载态。
- */
 export class ChunkErrorBoundary extends React.Component<
   ChunkErrorBoundaryProps,
   ChunkErrorBoundaryState
 > {
-  state: ChunkErrorBoundaryState = { hasError: false };
+  state: ChunkErrorBoundaryState = { failure: null };
 
-  static getDerivedStateFromError(): ChunkErrorBoundaryState {
-    return { hasError: true };
+  static getDerivedStateFromError(error: unknown): ChunkErrorBoundaryState {
+    return { failure: isChunkLoadError(error) ? 'chunk' : 'runtime' };
   }
 
-  componentDidCatch(error: unknown) {
+  componentDidCatch(error: unknown, info: React.ErrorInfo) {
     if (isChunkLoadError(error)) {
       triggerSafeChunkReload();
+    } else {
+      console.error('[Mingyu ChunkErrorBoundary]', error, info.componentStack);
     }
   }
 
   componentDidUpdate(prevProps: ChunkErrorBoundaryProps) {
-    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
-      this.setState({ hasError: false });
+    if (this.state.failure && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ failure: null });
     }
   }
 
+  private reset = () => {
+    this.props.onReset?.();
+    this.setState({ failure: null });
+  };
+
   render() {
-    if (!this.state.hasError) return this.props.children;
-    return (
-      <Card className="mx-auto my-6 flex w-full max-w-[520px] flex-col items-center gap-3 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-base)] px-6 py-8 text-center">
+    const { failure } = this.state;
+    if (!failure) return this.props.children;
+
+    const { modal, onReset } = this.props;
+    const fallback = (
+      <Card role="alert" className="mx-auto my-6 flex w-full max-w-[520px] flex-col items-center gap-3 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-base)] px-6 py-8 text-center">
         <strong className="text-[15px] font-extrabold text-[var(--text-strong)]">
-          页面模块未能顺利载入
+          {failure === 'chunk' ? '页面模块未能顺利载入' : modal ? '弹窗运行出错' : '页面运行出错'}
         </strong>
         <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => this.setState({ hasError: false })}
-          >
-            <span>重试</span>
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => window.location.reload()}
-          >
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>刷新页面</span>
-          </Button>
+          {failure === 'runtime' || onReset ? (
+            <Button variant="secondary" size="sm" onClick={this.reset}>
+              <span>{modal ? '关闭弹窗' : '重试'}</span>
+            </Button>
+          ) : null}
+          {failure === 'chunk' ? (
+            <Button variant="primary" size="sm" onClick={() => window.location.reload()}>
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>刷新页面重试</span>
+            </Button>
+          ) : null}
         </div>
       </Card>
     );
+    return modal && typeof document !== 'undefined' && document.body
+      ? createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="弹窗加载或运行出错"
+            onPointerDown={(event) => event.stopPropagation()}
+            className="pointer-events-auto fixed inset-0 z-[1800] grid place-items-center bg-[var(--backdrop-scrim)] p-4"
+          >
+            {fallback}
+          </div>,
+          document.body,
+        )
+      : fallback;
   }
 }

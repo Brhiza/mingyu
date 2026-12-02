@@ -73,6 +73,10 @@ export const schoolOptionLabels: Record<string, string> = {
   oracle: '五方神谕动力派（指引/支持/挑战/隐藏推动）',
   'elder-futhark': '古弗萨克传统意象派（Elder Futhark 符义与正逆位）',
   aettir: '三埃特与元素流变派（Freyr / Heimdall / Tyr）',
+  xingqing: '星情主辅制化派（重主星、吉辅、煞曜属性与组合制衡）',
+  'sihua-geju': '四化引动与格局派（重占时天干四化落牌与联动格局）',
+  fushu: '副数吉凶派（重《牙牌神数》八大成副规则、等级与双牌合十/杠）',
+  xiangyi: '象意点阵文武派（重文武牌性、红黑点势与上下点象意）',
   lilly: 'William Lilly 古典卜卦派（严守审盘警示与接纳成事）',
   'modern-horary': '现代实务卜卦派（重事件流向与心理阻滞剖析）',
 };

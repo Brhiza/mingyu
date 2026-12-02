@@ -2,7 +2,7 @@
  * @file 二十四节气交接时刻证据
  * @description 以 tyme4ts 节气表提供初值，再按太阳回归黄经每 15° 的定义细化交节时刻。
  */
-import { SolarTerm } from 'tyme4ts';
+import { getSolarTermBoundary } from '../calendar';
 import {
   apparentSunLongitudeMeeus,
   signedDegreesDifference,
@@ -122,22 +122,6 @@ const LIMITATION_FACT_LIMITATION =
 const SUMMARY_FACT_LIMITATION =
   '节气证据汇总只统计目标黄经、采用历表、独立低阶模型求根、差值核验与限制覆盖；不得按差值大小或数值位数生成可信度百分比、观测精度声明、现实吉凶或固定应期' as const;
 
-function tymeSeedUtc(year: number, index: number) {
-  const time = SolarTerm.fromIndex(year, index).getJulianDay().getSolarTime();
-  // tyme4ts 的节气民用时刻采用中国标准时表达；转成 UTC 仅用于求根初值。
-  return (
-    Date.UTC(
-      time.getYear(),
-      time.getMonth() - 1,
-      time.getDay(),
-      time.getHour(),
-      time.getMinute(),
-      time.getSecond(),
-    ) -
-    8 * 3600000
-  );
-}
-
 export function calculateSolarTermEvidence(year: number, index: number): SolarTermEvidence {
   if (!Number.isInteger(year) || year < 1900 || year > 2200) {
     throw new Error('节气证据年份需在 1900-2200 之间。');
@@ -151,7 +135,7 @@ export function calculateSolarTermEvidence(year: number, index: number): SolarTe
 function buildSolarTermEvidence(year: number, index: number): SolarTermEvidence {
   const name = TERM_NAMES[index];
   const targetLongitudeDegrees = (270 + index * 15) % 360;
-  const seedTimestamp = tymeSeedUtc(year, index);
+  const { utcTimestamp: seedTimestamp } = getSolarTermBoundary(year, index);
   const searchWindowHours = 18;
   let left = seedTimestamp - searchWindowHours * 3600000;
   let right = seedTimestamp + searchWindowHours * 3600000;

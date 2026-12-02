@@ -1,4 +1,5 @@
-import { LunarDay, SolarDay } from 'tyme4ts';
+import { SolarDay } from 'tyme4ts';
+import { createLunarDateReader } from '../lunar-calendar';
 import { getDivinationTime, getSolarYmdHmsPillars } from '../calendar';
 import { getYearSixtyCycle } from '../ganzhi-foundation';
 import { EARTHLY_BRANCHES, HEAVENLY_STEMS, TIGER_RULE } from './constants';
@@ -11,6 +12,8 @@ import type {
   LeapMonthMode,
   LunarDateParts,
 } from './types';
+
+export { createLunarDateReader } from '../lunar-calendar';
 
 const LUNAR_DIGITS = [...'〇一二三四五六七八九'];
 const LUNAR_MONTH_NAMES = ['', '正', '二', '三', '四', '五', '六', '七', '八', '九', '十', '冬', '腊'];
@@ -103,22 +106,6 @@ export function formatChineseLunarYear(year: number): string {
   return String(year).split('').map((d) => LUNAR_DIGITS[Number(d)] ?? d).join('');
 }
 
-/** 以历表同一农历月的首日与月长复用朔、闰月计算。 */
-export function createLunarDateReader() {
-  let month: { year: number; signedMonth: number; start: SolarDay; length: number; label: string } | undefined;
-  return (solar: SolarDay) => {
-    let offset = month ? solar.subtract(month.start) : -1;
-    if (!month || offset < 0 || offset >= month.length) {
-      const lunar = solar.getLunarDay();
-      const lunarMonth = lunar.getLunarMonth();
-      offset = lunar.getDay() - 1;
-      month = { year: lunar.getYear(), signedMonth: lunar.getMonth(), start: solar.next(-offset),
-        length: lunarMonth.getDayCount(), label: lunarMonth.toString() };
-    }
-    return { year: month.year, signedMonth: month.signedMonth, day: offset + 1, monthLength: month.length,
-      label: month.label + LunarDay.NAMES[offset] };
-  };
-}
 const readLunarDate = createLunarDateReader();
 
 export function solarToLunarInfo(date: SimpleSolarDate): LunarDateParts {

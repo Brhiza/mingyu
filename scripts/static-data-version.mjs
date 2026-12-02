@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { require as requireTypeScript } from 'tsx/cjs/api';
+
+const { validateStaticDataset } = requireTypeScript('../src/static-data.ts', import.meta.url);
 
 export const staticDataSpecs = [
   { name: 'yilin', fileName: 'yilin.json', relativePath: 'src/data/yilin.json' },
@@ -20,7 +23,7 @@ export function staticDataAssets(rootDir) {
   const files = {};
   for (const spec of staticDataSpecs) {
     const raw = readFileSync(join(rootDir, spec.relativePath));
-    JSON.parse(raw.toString('utf8'));
+    validateStaticDataset(JSON.parse(raw.toString('utf8')), spec.name);
     hash.update(spec.fileName).update('\0').update(raw);
     files[spec.fileName] = raw;
   }

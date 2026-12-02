@@ -13,6 +13,7 @@ import { sharePromptViaSystem } from '../src/external-ai-share';
 import { drawNext } from '../src/interactive';
 import { enabledMethods } from '../src/mcp';
 import { methodIds, methodLabels } from '../src/method-meta';
+import { inputSchemas } from '../src/schemas';
 import { applyOutputLanguageToPrompt, normalizeOutputLanguage } from '../src/output-language';
 import { distillPromptForBrief, distillPromptForUser, splitPromptIntoSystemAndUser } from '../src/prompt-profile';
 import { collectQizhengRange } from '../src/qizheng-range-client';
@@ -149,15 +150,16 @@ test('时间窗消费完整日期，保留季度年份并排除无效公历日',
   assert.deepEqual(inferFortuneScope('2025年2月29日', 2026, reference).dates, []);
 });
 
-test('自然语言生辰区分四种时间状态，46 项均可明确点名', async () => {
+test('自然语言生辰区分四种时间状态，48 项均可明确点名', async () => {
   for (const [suffix, expected] of [['08:05:03', 'exact'], ['早上七八点', 'range'], ['不知道时辰', 'unknown'], ['早上8点60分', 'invalid']]) {
     assert.equal(extractBirthProfiles(`出生于1995年3月15日 ${suffix}`).profiles[0]?.timeKind, expected);
   }
+  assert.equal(methodIds.length, 48);
   for (const method of methodIds) {
     assert.equal(detectExplicitMethod(`请用 ${method} 看看`), method);
     assert.equal(detectExplicitMethod(`请用${methodLabels[method]}看看`), method);
   }
-  for (const method of ['sanshan-shengbei', 'runes', 'horary', 'vedic', 'suyao', 'human-design', 'maya']) {
+  for (const method of ['sanshan-shengbei', 'runes', 'ziwei-cards', 'yapai', 'horary', 'vedic', 'suyao', 'human-design', 'maya']) {
     assert.equal((await runLocalAgentPlan(`用 ${method} 分析事业`)).routing.recommendations[0]?.method, method);
   }
 });
@@ -166,6 +168,7 @@ test('本地助手保留命例的时段口径，并将单人宿曜与人类图�
   const opened: Parameters<AgentActionDeps['openResult']>[0][] = [];
   const routes: Array<Parameters<AgentActionDeps['navigateToRoute']>> = [];
   const deps: AgentActionDeps = {
+    isCurrent: () => true,
     seededPerson: createDefaultPersonalCase(), compatRelationship: 'marriage', pendingChartQuestionRef: { current: '' },
     setPartnerSeed() {}, setCompatRelationship() {}, setCompatibilityMethod() {}, setPreferredPersonalChartTab() {},
     openHomeTileWorkbench() {}, async executeDivination() {}, async quickExecuteHomeTile() {},
@@ -208,6 +211,26 @@ test('工具输入保留 ISO 时区与 currentTime 小数秒，并拒绝非法�
     assert.throws(() => normalizeAgentToolInput('bazi', { birth }), /minute/);
     assert.throws(() => normalizeAgentToolInput('astrolabe', { birth }), /minute/);
   }
+});
+
+test('工具适配双人印占、人类图、宿曜与玛雅出生资料，宿曜仅生日时省略时分', () => {
+  const birth = '1995-03-15T10:15:23.400-05:30';
+  const birth2 = { year: '1992', month: '8', day: '12', clock: '9点半', longitude: '121.47', timeZoneId: 'Asia/Shanghai' };
+  for (const method of ['vedic', 'human-design'] as const) {
+    const input = { question: '关系如何？', birth, birth2 };
+    assert.equal(inputSchemas[method].safeParse(input).success, false);
+    const parsed = inputSchemas[method].parse(normalizeAgentToolInput(method, input));
+    assert.deepEqual([parsed.birth.hour, parsed.birth.minute, parsed.birth.timezone], [10, 15, -5.5]);
+    assert.deepEqual([parsed.birth2?.hour, parsed.birth2?.minute, parsed.birth2?.longitude], [9, 30, 121.47]);
+    assert.equal(parsed.birth2?.timeZoneId, 'Asia/Shanghai');
+  }
+  const people = { person1: '1995年3月15日', person2: { name: '乙', birth: birth2 } };
+  const suyao = inputSchemas.suyao.parse(normalizeAgentToolInput('suyao', people));
+  assert.deepEqual(suyao.person1, { year: 1995, month: 3, day: 15, timezone: 8 });
+  assert.equal(suyao.person2?.minute, 30);
+  const maya = inputSchemas.maya.parse(normalizeAgentToolInput('maya', people));
+  assert.deepEqual(maya.person1, { year: 1995, month: 3, day: 15 });
+  assert.deepEqual(maya.person2, { name: '乙', year: 1992, month: 8, day: 12, hour: 9, minute: 30, timeZoneId: 'Asia/Shanghai' });
 });
 
 test('系统分享取消与原型链牌阵名有明确结果', async () => {

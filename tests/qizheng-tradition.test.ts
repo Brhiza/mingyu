@@ -3,7 +3,7 @@ import test from 'node:test';
 import { calculate, reprompt } from '../src/core';
 import worker from '../src/worker';
 import { solarIllumination } from '../src/systems/astronomy/solar-illumination';
-import { QIZHENG_TEN_STEM_TRANSFORMS, getDouBiaoBranch, qizhengEnNan, qizhengShensha, qizhengTenStemTransforms, type QizhengStarPlacement } from '../src/systems/qizheng/tradition';
+import { QIZHENG_TEN_STEM_TRANSFORMS, getDouBiaoBranch, qizhengDignityStates, qizhengEnNan, qizhengShensha, qizhengTenStemTransforms, type QizhengStarPlacement } from '../src/systems/qizheng/tradition';
 import { detectQizhengPatterns } from '../src/systems/qizheng/patterns';
 import { qizhengMoonPhase } from '../src/systems/qizheng/moon-phase';
 
@@ -93,20 +93,20 @@ function placement(name: string, signBranch: string, xiu = '毕', degrees = 10):
   return { name, signBranch, palace, xiu, longitude: signIndex * 30 + degrees, retrograde: false };
 }
 
-test('十二格各有独立触发证据并覆盖解救、冲度、逆行与旬空边界', () => {
+test('各格局有独立触发证据并覆盖解救、冲度、逆行与旬空边界', () => {
   type Input = Parameters<typeof detectQizhengPatterns>[0];
   const defaults = { mingZhu: '火', mingDu: { duZhu: '火', xiu: '尾', signBranch: '戌' },
     palaces: [], daylight: false, transforms: [], shensha: [], voidBranches: [] };
   const patterns = (stars: QizhengStarPlacement[], options: Partial<Input> = {}) => detectQizhengPatterns({ ...defaults, stars, ...options });
   const noStars = patterns([]);
-  assert.equal(noStars.length, 12);
-  assert.equal(new Set(noStars.map(({ id }) => id)).size, 12);
+  assert.equal(noStars.length, 14);
+  assert.equal(new Set(noStars.map(({ id }) => id)).size, 14);
   assert.ok(noStars.every(({ matched }) => !matched));
   const hit = (name: string, stars: QizhengStarPlacement[], options?: Partial<Input>) =>
     patterns(stars, options).find((pattern) => pattern.name === name)!;
   const cases: Array<[string, QizhengStarPlacement[], Partial<Input>?]> = [
     ['日月并明', [placement('太阳', '午'), placement('太阴', '寅')]],
-    ['五星朝拱', [placement('木星', '戌'), placement('火星', '午'), placement('土星', '辰'), placement('金星', '寅'), placement('水星', '丑')]],
+    ['五星朝拱', [placement('木星', '戌'), placement('火星', '午'), placement('土星', '辰'), placement('金星', '寅'), placement('水星', '酉')]],
     ['金水辅日', [placement('太阳', '戌'), placement('太白', '酉'), placement('辰星', '亥')]],
     ['水木清奇', [placement('水星', '午'), placement('岁星', '寅')]],
     ['木火通明', [placement('木星', '午'), placement('火星', '午')]],
@@ -134,6 +134,20 @@ test('十二格各有独立触发证据并覆盖解救、冲度、逆行与旬�
   assert.equal(hit('难星犯度', [...cases[8][1], placement('木星', '戌')]).matched, false);
   assert.equal(hit('难星犯度', [placement('罗睺', '申', '尾')]).matched, true);
   assert.equal(hit('禄马朝元', cases[11][1], { ...cases[11][2], voidBranches: ['午'] }).matched, false);
+  const four = cases[1][1].slice(0, 4);
+  assert.equal(hit('五星朝拱', four).matched, false);
+  assert.equal(hit('四曜朝拱', four).matched, true);
+  assert.equal(hit('四曜朝拱', cases[1][1]).matched, false);
+  const otherFlank = [placement('火星', '亥'), placement('计都', '酉')];
+  assert.equal(hit('火罗夹命', otherFlank).matched, false);
+  assert.equal(hit('双煞夹命', otherFlank).matched, true);
+  assert.equal(hit('双煞夹命', cases[5][1]).matched, false);
+  const weak = placement('木星', '申');
+  const dignityStates = qizhengDignityStates('木', weak.signBranch);
+  assert.deepEqual(dignityStates, ['fall']);
+  const weakMing = { mingDu: { ...defaults.mingDu, signBranch: weak.signBranch } };
+  assert.equal(hit('恩星拱命', [weak], weakMing).matched, true);
+  assert.equal(hit('恩星拱命', [{ ...weak, dignityStates }], weakMing).matched, false);
   assert.equal(hit('阳刃驾杀', [placement('水星', '巳'), placement('火星', '戌')], {
     ...cases[10][2], mingZhu: '金',
   }).category, 'malefic');
@@ -144,4 +158,10 @@ test('旧恩难规则仍能识别星名附注和紫气别名', () => {
     { name: '荧惑(火)', longitude: 2 }, { name: '紫气', longitude: 359 },
   ], aspects: [{ star1: '荧惑(火)', star2: '紫气', type: '同宫' }] });
   assert.deepEqual(roles.interactions, [{ role: '恩星', star: '紫气', aspect: '合相' }]);
+});
+
+test('神煞接受浮点小时表示的整分钟偏移', () => {
+  const timestamp = Date.UTC(2024, 4, 15, 23, 45);
+  const result = qizhengShensha(timestamp, 31 / 60);
+  assert.equal(result.basis.dayGanZhi, qizhengShensha(timestamp + 31 * 60_000, 0).basis.dayGanZhi);
 });

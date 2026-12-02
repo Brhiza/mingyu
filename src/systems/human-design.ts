@@ -1,5 +1,6 @@
-import { Engine } from 'caelus';
-import { embeddedData } from 'caelus/data-embedded';
+import { mod, type Engine } from 'caelus';
+import { embeddedEphemeris } from './astrology/ephemeris';
+import { timestampToJulianDay } from './astronomy/ephemeris';
 import type { z } from 'zod';
 import { sameJsonValue } from '../json-value';
 import { formatSchoolGuidance } from '../prompt-selection';
@@ -10,22 +11,22 @@ import { buildMethodSituationDigest } from './situation-digest';
 import {
   calculateLifeReturns,
   calculateTransitOverlay,
+  findExactLongitudePasses,
   mod360,
+  classifyChannelMembership,
   signedAngleDiff,
   type PlanetaryReturnResult,
+  type ReturnBody,
   type TransitChannelResult,
 } from './human-design/cycles';
+import { calculateCircuitryBalance, CIRCUIT_GROUP_LABELS, SUBCIRCUIT_LABELS } from './human-design/circuitry';
 import {
   AUTHORITY_META,
-  BASE_WIDTH_DEG,
   CENTERS_META,
   CHANNELS,
-  COLOR_WIDTH_DEG,
   CROSSES_BY_SUN_GATE,
   DEFINITION_META,
-  GATE_WIDTH_DEG,
   GATES_META,
-  LINE_WIDTH_DEG,
   MOTOR_CENTERS,
   PHS_COLORS,
   PLANET_META,
@@ -34,8 +35,8 @@ import {
   QUARTER_META,
   RAVE_MANDALA_ORDER,
   RAVE_MANDALA_START_DEG,
-  TONE_WIDTH_DEG,
   TYPE_META,
+  copyChannelMeta,
   type CenterId,
   type ChannelMeta,
   type CrossAngleId,
@@ -106,23 +107,46 @@ export interface VariableArrow {
   base: number;
 }
 
+type ArrowDirection = VariableArrow['direction'];
+type VariableCode = `P${ArrowDirection}${ArrowDirection} D${ArrowDirection}${ArrowDirection}`;
+
 export interface HumanDesignVariables {
-  code: string;
+  code: VariableCode;
   determination: VariableArrow;
   environment: VariableArrow;
   motivation: VariableArrow;
   perspective: VariableArrow;
 }
 
-const UNIX_EPOCH_JD = 2_440_587.5;
-const MS_PER_DAY = 86_400_000;
+// Ephemeris values are shared by natal charts, yearly returns and repeated transits.
+const returnLongitudeCache: Record<ReturnBody, Map<number, number>> = {
+  sun: new Map(), saturn: new Map(), uranus: new Map(), chiron: new Map(),
+};
+function returnLongitudeAt(body: ReturnBody, utcMs: number) {
+  const cache = returnLongitudeCache[body];
+  const cached = cache.get(utcMs);
+  if (cached !== undefined) return cached;
+  const longitude = embeddedEphemeris.longitude(body, timestampToJulianDay(utcMs));
+  if (cache.size >= 2048) cache.delete(cache.keys().next().value!);
+  cache.set(utcMs, longitude);
+  return longitude;
+}
 
-let sharedEngine: Engine | null = null;
-function getEngine(): Engine {
-  if (!sharedEngine) {
-    sharedEngine = new Engine(embeddedData);
+const exactReturnCache = new Map<string, PlanetaryReturnResult>();
+function findExactReturns(
+  body: ReturnBody, target: number | null, start: number, end: number, stepDays: number, useOuterIndex = false,
+): PlanetaryReturnResult {
+  // Reference-time comparisons still run on each request. The same target and
+  // search bounds yield the same exact passes even as the reference clock moves.
+  const key = JSON.stringify([body, target, start, end, stepDays, useOuterIndex]);
+  let result = exactReturnCache.get(key);
+  if (!result) {
+    result = findExactLongitudePasses(body, target, start, end, returnLongitudeAt, stepDays, useOuterIndex);
+    if (exactReturnCache.size >= 512) exactReturnCache.delete(exactReturnCache.keys().next().value!);
+    exactReturnCache.set(key, result);
   }
-  return sharedEngine;
+  const passes = result.passes.map((pass) => ({ ...pass }));
+  return { ...result, passes, primaryPass: passes[0] ?? null };
 }
 
 export const HUMAN_DESIGN_SCHOOL_LABELS = {
@@ -191,27 +215,24 @@ export function julianDayToLocalIso(jdUt: number, tzOffsetMinutes: number): stri
   return `${utcPart}${sign}${pad2(Math.floor(abs / 60))}:${pad2(abs % 60)}`;
 }
 
+// All mandala boundaries are rational multiples of 1/192° (one Base).
+// Compare against the rounded rational boundary before decoding its integer index.
+const BASES_PER_DEGREE = 192;
+const BASES_PER_TURN = 360 * BASES_PER_DEGREE;
+const BASES_PER_GATE = 6 * 6 * 6 * 5;
+const MANDALA_START_INDEX = RAVE_MANDALA_START_DEG * BASES_PER_DEGREE;
+
 export function longitudeToGateSubstructure(lonDeg: number): GateSubstructure {
-  const offset = mod360(lonDeg - RAVE_MANDALA_START_DEG);
-
-  const gateIdx = Math.min(63, Math.floor(offset / GATE_WIDTH_DEG));
-  const gate = RAVE_MANDALA_ORDER[gateIdx];
-
-  const remGate = offset - gateIdx * GATE_WIDTH_DEG;
-  const lineIdx = Math.min(5, Math.max(0, Math.floor(remGate / LINE_WIDTH_DEG)));
-  const line = lineIdx + 1;
-
-  const remLine = remGate - lineIdx * LINE_WIDTH_DEG;
-  const colorIdx = Math.min(5, Math.max(0, Math.floor(remLine / COLOR_WIDTH_DEG)));
-  const color = colorIdx + 1;
-
-  const remColor = remLine - colorIdx * COLOR_WIDTH_DEG;
-  const toneIdx = Math.min(5, Math.max(0, Math.floor(remColor / TONE_WIDTH_DEG)));
-  const tone = toneIdx + 1;
-
-  const remTone = remColor - toneIdx * TONE_WIDTH_DEG;
-  const baseIdx = Math.min(4, Math.max(0, Math.floor(remTone / BASE_WIDTH_DEG)));
-  const base = baseIdx + 1;
+  const lon = Math.abs(lonDeg) <= 720 ? lonDeg : lonDeg % 360;
+  let index = Math.floor(lon * BASES_PER_DEGREE);
+  if (lon < index / BASES_PER_DEGREE) index--;
+  else if (lon >= (index + 1) / BASES_PER_DEGREE) index++;
+  const offset = mod360(index - MANDALA_START_INDEX, BASES_PER_TURN);
+  const gate = RAVE_MANDALA_ORDER[Math.floor(offset / BASES_PER_GATE)];
+  const line = Math.floor(offset / (6 * 6 * 5)) % 6 + 1;
+  const color = Math.floor(offset / (6 * 5)) % 6 + 1;
+  const tone = Math.floor(offset / 5) % 6 + 1;
+  const base = offset % 5 + 1;
 
   return {
     gate,
@@ -227,7 +248,7 @@ export function longitudeToGateSubstructure(lonDeg: number): GateSubstructure {
 export function solveDesignJulianDay(
   natalJdUt: number,
   natalSunLon: number,
-  engine: Engine = getEngine(),
+  engine: Engine = embeddedEphemeris,
 ): { designJdUt: number; targetSunLon: number; actualSunLon: number; errorDeg: number } {
   const targetSunLon = mod360(natalSunLon - 88.0);
   let lo = natalJdUt - 95.0;
@@ -240,8 +261,8 @@ export function solveDesignJulianDay(
   let err = 0;
 
   for (let iter = 0; iter < 40; iter++) {
-    const pos = engine.position('sun', jd, { zodiac: 'tropical' });
-    actualSunLon = pos.lon;
+    const pos = engine === embeddedEphemeris ? undefined : engine.position('sun', jd, { zodiac: 'tropical' });
+    actualSunLon = pos?.lon ?? engine.longitude('sun', jd);
     err = signedAngleDiff(actualSunLon, targetSunLon);
 
     if (err < 0) lo = jd;
@@ -249,7 +270,9 @@ export function solveDesignJulianDay(
 
     if (Math.abs(err) < 1e-8 || hi - lo < 1e-10) break;
 
-    const speed = pos.speed > 0.5 && pos.speed < 1.5 ? pos.speed : 0.98564736;
+    // Use Caelus' same UT samples and wrap, once we know another step is needed.
+    const sampledSpeed = pos?.speed ?? (mod(engine.longitude('sun', jd + 0.25) - engine.longitude('sun', jd - 0.25) + 540, 360) - 180) / 0.5;
+    const speed = sampledSpeed > 0.5 && sampledSpeed < 1.5 ? sampledSpeed : 0.98564736;
     const candidate = jd - err / speed;
     jd = candidate > lo && candidate < hi ? candidate : 0.5 * (lo + hi);
   }
@@ -262,11 +285,14 @@ export function solveDesignJulianDay(
   };
 }
 
-function computeThirteenActivations(
-  engine: Engine,
-  jdUt: number,
-  nodeType: 'true_node' | 'mean_node',
-): PlanetaryActivation[] {
+type NodeType = 'true_node' | 'mean_node';
+const activationCache: Record<NodeType, Map<number, PlanetaryActivation[]>> = {
+  true_node: new Map(), mean_node: new Map(),
+};
+function computeThirteenActivations(engine: Engine, jdUt: number, nodeType: NodeType): PlanetaryActivation[] {
+  const cache = activationCache[nodeType];
+  const cached = cache.get(jdUt);
+  if (cached) return cached.map((activation) => ({ ...activation }));
   const sunPos = engine.position('sun', jdUt, { zodiac: 'tropical' });
   const nodePos = engine.position(nodeType, jdUt, { zodiac: 'tropical' });
 
@@ -286,7 +312,7 @@ function computeThirteenActivations(
     pluto: engine.position('pluto', jdUt, { zodiac: 'tropical' }),
   };
 
-  return PLANET_ORDER.map((body) => {
+  const activations = PLANET_ORDER.map((body) => {
     const meta = PLANET_META[body];
     const { lon, retrograde } = sampleMap[body];
     const sub = longitudeToGateSubstructure(lon);
@@ -301,6 +327,9 @@ function computeThirteenActivations(
       ...sub,
     };
   });
+  if (cache.size >= 256) cache.delete(cache.keys().next().value!);
+  cache.set(jdUt, activations);
+  return activations.map((activation) => ({ ...activation }));
 }
 
 export interface BodyGraphAnalysisInput {
@@ -428,7 +457,7 @@ export function analyzeBodyGraphFromActivations(input: BodyGraphAnalysisInput) {
       if (gateDMap.has(g1)) dGates.push(g1);
       if (gateDMap.has(g2)) dGates.push(g2);
       definedChannels.push({
-        ...ch,
+        ...copyChannelMeta(ch),
         personalityGates: pGates,
         designGates: dGates,
       });
@@ -488,36 +517,19 @@ export function analyzeBodyGraphFromActivations(input: BodyGraphAnalysisInput) {
   const quarterMeta = QUARTER_META[quarter];
   const angleZh = angle === 'rightAngle' ? '右角度' : angle === 'juxtaposition' ? '并列' : '左角度';
 
-  const dir = (tone: number): 'L' | 'R' => (tone <= 3 ? 'L' : 'R');
-  const determination: VariableArrow = {
-    direction: dir(dSun.tone),
-    color: dSun.color,
-    colorNameZh: PHS_COLORS.determination[dSun.color],
-    tone: dSun.tone,
-    base: dSun.base,
-  };
-  const environment: VariableArrow = {
-    direction: dir(dNode.tone),
-    color: dNode.color,
-    colorNameZh: PHS_COLORS.environment[dNode.color],
-    tone: dNode.tone,
-    base: dNode.base,
-  };
-  const motivation: VariableArrow = {
-    direction: dir(pSun.tone),
-    color: pSun.color,
-    colorNameZh: PHS_COLORS.motivation[pSun.color],
-    tone: pSun.tone,
-    base: pSun.base,
-  };
-  const perspective: VariableArrow = {
-    direction: dir(pNode.tone),
-    color: pNode.color,
-    colorNameZh: PHS_COLORS.perspective[pNode.color],
-    tone: pNode.tone,
-    base: pNode.base,
-  };
-  const variablesCode = `P${motivation.direction}${perspective.direction} D${determination.direction}${environment.direction}`;
+  const variableArrow = (kind: keyof typeof PHS_COLORS, { color, tone, base }: typeof pSun): VariableArrow => ({
+    direction: tone <= 3 ? 'L' : 'R',
+    color,
+    colorNameZh: PHS_COLORS[kind][color],
+    tone,
+    base,
+  });
+  // Opposite points are 32 whole gates apart, with the same Color and Tone.
+  const determination = variableArrow('determination', dSun);
+  const environment = variableArrow('environment', dNode);
+  const motivation = variableArrow('motivation', pSun);
+  const perspective = variableArrow('perspective', pNode);
+  const variablesCode: VariableCode = `P${motivation.direction}${perspective.direction} D${determination.direction}${environment.direction}`;
 
   const tMeta = TYPE_META[typeId];
   const aMeta = AUTHORITY_META[authorityId];
@@ -574,6 +586,7 @@ export function analyzeBodyGraphFromActivations(input: BodyGraphAnalysisInput) {
       motivation,
       perspective,
     },
+    circuitryBalance: calculateCircuitryBalance(definedChannels),
     definedCenters,
     undefinedCenters,
     definedChannels,
@@ -612,18 +625,17 @@ async function computeSingleHumanDesign(birth: Input['birth'], nodeModel: 'true'
   };
   const resolved = resolveBirthClock(clock);
   const corrected = await correctBirthClock(clock, resolved);
-  const natalJdUt = resolved.utcTimestamp / MS_PER_DAY + UNIX_EPOCH_JD;
-  const tzOffsetMinutes = Math.round(resolved.timezone * 60);
+  const natalJdUt = timestampToJulianDay(resolved.utcTimestamp);
+  const offsetAt = birth.timeZoneId ? createTimezoneOffsetReader(birth.timeZoneId) : () => resolved.timezone;
+  const tzOffsetMinutes = Math.round(offsetAt(resolved.utcTimestamp) * 60);
   const nodeType = nodeModel === 'mean' ? 'mean_node' : 'true_node';
 
-  const engine = getEngine();
-  const natalSunLon = engine.longitude('sun', natalJdUt, { zodiac: 'tropical' });
+  const engine = embeddedEphemeris;
+  const natalSunLon = returnLongitudeAt('sun', resolved.utcTimestamp);
   const designRoot = solveDesignJulianDay(natalJdUt, natalSunLon, engine);
 
   const designUtcIso = julianDayToUtcIso(designRoot.designJdUt);
-  const designOffsetMinutes = birth.timeZoneId
-    ? Math.round(createTimezoneOffsetReader(birth.timeZoneId)(Date.parse(designUtcIso)) * 60)
-    : tzOffsetMinutes;
+  const designOffsetMinutes = Math.round(offsetAt(Date.parse(designUtcIso)) * 60);
   const personality = computeThirteenActivations(engine, natalJdUt, nodeType);
   const design = computeThirteenActivations(engine, designRoot.designJdUt, nodeType);
 
@@ -679,70 +691,19 @@ function buildCompositeHumanDesign(
   const compromise: CompositeChannelItem[] = [];
   const combinedDefinedCenterSet = new Set<CenterId>();
 
+  const categories = { electromagnetic, companionship, dominance, compromise };
   for (const ch of CHANNELS) {
-    const [g1, g2] = ch.gates;
-    const p1Has1 = gates1.has(g1);
-    const p1Has2 = gates1.has(g2);
-    const p2Has1 = gates2.has(g1);
-    const p2Has2 = gates2.has(g2);
-    if (!((p1Has1 || p2Has1) && (p1Has2 || p2Has2))) continue;
-
-    combinedDefinedCenterSet.add(ch.centers[0]);
-    combinedDefinedCenterSet.add(ch.centers[1]);
-
-    const p1Gates = [p1Has1 ? g1 : 0, p1Has2 ? g2 : 0].filter((x) => x > 0);
-    const p2Gates = [p2Has1 ? g1 : 0, p2Has2 ? g2 : 0].filter((x) => x > 0);
-    const p1Full = p1Gates.length === 2;
-    const p2Full = p2Gates.length === 2;
-
-    if (!p1Full && !p2Full) {
-      electromagnetic.push({
-        id: ch.id,
-        nameZh: ch.nameZh,
-        nameEn: ch.nameEn,
-        gates: ch.gates,
-        centers: ch.centers,
-        kind: 'electromagnetic',
-        person1Gates: p1Gates,
-        person2Gates: p2Gates,
-      });
-    } else if (p1Full && p2Full) {
-      companionship.push({
-        id: ch.id,
-        nameZh: ch.nameZh,
-        nameEn: ch.nameEn,
-        gates: ch.gates,
-        centers: ch.centers,
-        kind: 'companionship',
-        person1Gates: p1Gates,
-        person2Gates: p2Gates,
-      });
-    } else if ((p1Full && p2Gates.length === 0) || (p2Full && p1Gates.length === 0)) {
-      dominance.push({
-        id: ch.id,
-        nameZh: ch.nameZh,
-        nameEn: ch.nameEn,
-        gates: ch.gates,
-        centers: ch.centers,
-        kind: 'dominance',
-        person1Gates: p1Gates,
-        person2Gates: p2Gates,
-        dominantSide: p1Full ? 'person1' : 'person2',
-      });
-    } else {
-      compromise.push({
-        id: ch.id,
-        nameZh: ch.nameZh,
-        nameEn: ch.nameEn,
-        gates: ch.gates,
-        centers: ch.centers,
-        kind: 'compromise',
-        person1Gates: p1Gates,
-        person2Gates: p2Gates,
-        dominantSide: p1Full ? 'person1' : 'person2',
-        compromisedSide: p1Full ? 'person2' : 'person1',
-      });
-    }
+    const members = classifyChannelMembership(ch, gates1, gates2);
+    if (!members) continue;
+    const { first: person1Gates, second: person2Gates, kind, fullFirst } = members;
+    for (const center of ch.centers) combinedDefinedCenterSet.add(center);
+    const { id, nameZh, nameEn, gates, centers } = copyChannelMeta(ch);
+    categories[kind].push({
+      id, nameZh, nameEn, gates, centers,
+      kind, person1Gates, person2Gates,
+      ...(kind === 'dominance' || kind === 'compromise' ? { dominantSide: fullFirst ? 'person1' : 'person2' } : {}),
+      ...(kind === 'compromise' ? { compromisedSide: fullFirst ? 'person2' : 'person1' } : {}),
+    });
   }
 
   const allCenters = Object.keys(CENTERS_META) as CenterId[];
@@ -793,6 +754,14 @@ function buildCompositeHumanDesign(
 }
 
 export async function calculateHumanDesignData(source: Source, defaultReferenceTime = new Date().toISOString()) {
+  return calculateHumanDesignContract(source, defaultReferenceTime);
+}
+
+export async function calculateHumanDesignContract(
+  source: Source,
+  defaultReferenceTime: string,
+  contract?: Parameters<typeof calculateLifeReturns>[5],
+) {
   const birth = source.birth;
   const nodeModel = source.options?.nodeModel ?? 'true';
   const p1 = await computeSingleHumanDesign(birth, nodeModel);
@@ -804,12 +773,13 @@ export async function calculateHumanDesignData(source: Source, defaultReferenceT
 
   const referenceMs = Date.parse(source.referenceTime ?? defaultReferenceTime);
   const natalMs = Date.parse(p1.basis.natalUtcIso);
-  const engine = getEngine();
+  const engine = embeddedEphemeris;
   const nodeType = nodeModel === 'mean' ? 'mean_node' : 'true_node';
   const ephemeris = {
-    longitudeAt: (body: CaelusBody, utcMs: number) =>
-      engine.longitude(body, utcMs / MS_PER_DAY + UNIX_EPOCH_JD, { zodiac: 'tropical' }),
-    activationsAt: (utcMs: number) => computeThirteenActivations(engine, utcMs / MS_PER_DAY + UNIX_EPOCH_JD, nodeType),
+    useOuterIndex: true,
+    longitudeAt: returnLongitudeAt,
+    findExactReturns,
+    activationsAt: (utcMs: number) => computeThirteenActivations(engine, timestampToJulianDay(utcMs), nodeType),
   };
   const natalGates = p1.activatedGates.map(({ gate }) => gate);
   const transitOverlay = calculateTransitOverlay(referenceMs, natalGates, ephemeris.activationsAt, deriveBodyGraphDefinition);
@@ -818,7 +788,7 @@ export async function calculateHumanDesignData(source: Source, defaultReferenceT
     angleZh: p1.incarnationCross.angleZh,
     personality: p1.personality,
     design: p1.design,
-  });
+  }, contract, deriveBodyGraphDefinition);
 
   const limitations = [
     '设计时间（红字/潜意识）按太阳黄经精确回溯 -88.0°（非固定减 88 天）结合真实星历推算。',
@@ -846,6 +816,7 @@ export async function calculateHumanDesignData(source: Source, defaultReferenceT
     profile: p1.profile,
     incarnationCross: p1.incarnationCross,
     variables: p1.variables,
+    circuitryBalance: p1.circuitryBalance,
     definedCenters: p1.definedCenters,
     undefinedCenters: p1.undefinedCenters,
     definedChannels: p1.definedChannels,
@@ -864,7 +835,18 @@ function formatHdUtc(iso: string): string {
   return `${iso.replace('T', ' ').replace(/Z$/, '')}（协调世界时）`;
 }
 
-function renderHumanDesignPrompt(data: HumanDesignData, question: string, options?: Input['prompt']) {
+function formatHumanDesignPrompt(
+  data: HumanDesignData,
+  question: string,
+  options?: Input['prompt'],
+  shape?: Record<string, unknown>,
+) {
+  const hasCircuitry = shape ? Object.hasOwn(shape, 'circuitryBalance') : true;
+  const hasTransit = shape ? Boolean(shape.transitOverlay) : true;
+  const hasReturns = shape ? Boolean(shape.lifeReturns) : true;
+  const transit = data.transitOverlay;
+  const hasNatalNew = transit?.status === 'ok' ? Object.hasOwn(transit, 'natalNewChannels') : true;
+
   const birth = data.input.birth;
   const meta = [
     birth.name?.trim() ? `称谓：${birth.name.trim()}` : '',
@@ -930,7 +912,10 @@ function renderHumanDesignPrompt(data: HumanDesignData, question: string, option
       })()
     : '';
 
-  const arrow = (value: VariableArrow) => `${value.direction === 'L' ? '左' : '右'}／${zhOnly(value.colorNameZh)}`;
+  const arrow = (value: VariableArrow) =>
+    hasCircuitry
+      ? `${value.direction === 'L' ? '左' : '右'}／${zhOnly(value.colorNameZh)}（Color ${value.color}，Tone ${value.tone}）`
+      : `${value.direction === 'L' ? '左' : '右'}／${zhOnly(value.colorNameZh)}`;
   const fmtChannels = (channels: TransitChannelResult[]) =>
     channels.map((channel) => `${channel.id} ${channel.nameZh}`).join('、') || '无';
   const fmtReturn = (label: string, result: PlanetaryReturnResult) => {
@@ -940,40 +925,62 @@ function renderHumanDesignPrompt(data: HumanDesignData, question: string, option
       out_of_range: '超出星历范围（1900–2100 年）',
       not_found: '窗口内未找到精确交会',
     }[result.status];
-    const passes = result.passes.map((pass) => `${formatHdUtc(pass.exactTimeUtc)} ${pass.direction === 'direct' ? '顺行' : '逆行'}`);
+    const passes = result.passes.map((pass) =>
+      `${formatHdUtc(pass.exactTimeUtc)} ${pass.direction === 'direct' ? '顺行' : hasCircuitry && pass.direction === 'stationary' ? '停驻' : '逆行'}`);
     return `- ${label}：${[...passes, status].filter(Boolean).join('；')}`;
   };
-  const transit = data.transitOverlay;
-  const transitBlock = [
+  const transitBlock = hasTransit ? [
     `【每日过境叠加】\n参考时刻：${formatHdUtc(transit.referenceTimeUtc)}`,
     ...(transit.status === 'ok' ? [
       `- 十三星体：${transit.transitActivations.map(fmtAct).join(' ｜ ')}`,
-      `- 电磁接通：${fmtChannels(transit.electromagneticChannels)}｜纯过境通道：${fmtChannels(transit.pureTransitChannels)}`,
+      hasNatalNew
+        ? `- 电磁接通：${fmtChannels(transit.electromagneticChannels)}｜妥协：${fmtChannels(transit.compromiseChannels)}｜纯过境通道：${fmtChannels(transit.pureTransitChannels)}｜本命新增通道：${fmtChannels(transit.natalNewChannels)}`
+        : `- 电磁接通：${fmtChannels(transit.electromagneticChannels)}｜纯过境通道：${fmtChannels(transit.pureTransitChannels)}`,
       `- ${transit.shiftSummary.replace(CENTERS_META.g.nameZh, centerName('g'))}。`,
     ] : ['- 超出星历范围（1900–2100 年）。']),
-  ].join('\n');
+  ].join('\n') : '';
 
-  const { solarReturn, saturnReturns, uranusOpposition, chironReturn } = data.lifeReturns;
-  const core = solarReturn.coreGates;
-  const returnsBlock = [
+  const lifeReturns = data.lifeReturns;
+  const solarReturn = lifeReturns?.solarReturn;
+  const core = solarReturn?.coreGates;
+  const returnsBlock = hasReturns && lifeReturns && solarReturn ? [
     '【四大生命回归】',
-    fmtReturn(`${solarReturn.year} 年太阳回归`, solarReturn.personalityReturn),
+    solarReturn.status === 'before_birth'
+      ? '- 太阳回归：参考时刻早于出生，尚无个人太阳回归。'
+      : fmtReturn(`${solarReturn.year} 年太阳回归`, solarReturn.personalityReturn),
     ...(solarReturn.designReturn ? [fmtReturn('设计太阳回归', solarReturn.designReturn)] : []),
+    ...(solarReturn.upcomingDesignReturn ? [
+      fmtReturn(`${solarReturn.upcomingDesignReturn.year} 年回归前设计太阳入点`, solarReturn.upcomingDesignReturn.designReturn),
+    ] : []),
     ...(core ? [
       `- 回归核心：太阳 ${core.sunGate}.${core.sunLine}、地球 ${core.earthGate}.${core.earthLine}、北交点 ${core.northNodeGate}、南交点 ${core.southNodeGate}｜轮回交叉 ${solarReturn.incarnationCrossAngleZh}`,
       `- 回归新增通道：${fmtChannels(solarReturn.newlyBridgedChannels)}`,
+      ...(solarReturn.composite ? [
+        `- 本命与回归合图：${solarReturn.composite.definedCenters.map(centerName).join('、') || '无定义中心'}；${TYPE_META[solarReturn.composite.type].nameZh}／${AUTHORITY_META[solarReturn.composite.authority].nameZh}／${DEFINITION_META[solarReturn.composite.definition].nameZh}`,
+        `- 交点主题：${solarReturn.lunarNodesTheme!.map(({ node, gate, line }) => `${PLANET_META[node].nameZh} ${gate}.${line} ${GATES_META[gate].nameZh}`).join('；')}`,
+      ] : []),
     ] : []),
-    fmtReturn('第一次土星回归', saturnReturns[0]),
-    fmtReturn('第二次土星回归', saturnReturns[1]),
-    fmtReturn('天王星对分', uranusOpposition),
-    fmtReturn('凯龙星回归', chironReturn),
-  ].join('\n');
+    fmtReturn('第一次土星回归', lifeReturns.saturnReturns[0]),
+    fmtReturn('第二次土星回归', lifeReturns.saturnReturns[1]),
+    fmtReturn('天王星对分', lifeReturns.uranusOpposition),
+    fmtReturn('凯龙星回归', lifeReturns.chironReturn),
+  ].join('\n') : '';
+
+  const formatCircuitShares = <Key extends string>(labels: Record<Key, string>, shares: Record<Key, { count: number; ratio: number }>) =>
+    (Object.keys(labels) as Key[]).map((key) => `${labels[key]} ${shares[key].count} 条（${(shares[key].ratio * 100).toFixed(1)}%）`).join('、');
+  const { circuitryBalance } = data;
+  const circuitry = hasCircuitry && circuitryBalance
+    ? (circuitryBalance.totalDefinedChannels
+      ? `- 回路平衡（按已定义通道，整合计入个体）：${formatCircuitShares(CIRCUIT_GROUP_LABELS, circuitryBalance.groups)}\n- 子回路：${formatCircuitShares(SUBCIRCUIT_LABELS, circuitryBalance.subcircuits)}`
+      : '- 回路平衡：无已定义通道。')
+    : '';
+  const variableHeading = hasCircuitry ? `- 变量四箭头 ${data.variables.code}` : '- 变量四箭头';
 
   const text = [
     `【人类图机械图谱】\n${meta.length ? `${meta.join('；')}；` : ''}出生 ${formatHdUtc(data.basis.natalUtcIso)}；设计时间 ${formatHdUtc(data.basis.designUtcIso)}（太阳 -88.0° 回溯 ${data.basis.rollbackDays} 天）；交点：${data.basis.nodeModel === 'true' ? '真交点' : '平交点'}。`,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【核心机械架构】\n- 类型：${data.type.nameZh}｜策略：${zhOnly(data.type.strategyZh)}\n- 正念标志 / 非我主题：${zhOnly(data.type.signatureZh)} / ${zhOnly(data.type.notSelfZh)}\n- 内在权威：${data.authority.nameZh} —— ${zhOnly(data.authority.guidanceZh)}\n- 定义：${data.definition.nameZh}（连通区 ${data.definition.componentCount} 块）｜人生角色：${data.profile.code} ${zhOnly(data.profile.nameZh)}\n- 轮回交叉：${data.incarnationCross.summary} · ${data.incarnationCross.quarterZh}\n- 变量四箭头：消化 ${arrow(data.variables.determination)}｜环境 ${arrow(data.variables.environment)}｜动机 ${arrow(data.variables.motivation)}｜视角 ${arrow(data.variables.perspective)}`,
-    `【能量中心与通道分布】\n- 已定义中心（${data.definedCenters.length}/9）：${centerListZh(data.definedCenters)}\n- 开放中心（${data.undefinedCenters.length}/9）：${centerListZh(data.undefinedCenters)}\n- 已定义通道（${data.definedChannels.length}/36）：\n${channelLines}\n- 黑红双色闸门：${dualGates}\n- 悬空闸门：${hangingStr}`,
+    `【核心机械架构】\n- 类型：${data.type.nameZh}｜策略：${zhOnly(data.type.strategyZh)}\n- 正念标志 / 非我主题：${zhOnly(data.type.signatureZh)} / ${zhOnly(data.type.notSelfZh)}\n- 内在权威：${data.authority.nameZh} —— ${zhOnly(data.authority.guidanceZh)}\n- 定义：${data.definition.nameZh}（连通区 ${data.definition.componentCount} 块）｜人生角色：${data.profile.code} ${zhOnly(data.profile.nameZh)}\n- 轮回交叉：${data.incarnationCross.summary} · ${data.incarnationCross.quarterZh}\n${variableHeading}：消化 ${arrow(data.variables.determination)}｜环境 ${arrow(data.variables.environment)}｜动机 ${arrow(data.variables.motivation)}｜视角 ${arrow(data.variables.perspective)}`,
+    `【能量中心与通道分布】\n- 已定义中心（${data.definedCenters.length}/9）：${centerListZh(data.definedCenters)}\n- 开放中心（${data.undefinedCenters.length}/9）：${centerListZh(data.undefinedCenters)}\n- 已定义通道（${data.definedChannels.length}/36）：\n${channelLines}${circuitry ? `\n${circuitry}` : ''}\n- 黑红双色闸门：${dualGates}\n- 悬空闸门：${hangingStr}`,
     compositeBlock,
     transitBlock,
     returnsBlock,
@@ -991,6 +998,19 @@ function renderHumanDesignPrompt(data: HumanDesignData, question: string, option
     .join('\n\n');
 
   return { text };
+}
+
+function renderHumanDesignPrompt(data: HumanDesignData, question: string, options?: Input['prompt']) {
+  return formatHumanDesignPrompt(data, question, options);
+}
+
+export function renderHistoricalHumanDesignPrompt(
+  savedData: Record<string, unknown>,
+  fallback: HumanDesignData,
+  question: string,
+  options?: Input['prompt'],
+) {
+  return formatHumanDesignPrompt({ ...fallback, ...savedData } as HumanDesignData, question, options, savedData);
 }
 
 export async function humanDesign(input: Input, now?: string) {
@@ -1013,6 +1033,57 @@ export async function humanDesign(input: Input, now?: string) {
   };
 }
 
+async function resolveMatchedHumanDesignData(
+  data: unknown,
+  source: Source,
+  expected: HumanDesignData,
+  referenceTime?: string,
+): Promise<HumanDesignData | null> {
+  const saved = data as Partial<HumanDesignData> | null;
+  const legacy = !source.referenceTime && !saved?.transitOverlay && !saved?.lifeReturns;
+  const withLegacyOverlay = (chart: HumanDesignData) => {
+    const { transitOverlay: overlay } = chart;
+    if (overlay.status !== 'ok') return chart;
+    const { companionshipChannels, dominanceChannels, compromiseChannels, natalNewChannels, ...prior } = overlay;
+    const electromagneticChannels = natalNewChannels.filter(({ natalGatesPresent }) => natalGatesPresent.length === 1)
+      .map((channel) => ({ ...copyChannelMeta(channel), kind: 'electromagnetic' as const }));
+    return { ...chart, transitOverlay: { ...prior, electromagneticChannels } };
+  };
+  const legacyOverlay = saved?.transitOverlay?.status === 'ok' && !Object.hasOwn(saved.transitOverlay, 'natalNewChannels');
+  const hasCircuitry = saved && Object.hasOwn(saved, 'circuitryBalance');
+  const compare = (chart: HumanDesignData) => ({
+    ...(legacyOverlay ? withLegacyOverlay(chart) : chart),
+    circuitryBalance: hasCircuitry ? chart.circuitryBalance : undefined,
+    ...(legacy ? { transitOverlay: undefined, lifeReturns: undefined } : {}),
+  });
+  if (sameJsonValue(data, compare(expected), 1e-9)) return expected;
+  const { lifeReturns: _old, ...staticData } = saved ?? {};
+  const { lifeReturns: _new, ...expectedStatic } = compare(expected);
+  const savedReference = source.referenceTime ?? referenceTime;
+  const matchesStatic = saved?.lifeReturns && savedReference && sameJsonValue(staticData, expectedStatic, 1e-9);
+  if (!matchesStatic) return null;
+  const birthdayWindow = await calculateHumanDesignContract(source, savedReference, 'birthday-window');
+  if (sameJsonValue(data, compare(birthdayWindow), 1e-9)) return birthdayWindow;
+  if (
+    expected.lifeReturns.solarReturn.status === 'before_birth' ||
+    expected.lifeReturns.solarReturn.year === Number(expected.basis.natalUtcIso.slice(0, 4))
+  ) {
+    const unclipped = await calculateHumanDesignContract(source, savedReference, 'unclipped');
+    if (sameJsonValue(data, compare(unclipped), 1e-9)) return unclipped;
+  }
+  const calendarYear = await calculateHumanDesignContract(source, savedReference, 'calendar-year');
+  return sameJsonValue(data, compare(calendarYear), 1e-9) ? calendarYear : null;
+}
+
+export async function matchesSavedHumanDesignData(
+  data: unknown,
+  source: Source,
+  expected: HumanDesignData,
+  referenceTime?: string,
+): Promise<boolean> {
+  return Boolean(await resolveMatchedHumanDesignData(data, source, expected, referenceTime));
+}
+
 export async function promptForSavedHumanDesign(
   data: unknown,
   source: Source,
@@ -1020,12 +1091,12 @@ export async function promptForSavedHumanDesign(
   options?: Input['prompt'],
   savedCurrentTime?: string,
 ) {
-  const saved = data as Partial<HumanDesignData> | null;
   const referenceTime = typeof savedCurrentTime === 'string' && Number.isFinite(Date.parse(savedCurrentTime)) ? savedCurrentTime : undefined;
   const expected = await calculateHumanDesignData(source, referenceTime);
-  const legacy = !source.referenceTime && !saved?.transitOverlay && !saved?.lifeReturns;
-  const comparable = legacy ? { ...expected, transitOverlay: undefined, lifeReturns: undefined } : expected;
-  if (!sameJsonValue(data, comparable, 1e-9)) throw new Error('人类图盘面与保存的出生资料不一致。');
+  const matched = await resolveMatchedHumanDesignData(data, source, expected, referenceTime);
+  if (!matched) {
+    throw new Error('人类图盘面与保存的出生资料不一致。');
+  }
   const fallback = source.prompt ? { ...source.prompt } : undefined;
-  return renderHumanDesignPrompt(expected, question, options ?? fallback);
+  return renderHumanDesignPrompt(matched, question, options ?? fallback);
 }

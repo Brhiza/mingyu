@@ -17,6 +17,7 @@ import { Badge, Button, Card, Input, Select, Slider } from '../../../components/
 import { copyPromptText } from '../../../external-ai-share';
 import { cn } from '../../../lib/utils';
 import { ExternalAiShareButtons } from '../shared/ExternalAiShareButtons';
+import { CompassOverlaySvg } from './CompassOverlaySvg';
 import {
   buildComprehensiveFengShuiPrompt,
   computeAnnualFengShuiSha,
@@ -37,44 +38,6 @@ import {
 } from './fengshui-store';
 
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
-const EXPORT_MAX_EDGE = 6000;
-const MOUNTAIN_LABELS = [
-  '子', '癸', '丑', '艮', '寅', '甲', '卯', '乙', '辰', '巽', '巳', '丙',
-  '午', '丁', '未', '坤', '申', '庚', '酉', '辛', '戌', '乾', '亥', '壬',
-];
-const SECTOR_LABELS = ['北', '东北', '东', '东南', '南', '西南', '西', '西北'] as const;
-const TRIGRAM_LABELS = ['坎', '艮', '震', '巽', '离', '坤', '兑', '乾'] as const;
-
-function compassPoint(index: number, total: number, radius: number, offset = -90) {
-  const angle = ((offset + (index * 360) / total) * Math.PI) / 180;
-  return { x: 200 + Math.cos(angle) * radius, y: 200 + Math.sin(angle) * radius };
-}
-
-function sectorPath(
-  centerX: number,
-  centerY: number,
-  innerR: number,
-  outerR: number,
-  startDeg: number,
-  endDeg: number,
-): string {
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const x1 = centerX + Math.cos(toRad(startDeg)) * outerR;
-  const y1 = centerY + Math.sin(toRad(startDeg)) * outerR;
-  const x2 = centerX + Math.cos(toRad(endDeg)) * outerR;
-  const y2 = centerY + Math.sin(toRad(endDeg)) * outerR;
-  const x3 = centerX + Math.cos(toRad(endDeg)) * innerR;
-  const y3 = centerY + Math.sin(toRad(endDeg)) * innerR;
-  const x4 = centerX + Math.cos(toRad(startDeg)) * innerR;
-  const y4 = centerY + Math.sin(toRad(startDeg)) * innerR;
-  return [
-    `M ${x1.toFixed(2)} ${y1.toFixed(2)}`,
-    `A ${outerR} ${outerR} 0 0 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`,
-    `L ${x3.toFixed(2)} ${y3.toFixed(2)}`,
-    `A ${innerR} ${innerR} 0 0 0 ${x4.toFixed(2)} ${y4.toFixed(2)}`,
-    'Z',
-  ].join(' ');
-}
 
 function loadHtmlImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -111,14 +74,19 @@ export function FloorPlanOverlayTab({
   const draggingCompassPointerRef = React.useRef<number | null>(null);
   const draggingMarkerRef = React.useRef<{ id: string; pointerId: number } | null>(null);
   const activeUrlRef = React.useRef('');
+  const exportUrlRef = React.useRef('');
   const uploadRef = React.useRef<AbortController | null>(null);
   const imageGeneration = React.useRef(0);
+  const releaseActiveImage = React.useCallback(() => {
+    const url = activeUrlRef.current;
+    activeUrlRef.current = '';
+    if (url && url !== exportUrlRef.current) URL.revokeObjectURL(url);
+  }, []);
   React.useLayoutEffect(() => () => {
     imageGeneration.current++;
     uploadRef.current?.abort();
-    if (activeUrlRef.current) URL.revokeObjectURL(activeUrlRef.current);
-    activeUrlRef.current = '';
-  }, [profile.id]);
+    releaseActiveImage();
+  }, [profile.id, releaseActiveImage]);
 
   const hasImage = Boolean(imageUrl && fp.imageWidth > 0 && fp.imageHeight > 0);
   const canGenerate = hasImage && fp.topDirection !== 'unknown';
@@ -158,10 +126,7 @@ export function FloorPlanOverlayTab({
   React.useEffect(() => {
     const generation = imageGeneration.current;
     const isCurrent = () => generation === imageGeneration.current;
-    if (activeUrlRef.current) {
-      URL.revokeObjectURL(activeUrlRef.current);
-      activeUrlRef.current = '';
-    }
+    releaseActiveImage();
     setImageUrl('');
     loadFloorPlanImageBlob(profile.id, isDefaultProfile)
       .then(async (blob) => {
@@ -173,7 +138,7 @@ export function FloorPlanOverlayTab({
             URL.revokeObjectURL(url);
             return;
           }
-          if (activeUrlRef.current) URL.revokeObjectURL(activeUrlRef.current);
+          releaseActiveImage();
           activeUrlRef.current = url;
           setImageUrl(url);
           onUpdateProfile((prev) => {
@@ -250,7 +215,7 @@ export function FloorPlanOverlayTab({
       if (!img.naturalWidth || !img.naturalHeight) throw new Error('无效图片');
       await saveFloorPlanImageBlob(profileId, file, controller.signal);
       if (!isCurrent()) return;
-      if (activeUrlRef.current) URL.revokeObjectURL(activeUrlRef.current);
+      releaseActiveImage();
       activeUrlRef.current = url;
       setImageUrl(url);
       onUpdateProfile((prev) => ({
@@ -319,113 +284,32 @@ export function FloorPlanOverlayTab({
   };
 
   const handleExport = async () => {
-    if (!canGenerate || !compassSvgRef.current) {
+    if (exportUrlRef.current) return;
+    const compassSvg = compassSvgRef.current;
+    if (!canGenerate || !compassSvg || imageUrl !== activeUrlRef.current) {
       setMessage('请先确认图纸上方朝向。');
       return;
     }
+    exportUrlRef.current = imageUrl;
     setIsExporting(true);
     try {
-      const source = await loadHtmlImage(imageUrl);
-      const scale = Math.min(1, EXPORT_MAX_EDGE / Math.max(source.naturalWidth, source.naturalHeight));
-      const width = Math.max(1, Math.round(source.naturalWidth * scale));
-      const height = Math.max(1, Math.round(source.naturalHeight * scale));
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('浏览器不支持导出');
-      ctx.drawImage(source, 0, 0, width, height);
-
-      if (fp.showNineGrid) {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(123, 49, 72, 0.5)';
-        ctx.lineWidth = Math.max(2, Math.round(Math.min(width, height) * 0.0025));
-        ctx.setLineDash([12, 8]);
-        for (const ratio of [1 / 3, 2 / 3]) {
-          ctx.beginPath();
-          ctx.moveTo(width * ratio, 0);
-          ctx.lineTo(width * ratio, height);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.moveTo(0, height * ratio);
-          ctx.lineTo(width, height * ratio);
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
-
-      if (fp.showCompass || fp.showBazhaiLayer || fp.showXuankongLayer) {
-        const svgClone = compassSvgRef.current.cloneNode(true) as SVGSVGElement;
-        svgClone.removeAttribute('style');
-        svgClone.removeAttribute('class');
-        svgClone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-        svgClone.setAttribute('width', '400');
-        svgClone.setAttribute('height', '400');
-        const svgBlob = new Blob([new XMLSerializer().serializeToString(svgClone)], {
-          type: 'image/svg+xml;charset=utf-8',
-        });
-        const svgUrl = URL.createObjectURL(svgBlob);
-        try {
-          const compassImg = await loadHtmlImage(svgUrl);
-          const diameter = (Math.min(width, height) * fp.compassSize) / 100;
-          const cx = (width * fp.compassCenterX) / 100;
-          const cy = (height * fp.compassCenterY) / 100;
-          ctx.save();
-          ctx.translate(cx, cy);
-          ctx.rotate((compassRotation * Math.PI) / 180);
-          ctx.globalAlpha = fp.compassOpacity / 100;
-          ctx.drawImage(compassImg, -diameter / 2, -diameter / 2, diameter, diameter);
-          ctx.restore();
-        } finally {
-          URL.revokeObjectURL(svgUrl);
-        }
-      }
-
-      if (fp.showMarkers && fp.markers.length > 0) {
-        const fontSize = Math.max(14, Math.round(Math.min(width, height) * 0.022));
-        ctx.font = `700 ${fontSize}px sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        for (const m of fp.markers) {
-          const rep = markerReportMap.get(m.id);
-          const px = (width * m.x) / 100;
-          const py = (height * m.y) / 100;
-          const text = `${m.label}${rep && rep.direction !== '待定' ? `·${rep.direction}` : ''}`;
-          const tw = ctx.measureText(text).width + fontSize * 1.1;
-          const th = fontSize * 1.65;
-          ctx.fillStyle =
-            rep?.status === '宜' ? '#1b6e4a' : rep?.status === '慎' ? '#a93226' : '#5b5360';
-          ctx.beginPath();
-          ctx.roundRect(px - tw / 2, py - th / 2, tw, th, th / 2);
-          ctx.fill();
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = Math.max(1.5, fontSize * 0.12);
-          ctx.stroke();
-          ctx.fillStyle = '#ffffff';
-          ctx.fillText(text, px, py);
-        }
-      }
-
-      const outBlob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('图片导出失败'))), 'image/png');
+      const compassSvgSnapshot = compassSvg.cloneNode(true) as SVGSVGElement;
+      const { exportFloorPlanCanvas } = await import('./exportFloorPlanCanvas');
+      await exportFloorPlanCanvas({
+        imageUrl,
+        profileName: profile.name,
+        floorPlan: fp,
+        compassSvg: compassSvgSnapshot,
+        compassRotation,
+        markerReportMap,
+        loadImage: loadHtmlImage,
       });
-      const outUrl = URL.createObjectURL(outBlob);
-      const a = document.createElement('a');
-      const base = (
-        profile.name.trim() ||
-        fp.imageName.replace(/\.[^.]+$/, '') ||
-        '户型图'
-      ).replace(/[\\/:*?"<>|]+/g, '-');
-      a.href = outUrl;
-      a.download = `${base}-户型吉凶图.png`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(outUrl), 1000);
       setMessage('带标注户型图已下载。');
     } catch (err) {
       setMessage(err instanceof Error ? err.message : '导出失败');
     } finally {
+      exportUrlRef.current = '';
+      if (activeUrlRef.current !== imageUrl) URL.revokeObjectURL(imageUrl);
       setIsExporting(false);
     }
   };
@@ -448,8 +332,7 @@ export function FloorPlanOverlayTab({
       return;
     }
     if (generation !== imageGeneration.current) return;
-    if (activeUrlRef.current) URL.revokeObjectURL(activeUrlRef.current);
-    activeUrlRef.current = '';
+    releaseActiveImage();
     setImageUrl('');
     updateFloorPlan({ imageName: '', imageWidth: 0, imageHeight: 0 });
     setMessage('户型图已移除。');
@@ -603,12 +486,10 @@ export function FloorPlanOverlayTab({
             ) : null}
 
             {(fp.showCompass || fp.showBazhaiLayer || fp.showXuankongLayer) ? (
-              <svg
+              <CompassOverlaySvg
                 ref={compassSvgRef}
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 400 400"
-                role="img"
-                aria-label="户型方位叠盘"
+                layers={fp}
+                palaceByDir={palaceByDir}
                 onPointerDown={(e) => {
                   if (activeMarkerTool) return;
                   e.preventDefault();
@@ -643,140 +524,7 @@ export function FloorPlanOverlayTab({
                   opacity: fp.compassOpacity / 100,
                   transform: `translate(-50%, -50%) rotate(${compassRotation}deg)`,
                 }}
-              >
-                <circle
-                  cx="200"
-                  cy="200"
-                  r="197"
-                  fill="#fffdf8"
-                  fillOpacity={fp.showCompass ? '0.86' : '0.35'}
-                  stroke="#6d4b59"
-                  strokeWidth="3.5"
-                />
-                <circle cx="200" cy="200" r="178" fill="none" stroke="#866774" strokeWidth="1.2" />
-                <circle cx="200" cy="200" r="151" fill="none" stroke="#866774" strokeWidth="1.2" />
-                <circle
-                  cx="200"
-                  cy="200"
-                  r="124"
-                  fill="#f6eee5"
-                  fillOpacity="0.42"
-                  stroke="#866774"
-                  strokeWidth="1.2"
-                />
-
-                {fp.showBazhaiLayer
-                  ? SECTOR_LABELS.map((label, idx) => {
-                      const palace = palaceByDir.get(label);
-                      const isGood = palace?.bazhai?.mingLuck === '吉';
-                      const startDeg = -112.5 + idx * 45;
-                      const endDeg = startDeg + 45;
-                      const pt = compassPoint(idx, 8, 86);
-                      return (
-                        <g key={`bz-${label}`}>
-                          <path
-                            d={sectorPath(200, 200, 44, 124, startDeg, endDeg)}
-                            fill={isGood ? '#1b6e4a' : '#a93226'}
-                            fillOpacity="0.18"
-                            stroke="#866774"
-                            strokeWidth="0.7"
-                          />
-                          {palace?.bazhai ? (
-                            <text
-                              x={pt.x}
-                              y={pt.y}
-                              fill={isGood ? '#135337' : '#8b2319'}
-                              fontSize="11.5"
-                              fontWeight="800"
-                              textAnchor="middle"
-                              dominantBaseline="central"
-                            >
-                              {isGood ? '吉' : '避'}
-                            </text>
-                          ) : null}
-                        </g>
-                      );
-                    })
-                  : null}
-
-                {fp.showCompass
-                  ? MOUNTAIN_LABELS.map((label, idx) => {
-                      const p1 = compassPoint(idx, 24, 151, -97.5);
-                      const p2 = compassPoint(idx, 24, 178, -97.5);
-                      const pt = compassPoint(idx, 24, 164);
-                      return (
-                        <g key={label}>
-                          <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="#9b7e86" strokeWidth="1" />
-                          <text
-                            x={pt.x}
-                            y={pt.y}
-                            fill="#49343d"
-                            fontSize="13"
-                            fontWeight="600"
-                            textAnchor="middle"
-                            dominantBaseline="central"
-                          >
-                            {label}
-                          </text>
-                        </g>
-                      );
-                    })
-                  : null}
-
-                {SECTOR_LABELS.map((label, idx) => {
-                  const s1 = compassPoint(idx, 8, 124, -112.5);
-                  const s2 = compassPoint(idx, 8, 151, -112.5);
-                  const sp = compassPoint(idx, 8, 138);
-                  const tp = compassPoint(idx, 8, fp.showBazhaiLayer ? 108 : 105);
-                  const palace = palaceByDir.get(label);
-                  return (
-                    <g key={label}>
-                      <line x1={s1.x} y1={s1.y} x2={s2.x} y2={s2.y} stroke="#6d4b59" strokeWidth="1.4" />
-                      <text
-                        x={sp.x}
-                        y={sp.y}
-                        fill="#7b3148"
-                        fontSize="14"
-                        fontWeight="700"
-                        textAnchor="middle"
-                        dominantBaseline="central"
-                      >
-                        {label}
-                      </text>
-                      {fp.showXuankongLayer && palace?.xuankong ? (
-                        <text
-                          x={tp.x}
-                          y={tp.y}
-                          fill={palace.xuankong.hasFiveSha ? '#a93226' : '#31252c'}
-                          fontSize="11.5"
-                          fontWeight="800"
-                          textAnchor="middle"
-                          dominantBaseline="central"
-                        >
-                          {`${palace.xuankong.mountainStar}/${palace.xuankong.waterStar}`}
-                        </text>
-                      ) : (
-                        <text
-                          x={tp.x}
-                          y={tp.y}
-                          fill="#6d4b59"
-                          fontSize="17"
-                          textAnchor="middle"
-                          dominantBaseline="central"
-                        >
-                          {TRIGRAM_LABELS[idx]}
-                        </text>
-                      )}
-                    </g>
-                  );
-                })}
-
-                <path d="M200 18 L190 45 L200 40 L210 45 Z" fill="#b33e50" stroke="#fff" strokeWidth="1" />
-                <circle cx="200" cy="200" r="40" fill="#fffdf8" fillOpacity="0.86" stroke="#6d4b59" strokeWidth="2" />
-                <line x1="176" y1="200" x2="224" y2="200" stroke="#7b3148" strokeWidth="1.6" />
-                <line x1="200" y1="176" x2="200" y2="224" stroke="#7b3148" strokeWidth="1.6" />
-                <circle cx="200" cy="200" r="5" fill="#7b3148" />
-              </svg>
+              />
             ) : null}
 
             {fp.showMarkers

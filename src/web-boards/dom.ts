@@ -1,42 +1,75 @@
-export type UnknownRecord = Record<string, unknown>;
+export { asArray, asNumber, asRecord, asString, type UnknownRecord } from '../lib/record-coerce';
 
-export function asRecord(value: unknown): UnknownRecord | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as UnknownRecord)
-    : undefined;
-}
-
-export function asArray(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : [];
-}
-
-export function asString(value: unknown): string | undefined {
-  return typeof value === 'string' && value.length > 0 ? value : undefined;
-}
-
-export function asNumber(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-}
+export type DomChild = Node | string | number | null | undefined | false;
 
 export function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
-  className?: string,
-  text?: string,
+  attrsOrClass?: string | {
+    className?: string;
+    text?: string;
+    title?: string;
+    role?: string;
+    type?: 'button' | 'submit' | 'reset';
+    dataset?: Record<string, string | undefined>;
+    ariaLabel?: string;
+    ariaPressed?: string;
+    onClick?: (event: MouseEvent) => void;
+  },
+  ...children: DomChild[]
 ): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
+  if (typeof attrsOrClass === 'string' || attrsOrClass === undefined) {
+    if (attrsOrClass) node.className = attrsOrClass;
+    if (children.length === 1 && typeof children[0] === 'string') {
+      node.textContent = children[0];
+      return node;
+    }
+  }
+  const attrs = typeof attrsOrClass === 'string' ? undefined : attrsOrClass;
+  if (attrs) {
+    if (attrs.className) node.className = attrs.className;
+    if (attrs.text !== undefined) node.textContent = attrs.text;
+    if (attrs.title) node.title = attrs.title;
+    if (attrs.role) node.setAttribute('role', attrs.role);
+    if (attrs.type && tag === 'button') (node as HTMLButtonElement).type = attrs.type;
+    if (attrs.ariaLabel) node.setAttribute('aria-label', attrs.ariaLabel);
+    if (attrs.ariaPressed) node.setAttribute('aria-pressed', attrs.ariaPressed);
+    if (attrs.dataset && node.dataset) {
+      for (const [key, val] of Object.entries(attrs.dataset)) {
+        if (val !== undefined) node.dataset[key] = val;
+      }
+    }
+    if (attrs.onClick) {
+      const handler = attrs.onClick;
+      node.addEventListener('click', (event) => handler(event as MouseEvent));
+    }
+  }
+  for (const child of children) {
+    if (child === null || child === undefined || child === false) continue;
+    node.append(typeof child === 'number' ? String(child) : child);
+  }
   return node;
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
 export function svgEl<K extends keyof SVGElementTagNameMap>(
   tag: K,
-  attrs?: Record<string, string | number>,
+  attrs?: Record<string, string | number | undefined>,
+  ...children: (SVGElement | string | null | undefined | false)[]
 ): SVGElementTagNameMap[K] {
-  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  const node = document.createElementNS(SVG_NS, tag);
   if (attrs) {
-    for (const [k, v] of Object.entries(attrs)) {
-      node.setAttribute(k, String(v));
+    for (const [key, val] of Object.entries(attrs)) {
+      if (val !== undefined) node.setAttribute(key, String(val));
+    }
+  }
+  for (const child of children) {
+    if (!child) continue;
+    if (typeof child === 'string') {
+      node.append(document.createTextNode(child));
+    } else {
+      node.append(child);
     }
   }
   return node;
@@ -132,6 +165,20 @@ export function createMetaGrid(items: Array<[string, string | undefined]>): HTML
 }
 
 let activeBoardModal: { owner: HTMLElement; close: () => void } | undefined;
+const boardModalListeners = new Set<() => void>();
+
+export function getBoardModalDismiss(): (() => void) | undefined {
+  return activeBoardModal?.close;
+}
+
+export function subscribeBoardModal(listener: () => void): () => void {
+  boardModalListeners.add(listener);
+  return () => { boardModalListeners.delete(listener); };
+}
+
+function notifyBoardModalChanged() {
+  for (const listener of boardModalListeners) listener();
+}
 
 export function destroyBoardModal(container: HTMLElement): void {
   if (activeBoardModal && container.contains(activeBoardModal.owner)) activeBoardModal.close();
@@ -143,6 +190,7 @@ export function activateBoardModal(
   dialog: HTMLElement,
   initialFocus: HTMLElement,
   onClose: () => void,
+  media?: MediaQueryList,
 ): () => void {
   activeBoardModal?.close();
   const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -160,8 +208,11 @@ export function activateBoardModal(
     if (activeBoardModal?.close !== close) return;
     activeBoardModal = undefined;
     document.removeEventListener('keydown', onKeyDown);
+    document.removeEventListener('mingyu:edge-swipe-back', onEdgeSwipe);
+    media?.removeEventListener('change', onMediaChange);
     dialog.removeAttribute('aria-modal');
     for (const item of inertElements) item.inert = false;
+    notifyBoardModalChanged();
     onClose();
     if (previousFocus?.isConnected && previousFocus !== document.body) previousFocus.focus();
     else if (owner.isConnected) owner.focus();
@@ -183,9 +234,19 @@ export function activateBoardModal(
       }
     }
   };
+  const onEdgeSwipe = (event: Event) => {
+    event.preventDefault();
+    close();
+  };
+  const onMediaChange = (event: MediaQueryListEvent) => {
+    if (!event.matches) close();
+  };
   activeBoardModal = { owner, close };
   document.addEventListener('keydown', onKeyDown);
+  document.addEventListener('mingyu:edge-swipe-back', onEdgeSwipe);
+  media?.addEventListener('change', onMediaChange);
   initialFocus.focus();
+  notifyBoardModalChanged();
   return close;
 }
 
@@ -256,4 +317,55 @@ export function createBoardDetailBar(
   const bar = el('div', 'wb-detail-actions-bar');
   bar.append(...valid);
   return bar;
+}
+
+export function appendBoardTriggerButton(host: HTMLElement, btn: HTMLElement | undefined | null) {
+  if (!btn) return;
+  const bars = host.querySelectorAll<HTMLElement>('.wb-detail-actions-bar');
+  const lastBar = bars.length > 0 ? bars[bars.length - 1] : undefined;
+  if (lastBar) {
+    lastBar.append(btn);
+    return;
+  }
+  const bar = createBoardDetailBar([btn]);
+  if (!bar) return;
+  const singleChild =
+    host.childElementCount === 1 && host.firstElementChild instanceof HTMLElement
+      ? host.firstElementChild
+      : undefined;
+  if (singleChild && !singleChild.classList.contains('wb-classics-card')) {
+    singleChild.append(bar);
+  } else {
+    host.append(bar);
+  }
+}
+
+export function createBoardSection(title: string, ...children: DomChild[]): HTMLDivElement {
+  return el('div', 'lr-section', el('h4', 'lr-section-title', title), ...children);
+}
+
+interface MiniCard {
+  title: string;
+  tone?: 'good' | 'warn';
+  badge?: DomChild;
+  range?: string;
+  note?: string;
+  compact?: boolean;
+}
+
+export function createMiniCardGrid<T>(
+  items: readonly T[],
+  describe: (item: T) => MiniCard,
+): HTMLDivElement {
+  return el('div', 'al-hours-grid', ...items.map((item) => {
+    const { title, tone, badge, range, note, compact } = describe(item);
+    const name = el('strong', 'al-hour-name', title);
+    return el(
+      'div',
+      `al-hour-card${tone ? ` is-${tone}` : ''}`,
+      compact ? name : el('div', 'al-hour-top', name, badge),
+      range !== undefined && el('div', 'al-hour-range', range),
+      note !== undefined && el('div', 'al-hour-yi', note),
+    );
+  }));
 }

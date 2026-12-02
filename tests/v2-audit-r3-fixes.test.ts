@@ -55,7 +55,7 @@ function memoryStorage() {
   };
 }
 
-test('缺失 MCP 版本头按旧协议处理，四条以内成功，现代协议和超限批次返回 400', async () => {
+test('远端 MCP 在缺失版本头、旧协议和现代协议下均拒绝批次', async () => {
   const sendBatch = (count: number, version?: string) => worker.fetch(new Request('https://mingyu.example/mcp', {
     method: 'POST',
     headers: {
@@ -65,15 +65,17 @@ test('缺失 MCP 版本头按旧协议处理，四条以内成功，现代协议
     },
     body: JSON.stringify(Array.from({ length: count }, (_, id) => ({ jsonrpc: '2.0', id, method: 'ping' }))),
   }), {});
-  for (const version of [undefined, '2025-03-26']) {
-    const response = await sendBatch(4, version);
-    assert.equal(response.status, 200);
-    assert.deepEqual((await response.json()).map(({ id, result }: { id: number; result: unknown }) => [id, result]), [[0, {}], [1, {}], [2, {}], [3, {}]]);
-  }
-  for (const [count, version] of [[5, undefined], [1, '2025-06-18'], [1, '2025-11-25']] as const) {
+  for (const [count, version] of [
+    [4, undefined],
+    [4, '2025-03-26'],
+    [1, '2025-06-18'],
+    [1, '2025-11-25'],
+    [5, undefined],
+  ] as const) {
     const response = await sendBatch(count, version);
-    assert.equal(response.status, 400);
-    assert.equal((await response.json()).error.code, -32600);
+    const batchInfo = `${count} 条请求，MCP 版本 ${version ?? '未指定'}`;
+    assert.equal(response.status, 400, batchInfo);
+    assert.equal((await response.json()).error.code, -32600, batchInfo);
   }
 });
 
@@ -152,7 +154,7 @@ test('历史事务中止后完整回退，两种存储同时失败时保留旧�
   const old = { id: 'old', method: 'tarot', question: '抽牌', inputJson: '{}', updatedAt: '2026-01-01' };
   const plotRead = deferred();
   const releaseRead = deferred();
-  const transactionStarted = deferred();
+  const transactionStaged = deferred();
   const releaseWrite = deferred();
   let writes = 0;
   const attempted: Array<[string, string, string]> = [];
@@ -177,17 +179,17 @@ test('历史事务中止后完整回退，两种存储同时失败时保留旧�
               return request;
             },
             put(row: { id: string }) { attempted.push(['put', store, row.id]); },
-            delete(id: string) {
-              attempted.push(['delete', store, id]);
-              if (store === HISTORY_RESULT_STORE) {
-                transactionStarted.resolve();
-                void releaseWrite.promise.then(() => tx.onabort());
-              }
-            },
+            delete(id: string) { attempted.push(['delete', store, id]); },
           };
         },
       };
-      if (mode === 'readwrite') writes++;
+      if (mode === 'readwrite') {
+        writes++;
+        setImmediate(() => {
+          transactionStaged.resolve();
+          void releaseWrite.promise.then(() => tx.onabort());
+        });
+      }
       return tx;
     },
   };
@@ -228,16 +230,18 @@ test('历史事务中止后完整回退，两种存储同时失败时保留旧�
   assert.equal(activeResultMetaRef.current, meta);
 
   const save = () => saveDivinationRecord({ id: 'new', method: 'tarot', question: '抽牌', inputJson: '{}',
-    result: { data: { drawn: ['new'] } } });
+    result: oldResult });
   const pending = save();
-  await transactionStarted.promise;
-  assert.deepEqual(loadDivinationRecords().map(({ id }) => id), ['old']);
-  assert.deepEqual(attempted, [
+  await transactionStaged.promise;
+  const visibleWhilePending = loadDivinationRecords().map(({ id }) => id);
+  const stagedChanges = [...attempted];
+  releaseWrite.resolve();
+  assert.equal(await pending, null);
+  assert.deepEqual(visibleWhilePending, ['old']);
+  assert.deepEqual(stagedChanges, [
     ['put', HISTORY_META_STORE, 'new'], ['put', HISTORY_RESULT_STORE, 'new'],
     ['delete', HISTORY_META_STORE, 'old'], ['delete', HISTORY_RESULT_STORE, 'old'],
   ]);
-  releaseWrite.resolve();
-  assert.equal(await pending, null);
   assert.equal(stored.getItem(historyKey), null);
   assert.deepEqual(await loadDivinationRecordResult('old'), oldResult);
   assert.match(notices[0], /未保存/);
@@ -245,8 +249,10 @@ test('历史事务中止后完整回退，两种存储同时失败时保留旧�
   assert.equal((await save())?.id, 'new');
   assert.equal(writes, 2);
   assert.deepEqual(loadDivinationRecords().map(({ id }) => id), ['new']);
-  assert.deepEqual(JSON.parse(stored.getItem(historyKey)!)[0].fullResult, { data: { drawn: ['new'] } });
-  assert.deepEqual(await loadDivinationRecordResult('new'), { data: { drawn: ['new'] } });
+  const [fallback] = JSON.parse(stored.getItem(historyKey)!);
+  assert.deepEqual(fallback.fullResult, oldResult);
+  assert.deepEqual(fallback.replaces, ['old']);
+  assert.deepEqual(await loadDivinationRecordResult('new'), oldResult);
   database.onclose();
 });
 
@@ -266,15 +272,23 @@ test('离线核验要求当前 Worker、同版本以及实际缓存工作台页�
   const version = '1234abcd';
   let shell = '<html>上游占位页</html>';
   let sourceWorker: { postMessage(data: unknown, ports: MessagePort[]): void };
-  const sw = readSource('public/sw.js').replace("'__MINGYU_SW_VERSION__'", JSON.stringify(version));
+  const sw = readSource('public/sw.js')
+    .replace("'__MINGYU_SW_VERSION__'", JSON.stringify(version))
+    .replace("'__MINGYU_PRECACHE_ASSETS__'", JSON.stringify(['/assets/index-abc.js']));
+  let includeEntryJs = false;
   const listeners = new Map<string, (event: unknown) => void>();
   runInNewContext(sw, {
     Response, URL, setTimeout, clearTimeout,
     self: { addEventListener: (event: string, handler: (event: unknown) => void) => listeners.set(event, handler) },
     caches: { async open(name: string) {
       return { async match(path: string) {
-        if (name === `mingyu-v2-static-${version}` && path === '/index.html') {
-          return new Response(shell, { headers: { 'content-type': 'text/html' } });
+        if (name !== `mingyu-v2-static-${version}`) return undefined;
+        if (path === '/index.html') return new Response(shell, { headers: { 'content-type': 'text/html' } });
+        if (path === '/manifest.webmanifest') return new Response('{}', { headers: { 'content-type': 'application/manifest+json' } });
+        if (path === '/theme-init.js') return new Response('/* theme */', { headers: { 'content-type': 'application/javascript' } });
+        if (path.endsWith('.png')) return new Response('png', { headers: { 'content-type': 'image/png' } });
+        if (includeEntryJs && path === '/assets/index-abc.js') {
+          return new Response('export default 1;', { headers: { 'content-type': 'application/javascript' } });
         }
       } };
     } },
@@ -287,6 +301,8 @@ test('离线核验要求当前 Worker、同版本以及实际缓存工作台页�
   assert.equal(await hasControlledOfflineShell(version, service), false);
   shell = '<div id="v2-workspace-root"></div><script type="module" src="/assets/index-abc.js"></script>';
   assert.equal(await hasControlledOfflineShell('deadcafe', service), false);
+  assert.equal(await hasControlledOfflineShell(version, service), false);
+  includeEntryJs = true;
   assert.equal(await hasControlledOfflineShell(version, service), true);
   const pending = hasControlledOfflineShell(version, service);
   service.controller = {} as ServiceWorker;

@@ -1,3 +1,4 @@
+import { civilDateAtReference } from './shared/civil-time';
 import type { z } from 'zod';
 import { sameJsonValue } from '../json-value';
 import { formatSchoolGuidance } from '../prompt-selection';
@@ -367,6 +368,12 @@ export function personalYearKinAtAge(natalKin: number, age: number): KinNode {
 }
 
 export function calculatePersonalMayaYear(birth: CivilDate, natalKin: number, target: CivilDate) {
+  const dateKey = ({ year, month, day }: CivilDate) => year * 10_000 + month * 100 + day;
+  if (dateKey(target) < dateKey(birth)) return { status: 'before_birth' as const };
+  return { status: 'active' as const, ...buildPersonalMayaYear(birth, natalKin, target) };
+}
+
+function buildPersonalMayaYear(birth: CivilDate, natalKin: number, target: CivilDate) {
   const isHunabKuBirth = birth.month === 2 && birth.day === 29;
   const anniversaryDay = isHunabKuBirth ? 28 : birth.day;
   const reachedBirthday = target.month > birth.month || (target.month === birth.month && target.day >= anniversaryDay);
@@ -422,7 +429,21 @@ export function calculateDailyMayaTransit(natalKin: number, targetDate: CivilDat
   };
 }
 
-export function calculateMayaData(source: Source, defaultDate = new Date()) {
+function mayaNatalKin(person: Source['person1'], legacyNatal: boolean) {
+  const { year, month, day, hour } = person;
+  const calendarKin = kinFromYMD(year, month, day);
+  if (legacyNatal || month !== 2 || day !== 29) return { kin: calendarKin };
+  const marchKin = kinFromYMD(year, 3, 1);
+  if (hour === undefined) {
+    return { kin: calendarKin, natalKinCandidates: [
+      { timeOfDay: 'before-noon' as const, kin: calendarKin },
+      { timeOfDay: 'from-noon' as const, kin: marchKin },
+    ] };
+  }
+  return { kin: hour < 12 ? calendarKin : marchKin };
+}
+
+export function calculateMayaData(source: Source, defaultDate: Date | string = new Date(), legacyTiming = false, legacyNatal = false) {
   const cleanInput = {
     person1: source.person1,
     ...(source.person2 ? { person2: source.person2 } : {}),
@@ -432,7 +453,7 @@ export function calculateMayaData(source: Source, defaultDate = new Date()) {
   const p1 = source.person1;
   const formattedDate = validateYmd(p1.year, p1.month, p1.day);
   const isLeapDay = p1.month === 2 && p1.day === 29;
-  const kin = kinFromYMD(p1.year, p1.month, p1.day);
+  const { kin, natalKinCandidates } = mayaNatalKin(p1, legacyNatal);
   const destiny = buildKinNode(kin);
 
   const wavespellIndex = Math.floor((kin - 1) / 13) + 1;
@@ -451,9 +472,9 @@ export function calculateMayaData(source: Source, defaultDate = new Date()) {
 
   const oracle = buildDreamspellOracle(destiny);
   const { guide } = oracle;
-  const targetDate = source.targetDate ?? {
-    year: defaultDate.getUTCFullYear(), month: defaultDate.getUTCMonth() + 1, day: defaultDate.getUTCDate(),
-  };
+  const targetDate = source.targetDate ?? (legacyTiming
+    ? civilDateAtReference(new Date(defaultDate), { timezone: 0 })
+    : civilDateAtReference(defaultDate, source.person1));
   const dailyTransit = calculateDailyMayaTransit(kin, targetDate);
   const personalYear = calculatePersonalMayaYear(p1, kin, targetDate);
 
@@ -467,6 +488,7 @@ export function calculateMayaData(source: Source, defaultDate = new Date()) {
         partnerDate: string;
         partnerName: string;
         partnerKin: number;
+        partnerNatalKinCandidates?: ReturnType<typeof mayaNatalKin>['natalKinCandidates'];
         partnerFullName: string;
         compositeKin: number;
         compositeNode: KinNode;
@@ -477,7 +499,7 @@ export function calculateMayaData(source: Source, defaultDate = new Date()) {
   if (source.person2) {
     const p2 = source.person2;
     const partnerDate = validateYmd(p2.year, p2.month, p2.day);
-    const partnerKin = kinFromYMD(p2.year, p2.month, p2.day);
+    const { kin: partnerKin, natalKinCandidates: partnerNatalKinCandidates } = mayaNatalKin(p2, legacyNatal);
     const partnerNode = buildKinNode(partnerKin);
     const compositeKin = ((kin + partnerKin - 1) % 260) + 1;
     const compositeNode = buildKinNode(compositeKin);
@@ -485,6 +507,7 @@ export function calculateMayaData(source: Source, defaultDate = new Date()) {
       partnerDate,
       partnerName: p2.name?.trim() || '乙方',
       partnerKin,
+      ...(partnerNatalKinCandidates ? { partnerNatalKinCandidates } : {}),
       partnerFullName: partnerNode.fullName,
       compositeKin,
       compositeNode,
@@ -507,6 +530,7 @@ export function calculateMayaData(source: Source, defaultDate = new Date()) {
     person1Name: p1.name?.trim() || '命主',
     inputDate: formattedDate,
     kin,
+    ...(natalKinCandidates ? { natalKinCandidates } : {}),
     seal: destiny.seal,
     tone: destiny.tone,
     fullName: destiny.fullName,
@@ -516,7 +540,11 @@ export function calculateMayaData(source: Source, defaultDate = new Date()) {
     isMysticColumn,
     isLeapDay,
     hunabKuNote: isLeapDay
-      ? `0.0 Hunab Ku 闰日：按照 Dreamspell 规则不递增 Kin，保持前一日（2月28日）参考印记 Kin ${kin}（${destiny.fullName}）`
+      ? legacyNatal
+        ? `0.0 Hunab Ku 闰日：按照 Dreamspell 规则不递增 Kin，保持前一日（2月28日）参考印记 Kin ${kin}（${destiny.fullName}）`
+        : natalKinCandidates
+          ? `0.0 Hunab Ku 闰日，出生时刻未知。当地正午前取 Kin ${natalKinCandidates[0].kin}，正午起取 Kin ${natalKinCandidates[1].kin}。以下衍生结果以正午前候选为参考。`
+          : `0.0 Hunab Ku 闰日，按当地出生钟点取${p1.hour! < 12 ? '二月二十八日' : '三月一日'}的本命印记 Kin ${kin}。`
       : null,
     wavespell,
     oracle,
@@ -535,7 +563,17 @@ export function calculateMayaData(source: Source, defaultDate = new Date()) {
 
 export type MayaData = ReturnType<typeof calculateMayaData>;
 
-function renderMayaPrompt(data: MayaData, question: string, options?: Input['prompt']) {
+function formatPersonalMayaYear(personalYear: ReturnType<typeof calculatePersonalMayaYear>) {
+  if (personalYear.status === 'before_birth') return '【个人流年与五十二年四城堡】\n目标日期早于出生日期，个人流年尚未开始。';
+  const { cycle, anchorDate } = personalYear;
+  const { destiny, guide, analog, antipode, occult } = personalYear.oracle;
+  const annualOracleText = [
+    ['主印记', destiny], ['指引', guide], ['支持', analog], ['挑战', antipode], ['隐藏推动', occult],
+  ] as const;
+  return `【个人流年与五十二年四城堡】\n- 生日换年：${anchorDate.year} 年 ${anchorDate.month} 月 ${anchorDate.day} 日${personalYear.isHunabKuBirth ? '（二月二十九日出生按二月二十八日换年）' : ''}。流年印记 ${personalYear.personalYearKin} · ${personalYear.node.fullName}。\n- ${cycle.castleName} · ${cycle.castleTheme}，城堡十三年波符第 ${cycle.yearInWavespell13} 年${cycle.isGalacticReturnYear ? '，银河回归年' : ''}。流年印记所属波符为${personalYear.wavespellSeal.nameZh}波符。\n- 流年五方神谕：${annualOracleText.map(([label, node]) => `${label} ${node.kin} ${node.fullName}`).join('｜')}`;
+}
+
+export function renderMayaPrompt(data: MayaData, question: string, options?: Input['prompt']) {
   const schoolSection = formatSchoolGuidance(options?.schools, MAYA_SCHOOL_LABELS, {
     heading: '解读流派',
     basisLabel: '历法依据',
@@ -543,22 +581,20 @@ function renderMayaPrompt(data: MayaData, question: string, options?: Input['pro
   const digestLines = buildMethodSituationDigest('maya', data, question);
 
   const { personalYear, dailyTransit } = data;
-  const { cycle, anchorDate } = personalYear;
-  const annualOracle = personalYear.oracle;
-  const annualOracleText = [
-    ['主印记', annualOracle.destiny], ['指引', annualOracle.guide], ['支持', annualOracle.analog],
-    ['挑战', annualOracle.antipode], ['隐藏推动', annualOracle.occult],
-  ] as const;
+  const annualSection = personalYear ? formatPersonalMayaYear(personalYear) : '';
+  const transitSection = dailyTransit
+    ? `【每日过境合盘】\n- ${dailyTransit.date}${dailyTransit.isHunabKuDay ? '（闰日沿用二月二十八日印记）' : ''}，当日印记 ${dailyTransit.dayKin} ${dailyTransit.dayNode.fullName}，与本命合成印记 ${dailyTransit.compositeKin} ${dailyTransit.compositeNode.fullName}。\n- 十三月亮历流年主印记：${dailyTransit.yearBearerStartYear} 年七月二十六日起，印记 ${dailyTransit.yearBearerKin} ${dailyTransit.yearBearerName}。`
+    : '';
   const lines = [
     `【玛雅 Dreamspell 13月亮卓尔金历】\n${data.person1Name} · 公历 ${data.inputDate}${data.isLeapDay ? '（0.0 Hunab Ku 闰日）' : ''}`,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【主印记与 13 月亮定位】\n- 主印记（Destiny）：Kin ${data.kin} · ${data.fullName}（${data.fullNameAlt} / ${data.fullNameEn}）\n  · 太阳图腾：#${data.seal.id} ${data.seal.nameZh}（${data.seal.mayaName} · 方位：${data.seal.directionZh} · 关键词：${data.seal.keywords.join('、')}）\n  · 银河音调：#${data.tone.id} ${data.tone.nameZh}（${data.tone.nameEn} · 关键词：${data.tone.keywords.join('、')}）\n- 特殊标记：${data.isGap ? '★ 星系激活门（GAP/黑Kin）' : '常规 Kin'}${data.isMysticColumn ? ' ｜ 中央神秘脊柱' : ''}\n- 所在波符：${data.wavespell.nameZh}（Kin ${data.wavespell.startKin}~${data.wavespell.endKin}），第 ${data.wavespell.day}/13 天\n- 所属城堡：${data.castle.nameZh}（${data.castle.courtZh} · ${data.castle.themeZh}）\n- 13月亮历：${data.thirteenMoon.labelZh}（流年主印记：Kin ${data.thirteenMoon.yearBearerKin} ${data.thirteenMoon.yearBearerName}）\n- 地球家族：${data.earthFamilyZh}`,
+    `【主印记与 13 月亮定位】\n- 主印记（Destiny）：${data.natalKinCandidates ? '午前候选 ' : ''}Kin ${data.kin} · ${data.fullName}（${data.fullNameAlt} / ${data.fullNameEn}）\n  · 太阳图腾：#${data.seal.id} ${data.seal.nameZh}（${data.seal.mayaName} · 方位：${data.seal.directionZh} · 关键词：${data.seal.keywords.join('、')}）\n  · 银河音调：#${data.tone.id} ${data.tone.nameZh}（${data.tone.nameEn} · 关键词：${data.tone.keywords.join('、')}）\n- 特殊标记：${data.isGap ? '★ 星系激活门（GAP/黑Kin）' : '常规 Kin'}${data.isMysticColumn ? ' ｜ 中央神秘脊柱' : ''}\n- 所在波符：${data.wavespell.nameZh}（Kin ${data.wavespell.startKin}~${data.wavespell.endKin}），第 ${data.wavespell.day}/13 天\n- 所属城堡：${data.castle.nameZh}（${data.castle.courtZh} · ${data.castle.themeZh}）\n- 13月亮历：${data.thirteenMoon.labelZh}（流年主印记：Kin ${data.thirteenMoon.yearBearerKin} ${data.thirteenMoon.yearBearerName}）\n- 地球家族：${data.earthFamilyZh}`,
     `【五方神谕（Oracle）】\n- 指引（Guide）：Kin ${data.oracle.guide.kin} ${data.oracle.guide.fullName}\n- 支持（Analog）：Kin ${data.oracle.analog.kin} ${data.oracle.analog.fullName}\n- 挑战（Antipode）：Kin ${data.oracle.antipode.kin} ${data.oracle.antipode.fullName}\n- 隐藏推动（Occult）：Kin ${data.oracle.occult.kin} ${data.oracle.occult.fullName}\n- 共时祈祷词：${data.affirmationZh}${data.hunabKuNote ? `\n- 闰日说明：${data.hunabKuNote}` : ''}`,
     data.composite
-      ? `【双人合盘 Kin】\n- ${data.composite.partnerName}（${data.composite.partnerDate}）：Kin ${data.composite.partnerKin} ${data.composite.partnerFullName}\n- 合盘印记：Kin ${data.composite.compositeKin} ${data.composite.compositeNode.fullName}\n- 合盘关系特征：${data.composite.relationshipHints.join('；')}`
+      ? `【双人合盘 Kin】\n- ${data.composite.partnerName}（${data.composite.partnerDate}）：Kin ${data.composite.partnerKin} ${data.composite.partnerFullName}${data.composite.partnerNatalKinCandidates ? `（闰日出生时刻未知，正午前候选 Kin ${data.composite.partnerNatalKinCandidates[0].kin}，正午起候选 Kin ${data.composite.partnerNatalKinCandidates[1].kin}。合盘暂用正午前候选。）` : ''}\n- 合盘印记：Kin ${data.composite.compositeKin} ${data.composite.compositeNode.fullName}\n- 合盘关系特征：${data.composite.relationshipHints.join('；')}`
       : '',
-    `【个人流年与五十二年四城堡】\n- 生日换年：${anchorDate.year} 年 ${anchorDate.month} 月 ${anchorDate.day} 日${personalYear.isHunabKuBirth ? '（二月二十九日出生按二月二十八日换年）' : ''}。流年印记 ${personalYear.personalYearKin} · ${personalYear.node.fullName}。\n- ${cycle.castleName} · ${cycle.castleTheme}，城堡十三年波符第 ${cycle.yearInWavespell13} 年${cycle.isGalacticReturnYear ? '，银河回归年' : ''}。流年印记所属波符为${personalYear.wavespellSeal.nameZh}波符。\n- 流年五方神谕：${annualOracleText.map(([label, node]) => `${label} ${node.kin} ${node.fullName}`).join('｜')}`,
-    `【每日过境合盘】\n- ${dailyTransit.date}${dailyTransit.isHunabKuDay ? '（闰日沿用二月二十八日印记）' : ''}，当日印记 ${dailyTransit.dayKin} ${dailyTransit.dayNode.fullName}，与本命合成印记 ${dailyTransit.compositeKin} ${dailyTransit.compositeNode.fullName}。\n- 十三月亮历流年主印记：${dailyTransit.yearBearerStartYear} 年七月二十六日起，印记 ${dailyTransit.yearBearerKin} ${dailyTransit.yearBearerName}。`,
+    annualSection,
+    transitSection,
     schoolSection,
     `【任务】\n严格依据上方实算 Kin、波符、五方神谕及合盘印记特征回答问题；不混入八字、紫微或西洋星座术语，不做宿命恐吓。`,
     `【限制】\n${data.limitations.join('\n')}`,
@@ -570,13 +606,14 @@ function renderMayaPrompt(data: MayaData, question: string, options?: Input['pro
 
 export async function maya(input: Input, now?: string) {
   const ref = now ?? input.currentTime;
-  const data = calculateMayaData(input, ref ? new Date(ref) : undefined);
+  const data = calculateMayaData(input, ref);
   return {
     data,
     summary: {
       title: data.composite ? '玛雅合盘 Kin' : '玛雅卓尔金 Kin',
       lines: [
-        `Kin ${data.kin} · ${data.fullName}（${data.wavespell.nameZh} 第${data.wavespell.day}天）`,
+        data.natalKinCandidates ? `闰日本命候选 Kin ${data.natalKinCandidates[0].kin}／Kin ${data.natalKinCandidates[1].kin}`
+          : `Kin ${data.kin} · ${data.fullName}（${data.wavespell.nameZh} 第${data.wavespell.day}天）`,
         data.composite
           ? `合盘：Kin ${data.composite.compositeKin} ${data.composite.compositeNode.fullName}`
           : `${data.thirteenMoon.labelZh}`,
@@ -586,6 +623,15 @@ export async function maya(input: Input, now?: string) {
   };
 }
 
+export function matchesSavedMayaData(data: unknown, source: Source, expected: MayaData): boolean {
+  const saved = data as Partial<MayaData> | null;
+  const legacy = !source.targetDate && !saved?.dailyTransit && !saved?.personalYear;
+  const comparable = legacy ? { ...expected, personalYear: undefined, dailyTransit: undefined } : expected;
+  if (sameJsonValue(data, comparable, 1e-9)) return true;
+  const oldAnnual = buildPersonalMayaYear(source.person1, expected.kin, expected.dailyTransit.targetDate);
+  return sameJsonValue(data, { ...expected, personalYear: oldAnnual }, 1e-9);
+}
+
 export async function promptForSavedMaya(
   data: unknown,
   source: Source,
@@ -593,12 +639,14 @@ export async function promptForSavedMaya(
   options?: Input['prompt'],
   savedCurrentTime?: string,
 ) {
-  const saved = data as Partial<MayaData> | null;
   const parsedTime = savedCurrentTime ? Date.parse(savedCurrentTime) : Number.NaN;
-  const defaultDate = Number.isFinite(parsedTime) ? new Date(parsedTime) : undefined;
+  const defaultDate = Number.isFinite(parsedTime) ? savedCurrentTime : undefined;
   const expected = calculateMayaData(source, defaultDate);
-  const legacy = !source.targetDate && !saved?.dailyTransit && !saved?.personalYear;
-  const comparable = legacy ? { ...expected, personalYear: undefined, dailyTransit: undefined } : expected;
-  if (!sameJsonValue(data, comparable, 1e-9)) throw new Error('玛雅历盘面与保存的资料不一致。');
+  if (!matchesSavedMayaData(data, source, expected) &&
+      !matchesSavedMayaData(data, source, calculateMayaData(source, defaultDate, true)) &&
+      !([source.person1, source.person2].some((person) => person?.month === 2 && person.day === 29 && person.hour === undefined) &&
+        [false, true].some((legacyTiming) => matchesSavedMayaData(data, source, calculateMayaData(source, defaultDate, legacyTiming, true))))) {
+    throw new Error('玛雅历盘面与保存的资料不一致。');
+  }
   return renderMayaPrompt(expected, question, options ?? source.prompt);
 }

@@ -1,3 +1,4 @@
+import { normalizeNumberEnergyInput, validateNumberEnergyInput } from '../shared/number-energy-input';
 import type { z } from 'zod';
 import type { numberEnergyInput } from '../schema';
 import { sameJsonValue } from '../json-value';
@@ -46,10 +47,10 @@ export function numberEnergyPair(left: string, right: string) {
 
 function calculateData(source: Source) {
   const purpose = source.purpose ?? 'general', input = { value: source.value, purpose, ...(source.prompt ? { prompt: source.prompt } : {}) };
-  const normalized = source.value.replace(/[！-～]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0)).trim().replace(/[a-z]/g, (char) => char.toUpperCase()).replace(/[\s-]/g, '');
-  if (!normalized || normalized.length > 64) throw new Error('请输入 1 至 64 位号码。');
+  const normalized = normalizeNumberEnergyInput(source.value);
+  const error = validateNumberEnergyInput(normalized);
+  if (error) throw new Error(error);
   const chars = [...normalized], digits = chars.filter((char) => /[0-9]/.test(char)), letters = chars.filter((char) => /[A-Z]/.test(char));
-  if (!digits.length && !letters.length) throw new Error('号码中需包含数字或英文字母。');
   const alphanumeric = chars.filter((char) => /[0-9A-Z]/.test(char)).join('');
   const excludedCharacters = [...new Set(chars.filter((char) => !/[0-9A-Z·.()]/.test(char)))];
   const digitSum = digits.reduce((total, digit) => total + Number(digit), 0), alphanumericSum = digitSum + letters.reduce((total, letter) => total + letter.charCodeAt(0) - 64, 0);
@@ -148,16 +149,15 @@ export function analyzeMagneticChainRelations(data: Data): MagneticChainRelation
     const cur = pairs[i];
     const next = pairs[i + 1];
     const afterNext = pairs[i + 2];
-    const hasZeroWeakening =
-      next.modifiers.some((m) => m.digit === 0) ||
-      Boolean(afterNext?.modifiers.some((m) => m.digit === 0));
-    const zeroNote = hasZeroWeakening ? '（承接位含 0 隐藏，实效偏向隐性或偏弱）' : '';
+    const zeroWeakeningNote = '（承接位含 0 隐藏，实效偏向隐性或偏弱）';
+    const zeroNote = next.modifiers.some((m) => m.digit === 0) ? zeroWeakeningNote : '';
     if (cur.name === '绝命' && next.name === '天医') {
       remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '绝命→天医', spans: `${cur.span}→${next.span}`, effect: `天医承接绝命，化决断投入为成果资源${zeroNote}` });
     } else if (cur.name === '绝命' && next.name === '生气') {
       remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '绝命→生气', spans: `${cur.span}→${next.span}`, effect: `生气缓和绝命起伏，转入外部协作机会${zeroNote}` });
     } else if (cur.name === '五鬼' && next.name === '生气' && (afterNext?.name === '天医' || afterNext?.name === '延年')) {
-      remedyLinks.push({ startIndex: i + 1, endIndex: i + 3, pattern: `五鬼→生气→${afterNext.name}`, spans: `${cur.span}→${next.span}→${afterNext.span}`, effect: `生气通关五鬼变动并落位${afterNext.name}${zeroNote}` });
+      const chainZeroNote = afterNext.modifiers.some((m) => m.digit === 0) ? zeroWeakeningNote : zeroNote;
+      remedyLinks.push({ startIndex: i + 1, endIndex: i + 3, pattern: `五鬼→生气→${afterNext.name}`, spans: `${cur.span}→${next.span}→${afterNext.span}`, effect: `生气通关五鬼变动并落位${afterNext.name}${chainZeroNote}` });
     } else if (cur.name === '五鬼' && next.name === '生气') {
       remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '五鬼→生气', spans: `${cur.span}→${next.span}`, effect: `生气疏导五鬼变动，转为灵活机会${zeroNote}` });
     } else if (cur.name === '五鬼' && next.name === '天医') {

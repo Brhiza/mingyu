@@ -16,8 +16,7 @@ export interface MethodCategoryGroup {
 }
 
 /**
- * 46 种术数方法的唯一分类与能力注册表（SSOT）。
- * MCP Router、Web Agent、提示词契约、全局设置与框架路由统一从此处派生，避免多处硬编码漂移。
+ * MCP Router、Web Agent 与全局设置使用的展示分类。
  */
 export const METHOD_CATEGORY_GROUPS: readonly MethodCategoryGroup[] = [
   {
@@ -42,7 +41,7 @@ export const METHOD_CATEGORY_GROUPS: readonly MethodCategoryGroup[] = [
     id: 'divination',
     label: '占卜灵签',
     labelEn: 'I Ching, Tarot & Divination',
-    methods: ['liuyao', 'meihua', 'tarot', 'lenormand', 'random-divination', 'ssgw', 'sanshan-shengbei', 'zhuge', 'runes', 'horary', 'number-energy'],
+    methods: ['liuyao', 'meihua', 'tarot', 'lenormand', 'random-divination', 'ssgw', 'sanshan-shengbei', 'zhuge', 'runes', 'ziwei-cards', 'yapai', 'horary', 'number-energy'],
   },
   {
     id: 'fengshui',
@@ -60,74 +59,136 @@ export const METHOD_CATEGORY_GROUPS: readonly MethodCategoryGroup[] = [
 
 export const METHOD_CATEGORY_IDS: readonly MethodCategoryId[] = METHOD_CATEGORY_GROUPS.map((g) => g.id);
 
+export type MethodFamily =
+  | 'bazi'
+  | 'ziwei'
+  | 'multi-natal'
+  | 'western-astro'
+  | 'western-astro-range'
+  | 'qizheng'
+  | 'qizheng-range'
+  | 'vedic'
+  | 'suyao'
+  | 'human-design'
+  | 'maya'
+  | 'horary'
+  | 'runes'
+  | 'chinese-cards'
+  | 'liuyao'
+  | 'meihua'
+  | 'qimen'
+  | 'liuren'
+  | 'jinkoujue'
+  | 'xiaoliuren'
+  | 'taiyi'
+  | 'sanshan-shengbei'
+  | 'qimen-lifetime'
+  | 'card-sign'
+  | 'fengshui'
+  | 'naming'
+  | 'calendar'
+  | 'zhouyi'
+  | 'character-query'
+  | 'bazi-reverse'
+  | 'wuyun-liuqi'
+  | 'huangji-jingshi'
+  | 'instant'
+  | 'random-divination'
+  | 'almanac'
+  | 'number-energy';
+
+/** 提示词规则与术数能力分组共用的体系归属。 */
+export const METHOD_FAMILY = {
+  bazi: 'bazi',
+  'bazi-synastry': 'bazi',
+  ziwei: 'ziwei',
+  'ziwei-synastry': 'ziwei',
+  'bazi-ziwei': 'multi-natal',
+  minglu: 'multi-natal',
+  fortune: 'multi-natal',
+  astrolabe: 'western-astro',
+  'astrolabe-synastry': 'western-astro',
+  'astrolabe-range': 'western-astro-range',
+  qizheng: 'qizheng',
+  'qizheng-range': 'qizheng-range',
+  vedic: 'vedic',
+  suyao: 'suyao',
+  'human-design': 'human-design',
+  maya: 'maya',
+  horary: 'horary',
+  runes: 'runes',
+  'ziwei-cards': 'chinese-cards',
+  yapai: 'chinese-cards',
+  liuyao: 'liuyao',
+  meihua: 'meihua',
+  qimen: 'qimen',
+  liuren: 'liuren',
+  jinkoujue: 'jinkoujue',
+  xiaoliuren: 'xiaoliuren',
+  taiyi: 'taiyi',
+  'sanshan-shengbei': 'sanshan-shengbei',
+  'qimen-lifetime': 'qimen-lifetime',
+  tarot: 'card-sign',
+  lenormand: 'card-sign',
+  ssgw: 'card-sign',
+  zhuge: 'card-sign',
+  bazhai: 'fengshui',
+  xuankong: 'fengshui',
+  residential: 'fengshui',
+  'chinese-name': 'naming',
+  'chinese-naming': 'naming',
+  calendar: 'calendar',
+  zhouyi: 'zhouyi',
+  'character-query': 'character-query',
+  'bazi-reverse': 'bazi-reverse',
+  'wuyun-liuqi': 'wuyun-liuqi',
+  'huangji-jingshi': 'huangji-jingshi',
+  instant: 'instant',
+  'random-divination': 'random-divination',
+  almanac: 'almanac',
+  'number-energy': 'number-energy',
+} satisfies Record<Method, MethodFamily>;
+
+const familyEntries = Object.entries(METHOD_FAMILY) as [Method, MethodFamily][];
+
+function methodsIn(...families: MethodFamily[]): ReadonlySet<Method> {
+  return new Set(families.flatMap((family) =>
+    familyEntries.filter(([, assigned]) => assigned === family).map(([method]) => method),
+  ));
+}
+
 /** 明确不支持古籍经典片段附带（includeClassics）的方法集合 */
-export const NON_CLASSICS_METHODS: ReadonlySet<Method> = new Set<Method>([
-  'random-divination',
-  'sanshan-shengbei',
-  'chinese-name',
-  'chinese-naming',
-  'number-energy',
-  'instant',
-  'calendar',
-  'character-query',
-  'bazi-reverse',
-  'zhouyi',
-  'human-design',
-  'maya',
-  'runes',
-]);
+export const NON_CLASSICS_METHODS = methodsIn(
+  'random-divination', 'sanshan-shengbei', 'naming', 'number-energy', 'instant',
+  'calendar', 'character-query', 'bazi-reverse', 'zhouyi', 'human-design', 'maya', 'runes', 'chinese-cards',
+);
 
 /** 已有专属交付格式、不自动叠套通用算命框架的方法集合 */
-export const AUTO_SKIP_FRAMEWORK_METHODS: ReadonlySet<Method> = new Set<Method>([
-  'zhouyi',
-  'calendar',
-  'character-query',
-  'bazi-reverse',
-  'astrolabe-range',
-  'qizheng-range',
-]);
+export const AUTO_SKIP_FRAMEWORK_METHODS = methodsIn(
+  'zhouyi', 'calendar', 'character-query', 'bazi-reverse', 'western-astro-range', 'qizheng-range',
+);
 
-/** 术数体系族分类（供提示词契约、术语隔离与证据重点路由使用） */
-export const BAZI_METHODS: ReadonlySet<Method> = new Set<Method>(['bazi', 'bazi-synastry']);
-export const ZIWEI_METHODS: ReadonlySet<Method> = new Set<Method>(['ziwei', 'ziwei-synastry']);
-export const MULTI_NATAL_METHODS: ReadonlySet<Method> = new Set<Method>(['bazi-ziwei', 'minglu', 'fortune']);
-export const WESTERN_ASTRO_METHODS: ReadonlySet<Method> = new Set<Method>([
-  'astrolabe',
-  'astrolabe-synastry',
-  'astrolabe-range',
-]);
-export const QIZHENG_METHODS: ReadonlySet<Method> = new Set<Method>(['qizheng', 'qizheng-range']);
-export const VEDIC_METHODS: ReadonlySet<Method> = new Set<Method>(['vedic']);
-export const SUYAO_METHODS: ReadonlySet<Method> = new Set<Method>(['suyao']);
-export const HUMAN_DESIGN_METHODS: ReadonlySet<Method> = new Set<Method>(['human-design']);
-export const MAYA_METHODS: ReadonlySet<Method> = new Set<Method>(['maya']);
-export const HORARY_METHODS: ReadonlySet<Method> = new Set<Method>(['horary']);
-export const RUNES_METHODS: ReadonlySet<Method> = new Set<Method>(['runes']);
-export const ASTROLOGY_METHODS: ReadonlySet<Method> = new Set<Method>([
-  ...WESTERN_ASTRO_METHODS,
-  ...QIZHENG_METHODS,
-  ...VEDIC_METHODS,
-  ...SUYAO_METHODS,
-  ...HORARY_METHODS,
-]);
-export const SYNASTRY_METHODS: ReadonlySet<Method> = new Set<Method>([
-  'bazi-synastry',
-  'ziwei-synastry',
-  'astrolabe-synastry',
-]);
-export const TRADITIONAL_DIVINATION_METHODS: ReadonlySet<Method> = new Set<Method>([
-  'liuyao',
-  'meihua',
-  'qimen',
-  'liuren',
-  'jinkoujue',
-  'xiaoliuren',
-  'taiyi',
-  'sanshan-shengbei',
-]);
-export const CARD_SIGN_METHODS: ReadonlySet<Method> = new Set<Method>(['tarot', 'lenormand', 'ssgw', 'zhuge']);
-export const FENGSHUI_METHODS: ReadonlySet<Method> = new Set<Method>(['bazhai', 'xuankong', 'residential']);
-export const NAMING_METHODS: ReadonlySet<Method> = new Set<Method>(['chinese-name', 'chinese-naming']);
-export const REFERENCE_LOOKUP_METHODS: ReadonlySet<Method> = new Set<Method>(['calendar', 'zhouyi', 'character-query']);
-export const RANGE_COMPARE_METHODS: ReadonlySet<Method> = new Set<Method>(['astrolabe-range', 'qizheng-range', 'bazi-reverse']);
-export const MACRO_LUCK_METHODS: ReadonlySet<Method> = new Set<Method>(['wuyun-liuqi', 'huangji-jingshi']);
+export const BAZI_METHODS = methodsIn('bazi');
+export const ZIWEI_METHODS = methodsIn('ziwei');
+export const MULTI_NATAL_METHODS = methodsIn('multi-natal');
+export const WESTERN_ASTRO_METHODS = methodsIn('western-astro', 'western-astro-range');
+export const QIZHENG_METHODS = methodsIn('qizheng', 'qizheng-range');
+export const VEDIC_METHODS = methodsIn('vedic');
+export const SUYAO_METHODS = methodsIn('suyao');
+export const HUMAN_DESIGN_METHODS = methodsIn('human-design');
+export const MAYA_METHODS = methodsIn('maya');
+export const HORARY_METHODS = methodsIn('horary');
+export const RUNES_METHODS = methodsIn('runes');
+export const CHINESE_CARDS_METHODS = methodsIn('chinese-cards');
+export const ASTROLOGY_METHODS = methodsIn('western-astro', 'western-astro-range', 'qizheng', 'qizheng-range', 'vedic', 'suyao', 'horary');
+export const TRADITIONAL_DIVINATION_METHODS = methodsIn('liuyao', 'meihua', 'qimen', 'liuren', 'jinkoujue', 'xiaoliuren', 'taiyi', 'sanshan-shengbei');
+export const CARD_SIGN_METHODS = methodsIn('card-sign');
+export const FENGSHUI_METHODS = methodsIn('fengshui');
+export const NAMING_METHODS = methodsIn('naming');
+export const REFERENCE_LOOKUP_METHODS = methodsIn('calendar', 'zhouyi', 'character-query');
+export const RANGE_COMPARE_METHODS = methodsIn('western-astro-range', 'qizheng-range', 'bazi-reverse');
+export const MACRO_LUCK_METHODS = methodsIn('wuyun-liuqi', 'huangji-jingshi');
+
+export const SYNASTRY_METHODS: ReadonlySet<Method> = new Set(
+  familyEntries.map(([method]) => method).filter((method) => method.endsWith('-synastry')),
+);

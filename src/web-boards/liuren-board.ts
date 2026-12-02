@@ -154,7 +154,7 @@ function renderDaLiuren(container: HTMLElement, data: UnknownRecord): boolean {
       cell.style.gridRow = String(pos.row);
       cell.append(
         god
-          ? createTermTrigger(god, god, 'lr-script-god')
+          ? createTermTrigger(god, god, 'lr-script-god', { category: '六壬' })
           : el('span', 'lr-script-god', '·'),
       );
       const branchLabel = dunGan ? `${dunGan}${tian}` : tian;
@@ -255,7 +255,7 @@ function renderDaLiuren(container: HTMLElement, data: UnknownRecord): boolean {
       chipWrap.append(
         createTermTrigger(s, termKey, 'wb-badge wb-badge-neutral', {
           title: s,
-          category: '大六壬神煞',
+          category: '神煞',
         }),
       );
     }

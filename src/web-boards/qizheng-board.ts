@@ -1,6 +1,9 @@
+import { polarXY } from './wheel-svg';
+import type { BoardFrameScheduler } from './disposer';
 import { qizhengAnnualMinorLimit, resolveDongweiMajorLimit, type QizhengMajorLimit } from '../systems/qizheng/time-lords';
 import { qizhengStarName } from '../systems/qizheng/tradition';
 import type { QizhengMansionBoundary } from '../systems/qizheng/mansions';
+import { createTermChipsBar } from './shared';
 import {
   asArray,
   asNumber,
@@ -23,11 +26,6 @@ const MANSION_QUADRANT: Record<string, 'east' | 'north' | 'west' | 'south'> = {
   奎: 'west', 娄: 'west', 胃: 'west', 昴: 'west', 毕: 'west', 觜: 'west', 参: 'west',
   井: 'south', 鬼: 'south', 柳: 'south', 星: 'south', 张: 'south', 翼: 'south', 轸: 'south',
 };
-
-function polarToXY(cx: number, cy: number, r: number, degFromTop: number): [number, number] {
-  const rad = ((degFromTop - 90) * Math.PI) / 180;
-  return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
-}
 
 function buildQizhengWheel(
   stars: UnknownRecord[],
@@ -72,8 +70,8 @@ function buildQizhengWheel(
     const width = asNumber(m.widthDegrees);
     const name = asString(m.mansion) ?? '';
     if (lon === undefined || width === undefined || !name) continue;
-    const [x1, y1] = polarToXY(cx, cy, rOuter, lon);
-    const [x2, y2] = polarToXY(cx, cy, rMansionOuter, lon);
+    const [x1, y1] = polarXY(cx, cy, rOuter, lon);
+    const [x2, y2] = polarXY(cx, cy, rMansionOuter, lon);
     svg.append(svgEl('line', { x1: x1.toFixed(1), y1: y1.toFixed(1), x2: x2.toFixed(1), y2: y2.toFixed(1), class: 'qz-mansion-spoke' }));
     mansionEntries.push({ lon, width, name, labelLon: (lon + width / 2) % 360 });
   }
@@ -95,7 +93,7 @@ function buildQizhengWheel(
   }
 
   for (const entry of mansionEntries) {
-    const [mx, my] = polarToXY(cx, cy, (rOuter + rMansionOuter) / 2, entry.labelLon);
+    const [mx, my] = polarXY(cx, cy, (rOuter + rMansionOuter) / 2, entry.labelLon);
     const quad = MANSION_QUADRANT[entry.name] ?? 'east';
     const label = svgEl('text', {
       x: mx.toFixed(1),
@@ -118,8 +116,8 @@ function buildQizhengWheel(
   for (let i = 0; i < 12; i += 1) {
     const startDeg = i * 30;
     const midDeg = startDeg + 15;
-    const [x1, y1] = polarToXY(cx, cy, rInner, startDeg);
-    const [x2, y2] = polarToXY(cx, cy, rOuter, startDeg);
+    const [x1, y1] = polarXY(cx, cy, rInner, startDeg);
+    const [x2, y2] = polarXY(cx, cy, rOuter, startDeg);
     svg.append(svgEl('line', { x1: x1.toFixed(1), y1: y1.toFixed(1), x2: x2.toFixed(1), y2: y2.toFixed(1), class: 'qz-spoke' }));
 
     const pInfo = palaceBySign.get(i);
@@ -128,7 +126,7 @@ function buildQizhengWheel(
     const isMing = mingGong === i;
     const isShen = shenGong === i;
 
-    const [bx, by] = polarToXY(cx, cy, (rOuter + rMid) / 2, midDeg);
+    const [bx, by] = polarXY(cx, cy, (rOuter + rMid) / 2, midDeg);
     const branchLabel = svgEl('text', {
       x: bx.toFixed(1),
       y: by.toFixed(1),
@@ -140,7 +138,7 @@ function buildQizhengWheel(
     svg.append(branchLabel);
 
     if (palaceName) {
-      const [px, py] = polarToXY(cx, cy, (rMid + rInner) / 2, midDeg);
+      const [px, py] = polarXY(cx, cy, (rMid + rInner) / 2, midDeg);
       const palLabel = svgEl('text', {
         x: px.toFixed(1),
         y: py.toFixed(1),
@@ -156,8 +154,8 @@ function buildQizhengWheel(
   // 命度指针
   const mingDuLon = asNumber(mingDu?.longitude);
   if (mingDuLon !== undefined) {
-    const [mx1, my1] = polarToXY(cx, cy, rCore, mingDuLon);
-    const [mx2, my2] = polarToXY(cx, cy, rMansionOuter, mingDuLon);
+    const [mx1, my1] = polarXY(cx, cy, rCore, mingDuLon);
+    const [mx2, my2] = polarXY(cx, cy, rMansionOuter, mingDuLon);
     svg.append(
       svgEl('line', {
         x1: mx1.toFixed(1),
@@ -171,24 +169,36 @@ function buildQizhengWheel(
 
   // Inner Layer: 11 Stars colored by 恩/难/用/仇
   const sortedStars = [...stars]
-    .map((s) => ({ raw: s, lon: asNumber(s.longitude) ?? 0 }))
+    .map((s) => {
+      const lon = ((asNumber(s.longitude) ?? 0) % 360 + 360) % 360;
+      return { raw: s, lon, angle: lon };
+    })
     .sort((a, b) => a.lon - b.lon);
 
-  const placedAngles: number[] = [];
-  for (const item of sortedStars) {
-    let angle = item.lon;
-    for (const prev of placedAngles) {
-      if (Math.abs(angle - prev) < 14) {
-        angle = prev + 14;
+  // Relax labels in both directions along the shortest arc, including across 0°.
+  for (let pass = 0; pass < 100; pass += 1) {
+    let moved = false;
+    for (const [index, star] of sortedStars.entries()) {
+      for (let i = index + 1; i < sortedStars.length; i += 1) {
+        const other = sortedStars[i]!;
+        const delta = (other.angle - star.angle + 540) % 360 - 180;
+        const overlap = 14 - Math.abs(delta);
+        if (overlap < 0.01) continue;
+        const push = (delta < 0 ? -overlap : overlap) / 2;
+        star.angle = (star.angle - push + 360) % 360;
+        other.angle = (other.angle + push + 360) % 360;
+        moved = true;
       }
     }
-    placedAngles.push(angle);
+    if (!moved) break;
+  }
 
+  for (const item of sortedStars) {
     const fullName = asString(item.raw.name) ?? '';
     const key = asString(item.raw.key) ?? fullName.slice(0, 1) ?? '星';
     const retro = item.raw.retrograde === true;
-    const [sx, sy] = polarToXY(cx, cy, 78, angle);
-    const [dotX, dotY] = polarToXY(cx, cy, rInner - 3, item.lon);
+    const [sx, sy] = polarXY(cx, cy, 78, item.angle);
+    const [dotX, dotY] = polarXY(cx, cy, rInner - 3, item.lon);
 
     const roleName = qizhengStarName(fullName) ?? fullName;
     const roleClass = roleSets.en.has(roleName)
@@ -236,7 +246,7 @@ function buildQizhengWheel(
   return svg;
 }
 
-function buildQizhengFortuneCard(data: UnknownRecord, twelvePalaces: UnknownRecord[]) {
+function buildQizhengFortuneCard(data: UnknownRecord, twelvePalaces: UnknownRecord[], scheduleFrame: BoardFrameScheduler) {
   const timeLords = asRecord(data.timeLords);
   const birthYear = asNumber(asRecord(asRecord(data.input)?.birth)?.year);
   const birthGanZhi = asString(asRecord(asRecord(data.shensha)?.basis)?.yearGanZhi);
@@ -277,7 +287,7 @@ function buildQizhengFortuneCard(data: UnknownRecord, twelvePalaces: UnknownReco
     return strip;
   }
   const majorStrip = stripRow(title);
-  const yearStrip = stripRow('年份小限');
+  const yearStrip = stripRow('小限年份对照');
   card.append(details);
 
   function choice(strip: HTMLElement, title: string, subtitle: string, isCurrent: boolean, select: () => void) {
@@ -296,15 +306,23 @@ function buildQizhengFortuneCard(data: UnknownRecord, twelvePalaces: UnknownReco
     });
   }
   const firstAge = (limit: QizhengMajorLimit) => Math.ceil(cycleOffset + limit.startAge + 1);
+  const hasBirthdayMinorLimit = Boolean(
+    asString(timeLords?.minorLimitBasis) ||
+      asNumber(asRecord(timeLords?.currentMinorLimit)?.completedAge) !== undefined,
+  );
   function minorAt(age: number) {
     const annual = qizhengAnnualMinorLimit(palaces, birthYear!, birthGanZhi!, birthYear! + age - 1);
     const reference = age === currentAge ? asRecord(timeLords?.currentMinorLimit) : undefined;
-    return { palace: asString(reference?.palace) ?? annual.palace, signBranch: asString(reference?.signBranch) ?? annual.signBranch };
+    return {
+      palace: asString(reference?.palace) ?? annual.palace,
+      signBranch: asString(reference?.signBranch) ?? annual.signBranch,
+      basis: reference && hasBirthdayMinorLimit ? '生日小限' : '立春年支对照',
+    };
   }
   function showYear() {
     const limit = resolveDongweiMajorLimit(limits, mingDegree!, boundaries, selectedAge);
     const minor = minorAt(selectedAge);
-    details.textContent = `${birthYear! + selectedAge - 1}年 · 虚岁${selectedAge} · 小限${minor.signBranch}${minor.palace} · 限度${limit.limitXiu}${limit.limitXiuDegree.toFixed(1)}° · ${qizhengStarName(limit.limitDuZhu) ?? limit.limitDuZhu}`;
+    details.textContent = `${birthYear! + selectedAge - 1}年 · 虚岁${selectedAge} · ${minor.basis}${minor.signBranch}${minor.palace} · 限度${limit.limitXiu}${limit.limitXiuDegree.toFixed(1)}° · ${qizhengStarName(limit.limitDuZhu) ?? limit.limitDuZhu}`;
   }
   function showYears() {
     const limit = limits[selectedIndex];
@@ -321,7 +339,10 @@ function buildQizhengFortuneCard(data: UnknownRecord, twelvePalaces: UnknownReco
     }
     const selected = selectedAge - start;
     highlight(buttons, selected);
-    yearStrip.scrollLeft = buttons[selected]?.offsetLeft ?? 0;
+    scheduleFrame(card, () => {
+      majorStrip.scrollLeft = majorButtons[selectedIndex]?.offsetLeft ?? 0;
+      yearStrip.scrollLeft = buttons[selected]?.offsetLeft ?? 0;
+    });
     showYear();
   }
   const majorButtons = limits.map((limit, index) => {
@@ -337,14 +358,13 @@ function buildQizhengFortuneCard(data: UnknownRecord, twelvePalaces: UnknownReco
   });
   highlight(majorButtons, selectedIndex);
   showYears();
-  requestAnimationFrame(() => {
-    majorStrip.scrollLeft = majorButtons[selectedIndex]?.offsetLeft ?? 0;
-    yearStrip.scrollLeft = yearStrip.querySelector<HTMLButtonElement>('.is-selected')?.offsetLeft ?? 0;
-  });
   return card;
 }
 
-export function renderQizhengBoard(container: HTMLElement, _method: string, rawData: unknown): boolean {
+export function renderQizhengBoard(
+  container: HTMLElement, _method: string, rawData: unknown,
+  scheduleFrame: BoardFrameScheduler = (_, draw) => { if (typeof requestAnimationFrame === 'function') requestAnimationFrame(draw); },
+): boolean {
   const data = asRecord(rawData);
   if (!data) return false;
 
@@ -439,7 +459,7 @@ export function renderQizhengBoard(container: HTMLElement, _method: string, rawD
   starTableWrap.append(table);
   mainGrid.append(starTableWrap);
   container.append(mainGrid);
-  const fortuneCard = buildQizhengFortuneCard(data, twelvePalaces);
+  const fortuneCard = buildQizhengFortuneCard(data, twelvePalaces, scheduleFrame);
   if (fortuneCard) container.append(fortuneCard);
 
   // 恩难用仇 + 命度 + 昼夜天文基准
@@ -517,6 +537,9 @@ export function renderQizhengBoard(container: HTMLElement, _method: string, rawD
       enNanMeta.classList.add('qz-meta-grid');
       container.append(enNanMeta);
     }
+    container.append(
+      createTermChipsBar(['恩用仇难', '命度', '身度', '洞微大限', '罗睺', '计都', '紫炁', '月孛'], '七政宿曜'),
+    );
   }
 
   const shenshaAspectCount = shenshaStars.length + qzAspects.length;

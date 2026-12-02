@@ -5498,6 +5498,7 @@
 
   .horary-table-scroll {
     overflow-x: auto;
+    overscroll-behavior-x: contain;
     min-width: 0;
   }
 

@@ -1,26 +1,13 @@
-import { SolarDay, SolarTime } from 'tyme4ts';
+import { canReplayChinaHistoricalDst, compatFlagVariants, verifyWithCompatPlan } from '../reprompt/compat-runner';
 import type { z } from 'zod';
 import { sameJsonValue } from '../json-value';
 import type { RuntimeContext } from '../runtime-context';
 import type { fortuneInput } from '../schemas/birth';
-import { classifyAlmanacGodSource, collectFolkTabooGods, getAlmanacSolarDayGods } from './almanac/gods';
-import {
-  getDailyDirections,
-  getDayBranchRelations,
-  getDayDuty,
-  getDayTaboos,
-  getDayTwelveStar,
-  getDayTwentyEightStar,
-  getSolarDayNineStar,
-} from './almanac/rules';
-import { getSolarYmdHmsPillars } from './calendar';
 import { resolveBirthClock } from './birth-time';
-import type { LiuqiStep } from './wuyun/index';
 import type { ZiweiMonthlySample } from './ziwei';
 import {
   getBranchWuxing,
   getLifeStage,
-  getNayin,
   getStemWuxing,
   getTenStar,
   getVoidBranches,
@@ -34,13 +21,13 @@ import {
   isStemHe,
   NAYIN_MAP,
 } from './ganzhi-foundation';
-import { chinaParts, chinaTimestamp } from './luck';
+import { chinaParts } from './luck';
+import { getFortuneCalendar, getMonthlyWuyunStep, getYearlyWuyun } from './fortune/calendar';
 import { buildFortuneOverview } from './fortune/scoring';
 import { buildDailyHoursTimeline, buildMonthlyTimeline, buildYearlyMonthsTimeline, getYearlyMonthWindows } from './fortune/timeline';
 import type {
   BaziPillarHit,
   DailyHourSlice,
-  FortuneCalendarContext,
   FortuneQimenSummary,
   FortuneScope,
   FortuneTopic,
@@ -54,7 +41,6 @@ import type {
 type Input = z.infer<typeof fortuneInput>;
 export type FortuneSource = Omit<Input, 'question' | 'prompt'>;
 
-const WEEKDAYS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
 const SCOPE_LABELS: Record<FortuneScope, string> = {
   daily: '日运',
   monthly: '月运',
@@ -118,24 +104,6 @@ function resolveTargetDate(
         : `${year}年`;
   return { year, month, day, anchorIso, targetLabel };
 }
-
-const HIGH_WEIGHT_GOOD_GODS = new Set([
-  '天德',
-  '天德合',
-  '月德',
-  '月德合',
-  '天恩',
-  '三合',
-  '六合',
-  '玉堂',
-  '金匮',
-  '普护',
-  '解神',
-  '天喜',
-  '福德',
-  '圣心',
-  '福生',
-]);
 
 async function calculateFortuneQimen(scope: FortuneScope, anchorIso: string): Promise<FortuneQimenSummary | null> {
   try {
@@ -243,56 +211,6 @@ async function fortuneQimenAt(scope: FortuneScope, anchorIso: string) {
     fortuneQimen.set(key, { ...summary });
   }
   return summary;
-}
-
-function buildCalendarContext(year: number, month: number, day: number): FortuneCalendarContext {
-  const solarDay = SolarDay.fromYmd(year, month, day);
-  const lunar = solarDay.getLunarDay();
-  const noon = SolarTime.fromYmdHms(year, month, day, 12, 0, 0);
-  const noonPillars = getSolarYmdHmsPillars(year, month, day, 12, 0, 0);
-  const utcDay = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
-
-  const yearGz = noonPillars.year;
-  const monthGz = noonPillars.month;
-  const dayGz = noonPillars.day;
-  const monthBranch = monthGz[1];
-  const dayStem = dayGz[0];
-  const dayBranch = dayGz[1];
-  const { recommends, avoids } = getDayTaboos(monthBranch, dayGz);
-  const branchRel = getDayBranchRelations(dayBranch);
-  const star28 = getDayTwentyEightStar(utcDay, dayBranch);
-  const gods = [
-    ...getAlmanacSolarDayGods(solarDay, noon),
-    ...collectFolkTabooGods(lunar.getMonth(), lunar.getDay(), dayGz),
-  ].map((g) => ({
-    name: g.name,
-    luck: g.luck,
-    source: g.source ?? classifyAlmanacGodSource(g.name),
-  }));
-  const goodGods = [...new Set(gods.filter((g) => g.luck === '吉' && HIGH_WEIGHT_GOOD_GODS.has(g.name)).map((g) => g.name))];
-
-  return {
-    targetDate: `${year}-${pad2(month)}-${pad2(day)}`,
-    year,
-    month,
-    day,
-    weekday: WEEKDAYS[utcDay],
-    lunarDate: lunar.toString(),
-    solarTerm: solarDay.getTerm().getName(),
-    ganzhi: { year: yearGz, month: monthGz, day: dayGz },
-    nayin: { year: getNayin(yearGz), month: getNayin(monthGz), day: getNayin(dayGz) },
-    dayOfficer: getDayDuty(monthBranch, dayBranch),
-    twelveStar: getDayTwelveStar(monthBranch, dayBranch),
-    twentyEightStar: star28.name,
-    twentyEightStarLuck: star28.luck === '吉' ? '吉' : '凶',
-    nineStar: getSolarDayNineStar(solarDay).fullName,
-    clash: `冲${branchRel.oppositeBranch}，煞${branchRel.ominous}`,
-    recommends,
-    avoids,
-    goodGods,
-    dailyDirections: getDailyDirections(dayStem),
-    gods,
-  };
 }
 
 function isValidGanZhi(gz: string | undefined): gz is string {
@@ -435,36 +353,21 @@ function summarizeBranchRelation(
 
 async function computeFortune(
   source: FortuneSource,
-  question: string,
   effectiveTimeIso: string,
   context?: RuntimeContext,
+  compat?: { legacyHourly?: boolean; legacySanhe?: boolean; legacySolarReturn?: boolean; legacyAsiaShanghaiDst?: boolean },
 ) {
   const scope: FortuneScope = source.scope ?? 'daily';
   const target = resolveTargetDate(scope, source.target, effectiveTimeIso);
-  const calendar = buildCalendarContext(target.year, target.month, target.day);
+  const calendar = getFortuneCalendar(target.year, target.month, target.day);
   const anchorTs = Date.parse(target.anchorIso);
   const yearlyMonthWindows = scope === 'yearly' ? getYearlyMonthWindows(target.year) : undefined;
-  let wuyunAnnualRelationKind: string | null = null;
-  let wuyunSummary: string | null = null;
-  let wuyunFacts: string | null = null;
-  let wuyunQiSteps: LiuqiStep[] | undefined;
-  let wuyunMonthStepKind: string | null = null;
-  if (scope === 'yearly' || scope === 'monthly') {
-    const { calculateWuyunLiuqi, findLiuqiStepAt, formatWuyunLiuqiFacts } = await import('./wuyun/index');
-    let wuyunResult = calculateWuyunLiuqi({ year: target.year });
-    if (scope === 'monthly') {
-      const firstBoundary = wuyunResult.qiSteps[0]?.boundaryTime?.startTimestamp;
-      if (firstBoundary !== undefined && anchorTs < firstBoundary && target.year > 1900) {
-        wuyunResult = calculateWuyunLiuqi({ year: target.year - 1 });
-      }
-      wuyunMonthStepKind = findLiuqiStepAt(wuyunResult.qiSteps, anchorTs)?.hostGuestRelation.kind ?? null;
-    } else {
-      wuyunAnnualRelationKind = wuyunResult.annualRelation.kind ?? null;
-      wuyunSummary = `${wuyunResult.input.yearGanZhi}年岁运「${wuyunResult.annualMovement.element}${wuyunResult.annualMovement.strength}」，司天「${wuyunResult.sitian.name}」，在泉「${wuyunResult.zaiquan.name}」`;
-      wuyunFacts = formatWuyunLiuqiFacts(wuyunResult);
-      wuyunQiSteps = [...wuyunResult.qiSteps, ...calculateWuyunLiuqi({ year: target.year + 1 }).qiSteps];
-    }
-  }
+  const yearlyWuyun = scope === 'yearly' ? getYearlyWuyun(target.year) : undefined;
+  const wuyunAnnualRelationKind = yearlyWuyun?.relation ?? null;
+  const wuyunSummary = yearlyWuyun?.summary ?? null;
+  const wuyunFacts = yearlyWuyun?.facts ?? null;
+  const wuyunQiSteps = yearlyWuyun?.qiSteps;
+  const wuyunMonthStepKind = scope === 'monthly' ? getMonthlyWuyunStep(target.year, anchorTs) : null;
 
   const hasCase = Boolean(source.birth || source.birthRange);
   const omitted: Array<{ system: string; reason: string }> = [];
@@ -480,7 +383,7 @@ async function computeFortune(
   if (hasCase) {
     const birth = source.birth;
     const resolvedBirth = birth?.clock.kind === 'exact'
-      ? resolveBirthClock({ ...birth, ...birth.clock })
+      ? resolveBirthClock({ ...birth, ...birth.clock }, { legacyAsiaShanghaiDst: compat?.legacyAsiaShanghaiDst })
       : undefined;
     const canAttachExactRef = resolvedBirth !== undefined && source.gender !== undefined;
     const useReferenceTime = canAttachExactRef && anchorTs >= resolvedBirth.utcTimestamp;
@@ -489,18 +392,13 @@ async function computeFortune(
     }
 
     const baziTask = (async () => {
-      const { baziIndependent } = await import('./bazi');
-      const baziRes = await baziIndependent({
-        question,
+      const { calculateBaziIndependentData } = await import('./bazi');
+      const baziData = await calculateBaziIndependentData({
         ...(source.birth ? { birth: source.birth } : {}),
         ...(source.birthRange ? { birthRange: source.birthRange } : {}),
         ...(source.gender ? { gender: source.gender } : {}),
         ...(useReferenceTime ? { referenceTime: target.anchorIso } : {}),
-        ...(useReferenceTime && scope === 'yearly' && target.year >= 1900 && target.year <= 2199
-          ? { timelineYear: target.year }
-          : {}),
-      }, context);
-      const baziData = baziRes.data;
+      }, context, compat?.legacyAsiaShanghaiDst ? { legacyAsiaShanghaiDst: true } : undefined);
 
       if (baziData.chart && baziData.located) {
         const chart = baziData.chart;
@@ -656,7 +554,7 @@ async function computeFortune(
           birth: source.birth,
           gender: source.gender,
           ...(useReferenceTime ? { referenceTime: target.anchorIso } : {}),
-        }, yearlyMonthWindows?.map(({ midTs }) => midTs));
+        }, yearlyMonthWindows?.map(({ midTs }) => midTs), undefined, undefined, { legacyAsiaShanghaiDst: compat?.legacyAsiaShanghaiDst });
         if (!('unknown' in zwData) && zwData.reference) {
           const majorStars = collectZiweiMajorStars(zwData.natal.palaces);
           const layers = zwData.reference.layers;
@@ -710,11 +608,13 @@ async function computeFortune(
           latitude: source.location.latitude,
           longitude: source.location.longitude,
           timezone: resolvedBirth.timezone,
-          ...(resolvedBirth.timeZoneId ? { timeZoneId: resolvedBirth.timeZoneId } : {}),
+          ...(resolvedBirth.timeZoneId && !('usedChinaDstCorrection' in resolvedBirth && resolvedBirth.usedChinaDstCorrection)
+            ? { timeZoneId: resolvedBirth.timeZoneId }
+            : {}),
         }, {
           reference: flowRef,
           techniques: scope === 'yearly' ? ['transit', 'solar-return'] : ['transit'],
-        });
+        }, compat?.legacySolarReturn);
         return { summary };
       } catch (err) {
         return { summary: null, omittedReason: err instanceof Error ? err.message : '西洋行运暂不可用。' };
@@ -743,11 +643,11 @@ async function computeFortune(
   let yearlyMonths: YearlyMonthSlice[] | undefined;
 
   if (scope === 'daily') {
-    dailyHours = buildDailyHoursTimeline(target.year, target.month, target.day, baziSummary);
+    dailyHours = buildDailyHoursTimeline(target.year, target.month, target.day, baziSummary, undefined, Boolean(compat?.legacyHourly), compat?.legacySanhe);
   } else if (scope === 'monthly') {
-    monthlyTimeline = buildMonthlyTimeline(target.year, target.month, baziSummary);
+    monthlyTimeline = buildMonthlyTimeline(target.year, target.month, baziSummary, compat?.legacySanhe);
   } else if (yearlyMonthWindows) {
-    yearlyMonths = buildYearlyMonthsTimeline(yearlyMonthWindows, baziSummary, ziweiMonthlySamples, wuyunQiSteps);
+    yearlyMonths = buildYearlyMonthsTimeline(yearlyMonthWindows, baziSummary, ziweiMonthlySamples, wuyunQiSteps, compat?.legacySanhe);
   }
 
   const overview = buildFortuneOverview({
@@ -763,6 +663,7 @@ async function computeFortune(
     hours: dailyHours,
     monthlyDays: monthlyTimeline?.days,
     yearlyMonths,
+    legacySanhe: compat?.legacySanhe,
   });
 
   return {
@@ -1023,19 +924,19 @@ async function buildSectionsAndPrompt(
 /** 仅供前端首页与运势卡片轻量直算结构化盘面数据，跳过全量 Zod Schema 与大型 AI 摘要构建。 */
 export async function fortuneDataOnly(
   source: FortuneSource,
-  question: string,
+  _question: string,
   currentTime?: string,
   context?: RuntimeContext,
 ) {
   const effectiveTime = currentTime ?? new Date().toISOString();
-  const computed = await computeFortune(source, question, effectiveTime, context);
+  const computed = await computeFortune(source, effectiveTime, context);
   return buildFortuneSections(computed, 'compact').data;
 }
 
 export async function fortune(input: Input, context?: RuntimeContext) {
   const { question, currentTime, prompt: options, ...source } = input;
   const effectiveTime = currentTime ?? new Date().toISOString();
-  const computed = await computeFortune(source, question, effectiveTime, context);
+  const computed = await computeFortune(source, effectiveTime, context);
   const rendered = await buildSectionsAndPrompt(computed, question, options);
   const tags = [
     computed.scopeLabel,
@@ -1068,17 +969,71 @@ export async function promptForSavedFortune(
     throw new Error('运势结果格式无效。');
   }
   const saved = data as Record<string, unknown>;
-  const savedInput = (saved.input && typeof saved.input === 'object' ? saved.input : source) as FortuneSource;
+  const savedInput = source;
   const effectiveTime = currentTime ?? new Date().toISOString();
-  const computed = await computeFortune(savedInput, question, effectiveTime, context);
+  const matchesOverviewCompat = (savedOverview: unknown, expectedOverview: ComputedFortune['overview']) => {
+    if (!savedOverview || typeof savedOverview !== 'object' || Array.isArray(savedOverview)) return false;
+    const savedObj = savedOverview as Record<string, unknown>;
+    const savedGuide = savedObj.actionGuide;
+    if (!savedGuide || typeof savedGuide !== 'object' || Array.isArray(savedGuide)) return false;
+    const savedGuideObj = savedGuide as Record<string, unknown>;
+    const isActionList = (value: unknown) =>
+      Array.isArray(value) &&
+      value.length > 0 &&
+      value.length <= 6 &&
+      value.every((item) => {
+        if (typeof item !== 'string') return false;
+        const trimmed = item.trim();
+        return trimmed.length >= 2 && trimmed.length <= 32 && /[\u4e00-\u9fff]/.test(trimmed) && !/[A-Za-z_]{3,}/.test(trimmed);
+      });
+    if (!isActionList(savedGuideObj.suitable) || !isActionList(savedGuideObj.caution)) {
+      return false;
+    }
+    return sameJsonValue(
+      {
+        ...savedObj,
+        actionGuide: {
+          ...savedGuideObj,
+          suitable: expectedOverview.actionGuide.suitable,
+          caution: expectedOverview.actionGuide.caution,
+        },
+      },
+      expectedOverview,
+    );
+  };
+  const matchesSaved = (expectedData: Awaited<ReturnType<typeof buildSectionsAndPrompt>>['data']) =>
+    sameJsonValue(saved.scope, expectedData.scope) &&
+    sameJsonValue(saved.mode, expectedData.mode) &&
+    sameJsonValue(saved.caseName, expectedData.caseName) &&
+    sameJsonValue(saved.targetLabel, expectedData.targetLabel) &&
+    sameJsonValue(saved.calendar, expectedData.calendar) &&
+    sameJsonValue(saved.qimenSummary, expectedData.qimenSummary) &&
+    sameJsonValue(saved.wuyunSummary, expectedData.wuyunSummary) &&
+    sameJsonValue(saved.wuyunFacts, expectedData.wuyunFacts) &&
+    sameJsonValue(saved.baziSummary, expectedData.baziSummary) &&
+    sameJsonValue(saved.ziweiSummary, expectedData.ziweiSummary) &&
+    sameJsonValue(saved.astrolabeSummary, expectedData.astrolabeSummary) &&
+    sameJsonValue(saved.omitted, expectedData.omitted) &&
+    sameJsonValue(saved.timeline, expectedData.timeline) &&
+    (sameJsonValue(saved.overview, expectedData.overview) || matchesOverviewCompat(saved.overview, expectedData.overview));
+
+  const computed = await computeFortune(savedInput, effectiveTime, context);
   const expected = await buildSectionsAndPrompt(computed, question, options);
-  if (
-    !sameJsonValue(saved.scope, expected.data.scope) ||
-    !sameJsonValue(saved.targetLabel, expected.data.targetLabel) ||
-    !sameJsonValue(saved.calendar, expected.data.calendar) ||
-    !sameJsonValue(saved.overview, expected.data.overview)
-  ) {
-    throw new Error('运势结果与保存的输入资料不一致。');
-  }
-  return expected.prompt;
+  const current = verifyWithCompatPlan(expected.prompt, matchesSaved(expected.data));
+  if (current) return current;
+  const scope = savedInput.scope ?? 'daily';
+  const verified = await verifyWithCompatPlan(expected.prompt, false, () => compatFlagVariants([
+    ['legacyAsiaShanghaiDst', canReplayChinaHistoricalDst(savedInput.birth?.timeZoneId, savedInput.birthRange?.timeZoneId)],
+    ['legacySolarReturn', scope === 'yearly' && Boolean(computed.astrolabeSummary)],
+    ['legacyHourly', scope === 'daily'],
+    ['legacySanhe', true],
+  ]), async (compat) => {
+    if (!compat.legacySolarReturn && !compat.legacySanhe) return undefined;
+    const historical = await computeFortune(savedInput, effectiveTime, context, compat);
+    const rendered = await buildSectionsAndPrompt(historical, question, options);
+    if (!matchesSaved(rendered.data)) return undefined;
+    return compat.legacyAsiaShanghaiDst ? rendered.prompt : expected.prompt;
+  });
+  if (verified) return verified;
+  throw new Error('运势结果与保存的输入资料不一致。');
 }

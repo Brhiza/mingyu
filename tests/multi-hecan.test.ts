@@ -226,6 +226,25 @@ test('全选 8 大术数精炼高密、去重基准信息并保留全部八节�
   assert.ok(split.user.includes('【八、人类图精要】'));
 });
 
+test('宿曜、人类图与印占切年重新计算，切回复用该年结果', async () => {
+  const cache = new Map<string, HecanComputedEntry>();
+  const compute = (flowYear: number) => runMultiHecan({
+    person: exactPerson, selectedSystems: ['suyao', 'human-design', 'vedic'], question: '看流年',
+    options: { flowYear, cache, applyGlobalRules: false },
+  });
+  const first = await compute(2028);
+  const next = await compute(2029);
+  const restored = await compute(2028);
+  assert.deepEqual(next.omitted, []);
+  assert.deepEqual(next.computedMap.suyao?.payload.targetDate, { year: 2029, month: 6, day: 15 });
+  assert.match(String(next.computedMap['human-design']?.payload.referenceTime), /^2029-/);
+  assert.match(String(next.computedMap.vedic?.payload.referenceTime), /^2029-/);
+  for (const system of ['suyao', 'human-design', 'vedic'] as const) {
+    assert.notEqual(next.computedMap[system], first.computedMap[system]);
+    assert.equal(restored.computedMap[system], first.computedMap[system]);
+  }
+});
+
 test('未知时辰时如实省略需要精确时辰的术数并记录 omitted（含宿曜可用）', async () => {
   const available = getAvailableHecanSystems(unknownPerson);
   assert.deepEqual(available, ['bazi', 'ziwei', 'suyao']);

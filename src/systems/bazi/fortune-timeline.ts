@@ -1,9 +1,7 @@
-import { SolarTerm } from 'tyme4ts';
-import { getDivinationTime } from '../calendar';
+import { getDivinationTime, getLichunYearBoundaries } from '../calendar';
 import { buildFortuneEvidence } from './fortune-evidence';
 import { type calculateBaziFortune } from './fortune';
 import { buildPillarFact, type calculateBaziPillars } from './pillars';
-import { termTimestamp } from './season';
 
 type Chart = Awaited<ReturnType<typeof calculateBaziPillars>>;
 type Fortune = ReturnType<typeof calculateBaziFortune>;
@@ -12,11 +10,7 @@ type Fortune = ReturnType<typeof calculateBaziFortune>;
 export function calculateFortuneYear(chart: Chart, fortune: Fortune, year: number) {
   if (!Number.isInteger(year) || year < 1900 || year > 2199) throw new Error('流月时间线年份须在 1900 至 2199 之间。');
   if (chart.basis.precision !== 'exact' || chart.basis.utcTimestamp !== fortune.birthTimestamp) throw new Error('岁运与本命出生瞬时不一致。');
-  const first = SolarTerm.fromIndex(year, 3);
-  const terms = Array.from({ length: 13 }, (_, index) => {
-    const term = first.next(index * 2);
-    return { name: term.getName(), timestamp: termTimestamp(term) };
-  });
+  const terms = getLichunYearBoundaries(year);
   const yearStart = terms[0].timestamp, yearEnd = terms[12].timestamp;
   const start = Math.max(yearStart, fortune.birthTimestamp);
   const end = Math.min(yearEnd, fortune.cycles.at(-1)!.endTimestamp);

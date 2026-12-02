@@ -1,19 +1,17 @@
 import { birthTimezoneMinutes } from '../birth-time';
-import { SolarTerm } from 'tyme4ts';
+import { getSolarTermBoundary } from '../calendar';
 import type { z } from 'zod';
 import type { qizhengInput } from '../../schema';
-import { createTimezoneOffsetReader, createUtcTimestamp, formatCivilDateTime, getCivilDateTimeAtFixedOffset, resolveCivilDayStart, resolveCivilDayWindow, resolveCivilTime } from '../huangji/civil-time';
+import { addCivilDays, createTimezoneOffsetReader, formatCivilDateTime, getCivilDateTimeAtFixedOffset, resolveCivilDayStart, resolveCivilDayWindow, resolveCivilTime, resolveLegacyCivilDayWindow } from '../shared/civil-time';
 
 type Input = z.infer<typeof qizhengInput>;
 type Flow = NonNullable<Input['flow']>;
-const lichun = (year: number) => {
-  const term = SolarTerm.fromIndex(year, 3).getJulianDay().getSolarTime();
-  return createUtcTimestamp(term.getYear(), term.getMonth() - 1, term.getDay(), term.getHour() - 8, term.getMinute(), term.getSecond());
-};
+const lichun = (year: number) => getSolarTermBoundary(year, 3).utcTimestamp;
 
 /** 流曜使用目标日期的时区偏移；出生时用于夏令时消歧的偏移不沿用到流年。 */
 export function resolveFlowTime(flow: Flow, birth: Input['birth']) {
-  const zone = birth.timeZoneId, offsetAt = zone ? createTimezoneOffsetReader(zone) : () => birth.timezone!;
+  const zone = birth.timeZoneId;
+  const offsetAt = zone ? createTimezoneOffsetReader(zone) : () => birthTimezoneMinutes(birth.timezone!) / 60;
   let timestamp: number, flowYear: number, note: string;
   if (flow.kind === 'year') {
     timestamp = lichun(flow.year);
@@ -31,25 +29,28 @@ export function resolveFlowTime(flow: Flow, birth: Input['birth']) {
     timestamp = time.utcTimestamp; flowYear = flow.year;
     note = flow.kind === 'month' ? '月度流曜取当地 15 日正午；不代表整月。' : clock ? '日度流曜取指定当地时刻；不代表整日。' : '日度流曜取当地正午；不代表整日。';
   }
-  const timezone = birthTimezoneMinutes(offsetAt(timestamp)) / 60;
+  const timezone = offsetAt(timestamp);
   const local = getCivilDateTimeAtFixedOffset(new Date(timestamp), timezone);
   return { kind: flow.kind, flowYear, timestamp, utcDateTime: new Date(timestamp).toISOString(), localDateTime: formatCivilDateTime(local), timezone, note };
 }
 
-/** 年度按立春，月度与日度按当地公历边界；均为左闭右开区间。 */
-export function resolveFlowWindow(flow: Flow, birth: Input['birth'], target: ReturnType<typeof resolveFlowTime>) {
+/** 年度按立春，月度与日度按当地公历边界；均为左闭右开区间，日度附带离散合法区间。 */
+export function resolveFlowWindow(flow: Flow, birth: Input['birth'], target: ReturnType<typeof resolveFlowTime>, options?: { legacyWindow?: boolean }) {
   if (flow.kind === 'year') return { mode: 'yearly' as const, startUtcMs: lichun(flow.year), endUtcMs: lichun(flow.year + 1) };
   const zone = birth.timeZoneId ? { timeZoneId: birth.timeZoneId } : { timezone: birth.timezone };
   const local = getCivilDateTimeAtFixedOffset(new Date(target.timestamp), target.timezone);
   const startOfExistingDay = (year: number, month: number, day: number) => {
     for (let offset = 0; offset <= 3; offset++) {
-      const date = new Date(createUtcTimestamp(year, month - 1, day + offset));
-      try { return resolveCivilDayStart({ year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate(), ...zone }).utcTimestamp; }
+      try { return resolveCivilDayStart({ ...addCivilDays({ year, month, day }, offset), ...zone }).utcTimestamp; }
       catch (error) { if (!(error instanceof Error) || !error.message.includes('整日不存在')) throw error; }
     }
     throw new Error('无法确定流曜周期的当地日期边界。');
   };
   if (flow.kind === 'month') return { mode: 'monthly' as const, startUtcMs: startOfExistingDay(flow.year, flow.month, 1), endUtcMs: startOfExistingDay(flow.year, flow.month + 1, 1) };
+  if (options?.legacyWindow) {
+    const window = resolveLegacyCivilDayWindow({ year: local.year, month: local.month, day: local.day, ...zone });
+    return { mode: 'daily' as const, startUtcMs: window.startUtcMs, endUtcMs: window.endUtcMs };
+  }
   const window = resolveCivilDayWindow({ year: local.year, month: local.month, day: local.day, ...zone });
-  return { mode: 'daily' as const, startUtcMs: window.startUtcMs, endUtcMs: window.endUtcMs };
+  return { mode: 'daily' as const, startUtcMs: window.startUtcMs, endUtcMs: window.endUtcMs, intervals: window.intervals };
 }

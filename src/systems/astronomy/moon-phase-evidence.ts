@@ -1,3 +1,4 @@
+import { normalizeLongitude as normalizeDegrees } from './circle-math';
 // Caelus 0.24.1 日月地心位置、月相和朔弦望证据。
 import { DEG, Engine, jdTT, type EngineData } from 'caelus';
 import earthMoonData from './caelus-earth-moon.json';
@@ -139,10 +140,6 @@ const LIMITATION_FACT_LIMITATION =
 const SUMMARY_FACT_LIMITATION =
   '月相证据汇总只统计日月黄经、月相角、几何照明、前后四正事件与限制覆盖；不得按数量生成月相吉凶、月食可见性、可信度或现实应期' as const;
 
-function normalizeDegrees(value: number) {
-  return ((value % 360) + 360) % 360;
-}
-
 function signedDifference(value: number, target: number) {
   return ((value - target + 540) % 360) - 180;
 }
@@ -207,7 +204,14 @@ function refinePhaseEvent(
     refinementIterations += 1;
   }
 
-  const utcTimestamp = Math.round((left + right) / 2 / 1000) * 1000;
+  let utcTimestamp = Math.round((left + right) / 2 / 1000) * 1000;
+  const leftSecond = Math.round(left / 1000) * 1000;
+  const rightSecond = Math.round(right / 1000) * 1000;
+  if (leftSecond !== rightSecond) {
+    const halfSecond = Math.floor(rightSecond / 1000) * 1000 - 500;
+    const halfDifference = signedDifference(angleAt(halfSecond), phase.angle);
+    utcTimestamp = leftDifference * halfDifference <= 0 ? leftSecond : rightSecond;
+  }
   const residualDegrees = Math.abs(
     signedDifference(angleAt(utcTimestamp), phase.angle),
   );

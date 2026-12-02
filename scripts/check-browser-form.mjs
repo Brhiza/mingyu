@@ -303,6 +303,7 @@ try {
   assert.equal(await clickByText('[role="tablist"][aria-label="占卜术数选择"] button', '六爻'), true);
   await waitFor("Boolean([...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === '三钱摇卦'))", '六爻起卦方式未渲染');
   assert.equal(await clickByText('button', '三钱摇卦'), true);
+  await waitFor("Boolean([...document.querySelectorAll('button')].find((b) => b.textContent?.includes('一键连摇')))", '六爻三钱摇卦工作台未加载');
   assert.equal(await clickByText('button', '一键连摇'), true);
   await waitFor("document.querySelector('.manual-progress-pill')?.textContent === '6 / 6'", '六爻未完成 6 爻连摇');
   assert.equal(await clickByText('button', '开始占卜'), true);
@@ -314,7 +315,9 @@ try {
   // 6c. 塔罗牌阵抽牌与起卦
   assert.equal(await clickByText('.workspace-topbar-tab', '占卜起卦'), true);
   await waitFor("Boolean(document.querySelector('[role=\"tablist\"][aria-label=\"占卜术数选择\"]'))", '返回占卜页面失败');
-  assert.equal(await clickByText('[role="tablist"][aria-label="占卜术数选择"] button', '塔罗占卜'), true);
+  assert.equal(await clickByText('[role="tablist"][aria-label="占卜术数选择"] button', '抽牌占卜'), true);
+  await waitFor("Boolean(document.querySelector('[data-testid=\"divination-sub-nav\"]'))", '抽牌二级导航未加载');
+  assert.equal(await clickByText('[data-testid="divination-sub-nav"] button', '塔罗占卜'), true);
   await waitFor("Boolean(document.querySelector('.card-studio-table .tarot-preview-cards-row'))", '塔罗工作台未渲染');
   assert.equal(await clickByText('.card-table-actions button', '一键抽牌'), true);
   await waitFor(

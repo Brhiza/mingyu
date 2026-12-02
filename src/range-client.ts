@@ -1,3 +1,4 @@
+import { applyOutputLanguageToPrompt, normalizeOutputLanguage } from './output-language';
 import { sameJsonValue } from './json-value';
 
 export type RangeMetric = { first: number; last: number; min: number; max: number; circularPeriod?: number };
@@ -116,4 +117,56 @@ export async function collectRangePages<I extends { range: { cursor?: number } }
     if (options.yieldControl) await options.yieldControl();
   }
   return { lastPage, branches };
+}
+
+type RangeCollectorInput = RangeInput & { question: string; currentTime?: string; outputLanguage?: string; prompt?: unknown };
+
+/** Collect a complete range and verify the consistency of its pages. */
+export function createRangeCollector<
+  M extends 'astrolabe-range' | 'qizheng-range',
+  I extends RangeCollectorInput,
+  C,
+  D extends RangePage<I, RangeBranch<C>> & { limitation: string },
+  P extends { text?: string },
+>(spec: {
+  method: M;
+  schema: { parse(source: unknown): I };
+  defaultPageSize: (input: I) => number;
+  inputKeys: ReadonlyArray<keyof I & string>;
+  timestampOf: (chart: C) => number;
+  fingerprint: (chart: C) => string;
+  samples: (chart: C) => Array<[string, number, number?]>;
+  savedInput: (input: I) => D['input'];
+  limitation: (input: I) => string;
+  title: string;
+  render: (data: D, question: string, prompt?: I['prompt']) => P;
+}) {
+  return async (
+    source: unknown,
+    fetchPage: (input: I, signal?: AbortSignal) => Promise<D>,
+    options: Options = {},
+  ) => {
+    const input = spec.schema.parse(source);
+    const { lastPage, branches } = await collectRangePages(input, fetchPage, (page, request, cursor) => {
+      assertRangePage(page, request, cursor, { ...spec, defaultPageSize: spec.defaultPageSize(request) });
+    }, options);
+    const data: D = {
+      ...lastPage,
+      input: spec.savedInput(input),
+      range: { ...lastPage.range, startIndex: 0, endIndex: lastPage.range.totalSeconds, complete: true, merged: true, nextCursor: null },
+      branches,
+      limitation: spec.limitation(input),
+    };
+    const outputLanguage = normalizeOutputLanguage(input.outputLanguage);
+    return {
+      version: '2.0.0',
+      method: spec.method,
+      currentTime: input.currentTime ?? new Date().toISOString(),
+      data,
+      summary: { title: spec.title, lines: [`完整覆盖 ${data.range.totalSeconds} 秒`, `连续分支：${branches.length}`] },
+      prompt: applyOutputLanguageToPrompt(spec.render(data, input.question, input.prompt), outputLanguage, spec.method),
+      ...(input.prompt ? { promptOptions: input.prompt } : {}),
+      ...(outputLanguage ? { outputLanguage } : {}),
+    };
+  };
 }

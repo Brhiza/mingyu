@@ -1,4 +1,5 @@
-import { SolarTerm, type SolarDay } from 'tyme4ts';
+import { JulianDay, type SolarDay } from 'tyme4ts';
+import { getJulianDaySixtyCycleIndex, getSolarTerm } from '../calendar';
 import {
   EARTHLY_BRANCHES,
   ZODIACS,
@@ -157,8 +158,11 @@ export function getNineStarByIndex(index: number) {
 function getSolarDayNineStarAnchors(solarDay: SolarDay) {
   const year = solarDay.getYear();
   const anchorFor = (termYear: number, index: number) => {
-    const termDay = SolarTerm.fromIndex(termYear, index).getSolarDay();
-    return termDay.next(stepsCloseToJiazi(termDay.getLunarDay().getSixtyCycle().getIndex()));
+    // Keep the almanac's tabulated day, including anchors outside SolarDay's
+    // 1–9999 label range. Its Julian day and sixty-day cycle are continuous.
+    const termJd = getSolarTerm(termYear, index).getCursoryJulianDay() + JulianDay.J2000;
+    const day = Math.floor(termJd + 0.5);
+    return day + stepsCloseToJiazi(getJulianDaySixtyCycleIndex(termJd));
   };
   return [
     { day: anchorFor(year + 1, 0), yang: true },
@@ -168,19 +172,20 @@ function getSolarDayNineStarAnchors(solarDay: SolarDay) {
   ];
 }
 
-function activeNineStarAnchor(solarDay: SolarDay, anchors: ReturnType<typeof getSolarDayNineStarAnchors>) {
-  return anchors.find(({ day }) => !solarDay.isBefore(day))!;
+function activeNineStarAnchor(julianDayNumber: number, anchors: ReturnType<typeof getSolarDayNineStarAnchors>) {
+  return anchors.find(({ day }) => julianDayNumber >= day)!;
 }
 
 /** 值日九星是否处于阳遁顺行期。 */
 export function isSolarDayNineStarYangDun(solarDay: SolarDay): boolean {
-  return activeNineStarAnchor(solarDay, getSolarDayNineStarAnchors(solarDay)).yang;
+  return activeNineStarAnchor(Math.floor(solarDay.getJulianDay().getDay() + 0.5), getSolarDayNineStarAnchors(solarDay)).yang;
 }
 
 /** 冬至最近甲子起一白顺数，夏至最近甲子起九紫逆数。 */
 export function getSolarDayNineStar(solarDay: SolarDay, anchors = getSolarDayNineStarAnchors(solarDay)) {
-  const { day, yang } = activeNineStarAnchor(solarDay, anchors);
-  const elapsed = solarDay.subtract(day);
+  const julianDayNumber = Math.floor(solarDay.getJulianDay().getDay() + 0.5);
+  const { day, yang } = activeNineStarAnchor(julianDayNumber, anchors);
+  const elapsed = julianDayNumber - day;
   return getNineStarByIndex(yang ? elapsed : 8 - elapsed);
 }
 

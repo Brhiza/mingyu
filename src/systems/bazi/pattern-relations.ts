@@ -77,7 +77,7 @@ export function buildPatternRelations(input: {
   pillars: Pillars;
   strength: Strength;
   patternOverview: { pattern: string; source: string };
-  ordinaryPattern: { candidate: string; rule?: OrdinaryPatternRule };
+  ordinaryPattern: { candidate: string; rule?: OrdinaryPatternRule; companionPatterns?: Array<{ pattern: string; stem: string; isCommander: boolean }> };
   usefulGod: UsefulGodResult;
 }): PatternRelationsResult {
   const { pillars, strength, patternOverview, ordinaryPattern, usefulGod } = input;
@@ -107,6 +107,16 @@ export function buildPatternRelations(input: {
   const visComp = byGod(['比肩', '劫财'], true);
 
   // 1. 格局兼带与协同关系
+  if (!isSpecial && mainPat === ordPat) {
+    for (const companion of ordinaryPattern.companionPatterns ?? []) {
+      synergies.push({
+        name: `${companion.pattern}兼格`,
+        relation: '成格协同',
+        evidence: `${companion.stem}透${companion.isCommander ? '且司权' : ''}，月令本气甲透为正财主格`,
+        condition: '财官相生，官星成败另核制化',
+      });
+    }
+  }
   // 1a. 专旺泄秀（曲直/炎上/稼穑/从革/润下 + 食伤明透）
   if (/曲直格|炎上格|稼穑格|从革格|润下格|专旺格/.test(mainPat) && visOutput.length > 0) {
     synergies.push({
@@ -272,7 +282,9 @@ export function buildPatternRelations(input: {
 
   // 3. 格局、调候与旺衰扶抑的层级优先级
   let layerPriority = '';
-  if (isSpecial) {
+  if (mainPat === '金神格' && patternOverview.source === '外格优先条件模型') {
+    layerPriority = '金神格以火制得力为主，取火制金，防岁运水旺损火破制。';
+  } else if (isSpecial) {
     layerPriority = `特殊格「${mainPat}」顺势逻辑优先于常规扶抑；普通月令候选项「${ordPat}」仅作参照，喜忌以顺势护格（${usefulGod.favorableWuxing.join('、')}）为纲。`;
   } else {
     const syn = usefulGod.tradeoffAnalysis?.synthesis || '';

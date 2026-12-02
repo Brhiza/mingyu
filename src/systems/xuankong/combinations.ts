@@ -14,187 +14,163 @@ export interface XuankongPalaceResult {
   readonly water: number;
 }
 
+type StarPlate = 'period' | 'mountain' | 'water';
+type DirectionalPlate = Exclude<StarPlate, 'period'>;
+type PalaceStars = Pick<XuankongPalaceResult, 'key' | 'earth' | StarPlate>;
+type CombinationEvidence =
+  | { rule: 'parent-sanban' | 'consecutive-sanban'; matches: readonly PalaceStars[] }
+  | { rule: 'sum-ten'; plates: readonly [StarPlate, StarPlate]; matches: readonly PalaceStars[] }
+  | { rule: 'same-palace' | 'opposite-palace'; plate: DirectionalPlate; scope: '全盘' | '单宫'; matches: readonly PalaceStars[] }
+  | { rule: 'period-same-palace'; plate: DirectionalPlate; scope: '全盘' | '单宫'; matches: readonly PalaceStars[]; source: string }
+  | { rule: 'center-confinement'; plate: DirectionalPlate; natalYun: number; evaluationYun: number; centerStar: number; waterFivePalace: PalaceKey | null }
+  | { rule: 'seven-star-robbery'; triad: '离宫' | '坎宫'; facingPalace: PalaceKey; natalYun: number;
+      waterStars: readonly number[]; matches: readonly PalaceStars[]; blockedBy: readonly string[];
+      evaluationYun: number; confinementYun: number; confined: boolean };
+
 export interface XuankongCombination {
   readonly name: string;
   readonly kind: CombinationKind;
   readonly palaces?: readonly PalaceKey[];
+  readonly evidence: CombinationEvidence;
   readonly note: string;
 }
 
-const SANBAN_GROUPS: readonly (readonly [number, number, number])[] = [
-  [1, 4, 7],
-  [2, 5, 8],
-  [3, 6, 9],
-];
+const LI_TRIAD = ['qian', 'zhen', 'li'] as const;
+const KAN_TRIAD = ['kan', 'xun', 'dui'] as const;
+const plateLabels = { mountain: '山星', water: '向星' } as const;
 
-const TRUE_TRIAD: readonly PalaceKey[] = ['qian', 'zhen', 'li'];
-const FALSE_TRIAD: readonly PalaceKey[] = ['kan', 'xun', 'dui'];
+const toStars = ({ key, earth, period, mountain, water }: XuankongPalaceResult): PalaceStars =>
+  ({ key, earth, period, mountain, water });
+const isParentGroup = (a: number, b: number, c: number) =>
+  a !== b && a !== c && b !== c && a % 3 === b % 3 && b % 3 === c % 3;
 
-function wrap1to9(value: number): number {
-  return ((((value - 1) % 9) + 9) % 9) + 1;
+function isConsecutive(a: number, b: number, c: number) {
+  if (a === b || a === c || b === c) return false;
+  const low = Math.min(a, b, c), high = Math.max(a, b, c);
+  if (high - low === 2) return true;
+  // 九星周流首尾相接，八九一、九一二亦可成珠。
+  const middle = a + b + c - low - high;
+  return low === 1 && high === 9 && (middle === 2 || middle === 8);
 }
 
-function isParentGroup(nums: readonly number[]): boolean {
-  const sorted = [...nums].sort((a, b) => a - b);
-  return SANBAN_GROUPS.some((group) => group[0] === sorted[0] && group[1] === sorted[1] && group[2] === sorted[2]);
-}
-
-function isConsecutive(nums: readonly number[]): boolean {
-  const set = new Set(nums);
-  if (set.size !== 3) return false;
-  return [...set].some((start) => set.has(wrap1to9(start + 1)) && set.has(wrap1to9(start + 2)));
-}
-
-function detectSanban(
-  palaces: readonly XuankongPalaceResult[],
-  byKey: Map<PalaceKey, XuankongPalaceResult>,
-  out: XuankongCombination[],
-): void {
-  const triples = palaces.map((palace) => [palace.period, palace.mountain, palace.water] as const);
-  if (triples.every(isParentGroup)) {
+function detectSanban(palaces: readonly XuankongPalaceResult[], out: XuankongCombination[]) {
+  if (palaces.every(({ period, mountain, water }) => isParentGroup(period, mountain, water))) {
     out.push({
-      name: '父母三般卦',
-      kind: 'auspicious',
-      note: '全局九宫皆成 147/258/369，综合三元旺气，大吉。258 宫位防二黑五黄。',
+      name: '父母三般卦', kind: 'auspicious',
+      evidence: { rule: 'parent-sanban', matches: palaces.map(toStars) },
+      note: '九宫运、山、向三星逐宫成一四七、二五八或三六九，传统取三元通气，仍核形峦与当令星。',
     });
-    return;
-  }
-  if (triples.every(isConsecutive)) {
-    const center = byKey.get('center');
-    if (!center) throw new Error('缺少中宫');
-    const note =
-      center.water === wrap1to9(center.period - 1)
-        ? '向星连珠：运、山、向顺飞相连，主财富、名声、事业。'
-        : center.mountain === wrap1to9(center.period - 1)
-          ? '山星连珠：运、山、向逆飞相连，主健康、人丁、家庭。'
-          : '运、山、向三盘相连，凶位不凶，上山下水亦不忌。';
-    out.push({ name: '连珠三般卦', kind: 'auspicious', note });
-  }
-}
-
-function detectHeshi(palaces: readonly XuankongPalaceResult[], out: XuankongCombination[]): void {
-  if (palaces.every((palace) => palace.mountain + palace.period === 10)) {
+  } else if (palaces.every(({ period, mountain, water }) => isConsecutive(period, mountain, water))) {
     out.push({
-      name: '山星合十',
-      kind: 'auspicious',
-      note: '全盘山星与运盘合十，主人丁，通关化煞；当旺或刚退运时有力。',
-    });
-  }
-  if (palaces.every((palace) => palace.water + palace.period === 10)) {
-    out.push({
-      name: '向星合十',
-      kind: 'auspicious',
-      note: '全盘向星与运盘合十，主财禄，通关化煞；当旺或刚退运时有力。',
+      name: '连珠三般卦', kind: 'auspicious',
+      evidence: { rule: 'consecutive-sanban', matches: palaces.map(toStars) },
+      note: '九宫运、山、向三星逐宫为相连三数，按九星周流首尾相接，仍核坐向和实地旺衰。',
     });
   }
 }
 
-function detectFanFuYin(palaces: readonly XuankongPalaceResult[], out: XuankongCombination[]): void {
-  for (const [label, pick] of [
-    ['山星', (palace: XuankongPalaceResult) => palace.mountain],
-    ['向星', (palace: XuankongPalaceResult) => palace.water],
+function detectHeshi(palaces: readonly XuankongPalaceResult[], out: XuankongCombination[]) {
+  for (const [name, a, b, pair] of [
+    ['山星合十', 'period', 'mountain', '运星与山星'],
+    ['向星合十', 'period', 'water', '运星与向星'],
+    ['山向合十', 'mountain', 'water', '山星与向星'],
   ] as const) {
-    const harm = label === '山星' ? '健康、人丁、家庭' : '财富、事业、名声';
-    if (palaces.every((palace) => pick(palace) === palace.earth)) {
+    if (palaces.every((palace) => palace[a] + palace[b] === 10)) {
       out.push({
-        name: `全盘伏吟（${label}）`,
-        kind: 'inauspicious',
-        note: `${label}与元旦盘全盘相同，主忧虑滞涩、顽疾，影响${harm}。`,
+        name, kind: 'auspicious',
+        evidence: { rule: 'sum-ten', plates: [a, b], matches: palaces.map(toStars) },
+        note: `全局九宫${pair}逐宫合十，传统以夫妇合十取通气，仍须合参坐向与水路。`,
       });
-    } else if (palaces.every((palace) => pick(palace) + palace.earth === 10)) {
+    }
+  }
+}
+
+function detectFanFuYin(palaces: readonly XuankongPalaceResult[], out: XuankongCombination[]) {
+  // 元旦盘是五入中顺飞；山向盘逐宫等于地盘为伏，等于对宫地盘为反。
+  for (const plate of ['mountain', 'water'] as const) {
+    const same = palaces.filter((p) => p[plate] === p.earth);
+    const opposite = palaces.filter((p) => p[plate] + p.earth === 10);
+    const whole = same.length === 9 ? same : opposite.length === 9 ? opposite : undefined;
+    for (const [name, rule, matches, condition] of [
+      ['伏吟', 'same-palace', same, '同于元旦盘本宫'],
+      ['反吟', 'opposite-palace', opposite, '同于元旦盘对宫，亦与本宫合十'],
+    ] as const) {
+      if (!matches.length || (whole && matches !== whole)) continue;
+      const scope = whole ? '全盘' : '单宫';
       out.push({
-        name: `全盘反吟（${label}）`,
-        kind: 'inauspicious',
-        note: `${label}与元旦盘全盘合十，主突发灾祸、破败，影响${harm}。`,
+        name: `${scope}${name}（${plateLabels[plate]}）`, kind: 'inauspicious',
+        ...(!whole ? { palaces: matches.map((p) => p.key) } : {}),
+        evidence: { rule, plate, scope, matches: matches.map(toStars) },
+        note: `${plateLabels[plate]}${condition}。${whole ? '以全盘格局论，须结合形峦与时令。' : '仅列各宫数值相合处，仍须核实形气。'}`,
       });
-    } else {
-      const fu = palaces.filter((palace) => pick(palace) === palace.earth).map((palace) => palace.key);
-      const fan = palaces.filter((palace) => pick(palace) + palace.earth === 10).map((palace) => palace.key);
-      if (fu.length) {
-        out.push({
-          name: `单宫伏吟（${label}）`,
-          kind: 'inauspicious',
-          palaces: fu,
-          note: `${label}与元旦盘相同；除非外有形煞引动，破坏不大。`,
-        });
-      }
-      if (fan.length) {
-        out.push({
-          name: `单宫反吟（${label}）`,
-          kind: 'inauspicious',
-          palaces: fan,
-          note: `${label}与元旦盘合十；除非外有形煞引动，破坏不大。`,
-        });
-      }
+    }
+    const periodMatches = palaces.filter((p) => p[plate] === p.period);
+    if (periodMatches.length) {
+      const scope = periodMatches.length === 9 ? '全盘' : '单宫';
+      out.push({
+        name: `${scope}伏吟（${plateLabels[plate]}与运星）`, kind: 'inauspicious',
+        ...(scope === '单宫' ? { palaces: periodMatches.map((p) => p.key) } : {}),
+        evidence: { rule: 'period-same-palace', plate, scope, matches: periodMatches.map(toStars), source: '《沈氏玄空学》卷二〈论反吟伏吟〉祖绵按语' },
+        note: `${plateLabels[plate]}与运盘本宫同数，按祖绵以运盘为对照的伏吟例记录。`,
+      });
     }
   }
 }
 
 function detectRuQiu(
-  period: number,
-  byKey: Map<PalaceKey, XuankongPalaceResult>,
-  out: XuankongCombination[],
-  evaluationYun: number = period,
-): void {
-  const center = byKey.get('center');
-  if (!center) throw new Error('缺少中宫');
-  const isCrossYun = evaluationYun !== period;
-  if (center.mountain === evaluationYun) {
+  natalYun: number, evaluationYun: number, center: XuankongPalaceResult,
+  palaces: readonly XuankongPalaceResult[], out: XuankongCombination[],
+) {
+  // 卷二〈论令星入囚〉：五黄居中免囚；向盘五黄所临是门路、水口的核查方。
+  if (evaluationYun === 5) return;
+  for (const plate of ['mountain', 'water'] as const) {
+    if (center[plate] !== evaluationYun) continue;
+    const waterFive = plate === 'water' ? palaces.find((p) => p.water === 5) : undefined;
     out.push({
-      name: '山星入囚',
-      kind: 'inauspicious',
-      note: isCrossYun
-        ? `原盘中宫山星${center.mountain}行至当前${evaluationYun}运入中受囚，主人丁气运减退；中宫见光、动气或实地形局得宜可破囚。`
-        : '当运山星入中宫受囚，主人丁不旺、健康受损；中宫见光、动气可破囚。',
-    });
-  }
-  if (center.water === evaluationYun) {
-    out.push({
-      name: '向星入囚',
-      kind: 'inauspicious',
-      note: isCrossYun
-        ? `原盘中宫向星${center.water}行至当前${evaluationYun}运入中受囚（地运届尽），主财源滞塞；中宫见光、动气或明堂有真水可解。`
-        : '当运向星入中宫受囚，主财源受阻、事业不顺；中宫见光、动气可破囚。',
+      name: `${plateLabels[plate]}入囚`, kind: 'inauspicious', palaces: ['center'],
+      evidence: { rule: 'center-confinement', plate, natalYun, evaluationYun, centerStar: center[plate], waterFivePalace: waterFive?.key ?? null },
+      note: `${evaluationYun}运令星与原盘中宫${plateLabels[plate]}同数。${waterFive
+        ? `按沈氏〈论令星入囚〉，查向盘五黄落${waterFive.name}宫，阳宅有门路、阴宅有水可论囚不住，须验实地。`
+        : '山盘记入中现象，水口解囚条文针对向盘；人丁取象仍须核实坐方形峦。'}`,
     });
   }
 }
 
 function detectDaJie(
-  formation: string,
-  facingPalace: PalaceKey,
-  byKey: Map<PalaceKey, XuankongPalaceResult>,
-  palaces: readonly XuankongPalaceResult[],
-  out: XuankongCombination[],
-): void {
+  period: number, evaluationYun: number, formation: string, facingPalace: PalaceKey,
+  palaces: readonly XuankongPalaceResult[], out: XuankongCombination[],
+) {
   if (formation !== '双星到向') return;
-  const waterOf = (keys: readonly PalaceKey[]) => keys.map((key) => byKey.get(key)!.water);
-  const fuYinBlocked = palaces.every((palace) => palace.mountain === palace.earth);
-  const fanYinBlocked = palaces.every((palace) => palace.mountain + palace.earth === 10);
-  const blocked = fuYinBlocked || fanYinBlocked;
-  const blockNote = fuYinBlocked
-    ? '（山星5入中顺飞犯全盘伏吟，打劫不可用）'
-    : fanYinBlocked
-      ? '（山星5入中逆飞犯全盘反吟，大凶格打劫不可用）'
-      : '';
+  // 卷一〈论七星打劫〉：离组为真、坎组为假，星数随运在三组之间轮转。
+  const group = LI_TRIAD.some((key) => key === facingPalace) ? LI_TRIAD
+    : KAN_TRIAD.some((key) => key === facingPalace) ? KAN_TRIAD : undefined;
+  if (!group) return;
+  const matches = group.map((key) => palaces.find((p) => p.key === key)!);
+  const [a, b, c] = matches;
+  if (!isParentGroup(a.water, b.water, c.water)) return;
 
-  if (TRUE_TRIAD.includes(facingPalace) && isParentGroup(waterOf(TRUE_TRIAD))) {
-    out.push({
-      name: '七星真打劫',
-      kind: blocked ? 'inauspicious' : 'auspicious',
-      palaces: TRUE_TRIAD,
-      note: `双星到向，乾·震·离三宫向星连成 147/258/369，劫取未来旺气，力强。须三宫实际开门见水通气方能引动。${blockNote}`,
-    });
-  } else if (FALSE_TRIAD.includes(facingPalace) && isParentGroup(waterOf(FALSE_TRIAD))) {
-    out.push({
-      name: '七星假打劫',
-      kind: blocked ? 'inauspicious' : 'auspicious',
-      palaces: FALSE_TRIAD,
-      note: `双星到向，坎·巽·兑三宫向星连成 147/258/369；力不及真打劫，仍须三宫通气见水方可引动。${blockNote}`,
-    });
-  }
+  const blockedBy = out.filter((item) => item.evidence.rule === 'same-palace' && item.evidence.scope === '全盘'
+    || item.evidence.rule === 'opposite-palace' && item.evidence.scope === '全盘' && item.evidence.plate === 'mountain')
+    .map((item) => item.name);
+  const truth = group === LI_TRIAD;
+  const facing = matches.find((p) => p.key === facingPalace)!;
+  const sitting = palaces.find((p) => p.earth + facing.earth === 10)!;
+  const confinementYun = sitting.water;
+  const confined = confinementYun === evaluationYun;
+  const waterStars = matches.map((p) => p.water);
+  out.push({
+    name: truth ? '七星真打劫' : '七星假打劫',
+    kind: blockedBy.length || confined ? 'inauspicious' : 'auspicious',
+    palaces: group,
+    evidence: { rule: 'seven-star-robbery', triad: truth ? '离宫' : '坎宫', facingPalace, natalYun: period,
+      waterStars, matches: matches.map(toStars), blockedBy, evaluationYun, confinementYun, confined },
+    note: `双星会向，${matches.map((p) => p.name).join('、')}三宫向星为${waterStars.join('、')}。须核实三宫通气及${truth ? '乾' : '巽'}方形势。`
+      + (blockedBy.length ? `盘犯${blockedBy.join('、')}，此打劫局受制。` : '')
+      + `按打劫入囚表法，向盘坐宫星${confinementYun}当令时论囚${confined ? '，已逢该运' : ''}。`,
+  });
 }
 
-/** 检测玄空飞星九宫盘的传统格局（三般卦、合十、伏吟反吟、入囚、七星打劫）。 */
+/** 检测玄空九宫星盘的传统格局，保留逐宫判定证据。 */
 export function detectXuankongCombinations(
   period: number,
   formation: string,
@@ -202,12 +178,13 @@ export function detectXuankongCombinations(
   palaces: readonly XuankongPalaceResult[],
   evaluationYun: number = period,
 ): readonly XuankongCombination[] {
-  const byKey = new Map<PalaceKey, XuankongPalaceResult>(palaces.map((palace) => [palace.key, palace]));
+  const center = palaces.find((p) => p.key === 'center');
+  if (palaces.length !== 9 || !center) throw new Error('格局检测须提供九宫与中宫。');
   const out: XuankongCombination[] = [];
-  detectSanban(palaces, byKey, out);
+  detectSanban(palaces, out);
   detectHeshi(palaces, out);
   detectFanFuYin(palaces, out);
-  detectRuQiu(period, byKey, out, evaluationYun);
-  detectDaJie(formation, facingPalace, byKey, palaces, out);
+  detectRuQiu(period, evaluationYun, center, palaces, out);
+  detectDaJie(period, evaluationYun, formation, facingPalace, palaces, out);
   return out;
 }

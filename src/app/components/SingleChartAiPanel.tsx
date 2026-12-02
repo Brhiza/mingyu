@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { APP_NAME } from '../../brand-config';
-import { listModels, streamChat, type AiConfig, type AiMessage } from '../../ai';
-import { splitPromptIntoSystemAndUser } from '../../prompt-profile';
+import { BUILTIN_AI_BASE_URL, listModels, streamChat, type AiConfig, type AiMessage } from '../../ai';
 import {
   AI_PROVIDER_PRESETS,
   activateWebAiProfile,
@@ -12,7 +11,13 @@ import {
   type AiConfigProfile,
 } from '../../web-ai';
 import { copyTextToClipboard, Select } from '../../components/ui';
+import { isReadingMessageList, type ReadingMessage } from '../../lib/reading-messages';
 import { AgentMarkdown } from './AgentMarkdown';
+import { DEFAULT_SUPPLEMENTARY_VALUES, formatSupplementaryAppendix } from '../../v2-ui/supplementary-info';
+import { appendPromptContext, PromptContextDrawer } from './shared/PromptContextDrawer';
+import { bindStreamingChartReading, chartPromptMessages, formatChartReadingError, mergeChartUserMessages } from './shared/useStreamingChartReading';
+
+const useSingleChartReading = bindStreamingChartReading(React, streamChat);
 
 export interface SingleChartFollowUpItem {
   label: string;
@@ -26,6 +31,7 @@ export interface SingleChartAiHandle {
 }
 
 interface DisplayMessage {
+  model?: string;
   id: string;
   role: 'user' | 'assistant';
   content: string;
@@ -38,7 +44,8 @@ interface StoredSingleReading {
   key: string;
   updatedAt: string;
   model: string;
-  messages: Array<{ role: 'user' | 'assistant'; content: string; reasoning?: string }>;
+  context?: string;
+  messages: Array<ReadingMessage & { model?: string }>;
 }
 
 const SINGLE_READINGS_STORAGE_KEY = 'mingyu.v2.ai.singleReadings';
@@ -66,7 +73,9 @@ function loadStoredSingleReadings(): StoredSingleReading[] {
         Boolean(item) &&
         typeof item === 'object' &&
         typeof (item as StoredSingleReading).key === 'string' &&
-        Array.isArray((item as StoredSingleReading).messages),
+        typeof (item as StoredSingleReading).updatedAt === 'string' &&
+        typeof (item as StoredSingleReading).model === 'string' &&
+        isReadingMessageList((item as StoredSingleReading).messages),
     );
   } catch {
     return [];
@@ -94,16 +103,14 @@ function removeStoredSingleReading(key: string): void {
   } catch {}
 }
 
-function buildMarkdownExport(
-  messages: readonly DisplayMessage[],
-  modelName: string,
+export function buildMarkdownExport(
+  messages: readonly Pick<DisplayMessage, 'role' | 'content' | 'model'>[],
 ): string {
   const now = new Date().toLocaleString('zh-CN', { hour12: false });
   const lines: string[] = [
     `# ${APP_NAME} · AI 盘面解读报告`,
     '',
     `- 导出时间：${now}`,
-    ...(modelName.trim() ? [`- 解读模型：${modelName.trim()}`] : []),
     '',
     '---',
     '',
@@ -114,31 +121,36 @@ function buildMarkdownExport(
       qaRound += 1;
       lines.push(`## 追问 ${qaRound}`, '', msg.content.trim(), '');
     } else {
-      lines.push(qaRound === 0 ? '## 核心盘面解读' : `## 追问回复 ${qaRound}`, '', msg.content.trim(), '');
+      lines.push(qaRound === 0 ? '## 核心盘面解读' : `## 追问回复 ${qaRound}`, '');
+      if (msg.model?.trim()) lines.push(`- 解读模型：${msg.model.trim().replace(/\s+/g, ' ')}`, '');
+      lines.push(msg.content.trim(), '');
     }
   }
   return lines.join('\n').trim() + '\n';
 }
 
-function formatAiError(error: unknown): string {
-  return error instanceof TypeError
-    ? '无法连接模型服务，请检查地址、网络及跨域设置。'
-    : error instanceof Error
-      ? error.message
-      : '模型请求失败。';
-}
-
 function CopyReplyButton({ content }: { content: string }) {
   const [label, setLabel] = React.useState<'复制' | '已复制' | '请手动复制'>('复制');
+  const timerRef = React.useRef<number | undefined>(undefined);
+  const mountedRef = React.useRef(false);
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      window.clearTimeout(timerRef.current);
+    };
+  }, []);
   return (
     <button
       type="button"
       className={label === '已复制' ? 'ai-message-copy-btn is-copied' : 'ai-message-copy-btn'}
       onClick={async () => {
         const ok = await copyTextToClipboard(content);
+        if (!mountedRef.current) return;
+        window.clearTimeout(timerRef.current);
         if (ok) {
           setLabel('已复制');
-          window.setTimeout(() => setLabel('复制'), 1800);
+          timerRef.current = window.setTimeout(() => setLabel('复制'), 1800);
         } else {
           setLabel('请手动复制');
         }
@@ -165,7 +177,8 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
     const [question, setQuestion] = React.useState('');
     const [hasOriginalPrompt, setHasOriginalPrompt] = React.useState(false);
     const [hasConversation, setHasConversation] = React.useState(false);
-    const [isStreaming, setIsStreaming] = React.useState(false);
+    const [contextOpen, setContextOpen] = React.useState(false);
+    const [contextValues, setContextValues] = React.useState(() => ({ ...DEFAULT_SUPPLEMENTARY_VALUES }));
     const [isListingModels, setIsListingModels] = React.useState(false);
     const [messagesView, setMessagesView] = React.useState<DisplayMessage[]>([]);
     const [followUps, setFollowUps] = React.useState<SingleChartFollowUpItem[]>([]);
@@ -182,7 +195,8 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
     const conversationRef = React.useRef<AiMessage[]>([]);
     const reasoningByIndexRef = React.useRef<Record<number, string>>({});
     const promptKeyRef = React.useRef<string>('');
-    const streamAbortRef = React.useRef<AbortController | null>(null);
+    const promptTextRef = React.useRef('');
+    const conversationContextRef = React.useRef('');
     const listAbortRef = React.useRef<AbortController | null>(null);
     const sessionVersionRef = React.useRef(0);
     const questionRevisionRef = React.useRef(0);
@@ -193,19 +207,20 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
       model: modelInputRef.current?.value ?? model,
     }), [baseUrl, apiKey, model]);
 
-    // Sync external localStorage / ConnectPage updates via mingyu:web-ai-changed
-    React.useEffect(() => {
-      const syncFromStorage = () => {
-        const cfg = readWebAiConfig();
-        setBaseUrl(cfg.baseUrl);
-        setApiKey(cfg.apiKey ?? '');
-        setModel(cfg.model);
-        setProfiles(loadWebAiProfiles());
-        setActiveProfileId(getActiveWebAiProfileId());
-      };
-      window.addEventListener('mingyu:web-ai-changed', syncFromStorage);
-      return () => window.removeEventListener('mingyu:web-ai-changed', syncFromStorage);
+    React.useEffect(() => () => {
+      sessionVersionRef.current += 1;
+      listAbortRef.current?.abort();
+      listAbortRef.current = null;
     }, []);
+
+    const { isStreaming, isActive, run, stop, reset } = useSingleChartReading(() => {
+      const cfg = readWebAiConfig();
+      setBaseUrl(cfg.baseUrl);
+      setApiKey(cfg.apiKey ?? '');
+      setModel(cfg.model);
+      setProfiles(loadWebAiProfiles());
+      setActiveProfileId(getActiveWebAiProfileId());
+    });
 
     // Support native programmatic `el.value = ...; el.dispatchEvent(new Event('input'))` (e.g. E2E checks)
     React.useEffect(() => {
@@ -257,12 +272,15 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
       }
     }, []);
 
+    const modelsByMessage = React.useRef(new WeakMap<AiMessage, string>());
+
     const buildVisibleList = React.useCallback((allMsgs: readonly AiMessage[]): DisplayMessage[] => {
       const visible = allMsgs.slice(originalMessagesRef.current.length);
       return visible.map((m, idx) => ({
         id: `m-${idx}-${m.role}`,
         role: m.role === 'assistant' ? 'assistant' : 'user',
         content: m.content,
+        model: modelsByMessage.current.get(m),
         ...(reasoningByIndexRef.current[idx] ? { reasoning: reasoningByIndexRef.current[idx] } : {}),
       }));
     }, []);
@@ -270,46 +288,53 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
     const clearReading = React.useCallback(() => {
       sessionVersionRef.current += 1;
       cancelModelList();
-      streamAbortRef.current?.abort();
-      streamAbortRef.current = null;
+      reset();
+      promptTextRef.current = '';
+      conversationContextRef.current = '';
+      setContextValues({ ...DEFAULT_SUPPLEMENTARY_VALUES });
+      setContextOpen(false);
       originalMessagesRef.current = [];
       conversationRef.current = [];
       reasoningByIndexRef.current = {};
       promptKeyRef.current = '';
       setHasOriginalPrompt(false);
       setHasConversation(false);
-      setIsStreaming(false);
       setMessagesView([]);
       setStatus('');
       setQuestion('');
       setFollowUps([]);
-    }, [cancelModelList]);
+    }, [cancelModelList, reset]);
 
     const setAiPrompt = React.useCallback((prompt: { text: string; followUps?: SingleChartFollowUpItem[] }) => {
-      if (Array.isArray(prompt.followUps)) {
-        setFollowUps(prompt.followUps);
-      }
-      const split = splitPromptIntoSystemAndUser(prompt.text);
-      originalMessagesRef.current = split.system
-        ? [
-            { role: 'system', content: split.system },
-            { role: 'user', content: split.user },
-          ]
-        : [{ role: 'user', content: split.user }];
       const nextKey = hashPromptFingerprint(prompt.text);
+      if (nextKey !== promptKeyRef.current) clearReading();
+      setFollowUps(prompt.followUps ?? []);
+      promptTextRef.current = prompt.text;
+      originalMessagesRef.current = chartPromptMessages(prompt.text);
       promptKeyRef.current = nextKey;
       setHasOriginalPrompt(originalMessagesRef.current.length > 0);
 
       // 若当前没有进行中的对话，自动恢复本地已保存的同盘历史解读（避免刷新丢失）
-      if (conversationRef.current.length === 0 && !streamAbortRef.current) {
+      if (conversationRef.current.length === 0 && !isActive()) {
         const saved = loadStoredSingleReadings().find((item) => item.key === nextKey);
         if (saved && saved.messages.length > 0) {
           const restoredReasonings: Record<number, string> = {};
+          let lastAssistantIndex = saved.messages.length - 1;
+          while (lastAssistantIndex >= 0 && saved.messages[lastAssistantIndex]?.role !== 'assistant') lastAssistantIndex--;
+          const context = typeof saved.context === 'string' ? saved.context : '';
+          conversationContextRef.current = context;
           const restoredMsgs: AiMessage[] = [
-            ...originalMessagesRef.current,
+            ...chartPromptMessages(appendPromptContext(prompt.text, context)),
             ...saved.messages.map((m, idx) => {
               if (m.reasoning) restoredReasonings[idx] = m.reasoning;
-              return { role: m.role, content: m.content };
+              const message = { role: m.role, content: m.content };
+              if (m.role === 'assistant') {
+                // Legacy entries saved the request model of the last completed reply.
+                const requestModel = typeof m.model === 'string' ? m.model
+                  : idx === lastAssistantIndex && saved.model !== 'builtin' ? saved.model : undefined;
+                if (requestModel?.trim()) modelsByMessage.current.set(message, requestModel);
+              }
+              return message;
             }),
           ];
           reasoningByIndexRef.current = restoredReasonings;
@@ -319,25 +344,27 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
           setStatus('');
         }
       }
-    }, [buildVisibleList]);
+    }, [buildVisibleList, clearReading, isActive]);
 
     React.useImperativeHandle(ref, () => ({ setAiPrompt, clearReading }), [setAiPrompt, clearReading]);
 
-    const scrollOutputToBottom = React.useCallback(() => {
-      const el = outputRef.current;
-      if (el) el.scrollTop = el.scrollHeight;
-    }, []);
+    const nearOutputBottom = React.useRef(true);
+
+    React.useEffect(() => {
+      if (typeof requestAnimationFrame !== 'function') return;
+      const frame = requestAnimationFrame(() => {
+        const el = outputRef.current;
+        if (el && nearOutputBottom.current) el.scrollTop = el.scrollHeight;
+      });
+      return () => cancelAnimationFrame(frame);
+    }, [messagesView]);
 
     const mergeAdjacentUserMessages = React.useCallback((raw: readonly AiMessage[]): AiMessage[] => {
       const out: AiMessage[] = [];
       for (const m of raw) {
         const prev = out[out.length - 1];
         if (m.role === 'user' && prev && prev.role === 'user') {
-          out[out.length - 1] = {
-            ...prev,
-            content: `${prev.content}\n\n【用户提问】\n${m.content}`,
-            ...(m.submittedAt ? { submittedAt: m.submittedAt } : {}),
-          };
+          out[out.length - 1] = mergeChartUserMessages(prev, m);
         } else {
           out.push({ ...m });
         }
@@ -345,167 +372,96 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
       return out;
     }, []);
 
-    const askModel = React.useCallback(
-      async (
-        messages: AiMessage[],
-        followup: boolean,
-        submittedDraft?: { value: string; revision: number },
-      ) => {
-        if (streamAbortRef.current) return;
-        const version = sessionVersionRef.current;
-        cancelModelList();
-        const current = new AbortController();
-        streamAbortRef.current = current;
-        setIsStreaming(true);
+    const askModel = React.useCallback((
+      messages: AiMessage[],
+      followup: boolean,
+      submittedDraft?: { value: string; revision: number },
+      context = conversationContextRef.current,
+    ) => {
+      if (isActive()) return;
+      const promptKey = promptKeyRef.current;
+      const originalMsgCount = originalMessagesRef.current.length;
+      cancelModelList();
+      const restarting = !followup && conversationRef.current.length > 0;
+      const baseVisible = buildVisibleList(restarting ? conversationRef.current : messages);
+      const cfg = readLiveConfig();
+      const requestModel = cfg.baseUrl.trim() === BUILTIN_AI_BASE_URL ? '' : cfg.model.trim();
 
-        const restarting = !followup && conversationRef.current.length > 0;
-        const baseVisible = buildVisibleList(restarting ? conversationRef.current : messages);
-        setMessagesView(baseVisible);
-        setStatus('正在等待模型回复…');
-
-        const cfg = readLiveConfig();
-        let streamedContent = '';
-        let streamedReasoning = '';
-
-        const updateStreamingView = () => {
-          setMessagesView([
-            ...baseVisible,
-            {
-              id: 'streaming',
-              role: 'assistant',
-              content: streamedContent,
-              ...(streamedReasoning ? { reasoning: streamedReasoning } : {}),
-              streaming: true,
-              badge: !streamedContent && streamedReasoning
-                ? '深度思考中…'
-                : restarting
-                  ? '重新解读中…'
-                  : '生成中…',
-            },
-          ]);
-          scrollOutputToBottom();
+      void run(cfg, mergeAdjacentUserMessages(messages), (frame) => {
+        if (frame.phase === 'started') {
+          setMessagesView(baseVisible);
+          setStatus('正在等待模型回复…');
+          return;
+        }
+        const { content, reasoning } = frame;
+        const showReply = (id: string, badge: string, streaming = false) => {
+          setMessagesView([...baseVisible, {
+            id,
+            role: 'assistant',
+            model: requestModel,
+            content,
+            ...(reasoning ? { reasoning } : {}),
+            badge,
+            streaming,
+          }]);
         };
 
-        try {
-          const result = await streamChat(
-            cfg,
-            mergeAdjacentUserMessages(messages),
-            (chunk) => {
-              if (version !== sessionVersionRef.current || current.signal.aborted) return;
-              if (!streamedContent) setStatus('正在生成…');
-              streamedContent += chunk;
-              updateStreamingView();
-            },
-            current.signal,
-            fetch,
-            (rChunk) => {
-              if (version !== sessionVersionRef.current || current.signal.aborted) return;
-              if (!streamedContent && !streamedReasoning) setStatus('模型正在深度思考…');
-              streamedReasoning += rChunk;
-              updateStreamingView();
-            },
-          );
-
-          if (version !== sessionVersionRef.current) return;
-          if (current.signal.aborted) {
-            if (streamedContent || streamedReasoning) {
-              setMessagesView([
-                ...baseVisible,
-                {
-                  id: 'stopped',
-                  role: 'assistant',
-                  content: streamedContent,
-                  ...(streamedReasoning ? { reasoning: streamedReasoning } : {}),
-                  badge: '已停止',
-                },
-              ]);
-            }
+        switch (frame.phase) {
+          case 'streaming':
+            if (frame.first && frame.channel === 'content') setStatus('正在生成…');
+            if (frame.first && frame.channel === 'reasoning' && !content) setStatus('模型正在深度思考…');
+            showReply('streaming', !content && reasoning ? '深度思考中…' : restarting ? '重新解读中…' : '生成中…', true);
+            return;
+          case 'stopped':
+            if (content || reasoning) showReply('stopped', '已停止');
             setStatus('已停止，已收到的内容保留在页面中。');
             return;
-          }
-          if (result.finishReason !== 'stop') {
-            if (streamedContent || streamedReasoning) {
-              setMessagesView([
-                ...baseVisible,
-                {
-                  id: 'partial',
-                  role: 'assistant',
-                  content: streamedContent,
-                  ...(streamedReasoning ? { reasoning: streamedReasoning } : {}),
-                  badge: '未完整结束',
-                },
-              ]);
-            }
-            setStatus(`回答未完整结束（${result.finishReason}），已保留本次内容，可重试。`);
+          case 'incomplete':
+            if (content || reasoning) showReply('partial', '未完整结束');
+            setStatus('回答未完整结束，已保留本次内容，可重试。');
             return;
-          }
-
-          if (!followup) {
-            reasoningByIndexRef.current = {};
-          }
-          const nextConversation: AiMessage[] = [
-            ...messages,
-            { role: 'assistant', content: result.content },
-          ];
-          const assistantVisibleIdx = nextConversation.length - originalMessagesRef.current.length - 1;
-          const finalReasoning = result.reasoning ?? streamedReasoning;
-          if (finalReasoning && assistantVisibleIdx >= 0) {
-            reasoningByIndexRef.current[assistantVisibleIdx] = finalReasoning;
-          }
-          conversationRef.current = nextConversation;
-          setHasConversation(true);
-          const nextVisible = buildVisibleList(nextConversation);
-          setMessagesView(nextVisible);
-          if (promptKeyRef.current) {
-            saveStoredSingleReading({
-              key: promptKeyRef.current,
-              updatedAt: new Date().toISOString(),
-              model: cfg.model.trim(),
-              messages: nextVisible.map((m) => ({
-                role: m.role,
-                content: m.content,
-                ...(m.reasoning ? { reasoning: m.reasoning } : {}),
-              })),
-            });
-          }
-          if (
-            followup &&
-            submittedDraft &&
-            questionRevisionRef.current === submittedDraft.revision &&
-            (questionInputRef.current?.value ?? question) === submittedDraft.value
-          ) {
-            setQuestion('');
-          }
-          setStatus('');
-          scrollOutputToBottom();
-        } catch (error) {
-          if (version !== sessionVersionRef.current) return;
-          if (streamedContent || streamedReasoning) {
-            setMessagesView([
-              ...baseVisible,
-              {
-                id: 'err-partial',
-                role: 'assistant',
-                content: streamedContent,
-                ...(streamedReasoning ? { reasoning: streamedReasoning } : {}),
-                badge: current.signal.aborted ? '已停止' : '请求中断',
-              },
-            ]);
-          }
-          setStatus(
-            current.signal.aborted
-              ? '已停止，已收到的内容保留在页面中。'
-              : formatAiError(error),
-          );
-        } finally {
-          if (version === sessionVersionRef.current && streamAbortRef.current === current) {
-            streamAbortRef.current = null;
-            setIsStreaming(false);
-          }
+          case 'failed':
+            if (content || reasoning) showReply('err-partial', '请求中断');
+            setStatus(formatChartReadingError(frame.error));
+            return;
+          case 'completed':
+            break;
         }
-      },
-      [buildVisibleList, cancelModelList, mergeAdjacentUserMessages, question, readLiveConfig, scrollOutputToBottom],
-    );
+
+        if (!followup) reasoningByIndexRef.current = {};
+        const reply: AiMessage = { role: 'assistant', content };
+        modelsByMessage.current.set(reply, requestModel);
+        const nextConversation = [...messages, reply];
+        const assistantVisibleIdx = nextConversation.length - originalMsgCount - 1;
+        if (reasoning && assistantVisibleIdx >= 0) reasoningByIndexRef.current[assistantVisibleIdx] = reasoning;
+        conversationRef.current = nextConversation;
+        conversationContextRef.current = context;
+        setHasConversation(true);
+        const nextVisible = buildVisibleList(nextConversation);
+        setMessagesView(nextVisible);
+        if (promptKey) {
+          saveStoredSingleReading({
+            key: promptKey,
+            updatedAt: new Date().toISOString(),
+            model: requestModel,
+            ...(context ? { context } : {}),
+            messages: nextVisible.map((m) => ({
+              role: m.role,
+              content: m.content,
+              ...(m.reasoning ? { reasoning: m.reasoning } : {}),
+              ...(m.model ? { model: m.model } : {}),
+            })),
+          });
+        }
+        if (
+          followup && submittedDraft && questionRevisionRef.current === submittedDraft.revision &&
+          (questionInputRef.current?.value ?? question) === submittedDraft.value
+        ) {
+          setQuestion('');
+        }
+        setStatus('');
+      });
+    }, [buildVisibleList, cancelModelList, isActive, mergeAdjacentUserMessages, question, readLiveConfig, run]);
 
     const handleListModels = React.useCallback(async () => {
       if (listAbortRef.current) return;
@@ -526,7 +482,7 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
         setStatus(models.length ? `已获取 ${models.length} 个模型。` : '模型列表为空，可手动填写。');
       } catch (error) {
         if (isCurrent() && !current.signal.aborted) {
-          setStatus(formatAiError(error));
+          setStatus(formatChartReadingError(error));
         }
       } finally {
         if (listAbortRef.current === current) {
@@ -538,13 +494,17 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
 
     const handleStart = React.useCallback(() => {
       const nowIso = new Date().toISOString();
+      const context = conversationRef.current.length > 0 ? conversationContextRef.current : formatSupplementaryAppendix(contextValues);
+      const messages = chartPromptMessages(appendPromptContext(promptTextRef.current, context));
       void askModel(
-        originalMessagesRef.current.map((message) =>
+        messages.map((message) =>
           message.role === 'user' ? { ...message, submittedAt: nowIso } : { ...message },
         ),
         false,
+        undefined,
+        context,
       );
-    }, [askModel]);
+    }, [askModel, contextValues]);
 
     const handleAskFollowup = React.useCallback(() => {
       const currentValue = questionInputRef.current?.value ?? question;
@@ -554,10 +514,11 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
         setStatus('请填写提问内容。');
         return;
       }
-      const base =
-        conversationRef.current.length > 0
-          ? conversationRef.current
-          : originalMessagesRef.current;
+      const hasHistory = conversationRef.current.length > 0;
+      const context = hasHistory ? conversationContextRef.current : formatSupplementaryAppendix(contextValues);
+      const base = hasHistory
+        ? conversationRef.current
+        : chartPromptMessages(appendPromptContext(promptTextRef.current, context));
       void askModel(
         [
           ...base,
@@ -565,8 +526,9 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
         ],
         true,
         submittedDraft,
+        context,
       );
-    }, [askModel, question]);
+    }, [askModel, contextValues, question]);
 
     const configured = Boolean(baseUrl.trim() && model.trim());
     const hasMessages = hasConversation || messagesView.length > 0;
@@ -627,7 +589,7 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
                 <button
                   id="ai-stop"
                   type="button"
-                  onClick={() => streamAbortRef.current?.abort()}
+                  onClick={stop}
                 >
                   停止
                 </button>
@@ -647,7 +609,7 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
                     type="button"
                     className="ai-headbar-link"
                     onClick={() => {
-                      const md = buildMarkdownExport(messagesView, readLiveConfig().model);
+                      const md = buildMarkdownExport(messagesView);
                       const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
                       const url = URL.createObjectURL(blob);
                       const a = document.createElement('a');
@@ -666,6 +628,7 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
                     onClick={() => {
                       removeStoredSingleReading(promptKeyRef.current);
                       conversationRef.current = [];
+                      conversationContextRef.current = '';
                       reasoningByIndexRef.current = {};
                       setHasConversation(false);
                       setMessagesView([]);
@@ -791,7 +754,15 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
             {status}
           </p>
 
-          <div id="ai-output" ref={outputRef} aria-live="polite">
+          <div
+            id="ai-output"
+            ref={outputRef}
+            aria-live="polite"
+            onScroll={(event) => {
+              const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
+              nearOutputBottom.current = scrollHeight - scrollTop - clientHeight <= 80;
+            }}
+          >
             {messagesView.map((msg) => (
               <article
                 key={msg.id}
@@ -846,6 +817,15 @@ export const SingleChartAiPanel = React.forwardRef<SingleChartAiHandle, object>(
           </div>
 
           <div className="ai-followup-composer">
+            {hasOriginalPrompt && !hasConversation && !isStreaming ? (
+              <PromptContextDrawer
+                values={contextValues}
+                onChange={setContextValues}
+                open={contextOpen}
+                onToggle={() => setContextOpen((open) => !open)}
+                compactInAi
+              />
+            ) : null}
             {hasConversation && !isStreaming && followUps.length > 0 ? (
               <div className="mb-2 flex flex-wrap items-center gap-1.5" aria-label="快捷追问建议">
                 <span className="whitespace-nowrap text-[11px] font-semibold text-[var(--text-muted)]">追问：</span>

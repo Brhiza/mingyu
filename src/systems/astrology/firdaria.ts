@@ -52,6 +52,19 @@ const BONATTI_NIGHT_SEQUENCE: readonly FirdariaMajorDef[] = [
 ];
 
 export type FirdariaSchool = 'al-biruni' | 'bonatti';
+export const DEFAULT_FIRDARIA_SCHOOL: FirdariaSchool = 'al-biruni';
+const SCHOOL_NOTE: Record<FirdariaSchool, string> = { 'al-biruni': 'Al-Biruni口径', bonatti: 'Bonatti口径' };
+
+export function legacyFirdariaProjection(expected: FirdariaSnapshot, saved: Partial<FirdariaSnapshot>) {
+  const { school, summaryText, subStartAge, subEndAge, ...period } = expected;
+  const hasSubAges = Object.hasOwn(saved, 'subStartAge') || Object.hasOwn(saved, 'subEndAge');
+  const unlabelled = summaryText.replace(`［${SCHOOL_NOTE[school]}］`, '');
+  if (hasSubAges) {
+    return { ...period, subStartAge, subEndAge, summaryText: saved.summaryText === unlabelled ? unlabelled : summaryText };
+  }
+  const legacySummary = unlabelled.replace(`，${subStartAge}–${subEndAge} 岁）`, '）');
+  return { ...period, summaryText: legacySummary };
+}
 
 export interface FirdariaSnapshot {
   school: FirdariaSchool;
@@ -73,7 +86,7 @@ export function calculateFirdaria(
   birthUtcIso: string,
   referenceUtcIso: string,
   dayChart: boolean,
-  school: FirdariaSchool = 'al-biruni',
+  school: FirdariaSchool = DEFAULT_FIRDARIA_SCHOOL,
 ): FirdariaSnapshot | null {
   const birthMs = Date.parse(birthUtcIso);
   const refMs = Date.parse(referenceUtcIso);
@@ -112,7 +125,7 @@ export function calculateFirdaria(
       const subDesc = subRuler
         ? ` · 副限${subRuler}（第${subIndex}/7段，${subStartAge}–${subEndAge} 岁）`
         : '（交点限不分副限）';
-      const schoolNote = !dayChart && school === 'bonatti' ? 'Bonatti夜盘交点中置口径' : 'Al-Biruni口径';
+      const schoolNote = SCHOOL_NOTE[school];
       return {
         school,
         dayChart,

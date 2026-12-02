@@ -22,7 +22,8 @@ test('全年二十四节气按实际交节秒分段，分支课盘等于独立�
     assert.equal(data.branches[0].endTimestamp, instant);
     for (const branch of data.branches) {
       const single = await calculate('liuren', { question: '问题', currentTime, divinationTime: new Date(branch.startTimestamp).toISOString(), liuren: settings });
-      assert.deepEqual(branch.data, single.data);
+      const { pointSnapshotTime: _pointSnapshotTime, ...singleData } = single.data as Record<string, unknown>;
+      assert.deepEqual(branch.data, singleData);
     }
   }
 });

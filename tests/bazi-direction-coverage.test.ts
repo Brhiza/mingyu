@@ -38,7 +38,8 @@ test('双盘在提示词展示双向条件来源，追问校验结果', async ()
   const { charts, compatibility } = result.data;
   assert.deepEqual(compatibility.directionCoverage.person1FromPerson2, buildDirectionCoverage(charts.person1.usefulStrategy, charts.person2.pillars));
   assert.deepEqual(compatibility.directionCoverage.person2FromPerson1, buildDirectionCoverage(charts.person2.usefulStrategy, charts.person1.pillars));
-  assert.equal(compatibility.usefulGodCoverage.status, '待计算');
+  assert.equal(compatibility.usefulGodCoverage.status, compatibility.finalUsefulGodCoverage.person1FromPerson2.status);
+  assert.equal(compatibility.usefulGodCoverage.status, '已判定');
   assert.match(result.prompt.text, /【双方条件候选与对方盘面】/);
   assert.match(result.prompt.text, /不等同最终喜忌/);
   const saved = JSON.parse(JSON.stringify(result));

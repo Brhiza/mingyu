@@ -1,6 +1,7 @@
 // Annual model migrated from the repository's Wuyun implementation.
 // The V2 entry point owns input validation, prompting and saved-result verification.
-import { SolarTerm } from 'tyme4ts';
+import { getSolarTermBoundary, getSolarTermIndex } from '../calendar';
+import { addCivilDays, formatCivilDateTime, getCivilDateTimeAtFixedOffset, type CivilDateParts } from '../shared/civil-time';
 import { getStemMovement, getQiProfile, getBranchSitianZaiquan, getSuihuiBranchElement } from './annual-data';
 import { assertValidGanZhi, SIXTY_CYCLE, isKe, isSheng } from './relations';
 import { evaluateWuyunLiuqiPathomechanism, type WuyunLiuqiPathomechanismResult } from './pathomechanism';
@@ -166,6 +167,7 @@ export interface WuyunLiuqiCalculation {
   };
   annualConformities: AnnualConformities;
   movementSteps: WuyunMovementStep[];
+  guestMovementDivergentSteps: number[];
   qiSteps: LiuqiStep[];
   calculationChain: string[];
   sources: Array<{ title: string; scope: string }>;
@@ -263,80 +265,25 @@ const QI_STEP_LABELS: LiuqiStep['label'][] = [
   '终之气',
 ];
 
-const SOLAR_TERM_INDEX: Record<string, number> = {
-  冬至: 0,
-  小寒: 1,
-  大寒: 2,
-  立春: 3,
-  雨水: 4,
-  惊蛰: 5,
-  春分: 6,
-  清明: 7,
-  谷雨: 8,
-  立夏: 9,
-  小满: 10,
-  芒种: 11,
-  夏至: 12,
-  小暑: 13,
-  大暑: 14,
-  立秋: 15,
-  处暑: 16,
-  白露: 17,
-  秋分: 18,
-  寒露: 19,
-  霜降: 20,
-  立冬: 21,
-  小雪: 22,
-  大雪: 23,
-};
-
 function padDatePart(value: number) {
   return String(value).padStart(2, '0');
 }
 
 function solarTermBoundary(year: number, name: string) {
-  const index = SOLAR_TERM_INDEX[name];
-  if (index === undefined) throw new Error(`五运六气缺少节气序号：${name}`);
-  const time = SolarTerm.fromIndex(year, index).getJulianDay().getSolarTime();
-  const timestamp = Date.UTC(time.getYear(), time.getMonth() - 1, time.getDay(), time.getHour(), time.getMinute(), time.getSecond()) - 8 * 3_600_000;
-  const shifted = new Date(timestamp + 8 * 3_600_000);
-  const date = {
-    year: shifted.getUTCFullYear(),
-    month: shifted.getUTCMonth() + 1,
-    day: shifted.getUTCDate(),
-  };
-  return {
-    date,
-    timestamp,
-    beijing: `${formatCivilDate(date)} ${padDatePart(shifted.getUTCHours())}:${padDatePart(shifted.getUTCMinutes())}:${padDatePart(shifted.getUTCSeconds())}`,
-  };
+  const index = getSolarTermIndex(name);
+  if (index < 0) throw new Error(`五运六气缺少节气序号：${name}`);
+  const { utcTimestamp: timestamp } = getSolarTermBoundary(year, index);
+  const wall = getCivilDateTimeAtFixedOffset(new Date(timestamp));
+  const { year: civilYear, month, day } = wall;
+  return { date: { year: civilYear, month, day }, timestamp, beijing: formatCivilDateTime(wall).replace('T', ' ') };
 }
 
 function solarTermCivilDate(year: number, name: string) {
   return solarTermBoundary(year, name).date;
 }
 
-function addCivilDays(date: { year: number; month: number; day: number }, days: number) {
-  const utc = Date.UTC(date.year, date.month - 1, date.day) + days * 86_400_000;
-  const next = new Date(utc);
-  return {
-    year: next.getUTCFullYear(),
-    month: next.getUTCMonth() + 1,
-    day: next.getUTCDate(),
-  };
-}
-
-function formatCivilDate(date: { year: number; month: number; day: number }) {
+function formatCivilDate(date: CivilDateParts) {
   return `${date.year}-${padDatePart(date.month)}-${padDatePart(date.day)}`;
-}
-
-function beijingCivilDateAt(timestamp: number) {
-  const shifted = new Date(timestamp + 8 * 3_600_000);
-  return {
-    year: shifted.getUTCFullYear(),
-    month: shifted.getUTCMonth() + 1,
-    day: shifted.getUTCDate(),
-  };
 }
 
 /** 一年二十四节气按六步分主，每步四个节气。 */
@@ -672,7 +619,7 @@ function buildQiSteps(sitianName: LiuqiName, year?: number): LiuqiStep[] {
       const start = starts[index];
       const next = index + 1 < starts.length ? starts[index + 1] : nextYearStart;
       steps[index].gregorianStart = formatCivilDate(start.date);
-      steps[index].gregorianEnd = formatCivilDate(beijingCivilDateAt(next.timestamp - 1));
+      steps[index].gregorianEnd = formatCivilDate(getCivilDateTimeAtFixedOffset(new Date(next.timestamp - 1)));
       steps[index].gregorianDateRole = 'display-only';
       steps[index].boundaryTime = {
         startTimestamp: start.timestamp,
@@ -809,6 +756,11 @@ export function calculateWuyunLiuqi(input: WuyunLiuqiInput): WuyunLiuqiCalculati
     annualConformities,
   });
 
+  // 十干太少直替：客运从中运起，沿相生次序逐步交替太、少。
+  const guestMovementDivergentSteps = movementSteps.filter(({ order, guestMovement }) =>
+    (guestMovement.toneStrength === annualMovement.toneStrength) !== (order % 2 === 1),
+  ).map(({ order }) => order);
+
   const calculation: WuyunLiuqiCalculation = {
     input: resolved,
     calendarDateStatus: calendarYear === undefined ? '节令边界' : '公历日期已换算',
@@ -819,6 +771,7 @@ export function calculateWuyunLiuqi(input: WuyunLiuqiInput): WuyunLiuqiCalculati
     annualClassification,
     annualConformities,
     movementSteps,
+    guestMovementDivergentSteps,
     qiSteps,
     pathomechanism,
     calculationChain: [
@@ -837,7 +790,7 @@ export function calculateWuyunLiuqi(input: WuyunLiuqiInput): WuyunLiuqiCalculati
     limitations: [
       '公历交司日期支持1900—2199年；其他年份按节气和传统序日表达五步、六步边界。',
       '五步交司按《运气要诀》所列平气序日（73日余）标注在现代定气节气上，步长随定气实际天数（约70—76日）及是否含交节当日而有数日差异。',
-      '客运五步太少依《素问·六元正纪大论》及吴谦《运气要诀》“重角羽”口径推演（部分后世注本如《类经图翼》另依十干太少直替，除丁壬年外四五运不同）。',
+      `客运五步太少采用“重角羽”口径。与《类经图翼》十干太少直替法相比，${guestMovementDivergentSteps.length ? `第${guestMovementDivergentSteps.join('、')}运太少不同` : '五步太少一致'}。`,
       '六步主客气依《运气要诀》按节令分段。归属以北京时间交节瞬时的半开区间（含起点、不含终点）判断；首末短日期仅供显示。现代节气时刻与传统六气交司口径有别。',
       '结果为年度传统节律结构，不含逐日气候计算。',
       '传统运气模型不能替代地域气象资料、个人健康资料或医疗诊断。',

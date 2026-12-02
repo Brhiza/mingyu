@@ -98,8 +98,7 @@
     padding: 9px 12px;
   }
 
-  .divination-form-card .manual-lot-ritual,
-  .divination-form-card .fengshui-compass-workbench {
+  .divination-form-card .manual-lot-ritual {
     border: 0;
     box-shadow: none;
     background: var(--surface-soft);
@@ -107,7 +106,7 @@
     padding: 14px;
   }
 
-  .divination-form-card .divination-extra-panel:not(.manual-entry-panel):not(.fengshui-compass-workbench),
+  .divination-form-card .divination-extra-panel:not(.manual-entry-panel),
   .divination-form-card .divination-time-panel {
     border: 0;
     box-shadow: none;
@@ -121,7 +120,7 @@
     border-top: 1px solid var(--border-soft);
   }
 
-  .divination-form-card .manual-entry-panel:not(.ssgw-manual-panel):not(.fengshui-compass-workbench) {
+  .divination-form-card .manual-entry-panel:not(.ssgw-manual-panel) {
     border: 0;
     box-shadow: none;
     background: transparent;
@@ -149,33 +148,6 @@
     min-height: 42px;
     padding-inline: 28px;
     border-radius: 12px;
-  }
-
-  /* ─── 方位罗盘与提示预览 ─── */
-  .metaphysics-direction-preview {
-    display: grid;
-    gap: 4px;
-    padding: 12px 14px;
-    border: 1px solid var(--border-contrast);
-    border-radius: var(--radius-control);
-    background: var(--accent-surface);
-    color: var(--text-secondary);
-    font-size: 13px;
-  }
-
-  .metaphysics-direction-preview strong {
-    color: var(--text-strong);
-    font-size: 15px;
-  }
-
-  .metaphysics-direction-preview.is-warning {
-    border-color: rgba(185, 28, 28, 0.4);
-    background: rgba(185, 28, 28, 0.08);
-  }
-
-  .metaphysics-direction-preview.is-warning strong {
-    color: #b91c1c;
-    font-size: 13px;
   }
 
   /* ─── 占卜卡片大网格选择器 ─── */
@@ -341,32 +313,6 @@
   }
 
   /* ─── 手工起卦 / 摇卦 / 抽签 / 蓍草 ─── */
-  .manual-orientation-switch {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding: 3px;
-    border: 1px solid var(--border-soft);
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--surface-elevated) 58%, transparent);
-  }
-
-  .manual-orientation-switch button {
-    min-height: 34px;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--text-secondary);
-    font: inherit;
-    font-weight: 650;
-    cursor: pointer;
-  }
-
-  .manual-orientation-switch button.is-active {
-    background: var(--state-selected-surface-strong);
-    color: var(--state-selected-text);
-    box-shadow: none;
-  }
-
   .manual-entry-head {
     display: flex;
     align-items: center;
@@ -1252,31 +1198,6 @@
   }
 
   /* ─── 彩绘塔罗与雷诺曼牌桌 / 弧形扇形牌堆 ─── */
-  .cb-tarot-spread-table {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-    gap: 16px;
-    margin-top: 12px;
-  }
-
-  .cb-tarot-slot-card {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 10px;
-    padding: 14px;
-    border-radius: 16px;
-    background: var(--surface-base);
-    border: 1px solid var(--border-soft);
-    text-align: center;
-    transition: border-color 180ms ease, box-shadow 180ms ease;
-  }
-
-  .cb-tarot-slot-card:hover {
-    border-color: var(--border-contrast);
-    box-shadow: 0 8px 22px rgba(45, 28, 35, 0.06);
-  }
-
   .tarot-art-card,
   .lenormand-art-card {
     width: 100%;
@@ -1582,17 +1503,6 @@
     letter-spacing: 0.03em;
   }
 
-  .shiyue-question-field {
-    flex: 1 1 220px;
-    min-width: 180px;
-  }
-
-  .shiyue-question-field input {
-    width: 100%;
-    min-height: 36px;
-    font-size: 13px;
-  }
-
   .shiyue-results-panel {
     display: grid;
     gap: 12px;
@@ -1600,26 +1510,6 @@
     border-radius: 14px;
     border: 1px solid var(--border-soft);
     background: var(--surface-elevated-strong);
-  }
-
-  .shiyue-results-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .shiyue-results-head strong {
-    font-size: 14px;
-    color: var(--text-strong);
-  }
-
-  .shiyue-results-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
   }
 
   .shiyue-results-list {
@@ -1635,49 +1525,6 @@
     border-radius: 12px;
     border: 1px solid var(--border-soft);
     background: var(--surface-soft);
-  }
-
-  .shiyue-spread-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 6px 10px;
-    padding: 0 2px;
-  }
-
-  .shiyue-spread-head strong {
-    font-size: 14px;
-    font-weight: 800;
-    color: var(--text-strong);
-  }
-
-  .shiyue-spread-head > span:not(.shiyue-spread-focus) {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--accent-strong);
-  }
-
-  .shiyue-spread-focus,
-  .card-table-surface-meta .shiyue-spread-focus {
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--text-muted);
-  }
-
-  .shiyue-spread-grid[data-spread-cols="1"] {
-    grid-template-columns: minmax(96px, 118px);
-  }
-
-  .shiyue-spread-grid[data-spread-cols="3"] {
-    grid-template-columns: repeat(3, minmax(88px, 118px));
-  }
-
-  .shiyue-spread-grid[data-spread-cols="4"] {
-    grid-template-columns: repeat(4, minmax(88px, 118px));
-  }
-
-  .shiyue-spread-grid[data-spread-cols="5"] {
-    grid-template-columns: repeat(5, minmax(82px, 116px));
   }
 
   .shiyue-elements-bar {
@@ -2489,6 +2336,11 @@
     cursor: default;
   }
 
+  .ssgw-cup-cushion.is-still {
+    cursor: default;
+    pointer-events: none;
+  }
+
   .ssgw-cup-altar.is-confirmed .ssgw-cup-cushion {
     border-style: solid;
     border-color: color-mix(in srgb, var(--accent) 55%, var(--secondary));
@@ -2825,9 +2677,6 @@
       text-align: center;
     }
 
-    .fengshui-compass-group-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
   }
 
   @media (max-width: 640px), (max-width: 900px) and (max-height: 520px) {
@@ -2889,11 +2738,6 @@
       font-size: 12.5px;
     }
 
-    #v2-workspace-root .divination-form-card .fengshui-compass-workbench {
-      padding: 10px 8px;
-      border-radius: 10px;
-    }
-
     #v2-workspace-root .liuyao-reveal-stack .liuyao-reveal-row {
       grid-template-columns: 32px minmax(42px, 1fr) auto;
       gap: 6px;
@@ -2908,13 +2752,6 @@
       padding: 4px 6px;
       font-size: 11px;
       white-space: nowrap;
-    }
-  }
-
-  @media (max-width: 600px) {
-    #v2-workspace-root .workspace-ui-form-row.fengshui-xuan-row {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px;
     }
   }
 
@@ -4495,6 +4332,10 @@
 }
 
 /* ─── 沉浸牌桌独立 App（塔罗 / 雷诺曼 / 时月神谕） ─── */
+.workspace-divination-page.is-card-table-page {
+  --card-stage-width: 860px;
+}
+
 .card-table-app {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -4510,7 +4351,8 @@
 }
 
 .card-table-toolbar {
-  width: 100%;
+  width: min(100%, var(--card-stage-width, 860px));
+  margin-inline: auto;
 }
 
 .card-table-app.is-revealed .card-table-toolbar {
@@ -4552,13 +4394,13 @@
 .card-table-surface {
   position: relative;
   display: grid;
-  gap: 14px;
+  gap: 16px;
   justify-items: center;
-  width: min(100%, 960px);
+  width: min(100%, var(--card-stage-width, 860px));
   margin-inline: auto;
   min-width: 0;
   max-width: 100%;
-  padding: 18px 20px 20px;
+  padding: 20px 24px 22px;
   border-radius: 16px;
   border: 1px solid color-mix(in srgb, var(--accent) 20%, var(--border-soft));
   background:
@@ -4590,7 +4432,7 @@
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  gap: 10px;
+  gap: 6px;
 }
 
 .card-table-surface-head {
@@ -4607,6 +4449,30 @@
 .card-table-surface.is-revealed.is-board-hosted > .card-table-surface-head {
   padding: 0 2px;
   border-bottom: 0;
+  min-height: 30px;
+  gap: 6px 8px;
+}
+
+.card-table-surface.is-revealed.is-board-hosted > .card-table-surface-head .workspace-ui-button {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
+.card-table-board-stage .wb-shell {
+  padding-top: 2px;
+  gap: 6px;
+}
+
+.card-table-board-stage .wb-shell > .wb-header {
+  gap: 3px 8px;
+  padding-bottom: 5px;
+  align-items: center;
+}
+
+.card-table-board-stage .wb-shell > .wb-header .wb-title {
+  display: none;
 }
 
 .card-table-surface-meta {
@@ -4677,7 +4543,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px 14px;
-  width: 100%;
+  width: min(100%, 760px);
+  margin-inline: auto;
   padding: 9px 12px;
   border-radius: 13px;
   border: 1px solid var(--border-soft);
@@ -4830,6 +4697,10 @@
 
   .card-table-surface.is-revealed {
     padding: 12px;
+  }
+
+  .card-table-surface.is-revealed.is-board-hosted {
+    padding: 0;
   }
 }
 
@@ -6302,19 +6173,9 @@
     gap: 8px;
   }
 
-  .shiyue-spread-grid[data-spread-cols="1"] {
+  .tarot-preview-cards-row[data-count='1'],
+  .tarot-interactive-spread-row[data-count='1'] {
     grid-template-columns: minmax(96px, 120px);
-    justify-content: center;
-  }
-
-  .shiyue-spread-grid[data-spread-cols="3"],
-  .shiyue-spread-grid[data-spread-cols="5"] {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .shiyue-spread-grid[data-spread-cols="4"] {
-    grid-template-columns: repeat(2, minmax(0, 118px));
-    justify-content: center;
   }
 
   .tarot-arc-fan-panel {
@@ -6437,19 +6298,13 @@
 }
 
 /* 三山圣筶起课台 */
-.sssb-step-hint {
-  font-size: 0.86rem;
-  font-weight: 600;
-  color: var(--accent);
-}
-
 .sssb-slot-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
   width: 100%;
   max-width: 660px;
-  margin: 0 auto 14px;
+  margin: 0 auto;
 }
 
 .sssb-slot-card {
@@ -6508,6 +6363,11 @@
   flex-direction: column;
   gap: 8px;
   margin-bottom: 12px;
+}
+
+.ssgw-altar-stage .sssb-manual-grid {
+  width: min(100%, 540px);
+  margin-bottom: 0;
 }
 
 .sssb-manual-row {
@@ -6581,6 +6441,208 @@
 @media (max-width: 640px) {
   .sssb-slot-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 皮肤横幅 Banner（参照三山灵签神龛，在牌卡舞台卡内顶部克制居中展示） */
+.card-stage-banner {
+  position: relative;
+  width: 100%;
+  max-width: 480px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--secondary) 38%, var(--border-strong));
+  background: var(--surface-muted);
+  box-shadow: 0 8px 20px rgba(32, 18, 10, 0.12);
+  overflow: hidden;
+}
+
+.card-stage-banner::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(24, 12, 8, 0.03) 0%,
+    transparent 70%,
+    color-mix(in srgb, var(--surface-base) 22%, rgba(28, 16, 10, 0.16)) 100%
+  );
+  pointer-events: none;
+}
+
+.card-stage-banner-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 210px;
+  object-fit: cover;
+  object-position: center 22%;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.card-stage-banner-img.is-loaded {
+  opacity: 1;
+}
+
+@media (min-width: 680px) {
+  .tarot-preview-cards-row[data-count='1'],
+  .tarot-preview-cards-row[data-count='2'],
+  .tarot-preview-cards-row[data-count='3'],
+  .tarot-interactive-spread-row[data-count='1'],
+  .tarot-interactive-spread-row[data-count='2'],
+  .tarot-interactive-spread-row[data-count='3'] {
+    grid-template-columns: repeat(auto-fit, minmax(104px, 120px));
+    gap: 16px;
+  }
+}
+
+/* ─── 占卜二级导航：全端统一顶部轻底线页签，抽牌前后位置恒定不跳动 ─── */
+#v2-workspace-root .workspace-divination-page:has(.divination-group-shell) > .ws-sub-pills.workspace-ui-tabs {
+  margin-bottom: 0;
+}
+
+.divination-group-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.divination-group-stage {
+  min-width: 0;
+  width: 100%;
+}
+
+.divination-sub-nav {
+  position: static;
+  width: 100%;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--border-soft);
+  border-radius: 0;
+  background: transparent;
+}
+
+.divination-sub-track {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.divination-sub-track::-webkit-scrollbar {
+  display: none;
+}
+
+.divination-sub-tab {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  border: 0;
+  background: transparent;
+  padding: 6px 14px 8px;
+  border-radius: 8px 8px 0 0;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.16s ease, background-color 0.16s ease;
+}
+
+.divination-sub-tab::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--accent-strong);
+  opacity: 0;
+  transform: scaleX(0.45);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.divination-sub-tab:hover:not(.is-active) {
+  color: var(--text-strong);
+  background: color-mix(in srgb, var(--surface-soft) 68%, transparent);
+}
+
+.divination-sub-tab.is-active {
+  color: var(--accent-strong);
+  background: transparent;
+  font-weight: 750;
+}
+
+.divination-sub-tab.is-active::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+.divination-sub-tab:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: -2px;
+}
+
+@media (min-width: 1024px) {
+  #v2-workspace-root .workspace-divination-page > .ws-sub-pills.workspace-ui-tabs {
+    justify-content: center;
+    width: fit-content;
+    max-width: 100%;
+    margin: -4px auto 4px;
+  }
+
+  #v2-workspace-root .workspace-divination-page:has(.divination-group-shell) > .ws-sub-pills.workspace-ui-tabs {
+    margin-bottom: 0;
+  }
+}
+
+@media (max-width: 679px) {
+  .divination-group-shell {
+    gap: 8px;
+  }
+
+  .divination-sub-track {
+    justify-content: flex-start;
+    gap: 2px;
+  }
+
+  .divination-sub-tab {
+    flex: 1 0 auto;
+    min-height: 32px;
+    padding: 5px 8px 7px;
+    font-size: 12.5px;
+    font-weight: 650;
+  }
+
+  .divination-sub-tab::after {
+    left: 8px;
+    right: 8px;
+  }
+
+  .divination-sub-nav[data-count='2'] .divination-sub-tab {
+    flex: 1 1 0;
+  }
+
+  .card-stage-banner {
+    max-width: 100%;
+    border-radius: 10px;
+  }
+
+  .card-stage-banner-img {
+    max-height: 168px;
   }
 }
 }

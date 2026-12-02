@@ -1,4 +1,5 @@
-import { defineConfig, loadEnv, type Plugin, type ViteDevServer } from 'vite';
+import { isCompleteOfflineCore, isOfflineManifestItem, isOfflineShellAssetList, OFFLINE_CARD_BACKS } from './src/shared/offline-manifest-rules';
+import { defineConfig, loadEnv, normalizePath, type Plugin, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { createHash } from 'node:crypto';
@@ -182,7 +183,7 @@ function collectManifestEntryFiles(
   if (!entryKey || seen.has(entryKey)) return [...out];
   seen.add(entryKey);
   const item = manifest[entryKey];
-  if (!item) return [...out];
+  if (!item?.file) throw new Error(`Missing shell chunk in Vite manifest: ${entryKey}`);
   if (item.file) out.add(`/${item.file}`);
   for (const css of item.css ?? []) {
     out.add(`/${css}`);
@@ -204,6 +205,20 @@ function listDirFilesWithSizes(dir: string, urlPrefix: string, filterFn: (name: 
     }));
 }
 
+function listLocalZiweiCardAssets(rootDir: string): string[] {
+  const dir = join(rootDir, 'public/cards/ziwei-cards');
+  if (!existsSync(dir)) return [];
+  const files = readdirSync(dir).filter((name) => /\.webp$/i.test(name));
+  for (const subdir of ['sihua', 'combinations']) {
+    const subPath = join(dir, subdir);
+    if (!existsSync(subPath)) continue;
+    for (const name of readdirSync(subPath)) {
+      if (/\.webp$/i.test(name)) files.push(`${subdir}/${name}`);
+    }
+  }
+  return files.sort();
+}
+
 function swVersionStampPlugin(): Plugin {
   const rootDir = dirname(fileURLToPath(import.meta.url));
   return {
@@ -211,8 +226,11 @@ function swVersionStampPlugin(): Plugin {
     writeBundle(outputOptions) {
       const outDir = outputOptions.dir ?? join(rootDir, 'dist-independent');
       const swPath = join(outDir, 'sw.js');
-      const swSource = readFileSync(swPath, 'utf8');
-      if (!swSource.includes('__MINGYU_SW_VERSION__')) return;
+      const swSource = readFileSync(join(rootDir, 'public/sw.js'), 'utf8');
+      if (!swSource.includes('__MINGYU_SW_VERSION__') || !swSource.includes("'__MINGYU_PRECACHE_ASSETS__'") ||
+          !swSource.includes("'__MINGYU_SHELL_INTEGRITY__'")) {
+        throw new Error('Service worker source is missing its build placeholders');
+      }
       const hash = createHash('sha256').update(swSource);
       const charVersionPath = join(rootDir, 'src/data/characters/version.json');
       const staticVersionPath = join(rootDir, 'src/data/static-data-version.json');
@@ -228,30 +246,41 @@ function swVersionStampPlugin(): Plugin {
       ]) {
         hash.update(readFileSync(file));
       }
-      const version = hash.digest('hex').slice(0, 8);
-      let nextSw = swSource.replace('__MINGYU_SW_VERSION__', version);
-
       const viteManifestPath = join(outDir, '.vite/manifest.json');
-      let precacheAssets: string[] = [];
-      if (existsSync(viteManifestPath)) {
-        try {
-          const viteManifest = JSON.parse(readFileSync(viteManifestPath, 'utf8')) as Record<
-            string,
-            { file?: string; css?: string[]; imports?: string[] }
-          >;
-          precacheAssets = collectManifestEntryFiles(viteManifest, 'index.html');
-        } catch {}
+      const viteManifest = JSON.parse(readFileSync(viteManifestPath, 'utf8')) as Record<
+        string,
+        { file?: string; css?: string[]; imports?: string[] }
+      >;
+      const precacheAssets = collectManifestEntryFiles(viteManifest, 'index.html');
+      if (!isOfflineShellAssetList(precacheAssets)) {
+        throw new Error('PRECACHE_ASSETS must include the Vite entry script and stylesheet');
       }
-      nextSw = nextSw.replace("'__MINGYU_PRECACHE_ASSETS__'", JSON.stringify(precacheAssets));
-      writeFileSync(swPath, nextSw, 'utf8');
+      const shellIntegrity = Object.fromEntries([...precacheAssets, '/theme-init.js'].map((url) => [
+        url, createHash('sha256').update(readFileSync(join(outDir, url))).digest('hex'),
+      ]));
+      const version = hash.update(JSON.stringify(shellIntegrity)).digest('hex').slice(0, 8);
+      let nextSw = swSource.replace('__MINGYU_SW_VERSION__', version)
+        .replace("'__MINGYU_PRECACHE_ASSETS__'", JSON.stringify(precacheAssets))
+        .replace("'__MINGYU_SHELL_INTEGRITY__'", JSON.stringify(shellIntegrity));
 
       const charVersion = (JSON.parse(readFileSync(charVersionPath, 'utf8')) as { version: string }).version;
       const staticVersion = (JSON.parse(readFileSync(staticVersionPath, 'utf8')) as { version: string }).version;
       const asteroidVersion = (JSON.parse(readFileSync(asteroidVersionPath, 'utf8')) as { version: string }).version;
+      const qizhengPeriodVersion = (
+        JSON.parse(readFileSync(join(rootDir, qizhengPeriodDirectory, 'version.json'), 'utf8')) as { version: string }
+      ).version;
 
-      const defaultCardBack = '/cards/lenormand/back.webp';
+      const defaultCardBacks = OFFLINE_CARD_BACKS;
+      const dataPrefixes = [
+        `/character-data/${charVersion}/`,
+        `/static-data/${staticVersion}/`,
+        `/asteroid-data/${asteroidVersion}/`,
+        `/qizheng-period-data/${qizhengPeriodVersion}/`,
+      ];
+      nextSw = nextSw.replace("'__MINGYU_DATA_PREFIXES__'", JSON.stringify(dataPrefixes))
+        .replace("'__MINGYU_CARD_BACKS__'", JSON.stringify(defaultCardBacks));
       const coreAssets = [
-        { url: defaultCardBack, bytes: statSync(join(outDir, defaultCardBack)).size },
+        ...defaultCardBacks.map((url) => ({ url, bytes: statSync(join(outDir, url)).size })),
         ...listDirFilesWithSizes(join(outDir, 'assets'), '/assets', (name) => !name.endsWith('.map')),
         ...listDirFilesWithSizes(
           join(outDir, 'static-data', staticVersion),
@@ -263,12 +292,23 @@ function swVersionStampPlugin(): Plugin {
           `/asteroid-data/${asteroidVersion}`,
           (name) => name.endsWith('.json'),
         ),
+        ...listDirFilesWithSizes(
+          join(outDir, 'qizheng-period-data', qizhengPeriodVersion),
+          `/qizheng-period-data/${qizhengPeriodVersion}`,
+          (name) => name.endsWith('.json'),
+        ),
       ];
       const characterAssets = listDirFilesWithSizes(
         join(outDir, 'character-data', charVersion),
         `/character-data/${charVersion}`,
         (name) => name.endsWith('.json'),
       );
+      if (!isCompleteOfflineCore(coreAssets, precacheAssets)) throw new Error('Invalid offline core asset list');
+      for (const item of characterAssets) {
+        const { url } = item;
+        if (!isOfflineManifestItem(item, 'characters')) throw new Error(`Invalid offline asset: ${url}`);
+      }
+      writeFileSync(swPath, nextSw, 'utf8');
       const coreBytes = coreAssets.reduce((sum, item) => sum + item.bytes, 0);
       const characterBytes = characterAssets.reduce((sum, item) => sum + item.bytes, 0);
 
@@ -281,6 +321,7 @@ function swVersionStampPlugin(): Plugin {
             coreBytes,
             characterCount: characterAssets.length,
             characterBytes,
+            shellAssets: precacheAssets,
             coreAssets,
             characterAssets,
           },
@@ -294,6 +335,25 @@ function swVersionStampPlugin(): Plugin {
 }
 
 const configRoot = dirname(fileURLToPath(import.meta.url));
+
+function browserZodPlugin(): Plugin {
+  const localesUrl = import.meta.resolve('zod/v4/locales');
+  const localesEntry = normalizePath(fileURLToPath(localesUrl));
+  const coreEntry = normalizePath(fileURLToPath(new URL('../core/core.js', localesUrl)));
+  const localesStub = normalizePath(join(configRoot, 'scripts/stubs/zod-locales.ts'));
+  return {
+    name: 'mingyu-browser-zod',
+    apply: 'build',
+    enforce: 'pre',
+    load(id) {
+      if (id === localesEntry) return `export * from ${JSON.stringify(localesStub)};`;
+    },
+    transform(code, id) {
+      // Enforced CSP blocks Zod's Function constructor probe.
+      if (id === coreEntry) return `${code}\nconfig({ jitless: true });\n`;
+    },
+  };
+}
 
 function escapeHtmlText(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -387,6 +447,7 @@ export default defineConfig(({ mode }) => {
   const localAssetDir = env.VITE_LOCAL_ASSET_DIR || process.env.VITE_LOCAL_ASSET_DIR;
   return {
     plugins: [
+      browserZodPlugin(),
       react(),
       tailwindcss(),
       brandConfigHtmlPlugin(brand),
@@ -402,8 +463,9 @@ export default defineConfig(({ mode }) => {
       __MINGYU_BROWSER_ASSETS__: 'true',
       __MINGYU_WORKER_ASSETS__: 'false',
       __MINGYU_BRAND_CONFIG__: JSON.stringify(brand),
+      __MINGYU_LOCAL_ZIWEI_CARDS__: JSON.stringify(listLocalZiweiCardAssets(configRoot)),
     },
-    worker: { format: 'es' },
+    worker: { format: 'es', plugins: () => [browserZodPlugin()] },
     build: {
       outDir: 'dist-independent',
       manifest: true,
@@ -417,9 +479,8 @@ export default defineConfig(({ mode }) => {
             if (id.includes('/@radix-ui/') || id.includes('/lucide-react/')) {
               return 'vendor-ui';
             }
-            if (id.includes('/astronomy-engine/') || id.includes('/caelus/')) {
-              return 'vendor-astronomy';
-            }
+            if (id.includes('/astronomy-engine/')) return 'vendor-astronomy-engine';
+            if (id.includes('/caelus/')) return 'vendor-caelus';
             if (id.includes('/tyme4ts/')) {
               return 'vendor-tyme';
             }

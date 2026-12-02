@@ -1,8 +1,9 @@
+import { makeSnapshotTimeBasis } from '../reprompt/snapshot-verifier';
 import type { z } from 'zod';
 import { generateMeihuaChart } from './meihua/chart';
 import { analyzeMeihuaEvidence } from './meihua/evidence';
 import { findHexagramByTrigrams } from './meihua/hexagram';
-import { isKe, isSheng } from './calendar';
+import { isKe, isPreGregorianReformUtc, isSheng } from './calendar';
 import type { meihuaInput } from '../schema';
 import type { RuntimeContext } from '../runtime-context';
 import type { MeihuaSettings } from './meihua/types';
@@ -206,13 +207,15 @@ async function buildPrompt(data: MeihuaData, evidence: Evidence, question: strin
       )
     : '';
   let zhouyi = '';
+  let zhouyiEdition: Awaited<ReturnType<(typeof import('./zhouyi-text'))['ensureZhouyiLoaded']>> | undefined;
+  let yilinEntries: Awaited<ReturnType<typeof ensureYilinLoaded>> | undefined;
   if (options?.includeClassics) {
     const zhouyiMod = await import('./zhouyi-text');
-    await Promise.all([
+    [zhouyiEdition, yilinEntries] = await Promise.all([
       zhouyiMod.ensureZhouyiLoaded(context?.staticDataset),
       ensureYilinLoaded(context?.staticDataset),
     ]);
-    zhouyi = zhouyiMod.hexagramClassics(data.originalName, data.changedName, [data.movingYao.position]);
+    zhouyi = zhouyiMod.hexagramClassics(data.originalName, data.changedName, [data.movingYao.position], zhouyiEdition.hexagrams);
   }
   const partyCheckElems = [
     data.yongGua.element,
@@ -238,6 +241,8 @@ async function buildPrompt(data: MeihuaData, evidence: Evidence, question: strin
           schools: options.schools?.map((s) => reference.schools[s]?.label ?? s),
           originalHexagram: data.originalName,
           changedHexagram: data.changedName,
+          zhouyiEdition,
+          yilinEntries,
         }),
         '典籍片段',
         { showEmptyNote: true },
@@ -263,6 +268,7 @@ async function buildPrompt(data: MeihuaData, evidence: Evidence, question: strin
     `【体用与阶段】\n${evidence.stages.map((item) => item.promptText).join('\n')}\n演变：${evidence.transitionFacts.map((item) => item.promptText).join('；')}\n${buildMeihuaExtendedImagery(data)}`,
     `【体用阶段演变与制衡关系】\n${buildMeihuaPatternRelations(data)}`,
     evidence.counterEvidenceFacts.length ? `【反证】\n${evidence.counterEvidenceFacts.map((item) => item.promptText).join('；')}` : '',
+    ['【候选应期触发】', ...evidence.candidateTriggers.map((item) => item.condition), evidence.timingBoundary].join('\n'),
     evidence.timingFacts.length ? `【应期条件】\n${evidence.timingFacts.map((item) => item.promptText).join('；')}` : '',
     options?.includeClassics && evidence.traditionalFacts.length ? `【卦爻辞辅助资料】\n${evidence.traditionalFacts.map((item) => `${item.promptText}${item.originalText && !item.promptText.includes(item.originalText) ? `；原文：${item.originalText}` : ''}`).join('；')}` : '',
     selection ? `【解读选择】\n${selection.section}` : '',
@@ -278,7 +284,7 @@ async function buildPrompt(data: MeihuaData, evidence: Evidence, question: strin
   return { text: user };
 }
 
-function reconstruct(data: MeihuaData & { evidenceAnalysis?: unknown }): MeihuaData {
+function reconstruct(data: MeihuaData & { evidenceAnalysis?: unknown; pointSnapshotTime?: unknown }): MeihuaData {
   if (!data || !Number.isSafeInteger(data.timestamp) || !Number.isFinite(new Date(data.timestamp).getTime()) || !data.calculation || data.calculation.timezoneOffsetMinutes !== 480) {
     throw new Error('梅花结果缺少有效的北京时间和起卦资料。');
   }
@@ -306,8 +312,19 @@ function reconstruct(data: MeihuaData & { evidenceAnalysis?: unknown }): MeihuaD
     upperTrigramIndex: c.upperTrigramIndex!, lowerTrigramIndex: c.lowerTrigramIndex!, movingYaoIndex: c.movingYaoIndex!,
   } : undefined;
   const rebuilt = generateMeihuaChart(new Date(data.timestamp), settings, savedRandom);
-  const { evidenceAnalysis: _cached, ...saved } = data;
-  if (!sameJsonValue(saved, rebuilt)) throw new Error('梅花卦盘与起卦资料不一致。');
+  const { evidenceAnalysis: _cached, pointSnapshotTime: _pointSnapshotTime, ...saved } = data;
+  if (!sameJsonValue(saved, rebuilt)) {
+    if (isPreGregorianReformUtc(data.timestamp)) {
+      let legacyRebuilt: typeof rebuilt | undefined;
+      try {
+        legacyRebuilt = generateMeihuaChart(new Date(data.timestamp), settings, savedRandom, true);
+      } catch {
+        legacyRebuilt = undefined;
+      }
+      if (legacyRebuilt && sameJsonValue(saved, legacyRebuilt)) return legacyRebuilt;
+    }
+    throw new Error('梅花卦盘与起卦资料不一致。');
+  }
   return rebuilt;
 }
 
@@ -315,6 +332,7 @@ export async function meihua(input: Input, now: string, context?: RuntimeContext
   const data = generateMeihuaChart(new Date(input.divinationTime ?? now), input.meihua);
   const evidenceAnalysis = analyzeMeihuaEvidence(data);
   return {
+    timeBasis: makeSnapshotTimeBasis(now, input.divinationTime, '起盘时间无效。').timeBasis,
     data: { ...data, evidenceAnalysis },
     summary: { title: '梅花易数起卦结果', tags: [`主卦：${data.originalName}`, `互卦：${data.interName}`, `变卦：${data.changedName}`], lines: [...evidenceAnalysis.stages.map((item) => item.promptText), ...(beijingLunarDateDiscrepancy(data.timestamp) ? [beijingLunarDateDiscrepancy(data.timestamp)!] : [])] },
     prompt: await buildPrompt(data, evidenceAnalysis, input.question, input.prompt, now, context),

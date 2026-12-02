@@ -24,21 +24,45 @@ let inputErrorModulePromise: Promise<typeof import('../input-error')> | null = n
 
 function loadCalculateModule() {
   if (!calculateModulePromise) {
-    calculateModulePromise = import('../calculate');
+    calculateModulePromise = import('../calculate')
+      .then((mod) => {
+        if (!mod?.calculate) throw new Error('算盘加载失败，请稍后重试。');
+        return mod;
+      })
+      .catch((error) => {
+        calculateModulePromise = null;
+        throw error;
+      });
   }
   return calculateModulePromise;
 }
 
 function loadRepromptModule() {
   if (!repromptModulePromise) {
-    repromptModulePromise = import('../reprompt');
+    repromptModulePromise = import('../reprompt')
+      .then((mod) => {
+        if (!mod?.reprompt) throw new Error('追问加载失败，请稍后重试。');
+        return mod;
+      })
+      .catch((error) => {
+        repromptModulePromise = null;
+        throw error;
+      });
   }
   return repromptModulePromise;
 }
 
 function loadInputErrorModule() {
   if (!inputErrorModulePromise) {
-    inputErrorModulePromise = import('../input-error');
+    inputErrorModulePromise = import('../input-error')
+      .then((mod) => {
+        if (!mod?.formatInputError) throw new Error('错误提示加载失败，请稍后重试。');
+        return mod;
+      })
+      .catch((error) => {
+        inputErrorModulePromise = null;
+        throw error;
+      });
   }
   return inputErrorModulePromise;
 }
@@ -48,12 +72,10 @@ async function normalizeExecutionError(err: unknown): Promise<Error> {
     const { formatInputError } = await loadInputErrorModule();
     return new Error(formatInputError(err));
   } catch {
-    return err instanceof Error ? err : new Error(String(err));
+    return err instanceof Error && /[\u3400-\u9fff]/.test(err.message)
+      ? err : new Error('计算失败，请稍后重试。', { cause: err });
   }
 }
-
-/** @deprecated 常规算盘已回迁主线程按需执行，仅保留空导出兼容历史调用方。 */
-export function prewarmCalcWorker(): void {}
 
 /**
  * 静默预加载计算引擎入口及可选的目标术数分片，仅拉取代码模块，不执行运算。

@@ -173,3 +173,19 @@ test('大桌复用保留两种布局的逐牌校验，并从可信牌面重建�
     lenormand: { spread: 'three', grandTableauLayout: '8x4+4' },
   }));
 });
+
+test('九列大桌两条对角线均从左向右查有向组合，追问核对牌序', async () => {
+  for (const [left, right] of [[9, 1], [0, 10]]) {
+    for (const reverse of [false, true]) {
+      const ids = grandIds.filter((id) => id !== 1 && id !== 24);
+      ids.splice(Math.min(left, right), 0, (left < right) !== reverse ? 1 : 24);
+      ids.splice(Math.max(left, right), 0, (left < right) !== reverse ? 24 : 1);
+      const result = await calculate('lenormand', { ...base, lenormand: { spread: 'grandTableau', manualCardIds: ids } });
+      const match = result.data.combinations.find(({ card1, card2 }) => card1 === '骑士' && card2 === '心');
+      assert.equal(match?.relation, reverse ? undefined : '对角相邻');
+      const saved = clean(result);
+      [saved.data.draw.order[left], saved.data.draw.order[right]] = [saved.data.draw.order[right], saved.data.draw.order[left]];
+      await assert.rejects(() => reprompt({ method: 'lenormand', result: saved, question: '追问' }), /draw.order/);
+    }
+  }
+});

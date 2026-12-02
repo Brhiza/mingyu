@@ -1,5 +1,19 @@
 // 金口诀排盘：调用方保存最终地分，追问时按地分和时间核对，不记录随机过程。
-import { EARTHLY_BRANCHES, HEAVENLY_STEMS, getBranchIndex, getBranchWuxing, getSeasonState, getStemWuxing, isKe, isSheng, getVoidBranches, getDivinationTime, getMonthLeaderByZhongqi } from '../calendar';
+import {
+  EARTHLY_BRANCHES,
+  HEAVENLY_STEMS,
+  getBranchIndex,
+  getBranchWuxing,
+  getSeasonState,
+  getStemWuxing,
+  isKe,
+  isSheng,
+  getVoidBranches,
+  getDivinationTime,
+  getLegacyDivinationTime,
+  getLegacyMonthLeaderByZhongqi,
+  getMonthLeaderByZhongqi,
+} from '../calendar';
 import { getJinkouPositionRole, formatJinkoujuePositionPromptText, getJinkoujueElementRelation, getGuiShenOnDiFen, getJinkouNoblemanBranch, getYuanStemOnBranch } from './utils';
 import { resolveNoblemanDayNight, type NoblemanDayNightSettings, type SunlightAt } from '../nobleman-day-night';
 import { randomContext } from '../random';
@@ -256,11 +270,13 @@ function resolveDiFenBranch(params: {
   };
 }
 
-export function generateJinkoujue(params: NoblemanDayNightSettings & { sunlight?: SunlightAt; method: JinkoujueDivinationMethod; branch?: string; number?: number; customDate: Date; termReferenceDate?: Date; randomOutcome?: number; guiRenTable?: JinkoujueGuiRenTable }): JinkoujueData {
+export function generateJinkoujue(params: NoblemanDayNightSettings & { sunlight?: SunlightAt; method: JinkoujueDivinationMethod; branch?: string; number?: number; customDate: Date; termReferenceDate?: Date; randomOutcome?: number; guiRenTable?: JinkoujueGuiRenTable; legacyCalendar?: boolean }): JinkoujueData {
   const method = params.method;
   assertMethod(method);
   const guiRenTable: JinkoujueGuiRenTable = params.guiRenTable ?? 'jia-wu-geng-chou-wei';
-  const clock = getDivinationTime(params.customDate), actual = params.termReferenceDate ? getDivinationTime(params.termReferenceDate) : clock;
+  const readTime = params.legacyCalendar ? getLegacyDivinationTime : getDivinationTime;
+  const readLeader = params.legacyCalendar ? getLegacyMonthLeaderByZhongqi : getMonthLeaderByZhongqi;
+  const clock = readTime(params.customDate), actual = params.termReferenceDate ? readTime(params.termReferenceDate) : clock;
   const { timestamp, timezoneOffsetMinutes } = clock;
   const ganzhi = { ...clock.ganzhi, year: actual.ganzhi.year, month: actual.ganzhi.month };
   const dayStem = ganzhi.day.charAt(0);
@@ -268,7 +284,7 @@ export function generateJinkoujue(params: NoblemanDayNightSettings & { sunlight?
   const hourBranch = ganzhi.hour.charAt(1);
   const actualTimestamp = params.termReferenceDate?.getTime() ?? timestamp;
   const { dayNight, basis, rule } = resolveNoblemanDayNight(actualTimestamp, hourBranch, params, params.sunlight);
-  const monthLeader = getMonthLeaderByZhongqi(actualTimestamp);
+  const monthLeader = readLeader(actualTimestamp);
   const noblemanBranch = getJinkouNoblemanBranch(dayStem, dayNight, guiRenTable);
   const xunKong = getVoidBranches(ganzhi.day);
 

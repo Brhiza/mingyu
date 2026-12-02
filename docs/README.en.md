@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <strong>Open-source, deterministic 46-method Eastern &amp; Western metaphysics calculation engine and AI-prompt toolkit.</strong><br>
+  <strong>Open-source, deterministic 48-method Eastern &amp; Western metaphysics calculation engine and AI-prompt toolkit.</strong><br>
   BaZi · Zi Wei · Western &amp; Vedic Astrology · Suyao · Human Design · Maya · Qi Men · I Ching · Runes · Horary · Tarot · Feng Shui
 </p>
 
@@ -39,7 +39,7 @@
 </p>
 
 > **Stop letting LLMs "hallucinate" birth charts and calendar math.**  
-> Mingyu V2 separates **deterministic calculation** (astronomical ephemeris, solar terms, True Solar Time, historical DST, classical rule evidence) from **AI interpretation**. Code computes the exact chart and verified evidence; the generated `prompt.text` lets any LLM deliver accurate, grounded readings in **English or any target language** via `outputLanguage` (backed by 8-system multi-chart synthesis, 6-system synastry, browser IndexedDB local history up to 5,000 records, and 974 automated tests).
+> Mingyu V2 separates **deterministic calculation** (astronomical ephemeris, solar terms, True Solar Time, historical DST, classical rule evidence) from **AI interpretation**. Code computes the exact chart and verified evidence; the generated `prompt.text` lets any LLM deliver accurate, grounded readings in **English or any target language** via `outputLanguage` (backed by 8-system multi-chart synthesis, 6-system synastry, browser IndexedDB local history up to 5,000 records, and 1,100+ automated tests).
 
 ---
 
@@ -105,14 +105,14 @@ POST https://sydf.cc/api/prompt
 
 ---
 
-## 🔮 All 46 Supported Methods
+## 🔮 All 48 Supported Methods
 
 | Category | Method IDs | Highlights |
 | :--- | :--- | :--- |
 | **BaZi & Natal Destiny (8)** | `bazi`, `bazi-synastry`, `bazi-ziwei`, `bazi-reverse`, `minglu`, `fortune`, `instant`, `maya` | True Solar Time & historical China DST, unknown-hour / range branch expansion, 362 *Qiongtong Baojian* climate rules, 71+50 Shensha, dual-system corroboration, Dreamspell Maya Kin / Wavespell & compatibility |
 | **Zi Wei & Astrology (10)** | `ziwei`, `ziwei-synastry`, `qizheng`, `qizheng-range`, `astrolabe`, `astrolabe-range`, `astrolabe-synastry`, `vedic`, `suyao`, `human-design` | 55 Zi Wei patterns & Flying-Star Four Transformations, Qi Zheng Si Yu, Western Astrology (12 house systems, Profection, Zodiacal Releasing, ACG, Davison / Composite), Vedic sidereal D1/D9/D10 & Vimshottari, Suyao 27 Nakshatras, Human Design -88° Bodygraph |
 | **Qi Men & Liu Ren (6)** | `qimen`, `qimen-lifetime`, `liuren`, `jinkoujue`, `xiaoliuren`, `taiyi` | Turning/Flying Plate Qi Men, Qi Men lifetime chart, Da Liu Ren Three Transmissions & Four Lessons, Jin Kou Jue, Xiao Liu Ren & Taiyi |
-| **I Ching, Tarot & Divination (11)** | `liuyao`, `meihua`, `tarot`, `lenormand`, `random-divination`, `ssgw`, `sanshan-shengbei`, `zhuge`, `runes`, `horary`, `number-energy` | Liu Yao coin/yarrow/time casting, Tarot & Lenormand swipe spreads, lossless `repromptToken` follow-ups, 92 Three Mountain Kings lots & 81 Shengbei moon-blocks, 384 Zhuge verses, 24 Elder Futhark Runes, Lilly Classical Horary |
+| **I Ching, Tarot & Divination (13)** | `liuyao`, `meihua`, `tarot`, `lenormand`, `ziwei-cards`, `yapai`, `random-divination`, `ssgw`, `sanshan-shengbei`, `zhuge`, `runes`, `horary`, `number-energy` | Liu Yao coin/yarrow/time casting, Tarot, Lenormand, Zi Wei Cards & Yapai swipe spreads, lossless `repromptToken` follow-ups, 92 Three Mountain Kings lots & 81 Shengbei moon-blocks, 384 Zhuge verses, 24 Elder Futhark Runes, Lilly Classical Horary |
 | **Feng Shui & Date Selection (5)** | `bazhai`, `xuankong`, `residential`, `almanac`, `calendar` | Eight Mansions & Xuan Kong Flying Stars with bearing-tolerance candidates, 180-day auspicious date selection with clash checks, 24 solar terms & lunar phases |
 | **Naming & Classics (6)** | `chinese-name`, `chinese-naming`, `zhouyi`, `character-query`, `wuyun-liuqi`, `huangji-jingshi` | Five-Grid stroke analysis, complete *I Ching (Zhouyi)* + *Ten Wings* search, 4,096 *Jiaoshi Yilin* verses, 32-sharded *Kangxi* dictionary, Huangji cycles & Six-Day Seven-Part method |
 

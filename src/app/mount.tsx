@@ -2,12 +2,16 @@ import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { WorkspaceApp, type WorkspaceAppBridge } from './WorkspaceApp';
-import {
-  SingleChartAiPanel,
-  type SingleChartAiHandle,
-  type SingleChartFollowUpItem,
+import type {
+  SingleChartAiHandle,
+  SingleChartFollowUpItem,
 } from './components/SingleChartAiPanel';
 import { WorkspaceErrorBoundary } from './components/WorkspaceErrorBoundary';
+import { ChunkErrorBoundary } from './components/WorkspaceSkeleton';
+
+const LazySingleChartAiPanel = React.lazy(() =>
+  import('./components/SingleChartAiPanel').then((m) => ({ default: m.SingleChartAiPanel })),
+);
 
 let mountedRoot: Root | null = null;
 
@@ -17,6 +21,7 @@ function WorkspaceRootHost() {
     text: string;
     followUps?: SingleChartFollowUpItem[];
   } | null>(null);
+  const [aiPanelMounted, setAiPanelMounted] = React.useState(false);
 
   const aiHostEl = React.useMemo(() => {
     const el = document.createElement('div');
@@ -36,6 +41,7 @@ function WorkspaceRootHost() {
   const bridge = React.useMemo<WorkspaceAppBridge>(
     () => ({
       setAiPrompt: (prompt) => {
+        setAiPanelMounted(true);
         if (aiPanelRef.current) {
           aiPanelRef.current.setAiPrompt(prompt);
         } else {
@@ -53,7 +59,16 @@ function WorkspaceRootHost() {
   return (
     <>
       <WorkspaceApp bridge={bridge} sharedAiPane={aiHostEl} />
-      {createPortal(<SingleChartAiPanel ref={handlePanelRef} />, aiHostEl)}
+      {aiPanelMounted
+        ? createPortal(
+            <ChunkErrorBoundary resetKey="shared-ai-panel">
+              <React.Suspense fallback={null}>
+                <LazySingleChartAiPanel ref={handlePanelRef} />
+              </React.Suspense>
+            </ChunkErrorBoundary>,
+            aiHostEl,
+          )
+        : null}
     </>
   );
 }

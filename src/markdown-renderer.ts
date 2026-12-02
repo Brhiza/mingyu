@@ -3,7 +3,7 @@ function isSafeHref(rawUrl: string): boolean {
   return /^(https?:\/\/|mailto:)/i.test(trimmed);
 }
 
-function appendInlineMarkdown(target: HTMLElement, line: string) {
+function appendInlineMarkdown(target: HTMLElement, line: string, inTable = false) {
   const tokenPattern =
     /\\([\\`*_{}[\]()#+\-.!~|>])|(`[^`\n]+`)|(\[[^\]\n]+\]\([^)\n]+\))|(\*\*\*[^\n]+?\*\*\*|___[^\n]+?___)|(\*\*[^\n]+?\*\*|__[^\n]+?__)|(~~[^\n]+?~~)|(\*(?!\s)[^*\n]+?(?<!\s)\*)|((?:^|[\s(（【「『])_(?!\s)[^_\n]+?(?<!\s)_(?=$|[\s.,;:!?，。；：！？)）】」』]))/g;
 
@@ -34,7 +34,8 @@ function appendInlineMarkdown(target: HTMLElement, line: string) {
       target.append(document.createTextNode(match[1]));
     } else if (match[2]) {
       const code = document.createElement('code');
-      code.textContent = token.slice(1, -1);
+      const content = token.slice(1, -1);
+      code.textContent = inTable ? content.replace(/\\\|/g, '|') : content;
       target.append(code);
     } else if (match[3]) {
       const sep = token.indexOf('](');
@@ -45,28 +46,28 @@ function appendInlineMarkdown(target: HTMLElement, line: string) {
         a.href = href.trim();
         a.target = '_blank';
         a.rel = 'noopener noreferrer';
-        appendInlineMarkdown(a, label);
+        appendInlineMarkdown(a, label, inTable);
         target.append(a);
       } else {
-        appendInlineMarkdown(target, label);
+        appendInlineMarkdown(target, label, inTable);
       }
     } else if (match[4]) {
       const strong = document.createElement('strong');
       const em = document.createElement('em');
-      appendInlineMarkdown(em, token.slice(3, -3));
+      appendInlineMarkdown(em, token.slice(3, -3), inTable);
       strong.append(em);
       target.append(strong);
     } else if (match[5]) {
       const strong = document.createElement('strong');
-      appendInlineMarkdown(strong, token.slice(2, -2));
+      appendInlineMarkdown(strong, token.slice(2, -2), inTable);
       target.append(strong);
     } else if (match[6]) {
       const del = document.createElement('del');
-      appendInlineMarkdown(del, token.slice(2, -2));
+      appendInlineMarkdown(del, token.slice(2, -2), inTable);
       target.append(del);
     } else if (match[7] || match[8]) {
       const em = document.createElement('em');
-      appendInlineMarkdown(em, token.slice(1, -1));
+      appendInlineMarkdown(em, token.slice(1, -1), inTable);
       target.append(em);
     }
 
@@ -86,8 +87,19 @@ const UNORDERED_LIST_RE = /^(\s*)[-*+•]\s+(.*)$/;
 const ORDERED_LIST_RE = /^(\s*)\d+[.)]\s+(.*)$/;
 
 function splitTableCells(row: string): string[] {
-  const trimmed = row.trim().replace(/^\|/, '').replace(/\|$/, '');
-  return trimmed.split('|').map((cell) => cell.trim());
+  const trimmed = row.trim();
+  const cells: string[] = [];
+  let start = trimmed.startsWith('|') ? 1 : 0;
+  for (let index = start; index < trimmed.length; index++) {
+    if (trimmed[index] === '\\') {
+      index++;
+    } else if (trimmed[index] === '|') {
+      cells.push(trimmed.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  if (start < trimmed.length || cells.length === 0) cells.push(trimmed.slice(start).trim());
+  return cells;
 }
 
 function isTableSeparator(row: string): boolean {
@@ -240,7 +252,7 @@ export function renderMarkdownContent(container: HTMLElement | DocumentFragment,
       const headTr = document.createElement('tr');
       for (const h of headers) {
         const th = document.createElement('th');
-        appendInlineMarkdown(th, h);
+        appendInlineMarkdown(th, h, true);
         headTr.append(th);
       }
       thead.append(headTr);
@@ -252,7 +264,7 @@ export function renderMarkdownContent(container: HTMLElement | DocumentFragment,
           const tr = document.createElement('tr');
           for (let c = 0; c < headers.length; c++) {
             const td = document.createElement('td');
-            appendInlineMarkdown(td, cells[c] ?? '');
+            appendInlineMarkdown(td, cells[c] ?? '', true);
             tr.append(td);
           }
           tbody.append(tr);

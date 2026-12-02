@@ -1,3 +1,4 @@
+import type { HistoryResultSnapshot } from '../v2-ui/history-codec';
 import type { ResultViewState } from '../v2-ui/result-page';
 import { APP_NAME } from '../brand-config';
 import type { FortuneScope } from '../systems/fortune/types';
@@ -21,7 +22,8 @@ import {
   type WorkspaceRouteId,
 } from './workspace-catalog';
 
-export const RESULT_SNAPSHOT_STORAGE_KEY = 'mingyu.v2.activeResultSnapshot';
+import { readHistoryResultVersion, RESULT_SNAPSHOT_STORAGE_KEY } from '../v2-ui/history-codec';
+export { RESULT_SNAPSHOT_STORAGE_KEY, pruneHistoryResultSnapshots } from '../v2-ui/history-codec';
 
 export type ResultMode = 'personal' | 'compatibility' | 'divination';
 
@@ -74,15 +76,13 @@ export interface StoredResultSnapshot {
   domainHint: TopDomainId;
   caseId?: string;
   recordId?: string;
+  recordUpdatedAt?: string;
+  caseUpdatedAt?: string;
   person?: unknown;
   partner?: unknown;
   question?: string;
   initialPayload?: Record<string, unknown>;
-  initialResult?: {
-    summary?: unknown;
-    prompt?: { text: string };
-    data?: unknown;
-  };
+  initialResult?: HistoryResultSnapshot;
   viewState?: ResultViewState;
   entryId?: string;
 }
@@ -848,7 +848,10 @@ export function saveResultSnapshot(snapshot: StoredResultSnapshot): void {
       })
       .sort((a, b) => a.savedAt - b.savedAt);
     while (keys.length >= RESULT_SNAPSHOT_LIMIT) storage.removeItem(keys.shift()!.key);
-    const raw = JSON.stringify({ ...snapshot, savedAt: Date.now() });
+    const recordUpdatedAt = snapshot.recordUpdatedAt ?? (snapshot.recordId && snapshot.mode !== 'compatibility'
+      ? readHistoryResultVersion(snapshot.initialResult, snapshot.recordId) : undefined);
+    const saved = { ...snapshot, recordUpdatedAt, savedAt: Date.now() };
+    const raw = JSON.stringify(saved);
     for (;;) {
       try {
         storage.setItem(key, raw);
@@ -859,8 +862,8 @@ export function saveResultSnapshot(snapshot: StoredResultSnapshot): void {
         storage.removeItem(oldest.key);
       }
     }
-    if (snapshot.mode !== 'divination') {
-      storage.setItem(key, JSON.stringify({ ...snapshot, initialResult: undefined, savedAt: Date.now() }));
+    if (snapshot.mode !== 'divination' || snapshot.activeMethod === 'astrolabe-range' || snapshot.activeMethod === 'qizheng-range') {
+      storage.setItem(key, JSON.stringify({ ...saved, initialResult: undefined }));
     }
   } catch {}
 }

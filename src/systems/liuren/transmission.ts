@@ -67,6 +67,7 @@ export interface LiurenGuaTiContext {
   initialGod?: string;
   yearBranch?: string;
   monthBranch?: string;
+  transmissionGods?: readonly string[];
   monthLeader?: string;
   noblemanBranch?: string;
   noblemanGroundBranch?: string;
@@ -108,6 +109,14 @@ function matchSanhe(context: LiurenGuaTiContext, expectedBranches: string[], con
     : null;
 }
 
+export function isLiurenCardinalBranch(branch: string) {
+  return branch === '子' || branch === '午' || branch === '卯' || branch === '酉';
+}
+
+function allCardinalTransmissions(branches: readonly string[]) {
+  return branches.length === 3 && branches.every(isLiurenCardinalBranch);
+}
+
 const REGISTERED_GUA_TI_RULES: LiurenGuaTiRule[] = [
   {
     id: 'san-jiao',
@@ -116,8 +125,23 @@ const REGISTERED_GUA_TI_RULES: LiurenGuaTiRule[] = [
     sourceTitle: '《六壬指南》卷一·三传课体',
     sourceUrl: LIUREN_GUIDE_VOLUME_ONE_URL,
     sourceQuote: '子午卯酉仲神全见于三传曰三交。',
-    detect: (context) =>
-      matchThreeOfBranchClass(context, ['子', '午', '卯', '酉'], '三传各为子午卯酉四仲之一'),
+    detect: ({ transmissionBranches }) => allCardinalTransmissions(transmissionBranches)
+      ? { branches: transmissionBranches, matchedConditions: ['三传各为子午卯酉四仲之一'] }
+      : null,
+  },
+  {
+    id: 'san-jiao-daquan',
+    name: '三交课',
+    category: '三传支类',
+    sourceTitle: '《六壬大全》卷九·三交课',
+    sourceUrl: 'https://zh.wikisource.org/wiki/六壬大全/9',
+    sourceQuote: '四仲日，支辰阴阳见仲，三传皆仲，仲神乘太阴或六合。',
+    detect: ({ dayBranch, fourLessons, transmissionBranches, transmissionGods }) => {
+      if (!dayBranch || !isLiurenCardinalBranch(dayBranch) || !fourLessons?.slice(2, 4).some((lesson) => isLiurenCardinalBranch(lesson.upper))
+        || !allCardinalTransmissions(transmissionBranches) || transmissionGods?.length !== 3
+        || !transmissionGods.some((god) => god === '太阴' || god === '六合')) return null;
+      return { branches: transmissionBranches, matchedConditions: ['四仲日且支辰阴阳见仲', '三传皆仲', '传乘太阴或六合'] };
+    },
   },
   {
     id: 'xuan-tai',

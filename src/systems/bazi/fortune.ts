@@ -1,23 +1,15 @@
 import { SolarTerm } from 'tyme4ts';
 import { getYearSixtyCycle, stepSixtyCycle } from '../ganzhi-foundation';
 import { getDivinationTime } from '../calendar';
-import { calculateDecadalTimeline, chinaParts, chinaTimestamp, shiftCivilYears } from '../luck';
+import { calculateDecadalTimeline, chinaParts } from '../luck';
 import { buildPillarFact, type BaziRules, type calculateBaziPillars } from './pillars';
-import { getMonthCommanderAt, termTimestamp } from './season';
+import { getMonthCommanderAt, termTimestamp, type BaziCommanderMode } from './season';
 import { buildFortuneEvidence } from './fortune-evidence';
+import { buildBaziDynamicTriggers, type BaziTriggerDirections } from './dynamic-triggers';
 import { calculateFortuneShensha } from './fortune-shensha';
 import type { BaziShenshaOptions } from './shensha';
 
 type Chart = Awaited<ReturnType<typeof calculateBaziPillars>>;
-
-function shiftCivilMonths(value: Parameters<typeof shiftCivilYears>[0], totalMonths: number) {
-  const rawMonth = value.month - 1 + totalMonths;
-  const year = value.year + Math.floor(rawMonth / 12);
-  const month = (rawMonth % 12) + 1;
-  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  const last = month === 2 ? (leap ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31;
-  return { ...value, year, month, day: Math.min(value.day, last) };
-}
 
 /** 已确定出生秒的大运、童限及各运十神等基础事实。 */
 export function calculateBaziFortune(chart: Chart, gender: 'male' | 'female', fortuneRule?: BaziRules['fortuneRule']) {
@@ -25,25 +17,13 @@ export function calculateBaziFortune(chart: Chart, gender: 'male' | 'female', fo
   const birthTimestamp = chart.basis.utcTimestamp;
   const timeline = calculateDecadalTimeline(birthTimestamp, gender, {
     yearStem: chart.pillars.year.gan,
-    monthPillar: chart.pillars.month.ganZhi,
+    monthPillar: chart.pillars.month.ganZhi, fortuneRule,
   });
   const master = chart.pillars.day.gan;
-  let { startAge, firstTimestamp, cycles } = timeline;
-  let rule = '按出生真实瞬时与节气计算，阳男阴女顺行、阴男阳女逆行；三日折一年，大运十年一交。';
-  if (fortuneRule === 'round-day') {
-    const roundedDays = Math.round(Math.abs(timeline.term.timestamp - birthTimestamp) / 86_400_000);
-    const years = Math.floor(roundedDays / 3);
-    const months = (roundedDays % 3) * 4;
-    startAge = { years, months, days: 0, hours: 0, minutes: 0 };
-    const first = shiftCivilMonths(timeline.birth, years * 12 + months);
-    firstTimestamp = chinaTimestamp(first);
-    cycles = timeline.cycles.map((cycle, index) => ({
-      ...cycle,
-      startTimestamp: chinaTimestamp(shiftCivilYears(first, index * 10)),
-      endTimestamp: chinaTimestamp(shiftCivilYears(first, (index + 1) * 10)),
-    }));
-    rule = '按出生真实瞬时与节气时差四舍五入取整日，阳男阴女顺行、阴男阳女逆行；三日折一年，不计余时，大运十年一交。';
-  }
+  const { startAge, firstTimestamp, cycles } = timeline;
+  const rule = fortuneRule === 'round-day'
+    ? '按出生真实瞬时与节气时差四舍五入取整日，阳男阴女顺行、阴男阳女逆行；三日折一年，不计余时，大运十年一交。'
+    : '按出生真实瞬时与节气计算，阳男阴女顺行、阴男阳女逆行；三日折一年，大运十年一交。';
   return { birthTimestamp, gender, direction: timeline.direction, term: timeline.term, startAge, firstTimestamp,
     childhood: firstTimestamp > birthTimestamp ? { startTimestamp: birthTimestamp, endTimestamp: firstTimestamp, endExclusive: true as const } : null,
     cycles: cycles.map((cycle) => ({ ...cycle, pillar: buildPillarFact(cycle.ganZhi, master, false, chart.basis.earthRule) })),
@@ -62,7 +42,12 @@ export function intersectBaziFortuneYear(year: number, fortunes: readonly Fortun
 }
 
 /** 依给定瞬时定位大运和北京时间流年、流月、流日、流时；不合成年份级事件结论。 */
-export function locateBaziFortune(chart: Chart, fortune: Fortune, timestamp: number, shenshaOptions?: BaziShenshaOptions) {
+export function locateBaziFortune(
+  chart: Chart,
+  fortune: Fortune,
+  timestamp: number,
+  shenshaOptions?: BaziShenshaOptions & { commanderMode?: BaziCommanderMode },
+) {
   if (!Number.isSafeInteger(timestamp) || timestamp % 1000 !== 0 || !Number.isFinite(new Date(timestamp).getTime())) throw new Error('岁运参考时刻须为整秒有效瞬时。');
   if (chart.basis.precision !== 'exact' || chart.basis.utcTimestamp !== fortune.birthTimestamp) throw new Error('岁运与本命出生瞬时不一致。');
   if (timestamp < fortune.birthTimestamp) throw new Error('岁运参考时刻不能早于出生。');
@@ -87,6 +72,18 @@ export function locateBaziFortune(chart: Chart, fortune: Fortune, timestamp: num
   ];
   return { timestamp, timezone: 'UTC+08:00' as const, cycle: cycle ?? null, inChildhood: Boolean(inChildhood), flowYear,
     year, month, day, hour, evidence: buildFortuneEvidence(chart.pillars, active), shensha: calculateFortuneShensha(chart.pillars, active, fortune.gender, shenshaOptions),
-    smallFortune: { nominalAge, pillar: buildPillarFact(smallCycle, master, false, earthRule) }, monthCommander: getMonthCommanderAt(timestamp),
+    smallFortune: { nominalAge, pillar: buildPillarFact(smallCycle, master, false, earthRule) },
+    monthCommander: getMonthCommanderAt(timestamp, shenshaOptions?.commanderMode),
     limitation: '流年按立春、流月按交节定位；流日与流时按北京时间计算。小运按本命时柱与所列虚岁顺逆推算。' };
+}
+
+/** 独立盘的指定时刻证据。共享定位函数继续供合盘等调用方使用。 */
+export function buildLocatedBaziDynamicTriggers(
+  chart: Chart & { usefulGod: BaziTriggerDirections },
+  located: ReturnType<typeof locateBaziFortune>,
+) {
+  return buildBaziDynamicTriggers(chart.pillars, {
+    dayun: located.cycle?.pillar, year: located.year, month: located.month,
+  }, chart.usefulGod, () => located.shensha.layers.some((layer) =>
+    layer.id === 'year' && layer.entries.some((entry) => entry.name === '羊刃')));
 }

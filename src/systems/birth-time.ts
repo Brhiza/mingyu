@@ -1,14 +1,17 @@
-import { LunarHour } from 'tyme4ts';
+import { getSolarDateFromLunarDate } from './lunar-calendar';
+import type { trueSolarTime } from './astronomy/true-solar';
 import {
-  assertFixedTimezoneHours,
+  BEIJING_TIMEZONE_HOURS,
   createUtcTimestamp,
+  shiftUtcTimestampByTimezone,
   formatCivilDateTime,
   getCivilDateTimeAtFixedOffset,
   createTimezoneOffsetReader,
   resolveCivilDayWindow,
   resolveCivilTime,
   type CivilDateTimeParts,
-} from './huangji/civil-time';
+} from './shared/civil-time';
+import { timezoneOffsetMinutes } from './time-offset';
 
 export interface BirthClock extends CivilDateTimeParts {
   calendar?: 'solar' | 'lunar';
@@ -58,11 +61,11 @@ export function checkChinaDst(
   const none: ChinaDstCheckResult = { inDst: false, offsetMinutes: 0, ambiguous: false, nonexistent: false };
   if (!(CHINA_DST_YEARS as readonly number[]).includes(year)) return none;
 
-  const t = Date.UTC(year, month - 1, day, hour, minute);
+  const t = createUtcTimestamp(year, month - 1, day, hour, minute);
   for (const { start, end } of CHINA_DST_RANGES) {
     if (start[0] !== year) continue;
-    const startMs = Date.UTC(start[0], start[1] - 1, start[2], start[3], 0);
-    const endMs = Date.UTC(end[0], end[1] - 1, end[2], end[3], 0);
+    const startMs = createUtcTimestamp(start[0], start[1] - 1, start[2], start[3], 0);
+    const endMs = createUtcTimestamp(end[0], end[1] - 1, end[2], end[3], 0);
 
     if (t >= startMs - HOUR_MS && t < startMs) {
       return { inDst: true, offsetMinutes: -60, ambiguous: false, nonexistent: true };
@@ -96,7 +99,9 @@ export function beijingLunarDateDiscrepancy(timestamp: number) {
   return lunarDateDiscrepancy(getCivilDateTimeAtFixedOffset(new Date(timestamp), 8));
 }
 
-export const chinaDstAdvisoryText = '出生时刻落于 1986–1991 年中国大陆历史夏令时区间（当前未启用夏令时校正）；若出生记录为当时夏令时钟表，实际标准北京时间应减 1 小时，可能影响时柱、起运或命宫，请核对后在设置中开启历史夏令时校正或选择中国标准时区。';
+export const chinaDstAdvisoryText = '出生时刻落于 1986–1991 年中国大陆历史夏令时区间（当前未启用夏令时校正）；若出生记录为当时夏令时钟表，实际标准北京时间应减 1 小时，可能影响时柱、起运或命宫，请核对后在出生地选择中国城市（使用对应历史时区）或于接口/命令行传入历史夏令时校正参数。';
+
+export const legacyChinaDstAdvisoryText = '出生时刻落于 1986–1991 年中国大陆历史夏令时区间（当前未启用夏令时校正）；若出生记录为当时夏令时钟表，实际标准北京时间应减 1 小时，可能影响时柱、起运或命宫，请核对后在设置中开启历史夏令时校正或选择中国标准时区。';
 
 /** 当东八区民用钟表落入 1986–1991 中国历史夏令时且未启用夏令时校正时返回提示。 */
 export function chinaDstAdvisory(
@@ -119,8 +124,7 @@ export function lunarToCivilDate(year: number, month: number, day: number, leapM
   if (year === 2057 && !leapMonth && ((month === 8 && day === 30) || month === 9)) {
     throw new Error('2057 年农历八月三十或九月的日期在不同历表中相差一天；请核对出生记录并使用公历日期。');
   }
-  const solar = LunarHour.fromYmdHms(year, leapMonth ? -month : month, day, 12, 0, 0).getSolarTime();
-  return { year: solar.getYear(), month: solar.getMonth(), day: solar.getDay() };
+  return getSolarDateFromLunarDate(year, leapMonth ? -month : month, day);
 }
 
 export function isBaziBirthRangeDuration(duration: number, timeStandard?: 'civil' | 'true-solar') {
@@ -128,12 +132,17 @@ export function isBaziBirthRangeDuration(duration: number, timeStandard?: 'civil
   return duration > 0 && duration <= (timeStandard === 'true-solar' ? 7_203_000 : 7_200_000);
 }
 
-export function birthTimezoneMinutes(timezone: number): number {
-  assertFixedTimezoneHours(timezone);
-  const minutes = timezone * 60;
-  const rounded = Math.round(minutes);
-  if (Math.abs(minutes - rounded) > 1e-9) throw new Error('当前排盘仅支持整分钟 UTC 偏移。');
-  return rounded;
+export const birthTimezoneMinutes = timezoneOffsetMinutes;
+
+// IANA backward links to Asia/Shanghai. Xinjiang's Asia/Urumqi and Asia/Kashgar have separate rules.
+const chinaHistoricalDstZones = new Set(['asia/shanghai', 'prc', 'asia/chongqing', 'asia/chungking', 'asia/harbin']);
+
+export function isChinaHistoricalDstZone(timeZoneId?: string): boolean {
+  return chinaHistoricalDstZones.has(timeZoneId?.trim().toLowerCase() ?? '');
+}
+
+export function birthTimezoneOrDefault(timezone?: number) {
+  return timezone ?? BEIJING_TIMEZONE_HOURS;
 }
 
 const chinaDstTransitions = CHINA_DST_RANGES.map(({ start, end }) => ({
@@ -147,20 +156,28 @@ const chinaDstCivilOffsetAt = (timestamp: number) =>
 export function resolveBirthCivilDay(
   day: Pick<CivilDateTimeParts, 'year' | 'month' | 'day'>,
   settings: Pick<BirthClock, 'timezone' | 'timeZoneId' | 'applyChinaDst'>,
+  options?: { legacyAsiaShanghaiDst?: boolean },
 ) {
   const zone = settings.timeZoneId?.trim();
   if (settings.timeZoneId !== undefined && !zone) throw new Error('IANA 时区名不能为空。');
-  const fixed = birthTimezoneMinutes(settings.timezone ?? 8) / 60;
+  const fixed = zone ? undefined : birthTimezoneMinutes(birthTimezoneOrDefault(settings.timezone)) / 60;
   validateChinaDstSettings(settings);
   const window = resolveCivilDayWindow({ ...day, ...(zone ? { timeZoneId: zone } : { timezone: fixed }) });
-  const readOffset = zone ? createTimezoneOffsetReader(zone) : () => fixed;
-  const offsetAt = (timestamp: number) => birthTimezoneMinutes(readOffset(timestamp)) / 60;
-  if (!settings.applyChinaDst) return { ...window, offsetAt, civilOffsetAt: offsetAt };
+  const readOffset = zone ? createTimezoneOffsetReader(zone) : () => fixed!;
+  const offsetAt = (timestamp: number) => {
+    const off = readOffset(timestamp);
+    // Asia/Shanghai 在 1986–1991 历史夏令时期间民用表快 1 小时（UTC+9），排盘基准仍归算回标准东八区（UTC+8）。
+    return !options?.legacyAsiaShanghaiDst && isChinaHistoricalDstZone(zone) && off === 9 ? 8 : off;
+  };
+  if (!settings.applyChinaDst) return { ...window, offsetAt, civilOffsetAt: readOffset };
 
   const civilOffsetAt = chinaDstCivilOffsetAt;
   // 历史换钟均远离午夜，午夜可用固定偏移下的瞬时核定所属时制。
-  const midnight = (timestamp: number) => timestamp - (civilOffsetAt(timestamp) - 8) * HOUR_MS;
-  return { startUtcMs: midnight(window.startUtcMs), endUtcMs: midnight(window.endUtcMs), offsetAt, civilOffsetAt };
+  const midnight = (timestamp: number) => shiftUtcTimestampByTimezone(timestamp, 8 - civilOffsetAt(timestamp));
+  const startUtcMs = midnight(window.startUtcMs);
+  const endUtcMs = midnight(window.endUtcMs);
+  return { startUtcMs, endUtcMs, endExclusive: true as const,
+    intervals: [{ startUtcMs, endUtcMs, endExclusive: true as const }], offsetAt, civilOffsetAt };
 }
 
 function validateChinaDstSettings(settings: Pick<BirthClock, 'timezone' | 'timeZoneId' | 'applyChinaDst'>) {
@@ -169,16 +186,10 @@ function validateChinaDstSettings(settings: Pick<BirthClock, 'timezone' | 'timeZ
   if (settings.timezone !== undefined && birthTimezoneMinutes(settings.timezone) !== 480) throw new Error('中国历史夏令时校正仅适用于东八区钟表时间。');
 }
 
-/** 指定民用时辰在当天所占的小时区间，晚子时截于午夜。 */
-export function civilShichenHours(index?: number) {
-  if (index !== undefined && (!Number.isInteger(index) || index < 0 || index > 12)) throw new Error('出生时辰索引须在 0 至 12 之间。');
-  const startHour = index === undefined || index === 0 ? 0 : 2 * index - 1;
-  const endHour = index === undefined || index === 12 ? 24 : index === 0 ? 1 : startHour + 2;
-  return { startHour, endHour };
-}
+export { civilShichenHours } from './shared/civil-time';
 
 /** 将公历或农历出生钟表解析为真实瞬时；冲突和夏令时歧义不作猜测。 */
-export function resolveBirthClock(birth: BirthClock) {
+export function resolveBirthClock(birth: BirthClock, options?: { legacyAsiaShanghaiDst?: boolean }) {
   if (!birth || !['solar', 'lunar'].includes(birth.calendar ?? 'solar')) throw new Error('出生历法须为公历或农历。');
   if (!['civil', 'true-solar'].includes(birth.timeStandard ?? 'civil')) throw new Error('未知出生时间标准。');
   if (birth.calendar !== 'lunar' && birth.leapMonth !== undefined) throw new Error('只有农历可指定闰月。');
@@ -188,15 +199,22 @@ export function resolveBirthClock(birth: BirthClock) {
   if (birth.calendar === 'lunar') {
     civil = { ...lunarToCivilDate(birth.year, birth.month, birth.day, birth.leapMonth), hour: birth.hour, minute: birth.minute, second: birth.second };
   }
-  const timezone = birth.timezone ?? (birth.timeZoneId ? undefined : 8);
-  const civilTime = resolveCivilTime({ ...civil, timezone: timezone === undefined ? undefined : birthTimezoneMinutes(timezone) / 60, timeZoneId: birth.timeZoneId });
-  const offsetMinutes = birthTimezoneMinutes(civilTime.timezone);
-  const utcTimestampAtOffset = createUtcTimestamp(civil.year, civil.month - 1, civil.day, civil.hour, civil.minute, civil.second)
-    - offsetMinutes * 60_000;
-  const resolved = {
-    ...civilTime, timezone: offsetMinutes / 60,
-    utcTimestamp: utcTimestampAtOffset, utcDateTime: new Date(utcTimestampAtOffset).toISOString(),
-  };
+  const timezone = birth.timeZoneId ? birth.timezone : birthTimezoneOrDefault(birth.timezone);
+  const resolved = resolveCivilTime({ ...civil,
+    timezone: birth.timeZoneId || timezone === undefined ? timezone : birthTimezoneMinutes(timezone) / 60,
+    timeZoneId: birth.timeZoneId,
+  });
+  if (!options?.legacyAsiaShanghaiDst && isChinaHistoricalDstZone(birth.timeZoneId) && resolved.timezone === 9) {
+    const localTime = getCivilDateTimeAtFixedOffset(new Date(resolved.utcTimestamp), 8);
+    return {
+      ...resolved,
+      localTime,
+      localDateTime: formatCivilDateTime(localTime),
+      timezone: 8,
+      civilTimezone: 9,
+      usedChinaDstCorrection: true,
+    };
+  }
   if (!birth.applyChinaDst) return resolved;
 
   const dst = checkChinaDst(civil.year, civil.month, civil.day, civil.hour, civil.minute);
@@ -225,14 +243,37 @@ export function resolveChinaDstCandidateClock(timestamp: number) {
 }
 
 /** 真太阳时用于日时钟表；不改变真实出生瞬时或年月节气基准。 */
-export async function correctBirthClock(birth: BirthClock, resolved: ReturnType<typeof resolveBirthClock>) {
-  if (birth.timeStandard !== 'true-solar') return { timestamp: resolved.utcTimestamp, correction: undefined };
+export async function correctBirthClock(birth: BirthClock, resolved: Pick<ReturnType<typeof resolveBirthClock>, 'utcTimestamp' | 'timezone'>) {
+  if (birth.timeStandard !== 'true-solar') return { timestamp: resolved.utcTimestamp, correction: undefined, dateLineDays: 0 };
   const { trueSolarTime } = await import('./astronomy/true-solar');
-  const solar = trueSolarTime(new Date(resolved.utcTimestamp), birth.longitude!);
-  const offsetCorrectionMinutes = 480 - birthTimezoneMinutes(resolved.timezone);
-  const longitudeCorrectionMinutes = solar.longitudeCorrectionMinutes + offsetCorrectionMinutes;
+  return applyBirthSolarCorrection(trueSolarTime(new Date(resolved.utcTimestamp), birth.longitude!), resolved.timezone);
+}
+
+export function birthSolarDateLineDays(longitude: number, timezone: number) {
+  // Only wrap neighboring civil zones. Other inputs may deliberately use a distant civil clock.
+  return timezone > 11 && longitude < -150 ? 1 : timezone <= -9 && longitude > 150 ? -1 : 0;
+}
+
+/** 将东八区口径的真太阳时结果转换为出生时区口径。 */
+export function applyBirthSolarCorrection(solar: ReturnType<typeof trueSolarTime>, timezone: number) {
+  const { longitude, equationOfTimeMinutes } = solar;
+  const dateLineDays = birthSolarDateLineDays(longitude, timezone);
+  const offsetCorrectionMs = (BEIJING_TIMEZONE_HOURS + dateLineDays * 24) * HOUR_MS - Math.round(timezone * HOUR_MS);
+  const longitudeCorrectionMinutes = solar.longitudeCorrectionMinutes + offsetCorrectionMs / 60_000;
   return {
-    timestamp: solar.effectiveTimestamp + offsetCorrectionMinutes * 60_000,
-    correction: { longitude: solar.longitude, longitudeCorrectionMinutes, equationOfTimeMinutes: solar.equationOfTimeMinutes, totalCorrectionMinutes: longitudeCorrectionMinutes + solar.equationOfTimeMinutes },
+    timestamp: solar.effectiveTimestamp + offsetCorrectionMs,
+    dateLineDays,
+    correction: { longitude, longitudeCorrectionMinutes, equationOfTimeMinutes, totalCorrectionMinutes: longitudeCorrectionMinutes + equationOfTimeMinutes },
   };
+}
+
+/** Reconstruct the clock recorded before the birth date-line correction was added. */
+export function legacyUnwrappedBirthClock(corrected: Awaited<ReturnType<typeof correctBirthClock>>) {
+  const { timestamp, correction, dateLineDays } = corrected;
+  if (!correction || !dateLineDays) return corrected;
+  const minutes = dateLineDays * 1440;
+  const longitudeCorrectionMinutes = correction.longitudeCorrectionMinutes - minutes;
+  return { timestamp: timestamp - minutes * 60_000, dateLineDays: 0, correction: {
+    ...correction, longitudeCorrectionMinutes, totalCorrectionMinutes: longitudeCorrectionMinutes + correction.equationOfTimeMinutes,
+  } };
 }

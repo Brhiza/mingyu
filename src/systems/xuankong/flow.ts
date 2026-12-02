@@ -1,10 +1,10 @@
-import { SolarDay, SolarTerm, SolarTime } from 'tyme4ts';
+import { SolarDay } from 'tyme4ts';
+import { getSolarDayHourPillars, getSolarTerm, getSolarTermPillarsAt, getSolarTermTime } from '../calendar';
 import { getSolarDayNineStar, isSolarDayNineStarYangDun } from '../almanac/rules';
-import { getBranchIndex, getMonthNineStar, getYearNineStar, getYearSixtyCycle } from '../ganzhi-foundation';
-import { resolveCivilTime } from '../huangji/civil-time';
+import { getBranchIndex, getMonthNineStar, getYearNineStar } from '../ganzhi-foundation';
+import { resolveCivilTime } from '../shared/civil-time';
 import { flyStars } from './foundation';
 
-const jieNames = ['小寒', '立春', '惊蛰', '清明', '立夏', '芒种', '小暑', '立秋', '白露', '寒露', '立冬', '大雪'] as const;
 const starNames = ['一白', '二黑', '三碧', '四绿', '五黄', '六白', '七赤', '八白', '九紫'];
 
 function annual(year: number) {
@@ -18,30 +18,34 @@ export function yearFlyingStar(year: number) {
   return { ...annual(year), rule: '以所指定立春节气年取年紫白，顺飞九宫。' };
 }
 
-/** 日期精度的流月以北京时间正午所属节气年及节气月为准。 */
-export function monthFlyingStar(year: number, month: number, day: number) {
-  if (!Number.isInteger(year) || year < 1900 || year > 2100) throw new Error('流月年份须在 1900 至 2100 之间。');
-  resolveCivilTime({ year, month, day, hour: 12, minute: 0, second: 0, timezone: 8 });
-  const date = SolarDay.fromYmd(year, month, day), jie = SolarTerm.fromName(year, jieNames[month - 1]);
-  const noon = SolarTime.fromYmdHms(year, month, day, 12, 0, 0), jieTime = jie.getJulianDay().getSolarTime();
-  const onJieDay = date.subtract(jie.getSolarDay()) === 0;
-  const effective = onJieDay && noon.isBefore(jieTime) ? date.next(-1) : date;
-  const cycleMonth = effective.getSixtyCycleDay().getSixtyCycleMonth();
-  const solarTermYear = cycleMonth.getSixtyCycleYear().getYear();
-  const yearBranch = getYearSixtyCycle(solarTermYear)[1];
-  const monthBranch = cycleMonth.getSixtyCycle().getEarthBranch().getName();
+/** 按给定瞬时所属节气月取月紫白。 */
+export function monthFlyingStarAt(utcTimestamp: number) {
+  const pillars = getSolarTermPillarsAt(utcTimestamp);
+  const { solarTermYear } = pillars;
+  const yearBranch = pillars.year[1];
+  const monthBranch = pillars.month[1];
   const centerStar = getMonthNineStar(yearBranch, monthBranch);
-  return { date: { year, month, day }, solarTermYear, monthBranch,
-    centerStar, starName: starNames[centerStar - 1], plate: flyStars(centerStar, '顺飞'), yearPlate: annual(solarTermYear),
-    rule: `按北京时间正午所属节气月取月紫白${onJieDay ? `；该日${jie.getName()}交节，前后可能属不同节气月` : ''}。` };
+  return { solarTermYear, monthBranch,
+    centerStar, starName: starNames[centerStar - 1], plate: flyStars(centerStar, '顺飞'), yearPlate: annual(solarTermYear) };
+}
+
+/** 流月按北京时间所给整点取盘；日期精度取正午。 */
+export function monthFlyingStar(year: number, month: number, day: number, hour?: number) {
+  if (!Number.isInteger(year) || year < 1900 || year > 2100) throw new Error('流月年份须在 1900 至 2100 之间。');
+  const instant = resolveCivilTime({ year, month, day, hour: hour ?? 12, minute: 0, second: 0, timezone: 8 }).utcTimestamp;
+  const jie = getSolarTerm(year, month * 2 - 1);
+  const jieDay = getSolarTermTime(jie).getSolarDay();
+  const onJieDay = jieDay.getMonth() === month && jieDay.getDay() === day;
+  return { date: { year, month, day, ...(hour !== undefined ? { hour } : {}) }, ...monthFlyingStarAt(instant),
+    rule: `按北京时间${hour === undefined ? '正午' : `${hour}时`}所属节气月取月紫白${onJieDay ? `；该日${jie.getName()}交节，前后可能属不同节气月` : ''}。` };
 }
 
 /** 冬至至夏至前（含跨公历年冬至后）为阳遁顺飞，夏至至冬至前为阴遁逆飞。 */
 function isYangDunSolarDay(solarDay: SolarDay): boolean {
   const year = solarDay.getYear();
-  const prevDongZhi = SolarTerm.fromIndex(year, 0).getSolarDay();
-  const xiaZhi = SolarTerm.fromIndex(year, 12).getSolarDay();
-  const nextDongZhi = SolarTerm.fromIndex(year + 1, 0).getSolarDay();
+  const prevDongZhi = getSolarTermTime(getSolarTerm(year, 0)).getSolarDay();
+  const xiaZhi = getSolarTermTime(getSolarTerm(year, 12)).getSolarDay();
+  const nextDongZhi = getSolarTermTime(getSolarTerm(year + 1, 0)).getSolarDay();
   return !solarDay.isBefore(nextDongZhi) || (!solarDay.isBefore(prevDongZhi) && solarDay.isBefore(xiaZhi));
 }
 
@@ -68,10 +72,9 @@ export function dayFlyingStar(year: number, month: number, day: number) {
 export function hourFlyingStar(year: number, month: number, day: number, hour: number, hourDunMode: 'solstice' | 'nearest-jiazi' = 'solstice') {
   if (!Number.isInteger(year) || year < 1900 || year > 2100) throw new Error('流时年份须在 1900 至 2100 之间。');
   resolveCivilTime({ year, month, day, hour, minute: 0, second: 0, timezone: 8 });
-  const solarTime = SolarTime.fromYmdHms(year, month, day, hour, 0, 0);
-  const solarDay = solarTime.getSolarDay();
+  const solarDay = SolarDay.fromYmd(year, month, day);
   const isYangDun = hourDunMode === 'nearest-jiazi' ? isSolarDayNineStarYangDun(solarDay) : isYangDunSolarDay(solarDay);
-  const dayBranch = solarTime.getSixtyCycleHour().getDay().getEarthBranch().getName();
+  const dayBranch = getSolarDayHourPillars({ year, month, day, hour }).day[1];
   const hourBranchIndex = Math.floor((hour + 1) / 2) % 12;
   const baseIdx = [8, 5, 2][getBranchIndex(dayBranch) % 3];
   const rawIndex = isYangDun ? 8 + hourBranchIndex - baseIdx : baseIdx - hourBranchIndex;

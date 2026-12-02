@@ -26,8 +26,11 @@ import {
 } from '../../../remote-assets';
 import {
   downloadLocalDataBackupAsync,
+  HISTORY_DB_BACKUP_UNAVAILABLE,
   importLocalDataBackupAsync,
+  type LocalDataImportSummary,
 } from '../../../v2-ui/data-backup';
+import { COMPATIBILITY_RECORDS_STORAGE_KEY } from '../../../v2-ui/history-codec';
 import { loadGlobalRules, type GlobalRulesSettings } from '../../../web-settings';
 import { usePwaStatus } from '../../hooks/usePwaStatus';
 
@@ -50,7 +53,9 @@ export function SettingsDataTab({
   const [backupNotice, setBackupNotice] = React.useState<{
     tone: 'good' | 'warn';
     text: string;
+    invalidCases?: LocalDataImportSummary['invalidCaseRecords'];
   } | null>(null);
+  const [canExportLocalOnly, setCanExportLocalOnly] = React.useState(false);
   const [cacheStats, setCacheStats] = React.useState<CachedAssetPackageStat[]>([]);
   const [cacheBusy, setCacheBusy] = React.useState(false);
   const [storageBytes, setStorageBytes] = React.useState<number>(0);
@@ -77,6 +82,7 @@ export function SettingsDataTab({
   React.useEffect(() => {
     if (!open) return;
     setBackupNotice(null);
+    setCanExportLocalOnly(false);
     void refreshCacheStats();
     void refreshStorageUsage();
   }, [open, refreshCacheStats, refreshStorageUsage]);
@@ -189,6 +195,7 @@ export function SettingsDataTab({
             variant="secondary"
             size="sm"
             onClick={async () => {
+              setCanExportLocalOnly(false);
               try {
                 const { fileName, itemCount } = await downloadLocalDataBackupAsync();
                 setBackupNotice({
@@ -199,9 +206,13 @@ export function SettingsDataTab({
                       : `已生成空备份：${fileName}`,
                 });
               } catch (err) {
+                const dbUnavailable = (err as { code?: string } | null)?.code === HISTORY_DB_BACKUP_UNAVAILABLE;
+                setCanExportLocalOnly(dbUnavailable);
                 setBackupNotice({
                   tone: 'warn',
-                  text: err instanceof Error ? err.message : '导出备份失败。',
+                  text: dbUnavailable
+                    ? '无法读取 IndexedDB 中的完整占卜历史，未能验证完整备份。可先点击「仅导出本地备份」保存当前本地数据。'
+                    : err instanceof Error ? err.message : '导出备份失败。',
                 });
               }
             }}
@@ -209,6 +220,33 @@ export function SettingsDataTab({
             <Download className="h-3.5 w-3.5" />
             <span>导出备份</span>
           </Button>
+          {canExportLocalOnly ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={async () => {
+                try {
+                  const { fileName, itemCount } = await downloadLocalDataBackupAsync(undefined, { localOnly: true });
+                  setCanExportLocalOnly(false);
+                  setBackupNotice({
+                    tone: 'warn',
+                    text: itemCount > 0
+                      ? `已仅导出本地备份（不含未能读取的 IndexedDB 历史）：${fileName}`
+                      : `已仅生成本地空备份：${fileName}`,
+                  });
+                } catch (err) {
+                  setBackupNotice({
+                    tone: 'warn',
+                    text: err instanceof Error ? err.message : '导出本地备份失败。',
+                  });
+                }
+              }}
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>仅导出本地备份</span>
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="secondary"
@@ -233,13 +271,15 @@ export function SettingsDataTab({
                 onRulesRestored(loadGlobalRules());
                 setBackupNotice({
                   tone: res.failedItems.length ? 'warn' : 'good',
+                  invalidCases: res.invalidCaseRecords,
                   text: `已导入：档案 ${res.personalCasesAdded} · 合盘 ${res.compatibilityAdded} · 历史 ${res.historyAdded} · 对话 ${res.chatSessionsAdded} · 设置 ${res.settingsRestored}` +
-                    (res.failedItems.length ? `。部分条目未能恢复：${res.failedItems.join('、')}` : ''),
+                    (res.historySkippedCapacity ? `。历史记录已达到容量上限，跳过 ${res.historySkippedCapacity} 条，已保留本机原有历史` : '') +
+                    (res.failedItems.length ? '。部分条目格式有误、与现有数据冲突或无法保存。' : ''),
                 });
-              } catch (err) {
+              } catch {
                 setBackupNotice({
                   tone: 'warn',
-                  text: err instanceof Error ? err.message : '导入备份失败。',
+                  text: '导入备份失败，请检查文件和浏览器存储空间。',
                 });
               }
             }}
@@ -256,6 +296,19 @@ export function SettingsDataTab({
           >
             {backupNotice.text}
           </p>
+        ) : null}
+        {backupNotice?.invalidCases?.length ? (
+          <details className="text-xs text-[var(--text-secondary)]">
+            <summary className="cursor-pointer">档案导入错误（{backupNotice.invalidCases.length} 条）</summary>
+            <ul className="grid gap-1 pl-5">
+              {backupNotice.invalidCases.map(({ key, index, id, message }) => (
+                <li key={`${key}:${index}`}>
+                  {key === COMPATIBILITY_RECORDS_STORAGE_KEY ? '合盘' : '个人档案'}第 {index + 1} 条
+                  {id ? `（${id}）` : ''} {message}
+                </li>
+              ))}
+            </ul>
+          </details>
         ) : null}
       </section>
 

@@ -1,4 +1,4 @@
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import ts from 'typescript';
@@ -42,12 +42,15 @@ if (!requestedMethods.length) {
   throw new Error('用法：node scripts/build-cli-variant.mjs --preset <预设名> 或 --methods <方法1,方法2> [--name <输出后缀>]');
 }
 const keepMethods = new Set(requestedMethods);
+if ([...keepMethods].every((method) => method === 'random-divination')) {
+  throw new Error('精简包须包含至少一种可执行术数；random-divination 需要同时包含候选术数。');
+}
 const suffix = values.name ?? values.preset ?? requestedMethods[0];
 if (!/^[a-z0-9][a-z0-9_-]*$/i.test(suffix)) {
   throw new Error(`无效的输出后缀：${suffix}`);
 }
 
-function pruneMethodTable(code, file, tableName) {
+function methodTable(code, file, tableName) {
   const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
   const table = source.statements
     .filter(ts.isVariableStatement)
@@ -59,28 +62,18 @@ function pruneMethodTable(code, file, tableName) {
     throw new Error(`${file} 中找不到方法表 ${tableName}`);
   }
 
-  const available = new Set();
-  const replacements = [];
-  for (const property of object.properties) {
+  return object.properties.map((property) => {
     if (!ts.isPropertyAssignment(property) || !(ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))) {
       throw new Error(`无法裁剪 ${tableName} 中的属性：${property.getText(source)}`);
     }
-    const method = property.name.text;
-    available.add(method);
-    if (!keepMethods.has(method)) {
-      replacements.push({
-        start: property.initializer.getStart(source),
-        end: property.initializer.end,
-        text: `async () => { throw new Error(${JSON.stringify(`当前单科精简包未包含术数：${method}`)}); }`,
-      });
-    }
-  }
-  if (tableName === 'calculators') {
-    const unknown = [...keepMethods].filter((method) => !available.has(method));
-    if (unknown.length) throw new Error(`未知术数：${unknown.join(', ')}`);
-  }
+    return { method: property.name.text, start: property.initializer.getStart(source), end: property.initializer.end };
+  });
+}
 
-  for (const { start, end, text } of replacements.reverse()) {
+function pruneMethodTable(code, file, tableName) {
+  const omitted = methodTable(code, file, tableName).filter(({ method }) => !keepMethods.has(method));
+  for (const { method, start, end } of omitted.reverse()) {
+    const text = `async () => { throw new Error(${JSON.stringify(`当前单科精简包未包含术数：${method}`)}); }`;
     code = code.slice(0, start) + text + code.slice(end);
   }
   return { code, map: null };
@@ -98,16 +91,15 @@ const prunePlugin = {
     if (handlerFile) {
       return pruneMethodTable(code, file, `${handlerFile[1]}Handlers`);
     }
-    if (file.endsWith('/src/cli.ts')) {
-      const original = "import { enabledMethods } from './mcp';";
-      if (!code.includes(original)) throw new Error('CLI 中找不到 enabledMethods 导入。');
-      return { code: code.replace(original, `const enabledMethods = () => ${JSON.stringify([...keepMethods])};`), map: null };
-    }
     return null;
   },
 };
 
 const rootDir = resolve(import.meta.dirname, '..');
+const calculatorFile = join(rootDir, 'src', 'calculate.ts');
+const available = new Set(methodTable(readFileSync(calculatorFile, 'utf8'), calculatorFile, 'calculators').map(({ method }) => method));
+const unknown = [...keepMethods].filter((method) => !available.has(method));
+if (unknown.length) throw new Error(`未知术数：${unknown.join(', ')}`);
 const outDir = values['out-dir'] ? resolve(values['out-dir']) : join(rootDir, 'dist-cli');
 const fileName = `mingyu-${suffix}.mjs`;
 
@@ -116,7 +108,7 @@ await build({
   configFile: false,
   publicDir: false,
   logLevel: 'warn',
-  define: { __MINGYU_BROWSER_ASSETS__: 'false', __MINGYU_WORKER_ASSETS__: 'false' },
+  define: { __MINGYU_BROWSER_ASSETS__: 'false', __MINGYU_WORKER_ASSETS__: 'false', __MINGYU_CLI_METHODS__: JSON.stringify([...keepMethods]) },
   ssr: { target: 'node', noExternal: true },
   plugins: [prunePlugin, cliLicensePlugin(rootDir)],
   build: {

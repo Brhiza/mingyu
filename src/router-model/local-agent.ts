@@ -8,7 +8,8 @@
  * 4. runLocalAgentPlan      — 按需懒加载分类器权重，输出完整本地 Agent 选盘与填表计划
  */
 
-import type { Method } from '../core';
+import type { Method } from '../method-meta';
+import { SYNASTRY_METHODS } from '../method-registry';
 import {
   parseQuestionContext,
   type ParsedQuestionContext,
@@ -31,7 +32,13 @@ import {
   type RecommendedFrameworkResult,
 } from './frameworks';
 import type { RouterResult } from './index';
-import { detectExplicitDivinationIntent, METHOD_LABELS, type MethodId, type RouterInput } from './features';
+import {
+  detectExplicitDivinationIntent,
+  METHOD_LABELS,
+  NATAL_METHODS,
+  type MethodId,
+  type RouterInput,
+} from './features';
 import { EXCLUDED_ROUTER_METHODS, loadLocalRouterDefaults, loadLocalRouterDisabledMethods } from './local-preferences';
 
 export {
@@ -412,7 +419,7 @@ export async function runLocalAgentPlan(
     const existing = list.find((r) => r.method === target);
     const promoted = existing ?? {
       method: target,
-      label: METHOD_LABELS[target] ?? target,
+      label: METHOD_LABELS[target],
       confidence: 0.92,
       reason,
       missingInfoHint: '',
@@ -435,15 +442,13 @@ export async function runLocalAgentPlan(
   // 识别双人生辰时优先合盘，保留用户明确点名的方法。
   if (!explicitMethod && extracted.profiles.length >= 2) {
     const first = recommendations[0]?.method;
-    if (first !== 'bazi-synastry' && first !== 'ziwei-synastry' && first !== 'astrolabe-synastry') {
-      const targetSynastry = (
-        ['bazi-synastry', 'ziwei-synastry', 'astrolabe-synastry'] as MethodId[]
-      ).find((m) => !disabledSet.has(m));
+    if (!first || !SYNASTRY_METHODS.has(first)) {
+      const targetSynastry = [...SYNASTRY_METHODS].find((m) => !disabledSet.has(m));
       if (targetSynastry) {
         recommendations = promoteMethod(
           recommendations,
           targetSynastry,
-          `已识别双方完整生辰资料，优先使用「${METHOD_LABELS[targetSynastry] ?? targetSynastry}」对比契合度与流年。`,
+          `已识别双方完整生辰资料，优先使用「${METHOD_LABELS[targetSynastry]}」对比契合度与流年。`,
         );
       }
     }
@@ -464,25 +469,16 @@ export async function runLocalAgentPlan(
     !/(?:四柱反推|反推日期|起名|取名|测名|改名)/.test(effectiveQuestion)
   ) {
     const first = recommendations[0]?.method;
-    const natalCandidates: MethodId[] = [
-      'bazi',
-      'ziwei',
-      'bazi-ziwei',
-      'astrolabe',
-      'qizheng',
-      'minglu',
-      'qimen-lifetime',
-    ];
-    const isNatal = first !== undefined && natalCandidates.includes(first);
+    const isNatal = first !== undefined && NATAL_METHODS.includes(first);
     const activePreferredChart =
       preferredChart && !disabledSet.has(preferredChart) ? preferredChart : null;
     const targetNatal =
-      activePreferredChart ?? natalCandidates.find((m) => !disabledSet.has(m)) ?? null;
+      activePreferredChart ?? NATAL_METHODS.find((m) => !disabledSet.has(m)) ?? null;
     if (targetNatal && (!isNatal || (activePreferredChart && first !== activePreferredChart))) {
       recommendations = promoteMethod(
         recommendations,
         targetNatal,
-        `已识别完整生辰资料，优先使用「${METHOD_LABELS[targetNatal] ?? targetNatal}」。`,
+        `已识别完整生辰资料，优先使用「${METHOD_LABELS[targetNatal]}」。`,
       );
     }
   }
@@ -501,7 +497,7 @@ export async function runLocalAgentPlan(
   const mode = extracted.isTwoPerson
     ? 'compatibility'
     : primaryMethod &&
-        ['bazi-synastry', 'ziwei-synastry', 'astrolabe-synastry'].includes(primaryMethod)
+        SYNASTRY_METHODS.has(primaryMethod)
       ? 'compatibility'
       : 'personal';
 

@@ -1,3 +1,4 @@
+import { sameJsonValue } from '../json-value';
 import type { z } from 'zod';
 import type { lenormandInput } from '../schema';
 import reference from './lenormand-data.json';
@@ -267,7 +268,8 @@ function buildCombinations(spreadType: Spread, cards: Card[]): Combination[] {
       const rowDistance = Math.abs(first.row! - second.row!);
       const columnDistance = Math.abs(first.column! - second.column!);
       if (rowDistance > 1 || columnDistance > 1 || rowDistance + columnDistance === 0) continue;
-      if (spreadType === 'nine' && (first.column! > second.column! || (first.column === second.column && first.row! > second.row!))) {
+      // 两条对角线均按左到右读，纵线按上到下读。
+      if (first.column! > second.column!) {
         [first, second] = [second, first];
       }
       candidates.push({ first, second, rowDistance, columnDistance, relation: rowDistance === 0 ? '横向相邻' : columnDistance === 0 ? '纵向相邻' : '对角相邻' });
@@ -275,9 +277,7 @@ function buildCombinations(spreadType: Spread, cards: Card[]): Combination[] {
   }
   return candidates.flatMap(({ first, second, relation, rowDistance, columnDistance }) => {
     const direct = `${first.name}+${second.name}`, reverse = `${second.name}+${first.name}`;
-    const backwards = spreadType === 'grandTableau' && first.column! > second.column!;
-    const matched = fixed[direct] && (!backwards || !directional.has(direct))
-      ? fixed[direct] : (!directional.has(reverse) ? fixed[reverse] : undefined);
+    const matched = fixed[direct] ?? (!directional.has(reverse) ? fixed[reverse] : undefined);
     const person = ['男士', '女士'].includes(first.name) || ['男士', '女士'].includes(second.name);
     if (spreadType === 'grandTableau' && !matched && !person) return [];
     const firstMeaning = first.meaning.replace(/[。！？]$/u, '');
@@ -375,6 +375,16 @@ function analyze(spreadType: Spread, cards: Card[], combinations: Combination[],
   };
 }
 
+const drawMethods = ['用户逐张抽取牌面', '用户按牌位手工录入', 'Fisher-Yates 洗牌后依牌位顺序取顶牌'];
+
+function drawOrder(cards: Card[]): Data['draw']['order'] {
+  return cards.map((card, index) => ({
+    index: index + 1, position: card.position, cardId: card.id, cardName: card.name,
+    ...(card.house ? { house: card.house } : {}),
+    ...(card.row ? { row: card.row, column: card.column } : {}),
+  }));
+}
+
 export function calculateLenormand(input: Input, now: string, randomSource?: () => number) {
   const spreadType = input.lenormand?.spread ?? 'single';
   const spread = reference.spreads[spreadType];
@@ -395,8 +405,8 @@ export function calculateLenormand(input: Input, now: string, randomSource?: () 
   const evidenceAnalysis = analyze(spreadType, cards, combinations, grandTableauLayout);
   const draw = {
     deckSize: reference.cards.length,
-    method: supplied ? input.lenormand?.selectionMode === 'interactive' ? '用户逐张抽取牌面' : '用户按牌位手工录入' : 'Fisher-Yates 洗牌后依牌位顺序取顶牌',
-    order: cards.map((card, index) => ({ index: index + 1, position: card.position, cardId: card.id, cardName: card.name, ...(card.house ? { house: card.house } : {}), ...(card.row ? { row: card.row, column: card.column } : {}) })),
+    method: supplied ? drawMethods[input.lenormand?.selectionMode === 'interactive' ? 0 : 1] : drawMethods[2],
+    order: drawOrder(cards),
   };
   const data: Data = {
     spreadType, spreadName: spread.name, cards, combinations, ...(grandTableauLayout ? { grandTableauLayout } : {}),
@@ -413,12 +423,16 @@ export function calculateLenormand(input: Input, now: string, randomSource?: () 
 }
 
 /** Saved charts are supplied by callers; reconstruct facts from validated card IDs. */
-export function promptForLenormand(value: unknown, question: string, options: Input['prompt'], now: string) {
+export function promptForLenormand(value: unknown, question: string, options: Input['prompt'], now: string, savedCurrentTime?: string) {
   const data = (value && typeof value === 'object' ? value : undefined) as Data | undefined;
   if (!data || !Object.hasOwn(reference.spreads, data.spreadType) || !Array.isArray(data.cards)) throw new Error('雷诺曼牌阵资料不完整。');
   const spread = reference.spreads[data.spreadType];
   if (data.spreadName !== spread.name) throw new Error('牌阵名称与牌阵类型不一致。');
   if (data.cards.some((card) => !card || typeof card !== 'object' || !Number.isInteger(card.id))) throw new Error('雷诺曼牌面资料格式无效。');
+  if (!Number.isInteger(data.timestamp) || !Number.isFinite(new Date(data.timestamp).getTime())
+    || (savedCurrentTime !== undefined && Date.parse(savedCurrentTime) !== data.timestamp)) {
+    throw new Error('雷诺曼抽牌时间戳与保存时刻不一致或无效。');
+  }
   const grandTableauLayout = resolveGrandTableauLayout(data.spreadType, data.grandTableauLayout);
   const cards = placeCards(data.spreadType, data.cards.map((card) => card.id), grandTableauLayout);
   for (let index = 0; index < cards.length; index++) {
@@ -427,6 +441,10 @@ export function promptForLenormand(value: unknown, question: string, options: In
       if (actual[key] !== expected[key]) throw new Error(`第 ${index + 1} 张牌的 ${key} 与标准牌面不一致。`);
     }
     if (JSON.stringify(actual.keywords) !== JSON.stringify(expected.keywords)) throw new Error(`第 ${index + 1} 张牌的关键词与标准牌面不一致。`);
+  }
+  if (data.draw?.deckSize !== reference.cards.length || !drawMethods.includes(data.draw.method)
+    || !sameJsonValue(data.draw.order, drawOrder(cards))) {
+    throw new Error('雷诺曼抽牌记录 draw.order 与牌面不一致。');
   }
   const combinations = buildCombinations(data.spreadType, cards);
   const evidence = analyze(data.spreadType, cards, combinations, grandTableauLayout);

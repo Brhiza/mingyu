@@ -15,7 +15,7 @@ import {
   buildPersonalChartPayload,
 } from '../src/v2-ui/chart-payloads';
 import { COMPATIBILITY_CHART_TABS, PERSONAL_CHART_TABS } from '../src/v2-ui/chart-tabs';
-import { ALL_COMPAT_SYSTEMS, assembleMultiCompatResult, type CompatComputedEntry } from '../src/v2-ui/multi-compat';
+import { ALL_COMPAT_SYSTEMS, assembleMultiCompatResult, restoreMultiCompatData, runMultiCompat, type CompatComputedEntry } from '../src/v2-ui/multi-compat';
 
 test('统一出生资料完善度检测：仅生日 / 缺出生地 / 完整资料逐项提示与全盘兼容校验', () => {
   const dateOnly = createDefaultPersonalCase({
@@ -150,4 +150,46 @@ test('综合合盘总览聚合：汇总 7 项分盘结果与提示词且不编�
   assert.match(assembled.prompt.text, /【人类图合图】/);
   assert.match(assembled.prompt.text, /【印占合盘】[\s\S]*【双人八部合婚】/);
   assert.match(assembled.prompt.text, /严禁编造跨体系百分比或打分公式/);
+});
+
+test('印占极点拒算时保留其他卡片，单项重试复用成功结果', async () => {
+  const polar = createDefaultPersonalCase({ latitude: 90, longitude: 0 });
+  const partner = createDefaultPersonalCase();
+  const opts = { cache: new Map<string, CompatComputedEntry>() };
+  const params = {
+    person1: polar,
+    person2: partner,
+    selectedSystems: ['vedic', 'maya'] as ['vedic', 'maya'],
+    relationship: 'general' as const,
+    question: '相处建议',
+  };
+  const initial = await runMultiCompat({ ...params, options: opts });
+  assert.deepEqual(initial.result.data.cards.map(({ systemId }) => systemId), ['maya']);
+  assert.deepEqual(initial.result.data.errors.map(({ systemId }) => systemId), ['vedic']);
+  assert.match(initial.result.data.errors[0]!.reason, /地理极点/);
+  assert.deepEqual(restoreMultiCompatData(initial.result.data, polar, partner), initial.result.data);
+  opts.cache.clear();
+  const retried = await runMultiCompat({
+    ...params, options: { ...opts, retry: { systemId: 'vedic', previous: initial.result.data } },
+  });
+  assert.equal(retried.computedMap.maya, initial.computedMap.maya);
+  assert.equal(opts.cache.size, 0);
+  assert.deepEqual(retried.result.data.errors, initial.result.data.errors);
+});
+
+test('模糊时辰和缺坐标保留在印占总览与提示词，残缺快照须重算', () => {
+  const person = createDefaultPersonalCase({ birthTimeKind: 'range', timeIndex: 7 });
+  const entry: CompatComputedEntry = { systemId: 'vedic', payload: {}, result: { summary: { lines: ['八部合婚'] } } };
+  const { data, prompt } = assembleMultiCompatResult({
+    person1: person, person2: person, relationship: 'marriage', question: '相处建议',
+    selectedSystems: ['vedic'], computedMap: { vedic: entry },
+  });
+  const card = data.cards[0]!;
+  assert.match(card.precisionNote ?? '', /按时辰估算，地点为估算，宫位与合婚分数可能变化/);
+  assert.ok(prompt.text.includes(card.precisionNote!));
+  assert.ok(restoreMultiCompatData(data, person, person));
+  assert.equal(restoreMultiCompatData({ ...data, cards: undefined }), undefined);
+  assert.equal(restoreMultiCompatData({ ...data, selectedSystems: undefined }), undefined);
+  assert.equal(restoreMultiCompatData({ ...data, cards: [{ ...card, headline: undefined }] }), undefined);
+  assert.equal(restoreMultiCompatData({ ...data, cards: [{ ...card, precisionNote: undefined }] }, person, person), undefined);
 });

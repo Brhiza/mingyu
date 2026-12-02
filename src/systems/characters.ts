@@ -1,4 +1,5 @@
 import type { CharacterIndexData, CharacterIndexLoader, CharacterShardLoader } from '../character-data';
+import { freezeJsonValue } from '../json-value';
 import { characterEntries, loadCharacterIndexData } from './character-shards';
 
 export interface CharacterDetail {
@@ -20,9 +21,11 @@ export interface CharacterDictionary {
 
 function buildDictionary({ index, searchOrder }: CharacterIndexData): CharacterDictionary {
   const glyphs = Object.freeze({ ...index.glyphs });
+  const rows = freezeJsonValue(index.records.map((row) => Object.isFrozen(row) ? row : [...row] as typeof row));
+  const order = Object.freeze([...searchOrder]);
   const details: CharacterDetail[] = [];
   const detailAt = (id: number) => details[id] ??= (() => {
-    const row = index.records[id];
+    const row = rows[id];
     const [char, simplified, traditional, kangxiStrokes, radical, wuxing, pinyin, simplifiedStrokes, traditionalStrokes, structure, kangxiVolume, kangxiSection, common, readingNote, strokeNote] = row;
     return Object.freeze({
       char, simplified, traditional, kangxiStrokes,
@@ -40,8 +43,8 @@ function buildDictionary({ index, searchOrder }: CharacterIndexData): CharacterD
     return id === undefined ? null : { ...detailAt(id) };
   };
   const readings: Array<readonly string[] | undefined> = [];
-  const searchReadings = (id: number) => readings[id] ??= Object.freeze(normalizePinyin(index.records[id][6] ?? '').split(/[^a-zv]+/));
-  return Object.freeze({ glyphs, rows: index.records, detailAt, searchOrder, recordId, metadata, searchReadings });
+  const searchReadings = (id: number) => readings[id] ??= Object.freeze(normalizePinyin(rows[id][6] ?? '').split(/[^a-zv]+/));
+  return Object.freeze({ glyphs, rows, detailAt, searchOrder: order, recordId, metadata, searchReadings });
 }
 
 let defaultDictionaryPromise: Promise<CharacterDictionary> | undefined;

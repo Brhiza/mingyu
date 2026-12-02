@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { normalizeTrigram } from '../systems/zhouyi-text';
 import { base, baziBirth, baziBirthRange, calendarClock, requiredQuestion, uniqueArray, wholeSecondIso } from './shared';
 
 export const zhouyiInput = z.object({
@@ -6,13 +7,14 @@ export const zhouyiInput = z.object({
   query: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('hexagram'), id: z.number().int().min(1).max(64).optional(), name: z.string().trim().min(1).max(12).optional(),
       line: z.number().int().min(1).max(6).optional().describe('仅返回指定爻位，从初爻到上爻依次为 1–6。') }).strict()
-      .refine((value) => (value.id === undefined) !== (value.name === undefined), '卦序与卦名须且只能提供一项。'),
+      .refine((value) => (value.id === undefined) !== (value.name === undefined), '卦序与卦名须且只能提供一项。')
+      .meta({ oneOf: [{ required: ['id'] }, { required: ['name'] }] }),
     z.object({ kind: z.literal('search'), text: z.string().trim().min(1).max(50), offset: z.number().int().min(0).max(64).optional(), limit: z.number().int().min(1).max(20).optional() }).strict(),
     z.object({
       kind: z.literal('wings'),
       wing: z.string().trim().min(1).max(20).optional().describe('十翼篇名，如：文言传、系辞上传、系辞下传、说卦传、序卦传、杂卦传（亦支持简称如“文言”“说卦”）。'),
       chapter: z.string().trim().min(1).max(20).optional().describe('章节名，如：乾文言、坤文言、第一章、上经、全篇。'),
-      trigram: z.string().trim().min(1).max(8).optional().describe('八卦名，如：乾、坤、震、巽、坎、离、艮、兑。'),
+      trigram: z.string().trim().min(1).max(8).refine((value) => normalizeTrigram(value) !== null, '须为有效的八卦名或别名。').optional().describe('八卦名乾、坤、震、巽、坎、离、艮、兑，接受常用别名、卦符与卦字后缀。'),
       text: z.string().trim().min(1).max(50).optional().describe('按十翼原文关键词检索。'),
       offset: z.number().int().min(0).max(100).optional(),
       limit: z.number().int().min(1).max(50).optional(),
@@ -20,15 +22,22 @@ export const zhouyiInput = z.object({
   ]),
 }).strict().describe('查询周易六十四卦的卦辞、彖辞、大象、爻辞、小象与乾坤用辞，按原文检索，或以 query.kind=wings 检索《文言》《系辞》《说卦》《序卦》《杂卦》十翼原文。');
 
+const explicitCalendarZone = { anyOf: [{ required: ['timezone'] }, { required: ['timeZoneId'] }] };
+
 export const calendarInput = z.object({
   ...base,
   calendar: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('solar-term'), year: z.number().int().min(1900).max(2200), index: z.number().int().min(0).max(23).optional().describe('单个节气索引；0 是序列起点冬至，通常位于上一公历年。省略时返回公历年份的 24 个节气。') }).strict()
-      .refine((value) => value.index !== undefined || value.year <= 2199, '全年节气仅支持 1900 至 2199 年。'),
+      .refine((value) => value.index !== undefined || value.year <= 2199, '全年节气仅支持 1900 至 2199 年。')
+      .meta({ anyOf: [{ required: ['index'] }, { properties: { year: { maximum: 2199 } } }] }),
     z.object({ kind: z.literal('moon-phase'), at: wholeSecondIso('月相时刻须精确到整秒。') }).strict(),
-    z.object({ kind: z.literal('time-scales'), time: calendarClock.refine((value) => value.timezone !== undefined || value.timeZoneId !== undefined, '时间尺度须提供固定时区或 IANA 时区。') }).strict(),
+    z.object({ kind: z.literal('time-scales'), time: calendarClock
+      .refine((value) => value.timezone !== undefined || value.timeZoneId !== undefined, '时间尺度须提供固定时区或 IANA 时区。')
+      .meta(explicitCalendarZone) }).strict(),
     z.object({ kind: z.literal('true-solar'), birth: calendarClock.extend({ calendar: z.enum(['solar', 'lunar']).optional(), leapMonth: z.boolean().optional() }).strict(), longitude: z.number().min(-180).max(180) }).strict(),
-    z.object({ kind: z.literal('solar-illumination'), time: calendarClock.refine((value) => value.timezone !== undefined || value.timeZoneId !== undefined, '太阳光照须提供固定时区或 IANA 时区。'), latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).strict(),
+    z.object({ kind: z.literal('solar-illumination'), time: calendarClock
+      .refine((value) => value.timezone !== undefined || value.timeZoneId !== undefined, '太阳光照须提供固定时区或 IANA 时区。')
+      .meta(explicitCalendarZone), latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).strict(),
   ]),
 }).strict().describe('历法与天文资料：节气、月相、时间尺度、真太阳时和太阳光照。');
 
@@ -59,6 +68,10 @@ export const baziReverseInput = z.object({
   endYear: z.number().int().min(1).max(2100).describe('查询的公历结束年，包含。'),
   longitude: z.number().min(-180).max(180).optional().describe('可选出生地经度（东正西负）；提供时按真太阳时反推对应的北京时间范围。'),
   applyChinaDst: z.boolean().optional().describe('可选标注 1986–1991 年中国历史夏令时期间对应的拨快 1 小时民用钟表范围。'),
+  rules: z.object({
+    ziHourMode: z.enum(['23:00', 'split-zi']).optional().describe('默认 23 点换日；split-zi 分早晚子时，零点换日。'),
+    nightZiStemMode: z.enum(['next-day', 'current-day']).optional().describe('分早晚子时时，晚子时干默认按次日日干起；current-day 按当日日干起。'),
+  }).strict().optional(),
 }).strict().refine((value) => value.startYear <= value.endYear, '起始年不能晚于结束年')
   .describe('从四柱反推公历候选时间范围；默认按标准北京时间和 23 点换日，可选按出生地经度真太阳时反推或标注中国历史夏令时。');
 

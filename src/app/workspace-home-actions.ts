@@ -90,6 +90,7 @@ export async function launchInstantFromHomeAction(
   const finalMethod: Method = isDirectInstant ? method : 'instant';
   const savedInstant = await saveDivinationRecord({
     type: 'instant',
+    independentDraw: true,
     method: finalMethod,
     question: userQ,
     ...(isDirectInstant
@@ -208,6 +209,15 @@ export async function quickExecuteHomeTileAction(
   } else if (targetId === 'lenormand') {
     calcMethod = 'lenormand';
     rawPayload = { question: q, lenormand: { spread: 'three' } };
+  } else if (targetId === 'runes') {
+    calcMethod = 'runes';
+    rawPayload = { question: q, runes: { spread: 'three' } };
+  } else if (targetId === 'ziwei-cards') {
+    calcMethod = 'ziwei-cards';
+    rawPayload = { question: q, ziweiCards: { spread: 'three' } };
+  } else if (targetId === 'yapai') {
+    calcMethod = 'yapai';
+    rawPayload = { question: q, yapai: { spread: 'classic-three' } };
   } else if (targetId === 'liuyao') {
     calcMethod = 'liuyao';
     rawPayload = {
@@ -305,6 +315,7 @@ export async function quickExecuteHomeTileAction(
   if (!deps.isCurrent()) return;
   const savedDiv = await saveDivinationRecord({
     type: 'divination',
+    independentDraw: true,
     method: calcMethod,
     question: userQ,
     caseId: null,

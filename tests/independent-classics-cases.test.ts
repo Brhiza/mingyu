@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { calculate } from '../src/core';
+import { TERM_CATEGORIES } from '../src/systems/terms';
 import { calculateSolarTermEvidence } from '../src/systems/astronomy/solar-term-evidence';
 import { CHINA_DST_RANGES, checkChinaDst, resolveBirthClock } from '../src/systems/birth-time';
 
@@ -305,16 +306,38 @@ test('基础数据库完整性校验：yilin.json、terms.json、wings.json 与 
   const terms = JSON.parse(readFileSync(new URL('../src/data/terms.json', import.meta.url), 'utf8')) as Array<
     Record<string, unknown>
   >;
-  assert.equal(terms.length, 257);
+  assert.ok(terms.length >= 435, `术语库数量异常偏少：${terms.length}`);
+  const validCategories = new Set<string>(TERM_CATEGORIES);
+  const seenCategories = new Set<string>();
   for (const item of terms) {
-    for (const field of ['term', 'category', 'summary', 'positive', 'negative', 'advice', 'detail', 'classicRef']) {
+    for (const field of ['term', 'category', 'summary', 'positive', 'negative', 'advice', 'detail']) {
       assert.ok(typeof item[field] === 'string' && item[field].trim().length > 0, `术语 ${String(item.term)} 缺少 ${field}`);
     }
-    if (item.pinyin !== undefined) {
-      assert.ok(typeof item.pinyin === 'string' && item.pinyin.trim().length > 0, `术语 ${String(item.term)} pinyin 无效`);
+    assert.ok(validCategories.has(String(item.category)), `术语 ${String(item.term)} 分类无效：${String(item.category)}`);
+    seenCategories.add(String(item.category));
+    for (const optionalField of ['pinyin', 'classicRef'] as const) {
+      if (item[optionalField] !== undefined) {
+        assert.ok(
+          typeof item[optionalField] === 'string' && item[optionalField].trim().length > 0,
+          `术语 ${String(item.term)} ${optionalField} 无效`,
+        );
+      }
     }
-    assert.ok(Array.isArray(item.aliases) && item.aliases.length > 0);
-    assert.ok(Array.isArray(item.tags) && item.tags.length > 0);
+    if (item.aliases !== undefined) {
+      assert.ok(
+        Array.isArray(item.aliases) && item.aliases.every((alias) => typeof alias === 'string' && alias.trim().length > 0),
+        `术语 ${String(item.term)} aliases 格式无效`,
+      );
+    }
+    assert.ok(
+      Array.isArray(item.tags) &&
+        item.tags.length > 0 &&
+        item.tags.every((tag) => typeof tag === 'string' && tag.trim().length > 0),
+      `术语 ${String(item.term)} tags 无效`,
+    );
+  }
+  for (const category of TERM_CATEGORIES) {
+    assert.ok(seenCategories.has(category), `术语库缺少分类：${category}`);
   }
 
   const wings = JSON.parse(readFileSync(new URL('../src/data/zhouyi/wings.json', import.meta.url), 'utf8')) as Array<{

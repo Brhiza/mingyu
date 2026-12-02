@@ -9,6 +9,7 @@ export type StarType = 'major' | 'soft' | 'tough' | 'lucun' | 'tianma' | 'flower
 export type ScopeName = 'origin' | 'decadal' | 'yearly' | 'monthly' | 'daily' | 'hourly';
 export type ZiweiAlgorithm = 'default' | 'zhongzhou' | 'beipai';
 export type MutagenSchool = 'default' | 'zhongzhou' | 'zhanyan' | 'quanshu' | 'tianfu';
+export type MutagenTable = MutagenSchool | 'legacy-quanshu';
 export type LeapMonthMode = 'split-15' | 'same' | 'next';
 export type PlateType = 'heaven' | 'earth' | 'human';
 export type TianmaMode = 'year' | 'month';
@@ -111,14 +112,18 @@ export interface ZiweiHoroscopeScopeItem {
 }
 
 export interface ZiweiHoroscope {
+  lunarYear: number;
   solarDate: string;
   lunarDate: string;
-  decadal: ZiweiHoroscopeScopeItem;
+  decadal: ZiweiHoroscopeScopeItem & {
+    kind: 'childhood' | 'decadal';
+    range: [startAge: number, endAge: number];
+  };
   age: ZiweiHoroscopeScopeItem & { nominalAge: number };
   yearly: ZiweiHoroscopeScopeItem & {
     yearlyDecStar: { suiqian12: string[]; jiangqian12: string[] };
   };
-  monthly: ZiweiHoroscopeScopeItem;
+  monthly: ZiweiHoroscopeScopeItem & { monthLabel: string };
   daily: ZiweiHoroscopeScopeItem;
   hourly: ZiweiHoroscopeScopeItem;
 }

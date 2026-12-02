@@ -41,7 +41,11 @@ const compoundReadings: Record<string, string[]> = {
   子书: ['zǐ', 'shū'], 子桑: ['zǐ', 'sāng'], 即墨: ['jí', 'mò'], 达奚: ['dá', 'xī'],
   褚师: ['zhǔ', 'shī'], 单于: ['chán', 'yú'],
 };
-export const COMPOUND_SURNAMES = Object.keys(compoundReadings) as readonly string[];
+export const COMPOUND_SURNAMES = Object.freeze(Object.keys(compoundReadings));
+export function getSurnameReading(simplifiedSurname: readonly string[], index: number) {
+  return simplifiedSurname.length === 1 ? surnames[simplifiedSurname[0]] : compoundReadings[simplifiedSurname.join('')]?.[index];
+}
+
 const compoundSurnameSet = new Set<string>(COMPOUND_SURNAMES);
 
 const COMPOUND_SURNAME_TRAD_TO_SIMP: Record<string, string> = {
@@ -70,20 +74,42 @@ export function splitSurname(fullName: string, explicitLength?: 1 | 2) {
 
 const levelScores: Record<string, number> = { 大吉: 5, 吉: 4, 半吉: 2, 凶: -3, 大凶: -5 };
 
+function fiveGridOperands(s: readonly number[], g: readonly number[]) {
+  return [
+    { key: 'tian', name: '天格', operands: s.length === 1 ? [s[0], 1] : s, rule: s.length === 1 ? '单姓笔画加一' : '复姓两字笔画相加' },
+    { key: 'ren', name: '人格', operands: [s.at(-1)!, g[0]], rule: '姓氏末字与名字首字笔画相加' },
+    { key: 'di', name: '地格', operands: g.length === 1 ? [g[0], 1] : g, rule: g.length === 1 ? '单字名笔画加一' : '名字两字笔画相加' },
+    { key: 'wai', name: '外格', operands: [s.length === 1 ? 1 : s[0], g.length === 1 ? 1 : g.at(-1)!], rule: '取姓氏外侧与名字外侧笔画，单姓或单字名一侧以一补位' },
+    { key: 'zong', name: '总格', operands: [...s, ...g], rule: '姓名全部汉字笔画相加' },
+  ] as const;
+}
+
+const sumStrokes = (operands: readonly number[]) => operands.reduce((sum, n) => sum + n, 0);
+const numerologyIndex = (value: number) => value > 81 ? (value - 1) % 80 : value - 1;
+
+const gridLevels = numeral.map(({ level }) => levelScores[level] ?? 0);
+const gridScore = (num: number) => gridLevels[numerologyIndex(num)] ?? 0;
+const sancaiScores = elements.map((tian) => elements.map((ren) =>
+  elements.map((di) => (levelScores[sancai[tian + ren + di]?.level ?? ''] ?? 0) * 3)));
+
+function scoreGrids(sancaiLayer: number[][], ren: number, di: number, wai: number, zong: number) {
+  return (sancaiLayer?.[ren % 10]?.[di % 10] ?? 0) + gridScore(ren) * 2 + gridScore(di) * 2 + gridScore(zong) * 2 + gridScore(wai);
+}
+
+/** Score exact-glyph stroke counts with surname operands shared by every candidate. */
+export function createSurnameStrokeScorer(s: readonly number[]) {
+  const sum = sumStrokes(s), last = s.at(-1) ?? 0, outside = s.length === 1 ? 1 : s[0];
+  const sancaiLayer = sancaiScores[(sum + (s.length === 1 ? 1 : 0)) % 10];
+  return (first: number, second?: number) => {
+    const givenSum = first + (second ?? 0);
+    return scoreGrids(sancaiLayer, last + first, givenSum + (second === undefined ? 1 : 0), outside + (second ?? 1), sum + givenSum);
+  };
+}
+
 /** Score Wuge and Sancai auspiciousness for a surname + given-name stroke combination. */
 export function evaluateStrokeScore(s: readonly number[], g: readonly number[]): number {
-  const tian = s.length === 1 ? s[0] + 1 : s[0] + s[1];
-  const ren = s[s.length - 1] + g[0];
-  const di = g.length === 1 ? g[0] + 1 : g[0] + g[1];
-  const wai = (s.length === 1 ? 1 : s[0]) + (g.length === 1 ? 1 : g[g.length - 1]);
-  const zong = s.reduce((sum, n) => sum + n, 0) + g.reduce((sum, n) => sum + n, 0);
-  const gridScore = (num: number) => {
-    const index = num > 81 ? ((num - 1) % 80) + 1 : num;
-    return levelScores[numeral[index - 1]?.level ?? ''] ?? 0;
-  };
-  const combo = [tian, ren, di].map((n) => elements[n % 10]).join('');
-  const sancaiScore = levelScores[sancai[combo]?.level ?? ''] ?? 0;
-  return sancaiScore * 3 + gridScore(ren) * 2 + gridScore(di) * 2 + gridScore(zong) * 2 + gridScore(wai);
+  const [tian, ren, di, wai, zong] = fiveGridOperands(s, g).map(({ operands }) => sumStrokes(operands));
+  return scoreGrids(sancaiScores[tian % 10], ren, di, wai, zong);
 }
 
 export async function birthForNaming(birth: Birth, range?: BirthRange, staticDataset?: StaticDatasetLoader) {
@@ -138,23 +164,19 @@ export async function namingDetails(
   return map as Record<string, CharacterDetail>;
 }
 
+const gridRoles = { tian: '祖运', ren: '主运', di: '前运', wai: '副运', zong: '后运' };
+
 export function nameStructure(surname: string, given: string, map: Record<string, CharacterDetail>, preferred: string[], conditional: string[]) {
-  const surnameChars = [...surname], givenChars = [...given], surnameDetails = surnameChars.map((char) => ({ ...map[char], char })), givenDetails = givenChars.map((char) => ({ ...map[char], char }));
-  const s = surnameDetails.map((item) => item.kangxiStrokes), g = givenDetails.map((item) => item.kangxiStrokes);
-  const definitions = [
-    { key: 'tian', name: '天格', operands: s.length === 1 ? [s[0], 1] : s, rule: s.length === 1 ? '单姓笔画加一' : '复姓两字笔画相加' },
-    { key: 'ren', name: '人格', operands: [s.at(-1)!, g[0]], rule: '姓氏末字与名字首字笔画相加' },
-    { key: 'di', name: '地格', operands: g.length === 1 ? [g[0], 1] : g, rule: g.length === 1 ? '单字名笔画加一' : '名字两字笔画相加' },
-    { key: 'wai', name: '外格', operands: [s.length === 1 ? 1 : s[0], g.length === 1 ? 1 : g.at(-1)!], rule: '取姓氏外侧与名字外侧笔画，单姓或单字名一侧以一补位' },
-    { key: 'zong', name: '总格', operands: [...s, ...g], rule: '姓名全部汉字笔画相加' },
-  ];
-  const gridDerivations = definitions.map((item) => { const value = item.operands.reduce((sum, n) => sum + n, 0); return { ...item, value, expression: `${item.operands.join(' + ')} = ${value}` }; });
-  const rawGrids = Object.fromEntries(gridDerivations.map((item) => [item.key, item.value])) as Record<'tian' | 'ren' | 'di' | 'wai' | 'zong', number>;
-  const roles: Record<string, string> = { tian: '祖运', ren: '主运', di: '前运', wai: '副运', zong: '后运' };
-  const grids = Object.fromEntries(Object.entries(rawGrids).map(([key, num]) => {
-    const index = num > 81 ? ((num - 1) % 80) + 1 : num;
-    return [key, { num, wuxing: elements[num % 10], role: roles[key], ...numeral[index - 1] }];
-  }));
+  const surnameChars = [...surname], givenChars = [...given];
+  const s = surnameChars.map((char) => map[char].kangxiStrokes), g = givenChars.map((char) => map[char].kangxiStrokes);
+  const rawGrids = { tian: 0, ren: 0, di: 0, wai: 0, zong: 0 };
+  const grids: Record<string, { num: number; wuxing: string; role: string } & Partial<typeof numeral[number]>> = {};
+  const gridDerivations = fiveGridOperands(s, g).map((item) => {
+    const value = sumStrokes(item.operands);
+    rawGrids[item.key] = value;
+    grids[item.key] = { num: value, wuxing: elements[value % 10], role: gridRoles[item.key], ...numeral[numerologyIndex(value)] };
+    return { ...item, value, expression: `${item.operands.join(' + ')} = ${value}` };
+  });
   const positions = (['tian', 'ren', 'di'] as const).map((key, index) => {
     const value = rawGrids[key], name = ['天格', '人格', '地格'][index], tail = value % 10, element = elements[tail];
     return { name, value, tail, element, explanation: `${name}${value}，尾数${tail}属${element}` };
@@ -165,13 +187,18 @@ export function nameStructure(surname: string, given: string, map: Record<string
     return { left: a.name, right: b.name, relation: kind, explanation: kind === '同' ? `${a.name}与${b.name}同属${a.element}` : `${from.name}${from.element}${verb}${to.name}${to.element}` };
   };
   const combo = positions.map((item) => item.element).join('');
-  const comboReadings = compoundReadings[surnameDetails.map((item) => item.simplified).join('')];
-  return { surname, given, chars: [...surnameDetails.map((item, index) => ({ ...item, isSurname: true,
-    ...(surnameDetails.length === 1 ? (surnames[item.simplified] ? { surnameReading: surnames[item.simplified] } : {}) : comboReadings?.[index] ? { surnameReading: comboReadings[index] } : {}) })), ...givenDetails.map((item) => ({ ...item, isSurname: false }))],
+  const simplifiedSurname = surnameChars.map((char) => map[char].simplified);
+  const chars = surnameChars.map((char, index) => {
+    const item = map[char];
+    const surnameReading = getSurnameReading(simplifiedSurname, index);
+    return { ...item, char, isSurname: true, ...(surnameReading ? { surnameReading } : {}) };
+  });
+  chars.push(...givenChars.map((char) => ({ ...map[char], char, isSurname: false })));
+  return { surname, given, chars,
     rawGrids, gridDerivations, grids, sancai: { ...sancai[combo] }, sancaiEvidence: { combo, positions, relations: [relation(positions[0], positions[1]), relation(positions[1], positions[2])], rule: '三才依次取天格、人格、地格；尾数一二属木、三四属火、五六属土、七八属金、九零属水。' },
     preferredElements: [...preferred], conditionalPreferredElements: [...conditional],
-    elementMatches: givenDetails.filter((item) => item.wuxing && preferred.includes(item.wuxing)).map((item) => item.char),
-    conditionalElementMatches: givenDetails.filter((item) => item.wuxing && conditional.includes(item.wuxing)).map((item) => item.char) };
+    elementMatches: givenChars.filter((char) => map[char].wuxing && preferred.includes(map[char].wuxing!)),
+    conditionalElementMatches: givenChars.filter((char) => map[char].wuxing && conditional.includes(map[char].wuxing!)) };
 }
 
 function detectToneCategory(pinyin?: string): '平' | '仄' | '待考' {

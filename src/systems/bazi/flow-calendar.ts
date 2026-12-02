@@ -1,10 +1,22 @@
-import { SolarTerm, SolarTime } from 'tyme4ts';
 import {
-  EARTHLY_BRANCHES,
-  HEAVENLY_STEMS,
-  getYearSixtyCycle,
-  type HeavenlyStem,
-} from '../ganzhi-foundation';
+  getHistoricalBeijingDateTimeParts, getSolarTerm, getSolarTermBoundary, getSolarTermPillarsAt,
+  getSolarTermTime, getSolarYmdDaySixtyCycle, historicalBeijingLabelToUtcTimestamp,
+} from '../calendar';
+import { getLunarDayForSolarDate } from '../lunar-calendar';
+import {
+  BEIJING_TIMEZONE_HOURS, civilShichenHours, formatCivilDateTime,
+  shiftUtcTimestampByTimezone,
+} from '../shared/civil-time';
+import { EARTHLY_BRANCHES, JIE_TERM_MONTH_INDEX, getHourSixtyCycle, getYearMonthGanZhi, stepSixtyCycle } from '../ganzhi-foundation';
+
+interface FlowInterval {
+  startTimestamp: number;
+  endTimestamp: number;
+  dayGanZhi: string;
+  monthGanZhi: string;
+}
+
+const HOUR_MS = 3_600_000;
 
 export interface BaziFlowDayItem {
   key: string;
@@ -14,6 +26,10 @@ export interface BaziFlowDayItem {
   month: number;
   day: number;
   ganZhi: string;
+  /** 公历日内的半开区间，逢交节或 23:00 改换干支。 */
+  segments: FlowInterval[];
+  /** 该公历日与所选节气月的半开交集。 */
+  monthOverlap: { startTimestamp: number; endTimestamp: number };
 }
 
 export interface BaziFlowMonthStartMeta {
@@ -27,51 +43,29 @@ export interface BaziFlowHourItem {
   label: string;
   range: string;
   ganZhi: string;
+  dayGanZhi: string;
+  segments?: FlowInterval[];
 }
-
-const SHICHEN_RANGES = [
-  '23-01',
-  '01-03',
-  '03-05',
-  '05-07',
-  '07-09',
-  '09-11',
-  '11-13',
-  '13-15',
-  '15-17',
-  '17-19',
-  '19-21',
-  '21-23',
-] as const;
-
-const DAY_TO_ZI_STEM_INDEX: Record<string, number> = {
-  甲: 0,
-  己: 0,
-  乙: 2,
-  庚: 2,
-  丙: 4,
-  辛: 4,
-  丁: 6,
-  壬: 6,
-  戊: 8,
-  癸: 8,
-};
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-/** 按 24 小时北京时间返回对应十二时辰序号（0=子..11=亥）。 */
+function displayBeijingTime(timestamp: number) {
+  return formatCivilDateTime(getHistoricalBeijingDateTimeParts(timestamp)).slice(11, 19);
+}
+
+/** 按北京时间返回流时列表索引（0=早子，1–11=丑至亥，12=晚子）。 */
 export function getShichenIndexForBeijingHour(hour24: number): number {
   const normalized = ((Math.floor(hour24) % 24) + 24) % 24;
-  return Math.floor((normalized + 1) / 2) % 12;
+  return Math.floor((normalized + 1) / 2);
 }
 
 /** 获取指定干支流年与节气月序（0=寅月立春..11=丑月小寒）的起月节气名与公历日期。 */
 export function getFlowMonthStartMeta(flowYear: number, monthIndex: number): BaziFlowMonthStartMeta {
   const idx = Math.max(0, Math.min(11, Math.floor(monthIndex)));
-  const term = SolarTerm.fromIndex(flowYear, 3 + idx * 2);
-  const sd = term.getJulianDay().getSolarDay();
+  const term = getSolarTerm(flowYear, 3 + idx * 2);
+  const sd = getSolarTermTime(term);
   return {
     termName: term.getName(),
     shortDate: `${sd.getMonth()}/${sd.getDay()}`,
@@ -81,50 +75,75 @@ export function getFlowMonthStartMeta(flowYear: number, monthIndex: number): Baz
 /** 按指定干支流年与节气月序（0=寅月立春..11=丑月小寒）枚举该流月包含的全部流日。 */
 export function getFlowMonthDays(flowYear: number, monthIndex: number): BaziFlowDayItem[] {
   const idx = Math.max(0, Math.min(11, Math.floor(monthIndex)));
-  const startTermIndex = 3 + idx * 2;
-  const nextTermIndex = 3 + (idx + 1) * 2;
-  const startDay = SolarTerm.fromIndex(flowYear, startTermIndex).getJulianDay().getSolarDay();
-  const nextStartDay = SolarTerm.fromIndex(flowYear, nextTermIndex).getJulianDay().getSolarDay();
-  const endKey = `${nextStartDay.getYear()}-${pad2(nextStartDay.getMonth())}-${pad2(nextStartDay.getDay())}`;
+  const { term: startTerm, utcTimestamp: startTimestamp } = getSolarTermBoundary(flowYear, 3 + idx * 2);
+  const { utcTimestamp: endTimestamp } = getSolarTermBoundary(flowYear, 5 + idx * 2);
+  const currentMonth = getYearMonthGanZhi(flowYear, idx);
+  const previousMonth = getYearMonthGanZhi(idx === 0 ? flowYear - 1 : flowYear, (idx + 11) % 12);
+  const nextMonth = getYearMonthGanZhi(idx === 11 ? flowYear + 1 : flowYear, (idx + 1) % 12);
 
   const result: BaziFlowDayItem[] = [];
-  let cur = startDay;
-  for (let step = 0; step < 36; step++) {
-    const y = cur.getYear();
-    const m = cur.getMonth();
-    const d = cur.getDay();
+  let cur = getSolarTermTime(startTerm).getSolarDay();
+  for (let step = 0; step < 36; step++, cur = cur.next(1)) {
+    const y = cur.getYear(), m = cur.getMonth(), d = cur.getDay();
+    const dayStart = Math.round((cur.getJulianDay().getDay() - 2_440_587.5) * 86_400_000) - BEIJING_TIMEZONE_HOURS * HOUR_MS;
+    if (dayStart >= endTimestamp) break;
+    const dayEnd = dayStart + 24 * HOUR_MS;
     const key = `${y}-${pad2(m)}-${pad2(d)}`;
-    if (key === endKey) break;
-    const ganZhi = SolarTime.fromYmdHms(y, m, d, 12, 0, 0).getLunarHour().getEightChar().getDay().getName();
-    const lunar = cur.getLunarDay();
+    const ganZhi = getSolarYmdDaySixtyCycle(y, m, d);
+    const lunar = getLunarDayForSolarDate({ year: y, month: m, day: d });
     const lunarLabel = lunar.getDay() === 1 ? lunar.getLunarMonth().getName() : lunar.getName();
-    result.push({
-      key,
-      shortDate: `${m}/${d}`,
-      lunarLabel,
-      year: y,
-      month: m,
-      day: d,
-      ganZhi,
+    const cuts = [dayStart, ...[startTimestamp, endTimestamp].filter((t) => t > dayStart && t < dayEnd), dayEnd - HOUR_MS, dayEnd];
+    const boundaries = [...new Set(cuts)].sort((a, b) => a - b);
+    const segments = boundaries.slice(0, -1).map((start, index) => {
+      const dayGanZhi = start >= dayEnd - HOUR_MS ? stepSixtyCycle(ganZhi, 1) : ganZhi;
+      const monthGanZhi = start < startTimestamp ? previousMonth : start >= endTimestamp ? nextMonth : currentMonth;
+      return { startTimestamp: start, endTimestamp: boundaries[index + 1], dayGanZhi, monthGanZhi };
     });
-    cur = cur.next(1);
+    const monthOverlap = { startTimestamp: Math.max(dayStart, startTimestamp), endTimestamp: Math.min(dayEnd, endTimestamp) };
+    const partialLabel = monthOverlap.startTimestamp > dayStart
+      ? `（${displayBeijingTime(monthOverlap.startTimestamp)}起）`
+      : monthOverlap.endTimestamp < dayEnd ? `（${displayBeijingTime(monthOverlap.endTimestamp)}前）` : '';
+    result.push({ key, shortDate: `${m}/${d}${partialLabel}`, lunarLabel, year: y, month: m, day: d, ganZhi, segments, monthOverlap });
   }
   return result;
 }
 
-/** 按五鼠遁由流日干支推算该日十二流时（子时..亥时）。 */
-export function getFlowDayHours(dayGanZhi: string): BaziFlowHourItem[] {
-  const dayStem = dayGanZhi.slice(0, 1) as HeavenlyStem;
-  const ziStemIdx = DAY_TO_ZI_STEM_INDEX[dayStem] ?? 0;
-  return EARTHLY_BRANCHES.map((branch, index) => {
-    const stem = HEAVENLY_STEMS[(ziStemIdx + index) % 10];
+/** 按公历日顺序列出流时。传入流日条目时同时给出时辰内的干支月交界。 */
+export function getFlowDayHours(day: string | BaziFlowDayItem): BaziFlowHourItem[] {
+  const dayGanZhi = typeof day === 'string' ? day : day.ganZhi;
+  const midnight = typeof day === 'string' ? 0 : day.segments[0].startTimestamp;
+  return [...EARTHLY_BRANCHES, '子'].map((branch, index) => {
+    const { startHour: hour, endHour } = civilShichenHours(index);
+    const hourDayGanZhi = index === 12 ? stepSixtyCycle(dayGanZhi, 1) : dayGanZhi;
+    const label = index === 0 ? '早子时' : index === 12 ? '晚子时' : `${branch}时`;
+    const segments = typeof day === 'string' ? undefined : day.segments.flatMap((segment) => {
+      const startTimestamp = Math.max(segment.startTimestamp, midnight + hour * HOUR_MS);
+      const endTimestamp = Math.min(segment.endTimestamp, midnight + endHour * HOUR_MS);
+      return startTimestamp < endTimestamp ? [{ ...segment, startTimestamp, endTimestamp }] : [];
+    });
     return {
-      index,
-      branch,
-      label: `${branch}时`,
-      range: SHICHEN_RANGES[index]!,
-      ganZhi: `${stem}${branch}`,
+      index, branch, label, range: `${pad2(hour)}-${pad2(endHour)}`,
+      ganZhi: getHourSixtyCycle(hourDayGanZhi, hour), dayGanZhi: hourDayGanZhi,
+      ...(segments ? { segments } : {}),
     };
+  });
+}
+
+/** 列出所选节气月内的时辰，保留索引并把交节时辰裁到实际起止。 */
+export function getFlowDayHoursForDay(day: BaziFlowDayItem) {
+  const { startTimestamp: start, endTimestamp: end } = day.monthOverlap;
+  return getFlowDayHours(day).flatMap((hour) => {
+    const segments = hour.segments!.flatMap((segment) => {
+      const startTimestamp = Math.max(start, segment.startTimestamp);
+      const endTimestamp = Math.min(end, segment.endTimestamp);
+      return startTimestamp < endTimestamp ? [{ ...segment, startTimestamp, endTimestamp }] : [];
+    });
+    if (!segments.length) return [];
+    const first = segments[0].startTimestamp, last = segments.at(-1)!.endTimestamp;
+    const original = hour.segments!;
+    const range = first === original[0].startTimestamp && last === original.at(-1)!.endTimestamp ? hour.range
+      : `${displayBeijingTime(first)}–${last === day.segments.at(-1)!.endTimestamp ? '24:00:00' : displayBeijingTime(last)}`;
+    return [{ ...hour, range, segments }];
   });
 }
 
@@ -133,20 +152,7 @@ export function getCurrentSolarTermMonthIndex(beijingDate: Date): {
   flowYear: number;
   monthIndex: number;
 } {
-  const civilYear = beijingDate.getUTCFullYear();
-  const y = civilYear;
-  const m = beijingDate.getUTCMonth() + 1;
-  const d = beijingDate.getUTCDate();
-  const hh = beijingDate.getUTCHours();
-  const mm = beijingDate.getUTCMinutes();
-  const ss = beijingDate.getUTCSeconds();
-
-  const ec = SolarTime.fromYmdHms(y, m, d, hh, mm, ss).getLunarHour().getEightChar();
-  const yearGanZhi = ec.getYear().getName();
-  const monthZhi = ec.getMonth().getEarthBranch().getName();
-  const flowYear = getYearSixtyCycle(civilYear) === yearGanZhi ? civilYear : civilYear - 1;
-  // 寅(idx=2 in EARTHLY_BRANCHES) -> 0 .. 丑(idx=1) -> 11
-  const branchIdx = EARTHLY_BRANCHES.indexOf(monthZhi as (typeof EARTHLY_BRANCHES)[number]);
-  const monthIndex = branchIdx >= 0 ? (branchIdx + 10) % 12 : 0;
-  return { flowYear, monthIndex };
+  const label = shiftUtcTimestampByTimezone(beijingDate.getTime(), -BEIJING_TIMEZONE_HOURS);
+  const pillars = getSolarTermPillarsAt(historicalBeijingLabelToUtcTimestamp(label));
+  return { flowYear: pillars.solarTermYear, monthIndex: JIE_TERM_MONTH_INDEX[pillars.jieName] ?? 0 };
 }

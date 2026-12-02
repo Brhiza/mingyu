@@ -109,3 +109,29 @@ test('大范围候选返回有限分页和轻量候选摘要', async () => {
   assert.ok(!('chart' in result.data.charts.person1.unknown.candidates[0]));
   assert.ok(new TextEncoder().encode(JSON.stringify(result)).length < 100_000);
 });
+
+test('多年同步保留无交集年份，并从下半年出生当年继续取样', async () => {
+  const source = { ...input, syncYears: { startYear: 1991, endYear: 1993 } };
+  const result = await calculate('ziwei-synastry', source);
+  const [before, birthYear, next] = result.data.annualSync.years;
+  assert.deepEqual([before.status, birthYear.status, next.status], ['no_overlap', 'ok', 'ok']);
+  assert.equal(before.sampleTimestamp, null);
+  assert.match(result.prompt.text, /1991年：该公历年内双方有效运限没有共同时间区间/);
+  assert.equal(birthYear.window.startTimestamp, Date.UTC(1992, 7, 12, 1));
+  assert.ok(birthYear.sampleTimestamp >= birthYear.window.startTimestamp && birthYear.sampleTimestamp < birthYear.window.endTimestamp);
+  assert.equal(next.sampleTimestamp, Date.UTC(1993, 5, 15, 4));
+  const direct = await calculate('ziwei-synastry', { ...input, referenceTime: new Date(birthYear.sampleTimestamp).toISOString() });
+  assert.deepEqual(birthYear.person2.yearlyMutagen, direct.data.horoscopeComparison.person2.yearly.mutagen);
+});
+
+test('已选出生时段只采用该时段的最晚候选瞬时作为运限下界', async () => {
+  const late = { ...person2, birth: { ...person2.birth, month: 12, day: 31, timezone: 0, clock: { kind: 'unknown' } }, candidateIndex: 0 };
+  const source = { ...input, person2: late, syncYears: { startYear: 1992, endYear: 1993 } };
+  const result = await calculate('ziwei-synastry', source);
+  const [chosen, ...rest] = result.data.charts.person2.unknown.candidates;
+  const birthYear = result.data.annualSync.years[0];
+  assert.equal(birthYear.window.startTimestamp, chosen.endTimestamp - 1000);
+  assert.ok(birthYear.sampleTimestamp < rest.at(-1).endTimestamp - 1000);
+  const timed = await calculate('ziwei-synastry', { ...source, referenceTime: new Date(chosen.endTimestamp - 1000).toISOString() });
+  assert.ok(timed.data.horoscopeComparison.person2.decadal);
+});

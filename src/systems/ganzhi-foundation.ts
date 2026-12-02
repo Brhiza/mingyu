@@ -407,6 +407,14 @@ export function getVoidBranches(ganzhi: string): [EarthlyBranch, EarthlyBranch] 
   return [pair[0], pair[1]];
 }
 
+/** 五行长生均顺行；六爻以水土同宫。 */
+export function getElementLifeStage(element: string, branch: string, earthRule: 'follow-fire' | 'follow-water' = 'follow-fire'): ChangShengState {
+  if (!Object.hasOwn(WUXING_CHANGSHENG_START, element)) throw new Error('五行无效：' + element);
+  const start = element === '土' && earthRule === 'follow-water' ? '申' : WUXING_CHANGSHENG_START[element as Wuxing];
+  const offset = (getBranchIndex(assertBranch(branch)) - getBranchIndex(start) + 12) % 12;
+  return CHANGSHENG_ORDER[offset];
+}
+
 export type EarthRule = 'follow-fire' | 'follow-water' | 'independent';
 
 /** 计算天干在地支上的十二长生状态；支持火土同宫（默认）、水土同宫及五行顺行口径。 */
@@ -421,8 +429,7 @@ export function getLifeStage(
   const rule = options.earthRule ?? 'follow-fire';
 
   if (rule === 'independent') {
-    const startIdx = EARTHLY_BRANCHES.indexOf(WUXING_CHANGSHENG_START[STEM_WUXING[s]]);
-    return CHANGSHENG_ORDER[(targetIdx - startIdx + 12) % 12];
+    return getElementLifeStage(STEM_WUXING[s], b);
   }
 
   const table = rule === 'follow-water' ? STEM_CHANGSHENG_START_WATER : STEM_CHANGSHENG_START_FIRE;
@@ -488,13 +495,41 @@ export function isSanhe(branches: readonly string[]): string | null {
   return matchBranchGroup(branches, SANHE_GROUPS);
 }
 
-export function isHalfSanhe(branches: readonly string[]): string | null {
-  const unique = [...new Set(branches.map(assertBranch))];
-  for (const [name, members] of Object.entries(SANHE_GROUPS)) {
-    const count = members.filter((m) => unique.includes(m)).length;
-    if (count === 2) return name;
+export interface SanheRelation {
+  kind: '全三合' | '生旺半合' | '旺墓半合' | '拱合';
+  element: Wuxing;
+  bureau: string;
+}
+
+/** 完整三合优先，其次取含中神的半合，最后才取两端拱合。 */
+export function classifySanheRelation(branches: readonly string[]): SanheRelation | null {
+  return findSanheRelation(branches, true);
+}
+
+const sanheGroups = Object.entries(SANHE_GROUPS);
+function findSanheRelation(branches: readonly string[], acceptFull: boolean): SanheRelation | null {
+  const unique = new Set(branches.map(assertBranch));
+  let partial: SanheRelation | null = null;
+  for (const [bureau, [birth, cardinal, tomb]] of sanheGroups) {
+    const b = unique.has(birth), c = unique.has(cardinal), t = unique.has(tomb);
+    const element = SANHE_WUXING[bureau];
+    if (b && c && t) {
+      if (acceptFull) return { kind: '全三合', element, bureau };
+      continue;
+    }
+    if (c && (b || t) && (!partial || partial.kind === '拱合')) {
+      partial = { kind: b ? '生旺半合' : '旺墓半合', element, bureau };
+    } else if (b && t && !partial) {
+      partial = { kind: '拱合', element, bureau };
+    }
   }
-  return null;
+  return partial;
+}
+
+export function isHalfSanhe(branches: readonly string[], options?: { allowGongHe?: boolean }): string | null {
+  const relation = findSanheRelation(branches, false);
+  if (!relation || (relation.kind === '拱合' && !options?.allowGongHe)) return null;
+  return relation.bureau;
 }
 
 export function isSanhui(branches: readonly string[]): string | null {

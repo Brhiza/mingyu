@@ -32,7 +32,8 @@ test('minglu 聚合八字、紫微、西洋星盘与八宅并生成分节 Markdo
   assert.deepEqual(result.data.omitted, []);
   assert.equal(result.data.sections.length, 4);
   assert.ok(result.data.crossSynthesis);
-  assert.equal(result.data.crossSynthesis.dimensions.length, 3);
+  assert.equal(result.data.crossSynthesis.dimensions.length, 4);
+  assert.match(result.data.crossSynthesis.dimensions.find(({ id }) => id === 'timing').astrolabeFocus, /年小限/);
   assert.ok(result.data.crossSynthesis.baziZiweiCorroboration);
   assert.ok(result.data.matchedGlossary.length > 0);
   assert.match(result.data.markdown, /^# 命录综合资料/m);

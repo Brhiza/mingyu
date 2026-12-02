@@ -51,17 +51,21 @@ test('本地数据备份默认排除 AI 密钥等敏感字段，保留档案、�
 test('导入备份支持按 ID 合并去重，不覆盖已有档案且忽略未授权键', () => {
   const source = createMemoryStorage({
     'mingyu.v2.personal.cases': JSON.stringify([
-      { id: 'c1', name: '张三' },
-      { id: 'c2', name: '李四' },
+      { id: 'c1', name: '张三', year: 1990, month: 1, day: 1 },
+      { id: 'c2', name: '李四', year: 1992, month: 6, day: 15 },
     ]),
-    'mingyu.v2.compatibility.records': JSON.stringify([{ id: 'cmp1', name: '合盘甲' }]),
+    'mingyu.v2.compatibility.records': JSON.stringify([{
+      id: 'cmp1', name: '合盘甲',
+      person1: { id: 'c1', name: '张三', year: '1990', month: '1', day: '1' },
+      person2: { id: 'c2', name: '李四', year: '1992', month: '6', day: '15' },
+    }]),
     'mingyu-theme-mode': 'dark',
   });
   const backup = buildLocalDataBackup(source);
   backup.items['mingyu.v2.ai.apiKey'] = 'sk-injected';
 
   const target = createMemoryStorage({
-    'mingyu.v2.personal.cases': JSON.stringify([{ id: 'c1', name: '张三（本机版）' }]),
+    'mingyu.v2.personal.cases': JSON.stringify([{ id: 'c1', name: '张三（本机版）', year: 1990, month: 1, day: 1 }]),
   });
 
   const summary = importLocalDataBackup(JSON.stringify(backup), target);

@@ -1,0 +1,44 @@
+import { HEAVENLY_STEMS, SANHE_GROUPS } from '../ganzhi-foundation';
+
+function stemTable(values: string): Readonly<Record<string, string>> {
+  return Object.fromEntries(HEAVENLY_STEMS.map((stem, index) => [stem, values[index]]));
+}
+
+const tianyi: Readonly<Record<string, string>> = {
+  甲: '丑未', 乙: '子申', 丙: '亥酉', 丁: '亥酉', 戊: '丑未',
+  己: '子申', 庚: '丑未', 辛: '寅午', 壬: '卯巳', 癸: '卯巳',
+};
+export function tianyiBranches(stem: string, variant: 'standard' | 'classical-geng-yinwu' = 'standard') {
+  return variant === 'classical-geng-yinwu' && stem === '庚' ? '寅午' : tianyi[stem];
+}
+const wenchang = stemTable('巳午申酉申酉亥子寅卯');
+export function wenchangBranch(stem: string, variant: 'standard' | 'qizheng-xin-xu' = 'standard') {
+  return variant === 'qizheng-xin-xu' && stem === '辛' ? '戌' : wenchang[stem];
+}
+
+export const LU_SHEN = stemTable('寅卯巳午巳午申酉亥子');
+export const YANG_REN = stemTable('卯寅午巳午巳酉申子亥');
+export const YANG_REN_GUANDAI = stemTable('卯辰午未午未酉戌子丑');
+export const GUO_YIN = stemTable('戌亥丑寅丑寅辰巳未申');
+export const LIUREN_RI_DE = stemTable('寅申巳亥巳寅申巳亥巳');
+export const MONTH_TIAN_DE: Readonly<Record<string, string>> = {
+  寅: '丁', 卯: '申', 辰: '壬', 巳: '辛', 午: '亥', 未: '甲',
+  申: '癸', 酉: '寅', 戌: '丙', 亥: '乙', 子: '巳', 丑: '庚',
+};
+export const MONTH_TIAN_MA: Readonly<Record<string, string>> = {
+  寅: '午', 申: '午', 卯: '申', 酉: '申', 辰: '戌', 戌: '戌',
+  巳: '子', 亥: '子', 午: '寅', 子: '寅', 未: '辰', 丑: '辰',
+};
+
+const trines = {
+  水局: { yima: '寅', taohua: '酉', huagai: '辰', jiangxing: '子', jiesha: '巳', zaisha: '午', mouxing: '戌', wangshen: '亥', yuede: '壬' },
+  木局: { yima: '巳', taohua: '子', huagai: '未', jiangxing: '卯', jiesha: '申', zaisha: '酉', mouxing: '丑', wangshen: '寅', yuede: '甲' },
+  火局: { yima: '申', taohua: '卯', huagai: '戌', jiangxing: '午', jiesha: '亥', zaisha: '子', mouxing: '辰', wangshen: '巳', yuede: '丙' },
+  金局: { yima: '亥', taohua: '午', huagai: '丑', jiangxing: '酉', jiesha: '寅', zaisha: '卯', mouxing: '未', wangshen: '申', yuede: '庚' },
+} as const;
+
+type TrineShensha = typeof trines[keyof typeof trines] & { bureau: keyof typeof trines };
+export const SANHE_SHENSHA: Readonly<Partial<Record<string, TrineShensha>>> = Object.fromEntries(
+  (Object.keys(trines) as Array<keyof typeof trines>).flatMap((bureau) =>
+    SANHE_GROUPS[bureau].map((branch) => [branch, { bureau, ...trines[bureau] }])),
+);

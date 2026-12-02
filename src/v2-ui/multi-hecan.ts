@@ -28,8 +28,9 @@ import {
 } from './multi-hecan-meta';
 import { applyGlobalRulesToPayload, DEFAULT_GLOBAL_RULES, loadGlobalRules } from '../web-settings';
 import { runCalculateInBackground } from '../workers/calc-runner';
-import { resolveCaseBirthClock } from './case-birth';
+import { INVALID_CASE_TIME_ZONE_MESSAGE, resolveCaseBirthClock } from './case-birth';
 import { BIRTH_TIME_OPTIONS, type PersonalCase } from './cases-store';
+import { hasInvalidCaseTimeZone } from './history-codec';
 import { buildPersonalChartPayload } from './chart-payloads';
 
 export {
@@ -61,7 +62,7 @@ function formatBirthSummaryLine(person: PersonalCase): string {
   if (clock.kind === 'exact') {
     const hh = String(clock.hour).padStart(2, '0');
     const mm = String(clock.minute).padStart(2, '0');
-    timePart = `${hh}:${mm}${person.useTrueSolarTime ? '（真太阳时校正）' : ''}`;
+    timePart = `${hh}:${mm}${person.timeReverseBirthRange ? '（候选区间中点估算）' : ''}${person.useTrueSolarTime ? '（真太阳时校正）' : ''}`;
   } else if (clock.kind === 'shichen') {
     const time = BIRTH_TIME_OPTIONS[clock.index];
     if (time) timePart = `${time.label}（${time.range}）`;
@@ -138,6 +139,7 @@ function buildPersonCacheSignature(person: PersonalCase): string {
     person.latitude ?? '',
     person.timezone ?? '',
     person.timeZoneId ?? '',
+    JSON.stringify(person.timeReverseBirthRange ?? null),
     person.reverseSource
       ? `${person.reverseSource.intervalStart}-${person.reverseSource.intervalEnd}`
       : '',
@@ -150,10 +152,11 @@ export function buildHecanSystemCacheKey(params: {
   rulesSig?: string;
   includeClassics?: boolean;
   flowYear?: number | null;
+  referenceTime?: string;
   missingLocationPolicy?: 'skip-coord-systems' | 'default-beijing';
 }): string {
   const meta = HECAN_SYSTEM_MAP.get(params.systemId);
-  const flowPart = meta?.supportsFlowYear ? String(params.flowYear ?? 'default') : 'na';
+  const flowPart = meta?.supportsFlowYear ? String(params.flowYear ?? params.referenceTime ?? 'default') : 'na';
   const clsPart = NON_CLASSICS_METHODS.has(params.systemId as Method)
     ? '0'
     : params.includeClassics
@@ -172,6 +175,7 @@ export async function runMultiHecan(params: {
   question: string;
   options?: {
     flowYear?: number | null;
+    referenceTime?: string;
     includeClassics?: boolean;
     cache?: Map<string, HecanComputedEntry>;
     rulesSig?: string;
@@ -211,9 +215,14 @@ export async function runMultiHecan(params: {
   const computedMap: Partial<Record<HecanSystemId, HecanComputedEntry>> = {};
   const omitted: HecanOmittedEntry[] = [];
   const pendingSystems: HecanSystemId[] = [];
+  const invalidTimeZone = hasInvalidCaseTimeZone(person);
 
   for (const sysId of selectedSystems) {
     const label = HECAN_SYSTEM_MAP.get(sysId)?.label ?? sysId;
+    if (invalidTimeZone) {
+      omitted.push({ id: sysId, label, reason: INVALID_CASE_TIME_ZONE_MESSAGE });
+      continue;
+    }
     const avail = getHecanSystemAvailability(person, sysId, { missingLocationPolicy });
     if (!avail.available) {
       omitted.push({ id: sysId, label, reason: avail.reason ?? '当前资料暂不可算' });
@@ -226,6 +235,7 @@ export async function runMultiHecan(params: {
       rulesSig: options?.rulesSig,
       includeClassics,
       flowYear,
+      referenceTime: options?.referenceTime,
       missingLocationPolicy,
     });
     const hit = cache?.get(cacheKey);
@@ -243,6 +253,7 @@ export async function runMultiHecan(params: {
         try {
           const basePayload = buildPersonalChartPayload(effectivePerson, sysId, question, {
             flowYear,
+            referenceTime: options?.referenceTime,
           });
           const hdBirthFallback =
             sysId === 'human-design' &&
@@ -290,6 +301,7 @@ export async function runMultiHecan(params: {
             rulesSig: options?.rulesSig,
             includeClassics,
             flowYear,
+            referenceTime: options?.referenceTime,
             missingLocationPolicy,
           });
           cache?.set(cacheKey, entry);

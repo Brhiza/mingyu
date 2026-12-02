@@ -1,5 +1,5 @@
 import { loadGlobalRules } from '../web-settings';
-import { resolveCaseBirthClock } from './case-birth';
+import { resolveCaseBirthClock, resolveCaseCoordinateAccuracy } from './case-birth';
 import { enrichPlaceCoordinates, type PersonalCase } from './cases-store';
 import type { CompatibilityChartTabId, PersonalChartTabId } from './chart-tabs';
 
@@ -7,8 +7,11 @@ export interface PersonBirthCompleteness {
   hasDate: boolean;
   hasExactTime: boolean;
   hasShichen: boolean;
+  hasReverseRange?: boolean;
   hasAnyTime: boolean;
   hasBirthPlace: boolean;
+  coordinateAccuracy?: ReturnType<typeof resolveCaseCoordinateAccuracy>;
+  usesTrueSolarTime?: boolean;
 }
 
 export interface MethodReadinessResult {
@@ -40,22 +43,44 @@ export function inspectPersonBirthCompleteness(
     Boolean(String(person.month ?? '').trim()) &&
     Boolean(String(person.day ?? '').trim());
   const clock = resolveCaseBirthClock(person);
-  const hasExactTime = clock.kind === 'exact';
+  const hasReverseRange = Boolean(person.timeReverseBirthRange) || person.birthTimeKind === 'candidate-midpoint';
+  const hasExactTime = clock.kind === 'exact' && !person.reverseSource && !hasReverseRange;
   const hasShichen = clock.kind === 'shichen';
   const hasAnyTime = clock.kind !== 'unknown';
   const enriched = enrichPlaceCoordinates(person);
-  const hasBirthPlace = Boolean(
-    person.birthPlace?.trim() &&
-      enriched.latitude !== undefined &&
-      enriched.longitude !== undefined,
-  );
+  const coordinateAccuracy = resolveCaseCoordinateAccuracy(person, enriched);
+  const hasBirthPlace = coordinateAccuracy !== undefined;
   return {
     hasDate,
     hasExactTime,
     hasShichen,
+    hasReverseRange,
     hasAnyTime,
     hasBirthPlace,
+    coordinateAccuracy,
+    usesTrueSolarTime: clock.kind === 'exact' && person.useTrueSolarTime,
   };
+}
+
+export function formatCompatPrecisionNote(
+  p1: PersonBirthCompleteness,
+  p2: PersonBirthCompleteness,
+  method: CompatibilityChartTabId,
+): string | null {
+  if (method === 'maya') return null;
+  const timeEstimate = !p1.hasExactTime || !p2.hasExactTime;
+  const needsCoordinates = method === 'vedic' || method === 'astrolabe-synastry';
+  const locationEstimate = method !== 'suyao' && [p1, p2].some((person) =>
+    (needsCoordinates || person.usesTrueSolarTime) && person.coordinateAccuracy !== 'user-provided');
+  if (!timeEstimate && !locationEstimate) return null;
+
+  if (method === 'suyao') return '恒星宿按正午估算';
+  const time = timeEstimate ? (p1.hasAnyTime && p2.hasAnyTime ? '按时辰估算' : '缺出生时间') : '';
+  const place = locationEstimate ? '地点为估算' : '';
+  const impact = method === 'vedic' ? '宫位与合婚分数可能变化'
+    : method === 'bazi-synastry' ? '时柱可能变化'
+      : method === 'human-design' ? '通道可能变化' : '宫位可能变化';
+  return [time, place, impact].filter(Boolean).join('，');
 }
 
 function formatMissingItems(missing: ReadonlyArray<'time' | 'exactTime' | 'birthPlace'>): string {
@@ -71,6 +96,19 @@ export function evaluatePersonalMethodReadiness(
   method: PersonalChartTabId,
 ): MethodReadinessResult {
   const info = inspectPersonBirthCompleteness(person);
+  if (info.hasReverseRange && method !== 'maya') {
+    const timeNote = method === 'bazi'
+      ? '八字按逆推候选区间排盘。'
+      : method === 'minglu'
+        ? '八字保留逆推候选区间，其余需要时分的章节按区间中点估算。'
+        : '当前按逆推候选区间中点估算，盘面可能随实际出生时刻变化。';
+    const needsPlace = (!info.hasBirthPlace && ['astrolabe', 'qizheng', 'vedic'].includes(method));
+    return {
+      status: 'estimated',
+      missing: needsPlace ? ['exactTime', 'birthPlace'] : ['exactTime'],
+      bannerText: needsPlace ? `${timeNote} 出生地点暂用默认坐标。` : timeNote,
+    };
+  }
   const missing: Array<'time' | 'exactTime' | 'birthPlace'> = [];
 
   switch (method) {
@@ -176,6 +214,11 @@ export function summarizeAllPersonalReadiness(
   person: Partial<PersonalCase> | null | undefined,
 ): ReadinessSummary {
   const info = inspectPersonBirthCompleteness(person);
+  if (info.hasReverseRange) return {
+    preciseLabels: ['玛雅历'],
+    estimatedLabels: ['八字（候选区间）', '其余需时分的盘面（区间中点）'],
+    summaryText: '出生时间来自逆推候选区间，单点盘面按区间中点估算。',
+  };
   if (info.hasExactTime && info.hasBirthPlace) {
     return {
       preciseLabels: ['全部 10 项个人排盘'],
@@ -214,6 +257,17 @@ export function evaluateCompatMethodReadiness(
 
   if (method === 'maya') {
     return { status: 'precise', missing: [], bannerText: null };
+  }
+  if (p1.hasReverseRange || p2.hasReverseRange) {
+    const missing: MethodReadinessResult['missing'] = [p1.hasAnyTime && p2.hasAnyTime ? 'exactTime' : 'time'];
+    if ((method === 'overview' || method === 'vedic' || method === 'astrolabe-synastry') &&
+        (!p1.hasBirthPlace || !p2.hasBirthPlace)) missing.push('birthPlace');
+    return {
+      status: 'estimated', missing,
+      bannerText: '逆推候选按区间中点估算，合盘可能随实际出生时间变化。' +
+        (missing.includes('time') ? '另一方缺出生时间。' : '') +
+        (missing.includes('birthPlace') ? '缺失的出生地暂用默认坐标。' : ''),
+    };
   }
   if (method === 'suyao') {
     if (!p1.hasAnyTime || !p2.hasAnyTime) {
@@ -270,14 +324,15 @@ export function evaluateCompatMethodReadiness(
   }
 
   // overview
-  const missingBoth: Array<'time' | 'birthPlace'> = [];
+  const missingBoth: MethodReadinessResult['missing'] = [];
   if (!p1.hasAnyTime || !p2.hasAnyTime) missingBoth.push('time');
+  else if (!p1.hasExactTime || !p2.hasExactTime) missingBoth.push('exactTime');
   if (!p1.hasBirthPlace || !p2.hasBirthPlace) missingBoth.push('birthPlace');
   if (missingBoth.length > 0) {
     return {
       status: 'estimated',
       missing: missingBoth,
-      bannerText: `一方或双方尚缺${missingBoth.includes('time') ? '出生时间' : ''}${missingBoth.length === 2 ? '与' : ''}${missingBoth.includes('birthPlace') ? '出生地' : ''}，综合合盘中需要时辰/经纬度的体系已自动兼容估算。`,
+      bannerText: `缺${formatMissingItems(missingBoth)}，部分体系采用估算。`,
     };
   }
   return { status: 'precise', missing: [], bannerText: null };
@@ -296,6 +351,11 @@ export function summarizeAllCompatReadiness(
       summaryText: '双方资料完整：八字、紫微、西洋星盘（比较/组合/时空/双马）、印占、宿曜、玛雅与人类图合图均可精准出盘。',
     };
   }
+  if (p1.hasReverseRange || p2.hasReverseRange) return {
+    preciseLabels: ['玛雅历与宿曜农历关系'],
+    estimatedLabels: ['需时分的合盘（候选区间中点）'],
+    summaryText: '一方或双方出生时间来自逆推候选区间，需时分的合盘按区间中点估算。',
+  };
   if (p1.hasAnyTime && p2.hasAnyTime) {
     return {
       preciseLabels: ['八字合盘', '紫微合盘', '宿曜关系', '玛雅合盘'],

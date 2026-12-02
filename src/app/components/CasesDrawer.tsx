@@ -498,7 +498,10 @@ export function CasesDrawer({
   const [pendingDelete, setPendingDelete] = React.useState<PersonalCase | null>(null);
 
   React.useEffect(() => {
-    if (!open) setKeyword('');
+    if (!open) {
+      setKeyword('');
+      setPendingDelete(null);
+    }
   }, [open]);
 
   const { sortedCases, filtered } = useFilteredCases(cases, 'all', keyword);
@@ -552,7 +555,7 @@ export function CasesDrawer({
       </Drawer>
 
       <ConfirmDialog
-        open={Boolean(pendingDelete)}
+        open={open && Boolean(pendingDelete)}
         onOpenChange={(next) => {
           if (!next) setPendingDelete(null);
         }}

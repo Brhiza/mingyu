@@ -7,13 +7,14 @@ import {
 } from '../systems/human-design/constants';
 import {
   asArray,
+  asNumber,
   asRecord,
   asString,
   createBoardHeader,
   createMetaGrid,
   type UnknownRecord,
 } from './dom';
-import { el, svgEl, unwrapBoardData } from './shared';
+import { createTermChipsBar, el, renderOptionalBoardSection, svgEl, unwrapBoardData } from './shared';
 
 const CENTER_FILLS: Record<CenterId, string> = {
   head: '#fef08a',
@@ -307,7 +308,10 @@ function formatChannels(channels: TransitChannelResult[]): string {
   return channels.map(({ id, nameZh }) => `${id} ${nameZh}`).join('、') || '无';
 }
 
-function renderTransitCard(transit: HumanDesignData['transitOverlay']): HTMLElement {
+function renderTransitCard(transit: HumanDesignData['transitOverlay']): HTMLElement | undefined {
+  if (!asString(transit.referenceTimeUtc) || !asString(transit.status) ||
+      (transit.status === 'ok' && (!Array.isArray(transit.electromagneticChannels) ||
+        !Array.isArray(transit.pureTransitChannels)))) return;
   const card = el('section', { className: 'wb-card hd-transit-card', ariaLabel: '过境合成通道' });
   const head = el(
     'div',
@@ -332,8 +336,14 @@ function renderTransitCard(transit: HumanDesignData['transitOverlay']): HTMLElem
   return card;
 }
 
-function renderReturnsCard(returns: HumanDesignData['lifeReturns']): HTMLElement {
+function renderReturnsCard(returns: HumanDesignData['lifeReturns']): HTMLElement | undefined {
   const { solarReturn, saturnReturns, uranusOpposition, chironReturn } = returns;
+  const isUsableReturn = (result: PlanetaryReturnResult | undefined) =>
+    result && asString(result.status) && Array.isArray(result.passes) &&
+    result.passes.every((pass) => asString(pass?.exactTimeUtc) && asString(pass.direction));
+  if (asNumber(solarReturn?.year) === undefined || !Array.isArray(saturnReturns) ||
+      ![solarReturn.personalityReturn, saturnReturns[0], saturnReturns[1], uranusOpposition, chironReturn].every(isUsableReturn) ||
+      (solarReturn.designReturn && !isUsableReturn(solarReturn.designReturn))) return;
   const card = el('section', { className: 'wb-card hd-return-card', ariaLabel: '四大生命回归' });
   const head = el('div', { className: 'hd-card-head' });
   const statusChip = el('span', { className: 'board-chip is-accent' });
@@ -351,7 +361,7 @@ function renderReturnsCard(returns: HumanDesignData['lifeReturns']): HTMLElement
       not_found: '窗口内无精确交会',
     }[result.status];
     const times = result.passes.map(({ exactTimeUtc, direction }) =>
-      `${formatUtcZh(exactTimeUtc)} ${direction === 'direct' ? '顺行' : '逆行'}`);
+      `${formatUtcZh(exactTimeUtc)} ${direction === 'direct' ? '顺行' : direction === 'retrograde' ? '逆行' : '停驻'}`);
     return el(
       'div',
       { className: 'hd-return-row' },
@@ -382,6 +392,8 @@ function renderReturnsCard(returns: HumanDesignData['lifeReturns']): HTMLElement
     }),
   );
 
+  const isBeforeBirth = solarReturn.status === 'before_birth';
+
   function select(index: number) {
     buttons.forEach((button, i) => {
       button.classList.toggle('is-selected', i === index);
@@ -389,26 +401,43 @@ function renderReturnsCard(returns: HumanDesignData['lifeReturns']): HTMLElement
     });
     const grp = groups[index]!;
     statusChip.textContent = grp.label;
-    const items = grp.rows.map(([label, result]) => renderPasses(label, result));
+    const items = index === 0 && isBeforeBirth
+      ? [el(
+          'div',
+          { className: 'hd-return-row' },
+          el('span', { className: 'hd-return-row-k', text: '太阳回归' }),
+          el('span', { className: 'hd-return-row-v', text: '参考时刻早于出生，尚无个人太阳回归' }),
+        )]
+      : grp.rows.map(([label, result]) => renderPasses(label, result));
     const core = solarReturn.coreGates;
-    if (index === 0 && core) {
-      items.push(
-        el(
-          'div',
-          { className: 'hd-return-row' },
-          el('span', { className: 'hd-return-row-k', text: '流年核心闸门' }),
-          el('span', {
-            className: 'hd-return-row-v',
-            text: `太阳 ${core.sunGate}.${core.sunLine} ｜ 地球 ${core.earthGate}.${core.earthLine} ｜ 南北交点 ${core.southNodeGate}／${core.northNodeGate} ｜ ${solarReturn.incarnationCrossAngleZh}`,
-          }),
-        ),
-        el(
-          'div',
-          { className: 'hd-return-row' },
-          el('span', { className: 'hd-return-row-k', text: '流年接通通道' }),
-          el('span', { className: 'hd-return-row-v', text: formatChannels(solarReturn.newlyBridgedChannels) }),
-        ),
-      );
+    const hasValidCoreGates = Boolean(
+      core && [core.sunGate, core.sunLine, core.earthGate, core.earthLine, core.southNodeGate, core.northNodeGate]
+        .every((value) => asNumber(value) !== undefined),
+    );
+    if (index === 0 && !isBeforeBirth && hasValidCoreGates && core) {
+      items.push(el(
+        'div',
+        { className: 'hd-return-row' },
+        el('span', { className: 'hd-return-row-k', text: '流年核心闸门' }),
+        el('span', {
+          className: 'hd-return-row-v',
+          text: `太阳 ${core.sunGate}.${core.sunLine} ｜ 地球 ${core.earthGate}.${core.earthLine} ｜ 南北交点 ${core.southNodeGate}／${core.northNodeGate} ｜ ${solarReturn.incarnationCrossAngleZh}`,
+        }),
+      ));
+    }
+    if (
+      index === 0
+      && !isBeforeBirth
+      && hasValidCoreGates
+      && Array.isArray(solarReturn.newlyBridgedChannels)
+      && solarReturn.newlyBridgedChannels.every(asRecord)
+    ) {
+      items.push(el(
+        'div',
+        { className: 'hd-return-row' },
+        el('span', { className: 'hd-return-row-k', text: '流年接通通道' }),
+        el('span', { className: 'hd-return-row-v', text: formatChannels(solarReturn.newlyBridgedChannels) }),
+      ));
     }
     detail.replaceChildren(...items);
   }
@@ -512,6 +541,10 @@ export function renderHumanDesignBoard(host: HTMLElement, value: unknown): boole
     ['设计回溯', basisObj?.rollbackDays !== undefined ? `-${String(basisObj.rollbackDays)} 天（太阳 -88°）` : '—'],
   ]);
   if (metaGrid) shell.append(metaGrid);
+  const hdTypeName = stripEnParens(asString(typeObj.nameZh) ?? '');
+  shell.append(
+    createTermChipsBar([hdTypeName, '内在权威', '人生角色', '能量中心'].filter(Boolean), '人类图与玛雅'),
+  );
 
   const grid = el('div', { className: 'hd-body-grid' });
   const designCol = buildPlanetColumn('设计（红 · 潜意识）', asArray(data.design), 'design');
@@ -557,8 +590,12 @@ export function renderHumanDesignBoard(host: HTMLElement, value: unknown): boole
   }
 
   shell.append(channelsCard);
-  if (asRecord(data.transitOverlay)) shell.append(renderTransitCard(data.transitOverlay as HumanDesignData['transitOverlay']));
-  if (asRecord(data.lifeReturns)) shell.append(renderReturnsCard(data.lifeReturns as HumanDesignData['lifeReturns']));
+  const transit = asRecord(data.transitOverlay);
+  const returns = asRecord(data.lifeReturns);
+  const transitCard = transit && renderOptionalBoardSection(() => renderTransitCard(transit as HumanDesignData['transitOverlay']));
+  const returnsCard = returns && renderOptionalBoardSection(() => renderReturnsCard(returns as HumanDesignData['lifeReturns']));
+  if (transitCard) shell.append(transitCard);
+  if (returnsCard) shell.append(returnsCard);
   host.append(shell);
   return true;
 }

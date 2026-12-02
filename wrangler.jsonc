@@ -2,10 +2,12 @@
   "name": "mingyu",
   "main": "src/worker.ts",
   "compatibility_date": "2026-06-01",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "enable_request_signal"],
   "minify": true,
   "vars": { "MINGYU_ASSET_CACHE_SCOPE": "v2-prod" },
   "define": { "__MINGYU_WORKER_ASSETS__": "true", "__MINGYU_BROWSER_ASSETS__": "false" },
+  // Zod v4 uses this relative specifier for its locale barrel. Wrangler aliases exact specifiers.
+  "alias": { "../locales/index.js": "./scripts/stubs/zod-locales.ts" },
   "assets": {
     "directory": "./dist-independent",
     "binding": "ASSETS",

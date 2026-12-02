@@ -1,74 +1,92 @@
+import { hasDegenerateAxes, polarAxisDegeneracy, snapWholeSignCusps, westernChartAt } from './geometry';
 import {
   type Engine,
   DEG,
   gast,
   planetLines,
   profectionAt,
-  zrAt,
-  zrRelease,
+  isDayChart,
+  lotFortune,
+  lotSpirit,
+  ZR_PERIODS as ZR_L1_YEARS_BY_SIGN,
+  LEVEL_UNIT,
   type BodyId,
   type HouseSystem,
   type Zodiac,
 } from 'caelus';
+import { jdToUtcIso as jdToIsoUtc, julianDayToTimestamp } from '../astronomy/ephemeris';
+import { WESTERN_SIGNS_ZH, WESTERN_PLANET_NAMES_ZH as PLANET_NAMES_ZH, TRADITIONAL_RULER_BY_SIGN } from './constants';
 import { embeddedEphemeris } from './ephemeris';
+import { normalizeDegrees, shortestArcDegrees as lonDeltaDeg, signedDegreesDifference, zodiacSignIndex as getSignIndex } from '../astronomy/circle-math';
 
-const UNIX_EPOCH_JD = 2_440_587.5;
-const MS_PER_DAY = 86_400_000;
+import { createTimezoneOffsetReader, HOUR_MS, type CivilTimeZoneInput } from '../shared/civil-time';
+import { bracketedRoot } from '../astronomy/root-finder';
 
-const WESTERN_SIGNS_ZH = [
-  '白羊', '金牛', '双子', '巨蟹', '狮子', '处女',
-  '天秤', '天蝎', '射手', '摩羯', '水瓶', '双鱼',
-] as const;
-
-const SIGN_INDEX_BY_EN: Record<string, number> = {
-  aries: 0,
-  taurus: 1,
-  gemini: 2,
-  cancer: 3,
-  leo: 4,
-  virgo: 5,
-  libra: 6,
-  scorpio: 7,
-  sagittarius: 8,
-  capricorn: 9,
-  aquarius: 10,
-  pisces: 11,
-};
-
-const TRADITIONAL_RULER_BY_SIGN = [
-  'mars', 'venus', 'mercury', 'moon', 'sun', 'mercury',
-  'venus', 'mars', 'jupiter', 'saturn', 'saturn', 'jupiter',
-] as const;
-
-const ZR_L1_YEARS_BY_SIGN = [15, 8, 20, 25, 19, 20, 8, 15, 12, 27, 30, 12] as const;
-
-const PLANET_NAMES_ZH: Record<string, string> = {
-  sun: '太阳',
-  moon: '月亮',
-  mercury: '水星',
-  venus: '金星',
-  mars: '火星',
-  jupiter: '木星',
-  saturn: '土星',
-  uranus: '天王星',
-  neptune: '海王星',
-  pluto: '冥王星',
-  true_node: '北交点',
-};
-
-const normalizeDeg = (deg: number) => ((deg % 360) + 360) % 360;
-const getSignIndex = (lon: number) => Math.floor(normalizeDeg(lon) / 30) % 12;
-const jdToIsoUtc = (jd: number) => new Date(Math.round((jd - UNIX_EPOCH_JD) * MS_PER_DAY)).toISOString();
-
-function signIndexFromName(raw: string | undefined): number {
-  if (!raw) return 0;
-  const key = raw.toLowerCase().trim();
-  return SIGN_INDEX_BY_EN[key] ?? 0;
+/** Most recent geocentric conjunction or opposition strictly before birth. */
+export function findPrenatalSyzygy(jd: number, engine: Pick<Engine, 'longitude'> = embeddedEphemeris) {
+  const phaseAt = (t: number) => normalizeDegrees(engine.longitude('moon', t) - engine.longitude('sun', t));
+  let right = jd, phase = phaseAt(right);
+  let after = phase % 180 || 180;
+  const kind = phase > 180 || phase === 0 ? 'full' : 'new';
+  for (let days = 2; days <= 20; days += 2) {
+    const left = jd - days, leftPhase = phaseAt(left);
+    const before = after + signedDegreesDifference(leftPhase, phase);
+    if (before <= 0) {
+      const root = bracketedRoot((t) => before + signedDegreesDifference(phaseAt(t), leftPhase),
+        left, right, 1e-8, before, after)!;
+      return {
+        kind, julianDay: root,
+        utcDateTime: jdToIsoUtc(root),
+        // Use the Moon's zodiacal place at both kinds of lunation.
+        longitude: engine.longitude('moon', root),
+      };
+    }
+    right = left;
+    phase = leftPhase;
+    after = before;
+  }
+  throw new Error('出生前 20 日内未能求得朔望。');
 }
+
+const normalizeDeg = normalizeDegrees;
 
 // ============================================================================
 // 1. 年/月小限（Annual & Monthly Profections）
 // ============================================================================
+
+const anniversaryAt = (natalMs: number, year: number) => {
+  const birthday = new Date(natalMs);
+  const month = birthday.getUTCMonth();
+  birthday.setUTCFullYear(year);
+  if (birthday.getUTCMonth() !== month) birthday.setUTCDate(0);
+  return birthday.getTime();
+};
+
+export function profectionCivilClock(zone: CivilTimeZoneInput = {}) {
+  const offsetAt = zone.timeZoneId ? createTimezoneOffsetReader(zone.timeZoneId) : () => zone.timezone ?? 0;
+  const toWall = (instant: number) => instant + offsetAt(instant) * HOUR_MS;
+  const fromWall = (wall: number) => {
+    if (!zone.timeZoneId) return wall - offsetAt(wall) * HOUR_MS;
+    const candidates = [-36, 36].map((hours) => wall - offsetAt(wall + hours * HOUR_MS) * HOUR_MS);
+    // At a repeated clock time use the earlier occurrence. At a gap move forward by the offset change.
+    const exact = candidates.filter((instant) => toWall(instant) === wall);
+    return exact.length ? Math.min(...exact) : Math.max(...candidates);
+  };
+  return { toWall, fromWall };
+}
+
+export function calendarProfectionAge(natalMs: number, referenceMs: number, zone?: CivilTimeZoneInput) {
+  const { toWall, fromWall } = profectionCivilClock(zone);
+  const natalWall = toWall(natalMs);
+  const year = new Date(toWall(referenceMs)).getUTCFullYear();
+  const birthYear = new Date(natalWall).getUTCFullYear();
+  const birthday = (y: number) => y === birthYear ? natalMs : fromWall(anniversaryAt(natalWall, y));
+  const thisBirthday = birthday(year);
+  const completed = referenceMs >= thisBirthday;
+  const start = completed ? thisBirthday : birthday(year - 1);
+  const end = completed ? birthday(year + 1) : thisBirthday;
+  return { years: year - birthYear - Number(!completed), month: Math.min(11, Math.floor(12 * (referenceMs - start) / (end - start))) };
+}
 
 export function calculateAstroProfection(
   natalJd: number,
@@ -77,13 +95,23 @@ export function calculateAstroProfection(
   longitude: number,
   zodiac: Zodiac = 'tropical',
   engine: Engine = embeddedEphemeris,
+  legacyAge = false,
+  natalPlacements?: Pick<ReturnType<Engine['chartAt']>, 'angles' | 'bodies'>,
+  zone?: CivilTimeZoneInput,
 ) {
-  const prof = profectionAt(engine, natalJd, targetJd, latitude, longitude, zodiac);
-  const natalChart = engine.chartAt(natalJd, latitude, longitude, {
-    houseSystem: 'whole_sign',
-    zodiac,
+  const natalChart = natalPlacements ?? engine.chartAt(natalJd, latitude, longitude, {
+    houseSystem: 'whole_sign', zodiac, aspects: {},
   });
   const ascSignIndex = getSignIndex(natalChart.angles.asc);
+
+  const prof = legacyAge ? profectionAt(engine, natalJd, targetJd, latitude, longitude, zodiac) : (() => {
+    const age = calendarProfectionAge(Math.round(julianDayToTimestamp(natalJd)), Math.round(julianDayToTimestamp(targetJd)), zone);
+    const placement = (steps: number) => {
+      const sign_index = normalizeDegrees(ascSignIndex + steps, 12);
+      return { house: normalizeDegrees(steps, 12) + 1, sign_index, lord: TRADITIONAL_RULER_BY_SIGN[sign_index] };
+    };
+    return { age_years: age.years, month: age.month + 1, annual: placement(age.years), monthly: placement(age.years + age.month) };
+  })();
 
   const inspectLord = (lordKeyRaw: string) => {
     const lordKey = lordKeyRaw.toLowerCase();
@@ -136,7 +164,7 @@ export function calculateAstroProfection(
       lordNatalState: monthlyLord,
     },
     summaryText:
-      `按回归年计龄 ${prof.age_years} 岁：年小限激活第 ${prof.annual.house} 宫（${WESTERN_SIGNS_ZH[annualSignIndex]}），` +
+      `按${legacyAge ? '回归年' : '生日周年'}计龄 ${prof.age_years} 岁：年小限激活第 ${prof.annual.house} 宫（${WESTERN_SIGNS_ZH[annualSignIndex]}），` +
       `年主星【${annualLord.lordZh}】本命落整宫第 ${annualLord.natalWholeSignHouse} 宫 ${annualLord.natalSignZh}${annualLord.retrograde ? '（逆行）' : ''}；` +
       `月小限（第 ${prof.month} 月）激活第 ${prof.monthly.house} 宫（${WESTERN_SIGNS_ZH[monthlySignIndex]}），月主星【${monthlyLord.lordZh}】本命落第 ${monthlyLord.natalWholeSignHouse} 宫。`,
   };
@@ -146,46 +174,47 @@ export function calculateAstroProfection(
 // 2. 黄道释放（Zodiacal Releasing）
 // ============================================================================
 
-function isAngularRelativeTo(signIdx: number, baseSignIdx: number): boolean {
+export function isAngularRelativeTo(signIdx: number, baseSignIdx: number): boolean {
   const diff = (signIdx - baseSignIdx + 12) % 12;
   return diff === 0 || diff === 3 || diff === 6 || diff === 9;
 }
 
-export function computeLoosingOfBondTimeline(
-  lotSignIndex: number,
-  natalJd: number,
-  horizonYears = 90,
-) {
-  const events: Array<{
-    l1SignZh: string;
-    l1StartDate: string;
-    lbJumpDate: string;
-    jumpFromSignZh: string;
-    jumpToSignZh: string;
-  }> = [];
-  const DAY_PER_ZR_YEAR = 360;
-  const FULL_L2_CYCLE_DAYS = 211 * 30;
-  let cursorJd = natalJd;
-  const endHorizonJd = natalJd + horizonYears * DAY_PER_ZR_YEAR;
+type ReleasingLevel = keyof typeof LEVEL_UNIT;
+const FULL_ZR_CYCLE = ZR_L1_YEARS_BY_SIGN.reduce((sum, years) => sum + years, 0);
 
-  for (let step = 0; step < 24 && cursorJd < endHorizonJd; step++) {
-    const l1Sign = (lotSignIndex + step) % 12;
-    const l1Days = ZR_L1_YEARS_BY_SIGN[l1Sign] * DAY_PER_ZR_YEAR;
-    if (l1Days > FULL_L2_CYCLE_DAYS) {
-      const lbJd = cursorJd + FULL_L2_CYCLE_DAYS;
-      if (lbJd <= endHorizonJd) {
-        const prevSign = (l1Sign + 11) % 12;
-        const jumpToSign = (l1Sign + 6) % 12;
-        events.push({
-          l1SignZh: WESTERN_SIGNS_ZH[l1Sign],
-          l1StartDate: jdToIsoUtc(cursorJd).slice(0, 10),
-          lbJumpDate: jdToIsoUtc(lbJd).slice(0, 10),
-          jumpFromSignZh: WESTERN_SIGNS_ZH[prevSign],
-          jumpToSignZh: WESTERN_SIGNS_ZH[jumpToSign],
-        });
-      }
+function* releasingPeriods(level: ReleasingLevel, initialSign: number, start: number, end: number) {
+  let signIndex = initialSign;
+  let jumped = false, isLoosingOfBond = false;
+  while (start < end) {
+    const stop = Math.min(end, start + ZR_L1_YEARS_BY_SIGN[signIndex] * LEVEL_UNIT[level]);
+    yield { level, signIndex, start, end: stop, isLoosingOfBond };
+    start = stop;
+    signIndex = (signIndex + 1) % 12;
+    isLoosingOfBond = level > 1 && !jumped && signIndex === initialSign;
+    if (isLoosingOfBond) {
+      signIndex = (initialSign + 6) % 12;
+      jumped = true;
     }
-    cursorJd += l1Days;
+  }
+}
+
+export function computeLoosingOfBondTimeline(lotSignIndex: number, natalJd: number, horizonYears = 90) {
+  const horizon = natalJd + horizonYears * LEVEL_UNIT[1];
+  const events = [];
+  for (const l1 of releasingPeriods(1, lotSignIndex, natalJd, natalJd + FULL_ZR_CYCLE * LEVEL_UNIT[1])) {
+    if (l1.start >= horizon) break;
+    let previousSign = l1.signIndex;
+    for (const l2 of releasingPeriods(2, l1.signIndex, l1.start, l1.end)) {
+      if (l2.start > horizon) break;
+      if (l2.isLoosingOfBond) events.push({
+        l1SignZh: WESTERN_SIGNS_ZH[l1.signIndex],
+        l1StartDate: jdToIsoUtc(l1.start).slice(0, 10),
+        lbJumpDate: jdToIsoUtc(l2.start).slice(0, 10),
+        jumpFromSignZh: WESTERN_SIGNS_ZH[previousSign],
+        jumpToSignZh: WESTERN_SIGNS_ZH[l2.signIndex],
+      });
+      previousSign = l2.signIndex;
+    }
   }
   return events;
 }
@@ -198,48 +227,43 @@ export function calculateAstroZodiacalReleasing(
   zodiac: Zodiac = 'tropical',
   engine: Engine = embeddedEphemeris,
 ) {
-  const spiritAt = zrAt(engine, natalJd, targetJd, latitude, longitude, 'spirit', zodiac);
-  const fortuneAt = zrAt(engine, natalJd, targetJd, latitude, longitude, 'fortune', zodiac);
-
-  const spiritSignIndex = signIndexFromName(spiritAt.lot_sign);
-  const fortuneSignIndex = signIndexFromName(fortuneAt.lot_sign);
+  const { asc } = engine.chartAt(natalJd, latitude, longitude, { zodiac }).angles;
+  const dayChart = isDayChart(engine, natalJd, latitude, longitude);
+  const sun = engine.longitude('sun', natalJd, { zodiac });
+  const moon = engine.longitude('moon', natalJd, { zodiac });
+  const spiritSignIndex = Math.floor(normalizeDegrees(lotSpirit(asc, sun, moon, dayChart)) / 30);
+  const fortuneSignIndex = Math.floor(normalizeDegrees(lotFortune(asc, sun, moon, dayChart)) / 30);
 
   const buildLot = (
     lot: 'spirit' | 'fortune',
-    raw: typeof spiritAt,
     lotSignIndex: number,
+    releasingStartSignIndex = lotSignIndex,
   ) => {
-    const timelineL1 = zrRelease(lotSignIndex, natalJd, 1, 90);
-    const activeL1Timeline = timelineL1.find((p) => p.start <= targetJd && targetJd < p.end);
-
-    const levelEntries = [
-      { level: 1 as const, sign: raw.l1 },
-      { level: 2 as const, sign: raw.l2 },
-      { level: 3 as const, sign: raw.l3 },
-      { level: 4 as const, sign: raw.l4 },
-    ]
-      .filter((item): item is { level: 1 | 2 | 3 | 4; sign: string } => Boolean(item.sign))
-      .map((item) => {
-        const signIndex = signIndexFromName(item.sign);
-        const rulerKey = TRADITIONAL_RULER_BY_SIGN[signIndex];
-        return {
-          level: item.level,
-          signIndex,
-          signZh: WESTERN_SIGNS_ZH[signIndex],
-          rulerZh: PLANET_NAMES_ZH[rulerKey] ?? rulerKey,
-          isPeakFromFortune: isAngularRelativeTo(signIndex, fortuneSignIndex),
-          isPeakFromSpirit: isAngularRelativeTo(signIndex, spiritSignIndex),
-          ...(item.level === 1 && activeL1Timeline
-            ? {
-                startDate: jdToIsoUtc(activeL1Timeline.start).slice(0, 10),
-                endDate: jdToIsoUtc(activeL1Timeline.end).slice(0, 10),
-                isLoosingOfBond: activeL1Timeline.lb,
-              }
-            : {}),
-        };
+    const levelEntries = [];
+    let span = { signIndex: releasingStartSignIndex, start: natalJd, end: natalJd + FULL_ZR_CYCLE * LEVEL_UNIT[1] };
+    for (const level of [1, 2, 3, 4] as const) {
+      const active = [...releasingPeriods(level, span.signIndex, span.start, span.end)]
+        .find((period) => period.start <= targetJd && targetJd < period.end);
+      if (!active) break;
+      span = active;
+      const { signIndex } = active;
+      const rulerKey = TRADITIONAL_RULER_BY_SIGN[signIndex];
+      levelEntries.push({
+        level,
+        signIndex,
+        signZh: WESTERN_SIGNS_ZH[signIndex],
+        rulerZh: PLANET_NAMES_ZH[rulerKey] ?? rulerKey,
+        isPeakFromFortune: isAngularRelativeTo(signIndex, fortuneSignIndex),
+        isPeakFromSpirit: isAngularRelativeTo(signIndex, spiritSignIndex),
+        startJd: active.start,
+        endJd: active.end,
+        startDate: jdToIsoUtc(active.start).slice(0, 10),
+        endDate: jdToIsoUtc(active.end).slice(0, 10),
+        isLoosingOfBond: active.isLoosingOfBond,
       });
+    }
 
-    const loosingOfBondEvents = computeLoosingOfBondTimeline(lotSignIndex, natalJd, 90);
+    const loosingOfBondEvents = computeLoosingOfBondTimeline(releasingStartSignIndex, natalJd, Math.max(90, (targetJd - natalJd) / LEVEL_UNIT[1]));
     const peakSummary = levelEntries
       .filter((lv) => lv.isPeakFromFortune || lv.isPeakFromSpirit)
       .map(
@@ -257,22 +281,25 @@ export function calculateAstroZodiacalReleasing(
       lotZh: lot === 'spirit' ? '精神点（Lot of Spirit · 事业行动力）' : '福点（Lot of Fortune · 境遇财帛）',
       lotSignIndex,
       lotSignZh: WESTERN_SIGNS_ZH[lotSignIndex],
+      releasingStartSignIndex,
+      releasingStartSignZh: WESTERN_SIGNS_ZH[releasingStartSignIndex],
       activeLevels: levelEntries,
       loosingOfBondEvents,
       peakSummary,
     };
   };
 
-  const spirit = buildLot('spirit', spiritAt, spiritSignIndex);
-  const fortune = buildLot('fortune', fortuneAt, fortuneSignIndex);
+  const spirit = buildLot('spirit', spiritSignIndex,
+    spiritSignIndex === fortuneSignIndex ? (spiritSignIndex + 1) % 12 : spiritSignIndex);
+  const fortune = buildLot('fortune', fortuneSignIndex);
 
   return {
-    isDayChart: spiritAt.day,
-    sectZh: spiritAt.day ? ('日生盘' as const) : ('夜生盘' as const),
+    isDayChart: dayChart,
+    sectZh: dayChart ? ('日生盘' as const) : ('夜生盘' as const),
     spirit,
     fortune,
     summaryText:
-      `${spiritAt.day ? '日生盘' : '夜生盘'}｜精神点（${spirit.lotSignZh}）当前：${spirit.activeLevels.map((l) => `L${l.level}:${l.signZh}`).join(' > ') || '超出周期'}；` +
+      `${dayChart ? '日生盘' : '夜生盘'}｜精神点（${spirit.lotSignZh}${spirit.releasingStartSignIndex === spirit.lotSignIndex ? '' : `，与福点同座，自${spirit.releasingStartSignZh}释放`}）当前：${spirit.activeLevels.map((l) => `L${l.level}:${l.signZh}`).join(' > ') || '超出周期'}；` +
       `福点（${fortune.lotSignZh}）当前：${fortune.activeLevels.map((l) => `L${l.level}:${l.signZh}`).join(' > ') || '超出周期'}。`,
   };
 }
@@ -296,11 +323,6 @@ export const DEFAULT_ACG_CITIES = [
   { nameZh: '悉尼', lat: -33.8688, lonEast: 151.2093 },
 ] as const;
 
-function lonDeltaDeg(a: number, b: number): number {
-  const diff = Math.abs((((a - b) % 360) + 540) % 360 - 180);
-  return diff;
-}
-
 export function calculateAstrocartographySummary(
   natalJd: number,
   options?: {
@@ -309,6 +331,7 @@ export function calculateAstrocartographySummary(
     maxOrbDeg?: number;
   },
   engine: Engine = embeddedEphemeris,
+  legacy = false,
 ) {
   const bodies: BodyId[] = options?.bodies ?? [
     'sun', 'moon', 'mercury', 'venus', 'mars',
@@ -329,11 +352,25 @@ export function calculateAstrocartographySummary(
       pts.filter(([, lat]) => lat >= latBand[0] && lat <= latBand[1]);
     const toRange = (pts: Array<[number, number]>) => {
       if (!pts.length) return null;
-      const lons = pts.map(([lon]) => lon);
+      if (legacy) {
+        const lons = pts.map(([lon]) => lon);
+        return {
+          minLon: Number(Math.min(...lons).toFixed(2)),
+          maxLon: Number(Math.max(...lons).toFixed(2)),
+          sampleMidLon: Number(lons[Math.floor(lons.length / 2)].toFixed(2)),
+        };
+      }
+      const lons = [pts[0][0]];
+      for (let i = 1; i < pts.length; i++) {
+        lons.push(lons[i - 1] + signedDegreesDifference(pts[i][0], pts[i - 1][0]));
+      }
+      // Endpoints share a continuous branch and may extend beyond ±180°.
+      const crossesAntimeridian = lons.some((lon) => lon < -180 || lon > 180);
       return {
         minLon: Number(Math.min(...lons).toFixed(2)),
         maxLon: Number(Math.max(...lons).toFixed(2)),
         sampleMidLon: Number(lons[Math.floor(lons.length / 2)].toFixed(2)),
+        crossesAntimeridian,
       };
     };
     return [
@@ -399,42 +436,45 @@ export interface GeoMidpointResult {
   latitude: number;
   longitude: number;
   isAntipodalDegenerate: boolean;
+  isPolarDegenerate?: boolean;
   warning: string | null;
 }
 
-export function sphericalGeoMidpoint(
-  latA: number,
-  lonEastA: number,
-  latB: number,
-  lonEastB: number,
-): GeoMidpointResult {
-  const rad = Math.PI / 180;
-  const deg = 180 / Math.PI;
-  const phi1 = latA * rad;
-  const lam1 = lonEastA * rad;
-  const phi2 = latB * rad;
-  const lam2 = lonEastB * rad;
+type GeoVector = readonly [number, number, number];
 
-  const x = Math.cos(phi1) * Math.cos(lam1) + Math.cos(phi2) * Math.cos(lam2);
-  const y = Math.cos(phi1) * Math.sin(lam1) + Math.cos(phi2) * Math.sin(lam2);
-  const z = Math.sin(phi1) + Math.sin(phi2);
+const canonicalLongitude = (longitude: number) => longitude === 180 ? -180 : longitude;
 
-  const norm = Math.sqrt(x * x + y * y + z * z);
-  if (norm < 1e-12) {
-    return {
-      latitude: 0,
-      longitude: Number((((lonEastA + lonEastB) / 2 + 540) % 360 - 180).toFixed(6)),
-      isAntipodalDegenerate: true,
-      warning: '双方出生地近似地球对跖点（球面中点不唯一），已触发安全退化坐标。',
-    };
+function unitGeoVector(latitude: number, longitude: number): GeoVector {
+  if (hasDegenerateAxes(latitude)) return [0, 0, Math.sign(latitude)];
+  const phi = latitude * DEG;
+  const lambda = canonicalLongitude(longitude) * DEG;
+  return [Math.cos(phi) * Math.cos(lambda), Math.cos(phi) * Math.sin(lambda), Math.sin(phi)];
+}
+
+function geoMidpoint(a: GeoVector, b: GeoVector, fallbackLongitude: number) {
+  const x = a[0] + b[0], y = a[1] + b[1], z = a[2] + b[2];
+  const horizontal = Math.hypot(x, y), length = Math.hypot(horizontal, z);
+  if (length < 1e-12) {
+    const longitude = Number((((fallbackLongitude + 540) % 360) - 180).toFixed(6));
+    return { geo: { latitude: 0, longitude, isAntipodalDegenerate: true,
+      warning: '双方出生地近似地球对跖点（球面中点不唯一），已触发安全退化坐标。' },
+      vector: unitGeoVector(0, longitude) };
   }
-
+  if (horizontal / length < 1e-12) {
+    return { geo: { latitude: Math.sign(z) * 90, longitude: 0, isAntipodalDegenerate: false, isPolarDegenerate: true,
+      warning: polarAxisDegeneracy }, vector: [0, 0, Math.sign(z)] as const };
+  }
+  const latitude = Math.atan2(z, horizontal) / DEG;
+  const roundedLatitude = Number(latitude.toFixed(6));
   return {
-    latitude: Number((Math.atan2(z, Math.sqrt(x * x + y * y)) * deg).toFixed(6)),
-    longitude: Number((Math.atan2(y, x) * deg).toFixed(6)),
-    isAntipodalDegenerate: false,
-    warning: null,
+    geo: { latitude: hasDegenerateAxes(roundedLatitude) ? latitude : roundedLatitude,
+      longitude: Number((Math.atan2(y, x) / DEG).toFixed(6)), isAntipodalDegenerate: false, warning: null },
+    vector: [x / length, y / length, z / length] as const,
   };
+}
+
+export function sphericalGeoMidpoint(latA: number, lonEastA: number, latB: number, lonEastB: number): GeoMidpointResult {
+  return geoMidpoint(unitGeoVector(latA, lonEastA), unitGeoVector(latB, lonEastB), (canonicalLongitude(lonEastA) + canonicalLongitude(lonEastB)) / 2).geo;
 }
 
 const SYNASTRY_ASPECT_RULES = [
@@ -445,6 +485,14 @@ const SYNASTRY_ASPECT_RULES = [
   { type: 'opposition', label: '冲相', angle: 180, orb: 8 },
 ] as const;
 
+type DerivedChartCompatOptions = { legacyHouses?: boolean; unsnappedWholeSign?: boolean };
+const currentChartOptions: DerivedChartCompatOptions = {};
+
+function derivedChartOptions(compat?: DerivedChartCompatOptions | boolean, unsnappedWholeSign?: boolean) {
+  return typeof compat === 'object' ? compat
+    : compat || unsnappedWholeSign ? { legacyHouses: compat, unsnappedWholeSign } : currentChartOptions;
+}
+
 export function buildDerivedChartSummary(
   title: string,
   jdUt: number,
@@ -452,13 +500,22 @@ export function buildDerivedChartSummary(
   houseSystem: HouseSystem = 'placidus',
   zodiac: Zodiac = 'tropical',
   engine: Engine = embeddedEphemeris,
+  compat?: DerivedChartCompatOptions | boolean,
+  legacyUnsnappedWholeSign?: boolean,
 ) {
-  const chart = engine.chartAt(jdUt, geo.latitude, geo.longitude, { houseSystem, zodiac });
+  const { legacyHouses, unsnappedWholeSign } = derivedChartOptions(compat, legacyUnsnappedWholeSign);
+  const degenerate = geo.isPolarDegenerate || hasDegenerateAxes(geo.latitude);
+  const chart = degenerate ? null : legacyHouses
+    ? { ...engine.chartAt(jdUt, geo.latitude, geo.longitude, { houseSystem, zodiac }), fallbackReason: undefined, rawMeridian: undefined }
+    : westernChartAt(engine, jdUt, geo.latitude, geo.longitude, { houseSystem, zodiac }, unsnappedWholeSign);
+  const legacyNormalizeDeg = (deg: number) => ((deg % 360) + 360) % 360;
+  const normalizeCoord = legacyHouses || unsnappedWholeSign ? legacyNormalizeDeg : normalizeDeg;
   const keys = ['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'] as const;
   const bodies = keys.flatMap((key) => {
-    const b = chart.bodies[key];
+    const placed = chart?.bodies[key];
+    const b = chart ? placed : engine.position(key, jdUt, { zodiac });
     if (!b) return [];
-    const lon = normalizeDeg(b.lon);
+    const lon = normalizeCoord(b.lon);
     const signIndex = getSignIndex(lon);
     return [
       {
@@ -468,7 +525,7 @@ export function buildDerivedChartSummary(
         signIndex,
         sign: WESTERN_SIGNS_ZH[signIndex],
         degreeInSign: Number((lon % 30).toFixed(2)),
-        house: b.house,
+        house: placed?.house,
         retrograde: b.retrograde,
       },
     ];
@@ -480,6 +537,7 @@ export function buildDerivedChartSummary(
     point1Name: string;
     point2Name: string;
     label: string;
+    type?: typeof SYNASTRY_ASPECT_RULES[number]['type'];
     deviation: number;
   }> = [];
 
@@ -498,6 +556,7 @@ export function buildDerivedChartSummary(
             point1Name: a.name,
             point2Name: b.name,
             label: rule.label,
+            ...(!legacyHouses ? { type: rule.type } : {}),
             deviation: Number(deviation.toFixed(2)),
           });
           break;
@@ -507,51 +566,38 @@ export function buildDerivedChartSummary(
   }
   tightAspects.sort((x, y) => x.deviation - y.deviation);
 
-  const ascLon = normalizeDeg(chart.angles.asc);
-  const mcLon = normalizeDeg(chart.angles.mc);
-  const houses = chart.cusps.slice(0, 12).map((cusp, idx) => {
-    const lon = normalizeDeg(cusp);
-    const signIdx = getSignIndex(lon);
-    return {
-      house: idx + 1,
-      longitude: Number(lon.toFixed(4)),
-      sign: WESTERN_SIGNS_ZH[signIdx],
-      degreeInSign: Number((lon % 30).toFixed(2)),
-    };
-  });
+  const position = (longitude: number) => {
+    const lon = normalizeCoord(longitude), signIndex = getSignIndex(lon);
+    return { longitude: Number(lon.toFixed(4)), sign: WESTERN_SIGNS_ZH[signIndex],
+      degreeInSign: Number((lon % 30).toFixed(2)) };
+  };
+  const ascendant = chart ? position(chart.angles.asc) : null;
+  const mc = chart ? position(chart.angles.mc) : null;
+  const cusps = chart?.cusps.slice(0, 12) ?? [];
+  const houses = (!unsnappedWholeSign && chart?.houseSystem === 'whole_sign' ? snapWholeSignCusps(cusps) : cusps)
+    .map((cusp, index) => ({ house: index + 1, ...position(cusp) }));
+  const angles = chart && ascendant && mc ? [
+    { id: 'ascendant', name: '上升', ...ascendant },
+    { id: 'midheaven', name: '天顶', ...mc },
+    ...(!legacyHouses ? [
+      { id: 'descendant', name: '下降', ...position(chart.angles.asc + 180) },
+      { id: 'imum_coeli', name: '天底', ...position('ic' in chart.angles ? chart.angles.ic as number : chart.angles.mc + 180) },
+    ] : []),
+  ] : [];
 
   return {
     title,
     utcDateTime: jdToIsoUtc(jdUt),
     julianDay: jdUt,
     coordinates: geo,
-    houseSystem: chart.houseSystem,
-    ascendant: {
-      longitude: Number(ascLon.toFixed(4)),
-      sign: WESTERN_SIGNS_ZH[getSignIndex(ascLon)],
-      degreeInSign: Number((ascLon % 30).toFixed(2)),
-    },
-    mc: {
-      longitude: Number(mcLon.toFixed(4)),
-      sign: WESTERN_SIGNS_ZH[getSignIndex(mcLon)],
-      degreeInSign: Number((mcLon % 30).toFixed(2)),
-    },
-    angles: [
-      {
-        id: 'ascendant',
-        name: '上升',
-        longitude: Number(ascLon.toFixed(4)),
-        sign: WESTERN_SIGNS_ZH[getSignIndex(ascLon)],
-        degreeInSign: Number((ascLon % 30).toFixed(2)),
-      },
-      {
-        id: 'midheaven',
-        name: '天顶',
-        longitude: Number(mcLon.toFixed(4)),
-        sign: WESTERN_SIGNS_ZH[getSignIndex(mcLon)],
-        degreeInSign: Number((mcLon % 30).toFixed(2)),
-      },
-    ],
+    ...(!legacyHouses ? { houseSystemRequested: chart?.houseSystemRequested ?? houseSystem } : {}),
+    houseSystem: chart?.houseSystem ?? null,
+    ...(chart?.fallbackReason ? { houseSystemFallbackReason: chart.fallbackReason } : {}),
+    ...(chart?.rawMeridian ? { rawMeridian: chart.rawMeridian } : {}),
+    ...(degenerate ? { axisStatus: 'degenerate' as const, axisDegeneracyReason: polarAxisDegeneracy } : {}),
+    ascendant,
+    mc,
+    angles,
     houses,
     points: bodies,
     tightAspects: tightAspects.slice(0, 15),
@@ -564,6 +610,8 @@ export function calculateDavisonChart(
   houseSystem: HouseSystem = 'placidus',
   zodiac: Zodiac = 'tropical',
   engine: Engine = embeddedEphemeris,
+  compat?: DerivedChartCompatOptions | boolean,
+  legacyUnsnappedWholeSign?: boolean,
 ) {
   const jdDavison = (person1.julianDay + person2.julianDay) / 2;
   const geoDavison = sphericalGeoMidpoint(
@@ -572,7 +620,7 @@ export function calculateDavisonChart(
     person2.latitude,
     person2.longitude,
   );
-  return buildDerivedChartSummary('时空盘（Davison 真实关系实体盘）', jdDavison, geoDavison, houseSystem, zodiac, engine);
+  return buildDerivedChartSummary('时空盘（Davison 真实关系实体盘）', jdDavison, geoDavison, houseSystem, zodiac, engine, derivedChartOptions(compat, legacyUnsnappedWholeSign));
 }
 
 export function calculateMarksCharts(
@@ -581,30 +629,26 @@ export function calculateMarksCharts(
   houseSystem: HouseSystem = 'placidus',
   zodiac: Zodiac = 'tropical',
   engine: Engine = embeddedEphemeris,
+  compat?: DerivedChartCompatOptions | boolean,
+  legacyUnsnappedWholeSign?: boolean,
 ) {
+  const options = derivedChartOptions(compat, legacyUnsnappedWholeSign);
   const jdDavison = (person1.julianDay + person2.julianDay) / 2;
-  const geoDavison = sphericalGeoMidpoint(
-    person1.latitude,
-    person1.longitude,
-    person2.latitude,
-    person2.longitude,
-  );
+  const a = unitGeoVector(person1.latitude, person1.longitude);
+  const b = unitGeoVector(person2.latitude, person2.longitude);
+  const davison = geoMidpoint(a, b, (canonicalLongitude(person1.longitude) + canonicalLongitude(person2.longitude)) / 2);
+  const midway = options.legacyHouses ? unitGeoVector(davison.geo.latitude, davison.geo.longitude) : davison.vector;
 
+  const marksGeo = (person: typeof person1, vector: GeoVector): GeoMidpointResult => {
+    const { geo } = geoMidpoint(vector, midway, (canonicalLongitude(person.longitude) + davison.geo.longitude) / 2);
+    if (!davison.geo.isAntipodalDegenerate) return geo;
+    const warning = '上游时空盘的双方出生地近似对跖，球面中点不唯一。此盘坐标、四轴与宫位基于所选退化坐标。';
+    return { ...geo, isAntipodalDegenerate: true, warning: [warning, geo.warning].filter(Boolean).join(' ') };
+  };
   const jdMarks1 = (person1.julianDay + jdDavison) / 2;
-  const geoMarks1 = sphericalGeoMidpoint(
-    person1.latitude,
-    person1.longitude,
-    geoDavison.latitude,
-    geoDavison.longitude,
-  );
-
+  const geoMarks1 = marksGeo(person1, a);
   const jdMarks2 = (person2.julianDay + jdDavison) / 2;
-  const geoMarks2 = sphericalGeoMidpoint(
-    person2.latitude,
-    person2.longitude,
-    geoDavison.latitude,
-    geoDavison.longitude,
-  );
+  const geoMarks2 = marksGeo(person2, b);
 
   return {
     person1ToPerson2: buildDerivedChartSummary(
@@ -614,6 +658,7 @@ export function calculateMarksCharts(
       houseSystem,
       zodiac,
       engine,
+      options,
     ),
     person2ToPerson1: buildDerivedChartSummary(
       `${person2.label}对${person1.label} 马克思盘（内心投射盘）`,
@@ -622,6 +667,7 @@ export function calculateMarksCharts(
       houseSystem,
       zodiac,
       engine,
+      options,
     ),
   };
 }

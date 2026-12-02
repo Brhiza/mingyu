@@ -27,6 +27,14 @@ export interface SpecialPatternMatch {
   guidance: string;
 }
 
+export const JIN_SHEN_USEFUL_RULE = {
+  id: 'jin-shen-fire-control',
+  reason: '金神火制',
+  favorable: ['火'],
+  unfavorable: ['水'],
+  basis: '金神格以有效火根制金为成立条件，取火锻炼，忌水损火破制；其余五行随火势与岁运配合核定。',
+} as const;
+
 const POSITIONS: readonly PillarName[] = ['year', 'month', 'day', 'hour'];
 const LU_BRANCH: Record<string, string> = {
   甲: '寅', 乙: '卯', 丙: '巳', 丁: '午', 戊: '巳',
@@ -144,21 +152,29 @@ export function detectBaziSpecialPatterns(
 
   // 3. 金神格（甲、己日见乙丑、己巳、癸酉时）
   if ((dayStem === '甲' || dayStem === '己') && JIN_SHEN_HOURS.has(hourGz)) {
-    const hasFire =
-      allStems.some((s) => s === '丙' || s === '丁') ||
-      allBranches.some((b) => b === '巳' || b === '午');
-    const monthFire = monthBranch === '巳' || monthBranch === '午';
+    const fireBranch = (branch: string) => branch === '巳' || branch === '午';
+    const fireRoots = POSITIONS.filter((pos) => fireBranch(pillars[pos].zhi));
+    const monthFire = fireBranch(monthBranch);
+    const fireExposed = allStems.some((stem) => stem === '丙' || stem === '丁');
+    const waterRooted = allStems.some((stem) => stem === '壬' || stem === '癸')
+      && allBranches.some((branch) => branch === '亥' || branch === '子');
+    const unbrokenFireRoots = fireRoots.filter((pos) => !hasClashWith(pillars[pos].zhi, pos));
+    const residualFireRoot = fireExposed && POSITIONS.some((pos) =>
+      !fireBranch(pillars[pos].zhi) && !hasClashWith(pillars[pos].zhi, pos)
+      && pillars[pos].hiddenStems.some(({ stem }) => stem === '丙' || stem === '丁'));
+    const fireEffective = unbrokenFireRoots.length > 0 || residualFireRoot;
+    const waterBreaks = fireRoots.length > 0 && unbrokenFireRoots.length === 0 && !residualFireRoot
+      || allBranches.filter((branch) => branch === '亥' || branch === '子').length >= 2
+      || (waterRooted && !unbrokenFireRoots.includes('month') && unbrokenFireRoots.length < 2);
     const breaking: string[] = [];
-    if (!hasFire) breaking.push('原局不见丙丁巳午火乡制化，金神未得真火锻炼');
-    if (allBranches.filter((b) => b === '亥' || b === '子').length >= 2) {
-      breaking.push('原局水旺克火，须防岁运水乡损制火之力');
-    }
+    if (!fireEffective) breaking.push(fireExposed || fireRoots.length ? '火透无有效根或火乡受冲，火制未得力' : '原局不见有效火制');
+    if (waterBreaks) breaking.push('水得势或水火相冲，金神火制受破');
     matches.push({
       id: 'jin-shen',
       name: '金神格',
       category: '日时外格',
-      status: hasFire ? (breaking.length === 0 ? '条件成立' : '成中有破') : '候补参考',
-      basis: `${dayStem}日生于${hourGz}时入古法金神；${monthFire ? '月令见火乡最得真气' : hasFire ? '原局见火制化' : '原局暂缺火制，须待火运引动'}`,
+      status: (fireExposed || fireRoots.length) && waterBreaks ? '成中有破' : fireEffective ? '条件成立' : '候补参考',
+      basis: `${dayStem}日生于${hourGz}时入古法金神；${fireEffective ? (monthFire && unbrokenFireRoots.includes('month') ? '月令火乡有力' : '原局火有有效根气') : '火制未得力'}`,
       breakingFactors: breaking,
       guidance: '《三命通会》云“金神入火乡，富贵天下响”，最喜丙丁巳午火运制化，忌水乡熄火',
     });

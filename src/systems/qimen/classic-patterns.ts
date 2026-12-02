@@ -1,8 +1,9 @@
 // 经典格局按实际盘面逐项命中；共用 V2 地盘与八十一干组合资料。
 import type { QimenJiuGongGe } from './types';
+import { indexQimenPalaces, palaceForStemPair, type QimenPalaceIndex } from './palace-index';
 import { isKe, isSheng as isGenerating } from '../calendar';
 import { getDunJiaStem } from './layout';
-import { doorElements, stemTombs as STEM_TOMB_MAP, getTianPanStemForStar, getTianPanStems, hasTianPanStar, hasTianPanStem } from './palace';
+import { doorElements, stemTombs as STEM_TOMB_MAP, getTianPanStemForStar, getTianPanStems, hasTianPanStem } from './palace';
 import { getNamedStemPairPattern } from './stem-pairs';
 const auspiciousDoors = ['开门', '休门', '生门'];
 const sanQiStems = ['乙', '丙', '丁'];
@@ -195,15 +196,6 @@ const sanQiShengDian: Record<string, number[]> = {
  *   风遁：乙+杜门+巽 或 开门+乙+巽四
  *   云遁：乙+辛+开门 或 开门+乙+坎一
  */
-// 工具函数
-/** 在九宫格中查找包含指定天干的宫位（天盘或地盘） */
-function findStemPalace(jiuGongGe: QimenJiuGongGe[], stem: string, position: 'tianPan' | 'diPan' = 'tianPan'): QimenJiuGongGe | undefined {
-    return jiuGongGe.find((p) => position === 'tianPan' ? hasTianPanStem(p, stem) : p.diPan.stem === stem);
-}
-/** 在九宫格中查找包含指定门的宫位 */
-function findDoorPalace(jiuGongGe: QimenJiuGongGe[], door: string): QimenJiuGongGe | undefined {
-    return jiuGongGe.find((p) => p.renPan.door === door);
-}
 // 1. 九大遁格识别
 /**
  * 识别九遁格局（天遁、地遁、人遁、神遁、鬼遁、龙遁、虎遁、风遁、云遁）
@@ -423,10 +415,10 @@ function getSanQiDeShiPatterns(jiuGongGe: QimenJiuGongGe[]): ClassicPattern[] {
  * 《奇门宝鉴御定》：「三奇得使者，谓得三吉门、直使加奇也。凡开、休、生加乙、丙、丁
  * 为吉门合三奇，利为百事。更得吉门作直使为得使，谋为尤利。」
  */
-function getBaoJianSanQiDeShiPatterns(jiuGongGe: QimenJiuGongGe[], zhiShi: string): ClassicPattern[] {
+function getBaoJianSanQiDeShiPatterns(index: QimenPalaceIndex, zhiShi: string): ClassicPattern[] {
     if (!zhiShi || !auspiciousDoors.includes(zhiShi))
         return [];
-    const palace = findDoorPalace(jiuGongGe, zhiShi);
+    const palace = index.byDoor[zhiShi];
     const qiStem = palace?.diPan.stem;
     if (!palace || !qiStem || !sanQi.includes(qiStem))
         return [];
@@ -451,10 +443,10 @@ function getBaoJianSanQiDeShiPatterns(jiuGongGe: QimenJiuGongGe[], zhiShi: strin
  *
  * 与“三奇得使”相反，本格看当前值符所带六仪加到地盘三奇，且必须是当旬值符来加。
  */
-function getSanQiYouLiuYiPatterns(jiuGongGe: QimenJiuGongGe[], zhiFu: string): ClassicPattern[] {
+function getSanQiYouLiuYiPatterns(index: QimenPalaceIndex, zhiFu: string): ClassicPattern[] {
     if (!zhiFu)
         return [];
-    const zhiFuPalace = jiuGongGe.find((palace) => hasTianPanStar(palace, zhiFu));
+    const zhiFuPalace = index.byStar[zhiFu];
     if (!zhiFuPalace)
         return [];
     const qi = zhiFuPalace.diPan.stem;
@@ -572,17 +564,19 @@ function getJiaPatterns(jiuGongGe: QimenJiuGongGe[]): ClassicPattern[] {
  * 乙奇临震三宫/巽四宫、丙奇临离九宫、丁奇临兑七宫为升殿；
  * 丁奇在兑七宫属火克金，不属于火的本气宫。
  *
- * @param jiuGongGe - 九宫格数据（检查天盘三奇位置）
+ * @param index - 九宫索引
  * @returns 检测到的三奇升殿格局列表
  */
-function getSanQiShengDianPatterns(jiuGongGe: QimenJiuGongGe[]): ClassicPattern[] {
+function getSanQiShengDianPatterns(index: QimenPalaceIndex): ClassicPattern[] {
     const out: ClassicPattern[] = [];
     sanQi.forEach((qi) => {
         const allowedGongs = sanQiShengDian[qi];
         if (!allowedGongs)
             return;
         // 本格只按天盘三奇落宫判断。
-        const palace = jiuGongGe.find((p) => hasTianPanStem(p, qi) && allowedGongs.includes(p.gong));
+        const first = index.byHeavenStem[qi];
+        const palace = first && allowedGongs.includes(first.gong) ? first
+            : index.repeatedHeavenStems[qi]?.find((candidate) => allowedGongs.includes(candidate.gong));
         if (!palace)
             return;
         const qiNameMap: Record<string, string> = {
@@ -668,17 +662,17 @@ function getSanQiShouZhiPatterns(jiuGongGe: QimenJiuGongGe[]): ClassicPattern[] 
  *
  * 值符星与值使门落在同一宫，代表神与门合一，事情有极强的集中力量。
  *
- * @param jiuGongGe - 九宫格数据
+ * @param index - 九宫索引
  * @param zhiFu - 值符星
  * @param zhiShi - 值使门
  * @returns 检测到的符使同宫格局列表
  */
-function getZhiFuZhiShiPatterns(jiuGongGe: QimenJiuGongGe[], zhiFu: string, zhiShi: string): ClassicPattern[] {
+function getZhiFuZhiShiPatterns(index: QimenPalaceIndex, zhiFu: string, zhiShi: string): ClassicPattern[] {
     const out: ClassicPattern[] = [];
     if (!zhiFu || !zhiShi)
         return out;
-    const fuPalace = jiuGongGe.find((p) => hasTianPanStar(p, zhiFu));
-    const shiPalace = findDoorPalace(jiuGongGe, zhiShi);
+    const fuPalace = index.byStar[zhiFu];
+    const shiPalace = index.byDoor[zhiShi];
     // 符使同宫
     if (fuPalace && shiPalace && fuPalace.gong === shiPalace.gong) {
         out.push({
@@ -697,14 +691,14 @@ function getZhiFuZhiShiPatterns(jiuGongGe: QimenJiuGongGe[], zhiFu: string, zhiS
  * 《遁甲演义》：「符加丙丁为相佐，使加六丁为守户。」
  * 相佐看值符星所在宫的地盘丙/丁；使加六丁与玉女守门同一条件，统一由玉女守门输出。
  *
- * @param jiuGongGe - 九宫格数据
+ * @param index - 九宫索引
  * @param zhiFu - 值符星
  * @returns 检测到的相佐格局列表
  */
-function getXiangZuoPatterns(jiuGongGe: QimenJiuGongGe[], zhiFu: string): ClassicPattern[] {
+function getXiangZuoPatterns(index: QimenPalaceIndex, zhiFu: string): ClassicPattern[] {
     const out: ClassicPattern[] = [];
     if (zhiFu) {
-        const fuPalace = jiuGongGe.find((p) => hasTianPanStar(p, zhiFu));
+        const fuPalace = index.byStar[zhiFu];
         if (fuPalace && (fuPalace.diPan.stem === '丙' || fuPalace.diPan.stem === '丁')) {
             out.push({
                 key: `pattern:xiangZuo:${fuPalace.gong}`,
@@ -724,15 +718,15 @@ function getXiangZuoPatterns(jiuGongGe: QimenJiuGongGe[], zhiFu: string): Classi
  *   值符加庚为天乙飞宫，庚加地下值符宫为天乙伏宫。
  *   这里的值符干应取当前值符星实际携带的天盘干，不是九星固定本气。
  *
- * @param jiuGongGe - 九宫格数据
+ * @param index - 九宫索引
  * @param zhiFu - 值符星
  * @returns 检测到的天乙飞宫格/伏宫格列表
  */
-function getTianYiGongGePatterns(jiuGongGe: QimenJiuGongGe[], zhiFu: string): ClassicPattern[] {
+function getTianYiGongGePatterns(index: QimenPalaceIndex, zhiFu: string): ClassicPattern[] {
     const out: ClassicPattern[] = [];
     if (!zhiFu)
         return out;
-    const tianYiPal = jiuGongGe.find((palace) => hasTianPanStar(palace, zhiFu));
+    const tianYiPal = index.byStar[zhiFu];
     const tianYiStem = tianYiPal ? getTianPanStemForStar(tianYiPal, zhiFu) : undefined;
     if (!tianYiStem || tianYiStem === '庚')
         return out;
@@ -747,7 +741,7 @@ function getTianYiGongGePatterns(jiuGongGe: QimenJiuGongGe[], zhiFu: string): Cl
         });
     }
     // 天乙伏宫格：天盘庚 + 地盘值符天干
-    const gengPal = findStemPalace(jiuGongGe, '庚', 'tianPan');
+    const gengPal = index.byHeavenStem.庚;
     if (gengPal && gengPal.diPan.stem === tianYiStem) {
         out.push({
             key: `pattern:tianYiFuGongGe:${gengPal.gong}`,
@@ -768,19 +762,19 @@ function getTianYiGongGePatterns(jiuGongGe: QimenJiuGongGe[], zhiFu: string): Cl
  * 此处必须先满足“当前值符星携带天盘庚”，再分别识别丙加庚与庚加丙。
  * 不替代普通丙加庚的荧入太白、庚加丙的太白入荧天地盘干格局。
  *
- * @param jiuGongGe - 九宫格数据
+ * @param index - 九宫索引
  * @param zhiFu - 值符星
  * @returns 检测到的勃格/格勃列表
  */
-function getGengZhiFuBoGePatterns(jiuGongGe: QimenJiuGongGe[], zhiFu: string): ClassicPattern[] {
+function getGengZhiFuBoGePatterns(index: QimenPalaceIndex, zhiFu: string): ClassicPattern[] {
     const out: ClassicPattern[] = [];
     if (!zhiFu)
         return out;
-    const tianYiPal = jiuGongGe.find((palace) => hasTianPanStar(palace, zhiFu));
+    const tianYiPal = index.byStar[zhiFu];
     if (!tianYiPal || getTianPanStemForStar(tianYiPal, zhiFu) !== '庚') {
         return out;
     }
-    const boGePal = jiuGongGe.find((palace) => hasTianPanStem(palace, '丙') && palace.diPan.stem === '庚');
+    const boGePal = palaceForStemPair(index, '丙', '庚');
     if (boGePal) {
         out.push({
             key: `pattern:gengZhiFuBoGe:${boGePal.gong}`,
@@ -825,12 +819,12 @@ function formatQimenGanZhiStem(label: string, ganZhi: string, qimenStem: string)
  * 《奇门宝鉴御定》：「六庚为太白，加于日干为伏干格……今日之干，加于六庚为飞干格。」
  * 此格依赖当前日干，不是固定天地盘干组合；甲日以日柱六甲所遁六仪代甲入盘。
  */
-function getDayGanFeiFuPatterns(jiuGongGe: QimenJiuGongGe[], dayStem?: string, dayGanZhi?: string): ClassicPattern[] {
+function getDayGanFeiFuPatterns(index: QimenPalaceIndex, dayStem?: string, dayGanZhi?: string): ClassicPattern[] {
     const out: ClassicPattern[] = [];
     const qimenDayStem = getDayStemForQimen(dayStem, dayGanZhi);
     if (!qimenDayStem)
         return out;
-    const fuGanPalace = jiuGongGe.find((palace) => hasTianPanStem(palace, '庚') && palace.diPan.stem === qimenDayStem);
+    const fuGanPalace = palaceForStemPair(index, '庚', qimenDayStem);
     if (fuGanPalace) {
         out.push({
             key: `pattern:dayFuGan:${fuGanPalace.gong}`,
@@ -840,7 +834,7 @@ function getDayGanFeiFuPatterns(jiuGongGe: QimenJiuGongGe[], dayStem?: string, d
             palace: fuGanPalace.gong,
         });
     }
-    const feiGanPalace = jiuGongGe.find((palace) => hasTianPanStem(palace, qimenDayStem) && palace.diPan.stem === '庚');
+    const feiGanPalace = palaceForStemPair(index, qimenDayStem, '庚');
     if (feiGanPalace && feiGanPalace.gong !== fuGanPalace?.gong) {
         out.push({
             key: `pattern:dayFeiGan:${feiGanPalace.gong}`,
@@ -860,7 +854,7 @@ function getDayGanFeiFuPatterns(jiuGongGe: QimenJiuGongGe[], dayStem?: string, d
  *
  * 日干同义格局已由 getDayGanFeiFuPatterns 输出“伏干格”，此处不重复输出“日格”。
  */
-function getGengTemporalGePatterns(jiuGongGe: QimenJiuGongGe[], params: {
+function getGengTemporalGePatterns(index: QimenPalaceIndex, params: {
     yearGanZhi?: string;
     monthGanZhi?: string;
     hourGanZhi?: string;
@@ -892,7 +886,7 @@ function getGengTemporalGePatterns(jiuGongGe: QimenJiuGongGe[], params: {
         const qimenStem = getGanZhiStemForQimen(spec.ganZhi);
         if (!qimenStem)
             continue;
-        const palace = jiuGongGe.find((item) => hasTianPanStem(item, '庚') && item.diPan.stem === qimenStem);
+        const palace = palaceForStemPair(index, '庚', qimenStem);
         if (!palace)
             continue;
         const target = formatQimenGanZhiStem(spec.label, spec.ganZhi, qimenStem);
@@ -912,7 +906,7 @@ function getGengTemporalGePatterns(jiuGongGe: QimenJiuGongGe[], params: {
  * 《奇门遁甲统宗》：「丙奇临时干名勃格而祸起。」
  * 《遁甲演义》：「天上六丙加年月日时之干直符类同。凡举百事，主纲纪紊乱。」
  */
-function getBingTemporalBoGePatterns(jiuGongGe: QimenJiuGongGe[], params: {
+function getBingTemporalBoGePatterns(index: QimenPalaceIndex, params: {
     yearGanZhi?: string;
     monthGanZhi?: string;
     dayGanZhi?: string;
@@ -951,7 +945,7 @@ function getBingTemporalBoGePatterns(jiuGongGe: QimenJiuGongGe[], params: {
         const qimenStem = getGanZhiStemForQimen(spec.ganZhi);
         if (!qimenStem)
             continue;
-        const palace = jiuGongGe.find((item) => hasTianPanStem(item, '丙') && item.diPan.stem === qimenStem);
+        const palace = palaceForStemPair(index, '丙', qimenStem);
         if (!palace)
             continue;
         const target = formatQimenGanZhiStem(spec.label, spec.ganZhi, qimenStem);
@@ -971,13 +965,13 @@ function getBingTemporalBoGePatterns(jiuGongGe: QimenJiuGongGe[], params: {
  * 《奇门遁甲统宗》：「地罗遮蔽 六壬临时干。」
  * 《遁甲演义》：「天网四张格地网即壬临时干不赘。」
  */
-function getRenTemporalDiLuoPatterns(jiuGongGe: QimenJiuGongGe[], hourGanZhi?: string): ClassicPattern[] {
+function getRenTemporalDiLuoPatterns(index: QimenPalaceIndex, hourGanZhi?: string): ClassicPattern[] {
     if (!hourGanZhi)
         return [];
     const qimenStem = getGanZhiStemForQimen(hourGanZhi);
     if (!qimenStem)
         return [];
-    const palace = jiuGongGe.find((item) => hasTianPanStem(item, '壬') && item.diPan.stem === qimenStem);
+    const palace = palaceForStemPair(index, '壬', qimenStem);
     if (!palace)
         return [];
     const target = formatQimenGanZhiStem('时干', hourGanZhi, qimenStem);
@@ -1063,15 +1057,15 @@ function getTianFuShiPattern(dayStem: string, hourGanZhi: string): ClassicPatter
  * 《奇门宝鉴御定》：「玉女守门者，地盘六丁守直使之门也。」
  * 玉女守门以值使门加地盘丁奇为核心条件；若值使本身又为三吉门，则更利。
  *
- * @param jiuGongGe - 九宫格数据
+ * @param index - 九宫索引
  * @param zhiShi - 值使门
  * @returns 检测到的玉女守门格局列表
  */
-function getYuNvShouMenPattern(jiuGongGe: QimenJiuGongGe[], zhiShi: string): ClassicPattern[] {
+function getYuNvShouMenPattern(index: QimenPalaceIndex, zhiShi: string): ClassicPattern[] {
     const out: ClassicPattern[] = [];
     if (!zhiShi)
         return out;
-    const zhiShiPal = findDoorPalace(jiuGongGe, zhiShi);
+    const zhiShiPal = index.byDoor[zhiShi];
     if (zhiShiPal && zhiShiPal.diPan.stem === '丁') {
         const isGoodDoor = auspiciousDoors.includes(zhiShiPal.renPan.door);
         const doorText = isGoodDoor
@@ -1301,32 +1295,32 @@ export interface PatternContext {
  * @param ctx - 识别上下文
  * @returns 检测到的所有经典格局列表
  */
-export function getClassicPatterns(ctx: PatternContext): ClassicPattern[] {
+export function getClassicPatterns(ctx: PatternContext, index = indexQimenPalaces(ctx.jiuGongGe)): ClassicPattern[] {
     const { jiuGongGe, zhiFu, zhiShi, yearGanZhi, monthGanZhi, dayStem, dayGanZhi, hourGanZhi } = ctx;
     const patterns: ClassicPattern[] = [
         // 1. 九大遁格
         ...getDunPatterns(jiuGongGe),
         // 2. 三奇格局
         ...getSanQiDeShiPatterns(jiuGongGe),
-        ...getBaoJianSanQiDeShiPatterns(jiuGongGe, zhiShi),
-        ...getSanQiYouLiuYiPatterns(jiuGongGe, zhiFu),
+        ...getBaoJianSanQiDeShiPatterns(index, zhiShi),
+        ...getSanQiYouLiuYiPatterns(index, zhiFu),
         ...getSanZhaPatterns(jiuGongGe),
         ...getJiaPatterns(jiuGongGe),
-        ...getSanQiShengDianPatterns(jiuGongGe),
+        ...getSanQiShengDianPatterns(index),
         ...getSanQiRuMuPatterns(jiuGongGe),
         ...getSanQiShouZhiPatterns(jiuGongGe),
         // 3. 值符值使关系
-        ...getZhiFuZhiShiPatterns(jiuGongGe, zhiFu, zhiShi),
-        ...getXiangZuoPatterns(jiuGongGe, zhiFu),
-        ...getTianYiGongGePatterns(jiuGongGe, zhiFu),
-        ...getGengZhiFuBoGePatterns(jiuGongGe, zhiFu),
-        ...getDayGanFeiFuPatterns(jiuGongGe, dayStem, dayGanZhi),
-        ...getGengTemporalGePatterns(jiuGongGe, { yearGanZhi, monthGanZhi, hourGanZhi }),
-        ...getBingTemporalBoGePatterns(jiuGongGe, { yearGanZhi, monthGanZhi, dayGanZhi, hourGanZhi }),
-        ...getRenTemporalDiLuoPatterns(jiuGongGe, hourGanZhi),
+        ...getZhiFuZhiShiPatterns(index, zhiFu, zhiShi),
+        ...getXiangZuoPatterns(index, zhiFu),
+        ...getTianYiGongGePatterns(index, zhiFu),
+        ...getGengZhiFuBoGePatterns(index, zhiFu),
+        ...getDayGanFeiFuPatterns(index, dayStem, dayGanZhi),
+        ...getGengTemporalGePatterns(index, { yearGanZhi, monthGanZhi, hourGanZhi }),
+        ...getBingTemporalBoGePatterns(index, { yearGanZhi, monthGanZhi, dayGanZhi, hourGanZhi }),
+        ...getRenTemporalDiLuoPatterns(index, hourGanZhi),
         ...(dayStem && hourGanZhi ? getTianFuShiPattern(dayStem, hourGanZhi) : []),
         // 4. 玉女守门
-        ...getYuNvShouMenPattern(jiuGongGe, zhiShi),
+        ...getYuNvShouMenPattern(index, zhiShi),
         // 5. 八门格局
         ...getMenPoPatterns(jiuGongGe),
         ...getMenGongXiangShengPatterns(jiuGongGe),

@@ -8,7 +8,8 @@ import {
   createMetaGrid,
   type UnknownRecord,
 } from './dom';
-import { el, unwrapBoardData } from './shared';
+import { createTermChipsBar, el, unwrapBoardData } from './shared';
+import { createBoardDisposer, type BoardFrameScheduler } from './disposer';
 
 const SEAL_COLOR_CLASS: Record<string, 'red' | 'white' | 'blue' | 'yellow'> = {
   red: 'red',
@@ -81,8 +82,17 @@ function renderWavespellCard(wavespell: UnknownRecord): HTMLElement {
   return card;
 }
 
-function renderMayaCycles(natalKin: number, annual: MayaData['personalYear'], daily: MayaData['dailyTransit']): HTMLElement {
+function renderMayaCycles(
+  natalKin: number,
+  annual: MayaData['personalYear'],
+  daily: MayaData['dailyTransit'],
+  scheduleFrame: BoardFrameScheduler,
+): HTMLElement {
   const card = el('section', { className: 'wb-card maya-cycle-card', ariaLabel: '五十二年四城堡周期' });
+  if (annual.status === 'before_birth' || (annual.cycle?.age ?? 0) < 0) {
+    card.textContent = '目标日期早于出生日期，个人流年尚未开始。';
+    return card;
+  }
   const head = el('div', { className: 'maya-card-head' });
   const titleEl = el('strong', { text: '52 年四城堡周期' });
   const statusChip = el('span', { className: 'board-chip' });
@@ -93,9 +103,10 @@ function renderMayaCycles(natalKin: number, annual: MayaData['personalYear'], da
   const summary = el('div', { className: 'maya-cycle-summary' });
   summary.setAttribute('aria-live', 'polite');
 
-  const cycleStart = annual.cycle.age - annual.cycle.cycleIndex;
-  const birthYear = annual.anchorYear - annual.cycle.age;
-  let selectedAge = annual.cycle.age;
+  const currentAge = annual.cycle.age;
+  const cycleStart = currentAge - annual.cycle.cycleIndex;
+  const birthYear = annual.anchorYear - currentAge;
+  let selectedAge = currentAge;
   let yearButtons: HTMLButtonElement[] = [];
 
   const castleButtons = PERSONAL_CASTLES.map(({ color, label }, index) => {
@@ -175,7 +186,7 @@ function renderMayaCycles(natalKin: number, annual: MayaData['personalYear'], da
         'button',
         {
           type: 'button',
-          className: `maya-year-btn is-${colorCls}${age === annual.cycle.age ? ' is-today' : ''}`,
+          className: `maya-year-btn is-${colorCls}${age === currentAge ? ' is-today' : ''}`,
           onClick: () => showYear(age),
         },
         el('span', { className: 'maya-year-top', text: `${birthYear + age}年` }),
@@ -196,18 +207,21 @@ function renderMayaCycles(natalKin: number, annual: MayaData['personalYear'], da
     summary,
   );
   showCastle(annual.cycle.castleNumber - 1, annual.cycle.age);
-  requestAnimationFrame(() => {
+  scheduleFrame(years, () => {
     const active = years.querySelector<HTMLElement>('.is-selected');
-    if (active) years.scrollLeft = Math.max(0, active.offsetLeft - (years.clientWidth - active.offsetWidth) / 2);
+    if (!active) return;
+    const offset = active.getBoundingClientRect().left - years.getBoundingClientRect().left;
+    years.scrollLeft = Math.max(0, years.scrollLeft + offset - (years.clientWidth - active.offsetWidth) / 2);
   });
   return card;
 }
 
-export function renderMayaBoard(host: HTMLElement, raw: unknown): boolean {
+export function renderMayaBoard(host: HTMLElement, raw: unknown, disposer?: ReturnType<typeof createBoardDisposer>): boolean {
   const data = unwrapBoardData(raw);
   const kin = asNumber(data?.kin);
   const fullName = asString(data?.fullName);
   if (!data || kin === undefined || !fullName) return false;
+  const frameDisposer = disposer ?? createBoardDisposer();
 
   const oracle = asRecord(data.oracle);
   const wavespell = asRecord(data.wavespell);
@@ -246,13 +260,21 @@ export function renderMayaBoard(host: HTMLElement, raw: unknown): boolean {
     ['地球家族', earthFamily],
   ]);
   if (metaGrid) shell.append(metaGrid);
+  shell.append(
+    createTermChipsBar(['太阳图腾', '银河调性', '波符', '玛雅主印记'], '人类图与玛雅'),
+  );
 
   if (wavespell) {
     shell.append(renderWavespellCard(wavespell));
   }
 
   if (asRecord(data.personalYear) && asRecord(data.dailyTransit)) {
-    shell.append(renderMayaCycles(kin, data.personalYear as MayaData['personalYear'], data.dailyTransit as MayaData['dailyTransit']));
+    shell.append(renderMayaCycles(
+      kin,
+      data.personalYear as MayaData['personalYear'],
+      data.dailyTransit as MayaData['dailyTransit'],
+      frameDisposer.requestFrame,
+    ));
   }
 
   if (oracle) {
@@ -360,5 +382,6 @@ export function renderMayaBoard(host: HTMLElement, raw: unknown): boolean {
   }
 
   host.append(shell);
+  if (!disposer) frameDisposer.didMount();
   return true;
 }

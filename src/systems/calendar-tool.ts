@@ -11,7 +11,7 @@ function lunarPhase(event: { name: string; utcTimestamp: number; utcDateTime: st
   return { name: event.name, utcTimestamp: event.utcTimestamp, utcDateTime: event.utcDateTime, residualDegrees: event.residualDegrees };
 }
 
-async function compute(request: Request) {
+async function compute(request: Request, options?: { legacyWindow?: boolean }) {
   if (request.kind === 'solar-term') {
     const { calculateSolarTermEvidence, calculateSolarTermsForYear } = await import('./astronomy/solar-term-evidence');
     const entries = request.index === undefined ? calculateSolarTermsForYear(request.year) : [calculateSolarTermEvidence(request.year, request.index)];
@@ -58,10 +58,20 @@ async function compute(request: Request) {
         '历史日期使用推算的民用时间与 UTC；闰秒和历史授时细节未单独建模。'] };
   }
   const { solarIllumination } = await import('./astronomy/solar-illumination');
-  const illumination = solarIllumination({ timestamp, year: resolved.localTime.year, month: resolved.localTime.month, day: resolved.localTime.day,
-    latitude: request.latitude, longitude: request.longitude, timezone: resolved.timezone, timeZoneId: clock.timeZoneId });
+  const solarInput = { timestamp, year: resolved.localTime.year, month: resolved.localTime.month, day: resolved.localTime.day,
+    latitude: request.latitude, longitude: request.longitude, timezone: resolved.timezone, timeZoneId: clock.timeZoneId };
+  const modernIllumination = options?.legacyWindow ? null : solarIllumination(solarInput);
+  const illumination = modernIllumination ?? solarIllumination(solarInput, { legacyWindow: true });
   const { solarNoons } = await import('./astronomy/solar-noon');
-  const apparentSolarNoons = solarNoons(illumination.window.startUtcMs, illumination.window.endUtcMs, request.latitude, request.longitude, resolved.timezone, clock.timeZoneId);
+  const apparentSolarNoons = solarNoons(
+    illumination.window.startUtcMs,
+    illumination.window.endUtcMs,
+    request.latitude,
+    request.longitude,
+    resolved.timezone,
+    clock.timeZoneId,
+    modernIllumination?.window.intervals,
+  );
   return { input: { calendar: request }, result: { kind: request.kind, utcDateTime: resolved.utcDateTime, localDateTime: resolved.localDateTime,
     timezone: resolved.timezone, latitude: request.latitude, longitude: request.longitude, ...illumination, apparentSolarNoons },
     limitations: [illumination.limitation, '视太阳正午为太阳上中天，极夜时不表示太阳可见。曙暮光、日出日落和太阳正午按当地民用日列出全部交点。'] };
@@ -126,6 +136,21 @@ export async function calendarTool(input: Input) {
 }
 export async function promptForCalendar(data: unknown, input: Input, question: string) {
   const expected = await compute(input.calendar);
-  if (!sameJsonValue(data, expected, 1e-9)) throw new Error('历法结果与保存的输入不一致。');
-  return render(expected, question);
+  if (sameJsonValue(data, expected, 1e-9)) return render(expected, question);
+  const saved = data as { result?: { kind?: string; window?: Record<string, unknown> } } | null;
+  if (
+    expected.result.kind === 'solar-illumination'
+    && saved?.result?.kind === 'solar-illumination'
+    && saved.result.window
+    && typeof saved.result.window === 'object'
+    && !Object.hasOwn(saved.result.window, 'intervals')
+  ) {
+    try {
+      const legacyExpected = await compute(input.calendar, { legacyWindow: true });
+      if (sameJsonValue(data, legacyExpected, 1e-9)) return render(legacyExpected, question);
+    } catch {
+      // Fall through to report snapshot mismatch when legacy window construction fails.
+    }
+  }
+  throw new Error('历法结果与保存的输入不一致。');
 }

@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <strong>오픈소스·로컬 실행 가능한 46종 동서양 명리·점성·주역 만세력 계산 엔진 및 AI 프롬프트 툴킷.</strong><br>
+  <strong>오픈소스·로컬 실행 가능한 48종 동서양 명리·점성·주역 만세력 계산 엔진 및 AI 프롬프트 툴킷.</strong><br>
   사주팔자 · 자미두수 · 서양/인도/숙요 점성술 · 휴먼 디자인 · 마야력 · 기문둔갑 · 룬 문자 · 호라리 · 풍수
 </p>
 
@@ -39,7 +39,7 @@
 </p>
 
 > **LLM에게 사주 간지나 절입 시각을 '암산'시키지 마세요.**  
-> 밍위 V2는 절기 정밀 시각, 진태양시 보정, 서머타임, 천문역법, 고전 규칙 근거를 코드로 결정론적으로 계산한 뒤 AI가 바로 해석할 수 있는 프롬프트(`prompt.text`)를 생성합니다(8개 체계 동시 합참·6개 체계 다중 궁합·브라우저 IndexedDB 최대 5,000건 로컬 히스토리·974개 자동 테스트 지원). API / MCP / CLI 호출 시 `outputLanguage: "ko"`를 지정하면 **한국 명리학·자미두수·점성술 표준 용어(일간·십성·대운·세운·용신 등)에 맞춘 자연스러운 한국어 풀이**를 받을 수 있습니다.
+> 밍위 V2는 절기 정밀 시각, 진태양시 보정, 서머타임, 천문역법, 고전 규칙 근거를 코드로 결정론적으로 계산한 뒤 AI가 바로 해석할 수 있는 프롬프트(`prompt.text`)를 생성합니다(8개 체계 동시 합참·6개 체계 다중 궁합·브라우저 IndexedDB 최대 5,000건 로컬 히스토리·1,100개 이상 자동 테스트 지원). API / MCP / CLI 호출 시 `outputLanguage: "ko"`를 지정하면 **한국 명리학·자미두수·점성술 표준 용어(일간·십성·대운·세운·용신 등)에 맞춘 자연스러운 한국어 풀이**를 받을 수 있습니다.
 
 ---
 
@@ -89,14 +89,14 @@ POST https://sydf.cc/api/prompt
 
 ---
 
-## 🔮 지원하는 전체 46개 메서드
+## 🔮 지원하는 전체 48개 메서드
 
 | 분류 | 메서드 ID | 핵심 기능 |
 | :--- | :--- | :--- |
 | **사주·명리·합참 (8)** | `bazi`, `bazi-synastry`, `bazi-ziwei`, `bazi-reverse`, `minglu`, `fortune`, `instant`, `maya` | 만세력·진태양시·시진 미상 후보 분기, 궁통보감 362조 조후 규칙, 신살 71+50종, 사주 궁합, 사주+자미 교차 검증, 마야력(Kin/웨이브스펠/궁합) |
 | **자미·서양점성·칠정 (10)** | `ziwei`, `ziwei-synastry`, `qizheng`, `qizheng-range`, `astrolabe`, `astrolabe-range`, `astrolabe-synastry`, `vedic`, `suyao`, `human-design` | 자미두수 55격국 및 비성 사화, 칠정사여, 서양 점성술(12 하우스/프로펙션/ZR/ACG/시공간차트), 인도 베다 점성술(D1/D9/D10·다샤), 숙요 27수·삼구비법, 휴먼 디자인 -88° 바디그래프 |
 | **기문·육임·삼식 (6)** | `qimen`, `qimen-lifetime`, `liuren`, `jinkoujue`, `xiaoliuren`, `taiyi` | 기문둔갑(전반/비반/종신국), 대육임, 금구결, 소육임, 태을신수 |
-| **주역점·타로·영첨 (11)** | `liuyao`, `meihua`, `tarot`, `lenormand`, `random-divination`, `ssgw`, `sanshan-shengbei`, `zhuge`, `runes`, `horary`, `number-energy` | 육효(시간·동전·시초 18변·수동), 매화역수, `repromptToken` 무손실 추가 질문, 타로/레노먼드, 삼산국왕 영첨 92수 및 삼산성배 81순경, 제갈신수 384수, 엘더 푸타르크 룬 24자, 릴리 고전 호라리 |
+| **주역점·타로·영첨 (13)** | `liuyao`, `meihua`, `tarot`, `lenormand`, `ziwei-cards`, `yapai`, `random-divination`, `ssgw`, `sanshan-shengbei`, `zhuge`, `runes`, `horary`, `number-energy` | 육효(시간·동전·시초 18변·수동), 매화역수, `repromptToken` 무손실 추가 질문, 타로/레노먼드/자미 카드/아패, 삼산국왕 영첨 92수 및 삼산성배 81순경, 제갈신수 384수, 엘더 푸타르크 룬 24자, 릴리 고전 호라리 |
 | **풍수·택일·역법 (5)** | `bazhai`, `xuankong`, `residential`, `almanac`, `calendar` | 팔택/현공비성 방위 오차 후보 계산, 180일 황력 길일 택일(참여자 충살 회피), 24절기·월상·진태양시 |
 | **성명·고전 (6)** | `chinese-name`, `chinese-naming`, `zhouyi`, `character-query`, `wuyun-liuqi`, `huangji-jingshi` | 한자 획수·오행 분석, 주역 64괘·십익·초씨역림 4096조·강희자전 32분할 검색, 오운육기·황극경세(육일칠분) |
 

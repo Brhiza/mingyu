@@ -1,8 +1,10 @@
 import * as React from 'react';
+import { isChunkLoadError, triggerSafeChunkReload } from './WorkspaceSkeleton';
 
 interface WorkspaceErrorBoundaryState {
   hasError: boolean;
   message: string;
+  isChunkError: boolean;
 }
 
 export class WorkspaceErrorBoundary extends React.Component<
@@ -11,7 +13,7 @@ export class WorkspaceErrorBoundary extends React.Component<
 > {
   constructor(props: { children: React.ReactNode }) {
     super(props);
-    this.state = { hasError: false, message: '' };
+    this.state = { hasError: false, message: '', isChunkError: false };
   }
 
   static getDerivedStateFromError(error: unknown): WorkspaceErrorBoundaryState {
@@ -19,17 +21,23 @@ export class WorkspaceErrorBoundary extends React.Component<
       error instanceof Error && error.message.trim()
         ? error.message.trim()
         : '页面渲染时遇到意外问题。';
-    return { hasError: true, message };
+    return { hasError: true, message, isChunkError: isChunkLoadError(error) };
   }
 
   override componentDidCatch(error: unknown): void {
-    if (typeof console !== 'undefined' && typeof console.error === 'function') {
+    if (isChunkLoadError(error)) {
+      triggerSafeChunkReload();
+    } else {
       console.error('[Mingyu ErrorBoundary]', error);
     }
   }
 
   private handleRetry = (): void => {
-    this.setState({ hasError: false, message: '' });
+    if (this.state.isChunkError) {
+      this.handleReload();
+      return;
+    }
+    this.setState({ hasError: false, message: '', isChunkError: false });
   };
 
   private handleGoHome = (): void => {
@@ -38,7 +46,7 @@ export class WorkspaceErrorBoundary extends React.Component<
     } catch {
       // ignore history errors
     }
-    this.setState({ hasError: false, message: '' });
+    this.setState({ hasError: false, message: '', isChunkError: false });
     window.location.href = '/';
   };
 
@@ -51,11 +59,13 @@ export class WorkspaceErrorBoundary extends React.Component<
       return this.props.children;
     }
 
-    const rawMessage = this.state.message;
+    const { message: rawMessage, isChunkError } = this.state;
     const hasChinese = /[\u4e00-\u9fff]/.test(rawMessage);
-    const friendlyMessage = hasChinese
-      ? rawMessage
-      : '页面运行遇到异常，请点击下方按钮重试或刷新页面。';
+    const friendlyMessage = isChunkError
+      ? '页面模块未能顺利载入，请刷新后重试。'
+      : hasChinese
+        ? rawMessage
+        : '页面运行遇到异常，请点击下方按钮重试或刷新页面。';
 
     return (
       <div
@@ -82,7 +92,7 @@ export class WorkspaceErrorBoundary extends React.Component<
           }}
         >
           <h2 style={{ margin: '0 0 8px', fontSize: '18px', fontWeight: 700 }}>
-            当前页面遇到了一点小问题
+            {isChunkError ? '页面模块加载失败' : '页面运行出错'}
           </h2>
           <p
             style={{
@@ -92,7 +102,7 @@ export class WorkspaceErrorBoundary extends React.Component<
               color: 'var(--text-secondary, #6b5d4d)',
             }}
           >
-            本地档案与记录未受影响，请重试或刷新。
+            {isChunkError ? '刷新后可重新加载页面模块。' : '请重试或刷新页面。'}
           </p>
           <div
             style={{
@@ -132,7 +142,7 @@ export class WorkspaceErrorBoundary extends React.Component<
                 cursor: 'pointer',
               }}
             >
-              重试
+              {isChunkError ? '刷新页面重试' : '重试'}
             </button>
             <button
               type="button"
@@ -150,22 +160,24 @@ export class WorkspaceErrorBoundary extends React.Component<
             >
               返回首页
             </button>
-            <button
-              type="button"
-              onClick={this.handleReload}
-              style={{
-                padding: '8px 16px',
-                borderRadius: '10px',
-                border: '1px solid var(--border-soft, rgba(120, 96, 70, 0.24))',
-                background: 'transparent',
-                color: 'inherit',
-                fontSize: '13px',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              刷新页面
-            </button>
+            {!isChunkError ? (
+              <button
+                type="button"
+                onClick={this.handleReload}
+                style={{
+                  padding: '8px 16px',
+                  borderRadius: '10px',
+                  border: '1px solid var(--border-soft, rgba(120, 96, 70, 0.24))',
+                  background: 'transparent',
+                  color: 'inherit',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                刷新页面
+              </button>
+            ) : null}
           </div>
         </div>
       </div>

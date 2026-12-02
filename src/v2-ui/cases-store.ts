@@ -1,294 +1,71 @@
+import { createClientId } from '../lib/client-id';
+import { normalizeCoordinate, normalizeTimeZone } from '../shared/date-coord-normalize';
 import { toast } from '../components/ui/toast';
 import type { SynastryRelationship } from '../systems/focus-presets';
-import type { ExtractedBirthTimeKind } from '../router-model/birth-extractor';
-import { methodLabels, type Method } from '../method-meta';
-import type { LocationEntry } from '../systems/location';
 import {
-  deleteHistoryRecordsFromDb,
-  getAllHistoryResultsFromDb,
-  getHistoryResultFromDb,
-  isIndexedDbAvailable,
-  updateHistoryBatchInDb,
-  readAllHistoryRecordsFromDb,
-} from './history-db';
+  ACTIVE_CASE_ID_STORAGE_KEY, COMPATIBILITY_RECORDS_STORAGE_KEY, DIVINATION_RECORDS_STORAGE_KEY,
+  MAX_COMPATIBILITY_RECORDS, MAX_PERSONAL_CASES,
+  PERSONAL_CASES_STORAGE_KEY, TEMPORARY_CASE_STORAGE_KEY,
+  buildBirthText, comparePersonalCaseRetention, createDefaultPersonalCase, decodeCompatibilityRecord, decodeDivinationHistory, decodeDivinationRecord,
+  decodePersonalCase, pruneHistoryResultSnapshots, encodeDivinationRecord, hasRenderableDivinationResult, historyReplacementIds,
+  parseJsonArray, rankPersonalCaseRows, sortDivinationRecords,
+  type CompatibilityRecord, type DivinationRecord, type NormalizedDivinationEntry, type PersonalCase,
+} from './history-codec';
+import {
+  getHistoryLocalStorage, isIndexedDbAvailable, readAllHistoryRecordsFromDb,
+  readLocalValue as readStorage, readLocalValueStrict, removeLocalValue as removeStorage, writeLocalJson, writeLocalValue as writeStorage,
+  type HistoryImportSummary,
+} from './history-tx';
+import type { DivinationSaveEntry, HistoryStoreOpsBridge } from './history-backup-ops';
 
-type LocationResolverModule = {
-  resolveLocationCoordinates: (province: string, city?: string, district?: string) => LocationEntry | null;
-  searchLocations: (query: string, limit?: number) => LocationEntry[];
-};
-
-let loadedLocationModule: LocationResolverModule | null = null;
-let locationLoadPromise: Promise<LocationResolverModule | null> | null = null;
-
-export function ensureCaseLocationResolverLoaded(): Promise<LocationResolverModule | null> {
-  if (loadedLocationModule) return Promise.resolve(loadedLocationModule);
-  if (!locationLoadPromise) {
-    locationLoadPromise = import('../systems/location')
-      .then((mod) => {
-        loadedLocationModule = {
-          resolveLocationCoordinates: mod.resolveLocationCoordinates,
-          searchLocations: mod.searchLocations,
-        };
-        return loadedLocationModule;
-      })
-      .catch(() => null);
-  }
-  return locationLoadPromise;
-}
+export {
+  BIRTH_TIME_OPTIONS, MAX_DIVINATION_RECORDS, buildBirthText, createDefaultPersonalCase, decodeCompatibilityRecord,
+  decodeHistoryInput, enrichPlaceCoordinates, ensureCaseLocationResolverLoaded, extractSummaryTitleFromResult,
+  formatBirthTimeText, formatCaseLifeEventsForPrompt, formatCaseSummary, getBirthTimeDropdownOptions,
+  getTimeIndexFromClock, getTrueSolarTimeHintLabel, hasRenderableDivinationResult, normalizeCaseLifeEvents,
+  normalizeTimeIndex, type BaziReversePillars, type BaziReverseSource, type BirthTimeDropdownOption,
+  type CaseLifeEvent, type CompatibilityRecord, type DivinationRecord, type PersonalCase, type ShichenOption,
+  type TimeIndexValue,
+} from './history-codec';
 
 export const CASES_STORE_EVENT = 'mingyu:v2:cases-store';
 export const HISTORY_RECORDS_EVENT = 'mingyu:history-records';
 
-const PERSONAL_CASES_STORAGE_KEY = 'mingyu.v2.personal.cases';
-const ACTIVE_CASE_ID_STORAGE_KEY = 'mingyu.v2.activeCaseId';
-const TEMPORARY_CASE_STORAGE_KEY = 'mingyu.v2.temporary.case';
-const DIVINATION_RECORDS_STORAGE_KEY = 'mingyu.v2.history.records';
-const COMPATIBILITY_RECORDS_STORAGE_KEY = 'mingyu.v2.compatibility.records';
+const HISTORY_SYNC_KEY = 'mingyu:history-sync';
+let lastHistorySyncAt = 0;
 
-const MAX_PERSONAL_CASES = 200;
-const MAX_COMPATIBILITY_RECORDS = 100;
-export const MAX_DIVINATION_RECORDS = 5000;
-const LOCAL_STORAGE_HISTORY_MIRROR_LIMIT = 30;
-const HISTORY_RESULT_MEM_CACHE_LIMIT = 40;
-const DEFAULT_CASE_NAME = '案例';
-
-export interface ShichenOption {
-  index: number;
-  branch: string;
-  label: string;
-  range: string;
-  hour: number;
-  minute: number;
-}
-
-/**
- * 1:1 复刻 V1 十二时辰（早子时 0..晚子时 12）定义与显示区间。
- */
-export const BIRTH_TIME_OPTIONS: readonly ShichenOption[] = Object.freeze([
-  { index: 0, branch: '子', label: '早子时', range: '00:00-00:59', hour: 0, minute: 30 },
-  { index: 1, branch: '丑', label: '丑时', range: '01:00-02:59', hour: 2, minute: 0 },
-  { index: 2, branch: '寅', label: '寅时', range: '03:00-04:59', hour: 4, minute: 0 },
-  { index: 3, branch: '卯', label: '卯时', range: '05:00-06:59', hour: 6, minute: 0 },
-  { index: 4, branch: '辰', label: '辰时', range: '07:00-08:59', hour: 8, minute: 0 },
-  { index: 5, branch: '巳', label: '巳时', range: '09:00-10:59', hour: 10, minute: 0 },
-  { index: 6, branch: '午', label: '午时', range: '11:00-12:59', hour: 12, minute: 0 },
-  { index: 7, branch: '未', label: '未时', range: '13:00-14:59', hour: 14, minute: 0 },
-  { index: 8, branch: '申', label: '申时', range: '15:00-16:59', hour: 16, minute: 0 },
-  { index: 9, branch: '酉', label: '酉时', range: '17:00-18:59', hour: 18, minute: 0 },
-  { index: 10, branch: '戌', label: '戌时', range: '19:00-20:59', hour: 20, minute: 0 },
-  { index: 11, branch: '亥', label: '亥时', range: '21:00-22:59', hour: 22, minute: 0 },
-  { index: 12, branch: '子', label: '晚子时', range: '23:00-23:59', hour: 23, minute: 30 },
-]);
-
-export interface BirthTimeDropdownOption {
-  value: string;
-  label: string;
-}
-
-export function getBirthTimeDropdownOptions(allowUnknownTime = true): BirthTimeDropdownOption[] {
-  return [
-    { value: '', label: '请选择时辰' },
-    ...BIRTH_TIME_OPTIONS.map((item) => ({
-      value: String(item.index),
-      label: `${item.label}（${item.range}）`,
-    })),
-    ...(allowUnknownTime ? [{ value: 'unknown', label: '未知时辰' }] : []),
-  ];
-}
-
-export function getTimeIndexFromClock(hour: number, minute = 0): number {
-  if (
-    !Number.isInteger(hour) ||
-    !Number.isInteger(minute) ||
-    minute < 0 ||
-    minute > 59 ||
-    hour < 0 ||
-    hour > 24
-  ) {
-    return -1;
-  }
-  if (hour === 24) return minute === 0 ? 12 : -1;
-  if (hour === 23) return 12;
-  if (hour === 0) return 0;
-  return Math.floor((hour + 1) / 2);
-}
-
-export function getTrueSolarTimeHintLabel(
-  birthHour: number | string | undefined,
-  birthMinute: number | string | undefined,
-): string {
-  if (birthHour === '' || birthHour === undefined || birthMinute === '' || birthMinute === undefined) {
-    return '';
-  }
-  const hour = Number(birthHour);
-  const minute = Number(birthMinute);
-  if (!Number.isInteger(hour) || !Number.isInteger(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) {
-    return '';
-  }
-  const idx = getTimeIndexFromClock(hour, minute);
-  const matched = BIRTH_TIME_OPTIONS[idx];
-  return matched ? `当前对应时辰：${matched.label}（${matched.range}）` : '';
-}
-
-export interface BaziReversePillars {
-  year: string;
-  month: string;
-  day: string;
-  hour: string;
-}
-
-export interface BaziReverseSource {
-  pillars: BaziReversePillars;
-  intervalStart: string;
-  intervalEnd: string;
-  startTimestamp?: number;
-  endTimestamp?: number;
-  endExclusive?: true;
-  timezone?: 8;
-  representativeYear?: number;
-  representativeMonth?: number;
-  representativeDay?: number;
-  representativeHour?: number;
-  representativeMinute?: number;
-  representativeSecond?: number;
-}
-
-export type TimeIndexValue = number | 'unknown' | '';
-
-export interface CaseLifeEvent {
-  year: number;
-  summary: string;
-}
-
-export function normalizeCaseLifeEvents(raw: unknown): CaseLifeEvent[] {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .map((item) => {
-      if (!item || typeof item !== 'object') return null;
-      const obj = item as Record<string, unknown>;
-      const year = Number(obj.year);
-      const summary = typeof obj.summary === 'string' ? obj.summary.trim() : '';
-      if (!Number.isInteger(year) || year < 1900 || year > 2199 || !summary) return null;
-      return { year, summary };
-    })
-    .filter((item): item is CaseLifeEvent => item !== null)
-    .slice(0, 30);
-}
-
-export function formatCaseLifeEventsForPrompt(events: readonly CaseLifeEvent[] | undefined): string {
-  if (!events?.length) return '';
-  return `【已验证人生大事】\n${events.map((e) => `${e.year}年：${e.summary}`).join('；')}`;
-}
-
-export interface PersonalCase {
-  id: string;
-  name: string;
-  gender: 'male' | 'female';
-  calendar: 'solar' | 'lunar';
-  /** V1 兼容别名，与 calendar 同步 */
-  dateType: 'solar' | 'lunar';
-  isLeapMonth: boolean;
-  year: string;
-  month: string;
-  day: string;
-  useTrueSolarTime: boolean;
-  /** 0..12 为早子时至晚子时，'unknown' 为未知时辰，'' 为未选择 */
-  timeIndex: TimeIndexValue;
-  birthTimeKind?: ExtractedBirthTimeKind;
-  birthHour: string;
-  birthMinute: string;
-  birthSecond: string;
-  birthPlace: string;
-  provinceId: string;
-  provinceName: string;
-  cityId: string;
-  cityName: string;
-  districtId: string;
-  districtName: string;
-  longitude?: number;
-  latitude?: number;
-  lifeEvents?: CaseLifeEvent[];
-  timezone?: number;
-  timeZoneId?: string;
-  pinned?: boolean;
-  generatedName?: boolean;
-  isTemporary?: boolean;
-  birthText: string;
-  reverseSource?: BaziReverseSource | null;
-  workspaceSource?: string;
-  createdAt: string;
-  updatedAt: string;
-  lastUsedAt?: string;
-}
-
-export interface CompatibilityRecord {
-  id: string;
-  type: 'compatibility';
-  name: string;
-  primaryName: string;
-  partnerName: string;
-  person1: PersonalCase;
-  person2: PersonalCase;
-  method: string;
-  question?: string;
-  inputJson?: string;
-  relationship?: SynastryRelationship;
-  result?: unknown;
-  pinned?: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface DivinationRecord {
-  id: string;
-  type: 'divination' | 'instant';
-  method: Method | string;
-  methodLabel: string;
-  requestedMethod?: string;
-  question: string;
-  summaryTitle?: string;
-  supplementaryInfo?: string;
-  caseId?: string | null;
-  caseName?: string;
-  instantType?: 'bazi' | 'ziwei' | 'bazi-ziwei' | 'astrolabe' | 'qizheng';
-  timeStandard?: 'beijing' | 'true-solar';
-  inputJson: string;
-  result?: unknown;
-  promptOptions?: unknown;
-  pinned?: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export type CaseSortMode = 'recent' | 'name' | 'birth';
-
-function readStorage(key: string): string | null {
+const historySyncChannel = (() => {
+  if (typeof window === 'undefined' || !isIndexedDbAvailable() || typeof BroadcastChannel === 'undefined') return null;
   try {
-    if (typeof localStorage === 'undefined') return null;
-    return localStorage.getItem(key);
+    return new BroadcastChannel(HISTORY_SYNC_KEY);
   } catch {
     return null;
   }
-}
+})();
 
-function writeStorage(key: string, value: string): boolean {
+function notifyHistoryDbChanged(): void {
+  const previous = Number(readStorage(HISTORY_SYNC_KEY)?.split(':', 1)[0]);
+  lastHistorySyncAt = Math.max(Date.now(), lastHistorySyncAt + 1, Number.isSafeInteger(previous) ? previous + 1 : 0);
+  const nonce = `${lastHistorySyncAt}:${createClientId('history')}`;
+  writeStorage(HISTORY_SYNC_KEY, nonce);
   try {
-    if (typeof localStorage === 'undefined') return false;
-    localStorage.setItem(key, value);
-    return true;
+    historySyncChannel?.postMessage(nonce);
   } catch {
-    return false;
+    // The storage event also carries the change.
   }
 }
 
-function removeStorage(key: string): void {
-  try {
-    if (typeof localStorage === 'undefined') return;
-    localStorage.removeItem(key);
-  } catch {
-    // ignore
-  }
-}
+const HISTORY_RESULT_MEM_CACHE_LIMIT = 40;
+const DEFAULT_CASE_NAME = '案例';
+export const PERSONAL_CASE_PREFIX = 'mingyu.v2.personalCase:';
+const PERSONAL_CASE_RECENCY_PREFIX = 'mingyu.v2.personalCaseRecency:';
+const PERSONAL_CASE_CAPACITY_ERROR = '档案已达上限，请取消置顶或删除一条档案后重试。';
+export const PERSONAL_CASE_DELETED_ERROR = '此档案已删除，无法保存原记录。可将当前资料另存为新档案。';
+
+export class PersonalCaseWriteError extends Error {}
+export class PersonalCaseCapacityError extends PersonalCaseWriteError {}
+
+export type CaseSortMode = 'recent' | 'name' | 'birth';
 
 function emitStoreChange(): void {
   if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
@@ -297,283 +74,338 @@ function emitStoreChange(): void {
 }
 
 function generateId(prefix = 'case'): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `${prefix}_${crypto.randomUUID()}`;
-  }
-  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
-}
-
-export function normalizeTimeIndex(raw: unknown): TimeIndexValue {
-  if (raw === 'unknown' || raw === -1 || raw === '-1') return 'unknown';
-  if (raw === '' || raw === null || raw === undefined) return '';
-  const num = Number(raw);
-  if (Number.isInteger(num) && num >= 0 && num <= 12) return num;
-  return '';
-}
-
-function normalizeDigitString(value: unknown): string {
-  if (typeof value === 'number' && Number.isFinite(value)) return String(Math.trunc(value));
-  if (typeof value === 'string') return value.trim();
-  return '';
-}
-
-export function buildBirthText(person: Pick<PersonalCase, 'year' | 'month' | 'day'>): string {
-  const y = String(person.year || '').trim();
-  const m = String(person.month || '').trim();
-  const d = String(person.day || '').trim();
-  if (!y || !m || !d) return '日期未完整';
-  return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
-}
-
-export function formatBirthTimeText(person: Partial<PersonalCase>): string {
-  if (person.useTrueSolarTime || (person.birthHour !== '' && person.birthHour !== undefined && person.birthMinute !== '' && person.birthMinute !== undefined)) {
-    if (person.birthHour === '' || person.birthHour === undefined || person.birthMinute === '' || person.birthMinute === undefined) {
-      return '时间待补充';
-    }
-    const hh = String(person.birthHour).padStart(2, '0');
-    const mm = String(person.birthMinute).padStart(2, '0');
-    return `${hh}:${mm}`;
-  }
-  if (person.timeIndex === 'unknown') return '未知时辰';
-  if (person.timeIndex === '' || person.timeIndex === undefined) return '时辰待补充';
-  return BIRTH_TIME_OPTIONS[Number(person.timeIndex)]?.label ?? '时辰待补充';
-}
-
-export function formatCaseSummary(person: Partial<PersonalCase>): string {
-  const calLabel = person.reverseSource
-    ? '四柱日期'
-    : (person.calendar ?? person.dateType) === 'lunar'
-      ? `农历${person.isLeapMonth ? '闰' : ''}`
-      : '公历';
-  const datePart = buildBirthText({
-    year: String(person.year ?? ''),
-    month: String(person.month ?? ''),
-    day: String(person.day ?? ''),
-  });
-  const timePart = formatBirthTimeText(person);
-  const placePart = person.birthPlace?.trim() ? ` · ${person.birthPlace.trim()}` : '';
-  return `${calLabel} ${datePart} · ${timePart}${placePart}`;
-}
-
-export function enrichPlaceCoordinates(draft: Partial<PersonalCase>): {
-  longitude?: number;
-  latitude?: number;
-  lifeEvents?: CaseLifeEvent[];
-  timezone?: number;
-  timeZoneId?: string;
-  provinceName: string;
-  cityName: string;
-  districtName: string;
-} {
-  let longitude = typeof draft.longitude === 'number' && Number.isFinite(draft.longitude) ? draft.longitude : undefined;
-  let latitude = typeof draft.latitude === 'number' && Number.isFinite(draft.latitude) ? draft.latitude : undefined;
-  let timezone = typeof draft.timezone === 'number' && Number.isFinite(draft.timezone) ? draft.timezone : undefined;
-  let timeZoneId = typeof draft.timeZoneId === 'string' && draft.timeZoneId.trim() ? draft.timeZoneId.trim() : undefined;
-  let provinceName = draft.provinceName?.trim() ?? '';
-  let cityName = draft.cityName?.trim() ?? '';
-  let districtName = draft.districtName?.trim() ?? '';
-
-  const placeText = draft.birthPlace?.trim() ?? '';
-  if (placeText && (longitude === undefined || latitude === undefined || (timezone === undefined && !timeZoneId) || !provinceName)) {
-    if (!loadedLocationModule) {
-      void ensureCaseLocationResolverLoaded();
-    } else {
-      const parts = placeText.split(/[\s/]+/).filter(Boolean);
-      const resolved =
-        loadedLocationModule.resolveLocationCoordinates(parts[0] ?? '', parts[1], parts[2]) ??
-        loadedLocationModule.searchLocations(placeText, 1)[0] ??
-        null;
-      if (resolved) {
-        if (longitude === undefined) longitude = resolved.longitude;
-        if (latitude === undefined && resolved.latitude !== undefined) latitude = resolved.latitude;
-        if (timezone === undefined && resolved.timezone !== undefined) timezone = resolved.timezone;
-        if (!timeZoneId && resolved.timeZoneId) timeZoneId = resolved.timeZoneId;
-        if (!provinceName) provinceName = resolved.province ?? (resolved.level === 'overseas' ? '海外城市' : '');
-        if (!cityName) cityName = resolved.city ?? (resolved.level === 'overseas' ? resolved.country : '');
-        if (!districtName) districtName = resolved.district ?? resolved.name;
-      }
-    }
-  }
-
-  return {
-    ...(longitude !== undefined ? { longitude } : {}),
-    ...(latitude !== undefined ? { latitude } : {}),
-    ...(timezone !== undefined ? { timezone } : {}),
-    ...(timeZoneId ? { timeZoneId } : {}),
-    provinceName,
-    cityName,
-    districtName,
-  };
-}
-
-export function createDefaultPersonalCase(overrides: Partial<PersonalCase> = {}): PersonalCase {
-  const now = new Date().toISOString();
-  const calendar = (overrides.calendar ?? overrides.dateType) === 'lunar' ? 'lunar' : 'solar';
-  const year = normalizeDigitString(overrides.year ?? '1990');
-  const month = normalizeDigitString(overrides.month ?? '1');
-  const day = normalizeDigitString(overrides.day ?? '1');
-  const placeInfo = enrichPlaceCoordinates(overrides);
-
-  const base: PersonalCase = {
-    id: overrides.id || 'temporary',
-    name: typeof overrides.name === 'string' ? overrides.name : '',
-    gender: overrides.gender === 'female' ? 'female' : 'male',
-    calendar,
-    dateType: calendar,
-    isLeapMonth: calendar === 'lunar' ? Boolean(overrides.isLeapMonth) : false,
-    year,
-    month,
-    day,
-    useTrueSolarTime: Boolean(overrides.useTrueSolarTime),
-    timeIndex: overrides.timeIndex !== undefined ? normalizeTimeIndex(overrides.timeIndex) : 6,
-    birthHour: normalizeDigitString(overrides.birthHour ?? ''),
-    birthMinute: normalizeDigitString(overrides.birthMinute ?? ''),
-    birthSecond: normalizeDigitString(overrides.birthSecond ?? ''),
-    birthPlace: typeof overrides.birthPlace === 'string' ? overrides.birthPlace.trim() : '',
-    provinceId: overrides.provinceId ?? placeInfo.provinceName,
-    provinceName: placeInfo.provinceName,
-    cityId: overrides.cityId ?? placeInfo.cityName,
-    cityName: placeInfo.cityName,
-    districtId: overrides.districtId ?? placeInfo.districtName,
-    districtName: placeInfo.districtName,
-    ...(placeInfo.longitude !== undefined ? { longitude: placeInfo.longitude } : {}),
-    ...(placeInfo.latitude !== undefined ? { latitude: placeInfo.latitude } : {}),
-    ...(placeInfo.timezone !== undefined ? { timezone: placeInfo.timezone } : {}),
-    ...(placeInfo.timeZoneId ? { timeZoneId: placeInfo.timeZoneId } : {}),
-    pinned: Boolean(overrides.pinned),
-    generatedName: Boolean(overrides.generatedName),
-    isTemporary: Boolean(overrides.isTemporary),
-    ...(overrides.birthTimeKind ? { birthTimeKind: overrides.birthTimeKind } : {}),
-    birthText: overrides.birthText || buildBirthText({ year, month, day }),
-    reverseSource: overrides.reverseSource ?? null,
-    ...(overrides.workspaceSource ? { workspaceSource: overrides.workspaceSource } : {}),
-    ...(overrides.lifeEvents?.length ? { lifeEvents: normalizeCaseLifeEvents(overrides.lifeEvents) } : {}),
-    createdAt: overrides.createdAt || now,
-    updatedAt: overrides.updatedAt || now,
-    ...(overrides.lastUsedAt ? { lastUsedAt: overrides.lastUsedAt } : {}),
-  };
-
-  return base;
-}
-
-function normalizeStoredPersonalCase(raw: unknown): PersonalCase | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const obj = raw as Record<string, unknown>;
-  // 兼容 V1 PersonalHistoryRecord ({ id, name, gender, input: QueryInputState, ... })
-  const inputObj =
-    obj.input && typeof obj.input === 'object' ? (obj.input as Record<string, unknown>) : obj;
-
-  const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : '';
-  if (!id) return null;
-
-  const rawLong = inputObj.longitude ?? inputObj.birthLongitude;
-  const rawLat = inputObj.latitude ?? inputObj.birthLatitude;
-  const longitude =
-    rawLong !== '' && rawLong !== null && rawLong !== undefined && Number.isFinite(Number(rawLong))
-      ? Number(rawLong)
-      : undefined;
-  const latitude =
-    rawLat !== '' && rawLat !== null && rawLat !== undefined && Number.isFinite(Number(rawLat))
-      ? Number(rawLat)
-      : undefined;
-
-  let reverseSource: BaziReverseSource | null = null;
-  if (obj.reverseSource && typeof obj.reverseSource === 'object') {
-    reverseSource = obj.reverseSource as BaziReverseSource;
-  } else if (typeof inputObj.birthReverseSource === 'string' && inputObj.birthReverseSource.trim()) {
-    try {
-      const parsed = JSON.parse(inputObj.birthReverseSource);
-      if (parsed && typeof parsed === 'object' && parsed.pillars) {
-        reverseSource = parsed as BaziReverseSource;
-      }
-    } catch {
-      reverseSource = null;
-    }
-  }
-
-  const calendar =
-    inputObj.calendar === 'lunar' || inputObj.dateType === 'lunar' ? 'lunar' : 'solar';
-
-  return createDefaultPersonalCase({
-    id,
-    name: typeof obj.name === 'string' ? obj.name : typeof inputObj.name === 'string' ? inputObj.name : '',
-    gender: obj.gender === 'female' || inputObj.gender === 'female' ? 'female' : 'male',
-    calendar,
-    dateType: calendar,
-    isLeapMonth: Boolean(inputObj.isLeapMonth),
-    year: normalizeDigitString(inputObj.year),
-    month: normalizeDigitString(inputObj.month),
-    day: normalizeDigitString(inputObj.day),
-    useTrueSolarTime: Boolean(inputObj.useTrueSolarTime),
-    timeIndex: normalizeTimeIndex(inputObj.timeIndex),
-    ...(inputObj.birthTimeKind === 'exact' || inputObj.birthTimeKind === 'range' || inputObj.birthTimeKind === 'unknown' || inputObj.birthTimeKind === 'invalid'
-      ? { birthTimeKind: inputObj.birthTimeKind }
-      : {}),
-    birthHour: normalizeDigitString(inputObj.birthHour),
-    birthMinute: normalizeDigitString(inputObj.birthMinute),
-    birthSecond: normalizeDigitString(inputObj.birthSecond),
-    birthPlace: typeof inputObj.birthPlace === 'string' ? inputObj.birthPlace : '',
-    provinceId: typeof inputObj.provinceId === 'string' ? inputObj.provinceId : undefined,
-    provinceName: typeof inputObj.provinceName === 'string' ? inputObj.provinceName : undefined,
-    cityId: typeof inputObj.cityId === 'string' ? inputObj.cityId : undefined,
-    cityName: typeof inputObj.cityName === 'string' ? inputObj.cityName : undefined,
-    districtId: typeof inputObj.districtId === 'string' ? inputObj.districtId : undefined,
-    districtName: typeof inputObj.districtName === 'string' ? inputObj.districtName : undefined,
-    longitude,
-    latitude,
-    timezone: typeof inputObj.timezone === 'number' ? inputObj.timezone : undefined,
-    timeZoneId: typeof inputObj.timeZoneId === 'string' ? inputObj.timeZoneId : undefined,
-    pinned: Boolean(obj.pinned),
-    generatedName: Boolean(obj.generatedName),
-    reverseSource,
-    workspaceSource: typeof obj.workspaceSource === 'string' ? obj.workspaceSource : undefined,
-    ...(Array.isArray(obj.lifeEvents) ? { lifeEvents: normalizeCaseLifeEvents(obj.lifeEvents) } : {}),
-    createdAt: typeof obj.createdAt === 'string' ? obj.createdAt : undefined,
-    updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : undefined,
-    lastUsedAt: typeof obj.lastUsedAt === 'string' ? obj.lastUsedAt : undefined,
-  });
+  return createClientId(prefix);
 }
 
 export function sortPersonalCases(
   records: readonly PersonalCase[],
   mode: CaseSortMode = 'recent',
 ): PersonalCase[] {
+  if (mode === 'recent') return [...records].sort(comparePersonalCaseRetention);
   return [...records].sort((left, right) => {
     if (Boolean(left.pinned) !== Boolean(right.pinned)) return left.pinned ? -1 : 1;
     if (mode === 'name') {
       return left.name.localeCompare(right.name, 'zh-CN', { numeric: true, sensitivity: 'base' });
     }
-    if (mode === 'birth') {
-      const leftDate = Number(left.year) * 10000 + Number(left.month) * 100 + Number(left.day);
-      const rightDate = Number(right.year) * 10000 + Number(right.month) * 100 + Number(right.day);
-      return rightDate - leftDate;
-    }
-    const leftTime = left.lastUsedAt ?? left.updatedAt;
-    const rightTime = right.lastUsedAt ?? right.updatedAt;
-    return rightTime.localeCompare(leftTime);
+    const leftDate = Number(left.year) * 10000 + Number(left.month) * 100 + Number(left.day);
+    const rightDate = Number(right.year) * 10000 + Number(right.month) * 100 + Number(right.day);
+    return rightDate - leftDate;
   });
 }
 
-export function loadPersonalCases(): PersonalCase[] {
-  const raw = readStorage(PERSONAL_CASES_STORAGE_KEY);
-  if (!raw) return [];
+// A separate key for each case keeps selections in different tabs from overwriting each other.
+export function personalCaseRecencyKey(id: string): string {
+  return PERSONAL_CASE_RECENCY_PREFIX + id;
+}
+
+export function mergePersonalCaseRecency<T extends object>(person: T, timestamp: string | null): T {
+  if (timestamp === null) return person;
+  const time = Date.parse(timestamp);
+  const previous = 'lastUsedAt' in person && typeof person.lastUsedAt === 'string' ? Date.parse(person.lastUsedAt) : NaN;
+  if (!Number.isFinite(time) || previous >= time) return person;
+  return { ...person, lastUsedAt: timestamp };
+}
+
+export function isSamePersonalCaseRevision(
+  left: PersonalCase | null | undefined,
+  right: PersonalCase | null | undefined,
+): boolean {
+  if (!left || !right || left.id !== right.id || left.updatedAt !== right.updatedAt) return false;
+  if (left === right) return true;
+  const content = ({ lastUsedAt: _lastUsedAt, ...person }: PersonalCase) =>
+    JSON.stringify(person, (_key, value: unknown) => {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+      const fields = value as Record<string, unknown>;
+      return Object.fromEntries(Object.keys(fields).sort().map((key) => [key, fields[key]]));
+    });
+  return content(left) === content(right);
+}
+
+export function caseRowId(row: unknown): string {
+  const id = (row as { id?: unknown } | null | undefined)?.id;
+  return typeof id === 'string' ? id.trim() : '';
+}
+
+function caseRowVersion(row: unknown): number {
+  const value = (row as { updatedAt?: unknown } | undefined)?.updatedAt;
+  const time = typeof value === 'string' ? Date.parse(value) : NaN;
+  return Number.isFinite(time) ? time : -Infinity;
+}
+
+type PersonalCaseReadOptions = { allowPolicyDeniedLocalStorageFallback?: boolean };
+
+function mergeAllStoredPersonalCaseRows(
+  rows: readonly unknown[],
+  storage: Storage | undefined,
+  strict?: PersonalCaseReadOptions,
+): unknown[] {
+  const byId = new Map<string, unknown>();
+  const unkeyed: unknown[] = [];
+  const add = (id: string, row: unknown) => {
+    if (!byId.has(id) || caseRowVersion(row) > caseRowVersion(byId.get(id))) byId.set(id, row);
+  };
+  for (const row of rows) {
+    const id = caseRowId(row);
+    if (id) add(id, row);
+    else unkeyed.push(row);
+  }
+  const keys = new Set([...byId.keys()].map((id) => PERSONAL_CASE_PREFIX + id));
   try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const normalized = parsed
-      .map(normalizeStoredPersonalCase)
-      .filter((item): item is PersonalCase => item !== null && Boolean(item.year && item.month && item.day));
-    return sortPersonalCases(normalized, 'recent');
+    const length = storage?.length ?? 0;
+    for (let index = 0; index < length; index++) {
+      const key = storage?.key(index);
+      if (key?.startsWith(PERSONAL_CASE_PREFIX)) keys.add(key);
+    }
+  } catch (cause) {
+    const policyDenied = (cause as { name?: unknown } | null)?.name === 'SecurityError';
+    if (strict && !(strict.allowPolicyDeniedLocalStorageFallback && policyDenied)) {
+      throw new Error('读取本地备份记录失败，请检查浏览器存储状态后重试。', { cause });
+    }
+  }
+  for (const key of keys) {
+    const raw = strict ? readLocalValueStrict(key, storage, strict) : readStorage(key, storage);
+    if (raw === null) continue;
+    const id = key.slice(PERSONAL_CASE_PREFIX.length);
+    try {
+      const row: unknown = JSON.parse(raw);
+      // Keep a deletion marker so a stale array written by another tab cannot restore this case.
+      if (row === null) byId.delete(id);
+      else if (caseRowId(row) === id && id) {
+        const listed = byId.get(id);
+        const version = caseRowVersion(row);
+        const listedVersion = caseRowVersion(listed);
+        // Resolve conflicting content in favor of the per-case record at the same timestamp.
+        if (!byId.has(id) || version > listedVersion ||
+            (version === listedVersion && raw !== JSON.stringify(listed) &&
+              !isSamePersonalCaseRevision(decodePersonalCase(row), decodePersonalCase(listed)))) {
+          byId.set(id, row);
+        }
+      } else throw new Error('档案 ID 与存储键不匹配。');
+    } catch (cause) {
+      if (strict) throw new Error(`本地备份数据损坏（${key}）。`, { cause });
+    }
+  }
+  const cases = Array.from(byId, ([id, row]) => {
+    const key = personalCaseRecencyKey(id);
+    const recency = strict ? readLocalValueStrict(key, storage, strict) : readStorage(key, storage);
+    return mergePersonalCaseRecency(row as object, recency);
+  });
+  return [...cases, ...unkeyed];
+}
+
+export function rankStoredPersonalCaseRows(
+  rows: readonly unknown[],
+  storage = getHistoryLocalStorage(),
+  strict?: PersonalCaseReadOptions,
+) {
+  return rankPersonalCaseRows(mergeAllStoredPersonalCaseRows(rows, storage, strict));
+}
+
+export function mergeStoredPersonalCaseRows(
+  rows: readonly unknown[],
+  storage = getHistoryLocalStorage(),
+  strict?: PersonalCaseReadOptions,
+): unknown[] {
+  return rankStoredPersonalCaseRows(rows, storage, strict).slice(0, MAX_PERSONAL_CASES).map(({ row }) => row);
+}
+
+function readPersonalCaseRowsStrict(storage: Storage | undefined): unknown[] {
+  return parsePersonalCaseRowsStrict(readLocalValueStrict(PERSONAL_CASES_STORAGE_KEY, storage));
+}
+
+function parsePersonalCaseRowsStrict(raw: string | null): unknown[] {
+  const rows = parseJsonArray(raw);
+  if (!rows) throw new Error('本地档案数据损坏。');
+  return rows;
+}
+
+function readPersonalCasesForWrite(targetId?: string) {
+  const storage = getHistoryLocalStorage();
+  try {
+    const rows = readPersonalCaseRowsStrict(storage);
+    const expectedBeforeByKey = new Map<string, string | null>();
+    if (targetId) {
+      const key = PERSONAL_CASE_PREFIX + targetId;
+      expectedBeforeByKey.set(key, readLocalValueStrict(key, storage));
+    }
+    const cases = rankStoredPersonalCaseRows(rows, storage, {}).flatMap(({ person }) => person ?? []);
+    return { cases, expectedBeforeByKey };
   } catch {
-    return [];
+    failCaseWrite('读取本地档案失败，请检查浏览器存储状态后重试。');
   }
 }
 
-function persistPersonalCases(cases: readonly PersonalCase[]): boolean {
-  const trimmed = cases.slice(0, MAX_PERSONAL_CASES);
-  const ok = writeStorage(PERSONAL_CASES_STORAGE_KEY, JSON.stringify(trimmed));
-  if (ok) emitStoreChange();
-  return ok;
+export function loadPersonalCases(): PersonalCase[] {
+  const storage = getHistoryLocalStorage();
+  const rows = parseJsonArray(readStorage(PERSONAL_CASES_STORAGE_KEY, storage)) ?? [];
+  return rankStoredPersonalCaseRows(rows, storage).flatMap(({ person }) => person ?? []).slice(0, MAX_PERSONAL_CASES);
+}
+
+export function writePersonalCaseChanges(
+  rows: readonly unknown[],
+  changed: readonly PersonalCase[],
+  deleted: readonly string[],
+  storage = getHistoryLocalStorage(),
+  expectedEvictions?: readonly PersonalCase[],
+  explicitlyDeletedId?: string,
+  expectedBeforeByKey?: ReadonlyMap<string, string | null>,
+  disallowImplicitEviction = false,
+): boolean {
+  if (!storage) return false;
+  const writes: Array<{ key: string; before: string | null; after: string; eviction: boolean }> = [];
+  const removed = new Set<string>();
+  let applied = 0;
+  try {
+    const readList = () => readLocalValueStrict(PERSONAL_CASES_STORAGE_KEY, storage);
+    const readLive = (raw = readList()) => rankStoredPersonalCaseRows(parsePersonalCaseRowsStrict(raw), storage, {});
+    const capacityError = () => new PersonalCaseCapacityError(PERSONAL_CASE_CAPACITY_ERROR);
+    const plannedEvictions = new Set(deleted.filter((id) => id !== explicitlyDeletedId));
+    const expected = new Map(expectedEvictions?.map((person) => [person.id, person]));
+    const validateEviction = (id: string, row: unknown) => {
+      const person = decodePersonalCase(row);
+      if (person?.pinned || (expected.has(id) && !isSamePersonalCaseRevision(person, expected.get(id)))) {
+        throw capacityError();
+      }
+      if (person) expected.set(id, person);
+    };
+    const stage = (key: string, value: unknown, eviction = false, before = storage.getItem(key)) => {
+      const write = { key, before, after: JSON.stringify(value), eviction };
+      writes.push(write);
+      return write;
+    };
+    const apply = () => {
+      for (; applied < writes.length; applied++) {
+        const { key, before, after, eviction } = writes[applied]!;
+        if (key === PERSONAL_CASES_STORAGE_KEY) {
+          const live = eviction || disallowImplicitEviction ? storage.getItem(key) : before;
+          if (live !== before) throw capacityError();
+        } else if (eviction) {
+          if (storage.getItem(key) !== before) throw capacityError();
+        } else {
+          const live = storage.getItem(key);
+          if (live === 'null' && (live !== before || expectedBeforeByKey?.has(key))) {
+            throw new PersonalCaseWriteError(PERSONAL_CASE_DELETED_ERROR);
+          }
+          if (disallowImplicitEviction && live !== before) {
+            throw new PersonalCaseWriteError('档案已更新，请重试。');
+          }
+          if (live !== before) writes[applied]!.before = live;
+        }
+        storage.setItem(key, after);
+      }
+    };
+    // Keep legacy array-only eviction candidates readable until the deletion is validated.
+    const beforeList = storage.getItem(PERSONAL_CASES_STORAGE_KEY);
+    const previous = deleted.length
+      ? rankStoredPersonalCaseRows(parsePersonalCaseRowsStrict(beforeList), storage, {})
+        .filter(({ row }) => deleted.includes(caseRowId(row)))
+      : [];
+    for (const id of plannedEvictions) {
+      validateEviction(id, previous.find(({ row }) => caseRowId(row) === id)?.row);
+    }
+    const stagedRows = [...rows, ...previous.map(({ row }) => row)];
+    const stagedList = stage(PERSONAL_CASES_STORAGE_KEY, stagedRows, plannedEvictions.size > 0, beforeList);
+    for (const person of changed) {
+      const key = PERSONAL_CASE_PREFIX + person.id;
+      stage(key, person, false, expectedBeforeByKey?.get(key));
+    }
+    apply();
+
+    // Both tabs can take the last slot before either observes the other's write.
+    const liveList = readList();
+    const ranked = readLive(liveList).filter(({ row }) => caseRowId(row) !== explicitlyDeletedId);
+    const overflow = ranked.slice(MAX_PERSONAL_CASES);
+    if (disallowImplicitEviction && overflow.length > 0) throw capacityError();
+    const evictedIds = new Set(overflow.map(({ row }) => caseRowId(row)).filter(Boolean));
+    if (changed.some(({ id }) => evictedIds.has(id))) throw capacityError();
+    for (const id of plannedEvictions) {
+      const candidate = ranked.find(({ row }) => caseRowId(row) === id);
+      validateEviction(id, candidate?.row);
+      if (candidate && !evictedIds.has(id)) throw capacityError();
+    }
+    const stagedIds = new Set(stagedRows.map(caseRowId));
+    if (deleted.length || overflow.length || liveList !== stagedList.after ||
+        ranked.some(({ row }) => !stagedIds.has(caseRowId(row)))) {
+      if (explicitlyDeletedId) {
+        stage(PERSONAL_CASE_PREFIX + explicitlyDeletedId, null);
+        removed.add(explicitlyDeletedId);
+      }
+      for (const { row } of overflow) {
+        const id = caseRowId(row);
+        if (!id) continue;
+        validateEviction(id, row);
+        stage(PERSONAL_CASE_PREFIX + id, null, true);
+        removed.add(id);
+      }
+      const { before: beforeList } = stage(
+        PERSONAL_CASES_STORAGE_KEY, ranked.slice(0, MAX_PERSONAL_CASES).map(({ row }) => row), evictedIds.size > 0,
+      );
+      if (evictedIds.size) {
+        const latest = readLive().filter(({ row }) => caseRowId(row) !== explicitlyDeletedId);
+        const latestEvictions = new Map(latest.slice(MAX_PERSONAL_CASES).flatMap(({ row }) => {
+          const id = caseRowId(row);
+          return id ? [[id, row] as const] : [];
+        }));
+        if (storage.getItem(PERSONAL_CASES_STORAGE_KEY) !== beforeList ||
+            latestEvictions.size !== evictedIds.size) throw capacityError();
+        for (const id of evictedIds) {
+          if (!latestEvictions.has(id)) throw capacityError();
+          validateEviction(id, latestEvictions.get(id));
+        }
+      }
+      apply();
+    }
+    const committed = readLive();
+    const committedIds = new Set(committed.map(({ row }) => caseRowId(row)));
+    if (committed.length > MAX_PERSONAL_CASES ||
+        [...evictedIds].some((id) => committedIds.has(id)) ||
+        (evictedIds.size && changed.some(({ id }) => !committedIds.has(id)))) throw capacityError();
+    for (const id of removed) {
+      try { storage.removeItem(personalCaseRecencyKey(id)); } catch {}
+    }
+    if (removed.size && storage === getHistoryLocalStorage()) {
+      pruneHistoryResultSnapshots((snapshot) => Boolean(snapshot.caseId && removed.has(snapshot.caseId)));
+    }
+    return true;
+  } catch (cause) {
+    // A failed write should restore only the values this operation still owns.
+    for (const { key, before, after } of writes.slice(0, applied).reverse()) {
+      try {
+        if (storage.getItem(key) !== after) continue;
+        if (before === null) storage.removeItem(key);
+        else storage.setItem(key, before);
+      } catch {}
+    }
+    if (cause instanceof PersonalCaseWriteError) throw cause;
+    return false;
+  }
+}
+
+function persistPersonalCases(
+  cases: readonly PersonalCase[],
+  changed: readonly PersonalCase[],
+  evicted: readonly PersonalCase[],
+  explicitlyDeletedId?: string,
+  expectedBeforeByKey?: ReadonlyMap<string, string | null>,
+): void {
+  const deleted = evicted.map(({ id }) => id);
+  if (explicitlyDeletedId) deleted.push(explicitlyDeletedId);
+  try {
+    if (writePersonalCaseChanges(cases, changed, deleted, undefined, evicted, explicitlyDeletedId, expectedBeforeByKey)) return;
+  } catch (cause) {
+    if (cause instanceof PersonalCaseWriteError) failCaseWrite(cause.message);
+    throw cause;
+  }
+  failCaseWrite('档案保存失败，浏览器存储空间不足或不可用。');
+}
+
+function failCaseWrite(message: string): never {
+  toast.error(message);
+  throw new Error(message);
+}
+
+function nextCaseVersion(previous?: string): string {
+  return new Date(Math.max(Date.now(), (Date.parse(previous ?? '') || 0) + 1)).toISOString();
 }
 
 export function getPersonalCaseById(id: string | null | undefined): PersonalCase | null {
@@ -587,38 +419,61 @@ export function getPersonalCaseById(id: string | null | undefined): PersonalCase
 export function getActiveCaseId(): string | null {
   const stored = readStorage(ACTIVE_CASE_ID_STORAGE_KEY);
   if (!stored || stored === 'temporary') return null;
-  const exists = loadPersonalCases().some((item) => item.id === stored);
-  return exists ? stored : null;
+  return getPersonalCaseById(stored) ? stored : null;
+}
+
+let caseEditorActivation: { saved?: PersonalCase } | undefined;
+
+// The editor requests activation immediately after saving, before notifying the workspace.
+// Defer that one request so the workspace can activate the case with the resulting chart.
+export function deferCaseEditorActivation(): () => void {
+  const deferred: { saved?: PersonalCase } = {};
+  caseEditorActivation = deferred;
+  return () => {
+    if (caseEditorActivation === deferred) caseEditorActivation = undefined;
+  };
 }
 
 /**
  * 切换「临时档案」(null) 与已保存命例档案。
  */
 export function setActiveCaseId(caseId: string | null): PersonalCase {
+  const deferred = caseEditorActivation;
+  if (deferred?.saved && deferred.saved.id === caseId) {
+    const saved = deferred.saved;
+    deferred.saved = undefined;
+    return saved;
+  }
+  const storage = getHistoryLocalStorage();
   if (!caseId || caseId === 'temporary') {
-    removeStorage(ACTIVE_CASE_ID_STORAGE_KEY);
+    try {
+      storage?.removeItem(ACTIVE_CASE_ID_STORAGE_KEY);
+    } catch {
+      failCaseWrite('无法保存当前选中的档案，请检查浏览器存储后重试。');
+    }
     emitStoreChange();
     return loadTemporaryCase();
   }
-  const cases = loadPersonalCases();
-  const target = cases.find((item) => item.id === caseId);
-  if (!target) {
-    removeStorage(ACTIVE_CASE_ID_STORAGE_KEY);
-    emitStoreChange();
-    return loadTemporaryCase();
+  const target = getPersonalCaseById(caseId);
+  if (!target) failCaseWrite('此档案已删除，请重新选择命主。');
+  if (storage && readStorage(ACTIVE_CASE_ID_STORAGE_KEY, storage) !== caseId &&
+      !writeStorage(ACTIVE_CASE_ID_STORAGE_KEY, caseId, storage)) {
+    failCaseWrite('无法保存当前选中的档案，请检查浏览器存储后重试。');
   }
+  const key = personalCaseRecencyKey(caseId);
+  const current = mergePersonalCaseRecency(target, readStorage(key, storage));
   const now = new Date().toISOString();
-  const updated = cases.map((item) => (item.id === caseId ? { ...item, lastUsedAt: now } : item));
-  writeStorage(ACTIVE_CASE_ID_STORAGE_KEY, caseId);
-  persistPersonalCases(updated);
-  return { ...target, lastUsedAt: now };
+  const updated = mergePersonalCaseRecency(current, now);
+  const recencySaved = updated !== current && writeStorage(key, now, storage);
+  emitStoreChange();
+  return recencySaved ? updated : current;
 }
 
 export function loadTemporaryCase(): PersonalCase {
   const raw = readStorage(TEMPORARY_CASE_STORAGE_KEY);
   if (raw) {
     try {
-      const parsed = normalizeStoredPersonalCase(JSON.parse(raw));
+      const parsed = decodePersonalCase(JSON.parse(raw));
       if (parsed) return { ...parsed, id: 'temporary', isTemporary: true };
     } catch {
       // ignore
@@ -627,7 +482,7 @@ export function loadTemporaryCase(): PersonalCase {
   return createDefaultPersonalCase({ id: 'temporary', isTemporary: true });
 }
 
-export function saveTemporaryCase(draft: Partial<PersonalCase>): PersonalCase {
+export function trySaveTemporaryCase(draft: Partial<PersonalCase>): { person: PersonalCase; persisted: boolean } {
   const normalized = createDefaultPersonalCase({
     ...loadTemporaryCase(),
     ...draft,
@@ -635,8 +490,14 @@ export function saveTemporaryCase(draft: Partial<PersonalCase>): PersonalCase {
     isTemporary: true,
     updatedAt: new Date().toISOString(),
   });
-  writeStorage(TEMPORARY_CASE_STORAGE_KEY, JSON.stringify(normalized));
-  return normalized;
+  return {
+    person: normalized,
+    persisted: writeLocalJson(TEMPORARY_CASE_STORAGE_KEY, normalized),
+  };
+}
+
+export function saveTemporaryCase(draft: Partial<PersonalCase>): PersonalCase {
+  return trySaveTemporaryCase(draft).person;
 }
 
 export function getActiveOrTemporaryCase(): PersonalCase {
@@ -658,32 +519,25 @@ function resolveAvailableCaseName(existingCases: readonly PersonalCase[]): strin
   return `${DEFAULT_CASE_NAME}${index}`;
 }
 
-function isSamePersonalCaseIdentity(a: PersonalCase, name: string, draft: PersonalCase): boolean {
-  return (
-    a.name.trim().toLowerCase() === name.trim().toLowerCase() &&
-    a.gender === draft.gender &&
-    a.calendar === draft.calendar &&
-    a.year === draft.year &&
-    a.month === draft.month &&
-    a.day === draft.day
-  );
-}
-
 /**
- * 新增或编辑个人命例档案（保存后自动设为当前激活案例）。
+ * 新增或编辑个人命例档案。
  */
-export function upsertPersonalCase(
+export function savePersonalCase(
   input: Partial<PersonalCase>,
   existingId?: string | null,
 ): PersonalCase {
-  const cases = loadPersonalCases();
   const targetId = existingId && existingId !== 'temporary' ? existingId : undefined;
-  const existing = targetId ? cases.find((item) => item.id === targetId) : undefined;
+  const { cases, expectedBeforeByKey } = readPersonalCasesForWrite(targetId);
+  const retained = cases.slice(0, MAX_PERSONAL_CASES);
+  const existing = targetId ? retained.find((item) => item.id === targetId) : undefined;
+
+  if (targetId && !existing) failCaseWrite(PERSONAL_CASE_DELETED_ERROR);
 
   const explicitName = (input.name ?? existing?.name ?? '').trim();
   const generatedName = !explicitName;
-  const finalName = explicitName || existing?.name || resolveAvailableCaseName(cases);
-  const now = new Date().toISOString();
+  const finalName = explicitName || existing?.name || resolveAvailableCaseName(retained);
+  const latestCreation = retained.reduce((latest, person) => person.createdAt > latest ? person.createdAt : latest, '');
+  const now = nextCaseVersion(existing?.updatedAt ?? latestCreation);
 
   const candidate = createDefaultPersonalCase({
     ...existing,
@@ -695,71 +549,144 @@ export function upsertPersonalCase(
     lastUsedAt: now,
   });
 
-  const duplicate =
-    existing ?? cases.find((item) => isSamePersonalCaseIdentity(item, finalName, candidate));
-
-  const id = duplicate?.id ?? (targetId || generateId('case'));
+  const id = targetId ?? generateId('case');
   const saved: PersonalCase = {
     ...candidate,
     id,
-    createdAt: duplicate?.createdAt ?? now,
-    pinned: input.pinned !== undefined ? Boolean(input.pinned) : Boolean(duplicate?.pinned),
+    createdAt: existing?.createdAt ?? now,
+    pinned: input.pinned !== undefined ? Boolean(input.pinned) : Boolean(existing?.pinned),
     birthText: buildBirthText(candidate),
   };
 
-  const next = [
+  const next = sortPersonalCases([
     saved,
-    ...cases.filter((item) => item.id !== id && !isSamePersonalCaseIdentity(item, finalName, saved)),
-  ];
-  persistPersonalCases(next);
-  writeStorage(ACTIVE_CASE_ID_STORAGE_KEY, saved.id);
+    ...cases.filter((item) => item.id !== id),
+  ]);
+  const evicted = next.slice(MAX_PERSONAL_CASES);
+  if (evicted.some((person) => person.id === id)) failCaseWrite(PERSONAL_CASE_CAPACITY_ERROR);
+  persistPersonalCases(next.slice(0, MAX_PERSONAL_CASES), [saved], evicted, undefined, expectedBeforeByKey);
+  if (evicted.length) {
+    toast.info(`档案最多保留 ${MAX_PERSONAL_CASES} 条，已移除最久未使用的档案。`);
+  }
+  const deferred = caseEditorActivation;
+  if (deferred) {
+    deferred.saved = saved;
+    queueMicrotask(() => {
+      if (deferred.saved === saved) deferred.saved = undefined;
+    });
+  }
+  emitStoreChange();
+  return saved;
+}
+
+/** 兼容保存后立即切到该档案的调用方。 */
+export function upsertPersonalCase(input: Partial<PersonalCase>, existingId?: string | null): PersonalCase {
+  const saved = savePersonalCase(input, existingId);
+  if (!writeStorage(ACTIVE_CASE_ID_STORAGE_KEY, saved.id)) {
+    failCaseWrite('档案已保存，但无法保存当前选中的档案。');
+  }
   emitStoreChange();
   return saved;
 }
 
 export function togglePersonalCasePin(id: string): PersonalCase[] {
-  const cases = loadPersonalCases();
-  const next = cases.map((item) => (item.id === id ? { ...item, pinned: !item.pinned } : item));
-  persistPersonalCases(next);
-  return sortPersonalCases(next, 'recent');
+  const snapshot = readPersonalCasesForWrite(id);
+  const cases = snapshot.cases.slice(0, MAX_PERSONAL_CASES);
+  const current = cases.find((item) => item.id === id);
+  const pinned = current && {
+    ...current,
+    pinned: !current.pinned,
+    lastUsedAt: current.lastUsedAt ?? current.updatedAt,
+    updatedAt: nextCaseVersion(current.updatedAt),
+  };
+  const next = pinned ? cases.map((item) => item.id === id ? pinned : item) : cases;
+  persistPersonalCases(next, pinned ? [pinned] : [], [], undefined, snapshot.expectedBeforeByKey);
+  emitStoreChange();
+  return loadPersonalCases();
 }
 
 export function deletePersonalCase(id: string): PersonalCase[] {
-  const cases = loadPersonalCases();
-  const next = cases.filter((item) => item.id !== id);
-  if (getActiveCaseId() === id) {
-    removeStorage(ACTIVE_CASE_ID_STORAGE_KEY);
-  }
-  persistPersonalCases(next);
-  return next;
+  const { cases } = readPersonalCasesForWrite();
+  const explicitlyDeleted = cases.slice(0, MAX_PERSONAL_CASES).some((item) => item.id === id);
+  const remaining = explicitlyDeleted ? cases.filter((item) => item.id !== id) : cases;
+  persistPersonalCases(
+    remaining.slice(0, MAX_PERSONAL_CASES), [], remaining.slice(MAX_PERSONAL_CASES),
+    explicitlyDeleted ? id : undefined,
+  );
+  removeStorage(personalCaseRecencyKey(id));
+  if (readStorage(ACTIVE_CASE_ID_STORAGE_KEY) === id) removeStorage(ACTIVE_CASE_ID_STORAGE_KEY);
+  pruneHistoryResultSnapshots((snapshot) => snapshot.caseId === id);
+  emitStoreChange();
+  return loadPersonalCases();
 }
 
 // ==================== 双人合盘历史管理 ====================
 
 export function loadCompatibilityRecords(): CompatibilityRecord[] {
-  const raw = readStorage(COMPATIBILITY_RECORDS_STORAGE_KEY);
-  if (raw) {
-    try {
-      const parsed: unknown = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        return parsed.filter(
-          (item): item is CompatibilityRecord =>
-            Boolean(item && typeof item === 'object' && typeof (item as CompatibilityRecord).id === 'string'),
-        );
-      }
-    } catch {
-      // ignore
-    }
-  }
-  return [];
+  const rows = parseJsonArray(readStorage(COMPATIBILITY_RECORDS_STORAGE_KEY)) ?? [];
+  return rows.flatMap((row) => decodeCompatibilityRecord(row) ?? []);
 }
 
-function persistCompatibilityRecords(records: readonly CompatibilityRecord[]): void {
-  writeStorage(
-    COMPATIBILITY_RECORDS_STORAGE_KEY,
-    JSON.stringify(records.slice(0, MAX_COMPATIBILITY_RECORDS)),
-  );
-  emitStoreChange();
+function readCompatibilityRawStrict(storage?: Storage): string | null {
+  try {
+    return readLocalValueStrict(COMPATIBILITY_RECORDS_STORAGE_KEY, storage);
+  } catch {
+    failCaseWrite('读取本地合盘记录失败，请检查浏览器存储状态后重试。');
+  }
+}
+
+function decodeCompatibilityRecordsStrict(raw: string | null): CompatibilityRecord[] {
+  const rows = parseJsonArray(raw);
+  if (!rows) failCaseWrite('本地合盘记录数据损坏，无法保存更改。');
+  return rows.flatMap((row) => decodeCompatibilityRecord(row) ?? []);
+}
+
+export function getCompatibilityRecordById(id: string | undefined): CompatibilityRecord | undefined {
+  return id ? loadCompatibilityRecords().find((record) => record.id === id) : undefined;
+}
+
+export function compatibilityRecordRevision(record: CompatibilityRecord): string {
+  // The chart is rebuilt from the saved inputs. Its previous result can be large.
+  const { result: _result, ...source } = record;
+  return JSON.stringify(source);
+}
+
+export function persistCompatibilityRecords<T>(
+  mutate: (live: readonly CompatibilityRecord[], before: readonly CompatibilityRecord[]) =>
+    { records?: readonly unknown[]; value: T },
+  storage = getHistoryLocalStorage(),
+  beforeRaw = readCompatibilityRawStrict(storage),
+): T {
+  const before = decodeCompatibilityRecordsStrict(beforeRaw);
+  let raw = beforeRaw;
+  let live = before;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { records, value } = mutate(live, before);
+    const next = records && JSON.stringify(records);
+    const currentRaw = readCompatibilityRawStrict(storage);
+    if (currentRaw !== raw) {
+      raw = currentRaw;
+      live = decodeCompatibilityRecordsStrict(raw);
+      continue;
+    }
+    if (next !== undefined && !writeStorage(COMPATIBILITY_RECORDS_STORAGE_KEY, next, storage)) {
+      failCaseWrite('合盘记录保存失败，浏览器存储空间不足或不可用。');
+    }
+    return value;
+  }
+  failCaseWrite('合盘记录正在更新，请重试。');
+}
+
+function compatibilityRecordKey(first: PersonalCase, second: PersonalCase, relationship: SynastryRelationship) {
+  const birth = (person: PersonalCase) => [
+    person.name.toLowerCase(), person.gender, person.calendar, person.isLeapMonth,
+    person.year, person.month, person.day, person.birthTimeKind, person.timeIndex,
+    person.birthHour, person.birthMinute, person.birthSecond,
+    normalizeCoordinate(person.longitude, 'longitude'),
+    normalizeCoordinate(person.latitude, 'latitude'),
+    normalizeTimeZone(person), person.useTrueSolarTime, person.timeReverseBirthRange,
+  ];
+  return JSON.stringify([relationship, birth(first), birth(second)]);
 }
 
 export function upsertCompatibilityRecord(
@@ -773,7 +700,6 @@ export function upsertCompatibilityRecord(
     result?: unknown;
   } = {},
 ): CompatibilityRecord {
-  const records = loadCompatibilityRecords();
   const p1 = createDefaultPersonalCase({
     ...person1Draft,
     name: person1Draft.name?.trim() || '命主一',
@@ -782,147 +708,65 @@ export function upsertCompatibilityRecord(
     ...person2Draft,
     name: person2Draft.name?.trim() || '命主二',
   });
-  const id = [
-    p1.name.toLowerCase(),
-    p2.name.toLowerCase(),
-    p1.gender,
-    p2.gender,
-    p1.year,
-    p1.month,
-    p1.day,
-    p2.year,
-    p2.month,
-    p2.day,
-  ].join('|');
-  const existing = records.find((item) => item.id === id);
-  const now = new Date().toISOString();
-  const record: CompatibilityRecord = {
-    id,
-    type: 'compatibility',
-    name: `${p1.name} 和 ${p2.name}`,
-    primaryName: p1.name,
-    partnerName: p2.name,
-    person1: p1,
-    person2: p2,
-    method: options.method || existing?.method || 'bazi-synastry',
-    question: options.question ?? existing?.question,
-    inputJson: options.inputJson ?? existing?.inputJson,
-    relationship: options.relationship ?? existing?.relationship,
-    result: options.result ?? existing?.result,
-    pinned: Boolean(existing?.pinned),
-    createdAt: existing?.createdAt ?? now,
-    updatedAt: now,
-  };
-  const next = [record, ...records.filter((item) => item.id !== id)].sort((a, b) => {
-    if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
-    return b.updatedAt.localeCompare(a.updatedAt);
+  const relationship = options.relationship ?? 'general';
+  const key = compatibilityRecordKey(p1, p2, relationship);
+  const matches = (item: CompatibilityRecord) =>
+    compatibilityRecordKey(item.person1, item.person2, item.relationship ?? 'general') === key;
+  const saved = persistCompatibilityRecords((live, before) => {
+    const previous = before.find(matches);
+    const existing = previous ? live.find(({ id }) => id === previous.id) : live.find(matches);
+    if (previous && !existing) failCaseWrite('该合盘记录已删除，请刷新后重试。');
+    const id = existing?.id ?? generateId('compat');
+    const now = nextCaseVersion(existing?.updatedAt);
+    const record: CompatibilityRecord = {
+      id,
+      type: 'compatibility',
+      name: `${p1.name} 和 ${p2.name}`,
+      primaryName: p1.name,
+      partnerName: p2.name,
+      person1: p1,
+      person2: p2,
+      method: options.method || existing?.method || 'bazi-synastry',
+      question: options.question ?? existing?.question,
+      inputJson: options.inputJson ?? existing?.inputJson,
+      relationship,
+      result: options.result ?? existing?.result,
+      pinned: Boolean(existing?.pinned),
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
+    const next = [record, ...live.filter((item) => item.id !== id)].sort((a, b) => {
+      if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+      return b.updatedAt.localeCompare(a.updatedAt);
+    }).slice(0, MAX_COMPATIBILITY_RECORDS);
+    if (!next.includes(record)) failCaseWrite('合盘记录已达容量上限，无法保存新记录。');
+    return { records: next, value: record };
   });
-  persistCompatibilityRecords(next);
-  return record;
+  emitStoreChange();
+  return saved;
 }
 
 export function deleteCompatibilityRecord(id: string): CompatibilityRecord[] {
-  const next = loadCompatibilityRecords().filter((item) => item.id !== id);
-  persistCompatibilityRecords(next);
+  const next = persistCompatibilityRecords((live) => {
+    const records = live.filter((item) => item.id !== id);
+    return { records: records.slice(0, MAX_COMPATIBILITY_RECORDS), value: records };
+  });
+  emitStoreChange();
+  pruneHistoryResultSnapshots((snapshot) => snapshot.mode === 'compatibility' && snapshot.recordId === id);
   return next;
 }
 
 // ==================== 占问历史记录管理 ====================
 
-export function extractSummaryTitleFromResult(result: unknown): string | undefined {
-  if (!result || typeof result !== 'object') return undefined;
-  const raw = (result as { summary?: { title?: unknown } }).summary?.title;
-  return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
-}
-
-export function hasRenderableDivinationResult(result: unknown): boolean {
-  if (!result || typeof result !== 'object') return false;
-  const candidate = result as { data?: unknown; prompt?: { text?: unknown } };
-  if (candidate.data != null) return true;
-  return typeof candidate.prompt?.text === 'string' && candidate.prompt.text.trim().length > 0;
-}
-
-interface NormalizedDivinationEntry {
-  meta: DivinationRecord;
-  fullResult?: unknown;
-  replaces?: string[];
-}
-
-function normalizeRawDivinationRecord(item: unknown): NormalizedDivinationEntry | null {
-  if (!item || typeof item !== 'object') return null;
-  const rec = item as Record<string, unknown>;
-  if (typeof rec.id !== 'string' || !rec.id || typeof rec.method !== 'string' || !rec.method) return null;
-
-  const createdAt = typeof rec.createdAt === 'string' ? rec.createdAt : new Date().toISOString();
-  const updatedAt = typeof rec.updatedAt === 'string' ? rec.updatedAt : createdAt;
-  const method = rec.method;
-  const methodLabel =
-    typeof rec.methodLabel === 'string' && rec.methodLabel
-      ? rec.methodLabel
-      : (methodLabels as Record<string, string>)[method] ?? method;
-  const summaryTitle =
-    (typeof rec.summaryTitle === 'string' && rec.summaryTitle.trim() ? rec.summaryTitle.trim() : undefined) ??
-    extractSummaryTitleFromResult(rec.result);
-  const fullResult = hasRenderableDivinationResult(rec.fullResult) ? rec.fullResult
-    : hasRenderableDivinationResult(rec.result) ? rec.result : undefined;
-
-  const meta: DivinationRecord = {
-    id: rec.id,
-    type: rec.type === 'instant' ? 'instant' : 'divination',
-    method,
-    methodLabel,
-    ...(typeof rec.requestedMethod === 'string' ? { requestedMethod: rec.requestedMethod } : {}),
-    question: typeof rec.question === 'string' && rec.question.trim() ? rec.question.trim() : '综合排盘分析',
-    ...(summaryTitle ? { summaryTitle } : {}),
-    ...(typeof rec.supplementaryInfo === 'string' ? { supplementaryInfo: rec.supplementaryInfo } : {}),
-    ...(typeof rec.caseId === 'string' ? { caseId: rec.caseId } : {}),
-    ...(typeof rec.caseName === 'string' ? { caseName: rec.caseName } : {}),
-    ...(typeof rec.instantType === 'string'
-      ? { instantType: rec.instantType as DivinationRecord['instantType'] }
-      : {}),
-    ...(rec.timeStandard === 'true-solar' || rec.timeStandard === 'beijing'
-      ? { timeStandard: rec.timeStandard }
-      : {}),
-    inputJson: typeof rec.inputJson === 'string' ? rec.inputJson : '{}',
-    ...(rec.promptOptions !== undefined ? { promptOptions: rec.promptOptions } : {}),
-    pinned: Boolean(rec.pinned),
-    createdAt,
-    updatedAt,
-  };
-
-  return {
-    meta,
-    ...(fullResult !== undefined ? { fullResult } : {}),
-    ...(Array.isArray(rec.replaces) ? { replaces: rec.replaces.filter((id): id is string => typeof id === 'string') } : {}),
-  };
-}
-
-function sortDivinationRecords(records: readonly DivinationRecord[]): DivinationRecord[] {
-  return [...records].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-}
-
-function readDivinationRecordsFromLocalStorageRaw(): NormalizedDivinationEntry[] {
-  const raw = readStorage(DIVINATION_RECORDS_STORAGE_KEY);
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const entries: NormalizedDivinationEntry[] = [];
-    for (const item of parsed) {
-      const normalized = normalizeRawDivinationRecord(item);
-      if (normalized) entries.push(normalized);
-    }
-    return entries;
-  } catch {
-    return [];
-  }
+function readDivinationRecordsFromLocalStorageRaw(storage?: Storage): NormalizedDivinationEntry[] {
+  return decodeDivinationHistory(readStorage(DIVINATION_RECORDS_STORAGE_KEY, storage));
 }
 
 let divinationRecordsCache: DivinationRecord[] | null = null;
 const divinationResultMemCache = new Map<string, unknown>();
 let historyHydratePromise: Promise<DivinationRecord[]> | null = null;
 let historyHydrated = false;
-let historySaveQueue = Promise.resolve();
+let historyGeneration = 0;
 
 function cacheDivinationResultInMemory(id: string, result: unknown): void {
   if (!hasRenderableDivinationResult(result)) return;
@@ -940,31 +784,29 @@ function cacheDivinationResultInMemory(id: string, result: unknown): void {
   }
 }
 
-function mergeHistoryFallbacks(records: readonly DivinationRecord[], local: readonly NormalizedDivinationEntry[]) {
-  const merged = new Map(records.map((record) => [record.id, record]));
-  for (const { meta, fullResult, replaces } of local) {
-    if (fullResult === undefined) continue;
+function readHistoryForWrite(storage = getHistoryLocalStorage()): NormalizedDivinationEntry[] {
+  return decodeDivinationHistory(readStorage(DIVINATION_RECORDS_STORAGE_KEY, storage));
+}
+
+function mergeHistoryFallbacks(
+  records: readonly DivinationRecord[] | null,
+  local: readonly NormalizedDivinationEntry[],
+) {
+  const merged = new Map(records?.map((record) => [record.id, record]));
+  for (const { meta, fullResult, localOnly } of local) {
     const existing = merged.get(meta.id);
-    if (existing && existing.updatedAt > meta.updatedAt) continue;
-    for (const id of replaces ?? []) merged.delete(id);
-    merged.set(meta.id, meta);
+    if (!existing && records && fullResult === undefined && !localOnly) continue;
+    const winner = existing && (fullResult === undefined || existing.updatedAt > meta.updatedAt) ? existing : meta;
+    const independentDraw = existing?.independentDraw || meta.independentDraw;
+    merged.set(meta.id, independentDraw && !winner.independentDraw ? { ...winner, independentDraw: true } : winner);
   }
+  // 替换标记在后续 IndexedDB 删除提交前一直生效，即使同 ID 的元数据更新了。
+  for (const id of historyReplacementIds(local)) merged.delete(id);
   return merged;
 }
 
-function writeLocalStorageHistoryMirror(
-  records: readonly DivinationRecord[],
-  fallback?: NormalizedDivinationEntry,
-  committedId?: string,
-): boolean {
-  const local = new Map(readDivinationRecordsFromLocalStorageRaw().map((entry) => [entry.meta.id, entry]));
-  return writeHistoryToLocalStorage(records.flatMap((meta, index) => {
-    const entry = meta.id === fallback?.meta.id ? fallback : local.get(meta.id);
-    if (meta.id !== committedId && entry?.fullResult !== undefined && entry.meta.updatedAt >= meta.updatedAt) {
-      return [{ ...meta, fullResult: entry.fullResult, replaces: entry.replaces }];
-    }
-    return index < LOCAL_STORAGE_HISTORY_MIRROR_LIMIT ? [meta] : [];
-  }));
+function decodeHistoryMetadata(rows: readonly DivinationRecord[]): DivinationRecord[] {
+  return rows.flatMap((row) => decodeDivinationRecord(row)?.meta ?? []);
 }
 
 function recordsSignatureChanged(prev: readonly DivinationRecord[] | null, next: readonly DivinationRecord[]): boolean {
@@ -973,7 +815,8 @@ function recordsSignatureChanged(prev: readonly DivinationRecord[] | null, next:
   for (let i = 0; i < prev.length; i++) {
     const a = prev[i]!;
     const b = next[i]!;
-    if (a.id !== b.id || a.updatedAt !== b.updatedAt || a.summaryTitle !== b.summaryTitle || a.question !== b.question) {
+    if (a.id !== b.id || a.updatedAt !== b.updatedAt || a.summaryTitle !== b.summaryTitle ||
+        a.question !== b.question || a.independentDraw !== b.independentDraw) {
       return true;
     }
   }
@@ -984,360 +827,180 @@ function recordsSignatureChanged(prev: readonly DivinationRecord[] | null, next:
  * 异步打开 IndexedDB 并加载 V2 占卜历史记录；
  * 若运行环境不支持 IndexedDB（如 Node 单测或受限沙盒），安全退回 localStorage。
  */
-export async function ensureDivinationHistoryReady(): Promise<DivinationRecord[]> {
+export async function ensureDivinationHistoryReady(fresh = false): Promise<DivinationRecord[]> {
   if (!isIndexedDbAvailable()) {
     const ls = readDivinationRecordsFromLocalStorageRaw();
-    const list = sortDivinationRecords(ls.map((e) => e.meta)).slice(0, MAX_DIVINATION_RECORDS);
+    const list = sortDivinationRecords([...mergeHistoryFallbacks(null, ls).values()]);
     divinationRecordsCache = list;
     return list;
   }
 
-  if (historyHydrated && divinationRecordsCache) {
+  if (!fresh && historyHydrated && divinationRecordsCache) {
     return divinationRecordsCache;
   }
 
   if (!historyHydratePromise) {
-    historyHydratePromise = (async () => {
+    const generation = historyGeneration;
+    const pending = (async () => {
       const dbRecords = await readAllHistoryRecordsFromDb<DivinationRecord>();
       const ls = readDivinationRecordsFromLocalStorageRaw();
 
-      if (dbRecords === null) {
-        const fallback = sortDivinationRecords(ls.map((e) => e.meta)).slice(0, MAX_DIVINATION_RECORDS);
-        const prev = divinationRecordsCache;
-        divinationRecordsCache = fallback;
-        if (recordsSignatureChanged(prev, fallback)) emitStoreChange();
-        return fallback;
-      }
-
-      const mergedMap = mergeHistoryFallbacks(
-        dbRecords.flatMap((row) => normalizeRawDivinationRecord(row)?.meta ?? []), ls,
-      );
-
-      const sorted = sortDivinationRecords(Array.from(mergedMap.values()));
-      const finalList = sorted.slice(0, MAX_DIVINATION_RECORDS);
-      const excessIds = sorted.slice(MAX_DIVINATION_RECORDS).map((r) => r.id);
-
-      if (excessIds.length > 0) {
-        await deleteHistoryRecordsFromDb(excessIds);
-      }
-
-      const mirrorTarget = finalList.slice(0, LOCAL_STORAGE_HISTORY_MIRROR_LIMIT);
-      const currentMirror = ls.slice(0, LOCAL_STORAGE_HISTORY_MIRROR_LIMIT).map((e) => e.meta);
-      if (
-        ls.length > LOCAL_STORAGE_HISTORY_MIRROR_LIMIT ||
-        recordsSignatureChanged(currentMirror, mirrorTarget)
-      ) {
-        writeLocalStorageHistoryMirror(finalList);
-      }
-
+      const merged = mergeHistoryFallbacks(dbRecords && decodeHistoryMetadata(dbRecords), ls);
+      const finalList = sortDivinationRecords([...merged.values()]);
+      if (generation !== historyGeneration) return ensureDivinationHistoryReady();
       const prev = divinationRecordsCache;
+      if (dbRecords) {
+        const versions = new Map(finalList.map(({ id, updatedAt }) => [id, updatedAt]));
+        for (const record of prev ?? []) {
+          if (versions.get(record.id) !== record.updatedAt) divinationResultMemCache.delete(record.id);
+        }
+        pruneHistoryResultSnapshots((snapshot) => snapshot.recordId !== undefined && snapshot.mode !== 'compatibility' &&
+          (!versions.has(snapshot.recordId) || Boolean(snapshot.recordUpdatedAt && versions.get(snapshot.recordId) !== snapshot.recordUpdatedAt)));
+      }
       divinationRecordsCache = finalList;
-      historyHydrated = true;
+      historyHydrated = dbRecords !== null;
 
       if (recordsSignatureChanged(prev, finalList)) {
         emitStoreChange();
       }
       return finalList;
     })().finally(() => {
-      if (!historyHydrated) {
-        historyHydratePromise = null;
-      }
+      if (historyHydratePromise === pending) historyHydratePromise = null;
     });
+    historyHydratePromise = pending;
   }
 
   return historyHydratePromise;
 }
 
-if (typeof window !== 'undefined' && isIndexedDbAvailable()) {
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  let lastNonce: string | null = null;
+  const refreshHistory = (nonce: string | null) => {
+    if (nonce !== null && nonce === lastNonce) return;
+    if (nonce !== null) lastNonce = nonce;
+    historyGeneration++;
+    historyHydrated = false;
+    historyHydratePromise = null;
+    divinationResultMemCache.clear();
+    void ensureDivinationHistoryReady();
+  };
   window.addEventListener('storage', (e) => {
-    if (e.key === DIVINATION_RECORDS_STORAGE_KEY || e.key === null) {
-      historyHydrated = false;
-      historyHydratePromise = null;
-      divinationResultMemCache.clear();
-      void ensureDivinationHistoryReady();
+    if (e.key === HISTORY_SYNC_KEY) refreshHistory(e.newValue);
+    else if (e.key === DIVINATION_RECORDS_STORAGE_KEY || e.key === null) {
+      if (!isIndexedDbAvailable()) {
+        const ids = new Set(loadDivinationRecords().map(({ id }) => id));
+        pruneHistoryResultSnapshots((snapshot) => snapshot.recordId !== undefined && snapshot.mode !== 'compatibility' && !ids.has(snapshot.recordId));
+      } else refreshHistory(null);
     }
+    if (e.key === PERSONAL_CASES_STORAGE_KEY || e.key === null || e.key.startsWith(PERSONAL_CASE_PREFIX)) {
+      const ids = new Set(loadPersonalCases().map(({ id }) => id));
+      pruneHistoryResultSnapshots((snapshot) => snapshot.caseId !== undefined && !ids.has(snapshot.caseId));
+    }
+    if (e.key === COMPATIBILITY_RECORDS_STORAGE_KEY || e.key === null) {
+      const ids = new Set(loadCompatibilityRecords().map(({ id }) => id));
+      pruneHistoryResultSnapshots((snapshot) => snapshot.recordId !== undefined && snapshot.mode === 'compatibility' && !ids.has(snapshot.recordId));
+    }
+  });
+  historySyncChannel?.addEventListener('message', (e) => {
+    if (typeof e.data === 'string') refreshHistory(e.data);
   });
 }
 
 export function loadDivinationRecords(): DivinationRecord[] {
   if (!isIndexedDbAvailable()) {
-    const ls = readDivinationRecordsFromLocalStorageRaw();
-    return sortDivinationRecords(
-      ls.map((e) => (e.fullResult !== undefined ? { ...e.meta, result: e.fullResult } : e.meta)),
-    ).slice(0, MAX_DIVINATION_RECORDS);
+    const local = readDivinationRecordsFromLocalStorageRaw();
+    const byId = new Map(local.map(({ meta, fullResult }) => [meta.id, fullResult]));
+    return sortDivinationRecords([...mergeHistoryFallbacks(null, local).values()])
+      .map((meta) => encodeDivinationRecord(meta, byId.get(meta.id)));
   }
 
   if (divinationRecordsCache === null) {
-    const ls = readDivinationRecordsFromLocalStorageRaw();
-    divinationRecordsCache = sortDivinationRecords(ls.map((e) => e.meta)).slice(0, MAX_DIVINATION_RECORDS);
+    const local = readDivinationRecordsFromLocalStorageRaw();
+    divinationRecordsCache = sortDivinationRecords([...mergeHistoryFallbacks(null, local).values()]);
     void ensureDivinationHistoryReady();
   }
   return divinationRecordsCache;
 }
 
-export async function loadDivinationRecordResult(id: string): Promise<unknown | undefined> {
-  if (!id) return undefined;
-  const local = readDivinationRecordsFromLocalStorageRaw().find((entry) => entry.meta.id === id);
-  if (isIndexedDbAvailable()) {
-    const cached = divinationResultMemCache.get(id);
-    if (cached !== undefined) return cached;
-    const records = await ensureDivinationHistoryReady();
-    if (local?.fullResult !== undefined) {
-      const current = records.find((record) => record.id === id);
-      if (!current || current.updatedAt <= local.meta.updatedAt) return local.fullResult;
-    }
-    const fromDb = await getHistoryResultFromDb(id);
-    if (fromDb !== undefined) {
-      cacheDivinationResultInMemory(id, fromDb);
-      return fromDb;
-    }
-  }
-  return local?.fullResult;
+function publishHistory(next: DivinationRecord[], deleteIds: ReadonlySet<string>, hydrated: boolean) {
+  historyGeneration++;
+  historyHydratePromise = null;
+  divinationRecordsCache = next;
+  historyHydrated = hydrated;
+  for (const id of deleteIds) divinationResultMemCache.delete(id);
+  emitStoreChange();
 }
 
-function writeHistoryToLocalStorage(records: readonly unknown[]): boolean {
-  try {
-    return writeStorage(DIVINATION_RECORDS_STORAGE_KEY, JSON.stringify(records));
-  } catch {
-    return false;
-  }
-}
-
-type DivinationSaveEntry = Omit<DivinationRecord, 'id' | 'createdAt' | 'updatedAt' | 'methodLabel' | 'type'> & {
-  id?: string;
-  type?: 'divination' | 'instant';
-  methodLabel?: string;
+const historyOpsBridge: HistoryStoreOpsBridge = {
+  generateId,
+  getActiveCaseId,
+  getPersonalCaseById,
+  ensureDivinationHistoryReady,
+  loadDivinationRecords,
+  readDivinationRecordsFromLocalStorageRaw,
+  readHistoryForWrite,
+  decodeHistoryMetadata,
+  mergeHistoryFallbacks,
+  getCachedDivinationResult: (id) => divinationResultMemCache.get(id),
+  cacheDivinationResultInMemory,
+  publishHistory,
+  emitStoreChange,
+  notifyHistoryDbChanged,
 };
 
-export function saveDivinationRecord(entry: DivinationSaveEntry): Promise<DivinationRecord | null> {
-  const save = historySaveQueue.then(() => commitDivinationRecord(entry)).catch(() => {
-    toast.error('占卜历史未保存，浏览器存储写入失败。');
-    return null;
-  });
-  historySaveQueue = save.then(() => {});
-  return save;
-}
-
-async function commitDivinationRecord(entry: DivinationSaveEntry): Promise<DivinationRecord> {
-  const hasDb = isIndexedDbAvailable();
-  const records = await ensureDivinationHistoryReady();
-  const now = new Date().toISOString();
-  const activeCase = entry.caseId
-    ? getPersonalCaseById(entry.caseId)
-    : getActiveCaseId()
-      ? getPersonalCaseById(getActiveCaseId())
-      : null;
-  const methodLabel =
-    entry.methodLabel ||
-    (methodLabels as Record<string, string>)[entry.method] ||
-    String(entry.method);
-  const cleanQuestion = entry.question?.trim() || `${methodLabel}排盘`;
-  const targetId = entry.id || generateId('rec');
-  const summaryTitle =
-    (typeof entry.summaryTitle === 'string' && entry.summaryTitle.trim() ? entry.summaryTitle.trim() : undefined) ??
-    extractSummaryTitleFromResult(entry.result);
-  const fullResult = hasRenderableDivinationResult(entry.result) ? entry.result : undefined;
-
-  const matchesTarget = (item: DivinationRecord) =>
-    item.id === targetId ||
-    (item.method === entry.method && item.question === cleanQuestion && item.inputJson === entry.inputJson);
-
-  function plan(records: DivinationRecord[]) {
-    const replaced = records.filter(matchesTarget);
-    const deduped = records.filter((item) => !matchesTarget(item));
-    const preservedCreatedAt =
-      records.find((item) => item.id === targetId)?.createdAt ?? replaced[0]?.createdAt ?? now;
-
-    const meta: DivinationRecord = {
-      id: targetId,
-      type: entry.type ?? (entry.method === 'instant' ? 'instant' : 'divination'),
-      method: entry.method,
-      methodLabel,
-      ...(entry.requestedMethod ? { requestedMethod: entry.requestedMethod } : {}),
-      question: cleanQuestion,
-      ...(summaryTitle ? { summaryTitle } : {}),
-      ...(entry.supplementaryInfo ? { supplementaryInfo: entry.supplementaryInfo } : {}),
-      caseId: entry.caseId !== undefined ? entry.caseId : activeCase?.id ?? null,
-      ...(entry.caseName || activeCase?.name ? { caseName: entry.caseName ?? activeCase?.name } : {}),
-      ...(entry.instantType ? { instantType: entry.instantType } : {}),
-      ...(entry.timeStandard ? { timeStandard: entry.timeStandard } : {}),
-      inputJson: entry.inputJson,
-      ...(entry.promptOptions !== undefined ? { promptOptions: entry.promptOptions } : {}),
-      pinned: Boolean(entry.pinned ?? records.find((item) => item.id === targetId)?.pinned),
-      createdAt: preservedCreatedAt,
-      updatedAt: now,
-    };
-
-    const merged = [meta, ...deduped];
-    const next = merged.slice(0, MAX_DIVINATION_RECORDS);
-    const droppedIds = [
-      ...replaced.filter((item) => item.id !== meta.id).map((item) => item.id),
-      ...merged.slice(MAX_DIVINATION_RECORDS).map((item) => item.id),
-    ];
-
-    return { meta, next, droppedIds };
-  }
-
-  const result = fullResult ?? await loadDivinationRecordResult(targetId);
-  if (!hasRenderableDivinationResult(result)) throw new Error('占卜原盘无法保存。');
-
-  function replacementIds(local: readonly NormalizedDivinationEntry[], droppedIds: string[]) {
-    const replaced = new Set(droppedIds);
-    for (const row of local) {
-      if (row.meta.id === targetId || replaced.has(row.meta.id)) {
-        for (const id of row.replaces ?? []) replaced.add(id);
+let historyOpsPromise: Promise<typeof import('./history-backup-ops')> | null = null;
+const loadHistoryOps = () =>
+  (historyOpsPromise ??= import('./history-backup-ops').then(
+    (mod) => {
+      if (!mod?.saveDivinationRecordWithStore) {
+        historyOpsPromise = null;
+        throw new Error('history-backup-ops chunk unavailable');
       }
-    }
-    replaced.delete(targetId);
-    return [...replaced];
+      return mod;
+    },
+    (err) => {
+      historyOpsPromise = null;
+      throw err;
+    },
+  ));
+
+export async function loadDivinationRecordResult(id: string): Promise<unknown | undefined> {
+  if (!id) return undefined;
+  try {
+    return await (await loadHistoryOps()).loadDivinationRecordResultWithStore(historyOpsBridge, id);
+  } catch {
+    return undefined;
   }
-
-  const committed = hasDb ? await updateHistoryBatchInDb<DivinationRecord, ReturnType<typeof plan>>((existing) => {
-    const local = readDivinationRecordsFromLocalStorageRaw();
-    const merged = mergeHistoryFallbacks(
-      existing.flatMap((row) => normalizeRawDivinationRecord(row)?.meta ?? []), local,
-    );
-    const changes = plan(sortDivinationRecords([...merged.values()]));
-    return {
-      entries: [{ meta: changes.meta, result }],
-      deleteIds: replacementIds(local, changes.droppedIds),
-      result: changes,
-    };
-  }) : null;
-
-  const local = readDivinationRecordsFromLocalStorageRaw();
-  const { meta, next, droppedIds } = committed ?? plan(sortDivinationRecords([
-    ...mergeHistoryFallbacks(divinationRecordsCache ?? records, local).values(),
-  ]));
-  if (committed) {
-    writeLocalStorageHistoryMirror(next, undefined, meta.id);
-  } else {
-    const fallback = { meta, fullResult: result, replaces: replacementIds(local, droppedIds) };
-    const localResults = new Map(local.map((row) => [row.meta.id, row.fullResult]));
-    const saved = hasDb
-      ? writeLocalStorageHistoryMirror(next, fallback)
-      : writeHistoryToLocalStorage(next.map((item) => ({
-          ...item,
-          result: item.id === meta.id ? result : localResults.get(item.id),
-        })));
-    if (!saved) throw new Error('占卜历史无法保存。');
-  }
-
-  divinationRecordsCache = next;
-  for (const id of droppedIds) divinationResultMemCache.delete(id);
-  cacheDivinationResultInMemory(meta.id, result);
-  emitStoreChange();
-  return meta;
 }
 
-export function deleteDivinationRecord(id: string): Promise<DivinationRecord[]> {
-  const deletion = historySaveQueue.then(async () => {
-    const records = await ensureDivinationHistoryReady();
-    const local = readDivinationRecordsFromLocalStorageRaw();
-    const replaces = local.find(({ meta }) => meta.id === id)?.replaces ?? [];
-    const hasDb = isIndexedDbAvailable();
-    if ((hasDb || replaces.length > 0) && !await deleteHistoryRecordsFromDb([id, ...replaces])) {
-      toast.error('占卜历史移除失败，请重试。');
-      return records;
-    }
-    const next = (divinationRecordsCache ?? records).filter((item) => item.id !== id);
-    const localSaved = hasDb
-      ? writeLocalStorageHistoryMirror(next)
-      : writeHistoryToLocalStorage(loadDivinationRecords().filter((item) => item.id !== id));
-    if (!localSaved && (!hasDb || local.some((row) => row.meta.id === id && row.fullResult !== undefined))) {
-      toast.error('占卜历史移除失败，请重试。');
-      return records;
-    }
-    divinationRecordsCache = next;
-    divinationResultMemCache.delete(id);
-    emitStoreChange();
-    return next;
-  });
-  historySaveQueue = deletion.then(() => {}, () => {});
-  return deletion;
+export async function saveDivinationRecord(entry: DivinationSaveEntry): Promise<DivinationRecord | null> {
+  try {
+    return await (await loadHistoryOps()).saveDivinationRecordWithStore(historyOpsBridge, entry);
+  } catch {
+    return null;
+  }
 }
 
-export async function exportAllDivinationRecordsForBackup(): Promise<DivinationRecord[]> {
-  const records = await ensureDivinationHistoryReady();
-  const local = new Map(readDivinationRecordsFromLocalStorageRaw().map((entry) => [entry.meta.id, entry]));
-  const resultsMap = isIndexedDbAvailable() ? await getAllHistoryResultsFromDb() : undefined;
-  return records.map((rec) => {
-    const fallback = local.get(rec.id);
-    const fullResult = fallback && fallback.meta.updatedAt >= rec.updatedAt ? fallback.fullResult : undefined;
-    const res = divinationResultMemCache.get(rec.id) ?? fullResult ?? resultsMap?.get(rec.id);
-    return res !== undefined ? { ...rec, result: res } : rec;
-  });
+export async function deleteDivinationRecord(id: string): Promise<DivinationRecord[]> {
+  try {
+    return await (await loadHistoryOps()).deleteDivinationRecordWithStore(historyOpsBridge, id);
+  } catch {
+    return loadDivinationRecords();
+  }
+}
+
+export async function exportAllDivinationRecordsForBackup(
+  storage = getHistoryLocalStorage(),
+  options?: { localOnly?: boolean },
+): Promise<DivinationRecord[]> {
+  return (await loadHistoryOps()).exportAllDivinationRecordsForBackupWithStore(historyOpsBridge, storage, options);
 }
 
 export async function importDivinationRecords(
   incoming: readonly unknown[],
   storage?: Storage,
-): Promise<{ added: number; failed: boolean }> {
-  const valid = incoming.flatMap((item) => normalizeRawDivinationRecord(item) ?? []);
-  const invalid = valid.length < incoming.length;
-  if (!valid.length) return { added: 0, failed: invalid };
-
-  function plan(existing: readonly DivinationRecord[]) {
-    const seen = new Set(existing.map((item) => item.id));
-    const toAdd = valid.filter(({ meta }) => {
-      if (seen.has(meta.id)) return false;
-      seen.add(meta.id);
-      return true;
-    });
-    const sorted = sortDivinationRecords([...existing, ...toAdd.map(({ meta }) => meta)]);
-    const retained = sorted.slice(0, MAX_DIVINATION_RECORDS);
-    const ids = new Set(retained.map(({ id }) => id));
-    return {
-      entries: toAdd.filter(({ meta }) => ids.has(meta.id)).map(({ meta, fullResult }) => ({ meta, result: fullResult })),
-      deleteIds: existing.filter(({ id }) => !ids.has(id)).map(({ id }) => id),
-      withoutRoom: toAdd.some(({ meta }) => !ids.has(meta.id)),
-      result: retained,
-    };
-  }
-
-  if (isIndexedDbAvailable() && (!storage || storage === globalThis.localStorage)) {
-    if (historyHydratePromise) await historyHydratePromise;
-    const before = new Map((divinationRecordsCache ?? []).map((row) => [row.id, row]));
-    const committed = await updateHistoryBatchInDb<DivinationRecord, ReturnType<typeof plan>>((existing) => {
-      const merged = mergeHistoryFallbacks(existing.flatMap((row) => normalizeRawDivinationRecord(row)?.meta ?? []),
-        readDivinationRecordsFromLocalStorageRaw());
-      const changes = plan([...merged.values()]);
-      return { ...changes, result: changes };
-    });
-    if (!committed) return { added: 0, failed: true };
-    const records = new Map(committed.result.map((row) => [row.id, row]));
-    // An ordinary save made while the transaction was pending may already be in the UI.
-    const current = new Map((divinationRecordsCache ?? []).map((row) => [row.id, row]));
-    const dropped = new Set(committed.deleteIds);
-    for (const id of before.keys()) if (!current.has(id)) records.delete(id);
-    for (const [id, row] of current) if (!dropped.has(id) && row !== before.get(id)) records.set(id, row);
-    divinationRecordsCache = sortDivinationRecords([...records.values()]).slice(0, MAX_DIVINATION_RECORDS);
-    for (const id of committed.deleteIds) divinationResultMemCache.delete(id);
-    for (const { meta, result } of committed.entries) {
-      if (result !== undefined) cacheDivinationResultInMemory(meta.id, result);
-    }
-    historyHydrated = true;
-    const mirrored = writeLocalStorageHistoryMirror(divinationRecordsCache);
-    emitStoreChange();
-    return { added: committed.entries.length, failed: invalid || committed.withoutRoom || !mirrored };
-  }
-
-  try {
-    const target = storage ?? globalThis.localStorage;
-    const stored = target.getItem(DIVINATION_RECORDS_STORAGE_KEY);
-    let raw: unknown;
-    try { raw = stored ? JSON.parse(stored) : []; } catch { raw = []; }
-    const existing = Array.isArray(raw) ? raw.flatMap((item) => normalizeRawDivinationRecord(item) ?? []) : [];
-    const { entries, result, withoutRoom } = plan(existing.map(({ meta }) => meta));
-    if (!entries.length) return { added: 0, failed: invalid || withoutRoom };
-    const results = new Map(existing.map(({ meta, fullResult }) => [meta.id, fullResult]));
-    for (const entry of entries) results.set(entry.meta.id, entry.result);
-    target.setItem(DIVINATION_RECORDS_STORAGE_KEY, JSON.stringify(result.map((meta) => ({ ...meta, result: results.get(meta.id) }))));
-    emitStoreChange();
-    return { added: entries.length, failed: invalid || withoutRoom };
-  } catch {
-    return { added: 0, failed: true };
-  }
+): Promise<HistoryImportSummary> {
+  return (await loadHistoryOps()).importDivinationRecordsWithStore(historyOpsBridge, incoming, storage);
 }
 
 export async function mergeDivinationRecordsIntoStore(incoming: readonly unknown[]): Promise<number> {

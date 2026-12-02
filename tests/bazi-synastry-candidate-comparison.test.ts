@@ -14,7 +14,7 @@ function individualFacts(result: any) {
   const e = result.data.compatibility;
   return [
     { kind: '日主关系', value: e.dayMasterRelation },
-    ...e.comparisons.flatMap((pair: any) => pair.relations.map((item: any) => ({ kind: '跨柱关系', person1Pillar: pair.person1Pillar, person2Pillar: pair.person2Pillar, ...item }))),
+    ...e.comparisons.flatMap((pair: any) => pair.relations.map(({ kind: relationKind, ...item }: any) => ({ kind: '跨柱关系', person1Pillar: pair.person1Pillar, person2Pillar: pair.person2Pillar, relationKind, ...item }))),
     ...e.combinations.map((value: any) => ({ kind: '跨盘组合', value })),
     ...e.tenGodMappings.map((value: any) => ({ kind: '双向十神', value })),
   ].map((fact) => JSON.stringify(fact));

@@ -82,79 +82,102 @@ export function DailyHexagramCard({ todayStr, todayLabel, onHexagramChange }: Da
     onHexagramChange?.(saved);
   }, [todayStr, onHexagramChange]);
 
+  const runSerializedDailyCast = async (task: () => Promise<void>) => {
+    const locks = typeof globalThis !== 'undefined' ? globalThis.navigator?.locks : undefined;
+    if (typeof locks?.request === 'function') {
+      await locks.request('mingyu.dailyHexagram.cast', task);
+    } else {
+      await task();
+    }
+  };
+
   const handleCast = async () => {
     if (hexResult || casting) return;
     setCasting(true);
     setCastError(null);
     try {
-      const payload = applyGlobalRulesToPayload(
-        'liuyao',
-        {
-          question: '今日心法指引与处世分寸？',
-          liuyao: { method: 'coins' },
-          prompt: { includeClassics: false },
-        },
-        true,
-      ) as Record<string, unknown>;
-      const res = (await runCalculateInBackground(
-        'liuyao',
-        payload,
-        { promptGuidance: loadGlobalRules().prompt },
-      )) as {
-        data?: {
-          originalName?: string;
-          changedName?: string;
-          interName?: string;
-          palace?: { name?: string };
-          yaoArray?: number[];
+      await runSerializedDailyCast(async () => {
+        const alreadySaved = readTodayDailyHexagram(todayStr);
+        if (alreadySaved) {
+          setHexResult(alreadySaved);
+          onHexagramChange?.(alreadySaved);
+          return;
+        }
+        const payload = applyGlobalRulesToPayload(
+          'liuyao',
+          {
+            question: '今日心法指引与处世分寸？',
+            liuyao: { method: 'coins' },
+            prompt: { includeClassics: false },
+          },
+          true,
+        ) as Record<string, unknown>;
+        const res = (await runCalculateInBackground(
+          'liuyao',
+          payload,
+          { promptGuidance: loadGlobalRules().prompt },
+        )) as {
+          data?: {
+            originalName?: string;
+            changedName?: string;
+            interName?: string;
+            palace?: { name?: string };
+            yaoArray?: number[];
+          };
+          prompt?: { text?: string };
         };
-        prompt?: { text?: string };
-      };
-      const rawName = res.data?.originalName ?? '';
-      const resolved = resolveDailyHexagramGuidance(rawName);
-      const cleanPrompt =
-        distillPromptForUser(res.prompt?.text ?? '', { includeClassics: false }) ||
-        res.prompt?.text ||
-        '';
-      const nextRecord: SavedDailyHexagramRecord = {
-        date: todayStr,
-        name: resolved?.name || rawName || '今日一卦',
-        changedName: res.data?.changedName,
-        interName: res.data?.interName,
-        palaceName: res.data?.palace?.name,
-        yaoArray: Array.isArray(res.data?.yaoArray) ? res.data.yaoArray : undefined,
-        promptText: cleanPrompt,
-        drawnAt: Date.now(),
-      };
-      writeTodayDailyHexagram(nextRecord);
-      const savedPayload =
-        nextRecord.yaoArray && nextRecord.yaoArray.length === 6
-          ? {
-              ...payload,
-              divinationTime: new Date(nextRecord.drawnAt).toISOString(),
-              liuyao: {
-                ...((payload.liuyao as Record<string, unknown> | undefined) ?? {}),
-                method: 'manual',
-                yaos: [...nextRecord.yaoArray],
-              },
-            }
-          : payload;
-      const hexSummaryTitle =
-        nextRecord.changedName && nextRecord.changedName !== nextRecord.name
-          ? `${nextRecord.name} → ${nextRecord.changedName}`
-          : nextRecord.name;
-      await saveDivinationRecord({
-        type: 'divination',
-        method: 'liuyao',
-        methodLabel: '每日一卦',
-        question: `${todayLabel}每日一卦 · ${nextRecord.name}`,
-        summaryTitle: hexSummaryTitle,
-        caseId: null,
-        inputJson: JSON.stringify(savedPayload),
-        result: res,
+        const latestSaved = readTodayDailyHexagram(todayStr);
+        if (latestSaved) {
+          setHexResult(latestSaved);
+          onHexagramChange?.(latestSaved);
+          return;
+        }
+        const rawName = res.data?.originalName ?? '';
+        const resolved = resolveDailyHexagramGuidance(rawName);
+        const cleanPrompt =
+          distillPromptForUser(res.prompt?.text ?? '', { includeClassics: false }) ||
+          res.prompt?.text ||
+          '';
+        const nextRecord: SavedDailyHexagramRecord = {
+          date: todayStr,
+          name: resolved?.name || rawName || '今日一卦',
+          changedName: res.data?.changedName,
+          interName: res.data?.interName,
+          palaceName: res.data?.palace?.name,
+          yaoArray: Array.isArray(res.data?.yaoArray) ? res.data.yaoArray : undefined,
+          promptText: cleanPrompt,
+          drawnAt: Date.now(),
+        };
+        writeTodayDailyHexagram(nextRecord);
+        const savedPayload =
+          nextRecord.yaoArray && nextRecord.yaoArray.length === 6
+            ? {
+                ...payload,
+                divinationTime: new Date(nextRecord.drawnAt).toISOString(),
+                liuyao: {
+                  ...((payload.liuyao as Record<string, unknown> | undefined) ?? {}),
+                  method: 'manual',
+                  yaos: [...nextRecord.yaoArray],
+                },
+              }
+            : payload;
+        const hexSummaryTitle =
+          nextRecord.changedName && nextRecord.changedName !== nextRecord.name
+            ? `${nextRecord.name} → ${nextRecord.changedName}`
+            : nextRecord.name;
+        await saveDivinationRecord({
+          type: 'divination',
+          method: 'liuyao',
+          methodLabel: '每日一卦',
+          question: `${todayLabel}每日一卦 · ${nextRecord.name}`,
+          summaryTitle: hexSummaryTitle,
+          caseId: null,
+          inputJson: JSON.stringify(savedPayload),
+          result: res,
+        });
+        setHexResult(nextRecord);
+        onHexagramChange?.(nextRecord);
       });
-      setHexResult(nextRecord);
-      onHexagramChange?.(nextRecord);
     } catch (err) {
       setCastError(err instanceof Error ? err.message : '抽取失败，请稍后重试。');
     } finally {

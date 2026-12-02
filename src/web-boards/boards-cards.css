@@ -1,5 +1,114 @@
 /* 牌阵与签诗样式：塔罗、雷诺曼、三山国王灵签、诸葛神数 */
 @layer components.base, components.responsive;
+
+/* 保留牌面壳原先高于牌阵层样式的优先级。 */
+:is(.tarot-art-card, .lenormand-art-card, .rune-art-card)[data-card-art],
+.tarot-art-card-back[data-card-back-size] {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: hidden;
+  position: relative;
+}
+
+:is(.tarot-art-card, .lenormand-art-card, .rune-art-card)[data-card-art] {
+  max-width: 156px;
+  margin: 0 auto;
+  border-radius: 12px;
+  user-select: none;
+  filter: drop-shadow(0 10px 16px rgba(41, 33, 52, 0.16));
+}
+
+:is(.tarot-art-card, .lenormand-art-card, .rune-art-card)[data-card-art].is-size-sm { max-width: 124px; }
+:is(.tarot-art-card, .lenormand-art-card, .rune-art-card)[data-card-art].is-size-lg { max-width: 196px; }
+
+[data-card-art] > img,
+[data-card-back-size] > .tarot-back-deck-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+[data-card-art] > .tarot-art-deck-img { transition: transform 0.3s ease; }
+[data-card-art].is-reversed > :is(.tarot-art-deck-img, .rune-art-deck-img) { transform: rotate(180deg); }
+
+[data-card-art] > .rune-art-deck-img {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.2s ease, transform 0.3s ease;
+}
+
+.rune-art-card.is-reversed .rune-stone-fallback-glyph { transform: rotate(180deg); }
+
+:is(.tarot-card-text-fallback, .lenormand-card-text-fallback, .tarot-back-text-fallback) {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+:is(.tarot-card-text-fallback, .lenormand-card-text-fallback) {
+  flex-direction: column;
+  padding: 10px;
+  text-align: center;
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  background: var(--surface-soft);
+  color: var(--text-strong);
+  gap: 4px;
+}
+
+.tarot-card-text-fallback { gap: 6px; }
+
+.tarot-art-card-back[data-card-back-size] {
+  max-width: 106px;
+  border-radius: 11px;
+  display: block;
+  cursor: default;
+  filter: drop-shadow(0 8px 14px rgba(41, 33, 52, 0.18));
+  transition: transform 0.2s ease, filter 0.2s ease;
+}
+
+.tarot-art-card-back[data-card-back-size="md"] { max-width: 136px; }
+.tarot-art-card-back[data-card-back-size].is-clickable { cursor: pointer; }
+.tarot-art-card-back[data-card-back-size].is-active {
+  filter: drop-shadow(0 0 8px rgba(180, 83, 9, 0.35)) drop-shadow(0 8px 16px rgba(41, 33, 52, 0.24));
+}
+
+.tarot-back-text-fallback {
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+  background: var(--accent-surface);
+  color: var(--accent-deep);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.tarot-back-caption {
+  position: absolute;
+  inset: auto 0 0;
+  text-align: center;
+  padding: 12px 6px 5px;
+  background: linear-gradient(180deg, transparent 0%, rgba(16, 12, 24, 0.8) 55%);
+  line-height: 1.25;
+}
+
+.tarot-back-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #fef3c7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tarot-back-sublabel { font-size: 9.5px; color: #e2e8f0; }
+
 @layer components.base {
   .cb-card-grid {
     display: grid;
@@ -104,6 +213,32 @@
 
   .cb-combo-pair {
     color: var(--text-strong);
+  }
+
+  .cb-combo-item.has-artwork {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .cb-combo-thumb {
+    width: 56px;
+    aspect-ratio: 2 / 3;
+    border-radius: 7px;
+    object-fit: cover;
+    flex-shrink: 0;
+    box-shadow: 0 4px 10px rgba(24, 18, 28, 0.16);
+  }
+
+  .cb-combo-copy {
+    min-width: 0;
+    flex: 1;
+    line-height: 1.5;
+  }
+
+  .ziwei-star-face.has-artwork {
+    border-color: transparent !important;
+    background: transparent !important;
   }
 
   .cb-sign-card {
@@ -225,6 +360,26 @@
     border-color: color-mix(in srgb, var(--wuxing-tu) 35%, transparent);
   }
 
+  .cb-elem-pill.is-el-木 {
+    color: var(--wuxing-mu);
+    border-color: color-mix(in srgb, var(--wuxing-mu) 35%, transparent);
+  }
+
+  .cb-elem-pill.is-el-金 {
+    color: var(--wuxing-jin);
+    border-color: color-mix(in srgb, var(--wuxing-jin) 35%, transparent);
+  }
+
+  .cb-elem-pill.is-el-red {
+    color: #9b2e22;
+    border-color: color-mix(in srgb, #9b2e22 35%, transparent);
+  }
+
+  .cb-elem-pill.is-el-black {
+    color: var(--text-strong);
+    border-color: var(--border-contrast);
+  }
+
   .cb-tarot-spread-table {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
@@ -241,6 +396,56 @@
     border: 1px solid var(--border-soft);
     background: var(--surface-elevated);
     min-width: 0;
+    text-align: left;
+    transition: border-color 180ms ease, box-shadow 180ms ease;
+  }
+
+  .cb-tarot-slot-card:hover {
+    border-color: var(--border-contrast);
+    box-shadow: 0 8px 22px rgba(45, 28, 35, 0.06);
+  }
+
+  .cb-slot-face-stage {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .cb-slot-face-stage.is-interactive {
+    cursor: pointer;
+  }
+
+  .wb-info-modal-body .cb-modal-sub {
+    margin: 0;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+  }
+
+  .wb-info-modal-body .cb-modal-meaning {
+    margin: 0;
+    font-size: 0.88rem;
+    line-height: 1.6;
+    color: var(--text-primary);
+  }
+
+  .wb-info-modal-body .cb-modal-detail {
+    margin: 0;
+    padding-top: 6px;
+    border-top: 1px dashed var(--border-soft);
+    font-size: 0.8rem;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+
+  .yapai-tile-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: flex-start;
+    gap: clamp(0.4rem, 1.8vw, 0.75rem);
+    width: 100%;
   }
 
   .cb-tarot-slot-card.is-center-focus {
@@ -266,6 +471,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 6px;
+    width: 100%;
     padding-bottom: 6px;
     border-bottom: 1px dashed var(--border-soft);
   }
@@ -312,7 +518,17 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+    width: 100%;
     margin-top: auto;
+    text-align: left;
+  }
+
+  .cb-card-note {
+    font-size: 0.75rem;
+    line-height: 1.45;
+    color: var(--text-muted);
+    border-top: 1px dashed var(--border-soft);
+    padding-top: 6px;
   }
 
   .cb-tarot-view-toolbar {
@@ -1141,10 +1357,19 @@
       justify-content: center;
     }
 
+    .cb-spread-pair {
+      grid-template-columns: repeat(2, minmax(220px, 320px));
+      justify-content: center;
+    }
+
     .cb-spread-three,
     .cb-spread-mindBodySpirit,
     .cb-lenormand-spread-three {
       grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .cb-spread-multi {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
     }
 
     .cb-spread-holyTriangle {
@@ -1365,6 +1590,23 @@
     color: var(--ink-muted);
   }
 
+  .sssb-board-cup-pair {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    margin-top: 4px;
+    min-height: 26px;
+  }
+
+  .sssb-board-cup-img {
+    display: block;
+    width: 34px;
+    height: 22px;
+    object-fit: contain;
+    filter: drop-shadow(0 2px 4px rgba(28, 16, 10, 0.16));
+  }
+
   .sssb-board-label {
     font-size: 1.06rem;
     font-weight: 700;
@@ -1425,154 +1667,305 @@
     }
   }
 
-  /* ─── 卢恩符文（Runes）符阵卡片 ─── */
-  .runes-board-shell {
-    container-type: inline-size;
-    container-name: runes-shell;
-  }
-
-  .runes-spread-grid {
-    display: grid;
-    gap: 10px;
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  @container runes-shell (min-width: 520px) {
-    .runes-spread-grid.is-spread-single {
-      grid-template-columns: minmax(280px, 440px);
-      justify-content: center;
-    }
-
-    .runes-spread-grid.is-spread-three {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-
-    .runes-spread-grid.is-spread-multi {
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    }
-  }
-
-  .runes-stone-card {
+  /* ─── 卢恩符文矢量兜底牌面 ─── */
+  .rune-card-stone-fallback {
+    width: 100%;
+    height: 100%;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 12px;
-    border-radius: 12px;
-    border: 1px solid var(--border-soft);
-    background: var(--surface-base);
-    min-width: 0;
-  }
-
-  .runes-stone-card.is-reversed {
-    border-color: color-mix(in srgb, var(--danger-text, #b42318) 25%, var(--border-soft));
-  }
-
-  .runes-stone-head {
-    display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .runes-stone-pos-wrap {
-    display: inline-flex;
-    align-items: center;
+    justify-content: center;
     gap: 6px;
-    min-width: 0;
-  }
-
-  .runes-pos-num {
-    width: 20px;
-    height: 20px;
-    border-radius: 999px;
-    display: grid;
-    place-items: center;
-    font-size: 11px;
-    font-weight: 800;
-    background: color-mix(in srgb, var(--accent-soft) 78%, transparent);
-    color: var(--accent-strong);
-    flex-shrink: 0;
-  }
-
-  .runes-pos-name {
-    font-size: 12.5px;
+    padding: 12px 10px;
+    border-radius: 12px;
+    border: 1px solid var(--border-contrast);
+    background: linear-gradient(165deg, var(--accent-surface) 0%, var(--surface-soft) 55%, var(--surface-base) 100%);
     color: var(--text-strong);
+    text-align: center;
   }
 
-  .runes-ori-badge {
-    font-size: 11px;
-    font-weight: 700;
-    padding: 2px 8px;
-    border-radius: 999px;
-    white-space: nowrap;
-  }
-
-  .runes-ori-badge.is-upright {
-    background: color-mix(in srgb, var(--wuxing-mu) 14%, transparent);
-    color: var(--wuxing-mu);
-  }
-
-  .runes-ori-badge.is-reversed {
-    background: color-mix(in srgb, var(--danger-text, #b42318) 12%, transparent);
-    color: var(--danger-text, #b42318);
-  }
-
-  .runes-stone-hero {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .runes-glyph-tile {
-    width: 48px;
-    height: 52px;
-    border-radius: 10px;
-    display: grid;
-    place-items: center;
-    flex-shrink: 0;
-    background: color-mix(in srgb, var(--surface-soft) 80%, var(--surface-base));
-    border: 1.5px solid var(--border-strong);
-    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--surface-base) 70%, transparent);
-    color: var(--text-strong);
-  }
-
-  .runes-glyph-tile.is-reversed .runes-glyph-char {
-    transform: rotate(180deg);
-  }
-
-  .runes-glyph-char {
-    font-size: 30px;
+  .rune-stone-fallback-glyph {
+    font-size: 38px;
     line-height: 1;
     display: inline-block;
+    color: var(--accent-strong);
   }
 
-  .runes-stone-titles {
-    display: grid;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  .runes-stone-name {
-    font-size: 13.5px;
+  .rune-stone-fallback-norse {
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
     color: var(--text-strong);
   }
 
-  .runes-stone-sub {
-    font-size: 11.5px;
+  .rune-stone-fallback-zh {
+    font-size: 11px;
+    font-weight: 600;
     color: var(--text-muted);
   }
+}
 
-  .runes-stone-meaning {
-    font-size: 12.5px;
-    line-height: 1.55;
-    color: var(--text-primary);
+@layer components.base {
+  /* 抽牌预览用幺、四朱点，双六在结果看板保留传统点色。 */
+  [data-double-six] .yapai-tile-face circle {
+    fill: #24201f;
+    stroke: #141211;
+  }
+}
+
+@layer components.responsive {
+  [data-card-studio-method='yapai'] :is(
+    .tarot-preview-cards-row,
+    .tarot-interactive-spread-row,
+    .tarot-manual-preview-row
+  )[data-count='9'] {
+    grid-template-columns: repeat(3, minmax(0, 116px));
   }
 
-  .runes-stone-note {
-    font-size: 11.5px;
-    line-height: 1.45;
-    color: var(--text-secondary);
-    border-top: 1px dashed var(--border-soft);
-    padding-top: 6px;
+  [data-card-studio-method='ziwei-cards'] .card-studio-config-pills {
+    flex-wrap: wrap;
+  }
+
+  @media (max-width: 480px) {
+    [data-card-studio-method='ziwei-cards'] .card-studio-config-pills > * {
+      max-width: 100%;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .cb-tarot-view-toolbar {
+      gap: 5px 6px;
+    }
+
+    .cb-elem-strip {
+      gap: 4px;
+    }
+
+    .cb-elem-pill {
+      font-size: 0.68rem;
+      padding: 1px 7px;
+    }
+
+    .cb-tarot-view-btn {
+      font-size: 0.68rem;
+      padding: 3px 8px;
+    }
+
+    /* 单牌阵：左图右文横向紧凑卡 */
+    .cb-tarot-spread-table.cb-spread-single {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .cb-tarot-spread-table.cb-spread-single .cb-tarot-slot-card {
+      display: grid;
+      grid-template-columns: 88px minmax(0, 1fr);
+      column-gap: 10px;
+      row-gap: 6px;
+      padding: 10px;
+      align-items: start;
+    }
+
+    .cb-tarot-spread-table.cb-spread-single .cb-slot-pos-badge {
+      grid-column: 1 / -1;
+      padding-bottom: 5px;
+    }
+
+    .cb-tarot-spread-table.cb-spread-single .cb-slot-face-stage {
+      grid-column: 1;
+    }
+
+    .cb-tarot-spread-table.cb-spread-single .cb-slot-meta {
+      grid-column: 2;
+      margin-top: 0;
+      gap: 4px;
+    }
+
+    /* 双牌阵：2 列紧凑并排 */
+    .cb-tarot-spread-table.cb-spread-pair {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .cb-tarot-spread-table.cb-spread-pair .cb-tarot-slot-card {
+      padding: 8px;
+      gap: 6px;
+    }
+
+    .cb-tarot-spread-table.cb-spread-pair .cb-slot-face-stage :is(.tarot-art-card, .lenormand-art-card, .rune-art-card, .ziwei-star-face) {
+      max-width: 106px !important;
+    }
+
+    .cb-tarot-spread-table.cb-spread-pair .cb-card-meaning {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .cb-tarot-spread-table.cb-spread-pair :is(.cb-keywords, .cb-card-note) {
+      display: none;
+    }
+
+    /* 3 牌及多牌阵：3 列一字紧凑网格（3 牌一屏尽收，5/9 牌紧致清晰，点击卡片即弹完整详情） */
+    .cb-tarot-spread-table:not(.cb-spread-single):not(.cb-spread-pair):not(.cb-yapai-spread) {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .cb-tarot-spread-table:not(.cb-spread-single):not(.cb-spread-pair):not(.cb-yapai-spread) .cb-tarot-slot-card {
+      padding: 6px 5px;
+      gap: 4px;
+      border-radius: 10px;
+    }
+
+    .cb-tarot-spread-table:not(.cb-spread-single):not(.cb-spread-pair):not(.cb-yapai-spread) .cb-slot-pos-badge {
+      padding-bottom: 3px;
+      gap: 3px;
+    }
+
+    .cb-tarot-spread-table:not(.cb-spread-single):not(.cb-spread-pair):not(.cb-yapai-spread) .cb-slot-pos-left {
+      gap: 4px;
+      width: 100%;
+    }
+
+    .cb-tarot-spread-table:not(.cb-spread-single):not(.cb-spread-pair):not(.cb-yapai-spread) .cb-slot-index {
+      width: 15px;
+      height: 15px;
+      font-size: 0.62rem;
+    }
+
+    .cb-tarot-spread-table:not(.cb-spread-single):not(.cb-spread-pair):not(.cb-yapai-spread) .cb-card-pos {
+      font-size: 0.68rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    .cb-tarot-spread-table:not(.cb-spread-single):not(.cb-spread-pair):not(.cb-yapai-spread) :is(.cb-slot-el, .cb-slot-hint, .cb-slot-right-tags) {
+      display: none;
+    }
+
+    .cb-tarot-spread-table:not(.cb-spread-single):not(.cb-spread-pair):not(.cb-yapai-spread) .cb-slot-face-stage :is(.tarot-art-card, .lenormand-art-card, .rune-art-card, .ziwei-star-face) {
+      max-width: 100% !important;
+      filter: none;
+      border-radius: 7px;
+    }
+
+    .cb-tarot-spread-table:not(.cb-spread-single):not(.cb-spread-pair):not(.cb-yapai-spread) .ziwei-star-name {
+      font-size: 1rem !important;
+    }
+
+    .cb-tarot-spread-table:not(.cb-spread-single):not(.cb-spread-pair):not(.cb-yapai-spread) .ziwei-star-group {
+      font-size: 0.56rem !important;
+      top: 7% !important;
+      left: 8% !important;
+    }
+
+    .cb-tarot-spread-table:not(.cb-spread-single):not(.cb-spread-pair):not(.cb-yapai-spread) .ziwei-star-element {
+      font-size: 0.58rem !important;
+      top: 6% !important;
+      right: 8% !important;
+    }
+
+    .cb-tarot-spread-table:not(.cb-spread-single):not(.cb-spread-pair):not(.cb-yapai-spread) .ziwei-star-sihua {
+      font-size: 0.6rem !important;
+      bottom: 7% !important;
+      border-width: 2px !important;
+    }
+
+    .cb-tarot-spread-table:not(.cb-spread-single):not(.cb-spread-pair):not(.cb-yapai-spread) .rune-card-stone-fallback {
+      padding: 6px 4px;
+      gap: 3px;
+    }
+
+    .cb-tarot-spread-table:not(.cb-spread-single):not(.cb-spread-pair):not(.cb-yapai-spread) .rune-stone-fallback-glyph {
+      font-size: 24px;
+    }
+
+    .cb-tarot-spread-table:not(.cb-spread-single):not(.cb-spread-pair):not(.cb-yapai-spread) .rune-stone-fallback-norse {
+      font-size: 10.5px;
+    }
+
+    .cb-tarot-spread-table:not(.cb-spread-single):not(.cb-spread-pair):not(.cb-yapai-spread) .rune-stone-fallback-zh {
+      font-size: 9.5px;
+    }
+
+    .cb-tarot-spread-table:not(.cb-spread-single):not(.cb-spread-pair):not(.cb-yapai-spread) .cb-slot-meta {
+      gap: 2px;
+    }
+
+    .cb-tarot-spread-table:not(.cb-spread-single):not(.cb-spread-pair):not(.cb-yapai-spread) .cb-card-title-row {
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      text-align: center;
+    }
+
+    .cb-tarot-spread-table:not(.cb-spread-single):not(.cb-spread-pair):not(.cb-yapai-spread) .cb-card-name {
+      font-size: 0.76rem;
+      line-height: 1.2;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .cb-tarot-spread-table:not(.cb-spread-single):not(.cb-spread-pair):not(.cb-yapai-spread) .wb-badge {
+      font-size: 0.6rem;
+      padding: 0 5px;
+      line-height: 1.45;
+    }
+
+    .cb-tarot-spread-table:not(.cb-spread-single):not(.cb-spread-pair):not(.cb-yapai-spread) :is(.cb-card-sub, .cb-card-meaning, .cb-keywords, .cb-card-note) {
+      display: none;
+    }
+
+    /* 牙牌神数：1 列横向紧凑组卡（左 3 枚小牙牌 + 右副格名与简义） */
+    .cb-tarot-spread-table.cb-yapai-spread {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+    }
+
+    .cb-tarot-spread-table.cb-yapai-spread .cb-tarot-slot-card {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      column-gap: 10px;
+      row-gap: 5px;
+      padding: 8px 10px;
+      align-items: center;
+      border-radius: 12px;
+    }
+
+    .cb-tarot-spread-table.cb-yapai-spread .cb-slot-pos-badge {
+      grid-column: 1 / -1;
+      padding-bottom: 4px;
+    }
+
+    .cb-tarot-spread-table.cb-yapai-spread .cb-slot-face-stage {
+      grid-column: 1;
+      width: auto;
+    }
+
+    .cb-tarot-spread-table.cb-yapai-spread .yapai-tile-row {
+      flex-wrap: nowrap;
+      gap: 4px;
+      width: auto;
+    }
+
+    .cb-tarot-spread-table.cb-yapai-spread .yapai-tile-face {
+      inline-size: 36px !important;
+      gap: 2px !important;
+    }
+
+    .cb-tarot-spread-table.cb-yapai-spread .yapai-tile-caption {
+      font-size: 0.62rem !important;
+    }
+
+    .cb-tarot-spread-table.cb-yapai-spread .cb-slot-meta {
+      grid-column: 2;
+      margin-top: 0;
+      gap: 3px;
+    }
   }
 }

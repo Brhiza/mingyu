@@ -734,6 +734,16 @@
     padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
   }
 
+  .workspace-main:not(.is-home):has(.workspace-divination-page.is-card-table-page):not(:has(.live-divination-mobile-dock)) .workspace-page,
+  .workspace-main:not(.is-home):has(.workspace-divination-page.is-ssgw-altar-page):not(:has(.live-divination-mobile-dock)) .workspace-page {
+    padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .workspace-shell.is-mobile-bottombar-hidden .workspace-main:not(.is-home):has(.workspace-divination-page.is-card-table-page):not(:has(.live-divination-mobile-dock)) .workspace-page,
+  .workspace-shell.is-mobile-bottombar-hidden .workspace-main:not(.is-home):has(.workspace-divination-page.is-ssgw-altar-page):not(:has(.live-divination-mobile-dock)) .workspace-page {
+    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+
   .workspace-main:not(.is-home):has(.live-prompt-dock.is-chat-mode.is-mobile-active) .workspace-page {
     padding-bottom: calc(112px + env(safe-area-inset-bottom, 0px));
   }

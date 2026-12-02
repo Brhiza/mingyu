@@ -905,21 +905,23 @@ export function buildModernActionGuide(input: ModernActionGuideInput): {
     }
   }
 
-  // 11. 整体分值攻守加权
-  for (const item of suitablePool) {
+  // 11. 整体分值攻守加权（生成新对象，禁止原地修改模块级常量候选的权重）
+  const weightedSuitablePool: ActionCandidate[] = suitablePool.map((item) => {
+    let delta = 0;
     if (isCautionTone && (item.group === 'sign' || item.group === 'new_start' || item.group === 'wealth_spend')) {
-      item.weight -= 3.5;
+      delta = -3.5;
     } else if (isCautionTone && (item.group === 'cleanup' || item.group === 'diet_rest' || item.group === 'digital' || item.group === 'learn')) {
-      item.weight += 2.0;
+      delta = 2.0;
     } else if (isHighTone && (item.group === 'sign' || item.group === 'new_start' || item.group === 'career' || item.group === 'wealth_in')) {
-      item.weight += 1.5;
+      delta = 1.5;
     }
-  }
+    return delta === 0 ? { ...item } : { ...item, weight: item.weight + delta };
+  });
 
   // 12. 语义互斥消解（同一分组不可同时出现在宜和忌）
   const maxWeightBySuit = new Map<ActionGroup, number>();
   const maxWeightByCaut = new Map<ActionGroup, number>();
-  for (const x of suitablePool) {
+  for (const x of weightedSuitablePool) {
     maxWeightBySuit.set(x.group, Math.max(maxWeightBySuit.get(x.group) ?? 0, x.weight));
   }
   for (const x of cautionPool) {
@@ -970,7 +972,7 @@ export function buildModernActionGuide(input: ModernActionGuideInput): {
     { text: '反复纠结内耗拿不定', group: 'mindset', weight: 2.4 },
   ];
 
-  const suitable = selectDiversePool(suitablePool, blockInSuitable, `${seedKey}:suit`, dailySuitFallbacks, 6);
+  const suitable = selectDiversePool(weightedSuitablePool, blockInSuitable, `${seedKey}:suit`, dailySuitFallbacks, 6);
   const caution = selectDiversePool(cautionPool, blockInCaution, `${seedKey}:caut`, dailyCautFallbacks, 6);
 
   return { suitable, caution };

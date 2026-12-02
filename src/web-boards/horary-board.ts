@@ -1,3 +1,4 @@
+import { angularDiff, appendZodiacHouseWheel, toWheelPoint, ZODIAC_WHEEL } from './wheel-svg';
 import {
   asArray,
   asNumber,
@@ -7,7 +8,7 @@ import {
   createMetaGrid,
   type UnknownRecord,
 } from './dom';
-import { el, svgEl, unwrapBoardData } from './shared';
+import { createTermTrigger, el, svgEl, unwrapBoardData } from './shared';
 
 const asBoolean = (value: unknown): boolean | undefined =>
   typeof value === 'boolean' ? value : undefined;
@@ -61,23 +62,6 @@ const PLANET_ZH: Record<string, string> = {
   saturn: '土星',
 };
 
-const ROMAN_HOUSES = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'] as const;
-
-const ZODIAC_SIGNS = [
-  { symbol: '♈', el: 'fire' },
-  { symbol: '♉', el: 'earth' },
-  { symbol: '♊', el: 'air' },
-  { symbol: '♋', el: 'water' },
-  { symbol: '♌', el: 'fire' },
-  { symbol: '♍', el: 'earth' },
-  { symbol: '♎', el: 'air' },
-  { symbol: '♏', el: 'water' },
-  { symbol: '♐', el: 'fire' },
-  { symbol: '♑', el: 'earth' },
-  { symbol: '♒', el: 'air' },
-  { symbol: '♓', el: 'water' },
-] as const;
-
 function formatUtcZh(raw?: string): string {
   if (!raw) return '—';
   const m = raw.trim().match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
@@ -85,30 +69,12 @@ function formatUtcZh(raw?: string): string {
   return `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}（世界时）`;
 }
 
-function toWheelPoint(longitude: number, ascLongitude: number, radius: number, cx = 210, cy = 210) {
-  const screenDeg = 180 - (longitude - ascLongitude);
-  const rad = (screenDeg * Math.PI) / 180;
-  return {
-    x: cx + Math.cos(rad) * radius,
-    y: cy + Math.sin(rad) * radius,
-  };
-}
-
-function angularDiff(a: number, b: number): number {
-  const diff = Math.abs(a - b) % 360;
-  return diff > 180 ? 360 - diff : diff;
-}
-
-function midpointLongitude(a: number, b: number): number {
-  const span = (b - a + 360) % 360;
-  return (a + span / 2) % 360;
-}
-
 function buildHoraryWheelCard(
   data: UnknownRecord,
   ascLon: number,
   mcLon: number | undefined,
   planets: UnknownRecord,
+  signal?: AbortSignal,
 ): HTMLElement {
   const card = el('section', { className: 'horary-wheel-card' });
   const querentLord = asString(data.querentLord) ?? '';
@@ -116,88 +82,24 @@ function buildHoraryWheelCard(
   const cusps = asArray(data.cusps).map((v) => asNumber(v)).filter((v): v is number => v !== undefined);
   const quesitedHouse = asNumber(data.quesitedHouse);
 
-  const cx = 210;
-  const cy = 210;
-  const rOuter = 186;
-  const rZodiacIn = 154;
-  const rHouseNum = 143;
-  const rCore = 68;
+  const { cx, cy, outer: rOuter, zodiacInner: rZodiacIn } = ZODIAC_WHEEL;
 
   const svg = svgEl('svg', {
     class: 'horary-wheel-svg',
     viewBox: '0 0 420 420',
-    role: 'img',
+    role: 'group',
     'aria-label': '古典卜卦十二宫星盘图',
   });
 
-  svg.append(
-    svgEl('circle', { cx, cy, r: rOuter, fill: 'none', class: 'horary-ring-outer' }),
-    svgEl('circle', { cx, cy, r: rZodiacIn, fill: 'none', class: 'horary-ring-inner' }),
-    svgEl('circle', { cx, cy, r: rCore, fill: 'none', class: 'horary-ring-core' }),
-  );
-
-  // Twelve zodiac segments
-  for (let i = 0; i < 12; i += 1) {
-    const startLon = i * 30;
-    const p1 = toWheelPoint(startLon, ascLon, rZodiacIn, cx, cy);
-    const p2 = toWheelPoint(startLon, ascLon, rOuter, cx, cy);
-    const lblPt = toWheelPoint(startLon + 15, ascLon, (rZodiacIn + rOuter) / 2, cx, cy);
-    const signInfo = ZODIAC_SIGNS[i]!;
-    svg.append(
-      svgEl('line', { x1: p1.x.toFixed(1), y1: p1.y.toFixed(1), x2: p2.x.toFixed(1), y2: p2.y.toFixed(1), class: 'horary-zodiac-line' }),
-      svgEl(
-        'text',
-        {
-          x: lblPt.x.toFixed(1),
-          y: lblPt.y.toFixed(1),
-          class: `horary-zodiac-label is-${signInfo.el}`,
-          'text-anchor': 'middle',
-          'dominant-baseline': 'central',
-        },
-        signInfo.symbol,
-      ),
-    );
-  }
-
-  // Twelve houses (from data.cusps, fallback equal 30° if missing)
   const effectiveCusps = cusps.length === 12
     ? cusps
     : Array.from({ length: 12 }, (_, i) => (ascLon + i * 30) % 360);
-
-  for (let i = 0; i < 12; i += 1) {
-    const lon = effectiveCusps[i]!;
-    const nextLon = effectiveCusps[(i + 1) % 12]!;
-    const houseNo = i + 1;
-    const isAngle = houseNo === 1 || houseNo === 4 || houseNo === 7 || houseNo === 10;
-    const p1 = toWheelPoint(lon, ascLon, rCore, cx, cy);
-    const p2 = toWheelPoint(lon, ascLon, rZodiacIn, cx, cy);
-    svg.append(
-      svgEl('line', {
-        x1: p1.x.toFixed(1),
-        y1: p1.y.toFixed(1),
-        x2: p2.x.toFixed(1),
-        y2: p2.y.toFixed(1),
-        class: isAngle ? 'horary-house-line is-angle' : 'horary-house-line',
-      }),
-    );
-
-    const midLon = midpointLongitude(lon, nextLon);
-    const numPt = toWheelPoint(midLon, ascLon, rHouseNum, cx, cy);
-    const isQuesited = quesitedHouse === houseNo;
-    svg.append(
-      svgEl(
-        'text',
-        {
-          x: numPt.x.toFixed(1),
-          y: numPt.y.toFixed(1),
-          class: `horary-house-num${isQuesited ? ' is-quesited' : ''}`,
-          'text-anchor': 'middle',
-          'dominant-baseline': 'central',
-        },
-        ROMAN_HOUSES[i]!,
-      ),
-    );
-  }
+  appendZodiacHouseWheel(svg, svgEl, {
+    variant: 'horary',
+    ascLongitude: ascLon,
+    houses: effectiveCusps.map((longitude, index) => ({ longitude, house: index + 1 })),
+    quesitedHouse,
+  });
 
   // ASC & MC labels outside rim
   const ascTagPt = toWheelPoint(ascLon, ascLon, rOuter + 13, cx, cy);
@@ -280,7 +182,8 @@ function buildHoraryWheelCard(
       class: `horary-planet-marker ${roleCls}`.trim(),
       tabindex: '0',
       role: 'button',
-      'aria-label': `${asString(st.nameZh) ?? key} ${asString(st.formattedDeg) ?? ''}`,
+      'aria-label': [asString(st.nameZh) ?? PLANET_ZH[key], asString(st.formattedDeg) ?? asString(st.signZh)]
+        .filter(Boolean).join(' '),
     });
     g.append(
       svgEl('line', { x1: pt.x.toFixed(1), y1: pt.y.toFixed(1), x2: rimPt.x.toFixed(1), y2: rimPt.y.toFixed(1), class: 'horary-planet-tick' }),
@@ -291,13 +194,14 @@ function buildHoraryWheelCard(
         `${PLANET_GLYPHS[key] ?? ''}${asBoolean(st.retrograde) ? '℞' : ''}`,
       ),
     );
-    g.addEventListener('click', () => selectPlanet(key));
+    const activate = () => selectPlanet(key);
+    g.addEventListener('click', activate, { signal });
     g.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        selectPlanet(key);
+        activate();
       }
-    });
+    }, { signal });
     markerMap.set(key, g);
     svg.append(g);
   }
@@ -315,7 +219,7 @@ function buildHoraryWheelCard(
   return card;
 }
 
-export function renderHoraryBoard(host: HTMLElement, raw: unknown): boolean {
+export function renderHoraryBoard(host: HTMLElement, raw: unknown, signal?: AbortSignal): boolean {
   const data = unwrapBoardData(raw);
   const asc = asRecord(data?.asc);
   const mc = asRecord(data?.mc);
@@ -359,7 +263,7 @@ export function renderHoraryBoard(host: HTMLElement, raw: unknown): boolean {
 
   const ascLon = asNumber(asc.lon) ?? 0;
   const mcLon = asNumber(mc?.lon);
-  const wheelCard = buildHoraryWheelCard(data, ascLon, mcLon, planets);
+  const wheelCard = buildHoraryWheelCard(data, ascLon, mcLon, planets, signal);
 
   const infoCol = el('div', { className: 'horary-info-col' });
 
@@ -456,8 +360,20 @@ export function renderHoraryBoard(host: HTMLElement, raw: unknown): boolean {
     if (asBoolean(st.viaCombusta)) flags.push('燃烧之路');
     flags.push(asBoolean(st.inSect) ? '得时' : '失时');
 
+    const planetName = asString(st.nameZh) ?? key;
+    const planetLabel = `${PLANET_GLYPHS[key] ?? ''} ${planetName}`.trim();
+    const planetTd = el('td');
+    planetTd.append(
+      createTermTrigger(
+        planetLabel,
+        planetName === '太阳' ? '太阳（行星）' : planetName === '月亮' ? '月亮（行星）' : planetName,
+        'board-term-trigger',
+        { category: '占星' },
+      ),
+    );
+    tr.append(planetTd);
+
     const cells = [
-      `${PLANET_GLYPHS[key] ?? ''} ${asString(st.nameZh) ?? key}`.trim(),
       asString(st.formattedDeg) ?? '—',
       `第 ${String(asNumber(st.house) ?? '—')} 宫`,
       flags.join(' · '),

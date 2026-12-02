@@ -6,10 +6,14 @@ import {
   clearOfflinePackCache,
   detectPwaInstallPlatform,
   downloadOfflinePack,
+  fetchOfflineManifest,
   inspectOfflinePackStatus,
   shouldAllowAutoOfflineWarm,
   type PwaOfflineManifest,
 } from '../src/lib/pwa.ts';
+import { OFFLINE_CARD_BACKS } from '../src/shared/offline-manifest-rules';
+import { calculate } from '../src/core.ts';
+import { parseQizhengPeriodShard, qizhengPeriodDataVersion } from '../src/qizheng-period-data.ts';
 
 function createMemoryCacheStorage(): {
   cacheStorage: CacheStorage;
@@ -187,6 +191,11 @@ test('downloadOfflinePack 支持分桶存储、跳过已缓存项、中断取消
   assert.equal(statusAfterClear.characterCached, 0);
 });
 
+test('public/_headers 要求未加哈希的主题初始化脚本重新验证缓存', () => {
+  const headers = readFileSync(join(process.cwd(), 'public', '_headers'), 'utf8');
+  assert.match(headers, /^\/theme-init\.js\r?\n[ \t]+Cache-Control: no-cache\s*$/m);
+});
+
 test('public/manifest.webmanifest 包含独立应用元数据、maskable 图标与快捷入口且文件存在', () => {
   const manifestPath = join(process.cwd(), 'public', 'manifest.webmanifest');
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
@@ -228,4 +237,85 @@ test('shouldAllowAutoOfflineWarm 仅在在线且非省流量、非 2G 弱网时�
   assert.equal(shouldAllowAutoOfflineWarm({ saveData: false, effectiveType: '3g' }, true), true);
   assert.equal(shouldAllowAutoOfflineWarm({ saveData: false, effectiveType: '4g' }, true), true);
   assert.equal(shouldAllowAutoOfflineWarm(null, true), true);
+});
+
+test('离线清单允许七政周期分片且完成离线准备后可断网完成 2026 年全年周期排盘', async () => {
+  const shardUrl = `/qizheng-period-data/${qizhengPeriodDataVersion}/shard-2025-2049.json`;
+  const shardRaw = readFileSync(
+    join(process.cwd(), 'src/systems/qizheng/period-data/shard-2025-2049.json'),
+    'utf8',
+  );
+  const shellAssets = ['/assets/index-test.js', '/assets/index-test.css'];
+  const required = [...shellAssets, ...OFFLINE_CARD_BACKS].map((url) => ({ url, bytes: 1 }));
+  const validManifest: PwaOfflineManifest = {
+    version: 'abcd1234',
+    shellAssets,
+    coreCount: 1 + required.length,
+    coreBytes: Buffer.byteLength(shardRaw) + required.length,
+    characterCount: 0,
+    characterBytes: 0,
+    coreAssets: [{ url: shardUrl, bytes: Buffer.byteLength(shardRaw) }, ...required],
+    characterAssets: [],
+  };
+
+  const accepted = await fetchOfflineManifest(async () => Response.json(validManifest));
+  assert.ok(accepted, '合法的七政周期分片路径应通过离线清单校验');
+  assert.equal(accepted.coreAssets[0]?.url, shardUrl);
+
+  for (const badUrl of [
+    '/qizheng-period-data/short/shard-2025-2049.json',
+    `/qizheng-period-data/${qizhengPeriodDataVersion}/../secret.json`,
+  ]) {
+    const rejected = await fetchOfflineManifest(async () =>
+      Response.json({
+        ...validManifest,
+        coreAssets: [{ url: badUrl, bytes: 10 }, ...required],
+      }),
+    );
+    assert.equal(rejected, null, `非法路径应被拒绝：${badUrl}`);
+  }
+
+  const { cacheStorage, buckets } = createMemoryCacheStorage();
+  const staticCache = await cacheStorage.open('mingyu-v2-static-abcd1234');
+  await staticCache.put(shellAssets[0], new Response('x', { headers: { 'content-type': 'text/javascript' } }));
+  await staticCache.put(shellAssets[1], new Response('x', { headers: { 'content-type': 'text/css' } }));
+  const dataCache = await cacheStorage.open('mingyu-v2-data-v1');
+  for (const url of OFFLINE_CARD_BACKS) {
+    await dataCache.put(url, new Response('x', { headers: { 'content-type': 'image/webp' } }));
+  }
+  const downloadRes = await downloadOfflinePack(accepted, 'core', undefined, {
+    cacheStorage,
+    fetcher: async (input) => {
+      assert.equal(input, shardUrl);
+      return new Response(shardRaw, { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+  });
+  assert.deepEqual(downloadRes, { downloaded: 1, skipped: required.length, failed: 0 });
+  assert.ok(buckets.get('mingyu-v2-data-v1')?.has(shardUrl));
+  assert.equal((await inspectOfflinePackStatus(accepted, cacheStorage)).coreCached, 1 + required.length);
+
+  const offlineLoader = async (shard: string) => {
+    const url = `/qizheng-period-data/${qizhengPeriodDataVersion}/${shard}.json`;
+    const bucket = await cacheStorage.open('mingyu-v2-data-v1');
+    const cached = await bucket.match(url);
+    if (!cached) throw new Error(`离线缓存缺少七政分片：${url}`);
+    return parseQizhengPeriodShard(cached);
+  };
+
+  const qizhengInput = {
+    question: '2026 年全年周期离线测试',
+    birth: { year: 1990, month: 5, day: 15, hour: 14, minute: 30, latitude: 39.9, longitude: 116.4, timezone: 8 },
+    flow: { kind: 'year' as const, year: 2026 },
+    periodEvents: true,
+  };
+
+  const offlineResult = await calculate('qizheng', qizhengInput, { qizhengPeriodData: offlineLoader });
+  assert.equal(offlineResult.method, 'qizheng');
+  assert.ok(offlineResult.data.flowing?.period?.events.length > 0);
+
+  await clearOfflinePackCache(cacheStorage);
+  await assert.rejects(
+    () => calculate('qizheng', qizhengInput, { qizhengPeriodData: offlineLoader }),
+    /离线缓存缺少七政分片/,
+  );
 });

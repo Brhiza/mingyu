@@ -1,9 +1,10 @@
 import { joinPromptQuestion, splitPromptQuestion } from './prompt-question';
 import { ASTRO_HOUSE_SYSTEM_LABELS } from './systems/prompt-format';
-import { OUTPUT_LANGUAGE_HEADER } from './output-language';
+import { normalizeOutputLanguage, OUTPUT_LANGUAGE_HEADER } from './output-language';
+import { formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './systems/shared/fixed-offset-time';
 
 function beijingTimestamp(iso: string): string {
-  const local = new Date(Date.parse(iso) + 8 * 3_600_000).toISOString().slice(0, 19).replace('T', ' ');
+  const local = formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(iso))).replace('T', ' ');
   const fraction = /\.(\d+)Z$/.exec(iso)?.[1];
   return fraction && /[1-9]/.test(fraction) ? `${local}.${fraction}` : local;
 }
@@ -14,13 +15,7 @@ function replaceIsoTimestamps(text: string): string {
       /(?:UTC\s+)?\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s*[｜|]\s*北京时间\s*(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})/g,
       '北京时间 $1 $2',
     )
-    .replace(
-      /(?:UTC\s+)?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)\s*至\s*(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)/g,
-      (match, start: string, end: string) => Number.isFinite(Date.parse(start)) && Number.isFinite(Date.parse(end))
-        ? `${beijingTimestamp(start)} 至 ${beijingTimestamp(end)}（UTC+08:00）`
-        : match,
-    )
-    .replace(/(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2}(?:\.\d+)?)/g, '$1 $2');
+    .replace(/(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2}(?:\.\d+)?)(?![\d.Z+-])/g, '$1 $2');
 }
 
 function translateAstroHouseSystems(text: string): string {
@@ -36,10 +31,6 @@ function translateAstroHouseSystems(text: string): string {
 function cleanTimeSectionBody(body: string): string {
   let out = body;
   out = out.replace(/[；;，,]?\s*提示词时间[：:][^。\n；;]*[。]?/g, '');
-  out = out.replace(
-    /实际起(?:课|局)[：:][^；;\n]+[；;]\s*(真太阳时钟表[：:][^（\n]+)（[^）]*）/g,
-    '$1',
-  );
   out = out.replace(/[；;，,]?\s*经度修正\s*[-+]?\d+(?:\.\d+)?\s*分钟[，,]?\s*均时差\s*[-+]?\d+(?:\.\d+)?\s*分钟(?:[，,]?\s*合计\s*[-+]?\d+(?:\.\d+)?\s*分钟)?/g, '');
   out = replaceIsoTimestamps(out);
   out = out
@@ -62,17 +53,30 @@ function cleanCastMethodBody(body: string): string {
   return out || '';
 }
 
+function cleanTimezoneNoise(body: string): string {
+  return body
+    .replace(/timeZoneId\s*[：:]\s*"?Asia\/Shanghai"?/gi, '中国标准时区')
+    .replace(/\bAsia\/Shanghai\b/g, '中国标准时区');
+}
+
+function cleanBirthClockNoise(body: string, heading = false): string {
+  let out = body;
+  out = out.replace(/[；;，,]?\s*排盘口径[：:][^\n。]+。?/g, '');
+  if (heading) out = out.replace(/[；;，,]?\s*安星日\s*\d{4}-\d{2}-\d{2}[、，,]?\s*时辰索引\s*\d+/g, '');
+  out = out.replace(/[；;，,]?\s*时辰索引\s*\d+/g, '');
+  const localClockLabel = /出生当地(?:公历)?钟表[：:]/g;
+  if (!heading) out = out.replace(localClockLabel, '出生时间：');
+  // The heading uses a separator before the normalized birth time.
+  out = out.replace(/出生地钟表\s*(\d{4}-\d{2}-\d{2}\s*\d{2}:\d{2}(?::\d{2})?)[，,]?\s*排盘钟表\s*\1/g, heading ? '；出生时间：$1' : '出生时间：$1');
+  if (heading) out = out.replace(localClockLabel, '出生时间：');
+  out = out.replace(/日时依据[：:]\s*当地民用时间/g, '');
+  return out;
+}
+
 function cleanBaziOrZiweiHeaderBody(body: string): string {
   let out = replaceIsoTimestamps(body);
-  out = out.replace(/[；;，,]?\s*排盘口径[：:][^\n。]+。?/g, '');
-  out = out.replace(/[；;，,]?\s*安星日\s*\d{4}-\d{2}-\d{2}[、，,]?\s*时辰索引\s*\d+/g, '');
-  out = out.replace(/[；;，,]?\s*时辰索引\s*\d+/g, '');
-  out = out.replace(/出生地钟表\s*(\d{4}-\d{2}-\d{2}\s*\d{2}:\d{2}(?::\d{2})?)[，,]?\s*排盘钟表\s*\1/g, '；出生时间：$1');
-  out = out.replace(/出生当地(?:公历)?钟表[：:]/g, '出生时间：');
-  out = out.replace(/日时依据[：:]\s*当地民用时间/g, '');
+  out = cleanBirthClockNoise(out, true);
   out = out.replace(/\bapplyChinaDst\b/g, '中国历史夏令时校正');
-  out = out.replace(/timeZoneId\s*[：:]\s*"?Asia\/Shanghai"?/gi, '中国标准时区');
-  out = out.replace(/\bAsia\/Shanghai\b/g, '中国标准时区');
   out = out.replace(/(性别[：:][^；;，,\n]+?)(?=出生时间[：:])/g, '$1；');
   out = out.replace(/[；;]{2,}/g, '；');
   out = out.replace(/[；;]\s*[。]/g, '。');
@@ -86,8 +90,6 @@ function cleanBodyNoise(header: string, body: string, includeClassics: boolean):
   // 1. 清除残留英文参数或格式噪声
   out = out.replace(/（(满足|不满足)[，,]\s*(?:reference|candidate|override|baseline|fallback)）/gi, '（$1）');
   out = out.replace(/规则（(满足|不满足)）[：:]/g, '（$1）：');
-  out = out.replace(/timeZoneId\s*[：:]\s*"?Asia\/Shanghai"?/gi, '中国标准时区');
-  out = out.replace(/\bAsia\/Shanghai\b/g, '中国标准时区');
   out = out.replace(/双人合盘需另用\s*(?:bazi-synastry|八字合盘)[，,]?\s*(?:仍有专业分析缺口。?)?/gi, '');
   out = out.replace(/mode[：:]\s*[a-z-]+/gi, '');
   out = translateAstroHouseSystems(out);
@@ -97,11 +99,7 @@ function cleanBodyNoise(header: string, body: string, includeClassics: boolean):
   });
 
   // 2. 清理时间与口径噪声
-  out = out.replace(/[；;，,]?\s*排盘口径[：:][^\n。]+。?/g, '');
-  out = out.replace(/[；;，,]?\s*时辰索引\s*\d+/g, '');
-  out = out.replace(/出生当地(?:公历)?钟表[：:]/g, '出生时间：');
-  out = out.replace(/出生地钟表\s*(\d{4}-\d{2}-\d{2}\s*\d{2}:\d{2}(?::\d{2})?)[，,]?\s*排盘钟表\s*\1/g, '出生时间：$1');
-  out = out.replace(/日时依据[：:]\s*当地民用时间/g, '');
+  out = cleanBirthClockNoise(out);
   out = out.replace(/（终点不含）/g, '');
 
   // 3. 清除维基文库 / CC BY-SA 版权声明与链接，并清理残余空括号；
@@ -369,6 +367,8 @@ function splitPromptBlocks(rawText: string): Array<{ header: string; body: strin
 
 export interface DistillPromptOptions {
   includeClassics?: boolean;
+  outputLanguage?: string;
+  preserveTimeZoneId?: boolean;
   /** 'user' 面向普通用户复制/单盘直连；'agent' 面向多轮对话 Agent（额外剥离单轮契约与锚点）；'brief' 极简核心事实卡 */
   mode?: 'user' | 'agent' | 'brief';
   /** 是否在保留全部盘面事实前提下折叠八字等高重复中间推导段（默认 true） */
@@ -428,6 +428,11 @@ export function distillPromptForUser(
       continue;
     }
 
+    if (rawHeader === '【七政四余出生时间范围】' && /^出生时区：(?:Asia\/Shanghai|UTC\+8)。$/m.test(body)) {
+      body = body.replace(/^UTC (\S+Z) 至 (\S+Z)/, (match, start: string, end: string) =>
+        Number.isFinite(Date.parse(start)) && Number.isFinite(Date.parse(end))
+          ? `${beijingTimestamp(start)} 至 ${beijingTimestamp(end)}（UTC+08:00）` : match);
+    }
     if (rawHeader === '【时间】') {
       body = cleanTimeSectionBody(body);
       if (!body) continue;
@@ -476,7 +481,11 @@ export function distillPromptForUser(
     cleanedBlocks.push(`${header}\n${body}`);
   }
 
-  return joinPromptQuestion(cleanedBlocks.join('\n\n'), questionSection);
+  const body = cleanedBlocks.join('\n\n');
+  const language = normalizeOutputLanguage(options?.outputLanguage);
+  const chinese = options?.outputLanguage !== undefined ? language === undefined || language === 'zh-TW'
+    : !promptBody.includes(OUTPUT_LANGUAGE_HEADER) || promptBody.includes('Traditional Chinese (zh-TW / 繁體中文)');
+  return joinPromptQuestion(mode === 'user' && chinese && !options?.preserveTimeZoneId ? cleanTimezoneNoise(body) : body, questionSection);
 }
 
 /** 面向站内对话式 AI Agent 的高密度纯事实精炼器（剥离单轮锚点、交付契约与噪声）。 */
@@ -577,8 +586,6 @@ export type PromptProfile = 'standard' | 'user' | 'agent' | 'ultra-compact' | 'a
 export function sanitizeSourcePromptStandard(rawText: string): string {
   const { body, questionSection } = splitPromptQuestion(rawText);
   let out = body;
-  out = out.replace(/timeZoneId\s*[：:]\s*"?Asia\/Shanghai"?/gi, '中国标准时区');
-  out = out.replace(/\bAsia\/Shanghai\b/g, '中国标准时区');
   out = out.replace(/[；;，,]?\s*完整资料见结构化结果。?/g, '');
   out = out.replace(/（\s*）/g, '').replace(/\(\s*\)/g, '');
   out = out.replace(/[；;]{2,}/g, '；');
@@ -602,10 +609,10 @@ export function resolveEffectivePromptProfile(
   return 'standard';
 }
 
-export function applyPromptProfileToPrompt<T extends { text?: string }>(
+export function applyPromptProfileToPrompt<T extends { text?: string; renderedOutputLanguage?: string }>(
   prompt: T,
   profile: PromptProfile,
-  options?: { includeClassics?: boolean },
+  options?: { includeClassics?: boolean; outputLanguage?: string },
 ): T {
   if (!prompt || typeof prompt.text !== 'string' || !prompt.text.trim()) return prompt;
   if (profile === 'audit') return prompt;
@@ -616,7 +623,9 @@ export function applyPromptProfileToPrompt<T extends { text?: string }>(
   } else if (profile === 'agent') {
     nextText = distillPromptForAgent(prompt.text, { includeClassics });
   } else if (profile === 'user') {
-    nextText = distillPromptForUser(prompt.text, { includeClassics });
+    const outputLanguage = options?.outputLanguage ?? prompt.renderedOutputLanguage;
+    // The finalizer chooses the output language after profiling an unrendered prompt.
+    nextText = distillPromptForUser(prompt.text, { includeClassics, outputLanguage, preserveTimeZoneId: outputLanguage === undefined });
   } else {
     nextText = sanitizeSourcePromptStandard(prompt.text);
   }

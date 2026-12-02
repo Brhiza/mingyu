@@ -1,11 +1,12 @@
+import { verifyWithCompatPlan } from '../reprompt/compat-runner';
 import type { z } from 'zod';
 import type { baziSynastryIndependentInput } from '../schema';
 import type { RuntimeContext } from '../runtime-context';
-import { sameJsonValue } from '../json-value';
 import { calculateBaziPillars, type PillarName } from './bazi/pillars';
 import { calculateBaziFortune, intersectBaziFortuneYear, locateBaziFortune } from './bazi/fortune';
-import { comparePillars, stemElementOf } from './bazi/natal-facts';
-import { buildBaziCompatibility } from './bazi/compatibility';
+import { comparePillars, sameSavedBaziData, stemElementOf, type PillarRelationKind } from './bazi/natal-facts';
+import { isKe, isSheng, isXing } from './calendar';
+import { buildBaziCompatibility, pendingUsefulGodCoverage, summarizeUsefulGodCoverage } from './bazi/compatibility';
 import { baziSchools } from './bazi/prompt-options';
 import { calculateUnknownBaziTime, resolveUnknownBaziSegments } from './bazi/unknown-time';
 import { formatCivilDateTime } from './huangji/civil-time';
@@ -76,6 +77,10 @@ const relationTasks = {
     task: '结合两代家庭界限、中间协调角色与实际相处事实给出可落地的相处建议。',
   },
 } as const;
+
+const isBranchClash = ({ kind }: { kind: PillarRelationKind }) => kind === 'liuchong' || kind === 'xing' || kind === 'liuhai';
+const isClash = (relation: { kind: PillarRelationKind }) => relation.kind === 'tianchong' || isBranchClash(relation);
+const isHarmony = ({ kind }: { kind: PillarRelationKind }) => kind === 'tianhe' || kind === 'liuhe';
 
 async function buildData(input: Source, context?: RuntimeContext) {
   const unselected = [input.person1, input.person2].some((person) => person.clock.kind !== 'exact' && person.candidateIndex === undefined);
@@ -171,12 +176,12 @@ async function buildData(input: Source, context?: RuntimeContext) {
       const sampleTs = Math.min(Math.max(preferred, overlap.startTimestamp), overlap.endTimestamp - 1000);
       const loc1 = locateBaziFortune(first.exactChart, f1, sampleTs);
       const loc2 = locateBaziFortune(second.exactChart, f2, sampleTs);
-      const p1SpouseRel = comparePillars(loc1.year, first.exactChart.pillars.day).map((r) => r.name);
-      const p2SpouseRel = comparePillars(loc2.year, second.exactChart.pillars.day).map((r) => r.name);
+      const p1SpouseRel = comparePillars(loc1.year, first.exactChart.pillars.day);
+      const p2SpouseRel = comparePillars(loc2.year, second.exactChart.pillars.day);
       const p1Tendency = evaluateTendency(loc1.year.ganZhi, person1.usefulGod);
       const p2Tendency = evaluateTendency(loc2.year.ganZhi, person2.usefulGod);
-      const p1Clash = p1SpouseRel.some((r) => r.includes('冲') || r.includes('刑'));
-      const p2Clash = p2SpouseRel.some((r) => r.includes('冲') || r.includes('刑'));
+      const p1Clash = p1SpouseRel.some((r) => r.kind === 'tiankediChong' || r.kind === 'tianchong' || r.kind === 'liuchong' || r.kind === 'xing');
+      const p2Clash = p2SpouseRel.some((r) => r.kind === 'tiankediChong' || r.kind === 'tianchong' || r.kind === 'liuchong' || r.kind === 'xing');
       const syncAssessment = p1Tendency === '喜用' && p2Tendency === '喜用' && !p1Clash && !p2Clash
         ? '同向顺遂' as const
         : (p1Tendency === '忌神' || p1Clash) && (p2Tendency === '忌神' || p2Clash)
@@ -188,8 +193,8 @@ async function buildData(input: Source, context?: RuntimeContext) {
         year,
         sampleTimestamp: sampleTs,
         yearGanZhi: loc1.year.ganZhi,
-        person1: { dayun: loc1.cycle?.ganZhi ?? '童限', yearTendency: p1Tendency, spousePalaceRelations: p1SpouseRel },
-        person2: { dayun: loc2.cycle?.ganZhi ?? '童限', yearTendency: p2Tendency, spousePalaceRelations: p2SpouseRel },
+        person1: { dayun: loc1.cycle?.ganZhi ?? '童限', yearTendency: p1Tendency, spousePalaceRelations: p1SpouseRel.map((r) => r.name) },
+        person2: { dayun: loc2.cycle?.ganZhi ?? '童限', yearTendency: p2Tendency, spousePalaceRelations: p2SpouseRel.map((r) => r.name) },
         crossDayunRelations: loc1.cycle && loc2.cycle ? comparePillars(loc1.cycle.pillar, loc2.cycle.pillar).map((r) => r.name) : [],
         syncAssessment,
       };
@@ -210,6 +215,7 @@ async function buildData(input: Source, context?: RuntimeContext) {
     person1FromPerson2: buildUsefulGodCoverage(person1.usefulGod, person2.pillars),
     person2FromPerson1: buildUsefulGodCoverage(person2.usefulGod, person1.pillars),
   };
+  const usefulGodCoverage = summarizeUsefulGodCoverage(finalUsefulGodCoverage);
   const spousePalaceDeep = evaluateSpousePalaceDeep(person1.pillars, person2.pillars);
   const usefulGodComplementarity = evaluateUsefulGodComplementarity(person1.usefulGod, person1.pillars, person2.usefulGod, person2.pillars);
   const synastryBalance = buildBaziSynastryBalance({
@@ -222,7 +228,7 @@ async function buildData(input: Source, context?: RuntimeContext) {
   });
   const p1Chart = first.fortune ? { ...person1, fortune: first.fortune, ...(first.located ? { located: first.located } : {}) } : person1;
   const p2Chart = second.fortune ? { ...person2, fortune: second.fortune, ...(second.located ? { located: second.located } : {}) } : person2;
-  return { input: source, charts: { person1: p1Chart, person2: p2Chart }, compatibility: { ...baseCompatibility, directionCoverage, finalUsefulGodCoverage, spousePalaceDeep, usefulGodComplementarity, synastryBalance,
+  return { input: source, charts: { person1: p1Chart, person2: p2Chart }, compatibility: { ...baseCompatibility, directionCoverage, usefulGodCoverage, finalUsefulGodCoverage, spousePalaceDeep, usefulGodComplementarity, synastryBalance,
     ...(fortuneComparison ? { fortuneComparison } : {}),
     ...(annualSync ? { annualSync } : {}) },
     ...(source.compareCandidates ? { candidateComparison: aggregateBaziCompatibility(first.variants, second.variants, source.comparisonPage) } : {}) };
@@ -275,7 +281,7 @@ export function buildBaziSynastryBalance(input: {
   combinations: BaseCompatibility['combinations'];
   spousePalaceDeep: SpousePalaceDeep;
   usefulGodComplementarity: UsefulGodComp;
-}): BaziSynastryBalanceResult {
+}, historical = false): BaziSynastryBalanceResult {
   const { person1, person2, comparisons, combinations, spousePalaceDeep, usefulGodComplementarity } = input;
   const p1Fav = person1.usefulGod.favorableWuxing ?? [];
   const p2Fav = person2.usefulGod.favorableWuxing ?? [];
@@ -328,21 +334,26 @@ export function buildBaziSynastryBalance(input: {
 
   const dayPair = comparisons.find((pair) => pair.person1Pillar === 'day' && pair.person2Pillar === 'day');
   const monthPair = comparisons.find((pair) => pair.person1Pillar === 'month' && pair.person2Pillar === 'month');
-  const dayRels = (dayPair?.relations ?? []).map((r) => (r.subtype ? `${r.name}（${r.subtype}）` : r.name));
+  const dayRels = dayPair?.relations ?? [];
   const monthRels = (monthPair?.relations ?? []).map((r) => (r.subtype ? `${r.name}（${r.subtype}）` : r.name));
 
-  const dayHasStemHe = dayRels.some((r) => r.includes('天干五合'));
-  const dayHasStemChong = dayRels.some((r) => r.includes('天干相冲'));
-  const dayHasStemChongOrKe = spousePalaceDeep.stemRelation === '天干冲' || spousePalaceDeep.stemRelation === '相克';
-  const dayHasBranchHe = dayRels.some((r) => r.includes('地支六合'));
-  const dayHasBranchClash = dayRels.some((r) => r.includes('地支六冲') || r.includes('地支相刑') || r.includes('地支六害'));
+  const dayHasStemHe = dayRels.some((r) => historical ? r.name.includes('天干五合') : r.kind === 'tianhe');
+  const dayHasStemChong = dayRels.some((r) => historical ? r.name.includes('天干相冲') : r.kind === 'tianchong');
+  const dayHasBranchHe = dayRels.some((r) => historical ? r.name.includes('地支六合') : r.kind === 'liuhe');
+  const namedBranchClash = ({ name }: { name: string }) => ['地支六冲', '地支相刑', '地支六害'].includes(name);
+  const branchClash = historical ? namedBranchClash : isBranchClash;
+  const dayHasBranchClash = dayRels.some(branchClash);
+  const stemConflict = historical
+    ? spousePalaceDeep.stemRelation === '天干冲' || spousePalaceDeep.stemRelation === '相克'
+    : spousePalaceDeep.stemConflict;
 
   let dayPillarPattern: BaziSynastryBalanceResult['dayPillarPattern'];
-  if (spousePalaceDeep.isTianDeHe) dayPillarPattern = '天地德合';
+  if (!historical && dayHasBranchHe && dayHasBranchClash) dayPillarPattern = '日柱合刑并见';
+  else if (spousePalaceDeep.isTianDeHe) dayPillarPattern = '天地德合';
   else if (spousePalaceDeep.isTianKeDiChong) dayPillarPattern = '天克地冲';
   else if (dayHasBranchHe && dayHasBranchClash) dayPillarPattern = '日柱合刑并见';
   else if (dayHasStemHe && dayHasBranchClash) dayPillarPattern = '合中有冲（外合内冲）';
-  else if (dayHasStemChongOrKe && dayHasBranchHe) dayPillarPattern = '克中有合（外克内合）';
+  else if (stemConflict && dayHasBranchHe) dayPillarPattern = '克中有合（外克内合）';
   else if (dayHasStemHe || dayHasBranchHe) dayPillarPattern = '日柱合和';
   else if (!dayHasBranchClash && dayHasStemChong) dayPillarPattern = '日干相冲（支平）';
   else if (dayHasBranchClash) dayPillarPattern = '日柱冲刑害';
@@ -364,7 +375,7 @@ export function buildBaziSynastryBalance(input: {
       (pair) =>
         !(pair.person1Pillar === 'day' && pair.person2Pillar === 'day') &&
         (pair.person1Pillar === 'day' || pair.person2Pillar === 'day') &&
-        pair.relations.some((r) => r.name === '地支六合'),
+        pair.relations.some((r) => (historical ? r.name === '地支六合' : r.kind === 'liuhe')),
     );
     const relievingGroups = combinations.filter((group) =>
       group.members.some((m) => m.sources.some((s) => s.pillar === 'day')),
@@ -386,19 +397,19 @@ export function buildBaziSynastryBalance(input: {
       (pair) =>
         !(pair.person1Pillar === 'day' && pair.person2Pillar === 'day') &&
         (pair.person1Pillar === 'day' || pair.person2Pillar === 'day') &&
-        pair.relations.some((r) => r.name === '地支六冲' || r.name === '地支相刑' || r.name === '地支六害'),
+        pair.relations.some(branchClash),
     );
     if (disruptingPairs.length) {
       const items = disruptingPairs
         .slice(0, 2)
-        .map((pair) => `第一人${labels[pair.person1Pillar]}${pair.person1GanZhi}与第二人${labels[pair.person2Pillar]}${pair.person2GanZhi}（${pair.relations.filter((r) => /冲|刑|害/.test(r.name)).map((r) => r.name).join('、')}）`);
+        .map((pair) => `第一人${labels[pair.person1Pillar]}${pair.person1GanZhi}与第二人${labels[pair.person2Pillar]}${pair.person2GanZhi}（${pair.relations.filter(historical ? (r) => /冲|刑|害/.test(r.name) : isBranchClash).map((r) => r.name).join('、')}）`);
       crossPillarModulations.push(`合中有冲（别柱牵制）：日柱虽见合和，但别柱${items.join('；')}对日支构成冲刑害牵制`);
     }
   }
 
   // 检查月柱（提纲）制衡（先判合冲并见，防单向覆盖）
-  const monthHasHe = monthRels.some((r) => r.includes('合'));
-  const monthHasClash = monthRels.some((r) => /冲|刑|害/.test(r));
+  const monthHasHe = historical ? monthRels.some((r) => r.includes('合')) : monthPair?.relations.some(isHarmony);
+  const monthHasClash = historical ? monthRels.some((r) => /冲|刑|害/.test(r)) : monthPair?.relations.some(isClash);
   if (monthHasHe && monthHasClash) {
     crossPillarModulations.push(`双方月柱（提纲）合冲并见（${monthRels.join('、')}）：原生环境既有共鸣亦有明显张力`);
   } else if (monthHasHe && dayHasBranchClash) {
@@ -415,8 +426,8 @@ export function buildBaziSynastryBalance(input: {
   let clashHarmCount = 0;
   for (const pair of comparisons) {
     for (const rel of pair.relations) {
-      if (rel.name === '天干五合' || rel.name === '地支六合') harmonyCount++;
-      else if (rel.name === '天干相冲' || rel.name === '地支六冲' || rel.name === '地支相刑' || rel.name === '地支六害') clashHarmCount++;
+      if (historical ? ['天干五合', '地支六合'].includes(rel.name) : isHarmony(rel)) harmonyCount++;
+      else if (historical ? rel.name === '天干相冲' || namedBranchClash(rel) : isClash(rel)) clashHarmCount++;
     }
   }
 
@@ -438,7 +449,7 @@ export function buildBaziSynastryBalance(input: {
     usefulSummary,
     usefulTensions,
     dayPillarPattern,
-    dayPillarRelations: dayRels,
+    dayPillarRelations: dayRels.map((r) => r.subtype ? `${r.name}（${r.subtype}）` : r.name),
     monthPillarRelations: monthRels,
     crossPillarModulations,
     harmonyCount,
@@ -633,6 +644,45 @@ export async function baziSynastryIndependent(input: Input, context?: RuntimeCon
 }
 export async function promptForSavedBaziSynastryIndependent(data: unknown, input: Source, question: string, options: Input['prompt'], context?: RuntimeContext) {
   const expected = await buildData(input, context);
-  if (!sameJsonValue(data, expected)) throw new Error('八字双盘结果与双方出生资料不一致。');
+  if (sameSavedBaziData(data, expected, 1e-9)) return render(expected, question, options);
+  const matches = await verifyWithCompatPlan(expected, false, () => ['coverage', 'historical'] as const, (mode) => {
+    const variant = mode === 'coverage' ? expected : toHistoricalSynastry(expected);
+    if (mode === 'historical' && sameSavedBaziData(data, variant, 1e-9)) return expected;
+    return variant.compatibility && sameSavedBaziData(data, {
+      ...variant, compatibility: { ...variant.compatibility, usefulGodCoverage: pendingUsefulGodCoverage },
+    }, 1e-9) ? expected : undefined;
+  });
+  if (!matches) throw new Error('八字双盘结果与双方出生资料不一致。');
   return render(expected, question, options);
+}
+
+function toHistoricalSynastry(expected: Awaited<ReturnType<typeof buildData>>) {
+  const { compatibility, charts } = expected;
+  if (!compatibility || !charts.person1 || !charts.person2) return expected;
+  const { relations, stemConflict: _conflict, ...spouse } = compatibility.spousePalaceDeep;
+  const { day: first } = charts.person1.pillars;
+  const { day: second } = charts.person2.pillars;
+  const names = relations.map(({ name }) => name);
+  let branchRelation: SpousePalaceDeep['branchRelation'] = '无明显刑冲合害';
+  if (first.zhi === second.zhi) branchRelation = '同支';
+  else if (names.includes('地支六合')) branchRelation = '六合';
+  else if (names.includes('地支六冲')) branchRelation = '六冲';
+  else if (isXing(first.zhi, second.zhi)) branchRelation = '相刑';
+  else if (names.includes('地支六害')) branchRelation = '相害';
+  else if (isSheng(first.branchElement, second.branchElement) || isSheng(second.branchElement, first.branchElement)) branchRelation = '相生';
+  else if (isKe(first.branchElement, second.branchElement) || isKe(second.branchElement, first.branchElement)) branchRelation = '相克';
+  const isTianDeHe = spouse.stemRelation === '五合' && branchRelation === '六合';
+  const stemConflict = spouse.stemRelation === '天干冲' || spouse.stemRelation === '相克';
+  const isTianKeDiChong = stemConflict && branchRelation === '六冲';
+  const judgment = isTianDeHe
+    ? '日柱天干五合、地支六合，构成天地德合结构；具体合化与相处仍须结合双方原局及现实核验。'
+    : isTianKeDiChong
+      ? '日柱天干相冲或相克且地支六冲，构成天克地冲结构；须结合双方原局根气及现实磨合核验。'
+      : `日柱天干${spouse.stemRelation}、地支${branchRelation}；作用仍须结合双方原局月令及现实互动核验。`;
+  const spousePalaceDeep = { ...spouse, branchRelation, isTianDeHe, isTianKeDiChong, judgment };
+  const synastryBalance = buildBaziSynastryBalance({
+    ...compatibility, person1: charts.person1, person2: charts.person2,
+    spousePalaceDeep: { ...spousePalaceDeep, relations, stemConflict },
+  }, true);
+  return { ...expected, compatibility: { ...compatibility, spousePalaceDeep, synastryBalance } };
 }

@@ -160,7 +160,11 @@ test('HTTP 按方法查询 schema 和提示词，保留启用范围与鉴权', a
   for (const path of ['/api/schema', '/api/prompts']) {
     for (const query of ['?method=', '?method=bazi-independent', '?method=unknown', '?method=tarot&method=liuyao', '?method=tarot&method=tarot']) {
       const bad = await get(path + query); assert.equal(bad.status, 400, path + query);
-      assert.deepEqual(await bad.json(), { error: '术数不存在、未启用或参数重复' });
+      const body = await bad.json() as { code?: string; status?: number; path?: string; error?: string; message?: string };
+      assert.equal(body.status, 400);
+      assert.equal(body.path, 'method');
+      assert.ok(body.code === 'UNSUPPORTED_METHOD' || body.code === 'INPUT_VALIDATION_ERROR');
+      assert.ok(typeof body.error === 'string' && body.error.length > 0 && body.error === body.message);
     }
     const protectedEnv = { ...env, ACCESS_TOKEN: 'test-secret' };
     assert.equal((await get(`${path}?method=tarot`, protectedEnv)).status, 401);

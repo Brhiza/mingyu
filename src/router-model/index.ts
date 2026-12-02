@@ -11,10 +11,12 @@ import weightsJson from './weights.json' with { type: 'json' };
 import {
   CALIBRATION_NATAL_METHODS,
   CANONICAL_METHODS,
+  CLASSIFIER_METHODS,
   DEEP_METHODS,
   DIVINATION_METHODS,
   FOLK_SIGNS_METHODS,
   METHOD_LABELS,
+  NATAL_METHODS,
   QUICK_METHODS,
   WESTERN_CARDS_METHODS,
   detectExplicitChartIntent,
@@ -60,6 +62,7 @@ import {
 
 export {
   CANONICAL_METHODS,
+  CLASSIFIER_METHODS,
   DOMAIN_DEFINITIONS,
   METHOD_LABELS,
   PROMPT_FRAMEWORKS,
@@ -536,7 +539,7 @@ export function recommendMethods(input: RouterInput): RouterResult {
       addBonus('qizheng', 0.4);
     } else {
       addBonus(explicitMethod, 2.2);
-      if (DIVINATION_METHODS.has(explicitMethod) && explicitMethod !== 'fortune') {
+      if (model.methodToIdx.has(explicitMethod) && DIVINATION_METHODS.has(explicitMethod)) {
         addBonus('fortune', -1.6);
       }
     }
@@ -662,15 +665,6 @@ export function recommendMethods(input: RouterInput): RouterResult {
   // 3g. Explicit user default chart/divination weighting + gentle local usage affinity
   // (only when no explicit method, explicit action verb, or wild structured input was given)
   if (!explicitMethod && !explicitDivination && !explicitChart && !wildKind) {
-    const NATAL_FAMILY = new Set<MethodId>([
-      'bazi',
-      'ziwei',
-      'bazi-ziwei',
-      'astrolabe',
-      'qizheng',
-      'minglu',
-      'qimen-lifetime',
-    ]);
     // Inspect current pre-preference leader to keep preference weighting strictly within family
     let topIdx = 0;
     for (let c = 1; c < C; c++) {
@@ -690,7 +684,7 @@ export function recommendMethods(input: RouterInput): RouterResult {
     if (
       familyBoost > 0 &&
       preferredChart &&
-      (NATAL_FAMILY.has(preTopMethod) || (isLongTerm && !isShortTerm && !isTwoPerson))
+      (NATAL_METHODS.includes(preTopMethod) || (isLongTerm && !isShortTerm && !isTwoPerson))
     ) {
       addBonus(preferredChart, familyBoost);
     }
@@ -704,10 +698,13 @@ export function recommendMethods(input: RouterInput): RouterResult {
   }
 
   // 3h. Hard-filter user-disabled router methods (e.g. fortune disabled by default in web UI)
-  if (disabledSet.size > 0 && disabledSet.size < C) {
-    for (const m of disabledSet) {
-      const idx = model.methodToIdx.get(m);
-      if (idx !== undefined) logits[idx] = -1e9;
+  const disabledClassIndices = model.methods.flatMap((method, idx) =>
+    disabledSet.has(method) ? [idx] : [],
+  );
+  const shouldFilterClasses = disabledClassIndices.length > 0 && disabledClassIndices.length < C;
+  if (shouldFilterClasses) {
+    for (const idx of disabledClassIndices) {
+      logits[idx] = -1e9;
     }
   }
 
@@ -718,7 +715,7 @@ export function recommendMethods(input: RouterInput): RouterResult {
     prob: probs[idx],
   }));
   const filteredRanked =
-    disabledSet.size > 0 && disabledSet.size < C
+    shouldFilterClasses
       ? allRanked.filter((item) => !disabledSet.has(item.method))
       : allRanked;
   const ranked = filteredRanked.length > 0 ? filteredRanked : allRanked;

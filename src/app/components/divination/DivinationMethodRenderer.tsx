@@ -1,24 +1,86 @@
 import * as React from 'react';
 import type { DivinationFormMethod } from '../../../v2-ui/chart-tabs';
 import type { GrandTableauLayout } from '../../../systems/lenormand';
+import type { ZiweiCardDeckScope, ZiweiCardSpread, ZiweiCardThreeMode } from '../../../systems/ziwei-cards-meta';
+import type { YapaiSpread } from '../../../systems/yapai-meta';
 import { UiSegmentedControl } from '../shared/UiSegmentedControl';
-import { CardDrawStudio } from './CardDrawStudio';
-import {
-  JinkoujueStudio,
-  MeihuaStudio,
-  XiaoliurenStudio,
-  ZhugeStudio,
-} from './FolkDivinationStudios';
-import { LiveChartWorkbench, type LiveChartMethod } from './LiveChartWorkbench';
-import type { ShengbeiKind } from './ManualCastStudio';
+import type { LiveChartMethod } from './LiveChartWorkbench';
+import type { useInteractiveLiuyaoParts } from './ManualCastStudio';
 import { RitualStageShell } from './RitualStageShell';
-import { SsgwRitualStudio } from './SsgwRitualStudio';
-import {
-  SanshanShengbeiStudio,
-  type SanshanRecastItem,
+import type {
+  generateRandomSanshanCast,
+  SanshanRecastItem,
+  SanshanShengbeiStudioProps,
 } from './SanshanShengbeiStudio';
+import type { ShengbeiKind } from './ritual-rng';
 import { LIVE_CHART_METHODS } from './divination-form-helpers';
 import type { DrawnCardItem } from './divination-shared';
+
+type LiuyaoCastOptions = Parameters<typeof useInteractiveLiuyaoParts>[0];
+type LiuyaoParts = ReturnType<typeof useInteractiveLiuyaoParts>;
+
+const CardDrawStudio = React.lazy(() =>
+  import('./CardDrawStudio').then((module) => ({ default: module.CardDrawStudio })),
+);
+const JinkoujueStudio = React.lazy(() =>
+  import('./FolkDivinationStudios').then((module) => ({ default: module.JinkoujueStudio })),
+);
+const MeihuaStudio = React.lazy(() =>
+  import('./FolkDivinationStudios').then((module) => ({ default: module.MeihuaStudio })),
+);
+const XiaoliurenStudio = React.lazy(() =>
+  import('./FolkDivinationStudios').then((module) => ({ default: module.XiaoliurenStudio })),
+);
+const ZhugeStudio = React.lazy(() =>
+  import('./FolkDivinationStudios').then((module) => ({ default: module.ZhugeStudio })),
+);
+const LiveChartWorkbench = React.lazy(() =>
+  import('./LiveChartWorkbench').then((module) => ({ default: module.LiveChartWorkbench })),
+);
+const SsgwRitualStudio = React.lazy(() =>
+  import('./SsgwRitualStudio').then((module) => ({ default: module.SsgwRitualStudio })),
+);
+
+const ManualCastStudio = React.lazy(async () => {
+  const { useInteractiveLiuyaoParts } = await import('./ManualCastStudio');
+  return {
+    default: function ManualCastStudio({ cast, children }: {
+      cast: LiuyaoCastOptions;
+      children: (parts: LiuyaoParts) => React.ReactNode;
+    }) {
+      const parts = useInteractiveLiuyaoParts(cast);
+      return children(parts);
+    },
+  };
+});
+
+const SanshanShengbeiStudio = React.lazy(async () => {
+  const module = await import('./SanshanShengbeiStudio');
+  return {
+    default: function SanshanShengbeiStudio({
+      onRandomizeAll,
+      ...props
+    }: Omit<SanshanShengbeiStudioProps, 'onRandomizeAll'> & {
+      onRandomizeAll: (generate: typeof generateRandomSanshanCast) => void;
+    }) {
+      return (
+        <module.SanshanShengbeiStudio
+          {...props}
+          onRandomizeAll={() => onRandomizeAll(module.generateRandomSanshanCast)}
+        />
+      );
+    },
+  };
+});
+
+export function DivinationStudioFallback({ question }: { question?: string }) {
+  return (
+    <div role="status" className="px-4 py-3 text-sm text-[var(--text-muted)]">
+      正在加载占卜工作台…
+      {question && <p>{question}</p>}
+    </div>
+  );
+}
 
 export interface DivinationMethodRendererProps {
   method: DivinationFormMethod;
@@ -44,13 +106,7 @@ export interface DivinationMethodRendererProps {
   liuyaoCastMode: 'coins' | 'manual' | 'yarrow' | 'time';
   onChangeLiuyaoCastMode: (next: 'coins' | 'manual' | 'yarrow' | 'time') => void;
   onStopLiuyaoShaking: () => void;
-  liuyaoParts: {
-    stepBar: React.ReactNode;
-    leftExtra: React.ReactNode;
-    rightContent: React.ReactNode;
-    actions: React.ReactNode;
-    isComplete: boolean;
-  };
+  liuyaoCast: LiuyaoCastOptions;
   meihuaCastMode: 'time' | 'number' | 'character' | 'sound' | 'direction';
   meihuaNumber: string;
   meihuaCharText: string;
@@ -143,21 +199,57 @@ export interface DivinationMethodRendererProps {
   onChangeSssbCasts: (next: Array<ShengbeiKind | null>) => void;
   onChangeSssbRecasts: (next: SanshanRecastItem[]) => void;
   onRequestSssbThrow: () => void;
-  onRandomizeSssb: () => void;
+  onRandomizeSssb: (generate: typeof generateRandomSanshanCast) => void;
   onResetSssb: () => void;
   runesSpread: 'single' | 'three' | 'five' | 'nine';
   runesThreeMode: 'time' | 'situation';
   runesAllowReversed: boolean;
+  runesDrawMode: 'interactive' | 'random' | 'manual';
+  runesDrawnCards: DrawnCardItem[];
   onChangeRunesSpread: (next: 'single' | 'three' | 'five' | 'nine') => void;
   onChangeRunesThreeMode: (next: 'time' | 'situation') => void;
   onChangeRunesAllowReversed: (next: boolean) => void;
+  onChangeRunesDrawMode: (next: 'interactive' | 'random' | 'manual') => void;
+  onChangeRunesDrawnCards: (next: DrawnCardItem[]) => void;
+  ziweiCardsSpread: ZiweiCardSpread;
+  ziweiCardsThreeMode: ZiweiCardThreeMode;
+  ziweiCardsDeckScope: ZiweiCardDeckScope;
+  ziweiCardsEnableSihua: boolean;
+  ziweiCardsDrawMode: 'interactive' | 'random' | 'manual';
+  ziweiCardsDrawnCards: DrawnCardItem[];
+  yapaiSpread: YapaiSpread;
+  yapaiDrawMode: 'interactive' | 'random' | 'manual';
+  yapaiDrawnCards: DrawnCardItem[];
+  onChangeZiweiCardsSpread: (next: ZiweiCardSpread) => void;
+  onChangeZiweiCardsThreeMode: (next: ZiweiCardThreeMode) => void;
+  onChangeZiweiCardsDeckScope: (next: ZiweiCardDeckScope) => void;
+  onChangeZiweiCardsEnableSihua: (next: boolean) => void;
+  onChangeZiweiCardsDrawMode: (next: 'interactive' | 'random' | 'manual') => void;
+  onChangeZiweiCardsDrawnCards: (next: DrawnCardItem[]) => void;
+  onChangeYapaiSpread: (next: YapaiSpread) => void;
+  onChangeYapaiDrawMode: (next: 'interactive' | 'random' | 'manual') => void;
+  onChangeYapaiDrawnCards: (next: DrawnCardItem[]) => void;
   horaryQuesitedHouse: number;
   horaryHouseSystem: 'regiomontanus' | 'alcabitius' | 'whole_sign';
   onChangeHoraryQuesitedHouse: (next: number) => void;
   onChangeHoraryHouseSystem: (next: 'regiomontanus' | 'alcabitius' | 'whole_sign') => void;
 }
 
-export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
+export function DivinationMethodRenderer(props: DivinationMethodRendererProps) {
+  const { method } = props;
+  React.useEffect(() => {
+    if (method === 'liuyao') void import('./ManualCastStudio');
+    if (method === 'sanshan-shengbei') void import('./SanshanShengbeiStudio');
+  }, [method]);
+
+  return (
+    <React.Suspense fallback={<DivinationStudioFallback question={props.liveQuestion} />}>
+      <DivinationMethodContent {...props} />
+    </React.Suspense>
+  );
+}
+
+function DivinationMethodContent(p: DivinationMethodRendererProps) {
   if (p.method === 'liuyao') {
     if (p.liuyaoCastMode === 'time') {
       return (
@@ -198,41 +290,46 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
       );
     }
     return (
-      <RitualStageShell
-        showSubmitButton={p.showSubmit}
-        submitLabel="开始占卜"
-        stepBar={p.liuyaoParts.stepBar}
-        actions={p.liuyaoParts.actions}
-        isComplete={p.liuyaoParts.isComplete}
-        headerRight={
-          <div className="live-chart-mode-row">
-            <UiSegmentedControl<'time' | 'coins' | 'yarrow' | 'manual'>
-              value={p.liuyaoCastMode}
-              options={[
-                { value: 'time', label: '时间起卦' },
-                { value: 'coins', label: '三钱摇卦' },
-                { value: 'yarrow', label: '蓍草十八变' },
-                { value: 'manual', label: '手动录爻' },
-              ]}
-              onChange={(val) => {
-                p.clearRitualTimer();
-                p.setFormError(null);
-                p.onStopLiuyaoShaking();
-                p.onChangeLiuyaoCastMode(val);
-              }}
-            />
-          </div>
-        }
-      >
-        {p.liuyaoCastMode === 'manual' ? (
-          <div className="liuyao-ritual-single">{p.liuyaoParts.rightContent}</div>
-        ) : (
-          <div className="liuyao-ritual-split">
-            <div className="liuyao-ritual-pane">{p.liuyaoParts.leftExtra}</div>
-            <div className="liuyao-ritual-pane">{p.liuyaoParts.rightContent}</div>
-          </div>
+      <ManualCastStudio cast={p.liuyaoCast}>
+        {(parts) => (
+          <RitualStageShell
+            showSubmitButton={p.showSubmit}
+            submitLabel="开始占卜"
+            stepBar={parts.stepBar}
+            actions={parts.actions}
+            isComplete={parts.isComplete}
+            headerRight={
+              <div className="live-chart-mode-row">
+                <UiSegmentedControl<'time' | 'coins' | 'yarrow' | 'manual'>
+                  value={p.liuyaoCastMode}
+                  options={[
+                    { value: 'time', label: '时间起卦' },
+                    { value: 'coins', label: '三钱摇卦' },
+                    { value: 'yarrow', label: '蓍草十八变' },
+                    { value: 'manual', label: '手动录爻' },
+                  ]}
+                  onChange={(val) => {
+                    if (val !== p.liuyaoCastMode) parts.cancelPendingYarrowCast();
+                    p.clearRitualTimer();
+                    p.setFormError(null);
+                    p.onStopLiuyaoShaking();
+                    p.onChangeLiuyaoCastMode(val);
+                  }}
+                />
+              </div>
+            }
+          >
+            {p.liuyaoCastMode === 'manual' ? (
+              <div className="liuyao-ritual-single">{parts.rightContent}</div>
+            ) : (
+              <div className="liuyao-ritual-split">
+                <div className="liuyao-ritual-pane">{parts.leftExtra}</div>
+                <div className="liuyao-ritual-pane">{parts.rightContent}</div>
+              </div>
+            )}
+          </RitualStageShell>
         )}
-      </RitualStageShell>
+      </ManualCastStudio>
     );
   }
 
@@ -648,7 +745,10 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
     );
   }
 
-  if (p.method === 'tarot' || p.method === 'lenormand') {
+  if (
+    p.method === 'tarot' || p.method === 'lenormand' || p.method === 'runes' ||
+    p.method === 'ziwei-cards' || p.method === 'yapai'
+  ) {
     return (
       <CardDrawStudio
         key={p.method}
@@ -666,6 +766,29 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
         lenormandGrandTableauLayout={p.lenormandGrandTableauLayout}
         lenormandDrawMode={p.lenormandDrawMode}
         lenormandDrawnCards={p.lenormandDrawnCards}
+        runesSpread={p.runesSpread}
+        runesThreeMode={p.runesThreeMode}
+        runesAllowReversed={p.runesAllowReversed}
+        runesDrawMode={p.runesDrawMode}
+        runesDrawnCards={p.runesDrawnCards}
+        ziweiCardsSpread={p.ziweiCardsSpread}
+        onChangeZiweiCardsSpread={p.onChangeZiweiCardsSpread}
+        ziweiCardsThreeMode={p.ziweiCardsThreeMode}
+        onChangeZiweiCardsThreeMode={p.onChangeZiweiCardsThreeMode}
+        ziweiCardsDeckScope={p.ziweiCardsDeckScope}
+        onChangeZiweiCardsDeckScope={p.onChangeZiweiCardsDeckScope}
+        ziweiCardsEnableSihua={p.ziweiCardsEnableSihua}
+        onChangeZiweiCardsEnableSihua={p.onChangeZiweiCardsEnableSihua}
+        ziweiCardsDrawMode={p.ziweiCardsDrawMode}
+        onChangeZiweiCardsDrawMode={p.onChangeZiweiCardsDrawMode}
+        ziweiCardsDrawnCards={p.ziweiCardsDrawnCards}
+        onChangeZiweiCardsDrawnCards={p.onChangeZiweiCardsDrawnCards}
+        yapaiSpread={p.yapaiSpread}
+        onChangeYapaiSpread={p.onChangeYapaiSpread}
+        yapaiDrawMode={p.yapaiDrawMode}
+        onChangeYapaiDrawMode={p.onChangeYapaiDrawMode}
+        yapaiDrawnCards={p.yapaiDrawnCards}
+        onChangeYapaiDrawnCards={p.onChangeYapaiDrawnCards}
         onChangeTarotSpreadId={(val) => {
           p.setFormError(null);
           p.onChangeTarotSpreadId(val);
@@ -701,6 +824,26 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
         onChangeLenormandDrawnCards={(cards) => {
           p.setFormError(null);
           p.onChangeLenormandDrawnCards(cards);
+        }}
+        onChangeRunesSpread={(val) => {
+          p.setFormError(null);
+          p.onChangeRunesSpread(val);
+        }}
+        onChangeRunesThreeMode={(val) => {
+          p.setFormError(null);
+          p.onChangeRunesThreeMode(val);
+        }}
+        onChangeRunesAllowReversed={(val) => {
+          p.setFormError(null);
+          p.onChangeRunesAllowReversed(val);
+        }}
+        onChangeRunesDrawMode={(val) => {
+          p.setFormError(null);
+          p.onChangeRunesDrawMode(val);
+        }}
+        onChangeRunesDrawnCards={(cards) => {
+          p.setFormError(null);
+          p.onChangeRunesDrawnCards(cards);
         }}
       />
     );
@@ -792,55 +935,6 @@ export function DivinationMethodRenderer(p: DivinationMethodRendererProps) {
         onRandomizeAll={p.onRandomizeSssb}
         onResetAll={p.onResetSssb}
       />
-    );
-  }
-
-  if (p.method === 'runes') {
-    return (
-      <div className="divination-workbench-cols is-single-col">
-        <div className="divination-workbench-col is-left" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <div className="workspace-ui-field">
-            <span className="workspace-ui-label">卢恩牌阵</span>
-            <UiSegmentedControl<'single' | 'three' | 'five' | 'nine'>
-              value={p.runesSpread}
-              options={[
-                { value: 'single', label: '单符阵' },
-                { value: 'three', label: '三符阵' },
-                { value: 'five', label: '五符十字' },
-                { value: 'nine', label: '九符全局网' },
-              ]}
-              onChange={(next) => {
-                p.setFormError(null);
-                p.onChangeRunesSpread(next);
-              }}
-            />
-          </div>
-          {p.runesSpread === 'three' ? (
-            <div className="workspace-ui-field">
-              <span className="workspace-ui-label">三符视角</span>
-              <UiSegmentedControl<'time' | 'situation'>
-                value={p.runesThreeMode}
-                options={[
-                  { value: 'time', label: '过去 · 现在 · 未来' },
-                  { value: 'situation', label: '处境 · 阻碍 · 行动' },
-                ]}
-                onChange={(next) => p.onChangeRunesThreeMode(next)}
-              />
-            </div>
-          ) : null}
-          <div className="workspace-ui-field">
-            <span className="workspace-ui-label">正逆位设置</span>
-            <UiSegmentedControl<'reversed' | 'upright'>
-              value={p.runesAllowReversed ? 'reversed' : 'upright'}
-              options={[
-                { value: 'reversed', label: '启用正逆位（对称符除外）' },
-                { value: 'upright', label: '仅正位' },
-              ]}
-              onChange={(next) => p.onChangeRunesAllowReversed(next === 'reversed')}
-            />
-          </div>
-        </div>
-      </div>
     );
   }
 

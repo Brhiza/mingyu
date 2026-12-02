@@ -209,13 +209,18 @@ function relationBetweenPalaces(
   return undefined;
 }
 
+export const TAIYI_EYE_RING = '子丑艮寅卯辰巽巳午未坤申酉戌乾亥';
+export const TAIYI_EYE_PRESSURE_BASIS =
+  '《太乙金镜式经》卷三《推迫法》经文兼论二目。此处取王希明“上目无迫”注：始击为上目，邻位按击法，文昌为下目，邻位按迫法。';
+export const TAIYI_GUEST_EYE_HIT_BASIS = '《太乙金镜式经》卷三《推击法》按前后辰与内外宫分别记击。';
+
 /** 二目按十六神原位环距统一判同宫、迫/击与格（不先把间辰折入相邻八宫）。 */
 function relationBetweenEyeAndTaiyi(
   eyePosition: string,
   taiyiPosition: string,
   adjacentRelation: '击' | '迫',
 ): TaiyiPalaceRelation | undefined {
-  const positions = '子丑艮寅卯辰巽巳午未坤申酉戌乾亥';
+  const positions = TAIYI_EYE_RING;
   const eyeIndex = positions.indexOf(eyePosition);
   const taiyiIndex = positions.indexOf(taiyiPosition);
   if (eyeIndex < 0 || taiyiIndex < 0) return undefined;

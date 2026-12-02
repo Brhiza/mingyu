@@ -34,7 +34,9 @@ test('当地立春日期、范围限制及 IANA 跳过的整日明确处理', as
   assert.equal(china.find((f) => f.kind === 'annual' && f.label.includes('立春后'))!.interval!.startTimestamp, chicago.find((f) => f.kind === 'annual' && f.label.includes('立春后'))!.interval!.startTimestamp);
   assert.throws(() => scanLifetimeDynamic(data.baseChart, data.stages, { startDate: '2026-02-30', endDate: '2026-03-01' }, { timezone: 8 }));
   assert.throws(() => scanLifetimeDynamic(data.baseChart, data.stages, { startDate: '2026-01-01', endDate: '2057-01-01' }, { timezone: 8 }));
-  assert.throws(() => scanLifetimeDynamic(data.baseChart, data.stages, { startDate: '2011-12-29', endDate: '2011-12-31' }, { timezone: 14, timeZoneId: 'Pacific/Apia' }), /不存在|歧义/);
+  const apiaFacts = scanLifetimeDynamic(data.baseChart, data.stages, { startDate: '2011-12-29', endDate: '2011-12-31' }, { timezone: 14, timeZoneId: 'Pacific/Apia' });
+  assert.ok(apiaFacts.some((fact) => fact.kind === 'calendar-note' && fact.label === '2011-12-30 当地公历日缺失'));
+  assert.ok(apiaFacts.some((fact) => fact.kind === 'annual'));
 });
 
 test('跨 31 年的相邻立春前后片段对同一流年使用一致盘面事实', async () => {

@@ -33,7 +33,7 @@ import type {
   HeavenlyStem,
   LeapMonthMode,
   Mutagen,
-  MutagenSchool,
+  MutagenTable,
   ScopeName,
   StarType,
   TianmaMode,
@@ -52,7 +52,7 @@ function makeStar(
   palaceIndex?: number,
   yearStem?: HeavenlyStem,
   withMutagen = false,
-  mutagenSchool: MutagenSchool = 'default',
+  mutagenSchool: MutagenTable = 'default',
 ): ZiweiStar {
   const star: ZiweiStar = { name, type, scope };
   if (palaceIndex !== undefined) {
@@ -72,14 +72,14 @@ export function getStarBrightness(starName: string, palaceIndex: number): string
   return table[fixIndex(palaceIndex)] ?? '';
 }
 
-export function getMutagensByStem(stem: HeavenlyStem, mutagenSchool: MutagenSchool = 'default'): string[] {
+export function getMutagensByStem(stem: HeavenlyStem, mutagenSchool: MutagenTable = 'default'): string[] {
   return [...STEM_MUTAGENS_BY_SCHOOL[mutagenSchool][stem]];
 }
 
 export function getStarMutagen(
   starName: string,
   stem: HeavenlyStem,
-  mutagenSchool: MutagenSchool = 'default',
+  mutagenSchool: MutagenTable = 'default',
 ): Mutagen | undefined {
   const idx = STEM_MUTAGENS_BY_SCHOOL[mutagenSchool][stem].indexOf(starName);
   return idx >= 0 ? MUTAGEN_LABELS[idx] : undefined;
@@ -155,7 +155,7 @@ export function getMajorStars(params: {
   ziweiIndex: number;
   tianfuIndex: number;
   yearStem: HeavenlyStem;
-  mutagenSchool?: MutagenSchool;
+  mutagenSchool?: MutagenTable;
 }): ZiweiStar[][] {
   const stars = createEmptyStarBuckets();
   const mutagenSchool = params.mutagenSchool ?? 'default';
@@ -323,7 +323,7 @@ export function getMinorStars(params: {
   leapMonthMode: LeapMonthMode | boolean;
   yearStem: HeavenlyStem;
   yearBranch: EarthlyBranch;
-  mutagenSchool?: MutagenSchool;
+  mutagenSchool?: MutagenTable;
   tianmaMode?: TianmaMode;
 }): ZiweiStar[][] {
   const stars = createEmptyStarBuckets();
@@ -539,6 +539,7 @@ export function getAdjectiveStars(params: {
   horoscopeYearStem: HeavenlyStem;
   horoscopeYearBranch: EarthlyBranch;
   suiqian12: string[];
+  legacyPrimaryVoidOnly?: boolean;
 }): ZiweiStar[][] {
   const stars = createEmptyStarBuckets();
   const { effectiveDate, effectiveTimeIndex } = resolveZiweiEffectiveCalendar(
@@ -573,11 +574,11 @@ export function getAdjectiveStars(params: {
   const jieluIndex = earthlyBranchToPalaceIndex((['申', '午', '辰', '寅', '子'] as const)[stemIdx % 5]);
   const kongwangIndex = earthlyBranchToPalaceIndex((['酉', '未', '巳', '卯', '丑'] as const)[stemIdx % 5]);
 
-  let xunkongIndex = fixIndex(earthlyBranchToPalaceIndex(params.horoscopeYearBranch) + (9 - stemIdx) + 1);
+  const firstVoidIndex = fixIndex(earthlyBranchToPalaceIndex(params.horoscopeYearBranch) + 10 - stemIdx);
+  const secondVoidIndex = fixIndex(firstVoidIndex + 1);
   const branchYinYang = branchIdx % 2;
-  if (branchYinYang !== xunkongIndex % 2) {
-    xunkongIndex = fixIndex(xunkongIndex + 1);
-  }
+  const [xunkongIndex, secondaryVoidIndex] = branchYinYang === firstVoidIndex % 2
+    ? [firstVoidIndex, secondVoidIndex] : [secondVoidIndex, firstVoidIndex];
   const jiekongIndex = branchYinYang === 0 ? jieluIndex : kongwangIndex;
   const jieshaAdjIndex = getJieshaAdjIndex(params.horoscopeYearBranch);
   const nianjieIndex = getNianjieIndex(params.horoscopeYearBranch);
@@ -636,6 +637,9 @@ export function getAdjectiveStars(params: {
   stars[yuedeIndex].push({ name: '月德', type: 'adjective', scope: 'origin' });
   stars[tiankongIndex].push({ name: '天空', type: 'adjective', scope: 'origin' });
   stars[xunkongIndex].push({ name: '旬空', type: 'adjective', scope: 'origin' });
+
+  // 格局判据中的「旬空」沿用与年支同阴阳的主空。
+  if (!params.legacyPrimaryVoidOnly) stars[secondaryVoidIndex].push({ name: '副旬空', type: 'adjective', scope: 'origin' });
 
   if (params.algorithm === 'default') {
     stars[jieluIndex].push({ name: '截路', type: 'adjective', scope: 'origin' });

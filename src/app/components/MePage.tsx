@@ -17,6 +17,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { formatBirthTimeText, type PersonalCase } from '../../v2-ui/cases-store';
+import { subscribeDisplayThemeMode } from '../hooks/useWorkspacePreferences';
 import { getDisplayThemeMode, setDisplayThemeMode } from '../workspace-catalog';
 import { Badge, Button, Card, PageHeader, Switch } from '../../components/ui';
 
@@ -97,6 +98,7 @@ export function MePage({
   onOpenAbout,
 }: MePageProps) {
   const [darkMode, setDarkMode] = React.useState<boolean>(() => getDisplayThemeMode() === 'dark');
+  React.useLayoutEffect(() => subscribeDisplayThemeMode(() => setDarkMode(getDisplayThemeMode() === 'dark')), []);
 
   const handleToggleDarkMode = (checked: boolean) => {
     setDarkMode(checked);

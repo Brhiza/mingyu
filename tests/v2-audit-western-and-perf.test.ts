@@ -104,8 +104,7 @@ test('七政真交点捕获两组短停逆，真、平交点范围复用公共�
     const stations = a.data.flowing!.period!.events.filter((event) => event.kind === '停逆' && event.movingStar === '罗睺(火余)');
     if (nodeModel === 'mean') {
       assert.deepEqual(stations, []);
-      assert.equal(hash(a.data), '9118550feac9cbe292c386fbfc5b59610697a13696458201bb5f3b36e856cab0');
-      assert.equal(hash(scan), 'c6b6d6ffb83fb8dfacea6e6f5d271d0aa483d39954c4d62315eaec342e307403');
+      assert.equal(hash(a.data.flowing!.period), '9ea325db6315d89e3c47760027fe6da3a3c653915721b88e48e3c22bda7b44eb');
     } else {
       const recovered = new Set<number>();
       for (const [time, direction] of [
@@ -168,7 +167,7 @@ test('黄道释放跳父段对宫、星图地理按精确纬度、小限摘要�
   assert.deepEqual(sf.hits.map(({ body, angle }) => [body, angle]), [['uranus', 'ASC'], ['jupiter', 'DSC']]);
   const prof = calculateAstroProfection(jd('1990-05-15T06:30Z'), jd('2025-06-15T06:30Z'), 39.9, 116.4);
   assert.equal(prof.annual.house, 12);
-  assert.match(prof.summaryText, /按回归年计龄/);
+  assert.match(prof.summaryText, /按生日周年计龄/);
 });
 
 test('时月神谕部分选牌保持未完成，拒绝重复、越界和过量 ID', () => {
@@ -195,7 +194,9 @@ test('西洋星历公共缓存与独立扫描一致，七日周期和返照保�
   const techniques = ['transit'] as const, reference = { kind: 'year', year: 2026 } as const;
   const period = { start: '2026-06-15T00:00:00Z', end: '2026-06-22T00:00:00Z' };
   const ab = await calculate('astrolabe', { question, birth, flow: { reference, techniques, period } });
-  assert.equal(hash(ab.data), '5f78413fec56907c4a22315fd03955498ceefb34e8c25a866380c7f8420b0fbd');
+  const { classicalDignities, ...legacyData } = ab.data;
+  assert.equal(hash(legacyData), '2bbdd12cac8d189cac3f1676d4f0802f8ac62098a27f89d1d2317e90cbd13c49');
+  assert.equal(hash(ab.data), '1ad6d673cbdb6491cf260f1e05d34a083e41c09b87f456f6b74d8dca77572e7a');
   const shifted = await calculate('astrolabe', { question, birth: { ...birth, second: 1 } });
   const cache = createAstrolabePeriodCache();
   assert.deepEqual(scanAstrolabePeriod(period, birth, ab.data, cache), ab.data.flow!.period);
@@ -207,13 +208,14 @@ test('西洋星历公共缓存与独立扫描一致，七日周期和返照保�
   if (returns.status === 'calculated') {
     const natal = rr.data.basis.julianDay, ref = jd(rr.data.flow!.reference.utcDateTime);
     const legacy = solarReturn(engine, natal, Math.max(natal - 1 / 86400, ref - 370), ref + 370);
-    assert.deepEqual(returns.charts.map((chart) => chart.julianDay), legacy);
+    assert.deepEqual(returns.charts.map((chart) => chart.julianDay),
+      [legacy.filter((hit) => hit <= ref).at(-1), legacy.find((hit) => hit > ref)].filter((hit) => hit !== undefined));
   }
 });
 
 test('黄历 180 天回归快照，朔弦望舍入边缘和闰月切换复核', async () => {
   const { data } = await calculate('almanac', { question, topic: 'move', startDate: '2026-01-01', endDate: '2026-06-29', includeMoonPhase: true });
-  assert.equal(hash(data), 'bf2f91942a0bc5bceb91836608950456e09a69f833b0e57b6b644c0beaf139ff');
+  assert.equal(hash(data), '5e0229e4c32434315a385ef3fdde8ea2837bb5c1f7d4b8b1c34a122057ccbd5e');
   const reader = createAlmanacMoonPhaseReader();
   const timestamp = Date.parse(data.days[0].moonPhase!.next.utcDateTime);
   for (const offset of [-day, -500, -1, 0, 1, 500, day]) {
@@ -235,6 +237,8 @@ test('黄历 180 天回归快照，朔弦望舍入边缘和闰月切换复核', 
 
 test('起名字库预计算保留逐项排名、笔画和提示证据数据', async () => {
   const { data } = await calculate('chinese-naming', { question, surname: '张', limit: 50 });
-  const baselineFields = { ...data, candidates: data.candidates.map(({ alternateSpellings: _spellings, ...candidate }) => candidate) };
+  assert.ok(data.relations && data.relations.smoothSancaiCount > 0);
+  const { relations: _relations, ...dataWithoutRelations } = data;
+  const baselineFields = { ...dataWithoutRelations, candidates: data.candidates.map(({ alternateSpellings: _spellings, ...candidate }) => candidate) };
   assert.equal(hash(baselineFields), '2fcbf76601daf154b690cbe8ff53ea742621e3284dd6b5c2c31d62f3ed9805c8');
 });

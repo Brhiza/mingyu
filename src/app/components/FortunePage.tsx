@@ -1,5 +1,7 @@
 import * as React from 'react';
 import { FileText } from 'lucide-react';
+import { createStreamFrame } from '../../lib/stream-frame';
+import { AiMessageList, type AiChatMessage } from './shared/AiReadingBlocks';
 import { streamChat, type AiMessage } from '../../ai';
 import type { FortuneScope } from '../../systems/fortune/types';
 import { buildFortuneDecisionFlow } from '../../systems/fortune/reading-flow';
@@ -15,11 +17,11 @@ import { resolveDailyHexagramGuidance } from '../../systems/daily-hexagram-guida
 import { isWebAiConfigured, isWebAiEnabled, readWebAiConfig } from '../../web-ai';
 import {
   buildFortuneCacheKey,
+  hashFortuneInput,
+  type FortuneCacheResult,
   ensureFortunePrompt,
   getCachedFortuneResult,
-  loadFortuneDataOnly,
   resolveLuckySwatchHex,
-  type FortuneCalculatedData,
 } from '../hooks/fortune-cache';
 import {
   Badge,
@@ -118,21 +120,28 @@ export function FortunePage({
     }
   }, [cases, selectedCaseId]);
 
-  const initialCacheKey = buildFortuneCacheKey({
-    scope,
-    year: targetYear,
-    month: targetMonth,
-    day: targetDay,
-    selectedCase,
-  });
-  const initialCached = getCachedFortuneResult(initialCacheKey);
-
+  const computeParams = React.useMemo(() => ({
+    scope, year: targetYear, month: targetMonth, day: targetDay, selectedCase,
+  }), [scope, targetYear, targetMonth, targetDay, selectedCase]);
+  const [, setRulesRevision] = React.useState(0);
+  React.useEffect(() => {
+    const refresh = () => setRulesRevision((revision) => revision + 1);
+    window.addEventListener('mingyu:global-rules-changed', refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener('mingyu:global-rules-changed', refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, []);
+  const cacheKey = buildFortuneCacheKey(computeParams);
   const [computing, setComputing] = React.useState(false);
   const [calcError, setCalcError] = React.useState<string | null>(null);
-  const [fortuneData, setFortuneData] = React.useState<FortuneCalculatedData | null>(
-    () => initialCached?.data ?? null,
-  );
-  const [promptText, setPromptText] = React.useState(() => initialCached?.promptText ?? '');
+  const [calculation, setCalculation] = React.useState<{ key: string; result: FortuneCacheResult | null }>(() => ({
+    key: cacheKey, result: getCachedFortuneResult(cacheKey),
+  }));
+  const currentResult = calculation.key === cacheKey ? calculation.result : null;
+  const fortuneData = currentResult?.data ?? null;
+  const promptText = currentResult?.promptText ?? '';
   const todayStr = `${today.year}-${pad2(today.month)}-${pad2(today.day)}`;
   const [dailyHexagram, setDailyHexagram] = React.useState<SavedDailyHexagramRecord | null>(
     () => readTodayDailyHexagram(todayStr),
@@ -153,66 +162,51 @@ export function FortunePage({
     };
   }, []);
 
-  const [aiMessages, setAiMessages] = React.useState<Array<{ role: 'user' | 'assistant'; content: string }>>([]);
+  const [aiMessages, setAiMessages] = React.useState<AiChatMessage[]>([]);
   const [aiStreaming, setAiStreaming] = React.useState(false);
   const [aiStatus, setAiStatus] = React.useState('');
   const [followupDraft, setFollowupDraft] = React.useState('');
   const aiAbortRef = React.useRef<AbortController | null>(null);
+  const [archiveReports, setArchiveReports] = React.useState(() => readSavedFortuneReports());
+  React.useEffect(() => {
+    const refresh = () => setArchiveReports(readSavedFortuneReports());
+    window.addEventListener('storage', refresh);
+    window.addEventListener('mingyu:v2:cases-store', refresh);
+    return () => {
+      window.removeEventListener('storage', refresh);
+      window.removeEventListener('mingyu:v2:cases-store', refresh);
+    };
+  }, []);
 
   const calcTokenRef = React.useRef(0);
 
   const runCompute = React.useCallback(async () => {
     const token = ++calcTokenRef.current;
-    const params = {
-      scope,
-      year: targetYear,
-      month: targetMonth,
-      day: targetDay,
-      selectedCase,
-    };
-    const cacheKey = buildFortuneCacheKey(params);
     const cached = getCachedFortuneResult(cacheKey);
     if (cached) {
       setCalcError(null);
       setComputing(false);
-      setFortuneData(cached.data);
-      setPromptText(cached.promptText);
-      if (!cached.promptText) {
-        void ensureFortunePrompt(params)
-          .then((fullEntry) => {
-            if (token !== calcTokenRef.current) return;
-            setFortuneData(fullEntry.data);
-            setPromptText(fullEntry.promptText);
-          })
-          .catch(() => {});
-      }
+      setCalculation({ key: cacheKey, result: cached });
       return;
     }
 
     setComputing(true);
     setCalcError(null);
+    setCalculation({ key: cacheKey, result: null });
     try {
-      const promptTask = ensureFortunePrompt(params);
-      const fastEntry = await loadFortuneDataOnly(params);
+      const entry = await ensureFortunePrompt(computeParams);
       if (token !== calcTokenRef.current) return;
-      setFortuneData(fastEntry.data);
-      setPromptText(fastEntry.promptText);
-      setComputing(false);
-      if (!fastEntry.promptText) {
-        const fullEntry = await promptTask;
-        if (token !== calcTokenRef.current) return;
-        setFortuneData(fullEntry.data);
-        setPromptText(fullEntry.promptText);
-      }
+      setCalculation({ key: cacheKey, result: entry });
     } catch (err) {
       if (token !== calcTokenRef.current) return;
-      setCalcError(err instanceof Error ? err.message : '运势计算失败，请检查日期或档案信息。');
+      setCalcError(err instanceof Error && /[\u3400-\u9fff]/.test(err.message)
+        ? err.message : '运势计算失败，请检查日期或档案信息后重试。');
     } finally {
       if (token === calcTokenRef.current) {
         setComputing(false);
       }
     }
-  }, [scope, targetYear, targetMonth, targetDay, selectedCase]);
+  }, [cacheKey, computeParams]);
 
   const handleOpenCasePicker = () => {
     window.dispatchEvent(
@@ -231,31 +225,86 @@ export function FortunePage({
 
   React.useEffect(() => {
     void runCompute();
+    return () => { calcTokenRef.current++; };
   }, [runCompute]);
 
-  const reportKey = React.useMemo(
-    () => buildFortuneReportKey(scope, targetYear, targetMonth, targetDay, selectedCaseId),
-    [scope, targetYear, targetMonth, targetDay, selectedCaseId],
-  );
+  const isCurrentTarget =
+    scope === 'daily'
+      ? targetYear === today.year && targetMonth === today.month && targetDay === today.day
+      : scope === 'monthly'
+        ? targetYear === today.year && targetMonth === today.month
+        : targetYear === today.year;
 
-  // Restore cached AI conversation (or clear) when switching scope, date, or case
-  React.useEffect(() => {
-    aiAbortRef.current?.abort();
-    aiAbortRef.current = null;
-    setAiStreaming(false);
-    setMonthDayFilter('all');
-    const saved = readSavedFortuneReports()[reportKey];
-    if (saved?.messages?.length) {
-      setAiMessages(saved.messages);
-      setAiStatus(saved.status && saved.status.includes('停止') ? `已恢复上次部分报告（${saved.status}）` : '已恢复上次保存的报告');
-    } else {
-      setAiMessages([]);
-      setAiStatus('');
+  const effectivePromptText = React.useMemo(() => {
+    if (!promptText || scope !== 'daily' || !isCurrentTarget || !dailyHexagram) {
+      return promptText;
     }
+    const resolvedOriginal = resolveDailyHexagramGuidance(dailyHexagram.name);
+    const resolvedChanged =
+      dailyHexagram.changedName && dailyHexagram.changedName !== dailyHexagram.name
+        ? resolveDailyHexagramGuidance(dailyHexagram.changedName)
+        : null;
+    const movingPositions: number[] = [];
+    if (Array.isArray(dailyHexagram.yaoArray) && dailyHexagram.yaoArray.length === 6) {
+      dailyHexagram.yaoArray.forEach((v, idx) => {
+        if (v === 6 || v === 9) movingPositions.push(idx + 1);
+      });
+    }
+    const metaParts = [
+      `本卦：${resolvedOriginal?.name || dailyHexagram.name}`,
+      dailyHexagram.changedName ? `变卦：${dailyHexagram.changedName}` : '',
+      dailyHexagram.interName ? `互卦：${dailyHexagram.interName}` : '',
+      dailyHexagram.palaceName ? `卦宫：${dailyHexagram.palaceName}宫` : '',
+      movingPositions.length > 0 ? `动爻：第${movingPositions.join('、')}爻` : '静卦',
+    ].filter(Boolean);
+    const lines = ['【今日一卦 · 定心签】', metaParts.join(' · ')];
+    if (resolvedOriginal) {
+      lines.push(
+        `主题：${resolvedOriginal.guidance.theme}${resolvedChanged ? ` → 后续走向：${resolvedChanged.guidance.theme}` : ''}`,
+      );
+      lines.push(`今日心态：${resolvedOriginal.guidance.mindset}`);
+      lines.push(`处世分寸：${resolvedOriginal.guidance.stance}`);
+    }
+    lines.push('请将此卦象与心态分寸融入今日运势整体建议中，不必另起独立六爻长文。');
+    const block = lines.join('\n');
+    const anchor = '【解读与交付契约】';
+    const { body, questionSection } = splitPromptQuestion(promptText);
+    const anchorIdx = body.indexOf(anchor);
+    if (anchorIdx >= 0) {
+      return joinPromptQuestion(`${body.slice(0, anchorIdx).trimEnd()}\n\n${block}\n\n${body.slice(anchorIdx)}`, questionSection);
+    }
+    return joinPromptQuestion(`${body.trimEnd()}\n\n${block}`, questionSection);
+  }, [promptText, scope, isCurrentTarget, dailyHexagram]);
+
+  const archiveKey = buildFortuneReportKey(scope, targetYear, targetMonth, targetDay, selectedCase?.id ?? null);
+  const archivedReport = Object.hasOwn(archiveReports, archiveKey) ? archiveReports[archiveKey] : undefined;
+  const reportKey = effectivePromptText
+    ? buildFortuneReportKey(scope, targetYear, targetMonth, targetDay, selectedCase?.id ?? null,
+        hashFortuneInput(JSON.stringify([cacheKey, effectivePromptText])))
+    : null;
+  const reportKeyRef = React.useRef<string | null>(null);
+
+  React.useLayoutEffect(() => {
+    reportKeyRef.current = reportKey;
+    setAiStreaming(false);
+    setFollowupDraft('');
+    const saved = reportKey ? readSavedFortuneReports()[reportKey] : undefined;
+    setAiMessages(saved?.messages ?? []);
+    setAiStatus(saved
+      ? saved.status.includes('停止') ? `已恢复上次部分报告（${saved.status}）` : '已恢复上次保存的报告'
+      : '');
+    return () => {
+      // The abort listener saves buffered text while this stream still owns the report.
+      aiAbortRef.current?.abort();
+      reportKeyRef.current = null;
+      aiAbortRef.current = null;
+    };
   }, [reportKey]);
 
+  React.useEffect(() => setMonthDayFilter('all'), [cacheKey]);
+
   const runAiStream = async (messagesForApi: AiMessage[], visibleHistory: Array<{ role: 'user' | 'assistant'; content: string }>) => {
-    if (aiStreaming) return;
+    if (!reportKey || reportKeyRef.current !== reportKey || aiAbortRef.current) return;
     const cfg = readWebAiConfig();
     if (!isWebAiEnabled() || !isWebAiConfigured(cfg)) {
       onOpenConnect?.();
@@ -265,54 +314,59 @@ export function FortunePage({
     const targetReportKey = reportKey;
     const controller = new AbortController();
     aiAbortRef.current = controller;
+    const isOwned = () => aiAbortRef.current === controller && reportKeyRef.current === targetReportKey;
     setAiStreaming(true);
     setAiStatus('正在生成定制运势报告…');
 
-    setAiMessages([...visibleHistory, { role: 'assistant', content: '' }]);
+    setAiMessages([...visibleHistory, { role: 'assistant', content: '', status: 'streaming' }]);
     let collected = '';
+    const partialMessages = (): AiChatMessage[] => collected ? [...visibleHistory, { role: 'assistant', content: collected }] : visibleHistory;
+    const frame = createStreamFrame(() => {
+      if (isOwned() && !controller.signal.aborted) {
+        setAiMessages([...visibleHistory, { role: 'assistant', content: collected, status: 'streaming' }]);
+      }
+    });
+    const handleAbort = () => {
+      frame.cancel();
+      if (!isOwned()) return;
+      const messages = partialMessages();
+      const hasPartial = Boolean(collected.trim());
+      const status = hasPartial ? '已停止生成，已收到内容保留在页面中。' : '已停止生成';
+      if (hasPartial) writeSavedFortuneReport(targetReportKey, messages, status);
+      setAiMessages(messages);
+      setAiStatus(status);
+    };
+    controller.signal.addEventListener('abort', handleAbort, { once: true });
 
     try {
       const result = await streamChat(
         cfg,
         messagesForApi,
         (chunk) => {
-          if (controller.signal.aborted) return;
+          if (!isOwned() || controller.signal.aborted) return;
           collected += chunk;
-          setAiMessages([...visibleHistory, { role: 'assistant', content: collected }]);
+          frame.schedule();
         },
         controller.signal,
       );
-      if (controller.signal.aborted) {
-        const stoppedStatus = '已停止生成，已收到内容保留在页面中。';
-        setAiStatus(stoppedStatus);
-        if (collected.trim()) {
-          writeSavedFortuneReport(
-            targetReportKey,
-            [...visibleHistory, { role: 'assistant', content: collected }],
-            stoppedStatus,
-          );
-        }
-        return;
-      }
+      if (!isOwned() || controller.signal.aborted) return;
       const finalMessages = [...visibleHistory, { role: 'assistant' as const, content: result.content }];
-      const doneStatus = result.finishReason === 'stop' ? '报告生成完成' : `生成未完整结束（${result.finishReason}）`;
+      const doneStatus = result.finishReason === 'stop' ? '报告生成完成' : '报告未完整生成，可重试。';
       setAiMessages(finalMessages);
       setAiStatus(doneStatus);
       writeSavedFortuneReport(targetReportKey, finalMessages, doneStatus);
     } catch (err) {
-      if (controller.signal.aborted) {
-        setAiStatus('已停止生成');
-      } else {
-        setAiStatus(
-          err instanceof TypeError
-            ? '无法连接 AI 服务，请检查接口地址或网络。'
-            : err instanceof Error
-              ? err.message
-              : 'AI 生成失败',
-        );
-      }
+      if (!isOwned() || controller.signal.aborted) return;
+      setAiMessages(partialMessages());
+      setAiStatus(
+        err instanceof TypeError
+          ? '无法连接 AI 服务，请检查接口地址或网络。'
+          : '报告生成失败，请稍后重试。',
+      );
     } finally {
-      if (aiAbortRef.current === controller) {
+      frame.cancel();
+      controller.signal.removeEventListener('abort', handleAbort);
+      if (isOwned()) {
         aiAbortRef.current = null;
         setAiStreaming(false);
       }
@@ -320,12 +374,13 @@ export function FortunePage({
   };
 
   const handleClearAiReport = () => {
-    aiAbortRef.current?.abort();
+    const previous = aiAbortRef.current;
     aiAbortRef.current = null;
+    previous?.abort();
     setAiStreaming(false);
     setAiMessages([]);
     setAiStatus('');
-    removeSavedFortuneReport(reportKey);
+    if (reportKey) removeSavedFortuneReport(reportKey);
   };
 
   const buildFortuneChatApiMessages = (
@@ -414,54 +469,6 @@ export function FortunePage({
 
   const ov = fortuneData?.overview;
   const cal = fortuneData?.calendar;
-  const isCurrentTarget =
-    scope === 'daily'
-      ? targetYear === today.year && targetMonth === today.month && targetDay === today.day
-      : scope === 'monthly'
-        ? targetYear === today.year && targetMonth === today.month
-        : targetYear === today.year;
-
-  const effectivePromptText = React.useMemo(() => {
-    if (!promptText || scope !== 'daily' || !isCurrentTarget || !dailyHexagram) {
-      return promptText;
-    }
-    const resolvedOriginal = resolveDailyHexagramGuidance(dailyHexagram.name);
-    const resolvedChanged =
-      dailyHexagram.changedName && dailyHexagram.changedName !== dailyHexagram.name
-        ? resolveDailyHexagramGuidance(dailyHexagram.changedName)
-        : null;
-    const movingPositions: number[] = [];
-    if (Array.isArray(dailyHexagram.yaoArray) && dailyHexagram.yaoArray.length === 6) {
-      dailyHexagram.yaoArray.forEach((v, idx) => {
-        if (v === 6 || v === 9) movingPositions.push(idx + 1);
-      });
-    }
-    const metaParts = [
-      `本卦：${resolvedOriginal?.name || dailyHexagram.name}`,
-      dailyHexagram.changedName ? `变卦：${dailyHexagram.changedName}` : '',
-      dailyHexagram.interName ? `互卦：${dailyHexagram.interName}` : '',
-      dailyHexagram.palaceName ? `卦宫：${dailyHexagram.palaceName}宫` : '',
-      movingPositions.length > 0 ? `动爻：第${movingPositions.join('、')}爻` : '静卦',
-    ].filter(Boolean);
-    const lines = ['【今日一卦 · 定心签】', metaParts.join(' · ')];
-    if (resolvedOriginal) {
-      lines.push(
-        `主题：${resolvedOriginal.guidance.theme}${resolvedChanged ? ` → 后续走向：${resolvedChanged.guidance.theme}` : ''}`,
-      );
-      lines.push(`今日心态：${resolvedOriginal.guidance.mindset}`);
-      lines.push(`处世分寸：${resolvedOriginal.guidance.stance}`);
-    }
-    lines.push('请将此卦象与心态分寸融入今日运势整体建议中，不必另起独立六爻长文。');
-    const block = lines.join('\n');
-    const anchor = '【解读与交付契约】';
-    const { body, questionSection } = splitPromptQuestion(promptText);
-    const anchorIdx = body.indexOf(anchor);
-    if (anchorIdx >= 0) {
-      return joinPromptQuestion(`${body.slice(0, anchorIdx).trimEnd()}\n\n${block}\n\n${body.slice(anchorIdx)}`, questionSection);
-    }
-    return joinPromptQuestion(`${body.trimEnd()}\n\n${block}`, questionSection);
-  }, [promptText, scope, isCurrentTarget, dailyHexagram]);
-
   const scenarios = React.useMemo(() => {
     if (!fortuneData) return [];
     return buildScenarioVerdicts(fortuneData);
@@ -880,6 +887,14 @@ export function FortunePage({
         onClearReport={handleClearAiReport}
         onSendFollowup={handleSendFollowup}
       />
+      {archivedReport?.messages.length ? (
+        <details key={archiveKey} className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-base)] p-3 sm:p-5">
+          <summary className="cursor-pointer text-sm font-bold">旧版 AI 运势报告（只读快照）</summary>
+          <div className="mt-3">
+            <AiMessageList messages={archivedReport.messages} />
+          </div>
+        </details>
+      ) : null}
 
       {/* 详细原文与推演路径弹窗 */}
       <FortuneDetailsDialog

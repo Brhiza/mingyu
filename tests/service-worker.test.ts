@@ -42,6 +42,13 @@ function loadSwSandbox(options?: {
             bucket!.set(url, new Response(`cached:${url}`, { status: 200 }));
           },
           addAll: async () => undefined,
+          keys: async () => [...bucket!.keys()].map((key) => ({
+            url: new URL(key, 'https://mingyu.example').href,
+          })),
+          delete: async (request: { url: string }) => {
+            const url = new URL(request.url);
+            return bucket!.delete(request.url) || bucket!.delete(url.pathname + url.search);
+          },
           match: async (req: string | { url?: string }) => {
             const key = typeof req === 'string' ? req : req?.url ?? '';
             const pathname = key.startsWith('http') ? new URL(key).pathname : key;

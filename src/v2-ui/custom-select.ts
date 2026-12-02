@@ -14,7 +14,11 @@ export interface CreateCustomSelectOptions {
   onChange: (value: string) => void;
 }
 
-let activeCloseCurrent: (() => void) | null = null;
+let activeMenu: { trigger: HTMLButtonElement; close: () => void } | null = null;
+
+export function closeActiveCustomSelect(scope?: HTMLElement): void {
+  if (activeMenu && (!scope || scope.contains(activeMenu.trigger))) activeMenu.close();
+}
 
 function createSvgIcon(pathD: string, className: string): SVGSVGElement {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -69,7 +73,7 @@ export function createCustomSelect(opts: CreateCustomSelectOptions): HTMLElement
     menuEl = null;
     trigger.classList.remove('is-open');
     trigger.setAttribute('aria-expanded', 'false');
-    if (activeCloseCurrent === closeMenu) activeCloseCurrent = null;
+    if (activeMenu?.close === closeMenu) activeMenu = null;
   };
 
   const positionMenu = () => {
@@ -106,10 +110,8 @@ export function createCustomSelect(opts: CreateCustomSelectOptions): HTMLElement
 
   const openMenu = () => {
     if (options.length === 0 || !trigger.isConnected) return;
-    if (activeCloseCurrent && activeCloseCurrent !== closeMenu) {
-      activeCloseCurrent();
-    }
-    activeCloseCurrent = closeMenu;
+    closeActiveCustomSelect();
+    activeMenu = { trigger, close: closeMenu };
 
     const menu = document.createElement('div');
     menu.className = 'ui-custom-select-menu';

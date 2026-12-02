@@ -326,6 +326,8 @@ function formatTarotDignityEvidence({ elementalDignities, numerologyClusters }: 
   return lines.join('\n');
 }
 
+const tarotSnapshotScope = '离线校验覆盖牌面、牌位、正逆位、抽牌记录和保存时间之间的结构一致性。实际抽牌过程、时间来源和记录真伪需另有凭据。';
+
 function analyze(cards: Card[], strategy: DignityReversalStrategy = 'preserve') {
   const counts = new Map<string, number>();
   for (const card of cards) counts.set(elementName(card), (counts.get(elementName(card)) ?? 0) + 1);
@@ -342,6 +344,7 @@ function analyze(cards: Card[], strategy: DignityReversalStrategy = 'preserve') 
       '逆位可能表示主题受阻、过度、内化或方向偏离，需结合牌位与问题。',
       '元素尊贵和牌阶群聚只描述牌面结构，不应推导现实吉凶或成功率。',
       '抽牌过程和牌面结构不能证明预测有效性。',
+      tarotSnapshotScope,
     ],
   };
 }
@@ -355,6 +358,10 @@ function shuffledDrawMethod(majorOnly: boolean, reversalMode: TarotReversalMode)
   return `${prefix}洗牌定正逆位（${reversalNotes[reversalMode]}）后依牌位顺序取顶牌`;
 }
 
+function validateTarotOrientation(reversalMode: TarotReversalMode | undefined, reversed: boolean, index: number) {
+  if (reversalMode === 'upright-only' && reversed) throw new Error(`第 ${index + 1} 张塔罗牌为逆位，与仅正位设置不一致。`);
+}
+
 export function calculateTarot(input: Input, now: string, randomSource?: () => number) {
   const isMajorOnly = input.tarot?.deckScope === 'major';
   const spreadType = input.tarot?.spread ?? (isMajorOnly ? 'three' : 'single');
@@ -364,15 +371,18 @@ export function calculateTarot(input: Input, now: string, randomSource?: () => n
     : reference.cards;
   const reversalMode: TarotReversalMode = resolveTarotReversalMode(input.tarot?.reversalMode);
   const manual = input.tarot?.manualCards;
+  const interactive = input.tarot?.selectionMode === 'interactive';
+  if (interactive && !manual) throw new Error('逐张抽取时必须提供塔罗牌面。');
   const cards: Card[] = [];
   let drawMethod: string;
   if (manual) {
     if (manual.length !== spread.cardCount) throw new Error(`${spread.name}需要按牌位录入 ${spread.cardCount} 张牌。`);
     if (new Set(manual.map((item) => item.id)).size !== manual.length) throw new Error('同一牌阵不能重复录入同一张牌。');
-    drawMethod = manualDrawMethods[input.tarot?.selectionMode === 'interactive' ? 0 : 1];
+    drawMethod = manualDrawMethods[interactive ? 0 : 1];
     for (const [index, item] of manual.entries()) {
       const card = candidateDeck.find((entry) => entry.number === item.id);
       if (!card) throw new Error(`第 ${index + 1} 张塔罗牌无效。`);
+      if (interactive) validateTarotOrientation(reversalMode, item.reversed, index);
       cards.push({ id: card.number, name: card.name, position: spread.positions[index], reversed: item.reversed, keywords: [...card.keywords], element: card.element, archetype: card.archetype });
     }
   } else {
@@ -399,7 +409,7 @@ export function calculateTarot(input: Input, now: string, randomSource?: () => n
     draw: {
       deckSize: candidateDeck.length,
       method: drawMethod,
-      ...(!manual ? { reversalMode } : {}),
+      ...(!manual || interactive ? { reversalMode } : {}),
       order: cards.map((card, index) => ({ index: index + 1, position: card.position, cardId: card.id, cardName: card.name, orientation: card.reversed ? '逆位' : '正位' })),
     },
     evidenceAnalysis,
@@ -416,10 +426,14 @@ export function calculateTarot(input: Input, now: string, randomSource?: () => n
   return { data, summary, prompt: promptForTarot(data, input.question, input.prompt, now) };
 }
 
-export function promptForTarot(value: unknown, question: string, options: Input['prompt'], now: string) {
+export function promptForTarot(value: unknown, question: string, options: Input['prompt'], now: string, savedCurrentTime?: string) {
   const selection = resolvePromptSelection('tarot', options);
   const data = (value && typeof value === 'object' ? value : undefined) as Data | undefined;
   if (!data || !Object.hasOwn(reference.spreads, data.spreadType) || !Array.isArray(data.cards)) throw new Error('塔罗牌阵资料不完整。');
+  if (!Number.isInteger(data.timestamp) || !Number.isFinite(new Date(data.timestamp).getTime())
+    || (savedCurrentTime !== undefined && Date.parse(savedCurrentTime) !== data.timestamp)) {
+    throw new Error('塔罗抽牌时间戳与保存时刻不一致或无效。');
+  }
   const spread = reference.spreads[data.spreadType];
   const framework = reference.frameworks[data.spreadType];
   if (data.spreadName !== spread.name || data.cards.length !== spread.cardCount) throw new Error('塔罗牌阵名称或牌数不一致。');
@@ -432,32 +446,34 @@ export function promptForTarot(value: unknown, question: string, options: Input[
   if (draw.reversalMode !== undefined && !Object.hasOwn(TAROT_REVERSAL_RATES, draw.reversalMode)) throw new Error('塔罗抽牌记录的正逆位配置无效。');
   const majorOnly = draw.deckSize === majorDeck.length;
   const deck = majorOnly ? majorDeck : reference.cards;
-  for (const [index, card] of data.cards.entries()) {
+  const canonicalCards = data.cards.map((card, index): Card => {
     const canonical = card && deck.find((item) => item.number === card.id);
     if (!canonical || card.name !== canonical.name || card.position !== spread.positions[index] || typeof card.reversed !== 'boolean' || card.element !== canonical.element || card.archetype !== canonical.archetype || JSON.stringify(card.keywords) !== JSON.stringify(canonical.keywords)) {
       throw new Error(`第 ${index + 1} 张塔罗牌的牌组、牌位或牌面资料不一致。`);
     }
-    if (draw.reversalMode === 'upright-only' && card.reversed) throw new Error(`第 ${index + 1} 张塔罗牌为逆位，与仅正位设置不一致。`);
+    validateTarotOrientation(draw.reversalMode, card.reversed, index);
     const record = draw.order[index];
     if (!record || record.index !== index + 1 || record.position !== card.position
       || record.cardId !== card.id || record.cardName !== card.name || record.orientation !== (card.reversed ? '逆位' : '正位')) {
       throw new Error(`第 ${index + 1} 张塔罗牌与抽牌记录不一致。`);
     }
-  }
+    return { id: canonical.number, name: canonical.name, position: spread.positions[index],
+      reversed: card.reversed, keywords: [...canonical.keywords], element: canonical.element, archetype: canonical.archetype };
+  });
   if (!manualDrawMethods.includes(draw.method) && (!draw.reversalMode || draw.method !== shuffledDrawMethod(majorOnly, draw.reversalMode))) {
     throw new Error('塔罗抽牌方式与牌组或正逆位配置不一致。');
   }
-  const cards = data.cards.map((card) => `${card.position}：${card.name}（${card.reversed ? '逆位' : '正位'}）；关键词：${card.keywords.join('、')}；元素：${card.element}；牌阶：${card.archetype}`).join('\n');
-  const evidence = analyze(data.cards);
+  const cards = canonicalCards.map((card) => `${card.position}：${card.name}（${card.reversed ? '逆位' : '正位'}）；关键词：${card.keywords.join('、')}；元素：${card.element}；牌阶：${card.archetype}`).join('\n');
+  const evidence = analyze(canonicalCards);
   const isMajorOnly = data.draw?.deckSize === 22;
-  const majorCount = data.cards.filter((c) => c.id <= 22).length;
-  const courtCount = data.cards.filter(isCourtCard).length;
-  const reversedCount = data.cards.filter((c) => c.reversed).length;
+  const majorCount = canonicalCards.filter((c) => c.id <= 22).length;
+  const courtCount = canonicalCards.filter(isCourtCard).length;
+  const reversedCount = canonicalCards.filter((c) => c.reversed).length;
   const structureSummary = isMajorOnly
-    ? `本次限定使用 22 张大阿卡纳牌组（共 ${data.cards.length} 张，无小阿卡纳占比统计意义）；逆位 ${reversedCount}/${data.cards.length} 张。`
-    : data.cards.length === 1
-      ? `单牌聚焦（样本量 1 张，不作高低占比统计）；牌阶：${data.cards[0].archetype}；${reversedCount ? '逆位' : '正位'}。`
-      : `大阿卡纳 ${majorCount}/${data.cards.length} 张（${majorCount > data.cards.length / 2 ? '宏观阶段转折与核心课题占主导' : majorCount === 0 ? '全为小阿卡纳，聚焦日常具体事务与执行' : '宏观课题与具体执行交织'}）；宫廷牌 ${courtCount} 张；逆位 ${reversedCount}/${data.cards.length} 张。`;
+    ? `本次限定使用 22 张大阿卡纳牌组（共 ${canonicalCards.length} 张，无小阿卡纳占比统计意义）；逆位 ${reversedCount}/${canonicalCards.length} 张。`
+    : canonicalCards.length === 1
+      ? `单牌聚焦（样本量 1 张，不作高低占比统计）；牌阶：${canonicalCards[0].archetype}；${reversedCount ? '逆位' : '正位'}。`
+      : `大阿卡纳 ${majorCount}/${canonicalCards.length} 张（${majorCount > canonicalCards.length / 2 ? '宏观阶段转折与核心课题占主导' : majorCount === 0 ? '全为小阿卡纳，聚焦日常具体事务与执行' : '宏观课题与具体执行交织'}）；宫廷牌 ${courtCount} 张；逆位 ${reversedCount}/${canonicalCards.length} 张。`;
   const interactions = evidence.adjacent.map((item) => `${item.first}（${item.elements[0]}）与${item.second}（${item.elements[1]}）：${item.relation}`).join('\n');
   const themes = evidence.recurringThemes.map((item) => `${item.element} ${item.count} 张`).join('；');
   const reversalNotes = evidence.reversalConstraints.join('\n');
@@ -471,13 +487,14 @@ export function promptForTarot(value: unknown, question: string, options: Input[
       : data.draw?.reversalMode === 'realistic'
         ? '；洗牌模式：现实洗牌手感（约 30% 逆位）'
         : '';
-  const digestLines = buildMethodSituationDigest('tarot', data, question);
+  const digestLines = buildMethodSituationDigest('tarot', { ...data, cards: canonicalCards }, question);
   const sections = [
     '【传统依据】\n按牌阵位置、正逆位、牌组层次、元素与牌序解读；逆位需结合问题和相邻牌面。',
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【提示词参考时间】\n${now}`,
-    `【占卜资料】\n占法：塔罗；牌阵：${data.spreadName}；共 ${data.cards.length} 张${isMajorOnly ? '（仅 22 张大阿卡纳）' : ''}${reversalModeLabel}。\n牌阵结构统计：${structureSummary}\n${cards}`,
-    `【牌阵结构与牌间呼应关系】\n${summarizeTarotRelations(data.cards, evidence).text}`,
+    `【提示词参考时间】\n${now}\n抽牌记录时刻：${new Date(data.timestamp).toISOString()}。`,
+    `【离线快照校验】\n${tarotSnapshotScope}`,
+    `【占卜资料】\n占法：塔罗；牌阵：${data.spreadName}；共 ${canonicalCards.length} 张${isMajorOnly ? '（仅 22 张大阿卡纳）' : ''}${reversalModeLabel}。\n牌阵结构统计：${structureSummary}\n${cards}`,
+    `【牌阵结构与牌间呼应关系】\n${summarizeTarotRelations(canonicalCards, evidence).text}`,
     `【元素尊贵与牌阶群聚】\n${formatTarotDignityEvidence(evidence)}`,
     interactions || reversalNotes ? `【相邻牌元素与逆位结构】\n${[interactions, themes ? `重复牌面主题：${themes}` : '', reversalNotes].filter(Boolean).join('\n')}` : '',
     selection ? `【解读选择】\n${selection.section}` : '',

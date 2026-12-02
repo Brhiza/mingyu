@@ -1,14 +1,12 @@
+import { isSmoothNamingSancai } from './situation-digest/naming';
 import type { z } from 'zod';
 import type { chineseNamingInput } from '../schema';
 import type { CharacterIndexLoader, CharacterShardLoader } from '../character-data';
 import type { StaticDatasetLoader } from '../static-data';
 import { sameJsonValue } from '../json-value';
 import { loadCharacterDictionary, type CharacterDetail, type CharacterDictionary } from './characters';
-import { birthFacts, birthForNaming, evaluateStrokeScore, nameCharacterFacts, nameFacts, nameStructure, namingDetails, namingPreferences, namingPromptSelection } from './naming-foundation';
+import { birthFacts, birthForNaming, createSurnameStrokeScorer, getSurnameReading, nameCharacterFacts, nameFacts, nameStructure, namingDetails, namingPreferences, namingPromptSelection } from './naming-foundation';
 import { buildMethodSituationDigest } from './situation-digest';
-import surnameReadings from '../data/characters/surname-readings.json';
-
-const surnameReadingMap = surnameReadings as Record<string, string>;
 
 type Input = z.infer<typeof chineseNamingInput>;
 type Source = Omit<Input, 'question' | 'currentTime'>;
@@ -17,7 +15,8 @@ const pools = {
   female: '宁悦欣妍涵瑶琪琳玥璇诗雅舒婉晴萱芷若依然语桐清欢知夏念安嘉怡可馨慧敏灵韵昭月星澜雪柔梦竹云舒锦书沐瑾',
   general: '安宁嘉瑞清和知远明轩景行言希思齐书言亦辰予墨乐川星野云舟望舒怀瑾若水之恒以沫允和卓然修远闻溪',
 } as const;
-const allCurated = new Set([...pools.male, ...pools.female, ...pools.general]);
+type Gender = keyof typeof pools;
+const poolSets = { male: new Set(pools.male), female: new Set(pools.female), general: new Set(pools.general) };
 const han = (text?: string) => [...new Set([...(text ?? '')].filter((char) => /\p{Script=Han}/u.test(char)))];
 
 const UNSUITABLE_CHARS = new Set([
@@ -61,23 +60,8 @@ export function evaluateNamingHomophonePenalty(aPinyin?: string, bPinyin?: strin
   return homophonePenalty(namingReading(aPinyin), namingReading(bPinyin));
 }
 
-function scoreCharacter(
-  meta: CharacterDetail,
-  strokeScore: number,
-  gender: 'male' | 'female' | 'general',
-  stableElements: readonly string[],
-  conditionalElements: readonly string[],
-  preferredSet: ReadonlySet<string>,
-  genderPoolSet: ReadonlySet<string>,
-  generalPoolSet: ReadonlySet<string>,
-): number {
-  let score = 0;
-  if (preferredSet.has(meta.char) || preferredSet.has(meta.simplified)) score += 200;
-  if (genderPoolSet.has(meta.simplified)) score += 40;
-  else if (generalPoolSet.has(meta.simplified)) score += 20;
-  if (meta.wuxing && stableElements.includes(meta.wuxing)) score += 45;
-  else if (meta.wuxing && conditionalElements.includes(meta.wuxing)) score += 22;
-
+function baseCharacterScore(meta: CharacterDetail, gender: Gender) {
+  let score = poolSets[gender].has(meta.simplified) ? 40 : poolSets.general.has(meta.simplified) ? 20 : 0;
   const radical = meta.radical ?? '';
   if (gender === 'male') {
     if (MALE_RADICALS.has(radical)) score += 10;
@@ -90,62 +74,81 @@ function scoreCharacter(
 
   if (meta.structure && GOOD_STRUCTURES.has(meta.structure)) score += 6;
   else if (meta.structure && COMPLEX_STRUCTURES.has(meta.structure)) score -= 12;
-
   if (meta.kangxiStrokes >= 4 && meta.kangxiStrokes <= 16) score += 6;
   else if (meta.kangxiStrokes >= 3 && meta.kangxiStrokes <= 18) score += 2;
-
-  score += strokeScore;
   return score;
 }
 
-function createStrokeScores(surnameStrokes: number[]) {
-  const strokeScores = new Map<number, number>(), pairStrokeScores = new Map<number, Map<number, number>>();
-  return (first: number, second?: number) => {
-    let scores = strokeScores;
-    if (second !== undefined) {
-      let pair = pairStrokeScores.get(first);
-      if (!pair) pairStrokeScores.set(first, pair = new Map());
-      scores = pair;
-    }
-    const key = second ?? first;
-    let score = scores.get(key);
-    if (score === undefined) {
-      score = evaluateStrokeScore(surnameStrokes, second === undefined ? [first] : [first, second]);
-      scores.set(key, score);
-    }
-    return score;
-  };
-}
+const exactStrokeKey = (meta: CharacterDetail) => `${meta.simplified}:${meta.kangxiStrokes}`;
+const byScore = (a: { score: number }, b: { score: number }) => b.score - a.score;
+type NameSelection = { names: string[]; pool: string[]; candidateText?: string };
 
 function createNamingDictionary(dict: CharacterDictionary) {
-  const candidates = [];
-  for (const id of dict.searchOrder) {
-    const rawChar = dict.rows[id][0];
-    const canonicalId = dict.recordId(rawChar);
-    if (canonicalId === undefined) continue;
-    const [, key, , strokes, , element, pinyin, , , structure, , , common] = dict.rows[canonicalId];
-    const eligible = common && !!element && !!pinyin && !UNSUITABLE_CHARS.has(key) &&
-        !COMPLEX_STRUCTURES.has(structure ?? '') && strokes >= 2 && strokes <= 22;
-    if (!eligible && !allCurated.has(key)) continue;
-    const meta = dict.detailAt(canonicalId);
-    characterReading(meta);
-    candidates.push(Object.freeze({ rawChar, meta, eligible }));
+  const metadata = (char: string) => {
+    const id = dict.recordId(char);
+    return id === undefined ? undefined : dict.detailAt(id);
+  };
+  const eligible = new Set(dict.searchOrder.filter((id) => {
+    const [, key, , strokes, , element, pinyin, , , structure, , , common] = dict.rows[id];
+    return common && !!element && !!pinyin && !UNSUITABLE_CHARS.has(key) &&
+      !COMPLEX_STRUCTURES.has(structure ?? '') && strokes >= 2 && strokes <= 22;
+  }));
+  function makeEntry(char: string, meta: CharacterDetail, gender: Gender) {
+    return { char, meta, key: exactStrokeKey(meta), reading: characterReading(meta), score: baseCharacterScore(meta, gender) };
   }
-  const scores = new Map<string, ReturnType<typeof createStrokeScores>>();
+  type Entry = ReturnType<typeof makeEntry>;
+  function basePool(gender: Gender) {
+    const entries = new Map<string, Entry>();
+    const add = (rawChar: string, meta = metadata(rawChar)) => {
+      if (!meta) return;
+      const key = exactStrokeKey(meta);
+      if (entries.has(key)) return;
+      const simplified = metadata(meta.simplified);
+      const char = simplified && exactStrokeKey(simplified) === key ? meta.simplified : rawChar;
+      entries.set(key, makeEntry(char, metadata(char)!, gender));
+    };
+    for (const char of pools[gender] + pools.general) add(char);
+    // Retain all indexed forms of curated characters, including forms with distinct strokes.
+    for (const id of dict.searchOrder) {
+      const [rawChar, simplified] = dict.rows[id];
+      if (eligible.has(id) || poolSets[gender].has(simplified) || poolSets.general.has(simplified)) add(rawChar, dict.detailAt(id));
+    }
+    return [...entries.values()];
+  }
+  const basePools: Partial<Record<Gender, Entry[]>> = {};
+  const rankings = new Map<string, Entry[]>();
+  const selections = new Map<string, NameSelection>();
   return {
-    candidates: Object.freeze(candidates),
-    strokesFor(strokes: number[]) {
-      const key = strokes.join(',');
-      let score = scores.get(key);
-      if (!score) {
-        score = createStrokeScores(strokes);
-        if (scores.size >= 32) scores.delete(scores.keys().next().value!);
-        scores.set(key, score);
+    metadata,
+    makeEntry,
+    selectNames(key: string, select: () => NameSelection) {
+      const cached = selections.get(key);
+      if (cached) return cached;
+      const selection = select();
+      if (selections.size >= 16) selections.delete(selections.keys().next().value!);
+      selections.set(key, selection);
+      return selection;
+    },
+    rankedPool(gender: Gender, strokes: number[], preference: ReturnType<typeof namingPreferences>) {
+      const key = `${gender}:${strokes.join(',')}:${preference.stable.join(',')}:${preference.conditional.join(',')}`;
+      let ranked = rankings.get(key);
+      if (!ranked) {
+        const scoreStrokes = createSurnameStrokeScorer(strokes);
+        const pool = basePools[gender] ??= basePool(gender);
+        ranked = pool.map((entry) => ({ ...entry, score: entry.score + scoreStrokes(entry.meta.kangxiStrokes) + elementScore(entry.meta, preference) })).sort(byScore);
+        if (rankings.size >= 8) rankings.delete(rankings.keys().next().value!);
+        rankings.set(key, ranked);
       }
-      return score;
+      return ranked;
     },
   };
 }
+
+function elementScore(meta: CharacterDetail, preference: ReturnType<typeof namingPreferences>) {
+  const element = meta.wuxing;
+  return !element ? 0 : preference.stable.includes(element) ? 45 : preference.conditional.includes(element) ? 22 : 0;
+}
+
 const namingDictionaries = new WeakMap<CharacterDictionary, ReturnType<typeof createNamingDictionary>>();
 function namingDictionary(dict: CharacterDictionary) {
   let value = namingDictionaries.get(dict);
@@ -153,11 +156,72 @@ function namingDictionary(dict: CharacterDictionary) {
   return value;
 }
 
+type NamingEntry = ReturnType<ReturnType<typeof createNamingDictionary>['makeEntry']>;
+type ScoredPair = { given: string; score: number; firstIndex: number; secondIndex: number };
+
+/** Exact best two per first glyph, then global top limit. Entries are in stable descending score order. */
+export function rankFreeDoubleNames(
+  entries: readonly NamingEntry[],
+  scoreStrokes: ReturnType<typeof createSurnameStrokeScorer>,
+  surnameReading: NamingReading,
+  limit: number,
+) {
+  const buckets = new Map<number, number[]>();
+  entries.forEach(({ meta }, index) => {
+    const group = buckets.get(meta.kangxiStrokes);
+    if (group) group.push(index);
+    else buckets.set(meta.kangxiStrokes, [index]);
+  });
+  const byPairRank = (a: ScoredPair, b: ScoredPair) =>
+    b.score - a.score || a.firstIndex - b.firstIndex || a.secondIndex - b.secondIndex;
+  const bucketPlans = new Map<number, Array<{ indices: number[]; strokeScore: number; bound: number }>>();
+  const bestByFirst = new Map<string, ScoredPair[]>();
+  let winners: ScoredPair[] = [];
+  for (const [firstIndex, first] of entries.entries()) {
+    const strokes = first.meta.kangxiStrokes;
+    let plan = bucketPlans.get(strokes);
+    if (!plan) {
+      plan = [...buckets].map(([secondStrokes, indices]) => {
+        const strokeScore = scoreStrokes(strokes, secondStrokes) * 2;
+        return { indices, strokeScore, bound: strokeScore + entries[indices[0]].score + 6 };
+      }).sort((a, b) => b.bound - a.bound);
+      bucketPlans.set(strokes, plan);
+    }
+    const subtotal = first.score + homophonePenalty(surnameReading, first.reading);
+    const cutoff = winners[limit - 1]?.score ?? -Infinity;
+    if (subtotal + plan[0].bound < cutoff) continue;
+    const best = bestByFirst.get(first.meta.simplified) ?? [];
+    for (const { indices, strokeScore, bound } of plan) {
+      if (subtotal + bound < Math.max(cutoff, best[1]?.score ?? -Infinity)) break;
+      for (const secondIndex of indices) {
+        const second = entries[secondIndex];
+        const ceiling = subtotal + strokeScore + second.score + 6;
+        if (ceiling < Math.max(cutoff, best[1]?.score ?? -Infinity)) break;
+        if (first.meta.simplified === second.meta.simplified) continue;
+        const structureBonus = first.meta.structure && second.meta.structure && first.meta.structure !== second.meta.structure ? 6 : 0;
+        const score = ceiling - 6 + structureBonus + homophonePenalty(first.reading, second.reading);
+        if (score < cutoff) continue;
+        const pair = { given: first.char + second.char, score, firstIndex, secondIndex };
+        if (best.length === 2 && byPairRank(pair, best[1]) >= 0) continue;
+        best.push(pair);
+        best.sort(byPairRank);
+        if (best.length > 2) best.pop();
+      }
+    }
+    if (!best.length) continue;
+    bestByFirst.set(first.meta.simplified, best);
+    const additions = best.filter((pair) => pair.firstIndex === firstIndex);
+    if (additions.length) {
+      const retained = winners.filter((pair) => entries[pair.firstIndex].meta.simplified !== first.meta.simplified);
+      winners = [...retained, ...best].sort(byPairRank).slice(0, limit);
+    }
+  }
+  return winners;
+}
+
 async function dataFor(input: Source, dict: CharacterDictionary, loadShard?: CharacterShardLoader, loadIndex?: CharacterIndexLoader, staticDataset?: StaticDatasetLoader) {
-  const metadata = (char: string) => {
-    const id = dict.recordId(char);
-    return id === undefined ? undefined : dict.detailAt(id);
-  };
+  const cache = namingDictionary(dict);
+  const { metadata } = cache;
   const canonical = (char: string) => metadata(char)?.simplified ?? char;
   const surname = input.surname.trim(), surnameChars = [...surname], length = input.givenNameLength ?? 2, gender = input.gender ?? 'general', limit = input.limit ?? 20;
   if (surnameChars.length < 1 || surnameChars.length > 2 || surnameChars.some((char) => !/\p{Script=Han}/u.test(char))) throw new Error('姓氏需为一至二个汉字。');
@@ -171,6 +235,130 @@ async function dataFor(input: Source, dict: CharacterDictionary, loadShard?: Cha
   const forbidden = new Set(han(input.forbiddenCharacters).map(canonical));
   if (generation && forbidden.has(canonical(generation))) throw new Error('辈分字不能同时设为忌用字。');
   const preferred = han(input.preferredCharacters).filter((char) => !forbidden.has(canonical(char))), preferredSet = new Set(preferred);
+  const unavailablePreferredCharacters = preferred.filter((char) => !metadata(char));
+  const surnameMetas = surnameChars.map((char) => metadata(char)!);
+  const surnameStrokes = surnameMetas.map((item) => item.kangxiStrokes);
+  const lastSurnameMeta = surnameMetas.at(-1)!;
+  const lastSurnameReading = getSurnameReading(surnameMetas.map((meta) => meta.simplified), surnameMetas.length - 1);
+  const surnameReading = lastSurnameReading === undefined ? characterReading(lastSurnameMeta) : namingReading(lastSurnameReading);
+  const scoreStrokes = createSurnameStrokeScorer(surnameStrokes);
+  const birthContext = await birthForNaming(input.birth, input.birthRange, staticDataset), preference = namingPreferences(input.preferredElements, birthContext);
+  const selectionKey = JSON.stringify([surname, surnameStrokes, surnameReading.first, gender, length, limit, generation,
+    input.generationPosition, preferred, [...forbidden].sort(), preference.stable, preference.conditional]);
+  const selection = cache.selectNames(selectionKey, () => {
+    const ranked = cache.rankedPool(gender, surnameStrokes, preference);
+    const preferredKeys = new Set<string>();
+    const preferredEntries = preferred.flatMap((char) => {
+      const meta = metadata(char);
+      if (!meta) return [];
+      const entry = cache.makeEntry(char, meta, gender);
+      if (preferredKeys.has(entry.key)) return [];
+      preferredKeys.add(entry.key);
+      entry.score += 200 + scoreStrokes(meta.kangxiStrokes) + elementScore(meta, preference);
+      return [entry];
+    }).sort(byScore);
+
+    const selectedEntries = [];
+    let preferredIndex = 0;
+    let baseIndex = 0;
+    while (length === 2 || selectedEntries.length < 80) {
+      while (baseIndex < ranked.length && (preferredKeys.has(ranked[baseIndex].key) || forbidden.has(ranked[baseIndex].meta.simplified))) baseIndex++;
+      const base = ranked[baseIndex], favored = preferredEntries[preferredIndex];
+      if (favored && (!base || favored.score >= base.score)) {
+        selectedEntries.push(favored);
+        preferredIndex++;
+      } else if (base) {
+        selectedEntries.push(base);
+        baseIndex++;
+      } else break;
+    }
+    if (!selectedEntries.length) throw new Error('当前用字条件没有可用候选字。');
+
+    const genMeta = generation ? metadata(generation)! : null;
+    const scoredNames: Array<{ given: string; score: number }> = [];
+
+    if (length === 1) {
+      if (generation) scoredNames.push({ given: generation, score: 0 });
+      else for (const { char, meta, reading, score } of selectedEntries) {
+        scoredNames.push({ given: char, score: scoreStrokes(meta.kangxiStrokes) * 2 + score + homophonePenalty(surnameReading, reading) });
+      }
+    } else if (generation && genMeta) {
+      const isSecond = input.generationPosition === 'second';
+      const fixed = cache.makeEntry(generation, genMeta, gender);
+      for (const entry of selectedEntries) {
+        if (entry.meta.simplified === genMeta.simplified) continue;
+        const [first, second] = isSecond ? [entry, fixed] : [fixed, entry];
+        const a = first.meta, b = second.meta;
+        const structureBonus = a.structure && b.structure && a.structure !== b.structure ? 6 : 0;
+        const score = scoreStrokes(a.kangxiStrokes, b.kangxiStrokes) * 2 + entry.score + structureBonus
+          + homophonePenalty(first.reading, second.reading) + homophonePenalty(surnameReading, first.reading);
+        scoredNames.push({ given: first.char + second.char, score });
+      }
+    } else {
+      scoredNames.push(...rankFreeDoubleNames(selectedEntries, scoreStrokes, surnameReading, limit));
+    }
+
+    const names = scoredNames.sort(byScore).slice(0, limit).map((item) => item.given);
+    const pool = length === 2
+      ? [...new Set([...selectedEntries.slice(0, 48).map((entry) => entry.char), ...names.flatMap((given) => [...given])])]
+      : selectedEntries.map((entry) => entry.char);
+    return { names, pool };
+  });
+  const { names, pool } = selection;
+  const details = await namingDetails([...new Set([...surname, ...names.join('')])], loadShard, loadIndex);
+  const spellingsByGlyph = new Map<string, string[]>();
+  const equalStrokeForms = (char: string) => {
+    let spellings = spellingsByGlyph.get(char);
+    if (!spellings) {
+      const entry = details[char];
+      const forms = new Set([char, entry.simplified, entry.traditional]);
+      for (const preferredChar of preferred) if (canonical(preferredChar) === entry.simplified) forms.add(preferredChar);
+      spellings = [...forms].filter((form) => metadata(form)?.kangxiStrokes === entry.kangxiStrokes);
+      spellingsByGlyph.set(char, spellings);
+    }
+    return spellings;
+  };
+  const candidates = names.map((given) => {
+    const analysis = nameStructure(surname, given, details, preference.stable, preference.conditional);
+    const spellings = [...given].reduce((prefixes, char) => {
+      const forms = equalStrokeForms(char);
+      return prefixes.flatMap((prefix) => forms.map((form) => prefix + form));
+    }, [surname]).filter((name) => name !== surname + given);
+    return { fullName: surname + given, givenName: given, ...(spellings.length ? { alternateSpellings: spellings } : {}), analysis, selectionEvidence: { preferredCharacters: [...given].filter((char) => preferredSet.has(char)), generationCharacter: generation ?? null,
+      generationPosition: generation ? input.generationPosition ?? 'first' : null, favorableElementCharacters: [...analysis.elementMatches], conditionalFavorableElementCharacters: [...analysis.conditionalElementMatches] } };
+  });
+  // 逐名摘要只用索引元数据与评分条件。释义分片仍按请求读取。
+  const candidateText = selection.candidateText ??= formatCandidateText(candidates);
+  return { data: { input, birthContext, preference, unavailablePreferredCharacters, selectedCharacters: [...pool], candidates }, candidateText };
+}
+type Data = Awaited<ReturnType<typeof dataFor>>['data'];
+
+function formatCandidateText(
+  candidates: Array<{
+    fullName: string;
+    alternateSpellings?: string[];
+    analysis: ReturnType<typeof nameStructure>;
+  }>,
+) {
+  return candidates.map((candidate, index) =>
+    `${index + 1}. ${candidate.fullName}${candidate.alternateSpellings ? `（可选写法：${candidate.alternateSpellings.join('、')}）` : ''}\n${nameFacts(candidate.analysis, false)}`
+  ).join('\n\n');
+}
+
+async function legacyDataFor(
+  input: Source,
+  dict: CharacterDictionary,
+  birthContext: Data['birthContext'],
+  preference: Data['preference'],
+  loadShard?: CharacterShardLoader,
+  loadIndex?: CharacterIndexLoader,
+) {
+  const { metadata } = namingDictionary(dict);
+  const canonical = (char: string) => metadata(char)?.simplified ?? char;
+  const surname = input.surname.trim(), surnameChars = [...surname], length = input.givenNameLength ?? 2, gender = input.gender ?? 'general', limit = input.limit ?? 20;
+  const generation = input.generationCharacter?.trim() || undefined;
+  const forbidden = new Set(han(input.forbiddenCharacters).map(canonical));
+  const preferred = han(input.preferredCharacters).filter((char) => !forbidden.has(canonical(char))), preferredSet = new Set(preferred);
   const preferredCanonical = new Set(preferred.map(canonical));
   const preferredGlyphs = new Map<string, string>();
   for (const char of preferred) {
@@ -181,30 +369,33 @@ async function dataFor(input: Source, dict: CharacterDictionary, loadShard?: Cha
   const surnameMetas = surnameChars.map((char) => metadata(char)!);
   const surnameStrokes = surnameMetas.map((item) => item.kangxiStrokes);
   const lastSurnameMeta = surnameMetas.at(-1)!;
-  const lastSurnameReading = surnameMetas.length === 1 ? surnameReadingMap[lastSurnameMeta.simplified] : undefined;
+  const lastSurnameReading = surnameMetas.length === 1 ? getSurnameReading([lastSurnameMeta.simplified], 0) : undefined;
   const surnameReading = lastSurnameReading === undefined ? characterReading(lastSurnameMeta) : namingReading(lastSurnameReading);
-  const cache = namingDictionary(dict);
-  const scoreStrokes = cache.strokesFor(surnameStrokes);
-  const birthContext = await birthForNaming(input.birth, input.birthRange, staticDataset), preference = namingPreferences(input.preferredElements, birthContext);
-  const genderPoolSet = new Set([...pools[gender]]), generalPoolSet = new Set([...pools.general]);
+  const scoreStrokes = createSurnameStrokeScorer(surnameStrokes);
   const candidateMap = new Map<string, { char: string; meta: CharacterDetail; score: number; order: number }>();
   let orderCounter = 0;
   const consider = (rawChar: string, meta = metadata(rawChar)) => {
     if (!meta) return;
     const key = meta.simplified ?? rawChar;
-    if (forbidden.has(key)) return;
+    if (forbidden.has(key) || candidateMap.has(key)) return;
     const char = preferredGlyphs.get(key) ?? key;
-    if (candidateMap.has(key)) return;
-    const score = scoreCharacter(meta, scoreStrokes(meta.kangxiStrokes), gender, preference.stable, preference.conditional, preferredCanonical, genderPoolSet, generalPoolSet);
+    const score = (preferredCanonical.has(meta.char) || preferredCanonical.has(meta.simplified) ? 200 : 0)
+      + baseCharacterScore(meta, gender)
+      + elementScore(meta, preference)
+      + scoreStrokes(meta.kangxiStrokes);
     candidateMap.set(key, { char, meta, score, order: orderCounter++ });
   };
   for (const char of preferred) consider(char);
   for (const char of [...pools[gender], ...pools.general]) consider(char);
-  for (const { rawChar, meta, eligible } of cache.candidates) {
-    if (eligible || preferredSet.has(rawChar) || genderPoolSet.has(meta.simplified) || generalPoolSet.has(meta.simplified)) consider(rawChar, meta);
+  for (const id of dict.searchOrder) {
+    const rawChar = dict.rows[id][0];
+    const canonicalId = dict.recordId(rawChar);
+    if (canonicalId === undefined) continue;
+    const [, key, , strokes, , element, pinyin, , , structure, , , common] = dict.rows[canonicalId];
+    const eligible = common && !!element && !!pinyin && !UNSUITABLE_CHARS.has(key) &&
+      !COMPLEX_STRUCTURES.has(structure ?? '') && strokes >= 2 && strokes <= 22;
+    if (eligible || preferredSet.has(rawChar) || poolSets[gender].has(key) || poolSets.general.has(key)) consider(rawChar, dict.detailAt(canonicalId));
   }
-
-
   const rankedChars = [...candidateMap.values()].sort((a, b) => b.score - a.score || a.order - b.order);
   const selectedEntries = rankedChars.slice(0, length === 2 ? 48 : 80);
   const pool = selectedEntries.map((entry) => entry.char);
@@ -229,7 +420,8 @@ async function dataFor(input: Source, dict: CharacterDictionary, loadShard?: Cha
       const firstMeta = isSecond ? entry.meta : genMeta!, secondMeta = isSecond ? genMeta! : entry.meta;
       const structureBonus = firstMeta.structure && secondMeta.structure && firstMeta.structure !== secondMeta.structure ? 6 : 0;
       const score = scoreStrokes(firstMeta.kangxiStrokes, secondMeta.kangxiStrokes) * 2
-        + entry.score + structureBonus + homophonePenalty(characterReading(firstMeta), characterReading(secondMeta)) + homophonePenalty(surnameReading, characterReading(firstMeta));
+        + entry.score + structureBonus + homophonePenalty(characterReading(firstMeta), characterReading(secondMeta))
+        + homophonePenalty(surnameReading, characterReading(firstMeta));
       scoredNames.push({ given: isSecond ? `${char}${generation}` : `${generation}${char}`, score, order: pairOrder++ });
     }
   } else {
@@ -250,7 +442,7 @@ async function dataFor(input: Source, dict: CharacterDictionary, loadShard?: Cha
   const names: string[] = [], seen = new Set<string>(), firstCounts = new Map<string, number>();
   for (const item of scoredNames) {
     const keys = [...item.given].map(canonical), first = keys[0], key = keys.join('');
-    if (keys.some((key) => forbidden.has(key)) || (length === 2 && keys[0] === keys[1]) || seen.has(key) || (!generation && (firstCounts.get(first) ?? 0) >= 2)) continue;
+    if (keys.some((k) => forbidden.has(k)) || (length === 2 && keys[0] === keys[1]) || seen.has(key) || (!generation && (firstCounts.get(first) ?? 0) >= 2)) continue;
     names.push(item.given);
     seen.add(key);
     firstCounts.set(first, (firstCounts.get(first) ?? 0) + 1);
@@ -268,9 +460,11 @@ async function dataFor(input: Source, dict: CharacterDictionary, loadShard?: Cha
     return { fullName: surname + given, givenName: given, ...(spellings.length ? { alternateSpellings: spellings } : {}), analysis, selectionEvidence: { preferredCharacters: [...given].filter((char) => preferredSet.has(char)), generationCharacter: generation ?? null,
       generationPosition: generation ? input.generationPosition ?? 'first' : null, favorableElementCharacters: [...analysis.elementMatches], conditionalFavorableElementCharacters: [...analysis.conditionalElementMatches] } };
   });
-  return { input, birthContext, preference, unavailablePreferredCharacters, selectedCharacters: pool, candidates };
+  return {
+    data: { input, birthContext, preference, unavailablePreferredCharacters, selectedCharacters: pool, candidates },
+    candidateText: formatCandidateText(candidates),
+  };
 }
-type Data = Awaited<ReturnType<typeof dataFor>>;
 
 function detectToneCat(pinyin?: string): '平' | '仄' | '待考' {
   if (!pinyin) return '待考';
@@ -285,6 +479,8 @@ export function analyzeChineseNamingRelations(data: Data) {
   if (!total) {
     return {
       smoothSancaiCount: 0,
+      balancedToneCount: 0,
+      variedStructureCount: 0,
       homophoneConflictCount: 0,
       favorableHitCount: 0,
       avoidConflictCount: 0,
@@ -317,11 +513,18 @@ export function analyzeChineseNamingRelations(data: Data) {
   let favorableHitCount = 0;
   let avoidConflictCount = 0;
   const topLines: string[] = [];
+  const readingsCache = new Map<string, NamingReading>();
+  const read = (pinyin: string) => {
+    const cached = readingsCache.get(pinyin);
+    if (cached) return cached;
+    const reading = namingReading(pinyin);
+    readingsCache.set(pinyin, reading);
+    return reading;
+  };
 
   for (const [index, candidate] of data.candidates.entries()) {
     const { analysis } = candidate;
-    const [tr, rd] = analysis.sancaiEvidence.relations;
-    const isSmooth = tr.relation !== '克' && tr.relation !== '被克' && rd.relation !== '克' && rd.relation !== '被克';
+    const isSmooth = isSmoothNamingSancai(candidate);
     if (isSmooth) smoothSancaiCount += 1;
 
     const readings = analysis.chars.map((c) =>
@@ -333,7 +536,7 @@ export function analyzeChineseNamingRelations(data: Data) {
 
     let hasHomophone = false;
     for (let i = 1; i < readings.length; i += 1) {
-      if (evaluateNamingHomophonePenalty(readings[i - 1], readings[i]) < 0) {
+      if (homophonePenalty(read(readings[i - 1]), read(readings[i])) < 0) {
         hasHomophone = true;
         break;
       }
@@ -371,6 +574,8 @@ export function analyzeChineseNamingRelations(data: Data) {
 
   return {
     smoothSancaiCount,
+    balancedToneCount,
+    variedStructureCount,
     homophoneConflictCount,
     favorableHitCount,
     avoidConflictCount,
@@ -378,7 +583,7 @@ export function analyzeChineseNamingRelations(data: Data) {
   };
 }
 
-function render(data: Data, question: string, options: Input['prompt'], dict: CharacterDictionary) {
+function render(data: Data, question: string, options: Input['prompt'], dict: CharacterDictionary, candidateText: string, relations = analyzeChineseNamingRelations(data)) {
   const forbiddenForms = [...new Set(han(data.input.forbiddenCharacters).flatMap((char) => {
     const item = dict.metadata(char);
     return item ? [item.simplified, item.traditional] : [char];
@@ -387,7 +592,6 @@ function render(data: Data, question: string, options: Input['prompt'], dict: Ch
   const position = data.input.generationPosition === 'second' ? '名字末字' : '名字首字';
   const characters = new Map<string, Parameters<typeof nameCharacterFacts>[0]>();
   for (const candidate of data.candidates) for (const item of candidate.analysis.chars) characters.set(`${item.isSurname}:${item.char}`, item);
-  const relations = analyzeChineseNamingRelations(data);
   const digestLines = buildMethodSituationDigest('chinese-naming', { ...data, relations }, question);
   const text = [
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
@@ -397,7 +601,7 @@ function render(data: Data, question: string, options: Input['prompt'], dict: Ch
     `【出生与五行参考】\n五行方向来源：${data.preference.source}。\n${birthFacts(data.birthContext)}`,
     `【音形义与三才喜忌制衡关系】\n${relations.text}`,
     `【候选用字】\n${[...characters.values()].map(nameCharacterFacts).join('\n') || '当前没有候选用字。'}`,
-    `【候选姓名】\n${data.candidates.map((candidate, index) => `${index + 1}. ${candidate.fullName}${candidate.alternateSpellings ? `（可选写法：${candidate.alternateSpellings.join('、')}）` : ''}\n${nameFacts(candidate.analysis, false)}`).join('\n\n') || '当前约束下没有形成候选。'}`,
+    `【候选姓名】\n${candidateText || '当前约束下没有形成候选。'}`,
     '【传统语境】\n《左传·桓公六年》记载命名五法；五格三才是后世姓名学数理取象。字库、数理和文献资料仍需独立校勘。',
     namingPromptSelection(options, 'naming'), '【任务】\n比较候选的字义、音律、字形、谐音、日常辨识和所列三才五格；严格遵守忌用字与辈分字。出生条件模型仅供参考，不当作最终喜用或现实必然结果；若提出新组合须标明并说明选字依据。', `【问题】\n${question}`].filter(Boolean).join('\n\n');
   return { text };
@@ -405,8 +609,11 @@ function render(data: Data, question: string, options: Input['prompt'], dict: Ch
 export async function chineseNaming(input: Input, loadShard?: CharacterShardLoader, loadIndex?: CharacterIndexLoader, staticDataset?: StaticDatasetLoader) {
   const { question, currentTime: _time, ...source } = input;
   const dict = await loadCharacterDictionary(loadIndex);
-  const data = await dataFor(source, dict, loadShard, loadIndex, staticDataset);
-  return { data, summary: { title: '中文起名', lines: [`姓氏：${source.surname}`, `${data.candidates.length} 个候选`] }, prompt: render(data, question, input.prompt, dict) };
+  const { data, candidateText } = await dataFor(source, dict, loadShard, loadIndex, staticDataset);
+  const analysis = analyzeChineseNamingRelations(data);
+  const { text: _text, ...relations } = analysis;
+  return { data: { ...data, relations }, summary: { title: '中文起名', lines: [`姓氏：${source.surname}`, `${data.candidates.length} 个候选`] },
+    prompt: render(data, question, input.prompt, dict, candidateText, analysis) };
 }
 export async function promptForSavedChineseNaming(
   data: unknown,
@@ -418,7 +625,15 @@ export async function promptForSavedChineseNaming(
   staticDataset?: StaticDatasetLoader,
 ) {
   const dict = await loadCharacterDictionary(loadIndex);
-  const expected = await dataFor(source, dict, loadShard, loadIndex, staticDataset);
-  if (!sameJsonValue(data, expected)) throw new Error('起名结果与输入不一致。');
-  return render(expected, question, options ?? source.prompt, dict);
+  const { data: expected, candidateText } = await dataFor(source, dict, loadShard, loadIndex, staticDataset);
+  const analysis = analyzeChineseNamingRelations(expected);
+  const { text: _text, ...relations } = analysis;
+  if (sameJsonValue(data, { ...expected, relations }) || sameJsonValue(data, expected)) {
+    return render(expected, question, options ?? source.prompt, dict, candidateText, analysis);
+  }
+  const legacy = await legacyDataFor(source, dict, expected.birthContext, expected.preference, loadShard, loadIndex);
+  if (sameJsonValue(data, legacy.data)) {
+    return render(legacy.data, question, options ?? source.prompt, dict, legacy.candidateText);
+  }
+  throw new Error('起名结果与输入不一致。');
 }

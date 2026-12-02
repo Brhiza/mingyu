@@ -1,34 +1,28 @@
-import { EARTHLY_BRANCHES, getLifeStage } from '../ganzhi-foundation';
+import { GUO_YIN, LU_SHEN as lu, MONTH_TIAN_DE, SANHE_SHENSHA, tianyiBranches, wenchangBranch, YANG_REN_GUANDAI } from '../shared/shensha-tables';
+import { EARTHLY_BRANCHES, HEAVENLY_STEMS, TIAN_GAN_HE, type HeavenlyStem, getLifeStage, type EarthRule } from '../ganzhi-foundation';
 import type { BaziPillar, PillarName } from './pillars';
 
 type Pillars = Record<PillarName, BaziPillar>;
 type Basis = { pillar: PillarName; kind: '干' | '支' | '柱' | '纳音'; value: string; target: string };
 const positions: PillarName[] = ['year', 'month', 'day', 'hour'];
-const branches = '子丑寅卯辰巳午未申酉戌亥';
-const stems = '甲乙丙丁戊己庚辛壬癸';
-const tianyi: Record<string, string> = { 甲: '丑未', 戊: '丑未', 庚: '丑未', 乙: '子申', 己: '子申', 丙: '亥酉', 丁: '亥酉', 壬: '卯巳', 癸: '卯巳', 辛: '寅午' };
-const tianyiClassicalGeng: Record<string, string> = { ...tianyi, 庚: '寅午' };
+const branches: readonly string[] = EARTHLY_BRANCHES;
+const stems: readonly string[] = HEAVENLY_STEMS;
 const tianguan: Record<string, string> = { 甲: '未', 乙: '辰', 丙: '巳', 丁: '寅', 戊: '卯', 己: '戌', 庚: '亥', 辛: '申', 壬: '酉', 癸: '午' };
 const tianguanJingji: Record<string, string> = { 甲: '未', 乙: '辰', 丙: '巳', 丁: '酉', 戊: '丑', 己: '戌', 庚: '亥', 辛: '申', 壬: '酉', 癸: '午' };
 const taiji: Record<string, string> = { 甲: '子午', 乙: '子午', 丙: '卯酉', 丁: '卯酉', 戊: '辰戌丑未', 己: '辰戌丑未', 庚: '寅亥', 辛: '寅亥', 壬: '巳申', 癸: '巳申' };
-const wenchang: Record<string, string> = { 甲: '巳', 乙: '午', 丙: '申', 丁: '酉', 戊: '申', 己: '酉', 庚: '亥', 辛: '子', 壬: '寅', 癸: '卯' };
-const lu: Record<string, string> = { 甲: '寅', 乙: '卯', 丙: '巳', 丁: '午', 戊: '巳', 己: '午', 庚: '申', 辛: '酉', 壬: '亥', 癸: '子' };
 const anlu: Record<string, string> = { 甲: '亥', 乙: '戌', 丙: '申', 丁: '未', 戊: '申', 己: '未', 庚: '巳', 辛: '辰', 壬: '寅', 癸: '丑' };
 const fuxing: Record<string, string> = { 甲: '寅子', 丙: '寅子', 乙: '卯丑', 癸: '卯丑', 戊: '申', 己: '未', 丁: '亥', 庚: '午', 辛: '巳', 壬: '辰' };
-const guoyin: Record<string, string> = { 甲: '戌', 乙: '亥', 丙: '丑', 丁: '寅', 戊: '丑', 己: '寅', 庚: '辰', 辛: '巳', 壬: '未', 癸: '申' };
 const jinyu: Record<string, string> = { 甲: '辰', 乙: '巳', 丙: '未', 丁: '申', 戊: '未', 己: '申', 庚: '戌', 辛: '亥', 壬: '丑', 癸: '寅' };
 const tianchu: Record<string, string> = Object.fromEntries([...stems].map((stem, index) => [stem, lu[stems[(index + 2) % 10]]]));
 const liuxia: Record<string, string> = { 甲: '酉', 乙: '戌', 丙: '未', 丁: '申', 戊: '巳', 己: '午', 庚: '辰', 辛: '卯', 壬: '亥', 癸: '寅' };
 const xueren: Record<string, string> = { 寅: '丑', 卯: '未', 辰: '寅', 巳: '申', 午: '卯', 未: '酉', 申: '辰', 酉: '戌', 戌: '巳', 亥: '亥', 子: '午', 丑: '子' };
-const tiande: Record<string, string> = { 寅: '丁', 卯: '申', 辰: '壬', 巳: '辛', 午: '亥', 未: '甲', 申: '癸', 酉: '寅', 戌: '丙', 亥: '乙', 子: '巳', 丑: '庚' };
 const tiandehe: Record<string, string> = { 寅: '壬', 卯: '巳', 辰: '丁', 巳: '丙', 午: '寅', 未: '己', 申: '戊', 酉: '亥', 戌: '辛', 亥: '庚', 子: '申', 丑: '乙' };
-const combinations: Record<string, string> = { 甲: '己', 乙: '庚', 丙: '辛', 丁: '壬', 戊: '癸', 己: '甲', 庚: '乙', 辛: '丙', 壬: '丁', 癸: '戊' };
-const trines = [
-  { members: '申子辰', yima: '寅', taohua: '酉', jiangxing: '子', huagai: '辰', wangshen: '亥', jiesha: '巳', zaisha: '午', suisha: '未', liue: '卯', tiesaoMale: '寅', tiesaoFemale: '丑', yuede: '壬' },
-  { members: '亥卯未', yima: '巳', taohua: '子', jiangxing: '卯', huagai: '未', wangshen: '寅', jiesha: '申', zaisha: '酉', suisha: '戌', liue: '午', tiesaoMale: '卯', tiesaoFemale: '酉', yuede: '甲' },
-  { members: '寅午戌', yima: '申', taohua: '卯', jiangxing: '午', huagai: '戌', wangshen: '巳', jiesha: '亥', zaisha: '子', suisha: '丑', liue: '酉', tiesaoMale: '巳', tiesaoFemale: '申', yuede: '丙' },
-  { members: '巳酉丑', yima: '亥', taohua: '午', jiangxing: '酉', huagai: '丑', wangshen: '申', jiesha: '寅', zaisha: '卯', suisha: '辰', liue: '子', tiesaoMale: '未', tiesaoFemale: '戌', yuede: '庚' },
-] as const;
+const extraTrineStars = {
+  水局: { suisha: '未', liue: '卯', tiesaoMale: '寅', tiesaoFemale: '丑' },
+  木局: { suisha: '戌', liue: '午', tiesaoMale: '卯', tiesaoFemale: '酉' },
+  火局: { suisha: '丑', liue: '酉', tiesaoMale: '巳', tiesaoFemale: '申' },
+  金局: { suisha: '辰', liue: '子', tiesaoMale: '未', tiesaoFemale: '戌' },
+};
 const dayRules = {
   魁罡: '庚辰 壬辰 戊戌 庚戌', 阴差阳错: '丙子 丁丑 戊寅 辛卯 壬辰 癸巳 丙午 丁未 戊申 辛酉 壬戌 癸亥',
   孤鸾煞: '甲寅 乙巳 丙午 丁巳 戊午 戊申 辛亥 壬子', 十灵日: '甲辰 乙亥 丙辰 丁酉 戊午 庚寅 庚戌 辛亥 壬寅 癸未',
@@ -55,19 +49,11 @@ export type BaziTianGuanMode = 'standard' | 'jingji-variant';
 export type BaziHongYanMode = 'standard' | 'yi-shen' | 'year-and-day';
 export type BaziTongZiMode = 'standard' | 'hour-only' | 'strict-both';
 
-const guandaiYangRen: Record<string, string> = {
-  甲: '卯', 乙: '辰', 丙: '午', 丁: '未', 戊: '午', 己: '未', 庚: '酉', 辛: '戌', 壬: '子', 癸: '丑',
-};
-const stemSchool: Record<string, string> = {
-  甲: '亥', 乙: '午', 丙: '寅', 丁: '酉', 戊: '寅', 己: '酉', 庚: '巳', 辛: '子', 壬: '申', 癸: '卯',
-};
-const stemAcademy: Record<string, string> = {
-  甲: '寅', 乙: '卯', 丙: '巳', 丁: '午', 戊: '巳', 己: '午', 庚: '申', 辛: '酉', 壬: '亥', 癸: '子',
-};
 const zhengSchool: Record<string, string> = { 金: '辛巳', 木: '己亥', 水: '甲申', 土: '戊申', 火: '丙寅' };
 const zhengAcademy: Record<string, string> = { 金: '壬申', 木: '庚寅', 水: '癸亥', 土: '丁亥', 火: '乙巳' };
 
 export interface BaziShenshaOptions {
+  earthRule?: EarthRule;
   yangRenMode?: BaziYangRenMode;
   kongWangMode?: BaziKongWangMode;
   shenshaBaseMode?: BaziShenshaBaseMode;
@@ -80,14 +66,17 @@ export interface BaziShenshaOptions {
 /** 只列已迁移的查法，并保留命中位置、目标干支和起例。 */
 export function calculateBaziShensha(pillars: Pillars, gender?: 'male' | 'female', target?: BaziPillar, options?: BaziShenshaOptions) {
   const entries: Array<{ name: Name; position: PillarName; branch: string; targetKind: '干' | '支' | '柱'; target: string; basis: Basis[] }> = [];
-  const defaultWang = EARTHLY_BRANCHES.find((branch) => getLifeStage(pillars.day.gan, branch) === '帝旺');
+  const earthRule = options?.earthRule ?? pillars.day.earthRule;
+  const lifeStageBranch = (stem: string, stage: '帝旺' | '长生' | '临官') =>
+    EARTHLY_BRANCHES.find((branch) => getLifeStage(stem, branch, { earthRule }) === stage);
+  const defaultWang = lifeStageBranch(pillars.day.gan, '帝旺');
   if (!defaultWang) throw new Error('日干帝旺地支不可用。');
   const yangRenMode = options?.yangRenMode ?? 'all-stems';
   const isYangDay = stems.indexOf(pillars.day.gan) % 2 === 0;
   const wang = yangRenMode === 'yang-only'
     ? (isYangDay ? defaultWang : undefined)
     : yangRenMode === 'all-stems-guandai'
-      ? guandaiYangRen[pillars.day.gan]
+      ? (isYangDay ? defaultWang : YANG_REN_GUANDAI[pillars.day.gan])
       : defaultWang;
   const kongWangMode = options?.kongWangMode ?? 'day';
   const kongWangPillars = kongWangMode === 'day-and-year' ? (['year', 'day'] as const) : (['day'] as const);
@@ -102,13 +91,13 @@ export function calculateBaziShensha(pillars: Pillars, gender?: 'male' | 'female
   const tianGuanMode = options?.tianGuanMode ?? 'standard';
   const hongYanMode = options?.hongYanMode ?? 'standard';
   const tongZiMode = options?.tongZiMode ?? 'standard';
-  const tianYiTable = tianYiMode === 'classical-geng-yinwu' ? tianyiClassicalGeng : tianyi;
+  const tianYi = (stem: string) => tianyiBranches(stem, tianYiMode);
   const tianGuanTable = tianGuanMode === 'jingji-variant' ? tianguanJingji : tianguan;
   const offset = (branch: string, amount: number) => branches[(branches.indexOf(branch) + amount + 12) % 12];
   const group = (branch: string) => {
-    const value = trines.find((item) => item.members.includes(branch));
+    const value = SANHE_SHENSHA[branch];
     if (!value) throw new Error('神煞起例地支无效。');
-    return value;
+    return { ...value, ...extraTrineStars[value.bureau] };
   };
   const season = ['寅卯辰', '巳午未', '申酉戌', '亥子丑'].findIndex((item) => item.includes(pillars.month.zhi));
   if (season < 0) throw new Error('神煞月令地支无效。');
@@ -117,12 +106,13 @@ export function calculateBaziShensha(pillars: Pillars, gender?: 'male' | 'female
     const add = (name: Name, targetKind: '干' | '支' | '柱', basis: Basis[]) => {
       if (basis.length) entries.push({ name, position, branch, targetKind, target: targetKind === '干' ? gan : targetKind === '支' ? branch : ganZhi, basis });
     };
-    const byStem = (table: Record<string, string>): Basis[] => basePillars.flatMap((pillar) => table[pillars[pillar].gan]?.includes(branch) ? [{ pillar, kind: '干' as const, value: pillars[pillar].gan, target: branch }] : []);
+    const byStem = (lookup: (stem: string) => string): Basis[] => basePillars.flatMap((pillar) => lookup(pillars[pillar].gan)?.includes(branch) ? [{ pillar, kind: '干' as const, value: pillars[pillar].gan, target: branch }] : []);
     const dayStem = (target: string): Basis[] => target === branch ? [{ pillar: 'day', kind: '干', value: pillars.day.gan, target }] : [];
     const byBranch = (key: 'yima' | 'taohua' | 'jiangxing' | 'huagai' | 'wangshen' | 'jiesha', excludeSelf = false): Basis[] => basePillars.flatMap((pillar) => (!excludeSelf || pillar !== position) && group(pillars[pillar].zhi)[key] === branch ? [{ pillar, kind: '支' as const, value: pillars[pillar].zhi, target: branch }] : []);
     const yearBranch = (target: string, excludeYear = false): Basis[] => (!excludeYear || position !== 'year') && target === branch ? [{ pillar: 'year', kind: '支', value: pillars.year.zhi, target }] : [];
     const monthBranch = (target: string, targetKind: '干' | '支' | '柱'): Basis[] => (targetKind === '干' ? gan : targetKind === '支' ? branch : ganZhi) === target ? [{ pillar: 'month', kind: '支', value: pillars.month.zhi, target }] : [];
-    for (const [name, table] of [['天乙贵人', tianYiTable], ['天官贵人', tianGuanTable], ['太极贵人', taiji], ['文昌贵人', wenchang], ['福星贵人', fuxing], ['国印贵人', guoyin], ['金舆', jinyu], ['天厨贵人', tianchu]] as const) add(name, '支', byStem(table));
+    for (const [name, table] of [['天乙贵人', tianYi], ['天官贵人', (stem: string) => tianGuanTable[stem]], ['太极贵人', (stem: string) => taiji[stem]], ['文昌贵人', wenchangBranch], ['福星贵人', (stem: string) => fuxing[stem]], ['国印贵人', (stem: string) => GUO_YIN[stem]], ['金舆', (stem: string) => jinyu[stem]], ['天厨贵人', (stem: string) => tianchu[stem]]] as const) add(name, '支', byStem(table));
+    // 禄神、暗禄按固定干支口诀；帝旺羊刃另循所选十二长生口径。
     add('禄神', '支', dayStem(lu[pillars.day.gan]));
     add('暗禄', '支', dayStem(anlu[pillars.day.gan]));
     if (wang) {
@@ -149,7 +139,7 @@ export function calculateBaziShensha(pillars: Pillars, gender?: 'male' | 'female
     add('吊客', '支', yearBranch(offset(pillars.year.zhi, -2)));
     add('病符', '支', yearBranch(offset(pillars.year.zhi, -1), true));
     add('披麻', '支', yearBranch(offset(pillars.year.zhi, -3)));
-    for (const [name, target] of [['天德贵人', tiande[pillars.month.zhi]], ['天德合', tiandehe[pillars.month.zhi]], ['月德贵人', group(pillars.month.zhi).yuede], ['月德合', combinations[group(pillars.month.zhi).yuede]]] as const) {
+    for (const [name, target] of [['天德贵人', MONTH_TIAN_DE[pillars.month.zhi]], ['天德合', tiandehe[pillars.month.zhi]], ['月德贵人', group(pillars.month.zhi).yuede], ['月德合', TIAN_GAN_HE[group(pillars.month.zhi).yuede as HeavenlyStem]?.partner]] as const) {
       const kind = stems.includes(target) ? '干' as const : '支' as const;
       add(name, kind, monthBranch(target, kind));
     }
@@ -160,15 +150,19 @@ export function calculateBaziShensha(pillars: Pillars, gender?: 'male' | 'female
     const academy: Record<string, string> = { 金: '申', 木: '寅', 水: '亥', 土: '亥', 火: '巳' };
     const nayinBasis = (targetBranch: string): Basis[] => position !== 'year' && targetBranch === branch ? [{ pillar: 'year', kind: '纳音', value: pillars.year.naYin, target: targetBranch }] : [];
     const zhengBasis = (targetGanZhi: string): Basis[] => position !== 'year' && targetGanZhi === ganZhi ? [{ pillar: 'year', kind: '纳音', value: pillars.year.naYin, target: targetGanZhi }] : [];
+    const byStemStage = (stage: '长生' | '临官'): Basis[] => basePillars.flatMap((pillar) => {
+      const stem = pillars[pillar].gan;
+      return lifeStageBranch(stem, stage) === branch ? [{ pillar, kind: '干', value: stem, target: branch }] : [];
+    });
     if (xueTangMode === 'stem-changsheng') {
-      add('学堂', '支', byStem(stemSchool));
-      add('词馆', '支', byStem(stemAcademy));
+      add('学堂', '支', byStemStage('长生'));
+      add('词馆', '支', byStemStage('临官'));
     } else if (xueTangMode === 'zheng-xuetang') {
       add('学堂', '柱', zhengBasis(zhengSchool[nayinElement]));
       add('词馆', '柱', zhengBasis(zhengAcademy[nayinElement]));
     } else if (xueTangMode === 'nayin-and-stem') {
-      add('学堂', '支', [...nayinBasis(school[nayinElement]), ...byStem(stemSchool)]);
-      add('词馆', '支', [...nayinBasis(academy[nayinElement]), ...byStem(stemAcademy)]);
+      add('学堂', '支', [...nayinBasis(school[nayinElement]), ...byStemStage('长生')]);
+      add('词馆', '支', [...nayinBasis(academy[nayinElement]), ...byStemStage('临官')]);
     } else {
       add('学堂', '支', nayinBasis(school[nayinElement]));
       add('词馆', '支', nayinBasis(academy[nayinElement]));
@@ -244,6 +238,7 @@ export function calculateBaziShensha(pillars: Pillars, gender?: 'male' | 'female
       : '羊刃兼取阴干';
   const kongWangRuleText = kongWangMode === 'day-and-year' ? '空亡同时采用年柱与日柱旬空' : '空亡仅采用日柱旬空';
   const extraRuleParts: string[] = [];
+  if (earthRule && earthRule !== 'follow-fire') extraRuleParts.push('十二长生起例沿用盘内土行设置，禄神、暗禄与纳音条目采用固定口诀');
   if (shenshaBaseMode === 'day-only') extraRuleParts.push('贵人与三合神煞仅以日柱起例');
   else if (shenshaBaseMode === 'year-only') extraRuleParts.push('贵人与三合神煞仅以年柱起例');
   if (xueTangMode === 'stem-changsheng') extraRuleParts.push('学堂词馆按十天干十二长生/临官查');

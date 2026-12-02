@@ -33,6 +33,20 @@ function isSelectMenuTarget(target: EventTarget | null): boolean {
   return target instanceof Element && Boolean(target.closest('[data-ui-select-menu="true"]'));
 }
 
+let mountedDialogContents = 0;
+
+function DialogBodyLock() {
+  React.useLayoutEffect(() => {
+    const body = typeof document === 'undefined' ? null : document.body;
+    if (!body) return;
+    if (++mountedDialogContents === 1) body.classList.add('has-workspace-dialog');
+    return () => {
+      if (--mountedDialogContents === 0) body.classList.remove('has-workspace-dialog');
+    };
+  }, []);
+  return null;
+}
+
 export const DialogContent = React.forwardRef<
   React.ComponentRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
@@ -98,6 +112,7 @@ export const DialogContent = React.forwardRef<
           )}
           {...props}
         >
+        <DialogBodyLock />
         {showClose ? (
           <div
             aria-hidden="true"

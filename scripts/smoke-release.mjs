@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -13,7 +14,15 @@ const cwd = resolve(mcpDir, '..');
 const licenses = bundleLicenseEntries(resolve(import.meta.dirname, '..'));
 const env = { ...getDefaultEnvironment(), NODE_PATH: '', NODE_OPTIONS: '', ENABLED_METHODS: '' };
 
-for (const cli of [cliPath, join(skillDir, 'scripts/mingyu.mjs')]) {
+const skillCliPath = join(skillDir, 'scripts/mingyu.mjs');
+const sha256 = async (filePath) => createHash('sha256').update(await readFile(filePath)).digest('hex');
+assert.equal(
+  await sha256(skillCliPath),
+  await sha256(cliPath),
+  'Skill 包内 mingyu.mjs 与独立发布包 SHA-256 不一致',
+);
+
+for (const cli of [cliPath, skillCliPath]) {
   const banner = (await readFile(cli, 'utf8')).split('*/', 1)[0];
   for (const { name, data } of licenses) {
     assert.ok(banner.includes(`${name}\n\n${data.toString('utf8').trimEnd()}`), `${cli} 缺少许可声明 ${name}`);

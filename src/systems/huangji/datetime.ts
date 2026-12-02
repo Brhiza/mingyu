@@ -1,11 +1,11 @@
 // Beijing-time annual, monthly, daily and hourly hexagrams.
 import { SolarTerm } from 'tyme4ts';
+import { getSolarTermBoundaries } from '../calendar';
 import { NEXT_AFTER_CARDINAL, getHexagramByShortName, getHexagramByBinary, summarizeHexagram, toBottomUpLines, fromBottomUpLines } from './hexagram';
 import { HUANGJI_CIRCLE_HEXAGRAMS, calculateStandardHuangjiForecast, type HuangjiHexagramSummary } from './standard';
 const MILLISECONDS_PER_DAY = 86_400_000;
 
-// tyme4ts returns solar terms in China standard time. Preserve years 1–99.
-function resolveSolarTermTimestamp(term: ReturnType<typeof SolarTerm.fromIndex>) {
+function resolveLegacySolarTermTimestamp(term: ReturnType<typeof SolarTerm.fromIndex>) {
   const time = term.getJulianDay().getSolarTime();
   const date = new Date(0);
   date.setUTCFullYear(time.getYear(), time.getMonth() - 1, time.getDay());
@@ -131,6 +131,7 @@ function formatBeijingDateTime(beijing: Date): string {
 export function resolveCalendar(
   date: Date,
   termReferenceDate: Date = date,
+  options?: { legacyHistoricalTerms?: boolean },
 ): HuangjiDateTimeForecast['civilTime'] & HuangjiDateTimeForecast['calendar'] {
   const beijing = getBeijingDate(date);
   const year = beijing.getUTCFullYear();
@@ -140,33 +141,37 @@ export function resolveCalendar(
   const minute = beijing.getUTCMinutes();
   const second = beijing.getUTCSeconds();
   const targetTimestamp = termReferenceDate.getTime();
-  const candidates: Array<{
-    forecastYear: number;
-    index: number;
-    name: string;
-    utcTimestamp: number;
-  }> = [];
-
-  // 索引 0 属于上一公历年的冬至，目标年份只需再查看下一轮的冬至、
-  // 小寒。避免为极端年份预取整个下一轮节气而越过历表上界。
-  for (const forecastYear of [year, year + 1]) {
-    const firstIndex = forecastYear === 1 ? 1 : 0;
-    const lastIndex = forecastYear === year ? 23 : 1;
-    for (let index = firstIndex; index <= lastIndex; index += 1) {
-      const term = SolarTerm.fromIndex(forecastYear, index);
-      candidates.push({
-        forecastYear,
-        index,
-        name: term.getName(),
-        utcTimestamp: resolveSolarTermTimestamp(term),
-      });
+  let activeTerm: { year: number; index: number; name: string; utcTimestamp: number } | undefined;
+  if (options?.legacyHistoricalTerms) {
+    const candidates: Array<{ year: number; index: number; name: string; utcTimestamp: number }> = [];
+    for (const forecastYear of [year, year + 1]) {
+      const firstIndex = forecastYear === 1 ? 1 : 0;
+      const lastIndex = forecastYear === year ? 23 : 1;
+      for (let index = firstIndex; index <= lastIndex; index += 1) {
+        const term = SolarTerm.fromIndex(forecastYear, index);
+        candidates.push({
+          year: forecastYear,
+          index,
+          name: term.getName(),
+          utcTimestamp: resolveLegacySolarTermTimestamp(term),
+        });
+      }
+    }
+    activeTerm = candidates
+      .filter((term) => term.utcTimestamp <= targetTimestamp)
+      .sort((left, right) => right.utcTimestamp - left.utcTimestamp)[0];
+  } else {
+    const active = getSolarTermBoundaries(targetTimestamp).active;
+    if (active) {
+      activeTerm = {
+        year: active.term.getYear(),
+        index: active.term.getIndex(),
+        name: active.term.getName(),
+        utcTimestamp: active.utcTimestamp,
+      };
     }
   }
-
-  const active = candidates
-    .filter((term) => term.utcTimestamp <= targetTimestamp)
-    .sort((left, right) => right.utcTimestamp - left.utcTimestamp)[0];
-  if (!active) {
+  if (!activeTerm || (activeTerm.year === 1 && activeTerm.index === 0)) {
     if (year === 1) {
       throw new Error('历表仅支持公元 1 年小寒起（0001-01-06 前的跨年冬至段受历表下界限制暂不支持）。');
     }
@@ -174,9 +179,9 @@ export function resolveCalendar(
   }
 
   const actualDayInSolarTerm =
-    Math.floor((targetTimestamp - active.utcTimestamp) / MILLISECONDS_PER_DAY) + 1;
+    Math.floor((targetTimestamp - activeTerm.utcTimestamp) / MILLISECONDS_PER_DAY) + 1;
   const mappedDayInSolarTerm = Math.max(1, Math.min(actualDayInSolarTerm, 15));
-  const dayOfYear = active.index * 15 + mappedDayInSolarTerm;
+  const dayOfYear = activeTerm.index * 15 + mappedDayInSolarTerm;
   const monthIndex = Math.floor((dayOfYear - 1) / 30) + 1;
   const dayOfMonth = ((dayOfYear - 1) % 30) + 1;
   const hourSegment = Math.floor(hour / 4) + 1;
@@ -192,8 +197,8 @@ export function resolveCalendar(
     hour,
     minute,
     second,
-    forecastYear: active.forecastYear,
-    activeSolarTerm: active.name,
+    forecastYear: activeTerm.year,
+    activeSolarTerm: activeTerm.name,
     actualDayInSolarTerm,
     mappedDayInSolarTerm,
     monthIndex,
@@ -208,6 +213,7 @@ export function resolveCalendar(
 export function calculateHuangjiDateTimeForecast(
   date: Date,
   termReferenceDate?: Date,
+  options?: { legacyHistoricalTerms?: boolean },
 ): HuangjiDateTimeForecast {
   if (!(date instanceof Date) || Number.isNaN(date.getTime())) {
     throw new Error('皇极经世年月日时起盘时间不是有效日期。');
@@ -219,7 +225,7 @@ export function calculateHuangjiDateTimeForecast(
     throw new Error('皇极经世实际占时不是有效日期。');
   }
 
-  const resolved = resolveCalendar(date, termReferenceDate);
+  const resolved = resolveCalendar(date, termReferenceDate, options);
   const referenceDateTime = termReferenceDate
     ? formatBeijingDateTime(getBeijingDate(termReferenceDate))
     : undefined;

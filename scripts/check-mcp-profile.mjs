@@ -20,6 +20,7 @@ const expectedDictionaryModules = [
 ];
 assert.deepEqual(dictionaryModules.sort(), expectedDictionaryModules.sort(), '独立 MCP 应只按需打包 2 个字库索引与 64 个字库分片');
 
+const { version: packageVersion } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 const scratch = await mkdtemp(join(tmpdir(), 'mingyu-mcp-standalone-'));
 let client;
 try {
@@ -28,6 +29,7 @@ try {
     env: { ...getDefaultEnvironment(), NODE_PATH: '', NODE_OPTIONS: '' }, stderr: 'pipe' });
   client = new Client({ name: 'mingyu-standalone-check', version: '1' });
   await client.connect(transport);
+  assert.equal(client.getServerVersion()?.version, packageVersion, 'MCP server version 应与 package.json 一致');
   const { tools } = await client.listTools();
   const names = tools.map((tool) => tool.name);
   assert.deepEqual(names, [...Object.keys(methodExamples), 'reprompt', 'prompt_catalog']);

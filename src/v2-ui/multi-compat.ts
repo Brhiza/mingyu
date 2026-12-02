@@ -3,12 +3,14 @@ import { applyGlobalRulesToPayload, loadGlobalRules } from '../web-settings';
 import { runCalculateInBackground } from '../workers/calc-runner';
 import {
   getSynastryRelationshipOption,
+  isSynastryRelationship,
   type SynastryRelationship,
 } from '../systems/focus-presets';
 import type { PersonalCase } from './cases-store';
 import { resultInputKey } from './result-cache';
 import { NON_CLASSICS_METHODS } from '../method-registry';
 import { buildCompatibilityChartPayload } from './chart-payloads';
+import { formatCompatPrecisionNote, inspectPersonBirthCompleteness } from './birth-completeness';
 import type { CompatibilityChartTabId } from './chart-tabs';
 import type { calculateAshtakoota } from '../systems/vedic/ashtakoota';
 
@@ -46,7 +48,7 @@ export const COMPAT_SYSTEM_META: Record<
 const STORAGE_KEY = 'mingyu.v2.compatSystems';
 
 export function normalizeCompatSystems(ids: readonly string[]): CompatibilityChartTabId[] {
-  const valid = new Set(ids.filter((id): id is CompatibilityChartTabId => id in COMPAT_SYSTEM_META));
+  const valid = new Set(ids);
   const ordered = ALL_COMPAT_SYSTEMS.filter((id) => valid.has(id));
   return ordered.length > 0 ? ordered : [...ALL_COMPAT_SYSTEMS];
 }
@@ -90,6 +92,13 @@ export interface CompatOverviewCard {
   label: string;
   headline: string;
   highlights: string[];
+  precisionNote?: string;
+}
+
+export interface CompatOverviewError {
+  systemId: CompatibilityChartTabId;
+  label: string;
+  reason: string;
 }
 
 export interface MultiCompatData {
@@ -100,7 +109,43 @@ export interface MultiCompatData {
   relationshipLabel: string;
   selectedSystems: CompatibilityChartTabId[];
   cards: CompatOverviewCard[];
-  computedResults: Record<string, CompatComputedEntry>;
+  errors: CompatOverviewError[];
+  computedResults: Partial<Record<CompatibilityChartTabId, CompatComputedEntry>>;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function restoreMultiCompatData(value: unknown, person1?: PersonalCase, person2?: PersonalCase): MultiCompatData | undefined {
+  if (!isRecord(value) || value.kind !== 'multi-compat' ||
+      typeof value.person1Name !== 'string' || typeof value.person2Name !== 'string' ||
+      typeof value.relationship !== 'string' || !isSynastryRelationship(value.relationship) ||
+      typeof value.relationshipLabel !== 'string' ||
+      !Array.isArray(value.selectedSystems) || !value.selectedSystems.length ||
+      !Array.isArray(value.cards) || !isRecord(value.computedResults)) return;
+
+  const selected = new Set(value.selectedSystems);
+  if (selected.size !== value.selectedSystems.length ||
+      value.selectedSystems.some((id) => typeof id !== 'string' || !Object.hasOwn(COMPAT_SYSTEM_META, id))) return;
+  const pending = new Set(selected);
+  const p1 = person1 && inspectPersonBirthCompleteness(person1);
+  const p2 = person2 && inspectPersonBirthCompleteness(person2);
+  for (const card of value.cards) {
+    if (!isRecord(card) || !pending.delete(card.systemId) || typeof card.label !== 'string' ||
+        typeof card.headline !== 'string' || !card.headline.trim() || !Array.isArray(card.highlights) ||
+        card.highlights.some((line) => typeof line !== 'string') ||
+        (card.precisionNote !== undefined && typeof card.precisionNote !== 'string')) return;
+    const id = card.systemId as CompatibilityChartTabId;
+    const entry = value.computedResults[id];
+    if (!isRecord(entry) || entry.systemId !== id || !isRecord(entry.payload) || !isRecord(entry.result)) return;
+    if (p1 && p2 && (card.precisionNote ?? null) !== formatCompatPrecisionNote(p1, p2, id)) return;
+  }
+  const errors = value.errors === undefined ? [] : value.errors;
+  if (!Array.isArray(errors) || errors.some((error) => !isRecord(error) || !pending.delete(error.systemId) ||
+      typeof error.label !== 'string' || typeof error.reason !== 'string')) return;
+  if (pending.size || Object.keys(value.computedResults).length !== value.cards.length) return;
+  return { ...(value as unknown as Omit<MultiCompatData, 'errors'>), errors };
 }
 
 function summarizeEntry(
@@ -174,7 +219,7 @@ function summarizeEntry(
       highlights: [
         coreKootas.map(({ label, score, maxScore }) => `${label} ${score}/${maxScore}`).join(' · '),
         syn.manglikSummary,
-        syn.warnings.find((warning) => warning !== syn.manglikSummary) ?? syn.cancellationReasons.find((reason) => reason !== syn.manglikSummary),
+        syn.warnings?.find((warning) => warning !== syn.manglikSummary) ?? syn.cancellationReasons?.find((reason) => reason !== syn.manglikSummary),
       ].filter((line): line is string => Boolean(line)),
     };
   }
@@ -247,22 +292,26 @@ export function assembleMultiCompatResult(params: {
   computedMap: Partial<Record<CompatibilityChartTabId, CompatComputedEntry>>;
   relationship: SynastryRelationship;
   question: string;
+  errors?: CompatOverviewError[];
 }) {
-  const { person1, person2, selectedSystems, computedMap, relationship, question } = params;
+  const { person1, person2, selectedSystems, computedMap, relationship, question, errors = [] } = params;
   const p1Name = person1.name?.trim() || '命主一';
   const p2Name = person2.name?.trim() || '命主二';
   const relOpt = getSynastryRelationshipOption(relationship);
   const cards: CompatOverviewCard[] = [];
   const sections: string[] = [];
+  const p1 = inspectPersonBirthCompleteness(person1);
+  const p2 = inspectPersonBirthCompleteness(person2);
 
   for (const id of selectedSystems) {
     const entry = computedMap[id];
     if (!entry) continue;
-    cards.push(summarizeEntry(id, entry));
+    const precisionNote = formatCompatPrecisionNote(p1, p2, id);
+    cards.push({ ...summarizeEntry(id, entry), ...(precisionNote ? { precisionNote } : {}) });
     const rawText = entry.result.prompt?.text ?? '';
     const cleaned = cleanSubSystemPrompt(rawText, typeof entry.payload.question === 'string' ? entry.payload.question : '');
-    if (cleaned) {
-      sections.push(`## 【${COMPAT_SYSTEM_META[id].label}】\n${cleaned}`);
+    if (cleaned || precisionNote) {
+      sections.push([`## 【${COMPAT_SYSTEM_META[id].label}】`, precisionNote, cleaned].filter(Boolean).join('\n'));
     }
   }
 
@@ -270,7 +319,8 @@ export function assembleMultiCompatResult(params: {
 
   const promptText = [
     promptHeader,
-    `【合盘总览原则】\n1. 已包含 ${cards.map((c) => c.label).join('、')} 共 ${cards.length} 门独立体系；请先逐体系交代关键依据，再整合成面向「${relOpt.label}」场景的相处建议。\n2. 各体系独立推演，严禁编造跨体系百分比或打分公式；未知时辰字段已在对应分盘中注明范围边界。`,
+    `【合盘总览原则】\n1. 请基于已完成的体系逐项交代依据，再给出「${relOpt.label}」场景的相处建议。\n2. 各体系独立推演，严禁编造跨体系百分比或打分公式，并保留各体系的估算说明。`,
+    errors.length ? `【计算失败】\n${errors.map((error) => error.label).join('、')}。这些体系缺少盘面依据。` : '',
     ...sections,
     `【任务与提问】\n${question.trim() || `请综合以上多体系合盘依据，分析两人「${relOpt.label}」关系的相处模式、主要契合与磨合重点，并给出务实建议。`}`,
   ]
@@ -285,7 +335,8 @@ export function assembleMultiCompatResult(params: {
     relationshipLabel: relOpt.label,
     selectedSystems: [...selectedSystems],
     cards,
-    computedResults: computedMap as Record<string, CompatComputedEntry>,
+    errors,
+    computedResults: computedMap,
   };
 
   return {
@@ -294,7 +345,7 @@ export function assembleMultiCompatResult(params: {
       title: `综合合盘（${p1Name} × ${p2Name}）`,
       lines: cards.map((c) => `${c.label}：${c.headline}`),
     },
-    prompt: { text: promptText },
+    prompt: { text: cards.length ? promptText : '' },
   };
 }
 
@@ -327,14 +378,18 @@ export async function runMultiCompat(params: {
     includeClassics?: boolean;
     cache: Map<string, CompatComputedEntry>;
     referenceTime?: string;
+    retry?: { systemId: CompatibilityChartTabId; previous: MultiCompatData };
   };
 }) {
   const { person1, person2, selectedSystems, relationship, question, options } = params;
   const rules = loadGlobalRules();
-  const computedMap: Partial<Record<CompatibilityChartTabId, CompatComputedEntry>> = {};
+  const { retry } = options;
+  const computedMap = { ...retry?.previous.computedResults };
+  const errors = (retry?.previous.errors ?? []).filter(({ systemId }) => systemId !== retry?.systemId);
+  const pending = retry ? [retry.systemId] : selectedSystems;
 
-  await Promise.all(
-    selectedSystems.map(async (id) => {
+  const settled = await Promise.allSettled(
+    pending.map(async (id) => {
       const rawPayload = buildCompatibilityChartPayload(person1, person2, id, question, {
         relationship,
         flowYear: options.flowYear,
@@ -343,25 +398,35 @@ export async function runMultiCompat(params: {
       });
       const payload = normalizeCompatibilityPayload(id, rawPayload, Boolean(options.includeClassics), rules);
       const cacheKey = resultInputKey(id, payload, rules.prompt);
-      const hit = options.cache.get(cacheKey);
-      if (hit) {
-        computedMap[id] = hit;
-        return;
-      }
+      const hit = retry ? undefined : options.cache.get(cacheKey);
+      if (hit) return hit;
       const res = (await runCalculateInBackground(id, payload, {
         promptGuidance: rules.prompt,
       })) as CompatComputedEntry['result'];
       const entry: CompatComputedEntry = { systemId: id, payload, result: res };
       options.cache.set(cacheKey, entry);
-      computedMap[id] = entry;
+      return entry;
     }),
   );
+
+  settled.forEach((item, index) => {
+    const systemId = pending[index]!;
+    if (item.status === 'fulfilled') {
+      computedMap[systemId] = item.value;
+    } else {
+      const message = item.reason instanceof Error ? item.reason.message.trim() : '';
+      const line = message.split('\n', 1)[0] ?? '';
+      const reason = line.length > 1 ? (line.length > 64 ? `${line.slice(0, 63)}…` : line) : '排盘失败';
+      errors.push({ systemId, label: COMPAT_SYSTEM_META[systemId].label, reason });
+    }
+  });
 
   const assembled = assembleMultiCompatResult({
     person1,
     person2,
     selectedSystems,
     computedMap,
+    errors,
     relationship,
     question,
   });

@@ -18,11 +18,12 @@ import {
   X,
 } from 'lucide-react';
 import type { PersonalCase } from '../../v2-ui/cases-store';
+import { BUILTIN_AI_BASE_URL } from '../../ai';
 import type { AgentChatSession, AgentToolTrace } from '../../web-agent';
 import {
   activateWebAiProfile,
   getActiveWebAiProfileId,
-  isWebAiConfigured,
+  isChatAgentConfigured,
   loadWebAiProfiles,
   readWebAiConfig,
   type AiConfigProfile,
@@ -352,6 +353,11 @@ export function AgentChatPanel({
   const [profiles, setProfiles] = React.useState<AiConfigProfile[]>(() => loadWebAiProfiles());
   const [activeProfileId, setActiveProfileId] = React.useState<string | null>(() => getActiveWebAiProfileId());
   const scrollRef = React.useRef<HTMLDivElement>(null);
+  const nearBottomRef = React.useRef(true);
+  const mountedRef = React.useRef(true);
+  React.useEffect(() => () => {
+    mountedRef.current = false;
+  }, []);
   const [composerFocused, setComposerFocused] = React.useState(false);
   const { isMobileViewport, visualBottomY, keyboardOpen } =
     useMobileViewportKeyboard(composerFocused);
@@ -366,7 +372,8 @@ export function AgentChatPanel({
   }, []);
 
   const aiConfig = readWebAiConfig();
-  const configured = isWebAiConfigured(aiConfig);
+  const isBuiltinMode = aiConfig.baseUrl.trim() === BUILTIN_AI_BASE_URL;
+  const configured = isChatAgentConfigured(aiConfig);
   const isHomeHero = variant === 'home-hero';
   const useLocalRouter =
     isHomeHero && !onlineAiActive && Boolean(onApplyLocalAgentRecommendation);
@@ -377,11 +384,14 @@ export function AgentChatPanel({
     setDraft('');
   }, [session.id]);
 
+  React.useLayoutEffect(() => {
+    nearBottomRef.current = true;
+  }, [session.id]);
+
   React.useEffect(() => {
     const el = scrollRef.current;
-    if (!el) return;
-    el.scrollTop = el.scrollHeight;
-  }, [session.messages, statusText]);
+    if (el && nearBottomRef.current) el.scrollTop = el.scrollHeight;
+  }, [session.id, session.messages, statusText]);
 
   const handleSubmit = async (textOverride?: string) => {
     const content = (textOverride ?? draft).trim();
@@ -395,6 +405,7 @@ export function AgentChatPanel({
           import('../../router-model/features'),
         ]);
         const plan = await runLocalAgentPlan(content);
+        if (!mountedRef.current) return;
         const extracted = plan.analysis.extractedBirth;
         const topMethod = plan.routing.recommendations[0]?.method ?? 'bazi';
         const resolvedMethod: MethodId =
@@ -416,7 +427,7 @@ export function AgentChatPanel({
           attachedCaseId: session.attachedCaseId,
         });
       } finally {
-        setIsLocalRouting(false);
+        if (mountedRef.current) setIsLocalRouting(false);
       }
       return;
     }
@@ -461,7 +472,7 @@ export function AgentChatPanel({
     const prevCount = prevMsgCountRef.current;
     prevMsgCountRef.current = session.messages.length;
     if (!isHomeHero || window.innerWidth >= 680) return;
-    if (session.messages.length > prevCount) {
+    if (nearBottomRef.current && session.messages.length > prevCount) {
       const container = scrollRef.current;
       container?.lastElementChild?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
@@ -546,6 +557,9 @@ export function AgentChatPanel({
       {hasMessages || !isHomeHero ? (
         <div
           ref={scrollRef}
+          onScroll={({ currentTarget: el }) => {
+            nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          }}
           className={cn(
             'flex flex-col gap-5 px-1 py-2',
             isHomeHero
@@ -602,7 +616,9 @@ export function AgentChatPanel({
                     </details>
                   ) : null}
 
-                  {msg.content ? (
+                  {msg.content ? msg.status === 'streaming' ? (
+                    <p className="m-0 whitespace-pre-wrap break-words text-[14px] leading-relaxed">{msg.content}</p>
+                  ) : (
                     <AgentMarkdown
                       content={msg.content}
                       className="!max-h-none !border-0 !bg-transparent !p-0 text-[14px] leading-relaxed"
@@ -703,7 +719,9 @@ export function AgentChatPanel({
                 ? '输入想问的事，或贴入生辰…'
                 : configured
                   ? '输入想问的事…'
-                  : '请先在「接入 AI」配置模型后使用'
+                  : isBuiltinMode
+                    ? '站内内置 AI 仅支持盘面解读；多轮对话请配置自定义接口'
+                    : '请先在「接入 AI」配置模型后使用'
             }
             aria-label="输入想问的事"
             onFocus={() => setComposerFocused(true)}

@@ -1,10 +1,13 @@
 import {
+  appendBoardTriggerButton,
   asArray,
   asNumber,
   asRecord,
   asString,
   createBoardDetailBar,
   createBoardHeader,
+  createBoardSection,
+  createMiniCardGrid,
   createBoardModalTrigger,
   createMetaGrid,
   el,
@@ -81,34 +84,6 @@ function getStemPalaceStatus(stem: string, gong: number): 'is-xingmu' | 'is-jixi
   return '';
 }
 
-function calculateAnGanMap(
-  palaces: QimenPalaceView[],
-  zhiShiDoor: string,
-  hourGan: string,
-  isYangDun: boolean,
-): Map<number, string> {
-  const map = new Map<number, string>();
-  if (!zhiShiDoor || !hourGan) return map;
-  const zhiShiPalace = palaces.find((p) => p.door === zhiShiDoor);
-  if (!zhiShiPalace) return map;
-
-  const stemOrder = ['戊', '己', '庚', '辛', '壬', '癸', '丁', '丙', '乙'];
-  const actualStem = hourGan === '甲' ? '戊' : hourGan;
-  const startStemIndex = stemOrder.indexOf(actualStem);
-  if (startStemIndex === -1) return map;
-
-  const luoShuSeq = isYangDun ? [1, 2, 3, 4, 5, 6, 7, 8, 9] : [9, 8, 7, 6, 5, 4, 3, 2, 1];
-  const startGongPos = luoShuSeq.indexOf(zhiShiPalace.gong);
-  if (startGongPos === -1) return map;
-
-  for (let i = 0; i < 9; i++) {
-    const gong = luoShuSeq[(startGongPos + i) % 9];
-    const stem = stemOrder[(startStemIndex + i) % 9];
-    map.set(gong, stem);
-  }
-  return map;
-}
-
 interface QimenPalaceView {
   gong: number;
   name: string;
@@ -172,7 +147,7 @@ function parseQimenPalace(
     isMenPo: Boolean(doorEl && palaceEl && checkWuxingKe(doorEl, palaceEl)),
     stemStatus: getStemPalaceStatus(tianStem, gong),
     companionStatus: getStemPalaceStatus(companionStem, gong),
-    anGan: '',
+    anGan: asString(asRecord(raw.anGan)?.stem) ?? '',
   };
 }
 
@@ -295,7 +270,7 @@ function renderQimenDetail(
     const termRow = el('div', 'wb-chip-wrap');
     termRow.style.marginTop = '8px';
     for (const termName of new Set(lookupCandidates)) {
-      termRow.append(createTermTrigger(termName, termName, 'wb-badge wb-badge-neutral'));
+      termRow.append(createTermTrigger(termName, termName, 'wb-badge wb-badge-neutral', { category: '奇门' }));
     }
     detailBox.append(termRow);
   }
@@ -341,13 +316,6 @@ function renderQimen(container: HTMLElement, data: UnknownRecord): boolean {
     if (parsed) palaceMap.set(parsed.gong, parsed);
   }
   if (palaceMap.size === 0) return false;
-
-  const hourGan = (asString(ganzhi?.hour) ?? '').slice(0, 1);
-  const anGanMap = calculateAnGanMap([...palaceMap.values()], zhiShi, hourGan, isYang);
-  for (const [gong, anGan] of anGanMap) {
-    const p = palaceMap.get(gong);
-    if (p) p.anGan = anGan;
-  }
 
   const insights = asArray(data.palaceInsights)
     .map((item) => {
@@ -621,6 +589,17 @@ function getXkStarTimeliness(star: number | undefined, yun: number | undefined):
   return { label: '退', cls: 'is-tui' };
 }
 
+const flowStarFields = [
+  ['yearStar', '年'], ['monthStar', '月'], ['dayStar', '日'], ['hourStar', '时'],
+] as const;
+
+function formatFlowStars(palace: UnknownRecord, verbose = false): string[] {
+  return flowStarFields.flatMap(([field, label]) => {
+    const star = asNumber(palace[field]);
+    return star === undefined ? [] : [verbose ? `流${label} ${star}` : `${label}${star}`];
+  });
+}
+
 function renderXuankong(container: HTMLElement, data: UnknownRecord): boolean {
   const charts = asArray(data.charts);
   const chart = asRecord(charts[0]);
@@ -774,18 +753,7 @@ function renderXuankong(container: HTMLElement, data: UnknownRecord): boolean {
     // 底部：宫名卦象方位 + 流年流月飞星
     const foot = el('div', 'qm-cell-foot');
     foot.append(el('span', 'qm-palace-name', `${LUOSHU_TRIGRAM_SYMBOL[earth] ?? ''}${asString(p.name) ?? ''}·${earth}`));
-    const yStar = asNumber(p.yearStar);
-    const mFly = asNumber(p.monthStar);
-    const dFly = asNumber(p.dayStar);
-    const hFly = asNumber(p.hourStar);
-    const ymText = [
-      yStar !== undefined ? `年${yStar}` : '',
-      mFly !== undefined ? `月${mFly}` : '',
-      dFly !== undefined ? `日${dFly}` : '',
-      hFly !== undefined ? `时${hFly}` : '',
-    ]
-      .filter(Boolean)
-      .join(' ');
+    const ymText = formatFlowStars(p).join(' ');
     if (ymText) {
       foot.append(el('span', 'qm-palace-dir', ymText));
     }
@@ -799,17 +767,6 @@ function renderXuankong(container: HTMLElement, data: UnknownRecord): boolean {
   container.append(grid, detailSheet.element);
   selectEarth(5);
 
-  const castleGate = asRecord(chart.castleGate);
-  const cgCandidates = asArray(castleGate?.candidates).map(asRecord).filter((x): x is UnknownRecord => Boolean(x));
-  const cgText = cgCandidates.length > 0
-    ? cgCandidates
-        .map(
-          (c) =>
-            `${asString(c.role) ?? ''}：${asString(c.mountain) ?? ''}（${asString(c.gongName) ?? ''}宫·运星${asNumber(c.yunStar) ?? ''}${asString(c.flyDirection) ?? ''}→到星${asNumber(c.arrivalStar) ?? ''}，${asString(c.status) ?? ''}）`,
-        )
-        .join('；')
-    : undefined;
-
   const arrivalText = arrival
     ? `山星${arrival.shanToMountain ? '到山' : '未到山'} · 向星${arrival.xiangToFacing ? '到向' : '未到向'}`
     : undefined;
@@ -820,63 +777,70 @@ function renderXuankong(container: HTMLElement, data: UnknownRecord): boolean {
   ]);
   if (xkMeta) container.append(xkMeta);
 
-  if (cgCandidates.length > 0 || combinations.length > 0) {
-    const xkBar = createBoardDetailBar([
-      createBoardModalTrigger(
-        '城门诀与挨星格局',
-        '玄空城门诀与全盘挨星格局详析',
-        () => {
-          const frag = document.createDocumentFragment();
-          if (cgCandidates.length > 0) {
-            const sec = el('div', 'lr-section');
-            sec.append(el('h4', 'lr-section-title', '城门诀推演'));
-            const list = el('div', 'wb-computed-list');
-            for (const c of cgCandidates) {
-              const card = el('div', `wb-computed-item ${asString(c.status)?.includes('可用') ? 'is-good' : ''}`.trim());
-              card.append(
-                el(
-                  'strong',
-                  'wb-computed-title',
-                  `${asString(c.role) ?? '城门'}：${asString(c.mountain) ?? ''}（${asString(c.gongName) ?? ''}宫）`,
-                ),
-              );
-              card.append(
-                el(
-                  'p',
-                  'wb-computed-desc',
-                  `运星${asNumber(c.yunStar) ?? ''}${asString(c.flyDirection) ?? ''} → 到星${asNumber(c.arrivalStar) ?? ''}，${asString(c.status) ?? ''}`,
-                ),
-              );
-              list.append(card);
-            }
-            sec.append(list);
-            frag.append(sec);
-          }
-          if (combinations.length > 0) {
-            const sec = el('div', 'lr-section');
-            sec.append(el('h4', 'lr-section-title', `全盘挨星格局（共 ${combinations.length} 项）`));
-            const list = el('div', 'wb-computed-list');
-            for (const c of combinations) {
-              const card = el(
-                'div',
-                `wb-computed-item ${asString(c.kind) === 'auspicious' ? 'is-good' : 'is-bad'}`,
-              );
-              card.append(el('strong', 'wb-computed-title', asString(c.name) ?? '挨星格局'));
-              if (asString(c.note)) card.append(el('p', 'wb-computed-desc', asString(c.note)));
-              list.append(card);
-            }
-            sec.append(list);
-            frag.append(sec);
-          }
-          return frag;
-        },
-        cgCandidates.length + combinations.length > 0 ? `${cgCandidates.length + combinations.length}项` : undefined,
-      ),
-    ]);
-    if (xkBar) container.append(xkBar);
-  }
+  const basisBar = createBoardDetailBar([buildXuankongBasisTrigger(chart, combinations)]);
+  if (basisBar) container.append(basisBar);
 
   return true;
+}
+
+function buildXuankongBasisTrigger(
+  chart: UnknownRecord | undefined,
+  combinations: readonly UnknownRecord[],
+  agreements?: readonly UnknownRecord[],
+): HTMLElement | undefined {
+  const candidates = asArray(asRecord(chart?.castleGate)?.candidates)
+    .map(asRecord).filter((value): value is UnknownRecord => Boolean(value));
+  const count = candidates.length + combinations.length + (agreements?.length ?? 0);
+  if (!count) return undefined;
+
+  return createBoardModalTrigger(
+    agreements ? '城门诀与合参依据' : '城门诀与挨星格局',
+    agreements ? '阳宅城门诀、挨星格局与八宅玄空同参依据' : '玄空城门诀与全盘挨星格局详析',
+    () => {
+      const content = document.createDocumentFragment();
+      if (agreements?.length) {
+        const list = el('div', 'wb-computed-list', ...agreements.map((agreement) => {
+          const title = asString(agreement.title) ?? asString(agreement.direction) ?? '同参';
+          const detail = asString(agreement.detail) ?? asString(agreement.summary);
+          return el('div', 'wb-computed-item',
+            el('strong', 'wb-computed-title', title), detail && el('p', 'wb-computed-desc', detail));
+        }));
+        content.append(createBoardSection(`八宅玄空同参要点（${agreements.length} 项）`, list));
+      }
+      if (candidates.length > 0) {
+        if (agreements) {
+          const text = candidates.map((c) =>
+            `${asString(c.role) ?? ''}：${asString(c.mountain) ?? ''}（${asString(c.gongName) ?? ''}宫·${asString(c.status) ?? ''}）`,
+          ).join('；');
+          const grid = createMetaGrid([['城门诀推演', text]]);
+          if (grid) content.append(grid);
+        } else {
+          const list = el('div', 'wb-computed-list', ...candidates.map((c) => {
+            const status = asString(c.status) ?? '';
+            return el('div', status.includes('可用') ? 'wb-computed-item is-good' : 'wb-computed-item',
+              el('strong', 'wb-computed-title',
+                `${asString(c.role) ?? '城门'}：${asString(c.mountain) ?? ''}（${asString(c.gongName) ?? ''}宫）`),
+              el('p', 'wb-computed-desc',
+                `运星${asNumber(c.yunStar) ?? ''}${asString(c.flyDirection) ?? ''} → 到星${asNumber(c.arrivalStar) ?? ''}，${status}`));
+          }));
+          content.append(createBoardSection('城门诀推演', list));
+        }
+      }
+      if (combinations.length > 0) {
+        const list = el('div', 'wb-computed-list', ...combinations.map((combo) => {
+          const tone = asString(combo.kind) === 'auspicious' ? 'is-good' : 'is-bad';
+          const note = asString(combo.note);
+          return el('div', `wb-computed-item ${tone}`,
+            el('strong', 'wb-computed-title', asString(combo.name) ?? '挨星格局'),
+            note && el('p', 'wb-computed-desc', note));
+        }));
+        const countText = agreements ? combinations.length : `共 ${combinations.length}`;
+        content.append(createBoardSection(`全盘挨星格局（${countText} 项）`, list));
+      }
+      return content;
+    },
+    `${count}项`,
+  );
 }
 
 const LUOSHU_DIR_BY_EARTH: Record<number, string> = {
@@ -1032,11 +996,7 @@ export function renderResidentialBoard(container: HTMLElement, data: UnknownReco
     }
     if (xp) {
       pairs.push(['玄空山向运星', `山星 ${asNumber(xp.mountain) ?? '—'} · 向星 ${asNumber(xp.water) ?? '—'} · 运星 ${asNumber(xp.period) ?? '—'}`]);
-      const flowParts: string[] = [];
-      if (asNumber(xp.yearStar) !== undefined) flowParts.push(`流年 ${asNumber(xp.yearStar)}`);
-      if (asNumber(xp.monthStar) !== undefined) flowParts.push(`流月 ${asNumber(xp.monthStar)}`);
-      if (asNumber(xp.dayStar) !== undefined) flowParts.push(`流日 ${asNumber(xp.dayStar)}`);
-      if (asNumber(xp.hourStar) !== undefined) flowParts.push(`流时 ${asNumber(xp.hourStar)}`);
+      const flowParts = formatFlowStars(xp, true);
       if (flowParts.length > 0) {
         pairs.push([flowParts.length > 1 ? '流转飞星' : '流年飞星', flowParts.join(' · ')]);
       }
@@ -1052,7 +1012,7 @@ export function renderResidentialBoard(container: HTMLElement, data: UnknownReco
       const termRow = el('div', 'wb-chip-wrap');
       termRow.style.marginTop = '8px';
       for (const termName of new Set(termCandidates)) {
-        termRow.append(createTermTrigger(termName, termName, 'wb-badge wb-badge-neutral'));
+        termRow.append(createTermTrigger(termName, termName, 'wb-badge wb-badge-neutral', { category: '风水' }));
       }
       detailBox.append(termRow);
     }
@@ -1095,14 +1055,7 @@ export function renderResidentialBoard(container: HTMLElement, data: UnknownReco
       const centerTag = el('strong', 'rs-center-summary', `命${mingGua || '—'} · 宅${houseGua || '—'}`);
       mid.append(centerTag);
       if (xp) {
-        const starTail = [
-          asNumber(xp.yearStar) !== undefined ? `年${asNumber(xp.yearStar)}` : '',
-          asNumber(xp.monthStar) !== undefined ? `月${asNumber(xp.monthStar)}` : '',
-          asNumber(xp.dayStar) !== undefined ? `日${asNumber(xp.dayStar)}` : '',
-          asNumber(xp.hourStar) !== undefined ? `时${asNumber(xp.hourStar)}` : '',
-        ]
-          .filter(Boolean)
-          .join(' ');
+        const starTail = formatFlowStars(xp).join(' ');
         mid.append(
           el(
             'span',
@@ -1114,14 +1067,7 @@ export function renderResidentialBoard(container: HTMLElement, data: UnknownReco
     } else {
       if (xp) {
         const starLine = el('div', 'rs-xk-row');
-        const starTail = [
-          asNumber(xp.yearStar) !== undefined ? `年${asNumber(xp.yearStar)}` : '',
-          asNumber(xp.monthStar) !== undefined ? `月${asNumber(xp.monthStar)}` : '',
-          asNumber(xp.dayStar) !== undefined ? `日${asNumber(xp.dayStar)}` : '',
-          asNumber(xp.hourStar) !== undefined ? `时${asNumber(xp.hourStar)}` : '',
-        ]
-          .filter(Boolean)
-          .join(' ');
+        const starTail = formatFlowStars(xp).join(' ');
         starLine.append(el('span', 'xk-star-yun rs-yun-num', `运${asNumber(xp.period) ?? earth}`));
         if (starTail) {
           starLine.append(el('span', 'rs-flow-stars', starTail));
@@ -1165,19 +1111,8 @@ export function renderResidentialBoard(container: HTMLElement, data: UnknownReco
   container.append(grid, detailSheet.element);
   selectEarth(5);
 
-  const castleGate = asRecord(xkChart?.castleGate);
-  const cgCandidates = asArray(castleGate?.candidates).map(asRecord).filter((x): x is UnknownRecord => Boolean(x));
-  const cgText = cgCandidates.length > 0
-    ? cgCandidates
-        .map((c) => `${asString(c.role) ?? ''}：${asString(c.mountain) ?? ''}（${asString(c.gongName) ?? ''}宫·${asString(c.status) ?? ''}）`)
-        .join('；')
-    : undefined;
   const xkArrival = asRecord(xkChart?.arrival);
   const xkCombs = asArray(xkChart?.combinations).map(asRecord).filter((x): x is UnknownRecord => Boolean(x));
-  const agreeText = agreements
-    .map((a) => `${asString(a.title) ?? asString(a.direction) ?? ''}：${asString(a.detail) ?? asString(a.summary) ?? ''}`)
-    .filter((s) => s.length > 1)
-    .join('；');
   const extraPairs: Array<[string, string | undefined]> = [
     ['玄空宅局', [formation, xkMode].filter(Boolean).join(' · ') || undefined],
     [
@@ -1190,56 +1125,8 @@ export function renderResidentialBoard(container: HTMLElement, data: UnknownReco
   const extraMeta = createMetaGrid(extraPairs);
   if (extraMeta) container.append(extraMeta);
 
-  const rsBasisCount = cgCandidates.length + xkCombs.length + agreements.length;
-  if (rsBasisCount > 0) {
-    const rsBar = createBoardDetailBar([
-      createBoardModalTrigger(
-        '城门诀与合参依据',
-        '阳宅城门诀、挨星格局与八宅玄空同参依据',
-        () => {
-          const frag = document.createDocumentFragment();
-          if (agreements.length > 0) {
-            const sec = el('div', 'lr-section');
-            sec.append(el('h4', 'lr-section-title', `八宅玄空同参要点（${agreements.length} 项）`));
-            const list = el('div', 'wb-computed-list');
-            for (const a of agreements) {
-              const card = el('div', 'wb-computed-item');
-              const title = asString(a.title) ?? asString(a.direction) ?? '同参';
-              const desc = asString(a.detail) ?? asString(a.summary);
-              card.append(el('strong', 'wb-computed-title', title));
-              if (desc) card.append(el('p', 'wb-computed-desc', desc));
-              list.append(card);
-            }
-            sec.append(list);
-            frag.append(sec);
-          }
-          if (cgCandidates.length > 0) {
-            const metaGrid = createMetaGrid([['城门诀推演', cgText]]);
-            if (metaGrid) frag.append(metaGrid);
-          }
-          if (xkCombs.length > 0) {
-            const sec = el('div', 'lr-section');
-            sec.append(el('h4', 'lr-section-title', `全盘挨星格局（${xkCombs.length} 项）`));
-            const list = el('div', 'wb-computed-list');
-            for (const c of xkCombs) {
-              const card = el(
-                'div',
-                `wb-computed-item ${asString(c.kind) === 'auspicious' ? 'is-good' : 'is-bad'}`,
-              );
-              card.append(el('strong', 'wb-computed-title', asString(c.name) ?? '挨星格局'));
-              if (asString(c.note)) card.append(el('p', 'wb-computed-desc', asString(c.note)));
-              list.append(card);
-            }
-            sec.append(list);
-            frag.append(sec);
-          }
-          return frag;
-        },
-        `${rsBasisCount}项`,
-      ),
-    ]);
-    if (rsBar) container.append(rsBar);
-  }
+  const basisBar = createBoardDetailBar([buildXuankongBasisTrigger(xkChart, xkCombs, agreements)]);
+  if (basisBar) container.append(basisBar);
 
   return true;
 }
@@ -1249,5 +1136,129 @@ export function renderQimenBoard(container: HTMLElement, method: string, data: u
   if (!rec) return false;
   if (method === 'xuankong') return renderXuankong(container, rec);
   if (method === 'residential') return renderResidentialBoard(container, rec);
+  if (method === 'qimen-lifetime') {
+    const rendered = renderQimen(container, asRecord(rec.baseChart) ?? rec);
+    if (rendered) appendQimenLifetimeExtras(container, rec);
+    return rendered;
+  }
   return renderQimen(container, rec);
+}
+
+export function appendQimenLifetimeExtras(shell: HTMLElement, dataRec: UnknownRecord) {
+  const basis = asRecord(dataRec.basis);
+  const decadalLuck = asRecord(basis?.decadalLuck);
+  const markers = asArray(dataRec.personalMarkers)
+    .map(asRecord)
+    .filter((x): x is UnknownRecord => Boolean(x));
+  const topicCands = asArray(dataRec.topicCandidates)
+    .map(asRecord)
+    .filter((x): x is UnknownRecord => Boolean(x));
+  const stages = asArray(dataRec.stages)
+    .map(asRecord)
+    .filter((x): x is UnknownRecord => Boolean(x));
+
+  if (decadalLuck) {
+    const startAge = asRecord(decadalLuck.startAge);
+    const ageStr = startAge
+      ? `${asNumber(startAge.years) ?? 0}岁${asNumber(startAge.months) ? `${asNumber(startAge.months)}月` : ''}${asNumber(startAge.days) ? `${asNumber(startAge.days)}天` : ''}`
+      : undefined;
+    const rawDir = asString(decadalLuck.direction);
+    const dirLabel = rawDir === 'forward' ? '顺行大运' : rawDir === 'backward' ? '逆行大运' : rawDir;
+    const rawStartDt = asString(decadalLuck.startDateTime);
+    const startDtLabel =
+      rawStartDt && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(rawStartDt)
+        ? rawStartDt.replace('T', ' ').slice(0, 16)
+        : rawStartDt;
+    const luckMeta = createMetaGrid([
+      ['终身大限顺逆', dirLabel],
+      ['起运岁数 / 时间', [ageStr, startDtLabel].filter(Boolean).join(' · ') || undefined],
+    ]);
+    if (luckMeta) shell.append(luckMeta);
+  }
+
+  if (stages.length > 0) {
+    const sec = createBoardSection(`终身局大限阶段（共 ${stages.length} 阶）`);
+    sec.append(createMiniCardGrid(stages, (stage) => {
+      const ageStart = asNumber(stage.ageStart);
+      const ageEnd = asNumber(stage.ageEnd);
+      const stageTitle = asString(stage.title) ?? `第${(asNumber(stage.stageIndex) ?? 0) + 1}阶`;
+      const age = ageStart !== undefined && ageEnd !== undefined ? `（${ageStart}–${ageEnd}岁）` : '';
+      const palaces = asArray(stage.dominantPalaces).map((palace) => asString(asRecord(palace)?.name)).filter(Boolean);
+      const start = asString(stage.calendarStart);
+      const end = asString(stage.calendarEnd);
+      return {
+        title: stageTitle + age,
+        badge: palaces.length > 0 && el('span', 'wb-badge wb-badge-good', palaces.join('·')),
+        range: asString(stage.stageTheme),
+        note: start && end ? `${start} ~ ${end}` : undefined,
+      };
+    }));
+    shell.append(sec);
+  }
+
+  const ruleText = [asString(decadalLuck?.rule), asString(decadalLuck?.mapping)].filter(Boolean).join(' · ');
+  if (markers.length > 0 || topicCands.length > 0 || ruleText) {
+    const layerLabelMap: Record<string, string> = {
+      tianPan: '天盘干',
+      diPan: '地盘干',
+      renPan: '人盘门',
+      baseGong: '本命落宫',
+      anGan: '暗干',
+      zhiFu: '值符',
+      zhiShi: '值使',
+    };
+    const topicLabelMap: Record<string, string> = {
+      career: '事业官禄',
+      wealth: '资产财帛',
+      marriage: '婚恋配偶',
+      health: '身体疾厄',
+      academic: '学业进修',
+      relocation: '居所差旅',
+      family: '原生家庭',
+      children: '晚辈后嗣',
+      partnership: '合伙合作',
+    };
+    const trigger = createBoardModalTrigger(
+      '个人标记与用神落宫',
+      '终身局个人标记、用神落宫与行限口径',
+      () => {
+        const frag = document.createDocumentFragment();
+        if (ruleText) {
+          frag.append(el('p', 'wb-note-box', `行限口径：${ruleText}`));
+        }
+        if (markers.length > 0) {
+          const sec = createBoardSection(`终身局个人标记（共 ${markers.length} 项）`);
+          sec.append(createMiniCardGrid(markers, (marker) => {
+            const layer = asString(marker.layer);
+            return {
+              title: `${asString(marker.value) ?? ''} · ${asString(marker.palaceName) ?? ''}`,
+              tone: 'good',
+              badge: layer && el('span', 'wb-badge wb-badge-accent', layerLabelMap[layer] ?? layer),
+              range: asString(marker.traditionalSignificance),
+            };
+          }));
+          frag.append(sec);
+        }
+        if (topicCands.length > 0) {
+          const tSec = createBoardSection(`事项用神落宫（${topicCands.length} 类）`);
+          const tWrap = el('div', 'wb-chip-wrap');
+          for (const tc of topicCands) {
+            const topicKey = asString(tc.topic) ?? '';
+            const label = asString(tc.topicName) ?? asString(tc.label) ?? (topicLabelMap[topicKey] ?? topicKey);
+            const palaces = asArray(tc.palaces)
+              .map((p) => asString(asRecord(p)?.name) ?? asString(p))
+              .filter(Boolean)
+              .join('·');
+            const txt = [label, palaces, asString(tc.basis)].filter(Boolean).join('：');
+            if (txt) tWrap.append(el('span', 'wb-badge wb-badge-neutral', txt));
+          }
+          tSec.append(tWrap);
+          frag.append(tSec);
+        }
+        return frag;
+      },
+      markers.length + topicCands.length > 0 ? `${markers.length + topicCands.length}项` : undefined,
+    );
+    appendBoardTriggerButton(shell, trigger);
+  }
 }

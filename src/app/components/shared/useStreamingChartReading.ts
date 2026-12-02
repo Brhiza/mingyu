@@ -1,0 +1,156 @@
+import * as React from 'react';
+import { streamChat, type AiConfig, type AiMessage } from '../../../ai';
+import { splitPromptIntoSystemAndUser } from '../../../prompt-profile';
+import { createStreamFrame } from '../../../lib/stream-frame';
+
+type StreamResult = Awaited<ReturnType<typeof streamChat>>;
+type StreamText = { content: string; reasoning: string };
+
+export type ChartReadingFrame =
+  | { phase: 'started' }
+  | ({ phase: 'streaming'; channel: 'content' | 'reasoning'; first: boolean } & StreamText)
+  | ({ phase: 'completed' | 'incomplete'; finishReason: string } & StreamText)
+  | ({ phase: 'stopped' } & StreamText)
+  | ({ phase: 'failed'; error: unknown } & StreamText);
+
+export function formatChartReadingError(error: unknown, surface: 'single' | 'live' = 'single'): string {
+  if (surface === 'single') {
+    return error instanceof TypeError
+      ? '无法连接模型服务，请检查地址和网络。'
+      : '模型请求失败，请检查设置后重试。';
+  }
+  if (error instanceof TypeError) return '无法连接 AI 服务，请检查接口地址或网络。';
+  return error instanceof Error ? error.message : 'AI 解读失败';
+}
+
+export function chartPromptMessages(prompt: string): AiMessage[] {
+  const { system, user } = splitPromptIntoSystemAndUser(prompt);
+  return [
+    ...(system ? [{ role: 'system' as const, content: system }] : []),
+    { role: 'user', content: user },
+  ];
+}
+
+export function mergeChartUserMessages(previous: AiMessage, next: AiMessage): AiMessage {
+  return {
+    ...previous,
+    content: `${previous.content}\n\n【用户提问】\n${next.content}`,
+    ...(next.submittedAt ? { submittedAt: next.submittedAt } : {}),
+  };
+}
+
+type FrameListener = (frame: ChartReadingFrame) => void;
+
+export function createStreamingChartReading(
+  request: typeof streamChat = streamChat,
+  onStreamingChange: (streaming: boolean) => void = () => {},
+) {
+  let active: {
+    controller: AbortController;
+    text: StreamText;
+    emit: FrameListener;
+    cancelFrame: () => void;
+  } | undefined;
+
+  const cancel = (notify: boolean) => {
+    const current = active;
+    if (!current) return;
+    active = undefined;
+    current.cancelFrame();
+    current.controller.abort();
+    onStreamingChange(false);
+    if (notify) current.emit({ phase: 'stopped', ...current.text });
+  };
+
+  return {
+    isActive: () => active !== undefined,
+    stop: () => cancel(true),
+    reset: () => cancel(false),
+    async run(config: AiConfig, messages: AiMessage[], emit: FrameListener) {
+      if (active) return;
+      const controller = new AbortController();
+      const text: StreamText = { content: '', reasoning: '' };
+      const published = { content: false, reasoning: false };
+      let pendingChannel: 'content' | 'reasoning' | undefined;
+      const publish = () => {
+        const channel = pendingChannel;
+        pendingChannel = undefined;
+        if (active !== current || !channel) return;
+        const first = !published[channel];
+        published[channel] = true;
+        emit({ phase: 'streaming', channel, first, ...text });
+      };
+      const frame = createStreamFrame(publish);
+      const hasAnimationFrame = typeof requestAnimationFrame === 'function' && typeof cancelAnimationFrame === 'function';
+      const current = { controller, emit, text, cancelFrame: hasAnimationFrame ? frame.cancel : () => {} };
+      active = current;
+      onStreamingChange(true);
+
+      const update = (channel: 'content' | 'reasoning', chunk: string) => {
+        if (active !== current || !chunk) return;
+        text[channel] += chunk;
+        const needsFrame = pendingChannel === undefined;
+        // Prefer content when a frame contains both channels, so consumers can show the answer immediately.
+        if (channel === 'content' || needsFrame) pendingChannel = channel;
+        if (hasAnimationFrame) frame.schedule();
+        else if (needsFrame) queueMicrotask(publish);
+      };
+      const finish = (frame: ChartReadingFrame) => {
+        if (active !== current) return;
+        current.cancelFrame();
+        active = undefined;
+        onStreamingChange(false);
+        emit(frame);
+      };
+
+      let result: StreamResult;
+      try {
+        emit({ phase: 'started' });
+        if (active !== current) return;
+        result = await request(
+          config, messages, (chunk) => update('content', chunk), controller.signal, fetch,
+          (chunk) => update('reasoning', chunk),
+        );
+      } catch (error) {
+        finish({ phase: 'failed', error, ...current.text });
+        return;
+      }
+      finish({
+        phase: result.finishReason === 'stop' ? 'completed' : 'incomplete',
+        finishReason: result.finishReason,
+        content: result.content || current.text.content,
+        reasoning: result.reasoning ?? current.text.reasoning,
+      });
+    },
+  };
+}
+
+// Bind the React and transport imports together so callers can supply the same
+// renderer and request adapter as the rest of the panel.
+export function bindStreamingChartReading(
+  React: Pick<typeof import('react'), 'useState' | 'useRef' | 'useLayoutEffect' | 'useEffect'>,
+  request: typeof streamChat,
+) {
+  return function useStreamingChartReading(onSettingsChange: () => void, syncCrossTab = false) {
+    const [isStreaming, setIsStreaming] = React.useState(false);
+    const settingsCallback = React.useRef(onSettingsChange);
+    React.useLayoutEffect(() => {
+      settingsCallback.current = onSettingsChange;
+    }, [onSettingsChange]);
+
+    const [reading] = React.useState(() => createStreamingChartReading(request, setIsStreaming));
+    React.useLayoutEffect(() => () => reading.reset(), [reading]);
+    React.useEffect(() => {
+      const sync = () => settingsCallback.current();
+      window.addEventListener('mingyu:web-ai-changed', sync);
+      if (syncCrossTab) window.addEventListener('storage', sync);
+      return () => {
+        window.removeEventListener('mingyu:web-ai-changed', sync);
+        if (syncCrossTab) window.removeEventListener('storage', sync);
+      };
+    }, [syncCrossTab]);
+    return { isStreaming, ...reading };
+  };
+}
+
+export const useStreamingChartReading = bindStreamingChartReading(React, streamChat);

@@ -366,10 +366,10 @@
   }
 
   .hx-dual-box {
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    padding: 4px 0 0;
+    border: 1px solid var(--border-contrast);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--accent-soft) 24%, var(--surface-base));
+    padding: 12px 12px 10px;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -386,9 +386,10 @@
 
   .hx-dual-title-col {
     display: flex;
-    align-items: center;
+    flex-wrap: wrap;
+    align-items: baseline;
     justify-content: center;
-    gap: 6px;
+    gap: 4px 6px;
   }
 
   .hx-hex-name,
@@ -446,11 +447,17 @@
     gap: 4px;
   }
 
+  .hx-trigram-divider {
+    height: 0;
+    margin: 2px 4px;
+    border-top: 1px dashed var(--border-soft);
+  }
+
   .hx-liuyao-row {
     padding: 7px 8px;
     border-radius: 8px;
-    background: var(--surface-soft);
-    border: 1px solid transparent;
+    background: var(--surface-base);
+    border: 1px solid color-mix(in srgb, var(--border-soft) 80%, transparent);
     font-size: 0.82rem;
   }
 
@@ -647,6 +654,14 @@
     font-weight: 700;
     color: var(--accent-strong);
     white-space: nowrap;
+  }
+
+  .hx-mh-role.is-secondary {
+    color: var(--text-secondary);
+  }
+
+  .hx-mh-role.is-muted {
+    color: var(--text-muted);
   }
 
   .hx-mh-name {
@@ -1546,40 +1561,6 @@
     text-align: center;
   }
 
-  .hx-cal-strip {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  @media (max-width: 899px) {
-    .hx-cal-strip {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  .hx-cal-item {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 8px 11px;
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--surface-soft) 72%, transparent);
-    border: 0;
-  }
-
-  .hx-cal-k {
-    font-size: 0.7rem;
-    color: var(--text-muted);
-  }
-
-  .hx-cal-v {
-    font-size: 0.82rem;
-    color: var(--text-strong);
-    word-break: keep-all;
-    overflow-wrap: break-word;
-  }
-
   .hx-liuyao-row {
     appearance: none;
     width: 100%;
@@ -1923,7 +1904,7 @@
     }
 
     .hx-dual-box {
-      padding: 2px 0 0;
+      padding: 10px 8px;
     }
 
     .hx-dual-title-col {
@@ -2122,7 +2103,7 @@
 
   @container (max-width: 560px) {
     .hx-dual-box {
-      padding: 8px;
+      padding: 10px 8px;
     }
 
     .hx-dual-title-col {
@@ -2354,15 +2335,6 @@
   }
 
   @media (max-width: 679px) {
-    .hx-cal-strip {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 5px;
-    }
-
-    .hx-cal-item {
-      padding: 5px 7px;
-    }
-
     .hx-mh-pos-label {
       width: 11px;
       font-size: 0.6rem;

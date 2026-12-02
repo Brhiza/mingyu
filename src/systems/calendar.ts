@@ -1,4 +1,11 @@
-import { SolarDay, SolarTerm, SolarTime } from 'tyme4ts';
+import { JulianDay, SolarDay, SolarTerm, SolarTime } from 'tyme4ts';
+import {
+  BEIJING_TIMEZONE_HOURS,
+  civilDateTimeToUtcTimestamp,
+  getCivilDateTimeAtFixedOffset,
+  validateCivilDate,
+  type CivilDateTimeParts,
+} from './shared/civil-time';
 import {
   HEAVENLY_STEMS as BASE_HEAVENLY_STEMS,
   EARTHLY_BRANCHES as BASE_EARTHLY_BRANCHES,
@@ -33,66 +40,203 @@ const DAY_GANZHI_ANCHOR_SOLAR = SolarDay.fromYmd(1900, 1, 1);
 const DAY_GANZHI_ANCHOR_INDEX = getSixtyCycleIndex('甲戌');
 const zhongqi: Record<string, string> = { 雨水: '亥', 春分: '戌', 谷雨: '酉', 小满: '申', 夏至: '未', 大暑: '午', 处暑: '巳', 秋分: '辰', 霜降: '卯', 小雪: '寅', 冬至: '丑', 大寒: '子' };
 
-/** 按连续公历日差值推算日干支（兼容 1582 年格里高利历断层；23 时起默认进次日）。 */
+/** 历表日期采用儒略历至 1582-10-04，格里历自 1582-10-15 起。子初进次日。 */
 export function getSolarYmdDaySixtyCycle(year: number, month: number, day: number, hour = 12): string {
-  const dayOffset = SolarDay.fromYmd(year, month, day).subtract(DAY_GANZHI_ANCHOR_SOLAR) + (hour >= 23 ? 1 : 0);
-  return getSixtyCycleName(DAY_GANZHI_ANCHOR_INDEX + dayOffset);
+  return getSixtyCycleName(getJulianDaySixtyCycleIndex(SolarDay.fromYmd(year, month, day).getJulianDay().getDay()) + (hour >= 23 ? 1 : 0));
 }
 
-const solarTermTimes = new Map<number, SolarTime>();
+const DAY_GANZHI_ANCHOR_JDN = Math.floor(DAY_GANZHI_ANCHOR_SOLAR.getJulianDay().getDay() + 0.5);
+
+export function getJulianDaySixtyCycleIndex(julianDay: number): number {
+  const index = DAY_GANZHI_ANCHOR_INDEX + Math.floor(julianDay + 0.5) - DAY_GANZHI_ANCHOR_JDN;
+  return ((index % 60) + 60) % 60;
+}
+
+/** IANA 和 ISO 民用钟表使用外推格里历，含 1582-10-05 至 1582-10-14。 */
+export function getProlepticGregorianDaySixtyCycle(local: Pick<CivilDateTimeParts, 'year' | 'month' | 'day' | 'hour'>): string {
+  const day = civilDateTimeToUtcTimestamp({ year: local.year, month: local.month, day: local.day }, 0) / 86_400_000 + 2_440_587.5;
+  return getSixtyCycleName(getJulianDaySixtyCycleIndex(day) + (local.hour >= 23 ? 1 : 0));
+}
+
+const J2000_BEIJING_NOON_UTC = civilDateTimeToUtcTimestamp({ year: 2000, month: 1, day: 1, hour: 12 }, BEIJING_TIMEZONE_HOURS);
+const GREGORIAN_REFORM_UTC = civilDateTimeToUtcTimestamp({ year: 1582, month: 10, day: 15 }, BEIJING_TIMEZONE_HOURS);
+
+/** tyme4ts 的节气 JD 以北京时间标定。先换连续秒，再由 Date 表示 UTC。 */
+export function beijingJulianDayToUtcTimestamp(julianDay: number): number {
+  return J2000_BEIJING_NOON_UTC + Math.round((julianDay - JulianDay.J2000) * 86_400) * 1000;
+}
+
+/** 历表中的北京日序可直接读取 JD，避开 Date 无法编码的儒略历闰日标签。 */
+export function getHistoricalBeijingSolarDayAt(utcTimestamp: number): SolarDay {
+  if (!Number.isFinite(new Date(utcTimestamp).getTime())) throw new Error('参考时间不是有效日期。');
+  const jd = JulianDay.J2000 + (utcTimestamp - J2000_BEIJING_NOON_UTC) / 86_400_000;
+  return JulianDay.fromJulianDay(Math.floor(jd + 0.5) - 0.5).getSolarDay();
+}
+
+const solarTermInstants = new Map<number, { jd: JulianDay; utcTimestamp: number; time?: SolarTime }>();
+
+function solarTermInstant(term: SolarTerm) {
+  const key = term.getYear() * 24 + term.getIndex();
+  let instant = solarTermInstants.get(key);
+  if (!instant) {
+    const jd = term.getJulianDay();
+    instant = { jd, utcTimestamp: beijingJulianDayToUtcTimestamp(jd.getDay()) };
+    if (solarTermInstants.size >= 384) solarTermInstants.delete(solarTermInstants.keys().next().value!);
+    solarTermInstants.set(key, instant);
+  }
+  return instant;
+}
 
 export function getSolarTermTime(term: SolarTerm): SolarTime {
-  const key = term.getYear() * 24 + term.getIndex();
-  let time = solarTermTimes.get(key);
-  if (!time) {
-    time = term.getJulianDay().getSolarTime();
-    if (solarTermTimes.size >= 384) solarTermTimes.delete(solarTermTimes.keys().next().value!);
-    solarTermTimes.set(key, time);
-  }
-  return time;
+  const instant = solarTermInstant(term);
+  return instant.time ??= instant.jd.getSolarTime();
 }
 
-/** 从 tyme4ts 历表定位给定时刻所处的最新节气“节”（按 JulianDay 精确比较，修正公元早期 getTerm 的日期构造偏移）。 */
-export function resolveActiveJie(st: ReturnType<typeof SolarTime.fromYmdHms>): {
-  jie: ReturnType<typeof SolarTerm.fromIndex>;
-  beforeYear1XiaoHan: boolean;
-} {
-  if (st.getYear() === 1 && st.getMonth() === 1) {
-    const xiaoHan1 = SolarTerm.fromIndex(1, 1);
-    if (st.isBefore(getSolarTermTime(xiaoHan1))) {
-      return { jie: xiaoHan1, beforeYear1XiaoHan: true };
+/** 从连续 JD 直接取整秒，与 getSolarTime 同口径，也支持公元 1 年前的冬至。 */
+export function getUtcSolarTermTimestamp(term: SolarTerm): number {
+  return solarTermInstant(term).utcTimestamp;
+}
+
+const solarTerms = new Map<number, SolarTerm>();
+
+/** 索引可越过 24 项，按历表规则进入相邻节气年。 */
+export function getSolarTerm(year: number, index: number): SolarTerm {
+  const key = year * 24 + index;
+  const cached = solarTerms.get(key);
+  if (cached) return cached;
+  const term = SolarTerm.fromIndex(year, index);
+  if (solarTerms.size >= 384) solarTerms.delete(solarTerms.keys().next().value!);
+  solarTerms.set(key, term);
+  return term;
+}
+
+export function getSolarTermIndex(name: string): number {
+  return SolarTerm.NAMES.indexOf(name);
+}
+
+type SolarTermBoundary = { term: SolarTerm; utcTimestamp: number };
+type SolarTermSelection = 'all' | 'jie' | 'zhongqi' | 'solstice';
+
+export function getSolarTermBoundary(year: number, index: number): SolarTermBoundary {
+  const term = getSolarTerm(year, index);
+  return { term, utcTimestamp: getUtcSolarTermTimestamp(term) };
+}
+
+/** 按顺序返回立春、其后各月交节及下一年的立春。 */
+export function getLichunYearBoundaries(year: number) {
+  return Array.from({ length: 13 }, (_, index) => {
+    const { term, utcTimestamp } = getSolarTermBoundary(year, 3 + 2 * index);
+    return { name: term.getName(), timestamp: utcTimestamp };
+  });
+}
+
+/** 返回 UTC 瞬时所属的半开节气区间。索引 0 是上一历年的冬至。 */
+export function getSolarTermBoundaries(utcTimestamp: number, selection: SolarTermSelection = 'all') {
+  if (!Number.isFinite(new Date(utcTimestamp).getTime())) throw new Error('交节查询时间无效。');
+  const { year } = getCivilDateTimeAtFixedOffset(new Date(utcTimestamp));
+  if (year < 0 || year > 10000) throw new Error('交节查询时间超出支持的历表范围。');
+  // Adjacent term years can straddle the civil labels at both ends of the
+  // supported calendar. JD boundaries do not require a SolarDay in those years.
+  let active: SolarTermBoundary | undefined;
+  const firstIndex = selection === 'jie' ? 1 : 0;
+  const step = selection === 'all' ? 1 : selection === 'solstice' ? 12 : 2;
+  for (let termYear = Math.max(0, year - 1); termYear <= year + 1; termYear++) {
+    const startIndex = termYear < year ? (selection === 'jie' ? 23 : 24 - step) : firstIndex;
+    for (let index = startIndex; index < 24; index += step) {
+      const boundary = getSolarTermBoundary(termYear, index);
+      if (boundary.utcTimestamp > utcTimestamp) return { active, next: boundary };
+      active = boundary;
     }
-    return { jie: xiaoHan1, beforeYear1XiaoHan: false };
   }
-  const term = st.getTerm();
-  let jie = term.isJie() ? term : term.next(-1);
-  for (let i = 0; i < 4; i++) {
-    if (jie.getYear() === 1 && jie.getIndex() <= 1) {
-      if (st.isBefore(getSolarTermTime(jie))) {
-        return { jie, beforeYear1XiaoHan: true };
-      }
-      break;
-    }
-    if (!st.isBefore(getSolarTermTime(jie))) break;
-    jie = jie.next(-2);
+  return { active, next: undefined };
+}
+
+export function isPreGregorianReformUtc(utcTimestamp: number): boolean {
+  return utcTimestamp < GREGORIAN_REFORM_UTC;
+}
+
+/** 混合历标签省略 1582-10-05 至 1582-10-14，转换后按连续 UTC 瞬时比较。 */
+export function historicalBeijingLabelToUtcTimestamp(label: number): number {
+  if (label >= GREGORIAN_REFORM_UTC) return label;
+  const date = new Date(label);
+  if (!Number.isFinite(date.getTime())) throw new Error('起课时间无效。');
+  const p = getCivilDateTimeAtFixedOffset(date);
+  return beijingSolarTimeToUtcTimestamp(solarTimeFromCivilParts(p));
+}
+
+export function solarTimeFromCivilParts({ year, month, day, hour, minute, second }: CivilDateTimeParts): SolarTime {
+  return SolarTime.fromYmdHms(year, month, day, hour, minute, second);
+}
+
+export function beijingSolarTimeToUtcTimestamp(time: SolarTime): number {
+  return beijingJulianDayToUtcTimestamp(time.getJulianDay().getDay());
+}
+
+/** 将连续 UTC 瞬时投影为历表混合历制的东八区日期时间字段（直接读取儒略历字段，避免 1500-02-29 等儒略闰日经公历 Date 进位为 3 月 1 日）。 */
+export function getHistoricalBeijingDateTimeParts(utcTimestamp: number): CivilDateTimeParts {
+  if (utcTimestamp >= GREGORIAN_REFORM_UTC) {
+    return getCivilDateTimeAtFixedOffset(new Date(utcTimestamp), BEIJING_TIMEZONE_HOURS);
   }
-  for (let i = 0; i < 4; i++) {
-    if (jie.getYear() === 9999 && jie.getIndex() >= 23) break;
-    const nextJie = jie.next(2);
-    if (st.isBefore(getSolarTermTime(nextJie))) break;
-    jie = nextJie;
+  // 历表无法构造公元 0 年的 SolarTime。用公元 1 年元旦锚点延伸相邻冬至段。
+  const firstBeijingLabel = civilDateTimeToUtcTimestamp({ year: 1, month: 1, day: 1 }, BEIJING_TIMEZONE_HOURS);
+  const firstInstant = historicalBeijingLabelToUtcTimestamp(firstBeijingLabel);
+  if (utcTimestamp < firstInstant) {
+    return getCivilDateTimeAtFixedOffset(new Date(firstBeijingLabel + (utcTimestamp - firstInstant)), BEIJING_TIMEZONE_HOURS);
   }
-  return { jie, beforeYear1XiaoHan: false };
+  const jd = JulianDay.J2000 + (utcTimestamp - J2000_BEIJING_NOON_UTC) / 86_400_000;
+  const time = JulianDay.fromJulianDay(jd).getSolarTime();
+  return {
+    year: time.getYear(),
+    month: time.getMonth(),
+    day: time.getDay(),
+    hour: time.getHour(),
+    minute: time.getMinute(),
+    second: time.getSecond(),
+  };
+}
+
+/** 将连续 UTC 瞬时投影为历表混合历制的东八区标签，并以 Date 编码。 */
+export function utcTimestampToHistoricalBeijingLabel(utcTimestamp: number): number {
+  if (utcTimestamp >= GREGORIAN_REFORM_UTC) return utcTimestamp;
+  return civilDateTimeToUtcTimestamp(getHistoricalBeijingDateTimeParts(utcTimestamp), BEIJING_TIMEZONE_HOURS);
+}
+
+export function resolveActiveJieAt(utcTimestamp: number) {
+  const { active } = getSolarTermBoundaries(utcTimestamp, 'jie');
+  if (!active) throw new Error('历表无法定位占时之前已交的节。');
+  return { jie: active.term, beforeYear1XiaoHan: false };
+}
+
+/** 从历表日期标签读取交节，以连续 UTC 比较瞬时。 */
+export function resolveActiveJie(st: SolarTime) {
+  return resolveActiveJieAt(beijingSolarTimeToUtcTimestamp(st));
+}
+
+function jiePillars({ jie }: ReturnType<typeof resolveActiveJie>) {
+  const jieName = jie.getName();
+  const monthIdx = JIE_TERM_MONTH_INDEX[jieName];
+  if (monthIdx === undefined) throw new Error(`历表节气名称异常：${jieName}`);
+  const astronomicalYear = getSolarTermYearFromJie(jie.getYear(), jie.getIndex());
+  return {
+    year: getYearSixtyCycle(astronomicalYear),
+    month: getYearMonthGanZhi(astronomicalYear, monthIdx),
+    // The year label uses civil numbering. Ganzhi arithmetic uses astronomical numbering.
+    solarTermYear: astronomicalYear <= 0 ? astronomicalYear - 1 : astronomicalYear,
+    jieName,
+  };
+}
+
+export function getSolarTermPillarsAt(utcTimestamp: number) {
+  return jiePillars(resolveActiveJieAt(utcTimestamp));
 }
 
 export function createActiveJieReader() {
-  let cached: { start: SolarTime; end: SolarTime; value: ReturnType<typeof resolveActiveJie> } | undefined;
+  let cached: { start: number; end: number; value: ReturnType<typeof resolveActiveJie> } | undefined;
   return (time: SolarTime) => {
-    if (cached && !time.isBefore(cached.start) && time.isBefore(cached.end)) return cached.value;
-    const value = resolveActiveJie(time);
-    if (!value.beforeYear1XiaoHan && value.jie.getYear() < 9999) {
-      cached = { start: getSolarTermTime(value.jie), end: getSolarTermTime(value.jie.next(2)), value };
-    }
+    const timestamp = beijingSolarTimeToUtcTimestamp(time);
+    if (cached && cached.start <= timestamp && timestamp < cached.end) return cached.value;
+    const value = resolveActiveJieAt(timestamp);
+    cached = { start: getUtcSolarTermTimestamp(value.jie), end: getUtcSolarTermTimestamp(getSolarTerm(value.jie.getYear(), value.jie.getIndex() + 2)), value };
     return value;
   };
 }
@@ -107,21 +251,16 @@ export function getSolarYmdHmsPillars(
   second: number,
   readJie = resolveActiveJie,
 ): { year: string; month: string; day: string; hour: string; solarTermYear: number; jieName: string } {
-  const st = SolarTime.fromYmdHms(year, month, day, hour, minute, second);
-  const { jie, beforeYear1XiaoHan } = readJie(st);
-  const jieName = beforeYear1XiaoHan ? '大雪' : jie.getName();
-  const monthIdx = beforeYear1XiaoHan ? 10 : JIE_TERM_MONTH_INDEX[jieName];
-  if (monthIdx === undefined) throw new Error(`历表节气名称异常：${jieName}`);
-  const solarTermYear = beforeYear1XiaoHan ? 0 : getSolarTermYearFromJie(jie.getYear(), jie.getIndex());
-  const dayGanZhi = getSolarYmdDaySixtyCycle(year, month, day, hour);
+  const st = solarTimeFromCivilParts({ year, month, day, hour, minute, second });
   return {
-    year: getYearSixtyCycle(solarTermYear),
-    month: getYearMonthGanZhi(solarTermYear, monthIdx),
-    day: dayGanZhi,
-    hour: getHourSixtyCycle(dayGanZhi, hour),
-    solarTermYear,
-    jieName,
+    ...jiePillars(readJie(st)),
+    ...getSolarDayHourPillars({ year, month, day, hour }),
   };
+}
+
+export function getSolarDayHourPillars({ year, month, day, hour }: Pick<CivilDateTimeParts, 'year' | 'month' | 'day' | 'hour'>) {
+  const ganzhi = getSolarYmdDaySixtyCycle(year, month, day, hour);
+  return { day: ganzhi, hour: getHourSixtyCycle(ganzhi, hour) };
 }
 
 /** 分离读取年月柱（按交节时刻）与日时柱（按当地/排盘时钟）。 */
@@ -129,49 +268,43 @@ export function getSplitSolarPillars(
   termClock: { year: number; month: number; day: number; hour: number; minute: number; second: number },
   dayClock: { year: number; month: number; day: number; hour: number },
 ): { year: string; month: string; day: string; hour: string } {
-  const term = getSolarYmdHmsPillars(
-    termClock.year,
-    termClock.month,
-    termClock.day,
-    termClock.hour,
-    termClock.minute,
-    termClock.second,
-  );
-  const day = getSolarYmdDaySixtyCycle(dayClock.year, dayClock.month, dayClock.day, dayClock.hour);
-  return {
-    year: term.year,
-    month: term.month,
-    day,
-    hour: getHourSixtyCycle(day, dayClock.hour),
-  };
+  const { year, month } = jiePillars(resolveActiveJie(solarTimeFromCivilParts(termClock)));
+  return { year, month, ...getSolarDayHourPillars(dayClock) };
 }
 
-function beijing(timestamp: number) {
-  const date = new Date(timestamp + 8 * 3_600_000);
-  if (!Number.isFinite(date.getTime())) throw new Error('起课时间无效。');
-  return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate(), hour: date.getUTCHours(), minute: date.getUTCMinutes(), second: date.getUTCSeconds() };
-}
 export function getDivinationTime(date: Date, timezoneOffsetMinutes = 480) {
   if (!Number.isInteger(timezoneOffsetMinutes) || timezoneOffsetMinutes < -720 || timezoneOffsetMinutes > 840) throw new Error('时区偏移必须是 -720 至 840 分钟的整数。');
-  const timestamp = date.getTime(), p = beijing(timestamp), local = beijing(timestamp + (timezoneOffsetMinutes - 480) * 60_000);
+  const timestamp = date.getTime();
+  if (!Number.isFinite(timestamp)) throw new Error('起课时间无效。');
+  const local = getCivilDateTimeAtFixedOffset(date, timezoneOffsetMinutes / 60);
+  validateCivilDate(local);
+  const { year, month } = getSolarTermPillarsAt(timestamp);
+  const day = getProlepticGregorianDaySixtyCycle(local);
+  return { ganzhi: { year, month, day, hour: getHourSixtyCycle(day, local.hour) }, timestamp, timezoneOffsetMinutes };
+}
+/** 按历法改革前旧式儒略历标签口径推导四柱，仅用于历史存盘验真。 */
+export function getLegacyDivinationTime(date: Date, timezoneOffsetMinutes = 480) {
+  if (!Number.isInteger(timezoneOffsetMinutes) || timezoneOffsetMinutes < -720 || timezoneOffsetMinutes > 840) throw new Error('时区偏移必须是 -720 至 840 分钟的整数。');
+  const timestamp = date.getTime();
+  if (!Number.isFinite(timestamp)) throw new Error('起课时间无效。');
+  const p = getCivilDateTimeAtFixedOffset(date);
+  const local = getCivilDateTimeAtFixedOffset(date, timezoneOffsetMinutes / 60);
   return { ganzhi: getSplitSolarPillars(p, local), timestamp, timezoneOffsetMinutes };
 }
 export function getMonthLeaderByZhongqi(timestamp: number) {
-  const p = beijing(timestamp), current = SolarTime.fromYmdHms(p.year, p.month, p.day, p.hour, p.minute, p.second).getJulianDay().getDay();
-  let active: string | undefined = p.year === 1 ? '冬至' : undefined, activeTime = -Infinity;
-  for (const year of [p.year, p.year + 1]) {
-    const first = year === 1 ? 2 : 0, last = year === p.year ? 22 : 0;
-    for (let index = first; index <= last; index += 2) {
-      const term = SolarTerm.fromIndex(year, index);
-      const time = term.getJulianDay().getSolarTime().getJulianDay().getDay();
-      if (time <= current && time > activeTime) { activeTime = time; active = term.getName(); }
-    }
-  }
-  if (!active || !zhongqi[active]) throw new Error('历表无法定位占时之前已交的中气。');
-  return zhongqi[active];
+  const name = getSolarTermBoundaries(timestamp, 'zhongqi').active?.term.getName();
+  if (!name || !zhongqi[name]) throw new Error('历表无法定位占时之前已交的中气。');
+  return zhongqi[name];
 }
-/** 最近已交节气，按北京时间的实际交节秒数定位。 */
+export function getLegacyMonthLeaderByZhongqi(timestamp: number) {
+  return getMonthLeaderByZhongqi(historicalBeijingLabelToUtcTimestamp(timestamp));
+}
+/** 最近已交节气，按实际 UTC 交节秒数定位。 */
 export function getSolarTermName(timestamp: number) {
-  const p = beijing(timestamp);
-  return SolarTime.fromYmdHms(p.year, p.month, p.day, p.hour, p.minute, p.second).getTerm().getName();
+  const active = getSolarTermBoundaries(timestamp).active;
+  if (!active) throw new Error('历表无法定位占时之前已交的节气。');
+  return active.term.getName();
+}
+export function getLegacySolarTermName(timestamp: number) {
+  return solarTimeFromCivilParts(getCivilDateTimeAtFixedOffset(new Date(timestamp))).getTerm().getName();
 }

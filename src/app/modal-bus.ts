@@ -85,14 +85,16 @@ export function isPlaceModalSessionOpen(key?: number): boolean {
 
 export function openQuestionInspirationSession(
   params: Omit<InspirationModalSession, 'key'>,
-): void {
+): number {
   const key = ++seq;
   snapshot = { ...snapshot, inspiration: { key, ...params } };
   notify();
+  return key;
 }
 
-export function closeQuestionInspirationSession(): void {
+export function closeQuestionInspirationSession(onlyIfKey?: number): void {
   if (!snapshot.inspiration) return;
+  if (onlyIfKey !== undefined && snapshot.inspiration.key !== onlyIfKey) return;
   snapshot = { ...snapshot, inspiration: null };
   notify();
 }

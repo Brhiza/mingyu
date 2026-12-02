@@ -1,10 +1,11 @@
-import { LunarDay } from 'tyme4ts';
+import { lunarToCivilDate } from '../systems/birth-time';
 import { mountains } from '../systems/compass';
 import type { SynastryRelationship } from '../systems/focus-presets';
 import { inferFortuneScope } from '../router-model/fortune-scope';
 import { loadGlobalRules } from '../web-settings';
-import { resolveCaseBirthClock, toV2BirthPayload } from './case-birth';
+import { resolveCaseBirthClock, resolveCaseTimeZoneFields, toV2BirthPayload } from './case-birth';
 import { enrichPlaceCoordinates, type PersonalCase } from './cases-store';
+import { timeReverseRangePayload } from './history-codec';
 import {
   COMPATIBILITY_CHART_TABS,
   DIVINATION_FORM_METHODS,
@@ -40,7 +41,7 @@ function toIsoBeijingRangeEndpoint(value: string): string {
 }
 
 export function hasExactBirthTime(person: Partial<PersonalCase>): boolean {
-  return !person.reverseSource && resolveCaseBirthClock(person).kind === 'exact';
+  return !person.reverseSource && !person.timeReverseBirthRange && person.birthTimeKind !== 'candidate-midpoint' && resolveCaseBirthClock(person).kind === 'exact';
 }
 
 /**
@@ -71,6 +72,9 @@ export function buildPersonalChartPayload(
 
   switch (tabId) {
     case 'bazi': {
+      if (person.timeReverseBirthRange) {
+        return { question, birthRange: timeReverseRangePayload(person.timeReverseBirthRange), gender: person.gender };
+      }
       if (person.reverseSource) {
         return {
           question,
@@ -138,7 +142,7 @@ export function buildPersonalChartPayload(
           ? {
               flow: {
                 reference: { kind: 'year', year: flowYear },
-                techniques: ['transit', 'solar-return', 'secondary', 'solar-arc', 'profection', 'zodiacal-releasing'],
+                techniques: ['transit', 'solar-return', 'secondary', 'solar-arc', 'firdaria', 'profection', 'zodiacal-releasing'],
               },
             }
           : {}),
@@ -157,7 +161,7 @@ export function buildPersonalChartPayload(
       return {
         question,
         birth,
-        ...(flowYear ? { referenceTime: new Date(flowRefIso).toISOString() } : {}),
+        ...(flowYear || options?.referenceTime ? { referenceTime: new Date(flowRefIso).toISOString() } : {}),
       };
     }
     case 'maya': {
@@ -175,7 +179,7 @@ export function buildPersonalChartPayload(
     }
     case 'suyao': {
       const astro = toV2BirthPayload(person, { method: 'astrolabe' });
-      const withClock = hasExactBirthTime(person);
+      const withClock = hasExactBirthTime(person) || Boolean(person.timeReverseBirthRange);
       return {
         question,
         person1: {
@@ -184,9 +188,11 @@ export function buildPersonalChartPayload(
           month: astro.month,
           day: astro.day,
           ...(withClock ? { hour: astro.hour, minute: astro.minute, second: astro.second } : {}),
-          ...(astro.timeZoneId ? { timeZoneId: astro.timeZoneId } : { timezone: astro.timezone }),
+          ...(astro.timeZoneId ? { timeZoneId: astro.timeZoneId } : {}),
+          ...(astro.timezone !== undefined ? { timezone: astro.timezone } : {}),
         },
-        ...(flowYear ? { targetDate: { year: flowYear, month: 6, day: 15 } } : {}),
+        ...(flowYear ? { targetDate: { year: flowYear, month: 6, day: 15 } }
+          : options?.referenceTime ? { currentTime: refIso } : {}),
       };
     }
     case 'qizheng': {
@@ -206,24 +212,12 @@ export function buildPersonalChartPayload(
       const rawYear = Math.trunc(Number(person.year) || 1990);
       const rawMonth = Math.min(12, Math.max(1, Math.trunc(Number(person.month) || 1)));
       const rawDay = Math.min(31, Math.max(1, Math.trunc(Number(person.day) || 1)));
-      let year = rawYear;
-      let month = rawMonth;
-      let day = rawDay;
       const isLunar = (person.calendar ?? person.dateType) === 'lunar';
-      if (isLunar) {
-        try {
-          const solar = LunarDay.fromYmd(
-            rawYear,
-            person.isLeapMonth ? -rawMonth : rawMonth,
-            rawDay,
-          ).getSolarDay();
-          year = solar.getYear();
-          month = solar.getMonth();
-          day = solar.getDay();
-        } catch {
-          // 转换失败时回退原始年月日
-        }
-      }
+      const { year, month, day } = isLunar
+        ? lunarToCivilDate(rawYear, rawMonth, rawDay, Boolean(person.isLeapMonth))
+        : { year: rawYear, month: rawMonth, day: rawDay };
+      const clock = resolveCaseBirthClock(person);
+      const placeInfo = enrichPlaceCoordinates(person);
       return {
         question,
         person: {
@@ -232,7 +226,12 @@ export function buildPersonalChartPayload(
           month,
           day,
           gender: person.gender,
-          timezone: 8,
+          ...(clock.kind === 'exact'
+            ? { clock: { hour: clock.hour, minute: clock.minute, second: clock.second } }
+            : clock.kind === 'shichen'
+              ? { clock }
+              : {}),
+          ...resolveCaseTimeZoneFields(person, placeInfo),
         },
         house: {
           kind: 'mountain',
@@ -351,8 +350,8 @@ export function buildCompatibilityChartPayload(
   if (tabId === 'suyao') {
     const a1 = toV2BirthPayload(person1, { method: 'astrolabe-synastry' });
     const a2 = toV2BirthPayload(person2, { method: 'astrolabe-synastry' });
-    const c1 = hasExactBirthTime(person1);
-    const c2 = hasExactBirthTime(person2);
+    const c1 = hasExactBirthTime(person1) || Boolean(person1.timeReverseBirthRange);
+    const c2 = hasExactBirthTime(person2) || Boolean(person2.timeReverseBirthRange);
     return {
       question,
       person1: {
@@ -361,7 +360,8 @@ export function buildCompatibilityChartPayload(
         month: a1.month,
         day: a1.day,
         ...(c1 ? { hour: a1.hour, minute: a1.minute, second: a1.second } : {}),
-        ...(a1.timeZoneId ? { timeZoneId: a1.timeZoneId } : { timezone: a1.timezone }),
+        ...(a1.timeZoneId ? { timeZoneId: a1.timeZoneId } : {}),
+        ...(a1.timezone !== undefined ? { timezone: a1.timezone } : {}),
       },
       person2: {
         ...(a2.name ? { name: a2.name } : {}),
@@ -369,7 +369,8 @@ export function buildCompatibilityChartPayload(
         month: a2.month,
         day: a2.day,
         ...(c2 ? { hour: a2.hour, minute: a2.minute, second: a2.second } : {}),
-        ...(a2.timeZoneId ? { timeZoneId: a2.timeZoneId } : { timezone: a2.timezone }),
+        ...(a2.timeZoneId ? { timeZoneId: a2.timeZoneId } : {}),
+        ...(a2.timezone !== undefined ? { timezone: a2.timezone } : {}),
       },
       ...(flowYear ? { targetDate: { year: flowYear, month: 6, day: 15 } } : {}),
     };

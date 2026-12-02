@@ -5,11 +5,14 @@ import {
   asString,
   createBoardDetailBar,
   createBoardHeader,
+  createBoardSection,
+  createMiniCardGrid,
   createBoardModalTrigger,
   createMetaGrid,
   el,
   type UnknownRecord,
 } from './dom';
+import { createTermChipsBar, createTermTrigger } from './shared';
 
 const BAZHAI_DIR_ORDER = ['东南', '南', '西南', '东', '中', '西', '东北', '北', '西北'] as const;
 
@@ -71,8 +74,9 @@ function renderBazhaiComparisonBody(
 
       const head = el('div', 'bz-cell-head');
       head.append(el('span', 'bz-dir', `${dir} · ${GUA_SYMBOLS[guaName] ?? ''}${guaName}`));
-      if (asString(st?.star)) {
-        head.append(el('span', 'bz-star', asString(st?.star)));
+      const bzStar = asString(st?.star);
+      if (bzStar) {
+        head.append(createTermTrigger(bzStar, bzStar, 'bz-star', { category: '风水' }));
       }
       cell.append(head);
 
@@ -243,27 +247,19 @@ function renderAlmanacDay(host: HTMLElement, day: UnknownRecord) {
 
   const hours = asArray(day.hours).map(asRecord).filter((x): x is UnknownRecord => Boolean(x));
   if (hours.length > 0) {
-    const sec = el('div', 'lr-section');
-    sec.append(el('h4', 'lr-section-title', `十三时段吉凶（${hours.length}）`));
-    const hGrid = el('div', 'al-hours-grid');
-    for (const h of hours) {
-      const hScr = asRecord(h.screening);
-      const status = asString(hScr?.status) ?? '';
-      const isCaution = status.includes('忌') || status.includes('冲') || status.includes('限');
-      const card = el('div', `al-hour-card${isCaution ? ' is-warn' : ''}`);
-      const hTop = el('div', 'al-hour-top');
-      hTop.append(el('strong', 'al-hour-name', asString(h.name) ?? '时辰'));
-      hTop.append(el('span', 'al-hour-gz', asString(h.ganzhi) ?? ''));
-      card.append(hTop);
-
-      card.append(el('div', 'al-hour-range', `${asString(h.range) ?? ''} · ${asString(h.twelveStar) ?? ''}`));
-      const hRecs = asArray(h.recommends).map(asString).filter((x): x is string => Boolean(x));
-      if (hRecs.length > 0) {
-        card.append(el('div', 'al-hour-yi', `宜：${hRecs.slice(0, 3).join('、')}`));
-      }
-      hGrid.append(card);
-    }
-    sec.append(hGrid);
+    const sec = createBoardSection(`十三时段吉凶（${hours.length}）`);
+    sec.append(createMiniCardGrid(hours, (hour) => {
+      const status = asString(asRecord(hour.screening)?.status) ?? '';
+      const caution = status.includes('忌') || status.includes('冲') || status.includes('限');
+      const recommends = asArray(hour.recommends).map(asString).filter(Boolean);
+      return {
+        title: asString(hour.name) ?? '时辰',
+        tone: caution ? 'warn' : undefined,
+        badge: el('span', 'al-hour-gz', asString(hour.ganzhi) ?? ''),
+        range: `${asString(hour.range) ?? ''} · ${asString(hour.twelveStar) ?? ''}`,
+        note: recommends.length ? `宜：${recommends.slice(0, 3).join('、')}` : undefined,
+      };
+    }));
     host.append(sec);
   }
 
@@ -282,16 +278,14 @@ function renderAlmanacDay(host: HTMLElement, day: UnknownRecord) {
             frag.append(pz);
           }
           if (recommends.length > 0) {
-            const rSec = el('div', 'lr-section');
-            rSec.append(el('h4', 'lr-section-title', `当日全部宜事（${recommends.length}）`));
+            const rSec = createBoardSection(`当日全部宜事（${recommends.length}）`);
             const wrap = el('div', 'wb-chip-wrap');
             for (const r of recommends) wrap.append(el('span', 'wb-badge wb-badge-good', r));
             rSec.append(wrap);
             frag.append(rSec);
           }
           if (avoids.length > 0) {
-            const aSec = el('div', 'lr-section');
-            aSec.append(el('h4', 'lr-section-title', `当日全部忌事（${avoids.length}）`));
+            const aSec = createBoardSection(`当日全部忌事（${avoids.length}）`);
             const wrap = el('div', 'wb-chip-wrap');
             for (const a of avoids) wrap.append(el('span', 'wb-badge wb-badge-warn', a));
             aSec.append(wrap);
@@ -328,42 +322,20 @@ function renderAlmanac(container: HTMLElement, data: UnknownRecord): boolean {
 
   // 多日优选评分总览榜
   if (rankedDays.length > 1) {
-    const rankSec = el('div', 'lr-section');
-    rankSec.append(el('h4', 'lr-section-title', '择日优选总览排行'));
-    const rankGrid = el('div', 'al-hours-grid');
-    for (const r of rankedDays.slice(0, 6)) {
-      const tier = asString(r.tier) ?? '';
-      const isPref = tier === '优选';
-      const isCaution = tier === '慎用';
-      const card = el('div', `al-hour-card${isPref ? ' is-good' : isCaution ? ' is-warn' : ''}`);
-      const top = el('div', 'al-hour-top');
-      top.append(el('strong', 'al-hour-name', `${asString(r.date) ?? ''} ${asString(r.weekday) ?? ''}`));
-      top.append(
-        el(
-          'span',
-          `wb-badge ${isPref ? 'wb-badge-good' : isCaution ? 'wb-badge-warn' : 'wb-badge-neutral'}`,
-          `${tier} ${asNumber(r.rankScore) ?? ''}分`,
-        ),
-      );
-      card.append(top);
-      card.append(
-        el(
-          'div',
-          'al-hour-range',
-          `${asString(r.lunarDate) ?? ''} · ${asString(r.dayOfficer) ?? ''}日${r.huangdao ? ' · 黄道' : ''}`,
-        ),
-      );
-      const bestHours = asArray(r.bestHours)
-        .map((h) => asString(asRecord(h)?.name))
-        .filter(Boolean)
-        .slice(0, 3)
-        .join('、');
-      if (bestHours) {
-        card.append(el('div', 'al-hour-yi', `吉时：${bestHours}`));
-      }
-      rankGrid.append(card);
-    }
-    rankSec.append(rankGrid);
+    const rankSec = createBoardSection('择日优选总览排行');
+    rankSec.append(createMiniCardGrid(rankedDays.slice(0, 6), (day) => {
+      const tier = asString(day.tier) ?? '';
+      const tone = tier === '优选' ? 'good' : tier === '慎用' ? 'warn' : undefined;
+      const bestHours = asArray(day.bestHours)
+        .map((hour) => asString(asRecord(hour)?.name)).filter(Boolean).slice(0, 3).join('、');
+      return {
+        title: `${asString(day.date) ?? ''} ${asString(day.weekday) ?? ''}`,
+        tone,
+        badge: el('span', `wb-badge wb-badge-${tone ?? 'neutral'}`, `${tier} ${asNumber(day.rankScore) ?? ''}分`),
+        range: `${asString(day.lunarDate) ?? ''} · ${asString(day.dayOfficer) ?? ''}日${day.huangdao ? ' · 黄道' : ''}`,
+        note: bestHours ? `吉时：${bestHours}` : undefined,
+      };
+    }));
     container.append(rankSec);
   }
 
@@ -798,8 +770,7 @@ function renderXiaoliuren(container: HTMLElement, data: UnknownRecord): boolean 
   }
 
   // 左手三指六宫掌诀定位图（上排：留连、速喜、赤口；下排：大安、空亡、小吉）
-  const palmSec = el('div', 'lr-section');
-  palmSec.append(el('h4', 'lr-section-title', '左手三指六宫掌诀定位（顺时针起大安）'));
+  const palmSec = createBoardSection('左手三指六宫掌诀定位（顺时针起大安）');
   const grid = el('div', 'xlr-palm-grid');
   for (const name of XLR_PALM_DISPLAY_ORDER) {
     const item = byName.get(name);
@@ -812,7 +783,7 @@ function renderXiaoliuren(container: HTMLElement, data: UnknownRecord): boolean 
 
     const top = el('div', 'al-hour-top');
     const titleWrap = el('div', 'xlr-title-wrap');
-    titleWrap.append(el('strong', 'al-hour-name', name));
+    titleWrap.append(createTermTrigger(name, name, 'al-hour-name', { category: '通论' }));
     if (pMeta?.finger) titleWrap.append(el('span', 'xlr-finger-tag', pMeta.finger));
     top.append(titleWrap);
 
@@ -932,13 +903,15 @@ function renderWuyunLiuqi(container: HTMLElement, data: UnknownRecord): boolean 
     ['运气同化格局', conformityNames.length > 0 ? conformityNames.join('、') : '普通岁纪（无同化格）'],
   ]);
   if (meta) container.append(meta);
+  container.append(
+    createTermChipsBar(['五运六气司天在泉', '五行生克', '旺相休囚死'], '通论'),
+  );
 
   const movementSteps = asArray(chart.movementSteps)
     .map(asRecord)
     .filter((x): x is UnknownRecord => Boolean(x));
   if (movementSteps.length > 0) {
-    const sec = el('div', 'lr-section');
-    sec.append(el('h4', 'lr-section-title', `五运五步主客运（共 ${movementSteps.length} 步）`));
+    const sec = createBoardSection(`五运五步主客运（共 ${movementSteps.length} 步）`);
     const mGrid = el('div', 'nm-five-grid');
     for (const step of movementSteps) {
       const hostM = asRecord(step.hostMovement);
@@ -983,53 +956,26 @@ function renderWuyunLiuqi(container: HTMLElement, data: UnknownRecord): boolean 
     .map(asRecord)
     .filter((x): x is UnknownRecord => Boolean(x));
   if (qiSteps.length > 0) {
-    const sec = el('div', 'lr-section');
-    sec.append(el('h4', 'lr-section-title', `六气六步主客气（共 ${qiSteps.length} 步）`));
-    const qGrid = el('div', 'al-hours-grid');
-    for (const step of qiSteps) {
+    const sec = createBoardSection(`六气六步主客气（共 ${qiSteps.length} 步）`);
+    sec.append(createMiniCardGrid(qiSteps, (step) => {
       const hostQ = asRecord(step.hostQi);
       const guestQ = asRecord(step.guestQi);
-      const rel = asRecord(step.hostGuestRelation);
+      const relation = asString(asRecord(step.hostGuestRelation)?.kind);
       const role = asString(step.guestRole);
-      const terms = asArray(step.solarTerms).map(asString).filter((x): x is string => Boolean(x));
-
-      const card = el('div', `al-hour-card${role ? ' is-good' : ''}`);
-      const top = el('div', 'al-hour-top');
-      top.append(
-        el('strong', 'al-hour-name', `${asString(step.label) ?? ''}${role ? `（${role}）` : ''}`),
-      );
-      if (asString(rel?.kind)) {
-        top.append(
-          el(
-            'span',
-            `wb-badge ${asString(rel?.kind)?.includes('克') ? 'wb-badge-warn' : 'wb-badge-good'}`,
-            asString(rel?.kind),
-          ),
-        );
-      }
-      card.append(top);
-
-      card.append(
-        el(
-          'div',
-          'al-hour-range',
-          `主气：${asString(hostQ?.name) ?? '—'} ｜ 客气：${asString(guestQ?.name) ?? '—'}`,
-        ),
-      );
       const termText = [
-        terms.join(' · '),
+        asArray(step.solarTerms).map(asString).filter(Boolean).join(' · '),
         asString(step.gregorianStart) && asString(step.gregorianEnd)
           ? `${asString(step.gregorianStart)} ~ ${asString(step.gregorianEnd)}`
           : '',
-      ]
-        .filter(Boolean)
-        .join(' · ');
-      if (termText) {
-        card.append(el('div', 'al-hour-yi', termText));
-      }
-      qGrid.append(card);
-    }
-    sec.append(qGrid);
+      ].filter(Boolean).join(' · ');
+      return {
+        title: `${asString(step.label) ?? ''}${role ? `（${role}）` : ''}`,
+        tone: role ? 'good' : undefined,
+        badge: relation && el('span', `wb-badge ${relation.includes('克') ? 'wb-badge-warn' : 'wb-badge-good'}`, relation),
+        range: `主气：${asString(hostQ?.name) ?? '—'} ｜ 客气：${asString(guestQ?.name) ?? '—'}`,
+        note: termText || undefined,
+      };
+    }));
     container.append(sec);
   }
 
@@ -1197,48 +1143,25 @@ function renderNumberEnergy(container: HTMLElement, data: UnknownRecord): boolea
     .filter((x): x is UnknownRecord => Boolean(x));
 
   if (pairs.length > 0) {
-    const sec = el('div', 'lr-section');
-    sec.append(el('h4', 'lr-section-title', `逐段八星磁场解析（共 ${pairs.length} 组）`));
-    const pGrid = el('div', 'al-hours-grid');
-    for (const p of pairs) {
-      const nature = asString(p.nature) ?? '';
-      const isGood = nature === '助益';
-      const isWarn = nature === '考验';
-      const card = el('div', `al-hour-card${isGood ? ' is-good' : isWarn ? ' is-warn' : ''}`);
-      const top = el('div', 'al-hour-top');
-      top.append(el('strong', 'al-hour-name', `${asString(p.span) ?? asString(p.pair) ?? ''} · ${asString(p.name) ?? ''}`));
-      top.append(
-        el(
-          'span',
-          `wb-badge ${isGood ? 'wb-badge-good' : isWarn ? 'wb-badge-warn' : 'wb-badge-neutral'}`,
-          nature || '磁场',
-        ),
-      );
-      card.append(top);
-
-      const trigram = asRecord(p.trigramEvidence);
-      if (asString(trigram?.explanation)) {
-        card.append(el('div', 'al-hour-range', asString(trigram?.explanation)));
-      }
-      if (asString(p.meaning)) {
-        card.append(el('div', 'al-hour-yi', asString(p.meaning)));
-      }
-      pGrid.append(card);
-    }
-    sec.append(pGrid);
+    const sec = createBoardSection(`逐段八星磁场解析（共 ${pairs.length} 组）`);
+    sec.append(createMiniCardGrid(pairs, (pair) => {
+      const nature = asString(pair.nature) ?? '';
+      const tone = nature === '助益' ? 'good' : nature === '考验' ? 'warn' : undefined;
+      return {
+        title: `${asString(pair.span) ?? asString(pair.pair) ?? ''} · ${asString(pair.name) ?? ''}`,
+        tone,
+        badge: el('span', `wb-badge wb-badge-${tone ?? 'neutral'}`, nature || '磁场'),
+        range: asString(asRecord(pair.trigramEvidence)?.explanation),
+        note: asString(pair.meaning),
+      };
+    }));
     container.append(sec);
   } else if (segments.length > 0) {
-    const sec = el('div', 'lr-section');
-    sec.append(el('h4', 'lr-section-title', `磁场分段（共 ${segments.length} 段）`));
-    const sGrid = el('div', 'al-hours-grid');
-    for (const s of segments) {
-      const card = el('div', 'al-hour-card');
-      card.append(
-        el('strong', 'al-hour-name', `${asString(s.span) ?? ''} · ${asString(s.name) ?? ''}（${asString(s.nature) ?? ''}）`),
-      );
-      sGrid.append(card);
-    }
-    sec.append(sGrid);
+    const sec = createBoardSection(`磁场分段（共 ${segments.length} 段）`);
+    sec.append(createMiniCardGrid(segments, (segment) => ({
+      title: `${asString(segment.span) ?? ''} · ${asString(segment.name) ?? ''}（${asString(segment.nature) ?? ''}）`,
+      compact: true,
+    })));
     container.append(sec);
   }
 
@@ -1261,8 +1184,7 @@ function renderNumberEnergy(container: HTMLElement, data: UnknownRecord): boolea
             frag.append(numNote);
           }
           if (modifiers.length > 0) {
-            const modSec = el('div', 'lr-section');
-            modSec.append(el('h4', 'lr-section-title', `0 / 5 夹杂与显隐调节（${modifiers.length} 处）`));
+            const modSec = createBoardSection(`0 / 5 夹杂与显隐调节（${modifiers.length} 处）`);
             const list = el('div', 'wb-computed-list');
             for (const m of modifiers) {
               const card = el('div', 'wb-computed-item');

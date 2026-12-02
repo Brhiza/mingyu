@@ -14,8 +14,19 @@ import {
   mountainTrigram,
   mountains,
 } from '../../../systems/compass';
-import { getYearSixtyCycle } from '../../../systems/ganzhi-foundation';
-import { monthFlyingStar, yearFlyingStar } from '../../../systems/xuankong/flow';
+import {
+  BAZHAI_LUCKY_SET,
+  DOUBLE_STAR_META,
+  LUOSHU_DIR_BY_EARTH,
+  LUOSHU_GRID_ORDER,
+  TRIGRAM_BY_EARTH,
+  formatZhengLing,
+  hasFiveSha,
+  hasTwoSha,
+  isGoodStarTime,
+  starTimeliness,
+  type AnnualFengShuiSha,
+} from '../../../systems/xuankong/rules';
 import {
   FLOOR_MARKER_META,
   PLAN_DIRECTION_OPTIONS,
@@ -26,31 +37,14 @@ import {
   type ResidentMember,
 } from './fengshui-store';
 
-export const LUOSHU_GRID_ORDER = [4, 9, 2, 3, 5, 7, 8, 1, 6] as const;
-
-export const LUOSHU_DIR_BY_EARTH: Record<number, string> = {
-  4: '东南',
-  9: '南',
-  2: '西南',
-  3: '东',
-  5: '中',
-  7: '西',
-  8: '东北',
-  1: '北',
-  6: '西北',
-};
-
-export const TRIGRAM_BY_EARTH: Record<number, string> = {
-  4: '巽',
-  9: '离',
-  2: '坤',
-  3: '震',
-  5: '中',
-  7: '兑',
-  8: '艮',
-  1: '坎',
-  6: '乾',
-};
+export {
+  LUOSHU_DIR_BY_EARTH,
+  LUOSHU_GRID_ORDER,
+  NINE_STAR_SHORT,
+  TRIGRAM_BY_EARTH,
+  computeAnnualFengShuiSha,
+  type AnnualFengShuiSha,
+} from '../../../systems/xuankong/rules';
 
 export const TRIGRAM_SYMBOLS: Record<string, string> = {
   乾: '☰',
@@ -74,55 +68,6 @@ const DIR_TO_EARTH: Record<string, number> = {
   东北: 8,
   北: 1,
   西北: 6,
-};
-
-const BAZHAI_LUCKY_SET = new Set(['生气', '延年', '天医', '伏位']);
-
-const ZHENG_LING_TABLE: Record<number, { zheng: string; ling: string; zhao: string }> = {
-  1: { zheng: '坎（正北）', ling: '离（正南）', zhao: '坤（西南）' },
-  2: { zheng: '坤（西南）', ling: '艮（东北）', zhao: '巽（东南）' },
-  3: { zheng: '震（正东）', ling: '兑（正西）', zhao: '乾（西北）' },
-  4: { zheng: '巽（东南）', ling: '乾（西北）', zhao: '震（正东）' },
-  5: { zheng: '坤艮（前艮后坤）', ling: '坤艮互参', zhao: '坎离互参' },
-  6: { zheng: '乾（西北）', ling: '巽（东南）', zhao: '兑（正西）' },
-  7: { zheng: '兑（正西）', ling: '震（正东）', zhao: '离（正南）' },
-  8: { zheng: '艮（东北）', ling: '坤（西南）', zhao: '坎（正北）' },
-  9: { zheng: '离（正南）', ling: '坎（正北）', zhao: '艮（东北）' },
-};
-
-const DOUBLE_STAR_META: Record<string, { label: string; kind: 'good' | 'bad'; remedy?: string }> = {
-  '14': { label: '一四同宫（文昌科名）', kind: 'good' },
-  '41': { label: '四一同宫（文昌显达）', kind: 'good' },
-  '16': { label: '一六共宗（水天官贵）', kind: 'good' },
-  '61': { label: '六一官星（文武皆利）', kind: 'good' },
-  '68': { label: '六八同宫（武科富贵）', kind: 'good' },
-  '86': { label: '八六同宫（地产功名）', kind: 'good' },
-  '89': { label: '八九相生（婚喜庆典）', kind: 'good' },
-  '98': { label: '九八辅弼（添丁进财）', kind: 'good' },
-  '23': { label: '二三斗牛煞（口舌争执）', kind: 'bad', remedy: '宜暖光/红色点缀泄木生土' },
-  '32': { label: '三二斗牛煞（是非兴讼）', kind: 'bad', remedy: '宜暖光/红色点缀泄木生土' },
-  '25': { label: '二五交加（病符重煞）', kind: 'bad', remedy: '宜铜铃/金属/白色静置泄土，忌红黄火土与动土' },
-  '52': { label: '五二交加（灾病损耗）', kind: 'bad', remedy: '宜铜铃/金属/白色静置泄土，忌红黄火土与动土' },
-  '37': { label: '三七穿途（劫盗争端）', kind: 'bad', remedy: '宜静水/黑蓝色水气泄金生木' },
-  '73': { label: '七三穿途（口舌官非）', kind: 'bad', remedy: '宜静水/黑蓝色水气泄金生木' },
-  '67': { label: '六七交剑煞（金刃争斗）', kind: 'bad', remedy: '宜静水/黑蓝色水气泄金' },
-  '76': { label: '七六交剑煞（竞争伤损）', kind: 'bad', remedy: '宜静水/黑蓝色水气泄金' },
-  '79': { label: '七九穿途（回禄火患）', kind: 'bad', remedy: '宜陶瓷/米黄色土气泄火生金' },
-  '97': { label: '九七合辙（祝融火煞）', kind: 'bad', remedy: '宜陶瓷/米黄色土气泄火生金' },
-  '59': { label: '五九相聚（火生五黄毒煞）', kind: 'bad', remedy: '严忌红火动土，宜金属器物静泄土气' },
-  '95': { label: '九五相聚（廉贞烈火顽疾）', kind: 'bad', remedy: '严忌红火动土，宜金属器物静泄土气' },
-};
-
-export const NINE_STAR_SHORT: Record<number, string> = {
-  1: '一白贪狼',
-  2: '二黑巨门',
-  3: '三碧禄存',
-  4: '四绿文曲',
-  5: '五黄廉贞',
-  6: '六白武曲',
-  7: '七赤破军',
-  8: '八白左辅',
-  9: '九紫右弼',
 };
 
 export interface PalaceViewModel {
@@ -210,37 +155,6 @@ export interface WorkbenchSnapshot {
   rawResidentialResult: ReturnType<typeof residential>;
 }
 
-export interface AnnualFengShuiSha {
-  year: number;
-  ganZhi: string;
-  yearBranch: string;
-  taiSui: { branch: string; direction: string; trigram: string; earth: number };
-  suiPo: { branch: string; direction: string; trigram: string; earth: number };
-  sanSha: { groupLabel: string; direction: string; mountains: string; earth: number };
-  annualCenterStar: number;
-  annualPlate: number[];
-  annualPalaces: Array<{
-    earth: number;
-    direction: string;
-    palaceName: string;
-    star: number;
-    starName: string;
-    tag: string;
-    tone: 'good' | 'warn' | 'neutral';
-    avoidDigging: boolean;
-  }>;
-  monthlyPlates: Array<{
-    month: number;
-    monthBranch: string;
-    centerStar: number;
-    starName: string;
-    plate: number[];
-    fiveEarth: number;
-    twoEarth: number;
-    overlapAlerts: string[];
-  }>;
-}
-
 export interface FloorMarkerDiagnosis {
   marker: FloorPlanMarker;
   kindLabel: string;
@@ -250,23 +164,6 @@ export interface FloorMarkerDiagnosis {
   bearing: number | null;
   status: '宜' | '平' | '慎';
   summary: string;
-}
-
-function starTimeliness(star: number, yun: number): string {
-  if (star === yun) return '旺';
-  const next1 = (yun % 9) + 1;
-  const next2 = ((yun + 1) % 9) + 1;
-  const prev1 = ((yun - 2 + 9) % 9) + 1;
-  if (star === next1 && star !== 5) return '生';
-  if (star === next2 && star !== 5) return '进气';
-  if (star === prev1 && star !== 5) return '退';
-  if (star === 5) return '五黄煞';
-  if (star === 2) return '二黑病';
-  return '失令';
-}
-
-function isGoodStarTime(t: string): boolean {
-  return t === '旺' || t === '生' || t === '进气';
 }
 
 function buildFlowInput(profile: HouseProfile) {
@@ -292,12 +189,21 @@ function buildFlowInput(profile: HouseProfile) {
 }
 
 function buildPersonInput(member: ResidentMember) {
+  const hasMonthDay = Boolean(member.birthMonth && member.birthDay);
   return {
     kind: 'birth' as const,
     year: Math.min(2100, Math.max(1900, member.birthYear)),
     gender: member.gender,
-    ...(member.birthMonth && member.birthDay
-      ? { month: member.birthMonth, day: member.birthDay }
+    ...(hasMonthDay
+      ? {
+          month: member.birthMonth,
+          day: member.birthDay,
+          ...(member.clock ? { clock: member.clock } : {}),
+          ...(member.timeZoneId
+            ? { timeZoneId: member.timeZoneId }
+            : { timezone: member.timezone ?? 8 }),
+          ...(member.applyChinaDst ? { applyChinaDst: true } : {}),
+        }
       : {}),
   };
 }
@@ -326,7 +232,7 @@ export function computeWorkbenchSnapshot(profile: HouseProfile): WorkbenchSnapsh
           uncertaintyDegrees: profile.uncertaintyDegrees,
         };
 
-  const construction = { year: Math.min(2100, Math.max(1900, profile.constructionYear)) };
+  const construction = { year: profile.constructionYear };
   const flow = buildFlowInput(profile);
   const roomEntries = Object.entries(profile.roomPlacements ?? {})
     .filter(([, dir]) => Boolean(dir))
@@ -450,19 +356,12 @@ export function computeWorkbenchSnapshot(profile: HouseProfile): WorkbenchSnapsh
       const wTime = starTimeliness(xp.water, yun);
       const pairKey = `${xp.mountain}${xp.water}`;
       const pairMeta = DOUBLE_STAR_META[pairKey];
-      const hasFiveSha =
-        (xp.mountain === 5 && yun !== 5) ||
-        (xp.water === 5 && yun !== 5) ||
-        xp.yearStar === 5 ||
-        xp.monthStar === 5;
-      const hasTwoSha =
-        (xp.mountain === 2 && yun !== 2 && yun !== 9) ||
-        (xp.water === 2 && yun !== 2 && yun !== 9) ||
-        xp.yearStar === 2 ||
-        xp.monthStar === 2;
+      const flow = [xp.yearStar, xp.monthStar];
+      const fiveSha = hasFiveSha(xp, { yun, flow });
+      const twoSha = hasTwoSha(xp, { yun, flow, ignoreNineYunNatal: true });
 
       const remedies: string[] = [];
-      if (hasFiveSha || hasTwoSha) {
+      if (fiveSha || twoSha) {
         remedies.push('金属器物/铜铃/素白金气静泄土煞，忌红黄火土色与动土修造');
       }
       if (pairMeta?.remedy) {
@@ -480,8 +379,8 @@ export function computeWorkbenchSnapshot(profile: HouseProfile): WorkbenchSnapsh
         ...(xp.dayStar !== undefined ? { dayStar: xp.dayStar } : {}),
         ...(xp.hourStar !== undefined ? { hourStar: xp.hourStar } : {}),
         ...(pairMeta ? { doubleStarNote: pairMeta.label, doubleStarKind: pairMeta.kind } : {}),
-        hasFiveSha,
-        hasTwoSha,
+        hasFiveSha: fiveSha,
+        hasTwoSha: twoSha,
         remedies,
       };
     }
@@ -536,7 +435,15 @@ export function computeWorkbenchSnapshot(profile: HouseProfile): WorkbenchSnapsh
     const candidates = birthYearCandidates({
       year: member.birthYear,
       ...(member.birthMonth && member.birthDay
-        ? { month: member.birthMonth, day: member.birthDay, timezone: 8 }
+        ? {
+            month: member.birthMonth,
+            day: member.birthDay,
+            ...(member.clock ? { clock: member.clock } : {}),
+            ...(member.timeZoneId
+              ? { timeZoneId: member.timeZoneId }
+              : { timezone: member.timezone ?? 8 }),
+            ...(member.applyChinaDst ? { applyChinaDst: true } : {}),
+          }
         : {}),
     });
     const guas = candidates.years.map((y) => mingGuaForYear(y, member.gender));
@@ -606,7 +513,7 @@ export function computeWorkbenchSnapshot(profile: HouseProfile): WorkbenchSnapsh
     formation: xkChart?.formation ?? '—',
     shanToMountain: Boolean(xkChart?.arrival.shanToMountain),
     xiangToFacing: Boolean(xkChart?.arrival.xiangToFacing),
-    zhengLing: ZHENG_LING_TABLE[yun] ?? ZHENG_LING_TABLE[9]!,
+    zhengLing: formatZhengLing(yun),
     castleGateSummary,
     combinations: xkChart?.combinations ?? [],
     fallbackNotice,
@@ -625,123 +532,6 @@ export function computeWorkbenchSnapshot(profile: HouseProfile): WorkbenchSnapsh
     advice: resData.advice,
     residentialPayload,
     rawResidentialResult: resResult,
-  };
-}
-
-const BRANCH_LIST = ['子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥'] as const;
-
-const BRANCH_TO_PLACE: Record<string, { direction: string; trigram: string; earth: number }> = {
-  子: { direction: '北', trigram: '坎', earth: 1 },
-  丑: { direction: '东北', trigram: '艮', earth: 8 },
-  寅: { direction: '东北', trigram: '艮', earth: 8 },
-  卯: { direction: '东', trigram: '震', earth: 3 },
-  辰: { direction: '东南', trigram: '巽', earth: 4 },
-  巳: { direction: '东南', trigram: '巽', earth: 4 },
-  午: { direction: '南', trigram: '离', earth: 9 },
-  未: { direction: '西南', trigram: '坤', earth: 2 },
-  申: { direction: '西南', trigram: '坤', earth: 2 },
-  酉: { direction: '西', trigram: '兑', earth: 7 },
-  戌: { direction: '西北', trigram: '乾', earth: 6 },
-  亥: { direction: '西北', trigram: '乾', earth: 6 },
-};
-
-function resolveSanShaByBranch(branch: string) {
-  if ('申子辰'.includes(branch)) {
-    return { groupLabel: '申子辰年', direction: '南', mountains: '巳午未', earth: 9 };
-  }
-  if ('寅午戌'.includes(branch)) {
-    return { groupLabel: '寅午戌年', direction: '北', mountains: '亥子丑', earth: 1 };
-  }
-  if ('巳酉丑'.includes(branch)) {
-    return { groupLabel: '巳酉丑年', direction: '东', mountains: '寅卯辰', earth: 3 };
-  }
-  return { groupLabel: '亥卯未年', direction: '西', mountains: '申酉戌', earth: 7 };
-}
-
-const ANNUAL_STAR_EFFECT: Record<number, { tag: string; tone: 'good' | 'warn' | 'neutral'; avoidDigging: boolean }> = {
-  1: { tag: '桃花人缘·远行', tone: 'good', avoidDigging: false },
-  2: { tag: '二黑病符·宜静', tone: 'warn', avoidDigging: true },
-  3: { tag: '三碧是非·防争', tone: 'warn', avoidDigging: false },
-  4: { tag: '四绿文昌·学业', tone: 'good', avoidDigging: false },
-  5: { tag: '五黄大煞·忌动土', tone: 'warn', avoidDigging: true },
-  6: { tag: '六白武曲·贵人', tone: 'good', avoidDigging: false },
-  7: { tag: '七赤破军·防破耗', tone: 'neutral', avoidDigging: false },
-  8: { tag: '八白正财·置业', tone: 'good', avoidDigging: false },
-  9: { tag: '九紫当运·喜庆旺财', tone: 'good', avoidDigging: false },
-};
-
-export function computeAnnualFengShuiSha(year: number): AnnualFengShuiSha {
-  const safeYear = Math.min(2100, Math.max(1900, Math.round(year)));
-  const ganZhi = getYearSixtyCycle(safeYear);
-  const yearBranch = ganZhi[1]!;
-  const branchIdx = BRANCH_LIST.indexOf(yearBranch as (typeof BRANCH_LIST)[number]);
-  const oppBranch = BRANCH_LIST[(branchIdx + 6) % 12]!;
-
-  const taiSuiPlace = BRANCH_TO_PLACE[yearBranch]!;
-  const suiPoPlace = BRANCH_TO_PLACE[oppBranch]!;
-  const sanSha = resolveSanShaByBranch(yearBranch);
-  const yearStarRes = yearFlyingStar(safeYear);
-
-  const annualPalaces = LUOSHU_GRID_ORDER.map((earth) => {
-    const star = yearStarRes.plate[earth - 1]!;
-    const meta = ANNUAL_STAR_EFFECT[star]!;
-    const trigram = TRIGRAM_BY_EARTH[earth]!;
-    return {
-      earth,
-      direction: LUOSHU_DIR_BY_EARTH[earth]!,
-      palaceName: trigram === '中' ? '中宫' : `${trigram}宫`,
-      star,
-      starName: NINE_STAR_SHORT[star] ?? `${star}`,
-      tag: meta.tag,
-      tone: meta.tone,
-      avoidDigging:
-        meta.avoidDigging ||
-        earth === taiSuiPlace.earth ||
-        earth === suiPoPlace.earth ||
-        earth === sanSha.earth,
-    };
-  });
-
-  const monthlyPlates = Array.from({ length: 12 }, (_, idx) => {
-    const month = idx + 1;
-    const mStar = monthFlyingStar(safeYear, month, 15);
-    const fiveEarth = mStar.plate.indexOf(5) + 1;
-    const twoEarth = mStar.plate.indexOf(2) + 1;
-    const overlapAlerts: string[] = [];
-    for (const earth of LUOSHU_GRID_ORDER) {
-      const yStar = yearStarRes.plate[earth - 1]!;
-      const moStar = mStar.plate[earth - 1]!;
-      const dir = LUOSHU_DIR_BY_EARTH[earth]!;
-      if (yStar === 5 && moStar === 5) overlapAlerts.push(`${dir}双五黄叠煞`);
-      else if ((yStar === 5 && moStar === 2) || (yStar === 2 && moStar === 5)) {
-        overlapAlerts.push(`${dir}五黄二黑叠临`);
-      } else if (yStar === 2 && moStar === 2) {
-        overlapAlerts.push(`${dir}双二黑病符`);
-      }
-    }
-    return {
-      month,
-      monthBranch: mStar.monthBranch,
-      centerStar: mStar.centerStar,
-      starName: mStar.starName ?? `${mStar.centerStar}`,
-      plate: mStar.plate,
-      fiveEarth,
-      twoEarth,
-      overlapAlerts,
-    };
-  });
-
-  return {
-    year: safeYear,
-    ganZhi,
-    yearBranch,
-    taiSui: { branch: yearBranch, ...taiSuiPlace },
-    suiPo: { branch: oppBranch, ...suiPoPlace },
-    sanSha,
-    annualCenterStar: yearStarRes.centerStar,
-    annualPlate: yearStarRes.plate,
-    annualPalaces,
-    monthlyPlates,
   };
 }
 

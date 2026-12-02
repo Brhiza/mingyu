@@ -1,3 +1,4 @@
+import { OFFLINE_CARD_BACKS } from '../src/shared/offline-manifest-rules';
 import assert from 'node:assert/strict';
 import { createHash, webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -13,7 +14,17 @@ import { launchExternalAiClient } from '../src/external-ai-share';
 import { clearOfflinePackCache, getPwaSnapshot, prepareOfflinePack } from '../src/lib/pwa';
 import { randomDivinationMethods } from '../src/random-methods';
 import {
-  ensureAssetPackage, waitForBackgroundWarmup, warmAssetPackageInBackground,
+  ensureAssetPackage,
+  getSkinBannerUrl,
+  getSkinRuneCardBackUrl,
+  getSkinRuneCardUrl,
+  getSkinZiweiCardBackUrl,
+  getSkinZiweiCardUrl,
+  getSkinZiweiCombinationUrl,
+  getSkinZiweiSihuaUrl,
+  loadAssetManifest,
+  waitForBackgroundWarmup,
+  warmAssetPackageInBackground,
 } from '../src/remote-assets';
 import {
   createDefaultPersonalCase, loadDivinationRecords, saveDivinationRecord, upsertCompatibilityRecord,
@@ -24,7 +35,14 @@ import { resultInputKey, ResultCache } from '../src/v2-ui/result-cache';
 import { createEmptyAgentSession, commitAgentSessions, loadAgentSessions, mergeCompletedAgentTurn } from '../src/web-agent-storage';
 import { clearVisualBoard, resolveBoardPayload } from '../src/web-boards';
 import { extractAstrolabePayload } from '../src/web-boards/astrolabe-board';
+import { formatCardDrawMethodLabel } from '../src/web-boards/card-spread-shared';
 import { activateBoardModal } from '../src/web-boards/dom';
+import {
+  getZiweiCardBackUrl,
+  getZiweiCardImageUrl,
+  getZiweiCombinationImageUrl,
+  getZiweiSihuaImageUrl,
+} from '../src/web-boards/tarot-card-art';
 import { hasReportContent } from '../src/web-report';
 
 function setGlobal(t: TestContext, key: string, value: unknown) {
@@ -173,20 +191,27 @@ test('共享合盘历史恢复保留关系，快照同时匹配双人模式与�
 
 test('恢复单项合盘快照同时传回流年、同步预设、关系和分项选择', async (t) => {
   const sessionStorage = memoryStorage();
+  const localStorage = memoryStorage();
+  setGlobal(t, 'localStorage', localStorage);
   setGlobal(t, 'window', { sessionStorage, history: { state: null } });
-  const url = '/result/maya?mode=compatibility&record=rec';
+  const person1 = createDefaultPersonalCase({ id: 'p1', year: '1990' });
+  const person2 = createDefaultPersonalCase({ id: 'p2', year: '1992' });
+  const record = upsertCompatibilityRecord(person1, person2, {
+    method: 'maya', question: '合盘', inputJson: '{}', relationship: 'friendship',
+  });
+  const url = `/result/maya?mode=compatibility&record=${record.id}`;
   const viewState = {
     compatibilityView: 'single' as const, flowYear: 2028, syncYearsPreset: 'next5' as const,
     relationship: 'friendship' as const, selectedCompatSystems: ['maya' as const],
   };
   const saved: StoredResultSnapshot = {
-    url, mode: 'compatibility', activeMethod: 'maya', recordId: 'rec',
+    url, mode: 'compatibility', activeMethod: 'maya', recordId: record.id, recordUpdatedAt: record.updatedAt,
     featureId: 'compatibility', domainHint: 'personal-chart', viewState,
     initialPayload: { person1: { year: 1990 }, person2: { year: 1992 } },
     initialResult: { data: { saved: true } },
   };
   saveResultSnapshot(saved);
-  const parsed = parseWorkspaceLocation('/result/maya', '?mode=compatibility&record=rec', {
+  const parsed = parseWorkspaceLocation('/result/maya', `?mode=compatibility&record=${record.id}`, {
     defaultChartFeature: 'bazi', defaultDivinationFeature: 'liuyao',
   });
   let opened = false;
@@ -460,10 +485,16 @@ test('清缓存后可手动重试离线准备，基础就绪包含默认牌背',
   setGlobal(t, 'navigator', { onLine: true, connection: { saveData: true }, serviceWorker: {
     controller: { postMessage: (_message: unknown, [port]: MessagePort[]) => port!.postMessage({ version: 'abcdef12', shell: true }) },
   } });
-  setGlobal(t, 'fetch', async (url: string) => url === '/pwa-offline-manifest.json' ? Response.json({
-    version: 'abcdef12', coreCount: 1, coreBytes: 4, characterCount: 0, characterBytes: 0,
-    coreAssets: [{ url: cardBack, bytes: 4 }], characterAssets: [],
-  }) : image('back'));
+  const shellAssets = ['/assets/index-test.js', '/assets/index-test.css'];
+  const coreAssets = [...shellAssets, ...OFFLINE_CARD_BACKS].map((url) => ({ url, bytes: 4 }));
+  setGlobal(t, 'fetch', async (url: string) => {
+    if (url === '/pwa-offline-manifest.json') {
+      return Response.json({ version: 'abcdef12', shellAssets, coreAssets, characterAssets: [] });
+    }
+    if (url.endsWith('.js')) return new Response('init', { headers: { 'content-type': 'text/javascript' } });
+    if (url.endsWith('.css')) return new Response('body {}', { headers: { 'content-type': 'text/css' } });
+    return image('back');
+  });
   await clearOfflinePackCache();
   assert.equal(getPwaSnapshot().offlinePhase, 'idle');
   await prepareOfflinePack();
@@ -478,4 +509,140 @@ test('外部 AI 弹窗被拦截仍复制并返回可直接打开的网页', asyn
   const webUrl = 'https://chat.example/';
   assert.deepEqual(await launchExternalAiClient({ url: webUrl }, '盘面提示词'), { copied: true, mode: 'none', webUrl });
   assert.equal(copied, '盘面提示词');
+});
+
+test('远程皮肤支持解析 banner.webp 与卢恩符文牌图/牌背回退', async (t) => {
+  const origin = 'https://assets-runes.example';
+  const bannerFile = assetFile('/divination-themes/gpt/banner.webp', 'banner');
+  const tarotBack = assetFile('/divination-themes/gpt/cards/tarot/back.webp', 'tarot-back');
+  const runeCard01 = assetFile('/divination-themes/gpt/cards/runes/01.webp', 'fehu');
+  const runeCardSlug = assetFile('/divination-themes/gpt/cards/runes/uruz.webp', 'uruz');
+  const runeBack = assetFile('/divination-themes/claude/cards/runes/back.webp', 'runes-back');
+  const pkg = (...files: ReturnType<typeof assetFile>[]) => ({
+    fingerprint: digest(files[0]!.hash),
+    bytes: files.reduce((s, f) => s + f.bytes, 0),
+    files,
+  });
+
+  setGlobal(t, 'localStorage', memoryStorage());
+  setGlobal(t, 'navigator', {
+    serviceWorker: { controller: { state: 'activated' } },
+  });
+
+  await loadAssetManifest({
+    origin,
+    forceRefresh: true,
+    fetcher: async () =>
+      Response.json({
+        version: 1,
+        packages: {
+          'theme:gpt': pkg(bannerFile, tarotBack, runeCard01, runeCardSlug),
+          'theme:claude': pkg(runeBack),
+        },
+      }),
+  });
+
+  assert.match(getSkinBannerUrl('gpt', origin) ?? '', /\/_mingyu\/remote-image\?src=/);
+  assert.equal(getSkinBannerUrl('claude', origin), null);
+  assert.match(getSkinRuneCardUrl('gpt', 1, 'fehu', origin) ?? '', /cards%2Frunes%2F01\.webp/);
+  assert.match(getSkinRuneCardUrl('gpt', 2, 'uruz', origin) ?? '', /cards%2Frunes%2Furuz\.webp/);
+  assert.equal(getSkinRuneCardUrl('gpt', 3, 'thurisaz', origin), null);
+  assert.match(getSkinRuneCardBackUrl('claude', origin) ?? '', /cards%2Frunes%2Fback\.webp/);
+  // 未单独提供 runes/back.webp 时回退到同皮肤 tarot/back.webp
+  assert.match(getSkinRuneCardBackUrl('gpt', origin) ?? '', /cards%2Ftarot%2Fback\.webp/);
+});
+
+test('紫微牌图片加载通道支持远程皮肤、本地默认图与无图零 404 回退', async (t) => {
+  const origin = 'https://assets-ziwei.example';
+  const tarotBack = assetFile('/divination-themes/gpt/cards/tarot/back.webp', 'tarot-back');
+  const zw01 = assetFile('/divination-themes/gpt/cards/ziwei-cards/01.webp', 'ziwei');
+  const zw002 = assetFile('/divination-themes/gpt/cards/ziwei-cards/002.webp', 'tianji');
+  const zwSlug = assetFile('/divination-themes/gpt/cards/ziwei-cards/tanlang.webp', 'tanlang');
+  const zwBack = assetFile('/divination-themes/claude/cards/ziwei-cards/back.webp', 'ziwei-back');
+  const zwSihuaLu = assetFile('/divination-themes/gpt/cards/ziwei-cards/sihua/lu.webp', 'sihua-lu');
+  const zwComboShaPoLang = assetFile('/divination-themes/gpt/cards/ziwei-cards/combinations/sha-po-lang.webp', 'combo-spl');
+  const pkg = (...files: ReturnType<typeof assetFile>[]) => ({
+    fingerprint: digest(files[0]!.hash),
+    bytes: files.reduce((s, f) => s + f.bytes, 0),
+    files,
+  });
+
+  setGlobal(t, 'localStorage', memoryStorage());
+  setGlobal(t, 'navigator', {
+    serviceWorker: { controller: { state: 'activated' } },
+  });
+
+  await loadAssetManifest({
+    origin,
+    forceRefresh: true,
+    fetcher: async () =>
+      Response.json({
+        version: 1,
+        packages: {
+          'theme:gpt': pkg(tarotBack, zw01, zw002, zwSlug, zwSihuaLu, zwComboShaPoLang),
+          'theme:claude': pkg(zwBack),
+        },
+      }),
+  });
+
+  assert.match(getSkinZiweiCardUrl('gpt', 1, 'ziwei', origin) ?? '', /cards%2Fziwei-cards%2F01\.webp/);
+  assert.match(getSkinZiweiCardUrl('gpt', 2, 'tianji', origin) ?? '', /cards%2Fziwei-cards%2F002\.webp/);
+  assert.match(getSkinZiweiCardUrl('gpt', 9, 'tanlang', origin) ?? '', /cards%2Fziwei-cards%2Ftanlang\.webp/);
+  assert.equal(getSkinZiweiCardUrl('gpt', 3, 'taiyang', origin), null);
+  assert.equal(getSkinZiweiCardUrl('gpt', 0, 'ziwei', origin), null);
+  assert.equal(getSkinZiweiCardUrl('gpt', 29, 'dijie', origin), null);
+  assert.equal(getSkinZiweiCardUrl('gpt', 1.5, 'ziwei', origin), null);
+
+  assert.match(getSkinZiweiSihuaUrl('gpt', 'lu', origin) ?? '', /cards%2Fziwei-cards%2Fsihua%2Flu\.webp/);
+  assert.equal(getSkinZiweiSihuaUrl('gpt', 'ji', origin), null);
+  assert.match(
+    getSkinZiweiCombinationUrl('gpt', 'sha-po-lang', origin) ?? '',
+    /cards%2Fziwei-cards%2Fcombinations%2Fsha-po-lang\.webp/,
+  );
+  assert.equal(getSkinZiweiCombinationUrl('gpt', 'double-malefic', origin), null);
+  assert.equal(getSkinZiweiCombinationUrl('gpt', '../bad', origin), null);
+
+  assert.match(getSkinZiweiCardBackUrl('claude', origin) ?? '', /cards%2Fziwei-cards%2Fback\.webp/);
+  // 未单独提供 ziwei-cards/back.webp 时不误套西式塔罗牌背
+  assert.equal(getSkinZiweiCardBackUrl('gpt', origin), null);
+
+  // 无激活皮肤且本地目录为空时返回 null，避免产生 404 请求
+  assert.equal(getZiweiCardImageUrl({ id: 'ziwei', number: 1 }), null);
+  assert.equal(getZiweiCardBackUrl(), null);
+  assert.equal(getZiweiSihuaImageUrl('化禄', new Set()), null);
+  assert.equal(getZiweiCombinationImageUrl('sha-po-lang', new Set()), null);
+
+  const localFiles = new Set([
+    '001.webp',
+    '14.webp',
+    'tanlang.webp',
+    'back.webp',
+    'sihua/lu.webp',
+    'combinations/sha-po-lang.webp',
+  ]);
+  assert.equal(getZiweiCardImageUrl({ id: 'ziwei', number: 1 }, localFiles), '/cards/ziwei-cards/001.webp');
+  assert.equal(getZiweiCardImageUrl({ id: 'pojun', number: 14 }, localFiles), '/cards/ziwei-cards/14.webp');
+  assert.equal(getZiweiCardImageUrl({ nameZh: '贪狼' }, localFiles), '/cards/ziwei-cards/tanlang.webp');
+  assert.equal(getZiweiCardImageUrl({ id: 'taiyang', number: 3 }, localFiles), null);
+  assert.equal(getZiweiCardBackUrl(localFiles), '/cards/ziwei-cards/back.webp');
+  assert.equal(getZiweiSihuaImageUrl('化禄', localFiles), '/cards/ziwei-cards/sihua/lu.webp');
+  assert.equal(getZiweiSihuaImageUrl('化忌', localFiles), null);
+  assert.equal(getZiweiCombinationImageUrl('sha-po-lang', localFiles), '/cards/ziwei-cards/combinations/sha-po-lang.webp');
+  assert.equal(getZiweiCombinationImageUrl('zi-fu', localFiles), null);
+});
+
+test('5 类抽牌术数统一抽牌方式文案归一', () => {
+  assert.equal(formatCardDrawMethodLabel('random'), '随机抽牌');
+  assert.equal(formatCardDrawMethodLabel('随机不放回抽牌'), '随机抽牌');
+  assert.equal(formatCardDrawMethodLabel('系统随机抽取（含正逆位）'), '随机抽牌');
+  assert.equal(formatCardDrawMethodLabel('Fisher-Yates 洗牌'), '随机抽牌');
+  assert.equal(formatCardDrawMethodLabel('interactive'), '逐张亲手抽牌');
+  assert.equal(formatCardDrawMethodLabel('界面逐张亲手抽符'), '逐张亲手抽牌');
+  assert.equal(formatCardDrawMethodLabel('界面逐张抽牌'), '逐张亲手抽牌');
+  assert.equal(formatCardDrawMethodLabel('manual'), '手工录牌');
+  assert.equal(formatCardDrawMethodLabel('按牌位手工录入'), '手工录牌');
+  assert.equal(formatCardDrawMethodLabel('用户按牌位手工录入'), '手工录牌');
+  assert.equal(formatCardDrawMethodLabel('random', 'ssgw'), '随机摇签');
+  assert.equal(formatCardDrawMethodLabel('interactive', 'ssgw'), '摇筒亲抽');
+  assert.equal(formatCardDrawMethodLabel('manual', 'ssgw'), '直录签号');
 });

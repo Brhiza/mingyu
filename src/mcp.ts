@@ -1,14 +1,20 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { calculate, inputSchemas, reprompt, repromptInput, type Method } from './core';
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js';
+import { calculate, inputSchemas, type Method } from './core';
 import { getPromptCatalog } from './catalog';
 import { z } from 'zod';
 import { createCalculateRequest, createRepromptRequest, methodEnglishLabels, methodIds, methodLabels } from './schema';
 import { METHOD_CATEGORY_GROUPS } from './method-registry';
 import { normalizeAgentToolInput } from './tool-input-normalizer';
 import { AssetLoadError } from './json-asset';
+import { DomainError, formatDomainErrorBody, unsupportedMethod } from './domain-error';
+import { prepareReprompt, repromptPrepared } from './reprompt';
 import { checkRemoteBudget, checkRemoteRepromptBudget, remoteCalculationContext, REMOTE_COMPACT_BYTES } from './worker-budget';
+import { checkRemoteJsonStructure } from './lib/json-bounds';
 import type { RuntimeContext } from './runtime-context';
-import { resolveRepromptPayload, toCompactResult, type CompactableCalculationResult } from './compact';
+import { toCompactResult, type CompactableCalculationResult } from './compact';
+import { enabledRandomDivinationMethods, randomDivinationSchema } from './systems/random-divination';
+import { APP_VERSION } from './app-version';
 
 export type McpServerMode = 'full' | 'router';
 
@@ -17,79 +23,108 @@ export interface CreateMcpServerOptions {
   remote?: boolean;
 }
 
-export function enabledMethods(value: string | undefined): Method[] {
+export function enabledMethods(value: string | undefined, available: readonly Method[] = methodIds): Method[] {
   const configured = value?.trim() ? value.split(',').map((part) => part.trim()).filter(Boolean) : undefined;
-  const methods = [...new Set(configured ?? methodIds)];
-  const unknown = methods.filter((method) => !methodIds.includes(method as Method));
-  if (unknown.length) throw new Error(`ENABLED_METHODS 包含未知方法：${unknown.join(', ')}`);
-  return methods as Method[];
+  const methods = [...new Set(configured ?? available)] as Method[];
+  const unknown = methods.filter((method) => !methodIds.includes(method));
+  if (unknown.length) throw new DomainError('INTERNAL_ERROR', `ENABLED_METHODS 包含未知方法：${unknown.join(', ')}`);
+  return callableMethods(methods.filter((method) => available.includes(method)));
 }
 
-function formatErrorResponse(error: unknown, fallback: string) {
-  const message = error instanceof AssetLoadError
-    ? `服务资源不可用：${error.message}`
-    : error instanceof Error && !(error instanceof TypeError) && !(error instanceof ReferenceError)
-      ? error.message
-      : fallback;
-  return {
-    isError: true as const,
-    content: [{ type: 'text' as const, text: message }],
-  };
+function callableMethods(enabled: readonly Method[]): Method[] {
+  return enabledRandomDivinationMethods(enabled).length ? [...enabled] : enabled.filter((method) => method !== 'random-divination');
+}
+
+export function enabledInputSchema(method: Method, enabled: readonly Method[]) {
+  return method === 'random-divination' ? randomDivinationSchema(enabled) : inputSchemas[method];
+}
+
+export function checkRemoteMcpRequestStructure(value: unknown) {
+  const request = value as { method?: unknown; params?: { name?: unknown } } | null;
+  const reprompt = request?.method === 'tools/call' && request.params?.name === 'reprompt';
+  checkRemoteJsonStructure(value, reprompt ? ['params', 'arguments', 'result'] : undefined);
 }
 
 type McpRuntime = RuntimeContext & { enabledMethods: readonly Method[]; remote: boolean };
 
-async function calculateForTool(method: Method, args: unknown, runtime: McpRuntime) {
-  if (runtime.remote) checkRemoteBudget(method, args);
-  return calculate(method, args, runtime.remote ? remoteCalculationContext(method, runtime) : runtime);
+type ToolConfig<S extends z.ZodObject = z.ZodObject> = { description: string; inputSchema: S };
+type RunTool = (args: unknown, runtime: McpRuntime) => Promise<CallToolResult>;
+
+function createToolRegistry() {
+  const tools = new Map<string, { definition(): Tool; run: RunTool }>();
+  let definitions: Tool[] | undefined;
+  function registerRawTool(name: string, { inputSchema, description }: ToolConfig, run: RunTool) {
+    tools.set(name, {
+      definition: () => {
+        const { $schema: _dialect, ...schema } = z.toJSONSchema(inputSchema, { io: 'input' });
+        return { name, description, inputSchema: { ...schema, type: 'object' } as Tool['inputSchema'] };
+      },
+      run,
+    });
+  }
+  return {
+    tools,
+    listTools: () => definitions ??= Array.from(tools.values(), ({ definition }) => definition()),
+    registerRawTool,
+    registerTool<S extends z.ZodObject>(
+      name: string, config: ToolConfig<S>, handler: (args: z.output<S>, runtime: McpRuntime) => Promise<CallToolResult>,
+    ) {
+      registerRawTool(name, config, (args, runtime) => handler(config.inputSchema.parse(args), runtime));
+    },
+  };
+}
+
+type ToolRegistry = ReturnType<typeof createToolRegistry>;
+
+function toolResult(result: Record<string, unknown>): CallToolResult {
+  return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
+}
+
+async function calculateForTool(
+  method: Method, args: unknown, runtime: McpRuntime, responseMode: 'full' | 'compact' = 'full',
+) {
+  const input = enabledInputSchema(method, runtime.enabledMethods).parse(args);
+  if (runtime.remote) checkRemoteBudget(method, input);
+  const context = runtime.remote ? remoteCalculationContext(method, runtime) : runtime;
+  const result = await calculate(method, input, context) as CompactableCalculationResult;
+  return responseMode === 'full' ? result : toCompactResult(result, runtime.remote ? REMOTE_COMPACT_BYTES : undefined, context);
 }
 
 async function repromptForTool(args: unknown, runtime: McpRuntime) {
-  const { payload } = await resolveRepromptPayload(args, runtime.remote ? REMOTE_COMPACT_BYTES : undefined);
-  const input = repromptInput.parse(payload);
-  if (!runtime.enabledMethods.includes(input.method)) throw new Error('术数不存在或未启用');
-  if (runtime.remote) checkRemoteRepromptBudget(input.method, input.result.data, input.prompt);
-  return reprompt(input, runtime.remote ? remoteCalculationContext(input.method, runtime) : runtime);
+  const input = await prepareReprompt(args, runtime.enabledMethods, { context: runtime, remote: runtime.remote });
+  if (runtime.remote) checkRemoteRepromptBudget(input.method, input.result.data, input.prompt ?? input.result.promptOptions);
+  return repromptPrepared(input, runtime.remote ? remoteCalculationContext(input.method, runtime) : runtime);
 }
 
-function registerFullTools(server: McpServer, enabled: readonly Method[], runtime: McpRuntime) {
+function registerRepromptTool(server: ToolRegistry, enabled: readonly Method[], compactSchema = false) {
+  // The shared reprompt entry validates the envelope and decoded token.
+  server.registerRawTool('reprompt', {
+    description: 'Generate a follow-up prompt from a prior result or repromptToken. Supports outputLanguage. Use get_method_schema in router mode for full snapshot fields. / 基于原盘结果或 repromptToken 追问，支持 outputLanguage。',
+    inputSchema: createRepromptRequest(enabled, { compactSchema }),
+  }, async (args, runtime) => toolResult(await repromptForTool(args, runtime)));
+}
+
+function registerFullTools(server: ToolRegistry, enabled: readonly Method[]) {
   for (const method of enabled) {
-    server.registerTool(method, {
+    server.registerRawTool(method, {
       description: `${methodEnglishLabels[method]} (${methodLabels[method]}). ${inputSchemas[method].description ?? ''} Returns structured chart data & AI prompt (supports optional outputLanguage).`,
-      inputSchema: inputSchemas[method],
-    }, async (args: unknown) => {
-      try {
-        const result = await calculateForTool(method, args, runtime);
-        return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result };
-      } catch (error) {
-        return formatErrorResponse(error, '计算失败');
-      }
-    });
+      inputSchema: enabledInputSchema(method, enabled),
+    }, async (args, runtime) => toolResult(await calculateForTool(method, args, runtime)));
   }
   if (enabled.length) {
-    server.registerTool('reprompt', {
-      description: 'Generate a follow-up AI prompt from a prior result or repromptToken without re-casting. Supports optional outputLanguage override. / 基于先前结果与新问题生成追问提示词（不重新起卦或抽牌），支持指定 outputLanguage。',
-      inputSchema: createRepromptRequest(enabled),
-    }, async (args: unknown) => {
-      try {
-        const result = await repromptForTool(args, runtime);
-        return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result };
-      } catch (error) {
-        return formatErrorResponse(error, '生成提示词失败');
-      }
-    });
+    registerRepromptTool(server, enabled);
     server.registerTool('prompt_catalog', {
       description: 'Inspect prompt topics, subtopics, scopes, and school options for enabled methods. / 查询已启用术数的提示词主题、子主题、范围与流派选项。',
       inputSchema: z.object({ method: z.enum(enabled).optional() }).strict(),
     }, async ({ method }) => {
-      if (method && !enabled.includes(method)) return formatErrorResponse(new Error('术数不存在或未启用'), '术数不存在');
+      if (method && !enabled.includes(method)) throw unsupportedMethod();
       const result = { methods: getPromptCatalog(method ? [method] : enabled) };
-      return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result };
+      return toolResult(result);
     });
   }
 }
 
-function registerRouterTools(server: McpServer, enabled: readonly Method[], runtime: McpRuntime) {
+function registerRouterTools(server: ToolRegistry, enabled: readonly Method[]) {
   if (!enabled.length) return;
   const enabledSet = new Set(enabled);
 
@@ -115,8 +150,8 @@ function registerRouterTools(server: McpServer, enabled: readonly Method[], runt
           })),
       }))
       .filter((group) => group.methods.length > 0);
-    const result = { count: enabled.length, categories: groups };
-    return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result };
+    const result = { count: groups.reduce((sum, group) => sum + group.methods.length, 0), totalEnabled: enabled.length, categories: groups };
+    return toolResult(result);
   });
 
   server.registerTool('get_method_schema', {
@@ -130,41 +165,37 @@ function registerRouterTools(server: McpServer, enabled: readonly Method[], runt
       label: methodLabels[method],
       labelEn: methodEnglishLabels[method],
       description: inputSchemas[method].description ?? methodLabels[method],
-      inputSchema: z.toJSONSchema(inputSchemas[method]),
+      inputSchema: z.toJSONSchema(enabledInputSchema(method, enabled)),
+      repromptSchema: z.toJSONSchema(createRepromptRequest([method])),
       promptCatalog: getPromptCatalog([method])[method] ?? null,
     };
-    return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result };
+    return toolResult(result);
   });
 
   server.registerTool('calculate', {
     description: 'Run calculation and build AI prompt (BaZi, Zi Wei, Qi Men, Astrology, Tarot, Feng Shui, etc.). Defaults to responseMode:"compact" returning summary, prompt.text & repromptToken. Pass outputLanguage (e.g. "en","zh-TW","ja","ko","vi") for non-Simplified-Chinese output. / 执行排盘计算，默认 compact 返回省流结果与 repromptToken。',
     inputSchema: createCalculateRequest(enabled),
-  }, async ({ method, input, responseMode, outputLanguage }) => {
-    try {
-      const mergedInput = outputLanguage && input.outputLanguage === undefined
-        ? { ...input, outputLanguage }
-        : input;
-      const normalized = normalizeAgentToolInput(method, mergedInput);
-      const fullResult = await calculateForTool(method, normalized, runtime) as CompactableCalculationResult;
-      const mode = responseMode ?? 'compact';
-      const output = mode === 'compact' ? await toCompactResult(fullResult, runtime.remote ? REMOTE_COMPACT_BYTES : undefined) : fullResult;
-      return { content: [{ type: 'text' as const, text: JSON.stringify(output) }], structuredContent: output };
-    } catch (error) {
-      return formatErrorResponse(error, '计算失败');
-    }
+  }, async ({ method, input, responseMode, outputLanguage }, runtime) => {
+    const mergedInput = outputLanguage && input.outputLanguage === undefined ? { ...input, outputLanguage } : input;
+    const normalized = normalizeAgentToolInput(method, mergedInput);
+    return toolResult(await calculateForTool(method, normalized, runtime, responseMode ?? 'compact'));
   });
 
-  server.registerTool('reprompt', {
-    description: 'Generate follow-up prompt without re-casting; pass prior repromptToken (or result) and new question, plus optional outputLanguage. / 基于已有结果或 repromptToken 继续追问。',
-    inputSchema: createRepromptRequest(enabled),
-  }, async (args) => {
-    try {
-      const result = await repromptForTool(args, runtime);
-      return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result };
-    } catch (error) {
-      return formatErrorResponse(error, '生成提示词失败');
-    }
-  });
+  registerRepromptTool(server, enabled, true);
+}
+
+const toolRegistries = new Map<string, ToolRegistry>();
+
+function getToolRegistry(mode: McpServerMode, methods: readonly Method[]) {
+  const key = `${mode}:${methods.join(',')}`;
+  const cached = toolRegistries.get(key);
+  if (cached) return cached;
+  const registry = createToolRegistry();
+  if (mode === 'router') registerRouterTools(registry, methods);
+  else registerFullTools(registry, methods);
+  if (toolRegistries.size >= 16) toolRegistries.delete(toolRegistries.keys().next().value!);
+  toolRegistries.set(key, registry);
+  return registry;
 }
 
 export function createServer(
@@ -172,13 +203,36 @@ export function createServer(
   context?: RuntimeContext,
   options?: CreateMcpServerOptions,
 ) {
-  const server = new McpServer({ name: 'mingyu', version: '2.0.0' });
-  const runtime = { ...context, enabledMethods: enabled, remote: options?.remote === true };
-  const mode = options?.mode ?? 'full';
-  if (mode === 'router') {
-    registerRouterTools(server, enabled, runtime);
-  } else {
-    registerFullTools(server, enabled, runtime);
-  }
+  const server = new Server({ name: 'mingyu', version: APP_VERSION }, { capabilities: { tools: { listChanged: true } } });
+  const methods = callableMethods(enabled);
+  const registry = getToolRegistry(options?.mode ?? 'full', methods);
+  const runtime = { ...context, enabledMethods: methods, remote: options?.remote === true };
+
+  server.setRequestHandler(ListToolsRequestSchema, () => ({
+    tools: registry.listTools(),
+  }));
+  server.setRequestHandler(CallToolRequestSchema, async ({ params: { name, arguments: args } }) => {
+    try {
+      if (runtime.remote) checkRemoteJsonStructure(args, name === 'reprompt' ? ['result'] : undefined);
+      const tool = registry.tools.get(name);
+      if (!tool) {
+        const label = (name.length > 64 ? name.slice(0, 63).replace(/[\uD800-\uDBFF]$/, '') + '…' : name)
+          .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '�');
+        throw unsupportedMethod(`Tool ${label} not found`);
+      }
+      return await tool.run(args ?? {}, runtime);
+    } catch (error) {
+      const body = formatDomainErrorBody(error, {
+        legacyInputPath: 'input',
+        internalMessage: name === 'reprompt' ? '生成提示词失败' : '计算失败',
+      });
+      const text = error instanceof AssetLoadError ? `服务资源不可用：${body.message}` : body.message;
+      return {
+        isError: true,
+        content: [{ type: 'text', text }],
+        structuredContent: body,
+      };
+    }
+  });
   return server;
 }

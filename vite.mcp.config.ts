@@ -1,11 +1,22 @@
-import { defineConfig } from 'vite';
+import { fileURLToPath } from 'node:url';
+import { defineConfig, normalizePath } from 'vite';
 import { bundleLicenseEntries } from './scripts/bundle-licenses.mjs';
+
+const zodLocalesEntry = normalizePath(fileURLToPath(import.meta.resolve('zod/v4/locales')));
+const zodLocalesStub = normalizePath(fileURLToPath(new URL('./scripts/stubs/zod-locales.ts', import.meta.url)));
 
 export default defineConfig({
   publicDir: false,
   define: { __MINGYU_BROWSER_ASSETS__: 'false', __MINGYU_WORKER_ASSETS__: 'false' },
   ssr: { target: 'node', noExternal: true },
   plugins: [{
+    name: 'mingyu-mcp-zod-locales',
+    apply: 'build',
+    enforce: 'pre',
+    load(id) {
+      if (id === zodLocalesEntry) return `export * from ${JSON.stringify(zodLocalesStub)};`;
+    },
+  }, {
     name: 'mingyu-mcp-licenses',
     generateBundle() {
       for (const { name, data } of bundleLicenseEntries(import.meta.dirname)) {

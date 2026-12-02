@@ -2,6 +2,7 @@ import type { LiurenPlateItem } from './types';
 import { EARTHLY_BRANCHES, HEAVENLY_STEMS } from '../calendar';
 import { getBranchIndex, isKe, isSheng } from '../calendar';
 import { BAZI_RELATION_MAPPINGS, GANZHI_RELATION_TABLES } from './relations';
+import { getXunHead } from '../ganzhi-foundation';
 
 export const DIZHI = EARTHLY_BRANCHES;
 export const TIANGAN = HEAVENLY_STEMS;
@@ -313,7 +314,15 @@ export function buildHeavenlyPlate(args: {
   });
 }
 
-export function getPlateItemByBranch(plate: LiurenPlateItem[], branch: string) {
+export function placeLiurenXunStems(plate: readonly LiurenPlateItem[], dayGanZhi: string) {
+  const xunStart = getBranchIndex(getXunHead(dayGanZhi)[1]);
+  return plate.map((item) => {
+    const index = (getBranchIndex(item.branch) - xunStart + DIZHI.length) % DIZHI.length;
+    return { ...item, xunStem: index < TIANGAN.length ? TIANGAN[index] : null, isVoid: index >= TIANGAN.length };
+  });
+}
+
+export function getPlateItemByBranch<T extends LiurenPlateItem>(plate: readonly T[], branch: string) {
   assertBranch(branch, '天盘地支');
   const item = plate.find((entry) => entry.branch === branch);
   if (!item) {

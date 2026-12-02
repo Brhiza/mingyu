@@ -30,28 +30,27 @@ export interface IdlePrefetchOptions {
 
 const startedPreloadKeys = new Set<string>();
 
-/** 仅不含 518 kB 天文星历依赖（astronomy-engine / true-solar）的轻量术数才参与空闲/默认静默预热 */
+/** 仅预热常用且无需加载天文星历分片的计算器。 */
 const IDLE_LIGHT_CALCULATOR_METHODS = new Set<string>([
   'bazi',
   'ziwei',
   'bazi-synastry',
   'ziwei-synastry',
   'liuyao',
-  'meihua',
-  'xiaoliuren',
   'tarot',
   'lenormand',
-  'liuren',
-  'jinkoujue',
+  'runes',
+  'ziwei-cards',
+  'yapai',
   'ssgw',
-  'sanshan-shengbei',
   'zhuge',
-  'huangji-jingshi',
   'taiyi',
   'wuyun-liuqi',
-  'almanac',
-  'fortune',
 ]);
+
+export function canIdlePreloadCalculator(method: Method): boolean {
+  return IDLE_LIGHT_CALCULATOR_METHODS.has(method);
+}
 
 export function resetPreloadCacheForTest(): void {
   startedPreloadKeys.clear();
@@ -94,18 +93,11 @@ function preloadResultController(
   method?: Method,
   opts?: { skipCalculator?: boolean },
 ): Promise<void> {
-  return runPreloadOnce('v2-ui/result-page', () =>
-    import('../v2-ui/result-page').then((m) => {
-      void m.preloadResultWorkspace(method, opts);
-      return m;
-    }),
-  ).then(() => {
-    void import('../v2-ui/result-page')
-      .then((m) => m.preloadResultWorkspace(method, opts))
-      .catch((err) => {
-        warnDev('preload-scheduler', '预热结果页样式与盘面资源失败', err);
-      });
-  });
+  return import('../v2-ui/result-page')
+    .then((module) => module.preloadResultWorkspace(method, opts))
+    .catch((error) => {
+      warnDev('preload-scheduler', '预热结果页样式与盘面资源失败', error);
+    });
 }
 
 /**
@@ -132,7 +124,7 @@ export function preloadDomainAssets(
       void runPreloadOnce('view/FortunePage', () => import('./components/FortunePage'));
       return;
     case 'personal-chart': {
-      const safeChart: Method = IDLE_LIGHT_CALCULATOR_METHODS.has(chartMethod)
+      const safeChart: Method = canIdlePreloadCalculator(chartMethod)
         ? chartMethod
         : 'bazi';
       void runPreloadOnce('view/ChartInputView', () => import('./views/ChartInputView'));
@@ -144,7 +136,7 @@ export function preloadDomainAssets(
       return;
     }
     case 'divination': {
-      const canPreloadDivCalc = IDLE_LIGHT_CALCULATOR_METHODS.has(divinationMethod);
+      const canPreloadDivCalc = canIdlePreloadCalculator(divinationMethod);
       void runPreloadOnce('view/DivinationInputView', () => import('./views/DivinationInputView'));
       void runPreloadOnce('view/DivinationFormPanel', () =>
         import('./components/divination/DivinationFormPanel'),
@@ -231,33 +223,22 @@ export function schedulePostMountIdlePrefetch(
       import('./components/person/PersonFormWorkspace'),
     );
     void runPreloadOnce('view/DivinationInputView', () => import('./views/DivinationInputView'));
-    void runPreloadOnce('view/DivinationFormPanel', () =>
-      import('./components/divination/DivinationFormPanel'),
-    );
     void runPreloadOnce('view/FortunePage', () => import('./components/FortunePage'));
-    void preloadResultController();
     preloadCalculateEngine();
   });
 
   // Tier 2：再下一轮空闲期预热轻量默认术数 + 次高频工具/配置页
   runInIdle(900, 2500, () => {
-    const safeChart: Method = IDLE_LIGHT_CALCULATOR_METHODS.has(opts.defaultChart)
+    const safeChart: Method = canIdlePreloadCalculator(opts.defaultChart)
       ? opts.defaultChart
       : 'bazi';
     const safeDiv: Method = opts.defaultDivination;
-    const divIsLight = IDLE_LIGHT_CALCULATOR_METHODS.has(safeDiv);
+    const divIsLight = canIdlePreloadCalculator(safeDiv);
 
     preloadCalculateEngine(safeChart);
     if (divIsLight) {
       preloadCalculateEngine(safeDiv);
     }
-    void preloadResultController(safeChart);
-    void runPreloadOnce(`board-assets/${safeDiv}`, () =>
-      import('../v2-ui/result-page').then((m) =>
-        m.preloadResultWorkspace(safeDiv, { skipCalculator: !divIsLight }),
-      ),
-    );
-
     void runPreloadOnce('modal/SettingsModal', () => import('./components/SettingsModal'));
     void runPreloadOnce('view/CasesDrawer', () => import('./components/CasesDrawer'));
     void runPreloadOnce('view/ToolsHubPage', () => import('./components/ToolsHubPage'));

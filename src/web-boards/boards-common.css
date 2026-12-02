@@ -241,6 +241,11 @@
     overflow-wrap: anywhere;
   }
 
+  .hecan-system-pills,
+  .wb-shell .table-scroll {
+    overscroll-behavior-x: contain;
+  }
+
   .compat-overview-toggles {
     display: flex;
     gap: 6px;

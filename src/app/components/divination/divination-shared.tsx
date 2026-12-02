@@ -1,7 +1,12 @@
 import * as React from 'react';
 import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
-import tarotData from '../../../systems/tarot-data.json';
-import lenormandData from '../../../systems/lenormand-data.json';
+import { RUNE_SPREADS, type RuneSpreadType, type ThreeSpreadMode } from '../../../systems/runes-meta';
+import {
+  ZIWEI_CARD_SPREADS,
+  type ZiweiCardSpread,
+  type ZiweiCardThreeMode,
+} from '../../../systems/ziwei-cards-meta';
+import { YAPAI_SPREADS, type YapaiSpread } from '../../../systems/yapai-meta';
 import { openPlacePickerModal } from '../../../v2-ui/birth-place-modal';
 import type { DivinationFormMethod } from '../../../v2-ui/chart-tabs';
 import { UiSegmentedControl } from '../shared/UiSegmentedControl';
@@ -12,6 +17,10 @@ export type DrawnCardItem = {
   name: string;
   position: string;
   reversed?: boolean;
+  runeId?: string;
+  cardId?: string;
+  symbol?: string;
+  reversible?: boolean;
 };
 
 export type AlmanacParticipantDraft = {
@@ -97,58 +106,50 @@ export const SHICHEN_OPTIONS: ReadonlyArray<{ value: string; label: string }> = 
   { value: '12', label: '晚子时 (23:00–24:00)' },
 ];
 
-export const TAROT_SPREAD_LIST: ReadonlyArray<{
-  id: string;
+export { TAROT_SPREAD_LIST, TAROT_SPREAD_CATEGORIES } from '../../../systems/tarot-spreads-meta';
+export { LENORMAND_SPREAD_LIST } from '../../../systems/lenormand-spreads-meta';
+
+export function getRunesSpreadList(threeMode: ThreeSpreadMode = 'time'): ReadonlyArray<{
+  id: RuneSpreadType;
   name: string;
   cardCount: number;
   positions: readonly string[];
-  description: string;
-}> = Object.entries(tarotData.spreads).map(([id, item]) => ({
-  id,
-  name: item.name,
-  cardCount: item.cardCount,
-  positions: item.positions,
-  description: item.description,
-}));
+}> {
+  return (Object.keys(RUNE_SPREADS) as RuneSpreadType[]).map((id) => {
+    const cfg = RUNE_SPREADS[id];
+    const slots = cfg.slots(id === 'three' ? threeMode : undefined);
+    return {
+      id,
+      name: cfg.nameZh,
+      cardCount: cfg.count,
+      positions: slots.map((s) => s.name),
+    };
+  });
+}
 
-export const TAROT_SPREAD_CATEGORIES: ReadonlyArray<{
-  id: 'common' | 'love' | 'career' | 'deep';
-  label: string;
-  spreadIds: readonly string[];
-}> = [
-  {
-    id: 'common',
-    label: '常用通用',
-    spreadIds: ['single', 'three', 'holyTriangle', 'fourElements'],
-  },
-  {
-    id: 'love',
-    label: '感情人际',
-    spreadIds: ['love', 'relationship', 'decision'],
-  },
-  {
-    id: 'career',
-    label: '事业财富',
-    spreadIds: ['career', 'wealth', 'problemSolving', 'horseshoe'],
-  },
-  {
-    id: 'deep',
-    label: '深度全息',
-    spreadIds: ['celtic', 'year', 'twelveHouses', 'chakra', 'mindBodySpirit', 'hexagram', 'universal'],
-  },
-];
+export function getZiweiCardsSpreadList(threeMode: ZiweiCardThreeMode = 'time') {
+  return (Object.keys(ZIWEI_CARD_SPREADS) as ZiweiCardSpread[]).map((id) => {
+    const cfg = ZIWEI_CARD_SPREADS[id];
+    return {
+      id,
+      name: cfg.nameZh,
+      cardCount: cfg.count,
+      positions: cfg.slots(id === 'three' ? threeMode : undefined).map((slot) => slot.name),
+    };
+  });
+}
 
-export const LENORMAND_SPREAD_LIST: ReadonlyArray<{
-  id: string;
-  name: string;
-  cardCount: number;
-  positions: readonly string[];
-}> = Object.entries(lenormandData.spreads).map(([id, item]) => ({
-  id,
-  name: item.name,
-  cardCount: item.positions.length,
-  positions: item.positions,
-}));
+export const YAPAI_SPREAD_LIST = (Object.keys(YAPAI_SPREADS) as YapaiSpread[]).map((id) => {
+  const cfg = YAPAI_SPREADS[id];
+  return {
+    id,
+    name: cfg.nameZh,
+    cardCount: cfg.count,
+    positions: cfg.groups.flatMap((group) =>
+      group.indices.map((_, index) => `${group.nameZh}${index + 1}`),
+    ),
+  };
+});
 
 export const FENGSHUI_COMPASS_GROUPS: ReadonlyArray<{
   id: string;
@@ -203,6 +204,10 @@ export function getDefaultQuestionForMethod(method: DivinationFormMethod): strin
       return '这件事目前的走势与关键在哪里？';
     case 'runes':
       return '这件事当下的核心线索与行动建议是什么？';
+    case 'ziwei-cards':
+      return '这件事当前的处境与接下来的趋势如何？';
+    case 'yapai':
+      return '这件事的发展局势如何，有哪些需要留意的变化？';
     case 'horary':
       return '这件事能否顺利推进，关键变量在哪里？';
     default:

@@ -1,10 +1,12 @@
 // 太乙四计：以同一组盘面条件生成证据与提示词。
 import { createUtcTimestamp } from '../huangji/civil-time';
-import { SolarDay, SolarTime } from 'tyme4ts';
-import { EARTHLY_BRANCHES, HEAVENLY_STEMS, getSplitSolarPillars } from '../calendar';
+import { SolarDay } from 'tyme4ts';
+import { EARTHLY_BRANCHES, HEAVENLY_STEMS, getSplitSolarPillars, getSolarTermBoundaries, historicalBeijingLabelToUtcTimestamp } from '../calendar';
 import type { TaiyiModelInfo, TaiyiResult, TaiyiScope } from './types';
 import { evaluateTaiyiConditions, type TaiyiRuleConditions } from './conditions';
 import { buildTaiyiEvidence, getTaiyiCountNature } from './evidence';
+import { evaluateTaiyiAdjudication } from './adjudication';
+import { calculateTaiyiBureau, type TaiyiDun } from './bureau';
 import { getTaiyiPalaces, getTaiyiSixteenGods, type TaiyiPalaceProfile } from './fixed-data';
 const cycle = Array.from({ length: 60 }, (_, i) => HEAVENLY_STEMS[i % 10] + EARTHLY_BRANCHES[i % 12]);
 const getSixtyCycle = () => cycle;
@@ -243,6 +245,25 @@ export const TAIYI_16_GODS: typeof CANONICAL_TAIYI_16_GODS = CANONICAL_TAIYI_16_
   ...god,
 }));
 
+/** 保留立成表供公式全量校勘；表的计支随局数自子顺排。 */
+export function readTaiyiBureauTable(bureau: number, dun: TaiyiDun) {
+  const index = bureau - 1;
+  const yin = dun === '阴遁';
+  const taiyiPosition = (yin ? YIN_TAIYI_POINTS : TAIYI_POINTS)[index];
+  const [lordCount, guestCount, setCount] = (yin ? YIN_CALCULATIONS : YEAR_CALCULATIONS)[index];
+  return {
+    taiyiPosition,
+    taiyiPalace: pointToPalace(taiyiPosition),
+    wenChangPosition: (yin ? YIN_WENCHANG_POINTS : WENCHANG_POINTS)[index],
+    shiJiPosition: SHIJI_POINTS[index],
+    jiShenPosition: (yin ? YIN_JISHEN_BY_BRANCH : YANG_JISHEN_BY_YEAR_BRANCH)[EARTHLY_BRANCHES[index % 12]],
+    lordCount,
+    guestCount,
+    setCount,
+    sixteenGods: CANONICAL_TAIYI_16_GODS.map(({ name, branch }) => ({ name, branch, palace: pointToPalace(branch) })),
+  };
+}
+
 export interface TaiyiInput {
   date?: Date;
   /** 真太阳时起局时的实际占时；节气与年月干支按此瞬时确定。 */
@@ -257,7 +278,7 @@ export const TAIYI_MODEL_INFO: TaiyiModelInfo = {
   name: '太乙四计七十二局基础盘',
   supportedScopes: ['year', 'month', 'day', 'hour'],
   precision:
-    '年计按积年起局；月计按逐月节气换局；日、时计采用现代历法定位，时计按冬夏至分阴阳遁；三门、五将、阴阳和按所列《太乙金镜式经》条文复算，仍属于传统规则条件',
+    '年计按积年起局；月计按逐月节气换局；日、时计采用现代历法定位，时计按冬夏至分阴阳遁；始击与定目按本计地支重排，主客定算以正间逐宫起算；三门、五将、阴阳和按所列《太乙金镜式经》条文复算，仍属于传统规则条件',
   sources: [
     {
       title: '《太乙金镜式经》',
@@ -402,7 +423,7 @@ function withTaiyiCalendarSupport<T>(operation: () => T): T {
 }
 
 /** 按东八区民用字段推四柱，并以指定瞬时核对节气年、月。 */
-function getTaiyiGanZhiFromDate(
+export function getTaiyiGanZhiFromDate(
   date: Date,
   termReferenceDate = date,
 ): {
@@ -424,34 +445,9 @@ function daysSince(date: Date, year: number, month: number, day: number): number
   );
 }
 
-function getSeasonHalf(date: Date): 'winter' | 'summer' {
-  const parts = readCivilParts(date);
-  const term = withTaiyiCalendarSupport(() =>
-    SolarTime.fromYmdHms(parts.year, parts.month, parts.day, parts.hour, parts.minute, parts.second)
-      .getTerm()
-      .getName(),
-  );
-  return [
-    '夏至',
-    '小暑',
-    '大暑',
-    '立秋',
-    '处暑',
-    '白露',
-    '秋分',
-    '寒露',
-    '霜降',
-    '立冬',
-    '小雪',
-    '大雪',
-  ].includes(term)
-    ? 'summer'
-    : 'winter';
-}
-
-function resolveYinYang(scope: TaiyiScope, termReferenceDate: Date): '阳遁' | '阴遁' {
-  if (scope !== 'hour') return '阳遁';
-  return getSeasonHalf(termReferenceDate) === 'winter' ? '阳遁' : '阴遁';
+export function getTaiyiSolsticeBoundaries(referenceDate: Date) {
+  // 太乙民用日期沿用历表的历史日期标签。二至比较在连续 UTC 上进行。
+  return getSolarTermBoundaries(historicalBeijingLabelToUtcTimestamp(referenceDate.getTime()), 'solstice');
 }
 
 const SCOPE_LABELS: Record<
@@ -563,27 +559,19 @@ function calculateAccumulatedValue(
 }
 
 /** 生成太乙年、月、日、时四计七十二局基础盘。 */
-export function generateTaiyi(input: TaiyiInput): TaiyiResult {
+export function buildTaiyiChart(input: TaiyiInput) {
   const { scope, year, date, termReferenceDate, ganZhi } = validateInput(input);
   const accumulatedValue = calculateAccumulatedValue(scope, date, termReferenceDate, year, ganZhi);
   const entryYears = positiveOneBased(accumulatedValue, 360);
   const bureau = positiveOneBased(accumulatedValue, 72);
-  const index = bureau - 1;
-  const yinYang = resolveYinYang(scope, termReferenceDate);
-  const taiyiPosition = (yinYang === '阳遁' ? TAIYI_POINTS : YIN_TAIYI_POINTS)[index];
-  const wenChangPosition = (yinYang === '阳遁' ? WENCHANG_POINTS : YIN_WENCHANG_POINTS)[index];
-  const shiJiPosition = SHIJI_POINTS[index];
-  const taiyiPalace = pointToPalace(taiyiPosition);
+  const solstice = scope === 'hour' ? getTaiyiSolsticeBoundaries(termReferenceDate).active : undefined;
+  if (scope === 'hour' && !solstice) throw new Error('无法定位太乙时计起积的二至。');
+  const yinYang = solstice?.term.getIndex() === 12 ? '阴遁' : '阳遁';
+  const { taiyiPosition, taiyiPalace, wenChangPosition, shiJiPosition, jiShenPosition, setEyePosition,
+    lordCount, guestCount, setCount } = calculateTaiyiBureau(bureau, yinYang, ganZhi[1]);
   const wenChangPalace = pointToPalace(wenChangPosition);
   const shiJiPalace = pointToPalace(shiJiPosition);
-  const cycleBranch = ganZhi[1];
-  const jiShenPosition = (yinYang === '阳遁' ? YANG_JISHEN_BY_YEAR_BRANCH : YIN_JISHEN_BY_BRANCH)[
-    cycleBranch
-  ];
   const jiShenPalace = pointToPalace(jiShenPosition);
-  const [lordCount, guestCount, setCount] = (
-    yinYang === '阳遁' ? YEAR_CALCULATIONS : YIN_CALCULATIONS
-  )[index];
   const lordGeneral = generalPalaceFromCount(lordCount);
   const lordAssistant = assistantPalaceFromGeneral(lordGeneral);
   const guestGeneral = generalPalaceFromCount(guestCount);
@@ -610,6 +598,7 @@ export function generateTaiyi(input: TaiyiInput): TaiyiResult {
     guestAssistant,
   });
 
+  const adjudication = evaluateTaiyiAdjudication({ conditions, taiyiPosition, wenChangPosition, shiJiPosition, lordCount, guestCount, setCount });
   const judgments: string[] = [];
   if (shiJiPosition === taiyiPosition) judgments.push('掩：始击与太乙同宫，传统称客目掩太乙。');
   const imprisonedRoles = [
@@ -689,6 +678,7 @@ export function generateTaiyi(input: TaiyiInput): TaiyiResult {
     setAssistant,
     sixteenGods,
     conditions,
+    adjudication,
     model: TAIYI_MODEL_INFO,
   });
   const countNatures = {
@@ -712,8 +702,11 @@ export function generateTaiyi(input: TaiyiInput): TaiyiResult {
   const threeGateNote = conditions.threeGates.complete
     ? '主门具（太乙、文昌主目均未临开、休、生三吉门，门路无阻）'
     : `${conditions.threeGates.status}（${conditions.threeGates.blockedRoles.join('、') || '主目'}临开/休/生吉门，门路受阻）`;
+  const conditionHeadline = scope === 'hour'
+    ? `门将阴阳和（240周积数对照，主客宫位与三门判据依此口径）：${conditionSummary.replace(/直使/u, '240周对照直使').replace(/。$/u, '')}`
+    : `门将阴阳和：${conditionSummary.replace(/。$/u, '')}`;
   const gateSummary = [
-    `门将阴阳和：${conditionSummary.replace(/。$/u, '')}`,
+    conditionHeadline,
     threeGateNote,
     `主门位：${mainGateRoles}`,
     `始击（客目）门位单列：${guestGateRole}。`,
@@ -745,7 +738,7 @@ export function generateTaiyi(input: TaiyiInput): TaiyiResult {
     })(),
   ].join('\n');
 
-  return {
+  const chart: TaiyiResult = {
     scope,
     ganZhi,
     dateTime,
@@ -765,6 +758,7 @@ export function generateTaiyi(input: TaiyiInput): TaiyiResult {
     shiJiPalace,
     jiShenPosition,
     jiShenPalace,
+    setEyePosition,
     lordCount,
     guestCount,
     setCount,
@@ -778,10 +772,18 @@ export function generateTaiyi(input: TaiyiInput): TaiyiResult {
     setAssistant,
     sixteenGods,
     conditions,
+    adjudication,
     judgments,
     model: structuredClone(TAIYI_MODEL_INFO),
     evidenceAnalysis,
     prompt,
   };
+  return {
+    chart,
+    hourSolstice: solstice ? { name: yinYang === '阴遁' ? '夏至' as const : '冬至' as const, utcTimestamp: solstice.utcTimestamp } : undefined,
+  };
 }
 
+export function generateTaiyi(input: TaiyiInput): TaiyiResult {
+  return buildTaiyiChart(input).chart;
+}

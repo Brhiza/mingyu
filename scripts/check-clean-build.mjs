@@ -3,12 +3,12 @@ import { execFileSync, spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const temporary = await mkdtemp(join(tmpdir(), 'mingyu-clean-build-'));
-const files = ['src', 'public', 'scripts', 'docs', 'skills', 'examples', 'README.md', 'LICENSE', 'index.html', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
+const files = ['.github', 'src', 'public', 'scripts', 'docs', 'skills', 'examples', 'README.md', 'LICENSE', 'index.html', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
   'tsconfig.json', 'vite.config.ts', 'vite.mcp.config.ts', 'vite.cli.config.ts', 'wrangler.jsonc'];
 async function checkDev() {
   const socket = createServer();
@@ -57,8 +57,7 @@ async function checkDev() {
   }
 }
 try {
-  for (const file of files) await cp(join(root, file), join(temporary, file), { recursive: true,
-    filter: (path) => !/^legacy-.*\.ts$/.test(basename(path)) });
+  for (const file of files) await cp(join(root, file), join(temporary, file), { recursive: true });
   await mkdir(join(temporary, 'tests'));
   const independentTests = (await readdir(join(root, 'tests'))).filter((file) => file.endsWith('.test.ts'));
   assert.ok(independentTests.length, '缺少独立测试文件。');

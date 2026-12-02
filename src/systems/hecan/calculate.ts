@@ -1,7 +1,8 @@
+import { civilDateAtReference } from '../shared/civil-time';
 import type { RuntimeContext } from '../../runtime-context';
 import type { z } from 'zod';
 import type { baziIndependentInput, ziweiIndependentInput } from '../../schema';
-import { resolveBirthClock } from '../birth-time';
+import { isChinaHistoricalDstZone, resolveBirthClock } from '../birth-time';
 import { assembleFullHecanResult } from './assemble';
 import {
   DEFAULT_HECAN_SYSTEMS,
@@ -85,7 +86,8 @@ function resolveBirthMetaForSuyaoAndSummary(birth: BaziBirthInput, locationName?
         : {}),
     },
     timezone: resolved.timezone,
-    timeZoneId: birth.timeZoneId,
+    timeZoneId: 'usedChinaDstCorrection' in resolved && resolved.usedChinaDstCorrection &&
+      isChinaHistoricalDstZone(birth.timeZoneId) ? undefined : birth.timeZoneId,
     personMeta: {
       calendar: birth.calendar,
       isLeapMonth: birth.leapMonth,
@@ -126,11 +128,13 @@ export async function calculateFullHecan(
     typeof input.flowYear === 'number' && Number.isInteger(input.flowYear)
       ? input.flowYear
       : null;
-  const refIso = input.referenceTime
-    ? input.referenceTime
-    : flowYear
-      ? `${flowYear}-06-15T12:00:00+08:00`
-      : wholeSecondIsoNow(input.currentTime);
+  const refIso = input.referenceTime ?? (flowYear
+    ? `${flowYear}-06-15T12:00:00+08:00`
+    : wholeSecondIsoNow(input.currentTime));
+  // The two sky snapshots share an explicit instant. Annual-only requests
+  // retain each technique's own anchor (Western July 1 and 七政立春).
+  const skyReference = input.referenceTime ? { kind: 'instant' as const, at: input.referenceTime }
+    : flowYear === null ? null : { kind: 'year' as const, year: flowYear };
   const nowIso = wholeSecondIsoNow(input.currentTime);
   const includeClassics = Boolean(input.includeClassics);
   const isExactClock = input.birth.clock.kind === 'exact';
@@ -263,8 +267,9 @@ export async function calculateFullHecan(
                   ? { timeStandard: 'true-solar' as const, longitude }
                   : {}),
               },
-              ...(input.gender ? { gender: input.gender } : {}),
-              stagePolicy: { model: 'decadalGanzhi' as const },
+              ...(input.gender
+                ? { gender: input.gender, stagePolicy: { model: 'decadalGanzhi' as const } }
+                : {}),
               prompt: { includeClassics },
             };
             const res = await qimenLifetime(
@@ -278,10 +283,10 @@ export async function calculateFullHecan(
             const payload = {
               question: input.question,
               birth: astroBirth!,
-              ...(flowYear
+              ...(skyReference
                 ? {
                     flow: {
-                      reference: { kind: 'year' as const, year: flowYear },
+                      reference: skyReference,
                       techniques: [
                         'transit',
                         'solar-return',
@@ -289,6 +294,7 @@ export async function calculateFullHecan(
                         'solar-arc',
                         'profection',
                         'zodiacal-releasing',
+                        'firdaria',
                       ] as const,
                     },
                   }
@@ -318,10 +324,10 @@ export async function calculateFullHecan(
                 ...(resolvedMeta.timeZoneId ? { timeZoneId: resolvedMeta.timeZoneId } : {}),
                 ...(useTrueSolar ? { timeStandard: 'true-solar' as const } : {}),
               },
-              ...(flowYear
+              ...(skyReference
                 ? {
                     ...(input.gender ? { gender: input.gender } : {}),
-                    flow: { kind: 'year' as const, year: flowYear },
+                    flow: skyReference,
                   }
                 : {}),
               prompt: { includeClassics },
@@ -345,6 +351,9 @@ export async function calculateFullHecan(
           }
           case 'suyao': {
             const { suyao } = await import('../suyao');
+            const referenceDate = civilDateAtReference(refIso, {
+              timezone: resolvedMeta.timezone, timeZoneId: input.birth.timeZoneId,
+            });
             const payload = {
               question: input.question,
               person1: {
@@ -362,6 +371,8 @@ export async function calculateFullHecan(
                 ...(!resolvedMeta.timeZoneId || isExactClock ? { timezone: resolvedMeta.timezone } : {}),
                 ...(resolvedMeta.timeZoneId ? { timeZoneId: resolvedMeta.timeZoneId } : {}),
               },
+              currentTime: refIso,
+              ...(flowYear || input.referenceTime ? { targetDate: referenceDate } : {}),
               prompt: { includeClassics },
             };
             const res = await suyao(payload as Parameters<typeof suyao>[0]);
@@ -372,6 +383,7 @@ export async function calculateFullHecan(
             const payload = {
               question: input.question,
               birth: astroBirth!,
+              referenceTime: refIso,
             };
             const res = await humanDesign(payload as Parameters<typeof humanDesign>[0]);
             return { ok: true as const, sysId, payload, res };

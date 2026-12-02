@@ -77,3 +77,46 @@ test('西洋双盘支持跨日界线球面中点 Davison 时空盘与 Marks 马�
   assert.match(result.prompt.text, /【时空盘（Davison）】/);
   assert.match(result.prompt.text, /【马克思盘（第一人对第二人）】/);
 });
+
+test('组合盘的精确对冲轴采用互为对宫的主端与派生端，交换双人顺序一致', async () => {
+  const east = { ...p1, latitude: 0, longitude: 0, timezone: 0 };
+  const west = { ...east, longitude: 180 };
+  const first = await calculate('astrolabe-synastry', { ...input, person1: east, person2: west });
+  const swapped = await calculate('astrolabe-synastry', { ...input, person1: west, person2: east });
+  const { points, ambiguousAxes } = first.data.composite;
+  assert.deepEqual(ambiguousAxes, swapped.data.composite.ambiguousAxes);
+  assert.deepEqual(ambiguousAxes.map((axis: { primary: string }) => axis.primary), ['asc', 'mc']);
+  for (const [primary, opposite] of [['asc', 'desc'], ['mc', 'ic'], ['true_node', 'south_node']]) {
+    const a = points.find((point: { id: string }) => point.id === primary).longitude;
+    const b = points.find((point: { id: string }) => point.id === opposite).longitude;
+    assert.ok(Math.abs(Math.abs(a - b) - 180) < 1e-9);
+  }
+  for (const axis of ambiguousAxes) assert.match(axis.note, /两个相距180°的中点/);
+  const oneEnd = await calculate('astrolabe-synastry', { ...input, person1: east, person2: west, options: { points: ['desc', 'ic', 'south_node'] } });
+  assert.deepEqual(oneEnd.data.composite.points, points.filter((point: { id: string }) => ['desc', 'ic', 'south_node'].includes(point.id)));
+});
+
+test('年度同步先取完整交集，即使原前八条缺少共同过境星也保留双方证据', async () => {
+  const { movingPositionsAt } = await import('../src/systems/astrolabe');
+  const east = { ...p1, latitude: 0, longitude: 0, timezone: 0 };
+  const sync = await calculate('astrolabe-synastry', { ...input, person1: east, person2: { ...east, longitude: 180 }, syncYears: { startYear: 2025, endYear: 2025 } });
+  const { charts, settings, annualSync } = sync.data;
+  const moving = movingPositionsAt(Date.UTC(2025, 5, 15, 4) / 86_400_000 + 2_440_587.5,
+    new Set(['jupiter', 'saturn', 'uranus', 'neptune', 'pluto', 'true_node']));
+  const hits = (chart: typeof charts.person1) => moving.flatMap((star) => [...chart.points, ...chart.derived, ...chart.angles]
+    .filter((target) => settings.points.includes(target.id)).flatMap((target) => {
+      const distance = Math.abs(star.longitude - target.longitude);
+      const angle = Math.min(distance, 360 - distance);
+      const orb = Math.min(...[0, 60, 90, 120, 180].map((aspect) => Math.abs(angle - aspect)));
+      return orb <= 3 ? [{ name: star.name, orb }] : [];
+    })).sort((a, b) => a.orb - b.orb);
+  const first = hits(charts.person1), second = hits(charts.person2);
+  const shared = [...new Set(first.map((hit) => hit.name).filter((name) => second.some((hit) => hit.name === name)))];
+  assert.ok(shared.some((name) => [first, second].some((list) => !list.slice(0, 8).some((hit) => hit.name === name))));
+  const year = annualSync.years[0];
+  assert.deepEqual(new Set(year.sharedBodies), new Set(shared));
+  for (const evidence of [year.toPerson1, year.toPerson2]) {
+    assert.equal(evidence.length, 8);
+    assert.ok(shared.every((name) => evidence.some((hit: { transitName: string }) => hit.transitName === name)));
+  }
+});

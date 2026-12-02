@@ -5,10 +5,11 @@ import { buildZiweiAstrolabe, buildZiweiHoroscope } from '../src/systems/ziwei/i
 import {
   applyGlobalRulesToPayload,
   DEFAULT_GLOBAL_RULES,
-  GLOBAL_RULE_SECTIONS,
   loadGlobalRules,
+  normalizeGlobalRules,
   saveGlobalRules,
 } from '../src/web-settings';
+import { GLOBAL_RULE_SECTIONS } from '../src/web-settings-ui';
 
 test('自研紫微引擎：十四主星与十四辅星完整唯一，默认派与中州派规则准确区分', () => {
   const defaultChart = buildZiweiAstrolabe({
@@ -132,7 +133,7 @@ test('多流派四化表、闰月折算、三盘与月马扩展规则准确生�
   assert.notEqual(nextChart.data.natal.soulBranch, splitChart.data.natal.soulBranch);
   assert.match(nextChart.prompt.text, /闰月按次月处理/);
 
-  // 1990 庚午年：比较通行四化（庚：阳武阴同）、王亭之中州四化（庚：阳武府同）、占验四化（庚：阳武同相）、全书四化（庚：阳武同阴）、天府科四化（庚：阳武府同）
+  // 1990 庚午年：比较通行四化（庚：阳武阴同）、王亭之中州四化（庚：阳武府同）、占验四化（庚：阳武同相）、全书四化（庚：阳武阴同）、天府科四化（庚：阳武府同）
   const base1990 = { year: 1990, month: 5, day: 15, clock: { kind: 'exact' as const, hour: 14, minute: 30, second: 0 }, timezone: 8 };
   const [defM, zzM, zyM, qsM, tfM] = await Promise.all(['default', 'zhongzhou', 'zhanyan', 'quanshu', 'tianfu'].map((mutagenSchool) =>
     calculate('ziwei', { question: '四化流派', birth: base1990, gender: 'male', rules: { mutagenSchool: mutagenSchool as any } }),
@@ -145,7 +146,8 @@ test('多流派四化表、闰月折算、三盘与月马扩展规则准确生�
   assert.equal(findStarMutagen(zzM, '天同'), '忌');
   assert.equal(findStarMutagen(zyM, '天同'), '科');
   assert.equal(findStarMutagen(zyM, '天相'), '忌');
-  assert.equal(findStarMutagen(qsM, '太阴'), '忌');
+  assert.equal(findStarMutagen(qsM, '太阴'), '科');
+  assert.equal(findStarMutagen(qsM, '天同'), '忌');
   assert.equal(findStarMutagen(tfM, '天府'), '科');
   // 1988 戊辰与 1992 壬申：王亭之中州四化亦含戊贪阴阳机、壬梁紫府武
   const zhongzhouWu = buildZiweiAstrolabe({ solarDate: '1988-05-15', timeIndex: 6, gender: 'male', rules: { mutagenSchool: 'zhongzhou' } });
@@ -188,6 +190,23 @@ test('多流派四化表、闰月折算、三盘与月马扩展规则准确生�
   const saved = JSON.parse(JSON.stringify(beipai));
   const follow = await reprompt({ method: 'ziwei', result: saved, question: '继续看流年飞化' });
   assert.match(follow.prompt.text, /北派安星/);
+});
+
+test('流派设置的选项均能通过存储校验，未知值回退到默认值', () => {
+  for (const section of GLOBAL_RULE_SECTIONS) {
+    for (const field of section.fields) {
+      if (field.kind !== 'select') continue;
+      const normalize = (value: string) => {
+        const rules = normalizeGlobalRules({ [field.group]: { [field.key]: value } });
+        return (rules[field.group] as Record<string, unknown>)[field.key];
+      };
+      for (const { value } of field.options) {
+        assert.equal(normalize(value), value, field.id);
+      }
+      const defaults = DEFAULT_GLOBAL_RULES[field.group] as Record<string, unknown>;
+      assert.equal(normalize('__unknown__'), defaults[field.key], field.id);
+    }
+  }
 });
 
 test('排盘与起卦偏好口径完整接入紫微扩展规则与旧缓存平滑迁移', async () => {

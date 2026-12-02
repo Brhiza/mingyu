@@ -1,3 +1,5 @@
+import { estimateYingQi } from './timing';
+import { getDirectionTiming } from './methods';
 // Evidence is built only from a chart generated or reconstructed by this module's caller.
 import type { generateMeihuaChart } from './chart';
 import { trigrams as trigramsByIndex } from './trigrams';
@@ -471,6 +473,23 @@ function hasText(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
+function isSafeIntOrBigInt(value: unknown): value is number | bigint {
+  return typeof value === 'bigint' || Number.isSafeInteger(value);
+}
+
+function modRemainder(value: number | bigint, modulus: 6 | 8): number {
+  return typeof value === 'bigint' ? Number(value % BigInt(modulus)) : value % modulus;
+}
+
+function parseTotalWithTime(calculation: MeihuaData['calculation'] | undefined): number | bigint | undefined {
+  if (!calculation) return undefined;
+  if (Number.isSafeInteger(calculation.totalWithTime)) return calculation.totalWithTime as number;
+  if (typeof calculation.totalWithTimeExact === 'string' && /^\d+$/.test(calculation.totalWithTimeExact)) {
+    return BigInt(calculation.totalWithTimeExact);
+  }
+  return undefined;
+}
+
 function formatRemainderCalculation(
   target: MeihuaCalculationStep['target'],
   expression: string,
@@ -478,10 +497,10 @@ function formatRemainderCalculation(
   modulus: 6 | 8,
   index: unknown,
 ): string {
-  if (!Number.isSafeInteger(value) || !Number.isSafeInteger(index)) {
+  if (!isSafeIntOrBigInt(value) || !Number.isSafeInteger(index)) {
     return `${target}取数资料不完整`;
   }
-  const remainder = (value as number) % modulus;
+  const remainder = modRemainder(value, modulus);
   const zeroRemainderNote = remainder === 0 ? `（余0按${modulus}计索引）` : '';
   return `${target}=(${expression})除以${modulus}，余数为${remainder}${zeroRemainderNote}，索引为${index as number}`;
 }
@@ -558,17 +577,18 @@ function buildCalculationFacts(data: MeihuaData): string[] {
     }
   } else if (calculation.methodKey === 'number') {
     if (hasFiniteNumber(calculation.number)) facts.push(`输入数字：${calculation.number}`);
+    const totalWithTimeValue = parseTotalWithTime(calculation);
     const hasCompleteNumberInputs =
       hasFiniteNumber(calculation.number) &&
       hasText(calculation.timeZhi) &&
       hasFiniteNumber(calculation.timeZhiIndex) &&
-      hasFiniteNumber(calculation.totalWithTime) &&
+      totalWithTimeValue !== undefined &&
       hasFiniteNumber(calculation.upperTrigramIndex) &&
       hasFiniteNumber(calculation.lowerTrigramIndex) &&
       hasFiniteNumber(calculation.movingYaoIndex);
     if (hasCompleteNumberInputs) {
       facts.push(
-        `数字取数：输入${calculation.number}，时支${calculation.timeZhi}序${calculation.timeZhiIndex}，合计${calculation.totalWithTime}`,
+        `数字取数：输入${calculation.number}，时支${calculation.timeZhi}序${calculation.timeZhiIndex}，合计${String(totalWithTimeValue)}`,
         formatRemainderCalculation(
           '上卦',
           String(calculation.number),
@@ -585,8 +605,8 @@ function buildCalculationFacts(data: MeihuaData): string[] {
         ),
         formatRemainderCalculation(
           '动爻',
-          String(calculation.totalWithTime),
-          calculation.totalWithTime,
+          String(totalWithTimeValue),
+          totalWithTimeValue,
           6,
           calculation.movingYaoIndex,
         ),
@@ -596,17 +616,18 @@ function buildCalculationFacts(data: MeihuaData): string[] {
       appendResolvedResultFacts(facts, data);
     }
   } else if (calculation.methodKey === 'sound') {
+    const totalWithTimeValue = parseTotalWithTime(calculation);
     const hasCompleteSoundInputs =
       hasFiniteNumber(calculation.soundCount) &&
       hasText(calculation.timeZhi) &&
       hasFiniteNumber(calculation.timeZhiIndex) &&
-      hasFiniteNumber(calculation.totalWithTime) &&
+      totalWithTimeValue !== undefined &&
       hasFiniteNumber(calculation.upperTrigramIndex) &&
       hasFiniteNumber(calculation.lowerTrigramIndex) &&
       hasFiniteNumber(calculation.movingYaoIndex);
     if (hasCompleteSoundInputs) {
       facts.push(
-        `声音取数：所闻声音数${calculation.soundCount}，时支${calculation.timeZhi}序${calculation.timeZhiIndex}，合计${calculation.totalWithTime}`,
+        `声音取数：所闻声音数${calculation.soundCount}，时支${calculation.timeZhi}序${calculation.timeZhiIndex}，合计${String(totalWithTimeValue)}`,
         formatRemainderCalculation(
           '上卦',
           String(calculation.soundCount),
@@ -616,15 +637,15 @@ function buildCalculationFacts(data: MeihuaData): string[] {
         ),
         formatRemainderCalculation(
           '下卦',
-          String(calculation.totalWithTime),
-          calculation.totalWithTime,
+          String(totalWithTimeValue),
+          totalWithTimeValue,
           8,
           calculation.lowerTrigramIndex,
         ),
         formatRemainderCalculation(
           '动爻',
-          String(calculation.totalWithTime),
-          calculation.totalWithTime,
+          String(totalWithTimeValue),
+          totalWithTimeValue,
           6,
           calculation.movingYaoIndex,
         ),
@@ -796,15 +817,18 @@ function buildMeihuaCalculationFact(data: MeihuaData): MeihuaCalculationFact {
       );
     }
   } else if (calculation && methodKey === 'number') {
+    const totalWithTimeValue = parseTotalWithTime(calculation);
     if (hasFiniteNumber(calculation.number)) inputs.number = calculation.number;
     if (hasText(calculation.timeZhi)) inputs.timeZhi = calculation.timeZhi;
     if (hasFiniteNumber(calculation.timeZhiIndex)) inputs.timeZhiIndex = calculation.timeZhiIndex;
     if (hasFiniteNumber(calculation.totalWithTime))
       inputs.totalWithTime = calculation.totalWithTime;
+    if (hasText(calculation.totalWithTimeExact))
+      inputs.totalWithTimeExact = calculation.totalWithTimeExact;
     if (
       hasFiniteNumber(calculation.number) &&
       hasFiniteNumber(calculation.timeZhiIndex) &&
-      hasFiniteNumber(calculation.totalWithTime) &&
+      totalWithTimeValue !== undefined &&
       hasFiniteNumber(calculation.upperTrigramIndex) &&
       hasFiniteNumber(calculation.lowerTrigramIndex) &&
       hasFiniteNumber(calculation.movingYaoIndex)
@@ -843,14 +867,14 @@ function buildMeihuaCalculationFact(data: MeihuaData): MeihuaCalculationFact {
         {
           key: 'meihua:calculation:moving',
           target: '动爻',
-          expression: String(calculation.totalWithTime),
+          expression: String(totalWithTimeValue),
           modulus: 6,
-          remainder: calculation.totalWithTime % 6,
+          remainder: modRemainder(totalWithTimeValue, 6),
           result: calculation.movingYaoIndex,
           promptText: formatRemainderCalculation(
             '动爻',
-            String(calculation.totalWithTime),
-            calculation.totalWithTime,
+            String(totalWithTimeValue),
+            totalWithTimeValue,
             6,
             calculation.movingYaoIndex,
           ),
@@ -858,14 +882,17 @@ function buildMeihuaCalculationFact(data: MeihuaData): MeihuaCalculationFact {
       );
     }
   } else if (calculation && methodKey === 'sound') {
+    const totalWithTimeValue = parseTotalWithTime(calculation);
     if (hasFiniteNumber(calculation.soundCount)) inputs.soundCount = calculation.soundCount;
     if (hasText(calculation.timeZhi)) inputs.timeZhi = calculation.timeZhi;
     if (hasFiniteNumber(calculation.timeZhiIndex)) inputs.timeZhiIndex = calculation.timeZhiIndex;
     if (hasFiniteNumber(calculation.totalWithTime))
       inputs.totalWithTime = calculation.totalWithTime;
+    if (hasText(calculation.totalWithTimeExact))
+      inputs.totalWithTimeExact = calculation.totalWithTimeExact;
     if (
       hasFiniteNumber(calculation.soundCount) &&
-      hasFiniteNumber(calculation.totalWithTime) &&
+      totalWithTimeValue !== undefined &&
       hasFiniteNumber(calculation.upperTrigramIndex) &&
       hasFiniteNumber(calculation.lowerTrigramIndex) &&
       hasFiniteNumber(calculation.movingYaoIndex)
@@ -889,14 +916,14 @@ function buildMeihuaCalculationFact(data: MeihuaData): MeihuaCalculationFact {
         {
           key: 'meihua:calculation:lower',
           target: '下卦',
-          expression: String(calculation.totalWithTime),
+          expression: String(totalWithTimeValue),
           modulus: 8,
-          remainder: calculation.totalWithTime % 8,
+          remainder: modRemainder(totalWithTimeValue, 8),
           result: calculation.lowerTrigramIndex,
           promptText: formatRemainderCalculation(
             '下卦',
-            String(calculation.totalWithTime),
-            calculation.totalWithTime,
+            String(totalWithTimeValue),
+            totalWithTimeValue,
             8,
             calculation.lowerTrigramIndex,
           ),
@@ -904,14 +931,14 @@ function buildMeihuaCalculationFact(data: MeihuaData): MeihuaCalculationFact {
         {
           key: 'meihua:calculation:moving',
           target: '动爻',
-          expression: String(calculation.totalWithTime),
+          expression: String(totalWithTimeValue),
           modulus: 6,
-          remainder: calculation.totalWithTime % 6,
+          remainder: modRemainder(totalWithTimeValue, 6),
           result: calculation.movingYaoIndex,
           promptText: formatRemainderCalculation(
             '动爻',
-            String(calculation.totalWithTime),
-            calculation.totalWithTime,
+            String(totalWithTimeValue),
+            totalWithTimeValue,
             6,
             calculation.movingYaoIndex,
           ),
@@ -1731,7 +1758,14 @@ export function analyzeMeihuaEvidence(data: MeihuaData) {
     '动爻、卦数、阶段数量、体用生克与月令旺衰只提供相对层位和触发条件；未给目标期限时不得换算唯一日期、固定天数或事件概率',
     '主卦、互卦、变卦按《梅花易数》“用为始、互为中、变为终”的次序记录；卦名与卦爻辞结合问题作辅助取象，不按阶段、旺衰、传统吉凶词或卦数生成总分、成功率，也不直接输出婚育、疾病、伤亡、诉讼、财物得失或人物意图结论',
   ];
+  const timing = estimateYingQi({
+    directionTiming: getDirectionTiming(data.calculation),
+    movingYaoIndex: data.movingYao.position, tiElement: data.tiGua.element, yongElement: data.yongGua.element,
+    seasonState: data.analysis.tiSeasonState, ti: data.tiGua, yong: data.yongGua,
+    changedTi: data.changedTiGua, changedYong: data.changedYongGua, interTi: data.interTiGua, interYong: data.interYongGua,
+  });
   return { calculationFact, calculationFacts, calculationSteps,
+    candidateTriggers: timing.candidateTriggers, timingBoundary: timing.boundary,
     calculationChain: calculationSteps.map((item) => item.promptText),
     hexagramStructureFacts, yaoCoverageFact, yaoStructureFacts, stageCoverageFact,
     stages, transitionFacts, timingFacts, timingSummaryFact, counterEvidenceFacts,

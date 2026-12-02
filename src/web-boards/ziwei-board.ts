@@ -1,5 +1,5 @@
-import { createBoardDetailBar, createBoardModalTrigger } from './dom';
-import { createMobileDetailSheet, createTermPanel, el, svgEl, unwrapBoardData } from './shared';
+import { createBoardDetailBar, createBoardModalTrigger, destroyBoardModal } from './dom';
+import { createMobileDetailSheet, createTermPanel, el, formatCandidateClock, svgEl, unwrapBoardData } from './shared';
 
 interface ZiweiStar {
   name: string;
@@ -145,9 +145,8 @@ type ZiweiBundle = {
 };
 
 type ZiweiUnknownCandidateItem = {
-  startTimestamp: number;
-  endTimestamp: number;
-  timezone: number;
+  startTime: string;
+  endTime: string;
   bundle: ZiweiBundle;
 };
 
@@ -167,20 +166,13 @@ function extractZiweiUnknownCandidates(value: unknown): {
     const bundle = extractZiweiBundle(cand.chart);
     if (!bundle) continue;
     parsed.push({
-      startTimestamp: Number(cand.startTimestamp ?? 0),
-      endTimestamp: Number(cand.endTimestamp ?? 0),
-      timezone: Number(cand.timezone ?? 8),
+      startTime: formatCandidateClock(cand.startTimestamp, cand.timezone, cand.localStart),
+      endTime: formatCandidateClock(cand.endTimestamp, cand.timezone),
       bundle,
     });
   }
   if (!parsed.length) return undefined;
   return { isShichen: Boolean(source?.shichen), candidates: parsed };
-}
-
-function formatZiweiHm(timestamp: number, timezone: number): string {
-  const d = new Date(timestamp + (timezone || 8) * 3600_000);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 }
 
 function extractZiweiBundle(value: unknown): ZiweiBundle | undefined {
@@ -319,7 +311,7 @@ function buildZiweiShell(
   let activeLayer: LayerKey = 'natal';
 
   const originPalace = natal.palaces.find((p) => p.isOriginalPalace);
-  const termPanel = createTermPanel();
+  const termPanel = createTermPanel('紫微');
   const openTerm = (query: string) => termPanel.open(query);
 
   const shell = el('section', { className: 'board-card ziwei-board-shell', ariaLabel: '紫微斗数十二宫盘' });
@@ -922,6 +914,7 @@ function buildZiweiShell(
 }
 
 export function renderZiweiBoard(container: HTMLElement, value: unknown): boolean {
+  destroyBoardModal(container);
   const bundle = extractZiweiBundle(value);
   if (bundle) {
     container.hidden = false;
@@ -943,7 +936,7 @@ export function renderZiweiBoard(container: HTMLElement, value: unknown): boolea
     container.replaceChildren(
       buildZiweiShell(only.bundle, {
         degradedChip: isShichen ? '时辰降级盘' : '单候选降级盘',
-        subtitle: `${formatZiweiHm(only.startTimestamp, only.timezone)}–${formatZiweiHm(only.endTimestamp, only.timezone)}`,
+        subtitle: `${only.startTime}–${only.endTime}`,
       }),
     );
     return true;
@@ -958,19 +951,18 @@ export function renderZiweiBoard(container: HTMLElement, value: unknown): boolea
     const item = candidates[idx] ?? candidates[0]!;
     return buildZiweiShell(item.bundle, {
       degradedChip: isShichen ? `时辰跨界候选 ${idx + 1}/${candidates.length}` : `候选盘 ${idx + 1}/${candidates.length}`,
-      subtitle: `${formatZiweiHm(item.startTimestamp, item.timezone)}–${formatZiweiHm(item.endTimestamp, item.timezone)}`,
+      subtitle: `${item.startTime}–${item.endTime}`,
     });
   };
 
   const buttons: HTMLButtonElement[] = [];
   for (let i = 0; i < candidates.length; i++) {
     const item = candidates[i]!;
-    const hm = formatZiweiHm(item.startTimestamp, item.timezone);
     const btn = el('button', {
       type: 'button',
       role: 'tab',
       className: `wb-tab${i === activeIndex ? ' is-active' : ''}`,
-      text: `${hm} 命宫${item.bundle.natal.soulBranch}`,
+      text: `${item.startTime} 命宫${item.bundle.natal.soulBranch}`,
       onClick: () => {
         activeIndex = i;
         buttons.forEach((b, bi) => {
@@ -978,6 +970,7 @@ export function renderZiweiBoard(container: HTMLElement, value: unknown): boolea
           b.classList.toggle('is-active', sel);
           b.setAttribute('aria-selected', String(sel));
         });
+        destroyBoardModal(boardHost);
         boardHost.replaceChildren(renderAt(activeIndex));
       },
     });

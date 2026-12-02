@@ -3,8 +3,9 @@
  *
  * 严格遵循“精简不冗长、不写逐日喜忌”原则：
  * - 八字流日：每 7–8 天一行，仅输出 M/D干支 与关键月日支六冲（冲日支/冲月支/冲月日支），31 天仅约 320 字
- * - 紫微流日：每 7–8 天一行，输出 M/D干支(落X宫·忌Y)，按流日地支定位对应本命宫位与流日天干化忌星
+ * - 紫微流日：每 7–8 天一行，输出 M/D干支(落X宫·忌Y)，采用紫微运限引擎的流日宫位与化忌星
  */
+import { addCivilDays, BEIJING_TIMEZONE_HOURS, getUtcDateParts, shiftUtcTimestampByTimezone } from './shared/civil-time';
 import { getSixtyCycleName, isLiuchong } from './ganzhi-foundation';
 import type { BaziPillar, PillarName } from './bazi/pillars';
 import type { TargetDate } from '../router-model/fortune-scope';
@@ -20,9 +21,9 @@ export interface ResolvedDailyRange {
   daysCount: number;
   label: string;
   dates: TargetDate[];
+  anchorDate?: string;
 }
 
-const BEIJING_OFFSET_MS = 8 * 3_600_000;
 const BASE_DAY_UTC = Date.UTC(2000, 0, 1); // 2000-01-01 = 戊午 (54)
 const MAX_RANGE_DAYS = 31;
 
@@ -40,12 +41,8 @@ function parseYMD(str: string): TargetDate {
   const year = Number(m[1]);
   const month = Number(m[2]);
   const day = Number(m[3]);
-  const dt = new Date(Date.UTC(year, month - 1, day));
-  if (
-    dt.getUTCFullYear() !== year ||
-    dt.getUTCMonth() + 1 !== month ||
-    dt.getUTCDate() !== day
-  ) {
+  const date = getUtcDateParts(new Date(Date.UTC(year, month - 1, day)));
+  if (date.year !== year || date.month !== month || date.day !== day) {
     throw new Error(`不存在的公历日期：${str}`);
   }
   return { year, month, day };
@@ -53,18 +50,35 @@ function parseYMD(str: string): TargetDate {
 
 function getBeijingToday(refTimestamp?: number): TargetDate {
   const ts = typeof refTimestamp === 'number' && Number.isFinite(refTimestamp) ? refTimestamp : Date.now();
-  const d = new Date(ts + BEIJING_OFFSET_MS);
-  return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
-}
-
-function addUtcDays(base: TargetDate, delta: number): TargetDate {
-  const dt = new Date(Date.UTC(base.year, base.month - 1, base.day + delta));
-  return { year: dt.getUTCFullYear(), month: dt.getUTCMonth() + 1, day: dt.getUTCDate() };
+  return getUtcDateParts(new Date(shiftUtcTimestampByTimezone(ts, BEIJING_TIMEZONE_HOURS)));
 }
 
 export function getExactDayGanZhi(year: number, month: number, day: number): string {
   const diffDays = Math.round((Date.UTC(year, month - 1, day) - BASE_DAY_UTC) / 86_400_000);
   return getSixtyCycleName(54 + diffDays);
+}
+
+/** 从已保存的隐式周/月流日快照（无 anchorDate 且无 referenceTime）反推候选锚定时间戳。 */
+export function deriveImplicitDailyRangeAnchorTs(
+  savedData: unknown,
+  dailyRange: DailyRangeInput | undefined,
+  referenceTime: string | undefined,
+): number | undefined {
+  if (!dailyRange || !('preset' in dailyRange) || dailyRange.anchorDate || referenceTime) return undefined;
+  if (!savedData || typeof savedData !== 'object' || Array.isArray(savedData)) return undefined;
+  const savedRange = (savedData as { dailyRange?: unknown }).dailyRange;
+  if (!savedRange || typeof savedRange !== 'object' || Array.isArray(savedRange)) return undefined;
+  if (Object.hasOwn(savedRange, 'anchorDate')) return undefined;
+  const startDate = (savedRange as { startDate?: unknown }).startDate;
+  if (typeof startDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) return undefined;
+  if (dailyRange.preset === 'month') {
+    if (!startDate.endsWith('-01')) return undefined;
+    const [yStr, mStr] = startDate.split('-');
+    if (dailyRange.year !== undefined && Number(yStr) !== dailyRange.year) return undefined;
+    if (dailyRange.month !== undefined && Number(mStr) !== dailyRange.month) return undefined;
+  }
+  const ts = Date.parse(`${startDate}T12:00:00+08:00`);
+  return Number.isFinite(ts) ? ts : undefined;
 }
 
 /** 将任意手动 dailyRange 参数解析为 1–31 天精确公历日期数组 */
@@ -77,20 +91,21 @@ export function resolveDailyRange(
   if ('preset' in input) {
     if (input.preset === 'week') {
       const anchor = input.anchorDate ? parseYMD(input.anchorDate) : today;
-      const dates = Array.from({ length: 7 }, (_, i) => addUtcDays(anchor, i));
+      const dates = Array.from({ length: 7 }, (_, i) => addCivilDays(anchor, i));
       return {
         startDate: formatYMD(dates[0]),
         endDate: formatYMD(dates[dates.length - 1]),
         daysCount: dates.length,
         label: `整周流日（${formatYMD(dates[0])} 至 ${formatYMD(dates[6])}，共7天）`,
         dates,
+        ...(!input.anchorDate ? { anchorDate: formatYMD(anchor) } : {}),
       };
     }
     // preset === 'month'
     const anchor = input.anchorDate ? parseYMD(input.anchorDate) : today;
     const year = input.year ?? anchor.year;
     const month = input.month ?? anchor.month;
-    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const lastDay = addCivilDays({ year, month: month + 1, day: 1 }, -1).day;
     const dates = Array.from({ length: lastDay }, (_, i) => ({ year, month, day: i + 1 }));
     return {
       startDate: formatYMD(dates[0]),
@@ -98,6 +113,7 @@ export function resolveDailyRange(
       daysCount: dates.length,
       label: `整月流日（${year}年${month}月，共${lastDay}天）`,
       dates,
+      ...(!input.anchorDate && (input.year === undefined || input.month === undefined) ? { anchorDate: formatYMD(anchor) } : {}),
     };
   }
 
@@ -113,7 +129,7 @@ export function resolveDailyRange(
   if (diff + 1 > MAX_RANGE_DAYS) {
     throw new Error(`单次手动区间流日最多支持 ${MAX_RANGE_DAYS} 天（当前请求 ${diff + 1} 天）`);
   }
-  const dates = Array.from({ length: diff + 1 }, (_, i) => addUtcDays(start, i));
+  const dates = Array.from({ length: diff + 1 }, (_, i) => addCivilDays(start, i));
   return {
     startDate: input.startDate,
     endDate: input.endDate,
@@ -151,28 +167,27 @@ export function formatBaziDailyRangeBlock(
   return [`【手动区间流日一览】`, `${resolved.label}`, ...rows].join('\n');
 }
 
-const DEFAULT_JI_STAR: Record<string, string> = {
-  甲: '太阳', 乙: '太阴', 丙: '廉贞', 丁: '巨门', 戊: '天机',
-  己: '文曲', 庚: '天同', 辛: '文昌', 壬: '武曲', 癸: '贪狼',
-};
+/** Old ranges omit the anchor field. Rebuilt dates and all other fields still have to match. */
+export function dailyRangeForSnapshot(saved: ResolvedDailyRange | undefined, expected: ResolvedDailyRange | undefined): ResolvedDailyRange | undefined {
+  if (!saved || Object.hasOwn(saved, 'anchorDate') || !expected?.anchorDate) return expected;
+  const { anchorDate: _anchorDate, ...range } = expected;
+  return range;
+}
 
-/** 压平渲染紫微手动区间流日（精确公历日干支 + 流日地支对应本命宫 + 流日天干化忌星） */
-export function formatZiweiDailyRangeBlock(
-  resolved: ResolvedDailyRange,
-  natalPalaces: ReadonlyArray<{ name: string; earthlyBranch: string }>,
-): string {
-  const branchToPalace = new Map<string, string>();
-  for (const p of natalPalaces) {
-    branchToPalace.set(p.earthlyBranch, p.name);
-  }
-  const tokens = resolved.dates.map((d) => {
-    const gz = getExactDayGanZhi(d.year, d.month, d.day);
-    const stem = gz[0];
-    const branch = gz[1];
-    const palaceName = branchToPalace.get(branch) || branch;
-    const ji = DEFAULT_JI_STAR[stem] || '';
-    return `${d.month}/${d.day}${gz}(${palaceName}${ji ? `·忌${ji.slice(0, 2)}` : ''})`;
+export interface ZiweiDailySample {
+  timestamp: number;
+  index: number;
+  ganZhi: string;
+  natalPalaceName: string;
+  jiStar: string;
+}
+
+export function formatZiweiDailyRangeBlock(resolved: ResolvedDailyRange, samples: ReadonlyArray<ZiweiDailySample | null>): string {
+  const tokens = resolved.dates.map((date, index) => {
+    const sample = samples[index];
+    const day = `${date.month}/${date.day}`;
+    return sample ? `${day}${sample.ganZhi}(${sample.natalPalaceName}·忌${sample.jiStar})` : `${day}(无可用取样)`;
   });
   const rows = chunkItems(tokens, 6).map((row) => row.join('｜'));
-  return [`【手动区间流日一览】`, `${resolved.label}（按流日干支对应本命宫位与日干化忌）`, ...rows].join('\n');
+  return ['【手动区间流日一览】', resolved.label, '按出生地当地民用正午取样（重复时取首次），按原盘规则定位流日命宫与化忌。', ...rows].join('\n');
 }

@@ -9,8 +9,8 @@ import worker from '../src/worker';
 
 const currentTime = '2025-01-01T00:00:00Z';
 const range = { start: '2024-06-20T18:00:00Z', end: '2024-06-20T20:00:00Z' };
-const fingerprint = (result: ReturnType<typeof generateTaiyi>) => {
-  const { dateTime: _date, termReferenceDateTime: _actual, prompt: _prompt, evidenceAnalysis: _evidence, ...facts } = result;
+const fingerprint = (result: ReturnType<typeof generateTaiyi> & { hourDirectGate?: unknown }) => {
+  const { dateTime: _date, termReferenceDateTime: _actual, prompt: _prompt, evidenceAnalysis: _evidence, hourDirectGate: _hourDirectGate, ...facts } = result;
   return facts;
 };
 

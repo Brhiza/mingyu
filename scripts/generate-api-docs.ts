@@ -2,8 +2,19 @@ import { z } from 'zod';
 import { resolveApiOrigin } from '../src/brand-config';
 import { getPromptCatalog } from '../src/catalog';
 import { METHOD_CATEGORY_GROUPS } from '../src/method-registry';
-import { inputSchemas, methodEnglishLabels, methodIds, methodLabels, type Method } from '../src/schema';
+import { createRepromptRequest, inputSchemas, methodEnglishLabels, methodIds, methodLabels, type Method } from '../src/schema';
+import { domainErrorBodySchema, domainErrorStatuses } from '../src/domain-error';
 import { calendarExamples, methodExamples } from './method-examples.mjs';
+
+function protocolFields() {
+  const reprompt = z.toJSONSchema(createRepromptRequest(methodIds), { io: 'input' });
+  const errors = z.toJSONSchema(domainErrorBodySchema);
+  return {
+    reprompt: Object.keys(reprompt.properties ?? {}),
+    errors: Object.keys(errors.properties ?? {}),
+    codes: Object.entries(domainErrorStatuses).map(([code, status]) => `${code} (${status})`),
+  };
+}
 
 type JsonSchemaNode = Record<string, unknown>;
 
@@ -214,7 +225,11 @@ export function generateApiDocsMarkdown(baseUrl = resolveApiOrigin()): string {
   lines.push('');
   lines.push('- **游标分页**：`almanac`、`zhouyi`（检索）、`character-query`（筛选）、`bazi-synastry` / `ziwei-synastry`（变化事实比较）通过 `data.page.nextOffset` 或 `nextOffset` 续取；`astrolabe-range`、`qizheng-range` 通过 `nextIndex` / `nextCursor` 逐秒分页。');
   lines.push('- **时间与地理精度**：出生盘若涉及真太阳时、西洋星盘或七政四余，须提供准确 `timezone`（或 `timeZoneId`）与经纬度（`latitude` / `longitude`）；不确定的出生时间请使用 `birthRange` 或对应 `-range` 方法，不要自行猜测。');
-  lines.push('- **常见 HTTP 状态码**：`200` 成功；`400` 方法未启用或参数校验失败（返回 `error` 详情）；`401` 缺少或无效 `Bearer` 令牌；`404` 路径不存在；`413` 请求体超过 1 MiB。');
+  const protocol = protocolFields();
+  const inlineCode = (value: string) => '`' + value + '`';
+  lines.push(`- **追问请求字段** ${protocol.reprompt.map(inlineCode).join('、')}。传入 \`repromptToken\`，或同时传入 \`method\` 和同一术数的 \`result\`。`);
+  lines.push(`- **结构化错误字段** ${protocol.errors.map(inlineCode).join('、')}。使用 \`code\` 判断错误语义，使用 \`message\` 展示提示。HTTP 参数校验的 \`error\` 仍可能是问题数组。`);
+  lines.push(`- **错误码与默认状态** ${protocol.codes.map(inlineCode).join('、')}。`);
   lines.push('');
   lines.push('---');
   lines.push('');
@@ -349,6 +364,7 @@ export function generateApiDocsMarkdown(baseUrl = resolveApiOrigin()): string {
 }
 
 export function generateApiDocsHtml(baseUrl = resolveApiOrigin()): string {
+  const protocol = protocolFields();
   const configuredOrigin = baseUrl.replace(/\/+$/, '');
   const htmlOrigin = escapeHtml(configuredOrigin);
   const exampleOrigin = htmlOrigin || 'http://127.0.0.1:18788';
@@ -639,7 +655,7 @@ export function generateApiDocsHtml(baseUrl = resolveApiOrigin()): string {
 
       <section class="doc-card" id="endpoints">
         <h2 class="section-heading">一、核心 HTTP 端点</h2>
-        <p>当前检测到的服务地址：<code id="live-origin-label">${htmlOrigin || '/'}</code>（若部署了 <code>ACCESS_TOKEN</code>，所有请求须加 <code>Authorization: Bearer &lt;令牌&gt;</code> 请求头）。</p>
+        <p>当前检测到的服务地址：<code id="live-origin-label" data-configured-origin="${htmlOrigin}">${htmlOrigin || '/'}</code>（若部署了 <code>ACCESS_TOKEN</code>，所有请求须加 <code>Authorization: Bearer &lt;令牌&gt;</code> 请求头）。</p>
         <div class="doc-table-wrap">
           <table class="doc-table">
             <thead><tr><th>方法</th><th>路径</th><th>用途</th><th>参数 / 请求体</th></tr></thead>
@@ -670,6 +686,8 @@ export function generateApiDocsHtml(baseUrl = resolveApiOrigin()): string {
       ${methodsHtml}
 
       <section class="doc-card" id="sdk-examples">
+        <p>追问请求字段 ${protocol.reprompt.map((key) => `<code>${escapeHtml(key)}</code>`).join('、')}。令牌与完整原盘任选一种。</p>
+        <p>结构化错误字段 ${protocol.errors.map((key) => `<code>${escapeHtml(key)}</code>`).join('、')}。错误码与状态 ${protocol.codes.map(escapeHtml).join('、')}。</p>
         <h2 class="section-heading">三、零依赖客户端代码范例（compact + repromptToken）</h2>
         <div class="code-box">
           <div class="code-head"><span>Node.js (22.12+) · compact + repromptToken</span><button type="button" class="copy-btn" data-copy-target="next">复制 JS 代码</button></div>
@@ -721,87 +739,7 @@ print(followup['prompt']['text'])</pre>
   </div>
 
   <script id="raw-markdown-data" type="application/json">${JSON.stringify(markdownContent).replace(/</g, '\\u003c')}</script>
-  <script>
-    (function () {
-      const configuredOrigin = ${JSON.stringify(configuredOrigin).replace(/</g, '\\u003c')};
-      const origin = configuredOrigin || (window.location.origin !== 'null' ? window.location.origin : '');
-      const localExampleOrigin = 'http://127.0.0.1:18788';
-      const mdUrl = origin + '/api-docs.md';
-      const openApiUrl = origin + '/openapi.json';
-      const mcpRouterUrl = origin + '/mcp?mode=router';
-      document.getElementById('live-origin-label').textContent = origin;
-
-      const aiPrompt = [
-        '请先完整阅读这份命语 V2 API 接口文档（纯 Markdown 版）：',
-        mdUrl,
-        '',
-        '补充可用资源：',
-        '- OpenAPI 3.1 规范：' + openApiUrl,
-        '- 极简远程 MCP（仅 4 个核心工具，最省 Token）：' + mcpRouterUrl,
-        '',
-        '阅读后请优先采用 responseMode: "compact" 与 repromptToken（或 /mcp?mode=router）完成接入与调用，避免大体积 JSON 占满上下文。',
-      ].join('\\n');
-      document.getElementById('ai-prompt-text').textContent = aiPrompt;
-
-      document.querySelectorAll('.curl-snippet').forEach(function (node) {
-        const raw = node.getAttribute('data-curl-json');
-        if (!raw) return;
-        node.textContent = "curl -X POST '" + origin + "/api/calculate' \\\\\\n  -H 'content-type: application/json' \\\\\\n  -d '" + raw.replace(/'/g, "'\\\\''") + "'";
-      });
-
-      document.querySelectorAll('.origin-replace-pre').forEach(function (node) {
-        if (!configuredOrigin && origin) node.textContent = node.textContent.replaceAll(localExampleOrigin, origin);
-      });
-
-      function copyWithFeedback(btn, text) {
-        const prev = btn.textContent;
-        navigator.clipboard.writeText(text).then(function () {
-          btn.textContent = '✓ 已复制';
-          btn.classList.add('is-copied');
-          setTimeout(function () {
-            btn.textContent = prev;
-            btn.classList.remove('is-copied');
-          }, 1600);
-        });
-      }
-
-      document.getElementById('copy-md-url-btn').addEventListener('click', function () {
-        copyWithFeedback(this, mdUrl);
-      });
-      document.getElementById('copy-ai-prompt-btn').addEventListener('click', function () {
-        copyWithFeedback(this, aiPrompt);
-      });
-      document.getElementById('copy-full-md-btn').addEventListener('click', function () {
-        const rawMd = JSON.parse(document.getElementById('raw-markdown-data').textContent || '""');
-        copyWithFeedback(this, rawMd);
-      });
-      document.querySelectorAll('.copy-btn[data-copy-target="next"]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          const pre = btn.closest('.code-box').querySelector('pre');
-          if (pre) copyWithFeedback(btn, pre.textContent || '');
-        });
-      });
-
-      const searchInput = document.getElementById('doc-search');
-      const cards = Array.from(document.querySelectorAll('[data-method-card]'));
-      const navItems = Array.from(document.querySelectorAll('.doc-nav-item[data-search-target]'));
-      searchInput.addEventListener('input', function () {
-        const kw = searchInput.value.trim().toLowerCase();
-        cards.forEach(function (card) {
-          const matched = !kw || (card.getAttribute('data-search') || '').includes(kw);
-          card.classList.toggle('hidden', !matched);
-        });
-        navItems.forEach(function (item) {
-          const matched = !kw || (item.getAttribute('data-search-target') || '').toLowerCase().includes(kw);
-          item.classList.toggle('hidden', !matched);
-        });
-        document.querySelectorAll('.category-section').forEach(function (sec) {
-          const hasVisible = sec.querySelector('[data-method-card]:not(.hidden)');
-          sec.classList.toggle('hidden', Boolean(kw) && !hasVisible);
-        });
-      });
-    })();
-  </script>
+  <script defer src="/api-docs/app.js"></script>
 </body>
 </html>
 `;

@@ -166,7 +166,7 @@ test('完整迁移旧版时月东方命主档案、AI 自定义接口与历史�
   assert.equal(v2Records.length, 3);
   const liuyaoRec = v2Records.find((r) => r.id === 'hist-liuyao-1')!;
   assert.equal(liuyaoRec.summaryTitle, '泽火革');
-  assert.equal('result' in liuyaoRec, false);
+  assert.equal(Boolean((liuyaoRec as { result?: unknown }).result), true);
   assert.deepEqual(JSON.parse(liuyaoRec.inputJson).liuyao, {
     method: 'manual',
     yaos: [7, 8, 9, 7, 6, 8],
@@ -176,7 +176,7 @@ test('完整迁移旧版时月东方命主档案、AI 自定义接口与历史�
   assert.deepEqual(JSON.parse(ssgwRec.inputJson).ssgw, { method: 'manual', number: 28 });
 
   const qimenRec = v2Records.find((r) => r.id === 'hist-qimen-1')!;
-  assert.deepEqual(JSON.parse(qimenRec.inputJson).qimen, { method: '飞盘', scope: 'hour' });
+  assert.deepEqual(JSON.parse(qimenRec.inputJson).qimen, { method: 'feipan', scope: 'hour' });
 
   // 二次调用应幂等跳过，且旧版键完整保留（支持回滚）
   assert.equal(migrateLegacySyncStorage(storage).skipped, true);

@@ -160,11 +160,29 @@ test('minglu 兼容 v2 旧版已保存盘面追问（农历省略、年度七政
   const { toLegacyQizhengChart } = await import('../src/systems/qizheng');
   const { ORIGINAL_MINGLU_GLOSSARY_ENTRIES } = await import('../src/systems/minglu-glossary');
   const origTerms = new Set(ORIGINAL_MINGLU_GLOSSARY_ENTRIES.map((e) => e.term));
+  const rebuildMarkdown = (saved: any) => {
+    saved.data.markdown = ['# 命录综合资料', ...saved.data.sections.map(({ title, markdown }: any) =>
+      `## ${title}\n\n${markdown}`)].join('\n\n');
+  };
   const stripToLegacy = (saved: any) => {
     for (const k of ['vedic', 'suyao', 'humanDesign', 'maya']) delete saved.data[k];
     delete saved.data.bazi.specialPatterns;
     saved.data.sections = saved.data.sections.filter((s: { id: string }) => !['vedic', 'suyao', 'human-design', 'maya'].includes(s.id));
     saved.data.matchedGlossary = saved.data.matchedGlossary.filter((g: { term: string }) => origTerms.has(g.term));
+    const synthesis = saved.data.crossSynthesis;
+    delete synthesis.pairedCorroborations;
+    if (synthesis.baziZiweiCorroboration) delete synthesis.baziZiweiCorroboration.timing;
+    synthesis.dimensions = synthesis.dimensions.slice(0, 3).map(
+      ({ vedicFocus, suyaoFocus, humanDesignFocus, mayaFocus, ...dimension }: any) => ({
+        ...dimension,
+        ...(dimension.id === 'career-wealth' && dimension.qizhengFocus
+          ? { qizhengFocus: '参考七政官禄宫/财帛宫星曜躔度与恩难' } : {}),
+        ...(dimension.id === 'relationships' && dimension.qizhengFocus
+          ? { qizhengFocus: '参考七政夫妻宫主星与难星照临' } : {}),
+      }),
+    );
+    synthesis.note = '跨体系对照将八字干支、紫微宫星、西洋黄道宫位与八宅方位的同题观察点并列整理；不同体系推演逻辑独立，不作机械加权打分。';
+    rebuildMarkdown(saved);
     return saved;
   };
 
@@ -175,6 +193,11 @@ test('minglu 兼容 v2 旧版已保存盘面追问（农历省略、年度七政
     flow: { kind: 'year', year: 2026 },
   });
   fullSaved.data.qizheng = toLegacyQizhengChart(annualQizheng.data);
+  const qizhengSection = fullSaved.data.sections.find(({ id }: any) => id === 'qizheng');
+  qizhengSection.markdown = annualQizheng.prompt.text.split('\n\n')
+    .filter((block) => !/^【(?:局势要点|任务|限制与任务|限制|问题)】/u.test(block))
+    .slice(0, 4).join('\n\n').replace(/^【七政四余本命】/u, '【七政四余概况】');
+  rebuildMarkdown(fullSaved);
   const legacyFullFollowed = await reprompt({ method: 'minglu', result: fullSaved, question: '旧版全盘追问' });
   assert.match(legacyFullFollowed.prompt.text, /七政四余/);
 
@@ -196,7 +219,9 @@ test('minglu 兼容 v2 旧版已保存盘面追问（农历省略、年度七政
   const lunarSaved = stripToLegacy(JSON.parse(JSON.stringify(await calculate('minglu', {
     ...fullInput,
     birth: { ...birth, month: 4, day: 21, calendar: 'lunar', applyChinaDst: true },
+    include: { all: true, astrolabe: false, bazhai: false, qizheng: false },
   }))));
+  lunarSaved.data.input.include = fullInput.include;
   lunarSaved.data.matchedGlossary = lunarSaved.data.matchedGlossary.filter((g: { term: string }) => !lunarOmittedTerms.has(g.term));
   lunarSaved.data.astrolabe = null;
   lunarSaved.data.bazhai = null;

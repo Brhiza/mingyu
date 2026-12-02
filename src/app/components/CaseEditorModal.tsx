@@ -2,7 +2,9 @@ import * as React from 'react';
 import type { BirthPlaceModalController } from '../../v2-ui/birth-place-modal';
 import {
   createDefaultPersonalCase,
-  upsertPersonalCase,
+  getPersonalCaseById,
+  setActiveCaseId,
+  savePersonalCase,
   type PersonalCase,
 } from '../../v2-ui/cases-store';
 import { PersonFormCard } from './person/PersonFormCard';
@@ -44,7 +46,7 @@ export function CaseEditorModal({
     [editingCase],
   );
 
-  const handleSave = () => {
+  const handleSave = (saveAs = false) => {
     const card = cardRef.current;
     if (!card) return;
     const val = card.validate();
@@ -52,7 +54,14 @@ export function CaseEditorModal({
       setErrorText(val.message);
       return;
     }
-    const saved = upsertPersonalCase(card.getPerson(), editingCase?.id);
+    let saved: PersonalCase;
+    try {
+      saved = savePersonalCase(card.getPerson(), saveAs ? undefined : editingCase?.id);
+    } catch (err) {
+      setErrorText(err instanceof Error ? err.message : '档案保存失败，请重试。');
+      return;
+    }
+    setActiveCaseId(saved.id);
     onSaved(saved);
     onClose();
   };
@@ -88,7 +97,10 @@ export function CaseEditorModal({
           <Button variant="secondary" size="md" onClick={onClose}>
             取消
           </Button>
-          <Button variant="primary" size="md" onClick={handleSave}>
+          {errorText && editingCase && !getPersonalCaseById(editingCase.id) ? (
+            <Button variant="secondary" size="md" onClick={() => handleSave(true)}>另存为新档案</Button>
+          ) : null}
+          <Button variant="primary" size="md" onClick={() => handleSave()}>
             保存档案
           </Button>
         </DialogFooter>

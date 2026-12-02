@@ -1,3 +1,4 @@
+import { evaluateQimenStagePalaceFacts } from './palace-facts';
 import { LunarYear, SolarTerm } from 'tyme4ts';
 import { createUtcTimestamp, getCivilDateTimeAtFixedOffset, getHistoricalTimezoneOffsetAt, resolveCivilTime, type CivilDateTimeParts } from '../../huangji/civil-time';
 import { getDunJiaStem } from '../layout';
@@ -25,6 +26,25 @@ export interface LifetimeStage {
   constraintFacts: string[];
   limitations: string[];
 }
+export function isQimenLifetimeStageActive(stage: LifetimeStage, instant: number, date: string): boolean {
+  return 'startDateTime' in stage && typeof stage.startDateTime === 'string' &&
+    'endDateTimeExclusive' in stage && typeof stage.endDateTimeExclusive === 'string'
+    ? Date.parse(stage.startDateTime) <= instant && instant < Date.parse(stage.endDateTimeExclusive)
+    : stage.calendarStart <= date && date <= stage.calendarEnd;
+}
+
+export function locateQimenLifetimeStage<T extends LifetimeStage>(
+  data: { stages: readonly T[]; basis: { birthTimestamp: number; timezone: number; timeZoneId?: string } },
+  timestamp: number,
+) {
+  if (!Number.isFinite(timestamp) || timestamp < data.basis.birthTimestamp) return undefined;
+  const offset = data.basis.timeZoneId
+    ? getHistoricalTimezoneOffsetAt(new Date(timestamp), data.basis.timeZoneId)
+    : data.basis.timezone;
+  const date = new Date(timestamp + offset * 3_600_000).toISOString().slice(0, 10);
+  return data.stages.find((stage) => isQimenLifetimeStageActive(stage, timestamp, date));
+}
+
 export interface StageInput {
   birthCivilDate: CivilDateTimeParts;
   clockStandard?: 'civil' | 'true-solar';
@@ -65,28 +85,6 @@ function anchor(input: StageInput): CivilDateTimeParts {
   }
   return birth;
 }
-function supportAndConstraints(chart: QimenData, number: number) {
-  const palace = chart.jiuGongGe.find((p) => p.gong === number);
-  if (!palace) throw new Error(`终身局缺少${number}宫。`);
-  const support: string[] = [], constraints: string[] = [];
-  const positiveDoors: Record<string, string> = { 开门: '对外事务与开通', 休门: '休养与交流', 生门: '生发与经营' };
-  const difficultDoors: Record<string, string> = { 死门: '收束与停滞', 伤门: '冲突与损耗', 惊门: '突发变化与言语争议' };
-  const door = palace.renPan.door, god = palace.shenPan.god;
-  if (positiveDoors[door]) support.push(`临${door}，传统门象对应${positiveDoors[door]}`);
-  else if (difficultDoors[door]) constraints.push(`临${door}，传统门象涉及${difficultDoors[door]}`);
-  else if (door === '杜门') constraints.push('临杜门，传统门象涉及闭藏与专注');
-  else if (door === '景门') support.push('临景门，传统门象涉及文书、呈现与声誉议题');
-  if (['值符', '太阴', '六合', '九天', '九地'].includes(god)) support.push(`临${god}，传统神象对应助力与协同线索`);
-  else if (['白虎', '螣蛇', '玄武'].includes(god)) constraints.push(`临${god}，传统神象涉及阻力或变动议题`);
-  if (chart.voidPalaces?.some((p) => p.palace === number)) constraints.push('宫逢旬空，该宫议题须待出空、填实或冲实之期方能兑现');
-  if (chart.horseStar?.palace === number) support.push('临驿马星，传统取象涉及移动与变化');
-  for (const pattern of chart.classicPatterns ?? []) if (pattern.palaces.includes(number)) {
-    if (pattern.type === 'good') support.push(`成吉格「${pattern.name}」：${pattern.summary}`);
-    if (pattern.type === 'bad') constraints.push(`逢凶格「${pattern.name}」：${pattern.summary}`);
-  }
-  return { support, constraints };
-}
-
 /** 根据出生日期与选定口径生成阶段卡，日期范围两端均包含。 */
 export function buildLifetimeStages(chart: QimenData, input: StageInput): LifetimeStage[] {
   const { policy } = input;
@@ -135,10 +133,10 @@ export function buildLifetimeStages(chart: QimenData, input: StageInput): Lifeti
     }
   }
   return definitions.map((definition, stageIndex) => {
-    const facts = definition.palaces.map((p) => supportAndConstraints(chart, p));
+    const facts = evaluateQimenStagePalaceFacts(chart, definition.palaces);
     return { stageIndex, title: definition.title, ageStart: definition.start + offset, ageEnd: definition.end + offset,
       calendarStart: anniversary(base, definition.start), calendarEnd: dayBefore(anniversary(base, definition.end + 1)),
       dominantPalaces: definition.palaces.map((p) => ({ palace: p, name: name(p) })), associatedMarkers: definition.markers, stageTheme: definition.theme,
-      supportFacts: [...new Set(facts.flatMap((f) => f.support))], constraintFacts: [...new Set(facts.flatMap((f) => f.constraints))], limitations: [definition.limitation] };
+      ...facts, limitations: [definition.limitation] };
   });
 }

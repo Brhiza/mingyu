@@ -26,7 +26,7 @@ export interface AiConnectionDiagnosis {
 }
 
 export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
-  { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', modelHint: '例如 deepseek-chat' },
+  { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', modelHint: '例如 deepseek-flash' },
   { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', modelHint: '例如 gpt-4o-mini' },
   { id: 'qwen', label: '通义千问', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', modelHint: '例如 qwen-plus' },
   { id: 'moonshot', label: 'Moonshot', baseUrl: 'https://api.moonshot.cn/v1', modelHint: '例如 moonshot-v1-8k' },
@@ -54,6 +54,9 @@ export function normalizeWebAiDraft(config: AiConfig): AiConfig {
   }
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
     throw new Error('接口须为不含账号、查询参数或片段的 HTTP(S) 地址。');
+  }
+  if (url.protocol === 'http:' && url.hostname !== 'localhost' && url.hostname !== '127.0.0.1') {
+    throw new Error('模型接口请使用 HTTPS。HTTP 仅支持 localhost 或 127.0.0.1。');
   }
   const apiKey = config.apiKey?.trim() ?? '';
   if (/\s/.test(apiKey)) throw new Error('模型密钥不能包含空白字符。');
@@ -98,10 +101,10 @@ export async function fetchBuiltinAiStatus(
   try {
     const res = await fetcher('/api/ai/status', { cache: 'no-store' });
     if (!res.ok) return { builtinEnabled: false };
-    const data = (await res.json()) as { builtinEnabled?: unknown; model?: unknown };
+    const data = (await res.json()) as { builtinEnabled?: unknown; available?: unknown; model?: unknown };
     return {
-      builtinEnabled: data.builtinEnabled === true,
-      ...(typeof data.model === 'string' && data.model.trim() ? { model: data.model.trim() } : {}),
+      builtinEnabled: (data.available ?? data.builtinEnabled) === true,
+      ...((data.available ?? data.builtinEnabled) === true && typeof data.model === 'string' && data.model.trim() ? { model: data.model.trim() } : {}),
     };
   } catch {
     return { builtinEnabled: false };
@@ -124,8 +127,13 @@ export function isWebAiConfigured(cfg: AiConfig = readWebAiConfig()): boolean {
   return Boolean(getWebAiProviderOrigin(cfg.baseUrl) && cfg.model.trim());
 }
 
+export function isChatAgentConfigured(cfg: AiConfig = readWebAiConfig()): boolean {
+  if (cfg.baseUrl.trim() === BUILTIN_AI_BASE_URL) return false;
+  return Boolean(getWebAiProviderOrigin(cfg.baseUrl) && cfg.model.trim());
+}
+
 export function isChatAgentActive(): boolean {
-  return isWebAiEnabled() && isWebAiConfigured();
+  return isWebAiEnabled() && isChatAgentConfigured();
 }
 
 export function notifyWebAiChanged() {

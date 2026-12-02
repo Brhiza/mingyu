@@ -1,14 +1,19 @@
 import type { DivinationFormMethod } from '../../../v2-ui/chart-tabs';
 import type { GrandTableauLayout } from '../../../systems/lenormand';
-import type { CoinThrow, ShengbeiKind } from './ManualCastStudio';
 import {
-  isRecastComplete,
-  type SanshanRecastItem,
-} from './SanshanShengbeiStudio';
+  ZIWEI_CARD_SPREADS,
+  type ZiweiCardDeckScope,
+  type ZiweiCardSpread,
+  type ZiweiCardThreeMode,
+} from '../../../systems/ziwei-cards-meta';
+import { YAPAI_SPREADS, type YapaiSpread } from '../../../systems/yapai-meta';
+import type { CoinThrow, ShengbeiKind } from './ritual-rng';
+import type { SanshanRecastItem } from './SanshanShengbeiStudio';
 import {
   LENORMAND_SPREAD_LIST,
   TAROT_SPREAD_LIST,
   getDefaultQuestionForMethod,
+  getRunesSpreadList,
   toBeijingIso,
   type AlmanacParticipantDraft,
   type DrawnCardItem,
@@ -23,12 +28,17 @@ export const LIVE_CHART_METHODS = new Set<DivinationFormMethod>([
   'horary',
 ]);
 
-export const CARD_TABLE_METHODS = new Set<DivinationFormMethod>(['tarot', 'lenormand']);
+export const CARD_TABLE_METHODS = new Set<DivinationFormMethod>([
+  'tarot',
+  'lenormand',
+  'runes',
+  'ziwei-cards',
+  'yapai',
+]);
 
 export const OPEN_STUDIO_METHODS = new Set<DivinationFormMethod>([
   ...LIVE_CHART_METHODS,
-  'tarot',
-  'lenormand',
+  ...CARD_TABLE_METHODS,
   'ssgw',
   'sanshan-shengbei',
 ]);
@@ -47,8 +57,7 @@ export const RITUAL_SELF_SUBMIT_METHODS = new Set<DivinationFormMethod>([
   'wuyun-liuqi',
   'zhuge',
   'horary',
-  'tarot',
-  'lenormand',
+  ...CARD_TABLE_METHODS,
 ]);
 
 export function toBeijingPartsFromDate(date: Date) {
@@ -135,6 +144,20 @@ export interface DivinationFormStateSnapshot {
   runesSpread: 'single' | 'three' | 'five' | 'nine';
   runesThreeMode: 'time' | 'situation';
   runesAllowReversed: boolean;
+  runesDrawMode: 'interactive' | 'random' | 'manual';
+  runesDrawnCards: DrawnCardItem[];
+  runesDrawnAt?: string;
+  ziweiCardsSpread: ZiweiCardSpread;
+  ziweiCardsThreeMode: ZiweiCardThreeMode;
+  ziweiCardsDeckScope: ZiweiCardDeckScope;
+  ziweiCardsEnableSihua: boolean;
+  ziweiCardsDrawMode: 'interactive' | 'random' | 'manual';
+  ziweiCardsDrawnCards: DrawnCardItem[];
+  ziweiCardsDrawnAt?: string;
+  yapaiSpread: YapaiSpread;
+  yapaiDrawMode: 'interactive' | 'random' | 'manual';
+  yapaiDrawnCards: DrawnCardItem[];
+  yapaiDrawnAt?: string;
   horaryQuesitedHouse: number;
   horaryHouseSystem: 'regiomontanus' | 'alcabitius' | 'whole_sign';
   almanacTopic: string;
@@ -152,6 +175,52 @@ export interface DivinationFormStateSnapshot {
   fengshuiMode: '下卦' | '替卦';
   fengshuiPersonYear: string;
   fengshuiPersonGender: 'male' | 'female';
+}
+
+function hasCompleteRunesDraw(
+  spread: 'single' | 'three' | 'five' | 'nine',
+  threeMode: 'time' | 'situation',
+  cards: readonly DrawnCardItem[],
+) {
+  const spreadList = getRunesSpreadList(threeMode);
+  const spreadInfo = spreadList.find((sp) => sp.id === spread) ?? spreadList[1]!;
+  return cards.length === spreadInfo.cardCount &&
+    cards.every(({ runeId }) => typeof runeId === 'string' && runeId.length > 0);
+}
+
+export function createRunesDraw(
+  spread: 'single' | 'three' | 'five' | 'nine',
+  threeMode: 'time' | 'situation',
+  cards: DrawnCardItem[],
+) {
+  return {
+    runesDrawnCards: cards,
+    runesDrawnAt: hasCompleteRunesDraw(spread, threeMode, cards) ? new Date().toISOString() : undefined,
+  };
+}
+
+function hasCompleteZiweiCardsDraw(spread: ZiweiCardSpread, cards: readonly DrawnCardItem[]) {
+  return cards.length === ZIWEI_CARD_SPREADS[spread].count &&
+    cards.every(({ cardId }) => typeof cardId === 'string' && cardId.length > 0);
+}
+
+export function createZiweiCardsDraw(spread: ZiweiCardSpread, cards: DrawnCardItem[]) {
+  return {
+    ziweiCardsDrawnCards: cards,
+    ziweiCardsDrawnAt: hasCompleteZiweiCardsDraw(spread, cards) ? new Date().toISOString() : undefined,
+  };
+}
+
+function hasCompleteYapaiDraw(spread: YapaiSpread, cards: readonly DrawnCardItem[]) {
+  return cards.length === YAPAI_SPREADS[spread].count &&
+    cards.every(({ id }) => Number.isInteger(id) && id >= 1 && id <= 32);
+}
+
+export function createYapaiDraw(spread: YapaiSpread, cards: DrawnCardItem[]) {
+  return {
+    yapaiDrawnCards: cards,
+    yapaiDrawnAt: hasCompleteYapaiDraw(spread, cards) ? new Date().toISOString() : undefined,
+  };
 }
 
 export function buildDivinationPayload(s: DivinationFormStateSnapshot): Record<string, unknown> {
@@ -352,20 +421,72 @@ export function buildDivinationPayload(s: DivinationFormStateSnapshot): Record<s
     }
 
     case 'runes': {
+      const spreadList = getRunesSpreadList(s.runesThreeMode);
+      const spreadInfo = spreadList.find((sp) => sp.id === s.runesSpread) ?? spreadList[1]!;
+      const runesObj: Record<string, unknown> = {
+        spread: s.runesSpread,
+        ...(s.runesSpread === 'three' ? { threeMode: s.runesThreeMode } : {}),
+        allowReversed: s.runesDrawMode === 'manual' ? true : s.runesAllowReversed,
+      };
+      if (s.runesDrawnCards.length === spreadInfo.cardCount) {
+        runesObj.manualRunes = s.runesDrawnCards.map((c) => ({
+          id: c.runeId || 'fehu',
+          reversed: c.reversible === false ? false : Boolean(c.reversed),
+        }));
+        runesObj.selectionMode = s.runesDrawMode;
+      }
       return {
         question,
-        runes: {
-          spread: s.runesSpread,
-          ...(s.runesSpread === 'three' ? { threeMode: s.runesThreeMode } : {}),
-          allowReversed: s.runesAllowReversed,
+        ...(s.runesDrawnCards.length === spreadInfo.cardCount && s.runesDrawnAt
+          ? { currentTime: s.runesDrawnAt }
+          : {}),
+        runes: runesObj,
+      };
+    }
+
+    case 'ziwei-cards': {
+      const spread = s.ziweiCardsSpread;
+      return {
+        question,
+        divinationTime: s.ziweiCardsDrawnAt ?? divinationTimeIso,
+        ziweiCards: {
+          spread,
+          ...(spread === 'three' ? { threeMode: s.ziweiCardsThreeMode } : {}),
+          deckScope: s.ziweiCardsDeckScope,
+          enableSihua: s.ziweiCardsEnableSihua,
+          ...(hasCompleteZiweiCardsDraw(spread, s.ziweiCardsDrawnCards) ? {
+            manualCardIds: s.ziweiCardsDrawnCards.map(({ cardId }) => cardId),
+            selectionMode: s.ziweiCardsDrawMode,
+          } : {}),
+        },
+      };
+    }
+
+    case 'yapai': {
+      const spread = s.yapaiSpread;
+      const ids = s.yapaiDrawnCards.map((card) => card.id);
+      return {
+        question,
+        ...(ids.length === YAPAI_SPREADS[spread].count && s.yapaiDrawnAt
+          ? { currentTime: s.yapaiDrawnAt }
+          : {}),
+        yapai: {
+          spread,
+          ...(ids.length === YAPAI_SPREADS[spread].count ? {
+            manualTileIds: ids,
+            selectionMode: s.yapaiDrawMode,
+          } : {}),
         },
       };
     }
 
     case 'horary': {
+      const horaryUtcMs = Date.parse(divinationTimeIso);
       return {
         question,
-        divinationTime: divinationTimeIso,
+        divinationTime: Number.isFinite(horaryUtcMs)
+          ? new Date(horaryUtcMs).toISOString()
+          : divinationTimeIso,
         horary: {
           latitude: s.placeLatitude,
           longitude: s.placeLongitude,
@@ -590,6 +711,17 @@ export function buildDivinationPayload(s: DivinationFormStateSnapshot): Record<s
   }
 }
 
+export function getPendingSanshanRecastSlot(
+  casts: readonly (ShengbeiKind | null)[],
+  recasts: readonly SanshanRecastItem[],
+): SanshanRecastItem['slot'] | null {
+  return ([0, 1, 2, 3] as const).find((slot) => {
+    if (casts[slot] !== 'laugh') return false;
+    const throws = recasts.find((item) => item.slot === slot)?.throws;
+    return !throws?.length || (throws.at(-1) === 'laugh' && throws.length < 3);
+  }) ?? null;
+}
+
 export function validateDivinationFormInput(s: DivinationFormStateSnapshot): string | null {
   if (s.method === 'liuyao') {
     if (s.liuyaoCastMode === 'coins' && s.liuyaoCoinThrows.length < 6) {
@@ -645,6 +777,25 @@ export function validateDivinationFormInput(s: DivinationFormStateSnapshot): str
       return `请先抽取全部 ${spreadInfo.cardCount} 张牌后，再点击「开始占卜」。`;
     }
   }
+  if (s.method === 'runes' && s.runesDrawMode === 'interactive') {
+    const spreadList = getRunesSpreadList(s.runesThreeMode);
+    const spreadInfo = spreadList.find((sp) => sp.id === s.runesSpread) ?? spreadList[1]!;
+    if (s.runesDrawnCards.length < spreadInfo.cardCount) {
+      return `请先抽取全部 ${spreadInfo.cardCount} 枚符文后，再继续查看解读。`;
+    }
+  }
+  if (s.method === 'ziwei-cards' && s.ziweiCardsDrawMode === 'interactive') {
+    const { count } = ZIWEI_CARD_SPREADS[s.ziweiCardsSpread];
+    if (s.ziweiCardsDrawnCards.length < count) {
+      return `请先抽取全部 ${count} 张牌后，再继续查看解读。`;
+    }
+  }
+  if (s.method === 'yapai' && s.yapaiDrawMode === 'interactive') {
+    const { count } = YAPAI_SPREADS[s.yapaiSpread];
+    if (s.yapaiDrawnCards.length < count) {
+      return `请先抽取全部 ${count} 张牌后，再继续查看解读。`;
+    }
+  }
   if (s.method === 'ssgw' && s.ssgwMode === 'interactive' && !s.ssgwConfirmed) {
     return '请先摇动签筒并掷得圣杯确认，再点击「开始占卜」。';
   }
@@ -655,10 +806,11 @@ export function validateDivinationFormInput(s: DivinationFormStateSnapshot): str
     }
   }
   if (s.method === 'sanshan-shengbei') {
-    if (s.sssbMode === 'interactive' && !isRecastComplete(s.sssbCasts, s.sssbRecasts)) {
+    const fourFilled = s.sssbCasts.length === 4 && !s.sssbCasts.some((c) => c === null);
+    if (s.sssbMode === 'interactive' && (!fourFilled || getPendingSanshanRecastSlot(s.sssbCasts, s.sssbRecasts) !== null)) {
       return '请先掷满四筶并完成笑杯活眼复掷。';
     }
-    if (s.sssbMode === 'manual' && (s.sssbCasts.length !== 4 || s.sssbCasts.some((c) => c === null))) {
+    if (s.sssbMode === 'manual' && !fourFilled) {
       return '请先录入巾山、明山、独山、巡境四筶结果。';
     }
   }

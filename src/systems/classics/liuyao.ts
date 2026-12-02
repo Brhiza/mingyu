@@ -1,6 +1,6 @@
 import { dedupeExcerpts, type ClassicExcerpt } from './types';
 import { selectYilinClassic } from './yilin';
-import { selectZhouyiWingClassics } from '../zhouyi-text';
+import { selectZhouyiWingClassics, type ZhouyiEdition } from '../zhouyi-text';
 
 interface LiuyaoCategoryEntry {
   category:
@@ -232,6 +232,8 @@ export function selectLiuyaoClassics({
   hasTabooClash,
   tabooMitigation,
   schools,
+  zhouyiEdition,
+  yilinEntries,
 }: {
   movingCount?: number;
   hasFuShen?: boolean;
@@ -249,6 +251,8 @@ export function selectLiuyaoClassics({
   hasTabooClash?: boolean;
   tabooMitigation?: string;
   schools?: readonly string[];
+  zhouyiEdition?: ZhouyiEdition;
+  yilinEntries?: readonly string[];
 } = {}): ClassicExcerpt[] {
   const results: ClassicExcerpt[] = [];
   const schoolLabel = schools?.length ? schools.join(' / ') : '京房纳甲 / 《增删卜易》《黄金策》通论';
@@ -511,6 +515,7 @@ export function selectLiuyaoClassics({
   const yilinExcerpt = selectYilinClassic({
     baseHexagram: originalHexagram,
     targetHexagram: changedHexagram,
+    entries: yilinEntries,
   });
   if (yilinExcerpt) {
     results.push(yilinExcerpt);
@@ -521,6 +526,7 @@ export function selectLiuyaoClassics({
       originalHexagram,
       changedHexagram,
       movingCount,
+      edition: zhouyiEdition,
     }),
   );
 

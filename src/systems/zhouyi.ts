@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import type { zhouyiInput } from '../schema';
 import type { RuntimeContext } from '../runtime-context';
 import { sameJsonValue } from '../json-value';
-import { ensureZhouyiTextsLoaded, ensureZhouyiWingsLoaded, findHexagram, getAllHexagrams, getAllWings, searchWings, source, sourceUrl, type Hexagram, type WingSearchParams } from './zhouyi-text';
+import { ensureZhouyiTextsLoaded, ensureZhouyiWingsLoaded, findHexagram, getAllWings, searchWings, source, sourceUrl, type Hexagram, type WingSearchParams } from './zhouyi-text';
 
 type Input = z.infer<typeof zhouyiInput>;
 type Query = Input['query'];
@@ -19,15 +19,18 @@ function fields(item: Hexagram) {
     ...item.yaos.flatMap((line) => [{ field: `${line.positionName}爻辞`, text: line.yaoCi }, { field: `${line.positionName}小象`, text: line.xiaoXiang }]),
   ];
 }
-function calculate(query: Query) {
+async function calculate(query: Query, context?: RuntimeContext) {
+  const load = context?.staticDataset;
   if (query.kind === 'hexagram') {
-    const record = findHexagram(query.id ?? query.name!);
+    const hexagrams = await ensureZhouyiTextsLoaded(load);
+    const record = findHexagram(query.id ?? query.name!, hexagrams);
     if (!record) throw new Error('未找到该卦；请提供六十四卦卦序、全名或简称。');
     const { sourceRevision, shortName, ...content } = structuredClone(record);
     const hexagram = { ...content, shortName, yaos: query.line ? content.yaos.filter((line) => line.position === query.line) : content.yaos, sourceUrl: sourceUrl(record) };
     return { input: { query }, result: { kind: 'hexagram' as const, hexagram }, source: { ...source } };
   }
   if (query.kind === 'wings') {
+    const wings = await ensureZhouyiWingsLoaded(load);
     const wingsResult = searchWings({
       wing: query.wing,
       chapter: query.chapter,
@@ -35,10 +38,11 @@ function calculate(query: Query) {
       text: query.text,
       offset: query.offset,
       limit: query.limit,
-    });
+    }, wings);
     return { input: { query }, result: { kind: 'wings' as const, ...wingsResult }, source: { ...source } };
   }
-  const entries = getAllHexagrams().flatMap((item) => {
+  const hexagrams = await ensureZhouyiTextsLoaded(load);
+  const entries = hexagrams.flatMap((item) => {
     const matches = fields(item).flatMap(({ field, text }) => {
       const index = text.indexOf(query.text);
       return index < 0 ? [] : [{ field, excerpt: `${index > 20 ? '…' : ''}${text.slice(Math.max(0, index - 20), Math.min(text.length, index + query.text.length + 20))}${index + query.text.length + 20 < text.length ? '…' : ''}` }];
@@ -49,7 +53,7 @@ function calculate(query: Query) {
   return { input: { query }, result: { kind: 'search' as const, items: entries.slice(offset, offset + limit), total: entries.length,
     offset, limit, nextOffset: offset + limit < entries.length ? offset + limit : null }, source: { ...source } };
 }
-type Data = ReturnType<typeof calculate>;
+type Data = Awaited<ReturnType<typeof calculate>>;
 import huangjiHexagrams from './huangji-hexagrams.json';
 
 function formatHexagramStructure(id: number): string {
@@ -104,12 +108,8 @@ function render(data: Data, question: string) {
   return { text };
 }
 export async function zhouyi(input: Input, context?: RuntimeContext) {
-  if (input.query.kind === 'wings') {
-    await ensureZhouyiWingsLoaded(context?.staticDataset);
-  } else {
-    await ensureZhouyiTextsLoaded(context?.staticDataset);
-  }
-  const data = calculate(input.query), question = input.question?.trim() || '请解释这些周易经文。';
+  const data = await calculate(input.query, context);
+  const question = input.question?.trim() || '请解释这些周易经文。';
   const summaryLine =
     data.result.kind === 'hexagram'
       ? data.result.hexagram.name
@@ -119,12 +119,7 @@ export async function zhouyi(input: Input, context?: RuntimeContext) {
   return { data, summary: { title: '周易经文查询', lines: [summaryLine] }, prompt: render(data, question) };
 }
 export async function promptForZhouyi(value: unknown, input: Input, question: string, context?: RuntimeContext) {
-  if (input.query.kind === 'wings') {
-    await ensureZhouyiWingsLoaded(context?.staticDataset);
-  } else {
-    await ensureZhouyiTextsLoaded(context?.staticDataset);
-  }
-  const expected = calculate(input.query);
+  const expected = await calculate(input.query, context);
   if (!sameJsonValue(value, expected)) throw new Error('周易资料与保存的查询不一致。');
   return render(expected, question);
 }

@@ -9,7 +9,8 @@ import {
   createMetaGrid,
   type UnknownRecord,
 } from './dom';
-import { el, svgEl, unwrapBoardData } from './shared';
+import { createTermChipsBar, el, renderOptionalBoardSection, svgEl, unwrapBoardData } from './shared';
+import { createBoardDisposer, type BoardFrameScheduler } from './disposer';
 import { ASHTAKAVARGA_PLANETS, gradeSavBindus, SAV_GRADE_LABELS } from '../systems/vedic/ashtakavarga';
 import { GRAHA_NAMES, VIMSHOTTARI_ORDER, VIMSHOTTARI_YEARS, type GrahaKey } from '../systems/vedic/constants';
 import {
@@ -405,8 +406,12 @@ export function buildVimshottariAntardashas(mahaLord: GrahaKey, mahaStartJd: num
   });
 }
 
-function createDashaCard(dashas: VedicData['dashas']): HTMLElement {
+function createDashaCard(dashas: VedicData['dashas'], scheduleFrame: BoardFrameScheduler): HTMLElement | undefined {
   const timeline = dashas.vimshottariTimeline;
+  if (!Array.isArray(timeline) || !timeline.length || !timeline.every((period) =>
+    period && VIMSHOTTARI_ORDER.includes(period.lord) && asString(period.lordZh) &&
+    asString(period.startYearMonth) && asString(period.endYearMonth) &&
+    [period.startJd, period.endJd].every((jd) => Number.isFinite(jd) && Math.abs(jd) < 10_000_000))) return;
   const activeIndex = timeline.findIndex((period) => period.isActive);
   const card = el('section', { className: 'wb-card vedic-dasha-card', ariaLabel: '月宿大运与中运' });
   const head = el('div', { className: 'vedic-card-head' });
@@ -423,7 +428,8 @@ function createDashaCard(dashas: VedicData['dashas']): HTMLElement {
   const revealCurrent = (strip: HTMLElement) => {
     const button = strip.querySelector<HTMLElement>('.is-today, .is-selected');
     if (!button) return;
-    strip.scrollLeft = Math.max(0, button.offsetLeft - (strip.clientWidth - button.offsetWidth) / 2);
+    const offset = button.getBoundingClientRect().left - strip.getBoundingClientRect().left;
+    strip.scrollLeft = Math.max(0, strip.scrollLeft + offset - (strip.clientWidth - button.offsetWidth) / 2);
   };
 
   const chooseMaha = (index: number) => {
@@ -437,7 +443,7 @@ function createDashaCard(dashas: VedicData['dashas']): HTMLElement {
       ? dashas.firstMahaStartJd ?? maha.endJd - VIMSHOTTARI_YEARS[maha.lord] * 365.25
       : maha.startJd;
     const subPeriods = buildVimshottariAntardashas(maha.lord, startJd);
-    const currentLord = maha.isActive ? dashas.active?.vimshottari.antarKey : null;
+    const currentLord = maha.isActive ? dashas.active?.vimshottari?.antarKey : null;
 
     const chooseSub = (subIndex: number) => {
       for (const [itemIndex, button] of Array.from(antardashas.children).entries()) {
@@ -490,7 +496,7 @@ function createDashaCard(dashas: VedicData['dashas']): HTMLElement {
     );
     antardashas.scrollLeft = 0;
     chooseSub(Math.max(0, subPeriods.findIndex((sub) => sub.lord === currentLord)));
-    requestAnimationFrame(() => revealCurrent(antardashas));
+    scheduleFrame(antardashas, () => revealCurrent(antardashas));
   };
 
   for (const [index, period] of timeline.entries()) {
@@ -510,10 +516,7 @@ function createDashaCard(dashas: VedicData['dashas']): HTMLElement {
   }
   chooseMaha(Math.max(0, activeIndex));
   if (activeIndex >= 0) {
-    requestAnimationFrame(() => {
-      revealCurrent(mahaStrip);
-      revealCurrent(antardashas);
-    });
+    scheduleFrame(mahaStrip, () => revealCurrent(mahaStrip));
   }
 
   card.append(
@@ -527,7 +530,10 @@ function createDashaCard(dashas: VedicData['dashas']): HTMLElement {
   return card;
 }
 
-function createSavCard(data: VedicData['ashtakavarga']): HTMLElement {
+function createSavCard(data: VedicData['ashtakavarga']): HTMLElement | undefined {
+  const hasHouseValues = (values: unknown) => Array.isArray(values) && values.length === 12 && values.every(Number.isInteger);
+  if (!Number.isFinite(data.grandTotal) || !hasHouseValues(data.savByHouse) ||
+      !ASHTAKAVARGA_PLANETS.every((key) => hasHouseValues(data.bavByHouse?.[key]))) return;
   const card = el('section', { className: 'wb-card vedic-sav-card', ariaLabel: '八分盘吉点' });
   const head = el('div', { className: 'vedic-card-head' });
   head.append(
@@ -579,8 +585,9 @@ function createSavCard(data: VedicData['ashtakavarga']): HTMLElement {
   return card;
 }
 
-function createGocharaCard(gochara: VedicData['gochara'], paired: boolean): HTMLElement {
+function createGocharaCard(gochara: VedicData['gochara'], paired: boolean): HTMLElement | undefined {
   const { saturn, jupiter, dasha } = gochara;
+  if (!asString(saturn?.signZh) || !asString(jupiter?.signZh) || !asRecord(dasha) || !asString(gochara.referenceTime)) return;
   const saturnStage = saturn.sadeSatiPhase
     ? `土星七年半期 · ${SADE_SATI_LABELS[saturn.sadeSatiPhase]}`
     : saturn.dhaiyaType
@@ -592,9 +599,9 @@ function createGocharaCard(gochara: VedicData['gochara'], paired: boolean): HTML
     `单星吉点 ${planet.bavBindus} · 总吉点 ${planet.savBindus} · ${TRANSIT_WEIGHT_LABELS[planet.weight]}`;
   const meta = createMetaGrid([
     ['土星过境', `${saturn.signZh} · 月亮起第${saturn.houseFromMoon}宫 · 上升起第${saturn.houseFromLagna}宫 · ${weight(saturn)}`],
-    ['木星过境', `${jupiter.signZh} · 月亮起第${jupiter.houseFromMoon}宫 · 上升起第${jupiter.houseFromLagna}宫 · ${TRANSIT_OUTLOOK_LABELS[jupiter.outlook]} · ${weight(jupiter)}`],
+    ['木星过境', `${jupiter.signZh} · 月亮起第${jupiter.houseFromMoon}宫 · 上升起第${jupiter.houseFromLagna}宫 · ${TRANSIT_OUTLOOK_LABELS[jupiter.effectiveOutlook ?? (jupiter.vedhaActive ? 'mixed' : jupiter.outlook)]} · ${weight(jupiter)}`],
     ['木星过境阻滞', jupiter.vedhaActive ? `第${jupiter.vedhaHouse}宫见${jupiter.vedhaPlanets.map((key) => GRAHA_NAMES[key].zh).join('、')}` : undefined],
-    ['大运联动', dasha.lord ? `${GRAHA_NAMES[dasha.lord].zh} · ${dasha.natalActivation ? (dasha.aspectFromJupiter === 1 ? '过境木星同宫' : `过境木星第${dasha.aspectFromJupiter}宫相位`) : '本命未受木星照临'}${dasha.doubleTransit ? ' · 双星过境同宫或对望' : ''}${dasha.dashaTransitSynergy === 'strong_auspicious' ? ' · 联动支持较强' : ''}` : undefined],
+    ['大运联动', dasha.lord ? `${GRAHA_NAMES[dasha.lord].zh} · ${dasha.natalActivation ? (dasha.aspectFromJupiter === 1 ? '过境木星同宫' : `过境木星第${dasha.aspectFromJupiter}宫相位`) : '本命未受木星照临'}${dasha.doubleTransit ? ' · 双星过境同宫或对望' : ''}${jupiter.vedhaActive && dasha.dashaTransitSynergy !== 'none' ? ' · 阻滞削弱联动' : dasha.dashaTransitSynergy === 'strong_auspicious' ? ' · 联动支持较强' : ''}` : undefined],
   ]);
 
   const card = el('section', { className: 'wb-card vedic-subcard' });
@@ -611,8 +618,11 @@ function createGocharaCard(gochara: VedicData['gochara'], paired: boolean): HTML
   return card;
 }
 
-function createDoshaCard(doshas: VedicData['doshas'], paired: boolean): HTMLElement {
+function createDoshaCard(doshas: VedicData['doshas'], paired: boolean): HTMLElement | undefined {
   const { manglik, kalaSarpa } = doshas;
+  if (!Object.hasOwn(MANGALIK_SEVERITY_LABELS, manglik?.effectiveSeverity ?? '') ||
+      !Object.hasOwn(KALA_SARPA_STATUS_LABELS, kalaSarpa?.status ?? '') ||
+      !Array.isArray(manglik.exemptions) || !manglik.exemptions.every((entry) => asString(entry?.label))) return;
   const card = el('section', { className: 'wb-card vedic-subcard' });
   const head = el('div', { className: 'vedic-card-head' });
   head.append(el('strong', { text: `${paired ? '甲方' : ''}本命煞格` }));
@@ -635,7 +645,7 @@ function createDoshaCard(doshas: VedicData['doshas'], paired: boolean): HTMLElem
       el(
         'div',
         { className: 'vedic-exemption-list' },
-        ...manglik.exemptions.map(({ label }) => el('span', { className: 'board-chip is-accent', text: `豁免 · ${label}` })),
+        ...manglik.exemptions.map(({ label, effect }) => el('span', { className: 'board-chip is-accent', text: `${effect ? MANGALIK_SEVERITY_LABELS[effect] : '原判依据'} · ${label}` })),
       ),
     );
   }
@@ -686,9 +696,10 @@ function createSynastryCard(synastry: NonNullable<VedicData['synastry']>, partne
   );
 }
 
-export function renderVedicBoard(container: HTMLElement, value: unknown): boolean {
+export function renderVedicBoard(container: HTMLElement, value: unknown, disposer?: ReturnType<typeof createBoardDisposer>): boolean {
   const data = unwrapBoardData(value);
   if (!data || !data.lagna || !data.grahas) return false;
+  const frameDisposer = disposer ?? createBoardDisposer();
 
   const { lagna, grahas } = parsePlacements(data);
   const detail = data as Partial<VedicData>;
@@ -721,7 +732,12 @@ export function renderVedicBoard(container: HTMLElement, value: unknown): boolea
       ],
     ),
   );
-  if (detail.synastry && detail.partner) shell.append(createSynastryCard(detail.synastry, detail.partner));
+  const { synastry, partner } = detail;
+  if (asRecord(synastry) && asRecord(partner) && synastry && partner && Array.isArray(synastry.kootas) &&
+      Array.isArray(synastry.warnings) && Array.isArray(synastry.cancellationReasons) && partner.grahas?.moon) {
+    const card = renderOptionalBoardSection(() => createSynastryCard(synastry, partner));
+    if (card) shell.append(card);
+  }
 
   // Two clear segmented control groups (chart style vs divisional chart)
   const controlsBar = el('div', { className: 'vedic-controls-bar' });
@@ -750,8 +766,23 @@ export function renderVedicBoard(container: HTMLElement, value: unknown): boolea
   const grahaList = el('div', { className: 'vedic-graha-list' });
   grahaCard.append(grahaCardHead, grahaList);
   infoCol.append(grahaCard);
+  infoCol.append(
+    createTermChipsBar(['二十七宿', '九分盘', '大运Dasha', '上升点', '北交点', '南交点'], '占星'),
+  );
 
   const allPoints = [...(lagna ? [lagna] : []), ...grahas];
+  const rawGrahas = asRecord(data.grahas);
+  const rawPoints = [asRecord(data.lagna), ...grahas.map((point) => asRecord(rawGrahas?.[point.key]))];
+  const availableVargas: VedicVarga[] = ['D1'];
+  for (const varga of ['D9', 'D10'] as const) {
+    const prefix = varga.toLowerCase();
+    if (rawPoints.every((point) => {
+      const sign = asNumber(point?.[`${prefix}SignIndex`]);
+      const house = asNumber(point?.[`${prefix}House`]);
+      return sign !== undefined && Number.isInteger(sign) && sign >= 0 && sign < 12 &&
+        house !== undefined && Number.isInteger(house) && house >= 1 && house <= 12;
+    })) availableVargas.push(varga);
+  }
 
   const syncSelection = () => {
     const ascSign = lagna ? getPlacementForVarga(lagna, currentVarga).signIndex : 0;
@@ -851,7 +882,7 @@ export function renderVedicBoard(container: HTMLElement, value: unknown): boolea
       }),
     );
   }
-  for (const v of ['D1', 'D9', 'D10'] as const) {
+  for (const v of availableVargas) {
     const label = v === 'D1' ? 'D1 本命' : v === 'D9' ? 'D9 婚姻' : 'D10 事业';
     vargaGroup.append(
       el('button', {
@@ -861,7 +892,16 @@ export function renderVedicBoard(container: HTMLElement, value: unknown): boolea
         dataset: { varga: v },
         onClick: () => {
           currentVarga = v;
-          rerenderChart();
+          if (v === 'D1') {
+            rerenderChart();
+          } else {
+            try {
+              rerenderChart();
+            } catch {
+              currentVarga = 'D1';
+              rerenderChart();
+            }
+          }
         },
       }),
     );
@@ -872,18 +912,23 @@ export function renderVedicBoard(container: HTMLElement, value: unknown): boolea
   layout.append(wheelCard, infoCol);
   shell.append(controlsBar, layout);
 
-  if (timeline.length && detail.dashas) shell.append(createDashaCard(detail.dashas));
-  if (detail.ashtakavarga) shell.append(createSavCard(detail.ashtakavarga));
+  const { dashas: dashaData, ashtakavarga, gochara, doshas } = detail;
+  const dashaCard = timeline.length && dashaData && renderOptionalBoardSection(() => createDashaCard(dashaData, frameDisposer.requestFrame));
+  const savCard = ashtakavarga && renderOptionalBoardSection(() => createSavCard(ashtakavarga));
+  if (dashaCard) shell.append(dashaCard);
+  if (savCard) shell.append(savCard);
 
   const extraGrid = el('div', { className: 'vedic-extra-grid' });
-  if (detail.gochara) extraGrid.append(createGocharaCard(detail.gochara, Boolean(detail.partner)));
-  if (detail.doshas) extraGrid.append(createDoshaCard(detail.doshas, Boolean(detail.partner)));
+  const gocharaCard = gochara && renderOptionalBoardSection(() => createGocharaCard(gochara, Boolean(partner)));
+  const doshaCard = doshas && renderOptionalBoardSection(() => createDoshaCard(doshas, Boolean(partner)));
+  if (gocharaCard) extraGrid.append(gocharaCard);
+  if (doshaCard) extraGrid.append(doshaCard);
   if (extraGrid.childElementCount > 0) shell.append(extraGrid);
 
   const bar = createBoardDetailBar([
     createBoardModalTrigger(
       '九曜分盘与相位详情',
-      '印度占星 D1/D9/D10 与九曜相照详情',
+      `印度占星 ${availableVargas.join('/')} 与九曜相照详情`,
       () => {
         const frag = document.createDocumentFragment();
         const rowsWrap = el('div', { className: 'vedic-modal-list' });
@@ -891,7 +936,14 @@ export function renderVedicBoard(container: HTMLElement, value: unknown): boolea
           rowsWrap.append(
             el('div', {
               className: 'vedic-modal-row',
-              text: `${p.zhName}：D1 第${p.houseD1}宫 ${p.signZh} ${p.signDeg.toFixed(1)}°（${p.dignityZh}）｜${p.nakSuyao} 第${p.pada}足｜D9 ${p.d9SignZh}(${p.d9House}宫)｜D10 ${p.d10SignZh}(${p.d10House}宫)`,
+              text: [
+                `${p.zhName}：D1 第${p.houseD1}宫 ${p.signZh} ${p.signDeg.toFixed(1)}°（${p.dignityZh}）`,
+                p.nakSuyao && `${p.nakSuyao} 第${p.pada}足`,
+                ...availableVargas.slice(1).map((varga) => {
+                  const { signZh, house } = getPlacementForVarga(p, varga);
+                  return `${varga} ${signZh}(${house}宫)`;
+                }),
+              ].filter(Boolean).join('｜'),
             }),
           );
         }
@@ -912,5 +964,6 @@ export function renderVedicBoard(container: HTMLElement, value: unknown): boolea
 
   container.replaceChildren(shell);
   container.hidden = false;
+  if (!disposer) frameDisposer.didMount();
   return true;
 }

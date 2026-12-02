@@ -36,6 +36,8 @@ export type DivinationFormMethod =
   | 'sanshan-shengbei'
   | 'zhuge'
   | 'runes'
+  | 'ziwei-cards'
+  | 'yapai'
   | 'horary'
   | 'random-divination'
   | 'almanac'
@@ -59,6 +61,8 @@ export const DIVINATION_FORM_METHODS: readonly DivinationFormMethod[] = [
   'sanshan-shengbei',
   'zhuge',
   'runes',
+  'ziwei-cards',
+  'yapai',
   'horary',
   'random-divination',
   'almanac',

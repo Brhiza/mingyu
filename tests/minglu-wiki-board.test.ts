@@ -3,7 +3,7 @@ import test, { type TestContext } from 'node:test';
 import { calculate } from '../src/core';
 import { buildPersonalChartPayload } from '../src/v2-ui/chart-payloads';
 import { createDefaultPersonalCase } from '../src/v2-ui/cases-store';
-import { buildCopyMarkdown, renderMingluWikiBoard } from '../src/web-boards/minglu-wiki-board';
+import { buildCopyMarkdown, disposeMingluWikiBoard, renderMingluWikiBoard } from '../src/web-boards/minglu-wiki-board';
 import { applyGlobalRulesToPayload, DEFAULT_GLOBAL_RULES, saveGlobalRules } from '../src/web-settings';
 
 class TestElement {
@@ -64,6 +64,14 @@ test('命录 Wiki 渲染十体系、动态目录、互证和八宅，并导出�
     location: { latitude: 39.9, longitude: 116.4 }, include: { all: true },
     ziweiRules: { algorithm: 'zhongzhou' },
   });
+  let observerCallback: IntersectionObserverCallback | undefined;
+  let disconnected = 0;
+  const observed: TestElement[] = [];
+  useGlobal(t, 'IntersectionObserver', class {
+    constructor(callback: IntersectionObserverCallback) { observerCallback = callback; }
+    observe(node: TestElement) { observed.push(node); }
+    disconnect() { disconnected++; }
+  });
   const root = render(t, result);
   const md = buildCopyMarkdown(result.data);
   const sections = {
@@ -95,6 +103,19 @@ test('命录 Wiki 渲染十体系、动态目录、互证和八宅，并导出�
   assert.ok(root.findAll((e) => e.tag === 'details' && e.className.includes('minglu-glossary-group')).length >= 2);
   for (const pattern of ziwei.natal.patterns) assert.ok(md.includes(pattern.name));
   assert.match(md, /^# 命录/);
+  assert.ok(observed.length > 1);
+  const activeLink = () => root.findAll((node) => node.tag === 'a' && node.className.includes('is-active'))[0]?.href;
+  const notify = (node: TestElement) => observerCallback?.(
+    [{ isIntersecting: true, target: node } as unknown as IntersectionObserverEntry],
+    {} as IntersectionObserver,
+  );
+  notify(observed[1]!);
+  assert.equal(activeLink(), `#${observed[1]!.id}`);
+  disposeMingluWikiBoard(root as unknown as HTMLElement);
+  disposeMingluWikiBoard(root as unknown as HTMLElement);
+  notify(observed[0]!);
+  assert.equal(disconnected, 1);
+  assert.equal(activeLink(), `#${observed[1]!.id}`);
 });
 
 test('命录 Wiki 未知时辰只展示三柱，保留估算大运和多候选紫微', async (t) => {

@@ -178,7 +178,13 @@ function renderLiuyao(container: HTMLElement, data: UnknownRecord): boolean {
   const mainTrigrams = getTrigramsFromLines(mainLines);
   const changedTrigrams = hasChanged ? getTrigramsFromLines(changedLines) : undefined;
 
-  const subtitle = genMethod || undefined;
+  const monthBreakText = monthBranch
+    ? `${monthBranch}月${monthBreakBranch ? `(破${monthBreakBranch})` : ''}`
+    : '';
+  const ganzhiLine = ganzhi
+    ? `${asString(ganzhi.year) ?? ''} ${monthGz} ${dayGz} ${asString(ganzhi.hour) ?? ''}`.trim()
+    : '';
+  const subtitle = [genMethod, monthBreakText, ganzhiLine].filter(Boolean).join(' · ') || undefined;
 
   container.append(
     createBoardHeader(
@@ -188,54 +194,48 @@ function renderLiuyao(container: HTMLElement, data: UnknownRecord): boolean {
         palaceText ? { text: `${palaceText}${palaceStage ? `·${palaceStage}` : ''}`, tone: 'accent' } : { text: '' },
         interName ? { text: `互卦 ${interName}`, tone: 'neutral' } : { text: '' },
         voidBranches.length > 0 ? { text: `旬空 ${voidBranches.join('')}`, tone: 'warn' } : { text: '' },
-        guaShenBranch ? { text: `卦身 ${guaShenBranch}${guaShenRel ? `(${shortRelative(guaShenRel)})` : ''}`, tone: 'good' } : { text: '' },
+        guaShenBranch
+          ? {
+              text: `卦身 ${guaShenBranch}${guaShenRel ? `(${shortRelative(guaShenRel)})` : ''}${guaShenPos ? `·${guaShenPos}爻` : ''}`,
+              tone: 'good',
+            }
+          : { text: '' },
       ],
     ),
   );
 
-  // 传统占卜四柱月破旬空顶条
-  if (ganzhi) {
-    const calendarStrip = el('div', 'hx-cal-strip');
-    const items: Array<[string, string | undefined, string?]> = [
-      ['四柱', `${asString(ganzhi.year) ?? ''}年 ${monthGz}月 ${dayGz}日 ${asString(ganzhi.hour) ?? ''}时`],
-      ['月建 / 月破', monthBranch ? `${monthBranch}月${monthBreakBranch ? `（破${monthBreakBranch}）` : ''}` : undefined],
-      ['日辰 / 旬空', dayBranch ? `${dayGz}日${voidBranches.length ? `（空${voidBranches.join('')}）` : ''}` : undefined],
-      ['卦身', guaShenBranch ? `${guaShenBranch}${guaShenPos ? `（第${guaShenPos}爻）` : ''}` : '无卦身'],
-    ];
-    for (const [k, v] of items) {
-      if (!v) continue;
-      const pill = el('div', 'hx-cal-item');
-      pill.append(el('span', 'hx-cal-k', k), el('strong', 'hx-cal-v', v));
-      calendarStrip.append(pill);
-    }
-    container.append(calendarStrip);
-  }
-
   const dualBox = el('div', 'hx-dual-box');
 
-  // 卦名双栏标题
+  // 卦名双栏标题（对齐梅花主/变角色标与宋体卦名风格）
   const titleBar = el('div', 'hx-dual-titles');
   const mainTitleCol = el('div', 'hx-dual-title-col');
+  const mainMetaParts = [
+    mainTrigrams.upper || mainTrigrams.lower ? `上${mainTrigrams.upper}下${mainTrigrams.lower}` : '',
+    palaceName ? `${palaceName}宫${palaceStage ? `·${palaceStage}` : ''}` : '',
+  ].filter(Boolean);
   mainTitleCol.append(
+    el('span', 'hx-mh-role', '本卦 · 主'),
     createTermTrigger(originalName, originalName, 'hx-hex-name', { preferHexagram: true }),
   );
-  if (mainTrigrams.upper || mainTrigrams.lower) {
-    mainTitleCol.append(el('span', 'hx-hex-palace', `上${mainTrigrams.upper}下${mainTrigrams.lower}`));
+  if (mainMetaParts.length > 0) {
+    mainTitleCol.append(el('span', 'hx-hex-palace', mainMetaParts.join(' · ')));
   }
-  if (palaceName) mainTitleCol.append(el('span', 'hx-hex-palace', `(${palaceName}宫${palaceStage ? `·${palaceStage}` : ''})`));
   titleBar.append(mainTitleCol);
 
   const changedTitleCol = el('div', 'hx-dual-title-col');
   if (hasChanged && changedName) {
     changedTitleCol.append(
+      el('span', 'hx-mh-role is-secondary', '变卦 · 变'),
       createTermTrigger(changedName, changedName, 'hx-hex-name', { preferHexagram: true }),
     );
     if (changedTrigrams?.upper || changedTrigrams?.lower) {
       changedTitleCol.append(el('span', 'hx-hex-palace', `上${changedTrigrams.upper}下${changedTrigrams.lower}`));
     }
-    changedTitleCol.append(el('span', 'hx-hex-palace', '之卦'));
   } else {
-    changedTitleCol.append(el('span', 'hx-hex-muted', '静卦无变'));
+    changedTitleCol.append(
+      el('span', 'hx-mh-role is-muted', '变卦'),
+      el('span', 'hx-hex-muted', '静卦无变'),
+    );
   }
   titleBar.append(changedTitleCol);
   dualBox.append(titleBar);
@@ -377,7 +377,7 @@ function renderLiuyao(container: HTMLElement, data: UnknownRecord): boolean {
     const godText = asString(yao.sixGod);
     row.append(
       godText
-        ? createTermTrigger(godText.slice(0, 2), godText, 'hx-col-god')
+        ? createTermTrigger(godText.slice(0, 2), godText, 'hx-col-god', { category: '六爻' })
         : el('span', 'hx-col-god', '—'),
     );
 
@@ -400,7 +400,9 @@ function renderLiuyao(container: HTMLElement, data: UnknownRecord): boolean {
     const mainInfo = el('div', 'hx-col-main-info');
     const relName = asString(yao.sixRelative);
     mainInfo.append(
-      relName ? createTermTrigger(relName, relName, 'hx-six-rel') : el('span', 'hx-six-rel', '—'),
+      relName
+        ? createTermTrigger(relName, relName, 'hx-six-rel', { category: '六爻' })
+        : el('span', 'hx-six-rel', '—'),
     );
     const gzSpan = el('span', 'hx-najia', `${stem}${asString(yao.najiaDizhi) ?? ''}${wuxing}`);
     if (wuxing) gzSpan.dataset.wuxing = wuxing;
@@ -476,6 +478,11 @@ function renderLiuyao(container: HTMLElement, data: UnknownRecord): boolean {
       row.append(changedCell);
     }
 
+    if (pos === 3) {
+      const divider = el('div', 'hx-trigram-divider');
+      divider.setAttribute('aria-hidden', 'true');
+      rowsWrap.append(divider);
+    }
     row.addEventListener('click', () => selectYao(pos, true));
     rowButtons.set(pos, row);
     rowsWrap.append(row);

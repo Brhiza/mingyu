@@ -114,7 +114,20 @@ export function buildStandaloneCli(rootDir) {
  * @param {Buffer} [cliBytes]
  * @returns {Buffer}
  */
-export function buildSkillZipBuffer(rootDir, cliBytes = buildStandaloneCli(rootDir)) {
+export function buildSkillZipBuffer(rootDir, cliBytes) {
+  let resolvedCliBytes = cliBytes;
+  if (resolvedCliBytes === undefined) {
+    const envCliPath = process.env.MINGYU_SKILL_CLI_PATH?.trim();
+    if (envCliPath) {
+      const resolvedPath = resolve(rootDir, envCliPath);
+      if (!existsSync(resolvedPath)) {
+        throw new Error(`MINGYU_SKILL_CLI_PATH 指向的 CLI 文件不存在：${resolvedPath}`);
+      }
+      resolvedCliBytes = readFileSync(resolvedPath);
+    } else {
+      resolvedCliBytes = buildStandaloneCli(rootDir);
+    }
+  }
   const skillDir = join(rootDir, 'skills', 'mingyu');
   const refDir = join(skillDir, 'references');
   const refFiles = readdirSync(refDir)
@@ -132,7 +145,7 @@ export function buildSkillZipBuffer(rootDir, cliBytes = buildStandaloneCli(rootD
       name: `mingyu/references/${name}`,
       data: readFileSync(join(refDir, name)),
     })),
-    { name: 'mingyu/scripts/mingyu.mjs', data: cliBytes, executable: true },
+    { name: 'mingyu/scripts/mingyu.mjs', data: resolvedCliBytes, executable: true },
   ];
 
   return createZipBuffer(entries);
@@ -143,8 +156,7 @@ if (isDirectRun) {
   const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
   const outPath = join(rootDir, 'dist-cli', 'mingyu-skill.zip');
   mkdirSync(dirname(outPath), { recursive: true });
-  const cliPath = process.env.MINGYU_SKILL_CLI_PATH;
-  const zipBuffer = buildSkillZipBuffer(rootDir, cliPath ? readFileSync(resolve(cliPath)) : undefined);
+  const zipBuffer = buildSkillZipBuffer(rootDir);
   writeFileSync(outPath, zipBuffer);
   console.log(`已生成 Skill 压缩包：${outPath} (${(zipBuffer.length / (1024 * 1024)).toFixed(2)} MiB)`);
 }

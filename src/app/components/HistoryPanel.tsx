@@ -113,6 +113,7 @@ function useFilteredHistoryItems(
 
     if (filter === 'all' || filter === 'compatibility') {
       for (const c of compatibilityRecords) {
+        if (!c?.person1 || !c.person2) continue;
         const cleanLabel = (
           methodLabels[c.method as Method] ??
           (c.method === 'ziwei-synastry'

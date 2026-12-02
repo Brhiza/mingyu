@@ -1,3 +1,4 @@
+import { locateInCyclicIntervals, normalizeDegrees as normalize, shortestArcDegrees } from '../astronomy/circle-math';
 import { Astronomy } from '../astronomy/engine';
 import { estimateDeltaTSeconds } from '../astronomy/delta-t';
 
@@ -59,7 +60,7 @@ export const MANSION_STARS: readonly QizhengMansionStar[] = [
     }) as QizhengMansionStar,
 );
 
-const normalize = (angle: number) => ((angle % 360) + 360) % 360;
+
 
 /** 公共星历库旋转替代自维护岁差、章动矩阵；输入为实际 UTC。 */
 export function mansionBoundaries(date: Date): QizhengMansionBoundary[] {
@@ -84,8 +85,6 @@ export function locateMansion(longitude: number, boundaries: readonly QizhengMan
   const sorted = [...boundaries].sort((a, b) => a.longitude - b.longitude), target = normalize(longitude);
   if (new Set(sorted.map((star) => star.mansion)).size !== 28 || sorted.some((star, i) => !Number.isFinite(star.longitude) || !Number.isFinite(star.widthDegrees) || star.widthDegrees <= 0 || Math.abs(normalize(sorted[(i + 1) % 28].longitude - star.longitude) - star.widthDegrees) > 1e-7)) throw new Error('距星边界缺失或不连续。');
   // 浮点变换在重复调用中可能有约 1e-11° 的差异；微角秒级范围统一归入距星边界。
-  const exact = sorted.find((star) => Math.min(normalize(target - star.longitude), normalize(star.longitude - target)) <= 1e-9);
-  const star = exact ?? [...sorted].reverse().find((item) => item.longitude < target) ?? sorted[27];
-  return { xiu: star.mansion, xiuDegree: exact ? 0 : normalize(target - star.longitude) };
+  const star = sorted[locateInCyclicIntervals(target, sorted.map((item) => item.longitude), 1, 1e-9)];
+  return { xiu: star.mansion, xiuDegree: shortestArcDegrees(target, star.longitude) <= 1e-9 ? 0 : normalize(target - star.longitude) };
 }
-

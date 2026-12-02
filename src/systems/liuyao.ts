@@ -1,13 +1,20 @@
+import { makeSnapshotTimeBasis } from '../reprompt/snapshot-verifier';
+import { LU_SHEN, SANHE_SHENSHA, tianyiBranches, wenchangBranch, YANG_REN } from './shared/shensha-tables';
+import { evaluateLiuyaoSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
 import type { z } from 'zod';
 import { castLiuyao, castYarrow } from './liuyao/cast';
 import {
   classifyLiuyaoVoidStatus,
   evaluateLiuyaoMonthBreakStatus,
   generateLiuyaoChart,
+  isLiuyaoHiddenMove,
 } from './liuyao/chart';
+import { collectLiuyaoInHexagramSanhe, getLiuyaoSanheWithTriggerFromEntries } from './liuyao/sanhe';
 import { analyzeLiuyaoEvidence } from './liuyao/evidence';
+import { getShiErGong } from './liuyao/life-stage';
+import { isLiuhai } from './ganzhi-foundation';
 import type { LiuyaoData } from './liuyao/types';
-import { EARTHLY_BRANCHES, getBranchIndex, getBranchWuxing, isChong, isHe, isKe, isSheng, isXing } from './calendar';
+import { EARTHLY_BRANCHES, getBranchIndex, getBranchWuxing, getSeasonState, isChong, isHe, isKe, isPreGregorianReformUtc, isSheng, isXing } from './calendar';
 import type { liuyaoInput } from '../schema';
 import type { RuntimeContext } from '../runtime-context';
 import { sameJsonValue } from '../json-value';
@@ -26,38 +33,8 @@ import { buildMethodSituationDigest } from './situation-digest';
 type Input = z.infer<typeof liuyaoInput>;
 type Options = Input['prompt'];
 
-type Evidence = ReturnType<typeof analyzeLiuyaoEvidence>;
+type Evidence = ReturnType<typeof analyzeLiuyaoEvidence> & { hiddenSpiritVerdicts?: ReturnType<typeof adjudicateHiddenSpirits> };
 
-const LIUYAO_GUIREN_MAP: Record<string, readonly string[]> = {
-  甲: ['丑', '未'], 戊: ['丑', '未'], 庚: ['丑', '未'],
-  乙: ['子', '申'], 己: ['子', '申'],
-  丙: ['亥', '酉'], 丁: ['亥', '酉'],
-  壬: ['卯', '巳'], 癸: ['卯', '巳'],
-  辛: ['午', '寅'],
-};
-const LIUYAO_LUSHEN_MAP: Record<string, string> = {
-  甲: '寅', 乙: '卯', 丙: '巳', 戊: '巳', 丁: '午', 己: '午', 庚: '申', 辛: '酉', 壬: '亥', 癸: '子',
-};
-const LIUYAO_YANGREN_MAP: Record<string, string> = {
-  甲: '卯', 乙: '寅', 丙: '午', 戊: '午', 丁: '巳', 己: '巳', 庚: '酉', 辛: '申', 壬: '子', 癸: '亥',
-};
-const LIUYAO_WENCHANG_MAP: Record<string, string> = {
-  甲: '巳', 乙: '午', 丙: '申', 戊: '申', 丁: '酉', 己: '酉', 庚: '亥', 辛: '子', 壬: '寅', 癸: '卯',
-};
-const SANHE_SHENSHA_MAP: Record<string, { yima: string; taohua: string; huagai: string; jiangxing: string; jiesha: string; zaisha: string; mouxing: string }> = {
-  申: { yima: '寅', taohua: '酉', huagai: '辰', jiangxing: '子', jiesha: '巳', zaisha: '午', mouxing: '戌' },
-  子: { yima: '寅', taohua: '酉', huagai: '辰', jiangxing: '子', jiesha: '巳', zaisha: '午', mouxing: '戌' },
-  辰: { yima: '寅', taohua: '酉', huagai: '辰', jiangxing: '子', jiesha: '巳', zaisha: '午', mouxing: '戌' },
-  寅: { yima: '申', taohua: '卯', huagai: '戌', jiangxing: '午', jiesha: '亥', zaisha: '子', mouxing: '辰' },
-  午: { yima: '申', taohua: '卯', huagai: '戌', jiangxing: '午', jiesha: '亥', zaisha: '子', mouxing: '辰' },
-  戌: { yima: '申', taohua: '卯', huagai: '戌', jiangxing: '午', jiesha: '亥', zaisha: '子', mouxing: '辰' },
-  巳: { yima: '亥', taohua: '午', huagai: '丑', jiangxing: '酉', jiesha: '寅', zaisha: '卯', mouxing: '未' },
-  酉: { yima: '亥', taohua: '午', huagai: '丑', jiangxing: '酉', jiesha: '寅', zaisha: '卯', mouxing: '未' },
-  丑: { yima: '亥', taohua: '午', huagai: '丑', jiangxing: '酉', jiesha: '寅', zaisha: '卯', mouxing: '未' },
-  亥: { yima: '巳', taohua: '子', huagai: '未', jiangxing: '卯', jiesha: '申', zaisha: '酉', mouxing: '丑' },
-  卯: { yima: '巳', taohua: '子', huagai: '未', jiangxing: '卯', jiesha: '申', zaisha: '酉', mouxing: '丑' },
-  未: { yima: '巳', taohua: '子', huagai: '未', jiangxing: '卯', jiesha: '申', zaisha: '酉', mouxing: '丑' },
-};
 const MONTH_TIANXI_MAP: Record<string, string> = {
   寅: '戌', 卯: '戌', 辰: '戌',
   巳: '丑', 午: '丑', 未: '丑',
@@ -101,7 +78,7 @@ function buildLiuyaoGuaShenAndShenshaSummary(data: LiuyaoData): string {
   const monthIdx = getBranchIndex(monthBranch);
   const tianyiBranch = monthIdx >= 0 ? EARTHLY_BRANCHES[(monthIdx + 11) % 12] : '';
   const tianxiBranch = MONTH_TIANXI_MAP[monthBranch] ?? '';
-  const sanhe = SANHE_SHENSHA_MAP[dayBranch];
+  const sanhe = SANHE_SHENSHA[dayBranch];
 
   const locateBranches = (branches: readonly string[]) => {
     const hits = data.yaosDetail
@@ -111,13 +88,13 @@ function buildLiuyaoGuaShenAndShenshaSummary(data: LiuyaoData): string {
   };
 
   const shenshaParts: string[] = [];
-  const guiren = LIUYAO_GUIREN_MAP[dayStem];
+  const guiren = dayStem === '辛' ? ['午', '寅'] : tianyiBranches(dayStem)?.split('');
   if (guiren) shenshaParts.push(`天乙贵人${guiren.join('、')}${locateBranches(guiren)}`);
-  const lushen = LIUYAO_LUSHEN_MAP[dayStem];
+  const lushen = LU_SHEN[dayStem];
   if (lushen) shenshaParts.push(`禄神${lushen}${locateBranches([lushen])}`);
-  const yangren = LIUYAO_YANGREN_MAP[dayStem];
+  const yangren = YANG_REN[dayStem];
   if (yangren) shenshaParts.push(`羊刃${yangren}${locateBranches([yangren])}`);
-  const wenchang = LIUYAO_WENCHANG_MAP[dayStem];
+  const wenchang = wenchangBranch(dayStem);
   if (wenchang) shenshaParts.push(`文昌${wenchang}${locateBranches([wenchang])}`);
   if (sanhe) {
     shenshaParts.push(`驿马${sanhe.yima}${locateBranches([sanhe.yima])}`);
@@ -435,6 +412,87 @@ export function buildLiuyaoPatternRelations(data: LiuyaoData, evidence: Evidence
     .join('\n');
 }
 
+/** 《增删卜易·飞伏神章》六项得用、五项不出合参。 */
+export function adjudicateHiddenSpirits(data: LiuyaoData) {
+  const hiddenSpirits = data.hiddenSpirits;
+  if (!hiddenSpirits?.length) return [];
+  const month = data.ganzhi.month[1], day = data.ganzhi.day[1];
+  const clocks = [
+    { name: '月建', branch: month, element: getBranchWuxing(month) },
+    { name: '日辰', branch: day, element: getBranchWuxing(day) },
+  ];
+  const active = data.yaosDetail.filter((line) => (line.isChanging || line.isHiddenMove) &&
+    !line.isVoid && !line.isMonthBreak && !line.isDayBreak &&
+    !line.changeRelations?.includes('回头克') && line.changeDirection !== '化退神');
+  return hiddenSpirits.map((hidden) => {
+    const { position, najiaDizhi: branch, wuxing: element, underYao: flying } = hidden;
+    const fly = data.yaosDetail.find((line) => line.position === position);
+    const season = getSeasonState(element, month);
+    const traps: string[] = [], conditions: string[] = [], counters: string[] = [], pending: string[] = [];
+    if (season === '旺' || season === '相') conditions.push(`伏神月令${season}`);
+    else counters.push(`伏神月令${season}`);
+    const flySuppression = clocks.filter((item) => isChong(item.branch, flying.najiaDizhi) || isKe(item.element, flying.wuxing))
+      .map((item) => `${item.name}${item.branch}冲克飞神`);
+    for (const item of clocks) {
+      const label = `${item.name}${item.branch}`;
+      if (item.element === element || isSheng(item.element, element)) conditions.push(`${label}生扶伏神`);
+      if (isChong(item.branch, branch) || isKe(item.element, element)) traps.push(`${label}冲克伏神`);
+      if (isLiuhai(item.branch, branch)) counters.push(`${label}与伏神相害`);
+      const stage = getShiErGong(element, item.branch);
+      if (stage === '墓' || stage === '绝') traps.push(`伏神于${label}临${stage}`);
+      if (stage === '长生') conditions.push(`伏神于${label}得长生`);
+    }
+    const flyStage = getShiErGong(element, flying.najiaDizhi);
+    if (flyStage === '墓' || flyStage === '绝') traps.push(`伏神于飞神${flying.najiaDizhi}临${flyStage}`);
+    if (flyStage === '长生') conditions.push('伏神于飞神得长生');
+    for (const line of active) {
+      if (line.position === position) continue;
+      if (isSheng(line.wuxing, element)) conditions.push(`第${line.position}爻发动生伏`);
+      if (isKe(line.wuxing, element) || isChong(line.najiaDizhi, branch)) counters.push(`第${line.position}爻发动冲克伏神`);
+      if (isKe(line.wuxing, flying.wuxing) || isChong(line.najiaDizhi, flying.najiaDizhi)) flySuppression.push(`第${line.position}爻发动冲克飞神`);
+    }
+    if (fly?.isVoid) flySuppression.push('飞神旬空');
+    if (fly?.isMonthBreak) flySuppression.push('飞神月破');
+    if (fly?.seasonState && ['休', '囚', '死'].includes(fly.seasonState)) flySuppression.push(`飞神月令${fly.seasonState}`);
+    if (fly?.isRiMu || fly?.isDongMu || fly?.isHuaMu || fly?.isRuMu) flySuppression.push('飞神入墓');
+    if (fly?.dayLifeStage === '绝' || fly?.changedLifeStage === '绝') flySuppression.push('飞神临绝');
+    // 飞神为生源时，受制会削弱生扶，不能同时把它当成压伏解除。
+    if (isSheng(flying.wuxing, element)) {
+      if (!flySuppression.length) conditions.push('飞神生伏');
+      else counters.push(`飞神生伏受限（${flySuppression.join('、')}）`);
+    } else {
+      conditions.push(...flySuppression);
+    }
+    if (isKe(flying.wuxing, element) || isLiuhai(flying.najiaDizhi, branch)) {
+      if (flySuppression.length) counters.push('飞神克害伏神，现有制飞条件');
+      else if (fly?.seasonState === '旺' || fly?.seasonState === '相') traps.push('旺相飞神克害伏神');
+      else counters.push('飞神克害伏神');
+      if (!flySuppression.length) pending.push('待飞神受冲克或失势');
+    } else if (isSheng(element, flying.wuxing)) {
+      counters.push('伏神生飞而泄气');
+    }
+    if (hidden.isVoid) {
+      counters.push('伏神旬空');
+      pending.push('待伏神出空、填实或冲实');
+    }
+    const monthBreak = isChong(month, branch);
+    if (monthBreak) {
+      counters.push('伏神月破');
+      pending.push('待伏神出月或逢合填实');
+    }
+    counters.push(...traps);
+    const hasVitality = conditions.some((condition) => !flySuppression.includes(condition));
+    if (!hasVitality) pending.push('待伏神得日月或有效动爻生扶');
+    if (traps.length) pending.push('待解除伏神所受冲克、墓绝或飞神压制');
+    const verdict = !hasVitality ? '难出或无用' : pending.length ? '待时出用' : '有用';
+    return { position, sixRelative: hidden.sixRelative, branch, verdict, conditions, counters, pending };
+  });
+}
+
+export function buildLiuyaoEvidence(data: Parameters<typeof analyzeLiuyaoEvidence>[0], options: Parameters<typeof analyzeLiuyaoEvidence>[1]) {
+  return { ...analyzeLiuyaoEvidence(data, options), hiddenSpiritVerdicts: adjudicateHiddenSpirits(data) };
+}
+
 export async function buildPrompt(data: LiuyaoData, evidence: Evidence, question: string, options: Options, now: string, timeLabel = '起卦', context?: RuntimeContext) {
   const selection = resolvePromptSelection('liuyao', options);
   const parsed = parseQuestionContext(question);
@@ -479,13 +537,20 @@ export async function buildPrompt(data: LiuyaoData, evidence: Evidence, question
       )
     : '';
   let zhouyi = '';
+  let zhouyiEdition: Awaited<ReturnType<(typeof import('./zhouyi-text'))['ensureZhouyiLoaded']>> | undefined;
+  let yilinEntries: Awaited<ReturnType<typeof ensureYilinLoaded>> | undefined;
   if (options?.includeClassics) {
     const zhouyiMod = await import('./zhouyi-text');
-    await Promise.all([
+    [zhouyiEdition, yilinEntries] = await Promise.all([
       zhouyiMod.ensureZhouyiLoaded(context?.staticDataset),
       ensureYilinLoaded(context?.staticDataset),
     ]);
-    zhouyi = zhouyiMod.hexagramClassics(data.originalName, data.changedName!, data.changingYaos.filter((line) => line.isChanging).map((line) => line.position));
+    zhouyi = zhouyiMod.hexagramClassics(
+      data.originalName,
+      data.changedName!,
+      data.changingYaos.filter((line) => line.isChanging).map((line) => line.position),
+      zhouyiEdition.hexagrams,
+    );
   }
   const actualChangeTypes: string[] = data.yaosDetail
     .filter((y) => y.isChanging)
@@ -518,6 +583,8 @@ export async function buildPrompt(data: LiuyaoData, evidence: Evidence, question
           hasTabooClash: Boolean(tabooCounter),
           tabooMitigation: tabooCounter?.detail,
           schools: options.schools?.map((s) => reference.schools[s]?.label ?? s),
+          zhouyiEdition,
+          yilinEntries,
         }),
         '典籍片段',
         { showEmptyNote: true },
@@ -537,6 +604,8 @@ export async function buildPrompt(data: LiuyaoData, evidence: Evidence, question
     `【起卦方式】\n${evidence.generationFact.promptText}`,
     `【卦盘】\n主卦：${data.originalName}；变卦：${data.changedName}；互卦：${data.interName}；卦宫：${data.palace.name}（${data.palace.wuxing}），${data.palaceStage}。\n干支：${[data.ganzhi.year, data.ganzhi.month, data.ganzhi.day, data.ganzhi.hour].join(' ')}；旬空：${data.voidBranches.join('、')}；六爻值（初至上）：${data.yaoArray.join('、')}。\n${buildLiuyaoGuaShenAndShenshaSummary(data)}`,
     `【逐爻与伏神】\n${evidence.lineFacts.map((item) => item.promptText).join('\n')}${evidence.hiddenSpiritFacts.length ? `\n伏神：${evidence.hiddenSpiritFacts.map((item) => item.promptText).join('；')}` : '\n伏神：无已记录伏神。'}`,
+    (evidence.hiddenSpiritVerdicts ?? adjudicateHiddenSpirits(data))
+      .map((item, index) => `${index === 0 ? '【伏神出用裁决】\n' : ''}第${item.position}爻${item.sixRelative}${item.branch} ${item.verdict}${item.conditions.length ? `，成立条件 ${item.conditions.join('、')}` : ''}${item.counters.length ? `，反证 ${item.counters.join('、')}` : ''}${item.pending.length ? `，尚待 ${item.pending.join('、')}` : ''}`).join('\n'),
     `【用神与作用链】\n${parsed.liuyaoRelativeReason ? `${parsed.liuyaoRelativeReason}\n` : ''}${evidence.selectionFact.promptText}\n${evidence.candidates.map((item) => item.promptText).join('\n')}${evidence.godChain.length ? `\n${evidence.godChain.map((item) => item.promptText).join('；')}` : ''}`,
     `【卦象组合与生克制衡关系】\n${buildLiuyaoPatternRelations(data, evidence)}`,
     evidence.structureFacts.length ? `【卦内结构】\n${evidence.structureFacts.map((item) => item.promptText).join('；')}` : '',
@@ -545,6 +614,7 @@ export async function buildPrompt(data: LiuyaoData, evidence: Evidence, question
     `【问题范围】\n${reference.templates[template]}`,
     selection ? `【解读选择】\n${selection.section}` : '',
     schools,
+    formatSchoolAlgorithmSection(evaluateLiuyaoSchoolAlgorithms({ ...data, evidenceAnalysis: evidence }, options?.schools)),
     schoolAlgorithmsText,
     classics,
     zhouyi ? `【周易经文】\n${zhouyi}` : '',
@@ -556,7 +626,36 @@ export async function buildPrompt(data: LiuyaoData, evidence: Evidence, question
   return { text: user };
 }
 
-export function reconstruct(data: LiuyaoData & { evidenceAnalysis?: unknown }) {
+// Wave 1-B restricted weak moving lines that change back into overcoming
+// from lending support. Reproduce the old fields from verified chart facts.
+function legacyLiuyaoMovingSupport(chart: ReturnType<typeof generateLiuyaoChart>) {
+  const { sanheInHexagram: _sanhe, sanheInHexagramAll: _all, ...base } = chart;
+  const day = chart.ganzhi.day[1], month = chart.ganzhi.month[1];
+  const moving = chart.yaosDetail.filter((line) => line.isChanging);
+  const yaosDetail = chart.yaosDetail.map((line) => {
+    if (line.isChanging || !line.isDayClash) return line;
+    const supported = moving.some((donor) => isSheng(donor.wuxing, line.wuxing));
+    const isHiddenMove = isLiuyaoHiddenMove(line.najiaDizhi, month, day, false, line.isVoid, supported);
+    return { ...line, isHiddenMove, isDayBreak: !isHiddenMove };
+  });
+  const active = yaosDetail.filter((line) => line.isChanging || line.isHiddenMove);
+  const entries = active.flatMap((line) => [
+    { position: line.position, branch: line.najiaDizhi },
+    ...(line.changedYao ? [{ position: line.position, branch: line.changedYao.dizhi }] : []),
+  ]);
+  const sanheInHexagramAll = collectLiuyaoInHexagramSanhe(active.map((line) => ({
+    position: line.position, branch: line.najiaDizhi, changedBranch: line.changedYao?.dizhi, isChanging: line.isChanging,
+  })));
+  const first = sanheInHexagramAll[0];
+  return {
+    ...base, yaosDetail,
+    sanheWithDay: getLiuyaoSanheWithTriggerFromEntries(entries, day, '日辰'),
+    sanheWithMonth: getLiuyaoSanheWithTriggerFromEntries(entries, month, '月建'),
+    ...(first ? { sanheInHexagram: { group: first.group, members: [...first.members], description: first.description }, sanheInHexagramAll } : {}),
+  };
+}
+
+export function reconstruct(data: LiuyaoData & { evidenceAnalysis?: unknown }, allowLegacyMovingSupport = true) {
   if (!data || !Number.isSafeInteger(data.timestamp) || !Number.isFinite(new Date(data.timestamp).getTime()) || !Number.isInteger(data.timezoneOffsetMinutes) || data.timezoneOffsetMinutes! < -720 || data.timezoneOffsetMinutes! > 840 || !data.generation) {
     throw new Error('六爻结果缺少有效的起卦时间、时区或起卦记录。');
   }
@@ -603,20 +702,56 @@ export function reconstruct(data: LiuyaoData & { evidenceAnalysis?: unknown }) {
     timeCtx ? { timeStandard: 'true-solar', longitude: timeCtx.longitude } : undefined,
   );
   const { evidenceAnalysis: _cached, ...saved } = data;
-  const expected = saved.sanheInHexagramAll === undefined ? { ...chart, sanheInHexagramAll: undefined } : chart;
-  if (!sameJsonValue(saved, expected)) throw new Error('六爻卦盘与起卦记录不一致。');
+  const normalizeSanhe = (candidate: typeof chart) =>
+    saved.sanheInHexagramAll === undefined ? { ...candidate, sanheInHexagramAll: undefined } : candidate;
+  const matches = (candidate: typeof chart) => sameJsonValue(saved, normalizeSanhe(candidate))
+    || (allowLegacyMovingSupport && sameJsonValue(saved, normalizeSanhe(legacyLiuyaoMovingSupport(candidate))));
+  if (!matches(chart)) {
+    const timeOpt = timeCtx ? { timeStandard: 'true-solar' as const, longitude: timeCtx.longitude } : undefined;
+    const preGregorian = isPreGregorianReformUtc(data.timestamp);
+    const legacyAttempts: Array<[boolean, boolean]> = [
+      ...(timeCtx ? [[false, true] as [boolean, boolean]] : []),
+      ...(preGregorian ? [[true, false] as [boolean, boolean]] : []),
+      ...(timeCtx && preGregorian ? [[true, true] as [boolean, boolean]] : []),
+    ];
+    for (const [legacyCal, legacyTrueSolar] of legacyAttempts) {
+      try {
+        const legacyChart = generateLiuyaoChart(
+          new Date(data.timestamp),
+          cast,
+          data.timezoneOffsetMinutes,
+          data.ziHourMode,
+          timeOpt,
+          legacyCal,
+          legacyTrueSolar,
+        );
+        if (matches(legacyChart)) {
+          return { chart: legacyChart, cast };
+        }
+      } catch {
+        // 尝试下一种旧口径组合
+      }
+    }
+    throw new Error('六爻卦盘与起卦记录不一致。');
+  }
   return { chart, cast };
+}
+
+export function liuyaoTimeOptions(settings?: Input['liuyao']) {
+  return settings?.timeStandard === 'true-solar' && settings.longitude !== undefined
+    ? { timeStandard: 'true-solar' as const, longitude: settings.longitude }
+    : undefined;
+}
+
+export function calculateLiuyaoChart(date: Date, cast: ReturnType<typeof castLiuyao>, settings?: Input['liuyao'], legacyCalendar = false) {
+  return generateLiuyaoChart(date, cast, settings?.timezoneOffsetMinutes, settings?.ziHourMode, liuyaoTimeOptions(settings), legacyCalendar);
 }
 
 export async function liuyao(input: Input, now: string, context?: RuntimeContext) {
   if (input.range) return (await import('./liuyao-range')).calculateLiuyaoRange(input, now, context);
   const date = new Date(input.divinationTime ?? now);
   const cast = castLiuyao(date.getTime(), input.liuyao);
-  const timeOptions =
-    input.liuyao?.timeStandard === 'true-solar' && input.liuyao.longitude !== undefined
-      ? { timeStandard: 'true-solar' as const, longitude: input.liuyao.longitude }
-      : undefined;
-  const data = generateLiuyaoChart(date, cast, input.liuyao?.timezoneOffsetMinutes, input.liuyao?.ziHourMode, timeOptions);
+  const data = calculateLiuyaoChart(date, cast, input.liuyao);
   const parsed = parseQuestionContext(input.question);
   const hasExplicitBackground = input.question.includes('【求测背景】');
   const topic =
@@ -624,7 +759,7 @@ export async function liuyao(input: Input, now: string, context?: RuntimeContext
     (parsed.inferredTopic === 'ganqing' || parsed.inferredTopic === 'shiye' || parsed.inferredTopic === 'caifu' || parsed.inferredTopic === 'guaishen'
       ? parsed.inferredTopic
       : 'general');
-  const evidenceAnalysis = analyzeLiuyaoEvidence(data, {
+  const evidenceAnalysis = buildLiuyaoEvidence(data, {
     topic,
     ...(hasExplicitBackground && parsed.liuyaoRelative ? { usefulGodRelative: parsed.liuyaoRelative } : {}),
     ...(input.prompt?.schools?.length ? { schools: input.prompt.schools } : {}),
@@ -634,11 +769,13 @@ export async function liuyao(input: Input, now: string, context?: RuntimeContext
     tags: [`主卦：${data.originalName}`, `变卦：${data.changedName}`, `互卦：${data.interName}`],
     lines: [evidenceAnalysis.selectionFact.promptText, ...evidenceAnalysis.structureFacts.map((item) => item.promptText)],
   };
-  return { data: { ...data, evidenceAnalysis }, summary, prompt: await buildPrompt(data, evidenceAnalysis, input.question, input.prompt, now, '起卦', context) };
+  return { timeBasis: makeSnapshotTimeBasis(now, input.divinationTime, '起盘时间无效。').timeBasis, data: { ...data, evidenceAnalysis }, summary, prompt: await buildPrompt(data, evidenceAnalysis, input.question, input.prompt, now, '起卦', context) };
 }
 
-export function promptForLiuyao(value: unknown, question: string, options: Options, now: string, context?: RuntimeContext) {
-  const { chart } = reconstruct((value && typeof value === 'object' ? value : {}) as LiuyaoData & { evidenceAnalysis?: unknown });
+export function promptForLiuyao(value: unknown, question: string, options: Options, now: string, context?: RuntimeContext, allowLegacyMovingSupport = true) {
+  const { pointSnapshotTime: _pointSnapshotTime, ...saved } = (value && typeof value === 'object' ? value : {}) as
+    LiuyaoData & { evidenceAnalysis?: unknown; pointSnapshotTime?: unknown };
+  const { chart } = reconstruct(saved, allowLegacyMovingSupport);
   const parsed = parseQuestionContext(question);
   const hasExplicitBackground = question.includes('【求测背景】');
   const topic =
@@ -648,7 +785,7 @@ export function promptForLiuyao(value: unknown, question: string, options: Optio
       : 'general');
   return buildPrompt(
     chart,
-    analyzeLiuyaoEvidence(chart, {
+    buildLiuyaoEvidence(chart, {
       topic,
       ...(hasExplicitBackground && parsed.liuyaoRelative ? { usefulGodRelative: parsed.liuyaoRelative } : {}),
       ...(options?.schools?.length ? { schools: options.schools } : {}),

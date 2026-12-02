@@ -25,7 +25,8 @@ test('四种起课方式与真太阳时范围均保留分支并使用代表课�
         assert.doesNotMatch(JSON.stringify(saved), /"(?:seed|samples|randomTrace|randomTraceFact|randomFacts)"|随机轨迹|随机种子|\breplay\b/i);
       } else for (const branch of saved.data.branches) {
         const single = await calculate('jinkoujue', { question: '问题', currentTime, divinationTime: new Date(branch.startTimestamp).toISOString(), jinkoujue: options });
-        assert.deepEqual(branch.data, JSON.parse(JSON.stringify(single.data)));
+        const { pointSnapshotTime: _pointSnapshotTime, ...singleData } = JSON.parse(JSON.stringify(single.data)) as Record<string, unknown>;
+        assert.deepEqual(branch.data, singleData);
       }
       const follow = await reprompt({ method: 'jinkoujue', result: saved, question: '继续问' });
       assert.match(follow.prompt.text, /继续问/);

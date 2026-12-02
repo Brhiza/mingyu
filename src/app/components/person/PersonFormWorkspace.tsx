@@ -5,14 +5,16 @@ import { createBirthPlaceModal } from '../../../v2-ui/birth-place-modal';
 import { isCompatibilityChartMethod } from '../../../v2-ui/chart-tabs';
 import {
   createDefaultPersonalCase,
-  upsertCompatibilityRecord,
+  setActiveCaseId,
   type PersonalCase,
 } from '../../../v2-ui/cases-store';
 import { PersonFormCard } from './PersonFormCard';
-import type {
-  PersonFormCardHandle,
-  PersonFormWorkspaceHandle,
-  PersonRole,
+import {
+  persistOptionalPersonCase,
+  type PersonFormSaveChoices,
+  type PersonFormCardHandle,
+  type PersonFormWorkspaceHandle,
+  type PersonRole,
 } from './person-form-helpers';
 
 export interface PersonFormWorkspaceProps {
@@ -21,6 +23,7 @@ export interface PersonFormWorkspaceProps {
   initialSelf?: Partial<PersonalCase>;
   initialPartner?: Partial<PersonalCase>;
   defaultSaveToCase?: boolean;
+  initialSaveChoices?: PersonFormSaveChoices;
   onRequestCasePicker?: (
     role: PersonRole,
     applyCase: (selected: PersonalCase, isTemporary: boolean) => void,
@@ -39,6 +42,7 @@ const PersonFormWorkspace = React.forwardRef<PersonFormWorkspaceHandle, PersonFo
       initialSelf,
       initialPartner,
       defaultSaveToCase = false,
+      initialSaveChoices,
       onRequestCasePicker,
       onOpenTimeReverse,
       onOpenRangeScan,
@@ -117,19 +121,15 @@ const PersonFormWorkspace = React.forwardRef<PersonFormWorkspaceHandle, PersonFo
         },
         persistIfRequested: () => {
           const selfCard = selfCardRef.current!;
-          const self = selfCard.shouldSaveToCase()
-            ? selfCard.saveToCasesStore()
-            : selfCard.getPerson();
-          let partner: PersonalCase | undefined;
-          if (isCompatibility && partnerCardRef.current) {
-            const pCard = partnerCardRef.current;
-            partner = pCard.shouldSaveToCase() ? pCard.saveToCasesStore() : pCard.getPerson();
-            upsertCompatibilityRecord(self, partner, { method: String(method) });
-          }
+          const self = persistOptionalPersonCase(selfCard);
+          if (!isCompatibility && selfCard.shouldSaveToCase() && !self.isTemporary) setActiveCaseId(self.id);
+          const partner = isCompatibility && partnerCardRef.current
+            ? persistOptionalPersonCase(partnerCardRef.current)
+            : undefined;
           return { self, ...(partner ? { partner } : {}) };
         },
       }),
-      [initialSelf, isCompatibility, method],
+      [initialSelf, isCompatibility],
     );
 
     const handleCardChange = () => {
@@ -146,12 +146,17 @@ const PersonFormWorkspace = React.forwardRef<PersonFormWorkspaceHandle, PersonFo
       if (!isCompatibility || !selfCardRef.current || !partnerCardRef.current) return;
       const p1 = selfCardRef.current.getPerson();
       const p2 = partnerCardRef.current.getPerson();
+      const selfSave = selfCardRef.current.shouldSaveToCase();
+      const partnerSave = partnerCardRef.current.shouldSaveToCase();
+      const selfMode = selfCardRef.current.getInputMode();
+      const partnerMode = partnerCardRef.current.getInputMode();
       selfCardRef.current.setPerson(p2);
       partnerCardRef.current.setPerson(p1);
-      onChange?.({
-        self: p2,
-        partner: p1,
-      });
+      selfCardRef.current.setInputMode(partnerMode);
+      partnerCardRef.current.setInputMode(selfMode);
+      selfCardRef.current.setSaveToCase(partnerSave);
+      partnerCardRef.current.setSaveToCase(selfSave);
+      onChange?.({ self: p2, partner: p1 });
     };
 
     return (
@@ -210,7 +215,7 @@ const PersonFormWorkspace = React.forwardRef<PersonFormWorkspaceHandle, PersonFo
           allowUnknownTime={allowUnknownTime}
           showCasePickerButton
           showSaveToCaseOption
-          defaultSaveToCase={defaultSaveToCase}
+          defaultSaveToCase={initialSaveChoices?.self ?? defaultSaveToCase}
           birthPlaceModal={sharedPlaceModal}
           className={isCompatibility && activeMobileRole !== 'self' ? 'is-mobile-hidden-card' : ''}
           onRequestCasePicker={onRequestCasePicker}
@@ -229,7 +234,7 @@ const PersonFormWorkspace = React.forwardRef<PersonFormWorkspaceHandle, PersonFo
             allowUnknownTime={allowUnknownTime}
             showCasePickerButton
             showSaveToCaseOption
-            defaultSaveToCase={false}
+            defaultSaveToCase={initialSaveChoices?.partner ?? false}
             birthPlaceModal={sharedPlaceModal}
             className={activeMobileRole !== 'partner' ? 'is-mobile-hidden-card' : ''}
             onRequestCasePicker={onRequestCasePicker}
