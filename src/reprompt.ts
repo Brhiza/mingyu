@@ -1,28 +1,30 @@
-import { resolvePromptReferenceTime } from './prompt-reference-time';
-import { normalizeOutputLanguage } from './output-language';
-import { finalizePrompt } from './prompt-finalize';
-import { createRepromptRequest, methodIds, repromptInput, type Method } from './schema';
-import { AssetLoadError } from './json-asset';
-import { REMOTE_COMPACT_BYTES, RemoteBudgetError } from './worker-budget';
-import { isRebuildRepromptToken, unpackRepromptToken } from './compact';
-import { DomainError, fromZodError, unsupportedMethod } from './domain-error';
-import { interpretSnapshotError, type RepromptHandler } from './reprompt/shared';
-import type { RuntimeContext } from './runtime-context';
-import { referenceHandlers } from './reprompt/reference';
-import { birthHandlers } from './reprompt/birth';
-import { divinationHandlers } from './reprompt/divination';
-import { randomDivinationMethods } from './random-methods';
+import { resolveFortuneTimingMode, type FortuneTimingOptions } from './router-model/fortune-timing-provider';
+import { resolvePromptReferenceTime } from './prompt/prompt-reference-time';
+import { normalizeOutputLanguage } from './core/output-language';
+import { finalizePrompt } from './prompt/prompt-finalize';
+import { createRepromptRequest, methodIds, repromptInput, type Method } from './schemas/index';
+import { AssetLoadError } from './data/loaders/json-asset';
+import { REMOTE_COMPACT_BYTES, RemoteBudgetError } from './core/worker-budget';
+import { isRebuildRepromptToken, unpackRepromptToken } from './core/compact';
+import { DomainError, fromZodError, unsupportedMethod } from './core/domain-error';
+import { interpretSnapshotError, type RepromptHandler } from './prompt/reprompt/shared';
+import type { RuntimeContext } from './core/runtime-context';
+import { referenceHandlers } from './prompt/reprompt/reference';
+import { birthHandlers } from './prompt/reprompt/birth';
+import { divinationHandlers } from './prompt/reprompt/divination';
+import { randomDivinationMethods } from './core/random-methods';
 import { RemoteInputStructureError } from './lib/json-bounds';
 
 const handlers = { ...referenceHandlers, ...birthHandlers, ...divinationHandlers } satisfies Record<Method, RepromptHandler>;
 
 const requestSchema = createRepromptRequest(methodIds);
-type RepromptInput = import('zod').output<typeof repromptInput>;
-const rebuiltPrompts = new WeakMap<RepromptInput, {
-  data: RepromptInput['result']['data'];
-  snapshot: string;
-  render: () => Promise<{ text: string }>;
-}>();
+const rebuiltPrompt = Symbol('rebuiltPrompt');
+type RepromptInput = import('zod').output<typeof repromptInput> & {
+  [rebuiltPrompt]?: {
+    snapshot: string;
+    render: (options?: FortuneTimingOptions) => Promise<{ text: string }>;
+  };
+};
 
 interface PrepareRepromptOptions {
   context?: RuntimeContext;
@@ -37,7 +39,7 @@ export async function prepareReprompt(
 ): Promise<RepromptInput> {
   const checked = requestSchema.safeParse(value);
   if (!checked.success) throw fromZodError(checked.error);
-  const { repromptToken, responseMode: _deprecated, ...request } = checked.data;
+  const { repromptToken, ...request } = checked.data;
   let resolved: RepromptInput;
   if (repromptToken !== undefined) {
     if (request.method && !enabled.includes(request.method)) throw unsupportedMethod();
@@ -63,7 +65,9 @@ export async function prepareReprompt(
       throw fromZodError(decoded.error);
     }
     resolved = decoded.data;
-    if (render) rebuiltPrompts.set(resolved, { data: resolved.result.data, render, snapshot: JSON.stringify(resolved) });
+    if (render) {
+      Object.defineProperty(resolved, rebuiltPrompt, { value: { render, snapshot: JSON.stringify(resolved) } });
+    }
   } else {
     // The request schema required both fields and already checked the saved result.
     const { method, result, ...options } = request;
@@ -75,20 +79,22 @@ export async function prepareReprompt(
   return resolved;
 }
 
-export async function reprompt(value: unknown, context?: RuntimeContext) {
-  return repromptPrepared(await prepareReprompt(value, context?.enabledMethods, { context }), context);
+export async function reprompt(value: unknown, context?: RuntimeContext, options?: FortuneTimingOptions) {
+  const timingMode = resolveFortuneTimingMode(options?.timingMode);
+  return repromptPrepared(await prepareReprompt(value, context?.enabledMethods, { context }), context, { timingMode });
 }
 
-export async function repromptPrepared(request: RepromptInput, context?: RuntimeContext) {
+export async function repromptPrepared(request: RepromptInput, context?: RuntimeContext, options?: FortuneTimingOptions) {
+  const timingMode = resolveFortuneTimingMode(options?.timingMode);
   const data = request.result.data;
   const currentTime = request.currentTime ?? new Date().toISOString();
   const promptOptions = request.prompt ?? request.result.promptOptions;
   let rawPrompt: Awaited<ReturnType<RepromptHandler>>;
   try {
-    const rebuilt = rebuiltPrompts.get(request);
-    rawPrompt = rebuilt?.data === data && rebuilt.snapshot === JSON.stringify(request)
-      ? await rebuilt.render()
-      : await handlers[request.method]({ request, data, currentTime, promptOptions, context });
+    const rebuilt = request[rebuiltPrompt];
+    rawPrompt = rebuilt?.snapshot === JSON.stringify(request)
+      ? await rebuilt.render({ timingMode })
+      : await handlers[request.method]({ request, data, currentTime, promptOptions, context, timingMode });
   } catch (error) {
     throw interpretSnapshotError(error, request);
   }

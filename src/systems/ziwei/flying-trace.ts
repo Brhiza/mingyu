@@ -1,3 +1,4 @@
+import catalog from './data/flying-trace-catalog.json';
 import { MUTAGEN_LABELS } from './constants';
 import type { Mutagen, MutagenSchool } from './types';
 
@@ -8,7 +9,7 @@ type Palace = {
   heavenlyStem: string;
   flyingTransformations: readonly { mutagen: Mutagen; star: string; targetIndex: number }[];
 };
-const focusPalaces = ['命宫', '财帛', '官禄', '夫妻'];
+const focusPalaces = catalog.focusPalaces;
 const opposite = (index: number) => (index + 6) % 12;
 
 function palaceRef({ index, name, earthlyBranch }: Palace) {

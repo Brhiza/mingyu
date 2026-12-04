@@ -1,0 +1,51 @@
+{
+  "qizhengSchools": {"guolao":{"label":"果老星宗","task":"以命宫、命主及十一曜经纬庙旺为主，结合神煞、恩难仇用与限度生克核对吉凶。","basis":"《张果星宗》十一曜定局与限度法"},"qintang":{"label":"琴堂派","task":"重度主、命主与日月昼夜生克，兼察四余化气、五星朝拱与宫分清浊。","basis":"《琴堂指金》《五星集腋》论星度清浊"}},
+  "palaces": ["命宫","财帛","兄弟","田宅","男女","奴仆","妻妾","疾厄","迁移","官禄","福德","相貌"],
+  "aspects": [
+    {"type":"同宫","angle":0,"orb":8},
+    {"type":"六合","angle":60,"orb":4},
+    {"type":"四正","angle":90,"orb":6},
+    {"type":"三方","angle":120,"orb":6},
+    {"type":"对照","angle":180,"orb":8}
+  ],
+  "labels": {
+    "general": "通用",
+    "relationship": "感情",
+    "career": "事业",
+    "wealth": "财运",
+    "health": "身心",
+    "family": "家庭",
+    "academic": "学业",
+    "timing": "时机"
+  },
+  "patternGrades": {
+    "high": "高",
+    "medium": "中",
+    "low": "低"
+  },
+  "shortMasterToEnNanName": {
+    "日": "太阳",
+    "月": "太阴",
+    "水": "水星",
+    "金": "金星",
+    "火": "火星",
+    "木": "木星",
+    "土": "土星"
+  },
+  "dongweiStandardPalaceYears": {
+    "命宫": 15,
+    "相貌": 10,
+    "福德": 11,
+    "官禄": 15,
+    "迁移": 8,
+    "疾厄": 7,
+    "妻妾": 11,
+    "奴仆": 4.5,
+    "男女": 4.5,
+    "田宅": 4.5,
+    "兄弟": 5,
+    "财帛": 5
+  },
+  "palaceRelations": {"0":"同宫","3":"四正","4":"三方","6":"对照"},
+  "masterRelations": {"sameStar":"命主与度主同星（气脉归一）","sameElement":"命主与度主五行比和","supported":"度主生命主（得度相扶）","supports":"命主生度主（气泄于度）","controlled":"度主克命主（内耗受制）","controls":"命主克度主（以主制用）"}
+}

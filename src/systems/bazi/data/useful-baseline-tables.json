@@ -1,0 +1,22 @@
+{
+  "special": {
+    "\u66f2\u76f4\u683c": {"rule": "曲直顺势","favorable": ["resource","companion","output"],"unfavorable": ["officer"],"basis": "印比顺势、食伤泄秀；土财见火通关可用，无火克印则忌"},
+    "\u4e13\u65fa\u683c": {"rule": "专旺顺势","favorable": ["resource","companion"],"unfavorable": ["wealth","officer"],"basis": "印比顺势","conditional": ["原局印轻时食伤可泄秀为喜，印重则食伤与印相碍不取"]},
+    "\u4ece\u513f\u683c": {"rule": "从儿顺局","favorable": ["wealth","output"],"unfavorable": ["resource","officer"],"basis": "食伤生财顺局，忌印星制食与官杀逆局","conditional": ["比劫在财旺时可生食伤助顺局，财轻时则争财转忌"]},
+    "\u4ece\u8d22\u683c": {"rule": "从财顺势","favorable": ["wealth","output"],"unfavorable": ["resource","companion"],"basis": "财星顺势、食伤生财"},
+    "\u4ece\u6740\u683c": {"rule": "从杀顺势","favorable": ["officer","wealth"],"unfavorable": ["output","resource","companion"],"basis": "官杀顺势、财星生杀"},
+    "\u4ece\u52bf\u683c": {"rule": "从势","favorable": ["output","wealth","officer"],"unfavorable": ["resource","companion"],"basis": "异党顺势，按原局最旺异党为主导"}
+  },
+  "strength": {
+    "strong": {"rule": "扶抑身强","favorable": ["output","wealth","officer"],"unfavorable": ["resource","companion"],"basis": "身强先看泄、耗、克"},
+    "weak": {"rule": "扶抑身弱","favorable": ["resource","companion"],"unfavorable": ["output","wealth","officer"],"basis": "身弱先看印比扶助"}
+  },
+  "neutral": {
+    "positive": {"rule": "中和流通","favorable": ["output","wealth"],"unfavorable": ["companion"],"basis": "中和微偏生扶，主选食伤泄秀流通、财星适度疏导，忌比劫骤增破衡"},
+    "negative": {"rule": "中和流通","favorable": ["resource","companion"],"unfavorable": ["officer"],"basis": "中和微偏克泄，主选印星通关护身、比劫适度固本，忌官杀重压破衡"},
+    "even": {"rule": "中和流通","favorable": ["output","resource"],"unfavorable": ["officer"],"basis": "中和生扶与克泄均衡，平运以食伤流通吐秀、印星护格为主，忌官杀骤克破衡"}
+  },
+  "seasons": [{"branches": "亥子丑","favorable": "火","unfavorable": "水","resourceAdjust": {"水": "金","金": "木"},"outputAdjust": {"水": "木"},"basis": "中和生于冬月寒湿（微{bias}），先取火暖局调候，辅以避寒流通"},{"branches": "巳午未","favorable": "水","unfavorable": "火","resourceAdjust": {"火": "木","木": "金"},"outputAdjust": {"火": "金"},"basis": "中和生于夏月炎燥（微{bias}），先取水润局调候，辅以避燥流通"}],
+  "neutralConditional": "岁运印比骤增转强时顺取泄耗，财官食伤骤增转弱时转取印比护身",
+  "limitation": "仅为所列旺衰和格局模型下的基础取向，并非最终用神或喜忌；尚未综合调候、病药、格局成败、作用位置及岁运，也不能据此判定双方喜忌覆盖。"
+}

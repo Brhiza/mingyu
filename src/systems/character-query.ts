@@ -1,8 +1,8 @@
 import type { z } from 'zod';
-import type { characterQueryInput } from '../schema';
-import { sameJsonValue } from '../json-value';
+import type { characterQueryInput } from '../schemas/index';
+import { sameJsonValue } from '../core/json-value';
 import { lookupCharacters, searchCharacters } from './characters';
-import type { CharacterIndexLoader, CharacterShardLoader } from '../character-data';
+import type { CharacterIndexLoader, CharacterShardLoader } from '../data/loaders/character-data';
 
 type Input = z.infer<typeof characterQueryInput>;
 async function dataFor(query: Input['query'], loadShard?: CharacterShardLoader, loadIndex?: CharacterIndexLoader) {

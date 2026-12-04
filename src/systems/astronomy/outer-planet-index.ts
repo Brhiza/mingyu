@@ -1,3 +1,4 @@
+import outerPlanetIndexData from './outer-planet-index-tables.json';
 import { normalizeDegrees, signedDegreesDifference } from './circle-math';
 import {
   OUTER_START_MS,
@@ -35,11 +36,7 @@ const ENVELOPE_UNITS_PER_DEGREE = 1024;
 // audited all 4,895 cells of each series, reproduced every endpoint and station
 // seed, and bounded non-station cells by 65/1024°. The fingerprints bind those
 // results and the per-body station maxima to the audited payload.
-const legacyEnvelopes = {
-  saturn: { fingerprint: 1078142640, stationMargin: 106 },
-  uranus: { fingerprint: 933119035, stationMargin: 84 },
-  chiron: { fingerprint: 876539578, stationMargin: 105 },
-} as const;
+const auditedEnvelopes = outerPlanetIndexData.auditedEnvelopes;
 
 const indices = new Map<IndexedOuterPlanet, { longitudes: Uint16Array; stations: string; envelopes: string }>();
 const sampleTime = (i: number) => Math.min(OUTER_END_MS, OUTER_START_MS + i * OUTER_STEP_MS);
@@ -68,7 +65,7 @@ function decodeIndex(body: IndexedOuterPlanet) {
     for (let i = 0; i < payload.length; i++) {
       fingerprint = Math.imul(fingerprint ^ payload.charCodeAt(i), 16777619);
     }
-    const proof = legacyEnvelopes[body];
+    const proof = auditedEnvelopes[body];
     if ((fingerprint >>> 0) === proof.fingerprint) {
       envelopes = Array.from(stations, (station) => String.fromCharCode(station.charCodeAt(0) ? proof.stationMargin : 65)).join('');
     }

@@ -1,9 +1,11 @@
+import tables from './data/naming-foundation.json';
+import { resolveBaziRules } from './defaults';
 import { KE_MAP, SHENG_MAP } from './ganzhi-foundation';
 import type { z } from 'zod';
-import type { chineseNameInput } from '../schema';
+import type { chineseNameInput } from '../schemas/index';
 import type { CharacterDetail } from './characters';
-import type { CharacterIndexLoader, CharacterShardLoader } from '../character-data';
-import type { StaticDatasetLoader } from '../static-data';
+import type { CharacterIndexLoader, CharacterShardLoader } from '../data/loaders/character-data';
+import type { StaticDatasetLoader } from '../data/loaders/static-data';
 import { characterDetails } from './characters';
 import numerology from './number-numerology.json';
 import shuli81 from '../data/characters/shuli-81.json';
@@ -12,35 +14,13 @@ import surnameReadings from '../data/characters/surname-readings.json';
 
 type Birth = z.infer<typeof chineseNameInput>['birth'];
 type BirthRange = z.infer<typeof chineseNameInput>['birthRange'];
-const elements = ['水', '木', '木', '火', '火', '土', '土', '金', '金', '水'];
+const elements = tables.elements;
 const generates: Record<string, string> = SHENG_MAP;
 const controls: Record<string, string> = KE_MAP;
 const numeral = [...numerology, shuli81];
 const sancai = sancaiData as Record<string, { combo: string; tian_ren: string; ren_di: string; level: string; text: string }>;
 const surnames = surnameReadings as Record<string, string>;
-const compoundReadings: Record<string, string[]> = {
-  欧阳: ['ōu', 'yáng'], 太史: ['tài', 'shǐ'], 端木: ['duān', 'mù'], 上官: ['shàng', 'guān'],
-  司马: ['sī', 'mǎ'], 东方: ['dōng', 'fāng'], 独孤: ['dú', 'gū'], 南宫: ['nán', 'gōng'],
-  万俟: ['mò', 'qí'], 闻人: ['wén', 'rén'], 夏侯: ['xià', 'hóu'], 诸葛: ['zhū', 'gě'],
-  尉迟: ['yù', 'chí'], 公羊: ['gōng', 'yáng'], 赫连: ['hè', 'lián'], 澹台: ['tán', 'tái'],
-  皇甫: ['huáng', 'fǔ'], 宗政: ['zōng', 'zhèng'], 濮阳: ['pú', 'yáng'], 公冶: ['gōng', 'yě'],
-  太叔: ['tài', 'shū'], 申屠: ['shēn', 'tú'], 公孙: ['gōng', 'sūn'], 慕容: ['mù', 'róng'],
-  仲孙: ['zhòng', 'sūn'], 钟离: ['zhōng', 'lí'], 长孙: ['zhǎng', 'sūn'], 宇文: ['yǔ', 'wén'],
-  司徒: ['sī', 'tú'], 鲜于: ['xiān', 'yú'], 司空: ['sī', 'kōng'], 闾丘: ['lǘ', 'qiū'],
-  子车: ['zǐ', 'jū'], 亓官: ['qí', 'guān'], 司寇: ['sī', 'kòu'], 巫马: ['wū', 'mǎ'],
-  公西: ['gōng', 'xī'], 颛孙: ['zhuān', 'sūn'], 壤驷: ['rǎng', 'sì'], 公良: ['gōng', 'liáng'],
-  漆雕: ['qī', 'diāo'], 乐正: ['yuè', 'zhèng'], 宰父: ['zǎi', 'fǔ'], 谷梁: ['gǔ', 'liáng'],
-  拓跋: ['tuò', 'bá'], 夹谷: ['jiā', 'gǔ'], 轩辕: ['xuān', 'yuán'], 令狐: ['lìng', 'hú'],
-  段干: ['duàn', 'gān'], 百里: ['bǎi', 'lǐ'], 呼延: ['hū', 'yán'], 东郭: ['dōng', 'guō'],
-  南门: ['nán', 'mén'], 羊舌: ['yáng', 'shé'], 微生: ['wēi', 'shēng'], 公户: ['gōng', 'hù'],
-  公玉: ['gōng', 'yù'], 公仪: ['gōng', 'yí'], 梁丘: ['liáng', 'qiū'], 公仲: ['gōng', 'zhòng'],
-  公上: ['gōng', 'shàng'], 公门: ['gōng', 'mén'], 公山: ['gōng', 'shān'], 公坚: ['gōng', 'jiān'],
-  左丘: ['zuǒ', 'qiū'], 公伯: ['gōng', 'bó'], 西门: ['xī', 'mén'], 公祖: ['gōng', 'zǔ'],
-  第五: ['dì', 'wǔ'], 公乘: ['gōng', 'shèng'], 贯丘: ['guàn', 'qiū'], 公皙: ['gōng', 'xī'],
-  南荣: ['nán', 'róng'], 东里: ['dōng', 'lǐ'], 东宫: ['dōng', 'gōng'], 仲长: ['zhòng', 'cháng'],
-  子书: ['zǐ', 'shū'], 子桑: ['zǐ', 'sāng'], 即墨: ['jí', 'mò'], 达奚: ['dá', 'xī'],
-  褚师: ['zhǔ', 'shī'], 单于: ['chán', 'yú'],
-};
+const compoundReadings: Record<string, string[]> = tables.compoundReadings;
 export const COMPOUND_SURNAMES = Object.freeze(Object.keys(compoundReadings));
 export function getSurnameReading(simplifiedSurname: readonly string[], index: number) {
   return simplifiedSurname.length === 1 ? surnames[simplifiedSurname[0]] : compoundReadings[simplifiedSurname.join('')]?.[index];
@@ -48,13 +28,7 @@ export function getSurnameReading(simplifiedSurname: readonly string[], index: n
 
 const compoundSurnameSet = new Set<string>(COMPOUND_SURNAMES);
 
-const COMPOUND_SURNAME_TRAD_TO_SIMP: Record<string, string> = {
-  歐: '欧', 陽: '阳', 馬: '马', 東: '东', 獨: '独', 宮: '宫', 萬: '万', 聞: '闻',
-  諸: '诸', 遲: '迟', 連: '连', 臺: '台', 檯: '台', 孫: '孙', 鐘: '钟', 鍾: '钟',
-  離: '离', 長: '长', 鮮: '鲜', 閭: '闾', 車: '车', 顓: '颛', 駟: '驷', 樂: '乐',
-  穀: '谷', 夾: '夹', 軒: '轩', 轅: '辕', 門: '门', 戶: '户', 儀: '仪', 堅: '坚',
-  貫: '贯', 榮: '荣', 書: '书', 達: '达', 師: '师', 單: '单',
-};
+const COMPOUND_SURNAME_TRAD_TO_SIMP: Record<string, string> = tables.COMPOUND_SURNAME_TRAD_TO_SIMP;
 
 /** Split a Chinese full name into surname and given name, auto-detecting compound surnames when length is omitted. */
 export function splitSurname(fullName: string, explicitLength?: 1 | 2) {
@@ -72,7 +46,7 @@ export function splitSurname(fullName: string, explicitLength?: 1 | 2) {
   };
 }
 
-const levelScores: Record<string, number> = { 大吉: 5, 吉: 4, 半吉: 2, 凶: -3, 大凶: -5 };
+const levelScores: Record<string, number> = tables.levelScores;
 
 function fiveGridOperands(s: readonly number[], g: readonly number[]) {
   return [
@@ -117,7 +91,7 @@ export async function birthForNaming(birth: Birth, range?: BirthRange, staticDat
   if (birth && range) throw new Error('出生资料与出生范围不能同时提供。');
   const data = range ? { chart: null, unknown: await (await import('./bazi/unknown-time')).calculateBaziTimeRange({
     startTimestamp: Date.parse(range.start), endTimestamp: Date.parse(range.end), timezone: range.timezone, timeZoneId: range.timeZoneId, timeStandard: range.timeStandard, longitude: range.longitude,
-  }, undefined, staticDataset) } : await (await import('./bazi')).calculateBaziIndependentData({ birth: birth! }, staticDataset ? { staticDataset } : undefined);
+  }, undefined, staticDataset, resolveBaziRules(range.rules)) } : await (await import('./bazi')).calculateBaziIndependentData({ birth: birth! }, staticDataset ? { staticDataset } : undefined);
   const positions = ['year', 'month', 'day', 'hour'] as const;
   const describe = (chart: Pick<NonNullable<typeof data.chart>, 'pillars' | 'strength' | 'patternOverview' | 'usefulBaseline' | 'usefulGod'>) => ({
     pillars: positions.map((key) => chart.pillars[key].ganZhi), strength: chart.strength.status,
@@ -164,7 +138,7 @@ export async function namingDetails(
   return map as Record<string, CharacterDetail>;
 }
 
-const gridRoles = { tian: '祖运', ren: '主运', di: '前运', wai: '副运', zong: '后运' };
+const gridRoles = tables.gridRoles;
 
 export function nameStructure(surname: string, given: string, map: Record<string, CharacterDetail>, preferred: string[], conditional: string[]) {
   const surnameChars = [...surname], givenChars = [...given];
@@ -201,21 +175,33 @@ export function nameStructure(surname: string, given: string, map: Record<string
     conditionalElementMatches: givenChars.filter((char) => map[char].wuxing && conditional.includes(map[char].wuxing!)) };
 }
 
-function detectToneCategory(pinyin?: string): '平' | '仄' | '待考' {
-  if (!pinyin) return '待考';
-  const first = pinyin.split(/[,，、/\s]+/)[0] ?? '';
+export function firstNameReading(pinyin?: string): string {
+  return pinyin?.split(/[,，、/\s]+/)[0] ?? '';
+}
+
+export function nameReading(item: ReturnType<typeof nameStructure>['chars'][number]) {
+  return 'surnameReading' in item && typeof item.surnameReading === 'string' ? item.surnameReading : item.pinyin;
+}
+
+export function baseNameReading(pinyin: string): string {
+  return pinyin.toLowerCase().replace(/[üǖǘǚǜ]/gu, 'v').normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').replace(/v/g, 'ü');
+}
+
+export function detectToneCategory(pinyin?: string): '平' | '仄' | '待考' {
+  const first = firstNameReading(pinyin);
   if (/[āēīōūǖáéíóúǘ]/u.test(first)) return '平';
   if (/[ǎěǐǒǔǚàèìòùǜ]/u.test(first)) return '仄';
   return '待考';
 }
 
 export function nameCharacterFacts(item: ReturnType<typeof nameStructure>['chars'][number]) {
-  const reading = 'surnameReading' in item && typeof item.surnameReading === 'string' ? item.surnameReading : item.pinyin;
+  const reading = nameReading(item);
   const conciseDef = item.definition ? item.definition.split('；').slice(0, 4).join('；') : '待考';
   return `${item.isSurname ? '姓' : '名'}字「${item.char}」：${item.pinyin ?? '读音待考'}${'surnameReading' in item && item.surnameReading ? `（姓氏读音参考${item.surnameReading}）` : ''}，声调属${detectToneCategory(reading)}，部首「${item.radical ?? '待考'}」，${item.structure ?? '结构待考'}结构，姓名学康熙${item.kangxiStrokes}画，五行${item.wuxing ?? '待考'}；字义：${conciseDef}${item.readingNote ? `\n音义说明：${item.readingNote}` : ''}${item.strokeNote ? `\n笔画说明：${item.strokeNote}` : ''}`;
 }
 export function nameFacts(analysis: ReturnType<typeof nameStructure>, includeCharacters = true) {
-  const tones = analysis.chars.map((c) => detectToneCategory('surnameReading' in c && typeof c.surnameReading === 'string' ? c.surnameReading : c.pinyin));
+  const tones = analysis.chars.map((c) => detectToneCategory(nameReading(c)));
   const tonePattern = tones.join('–');
   const allSameTone = tones.every((t) => t !== '待考' && t === tones[0]);
   const toneNote = allSameTone ? '（全名平仄单一，诵读略显平直）' : tones.includes('平') && tones.includes('仄') ? '（平仄相间，声律富于抑扬变化）' : '';

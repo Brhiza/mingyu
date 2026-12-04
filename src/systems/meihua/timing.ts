@@ -1,3 +1,4 @@
+import referenceData from './data/timing-data.json';
 import { BRANCH_WUXING, EARTHLY_BRANCHES, isKe, isSheng } from '../ganzhi-foundation';
 import { trigrams } from './trigrams';
 
@@ -10,14 +11,7 @@ export function estimateYingQiText(params: {
 }): string[] {
   const periods: string[] = [];
   const { movingYaoIndex, tiElement, yongElement, seasonState } = params;
-  const yaoPeriodMap: Record<number, string> = {
-    1: '初爻动，先观察事情刚开始或基层条件的变化',
-    2: '二爻动，先观察内部配合与近端条件的变化',
-    3: '三爻动，先观察由内向外过渡时的变化',
-    4: '四爻动，先观察外部环境开始介入时的变化',
-    5: '五爻动，先观察核心决策与主导条件的变化',
-    6: '上爻动，先观察事情末端、退出或重新定局的变化',
-  };
+  const yaoPeriodMap: Record<number, string> = referenceData.yaoPeriodMap;
   periods.push(yaoPeriodMap[movingYaoIndex] || '触发层位须结合实际事件再验');
 
   if (yongElement === tiElement) {

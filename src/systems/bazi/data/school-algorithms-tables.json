@@ -1,0 +1,32 @@
+{
+  "hostPositions": ["day","hour"],
+  "bodyTenGods": ["日主","比肩","劫财","正印","偏印","食神","伤官"],
+  "targetTenGods": ["正财","偏财","正官","七杀"],
+  "supportTenGods": ["日主","比肩","劫财","正印","偏印"],
+  "peerTenGods": ["比肩","劫财"],
+  "wealthTenGods": ["正财","偏财"],
+  "officerTenGods": ["正官","七杀"],
+  "outputTenGods": ["食神","伤官"],
+  "resourceTenGods": ["正印","偏印"],
+  "tombBranches": ["辰","戌","丑","未"],
+  "tombTenGods": [{"tag": "财库","gods": ["正财","偏财"]},{"tag": "官杀库","gods": ["正官","七杀"]},{"tag": "印库","gods": ["正印","偏印"]},{"tag": "食伤库","gods": ["食神","伤官"]}],
+  "mangpaiRelations": {"combine": [{"when": ["mixed","guestYong"],"score": 15,"captures": true,"finding": "主位合取宾位{guest}({relation})"},{"when": ["mixed","hostYong"],"score": -10,"warning": "宾位合分主位{host}({relation})","finding": "宾位合动主位{host}({relation}，防分夺外流)"},{"when": ["mixed"],"score": 6,"finding": "主宾合气({relation})"},{"when": ["host","yong"],"score": 12,"finding": "主位自合得用({relation})"}],"harm": [{"when": ["mixed","hostTi","guestYong"],"score": 16,"captures": true,"finding": "主位体神穿制宾位{guest}({positions}穿，制用快而带折损)"},{"when": ["mixed","hostTi"],"score": -15,"warning": "宾位{positions}相穿伤及主位体神，防反制"},{"when": ["ti","yong"],"score": 8,"finding": "{scope}穿制({positions}害)"}],"control": [{"when": ["ti","yong","host","guestYong"],"score": 18,"captures": true,"finding": "主位冲刑制宾位{guest}({relation})"},{"when": ["ti","yong","mixed","hostYong"],"score": -15,"warning": "宾位{relation}冲动主位财官，须防动摇"},{"when": ["ti","yong"],"score": 10,"finding": "{scope}制用({relation})"}]},
+  "mangpaiTiers": [{"min": 80,"label": "高效率做功（主位强收宾用，富贵层次偏高）"},{"min": 60,"label": "中上效率做功（路径清晰，实干累积成势）"},{"min": 42,"label": "中等做功（局部得用，须借大运流年加力）"},{"min": 0,"label": "做功偏弱或见反制（宜守成避险、待岁运开库合冲）"}],
+  "schoolFocus": {"mangpai": "宾主宫位、体用制化合穿与墓库开合效率","geju": "月令立格、相神护格与破格救应成败","tiaohou": "月令寒暖燥湿急缓与调候首选五行得失","ziping": "月令司权、日主根气与五行扶抑平衡"},
+  "triad": {
+    "special": {"priority": "特殊格顺势优先于常规扶抑；调候仅在顺从大势前提下兼顾","summary": "以维持特殊格纯粹气势为核心，忌逆势冲破","edge": "注意存在假从边缘特征（{summary}），岁运须辨真假切换"},
+    "conflict": {"priority": "调候与扶抑存在张力：{advice}","broken": "；且格局见破格，须兼顾相神救应"},
+    "broken": {"priority": "格局救应优先于单纯五行扶抑（先去破格之病、护住月令格神，再以扶抑与调候润色）","summary": "月令格神有破损风险，不宜只按旺衰增减五行而忽略破格救应"},
+    "neutral": {"priority": "中和命局不强分五行喜忌，优先顺序为：调候寒暖 > 护持格局清纯 > 随岁运偏向动态扶抑","summary": "原局气势平衡，重点观格局与岁运引动方向"},
+    "aligned": {"priority": "扶抑、调候与格局三线同向协同，用神清纯有力，可直接以主用神为核心展开岁运推演"},
+    "ordinary": {"priority": "无急迫调候冲突时，按「格局成败定层次 → 扶抑强弱定喜忌 → 病药通关解冲突」顺序综合权衡","summary": "三线未见明显背离，以扶抑用神与月令格神配合为主","mediation": "原局存在{paths}，宜结合病药通关化解"}
+  },
+  "divergences": {
+    "strength": {"topic": "旺衰与喜用五行立场相反","schools": ["子平派","新派"],"details": "子平扶抑判「{ziping}」，而新派判「{xinpai}」","rootCause": "旺衰权重算法差异：子平重全局月令根气，新派重紧贴三字与虚实空亡","alternate": "月令空亡反断机制差异：子平仍以月令司权定旺衰，新派因月支落日空改以年支重算旺衰"},
+    "climate": {"topic": "调候主药与扶抑喜忌冲突","schools": ["子平派","《穷通》调候派"],"details": "子平扶抑忌「{element}」（{ziping}），而调候派因{tiaohou}将「{element}」列为首选","rootCause": "寒暖湿燥调候取向与日主强弱扶抑取向的先后权重不同","alternate": "冬夏极寒极燥下《穷通》以暖局/润燥为第一要义，优先于常规五行扶抑"},
+    "damaged": {"topic": "扶抑平衡与格局破损评价分化","schools": ["子平派","《子平真诠》格局派"],"details": "子平扶抑平衡分较高（{score}/100），但格局派检出「{grade}」（{risk}）","rootCause": "格局派以护持月令格神与相神为先，不因五行强弱平衡而忽略破格之病"},
+    "pattern": {"topic": "取用焦点差异（扶抑强弱 vs 护格相神）","schools": ["子平派","《子平真诠》格局派"],"details": "子平重「{ziping}」，格局派重「{grade}」（{favorable}）","rootCause": "子平从日主旺衰平衡切入，格局派从月令十神顺逆用与相神救应切入"},
+    "work": {"topic": "做功效率视角与传统旺衰/格局视角分化","schools": ["盲派","{traditional}"],"details": "盲派依「{axis}」评{mScore}/100，{traditional}依「{stance}」评{tScore}/100","rootCause": "盲派以宾主宫位与制化合穿开库做功论成败，不拘传统日主身强身弱与常规扶抑喜忌"},
+    "general": {"topic": "各流派量化评估存在明显分化","schools": [],"details": "{verdicts}","rootCause": "不同流派核心算法权重与取象口径侧重不同"}
+  }
+}

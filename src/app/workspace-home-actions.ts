@@ -7,15 +7,15 @@ import {
   setActiveCaseId,
   sortPersonalCases,
   type PersonalCase,
-} from '../v2-ui/cases-store';
-import { isPersonalChartMethod, type PersonalChartTabId } from '../v2-ui/chart-tabs';
-import type { ResultPageController } from '../v2-ui/result-page';
-import { applyGlobalRulesToPayload, loadGlobalRules } from '../web-settings';
+} from '../web/workspace/cases-store';
+import { isPersonalChartMethod, type PersonalChartTabId } from '../web/workspace/chart-tabs';
+import type { ResultPageController } from './components/result/result-state';
+import { applyGlobalRulesToPayload, loadGlobalRules } from '../web/web-settings';
 import { runCalculateInBackground } from '../workers/calc-runner';
 import {
   DEFAULT_HOME_INSTANT_CAST_IDS,
   HOME_INSTANT_CAST_CATALOG,
-  buildInstantPayload,
+  buildInstantDivinationFields, buildInstantPayload, instantTimeOptions,
   type DivinationCenterMethod,
   type TopDomainId,
   type WorkspaceRouteId,
@@ -50,6 +50,51 @@ export interface HomeExecutionDeps {
   openResult: (ctx: Parameters<ResultPageController['openWithContext']>[0]) => Promise<void>;
 }
 
+const instantCharts = new Map<string, 'bazi' | 'ziwei' | 'astrolabe' | 'qizheng'>([
+  ['instant-bazi', 'bazi'],
+  ['instant-ziwei', 'ziwei'],
+  ['instant-astrolabe', 'astrolabe'],
+  ['instant-qizheng', 'qizheng'],
+] as const);
+
+type CastTime = ReturnType<typeof instantTimeOptions>;
+type CastFields = Record<string, unknown>;
+type CastRecipe = CastFields | ((time: CastTime, numbers: number[]) => CastFields);
+
+const castRecipes = {
+  liuren: (time) => buildInstantDivinationFields('liuren', time),
+  qimen: (time) => buildInstantDivinationFields('qimen', time),
+  liuyao: (time) => ({ liuyao: { method: 'coins', ...time }, prompt: { liuyaoTemplate: 'general' } }),
+  jinkoujue: (time) => ({ jinkoujue: { method: 'time', ...time } }),
+  taiyi: (time) => ({ taiyi: { scope: 'hour', ...time } }),
+  meihua: (time, numbers) => {
+    if (numbers.length < 2) return { meihua: { method: 'time', ...time } };
+    const combined = Number.parseInt(numbers.join(''), 10);
+    const number = Number.isFinite(combined) && combined > 0 ? combined : numbers[0];
+    return { meihua: { method: 'number', number, ...time } };
+  },
+  xiaoliuren: (time, numbers) => ({
+    xiaoliuren: { rule: 'common', ...time, ...(numbers.length >= 3 ? { numbers: numbers.slice(0, 3) } : {}) },
+  }),
+  tarot: { tarot: { spread: 'three' } },
+  lenormand: { lenormand: { spread: 'three' } },
+  runes: { runes: { spread: 'three' } },
+  'ziwei-cards': { ziweiCards: { spread: 'three' } },
+  yapai: { yapai: { spread: 'classic-three' } },
+  ssgw: { ssgw: {} },
+  'sanshan-shengbei': { sanshanShengbei: { method: 'random' } },
+  zhuge: { zhuge: { method: 'coins' } },
+} satisfies Partial<Record<Method, CastRecipe>>;
+
+type QuickCastMethod = keyof typeof castRecipes;
+function isQuickCastMethod(id: string): id is QuickCastMethod {
+  return Object.hasOwn(castRecipes, id);
+}
+
+export function canQuickCastHomeTile(id: string): boolean {
+  return id === 'random-divination' || isQuickCastMethod(id);
+}
+
 function pickRandomHomeCastId(): string | null {
   const candidates = DEFAULT_HOME_INSTANT_CAST_IDS.filter(
     (id) => id !== 'random-divination' && HOME_INSTANT_CAST_CATALOG.some((item) => item.id === id),
@@ -58,64 +103,42 @@ function pickRandomHomeCastId(): string | null {
   return candidates[Math.floor(Math.random() * candidates.length)]!;
 }
 
-export async function launchInstantFromHomeAction(
-  deps: Pick<
-    HomeExecutionDeps,
-    'homeInstantTimeStandard' | 'homeInstantPlace' | 'isCurrent' | 'navigateToRoute' | 'openResult'
-  >,
-  customQuestion?: string,
-  overrideChoice?: 'bazi' | 'ziwei' | 'astrolabe' | 'qimen' | 'liuren' | 'qizheng',
-): Promise<void> {
+type HomeResultDeps = Pick<HomeExecutionDeps, 'isCurrent' | 'navigateToRoute' | 'openResult'>;
+type HomeCastDetails = Pick<Parameters<typeof saveDivinationRecord>[0], 'type' | 'caseId' | 'instantType' | 'timeStandard'>;
+type HomeResult = NonNullable<Parameters<HomeResultDeps['openResult']>[0]['initialResult']>;
+
+async function calculateHomeCast(
+  deps: HomeResultDeps, method: Method, payload: Record<string, unknown>, question: string,
+  details: HomeCastDetails, onSaved?: () => void,
+) {
+  const result = await runCalculateInBackground<HomeResult>(method, payload, { promptGuidance: loadGlobalRules().prompt });
   if (!deps.isCurrent()) return;
-  const choice = overrideChoice ?? 'bazi';
-  const userQ = customQuestion?.trim() ?? '';
-  const q = userQ || '未指定具体问题';
-  const { method, payload } = buildInstantPayload(
-    choice,
-    deps.homeInstantTimeStandard,
-    deps.homeInstantPlace,
-    q,
-  );
-  const res = (await runCalculateInBackground(
-    method === 'qimen' || method === 'liuren' ? method : 'instant',
-    payload,
-    { promptGuidance: loadGlobalRules().prompt },
-  )) as {
-    summary?: unknown;
-    prompt?: { text: string };
-    data?: unknown;
-  };
-  if (!deps.isCurrent()) return;
-  const isDirectInstant = method === 'qimen' || method === 'liuren';
-  const finalMethod: Method = isDirectInstant ? method : 'instant';
-  const savedInstant = await saveDivinationRecord({
-    type: 'instant',
-    independentDraw: true,
-    method: finalMethod,
-    question: userQ,
-    ...(isDirectInstant
-      ? {}
-      : { instantType: choice as 'bazi' | 'ziwei' | 'astrolabe' | 'qizheng' }),
-    timeStandard: deps.homeInstantTimeStandard,
-    inputJson: JSON.stringify(payload),
-    result: res,
+  const record = await saveDivinationRecord({
+    ...details, independentDraw: true, method, question, inputJson: JSON.stringify(payload), result,
   });
   if (!deps.isCurrent()) return;
+  onSaved?.();
   deps.navigateToRoute('result', {
-    featureId: finalMethod,
-    method: finalMethod,
-    domain: 'divination',
-    resultRef: {
-      mode: 'divination',
-      recordId: savedInstant?.id,
-    },
+    featureId: method, method, domain: 'divination', resultRef: { mode: 'divination', recordId: record?.id },
   });
   await deps.openResult({
-    mode: 'divination',
-    activeMethod: finalMethod,
-    ...(userQ ? { question: userQ } : {}),
-    initialPayload: payload,
-    initialResult: res,
+    mode: 'divination', activeMethod: method, ...(question && { question }),
+    initialPayload: payload, initialResult: result,
+  });
+}
+
+export async function launchInstantFromHomeAction(
+  deps: HomeResultDeps & Pick<HomeExecutionDeps, 'homeInstantTimeStandard' | 'homeInstantPlace'>,
+  customQuestion?: string,
+  choice: 'bazi' | 'ziwei' | 'astrolabe' | 'qimen' | 'liuren' | 'qizheng' = 'bazi',
+): Promise<void> {
+  if (!deps.isCurrent()) return;
+  const question = customQuestion?.trim() ?? '';
+  const { homeInstantTimeStandard: timeStandard, homeInstantPlace } = deps;
+  const { method, payload } = buildInstantPayload(choice, timeStandard, homeInstantPlace, question || '未指定具体问题');
+  const direct = method === 'qimen' || method === 'liuren';
+  await calculateHomeCast(deps, direct ? method : 'instant', payload, question, {
+    type: 'instant', timeStandard, ...(!direct && { instantType: choice as HomeCastDetails['instantType'] }),
   });
 }
 
@@ -129,35 +152,22 @@ export async function quickExecuteHomeTileAction(
   const targetId = itemId === 'random-divination' ? pickRandomHomeCastId() : itemId;
   if (!targetId) return;
 
-  const instantChartMap = {
-    'instant-bazi': 'bazi',
-    'instant-ziwei': 'ziwei',
-    'instant-astrolabe': 'astrolabe',
-    'instant-qizheng': 'qizheng',
-  } as const;
-  if (targetId in instantChartMap) {
-    await launchInstantFromHomeAction(
-      deps,
-      customQuestion,
-      instantChartMap[targetId as keyof typeof instantChartMap],
-    );
+  const instantChoice = instantCharts.get(targetId);
+  if (instantChoice) {
+    await launchInstantFromHomeAction(deps, customQuestion, instantChoice);
     return;
   }
 
-  const activeId = getActiveCaseId();
-  const sorted = sortPersonalCases(deps.personalCases, 'recent');
-  const selectedHomeCase =
-    (activeId && sorted.find((c) => c.id === activeId)) ||
-    sorted[0] ||
-    null;
-
   if (isPersonalChartMethod(targetId)) {
+    const activeId = getActiveCaseId();
+    const sorted = sortPersonalCases(deps.personalCases, 'recent');
+    const selectedHomeCase = sorted.find(({ id }) => id === activeId) ?? sorted[0];
     const person = selectedHomeCase ?? getActiveOrTemporaryCase();
     if (selectedHomeCase) setActiveCaseId(selectedHomeCase.id);
     deps.setPreferredPersonalChartTab(targetId);
     deps.navigateToRoute('result', {
       featureId: targetId,
-      method: targetId as Method,
+      method: targetId,
       domain: 'personal-chart',
       resultRef: {
         mode: 'personal',
@@ -168,178 +178,28 @@ export async function quickExecuteHomeTileAction(
     });
     await deps.openResult({
       mode: 'personal',
-      activeMethod: targetId as Method,
+      activeMethod: targetId,
       person,
     });
     return;
   }
 
-  const userQ = customQuestion?.trim() ?? '';
-  const q = userQ || '未指定具体问题';
-  const { homeInstantTimeStandard, homeInstantPlace } = deps;
-  let calcMethod: Method = 'liuren';
-  let rawPayload: Record<string, unknown> = { question: q };
-
-  if (targetId === 'liuren') {
-    calcMethod = 'liuren';
-    rawPayload = {
-      question: q,
-      liuren:
-        homeInstantTimeStandard === 'true-solar'
-          ? { timeStandard: 'true-solar', longitude: homeInstantPlace.longitude }
-          : { timeStandard: 'beijing' },
-      prompt: { liurenTemplate: 'general' },
-    };
-  } else if (targetId === 'qimen') {
-    calcMethod = 'qimen';
-    rawPayload = {
-      question: q,
-      qimen: {
-        method: '转盘',
-        scope: 'hour',
-        ...(homeInstantTimeStandard === 'true-solar'
-          ? { timeStandard: 'true-solar', longitude: homeInstantPlace.longitude }
-          : { timeStandard: 'beijing' }),
-      },
-      prompt: { scope: 'hourly' },
-    };
-  } else if (targetId === 'tarot') {
-    calcMethod = 'tarot';
-    rawPayload = { question: q, tarot: { spread: 'three' } };
-  } else if (targetId === 'lenormand') {
-    calcMethod = 'lenormand';
-    rawPayload = { question: q, lenormand: { spread: 'three' } };
-  } else if (targetId === 'runes') {
-    calcMethod = 'runes';
-    rawPayload = { question: q, runes: { spread: 'three' } };
-  } else if (targetId === 'ziwei-cards') {
-    calcMethod = 'ziwei-cards';
-    rawPayload = { question: q, ziweiCards: { spread: 'three' } };
-  } else if (targetId === 'yapai') {
-    calcMethod = 'yapai';
-    rawPayload = { question: q, yapai: { spread: 'classic-three' } };
-  } else if (targetId === 'liuyao') {
-    calcMethod = 'liuyao';
-    rawPayload = {
-      question: q,
-      liuyao: {
-        method: 'coins',
-        ...(homeInstantTimeStandard === 'true-solar'
-          ? { timeStandard: 'true-solar', longitude: homeInstantPlace.longitude }
-          : { timeStandard: 'beijing' }),
-      },
-      prompt: { liuyaoTemplate: 'general' },
-    };
-  } else if (targetId === 'meihua') {
-    calcMethod = 'meihua';
-    const positiveNums = (castNumbers ?? []).filter((n) => Number.isInteger(n) && n > 0);
-    const solarArgs =
-      homeInstantTimeStandard === 'true-solar'
-        ? { timeStandard: 'true-solar', longitude: homeInstantPlace.longitude }
-        : { timeStandard: 'beijing' };
-    if (positiveNums.length >= 2) {
-      const combined = Number.parseInt(positiveNums.map(String).join(''), 10);
-      rawPayload = {
-        question: q,
-        meihua: {
-          method: 'number',
-          number: Number.isFinite(combined) && combined > 0 ? combined : positiveNums[0],
-          ...solarArgs,
-        },
-      };
-    } else {
-      rawPayload = { question: q, meihua: { method: 'time', ...solarArgs } };
-    }
-  } else if (targetId === 'xiaoliuren') {
-    calcMethod = 'xiaoliuren';
-    const positiveNums = (castNumbers ?? []).filter((n) => Number.isInteger(n) && n > 0);
-    rawPayload = {
-      question: q,
-      xiaoliuren: {
-        rule: 'common',
-        ...(homeInstantTimeStandard === 'true-solar'
-          ? { timeStandard: 'true-solar', longitude: homeInstantPlace.longitude }
-          : { timeStandard: 'beijing' }),
-        ...(positiveNums.length >= 3
-          ? { numbers: [positiveNums[0]!, positiveNums[1]!, positiveNums[2]!] }
-          : {}),
-      },
-    };
-  } else if (targetId === 'jinkoujue') {
-    calcMethod = 'jinkoujue';
-    rawPayload = {
-      question: q,
-      jinkoujue: {
-        method: 'time',
-        ...(homeInstantTimeStandard === 'true-solar'
-          ? { timeStandard: 'true-solar', longitude: homeInstantPlace.longitude }
-          : { timeStandard: 'beijing' }),
-      },
-    };
-  } else if (targetId === 'ssgw') {
-    calcMethod = 'ssgw';
-    rawPayload = { question: q, ssgw: {} };
-  } else if (targetId === 'sanshan-shengbei') {
-    calcMethod = 'sanshan-shengbei';
-    rawPayload = { question: q, sanshanShengbei: { method: 'random' } };
-  } else if (targetId === 'zhuge') {
-    calcMethod = 'zhuge';
-    rawPayload = { question: q, zhuge: { method: 'coins' } };
-  } else if (targetId === 'taiyi') {
-    calcMethod = 'taiyi';
-    rawPayload = {
-      question: q,
-      taiyi: {
-        scope: 'hour',
-        ...(homeInstantTimeStandard === 'true-solar'
-          ? { timeStandard: 'true-solar', longitude: homeInstantPlace.longitude }
-          : { timeStandard: 'beijing' }),
-      },
-    };
-  } else {
+  if (!isQuickCastMethod(targetId)) {
     deps.openHomeTileWorkbench(targetId);
     return;
   }
 
-  const payload = applyGlobalRulesToPayload(calcMethod, rawPayload, true) as Record<
-    string,
-    unknown
-  >;
-  const res = (await runCalculateInBackground(calcMethod, payload, {
-    promptGuidance: loadGlobalRules().prompt,
-  })) as {
-    summary?: unknown;
-    prompt?: { text: string };
-    data?: unknown;
-  };
-  if (!deps.isCurrent()) return;
-  const savedDiv = await saveDivinationRecord({
-    type: 'divination',
-    independentDraw: true,
-    method: calcMethod,
-    question: userQ,
-    caseId: null,
-    inputJson: JSON.stringify(payload),
-    result: res,
-  });
-  if (!deps.isCurrent()) return;
-  deps.setCurrentDivinationMethod(calcMethod as DivinationCenterMethod);
-  deps.navigateToRoute('result', {
-    featureId: calcMethod,
-    method: calcMethod,
-    domain: 'divination',
-    resultRef: {
-      mode: 'divination',
-      recordId: savedDiv?.id,
-    },
-  });
-  await deps.openResult({
-    mode: 'divination',
-    activeMethod: calcMethod,
-    ...(userQ ? { question: userQ } : {}),
-    initialPayload: payload,
-    initialResult: res,
-  });
+  const userQ = customQuestion?.trim() ?? '';
+  const { homeInstantTimeStandard, homeInstantPlace } = deps;
+  const time = instantTimeOptions(homeInstantTimeStandard, homeInstantPlace.longitude);
+  const recipe = castRecipes[targetId];
+  const fields = typeof recipe === 'function'
+    ? recipe(time, (castNumbers ?? []).filter((number) => Number.isInteger(number) && number > 0))
+    : recipe;
+  const raw = { question: userQ || '未指定具体问题', ...fields };
+  const payload = applyGlobalRulesToPayload(targetId, raw, true) as Record<string, unknown>;
+  await calculateHomeCast(deps, targetId, payload, userQ, { type: 'divination', caseId: null },
+    () => deps.setCurrentDivinationMethod(targetId));
 }
 
 export type HomeExecuteCompatRelationship = SynastryRelationship;

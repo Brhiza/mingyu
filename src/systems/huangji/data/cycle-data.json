@@ -1,0 +1,25 @@
+{
+  "standardLimitations": [
+    "值年卦描述年度公共时势取象，个人事项需结合现实背景分析。",
+    "通行值年卦锚点（1984甲子值鼎、反推元始前67017年）与邵雍《皇极经世书》以唐尧甲辰（前2357年）定“辰二千一百五十七”所推午会起点存在约60年历法锚点差异。",
+    "公元纪年按无公元0年的连续年序换算，跨公元前后边界时已作校正。"
+  ],
+  "coordinateLimitations": [
+    "结果使用整数年坐标，不自动解释为公元、民国或其他历史纪年。",
+    "纪元由调用方明确提供；更换纪元会改变全部元会运世位置。",
+    "自定义纪元模式只计算元会运世位置，不附通行值年卦。"
+  ],
+  "HUANGJI_CYCLE_YEARS": {"shi":30,"yun":360,"hui":10800,"yuan":129600},
+  "HUANGJI_CYCLE_COUNTS": {"huiPerYuan":12,"yunPerHui":30,"yunPerYuan":360,"shiPerYun":12,"shiPerYuan":4320,"yearsPerShi":30},
+  "HUANGJI_JINGSHI_SOURCES": [
+    {"title":"《皇极经世》","scope":"元、会、运、世的层级周期框架。"},
+    {"title":"蔡元定《皇极经世指要》","scope":"一元消长之数及元会运世换算的传统整理。"},
+    {"title":"先天六十四卦圆图值年卦通行排法","scope":"会内统卦、运卦、六十年统卦、十年卦和值年卦的层级推演。"},
+    {"title":"《皇极经世书绪言》卷一、卷三","scope":"子半时段及月日时分直卦的经纬层级思路。"}
+  ],
+  "labels": {"yuan":"元","hui":"会","yun":"运","shi":"世"},
+  "coordinateChain": ["{year} - {epochYear} = {elapsedYears}（距纪元已过年数）","{elapsedYears} ÷ 129600 定位第 {yuanIndex} 元，本元内偏移 {offsetInYuan} 年","本元第 {huiIndex} 会、第 {yunIndexInYuan} 运、第 {shiIndexInYuan} 世","本运第 {shiIndexInYun} 世，本世第 {yearIndexInShi} 年"],
+  "standardChain": ["{civilYear}距本元起点已过{offsetInYuan}年，位于第{huiIndex}会（{huiBranch}会）","{governing}统卦第{yunLine}爻变为{yun}运卦","{switchNote}","{sixtyYear}六十年统卦第{decadeLine}爻变为{decade}十年卦；本年轮值{annual}卦"],
+  "normalizedTransition": "{yun}运卦第{sixtyYearLine}爻变为{cardinal}卦，再依六十卦圆图顺取{sixtyYear}六十年统卦",
+  "transition": "{yun}运卦第{sixtyYearLine}爻变为{sixtyYear}六十年统卦"
+}

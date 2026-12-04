@@ -1,13 +1,15 @@
-import { canReplayChinaHistoricalDst, verifyWithCompatPlan } from '../reprompt/compat-runner';
-import { sameJsonValue } from '../json-value';
+import { pillarPositions as positions, pillarLabels as labels } from './bazi/pillar-labels';
+import tables from './bazi/data/bazi-tables.json';
+import { formatSections } from './shared/declarative';
+import { type FortuneTimingMode, type FortuneTimingOptions } from '../router-model/fortune-timing-provider';
+import { sameJsonValue } from '../core/json-value';
 import type { z } from 'zod';
-import type { baziIndependentInput } from '../schema';
-import type { RuntimeContext } from '../runtime-context';
-import { sameSavedBaziData } from './bazi/natal-facts';
+import type { baziIndependentInput } from '../schemas/index';
+import type { RuntimeContext } from '../core/runtime-context';
 import { resolveBaziRules } from './defaults';
-import { calculateBaziPillars, type PillarName } from './bazi/pillars';
+import { calculateBaziPillars } from './bazi/pillars';
 import { buildLocatedBaziDynamicTriggers, calculateBaziFortune, locateBaziFortune } from './bazi/fortune';
-import { calculateBaziTimeRange, calculateUnknownBaziTime, legacyUnknownBaziFortune } from './bazi/unknown-time';
+import { calculateBaziTimeRange, calculateUnknownBaziTime } from './bazi/unknown-time';
 import { baziPromptTask } from './bazi/prompt-options';
 import { buildSchoolConsensusSummary, evaluateBaziSchoolAlgorithms } from './bazi/school-algorithms';
 import { formatSchoolAlgorithmSection } from './school-algorithms';
@@ -25,11 +27,11 @@ import { formatUsefulStrategy, summarizeUsefulStrategy } from './bazi/useful-str
 import { determineUsefulGod, formatUsefulGod } from './bazi/useful-god';
 import { formatPatternEvidence } from './bazi/pattern-evidence';
 import { buildPatternRelations, formatPatternRelations } from './bazi/pattern-relations';
-import { buildCompactFortuneDynamics, formatCompactFortuneDynamics } from './bazi/fortune-compact';
-import { dailyRangeForSnapshot, deriveImplicitDailyRangeAnchorTs, formatBaziDailyRangeBlock, resolveDailyRange, type ResolvedDailyRange } from './daily-range';
+import { buildCompactFortuneDynamics, formatCompactFortuneDynamics, formatDecadalCycleLines } from './bazi/fortune-compact';
+import { formatBaziDailyRangeBlock, resolveDailyRange } from './daily-range';
 import { calculateFortuneShensha, formatFortuneShensha } from './bazi/fortune-shensha';
 import { formatBaziShensha, formatBaziShenshaHits, partitionBaziShensha } from './bazi/shensha';
-import { dedupeExcerpts, formatClassicExcerpts, selectBaziClassics } from './classics';
+import { dedupeExcerpts, formatClassicExcerpts, selectBaziClassics } from './classics/index';
 import { buildMethodSituationDigest } from './situation-digest';
 import { formatBaziClimateMode } from './prompt-format';
 import { loadStaticDataset } from './static-data-loader';
@@ -37,85 +39,35 @@ import { loadStaticDataset } from './static-data-loader';
 type Input = z.infer<typeof baziIndependentInput>;
 type Source = Pick<Input, 'birth' | 'birthRange' | 'gender' | 'referenceTime' | 'timelineYear' | 'dailyRange' | 'rules'>;
 type Options = Input['prompt'];
-const positions: PillarName[] = ['year', 'month', 'day', 'hour'];
-const labels: Record<string, string> = { year: '年柱', month: '月柱', day: '日柱', hour: '时柱' };
-const layerLabels: Record<string, string> = { year: '流年', month: '流月', day: '流日', hour: '流时', dayun: '大运', 'natal-year': '原局年柱', 'natal-month': '原局月柱', 'natal-day': '原局日柱', 'natal-hour': '原局时柱' };
-const baziSchoolLabels: Record<string, string> = { ziping: '子平格局', tiaohou: '穷通调候', mangpai: '盲派', xinpai: '新派旺衰', geju: '格局派' };
+const layerLabels: Record<string, string> = tables.layerLabels;
+const baziSchoolLabels: Record<string, string> = tables.baziSchoolLabels;
 const iso = (timestamp: number) => new Date(timestamp).toISOString();
+
+type RuleLabel = { label: string; options: Record<string, string> };
+const coreRuleLabels = Object.entries(tables.ruleLabels) as [keyof typeof tables.ruleLabels, RuleLabel][];
+const optionalRuleLabels = Object.entries(tables.optionalRules) as [keyof typeof tables.optionalRules,
+  { label: string; options: keyof typeof tables.optionalLabels }][];
+const optionalLabels: Record<string, Record<string, string>> = tables.optionalLabels;
 
 function formatRuleSummary(rules: Input['rules']) {
   const resolved = resolveBaziRules(rules);
-  const tr = (map: Record<string, string>, val: string) => map[val] ?? val;
-  const yearLabels = { lichun: '立春', 'lunar-new-year': '正月初一', dongzhi: '冬至' };
-  const ziHourLabels = { '23:00': '23点换日', 'split-zi': '早晚子分日', '00:00': '0点换日' };
-  const nightZiLabels = { 'next-day': '次日干', 'current-day': '当日干' };
-  const termLabels = { 'exact-instant': '交节瞬时', 'civil-day': '交节当日整日' };
-  const patternLabels = { standard: '常规取格', 'main-qi-first': '本气优先', 'special-first': '外格优先' };
-  const mingGongLabels = { traditional: '古法命宫', 'solar-position': '过宫按节气真太阳', 'ziwei-sync': '紫微同步' };
-  const kongWangLabels = { day: '日柱旬空', 'day-and-year': '年日互换' };
-  const fortuneLabels = { 'exact-3days': '三天折一年（精确）', 'round-day': '三天折一年（取整）', 'whole-day': '三天折一年（取整）', 'year-only': '按年折算' };
-  const earthLabels = { 'follow-fire': '土随火行', 'follow-water': '土随水行', 'follow-wood': '土随木行', independent: '土分阴阳独立' };
-  const optMap: Record<string, string> = {
-    standard: '通行',
-    classic: '古法',
-    'all-stems': '十干均论',
-    'yang-only': '仅论阳干',
-    'yang-stems': '仅论阳干',
-    'all-stems-guandai': '十干带冠带',
-    'year-and-day': '年日并查',
-    'day-only': '仅查日支',
-    'year-only': '仅查年支',
-    nayin: '纳音',
-    'stem-changsheng': '天干长生',
-    'zheng-xuetang': '正学堂',
-    'nayin-and-stem': '纳音兼天干',
-    'classical-geng-yinwu': '古诀甲戊丑未庚辛寅午',
-    'jingji-variant': '京氏变例',
-    'yi-shen': '依神',
-    'hour-only': '仅查时支',
-    'strict-both': '季月纳音同中',
-    yuanhai: '渊海',
-    'day-stem': '日干',
-    ziping: '子平',
-    traditional: '古法',
-    expanded: '扩展',
-    branch: '地支',
-    season: '季月',
-  };
   return [
-    `换年=${tr(yearLabels, resolved.yearBoundary)}`,
-    `子时=${tr(ziHourLabels, resolved.ziHourMode)}`,
-    `晚子时干=${tr(nightZiLabels, resolved.nightZiStemMode)}`,
-    `节气=${tr(termLabels, resolved.solarTermMode)}`,
-    `格局=${tr(patternLabels, resolved.patternMode)}`,
-    `命宫=${tr(mingGongLabels, resolved.mingGongMethod)}`,
-    `辅助宫位=${resolved.includeExtraPalaces ? '开启' : '关闭'}`,
-    `旬空=${tr(kongWangLabels, resolved.kongWangMode)}`,
-    `起运=${tr(fortuneLabels, resolved.fortuneRule)}`,
-    ...(rules?.yangRenMode ? [`羊刃=${tr(optMap, rules.yangRenMode)}`] : []),
-    ...(rules?.shenshaBaseMode ? [`神煞基准=${tr(optMap, rules.shenshaBaseMode)}`] : []),
-    ...(rules?.xueTangMode ? [`学堂=${tr(optMap, rules.xueTangMode)}`] : []),
-    ...(rules?.tianYiMode ? [`天乙=${tr(optMap, rules.tianYiMode)}`] : []),
-    ...(rules?.tianGuanMode ? [`天官=${tr(optMap, rules.tianGuanMode)}`] : []),
-    ...(rules?.hongYanMode ? [`红艳=${tr(optMap, rules.hongYanMode)}`] : []),
-    ...(rules?.tongZiMode ? [`童子=${tr(optMap, rules.tongZiMode)}`] : []),
-    ...(rules?.commanderMode ? [`司令=${tr(optMap, rules.commanderMode)}`] : []),
-    ...(rules?.earthRule ? [`土行长生=${tr(earthLabels, rules.earthRule)}`] : []),
+    ...coreRuleLabels.map(([key, { label, options }]) => {
+      const value = String(resolved[key]);
+      return `${label}=${options[value] ?? value}`;
+    }),
+    ...optionalRuleLabels.flatMap(([key, { label, options }]) => {
+      const value = rules?.[key];
+      return value ? [`${label}=${optionalLabels[options][value] ?? value}`] : [];
+    }),
   ].join('，');
 }
-
-type BaziCompatOptions = { legacyEarthRule?: boolean; legacyAsiaShanghaiDst?: boolean; dailyRangeAnchorTs?: number };
-type LegacyBaziClockOptions = Omit<BaziCompatOptions, 'legacyEarthRule'>;
 
 export async function calculateBaziIndependentData(
   input: Source,
   context?: RuntimeContext,
-  compat?: BaziCompatOptions | boolean,
   savedCurrentTime?: string,
-  legacyClock?: LegacyBaziClockOptions,
 ) {
-  const options: BaziCompatOptions | undefined = typeof compat === 'object' ? compat : legacyClock;
-  const legacyEarthRule = typeof compat === 'boolean' ? compat : options?.legacyEarthRule ?? false;
   const source = {
     ...(input.birth ? { birth: input.birth } : {}),
     ...(input.birthRange ? { birthRange: input.birthRange } : {}),
@@ -125,27 +77,28 @@ export async function calculateBaziIndependentData(
     ...(input.dailyRange ? { dailyRange: input.dailyRange } : {}),
     ...(input.rules ? { rules: input.rules } : {}),
   };
-  const resolvedRules = resolveBaziRules(source.rules);
+  const rangeRules = source.birthRange?.rules;
+  const resolvedRules = resolveBaziRules(rangeRules ? { ...source.rules, ...rangeRules } : source.rules);
   if (source.birthRange) {
-    const { start, end, pillars, ...settings } = source.birthRange;
-    const unknown = await calculateBaziTimeRange({ ...settings, startTimestamp: Date.parse(start), endTimestamp: Date.parse(end) }, source.gender, context?.staticDataset, resolvedRules, legacyEarthRule, options);
+    const { start, end, pillars, rules: _rules, ...settings } = source.birthRange;
+    const unknown = await calculateBaziTimeRange({ ...settings, startTimestamp: Date.parse(start), endTimestamp: Date.parse(end) }, source.gender, context?.staticDataset, resolvedRules);
     if (pillars && unknown.segments.some((segment) => positions.some((position) => segment.pillars[position].ganZhi !== pillars[position]))) throw new Error('出生范围内的干支与所给四柱来源不一致。');
     return { input: source, chart: null, unknown, fortune: null, located: null };
   }
   if (!source.birth) throw new Error('缺少出生资料或出生范围。');
   if (source.birth.clock.kind !== 'exact') {
     const { clock, ...birth } = source.birth;
-    return { input: source, chart: null, unknown: await calculateUnknownBaziTime({ ...birth, ...(clock.kind === 'shichen' ? { shichenIndex: clock.index } : {}) }, source.gender, context?.staticDataset, resolvedRules, undefined, legacyEarthRule, options), fortune: null, located: null };
+    return { input: source, chart: null, unknown: await calculateUnknownBaziTime({ ...birth, ...(clock.kind === 'shichen' ? { shichenIndex: clock.index } : {}) }, source.gender, context?.staticDataset, resolvedRules, undefined), fortune: null, located: null };
   }
-  const baseChart = await calculateBaziPillars({ ...source.birth, clock: source.birth.clock }, source.gender, source.rules, context?.staticDataset, legacyEarthRule, options);
+  const baseChart = await calculateBaziPillars({ ...source.birth, clock: source.birth.clock }, source.gender, source.rules, context?.staticDataset);
   const chart = { ...baseChart, usefulGod: determineUsefulGod(baseChart) };
   const fortune = source.gender && source.birth.clock.kind === 'exact' ? calculateBaziFortune(chart, source.gender, source.rules?.fortuneRule) : null;
   const located = source.referenceTime && fortune
-    ? locateBaziFortune(chart, fortune, Date.parse(source.referenceTime), legacyEarthRule ? { ...resolvedRules, earthRule: undefined } : resolvedRules)
+    ? locateBaziFortune(chart, fortune, Date.parse(source.referenceTime), resolvedRules)
     : null;
   const timeline = source.timelineYear !== undefined && fortune ? (await import('./bazi/fortune-timeline')).calculateFortuneYear(chart, fortune, source.timelineYear) : undefined;
   const dailyAnchorStr = source.referenceTime ?? savedCurrentTime;
-  const dailyAnchorTs = options?.dailyRangeAnchorTs ?? (dailyAnchorStr ? Date.parse(dailyAnchorStr) : NaN);
+  const dailyAnchorTs = dailyAnchorStr ? Date.parse(dailyAnchorStr) : NaN;
   const dailyRange = source.dailyRange
     ? resolveDailyRange(source.dailyRange, Number.isFinite(dailyAnchorTs) ? dailyAnchorTs : undefined)
     : undefined;
@@ -153,22 +106,11 @@ export async function calculateBaziIndependentData(
 }
 type Data = Awaited<ReturnType<typeof calculateBaziIndependentData>>;
 
-export function projectLegacyBaziFortune(saved: unknown, expected: Data) {
-  if (!expected.unknown) return;
-  const unknown = legacyUnknownBaziFortune(
-    (saved as { unknown?: unknown } | null)?.unknown,
-    expected.unknown,
-    expected.input.gender,
-    resolveBaziRules(expected.input.rules).fortuneRule,
-  );
-  if (unknown) return { ...expected, unknown };
-}
-
-function getBaziDynamicTriggers(data: Data, rules: Source['rules'], legacyEarthRule = false) {
+function getBaziDynamicTriggers(data: Data, rules: Source['rules']) {
   if (!data.chart || !data.fortune || (!data.located && !data.timeline)) return undefined;
   const { chart, fortune, located, timeline: savedTimeline } = data;
   const reference = located ? buildLocatedBaziDynamicTriggers(chart, located) : undefined;
-  const shenshaOptions = legacyEarthRule ? { ...resolveBaziRules(rules), earthRule: undefined } : resolveBaziRules(rules);
+  const shenshaOptions = resolveBaziRules(rules);
   const timeline = savedTimeline?.segments.map((item) => {
     const dayun = item.cycle ? fortune.cycles[item.cycle.index].pillar : undefined;
     return {
@@ -182,14 +124,35 @@ function getBaziDynamicTriggers(data: Data, rules: Source['rules'], legacyEarthR
   return { ...(reference ? { reference } : {}), ...(timeline ? { timeline } : {}) };
 }
 
+type NatalEvidence = NonNullable<Data['chart']> | NonNullable<Data['unknown']>['segments'][number];
+
+export function selectBaziNatalClassics(chart: NatalEvidence, options?: {
+  schools?: NonNullable<Options>['schools'];
+  isUnknownTime?: boolean;
+}) {
+  const { pillars, climate, climateDecision, patternEvidence, patternOverview, ordinaryPattern } = chart;
+  return selectBaziClassics(pillars.day.gan, patternOverview.pattern || ordinaryPattern.candidate, pillars.month.zhi, {
+    climateApplicability: climate.applicability,
+    climateMissingInputs: [...new Set(climate.candidates.flatMap(({ missingInputs }) => missingInputs))],
+    climateConflicts: climateDecision.conflicts.map((id) => climate.candidates.find((candidate) => candidate.id === id)?.label ?? '调候候选存在冲突'),
+    patternStatus: patternEvidence.decision?.status,
+    patternReason: patternEvidence.decision?.reason,
+    ...(options?.schools ? { schools: options.schools.map((school) => baziSchoolLabels[school] ?? school) } : {}),
+    ...(options?.isUnknownTime ? { isUnknownTime: true } : {}),
+  });
+}
+
+const formatApproxAge = ({ years, months, days }: { years: number; months: number; days: number }) =>
+  `${years}岁${months ? `${months}月` : ''}${days ? `${days}天` : ''}`;
+
 export const BAZI_COMPACT_TIMING_HEADING = '【岁运动态与格局引动（压平精要）】';
 
 export function renderBaziCompactTiming(data: Data, patternRelations: ReturnType<typeof buildPatternRelations>,
-  question: string, currentTime?: string) {
+  question: string, currentTime?: string, timingMode?: FortuneTimingMode) {
   const { chart, fortune, located } = data;
   if (!chart || !fortune) return '';
   const text = formatCompactFortuneDynamics(buildCompactFortuneDynamics({
-    chart, fortune, patternRelations, question,
+    chart, fortune, patternRelations, question, timingMode,
     ...(located ? { referenceTime: located.timestamp, referenceYear: located.flowYear }
       : { referenceTime: data.input.referenceTime ?? currentTime }),
   }));
@@ -197,7 +160,7 @@ export function renderBaziCompactTiming(data: Data, patternRelations: ReturnType
 }
 
 async function render(data: Data, question: string, options: Options, context?: RuntimeContext,
-  dynamicTriggers?: ReturnType<typeof getBaziDynamicTriggers>, referenceTime?: string) {
+  dynamicTriggers?: ReturnType<typeof getBaziDynamicTriggers>, referenceTime?: string, timingMode?: FortuneTimingMode) {
   const scope = options?.scope ?? 'full';
   const details: Record<string, { description: string; traceHints?: string[] }> | null =
     options?.detailMode === 'full'
@@ -219,35 +182,12 @@ async function render(data: Data, question: string, options: Options, context?: 
     });
     const common = positions.map((position) => `${labels[position]}：${unknown.common[position] ?? `不确定（${unknown.possible[position].join('、')}）`}`).join('；');
     const shichen = unknown.source.shichen, range = data.input.birthRange;
-    const classics = options?.includeClassics
-      ? formatClassicExcerpts(
-          dedupeExcerpts(
-            unknown.segments.flatMap((segment) =>
-              selectBaziClassics(
-                segment.pillars.day.gan,
-                segment.patternOverview.pattern || segment.ordinaryPattern.candidate,
-                segment.pillars.month.zhi,
-                {
-                  climateApplicability: segment.climate.applicability,
-                  climateMissingInputs: [...new Set(segment.climate.candidates.flatMap((c) => c.missingInputs))],
-                  climateConflicts: segment.climateDecision.conflicts.map(
-                    (id) => segment.climate.candidates.find((c) => c.id === id)?.label ?? '调候候选存在冲突',
-                  ),
-                  patternStatus: segment.patternEvidence.decision?.status,
-                  patternReason: segment.patternEvidence.decision?.reason,
-                  schools: options.schools?.map((s) => baziSchoolLabels[s] ?? s),
-                  isUnknownTime: true,
-                },
-              ),
-            ),
-          ),
-          '典籍片段',
-          { showEmptyNote: true },
-        )
-      : '';
+    const classics = options?.includeClassics ? formatClassicExcerpts(
+      dedupeExcerpts(unknown.segments.flatMap((segment) =>
+        selectBaziNatalClassics(segment, { schools: options.schools, isUnknownTime: true }))),
+      '典籍片段', { showEmptyNote: true },
+    ) : '';
     const genderLabel = data.input.gender === 'male' ? '乾造（男）' : data.input.gender === 'female' ? '坤造（女）' : '';
-    const formatApproxAge = (age: { years: number; months: number; days: number }) =>
-      `${age.years}岁${age.months ? `${age.months}月` : ''}${age.days ? `${age.days}天` : ''}`;
     const approxFortune = unknown.approximateFortune;
     const approxFortuneSection = approxFortune
       ? `【参考大运（区间估算，非精确起运）】\n${approxFortune.direction === 'forward' ? '顺行' : '逆行'}；起运岁数约 ${formatApproxAge(approxFortune.minStartAge)} 至 ${formatApproxAge(approxFortune.maxStartAge)}（${approxFortune.limitation}）；十二步大运：${approxFortune.cycles.map((c) => `${c.ganZhi}${c.pillar?.tenGod ? `(${c.pillar.tenGod})` : ''}`).join(' → ')}。`
@@ -303,15 +243,6 @@ async function render(data: Data, question: string, options: Options, context?: 
         : '四柱明字五行俱全';
     return `五行分布：${countsText}；${missingText}。`;
   })();
-  const cycles = fortune?.cycles.map((cycle) => {
-    const branchGod = cycle.pillar.hiddenStems[0]?.tenGod ?? '';
-    const startYear = new Date(cycle.startTimestamp + 8 * 3_600_000).getUTCFullYear();
-    const endYear = new Date(cycle.endTimestamp + 8 * 3_600_000).getUTCFullYear();
-    const meta = `${cycle.pillar.tenGod}/${branchGod}，${cycle.pillar.naYin}，${cycle.pillar.lifeStage}`;
-    return options?.detailMode === 'full'
-      ? `${cycle.index + 1}：${cycle.ganZhi}（${meta}），${iso(cycle.startTimestamp)} 至 ${iso(cycle.endTimestamp)}（终点不含）`
-      : `${cycle.index + 1}：${cycle.ganZhi}（${meta}），${startYear}–${endYear}年`;
-  });
   const layerOrder = ['dayun', 'year', 'month', 'day', 'hour'] as const;
   const scopeIndex = scope === 'full' ? 4 : scope === 'natal' ? -1 : layerOrder.indexOf(scope);
   const activeLayers = located && scopeIndex >= 0 ? [
@@ -352,16 +283,21 @@ async function render(data: Data, question: string, options: Options, context?: 
       })()
     : '';
   const patternRelations = buildPatternRelations({ pillars: chart.pillars, strength: chart.strength, patternOverview: chart.patternOverview, ordinaryPattern: chart.ordinaryPattern, usefulGod: chart.usefulGod });
-  const compactFortuneSection = scope === 'full' ? renderBaziCompactTiming(data, patternRelations, question, referenceTime) : '';
-  const fortuneSection = scope !== 'full'
-    ? ''
-    : fortune
-      ? isFull
-        ? `【大运】\n${fortune.rule}\n${fortune.direction === 'forward' ? '顺行' : '逆行'}；起运 ${iso(fortune.firstTimestamp)}；年龄 ${fortune.startAge.years}年${fortune.startAge.months}月${fortune.startAge.days}日${fortune.startAge.hours}小时${fortune.startAge.minutes}分。\n${cycles!.join('\n')}`
-        : compactFortuneSection
-          ? `【大运】\n${fortune.direction === 'forward' ? '顺行' : '逆行'}；起运 ${new Date(fortune.firstTimestamp + 8 * 3_600_000).getUTCFullYear()}年（${fortune.startAge.years}年${fortune.startAge.months}月${fortune.startAge.days}日）。`
-          : `【大运】\n${fortune.direction === 'forward' ? '顺行' : '逆行'}；起运 ${new Date(fortune.firstTimestamp + 8 * 3_600_000).getUTCFullYear()}年（${fortune.startAge.years}年${fortune.startAge.months}月${fortune.startAge.days}日）。\n${[cycles!.slice(0, 4).join('；'), cycles!.slice(4, 8).join('；'), cycles!.slice(8, 12).join('；')].filter(Boolean).join('\n')}`
-      : '【大运】\n未计算：需要明确出生时分秒及性别。';
+  const compactFortuneSection = scope === 'full' ? renderBaziCompactTiming(data, patternRelations, question, referenceTime, timingMode) : '';
+  let fortuneSection = '';
+  if (scope === 'full') {
+    if (!fortune) fortuneSection = '【大运】\n未计算：需要明确出生时分秒及性别。';
+    else {
+      const { years, months, days, hours, minutes } = fortune.startAge;
+      const direction = fortune.direction === 'forward' ? '顺行' : '逆行';
+      const age = `${years}年${months}月${days}日`;
+      const startYear = new Date(fortune.firstTimestamp + 8 * 3_600_000).getUTCFullYear();
+      const lines = isFull
+        ? [fortune.rule, `${direction}；起运 ${iso(fortune.firstTimestamp)}；年龄 ${age}${hours}小时${minutes}分。`, ...formatDecadalCycleLines(fortune.cycles, true)]
+        : [`${direction}；起运 ${startYear}年（${age}）。`, ...(!compactFortuneSection ? formatDecadalCycleLines(fortune.cycles) : [])];
+      fortuneSection = `【大运】\n${lines.join('\n')}`;
+    }
+  }
   const referenceTriggers = scopeIndex >= 0 && dynamicTriggers?.reference
     ? formatBaziDynamicTriggers(dynamicTriggers.reference, scopeIndex) : '';
   const timelineSection = scope === 'full' && 'timeline' in data && data.timeline ? `【${data.timeline.year}立春年流月时间线】\n${data.timeline.segments.map((item) => {
@@ -430,26 +366,7 @@ async function render(data: Data, question: string, options: Options, context?: 
     selectedSection,
     fortuneShenshaText ? `【岁运神煞】\n${fortuneShenshaText}` : '',
     options?.includeClassics
-      ? formatClassicExcerpts(
-          selectBaziClassics(
-            chart.pillars.day.gan,
-            chart.patternOverview.pattern || chart.ordinaryPattern.candidate,
-            chart.pillars.month.zhi,
-            {
-              climateApplicability: chart.climate.applicability,
-              climateMissingInputs: [...new Set(chart.climate.candidates.flatMap((c) => c.missingInputs))],
-              climateConflicts: chart.climateDecision.conflicts.map(
-                (id) => chart.climate.candidates.find((c) => c.id === id)?.label ?? '调候候选存在冲突',
-              ),
-              patternStatus: chart.patternEvidence.decision?.status,
-              patternReason: chart.patternEvidence.decision?.reason,
-              schools: options.schools?.map((s) => baziSchoolLabels[s] ?? s),
-            },
-          ),
-          '典籍片段',
-          { showEmptyNote: true },
-        )
-      : '',
+      ? formatClassicExcerpts(selectBaziNatalClassics(chart, options), '典籍片段', { showEmptyNote: true }) : '',
     (() => {
       const schoolEvals = evaluateBaziSchoolAlgorithms(chart, options?.schools);
       const consensus = buildSchoolConsensusSummary(schoolEvals);
@@ -460,21 +377,19 @@ async function render(data: Data, question: string, options: Options, context?: 
     `【任务】\n结合用户问题与上述旺衰、格局成败、兼带外象、调候用神及岁运引动综合推演，区分盘面事实、传统取象与条件性推论，指出必要的反证与资料缺口；未在盘面直接给出的具体应期日期与现实结果，不得将其当成已经算出的结论。双人合盘需另用八字合盘。${triggerEvidence ? `\n${triggerEvidence}` : ''}`,
     `【问题】\n${question}`,
   ];
-  const text = sections.filter(Boolean).join('\n\n');
+  const text = formatSections(sections.map((body) => ({ lines: [body] })));
   return { text };
 }
 
-export async function baziIndependent(input: Input, context?: RuntimeContext, savedCurrentTime?: string, options?: { legacyAsiaShanghaiDst?: boolean; dailyRangeAnchorTs?: number }) {
-  const data = await calculateBaziIndependentData(input, context, options, savedCurrentTime);
+export async function baziIndependent(input: Input, context?: RuntimeContext, savedCurrentTime?: string, { timingMode }: FortuneTimingOptions = {}) {
+  const data = await calculateBaziIndependentData(input, context, savedCurrentTime);
   if (!data.chart) {
     const approx = data.unknown!.approximateFortune;
-    const fmtAge = (age: { years: number; months: number; days: number }) =>
-      `${age.years}岁${age.months ? `${age.months}月` : ''}${age.days ? `${age.days}天` : ''}`;
     return { data, summary: { title: '八字出生时段', tags: [data.input.birthRange ? '指定出生范围' : data.unknown!.source.shichen ? '指定时辰' : '未知时辰', `${data.unknown!.segments.length} 个候选时段`],
       lines: [
         '候选时段不能当作已确定的出生时间。',
         approx
-          ? `未计算精确起运；区间参考起运约 ${fmtAge(approx.minStartAge)}～${fmtAge(approx.maxStartAge)}（十二步大运干支已定）。`
+          ? `未计算精确起运；区间参考起运约 ${formatApproxAge(approx.minStartAge)}～${formatApproxAge(approx.maxStartAge)}（十二步大运干支已定）。`
           : '未计算精确起运。',
       ] }, prompt: await render(data, input.question, input.prompt, context) };
   }
@@ -482,58 +397,11 @@ export async function baziIndependent(input: Input, context?: RuntimeContext, sa
   const dynamicTriggers = getBaziDynamicTriggers(data, input.rules);
   return { data, ...(dynamicTriggers ? { dynamicTriggers } : {}), summary: { title: '八字命盘', tags: positions.map((position) => data.chart.pillars[position].ganZhi),
     lines: [data.chart.basis.precision === 'shichen' ? '时辰使用中点，不能代表整个时段。' : '已按明确出生时分秒排盘。', data.fortune ? '已计算十二步大运。' : '未计算大运。', data.located ? '已定位指定时刻岁运。' : '未指定岁运时刻。'] },
-    prompt: await render(data, input.question, input.prompt, context, dynamicTriggers, input.currentTime ?? savedCurrentTime) };
+    prompt: await render(data, input.question, input.prompt, context, dynamicTriggers, input.currentTime ?? savedCurrentTime, timingMode) };
 }
 
-export async function promptForBaziIndependent(data: unknown, input: Source, question: string, options: Options, context?: RuntimeContext, savedCurrentTime?: string, referenceTime = savedCurrentTime) {
-  const savedRange = (data as { dailyRange?: ResolvedDailyRange } | null)?.dailyRange;
-  const matches = (rebuilt: Data) => {
-    if ('dailyRange' in rebuilt && rebuilt.dailyRange) rebuilt = { ...rebuilt, dailyRange: dailyRangeForSnapshot(savedRange, rebuilt.dailyRange) };
-    if (sameSavedBaziData(data, rebuilt)) return true;
-    const legacy = projectLegacyBaziFortune(data, rebuilt);
-    return legacy !== undefined && sameSavedBaziData(data, legacy);
-  };
-  const expected = await calculateBaziIndependentData(input, context, undefined, savedCurrentTime);
-  if (sameJsonValue(data, expected) || matches(expected)) {
-    return render(expected, question, options, context, getBaziDynamicTriggers(expected, input.rules), referenceTime);
-  }
-  const saved = data as {
-    chart?: {
-      pillars?: { day?: Record<string, unknown> };
-      natalFacts?: { relations?: Array<{ kind?: unknown }> };
-    } | null;
-    unknown?: { segments?: Array<{ pillars?: { day?: Record<string, unknown> } }> } | null;
-  } | null;
-  const lacksPillarEarthRule = resolveBaziRules(input.rules).earthRule !== 'follow-fire' && Boolean(
-    (saved?.chart?.pillars?.day && !Object.hasOwn(saved.chart.pillars.day, 'earthRule'))
-    || (Array.isArray(saved?.unknown?.segments) && saved.unknown.segments.length > 0
-      && saved.unknown.segments.every((seg) => seg?.pillars?.day && !Object.hasOwn(seg.pillars.day, 'earthRule'))),
-  );
-  const savedRelations = saved?.chart?.natalFacts?.relations;
-  const oldRelationFormat = Array.isArray(savedRelations) && savedRelations.length > 0
-    && savedRelations.every((relation) => relation && !Object.hasOwn(relation, 'kind'))
-    && Boolean(expected.chart?.natalFacts.relations.some((relation) => Object.hasOwn(relation, 'kind')));
-  const derivedAnchorTs = lacksPillarEarthRule || oldRelationFormat
-    ? deriveImplicitDailyRangeAnchorTs(data, input.dailyRange, input.referenceTime)
-    : undefined;
-  const canUseLegacyDst = canReplayChinaHistoricalDst(input.birth?.timeZoneId, input.birthRange?.timeZoneId);
-  const plan = (): BaziCompatOptions[] => [
-    ...(lacksPillarEarthRule ? [{ legacyEarthRule: true, legacyAsiaShanghaiDst: false }] : []),
-    ...(derivedAnchorTs !== undefined ? [{ legacyEarthRule: false, legacyAsiaShanghaiDst: false, dailyRangeAnchorTs: derivedAnchorTs }] : []),
-    ...(canUseLegacyDst ? [{ legacyEarthRule: false, legacyAsiaShanghaiDst: true }] : []),
-    ...(canUseLegacyDst && derivedAnchorTs !== undefined ? [{ legacyEarthRule: false, legacyAsiaShanghaiDst: true, dailyRangeAnchorTs: derivedAnchorTs }] : []),
-    ...(lacksPillarEarthRule && canUseLegacyDst ? [{ legacyEarthRule: true, legacyAsiaShanghaiDst: true }] : []),
-    ...(lacksPillarEarthRule && derivedAnchorTs !== undefined ? [{ legacyEarthRule: true, legacyAsiaShanghaiDst: false, dailyRangeAnchorTs: derivedAnchorTs }] : []),
-  ];
-  const verified = await verifyWithCompatPlan<{ chart: Data; compat?: BaziCompatOptions }, BaziCompatOptions>(
-    { chart: expected }, false, plan, async (compat) => {
-      const chart = await calculateBaziIndependentData(input, context, compat, savedCurrentTime);
-      return matches(chart) ? { chart, compat } : undefined;
-    },
-  );
-  if (verified) {
-    const { chart, compat } = verified;
-    return render(chart, question, options, context, getBaziDynamicTriggers(chart, input.rules, compat?.legacyEarthRule), referenceTime);
-  }
-  throw new Error('八字预览结果与出生资料或岁运时刻不一致。');
+export async function promptForBaziIndependent(data: unknown, input: Source, question: string, options: Options, context?: RuntimeContext, savedCurrentTime?: string, referenceTime = savedCurrentTime, timingMode?: FortuneTimingMode) {
+  const expected = await calculateBaziIndependentData(input, context, savedCurrentTime);
+  if (!sameJsonValue(data, expected)) throw new Error('八字预览结果与出生资料或岁运时刻不一致。');
+  return render(expected, question, options, context, getBaziDynamicTriggers(expected, input.rules), referenceTime, timingMode);
 }

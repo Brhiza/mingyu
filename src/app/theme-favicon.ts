@@ -1,5 +1,5 @@
 import { APP_SEAL_CHAR } from '../brand-config';
-import { getSkinLogoUrl } from '../remote-assets';
+import { getSkinLogoUrl } from '../web/remote-assets';
 
 export interface ThemeFaviconColors {
   accent: string;

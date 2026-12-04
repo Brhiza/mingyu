@@ -9,9 +9,9 @@
   // Zod v4 uses this relative specifier for its locale barrel. Wrangler aliases exact specifiers.
   "alias": { "../locales/index.js": "./scripts/stubs/zod-locales.ts" },
   "assets": {
-    "directory": "./dist-independent",
+    "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/api", "/api/*", "/mcp", "/mcp/*", "/sse", "/sse/"],
+    "run_worker_first": ["/api", "/api/*", "/mcp", "/mcp/*"],
     "not_found_handling": "single-page-application"
   }
 }

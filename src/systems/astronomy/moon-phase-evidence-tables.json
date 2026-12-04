@@ -1,0 +1,20 @@
+{
+  "PRINCIPAL_PHASES": [
+    {"angle":0,"name":"朔"},
+    {"angle":90,"name":"上弦"},
+    {"angle":180,"name":"望"},
+    {"angle":270,"name":"下弦"}
+  ],
+  "EIGHT_PHASE_NAMES": ["新月","蛾眉月","上弦月","盈凸月","满月","亏凸月","下弦月","残月"],
+  "method": "以日月地心黄经差计算 0-360° 月相角；以日月地心黄经、黄纬和距离计算球面角距及月面照明比例；前后朔弦望按平均朔望月估计初值后二分求根至 1 秒区间",
+  "limitations": [
+    "月龄由相位角按平均朔望月线性换算，只是便于理解的近似值，不等于从真实朔时刻起算的严格月龄。",
+    "照明比例采用地心几何近似，未加入地形、视差、大气和观测地点条件；不得用于月食可见性判断。",
+    "求根到 1 秒只表示数值区间，实际精度仍受底层日月星历模型限制，不宣称达到 JPL 或观测级精度。"
+  ],
+  "limitationFacts": [
+    {"id":"mean-age","type":"平均月龄近似","steps":["angle-illumination"],"sources":["平均朔望月 29.530588861 日"]},
+    {"id":"illumination","type":"几何照明近似","steps":["angle-illumination"],"sources":["月相照明几何公式"]},
+    {"id":"ephemeris","type":"星历精度边界","steps":["positions","previous-principal","next-principal"],"sources":["二分求根区间说明"]}
+  ]
+}

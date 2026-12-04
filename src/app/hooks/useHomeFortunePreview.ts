@@ -1,9 +1,10 @@
 import * as React from 'react';
 import { warnDev } from '../../lib/dev-log';
-import type { PersonalCase } from '../../v2-ui/cases-store';
+import type { PersonalCase } from '../../web/workspace/cases-store';
 import {
   buildFortuneCacheKey,
   getCachedFortuneResult,
+  getLegacyFortuneCacheKeys,
   loadFortuneDataOnly,
   readCachedHomeFortunePreview,
   type HomeFortunePreview,
@@ -16,57 +17,36 @@ export function useHomeFortunePreview(activeCase: PersonalCase | null, enabled =
   const year = now.getFullYear();
   const month = now.getMonth() + 1;
   const day = now.getDate();
-
-  const activePersonalizedCase = React.useMemo(
-    () =>
-      activeCase && (activeCase.reverseSource || (activeCase.year && activeCase.month && activeCase.day))
-        ? activeCase
-        : null,
-    [activeCase],
+  const hasBirth = activeCase && (activeCase.reverseSource || (activeCase.year && activeCase.month && activeCase.day));
+  const selectedCase = hasBirth ? activeCase : null;
+  const params = React.useMemo(
+    () => ({ scope: 'daily' as const, year, month, day, selectedCase }),
+    [year, month, day, selectedCase],
   );
-
-  const cacheKey = React.useMemo(
-    () =>
-      enabled ? buildFortuneCacheKey({
-        scope: 'daily',
-        year,
-        month,
-        day,
-        selectedCase: activePersonalizedCase,
-      }) : null,
-    [year, month, day, activePersonalizedCase, enabled],
-  );
+  const cacheKey = enabled ? buildFortuneCacheKey(params) : null;
+  const legacyKeys = React.useMemo(() => getLegacyFortuneCacheKeys(params), [params, cacheKey]);
 
   const [preview, setPreview] = React.useState<HomeFortunePreview | null>(() =>
-    cacheKey ? readCachedHomeFortunePreview(cacheKey) : null,
+    cacheKey ? readCachedHomeFortunePreview(cacheKey, legacyKeys) : null,
   );
 
   React.useEffect(() => {
     if (!cacheKey) return;
-    const fullCached = getCachedFortuneResult(cacheKey);
-    if (fullCached) {
-      setPreview(fullCached.preview);
+    const full = getCachedFortuneResult(cacheKey);
+    if (full) {
+      setPreview(full.preview);
       return;
     }
+    setPreview(readCachedHomeFortunePreview(cacheKey, legacyKeys));
 
-    setPreview(readCachedHomeFortunePreview(cacheKey));
     let cancelled = false;
+    let cancelScheduled: (() => void) | undefined;
     const warm = () => {
       if (cancelled) return;
-      void loadFortuneDataOnly({
-        scope: 'daily',
-        year,
-        month,
-        day,
-        selectedCase: activePersonalizedCase,
-      }, { previewOnly: true }).then((entry) => {
-        if (!cancelled) setPreview(entry.preview);
-      }).catch((err) => {
-        if (!cancelled) warnDev('useHomeFortunePreview', '计算首页运势预览失败', err);
-      });
+      void loadFortuneDataOnly(params, { previewOnly: true })
+        .then((entry) => { if (!cancelled) setPreview(entry.preview); })
+        .catch((error) => { if (!cancelled) warnDev('useHomeFortunePreview', '计算首页运势预览失败', error); });
     };
-
-    let cancelScheduled: (() => void) | undefined;
     if (typeof window.requestIdleCallback === 'function') {
       const id = window.requestIdleCallback(warm, { timeout: 1500 });
       cancelScheduled = () => window.cancelIdleCallback?.(id);
@@ -80,7 +60,7 @@ export function useHomeFortunePreview(activeCase: PersonalCase | null, enabled =
       cancelled = true;
       cancelScheduled?.();
     };
-  }, [activePersonalizedCase, cacheKey, day, month, year]);
+  }, [cacheKey, legacyKeys, params]);
 
   return enabled ? preview : null;
 }

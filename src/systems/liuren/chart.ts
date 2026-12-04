@@ -1,10 +1,8 @@
+import chartRules from './data/chart-rules.json';
 // 大六壬课盘：共用 V2 历法，按天地盘、四课、九宗门和三传计算。
 import type { LiurenData, LiurenShehaiMode, LiurenTransmission } from './types';
 import {
   getDivinationTime,
-  getLegacyDivinationTime,
-  getLegacyMonthLeaderByZhongqi,
-  getLegacySolarTermName,
   getMonthLeaderByZhongqi,
   getSolarTermName,
   getVoidBranches,
@@ -49,13 +47,10 @@ export function resolveLiurenLessonChart(context: ResolveTransmissionContext, xu
   return { fourLessons, initialResult, transmissionBranches: [chu, zhong, mo] };
 }
 
-export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, options?: NoblemanDayNightSettings & { guiRenTable?: LiurenGuiRenTable; shehaiMode?: LiurenShehaiMode; sunlight?: SunlightAt; legacyCalendar?: boolean }): LiurenChart {
+export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, options?: NoblemanDayNightSettings & { guiRenTable?: LiurenGuiRenTable; shehaiMode?: LiurenShehaiMode; sunlight?: SunlightAt }): LiurenChart {
   const guiRenTable: LiurenGuiRenTable = options?.guiRenTable ?? 'jia-wu-geng-chou-wei';
-  const readTime = options?.legacyCalendar ? getLegacyDivinationTime : getDivinationTime;
-  const readLeader = options?.legacyCalendar ? getLegacyMonthLeaderByZhongqi : getMonthLeaderByZhongqi;
-  const readTermName = options?.legacyCalendar ? getLegacySolarTermName : getSolarTermName;
-  const clock = readTime(customDate);
-  const actual = termReferenceDate ? readTime(termReferenceDate) : clock;
+  const clock = getDivinationTime(customDate);
+  const actual = termReferenceDate ? getDivinationTime(termReferenceDate) : clock;
   const { timestamp, timezoneOffsetMinutes } = clock;
   const ganzhi = { ...clock.ganzhi, year: actual.ganzhi.year, month: actual.ganzhi.month };
   const dayStem = ganzhi.day.charAt(0);
@@ -64,7 +59,7 @@ export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, 
   const hourBranch = ganzhi.hour.charAt(1);
   const termTimestamp = termReferenceDate?.getTime() ?? timestamp;
   const { dayNight, basis, rule } = resolveNoblemanDayNight(termTimestamp, hourBranch, options, options?.sunlight);
-  const monthLeader = readLeader(termTimestamp);
+  const monthLeader = getMonthLeaderByZhongqi(termTimestamp);
   const noblemanBranch = getNoblemanBranch(dayStem, dayNight, guiRenTable);
   const xunKong = getVoidBranches(ganzhi.day);
   const heavenlyPlate = placeLiurenXunStems(buildHeavenlyPlate({
@@ -83,12 +78,10 @@ export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, 
   const [chu, zhong, mo] = transmissionBranches;
   const transmissionPattern = getTransmissionPattern(chu, zhong, mo, initialResult.rule);
   const transmissionStages: LiurenTransmission['stage'][] = ['初传', '中传', '末传'];
-  const stemToNativeBranch: Record<string, string> = {
-    甲: '寅', 乙: '卯', 丙: '巳', 丁: '午', 戊: '辰', 己: '未', 庚: '申', 辛: '酉', 壬: '亥', 癸: '子',
-  };
+  const stemToNativeBranch: Record<string, string> = chartRules.stemToNativeBranch;
+  const dayStemBranch = stemToNativeBranch[dayStem] ?? dayStemResidence;
   const threeTransmissions = transmissionBranches.map((branch, index) => {
     const plateItem = getPlateItemByBranch(heavenlyPlate, branch);
-    const dayStemBranch = stemToNativeBranch[dayStem] ?? dayStemResidence;
     const referenceBranch = index === 0 ? dayStemBranch : transmissionBranches[index - 1];
     const relation = describeRelation(branch, referenceBranch);
     const wuxing = getBranchWuxing(branch);
@@ -110,7 +103,7 @@ export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, 
     };
   });
   const classicalRules = options?.shehaiMode === 'meng-zhong-ji' && initialResult.rule.includes('涉害')
-    ? [{ source: '《六壬指南》', rule: initialResult.rule, category: '取传', summary: '见机察微，先比较所临地盘孟仲季，同类再比较涉害深度，复等取干支上神。' }]
+    ? [{ source: chartRules.shehai.source, rule: initialResult.rule, category: chartRules.shehai.category, summary: chartRules.shehai.summary }]
     : resolveLiurenClassicalRules(initialResult.rule);
 
   const transmissionDetail = buildTransmissionDetail(
@@ -183,28 +176,11 @@ export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, 
   });
 
   // 为入传天将附加可核验的基础属性。
-  const tianJiangProps = threeTransmissions.reduce<
-    Record<
-      string,
-      {
-        wuxing: string;
-        yinYang: string;
-        category: string;
-        description?: string;
-      }
-    >
-  >((acc, t) => {
-    const attr = TIANJIANG_ATTRIBUTES[t.god as TianJiangName];
-    if (attr) {
-      acc[t.god] = {
-        wuxing: attr.wuxing,
-        yinYang: attr.yinYang,
-        category: attr.category,
-        description: attr.description,
-      };
-    }
-    return acc;
-  }, {});
+  const tianJiangProps: LiurenData['tianJiangProps'] = {};
+  for (const { god } of threeTransmissions) {
+    const attributes = TIANJIANG_ATTRIBUTES[god as TianJiangName];
+    if (attributes) tianJiangProps[god] = { ...attributes };
+  }
 
   const result: LiurenData = {
     ganzhi,
@@ -231,7 +207,7 @@ export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, 
     threeTransmissions,
     patternTags,
     classicalRules,
-    lessonSummary: `${lessonSummary} 当前节气为${readTermName(termTimestamp)}。`,
+    lessonSummary: `${lessonSummary} 当前节气为${getSolarTermName(termTimestamp)}。`,
     transmissionSummary,
     guaTi,
     guaTiFacts,

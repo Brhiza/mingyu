@@ -1,0 +1,21 @@
+{
+  "perfectionLabels": {
+    "perfects": "成相",
+    "prohibited": "阻碍",
+    "frustrated": "另行成相",
+    "refranation": "退行失约",
+    "sign_exit_before_perfection": "成相前出座"
+  },
+  "receptionDignities": {
+    "rulership": "domicile",
+    "exaltation": "exaltation",
+    "triplicity": "triplicity",
+    "term": "term",
+    "face": "face"
+  },
+  "classics": {"showEmptyNote":true,"emptyNote":"当前卜卦占星暂未收录额外原典链接；请严格依古典七星与实算星历审盘。"},
+  "school": {"heading":"解读流派","basisLabel":"传统依据"},
+  "task": "严格依古典卜卦准则依次评估审盘警示、征象星尊贵强弱、入相/光线传递与互容接纳是否成事，给出明确结论与建议。",
+  "noPlanetaryHour": "当前高纬度无常规日出日落周期，无法计算行星时（免予强行否定合根性）",
+  "mirrors": {"antiscia":"映点","contraAntiscia":"反映点"}
+}

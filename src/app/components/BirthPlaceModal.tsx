@@ -5,7 +5,7 @@ import {
   findCascadeDistrictByPlace,
   getBirthPlaceCascadeIndex,
   type CascadeDistrictOption,
-} from '../../v2-ui/birth-place-index';
+} from '../../web/workspace/birth-place-index';
 import {
   Button,
   Dialog,
@@ -16,11 +16,29 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
-} from '../../components/ui';
+} from '../../components/ui/index';
 import { cn } from '../../lib/utils';
-import { closePlaceModalSession, type PlaceModalSession } from '../modal-bus';
+import { useWorkspaceModals, type PlaceModalSession } from '../contexts/WorkspaceModalContext';
+
+function PlaceColumn<Item extends { id: string; label: string }>({ label, options, selected, onSelect }: {
+  label: string; options: readonly Item[]; selected: string; onSelect: (item: Item) => void;
+}) {
+  return (
+    <div className="flex h-75 min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-muted">
+      <strong className="shrink-0 border-b border-border bg-card px-3 py-2 text-xs text-muted-foreground">{label}</strong>
+      <div className="flex-1 overflow-y-auto p-1">
+        {options.map(item => (
+          <button key={item.id} type="button" data-selected={item.id === selected ? 'true' : undefined}
+            className="block w-full cursor-pointer rounded-lg px-2.5 py-1.5 text-left text-xs text-card-foreground hover:bg-hover data-[selected=true]:bg-accent data-[selected=true]:font-bold data-[selected=true]:text-accent-foreground"
+            onClick={() => onSelect(item)}>{item.label}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export function BirthPlaceModal({ session }: { session: PlaceModalSession }) {
+  const modals = useWorkspaceModals();
   const index = React.useMemo(() => getBirthPlaceCascadeIndex(), []);
   const [searchQuery, setSearchQuery] = React.useState('');
   const [draftProvinceId, setDraftProvinceId] = React.useState('');
@@ -86,20 +104,21 @@ export function BirthPlaceModal({ session }: { session: PlaceModalSession }) {
   const handleConfirm = () => {
     const matched = draftDistrictId ? index.districtById.get(draftDistrictId) : undefined;
     if (!matched) return;
+    if (modals.getSnapshot().place?.key !== session.key) return;
     session.options.onConfirm?.(buildSelectionFromDistrict(matched));
-    closePlaceModalSession(session.key);
+    modals.close('place', session.key);
   };
 
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) closePlaceModalSession(session.key);
+        if (!open) modals.close('place', session.key);
       }}
     >
       <DialogContent
         layer="nested"
-        className="birth-place-modal-card max-w-[780px]"
+        className="birth-place-modal-card w-[min(860px,_100%)] flex flex-col overflow-hidden max-w-[780px]"
         aria-labelledby="birth-place-modal-title"
       >
         <DialogHeader>
@@ -154,106 +173,27 @@ export function BirthPlaceModal({ session }: { session: PlaceModalSession }) {
             </div>
           ) : (
             <div ref={cascadeRef} className="grid grid-cols-3 gap-2.5">
-              {/* 第一列：省份 */}
-              <div className="flex h-[300px] flex-col overflow-hidden rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)]">
-                <div className="shrink-0 border-b border-[var(--border-soft)] bg-[var(--surface-base)] px-3 py-2 text-xs font-extrabold text-[var(--text-muted)]">
-                  省份 / 区域
-                </div>
-                <div className="flex-1 overflow-y-auto p-1">
-                  {index.provinces.map((prov) => {
-                    const active = prov.id === draftProvinceId;
-                    return (
-                      <button
-                        key={prov.id}
-                        type="button"
-                        data-selected={active ? 'true' : undefined}
-                        onClick={() => {
-                          setDraftProvinceId(prov.id);
-                          const firstCity = prov.cities[0];
-                          setDraftCityId(firstCity?.id ?? '');
-                          setDraftDistrictId(firstCity?.districts[0]?.id ?? '');
-                        }}
-                        className={cn(
-                          'block w-full rounded-lg border-0 px-2.5 py-1.5 text-left text-xs cursor-pointer transition-colors',
-                          active
-                            ? 'bg-[var(--state-selected-surface-strong)] font-bold text-[var(--state-selected-text)]'
-                            : 'bg-transparent text-[var(--text-primary)] hover:bg-[var(--state-hover-surface)]',
-                        )}
-                      >
-                        {prov.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 第二列：城市 */}
-              <div className="flex h-[300px] flex-col overflow-hidden rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)]">
-                <div className="shrink-0 border-b border-[var(--border-soft)] bg-[var(--surface-base)] px-3 py-2 text-xs font-extrabold text-[var(--text-muted)]">
-                  城市 / 国家
-                </div>
-                <div className="flex-1 overflow-y-auto p-1">
-                  {cityOptions.map((city) => {
-                    const active = city.id === draftCityId;
-                    return (
-                      <button
-                        key={city.id}
-                        type="button"
-                        data-selected={active ? 'true' : undefined}
-                        onClick={() => {
-                          setDraftCityId(city.id);
-                          setDraftDistrictId(city.districts[0]?.id ?? '');
-                        }}
-                        className={cn(
-                          'block w-full rounded-lg border-0 px-2.5 py-1.5 text-left text-xs cursor-pointer transition-colors',
-                          active
-                            ? 'bg-[var(--state-selected-surface-strong)] font-bold text-[var(--state-selected-text)]'
-                            : 'bg-transparent text-[var(--text-primary)] hover:bg-[var(--state-hover-surface)]',
-                        )}
-                      >
-                        {city.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 第三列：区县 */}
-              <div className="flex h-[300px] flex-col overflow-hidden rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)]">
-                <div className="shrink-0 border-b border-[var(--border-soft)] bg-[var(--surface-base)] px-3 py-2 text-xs font-extrabold text-[var(--text-muted)]">
-                  区县 / 城市点
-                </div>
-                <div className="flex-1 overflow-y-auto p-1">
-                  {districtOptions.map((dist) => {
-                    const active = dist.id === draftDistrictId;
-                    return (
-                      <button
-                        key={dist.id}
-                        type="button"
-                        data-selected={active ? 'true' : undefined}
-                        onClick={() => setDraftDistrictId(dist.id)}
-                        className={cn(
-                          'block w-full rounded-lg border-0 px-2.5 py-1.5 text-left text-xs cursor-pointer transition-colors',
-                          active
-                            ? 'bg-[var(--state-selected-surface-strong)] font-bold text-[var(--state-selected-text)]'
-                            : 'bg-transparent text-[var(--text-primary)] hover:bg-[var(--state-hover-surface)]',
-                        )}
-                      >
-                        {dist.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              <PlaceColumn label="省份 / 区域" options={index.provinces} selected={draftProvinceId} onSelect={province => {
+                setDraftProvinceId(province.id);
+                const firstCity = province.cities[0];
+                setDraftCityId(firstCity?.id ?? '');
+                setDraftDistrictId(firstCity?.districts[0]?.id ?? '');
+              }} />
+              <PlaceColumn label="城市 / 国家" options={cityOptions} selected={draftCityId} onSelect={city => {
+                setDraftCityId(city.id);
+                setDraftDistrictId(city.districts[0]?.id ?? '');
+              }} />
+              <PlaceColumn label="区县 / 城市点" options={districtOptions} selected={draftDistrictId}
+                onSelect={district => setDraftDistrictId(district.id)} />
             </div>
           )}
         </DialogBody>
 
-        <DialogFooter className="birth-place-modal-actions">
+        <DialogFooter className="birth-place-modal-actions shrink-0 pt-1 [border-top:1px_solid_var(--border-soft)]">
           <Button
             variant="secondary"
             size="md"
-            onClick={() => closePlaceModalSession(session.key)}
+            onClick={() => modals.close('place', session.key)}
           >
             取消
           </Button>

@@ -1,0 +1,3 @@
+{
+  "bridges": [{"elements":["水","火"],"bridge":"木"},{"elements":["木","金"],"bridge":"水"},{"elements":["木","土"],"bridge":"火"},{"elements":["土","水"],"bridge":"金"},{"elements":["金","火"],"bridge":"土"}]
+}

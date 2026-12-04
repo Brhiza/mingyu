@@ -1,0 +1,37 @@
+{
+  "MAHAPURUSHA": [
+    {"planet":"mars","zh":"勇武伟人格","sanskrit":"Ruchaka Yoga"},
+    {"planet":"mercury","zh":"智贤伟人格","sanskrit":"Bhadra Yoga"},
+    {"planet":"jupiter","zh":"天鹅伟人格","sanskrit":"Hamsa Yoga"},
+    {"planet":"venus","zh":"美慧伟人格","sanskrit":"Malavya Yoga"},
+    {"planet":"saturn","zh":"统御伟人格","sanskrit":"Sasa Yoga"}
+  ],
+  "RELATION_LABEL": {
+    "conjunction": "同宫",
+    "exchange": "互容",
+    "mutual_full_aspect": "互相全照",
+    "dual_lordship": "兼管"
+  },
+  "metadata": {
+    "raja_yoga": {"zhName":"王侯格","sanskritName":"Raja Yoga","category":"raja","type":"吉"},
+    "dhana_yoga": {"zhName":"财富格","sanskritName":"Dhana Yoga","category":"dhana","type":"吉"},
+    "gajakesari": {"zhName":"象狮格","sanskritName":"Gajakesari Yoga","category":"lunar","type":"吉"},
+    "budha_aditya": {"zhName":"水日合智格","sanskritName":"Budhaditya Yoga","category":"solar","type":"吉"},
+    "viparita_raja": {"zhName":"逆转王侯格","sanskritName":"Viparita Raja Yoga","category":"viparita","type":"转化"},
+    "neechabhanga_raja": {"zhName":"落陷解救王侯格","sanskritName":"Neechabhanga Raja Yoga","category":"neechabhanga","type":"转化"},
+    "chandra_mangala": {"zhName":"月火合（财勇格）","sanskritName":"Chandra-Mangala Yoga","category":"lunar","type":"吉"},
+    "yogakaraka": {"zhName":"全吉主星","sanskritName":"Yogakaraka","category":"yogakaraka","type":"吉"},
+    "kemadruma": {"zhName":"月亮孤立格","sanskritName":"Kemadruma Yoga","category":"lunar","type":"凶"}
+  },
+  "notes": {
+    "raja_yoga": {"interpretation":"以宫主联结和星曜状态核对职务与资源主题。","absent":"未见四正宫主与三方宫主直接联结"},
+    "dhana_yoga": {"interpretation":"以财宫主星强弱及大运核对资源主题。","absent":"未见第2或11宫主与第1、5、9宫主联结"},
+    "gajakesari": {"interpretation":"依 BPHS 36.3 核对木星的四正位置、吉曜支持、落陷、日灼与敌座。"},
+    "budha_aditya": {"interpretation":"日水联结按水星日灼与尊贵状态复核。","absent":"水星与太阳分居不同星座"},
+    "viparita_raja": {"interpretation":"按凶宫主转入的宫位及本身状态评估逆转条件。","absent":"未见第6、8、12宫主落入另一凶宫"},
+    "neechabhanga_raja": {"interpretation":"逐星核查解救来源与剩余减力。","absent":"七曜无落陷"},
+    "chandra_mangala": {"interpretation":"结合月火状态评估行动力与情绪压力。"},
+    "kemadruma": {"interpretation":"检查月亮的同宫和邻宫支撑及四正解救。","absent":"月亮同宫或邻宫有五曜"},
+    "yogakaraka": {"interpretation":"同时掌管四正与三方的星体可作为大运核对线索。","absent":"此上升无单一全吉主星"}
+  }
+}

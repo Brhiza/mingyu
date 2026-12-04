@@ -1,0 +1,6 @@
+{
+  "natalClash": {"day":{"tag":"冲日支","score":-4.2},"year":{"tag":"冲年支","score":-2.6},"month":{"tag":"冲月支","score":-3.2}},
+  "hourBranch": {"dayBreak":-3.5,"harmony":2.8,"arch":0.8,"half":2,"punish":-2,"harm":-1.8,"ordinary":0.15},
+  "nayin": {"同":1.5,"时生日":1.5,"日生时":-0.4},
+  "hourNotes": {"unavailable":"五不遇时 · 大事不宜","favored":"喜用助力","good":"宜沟通推进","bad":"大事先缓"}
+}

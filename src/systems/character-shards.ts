@@ -5,7 +5,7 @@ import {
   type CharacterIndexLoader,
   type CharacterShardKind,
   type CharacterShardLoader,
-} from '../character-data';
+} from '../data/loaders/character-data';
 
 /** Worker 和网页读取静态资源，本地 Node 与 MCP 按需加载构建中的同一份分片。 */
 export async function characterEntries(kind: CharacterShardKind, ids: number[], loadShard?: CharacterShardLoader) {

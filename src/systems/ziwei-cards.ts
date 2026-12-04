@@ -1,9 +1,12 @@
-import { makeSnapshotTimeBasis, parseSnapshotTime, verifySnapshotTime } from '../reprompt/snapshot-verifier';
+import { makeSnapshotTimeBasis, parseSnapshotTime, verifySnapshotTime } from '../prompt/reprompt/snapshot-verifier';
 import type { z } from 'zod';
-import { formatSchoolGuidance } from '../prompt-selection';
+import { formatSchoolGuidance } from '../prompt/prompt-selection';
 import { ziweiCardsInput } from '../schemas/divination';
-import { getProlepticGregorianDaySixtyCycle, getSolarYmdDaySixtyCycle } from './calendar';
+import { getProlepticGregorianDaySixtyCycle } from './calendar';
+import { KE_MAP as controls, SHENG_MAP as generates } from './ganzhi-foundation';
 import { randomContext } from './random';
+import { drawWithoutReplacement } from './random-divination';
+import { sameCardSnapshot } from './prompt-format';
 import { buildMethodSituationDigest } from './situation-digest';
 import { findZiweiCardCombinations, ZIWEI_CARD_COMBINATION_COUNT } from './ziwei-card-combinations';
 import { MUTAGEN_LABELS, STEM_MUTAGENS } from './ziwei/constants';
@@ -59,9 +62,6 @@ export interface ZiweiCardsData {
   elementFlow: ReturnType<typeof analyzeElementFlow>;
 }
 
-const generates = { 木: '火', 火: '土', 土: '金', 金: '水', 水: '木' } as const;
-const controls = { 木: '土', 火: '金', 土: '水', 金: '木', 水: '火' } as const;
-
 // 核心连两案入口，各案机会与代价相连，同类位置跨案平行比较。
 const decisionEdges = [[0, 1], [0, 3], [1, 2], [3, 4], [1, 3], [2, 4]] as const;
 
@@ -103,20 +103,13 @@ function resolveDraw(spread: ZiweiCardSpread, scope: ZiweiCardDeckScope, ids?: s
   }
 
   const bag = ZIWEI_CARDS.filter((card) => scope === 'full' || card.group === 'major');
-  const random = randomContext(source);
-  // 只洗本次需要的牌位，每张牌仅入选一次。
-  for (let index = 0; index < count; index++) {
-    const target = index + random.integer(bag.length - index);
-    [bag[index], bag[target]] = [bag[target], bag[index]];
-  }
-  return bag.slice(0, count);
+  return drawWithoutReplacement(bag, count, randomContext(source).integer);
 }
 
 function buildData(
   settings: CardOptions,
   snapshot: ZiweiCardsSnapshot,
   cards: ZiweiCardDefinition[],
-  options?: { legacyJulianDayStem?: boolean },
 ): ZiweiCardsData {
   const spread = settings.spread ?? 'three';
   const { nameZh, slots } = ZIWEI_CARD_SPREADS[spread];
@@ -134,14 +127,12 @@ function buildData(
       siHuaStemSource = 'manual';
     } else {
       const beijing = new Date(timestamp + 8 * 3_600_000);
-      const day = options?.legacyJulianDayStem
-        ? getSolarYmdDaySixtyCycle(beijing.getUTCFullYear(), beijing.getUTCMonth() + 1, beijing.getUTCDate())
-        : getProlepticGregorianDaySixtyCycle({
-          year: beijing.getUTCFullYear(),
-          month: beijing.getUTCMonth() + 1,
-          day: beijing.getUTCDate(),
-          hour: 12,
-        });
+      const day = getProlepticGregorianDaySixtyCycle({
+        year: beijing.getUTCFullYear(),
+        month: beijing.getUTCMonth() + 1,
+        day: beijing.getUTCDate(),
+        hour: 12,
+      });
       siHuaStem = day[0] as HeavenlyStem;
       siHuaStemSource = 'divination-day';
     }
@@ -174,19 +165,6 @@ function buildData(
 }
 
 const savedSnapshotSchema = ziweiCardsInput.pick({ ziweiCards: true, divinationTime: true });
-
-// 比较规范 JSON 的实际结构，允许序列化改变键顺序。
-function sameSnapshot(actual: unknown, expected: unknown): boolean {
-  if (actual === expected) return true;
-  if (!actual || !expected || typeof actual !== 'object' || typeof expected !== 'object') return false;
-  if (Array.isArray(actual) !== Array.isArray(expected)) return false;
-  if (Array.isArray(actual) && Array.isArray(expected) && actual.length !== expected.length) return false;
-  const object = actual as Record<string, unknown>;
-  const reference = expected as Record<string, unknown>;
-  const keys = Object.keys(reference);
-  return Object.keys(object).length === keys.length
-    && keys.every((key) => Object.hasOwn(object, key) && sameSnapshot(object[key], reference[key]));
-}
 
 function verifySavedData(value: unknown, savedCurrentTime?: string): ZiweiCardsData {
   const fail = '防篡改校验失败：紫微牌快照与重算盘面不一致。';
@@ -227,22 +205,7 @@ function verifySavedData(value: unknown, savedCurrentTime?: string): ZiweiCardsD
     throw new Error(fail);
   }
   verifySnapshotTime(expected.timestamp, timeBasis, savedCurrentTime, '防篡改校验失败：紫微牌占时与原计算时间资料不一致。');
-  const matchesZiweiSnapshot = (candidate: ZiweiCardsData) => {
-    const { elementFlow, ...legacy } = candidate;
-    return sameSnapshot(data, candidate)
-      || sameSnapshot(data, legacy)
-      || (candidate.spread === 'decision' && sameSnapshot(data, { ...legacy, elementFlow: analyzeElementFlow(candidate.drawn) }));
-  };
-  if (matchesZiweiSnapshot(expected)) return expected;
-  if (expected.siHuaStemSource === 'divination-day') {
-    try {
-      const cards = resolveDraw(settings.spread ?? 'three', normalizedSnapshot.deckScope, normalizedSnapshot.cardIds);
-      const legacyExpected = buildData(settings, normalizedSnapshot, cards, { legacyJulianDayStem: true });
-      if (matchesZiweiSnapshot(legacyExpected)) return legacyExpected;
-    } catch {
-      // 历史儒略日干若越界或无效则按防篡改校验失败报错。
-    }
-  }
+  if (sameCardSnapshot(data, expected)) return expected;
   throw new Error(fail);
 }
 

@@ -1,0 +1,36 @@
+{
+  "WESTERN_SIGNS": ["Aries","Taurus","Gemini","Cancer","Leo","Virgo","Libra","Scorpio","Sagittarius","Capricorn","Aquarius","Pisces"],
+  "WESTERN_SIGNS_ZH": ["白羊","金牛","双子","巨蟹","狮子","处女","天秤","天蝎","射手","摩羯","水瓶","双鱼"],
+  "WESTERN_PLANET_NAMES_ZH": {
+    "sun": "太阳",
+    "moon": "月亮",
+    "mercury": "水星",
+    "venus": "金星",
+    "mars": "火星",
+    "jupiter": "木星",
+    "saturn": "土星",
+    "uranus": "天王星",
+    "neptune": "海王星",
+    "pluto": "冥王星",
+    "chiron": "凯龙星",
+    "ceres": "谷神星",
+    "pallas": "智神星",
+    "juno": "婚神星",
+    "vesta": "灶神星",
+    "true_node": "北交点",
+    "true_lilith": "真莉莉丝"
+  },
+  "TRADITIONAL_RULER_BY_SIGN": ["mars","venus","mercury","moon","sun","mercury","venus","mars","jupiter","saturn","saturn","jupiter"],
+  "CLASSICAL_EXALTATION_BY_SIGN": ["sun","moon",null,"jupiter",null,"mercury","saturn",null,null,"mars",null,"venus"],
+  "astroDignityLabels": {
+    "domicile": "入庙",
+    "exaltation": "曜升",
+    "triplicity": "三分",
+    "term": "埃及界",
+    "face": "面",
+    "detriment": "失势",
+    "fall": "落陷",
+    "peregrine": "游走",
+    "mixed": "入庙–曜升混合"
+  }
+}

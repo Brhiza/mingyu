@@ -1,0 +1,14 @@
+{
+  "ORDINARY_METHOD_SOURCE": "《大六壬大全》九宗门取传法",
+  "SHE_HAI_METHOD_SOURCE": "《六壬指南》涉害取法及《六壬大全》涉害课",
+  "ORDINARY_ADJUDICATION_LIMITATION": "普通宗门裁决只证明四课直接克、比用、涉害与遥克如何竞争形成初传；不包含特殊课内部裁决，也不单独证明现实吉凶或应期。",
+  "ordinaryCandidateKindIds": {"下贼上":"xia-zei-shang","上克下":"shang-ke-xia","蒿矢":"hao-shi","弹射":"tan-she"},
+  "ordinaryStages": {"directKe":[1,"《大六壬大全》九宗门取传法"],"directBiYong":[2,"《大六壬大全》九宗门取传法"],"directSheHai":[3,"《六壬指南》涉害取法及《六壬大全》涉害课"],"remoteKe":[4,"《大六壬大全》九宗门取传法"],"remoteBiYong":[5,"《大六壬大全》九宗门取传法"],"remoteSheHai":[6,"《六壬指南》涉害取法及《六壬大全》涉害课"]},
+  "candidateFamilies": {"directKe":{"label":"直接克","biYong":"directBiYong","sheHai":"directSheHai","biYongSelected":"阴阳同类候选唯一，按比用取初传","biYongTied":"阴阳同类候选仍不唯一，继续涉害","biYongAbsent":"没有唯一的阴阳同类候选，全部直接克候选继续涉害","classFirst":["按所临地盘孟仲季次序优先（见机察微）","按所临地盘孟仲季优先（见机察微）取定初传"],"depthFirst":["比较归本家途中涉害深浅","按涉害深浅及复等次序取定初传"]},"remoteKe":{"label":"遥克","biYong":"remoteBiYong","sheHai":"remoteSheHai","biYongSelected":"遥克阴阳同类候选唯一，按比用取初传","biYongTied":"遥克阴阳同类候选仍不唯一，继续涉害","biYongAbsent":"没有唯一的遥克阴阳同类候选，全部遥克候选继续涉害","classFirst":["按遥克候选所临地盘孟仲季优先（见机察微）","按遥克候选孟仲季优先（见机察微）取定初传"],"depthFirst":["比较遥克候选归本家途中涉害深浅","按遥克候选涉害深浅及复等次序取定初传"]}},
+  "branchClassRank": {"寅":0,"巳":0,"申":0,"亥":0,"子":1,"卯":1,"午":1,"酉":1,"辰":2,"戌":2,"丑":2,"未":2},
+  "yangStems": "甲丙戊庚壬",
+  "yangBranches": "子寅辰午申戌",
+  "bazhuanDays": ["甲寅","庚申","丁未","己未","癸丑"],
+  "keNames": {"lower": "重审", "upper": "元首", "remoteUpper": "蒿矢", "remoteLower": "弹射"},
+  "deferredStages": {"preRemote":[{"id":"directKe","status":"notMatched","conditions":["先查下贼上；没有下贼上时再查上克下"],"reason":"四课没有直接上下克，进入遥克"},{"id":"directBiYong","status":"notApplicable","reason":"没有直接克候选"},{"id":"directSheHai","status":"notApplicable","reason":"没有直接克候选"}],"suppressedRemote":[{"id":"remoteKe","status":"suppressedByPrior","conditions":["四课无直接上下克时才可进入遥克"],"reason":"四课直接上下克已成立，遥克不参与最终取舍","pool":"remote"},{"id":"remoteBiYong","status":"notApplicable","reason":"遥克已被前置宗门压制"},{"id":"remoteSheHai","status":"notApplicable","reason":"遥克已被前置宗门压制"}],"noSelection":[{"id":"directKe","status":"notMatched","conditions":["先查四课直接上下克"],"reason":"四课没有直接上下克"},{"id":"directBiYong","status":"notApplicable","reason":"没有直接克候选"},{"id":"directSheHai","status":"notApplicable","reason":"没有直接克候选"},{"id":"remoteKe","status":"notMatched","conditions":["四课无直接上下克时再查遥克"],"reason":"二三四课没有遥克候选，转入特殊课","pool":"remote","onBazhuan":"八专日不进入普通遥克，转入特殊课"},{"id":"remoteBiYong","status":"notApplicable","reason":"没有可参与取舍的遥克候选"},{"id":"remoteSheHai","status":"notApplicable","reason":"没有可参与取舍的遥克候选"}]}
+}

@@ -1,3 +1,4 @@
+import reference from './data/calendar-reference.json';
 import { SolarDay, SolarTime } from 'tyme4ts';
 import { classifyAlmanacGodSource, collectFolkTabooGods, getAlmanacSolarDayGods } from '../almanac/gods';
 import {
@@ -15,29 +16,13 @@ import { calculateWuyunLiuqi, findLiuqiStepAt, formatWuyunLiuqiFacts } from '../
 import { remember } from './cache';
 import type { FortuneCalendarContext } from './types';
 
-const WEEKDAYS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+const WEEKDAYS = reference.WEEKDAYS;
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-const HIGH_WEIGHT_GOOD_GODS = new Set([
-  '天德',
-  '天德合',
-  '月德',
-  '月德合',
-  '天恩',
-  '三合',
-  '六合',
-  '玉堂',
-  '金匮',
-  '普护',
-  '解神',
-  '天喜',
-  '福德',
-  '圣心',
-  '福生',
-]);
+const HIGH_WEIGHT_GOOD_GODS = new Set(reference.HIGH_WEIGHT_GOOD_GODS);
 
 function buildCalendarContext(year: number, month: number, day: number): FortuneCalendarContext {
   const solarDay = SolarDay.fromYmd(year, month, day);

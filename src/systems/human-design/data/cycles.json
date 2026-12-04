@@ -1,0 +1,27 @@
+{
+  "stationRoundoff": {
+    "saturn": 2e-13,
+    "uranus": 1.5e-12,
+    "chiron": 4e-12
+  },
+  "outerReturns": {
+    "saturnReturns": [
+      [
+        27.5,
+        31.5
+      ],
+      [
+        57,
+        61
+      ]
+    ],
+    "uranusOpposition": [
+      38,
+      46
+    ],
+    "chironReturn": [
+      48,
+      53
+    ]
+  }
+}

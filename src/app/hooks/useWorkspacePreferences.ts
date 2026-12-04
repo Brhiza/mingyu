@@ -1,11 +1,12 @@
 import * as React from 'react';
+import { warnDev } from '../../lib/dev-log';
 import {
   getAssetOrigin, getSkinLogoUrl, hydrateCachedRemoteSkins, loadAssetManifest, packageIdForSkinTheme,
   warmAssetPackageInBackground,
-} from '../../remote-assets';
+} from '../../web/remote-assets';
 import {
-  applyWorkspaceTheme, BACKUP_SETTINGS_RESTORED_EVENT, initSavedDisplayThemeMode, readWorkspacePreferences, syncDocumentThemeColor,
-  type WorkspacePreferences,
+  applyStoredDisplayThemeMode, applyWorkspaceTheme, BACKUP_SETTINGS_RESTORED_EVENT, DISPLAY_THEME_MODE_STORAGE_KEY, initSavedDisplayThemeMode, readWorkspacePreferences, syncDocumentThemeColor,
+  WORKSPACE_PREFERENCES_STORAGE_KEY, type WorkspacePreferences,
 } from '../workspace-catalog';
 
 export function subscribeSavedWorkspacePreferences(
@@ -22,13 +23,18 @@ export function subscribeSavedWorkspacePreferences(
     onChange(next, previous, restored);
   };
   const onThemeChanged = () => sync(false);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === WORKSPACE_PREFERENCES_STORAGE_KEY || event.key === null) sync(false);
+  };
   const onBackupRestored = (event: Event) => {
-    if ((event as CustomEvent<ReadonlySet<string>>).detail.has('mingyu_workspace_preferences_v5')) sync(true);
+    if ((event as CustomEvent<ReadonlySet<string>>).detail.has(WORKSPACE_PREFERENCES_STORAGE_KEY)) sync(true);
   };
   window.addEventListener('mingyu:theme-changed', onThemeChanged);
+  window.addEventListener('storage', onStorage);
   window.addEventListener(BACKUP_SETTINGS_RESTORED_EVENT, onBackupRestored);
   return () => {
     window.removeEventListener('mingyu:theme-changed', onThemeChanged);
+    window.removeEventListener('storage', onStorage);
     window.removeEventListener(BACKUP_SETTINGS_RESTORED_EVENT, onBackupRestored);
   };
 }
@@ -38,14 +44,30 @@ export function subscribeDisplayThemeMode(onChange: () => void) {
   const root = document.documentElement;
   const observer = typeof MutationObserver === 'function' ? new MutationObserver(onChange) : undefined;
   observer?.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
-  const onBackupRestored = (event: Event) => {
-    if ((event as CustomEvent<ReadonlySet<string>>).detail.has('mingyu-theme-mode')) onChange();
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== DISPLAY_THEME_MODE_STORAGE_KEY && event.key !== null) return;
+    let saved = event.newValue;
+    try {
+      if (event.storageArea) {
+        if (event.storageArea !== window.localStorage) return;
+        saved = event.storageArea.getItem(DISPLAY_THEME_MODE_STORAGE_KEY);
+      }
+    } catch (error) {
+      warnDev('useWorkspacePreferences', '同步其他标签页的深浅色模式失败，已使用存储事件中的值', error);
+    }
+    applyStoredDisplayThemeMode(saved);
+    if (!observer) onChange();
   };
+  const onBackupRestored = (event: Event) => {
+    if ((event as CustomEvent<ReadonlySet<string>>).detail.has(DISPLAY_THEME_MODE_STORAGE_KEY)) onChange();
+  };
+  window.addEventListener('storage', onStorage);
   window.addEventListener(BACKUP_SETTINGS_RESTORED_EVENT, onBackupRestored);
   media?.addEventListener?.('change', onChange);
   onChange();
   return () => {
     observer?.disconnect();
+    window.removeEventListener('storage', onStorage);
     window.removeEventListener(BACKUP_SETTINGS_RESTORED_EVENT, onBackupRestored);
     media?.removeEventListener?.('change', onChange);
   };
@@ -67,8 +89,10 @@ export function useWorkspacePreferences() {
   const [assetRevision, setAssetRevision] = React.useState(0);
   React.useEffect(() => {
     const refresh = () => {
-      if (getAssetOrigin() && navigator.onLine !== false) {
-        void loadAssetManifest({ forceRefresh: true }).catch(() => {});
+      if (getAssetOrigin()) {
+        void loadAssetManifest({ forceRefresh: true }).catch((error) => {
+          warnDev('useWorkspacePreferences', '刷新远程皮肤清单失败', error);
+        });
       }
     };
     refresh();
@@ -82,7 +106,13 @@ export function useWorkspacePreferences() {
       void warmAssetPackageInBackground(pkgId);
     }
   }, [preferences.theme, assetRevision]);
-  React.useLayoutEffect(() => subscribeSavedWorkspacePreferences(setPreferences), []);
+  React.useLayoutEffect(() => subscribeDisplayThemeMode(syncDocumentThemeColor), []);
+  React.useLayoutEffect(() => subscribeSavedWorkspacePreferences((next, previous) => {
+    setPreferences(next);
+    if (next.theme !== previous.theme && (document.documentElement.getAttribute('data-accent-theme') || 'blossom') !== next.theme) {
+      applyWorkspaceTheme(next.theme);
+    }
+  }), []);
   React.useEffect(() => {
     const onThemeChanged = (event: Event) => {
       const detail = (event as CustomEvent<WorkspacePreferences['theme']>).detail;

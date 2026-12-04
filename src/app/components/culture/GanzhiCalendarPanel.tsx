@@ -1,19 +1,16 @@
+import { CalendarFacts } from './CalendarFacts';
 import * as React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import '../../../v2-ui/styles/GanzhiCalendarPanel.css';
+import '../../../styles/ganzhi-calendar-panel.css';
 import { SolarDay, SolarTerm, SolarTime } from 'tyme4ts';
 import { getAlmanacSolarDayGods } from '../../../systems/almanac/gods';
-import {
-  getDayBranchRelations,
-  getDayDuty,
-  getDayTaboos,
-  getDayTwelveStar,
-  getDayTwentyEightStar,
-  getHourTwelveStar,
-  getSolarDayNineStar,
+import { getDayBranchRelations, getDayDuty, getDayTaboos, getDayTwelveStar, getDayTwentyEightStar,
+  getHourTwelveStar, getSolarDayNineStar,
 } from '../../../systems/almanac/rules';
 import { getSolarYmdHmsPillars } from '../../../systems/calendar';
 import { stepSixtyCycle } from '../../../systems/ganzhi-foundation';
+
+import { cn } from '../../../lib/utils';
 
 interface CalendarTermItem {
   name: string;
@@ -24,106 +21,31 @@ interface CalendarTermItem {
   afterMonthPillar: string;
 }
 
-interface CalendarCellModel {
-  date: string;
-  year: number;
-  month: number;
-  day: number;
-  weekdayIndex: number;
-  weekday: string;
-  isCurrentMonth: boolean;
-  isToday: boolean;
-  lunarDate: string;
-  lunarFull: string;
-  yearGanzhi: string;
-  monthGanzhi: string;
-  dayGanzhi: string;
-  noonHourGanzhi: string;
-  valueGod: string;
-  valueGodFortune: '黄道' | '黑道';
-  dayOfficer: string;
-  clashText: string;
-  nineStar: string;
-  twentyEightStar: string;
-  recommends: string[];
-  avoids: string[];
-  luckyGods: string[];
-  unluckyGods: string[];
-  hours: Array<{
-    name: string;
-    range: string;
-    ganzhi: string;
-    twelveStar: string;
-    fortune: '黄道' | '黑道';
-  }>;
-  solarTerms: CalendarTermItem[];
-}
+type CalendarCell = ReturnType<typeof buildCalendarCellModel>;
+type DayDetail = ReturnType<typeof buildDayDetail>;
 
-const WEEK_LABELS = ['日', '一', '二', '三', '四', '五', '六'] as const;
-const HUANGDAO_STARS = new Set(['青龙', '明堂', '天德', '玉堂', '司命', '金匮']);
-const JIE_TERM_NAMES = new Set([
-  '立春',
-  '惊蛰',
-  '清明',
-  '立夏',
-  '芒种',
-  '小暑',
-  '立秋',
-  '白露',
-  '寒露',
-  '立冬',
-  '大雪',
-  '小寒',
-]);
-const HOUR_RANGES = [
-  '00:00-01:00',
-  '01:00-03:00',
-  '03:00-05:00',
-  '05:00-07:00',
-  '07:00-09:00',
-  '09:00-11:00',
-  '11:00-13:00',
-  '13:00-15:00',
-  '15:00-17:00',
-  '17:00-19:00',
-  '19:00-21:00',
-  '21:00-23:00',
-  '23:00-24:00',
+const WEEK_LABELS = [ '日', '一', '二', '三', '四', '五', '六'] as const;
+const HUANGDAO_STARS = new Set([ '青龙', '明堂', '天德', '玉堂', '司命', '金匮']);
+const JIE_TERM_NAMES = new Set([ '立春', '惊蛰', '清明', '立夏', '芒种', '小暑', '立秋', '白露', '寒露', '立冬', '大雪', '小寒']);
+const HOUR_RANGES = [ '00:00-01:00', '01:00-03:00', '03:00-05:00', '05:00-07:00', '07:00-09:00', '09:00-11:00', '11:00-13:00',
+  '13:00-15:00', '15:00-17:00', '17:00-19:00', '19:00-21:00', '21:00-23:00', '23:00-24:00',
 ] as const;
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const monthNav = 'workspace-ui-button is-secondary is-small inline-flex min-w-8 items-center justify-center px-2';
 
+const beijingClock = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', hour12: false,
+});
 export function getBeijingNowParts() {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Shanghai',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).formatToParts(new Date());
-  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
-  const year = Number(map.year || 2026);
-  const dateStr = `${map.year}-${map.month}-${map.day}`;
-  const hour = map.hour === '24' ? '00' : map.hour;
-  const timeStr = `${hour}:${map.minute}`;
-  return { year, dateStr, timeStr };
+  const { year, month, day, hour, minute } = Object.fromEntries(
+    beijingClock.formatToParts(new Date()).map(({ type, value }) => [type, value]));
+  return { year: Number(year || 2026), dateStr: `${year}-${month}-${day}`, timeStr: `${hour === '24' ? '00' : hour}:${minute}` };
 }
 
-export function parseDateParts(dateStr: string): { year: number; month: number; day: number } {
-  const [y, m, d] = dateStr.split('-').map((n) => Number.parseInt(n, 10));
-  return {
-    year: y || 2026,
-    month: m || 1,
-    day: d || 1,
-  };
-}
-
-export function parseTimeParts(timeStr: string): { hour: number; minute: number } {
-  const [h, m] = timeStr.split(':').map((n) => Number.parseInt(n, 10));
-  return {
-    hour: Number.isFinite(h) ? h! : 12,
-    minute: Number.isFinite(m) ? m! : 0,
-  };
+function parseDateParts(dateStr: string) {
+  const [year, month, day] = dateStr.split('-').map((part) => Number.parseInt(part, 10));
+  return { year: year || 2026, month: month || 1, day: day || 1 };
 }
 
 function pad2(n: number): string {
@@ -178,90 +100,81 @@ function collectYearSolarTerms(year: number): CalendarTermItem[] {
   return list;
 }
 
+const fortuneFor = (star: string): '黄道' | '黑道' => HUANGDAO_STARS.has(star) ? '黄道' : '黑道';
+
 function buildCalendarCellModel(
-  dateKey: string,
-  currentMonthKey: string,
-  todayKey: string,
-  termsByDate: Map<string, CalendarTermItem[]>,
-): CalendarCellModel {
-  const { year, month, day } = parseDateParts(dateKey);
+  date: string, monthKey: string, today: string, termsByDate: Map<string, CalendarTermItem[]>,
+) {
+  const { year, month, day } = parseDateParts(date);
   const solarDay = SolarDay.fromYmd(year, month, day);
   const lunar = solarDay.getLunarDay();
-  const noon = SolarTime.fromYmdHms(year, month, day, 12, 0, 0);
-  const noonPillars = getSolarYmdHmsPillars(year, month, day, 12, 0, 0);
+  const pillars = getSolarYmdHmsPillars(year, month, day, 12, 0, 0);
+  const valueGod = getDayTwelveStar(pillars.month[1], pillars.day[1]);
+  const lunarFull = lunar.toString(), lunarName = lunar.getName();
+  const lunarMonthDay = lunarFull.replace(/^农历[^年]+年/u, '');
+  const lunarDate = lunar.getDay() !== 1 ? lunarName
+    : lunarMonthDay.endsWith(lunarName) ? lunarMonthDay.slice(0, -lunarName.length) || lunarName : lunarMonthDay;
 
-  const dayGanzhi = noonPillars.day;
-  const monthBranch = noonPillars.month[1];
-  const dayBranch = dayGanzhi[1];
-  const valueGod = getDayTwelveStar(monthBranch, dayBranch);
-  const valueGodFortune: '黄道' | '黑道' = HUANGDAO_STARS.has(valueGod) ? '黄道' : '黑道';
-  const weekdayIndex = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  return { date, year, month, day, solarDay, lunar, lunarFull, lunarDate, pillars, dayGanzhi: pillars.day,
+    valueGod, valueGodFortune: fortuneFor(valueGod), isCurrentMonth: date.slice(0, 7) === monthKey,
+    isToday: date === today, solarTerms: termsByDate.get(date) ?? [],
+  };
+}
 
-  const lunarStr = lunar.toString().replace(/^农历[^年]+年/u, '');
-  const lunarDayName = lunar.getName();
-  const lunarDate =
-    lunar.getDay() === 1
-      ? lunarStr.endsWith(lunarDayName)
-        ? lunarStr.slice(0, -lunarDayName.length) || lunarDayName
-        : lunarStr
-      : lunarDayName;
-
-  const branchRel = getDayBranchRelations(dayBranch);
-  const clashText = `${branchRel.zodiac}日冲${branchRel.oppositeZodiac}（${dayBranch}${branchRel.oppositeBranch}相冲 · 煞${branchRel.ominous}）`;
-
-  const { recommends, avoids } = getDayTaboos(monthBranch, dayGanzhi);
-
-  let luckyGods: string[] = [];
-  let unluckyGods: string[] = [];
+function buildDayDetail(cell: CalendarCell) {
+  const { year, month, day, lunar, pillars, solarDay } = cell;
+  const { year: yearGanzhi, month: monthGanzhi, day: dayGanzhi } = pillars;
+  const dayBranch = dayGanzhi[1], monthBranch = monthGanzhi[1];
+  const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  const { zodiac, oppositeZodiac, oppositeBranch, ominous } = getDayBranchRelations(dayBranch);
+  let luckyGods: string[] = [], unluckyGods: string[] = [];
   try {
-    const gods = getAlmanacSolarDayGods(solarDay, noon);
-    luckyGods = gods.filter((g) => g.luck === '吉').map((g) => g.name);
-    unluckyGods = gods.filter((g) => g.luck !== '吉').map((g) => g.name);
+    const gods = getAlmanacSolarDayGods(solarDay, SolarTime.fromYmdHms(year, month, day, 12, 0, 0));
+    for (const { luck, name } of gods) (luck === '吉' ? luckyGods : unluckyGods).push(name);
   } catch {}
 
-  const sourceHours = lunar.getHours();
-  const hours = sourceHours.map((h, i) => {
-    const gz = h.getSixtyCycle().getName();
-    const expectedBranch = [...'子丑寅卯辰巳午未申酉戌亥子'][i] ?? '子';
-    const effectiveDayBranch = i === 12 ? stepSixtyCycle(dayGanzhi, 1)[1] : dayBranch;
-    const star = getHourTwelveStar(effectiveDayBranch, expectedBranch);
-    return {
-      name: i === 0 ? '早子时' : i === 12 ? '晚子时' : `${expectedBranch}时`,
-      range: HOUR_RANGES[i] ?? '',
-      ganzhi: gz,
-      twelveStar: star,
-      fortune: (HUANGDAO_STARS.has(star) ? '黄道' : '黑道') as '黄道' | '黑道',
+  const hours = lunar.getHours().map((hour, index) => {
+    const branch = '子丑寅卯辰巳午未申酉戌亥子'[index] ?? '子';
+    const effectiveDayBranch = index === 12 ? stepSixtyCycle(dayGanzhi, 1)[1] : dayBranch;
+    const twelveStar = getHourTwelveStar(effectiveDayBranch, branch);
+    return { name: index === 0 ? '早子时' : index === 12 ? '晚子时' : `${branch}时`,
+      range: HOUR_RANGES[index] ?? '', ganzhi: hour.getSixtyCycle().getName(), twelveStar, fortune: fortuneFor(twelveStar),
     };
   });
 
-  return {
-    date: dateKey,
-    year,
-    month,
-    day,
-    weekdayIndex,
-    weekday: `星期${WEEK_LABELS[weekdayIndex]}`,
-    isCurrentMonth: dateKey.slice(0, 7) === currentMonthKey,
-    isToday: dateKey === todayKey,
-    lunarDate,
-    lunarFull: lunar.toString(),
-    yearGanzhi: noonPillars.year,
-    monthGanzhi: noonPillars.month,
-    dayGanzhi,
-    noonHourGanzhi: noonPillars.hour,
-    valueGod,
-    valueGodFortune,
+  return { ...cell, yearGanzhi, monthGanzhi, weekday: `星期${WEEK_LABELS[weekday]}`,
     dayOfficer: getDayDuty(monthBranch, dayBranch),
-    clashText,
+    clashText: `${zodiac}日冲${oppositeZodiac}（${dayBranch}${oppositeBranch}相冲 · 煞${ominous}）`,
     nineStar: getSolarDayNineStar(solarDay).fullName,
-    twentyEightStar: `${getDayTwentyEightStar(weekdayIndex, dayBranch).name}宿`,
-    recommends,
-    avoids,
-    luckyGods,
-    unluckyGods,
-    hours,
-    solarTerms: termsByDate.get(dateKey) ?? [],
+    twentyEightStar: `${getDayTwentyEightStar(weekday, dayBranch).name}宿`,
+    ...getDayTaboos(monthBranch, dayGanzhi), luckyGods, unluckyGods, hours,
   };
+}
+
+function CalendarSection({ title, children }: { title: string; children: React.ReactNode }) {
+  return <section className="grid gap-2">
+    <h3 className="text-xs font-bold text-foreground">{title}</h3>
+    {children}
+  </section>;
+}
+
+function DayRecommendations({ title, recommend, avoid }: {
+  title: string;
+  recommend: readonly [string, string];
+  avoid: readonly [string, string];
+}) {
+  return <CalendarSection title={title}>
+    <div className="grid gap-2 sm:grid-cols-2">
+      {[recommend, avoid].map(([label, text], index) => (
+        <div className="flex items-start gap-1.5 rounded-md bg-card px-2 py-1.5 text-xs" key={label}>
+          <span className={cn('shrink-0 font-extrabold', index === 0 ? 'text-[var(--success-text)]' : 'text-destructive')}>
+            {label}
+          </span>
+          <p className="text-content-secondary">{text}</p>
+        </div>
+      ))}
+    </div>
+  </CalendarSection>;
 }
 
 export interface GanzhiCalendarPanelProps {
@@ -270,357 +183,198 @@ export interface GanzhiCalendarPanelProps {
   onSelectDate?: (dateKey: string) => void;
 }
 
-export function GanzhiCalendarPanel({
-  selectedDate: externalDate,
-  embedded = false,
-  onSelectDate,
-}: GanzhiCalendarPanelProps) {
-  const nowParts = React.useMemo(() => getBeijingNowParts(), []);
-  const todayKey = nowParts.dateStr;
-
-  const [selectedDate, setSelectedDate] = React.useState<string>(() =>
-    externalDate && /^\d{4}-\d{2}-\d{2}$/.test(externalDate) ? externalDate : todayKey,
-  );
-  const [monthKey, setMonthKey] = React.useState<string>(() => selectedDate.slice(0, 7));
-  const [moreOpen, setMoreOpen] = React.useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 680 : true,
-  );
+export function GanzhiCalendarPanel({ selectedDate: externalDate, embedded = false, onSelectDate }: GanzhiCalendarPanelProps) {
+  const now = React.useMemo(getBeijingNowParts, []);
+  const [selected, setSelected] = React.useState(() => externalDate && DATE_PATTERN.test(externalDate) ? externalDate : now.dateStr);
+  const [moreOpen, setMoreOpen] = React.useState(() => typeof window === 'undefined' || window.innerWidth >= 680);
+  const monthKey = selected.slice(0, 7);
+  const [year = now.year, month = 1] = monthKey.split('-').map(Number);
 
   React.useEffect(() => {
-    if (externalDate && /^\d{4}-\d{2}-\d{2}$/.test(externalDate)) {
-      setSelectedDate(externalDate);
-      setMonthKey(externalDate.slice(0, 7));
-    }
+    if (externalDate && DATE_PATTERN.test(externalDate)) setSelected(externalDate);
   }, [externalDate]);
 
-  const [yNum, mNum] = monthKey.split('-').map(Number);
-  const year = yNum || nowParts.year;
-  const month = mNum || 1;
+  const allTerms = React.useMemo(() => collectYearSolarTerms(year), [year]);
+  const termsByDate = React.useMemo(() => {
+    const byDate = new Map<string, CalendarTermItem[]>();
+    for (const term of allTerms) {
+      const entries = byDate.get(term.dateKey);
+      if (entries) entries.push(term);
+      else byDate.set(term.dateKey, [term]);
+    }
+    return byDate;
+  }, [allTerms]);
 
-  const { cells, selectedDetail, beforeBoundary, afterBoundary, currentMonthTerms } =
-    React.useMemo(() => {
-      const allTerms = collectYearSolarTerms(year);
-      const termsByDate = new Map<string, CalendarTermItem[]>();
-      for (const t of allTerms) {
-        const arr = termsByDate.get(t.dateKey) ?? [];
-        arr.push(t);
-        termsByDate.set(t.dateKey, arr);
-      }
+  const cells = React.useMemo(() => {
+    const start = new Date(Date.UTC(year, month - 1, 1));
+    const gridStart = addDaysUtc(formatDateKey(year, month, 1), -start.getUTCDay());
+    return Array.from({ length: 42 }, (_, index) =>
+      buildCalendarCellModel(addDaysUtc(gridStart, index), monthKey, now.dateStr, termsByDate));
+  }, [year, month, monthKey, now.dateStr, termsByDate]);
+  const detail = React.useMemo(() => buildDayDetail(
+    cells.find((cell) => cell.date === selected) ?? buildCalendarCellModel(selected, monthKey, now.dateStr, termsByDate),
+  ), [cells, selected, monthKey, now.dateStr, termsByDate]);
+  const boundaries = allTerms.filter((term) => term.isJie);
+  const lastBoundary = [...boundaries].reverse().find((term) => term.dateKey <= selected);
+  const nextBoundary = boundaries.find((term) => term.dateKey > selected);
+  const monthTerms = allTerms.filter((term) => term.dateKey.startsWith(monthKey));
 
-      const firstDayKey = formatDateKey(year, month, 1);
-      const firstWeekday = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
-      const gridStartKey = addDaysUtc(firstDayKey, -firstWeekday);
-
-      const gridCells: CalendarCellModel[] = Array.from({ length: 42 }, (_, idx) => {
-        const dateKey = addDaysUtc(gridStartKey, idx);
-        return buildCalendarCellModel(dateKey, monthKey, todayKey, termsByDate);
-      });
-
-      const detail =
-        gridCells.find((c) => c.date === selectedDate) ??
-        buildCalendarCellModel(selectedDate, monthKey, todayKey, termsByDate);
-
-      const jieTerms = allTerms.filter((t) => t.isJie);
-      const before = [...jieTerms].reverse().find((t) => t.dateKey <= selectedDate) ?? null;
-      const after = jieTerms.find((t) => t.dateKey > selectedDate) ?? null;
-      const monthTerms = gridCells.filter((c) => c.isCurrentMonth).flatMap((c) => c.solarTerms);
-
-      return {
-        cells: gridCells,
-        selectedDetail: detail,
-        beforeBoundary: before,
-        afterBoundary: after,
-        currentMonthTerms: monthTerms,
-      };
-    }, [month, monthKey, selectedDate, todayKey, year]);
-
-  const updateSelection = (nextDate: string, nextMonth = nextDate.slice(0, 7)) => {
-    setSelectedDate(nextDate);
-    setMonthKey(nextMonth);
-    onSelectDate?.(nextDate);
+  const selectDate = (date: string) => {
+    setSelected(date);
+    onSelectDate?.(date);
+  };
+  const selectMonth = (value: string) => {
+    if (value) selectDate(`${value}-${pad2(Math.min(28, Number(selected.slice(8, 10)) || 1))}`);
   };
 
-  const dFortuneCls = selectedDetail.valueGodFortune === '黄道' ? 'is-huangdao' : 'is-heidao';
+  const monthButton = (step: -1 | 1) => {
+    const previous = step === -1;
+    const Chevron = previous ? ChevronLeft : ChevronRight;
+    return <button type="button" className={monthNav} aria-label={previous ? '查看上个月' : '查看下个月'}
+      disabled={previous ? monthKey <= '1900-01' : monthKey >= '2100-12'}
+      onClick={() => selectMonth(shiftMonthKey(monthKey, step))}><Chevron className="size-4" aria-hidden="true" /></button>;
+  };
 
-  return (
-    <div className={`ganzhi-calendar-page ganzhi-calendar-panel${embedded ? ' is-embedded' : ''}`}>
-      <section className="workspace-ui-surface ganzhi-calendar-surface">
-        <header className="ganzhi-calendar-toolbar">
-          <div className="ganzhi-calendar-month-control">
-            <button
-              type="button"
-              className="workspace-ui-button is-secondary is-small ganzhi-calendar-nav-button"
-              aria-label="查看上个月"
-              disabled={monthKey <= '1900-01'}
-              onClick={() => {
-                const nextMonth = shiftMonthKey(monthKey, -1);
-                const dayNum = Math.min(28, Number(selectedDate.slice(8, 10)) || 1);
-                updateSelection(`${nextMonth}-${pad2(dayNum)}`, nextMonth);
-              }}
-            >
-              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-            </button>
-
-            <label className="ganzhi-calendar-month-picker">
-              <span>{`${year}年${month}月`}</span>
-              <input
-                type="month"
-                min="1900-01"
-                max="2100-12"
-                value={monthKey}
-                aria-label="选择月份"
-                onChange={(e) => {
-                  if (!e.target.value) return;
-                  const nextMonth = e.target.value;
-                  const dayNum = Math.min(28, Number(selectedDate.slice(8, 10)) || 1);
-                  updateSelection(`${nextMonth}-${pad2(dayNum)}`, nextMonth);
-                }}
-              />
+  return <div className={cn('ganzhi-calendar-page ganzhi-calendar-panel', embedded && 'is-embedded')}>
+    <section className={cn('workspace-ui-surface ganzhi-calendar-surface @container grid min-w-0 gap-3.5 p-3.5',
+      embedded && 'border-0 bg-transparent p-0 shadow-none', 'max-sm:gap-2.5 max-sm:p-1')}>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+            {monthButton(-1)}
+            <label className="relative grid min-w-28 justify-items-center text-lg font-extrabold text-foreground focus-within:outline-2 focus-within:outline-primary">
+              <span>{year}年{month}月</span>
+              <input className="absolute inset-0 w-full cursor-pointer opacity-0" type="month" min="1900-01" max="2100-12"
+                aria-label="选择月份" value={monthKey} onChange={(event) => selectMonth(event.target.value)} />
             </label>
-
-            <button
-              type="button"
-              className="workspace-ui-button is-secondary is-small ganzhi-calendar-nav-button"
-              aria-label="查看下个月"
-              disabled={monthKey >= '2100-12'}
-              onClick={() => {
-                const nextMonth = shiftMonthKey(monthKey, 1);
-                const dayNum = Math.min(28, Number(selectedDate.slice(8, 10)) || 1);
-                updateSelection(`${nextMonth}-${pad2(dayNum)}`, nextMonth);
-              }}
-            >
-              <ChevronRight className="h-4 w-4" aria-hidden="true" />
-            </button>
+            {monthButton(1)}
           </div>
-
-          <button
-            type="button"
-            className="workspace-ui-button is-secondary is-small"
-            onClick={() => updateSelection(todayKey, todayKey.slice(0, 7))}
-          >
-            今天
-          </button>
-        </header>
-
-        <div className="ganzhi-calendar-legend" aria-label="月历图例">
-          <span>
-            <i className="is-huangdao" />
-            黄道值神
+        <button type="button" className={monthNav} onClick={() => selectDate(now.dateStr)}>今天</button>
+      </header>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground" aria-label="月历图例">
+        {(['黄道', '黑道'] as const).map((label) => (
+          <span className="inline-flex items-center gap-1.5" key={label}>
+            <i aria-hidden="true" className={cn('size-1.5 rounded-full', label === '黄道' ? 'bg-[#c48a2c]' : 'bg-[#7b6d8f]')} />
+            {label}值神
           </span>
-          <span>
-            <i className="is-heidao" />
-            黑道值神
-          </span>
-          <span className="ganzhi-legend-note">节气标注· 节切月 / 中气不切月</span>
+        ))}
+        <span>节气标注· 节切月 / 中气不切月</span>
+      </div>
+
+      <div className="grid items-start gap-3.5 @[830px]:grid-cols-[minmax(0,1.45fr)_minmax(285px,0.8fr)]">
+        <section className="min-w-0" aria-label={`${year}年${month}月干支月历`}>
+          <div className="mb-1 grid grid-cols-7 text-center text-xs font-bold text-muted-foreground" aria-hidden="true">
+            {WEEK_LABELS.map((day, index) => <span className={index % 6 === 0 ? 'text-primary-deep' : ''} key={day}>{day}</span>)}
+          </div>
+          <div className="ganzhi-calendar-grid grid grid-cols-7 gap-0.5 sm:gap-1" role="group">
+            {cells.map((cell) => <MonthDay key={cell.date} cell={cell} selected={cell.date === selected} onSelect={selectDate} />)}
+          </div>
+          <div className="mt-3 grid gap-1 text-xs text-content-secondary" aria-label="本月节气交接">
+            {monthTerms.map((term) => (
+              <p className="flex flex-wrap gap-x-2" key={term.chinaDateTime}>
+                <strong className="text-primary-deep">{term.name}</strong> {term.chinaDateTime.slice(5)}
+                <span>{term.isJie ? `月柱 ${term.beforeMonthPillar} → ${term.afterMonthPillar}` : '中气 · 不切月'}</span>
+              </p>
+            ))}
+          </div>
+        </section>
+
+        <section className="ganzhi-calendar-detail grid min-w-0 gap-3.5 rounded-xl bg-muted p-3.5">
+          <header className="flex flex-wrap items-start justify-between gap-2.5">
+            <div className="text-xs text-content-secondary">
+              <p>选中日期 · {detail.weekday}</p>
+              <h2 className="text-lg font-bold text-foreground">{detail.year}年{detail.month}月{detail.day}日</h2>
+              <p>{detail.lunarFull} · <strong>{detail.dayGanzhi}日</strong></p>
+            </div>
+            <span className={cn('rounded-full px-2 py-1 text-xs font-bold',
+              detail.valueGodFortune === '黄道' ? 'bg-amber-100 text-amber-950' : 'bg-violet-100 text-violet-950')}>
+              {detail.valueGod} · {detail.valueGodFortune}
+            </span>
+          </header>
+
+          <DayRecommendations title="传统宜忌" recommend={['宜', detail.recommends.join('、') || '诸事不宜']}
+            avoid={['忌', detail.avoids.join('、') || '无特别忌项']} />
+          <CalendarFacts rows={[
+            ['四柱干支', `${detail.yearGanzhi} · ${detail.monthGanzhi} · ${detail.dayGanzhi}`],
+            ['建除十二神', `${detail.dayOfficer}日`], ['冲煞', detail.clashText],
+            ['九星 / 廿八宿', `${detail.nineStar} · ${detail.twentyEightStar}`],
+          ]} />
+          <details open={moreOpen} onToggle={(event) => setMoreOpen(event.currentTarget.open)}>
+            <summary className="cursor-pointer rounded-md border border-border bg-card px-3 py-2 text-center text-xs font-bold text-content-secondary hover:text-primary-strong">
+              {moreOpen ? '收起当日详历' : '展开当日详历'}
+            </summary>
+            <CalendarDayDetails detail={detail} lastBoundary={lastBoundary} nextBoundary={nextBoundary} />
+          </details>
+        </section>
+      </div>
+    </section>
+  </div>;
+}
+
+function MonthDay({ cell, selected, onSelect }: { cell: CalendarCell; selected: boolean; onSelect: (date: string) => void }) {
+  const dayTerm = cell.solarTerms[0]?.name;
+  const termText = cell.solarTerms.map(({ name, isJie }) => isJie ? `${name}·节` : name).join(' ');
+  const compactLunarDate = cell.lunarDate.endsWith('初一') ? cell.lunarDate.slice(0, -2) || '初一' : cell.lunarDate.slice(-2);
+  const lucky = cell.valueGodFortune === '黄道';
+  return <button type="button" aria-pressed={selected} aria-current={cell.isToday ? 'date' : undefined}
+    onClick={() => onSelect(cell.date)}
+    className={cn('ganzhi-calendar-cell grid min-w-0 cursor-pointer content-start gap-0.5 rounded-md border border-border bg-background px-1 py-1.5 text-center text-xs hover:border-primary sm:min-h-23 sm:px-1.5 sm:text-left',
+      !cell.isCurrentMonth && 'opacity-60', selected && 'is-selected border-primary bg-ring-soft')}>
+    <span className="flex items-center justify-center gap-1 sm:justify-between">
+      <strong className={cn('text-sm text-foreground', cell.isToday && 'text-primary-deep')}>{cell.day}</strong>
+      {cell.isToday && <em className="hidden rounded-full bg-ring-soft px-1 text-[10px] font-bold not-italic text-primary-deep sm:inline">今</em>}
+    </span>
+    <span className={cn('truncate text-[10px] sm:hidden', dayTerm ? 'text-primary-deep' : 'text-content-secondary')}>
+      {dayTerm || compactLunarDate}
+    </span>
+    <i aria-hidden="true" className={cn('mx-auto size-1 rounded-full sm:hidden', lucky ? 'bg-[#c48a2c]' : 'bg-[#7b6d8f]')} />
+    <span className="hidden truncate text-content-secondary sm:block">{cell.lunarDate}</span>
+    <strong className="hidden text-foreground sm:block">{cell.dayGanzhi}</strong>
+    <span className={cn('hidden truncate text-[10px] sm:block', lucky ? 'text-primary-deep' : 'text-muted-foreground')}>
+      {cell.valueGod} · {cell.valueGodFortune}
+    </span>
+    {termText && <span title={termText} className="hidden truncate text-[10px] font-bold text-primary-deep sm:block">{termText}</span>}
+  </button>;
+}
+
+function CalendarDayDetails({ detail, lastBoundary, nextBoundary }: {
+  detail: DayDetail;
+  lastBoundary?: CalendarTermItem;
+  nextBoundary?: CalendarTermItem;
+}) {
+  return <div className="mt-3.5 grid gap-3.5">
+    <CalendarSection title="月令交节">
+      {([['前一交节', lastBoundary], ['后一交节', nextBoundary]] as const).map(([label, term]) => term && (
+        <div key={label} className="flex gap-2 rounded-md bg-card p-2 text-xs">
+          <span className="shrink-0 text-muted-foreground">{label}</span>
+          <div className="grid gap-0.5">
+            <strong className="text-foreground">{term.name}</strong>
+            <small className="text-muted-foreground">{term.chinaDateTime} 中国标准时间</small>
+            <b className="text-primary-deep">{term.beforeMonthPillar} → {term.afterMonthPillar}</b>
+          </div>
         </div>
-
-        <div className="ganzhi-calendar-layout">
-          <section className="ganzhi-calendar-board" aria-label={`${year}年${month}月干支月历`}>
-            <div className="ganzhi-calendar-week-row" aria-hidden="true">
-              {WEEK_LABELS.map((w, idx) => (
-                <span key={w} className={idx === 0 || idx === 6 ? 'is-weekend' : undefined}>
-                  {w}
-                </span>
-              ))}
-            </div>
-
-            <div className="ganzhi-calendar-grid" role="group">
-              {cells.map((cell) => {
-                const isSelected = cell.date === selectedDate;
-                const fortuneCls = cell.valueGodFortune === '黄道' ? 'is-huangdao' : 'is-heidao';
-                const termText = cell.solarTerms
-                  .map((t) => `${t.name}${t.isJie ? '·节' : ''}`)
-                  .join(' ');
-                const primaryTerm = cell.solarTerms[0]?.name ?? '';
-                const shortLunarDay = cell.lunarDate.endsWith('初一')
-                  ? cell.lunarDate.replace(/初一$/, '') || '初一'
-                  : cell.lunarDate.slice(-2);
-                return (
-                  <button
-                    key={cell.date}
-                    type="button"
-                    aria-pressed={isSelected}
-                    className={`ganzhi-calendar-cell${cell.isCurrentMonth ? '' : ' is-outside'}${
-                      cell.isToday ? ' is-today' : ''
-                    }${isSelected ? ' is-selected' : ''}`}
-                    onClick={() => updateSelection(cell.date, cell.date.slice(0, 7))}
-                  >
-                    <span className="ganzhi-cell-topline">
-                      <strong>{cell.day}</strong>
-                      {cell.isToday ? <em>今</em> : null}
-                    </span>
-                    <span className={`ganzhi-cell-mobile-sub${primaryTerm ? ' is-term' : ''}`}>
-                      {primaryTerm || shortLunarDay}
-                    </span>
-                    <i
-                      className={`ganzhi-cell-dot ${fortuneCls}`}
-                      aria-hidden="true"
-                    />
-                    <span className="ganzhi-cell-lunar">{cell.lunarDate}</span>
-                    <span className="ganzhi-cell-ganzhi">{cell.dayGanzhi}</span>
-                    <span className={`ganzhi-cell-god ${fortuneCls}`}>
-                      {cell.valueGod}
-                      <span className="ganzhi-cell-fortune">{cell.valueGodFortune}</span>
-                    </span>
-                    {termText ? <span className="ganzhi-cell-term">{termText}</span> : null}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="ganzhi-month-terms" aria-label="本月节气交接">
-              {currentMonthTerms.map((term) => (
-                <p key={`${term.name}-${term.chinaDateTime}`}>
-                  <strong>{term.name}</strong> {term.chinaDateTime.slice(5)}{' '}
-                  <span>
-                    {term.isJie
-                      ? `月柱 ${term.beforeMonthPillar} → ${term.afterMonthPillar}`
-                      : '中气 · 不切月'}
-                  </span>
-                </p>
-              ))}
-            </div>
-          </section>
-
-          <section className="ganzhi-calendar-detail">
-            <header className="ganzhi-detail-header">
-              <div>
-                <p className="ganzhi-detail-eyebrow">{`选中日期 · ${selectedDetail.weekday}`}</p>
-                <h2>{`${selectedDetail.year}年${selectedDetail.month}月${selectedDetail.day}日`}</h2>
-                <p>
-                  {selectedDetail.lunarFull} · <strong>{`${selectedDetail.dayGanzhi}日`}</strong>
-                </p>
-              </div>
-              <span className={`ganzhi-detail-badge ${dFortuneCls}`}>
-                {`${selectedDetail.valueGod} · ${selectedDetail.valueGodFortune}`}
-              </span>
-            </header>
-
-            <section className="ganzhi-detail-section">
-              <h3>传统宜忌</h3>
-              <div className="ganzhi-recommend-grid">
-                <div className="is-recommend">
-                  <span>宜</span>
-                  <p>{selectedDetail.recommends.length ? selectedDetail.recommends.join('、') : '诸事不宜'}</p>
-                </div>
-                <div className="is-avoid">
-                  <span>忌</span>
-                  <p>{selectedDetail.avoids.length ? selectedDetail.avoids.join('、') : '无特别忌项'}</p>
-                </div>
-              </div>
-            </section>
-
-            <div className="ganzhi-detail-facts">
-              <div>
-                <span>四柱干支</span>
-                <strong>{`${selectedDetail.yearGanzhi} · ${selectedDetail.monthGanzhi} · ${selectedDetail.dayGanzhi}`}</strong>
-              </div>
-              <div>
-                <span>建除十二神</span>
-                <strong>{`${selectedDetail.dayOfficer}日`}</strong>
-              </div>
-              <div>
-                <span>冲煞</span>
-                <strong>{selectedDetail.clashText}</strong>
-              </div>
-              <div>
-                <span>九星 / 廿八宿</span>
-                <strong>{`${selectedDetail.nineStar} · ${selectedDetail.twentyEightStar}`}</strong>
-              </div>
-            </div>
-
-            <details
-              className="ganzhi-detail-more"
-              open={moreOpen}
-              onToggle={(e) => setMoreOpen(e.currentTarget.open)}
-            >
-              <summary className="ganzhi-detail-more-summary">
-                <span>{moreOpen ? '收起当日详历' : '展开当日详历'}</span>
-              </summary>
-
-              <div className="ganzhi-detail-more-body">
-                <section className="ganzhi-detail-section">
-                  <h3>月令交节</h3>
-                  <div className="ganzhi-boundary-list">
-                    {(
-                      [
-                        ['前一交节', beforeBoundary],
-                        ['后一交节', afterBoundary],
-                      ] as const
-                    ).map(([label, b]) =>
-                      b ? (
-                        <div key={label} className="ganzhi-boundary-row">
-                          <span>{label}</span>
-                          <div>
-                            <strong>{b.name}</strong>
-                            <small>{`${b.chinaDateTime} 中国标准时间`}</small>
-                            <p>
-                              {b.beforeMonthPillar} <b>→</b> {b.afterMonthPillar}
-                            </p>
-                          </div>
-                        </div>
-                      ) : null,
-                    )}
-                  </div>
-                </section>
-
-                <section className="ganzhi-detail-section">
-                  <h3>本日节气</h3>
-                  {selectedDetail.solarTerms.length ? (
-                    <div className="ganzhi-term-list">
-                      {selectedDetail.solarTerms.map((t) => (
-                        <div key={`${t.name}-${t.chinaDateTime}`}>
-                          <strong>{t.name}</strong>
-                          <span>{`${t.chinaDateTime} 中国标准时间`}</span>
-                          <small>{t.isJie ? '节 · 切月边界' : '中气 · 不切月'}</small>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="ganzhi-detail-note">本日无节气交接。</p>
-                  )}
-                </section>
-
-                <section className="ganzhi-detail-section">
-                  <h3>吉神凶煞</h3>
-                  <div className="ganzhi-recommend-grid">
-                    <div className="is-recommend">
-                      <span>吉神</span>
-                      <p>
-                        {selectedDetail.luckyGods.length
-                          ? selectedDetail.luckyGods.slice(0, 12).join('、')
-                          : '—'}
-                      </p>
-                    </div>
-                    <div className="is-avoid">
-                      <span>凶煞</span>
-                      <p>
-                        {selectedDetail.unluckyGods.length
-                          ? selectedDetail.unluckyGods.slice(0, 12).join('、')
-                          : '—'}
-                      </p>
-                    </div>
-                  </div>
-                </section>
-
-                <section className="ganzhi-detail-section">
-                  <h3>十二时辰</h3>
-                  <div className="ganzhi-hour-grid">
-                    {selectedDetail.hours.map((h) => (
-                      <div key={h.name} className="ganzhi-hour-item">
-                        <strong>{h.name}</strong>
-                        <span>{h.range}</span>
-                        <b>{h.ganzhi}</b>
-                        <small>{`${h.twelveStar} · ${h.fortune}`}</small>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              </div>
-            </details>
-          </section>
+      ))}
+    </CalendarSection>
+    <CalendarSection title="本日节气">
+      {detail.solarTerms.length ? detail.solarTerms.map((term) => (
+        <div className="flex flex-wrap items-center gap-2 rounded-md bg-card p-2 text-xs" key={term.chinaDateTime}>
+          <strong className="text-foreground">{term.name}</strong>
+          <span className="text-muted-foreground">{term.chinaDateTime} 中国标准时间</span>
+          <small className="text-primary-deep">{term.isJie ? '节 · 切月边界' : '中气 · 不切月'}</small>
         </div>
-      </section>
-    </div>
-  );
+      )) : <p className="text-xs text-muted-foreground">本日无节气交接。</p>}
+    </CalendarSection>
+    <DayRecommendations title="吉神凶煞" recommend={['吉神', detail.luckyGods.slice(0, 12).join('、') || '—']}
+      avoid={['凶煞', detail.unluckyGods.slice(0, 12).join('、') || '—']} />
+    <CalendarSection title="十二时辰">
+      <div className="grid grid-cols-2 gap-1.5 min-[351px]:grid-cols-3">
+        {detail.hours.map(({ name, range, ganzhi, twelveStar, fortune }) => (
+          <div key={name} className="grid min-w-0 gap-0.5 rounded-md bg-card p-1.5 text-xs last:col-span-full">
+            <strong className="text-foreground">{name} · {ganzhi}</strong>
+            <span className="text-muted-foreground">{range}</span>
+            <small>{twelveStar} · {fortune}</small>
+          </div>
+        ))}
+      </div>
+    </CalendarSection>
+  </div>;
 }

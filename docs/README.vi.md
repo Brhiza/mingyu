@@ -39,7 +39,7 @@
 </p>
 
 > **Đừng để AI "tính nhẩm" lá số Tử Vi hay Tứ Trụ của bạn.**  
-> Mingyu V2 tách biệt hoàn toàn **phần lập lá số chính xác bằng thuật toán** (tiết khí, Giờ Mặt Trời Thực, lịch âm dương, chứng cứ cổ thư) khỏi **phần AI luận giải** (hỗ trợ đối chiếu 8 hệ phái cùng lúc, hợp tuổi 6 hệ phái, lưu trữ lịch sử IndexedDB cục bộ tới 5.000 bản ghi và hơn 1.100 bài kiểm thử tự động). Khi gọi API, MCP hoặc CLI với `"outputLanguage": "vi"`, AI sẽ luận giải trực tiếp bằng **thuật ngữ Tử Vi / Bát Tự / Phong Thủy chuẩn tiếng Việt** mà không làm sai lệch bất kỳ dữ liệu gốc nào.
+> Mingyu V2 tách biệt hoàn toàn **phần lập lá số chính xác bằng thuật toán** (tiết khí, Giờ Mặt Trời Thực, lịch âm dương, chứng cứ cổ thư) khỏi **phần AI luận giải** (hỗ trợ đối chiếu 8 hệ phái cùng lúc, hợp tuổi 7 hệ phái, lưu trữ lịch sử IndexedDB cục bộ tới 5.000 bản ghi và hơn 2.100 bài kiểm thử tự động). Khi gọi API, MCP hoặc CLI với `"outputLanguage": "vi"`, AI sẽ luận giải trực tiếp bằng **thuật ngữ Tử Vi / Bát Tự / Phong Thủy chuẩn tiếng Việt** mà không làm sai lệch bất kỳ dữ liệu gốc nào.
 
 ---
 
@@ -82,7 +82,7 @@ POST https://sydf.cc/api/prompt
 
 ### 3. Agent Skill & CLI chạy offline
 - Cài đặt skill: `npx skills add Brhiza/mingyu`
-- Hoặc tải bản đóng gói (`mingyu.mjs`, `mingyu-skill.zip`, `mingyu-mcp.zip`) từ [GitHub Releases](https://github.com/Brhiza/mingyu/releases) (mirror: `https://sydf.cc/downloads/mingyu-skill.zip`, chạy độc lập trên Node.js 20+):
+- Hoặc tải bản đóng gói (`mingyu.mjs`, `mingyu-skill.zip`, `mingyu-mcp.zip`) từ [GitHub Releases](https://github.com/Brhiza/mingyu/releases) (mirror: `https://sydf.cc/downloads/mingyu-skill.zip`, chạy độc lập trên Node.js `>=22.0.0`):
   ```bash
   node scripts/mingyu.mjs calculate ziwei --lang vi --input '...' --compact
   ```
@@ -100,15 +100,15 @@ POST https://sydf.cc/api/prompt
 | **Phong Thủy & Lịch Pháp (5)** | `bazhai`, `xuankong`, `residential`, `almanac`, `calendar` | Bát Trạch & Huyền Không Phi Tinh (kèm sai số độ la kinh), chọn ngày tốt Hoàng Đạo trong 180 ngày (tránh xung tuổi), 24 tiết khí & pha Mặt Trăng |
 | **Đặt Tên & Cổ Thư (6)** | `chinese-name`, `chinese-naming`, `zhouyi`, `character-query`, `wuyun-liuqi`, `huangji-jingshi` | Phân tích Ngũ Cách – Ngũ Hành, tra cứu toàn văn *Kinh Dịch* (64 quẻ + Thập Dực), 4.096 quẻ *Tiêu Thị Dịch Lâm*, từ điển Khang Hy, Ngũ Vận Lục Khí & Hoàng Cực Kinh Thế |
 
-> Giao diện web còn tích hợp sẵn bộ bài **60 Giáp Tý Oracle (12 trải bài)**, **đối chiếu 8 hệ phái cùng lúc** và **hợp lá số 6 hệ phái**.
+> Giao diện web còn tích hợp sẵn bộ bài **60 Giáp Tý Oracle (12 trải bài)**, **đối chiếu 8 hệ phái cùng lúc** và **hợp lá số 7 hệ phái**.
 
 ---
 
 ## 🚀 Triển khai Cloudflare Workers & Phát triển nội bộ
 
 - **Deploy nhanh lên Cloudflare Workers (Gói miễn phí)**: [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Brhiza/mingyu) (hỗ trợ giới hạn `ENABLED_METHODS` trong [wrangler.jsonc](../wrangler.jsonc), xác thực `ACCESS_TOKEN` và tùy biến thương hiệu tại [Hướng dẫn tùy biến](./CUSTOMIZATION.md)).
-- **Môi trường local** (Node.js `>= 22.12.0`, `pnpm 11.25.0`): `pnpm install --frozen-lockfile && pnpm dev` / kiểm thử toàn bộ: `pnpm check:all`.
-- **Ví dụ & Tài liệu**: [Hướng dẫn tùy biến](./CUSTOMIZATION.md) · [Node.js](../examples/http-client.mjs) · [Python](../examples/http_client.py) · [Agent Skill](../skills/mingyu/SKILL.md) · [Capability Baseline](./v2-capability-baseline.json)
+- **Môi trường local** (Node.js `>=22.15.0`, `pnpm 11.25.0`): `pnpm install --frozen-lockfile && pnpm dev` / kiểm thử toàn bộ: `pnpm check:all`.
+- **Ví dụ & Tài liệu**: [Hướng dẫn tùy biến](./CUSTOMIZATION.md) · [Node.js](../examples/http-client.mjs) · [Python](../examples/http_client.py) · [Agent Skill](../skills/mingyu/SKILL.md)
 
 ---
 

@@ -1,0 +1,13 @@
+[
+  {"target":"branchHorse","name":"支马","targetType":"地支","category":"十二地支神煞","basis":"日支","input":"dayBranch","rule":"日支所属三合局取支马：申子辰寅、亥卯未巳、寅午戌申、巳酉丑亥","source":"《六壬大全》卷一“十二地支神煞”支马表"},
+  {"target":"monthHorse","name":"驿马","targetType":"地支","category":"逐月神煞","basis":"月建","input":"monthBranch","rule":"按逐月神煞表取驿马：寅午戌月申、亥卯未月巳、申子辰月寅、巳酉丑月亥","source":"《六壬大全》卷一“逐月神煞”表"},
+  {"target":"jieSha","name":"劫煞","targetType":"地支","category":"逐月神煞","basis":"月建","input":"monthBranch","rule":"按逐月神煞表取劫煞：寅午戌月亥、亥卯未月申、申子辰月巳、巳酉丑月寅","source":"《六壬大全》卷一“逐月神煞”表"},
+  {"target":"wangShen","name":"亡神","targetType":"地支","category":"逐月神煞","basis":"月建","input":"monthBranch","rule":"按逐月神煞表取亡神：寅午戌月巳、亥卯未月寅、申子辰月亥、巳酉丑月申","source":"《六壬大全》卷一“逐月神煞”表"},
+  {"target":"xianChi","name":"咸池","targetType":"地支","category":"逐月神煞","basis":"月建","input":"monthBranch","rule":"按逐月神煞表取咸池：寅午戌月卯、亥卯未月子、申子辰月酉、巳酉丑月午","source":"《六壬大全》卷一“逐月神煞”表"},
+  {"target":"poSui","name":"破碎","targetType":"地支","category":"逐月神煞","basis":"月建","input":"monthBranch","rule":"月建四孟在酉、四仲在巳、四季在丑","source":"《六壬大全》卷一“逐月神煞”表"},
+  {"target":"tianDe","name":"天德","targetType":"auto","category":"逐月神煞","basis":"月建","input":"monthBranch","rule":"按十二月天德表定位","source":"《六壬大全》卷一“逐月神煞”表"},
+  {"target":"yueDe","name":"月德","targetType":"天干","category":"逐月神煞","basis":"月建","input":"monthBranch","rule":"寅午戌月丙、申子辰月壬、亥卯未月甲、巳酉丑月庚（取天干；卷一逐月表正月巳为地支读法）","source":"《六壬大全》卷八“德庆课”月德诀"},
+  {"target":"tianMa","name":"天马","targetType":"地支","category":"逐月神煞","basis":"月建","input":"monthBranch","rule":"正月午起，逐月顺行两支","source":"《六壬大全》卷一“逐月神煞”表"},
+  {"target":"riDe","name":"日德","targetType":"地支","category":"十天干神煞","basis":"日干","input":"dayStem","rule":"甲己寅、乙庚申、丙辛巳、丁壬亥、戊癸巳","source":"《六壬大全》卷一“十天干神煞”日德表"},
+  {"target":"lu","name":"日禄","targetType":"地支","category":"十天干神煞","basis":"日干","input":"dayStem","rule":"甲寅、乙卯、丙戊巳、丁己午、庚申、辛酉、壬亥、癸子","source":"《六壬大全》卷一“十天干神煞”日禄表"}
+]

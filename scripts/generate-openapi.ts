@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { APP_VERSION } from '../src/app-version';
 import { resolveApiOrigin } from '../src/brand-config';
-import { createCalculateRequest, inputSchemas, methodEnglishLabels, methodIds, methodLabels, createRepromptRequest } from '../src/schema';
+import { createCalculateRequest, inputSchemas, methodEnglishLabels, methodIds, methodLabels, createRepromptRequest } from '../src/schemas/index';
 import { isoTime, outputLanguage } from '../src/schemas/shared';
-import { domainErrorBodySchema } from '../src/domain-error';
+import { domainErrorBodySchema } from '../src/core/domain-error';
 import { methodExamples } from './method-examples.mjs';
 
 const jsonObject = z.looseObject({});

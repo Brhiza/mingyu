@@ -1,8 +1,10 @@
+import catalog from './data/chart-catalog.json';
 import { resolveZiweiRules } from '../defaults';
 import {
   BRANCH_META,
   CHINESE_TIME,
   EARTHLY_BRANCHES,
+  FIVE_ELEMENTS_CLASS_VALUE,
   HEAVENLY_STEMS,
   TIGER_RULE,
   TIME_RANGE,
@@ -51,7 +53,6 @@ export interface BuildZiweiAstrolabeInput {
   gender: 'male' | 'female' | 'neutral' | GenderLabel;
   rules?: Partial<ZiweiEngineRules>;
   mutagenTable?: MutagenTable;
-  legacyPrimaryVoidOnly?: boolean;
   /** 可选精确时刻（用于 yearDivide / horoscopeDivide 为 exact 时按真实交节瞬时判定）。 */
   solarTermMoment?: SimpleSolarDate & SimpleClockTime;
   /** UTC 毫秒，交节按该瞬时的固定东八区钟表判定。 */
@@ -80,25 +81,10 @@ function normalizeGender(gender: 'male' | 'female' | 'neutral' | GenderLabel): G
   return '中性';
 }
 
+// The four trines have the same branch-index residue modulo four.
+const ageStartBranches = catalog.ageStartBranches as EarthlyBranch[];
 function getAgeStartIndex(yearBranch: EarthlyBranch): number {
-  switch (yearBranch) {
-    case '寅':
-    case '午':
-    case '戌':
-      return earthlyBranchToPalaceIndex('辰');
-    case '申':
-    case '子':
-    case '辰':
-      return earthlyBranchToPalaceIndex('戌');
-    case '巳':
-    case '酉':
-    case '丑':
-      return earthlyBranchToPalaceIndex('未');
-    case '亥':
-    case '卯':
-    case '未':
-      return earthlyBranchToPalaceIndex('丑');
-  }
+  return earthlyBranchToPalaceIndex(ageStartBranches[EARTHLY_BRANCHES.indexOf(yearBranch) % 4]);
 }
 
 export function buildZiweiAstrolabe(input: BuildZiweiAstrolabeInput): ZiweiAstrolabe {
@@ -180,7 +166,6 @@ export function buildZiweiAstrolabe(input: BuildZiweiAstrolabeInput): ZiweiAstro
     horoscopeYearStem: yearStem,
     horoscopeYearBranch: yearBranch,
     suiqian12: yearly12.suiqian12,
-    legacyPrimaryVoidOnly: input.legacyPrimaryVoidOnly,
   });
 
   const isNeutral = gender === '中性';
@@ -195,27 +180,16 @@ export function buildZiweiAstrolabe(input: BuildZiweiAstrolabeInput): ZiweiAstro
   const ages: number[][] = Array.from({ length: 12 }, () => []);
 
   if (!isNeutral) {
-    const classNumber = { 水二局: 2, 木三局: 3, 金四局: 4, 土五局: 5, 火六局: 6 }[fiveElementsClass];
+    const classNumber = FIVE_ELEMENTS_CLASS_VALUE[fiveElementsClass];
     const genderYinYang = gender === '男' ? '阳' : '阴';
-    const sameYinYang = genderYinYang === BRANCH_META[yearBranch].yinYang;
-
+    const decadalDirection = genderYinYang === BRANCH_META[yearBranch].yinYang ? 1 : -1;
+    const ageDirection = gender === '男' ? 1 : -1;
+    const ageStart = getAgeStartIndex(yearBranch);
     for (let i = 0; i < 12; i++) {
-      const idx = sameYinYang ? fixIndex(activeSoulIndex + i) : fixIndex(activeSoulIndex - i);
+      const index = fixIndex(activeSoulIndex + decadalDirection * i);
       const start = classNumber + 10 * i;
-      const stemIdx = fixIndex(tigerStartStemIdx + idx, 10);
-      const branchIdx = fixIndex(2 + idx);
-      decadals[idx] = {
-        range: [start, start + 9],
-        heavenlyStem: HEAVENLY_STEMS[stemIdx],
-        earthlyBranch: EARTHLY_BRANCHES[branchIdx],
-      };
-    }
-
-    const ageStartIdx = getAgeStartIndex(yearBranch);
-    for (let i = 0; i < 12; i++) {
-      const ageList = Array.from({ length: 10 }, (_, j) => 12 * j + i + 1);
-      const idx = gender === '男' ? fixIndex(ageStartIdx + i) : fixIndex(ageStartIdx - i);
-      ages[idx] = ageList;
+      decadals[index].range = [start, start + 9];
+      ages[fixIndex(ageStart + ageDirection * i)] = Array.from({ length: 10 }, (_, j) => 12 * j + i + 1);
     }
   }
 

@@ -1,0 +1,79 @@
+{
+  "relationEvidence": {
+    "用生体": {"support": ["外部条件生扶体卦"], "constraints": []},
+    "比和": {"support": ["体用同五行，关系同气"], "constraints": []},
+    "体克用": {"support": ["体卦对用卦具有制约能力"], "constraints": ["主动推进可能伴随消耗"]},
+    "体生用": {"support": ["体卦向事项一方投入"], "constraints": ["体卦存在泄耗"]},
+    "用克体": {"support": [], "constraints": ["外部事项对体卦形成压力"]}
+  },
+  "unknownRelationEvidence": {
+    "support": [],
+    "constraints": ["现有资料不足以确定五行关系"]
+  },
+  "methodology": [
+    "主卦、互卦、变卦依《梅花易数》“用为始、互为中、变为终”的次序记录各阶段体用关系。",
+    "起卦输入、取余算式、六爻阴阳、互卦构造和动爻翻转均作为可复核计算事实保留。",
+    "每个阶段分别计算体用生克和月建旺衰，不把某一阶段扩大为全局结论。",
+    "动爻只标记变化层位与触发顺序，卦数只保留原始计算资料，不机械换算绝对日期。",
+    "只输出支持、反证、限制和触发条件，不生成吉凶总分或成功率。"
+  ],
+  "factText": {
+    "stageEvidence": {"limitation": "阶段体用事实只描述主卦、互卦或变卦中的体用五行关系与月令旺衰；阶段标签、支持或限制不得直接解释为现实起因、过程、结果、吉凶或成功率"},
+    "hexagram": {"limitation": "主互变卦象事实只记录当前上下经卦、卦名与卦符；不得由卦名或阶段位置直接推断现实事件、人物、吉凶、成败或应期"},
+    "yao": {"limitation": "逐爻事实只记录主卦自下而上的阴阳、体用归属与动爻位置；不得按爻位、阴阳数量或体用数量换算吉凶、概率、人物身份或固定日期", "sources": ["主卦六爻自下而上阴阳序列", "动爻所在上下经卦与体用归属"]},
+    "yaoCoverage": {"limitation": "六爻覆盖状态只说明当前主卦是否完整保存初爻至上爻且仅有一个动爻；缺少、重复、越界或动爻异常时不得补造阴阳、体用归属、互卦或变卦", "sources": ["当前逐爻位置、唯一性与动爻标记完整性核验"]},
+    "stageCoverage": {"limitation": "阶段覆盖状态只说明主卦、互卦、变卦体用事实是否齐全；阶段缺失或卦象资料不完整时不得反推互卦过程、变卦结果、卦名或上下经卦", "sources": ["主卦、互卦、变卦及其体用资料完整性核验"]},
+    "transition": {"limitation": "阶段推进事实只比较相邻已记录阶段的体用关系变化；不得把卦内先后直接写成现实事件必然按同样顺序发生，跨阶段缺口时更不得补造中间过程", "sources": ["已记录阶段顺序与各阶段体用五行关系比较"]},
+    "counterEvidence": {"limitation": "反证事实只表示某一阶段存在泄耗、受克、休囚死或待现实复核等限制；不得把单项反证直接写成现实失败、灾祸、伤病、损失或必然结果", "sources": ["对应阶段体用生克关系与月令旺衰核验"], "variants": {"partyBalance": ["主用、体互、用互、变用四位对体卦五行生克统计", "体卦月令旺衰抗克核验"], "originToResultReversal": ["主卦体用关系与变卦体用关系阶段对比"]}},
+    "counterSummary": {"limitation": "反证汇总只说明当前阶段核验是否发现明确限制；未见明确反证不代表现实风险为零，也不得按反证数量换算吉凶总分或成功率", "sources": ["各阶段限制条件与体用月令事实逐项汇总"]},
+    "timing": {"limitation": "应期事实只提供动爻层位、体用生克、月令旺衰与现实条件的相对触发；不得把爻位、卦数、阶段数量或旺衰换算唯一日期，也不证明事件必然发生", "sources": ["当前排盘保存的动爻、卦数、体用与旺衰条件"], "variants": {"deadlineBoundary": ["相对触发条件与现实日期分离原则"]}},
+    "timingSummary": {"limitation": "应期汇总只说明当前保存了哪些相对触发与期限边界；不得按条件数量、动爻、卦数或旺衰生成固定天数、绝对日期或事件概率", "sources": ["逐项动爻、月令、体用与原应期条件汇总"]},
+    "traditional": {"limitation": "卦辞与爻辞是《周易》传统取象原文，只用于当前主互变结构和动爻层位的辅助解释，不证明现实吉凶、婚育、疾病、伤亡、诉讼、财物得失、人物意图或固定时间结果", "sources": ["《周易》卦辞", "当前六十四卦原文资料"], "variants": {"yaoSources": ["《周易》爻辞", "当前六十四卦逐爻原文资料"]}},
+    "calculation": {"limitation": "取数算式只证明当前上下卦与动爻索引如何由输入或随机取数得到，不证明卦象预测有效性、现实吉凶或固定应期"},
+    "evidenceCalculationStep": {"limitation": "计算步骤只证明起卦取数、主互变卦象、六爻动爻、阶段体用、推进、反证与应期事实如何形成当前证据；不证明现实吉凶、预测有效性、事件概率或固定应期"},
+    "summary": {"limitation": "梅花证据汇总只统计起卦、主互变卦象、六爻动爻、阶段体用、推进、传统文本、反证与应期事实的覆盖情况；不得按数量生成吉凶总分、成功率、人物意图或唯一日期", "sources": ["全部起卦、主互变卦象、逐爻、阶段体用、推进、传统文本、反证与应期事实逐项汇总"]}
+  },
+  "steps": {
+    "generation": {"stage": "起卦取数核验", "dependsOn": []},
+    "hexagrams": {"stage": "主互变卦象构造", "dependsOn": ["generation"]},
+    "yaos": {"stage": "六爻与动爻核验", "dependsOn": ["generation"], "sources": ["主卦六爻阴阳序列、动爻位置与体用归属规则"]},
+    "stages": {"stage": "阶段体用计算", "dependsOn": ["hexagrams", "yaos"], "sources": ["主卦、互卦、变卦上下经卦与原动爻所在经卦的体用规则"]},
+    "transitions": {"stage": "阶段推进核验", "dependsOn": ["stages"], "sources": ["相邻阶段体用关系与阶段完整性逐项比较"]},
+    "counter-timing": {"stage": "反证与应期核验", "dependsOn": ["stages", "transitions"], "sources": ["阶段体用限制、月令旺衰、动爻层位与现实触发条件"]},
+    "summary": {"stage": "证据汇总", "dependsOn": ["generation", "hexagrams", "yaos", "stages", "transitions", "counter-timing"]}
+  },
+  "stages": {
+    "origin": {"label": "主卦", "field": "mainHexagram", "source": "起卦上下经卦索引与六十四卦映射", "basis": "主卦以动爻所在经卦为用、另一经卦为体。"},
+    "process": {"label": "互卦", "field": "interHexagram", "source": "主卦二三四爻为下互、三四五爻为上互"},
+    "result": {"label": "变卦", "field": "changedHexagram", "source": "主卦动爻阴阳翻转与六十四卦映射", "basis": "变卦沿用原动爻所在经卦为用、另一经卦为体，观察变化后的关系。"}
+  },
+  "limitations": [
+    "起卦输入及卦象记录只描述盘面来源，不证明现实结果。",
+    "主互变卦象与逐爻事实只记录卦名、卦符、上下经卦、阴阳、体用归属和动爻位置；资料缺失时不得补造，资料完整也不直接证明现实事件或吉凶",
+    "体用生克只描述卦内关系，不直接等于现实吉凶；起因、过程和结果标签只表示主卦、互卦、变卦的分析层级，不证明现实必然按同样阶段发生",
+    "阶段推进只比较相邻体用关系变化，阶段缺口时不得补造中间过程；泄耗、受克、休囚死等反证须与支持条件并列，不得直接写成现实失败、灾祸或损失",
+    "动爻、卦数、阶段数量、体用生克与月令旺衰只提供相对层位和触发条件；未给目标期限时不得换算唯一日期、固定天数或事件概率",
+    "主卦、互卦、变卦按《梅花易数》“用为始、互为中、变为终”的次序记录；卦名与卦爻辞结合问题作辅助取象，不按阶段、旺衰、传统吉凶词或卦数生成总分、成功率，也不直接输出婚育、疾病、伤亡、诉讼、财物得失或人物意图结论"
+  ],
+  "mutualPureSource": "《梅花易数》载“乾坤无互，互其变卦”；据变卦二三四爻取下互、三四五爻取上互",
+  "directionLabels": [["northwest","西北（乾）"],["west","正西（兑）"],["south","正南（离）"],["east","正东（震）"],["southeast","东南（巽）"],["north","正北（坎）"],["northeast","东北（艮）"],["southwest","西南（坤）"]],
+  "objectLabels": [["heaven","天（乾）"],["lake","泽（兑）"],["fire","火（离）"],["thunder","雷（震）"],["wind","风（巽）"],["water","水（坎）"],["mountain","山（艮）"],["earth","地（坤）"]],
+  "stageKeys": ["origin","process","result"],
+  "inputNames": {"month":"lunarMonth","day":"lunarDay"},
+  "textFields": ["yearZhi","timeZhi","totalWithTimeExact","characterText","characterRule","direction","objectType"],
+  "traditionalSignalRules": [["吉|亨|利|无咎|悔亡|无悔|无不利","传统有利或通达标签",false],["凶|厉|吝|悔|咎|灾|不利|无攸利","传统风险或受限标签",true],["贞|永贞","守正与持续条件标签",false],["往|征|涉|行|进|退|出|入","行动与进退标签",false]],
+  "traditionalTopicRules": [["女|妇|婚|归妹|孕|夫|妻","关系与婚育类象"],["死|疾|病|灾|伤|血|丧|亡","健康伤亡与损失类象"],["讼|狱|刑|伐|师|寇|攻","争议、刑罚与攻守类象"],["财|资|获|得|食|畜|货","资源与得失类象"],["年|月|日|岁|旬|三年|八月","传统时间措辞"],["王|君子|大人|小人|侯","身份与角色类象"]],
+  "yaoCoverageText": {"完整":"六爻完整覆盖初爻至上爻，且仅第{movingYao}爻发动，可核验体用、互卦与变卦来源","缺少爻位":"六爻资料缺少第{missing}爻，不得补造缺失爻、互卦或变卦","爻位异常":"六爻位置异常：重复{duplicate}；越界{invalid}","动爻异常":"动爻记录异常：逐爻标记为{changing}，排盘动爻为第{movingYao}爻，不得自行改写动爻"},
+  "stageCoverageText": {"阶段缺失":"主互变阶段资料缺少{missing}，不得反推缺失阶段体用关系","阶段资料不完整":"{incomplete}缺少对应卦象结构资料，不得补造卦名、卦符或上下经卦","完整":"主卦、互卦、变卦三阶段体用资料完整，可逐段核验"},
+  "interBasis": {"lower":"原动爻在下卦、原体在上，依《梅花易数》卷三取上互为体互、下互为用互。","upper":"原动爻在上卦、原体在下，依《梅花易数》卷三取下互为体互、上互为用互。"},
+  "partySlots": [["主用","yongGua"],["体互","interTiGua"],["用互","interYongGua"],["变用","changedYongGua"]],
+  "calculationMethods": {
+    "time": {"source":"《梅花易数》年月日时取数与八卦、六爻取余规则","fields":["yearZhi","yearZhiIndex","month","day","timeZhi","timeZhiIndex"],"missing":"时间取数中间参数","description":"时间取数：农历年支{yearZhi}序{yearZhiIndex}、月数{month}、日数{day}、时支{timeZhi}序{timeZhiIndex}"},
+    "number": {"source":"输入数字、时支序与八卦、六爻取余规则","fields":["number","timeZhi","timeZhiIndex","totalWithTime","totalWithTimeExact"],"missing":"数字取数中间参数","description":"数字取数：输入{number}，时支{timeZhi}序{timeZhiIndex}，合计{total}"},
+    "sound": {"source":"《梅花易数》声音数、时支序与八卦、六爻取余规则","fields":["soundCount","timeZhi","timeZhiIndex","totalWithTime","totalWithTimeExact"],"missing":"声音取数中间参数","description":"声音取数：所闻声音数{soundCount}，时支{timeZhi}序{timeZhiIndex}，合计{total}"},
+    "character": {"source":"《梅花易数》字占字数、分半、声调与八卦、六爻取余规则","fields":["characterText","characterCount","characterRule","characterUpperNumber","characterLowerNumber","characterTones","characterStrokeCounts"],"description":"字数取数：字符数{characterCount}{detail}；上卦取数{characterUpperNumber}，下卦取数{characterLowerNumber}"},
+    "direction": {"source":"《梅花易数》所见物类、后天方位与时支取数规则","fields":["direction","objectType","objectTrigramIndex","directionTrigramIndex","timeZhi","timeZhiIndex","totalWithTime"],"missing":"方位取象中间参数","description":null},
+    "random": {"source":"随机上下卦与动爻索引记录","fields":[],"description":"随机取数结果：上卦索引{upperTrigramIndex}、下卦索引{lowerTrigramIndex}、动爻{movingYaoIndex}"}
+  },
+  "measureText": {"tones":"，传统平上去入声数{values}（不等同于普通话一至四声）","strokes":"，逐字笔画数{values}"}
+}

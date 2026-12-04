@@ -1,0 +1,7 @@
+[
+  {"id":"solar-term","label":"节气交节","desc":"二十四节气精确交节时刻"},
+  {"id":"moon-phase","label":"月相朔望","desc":"月龄、照明率与朔望弦月"},
+  {"id":"true-solar","label":"真太阳时换算","desc":"经度与均时差太阳时修正"},
+  {"id":"time-scales","label":"天文时间尺度","desc":"儒略日与地球力学时换算"},
+  {"id":"solar-illumination","label":"太阳光照","desc":"日出日落、正午与曙暮光"}
+]

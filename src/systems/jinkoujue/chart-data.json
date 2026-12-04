@@ -1,0 +1,8 @@
+{
+  "METHOD_LABELS": {
+    "time": "时间起课",
+    "branch": "指定地分",
+    "number": "数字起课",
+    "random": "随机起课"
+  }
+}

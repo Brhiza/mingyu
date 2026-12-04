@@ -1,21 +1,18 @@
 import * as React from 'react';
 import { cn } from '../../lib/utils';
 
+const fieldClass = 'w-full min-w-0 rounded-lg border border-border bg-popover px-3 text-[13px] text-foreground placeholder:text-subtle-foreground focus:border-ring focus:outline-hidden focus:ring-2 focus:ring-ring-soft aria-invalid:border-destructive aria-invalid:focus:ring-destructive/20 disabled:cursor-not-allowed disabled:opacity-50';
+
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(
   ({ className, ...props }, ref) => (
     <input
       ref={ref}
-      className={cn(
-        'h-9 w-full min-w-0 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-3 text-[13px] text-[var(--text-strong)] placeholder:text-[var(--text-soft)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-soft)] disabled:opacity-50',
-        className,
-      )}
+      className={cn(fieldClass, 'h-9', className)}
       {...props}
     />
   ),
 );
 Input.displayName = 'Input';
-
-export { Select, type SelectChangeEvent, type SelectOptionItem, type SelectProps } from './select';
 
 export const Textarea = React.forwardRef<
   HTMLTextAreaElement,
@@ -23,10 +20,7 @@ export const Textarea = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <textarea
     ref={ref}
-    className={cn(
-      'min-h-[84px] w-full min-w-0 resize-y rounded-lg border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-3 py-2 text-[13px] leading-[1.45] text-[var(--text-strong)] placeholder:text-[var(--text-soft)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-soft)] disabled:opacity-50',
-      className,
-    )}
+    className={cn(fieldClass, 'min-h-[84px] resize-y py-2 leading-[1.45]', className)}
     {...props}
   />
 ));
@@ -36,7 +30,7 @@ export const Label = React.forwardRef<HTMLLabelElement, React.LabelHTMLAttribute
   ({ className, ...props }, ref) => (
     <label
       ref={ref}
-      className={cn('text-xs font-bold leading-snug text-[var(--text-strong)]', className)}
+      className={cn('text-xs font-bold leading-snug text-foreground', className)}
       {...props}
     />
   ),

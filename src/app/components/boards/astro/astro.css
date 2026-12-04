@@ -1,0 +1,150 @@
+@reference "../shared/boards-common.css";
+
+/* Coordinated hover and selection styles for the SVG charts. */
+.astrolabe-planet-marker.is-fortune .astrolabe-planet-dot { stroke: var(--accent); fill: var(--accent-surface-solid); }
+.astrolabe-planet-marker.is-active .astrolabe-planet-dot { stroke: var(--accent-strong); stroke-width: 2; }
+.astrolabe-house-sector:is(:hover, :focus-visible, .is-active) .astrolabe-house-active-label { fill: var(--accent-strong); }
+.astrolabe-house-sector:is(:hover, :focus-visible, .is-active) .astrolabe-house-hit,
+.qizheng-palace-sector:is(:hover, :focus-visible, .is-active) .qizheng-palace-hit { fill: color-mix(in srgb, var(--accent) 16%, transparent); stroke: var(--accent); stroke-width: 1; }
+.astrolabe-planet-marker:focus-visible .astrolabe-planet-dot,
+.horary-planet-marker:focus-visible .horary-planet-dot,
+.hd-center-node:focus-visible .hd-center-shape,
+.suyao-sector:focus-visible .suyao-sector-wedge,
+.vedic-cell-group:focus-visible :is(.vedic-house-hit, .vedic-south-cell),
+.qizheng-star-marker:is(:hover, :focus-visible, .is-active) .qizheng-star-hit { stroke: var(--accent-strong); stroke-width: 2; }
+.suyao-sector-wedge { fill: transparent; transition: fill 140ms ease; }
+.suyao-sector:hover .suyao-sector-wedge { fill: color-mix(in srgb, var(--accent-soft) 45%, transparent); }
+.suyao-sector.is-natal .suyao-sector-wedge { fill: color-mix(in srgb, var(--accent-soft) 80%, transparent); }
+.suyao-sector.is-partner .suyao-sector-wedge { fill: color-mix(in srgb, var(--wuxing-mu) 14%, transparent); }
+.suyao-sector.is-selected .suyao-sector-wedge { stroke: var(--accent-strong); stroke-width: 1.5; }
+.suyao-sector.is-ox .suyao-sector-wedge { fill: color-mix(in srgb, var(--wuxing-tu) 7%, transparent); }
+.vedic-house-hit { fill: transparent; transition: fill 140ms ease; }
+.vedic-south-cell { fill: transparent; stroke: var(--border-soft); stroke-width: 1; transition: fill 140ms ease, stroke 140ms ease; }
+.vedic-cell-group.is-asc .vedic-south-cell { fill: color-mix(in srgb, var(--surface-soft) 55%, transparent); stroke: var(--border-strong); stroke-width: 1.4; }
+.vedic-cell-group:hover .vedic-house-hit,
+.vedic-cell-group:hover .vedic-south-cell { fill: color-mix(in srgb, var(--accent-soft) 40%, transparent); }
+.vedic-cell-group.is-selected .vedic-house-hit,
+.vedic-cell-group.is-selected .vedic-south-cell { fill: color-mix(in srgb, var(--accent-soft) 72%, transparent); }
+.hd-center-node.is-selected .hd-center-shape { stroke: var(--accent-strong, #7c3aed); stroke-width: 3; }
+.horary-planet-dot { fill: var(--surface-base); stroke: var(--border-strong); stroke-width: 1.4; transition: stroke-width 120ms ease, stroke 120ms ease; }
+.horary-planet-marker.is-querent .horary-planet-dot { fill: color-mix(in srgb, var(--accent-soft) 85%, var(--surface-base)); stroke: var(--accent-strong); stroke-width: 2; }
+.horary-planet-marker.is-quesited .horary-planet-dot { fill: color-mix(in srgb, var(--wuxing-mu) 16%, var(--surface-base)); stroke: var(--wuxing-mu); stroke-width: 2; }
+.horary-planet-marker.is-moon .horary-planet-dot { fill: color-mix(in srgb, var(--wuxing-shui) 16%, var(--surface-base)); stroke: var(--wuxing-shui); stroke-width: 1.8; }
+.horary-planet-marker.is-selected .horary-planet-dot { stroke: var(--text-strong); stroke-width: 2.4; }
+
+.astrolabe-matrix tr > :first-child { position: sticky; left: 0; z-index: 1; }
+
+/* Chart typography, rings and hit targets. */
+:is(.astrolabe-zodiac-label, .horary-zodiac-label) { font-size: 13.5px; font-weight: 700; }
+:is(.astrolabe-house-num, .horary-house-num) { font-size: 10.5px; font-weight: 700; }
+:is(.astrolabe-planet-label, .horary-planet-label) { font-size: 11.5px; font-weight: 700; }
+:is(.astrolabe-zodiac-label, .astrolabe-house-num, .astrolabe-planet-label, .astrolabe-axis-tag) { text-anchor: middle; }
+.astrolabe-axis-tag { font-size: 10.5px; font-weight: 800; }
+.horary-axis-tag { font-size: 10px; font-weight: 700; }
+.horary-house-num { fill: var(--text-muted); }
+.horary-house-num.is-quesited { fill: var(--wuxing-huo); font-weight: 800; }
+.horary-core-title { font-size: 14px; font-weight: 800; }
+.horary-core-sub { font-size: 10.5px; font-weight: 600; }
+
+:is(.astrolabe-house-sector, .astrolabe-planet-marker, .qizheng-palace-sector, .qizheng-star-marker) { cursor: pointer; }
+:is(.horary-planet-marker, .hd-center-node, .suyao-sector, .vedic-cell-group) { cursor: pointer; outline: none; }
+:is(.astrolabe-planet-tick, .horary-planet-label, .qizheng-star-text, .qizheng-mingdu-ray, .vedic-sign-num, .vedic-graha-txt),
+.astrolabe-house-sector:is(:hover, :focus-visible, .is-active) .astrolabe-house-active-label { pointer-events: none; }
+
+:is(.astrolabe-ring-outer, .astrolabe-ring-inner, .horary-ring-outer, .horary-ring-inner, .horary-ring-core,
+    .suyao-ring-outer, .suyao-ring-mid, .suyao-ring-inner, .suyao-ring-core,
+    .qizheng-ring-outer, .qizheng-ring-mid, .qizheng-ring-inner, .qizheng-ring-core, .qizheng-ring-mansion) {
+  stroke: var(--border-strong);
+  stroke-width: 1.1;
+}
+:is(.astrolabe-ring-outer, .astrolabe-ring-core, .horary-ring-outer, .horary-ring-core, .suyao-ring-outer, .suyao-ring-core) { fill: var(--surface-base); }
+:is(.astrolabe-ring-inner, .qizheng-ring-core) { fill: var(--surface-soft); }
+:is(.horary-ring-inner, .suyao-ring-mid) {
+  @apply fill-[color-mix(in_srgb,var(--surface-soft)_55%,var(--surface-base))];
+}
+:is(.suyao-ring-inner, .qizheng-ring-outer, .qizheng-ring-mid, .qizheng-ring-inner, .qizheng-ring-mansion) { fill: none; }
+:is(.astrolabe-ring-inner, .astrolabe-ring-core) { stroke-width: 1; }
+.astrolabe-ring-core { stroke: var(--border-soft); }
+.astrolabe-ring-outer { stroke-width: 1.4; }
+:is(.qizheng-ring-outer, .qizheng-ring-mid, .qizheng-ring-inner, .qizheng-ring-core) { stroke-width: 1.2; }
+.qizheng-ring-mansion { stroke-width: 1.3; }
+
+.astrolabe-zodiac-line { stroke: var(--border-soft); stroke-width: 0.8; }
+.astrolabe-degree-tick { stroke: var(--border-soft); stroke-width: 0.7; }
+:is(.horary-zodiac-line, .horary-house-line) { stroke: var(--border-soft); stroke-width: 0.9; }
+.astrolabe-house-line { stroke: var(--border-strong); stroke-width: 0.7; stroke-dasharray: 2 2; }
+.astrolabe-house-line.is-angle { stroke: var(--accent); stroke-width: 1.2; stroke-dasharray: none; }
+.horary-house-line.is-angle { stroke: var(--accent); stroke-width: 1.5; }
+
+.astrolabe-zodiac-label { fill: var(--text-secondary); }
+:is(.astrolabe-zodiac-label.is-el-fire, .horary-zodiac-label.is-fire, .suyao-mansion-name.is-south, .qizheng-mansion-text.is-quad-south) { fill: var(--wuxing-huo); }
+:is(.astrolabe-zodiac-label.is-el-water, .horary-zodiac-label.is-water, .suyao-mansion-name.is-north, .qizheng-mansion-text.is-quad-north) { fill: var(--wuxing-shui); }
+:is(.astrolabe-zodiac-label.is-el-earth, .horary-zodiac-label.is-earth) { fill: var(--wuxing-tu); }
+:is(.horary-zodiac-label.is-air, .suyao-mansion-name.is-west, .qizheng-mansion-text.is-quad-west) { fill: var(--wuxing-jin); }
+:is(.astrolabe-zodiac-label.is-el-air, .suyao-mansion-name.is-east, .qizheng-mansion-text.is-quad-east) { fill: var(--wuxing-mu); }
+
+.qizheng-branch-text, .qizheng-core-title { font-size: 13px; font-weight: 700; }
+.qizheng-star-text { font-size: 12px; font-weight: 700; }
+:is(.qizheng-palace-text, .qizheng-core-sub, .qizheng-mansion-text) { font-size: 11px; }
+:is(.qizheng-palace-text.is-ming, .qizheng-palace-text.is-shen, .qizheng-mansion-text) { font-weight: 700; }
+:is(.qizheng-branch-text.is-ming, .qizheng-palace-text.is-ming, .qizheng-palace-text.is-shen) { fill: var(--accent-strong); }
+:is(.qizheng-star-dot, .qizheng-star-text).is-en { fill: #15803d; }
+:is(.qizheng-star-dot, .qizheng-star-text).is-chou { fill: #6d28d9; }
+:is(.qizheng-star-dot, .qizheng-star-text).is-nan { fill: #b91c1c; }
+.qizheng-star-text.is-retro { fill: var(--danger-text); }
+:is(.qizheng-star-dot, .qizheng-star-text).is-yong { fill: var(--accent-strong); }
+
+.suyao-mansion-name { font-size: 13.5px; font-weight: 800; }
+.suyao-mansion-name.is-28 { font-size: 12.6px; }
+.suyao-role-char { font-size: 10.5px; font-weight: 700; }
+.suyao-role-char.is-28 { font-size: 9.8px; }
+.suyao-role-char.is-self { fill: var(--accent-strong); font-weight: 800; }
+.suyao-core-title { font-size: 18px; font-weight: 800; }
+.suyao-core-sub { font-size: 11px; font-weight: 700; }
+.suyao-core-meta { font-size: 10px; font-weight: 600; }
+.suyao-quad-arc.is-east { stroke: var(--wuxing-mu); }
+.suyao-quad-arc.is-north { stroke: var(--wuxing-shui); }
+.suyao-quad-arc.is-west { stroke: var(--wuxing-jin); }
+.suyao-quad-arc.is-south { stroke: var(--wuxing-huo); }
+.suyao-marker-dot.is-natal { fill: var(--accent-strong); }
+.suyao-marker-dot.is-partner { fill: var(--wuxing-mu); }
+.suyao-marker-dot:is(.is-sidereal, .is-moon) { fill: var(--wuxing-shui); }
+.suyao-marker-dot.is-sun { fill: var(--wuxing-huo); }
+.suyao-marker-dot.is-duty { fill: var(--wuxing-tu); }
+.suyao-system-view[hidden] { display: none; }
+
+.vedic-sign-num { font-size: 9.5px; font-weight: 600; }
+.vedic-graha-txt { font-size: 12px; font-weight: 700; }
+.vedic-graha-txt.is-sub, .vedic-core-sub { font-size: 11px; }
+.vedic-core-title { font-size: 13.5px; font-weight: 800; }
+.vedic-core-sub { font-weight: 600; }
+
+:is(.horary-legend-dot, .suyao-legend-dot):is(.is-natal, .is-querent) { background: var(--accent); }
+:is(.horary-legend-dot, .suyao-legend-dot):is(.is-partner, .is-quesited) { background: var(--secondary); }
+:is(.horary-legend-dot, .suyao-legend-dot):is(.is-sidereal, .is-moon) { background: var(--wuxing-shui); }
+:is(.horary-legend-dot, .suyao-legend-dot).is-duty { background: var(--wuxing-tu); }
+:is(.horary-legend-dot, .suyao-legend-dot).is-sun { background: var(--wuxing-huo); }
+:is(.suyao-luck-pill, .suyao-cycle-tag, .vedic-sav-btn).is-good { color: var(--success-text); }
+:is(.suyao-luck-pill.is-bad, .suyao-cycle-tag.is-bad, .vedic-sav-btn.is-warn) { @apply text-destructive; }
+
+.board-astro-strip-choice.is-today { @apply border-primary/40; }
+.board-astro-table th { @apply bg-muted text-left; }
+.board-astro-table :is(th, td) { @apply border-b border-border px-2 py-1.5; }
+.astrolabe-matrix :is(th, td) { @apply min-w-8 border border-border p-1 text-center; }
+.astrolabe-matrix th { @apply bg-muted; }
+.astrolabe-matrix .is-active, .astrolabe-planet-row.is-active { @apply bg-ring-soft; }
+.astrolabe-planet-row.is-active { @apply border-border-contrast; }
+.astrolabe-matrix .is-tense, .astrolabe-planet-row.is-fortune { @apply text-primary-strong; }
+.astrolabe-matrix .is-harmonious { color: var(--success-text); }
+
+.maya-wavespell-step.is-passed { @apply bg-ring-soft; }
+.maya-wavespell-step.is-current { @apply bg-primary font-bold text-primary-foreground; }
+.maya-oracle-grid [data-role="guide"] { grid-area: 1 / 2; }
+.maya-oracle-grid [data-role="antipode"] { grid-area: 2 / 1; }
+.maya-oracle-grid [data-role="destiny"] { grid-area: 2 / 2; }
+.maya-oracle-grid [data-role="analog"] { grid-area: 2 / 3; }
+.maya-oracle-grid [data-role="occult"] { grid-area: 3 / 2; }
+.maya-seal-dot.is-red { @apply bg-red-500; }
+.maya-seal-dot.is-white { @apply bg-white; }
+.maya-seal-dot.is-blue { @apply bg-blue-500; }
+.maya-seal-dot.is-yellow { @apply bg-yellow-500; }

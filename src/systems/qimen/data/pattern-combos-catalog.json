@@ -1,0 +1,8 @@
+{
+  "auspiciousDoors": ["开门","休门","生门"],
+  "difficultDoors": ["伤门","死门","惊门"],
+  "supportiveGods": ["值符","太阴","六合","九天","九地"],
+  "difficultGods": ["螣蛇","白虎","玄武"],
+  "returnPatterns": ["青龙返首","飞鸟跌穴"],
+  "yunvPatterns": ["玉女守门","人遁","地遁"]
+}

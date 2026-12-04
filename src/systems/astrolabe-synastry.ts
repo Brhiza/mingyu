@@ -1,12 +1,14 @@
+import { indexBy, kvLines } from './shared/declarative';
+import astrolabeSynastryData from './astrolabe/astrolabe-synastry-tables.json';
+import { selectAnnualSyncAspects } from './astrolabe/annual-sync';
 import { normalizeLongitude as norm, timestampToJulianDay, zodiacSignIndex } from './astronomy/ephemeris';
 import { WESTERN_SIGNS_ZH as signs, WESTERN_PLANETS, CLASSICAL_PLANETS,
   TRADITIONAL_RULER_BY_SIGN as rulers, CLASSICAL_EXALTATION_BY_SIGN as exaltations } from './astrology/constants';
 import type { z } from 'zod';
-import type { astrolabeSynastryIndependentInput } from '../schema';
-import type { RuntimeContext } from '../runtime-context';
-import { sameJsonValue } from '../json-value';
+import type { astrolabeSynastryIndependentInput } from '../schemas/index';
+import type { RuntimeContext } from '../core/runtime-context';
+import { sameJsonValue } from '../core/json-value';
 import { calculateAstrolabeIndependentData, formatAstrolabeClassics, movingPositionsAt } from './astrolabe';
-import { matchesChinaHistoricalDstOffset, verifyWithCompatPlan } from '../reprompt/compat-runner';
 import { houseAt } from './astrology/geometry';
 import { calculateDavisonChart, calculateMarksCharts } from './astrology/advanced';
 import { parseQuestionContext } from './question-context';
@@ -18,24 +20,32 @@ type Input = z.infer<typeof astrolabeSynastryIndependentInput>;
 type Source = Pick<Input, 'person1' | 'person2' | 'referenceTime' | 'syncYears' | 'options' | 'prompt'>;
 type PointId = NonNullable<NonNullable<Input['options']>['points']>[number];
 const defaults: PointId[] = [...WESTERN_PLANETS, 'chiron', 'juno', 'true_node', 'south_node', 'asc', 'mc', 'desc', 'ic'];
-const rules = [
-  { id: 'conjunction', label: '合相', angle: 0, orb: 8 }, { id: 'sextile', label: '六合', angle: 60, orb: 4 },
-  { id: 'square', label: '刑相', angle: 90, orb: 6 }, { id: 'trine', label: '拱相', angle: 120, orb: 6 },
-  { id: 'opposition', label: '冲相', angle: 180, orb: 8 },
-] as const;
+const rules = astrolabeSynastryData.rules as ReadonlyArray<{
+  id: keyof NonNullable<NonNullable<Input['options']>['aspectOrbs']>;
+  label: string; angle: number; orb: number;
+}>;
 const seven = new Set<PointId>(CLASSICAL_PLANETS);
+const axes = [['asc', 'desc'], ['mc', 'ic'], ['true_node', 'south_node']] as const;
+type AspectOrbs = Partial<Record<(typeof rules)[number]['id'], number>>;
+
+function matchAspect(first: number, second: number, orbFor: (rule: (typeof rules)[number]) => number) {
+  const delta = Math.abs(first - second), actualAngle = Math.min(delta, 360 - delta);
+  for (const rule of rules) {
+    const { id, label, angle } = rule;
+    const allowedOrb = orbFor(rule);
+    const deviation = Math.abs(actualAngle - angle);
+    if (deviation <= allowedOrb) return { type: id, label, angle, actualAngle, deviation, allowedOrb };
+  }
+}
+const compareOrbs = (a: { orbRatio: number; deviation: number }, b: typeof a) =>
+  a.orbRatio - b.orbRatio || a.deviation - b.deviation;
+
 const transitBodies = new Set<string>([...WESTERN_PLANETS, 'true_node']);
 const outerTransitBodies = new Set<string>(['jupiter', 'saturn', 'uranus', 'neptune', 'pluto', 'true_node']);
 function matchTransitPoints(moving: Array<Pick<Point, 'id' | 'name' | 'longitude'>>, natalPoints: Point[], transitOrb: number) {
   return moving.flatMap((tr) => natalPoints.flatMap((nat) => {
-    const delta = Math.abs(tr.longitude - nat.longitude), actual = Math.min(delta, 360 - delta);
-    for (const rule of rules) {
-      const deviation = Math.abs(actual - rule.angle);
-      if (deviation <= transitOrb) {
-        return [{ transitBody: tr.id, transitName: tr.name, natalPoint: nat.id, natalName: nat.name, type: rule.id, label: rule.label, angle: rule.angle, actualAngle: actual, deviation, allowedOrb: transitOrb }];
-      }
-    }
-    return [];
+    const aspect = matchAspect(tr.longitude, nat.longitude, () => transitOrb);
+    return aspect ? [{ transitBody: tr.id, transitName: tr.name, natalPoint: nat.id, natalName: nat.name, ...aspect }] : [];
   })).sort((a, b) => a.deviation - b.deviation);
 }
 const isAntipodal = (first: number, second: number) => Math.abs(Math.abs(norm(first) - norm(second)) - 180) < 1e-9;
@@ -43,12 +53,6 @@ function circularMidpoint(lon1: number, lon2: number) {
   const a = norm(lon1), b = norm(lon2);
   const delta = ((b - a + 540) % 360) - 180;
   if (isAntipodal(a, b)) return norm(Math.min(a, b) + 90);
-  return norm(a + delta / 2);
-}
-function legacyCircularMidpoint(lon1: number, lon2: number) {
-  const a = norm(lon1), b = norm(lon2);
-  const delta = ((b - a + 540) % 360) - 180;
-  if (Math.abs(delta + 180) < 1e-9) return norm(Math.min(a, b) + 90);
   return norm(a + delta / 2);
 }
 function signPosition(longitude: number) {
@@ -69,19 +73,17 @@ function overlay(owner: Chart, ownerId: 'person1' | 'person2', visitor: Point[])
       longitude: point.longitude, house: index + 1, houseStart: owner.houses[index].longitude, houseEnd: owner.houses[(index + 1) % 12].longitude };
   });
 }
-type SavedContract = 'current' | 'before-house-fix' | 'v2';
 
-function buildCompositeChart(person1: Chart, person2: Chart, p1: Point[], p2: Point[], aspectOrbs: Record<string, number>, maxAspects: number, contract: SavedContract) {
-  const midpoint = contract === 'v2' ? legacyCircularMidpoint : circularMidpoint;
-  const axes = [['asc', 'desc'], ['mc', 'ic'], ['true_node', 'south_node']] as const;
+function buildCompositeChart(person1: Chart, person2: Chart, p1: Point[], p2: Point[], aspectOrbs: AspectOrbs, maxAspects: number) {
   const axisLongitudes = new Map<string, number>();
   const ambiguousAxes = [];
-  const all1 = selectedPoints(person1, ['asc', 'mc', 'true_node']);
-  const all2 = selectedPoints(person2, ['asc', 'mc', 'true_node']);
+  const primaryIds = axes.map(([id]) => id);
+  const all1 = indexBy(selectedPoints(person1, primaryIds), ({ id }) => id);
+  const all2 = indexBy(selectedPoints(person2, primaryIds), ({ id }) => id);
   for (const [primary, opposite] of axes) {
-    const first = all1.find((point) => point.id === primary)!.longitude;
-    const second = all2.find((point) => point.id === primary)!.longitude;
-    const longitude = midpoint(first, second);
+    const first = all1.get(primary)!.longitude;
+    const second = all2.get(primary)!.longitude;
+    const longitude = circularMidpoint(first, second);
     axisLongitudes.set(primary, longitude);
     axisLongitudes.set(opposite, norm(longitude + 180));
     if (isAntipodal(first, second)) {
@@ -94,80 +96,55 @@ function buildCompositeChart(person1: Chart, person2: Chart, p1: Point[], p2: Po
   const compositeAsc = axisLongitudes.get('asc')!;
   const cusps = Array.from({ length: 12 }, (_, index) => norm(compositeAsc + index * 30));
   const houses = cusps.map((lon, index) => ({ house: index + 1, ...signPosition(lon) }));
-  const p2ById = new Map(p2.map((item) => [item.id, item]));
+  const p2ById = indexBy(p2, ({ id }) => id);
   const points = p1.map((first) => {
     const second = p2ById.get(first.id);
     if (!second) throw new Error(`组合盘缺少对应点位：${first.id}`);
-    const midLon = (contract === 'v2' ? undefined : axisLongitudes.get(first.id)) ?? midpoint(first.longitude, second.longitude);
+    const midLon = (axisLongitudes.get(first.id)) ?? circularMidpoint(first.longitude, second.longitude);
     const house = houseAt(midLon, cusps);
     return { id: first.id, name: first.name, ...signPosition(midLon), house };
   });
   const selectedIds = new Set(points.map(({ id }) => id));
   const redundantCompositePoints = new Set<string>(axes
-    .filter(([primary, opposite]) => contract !== 'current' || (selectedIds.has(primary) && selectedIds.has(opposite)))
+    .filter(([primary, opposite]) => (selectedIds.has(primary) && selectedIds.has(opposite)))
     .map(([, opposite]) => opposite));
-  const compositeAxes = new Set<string>(axes.map(([primary]) => primary));
   const matched = points.flatMap((first, i) => points.slice(i + 1).flatMap((second) => {
     if (redundantCompositePoints.has(first.id) || redundantCompositePoints.has(second.id)) return [];
-    if (contract !== 'current' && compositeAxes.has(first.id) && compositeAxes.has(second.id)) return [];
-    const delta = Math.abs(first.longitude - second.longitude), actual = Math.min(delta, 360 - delta);
-    for (const rule of rules) {
-      const allowedOrb = aspectOrbs[rule.id] ?? rule.orb, deviation = Math.abs(actual - rule.angle);
-      if (deviation <= allowedOrb) return [{ point1: first.id, point2: second.id, point1Name: first.name, point2Name: second.name,
-        type: rule.id, label: rule.label, angle: rule.angle, actualAngle: actual, deviation, allowedOrb, orbRatio: deviation / allowedOrb }];
-    }
-    return [];
-  })).sort((a, b) => a.orbRatio - b.orbRatio || a.deviation - b.deviation);
+    const aspect = matchAspect(first.longitude, second.longitude, (rule) => aspectOrbs[rule.id] ?? rule.orb);
+    return aspect ? [{ point1: first.id, point2: second.id, point1Name: first.name, point2Name: second.name,
+      ...aspect, orbRatio: aspect.deviation / aspect.allowedOrb }] : [];
+  })).sort(compareOrbs);
   return {
     model: '最短圆弧中点组合盘（等宫制宫位）' as const,
-    ...(contract === 'current' ? { houseSystem: 'equal' as const } : {}),
+    houseSystem: 'equal' as const,
     ascendant: signPosition(compositeAsc),
-    ...(contract === 'v2' ? {} : { ambiguousAxes }),
+    ambiguousAxes,
     houses,
     points,
     aspects: matched.slice(0, maxAspects),
     totalAspects: matched.length,
   };
 }
-type SynastryCompatOptions = {
-  contract?: SavedContract;
-  legacyWholeSign?: boolean;
-  legacyDst?: Partial<Record<'person1' | 'person2', boolean>>;
-};
-
-async function calculateData(source: Source, context?: RuntimeContext, compat?: SynastryCompatOptions) {
-  const contract = compat?.contract ?? 'current';
-  const legacyWholeSign = compat?.legacyWholeSign;
-  const legacyDst = compat?.legacyDst;
+async function calculateData(source: Source, context?: RuntimeContext) {
   const input = { person1: source.person1, person2: source.person2, ...(source.referenceTime ? { referenceTime: source.referenceTime } : {}), ...(source.syncYears ? { syncYears: source.syncYears } : {}), ...(source.options ? { options: source.options } : {}), ...(source.prompt ? { prompt: source.prompt } : {}) };
   const ids = input.options?.points ?? defaults;
   const includeAsteroids = ids.some((id) => ['ceres', 'pallas', 'juno', 'vesta'].includes(id));
   const chartOptions = { includeAsteroids, ...(input.options?.houseSystem ? { houseSystem: input.options.houseSystem } : {}) };
   const [person1, person2] = await Promise.all([
-    calculateAstrolabeIndependentData({ birth: input.person1, options: chartOptions }, context, undefined, compat ? { legacyWholeSign, legacyAsiaShanghaiDst: legacyDst?.person1 } : undefined),
-    calculateAstrolabeIndependentData({ birth: input.person2, options: chartOptions }, context, undefined, compat ? { legacyWholeSign, legacyAsiaShanghaiDst: legacyDst?.person2 } : undefined),
+    calculateAstrolabeIndependentData({ birth: input.person1, options: chartOptions }, context),
+    calculateAstrolabeIndependentData({ birth: input.person2, options: chartOptions }, context),
   ]);
   const p1 = selectedPoints(person1, ids), p2 = selectedPoints(person2, ids);
   if (p1.length !== ids.length || p2.length !== ids.length) throw new Error('合盘计算点不完整。');
   const idSet = new Set(ids);
-  const mirrorPairs: readonly (readonly [string, string])[] = [
-    ['desc', 'asc'],
-    ['ic', 'mc'],
-    ['south_node', 'true_node'],
-  ];
-  const skippedMirrorIds = new Set(
-    mirrorPairs.filter(([, primary]) => idSet.has(primary as PointId)).map(([mirror]) => mirror),
-  );
+  const skippedMirrorIds = new Set<string>(axes.filter(([primary]) => idSet.has(primary)).map(([, mirror]) => mirror));
+  const aspectOrbsMap = Object.fromEntries(rules.map(({ id, orb }) => [id, input.options?.aspectOrbs?.[id] ?? orb]));
   const matched = p1.flatMap((first) => p2.flatMap((second) => {
     if (skippedMirrorIds.has(first.id) || skippedMirrorIds.has(second.id)) return [];
-    const delta = Math.abs(first.longitude - second.longitude), actual = Math.min(delta, 360 - delta);
-    for (const rule of rules) {
-      const allowedOrb = input.options?.aspectOrbs?.[rule.id] ?? rule.orb, deviation = Math.abs(actual - rule.angle);
-      if (deviation <= allowedOrb) return [{ person1Point: first.id, person2Point: second.id, person1Name: first.name, person2Name: second.name,
-        type: rule.id, label: rule.label, angle: rule.angle, actualAngle: actual, deviation, allowedOrb, orbRatio: deviation / allowedOrb }];
-    }
-    return [];
-  })).sort((a, b) => a.orbRatio - b.orbRatio || a.deviation - b.deviation);
+    const aspect = matchAspect(first.longitude, second.longitude, (rule) => aspectOrbsMap[rule.id]);
+    return aspect ? [{ person1Point: first.id, person2Point: second.id, person1Name: first.name, person2Name: second.name,
+      ...aspect, orbRatio: aspect.deviation / aspect.allowedOrb }] : [];
+  })).sort(compareOrbs);
   const limit = input.options?.maxAspects ?? 40, aspects = matched.slice(0, limit);
   const overlays = input.options?.includeHouseOverlays === false ? [] : [...overlay(person1, 'person1', p2), ...overlay(person2, 'person2', p1)];
   const classical1 = p1.filter((p) => seven.has(p.id as PointId)), classical2 = p2.filter((p) => seven.has(p.id as PointId));
@@ -188,28 +165,17 @@ async function calculateData(source: Source, context?: RuntimeContext, compat?: 
     if (dignity2.length) receptions.push({ ...base, receiver: 'person2', dignity: dignity2 });
     if (dignity1.length) receptions.push({ ...base, receiver: 'person1', dignity: dignity1 });
   }
-  const aspectOrbsMap = Object.fromEntries(rules.map((rule) => [rule.id, input.options?.aspectOrbs?.[rule.id] ?? rule.orb]));
   const includeComposite = input.options?.includeComposite !== false;
   const includeDavison = input.options?.includeDavison !== false;
   const includeMarks = input.options?.includeMarks !== false;
   const houseSystem = input.options?.houseSystem ?? 'placidus';
-  const composite = includeComposite ? buildCompositeChart(person1, person2, p1, p2, aspectOrbsMap, limit, contract) : null;
-  const davison = includeDavison
-    ? calculateDavisonChart(
-        { julianDay: person1.basis.julianDay, latitude: person1.basis.coordinates.latitude, longitude: person1.basis.coordinates.longitude },
-        { julianDay: person2.basis.julianDay, latitude: person2.basis.coordinates.latitude, longitude: person2.basis.coordinates.longitude },
-        houseSystem, 'tropical', undefined, compat ? { legacyHouses: contract !== 'current', unsnappedWholeSign: legacyWholeSign } : undefined,
-      )
-    : null;
-  const name1Label = input.person1.name?.trim() || '甲方';
-  const name2Label = input.person2.name?.trim() || '乙方';
-  const marks = includeMarks
-    ? calculateMarksCharts(
-        { label: name1Label, julianDay: person1.basis.julianDay, latitude: person1.basis.coordinates.latitude, longitude: person1.basis.coordinates.longitude },
-        { label: name2Label, julianDay: person2.basis.julianDay, latitude: person2.basis.coordinates.latitude, longitude: person2.basis.coordinates.longitude },
-        houseSystem, 'tropical', undefined, compat ? { legacyHouses: contract !== 'current', unsnappedWholeSign: legacyWholeSign } : undefined,
-      )
-    : null;
+  const composite = includeComposite ? buildCompositeChart(person1, person2, p1, p2, aspectOrbsMap, limit) : null;
+  const site = ({ basis }: Chart, label: string) => ({ label, julianDay: basis.julianDay,
+    latitude: basis.coordinates.latitude, longitude: basis.coordinates.longitude });
+  const first = site(person1, input.person1.name?.trim() || '甲方');
+  const second = site(person2, input.person2.name?.trim() || '乙方');
+  const davison = includeDavison ? calculateDavisonChart(first, second, houseSystem, 'tropical') : null;
+  const marks = includeMarks ? calculateMarksCharts(first, second, houseSystem, 'tropical') : null;
   const transits = input.referenceTime ? (() => {
     const timestamp = Date.parse(input.referenceTime!);
     const year = new Date(timestamp).getUTCFullYear();
@@ -237,30 +203,14 @@ async function calculateData(source: Source, context?: RuntimeContext, compat?: 
     const transitOrb = 3;
     const years = Array.from({ length: input.syncYears!.endYear - input.syncYears!.startYear + 1 }, (_, i) => {
       const year = input.syncYears!.startYear + i;
-      const jd = Date.UTC(year, 5, 15, 4) / 86_400_000 + 2_440_587.5;
+      const jd = timestampToJulianDay(Date.UTC(year, 5, 15, 4));
       const moving = movingPositionsAt(jd, outerTransitBodies);
       const all1 = matchTransitPoints(moving, p1, transitOrb);
       const all2 = matchTransitPoints(moving, p2, transitOrb);
-      if (contract === 'v2') {
-        const toPerson1 = all1.slice(0, 8), toPerson2 = all2.slice(0, 8);
-        const sharedBodies = [...new Set(toPerson1.map((hit) => hit.transitName))]
-          .filter((name) => toPerson2.some((hit) => hit.transitName === name));
-        return { year, sharedBodies, toPerson1, toPerson2 };
-      }
       const person2Bodies = new Set(all2.map((hit) => hit.transitBody));
       const sharedIds = new Set(all1.map((hit) => hit.transitBody).filter((id) => person2Bodies.has(id)));
       const sharedBodies = [...sharedIds].map((id) => moving.find((point) => point.id === id)!.name);
-      const displayHits = (hits: typeof all1) => {
-        const required = new Set([...sharedIds].map((id) => hits.find((hit) => hit.transitBody === id)!));
-        let extra = 8 - required.size;
-        return hits.filter((hit) => {
-          if (required.has(hit)) return true;
-          if (extra === 0) return false;
-          extra--;
-          return true;
-        });
-      };
-      return { year, sharedBodies, toPerson1: displayHits(all1), toPerson2: displayHits(all2) };
+      return { year, sharedBodies, toPerson1: selectAnnualSyncAspects(all1, sharedBodies, 8), toPerson2: selectAnnualSyncAspects(all2, sharedBodies, 8) };
     });
     return {
       startYear: input.syncYears!.startYear,
@@ -282,6 +232,12 @@ async function calculateData(source: Source, context?: RuntimeContext, compat?: 
       ...new Set([...person1.limitations, ...person2.limitations])] };
 }
 type Data = Awaited<ReturnType<typeof calculateData>>;
+
+function formatAnnualAspects(aspects: ReturnType<typeof matchTransitPoints>, sharedBodies: string[]) {
+  return selectAnnualSyncAspects(aspects, sharedBodies, 4)
+    .map((aspect) => `${aspect.transitName}${aspect.label}${aspect.natalName}`).join('、') || '无紧密相位';
+}
+
 function buildSynastryPatternRelations(data: Data, label1: string, label2: string): string {
   const coreIds = new Set(['sun', 'moon', 'mercury', 'venus', 'mars', 'asc', 'desc', 'mc', 'ic']);
   const pressureIds = new Set(['saturn', 'mars', 'pluto', 'uranus', 'neptune']);
@@ -364,12 +320,10 @@ function render(data: Data, question: string, options?: Input['prompt']) {
   const name1 = data.input.person1.name?.trim() || '第一人', name2 = data.input.person2.name?.trim() || '第二人';
   const label1 = name1 === name2 ? `第一人${name1}` : name1, label2 = name1 === name2 ? `第二人${name2}` : name2;
   const aspects = data.aspects.map((a) => `${label1}${a.person1Name}与${label2}${a.person2Name}${a.label}（偏差${a.deviation.toFixed(2)}°）`).join('；');
-  const overlays1to2 = data.overlays.filter((o) => o.visitor === 'person1').map((o) => `${o.pointName}落第${o.house}宫`).join('、');
-  const overlays2to1 = data.overlays.filter((o) => o.visitor === 'person2').map((o) => `${o.pointName}落第${o.house}宫`).join('、');
-  const overlays = [
-    overlays1to2 ? `${label1}落${label2}宫位：${overlays1to2}` : '',
-    overlays2to1 ? `${label2}落${label1}宫位：${overlays2to1}` : '',
-  ].filter(Boolean).join('\n');
+
+  const fallsIn = (visitor: 'person1' | 'person2') =>
+    data.overlays.filter((o) => o.visitor === visitor).map(({ pointName, house }) => `${pointName}落第${house}宫`).join('、');
+  const overlays = kvLines([[`${label1}落${label2}宫位`, fallsIn('person1')], [`${label2}落${label1}宫位`, fallsIn('person2')]]).join('\n');
   const receptions = data.receptions.map((r) => r.type === 'mutual'
     ? `${label1}${r.person1Name}落${r.sign1}，${label2}${r.person2Name}落${r.sign2}：守护互溶`
     : `${r.receiver === 'person1' ? label1 + r.person1Name : label2 + r.person2Name}以${r.dignity?.join('、')}接纳${r.receiver === 'person1' ? label2 + r.person2Name : label1 + r.person1Name}，伴随${r.aspect}`).join('\n');
@@ -435,7 +389,7 @@ function render(data: Data, question: string, options?: Input['prompt']) {
     ? [
         `【多年外行星行运同步（${data.annualSync.startYear}–${data.annualSync.endYear}）】`,
         ...data.annualSync.years.map((item) =>
-          `${item.year}年（同引动：${item.sharedBodies.join('、') || '无'}）：对${label1}[${item.toPerson1.slice(0, 4).map((t) => `${t.transitName}${t.label}${t.natalName}`).join('、') || '无紧密相位'}]；对${label2}[${item.toPerson2.slice(0, 4).map((t) => `${t.transitName}${t.label}${t.natalName}`).join('、') || '无紧密相位'}]。`,
+          `${item.year}年（同引动：${item.sharedBodies.join('、') || '无'}）：对${label1}[${formatAnnualAspects(item.toPerson1, item.sharedBodies)}]；对${label2}[${formatAnnualAspects(item.toPerson2, item.sharedBodies)}]。`,
         ),
         data.annualSync.limitation,
       ].join('\n')
@@ -468,62 +422,6 @@ export async function astrolabeSynastryIndependent(input: Input, context?: Runti
 }
 export async function promptForSavedAstrolabeSynastryIndependent(data: unknown, source: Source, question: string, options?: Input['prompt'], context?: RuntimeContext) {
   const expected = await calculateData(source, context);
-  let verified = expected;
-  if (!sameJsonValue(data, expected, 1e-9)) {
-    const saved = data as Partial<Data> | null;
-    const derived = saved?.davison ?? saved?.marks?.person1ToPerson2;
-    const legacyContract = saved?.composite && !('ambiguousAxes' in saved.composite) ? 'v2' : 'before-house-fix';
-    const hasWholeSign = [expected.charts.person1.basis.houseSystem, expected.charts.person2.basis.houseSystem, expected.davison?.houseSystem, expected.marks?.person1ToPerson2.houseSystem, expected.marks?.person2ToPerson1.houseSystem]
-      .some((system) => system === 'whole_sign');
-    const withoutRequested = ({ houseSystemRequested: _requested, ...chart }: NonNullable<Data['davison']>) => chart;
-    const matches = (candidate: Data) => {
-      if (sameJsonValue(data, candidate, 1e-9)) return true;
-      if (candidate.marks?.person1ToPerson2.coordinates.isAntipodalDegenerate) {
-        const withoutInheritedWarning = (chart: NonNullable<Data['davison']>) => ({
-          ...chart, coordinates: { ...chart.coordinates, isAntipodalDegenerate: false,
-            warning: chart.coordinates.isPolarDegenerate ? chart.axisDegeneracyReason : null },
-        });
-        if (sameJsonValue(data, { ...candidate, marks: {
-          person1ToPerson2: withoutInheritedWarning(candidate.marks.person1ToPerson2),
-          person2ToPerson1: withoutInheritedWarning(candidate.marks.person2ToPerson1),
-        } }, 1e-9)) return true;
-      }
-      if (!derived || 'houseSystemRequested' in derived) return false;
-      // Archived timing also appeared with the newer derived chart fields but without the request field.
-      return sameJsonValue(data, { ...candidate,
-        ...(expected.davison ? { davison: withoutRequested(expected.davison) } : {}),
-        ...(expected.marks ? { marks: {
-          person1ToPerson2: withoutRequested(expected.marks.person1ToPerson2),
-          person2ToPerson1: withoutRequested(expected.marks.person2ToPerson1),
-        } } : {}),
-      }, 1e-9);
-    };
-    const useLegacyDst = (id: 'person1' | 'person2') =>
-      matchesChinaHistoricalDstOffset(source[id].timeZoneId, expected.charts[id].basis.timezone, saved?.charts?.[id]?.basis?.timezone);
-    const legacyDst = { person1: useLegacyDst('person1'), person2: useLegacyDst('person2') };
-    const hasLegacyDst = legacyDst.person1 || legacyDst.person2;
-    const canBeLegacy = sameJsonValue(saved?.input, expected.input) &&
-      (!derived || !('houseSystemRequested' in derived));
-    function* plan(): Generator<SynastryCompatOptions> {
-      const contracts: SavedContract[] = [];
-      if (hasLegacyDst || hasWholeSign || expected.marks?.person1ToPerson2.coordinates.isAntipodalDegenerate) contracts.push('current');
-      if (canBeLegacy) {
-        contracts.push(legacyContract);
-        if (legacyContract === 'before-house-fix' && !saved?.composite && source.syncYears) contracts.push('v2');
-      }
-      for (const contract of contracts) {
-        yield { contract, legacyDst };
-        if (hasWholeSign) yield { contract, legacyDst, legacyWholeSign: true };
-      }
-    }
-    const matched = await verifyWithCompatPlan(expected, false, plan, async (compat) => {
-      const candidate = compat.contract === 'current' && !hasLegacyDst && !compat.legacyWholeSign
-        ? expected : await calculateData(source, context, compat);
-      return matches(candidate) ? candidate : undefined;
-    });
-    if (!matched) throw new Error('西洋双盘与保存的出生资料不一致。');
-    verified = matched;
-  }
-  const fallback = source.prompt ? { ...source.prompt, includeClassics: false } : undefined;
-  return render(verified, question, options ?? fallback);
+  if (!sameJsonValue(data, expected, 1e-9)) throw new Error('西洋星盘双人合盘与保存的出生资料不一致。');
+  return render(expected, question, options);
 }

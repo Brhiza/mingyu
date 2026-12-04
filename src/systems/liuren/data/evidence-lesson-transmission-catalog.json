@@ -1,0 +1,4 @@
+{
+  "lessonPositions": [{"position":"upper","label":"上神"},{"position":"lower","label":"下位"}],
+  "stageLabels": ["起点","过程","落点"]
+}

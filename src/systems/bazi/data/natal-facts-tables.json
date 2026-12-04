@@ -1,0 +1,10 @@
+{
+  "pairLabels": {"fuyin":"同柱伏吟","sameStem":"天干同干","sameBranch":"地支同支","tiankediChong":"天克地冲","tianhe":"天干五合","tianchong":"天干相冲","liuhe":"六合","liuchong":"六冲","liuhai":"六害","xing":"相刑","po":"相破"},
+  "branchFormationGroups": [{"name":"三合局","element":"水","members":"申子辰"},{"name":"三合局","element":"木","members":"亥卯未"},{"name":"三合局","element":"火","members":"寅午戌"},{"name":"三合局","element":"金","members":"巳酉丑"},{"name":"三会局","element":"木","members":"寅卯辰"},{"name":"三会局","element":"火","members":"巳午未"},{"name":"三会局","element":"金","members":"申酉戌"},{"name":"三会局","element":"水","members":"亥子丑"}],
+  "halfGroups": [{"name":"生地半合","element":"木","members":"卯亥"},{"name":"墓地半合","element":"木","members":"卯未"},{"name":"生地半合","element":"火","members":"寅午"},{"name":"墓地半合","element":"火","members":"午戌"},{"name":"生地半合","element":"金","members":"巳酉"},{"name":"墓地半合","element":"金","members":"丑酉"},{"name":"生地半合","element":"水","members":"子申"},{"name":"墓地半合","element":"水","members":"子辰"}],
+  "familyMembers": {"比劫":["比肩","劫财"],"印绶":["正印","偏印"],"食伤":["食神","伤官"],"财才":["正财","偏财"],"官杀":["正官","七杀"]},
+  "seasonStates": {"木":{"木":"旺","火":"相","土":"死","金":"囚","水":"休"},"火":{"火":"旺","土":"相","金":"死","水":"囚","木":"休"},"土":{"土":"旺","金":"相","水":"死","木":"囚","火":"休"},"金":{"金":"旺","水":"相","木":"死","火":"囚","土":"休"},"水":{"水":"旺","木":"相","火":"死","土":"囚","金":"休"}},
+  "branchPairs": {"liuhe":["子丑","寅亥","卯戌","辰酉","巳申","午未"],"liuchong":["子午","丑未","寅申","卯酉","辰戌","巳亥"],"liuhai":["子未","丑午","寅巳","卯辰","申亥","酉戌"],"po":["子酉","丑辰","寅亥","卯午","巳申","未戌"]},
+  "stemPairs": {"tianhe":["甲己","乙庚","丙辛","丁壬","戊癸"],"tianchong":["甲庚","乙辛","丙壬","丁癸"]},
+  "overcome": ["木土","土水","水火","火金","金木"]
+}

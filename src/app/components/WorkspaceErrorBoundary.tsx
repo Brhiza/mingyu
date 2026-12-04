@@ -7,14 +7,22 @@ interface WorkspaceErrorBoundaryState {
   isChunkError: boolean;
 }
 
+const initialState: WorkspaceErrorBoundaryState = { hasError: false, message: '', isChunkError: false };
+const actionStyle: React.CSSProperties = {
+  padding: '8px 16px', borderRadius: '10px', fontSize: '13px', fontWeight: 600, cursor: 'pointer',
+};
+const primaryAction: React.CSSProperties = {
+  ...actionStyle, border: 'none', background: 'var(--accent, #8b4a2b)', color: '#fff',
+};
+const secondaryAction: React.CSSProperties = {
+  ...actionStyle, border: '1px solid var(--border-soft, rgba(120, 96, 70, 0.24))', background: 'transparent', color: 'inherit',
+};
+
 export class WorkspaceErrorBoundary extends React.Component<
   { children: React.ReactNode },
   WorkspaceErrorBoundaryState
 > {
-  constructor(props: { children: React.ReactNode }) {
-    super(props);
-    this.state = { hasError: false, message: '', isChunkError: false };
-  }
+  override state = initialState;
 
   static getDerivedStateFromError(error: unknown): WorkspaceErrorBoundaryState {
     const message =
@@ -37,7 +45,7 @@ export class WorkspaceErrorBoundary extends React.Component<
       this.handleReload();
       return;
     }
-    this.setState({ hasError: false, message: '', isChunkError: false });
+    this.setState(initialState);
   };
 
   private handleGoHome = (): void => {
@@ -46,7 +54,7 @@ export class WorkspaceErrorBoundary extends React.Component<
     } catch {
       // ignore history errors
     }
-    this.setState({ hasError: false, message: '', isChunkError: false });
+    this.setState(initialState);
     window.location.href = '/';
   };
 
@@ -128,56 +136,11 @@ export class WorkspaceErrorBoundary extends React.Component<
             ) : null}
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
-            <button
-              type="button"
-              onClick={this.handleRetry}
-              style={{
-                padding: '8px 16px',
-                borderRadius: '10px',
-                border: 'none',
-                background: 'var(--accent, #8b4a2b)',
-                color: '#fff',
-                fontSize: '13px',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
+            <button type="button" onClick={this.handleRetry} style={primaryAction}>
               {isChunkError ? '刷新页面重试' : '重试'}
             </button>
-            <button
-              type="button"
-              onClick={this.handleGoHome}
-              style={{
-                padding: '8px 16px',
-                borderRadius: '10px',
-                border: '1px solid var(--border-soft, rgba(120, 96, 70, 0.24))',
-                background: 'transparent',
-                color: 'inherit',
-                fontSize: '13px',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              返回首页
-            </button>
-            {!isChunkError ? (
-              <button
-                type="button"
-                onClick={this.handleReload}
-                style={{
-                  padding: '8px 16px',
-                  borderRadius: '10px',
-                  border: '1px solid var(--border-soft, rgba(120, 96, 70, 0.24))',
-                  background: 'transparent',
-                  color: 'inherit',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                刷新页面
-              </button>
-            ) : null}
+            <button type="button" onClick={this.handleGoHome} style={secondaryAction}>返回首页</button>
+            {!isChunkError && <button type="button" onClick={this.handleReload} style={secondaryAction}>刷新页面</button>}
           </div>
         </div>
       </div>

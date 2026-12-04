@@ -2,7 +2,7 @@
   const originLabel = document.getElementById('live-origin-label');
   const configuredOrigin = originLabel.dataset.configuredOrigin;
   const origin = configuredOrigin || (window.location.origin !== 'null' ? window.location.origin : '');
-  const localExampleOrigin = 'http://127.0.0.1:18788';
+  const localExampleOrigin = 'http://127.0.0.1:8787';
   const mdUrl = origin + '/api-docs.md';
   const openApiUrl = origin + '/openapi.json';
   const mcpRouterUrl = origin + '/mcp?mode=router';

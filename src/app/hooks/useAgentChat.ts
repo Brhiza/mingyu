@@ -1,28 +1,25 @@
+import { onStorageChange } from '../../web/browser-storage';
 import * as React from 'react';
 import { toast } from '../../components/ui/toast';
-import { createStreamFrame } from '../../lib/stream-frame';
-import { AiCompletionSizeError } from '../../ai';
-import { readWebAiConfig } from '../../web-ai';
-import type { RunAgentTurnCallbacks } from '../../web-agent';
-import { createClientId } from '../../lib/client-id';
-import { getActiveCaseId, type PersonalCase } from '../../v2-ui/cases-store';
-import { decodePersonalCase, parseJsonArray, PERSONAL_CASES_STORAGE_KEY } from '../../v2-ui/history-codec';
+import { readWebAiConfig } from '../../web/web-ai';
+import { getActiveCaseId, type PersonalCase } from '../../web/workspace/cases-store';
+import { PERSONAL_CASES_STORAGE_KEY } from '../../web/workspace/history-codec';
 import {
   createEmptyAgentSession,
   loadAgentSessions,
+  loadActiveAgentSessionId,
   readAttachmentVersion,
   readStoredAgentSessions,
   saveActiveAgentSessionId,
   commitAgentSessions,
   setAgentSessionAttachedCase,
-  mergeCompletedAgentTurn,
   withAgentSessionWriteLock,
   onAgentSessionsChange,
-  type AgentChatMessage,
   type AgentChatSession,
-} from '../../web-agent-storage';
+} from '../../web/web-agent-storage';
 import type { TopDomainId, WorkspaceRouteId } from '../workspace-catalog';
 import { buildWorkspaceUrl } from '../workspace-router';
+import { hasTurnMessages, sendAgentMessage, type AttachmentOverride, type RunningTurn } from './agent-chat-turn';
 
 export interface UseAgentChatOptions {
   initialChatSessionId?: string;
@@ -32,23 +29,12 @@ export interface UseAgentChatOptions {
 }
 
 type SessionUpdate = (current: AgentChatSession[]) => AgentChatSession[];
-type AttachmentOverride = {
-  caseId: string | null;
-  baseAttachmentVersion: number;
-  baseAttachedCaseId: string | null;
-  committedAttachmentVersion?: number;
-};
-
 /**
  * 站内多轮 AI 对话与工具调用 Agent 状态管理 Hook（按需动态加载 `web-agent` 运行时）。
  */
-export function useAgentChat({
-  initialChatSessionId,
-  activeRoute,
-  activeDomainHint,
-  personalCases,
-}: UseAgentChatOptions) {
+export function useAgentChat({ initialChatSessionId, activeRoute, activeDomainHint, personalCases }: UseAgentChatOptions) {
   const persistedSessionIds = React.useRef(new Set<string>());
+  const selectedSessionRef = React.useRef(initialChatSessionId ?? '');
   const pendingNewSessionIds = React.useRef(new Set<string>());
   const pendingDraftSends = React.useRef(new Map<string, AbortController>());
   const pendingTurnWrites = React.useRef<Array<{ sessionId: string; update: SessionUpdate }>>([]);
@@ -61,12 +47,12 @@ export function useAgentChat({
   });
 
   const [activeAgentSessionId, setSessionId] = React.useState<string>(() => {
-    const loaded = loadAgentSessions();
-    if (initialChatSessionId && loaded.some((s) => s.id === initialChatSessionId)) {
-      return initialChatSessionId;
-    }
-    const emptySession = loaded.find((s) => s.messages.length === 0);
-    return emptySession?.id ?? '';
+    const selected = initialChatSessionId ?? loadActiveAgentSessionId();
+    const saved = (session: AgentChatSession) => persistedSessionIds.current.has(session.id);
+    const validId = selected && persistedSessionIds.current.has(selected) ? selected
+      : agentSessions.find((session) => saved(session) && !session.messages.length)?.id ?? '';
+    selectedSessionRef.current = validId;
+    return validId;
   });
 
   const [agentRunning, setAgentRunning] = React.useState(false);
@@ -75,15 +61,11 @@ export function useAgentChat({
   const agentSessionsRef = React.useRef(agentSessions);
   const mountedRef = React.useRef(false);
   const writingSessions = React.useRef(false);
-  const runningTurn = React.useRef<{
-    sessionId: string;
-    userId: string;
-    messageId: string;
-    isRevoked: () => boolean;
-  } | null>(null);
+  const runningTurn = React.useRef<RunningTurn | null>(null);
   const replaceSessions = React.useCallback((sessions: AgentChatSession[]) => {
-    agentSessionsRef.current = sessions;
-    if (mountedRef.current) setAgentSessions(sessions);
+    const visible = sessions.length ? sessions : [createEmptyAgentSession(getActiveCaseId())];
+    agentSessionsRef.current = visible;
+    if (mountedRef.current) setAgentSessions(visible);
   }, []);
 
   const reconcileStoredAttachments = React.useCallback((stored: AgentChatSession[]) => {
@@ -103,16 +85,21 @@ export function useAgentChat({
     }
   }, []);
 
-  const applyAttachmentOverrides = React.useCallback((sessions: AgentChatSession[]) => {
+  const applyAttachmentOverrides = React.useCallback((sessions: AgentChatSession[], commit = false) => {
     if (!attachmentOverrides.current.size) return sessions;
     let changed = false;
-    const edited = sessions.map((session) => {
+    const updated = sessions.map((session) => {
       const intent = attachmentOverrides.current.get(session.id);
-      if (!intent || session.attachedCaseId === intent.caseId) return session;
+      if (!intent) return session;
+      if (commit) {
+        changed = true;
+        return setAgentSessionAttachedCase(session, intent.caseId);
+      }
+      if (session.attachedCaseId === intent.caseId) return session;
       changed = true;
       return { ...session, attachedCaseId: intent.caseId };
     });
-    return changed ? edited : sessions;
+    return changed ? updated : sessions;
   }, []);
 
   const preserveLocalDrafts = React.useCallback((sessions: AgentChatSession[], deletedSessionId?: string) => {
@@ -149,33 +136,35 @@ export function useAgentChat({
     return current;
   }, []);
 
+  const reconcileSessions = React.useCallback((stored: AgentChatSession[]) => {
+    reconcileStoredAttachments(stored);
+    return replayPendingTurns(applyAttachmentOverrides(stored));
+  }, [applyAttachmentOverrides, reconcileStoredAttachments, replayPendingTurns]);
+
   const commitSessions = React.useCallback((
     update: SessionUpdate,
     { retryTurnFor, deletedSessionId }: { retryTurnFor?: string; deletedSessionId?: string } = {},
   ) => withAgentSessionWriteLock(() => {
     writingSessions.current = true;
     try {
+      let base: AgentChatSession[] | undefined;
       let edited: AgentChatSession[] | undefined;
-      let changed = false;
-      const apply = (current: AgentChatSession[]) => {
-        edited = update(current);
-        changed = edited !== current;
-        return edited;
-      };
       let committed: AgentChatSession[] | undefined;
+      let storedBefore: AgentChatSession[] | undefined;
       const saved = commitAgentSessions((stored) => {
-        reconcileStoredAttachments(stored);
-        const next = apply(replayPendingTurns(applyAttachmentOverrides(stored)));
-        // Retry explicit selections alongside queued turn writes. A failed write keeps the base version.
-        committed = next.some(({ id }) => attachmentOverrides.current.has(id))
-          ? next.map((session) => {
-            const intent = attachmentOverrides.current.get(session.id);
-            return intent ? setAgentSessionAttachedCase(session, intent.caseId) : session;
-          })
-          : next;
+        storedBefore = stored;
+        base = reconcileSessions(stored);
+        edited = update(base);
+        // Retry explicit selections alongside queued turn writes.
+        committed = applyAttachmentOverrides(edited, true);
         return committed;
       });
+      let changed = committed !== storedBefore || edited !== base;
       let next: AgentChatSession[];
+      if (saved && !Array.isArray(saved)) {
+        toast.error('对话已达 25 条，请清理旧对话后重试。');
+        return false;
+      }
       if (saved) {
         pendingTurnWrites.current = [];
         // Turns using a pending selection may follow the version written by that exact intent.
@@ -188,10 +177,14 @@ export function useAgentChat({
         }
         // The committed version retires the override before storage events are handled again.
         reconcileStoredAttachments(saved);
+        const selected = selectedSessionRef.current;
+        if (saved.some(({ id }) => id === selected)) saveActiveAgentSessionId(selected);
         const retained = new Set(saved.map((session) => session.id));
         next = (committed ?? saved).filter((session) => retained.has(session.id));
       } else {
-        next = edited ?? apply(agentSessionsRef.current);
+        const current = agentSessionsRef.current;
+        next = edited ?? update(current);
+        changed ||= !edited && next !== current;
         if (retryTurnFor && changed) pendingTurnWrites.current.push({ sessionId: retryTurnFor, update });
       }
       replaceSessions(preserveStreamingTurn(applyAttachmentOverrides(preserveLocalDrafts(next, deletedSessionId))));
@@ -199,11 +192,21 @@ export function useAgentChat({
     } finally {
       writingSessions.current = false;
     }
-  }), [applyAttachmentOverrides, preserveLocalDrafts, preserveStreamingTurn, reconcileStoredAttachments, replaceSessions, replayPendingTurns]);
+  }), [applyAttachmentOverrides, preserveLocalDrafts, preserveStreamingTurn, reconcileSessions, reconcileStoredAttachments, replaceSessions]);
+
+  const addAgentDraft = React.useCallback((session: AgentChatSession) => {
+    pendingNewSessionIds.current.add(session.id);
+    replaceSessions([session, ...agentSessionsRef.current.filter((item) => item.id !== session.id)]);
+  }, [replaceSessions]);
 
   const addAgentSession = React.useCallback((session: AgentChatSession) => {
-    void commitSessions((current) => [session, ...current.filter((item) => item.id !== session.id)]);
-  }, [commitSessions]);
+    addAgentDraft(session);
+    const hasPendingAttachment = [...attachmentOverrides.current.keys()].some((id) => persistedSessionIds.current.has(id));
+    if (pendingTurnWrites.current.length || hasPendingAttachment) {
+      // Resume earlier writes for existing conversations without committing the new draft.
+      void commitSessions((current) => current).catch(() => toast.error('对话更改暂未保存，请检查浏览器存储。'));
+    }
+  }, [addAgentDraft, commitSessions]);
 
   const updateSession = React.useCallback((
     id: string,
@@ -224,16 +227,20 @@ export function useAgentChat({
     }, options?.retryTurn ? { retryTurnFor: id } : undefined);
   }, [applyAttachmentOverrides, commitSessions]);
   const agentRunningRef = React.useRef(agentRunning);
-  const handleAgentStop = React.useCallback(() => {
+  const clearActiveTurn = React.useCallback((updateView: boolean) => {
     const controller = agentAbortRef.current;
     agentAbortRef.current = null;
     runningTurn.current = null;
     agentRunningRef.current = false;
-    setAgentRunning(false);
-    setAgentStatusText('');
-    controller?.abort();
+    if (updateView) {
+      setAgentRunning(false);
+      setAgentStatusText('');
+    }
+    return controller;
   }, []);
-  const selectedSessionRef = React.useRef(activeAgentSessionId);
+  const handleAgentStop = React.useCallback(() => {
+    clearActiveTurn(true)?.abort();
+  }, [clearActiveTurn]);
   const selectionRevisionRef = React.useRef(0);
   const setActiveAgentSessionId = React.useCallback((id: string) => {
     if (id !== selectedSessionRef.current) {
@@ -244,63 +251,44 @@ export function useAgentChat({
     setSessionId(id);
   }, [handleAgentStop]);
 
-  const activeAgentSession = React.useMemo(() => {
-    return (
-      agentSessions.find((s) => s.id === activeAgentSessionId) ??
-      agentSessions.find((s) => s.messages.length === 0) ??
-      agentSessions[0]
-    );
-  }, [agentSessions, activeAgentSessionId]);
+  const activeAgentSession = agentSessions.find((session) => session.id === activeAgentSessionId) ??
+    agentSessions.find((session) => session.messages.length === 0) ?? agentSessions[0];
 
   React.useEffect(() => {
-    if (activeAgentSession && activeAgentSession.id !== activeAgentSessionId) {
-      setActiveAgentSessionId(activeAgentSession.id);
-    }
-  }, [activeAgentSession, activeAgentSessionId, setActiveAgentSessionId]);
-
-  React.useEffect(() => {
-    if (activeAgentSession?.id) {
-      saveActiveAgentSessionId(activeAgentSession.id);
-    }
-  }, [activeAgentSession?.id]);
+    if (!activeAgentSession) return;
+    const { id } = activeAgentSession;
+    if (id !== activeAgentSessionId) setActiveAgentSessionId(id);
+    if (persistedSessionIds.current.has(id)) saveActiveAgentSessionId(id);
+  }, [activeAgentSession?.id, activeAgentSessionId, setActiveAgentSessionId]);
 
   React.useEffect(() => {
     mountedRef.current = true;
-    const target = window;
     const sync = () => {
       if (writingSessions.current) return;
       const stored = readStoredAgentSessions();
       if (!stored) return;
-      reconcileStoredAttachments(stored);
-      const current = preserveLocalDrafts(replayPendingTurns(applyAttachmentOverrides(stored)));
+      const current = preserveLocalDrafts(reconcileSessions(stored));
       const turn = runningTurn.current;
       if (turn) {
         const session = current.find(({ id }) => id === turn.sessionId);
         if (turn.isRevoked() || !session ||
-          !session.messages.some(({ id }) => id === turn.userId) ||
-          !session.messages.some(({ id }) => id === turn.messageId)) {
+          !hasTurnMessages(session, turn.userId, turn.messageId)) {
           handleAgentStop();
         }
       }
-      const latest = preserveStreamingTurn(current);
-      replaceSessions(latest.length ? latest : [createEmptyAgentSession(getActiveCaseId())]);
+      replaceSessions(preserveStreamingTurn(current));
     };
     const unsubscribe = onAgentSessionsChange(sync);
-    const onProfileStorage = (event: StorageEvent) => {
-      if (event.key === PERSONAL_CASES_STORAGE_KEY && runningTurn.current) sync();
-    };
-    target.addEventListener('storage', onProfileStorage);
+    const unsubscribeCase = onStorageChange((key) => key === PERSONAL_CASES_STORAGE_KEY, [], () => {
+      if (runningTurn.current) sync();
+    });
     return () => {
       unsubscribe();
-      target.removeEventListener('storage', onProfileStorage);
+      unsubscribeCase();
       mountedRef.current = false;
-      const controller = agentAbortRef.current;
-      agentAbortRef.current = null;
-      runningTurn.current = null;
-      agentRunningRef.current = false;
-      controller?.abort();
+      clearActiveTurn(false)?.abort();
     };
-  }, [applyAttachmentOverrides, handleAgentStop, preserveLocalDrafts, preserveStreamingTurn, reconcileStoredAttachments, replaceSessions, replayPendingTurns]);
+  }, [clearActiveTurn, handleAgentStop, preserveLocalDrafts, preserveStreamingTurn, reconcileSessions, replaceSessions]);
 
   const handleAgentSelectAttachedCase = React.useCallback(
     (caseId: string | null) => {
@@ -325,327 +313,69 @@ export function useAgentChat({
           toast.error('档案选择暂未保存到浏览器。当前页面仍采用新选择，重新打开前请确认已保存。');
         }
       };
-      void commitSessions((current) => local.messages.length === 0 && !persistedSessionIds.current.has(local.id) &&
-        attachmentOverrides.current.get(local.id) === intent && !current.some(({ id }) => id === local.id)
-        ? [local, ...current] : current).then(notifyFailure, notifyFailure);
+      if (persistedSessionIds.current.has(local.id)) {
+        void commitSessions((current) => current).then(notifyFailure, notifyFailure);
+      }
     },
     [activeAgentSession, applyAttachmentOverrides, commitSessions, handleAgentStop, reconcileStoredAttachments, replaceSessions],
   );
 
+  const updateUrl = React.useCallback((id?: string) => {
+    if (activeRoute !== 'chat' || typeof window === 'undefined') return;
+    window.history.replaceState(window.history.state, '', buildWorkspaceUrl({
+      route: 'chat', domainHint: activeDomainHint, chatSessionId: id,
+    }));
+  }, [activeDomainHint, activeRoute]);
+
   const handleAgentNewChat = React.useCallback(() => {
     if (agentAbortRef.current) return;
     const fresh = createEmptyAgentSession(activeAgentSession?.attachedCaseId ?? getActiveCaseId());
-    pendingNewSessionIds.current.add(fresh.id);
-    replaceSessions([fresh, ...agentSessionsRef.current]);
+    addAgentDraft(fresh);
     setActiveAgentSessionId(fresh.id);
-    saveActiveAgentSessionId(fresh.id);
-    void commitSessions((current) => current.some(({ id }) => id === fresh.id) ? current : [fresh, ...current]);
-    if (activeRoute === 'chat' && typeof window !== 'undefined') {
-      const nextUrl = buildWorkspaceUrl({
-        route: 'chat',
-        domainHint: activeDomainHint,
-        chatSessionId: fresh.id,
-      });
-      window.history.replaceState(null, '', nextUrl);
-    }
-  }, [activeAgentSession?.attachedCaseId, activeDomainHint, activeRoute, commitSessions, replaceSessions, setActiveAgentSessionId]);
+    updateUrl();
+  }, [activeAgentSession?.attachedCaseId, addAgentDraft, setActiveAgentSessionId, updateUrl]);
 
-  const handleAgentSelectSession = React.useCallback(
-    (id: string) => {
-      setActiveAgentSessionId(id);
-      if (activeRoute === 'chat' && typeof window !== 'undefined') {
-        const nextUrl = buildWorkspaceUrl({
-          route: 'chat',
-          domainHint: activeDomainHint,
-          chatSessionId: id,
-        });
-        window.history.replaceState(null, '', nextUrl);
-      }
-    },
-    [activeDomainHint, activeRoute, setActiveAgentSessionId],
-  );
+  const handleAgentSelectSession = React.useCallback((id: string) => {
+    setActiveAgentSessionId(id);
+    updateUrl(id);
+  }, [setActiveAgentSessionId, updateUrl]);
 
   const handleAgentDeleteSession = React.useCallback(
     (id: string) => {
       if (agentAbortRef.current && id === activeAgentSession?.id) return;
-      commitSessions((current) => {
+      if (!persistedSessionIds.current.has(id)) {
+        pendingNewSessionIds.current.delete(id);
+        attachmentOverrides.current.delete(id);
+        replaceSessions(agentSessionsRef.current.filter((session) => session.id !== id));
+        return;
+      }
+      return commitSessions((current) => {
         pendingNewSessionIds.current.delete(id);
         attachmentOverrides.current.delete(id);
         pendingTurnWrites.current = pendingTurnWrites.current.filter((turn) => turn.sessionId !== id);
         const filtered = current.filter((session) => session.id !== id);
-        return filtered.length ? filtered : [createEmptyAgentSession(getActiveCaseId())];
+        return filtered.length !== current.length ? filtered : current;
       }, { deletedSessionId: id });
     },
-    [activeAgentSession?.id, commitSessions],
+    [activeAgentSession?.id, commitSessions, replaceSessions],
   );
 
-  const handleAgentSendMessage = React.useCallback(
-    async (text: string) => {
-      const trimmed = text.trim();
-      const selectedId = selectedSessionRef.current || activeAgentSession?.id;
-      const localSession = agentSessionsRef.current.find(({ id }) => id === selectedId);
-      if (!trimmed || agentAbortRef.current || !localSession) return;
-
-      const sessionId = localSession.id;
-      const selectionRevision = selectionRevisionRef.current;
-      const draft = localSession.messages.length === 0 && !persistedSessionIds.current.has(sessionId) ? localSession : undefined;
-      let hasPersonalCaseStorage = false;
-      const readStoredPersonalCases = () => {
-        try {
-          const raw = (globalThis.localStorage ?? window.localStorage).getItem(PERSONAL_CASES_STORAGE_KEY);
-          // Once observed, a removed key also revokes access for this turn.
-          hasPersonalCaseStorage ||= raw !== null;
-          return raw;
-        } catch {
-          hasPersonalCaseStorage = true;
-          return null;
-        }
-      };
-      const isCaseAvailable = (caseId: string) => {
-        const raw = readStoredPersonalCases();
-        return !hasPersonalCaseStorage || !!parseJsonArray(raw)?.some((row) => {
-          const record = decodePersonalCase(row);
-          return record?.id === caseId && record.year && record.month && record.day;
-        });
-      };
-      const nowIso = new Date().toISOString();
-      const turnId = createClientId();
-      const userMsg: AgentChatMessage = {
-        id: `u_${turnId}`,
-        role: 'user',
-        content: trimmed,
-        createdAt: nowIso,
-      };
-      const assistantMsgId = `a_${turnId}`;
-      const assistantPlaceholder: AgentChatMessage = {
-        id: assistantMsgId,
-        role: 'assistant',
-        content: '',
-        createdAt: nowIso,
-        toolTraces: [],
-        status: 'streaming',
-      };
-
-      const nextTitle = trimmed.slice(0, 18) + (trimmed.length > 18 ? '…' : '');
-
-      const abortController = new AbortController();
-      agentAbortRef.current = abortController;
+  const handleAgentSendMessage = React.useCallback((text: string) => sendAgentMessage(text, {
+    selectedSessionRef, activeSessionId: activeAgentSession?.id, agentSessionsRef, agentAbortRef, runningTurn,
+    pendingDraftSends, persistedSessionIds, attachmentOverrides, selectionRevisionRef, mountedRef,
+    reconcileStoredAttachments, personalCases, updateSession, replaceSessions, clearActiveTurn, setAgentStatusText,
+    updateUrl, readConfig: readWebAiConfig, loadAgent: () => import('../../web/web-agent'),
+    startTurn: (controller) => {
+      agentAbortRef.current = controller;
       agentRunningRef.current = true;
       setAgentRunning(true);
       setAgentStatusText('正在思考并选择合适工具…');
-
-      let priorApiHistory = localSession.apiHistory;
-      let startingAttachment: {
-        caseId: string | null;
-        version: number;
-        record: PersonalCase | null;
-        override?: AttachmentOverride;
-      } | undefined;
-      let authorizedCaseId: string | null = null;
-      let turnRevoked = false;
-      const isTurnRevoked = () => {
-        if (turnRevoked || !startingAttachment) return turnRevoked;
-        const stored = readStoredAgentSessions();
-        if (stored) reconcileStoredAttachments(stored);
-        const session = stored?.find(({ id }) => id === sessionId);
-        const pendingOverride = attachmentOverrides.current.get(sessionId);
-        const { caseId, version, override } = startingAttachment;
-        let attachmentMatches: boolean;
-        if (pendingOverride) {
-          // Reconciliation keeps this intent only while storage still reflects its base attachment.
-          attachmentMatches = stored !== null && pendingOverride === override;
-        } else if (session) {
-          const expectedVersion = override ? override.committedAttachmentVersion : version;
-          attachmentMatches = session.attachedCaseId === caseId && readAttachmentVersion(session) === expectedVersion;
-        } else {
-          attachmentMatches = !override && !persistedSessionIds.current.has(sessionId);
-        }
-        turnRevoked = !attachmentMatches || (authorizedCaseId !== null && !isCaseAvailable(authorizedCaseId));
-        return turnRevoked;
-      };
-      const abortIfRevoked = () => {
-        if (isTurnRevoked()) abortController.abort();
-      };
-      const hasTurn = (session: AgentChatSession) => session.messages.some(({ id }) => id === userMsg.id)
-        && session.messages.some(({ id }) => id === assistantMsgId);
-      const notifySaveFailure = () => {
-        if (mountedRef.current) toast.error('对话暂未保存到浏览器。当前页面仍保留本轮内容，请释放存储空间后再试。');
-      };
-      let latest: Parameters<RunAgentTurnCallbacks['onAssistantUpdate']>[0] | undefined;
-      const settleInterruptedTurn = (
-        session: AgentChatSession,
-        status: 'stopped' | 'error',
-        errorMessage?: string,
-        preview = latest,
-      ): AgentChatSession => {
-        const visible = turnRevoked ? assistantPlaceholder : preview;
-        return {
-          ...session,
-          updatedAt: new Date().toISOString(),
-          messages: session.messages.map((message) => message.id === assistantMsgId ? {
-            ...message,
-            ...(visible && { content: visible.content, reasoning: visible.reasoning, toolTraces: visible.toolTraces }),
-            status,
-            errorMessage,
-          } : message),
-        };
-      };
-      const frame = createStreamFrame(() => {
-        abortIfRevoked();
-        if (abortController.signal.aborted || !latest) return;
-        const { content, reasoning, toolTraces, statusText } = latest;
-        if (statusText) setAgentStatusText(statusText);
-        replaceSessions(agentSessionsRef.current.map((session) =>
-          session.id === sessionId ? {
-            ...session,
-            messages: session.messages.map((message) =>
-              message.id === assistantMsgId ? { ...message, content, reasoning, toolTraces } : message),
-          } : session,
-        ));
-      });
-      abortController.signal.addEventListener('abort', frame.cancel, { once: true });
-
-      try {
-        const config = readWebAiConfig();
-        readStoredPersonalCases();
-        if (draft) pendingDraftSends.current.set(sessionId, abortController);
-        let savedStart: boolean;
-        try {
-          savedStart = await updateSession(sessionId, (session) => {
-            if (session.messages.some(({ id }) => id === userMsg.id || id === assistantMsgId)) return session;
-            const stopped = abortController.signal.aborted;
-            const selectionChanged = selectionRevisionRef.current !== selectionRevision;
-            if (!startingAttachment && (!mountedRef.current || selectionChanged || (stopped && draft))) {
-              return session;
-            }
-            if (!startingAttachment && !stopped) {
-              priorApiHistory = session.apiHistory;
-              const record = personalCases.find(({ id }) => id === session.attachedCaseId) ?? null;
-              startingAttachment = {
-                caseId: session.attachedCaseId,
-                version: readAttachmentVersion(session),
-                record,
-                override: attachmentOverrides.current.get(sessionId),
-              };
-              if (record) userMsg.attachedCaseName = record.name;
-            }
-            return {
-              ...session,
-              title: session.messages.length === 0 ? nextTitle : session.title,
-              updatedAt: nowIso,
-              messages: [...session.messages, userMsg, {
-                ...assistantPlaceholder,
-                status: stopped ? 'stopped' : 'streaming',
-                turnSequence: session.messages.length + 1,
-              }],
-            };
-          }, { draft, retryTurn: true });
-        } finally {
-          if (pendingDraftSends.current.get(sessionId) === abortController) {
-            pendingDraftSends.current.delete(sessionId);
-          }
-        }
-        // A stop before the lock can settle in the first write without starting the provider.
-        if (!startingAttachment && savedStart) return;
-        abortController.signal.throwIfAborted();
-        if (!startingAttachment || !agentSessionsRef.current.some((session) => session.id === sessionId && hasTurn(session))) return;
-        runningTurn.current = { sessionId, userId: userMsg.id, messageId: assistantMsgId, isRevoked: isTurnRevoked };
-
-        const { runAgentTurn, compressApiHistoryToolOutputs } = await import('../../web-agent');
-        const attachedCase = startingAttachment.record;
-        if (attachedCase && (persistedSessionIds.current.has(sessionId) || startingAttachment.override) && isCaseAvailable(attachedCase.id)) {
-          authorizedCaseId = attachedCase.id;
-        }
-        abortIfRevoked();
-        abortController.signal.throwIfAborted();
-        const res = await runAgentTurn({
-          config,
-          userText: trimmed,
-          priorApiHistory,
-          attachedCase,
-          getAllowedCaseIds: () => {
-            abortIfRevoked();
-            return !abortController.signal.aborted && authorizedCaseId ? [authorizedCaseId] : [];
-          },
-          signal: abortController.signal,
-          callbacks: {
-            onAssistantUpdate: (patch) => {
-              if (abortController.signal.aborted) return;
-              latest = patch.statusText ? patch : { ...patch, statusText: latest?.statusText };
-              frame.schedule();
-            },
-          },
-        });
-        frame.cancel();
-        abortController.signal.throwIfAborted();
-        const addedApiHistory = res.nextApiHistory.slice(priorApiHistory.length);
-        const preview = { content: res.finalContent, reasoning: res.finalReasoning, toolTraces: res.toolTraces };
-        const saved = await updateSession(sessionId, (session) => {
-          if (!hasTurn(session)) return session;
-          // This updater also runs on retries. Check current storage before appending history.
-          abortIfRevoked();
-          if (abortController.signal.aborted) {
-            if (agentAbortRef.current === abortController) runningTurn.current = null;
-            return settleInterruptedTurn(session, 'stopped');
-          }
-          if (res.errorMessage && addedApiHistory.length === 0) {
-            return settleInterruptedTurn(session, 'error', res.errorMessage, preview);
-          }
-          return mergeCompletedAgentTurn(session, {
-            ...assistantPlaceholder,
-            ...preview,
-            status: res.errorMessage ? 'error' : 'done',
-            errorMessage: res.errorMessage,
-          }, addedApiHistory, compressApiHistoryToolOutputs);
-        }, { retryTurn: true });
-        if (!saved) notifySaveFailure();
-      } catch (err) {
-        frame.cancel();
-        const errorMessage = err instanceof TypeError
-          ? '无法连接模型服务，请检查地址和网络。'
-          : err instanceof AiCompletionSizeError ? err.message : '模型请求失败，请稍后重试。';
-        try {
-          const saved = await updateSession(sessionId, (session) => {
-            if (!hasTurn(session)) return session;
-            const stopped = isTurnRevoked() || abortController.signal.aborted ||
-              (err instanceof DOMException && err.name === 'AbortError');
-            if (agentAbortRef.current === abortController) runningTurn.current = null;
-            return stopped ? settleInterruptedTurn(session, 'stopped') : settleInterruptedTurn(session, 'error', errorMessage);
-          }, { retryTurn: true });
-          if (!saved) notifySaveFailure();
-        } catch {
-          if (agentAbortRef.current === abortController) toast.error('对话未能保存，请稍后重试。');
-        }
-      } finally {
-        frame.cancel();
-        abortController.signal.removeEventListener('abort', frame.cancel);
-        if (agentAbortRef.current === abortController) {
-          agentAbortRef.current = null;
-          runningTurn.current = null;
-          agentRunningRef.current = false;
-          setAgentRunning(false);
-          setAgentStatusText('');
-        }
-      }
     },
-    [activeAgentSession, personalCases, reconcileStoredAttachments, replaceSessions, updateSession],
-  );
+  }), [activeAgentSession?.id, clearActiveTurn, personalCases, reconcileStoredAttachments, replaceSessions, updateSession, updateUrl]);
 
   return {
-    agentSessions,
-    addAgentSession,
-    activeAgentSessionId,
-    setActiveAgentSessionId,
-    activeAgentSession,
-    agentRunning,
-    agentStatusText,
-    agentSessionsRef,
-    agentRunningRef,
-    handleAgentSelectAttachedCase,
-    handleAgentNewChat,
-    handleAgentSelectSession,
-    handleAgentDeleteSession,
-    handleAgentStop,
-    handleAgentSendMessage,
+    agentSessions, addAgentSession, activeAgentSessionId, setActiveAgentSessionId, activeAgentSession, agentRunning,
+    agentStatusText, agentSessionsRef, agentRunningRef, handleAgentSelectAttachedCase, handleAgentNewChat,
+    handleAgentSelectSession, handleAgentDeleteSession, handleAgentStop, handleAgentSendMessage,
   };
 }

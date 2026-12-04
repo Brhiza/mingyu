@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process';
-import { readdirSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+const viteBin = join(dirname(fileURLToPath(import.meta.resolve('vite/package.json'))), 'bin/vite.js');
 
 function runStep(label, command, args, extraEnv = {}) {
   console.log(`\n==> [${label}]`);
@@ -45,41 +46,35 @@ async function waitForServerReady(url, proc) {
   throw new Error(`等待预览服务就绪超时：${url}`);
 }
 
-const testFiles = readdirSync('tests')
-  .filter((file) => file.endsWith('.test.ts'))
-  .sort()
-  .map((file) => join('tests', file));
-
 const tsc = fileURLToPath(import.meta.resolve('typescript/bin/tsc'));
 await runStep('typecheck', process.execPath, [tsc, '--noEmit']);
-await runStep('test', process.execPath, ['--import', 'tsx', '--test', ...testFiles]);
+await runStep('test', process.execPath, ['scripts/run-tests.mjs']);
 await runStep('build:cli', process.execPath, [
-  './node_modules/vite/bin/vite.js',
+  viteBin,
   'build',
   '--config',
   'vite.cli.config.ts',
 ]);
 await runStep(
-  'build',
+  'build:web',
   process.execPath,
-  ['./node_modules/vite/bin/vite.js', 'build'],
-  { MINGYU_SKILL_CLI_PATH: 'dist-cli/mingyu.mjs' },
+  [viteBin, 'build'],
 );
 await runStep('build:mcp', process.execPath, [
-  './node_modules/vite/bin/vite.js',
+  viteBin,
   'build',
   '--config',
   'vite.mcp.config.ts',
 ]);
 await runStep('check:mcp-profile', process.execPath, ['scripts/check-mcp-profile.mjs']);
-await runStep('check:worker-profile', process.execPath, ['scripts/check-worker-profile.mjs']);
+await runStep('check:worker-profile', process.execPath, ['--import', 'tsx', 'scripts/check-worker-profile.mjs']);
 
 const port = await getFreePort();
 const origin = `http://127.0.0.1:${port}/`;
 console.log(`\n==> [preview] ${origin}`);
 const preview = spawn(
   process.execPath,
-  ['./node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+  [viteBin, 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
   { stdio: 'ignore' },
 );
 

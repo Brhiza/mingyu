@@ -1,3 +1,4 @@
+import tables from './data/conditions-data.json';
 /**
  * 太乙三门、五将与阴阳和条件。
  *
@@ -6,62 +7,37 @@
  */
 
 import { getNayin, getNayinWuxing, isKe, isSheng } from '../ganzhi-foundation';
-import type { TaiyiScope } from './types';
+import type { TaiyiResult } from './types';
+import { positiveOneBased } from './bureau';
 
-const CANONICAL_TAIYI_GATE_ORDER = [
-  '开门',
-  '休门',
-  '生门',
-  '伤门',
-  '杜门',
-  '景门',
-  '死门',
-  '惊门',
-] as const;
+const CANONICAL_TAIYI_GATE_ORDER = tables.CANONICAL_TAIYI_GATE_ORDER as unknown as readonly ["开门", "休门", "生门", "伤门", "杜门", "景门", "死门", "惊门"];
 
 export const TAIYI_GATE_ORDER: typeof CANONICAL_TAIYI_GATE_ORDER = [...CANONICAL_TAIYI_GATE_ORDER];
 
 export type TaiyiGateName = (typeof TAIYI_GATE_ORDER)[number];
 
 /** 太乙八宫左行顺序：乾一、坎八、艮三、震四、巽九、离二、坤七、兑六。 */
-const CANONICAL_TAIYI_GATE_PALACE_ORDER = [1, 8, 3, 4, 9, 2, 7, 6] as const;
+const CANONICAL_TAIYI_GATE_PALACE_ORDER = tables.CANONICAL_TAIYI_GATE_PALACE_ORDER as unknown as readonly [1, 8, 3, 4, 9, 2, 7, 6];
 
 export const TAIYI_GATE_PALACE_ORDER: typeof CANONICAL_TAIYI_GATE_PALACE_ORDER = [
   ...CANONICAL_TAIYI_GATE_PALACE_ORDER,
 ];
 
-const TAIYI_THREE_AUSPICIOUS_GATES = new Set<TaiyiGateName>(['开门', '休门', '生门']);
-const TAIYI_TWO_GATE_INCOMPLETE = new Set<TaiyiGateName>(['开门', '生门']);
+const TAIYI_THREE_AUSPICIOUS_GATES = new Set<TaiyiGateName>(tables.TAIYI_THREE_AUSPICIOUS_GATES as TaiyiGateName[]);
+const TAIYI_TWO_GATE_INCOMPLETE = new Set<TaiyiGateName>(tables.TAIYI_TWO_GATE_INCOMPLETE as TaiyiGateName[]);
 
 /** 太乙本宫的阴阳：八三四九为阳，二七六一为阴。 */
-const TAIYI_YANG_PALACES = new Set([8, 3, 4, 9]);
+const TAIYI_YANG_PALACES = new Set(tables.TAIYI_YANG_PALACES);
 
 /** 十六神中八个正宫位为阳，其余八个间辰为阴。 */
-const TAIYI_YANG_POINTS = new Set(['乾', '子', '艮', '卯', '巽', '午', '坤', '酉']);
+const TAIYI_YANG_POINTS = new Set(tables.TAIYI_YANG_POINTS);
 
 export type TaiyiPalaceRelation = '同宫' | '击' | '迫' | '格';
 export type TaiyiPolarity = '阳' | '阴';
 export type TaiyiWuxing = '木' | '火' | '土' | '金' | '水';
 
 /** 十六神所在神名的五行，取《古今图书集成·太乙淘金歌·定胜负》所列二目五行。 */
-const CANONICAL_TAIYI_POINT_WUXING: Readonly<Partial<Record<string, TaiyiWuxing>>> = {
-  子: '水',
-  丑: '土',
-  艮: '土',
-  寅: '木',
-  卯: '木',
-  辰: '土',
-  巽: '木',
-  巳: '火',
-  午: '火',
-  未: '土',
-  坤: '土',
-  申: '金',
-  酉: '金',
-  戌: '土',
-  乾: '金',
-  亥: '水',
-};
+const CANONICAL_TAIYI_POINT_WUXING: Readonly<Partial<Record<string, TaiyiWuxing>>> = tables.CANONICAL_TAIYI_POINT_WUXING as Record<string, TaiyiWuxing>;
 
 export const TAIYI_POINT_WUXING: typeof CANONICAL_TAIYI_POINT_WUXING = {
   ...CANONICAL_TAIYI_POINT_WUXING,
@@ -164,55 +140,36 @@ export interface TaiyiRuleConditions {
   yinYangHarmony: TaiyiYinYangCondition;
 }
 
-export interface TaiyiConditionInput {
-  scope?: TaiyiScope;
-  ganZhi?: string;
-  accumulatedValue: number;
-  taiyiPosition: string;
-  taiyiPalace: number;
-  wenChangPosition: string;
-  wenChangPalace: number;
-  shiJiPosition: string;
-  shiJiPalace: number;
-  lordCount: number;
-  guestCount: number;
-  lordGeneral: number;
-  lordAssistant: number;
-  guestGeneral: number;
-  guestAssistant: number;
+export interface TaiyiConditionInput extends Partial<Pick<TaiyiResult, 'scope' | 'ganZhi'>>, Pick<TaiyiResult,
+  | 'accumulatedValue' | 'taiyiPosition' | 'taiyiPalace' | 'wenChangPosition' | 'wenChangPalace'
+  | 'shiJiPosition' | 'shiJiPalace' | 'lordCount' | 'guestCount' | 'lordGeneral' | 'lordAssistant'
+  | 'guestGeneral' | 'guestAssistant'
+> {}
+
+const palaceIndices = new Map<number, number>(
+  CANONICAL_TAIYI_GATE_PALACE_ORDER.map((palace, index) => [palace, index]),
+);
+const palaceDistanceRelations: Partial<Record<number, TaiyiPalaceRelation>> = tables.palaceDistanceRelations as Partial<Record<number, TaiyiPalaceRelation>>;
+
+function ringDistance(left: number, right: number, length: number) {
+  const distance = Math.abs(left - right);
+  return Math.min(distance, length - distance);
 }
 
-function positiveOneBased(value: number, cycle: number): number {
-  const remainder = ((value % cycle) + cycle) % cycle;
-  return remainder === 0 ? cycle : remainder;
-}
-
-function relationBetweenPalaces(
-  leftPalace: number,
-  rightPalace: number,
-): TaiyiPalaceRelation | undefined {
-  // 中宫不参加八宫的前后邻宫、对宫关系，但两将同入中宫仍属于同宫相关。
+function relationBetweenPalaces(leftPalace: number, rightPalace: number): TaiyiPalaceRelation | undefined {
+  // 两将同入中宫仍成关；中宫没有邻宫或对宫。
   if (leftPalace === rightPalace) return '同宫';
-  if (leftPalace === 5 || rightPalace === 5) return undefined;
-  const leftIndex = CANONICAL_TAIYI_GATE_PALACE_ORDER.indexOf(
-    leftPalace as (typeof CANONICAL_TAIYI_GATE_PALACE_ORDER)[number],
-  );
-  const rightIndex = CANONICAL_TAIYI_GATE_PALACE_ORDER.indexOf(
-    rightPalace as (typeof CANONICAL_TAIYI_GATE_PALACE_ORDER)[number],
-  );
-  if (leftIndex < 0 || rightIndex < 0) return undefined;
-  const distance = Math.abs(leftIndex - rightIndex);
-  const circularDistance = Math.min(distance, CANONICAL_TAIYI_GATE_PALACE_ORDER.length - distance);
-  if (circularDistance === 0) return '同宫';
-  if (circularDistance === 1) return '迫';
-  if (circularDistance === 4) return '格';
-  return undefined;
+  const left = palaceIndices.get(leftPalace);
+  const right = palaceIndices.get(rightPalace);
+  return left === undefined || right === undefined ? undefined :
+    palaceDistanceRelations[ringDistance(left, right, CANONICAL_TAIYI_GATE_PALACE_ORDER.length)];
 }
 
-export const TAIYI_EYE_RING = '子丑艮寅卯辰巽巳午未坤申酉戌乾亥';
+export const TAIYI_EYE_RING = tables.TAIYI_EYE_RING;
+const eyeIndices = new Map([...TAIYI_EYE_RING].map((point, index) => [point, index]));
 export const TAIYI_EYE_PRESSURE_BASIS =
-  '《太乙金镜式经》卷三《推迫法》经文兼论二目。此处取王希明“上目无迫”注：始击为上目，邻位按击法，文昌为下目，邻位按迫法。';
-export const TAIYI_GUEST_EYE_HIT_BASIS = '《太乙金镜式经》卷三《推击法》按前后辰与内外宫分别记击。';
+  tables.TAIYI_EYE_PRESSURE_BASIS;
+export const TAIYI_GUEST_EYE_HIT_BASIS = tables.TAIYI_GUEST_EYE_HIT_BASIS;
 
 /** 二目按十六神原位环距统一判同宫、迫/击与格（不先把间辰折入相邻八宫）。 */
 function relationBetweenEyeAndTaiyi(
@@ -221,16 +178,25 @@ function relationBetweenEyeAndTaiyi(
   adjacentRelation: '击' | '迫',
 ): TaiyiPalaceRelation | undefined {
   const positions = TAIYI_EYE_RING;
-  const eyeIndex = positions.indexOf(eyePosition);
-  const taiyiIndex = positions.indexOf(taiyiPosition);
+  const eyeIndex = eyeIndices.get(eyePosition) ?? positions.indexOf(eyePosition);
+  const taiyiIndex = eyeIndices.get(taiyiPosition) ?? positions.indexOf(taiyiPosition);
   if (eyeIndex < 0 || taiyiIndex < 0) return undefined;
-  const distance = Math.abs(eyeIndex - taiyiIndex);
-  const circularDistance = Math.min(distance, positions.length - distance);
+  const circularDistance = ringDistance(eyeIndex, taiyiIndex, positions.length);
   if (circularDistance === 0) return '同宫';
   if (circularDistance <= 2) return adjacentRelation;
   if (circularDistance === 8) return '格';
   return undefined;
 }
+
+const gateRoleSpecs = tables.gateRoleSpecs as unknown as ReadonlyArray<readonly [TaiyiGateRoleFact["role"], "taiyiPosition" | "wenChangPosition" | "shiJiPosition", "taiyiPalace" | "wenChangPalace" | "shiJiPalace", boolean]>;
+const missingGates = Object.fromEntries(CANONICAL_TAIYI_GATE_PALACE_ORDER.map((palace) => [palace, undefined]));
+const gateTable = CANONICAL_TAIYI_GATE_PALACE_ORDER.map((_, anchor) =>
+  CANONICAL_TAIYI_GATE_ORDER.map((_, direct) => Object.fromEntries(
+    CANONICAL_TAIYI_GATE_PALACE_ORDER.map((palace, index) => [
+      palace, CANONICAL_TAIYI_GATE_ORDER[(direct + index - anchor + 8) % 8],
+    ]),
+  )),
+);
 
 function buildGateCondition(data: TaiyiConditionInput): TaiyiThreeGateCondition {
   const directGateRemainder = positiveOneBased(data.accumulatedValue, 240);
@@ -238,57 +204,19 @@ function buildGateCondition(data: TaiyiConditionInput): TaiyiThreeGateCondition 
   const directGateIndex = Math.floor((directGateRemainder - 1) / 30);
   const directGate = CANONICAL_TAIYI_GATE_ORDER[directGateIndex]!;
   const directGateNumber = directGateIndex + 1;
-  const anchorIndex = CANONICAL_TAIYI_GATE_PALACE_ORDER.indexOf(
-    data.taiyiPalace as (typeof CANONICAL_TAIYI_GATE_PALACE_ORDER)[number],
-  );
-  if (anchorIndex < 0) {
-    throw new Error(`太乙直门无法加临中宫：第${data.taiyiPalace}宫`);
-  }
-
-  const gateByPalace: Record<number, TaiyiGateName> = {};
-  for (let offset = 0; offset < CANONICAL_TAIYI_GATE_ORDER.length; offset += 1) {
-    const palace =
-      CANONICAL_TAIYI_GATE_PALACE_ORDER[
-        (anchorIndex + offset) % CANONICAL_TAIYI_GATE_PALACE_ORDER.length
-      ];
-    gateByPalace[palace] =
-      CANONICAL_TAIYI_GATE_ORDER[(directGateIndex + offset) % CANONICAL_TAIYI_GATE_ORDER.length]!;
-  }
-
-  const roles: TaiyiGateRoleFact[] = [
-    {
-      role: '太乙',
-      position: data.taiyiPosition,
-      palace: data.taiyiPalace,
-      gate: gateByPalace[data.taiyiPalace],
-      usedForThreeGate: true,
-    },
-    {
-      role: '文昌（主目）',
-      position: data.wenChangPosition,
-      palace: data.wenChangPalace,
-      gate: gateByPalace[data.wenChangPalace],
-      usedForThreeGate: true,
-    },
-    {
-      role: '始击（客目）',
-      position: data.shiJiPosition,
-      palace: data.shiJiPalace,
-      gate: gateByPalace[data.shiJiPalace],
-      usedForThreeGate: false,
-    },
-  ];
-  const blockedRoles = roles
-    .filter(
-      (role) => role.usedForThreeGate && role.gate && TAIYI_THREE_AUSPICIOUS_GATES.has(role.gate),
-    )
-    .map((role) => `${role.role}${role.gate}`);
+  const anchorIndex = palaceIndices.get(data.taiyiPalace);
+  if (anchorIndex === undefined) throw new Error(`太乙直门无法加临中宫：第${data.taiyiPalace}宫`);
+  const gateByPalace = { ...(gateTable[anchorIndex][directGateIndex] ?? missingGates) };
+  const roles: TaiyiGateRoleFact[] = gateRoleSpecs.map(([role, positionKey, palaceKey, usedForThreeGate]) => ({
+    role, position: data[positionKey], palace: data[palaceKey],
+    gate: gateByPalace[data[palaceKey]], usedForThreeGate,
+  }));
   const gateRoles = roles.filter((role) => role.usedForThreeGate);
-  const hasRestGate = gateRoles.some((role) => role.gate === '休门');
-  const hasOpenOrLifeGate = roles.some(
-    (role) =>
-      role.usedForThreeGate && role.gate !== undefined && TAIYI_TWO_GATE_INCOMPLETE.has(role.gate),
-  );
+  const blockedRoles = gateRoles.filter(({ gate }) => gate && TAIYI_THREE_AUSPICIOUS_GATES.has(gate))
+    .map(({ role, gate }) => `${role}${gate}`);
+  const hasRestGate = gateRoles.some(({ gate }) => gate === '休门');
+  const hasOpenOrLifeGate = gateRoles.some(({ gate }) => gate && TAIYI_TWO_GATE_INCOMPLETE.has(gate));
+
   const missingGateCount: 0 | 2 | 3 = hasRestGate ? 3 : hasOpenOrLifeGate ? 2 : 0;
   const status =
     missingGateCount === 3 ? '三门不具' : missingGateCount === 2 ? '两门不具' : '三门具';
@@ -299,7 +227,7 @@ function buildGateCondition(data: TaiyiConditionInput): TaiyiThreeGateCondition 
     directGateRemainder,
     directGateNumber,
     gateMethod,
-    gateByPalace,
+    gateByPalace: gateByPalace as TaiyiThreeGateCondition['gateByPalace'],
     roles,
     gateScope: '太乙、文昌（主目）',
     complete: missingGateCount === 0,
@@ -307,7 +235,7 @@ function buildGateCondition(data: TaiyiConditionInput): TaiyiThreeGateCondition 
     missingGateCount,
     blockedRoles,
     basis:
-      `依《太乙金镜式经·推三门具不具》按积数入二百四十周、每三十数更一直使，并以直门加临太乙。八宫左行次序为乾一、坎八、艮三、震四、巽九、离二、坤七、兑六，时计八门另见卷一。${data.scope === 'hour' ? '当前为时计盘：本栏仍列出 240 周对照门位，时计八门实断须兼核《金镜式经》卷一时节起门法。' : ''}《太乙统宗宝鉴》卷五“明三门具不具”载：太乙天目在开、生门下为两门不具，在休门下为三门不具，不在开、休、生三门下名为门具。本栏依主目传本取太乙与文昌（主目）判定，并列各自所临之门；始击（客目）门位单列，客方专用门具另取客大将宫。`,
+      tables.gateBasis.replace('{hourNote}', data.scope === 'hour' ? tables.hourGateNote : ''),
   };
 }
 
@@ -323,6 +251,7 @@ function describeElementContact(source: TaiyiWuxing, target: TaiyiWuxing, source
 function buildHostGuestElementRelation(data: TaiyiConditionInput): TaiyiHostGuestElementFact {
   const hostElement = CANONICAL_TAIYI_POINT_WUXING[data.wenChangPosition];
   const guestElement = CANONICAL_TAIYI_POINT_WUXING[data.shiJiPosition];
+  const eyes = { hostPosition: data.wenChangPosition, hostElement, guestPosition: data.shiJiPosition, guestElement };
   if (data.scope === 'day' && data.ganZhi) {
     const dayNayin = getNayin(data.ganZhi);
     const dayNayinElement = getNayinWuxing(data.ganZhi) as TaiyiWuxing;
@@ -339,10 +268,7 @@ function buildHostGuestElementRelation(data: TaiyiConditionInput): TaiyiHostGues
       ...(guestElement ? [describeElementContact(dayNayinElement, guestElement, '日纳音', `始击${data.shiJiPosition}`)] : []),
     ];
     return {
-      hostPosition: data.wenChangPosition,
-      hostElement,
-      guestPosition: data.shiJiPosition,
-      guestElement,
+      ...eyes,
       dayNayin,
       dayNayinElement,
       dayNayinSummary: summaryParts.join('；'),
@@ -350,19 +276,16 @@ function buildHostGuestElementRelation(data: TaiyiConditionInput): TaiyiHostGues
       complete: true,
       usedForFiveGeneralsLaunch: false,
       basis:
-        '依《太乙金镜式经》卷四《推主客相关法》：“皆用日计纳音以决之”，已结合日计干支纳音五行及文昌（地目/主）、始击（天目/客）五行相制关系判别主客相关；本栏仍单列作参考，不替代卷三同宫关，亦不参与五将发不发。',
+        tables.nayinBasis,
     };
   }
   return {
-    hostPosition: data.wenChangPosition,
-    hostElement,
-    guestPosition: data.shiJiPosition,
-    guestElement,
+    ...eyes,
     relation: '未判定',
     complete: false,
     usedForFiveGeneralsLaunch: false,
     basis:
-      '卷四《推主客相关法》称“皆用日计纳音以决之”，并以地目、天目五行相制举例；当前非日计盘只记录二目所在十六神的五行，不判主客相关，亦不参与五将发不发。',
+      tables.nonDayBasis,
   };
 }
 
@@ -381,93 +304,33 @@ function buildFiveGeneralsCondition(data: TaiyiConditionInput): TaiyiFiveGeneral
   const wenChangNoImprisonOrPressure =
     wenChangRelationToTaiyi !== '同宫' && wenChangRelationToTaiyi !== '迫';
   const relations: TaiyiFiveGeneralsRelation[] = [];
-  if (shiJiRelationToTaiyi === '同宫' || shiJiRelationToTaiyi === '击') {
-    relations.push({
-      relation: shiJiRelationToTaiyi,
-      left: '始击',
-      leftPalace: data.shiJiPalace,
-      right: '太乙',
-      rightPalace: data.taiyiPalace,
-      kind: '始击掩/击',
-    });
-  }
-  if (wenChangRelationToTaiyi === '同宫' || wenChangRelationToTaiyi === '迫') {
-    relations.push({
-      relation: wenChangRelationToTaiyi,
-      left: '文昌',
-      leftPalace: data.wenChangPalace,
-      right: '太乙',
-      rightPalace: data.taiyiPalace,
-      kind: '文昌囚/迫',
-    });
-  }
+  const addToTaiyi = (
+    left: string, leftPalace: number, relation: TaiyiPalaceRelation, kind: TaiyiFiveGeneralsRelation['kind'],
+  ) => relations.push({ relation, left, leftPalace, right: '太乙', rightPalace: data.taiyiPalace, kind });
+  if (!shiJiNoCoverOrHit) addToTaiyi('始击', data.shiJiPalace, shiJiRelationToTaiyi!, '始击掩/击');
+  if (!wenChangNoImprisonOrPressure) addToTaiyi('文昌', data.wenChangPalace, wenChangRelationToTaiyi!, '文昌囚/迫');
+  if (wenChangRelationToTaiyi === '格') addToTaiyi('文昌', data.wenChangPalace, '格', '文昌对');
 
-  if (wenChangRelationToTaiyi === '格') {
-    relations.push({
-      relation: wenChangRelationToTaiyi,
-      left: '文昌',
-      leftPalace: data.wenChangPalace,
-      right: '太乙',
-      rightPalace: data.taiyiPalace,
-      kind: '文昌对',
-    });
-  }
-
-  const hostGenerals = [
-    ['主大将', data.lordGeneral],
-    ['主参将', data.lordAssistant],
-  ] as const;
-  const guestGenerals = [
-    ['客大将', data.guestGeneral],
-    ['客参将', data.guestAssistant],
-  ] as const;
+  const hostGenerals = [['主大将', data.lordGeneral], ['主参将', data.lordAssistant]] as const;
+  const guestGenerals = [['客大将', data.guestGeneral], ['客参将', data.guestAssistant]] as const;
   for (const [left, leftPalace] of hostGenerals) {
     for (const [right, rightPalace] of guestGenerals) {
-      const relation = relationBetweenPalaces(leftPalace, rightPalace);
-      if (relation === '同宫') {
-        relations.push({
-          relation,
-          left,
-          leftPalace,
-          right,
-          rightPalace,
-          kind: '主客同宫关',
-        });
+      if (leftPalace === rightPalace) {
+        relations.push({ relation: '同宫', left, leftPalace, right, rightPalace, kind: '主客同宫关' });
       }
     }
   }
-  if (shiJiRelationToTaiyi === '格') {
-    relations.push({
-      relation: '格',
-      left: '始击',
-      leftPalace: data.shiJiPalace,
-      right: '太乙',
-      rightPalace: data.taiyiPalace,
-      kind: '客目/客将格',
-    });
+  const guestPoints = [['始击', data.shiJiPalace, shiJiRelationToTaiyi], ...guestGenerals.map(([role, palace]) =>
+    [role, palace, relationBetweenPalaces(palace, data.taiyiPalace)] as const,
+  )] as const;
+  for (const [role, palace, relation] of guestPoints) {
+    if (relation === '格') addToTaiyi(role, palace, relation, '客目/客将格');
   }
-  for (const [role, palace] of guestGenerals) {
+  for (const [role, palace] of [...hostGenerals, ...guestGenerals]) {
     const relation = relationBetweenPalaces(palace, data.taiyiPalace);
-    if (relation === '格') {
-      relations.push({
-        relation,
-        left: role,
-        leftPalace: palace,
-        right: '太乙',
-        rightPalace: data.taiyiPalace,
-        kind: '客目/客将格',
-      });
-    }
-  }
-  for (const [role, palace] of [...hostGenerals, ...guestGenerals] as const) {
-    const relation = relationBetweenPalaces(palace, data.taiyiPalace);
-    if (relation === '同宫') {
-      relations.push({ relation, left: role, leftPalace: palace, right: '太乙', rightPalace: data.taiyiPalace, kind: '四将囚' });
-    } else if (relation === '迫') {
-      relations.push({ relation, left: role, leftPalace: palace, right: '太乙', rightPalace: data.taiyiPalace, kind: '四将迫' });
-    } else if (relation === '格' && role.startsWith('主')) {
-      relations.push({ relation, left: role, leftPalace: palace, right: '太乙', rightPalace: data.taiyiPalace, kind: '主将格' });
-    }
+    const kind = relation === '格' && role.startsWith('主') ? '主将格' :
+      relation === '同宫' ? '四将囚' : relation === '迫' ? '四将迫' : undefined;
+    if (kind && relation) addToTaiyi(role, palace, relation, kind);
   }
   const blockedInCenterPalace = [...hostGenerals, ...guestGenerals]
     .filter(([, palace]) => palace === 5)
@@ -479,7 +342,10 @@ function buildFiveGeneralsCondition(data: TaiyiConditionInput): TaiyiFiveGeneral
   );
   const hostGuestElementRelation = buildHostGuestElementRelation(data);
   const launchRule =
-    '《太乙金镜式经》卷四“推五将发不发”三项（始击无掩击、文昌无囚迫、主客大小将无相关）并兼取《太乙秘书》将入中宫「杜塞」（不出中宫无门可出，直接阻断五将发）；格、对、四将囚迫及二目五行另列。';
+    tables.launchRule;
+  const centerNote = blockedInCenterPalace.length
+    ? `（本局${blockedInCenterPalace.map(({ role }) => role).join('、')}落中五宫杜塞，依《太乙秘书》无门可出）`
+    : '';
   return {
     shiJiNoCoverOrHit,
     shiJiRelationToTaiyi,
@@ -498,7 +364,7 @@ function buildFiveGeneralsCondition(data: TaiyiConditionInput): TaiyiFiveGeneral
       noCenterBlockage,
     launchRule,
     basis:
-      `依《太乙金镜式经·推五将发不发》卷四及《太乙秘书》杜塞成例：始击无掩击、文昌无囚迫、主客四将无同宫关且无将入中五宫杜塞，方记五将发；中宫不参加八宫邻对但两将同入仍成关，且将入中五宫直接记为杜塞不发。卷三四将囚迫/主将格、十六神客目格、文昌对与卷四二目五行均单列${blockedInCenterPalace.length ? `（本局${blockedInCenterPalace.map((b) => b.role).join('、')}落中五宫杜塞，依《太乙秘书》无门可出）` : ''}。`,
+      tables.generalsBasis.replace('{centerNote}', () => centerNote),
   };
 }
 
@@ -518,7 +384,7 @@ function buildPairFact(
     count,
     countPolarity,
     matched: polarity !== countPolarity,
-    basis: '阳位配偶数、阴位配奇数为和；阳位配奇数为重阳，阴位配偶数为重阴，均为不和。',
+    basis: tables.pairBasis,
   };
 }
 
@@ -528,33 +394,16 @@ function buildYinYangCondition(data: TaiyiConditionInput): TaiyiYinYangCondition
   const guestPolarity: TaiyiPolarity = TAIYI_YANG_POINTS.has(data.shiJiPosition) ? '阳' : '阴';
   const pairFacts = [
     buildPairFact('太乙-主算', data.taiyiPosition, data.taiyiPalace, taiyiPolarity, data.lordCount),
-    buildPairFact(
-      '太乙-客算',
-      data.taiyiPosition,
-      data.taiyiPalace,
-      taiyiPolarity,
-      data.guestCount,
-    ),
-    buildPairFact(
-      '文昌-主算',
-      data.wenChangPosition,
-      data.wenChangPalace,
-      lordPolarity,
-      data.lordCount,
-    ),
-    buildPairFact(
-      '始击-客算',
-      data.shiJiPosition,
-      data.shiJiPalace,
-      guestPolarity,
-      data.guestCount,
-    ),
+    buildPairFact('太乙-客算', data.taiyiPosition, data.taiyiPalace, taiyiPolarity, data.guestCount),
+    buildPairFact('文昌-主算', data.wenChangPosition, data.wenChangPalace, lordPolarity, data.lordCount),
+    buildPairFact('始击-客算', data.shiJiPosition, data.shiJiPalace, guestPolarity, data.guestCount),
   ];
+
   return {
     matched: pairFacts.every((item) => item.matched),
     pairFacts,
     basis:
-      '依《太乙金镜式经·推阴阳和不和》：太乙八三四九为阳宫、二七六一为阴宫；下目/上目落正宫为阳、间辰为阴；将主客算的奇偶分别与太乙及两目配合，逐项满足阳偶或阴奇才记为和。',
+      tables.harmonyBasis,
   };
 }
 

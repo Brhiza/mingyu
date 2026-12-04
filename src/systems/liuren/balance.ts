@@ -1,15 +1,12 @@
+import catalog from './data/balance-catalog.json';
+import { matchRules, type DeclarativeRule } from '../shared/declarative';
 import { getVoidBranches, isKe, isSheng } from '../calendar';
 import { DIZHI, getGanZhiWuxing, getUnderByUpper } from './plate';
 import { getLiurenGuaTiFacts } from './transmission';
 import { getLiurenNetRules } from './shensha';
 import type { LiurenData } from './types';
 
-const SOURCES = [
-  '《六壬大全》重审、知一、三交诸课',
-  '《六壬指南》卷一·三传课体',
-  '《御定六壬直指》论旬空及丙辰日第十二课',
-  '《六壬粹言》卷三·逢罗网',
-] as const;
+const SOURCES = catalog.SOURCES;
 
 function relation(from: string, to: string) {
   const a = getGanZhiWuxing(from);
@@ -23,6 +20,18 @@ function branchStep(from: string, to: string) {
 
 type BalanceInput = Pick<LiurenData, 'ganzhi' | 'heavenlyPlate' | 'fourLessons' | 'threeTransmissions' |
   'xunKong' | 'dayStemResidence' | 'transmissionRule' | 'transmissionPattern' | 'guaTiFacts'>;
+
+type BalanceCheck = { name: string; conditions: string[]; reading: string; ruleId?: string };
+type RuleContext = { rule: string; pattern: BalanceInput['transmissionPattern'] };
+const balanceChecks: DeclarativeRule<RuleContext, BalanceCheck>[] = catalog.checks.map((check) => ({
+  when: ({ rule, pattern }) => check.pattern ? pattern === check.pattern
+    : rule.includes(check.includes!) && (check.remote === undefined || check.remote === rule.startsWith('遥克')),
+  produce: ({ rule }) => ({
+    name: check.name, reading: check.reading,
+    conditions: check.pattern ? [...check.conditions, rule] : [...check.conditions],
+  }),
+}));
+const crossings: Record<string, { name?: string; reading: string } | undefined> = catalog.crossings;
 
 export function analyzeLiurenBalance(data: BalanceInput) {
   const [dayStem, dayBranch] = data.ganzhi.day;
@@ -66,36 +75,15 @@ export function analyzeLiurenBalance(data: BalanceInput) {
       voidStatus: item.voidStatus,
       grounded: item.voidStatus === '实',
     })) : [];
-  const checks = [];
-  if (data.transmissionPattern === '伏吟') {
-    checks.push({ name: '伏吟', conditions: ['天地盘同位', rule], reading: '沿实取三传核验刑冲与是否仍落原支' });
-  }
-  if (data.transmissionPattern === '反吟') {
-    checks.push({ name: '返吟', conditions: ['天地盘对冲', rule], reading: '分别核验有克承取、无克井栏及初末是否回环' });
-  }
-  if (rule.includes('重审')) {
-    checks.push({ name: '重审', conditions: ['下贼上取用'], reading: '审下贼上之后，须看发用及中末能否递生日干，或有克制与空亡' });
-  }
-  if (rule.includes('比用')) {
-    const remote = rule.startsWith('遥克');
-    checks.push({
-      name: remote ? '遥克内比用' : '知一',
-      conditions: [remote ? '遥克候选内按日干阴阳比用' : '直接克候选内按日干阴阳比用'],
-      reading: '取用后再审传克、旺衰与空亡',
-    });
-  }
+  const checks = matchRules({ rule, pattern: data.transmissionPattern }, balanceChecks);
   const threeCrossings = getLiurenGuaTiFacts({
     dayBranch, fourLessons: data.fourLessons,
     transmissionBranches: data.threeTransmissions.map(({ branch }) => branch),
     transmissionGods: data.threeTransmissions.map(({ god }) => god),
-  }).filter(({ id }) => id === 'san-jiao' || id === 'san-jiao-daquan');
-  for (const fact of threeCrossings) {
-    checks.push({
-      ruleId: fact.id,
-      name: fact.id === 'san-jiao' ? '三交' : fact.name,
-      conditions: fact.matchedConditions,
-      reading: fact.id === 'san-jiao' ? '《指南》按三传支类记三交卦' : '《大全》三交课三层同时命中，仍须参月令与年命',
-    });
+  });
+  for (const { id, name, matchedConditions } of threeCrossings) {
+    const entry = Object.hasOwn(crossings, id) ? crossings[id] : undefined;
+    if (entry) checks.push({ ruleId: id, name: entry.name ?? name, conditions: matchedConditions, reading: entry.reading });
   }
   const { residence, heavenNet, earthDayAhead, earthOpposite } = getLiurenNetRules(dayBranch, dayStem);
   const upperStem = data.fourLessons[0].upper, upperBranch = data.fourLessons[2].upper;
@@ -116,7 +104,7 @@ export function analyzeLiurenBalance(data: BalanceInput) {
 
   return {
     dayStem, initial, final, stages, changes, restraints, checks, sources: [...SOURCES],
-    limitation: '旬空看传支，陷空看地盘落点；二者同见可叠列。旺衰、德合、冲克、类神与年命会改变解释条件，未提供年命时只列盘内事实。',
+    limitation: catalog.limitation,
   };
 }
 

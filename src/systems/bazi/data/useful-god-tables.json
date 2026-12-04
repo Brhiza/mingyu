@@ -1,0 +1,14 @@
+{
+  "RESOURCE_TEN_GODS": ["正印","偏印"],
+  "OUTPUT_TEN_GODS": ["食神","伤官"],
+  "WEALTH_TEN_GODS": ["正财","偏财"],
+  "COMPANION_TEN_GODS": ["比肩","劫财"],
+  "samePartyGods": ["比肩","劫财","正印","偏印"],
+  "compatibleStrongExtremeGods": ["比肩","劫财","正印","偏印","食神","伤官"],
+  "bundles": {"none": [],"resource_companion_output": ["resource","companion","output"],"wealth_officer": ["wealth","officer"],"officer_wealth": ["officer","wealth"],"output_wealth_officer": ["output","wealth","officer"],"output_resource_companion": ["output","resource","companion"],"resource_companion": ["resource","companion"],"wealth_output": ["wealth","output"],"resource_officer": ["resource","officer"],"officer": ["officer"]},
+  "families": {"companion": {"label": "比劫","gods": ["比肩","劫财"]},"output": {"label": "食伤","gods": ["食神","伤官"]},"wealth": {"label": "财星","gods": ["正财","偏财"]},"officer": {"label": "官杀","gods": ["正官","七杀"]},"resource": {"label": "印星","gods": ["正印","偏印"]}},
+  "neutralBalance": {"positive": {"favorable": ["output","wealth"],"unfavorable": ["companion"],"trace": "中和微偏生扶，主选{output}泄秀、{wealth}疏导，忌{companion}骤增破衡"},"negative": {"favorable": ["resource","companion"],"unfavorable": ["officer"],"trace": "中和微偏克泄，主选{resource}护身、{companion}固本，忌{officer}重压破衡"},"even": {"favorable": ["output","resource"],"unfavorable": ["officer"],"trace": "中和生扶克泄均衡，平运以{output}吐秀流通、{resource}护格为主，忌{officer}骤克破衡"}},
+  "neutralClimateTrace": {"reference": "中和命局微{bias}，优先取调候{element}并辅以{aux}流通","season": "中和生于{season}（微{bias}），先取{element}调候{action}，辅以{aux}流通"},
+  "neutralGuidance": {"tendencyNote": "原局中和而{bias}，不宜机械套用整五行喜忌；应先护持「{pattern}」清气{climate}","dynamicTrigger": "岁运见印比（{resource}、{companion}）骤增转强时，顺取食伤财官泄耗；岁运见财官食伤骤增转弱时，转取印比（{resource}、{companion}）护身；平运宜用{output}或相神疏通流通"},
+  "followEdge": {"pure": {"kind": "真从纯格","summary": "{pattern}气势纯粹，四柱无反向杂气牵制","fortuneSwitchRule": "岁运宜一味顺势（喜用不逆），最忌突逢逆势旺运破局"},"mixed": {"kind": "假从/从格边缘","summary": "虽取「{pattern}」，但原局犹存反向气机（{mixed}），属假从边缘","fortuneSwitchRule": "行顺势岁运可去杂成真；若行逆势岁运引动原局暗藏杂气，易由从转扶抑，切忌死板一味按真从断"},"near": {"kind": "扶抑近从边界","summary": "旺衰已至「{strength}」且接近从格边界，因原局仍存微根/反向牵制故暂按扶抑论","fortuneSwitchRule": "若岁运冲拔微根或合去唯一印比，易滑向假从势；若岁运得强根生扶，则仍按普通扶抑起运，须随岁运动态辨真假"}}
+}

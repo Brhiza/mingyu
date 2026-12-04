@@ -1,3 +1,5 @@
+import { pillarPositions as positions, pillarLabels as natalLabels } from './pillar-labels';
+import tables from './data/dynamic-triggers-tables.json';
 import { isKe } from '../ganzhi-foundation';
 import { branchesClash, comparePillars } from './natal-facts';
 import { findBaziFormationCompletions } from './fortune-evidence';
@@ -7,21 +9,12 @@ type Pillars = Record<PillarName, BaziPillar>;
 type Layer = 'dayun' | 'year' | 'month';
 export type BaziTriggerDirections = { favorableWuxing: readonly string[]; unfavorableWuxing: readonly string[] };
 type DynamicPillars = Partial<Record<Layer, BaziPillar>>;
-const positions = ['year', 'month', 'day', 'hour'] as const;
 const layers = ['dayun', 'year', 'month'] as const;
-const natalLabels = { year: '年柱', month: '月柱', day: '日柱', hour: '时柱' };
-const layerLabels = { dayun: '大运', year: '流年', month: '流月' };
-const storehouseElements: Record<string, string> = { 辰: '水', 戌: '火', 丑: '金', 未: '木' };
-const tenGodFamilies: Record<string, string> = {
-  正财: '财', 偏财: '财', 正官: '官杀', 七杀: '官杀', 正印: '印', 偏印: '印', 食神: '食伤', 伤官: '食伤',
-  比肩: '比劫', 劫财: '比劫',
-};
+const layerLabels = tables.layerLabels;
+const storehouseElements: Record<string, string> = tables.storehouseElements;
+const tenGodFamilies: Record<string, string> = tables.tenGodFamilies;
 
-const concurrenceClassic = {
-  source: '《三命通会·论太岁》',
-  favorable: '财、官、印绶得用时可作吉论。',
-  unfavorable: '羊刃、七杀为忌时须察其受制与冲合。',
-};
+const concurrenceClassic = tables.concurrenceClassic;
 
 function elementCondition(element: string, directions?: BaziTriggerDirections) {
   const favorable = directions?.favorableWuxing.includes(element);

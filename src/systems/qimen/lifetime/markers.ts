@@ -1,3 +1,4 @@
+import catalog from '../data/lifetime-markers-catalog.json';
 import type { QimenData, QimenJiuGongGe } from '../types';
 import { STEM_WUXING } from '../../ganzhi-foundation';
 import { getDunJiaStem } from '../layout';
@@ -60,7 +61,7 @@ export function extractPersonalMarkers(chart: QimenData): PersonalMarker[] {
 }
 
 const stemElements: Record<string, string> = STEM_WUXING;
-const elements = ['木', '火', '土', '金', '水'];
+const elements = catalog.elements;
 type Relative = '父母' | '子息' | '兄弟' | '官鬼' | '妻财';
 function sixRelative(subject: string, target: string): Relative {
   const a = elements.indexOf(stemElements[subject] ?? '土'), b = elements.indexOf(stemElements[target] ?? '土');

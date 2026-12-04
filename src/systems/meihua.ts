@@ -1,15 +1,17 @@
-import { makeSnapshotTimeBasis } from '../reprompt/snapshot-verifier';
+import tables from './meihua/data/prompt-data.json';
+import { bulletList, formatSections } from './shared/declarative';
+import { makeSnapshotTimeBasis } from '../prompt/reprompt/snapshot-verifier';
 import type { z } from 'zod';
 import { generateMeihuaChart } from './meihua/chart';
 import { analyzeMeihuaEvidence } from './meihua/evidence';
 import { findHexagramByTrigrams } from './meihua/hexagram';
-import { isKe, isPreGregorianReformUtc, isSheng } from './calendar';
-import type { meihuaInput } from '../schema';
-import type { RuntimeContext } from '../runtime-context';
+import { isKe, isSheng } from './calendar';
+import type { meihuaInput } from '../schemas/index';
+import type { RuntimeContext } from '../core/runtime-context';
 import type { MeihuaSettings } from './meihua/types';
-import { sameJsonValue } from '../json-value';
+import { sameJsonValue } from '../core/json-value';
 import { beijingLunarDateDiscrepancy } from './birth-time';
-import { formatSchoolGuidance, resolvePromptSelection } from '../prompt-selection';
+import { formatSchoolGuidance, resolvePromptSelection } from '../prompt/prompt-selection';
 import { evaluateMeihuaSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
 import {
   ensureYilinLoaded,
@@ -17,7 +19,7 @@ import {
   formatReferenceClassics,
   selectMeihuaClassics,
   type ReferenceClassicEntry,
-} from './classics';
+} from './classics/index';
 import reference from './meihua-reference.json';
 import { buildMethodSituationDigest } from './situation-digest';
 
@@ -27,27 +29,8 @@ type Options = Input['prompt'];
 type MeihuaData = ReturnType<typeof generateMeihuaChart>;
 type Evidence = ReturnType<typeof analyzeMeihuaEvidence>;
 
-const TRIGRAM_REVERSE_INDEX: Record<number, number> = {
-  1: 1,
-  2: 5,
-  3: 3,
-  4: 7,
-  5: 2,
-  6: 6,
-  7: 4,
-  8: 8,
-};
-
-const MEIHUA_TRIGRAM_IMAGERY: Record<string, string> = {
-  乾: '乾（金/西北/先天一）：天、君父尊长、官贵、头首骨、圆硬金玉冠镜、马；性刚健果决、主导开创',
-  兑: '兑（金/正西/先天二）：泽、少女、口舌言语、饮食喜悦、口齿肺痰、带口破损金属器皿、羊；主讲习交涉、口舌说合',
-  离: '离（火/正南/先天三）：火、日、中女、文书科名、目心血脉、外刚内柔中虚发光之物、雉鸟；主文明显达、依附明丽',
-  震: '震（木/正东/先天四）：雷、长男、足肝发、动象声响、竹木稼穑车器、龙；主奋发启动、虚惊迅疾',
-  巽: '巽（木/东南/先天五）：风、长女、股肱气脉、命令信件商旅、草木绳帛长直之物、鸡；主柔顺渗透、进退不果',
-  坎: '坎（水/正北/先天六）：水、月、中男、耳肾血液、险陷隐伏、舟车酒水盐液、豕鱼；主外柔内刚、曲折险阻與智谋',
-  艮: '艮（土/东北/先天七）：山、少男、手背指节鼻、门阙路径丘陵土石、犬鼠；主静止笃实、阻隔守成与转折界限',
-  坤: '坤（土/西南/先天八）：地、母、腹脾胃肉、民众田产、布帛方柔承载之物、牛；主厚重包容、顺从蓄养与迟缓',
-};
+const trigramImagery: Record<string, string> = tables.trigramImagery;
+const reverseIndex: Partial<Record<number, number>> = tables.reverseIndex;
 
 function buildMeihuaExtendedImagery(data: MeihuaData): string {
   const upIdx = data.calculation.upperTrigramIndex;
@@ -56,19 +39,13 @@ function buildMeihuaExtendedImagery(data: MeihuaData): string {
     upIdx && lowIdx ? findHexagramByTrigrams(9 - upIdx, 9 - lowIdx) : undefined;
   const zongHex =
     upIdx && lowIdx
-      ? findHexagramByTrigrams(TRIGRAM_REVERSE_INDEX[lowIdx] ?? lowIdx, TRIGRAM_REVERSE_INDEX[upIdx] ?? upIdx)
+      ? findHexagramByTrigrams(reverseIndex[lowIdx] ?? lowIdx, reverseIndex[upIdx] ?? upIdx)
       : undefined;
 
-  const activeTrigrams = Array.from(
-    new Set([
-      data.tiGua.name,
-      data.yongGua.name,
-      data.interHexagram.upper,
-      data.interHexagram.lower,
-      data.changedHexagram.upper,
-      data.changedHexagram.lower,
-    ]),
-  );
+  const activeTrigrams = new Set([
+    data.tiGua.name, data.yongGua.name, data.interHexagram.upper, data.interHexagram.lower,
+    data.changedHexagram.upper, data.changedHexagram.lower,
+  ]);
 
   const lines = [
     cuoHex && zongHex
@@ -76,11 +53,7 @@ function buildMeihuaExtendedImagery(data: MeihuaData): string {
       : '',
     `阶段总势：${data.analysis.timelineTrend.trend}——${data.analysis.timelineTrend.summary}`,
     `月令体用衡定：${data.analysis.tiYongSeasonEvaluation}`,
-    `本局涉卦八卦万物属类类象：\n${activeTrigrams
-      .map((name) => MEIHUA_TRIGRAM_IMAGERY[name])
-      .filter(Boolean)
-      .map((line) => `- ${line}`)
-      .join('\n')}`,
+    `本局涉卦八卦万物属类类象：\n${bulletList(Array.from(activeTrigrams, (name) => trigramImagery[name])).join('\n')}`,
   ].filter(Boolean);
 
   return lines.join('\n');
@@ -108,18 +81,11 @@ export function buildMeihuaPatternRelations(data: MeihuaData): string {
   const midHasDrain = interTiRel.tone === 'drain' || interYongRel.tone === 'drain';
   const midAllOk = !midHasDrain;
 
-  let trajectory: '全程顺势' | '先顺后阻' | '先阻后通' | '全程受制' | '波动拉锯';
-  if (startOk && midAllOk && endOk) {
-    trajectory = '全程顺势';
-  } else if (startOk && !endOk) {
-    trajectory = '先顺后阻';
-  } else if (!startOk && endOk) {
-    trajectory = '先阻后通';
-  } else if (!startOk && midHasDrain && !endOk) {
-    trajectory = '全程受制';
-  } else {
-    trajectory = '波动拉锯';
-  }
+  const trajectory = startOk && midAllOk && endOk ? '全程顺势'
+    : startOk && !endOk ? '先顺后阻'
+    : !startOk && endOk ? '先阻后通'
+    : !startOk && midHasDrain && !endOk ? '全程受制'
+    : '波动拉锯';
 
   const stageLine = `- 三阶段体用轨迹：本卦${data.tiGua.name}（体/${tiElem}）与${data.yongGua.name}（用/${data.yongGua.element}）为${data.analysis.tiYongRelation} → 互卦体互${data.interTiGua.name}（${data.interTiGua.element}，${data.analysis.inter1Relation}）、用互${data.interYongGua.name}（${data.interYongGua.element}，${data.analysis.inter2Relation}） → 变卦${data.changedTiGua.name}（体/${data.changedTiGua.element}）与${data.changedYongGua.name}（用/${data.changedYongGua.element}）为${data.analysis.changedTiYongRelation}；走势定性：${trajectory}。`;
 
@@ -172,7 +138,7 @@ export function buildMeihuaPatternRelations(data: MeihuaData): string {
 async function buildPrompt(data: MeihuaData, evidence: Evidence, question: string, options: Options, now: string, context?: RuntimeContext) {
   const selection = resolvePromptSelection('meihua', options);
   const schools = formatSchoolGuidance(options?.schools, reference.schools, {
-    multiNote: '多口径合参：分别依据各口径分析，再比较共同点、分歧及其对应盘面依据。',
+    multiNote: tables.promptText.multiSchool,
   });
   const schoolAlgorithmsText = formatSchoolAlgorithmSection(evaluateMeihuaSchoolAlgorithms(data, options?.schools));
   const classics = options?.includeClassics
@@ -248,22 +214,17 @@ async function buildPrompt(data: MeihuaData, evidence: Evidence, question: strin
         { showEmptyNote: true },
       )
     : '';
-  const timeContext = (data as MeihuaData & {
-    timeContext?: {
-      standard: 'true-solar';
-      longitude: number;
-      totalCorrectionMinutes: number;
-    };
-  }).timeContext;
+  const { timeContext } = data;
   const timeStandardNote = timeContext
     ? `真太阳时（经度 ${timeContext.longitude}°，总修正 ${timeContext.totalCorrectionMinutes.toFixed(1)} 分钟）；`
     : '';
   const digestLines = buildMethodSituationDigest('meihua', { ...data, evidenceAnalysis: evidence }, question);
+  const discrepancy = beijingLunarDateDiscrepancy(data.timestamp);
   const sections = [
-    '【传统依据】\n依取数、动爻与体用确定主卦、互卦和变卦；逐阶段考察五行生克及月令旺衰。',
-    digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
+    formatSections([{ title: '传统依据', lines: [tables.promptText.basis] }]),
+    formatSections([{ title: '局势要点', lines: digestLines }]),
     `【时间】\n起卦：${new Date(data.timestamp).toISOString()}；${timeStandardNote}提示词时间：${now}；干支：${Object.values(data.ganzhi).join(' ')}。`,
-    beijingLunarDateDiscrepancy(data.timestamp) ? `【历法差异】\n${beijingLunarDateDiscrepancy(data.timestamp)}` : '',
+    discrepancy ? `【历法差异】\n${discrepancy}` : '',
     `【取数与卦象】\n${evidence.calculationFact.promptText}\n${evidence.hexagramStructureFacts.map((item) => item.promptText).join('；')}\n逐爻：${evidence.yaoStructureFacts.map((item) => item.promptText).join('；')}`,
     `【体用与阶段】\n${evidence.stages.map((item) => item.promptText).join('\n')}\n演变：${evidence.transitionFacts.map((item) => item.promptText).join('；')}\n${buildMeihuaExtendedImagery(data)}`,
     `【体用阶段演变与制衡关系】\n${buildMeihuaPatternRelations(data)}`,
@@ -277,7 +238,7 @@ async function buildPrompt(data: MeihuaData, evidence: Evidence, question: strin
     classics,
     zhouyi ? `【周易彖象资料】\n${zhouyi}` : '',
     classicExcerpts,
-    `【任务】\n围绕问题复核起卦取数、主互变、动爻、体用和月令；分别说明支持、反证、成立条件与边界限制。${selection ? `\n${selection.task}` : ''}`,
+    formatSections([{ title: '任务', lines: [tables.promptText.task, selection?.task] }]),
     `【问题】\n${question}`,
   ].filter(Boolean);
   const user = sections.join('\n\n');
@@ -313,18 +274,7 @@ function reconstruct(data: MeihuaData & { evidenceAnalysis?: unknown; pointSnaps
   } : undefined;
   const rebuilt = generateMeihuaChart(new Date(data.timestamp), settings, savedRandom);
   const { evidenceAnalysis: _cached, pointSnapshotTime: _pointSnapshotTime, ...saved } = data;
-  if (!sameJsonValue(saved, rebuilt)) {
-    if (isPreGregorianReformUtc(data.timestamp)) {
-      let legacyRebuilt: typeof rebuilt | undefined;
-      try {
-        legacyRebuilt = generateMeihuaChart(new Date(data.timestamp), settings, savedRandom, true);
-      } catch {
-        legacyRebuilt = undefined;
-      }
-      if (legacyRebuilt && sameJsonValue(saved, legacyRebuilt)) return legacyRebuilt;
-    }
-    throw new Error('梅花卦盘与起卦资料不一致。');
-  }
+  if (!sameJsonValue(saved, rebuilt)) throw new Error('梅花卦盘与起卦资料不一致。');
   return rebuilt;
 }
 

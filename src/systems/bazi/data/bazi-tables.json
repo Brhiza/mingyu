@@ -1,0 +1,27 @@
+{
+  "layerLabels": {"year": "流年","month": "流月","day": "流日","hour": "流时","dayun": "大运","natal-year": "原局年柱","natal-month": "原局月柱","natal-day": "原局日柱","natal-hour": "原局时柱"},
+  "baziSchoolLabels": {"ziping": "子平格局","tiaohou": "穷通调候","mangpai": "盲派","xinpai": "新派旺衰","geju": "格局派"},
+  "ruleLabels": {
+    "yearBoundary": {"label": "换年","options": {"lichun": "立春","lunar-new-year": "正月初一","dongzhi": "冬至"}},
+    "ziHourMode": {"label": "子时","options": {"23:00": "23点换日","split-zi": "早晚子分日","00:00": "0点换日"}},
+    "nightZiStemMode": {"label": "晚子时干","options": {"next-day": "次日干","current-day": "当日干"}},
+    "solarTermMode": {"label": "节气","options": {"exact-instant": "交节瞬时","civil-day": "交节当日整日"}},
+    "patternMode": {"label": "格局","options": {"standard": "常规取格","main-qi-first": "本气优先","special-first": "外格优先"}},
+    "mingGongMethod": {"label": "命宫","options": {"traditional": "古法命宫","solar-position": "过宫按节气真太阳","ziwei-sync": "紫微同步"}},
+    "includeExtraPalaces": {"label": "辅助宫位","options": {"true": "开启","false": "关闭"}},
+    "kongWangMode": {"label": "旬空","options": {"day": "日柱旬空","day-and-year": "年日互换"}},
+    "fortuneRule": {"label": "起运","options": {"exact-3days": "三天折一年（精确）","round-day": "三天折一年（取整）","whole-day": "三天折一年（取整）","year-only": "按年折算"}}
+  },
+  "optionalRules": {
+    "yangRenMode": {"label": "羊刃","options": "common"},
+    "shenshaBaseMode": {"label": "神煞基准","options": "common"},
+    "xueTangMode": {"label": "学堂","options": "common"},
+    "tianYiMode": {"label": "天乙","options": "common"},
+    "tianGuanMode": {"label": "天官","options": "common"},
+    "hongYanMode": {"label": "红艳","options": "common"},
+    "tongZiMode": {"label": "童子","options": "common"},
+    "commanderMode": {"label": "司令","options": "common"},
+    "earthRule": {"label": "土行长生","options": "earth"}
+  },
+  "optionalLabels": {"earth": {"follow-fire": "土随火行","follow-water": "土随水行","follow-wood": "土随木行","independent": "土分阴阳独立"},"common": {"standard": "通行","classic": "古法","all-stems": "十干均论","yang-only": "仅论阳干","yang-stems": "仅论阳干","all-stems-guandai": "十干带冠带","year-and-day": "年日并查","day-only": "仅查日支","year-only": "仅查年支","nayin": "纳音","stem-changsheng": "天干长生","zheng-xuetang": "正学堂","nayin-and-stem": "纳音兼天干","classical-geng-yinwu": "古诀甲戊丑未庚辛寅午","jingji-variant": "京氏变例","yi-shen": "依神","hour-only": "仅查时支","strict-both": "季月纳音同中","yuanhai": "渊海","day-stem": "日干","ziping": "子平","traditional": "古法","expanded": "扩展","branch": "地支","season": "季月"}}
+}

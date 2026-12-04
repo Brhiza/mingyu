@@ -1,0 +1,4 @@
+{
+  "ASTRO_CLASSICAL_IDS": ["sun","moon","mercury","venus","mars","jupiter","saturn"],
+  "labels": {"astrolabe":"西占","qizheng":"七政","vedic":"印占"}
+}

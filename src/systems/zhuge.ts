@@ -1,8 +1,8 @@
 import type { z } from 'zod';
-import type { zhugeInput } from '../schema';
-import { sameJsonValue } from '../json-value';
-import { resolvePromptSelection } from '../prompt-selection';
-import type { StaticDatasetLoader } from '../static-data';
+import type { zhugeInput } from '../schemas/index';
+import { sameJsonValue } from '../core/json-value';
+import { resolvePromptSelection } from '../prompt/prompt-selection';
+import type { StaticDatasetLoader } from '../data/loaders/static-data';
 import { randomContext } from './random';
 import strokeData from './zhuge-strokes.json';
 import coinEntries from './kongming-data.json';

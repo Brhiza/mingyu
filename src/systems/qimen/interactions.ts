@@ -1,14 +1,15 @@
+import catalog from './data/interactions-catalog.json';
 type Pillars = { year: string; month: string; day: string; hour: string };
 type Interaction = { type: '六合' | '三合' | '半合' | '六冲' | '相刑' | '相害' | '天干五合' | '天干相冲'; pillars: string[]; values: string[]; description: string };
-const labels: Record<string, string> = { year: '年柱', month: '月柱', day: '日柱', hour: '时柱' };
+const labels: Record<string, string> = catalog.labels;
 const pairMap = (pairs: string[]) => Object.fromEntries(pairs.flatMap(([a, b]) => [[a, b], [b, a]]));
-const combine = pairMap(['子丑', '寅亥', '卯戌', '辰酉', '巳申', '午未']);
-const clash = pairMap(['子午', '丑未', '寅申', '卯酉', '辰戌', '巳亥']);
-const harm = pairMap(['子未', '丑午', '寅巳', '卯辰', '申亥', '酉戌']);
-const stemCombine = pairMap(['甲己', '乙庚', '丙辛', '丁壬', '戊癸']);
-const stemClash = pairMap(['甲庚', '乙辛', '丙壬', '丁癸']);
-const stemElements: Record<string, string> = { 甲: '土', 己: '土', 乙: '金', 庚: '金', 丙: '水', 辛: '水', 丁: '木', 壬: '木', 戊: '火', 癸: '火' };
-const groups: Record<string, string[]> = { 水局: ['申', '子', '辰'], 木局: ['亥', '卯', '未'], 火局: ['寅', '午', '戌'], 金局: ['巳', '酉', '丑'] };
+const combine = pairMap(catalog.combine);
+const clash = pairMap(catalog.clash);
+const harm = pairMap(catalog.harm);
+const stemCombine = pairMap(catalog.stemCombine);
+const stemClash = pairMap(catalog.stemClash);
+const stemElements: Record<string, string> = catalog.stemElements;
+const groups: Record<string, string[]> = catalog.groups as Record<string, string[]>;
 
 function punishment(a: string, b: string) {
   if ('子卯'.includes(a) && '子卯'.includes(b) && a !== b) return '无礼之刑';

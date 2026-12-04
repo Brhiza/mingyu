@@ -2,16 +2,16 @@ import * as React from 'react';
 import { type Method } from '../../method-meta';
 import type { SynastryRelationship } from '../../systems/focus-presets';
 import type { FortuneScope } from '../../systems/fortune/types';
-import { type PersonalCase } from '../../v2-ui/cases-store';
+import { type PersonalCase } from '../../web/workspace/cases-store';
 import {
-  isCompatibilityChartMethod, isDivinationFormMethod, isPersonalChartMethod,
+  isDivinationFormMethod, isPersonalChartMethod,
   type CompatibilityChartTabId, type DivinationFormMethod, type PersonalChartTabId,
-} from '../../v2-ui/chart-tabs';
+} from '../../web/workspace/chart-tabs';
 import {
   type AlmanacSubTabId, type DivinationCenterMethod, type NameCharSubTabId, type TopDomainId,
   type UtilityMainTabId, type WorkspaceRouteId,
 } from '../workspace-catalog';
-import { isStandaloneHomeMethod, parseWorkspaceLocation, type ParsedWorkspaceLocation } from '../workspace-router';
+import { isCompatibilityEntry, isRangeEntry, isStandaloneHomeMethod, isUtilityResultMethod, parseWorkspaceLocation, type ParsedWorkspaceLocation } from '../workspace-router';
 import type { WorkspacePreferences } from '../workspace-catalog';
 import { subscribeSavedWorkspacePreferences } from './useWorkspacePreferences';
 
@@ -20,18 +20,9 @@ export function useWorkspaceRouteState(
 ) {
 
   const initialLocation = React.useMemo<ParsedWorkspaceLocation>(() => {
-    if (typeof window === 'undefined') {
-      return parseWorkspaceLocation('/', '', {
-        defaultChartFeature: preferences.defaultChartFeature,
-        defaultDivinationFeature: preferences.defaultDivinationFeature,
-      });
-    }
-    return parseWorkspaceLocation(window.location.pathname, window.location.search, {
-      defaultChartFeature: preferences.defaultChartFeature,
-      defaultDivinationFeature: preferences.defaultDivinationFeature,
-    });
-    // 仅在首次挂载时解析初始地址栏路径
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const location = typeof window === 'undefined' ? undefined : window.location;
+    const history = typeof window === 'undefined' ? undefined : window.history;
+    return parseWorkspaceLocation(location?.pathname ?? '/', location?.search ?? '', preferences, history?.state);
   }, []);
 
   const [activeRoute, setActiveRoute] = React.useState<WorkspaceRouteId>(initialLocation.route);
@@ -74,24 +65,8 @@ export function useWorkspaceRouteState(
     }
   }), []);
 
-  const isCompatibilityMode =
-    activeFeatureId === 'compatibility' ||
-    (isCompatibilityChartMethod(activeMethod) && !isPersonalChartMethod(activeMethod));
-  const isRangeMode =
-    activeFeatureId === 'range' ||
-    activeMethod === 'astrolabe-range' ||
-    activeMethod === 'qizheng-range';
-  const isUtilitiesToolMethod = (m: Method): boolean =>
-    m === 'zhouyi' ||
-    m === 'chinese-name' ||
-    m === 'chinese-naming' ||
-    m === 'character-query' ||
-    m === 'number-energy' ||
-    m === 'almanac' ||
-    m === 'residential' ||
-    m === 'xuankong' ||
-    m === 'calendar' ||
-    (m === 'bazhai' && activeDomainHint === 'utilities');
+  const isCompatibilityMode = isCompatibilityEntry(activeFeatureId, activeMethod);
+  const isRangeMode = isRangeEntry(activeFeatureId, activeMethod);
   const resolveActiveTopDomain = React.useCallback((): TopDomainId => {
     if (activeRoute === 'home') return 'home';
     if (activeRoute === 'fortune') return 'fortune';
@@ -106,10 +81,9 @@ export function useWorkspaceRouteState(
       return isStandaloneHomeMethod(activeMethod) ? 'tools' : 'divination';
     }
     if (activeRoute === 'result') {
-      if (isCompatibilityMode) return 'personal-chart';
-      if (isRangeMode) return 'personal-chart';
+      if (isCompatibilityMode || isRangeMode) return 'personal-chart';
       if (activeDomainHint === 'utilities' || activeDomainHint === 'tools') return 'tools';
-      if (isUtilitiesToolMethod(activeMethod) || isStandaloneHomeMethod(activeMethod)) {
+      if (isUtilityResultMethod(activeMethod, activeDomainHint) || isStandaloneHomeMethod(activeMethod)) {
         return 'tools';
       }
       if (isPersonalChartMethod(activeMethod) && activeDomainHint === 'personal-chart') {
@@ -127,9 +101,9 @@ export function useWorkspaceRouteState(
   const activeDivId: DivinationCenterMethod =
     currentDivinationMethod === 'number-energy' || activeMethod === 'number-energy'
       ? 'number-energy'
-      : currentDivinationMethod === 'shiyue-oracle' ||
-          String(activeMethod) === 'shiyue-oracle'
-        ? 'shiyue-oracle'
+      : currentDivinationMethod === 'custom-oracle' ||
+          String(activeMethod) === 'custom-oracle'
+        ? 'custom-oracle'
         : activeDivMethod;
 
   return {

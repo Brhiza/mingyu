@@ -1,12 +1,5 @@
 export type FortuneScope = 'daily' | 'monthly' | 'yearly';
-export type FortuneTopic =
-  | 'general'
-  | 'career'
-  | 'wealth'
-  | 'relationship'
-  | 'academic'
-  | 'health'
-  | 'decision';
+export type FortuneTopic = 'general' | 'career' | 'wealth' | 'relationship' | 'academic' | 'health' | 'decision';
 
 export type FortuneTrend = '旺' | '平' | '谨';
 export type FortuneTier = '大吉' | '顺遂' | '平稳' | '谨慎' | '波动';
@@ -19,13 +12,7 @@ export interface FortuneScoreFactor {
   detail: string;
 }
 
-export interface FortuneQimenSummary {
-  juLabel: string;
-  zhiFu: string;
-  zhiShi: string;
-  zhiShiPalace: string;
-  zhiShiDirection: string;
-  zhiShiGod: string;
+export interface FortuneQimenSummary extends Record<'juLabel' | 'zhiFu' | 'zhiShi' | 'zhiShiPalace' | 'zhiShiDirection' | 'zhiShiGod', string> {
   zhiShiVoid: boolean;
   doorPalaceRelation?: '宫生门' | '比和' | '门生宫' | '宫克门' | '门迫';
   stemPalaceLevel?: '有利' | '关注' | '风险';
@@ -123,16 +110,16 @@ export interface YearlyMonthSlice {
   note: string;
 }
 
-export interface FortuneCalendarContext {
+type DateParts = { year: number; month: number; day: number };
+type ThreePillars = Record<'year' | 'month' | 'day', string>;
+
+export interface FortuneCalendarContext extends DateParts {
   targetDate: string;
-  year: number;
-  month: number;
-  day: number;
   weekday: string;
   lunarDate: string;
   solarTerm: string;
-  ganzhi: { year: string; month: string; day: string };
-  nayin: { year: string; month: string; day: string };
+  ganzhi: ThreePillars;
+  nayin: ThreePillars;
   dayOfficer: string;
   twelveStar: string;
   twentyEightStar: string;
@@ -142,13 +129,7 @@ export interface FortuneCalendarContext {
   recommends: string[];
   avoids: string[];
   goodGods?: string[];
-  dailyDirections: {
-    joy: string;
-    wealth: string;
-    mascot: string;
-    yangGui: string;
-    yinGui: string;
-  };
+  dailyDirections: Record<'joy' | 'wealth' | 'mascot' | 'yangGui' | 'yinGui', string>;
   gods: Array<{ name: string; luck: string }>;
 }
 
@@ -160,8 +141,8 @@ export interface BaziPillarHit {
 }
 
 export interface PersonalBaziSummary {
-  dayMaster: string;
-  dayMasterElement: string;
+  dayMaster: string | null;
+  dayMasterElement: string | null;
   strengthStatus: string;
   pattern: string;
   useful: string;
@@ -174,9 +155,9 @@ export interface PersonalBaziSummary {
   flowDayGanZhi: string;
   flowTenGods: {
     dayun?: string;
-    year: string;
-    month: string;
-    day: string;
+    year: string | null;
+    month: string | null;
+    day: string | null;
   };
   interactions: string[];
   shenshaHits: string[];
@@ -185,17 +166,14 @@ export interface PersonalBaziSummary {
   dayunElementMatch?: 'fav' | 'unfav' | 'neutral';
   flowMonthElementMatch?: 'fav' | 'unfav' | 'neutral';
   pillarHits?: BaziPillarHit[];
+  unresolvedPillarRelations?: BaziPillarHit['layer'][];
   precisionNote?: string;
 }
 
-export interface PersonalZiweiSummary {
+type MutagenPlacement = { mutagen: string; star: string; targetPalace: string };
+type ZiweiLayer = 'yearly' | 'monthly' | 'daily';
+export interface PersonalZiweiSummary extends Partial<Record<`${ZiweiLayer}Palace`, string>>, Record<`${ZiweiLayer}Mutagens`, MutagenPlacement[]> {
   natalMingPalace: string;
-  yearlyPalace?: string;
-  yearlyMutagens: Array<{ mutagen: string; star: string; targetPalace: string }>;
-  monthlyPalace?: string;
-  monthlyMutagens: Array<{ mutagen: string; star: string; targetPalace: string }>;
-  dailyPalace?: string;
-  dailyMutagens: Array<{ mutagen: string; star: string; targetPalace: string }>;
 }
 
 export interface PersonalAstrolabeSummary {

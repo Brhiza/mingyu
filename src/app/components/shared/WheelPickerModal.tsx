@@ -168,38 +168,46 @@ export function WheelPickerModal({
 
   return createPortal(
     <div
-      className="ui-picker-layer"
+      className={`ui-picker-layer fixed inset-0 z-1650 flex items-center justify-center p-4.5 [background:rgba(24,_18,_34,_0.36)]
+        [animation:ws-fade-in_var(--motion-fast)_var(--ease-standard)_backwards] max-[720.01px]:items-end max-[720.01px]:p-0`}
       role="presentation"
       onClick={(e) => {
         if (e.target === e.currentTarget) onCancel();
       }}
     >
-      <section className="ui-picker-dialog" role="dialog" aria-modal="true" aria-label={title}>
-        <header className="ui-picker-header">
-          <button type="button" className="ui-picker-action" onClick={onCancel}>
+      <section className={`ui-picker-dialog w-[min(460px,_100%)] rounded-[18px] border border-border bg-popover
+        shadow-[0_24px_64px_rgba(24,_18,_36,_0.24)] overflow-hidden
+        [animation:ws-dialog-in_var(--motion-base)_var(--ease-enter)_backwards] max-[720.01px]:w-full
+        max-[720.01px]:rounded-[18px_18px_0_0] max-[720.01px]:[padding-bottom:env(safe-area-inset-bottom,_0px)]
+        max-[720.01px]:[animation-name:ws-sheet-up]`} role="dialog" aria-modal="true" aria-label={title}>
+        <header className={`ui-picker-header grid grid-cols-[72px_1fr_72px] items-center min-h-12.5 py-0 px-2 border-bottom border-border`}>
+          <button type="button" className={`ui-picker-action h-9 border-0 bg-transparent py-0 px-2.5 rounded-[9px] text-[13.5px] font-semibold text-muted-foreground cursor-pointer first:text-left last:text-right`} onClick={onCancel}>
             {cancelText}
           </button>
-          <h2>{title}</h2>
+          <h2 className="m-0 text-[14.5px] font-extrabold text-foreground text-center whitespace-nowrap overflow-hidden text-ellipsis">{title}</h2>
           <button
             type="button"
-            className="ui-picker-action confirm"
+            className={`ui-picker-action confirm h-9 border-0 bg-transparent py-0 px-2.5 rounded-[9px] text-[13.5px] font-extrabold text-primary-strong cursor-pointer first:text-left last:text-right`}
             onClick={() => onConfirm(normalizeDraft(columns, draftRef.current))}
           >
             {confirmText}
           </button>
         </header>
 
-        {headerExtra ? <div className="ui-picker-extra">{headerExtra}</div> : null}
+        {headerExtra ? <div className="ui-picker-extra py-2 px-3 [border-bottom:1px_solid_var(--border-soft)] bg-muted">{headerExtra}</div> : null}
 
-        <div className="ui-picker-wheel">
-          <div className="ui-picker-selection" aria-hidden="true" />
+        <div className="ui-picker-wheel relative flex h-55 overflow-hidden">
+          <div className={`ui-picker-selection absolute top-22 rounded-[10px] border-t
+            border-t-[color-mix(in_srgb,_var(--accent)_26%,_transparent)] border-b
+            border-b-[color-mix(in_srgb,_var(--accent)_26%,_transparent)] bg-[color-mix(in_srgb,_var(--accent)_9%,_transparent)]
+            z-2 inset-x-2 h-11 pointer-events-none`} aria-hidden="true" />
           {columns.map((column, colIdx) => (
             <div
               key={column.key}
               ref={(el) => {
                 colRefs.current[colIdx] = el;
               }}
-              className="ui-picker-column"
+              className={`ui-picker-column min-w-0 h-55 overflow-y-auto overflow-x-hidden [overscroll-behavior:contain] [scroll-snap-type:y_mandatory] scrollbar-none [touch-action:pan-y]`}
               style={{ flex: column.flex ?? 1 }}
               role="listbox"
               aria-label={column.label}
@@ -207,7 +215,7 @@ export function WheelPickerModal({
               onScroll={(e) => handleScroll(colIdx, e)}
               onKeyDown={(e) => handleColKeyDown(colIdx, e)}
             >
-              <div className="ui-picker-spacer" aria-hidden="true" />
+              <div className="ui-picker-spacer h-22 [scroll-snap-align:none]" aria-hidden="true" />
               {column.options.map((option) => {
                 const isSelected = draft[colIdx] === option.value;
                 return (
@@ -217,14 +225,14 @@ export function WheelPickerModal({
                     role="option"
                     aria-selected={isSelected}
                     disabled={option.disabled}
-                    className={cn('ui-picker-option', isSelected && 'selected')}
+                    className={cn(`ui-picker-option flex items-center justify-center w-full h-11 py-0 px-1.5 border-0 bg-transparent text-[13px] text-muted-foreground whitespace-nowrap overflow-hidden text-ellipsis [scroll-snap-align:center] cursor-pointer [transition:color_140ms_ease,_font-size_140ms_ease] disabled:opacity-30 disabled:cursor-default`, isSelected && 'selected text-foreground text-[15px] font-bold')}
                     onClick={() => chooseOption(colIdx, option.value)}
                   >
                     {option.label}
                   </button>
                 );
               })}
-              <div className="ui-picker-spacer" aria-hidden="true" />
+              <div className="ui-picker-spacer h-22 [scroll-snap-align:none]" aria-hidden="true" />
             </div>
           ))}
         </div>

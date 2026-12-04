@@ -14,7 +14,7 @@ interface ToastPayload {
 const TOAST_EVENT_NAME = 'mingyu:toast';
 
 function dispatchToast(message: string, tone: ToastTone = 'info', durationMs = 2400) {
-  if (typeof window === 'undefined' || !message.trim()) return;
+  if (typeof globalThis.window?.dispatchEvent !== 'function' || !message.trim()) return;
   const payload: ToastPayload = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     message: message.trim(),

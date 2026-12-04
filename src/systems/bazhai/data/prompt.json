@@ -1,0 +1,7 @@
+{
+  "schoolGuidance": {
+    "bazhaimingjing": {"label":"八宅明镜","task":"依命卦与宅卦合参大游年八星吉凶，重在人宅东四西四相配与伏位起例。","basis":"《八宅明镜》游年翻卦与星宫生克"},
+    "yangzhaisanyao": {"label":"阳宅三要","task":"重门、主、灶三要方位配合与静宅动变，结合实际门向与炉灶位置核验。","basis":"《阳宅三要》门主灶相生相克与静动宅法"}
+  },
+  "northRefLabel": {"true":"真北基准","false":"磁北基准","magnetic":"磁北基准","unspecified":"未指定北向基准"}
+}

@@ -229,20 +229,3 @@ export function resolveCivilDateThreshold(input: CivilDateParts & CivilTimeZoneI
   };
 }
 
-/** 还原旧版仅按起讫当地零点（及跨整日跳过）推算的单区间民用日窗口，供历史快照复问校验。 */
-export function resolveLegacyCivilDayWindow(input: CivilDateParts & CivilTimeZoneInput) {
-  validateCivilDate(input);
-  const startUtcMs = resolveCivilDayStart(input).utcTimestamp;
-  const zone = input.timeZoneId ? { timeZoneId: input.timeZoneId } : { timezone: input.timezone };
-  const base = civilDateTimeToUtcTimestamp({ year: input.year, month: input.month, day: input.day, hour: 0, minute: 0, second: 0 }, 0);
-  for (let delta = 1; delta <= 3; delta++) {
-    const next = getCivilDateTimeAtFixedOffset(new Date(base + delta * 24 * HOUR_MS), 0);
-    try {
-      const endUtcMs = resolveCivilDayStart({ year: next.year, month: next.month, day: next.day, ...zone }).utcTimestamp;
-      if (endUtcMs > startUtcMs) return { startUtcMs, endUtcMs, endExclusive: true as const };
-    } catch {
-      // 忽略整日跳过（例如 Pacific/Apia 2011-12-30），继续探测下一日零点。
-    }
-  }
-  throw new Error(`无法确定 ${input.year}-${pad(input.month)}-${pad(input.day)} 的旧版民用日窗口终点。`);
-}

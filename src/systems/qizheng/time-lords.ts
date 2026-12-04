@@ -1,11 +1,12 @@
+import timeLordsData from './time-lords-tables.json';
 import { EARTHLY_BRANCHES, getDivinationTime, getStemYinYang } from '../calendar';
 import { getTwentyEightStarSevenStar, getYearSixtyCycle } from '../ganzhi-foundation';
-import { createTimezoneOffsetReader, createUtcTimestamp, getCivilDateTimeAtFixedOffset } from '../huangji/civil-time';
+import { createTimezoneOffsetReader, createUtcTimestamp, getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
 import { locateMansion, type QizhengMansionBoundary } from './mansions';
 
 type Palace = { palace: string; signIndex: number; signBranch: string };
 export type QizhengMajorLimit = Palace & { years: number; startAge: number; endAge: number; startNominalAge: number; endNominalAge: number };
-const years: Record<string, number> = { 相貌: 10, 福德: 11, 官禄: 15, 迁移: 8, 疾厄: 7, 妻妾: 11, 奴仆: 4.5, 男女: 4.5, 田宅: 4.5, 兄弟: 5, 财帛: 5 };
+const years: Record<string, number> = timeLordsData.years;
 const standardMingGongYears = 15;
 
 export function qizhengMinorLimit(palaces: readonly Palace[], birthBranch: string, flowBranch: string, nominalAge: number) {

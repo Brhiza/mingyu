@@ -1,14 +1,15 @@
 import * as React from 'react';
-import { Bot, Send, Square } from 'lucide-react';
+import { Bot, Square } from 'lucide-react';
 import type { AiMessage } from '../../../ai';
-import { Button, Card, CopyButton } from '../../../components/ui';
+import { Button, Card, CopyButton } from '../../../components/ui/index';
 import { cn } from '../../../lib/utils';
-import { BIRTH_TIME_OPTIONS } from '../../../v2-ui/cases-store';
+import { BIRTH_TIME_OPTIONS } from '../../../web/workspace/cases-store';
 import type {
   TimeReverseCandidatesResult,
   TimeReverseKnownInfo,
-} from '../../../v2-ui/time-reverse';
+} from '../../../web/workspace/time-reverse';
 import { ExternalAiShareButtons } from '../shared/ExternalAiShareButtons';
+import { AiFollowupComposer } from '../shared/AiReadingBlocks';
 import { MarkdownMessage } from './TimeReverseClozeParts';
 
 export interface TimeReverseResultPanelProps {
@@ -40,289 +41,104 @@ export interface TimeReverseResultPanelProps {
   ) => void;
 }
 
+const candidateActions = [
+  { direct: false, variant: 'secondary', label: '回填时辰' },
+  { direct: true, variant: 'outline', label: '直接排盘 →' },
+] as const;
+
+function ReadingMessage({ message, followup, streaming }: { message: AiMessage; followup: boolean; streaming?: boolean }) {
+  const assistant = message.role === 'assistant';
+  const heading = assistant ? 'AI 时辰逆推' : '补充回答';
+  return <article className={cn(message.role === 'user'
+    ? 'ml-auto max-w-[88%] rounded-xl rounded-br-sm border border-border-contrast bg-accent px-3.5 py-2.5'
+    : 'px-0.5 py-1', followup && message.role !== 'user' && 'border-t border-border pt-3')}>
+    <div className="mb-1.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+      <span className="font-bold text-foreground">{heading}</span>
+      {streaming ? <span className="rounded-full bg-ring-soft px-2 py-0.5 text-[11px] font-bold text-primary-strong">推演中…</span>
+        : assistant && <CopyButton variant="inline" showIcon={false} text={message.content} label="复制" copiedLabel="已复制" />}
+    </div>
+    {assistant && !streaming ? <MarkdownMessage content={message.content} />
+      : <p className={cn('m-0 whitespace-pre-wrap leading-relaxed text-foreground', streaming ? 'text-[14.5px]' : 'text-[13.5px]')}>
+        {message.content}
+      </p>}
+  </article>;
+}
+
 export function TimeReverseResultPanel({
-  outputSectionRef,
-  generatedPrompt,
-  webAiEnabled,
-  aiConfigured,
-  aiModelName,
-  isStreaming,
-  isComputing,
-  aiStatus,
-  visibleMessages,
-  streamingContent,
-  followupDraft,
-  onChangeFollowupDraft,
-  onStopStreaming,
-  onStartAiFromPrompt,
-  onSendFollowup,
-  candidatesResult,
-  draftKnown,
-  candidatesKnown,
-  candidatesStale = false,
-  onApplyShichen,
+  outputSectionRef, generatedPrompt, webAiEnabled, aiConfigured, aiModelName, isStreaming, isComputing, aiStatus,
+  visibleMessages, streamingContent, followupDraft, onChangeFollowupDraft, onStopStreaming, onStartAiFromPrompt,
+  onSendFollowup, candidatesResult, draftKnown, candidatesKnown, candidatesStale = false, onApplyShichen,
 }: TimeReverseResultPanelProps) {
   const applyKnown = candidatesKnown ?? draftKnown;
   const aiReady = webAiEnabled && aiConfigured;
-
-  return (
-    <div ref={outputSectionRef} className="grid gap-3">
-      <Card className="grid gap-3.5 p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border-soft)] pb-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {aiReady ? (
-              <strong className="text-[14px] text-[var(--text-strong)]">
-                AI 逆推解读
-              </strong>
-            ) : (
-              <strong className="text-[14px] text-[var(--text-strong)]">
-                时辰逆推提示词
-              </strong>
-            )}
+  const candidates = candidatesResult?.candidates ?? [];
+  const ActionIcon = isStreaming ? Square : Bot;
+  return <div ref={outputSectionRef} className="grid gap-3">
+    <Card className="grid gap-3.5 p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border pb-3">
+        <strong className="text-sm text-foreground">{aiReady ? 'AI 逆推解读' : '时辰逆推提示词'}</strong>
+        {!aiReady && <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground">约 {generatedPrompt.length} 字</span>
+          <CopyButton variant="secondary" size="sm" text={generatedPrompt} label="复制提示词" copiedLabel="已复制" />
+          <ExternalAiShareButtons promptText={generatedPrompt} size="sm" />
+        </div>}
+      </div>
+      {aiReady ? <div className="grid gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted px-3 py-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="size-2 shrink-0 rounded-full bg-(--success-text)" aria-hidden="true" />
+            <span className="truncate text-xs font-bold text-foreground">当前模型：{aiModelName}</span>
           </div>
-
-          {!aiReady ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs text-[var(--text-muted)]">
-                约 {generatedPrompt.length} 字
-              </span>
-              <CopyButton
-                variant="secondary"
-                size="sm"
-                text={generatedPrompt}
-                label="复制提示词"
-                copiedLabel="已复制"
-              />
-              <ExternalAiShareButtons promptText={generatedPrompt} size="sm" />
-            </div>
-          ) : null}
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="xs" onClick={() => window.dispatchEvent(new CustomEvent('mingyu:navigate-connect'))}>配置 AI</Button>
+            <Button variant={isStreaming ? 'destructive' : 'primary'} size="xs"
+              disabled={!isStreaming && isComputing} onClick={isStreaming ? onStopStreaming : onStartAiFromPrompt}>
+              <ActionIcon className={isStreaming ? 'size-3' : 'size-3.5'} aria-hidden="true" />
+              <span>{isStreaming ? '停止' : visibleMessages.length ? '重新逆推' : 'AI 逆推'}</span>
+            </Button>
+          </div>
         </div>
+        {aiStatus && <p role="status" className="m-0 text-xs text-muted-foreground">{aiStatus}</p>}
+        {(visibleMessages.length > 0 || streamingContent) && <div className="grid gap-3">
+          {visibleMessages.map((message, index) => <ReadingMessage key={index} message={message} followup={index > 0} />)}
+          {streamingContent && <ReadingMessage message={{ role: 'assistant', content: streamingContent }}
+            followup={visibleMessages.length > 0} streaming />}
+        </div>}
+        {visibleMessages.length > 0 && !isStreaming && <AiFollowupComposer value={followupDraft} onChange={onChangeFollowupDraft}
+          onSend={onSendFollowup} onStop={onStopStreaming} streaming={false} sendDisabled={!followupDraft.trim()}
+          sendLabel="继续核对" placeholder="回答 AI 的验证问题，或继续补充某个年份发生的事（Enter 发送，Shift+Enter 换行）…" />}
+      </div> : <div className="grid gap-2">
+        <pre className="m-0 max-h-105 overflow-auto rounded-xl border border-border bg-popover p-3.5 font-sans text-[13px] leading-relaxed whitespace-pre-wrap wrap-break-word text-card-foreground">
+          {generatedPrompt}
+        </pre>
+      </div>}
+    </Card>
 
-        {/* 互斥模式：已启用并配置内置 AI 时仅展示 AI 解读；否则仅展示提示词与跳转 */}
-        {aiReady ? (
-          <div className="grid gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] px-3 py-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span
-                  className={cn(
-                    'h-2 w-2 rounded-full shrink-0',
-                    aiConfigured ? 'bg-[var(--success-text)]' : 'bg-[var(--accent-strong)]',
-                  )}
-                  aria-hidden="true"
-                />
-                <span className="truncate text-xs font-bold text-[var(--text-strong)]">
-                  {aiConfigured
-                    ? `当前模型：${aiModelName}`
-                    : '尚未填写接口地址或模型'}
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  onClick={() =>
-                    window.dispatchEvent(new CustomEvent('mingyu:navigate-connect'))
-                  }
-                >
-                  配置 AI
-                </Button>
-                {isStreaming ? (
-                  <Button
-                    variant="destructive"
-                    size="xs"
-                    onClick={onStopStreaming}
-                  >
-                    <Square className="h-3 w-3" aria-hidden="true" />
-                    <span>停止</span>
-                  </Button>
-                ) : (
-                  <Button
-                    variant="primary"
-                    size="xs"
-                    disabled={!aiConfigured || isComputing}
-                    onClick={onStartAiFromPrompt}
-                  >
-                    <Bot className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{visibleMessages.length > 0 ? '重新逆推' : 'AI 逆推'}</span>
-                  </Button>
-                )}
-              </div>
+    <Card className="grid gap-3 p-4 sm:p-5">
+      <h3 className="m-0 text-[14.5px] font-bold text-foreground">选择候选时辰回填排盘</h3>
+      {candidates.length ? <div className="grid gap-2 sm:grid-cols-2">
+        {candidates.map((candidate, index) => <div key={`${candidate.shichenIndex}_${index}`}
+          className="flex flex-col justify-between gap-2 rounded-xl border border-border bg-popover p-3">
+          <div className="grid gap-1">
+            <div className="flex items-center justify-between gap-2">
+              <strong className="text-[13.5px] text-foreground">{candidate.shichenLabel}（{candidate.timeWindow}）</strong>
+              <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11.5px] font-bold text-primary-strong">{candidate.hourPillar}时</span>
             </div>
-
-            {aiStatus ? (
-              <p role="status" className="m-0 text-xs text-[var(--text-muted)]">
-                {aiStatus}
-              </p>
-            ) : null}
-
-            {visibleMessages.length > 0 || streamingContent ? (
-              <div className="grid gap-3">
-                {visibleMessages.map((msg, idx) => (
-                  <article
-                    key={idx}
-                    className={cn(
-                      msg.role === 'user'
-                        ? 'ml-auto max-w-[88%] rounded-[14px] rounded-br-[4px] border border-[color-mix(in_srgb,var(--accent-strong)_24%,var(--border-soft))] bg-[var(--state-selected-surface)] px-3.5 py-2.5'
-                        : cn(
-                            'px-0.5 py-1',
-                            idx > 0 && 'border-t border-[var(--border-soft)] pt-3',
-                          ),
-                    )}
-                  >
-                    <div className="mb-1.5 flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
-                      <span className="font-bold text-[var(--text-strong)]">
-                        {msg.role === 'assistant' ? 'AI 时辰逆推' : '补充回答'}
-                      </span>
-                      {msg.role === 'assistant' ? (
-                        <CopyButton
-                          variant="inline"
-                          showIcon={false}
-                          text={msg.content}
-                          label="复制"
-                          copiedLabel="已复制"
-                        />
-                      ) : null}
-                    </div>
-                    {msg.role === 'assistant' ? (
-                      <MarkdownMessage content={msg.content} />
-                    ) : (
-                      <p className="m-0 whitespace-pre-wrap text-[13.5px] leading-relaxed text-[var(--text-strong)]">
-                        {msg.content}
-                      </p>
-                    )}
-                  </article>
-                ))}
-
-                {streamingContent ? (
-                  <article
-                    className={cn(
-                      'px-0.5 py-1',
-                      visibleMessages.length > 0 && 'border-t border-[var(--border-soft)] pt-3',
-                    )}
-                  >
-                    <div className="mb-1.5 flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
-                      <span className="font-bold text-[var(--text-strong)]">AI 时辰逆推</span>
-                      <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent-strong)]">
-                        推演中…
-                      </span>
-                    </div>
-                    <div className="whitespace-pre-wrap text-[14.5px] leading-[1.75] text-[var(--text-primary)]">
-                      {streamingContent}
-                    </div>
-                  </article>
-                ) : null}
-              </div>
-            ) : null}
-
-            {/* 追问框：统一圆角输入卡片，方便回答 AI 提出的定盘校验问题 */}
-            {visibleMessages.length > 0 && !isStreaming ? (
-              <div className="flex flex-col gap-2 rounded-[14px] border border-[var(--border-soft)] bg-[var(--surface-input)] p-3 transition-colors focus-within:border-[var(--accent-strong)]">
-                <textarea
-                  rows={3}
-                  value={followupDraft}
-                  onChange={(e) => onChangeFollowupDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      onSendFollowup();
-                    }
-                  }}
-                  placeholder="回答 AI 的验证问题，或继续补充某个年份发生的事（Enter 发送，Shift+Enter 换行）…"
-                  className="min-h-[84px] w-full resize-y border-0 bg-transparent p-0 text-[14px] leading-[1.6] text-[var(--text-strong)] outline-none"
-                />
-                <div className="flex justify-end">
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    disabled={!followupDraft.trim() || isStreaming}
-                    onClick={onSendFollowup}
-                  >
-                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>继续核对</span>
-                  </Button>
-                </div>
-              </div>
-            ) : null}
+            <div className="text-xs text-content-secondary">{candidate.baziNote}</div>
+            {candidate.ziweiNote && <div className="text-xs text-muted-foreground">紫微：{candidate.ziweiNote}</div>}
           </div>
-        ) : null}
-
-        {/* Tab 2: 提示词原文预览（仅未接入 AI 时显示） */}
-        {!aiReady ? (
-          <div className="grid gap-2">
-            <pre className="m-0 max-h-[420px] overflow-auto rounded-xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] p-3.5 font-sans text-[13px] leading-[1.65] whitespace-pre-wrap break-words text-[var(--text-primary)]">
-              {generatedPrompt}
-            </pre>
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {candidateActions.map(({ direct, variant, label }) => <Button key={label} variant={variant} size="xs" disabled={candidatesStale}
+              onClick={() => onApplyShichen(candidate.shichenIndex, { ...applyKnown, selectedCandidate: candidate }, direct)}>{label}</Button>)}
           </div>
-        ) : null}
-      </Card>
-
-      {/* 六、十二时辰候选速览与一键回填排盘 */}
-      <Card className="grid gap-3 p-4 sm:p-5">
-        <h3 className="m-0 text-[14.5px] font-bold text-[var(--text-strong)]">
-          选择候选时辰回填排盘
-        </h3>
-
-        {candidatesResult && candidatesResult.candidates.length > 0 ? (
-          <div className="grid gap-2 sm:grid-cols-2">
-            {candidatesResult.candidates.map((cand, idx) => (
-              <div
-                key={`${cand.shichenIndex}_${idx}`}
-                className="flex flex-col justify-between gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] p-3"
-              >
-                <div className="grid gap-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <strong className="text-[13.5px] text-[var(--text-strong)]">
-                      {cand.shichenLabel}（{cand.timeWindow}）
-                    </strong>
-                    <span className="rounded-md bg-[var(--surface-soft)] px-1.5 py-0.5 text-[11.5px] font-bold text-[var(--accent-strong)]">
-                      {cand.hourPillar}时
-                    </span>
-                  </div>
-                  <div className="text-xs text-[var(--text-secondary)]">
-                    {cand.baziNote}
-                  </div>
-                  {cand.ziweiNote ? (
-                    <div className="text-xs text-[var(--text-muted)]">
-                      紫微：{cand.ziweiNote}
-                    </div>
-                  ) : null}
-                </div>
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  <Button
-                    variant="secondary"
-                    size="xs"
-                    disabled={candidatesStale}
-                    onClick={() => onApplyShichen(cand.shichenIndex, { ...applyKnown, selectedCandidate: cand }, false)}
-                  >
-                    回填时辰
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    disabled={candidatesStale}
-                    onClick={() => onApplyShichen(cand.shichenIndex, { ...applyKnown, selectedCandidate: cand }, true)}
-                  >
-                    直接排盘 →
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="flex flex-wrap gap-1.5">
-            {BIRTH_TIME_OPTIONS.map((opt) => (
-              <button
-                key={opt.index}
-                type="button"
-                onClick={() => onApplyShichen(opt.index, draftKnown, false)}
-                className="rounded-lg border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-strong)] hover:text-[var(--accent-strong)] transition-colors cursor-pointer"
-              >
-                {opt.label}（{opt.range}）
-              </button>
-            ))}
-          </div>
-        )}
-      </Card>
-    </div>
-  );
+        </div>)}
+      </div> : <div className="flex flex-wrap gap-1.5">
+        {BIRTH_TIME_OPTIONS.map((option) => <button key={option.index} type="button"
+          onClick={() => onApplyShichen(option.index, draftKnown, false)}
+          className="cursor-pointer rounded-lg border border-border bg-popover px-2.5 py-1.5 text-xs font-semibold text-card-foreground transition-colors hover:border-primary-strong hover:text-primary-strong">
+          {option.label}（{option.range}）
+        </button>)}
+      </div>}
+    </Card>
+  </div>;
 }

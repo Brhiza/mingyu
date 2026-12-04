@@ -25,7 +25,7 @@ if (!executable) {
   throw new Error('未找到 Chrome 或 Chromium；请通过 CHROME_PATH 指定。');
 }
 
-const pageUrl = process.env.MINGYU_BROWSER_TEST_URL ?? 'http://127.0.0.1:18788/';
+const pageUrl = process.env.MINGYU_BROWSER_TEST_URL ?? 'http://127.0.0.1:4173/';
 const dir = await mkdtemp(join(tmpdir(), 'mingyu-browser-'));
 const chrome = spawn(
   executable,

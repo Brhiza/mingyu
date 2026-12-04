@@ -1,14 +1,16 @@
-import { resolvePromptReferenceTime } from './prompt-reference-time';
+import { resolveFortuneTimingMode, type FortuneTimingOptions } from './router-model/fortune-timing-provider';
+import { resolvePromptReferenceTime } from './prompt/prompt-reference-time';
 import type { z } from 'zod';
-import { normalizeOutputLanguage } from './output-language';
-import { finalizePrompt } from './prompt-finalize';
-import { inputSchemas, methodIds, type Method } from './schema';
-import type { RuntimeContext } from './runtime-context';
-import { savePointSnapshotTime } from './reprompt/snapshot-verifier';
-import type { CompactableCalculationResult } from './compact';
-import { checkRemoteMingluCompactBudget, isRemoteSnapshotContext } from './worker-budget';
+import { normalizeOutputLanguage } from './core/output-language';
+import { finalizePrompt } from './prompt/prompt-finalize';
+import { inputSchemas, methodIds, randomDivinationMethods, type Method } from './schemas/index';
+import type { RuntimeContext } from './core/runtime-context';
+import { savePointSnapshotTime } from './prompt/reprompt/snapshot-verifier';
+import type { CompactableCalculationResult } from './core/compact';
+import { checkRemoteMingluCompactBudget, isRemoteSnapshotContext } from './core/worker-budget';
+import type { RandomDivinationExecutor, RandomDivinationMethod } from './systems/random-divination';
 
-type Calculator<I, R> = (input: I, currentTime: string, context?: RuntimeContext) => Promise<R>;
+type Calculator<I, R> = (input: I, currentTime: string, context?: RuntimeContext, options?: FortuneTimingOptions) => Promise<R>;
 type Calculators = {
   [M in Method]: Calculator<z.output<(typeof inputSchemas)[M]>, object> & {
     preload: () => Promise<unknown>;
@@ -17,10 +19,10 @@ type Calculators = {
 
 function lazyCalculator<I, M, R>(
   load: () => Promise<M>,
-  run: (module: M, input: I, now: string, context?: RuntimeContext) => R,
+  run: (module: M, input: I, now: string, context?: RuntimeContext, options?: FortuneTimingOptions) => R,
 ) {
   return Object.assign(
-    async (input: I, now: string, context?: RuntimeContext) => run(await load(), input, now, context),
+    async (input: I, now: string, context?: RuntimeContext, options?: FortuneTimingOptions) => run(await load(), input, now, context, options),
     { preload: load },
   );
 }
@@ -30,7 +32,8 @@ const loadHuangjiChart = () => import('./systems/huangji-chart');
 // CLI 精简包会用占位函数替换此表中未启用的方法。
 const calculators = {
   instant: lazyCalculator(() => import('./systems/instant'), (module, input, now, context) => module.instant(input, now, context)),
-  'random-divination': lazyCalculator(() => import('./systems/random-divination'), (module, input, now, context) => module.randomDivination(input, now, context, calculate)),
+  'random-divination': lazyCalculator(() => import('./systems/random-divination'), (module, input, now, context) =>
+    module.randomDivination(input, now, context, calculateRandomCandidate)),
   calendar: lazyCalculator(() => import('./systems/calendar-tool'), (module, input) => module.calendarTool(input)),
   zhouyi: lazyCalculator(() => import('./systems/zhouyi'), (module, input, _now, context) => module.zhouyi(input, context)),
   'number-energy': lazyCalculator(() => import('./systems/number-energy'), (module, input) => module.numberEnergy(input)),
@@ -61,26 +64,26 @@ const calculators = {
   liuyao: lazyCalculator(() => import('./systems/liuyao'), (module, input, now, context) => module.liuyao(input, now, context)),
   taiyi: lazyCalculator(() => import('./systems/taiyi'), (module, input, now) => module.taiyi(input, now)),
   qimen: lazyCalculator(() => import('./systems/qimen'), (module, input, now) => module.qimen(input, now)),
-  'qimen-lifetime': lazyCalculator(() => import('./systems/qimen-lifetime'), (module, input, now) => module.qimenLifetime(input, now)),
-  'bazi': lazyCalculator(() => import('./systems/bazi'), (module, input, now, context) => module.baziIndependent(input, context, now)),
+  'qimen-lifetime': lazyCalculator(() => import('./systems/qimen-lifetime'), (module, input, now, _context, options) => module.qimenLifetime(input, now, options)),
+  'bazi': lazyCalculator(() => import('./systems/bazi'), (module, input, now, context, options) => module.baziIndependent(input, context, now, options)),
   'bazi-synastry': lazyCalculator(() => import('./systems/bazi-synastry'), (module, input, _now, context) => module.baziSynastryIndependent(input, context)),
   bazhai: lazyCalculator(() => import('./systems/bazhai'), (module, input) => module.bazhai(input)),
   xuankong: lazyCalculator(() => import('./systems/xuankong'), (module, input) => module.xuankong(input)),
   residential: lazyCalculator(() => import('./systems/residential'), (module, input) => module.residential(input)),
   almanac: lazyCalculator(() => import('./systems/almanac'), (module, input, _now, context) => module.almanac(input, context)),
-  qizheng: lazyCalculator(() => import('./systems/qizheng'), (module, input, now, context) => module.qizheng({ ...input, currentTime: now }, context)),
-  'qizheng-range': lazyCalculator(() => import('./systems/qizheng-range'), (module, input, now, context) => module.qizhengRange({ ...input, currentTime: now }, context)),
-  'ziwei': lazyCalculator(() => import('./systems/ziwei'), (module, input, now) => module.ziweiIndependent(input, now)),
+  qizheng: lazyCalculator(() => import('./systems/qizheng'), (module, input, now, context, options) => module.qizheng({ ...input, currentTime: now }, context, options)),
+  'qizheng-range': lazyCalculator(() => import('./systems/qizheng-range'), (module, input, now, context, options) => module.qizhengRange({ ...input, currentTime: now }, context, options)),
+  'ziwei': lazyCalculator(() => import('./systems/ziwei'), (module, input, now, _context, options) => module.ziweiIndependent(input, now, options)),
   'ziwei-synastry': lazyCalculator(() => import('./systems/ziwei-synastry'), (module, input, _now, context) => module.ziweiSynastryIndependent(input, context)),
   'bazi-ziwei': lazyCalculator(() => import('./systems/bazi-ziwei'), (module, input, _now, context) => module.baziZiweiIndependent(input, context)),
-  'astrolabe': lazyCalculator(() => import('./systems/astrolabe'), (module, input, now, context) => module.astrolabeIndependent({ ...input, currentTime: now }, context)),
+  'astrolabe': lazyCalculator(() => import('./systems/astrolabe'), (module, input, now, context, options) => module.astrolabeIndependent({ ...input, currentTime: now }, context, options)),
   'astrolabe-synastry': lazyCalculator(() => import('./systems/astrolabe-synastry'), (module, input, _now, context) => module.astrolabeSynastryIndependent(input, context)),
-  'astrolabe-range': lazyCalculator(() => import('./systems/astrolabe-range'), (module, input, now, context) => module.astrolabeRange({ ...input, currentTime: now }, context)),
+  'astrolabe-range': lazyCalculator(() => import('./systems/astrolabe-range'), (module, input, now, context, options) => module.astrolabeRange({ ...input, currentTime: now }, context, options)),
   vedic: lazyCalculator(() => import('./systems/vedic'), (module, input, now) => module.vedic(input, now)),
   suyao: lazyCalculator(() => import('./systems/suyao'), (module, input, now) => module.suyao(input, now)),
   'human-design': lazyCalculator(() => import('./systems/human-design'), (module, input, now) => module.humanDesign(input, now)),
   maya: lazyCalculator(() => import('./systems/maya'), (module, input, now) => module.maya(input, now)),
-  minglu: lazyCalculator(() => import('./systems/minglu'), (module, input, now, context) => module.minglu({ ...input, currentTime: now }, context)),
+  minglu: lazyCalculator(() => import('./systems/minglu'), (module, input, now, context, options) => module.minglu({ ...input, currentTime: now }, context, options)),
   fortune: lazyCalculator(() => import('./systems/fortune'), (module, input, now, context) => module.fortune({ ...input, currentTime: now }, context)),
 } satisfies Calculators;
 
@@ -133,7 +136,16 @@ export function takeFreshRemoteSnapshot(result: CompactableCalculationResult, co
   return true;
 }
 
-export async function calculate(method: Method, value: unknown, context?: RuntimeContext) {
+export async function calculate(method: Method, value: unknown, context?: RuntimeContext, options?: FortuneTimingOptions) {
+  return calculateResult(method, value, context, true, { timingMode: resolveFortuneTimingMode(options?.timingMode) });
+}
+
+function calculateRandomCandidate(method: RandomDivinationMethod, value: unknown, context?: RuntimeContext): ReturnType<RandomDivinationExecutor> {
+  // Every random candidate returns a raw prompt with text.
+  return calculateResult(method, value, context, false) as ReturnType<RandomDivinationExecutor>;
+}
+
+async function calculateResult(method: Method, value: unknown, context: RuntimeContext | undefined, finalize: boolean, options?: FortuneTimingOptions) {
   if (!methodIds.includes(method)) throw new Error(`暂不支持术数：${method}`);
   const input = inputSchemas[method].parse(value);
   const currentTime = input.currentTime ?? new Date().toISOString();
@@ -150,21 +162,15 @@ export async function calculate(method: Method, value: unknown, context?: Runtim
   const savedOptions = 'prompt' in calcInput && calcInput.prompt !== undefined ? { promptOptions: calcInput.prompt } : {};
   // 键和输入来自同一次 schema 查找；类型系统无法将动态索引关联到对应输入。
   const calculator = calculators[method] as Calculator<typeof input, Calculation>;
-  const result = await calculator(calcInput, currentTime, context);
+  const result = await calculator(calcInput, currentTime, context, options);
   const question = 'question' in calcInput && typeof calcInput.question === 'string' ? calcInput.question : '';
-  const guidanceMethod: Method =
-    method === 'random-divination'
-    && 'data' in result
-    && result.data
-    && typeof result.data === 'object'
-    && 'selectedMethod' in result.data
-    && typeof (result.data as { selectedMethod?: unknown }).selectedMethod === 'string'
-      ? ((result.data as { selectedMethod: Method }).selectedMethod)
-      : method;
+  const selectedMethod = method === 'random-divination' && 'data' in result && result.data &&
+    typeof result.data === 'object' && 'selectedMethod' in result.data ? result.data.selectedMethod : undefined;
+  const guidanceMethod = randomDivinationMethods.find((candidate) => candidate === selectedMethod) ?? method;
   const anchorRef = resolvePromptReferenceTime(method, calcInput, currentTime);
   const rawPromptInput = 'prompt' in calcInput ? calcInput.prompt : undefined;
   const enriched =
-    'prompt' in result && result.prompt && typeof result.prompt === 'object'
+    finalize && 'prompt' in result && result.prompt && typeof result.prompt === 'object'
       ? {
           ...result,
           prompt: finalizePrompt(guidanceMethod, result.prompt as { text?: string }, {

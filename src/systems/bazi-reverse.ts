@@ -1,6 +1,6 @@
 import type { z } from 'zod';
-import type { baziReverseInput } from '../schema';
-import { sameJsonValue } from '../json-value';
+import type { baziReverseInput } from '../schemas/index';
+import { sameJsonValue } from '../core/json-value';
 import {
   getDivinationTime, getHistoricalBeijingDateTimeParts, getSolarTerm, getSolarTermPillarsAt,
   getUtcSolarTermTimestamp, historicalBeijingLabelToUtcTimestamp, isPreGregorianReformUtc,
@@ -146,7 +146,7 @@ export function searchBaziDates(source: Source) {
     calendarLabels?: { start: 'julian' | 'gregorian'; end: 'julian' | 'gregorian' };
     transferLimitation?: string;
     rules?: ZiHourRules;
-    birthRange?: { start: string; end: string; timezone: 8; timeStandard?: 'true-solar'; longitude?: number; pillars?: Pillars } }> = [];
+    birthRange?: { start: string; end: string; timezone: 8; timeStandard?: 'true-solar'; longitude?: number; pillars?: Pillars; rules?: ZiHourRules } }> = [];
   // 目标年柱每 60 年重复；每个目标节气月只需检查对应日柱的日期。
   const firstYear = source.startYear - 1, firstIndex = getSixtyCycleIndex(getYearSixtyCycle(firstYear));
   for (let year = firstYear + (yearIndex - firstIndex + 60) % 60; year <= source.endYear; year += 60) {
@@ -177,9 +177,13 @@ export function searchBaziDates(source: Source) {
           ...(chinaDst ? { chinaDst } : {}),
           ...(canTransfer ? {
             ...(rules ? { rules } : {}),
-            birthRange: source.longitude !== undefined
-              ? { start, end, timezone: 8, timeStandard: 'true-solar', longitude: source.longitude }
-              : { start, end, timezone: 8, pillars: { ...source.pillars } },
+            birthRange: {
+              start, end, timezone: 8,
+              ...(source.longitude !== undefined
+                ? { timeStandard: 'true-solar' as const, longitude: source.longitude }
+                : { pillars: { ...source.pillars } }),
+              ...(rules ? { rules } : {}),
+            },
           } : {
             calendarLabels: {
               start: isPreGregorianReformUtc(startTimestamp) ? 'julian' : 'gregorian',
@@ -234,7 +238,7 @@ function render(data: Data, question: string) {
     `【四柱盘面结构】\n${pillarLines}\n原局干支关系：${relationLine}。`,
     `【候选范围】\n${data.candidates.map((item, index) => {
       const rangeSummary = `${item.start.replace('T', ' ')} 至 ${item.end.replace('T', ' ')}（东八区，四柱 ${keys.map((k) => data.input.pillars[k]).join(' ')}${data.input.longitude !== undefined ? `，真太阳时经度 ${data.input.longitude}°` : ''}）`;
-      return `${index + 1}. ${item.start} 至 ${item.end}（起点含、终点不含）；开始：${item.startBoundary}；结束：${item.endBoundary}。${item.chinaDst?.inDst ? `\n夏令时民用钟表：${item.chinaDst.dstWallStart} 至 ${item.chinaDst.dstWallEnd}（${item.chinaDst.note}）` : ''}\n${item.birthRange ? `${item.rules?.ziHourMode === 'split-zi' ? '用于八字的出生范围' : '用于八字、姓名分析或起名的出生范围'}：${rangeSummary}${item.rules ? `；八字正排沿用 ${data.policy.dayChange}` : ''}` : item.transferLimitation}`;
+      return `${index + 1}. ${item.start} 至 ${item.end}（起点含、终点不含）；开始：${item.startBoundary}；结束：${item.endBoundary}。${item.chinaDst?.inDst ? `\n夏令时民用钟表：${item.chinaDst.dstWallStart} 至 ${item.chinaDst.dstWallEnd}（${item.chinaDst.note}）` : ''}\n${item.birthRange ? `用于八字、姓名分析或起名的出生范围：${rangeSummary}${item.rules ? `；重排沿用 ${data.policy.dayChange}` : ''}` : item.transferLimitation}`;
     }).join('\n') || '所查年份没有符合四柱的候选。'}`,
     `【口径】\n标准北京时间 UTC+8，节气月，${data.policy.dayChange}${data.input.longitude !== undefined ? `，日时按经度 ${data.input.longitude}° 真太阳时反推` : ''}。${data.limitation}${ziNote}`,
     taskBlock,
@@ -247,6 +251,13 @@ export function baziReverse(input: Input) {
 }
 export function promptForBaziReverse(data: unknown, source: Source, question: string) {
   const expected = searchBaziDates(source);
-  if (!sameJsonValue(data, expected)) throw new Error('四柱反推结果与输入不一致。');
+  if (!sameJsonValue(data, expected)) {
+    const candidates = expected.candidates.map((item) => {
+      if (!item.birthRange?.rules) return item;
+      const { rules: _rules, ...birthRange } = item.birthRange;
+      return { ...item, birthRange };
+    });
+    if (!sameJsonValue(data, { ...expected, candidates })) throw new Error('四柱反推结果与输入不一致。');
+  }
   return render(expected, question);
 }

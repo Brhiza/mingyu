@@ -1,0 +1,12 @@
+{
+  "classics": {"showEmptyNote":true,"emptyNote":"当前西洋星盘暂未收录已核实底本的可公开原典引文；请仅依据实算星历、宫位与相位事实解读，严禁自行补造原典引文。"},
+  "personalPlanets": ["sun","moon","mercury","venus","mars"],
+  "patterns": {
+    "t_square": {"template":"T字刑（{members}）：顶点压力集中于{apex}（第{house}宫），外部和谐相位出口：{outlets}","fallback":"无外部拱/六合出口，压力须直接由顶点宫位转化"},
+    "yod": {"template":"上帝之指（{members}）：双梅花相聚焦于顶点{apex}（第{house}宫），顶点外部和谐出口：{outlets}","fallback":"无外部拱/六合出口"},
+    "grand_cross": {"template":"大十字（{members}）：四方双冲四刑高张力结构，外部和谐相位出口：{outlets}","fallback":"无外部拱/六合出口"},
+    "grand_trine": {"template":"大三角（{members}）：内部三拱能量流畅循环，外部刑冲驱动点：{outlets}","fallback":"无外部刑冲刺激（易趋于惯性舒适区）"},
+    "kite": "风筝（{members}）：大三角流畅能量经由{axis}与双六合聚焦定向释放",
+    "mystic_rectangle": "神秘矩形（{members}）：双对冲张力由外围双拱双六合包络转化为可落地整合结构"
+  }
+}

@@ -1,3 +1,4 @@
+import catalog from './data/seasonality-catalog.json';
 import { SolarDay, SolarTime } from 'tyme4ts';
 import { findCivilSolarTermEvidence, type SolarTermName } from '../astronomy/solar-term-evidence';
 import { calculateCivilMoonPhaseEvidence } from '../astronomy/moon-phase-evidence';
@@ -11,62 +12,28 @@ const seasonalElements: Record<string, string> = Object.fromEntries([
   ['立春,雨水,惊蛰,春分', '木'], ['清明,谷雨,小暑,大暑,寒露,霜降,小寒,大寒', '土'],
   ['立夏,小满,芒种,夏至', '火'], ['立秋,处暑,白露,秋分', '金'], ['立冬,小雪,大雪,冬至', '水'],
 ].flatMap(([terms, element]) => terms.split(',').map((term) => [term, element])));
-const officers: Record<string, { fortune: '吉' | '凶' | '平'; meaning: string }> = {
-  建: { fortune: '凶', meaning: '建为岁君，不宜动土、开仓，出行上任尚可' },
-  除: { fortune: '吉', meaning: '除为扫舍，宜解除、治病、扫舍，忌出行嫁娶' },
-  满: { fortune: '凶', meaning: '满为福德，宜祭祀、祈福、进人口，忌栽种下葬' },
-  平: { fortune: '凶', meaning: '平为六合，宜修造、动土，忌嫁娶出行' },
-  定: { fortune: '吉', meaning: '定为官符，宜冠带、嫁娶、订盟，忌词讼出行' },
-  执: { fortune: '吉', meaning: '执为小耗，宜祭祀、捕捉、修造，忌移徙出行' },
-  破: { fortune: '凶', meaning: '破为大耗，诸事不宜，宜破屋坏垣' },
-  危: { fortune: '吉', meaning: '危为极富，宜安床、祭祀，忌登高出行' },
-  成: { fortune: '吉', meaning: '成为天府，宜开市、嫁娶、签约，忌词讼出行' },
-  收: { fortune: '凶', meaning: '收为天仓，宜收债、纳财，忌开市出行' },
-  开: { fortune: '吉', meaning: '开为文昌，宜开市、嫁娶，忌安葬出行' },
-  闭: { fortune: '凶', meaning: '闭为天狱，宜安葬、收藏，忌开市出行' },
-};
+const officers: Record<string, { fortune: '吉' | '凶' | '平'; meaning: string }> = catalog.officers as Record<string, { fortune: '吉' | '凶' | '平'; meaning: string }>;
 
+const moonPhaseLimit = 256;
 const moonPhaseCache = new Map<number, ReturnType<typeof calculateCivilMoonPhaseEvidence>>();
 
 function getMoonPhaseEvidence(timestamp: number) {
   let evidence = moonPhaseCache.get(timestamp);
   if (!evidence) {
     evidence = calculateCivilMoonPhaseEvidence(timestamp);
-    if (moonPhaseCache.size >= 32) moonPhaseCache.delete(moonPhaseCache.keys().next().value!);
+    if (moonPhaseCache.size >= moonPhaseLimit) moonPhaseCache.delete(moonPhaseCache.keys().next().value!);
     moonPhaseCache.set(timestamp, evidence);
   }
   // Results and saved charts may be edited by callers. Keep cached nested facts isolated.
   return structuredClone(evidence);
 }
 
-export function legacyQimenDayOfficer(date: Date, offsetMinutes = 480) {
-  const local = new Date(date.getTime() + offsetMinutes * 60_000);
-  const dayOfficer = SolarDay.fromYmd(local.getUTCFullYear(), local.getUTCMonth() + 1, local.getUTCDate()).getLunarDay().getDuty().getName();
-  const officer = officers[dayOfficer];
-  if (!officer) throw new Error(`无法识别建除十二神 "${dayOfficer}"。`);
-  return { dayOfficer, dayOfficerFortuneLabel: officer.fortune, dayOfficerAdvice: officer.meaning };
-}
-
-export function withLegacyQimenDayOfficer<T extends {
-  timestamp: number;
-  timezoneOffsetMinutes?: number;
-  seasonality?: { dayOfficer: string; dayOfficerFortuneLabel: string; dayOfficerAdvice: string } | null;
-}>(chart: T): T {
-  if (!chart.seasonality) return chart;
-  return {
-    ...chart,
-    seasonality: {
-      ...chart.seasonality,
-      ...legacyQimenDayOfficer(new Date(chart.timestamp), chart.timezoneOffsetMinutes ?? 480),
-    },
-  };
-}
-
 /** 北京时间的节气、日干、月相、建除与四柱背景。 */
 export function buildSeasonality(ganzhi: { year: string; month: string; day: string; hour: string }, date: Date, referenceDate: Date = date, offsetMinutes = 480): NonNullable<QimenData['seasonality']> {
-  const local = new Date(date.getTime() + offsetMinutes * 60_000);
+  const offsetMs = Math.round(offsetMinutes * 60_000);
+  const local = new Date(date.getTime() + offsetMs);
   const year = local.getUTCFullYear(), month = local.getUTCMonth() + 1, day = local.getUTCDate();
-  const civilYear = new Date(referenceDate.getTime() + offsetMinutes * 60_000).getUTCFullYear();
+  const civilYear = new Date(referenceDate.getTime() + offsetMs).getUTCFullYear();
   if (civilYear < 1900 || civilYear > 2200) throw new Error('奇门月相证据当前支持 1900-2200 年的当地钟表。');
   const reference = new Date(referenceDate.getTime() + 8 * 3_600_000);
   const time = SolarTime.fromYmdHms(reference.getUTCFullYear(), reference.getUTCMonth() + 1, reference.getUTCDate(), reference.getUTCHours(), reference.getUTCMinutes(), reference.getUTCSeconds());

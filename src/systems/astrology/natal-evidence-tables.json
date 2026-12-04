@@ -1,0 +1,22 @@
+{
+  "elementLabels": ["火","土","风","水"],
+  "modalityLabels": ["基本","固定","变动"],
+  "patternLabels": {
+    "t_square": "T字刑",
+    "grand_trine": "大三角",
+    "grand_cross": "大十字",
+    "yod": "上帝之指",
+    "kite": "风筝",
+    "mystic_rectangle": "神秘矩形",
+    "stellium_sign": "同星座星群",
+    "stellium_house": "同宫星群"
+  },
+  "required": {
+    "t_square": ["opposition","square","square"],
+    "grand_trine": ["trine","trine","trine"],
+    "grand_cross": ["opposition","opposition","square","square","square","square"],
+    "yod": ["sextile","quincunx","quincunx"],
+    "kite": ["opposition","sextile","sextile","trine","trine","trine"],
+    "mystic_rectangle": ["opposition","opposition","sextile","sextile","trine","trine"]
+  }
+}

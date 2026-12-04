@@ -1,24 +1,25 @@
 import { createClientId } from '../../lib/client-id';
 import {
   compatibilityRecordRevision, getCompatibilityRecordById, getPersonalCaseById, isSamePersonalCaseRevision, type PersonalCase,
-} from '../../v2-ui/cases-store';
+} from '../../web/workspace/cases-store';
 import type { ActiveResultMeta } from '../workspace-result-restore';
 import { toast } from '../../components/ui/toast';
 import { type AsyncGenerationToken } from '../../lib/async-generation';
 import * as React from 'react';
-import { type Method } from '../../method-meta';
-import { isPersonalChartMethod } from '../../v2-ui/chart-tabs';
-import type { ResultPageContext, ResultPageController, ResultViewState } from '../../v2-ui/result-page';
-import type { ResultPublicationContext } from '../../v2-ui/result-page/calculation';
+import { isPersonalChartMethod } from '../../web/workspace/chart-tabs';
+import type { ResultPageContext, ResultPageController, ResultPageOptions, ResultPublicationContext, ResultViewState } from '../components/result/result-state';
 import { preloadChartExecution, schedulePostMountIdlePrefetch } from '../preload-scheduler';
-import { loadResultSnapshot, parseWorkspaceLocation, type ParsedWorkspaceLocation, type ResultMode } from '../workspace-router';
+import { loadResultSnapshot, parseWorkspaceLocation, type ParsedWorkspaceLocation } from '../workspace-router';
 import type { CompatibilityResultContext, CompatibilityResultSnapshot } from './useWorkspaceResultActions';
-import type { WorkspaceAppProps } from '../WorkspaceApp';
 import type { useWorkspaceResultState } from './useWorkspaceResultState';
 import type { WorkspacePreferences } from '../workspace-catalog';
 import type { useWorkspaceRouteState } from './useWorkspaceRouteState';
 import type { useWorkspaceNavigation } from './useWorkspaceNavigation';
 import type { useWorkspaceDialogs } from './useWorkspaceDialogs';
+
+const ResultWorkbench = React.lazy(() =>
+  import('../components/result/ResultWorkbench').then(({ ResultWorkbench }) => ({ default: ResultWorkbench })),
+);
 
 type ReopenResultForCase = (person: PersonalCase, onOpened?: () => void) => Promise<AsyncGenerationToken | undefined>;
 interface PendingCaseOpen {
@@ -31,9 +32,7 @@ interface PendingCaseOpen {
 export const workspaceCaseReopeners = new WeakMap<{ current: ActiveResultMeta }, ReopenResultForCase>();
 
 export function useWorkspaceResults(
-  props: Pick<WorkspaceAppProps, 'sharedAiPane' | 'bridge'>,
   resultState: Pick<ReturnType<typeof useWorkspaceResultState>,
-    | 'resultStageRef'
     | 'resultOpenGeneration'
     | 'resultControllerRef'
     | 'setResultControllerReady'
@@ -58,24 +57,16 @@ export function useWorkspaceResults(
     'navigateToRoute' | 'navigateToUtilities'
   >,
   dialogs: Pick<ReturnType<typeof useWorkspaceDialogs>,
-    'setPartnerSeed'
+    'setPartnerSeed' | 'openSettings'
   >,
 ) {
-  const { sharedAiPane, bridge } = props;
   const {
-    resultStageRef, resultOpenGeneration, resultControllerRef, setResultControllerReady,
+    resultOpenGeneration, resultControllerRef, setResultControllerReady,
     lastResultContextRef, activeResultMetaRef, setMobileResultAssistantOpen,
   } = resultState;
   const { setCompatibilityMethod, setPreferredPersonalChartTab, setActiveMethod, activeRoute, initialLocation } = route;
   const { navigateToRoute } = navigation;
 
-  const ensureAiPaneDockedForResult = React.useCallback(() => {
-    if (!sharedAiPane || !resultStageRef.current) return;
-    const mount = resultStageRef.current.querySelector('.ai-shared-mount');
-    if (mount && !mount.contains(sharedAiPane)) {
-      mount.appendChild(sharedAiPane);
-    }
-  }, [sharedAiPane]);
   React.useEffect(
     () =>
       schedulePostMountIdlePrefetch({
@@ -87,52 +78,50 @@ export function useWorkspaceResults(
 
   const resultActionsRef = React.useRef<typeof import('./useWorkspaceResultActions') | null>(null);
   const didInitialRouteSyncRef = React.useRef(false);
-  const resultControllerPromiseRef = React.useRef<Promise<ResultPageController | null> | null>(null);
+  const callbacksRef = React.useRef<ResultPageOptions>({ onBackToForm: () => {} });
+  const [workbenchEnabled, setWorkbenchEnabled] = React.useState(activeRoute === 'result');
+  const [resultMainClassName, setResultMainClassName] = React.useState('');
+  const controllerWaiter = React.useRef<{
+    promise: Promise<ResultPageController | null>;
+    resolve: (controller: ResultPageController | null) => void;
+  } | null>(null);
+
+  React.useEffect(() => {
+    if (activeRoute === 'result') setWorkbenchEnabled(true);
+  }, [activeRoute]);
+
+  function resolveController(controller: ResultPageController | null) {
+    const pending = controllerWaiter.current;
+    controllerWaiter.current = null;
+    pending?.resolve(controller);
+  }
+
+  const handleControllerReady = React.useCallback((controller: ResultPageController | null) => {
+    resultControllerRef.current = controller;
+    setResultControllerReady(Boolean(controller));
+    if (controller) resolveController(controller);
+  }, [resultControllerRef, setResultControllerReady]);
+
+  const ensureResultController = React.useCallback(() => {
+    if (resultControllerRef.current) return Promise.resolve(resultControllerRef.current);
+    setWorkbenchEnabled(true);
+    if (controllerWaiter.current) return controllerWaiter.current.promise;
+    let resolve!: (controller: ResultPageController | null) => void;
+    const promise = new Promise<ResultPageController | null>((complete) => { resolve = complete; });
+    controllerWaiter.current = { promise, resolve };
+    return promise;
+  }, [resultControllerRef]);
+
   React.useLayoutEffect(() => () => {
     didInitialRouteSyncRef.current = false;
     resultOpenGeneration.invalidate();
-    resultControllerPromiseRef.current = null;
     resultActionsRef.current = null;
-    resultControllerRef.current?.dispose();
     resultControllerRef.current = null;
-  }, []);
-  const ensureResultController = React.useCallback(async (): Promise<ResultPageController | null> => {
-    if (resultControllerRef.current) return resultControllerRef.current;
-    const resultHost = resultStageRef.current;
-    if (!resultHost) return null;
-    if (!resultControllerPromiseRef.current) {
-      const pending = Promise.all([
-        import('../../v2-ui/result-page'),
-        import('./useWorkspaceResultActions'),
-      ])
-        .then(([{ createResultPageController }, actions]) => {
-          if (resultControllerPromiseRef.current !== pending || resultStageRef.current !== resultHost) return null;
-          resultActionsRef.current = actions;
-          if (!resultControllerRef.current) {
-            resultControllerRef.current = createResultPageController({
-              container: resultHost,
-              sharedAiPane,
-              onBackToForm: (m, mode, view) => callbacksRef.current.onBackToForm(m, mode, view),
-              onOpenSwitchPerson: () => callbacksRef.current.onOpenSwitchPerson(),
-              onActiveMethodChange: (...args) => callbacksRef.current.onActiveMethodChange(...args),
-              onActiveResultChange: (...args) => callbacksRef.current.onActiveResultChange(...args),
-              onResultInvalidated: (owner?: ResultPageContext) => callbacksRef.current.onResultInvalidated(owner),
-              onMobileAssistantToggle: (open) => callbacksRef.current.onMobileAssistantToggle(open),
-            });
-          }
-          return resultControllerRef.current;
-        })
-        .finally(() => {
-          if (resultControllerPromiseRef.current !== pending) return;
-          if (resultControllerRef.current) {
-            setResultControllerReady(true);
-          }
-          resultControllerPromiseRef.current = null;
-        });
-      resultControllerPromiseRef.current = pending;
-    }
-    return resultControllerPromiseRef.current;
-  }, [sharedAiPane]);
+    resolveController(null);
+  }, [resultControllerRef, resultOpenGeneration]);
+
+  const loadResultActions = () => resultActionsRef.current ?? import('./useWorkspaceResultActions');
+
   const showResultOpenFailure = React.useCallback(() => {
     toast.error('盘面加载失败，请稍后重试。');
     if (typeof window !== 'undefined' && window.location.pathname.startsWith('/result')) {
@@ -162,8 +151,9 @@ export function useWorkspaceResults(
       };
       try {
         preloadChartExecution(ctx.activeMethod);
-        const ctrl = await ensureResultController();
+        const [actions, ctrl] = await Promise.all([loadResultActions(), ensureResultController()]);
         if (!isCurrent()) return;
+        resultActionsRef.current = actions;
         if (!ctrl) {
           showFailure();
           return;
@@ -189,7 +179,6 @@ export function useWorkspaceResults(
           : null;
         pendingCaseOpen.current = pending;
         while (true) {
-          bridge.clearReading();
           const person = pending?.context.person;
           if (pending && person && !person.isTemporary && person.id !== 'temporary') {
             const context: ResultPublicationContext = {
@@ -212,12 +201,11 @@ export function useWorkspaceResults(
           pending.context = { ...pending.context, person: pending.replacementPerson };
           pending.replacementPerson = undefined;
         }
-        if (isCurrent()) ensureAiPaneDockedForResult();
       } catch {
         if (isCurrent()) showFailure();
       }
     },
-    [bridge, ensureAiPaneDockedForResult, ensureResultController, showResultOpenFailure],
+    [resultControllerRef, showResultOpenFailure],
   );
   React.useLayoutEffect(() => {
     const reopen: ReopenResultForCase = async (person, onOpened) => {
@@ -287,32 +275,16 @@ export function useWorkspaceResults(
     },
     [navigateToRoute, openResult, showResultOpenFailure],
   );
-  const callbacksRef = React.useRef<{
-    onBackToForm: (method: Method, mode?: ResultMode, view?: ResultViewState) => void;
-    onOpenSwitchPerson: () => void;
-    onActiveMethodChange: (method: Method, context?: ResultPageContext) => void;
-    onResultInvalidated: (owner?: ResultPageContext) => void;
-    onActiveResultChange: (
-      method: Method,
-      payload: Record<string, unknown>,
-      res: {
-        summary?: unknown;
-        prompt?: { text: string };
-        data?: unknown;
-        followUps?: Array<{ label: string; question: string; reason?: string }>;
-      },
-      viewState?: ResultViewState,
-      context?: ResultPageContext,
-    ) => void;
-    onMobileAssistantToggle: (open: boolean) => void;
-  }>({
-    onBackToForm: () => {},
-    onOpenSwitchPerson: () => {},
-    onActiveMethodChange: () => {},
-    onActiveResultChange: () => {},
-    onResultInvalidated: () => {},
-    onMobileAssistantToggle: () => {},
-  });
+  const restoreCurrentResult = (method?: ResultPublicationContext['activeMethod'], viewState?: ResultViewState) => {
+    const { pathname, search } = window.location;
+    const parsed = parseWorkspaceLocation(pathname, search, preferences);
+    return method === undefined
+      ? restoreResultFromLocation(parsed)
+      : restoreResultFromLocation({ ...parsed, method }, viewState, true);
+  };
+  const ownsPendingCase = (pending: PendingCaseOpen, owner?: ResultPublicationContext) =>
+    (!owner || owner === pending.context) && resultOpenGeneration.isCurrent(pending.generation);
+
   callbacksRef.current = {
     onBackToForm: (...target) => {
       const actions = resultActionsRef.current;
@@ -332,8 +304,7 @@ export function useWorkspaceResults(
     onActiveMethodChange: (method, owner) => {
       const pending = pendingCaseOpen.current;
       if (pending) {
-        if (!resultOpenGeneration.isCurrent(pending.generation)) return;
-        if (owner && owner !== pending.context) return;
+        if (!ownsPendingCase(pending, owner)) return;
         if (isPersonalChartMethod(method)) {
           pending.context.activeMethod = method;
         }
@@ -349,14 +320,12 @@ export function useWorkspaceResults(
       const pending = pendingCaseOpen.current;
       // Recalculation clears the display while the same context still owns the case switch.
       if (pending && !owner) pendingCaseOpen.current = null;
-      bridge.clearReading();
     },
     onActiveResultChange: (...change) => {
       const pending = pendingCaseOpen.current;
       const [method, , , viewState, owner] = change;
       if (pending) {
-        if (!resultOpenGeneration.isCurrent(pending.generation)) return;
-        if ((owner && owner !== pending.context) || method !== pending.context.activeMethod) return;
+        if (!ownsPendingCase(pending, owner) || method !== pending.context.activeMethod) return false;
         const person = pending.context.person;
         const savedPerson = owner && person && !person.isTemporary && person.id !== 'temporary';
         const latest = savedPerson ? getPersonalCaseById(person.id) : null;
@@ -365,9 +334,9 @@ export function useWorkspaceResults(
             pending.replacementPerson = latest;
           } else {
             toast.error('此档案已删除，请重新选择命主。');
-            void restoreResultFromLocation(parseWorkspaceLocation(window.location.pathname, window.location.search, preferences));
+            void restoreCurrentResult();
           }
-          return;
+          return false;
         }
         pendingCaseOpen.current = null;
         lastResultContextRef.current = { person: pending.context.person, partner: pending.context.partner };
@@ -375,11 +344,10 @@ export function useWorkspaceResults(
       }
       const actions = resultActionsRef.current;
       if (actions?.isCompatibilityResultStale?.(activeResultMetaRef.current, owner)) {
-        const parsed = parseWorkspaceLocation(window.location.pathname, window.location.search, preferences);
-        void restoreResultFromLocation({ ...parsed, method }, viewState, true);
-        return;
+        void restoreCurrentResult(method, viewState);
+        return false;
       }
-      actions?.commitWorkspaceResult({ bridge, route, resultState }, ...change);
+      return actions?.commitWorkspaceResult({ route, resultState }, ...change);
     },
     onMobileAssistantToggle: (open) => setMobileResultAssistantOpen(open),
   };
@@ -398,13 +366,13 @@ export function useWorkspaceResults(
     }
   }, [initialLocation, restoreResultFromLocation]);
 
-  React.useEffect(() => {
-    if (activeRoute === 'result') {
-      ensureAiPaneDockedForResult();
-    }
-  }, [activeRoute, ensureAiPaneDockedForResult]);
+  const active = activeRoute === 'result';
+  const resultWorkbenchElement = workbenchEnabled ? React.createElement(ResultWorkbench, {
+    callbacksRef, active, hidden: !active, onControllerReady: handleControllerReady, onMainClassNameChange: setResultMainClassName,
+    onBack: ({ state, controller }) => callbacksRef.current.onBackToForm(state.activeMethod, state.mode, controller.getResultViewState()),
+    onSwitchPerson: () => callbacksRef.current.onOpenSwitchPerson?.(),
+    onConfigureAi: () => dialogs.openSettings('ai'),
+  }) : null;
 
-  return {
-    restoreResultFromLocation, callbacksRef, openResult,
-  };
+  return { restoreResultFromLocation, callbacksRef, openResult, resultWorkbenchElement, resultMainClassName };
 }

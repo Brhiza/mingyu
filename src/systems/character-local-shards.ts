@@ -1,4 +1,4 @@
-import type { CharacterIndexLoader, CharacterShardLoader, RawCharacterIndex } from '../character-data';
+import type { CharacterIndexLoader, CharacterShardLoader, RawCharacterIndex } from '../data/loaders/character-data';
 
 export const localCharacterShard: CharacterShardLoader = async (kind, shard) => {
   const number = String(shard).padStart(2, '0');

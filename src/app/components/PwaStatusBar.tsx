@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { RefreshCw, WifiOff, X } from 'lucide-react';
-import { Button } from '../../components/ui';
+import { Button } from '../../components/ui/button';
 import { applyPwaUpdate } from '../../lib/pwa';
 import { usePwaStatus } from '../hooks/usePwaStatus';
 

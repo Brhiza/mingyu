@@ -1,16 +1,12 @@
+import reference from './data/circuitry-reference.json';
 import type { ChannelMeta, CircuitGroupId, SubCircuitId } from './constants';
 
 type Group = Exclude<CircuitGroupId, 'integration'>;
 type Share = { count: number; ratio: number };
 
-export const CIRCUIT_GROUP_LABELS: Record<Group, string> = {
-  individual: '个体', tribal: '部落', collective: '集体',
-};
+export const CIRCUIT_GROUP_LABELS: Record<Group, string> = reference.CIRCUIT_GROUP_LABELS;
 
-export const SUBCIRCUIT_LABELS: Record<SubCircuitId, string> = {
-  integration: '整合', knowing: '知晓', centering: '自我中心',
-  ego: '意志', defense: '防卫', understanding: '理解', sensing: '感知',
-};
+export const SUBCIRCUIT_LABELS: Record<SubCircuitId, string> = reference.SUBCIRCUIT_LABELS;
 
 export function calculateCircuitryBalance(definedChannels: readonly ChannelMeta[]) {
   const groupCounts: Record<Group, number> = { individual: 0, tribal: 0, collective: 0 };

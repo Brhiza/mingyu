@@ -1,0 +1,36 @@
+{
+  "DAY_SEQUENCE": [
+    {"ruler":"太阳","years":10,"hasSubPeriods":true},
+    {"ruler":"金星","years":8,"hasSubPeriods":true},
+    {"ruler":"水星","years":13,"hasSubPeriods":true},
+    {"ruler":"月亮","years":9,"hasSubPeriods":true},
+    {"ruler":"土星","years":11,"hasSubPeriods":true},
+    {"ruler":"木星","years":12,"hasSubPeriods":true},
+    {"ruler":"火星","years":7,"hasSubPeriods":true},
+    {"ruler":"北交点","years":3,"hasSubPeriods":false},
+    {"ruler":"南交点","years":2,"hasSubPeriods":false}
+  ],
+  "NIGHT_SEQUENCE": [
+    {"ruler":"月亮","years":9,"hasSubPeriods":true},
+    {"ruler":"土星","years":11,"hasSubPeriods":true},
+    {"ruler":"木星","years":12,"hasSubPeriods":true},
+    {"ruler":"火星","years":7,"hasSubPeriods":true},
+    {"ruler":"太阳","years":10,"hasSubPeriods":true},
+    {"ruler":"金星","years":8,"hasSubPeriods":true},
+    {"ruler":"水星","years":13,"hasSubPeriods":true},
+    {"ruler":"北交点","years":3,"hasSubPeriods":false},
+    {"ruler":"南交点","years":2,"hasSubPeriods":false}
+  ],
+  "BONATTI_NIGHT_SEQUENCE": [
+    {"ruler":"月亮","years":9,"hasSubPeriods":true},
+    {"ruler":"土星","years":11,"hasSubPeriods":true},
+    {"ruler":"木星","years":12,"hasSubPeriods":true},
+    {"ruler":"火星","years":7,"hasSubPeriods":true},
+    {"ruler":"北交点","years":3,"hasSubPeriods":false},
+    {"ruler":"南交点","years":2,"hasSubPeriods":false},
+    {"ruler":"太阳","years":10,"hasSubPeriods":true},
+    {"ruler":"金星","years":8,"hasSubPeriods":true},
+    {"ruler":"水星","years":13,"hasSubPeriods":true}
+  ],
+  "SCHOOL_NOTE": {"al-biruni":"Al-Biruni口径","bonatti":"Bonatti口径"}
+}

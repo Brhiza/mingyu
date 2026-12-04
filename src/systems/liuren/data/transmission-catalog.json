@@ -1,0 +1,11 @@
+{
+  "previousPosition": {"初传":"日干","中传":"初传","末传":"中传"},
+  "xunTail": {"甲子":"酉","甲戌":"未","甲申":"巳","甲午":"卯","甲辰":"丑","甲寅":"亥"},
+  "sequences": {"lian-ru":{"step":1,"forward":"顺行连支（进连茹）","backward":"逆行连支（退连茹）"},"jian-chuan":{"step":2,"forward":"隔一位顺行（顺间传）","backward":"隔一位逆行（逆间传）"}},
+  "cardinal": ["子","午","卯","酉"],
+  "sanJiao": {"gods":["太阴","六合"],"conditions":["四仲日且支辰阴阳见仲","三传皆仲","传乘太阴或六合"]},
+  "liDe": {"branches":["卯","酉"],"text":"贵人临地盘{branch}"},
+  "longDe": {"initial":"初传{initial}同时为太岁、月将并乘贵人","other":"太岁{initial}乘贵人发用，月将{monthLeader}另见于三传"},
+  "biKou": {"tailOnHead":"初传{initial}为{xun}旬尾，临地盘旬首{head}发用","headWithGod":"初传{initial}为{xun}旬首，乘玄武发用","aboveHeadWithGod":"初传{initial}为地盘旬首{head}上神，乘玄武发用"},
+  "zhanGuan": {"roles":{"戌":"河魁戌","辰":"天罡辰"},"text":"初传{role}加临地盘{target}发用"}
+}

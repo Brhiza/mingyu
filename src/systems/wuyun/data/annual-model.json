@@ -1,0 +1,63 @@
+{
+  "CANONICAL_HOST_MOVEMENT_ORDER": ["木","火","土","金","水"],
+  "MOVEMENT_TONE": {"木":"角","火":"徵","土":"宫","金":"商","水":"羽"},
+  "MOVEMENT_CLIMATE_QI": {"木":"风","火":"热","土":"湿","金":"燥","水":"寒"},
+  "MOVEMENT_STEP_LABELS": ["初运","二运","三运","四运","五运"],
+  "CANONICAL_MOVEMENT_STEP_BOUNDARIES": [
+    {"solarTerm":"大寒","offsetDays":0,"description":"大寒日起","periodRule":"大寒日起，至春分后第12日"},
+    {"solarTerm":"春分","offsetDays":13,"description":"春分后第13日起","periodRule":"春分后第13日起，至芒种后第9日"},
+    {"solarTerm":"芒种","offsetDays":10,"description":"芒种后第10日起","periodRule":"芒种后第10日起，至处暑后第6日"},
+    {"solarTerm":"处暑","offsetDays":7,"description":"处暑后第7日起","periodRule":"处暑后第7日起，至立冬后第3日"},
+    {"solarTerm":"立冬","offsetDays":4,"description":"立冬后第4日起","periodRule":"立冬后第4日起，至小寒末日"}
+  ],
+  "CANONICAL_HOST_QI_ORDER": ["厥阴风木","少阴君火","少阳相火","太阴湿土","阳明燥金","太阳寒水"],
+  "CANONICAL_GUEST_QI_ORDER": ["厥阴风木","少阴君火","太阴湿土","少阳相火","阳明燥金","太阳寒水"],
+  "QI_STEP_LABELS": ["初之气","二之气","三之气","四之气","五之气","终之气"],
+  "CANONICAL_QI_STEP_SOLAR_TERMS": [
+    ["大寒","立春","雨水","惊蛰"],
+    ["春分","清明","谷雨","立夏"],
+    ["小满","芒种","夏至","小暑"],
+    ["大暑","立秋","处暑","白露"],
+    ["秋分","寒露","霜降","立冬"],
+    ["小雪","大雪","冬至","小寒"]
+  ],
+  "sources": [
+    {"title":"《素问·天元纪大论》","scope":"天干化五运、地支配司天以及运气年度纲领。"},
+    {"title":"《素问·五运行大论》","scope":"五运与五行、气候属性的传统关系。"},
+    {"title":"《素问·六微旨大论》","scope":"六气司天、在泉与主客气位置关系。"},
+    {"title":"吴谦《运气要诀》","scope":"五步主客运、五音太少、交司日期、六步节令、气运相临、司天正对化、南北政以及天符、岁会、太乙天符、同天符、同岁会。"},
+    {"title":"《古今医统大全》卷五·论纪运（平气）","scope":"司天制运、岁会及同岁会、辛亥癸巳同气相佐；平气还须核交气日时与气候应期。"}
+  ],
+  "sourceReconciliation": {
+    "distinctYearsByListedRules": 26,
+    "sourceSummaryYears": 28,
+    "handling": "吴谦《运气要诀》逐项名单按六十甲子去重为26年，与原文“二十八年”汇总不一致；计算采用逐项定义和逐年名单，不用汇总数反改规则。"
+  },
+  "annualClassificationBasis": ["司天正对化按年支区分：寅午未酉戌亥为正化，子丑卯辰巳申为对化。","南北政按年干所化中运区分：甲己土运为南政，其余四运为北政。"],
+  "limitations": ["公历交司日期支持1900—2199年；其他年份按节气和传统序日表达五步、六步边界。","五步交司按《运气要诀》所列平气序日（73日余）标注在现代定气节气上，步长随定气实际天数（约70—76日）及是否含交节当日而有数日差异。","六步主客气依《运气要诀》按节令分段。归属以北京时间交节瞬时的半开区间（含起点、不含终点）判断；首末短日期仅供显示。现代节气时刻与传统六气交司口径有别。","结果为年度传统节律结构，不含逐日气候计算。","传统运气模型不能替代地域气象资料、个人健康资料或医疗诊断。","符会与气运关系按吴谦《运气要诀》通行口径核验，不延伸为疾病轻重或现实事件预测。"],
+  "fireOrder": {
+    "君火": {"kind":"同气","fireOrder":"君位臣则顺","basis":"客气君火加临主气相火，二火同属火；君位臣则顺。"},
+    "相火": {"kind":"同气","fireOrder":"臣位君则逆","basis":"客气相火加临主气君火，二火同属火；臣位君则逆。"}
+  },
+  "annualRelation": {
+    "同气": {"kind":"同气","basis":"司天{guest}与中运{host}同气。"},
+    "客生主": {"kind":"顺化","basis":"司天{guest}生中运{host}，为顺化。"},
+    "客克主": {"kind":"天刑","basis":"司天{guest}克中运{host}，为天刑。"},
+    "主生客": {"kind":"小逆","basis":"中运{host}生司天{guest}，为小逆。"},
+    "主克客": {"kind":"不和","basis":"中运{host}克司天{guest}，为不和。"}
+  },
+  "hostGuestBasis": {
+    "同气": "客{layer}{guest}与主{layer}{host}同气。",
+    "客生主": "客{layer}{guest}生主{layer}{host}。",
+    "主生客": "主{layer}{host}生客{layer}{guest}。",
+    "客克主": "客{layer}{guest}克主{layer}{host}。",
+    "主克客": "主{layer}{host}克客{layer}{guest}。"
+  },
+  "conformities": [
+    {"key":"tianfu","name":"天符","rule":"中运五行与司天五行相同。","basis":"中运为{movement}，司天为{sitian}，{sameQi}。"},
+    {"key":"suihui","name":"岁会","rule":"本运临本支之位：木卯、火午、土辰戌丑未、金酉、水子。","basis":"{branch}支{position}，中运为{movement}，{aligns}。"},
+    {"key":"taiyiTianfu","name":"太乙天符","rule":"同一年同时构成天符与岁会。","basis":"天符{tianfu}，岁会{suihui}。"},
+    {"key":"tongTianfu","name":"同天符","rule":"阳干年中运五行与在泉五行相同。","basis":"{yinYang}干年，中运为{movement}，在泉为{zaiquan}，{applicable}{name}。"},
+    {"key":"tongSuihui","name":"同岁会","rule":"阴干年中运五行与在泉五行相同。","basis":"{yinYang}干年，中运为{movement}，在泉为{zaiquan}，{applicable}{name}。"}
+  ]
+}

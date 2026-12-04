@@ -1,22 +1,14 @@
-import * as React from 'react';
-import { useVisualBoard } from '../../hooks/useVisualBoard';
-import { UiSegmentedControl } from '../shared/UiSegmentedControl';
-import { getDefaultPromptTier, LivePromptAiDock, type PromptTier } from './LivePromptAiDock';
-import { rollShengbeiResult, type ShengbeiFace, type ShengbeiKind } from './ritual-rng';
-import { FallbackCupSvg } from './SsgwRitualStudio';
-import { useLiveDivinationCalc } from './useLiveDivinationCalc';
+import { ritualMiniBtnClass, ritualPrimaryButton } from './studio-classes';
+import { StudioButton } from './StudioButton';
+import { RitualStage, ShengbeiPair } from './RitualStage';
+import { getPendingSanshanRecastSlot, replaceSanshanRecasts, rollShengbeiResult, type SanshanRecastItem, type ShengbeiFace, type ShengbeiKind } from './ritual-rng';
+import { AltarBoard, LiveStudioDock, useRitualResult, type RitualReadingProps } from './LiveStudioResult';
+import { ssgwCupCushionClass } from './studio-classes';
 
-export interface SanshanRecastItem {
-  slot: 0 | 1 | 2 | 3;
-  throws: ShengbeiKind[];
-}
+export type { SanshanRecastItem } from './ritual-rng';
 
-export interface SanshanShengbeiStudioProps {
-  mode: 'interactive' | 'manual' | 'random';
-  casts: Array<ShengbeiKind | null>;
-  recasts: SanshanRecastItem[];
-  lastPair?: readonly [ShengbeiFace, ShengbeiFace];
-  isThrowing: boolean;
+export interface SanshanShengbeiStudioProps extends RitualReadingProps {
+  casts: Array<ShengbeiKind | null>; recasts: SanshanRecastItem[]; lastPair?: readonly [ShengbeiFace, ShengbeiFace]; isThrowing: boolean;
   showSubmitButton?: boolean;
   buildPayload: () => Record<string, unknown>;
   question?: string;
@@ -36,35 +28,17 @@ const SLOTS: ReadonlyArray<{ slot: 0 | 1 | 2 | 3; seat: string; role: string }> 
   { slot: 3, seat: '巡境位', role: '外缘·时势' },
 ];
 
-const KIND_LABELS: Record<ShengbeiKind, string> = {
-  sacred: '圣杯',
-  laugh: '笑杯',
-  yin: '阴杯',
-};
+const KIND_LABELS: Record<ShengbeiKind, string> = { sacred: '圣杯', laugh: '笑杯', yin: '阴杯' };
 
 export function isRecastComplete(casts: ReadonlyArray<ShengbeiKind | null>, recasts: ReadonlyArray<SanshanRecastItem>): boolean {
-  if (casts.length !== 4 || casts.some((c) => c === null)) return false;
-  for (let i = 0; i < 4; i++) {
-    if (casts[i] !== 'laugh') continue;
-    const item = recasts.find((r) => r.slot === i);
-    if (!item || item.throws.length === 0) return false;
-    const last = item.throws[item.throws.length - 1];
-    if (last === 'laugh' && item.throws.length < 3) return false;
-  }
-  return true;
+  return casts.length === 4 && !casts.some((cast) => cast === null) && getPendingSanshanRecastSlot(casts, recasts) === null;
 }
 
 export function generateRandomSanshanCast(): {
-  casts: [ShengbeiKind, ShengbeiKind, ShengbeiKind, ShengbeiKind];
-  recasts: SanshanRecastItem[];
+  casts: [ShengbeiKind, ShengbeiKind, ShengbeiKind, ShengbeiKind]; recasts: SanshanRecastItem[];
   lastPair: readonly [ShengbeiFace, ShengbeiFace];
 } {
-  const results = [
-    rollShengbeiResult(),
-    rollShengbeiResult(),
-    rollShengbeiResult(),
-    rollShengbeiResult(),
-  ] as const;
+  const results = [rollShengbeiResult(), rollShengbeiResult(), rollShengbeiResult(), rollShengbeiResult()] as const;
   const casts = results.map((r) => r.kind) as [ShengbeiKind, ShengbeiKind, ShengbeiKind, ShengbeiKind];
   let lastPair: readonly [ShengbeiFace, ShengbeiFace] = results[3].pair;
   const recasts: SanshanRecastItem[] = [];
@@ -83,68 +57,23 @@ export function generateRandomSanshanCast(): {
   return { casts, recasts, lastPair };
 }
 
-export function SanshanShengbeiStudio({
-  mode,
-  casts,
-  recasts,
-  lastPair,
-  isThrowing,
-  showSubmitButton = false,
-  buildPayload,
-  question = '',
-  onChangeQuestion,
-  onChangeMode,
-  onChangeCasts,
-  onChangeRecasts,
-  onRequestInteractiveThrow,
-  onRandomizeAll,
-  onResetAll,
+export function SanshanShengbeiStudio({ mode, casts, recasts, lastPair, isThrowing,
+  showSubmitButton = false, buildPayload, question = '', onChangeQuestion, onChangeMode, onChangeCasts,
+  onChangeRecasts, onRequestInteractiveThrow, onRandomizeAll, onResetAll,
 }: SanshanShengbeiStudioProps) {
-  const boardHostRef = React.useRef<HTMLDivElement | null>(null);
-  const [shrineImgFailed, setShrineImgFailed] = React.useState(false);
-  const [failedCups, setFailedCups] = React.useState<Record<number, boolean>>({});
-  const [promptTier, setPromptTier] = React.useState<PromptTier>(() => getDefaultPromptTier());
-
   const fourFilled = casts.length === 4 && casts.every((c) => c !== null);
   const nextBaseSlot = casts.findIndex((c) => c === null);
-  const pendingRecastSlot = fourFilled
-    ? SLOTS.find(({ slot }) => {
-        if (casts[slot] !== 'laugh') return false;
-        const item = recasts.find((r) => r.slot === slot);
-        if (!item || item.throws.length === 0) return true;
-        const last = item.throws[item.throws.length - 1];
-        return last === 'laugh' && item.throws.length < 3;
-      })?.slot ?? null
-    : null;
+  const pendingRecastSlot = fourFilled ? getPendingSanshanRecastSlot(casts, recasts) : null;
 
-  const interactiveDone = isRecastComplete(casts, recasts);
-  const ready = mode === 'manual' ? fourFilled : interactiveDone;
+  const ready = fourFilled && (mode === 'manual' || pendingRecastSlot === null);
 
-  const livePayload = React.useMemo(
-    () => (ready ? buildPayload() : {}),
-    [buildPayload, ready],
-  );
-
-  const calc = useLiveDivinationCalc({
-    method: 'sanshan-shengbei',
-    enabled: ready,
-    payload: livePayload,
-    question,
-    promptTier,
-    autoSaveMode: mode === 'manual' ? 'on-engage' : 'immediate',
-  });
-
-  useVisualBoard(boardHostRef, 'sanshan-shengbei', ready ? calc.result : null);
-
-  const displayPair: readonly [ShengbeiFace, ShengbeiFace] = lastPair ?? ['yang', 'yin'];
+  const { calc, ...dock } = useRitualResult('sanshan-shengbei', ready, buildPayload, question, mode === 'manual');
   const currentStep = !fourFilled ? 1 : ready ? 3 : 2;
   const hasAnyCast = casts.some(Boolean);
 
   const cupStatusText = (() => {
     if (isThrowing) return '圣杯起落中…';
-    if (nextBaseSlot >= 0) {
-      return `请掷第 ${nextBaseSlot + 1}/4 筶 · ${SLOTS[nextBaseSlot]!.seat}`;
-    }
+    if (nextBaseSlot >= 0) return `请掷第 ${nextBaseSlot + 1}/4 筶 · ${SLOTS[nextBaseSlot]!.seat}`;
     if (pendingRecastSlot !== null) {
       const target = SLOTS[pendingRecastSlot]!;
       const curCount = recasts.find((r) => r.slot === pendingRecastSlot)?.throws.length ?? 0;
@@ -159,330 +88,105 @@ export function SanshanShengbeiStudio({
       ? '复掷活眼'
       : `掷第 ${Math.max(nextBaseSlot, 0) + 1} 筶`;
 
-  const stepBar =
-    mode === 'interactive' ? (
-      <ol className="ssgw-ritual-steps" aria-label="掷筶进度">
-        <li className={currentStep === 1 ? 'is-current' : 'is-done'}>
-          <i>壹</i>
-          <span>掷四筶</span>
-        </li>
-        <li className={currentStep === 2 ? 'is-current' : currentStep > 2 ? 'is-done' : ''}>
-          <i>贰</i>
-          <span>复活眼</span>
-        </li>
-        <li className={currentStep === 3 ? 'is-current is-done' : ''}>
-          <i>叁</i>
-          <span>成局</span>
-        </li>
-      </ol>
-    ) : null;
-
   const setManualSlot = (slot: 0 | 1 | 2 | 3, kind: ShengbeiKind) => {
     const nextCasts = [...casts] as Array<ShengbeiKind | null>;
     nextCasts[slot] = kind;
     onChangeCasts(nextCasts);
-    if (kind !== 'laugh') {
-      onChangeRecasts(recasts.filter((r) => r.slot !== slot));
-    }
+    if (kind !== 'laugh') onChangeRecasts(recasts.filter((r) => r.slot !== slot));
   };
 
   const setManualRecast = (slot: 0 | 1 | 2 | 3, index: number, kind: ShengbeiKind | null) => {
     const existing = recasts.find((r) => r.slot === slot)?.throws ?? [];
-    let nextThrows: ShengbeiKind[];
-    if (kind === null) {
-      nextThrows = existing.slice(0, index);
-    } else {
-      nextThrows = existing.slice(0, index);
-      nextThrows[index] = kind;
-      if (kind !== 'laugh') {
-        nextThrows = nextThrows.slice(0, index + 1);
-      }
-    }
-    const others = recasts.filter((r) => r.slot !== slot);
-    if (nextThrows.length > 0) {
-      others.push({ slot, throws: nextThrows });
-      others.sort((a, b) => a.slot - b.slot);
-    }
-    onChangeRecasts(others);
+    const nextThrows = existing.slice(0, index);
+    if (kind !== null) nextThrows[index] = kind;
+    onChangeRecasts(replaceSanshanRecasts(recasts, slot, nextThrows));
   };
 
-  const renderCupPair = () => (
-    <div className="ssgw-cup-pair">
-      {displayPair.map((face, idx) => {
-        const cupCls = `ssgw-bei-cup is-${face} ${idx === 0 ? 'is-left' : 'is-right'}`;
-        return failedCups[idx] ? (
-          <figure key={idx} className={cupCls}>
-            <FallbackCupSvg face={face} />
-          </figure>
-        ) : (
-          <figure key={idx} className={cupCls}>
-            <img
-              src={`/divination-assets/ritual/shengbei-${face}.webp`}
-              alt={`第${idx + 1}枚圣杯：${face === 'yang' ? '阳面（平）' : '阴面（凸）'}`}
-              loading="lazy"
-              onError={() => setFailedCups((prev) => ({ ...prev, [idx]: true }))}
-            />
-          </figure>
-        );
-      })}
-    </div>
-  );
+  const cupPair = <ShengbeiPair pair={lastPair} />;
+  const choices = (value: ShengbeiKind | null, onSelect: (kind: ShengbeiKind) => void, short = false) =>
+    (Object.keys(KIND_LABELS) as ShengbeiKind[]).map((kind) => <StudioButton key={kind}
+      className={`${ritualMiniBtnClass} sssb-bei-btn ${value === kind ? 'is-active' : ''}`} aria-pressed={value === kind} onClick={() => onSelect(kind)}>
+      {short ? KIND_LABELS[kind][0] : KIND_LABELS[kind]}
+    </StudioButton>);
 
-  const renderManualGrid = () => (
-    <div className="sssb-manual-grid">
-      {SLOTS.map(({ slot, seat, role }) => {
-        const cur = casts[slot] ?? null;
-        const recastItem = recasts.find((r) => r.slot === slot);
-        const throws = recastItem?.throws ?? [];
-        const canAttempt2 = throws[0] === 'laugh';
-        const canAttempt3 = canAttempt2 && throws[1] === 'laugh';
-        return (
-          <div key={slot} className="sssb-manual-row">
-            <div className="sssb-manual-seat">
-              <strong>{seat}</strong>
-              <span>{role}</span>
-            </div>
-            <div className="sssb-manual-btns">
-              {(['sacred', 'laugh', 'yin'] as const).map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  className={`ritual-mini-btn sssb-bei-btn is-${k}${cur === k ? ' is-active' : ''}`}
-                  onClick={() => setManualSlot(slot, k)}
-                >
-                  {KIND_LABELS[k]}
-                </button>
-              ))}
-            </div>
-            {cur === 'laugh' ? (
-              <div className="sssb-recast-strip">
-                <span className="sssb-recast-tag">活眼复掷</span>
-                {([0, 1, 2] as const).map((attemptIdx) => {
-                  if (attemptIdx === 1 && !canAttempt2) return null;
-                  if (attemptIdx === 2 && !canAttempt3) return null;
-                  const val = throws[attemptIdx] ?? null;
-                  return (
-                    <div key={attemptIdx} className="sssb-recast-attempt">
-                      <em>{`第${attemptIdx + 1}掷`}</em>
-                      {(['sacred', 'laugh', 'yin'] as const).map((k) => (
-                        <button
-                          key={k}
-                          type="button"
-                          className={`ritual-mini-btn is-${k}${val === k ? ' is-active' : ''}`}
-                          onClick={() => setManualRecast(slot, attemptIdx, val === k ? null : k)}
-                        >
-                          {KIND_LABELS[k].slice(0, 1)}
-                        </button>
-                      ))}
-                    </div>
-                  );
-                })}
-              </div>
-            ) : null}
-          </div>
-        );
-      })}
-    </div>
-  );
+  const manualGrid = mode === 'manual' && <div className="sssb-manual-grid grid w-full max-w-135 gap-2">
+    {SLOTS.map(({ slot, seat, role }) => {
+      const cur = casts[slot] ?? null;
+      const recastItem = recasts.find((r) => r.slot === slot);
+      const throws = recastItem?.throws ?? [];
+      return <div key={slot} className="sssb-manual-row flex flex-wrap items-center justify-between gap-y-2 gap-x-3 px-3 py-[9px] rounded-[10px] border border-[var(--line)] bg-muted">
+        <div className="sssb-manual-seat flex items-baseline gap-1.5 min-w-30">
+          <strong>{seat}</strong>
+          <span>{role}</span>
+        </div>
+        <div className="sssb-manual-btns flex gap-1.5">{choices(cur, (kind) => setManualSlot(slot, kind))}</div>
+        {cur === 'laugh' ? <div className="sssb-recast-strip flex flex-wrap items-center gap-2 w-full pt-1.5 border-t border-dashed border-t-[var(--line)]">
+          <span className="sssb-recast-tag text-[0.76rem] font-semibold text-[var(--ink-soft)]">活眼复掷</span>
+          {([0, 1, 2] as const).map((attemptIdx) => {
+            if (attemptIdx > 0 && throws[attemptIdx - 1] !== 'laugh') return null;
+            const val = throws[attemptIdx] ?? null;
+            return <div key={attemptIdx} className="sssb-recast-attempt flex items-center gap-1">
+              <em>{`第${attemptIdx + 1}掷`}</em>
+              {choices(val, (kind) => setManualRecast(slot, attemptIdx, val === kind ? null : kind), true)}
+            </div>;
+          })}
+        </div> : null}
+      </div>;
+    })}
+  </div>;
 
   const ritualActions =
-    mode === 'interactive' ? (
-      <>
-        <button
-          type="button"
-          disabled={isThrowing}
-          className="workspace-ui-button is-primary ritual-primary-btn"
-          onClick={onRequestInteractiveThrow}
-        >
-          {interactiveBtnLabel}
-        </button>
-        {hasAnyCast ? (
-          <button
-            type="button"
-            disabled={isThrowing}
-            className="workspace-ui-button is-secondary"
-            onClick={onResetAll}
-          >
-            重头再掷
-          </button>
-        ) : null}
-      </>
-    ) : mode === 'random' ? (
-      <button
-        type="button"
-        className="workspace-ui-button is-primary ritual-primary-btn"
-        onClick={onRandomizeAll}
-      >
-        诚心起局
-      </button>
-    ) : (
-      <button
-        type="button"
-        className="workspace-ui-button is-secondary"
-        onClick={onRandomizeAll}
-      >
-        机选四筶
-      </button>
-    );
+    mode === 'interactive' ? <>
+      <StudioButton disabled={isThrowing} className={ritualPrimaryButton} onClick={onRequestInteractiveThrow}>
+        {interactiveBtnLabel}
+      </StudioButton>
+      {hasAnyCast ? <StudioButton disabled={isThrowing} className="workspace-ui-button is-secondary" onClick={onResetAll}>重头再掷</StudioButton> : null}
+    </> : mode === 'random' ? <StudioButton className={ritualPrimaryButton} onClick={onRandomizeAll}>诚心起局</StudioButton> : <StudioButton className="workspace-ui-button is-secondary" onClick={onRandomizeAll}>机选四筶</StudioButton>;
 
-  return (
-    <div className={`ssgw-altar-app ssgw-sanctuary sssb-studio${ready ? ' is-revealed is-confirmed' : ''}`}>
-      <div className="ssgw-altar-toolbar">
-        <div className="ssgw-mode-switch">
-          <UiSegmentedControl<'interactive' | 'random' | 'manual'>
-            value={mode}
-            options={[
-              { value: 'interactive', label: '亲掷四筶' },
-              { value: 'random', label: '静心机选' },
-              { value: 'manual', label: '自录筶象' },
-            ]}
-            onChange={onChangeMode}
-          />
-        </div>
-        {stepBar}
+  return <RitualStage mode={mode} onChangeMode={onChangeMode} className="sssb-studio" ready={ready} interactiveLabel="亲掷四筶" manualLabel="自录筶象"
+    progress={{ label: '掷筶进度', labels: ['掷四筶', '复活眼', '成局'], current: currentStep }} actions={ritualActions}
+    resultHeader={manualGrid}
+    resultBadge={mode === 'manual' ? undefined : {
+      title: '三山圣筶',
+      text: ready ? casts.map((kind, index) => `${SLOTS[index]!.seat.slice(0, 2)}${kind ? KIND_LABELS[kind][0] : ''}`).join(' · ') : '',
+      action: '重新起局',
+      onClick: mode === 'random' ? onRandomizeAll : onResetAll,
+    }} resultBoard={<AltarBoard method="sanshan-shengbei" calc={calc} />}
+    dock={<LiveStudioDock {...dock} calc={calc} method="sanshan-shengbei" question={question}
+      onChangeQuestion={onChangeQuestion} showArchiveSubmit={showSubmitButton} />}>
+    {mode === 'interactive' ? <div className="ssgw-drawn-stage flex flex-col items-center gap-3.5 w-full">
+      <div className="sssb-slot-strip grid grid-cols-4 gap-2.5 w-full max-w-165 mx-auto my-0 max-[641px]:grid-cols-2">
+        {SLOTS.map(({ slot, seat, role }) => {
+          const kind = casts[slot] ?? null;
+          const recast = recasts.find((r) => r.slot === slot);
+          const isActive =
+            nextBaseSlot === slot || (nextBaseSlot < 0 && pendingRecastSlot === slot);
+          const lastRecast = recast?.throws[recast.throws.length - 1];
+          return <div key={slot}
+            className={`sssb-slot-card text-center flex flex-col items-center gap-[3px] px-2 py-[11px] rounded-[10px] border border-[var(--line)] bg-muted transition-colors${kind ? ` is-${kind}` : ''}${isActive ? ' is-active' : ''}`}>
+            <span className="sssb-slot-seat text-[0.86rem] font-bold">{seat}</span>
+            <small className="sssb-slot-role text-[0.72rem] text-[var(--ink-muted)]">{role}</small>
+            <strong className="sssb-slot-val mt-0.5 text-[0.98rem]">{kind ? KIND_LABELS[kind] : '待掷'}</strong>
+            {kind === 'laugh' && recast?.throws.length ? <em className="sssb-slot-recast not-italic text-[0.74rem] text-primary">
+              {`复：${recast.throws.map((t) => KIND_LABELS[t].slice(0, 1)).join('→')}${lastRecast === 'laugh' && recast.throws.length >= 3 ? '（悬）' : ''
+                }`}
+            </em> : null}
+          </div>;
+        })}
       </div>
-
-      {ready ? (
-        <div className="ssgw-altar-split is-complete">
-          <div className="ssgw-altar-result-col">
-            {mode === 'manual' ? (
-              renderManualGrid()
-            ) : (
-              <div className="ssgw-altar-result-head">
-                <div className="ssgw-altar-result-badge">
-                  {!shrineImgFailed ? (
-                    <img
-                      className="ssgw-altar-mini-shrine"
-                      src="/divination-assets/ritual/ssgw.webp"
-                      alt=""
-                      draggable={false}
-                      onError={() => setShrineImgFailed(true)}
-                    />
-                  ) : null}
-                  <strong>三山圣筶</strong>
-                  <span>{casts.map((c, i) => `${SLOTS[i]!.seat.slice(0, 2)}${c ? KIND_LABELS[c].slice(0, 1) : ''}`).join(' · ')}</span>
-                </div>
-                <button
-                  type="button"
-                  className="workspace-ui-button is-secondary"
-                  onClick={mode === 'random' ? onRandomizeAll : onResetAll}
-                >
-                  重新起局
-                </button>
-              </div>
-            )}
-
-            {calc.error ? (
-              <div className="workspace-ui-form-error live-chart-error">
-                <span>{calc.error}</span>
-                <button type="button" className="ritual-mini-btn" onClick={calc.retry}>
-                  重试
-                </button>
-              </div>
-            ) : null}
-
-            <div className={`ssgw-altar-board-stage${calc.loading ? ' is-loading' : ''}`}>
-              <div ref={boardHostRef} className="live-chart-board-host" />
-            </div>
-          </div>
-
-          <LivePromptAiDock
-            method="sanshan-shengbei"
-            rawPromptText={calc.rawPromptText}
-            question={question}
-            onChangeQuestion={(next) => onChangeQuestion?.(next)}
-            promptTier={promptTier}
-            onChangePromptTier={setPromptTier}
-            supportsClassics={calc.supportsClassics}
-            isUpdatingPrompt={calc.loading || calc.updatingPrompt}
-            boardSignature={calc.boardSignature}
-            showArchiveSubmit={showSubmitButton}
-            onUserEngage={calc.saveHistoryNow}
-          />
-        </div>
-      ) : (
-        <div className="ssgw-altar-stage">
-          {!shrineImgFailed ? (
-            <div className="ssgw-shrine-banner">
-              <img
-                className="ssgw-shrine-img"
-                src="/divination-assets/ritual/ssgw.webp"
-                alt="三山国王神龛圣像"
-                loading="eager"
-                decoding="async"
-                draggable={false}
-                onError={() => setShrineImgFailed(true)}
-              />
-            </div>
-          ) : null}
-
-          <div className="ssgw-altar-body">
-            {mode === 'interactive' ? (
-              <div className="ssgw-drawn-stage">
-                <div className="sssb-slot-strip">
-                  {SLOTS.map(({ slot, seat, role }) => {
-                    const kind = casts[slot] ?? null;
-                    const recast = recasts.find((r) => r.slot === slot);
-                    const isActive =
-                      nextBaseSlot === slot || (nextBaseSlot < 0 && pendingRecastSlot === slot);
-                    const lastRecast = recast?.throws[recast.throws.length - 1];
-                    return (
-                      <div
-                        key={slot}
-                        className={`sssb-slot-card${kind ? ` is-${kind}` : ''}${isActive ? ' is-active' : ''}`}
-                      >
-                        <span className="sssb-slot-seat">{seat}</span>
-                        <small className="sssb-slot-role">{role}</small>
-                        <strong className="sssb-slot-val">
-                          {kind ? KIND_LABELS[kind] : '待掷'}
-                        </strong>
-                        {kind === 'laugh' && recast?.throws.length ? (
-                          <em className="sssb-slot-recast">
-                            {`复：${recast.throws.map((t) => KIND_LABELS[t].slice(0, 1)).join('→')}${
-                              lastRecast === 'laugh' && recast.throws.length >= 3 ? '（悬）' : ''
-                            }`}
-                          </em>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div
-                  className={`ssgw-cup-altar${!hasAnyCast && !isThrowing ? ' is-awaiting' : ''}${
-                    isThrowing ? ' is-throwing' : ''
-                  }`}
-                >
-                  <button
-                    type="button"
-                    className="ssgw-cup-cushion"
-                    disabled={isThrowing}
-                    onClick={onRequestInteractiveThrow}
-                    aria-label={cupStatusText}
-                  >
-                    {renderCupPair()}
-                  </button>
-
-                  <div className="ssgw-cup-status">{cupStatusText}</div>
-                </div>
-              </div>
-            ) : mode === 'random' ? (
-              <div className="ssgw-random-stage">
-                <div className="ssgw-cup-cushion is-still" aria-hidden="true">
-                  {renderCupPair()}
-                </div>
-                <div className="ssgw-stage-caption">
-                  <strong>三山四筶 · 诚心机选</strong>
-                </div>
-              </div>
-            ) : (
-              renderManualGrid()
-            )}
-          </div>
-
-          <div className="ssgw-altar-actions">{ritualActions}</div>
-        </div>
-      )}
-    </div>
-  );
+      <div
+        className={`ssgw-cup-altar flex flex-col items-center gap-2 w-full${!hasAnyCast && !isThrowing ? ' is-awaiting' : ''}${isThrowing ? ' is-throwing' : ''
+          }`}>
+        <StudioButton className={ssgwCupCushionClass} disabled={isThrowing} onClick={onRequestInteractiveThrow} aria-label={cupStatusText}>
+          {cupPair}
+        </StudioButton>
+        <div className="ssgw-cup-status text-center text-[13px] font-bold text-foreground">{cupStatusText}</div>
+      </div>
+    </div> : mode === 'random' ? <div className="ssgw-random-stage flex flex-col items-center gap-3 w-full">
+      <div className={`${ssgwCupCushionClass} is-still`} aria-hidden="true">{cupPair}</div>
+      <div className="ssgw-stage-caption"><strong>三山四筶 · 诚心机选</strong></div>
+    </div> : (
+      manualGrid
+    )}
+  </RitualStage>;
 }

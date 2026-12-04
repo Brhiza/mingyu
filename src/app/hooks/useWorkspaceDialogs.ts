@@ -1,14 +1,16 @@
+import type { AlmanacPreset } from '../components/divination/DivinationFormPanel';
 import * as React from 'react';
-import { createBirthPlaceModal } from '../../v2-ui/birth-place-modal';
-import { deferCaseEditorActivation, setActiveCaseId, type PersonalCase } from '../../v2-ui/cases-store';
+import {
+  createBirthPlaceModal,
+  useWorkspaceModalSnapshot,
+} from '../contexts/WorkspaceModalContext';
+import { deferCaseEditorActivation, setActiveCaseId, type PersonalCase } from '../../web/workspace/cases-store';
 import type { PersonFormSaveChoices, PersonFormWorkspaceHandle, PersonRole } from '../components/person/person-form-helpers';
 import { useModalBackDismiss } from './useModalBackDismiss';
-import { getModalBusSnapshot, subscribeModalBus } from '../modal-bus';
 import { usePwaStatus } from './usePwaStatus';
 import { promptNativeInstall } from '../../lib/pwa';
-import { getBoardModalDismiss, subscribeBoardModal } from '../../web-boards/dom';
 import type { CaseFillTarget } from '../components/CasesDrawer';
-import type { ShiyueOracleRestorePayload } from '../components/divination/ShiyueOraclePanel';
+import type { CustomOracleRestorePayload } from '../components/divination/CustomOraclePanel';
 import type { SettingsPageId } from '../components/SettingsModal';
 
 export function useWorkspaceDialogs() {
@@ -52,19 +54,16 @@ export function useWorkspaceDialogs() {
     setDrawerFillTarget(null);
   };
   const closeCaseEditor = () => setCaseEditorState({ open: false, editingCase: null });
-  const portalModals = React.useSyncExternalStore(subscribeModalBus, getModalBusSnapshot, getModalBusSnapshot);
-  const portalModalOpen = Boolean(portalModals.place || portalModals.inspiration || portalModals.term);
+  const portalModals = useWorkspaceModalSnapshot();
+  const portalModalOpen = Boolean(portalModals.place || portalModals.inspiration || portalModals.term || portalModals.detail);
   const reactModalLayers = [
     ...(drawerTab === 'cases' ? [{ id: 'cases', dismiss: closeCasesDrawer }] : []),
     ...(caseEditorState.open ? [{ id: 'case-editor', dismiss: closeCaseEditor }] : []),
     ...(settingsOpen ? [{ id: 'settings', dismiss: closeSettings }] : []),
     ...(installGuideOpen ? [{ id: 'install-guide', dismiss: () => setInstallGuideOpen(false) }] : []),
   ];
-  const dismissBoardModal = React.useSyncExternalStore(subscribeBoardModal, getBoardModalDismiss, () => undefined);
   const { consumePopState: consumeModalBackPopState, parkGuard: parkModalHistoryGuard } =
-    useModalBackDismiss(dismissBoardModal
-      ? [...reactModalLayers, { id: 'board-detail', dismiss: dismissBoardModal }]
-      : reactModalLayers);
+    useModalBackDismiss(reactModalLayers);
   const [chartError, setChartError] = React.useState<string | null>(null);
   const [personFormReady, setPersonFormReady] = React.useState(false);
   const [partnerSeed, setPartnerSeed] = React.useState<Partial<PersonalCase> | undefined>(undefined);
@@ -80,22 +79,9 @@ export function useWorkspaceDialogs() {
 
   const personWorkspaceRef = React.useRef<PersonFormWorkspaceHandle | null>(null);
   const divinationLatestPayloadRef = React.useRef<Record<string, unknown>>({});
-  const [shiyueRestorePayload, setShiyueRestorePayload] =
-    React.useState<ShiyueOracleRestorePayload | null>(null);
-  const [almanacPreset, setAlmanacPreset] = React.useState<{
-    topic: 'move' | 'renovation';
-    participants?: Array<{
-      id: string;
-      name: string;
-      gender: '' | '男' | '女';
-      year: string;
-      month: string;
-      day: string;
-      shichenIndex: string;
-      calendar: 'solar' | 'lunar';
-    }>;
-    nonce: number;
-  } | null>(null);
+  const [customOracleRestorePayload, setCustomOracleRestorePayload] =
+    React.useState<CustomOracleRestorePayload | null>(null);
+  const [almanacPreset, setAlmanacPreset] = React.useState<AlmanacPreset | null>(null);
 
   React.useEffect(() => {
     const handleNavConnect = () => {
@@ -132,10 +118,10 @@ export function useWorkspaceDialogs() {
     handleFillCase, closeCasesDrawer, closeCaseEditor, closeSettings, settingsCloseRef,
     portalModalOpen, hasOpenWorkspaceModal: portalModalOpen || reactModalLayers.length > 0,
     personWorkspaceRef, setDrawerTab, setDrawerFillTarget, setChartError, setPartnerSeed,
-    consumeModalBackPopState, parkModalHistoryGuard, timeReverseContext, setShiyueRestorePayload, partnerSeed,
+    consumeModalBackPopState, parkModalHistoryGuard, timeReverseContext, setCustomOracleRestorePayload, partnerSeed,
     setCaseEditorState, pwa, handleInstallPwa, openSettings, rangeScanContext, sharedPlaceModal,
     personFormReady, chartError, setSettingsOpen, setTimeReverseContext, setRangeScanContext,
-    setPersonFormReady, divinationLatestPayloadRef, shiyueRestorePayload, almanacPreset, setAlmanacPreset,
+    setPersonFormReady, divinationLatestPayloadRef, customOracleRestorePayload, almanacPreset, setAlmanacPreset,
     drawerTab, drawerFillTarget, caseEditorState, settingsOpen, settingsInitialTab, installGuideOpen,
     setInstallGuideOpen,
   };

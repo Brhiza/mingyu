@@ -1,10 +1,10 @@
+import { pillarPositions as positions } from './pillar-labels';
 import type { BaziPillar, PillarName } from './pillars';
 import { branchFormationGroups, comparePillars } from './natal-facts';
 
 type ActiveName = 'dayun' | 'year' | 'month' | 'day' | 'hour';
 type Layer = { id: string; ganZhi: string; pillar: BaziPillar };
 type ActiveLayer = Layer & { id: ActiveName };
-const positions: PillarName[] = ['year', 'month', 'day', 'hour'];
 
 export function findBaziFormationCompletions<T>(natalBranches: ReadonlySet<string>, active: readonly T[], branchOf: (layer: T) => string) {
   return branchFormationGroups.flatMap(({ name, element, members }) => {

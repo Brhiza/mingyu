@@ -7,16 +7,16 @@
 - **报错找不到 `scripts/mingyu.mjs` 或 `node` 不可用**：
   - 通过 `npx skills add` 安装的 Skill 目录可能没有离线脚本。使用客户端已注册的命语 MCP 或用户指定的 HTTP 服务。离线脚本在 `mingyu-skill.zip` 中。
 - **本地执行报错语法或 API 不支持**：
-  - 本地独立脚本需要 Node.js 20+（推荐 22.13+）。若本机 Node 版本过低，可改用远程 MCP 端点。
+  - 本地独立脚本需要 Node.js 22 或更高版本。源码开发与测试需要 Node.js `>=22.15.0`。若本机 Node 版本过低，可改用远程 MCP 端点。
 - **远程 MCP 连接超时或鉴权失败 (401/403)**：
-  - 检查是否连向私有部署且需要 `Authorization: Bearer <ACCESS_TOKEN>`；若公共端点 `https://sydf.cc/mcp?mode=router` 临时不可达，提醒用户稍后重试或切换离线包 `mingyu-skill.zip`，**不要用模型心算冒充排盘结果**。
+  - 检查是否连向私有部署且需要 `Authorization: Bearer <ACCESS_TOKEN>`；若配置的 MCP 端点临时不可达，提醒用户稍后重试或切换离线包 `mingyu-skill.zip`，**不要用模型心算冒充排盘结果**。
 
 ### 注册远程 MCP
 
-Claude Code 可在项目目录运行以下命令，再用 `/mcp` 查看连接状态。
+先核对示例 URL 是否对应实际部署。在 Claude Code 项目目录运行以下命令，再用 `/mcp` 查看连接状态。
 
 ```sh
-claude mcp add --transport http --scope project mingyu 'https://sydf.cc/mcp?mode=router'
+claude mcp add --transport http --scope project mingyu 'https://your-mingyu-host.example/mcp?mode=router'
 ```
 
 也可将随包模板中 `mcpServers.mingyu` 条目合并到项目根目录的 `.mcp.json`，并在 Claude Code 中批准项目服务器。安装 Skill 后仍需通过客户端加载配置。 [Claude Code MCP 文档](https://code.claude.com/docs/en/mcp)
@@ -26,7 +26,7 @@ VS Code 将同一端点写入项目的 `.vscode/mcp.json`，使用 `servers` 作
 ```json
 {
   "servers": {
-    "mingyu": { "type": "http", "url": "https://sydf.cc/mcp?mode=router" }
+    "mingyu": { "type": "http", "url": "https://your-mingyu-host.example/mcp?mode=router" }
   }
 }
 ```
@@ -35,7 +35,7 @@ VS Code 将同一端点写入项目的 `.vscode/mcp.json`，使用 `servers` 作
 
 - **处理原则**：先调用 `get_method_schema` / `node scripts/mingyu.mjs schema <方法名>` 核对精确字段名与枚举值，对照报错修正参数。
 - **幂等方法可修正后重试**：八字、紫微、星盘、历法、择日、风水、查典等确定性计算方法，修正参数后直接重试即可。
-- **随机事件方法严禁盲目重试**：`liuyao`、`meihua`、`tarot`、`lenormand`、`ssgw`、`zhuge`、`random-divination` 若已成功返回一次结果，**绝对不要重试或重新起卦**；仅在明确参数报错未生成盘面时修正参数重发。
+- **随机事件方法严禁盲目重试**：`liuyao`、`meihua`、`tarot`、`lenormand`、`ziwei-cards`、`yapai`、`runes`、`ssgw`、`sanshan-shengbei`、`zhuge`、`random-divination` 若已成功返回一次结果，**绝对不要重试或重新起卦**；仅在明确参数报错未生成盘面时修正参数重发。
 
 ## 3. 追问失败或 `repromptToken` 无效
 

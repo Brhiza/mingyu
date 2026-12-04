@@ -1,0 +1,17 @@
+{
+  "BAV_EXPECTED_TOTALS": {
+    "sun": 48,
+    "moon": 49,
+    "mars": 39,
+    "mercury": 54,
+    "jupiter": 56,
+    "venus": 52,
+    "saturn": 39
+  },
+  "SAV_GRADE_LABELS": {
+    "very_strong": "极强",
+    "strong": "强",
+    "average": "中平",
+    "weak": "弱"
+  }
+}

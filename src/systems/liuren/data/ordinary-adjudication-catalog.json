@@ -1,0 +1,5 @@
+{
+  "STAGE_LABELS": {"directKe":"四课直接克","directBiYong":"直接克比用","directSheHai":"直接克涉害","remoteKe":"遥克","remoteBiYong":"遥克比用","remoteSheHai":"遥克涉害"},
+  "STAGE_STATUS_LABELS": {"selected":"已取定","matched":"已命中，继续取舍","notMatched":"未命中","notApplicable":"无需进入","suppressedByPrior":"被前置宗门压制"},
+  "CANDIDATE_STATUS_LABELS": {"selected":"采用","eligible":"候选","excluded":"排除","suppressedByPrior":"被前置宗门压制"}
+}

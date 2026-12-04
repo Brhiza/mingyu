@@ -1,10 +1,11 @@
+import catalog from '../data/lifetime-palace-facts-catalog.json';
 import { isKe, isSheng } from '../../ganzhi-foundation';
 import { getDunJiaStem } from '../layout';
 import { hasTianPanStem, inspectQimenPalaceObstructions, QIMEN_PALACE_ELEMENTS } from '../palace';
 import type { QimenData, QimenJiuGongGe } from '../types';
 
-const positiveDoors: Record<string, string> = { 开门: '对外事务与开通', 休门: '休养与交流', 生门: '生发与经营' };
-const difficultDoors: Record<string, string> = { 死门: '收束与停滞', 伤门: '冲突与损耗', 惊门: '突发变化与言语争议' };
+const positiveDoors: Record<string, string> = catalog.positiveDoors;
+const difficultDoors: Record<string, string> = catalog.difficultDoors;
 
 function basicPalaceFacts(chart: QimenData, palace: QimenJiuGongGe) {
   const number = palace.gong;
@@ -27,7 +28,7 @@ function basicPalaceFacts(chart: QimenData, palace: QimenJiuGongGe) {
 
 /** 逐宫核对本命盘，另列流运天盘干与本命日干宫的五行关系。 */
 export function evaluateQimenStagePalaceFacts(
-  chart: QimenData, palaces: Iterable<number>, activeGanZhi?: string, legacy = false,
+  chart: QimenData, palaces: Iterable<number>, activeGanZhi?: string,
 ) {
   const supportFacts: string[] = [], constraintFacts: string[] = [];
   const activeStem = activeGanZhi ? getDunJiaStem(activeGanZhi) : undefined;
@@ -37,11 +38,10 @@ export function evaluateQimenStagePalaceFacts(
   for (const number of new Set(palaces)) {
     const palace = chart.jiuGongGe.find((p) => p.gong === number);
     if (!palace) throw new Error('终身局缺少' + number + '宫。');
-    const prefix = legacy ? '' : palace.name + '：';
+    const prefix = palace.name + '：';
     const { support, constraints } = basicPalaceFacts(chart, palace);
     supportFacts.push(...support.map((fact) => prefix + fact));
     constraintFacts.push(...constraints.map((fact) => prefix + fact));
-    if (legacy) continue;
     const element = QIMEN_PALACE_ELEMENTS[number];
     const { doorPressure, punishments, tombs } = inspectQimenPalaceObstructions(palace);
     if (doorPressure) constraintFacts.push(prefix + '门迫（门克宫）');

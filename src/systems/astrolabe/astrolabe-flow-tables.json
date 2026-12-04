@@ -1,0 +1,28 @@
+{
+  "DEFAULT_FLOW_TECHNIQUES": ["transit","solar-return","secondary","solar-arc","firdaria"],
+  "ids": ["jupiter","saturn","uranus","neptune","pluto","mars","venus","mercury","sun","moon","true_node"],
+  "rules": [
+    {"type":"conjunction","label":"合相","angle":0,"orb":8},
+    {"type":"sextile","label":"六合","angle":60,"orb":6},
+    {"type":"square","label":"刑相","angle":90,"orb":7},
+    {"type":"trine","label":"拱相","angle":120,"orb":8},
+    {"type":"opposition","label":"冲相","angle":180,"orb":8}
+  ],
+  "returnOrbs": {
+    "0": 6,
+    "60": 4,
+    "90": 5,
+    "120": 5,
+    "180": 6
+  },
+  "limitations": {
+    "transit": "行运是参考瞬时的快照，不代表整年、整月或整日的全部变化。",
+    "solarArc": "次限采用回归年 365.2425 日换算一岁一日；太阳弧采用推进太阳与本命太阳黄经之差。",
+    "customLocation": "太阳返照宫位按指定地点计算；年、月、日参考时点仍按出生地时区定位。",
+    "birthLocation": "太阳返照宫位按出生地计算；可指定返照地点经纬度。",
+    "zodiacalReleasing": "黄道释放采用希腊化 360 日/年标准，解绑转折（LB）按 Valens 对宫跳跃规则定位。",
+    "astrocartography": "星图地理为主要城市与纬度带四轴能量线摘要，实际落脚仍须核对全盘。",
+    "withoutPeriod": "未启用周期事件扫描。",
+    "range": "出生时间范围比较需使用西洋星盘出生范围；传统推运不能保证现实事件。"
+  }
+}

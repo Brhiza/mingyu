@@ -1,0 +1,105 @@
+{
+  "brief": {
+    "compatibility": {
+      "score": 35,
+      "hint": "补充你们当前的关系阶段或关注年份，AI 给出的合盘建议会更精准",
+      "quickFixes": [
+        {
+          "id": "compat-stage-dating",
+          "label": "+ 正在恋爱/暧昧",
+          "appendText": "目前正在恋爱磨合阶段，想看长期稳定性与相处注意事项",
+          "patch": {"lifeStageContext": "恋爱磨合期"}
+        },
+        {
+          "id": "compat-stage-marriage",
+          "label": "+ 计划谈婚论嫁",
+          "appendText": "计划近期谈婚论嫁，想看领证结婚时机与婚后磨合重点",
+          "patch": {"lifeStageContext": "谈婚论嫁"}
+        },
+        {"id": "compat-horizon-3y", "label": "+ 看未来三年走势", "appendText": "重点对比未来三年双方大运流年同步性与关键节点", "patch": {"timeHorizon": "长期走向"}}
+      ]
+    },
+    "fengshui": {
+      "score": 38,
+      "hint": "点选下方胶囊可一键补充宅居关注点，让布局建议更贴近实际居住需求",
+      "quickFixes": [
+        {"id": "quick-fengshui-layout", "label": "+ 居家布局调整", "appendText": "重点结合命宅相配给出客厅、卧室与入户门的布局调整建议"},
+        {"id": "quick-fengshui-wealth", "label": "+ 催旺财位文昌", "appendText": "重点指出这套住宅适合布置财位、书房或办公位的吉方"},
+        {"id": "quick-fengshui-avoid", "label": "+ 化煞避忌要点", "appendText": "重点说明需避开的凶位、冲煞与日常稳妥化解要点"}
+      ]
+    },
+    "personal": {
+      "score": 35,
+      "hint": "问题较简短，点选下方胶囊可一键补全背景，显著提升 AI 解读深度",
+      "quickFixes": [
+        {
+          "id": "quick-career",
+          "label": "+ 事业与跳槽时机",
+          "appendText": "重点分析近期事业发展、是否适合跳槽变动及关键推进窗口",
+          "patch": {"lifeStageContext": "在职观望"}
+        },
+        {
+          "id": "quick-love",
+          "label": "+ 感情与正缘节奏",
+          "appendText": "重点分析感情走势、正缘/伴侣相处模式与需要注意的年份",
+          "patch": {"lifeStageContext": "关注感情"}
+        },
+        {"id": "quick-wealth", "label": "+ 财运与稳健策略", "appendText": "重点分析正偏财格局、进财机会与需要防守破耗的节点", "patch": {"timeHorizon": "半年一年"}}
+      ]
+    }
+  },
+  "stage": {
+    "career": [
+      {
+        "id": "fix-partner-role",
+        "label": "+ 明确分工与利益边界",
+        "appendText": "目前准备合伙共事，请重点分析双方分工互补与利益风险边界",
+        "patch": {"lifeStageContext": "准备合伙"}
+      }
+    ],
+    "compatibility": [
+      {
+        "id": "fix-compat-dating",
+        "label": "+ 补充：恋爱磨合期",
+        "appendText": "目前处于恋爱磨合阶段，想看感情升温节点与冲突化解方式",
+        "patch": {"lifeStageContext": "恋爱磨合期"}
+      },
+      {
+        "id": "fix-compat-married",
+        "label": "+ 补充：已婚/长期伴侣",
+        "appendText": "目前为已婚/长期伴侣，想看家庭财务、沟通节奏与未来稳固度",
+        "patch": {"lifeStageContext": "已婚伴侣"}
+      }
+    ],
+    "ganqing": [
+      {"id": "fix-love-single", "label": "+ 补充：目前单身", "appendText": "目前单身，重点看脱单与正缘出现的时间窗口", "patch": {"lifeStageContext": "单身寻缘"}},
+      {"id": "fix-love-in", "label": "+ 补充：恋爱/已婚中", "appendText": "目前有伴侣，重点看关系稳定度与磨合建议", "patch": {"lifeStageContext": "恋爱/已婚中"}}
+    ],
+    "shiye": [
+      {
+        "id": "fix-career-job",
+        "label": "+ 补充：在职考虑跳槽",
+        "appendText": "目前在职考虑跳槽，请对比留任与换工作的利弊时机",
+        "patch": {"lifeStageContext": "在职想跳槽"}
+      },
+      {
+        "id": "fix-career-biz",
+        "label": "+ 补充：创业/副业评估",
+        "appendText": "考虑创业或副业，请评估抗风险能力与启动窗口",
+        "patch": {"lifeStageContext": "筹备创业/副业"}
+      }
+    ],
+    "caifu": [
+      {
+        "id": "fix-wealth-type",
+        "label": "+ 区分正财与投资风险",
+        "appendText": "请区分主业正财与理财/投资偏财机会，标出需谨慎避坑的阶段",
+        "patch": {"lifeStageContext": "关注财务规划"}
+      }
+    ]
+  },
+  "timing": [
+    {"id": "fix-time-recent", "label": "+ 聚焦近半年至一年", "appendText": "时间上重点聚焦近半年到一年内的关键节点与行动建议", "patch": {"timeHorizon": "半年一年"}},
+    {"id": "fix-time-3y", "label": "+ 看未来三年流年趋势", "appendText": "并结合未来三年流年大运节奏给出阶段性规划", "patch": {"timeHorizon": "长期走向"}}
+  ]
+}

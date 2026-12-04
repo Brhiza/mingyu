@@ -1,0 +1,37 @@
+{
+  "elementRelation": {
+    "比和": "{first}与{second}五行比和",
+    "生": "{first}生{second}",
+    "被生": "{second}生助{first}",
+    "克": "{first}克{second}",
+    "被克": "{second}克制{first}",
+    "unknown": "{first}与{second}相参"
+  },
+  "tiYong": {
+    "比和": {"code":"体用比和","text":"{ti}与{yong}比和，气势相扶"},
+    "生": {"code":"体生用","text":"{ti}泄秀于{yong}，主耗费心力而动"},
+    "被生": {"code":"用生体","text":"{yong}生{ti}，外部时势相生为用"},
+    "克": {"code":"体克用","text":"{ti}克{yong}，可成而需费力掌控"},
+    "被克": {"code":"用克体","text":"{yong}克{ti}，受时势牵制须审慎"},
+    "unknown": {"code":"用克体","text":"{ti}与{yong}互见"}
+  },
+  "repeatingChain": {"生":"连环递生（初生中、中生末，气势贯通）","被生":"逆向递生（末生中、中生初，反哺回流）","比和":"三宫五行同气比和"},
+  "mixedChain": {
+    "true,true": "连环克战（初、中、末两段皆见相克）",
+    "true,false": "前克后和（中宫转化后趋于生扶/比和）",
+    "false,true": "前和后克（末段转入相克制衡）",
+    "false,false": "生比交替（无直接相克）"
+  },
+  "steps": [
+    {"stage":"月宫","role":"日数起点","count":"monthCount","index":"monthPalaceIndex"},
+    {"stage":"日宫","role":"时辰起点","count":"dayCount","index":"dayPalaceIndex"},
+    {"stage":"时宫","role":"本次占得宫","count":"hourCount","index":"hourPalaceIndex"}
+  ],
+  "leapMonthRule": {"same":"闰月沿用同名月序","next":"闰月按下一月序顺推","split-15":"闰月前十五日按本月、十五日后按下月"},
+  "source": {"common":"通行掌诀口径（起法参维基文库转录本《玉匣记·杂占篇·李淳风六壬时课》）","duoneng":"隔宫起日算法口径（duoneng；古籍卷目正文未经核实，不作原典归属）"},
+  "classicsEmptyNote": {
+    "common": "当前为三数起课或非常规时间起法，不适用《玉匣记》农历月日时递推提要；请仅依据实算三宫与体用事实解读。",
+    "duoneng": "当前“duoneng”隔宫起日口径仅作既定程序递推规则说明，未核得可公开核验的一手古籍刻本正文，不作古籍原典归属；请仅依据实算三宫与体用事实解读。"
+  },
+  "interpretationOrder": ["确认问题和起课口径","复核月日时三宫顺数与体用生克","以时宫六神、方位、成数及歌诀对应问题","列出条件与限制"]
+}

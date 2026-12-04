@@ -1,5 +1,5 @@
 import { toast } from '../../components/ui/toast';
-import { type AgentToolTrace } from '../../web-agent-storage';
+import { type AgentToolTrace } from '../../web/web-agent-storage';
 import type { LocalAgentApplyPayload } from '../components/AgentChatPanel';
 import type { useWorkspaceResultState } from './useWorkspaceResultState';
 import type { useWorkspaceNavigation } from './useWorkspaceNavigation';
@@ -46,58 +46,42 @@ export function useWorkspaceAgentNavigation(
   const beginAgentNavigation = () => {
     let generation = resultOpenGeneration.begin();
     const isCurrent = () => resultOpenGeneration.isCurrent(generation);
+    function continueAfter<Args extends unknown[]>(navigate: (...args: Args) => void) {
+      return (...args: Args) => {
+        if (!isCurrent()) return;
+        navigate(...args);
+        generation = resultOpenGeneration.begin();
+      };
+    }
     return {
-      isCurrent,
-      navigateToRoute: (...args: Parameters<typeof navigateToRoute>) => {
-        if (!isCurrent()) return;
-        navigateToRoute(...args);
-        generation = resultOpenGeneration.begin();
-      },
+      isCurrent, navigateToRoute: continueAfter(navigateToRoute),
+      openHomeTileWorkbench: continueAfter(openHomeTileWorkbench),
       openResult: (ctx: Parameters<typeof openResult>[0]) => openResult(ctx, undefined, generation),
-      openHomeTileWorkbench: (method: string) => {
-        if (!isCurrent()) return;
-        openHomeTileWorkbench(method);
-        generation = resultOpenGeneration.begin();
-      },
     };
   };
-  const handleApplyLocalAgentRecommendation = async (payload: LocalAgentApplyPayload) => {
+  async function runAgentNavigation(
+    failure: string,
+    action: (actions: typeof import('../workspace-agent-actions'), navigation: ReturnType<typeof beginAgentNavigation>) => Promise<void>,
+  ) {
     const navigation = beginAgentNavigation();
     try {
-      const { applyLocalAgentRecommendationAction } = await import('../workspace-agent-actions');
-      await applyLocalAgentRecommendationAction(
-        {
-          seededPerson,
-          partnerSeed,
-          compatRelationship,
-          pendingChartQuestionRef,
-          pendingDivinationQuestionRef,
-          setPartnerSeed,
-          setCompatRelationship,
-          setCompatibilityMethod,
-          setPreferredPersonalChartTab,
-          ...navigation,
-          executeDivination,
-          quickExecuteHomeTile,
-        },
-        payload,
-      );
+      await action(await import('../workspace-agent-actions'), navigation);
     } catch {
-      if (navigation.isCurrent()) toast.error('无法应用这条建议，请稍后重试。');
+      if (navigation.isCurrent()) toast.error(failure);
     }
-  };
+  }
 
-  const handleOpenVisualResultFromAgent = async (trace: AgentToolTrace) => {
-    const navigation = beginAgentNavigation();
-    try {
-      const { openVisualResultFromAgentAction } = await import('../workspace-agent-actions');
-      await openVisualResultFromAgentAction(navigation, trace);
-    } catch {
-      if (navigation.isCurrent()) toast.error('无法打开盘面，请稍后重试。');
-    }
-  };
+  const handleApplyLocalAgentRecommendation = (payload: LocalAgentApplyPayload) =>
+    runAgentNavigation('无法应用这条建议，请稍后重试。', ({ applyLocalAgentRecommendationAction }, navigation) =>
+      applyLocalAgentRecommendationAction({
+        ...navigation, seededPerson, partnerSeed, compatRelationship, pendingChartQuestionRef,
+        pendingDivinationQuestionRef, setPartnerSeed, setCompatRelationship, setCompatibilityMethod,
+        setPreferredPersonalChartTab, executeDivination, quickExecuteHomeTile,
+      }, payload));
 
-  return {
-    handleOpenVisualResultFromAgent, handleApplyLocalAgentRecommendation,
-  };
+  const handleOpenVisualResultFromAgent = (trace: AgentToolTrace) =>
+    runAgentNavigation('无法打开盘面，请稍后重试。', ({ openVisualResultFromAgentAction }, navigation) =>
+      openVisualResultFromAgentAction(navigation, trace));
+
+  return { handleOpenVisualResultFromAgent, handleApplyLocalAgentRecommendation };
 }

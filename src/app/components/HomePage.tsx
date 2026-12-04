@@ -8,8 +8,9 @@ import {
   User,
   Users,
 } from 'lucide-react';
-import type { PersonalCase } from '../../v2-ui/cases-store';
+import type { PersonalCase } from '../../web/workspace/cases-store';
 import type { HomeFortunePreview } from '../hooks/useHomeFortunePreview';
+import { readWorkspacePreferences } from '../workspace-preferences';
 import { cn } from '../../lib/utils';
 import { AgentChatPanel, type AgentChatPanelProps } from './AgentChatPanel';
 
@@ -42,33 +43,44 @@ export function HomeFortuneBar({
         onPointerEnter={onPreload}
         onPointerDown={onPreload}
         onClick={onClick}
-        className="mobile-home-fortune-strip"
+        className={`mobile-home-fortune-strip hidden max-[679.01px]:flex max-[679.01px]:w-[calc(100%_-_20px)] max-[679.01px]:min-h-11.5
+          max-[679.01px]:mt-2 max-[679.01px]:mr-2.5 max-[679.01px]:mb-0 max-[679.01px]:ml-2.5 max-[679.01px]:[padding-block:7px]
+          max-[679.01px]:px-3 max-[679.01px]:rounded-[16px] max-[679.01px]:border max-[679.01px]:border-border
+          max-[679.01px]:bg-[color-mix(in_srgb,_var(--surface-elevated-strong)_94%,_var(--accent-soft))]
+          max-[679.01px]:shadow-[var(--shadow-sm)] max-[679.01px]:text-card-foreground
+          max-[679.01px]:[transition:opacity_var(--motion-fast)_var(--ease-standard),_background-color_var(--motion-fast)_var(--ease-standard),_transform_var(--motion-fast)_var(--ease-standard)]
+          max-[679.01px]:active:[transform:scale(0.985)] max-[679.01px]:active:opacity-92
+          flex-none
+          items-center gap-2 text-left cursor-pointer`}
         aria-label={`查看${titleLabel}`}
       >
-        <span className="mobile-home-fortune-mark" aria-hidden="true">
+        <span className="mobile-home-fortune-mark inline-flex size-7 flex-none items-center justify-center rounded-[8px] bg-[var(--accent-soft)] text-primary-strong" aria-hidden="true">
           <Sun className="h-4 w-4" />
         </span>
-        <span className="mobile-home-fortune-copy">
-          <small>
+        <span className="mobile-home-fortune-copy grid min-w-0 flex-auto gap-px">
+          <small className="truncate font-bold text-muted-foreground max-[679.01px]:text-[11px] max-[679.01px]:leading-[1.2]">
             {titleLabel}
             {calendarMeta ? ` · ${calendarMeta}` : ''}
           </small>
-          <strong>{headlineText}</strong>
+          <strong className="truncate font-bold text-foreground max-[679.01px]:text-[12px] max-[679.01px]:leading-[1.3]">{headlineText}</strong>
         </span>
         {homeFortune ? (
-          <span className="mobile-home-fortune-trailing">
+          <span className="mobile-home-fortune-trailing inline-flex flex-none items-center gap-1.5">
             <span
-              className="mobile-home-fortune-color"
+              className="mobile-home-fortune-color max-[679.01px]:border-[2px] max-[679.01px]:border-popover max-[679.01px]:shadow-[0_0_0_1px_var(--border-soft)] size-3.5 flex-none rounded-full"
               style={{ backgroundColor: homeFortune.luckyColorHex }}
               title={homeFortune.luckyColorName ? `今日开运色：${homeFortune.luckyColorName}` : '今日开运色'}
               aria-hidden="true"
             />
-            <span className="mobile-home-fortune-tier">
+            <span className={`mobile-home-fortune-tier max-[679.01px]:border
+              max-[679.01px]:border-[color-mix(in_srgb,_var(--accent)_28%,_var(--border-soft))] max-[679.01px]:py-0.5
+              max-[679.01px]:[padding-inline:7px] max-[679.01px]:text-[10.5px] max-[679.01px]:leading-[1.2] rounded-full
+              bg-[var(--accent-soft)] text-primary-strong font-bold whitespace-nowrap tabular-nums`}>
               {homeFortune.tier} · {homeFortune.score}分
             </span>
           </span>
         ) : null}
-        <ChevronRight className="mobile-home-fortune-arrow h-4 w-4 shrink-0" aria-hidden="true" />
+        <ChevronRight className="mobile-home-fortune-arrow text-muted-foreground h-4 w-4 shrink-0" aria-hidden="true" />
       </button>
     );
   }
@@ -79,7 +91,13 @@ export function HomeFortuneBar({
       onPointerEnter={onPreload}
       onPointerDown={onPreload}
       onClick={onClick}
-      className="home-desktop-fortune-bar group flex min-h-[48px] w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-2xl border border-[var(--border-soft)] px-4 py-2.5 text-left cursor-pointer transition-[border-color,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-[var(--accent)]"
+      className={`home-desktop-fortune-bar group flex
+        home-fortune-gradient
+        shadow-[0_2px_10px_rgba(24,_18,_32,_0.04)]
+        [transition:border-color_var(--motion-fast)_var(--ease-standard),_box-shadow_var(--motion-fast)_var(--ease-standard),_background-color_var(--motion-fast)_var(--ease-standard),_transform_var(--motion-fast)_var(--ease-standard)]
+        min-h-[48px] w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-2xl border
+        border-[var(--border-soft)] px-4 py-2.5 text-left cursor-pointer transition-[border-color,background-color]
+        duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-[var(--accent)]`}
       aria-label={`查看${titleLabel}`}
     >
       <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent-strong)]">
@@ -144,12 +162,23 @@ export function HomePage({
   onOpenCasesDrawer,
   onOpenCustomShortcutTarget,
 }: HomePageProps) {
+  const desktopShortcuts = [
+    { label: '单人排盘', Icon: User, open: () => onOpenChartInput('single') },
+    { label: '双人合盘', Icon: Users, open: () => onOpenChartInput('compat') },
+    { label: '占卜起卦', Icon: Dices, open: () => onOpenCustomShortcutTarget(readWorkspacePreferences().defaultDivinationFeature) },
+    { label: '工具箱', Icon: LayoutGrid, open: () => onOpenCustomShortcutTarget('tools') },
+  ];
+  const mobileShortcuts = [
+    { label: '双人合盘', Icon: Users, open: () => onOpenChartInput('compat'), featured: true },
+    { label: `档案${caseCount > 0 ? `(${caseCount})` : ''}`, Icon: FolderOpen, open: onOpenCasesDrawer },
+    { label: '工具箱', Icon: LayoutGrid, open: () => onOpenCustomShortcutTarget('tools') },
+  ];
   const hasChatMessages = Boolean(agentChat?.onlineAiActive && agentChat.session.messages.length);
 
   return (
     <div
       className={cn(
-        'workspace-home-page mx-auto w-full max-w-[var(--ws-canvas,1120px)] min-w-0 py-0.5 min-[680px]:py-0 min-[680px]:pb-0',
+        'workspace-home-page mx-auto w-full min-w-0 max-w-(--ws-canvas) py-0.5 min-[680px]:py-0 max-lg:content-start',
         hasChatMessages
           ? 'pb-40 min-[680px]:flex min-[680px]:min-h-0 min-[680px]:flex-1 min-[680px]:flex-col min-[680px]:py-0 min-[680px]:pb-0'
           : 'min-h-[calc(100dvh-212px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] flex flex-col justify-center min-[680px]:min-h-[calc(100dvh-116px)] min-[680px]:justify-center',
@@ -182,81 +211,18 @@ export function HomePage({
             />
 
             <div className="grid grid-cols-2 gap-3 min-[960px]:grid-cols-4" aria-label="核心工作台入口">
-              <button
-                type="button"
-                onClick={() => onOpenChartInput('single')}
-                className="group flex min-h-[62px] items-center justify-between gap-2.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-4 py-3 text-left shadow-[var(--shadow-card)] transition-[transform,border-color,background-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer hover:-translate-y-0.5 hover:border-[var(--border-contrast)] hover:bg-[var(--state-selected-surface)] hover:shadow-[var(--shadow-md)] active:translate-y-0 active:scale-[0.985]"
-              >
-                <span className="flex min-w-0 items-center gap-3">
-                  <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-strong)] transition-colors duration-150 group-hover:bg-[var(--accent-strong)] group-hover:text-[var(--accent-contrast)]">
-                    <User className="h-4 w-4" aria-hidden="true" />
+              {desktopShortcuts.map(({ label, Icon, open }, index) => (
+                <button key={label} type="button" onClick={open}
+                  className="group flex min-h-15.5 cursor-pointer items-center justify-between gap-2.5 rounded-2xl border border-border bg-popover px-4 py-3 text-left shadow-(--shadow-card) transition hover:-translate-y-0.5 hover:border-border-contrast hover:bg-accent active:translate-y-0">
+                  <span className="flex min-w-0 items-center gap-3">
+                    <span className={cn('inline-flex size-9 shrink-0 items-center justify-center rounded-xl text-primary-strong group-hover:bg-primary-strong group-hover:text-primary-foreground', index ? 'bg-muted' : 'bg-ring-soft')}>
+                      <Icon className="size-4" aria-hidden="true" />
+                    </span>
+                    <strong className="truncate text-sm font-extrabold text-foreground group-hover:text-primary-strong">{label}</strong>
                   </span>
-                  <strong className="truncate text-[14px] font-extrabold text-[var(--text-strong)] group-hover:text-[var(--accent-strong)]">
-                    单人排盘
-                  </strong>
-                </span>
-                <ChevronRight
-                  className="h-4 w-4 shrink-0 text-[var(--text-muted)] opacity-60 transition-[transform,color,opacity] duration-150 group-hover:translate-x-0.5 group-hover:text-[var(--accent-strong)] group-hover:opacity-100"
-                  aria-hidden="true"
-                />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onOpenChartInput('compat')}
-                className="group flex min-h-[62px] items-center justify-between gap-2.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-4 py-3 text-left shadow-[var(--shadow-card)] transition-[transform,border-color,background-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer hover:-translate-y-0.5 hover:border-[var(--border-contrast)] hover:bg-[var(--state-selected-surface)] hover:shadow-[var(--shadow-md)] active:translate-y-0 active:scale-[0.985]"
-              >
-                <span className="flex min-w-0 items-center gap-3">
-                  <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-soft)] text-[var(--accent-strong)] transition-colors duration-150 group-hover:bg-[var(--accent-strong)] group-hover:text-[var(--accent-contrast)]">
-                    <Users className="h-4 w-4" aria-hidden="true" />
-                  </span>
-                  <strong className="truncate text-[14px] font-extrabold text-[var(--text-strong)] group-hover:text-[var(--accent-strong)]">
-                    双人合盘
-                  </strong>
-                </span>
-                <ChevronRight
-                  className="h-4 w-4 shrink-0 text-[var(--text-muted)] opacity-60 transition-[transform,color,opacity] duration-150 group-hover:translate-x-0.5 group-hover:text-[var(--accent-strong)] group-hover:opacity-100"
-                  aria-hidden="true"
-                />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onOpenCustomShortcutTarget('liuyao')}
-                className="group flex min-h-[62px] items-center justify-between gap-2.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-4 py-3 text-left shadow-[var(--shadow-card)] transition-[transform,border-color,background-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer hover:-translate-y-0.5 hover:border-[var(--border-contrast)] hover:bg-[var(--state-selected-surface)] hover:shadow-[var(--shadow-md)] active:translate-y-0 active:scale-[0.985]"
-              >
-                <span className="flex min-w-0 items-center gap-3">
-                  <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-soft)] text-[var(--accent-strong)] transition-colors duration-150 group-hover:bg-[var(--accent-strong)] group-hover:text-[var(--accent-contrast)]">
-                    <Dices className="h-4 w-4" aria-hidden="true" />
-                  </span>
-                  <strong className="truncate text-[14px] font-extrabold text-[var(--text-strong)] group-hover:text-[var(--accent-strong)]">
-                    占卜起卦
-                  </strong>
-                </span>
-                <ChevronRight
-                  className="h-4 w-4 shrink-0 text-[var(--text-muted)] opacity-60 transition-[transform,color,opacity] duration-150 group-hover:translate-x-0.5 group-hover:text-[var(--accent-strong)] group-hover:opacity-100"
-                  aria-hidden="true"
-                />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onOpenCustomShortcutTarget('tools')}
-                className="group flex min-h-[62px] items-center justify-between gap-2.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-4 py-3 text-left shadow-[var(--shadow-card)] transition-[transform,border-color,background-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer hover:-translate-y-0.5 hover:border-[var(--border-contrast)] hover:bg-[var(--state-selected-surface)] hover:shadow-[var(--shadow-md)] active:translate-y-0 active:scale-[0.985]"
-              >
-                <span className="flex min-w-0 items-center gap-3">
-                  <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-soft)] text-[var(--accent-strong)] transition-colors duration-150 group-hover:bg-[var(--accent-strong)] group-hover:text-[var(--accent-contrast)]">
-                    <LayoutGrid className="h-4 w-4" aria-hidden="true" />
-                  </span>
-                  <strong className="truncate text-[14px] font-extrabold text-[var(--text-strong)] group-hover:text-[var(--accent-strong)]">
-                    工具箱
-                  </strong>
-                </span>
-                <ChevronRight
-                  className="h-4 w-4 shrink-0 text-[var(--text-muted)] opacity-60 transition-[transform,color,opacity] duration-150 group-hover:translate-x-0.5 group-hover:text-[var(--accent-strong)] group-hover:opacity-100"
-                  aria-hidden="true"
-                />
-              </button>
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground opacity-60 transition group-hover:translate-x-0.5 group-hover:text-primary-strong group-hover:opacity-100" aria-hidden="true" />
+                </button>
+              ))}
             </div>
           </div>
         ) : null}
@@ -279,37 +245,14 @@ export function HomePage({
               </button>
             ) : null}
 
-            <div className="grid w-full max-w-[360px] grid-cols-3 gap-2.5">
-              <button
-                type="button"
-                onClick={() => onOpenChartInput('compat')}
-                className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2 py-3 text-[12.5px] font-bold text-[var(--text-strong)] shadow-[var(--shadow-card)] cursor-pointer transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.96]"
-              >
-                <span className="inline-flex size-8 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-strong)]">
-                  <Users className="h-4 w-4" aria-hidden="true" />
+            <div className="grid w-full max-w-90 grid-cols-3 gap-2.5">
+              {mobileShortcuts.map(({ label, Icon, open, featured }) => <button key={label} type="button" onClick={open}
+                className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border border-border bg-popover px-2 py-3 text-[12.5px] font-bold text-foreground shadow-(--shadow-card) transition-transform duration-150 ease-out active:scale-96">
+                <span className={cn('grid size-8 place-items-center rounded-xl text-primary-strong', featured ? 'bg-ring-soft' : 'bg-muted')}>
+                  <Icon className="size-4" aria-hidden="true" />
                 </span>
-                <span className="truncate">双人合盘</span>
-              </button>
-              <button
-                type="button"
-                onClick={onOpenCasesDrawer}
-                className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2 py-3 text-[12.5px] font-bold text-[var(--text-strong)] shadow-[var(--shadow-card)] cursor-pointer transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.96]"
-              >
-                <span className="inline-flex size-8 items-center justify-center rounded-xl bg-[var(--surface-soft)] text-[var(--accent-strong)]">
-                  <FolderOpen className="h-4 w-4" aria-hidden="true" />
-                </span>
-                <span className="truncate tabular-nums">档案{caseCount > 0 ? `(${caseCount})` : ''}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenCustomShortcutTarget('tools')}
-                className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2 py-3 text-[12.5px] font-bold text-[var(--text-strong)] shadow-[var(--shadow-card)] cursor-pointer transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.96]"
-              >
-                <span className="inline-flex size-8 items-center justify-center rounded-xl bg-[var(--surface-soft)] text-[var(--accent-strong)]">
-                  <LayoutGrid className="h-4 w-4" aria-hidden="true" />
-                </span>
-                <span className="truncate">工具箱</span>
-              </button>
+                <span className="truncate tabular-nums">{label}</span>
+              </button>)}
             </div>
           </div>
         ) : null}

@@ -1,31 +1,20 @@
-import type { HistoryResultSnapshot } from '../v2-ui/history-codec';
-import type { ResultViewState } from '../v2-ui/result-page';
 import { APP_NAME } from '../brand-config';
+import { methodLabels, type Method } from '../method-meta';
 import type { FortuneScope } from '../systems/fortune/types';
-import { methodIds, methodLabels, type Method } from '../method-meta';
-import { resolveLegacyWebRedirect } from '../v1-sunset';
 import {
-  isCompatibilityChartMethod,
-  isPersonalChartMethod,
-  type CompatibilityChartTabId,
-  type PersonalChartTabId,
-} from '../v2-ui/chart-tabs';
+  isCompatibilityChartMethod, isPersonalChartMethod,
+  type CompatibilityChartTabId, type PersonalChartTabId,
+} from '../web/workspace/chart-tabs';
 import {
-  DIVINATION_FLAT_ITEMS,
-  HOME_NICHE_DIVINATION_ITEMS,
-  NAME_CHAR_SUB_TABS,
-  type AlmanacSubTabId,
-  type DivinationCenterMethod,
-  type NameCharSubTabId,
-  type TopDomainId,
-  type UtilityMainTabId,
-  type WorkspaceRouteId,
+  CUSTOM_ORACLE_ID, CUSTOM_ORACLE_LABEL, DIVINATION_FLAT_ITEMS,
+  HOME_NICHE_DIVINATION_ITEMS, NAME_CHAR_SUB_TABS, UTILITY_MAIN_TABS, isRangeChartMethod, isWorkspaceMethod,
+  type AlmanacSubTabId, type DivinationCenterMethod, type NameCharSubTabId,
+  type TopDomainId, type UtilityMainTabId, type WorkspaceRouteId,
 } from './workspace-catalog';
 
-import { readHistoryResultVersion, RESULT_SNAPSHOT_STORAGE_KEY } from '../v2-ui/history-codec';
-export { RESULT_SNAPSHOT_STORAGE_KEY, pruneHistoryResultSnapshots } from '../v2-ui/history-codec';
-
-export type ResultMode = 'personal' | 'compatibility' | 'divination';
+export { RESULT_SNAPSHOT_STORAGE_KEY, pruneHistoryResultSnapshots } from '../web/workspace/history-codec';
+import { isResultMode, type ResultMode } from './workspace-result-snapshot';
+export { loadResultSnapshot, saveResultSnapshot, type ResultMode, type StoredResultSnapshot } from './workspace-result-snapshot';
 
 export interface WorkspaceResultRef {
   mode?: ResultMode;
@@ -33,34 +22,27 @@ export interface WorkspaceResultRef {
   recordId?: string;
 }
 
-export interface ParsedWorkspaceLocation {
-  route: WorkspaceRouteId;
-  domainHint: TopDomainId;
-  featureId: string;
-  method: Method;
+interface RouteFields {
   fortuneScope?: FortuneScope;
   utilityMainTab?: UtilityMainTabId;
   almanacSubTab?: AlmanacSubTabId;
   nameCharSubTab?: NameCharSubTabId;
-  divinationMethod?: DivinationCenterMethod;
-  compatibilityMethod?: CompatibilityChartTabId;
-  personalChartTab?: PersonalChartTabId;
   chatSessionId?: string;
   resultRef?: WorkspaceResultRef;
-  canonicalPath: string;
 }
 
-export interface WorkspaceUrlBuildInput {
+export interface WorkspaceUrlBuildInput extends RouteFields {
   route: WorkspaceRouteId;
   domainHint?: TopDomainId;
   featureId?: string;
   method?: Method;
-  fortuneScope?: FortuneScope;
-  utilityMainTab?: UtilityMainTabId;
-  almanacSubTab?: AlmanacSubTabId;
-  nameCharSubTab?: NameCharSubTabId;
-  chatSessionId?: string;
-  resultRef?: WorkspaceResultRef;
+}
+
+export interface ParsedWorkspaceLocation extends Required<Pick<WorkspaceUrlBuildInput, 'route' | 'domainHint' | 'featureId' | 'method'>>, RouteFields {
+  divinationMethod?: DivinationCenterMethod;
+  compatibilityMethod?: CompatibilityChartTabId;
+  personalChartTab?: PersonalChartTabId;
+  canonicalPath: string;
 }
 
 export interface WorkspaceRouterDefaults {
@@ -68,688 +50,263 @@ export interface WorkspaceRouterDefaults {
   defaultDivinationFeature: string;
 }
 
-export interface StoredResultSnapshot {
-  url: string;
-  mode: ResultMode;
-  activeMethod: Method;
-  featureId: string;
-  domainHint: TopDomainId;
-  caseId?: string;
-  recordId?: string;
-  recordUpdatedAt?: string;
-  caseUpdatedAt?: string;
-  person?: unknown;
-  partner?: unknown;
-  question?: string;
-  initialPayload?: Record<string, unknown>;
-  initialResult?: HistoryResultSnapshot;
-  viewState?: ResultViewState;
-  entryId?: string;
+type RouteLocation = Omit<ParsedWorkspaceLocation, 'canonicalPath'>;
+
+const pages = {
+  home: { path: '/', title: '' },
+  tools: { path: '/tools', title: '工具箱' },
+  history: { path: '/history', title: '历史记录' },
+  cases: { path: '/cases', title: '个人档案' },
+  me: { path: '/me', title: '我的' },
+  connect: { path: '/connect', title: '开发者接入' },
+} as const;
+const pageRoutes = Object.keys(pages) as (keyof typeof pages)[];
+const domains = new Set<string>([...pageRoutes, 'fortune', 'chat', 'personal-chart', 'divination', 'utilities']);
+
+const divinationMethods = new Set<string>(
+  [...DIVINATION_FLAT_ITEMS, ...HOME_NICHE_DIVINATION_ITEMS].map(({ id }) => id),
+);
+const standaloneMethods = new Set<string>(HOME_NICHE_DIVINATION_ITEMS.map(({ id }) => id));
+const nameCharLabels = new Map(NAME_CHAR_SUB_TABS.map(({ id, label }) => [id, label]));
+export const UTILITY_SINGLE_PAGE_TITLES = Object.fromEntries(
+  UTILITY_MAIN_TABS.map(({ id, label }) => [id, label]),
+) as Record<UtilityMainTabId, string>;
+
+export const isStandaloneHomeMethod = (id: string): id is (typeof HOME_NICHE_DIVINATION_ITEMS)[number]['id'] =>
+  standaloneMethods.has(id);
+export function normalizeDivinationAlias(method: string): string {
+  if (method === 'kongming') return 'zhuge';
+  if (method === 'shiyue-oracle') return 'custom-oracle';
+  return method === 'tarot-major' ? 'tarot' : method;
 }
 
-export const UTILITY_SINGLE_PAGE_TITLES: Record<UtilityMainTabId, string> = {
-  almanac: '万年历',
-  residential: '阳宅风水',
-  'name-char': '汉字经籍',
-  'number-energy': '数字能量',
-};
-
-export function isStandaloneHomeMethod(
-  id: string,
-): id is 'taiyi' | 'huangji-jingshi' | 'wuyun-liuqi' | 'zhuge' {
-  return id === 'taiyi' || id === 'huangji-jingshi' || id === 'wuyun-liuqi' || id === 'zhuge';
+function divinationDomain(method: string): TopDomainId {
+  return isStandaloneHomeMethod(method) ? 'tools' : 'divination';
 }
 
-const VALID_DIVINATION_METHODS = new Set<string>([
-  ...DIVINATION_FLAT_ITEMS.map((item) => item.id),
-  ...HOME_NICHE_DIVINATION_ITEMS.map((item) => item.id),
-]);
-
-const VALID_NAME_CHAR_TABS = new Set<string>(NAME_CHAR_SUB_TABS.map((item) => item.id));
-const VALID_METHODS = new Set<string>(methodIds);
-const VALID_DOMAINS = new Set<TopDomainId>([
-  'home',
-  'fortune',
-  'chat',
-  'personal-chart',
-  'divination',
-  'tools',
-  'utilities',
-  'history',
-  'cases',
-  'me',
-  'connect',
-]);
-
-function normalizePathname(pathname: string): string {
-  const collapsed = pathname.replace(/\/+/g, '/');
-  if (!collapsed || collapsed === '/') return '/';
-  return collapsed.endsWith('/') ? collapsed.slice(0, -1) : collapsed;
+function utilityAlias(raw: string): 'almanac' | 'residential' | 'number-energy' | undefined {
+  if (raw === 'bazhai' || raw === 'xuankong') return 'residential';
+  if (raw === 'almanac' || raw === 'residential' || raw === 'number-energy') return raw;
 }
 
-function normalizeDivinationAlias(raw: string): string {
-  if (raw === 'kongming') return 'zhuge';
-  if (raw === 'tarot-major') return 'tarot';
-  return raw;
+function nameCharTab(raw: string): NameCharSubTabId | undefined {
+  const tab = raw as NameCharSubTabId;
+  return nameCharLabels.has(tab) ? tab : undefined;
 }
 
-function resolveDefaultDivinationMethod(preferred: string): DivinationCenterMethod {
-  const normalized = normalizeDivinationAlias(preferred);
-  return VALID_DIVINATION_METHODS.has(normalized)
-    ? (normalized as DivinationCenterMethod)
-    : 'liuyao';
+export function isUtilityDestination(
+  segment: string,
+): segment is UtilityMainTabId | NameCharSubTabId | 'calendar' | 'bazhai' | 'xuankong' {
+  return Boolean(utilityAlias(segment) || nameCharTab(segment) || segment === 'calendar' || segment === 'name-char');
+}
+
+export function resolveUtilityLocation(segment: string, nameChar?: string) {
+  const tab = segment === 'name-char' ? nameCharTab(nameChar ?? '') ?? 'chinese-name' : nameCharTab(segment);
+  const route = 'utilities' as const;
+  const domainHint = 'utilities' as const;
+  if (tab) {
+    return { route, domainHint, featureId: tab, method: tab === 'terms' ? 'character-query' as const : tab,
+      utilityMainTab: 'name-char' as const, nameCharSubTab: tab };
+  }
+  if (segment === 'calendar') {
+    return { route, domainHint, featureId: 'calendar', method: 'calendar' as const, utilityMainTab: 'almanac' as const, almanacSubTab: 'calendar' as const };
+  }
+  const method = utilityAlias(segment) ?? 'almanac';
+  return { route, domainHint, featureId: method, method, utilityMainTab: method,
+    ...(method === 'almanac' ? { almanacSubTab: 'almanac' as const } : {}) };
+}
+
+function chartLocation(method: Method, featureId: string, extra?: Partial<RouteLocation>): RouteLocation {
+  return { route: 'chart-input', domainHint: 'personal-chart', featureId, method, ...extra };
+}
+
+function divinationLocation(method: DivinationCenterMethod): RouteLocation {
+  return { route: 'divination-input', domainHint: divinationDomain(method), featureId: method,
+    method: method as Method, divinationMethod: method };
+}
+
+export function isCompatibilityEntry(feature?: string, method?: Method): boolean {
+  return feature === 'compatibility' || Boolean(method && isCompatibilityChartMethod(method) && !isPersonalChartMethod(method));
+}
+
+export function isRangeEntry(feature?: string, method?: Method): boolean {
+  return feature === 'range' || isRangeChartMethod(method);
+}
+
+type UtilityResultMethod = Extract<Method, UtilityMainTabId | NameCharSubTabId | 'calendar' | 'bazhai' | 'xuankong'>;
+
+export function isUtilityResultMethod(method: Method, domain: TopDomainId): method is UtilityResultMethod {
+  if (method === 'bazhai') return domain === 'utilities';
+  return Boolean(utilityAlias(method) || nameCharTab(method) || method === 'calendar');
+}
+
+function withSearch(path: string, values: Record<string, string | undefined>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(values)) {
+    if (value) params.set(key, value);
+  }
+  const search = params.toString();
+  return search ? `${path}?${search}` : path;
+}
+
+function resultUrl({ method: requested, featureId, domainHint, resultRef }: WorkspaceUrlBuildInput): string {
+  const method = requested && isWorkspaceMethod(requested) ? requested : 'bazi';
+  const { mode, caseId, recordId } = resultRef ?? {};
+  const personal = isPersonalChartMethod(method);
+  const compatibility = isCompatibilityChartMethod(method);
+  const showMode = (personal && compatibility) ||
+    (mode === 'divination' && ((personal && domainHint !== 'utilities') || featureId === 'instant')) ||
+    (mode === 'personal' && !personal) || (mode === 'compatibility' && !compatibility);
+  return withSearch(`/result/${method === 'bazi-ziwei' ? 'hecan' : method}`, {
+    mode: showMode ? mode : undefined,
+    feature: featureId === 'instant' ? featureId : undefined,
+    domain: domainHint === 'utilities' && method === 'bazhai' ? domainHint : undefined,
+    case: caseId === 'temporary' ? undefined : caseId,
+    record: recordId,
+  });
 }
 
 export function buildWorkspaceUrl(input: WorkspaceUrlBuildInput): string {
-  switch (input.route) {
-    case 'home':
-      return '/';
-
-    case 'fortune':
-      if (input.fortuneScope === 'monthly' || input.fortuneScope === 'yearly') {
-        return `/fortune/${input.fortuneScope}`;
-      }
-      return '/fortune';
-
-    case 'chart-input': {
-      const method = input.method;
-      if (
-        input.featureId === 'compatibility' ||
-        (method && isCompatibilityChartMethod(method))
-      ) {
-        return '/chart/compat';
-      }
-      if (
-        input.featureId === 'range' ||
-        method === 'astrolabe-range' ||
-        method === 'qizheng-range'
-      ) {
-        return '/chart/range';
-      }
-      return '/chart';
-    }
-
-    case 'time-reverse':
-      return '/chart/time-reverse';
-
+  const { route, method, featureId, fortuneScope } = input;
+  switch (route) {
+    case 'fortune': return fortuneScope === 'monthly' || fortuneScope === 'yearly' ? `/fortune/${fortuneScope}` : '/fortune';
+    case 'chart-input':
+      if (isCompatibilityEntry(featureId, method)) return '/chart/compat';
+      return isRangeEntry(featureId, method) ? '/chart/range' : '/chart';
+    case 'time-reverse': return '/chart/time-reverse';
     case 'divination-input': {
-      const raw = normalizeDivinationAlias(String(input.method ?? input.featureId ?? 'liuyao'));
-      if (raw === 'number-energy') return '/utilities/number-energy';
-      if (raw === 'almanac') return '/utilities/almanac';
-      if (raw === 'residential' || raw === 'bazhai' || raw === 'xuankong') {
-        return '/utilities/residential';
-      }
-      const target = VALID_DIVINATION_METHODS.has(raw) ? raw : 'liuyao';
-      return `/divination/${target}`;
+      const raw = normalizeDivinationAlias(String(method ?? featureId ?? 'liuyao'));
+      const utility = utilityAlias(raw);
+      return utility ? `/utilities/${utility}` : `/divination/${divinationMethods.has(raw) ? raw : 'liuyao'}`;
     }
-
-    case 'tools':
-      return '/tools';
-
     case 'utilities': {
-      const mainTab = input.utilityMainTab ?? 'almanac';
-      if (mainTab === 'almanac') {
-        return input.almanacSubTab === 'calendar' ? '/utilities/calendar' : '/utilities/almanac';
-      }
-      if (mainTab === 'name-char') {
-        const sub = input.nameCharSubTab ?? 'chinese-name';
-        return `/utilities/${VALID_NAME_CHAR_TABS.has(sub) ? sub : 'chinese-name'}`;
-      }
-      return `/utilities/${mainTab}`;
+      const tab = input.utilityMainTab ?? 'almanac';
+      const segment = tab === 'name-char' ? nameCharTab(input.nameCharSubTab ?? '') ?? 'chinese-name'
+        : tab === 'almanac' && input.almanacSubTab === 'calendar' ? 'calendar'
+        : tab;
+      return `/utilities/${segment}`;
     }
-
-    case 'history':
-      return '/history';
-
-    case 'cases':
-      return '/cases';
-
-    case 'me':
-      return '/me';
-
-    case 'connect':
-      return '/connect';
-
-    case 'chat': {
-      const params = new URLSearchParams();
-      if (input.chatSessionId?.trim()) {
-        params.set('session', input.chatSessionId.trim());
-      }
-      if (input.domainHint === 'history') {
-        params.set('from', 'history');
-      }
-      const qs = params.toString();
-      return qs ? `/chat?${qs}` : '/chat';
-    }
-
-    case 'result': {
-      const method = input.method && VALID_METHODS.has(input.method) ? input.method : 'bazi';
-      const routeSegment = method === 'bazi-ziwei' ? 'hecan' : method;
-      const params = new URLSearchParams();
-      const mode = input.resultRef?.mode;
-
-      if (mode && isPersonalChartMethod(method) && isCompatibilityChartMethod(method)) {
-        params.set('mode', mode);
-      } else if (
-        mode === 'divination' &&
-        ((isPersonalChartMethod(method) && input.domainHint !== 'utilities') ||
-          input.featureId === 'instant')
-      ) {
-        params.set('mode', 'divination');
-      } else if (mode === 'personal' && !isPersonalChartMethod(method)) {
-        params.set('mode', 'personal');
-      } else if (mode === 'compatibility' && !isCompatibilityChartMethod(method)) {
-        params.set('mode', 'compatibility');
-      }
-
-      if (input.featureId === 'instant') {
-        params.set('feature', 'instant');
-      }
-      if (input.domainHint === 'utilities' && method === 'bazhai') {
-        params.set('domain', 'utilities');
-      }
-      if (input.resultRef?.caseId && input.resultRef.caseId !== 'temporary') {
-        params.set('case', input.resultRef.caseId);
-      }
-      if (input.resultRef?.recordId) {
-        params.set('record', input.resultRef.recordId);
-      }
-
-      const qs = params.toString();
-      return qs ? `/result/${routeSegment}?${qs}` : `/result/${routeSegment}`;
-    }
+    case 'chat': return withSearch('/chat', {
+      session: input.chatSessionId?.trim(), from: input.domainHint === 'history' ? 'history' : undefined,
+    });
+    case 'result': return resultUrl(input);
+    default: return pages[route].path;
   }
+}
+
+function resultLocation(segment: string, params: URLSearchParams): RouteLocation | undefined {
+  const method = segment === 'hecan' ? 'bazi-ziwei' : segment;
+  if (!isWorkspaceMethod(method)) return;
+  const rawMode = params.get('mode');
+  const rawDomain = params.get('domain');
+  const domain = rawDomain && domains.has(rawDomain) ? rawDomain as TopDomainId : undefined;
+  const feature = params.get('feature')?.trim();
+  const caseId = params.get('case')?.trim();
+  const recordId = params.get('record')?.trim();
+  const personal = isPersonalChartMethod(method);
+  const compatibility = isCompatibilityChartMethod(method);
+  const mode = isResultMode(rawMode) ? rawMode
+    : compatibility && !personal ? 'compatibility'
+    : personal && domain !== 'utilities' && feature !== 'instant' ? 'personal'
+    : 'divination';
+
+  let domainHint = domain;
+  if (!domainHint) {
+    if (mode !== 'divination' || compatibility || isRangeChartMethod(method)) domainHint = 'personal-chart';
+    else if (nameCharTab(method) || utilityAlias(method) || method === 'calendar') domainHint = 'utilities';
+    else domainHint = divinationDomain(method);
+  }
+
+  return {
+    route: 'result', domainHint, method,
+    featureId: feature || (mode === 'compatibility' ? 'compatibility' : isRangeChartMethod(method) ? 'range' : method),
+    ...(mode === 'compatibility' && compatibility ? { compatibilityMethod: method } : {}),
+    ...(mode === 'personal' && personal ? { personalChartTab: method } : {}),
+    resultRef: { mode, ...(caseId ? { caseId } : {}), ...(recordId ? { recordId } : {}) },
+  };
+}
+
+function chartEntry(segment: string, defaultChart: PersonalChartTabId, savedMethod: unknown): RouteLocation {
+  if (segment === 'compat' || segment === 'compatibility') {
+    const method = typeof savedMethod === 'string' && isCompatibilityChartMethod(savedMethod) ? savedMethod : 'bazi-synastry';
+    return chartLocation(method, 'compatibility', { compatibilityMethod: method });
+  }
+  if (segment === 'range') return chartLocation('astrolabe-range', 'range');
+  if (segment === 'time-reverse') return chartLocation(defaultChart, defaultChart, { route: 'time-reverse' });
+  const method = typeof savedMethod === 'string' && isPersonalChartMethod(savedMethod) ? savedMethod : defaultChart;
+  return chartLocation(method, method, { personalChartTab: method });
 }
 
 export function parseWorkspaceLocation(
   pathname: string,
   search: string,
   defaults: WorkspaceRouterDefaults,
+  historyState?: { mingyuNavigation?: { chartMethod?: unknown } } | null,
 ): ParsedWorkspaceLocation {
-  const rawNormalized = normalizePathname(pathname);
-  const legacyTarget = resolveLegacyWebRedirect(rawNormalized);
-  const normalized = legacyTarget ?? rawNormalized;
-  const segments = normalized === '/' ? [] : normalized.slice(1).split('/');
+  const [head, segment = '', last] = pathname.replace(/\/+/g, '/').replace(/\/$/, '').slice(1).split('/');
+  const method = isPersonalChartMethod(defaults.defaultChartFeature) ? defaults.defaultChartFeature : 'bazi';
   const params = new URLSearchParams(search);
-  const defaultChart = isPersonalChartMethod(defaults.defaultChartFeature)
-    ? defaults.defaultChartFeature
-    : 'bazi';
+  const page = pageRoutes.find((route) => route === head) ?? 'home';
+  const homeOrPage: RouteLocation = { route: page, domainHint: page, featureId: page, method };
+  let location: RouteLocation;
 
-  if (segments.length === 0) {
-    return {
-      route: 'home',
-      domainHint: 'home',
-      featureId: 'home',
-      method: defaultChart,
-      canonicalPath: '/',
-    };
+  switch (head) {
+    case 'fortune':
+      location = { route: 'fortune', domainHint: 'fortune', featureId: 'fortune', method: 'fortune',
+        fortuneScope: segment === 'monthly' || segment === 'yearly' ? segment : 'daily' };
+      break;
+    case 'chart':
+      location = chartEntry(segment, method, historyState?.mingyuNavigation?.chartMethod);
+      break;
+    case 'divination': {
+      const raw = normalizeDivinationAlias(segment);
+      const preferred = normalizeDivinationAlias(defaults.defaultDivinationFeature);
+      const divination = divinationMethods.has(raw) ? raw : divinationMethods.has(preferred) ? preferred : 'liuyao';
+      const utility = utilityAlias(raw);
+      location = utility ? resolveUtilityLocation(utility) : divinationLocation(divination as DivinationCenterMethod);
+      break;
+    }
+    case 'utilities':
+      location = resolveUtilityLocation(segment, last);
+      break;
+    case 'chat': {
+      const session = params.get('session')?.trim();
+      location = { route: 'chat', domainHint: params.get('from') === 'history' ? 'history' : 'home',
+        featureId: 'chat', method, ...(session ? { chatSessionId: session } : {}) };
+      break;
+    }
+    case 'result':
+      location = resultLocation(segment, params) ?? homeOrPage;
+      break;
+    default:
+      location = homeOrPage;
   }
-
-  const head = segments[0];
-
-  if (head === 'fortune') {
-    const sub = segments[1];
-    const scope: FortuneScope =
-      sub === 'monthly' || sub === 'yearly' ? sub : 'daily';
-    return {
-      route: 'fortune',
-      domainHint: 'fortune',
-      featureId: 'fortune',
-      method: 'fortune',
-      fortuneScope: scope,
-      canonicalPath:
-        scope === 'monthly' || scope === 'yearly' ? `/fortune/${scope}` : '/fortune',
-    };
-  }
-
-  if (head === 'chart') {
-    const sub = segments[1];
-    if (sub === 'compat' || sub === 'compatibility') {
-      return {
-        route: 'chart-input',
-        domainHint: 'personal-chart',
-        featureId: 'compatibility',
-        method: 'bazi-synastry',
-        compatibilityMethod: 'bazi-synastry',
-        canonicalPath: '/chart/compat',
-      };
-    }
-    if (sub === 'range') {
-      return {
-        route: 'chart-input',
-        domainHint: 'personal-chart',
-        featureId: 'range',
-        method: 'astrolabe-range',
-        canonicalPath: '/chart/range',
-      };
-    }
-    if (sub === 'time-reverse') {
-      return {
-        route: 'time-reverse',
-        domainHint: 'personal-chart',
-        featureId: defaultChart,
-        method: defaultChart,
-        canonicalPath: '/chart/time-reverse',
-      };
-    }
-    return {
-      route: 'chart-input',
-      domainHint: 'personal-chart',
-      featureId: defaultChart,
-      method: defaultChart,
-      personalChartTab: defaultChart,
-      canonicalPath: '/chart',
-    };
-  }
-
-  if (head === 'divination') {
-    const rawSub = normalizeDivinationAlias(segments[1] ?? '');
-    if (rawSub === 'number-energy') {
-      return {
-        route: 'utilities',
-        domainHint: 'utilities',
-        featureId: 'number-energy',
-        method: 'number-energy',
-        utilityMainTab: 'number-energy',
-        canonicalPath: '/utilities/number-energy',
-      };
-    }
-    if (rawSub === 'almanac') {
-      return {
-        route: 'utilities',
-        domainHint: 'utilities',
-        featureId: 'almanac',
-        method: 'almanac',
-        utilityMainTab: 'almanac',
-        almanacSubTab: 'almanac',
-        canonicalPath: '/utilities/almanac',
-      };
-    }
-    if (rawSub === 'residential' || rawSub === 'bazhai' || rawSub === 'xuankong') {
-      return {
-        route: 'utilities',
-        domainHint: 'utilities',
-        featureId: 'residential',
-        method: 'residential',
-        utilityMainTab: 'residential',
-        canonicalPath: '/utilities/residential',
-      };
-    }
-    const divMethod: DivinationCenterMethod = VALID_DIVINATION_METHODS.has(rawSub)
-      ? (rawSub as DivinationCenterMethod)
-      : resolveDefaultDivinationMethod(defaults.defaultDivinationFeature);
-    const domainHint: TopDomainId = isStandaloneHomeMethod(divMethod) ? 'tools' : 'divination';
-    return {
-      route: 'divination-input',
-      domainHint,
-      featureId: divMethod,
-      method: divMethod as Method,
-      divinationMethod: divMethod,
-      canonicalPath: `/divination/${divMethod}`,
-    };
-  }
-
-  if (head === 'tools') {
-    return {
-      route: 'tools',
-      domainHint: 'tools',
-      featureId: 'tools',
-      method: defaultChart,
-      canonicalPath: '/tools',
-    };
-  }
-
-  if (head === 'me') {
-    return {
-      route: 'me',
-      domainHint: 'me',
-      featureId: 'me',
-      method: defaultChart,
-      canonicalPath: '/me',
-    };
-  }
-
-  if (head === 'utilities') {
-    const rawSub = segments[1] ?? 'almanac';
-    if (rawSub === 'name-char') {
-      const sub2 = segments[2] ?? 'chinese-name';
-      const subTab: NameCharSubTabId = VALID_NAME_CHAR_TABS.has(sub2)
-        ? (sub2 as NameCharSubTabId)
-        : 'chinese-name';
-      return {
-        route: 'utilities',
-        domainHint: 'utilities',
-        featureId: subTab,
-        method: subTab === 'terms' ? 'character-query' : subTab,
-        utilityMainTab: 'name-char',
-        nameCharSubTab: subTab,
-        canonicalPath: `/utilities/${subTab}`,
-      };
-    }
-    if (VALID_NAME_CHAR_TABS.has(rawSub)) {
-      const subTab = rawSub as NameCharSubTabId;
-      return {
-        route: 'utilities',
-        domainHint: 'utilities',
-        featureId: subTab,
-        method: subTab === 'terms' ? 'character-query' : subTab,
-        utilityMainTab: 'name-char',
-        nameCharSubTab: subTab,
-        canonicalPath: `/utilities/${subTab}`,
-      };
-    }
-    if (rawSub === 'calendar') {
-      return {
-        route: 'utilities',
-        domainHint: 'utilities',
-        featureId: 'calendar',
-        method: 'calendar',
-        utilityMainTab: 'almanac',
-        almanacSubTab: 'calendar',
-        canonicalPath: '/utilities/calendar',
-      };
-    }
-    if (rawSub === 'number-energy') {
-      return {
-        route: 'utilities',
-        domainHint: 'utilities',
-        featureId: 'number-energy',
-        method: 'number-energy',
-        utilityMainTab: 'number-energy',
-        canonicalPath: '/utilities/number-energy',
-      };
-    }
-    if (rawSub === 'residential' || rawSub === 'bazhai' || rawSub === 'xuankong') {
-      return {
-        route: 'utilities',
-        domainHint: 'utilities',
-        featureId: 'residential',
-        method: 'residential',
-        utilityMainTab: 'residential',
-        canonicalPath: '/utilities/residential',
-      };
-    }
-    return {
-      route: 'utilities',
-      domainHint: 'utilities',
-      featureId: 'almanac',
-      method: 'almanac',
-      utilityMainTab: 'almanac',
-      almanacSubTab: 'almanac',
-      canonicalPath: '/utilities/almanac',
-    };
-  }
-
-  if (head === 'history') {
-    return {
-      route: 'history',
-      domainHint: 'history',
-      featureId: 'history',
-      method: defaultChart,
-      canonicalPath: '/history',
-    };
-  }
-
-  if (head === 'cases') {
-    return {
-      route: 'cases',
-      domainHint: 'cases',
-      featureId: 'cases',
-      method: defaultChart,
-      canonicalPath: '/cases',
-    };
-  }
-
-  if (head === 'connect') {
-    return {
-      route: 'connect',
-      domainHint: 'connect',
-      featureId: 'connect',
-      method: defaultChart,
-      canonicalPath: '/connect',
-    };
-  }
-
-  if (head === 'chat') {
-    const fromHistory = params.get('from') === 'history';
-    const sessionId = params.get('session')?.trim() || undefined;
-    const domainHint: TopDomainId = fromHistory ? 'history' : 'home';
-    return {
-      route: 'chat',
-      domainHint,
-      featureId: 'chat',
-      method: defaultChart,
-      ...(sessionId ? { chatSessionId: sessionId } : {}),
-      canonicalPath: buildWorkspaceUrl({
-        route: 'chat',
-        domainHint,
-        chatSessionId: sessionId,
-      }),
-    };
-  }
-
-  if (head === 'result') {
-    const rawSegment = segments[1] ?? '';
-    const rawMethod = rawSegment === 'hecan' ? 'bazi-ziwei' : rawSegment;
-    if (!VALID_METHODS.has(rawMethod)) {
-      return {
-        route: 'home',
-        domainHint: 'home',
-        featureId: 'home',
-        method: defaultChart,
-        canonicalPath: '/',
-      };
-    }
-    const method = rawMethod as Method;
-    const rawMode = params.get('mode');
-    const rawDomain = params.get('domain');
-    const rawFeature = params.get('feature')?.trim() || '';
-    const caseId = params.get('case')?.trim() || undefined;
-    const recordId = params.get('record')?.trim() || undefined;
-
-    const domainParam =
-      rawDomain && VALID_DOMAINS.has(rawDomain as TopDomainId)
-        ? (rawDomain as TopDomainId)
-        : undefined;
-
-    let mode: ResultMode;
-    if (rawMode === 'personal' || rawMode === 'compatibility' || rawMode === 'divination') {
-      mode = rawMode;
-    } else if (isCompatibilityChartMethod(method) && !isPersonalChartMethod(method)) {
-      mode = 'compatibility';
-    } else if (
-      isPersonalChartMethod(method) &&
-      domainParam !== 'utilities' &&
-      rawFeature !== 'instant'
-    ) {
-      mode = 'personal';
-    } else {
-      mode = 'divination';
-    }
-
-    let domainHint: TopDomainId;
-    if (domainParam) {
-      domainHint = domainParam;
-    } else if (
-      mode === 'compatibility' ||
-      isCompatibilityChartMethod(method) ||
-      mode === 'personal' ||
-      method === 'astrolabe-range' ||
-      method === 'qizheng-range'
-    ) {
-      domainHint = 'personal-chart';
-    } else if (
-      method === 'zhouyi' ||
-      method === 'chinese-name' ||
-      method === 'chinese-naming' ||
-      method === 'character-query' ||
-      method === 'number-energy' ||
-      method === 'almanac' ||
-      method === 'residential' ||
-      method === 'bazhai' ||
-      method === 'xuankong' ||
-      method === 'calendar'
-    ) {
-      domainHint = 'utilities';
-    } else if (isStandaloneHomeMethod(method)) {
-      domainHint = 'tools';
-    } else {
-      domainHint = 'divination';
-    }
-
-    const featureId =
-      rawFeature ||
-      (mode === 'compatibility'
-        ? 'compatibility'
-        : method === 'astrolabe-range' || method === 'qizheng-range'
-          ? 'range'
-          : method);
-
-    const resultRef: WorkspaceResultRef = {
-      mode,
-      ...(caseId ? { caseId } : {}),
-      ...(recordId ? { recordId } : {}),
-    };
-
-    return {
-      route: 'result',
-      domainHint,
-      featureId,
-      method,
-      ...(mode === 'compatibility' && isCompatibilityChartMethod(method) ? { compatibilityMethod: method } : {}),
-      ...(mode === 'personal' && isPersonalChartMethod(method)
-        ? { personalChartTab: method }
-        : {}),
-      resultRef,
-      canonicalPath: buildWorkspaceUrl({
-        route: 'result',
-        domainHint,
-        featureId,
-        method,
-        resultRef,
-      }),
-    };
-  }
-
-  return {
-    route: 'home',
-    domainHint: 'home',
-    featureId: 'home',
-    method: defaultChart,
-    canonicalPath: '/',
-  };
+  const canonicalPath = location.route === 'chart-input' && location.personalChartTab ? '/chart' : buildWorkspaceUrl(location);
+  return { ...location, canonicalPath };
 }
 
-export function resolveResultFallbackTarget(input: {
-  method: Method;
-  mode?: ResultMode;
-  featureId?: string;
-  domainHint?: TopDomainId;
-}): {
-  route: WorkspaceRouteId;
-  featureId?: string;
-  method?: Method;
+type FallbackInput = Pick<WorkspaceUrlBuildInput, 'method' | 'featureId' | 'domainHint'> & { method: Method; mode?: ResultMode };
+type FallbackTarget = Pick<WorkspaceUrlBuildInput, 'route' | 'method' | 'featureId' | 'utilityMainTab' | 'almanacSubTab' | 'nameCharSubTab'> & {
   domain?: TopDomainId;
-  utilityMainTab?: UtilityMainTabId;
-  almanacSubTab?: AlmanacSubTabId;
-  nameCharSubTab?: NameCharSubTabId;
-} {
-  const { method, mode, featureId, domainHint } = input;
-  if (
-    mode === 'compatibility' ||
-    (mode !== 'personal' && isCompatibilityChartMethod(method) && !isPersonalChartMethod(method))
-  ) {
-    return {
-      route: 'chart-input',
-      featureId: 'compatibility',
-      method: isCompatibilityChartMethod(method) ? method : 'bazi-synastry',
-      domain: 'personal-chart',
-    };
+};
+
+export function resolveResultFallbackTarget({ method, mode, featureId }: FallbackInput): FallbackTarget {
+  if (mode === 'compatibility' || (mode !== 'personal' && isCompatibilityEntry(undefined, method))) {
+    return { route: 'chart-input', featureId: 'compatibility', domain: 'personal-chart',
+      method: isCompatibilityChartMethod(method) ? method : 'bazi-synastry' };
   }
-  if (method === 'astrolabe-range' || method === 'qizheng-range' || featureId === 'range') {
-    return {
-      route: 'chart-input',
-      featureId: 'range',
-      method: 'astrolabe-range',
-      domain: 'personal-chart',
-    };
+  if (isRangeEntry(featureId, method)) {
+    return { route: 'chart-input', featureId: 'range', method: 'astrolabe-range', domain: 'personal-chart' };
   }
-  if (
-    method === 'zhouyi' ||
-    method === 'chinese-name' ||
-    method === 'chinese-naming' ||
-    method === 'character-query'
-  ) {
-    return {
-      route: 'utilities',
-      featureId: method,
-      method,
-      domain: 'utilities',
-      utilityMainTab: 'name-char',
-      nameCharSubTab: method,
-    };
-  }
-  if (method === 'calendar') {
-    return {
-      route: 'utilities',
-      featureId: 'calendar',
-      method: 'calendar',
-      domain: 'utilities',
-      utilityMainTab: 'almanac',
-      almanacSubTab: 'calendar',
-    };
-  }
-  if (method === 'almanac') {
-    return {
-      route: 'utilities',
-      featureId: 'almanac',
-      method: 'almanac',
-      domain: 'utilities',
-      utilityMainTab: 'almanac',
-      almanacSubTab: 'almanac',
-    };
-  }
-  if (
-    method === 'residential' ||
-    method === 'xuankong' ||
-    method === 'bazhai'
-  ) {
-    return {
-      route: 'utilities',
-      featureId: 'residential',
-      method: 'residential',
-      domain: 'utilities',
-      utilityMainTab: 'residential',
-    };
-  }
-  if (method === 'number-energy') {
-    return {
-      route: 'utilities',
-      featureId: 'number-energy',
-      method: 'number-energy',
-      domain: 'utilities',
-      utilityMainTab: 'number-energy',
-    };
+  if (utilityAlias(method) || method === 'calendar' || (nameCharTab(method) && String(method) !== 'terms')) {
+    const { domainHint: domain, ...location } = resolveUtilityLocation(method);
+    return { ...location, domain };
   }
   if (isPersonalChartMethod(method) && mode !== 'divination') {
-    const tab = method;
-    return {
-      route: 'chart-input',
-      featureId: tab,
-      method: tab,
-      domain: 'personal-chart',
-    };
+    return { route: 'chart-input', featureId: method, method, domain: 'personal-chart' };
   }
-  if (mode === 'divination' && (featureId === 'instant' || isPersonalChartMethod(method))) {
-    return { route: 'home', domain: 'home' };
-  }
-  if (VALID_DIVINATION_METHODS.has(method)) {
-    return {
-      route: 'divination-input',
-      featureId: method,
-      method,
-      domain: isStandaloneHomeMethod(method) ? 'tools' : 'divination',
-    };
+  if (!(mode === 'divination' && (featureId === 'instant' || isPersonalChartMethod(method))) && divinationMethods.has(method)) {
+    return { route: 'divination-input', featureId: method, method, domain: divinationDomain(method) };
   }
   return { route: 'home', domain: 'home' };
 }
@@ -763,130 +320,27 @@ export function resolveWorkspaceDocumentTitle(input: {
   currentUtilityMainTab: UtilityMainTabId;
   currentNameCharSubTab: NameCharSubTabId;
 }): string {
-  const brand = APP_NAME;
-  if (input.route === 'home') {
-    return brand;
-  }
-  if (input.route === 'fortune') {
-    const scopeTitle =
-      input.fortuneScope === 'monthly'
-        ? '月运'
-        : input.fortuneScope === 'yearly'
-          ? '年运'
-          : '日运';
-    return `${scopeTitle} · ${brand}`;
-  }
-  if (input.route === 'chat') return `AI 对话 · ${brand}`;
-  if (input.route === 'tools') return `工具箱 · ${brand}`;
-  if (input.route === 'me') return `我的 · ${brand}`;
-  if (input.route === 'history') return `历史记录 · ${brand}`;
-  if (input.route === 'cases') return `个人档案 · ${brand}`;
-  if (input.route === 'connect') return `开发者接入 · ${brand}`;
-  if (input.route === 'time-reverse') return `时辰逆推 · ${brand}`;
-  if (input.route === 'chart-input') {
-    if (
-      input.activeFeatureId === 'range' ||
-      input.activeMethod === 'astrolabe-range' ||
-      input.activeMethod === 'qizheng-range'
-    ) {
-      return `出生范围扫描 · ${brand}`;
-    }
-    if (
-      input.activeFeatureId === 'compatibility' ||
-      (isCompatibilityChartMethod(input.activeMethod) && !isPersonalChartMethod(input.activeMethod))
-    ) {
-      return `双人合盘 · ${brand}`;
-    }
-    return `命盘排盘 · ${brand}`;
-  }
-  if (input.route === 'utilities') {
-    if (input.currentUtilityMainTab === 'name-char') {
-      const subLabel =
-        NAME_CHAR_SUB_TABS.find((t) => t.id === input.currentNameCharSubTab)?.label ?? '汉字经籍';
-      return `${subLabel} · ${brand}`;
-    }
-    return `${UTILITY_SINGLE_PAGE_TITLES[input.currentUtilityMainTab]} · ${brand}`;
-  }
-  if (input.route === 'divination-input') {
-    const label =
-      String(input.activeMethod) === 'shiyue-oracle'
-        ? '时月神谕'
-        : ((methodLabels as Record<string, string>)[input.activeMethod] ?? '占卜起卦');
-    return `${label} · ${brand}`;
-  }
-  if (input.route === 'result') {
-    const label =
-      input.activeMethod === 'bazi-ziwei'
-        ? '多术数合参'
-        : ((methodLabels as Record<string, string>)[input.activeMethod] ?? '排盘结果');
-    return `${label} · ${brand}`;
-  }
-  if (input.activeDomain === 'personal-chart') return `命盘排盘 · ${brand}`;
-  return brand;
-}
+  const { route, activeMethod, activeFeatureId, currentUtilityMainTab } = input;
+  const label = (methodLabels as Record<string, string>)[activeMethod];
+  let title: string;
 
-const RESULT_SNAPSHOT_LIMIT = 6;
-
-function resultSnapshotKey(entryId?: string): string {
-  return entryId ? `${RESULT_SNAPSHOT_STORAGE_KEY}:${entryId}` : RESULT_SNAPSHOT_STORAGE_KEY;
-}
-
-export function saveResultSnapshot(snapshot: StoredResultSnapshot): void {
-  if (typeof window === 'undefined') return;
-  try {
-    const storage = window.sessionStorage;
-    const key = resultSnapshotKey(snapshot.entryId);
-    const prefix = `${RESULT_SNAPSHOT_STORAGE_KEY}:`;
-    const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index))
-      .filter((item): item is string => Boolean(item?.startsWith(prefix) && item !== key))
-      .map((item) => {
-        try {
-          return { key: item, savedAt: Number(JSON.parse(storage.getItem(item) ?? '{}')?.savedAt) || 0 };
-        } catch {
-          return { key: item, savedAt: 0 };
-        }
-      })
-      .sort((a, b) => a.savedAt - b.savedAt);
-    while (keys.length >= RESULT_SNAPSHOT_LIMIT) storage.removeItem(keys.shift()!.key);
-    const recordUpdatedAt = snapshot.recordUpdatedAt ?? (snapshot.recordId && snapshot.mode !== 'compatibility'
-      ? readHistoryResultVersion(snapshot.initialResult, snapshot.recordId) : undefined);
-    const saved = { ...snapshot, recordUpdatedAt, savedAt: Date.now() };
-    const raw = JSON.stringify(saved);
-    for (;;) {
-      try {
-        storage.setItem(key, raw);
-        return;
-      } catch {
-        const oldest = keys.shift();
-        if (!oldest) break;
-        storage.removeItem(oldest.key);
-      }
-    }
-    if (snapshot.mode !== 'divination' || snapshot.activeMethod === 'astrolabe-range' || snapshot.activeMethod === 'qizheng-range') {
-      storage.setItem(key, JSON.stringify({ ...saved, initialResult: undefined }));
-    }
-  } catch {}
-}
-
-export function loadResultSnapshot(entryId?: string): StoredResultSnapshot | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const storage = window.sessionStorage;
-    const raw = storage.getItem(resultSnapshotKey(entryId)) ?? storage.getItem(RESULT_SNAPSHOT_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<StoredResultSnapshot>;
-    if (!parsed || typeof parsed.activeMethod !== 'string' || !VALID_METHODS.has(parsed.activeMethod)) {
-      return null;
-    }
-    if (
-      parsed.mode !== 'personal' &&
-      parsed.mode !== 'compatibility' &&
-      parsed.mode !== 'divination'
-    ) {
-      return null;
-    }
-    return parsed as StoredResultSnapshot;
-  } catch {
-    return null;
+  switch (route) {
+    case 'fortune': title = input.fortuneScope === 'monthly' ? '月运' : input.fortuneScope === 'yearly' ? '年运' : '日运'; break;
+    case 'chat': title = 'AI 对话'; break;
+    case 'time-reverse': title = '时辰逆推'; break;
+    case 'chart-input':
+      title = isRangeEntry(activeFeatureId, activeMethod) ? '出生范围扫描'
+        : isCompatibilityEntry(activeFeatureId, activeMethod) ? '双人合盘'
+        : '命盘排盘';
+      break;
+    case 'utilities':
+      title = currentUtilityMainTab === 'name-char'
+        ? nameCharLabels.get(input.currentNameCharSubTab) ?? '汉字经籍'
+        : UTILITY_SINGLE_PAGE_TITLES[currentUtilityMainTab];
+      return `${title} · ${APP_NAME}`;
+    case 'divination-input': title = String(activeMethod) === CUSTOM_ORACLE_ID ? CUSTOM_ORACLE_LABEL : label ?? '占卜起卦'; break;
+    case 'result': title = activeMethod === 'bazi-ziwei' ? '多术数合参' : label ?? '排盘结果'; break;
+    default: title = pages[route]?.title ?? (input.activeDomain === 'personal-chart' ? '命盘排盘' : '');
   }
+  return title ? `${title} · ${APP_NAME}` : APP_NAME;
 }

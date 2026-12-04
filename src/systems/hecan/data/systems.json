@@ -1,0 +1,12 @@
+{
+  "systems": [
+    {"id": "bazi", "label": "八字", "shortLabel": "八字", "family": "ganzhi", "needsKnownTime": false, "supportsFlowYear": true},
+    {"id": "ziwei", "label": "紫微斗数", "shortLabel": "紫微", "family": "ganzhi", "needsKnownTime": false, "supportsFlowYear": true},
+    {"id": "astrolabe", "label": "西洋星盘", "shortLabel": "星盘", "family": "astro-tropical", "needsKnownTime": true, "supportsFlowYear": true},
+    {"id": "qizheng", "label": "七政四余", "shortLabel": "七政", "family": "astro-tropical", "needsKnownTime": true, "supportsFlowYear": true},
+    {"id": "qimen-lifetime", "label": "奇门终身局", "shortLabel": "奇门终身", "family": "ganzhi", "needsKnownTime": true, "supportsFlowYear": false},
+    {"id": "vedic", "label": "印度占星", "shortLabel": "印占", "family": "astro-sidereal", "needsKnownTime": true, "supportsFlowYear": true},
+    {"id": "suyao", "label": "宿曜占星", "shortLabel": "宿曜", "family": "astro-sidereal", "needsKnownTime": false, "supportsFlowYear": true},
+    {"id": "human-design", "label": "人类图", "shortLabel": "人类图", "family": "bodygraph", "needsKnownTime": true, "supportsFlowYear": true}
+  ]
+}

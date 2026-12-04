@@ -3,22 +3,16 @@
  * @description 统一提供六十甲子、纳音、空亡、十二长生、天干合冲、地支刑冲合害破、藏干及带权五行统计。
  */
 
-export const HEAVENLY_STEMS = ['甲', '乙', '丙', '丁', '戊', '己', '庚', '辛', '壬', '癸'] as const;
-export type HeavenlyStem = (typeof HEAVENLY_STEMS)[number];
+import tables from './data/ganzhi.json';
+import { HEAVENLY_STEMS, EARTHLY_BRANCHES, SIXTY_CYCLE, SIXTY_CYCLE_INDEX, type HeavenlyStem, type EarthlyBranch } from './shared/ganzhi-constants';
 
-export const EARTHLY_BRANCHES = ['子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥'] as const;
-export type EarthlyBranch = (typeof EARTHLY_BRANCHES)[number];
+export { HEAVENLY_STEMS, EARTHLY_BRANCHES, SIXTY_CYCLE, type HeavenlyStem, type EarthlyBranch } from './shared/ganzhi-constants';
 
 export const WUXING = ['木', '火', '土', '金', '水'] as const;
 export type Wuxing = (typeof WUXING)[number];
 
 export const ZODIACS = ['鼠', '牛', '虎', '兔', '龙', '蛇', '马', '羊', '猴', '鸡', '狗', '猪'] as const;
 export type Zodiac = (typeof ZODIACS)[number];
-
-export const SIXTY_CYCLE: readonly string[] = Array.from(
-  { length: 60 },
-  (_, index) => `${HEAVENLY_STEMS[index % 10]}${EARTHLY_BRANCHES[index % 12]}`,
-);
 
 export const TEN_STAR_NAMES = [
   '比肩', '劫财', '食神', '伤官', '偏财', '正财', '七杀', '正官', '偏印', '正印',
@@ -38,51 +32,17 @@ export type SevenStarName = (typeof SEVEN_STARS)[number];
 
 export const SIX_XUN_HEADS = ['甲子', '甲戌', '甲申', '甲午', '甲辰', '甲寅'] as const;
 
-export const STEM_WUXING: Record<HeavenlyStem, Wuxing> = {
-  甲: '木', 乙: '木',
-  丙: '火', 丁: '火',
-  戊: '土', 己: '土',
-  庚: '金', 辛: '金',
-  壬: '水', 癸: '水',
-};
+export const STEM_WUXING: Record<HeavenlyStem, Wuxing> = tables.STEM_WUXING as typeof STEM_WUXING;
 
-export const BRANCH_WUXING: Record<EarthlyBranch, Wuxing> = {
-  子: '水', 丑: '土', 寅: '木', 卯: '木',
-  辰: '土', 巳: '火', 午: '火', 未: '土',
-  申: '金', 酉: '金', 戌: '土', 亥: '水',
-};
+export const BRANCH_WUXING: Record<EarthlyBranch, Wuxing> = tables.BRANCH_WUXING as typeof BRANCH_WUXING;
 
-export const STEM_YINYANG: Record<HeavenlyStem, '阳' | '阴'> = {
-  甲: '阳', 乙: '阴', 丙: '阳', 丁: '阴', 戊: '阳',
-  己: '阴', 庚: '阳', 辛: '阴', 壬: '阳', 癸: '阴',
-};
+export const STEM_YINYANG: Record<HeavenlyStem, '阳' | '阴'> = tables.STEM_YINYANG as typeof STEM_YINYANG;
 
-export const BRANCH_YINYANG: Record<EarthlyBranch, '阳' | '阴'> = {
-  子: '阳', 丑: '阴', 寅: '阳', 卯: '阴', 辰: '阳', 巳: '阴',
-  午: '阳', 未: '阴', 申: '阳', 酉: '阴', 戌: '阳', 亥: '阴',
-};
+export const BRANCH_YINYANG: Record<EarthlyBranch, '阳' | '阴'> = tables.BRANCH_YINYANG as typeof BRANCH_YINYANG;
 
-export const NAYIN_MAP: Record<string, string> = {
-  甲子: '海中金', 乙丑: '海中金', 丙寅: '炉中火', 丁卯: '炉中火', 戊辰: '大林木', 己巳: '大林木',
-  庚午: '路旁土', 辛未: '路旁土', 壬申: '剑锋金', 癸酉: '剑锋金', 甲戌: '山头火', 乙亥: '山头火',
-  丙子: '涧下水', 丁丑: '涧下水', 戊寅: '城头土', 己卯: '城头土', 庚辰: '白蜡金', 辛巳: '白蜡金',
-  壬午: '杨柳木', 癸未: '杨柳木', 甲申: '泉中水', 乙酉: '泉中水', 丙戌: '屋上土', 丁亥: '屋上土',
-  戊子: '霹雳火', 己丑: '霹雳火', 庚寅: '松柏木', 辛卯: '松柏木', 壬辰: '长流水', 癸巳: '长流水',
-  甲午: '沙中金', 乙未: '沙中金', 丙申: '山下火', 丁酉: '山下火', 戊戌: '平地木', 己亥: '平地木',
-  庚子: '壁上土', 辛丑: '壁上土', 壬寅: '金箔金', 癸卯: '金箔金', 甲辰: '覆灯火', 乙巳: '覆灯火',
-  丙午: '天河水', 丁未: '天河水', 戊申: '大驿土', 己酉: '大驿土', 庚戌: '钗钏金', 辛亥: '钗钏金',
-  壬子: '桑柘木', 癸丑: '桑柘木', 甲寅: '大溪水', 乙卯: '大溪水', 丙辰: '沙中土', 丁巳: '沙中土',
-  戊午: '天上火', 己未: '天上火', 庚申: '石榴木', 辛酉: '石榴木', 壬戌: '大海水', 癸亥: '大海水',
-};
+export const NAYIN_MAP: Record<string, string> = tables.NAYIN_MAP;
 
-export const XUN_KONG_MAP: Record<string, readonly [EarthlyBranch, EarthlyBranch]> = {
-  甲子: ['戌', '亥'],
-  甲戌: ['申', '酉'],
-  甲申: ['午', '未'],
-  甲午: ['辰', '巳'],
-  甲辰: ['寅', '卯'],
-  甲寅: ['子', '丑'],
-};
+export const XUN_KONG_MAP = tables.XUN_KONG_MAP as unknown as Record<string, readonly [EarthlyBranch, EarthlyBranch]>;
 
 export const CHANGSHENG_ORDER = [
   '长生', '沐浴', '冠带', '临官', '帝旺', '衰', '病', '死', '墓', '绝', '胎', '养',
@@ -90,171 +50,53 @@ export const CHANGSHENG_ORDER = [
 export type ChangShengState = (typeof CHANGSHENG_ORDER)[number];
 
 /** 阳顺阴逆长生起支表（默认火土同宫：戊随丙起寅，己随丁起酉） */
-const STEM_CHANGSHENG_START_FIRE: Record<HeavenlyStem, { start: EarthlyBranch; dir: 1 | -1 }> = {
-  甲: { start: '亥', dir: 1 },
-  乙: { start: '午', dir: -1 },
-  丙: { start: '寅', dir: 1 },
-  丁: { start: '酉', dir: -1 },
-  戊: { start: '寅', dir: 1 },
-  己: { start: '酉', dir: -1 },
-  庚: { start: '巳', dir: 1 },
-  辛: { start: '子', dir: -1 },
-  壬: { start: '申', dir: 1 },
-  癸: { start: '卯', dir: -1 },
-};
+const STEM_CHANGSHENG_START_FIRE: Record<HeavenlyStem, { start: EarthlyBranch; dir: 1 | -1 }> = tables.STEM_CHANGSHENG_START_FIRE as typeof STEM_CHANGSHENG_START_FIRE;
 
 /** 水土同宫长生起支表（戊随壬起申，己随癸起卯） */
-const STEM_CHANGSHENG_START_WATER: Record<HeavenlyStem, { start: EarthlyBranch; dir: 1 | -1 }> = {
-  ...STEM_CHANGSHENG_START_FIRE,
-  戊: { start: '申', dir: 1 },
-  己: { start: '卯', dir: -1 },
-};
+const STEM_CHANGSHENG_START_WATER: Record<HeavenlyStem, { start: EarthlyBranch; dir: 1 | -1 }> = { ...STEM_CHANGSHENG_START_FIRE, ...tables.STEM_CHANGSHENG_START_WATER } as typeof STEM_CHANGSHENG_START_FIRE;
 
 /** 五行长生起支（不分阴阳均顺行，火土同宫） */
-export const WUXING_CHANGSHENG_START: Record<Wuxing, EarthlyBranch> = {
-  木: '亥',
-  火: '寅',
-  土: '寅',
-  金: '巳',
-  水: '申',
-};
+export const WUXING_CHANGSHENG_START: Record<Wuxing, EarthlyBranch> = tables.WUXING_CHANGSHENG_START as typeof WUXING_CHANGSHENG_START;
 
-export const TIAN_GAN_HE: Record<HeavenlyStem, { partner: HeavenlyStem; wuxing: Wuxing }> = {
-  甲: { partner: '己', wuxing: '土' },
-  己: { partner: '甲', wuxing: '土' },
-  乙: { partner: '庚', wuxing: '金' },
-  庚: { partner: '乙', wuxing: '金' },
-  丙: { partner: '辛', wuxing: '水' },
-  辛: { partner: '丙', wuxing: '水' },
-  丁: { partner: '壬', wuxing: '木' },
-  壬: { partner: '丁', wuxing: '木' },
-  戊: { partner: '癸', wuxing: '火' },
-  癸: { partner: '戊', wuxing: '火' },
-};
+export const TIAN_GAN_HE: Record<HeavenlyStem, { partner: HeavenlyStem; wuxing: Wuxing }> = tables.TIAN_GAN_HE as typeof TIAN_GAN_HE;
 
-export const TIAN_GAN_CHONG: Partial<Record<HeavenlyStem, HeavenlyStem>> = {
-  甲: '庚', 庚: '甲',
-  乙: '辛', 辛: '乙',
-  丙: '壬', 壬: '丙',
-  丁: '癸', 癸: '丁',
-};
+export const TIAN_GAN_CHONG: Partial<Record<HeavenlyStem, HeavenlyStem>> = tables.TIAN_GAN_CHONG as typeof TIAN_GAN_CHONG;
 
-export const LIUHE_MAP: Record<EarthlyBranch, EarthlyBranch> = {
-  子: '丑', 丑: '子',
-  寅: '亥', 亥: '寅',
-  卯: '戌', 戌: '卯',
-  辰: '酉', 酉: '辰',
-  巳: '申', 申: '巳',
-  午: '未', 未: '午',
-};
+export const LIUHE_MAP: Record<EarthlyBranch, EarthlyBranch> = tables.LIUHE_MAP as typeof LIUHE_MAP;
 
-export const LIUHE_WUXING: Record<EarthlyBranch, Wuxing> = {
-  子: '土', 丑: '土',
-  寅: '木', 亥: '木',
-  卯: '火', 戌: '火',
-  辰: '金', 酉: '金',
-  巳: '水', 申: '水',
-  午: '土', 未: '土',
-};
+export const LIUHE_WUXING: Record<EarthlyBranch, Wuxing> = tables.LIUHE_WUXING as typeof LIUHE_WUXING;
 
-export const SANHE_GROUPS: Record<string, readonly EarthlyBranch[]> = {
-  水局: ['申', '子', '辰'],
-  木局: ['亥', '卯', '未'],
-  火局: ['寅', '午', '戌'],
-  金局: ['巳', '酉', '丑'],
-};
+export const SANHE_GROUPS: Record<string, readonly EarthlyBranch[]> = tables.SANHE_GROUPS as typeof SANHE_GROUPS;
 
-export const SANHE_WUXING: Record<string, Wuxing> = {
-  水局: '水',
-  木局: '木',
-  火局: '火',
-  金局: '金',
-};
+export const SANHE_WUXING: Record<string, Wuxing> = tables.SANHE_WUXING as typeof SANHE_WUXING;
 
-export const SANHUI_GROUPS: Record<string, readonly EarthlyBranch[]> = {
-  东方木: ['寅', '卯', '辰'],
-  南方火: ['巳', '午', '未'],
-  西方金: ['申', '酉', '戌'],
-  北方水: ['亥', '子', '丑'],
-};
+export const SANHUI_GROUPS: Record<string, readonly EarthlyBranch[]> = tables.SANHUI_GROUPS as typeof SANHUI_GROUPS;
 
-export const LIUCHONG_MAP: Record<EarthlyBranch, EarthlyBranch> = {
-  子: '午', 午: '子',
-  丑: '未', 未: '丑',
-  寅: '申', 申: '寅',
-  卯: '酉', 酉: '卯',
-  辰: '戌', 戌: '辰',
-  巳: '亥', 亥: '巳',
-};
+export const LIUCHONG_MAP: Record<EarthlyBranch, EarthlyBranch> = tables.LIUCHONG_MAP as typeof LIUCHONG_MAP;
 
-export const LIUHAI_MAP: Record<EarthlyBranch, EarthlyBranch> = {
-  子: '未', 未: '子',
-  丑: '午', 午: '丑',
-  寅: '巳', 巳: '寅',
-  卯: '辰', 辰: '卯',
-  申: '亥', 亥: '申',
-  酉: '戌', 戌: '酉',
-};
+export const LIUHAI_MAP: Record<EarthlyBranch, EarthlyBranch> = tables.LIUHAI_MAP as typeof LIUHAI_MAP;
 
-export const LIUPO_MAP: Record<EarthlyBranch, EarthlyBranch> = {
-  子: '酉', 酉: '子',
-  丑: '辰', 辰: '丑',
-  寅: '亥', 亥: '寅',
-  卯: '午', 午: '卯',
-  巳: '申', 申: '巳',
-  未: '戌', 戌: '未',
-};
+export const LIUPO_MAP: Record<EarthlyBranch, EarthlyBranch> = tables.LIUPO_MAP as typeof LIUPO_MAP;
 
 /** 三刑递刑映射（子卯互刑，寅巳申三刑，丑戌未三刑，辰午酉亥自刑） */
-export const SANXING_MAP: Record<EarthlyBranch, EarthlyBranch> = {
-  子: '卯', 卯: '子',
-  寅: '巳', 巳: '申', 申: '寅',
-  丑: '戌', 戌: '未', 未: '丑',
-  辰: '辰', 午: '午', 酉: '酉', 亥: '亥',
-};
+export const SANXING_MAP: Record<EarthlyBranch, EarthlyBranch> = tables.SANXING_MAP as typeof SANXING_MAP;
 
-export const BRANCH_SANXING: Record<EarthlyBranch, readonly EarthlyBranch[]> = {
-  子: ['卯'], 卯: ['子'],
-  寅: ['巳', '申'], 巳: ['申', '寅'], 申: ['寅', '巳'],
-  丑: ['戌', '未'], 戌: ['未', '丑'], 未: ['丑', '戌'],
-  辰: ['辰'], 午: ['午'], 酉: ['酉'], 亥: ['亥'],
-};
+export const BRANCH_SANXING: Record<EarthlyBranch, readonly EarthlyBranch[]> = tables.BRANCH_SANXING as typeof BRANCH_SANXING;
 
 export type SanxingType = '无礼之刑' | '无恩之刑' | '恃势之刑' | '自刑';
 
 /** 地支藏干（首项为本气，次为中气，末为余气） */
-export const BRANCH_HIDDEN_STEMS: Record<EarthlyBranch, readonly HeavenlyStem[]> = {
-  子: ['癸'],
-  丑: ['己', '癸', '辛'],
-  寅: ['甲', '丙', '戊'],
-  卯: ['乙'],
-  辰: ['戊', '乙', '癸'],
-  巳: ['丙', '庚', '戊'],
-  午: ['丁', '己'],
-  未: ['己', '丁', '乙'],
-  申: ['庚', '壬', '戊'],
-  酉: ['辛'],
-  戌: ['戊', '辛', '丁'],
-  亥: ['壬', '甲'],
-};
+export const BRANCH_HIDDEN_STEMS: Record<EarthlyBranch, readonly HeavenlyStem[]> = tables.BRANCH_HIDDEN_STEMS as typeof BRANCH_HIDDEN_STEMS;
 
-export const SHENG_MAP: Record<Wuxing, Wuxing> = {
-  木: '火', 火: '土', 土: '金', 金: '水', 水: '木',
-};
+export const SHENG_MAP: Record<Wuxing, Wuxing> = tables.SHENG_MAP as typeof SHENG_MAP;
 
-export const KE_MAP: Record<Wuxing, Wuxing> = {
-  木: '土', 土: '水', 水: '火', 火: '金', 金: '木',
-};
+export const KE_MAP: Record<Wuxing, Wuxing> = tables.KE_MAP as typeof KE_MAP;
 
 /** 生我者（印星五行反查表） */
-export const SHENG_BY_MAP: Record<Wuxing, Wuxing> = {
-  木: '水', 火: '木', 土: '火', 金: '土', 水: '金',
-};
+export const SHENG_BY_MAP: Record<Wuxing, Wuxing> = tables.SHENG_BY_MAP as typeof SHENG_BY_MAP;
 
 /** 克我者（官杀五行反查表） */
-export const KE_BY_MAP: Record<Wuxing, Wuxing> = {
-  木: '金', 火: '水', 土: '木', 金: '火', 水: '土',
-};
+export const KE_BY_MAP: Record<Wuxing, Wuxing> = tables.KE_BY_MAP as typeof KE_BY_MAP;
 
 function assertStem(stem: string): HeavenlyStem {
   if (!Object.hasOwn(STEM_WUXING, stem)) throw new Error(`天干无效：${stem}`);
@@ -267,7 +109,7 @@ function assertBranch(branch: string): EarthlyBranch {
 }
 
 function assertSixtyCycle(ganzhi: string): number {
-  const index = SIXTY_CYCLE.indexOf(ganzhi);
+  const index = SIXTY_CYCLE_INDEX.get(ganzhi) ?? -1;
   if (index < 0) throw new Error(`干支无效：${ganzhi}`);
   return index;
 }
@@ -315,10 +157,7 @@ export function getYearMonthGanZhi(year: number, monthIndex: number): string {
 }
 
 /** 二十四节气中十二节气（月令建寅起）对应的月序（0=寅月..11=丑月）。 */
-export const JIE_TERM_MONTH_INDEX: Readonly<Record<string, number>> = {
-  立春: 0, 惊蛰: 1, 清明: 2, 立夏: 3, 芒种: 4, 小暑: 5,
-  立秋: 6, 白露: 7, 寒露: 8, 立冬: 9, 大雪: 10, 小寒: 11,
-};
+export const JIE_TERM_MONTH_INDEX: Readonly<Record<string, number>> = tables.JIE_TERM_MONTH_INDEX;
 
 /** 依据历表节气的年份与 0..23 索引换算所属立春节气年（小寒及之前归上一年）。 */
 export function getSolarTermYearFromJie(jieYear: number, jieIndex: number): number {
@@ -470,11 +309,7 @@ export function isLiupo(a: string, b: string): boolean {
 }
 
 export function getSanxingType(branch: string): SanxingType {
-  const b = assertBranch(branch);
-  if (b === '子' || b === '卯') return '无礼之刑';
-  if (b === '寅' || b === '巳' || b === '申') return '无恩之刑';
-  if (b === '丑' || b === '戌' || b === '未') return '恃势之刑';
-  return '自刑';
+  return tables.SANXING_TYPES[assertBranch(branch)] as SanxingType;
 }
 
 export function isSanxing(a: string, b: string): boolean {

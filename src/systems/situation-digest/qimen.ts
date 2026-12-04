@@ -1,3 +1,4 @@
+import { formatSections, kvLines } from '../shared/declarative';
 import { isKe, isSheng } from '../calendar';
 import { selectQimenClassics } from '../classics/qimen';
 import { isPublishableClassicExcerpt } from '../classics/types';
@@ -6,231 +7,120 @@ import { analyzeQimenPatternRelations } from '../qimen/patterns';
 import { getDunJiaStem } from '../qimen/layout';
 import { branchPalaces, QIMEN_PALACE_ELEMENTS, getOppositePalace } from '../qimen/palace';
 import type { QimenData } from '../qimen/types';
+import rules from './field-rules.json';
+import { arrayField, digestFields, extractDigest } from './fields';
 import type { DigestRecord } from './types';
 
 interface QimenGongLike {
-  gong?: number;
-  name?: string;
-  element?: string;
-  palaceNumber?: number;
-  palaceName?: string;
-  diZhi?: string[];
+  gong?: number; name?: string; element?: string; palaceNumber?: number; palaceName?: string; diZhi?: string[];
   tianPan?: { stem?: string; companionStem?: string; star?: string; companionStar?: string };
-  diPan?: { stem?: string };
-  renPan?: { door?: string };
-  jiuXing?: { star?: string };
-  shenPan?: { god?: string };
-  horse?: boolean;
-  isVoid?: boolean;
-  isEmpty?: boolean;
+  diPan?: { stem?: string }; renPan?: { door?: string }; jiuXing?: { star?: string }; shenPan?: { god?: string };
+  horse?: boolean; isVoid?: boolean; isEmpty?: boolean;
 }
 
+const palaceNumber = (palace: QimenGongLike) => palace.gong ?? palace.palaceNumber;
+const stars = (palace: QimenGongLike) => [palace.tianPan?.star, palace.tianPan?.companionStar, palace.jiuXing?.star]
+  .filter((star): star is string => Boolean(star));
+const hasStem = (palace: QimenGongLike, stem: string) => palace.tianPan?.stem === stem || palace.tianPan?.companionStem === stem;
 
-function describeQimenPalacePair(aLabel: string, a: QimenGongLike, bLabel: string, b: QimenGongLike): string {
-  const numA = a.gong ?? a.palaceNumber ?? 0;
-  const numB = b.gong ?? b.palaceNumber ?? 0;
-  if (!numA || !numB) return '';
-  if (numA === numB) return `${aLabel}与${bLabel}同落${numA}宫（紧贴联动）`;
-  const elA = a.element ?? QIMEN_PALACE_ELEMENTS[numA] ?? '';
-  const elB = b.element ?? QIMEN_PALACE_ELEMENTS[numB] ?? '';
-  const opp = getOppositePalace(numA) === numB ? '兼对宫相冲' : '';
-  const rel =
-    elA === elB
-      ? `${aLabel}(${elA})与${bLabel}(${elB})比和`
-      : isSheng(elA, elB)
-        ? `${aLabel}(${elA})生${bLabel}(${elB})（主主动付出或事顺）`
-        : isSheng(elB, elA)
-          ? `${bLabel}(${elB})生${aLabel}(${elA})（事来就我、得助）`
-          : isKe(elA, elB)
-            ? `${aLabel}(${elA})克${bLabel}(${elB})（主可掌控但须费力）`
-            : `${bLabel}(${elB})克${aLabel}(${elA})（外境/事体施压受阻）`;
-  return `${rel}${opp}`;
+function describePair(aLabel: string, a: QimenGongLike, bLabel: string, b: QimenGongLike): string {
+  const aNum = palaceNumber(a), bNum = palaceNumber(b);
+  if (!aNum || !bNum) return '';
+  if (aNum === bNum) return `${aLabel}与${bLabel}同落${aNum}宫（紧贴联动）`;
+  const first = a.element ?? QIMEN_PALACE_ELEMENTS[aNum] ?? '', second = b.element ?? QIMEN_PALACE_ELEMENTS[bNum] ?? '';
+  const left = `${aLabel}(${first})`, right = `${bLabel}(${second})`;
+  const relation = first === second ? `${left}与${right}比和`
+    : isSheng(first, second) ? `${left}生${right}（主主动付出或事顺）`
+      : isSheng(second, first) ? `${right}生${left}（事来就我、得助）`
+        : isKe(first, second) ? `${left}克${right}（主可掌控但须费力）` : `${right}克${left}（外境/事体施压受阻）`;
+  return relation + (getOppositePalace(aNum) === bNum ? '兼对宫相冲' : '');
 }
 
-/**
- * 按用户问题与当前背景自动定位奇门遁甲「日干主位 + 时干事体 + 事项核心用神」落宫及其宫间生克链。
- */
 export function resolveQimenMatterFocus(
-  question: string,
-  gongs: readonly QimenGongLike[],
-  voidBranches: readonly string[] = [],
-  zhiFu?: string,
-  ganzhi?: { day?: string; hour?: string },
+  question: string, gongs: readonly QimenGongLike[], voidBranches: readonly string[] = [],
+  zhiFu?: string, ganzhi?: { day?: string; hour?: string },
 ) {
-  const ctx = parseQuestionContext(question);
-  const intent = ctx.qimenMatterIntent;
-
-  const getStars = (g: QimenGongLike): string[] =>
-    [g.tianPan?.star, g.tianPan?.companionStar, g.jiuXing?.star].filter((s): s is string => Boolean(s));
-  const hasStarMatch = (g: QimenGongLike, predicate: (star: string) => boolean) =>
-    getStars(g).some(predicate);
-
-  const findByGanZhi = (gz: string | undefined) => {
-    if (!gz) return undefined;
-    const stem = gz[0];
-    const effective = stem === '甲' ? getDunJiaStem(gz) : stem;
-    return gongs.find(
-      (g) =>
-        (g.gong ?? g.palaceNumber) !== 5 &&
-        (g.tianPan?.stem === effective
-          || g.tianPan?.companionStem === effective
-          || (stem === '甲' && Boolean(zhiFu) && hasStarMatch(g, (s) => s === zhiFu))),
-    );
+  const { qimenMatterIntent: intent } = parseQuestionContext(question);
+  const door = (text: string) => (gong: QimenGongLike) => gong.renPan?.door?.includes(text);
+  const stem = (text: string) => (gong: QimenGongLike) => hasStem(gong, text);
+  const star = (test: (name: string) => boolean) => (gong: QimenGongLike) => palaceNumber(gong) !== 5 && stars(gong).some(test);
+  const targets = {
+    wealth: [['求财门神（生门）', door('生')], ['资本本金（甲子戊）', stem('戊')]],
+    career: [['官禄就业（开门）', door('开')], ...(zhiFu ? [[`上级主事（${zhiFu}）`, star((name) => name === zhiFu)] as const] : [])],
+    relationship: [['姻缘媒合（六合）', (gong: QimenGongLike) => gong.shenPan?.god?.includes('六合')],
+      ['女方/阴方用神（乙奇）', stem('乙')], ['男方/夫星用神（庚金）', stem('庚')]],
+    health: [['病神所在（天芮星）', star((name) => name.includes('芮'))], ['良医医药（乙奇）', stem('乙')]],
+    academic: [['考试主星（天辅星）', star((name) => name.includes('辅'))], ['文书考卷（景门）', door('景')]],
+    travel: [['出行主门（开门）', door('开')]],
+  } as const;
+  const locate = (cycle?: string) => {
+    if (!cycle) return undefined;
+    const hidden = cycle[0] === '甲', effective = hidden ? getDunJiaStem(cycle) : cycle[0];
+    return gongs.find((gong) => palaceNumber(gong) !== 5
+      && (hasStem(gong, effective) || (hidden && zhiFu && stars(gong).includes(zhiFu))));
   };
-
-  const dayStem = ganzhi?.day?.[0];
-  const hourStem = ganzhi?.hour?.[0];
-  const dayGong = findByGanZhi(ganzhi?.day);
-  const hourGong = findByGanZhi(ganzhi?.hour);
-
-  const targets: Array<{ label: string; test: (g: QimenGongLike) => boolean }> = [];
-  if (intent === 'wealth') {
-    targets.push({ label: '求财门神（生门）', test: (g) => g.renPan?.door?.includes('生') ?? false });
-    targets.push({ label: '资本本金（甲子戊）', test: (g) => g.tianPan?.stem === '戊' || g.tianPan?.companionStem === '戊' });
-  } else if (intent === 'career') {
-    targets.push({ label: '官禄就业（开门）', test: (g) => g.renPan?.door?.includes('开') ?? false });
-    if (zhiFu) {
-      targets.push({ label: `上级主事（${zhiFu}）`, test: (g) => (g.gong ?? g.palaceNumber) !== 5 && hasStarMatch(g, (s) => s === zhiFu) });
-    }
-  } else if (intent === 'relationship') {
-    targets.push({ label: '姻缘媒合（六合）', test: (g) => g.shenPan?.god?.includes('六合') ?? false });
-    targets.push({ label: '女方/阴方用神（乙奇）', test: (g) => g.tianPan?.stem === '乙' || g.tianPan?.companionStem === '乙' });
-    targets.push({ label: '男方/夫星用神（庚金）', test: (g) => g.tianPan?.stem === '庚' || g.tianPan?.companionStem === '庚' });
-  } else if (intent === 'health') {
-    targets.push({ label: '病神所在（天芮星）', test: (g) => (g.gong ?? g.palaceNumber) !== 5 && hasStarMatch(g, (s) => s.includes('芮')) });
-    targets.push({ label: '良医医药（乙奇）', test: (g) => g.tianPan?.stem === '乙' || g.tianPan?.companionStem === '乙' });
-  } else if (intent === 'academic') {
-    targets.push({ label: '考试主星（天辅星）', test: (g) => (g.gong ?? g.palaceNumber) !== 5 && hasStarMatch(g, (s) => s.includes('辅')) });
-    targets.push({ label: '文书考卷（景门）', test: (g) => g.renPan?.door?.includes('景') ?? false });
-  } else if (intent === 'travel') {
-    targets.push({ label: '出行主门（开门）', test: (g) => g.renPan?.door?.includes('开') ?? false });
-  }
-
-  const formatGongLine = (label: string, gong: QimenGongLike) => {
-    const tStem = gong.tianPan?.stem ?? '';
-    const dStem = gong.diPan?.stem ?? '';
-    const pair = tStem && dStem ? `${tStem}+${dStem}` : '';
-    const patternHit = pair
-      ? selectQimenClassics({ stemPairs: [pair] }).find(isPublishableClassicExcerpt)
-      : undefined;
-    const num = gong.gong ?? gong.palaceNumber;
-    const branches: string[] =
-      gong.diZhi ?? (num ? Object.entries(branchPalaces).filter(([, p]) => p === num).map(([b]) => b) : []);
-    const isVoid =
-      gong.isVoid ||
-      gong.isEmpty ||
-      branches.some((z: string) => voidBranches.includes(z));
-    const starDisplay = [...new Set(getStars(gong))].join('/');
-    const tags = [
-      gong.shenPan?.god,
-      starDisplay,
-      gong.renPan?.door,
-      pair ? `天盘${tStem}加地盘${dStem}` : '',
-      patternHit ? `【${patternHit.title.replace(/^[^（]+（|）$/gu, '')}】` : '',
-      isVoid ? '逢空亡' : '',
-      gong.horse ? '带驿马' : '',
-    ]
-      .filter(Boolean)
-      .join(' · ');
-    const pName = gong.name ?? gong.palaceName;
-    const palaceDesc = pName ? `落${pName}` : num ? `落${num}宫` : '落宫';
-    return `- ${label}${palaceDesc}：${tags}`;
+  const day = locate(ganzhi?.day), hour = locate(ganzhi?.hour);
+  const matter = (intent ? targets[intent] : []).flatMap(([label, test]) => {
+    const gong = gongs.find(test);
+    return gong ? [{ label, gong }] : [];
+  });
+  const show = (label: string, gong: QimenGongLike) => {
+    const heaven = gong.tianPan?.stem, earth = gong.diPan?.stem, number = palaceNumber(gong);
+    const pair = heaven && earth ? heaven + '+' + earth : undefined;
+    const excerpt = pair ? selectQimenClassics({ stemPairs: [pair] }).find(isPublishableClassicExcerpt) : undefined;
+    const branches = gong.diZhi ?? Object.keys(branchPalaces).filter((branch) => branchPalaces[branch] === number);
+    const isVoid = gong.isVoid || gong.isEmpty || branches.some((branch) => voidBranches.includes(branch));
+    const tags = [gong.shenPan?.god, [...new Set(stars(gong))].join('/'), gong.renPan?.door,
+      pair && `天盘${heaven}加地盘${earth}`, excerpt && `【${excerpt.title.replace(/^[^（]+（|）$/gu, '')}】`,
+      isVoid && '逢空亡', gong.horse && '带驿马'].filter(Boolean).join(' · ');
+    const name = gong.name ?? gong.palaceName;
+    return `- ${label}落${name || (number ? number + '宫' : '宫')}：${tags}`;
   };
-
-  const lines: string[] = [];
-  if (dayGong && dayStem) lines.push(formatGongLine(`求测人/日干（${dayStem}）`, dayGong));
-  if (hourGong && hourStem) lines.push(formatGongLine(`事体/时干（${hourStem}）`, hourGong));
-
-  const matchedMatterGongs: Array<{ label: string; gong: QimenGongLike }> = [];
-  for (const t of targets) {
-    const gong = gongs.find(t.test);
-    if (!gong) continue;
-    matchedMatterGongs.push({ label: t.label, gong });
-    lines.push(formatGongLine(t.label, gong));
-  }
-
-  const pairNotes: string[] = [];
-  if (dayGong && hourGong) {
-    const r = describeQimenPalacePair('日干宫', dayGong, '时干宫', hourGong);
-    if (r) pairNotes.push(r);
-  }
-  if (dayGong && matchedMatterGongs[0]) {
-    const r = describeQimenPalacePair('日干宫', dayGong, matchedMatterGongs[0].label.split('（')[0]!, matchedMatterGongs[0].gong);
-    if (r) pairNotes.push(r);
-  }
-  if (pairNotes.length) {
-    lines.push(`- 主客与用神生克链：${pairNotes.join('；')}。`);
-  }
-
-  const primary = matchedMatterGongs[0]?.gong;
+  const primary = matter[0];
+  const relations = [day && hour && describePair('日干宫', day, '时干宫', hour),
+    day && primary && describePair('日干宫', day, primary.label.split('（')[0], primary.gong)].filter(Boolean);
   return {
-    text: lines.length ? `【事项用神落宫】\n${lines.join('\n')}` : '',
-    primaryPalace: primary?.gong ?? primary?.palaceNumber,
+    text: formatSections([{ title: '事项用神落宫', lines: [
+      day && ganzhi?.day?.[0] && show(`求测人/日干（${ganzhi.day[0]}）`, day),
+      hour && ganzhi?.hour?.[0] && show(`事体/时干（${ganzhi.hour[0]}）`, hour),
+      ...matter.map(({ label, gong }) => show(label, gong)),
+      relations.length > 0 && `- 主客与用神生克链：${relations.join('；')}。`,
+    ] }]),
+    primaryPalace: primary && palaceNumber(primary.gong),
   };
 }
 
-export function buildQimenMatterFocusSection(...args: Parameters<typeof resolveQimenMatterFocus>): string {
-  return resolveQimenMatterFocus(...args).text;
+export const buildQimenMatterFocusSection = (...args: Parameters<typeof resolveQimenMatterFocus>): string =>
+  resolveQimenMatterFocus(...args).text;
+
+function patternBalance(rec: DigestRecord): string | undefined {
+  if (!Array.isArray(rec.jiuGongGe)) return undefined;
+  const { globalConstraints, damagedGoodPalaces, badRescuePalaces } = analyzeQimenPatternRelations(rec as unknown as QimenData);
+  const first = badRescuePalaces[0];
+  const damaged = damagedGoodPalaces.slice(0, 2).map((item) =>
+    `${item.palaceName}${item.verdict}（${item.goodPatterns.join('、')}遇${item.negativeFactors.slice(0, 2).join('、')}）`).join('；');
+  const balance = kvLines([
+    ['全局约束', globalConstraints.slice(0, 2).join('；')], ['吉格折损', damaged],
+    [first?.hasRescue ? '凶格救应' : '凶象无明救', !damaged && first
+      ? first.palaceName + first.badPatterns.join('、') + (first.hasRescue ? `得${first.rescueFactors.slice(0, 2).join('、')}通关` : '') : undefined],
+  ]);
+  return balance.length ? balance.join('｜') + '。' : undefined;
 }
 
 export function digestQimen(rec: DigestRecord): string[] {
   if (typeof rec.juShu !== 'number' || typeof rec.zhiFu !== 'string' || typeof rec.zhiShi !== 'string') return [];
-  const lines: string[] = [];
-  const dun = rec.isYangDun ? `阳遁${rec.juShu ?? ''}局` : `阴遁${rec.juShu ?? ''}局`;
-  const rawTags = Array.isArray(rec.patternTags) ? (rec.patternTags as string[]) : [];
-  const simplifyQimenTag = (tag: string) =>
-    tag
-      .replace(/^三奇得（/, '三奇得吉门（')
-      .replace(/（[^（）]*（[^）]*）[^）]*）/gu, '')
-      .replace(/^([^（]+)（([^）]+)）$/u, '$1·$2')
-      .trim();
-  const tags = [...new Set(rawTags.map(simplifyQimenTag).filter(Boolean))];
-  const ev = rec.evidenceAnalysis as { timingFacts?: Array<{ promptText?: string }> } | undefined;
-  lines.push(
-    `局势总览：${dun}，值符 ${String(rec.zhiFu ?? '')}、值使 ${String(rec.zhiShi ?? '')}${tags.length ? `；要点：${tags.slice(0, 3).join('、')}` : ''}。`,
-  );
-  if (Array.isArray(rec.jiuGongGe)) {
-    const qmRel = analyzeQimenPatternRelations(rec as unknown as QimenData);
-    const balanceParts: string[] = [];
-    if (qmRel.globalConstraints.length) {
-      balanceParts.push(`全局约束：${qmRel.globalConstraints.slice(0, 2).join('；')}`);
-    }
-    if (qmRel.damagedGoodPalaces.length) {
-      balanceParts.push(
-        `吉格折损：${qmRel.damagedGoodPalaces.slice(0, 2).map((d) => `${d.palaceName}${d.verdict}（${d.goodPatterns.join('、')}遇${d.negativeFactors.slice(0, 2).join('、')}）`).join('；')}`,
-      );
-    } else if (qmRel.badRescuePalaces.length) {
-      const firstBad = qmRel.badRescuePalaces[0];
-      balanceParts.push(
-        firstBad.hasRescue
-          ? `凶格救应：${firstBad.palaceName}${firstBad.badPatterns.join('、')}得${firstBad.rescueFactors.slice(0, 2).join('、')}通关`
-          : `凶象无明救：${firstBad.palaceName}${firstBad.badPatterns.join('、')}`,
-      );
-    }
-    if (balanceParts.length) {
-      lines.push(`格局制衡：${balanceParts.join('｜')}。`);
-    }
-  }
-  const ying = ev?.timingFacts?.find((f) => f.promptText)?.promptText;
-  if (ying) lines.push(ying);
-  return lines;
+  const tags = [...new Set(arrayField<string>(rec.patternTags).map((tag) => tag.replace(/^三奇得（/, '三奇得吉门（')
+    .replace(/（[^（）]*（[^）]*）[^）]*）/gu, '').replace(/^([^（]+)（([^）]+)）$/u, '$1·$2').trim()).filter(Boolean))].slice(0, 3);
+  const evidence = rec.evidenceAnalysis as { timingFacts?: Array<{ promptText?: string }> } | undefined;
+  return digestFields([
+    ['局势总览', `${rec.isYangDun ? '阳遁' : '阴遁'}${rec.juShu}局，值符 ${rec.zhiFu}、值使 ${rec.zhiShi}${tags.length ? `；要点：${tags.join('、')}` : ''}。`],
+    ['格局制衡', patternBalance(rec)], ['', evidence?.timingFacts?.find((fact) => fact.promptText)?.promptText],
+  ]);
 }
 
 export function digestQimenLifetime(rec: DigestRecord): string[] {
-  const lines: string[] = [];
-  const base = rec.baseChart as { isYangDun?: boolean; juShu?: number; zhiFu?: string; zhiShi?: string } | undefined;
-  const markers = Array.isArray(rec.personalMarkers)
-    ? (rec.personalMarkers as Array<{ palaceName?: string; traditionalSignificance?: string }>)
-    : [];
-  if (base) {
-    lines.push(
-      `终身盘骨架：${base.isYangDun ? `阳遁${base.juShu ?? ''}局` : `阴遁${base.juShu ?? ''}局`}，值符 ${base.zhiFu ?? ''}、值使 ${base.zhiShi ?? ''}。`,
-    );
-  }
-  if (markers.length) {
-    lines.push(
-      `个人核心落宫：${markers.slice(0, 2).map((m) => `${m.palaceName ?? ''}（${m.traditionalSignificance ?? ''}）`).join('；')}。`,
-    );
-  }
-  return lines;
+  const dun = (rec.baseChart as { isYangDun?: boolean } | undefined)?.isYangDun ? '阳遁' : '阴遁';
+  const markers = arrayField<{ palaceName?: string; traditionalSignificance?: string }>(rec.personalMarkers)
+    .slice(0, 2).map((marker) => `${marker.palaceName ?? ''}（${marker.traditionalSignificance ?? ''}）`).join('；');
+  return extractDigest({ ...rec, dun, markers }, rules.qimenLifetime);
 }

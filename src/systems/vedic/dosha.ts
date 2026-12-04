@@ -1,3 +1,4 @@
+import doshaData from './dosha-tables.json';
 import { normalizeDegrees as normalizeDeg, zodiacSignIndex as signOf } from '../astronomy/circle-math';
 import { timestampToJulianDay } from '../astronomy/ephemeris';
 import type { Zodiac } from 'caelus';
@@ -8,33 +9,19 @@ import { normalizeVedicReferenceTime } from './ephemeris-range';
 
 type NatalGrahas = Record<GrahaKey, { signIndex: number; lon: number; isCombust?: boolean }>;
 
-const MANGALIK_WEIGHTS: Readonly<Partial<Record<number, number>>> = {
-  1: 1.5, 2: 1, 4: 1.5, 7: 2, 8: 2, 12: 1.5,
-};
-const MARS_HOUSE_EXEMPTIONS: Readonly<Partial<Record<number, readonly number[]>>> = {
-  2: [2, 5], 4: [0, 7], 7: [9, 3], 8: [8, 11], 12: [1, 6],
-};
+const MANGALIK_WEIGHTS: Readonly<Partial<Record<number, number>>> = doshaData.MANGALIK_WEIGHTS as Readonly<Partial<Record<number, number>>>;
+const MARS_HOUSE_EXEMPTIONS: Readonly<Partial<Record<number, readonly number[]>>> = doshaData.MARS_HOUSE_EXEMPTIONS as Readonly<Partial<Record<number, readonly number[]>>>;
 const KENDRAS = [1, 4, 7, 10];
 const JUPITER_ASPECTS = [1, 5, 7, 9];
 const SATURN_ASPECTS = [1, 3, 7, 10];
-const SATURN_VEDHA: Readonly<Partial<Record<number, number>>> = { 3: 12, 12: 3, 6: 9, 9: 6, 11: 5, 5: 11 };
+const SATURN_VEDHA: Readonly<Partial<Record<number, number>>> = doshaData.SATURN_VEDHA as Readonly<Partial<Record<number, number>>>;
 const SATURN_BENEFIC_HOUSES = [3, 6, 11];
 
-export const MANGALIK_SEVERITY_LABELS = {
-  none: '未触发', low: '轻度', medium: '中度', high: '重度', mitigated: '部分缓和', cancelled: '严格豁免',
-} as const;
+export const MANGALIK_SEVERITY_LABELS = doshaData.MANGALIK_SEVERITY_LABELS;
 type ManglikSeverity = keyof typeof MANGALIK_SEVERITY_LABELS;
 type ManglikExemption = Readonly<{ id: string; label: string; effect: 'cancelled' | 'mitigated' }>;
 
-const MANGALIK_EXEMPTIONS = {
-  mars_own_or_exalted: '火星入本垣或曜升',
-  mars_friendly_or_special_signs: '火星落友星座或符合宫座特免',
-  jupiter_aspect_or_conjunct: '木星与火星同宫或以特殊相位投射火星',
-  venus_aspect_or_conjunct: '金星与火星同宫、对望或有力驻守命宫与第七宫之一',
-  mars_is_yogakaraka_or_lagna_lord: '火星为全吉主星或命宫主星',
-  strong_benefics_in_kendra_or_moon: '月木成四正关系',
-  saturn_aspect_on_mars: '土星同宫或以特殊相位制衡火星或第七宫',
-} as const;
+const MANGALIK_EXEMPTIONS = doshaData.MANGALIK_EXEMPTIONS;
 
 export interface ManglikResult {
   hits: { from: 'lagna' | 'moon' | 'venus'; house: number; weight: number }[];
@@ -121,19 +108,11 @@ function evaluateManglik(grahas: NatalGrahas, lagnaSign: number, includeHouse2: 
   };
 }
 
-export const KALA_SARPA_NAMES = [
-  'Ananta', 'Kulika', 'Vasuki', 'Shankhapala', 'Padma', 'Mahapadma',
-  'Takshaka', 'Karkotaka', 'Shankhachuda', 'Ghataka', 'Vishadhara', 'Sheshnag',
-] as const;
+export const KALA_SARPA_NAMES = doshaData.KALA_SARPA_NAMES as readonly string[];
 
-const KALA_SARPA_ZH_NAMES = [
-  '无尽蛇', '俱利迦蛇', '婆苏吉蛇', '商迦波罗蛇', '莲花蛇', '大莲花蛇',
-  '德叉迦蛇', '迦尔科吒迦蛇', '商迦丘荼蛇', '伽塔迦蛇', '毗沙陀罗蛇', '舍沙蛇',
-] as const;
+const KALA_SARPA_ZH_NAMES = doshaData.KALA_SARPA_ZH_NAMES as readonly string[];
 
-export const KALA_SARPA_STATUS_LABELS = {
-  none: '未成局', partial: '部分成局', full_with_conjunction: '成局且有合轴', full_strict: '严格成局',
-} as const;
+export const KALA_SARPA_STATUS_LABELS = doshaData.KALA_SARPA_STATUS_LABELS;
 
 export function evaluateKalaSarpa(
   longitudes: Record<(typeof ASHTAKAVARGA_PLANETS)[number] | 'rahu', number>,
@@ -188,20 +167,19 @@ const SADE_SATI_PHASES = { 12: 'rising', 1: 'peak', 2: 'setting' } as const;
 const DHAIYA_TYPES = { 4: 'kantaka_shani', 8: 'ashtama_shani' } as const;
 const JUPITER_VEDHA = { 2: 12, 5: 4, 7: 3, 9: 10, 11: 8 } as const;
 
-export const SADE_SATI_LABELS = { rising: '初入期', peak: '顶峰期', setting: '收尾期' } as const;
-export const DHAIYA_LABELS = { kantaka_shani: '四宫小土星期', ashtama_shani: '八宫小土星期' } as const;
-export const TRANSIT_OUTLOOK_LABELS = { benefic: '吉位', mixed: '调整位', challenging: '承压位' } as const;
-export const TRANSIT_WEIGHT_LABELS = { supportive: '吉点有力', neutral: '吉点平常', weak: '吉点偏弱' } as const;
+export const SADE_SATI_LABELS = doshaData.SADE_SATI_LABELS;
+export const DHAIYA_LABELS = doshaData.DHAIYA_LABELS;
+export const TRANSIT_OUTLOOK_LABELS = doshaData.TRANSIT_OUTLOOK_LABELS;
+export const TRANSIT_WEIGHT_LABELS = doshaData.TRANSIT_WEIGHT_LABELS;
 
 export function evaluateGochara(
   grahas: NatalGrahas,
   lagnaSign: number,
   ashtakavarga: ReturnType<typeof calculateAshtakavarga>,
-  options: { referenceTime?: string; currentTime?: string; zodiac?: Zodiac; nodeModel?: NodeModel; dashaLord?: GrahaKey | null; antarKey?: GrahaKey | null; allowLegacyReferenceTime?: boolean; legacyDoubleTransit?: boolean } = {},
+  options: { referenceTime?: string; currentTime?: string; zodiac?: Zodiac; nodeModel?: NodeModel; dashaLord?: GrahaKey | null; antarKey?: GrahaKey | null } = {},
 ) {
   const referenceTime = normalizeVedicReferenceTime(
-    options.referenceTime ?? options.currentTime ?? Date.now(),
-    options.allowLegacyReferenceTime,
+    options.referenceTime ?? options.currentTime ?? Date.now()
   );
   const targetJd = timestampToJulianDay(Date.parse(referenceTime));
   const zodiac = options.zodiac ?? 'sidereal:lahiri';
@@ -264,9 +242,7 @@ export function evaluateGochara(
     const lon = transitLon(body), signIndex = signOf(lon);
     return { lon, signIndex, houseFromMoon: relativeHouse(signIndex, moonSign), houseFromLagna: relativeHouse(signIndex, lagnaSign) };
   };
-  const doubleTransit = options.legacyDoubleTransit
-    ? dashaLord !== null && dashaLord !== 'jupiter' && [1, 7].includes(relativeHouse(signOf(transitLon(dashaLord)), jupiter.signIndex))
-    : [doubleTransitTargets.maha, doubleTransitTargets.antar, ...doubleTransitTargets.houses].some((target) => target?.active);
+  const doubleTransit = [doubleTransitTargets.maha, doubleTransitTargets.antar, ...doubleTransitTargets.houses].some((target) => target?.active);
   const strongSupport = natalActivation && jupiterOutlook === 'benefic' && jupiter.bavBindus >= 4;
   const dashaTransitSynergy = strongSupport && !vedhaActive ? 'strong_auspicious'
     : strongSupport ? 'activated'
@@ -287,10 +263,3 @@ export function evaluateGochara(
   } as const;
 }
 
-/** Project a recomputed pre-B2 Gochara onto its saved JSON contract. */
-export function legacyGocharaProjection(gochara: ReturnType<typeof evaluateGochara>) {
-  const { nodes, saturn, dasha, ...rest } = gochara;
-  const { vedhaHouse, vedhaActive, vedhaPlanets, vedhaKind, ...oldSaturn } = saturn;
-  const { antarLord, doubleTransitTargets, ...oldDasha } = dasha;
-  return { ...rest, saturn: oldSaturn, dasha: oldDasha };
-}

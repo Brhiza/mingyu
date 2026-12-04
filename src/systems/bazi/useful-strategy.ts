@@ -1,3 +1,5 @@
+import tables from './data/useful-strategy-tables.json';
+import { pillarPositions as positions } from './pillar-labels';
 import { JIN_SHEN_USEFUL_RULE } from './special-patterns';
 import { SHENG_MAP } from '../ganzhi-foundation';
 import type { BaziPillar, PillarName } from './pillars';
@@ -7,12 +9,8 @@ import type { resolveClimate } from './climate-decision';
 import { stemElementOf } from './natal-facts';
 
 type Pillars = Record<PillarName, BaziPillar>;
-const positions: PillarName[] = ['year', 'month', 'day', 'hour'];
 const generates: Record<string, string> = SHENG_MAP;
-const bridges = [
-  { elements: ['水', '火'], bridge: '木' }, { elements: ['木', '金'], bridge: '水' },
-  { elements: ['木', '土'], bridge: '火' }, { elements: ['土', '水'], bridge: '金' }, { elements: ['金', '火'], bridge: '土' },
-] as const;
+const { bridges } = tables;
 
 /** 司权及病药排序只调整当前有利集合；通关是关系候选，不替代实际作用核验。 */
 export function buildUsefulStrategy(pillars: Pillars, strength: ReturnType<typeof buildDayMasterStrength>, pattern: ReturnType<typeof summarizePattern>, commanderStem: string, climate: ReturnType<typeof resolveClimate>) {

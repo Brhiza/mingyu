@@ -1,6 +1,6 @@
 import { SolarDay } from 'tyme4ts';
 import { getSixtyCycleIndex, getSixtyCycleName } from '../ganzhi-foundation';
-import type { CivilDateTimeParts } from '../huangji/civil-time';
+import type { CivilDateTimeParts } from '../shared/civil-time';
 
 const anchor = SolarDay.fromYmd(2000, 1, 7); // 甲子日
 

@@ -1,8 +1,7 @@
-import * as React from 'react';
 import { ChevronRight, Code2, ExternalLink, Heart, ShieldCheck } from 'lucide-react';
 import pkg from '../../../../package.json';
 import { APP_NAME, APP_SEAL_CHAR, APP_SLOGAN, MERIT_BOX_URL } from '../../../brand-config';
-import { Badge, Button } from '../../../components/ui';
+import { Badge, Button } from '../../../components/ui/index';
 
 export interface SettingsAboutTabProps {
   onCloseModal: () => void;
@@ -70,34 +69,17 @@ export function SettingsAboutTab({
       </section>
 
       <section className="divide-y divide-[var(--border-soft)] overflow-hidden rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)]">
-        <a
-          href={REPO_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex min-h-[44px] items-center justify-between gap-2 px-3.5 py-2.5 text-xs font-bold text-[var(--text-strong)] no-underline transition-colors hover:bg-[var(--state-hover-surface)]"
-        >
+        {[
+          { url: REPO_URL, label: '开源仓库（GitHub · MIT）', Icon: Code2 },
+          { url: MERIT_BOX_URL, label: '功德箱', Icon: Heart },
+        ].map(({ url, label, Icon }) => url && <a key={label} href={url} target="_blank" rel="noopener noreferrer"
+          className="flex min-h-[44px] items-center justify-between gap-2 px-3.5 py-2.5 text-xs font-bold text-[var(--text-strong)] no-underline transition-colors hover:bg-[var(--state-hover-surface)]">
           <span className="flex items-center gap-2.5">
-            <Code2 className="h-4 w-4 shrink-0 text-[var(--accent-strong)]" aria-hidden="true" />
-            <span>开源仓库（GitHub · MIT）</span>
+            <Icon className="h-4 w-4 shrink-0 text-[var(--accent-strong)]" aria-hidden="true" />
+            <span>{label}</span>
           </span>
           <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
-        </a>
-
-        {MERIT_BOX_URL ? (
-          <a
-            href={MERIT_BOX_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex min-h-[44px] items-center justify-between gap-2 px-3.5 py-2.5 text-xs font-bold text-[var(--text-strong)] no-underline transition-colors hover:bg-[var(--state-hover-surface)]"
-          >
-            <span className="flex items-center gap-2.5">
-              <Heart className="h-4 w-4 shrink-0 text-[var(--accent-strong)]" aria-hidden="true" />
-              <span>功德箱</span>
-            </span>
-            <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
-          </a>
-        ) : null}
-
+        </a>)}
         <button
           type="button"
           onClick={() => {

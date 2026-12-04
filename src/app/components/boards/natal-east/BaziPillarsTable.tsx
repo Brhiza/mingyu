@@ -1,0 +1,160 @@
+import { useState, type ReactNode } from 'react';
+import { pillarLabels, pillarPositions } from '../../../../systems/bazi/pillar-labels';
+import { buildPillarFact } from '../../../../systems/bazi/pillars';
+import { getYearSixtyCycle } from '../../../../systems/ganzhi-foundation';
+import { BoardTabs, DataTable } from '../shared/BoardLayout';
+import { TermTrigger } from '../shared/BoardPrimitives';
+import { getWuxing } from '../shared/wuxing';
+import { getShenshaTone, groupShenshaByPosition, isPillar, type BaziPillarData } from './bazi-data';
+import type { BaziFortune } from './BaziFortuneFlow';
+
+interface DisplayColumn {
+  key: string;
+  label: string;
+  caption?: string;
+  pillar: BaziPillarData;
+  isDay?: boolean;
+  isUnknown?: boolean;
+  isFortune?: boolean;
+  isFortuneStart?: boolean;
+  shensha: string[];
+}
+
+export function BaziTerm({ label, query = label, className, wuxing }: {
+  label: string; query?: string; className?: string; wuxing?: string;
+}) {
+  if (!label || label === '—' || label === '无') return <span className={className ?? 'text-muted-foreground'}>{label || '—'}</span>;
+  const trigger = <TermTrigger label={label} query={query} className={className} fallback={{ category: '八字' }} />;
+  return wuxing ? <span data-wuxing={wuxing}>{trigger}</span> : trigger;
+}
+
+function columnTone(column: DisplayColumn) {
+  return [
+    column.isDay && 'bg-ring-soft',
+    column.isFortune && 'min-w-[76px] bg-muted',
+    column.isFortuneStart && 'shadow-[inset_2px_0_var(--accent)]',
+  ].filter(Boolean).join(' ');
+}
+
+function PillarValue({ column }: { column: DisplayColumn }) {
+  const { pillar, isUnknown, isDay } = column;
+  return <div className={`grid justify-items-center gap-1 py-2 ${isUnknown ? 'opacity-70' : ''}`}>
+    {isUnknown ? <span className="text-xs">未定</span> : <BaziTerm label={pillar.tenGod ?? (isDay ? '日主' : '—')} className="text-xs" />}
+    {(isUnknown ? ['未', '知'] : [pillar.gan, pillar.zhi]).map((char, index) => isUnknown ? <span key={index} className="font-serif text-2xl">{char}</span> : <BaziTerm key={index}
+      label={char} className="font-serif text-2xl font-bold" wuxing={getWuxing(index ? pillar.branchElement : pillar.stemElement) ?? getWuxing(char)} />)}
+    {isUnknown ? <span className="text-xs">三柱</span> : <BaziTerm label={pillar.hiddenStems?.[0]?.tenGod ?? '—'} className="text-xs text-muted-foreground" />}
+  </div>;
+}
+
+function HiddenStems({ column, visibleStems }: { column: DisplayColumn; visibleStems: ReadonlySet<string> }) {
+  const hidden = column.isUnknown ? [] : column.pillar.hiddenStems ?? [];
+  if (!hidden.length) return <span className="bazi-shensha-empty text-xs text-muted-foreground">{column.isUnknown ? '—' : '无'}</span>;
+  return <div className="grid justify-items-center gap-1">
+    {hidden.map(({ stem, tenGod }) => (
+      <div className="bazi-hidden-item flex items-baseline justify-center gap-0.5 whitespace-nowrap" key={stem}>
+        <BaziTerm label={stem} className="bazi-hidden-stem font-serif font-bold" wuxing={getWuxing(stem)} />
+        <BaziTerm label={tenGod} className="bazi-hidden-god text-xs text-muted-foreground" />
+        {visibleStems.has(stem) && <span className="bazi-stem-revealed rounded bg-ring-soft px-0.5 text-[10px] font-bold text-primary-strong" title={`${stem}已透出至原局天干`}>透</span>}
+      </div>
+    ))}
+  </div>;
+}
+
+export function BaziPillarsTable({ flow, hideHour }: { flow: BaziFortune; hideHour: boolean }) {
+  const [mode, setMode] = useState<'natal' | 'cycle' | 'full'>('full');
+  const { chart, located, activeCycle, annualPillar, selectedCycle, startAge, year, month, months, locatedDay, activeDay, activeHour } = flow;
+  const fortuneShenshaLayers = located?.shensha?.layers ?? [];
+  const shenshaByPos = groupShenshaByPosition(chart.shensha?.entries);
+  const displayColumns: DisplayColumn[] = pillarPositions.map((key) => {
+    const isDay = key === 'day', isUnknown = key === 'hour' && hideHour;
+    return { key, label: pillarLabels[key], pillar: chart.pillars[key], isDay, isUnknown,
+      caption: isDay ? '日主' : isUnknown ? '未知' : undefined,
+      shensha: isUnknown ? [] : (shenshaByPos[key] ?? []),
+    };
+  });
+  const visibleStems = new Set(displayColumns.filter(({ isUnknown }) => !isUnknown).map(({ pillar }) => pillar.gan));
+
+  if (mode !== 'natal' && flow.hasFortune) {
+    const dmGan = chart.pillars.day?.gan ?? '';
+    const annualGanZhi = year ? getYearSixtyCycle(year) : annualPillar?.ganZhi ?? '';
+    const monthGanZhi = months[month]?.ganZhi ?? located?.month?.ganZhi ?? '';
+    const make = (ganZhi?: string, historical?: BaziPillarData, matches = true) =>
+      ganZhi && historical?.ganZhi === ganZhi && matches ? historical : ganZhi && dmGan ? buildPillarFact(ganZhi, dmGan) : undefined;
+    const sameYear = located?.flowYear === year;
+    const sameDay = locatedDay === activeDay?.key;
+    const cyclePillar = activeCycle?.pillar ?? make(activeCycle?.ganZhi) ?? located?.cycle?.pillar;
+    const yearPillar = make(annualGanZhi, located?.year, sameYear) ?? (isPillar(annualPillar) ? annualPillar : undefined);
+    const monthPillar = make(monthGanZhi, located?.month, sameYear);
+    const dayPillar = make(activeHour?.dayGanZhi ?? activeDay?.ganZhi, located?.day, sameDay) ?? located?.day;
+    const hourPillar = make(activeHour?.ganZhi, located?.hour, sameDay) ?? located?.hour;
+    const fortuneColumns = [
+      { key: 'dayun', label: '大运', pillar: cyclePillar, layers: ['dayun', 'cycle'],
+        caption: activeCycle ? `${startAge + selectedCycle * 10}岁` : undefined },
+      { key: 'liunian', label: '流年', pillar: yearPillar, layers: ['year'],
+        caption: year ? `${year}年` : undefined },
+      { key: 'liuyue', label: '流月', pillar: monthPillar, layers: ['month'],
+        caption: monthPillar && `${monthGanZhi[1] ?? monthPillar.zhi}月` },
+      { key: 'liuri', label: '流日', pillar: dayPillar, layers: ['day'], caption: activeDay?.shortDate },
+      { key: 'liushi', label: '流时', pillar: hourPillar, layers: ['hour'],
+        caption: activeHour?.label ?? (hourPillar && `${hourPillar.zhi}时`) },
+    ];
+    for (const { key, label, pillar, layers, caption } of mode === 'cycle' ? fortuneColumns.slice(0, 1) : fortuneColumns) {
+      if (!pillar?.ganZhi) continue;
+      const layer = fortuneShenshaLayers.find(({ id, ganZhi }) => layers.includes(id) && ganZhi === pillar.ganZhi);
+      displayColumns.push({
+        key, label, caption, pillar,
+        shensha: (layer?.entries ?? []).slice(0, 6).map(({ name }) => name),
+        isFortune: true,
+        isFortuneStart: displayColumns.length === pillarPositions.length,
+      });
+    }
+  }
+
+  const hasExtra = displayColumns.length > pillarPositions.length;
+  const dayVoid = new Set(chart.pillars.day.voidBranches ?? []);
+  const rows: Array<{ label: string; cell: (column: DisplayColumn) => ReactNode }> = [
+    { label: '命式', cell: (column) => <PillarValue column={column} /> },
+    { label: '藏干', cell: (column) => <HiddenStems column={column} visibleStems={visibleStems} /> },
+    ...([
+      ['纳音', 'naYin'], ['自坐', 'selfLifeStage'], ['星运', 'lifeStage'],
+    ] as const).map(([label, field]) => ({
+      label, cell: (column: DisplayColumn) =>
+        <BaziTerm label={column.isUnknown ? '—' : column.pillar[field] ?? '—'} className="bazi-meta-btn text-xs text-content-secondary" />,
+    })),
+    { label: '空亡', cell: (column) => <>
+      <BaziTerm label={column.isUnknown ? '—' : column.pillar.voidBranches?.join('') || '无'} query="旬空" className="bazi-meta-btn text-xs text-content-secondary" />
+      {!column.isUnknown && !column.isDay && dayVoid.has(column.pillar.zhi) && (
+        <span className="bazi-void-hit-badge block rounded bg-ring-soft text-[10px] font-bold text-primary-strong" title={`${column.label}地支${column.pillar.zhi}落入日柱旬空`}>日空</span>
+      )}
+    </> },
+    { label: '神煞', cell: (column) => column.shensha.length ? (
+      <div className="bazi-shensha-list grid justify-items-center gap-1">
+        {column.shensha.map((name, index) =>
+          <BaziTerm label={name} key={`${name}-${index}`} className={`bazi-shensha-tag ${getShenshaTone(name)} wb-badge max-w-full !whitespace-normal`} />)}
+      </div>
+    ) : <span className="bazi-shensha-empty text-xs text-muted-foreground">{column.isFortune || column.isUnknown ? '—' : '无'}</span> },
+  ];
+
+  return <>
+    {flow.hasFortune && <div className="bazi-table-mode-bar">
+      <span className="bazi-table-mode-hint">{hasExtra ? mode === 'cycle' ? '四柱与大运' : '四柱与岁运' : '原局四柱'}</span>
+      <BoardTabs label="盘面显示列切换" active={mode} onSelect={setMode} options={[
+        { value: 'full', label: '含岁运' },
+        ...(activeCycle || located?.cycle?.pillar ? [{ value: 'cycle' as const, label: '四柱与大运' }] : []),
+        { value: 'natal', label: '仅四柱' },
+      ]} />
+    </div>}
+    <div className="table-scroll min-w-0 overflow-x-auto rounded-lg border border-border">
+      <DataTable aria-label={hasExtra ? '四柱与岁运并列命表' : '四柱八字表'}
+        className="bazi-pillars-table text-center text-xs"
+        rows={rows} rowKey={({ label }) => label} columns={[
+          { id: 'label', heading: '四柱', rowHeader: true, cell: ({ label }) => label },
+          ...displayColumns.map((column) => ({
+            id: column.key, className: `min-w-14 ${columnTone(column)}`,
+            heading: <>{column.label}<small className="block text-primary-strong">{column.caption ?? '\u00a0'}</small></>,
+            cell: ({ cell }: typeof rows[number]) => cell(column),
+          })),
+        ]} />
+    </div>
+  </>;
+}

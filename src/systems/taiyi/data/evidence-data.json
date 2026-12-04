@@ -1,0 +1,102 @@
+{
+  "TAIYI_COUNT_NATURES": {
+    "1": "杂阴",
+    "2": "纯阴",
+    "3": "纯阳",
+    "4": "杂阳",
+    "6": "纯阴",
+    "7": "杂阴",
+    "8": "杂阳",
+    "9": "纯阳",
+    "11": "阴中重阳",
+    "12": "下和",
+    "13": "杂重阳",
+    "14": "上和",
+    "16": "下和",
+    "17": "阴中重阳",
+    "18": "上和",
+    "19": "杂重阳",
+    "22": "纯阴",
+    "23": "次和",
+    "24": "杂重阴",
+    "26": "纯阴",
+    "27": "下和",
+    "28": "杂重阴",
+    "29": "次和",
+    "31": "杂重阳",
+    "32": "次和",
+    "33": "纯阳",
+    "34": "下和",
+    "37": "杂重阳",
+    "38": "下和",
+    "39": "纯阳"
+  },
+  "SCOPE_LABELS": {
+    "year": "年计",
+    "month": "月计",
+    "day": "日计",
+    "hour": "时计"
+  },
+  "conditionSources": {
+    "三门": ["《太乙金镜式经》卷四·推三门具不具", "《太乙统宗宝鉴》卷五·明三门具不具", "《太乙金镜式经》卷二·天目、主目与客目定义", "三门直使与太乙、文昌主目逐宫比较"],
+    "五将": ["《太乙金镜式经》卷四·推五将发不发", "《太乙金镜式经》卷三·推关法、推格法、推对法", "《太乙金镜式经》卷四·推主客相关法（二目五行制化单列）"],
+    "阴阳和": ["《太乙金镜式经》·推阴阳和不和", "太乙八宫与十六神正宫、间辰阴阳配算规则"]
+  },
+  "positionConditionSources": ["盘面宫位逐项比较", "太乙掩囚与将参中宫传统条件"],
+  "conditionStepIds": {
+    "三门": "three-gates",
+    "五将": "five-generals",
+    "阴阳和": "yin-yang-harmony"
+  },
+  "methodology": [
+    "先按所选计式独立计算积数、360周期余数、72/60数段、阴阳遁与七十二局；数段只用于复算，不替代尚未统一版本口径的元纪。",
+    "再按立成定位太乙、文昌、始击与主客算；定算立成采用六合定目、正间逐宫取算法，比较同宫结构并定位将参。",
+    "依所采用的《太乙金镜式经》直门法计算三门，按太乙与文昌主目判定主门具否，始击门位及客方专用门具另列。",
+    "依卷四三项发将条件记录始击掩击、文昌囚迫与主客四将同宫关；格、对及二目五行制化分别列示，不把不同章节的“关”合成一个条件。",
+    "按太乙八宫、两目正宫/间辰与主客算奇偶逐项配合，明确记录阴阳和不和。",
+    "计神和十六神只列为辅助定位，不覆盖局数、主客目与主客定算主线。",
+    "同时输出成立与不成立的结构，避免只罗列支持证据。",
+    "保留传统规则来源与现代实证边界，不生成分数、概率或绝对应期。"
+  ],
+  "factText": {
+    "position": {"limitation": "核心定位字段是七十二局立成与计神规则的计算事实，只限定太乙盘面取证位置，不单独证明现实吉凶、攻守结果、人物处境或固定应期"},
+    "force": {"limitation": "主客定算、算数属性与将参宫位是传统规则计算结果，只用于比较三方盘面条件，不直接证明现实胜负、行动成败、吉凶比例或人物强弱", "sources": ["《太乙金镜式经》卷二主客目逐宫取算与《武备志》卷一百六十九六合定目取算", "三方算数余数定位大将与大将乘三定位参将规则"]},
+    "sixteenGod": {"limitation": "十六神固定定位只作为太乙基础盘辅助索引，未结合具体类神和完整古法细目时不得单独生成现实结论"},
+    "condition": {"limitation": "掩、囚、三门、五将、阴阳和与将参中宫只证明盘面满足对应位置条件；传统动静或攻守解释须结合所问事项与现实资料，不代表必然结果"},
+    "calculationStep": {"limitation": "积数算式只证明本计积数如何折算360周期余数、72数段、60数段与七十二局；数段序号不等同于已经统一版本口径的元纪，也不证明传统解释有效性、现实胜负、吉凶比例、人物强弱或固定应期"},
+    "counterEvidence": {"limitation": "反证事实只记录掩、囚、三门、五将、阴阳和与主客将参中宫条件是否命中；未命中不代表现实有利，命中也不证明攻守、胜负或固定应期"},
+    "counterSummary": {"limitation": "反证汇总只说明传统条件覆盖情况；不得据命中数量生成吉凶总分、成功率、人物强弱或固定应期", "sources": ["掩、囚、三门、五将、阴阳和与主客将参中宫条件逐项汇总"]},
+    "limitation": {"limitation": "限制事实用于约束太乙四计、七十二局、主客定算和十六神可以支持的解释范围，不得被反向当作现实结果或概率证据"},
+    "summary": {"limitation": "太乙证据汇总只统计积数计算、核心定位、主客定算、十六神、三门五将阴阳和条件、反证与限制覆盖；不得按数量生成吉凶总分、成功率、人物强弱、攻守胜负或固定应期", "sources": ["太乙积数计算、核心定位、主客定算、十六神、条件、反证与限制事实逐项汇总"]}
+  },
+  "limitations": {
+    "traditional-model": {"type": "传统模型边界", "promptText": "七十二局立成、宫位、算数与十六神属于传统规则模型，不是现代统计预测模型", "sources": ["太乙七十二局立成与传统定位规则"]},
+    "evidence-scope": {"type": "实证范围边界", "promptText": "古籍与公开实现用于说明规则来源和交叉校验，不代表吉凶解释经过现代实证验证", "sources": ["传统文献与现代实证范围区分"]},
+    "classic-coverage": {"type": "古法覆盖边界", "promptText": "本盘是太乙基础盘的结构化计算，未覆盖全部古法细目，不得据此声称完整复原所有太乙法门", "sources": ["七十二局基础盘与古法细目范围对照"]},
+    "high-risk-output": {"type": "高风险输出边界", "promptText": "宫位、算数、掩囚及十六神不得换算为吉凶总分、成功率、匹配率、必然事件或唯一应期", "sources": ["盘面事实与现实结果分离原则"]}
+  },
+  "calculation": {
+    "entry": {"basis": "积数按三百六十数循环，余零按三百六十计；这里只记录周期余数，不命名为统一版本的入纪元数"},
+    "yuan": {"basis": "三百六十周期余数每七十二数分段；不据此宣称已经统一“元”的版本口径"},
+    "ji": {"basis": "三百六十周期余数每六十数分段；不据此宣称已经统一“纪”的版本口径"},
+    "bureau": {"basis": "积数按七十二局循环，余零按第七十二局计"},
+    "five-generals": {"operation": "按卷四三项发将条件核验始击掩击、文昌囚迫与主客四将同宫关；格、对及二目五行关系另列"},
+    "yin-yang-harmony": {"operation": "太乙八宫、两目正宫/间辰与主客算奇偶逐项配合", "sources": ["《太乙金镜式经·推阴阳和不和》", "太乙八宫与十六神正宫、间辰阴阳配算规则"]}
+  },
+  "positions": [["太乙","taiyi","七十二局太乙行宫立成表"],["文昌（主目）","wenChang","七十二局文昌位置立成表"],["始击（客目）","shiJi","七十二局始击位置立成表"],["计神","jiShen","本计阴阳遁与周期地支计神定位规则"]],
+  "sides": [["主","lord"],["客","guest"],["定","set"]],
+  "imprisonedEyes": "文昌",
+  "imprisonedGenerals": {"lordGeneral":"主大将","lordAssistant":"主参将","guestGeneral":"客大将","guestAssistant":"客参将"},
+  "expectedCoverage": {"steps":7,"positions":4,"sides":3,"gods":16,"conditions":7},
+  "prose": {"countNature":"（传统算数属性{nature}）","noNature":"（未列算数属性）","centerNote":"；将或参落中宫","force":"{side}算{count}{natureNote}；{side}大将第{generalPalace}宫，{side}参将第{assistantPalace}宫{centerNote}","sixteenGodSource":"太乙十六神固定定位表","timeScale":"{scope}只适用于对应时间尺度，年、月、日、时四计不得互相替代；月计按逐月节气换局，日、时计采用现代历法定位，不等同于逐项复原古籍历法常数、小余和气应链","timeScaleSource":"《太乙金镜式经》卷一年、月、日、时四计历法条文","summary":"证据链状态：{status}；核心定位{positionFactCount}项、主客定算{forceFactCount}项、十六神{sixteenGodFactCount}项、条件{conditionFactCount}项、反证{counterEvidenceCount}项、限制{limitationFactCount}项"},
+  "conditions": {
+    "掩": {"calculation":"始击{shiJiPosition}与太乙{taiyiPosition}比较","yes":"始击与太乙同宫，传统称掩；只作为客目与太乙位置重合的条件提示","no":"始击与太乙不同位，未形成掩的位置条件"},
+    "囚": {"calculation":"文昌{wenChangPosition}与太乙{taiyiPosition}比较；主将参第{lordGeneral}/{lordAssistant}宫、客将参第{guestGeneral}/{guestAssistant}宫与太乙第{taiyiPalace}宫逐项比较","yes":"{imprisonedRoles}与太乙同宫，传统称囚；只作为对应目将与太乙位置重合的条件提示","no":"文昌未与太乙同位，主客大小将均未与太乙同宫，未形成囚的位置条件"},
+    "主将参中宫": {"calculation":"主大将第{lordGeneral}宫、主参将第{lordAssistant}宫与中五宫比较","yes":"主大将或主参将落中宫，传统上提示主方行动条件受限，须结合现实条件复核，不直接断宜守或成败","no":"主大将与主参将均未落中宫"},
+    "客将参中宫": {"calculation":"客大将第{guestGeneral}宫、客参将第{guestAssistant}宫与中五宫比较","yes":"客大将或客参将落中宫，传统上提示客方行动条件受限，须结合现实条件复核，不直接断宜守或成败","no":"客大将与客参将均未落中宫"},
+    "三门": {"calculation":"积数{accumulatedValue}按二百四十周期、三十换门得直使{directGate}；按{gateScope}取门，始击（客目）门位单列","yes":"太乙与文昌（主目）均未临开、休、生门，三门具；主门位为{mainGateRolesText}，直使{directGate}；始击（客目）另临{guestGate}","no":"三门状态为{gateStatus}；主门位为{mainGateRolesText}，命中{blockedRoles}；始击（客目）另临{guestGate}，不得把门条件省略为胜负结论"},
+    "五将": {"calculation":"按{launchRule}{nayinNote}","yes":"始击无掩击、文昌无囚迫，主客四将未见同宫关，按卷四三项条件记为五将发；不直接断战果","no":"五将不发：{blocking}"},
+    "阴阳和": {"calculation":"{pairs}","yes":"太乙及上下二目与对应主客算逐项符合阳偶或阴奇，阴阳和；仍须结合长短与具体占题","no":"阴阳不和：{mismatched}"}
+  },
+  "conditionText": {"nayinNote":"；二目五行见文昌{hostPosition}（{hostElement}）、始击{guestPosition}（{guestElement}），相关判别为{relation}（{dayNayinSummary}）","nonDayNote":"；二目五行只记录文昌{hostPosition}属{hostElement}、始击{guestPosition}属{guestElement}，非日计未作日计纳音判层"}
+}

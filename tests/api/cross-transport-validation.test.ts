@@ -1,0 +1,470 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
+import test from 'node:test';
+import { streamAgentCompletion, type AiMessage } from '../../src/ai';
+import { packRepromptToken, unpackRepromptToken, type CompactableCalculationResult } from '../../src/core/compact';
+import { calculate, reprompt } from '../../src/core';
+import { getLichunYearBoundaries, getSolarTermBoundary } from '../../src/systems/calendar';
+import { getYearlyMonthWindows } from '../../src/systems/fortune/timeline';
+import { buildMethodSituationDigest } from '../../src/systems/situation-digest';
+import { localStaticDataset } from '../../src/systems/static-data-local';
+import { normalizeAgentToolInput } from '../../src/core/tool-input-normalizer';
+import { runAgentTurn } from '../../src/web/web-agent';
+import { fetchBuiltinAiStatus } from '../../src/web/web-ai';
+import worker from '../../src/worker';
+import { REMOTE_COMPACT_BYTES } from '../../src/core/worker-budget';
+
+const now = '2026-06-15T04:00:00Z';
+const explicitTime = '2026-06-15T04:02:00Z';
+const question = '排盘检验';
+const range = { start: now, end: '2026-06-15T04:00:02Z' };
+const flatBirth = { year: 1990, month: 5, day: 15, latitude: 0, longitude: 0, timezone: 0 };
+const assets = { async fetch(request: Request) {
+  const name = new URL(request.url).pathname.split('/').at(-1);
+  if (name !== 'bazi-climate-rules.json') return new Response(null, { status: 404 });
+  return Response.json(await localStaticDataset('bazi-climate-rules'));
+} };
+const env = { ASSETS: assets };
+
+function get(path: string, config = env, headers?: HeadersInit) {
+  return worker.fetch(new Request(`https://mingyu.example${path}`, { headers }), config);
+}
+
+function post(path: string, body: unknown, config = env, headers?: HeadersInit) {
+  return worker.fetch(new Request(`https://mingyu.example${path}`, {
+    method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers },
+    body: JSON.stringify(body),
+  }), config);
+}
+
+async function mcp(name: string, args: object, config = env, mode = 'router') {
+  const response = await post(`/mcp?mode=${mode}`, {
+    jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args },
+  }, config);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.ok(body.result, JSON.stringify(body));
+  return body.result.structuredContent;
+}
+
+test('五种点盘保存起盘依据，完整和 Compact 追问均拒绝改写时间戳', async () => {
+  for (const method of ['xiaoliuren', 'jinkoujue', 'liuren', 'meihua', 'liuyao'] as const) {
+    for (const divinationTime of [undefined, explicitTime]) {
+      const response = await post('/api/calculate', {
+        method, input: { question, currentTime: now, divinationTime, ...(method === 'liuyao' ? { liuyao: { method: 'manual', yaos: [6, 7, 8, 9, 7, 8] } } : {}) },
+      });
+      assert.equal(response.status, 200, method);
+      const saved = await response.json() as CompactableCalculationResult;
+      assert.ok(saved.timeBasis, method);
+      const request = { method, question: '追问', currentTime: '2030-01-01T00:00:00Z' };
+      assert.equal((await post('/api/prompt', { ...request, result: saved })).status, 200, method);
+      const tampered = { ...saved, data: { ...saved.data, timestamp: Number(saved.data.timestamp) + 60_000 } };
+      for (const source of [{ result: tampered }, { repromptToken: await packRepromptToken(tampered) }]) {
+        const blocked = await post('/api/prompt', { ...request, ...source });
+        assert.equal(blocked.status, 400, method);
+        assert.equal((await blocked.json()).code, 'REPROMPT_SNAPSHOT_TAMPERED', method);
+      }
+      const { timeBasis: _, ...legacy } = saved;
+      for (const source of [{ result: legacy }, { repromptToken: await packRepromptToken(legacy) }]) {
+        const blocked = await post('/api/prompt', { ...request, ...source });
+        assert.equal(blocked.status, 400, method);
+        assert.equal((await blocked.json()).code, 'REPROMPT_SNAPSHOT_TAMPERED', method);
+      }
+    }
+  }
+});
+
+test('大六壬和金口诀真太阳时分别核验实际时刻与校正后时钟', async () => {
+  for (const method of ['liuren', 'jinkoujue'] as const) {
+    const response = await post('/api/calculate', {
+      method, input: { question, currentTime: now, divinationTime: explicitTime, [method]: { timeStandard: 'true-solar', longitude: 75 } },
+    });
+    const saved = await response.json();
+    assert.notEqual(saved.data.timestamp, Date.parse(explicitTime));
+    await reprompt({ method, question, result: saved });
+    const wrongClock = structuredClone(saved);
+    wrongClock.data.timestamp += 1000;
+    await assert.rejects(() => reprompt({ method, question, result: wrongClock }), { code: 'REPROMPT_SNAPSHOT_TAMPERED' });
+    const wrongActual = structuredClone(saved);
+    wrongActual.data.timeContext.referenceTimestamp += 1000;
+    wrongActual.data.termReferenceTimestamp += 1000;
+    await assert.rejects(() => reprompt({ method, question, result: wrongActual }), { code: 'REPROMPT_SNAPSHOT_TAMPERED' });
+  }
+});
+
+test('六壬旬遁与六爻动变字段受追问快照校验保护', async () => {
+  const liuren = JSON.parse(JSON.stringify(await calculate('liuren', {
+    question, currentTime: '2024-01-08T16:00:00Z',
+  })));
+  const oldLiuren = structuredClone(liuren);
+  const { data } = oldLiuren;
+  for (const entry of data.heavenlyPlate) {
+    delete entry.xunStem;
+    delete entry.isVoid;
+  }
+  for (const entry of data.threeTransmissions) delete entry.xunStem;
+  data.shenShaFacts = data.shenShaFacts.filter((item: { name: string }) => item.name !== '旬丁');
+  data.shenShaSummary = data.shenShaSummary.filter((line: string) => !line.startsWith('旬丁在'));
+  data.patternTags = data.patternTags.filter((tag: string) => tag !== '旬丁入课' && tag !== '旬丁入传');
+  await assert.rejects(() => reprompt({ method: 'liuren', question, result: oldLiuren }), { code: 'REPROMPT_SNAPSHOT_TAMPERED' });
+  delete oldLiuren.timeBasis;
+  const refreshed = await reprompt({ method: 'liuren', question, repromptToken: await packRepromptToken(liuren) });
+  assert.match(refreshed.prompt.text, /旬丁/);
+  const changedLiuren = structuredClone(liuren);
+  changedLiuren.data.threeTransmissions[2].branch = '子';
+  await assert.rejects(() => reprompt({ method: 'liuren', question, result: changedLiuren }), { code: 'REPROMPT_SNAPSHOT_TAMPERED' });
+
+  const liuyao = JSON.parse(JSON.stringify(await calculate('liuyao', {
+    question, currentTime: '2024-01-02T04:00:00Z', liuyao: { method: 'manual', yaos: [7, 7, 7, 8, 9, 7] },
+  })));
+  const oldLiuyao = structuredClone(liuyao);
+  const line = oldLiuyao.data.yaosDetail[3];
+  assert.equal(line.isDayBreak, true);
+  line.isHiddenMove = true;
+  line.isDayBreak = false;
+  await assert.rejects(() => reprompt({ method: 'liuyao', question, result: oldLiuyao }), { code: 'REPROMPT_SNAPSHOT_TAMPERED' });
+  delete oldLiuyao.timeBasis;
+  const request = { method: 'liuyao', question, currentTime: now };
+  await assert.rejects(() => reprompt({ ...request, result: oldLiuyao }), { code: 'REPROMPT_SNAPSHOT_TAMPERED' });
+  assert.match((await reprompt({ ...request, result: liuyao })).prompt.text, /追问/);
+  oldLiuyao.data.yaosDetail[3].isMonthBreak = true;
+  await assert.rejects(() => reprompt({ ...request, result: oldLiuyao }), { code: 'REPROMPT_SNAPSHOT_TAMPERED' });
+});
+
+test('未知时辰八字紫微 Compact 在 HTTP 和远端 MCP 间互通并重建完整盘', async () => {
+  const input = { question, currentTime: now, gender: 'female', referenceTime: now,
+    birth: { year: 1990, month: 5, day: 15, timezone: 8, clock: { kind: 'unknown' } } };
+  const remote = { ...env, ENABLED_METHODS: 'bazi-ziwei' };
+  const args = { method: 'bazi-ziwei', input };
+  const full = await (await post('/api/calculate', args, remote)).json();
+  assert.ok(Buffer.byteLength(JSON.stringify(full.data)) > REMOTE_COMPACT_BYTES);
+  const httpResponse = await post('/api/calculate', { ...args, responseMode: 'compact' }, remote);
+  assert.equal(httpResponse.status, 200);
+  const http = await httpResponse.json();
+  const router = await mcp('calculate', args, remote);
+  for (const { repromptToken } of [http, router]) {
+    assert.match(repromptToken, /^mingyu:v2:d2:/);
+    assert.ok(repromptToken.length < 2048);
+    const restored = await unpackRepromptToken(repromptToken, REMOTE_COMPACT_BYTES);
+    assert.deepEqual(JSON.parse(JSON.stringify(restored.data)), full.data);
+    assert.match((await mcp('reprompt', { question: '继续追问', repromptToken }, remote)).prompt.text, /继续追问/);
+    assert.equal((await post('/api/prompt', { question: '继续追问', repromptToken }, remote)).status, 200);
+  }
+  const payload = JSON.parse(inflateRawSync(Buffer.from(http.repromptToken.split(':').at(-1), 'base64url')).toString());
+  assert.equal(payload.data, undefined);
+  payload.input.birth.day++;
+  const altered = 'mingyu:v2:d2:' + deflateRawSync(JSON.stringify(payload)).toString('base64url');
+  const blocked = await post('/api/prompt', { repromptToken: altered, question }, remote);
+  assert.equal(blocked.status, 400);
+  assert.equal((await blocked.json()).code, 'REPROMPT_TOKEN_INVALID');
+});
+
+test('真实 Compact 超限返回 422，非法日期先走输入校验', async () => {
+  const result = await calculate('xiaoliuren', { question, currentTime: now }) as CompactableCalculationResult;
+  const large = { ...result, data: { ...result.data, oversized: 'x'.repeat(REMOTE_COMPACT_BYTES) } };
+  await assert.rejects(() => packRepromptToken(large, REMOTE_COMPACT_BYTES), /原始字节上限/);
+  const repromptToken = await packRepromptToken(large);
+  const oversized = await post('/api/prompt', { question, repromptToken });
+  assert.equal(oversized.status, 422);
+  assert.equal((await oversized.json()).code, 'REMOTE_BUDGET_EXCEEDED');
+  const bad = { question, startDate: '2026-02-30', endDate: '2026-04-01', topic: 'move' };
+  const invalid = await post('/api/calculate', { method: 'almanac', input: bad });
+  assert.equal(invalid.status, 400);
+  assert.equal((await invalid.json()).code, 'INPUT_VALIDATION_ERROR');
+  for (const [name, input, mode] of [['calculate', { method: 'almanac', input: bad }, 'router'], ['almanac', bad, 'full']] as const) {
+    assert.equal((await mcp(name, input, env, mode)).code, 'INPUT_VALIDATION_ERROR');
+  }
+  const valid = await post('/api/calculate', { method: 'almanac', input: { ...bad, startDate: '2026-02-28' } });
+  assert.equal(valid.status, 422);
+});
+
+test('星盘精确出生时间要求时分，CLI 拒绝未知选项及额外位置参数', async () => {
+  for (const method of ['astrolabe', 'qizheng', 'vedic', 'human-design'] as const) {
+    assert.throws(() => normalizeAgentToolInput(method, { question, birth: flatBirth }), { path: 'birth.hour' });
+  }
+  for (const method of ['astrolabe', 'qizheng'] as const) {
+    assert.throws(() => normalizeAgentToolInput(method, { question, birth: { ...flatBirth, hour: 0 } }), { path: 'birth.minute' });
+  }
+  for (const method of ['vedic', 'human-design'] as const) {
+    const normalized = normalizeAgentToolInput(method, { question, birth: { ...flatBirth, hour: 0 } });
+    assert.deepEqual([normalized.birth.hour, normalized.birth.minute, normalized.birth.second], [0, 0, 0]);
+  }
+  const input = { question, birth: { ...flatBirth, hour: 0, minute: 0 } };
+  const astroArgs = { method: 'astrolabe', input };
+  assert.equal((await mcp('calculate', { ...astroArgs, input: { question, birth: flatBirth } })).path, 'birth.hour');
+  assert.equal((await mcp('calculate', astroArgs)).method, 'astrolabe');
+  assert.deepEqual(normalizeAgentToolInput('bazi', { question, birth: { ...flatBirth, clock: { kind: 'unknown' } } }).birth.clock, { kind: 'unknown' });
+  const cli = (...args: string[]) => spawnSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', ...args], { encoding: 'utf8' });
+  for (const args of [['methods', 'extra'], ['--bogus'], ['methods', '-x'], ['schema', '--method', 'bazi', 'ziwei'],
+    ['calculate', 'astrolabe', JSON.stringify(input), 'extra']]) {
+    assert.equal(cli(...args).status, 1, args.join(' '));
+  }
+  assert.equal(cli('--help').status, 0);
+  const invalid = cli('calculate', '--method', 'astrolabe', JSON.stringify({ question, birth: flatBirth }));
+  assert.equal(invalid.status, 1);
+  assert.equal(JSON.parse(invalid.stderr).path, 'birth.hour');
+  const valid = cli('calculate', '--method', 'astrolabe', JSON.stringify(input));
+  assert.equal(valid.status, 0, valid.stderr);
+  assert.equal(JSON.parse(valid.stdout).method, 'astrolabe');
+});
+
+test('范围追问先校验分支字段并保留错误路径', async () => {
+  for (const method of ['qimen', 'jinkoujue', 'liuyao', 'liuren'] as const) {
+    const response = await post('/api/calculate', { method, input: { question, range, currentTime: now } });
+    assert.equal(response.status, 200, method);
+    const result = await response.json();
+    assert.equal((await post('/api/prompt', { method, result, question })).status, 200, method);
+    for (const [branch, path] of [[{}, 'data'], [{ ...result.data.branches[0], endTimestamp: result.data.branches[0].startTimestamp }, 'endTimestamp']] as const) {
+      const malformed = structuredClone(result);
+      malformed.data.branches[0] = branch;
+      const bad = await post('/api/prompt', { method, result: malformed, question });
+      assert.equal(bad.status, 400, method);
+      assert.equal((await bad.json()).path, `result.data.branches.0.${path}`);
+    }
+  }
+});
+
+test('随机占法可用性和候选 schema 来自启用集合，目录错误结构一致', async () => {
+  const onlyRandom = { ...env, ENABLED_METHODS: 'random-divination' };
+  assert.deepEqual((await (await get('/api/methods', onlyRandom)).json()).methods, []);
+  for (const path of ['/api/schema', '/api/prompts']) {
+    for (const [params, code] of [['?method=bazi&method=bazi', 'INPUT_VALIDATION_ERROR'], ['?method=random-divination', 'UNSUPPORTED_METHOD']]) {
+      const response = await get(path + params, onlyRandom);
+      assert.equal(response.status, 400);
+      const error = await response.json();
+      assert.equal(error.code, code);
+      assert.ok(error.message);
+      assert.equal(error.status, 400);
+    }
+  }
+  const config = { ...env, ENABLED_METHODS: 'random-divination,meihua' };
+  const discovery = await (await get('/api/schema?method=random-divination', config)).json();
+  const router = await mcp('get_method_schema', { method: 'random-divination' }, config);
+  const toolsRequest = await post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' }, config);
+  const tools = (await toolsRequest.json()).result.tools;
+  for (const schema of [discovery.methods['random-divination'], router.inputSchema, tools.find((x: { name: string }) => x.name === 'random-divination').inputSchema]) {
+    assert.deepEqual(schema.properties.methods.items.enum ?? [schema.properties.methods.items.const], ['meihua']);
+  }
+  const bad = await mcp('calculate', { method: 'random-divination', input: { question, methods: ['tarot'] } }, config);
+  assert.equal(bad.code, 'INPUT_VALIDATION_ERROR');
+  const good = await mcp('calculate', { method: 'random-divination', input: { question, currentTime: now }, responseMode: 'full' }, config);
+  assert.deepEqual(good.data.candidates, ['meihua']);
+});
+
+const aiEnv = { ...env, AI_BUILTIN_ENABLED: 'true', AI_API_KEY: 'test', AI_TRUSTED_ORIGINS: 'https://mingyu.example' };
+const origin = { origin: 'https://mingyu.example' };
+const aiConfig = { baseUrl: 'https://model.example/v1', model: 'test' };
+
+function event(delta: object, finish_reason: string | null = null) {
+  return 'data: ' + JSON.stringify({ choices: [{ delta, finish_reason }] });
+}
+
+function eventStream(frame: string, reset = false, split = false) {
+  const bytes = new TextEncoder().encode(frame);
+  let offset = 0;
+  return new Response(new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (offset < bytes.length) {
+        const end = split ? offset + 1 : bytes.length;
+        controller.enqueue(bytes.slice(offset, end));
+        offset = end;
+      } else if (reset) controller.error(new Error('socket reset'));
+      else controller.close();
+    },
+  }), { headers: { 'content-type': 'text/event-stream' } });
+}
+
+test('内置 AI 裁剪完整对话轮并将固定系统上下文超限报告为 413', async (t) => {
+  const messages: AiMessage[] = [{ role: 'system', content: '原盘证据' }, { role: 'system', content: '任务约束' }];
+  for (let turn = 0; turn < 17; turn++) {
+    messages.push({ role: 'user', content: `问题${turn}` }, { role: 'assistant', content: `答复${turn}` });
+  }
+  messages.push({ role: 'user', content: '最后一问' });
+  const upstream = t.mock.method(globalThis, 'fetch', async (_request: RequestInfo, options?: RequestInit) => {
+    const body = JSON.parse(String(options?.body));
+    assert.deepEqual(body.messages.slice(0, 3), [{ role: 'system', content: '站点约束' }, ...messages.slice(0, 2)]);
+    assert.equal(body.messages.length, 32);
+    for (const [index, message] of body.messages.slice(3).entries()) {
+      assert.equal(message.role, index % 2 ? 'assistant' : 'user');
+    }
+    assert.equal(body.messages.at(-1).content, '最后一问');
+    return eventStream(event({ content: '已收到' }, 'stop') + '\n\n');
+  });
+  const response = await post('/api/ai/chat', { messages }, { ...aiEnv, AI_SYSTEM_PROMPT: '站点约束' }, origin);
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /已收到/);
+  const tooLong = await post('/api/ai/chat', { messages }, { ...aiEnv, AI_SYSTEM_PROMPT: '字'.repeat(400_000) }, origin);
+  assert.equal(tooLong.status, 413);
+  assert.match((await tooLong.json()).message, /固定系统上下文/);
+  assert.equal(upstream.mock.callCount(), 1);
+});
+
+test('内置 AI 状态和聊天按当前来源与协议共用可用性判定', async () => {
+  const status = await (await get('/api/ai/status', aiEnv, { 'sec-fetch-site': 'same-origin' })).json();
+  assert.equal(status.available, true);
+  for (const [config, requestHeaders, chatStatus] of [
+    [{ ...aiEnv, AI_API_TYPE: 'responses' }, origin, 501],
+    [aiEnv, { origin: 'https://elsewhere.example' }, 403],
+  ] as const) {
+    const state = await (await get('/api/ai/status', config, requestHeaders)).json();
+    assert.equal(state.configured, true);
+    assert.equal(state.available, false);
+    assert.equal((await post('/api/ai/chat', { messages: [{ role: 'user', content: '测试' }] }, config, requestHeaders)).status, chatStatus);
+  }
+  const frontend = await fetchBuiltinAiStatus(async () => Response.json({ builtinEnabled: true, available: false }));
+  assert.equal(frontend.builtinEnabled, false);
+});
+
+test('SSE 仅提交完整帧，完整 stop 和 tool_calls 后容忍读流重置，取消仍优先', async () => {
+  const messages = [{ role: 'user', content: '测试' }] as const;
+  const tool_calls = [{ index: 0, id: 'call', type: 'function', function: { name: 'list_methods', arguments: '{}' } }];
+  let observed = 0;
+  await assert.rejects(() => streamAgentCompletion(aiConfig, messages, [], { onToolCallDelta: () => observed++ }, undefined,
+    async () => eventStream(event({ tool_calls }, 'tool_calls') + '\n')), /提前中断/);
+  assert.equal(observed, 0);
+  const content = await streamAgentCompletion(aiConfig, messages, [], {}, undefined,
+    async () => eventStream(event({ content: '完整正文' }, 'stop') + '\r\n\r\n', true, true));
+  assert.equal(content.content, '完整正文');
+  assert.equal(content.finishReason, 'stop');
+  const tool = await streamAgentCompletion(aiConfig, messages, [], {}, undefined,
+    async () => eventStream(event({ tool_calls }, 'tool_calls') + '\r\r', true));
+  assert.equal(tool.finishReason, 'tool_calls');
+  assert.equal(tool.toolCalls[0].function.name, 'list_methods');
+  await assert.rejects(() => streamAgentCompletion(aiConfig, messages, [], {}, undefined,
+    async () => eventStream(event({ content: '半途' }) + '\n\n', true)), /socket reset/);
+  const abort = new AbortController();
+  await assert.rejects(() => streamAgentCompletion(aiConfig, messages, [], { onText: () => abort.abort() }, abort.signal,
+    async () => eventStream(event({ content: '完成' }, 'stop') + '\n\n', true)), { name: 'AbortError' });
+});
+
+test('Web Agent 在执行前和异步返回前取消时停止提交工具状态', async (t) => {
+  for (const asyncAbort of [false, true]) {
+    const controller = new AbortController();
+    const updates: string[] = [];
+    const fetcher = t.mock.method(globalThis, 'fetch', async () => {
+      const tool_calls = [{ index: 0, id: 'call', function: { name: 'get_method_schema', arguments: '{"method":"meihua"}' } }];
+      return eventStream(event({ tool_calls }, 'tool_calls') + '\n\n');
+    });
+    await assert.rejects(() => runAgentTurn({
+      config: aiConfig, signal: controller.signal, attachedCase: null, userText: '查看格式', priorApiHistory: [],
+      callbacks: { onAssistantUpdate(update) {
+        updates.push(update.statusText ?? '');
+        if (update.statusText?.startsWith('正在执行')) {
+          if (asyncAbort) queueMicrotask(() => controller.abort());
+          else controller.abort();
+        }
+      } },
+    }), { name: 'AbortError' });
+    assert.ok(updates.some((label) => label.startsWith('正在执行')));
+    assert.ok(!updates.some((label) => label.startsWith('已完成')));
+    assert.equal(fetcher.mock.callCount(), 1);
+    fetcher.mock.restore();
+  }
+});
+
+test('Web Agent 第八轮后的流式收尾保留段落、推理和截断状态', async (t) => {
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async (_request: RequestInfo, options?: RequestInit) => {
+    const body = JSON.parse(String(options?.body));
+    const round = ++calls;
+    if (round === 9) {
+      assert.equal(body.tools, undefined);
+      return eventStream(event({ reasoning_content: '第九轮思考' }) + '\n\n' + event({ content: '最终答复' }, 'length') + '\n\n');
+    }
+    const tool_calls = [{ index: 0, id: `call_${round}`, function: { name: 'list_methods', arguments: '{}' } }];
+    return eventStream(event({ content: `前置说明${round}`, tool_calls }, 'tool_calls') + '\n\n');
+  });
+  const snapshots: string[] = [];
+  const turn = await runAgentTurn({
+    config: aiConfig, attachedCase: null, userText: '继续', priorApiHistory: [],
+    callbacks: { onAssistantUpdate: (update) => snapshots.push(update.reasoning ?? '') },
+  });
+  assert.equal(calls, 9);
+  assert.equal(turn.toolTraces.length, 8);
+  assert.match(turn.finalContent, /前置说明8\n\n最终答复$/);
+  assert.equal(turn.finalReasoning, '第九轮思考');
+  assert.ok(snapshots.includes('第九轮思考'));
+  assert.equal(turn.finishReason, 'length');
+});
+
+test('星盘分页摘要仅在完成且单分支时声明全区间稳定', async () => {
+  const input = { question, currentTime: now,
+    birth: { year: 2024, month: 2, day: 19, hour: 11, minute: 24, second: 48, latitude: 39.9, longitude: 116.4, timezone: 8 },
+    range: { start: '2024-02-19T11:24:48+08:00', end: '2024-02-19T11:24:56+08:00', pageSize: 1 } };
+  const page = await calculate('qizheng-range', input);
+  assert.match(buildMethodSituationDigest('qizheng-range', page.data).join('\n'), /本页覆盖 1 秒.*全区间共 8 秒/);
+  assert.doesNotMatch(buildMethodSituationDigest('qizheng-range', page.data).join('\n'), /全区间盘面骨架稳定/);
+  const complete = await calculate('qizheng-range', { ...input, range: { ...input.range, pageSize: 8 } });
+  assert.ok(complete.data.branches.length > 1);
+  assert.doesNotMatch(buildMethodSituationDigest('qizheng-range', complete.data).join('\n'), /全区间盘面骨架稳定/);
+  assert.match(buildMethodSituationDigest('astrolabe-range', { ...page.data, range: { ...page.data.range, complete: true } }).join('\n'), /全区间盘面骨架稳定/);
+});
+
+test('奇门和六爻范围摘要展示各分支区间及盘面事实', async () => {
+  const qimen = await calculate('qimen', { question, currentTime: now,
+    range: { start: '2026-06-15T11:30:00+08:00', end: '2026-06-15T13:29:00+08:00' } });
+  const summary = buildMethodSituationDigest('qimen', qimen.data).join('\n');
+  assert.match(summary, /分支 1.*值符 \S+、值使 \S+/);
+  assert.match(summary, /分支 2.*终点不含/);
+  const liuyao = await calculate('liuyao', { question, currentTime: now, range, liuyao: { method: 'manual', yaos: [6, 7, 8, 9, 7, 8] } });
+  const cast = buildMethodSituationDigest('liuyao', liuyao.data).join('\n');
+  assert.match(cast, /共 2 爻发动/);
+  assert.doesNotMatch(cast, /六爻皆静/);
+});
+
+test('八宅、太乙、五运六气、合盘与起名摘要采用公开盘面事实', async () => {
+  const bazhai = await calculate('bazhai', { question, person: { kind: 'gua', mingGua: '坎' },
+    house: { kind: 'measurement', reading: 'sit', degree: 22.5, northReference: 'true', uncertaintyDegrees: 1 } });
+  const houses = buildMethodSituationDigest('bazhai', bazhai.data).join('\n');
+  assert.match(houses, /若复测坐向落在癸山.*癸山坎宅.*同组/);
+  assert.match(houses, /若复测坐向落在丑山.*丑山艮宅.*异组/);
+  const taiyi = await calculate('taiyi', { question, taiyi: { scope: 'year', year: 2029 } });
+  const taiyiDigest = buildMethodSituationDigest('taiyi', taiyi.data).join('\n');
+  assert.match(taiyiDigest, /主算12.*客算26.*待审/);
+  assert.doesNotMatch(taiyiDigest, /偏利客方/);
+  for (const [year, strength] of [[2025, '不及'], [2026, '太过']] as const) {
+    const wuyun = await calculate('wuyun-liuqi', { question, wuyun: { year } });
+    assert.ok(buildMethodSituationDigest('wuyun-liuqi', wuyun.data).join('\n').includes(strength));
+  }
+  const synastry = await calculate('astrolabe-synastry', { question, options: { maxAspects: 1 },
+    person1: { ...flatBirth, latitude: 39.9, longitude: 116.4, timezone: 8, hour: 14, minute: 30 },
+    person2: { ...flatBirth, year: 1992, month: 8, day: 12, hour: 9, minute: 0, latitude: 31.2, longitude: 121.5, timezone: 8 } });
+  const aspects = buildMethodSituationDigest('astrolabe-synastry', synastry.data).join('\n');
+  assert.match(aspects, /共命中 59 条.*返回 1 条/);
+  assert.match(aspects, /紧密跨盘相位/);
+  assert.doesNotMatch(aspects, /紧密个人相位/);
+  const naming = await calculate('chinese-naming', { question, surname: '张', givenNameLength: 2, limit: 6 });
+  const { relations, ...legacy } = naming.data;
+  assert.equal(relations.smoothSancaiCount, 6);
+  const line = buildMethodSituationDigest('chinese-naming', naming.data)[0];
+  assert.match(line, /三才顺生 6 组/);
+  assert.equal(buildMethodSituationDigest('chinese-naming', legacy)[0], line);
+  assert.ok(naming.prompt.text.includes(line));
+  await reprompt({ method: 'chinese-naming', result: { ...naming, data: legacy }, question });
+  await assert.rejects(() => reprompt({ method: 'chinese-naming', result: { ...naming, data: { ...legacy, relations: { ...relations, smoothSancaiCount: 1 } } }, question }), { code: 'REPROMPT_SNAPSHOT_TAMPERED' });
+});
+
+test('立春交节序列与两条时间线使用同一组半开边界', async () => {
+  for (const year of [1900, 2024, 2199]) {
+    const terms = getLichunYearBoundaries(year);
+    const windows = getYearlyMonthWindows(year);
+    assert.equal(terms.length, 13);
+    assert.equal(windows.length, 12);
+    assert.equal(terms[12].timestamp, getSolarTermBoundary(year + 1, 3).utcTimestamp);
+    for (const [index, window] of windows.entries()) {
+      assert.deepEqual([window.jieName, window.startTs, window.endTs], [terms[index].name, terms[index].timestamp, terms[index + 1].timestamp]);
+      assert.equal(window.midTs, Math.floor((window.startTs + window.endTs) / 2000) * 1000);
+    }
+  }
+  const bazi = await calculate('bazi', { question, currentTime: now, gender: 'male', timelineYear: 2024,
+    birth: { year: 1990, month: 5, day: 15, timezone: 8, clock: { kind: 'exact', hour: 14, minute: 30, second: 0 } } });
+  const timeline = bazi.data.timeline!;
+  const terms = getLichunYearBoundaries(2024);
+  assert.equal(timeline.yearStartTimestamp, terms[0].timestamp);
+  assert.equal(timeline.yearEndTimestamp, terms[12].timestamp);
+  for (const segment of timeline.segments) {
+    assert.ok(terms.some((term) => term.timestamp === segment.jie.timestamp));
+    assert.ok(segment.endExclusive);
+  }
+});

@@ -2,8 +2,7 @@ import { getDunJiaStem } from '../qimen/layout';
 import { analyzeQimenPatternRelations } from '../qimen/patterns';
 import { QIMEN_PALACE_ELEMENTS, hasTianPanStar, hasTianPanStem, inspectQimenPalaceObstructions } from '../qimen/palace';
 import type { QimenData, QimenJiuGongGe } from '../qimen/types';
-import { clampScore, compareWuxing } from './shared';
-import type { SchoolAlgorithmEvaluation } from './shared';
+import { evaluateSchoolRules, clampScore, compareWuxing, signals, schoolNotes, renderNote } from './shared';
 
 const QIMEN_GOOD_DOORS = new Set(['开门', '休门', '生门']);
 const QIMEN_BAD_DOORS = new Set(['死门', '惊门', '伤门']);
@@ -25,9 +24,8 @@ function inspectQimenPalaceFlags(
 export function evaluateQimenSchoolAlgorithms(
   data: QimenData,
   schools: readonly ('gongwei' | 'geju' | 'zhuke')[] | undefined,
-): SchoolAlgorithmEvaluation[] {
-  const unique = [...new Set(schools ?? [])];
-  if (!unique.length) return [];
+) {
+  if (!schools?.length) return [];
   const zhiFuPalace = data.jiuGongGe.find((g) => hasTianPanStar(g, data.zhiFu));
   const zhiShiPalace = data.jiuGongGe.find((g) => g.renPan.door === data.zhiShi);
   const voidPalaceNums = new Set(data.voidPalaces?.map((item) => item.palace));
@@ -41,121 +39,52 @@ export function evaluateQimenSchoolAlgorithms(
   const dayPalace = data.jiuGongGe.find((g) => hasTianPanStem(g, dayStem));
   const hourPalace = data.jiuGongGe.find((g) => hasTianPanStem(g, hourStem));
 
-  const dayElem = dayPalace ? QIMEN_PALACE_ELEMENTS[dayPalace.gong] : '';
-  const hourElem = hourPalace ? QIMEN_PALACE_ELEMENTS[hourPalace.gong] : '';
-  const zfElem = zhiFuPalace ? QIMEN_PALACE_ELEMENTS[zhiFuPalace.gong] : '';
-  const zsElem = zhiShiPalace ? QIMEN_PALACE_ELEMENTS[zhiShiPalace.gong] : '';
-
-  const dayFlags = inspectQimenPalaceFlags(dayPalace, voidPalaceNums);
-  const hourFlags = inspectQimenPalaceFlags(hourPalace, voidPalaceNums);
-  const zfFlags = inspectQimenPalaceFlags(zhiFuPalace, voidPalaceNums);
-  const zsFlags = inspectQimenPalaceFlags(zhiShiPalace, voidPalaceNums);
-
-  const dayHourRel = dayPalace && hourPalace ? compareWuxing(dayElem, hourElem) : '未明';
+  const rel = (a?: QimenJiuGongGe, b?: QimenJiuGongGe) =>
+    a && b ? compareWuxing(QIMEN_PALACE_ELEMENTS[a.gong], QIMEN_PALACE_ELEMENTS[b.gong]) : '未明';
+  const dayHourRel = rel(dayPalace, hourPalace);
+  const zfZsRel = rel(zhiFuPalace, zhiShiPalace);
+  const notes = schoolNotes.qimen;
+  const [dayFlags, hourFlags, zfFlags, zsFlags] = [dayPalace, hourPalace, zhiFuPalace, zhiShiPalace]
+    .map((palace) => inspectQimenPalaceFlags(palace, voidPalaceNums));
+  const describe = (palace: QimenJiuGongGe, flags: string[]) =>
+    `${palace.name}(${palace.renPan.door}${flags.length ? '·' + flags.join('/') : ''})`;
   const dayHourDesc = dayPalace && hourPalace
-    ? `日干${dayStem}落${dayPalace.name}(${dayPalace.renPan.door}${dayFlags.length ? `·${dayFlags.join('/')}` : ''})，时干${hourStem}落${hourPalace.name}(${hourPalace.renPan.door}${hourFlags.length ? `·${hourFlags.join('/')}` : ''})：${
-      dayHourRel === '客生主' ? '时干宫生日干宫（事来就我·偏利成事）'
-        : dayHourRel === '比和' ? '日时同宫或比和（主客相合·易推进）'
-          : dayHourRel === '主克客' ? '日干宫克时干宫（我方主导可控·需亲力推促）'
-            : dayHourRel === '主生客' ? '日干宫生时干宫（我方投入偏多·宜控成本）'
-              : dayHourRel === '客克主' ? '时干宫克日干宫（事来克我·阻力偏大）'
-                : '日时五行平势'
-    }`
+    ? `日干${dayStem}落${describe(dayPalace, dayFlags)}，时干${hourStem}落${describe(hourPalace, hourFlags)}：${notes.dayHour[dayHourRel].text}`
     : `值符${data.zhiFu}落${zhiFuPalace?.name ?? '中宫寄位'}，值使${data.zhiShi}落${zhiShiPalace?.name ?? '中宫寄位'}`;
-
-  const zfZsRel = zhiFuPalace && zhiShiPalace ? compareWuxing(zfElem, zsElem) : '未明';
-  const zfZsDesc = zfZsRel === '主生客'
-    ? '值符生值使（顶层谋划助力执行落地）'
-    : zfZsRel === '客生主'
-      ? '值使生值符（行动反哺大局）'
-      : zfZsRel === '比和'
-        ? '值符值使比和（谋划与执行同频）'
-        : zfZsRel === '主克客'
-          ? '值符克值使（统筹约束执行，推进偏紧）'
-          : zfZsRel === '客克主'
-            ? '值使克值符（执行反制计划，易生中途改弦）'
-            : '值符值使平势';
-
-  const allCriticalFlags = [
-    ...dayFlags.map((f) => `日干宫${f}`),
-    ...hourFlags.map((f) => `时干宫${f}`),
-    ...zsFlags.map((f) => `值使宫${f}`),
-    ...(data.specialConditions?.isWuBuYuShi ? ['五不遇时'] : []),
-    ...(data.specialConditions?.isShiGanRuMu ? ['时干入墓'] : []),
-  ];
-  const uniqueFlags = [...new Set(allCriticalFlags)];
-  const hasGoodDoor = Boolean(
-    (hourPalace && QIMEN_GOOD_DOORS.has(hourPalace.renPan.door))
-    || (zhiShiPalace && QIMEN_GOOD_DOORS.has(zhiShiPalace.renPan.door)),
-  );
+  const zfZsDesc = notes.chiefs[zfZsRel].text;
+  const uniqueFlags = [...new Set(signals(
+    ...dayFlags.map((flag) => '日干宫' + flag), ...hourFlags.map((flag) => '时干宫' + flag), ...zsFlags.map((flag) => '值使宫' + flag),
+    data.specialConditions?.isWuBuYuShi && '五不遇时', data.specialConditions?.isShiGanRuMu && '时干入墓',
+  ))];
+  const hasGoodDoor = [hourPalace, zhiShiPalace].some((palace) => palace && QIMEN_GOOD_DOORS.has(palace.renPan.door));
   const hasBadDoor = Boolean(hourPalace && QIMEN_BAD_DOORS.has(hourPalace.renPan.door));
-
-  const outcomeVerdict = (() => {
-    if (uniqueFlags.length >= 2 || data.specialConditions?.isWuBuYuShi) {
-      return `成败裁定：关键宫位叠加「${uniqueFlags.slice(0, 4).join('、')}」，阻碍与损耗明显，不宜贸然硬推，须先避忌化解`;
-    }
-    if ((dayHourRel === '客生主' || dayHourRel === '比和' || dayHourRel === '主克客') && hasGoodDoor && uniqueFlags.length === 0) {
-      return '成败裁定：吉门得位且日时生比可控、无门迫击刑入墓拖累，整体成象偏顺';
-    }
-    if (uniqueFlags.length === 1 || hasBadDoor || dayHourRel === '客克主') {
-      return `成败裁定：盘面见「${[...uniqueFlags, ...(dayHourRel === '客克主' ? ['时克日'] : []), ...(hasBadDoor && hourPalace ? [`时干临${hourPalace.renPan.door}`] : [])].join('、')}」，主先阻后调、须按条件补救方能推进`;
-    }
-    return '成败裁定：盘面吉凶持衡，宜借吉门方与主动协调逐步落实';
-  })();
+  const aidsHost = ['客生主', '比和', '主克客'].includes(dayHourRel);
+  const opposesHost = dayHourRel === '客克主';
+  const warnings = signals(...uniqueFlags, opposesHost && '时克日', hasBadDoor && hourPalace && '时干临' + hourPalace.renPan.door);
+  const verdict = uniqueFlags.length >= 2 || data.specialConditions?.isWuBuYuShi ? notes.outcomes.blocked
+    : aidsHost && hasGoodDoor && !uniqueFlags.length ? notes.outcomes.favorable
+      : uniqueFlags.length === 1 || hasBadDoor || opposesHost ? notes.outcomes.caution : notes.outcomes.balanced;
+  const outcomeVerdict = renderNote(verdict, { flags: uniqueFlags.slice(0, 4).join('、'), warnings: warnings.join('、') });
 
   const horseLabel = data.horseStar ? data.horseStar.name + '(' + data.horseStar.branch + ')' : '无';
 
-  const timingHints: string[] = [];
-  if (uniqueFlags.some((f) => f.includes('旬空'))) timingHints.push('逢空以出空填实或对宫冲实之时应验');
-  if (uniqueFlags.some((f) => f.includes('入墓'))) timingHints.push('入墓须待冲墓之日/时方解滞塞');
-  if (uniqueFlags.some((f) => f.includes('门迫') || f.includes('击刑'))) timingHints.push('门迫击刑宜待相冲化解或转换方位后动');
-  if (horseLabel !== '无') timingHints.push(`马星临${horseLabel}主事态动速偏快或有行程变动`);
-  if (!timingHints.length) timingHints.push('未见空墓滞阻，应期可按值使宫数及日时落宫地支值临参断');
-
-  // 门迫 / 击刑 / 入墓 / 旬空 / 五不遇时 扣分与吉凶倾向量化
-  const flagPenalty = (flags: string[]): number =>
-    flags.reduce((acc, f) => {
-      if (f.includes('门迫')) return acc + 12;
-      if (f.includes('击刑')) return acc + 12;
-      if (f.includes('入墓')) return acc + 10;
-      if (f.includes('旬空')) return acc + 8;
-      if (f.includes('五不遇时')) return acc + 18;
-      return acc + 6;
-    }, 0);
-
-  const totalPenalty = flagPenalty(uniqueFlags);
+  const hasFlag = (tag: string) => uniqueFlags.some((flag) => flag.includes(tag));
+  const timingHints = signals(
+    hasFlag('旬空') && notes.timing.void, hasFlag('入墓') && notes.timing.tomb,
+    (hasFlag('门迫') || hasFlag('击刑')) && notes.timing.obstruction,
+    horseLabel !== '无' && renderNote(notes.timing.horse, { horseLabel }),
+  );
+  if (!timingHints.length) timingHints.push(notes.timing.normal);
+  const totalPenalty = uniqueFlags.reduce((sum, flag) =>
+    sum + (notes.penalties.find(({ tag }) => flag.includes(tag))?.score ?? 6), 0);
   const doorBonus = hasGoodDoor ? 12 : hasBadDoor ? -10 : 0;
-  const dayHourBonus = dayHourRel === '客生主'
-    ? 14
-    : dayHourRel === '比和'
-      ? 10
-      : dayHourRel === '主克客'
-        ? 5
-        : dayHourRel === '主生客'
-          ? -4
-          : dayHourRel === '客克主'
-            ? -14
-            : 0;
-  const zfZsBonus = zfZsRel === '主生客' || zfZsRel === '客生主'
-    ? 8
-    : zfZsRel === '比和'
-      ? 6
-      : zfZsRel === '客克主'
-        ? -10
-        : zfZsRel === '主克客'
-          ? -4
-          : 0;
-
-  // 盘式侧重：转盘重星门落宫迫刑墓空、飞盘重全宫飞动连环、阴遁偏重守成暗动
-  const panStyleTag = data.method === 'feipan'
-    ? '飞盘'
-    : data.isYangDun
-      ? '阳遁转盘'
-      : '阴遁转盘';
+  const dayHourBonus = notes.dayHour[dayHourRel].score;
+  const zfZsBonus = notes.chiefs[zfZsRel].score;
+  const panStyleTag = data.method === 'feipan' ? '飞盘' : data.isYangDun ? '阳遁转盘' : '阴遁转盘';
   const gongweiScore = clampScore(68 + doorBonus + Math.round(dayHourBonus * 0.6) - totalPenalty);
   const goodPatterns = data.classicPatterns?.filter((p) => p.type === 'good') ?? [];
   const badPatterns = data.classicPatterns?.filter((p) => p.type === 'bad') ?? [];
-  const relations = unique.includes('geju') ? analyzeQimenPatternRelations(data) : undefined;
+  const relations = schools?.includes('geju') ? analyzeQimenPatternRelations(data) : undefined;
   const rescues = relations?.badRescuePalaces.filter((p) => p.hasRescue) ?? [];
   const damaged = relations?.damagedGoodPalaces ?? [];
   const globalConstraints = relations?.globalConstraints ?? [];
@@ -164,86 +93,40 @@ export function evaluateQimenSchoolAlgorithms(
   const gejuScore = clampScore(64 + doorBonus + gejuPatternBonus - Math.round(totalPenalty * 1.15));
   const zhukeScore = clampScore(62 + dayHourBonus + zfZsBonus - Math.round(totalPenalty * 0.5) + (data.isYangDun ? 3 : -2));
 
-  const qimenTone = (score: number, prefix: string): string =>
-    score >= 70 ? `${prefix}·偏顺可进` : score >= 50 ? `${prefix}·吉凶互见` : `${prefix}·弊病偏重宜避`;
+  const tone = (score: number, prefix: string) => prefix + '·' + (score >= 70 ? '偏顺可进' : score >= 50 ? '吉凶互见' : '弊病偏重宜避');
+  const qimenFav = signals(
+    hasGoodDoor && `得三吉门（${hourPalace?.renPan.door ?? zhiShiPalace?.renPan.door ?? ''}）`,
+    ['客生主', '比和'].includes(dayHourRel) && '日时生比可控',
+    zfZsBonus > 0 && zfZsDesc, !uniqueFlags.length && '关键宫无门迫击刑入墓空亡',
+  );
+  const dun = data.isYangDun ? '阳遁' : '阴遁';
+  const common = { methodLabel, dun, data, horseLabel, dayHourDesc, outcomeVerdict, timing: timingHints.join('；') };
 
-  const qimenFav: string[] = [];
-  if (hasGoodDoor) qimenFav.push(`得三吉门（${hourPalace?.renPan.door ?? zhiShiPalace?.renPan.door ?? ''}）`);
-  if (dayHourRel === '客生主' || dayHourRel === '比和') qimenFav.push('日时生比可控');
-  if (zfZsRel === '主生客' || zfZsRel === '客生主' || zfZsRel === '比和') qimenFav.push(zfZsDesc);
-  if (uniqueFlags.length === 0) qimenFav.push('关键宫无门迫击刑入墓空亡');
-
-  return unique.map((school) => {
-    if (school === 'gongwei') {
+  return evaluateSchoolRules('qimen', schools, 'zhuke', {
+    gongwei: () => ({
+      ...common, fu: zhiFuPalace?.name ?? '中宫寄位', shi: zhiShiPalace?.name ?? '中宫寄位',
+      heaven: zhiFuPalace?.tianPan.stem ?? '', earth: zhiFuPalace?.diPan.stem ?? '', god: zhiFuPalace?.shenPan.god ?? '',
+      fuObstructions: zfFlags.length ? '·' + zfFlags.join('/') : '', shiObstructions: zsFlags.join('/') || '无迫刑空墓',
+      voidBranches: data.voidBranches?.join('、') || '无', stance: tone(gongweiScore, panStyleTag + '宫位核验'),
+      qimenFav, uniqueFlags, gongweiScore, panStyleTag, totalPenalty, verdict: outcomeVerdict.replace(/^成败裁定：/, ''),
+    }),
+    geju: () => {
+      const names = (patterns: typeof goodPatterns) => patterns.slice(0, 4).map((pattern) => pattern.name);
+      const good = names(goodPatterns), bad = names(badPatterns);
       return {
-        school,
-        label: '宫位星门神仪派口径',
-        ruleFocus: '核对转/飞盘式、值符值使与日干时干落宫生克，严辨门迫/击刑/入墓/空亡',
-        findings: [
-          `盘式：${methodLabel}·${data.isYangDun ? '阳遁' : '阴遁'}${data.juShu}局；值符${data.zhiFu}落${zhiFuPalace?.name ?? '中宫寄位'}（${zhiFuPalace?.tianPan.stem ?? ''}/${zhiFuPalace?.diPan.stem ?? ''}，${zhiFuPalace?.shenPan.god ?? ''}${zfFlags.length ? `·${zfFlags.join('/')}` : ''}）；值使${data.zhiShi}落${zhiShiPalace?.name ?? '中宫寄位'}（${zsFlags.length ? zsFlags.join('/') : '无迫刑空墓'}，空亡${data.voidBranches?.join('、') || '无'}，马星${horseLabel}）`,
-          dayHourDesc,
-          `${outcomeVerdict}；应期指向：${timingHints.join('；')}`,
-        ],
-        structuredVerdict: {
-          stance: qimenTone(gongweiScore, `${panStyleTag}宫位核验`),
-          primaryFocus: '星门落宫与门迫/击刑/入墓/空亡扣分',
-          favorableSignals: qimenFav.length ? qimenFav : ['宫位能量持平'],
-          riskSignals: uniqueFlags,
-          score: gongweiScore,
-          keyConclusion: `${panStyleTag}迫刑墓空扣分-${totalPenalty}，宫位吉凶分${gongweiScore}/100；${outcomeVerdict.replace(/^成败裁定：/, '')}`,
-        },
+        ...common, good, bad, goodNames: good.join('、') || '无', badNames: bad.join('、') || '无',
+        obstructions: uniqueFlags.join('、') || '日干/时干/值使未见门迫、击刑、入墓或旬空',
+        stance: tone(gejuScore, '格局净值'), uniqueFlags, globalConstraints, gejuScore, gejuPatternBonus,
+        rescues: rescues.slice(0, 3).map((item) => item.palaceName + '救应：' + item.rescueFactors.join('、')),
+        damaged: damaged.slice(0, 3).map((item) => item.palaceName + item.verdict),
+        qimenFav: qimenFav.slice(0, 2), penalty: Math.round(totalPenalty * 1.15),
       };
-    }
-    if (school === 'geju') {
-      return {
-        school,
-        label: '吉凶格局派口径',
-        ruleFocus: '辨别全局吉凶格局与门迫、击刑、入墓、空亡对成败的实质权重',
-        findings: [
-          `全局格局：吉格${goodPatterns.slice(0, 4).map((p) => p.name).join('、') || '无'}；凶格${badPatterns.slice(0, 4).map((p) => p.name).join('、') || '无'}`,
-          `关键弊病核验：${uniqueFlags.length ? uniqueFlags.join('、') : '日干/时干/值使未见门迫、击刑、入墓或旬空'}`,
-          `${outcomeVerdict}；应期指向：${timingHints.join('；')}`,
-        ],
-        structuredVerdict: {
-          stance: qimenTone(gejuScore, '格局净值'),
-          primaryFocus: '全局吉凶格局与关键弊病实质权重',
-          favorableSignals: [
-            ...goodPatterns.slice(0, 4).map((p) => p.name),
-            ...rescues.slice(0, 3).map((p) => p.palaceName + '救应：' + p.rescueFactors.join('、')),
-            ...qimenFav.slice(0, 2),
-          ],
-          riskSignals: [...uniqueFlags, ...badPatterns.slice(0, 4).map((p) => p.name),
-            ...damaged.slice(0, 3).map((p) => p.palaceName + p.verdict), ...globalConstraints],
-          score: gejuScore,
-          keyConclusion: `格局净权重${gejuPatternBonus}、弊病重扣-${Math.round(totalPenalty * 1.15)}，格局分${gejuScore}/100。`,
-        },
-      };
-    }
-    return {
-      school,
-      label: '主客动静派口径',
-      ruleFocus: '以阴阳遁、天盘为客、地盘为主及值符值使、日干时干生克定主客胜负',
-      findings: [
-        `${methodLabel}·${data.isYangDun ? '阳遁' : '阴遁'}${data.juShu}局（${data.isYangDun ? '阳遁利客先动' : '阴遁利主后发'}）；${zfZsDesc}`,
-        dayHourDesc,
-        outcomeVerdict,
-      ],
-      structuredVerdict: {
-        stance: `${data.isYangDun ? '阳遁利客先动' : '阴遁利主后发'}·${zhukeScore >= 65 ? '主客顺协' : zhukeScore >= 48 ? '主客拉锯' : '主客受制'}`,
-        primaryFocus: '阴阳遁动静先机与日时/符使主客生克',
-        favorableSignals: [
-          data.isYangDun ? '阳遁宜主动出击' : '阴遁宜稳守后发',
-          ...(dayHourBonus > 0 ? ['日时关系向我'] : []),
-          ...(zfZsBonus > 0 ? ['符使相生比和'] : []),
-        ],
-        riskSignals: [
-          ...(dayHourBonus < 0 ? ['时干宫克泄日干宫'] : []),
-          ...(zfZsBonus < 0 ? ['符使相克易改弦'] : []),
-          ...uniqueFlags.slice(0, 2),
-        ],
-        score: zhukeScore,
-        keyConclusion: `${data.isYangDun ? '阳遁利客' : '阴遁利主'}，主客态势分${zhukeScore}/100；${zfZsDesc}。`,
-      },
-    };
+    },
+    zhuke: () => ({
+      ...common, zfZsDesc, initiative: data.isYangDun ? '阳遁利客先动' : '阴遁利主后发',
+      balance: zhukeScore >= 65 ? '主客顺协' : zhukeScore >= 48 ? '主客拉锯' : '主客受制',
+      dayFavorable: dayHourBonus > 0, chiefsFavorable: zfZsBonus > 0, dayRisk: dayHourBonus < 0, chiefsRisk: zfZsBonus < 0,
+      uniqueFlags: uniqueFlags.slice(0, 2), zhukeScore, advantage: data.isYangDun ? '阳遁利客' : '阴遁利主',
+    }),
   });
 }

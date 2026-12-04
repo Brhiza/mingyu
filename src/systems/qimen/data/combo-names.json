@@ -1,0 +1,31 @@
+{
+  "initial": [
+      {"id": "sanQiAllGood", "all": ["乙奇升殿", "丙奇升殿", "丁奇升殿"]},
+      {"id": "sanQiAllBad", "all": ["日奇入墓", "月奇入墓", "星奇入墓"], "sources": "blockedQi"},
+      {"id": "dunPlusReturning", "any": ["青龙返首", "飞鸟跌穴"], "requiresGoodDun": true, "sources": "dunAndReturn"}
+    ],
+  "afterBaihu": [
+      {"id": "bingGengDual", "all": ["太白入荧", "荧入太白"]}
+    ],
+  "afterDingRen": [
+      {"id": "yunvPlusYinDe", "all": ["玉女守门"], "any": ["人遁", "地遁"], "sources": "yunvAndDun"},
+      {"id": "fuyinPlusBad", "tag": "伏吟", "requiresBad": true, "sources": "badNames"},
+      {"id": "fanyinPlusBad", "tag": "反吟", "requiresBad": true, "sources": "badNames"}
+    ],
+  "withHorse": [
+      {"id": "fuyinPlusHorse", "tag": "伏吟", "requiresHorse": true},
+      {"id": "fanyinPlusHorse", "tag": "反吟", "requiresHorse": true}
+    ],
+  "doors": {
+    "白虎猖狂": [
+      {"doors": ["开门", "惊门"], "key": "baihuKaiJing", "name": "白虎会开惊", "detail": "，合“会开惊动神位”，辛金得门气助，客势更锐；偏兵事强攻参考，不替代通用吉凶评分。"},
+      {"doors": ["休门"], "key": "baihuXiuMen", "name": "白虎逢休门", "detail": "，乙奇得水助而辛金泄气，主客交锋胜败趋平；偏兵事缓和参考，不替代通用吉凶评分。"}
+    ],
+    "丁壬化木": [
+      {"doors": ["伤门"], "key": "dingRenBlocked", "name": "丁壬逢伤杜", "detail": "，虽曰相生，但防伤害牵连，不宜强用；偏逃亡、隐遁和兵事用门参考，不作通用吉凶评分。"},
+      {"doors": ["杜门"], "key": "dingRenBlocked", "name": "丁壬逢伤杜", "detail": "，虽曰相生，但防闭塞难通，不宜强用；偏逃亡、隐遁和兵事用门参考，不作通用吉凶评分。"},
+      {"doors": ["生门"], "key": "dingRenShengMen", "name": "丁壬生门利遁", "detail": "，合“逃亡绝迹者逢之最利，生门吉助足成功”；偏逃亡、隐遁和避难参考，不作通用吉凶评分。"}
+    ]
+  },
+  "palacePatterns": [["青龙返首","qinglongReturningHost"],["飞鸟跌穴","flyingBirdGuest","flyingBirdShengMen"],["朱雀投江","zhuqueToujiangHost"],["螣蛇夭矫","tengsheYaoyaoHold"]]
+}

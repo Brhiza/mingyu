@@ -1,0 +1,19 @@
+{
+  "tokenNames": [
+    "--accent", "--accent-strong", "--accent-deep", "--accent-hover", "--accent-soft", "--accent-soft-strong", "--accent-surface",
+    "--accent-surface-solid", "--accent-contrast", "--highlight-soft", "--secondary", "--secondary-strong", "--secondary-soft",
+    "--secondary-soft-strong", "--surface-base", "--surface-base-rgb", "--surface-panel", "--surface-page", "--surface-page-end",
+    "--surface-soft", "--surface-soft-solid", "--surface-muted", "--surface-muted-solid", "--surface-elevated",
+    "--surface-elevated-strong", "--surface-overlay", "--ws-canvas", "--border", "--border-soft", "--border-strong",
+    "--border-contrast", "--backdrop-scrim", "--text-primary", "--text-secondary", "--text-strong", "--text-soft", "--text-muted",
+    "--text-body", "--text-heading", "--state-idle-surface", "--state-hover-surface", "--state-selected-surface",
+    "--state-selected-surface-strong", "--state-selected-text", "--danger-text", "--success-text"
+  ],
+  "cardNumbers": {
+    "tarot": {"min": 0, "max": 77, "digits": [3]},
+    "lenormand": {"min": 1, "max": 36, "digits": [2]},
+    "oracle": {"min": 1, "max": 60, "digits": [2]},
+    "runes": {"min": 1, "max": 24, "digits": [2, 3]},
+    "ziwei-cards": {"min": 1, "max": 28, "digits": [2, 3]}
+  }
+}

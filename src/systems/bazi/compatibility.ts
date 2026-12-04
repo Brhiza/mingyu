@@ -1,3 +1,4 @@
+import { pillarPositions as positions } from './pillar-labels';
 import { getTenStar } from '../ganzhi-foundation';
 import { isKe, isSheng } from '../calendar';
 import { branchFormationGroups, comparePillars } from './natal-facts';
@@ -6,7 +7,6 @@ import type { BaziPillar, PillarName } from './pillars';
 
 type Pillars = Record<PillarName, BaziPillar>;
 export const pendingUsefulGodCoverage = { status: '待计算', reason: '独立八字尚未完成双方喜用与忌神分析。' } as const;
-const positions: PillarName[] = ['year', 'month', 'day', 'hour'];
 const personIds = ['person1', 'person2'] as const;
 const relation = (source: string, target: string) => source === target ? '同类' : isSheng(source, target) ? '生对方' : isSheng(target, source) ? '受对方生' : isKe(source, target) ? '克对方' : '受对方克';
 const tenGod = (master: string, target: string) => getTenStar(master, target);
@@ -24,10 +24,19 @@ export function buildBaziCompatibility(person1: Pillars, person2: Pillars) {
     if (a.zhi === b.zhi && !relations.some((item) => item.kind === 'sameBranch')) relations.push({ kind: 'sameBranch', name: '地支同支', values: [a.zhi, b.zhi] });
     return { person1Pillar: left, person2Pillar: right, person1GanZhi: a.ganZhi, person2GanZhi: b.ganZhi, relations };
   }));
+  const sourcesByBranch = new Map<string, { person: typeof personIds[number]; pillar: PillarName }[]>();
+  for (const person of personIds) for (const pillar of positions) {
+    const branch = charts[person][pillar].zhi;
+    const sources = sourcesByBranch.get(branch);
+    if (sources) sources.push({ person, pillar });
+    else sourcesByBranch.set(branch, [{ person, pillar }]);
+  }
   const combinations = branchFormationGroups.flatMap((group) => {
-    const members = [...group.members].map((branch) => ({ branch, sources: personIds.flatMap((person) => positions.filter((pillar) => charts[person][pillar].zhi === branch).map((pillar) => ({ person, pillar }))) }));
-    if (members.some((member) => !member.sources.length) || new Set(members.flatMap((member) => member.sources.map((source) => source.person))).size < 2) return [];
-    return [{ name: group.name, element: group.element, members }];
+    const members = [...group.members].map((branch) => ({ branch, sources: sourcesByBranch.get(branch) ?? [] }));
+    if (members.some((member) => !member.sources.length)) return [];
+    if (new Set(members.flatMap((member) => member.sources.map((source) => source.person))).size < 2) return [];
+    return [{ name: group.name, element: group.element,
+      members: members.map(({ branch, sources }) => ({ branch, sources: sources.map((source) => ({ ...source })) })) }];
   });
   const tenGodMappings = personIds.flatMap((observer) => {
     const source = observer === 'person1' ? 'person2' as const : 'person1' as const;

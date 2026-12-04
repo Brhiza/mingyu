@@ -1,11 +1,11 @@
 import * as React from 'react';
 import { methodLabels, type Method } from '../../method-meta';
 import { APP_NAME } from '../../brand-config';
-import { PERSONAL_CHART_TABS } from '../../v2-ui/chart-tabs';
-import { isWebAiEnabled } from '../../web-ai';
+import { PERSONAL_CHART_TABS } from '../../web/workspace/chart-tabs';
+import { isWebAiConfigured, isWebAiEnabled } from '../../web/web-ai';
 import { useEdgeSwipeBack } from './useEdgeSwipeBack';
 import { closeWorkspacePortalModals } from './useModalBackDismiss';
-import { type DivinationCenterMethod, type TopDomainId } from '../workspace-catalog';
+import type { TopDomainId, WorkspacePreferences } from '../workspace-catalog';
 import {
   isStandaloneHomeMethod, parseWorkspaceLocation, resolveWorkspaceDocumentTitle,
   UTILITY_SINGLE_PAGE_TITLES,
@@ -13,9 +13,8 @@ import {
 import type { useWorkspaceRouteState } from './useWorkspaceRouteState';
 import type { useWorkspaceResultState } from './useWorkspaceResultState';
 import type { useWorkspaceDialogs } from './useWorkspaceDialogs';
-import type { WorkspacePreferences } from '../workspace-catalog';
 import type { useWorkspaceChat } from './useWorkspaceChat';
-import type { useWorkspaceNavigation } from './useWorkspaceNavigation';
+import { readWorkspaceBackStack, type useWorkspaceNavigation } from './useWorkspaceNavigation';
 import type { useWorkspaceResults } from './useWorkspaceResults';
 
 export function useWorkspaceBrowserNavigation(
@@ -29,13 +28,9 @@ export function useWorkspaceBrowserNavigation(
     | 'activeFeatureId'
     | 'fortuneScope'
     | 'currentNameCharSubTab'
-    | 'setFortuneScope'
     | 'setCurrentDivinationMethod'
     | 'setPreferredPersonalChartTab'
     | 'setCompatibilityMethod'
-    | 'setCurrentUtilityMainTab'
-    | 'setCurrentAlmanacSubTab'
-    | 'setCurrentNameCharSubTab'
     | 'preferredPersonalChartTab'
     | 'currentDivinationMethod'
     | 'currentAlmanacSubTab'
@@ -61,9 +56,8 @@ export function useWorkspaceBrowserNavigation(
 ) {
   const {
     activeRoute, activeMethod, activeDomain, isCompatibilityMode, isRangeMode, currentUtilityMainTab,
-    activeFeatureId, fortuneScope, currentNameCharSubTab, setFortuneScope, setCurrentDivinationMethod,
-    setPreferredPersonalChartTab, setCompatibilityMethod, setCurrentUtilityMainTab,
-    setCurrentAlmanacSubTab, setCurrentNameCharSubTab, preferredPersonalChartTab, currentDivinationMethod,
+    activeFeatureId, fortuneScope, currentNameCharSubTab, setCurrentDivinationMethod,
+    setPreferredPersonalChartTab, setCompatibilityMethod, preferredPersonalChartTab, currentDivinationMethod,
     currentAlmanacSubTab, compatibilityMethod, activeDomainHint,
   } = route;
   const { mobileResultAssistantOpen, resultControllerRef, activeResultMetaRef, lastResultContextRef } = resultState;
@@ -72,81 +66,42 @@ export function useWorkspaceBrowserNavigation(
   const { navigateToRoute, navBackStackRef } = navigation;
   const { restoreResultFromLocation, callbacksRef } = results;
 
+  const standalone = isStandaloneHomeMethod(activeMethod);
+  const result = activeRoute === 'result';
   const resolveMobileTitle = (): string => {
-    if (activeRoute === 'chat') {
-      return 'AI 对话';
-    }
-    if (activeRoute === 'result' && mobileResultAssistantOpen) {
-      return isWebAiEnabled() ? 'AI 解读' : '专属提示词';
-    }
-    if (
-      (activeRoute === 'divination-input' || activeRoute === 'result') &&
-      isStandaloneHomeMethod(activeMethod)
-    ) {
-      return methodLabels[activeMethod] ?? '专项数术';
-    }
-    if (activeDomain === 'home') {
-      return APP_NAME;
-    }
-    if (activeDomain === 'chat') return 'AI 对话';
-    if (activeDomain === 'fortune') return '黄历运势';
-    if (activeDomain === 'history') return '历史记录';
-    if (activeDomain === 'cases') return '个人档案';
+    if (activeRoute === 'chat') return 'AI 对话';
+    if (result && mobileResultAssistantOpen) return (isWebAiEnabled() && isWebAiConfigured()) ? 'AI 解读' : '专属提示词';
+    if ((activeRoute === 'divination-input' || result) && standalone) return methodLabels[activeMethod] ?? '专项数术';
+    const domainTitles: Partial<Record<TopDomainId, string>> = {
+      home: APP_NAME, chat: 'AI 对话', fortune: '黄历运势', history: '历史记录', cases: '个人档案',
+    };
+    const domainTitle = domainTitles[activeDomain];
+    if (domainTitle) return domainTitle;
     if (activeRoute === 'me') return '我的';
     if (activeRoute === 'tools') return '工具箱';
     if (activeDomain === 'personal-chart') {
       if (activeRoute === 'time-reverse') return '时辰逆推';
-      if (activeRoute === 'result') {
-        if (isCompatibilityMode) {
-          return '双人合盘';
-        }
-        if (isRangeMode) {
-          return methodLabels[activeMethod] ?? '出生范围扫描';
-        }
-        return (
-          PERSONAL_CHART_TABS.find((t) => t.id === activeMethod)?.label ??
-          methodLabels[activeMethod] ??
-          '命盘排盘'
-        );
+      if (result && !isCompatibilityMode) {
+        return isRangeMode ? methodLabels[activeMethod] ?? '出生范围扫描'
+          : PERSONAL_CHART_TABS.find(({ id }) => id === activeMethod)?.label ?? methodLabels[activeMethod] ?? '命盘排盘';
       }
-      if (isRangeMode) return '出生范围扫描';
+      if (isRangeMode && !result) return '出生范围扫描';
       return isCompatibilityMode ? '双人合盘' : '命盘排盘';
     }
-    if (activeRoute === 'utilities') {
-      return UTILITY_SINGLE_PAGE_TITLES[currentUtilityMainTab];
-    }
+    if (activeRoute === 'utilities') return UTILITY_SINGLE_PAGE_TITLES[currentUtilityMainTab];
     if (activeDomain === 'connect') return '开发者接入';
-    if (activeRoute === 'result') {
-      return (methodLabels[activeMethod] ?? '占卜排盘')
-        .replace(/（(?:基础)?预览）/g, '')
-        .replace('住宅风水', '阳宅风水');
-    }
-    if (activeDomain === 'utilities') {
-      return UTILITY_SINGLE_PAGE_TITLES[currentUtilityMainTab];
-    }
-    return '占卜起卦';
+    if (result) return (methodLabels[activeMethod] ?? '占卜排盘').replace(/（(?:基础)?预览）/g, '').replace('住宅风水', '阳宅风水');
+    return activeDomain === 'utilities' ? UTILITY_SINGLE_PAGE_TITLES[currentUtilityMainTab] : '占卜起卦';
   };
 
   React.useEffect(() => {
     if (typeof document === 'undefined') return;
     document.title = resolveWorkspaceDocumentTitle({
-      route: activeRoute,
-      activeDomain,
-      activeFeatureId,
-      activeMethod,
-      fortuneScope,
-      currentUtilityMainTab,
-      currentNameCharSubTab,
+      route: activeRoute, activeDomain, activeFeatureId, activeMethod, fortuneScope,
+      currentUtilityMainTab, currentNameCharSubTab,
     });
-  }, [
-    activeRoute,
-    activeDomain,
-    activeFeatureId,
-    activeMethod,
-    fortuneScope,
-    currentUtilityMainTab,
-    currentNameCharSubTab,
-  ]);
+  }, [activeRoute, activeDomain, activeFeatureId, activeMethod, fortuneScope, currentUtilityMainTab, currentNameCharSubTab]);
+
   React.useEffect(() => {
     closeWorkspacePortalModals();
   }, [activeRoute, activeDomain, activeMethod]);
@@ -154,35 +109,18 @@ export function useWorkspaceBrowserNavigation(
   React.useEffect(() => {
     const handlePopState = () => {
       if (consumeModalBackPopState()) return;
+      navBackStackRef.current = readWorkspaceBackStack(window.history.state);
       closeWorkspacePortalModals();
-      const parsed = parseWorkspaceLocation(window.location.pathname, window.location.search, {
-        defaultChartFeature: preferences.defaultChartFeature,
-        defaultDivinationFeature: preferences.defaultDivinationFeature,
-      });
-      if (parsed.fortuneScope) setFortuneScope(parsed.fortuneScope);
-      if (parsed.divinationMethod) setCurrentDivinationMethod(parsed.divinationMethod);
-      if (parsed.personalChartTab) setPreferredPersonalChartTab(parsed.personalChartTab);
-      if (parsed.compatibilityMethod) setCompatibilityMethod(parsed.compatibilityMethod);
-      if (parsed.utilityMainTab) setCurrentUtilityMainTab(parsed.utilityMainTab);
-      if (parsed.almanacSubTab) setCurrentAlmanacSubTab(parsed.almanacSubTab);
-      if (parsed.nameCharSubTab) setCurrentNameCharSubTab(parsed.nameCharSubTab);
-      if (parsed.chatSessionId && agentSessionsRef.current.some((s) => s.id === parsed.chatSessionId)) {
-        setActiveAgentSessionId(parsed.chatSessionId);
+      const { location, history } = window;
+      const parsed = parseWorkspaceLocation(location.pathname, location.search, preferences, history.state);
+      const { route, domainHint: domain, divinationMethod, personalChartTab, compatibilityMethod, chatSessionId } = parsed;
+      if (divinationMethod) setCurrentDivinationMethod(divinationMethod);
+      if (personalChartTab) setPreferredPersonalChartTab(personalChartTab);
+      if (compatibilityMethod) setCompatibilityMethod(compatibilityMethod);
+      if (chatSessionId && agentSessionsRef.current.some(({ id }) => id === chatSessionId)) {
+        setActiveAgentSessionId(chatSessionId);
       }
-
-      navigateToRoute(parsed.route, {
-        featureId: parsed.featureId,
-        method: parsed.method,
-        domain: parsed.domainHint,
-        fortuneScope: parsed.fortuneScope,
-        utilityMainTab: parsed.utilityMainTab,
-        almanacSubTab: parsed.almanacSubTab,
-        nameCharSubTab: parsed.nameCharSubTab,
-        chatSessionId: parsed.chatSessionId,
-        resultRef: parsed.resultRef,
-        historyMode: 'none',
-        skipBackStack: true,
-      });
+      navigateToRoute(route, { ...parsed, domain, historyMode: 'none', skipBackStack: true });
 
       if (parsed.route === 'result') {
         void restoreResultFromLocation(parsed);
@@ -192,84 +130,35 @@ export function useWorkspaceBrowserNavigation(
     return () => window.removeEventListener('popstate', handlePopState);
   }, [
     consumeModalBackPopState,
+    navBackStackRef,
     navigateToRoute,
     preferences.defaultChartFeature,
     preferences.defaultDivinationFeature,
     restoreResultFromLocation,
   ]);
 
-  const domainTabs = [
-    {
-      id: 'home',
-      label: '首页',
-      onClick: () => navigateToRoute('home', { domain: 'home', resetBackStack: true }),
+  const domainTabs = ([
+    ['home', '首页'], ['fortune', '运势'], ['personal-chart', '命盘排盘'],
+    ['divination', '占卜起卦'], ['tools', '工具箱'], ['me', '我的'],
+  ] as const).map(([id, label]) => ({
+    id, label, onClick: () => {
+      const options = { domain: id, resetBackStack: true };
+      if (id === 'personal-chart') return navigateToRoute('chart-input', {
+        ...options, featureId: preferredPersonalChartTab, method: preferredPersonalChartTab,
+      });
+      if (id === 'divination') {
+        const base = isStandaloneHomeMethod(currentDivinationMethod) ? 'liuyao' : currentDivinationMethod;
+        if (base !== currentDivinationMethod) setCurrentDivinationMethod(base);
+        return navigateToRoute('divination-input', { ...options, featureId: base, method: base as Method });
+      }
+      if (id === 'fortune') return navigateToRoute(id, { ...options, featureId: id, method: id });
+      navigateToRoute(id, options);
     },
-    {
-      id: 'fortune',
-      label: '运势',
-      onClick: () =>
-        navigateToRoute('fortune', {
-          featureId: 'fortune',
-          method: 'fortune',
-          domain: 'fortune',
-          resetBackStack: true,
-        }),
-    },
-    {
-      id: 'personal-chart',
-      label: '命盘排盘',
-      onClick: () =>
-        navigateToRoute('chart-input', {
-          featureId: preferredPersonalChartTab,
-          method: preferredPersonalChartTab,
-          domain: 'personal-chart',
-          resetBackStack: true,
-        }),
-    },
-    {
-      id: 'divination',
-      label: '占卜起卦',
-      onClick: () => {
-        const baseMethod: DivinationCenterMethod = isStandaloneHomeMethod(currentDivinationMethod)
-          ? 'liuyao'
-          : currentDivinationMethod;
-        if (baseMethod !== currentDivinationMethod) setCurrentDivinationMethod(baseMethod);
-        const targetMethod: Method = baseMethod as Method;
-        navigateToRoute('divination-input', {
-          featureId: targetMethod,
-          method: targetMethod,
-          domain: 'divination',
-          resetBackStack: true,
-        });
-      },
-    },
-    {
-      id: 'tools',
-      label: '工具箱',
-      onClick: () => navigateToRoute('tools', { domain: 'tools', resetBackStack: true }),
-    },
-    {
-      id: 'me',
-      label: '我的',
-      onClick: () => navigateToRoute('me', { domain: 'me', resetBackStack: true }),
-    },
-  ] as const satisfies ReadonlyArray<{ id: TopDomainId; label: string; onClick: () => void }>;
-  const showMobileBottomBar =
-    activeRoute === 'home' ||
-    activeRoute === 'chart-input' ||
-    (activeRoute === 'divination-input' && !isStandaloneHomeMethod(activeMethod)) ||
-    activeRoute === 'me';
-  const showMobileBack =
-    activeRoute === 'result' ||
-    activeRoute === 'fortune' ||
-    activeRoute === 'cases' ||
-    activeRoute === 'history' ||
-    activeRoute === 'tools' ||
-    activeRoute === 'time-reverse' ||
-    activeRoute === 'utilities' ||
-    activeRoute === 'connect' ||
-    activeRoute === 'chat' ||
-    (activeRoute === 'divination-input' && isStandaloneHomeMethod(activeMethod));
+  }));
+  const showMobileBottomBar = activeRoute === 'home' || activeRoute === 'chart-input' || activeRoute === 'me'
+    || (activeRoute === 'divination-input' && !standalone);
+  const showMobileBack = ['result', 'fortune', 'cases', 'history', 'tools', 'time-reverse', 'utilities', 'connect', 'chat'].includes(activeRoute)
+    || (activeRoute === 'divination-input' && standalone);
   const handleMobileBack = () => {
     if (
       activeRoute === 'result' &&
@@ -290,23 +179,9 @@ export function useWorkspaceBrowserNavigation(
           (prev.utilityMainTab === currentUtilityMainTab &&
             prev.almanacSubTab === currentAlmanacSubTab &&
             prev.nameCharSubTab === currentNameCharSubTab));
-      if (sameAsCurrent) continue;
-      if (prev.route === 'result') {
-        continue;
-      }
-      navigateToRoute(prev.route, {
-        domain: prev.domain,
-        featureId: prev.featureId,
-        method: prev.method,
-        fortuneScope: prev.fortuneScope,
-        utilityMainTab: prev.utilityMainTab,
-        almanacSubTab: prev.almanacSubTab,
-        nameCharSubTab: prev.nameCharSubTab,
-        chatSessionId: prev.chatSessionId,
-        historyMode: 'replace',
-        skipBackStack: true,
-      });
-      return;
+      if (sameAsCurrent || prev.route === 'result') continue;
+      const { route, ...location } = prev;
+      return navigateToRoute(route, { ...location, historyMode: 'replace', skipBackStack: true });
     }
 
     if (activeRoute === 'time-reverse') {
@@ -326,20 +201,12 @@ export function useWorkspaceBrowserNavigation(
       );
       return;
     }
-    if (activeRoute === 'utilities') {
-      navigateToRoute('tools', { domain: activeDomainHint === 'me' ? 'me' : 'tools', skipBackStack: true });
-      return;
-    }
-    if (activeRoute === 'divination-input' && isStandaloneHomeMethod(activeMethod)) {
-      navigateToRoute('tools', { domain: 'tools', skipBackStack: true });
-      return;
+    if (activeRoute === 'utilities' || (activeRoute === 'divination-input' && standalone)) {
+      return navigateToRoute('tools', { domain: activeRoute === 'utilities' && activeDomainHint === 'me' ? 'me' : 'tools', skipBackStack: true });
     }
     if (activeRoute === 'chat') {
-      navigateToRoute(activeDomainHint === 'history' ? 'history' : 'home', {
-        domain: activeDomainHint === 'history' ? 'history' : 'home',
-        skipBackStack: true,
-      });
-      return;
+      const domain = activeDomainHint === 'history' ? 'history' : 'home';
+      return navigateToRoute(domain, { domain, skipBackStack: true });
     }
     const isNarrowMobile = typeof window !== 'undefined' && window.innerWidth < 680;
     if (

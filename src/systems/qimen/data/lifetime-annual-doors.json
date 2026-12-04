@@ -1,0 +1,10 @@
+{
+  "生门": {"topics":["wealth"],"fact":"太岁临本命生门，传统门象关联生发与经营。"},
+  "开门": {"topics":["career"],"fact":"太岁临本命开门，传统门象关联对外事务与启动。"},
+  "休门": {"topics":["family","marriage"],"fact":"太岁临本命休门，传统门象关联休养、交流与家庭议题。"},
+  "死门": {"topics":["health"],"fact":"太岁临本命死门，传统门象涉及收束与停滞。","constraint":true},
+  "伤门": {"topics":["relocation"],"fact":"太岁临本命伤门，传统门象涉及冲突、损耗与迁动议题。","constraint":true},
+  "景门": {"topics":["academic","career"],"fact":"太岁临本命景门，传统门象涉及文书、呈现与声誉议题。"},
+  "杜门": {"topics":["career"],"fact":"太岁临本命杜门，传统门象涉及闭藏与专注。","constraint":true},
+  "惊门": {"topics":["career"],"fact":"太岁临本命惊门，传统门象涉及突发变化与言语争议。","constraint":true}
+}

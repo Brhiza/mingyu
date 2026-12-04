@@ -1,30 +1,19 @@
-export type CoinThrow = {
-  coins: [2 | 3, 2 | 3, 2 | 3];
-  total: 6 | 7 | 8 | 9;
-};
+import { castYarrowLine } from '../../../systems/liuyao/cast';
+export type CoinThrow = { coins: [2 | 3, 2 | 3, 2 | 3]; total: 6 | 7 | 8 | 9; };
 
 export type DayangChangeStep = {
-  step: 1 | 2 | 3;
-  before: number;
-  left: number;
-  right: number;
-  removed: number;
-  after: number;
+  step: 1 | 2 | 3; before: number; left: number; right: number; removed: number; after: number;
 };
 
 export type DayangLineResult = {
-  value: 6 | 7 | 8 | 9;
-  changes: DayangChangeStep[];
+  value: 6 | 7 | 8 | 9; changes: DayangChangeStep[]; splitSource: 'simulated' | 'mixed';
 };
 
 export function rollThreeCoins(source: () => number = Math.random): CoinThrow {
   const c1: 2 | 3 = source() < 0.5 ? 2 : 3;
   const c2: 2 | 3 = source() < 0.5 ? 2 : 3;
   const c3: 2 | 3 = source() < 0.5 ? 2 : 3;
-  return {
-    coins: [c1, c2, c3],
-    total: (c1 + c2 + c3) as 6 | 7 | 8 | 9,
-  };
+  return { coins: [c1, c2, c3], total: (c1 + c2 + c3) as 6 | 7 | 8 | 9 };
 }
 
 /**
@@ -45,43 +34,23 @@ export function computeDayangThreeChanges(
   initialLeftSplit?: number,
   source: () => number = Math.random,
 ): DayangLineResult {
-  let stalks = 49;
-  const changes: DayangChangeStep[] = [];
-
-  for (let i = 1 as 1 | 2 | 3; i <= 3; i = (i + 1) as 1 | 2 | 3) {
-    const minLeft = i === 1 ? 6 : 3;
-    const maxLeft = stalks - minLeft;
-    const rawLeft =
-      i === 1 && typeof initialLeftSplit === 'number' && Number.isFinite(initialLeftSplit)
-        ? Math.round(initialLeftSplit)
-        : minLeft + Math.floor(source() * Math.max(1, maxLeft - minLeft + 1));
-    const left = Math.max(minLeft, Math.min(maxLeft, rawLeft));
-    const right = stalks - left;
-
-    // 挂一于右策
-    const rightRemainBase = right - 1;
-    const remLeft = left % 4 || 4;
-    const remRight = rightRemainBase % 4 || 4;
-    const removed = 1 + remLeft + remRight;
-    const after = stalks - removed;
-
-    changes.push({ step: i, before: stalks, left, right, removed, after });
-    stalks = after;
-  }
-
-  const value = Math.max(6, Math.min(9, Math.round(stalks / 4))) as 6 | 7 | 8 | 9;
-  return { value, changes };
+  const first = initialLeftSplit !== undefined && Number.isFinite(initialLeftSplit)
+    ? [Math.max(6, Math.min(43, Math.round(initialLeftSplit)))] : [];
+  const { value, changes } = castYarrowLine(first, source);
+  return {
+    value,
+    changes: changes.map(({ initial, left, right, removed, remaining }, index) => ({
+      step: (index + 1) as DayangChangeStep['step'], before: initial, left, right, removed, after: remaining,
+    })),
+    splitSource: first.length ? 'mixed' : 'simulated',
+  };
 }
 
 export type ShengbeiFace = 'yang' | 'yin';
 export type ShengbeiKind = 'sacred' | 'laugh' | 'yin';
 
 export type ShengbeiResult = {
-  kind: ShengbeiKind;
-  short: string;
-  label: string;
-  desc: string;
-  ok: boolean;
+  kind: ShengbeiKind; short: string; label: string; desc: string; ok: boolean;
   pair: readonly [ShengbeiFace, ShengbeiFace];
 };
 
@@ -95,39 +64,41 @@ function randomUnit(source?: () => number): number {
   return Math.random();
 }
 
-/**
- * 模拟两枚圣杯独立抛掷（平=yang、凸=yin，各 50%）：
- * 一平一仰为圣杯（50%）、双平为笑杯（25%）、双凸为阴杯（25%）。
- */
+const CUP_READINGS = {
+  sacred: { short: '圣杯', label: '圣杯 · 一平一仰', desc: '神明应允，签号确定', ok: true },
+  laugh: { short: '笑杯', label: '笑杯 · 双平朝上', desc: '心意未明，可再掷或重摇', ok: false },
+  yin: { short: '阴杯', label: '阴杯 · 双凸朝下', desc: '此签未契，请重摇签筒', ok: false },
+} satisfies Record<ShengbeiKind, Omit<ShengbeiResult, 'kind' | 'pair'>>;
+
+/** Two independent half-and-half rolls yield 50% 圣杯 and 25% each for 笑杯 and 阴杯. */
 export function rollShengbeiResult(source?: () => number): ShengbeiResult {
-  const cupA: ShengbeiFace = randomUnit(source) < 0.5 ? 'yang' : 'yin';
-  const cupB: ShengbeiFace = randomUnit(source) < 0.5 ? 'yang' : 'yin';
-  if (cupA !== cupB) {
-    return {
-      kind: 'sacred',
-      short: '圣杯',
-      label: '圣杯 · 一平一仰',
-      desc: '神明应允，签号确定',
-      ok: true,
-      pair: [cupA, cupB],
-    };
-  }
-  if (cupA === 'yang') {
-    return {
-      kind: 'laugh',
-      short: '笑杯',
-      label: '笑杯 · 双平朝上',
-      desc: '心意未明，可再掷或重摇',
-      ok: false,
-      pair: ['yang', 'yang'],
-    };
-  }
-  return {
-    kind: 'yin',
-    short: '阴杯',
-    label: '阴杯 · 双凸朝下',
-    desc: '此签未契，请重摇签筒',
-    ok: false,
-    pair: ['yin', 'yin'],
-  };
+  const face = () => randomUnit(source) < 0.5 ? 'yang' : 'yin';
+  const first = face(), second = face();
+  const kind = first !== second ? 'sacred' : first === 'yang' ? 'laugh' : 'yin';
+  return { kind, ...CUP_READINGS[kind], pair: [first, second] };
+}
+
+export interface SanshanRecastItem {
+  slot: 0 | 1 | 2 | 3; throws: ShengbeiKind[];
+}
+
+export function getPendingSanshanRecastSlot(
+  casts: readonly (ShengbeiKind | null)[],
+  recasts: readonly SanshanRecastItem[],
+): SanshanRecastItem['slot'] | null {
+  return ([0, 1, 2, 3] as const).find((slot) => {
+    if (casts[slot] !== 'laugh') return false;
+    const throws = recasts.find((item) => item.slot === slot)?.throws;
+    return !throws?.length || (throws.at(-1) === 'laugh' && throws.length < 3);
+  }) ?? null;
+}
+
+export function replaceSanshanRecasts(
+  recasts: readonly SanshanRecastItem[],
+  slot: SanshanRecastItem['slot'],
+  throws: ShengbeiKind[],
+): SanshanRecastItem[] {
+  const updated = recasts.filter((item) => item.slot !== slot);
+  if (throws.length) updated.push({ slot, throws });
+  return updated.sort((a, b) => a.slot - b.slot);
 }

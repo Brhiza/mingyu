@@ -1,10 +1,16 @@
+import { EARTHLY_BRANCHES } from '../shared/ganzhi-constants';
 /** 《武备志》卷一百六十九。十六位顺行；八正宫与八间辰交替。 */
 const RING = '子丑艮寅卯辰巽巳午未坤申酉戌乾亥';
-const BRANCHES = '子丑寅卯辰巳午未申酉戌亥';
+const BRANCHES: readonly string[] = EARTHLY_BRANCHES;
 const PALACE_NUMBERS = [8, 3, 4, 9, 2, 7, 6, 1] as const;
 const TAIYI_PATH = '乾午艮卯酉坤子巽';
 
 const wrap = (offset: number, length: number) => (offset % length + length) % length;
+
+export function positiveOneBased(value: number, cycle: number): number {
+  const remainder = wrap(value, cycle);
+  return remainder === 0 ? cycle : remainder;
+}
 
 export type TaiyiDun = '阳遁' | '阴遁';
 
@@ -38,14 +44,10 @@ function walkCount(eye: string, taiyi: string) {
 
 /** 立成默认甲子起支；实际四计可以传入本计地支，以重排天轮及定目。 */
 export function calculateTaiyiBureau(bureau: number, dun: TaiyiDun, branch?: string) {
-  if (!Number.isInteger(bureau) || bureau < 1 || bureau > 72) {
-    throw new RangeError('太乙局数须为1至72。');
-  }
+  if (!Number.isInteger(bureau) || bureau < 1 || bureau > 72) throw new RangeError('太乙局数须为1至72。');
   if (dun !== '阳遁' && dun !== '阴遁') throw new RangeError('太乙遁式无效。');
   const branchIndex = branch === undefined ? (bureau - 1) % 12 : BRANCHES.indexOf(branch);
-  if (branch !== undefined && (branch.length !== 1 || branchIndex < 0)) {
-    throw new RangeError('太乙本计地支无效。');
-  }
+  if (branch !== undefined && (branch.length !== 1 || branchIndex < 0)) throw new RangeError('太乙本计地支无效。');
   const yin = dun === '阴遁';
   const palaceStep = Math.floor((bureau - 1) / 3) % 8;
   const taiyiPosition = TAIYI_PATH[yin ? 7 - palaceStep : palaceStep];

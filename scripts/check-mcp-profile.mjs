@@ -47,17 +47,30 @@ try {
     assert.ok(follow.structuredContent?.prompt?.text.includes('继续问'), `${method} 追问缺少问题`);
   }
   const characterIndex = JSON.parse(await readFile(join(root, 'src/data/characters/index.json'), 'utf8'));
-  for (let start = 0; start < 32; start += 16) {
-    const ids = Array.from({ length: 16 }, (_, offset) => start + offset);
-    const text = ids.map((id) => characterIndex.records[id][0]).join('');
-    const result = await client.callTool({ name: 'character-query', arguments: { question: '核对字库', query: { kind: 'text', text, includeReferences: true } } });
+  const samples = await Promise.all(Array.from({ length: 32 }, async (_, index) => {
+    const shard = String(index).padStart(2, '0');
+    const [definitions, references] = await Promise.all(['definitions', 'references'].map(async (kind) =>
+      JSON.parse(await readFile(join(root, `src/data/characters/${kind}-${shard}.json`), 'utf8')),
+    ));
+    const id = Object.keys(references).find((id) => references[id]?.trim() && definitions[id]?.trim());
+    assert.ok(id !== undefined, `字库分片 ${shard} 缺少同时有释义和原文的样本`);
+    return { shard, char: characterIndex.records[id][0], definition: definitions[id], kangxiText: references[id] };
+  }));
+  // Reverse the requests so a response sorted by character cannot pass the order check.
+  samples.reverse();
+  for (let start = 0; start < samples.length; start += 16) {
+    const batch = samples.slice(start, start + 16);
+    const requested = batch.map(({ char }) => char);
+    const result = await client.callTool({ name: 'character-query', arguments: {
+      question: '核对字库', query: { kind: 'text', text: requested.join(''), includeReferences: true },
+    } });
     assert.equal(result.isError, undefined, JSON.stringify(result.content));
-    for (const [offset, item] of result.structuredContent.data.result.characters.entries()) {
-      const id = ids[offset], shard = String(id % 32).padStart(2, '0');
-      const definitions = JSON.parse(await readFile(join(root, `src/data/characters/definitions-${shard}.json`), 'utf8'));
-      const references = JSON.parse(await readFile(join(root, `src/data/characters/references-${shard}.json`), 'utf8'));
-      assert.equal(item.detail.definition, definitions[id] ?? null, `字义分片 ${shard}`);
-      assert.equal(item.detail.kangxiText, references[id] ?? null, `原文分片 ${shard}`);
+    const { characters } = result.structuredContent.data.result;
+    assert.equal(characters.length, requested.length, '字库查询结果必须完整');
+    assert.deepEqual(characters.map(({ char }) => char), requested, '字库查询结果必须保持请求顺序');
+    for (const [offset, { shard, definition, kangxiText }] of batch.entries()) {
+      assert.equal(characters[offset].detail.definition, definition, `字义分片 ${shard}`);
+      assert.equal(characters[offset].detail.kangxiText, kangxiText, `原文分片 ${shard}`);
     }
   }
   for (const calendar of calendarExamples) {

@@ -1,5 +1,5 @@
 import { createSolarIlluminationCalculator, solarIllumination } from './astronomy/solar-illumination';
-import { getCivilDateTimeAtFixedOffset } from './huangji/civil-time';
+import { getCivilDateTimeAtFixedOffset } from './shared/civil-time';
 
 export const DAYTIME_BRANCHES = new Set(['卯', '辰', '巳', '午', '未', '申']);
 

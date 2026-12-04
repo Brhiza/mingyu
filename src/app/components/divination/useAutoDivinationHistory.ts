@@ -1,32 +1,20 @@
 import * as React from 'react';
 import type { Method } from '../../../method-meta';
-import { saveDivinationRecord } from '../../../v2-ui/cases-store';
+import { saveDivinationRecord } from '../../../web/workspace/cases-store';
 
 export interface RestoredDivinationRef {
-  boardSignature: string;
-  recordId: string;
-  question?: string;
+  boardSignature: string; recordId: string; question?: string;
 }
 
 export interface UseAutoDivinationHistoryOptions {
-  enabled: boolean;
-  method: Method | 'shiyue-oracle';
-  methodLabel?: string;
-  boardSignature: string;
-  question: string;
-  payload: Record<string, unknown> | null;
-  result: unknown | null;
-  mode: 'immediate' | 'on-engage';
-  restoredRecord?: RestoredDivinationRef | null;
+  enabled: boolean; method: Method | 'custom-oracle'; methodLabel?: string; boardSignature: string;
+  question: string; payload: Record<string, unknown> | null; result: unknown | null;
+  mode: 'immediate' | 'on-engage'; restoredRecord?: RestoredDivinationRef | null;
 }
 
 export interface LiveDivinationSnapshot {
-  boardSignature: string;
-  calculationKey: string;
-  payload: Record<string, unknown>;
-  result: unknown;
-  prompt: string;
-  question: string;
+  boardSignature: string; calculationKey: string; payload: Record<string, unknown>; result: unknown;
+  prompt: string; question: string;
 }
 
 export function currentLiveDivinationSnapshot(
@@ -48,183 +36,127 @@ export function extractDivinationSummaryTitle(result: unknown): string {
   return typeof summary?.title === 'string' ? summary.title.trim() : '';
 }
 
+interface DrawHistory {
+  method: UseAutoDivinationHistoryOptions['method']; boardSignature: string; submitted?: boolean;
+  saved?: { recordId: string; question: string; inputJson: string };
+}
+
+interface HistorySnapshot {
+  draw: DrawHistory; methodLabel?: string; question: string; inputJson: string; result: unknown;
+}
+
 /**
  * 在每次有效排盘、起卦、抽牌或摇签完成后自动写入历史记录；
  * 同一盘面下补充或修改问题时原地更新当前记录，避免产生刷屏重复条。
  */
-export function useAutoDivinationHistory(options: UseAutoDivinationHistoryOptions): {
-  saveNow: () => void;
-} {
-  const {
-    enabled,
-    method,
-    methodLabel,
-    boardSignature,
-    question,
-    payload,
-    result,
-    mode,
-    restoredRecord,
-  } = options;
+export function useAutoDivinationHistory(options: UseAutoDivinationHistoryOptions): { saveNow: () => void; } {
+  const { enabled, method, methodLabel, boardSignature, question, payload, result, mode, restoredRecord } = options;
 
-  const savedRef = React.useRef<{
-    boardSignature: string;
-    recordId: string;
-    lastQuestion: string;
-    lastInputJson: string;
-  } | null>(null);
-  const timerRef = React.useRef<number | null>(null);
+  const drawRef = React.useRef<DrawHistory | null>(null);
   const restoredAppliedRef = React.useRef<string | null>(null);
+  const pendingRef = React.useRef<HistorySnapshot[]>([]);
+  const savingRef = React.useRef(false);
+  const editRef = React.useRef<{ timer: number; snapshot: HistorySnapshot } | null>(null);
 
-  const payloadJson = React.useMemo(
-    () => (payload ? JSON.stringify(payload) : ''),
-    [payload],
-  );
+  const inputJson = React.useMemo(() => payload ? JSON.stringify(payload) : '', [payload]);
+  const latest = React.useMemo(() => ({
+    enabled, method, methodLabel, boardSignature, inputJson, result,
+    title: question.trim() || extractDivinationSummaryTitle(result),
+  }), [enabled, method, methodLabel, boardSignature, question, inputJson, result]);
+  const latestRef = React.useRef(latest);
+  latestRef.current = latest;
 
-  const latestRef = React.useRef({
-    enabled,
-    method,
-    methodLabel,
-    boardSignature,
-    question,
-    payload,
-    payloadJson,
-    result,
-  });
-  latestRef.current = {
-    enabled,
-    method,
-    methodLabel,
-    boardSignature,
-    question,
-    payload,
-    payloadJson,
-    result,
-  };
+  const enqueue = React.useCallback(async (snapshot: HistorySnapshot) => {
+    const { draw } = snapshot;
+    draw.submitted = true;
+    const pending = pendingRef.current;
+    // Only snapshots from the same draw can replace each other in the queue.
+    const existing = pending.findIndex((entry) => entry.draw === draw);
+    if (existing < 0) pending.push(snapshot);
+    else pending[existing] = snapshot;
+    if (savingRef.current) return;
 
-  React.useEffect(() => {
-    if (!restoredRecord) return;
-    const key = `${restoredRecord.recordId}:${restoredRecord.boardSignature}`;
-    if (restoredAppliedRef.current === key) return;
-    if (boardSignature !== restoredRecord.boardSignature || !payloadJson) return;
-    restoredAppliedRef.current = key;
-    const initialTitle =
-      restoredRecord.question?.trim() ||
-      question.trim() ||
-      extractDivinationSummaryTitle(result) ||
-      '';
-    savedRef.current = {
-      boardSignature: restoredRecord.boardSignature,
-      recordId: restoredRecord.recordId,
-      lastQuestion: initialTitle,
-      lastInputJson: payloadJson,
-    };
-  }, [boardSignature, payloadJson, question, restoredRecord, result]);
-
-  const clearPendingTimer = React.useCallback(() => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
+    savingRef.current = true;
+    try {
+      for (let next = pending.shift(); next; next = pending.shift()) {
+        const { draw, question, inputJson, result, methodLabel } = next;
+        const saved = draw.saved;
+        if (saved?.question === question && saved.inputJson === inputJson) continue;
+        const record = await saveDivinationRecord({
+          ...(saved ? { id: saved.recordId, requireExisting: true } : {}),
+          type: 'divination',
+          method: draw.method,
+          ...(methodLabel ? { methodLabel } : {}),
+          question,
+          caseId: null,
+          inputJson,
+          result,
+        });
+        if (record && draw.saved === saved) draw.saved = { recordId: record.id, question, inputJson };
+      }
+    } finally {
+      savingRef.current = false;
     }
   }, []);
 
-  const savingRef = React.useRef(false);
-  const queuedSaveRef = React.useRef(false);
-  const commitNow = React.useCallback(async function commit() {
-    clearPendingTimer();
-    const cur = latestRef.current;
-    if (savingRef.current) {
-      queuedSaveRef.current = true;
-      return;
-    }
-    if (!cur.enabled || !cur.boardSignature || !cur.payload || !cur.payloadJson || !cur.result) {
-      return;
-    }
-    const summaryTitle = extractDivinationSummaryTitle(cur.result);
-    const effectiveTitle = cur.question.trim() || summaryTitle || '';
-    const prev = savedRef.current;
+  const takePendingEdit = React.useCallback(() => {
+    const edit = editRef.current;
+    if (edit) window.clearTimeout(edit.timer);
+    editRef.current = null;
+    return edit?.snapshot;
+  }, []);
 
-    const sameBoard = prev?.boardSignature === cur.boardSignature;
-    if (sameBoard && prev.lastQuestion === effectiveTitle && prev.lastInputJson === cur.payloadJson) return;
-
-    savingRef.current = true;
-    const saved = await saveDivinationRecord({
-      ...(sameBoard ? { id: prev.recordId } : {}),
-      type: 'divination',
-      method: cur.method,
-      ...(cur.methodLabel ? { methodLabel: cur.methodLabel } : {}),
-      question: effectiveTitle,
-      caseId: null,
-      inputJson: cur.payloadJson,
-      result: cur.result,
-    });
-    savingRef.current = false;
-    if (saved && savedRef.current === prev) {
-      savedRef.current = {
-        boardSignature: cur.boardSignature,
-        recordId: saved.id,
-        lastQuestion: effectiveTitle,
-        lastInputJson: cur.payloadJson,
-      };
-    }
-    const latest = latestRef.current;
-    const queued = queuedSaveRef.current;
-    queuedSaveRef.current = false;
-    if ((queued && latest !== cur) || (latest.boardSignature === cur.boardSignature &&
-        (latest.question !== cur.question || latest.payloadJson !== cur.payloadJson))) {
-      void commit();
-    }
-  }, [clearPendingTimer]);
+  React.useEffect(() => () => {
+    const pending = takePendingEdit();
+    if (pending) void enqueue(pending);
+  }, [enqueue, takePendingEdit]);
 
   React.useEffect(() => {
-    clearPendingTimer();
-    if (!enabled || !boardSignature || !payload || !payloadJson || !result) {
-      return;
+    const { enabled, method, methodLabel, boardSignature, title, inputJson, result } = latest;
+    let draw = drawRef.current;
+    const pendingEdit = takePendingEdit();
+    if (!draw || draw.method !== method || draw.boardSignature !== boardSignature) {
+      if (pendingEdit) void enqueue(pendingEdit);
+      draw = { method, boardSignature };
+      drawRef.current = draw;
+    } else if (pendingEdit && (!enabled || !result || !inputJson)) {
+      // A prompt refresh can temporarily hide the result for the current draw.
+      void enqueue(pendingEdit);
     }
 
-    const isSameSavedBoard = savedRef.current?.boardSignature === boardSignature;
-    const summaryTitle = extractDivinationSummaryTitle(result);
-    const effectiveTitle = question.trim() || summaryTitle || '';
-
-    if (
-      isSameSavedBoard &&
-      savedRef.current!.lastQuestion === effectiveTitle &&
-      savedRef.current!.lastInputJson === payloadJson
-    ) {
-      return;
-    }
-
-    if (!isSameSavedBoard) {
-      if (mode === 'immediate') {
-        void commitNow();
+    if (restoredRecord && boardSignature === restoredRecord.boardSignature && inputJson) {
+      const key = `${restoredRecord.recordId}:${boardSignature}`;
+      if (restoredAppliedRef.current !== key) {
+        restoredAppliedRef.current = key;
+        draw.saved = {
+          recordId: restoredRecord.recordId,
+          question: restoredRecord.question?.trim() || title,
+          inputJson,
+        };
       }
+    }
+    if (!enabled || !boardSignature || !inputJson || !result) return;
+
+    const snapshot = { draw, methodLabel, question: title, inputJson, result };
+    if (!draw.saved) {
+      if (mode === 'immediate' || draw.submitted) void enqueue(snapshot);
       return;
     }
-
-    timerRef.current = window.setTimeout(() => {
-      timerRef.current = null;
-      void commitNow();
+    const timer = window.setTimeout(() => {
+      editRef.current = null;
+      void enqueue(snapshot);
     }, 450);
-
-    return clearPendingTimer;
-  }, [
-    boardSignature,
-    clearPendingTimer,
-    commitNow,
-    enabled,
-    mode,
-    payload,
-    payloadJson,
-    question,
-    result,
-  ]);
+    editRef.current = { timer, snapshot };
+  }, [latest, enqueue, mode, restoredRecord, takePendingEdit]);
 
   const saveNow = React.useCallback(() => {
-    const latest = latestRef.current;
-    if (!enabled || latest.boardSignature !== boardSignature || latest.result !== result ||
-      latest.payloadJson !== payloadJson || latest.question !== question) return;
-    void commitNow();
-  }, [boardSignature, commitNow, enabled, payloadJson, question, result]);
+    const { enabled, method, methodLabel, boardSignature, title, inputJson, result } = latest;
+    const draw = drawRef.current;
+    if (latest !== latestRef.current || !enabled || !draw || draw.method !== method ||
+      draw.boardSignature !== boardSignature || !boardSignature || !inputJson || !result) return;
+    takePendingEdit();
+    void enqueue({ draw, methodLabel, question: title, inputJson, result });
+  }, [latest, enqueue, takePendingEdit]);
 
   return { saveNow };
 }

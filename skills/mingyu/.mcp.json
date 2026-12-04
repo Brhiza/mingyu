@@ -2,7 +2,7 @@
   "mcpServers": {
     "mingyu": {
       "type": "http",
-      "url": "https://sydf.cc/mcp?mode=router"
+      "url": "https://your-mingyu-host.example/mcp?mode=router"
     }
   }
 }

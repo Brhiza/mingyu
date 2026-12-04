@@ -1,0 +1,32 @@
+{
+  "GUA_SHEN_BRANCHES": {
+    "yang": "子丑寅卯辰巳",
+    "yin": "午未申酉戌亥"
+  },
+  "LIUYAO_FANYIN_TRIGRAM_PAIRS": {
+    "乾": ["巽", "坤"],
+    "巽": ["乾", "震"],
+    "坎": ["离"],
+    "离": ["坎"],
+    "震": ["兑", "巽"],
+    "兑": ["震", "艮"],
+    "坤": ["艮", "乾"],
+    "艮": ["坤", "兑"]
+  },
+  "fanfuRules": {
+    "卦反吟": {"label": "反吟", "description": "按乾巽、坎离、震兑、坤艮相变"},
+    "爻反吟": {"label": "爻反吟", "description": "对应纳甲地支逐位相冲"},
+    "伏吟": {"label": "伏吟", "description": "动变后纳甲地支不变"}
+  },
+  "specialPatterns": {
+    "0": {"specialPattern": "静卦", "isChaotic": false, "specialAdvice": "六爻安静，以本卦卦意和世应用神为主，不取变爻之象。"},
+    "5": {"specialPattern": "独静卦", "isChaotic": false, "specialAdvice": "五爻俱动，一爻独静。常见取法以独静爻为关键，同时兼看变卦所示趋势。"},
+    "6": {"specialPattern": "全动卦", "isChaotic": true, "specialAdvice": "六爻全动，宜总观本卦与变卦气势，不宜按常规逐爻细碎分断。", "chaoticReason": "六爻全动，属于乱动卦。传统上此类卦不宜按常规多爻细断，宜另取用神旺衰总观。"}
+  },
+  "mutualGroups": [["寅","巳","申"],["丑","戌","未"],["子","卯"]],
+  "palaceStages": ["首卦","一世","二世","三世","四世","五世","游魂","归魂"],
+  "worldByStage": {"首卦":6,"一世":1,"二世":2,"三世":3,"四世":4,"五世":5,"游魂":4,"归魂":3},
+  "allMovingPurePatterns": [["乾为天",{"specialPattern":"乾卦用九","isChaotic":false,"specialAdvice":"乾卦六爻皆动，宜以用九“见群龙无首，吉”为主，兼参之卦总势，不按常规逐爻细断。"}],["坤为地",{"specialPattern":"坤卦用六","isChaotic":false,"specialAdvice":"坤卦六爻皆动，宜以用六“利永贞”为主，兼参之卦总势，不按常规逐爻细断。"}]],
+  "hiddenSpiritInteraction": {"hiddenVoid":"伏神旬空，出伏需核日月、动爻、旺衰及出空条件","flyingVoid":"飞神旬空，覆盖力减弱","flyingMonthBroken":"飞神月破，覆盖力减弱","flyingGenerates":"飞神生伏，存在飞神生扶条件","hiddenControls":"伏神克飞，存在伏神克制飞神条件","flyingControls":"飞神克伏，存在飞神压制条件","hiddenGenerates":"伏神生飞，存在伏神泄气条件","equal":"飞伏比和，二者五行同气","noRelation":"飞伏无直接五行生克","review":"出伏仍需结合日月、动爻及旺衰综合核验"},
+  "strengthText": {"trueVoidDefault":"休囚无生扶且静空","trueVoid":"真空无气，须待出空且得旺相值令或有力生扶之期","falseVoid":"假空不空，待出空、值日或冲空填实之际起用","rescued":"月破有救（{reasons}），待出月填实或逢值/合之期起用","unrescued":"月破且无直接日动生合救应，须待出月补破"}
+}

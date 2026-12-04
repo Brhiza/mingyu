@@ -1,0 +1,13 @@
+{
+  "classics": {"showEmptyNote":true,"emptyNote":"当前宿曜占星暂未收录额外原典链接；请仅依据《宿曜经》查表、恒星月宿与三九关系实算解读。"},
+  "school": {"heading":"解读流派","basisLabel":"传统依据"},
+  "synastryTask": "务必清晰分辨主客角色（如安方与坏方、荣方与亲方），结合近/中/远距离说明双方互动体感与现实磨合建议；不制造宿命恐惧。",
+  "natalTask": "结合本命宿的七类属性、四象与双口径对照说明性格底色与相处倾向；若有目标日则结合值日宿给出当日行动节奏建议。",
+  "lunarTableNote": "农历查表法采用《宿曜经》卷下月望宿略算展开表（正月一日室宿起），未含卷上《大唐月建图》二十八宿含牛版本。",
+  "withoutBirthClock": "未提供具体出生时分，天文恒星月亮真宿按当地正午 12:00 推算；若当日月亮恰好跨宿边界，真实时辰可能落入前后相邻星宿。",
+  "withoutPartnerClock": "乙方未提供具体出生时分，天文月亮真宿按当地正午 12:00 推算。",
+  "matchingRelations": "- **双口径比对**：农历查表法与天文真宿法的三九关系、主客方向与距离完全一致。",
+  "differentRelations": "- **双口径比对**：两派结论存在差异。请以农历查表法为主线解读东亚宿曜体验，并以天文真宿法作为深层心理补充。",
+  "normalPolarityByRole": {"命":"neutral","业":"neutral","胎":"auspicious","荣":"auspicious","衰":"inauspicious","安":"auspicious","危":"inauspicious","成":"auspicious","坏":"inauspicious","友":"auspicious","亲":"auspicious"},
+  "reversedPolarity": {"neutral":"neutral","auspicious":"inauspicious","inauspicious":"auspicious"}
+}

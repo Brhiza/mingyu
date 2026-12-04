@@ -1,9 +1,11 @@
 import type { SolarDay, SolarTerm, SolarTime } from 'tyme4ts';
-import { freezeJsonValue } from '../../json-value';
+import { freezeJsonValue } from '../../core/json-value';
 import { getSolarTermTime } from '../calendar';
 
 type LunarPhase = { index: number; name: string };
 type DayFacts = { term?: SolarTerm; ganZhi?: string; phase?: LunarPhase };
+// Retain a year of day facts when ranging or revisiting dates.
+const calendarDayLimit = 512;
 const calendarDays = new Map<number, DayFacts>();
 
 function factsForDay(day: SolarDay) {
@@ -11,7 +13,7 @@ function factsForDay(day: SolarDay) {
   let facts = calendarDays.get(key);
   if (!facts) {
     facts = {};
-    if (calendarDays.size >= 128) calendarDays.delete(calendarDays.keys().next().value!);
+    if (calendarDays.size >= calendarDayLimit) calendarDays.delete(calendarDays.keys().next().value!);
     calendarDays.set(key, facts);
   }
   return facts;

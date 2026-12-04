@@ -3,7 +3,6 @@ import { resolveTarotReversalMode, TAROT_REVERSAL_RATES, type TarotReversalMode 
 import type { ThreeSpreadMode } from './systems/runes';
 import type { ZiweiCardDeckScope, ZiweiCardThreeMode } from './systems/ziwei-cards';
 import { YAPAI_ROUND_SIZE } from './systems/yapai-settings';
-import type { YapaiSpread } from './systems/yapai';
 
 type Method = 'tarot' | 'lenormand' | 'runes' | 'ziwei-cards' | 'yapai';
 type Chosen = {
@@ -41,286 +40,144 @@ export type ShuffledYapaiTile = {
   category: 'wen' | 'wu';
 };
 
-/** 预先洗牌并在洗牌阶段锁定整副塔罗牌的正逆位，供交互式逐张抽牌直接按序或按位抽取。 */
+type Random = ReturnType<typeof randomContext>;
+type DeckCard = ShuffledTarotCard | ShuffledLenormandCard | ShuffledRuneCard | ShuffledZiweiCard | ShuffledYapaiTile;
+
+function shuffle<T>(cards: T[], random: Random): T[] {
+  for (let index = cards.length - 1; index > 0; index--) {
+    const target = random.integer(index + 1);
+    [cards[index], cards[target]] = [cards[target], cards[index]];
+  }
+  return cards;
+}
+
+const tarotReversalRate = (mode?: TarotReversalMode) => TAROT_REVERSAL_RATES[resolveTarotReversalMode(mode)];
+const reversed = (random: Random, rate: number) => rate > 0 && random.sample() < rate;
+const tarotCards = <T extends { id: number }>(cards: T[], majorOnly?: boolean) =>
+  majorOnly ? cards.filter(({ id }) => id <= 22) : cards;
+const runeCard = (rune: (typeof import('./systems/runes').ELDER_FUTHARK_RUNES)[number]) => ({
+  id: rune.number, runeId: rune.id, name: rune.nameOldNorse, symbol: rune.symbol, reversible: rune.reversible,
+});
+const ziweiCards = (cards: typeof import('./systems/ziwei-cards').ZIWEI_CARDS, scope?: ZiweiCardDeckScope) =>
+  (scope === 'major' ? cards.filter(({ group }) => group === 'major') : cards).map(({ number, id, nameZh, element, groupZh }) =>
+    ({ id: number, cardId: id, name: nameZh, element, groupZh }));
+const yapaiTiles = (tiles: typeof import('./systems/yapai').YAPAI_TILES) =>
+  tiles.map(({ id, nameZh, topPip, bottomPip, category }) => ({ id, name: nameZh, topPip, bottomPip, category }));
+
 export async function createShuffledTarotDeck(
-  options?: { majorOnly?: boolean; reversalMode?: TarotReversalMode },
-  source?: () => number,
+  options?: { majorOnly?: boolean; reversalMode?: TarotReversalMode }, source?: () => number,
 ): Promise<ShuffledTarotCard[]> {
-  const reference = (await import('./systems/tarot-data.json')).default;
-  const fullDeck = reference.cards.map((card) => ({ id: card.number, name: card.name }));
-  const deck = options?.majorOnly ? fullDeck.filter((card) => card.id <= 22) : fullDeck;
+  const { cards } = (await import('./systems/tarot-data.json')).default;
   const random = randomContext(source);
-  const reversalRate = TAROT_REVERSAL_RATES[resolveTarotReversalMode(options?.reversalMode)];
-  const shuffled: ShuffledTarotCard[] = deck.map((card) => ({
-    ...card,
-    reversed: reversalRate > 0 ? random.sample() < reversalRate : false,
-  }));
-  for (let index = shuffled.length - 1; index > 0; index--) {
-    const target = random.integer(index + 1);
-    [shuffled[index], shuffled[target]] = [shuffled[target], shuffled[index]];
-  }
-  return shuffled;
+  const rate = tarotReversalRate(options?.reversalMode);
+  const deck = tarotCards(cards.map(({ number, name }) => ({ id: number, name })), options?.majorOnly);
+  return shuffle(deck.map((card) => ({ ...card, reversed: reversed(random, rate) })), random);
 }
 
-/** 预先洗混整副雷诺曼牌（36 张），供交互式逐张抽牌与牌堆槽位一一对应。 */
-export async function createShuffledLenormandDeck(
-  source?: () => number,
-): Promise<ShuffledLenormandCard[]> {
-  const reference = (await import('./systems/lenormand-data.json')).default;
-  const shuffled: ShuffledLenormandCard[] = reference.cards.map((card) => ({
-    id: card.id,
-    name: card.name,
-  }));
-  const random = randomContext(source);
-  for (let index = shuffled.length - 1; index > 0; index--) {
-    const target = random.integer(index + 1);
-    [shuffled[index], shuffled[target]] = [shuffled[target], shuffled[index]];
-  }
-  return shuffled;
+export async function createShuffledLenormandDeck(source?: () => number): Promise<ShuffledLenormandCard[]> {
+  const { cards } = (await import('./systems/lenormand-data.json')).default;
+  return shuffle(cards.map(({ id, name }) => ({ id, name })), randomContext(source));
 }
 
-/** 预先洗混古弗萨克 24 枚卢恩符文，对称不可逆符文强制保持正向。 */
 export async function createShuffledRunesDeck(
-  options?: { allowReversed?: boolean },
-  source?: () => number,
+  options?: { allowReversed?: boolean }, source?: () => number,
 ): Promise<ShuffledRuneCard[]> {
   const { ELDER_FUTHARK_RUNES } = await import('./systems/runes');
   const random = randomContext(source);
-  const allowReversed = options?.allowReversed ?? true;
-  const shuffled: ShuffledRuneCard[] = ELDER_FUTHARK_RUNES.map((rune) => ({
-    id: rune.number,
-    runeId: rune.id,
-    name: rune.nameOldNorse,
-    symbol: rune.symbol,
-    reversible: rune.reversible,
-    reversed: allowReversed && rune.reversible ? random.sample() < 0.5 : false,
-  }));
-  for (let index = shuffled.length - 1; index > 0; index--) {
-    const target = random.integer(index + 1);
-    [shuffled[index], shuffled[target]] = [shuffled[target], shuffled[index]];
-  }
-  return shuffled;
+  const cards = ELDER_FUTHARK_RUNES.map(runeCard);
+  return shuffle(cards.map((card) => ({
+    ...card, reversed: reversed(random, (options?.allowReversed ?? true) && card.reversible ? 0.5 : 0),
+  })), random);
 }
 
-/** 预先洗混紫微牌（28 张或 14 主星），供交互式逐张抽牌与卡背对应。 */
 export async function createShuffledZiweiCardsDeck(
-  options?: { deckScope?: ZiweiCardDeckScope },
-  source?: () => number,
+  options?: { deckScope?: ZiweiCardDeckScope }, source?: () => number,
 ): Promise<ShuffledZiweiCard[]> {
   const { ZIWEI_CARDS } = await import('./systems/ziwei-cards');
-  const pool = options?.deckScope === 'major'
-    ? ZIWEI_CARDS.filter((c) => c.group === 'major')
-    : ZIWEI_CARDS;
-  const shuffled: ShuffledZiweiCard[] = pool.map((c) => ({
-    id: c.number,
-    cardId: c.id,
-    name: c.nameZh,
-    element: c.element,
-    groupZh: c.groupZh,
-  }));
-  const random = randomContext(source);
-  for (let index = shuffled.length - 1; index > 0; index--) {
-    const target = random.integer(index + 1);
-    [shuffled[index], shuffled[target]] = [shuffled[target], shuffled[index]];
-  }
-  return shuffled;
+  return shuffle(ziweiCards(ZIWEI_CARDS, options?.deckScope), randomContext(source));
 }
 
-/** 预先洗混清代传统 32 张牙牌，供交互式逐张抽牌与牌背对应。 */
-export async function createShuffledYapaiDeck(
-  source?: () => number,
-): Promise<ShuffledYapaiTile[]> {
-  const { YAPAI_TILES } = await import('./systems/yapai');
-  const shuffled: ShuffledYapaiTile[] = YAPAI_TILES.map((t) => ({
-    id: t.id,
-    name: t.nameZh,
-    topPip: t.topPip,
-    bottomPip: t.bottomPip,
-    category: t.category,
-  }));
-  const random = randomContext(source);
-  for (let index = shuffled.length - 1; index > 0; index--) {
-    const target = random.integer(index + 1);
-    [shuffled[index], shuffled[target]] = [shuffled[target], shuffled[index]];
-  }
-  return shuffled;
+export async function createShuffledYapaiDeck(source?: () => number): Promise<ShuffledYapaiTile[]> {
+  return shuffle(yapaiTiles((await import('./systems/yapai')).YAPAI_TILES), randomContext(source));
 }
 
-/** Draw one new card locally; only the chosen cards are passed to calculation. */
-export async function drawNext(
-  method: Method,
-  spreadId: string,
-  chosen: readonly Chosen[],
-  source?: () => number,
-  options?: {
-    majorOnly?: boolean;
-    reversalMode?: TarotReversalMode;
-    threeMode?: ThreeSpreadMode;
-    ziweiThreeMode?: ZiweiCardThreeMode;
-    ziweiDeckScope?: ZiweiCardDeckScope;
-    allowReversed?: boolean;
-    preShuffledDeck?: readonly (ShuffledTarotCard | ShuffledLenormandCard | ShuffledRuneCard | ShuffledZiweiCard | ShuffledYapaiTile)[];
-    pickIndex?: number;
-  },
+type DrawOptions = {
+  majorOnly?: boolean;
+  reversalMode?: TarotReversalMode;
+  threeMode?: ThreeSpreadMode;
+  ziweiThreeMode?: ZiweiCardThreeMode;
+  ziweiDeckScope?: ZiweiCardDeckScope;
+  allowReversed?: boolean;
+  preShuffledDeck?: readonly DeckCard[];
+  pickIndex?: number;
+};
+
+function spreadAt<T>(spreads: Record<string, T>, id: string): T {
+  if (!Object.hasOwn(spreads, id)) throw new Error('未知的牌阵。');
+  return spreads[id];
+}
+
+function chooseCard<T extends { id: number; name: string }>(
+  deck: T[], chosen: readonly Chosen[], total: number, random: Random, options?: DrawOptions,
+  roundSize = total, checkPreShuffledIds = true,
 ) {
+  if (chosen.length >= total) throw new Error('本次牌阵已经抽完。');
+  const deckIds = new Set(deck.map(({ id }) => id));
+  const ids = new Set<number>();
+  for (const [index, { id }] of chosen.entries()) {
+    if (index % roundSize === 0) ids.clear();
+    if (ids.has(id) || !deckIds.has(id)) throw new Error('已有选牌无效。');
+    ids.add(id);
+  }
+  if (chosen.length % roundSize === 0) ids.clear();
+  const preDeck = options?.preShuffledDeck;
+  if (!preDeck?.length) {
+    const remaining = deck.filter(({ id }) => !ids.has(id));
+    return { card: remaining[random.integer(remaining.length)]!, preShuffled: false } as const;
+  }
+  const available = ({ id }: DeckCard) => !ids.has(id) && (!checkPreShuffledIds || deckIds.has(id));
+  const indexed = typeof options?.pickIndex === 'number' ? preDeck[options.pickIndex] : undefined;
+  const card = indexed && available(indexed) ? indexed : preDeck.find(available);
+  if (!card) throw new Error('预洗牌堆已无可用牌面。');
+  return { card: card as unknown as T, preShuffled: true } as const;
+}
+
+export async function drawNext(method: Method, spreadId: string, chosen: readonly Chosen[], source?: () => number, options?: DrawOptions) {
+  const random = randomContext(source);
+  const index = chosen.length;
   if (method === 'ziwei-cards') {
     const { ZIWEI_CARDS, ZIWEI_CARD_SPREADS } = await import('./systems/ziwei-cards');
-    if (!Object.hasOwn(ZIWEI_CARD_SPREADS, spreadId)) throw new Error('未知的牌阵。');
-    const spreadCfg = ZIWEI_CARD_SPREADS[spreadId as keyof typeof ZIWEI_CARD_SPREADS];
-    const slots = spreadCfg.slots(spreadId === 'three' ? (options?.ziweiThreeMode ?? 'time') : undefined);
-    if (chosen.length >= slots.length) throw new Error('本次牌阵已经抽完。');
-    const pool = (options?.ziweiDeckScope ?? 'full') === 'major'
-      ? ZIWEI_CARDS.filter((c) => c.group === 'major')
-      : ZIWEI_CARDS;
-    const ids = new Set(chosen.map((card) => card.id));
-    if (ids.size !== chosen.length || [...ids].some((id) => !pool.some((c) => c.number === id))) {
-      throw new Error('已有选牌无效。');
-    }
-    if (options?.preShuffledDeck?.length) {
-      const preDeck = options.preShuffledDeck as readonly ShuffledZiweiCard[];
-      const indexedPick = typeof options.pickIndex === 'number' ? preDeck[options.pickIndex] : undefined;
-      const picked = indexedPick && !ids.has(indexedPick.id) && pool.some((c) => c.number === indexedPick.id)
-        ? indexedPick
-        : preDeck.find((c) => !ids.has(c.id) && pool.some((p) => p.number === c.id));
-      if (!picked) throw new Error('预洗牌堆已无可用牌面。');
-      return {
-        card: { id: picked.id, cardId: picked.cardId, name: picked.name, position: slots[chosen.length]!.name },
-        total: slots.length,
-        spreadName: spreadCfg.nameZh,
-      };
-    }
-    const remaining = pool.filter((c) => !ids.has(c.number));
-    const random = randomContext(source);
-    const picked = remaining[random.integer(remaining.length)]!;
-    return {
-      card: { id: picked.number, cardId: picked.id, name: picked.nameZh, position: slots[chosen.length]!.name },
-      total: slots.length,
-      spreadName: spreadCfg.nameZh,
-    };
+    const spread = spreadAt(ZIWEI_CARD_SPREADS, spreadId);
+    const slots = spread.slots(spreadId === 'three' ? options?.ziweiThreeMode ?? 'time' : undefined);
+    const { card: { id, cardId, name } } = chooseCard(ziweiCards(ZIWEI_CARDS, options?.ziweiDeckScope), chosen, slots.length, random, options);
+    return { card: { id, cardId, name, position: slots[index]!.name }, total: slots.length, spreadName: spread.nameZh };
   }
-
   if (method === 'yapai') {
     const { YAPAI_SPREADS, YAPAI_TILES } = await import('./systems/yapai');
-    if (!Object.hasOwn(YAPAI_SPREADS, spreadId)) throw new Error('未知的牌阵。');
-    const spreadCfg = YAPAI_SPREADS[spreadId as YapaiSpread];
-    const slotLabels = spreadCfg.groups.flatMap((g) => g.indices.map((_, idx) => `${g.nameZh}${idx + 1}`));
-    if (chosen.length >= spreadCfg.count) throw new Error('本次牌阵已经抽完。');
-    const roundSize = spreadId === 'classical-full' ? YAPAI_ROUND_SIZE : spreadCfg.count;
-    const ids = new Set<number>();
-    for (const [index, { id }] of chosen.entries()) {
-      if (index % roundSize === 0) ids.clear();
-      if (ids.has(id) || !YAPAI_TILES.some((tile) => tile.id === id)) throw new Error('已有选牌无效。');
-      ids.add(id);
-    }
-    if (chosen.length % roundSize === 0) ids.clear();
-    if (options?.preShuffledDeck?.length) {
-      const preDeck = options.preShuffledDeck as readonly ShuffledYapaiTile[];
-      const indexedPick = typeof options.pickIndex === 'number' ? preDeck[options.pickIndex] : undefined;
-      const picked = indexedPick && !ids.has(indexedPick.id)
-        ? indexedPick
-        : preDeck.find((t) => !ids.has(t.id));
-      if (!picked) throw new Error('预洗牌堆已无可用牌面。');
-      return {
-        card: { id: picked.id, name: picked.name, position: slotLabels[chosen.length] ?? `第${chosen.length + 1}牌` },
-        total: spreadCfg.count,
-        spreadName: spreadCfg.nameZh,
-      };
-    }
-    const remaining = YAPAI_TILES.filter((t) => !ids.has(t.id));
-    const random = randomContext(source);
-    const picked = remaining[random.integer(remaining.length)]!;
-    return {
-      card: { id: picked.id, name: picked.nameZh, position: slotLabels[chosen.length] ?? `第${chosen.length + 1}牌` },
-      total: spreadCfg.count,
-      spreadName: spreadCfg.nameZh,
-    };
+    const spread = spreadAt(YAPAI_SPREADS, spreadId);
+    const labels = spread.groups.flatMap(({ nameZh, indices }) => indices.map((_, slot) => `${nameZh}${slot + 1}`));
+    const roundSize = spreadId === 'classical-full' ? YAPAI_ROUND_SIZE : spread.count;
+    const { card: { id, name } } = chooseCard(yapaiTiles(YAPAI_TILES), chosen, spread.count, random, options, roundSize, false);
+    return { card: { id, name, position: labels[index] ?? `第${index + 1}牌` }, total: spread.count, spreadName: spread.nameZh };
   }
   if (method === 'runes') {
     const { ELDER_FUTHARK_RUNES, RUNE_SPREADS } = await import('./systems/runes');
-    if (!Object.hasOwn(RUNE_SPREADS, spreadId)) throw new Error('未知的牌阵。');
-    const spreadCfg = RUNE_SPREADS[spreadId as keyof typeof RUNE_SPREADS];
-    const slots = spreadCfg.slots(spreadId === 'three' ? (options?.threeMode ?? 'time') : undefined);
-    if (chosen.length >= slots.length) throw new Error('本次牌阵已经抽完。');
-    const ids = new Set(chosen.map((card) => card.id));
-    const deck = ELDER_FUTHARK_RUNES.map((r) => ({
-      id: r.number,
-      runeId: r.id,
-      name: r.nameOldNorse,
-      symbol: r.symbol,
-      reversible: r.reversible,
-    }));
-    if (ids.size !== chosen.length || [...ids].some((id) => !deck.some((card) => card.id === id))) {
-      throw new Error('已有选牌无效。');
-    }
-    if (options?.preShuffledDeck?.length) {
-      const preDeck = options.preShuffledDeck as readonly ShuffledRuneCard[];
-      const indexedPick = typeof options.pickIndex === 'number' ? preDeck[options.pickIndex] : undefined;
-      const picked =
-        indexedPick && !ids.has(indexedPick.id)
-          ? indexedPick
-          : preDeck.find((card) => !ids.has(card.id));
-      if (!picked) throw new Error('预洗牌堆已无可用牌面。');
-      const next: Chosen = {
-        id: picked.id,
-        runeId: picked.runeId,
-        name: picked.name,
-        symbol: picked.symbol,
-        reversible: picked.reversible,
-        position: slots[chosen.length]!.name,
-        reversed: picked.reversible ? Boolean(picked.reversed) : false,
-      };
-      return { card: next, total: slots.length, spreadName: spreadCfg.nameZh };
-    }
-    const remaining = deck.filter((card) => !ids.has(card.id));
-    const random = randomContext(source);
-    const card = remaining[random.integer(remaining.length)]!;
-    const allowReversed = options?.allowReversed ?? true;
-    const next: Chosen = {
-      ...card,
-      position: slots[chosen.length]!.name,
-      reversed: allowReversed && card.reversible ? random.sample() < 0.5 : false,
-    };
-    return { card: next, total: slots.length, spreadName: spreadCfg.nameZh };
+    const spread = spreadAt(RUNE_SPREADS, spreadId);
+    const slots = spread.slots(spreadId === 'three' ? options?.threeMode ?? 'time' : undefined);
+    const { card, preShuffled } = chooseCard(ELDER_FUTHARK_RUNES.map(runeCard), chosen, slots.length, random, options);
+    const { id, runeId, name, symbol, reversible } = card;
+    const rate = (options?.allowReversed ?? true) && reversible ? 0.5 : 0;
+    const next: Chosen = { id, runeId, name, symbol, reversible, position: slots[index]!.name,
+      reversed: preShuffled ? (reversible ? Boolean((card as ShuffledRuneCard).reversed) : false) : reversed(random, rate) };
+    return { card: next, total: slots.length, spreadName: spread.nameZh };
   }
 
-  const reference = method === 'tarot'
-    ? (await import('./systems/tarot-data.json')).default
-    : (await import('./systems/lenormand-data.json')).default;
-  const spreads = reference.spreads as Record<string, { name: string; positions: string[] }>;
-  if (!Object.hasOwn(spreads, spreadId)) throw new Error('未知的牌阵。');
-  const spread = spreads[spreadId];
-  if (chosen.length >= spread.positions.length) throw new Error('本次牌阵已经抽完。');
-  const ids = new Set(chosen.map((card) => card.id));
-  const fullDeck = reference.cards.map((card) => ({ id: 'id' in card ? card.id : card.number, name: card.name }));
-  const deck = method === 'tarot' && options?.majorOnly ? fullDeck.filter((card) => card.id <= 22) : fullDeck;
-  if (ids.size !== chosen.length || [...ids].some((id) => !deck.some((card) => card.id === id))) throw new Error('已有选牌无效。');
-  if (options?.preShuffledDeck?.length) {
-    const deckIdSet = new Set(deck.map((d) => d.id));
-    const indexedPick =
-      typeof options.pickIndex === 'number' ? options.preShuffledDeck[options.pickIndex] : undefined;
-    const picked =
-      indexedPick && !ids.has(indexedPick.id) && deckIdSet.has(indexedPick.id)
-        ? indexedPick
-        : options.preShuffledDeck.find((card) => !ids.has(card.id) && deckIdSet.has(card.id));
-    if (!picked) throw new Error('预洗牌堆已无可用牌面。');
-    const next: Chosen = {
-      id: picked.id,
-      name: picked.name,
-      position: spread.positions[chosen.length],
-      ...(method === 'tarot'
-        ? { reversed: Boolean((picked as ShuffledTarotCard).reversed) }
-        : {}),
-    };
-    return { card: next, total: spread.positions.length, spreadName: spread.name };
-  }
-  const remaining = deck.filter((card) => !ids.has(card.id));
-  const random = randomContext(source);
-  const card = remaining[random.integer(remaining.length)];
-  const reversalRate = TAROT_REVERSAL_RATES[resolveTarotReversalMode(options?.reversalMode)];
-  const next: Chosen = {
-    ...card,
-    position: spread.positions[chosen.length],
-    ...(method === 'tarot' ? { reversed: reversalRate > 0 ? random.sample() < reversalRate : false } : {}),
-  };
+  const tarot = method === 'tarot';
+  const reference = tarot ? (await import('./systems/tarot-data.json')).default : (await import('./systems/lenormand-data.json')).default;
+  const spread = spreadAt(reference.spreads as Record<string, { name: string; positions: string[] }>, spreadId);
+  const deck = tarotCards(reference.cards.map((card) => ({ id: 'id' in card ? card.id : card.number, name: card.name })), tarot && options?.majorOnly);
+  const { card, preShuffled } = chooseCard(deck, chosen, spread.positions.length, random, options);
+  const next: Chosen = { id: card.id, name: card.name, position: spread.positions[index] };
+  if (tarot) next.reversed = preShuffled ? Boolean((card as ShuffledTarotCard).reversed) : reversed(random, tarotReversalRate(options?.reversalMode));
   return { card: next, total: spread.positions.length, spreadName: spread.name };
 }

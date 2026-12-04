@@ -1,8 +1,10 @@
+import { timestampToJulianDay } from './astronomy/ephemeris';
 import type { z } from 'zod';
-import type { calendarInput } from '../schema';
-import { sameJsonValue } from '../json-value';
+import type { calendarInput } from '../schemas/index';
+import { sameJsonValue } from '../core/json-value';
 import { correctBirthClock, resolveBirthClock } from './birth-time';
-import { formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './huangji/civil-time';
+import { formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './shared/civil-time';
+import { formatBeijingDateTime } from './shared/fixed-offset-time';
 
 type Input = z.infer<typeof calendarInput>;
 type Request = Input['calendar'];
@@ -11,7 +13,7 @@ function lunarPhase(event: { name: string; utcTimestamp: number; utcDateTime: st
   return { name: event.name, utcTimestamp: event.utcTimestamp, utcDateTime: event.utcDateTime, residualDegrees: event.residualDegrees };
 }
 
-async function compute(request: Request, options?: { legacyWindow?: boolean }) {
+async function compute(request: Request) {
   if (request.kind === 'solar-term') {
     const { calculateSolarTermEvidence, calculateSolarTermsForYear } = await import('./astronomy/solar-term-evidence');
     const entries = request.index === undefined ? calculateSolarTermsForYear(request.year) : [calculateSolarTermEvidence(request.year, request.index)];
@@ -50,7 +52,7 @@ async function compute(request: Request, options?: { legacyWindow?: boolean }) {
     const { estimateDeltaTSeconds } = await import('./astronomy/delta-t');
     const date = new Date(timestamp), year = date.getUTCFullYear(), yearStart = Date.UTC(year, 0, 1), yearEnd = Date.UTC(year + 1, 0, 1);
     const decimalYear = year + (timestamp - yearStart) / (yearEnd - yearStart);
-    const deltaTSeconds = estimateDeltaTSeconds(decimalYear), julianDayUtc = timestamp / 86_400_000 + 2_440_587.5;
+    const deltaTSeconds = estimateDeltaTSeconds(decimalYear), julianDayUtc = timestampToJulianDay(timestamp);
     return { input: { calendar: request }, result: { kind: request.kind, localDateTime: resolved.localDateTime, timezone: resolved.timezone,
       timeZoneId: clock.timeZoneId ?? null, utcDateTime: resolved.utcDateTime, utcTimestamp: timestamp, julianDayUtc,
       approximateJulianDayUt1: julianDayUtc, deltaTSeconds, approximateJulianDayTt: julianDayUtc + deltaTSeconds / 86400 },
@@ -60,8 +62,7 @@ async function compute(request: Request, options?: { legacyWindow?: boolean }) {
   const { solarIllumination } = await import('./astronomy/solar-illumination');
   const solarInput = { timestamp, year: resolved.localTime.year, month: resolved.localTime.month, day: resolved.localTime.day,
     latitude: request.latitude, longitude: request.longitude, timezone: resolved.timezone, timeZoneId: clock.timeZoneId };
-  const modernIllumination = options?.legacyWindow ? null : solarIllumination(solarInput);
-  const illumination = modernIllumination ?? solarIllumination(solarInput, { legacyWindow: true });
+  const illumination = solarIllumination(solarInput);
   const { solarNoons } = await import('./astronomy/solar-noon');
   const apparentSolarNoons = solarNoons(
     illumination.window.startUtcMs,
@@ -70,7 +71,7 @@ async function compute(request: Request, options?: { legacyWindow?: boolean }) {
     request.longitude,
     resolved.timezone,
     clock.timeZoneId,
-    modernIllumination?.window.intervals,
+    illumination?.window.intervals,
   );
   return { input: { calendar: request }, result: { kind: request.kind, utcDateTime: resolved.utcDateTime, localDateTime: resolved.localDateTime,
     timezone: resolved.timezone, latitude: request.latitude, longitude: request.longitude, ...illumination, apparentSolarNoons },
@@ -88,7 +89,7 @@ function shortLocal(iso: string): string {
 function formatCalendarResult(res: Data['result']): string {
   if (res.kind === 'solar-term') {
     return res.terms.map((t) => {
-      const bj = shortLocal(formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(t.utcTimestamp), 8)));
+      const bj = formatBeijingDateTime(new Date(t.utcTimestamp));
       return `${t.index}. ${t.name}（${t.isJie ? '节' : '中气'}，太阳视黄经 ${t.targetLongitudeDegrees}°）：北京时间 ${bj}｜${shortUtc(t.utcDateTime)}`;
     }).join('\n');
   }
@@ -137,20 +138,5 @@ export async function calendarTool(input: Input) {
 export async function promptForCalendar(data: unknown, input: Input, question: string) {
   const expected = await compute(input.calendar);
   if (sameJsonValue(data, expected, 1e-9)) return render(expected, question);
-  const saved = data as { result?: { kind?: string; window?: Record<string, unknown> } } | null;
-  if (
-    expected.result.kind === 'solar-illumination'
-    && saved?.result?.kind === 'solar-illumination'
-    && saved.result.window
-    && typeof saved.result.window === 'object'
-    && !Object.hasOwn(saved.result.window, 'intervals')
-  ) {
-    try {
-      const legacyExpected = await compute(input.calendar, { legacyWindow: true });
-      if (sameJsonValue(data, legacyExpected, 1e-9)) return render(legacyExpected, question);
-    } catch {
-      // Fall through to report snapshot mismatch when legacy window construction fails.
-    }
-  }
   throw new Error('历法结果与保存的输入不一致。');
 }

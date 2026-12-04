@@ -1,0 +1,5 @@
+{
+  "compactOmissions": {"ziwei":["本命宫干四化","计算口径"],"bazhai":["八方六亲归宫与门主灶布局指引"]},
+  "emptyFocus": {"baziFocus":null,"ziweiFocus":null,"astrolabeFocus":null,"qizhengFocus":null,"qimenFocus":null,"bazhaiFocus":null,"vedicFocus":null,"suyaoFocus":null,"humanDesignFocus":null,"mayaFocus":null},
+  "labels": {"year":"年","month":"月","day":"日","hour":"时"}
+}

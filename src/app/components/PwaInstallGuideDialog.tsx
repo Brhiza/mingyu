@@ -9,7 +9,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '../../components/ui';
+} from '../../components/ui/index';
 import type { PwaInstallPlatform } from '../../lib/pwa';
 
 export interface PwaInstallGuideDialogProps {

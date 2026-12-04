@@ -1,48 +1,25 @@
+import tables from './data/prompt-format.json';
 /**
  * 底层源头公共中文格式化工具。
  * 供各术数核心渲染模块与精炼层共同引用，保证源头直接输出纯净中文而无需后期补丁翻译。
  */
 
-export const ASTRO_HOUSE_SYSTEM_LABELS: Record<string, string> = {
-  placidus: '普拉西德',
-  whole_sign: '整宫',
-  equal: '等宫',
-  koch: '科赫',
-  porphyry: '波菲利',
-  regiomontanus: '雷吉奥蒙塔努斯',
-  campanus: '坎帕努斯',
-  alcabitius: '阿尔卡比特',
-  morinus: '莫里努斯',
-  meridian: '子午圈',
-  polich_page: '波利希-佩奇',
-  vehlow: '维洛等宫',
-};
+/** Saved card facts require the same own keys and values, independent of key order. */
+export function sameCardSnapshot(actual: unknown, expected: unknown): boolean {
+  if (actual === expected) return true;
+  if (!actual || !expected || typeof actual !== 'object' || typeof expected !== 'object') return false;
+  if (Array.isArray(actual) !== Array.isArray(expected)) return false;
+  if (Array.isArray(actual) && Array.isArray(expected) && actual.length !== expected.length) return false;
+  const source = actual as Record<string, unknown>;
+  const target = expected as Record<string, unknown>;
+  const keys = Object.keys(target);
+  return Object.keys(source).length === keys.length
+    && keys.every((key) => Object.hasOwn(source, key) && sameCardSnapshot(source[key], target[key]));
+}
 
-export const ASTRO_BODY_LABELS: Record<string, string> = {
-  sun: '太阳',
-  moon: '月亮',
-  mercury: '水星',
-  venus: '金星',
-  mars: '火星',
-  jupiter: '木星',
-  saturn: '土星',
-  uranus: '天王星',
-  neptune: '海王星',
-  pluto: '冥王星',
-  chiron: '凯龙星',
-  true_node: '真北交点',
-  mean_node: '平均北交点',
-  south_node: '南交点',
-  fortune: '福点',
-  ceres: '谷神星',
-  pallas: '智神星',
-  juno: '婚神星',
-  vesta: '灶神星',
-  asc: '上升点',
-  desc: '下降点',
-  mc: '天顶',
-  ic: '天底',
-};
+export const ASTRO_HOUSE_SYSTEM_LABELS: Record<string, string> = tables.ASTRO_HOUSE_SYSTEM_LABELS;
+
+export const ASTRO_BODY_LABELS: Record<string, string> = tables.ASTRO_BODY_LABELS;
 
 export function formatAstroHouseSystem(system: string): string {
   return ASTRO_HOUSE_SYSTEM_LABELS[system.toLowerCase()] ?? system;
@@ -94,32 +71,19 @@ export function formatAstroChartWarnings(warnings: readonly unknown[] | undefine
   return out;
 }
 
-const ASTRO_REFERENCE_KIND_LABELS: Record<string, string> = {
-  instant: '指定时刻',
-  year: '按年推运',
-  month: '按月推运',
-  day: '按日推运',
-};
+const ASTRO_REFERENCE_KIND_LABELS: Record<string, string> = tables.ASTRO_REFERENCE_KIND_LABELS;
 
 export function formatAstroReferenceKind(kind: string): string {
   return ASTRO_REFERENCE_KIND_LABELS[kind] ?? kind;
 }
 
-const HUANGJI_TABLE_LABELS: Record<string, string> = {
-  'sound-rhythm': '声音律吕图',
-  'animal-plant': '动植物数',
-  'historical-era': '经辰历史纪年原表',
-};
+const HUANGJI_TABLE_LABELS: Record<string, string> = tables.HUANGJI_TABLE_LABELS;
 
 export function formatHuangjiTableLabel(table: string): string {
   return HUANGJI_TABLE_LABELS[table] ?? table;
 }
 
-const BAZI_CLIMATE_MODE_LABELS: Record<string, string> = {
-  reference: '参考',
-  conditional: '条件适用',
-  'within-balance': '扶抑兼顾',
-};
+const BAZI_CLIMATE_MODE_LABELS: Record<string, string> = tables.BAZI_CLIMATE_MODE_LABELS;
 
 export function formatBaziClimateMode(mode: string): string {
   return BAZI_CLIMATE_MODE_LABELS[mode] ?? mode;

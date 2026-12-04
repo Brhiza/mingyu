@@ -1,0 +1,22 @@
+{
+  "STEM_COMBINE_PAIR": {"甲": "己","己": "甲","乙": "庚","庚": "乙","丙": "辛","辛": "丙","丁": "壬","壬": "丁","戊": "癸","癸": "戊"},
+  "synergies": {
+    "companion": {"name": "{pattern}兼格","relation": "成格协同","evidence": "{stem}透{commander}，月令本气甲透为正财主格","condition": "财官相生，官星成败另核制化"},
+    "output": {"name": "{primary}·食伤顺势泄秀","relation": "成格协同","evidence": "{output}明透吐秀，承接专旺旺气","condition": "食伤为专旺顺势化神，忌官杀犯旺或重印回克伤尽化神"},
+    "hurtingResource": {"name": "伤官佩印","relation": "兼格互济","primaryGod": "伤官","evidence": "{hurt}配{seal}制伤护身","condition": "原局无明透财星破印，佩印清纯","withWealth": "原局另透{wealth}，须防财星坏印而破佩印之功"},
+    "outputWealth": {"name": "食神生财","nameWithHurt": "伤官生财","relation": "兼格互济","evidence": "{output}转生{wealth}","condition": "身弱食伤生财易泄耗过度，须见印比助身担财","strong": "身强食伤生财顺畅，忌重印夺食或比劫争财"},
+    "killerResource": {"name": "杀印相生","relation": "兼格互济","primaryGod": "七杀","evidence": "{killer}生{seal}，化杀为权","condition": "无明财破印，化杀流通","withWealth": "见{wealth}，须防贪财坏印而失化杀通路"},
+    "foodControlsKiller": {"name": "食神制杀","relation": "成格协同","evidence": "{food}制伏{killer}","condition": "食杀相对无枭夺，制化有力","withXiao": "原局明透偏印，须防枭神夺食而失制杀之功"},
+    "wealthOfficer": {"name": "财旺生官","relation": "成格协同","evidence": "{wealth}生助{officer}","condition": "身偏弱须印比助身任财官","withHurt": "原局见伤官，须防伤官见官破格","strong": "身足任财官，忌伤官克官"},
+    "officerResource": {"name": "官印相生","relation": "成格协同","evidence": "{officer}生{seal}护身","condition": "官印清纯相生","withWealth": "官星居中可一定程度通关财印，仍忌重财直破印根"},
+    "clear": {"name": "{label}取清","relation": "取清救应","evidence": "{partner}合{target}，构成「{label}」取清","condition": "官杀混杂得合去其一，格局由浊转清"}
+  },
+  "clearing": [{"targets": "killer","partners": ["劫财","伤官"],"label": "合杀留官"},{"targets": "officer","partners": ["食神","比肩","劫财","伤官"],"label": "合官留杀"}],
+  "priority": {
+    "jinShen": "金神格以火制得力为主，取火制金，防岁运水旺损火破制。",
+    "special": "特殊格「{main}」顺势逻辑优先于常规扶抑；普通月令候选项「{ordinary}」仅作参照，喜忌以顺势护格（{favorable}）为纲。",
+    "climate": "冬夏极候下调候与扶抑存在张力：先顾调候生态底盘，同时配合主格「{ordinary}」与扶抑喜用（{favorable}）协调取舍。",
+    "unrescued": "普通格「{ordinary}」存在未全救之破格病灶：取用优先以「病药救应」为第一顺位（喜{favorable}），常规扶抑次之。",
+    "ordinary": "主格「{ordinary}」、旺衰（{strength}）与调候方向协调一致，以喜用[{favorable}]护格流通为主轴。"
+  }
+}

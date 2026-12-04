@@ -1,0 +1,27 @@
+{
+  "effects": {
+    "favorableElements": {"dims":{"wealth":2,"health":3,"decision":3},"weight":0.85,"reasons":[["health",4,"今天整个人精力恢复比较快，心态顺畅","保持规律饮食作息即可"]]},
+    "unfavorableElements": {"dims":{"health":-3,"decision":-2.5},"weight":0.85,"reasons":[["health",4,"今天身体容易觉得累或心浮气躁，别硬撑","避免高负荷连轴转"],["decision",4,"顺风度偏低，重要决策忌凭情绪硬推","多核对一层再定"]]},
+    "clashDay": {"dims":{"relationship":-5.5,"health":-3.5},"weight":1,"reasons":[["relationship",7,"伴侣沟通或自身情绪易有急躁摩擦","遇分歧先冷处理 15 分钟"],["health",5,"情绪起伏易影响睡眠与心神平稳","今晚提早放下手机休息"]]},
+    "clashMonth": {"dims":{"career":-5,"decision":-3},"weight":1,"reasons":[["career",6,"工作流程或同事配合易生临时变动","日程预留机动时间"]]},
+    "clashYear": {"dims":{"decision":-4},"weight":0.9,"reasons":[["decision",5,"外出行程或外部安排易生变量","出门前复核时间与路线"]]},
+    "clashHour": {"dims":{"wealth":-3.5},"weight":0.9,"reasons":[["wealth",4,"交付收尾或计划外开支易增多","核清预算与交付截止点"]]},
+    "harmonyDay": {"dims":{"relationship":5.5,"decision":2.5},"weight":1,"reasons":[["relationship",6,"感情亲和与谈合作默契度明显提升","约见重要的人更容易谈拢"]]},
+    "harmonyMonth": {"dims":{"career":5},"weight":1,"reasons":[["career",5,"职场协作顺畅、易获同僚或平台接应","主动对齐关键项目需求"]]},
+    "harmonyOther": {"dims":{"wealth":3,"decision":2.5},"weight":0.9,"reasons":[["wealth",4,"资源对接较顺","顺势推进合作磋商"]]},
+    "repeatedPillar": {"dims":{"decision":-2.5},"weight":0.8,"reasons":[["decision",4,"容易在同类问题上原地打转或反复确认","适合复盘旧事，不宜盲目开新局"]]},
+    "tensePalace": {"dims":{"relationship":-3.5},"weight":0.85,"reasons":[["relationship",4,"易因小细节憋闷或生暗气","有话直说别闷在心里猜"]]},
+    "interactionHarmony": {"dims":{"relationship":3.5,"decision":2.5},"weight":0.9,"reasons":[]},
+    "strongStage": {"dims":{"health":3.5,"career":1.5},"weight":0.85,"reasons":[["health",4,"自身精气神与抗压恢复较好","可安排适度锻炼或攻坚"]]},
+    "weakStage": {"dims":{"health":-3.5,"career":-1},"weight":0.85,"reasons":[["health",4,"体力偏倦怠或情绪容易犯沉","留足午休与晚间睡眠"]]},
+    "void": {"dims":{"decision":-3,"wealth":-2},"weight":0.85,"reasons":[["decision",4,"表面机会多但实际兑现偏慢","适合规划调研，忌急着下重注"]]},
+    "benefactor": {"dims":{"decision":2.5,"career":2},"weight":0.8,"reasons":[["career",4,"遇卡点易得前辈或贵人指点","不懂就问更容易拿到关键帮助"]]},
+    "travel": {"dims":{"career":2,"health":-2,"decision":1},"weight":0.8,"reasons":[["health",3,"适合出门跑动、出差拜访或更换环境换思路","外出注意核对交通衔接"]]},
+    "romance": {"dims":{"relationship":4.5,"decision":-1.5},"weight":0.9,"reasons":[["relationship",4,"人缘社交磁力增强，利于约见朋友、破冰互动","保持真诚分寸即可"]]},
+    "study": {"dims":{"decision":2.5,"career":1.5,"relationship":-2},"weight":0.85,"reasons":[["career",3,"极适合独自搞研究、写方案或专研技艺","给自己留一段独处专注时间"]]},
+    "injury": {"dims":{"health":-4,"relationship":-1.5},"weight":0.9,"reasons":[["health",4,"忌开快车、急躁动手或剧烈磕碰","行动放稳半拍"]]}
+  },
+  "macro": {"daily":{"cap":4.2,"month":0.55,"year":0.3,"dayun":0.15},"monthly":{"cap":4.5,"month":0,"year":0.65,"dayun":0.35},"yearly":{"cap":4,"month":0,"year":0,"dayun":1}},
+  "shensha": [{"pattern":"驿马","effect":"travel","score":0.4},{"pattern":"桃花|红鸾|天喜|咸池","effect":"romance","score":1},{"pattern":"华盖","effect":"study","score":0},{"pattern":"羊刃|劫煞|血刃","effect":"injury","score":-2.2}],
+  "sigmas": {"daily":[6.8,5.4],"monthly":[5.8,4.6],"yearly":[5.2,4.2]}
+}

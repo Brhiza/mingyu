@@ -1,18 +1,9 @@
 declare const __MINGYU_BRAND_CONFIG__: BrandConfig | undefined;
 
 function readBuildEnv(key: string): string | undefined {
-  try {
-    const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> }).env;
-    if (metaEnv && typeof metaEnv[key] === 'string') {
-      return String(metaEnv[key]).trim();
-    }
-  } catch {}
-  try {
-    if (typeof process !== 'undefined' && process.env && typeof process.env[key] === 'string') {
-      return process.env[key]!.trim();
-    }
-  } catch {}
-  return undefined;
+  const metaValue = (import.meta as { env?: Record<string, unknown> }).env?.[key];
+  if (typeof metaValue === 'string') return metaValue.trim();
+  return typeof process === 'undefined' ? undefined : process.env?.[key]?.trim();
 }
 
 export interface BrandConfig {
@@ -38,7 +29,9 @@ function parseOrigin(value: string | undefined, httpsOnly = false): string {
         !url.username && !url.password && !url.search && !url.hash && /^\/+$/.test(url.pathname)) {
       return url.origin;
     }
-  } catch {}
+  } catch {
+    return '';
+  }
   return '';
 }
 
@@ -54,15 +47,12 @@ export function resolveBrandConfig(overrides?: Partial<Record<string, string>>):
     : `${appFullName}提供在线术数排盘与 AI 解读。`;
   const sealChar = get('VITE_APP_SEAL_CHAR') || appName.slice(0, 1) || '命';
   const explicitAppOrigin = parseOrigin(get('VITE_APP_ORIGIN'));
-  const appOrigin = explicitAppOrigin || 'https://sydf.cc';
+  const appOrigin = explicitAppOrigin;
   const assetOrigin = parseOrigin(get('VITE_ASSET_ORIGIN'), true);
   const defaultTheme = get('VITE_DEFAULT_THEME') || 'blossom';
   const meritBoxUrl = get('VITE_MERIT_BOX_URL') ?? '';
   const builtinAiHint = get('VITE_BUILTIN_AI_ENABLED') === 'true';
-  const enableCustomEdition =
-    Boolean(assetOrigin) ||
-    get('VITE_CUSTOM_EDITION') === 'true' ||
-    get('VITE_SYDF_EDITION') === 'true';
+  const enableCustomEdition = Boolean(assetOrigin) || get('VITE_CUSTOM_EDITION') === 'true';
 
   return {
     appName,

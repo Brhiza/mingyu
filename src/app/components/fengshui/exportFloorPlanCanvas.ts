@@ -1,29 +1,21 @@
 import type { FloorMarkerDiagnosis } from './fengshui-engine';
 import type { HouseProfile } from './fengshui-store';
+import { floorPlanCompassDiameter, hasFloorPlanCompass } from './floor-plan-layout';
 
 const EXPORT_MAX_EDGE = 4096;
 const EXPORT_MAX_PIXELS = 16_000_000;
 
 interface FloorPlanCanvasOptions {
-  imageUrl: string;
-  profileName: string;
-  floorPlan: HouseProfile['floorPlan'];
-  compassSvg: SVGSVGElement;
-  compassRotation: number;
+  imageUrl: string; profileName: string; floorPlan: HouseProfile['floorPlan'];
+  compassSvg: SVGSVGElement | null; compassRotation: number;
   markerReportMap: ReadonlyMap<string, FloorMarkerDiagnosis>;
   loadImage: (url: string) => Promise<HTMLImageElement>;
 }
 
-export async function exportFloorPlanCanvas({
-  imageUrl,
-  profileName,
-  floorPlan: fp,
-  compassSvg,
-  compassRotation,
-  markerReportMap,
-  loadImage,
+export async function exportFloorPlanCanvas({ imageUrl, profileName, floorPlan: fp, compassSvg,
+  compassRotation, markerReportMap, loadImage,
 }: FloorPlanCanvasOptions): Promise<void> {
-  const svgClone = fp.showCompass || fp.showBazhaiLayer || fp.showXuankongLayer
+  const svgClone = compassSvg && hasFloorPlanCompass(fp)
     ? compassSvg.cloneNode(true) as SVGSVGElement
     : null;
   const source = await loadImage(imageUrl);
@@ -72,7 +64,7 @@ export async function exportFloorPlanCanvas({
     const svgUrl = URL.createObjectURL(svgBlob);
     try {
       const compassImg = await loadImage(svgUrl);
-      const diameter = (Math.min(width, height) * fp.compassSize) / 100;
+      const diameter = floorPlanCompassDiameter(width, height, fp.compassSize);
       const cx = (width * fp.compassCenterX) / 100;
       const cy = (height * fp.compassCenterY) / 100;
       ctx.save();

@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { embeddedInputSchema, snapshotDataSchemas, whenMethod } from '../reprompt/contract';
-import { randomDivinationMethods } from '../random-methods';
+import { embeddedInputSchema, snapshotDataSchemas, whenMethod } from '../prompt/reprompt/contract';
+import { randomDivinationMethods } from '../core/random-methods';
 import { methodEnglishLabels, methodIds, methodLabels, type Method } from '../method-meta';
 import { isoTime, outputLanguage, requiredQuestion } from './shared';
 import {
@@ -10,7 +10,7 @@ import {
 import {
   qizhengInput, qizhengRangeInput, ziweiIndependentInput, ziweiSynastryIndependentInput,
   baziZiweiIndependentInput, astrolabeIndependentInput, astrolabeRangeInput,
-  astrolabeSynastryIndependentInput, vedicInput, vedicSavedInput, suyaoInput, humanDesignInput, mayaInput, baziIndependentInput, baziSynastryIndependentInput, mingluInput, fortuneInput,
+  astrolabeSynastryIndependentInput, vedicInput, suyaoInput, humanDesignInput, mayaInput, baziIndependentInput, baziSynastryIndependentInput, mingluInput, fortuneInput,
 } from './birth';
 import {
   randomDivinationInput, liuyaoInput, liurenInput, jinkoujueInput, taiyiInput, wuyunInput,
@@ -19,13 +19,13 @@ import {
 } from './divination';
 import { almanacInput, bazhaiInput, xuankongInput, residentialInput } from './fengshui';
 
-export { randomDivinationMethods } from '../random-methods';
+export { randomDivinationMethods } from '../core/random-methods';
 export {
   zhouyiInput, calendarInput, instantInput, numberEnergyInput,
   baziReverseInput, characterQueryInput, chineseNameInput, chineseNamingInput,
   qizhengInput, qizhengRangeInput, ziweiIndependentInput, ziweiSynastryIndependentInput,
   baziZiweiIndependentInput, astrolabeIndependentInput, astrolabeRangeInput,
-  astrolabeSynastryIndependentInput, vedicInput, vedicSavedInput, suyaoInput, humanDesignInput, mayaInput, baziIndependentInput, baziSynastryIndependentInput, mingluInput, fortuneInput,
+  astrolabeSynastryIndependentInput, vedicInput, suyaoInput, humanDesignInput, mayaInput, baziIndependentInput, baziSynastryIndependentInput, mingluInput, fortuneInput,
   randomDivinationInput, liuyaoInput, liurenInput, jinkoujueInput, taiyiInput, wuyunInput,
   huangjiInput, tarotInput, lenormandInput, xiaoliurenInput, ssgwInput, sanshanShengbeiInput,
   zhugeInput, runesInput, ziweiCardsInput, yapaiInput, horaryInput, meihuaInput, qimenInput, qimenLifetimeInput,
@@ -253,7 +253,6 @@ export function createRepromptRequest(enabled: readonly Method[], { compactSchem
     method: enabledMethodSchema(enabled).optional(),
     result: createSavedResult(enabled, compactSchema).optional(),
     repromptToken: z.string().min(1).optional().describe('上一轮 compact 结果的 repromptToken，可代替 method 与完整 result。'),
-    responseMode: responseMode.describe('已弃用的兼容字段；追问始终返回相同的提示词响应结构。').meta({ deprecated: true }),
   }).superRefine((value, ctx) => {
     if (!enabled.length) {
       ctx.addIssue({ code: 'custom', path: ['method'], message: '当前服务没有启用可供追问的术数。' });

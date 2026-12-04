@@ -1,0 +1,3 @@
+{
+  "ZIWEI_TOPIC_PALACE_HINTS": {"relationship": ["夫妻"], "relationship-push": ["夫妻", "福德"], "relationship-decision": ["夫妻", "福德"], "reconciliation-decision": ["夫妻", "福德"], "children": ["子女"], "career-wealth": ["官禄", "财帛"], "job-change": ["官禄", "迁移"], "startup-partnership": ["官禄", "财帛"], "investment-partnership": ["财帛", "田宅"], "family": ["父母", "兄弟", "田宅"], "home-move": ["田宅", "迁移"], "settle-relocate": ["迁移", "田宅"], "social": ["迁移", "兄弟"], "emotion": ["福德", "疾厄"], "health": ["疾厄", "福德"], "study": ["官禄", "父母"], "study-advance": ["官禄", "父母"], "exam-landing": ["官禄", "父母"]}
+}

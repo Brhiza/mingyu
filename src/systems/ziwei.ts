@@ -1,26 +1,28 @@
-import { canReplayChinaHistoricalDst, verifyWithCompatPlan } from '../reprompt/compat-runner';
+import catalog from './ziwei/data/independent-ziwei-catalog.json';
+import { formatSections } from './shared/declarative';
+import copy from './ziwei/data/prompt-copy.json';
+import { type FortuneTimingMode, type FortuneTimingOptions } from '../router-model/fortune-timing-provider';
 import { LunarDay, LunarYear, SolarTerm } from 'tyme4ts';
 import { getSolarTermBoundaries, getUtcSolarTermTimestamp } from './calendar';
-import { solarToLunarInfo } from './ziwei/calendar';
+import { earthlyBranchToPalaceIndex, formatSolarDate as dateString, solarToLunarInfo } from './ziwei/calendar';
 import type { BirthClock } from './birth-time';
 import { buildZiweiFlyingTrace, formatZiweiFlyingTrace, type ZiweiFlyingTrace } from './ziwei/flying-trace';
 import { buildZiweiYearlyIntervals } from './ziwei/chart';
 import type { z } from 'zod';
-import type { ziweiIndependentInput } from '../schema';
-import { sameJsonValue } from '../json-value';
-import { DomainError } from '../domain-error';
-import { isChinaHistoricalDstZone, chinaDstAdvisory, chinaDstAdvisoryText, legacyChinaDstAdvisoryText, resolveChinaDstCandidateClock, resolveBirthClock, correctBirthClock, lunarDateDiscrepancy } from './birth-time';
-import { earthlyBranchToPalaceIndex } from './ziwei/calendar';
-import { createTimezoneOffsetReader, createUtcTimestamp, getCivilDateTimeAtFixedOffset, getUtcDateParts, listCivilTimeCandidates, resolveCivilDateThreshold } from './huangji/civil-time';
+import type { ziweiIndependentInput } from '../schemas/index';
+import { sameJsonValue } from '../core/json-value';
+import { DomainError } from '../core/domain-error';
+import { isChinaHistoricalDstZone, chinaDstAdvisory, resolveChinaDstCandidateClock, resolveBirthClock, correctBirthClock, lunarDateDiscrepancy } from './birth-time';
+import { createTimezoneOffsetReader, createUtcTimestamp, getCivilDateTimeAtFixedOffset, getUtcDateParts, listCivilTimeCandidates, resolveCivilDateThreshold } from './shared/civil-time';
 import { buildScopePalaceFlying, buildThreeTierMutagenOverlay, buildZiweiStructureHighlights, formatFeixingHighlights, formatNatalFlying, formatScopeFlying, formatScopeFlyingHighlights, formatScopeMutagens, formatThreeTierMutagenOverlay, locateScopeMutagens } from './ziwei-flying';
 import { buildMethodSituationDigest } from './situation-digest';
 import { detectZiweiPatterns, formatZiweiPatternRelations, formatZiweiPatterns } from './ziwei-patterns';
-import { dedupeExcerpts, formatClassicExcerpts, selectZiweiClassics } from './classics';
+import { dedupeExcerpts, formatClassicExcerpts, selectZiweiClassics } from './classics/index';
 import { evaluateZiweiSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
-import { EARTHLY_BRANCHES, HEAVENLY_STEMS, getSixtyCycleName, getYearSixtyCycle, stepSixtyCycle } from './ganzhi-foundation';
+import { EARTHLY_BRANCHES, HEAVENLY_STEMS, getSixtyCycleName, getYearSixtyCycle } from './ganzhi-foundation';
 import { inferFortuneScope } from '../router-model/fortune-scope';
 import { annualYearsForCivilScope } from './bazi/fortune-compact';
-import { dailyRangeForSnapshot, deriveImplicitDailyRangeAnchorTs, formatZiweiDailyRangeBlock, resolveDailyRange, type ZiweiDailySample } from './daily-range';
+import { formatZiweiDailyRangeBlock, resolveDailyRange, type ZiweiDailySample } from './daily-range';
 import {
   buildZiweiAstrolabe,
   buildZiweiHoroscope,
@@ -56,26 +58,7 @@ export function collectZiweiMajorStars(
   return focus.length ? focus : palaces.flatMap((p) => p.majorStars.map((s) => s.name));
 }
 
-const ZIWEI_TOPIC_PALACE_HINTS: Partial<Record<NonNullable<NonNullable<Options>['topic']>, readonly string[]>> = {
-  relationship: ['夫妻'],
-  'relationship-push': ['夫妻', '福德'],
-  'relationship-decision': ['夫妻', '福德'],
-  'reconciliation-decision': ['夫妻', '福德'],
-  children: ['子女'],
-  'career-wealth': ['官禄', '财帛'],
-  'job-change': ['官禄', '迁移'],
-  'startup-partnership': ['官禄', '财帛'],
-  'investment-partnership': ['财帛', '田宅'],
-  family: ['父母', '兄弟', '田宅'],
-  'home-move': ['田宅', '迁移'],
-  'settle-relocate': ['迁移', '田宅'],
-  social: ['迁移', '兄弟'],
-  emotion: ['福德', '疾厄'],
-  health: ['疾厄', '福德'],
-  study: ['官禄', '父母'],
-  'study-advance': ['官禄', '父母'],
-  'exam-landing': ['官禄', '父母'],
-};
+const ZIWEI_TOPIC_PALACE_HINTS: Partial<Record<NonNullable<NonNullable<Options>['topic']>, readonly string[]>> = catalog.ZIWEI_TOPIC_PALACE_HINTS as Partial<Record<NonNullable<NonNullable<Options>['topic']>, readonly string[]>>;
 
 export function selectZiweiClassicsForPalaces(
   palaces: ReadonlyArray<{
@@ -139,71 +122,25 @@ export function selectZiweiClassicsForPalaces(
 type Input = z.infer<typeof ziweiIndependentInput>;
 type Source = Pick<Input, 'birth' | 'gender' | 'referenceTime' | 'includeTimeline' | 'dailyRange' | 'rules' | 'prompt'>;
 type Options = Input['prompt'];
-const dateString = (parts: { year: number; month: number; day: number }) => `${parts.year}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`;
+const wallTimestamp = (parts: Parameters<typeof dateString>[0] & { hour: number; minute: number; second: number }) => {
+  const clock = [parts.hour, parts.minute, parts.second].map((value) => String(value).padStart(2, '0')).join(':');
+  return `${dateString(parts)}T${clock}`;
+};
 const MONTH_BRANCHES = [...EARTHLY_BRANCHES.slice(2), ...EARTHLY_BRANCHES.slice(0, 2)];
 const timeIndex = (hour: number) => hour === 23 ? 12 : Math.floor((hour + 1) / 2);
-const topicLabels: Record<NonNullable<NonNullable<Options>['topic']>, string> = {
-  life: '整体人生', destiny: '命局综述', relationship: '婚恋关系', 'relationship-push': '关系推进', 'relationship-decision': '关系去留', children: '子女亲缘',
-  'career-wealth': '事业财运', 'job-change': '工作变动', 'startup-partnership': '创业合作', 'investment-partnership': '投资合作', recent: '近期趋势', family: '家庭六亲',
-  'home-move': '搬家置业', 'settle-relocate': '定居换城', social: '人际合作', emotion: '情绪调节', health: '健康养护', study: '学业成长', 'study-advance': '考证进修',
-  'exam-landing': '考试准备', 'reconciliation-decision': '复合判断', growth: '成长课题', talent: '天赋优势', chat: '自由问答',
-};
-const topicFocus: Record<NonNullable<NonNullable<Options>['topic']>, string> = {
-  life: '命宫、身宫、福德宫及十二宫关系', destiny: '命身宫、主辅星和实际列出的四化',
-  relationship: '夫妻宫、命身宫及相关四化', 'relationship-push': '夫妻宫、福德宫、迁移宫，结合双方意愿与沟通',
-  'relationship-decision': '夫妻宫、福德宫及双方已知相处条件', 'reconciliation-decision': '夫妻宫、福德宫、迁移宫及实际分歧，不预设对方意愿',
-  children: '子女宫及其相关星曜', 'career-wealth': '官禄宫、财帛宫、迁移宫及命身宫', 'job-change': '官禄宫、迁移宫、福德宫及实际工作选择',
-  'startup-partnership': '官禄宫、财帛宫、迁移宫及合作职责', 'investment-partnership': '财帛宫、田宅宫、福德宫及出资和风险承担',
-  recent: '已选运限层级及其与本命的对应', family: '父母宫、兄弟宫、子女宫和田宅宫', 'home-move': '田宅宫、迁移宫及居住成本',
-  'settle-relocate': '迁移宫、田宅宫、官禄宫及现实地点选择', social: '迁移宫、兄弟宫、夫妻宫及合作边界', emotion: '福德宫、命宫、疾厄宫及用户描述的压力',
-  health: '疾厄宫、父母宫、福德宫及用户已知情况；传统取象不作为医学诊断', study: '官禄宫、父母宫、福德宫及实际学习计划',
-  'study-advance': '官禄宫、父母宫、福德宫及学习目标', 'exam-landing': '官禄宫、父母宫、迁移宫及备考条件，不断言考试结果',
-  growth: '命宫、身宫、福德宫及现实成长目标', talent: '命宫、身宫、官禄宫及实际训练经历', chat: '与问题相关且实际列出的宫位与星曜',
-};
+const topicLabels: Record<NonNullable<NonNullable<Options>['topic']>, string> = copy.topicLabels;
+const topicFocus: Record<NonNullable<NonNullable<Options>['topic']>, string> = copy.topicFocus;
 const scopes = ['decadal', 'yearly', 'monthly', 'daily', 'hourly', 'age'] as const;
 const scopeLabels = { decadal: '大限', yearly: '流年', monthly: '流月', daily: '流日', hourly: '流时', age: '小限' } as const;
-const schoolTasks = {
-  sanhe: '三合：核对相关宫位、对宫及三方的星曜组合。',
-  feixing: '飞星：核对本命宫干四化及所列运限四化落点；若列出运限宫名映射，须按说明沿用本命宫干，不把它当作另起运限宫干或流曜飞化。',
-  sihua: '四化：区分生年与各运限四化，逐项核对化星及所在宫。',
-  zhongzhou: '中州：核对安星对宫借星、双星同宫、邻宫夹辅与各层流曜叠冲。',
-};
+const schoolTasks = copy.schoolTasks;
 
-const algorithmLabels: Record<ZiweiEngineRules['algorithm'], string> = {
-  default: '默认',
-  zhongzhou: '中州',
-  beipai: '北派',
-};
-const mutagenLabels: Record<ZiweiEngineRules['mutagenSchool'], string> = {
-  default: '通行四化',
-  zhongzhou: '中州四化',
-  zhanyan: '占验四化',
-  quanshu: '全书四化',
-  tianfu: '天府科四化',
-};
-const plateLabels: Record<ZiweiEngineRules['plateType'], string> = {
-  heaven: '天盘',
-  earth: '地盘（身宫立极）',
-  human: '人盘（福德立极）',
-};
-const leapLabels: Record<ZiweiEngineRules['leapMonthMode'], string> = {
-  'split-15': '闰月修正启用（十五日分界）',
-  same: '闰月修正关闭（沿用本月）',
-  next: '闰月按次月处理',
-};
+const algorithmLabels: Record<ZiweiEngineRules['algorithm'], string> = copy.algorithmLabels;
+const mutagenLabels: Record<ZiweiEngineRules['mutagenSchool'], string> = copy.mutagenLabels;
+const plateLabels: Record<ZiweiEngineRules['plateType'], string> = copy.plateLabels;
+const leapLabels: Record<ZiweiEngineRules['leapMonthMode'], string> = copy.leapLabels;
 
-const yearDivideLabels: Record<ZiweiEngineRules['yearDivide'], string> = {
-  normal: '农历年',
-  exact: '立春',
-};
-const horoscopeDivideLabels: Record<ZiweiEngineRules['horoscopeDivide'], string> = {
-  normal: '农历年',
-  exact: '立春',
-};
-const dayDivideLabels: Record<ZiweiEngineRules['dayDivide'], string> = {
-  forward: '归次日',
-  current: '归当日',
-};
+const yearDivideLabels: Record<ZiweiEngineRules['yearDivide'], string> = copy.yearDivideLabels;
+const dayDivideLabels: Record<ZiweiEngineRules['dayDivide'], string> = copy.dayDivideLabels;
 
 function formatZiweiRulesSummary(rules: ZiweiEngineRules): string {
   return [
@@ -212,41 +149,25 @@ function formatZiweiRulesSummary(rules: ZiweiEngineRules): string {
     ...(rules.plateType !== 'heaven' ? [plateLabels[rules.plateType]] : []),
     ...(rules.tianmaMode !== 'year' ? ['月马'] : []),
     leapLabels[rules.leapMonthMode],
-    `年分界=${yearDivideLabels[rules.yearDivide] ?? rules.yearDivide}，运限分界=${horoscopeDivideLabels[rules.horoscopeDivide] ?? rules.horoscopeDivide}，晚子日界=${dayDivideLabels[rules.dayDivide] ?? rules.dayDivide}${rules.ageDivide === 'birthday' ? '，年龄分界=按生辰' : ''}`,
+    `年分界=${yearDivideLabels[rules.yearDivide] ?? rules.yearDivide}，运限分界=${yearDivideLabels[rules.horoscopeDivide] ?? rules.horoscopeDivide}，晚子日界=${dayDivideLabels[rules.dayDivide] ?? rules.dayDivide}${rules.ageDivide === 'birthday' ? '，年龄分界=按生辰' : ''}`,
   ].join('；');
 }
 
-export type ZiweiCalculationOptions = {
-  legacyAsiaShanghaiDst?: boolean;
-  legacyFlowClock?: boolean;
-  legacyQuanshu?: boolean;
-  legacyPrimaryVoidOnly?: boolean;
-  dailyRangeAnchorTs?: number;
-};
-
-export const legacyZiweiSnapshotOptions = {
-  legacyFlowClock: true,
-  legacyQuanshu: true,
-  legacyPrimaryVoidOnly: true,
-} satisfies ZiweiCalculationOptions;
-
-const ziweiMutagenTable = (rules: ZiweiEngineRules, options?: ZiweiCalculationOptions) =>
-  options?.legacyQuanshu && rules.mutagenSchool === 'quanshu' ? 'legacy-quanshu' : rules.mutagenSchool;
+export type ZiweiCalculationOptions = FortuneTimingOptions;
 
 function createZiweiFlowClock(
   birth: BirthClock,
-  timezone: number,
-  options?: ZiweiCalculationOptions,
+  timezone: number
 ) {
   const zone = birth.timeZoneId?.trim();
-  const usesChinaDst = birth.applyChinaDst && !options?.legacyFlowClock;
+  const usesChinaDst = birth.applyChinaDst;
   const readCivilOffset = zone ? createTimezoneOffsetReader(zone)
     : usesChinaDst
       ? (timestamp: number) => resolveChinaDstCandidateClock(timestamp).usedChinaDstCorrection ? 9 : 8
       : () => timezone;
   const read = async (utcTimestamp: number, chartClock: boolean) => {
     const civilOffset = readCivilOffset(utcTimestamp);
-    const offset = chartClock && (birth.applyChinaDst || (isChinaHistoricalDstZone(zone) && civilOffset === 9 && !options?.legacyAsiaShanghaiDst && !options?.legacyFlowClock))
+    const offset = chartClock && (birth.applyChinaDst || (isChinaHistoricalDstZone(zone) && civilOffset === 9))
       ? 8 : civilOffset;
     const corrected = chartClock
       ? await correctBirthClock(birth, { utcTimestamp, timezone: offset })
@@ -276,7 +197,7 @@ async function readZiweiHoroscope(
   flowClock: ReturnType<typeof createZiweiFlowClock>,
   timestamp: number,
   birthCivilDate: { year: number; month: number; day: number },
-  mutagenTable: ReturnType<typeof ziweiMutagenTable>,
+  mutagenTable: ZiweiEngineRules['mutagenSchool'],
 ) {
   const [{ offset, wall: local }, { wall: referenceWall }] = await Promise.all([
     flowClock.read(timestamp, false),
@@ -291,7 +212,26 @@ async function readZiweiHoroscope(
   return { offset, local, index, calculationIndex, horoscope };
 }
 
-async function calculateExactData(source: Source, monthlySampleTimestamps?: readonly number[], rules = normalizeZiweiRules(source.rules), candidateTimestamp?: number, savedCurrentTime?: string, calcOptions?: ZiweiCalculationOptions) {
+const recentNatalAstrolabes = new Map<string, ReturnType<typeof buildZiweiAstrolabe>>();
+
+function readNatalAstrolabe(
+  solarDate: Parameters<typeof buildZiweiAstrolabe>[0]['solarDate'],
+  timeIndex: number, gender: Source['gender'], rules: ZiweiEngineRules, solarTermTimestamp: number,
+) {
+  const date = typeof solarDate === 'string' ? solarDate : dateString(solarDate);
+  const exactTerms = rules.yearDivide === 'exact' || rules.horoscopeDivide === 'exact';
+  const key = JSON.stringify([date, timeIndex, gender, rules, exactTerms ? solarTermTimestamp : null]);
+  const cached = recentNatalAstrolabes.get(key);
+  if (cached) return cached;
+  const chart = buildZiweiAstrolabe({
+    solarDate, timeIndex, gender, rules, mutagenTable: rules.mutagenSchool, solarTermTimestamp,
+  });
+  if (recentNatalAstrolabes.size >= 32) recentNatalAstrolabes.delete(recentNatalAstrolabes.keys().next().value!);
+  recentNatalAstrolabes.set(key, chart);
+  return chart;
+}
+
+async function calculateExactData(source: Source, monthlySampleTimestamps?: readonly number[], rules = normalizeZiweiRules(source.rules), candidateTimestamp?: number, savedCurrentTime?: string) {
   const { birth } = source;
   if (birth.clock.kind !== 'exact') throw new Error('独立紫微预览需要精确出生时分秒。');
   const clock = { year: birth.year, month: birth.month, day: birth.day, ...birth.clock, calendar: birth.calendar, leapMonth: birth.leapMonth,
@@ -299,7 +239,7 @@ async function calculateExactData(source: Source, monthlySampleTimestamps?: read
   // 候选分段已核定真实瞬时，回拨重复时段也可直接取样。
   const resolved = candidateTimestamp !== undefined && clock.applyChinaDst
     ? resolveChinaDstCandidateClock(candidateTimestamp)
-    : resolveBirthClock(clock, calcOptions);
+    : resolveBirthClock(clock);
   const corrected = await correctBirthClock(clock, resolved);
   const chinaDstWarning = chinaDstAdvisory(clock);
   const wall = getCivilDateTimeAtFixedOffset(new Date(corrected.timestamp), resolved.timezone);
@@ -310,16 +250,8 @@ async function calculateExactData(source: Source, monthlySampleTimestamps?: read
     rules.dayDivide,
   );
   if (effectiveDate.year < 1 || effectiveDate.year > 2500) throw new Error('独立紫微排盘日期须在公元 1 至 2500 年。');
-  const mutagenTable = ziweiMutagenTable(rules, calcOptions);
-  const chart = buildZiweiAstrolabe({
-    solarDate: effectiveDate,
-    timeIndex: effectiveIndex,
-    gender: source.gender,
-    rules,
-    mutagenTable,
-    legacyPrimaryVoidOnly: calcOptions?.legacyPrimaryVoidOnly,
-    solarTermTimestamp: resolved.utcTimestamp,
-  });
+  const mutagenTable = rules.mutagenSchool;
+  const chart = readNatalAstrolabe(effectiveDate, effectiveIndex, source.gender, rules, resolved.utcTimestamp);
   const star = (value: ZiweiStar) => ({ name: value.name, type: value.type, scope: value.scope, ...(value.brightness ? { brightness: value.brightness } : {}), ...(value.mutagen ? { mutagen: value.mutagen } : {}) });
   const targetsByStar = new Map<string, (typeof chart.palaces)[number] | null>();
   for (const palace of chart.palaces) {
@@ -341,7 +273,7 @@ async function calculateExactData(source: Source, monthlySampleTimestamps?: read
     });
     return { index: palace.index, name: palace.name, isBodyPalace: palace.isBodyPalace, isOriginalPalace: palace.isOriginalPalace,
     heavenlyStem: palace.heavenlyStem, earthlyBranch: palace.earthlyBranch, majorStars: palace.majorStars.map(star), minorStars: palace.minorStars.map(star), adjectiveStars: palace.adjectiveStars.map(star),
-    changsheng12: palace.changsheng12, boshi12: palace.boshi12, jiangqian12: palace.jiangqian12, suiqian12: palace.suiqian12, decadal: palace.decadal, ages: palace.ages, flyingTransformations };
+    changsheng12: palace.changsheng12, boshi12: palace.boshi12, jiangqian12: palace.jiangqian12, suiqian12: palace.suiqian12, decadal: { ...palace.decadal, range: [...palace.decadal.range] as [number, number] }, ages: [...palace.ages], flyingTransformations };
   });
   const birthYearHeavenlyStem = chart.chineseDate?.match(/^[甲乙丙丁戊己庚辛壬癸]/)?.[0];
   const patterns = detectZiweiPatterns(palaces, birthYearHeavenlyStem);
@@ -351,7 +283,7 @@ async function calculateExactData(source: Source, monthlySampleTimestamps?: read
   const birthCivilDate = 'usedChinaDstCorrection' in resolved && resolved.usedChinaDstCorrection
     ? getCivilDateTimeAtFixedOffset(new Date(resolved.utcTimestamp), 9)
     : resolved.localTime;
-  const flowClock = createZiweiFlowClock(clock, resolved.timezone, calcOptions);
+  const flowClock = createZiweiFlowClock(clock, resolved.timezone);
   const lunarYearStarts = new Map<number, Promise<number>>();
   const lunarYearStart = (year: number) => {
     let start = lunarYearStarts.get(year);
@@ -378,7 +310,7 @@ async function calculateExactData(source: Source, monthlySampleTimestamps?: read
     return entry;
   };
   const birthdaySpans = async (year: number) => {
-    if (birth.applyChinaDst && !calcOptions?.legacyFlowClock) {
+    if (birth.applyChinaDst) {
       const wall = (y: number) => createUtcTimestamp(y, birthCivilDate.month - 1, birthCivilDate.day);
       return [{ startTimestamp: await flowClock.boundary(wall(year), false), endTimestamp: await flowClock.boundary(wall(year + 1), false) }];
     }
@@ -474,7 +406,7 @@ async function calculateExactData(source: Source, monthlySampleTimestamps?: read
           };
         })
       : undefined;
-    return { utcTimestamp: timestamp, localDateTime: `${dateString(local)}T${String(local.hour).padStart(2, '0')}:${String(local.minute).padStart(2, '0')}:${String(local.second).padStart(2, '0')}`, timezone: offset, timeIndex: index, calculationIndex, lunarDate: horoscope.lunarDate, layers, decadalPeriod: { kind: horoscope.decadal.kind, range: decadalRange }, monthLabel: horoscope.monthly.monthLabel,
+    return { utcTimestamp: timestamp, localDateTime: wallTimestamp(local), timezone: offset, timeIndex: index, calculationIndex, lunarDate: horoscope.lunarDate, layers, decadalPeriod: { kind: horoscope.decadal.kind, range: decadalRange }, monthLabel: horoscope.monthly.monthLabel,
       ...(monthlyTimeline ? { monthlyTimeline } : {}),
       ...(yearlyTimeline ? { yearlyTimeline } : {}),
       ...(lunarDateDiscrepancy(local) ? { lunarDateWarning: lunarDateDiscrepancy(local) } : {}) };
@@ -502,7 +434,7 @@ async function calculateExactData(source: Source, monthlySampleTimestamps?: read
       mutagens: getMutagensByStem(palace.heavenlyStem as HeavenlyStem, mutagenTable),
     })) : undefined;
   const dailyAnchorStr = source.referenceTime ?? savedCurrentTime;
-  const dailyAnchorTs = calcOptions?.dailyRangeAnchorTs ?? (dailyAnchorStr ? Date.parse(dailyAnchorStr) : NaN);
+  const dailyAnchorTs = (dailyAnchorStr ? Date.parse(dailyAnchorStr) : NaN);
   const dailyRange = source.dailyRange
     ? resolveDailyRange(source.dailyRange, Number.isFinite(dailyAnchorTs) ? dailyAnchorTs : undefined)
     : undefined;
@@ -517,39 +449,39 @@ async function calculateExactData(source: Source, monthlySampleTimestamps?: read
       natalPalaceName: palaces[daily.index].name, jiStar: daily.mutagen[3] };
   }));
   return { input: { birth, gender: source.gender, ...(source.referenceTime ? { referenceTime: source.referenceTime } : {}), ...(source.includeTimeline !== undefined ? { includeTimeline: source.includeTimeline } : {}), ...(source.dailyRange ? { dailyRange: source.dailyRange } : {}), ...(source.rules ? { rules: source.rules } : {}), ...(source.prompt ? { prompt: source.prompt } : {}) },
-    basis: { utcDateTime: resolved.utcDateTime, localDateTime: resolved.localDateTime, timezone: resolved.timezone, ...('usedChinaDstCorrection' in resolved && resolved.usedChinaDstCorrection ? { usedChinaDstCorrection: true } : {}), ...(chinaDstWarning ? { chinaDstWarning } : {}), correctedLocalDateTime: `${dateString(wall)}T${String(wall.hour).padStart(2, '0')}:${String(wall.minute).padStart(2, '0')}:${String(wall.second).padStart(2, '0')}`, timeIndex: originalIndex, effectiveDate: dateString(effectiveDate), effectiveTimeIndex: effectiveIndex, trueSolarCorrection: corrected.correction ?? null, rules }, natal, reference,
+    basis: { utcDateTime: resolved.utcDateTime, localDateTime: resolved.localDateTime, timezone: resolved.timezone, ...('usedChinaDstCorrection' in resolved && resolved.usedChinaDstCorrection ? { usedChinaDstCorrection: true } : {}), ...(chinaDstWarning ? { chinaDstWarning } : {}), correctedLocalDateTime: wallTimestamp(wall), timeIndex: originalIndex, effectiveDate: dateString(effectiveDate), effectiveTimeIndex: effectiveIndex, trueSolarCorrection: corrected.correction ?? null, rules }, natal, reference,
     ...(decadalTimeline ? { decadalTimeline } : {}),
     ...(monthlySamples ? { monthlySamples } : {}),
     ...(dailyRange ? { dailyRange, dailySamples } : {}),
     limitations: [
-      ...(source.includeTimeline
-        ? ['已开启十二大限、当前大限十年流年、流年十二流月时间线与运限十二宫逐宫飞化结构。']
-        : ['默认仅展开指定参考瞬时运限四化定位；如需十二大限、十年流年与十二流月时间线，可在排盘设置中开启完整运限时间线。']),
-      '运限四化仅定位该层化星的本命与动态宫位，不直接证明现实事件应期。',
-      rules.ageDivide === 'birthday' ? '运限年龄按公历出生日换岁（按生辰换岁口径），超过 120 岁按小限 12 岁、大限 120 岁循环续行；排盘与飞化结果按自研紫微引擎与本命宫干规则计算。' : '运限年龄使用农历自然年换岁（农历年换岁口径），超过 120 岁按小限 12 岁、大限 120 岁循环续行；排盘与飞化结果按自研紫微引擎与本命宫干规则计算。',
-      rules.yearDivide === 'exact' || rules.horoscopeDivide === 'exact' ? '农历与干支历法基于统一历法引擎计算，按精确交节瞬时分界；重大边界仍建议核对出生记录。' : '农历与干支历法基于统一历法引擎计算，按农历正月初一换年换月分界。',
-      ...new Set([lunarDateDiscrepancy(effectiveDate), reference?.lunarDateWarning, chinaDstWarning].filter((item): item is string => !!item))], };
+      source.includeTimeline ? copy.limitations.timeline : copy.limitations.reference,
+      copy.limitations.placements,
+      rules.ageDivide === 'birthday' ? copy.limitations.birthday : copy.limitations.lunarAge,
+      rules.yearDivide === 'exact' || rules.horoscopeDivide === 'exact' ? copy.limitations.solarTerms : copy.limitations.lunarPillars,
+      ...new Set([lunarDateDiscrepancy(effectiveDate), reference?.lunarDateWarning, chinaDstWarning].filter((item): item is string => !!item)),
+    ],
+  };
 }
 export type ZiweiExactData = Awaited<ReturnType<typeof calculateExactData>>;
 export type ZiweiMonthlySample = NonNullable<ZiweiExactData['monthlySamples']>[number];
 type ExactData = ZiweiExactData;
 export type ZiweiBirthSegments = Awaited<ReturnType<typeof import('./ziwei-birth-range').ziweiBirthSegments>>;
 /** A selected birth segment uses the same chart sample and DST resolution as the full candidate list. */
-export function calculateZiweiCandidateData(source: Source, segment: ZiweiBirthSegments['segments'][number], rules = normalizeZiweiRules(source.rules), calcOptions?: ZiweiCalculationOptions, savedCurrentTime?: string) {
+export function calculateZiweiCandidateData(source: Source, segment: ZiweiBirthSegments['segments'][number], rules = normalizeZiweiRules(source.rules), savedCurrentTime?: string) {
   const { clock: _clock, calendar: _calendar, leapMonth: _leapMonth, ...base } = source.birth;
   const local = segment.localStart;
   const birth = { ...base, year: local.year, month: local.month, day: local.day, calendar: 'solar' as const, timezone: base.applyChinaDst ? 8 : segment.timezone,
     clock: { kind: 'exact' as const, hour: local.hour, minute: local.minute, second: local.second } };
-  return calculateExactData({ ...source, birth, prompt: undefined }, undefined, rules, segment.startTimestamp, savedCurrentTime, calcOptions);
+  return calculateExactData({ ...source, birth, prompt: undefined }, undefined, rules, segment.startTimestamp, savedCurrentTime);
 }
-export async function calculateZiweiIndependentData(source: Source, monthlySampleTimestamps?: readonly number[], prepared?: ZiweiBirthSegments, savedCurrentTime?: string, calcOptions?: ZiweiCalculationOptions) {
+export async function calculateZiweiIndependentData(source: Source, monthlySampleTimestamps?: readonly number[], prepared?: ZiweiBirthSegments, savedCurrentTime?: string) {
   const rules = normalizeZiweiRules(source.rules);
-  if (source.birth.clock.kind === 'exact') return calculateExactData(source, monthlySampleTimestamps, rules, undefined, savedCurrentTime, calcOptions);
-  const range = prepared ?? await (await import('./ziwei-birth-range')).ziweiBirthSegments(source.birth, rules, calcOptions);
+  if (source.birth.clock.kind === 'exact') return calculateExactData(source, monthlySampleTimestamps, rules, undefined, savedCurrentTime);
+  const range = prepared ?? await (await import('./ziwei-birth-range')).ziweiBirthSegments(source.birth, rules);
   if (source.referenceTime && Date.parse(source.referenceTime) < range.segments.at(-1)!.endTimestamp - 1000) throw new Error('运限参考时刻不得早于任一出生候选瞬时。');
   const candidates = [];
   for (const segment of range.segments) {
-    const chart = await calculateZiweiCandidateData(source, segment, rules, calcOptions, savedCurrentTime);
+    const chart = await calculateZiweiCandidateData(source, segment, rules, savedCurrentTime);
     candidates.push({ ...segment, chart });
   }
   const possible = {
@@ -568,20 +500,37 @@ function getGregorianDayGanZhi(year: number, month: number, day: number): string
   return getSixtyCycleName(54 + diffDays);
 }
 
-async function formatRequestedFlowMonths(data: ExactData, months: ReturnType<typeof inferFortuneScope>['months'], calcOptions?: ZiweiCalculationOptions) {
+const lunarMonthStarts = new Map<string, readonly number[]>();
+
+function getLunarMonthStarts(civilStart: number, civilEnd: number, splitLeapMonth: boolean) {
+  const key = `${civilStart}:${splitLeapMonth}`;
+  const cached = lunarMonthStarts.get(key);
+  if (cached) return cached;
+  const dayMs = 86_400_000;
+  const starts: number[] = [];
+  // A local boundary can fall outside its civil day after offset or clock correction.
+  for (let day = civilStart - 2 * dayMs; day <= civilEnd + 2 * dayMs; day += dayMs) {
+    const date = getUtcDateParts(new Date(day));
+    if (date.year < 1 || date.year > 2500) continue;
+    const lunar = solarToLunarInfo(date);
+    if (lunar.lunarDay === 1 || (splitLeapMonth && lunar.isLeap && lunar.lunarDay === 16)) starts.push(day);
+  }
+  if (lunarMonthStarts.size >= 64) lunarMonthStarts.delete(lunarMonthStarts.keys().next().value!);
+  lunarMonthStarts.set(key, starts);
+  return starts;
+}
+
+async function formatRequestedFlowMonths(data: ExactData, months: ReturnType<typeof inferFortuneScope>['months']) {
   if (!months.length) return '';
   const { birth, gender } = data.input;
   const { rules, effectiveDate, effectiveTimeIndex, timezone, utcDateTime } = data.basis;
   const birthTimestamp = Date.parse(utcDateTime);
   // At this point a candidate, if any, has already been pinned to its exact sample.
   if (birth.clock.kind !== 'exact') return '';
-  const clock = createZiweiFlowClock({ ...birth, ...birth.clock }, timezone, calcOptions);
-  const mutagenTable = ziweiMutagenTable(rules, calcOptions);
-  const chart = buildZiweiAstrolabe({
-    solarDate: effectiveDate, timeIndex: effectiveTimeIndex, gender, rules, mutagenTable, solarTermTimestamp: birthTimestamp,
-  });
+  const clock = createZiweiFlowClock({ ...birth, ...birth.clock }, timezone);
+  const mutagenTable = rules.mutagenSchool;
+  const chart = readNatalAstrolabe(effectiveDate, effectiveTimeIndex, gender, rules, birthTimestamp);
   const birthCivilDate = (await clock.read(birthTimestamp, false)).wall;
-  const dayMs = 86_400_000;
   const rows = await Promise.all(months.map(async ({ year, month }) => {
     const civilStart = createUtcTimestamp(year, month - 1, 1);
     const civilEnd = createUtcTimestamp(year, month, 1);
@@ -593,13 +542,7 @@ async function formatRequestedFlowMonths(data: ExactData, months: ReturnType<typ
       for (let next = getSolarTermBoundaries(start, 'jie').next?.utcTimestamp; next !== undefined && next < end;
         next = getSolarTermBoundaries(next, 'jie').next?.utcTimestamp) cuts.push(next);
     } else {
-      // Offset, true-solar correction and the late-Zi rollover can move a local boundary
-      // to either side of civil midnight. Include neighbouring calendar labels.
-      for (let day = civilStart - 2 * dayMs; day <= civilEnd + 2 * dayMs; day += dayMs) {
-        const date = getUtcDateParts(new Date(day));
-        if (date.year < 1 || date.year > 2500) continue;
-        const lunar = solarToLunarInfo(date);
-        if (lunar.lunarDay !== 1 && !(lunar.isLeap && lunar.lunarDay === 16 && rules.leapMonthMode === 'split-15')) continue;
+      for (const day of getLunarMonthStarts(civilStart, civilEnd, rules.leapMonthMode === 'split-15')) {
         const boundary = await clock.boundary(day - (rules.dayDivide === 'forward' ? 3_600_000 : 0), true);
         if (start < boundary && boundary < end) cuts.push(boundary);
       }
@@ -633,16 +576,13 @@ async function buildCompactZiweiFortuneBlock(data: ExactData, question: string, 
   let yearly: { heavenlyStem: string; earthlyBranch: string } | undefined = data.reference?.layers.yearly;
   let currentNominalAge = data.reference?.layers.age.nominalAge;
   if (!data.reference && birth.clock.kind === 'exact') {
-    const clock = createZiweiFlowClock({ ...birth, ...birth.clock }, timezone, calcOptions);
+    const clock = createZiweiFlowClock({ ...birth, ...birth.clock }, timezone);
     const { wall } = await clock.read(refTs, false);
     civilWall = createUtcTimestamp(wall.year, wall.month - 1, wall.day);
     if (refTs >= birthTimestamp && wall.year >= 1 && wall.year <= 2500) {
       const birthCivilDate = getCivilDateTimeAtFixedOffset(new Date(birthTimestamp), usedChinaDstCorrection ? 9 : timezone);
-      const mutagenTable = ziweiMutagenTable(rules, calcOptions);
-      const chart = buildZiweiAstrolabe({
-        solarDate: effectiveDate, timeIndex: effectiveTimeIndex, gender, rules, mutagenTable,
-        solarTermTimestamp: birthTimestamp, legacyPrimaryVoidOnly: calcOptions?.legacyPrimaryVoidOnly,
-      });
+      const mutagenTable = rules.mutagenSchool;
+      const chart = readNatalAstrolabe(effectiveDate, effectiveTimeIndex, gender, rules, birthTimestamp);
       const { horoscope } = await readZiweiHoroscope(chart, clock, refTs, birthCivilDate, mutagenTable);
       yearly = horoscope.yearly;
       currentNominalAge = horoscope.age.nominalAge;
@@ -671,14 +611,15 @@ async function buildCompactZiweiFortuneBlock(data: ExactData, question: string, 
   const yearRange = { minYear: 1900, maxYear: 2500 };
   // The shared scope parser expects a UTC+8 timestamp, so pass the local civil date in that clock.
   const civilAnchor = civilWall - BEIJING_OFFSET_MS;
-  const civilScope = inferFortuneScope(question, rawRefYear, civilAnchor, scopeBirthYear, undefined, yearRange);
+  const civilScope = inferFortuneScope(question, rawRefYear, civilAnchor, scopeBirthYear, calcOptions?.timingMode, yearRange);
   if (civilScope.granularity === 'natal') return '';
+  const palacesByBranch = new Map(palaces.map((palace) => [palace.earthlyBranch, palace]));
   const yearlyLine = annualYearsForCivilScope(civilScope, refYear, yearRange.maxYear).map((year) => {
     const ganZhi = getYearSixtyCycle(year);
     const stem = ganZhi[0] as HeavenlyStem;
     const branch = ganZhi[1];
-    const targetPalace = palaces.find((p) => p.earthlyBranch === branch);
-    const mutagens = getMutagensByStem(stem, ziweiMutagenTable(data.basis.rules, calcOptions));
+    const targetPalace = palacesByBranch.get(branch as EarthlyBranch);
+    const mutagens = getMutagensByStem(stem, data.basis.rules.mutagenSchool);
     const lu = mutagens[0] ?? '';
     const ji = mutagens[3] ?? '';
     const sihua = lu && ji ? `·禄${lu}/忌${ji}` : '';
@@ -688,7 +629,7 @@ async function buildCompactZiweiFortuneBlock(data: ExactData, question: string, 
   lines.push(`流年：${yearlyLine}`);
 
   const subParts: string[] = [];
-  const flowMonths = await formatRequestedFlowMonths(data, civilScope.months, calcOptions);
+  const flowMonths = await formatRequestedFlowMonths(data, civilScope.months);
   if (flowMonths) lines.push(`参考流月：\n${flowMonths}`);
   if (civilScope.dates.length > 0) {
     const dayTokens = civilScope.dates.map((d) => `${d.month}/${d.day}${getGregorianDayGanZhi(d.year, d.month, d.day)}`);
@@ -785,7 +726,7 @@ async function renderExact(data: ExactData, question: string, options?: Options,
   const genderLabel = data.input.gender === 'male' ? '男' : data.input.gender === 'female' ? '女' : '';
   const digestLines = buildMethodSituationDigest('ziwei', data, question);
   const structureHighlights = buildZiweiStructureHighlights(data.natal.palaces);
-  const text = [`【紫微斗数】\n${genderLabel ? `性别：${genderLabel}；` : ''}出生瞬时 ${data.basis.utcDateTime}，出生地钟表 ${data.basis.localDateTime}，排盘钟表 ${data.basis.correctedLocalDateTime}；安星日 ${data.basis.effectiveDate}、时辰索引 ${data.basis.effectiveTimeIndex}。\n命宫${data.natal.soulBranch}，身宫${data.natal.bodyBranch}，命主${data.natal.soul}，身主${data.natal.body}，${data.natal.fiveElementsClass}；${data.natal.chineseDate}。\n命宫三方四正（命/财/官/迁）：${sanFangSummary}。`,
+  const sections = [`【紫微斗数】\n${genderLabel ? `性别：${genderLabel}；` : ''}出生瞬时 ${data.basis.utcDateTime}，出生地钟表 ${data.basis.localDateTime}，排盘钟表 ${data.basis.correctedLocalDateTime}；安星日 ${data.basis.effectiveDate}、时辰索引 ${data.basis.effectiveTimeIndex}。\n命宫${data.natal.soulBranch}，身宫${data.natal.bodyBranch}，命主${data.natal.soul}，身主${data.natal.body}，${data.natal.fiveElementsClass}；${data.natal.chineseDate}。\n命宫三方四正（命/财/官/迁）：${sanFangSummary}。`,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     `【计算口径】\n${formatZiweiRulesSummary(data.basis.rules)}。`,
     `【本命十二宫】\n${palaceText}`, `【本命宫干四化】\n${flyingText}`,
@@ -797,8 +738,8 @@ async function renderExact(data: ExactData, question: string, options?: Options,
     data.dailyRange && data.dailySamples ? formatZiweiDailyRangeBlock(data.dailyRange, data.dailySamples) : '',
     timelineText, flowText ? `【运限】\n参考当地 ${data.reference!.localDateTime}（UTC${data.reference!.timezone >= 0 ? '+' : ''}${data.reference!.timezone}）；${flowText}` : '',
     threeTierOverlayText ? `【三代四化叠宫引动（本命×大限×流年）】\n${threeTierOverlayText}` : '',
-    flyingByScope ? `【运限宫名映射说明】\n以下将本命物理宫的宫干四化按所选运限宫名重新标注；沿用本命宫干及本命化星，未另起运限宫干，也不计算流曜或跨层飞化。\n\n${flyingByScope}` : '',
-    `【主题】\n${topicLabels[topic]}；优先核对${topicFocus[topic]}。根据盘中列出的实际宫位和星曜回答，列出依据、不同解释及需要现实核验的条件，不虚构未计算的格局或飞化。`,
+    flyingByScope ? `【运限宫名映射说明】\n${copy.guidance.flyingByScope}\n\n${flyingByScope}` : '',
+    `【主题】\n${topicLabels[topic]}；优先核对${topicFocus[topic]}。${copy.guidance.exactTopic}`,
     formatSchoolAlgorithmSection(evaluateZiweiSchoolAlgorithms(data, options?.schools)),
     options?.schools?.length ? `【解读口径】\n${options.schools.map((school) => schoolTasks[school]).join('\n')}` : '',
     options?.includeClassics
@@ -809,10 +750,11 @@ async function renderExact(data: ExactData, question: string, options?: Options,
         )
       : '',
     // 命录 extracts a chart excerpt by omitting the limitations block.
-    `【限制】\n${data.limitations.join('\n')}${trace ? `\n【本命飞星四化闭环】\n${formatZiweiFlyingTrace(trace)}` : ''}`, `【问题】\n${question}`].filter(Boolean).join('\n\n');
+    `【限制】\n${data.limitations.join('\n')}${trace ? `\n【本命飞星四化闭环】\n${formatZiweiFlyingTrace(trace)}` : ''}`, `【问题】\n${question}`];
+  const text = formatSections(sections.map((body) => ({ lines: [body] })));
   return { text };
 }
-async function render(data: Data, question: string, options?: Options, trace?: ZiweiFlyingTrace, calcOptions?: ZiweiCalculationOptions, referenceTime?: string) {
+export async function renderZiweiIndependentData(data: Data, question: string, options?: Options, trace?: ZiweiFlyingTrace, calcOptions?: ZiweiCalculationOptions, referenceTime?: string) {
   if (!('unknown' in data)) {
     if (options?.candidateIndex !== undefined) throw new Error('精确出生不接受候选索引。');
     return renderExact(data, question, options, trace, calcOptions, referenceTime);
@@ -837,12 +779,12 @@ async function render(data: Data, question: string, options?: Options, trace?: Z
   const topic = options?.topic ?? 'life', schoolText = options?.schools?.map((school) => schoolTasks[school]).join('\n');
   const rules = unknown.candidates[0].chart.basis.rules;
   const genderLabel = data.input.gender === 'male' ? '男' : data.input.gender === 'female' ? '女' : '';
-  const text = [`【紫微出生时段候选】\n${genderLabel ? `性别：${genderLabel}；` : ''}当地日 ${unknown.source.solarDate}；${unknown.source.shichen ? `指定民用时辰索引 ${unknown.source.shichen.index}（${unknown.source.shichen.startHour}:00 至 ${unknown.source.shichen.endHour}:00，不含终点）` : '出生时辰未知'}；${'timeZoneId' in unknown.source ? `时区 ${unknown.source.timeZoneId}` : `时区 UTC${unknown.source.timezone}`}；${'requiredTimezone' in unknown.source ? `只保留 UTC${unknown.source.requiredTimezone}；` : ''}排除 ${unknown.source.excludedSeconds} 秒；共 ${unknown.candidates.length} 个连续候选。${unknown.limitation}`,
+  const sections = [`【紫微出生时段候选】\n${genderLabel ? `性别：${genderLabel}；` : ''}当地日 ${unknown.source.solarDate}；${unknown.source.shichen ? `指定民用时辰索引 ${unknown.source.shichen.index}（${unknown.source.shichen.startHour}:00 至 ${unknown.source.shichen.endHour}:00，不含终点）` : '出生时辰未知'}；${'timeZoneId' in unknown.source ? `时区 ${unknown.source.timeZoneId}` : `时区 UTC${unknown.source.timezone}`}；${'requiredTimezone' in unknown.source ? `只保留 UTC${unknown.source.requiredTimezone}；` : ''}排除 ${unknown.source.excludedSeconds} 秒；共 ${unknown.candidates.length} 个连续候选。${unknown.limitation}`,
     `【计算口径】\n${formatZiweiRulesSummary(rules)}；${data.input.birth.timeStandard === 'true-solar' ? `按经度 ${data.input.birth.longitude}° 校正真太阳时` : '采用当地民用时间'}。`,
     `【候选取值】\n命宫：${unknown.possible.soulBranch.join('、')}；身宫：${unknown.possible.bodyBranch.join('、')}；五行局：${unknown.possible.fiveElementsClass.join('、')}。`,
-    `【候选盘】\n${rows.join('\n\n')}\n主星以外的完整星曜与各层运限见结构化结果；可按 candidateIndex 选择一个候选生成详细提示词。`,
-    `【主题】\n${topicLabels[topic]}；优先核对${topicFocus[topic]}。分别指出各候选的共同点、差异和现实核验条件，不把任一候选当作已确定命盘。`,
-    schoolText ? `【解读口径】\n${schoolText}${options?.schools?.includes('feixing') && levels.length ? '\n各候选的运限宫名与本命宫干飞化映射未在比较摘要展开；可通过 candidateIndex 选择候选查看。' : ''}` : '',
+    `【候选盘】\n${rows.join('\n\n')}\n${copy.guidance.rangeData}`,
+    `【主题】\n${topicLabels[topic]}；优先核对${topicFocus[topic]}。${copy.guidance.rangeTopic}`,
+    schoolText ? `【解读口径】\n${schoolText}${options?.schools?.includes('feixing') && levels.length ? `\n${copy.guidance.rangeFlying}` : ''}` : '',
     options?.includeClassics
       ? formatClassicExcerpts(
           dedupeExcerpts(
@@ -855,10 +797,11 @@ async function render(data: Data, question: string, options?: Options, trace?: Z
             ),
           ).slice(0, 8),
           '典籍片段',
-          { showEmptyNote: true, emptyNote: '当前出生候选盘未命中已录紫微典籍条目；请先定盘后结合实算星曜与四化判断。' },
+          { showEmptyNote: true, emptyNote: copy.guidance.rangeClassicsEmpty },
         )
       : '',
-    `【限制】\n${[...new Set(unknown.candidates.flatMap((candidate) => candidate.chart.limitations))].join('\n')}`, `【问题】\n${question}`].filter(Boolean).join('\n\n');
+    `【限制】\n${[...new Set(unknown.candidates.flatMap((candidate) => candidate.chart.limitations))].join('\n')}`, `【问题】\n${question}`];
+  const text = formatSections(sections.map((body) => ({ lines: [body] })));
   return { text };
 }
 function getZiweiPreviewFields(data: Data, options?: Options) {
@@ -866,152 +809,16 @@ function getZiweiPreviewFields(data: Data, options?: Options) {
     ? (options?.candidateIndex === undefined ? undefined : data.unknown.candidates[options.candidateIndex]?.chart)
     : data;
   const flyingTrace = chart ? traceForChart(chart, options) : undefined;
-  const metadata = STAR_BRIGHTNESS_METADATA;
-  return { brightnessMetadata: {
-    ...metadata,
-    branchOrder: [...metadata.branchOrder],
-    grades: [...metadata.grades] as typeof metadata.grades,
-    coverage: { ...metadata.coverage, gradedMinorStars: [...metadata.coverage.gradedMinorStars] as typeof metadata.coverage.gradedMinorStars },
-    references: { ...metadata.references },
-    comparisons: metadata.comparisons.map((comparison) => ({ ...comparison })),
-  }, ...(flyingTrace ? { flyingTrace } : {}) };
+  return { brightnessMetadata: structuredClone(STAR_BRIGHTNESS_METADATA), ...(flyingTrace ? { flyingTrace } : {}) };
 }
 
 export async function ziweiIndependent(input: Input, savedCurrentTime?: string, calcOptions?: ZiweiCalculationOptions) {
-  const data = await calculateZiweiIndependentData(input, undefined, undefined, savedCurrentTime, calcOptions);
+  const data = await calculateZiweiIndependentData(input, undefined, undefined, savedCurrentTime);
   const lines = 'unknown' in data ? [`候选时段：${data.unknown.candidates.length}`, `命宫候选：${data.unknown.possible.soulBranch.join('、')}`] : [`命宫：${data.natal.soulBranch}`, `身宫：${data.natal.bodyBranch}`, data.natal.fiveElementsClass];
   const fields = getZiweiPreviewFields(data, input.prompt);
-  // 命录 embeds data and verifies its archived JSON. Keep these standalone facts beside it.
-  return { data, ...fields, summary: { title: '紫微斗数', lines }, prompt: await render(data, input.question, input.prompt, fields.flyingTrace, calcOptions, input.currentTime ?? savedCurrentTime) };
+  // 命录嵌入 data 本体，独立预览元数据留在外层。
+  return { data, ...fields, summary: { title: '紫微斗数', lines }, prompt: await renderZiweiIndependentData(data, input.question, input.prompt, fields.flyingTrace, calcOptions, input.currentTime ?? savedCurrentTime) };
 }
-function buildLegacyZiweiTimelines(expected: ExactData, calcOptions?: ZiweiCalculationOptions) {
-  const ref = expected.reference;
-  if (!ref) return {};
-  const mutagenSchool = ziweiMutagenTable(expected.basis.rules, calcOptions);
-
-  const monthlyTimeline = ref.monthlyTimeline?.length
-    ? (() => {
-        const firstMonth = ref.monthlyTimeline[0]!;
-        const janPalaceIdx = firstMonth.index;
-        const janStemIdx = Math.max(0, HEAVENLY_STEMS.indexOf(firstMonth.heavenlyStem as (typeof HEAVENLY_STEMS)[number]));
-        return Array.from({ length: 12 }, (_, m) => {
-          const palaceIndex = (janPalaceIdx + m) % 12;
-          const stem = HEAVENLY_STEMS[(janStemIdx + m) % 10] as HeavenlyStem;
-          const branch = MONTH_BRANCHES[m]!;
-          const natalPalace = expected.natal.palaces[palaceIndex]!;
-          const mutagen = getMutagensByStem(stem, mutagenSchool);
-          const palaceNames = getPalaceNames(palaceIndex);
-          return {
-            lunarMonth: m + 1,
-            index: palaceIndex,
-            heavenlyStem: stem,
-            earthlyBranch: branch,
-            natalPalaceName: natalPalace.name,
-            mutagen,
-            mutagenPlacements: locateScopeMutagens(expected.natal.palaces, { name: `流月${m + 1}月`, heavenlyStem: stem, mutagen, palaceNames }),
-          };
-        });
-      })()
-    : undefined;
-
-  const decadalRange = expected.natal.palaces[ref.layers.decadal.index]?.decadal?.range;
-  const refNominalAge = ref.layers.age.nominalAge;
-  const yearlyTimeline = ref.yearlyTimeline && decadalRange && refNominalAge !== undefined
-    ? (() => {
-        const [startAge, endAge] = decadalRange;
-        const cycleOffset = Math.max(0, Math.floor((refNominalAge - startAge) / 120)) * 120;
-        const referenceGanZhi = ref.layers.yearly.heavenlyStem + ref.layers.yearly.earthlyBranch;
-        const localYear = Number(ref.localDateTime.slice(0, 4));
-        return Array.from({ length: endAge - startAge + 1 }, (_, idx) => {
-          const age = startAge + cycleOffset + idx;
-          const offset = age - refNominalAge;
-          const ganZhi = offset === 0 ? referenceGanZhi : stepSixtyCycle(referenceGanZhi, offset);
-          const heavenlyStem = ganZhi[0] as HeavenlyStem;
-          const earthlyBranch = ganZhi[1] as EarthlyBranch;
-          const index = offset === 0 ? ref.layers.yearly.index : earthlyBranchToPalaceIndex(earthlyBranch);
-          return {
-            age,
-            solarYear: localYear + offset,
-            isReferenceAge: offset === 0,
-            index,
-            heavenlyStem,
-            earthlyBranch,
-            ganZhi,
-            natalPalaceName: expected.natal.palaces[index]?.name ?? '',
-            mutagen: offset === 0 ? ref.layers.yearly.mutagen : getMutagensByStem(heavenlyStem, mutagenSchool),
-          };
-        });
-      })()
-    : undefined;
-
-  return { monthlyTimeline, yearlyTimeline };
-}
-
-export function normalizeSavedZiweiAdvisory(data: unknown): unknown {
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
-  const obj = data as { basis?: Record<string, unknown>; limitations?: unknown };
-  const hasLegacyBasis = obj.basis && obj.basis.chinaDstWarning === legacyChinaDstAdvisoryText;
-  const hasLegacyLimit = Array.isArray(obj.limitations) && obj.limitations.includes(legacyChinaDstAdvisoryText);
-  if (!hasLegacyBasis && !hasLegacyLimit) return data;
-  return {
-    ...obj,
-    ...(hasLegacyBasis ? { basis: { ...obj.basis, chinaDstWarning: chinaDstAdvisoryText } } : {}),
-    ...(hasLegacyLimit
-      ? { limitations: (obj.limitations as unknown[]).map((line) => (line === legacyChinaDstAdvisoryText ? chinaDstAdvisoryText : line)) }
-      : {}),
-  };
-}
-
-function matchesSavedZiweiExact(data: unknown, expected: ExactData, calcOptions?: ZiweiCalculationOptions): boolean {
-  const normalizedData = normalizeSavedZiweiAdvisory(data);
-  if (sameJsonValue(normalizedData, expected)) return true;
-  if (!normalizedData || typeof normalizedData !== 'object' || Array.isArray(normalizedData)) return false;
-  const saved = normalizedData as Partial<ExactData>;
-  if (expected.dailyRange) {
-    expected = { ...expected, dailyRange: dailyRangeForSnapshot(saved.dailyRange, expected.dailyRange),
-      ...(!Object.hasOwn(saved, 'dailySamples') && !Object.hasOwn(saved.dailyRange ?? {}, 'anchorDate') ? { dailySamples: undefined } : {}) };
-    if (sameJsonValue(saved, expected)) return true;
-  }
-  const reference = saved.reference;
-  if (!expected.reference || !reference || typeof reference !== 'object' || Array.isArray(reference) ||
-      reference.decadalPeriod !== undefined || reference.monthLabel !== undefined) {
-    return false;
-  }
-  const withoutLabels = ({ decadalPeriod: _period, monthLabel: _label, ...facts }: NonNullable<ExactData['reference']>) => facts;
-  if (sameJsonValue(saved, { ...expected, reference: withoutLabels(expected.reference) })) return true;
-  if (reference.yearlyTimeline !== undefined || reference.monthlyTimeline !== undefined) {
-    const baseRef = withoutLabels(expected.reference);
-    const { monthlyTimeline, yearlyTimeline } = buildLegacyZiweiTimelines(expected, calcOptions);
-    const legacyReference = {
-      ...baseRef,
-      monthlyTimeline: reference.monthlyTimeline !== undefined ? monthlyTimeline : undefined,
-      yearlyTimeline: reference.yearlyTimeline !== undefined ? yearlyTimeline : undefined,
-    };
-    return sameJsonValue(saved, { ...expected, reference: legacyReference });
-  }
-  const withoutTimelines = ({ yearlyTimeline: _years, monthlyTimeline: _months, decadalPeriod: _period, monthLabel: _label, ...facts }: NonNullable<ExactData['reference']>) => facts;
-  return sameJsonValue(saved, { ...expected, reference: withoutTimelines(expected.reference) });
-}
-
-function matchesSavedZiweiData(data: unknown, expected: Data, calcOptions?: ZiweiCalculationOptions): boolean {
-  if (sameJsonValue(data, expected)) return true;
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
-  if (!('unknown' in expected)) return matchesSavedZiweiExact(data, expected, calcOptions);
-  const saved = data as { unknown?: { candidates?: Array<{ chart?: unknown } & Record<string, unknown>> } & Record<string, unknown> };
-  const expectedCandidates = expected.unknown.candidates;
-  const savedCandidates = saved.unknown?.candidates;
-  if (!Array.isArray(savedCandidates) || savedCandidates.length !== expectedCandidates.length
-      || !savedCandidates.every(isSavedZiweiCandidate)) return false;
-  const stripChart = ({ chart: _chart, ...meta }: { chart?: unknown }) => meta;
-  if (!sameJsonValue(
-    { ...saved, unknown: { ...saved.unknown, candidates: savedCandidates.map(stripChart) } },
-    { ...expected, unknown: { ...expected.unknown, candidates: expectedCandidates.map(stripChart) } },
-  )) {
-    return false;
-  }
-  return expectedCandidates.every((candidate, idx) => matchesSavedZiweiExact(savedCandidates[idx]?.chart, candidate.chart, calcOptions));
-}
-
 function isZiweiRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -1031,7 +838,7 @@ function hasSavedZiweiPalaces(chart: unknown): chart is Partial<ExactData> & Pic
         Array.isArray(stars) && stars.every((star: unknown) => isZiweiRecord(star) && typeof star.name === 'string')));
 }
 
-export async function promptForSavedZiweiIndependent(data: unknown, source: Source, question: string, options?: Options, savedCurrentTime?: string, referenceTime = savedCurrentTime) {
+export async function promptForSavedZiweiIndependent(data: unknown, source: Source, question: string, options?: Options, savedCurrentTime?: string, referenceTime = savedCurrentTime, timingMode?: FortuneTimingMode) {
   const mismatch = () => new DomainError('REPROMPT_SNAPSHOT_TAMPERED', '紫微盘面与出生资料或运限时刻不一致。', { path: 'result.data' });
   const savedRange = isZiweiRecord(data) && isZiweiRecord(data.unknown) ? data.unknown : undefined;
   const savedCandidates = savedRange?.candidates;
@@ -1042,29 +849,6 @@ export async function promptForSavedZiweiIndependent(data: unknown, source: Sour
   if (!savedCharts.every(hasSavedZiweiPalaces)) throw mismatch();
   const expected = await calculateZiweiIndependentData(source, undefined, undefined, savedCurrentTime);
   const fallback = source.prompt ? { ...source.prompt, includeClassics: false } : undefined;
-  if (matchesSavedZiweiData(data, expected)) {
-    return render(expected, question, options ?? fallback, undefined, undefined, referenceTime);
-  }
-  const isArchivedRange = (chart: typeof savedCharts[number]) =>
-    !Object.hasOwn(chart, 'dailySamples') && !Object.hasOwn(chart.dailyRange ?? {}, 'anchorDate')
-      && chart.natal.palaces.every((palace) => !palace.adjectiveStars.some((star) => star.name === '副旬空'));
-  const derivedAnchorTs = savedCharts.every(isArchivedRange)
-    ? deriveImplicitDailyRangeAnchorTs(savedCharts[0], source.dailyRange, source.referenceTime)
-    : undefined;
-  const canUseLegacyDst = canReplayChinaHistoricalDst(source.birth.timeZoneId);
-  const legacyVariants: ZiweiCalculationOptions[] = [
-    legacyZiweiSnapshotOptions, ...(canUseLegacyDst ? [{ ...legacyZiweiSnapshotOptions, legacyAsiaShanghaiDst: true }] : []),
-  ];
-  const compatVariants = [
-    ...legacyVariants, ...(canUseLegacyDst ? [{ legacyAsiaShanghaiDst: true }] : []),
-    ...(derivedAnchorTs === undefined ? [] : legacyVariants.map((variant) => ({ ...variant, dailyRangeAnchorTs: derivedAnchorTs }))),
-  ];
-  const verified = await verifyWithCompatPlan<{ chart: Data; compat?: ZiweiCalculationOptions }, ZiweiCalculationOptions>(
-    { chart: expected }, false, () => compatVariants, async (compat) => {
-      const chart = await calculateZiweiIndependentData(source, undefined, undefined, savedCurrentTime, compat);
-      return matchesSavedZiweiData(data, chart, compat) ? { chart, compat } : undefined;
-    },
-  );
-  if (verified) return render(verified.chart, question, options ?? fallback, undefined, verified.compat, referenceTime);
-  throw mismatch();
+  if (!sameJsonValue(data, expected)) throw mismatch();
+  return renderZiweiIndependentData(expected, question, options ?? fallback, undefined, { timingMode }, referenceTime);
 }

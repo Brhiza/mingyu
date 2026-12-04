@@ -1,9 +1,9 @@
+import { pillarPositions as positions } from './pillar-labels';
+import tables from './data/strength-tables.json';
 import { getLifeStage, KE_MAP, SHENG_MAP } from '../ganzhi-foundation';
 import type { BaziPillar, PillarName } from './pillars';
 import { branchFormationGroups, branchesClash, seasonalState, stemElementOf } from './natal-facts';
 
-const positions: PillarName[] = ['year', 'month', 'day', 'hour'];
-const elements = ['木', '火', '土', '金', '水'] as const;
 const generates: Record<string, string> = SHENG_MAP;
 const controls: Record<string, string> = KE_MAP;
 type Pillars = Record<PillarName, BaziPillar>;
@@ -27,15 +27,20 @@ function clashesFor(pillars: Pillars, position: PillarName) {
     .map((other) => ({ position: other, branch: pillars[other].zhi }));
 }
 
-const seasonRank: Record<string, number> = { 旺: 4, 相: 3, 休: 2, 囚: 1, 死: 0 };
+const seasonRank: Record<string, number> = tables.seasonRank;
 
 /** 共享根与受冲裁定；稳定性与当前模型可参与性分别记录。 */
 export function collectAdjudicatedRoots(pillars: Pillars, element: string) {
+  return element === undefined ? [] : collectRootFacts(pillars, element);
+}
+
+function collectRootFacts(pillars: Pillars, targetElement?: string) {
   const month = pillars.month.branchElement;
   return positions.flatMap((position) => {
     const pillar = pillars[position], clashSources = clashesFor(pillars, position);
     return pillar.hiddenStems.flatMap(({ stem }, hiddenIndex) => {
-      if (stemElementOf(stem) !== element) return [];
+      const element = stemElementOf(stem);
+      if (targetElement !== undefined && element !== targetElement) return [];
       const stable = clashSources.length === 0;
       const principal = hiddenIndex === 0 && pillar.branchElement === element;
       const storageStem = '辰戌'.includes(pillar.zhi) ? '戊' : '丑未'.includes(pillar.zhi) ? '己' : undefined;
@@ -63,23 +68,28 @@ export function collectAdjudicatedRoots(pillars: Pillars, element: string) {
   });
 }
 
-const storage: Record<string, string> = { 辰: '癸', 戌: '丁', 丑: '辛', 未: '乙' };
-const residual: Record<string, string> = { 辰: '乙', 戌: '辛', 丑: '癸', 未: '丁' };
+const storage: Record<string, string> = tables.storage;
+const residual: Record<string, string> = tables.residual;
 const strongStages = new Set(['长生', '临官', '帝旺']);
 const SOLID_ROOT_KINDS = new Set(['本气', '正库', '生禄']);
 /** 保留藏干层次和传统根类；二者不是同一个概念。 */
 export function collectTraditionalRoots(pillars: Pillars, element: string) {
-  return collectAdjudicatedRoots(pillars, element).map((root) => {
-    const stage = getLifeStage(root.stem, root.branch, { earthRule: pillars.day.earthRule });
-    const kind = root.hiddenIndex === 0 ? '本气' : storage[root.branch] === root.stem ? '正库' : residual[root.branch] === root.stem ? '余气' : strongStages.has(stage) ? '生禄' : '弱藏';
-    return { ...root, stage, kind, strongStage: strongStages.has(stage) };
-  });
+  return collectAdjudicatedRoots(pillars, element).map((root) => classifyTraditionalRoot(root, pillars.day.earthRule));
+}
+
+function classifyTraditionalRoot(root: ReturnType<typeof collectRootFacts>[number], earthRule: BaziPillar['earthRule']) {
+  const stage = getLifeStage(root.stem, root.branch, { earthRule });
+  const kind = root.hiddenIndex === 0 ? '本气' : storage[root.branch] === root.stem ? '正库' : residual[root.branch] === root.stem ? '余气' : strongStages.has(stage) ? '生禄' : '弱藏';
+  return { ...root, stage, kind, strongStage: strongStages.has(stage) };
 }
 
 /** 明确列出月令、冲根、成势及扶抑条件；这是一个条件模型，不裁定特殊格或用神。 */
 export function buildDayMasterStrength(pillars: Pillars, commanderStem: string) {
   const day = pillars.day.stemElement, month = pillars.month.branchElement;
-  const rootsByElement = Object.fromEntries(elements.map((element) => [element, collectTraditionalRoots(pillars, element)]));
+  const rootsByElement: Record<string, ReturnType<typeof collectTraditionalRoots>> = { 木: [], 火: [], 土: [], 金: [], 水: [] };
+  for (const root of collectRootFacts(pillars)) {
+    rootsByElement[stemElementOf(root.stem)]?.push(classifyTraditionalRoot(root, pillars.day.earthRule));
+  }
   const roots = rootsByElement[day];
   const support: Array<{ position: PillarName; value: string; element: string; effect: Effect; source: Source; stable: boolean; actionable: boolean; solidRoot?: boolean }> = [];
   const constraint: typeof support = [];

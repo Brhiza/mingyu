@@ -1,0 +1,12 @@
+{
+  "schoolGuidance": {"xiejibianfang":{"label":"协纪辨方书","task":"依建除十二神、月令四时及正统宜忌条例核对吉凶宜忌，优先辨别四离四绝与岁破月破。","basis":"《钦定协纪辨方书》建除、神煞与正统择日例"},"tongshu":{"label":"民间通书","task":"结合通书常见宜忌条目、二十八宿、九星及民间避忌，对照实际事项与时辰可用性。","basis":"民间通书宜忌、二十八宿与彭祖百忌"}},
+  "topics": {"move":{"label":"搬家入宅","keywords":["入宅","移徙"]},"marriage":{"label":"订婚结婚","keywords":["嫁娶","纳采","订盟"]},"opening":{"label":"开业启动","keywords":["开市"]},"contract":{"label":"签约合作","keywords":["交易","立券"]},"travel":{"label":"出行赴任","keywords":["出行","赴任"]},"medical":{"label":"就医手术","keywords":["求医","治病"]},"study":{"label":"考试学习","keywords":["入学"]},"burial":{"label":"安葬修坟","keywords":["安葬","修坟","启钻","立碑","入殓","移柩","成服","除服"]},"renovation":{"label":"修造动土","keywords":["修造","动土","竖柱","上梁","盖屋","起基"]},"custom":{"label":"自定义事项","keywords":[]}},
+  "weekdays": ["星期日","星期一","星期二","星期三","星期四","星期五","星期六"],
+  "weekendPreferences": {"any":"不限","prefer":"优先周末","avoid":"避开周末"},
+  "timePreferences": {"work-hours":"工作时间","morning":"上午优先","afternoon":"下午优先"},
+  "preferenceBranches": {"work-hours":"巳午未申","morning":"辰巳午","afternoon":"未申酉"},
+  "compact": "保留所选全部日期和每个时辰的初筛状态及偏好标记；未展开时辰宜忌、限制原因和传统历注，不能据此断定时辰适宜。须与当日初筛一并核对，不得推测未列原因。北京时间时段：{hours}。可用 prompt.dates 选择日期，或以 prompt.detailMode=full 展开完整提示词；完整资料见结构化结果。",
+  "task": "请逐日说明支持、限制与尚缺资料，不能将关键词未命中称为适宜，也不能忽视宜忌同时命中。",
+  "classicFallback": "当前所选日期范围未命中已录建除典籍条目；请以实算逐日宜忌与神煞为准。",
+  "basis": "事项：{topic}；匹配关键词：{keywords}。计算范围：{start}至{end}；{page}提示词列出{count}天{selection}。周末偏好：{weekend}；时段偏好：{time}。"
+}

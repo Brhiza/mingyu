@@ -1,8 +1,8 @@
 import { birthTimezoneMinutes } from '../birth-time';
 import { getSolarTermBoundary } from '../calendar';
 import type { z } from 'zod';
-import type { qizhengInput } from '../../schema';
-import { addCivilDays, createTimezoneOffsetReader, formatCivilDateTime, getCivilDateTimeAtFixedOffset, resolveCivilDayStart, resolveCivilDayWindow, resolveCivilTime, resolveLegacyCivilDayWindow } from '../shared/civil-time';
+import type { qizhengInput } from '../../schemas/index';
+import { addCivilDays, createTimezoneOffsetReader, formatCivilDateTime, getCivilDateTimeAtFixedOffset, resolveCivilDayStart, resolveCivilDayWindow, resolveCivilTime } from '../shared/civil-time';
 
 type Input = z.infer<typeof qizhengInput>;
 type Flow = NonNullable<Input['flow']>;
@@ -35,7 +35,7 @@ export function resolveFlowTime(flow: Flow, birth: Input['birth']) {
 }
 
 /** 年度按立春，月度与日度按当地公历边界；均为左闭右开区间，日度附带离散合法区间。 */
-export function resolveFlowWindow(flow: Flow, birth: Input['birth'], target: ReturnType<typeof resolveFlowTime>, options?: { legacyWindow?: boolean }) {
+export function resolveFlowWindow(flow: Flow, birth: Input['birth'], target: ReturnType<typeof resolveFlowTime>) {
   if (flow.kind === 'year') return { mode: 'yearly' as const, startUtcMs: lichun(flow.year), endUtcMs: lichun(flow.year + 1) };
   const zone = birth.timeZoneId ? { timeZoneId: birth.timeZoneId } : { timezone: birth.timezone };
   const local = getCivilDateTimeAtFixedOffset(new Date(target.timestamp), target.timezone);
@@ -47,10 +47,6 @@ export function resolveFlowWindow(flow: Flow, birth: Input['birth'], target: Ret
     throw new Error('无法确定流曜周期的当地日期边界。');
   };
   if (flow.kind === 'month') return { mode: 'monthly' as const, startUtcMs: startOfExistingDay(flow.year, flow.month, 1), endUtcMs: startOfExistingDay(flow.year, flow.month + 1, 1) };
-  if (options?.legacyWindow) {
-    const window = resolveLegacyCivilDayWindow({ year: local.year, month: local.month, day: local.day, ...zone });
-    return { mode: 'daily' as const, startUtcMs: window.startUtcMs, endUtcMs: window.endUtcMs };
-  }
   const window = resolveCivilDayWindow({ year: local.year, month: local.month, day: local.day, ...zone });
   return { mode: 'daily' as const, startUtcMs: window.startUtcMs, endUtcMs: window.endUtcMs, intervals: window.intervals };
 }

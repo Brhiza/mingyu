@@ -1,3 +1,5 @@
+import { pillarPositions as positions, pillarLabels as labels } from './pillar-labels';
+import tables from './data/transformation-tables.json';
 import { KE_MAP, SHENG_MAP, TIAN_GAN_CHONG, TIAN_GAN_HE, type HeavenlyStem } from '../ganzhi-foundation';
 import type { BaziPillar, PillarName } from './pillars';
 import { seasonalState, stemElementOf } from './natal-facts';
@@ -5,8 +7,7 @@ import { collectTraditionalRoots, type buildDayMasterStrength } from './strength
 
 type Pillars = Record<PillarName, BaziPillar>;
 type Strength = ReturnType<typeof buildDayMasterStrength>;
-const positions: PillarName[] = ['year', 'month', 'day', 'hour'];
-const jealousStem: Partial<Record<HeavenlyStem, HeavenlyStem>> = { 甲: '乙', 乙: '甲', 丙: '丁', 丁: '丙', 戊: '己' };
+const jealousStem: Partial<Record<HeavenlyStem, HeavenlyStem>> = tables.jealousStem as Partial<Record<HeavenlyStem, HeavenlyStem>>;
 const generates: Record<string, string> = SHENG_MAP;
 const controls: Record<string, string> = KE_MAP;
 
@@ -101,7 +102,6 @@ export function buildTransformation(pillars: Pillars, strength: Strength) {
     limitation: '按所列化气条件模型裁定成化、假化与合绊；假化与合绊结合岁运引化条件及正格用神层综合权衡。' };
 }
 
-const labels: Record<PillarName, string> = { year: '年柱', month: '月柱', day: '日柱', hour: '时柱' };
 type Transformation = NonNullable<ReturnType<typeof buildTransformation>>;
 export function formatTransformation(value: Transformation | null) {
   if (!value) return '未见日干五合配干。';

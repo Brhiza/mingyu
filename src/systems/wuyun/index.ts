@@ -1,34 +1,13 @@
+import { fillTemplate } from '../shared/declarative';
 // Annual model migrated from the repository's Wuyun implementation.
 // The V2 entry point owns input validation, prompting and saved-result verification.
+import tables from './data/annual-model.json';
+
 import { getSolarTermBoundary, getSolarTermIndex } from '../calendar';
 import { addCivilDays, formatCivilDateTime, getCivilDateTimeAtFixedOffset, type CivilDateParts } from '../shared/civil-time';
 import { getStemMovement, getQiProfile, getBranchSitianZaiquan, getSuihuiBranchElement } from './annual-data';
 import { assertValidGanZhi, SIXTY_CYCLE, isKe, isSheng } from './relations';
 import { evaluateWuyunLiuqiPathomechanism, type WuyunLiuqiPathomechanismResult } from './pathomechanism';
-
-const CANONICAL_WUYUN_LIUQI_SOURCES = [
-  {
-    title: '《素问·天元纪大论》',
-    scope: '天干化五运、地支配司天以及运气年度纲领。',
-  },
-  {
-    title: '《素问·五运行大论》',
-    scope: '五运与五行、气候属性的传统关系。',
-  },
-  {
-    title: '《素问·六微旨大论》',
-    scope: '六气司天、在泉与主客气位置关系。',
-  },
-  {
-    title: '吴谦《运气要诀》',
-    scope:
-      '五步主客运、五音太少、交司日期、六步节令、气运相临、司天正对化、南北政以及天符、岁会、太乙天符、同天符、同岁会。',
-  },
-  {
-    title: '《古今医统大全》卷五·论纪运（平气）',
-    scope: '司天制运、岁会及同岁会、辛亥癸巳同气相佐；平气还须核交气日时与气候应期。',
-  },
-] as const;
 
 export type WuyunElement = '木' | '火' | '土' | '金' | '水';
 export type WuyunStrength = '太过' | '不及';
@@ -46,15 +25,10 @@ export interface WuyunLiuqiInput {
   yearGanZhi?: string;
 }
 
-export interface AnnualMovement {
+export interface AnnualMovement extends Omit<WuyunMovementProfile, 'climateQi'> {
   stem: string;
-  element: WuyunElement;
   name: string;
-  tone: WuyunTone;
-  toneStrength: WuyunToneStrength;
-  toneName: string;
   yinYang: '阳' | '阴';
-  strength: WuyunStrength;
   basis: string;
 }
 
@@ -175,95 +149,19 @@ export interface WuyunLiuqiCalculation {
   pathomechanism: WuyunLiuqiPathomechanismResult;
 }
 
-const CANONICAL_HOST_MOVEMENT_ORDER: readonly WuyunElement[] = ['木', '火', '土', '金', '水'];
+const CANONICAL_HOST_MOVEMENT_ORDER = tables.CANONICAL_HOST_MOVEMENT_ORDER as readonly WuyunElement[];
+const MOVEMENT_TONE = tables.MOVEMENT_TONE as Record<WuyunElement, WuyunTone>;
+const MOVEMENT_CLIMATE_QI = tables.MOVEMENT_CLIMATE_QI as Record<WuyunElement, WuyunMovementProfile['climateQi']>;
+const MOVEMENT_STEP_LABELS = tables.MOVEMENT_STEP_LABELS as WuyunMovementStep['label'][];
 
-const MOVEMENT_TONE: Record<WuyunElement, WuyunTone> = {
-  木: '角',
-  火: '徵',
-  土: '宫',
-  金: '商',
-  水: '羽',
-};
-
-const MOVEMENT_CLIMATE_QI: Record<WuyunElement, WuyunMovementProfile['climateQi']> = {
-  木: '风',
-  火: '热',
-  土: '湿',
-  金: '燥',
-  水: '寒',
-};
-
-const MOVEMENT_STEP_LABELS: WuyunMovementStep['label'][] = ['初运', '二运', '三运', '四运', '五运'];
-
-/**
- * 《运气要诀》五运交司日期。offsetDays 表示原文“节气后第几日”的日期序号，
- * 不把它解释成自交节时刻起累计若干个 24 小时的现代精确时刻。
- */
-const CANONICAL_MOVEMENT_STEP_BOUNDARIES: readonly {
-  solarTerm: WuyunMovementStep['startBoundary']['solarTerm'];
-  offsetDays: number;
-  description: string;
-  periodRule: string;
-}[] = [
-  {
-    solarTerm: '大寒',
-    offsetDays: 0,
-    description: '大寒日起',
-    periodRule: '大寒日起，至春分后第12日',
-  },
-  {
-    solarTerm: '春分',
-    offsetDays: 13,
-    description: '春分后第13日起',
-    periodRule: '春分后第13日起，至芒种后第9日',
-  },
-  {
-    solarTerm: '芒种',
-    offsetDays: 10,
-    description: '芒种后第10日起',
-    periodRule: '芒种后第10日起，至处暑后第6日',
-  },
-  {
-    solarTerm: '处暑',
-    offsetDays: 7,
-    description: '处暑后第7日起',
-    periodRule: '处暑后第7日起，至立冬后第3日',
-  },
-  {
-    solarTerm: '立冬',
-    offsetDays: 4,
-    description: '立冬后第4日起',
-    periodRule: '立冬后第4日起，至小寒末日',
-  },
-];
-
-/** 主气的少阳、太阴次序与客气轮转不同。 */
-const CANONICAL_HOST_QI_ORDER: readonly LiuqiName[] = [
-  '厥阴风木',
-  '少阴君火',
-  '少阳相火',
-  '太阴湿土',
-  '阳明燥金',
-  '太阳寒水',
-];
-
-const CANONICAL_GUEST_QI_ORDER: readonly LiuqiName[] = [
-  '厥阴风木',
-  '少阴君火',
-  '太阴湿土',
-  '少阳相火',
-  '阳明燥金',
-  '太阳寒水',
-];
-
-const QI_STEP_LABELS: LiuqiStep['label'][] = [
-  '初之气',
-  '二之气',
-  '三之气',
-  '四之气',
-  '五之气',
-  '终之气',
-];
+// 《运气要诀》的五运交司序日以日期计，六气节令另按交节时刻计。
+const MOVEMENT_BOUNDARIES = tables.CANONICAL_MOVEMENT_STEP_BOUNDARIES as Array<
+  Omit<WuyunMovementStep['startBoundary'], 'precision'> & { periodRule: string }
+>;
+// 主气的少阳、太阴次序与客气轮转不同。
+const HOST_QI_ORDER = tables.CANONICAL_HOST_QI_ORDER as readonly LiuqiName[];
+const GUEST_QI_ORDER = tables.CANONICAL_GUEST_QI_ORDER as readonly LiuqiName[];
+const QI_STEP_LABELS = tables.QI_STEP_LABELS as LiuqiStep['label'][];
 
 function padDatePart(value: number) {
   return String(value).padStart(2, '0');
@@ -286,24 +184,7 @@ function formatCivilDate(date: CivilDateParts) {
   return `${date.year}-${padDatePart(date.month)}-${padDatePart(date.day)}`;
 }
 
-/** 一年二十四节气按六步分主，每步四个节气。 */
-const CANONICAL_QI_STEP_SOLAR_TERMS: readonly (readonly [string, string, string, string])[] = [
-  ['大寒', '立春', '雨水', '惊蛰'],
-  ['春分', '清明', '谷雨', '立夏'],
-  ['小满', '芒种', '夏至', '小暑'],
-  ['大暑', '立秋', '处暑', '白露'],
-  ['秋分', '寒露', '霜降', '立冬'],
-  ['小雪', '大雪', '冬至', '小寒'],
-];
-
-/** 岁会只取本运临本支之位：木卯、火午、土四维、金酉、水子。 */
-
-export const ANNUAL_CONFORMITY_SOURCE_RECONCILIATION = Object.freeze({
-  distinctYearsByListedRules: 26 as const,
-  sourceSummaryYears: 28 as const,
-  handling:
-    '吴谦《运气要诀》逐项名单按六十甲子去重为26年，与原文“二十八年”汇总不一致；计算采用逐项定义和逐年名单，不用汇总数反改规则。',
-});
+export const ANNUAL_CONFORMITY_SOURCE_RECONCILIATION = Object.freeze(tables.sourceReconciliation as AnnualConformities['sourceReconciliation']);
 
 function mod(value: number, divisor: number): number {
   return ((value % divisor) + divisor) % divisor;
@@ -349,103 +230,39 @@ function resolveYearInput(input: WuyunLiuqiInput): WuyunLiuqiCalculation['input'
   return { year, yearGanZhi, yearGanZhiSource: '公历年年中换算' };
 }
 
-function profile(name: LiuqiName): LiuqiProfile {
-  return getQiProfile(name);
+function hostGuestKind(host: WuyunElement, guest: WuyunElement): HostGuestRelationKind | undefined {
+  if (host === guest) return '同气';
+  if (isSheng(guest, host)) return '客生主';
+  if (isSheng(host, guest)) return '主生客';
+  if (isKe(guest, host)) return '客克主';
+  if (isKe(host, guest)) return '主克客';
 }
 
-function buildAnnualRelation(
-  movementElement: WuyunElement,
-  sitianElement: WuyunElement,
-): AnnualQiMovementRelation {
-  let kind: AnnualQiMovementRelationKind;
-  let basis: string;
-  if (movementElement === sitianElement) {
-    kind = '同气';
-    basis = `司天${sitianElement}与中运${movementElement}同气。`;
-  } else if (isSheng(sitianElement, movementElement)) {
-    kind = '顺化';
-    basis = `司天${sitianElement}生中运${movementElement}，为顺化。`;
-  } else if (isKe(sitianElement, movementElement)) {
-    kind = '天刑';
-    basis = `司天${sitianElement}克中运${movementElement}，为天刑。`;
-  } else if (isSheng(movementElement, sitianElement)) {
-    kind = '小逆';
-    basis = `中运${movementElement}生司天${sitianElement}，为小逆。`;
-  } else if (isKe(movementElement, sitianElement)) {
-    kind = '不和';
-    basis = `中运${movementElement}克司天${sitianElement}，为不和。`;
-  } else {
-    throw new Error(`无法判定中运${movementElement}与司天${sitianElement}的生克关系。`);
-  }
-  return { kind, movementElement, sitianElement, basis };
+function buildAnnualRelation(movementElement: WuyunElement, sitianElement: WuyunElement): AnnualQiMovementRelation {
+  const relation = hostGuestKind(movementElement, sitianElement);
+  if (!relation) throw new Error(`无法判定中运${movementElement}与司天${sitianElement}的生克关系。`);
+  const { kind, basis } = tables.annualRelation[relation];
+  return {
+    kind: kind as AnnualQiMovementRelationKind, movementElement, sitianElement,
+    basis: fillTemplate(basis, { host: movementElement, guest: sitianElement }),
+  };
 }
 
-function buildHostGuestRelation(
-  host: LiuqiProfile,
-  guest: LiuqiProfile,
-): LiuqiStep['hostGuestRelation'] {
-  const hostElement = host.element;
-  const guestElement = guest.element;
-  if (hostElement === guestElement) {
-    if (host.qi === '相火' && guest.qi === '君火') {
-      return {
-        kind: '同气',
-        fireOrder: '君位臣则顺',
-        basis: '客气君火加临主气相火，二火同属火；君位臣则顺。',
-      };
-    }
-    if (host.qi === '君火' && guest.qi === '相火') {
-      return {
-        kind: '同气',
-        fireOrder: '臣位君则逆',
-        basis: '客气相火加临主气君火，二火同属火；臣位君则逆。',
-      };
-    }
-    return { kind: '同气', basis: `客气${guestElement}与主气${hostElement}同气。` };
-  }
-  if (isSheng(guestElement, hostElement)) {
-    return { kind: '客生主', basis: `客气${guestElement}生主气${hostElement}。` };
-  }
-  if (isSheng(hostElement, guestElement)) {
-    return { kind: '主生客', basis: `主气${hostElement}生客气${guestElement}。` };
-  }
-  if (isKe(guestElement, hostElement)) {
-    return { kind: '客克主', basis: `客气${guestElement}克主气${hostElement}。` };
-  }
-  if (isKe(hostElement, guestElement)) {
-    return { kind: '主克客', basis: `主气${hostElement}克客气${guestElement}。` };
-  }
-  throw new Error(`无法判定主气${hostElement}与客气${guestElement}的生克关系。`);
+function buildHostGuestRelation(host: WuyunElement, guest: WuyunElement, layer: '气' | '运') {
+  const kind = hostGuestKind(host, guest);
+  if (!kind) throw new Error(`无法判定主${layer}${host}与客${layer}${guest}的生克关系。`);
+  return { kind, basis: fillTemplate(tables.hostGuestBasis[kind], { layer, host, guest }) };
 }
 
-function buildMovementHostGuestRelation(
-  hostElement: WuyunElement,
-  guestElement: WuyunElement,
-): WuyunMovementStep['hostGuestRelation'] {
-  if (hostElement === guestElement) {
-    return { kind: '同气', basis: `客运${guestElement}与主运${hostElement}同气。` };
+function buildQiRelation(host: LiuqiProfile, guest: LiuqiProfile): LiuqiStep['hostGuestRelation'] {
+  if ((host.qi === '相火' && guest.qi === '君火') || (host.qi === '君火' && guest.qi === '相火')) {
+    return { ...tables.fireOrder[guest.qi] } as LiuqiStep['hostGuestRelation'];
   }
-  if (isSheng(guestElement, hostElement)) {
-    return { kind: '客生主', basis: `客运${guestElement}生主运${hostElement}。` };
-  }
-  if (isSheng(hostElement, guestElement)) {
-    return { kind: '主生客', basis: `主运${hostElement}生客运${guestElement}。` };
-  }
-  if (isKe(guestElement, hostElement)) {
-    return { kind: '客克主', basis: `客运${guestElement}克主运${hostElement}。` };
-  }
-  if (isKe(hostElement, guestElement)) {
-    return { kind: '主克客', basis: `主运${hostElement}克客运${guestElement}。` };
-  }
-  throw new Error(`无法判定主运${hostElement}与客运${guestElement}的生克关系。`);
+  return buildHostGuestRelation(host.element, guest.element, '气');
 }
 
 function toToneStrength(strength: WuyunStrength): WuyunToneStrength {
   return strength === '太过' ? '太' : '少';
-}
-
-function toMovementStrength(toneStrength: WuyunToneStrength): WuyunStrength {
-  return toneStrength === '太' ? '太过' : '不及';
 }
 
 function movementProfile(
@@ -458,7 +275,7 @@ function movementProfile(
     tone,
     toneStrength,
     toneName: `${toneStrength}${tone}`,
-    strength: toMovementStrength(toneStrength),
+    strength: toneStrength === '太' ? '太过' : '不及',
     climateQi: MOVEMENT_CLIMATE_QI[element],
   };
 }
@@ -480,7 +297,7 @@ function buildMovementSteps(annualMovement: AnnualMovement, year?: number): Wuyu
     ),
   );
   const steps: WuyunMovementStep[] = MOVEMENT_STEP_LABELS.map((label, index) => {
-    const boundary = CANONICAL_MOVEMENT_STEP_BOUNDARIES[index];
+    const boundary = MOVEMENT_BOUNDARIES[index];
     const guestIndexInHost = mod(annualIndex + index, 5);
     const guestElement = CANONICAL_HOST_MOVEMENT_ORDER[guestIndexInHost];
     const hostMovement = hostMovements[index];
@@ -502,10 +319,7 @@ function buildMovementSteps(annualMovement: AnnualMovement, year?: number): Wuyu
       periodRule: boundary.periodRule,
       hostMovement,
       guestMovement,
-      hostGuestRelation: buildMovementHostGuestRelation(
-        hostMovement.element,
-        guestMovement.element,
-      ),
+      hostGuestRelation: buildHostGuestRelation(hostMovement.element, guestMovement.element, '运'),
       guestRole: index === 0 ? ('中运起点' as const) : undefined,
     } satisfies WuyunMovementStep;
   });
@@ -546,69 +360,49 @@ function buildAnnualConformities(
   const suihuiBranchElement = getSuihuiBranchElement(branch);
   const tianfu = movement.element === sitian.element;
   const suihui = suihuiBranchElement === movement.element;
-  const taiyiTianfu = tianfu && suihui;
   const zaiquanMatches = movement.element === zaiquan.element;
-  const tongTianfu = movement.yinYang === '阳' && zaiquanMatches;
-  const tongSuihui = movement.yinYang === '阴' && zaiquanMatches;
-  const facts: AnnualConformityFact[] = [
-    {
-      name: '天符',
-      matched: tianfu,
-      rule: '中运五行与司天五行相同。',
-      basis: `中运为${movement.element}，司天为${sitian.element}，${tianfu ? '两者同气' : '两者不同气'}。`,
-    },
-    {
-      name: '岁会',
-      matched: suihui,
-      rule: '本运临本支之位：木卯、火午、土辰戌丑未、金酉、水子。',
-      basis: `${branch}支${suihuiBranchElement ? `本位五行为${suihuiBranchElement}` : '不属于岁会所列本位'}，中运为${movement.element}，${suihui ? '相合' : '不相合'}。`,
-    },
-    {
-      name: '太乙天符',
-      matched: taiyiTianfu,
-      rule: '同一年同时构成天符与岁会。',
-      basis: `天符${tianfu ? '成立' : '不成立'}，岁会${suihui ? '成立' : '不成立'}。`,
-    },
-    {
-      name: '同天符',
-      matched: tongTianfu,
-      rule: '阳干年中运五行与在泉五行相同。',
-      basis: `${movement.yinYang}干年，中运为${movement.element}，在泉为${zaiquan.element}，${tongTianfu ? '符合' : '不符合'}同天符。`,
-    },
-    {
-      name: '同岁会',
-      matched: tongSuihui,
-      rule: '阴干年中运五行与在泉五行相同。',
-      basis: `${movement.yinYang}干年，中运为${movement.element}，在泉为${zaiquan.element}，${tongSuihui ? '符合' : '不符合'}同岁会。`,
-    },
-  ];
+  const matches = {
+    tianfu, suihui, taiyiTianfu: tianfu && suihui,
+    tongTianfu: movement.yinYang === '阳' && zaiquanMatches,
+    tongSuihui: movement.yinYang === '阴' && zaiquanMatches,
+  };
+  const facts: AnnualConformityFact[] = tables.conformities.map(({ key, name, rule, basis }) => {
+    const matched = matches[key as keyof typeof matches];
+    return {
+      name: name as AnnualConformityName, matched, rule,
+      basis: fillTemplate(basis, {
+        name, branch, movement: movement.element, sitian: sitian.element,
+        zaiquan: zaiquan.element, yinYang: movement.yinYang,
+        sameQi: tianfu ? '两者同气' : '两者不同气',
+        position: suihuiBranchElement ? '本位五行为' + suihuiBranchElement : '不属于岁会所列本位',
+        aligns: suihui ? '相合' : '不相合', tianfu: tianfu ? '成立' : '不成立', suihui: suihui ? '成立' : '不成立',
+        applicable: matched ? '符合' : '不符合',
+      }),
+    };
+  });
   return {
-    names: facts.filter((fact) => fact.matched).map((fact) => fact.name),
-    tianfu,
-    suihui,
-    taiyiTianfu,
-    tongTianfu,
-    tongSuihui,
+    names: facts.filter(({ matched }) => matched).map(({ name }) => name),
+    ...matches,
     facts,
     sourceReconciliation: { ...ANNUAL_CONFORMITY_SOURCE_RECONCILIATION },
   };
 }
 
 function buildQiSteps(sitianName: LiuqiName, year?: number): LiuqiStep[] {
-  const sitianIndex = CANONICAL_GUEST_QI_ORDER.indexOf(sitianName);
+  const sitianIndex = GUEST_QI_ORDER.indexOf(sitianName);
   if (sitianIndex < 0) throw new Error(`司天气序数据缺失：${sitianName}`);
 
   const steps: LiuqiStep[] = QI_STEP_LABELS.map((label, index) => {
-    const guestName = CANONICAL_GUEST_QI_ORDER[mod(sitianIndex + index - 2, 6)];
-    const hostQi = profile(CANONICAL_HOST_QI_ORDER[index]);
-    const guestQi = profile(guestName);
+    const guestName = GUEST_QI_ORDER[mod(sitianIndex + index - 2, 6)];
+    const hostQi = getQiProfile(HOST_QI_ORDER[index]);
+    const guestQi = getQiProfile(guestName);
     return {
       order: index + 1,
       label,
-      solarTerms: [...CANONICAL_QI_STEP_SOLAR_TERMS[index]],
+      solarTerms: [...tables.CANONICAL_QI_STEP_SOLAR_TERMS[index]],
       hostQi,
       guestQi,
-      hostGuestRelation: buildHostGuestRelation(hostQi, guestQi),
+      hostGuestRelation: buildQiRelation(hostQi, guestQi),
       guestRole: index === 2 ? ('司天' as const) : index === 5 ? ('在泉' as const) : undefined,
     } satisfies LiuqiStep;
   });
@@ -654,17 +448,12 @@ function formatElementDirection(
 
 function buildAnnualMovement(yearGanZhi: string): AnnualMovement {
   const stem = yearGanZhi[0];
-  const movement = getStemMovement(stem);
+  const { element, strength, yinYang } = getStemMovement(stem);
+  const tone = MOVEMENT_TONE[element], toneStrength = toToneStrength(strength);
+  const toneName = `${toneStrength}${tone}`;
   return {
-    stem,
-    element: movement.element,
-    name: `${movement.element}运`,
-    tone: MOVEMENT_TONE[movement.element],
-    toneStrength: toToneStrength(movement.strength),
-    toneName: `${toToneStrength(movement.strength)}${MOVEMENT_TONE[movement.element]}`,
-    yinYang: movement.yinYang,
-    strength: movement.strength,
-    basis: `${stem}干化${movement.element}运；${movement.yinYang}干为${movement.strength}，五音为${toToneStrength(movement.strength)}${MOVEMENT_TONE[movement.element]}。`,
+    stem, element, name: `${element}运`, tone, toneStrength, toneName, yinYang, strength,
+    basis: `${stem}干化${element}运；${yinYang}干为${strength}，五音为${toneName}。`,
   };
 }
 
@@ -674,10 +463,7 @@ function buildAnnualClassification(
   return {
     sitianTransformation: '寅午未酉戌亥'.includes(yearGanZhi[1]) ? '正化' : '对化',
     governance: yearGanZhi[0] === '甲' || yearGanZhi[0] === '己' ? '南政' : '北政',
-    basis: [
-      '司天正对化按年支区分：寅午未酉戌亥为正化，子丑卯辰巳申为对化。',
-      '南北政按年干所化中运区分：甲己土运为南政，其余四运为北政。',
-    ],
+    basis: [...tables.annualClassificationBasis],
   };
 }
 
@@ -728,8 +514,8 @@ export function calculateWuyunLiuqi(input: WuyunLiuqiInput): WuyunLiuqiCalculati
   const branch = resolved.yearGanZhi[1];
   const pair = getBranchSitianZaiquan(branch);
   const annualMovement = buildAnnualMovement(resolved.yearGanZhi);
-  const sitian = profile(pair[0]);
-  const zaiquan = profile(pair[1]);
+  const sitian = getQiProfile(pair[0]);
+  const zaiquan = getQiProfile(pair[1]);
   // 全年末步延续至下一年大寒，公历日期因此最多支持到 2199 年。
   const calendarYear =
     resolved.year !== undefined && resolved.year >= 1900 && resolved.year <= 2199
@@ -786,15 +572,11 @@ export function calculateWuyunLiuqi(input: WuyunLiuqiInput): WuyunLiuqiCalculati
       `客气以${sitian.name}落三之气，依客气次序前后轮转，${zaiquan.name}落终之气`,
       '二十四节气自大寒起按每四气一组分为六步，并逐步核验主客气五行关系',
     ],
-    sources: CANONICAL_WUYUN_LIUQI_SOURCES.map((source) => ({ ...source })),
+    sources: tables.sources.map((source) => ({ ...source })),
     limitations: [
-      '公历交司日期支持1900—2199年；其他年份按节气和传统序日表达五步、六步边界。',
-      '五步交司按《运气要诀》所列平气序日（73日余）标注在现代定气节气上，步长随定气实际天数（约70—76日）及是否含交节当日而有数日差异。',
+      ...tables.limitations.slice(0, 2),
       `客运五步太少采用“重角羽”口径。与《类经图翼》十干太少直替法相比，${guestMovementDivergentSteps.length ? `第${guestMovementDivergentSteps.join('、')}运太少不同` : '五步太少一致'}。`,
-      '六步主客气依《运气要诀》按节令分段。归属以北京时间交节瞬时的半开区间（含起点、不含终点）判断；首末短日期仅供显示。现代节气时刻与传统六气交司口径有别。',
-      '结果为年度传统节律结构，不含逐日气候计算。',
-      '传统运气模型不能替代地域气象资料、个人健康资料或医疗诊断。',
-      '符会与气运关系按吴谦《运气要诀》通行口径核验，不延伸为疾病轻重或现实事件预测。',
+      ...tables.limitations.slice(2),
       ANNUAL_CONFORMITY_SOURCE_RECONCILIATION.handling,
     ],
   };

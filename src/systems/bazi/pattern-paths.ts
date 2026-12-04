@@ -1,3 +1,5 @@
+import tables from './data/pattern-paths.json';
+import { pillarPositions as positions } from './pillar-labels';
 import type { BaziPillar, PillarName } from './pillars';
 import { ordinaryPatternRuleFromLabel, type OrdinaryPatternRule } from './pattern';
 import { collectTraditionalRoots } from './strength';
@@ -8,13 +10,19 @@ type Node = Pick<Endpoint, 'position' | 'stem' | 'tenGod'>;
 type Pair = { source: Node; target: Node; via?: Node };
 type Status = '满足' | '不满足' | '暗藏待透' | '遥隔力缓' | '根浅受制';
 type Path = { key: string; label: string; status: Status; reason: string; pairs: Pair[] };
-const positions: PillarName[] = ['year', 'month', 'day', 'hour'];
-const seal = ['正印', '偏印'], wealth = ['正财', '偏财'], companion = ['比肩', '劫财'], output = ['食神', '伤官'], officer = ['正官', '七杀'];
+const pathsByPattern = new Map(tables.patterns.flatMap((rule) => rule.names.map((name) => [name, rule])));
+const groups: Record<string, string[]> = tables.groups;
+type PatternPath = { label: string; from: string; to: string; visible?: string };
+type PatternChain = { label: string; chain: readonly string[] };
+const pathSpecs: Record<string, PatternPath | PatternChain> = tables.paths;
 
 /** 普通格局的已列制化路径；有向链必须由同一柱位的中间干承接。 */
 export function buildPatternPaths(pillars: Pillars, pattern: string, source: string, visible: Endpoint[], harmonies: Array<{ participants: Array<{ position: PillarName }>; blocked: boolean }>, rule?: OrdinaryPatternRule) {
   if (source !== '普通月令取格候选') return [];
   const name = rule ?? ordinaryPatternRuleFromLabel(pattern);
+  const table = name && pathsByPattern.get(name);
+  if (!name || !table) return [];
+  const godsFor = (nameOrGroup: string) => groups[nameOrGroup] ?? [nameOrGroup === 'pattern' ? name : nameOrGroup];
   const day = (): Endpoint => {
     const roots = collectTraditionalRoots(pillars, pillars.day.stemElement);
     const actionable = roots.some((root) => root.actionable && root.kind !== '弱藏');
@@ -22,6 +30,7 @@ export function buildPatternPaths(pillars: Pillars, pattern: string, source: str
       effective: actionable && !harmonies.some((h) => h.blocked && h.participants.some((p) => p.position === 'day')) };
   };
   const hasVisible = (gods: string[]) => visible.some((item) => gods.includes(item.tenGod));
+  if (table.visible && !hasVisible(godsFor(table.visible))) return [];
   const group = (gods: string[]) => {
     const items = [...visible.filter((item) => gods.includes(item.tenGod)), ...(gods.includes('日主') ? [day()] : [])];
     const exists = items.length > 0 || positions.some((position) => pillars[position].hiddenStems.some((item) => gods.includes(item.tenGod)));
@@ -50,32 +59,18 @@ export function buildPatternPaths(pillars: Pillars, pattern: string, source: str
       : weakStatus ?? (pairs.length ? '满足' : '不满足');
     return { key, label, status, reason: `${first.label}：${first.status}；${second.label}：${second.status}${status === '不满足' && first.status === '满足' && second.status === '满足' ? '；两段未由同一柱位的中间干承接' : ''}`, pairs: status === '满足' ? pairs : [] };
   };
-  if (name === '正官') return [
-    ...(hasVisible(['伤官']) ? [path('印制伤官', '印星制伤官护官', seal, ['伤官'])] : []),
-    ...(hasVisible(['七杀']) ? [path('食神制七杀', '食神制七杀取清', ['食神'], ['七杀'])] : []),
-  ];
-  if (name === '正财' || name === '偏财') {
-    if (!hasVisible(companion)) return [];
-    const a = path('比劫生食伤', '比劫泄秀生食伤', companion, output), b = path('食伤生财', '食伤泄比生财', output, [name === '偏财' ? '偏财' : '正财']);
-    return [a, b, chain('比劫泄秀生财', '比劫→食伤→财', a, b), path('官杀护财', '官杀制比护财', officer, companion)];
+  const matched = new Map<string, Path>();
+  const requiredVisible: Readonly<Record<string, string>> = table.requireVisible ?? {};
+  for (const key of table.paths) {
+    const spec = pathSpecs[key];
+    if ('chain' in spec) {
+      const [first, second] = spec.chain.map((step) => matched.get(step)!);
+      matched.set(key, chain(key, spec.label, first, second));
+      continue;
+    }
+    const visibility = requiredVisible[key] ?? spec.visible;
+    if (visibility && !hasVisible(godsFor(visibility))) continue;
+    matched.set(key, path(key, spec.label, godsFor(spec.from), godsFor(spec.to)));
   }
-  if (name === '正印' || name === '偏印') return hasVisible(wealth) ? [path('比劫护印', '比劫制财存印', companion, wealth)] : [];
-  if (name === '食神') return [
-    ...(hasVisible(['偏印']) ? [path('财制偏印', '财星制枭护食', wealth, ['偏印'])] : []),
-    ...(hasVisible(['七杀']) ? [path('食神制杀', '食神制七杀', ['食神'], ['七杀'])] : []),
-    ...(hasVisible(wealth) ? [path('食神生财', '食神泄秀生财', ['食神'], wealth)] : []),
-  ];
-  if (name === '七杀') {
-    const a = path('七杀生印', '七杀生印', ['七杀'], seal), b = path('印生身', '印星生身', seal, ['日主']);
-    return [path('食神制杀', '食神制七杀', ['食神'], ['七杀']), a, b, chain('印化杀', '七杀→印→身', a, b)];
-  }
-  if (name === '伤官') return [
-    ...(hasVisible(seal) ? [path('印配伤官', '印星配伤官制伤', seal, ['伤官'])] : []),
-    ...(hasVisible(['七杀']) ? [path('伤官驾杀', '伤官驾七杀', ['伤官'], ['七杀'])] : []),
-    ...(hasVisible(wealth) ? [path('伤官生财', '伤官泄秀生财', ['伤官'], wealth)] : []),
-  ];
-  if (name && ['jian-lu', 'month-blade', '劫财', '比肩'].includes(name)) return [
-    path('官杀制比劫', '官杀制身与比劫', officer, ['日主', ...companion]), path('食伤泄秀', '日主生食伤泄秀', ['日主'], output), path('财星承禄劫', '日主克财承载', ['日主'], wealth),
-  ];
-  return [];
+  return [...matched.values()];
 }

@@ -1,8 +1,10 @@
+import tables from './data/runes-prompt.json';
 import type { z } from 'zod';
-import { sameJsonValue } from '../json-value';
-import { formatSchoolGuidance } from '../prompt-selection';
-import type { runesInput } from '../schema';
+import { sameJsonValue } from '../core/json-value';
+import { formatSchoolGuidance } from '../prompt/prompt-selection';
+import type { runesInput } from '../schemas/index';
 import { randomContext } from './random';
+import { shuffleDeck } from './random-divination';
 import { buildMethodSituationDigest } from './situation-digest';
 import {
   ELDER_FUTHARK_RUNES,
@@ -63,15 +65,8 @@ function buildDrawnRune(
 
 type Input = z.infer<typeof runesInput>;
 
-const runeLimitations = [
-  '古弗萨克 24 符中 9 枚几何中心对称符文（Gebo/Hagalaz/Nauthiz/Isa/Jera/Eihwaz/Sowilo/Ingwaz/Dagaz）无物理逆位，仅在警示层参考默克位。',
-  '追问一律沿用本次已抽符阵快照，禁止重抽。',
-];
-const suppliedRuneMethods = {
-  manual: '用户按牌位手工录入',
-  interactive: '界面逐张亲手抽符',
-  random: '随机抽取（沿用已抽符文）',
-};
+const runeLimitations = tables.runeLimitations;
+const suppliedRuneMethods = tables.suppliedRuneMethods;
 function runeRandomMethod(allowReversed: boolean) {
   return allowReversed
     ? 'Fisher-Yates 洗袋抽取并按 50% 概率定正逆位（9枚对称符强制正向）'
@@ -118,14 +113,11 @@ export function calculateRunesData(
       rune,
       reversed: allowReversed && rune.reversible ? random.sample() < 0.5 : false,
     }));
-    for (let i = bag.length - 1; i > 0; i--) {
-      const target = random.integer(i + 1);
-      [bag[i], bag[target]] = [bag[target], bag[i]];
-    }
-    for (let i = 0; i < cfg.count; i++) {
-      const { rune, reversed } = bag[i]!;
-      const slot = slots[i]!;
-      drawn.push(buildDrawnRune(rune, reversed, i + 1, slot.name, slot.role));
+    shuffleDeck(bag, random.integer);
+    for (let index = 0; index < cfg.count; index++) {
+      const { rune, reversed } = bag[index];
+      const slot = slots[index];
+      drawn.push(buildDrawnRune(rune, reversed, index + 1, slot.name, slot.role));
     }
   }
 

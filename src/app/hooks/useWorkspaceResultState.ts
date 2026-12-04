@@ -1,7 +1,7 @@
 import { createAsyncGeneration } from '../../lib/async-generation';
 import * as React from 'react';
-import { type PersonalCase } from '../../v2-ui/cases-store';
-import type { ResultPageController, ResultViewState } from '../../v2-ui/result-page';
+import { type PersonalCase } from '../../web/workspace/cases-store';
+import type { ResultPageController, ResultViewState } from '../components/result/result-state';
 import { type ActiveResultMeta } from '../workspace-result-restore';
 import type { useWorkspaceRouteState } from './useWorkspaceRouteState';
 
@@ -14,7 +14,6 @@ export function useWorkspaceResultState(
 
   const [mobileResultAssistantOpen, setMobileResultAssistantOpen] = React.useState(false);
 
-  const resultStageRef = React.useRef<HTMLDivElement>(null);
   const resultControllerRef = React.useRef<ResultPageController | null>(null);
   const [resultControllerReady, setResultControllerReady] = React.useState(false);
 
@@ -35,7 +34,7 @@ export function useWorkspaceResultState(
 
   return {
     activeResultMetaRef, resultOpenGeneration, lastResultContextRef, resultControllerRef,
-    setMobileResultAssistantOpen, resultStageRef, setResultControllerReady, mobileResultAssistantOpen,
+    setMobileResultAssistantOpen, setResultControllerReady, mobileResultAssistantOpen,
     resultControllerReady,
   };
 }

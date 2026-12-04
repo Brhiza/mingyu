@@ -22,7 +22,6 @@ interface DimReason {
 }
 
 export interface ScoringInput {
-  legacySanhe?: boolean;
   scope: FortuneScope;
   calendar: FortuneCalendarContext;
   qimen?: FortuneQimenSummary | null;
@@ -64,3 +63,27 @@ export function createScoreState() {
 }
 
 export type ScoreState = ReturnType<typeof createScoreState>;
+
+type Category = FortuneScoreFactor['category'];
+type Sentiment = FortuneScoreFactor['sentiment'];
+type FactorFields = [label: string, impact: number, sentiment: Sentiment, detail: string];
+
+export function recordFactors(state: ScoreState, category: Category): (...fields: FactorFields) => void;
+export function recordFactors(state: ScoreState): (category: Category, ...fields: FactorFields) => void;
+export function recordFactors(state: ScoreState, category?: Category) {
+  const add = (category: Category, label: string, impact: number, sentiment: Sentiment, detail: string) => {
+    state.factors.push({ label, category, impact, sentiment, detail });
+  };
+  return category ? (...fields: FactorFields) => add(category, ...fields) : add;
+}
+
+export interface DimensionEffect {
+  dims: Partial<Record<DimId, number>>;
+  weight: number;
+  reasons: Array<[dim: DimId, weight: number, detail: string, tip?: string]>;
+}
+
+export function applyEffect(state: ScoreState, { dims, weight, reasons }: DimensionEffect) {
+  state.pushDimPolar(dims, weight);
+  for (const reason of reasons) state.addDimReason(...reason);
+}

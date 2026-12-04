@@ -1,11 +1,14 @@
 import { warnDev } from '../lib/dev-log';
-import type { PromptGuidanceOptions } from '../prompt-guidance';
-import type { PromptProfile } from '../prompt-profile';
-import type { Method } from '../schema';
+import type { PromptGuidanceOptions } from '../prompt/prompt-guidance';
+import type { PromptProfile } from '../prompt/prompt-profile';
+import type { FortuneTimingMode } from '../router-model/fortune-timing-provider';
+import type { Method } from '../schemas/index';
 
 export interface RunCalculateInBackgroundOptions {
   promptGuidance?: PromptGuidanceOptions;
   promptProfile?: PromptProfile;
+  timingMode?: FortuneTimingMode;
+  signal?: AbortSignal;
 }
 
 function buildRuntimeContext(options: RunCalculateInBackgroundOptions) {
@@ -18,54 +21,20 @@ function buildRuntimeContext(options: RunCalculateInBackgroundOptions) {
   };
 }
 
-let calculateModulePromise: Promise<typeof import('../calculate')> | null = null;
-let repromptModulePromise: Promise<typeof import('../reprompt')> | null = null;
-let inputErrorModulePromise: Promise<typeof import('../input-error')> | null = null;
-
-function loadCalculateModule() {
-  if (!calculateModulePromise) {
-    calculateModulePromise = import('../calculate')
-      .then((mod) => {
-        if (!mod?.calculate) throw new Error('算盘加载失败，请稍后重试。');
-        return mod;
-      })
-      .catch((error) => {
-        calculateModulePromise = null;
-        throw error;
-      });
-  }
-  return calculateModulePromise;
+function loadModule<M extends object>(load: () => Promise<M>, entry: keyof M, message: string) {
+  let pending: Promise<M> | undefined;
+  return () => pending ??= load().then((mod) => {
+    if (!mod?.[entry]) throw new Error(message);
+    return mod;
+  }).catch((error) => {
+    pending = undefined;
+    throw error;
+  });
 }
 
-function loadRepromptModule() {
-  if (!repromptModulePromise) {
-    repromptModulePromise = import('../reprompt')
-      .then((mod) => {
-        if (!mod?.reprompt) throw new Error('追问加载失败，请稍后重试。');
-        return mod;
-      })
-      .catch((error) => {
-        repromptModulePromise = null;
-        throw error;
-      });
-  }
-  return repromptModulePromise;
-}
-
-function loadInputErrorModule() {
-  if (!inputErrorModulePromise) {
-    inputErrorModulePromise = import('../input-error')
-      .then((mod) => {
-        if (!mod?.formatInputError) throw new Error('错误提示加载失败，请稍后重试。');
-        return mod;
-      })
-      .catch((error) => {
-        inputErrorModulePromise = null;
-        throw error;
-      });
-  }
-  return inputErrorModulePromise;
-}
+const loadCalculateModule = loadModule(() => import('../calculate'), 'calculate', '算盘加载失败，请稍后重试。');
+const loadRepromptModule = loadModule(() => import('../reprompt'), 'reprompt', '追问加载失败，请稍后重试。');
+const loadInputErrorModule = loadModule(() => import('../core/input-error'), 'formatInputError', '错误提示加载失败，请稍后重试。');
 
 async function normalizeExecutionError(err: unknown): Promise<Error> {
   try {
@@ -106,10 +75,20 @@ export async function runCalculateInBackground<T = unknown>(
   payload: unknown,
   options: RunCalculateInBackgroundOptions = {},
 ): Promise<T> {
+  options.signal?.throwIfAborted();
   try {
     const { calculate } = await loadCalculateModule();
-    return (await calculate(method, payload, buildRuntimeContext(options))) as T;
+    options.signal?.throwIfAborted();
+    const result = await calculate(
+      method,
+      payload,
+      buildRuntimeContext(options),
+      options.timingMode !== undefined ? { timingMode: options.timingMode } : undefined,
+    );
+    options.signal?.throwIfAborted();
+    return result as T;
   } catch (err) {
+    options.signal?.throwIfAborted();
     throw await normalizeExecutionError(err);
   }
 }
@@ -123,7 +102,11 @@ export async function runRepromptInBackground<T = unknown>(
 ): Promise<T> {
   try {
     const { reprompt } = await loadRepromptModule();
-    return (await reprompt(payload, buildRuntimeContext(options))) as T;
+    return (await reprompt(
+      payload,
+      buildRuntimeContext(options),
+      options.timingMode !== undefined ? { timingMode: options.timingMode } : undefined,
+    )) as T;
   } catch (err) {
     throw await normalizeExecutionError(err);
   }

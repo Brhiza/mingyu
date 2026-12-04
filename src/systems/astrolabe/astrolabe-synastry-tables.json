@@ -1,0 +1,9 @@
+{
+  "rules": [
+    {"id":"conjunction","label":"合相","angle":0,"orb":8},
+    {"id":"sextile","label":"六合","angle":60,"orb":4},
+    {"id":"square","label":"刑相","angle":90,"orb":6},
+    {"id":"trine","label":"拱相","angle":120,"orb":6},
+    {"id":"opposition","label":"冲相","angle":180,"orb":8}
+  ]
+}

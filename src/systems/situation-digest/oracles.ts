@@ -1,56 +1,39 @@
+import { digestFields, textField } from './fields';
 import type { DigestRecord } from './types';
 
 export function digestSsgw(rec: DigestRecord): string[] {
-  const lines: string[] = [];
-  const title = typeof rec.title === 'string' ? rec.title : (rec.lot as { title?: string } | undefined)?.title;
+  const title = textField(rec.title, (rec.lot as { title?: string } | undefined)?.title);
+  if (!title) return [];
+  const clean = title.trim();
   const num = typeof rec.number === 'number' ? rec.number : undefined;
   const core = (rec.details as Record<string, string> | undefined)?.['此签核心'];
-  if (title) {
-    const cleanTitle = title.trim();
-    const prefix = num && !/^第.+签/u.test(cleanTitle) ? `第${num}签 ` : '';
-    lines.push(`灵签主线：${prefix}${cleanTitle}${core ? `（${core}）` : ''}。`);
-  }
-  return lines;
+  const prefix = num && !/^第.+签/u.test(clean) ? `第${num}签 ` : '';
+  return digestFields([['灵签主线', `${prefix}${clean}${core ? `（${core}）` : ''}。`]]);
 }
 
 export function digestSanshanShengbei(rec: DigestRecord): string[] {
-  const lines: string[] = [];
-  const base = rec.base as { juNumber?: number; tripod?: { name?: string }; balance?: number } | undefined;
-  const target = rec.target as { juNumber?: number; tripod?: { name?: string }; balance?: number } | undefined;
+  const base = rec.base as { juNumber?: number } | undefined;
+  const target = rec.target as { juNumber?: number; tripod?: { name?: string } } | undefined;
   const evolution = rec.evolution as { mode?: string; trend?: string; recastTraces?: Array<{ seat?: string; finalLabel?: string }> } | undefined;
-  const patrol = rec.patrol as { final?: { name?: string; stance?: string } } | undefined;
+  const final = (rec.patrol as { final?: { name?: string; stance?: string } } | undefined)?.final;
   const climate = rec.climate as { name?: string; nature?: string } | undefined;
-  if (base?.juNumber && target?.juNumber && patrol?.final?.name) {
-    const juSpan = base.juNumber === target.juNumber ? `第${base.juNumber}局` : `第${base.juNumber}局→第${target.juNumber}局`;
-    const liveHint = evolution?.recastTraces?.length
-      ? `；活眼：${evolution.recastTraces.map((t) => `${t.seat}→${t.finalLabel}`).join('、')}`
-      : '';
-    lines.push(
-      `圣筶主线：${juSpan}（${target.tripod?.name ?? ''}），终取「${patrol.final.name}」（${patrol.final.stance ?? ''}），${evolution?.mode ?? ''}·${evolution?.trend ?? ''}${liveHint}。`,
-    );
-    if (climate?.name) {
-      lines.push(`界石气候：${climate.name}（${climate.nature ?? ''}）。`);
-    }
-  }
-  return lines;
+  if (!base?.juNumber || !target?.juNumber || !final?.name) return [];
+  const ju = base.juNumber === target.juNumber ? `第${base.juNumber}局` : `第${base.juNumber}局→第${target.juNumber}局`;
+  const traces = evolution?.recastTraces?.map((t) => `${t.seat}→${t.finalLabel}`).join('、');
+  return digestFields([
+    ['圣筶主线', `${ju}（${target.tripod?.name ?? ''}），终取「${final.name}」（${final.stance ?? ''}），${evolution?.mode ?? ''}·${evolution?.trend ?? ''}${traces ? `；活眼：${traces}` : ''}。`],
+    ['界石气候', climate?.name && `${climate.name}（${climate.nature ?? ''}）。`],
+  ]);
 }
 
 export function digestZhuge(rec: DigestRecord): string[] {
-  const lines: string[] = [];
-  if (rec.mode === 'coins') {
-    const num = typeof rec.number === 'number' ? rec.number : undefined;
-    const name = typeof rec.name === 'string' ? rec.name : '';
-    const grade = typeof rec.grade === 'string' ? rec.grade : '';
-    if (num || name) {
-      lines.push(`神数铜钱主线：${num ? `第${num}卦` : ''}${name ? ` ${name}` : ''}${grade ? `（${grade}）` : ''}。`);
-    }
-    return lines;
-  }
-  const sign = rec.sign as { poem?: string } | undefined;
   const num = typeof rec.number === 'number' ? rec.number : undefined;
-  const summary = typeof rec.sourceSummary === 'string' ? rec.sourceSummary : '';
-  if (sign?.poem || summary) {
-    lines.push(`神数主线：${num ? `第${num}签` : '诸葛神数'}${summary ? `（${summary}）` : ''}。`);
+  if (rec.mode === 'coins') {
+    const name = textField(rec.name);
+    const grade = textField(rec.grade);
+    return digestFields([['神数铜钱主线', Boolean(num || name) && `${num ? `第${num}卦` : ''}${name ? ` ${name}` : ''}${grade ? `（${grade}）` : ''}。`]]);
   }
-  return lines;
+  const summary = textField(rec.sourceSummary);
+  const sign = rec.sign as { poem?: string } | undefined;
+  return digestFields([['神数主线', (sign?.poem || summary) && `${num ? `第${num}签` : '诸葛神数'}${summary ? `（${summary}）` : ''}。`]]);
 }

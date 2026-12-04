@@ -4,7 +4,6 @@ license: MIT
 description: Deterministic calculation & AI-prompt workbench for 48 Eastern/Western metaphysics systems (BaZi, Zi Wei Dou Shu, Qi Men Dun Jia, Da Liu Ren, I Ching / Liu Yao, Western/Vedic/Horary Astrology, Sukuyodo, Human Design, Mayan Dreamspell, Elder Futhark Runes, Tarot, Feng Shui, Almanac) via offline CLI, remote MCP, or HTTP API. Supports optional outputLanguage ("en", "zh-TW", "ja", "ko", "vi", or any language) and lossless repromptToken follow-ups. / 使用命语 V2 进行 48 项术数排盘、历法推算与可溯源解读（含印占、宿曜、人类图、玛雅历、卢恩符文、卜卦占星与三山圣筶），支持原盘免重排追问与任意输出语言。
 metadata:
   author: Brhiza
-  homepage: https://sydf.cc
   repository: https://github.com/Brhiza/mingyu
 ---
 
@@ -12,7 +11,7 @@ metadata:
 
 用户要求使用命语排盘、查典或解读时，按以下优先级接入：
 1. **本地离线脚本优先**：检查技能目录下是否存在 `scripts/mingyu.mjs` 且环境支持 Node.js；若存在，优先通过命令行本地执行 `node scripts/mingyu.mjs`（完全离线、不消耗远程额度）。
-2. **远程 MCP / HTTP 服务**：若无本地脚本，使用已注册的命语 MCP（精简路由端点 `https://sydf.cc/mcp?mode=router`）或用户指定的 V2 MCP / HTTP 服务。随包 `.mcp.json` 是 Claude Code 项目配置模板，客户端注册方式见 [FAQ](references/FAQ.md)。
+2. **远程 MCP / HTTP 服务**：若无本地脚本，使用已注册的命语 MCP（精简路由端点格式为 `https://your-mingyu-host.example/mcp?mode=router`）或用户指定的 V2 MCP / HTTP 服务。随包 `.mcp.json` 是 Claude Code 项目配置模板，客户端注册方式见 [FAQ](references/FAQ.md)。
 
 开始前先确认实际开放的方法与入参：
 - 本地脚本：`node scripts/mingyu.mjs methods`、`node scripts/mingyu.mjs schema <方法名>`、`node scripts/mingyu.mjs prompts [方法名]`

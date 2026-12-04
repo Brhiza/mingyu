@@ -1,0 +1,11 @@
+{
+  "seasonalTerms": [["春","立春 雨水 惊蛰 春分 清明 谷雨"],["夏","立夏 小满 芒种 夏至 小暑 大暑"],["秋","立秋 处暑 白露 秋分 寒露 霜降"],["冬","立冬 小雪 大雪 冬至 小寒 大寒"]],
+  "VALID_WUXING": ["木","火","土","金","水"],
+  "MOVING_YAO_NAMES": ["初爻","二爻","三爻","四爻","五爻","上爻"],
+  "MEIHUA_INPUT_FIELDS": ["number","soundCount","characterText","characterCount","characterTones","characterStrokeCounts","characterLeftStrokes","characterRightStrokes","direction","objectType"],
+  "tiYongLabels": {"equal":"比和","generates":"用生体","generated-by":"体生用","controls":"用克体","controlled-by":"体克用","mixed":"杂"},
+  "methodInputs": {"time":[],"number":["number"],"sound":["soundCount"],"direction":["direction","objectType"],"random":[],"character":["characterText","characterCount","characterTones","characterStrokeCounts","characterLeftStrokes","characterRightStrokes"]},
+  "seasonContext": "体卦月令{tiSeason}、用卦月令{yongSeason}",
+  "mutualControl": {"template":"主卦用克体，{seasonContext}；{comparison}","notes":["体用皆休囚死，克制与抗衡均偏弱","用旺体衰，克体阻力较重","体旺用衰，体卦足以抗克，克体阻力较轻","体用皆旺，克抗相持"]},
+  "seasonNotes": {"体克用":{"template":"主卦体克用，{seasonContext}；体卦{note}","focus":"ti","strong":"旺相，制用条件较强","weak":"休囚死，制用条件较弱"},"用生体":{"template":"主卦用生体，{seasonContext}；用卦{note}","focus":"yong","strong":"旺相，生体条件较强","weak":"休囚死，生体条件较弱"},"体生用":{"template":"主卦体生用，{seasonContext}；体卦{note}","focus":"ti","strong":"旺相，虽有泄气尚可承泄","weak":"休囚死，再逢泄气消耗偏重"},"比和":{"template":"体用同五行，比和相应；{seasonContext}{note}","focus":"ti","strong":"，气势充实","weak":"，气势偏弱"},"default":{"template":"主卦体用关系未定，{seasonContext}","focus":"ti","strong":"","weak":""}}
+}

@@ -13,17 +13,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           cache: true
 
@@ -40,17 +40,76 @@ jobs:
         run: pnpm build:cli
 
       - name: Build web & Worker assets (including API docs, OpenAPI, Skill ZIP)
-        env:
-          MINGYU_SKILL_CLI_PATH: dist-cli/mingyu.mjs
-        run: pnpm build
+        run: pnpm build:web
 
       - name: Build standalone MCP bundle
         run: pnpm build:mcp
 
-      - name: Build BaZi CLI preset
-        run: pnpm build:cli-variant -- --preset=bazi
+      - name: Build and smoke-test BaZi CLI preset
+        run: |
+          pnpm build:cli-variant -- --preset=bazi
+          node scripts/smoke-bazi-cli.mjs
+
+      - name: Verify remaining CLI variant presets
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { execFileSync } from 'node:child_process';
+          const presets = {
+            ziwei: ['ziwei', 'ziwei-synastry'],
+            'bazi-ziwei': ['bazi', 'bazi-synastry', 'bazi-reverse', 'ziwei', 'ziwei-synastry', 'bazi-ziwei'],
+            divination: ['liuyao', 'meihua', 'qimen', 'liuren', 'xiaoliuren', 'jinkoujue', 'tarot', 'lenormand'],
+            fengshui: ['bazhai', 'xuankong', 'residential', 'almanac'],
+            astrology: ['astrolabe', 'astrolabe-synastry', 'astrolabe-range', 'qizheng', 'qizheng-range'],
+          };
+          for (const [preset, expected] of Object.entries(presets)) {
+            execFileSync('pnpm', ['build:cli-variant', '--', `--preset=${preset}`], { stdio: 'inherit' });
+            const out = JSON.parse(execFileSync(process.execPath, [`dist-cli/mingyu-${preset}.mjs`, 'methods'], { encoding: 'utf8' }));
+            assert.deepEqual(out.methods, expected, preset);
+          }
+          NODE
+
+      - name: Extract and verify the Web Skill ZIP and standalone bundles
+        shell: bash
+        run: |
+          extracted="$(mktemp -d "$RUNNER_TEMP/mingyu-smoke.XXXXXX")"
+          unzip -q dist/downloads/mingyu-skill.zip -d "$extracted/skill"
+          cp -R dist-mcp "$extracted/mcp"
+          node scripts/smoke-release.mjs dist-cli/mingyu.mjs "$extracted/skill/mingyu" "$extracted/mcp"
 
       - name: Verify Worker & MCP profiles
         run: |
           pnpm check:worker-profile
           pnpm check:mcp-profile
+
+      - name: Verify browser E2E workbench flows
+        run: |
+          node --input-type=module <<'NODE'
+          import { spawn } from 'node:child_process';
+          import { createServer } from 'node:net';
+          import { dirname, join } from 'node:path';
+          import { fileURLToPath } from 'node:url';
+          const viteBin = join(dirname(fileURLToPath(import.meta.resolve('vite/package.json'))), 'bin/vite.js');
+          const port = await new Promise((resolve, reject) => {
+            const s = createServer();
+            s.once('error', reject);
+            s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close((e) => e ? reject(e) : resolve(p)); });
+          });
+          const origin = `http://127.0.0.1:${port}/`;
+          const preview = spawn(process.execPath, [viteBin, 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { stdio: 'ignore' });
+          const runStep = (script) => new Promise((resolve, reject) => {
+            const child = spawn(process.execPath, [script], { stdio: 'inherit', env: { ...process.env, MINGYU_BROWSER_TEST_URL: origin } });
+            child.on('error', reject);
+            child.on('exit', (code) => code === 0 ? resolve() : reject(new Error(`${script} failed (${code})`)));
+          });
+          try {
+            for (let i = 0; i < 100; i++) {
+              try { if ((await fetch(origin)).ok) break; } catch {}
+              await new Promise((r) => setTimeout(r, 150));
+            }
+            await runStep('scripts/check-browser-ai.mjs');
+            await runStep('scripts/check-browser-form.mjs');
+          } finally {
+            preview.kill('SIGTERM');
+          }
+          NODE

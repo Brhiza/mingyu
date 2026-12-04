@@ -1,34 +1,19 @@
+import tables from './data/guayi-data.json';
 import { getHexagramByShortName, toBottomUpLines } from './hexagram';
 import { HUANGJI_CIRCLE_HEXAGRAMS } from './standard';
 
-const CARDINALS = ['乾', '坤', '坎', '离'] as const;
-const FOUR_DIVISIONS = ['日', '月', '星', '辰'] as const;
+const CARDINALS = tables.CARDINALS;
+const FOUR_DIVISIONS = tables.FOUR_DIVISIONS as unknown as readonly ("日" | "月" | "星" | "辰")[];
 const POSITIONS_PER_QI = 16;
 const QI_COUNT = 24;
 const LINES_PER_POSITION = 4;
 const LINES_PER_SLOT = 6;
 const REGULAR_POSITIONS = QI_COUNT * (POSITIONS_PER_QI - 1);
 
-export const HUANGJI_GUAYI_SOURCES = [
-  {
-    title: '张行成《皇极经世索隐》卷下（四库全书本）',
-    scope: '四象与正闰之数。十六位各十五正卦，合二百四十，通闰为二百五十六。四库本据《永乐大典》辑为二卷。',
-    url: 'https://zh.wikisource.org/zh-hant/皇極經世索隱_(四庫全書本)/卷下',
-  },
-  {
-    title: '朱彝尊《经义考》卷二百七十一·拟经四',
-    scope: '邵子《皇极经世书》条引张行成说，四爻直一运，一元图载三百八十四运，二十四闰位散于二十四气首。同卷另将《索隐》著录为一卷并注未见。',
-    url: 'https://zh.wikisource.org/wiki/經義考_(四庫全書本)/全覽10',
-  },
-  {
-    title: '张行成《易通变》卷九',
-    scope: '六十四卦各有四个中爻，以一爻为一位，合二百五十六。',
-    url: 'https://www.shidianguji.com/book/SK1576/chapter/1lb3kgmkrmxwp',
-  },
-] as const;
+export const HUANGJI_GUAYI_SOURCES = tables.HUANGJI_GUAYI_SOURCES;
 
 export const HUANGJI_GUAYI_LIMITATION =
-  '挂一图采用本项目的坐标配列：复起六十卦，各配四中爻；乾坤坎离各留四位，依次分配至二十四气首。会取首运，世按运内四爻各领三世，年取本运内三百六十序。起卦、定序属重建口径，图闰与公历闰日、农历闰月各有独立历法。';
+  tables.HUANGJI_GUAYI_LIMITATION;
 
 const regularHexagrams = HUANGJI_CIRCLE_HEXAGRAMS;
 const chartSlots = [...regularHexagrams, ...CARDINALS].flatMap((name) => {

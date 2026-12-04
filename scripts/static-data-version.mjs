@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { require as requireTypeScript } from 'tsx/cjs/api';
 
-const { validateStaticDataset } = requireTypeScript('../src/static-data.ts', import.meta.url);
+const { validateStaticDataset } = requireTypeScript('../src/data/loaders/static-data.ts', import.meta.url);
 
 export const staticDataSpecs = [
   { name: 'yilin', fileName: 'yilin.json', relativePath: 'src/data/yilin.json' },

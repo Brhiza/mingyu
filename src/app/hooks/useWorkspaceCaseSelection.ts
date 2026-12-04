@@ -2,11 +2,11 @@ import * as React from 'react';
 import { workspaceCaseReopeners } from './useWorkspaceResults';
 import {
   deletePersonalCase, getActiveCaseId, getActiveOrTemporaryCase, getPersonalCaseById, loadTemporaryCase,
-  setActiveCaseId, sortPersonalCases, togglePersonalCasePin, type PersonalCase,
-} from '../../v2-ui/cases-store';
+  setActiveCaseId, sortPersonalCases, withCaseRecordsWriteLock, togglePersonalCasePin, type PersonalCase,
+} from '../../web/workspace/cases-store';
 import { toast } from '../../components/ui/toast';
-import { isPersonalChartMethod } from '../../v2-ui/chart-tabs';
-import { loadGlobalRules } from '../../web-settings';
+import { isPersonalChartMethod } from '../../web/workspace/chart-tabs';
+import { loadGlobalRules } from '../../web/web-settings';
 import { loadResultSnapshot } from '../workspace-router';
 import { useHomeFortunePreview } from './useHomeFortunePreview';
 import type { useCasesStore } from './useCasesStore';
@@ -169,18 +169,18 @@ export function useWorkspaceCaseSelection(
     return activePerson;
   }, [activeRoute, ephemeralSelfSeed, storeRevision]);
 
-  const handleToggleCasePin: (id: string) => void = (id) => {
+  const handleToggleCasePin: (id: string) => void = async (id) => {
     try {
-      togglePersonalCasePin(id);
+      await withCaseRecordsWriteLock(() => togglePersonalCasePin(id));
     } catch {
       return;
     }
     setStoreRevision((n) => n + 1);
   };
 
-  const handleDeleteCase: (record: PersonalCase) => void = (record) => {
+  const handleDeleteCase: (record: PersonalCase) => void = async (record) => {
     try {
-      deletePersonalCase(record.id);
+      await withCaseRecordsWriteLock(() => deletePersonalCase(record.id));
     } catch {
       return;
     }

@@ -69,7 +69,7 @@
 ### 方式 1：网页排盘 + 一键复制预设提示词（推荐 · 零配置免费用）
 
 打开 **[sydf.cc](https://sydf.cc)**，无需注册登录、无需配置任何 API Key，所有核心排盘直接在你自己的浏览器本地完成：
-1. 输入出生资料或所问之事，即刻得到结构化盘面与分节报告：支持**八字、紫微斗数、西洋星盘、七政四余、奇门终身局、印度占星、宿曜占星、人类图** **8 体系自由勾选同屏合参**，**八字、紫微、西洋星盘、宿曜、玛雅、人类图** **6 体系双人合盘**，以及式课直出双核工作台与沉浸式画布（塔罗 / 雷诺曼 / 60 甲子神谕卡滑牌抽选、三山圣筶掷筶、蓍草十八变、周期运势与每日一卦）；
+1. 输入出生资料或所问之事，即刻得到结构化盘面与分节报告：支持**八字、紫微斗数、西洋星盘、七政四余、奇门终身局、印度占星、宿曜占星、人类图** **8 体系自由勾选同屏合参**，**八字、紫微、西洋星盘、印占、宿曜、玛雅、人类图** **7 体系双人合盘**，以及式课直出双核工作台与沉浸式画布（塔罗 / 雷诺曼 / 60 甲子神谕卡滑牌抽选、三山圣筶掷筶、蓍草十八变、周期运势与每日一卦）；
 2. 点击**一键复制提示词**（可在「设置 → 提示词」切换**精简 / 标准 / 典籍**三档详略与默认岁运时间窗，已内置精准盘面、引擎规则证据、可选古籍原文与《解读与交付契约》），直接粘贴或通过**复制后快速跳转**直达**豆包、DeepSeek、ChatGPT、Gemini**（默认启用）以及**腾讯元宝、Kimi、通义千问、Claude** 等 **8 大主流 AI**（支持自定义 App / 网页链接）；
 3. 也可在**「设置 → AI 模型」**填写接口地址与模型名，**填好即自动启用**站内流式对话（支持一键全屏展开阅读、多套 OpenAI 兼容配置档、本地 Ollama，以及服务端可选的免填 Key 内置代理）。
 
@@ -79,7 +79,11 @@
   ```bash
   npx skills add Brhiza/mingyu
   ```
-  内置 `.mcp.json` 自动接入免费远程精简路由 MCP（`https://sydf.cc/mcp?mode=router`），并自带分场景方法论卡与考时校准流程。
+  Skill 自带分场景方法论卡与考时校准流程。若使用远程 MCP，把随包 `.mcp.json` 模板中的 `mcpServers.mingyu` 条目合并到项目根目录的 `.mcp.json`，并在 Claude Code 中批准。也可在项目根目录运行以下命令，再用 `/mcp` 确认连接。
+  ```bash
+  claude mcp add --transport http --scope project mingyu 'https://sydf.cc/mcp?mode=router'
+  ```
+  其他客户端按各自的注册方式添加同一地址。
 - **离线单文件 Skill 包（断网本地运行）**：在页面**「开发者接入」**页（`/connect`）或 `/downloads/mingyu-skill.zip` 下载，内置独立 `scripts/mingyu.mjs`，不消耗服务器额度。
 - **远程 MCP 与 REST API**：精简路由 MCP `https://sydf.cc/mcp?mode=router` · 网页文档 `/api-docs` · 纯文本 AI 文档 `/api-docs.md` · AI 站点摘要 `/llms.txt` · OpenAPI 3.1 `/openapi.json`。
 
@@ -98,26 +102,13 @@
   - `ENABLED_METHODS`：逗号分隔限制开放的术数方法
   - `ACCESS_TOKEN`：通过 `pnpm exec wrangler secret put ACCESS_TOKEN` 为 `/api` 与 `/mcp` 启用 Bearer 令牌保护
   - `MINGYU_MCP_MODE`：设置默认 MCP 模式（`full` 或 `router`）
-  - `CORS_ORIGIN`：自定义跨域来源白名单（默认 `*`）
-  - `AI_BUILTIN_ENABLED`、`AI_API_KEY`、`AI_BASE_URL`、`AI_API_TYPE`、`AI_MODEL`、`AI_TRUSTED_ORIGINS`：可选开启站内内置流式 AI 代理
+  - `CORS_ORIGIN`：支持单个来源、`*` 或逗号分隔的多来源白名单。未配置时 HTTP API 的 CORS 响应允许 `*`，带 `Origin` 的实际 MCP 请求仅允许同源
+  - `AI_BUILTIN_ENABLED`、`AI_API_KEY`、`AI_BASE_URL`、`AI_ALLOW_INSECURE_HTTP`、`AI_API_TYPE`、`AI_MODEL`、`AI_TRUSTED_ORIGINS`、`AI_ACCESS_TOKEN`、`AI_REQUIRE_TOKEN`：可选开启站内内置流式 AI 代理
 - **构建期品牌定制变量（`VITE_*`）**：
-  - `VITE_APP_NAME`、`VITE_APP_SLOGAN`、`VITE_APP_ORIGIN`、`VITE_ASSET_ORIGIN`、`VITE_DEFAULT_THEME`、`VITE_MERIT_BOX_URL`、`VITE_BUILTIN_AI_ENABLED`、`VITE_CUSTOM_EDITION`
+  - `VITE_APP_NAME`、`VITE_APP_FULL_NAME`、`VITE_APP_SLOGAN`、`VITE_APP_SEAL_CHAR`、`VITE_APP_ORIGIN`、`VITE_ASSET_ORIGIN`、`VITE_DEFAULT_THEME`、`VITE_MERIT_BOX_URL`、`VITE_BUILTIN_AI_ENABLED`、`VITE_CUSTOM_EDITION`
   - 详细配置与远程皮肤资源站规范见：[品牌与皮肤自定义指南](docs/CUSTOMIZATION.md)
 
 </details>
-
----
-
-## 📿 功德箱与交流群
-
-命语与时月东方均为个人业余维护的免费开源项目。
-
-**为什么叫“功德箱”？**  
-本项目收到的全部赞助款项目前均定期**全额捐赠给社会正规慈善与公益事业**（用于爱心助学、困境老人救助与乡村公益等）。感谢每一位支持者的善意！
-
-<p align="center">
-  <a href="https://lk.sydf.cc/"><strong>👉 前往功德箱（赞助与爱心支持）</strong></a> · QQ 技术交流群：<code>1080947018</code>
-</p>
 
 ---
 
@@ -162,9 +153,9 @@
     </td>
     <td width="50%" valign="top">
       <strong>4. 现代工作台与本地 IndexedDB 工程底座</strong><br><br>
-      • <strong>多体系合参与仪式感画布</strong>：支持 <strong>8 体系同屏合参 + 6 体系双人合盘</strong>、式课直出双核工作台（原地提示词/AI 舱）、独立画布逐张滑牌抽选（塔罗 78/22、雷诺曼 36、<strong>60 甲子神谕卡</strong>）、三山圣筶掷筶、蓍草十八变，以及整合「每日一卦」的周期运势与阳宅风水。<br>
-      • <strong>IndexedDB 历史库与零负担 AI</strong>：升级浏览器原生 <strong>IndexedDB 双表历史库（上限 5,000 条）</strong>，抽牌抽签自动留档、即时盘仅在复制/对话时保存，支持全量 JSON 备份及旧版时月东方（<code>sydf.cc</code>）数据无损自动迁移；AI 配置统一收口至「设置 → AI 模型」填好即用，支持一键全屏阅读与 8 大外部 AI 快捷跳转。<br>
-      • <strong>多端体验与 1,100+ 项测试守门</strong>：桌面 / 折叠屏双栏 / 移动端 4-Tab 原生级交互 + 统一设置与「关于」页；<code>/mcp?mode=router</code> 仅暴露 4 个核心工具（体积减约 97%），配合全仓 <strong>230+ 个测试文件、1,100+ 项自动化测试</strong>与无头浏览器回归守门。
+      • <strong>多体系合参与仪式感画布</strong>：支持 <strong>8 体系同屏合参 + 7 体系双人合盘</strong>、式课直出双核工作台（原地提示词/AI 舱）、独立画布逐张滑牌抽选（塔罗 78/22、雷诺曼 36、<strong>60 甲子神谕卡</strong>）、三山圣筶掷筶、蓍草十八变，以及整合「每日一卦」的周期运势与阳宅风水。<br>
+      • <strong>IndexedDB 历史库与零负担 AI</strong>：升级浏览器原生 <strong>IndexedDB 双表历史库（上限 5,000 条）</strong>，抽牌抽签自动留档、即时盘仅在复制/对话时保存，支持全量 JSON 备份与恢复；AI 配置统一收口至「设置 → AI 模型」填好即用，支持一键全屏阅读与 8 大外部 AI 快捷跳转。<br>
+      • <strong>多端体验与 2,100+ 项测试守门</strong>：桌面 / 折叠屏双栏 / 移动端 4-Tab 原生级交互 + 统一设置与「关于」页；<code>/mcp?mode=router</code> 仅暴露 4 个核心工具（体积减约 97%），配合全仓 <strong>340+ 个测试文件、2,100+ 项自动化测试</strong>与无头浏览器回归守门。
     </td>
   </tr>
 </table>
@@ -177,7 +168,7 @@
 | :--- | :--- | :--- |
 | **多体系命理合参** | `帮我看看事业和明年运势，1990-05-20 12:00 北京出生，男` | `bazi` / `ziwei` / `bazi-ziwei` 及 **8 体系同屏合参** |
 | **时辰不确定考时** | `只记得大概早上 5 点到 7 点出生，2015 结婚、2018 买房，帮我定一下时辰` | 候选分支展开 + 考时交叉比对 + 生时范围扫描 |
-| **多体系双人合盘** | `合盘看看我们适不适合长期走下去：男 1990-05-20 12:00 北京，女 1992-03-15 14:30 广州` | `bazi-synastry` / `ziwei-synastry` / `astrolabe-synastry` / `suyao` / `maya` / `human-design` |
+| **多体系双人合盘** | `合盘看看我们适不适合长期走下去：男 1990-05-20 12:00 北京，女 1992-03-15 14:30 广州` | `bazi-synastry` / `ziwei-synastry` / `astrolabe-synastry` / `vedic` / `suyao` / `maya` / `human-design` |
 | **事件占问与仪式灵签** | `这个合作项目能成吗？抽神谕卡或掷三山圣筶看看近期指引` | `liuyao` / `qimen` / `liuren` / `meihua` / `tarot` / `sanshan-shengbei` / 60 甲子神谕卡（原盘免重排追问） |
 | **西方占星与跨文化** | `看看我的印占 D9 盘、宿曜三九秘法、人类图通道或卢恩符文指引` | `vedic` / `suyao` / `human-design` / `maya` / `runes` / `horary` |
 | **黄历择日与运势** | `下个月哪几天适合搬家？顺便看看今日一卦和本周节奏` | `almanac`（180 天分页与避冲） / `fortune`（含每日一卦） |
@@ -200,7 +191,7 @@
 | **风水择日 (5 项)** | 八宅 (`bazhai`)、玄空飞星 (`xuankong`)、阳宅风水 (`residential`)、黄历择日 (`almanac`)、历法与天文 (`calendar`) | 二十四山坐山与测量误差候选、下卦/兼向替卦、阳宅综合研判、180 天择吉分页与民俗神煞避冲、24 节气/月相/真太阳时/儒略日时间尺度与日出日落 |
 | **姓名典籍 (6 项)** | 姓名分析 (`chinese-name`)、中文起名 (`chinese-naming`)、周易经文 (`zhouyi`)、汉字查询 (`character-query`)、五运六气 (`wuyun-liuqi`)、皇极经世 (`huangji-jingshi`) | 五格三才与避讳字排查、《周易》64 卦及《十翼》全篇检索、4096 条《焦氏易林》、32 分片康熙字库按需查询、五运六气年度气候模型、皇极元会运世与**六日七分**推步 |
 
-> 网页工作台另内置 **60 甲子神谕卡**（60 张干支牌、12 套牌阵与五行纳音聚合）、**8 体系同屏合参**与**6 体系双人合盘**视图。
+> 网页工作台另内置 **60 甲子神谕卡**（60 张干支牌、12 套牌阵与五行纳音聚合）、**8 体系同屏合参**与**7 体系双人合盘**视图。
 
 ---
 
@@ -230,7 +221,6 @@
   - `POST /api/calculate`：执行计算并返回结构化 `data` 与 `prompt.text`（传入 `"responseMode": "compact"` 仅返回摘要、`prompt.text` 与 `repromptToken`；可选 `"outputLanguage": "zh-TW" | "en" | "ja" | "ko" | "vi"` 等任意语言标签让 AI 按对应语言与主流术语解读）
   - `POST /api/prompt`：传入 `repromptToken` 或完整 `result` 与新 `question` 进行原盘追问（不重新起卦或抽牌；自动沿用上次 `outputLanguage`，也可随时覆盖）
   - `GET /api/ai/status` / `POST /api/ai/chat`：查询及代理调用服务端可选内置流式 AI（仅在部署开启 `AI_BUILTIN_ENABLED=true` 时激活）
-  - 旧版 `/api/v1/*` 与 `/sse` 端点已统一返回 `410 Gone` 及 V2 迁移指引。
 - 无依赖调用示例见 [Node.js 示例](examples/http-client.mjs) 与 [Python 示例](examples/http_client.py)。
 
 ### 3. 离线 Agent Skill 包与独立单文件 CLI（`mingyu.mjs`）
@@ -248,7 +238,7 @@ pnpm build:cli-variant -- --preset bazi-ziwei
 pnpm build:skill
 ```
 
-解压后仅需本机安装 Node.js 20+（推荐 22.12+），即可完全脱离源码目录和网络执行：
+解压后仅需本机安装 Node.js `>=22.0.0`，即可完全脱离源码目录和网络执行：
 
 ```bash
 node scripts/mingyu.mjs methods
@@ -269,7 +259,9 @@ node dist-mcp/server.mjs
 
 ## 💻 本地开发与全量验证
 
-环境要求：**Node.js >= 22.12.0**、**pnpm 11.25.0**。
+React V2 工作台位于 `src/app/`，共用 `src/schemas/index.ts` 的输入校验与统一计算入口。Vite 将网页和 Worker 静态资源构建到 `dist/`，品牌扩展通过 `VITE_CUSTOM_EDITION` 启用。详见[品牌与皮肤自定义指南](docs/CUSTOMIZATION.md)。
+
+环境要求：**Node.js >=22.15.0**、**pnpm 11.25.0**。
 
 ```bash
 # 1. 安装依赖
@@ -278,7 +270,7 @@ pnpm install --frozen-lockfile
 # 2. 启动本地开发服务器（计算与 AI 直连全在浏览器端执行，同时提供 /api-docs、/api-docs.md、/openapi.json 与 /downloads/mingyu-skill.zip）
 pnpm dev
 
-# 3. 一条命令全量验收（类型检查、1,100+ 项自动化测试、打包隔离校验与无头浏览器回归）
+# 3. 一条命令全量验收（类型检查、全量自动化测试、打包隔离校验与无头浏览器回归）
 pnpm check:all
 ```
 
@@ -286,11 +278,11 @@ pnpm check:all
 <summary>展开查看分步测试、构建与端到端验证命令</summary>
 
 ```bash
-# 运行类型检查与 1,100+ 项自动化测试（230+ 个测试文件）
+# 运行类型检查与 全量自动化测试（递归发现 `tests/**/*.test.ts`）
 pnpm typecheck
 pnpm test
 
-# 构建前端与 Worker 资产（输出至 dist-independent/）并校验打包隔离
+# 构建前端与 Worker 资产（输出至 dist/）并校验打包隔离
 pnpm build
 pnpm check:worker-profile
 
@@ -302,8 +294,8 @@ pnpm check:mcp-profile
 pnpm check:clean-build
 
 # 启动本地 preview 后运行无头 Chrome 真实工作台端到端回归
-MINGYU_BROWSER_TEST_URL=http://127.0.0.1:18788/ pnpm check:browser-form
-MINGYU_BROWSER_TEST_URL=http://127.0.0.1:18788/ pnpm check:browser-ai
+MINGYU_BROWSER_TEST_URL=http://127.0.0.1:4173/ pnpm check:browser-form
+MINGYU_BROWSER_TEST_URL=http://127.0.0.1:4173/ pnpm check:browser-ai
 ```
 
 </details>
@@ -336,7 +328,7 @@ MINGYU_BROWSER_TEST_URL=http://127.0.0.1:18788/ pnpm check:browser-ai
 <details>
 <summary><strong>我的生辰八字、历史记录和提问会被保存吗？</strong></summary>
 
-不会上传到任何服务端数据库。网页版排盘、档案、对话、提示词偏好与历史记录仅保存在你自己浏览器的本地存储与 **IndexedDB（最高支持 5,000 条占卜记录、按需懒加载与行动触发自动留档）**中，支持随时一键导出完整 JSON 备份（自动排除 API Key 等敏感凭据），且老版时月东方（`sydf.cc`）用户首次打开会自动无损迁移本地档案与记录；远程 API / MCP 为完全无状态服务，不留存用户生辰。
+不会上传到任何服务端数据库。网页版排盘、档案、对话、提示词偏好与历史记录仅保存在你自己浏览器的本地存储与 **IndexedDB（最高支持 5,000 条占卜记录、按需懒加载与行动触发自动留档）**中，支持随时一键导出完整 JSON 备份（自动排除 API Key 等敏感凭据）和恢复；远程 API / MCP 为完全无状态服务，不留存用户生辰。
 
 </details>
 
@@ -356,7 +348,6 @@ MINGYU_BROWSER_TEST_URL=http://127.0.0.1:18788/ pnpm check:browser-ai
 - [高频场景卡：命理 / 占卜风水 / 起名](skills/mingyu/references/scenario-natal.md) · [占卜择日风水](skills/mingyu/references/scenario-divination.md) · [姓名起名](skills/mingyu/references/scenario-naming.md)
 - [常见故障与排障手册 (FAQ)](skills/mingyu/references/FAQ.md)
 - [AI 站点摘要 (llms.txt)](public/llms.txt)
-- [V2 能力基线清单](docs/v2-capability-baseline.json)
 - [Node.js 调用示例](examples/http-client.mjs) · [Python 调用示例](examples/http_client.py)
 
 ---

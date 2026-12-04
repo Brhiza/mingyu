@@ -1,4 +1,7 @@
 import { trigrams, hexagrams } from './trigrams';
+import { indexBy } from '../shared/declarative';
+
+const hexagramsBySymbol = indexBy(hexagrams, (item) => item.symbol);
 
 export function resolveTiYongByMovingYao<
   T extends { name: string; element: string; nature: string },
@@ -27,27 +30,17 @@ export function resolveTiYongByMovingYao<
  * @returns 对应的大成卦对象
  */
 export function findHexagramByTrigrams(upper: number, lower: number) {
-  if (!Number.isInteger(upper) || upper < 1 || upper > 8) {
-    throw new Error(`上卦索引必须在 1-8 之间，当前为 ${upper}。`);
-  }
-  if (!Number.isInteger(lower) || lower < 1 || lower > 8) {
-    throw new Error(`下卦索引必须在 1-8 之间，当前为 ${lower}。`);
-  }
+  if (!Number.isInteger(upper) || upper < 1 || upper > 8) throw new Error(`上卦索引必须在 1-8 之间，当前为 ${upper}。`);
+  if (!Number.isInteger(lower) || lower < 1 || lower > 8) throw new Error(`下卦索引必须在 1-8 之间，当前为 ${lower}。`);
 
   const upperIndex = upper;
   const lowerIndex = lower;
 
   const upperTrigram = trigrams[upperIndex];
   const lowerTrigram = trigrams[lowerIndex];
-  if (!upperTrigram || !lowerTrigram) {
-    throw new Error(`无法根据上下卦索引 (${upper}, ${lower}) 找到对应八卦。`);
-  }
-  const hexagram = hexagrams.find(
-    (h) => h.symbol === `${upperTrigram.symbol}${lowerTrigram.symbol}`,
-  );
-  if (!hexagram) {
-    throw new Error(`未能匹配到符号为 "${upperTrigram.symbol}${lowerTrigram.symbol}" 的六十四卦。`);
-  }
+  if (!upperTrigram || !lowerTrigram) throw new Error(`无法根据上下卦索引 (${upper}, ${lower}) 找到对应八卦。`);
+  const hexagram = hexagramsBySymbol.get(`${upperTrigram.symbol}${lowerTrigram.symbol}`);
+  if (!hexagram) throw new Error(`未能匹配到符号为 "${upperTrigram.symbol}${lowerTrigram.symbol}" 的六十四卦。`);
 
   return {
     ...hexagram,

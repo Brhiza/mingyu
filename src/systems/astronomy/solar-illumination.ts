@@ -1,11 +1,9 @@
 import { Astronomy } from './engine';
-import { createTimezoneOffsetReader, formatCivilDateTime, getCivilDateTimeAtFixedOffset, resolveCivilDayWindow, resolveLegacyCivilDayWindow } from '../huangji/civil-time';
+import { createTimezoneOffsetReader, formatCivilDateTime, getCivilDateTimeAtFixedOffset, resolveCivilDayWindow } from '../shared/civil-time';
 type Input = { timestamp: number; year: number; month: number; day: number; latitude: number; longitude: number; timezone: number; timeZoneId?: string };
 type Direction = '上行' | '下行';
 type DaySpan = { startUtcMs: number; endUtcMs: number };
-type ModernWindow = ReturnType<typeof resolveCivilDayWindow>;
-type LegacyWindow = ReturnType<typeof resolveLegacyCivilDayWindow>;
-type DayWindow = ModernWindow | LegacyWindow;
+type DayWindow = ReturnType<typeof resolveCivilDayWindow>;
 type CrossingStatus = '正常交点' | '全天高于阈值' | '全天低于阈值' | '交点位于回拨间隔';
 type CrossingGroup = { name: string; threshold: number; status: CrossingStatus; crossings: Array<{ direction: Direction; utcTimestamp: number; localDateTime: string; timezone: number }> };
 type SolarIlluminationResult<W extends DayWindow> = {
@@ -90,12 +88,6 @@ function prepareDay(input: Input) {
   return prepareWindowDay(input, window, window.intervals);
 }
 
-function prepareLegacyDay(input: Input) {
-  const zone = input.timeZoneId ? { timeZoneId: input.timeZoneId } : { timezone: input.timezone };
-  const window = resolveLegacyCivilDayWindow({ year: input.year, month: input.month, day: input.day, ...zone });
-  return prepareWindowDay(input, window, [{ startUtcMs: window.startUtcMs, endUtcMs: window.endUtcMs }]);
-}
-
 function validate(input: Input) {
   if (!Number.isFinite(input.timestamp) || !Number.isFinite(input.latitude) || Math.abs(input.latitude) > 90 || !Number.isFinite(input.longitude) || Math.abs(input.longitude) > 180) throw new Error('太阳光照需要有效时刻及经纬度。');
 }
@@ -120,15 +112,11 @@ function atTime<W extends DayWindow>(input: Input, day: ReturnType<typeof prepar
     limitation: '日出日落按太阳上缘及标准近地平折射（太阳中心名义高度约 -0.833°）；其余交点按无折射太阳中心高度。结果不计天气、地形和遮挡。' };
 }
 
-export function solarIllumination(input: Input): SolarIlluminationResult<ModernWindow>;
-export function solarIllumination(input: Input, options: { legacyWindow: true }): SolarIlluminationResult<LegacyWindow>;
-export function solarIllumination(input: Input, options?: { legacyWindow?: boolean }): SolarIlluminationResult<DayWindow>;
-export function solarIllumination(input: Input, options?: { legacyWindow?: boolean }) {
+export function solarIllumination(input: Input): SolarIlluminationResult<DayWindow> {
   validate(input);
-  return options?.legacyWindow ? atTime(input, prepareLegacyDay(input), false) : atTime(input, prepareDay(input), false);
+  return atTime(input, prepareDay(input), false);
 }
 
-/** 每个范围请求单独创建；只复用同地点、同民用日的交点，不共享可变结果。 */
 export function createSolarIlluminationCalculator() {
   const days = new Map<string, ReturnType<typeof prepareDay>>();
   return (input: Input) => {

@@ -1,25 +1,32 @@
-import { matchesChinaHistoricalDstOffset } from '../reprompt/compat-runner';
+import copy from './astrolabe/astrolabe-interpretation.json';
+
+import astrolabeDataTables from './astrolabe/astrolabe-tables.json';
+import { ASTROLOGY_TOPIC_LABELS } from './situation-digest/astrology-topic-labels';
+import { formatSections, indexBy, kvLines, fillTemplate } from './shared/declarative';
+import astrolabeData from './classics/data/astrolabe.json';
+import { timestampToJulianDay } from './astronomy/ephemeris';
+import { type FortuneTimingMode, type FortuneTimingOptions } from '../router-model/fortune-timing-provider';
 import { zodiacSignIndex, normalizeLongitude as normalize } from './astronomy/circle-math';
-import { WESTERN_SIGNS_ZH as signs, WESTERN_PLANETS, WESTERN_PLANET_NAMES_ZH, TRADITIONAL_RULER_BY_SIGN } from './astrology/constants';
+import { WESTERN_SIGNS_ZH as signs, WESTERN_PLANETS, WESTERN_PLANET_NAMES_ZH, TRADITIONAL_RULER_BY_SIGN, CLASSICAL_EXALTATION_BY_SIGN, astroDignityLabels as dignityLabels } from './astrology/constants';
 import { Engine, isDayChart, lotFortune, lotSpirit, type EngineData } from 'caelus';
 import { embeddedEphemeris } from './astrology/ephemeris';
 import { embeddedData } from 'caelus/data-embedded';
 import type { z } from 'zod';
-import type { astrolabeIndependentInput } from '../schema';
-import type { RuntimeContext } from '../runtime-context';
-import { browserAsteroidData } from '../asteroid-data';
-import { sameJsonValue } from '../json-value';
-import { correctBirthClock, legacyUnwrappedBirthClock, resolveBirthClock } from './birth-time';
+import type { astrolabeIndependentInput } from '../schemas/index';
+import type { RuntimeContext } from '../core/runtime-context';
+import { browserAsteroidData } from '../data/loaders/asteroid-data';
+import { sameJsonValue } from '../core/json-value';
+import { correctBirthClock, resolveBirthClock } from './birth-time';
 import type { AstrolabeFlow, AstrolabeFlowCache, Natal } from './astrolabe-flow';
 import { houseAt, westernChartAt } from './astrology/geometry';
 import { astroEventLabels, astroEventDirections, astroEclipseLabels } from './astrology/event-labels';
 import { natalAspectRules } from './astrology/natal-aspects';
-import { findPrenatalSyzygy, calendarProfectionAge, profectionCivilClock } from './astrology/advanced';
-import { CLASSICAL_DIGNITY_SCORING, CLASSICAL_PLANETS, calculateAlmutenFiguris, calculateClassicalReceptions, classicalRulersAt, scoreClassicalDignity } from './astrology/dignities';
+import { findPrenatalSyzygy, anniversaryAt, calendarProfectionAge, profectionCivilClock } from './astrology/advanced';
+import { CLASSICAL_DIGNITY_SCORING, CLASSICAL_PLANETS, calculateAlmutenFiguris, calculateClassicalReceptions, scoreClassicalDignity } from './astrology/dignities';
 import { PLANETARY_HOUR_DAY_NIGHT_BASIS, solarPlanetaryHour } from './astrology/planetary-hour';
 import { natalEvidence } from './astrology/natal-evidence';
 import { buildMethodSituationDigest } from './situation-digest';
-import { formatClassicExcerpts, type ClassicExcerpt } from './classics';
+import { formatClassicExcerpts, type ClassicExcerpt } from './classics/index';
 import { evaluateAstrolabeSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
 import { inferFortuneScope, type TargetDate, type TargetMonth } from '../router-model/fortune-scope';
 import { BEIJING_TIMEZONE_HOURS, HOUR_MS } from './shared/fixed-offset-time';
@@ -29,31 +36,11 @@ import {
   formatAstroReferenceKind,
 } from './prompt-format';
 
-const WESTERN_ASTROLOGY_CLASSICS: readonly ClassicExcerpt[] = [
-  {
-    book: '四书（Tetrabiblos）',
-    chapter: '卷一·行星尊贵与昼夜派别',
-    title: '昼夜盘与行星配置',
-    quote: '日月为昼夜之主，诸星之得时、失时与宫位强弱，皆当依昼夜与黄道位置察其所宜。',
-    explanation: '传统占星以昼夜盘（Sect）区分日月及佐星的顺逆喜忌，并结合入庙、曜升等尊贵状态判断行星发用条件。',
-    condition: '西洋星盘本命与推运昼夜盘及尊贵状态核对',
-  },
-  {
-    book: '基督教占星学（Christian Astrology）',
-    chapter: '卷一·接纳与相位',
-    title: '守护接纳与相位成败',
-    quote: '两星既成相位，若兼见主星互溶或庙旺接纳，则其情相通；无接纳而刑冲者，虽合亦多阻滞。',
-    explanation: '判断相位与合盘互动时，除几何容许度与入出相外，须核对守护、曜升等接纳与互溶关系。',
-    condition: '西洋星盘相位及双人合盘接纳与互溶核对',
-  },
-];
+const WESTERN_ASTROLOGY_CLASSICS: readonly ClassicExcerpt[] = astrolabeData;
 
 export function formatAstrolabeClassics(include?: boolean): string {
   return include
-    ? formatClassicExcerpts(WESTERN_ASTROLOGY_CLASSICS, '典籍片段', {
-        showEmptyNote: true,
-        emptyNote: '当前西洋星盘暂未收录已核实底本的可公开原典引文；请仅依据实算星历、宫位与相位事实解读，严禁自行补造原典引文。',
-      })
+    ? formatClassicExcerpts(WESTERN_ASTROLOGY_CLASSICS, '典籍片段', copy.classics)
     : '';
 }
 
@@ -121,7 +108,6 @@ async function engineWithAsteroids(context?: RuntimeContext) {
 }
 const bodies = [...WESTERN_PLANETS, 'chiron', 'ceres', 'pallas', 'juno', 'vesta', 'true_node', 'true_lilith']
   .map((id) => [id, WESTERN_PLANET_NAMES_ZH[id]] as const);
-const topicLabels: Record<string, string> = { life: '人生全貌', career: '事业', 'job-change': '工作变动', 'startup-partnership': '创业合作', 'investment-partnership': '投资合作', wealth: '财务', relationship: '感情', 'relationship-push': '关系推进', 'relationship-decision': '关系决策', 'reconciliation-decision': '复合决策', marriage: '婚姻', children: '子女', family: '家庭', 'home-move': '搬家', 'settle-relocate': '定居迁移', social: '社交', emotion: '情绪', growth: '成长', talent: '天赋', health: '身心健康', study: '学习', 'study-advance': '升学', 'exam-landing': '考试与落地', recent: '近期关注', chat: '自由提问' };
 function position(longitude: number) {
   const lon = normalize(longitude), signIndex = zodiacSignIndex(lon);
   return { longitude: lon, sign: signs[signIndex], signIndex, degreeInSign: lon - signIndex * 30 };
@@ -134,21 +120,10 @@ export function movingPositionsAt(jd: number, bodyIds: ReadonlySet<string>) {
   });
 }
 
-export type CompatOptions = {
-  legacyFlow?: boolean;
-  legacyWholeSign?: boolean;
-  legacyPolarSolarReturn?: boolean;
-  legacyTiming?: boolean;
-  legacyGeometry?: boolean;
-  legacyAsiaShanghaiDst?: boolean;
-  legacyUnwrappedClock?: boolean;
-};
-
-const currentOptions: CompatOptions = {};
 type NatalGeometry = ReturnType<typeof westernChartAt>;
 type CalculatedFlow = Awaited<ReturnType<typeof import('./astrolabe-flow')['calculateAstrolabeFlow']>>;
 const natalGeometryByEngine = new WeakMap<Engine, Map<string, NatalGeometry>>();
-const recentSolarReturns = new WeakMap<NatalGeometry, { key: string; flow: CalculatedFlow }>();
+const recentSolarReturns = new WeakMap<NatalGeometry, { key: string; flow: Promise<CalculatedFlow> }>();
 const dayChartByGeometry = new WeakMap<NatalGeometry, boolean>();
 
 type Warning = NatalGeometry['warnings'][number];
@@ -205,16 +180,15 @@ function copySolarReturnFlow(flow: CalculatedFlow): CalculatedFlow {
 }
 
 function natalGeometry(
-  engine: Engine, jd: number, birth: Input['birth'], options?: Input['options'], compat: CompatOptions = currentOptions,
+  engine: Engine, jd: number, birth: Input['birth'], options?: Input['options'],
 ) {
   const { latitude, longitude } = birth;
   const houseSystem = options?.houseSystem ?? 'placidus';
   const includesAsteroids = options?.includeAsteroids === true;
   const calculate = () => westernChartAt(engine, jd, latitude, longitude, { houseSystem, aspects: {},
-    bodies: includesAsteroids ? ['true_lilith', 'ceres', 'pallas', 'juno', 'vesta'] : ['true_lilith'] },
-    compat.legacyWholeSign, compat.legacyGeometry);
+    bodies: includesAsteroids ? ['true_lilith', 'ceres', 'pallas', 'juno', 'vesta'] : ['true_lilith'] });
   if (mutableAsteroidEngines.has(engine)) return calculate();
-  const key = JSON.stringify([jd, latitude, longitude, houseSystem, includesAsteroids, !!compat.legacyWholeSign, !!compat.legacyGeometry]);
+  const key = JSON.stringify([jd, latitude, longitude, houseSystem, includesAsteroids]);
   let charts = natalGeometryByEngine.get(engine);
   if (!charts) natalGeometryByEngine.set(engine, charts = new Map());
   const cached = charts.get(key);
@@ -226,97 +200,59 @@ function natalGeometry(
   return chart;
 }
 
-function resolveNatalClock(birth: Input['birth'], legacyAsiaShanghaiDst?: boolean) {
+function resolveNatalClock(birth: Input['birth']) {
   const clock = { year: birth.year, month: birth.month, day: birth.day, hour: birth.hour, minute: birth.minute, second: birth.second ?? 0,
     timezone: birth.timezone, timeZoneId: birth.timeZoneId, ...(birth.useTrueSolarTime ? { timeStandard: 'true-solar' as const, longitude: birth.longitude } : {}) };
-  return { clock, resolved: resolveBirthClock(clock, { legacyAsiaShanghaiDst }) };
+  return { clock, resolved: resolveBirthClock(clock) };
 }
 
-async function natalChart(birth: Input['birth'], options?: Input['options'], context?: RuntimeContext, compat: CompatOptions = currentOptions) {
+async function natalChart(birth: Input['birth'], options?: Input['options'], context?: RuntimeContext) {
   if (Math.abs(birth.latitude) === 90) throw new Error('地理极点无法确定完整星盘宫位。');
-  const { clock, resolved } = resolveNatalClock(birth, compat.legacyAsiaShanghaiDst);
+  const { clock, resolved } = resolveNatalClock(birth);
   const corrected = await correctBirthClock(clock, resolved);
   const engine = options?.includeAsteroids ? await engineWithAsteroids(context) : baseEngine;
-  const jd = resolved.utcTimestamp / 86_400_000 + 2_440_587.5;
-  const chart = natalGeometry(engine, jd, birth, options, compat);
+  const jd = timestampToJulianDay(resolved.utcTimestamp);
+  const chart = natalGeometry(engine, jd, birth, options);
   const requested = bodies.filter(([id]) => options?.includeAsteroids || !['ceres', 'pallas', 'juno', 'vesta'].includes(id));
   const missing = requested.filter(([id]) => !chart.bodies[id]);
   if (missing.length) throw new RangeError(`当前日期无法计算：${missing.map(([, name]) => name).join('、')}。`);
   return { resolved, corrected, engine, jd, chart, requested };
 }
 
-export async function calculateFortuneAstrolabeData(birth: Input['birth'], flow: NonNullable<Input['flow']>, legacySolarReturn = false) {
+export async function calculateFortuneAstrolabeData(birth: Input['birth'], flow: NonNullable<Input['flow']>) {
   const { jd, chart } = await natalChart(birth);
   const astro = {
     sunSign: position(chart.bodies.sun.lon).sign,
     moonSign: position(chart.bodies.moon.lon).sign,
     ascSign: position(chart.angles.asc).sign,
   };
-  const natalPoints: Array<{ id: string; name: string; longitude: number }> = bodies.filter(([id]) => ordinaryTransitBodies.has(id)).map(([id, name]) => ({ id, name, longitude: position(chart.bodies[id]!.lon).longitude }));
+  const natalPoints = fortuneTransitBodies.map(([id, name]) => ({
+    id, name, longitude: position(chart.bodies[id]!.lon).longitude,
+  }));
   natalPoints.push(
     { id: 'south_node', name: '南交点', longitude: position(chart.bodies.true_node.lon + 180).longitude },
     { id: 'asc', name: '上升', longitude: position(chart.angles.asc).longitude },
     { id: 'mc', name: '天顶', longitude: position(chart.angles.mc).longitude },
   );
-  const highlights = await (await import('./astrolabe-flow')).calculateAstrolabeFlowHighlights(flow, birth, jd, natalPoints, legacySolarReturn);
+  const highlights = await (await import('./astrolabe-flow')).calculateAstrolabeFlowHighlights(flow, birth, jd, natalPoints);
   return { ...astro, ...highlights };
 }
-const ordinaryTransitBodies = new Set(['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto', 'true_node']);
+const ordinaryTransitBodies = new Set<string>([...WESTERN_PLANETS, 'true_node']);
+const fortuneTransitBodies = bodies.filter(([id]) => ordinaryTransitBodies.has(id));
 
-export function calculateAstrolabeIndependentData(
-  source: AstrolabeSource, context?: RuntimeContext, flowCache?: AstrolabeFlowCache, compat?: CompatOptions,
-): ReturnType<typeof calculateNatalData>;
-export function calculateAstrolabeIndependentData(
+export async function calculateAstrolabeIndependentData(
   source: AstrolabeSource, context?: RuntimeContext, flowCache?: AstrolabeFlowCache,
-  legacyFlow?: boolean, legacyWholeSign?: boolean, legacyPolarSolarReturn?: boolean,
-  legacyTiming?: boolean, legacyGeometry?: boolean, legacyAsiaShanghaiDst?: boolean,
-): ReturnType<typeof calculateNatalData>;
-export function calculateAstrolabeIndependentData(
-  source: AstrolabeSource, context?: RuntimeContext, flowCache?: AstrolabeFlowCache,
-  compat?: CompatOptions | boolean, legacyWholeSign?: boolean, legacyPolarSolarReturn?: boolean,
-  legacyTiming?: boolean, legacyGeometry?: boolean, legacyAsiaShanghaiDst?: boolean,
 ) {
-  return calculateNatalData(source, context, flowCache, typeof compat === 'object' ? compat
-    : compat || legacyWholeSign || legacyPolarSolarReturn || legacyTiming || legacyGeometry || legacyAsiaShanghaiDst
-      ? { legacyFlow: compat, legacyWholeSign, legacyPolarSolarReturn, legacyTiming, legacyGeometry, legacyAsiaShanghaiDst }
-      : currentOptions);
-}
-
-function natalInput(source: AstrolabeSource) {
-  const { birth, options, flow, prompt } = source;
-  return { birth, ...(options ? { options } : {}), ...(flow ? { flow } : {}), ...(prompt ? { prompt } : {}) };
-}
-
-async function flowForNatal(
-  input: AstrolabeFlow, birth: Input['birth'], natal: Natal, chart: NatalGeometry,
-  flowCache: AstrolabeFlowCache | undefined, compat: CompatOptions,
-) {
-  const { calculateAstrolabeFlow } = await import('./astrolabe-flow');
-  const techniques = input.techniques;
-  const key = !flowCache && compat === currentOptions && !input.period
-      && techniques?.includes('solar-return') && !techniques.includes('astrocartography')
-    ? JSON.stringify([birth.timeZoneId, birth.timezone, input]) : undefined;
-  const cached = key === undefined ? undefined : recentSolarReturns.get(chart);
-  if (cached && cached.key === key) return copySolarReturnFlow(cached.flow);
-  const flow = await calculateAstrolabeFlow(input, birth, { ...natal, placements: chart }, flowCache, compat);
-  // The cached geometry is independent of the question. Period scans
-  // keep their request-specific accounting.
-  if (key !== undefined) recentSolarReturns.set(chart, { key, flow: copySolarReturnFlow(flow) });
-  return flow;
-}
-
-async function calculateNatalData(source: AstrolabeSource, context: RuntimeContext | undefined, flowCache: AstrolabeFlowCache | undefined, compat: CompatOptions) {
-  const { legacyGeometry } = compat;
   const input = natalInput(source);
   const birth = input.birth;
-  const { resolved, corrected, engine, jd, chart, requested } = await natalChart(birth, input.options, context, compat);
-  const correction = (compat.legacyUnwrappedClock ? legacyUnwrappedBirthClock(corrected) : corrected).correction;
+  const { resolved, corrected, engine, jd, chart, requested } = await natalChart(birth, input.options, context);
+  const correction = corrected.correction;
   const points = requested.map(([id, name]) => {
     const body = chart.bodies[id]!;
     return { id, name, ...position(body.lon), latitude: body.lat, distance: body.dist, speed: body.speed, retrograde: body.retrograde, house: body.house, dignities: [...body.dignities] };
   });
   const node = chart.bodies.true_node;
-  const point = (id: string, name: string, longitude: number) => ({ id, name, ...position(longitude), house: houseAt(longitude, chart.cusps, legacyGeometry) });
+  const point = (id: string, name: string, longitude: number) => ({ id, name, ...position(longitude), house: houseAt(longitude, chart.cusps) });
   let dayChart = dayChartByGeometry.get(chart);
   if (dayChart === undefined) {
     dayChart = isDayChart(engine, jd, birth.latitude, birth.longitude);
@@ -358,7 +294,7 @@ async function calculateNatalData(source: AstrolabeSource, context: RuntimeConte
     trueSolarTimeCorrection: correction ?? null, engine: 'caelus 0.24.1', zodiac: 'tropical' },
     ...(chart.rawMeridian ? { rawMeridian: { ...chart.rawMeridian } } : {}),
     points, derived, angles, houses, aspects, ...evidence, warnings: copyChartWarnings(chart.warnings), limitations };
-  const flow = input.flow && await flowForNatal(input.flow, birth, natal, chart, flowCache, compat);
+  const flow = input.flow && await flowForNatal(input.flow, birth, natal, chart, flowCache);
   return { ...natal, ...(flow ? { flow } : {}) };
 }
 type Data = Awaited<ReturnType<typeof calculateAstrolabeIndependentData>>;
@@ -370,7 +306,45 @@ type IndependentData = Data & {
 };
 
 function classicalPlacements(data: Data) {
-  return CLASSICAL_PLANETS.map((id) => ({ id, longitude: data.points.find((point) => point.id === id)!.longitude }));
+  const points = new Map<string, Data['points'][number]>();
+  for (const point of data.points) {
+    if (!points.has(point.id)) points.set(point.id, point);
+  }
+  return CLASSICAL_PLANETS.map((id) => ({ id, longitude: points.get(id)!.longitude }));
+}
+
+function natalInput(source: AstrolabeSource) {
+  const { birth, options, flow, prompt } = source;
+  return { birth, ...(options ? { options } : {}), ...(flow ? { flow } : {}), ...(prompt ? { prompt } : {}) };
+}
+
+async function flowForNatal(
+  input: AstrolabeFlow, birth: Input['birth'], natal: Natal, chart: NatalGeometry,
+  flowCache: AstrolabeFlowCache | undefined,
+) {
+  const techniques = input.techniques;
+  const key = !flowCache && !input.period
+      && techniques?.includes('solar-return') && !techniques.includes('astrocartography')
+    ? JSON.stringify([birth.timeZoneId, birth.timezone, input]) : undefined;
+  if (key === undefined) {
+    const { calculateAstrolabeFlow } = await import('./astrolabe-flow');
+    return calculateAstrolabeFlow(input, birth, { ...natal, placements: chart }, flowCache);
+  }
+  const cached = recentSolarReturns.get(chart);
+  if (cached?.key === key) return copySolarReturnFlow(await cached.flow);
+
+  // A cached return belongs to the natal geometry and flow inputs. Concurrent
+  // readers share the calculation, and each gets a mutable copy of the result.
+  const cachedInput = { ...input, techniques: [...techniques!] };
+  const pending = import('./astrolabe-flow').then(({ calculateAstrolabeFlow }) =>
+    calculateAstrolabeFlow(cachedInput, birth, { ...natal, placements: chart }));
+  recentSolarReturns.set(chart, { key, flow: pending });
+  try {
+    return copySolarReturnFlow(await pending);
+  } catch (error) {
+    if (recentSolarReturns.get(chart)?.flow === pending) recentSolarReturns.delete(chart);
+    throw error;
+  }
 }
 
 const classicalSkyCache = new Map<string, {
@@ -378,17 +352,17 @@ const classicalSkyCache = new Map<string, {
   hour: ReturnType<typeof solarPlanetaryHour>;
 }>();
 
-export function buildClassicalDignities(data: Data, previousHourSolver = false) {
+export function buildClassicalDignities(data: Data) {
   const { dayChart, julianDay, timezone } = data.basis;
   const { latitude, longitude, timeZoneId } = data.input.birth;
   // The root solves depend on sky coordinates, civil zone and solver version.
   // Keep a bounded cache of those facts and copy anything returned to callers.
-  const key = JSON.stringify([julianDay, latitude, longitude, timeZoneId ?? timezone, previousHourSolver]);
+  const key = JSON.stringify([julianDay, latitude, longitude, timeZoneId ?? timezone]);
   let sky = classicalSkyCache.get(key);
   if (!sky) {
     sky = {
       syzygy: findPrenatalSyzygy(julianDay),
-      hour: solarPlanetaryHour(baseEngine, julianDay, latitude, longitude, { timeZoneId, timezone }, previousHourSolver),
+      hour: solarPlanetaryHour(baseEngine, julianDay, latitude, longitude, { timeZoneId, timezone }),
     };
     if (classicalSkyCache.size >= 128) classicalSkyCache.delete(classicalSkyCache.keys().next().value!);
     classicalSkyCache.set(key, sky);
@@ -413,20 +387,30 @@ export function buildClassicalDignities(data: Data, previousHourSolver = false) 
   return Object.defineProperty(result, 'scoring', { enumerable: false, writable: false });
 }
 
-const modernRulers: Record<number, string> = { 7: 'pluto', 10: 'uranus', 11: 'neptune' };
+const modernRulers: Record<number, string> = astrolabeDataTables.modernRulers;
 const classicalRulers = TRADITIONAL_RULER_BY_SIGN.map((id, index) => {
   const modernId = modernRulers[index];
   return { id, name: WESTERN_PLANET_NAMES_ZH[id], modernId, modernName: WESTERN_PLANET_NAMES_ZH[modernId] };
 });
-const houseDomains = ['命宫/自我', '财帛/资源', '兄弟/沟通', '田宅/根基', '男女/创造', '奴仆/日常工作与健康', '夫妻/合作', '疾厄/深层转化与偏财', '迁移/高等学识与远行', '官禄/事业名望', '福德/社群愿景', '相貌/潜意识与隐秘'];
+const houseDomains = astrolabeDataTables.houseDomains;
+const elementHouses: Record<string, readonly number[]> = astrolabeDataTables.elementHouses;
+const signDignityRulers = TRADITIONAL_RULER_BY_SIGN.map((domicile, sign) => {
+  const opposite = (sign + 6) % 12;
+  return {
+    domicile, exaltation: CLASSICAL_EXALTATION_BY_SIGN[sign],
+    detriment: TRADITIONAL_RULER_BY_SIGN[opposite], fall: CLASSICAL_EXALTATION_BY_SIGN[opposite],
+  };
+});
+const solarConditionBodies = new Set(['mercury', 'venus', 'mars', 'jupiter', 'saturn']);
+
 function formatPointDignityAndSolar(point: Data['points'][number], sunLon: number): string {
   const tags: string[] = [];
   if (point.retrograde) tags.push('逆行');
-  const rulers = classicalRulersAt(point.longitude, true);
+  const rulers = signDignityRulers[zodiacSignIndex(point.longitude)];
   for (const kind of ['domicile', 'exaltation', 'detriment', 'fall'] as const) {
     if (rulers[kind] === point.id) tags.push(dignityLabels[kind]);
   }
-  if (['mercury', 'venus', 'mars', 'jupiter', 'saturn'].includes(point.id)) {
+  if (solarConditionBodies.has(point.id)) {
     const raw = Math.abs(point.longitude - sunLon);
     const dist = Math.min(raw, 360 - raw);
     if (dist <= 0.2833) tags.push('日核（Cazimi）');
@@ -436,27 +420,22 @@ function formatPointDignityAndSolar(point: Data['points'][number], sunLon: numbe
   return tags.length ? `（${tags.join('、')}）` : '';
 }
 
-function buildHouseRulerLines(data: Data): string {
-  const byId = Object.fromEntries(data.points.map((p) => [p.id, p]));
-  const items = data.houses.map((h) => {
+function buildHouseRulerLines(houses: Data['houses'], byId: ReadonlyMap<string, Data['points'][number]>): string {
+  const items = houses.map((h) => {
     const rule = classicalRulers[h.signIndex];
-    const rulerPt = byId[rule.id];
+    const rulerPt = byId.get(rule.id);
     const classicalPlacement = rulerPt ? `${rule.name}飞第${rulerPt.house}宫（${rulerPt.sign}）` : rule.name;
-    const modernPt = rule.modernId ? byId[rule.modernId] : undefined;
+    const modernPt = rule.modernId ? byId.get(rule.modernId) : undefined;
     const modernPlacement = modernPt ? `，现代共管${rule.modernName}飞第${modernPt.house}宫（${modernPt.sign}）` : '';
     return `第${h.house}宫（${houseDomains[h.house - 1].split('/')[0]}·${h.sign}）：古典宫主${classicalPlacement}${modernPlacement}`;
   });
   return [items.slice(0, 6).join('；'), items.slice(6, 12).join('；')].filter(Boolean).join('\n');
 }
 
-const dignityLabels = {
-  domicile: '入庙', exaltation: '曜升', triplicity: '三分', term: '埃及界', face: '面',
-  detriment: '失势', fall: '落陷', peregrine: '游走', mixed: '入庙–曜升混合',
-};
+const aspectNames = new Map<string, string>(natalAspectRules.map(([type, label]) => [type, label]));
 
-function formatClassicalDignities(data: Data, dignities: ClassicalDignities, detailed: boolean) {
+function formatClassicalDignities(names: Record<string, string>, dignities: ClassicalDignities, detailed: boolean) {
   const { planets, receptions, syzygy, almutenFiguris } = dignities;
-  const names = Object.fromEntries(data.points.map(({ id, name }) => [id, name]));
   const planetsText = planets.map(({ planet, score, details }) => {
     const breakdown = detailed ? `（${details.map(({ kind, points }) => `${dignityLabels[kind]}${points > 0 ? '+' : ''}${points}`).join('、')}）` : '';
     return `${names[planet]}${score}分${breakdown}`;
@@ -475,42 +454,48 @@ function formatClassicalDignities(data: Data, dignities: ClassicalDignities, det
     const pair = reception.mutual
       ? `${names[reception.first]}与${names[reception.second]}${reception.mutualTypes.map((type) => dignityLabels[type]).join('／')}互容`
       : reception.directions.map(({ host, guest, by }) => `${names[host]}以${by.map((type) => dignityLabels[type]).join('／')}接纳${names[guest]}`).join('；');
-    const aspect = natalAspectRules.find(([type]) => type === reception.aspect);
-    lines.push(`${pair}（${aspect ? aspect[1] : '无主要相位'}）`);
+    const aspect = reception.aspect && aspectNames.get(reception.aspect);
+    lines.push(`${pair}（${aspect || '无主要相位'}）`);
   }
   return lines.join('\n');
 }
 
-function buildAstrolabePatternRelations(data: Data, receptions: ClassicalDignities['receptions']): string {
-  const names = Object.fromEntries(data.points.map((p) => [p.id, p.name]));
-  const byId = Object.fromEntries(data.points.map((p) => [p.id, p]));
-  const mainSet = new Set(['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto']);
-  const mainAspects = data.aspects.filter((a) => mainSet.has(a.first) && mainSet.has(a.second));
-  const softTypes = new Set(['trine', 'sextile']);
-  const hardTypes = new Set(['square', 'opposition']);
-  const lines: string[] = [];
+const mainSet = new Set<string>(WESTERN_PLANETS);
+const softTypes = new Set(['trine', 'sextile']);
+const hardTypes = new Set(['square', 'opposition']);
+const personalIds = new Set(copy.personalPlanets);
+const pairKey = (first: string, second: string) => first < second ? `${first}:${second}` : `${second}:${first}`;
 
-  const softOutletsOf = (bodyId: string, exclude: Set<string>) =>
-    mainAspects
-      .filter((a) => softTypes.has(a.type) && (a.first === bodyId || a.second === bodyId))
-      .map((a) => {
-        const other = a.first === bodyId ? a.second : a.first;
-        return exclude.has(other) ? null : `${names[other]}（${a.name}，偏差${a.deviation.toFixed(2)}°）`;
-      })
-      .filter((item): item is string => Boolean(item));
+function buildAstrolabePatternRelations(
+  data: Data, receptions: ClassicalDignities['receptions'],
+  names: Record<string, string>, byId: ReadonlyMap<string, Data['points'][number]>,
+): string {
+  const softPairs = new Set<string>();
+  const hardAspects: Data['aspects'] = [];
+  type Contact = { other: string; aspect: Data['aspects'][number] };
+  const softByBody = new Map<string, Contact[]>();
+  const hardByBody = new Map<string, Contact[]>();
+  for (const aspect of data.aspects) {
+    const { first, second, type } = aspect;
+    if (!mainSet.has(first) || !mainSet.has(second)) continue;
+    const soft = softTypes.has(type);
+    if (!soft && !hardTypes.has(type)) continue;
+    if (soft) softPairs.add(pairKey(first, second));
+    else hardAspects.push(aspect);
+    const index = soft ? softByBody : hardByBody;
+    for (const [body, other] of first === second ? [[first, second]] : [[first, second], [second, first]]) {
+      const contacts = index.get(body) ?? [];
+      contacts.push({ other, aspect });
+      index.set(body, contacts);
+    }
+  }
 
-  const hardStimuliOf = (bodyId: string, exclude: Set<string>) =>
-    mainAspects
-      .filter((a) => hardTypes.has(a.type) && (a.first === bodyId || a.second === bodyId))
-      .map((a) => {
-        const other = a.first === bodyId ? a.second : a.first;
-        return exclude.has(other) ? null : `${names[other]}（${a.name}）`;
-      })
-      .filter((item): item is string => Boolean(item));
-
-  const hasReceptionBetween = (aId: string, bId: string) => {
-    const reception = receptions.find(({ first, second }) =>
-      (first === aId && second === bId) || (first === bId && second === aId));
+  const outlets = (body: string, exclude: ReadonlySet<string>, soft = true) =>
+    ((soft ? softByBody : hardByBody).get(body) ?? []).flatMap(({ other, aspect }) =>
+      exclude.has(other) ? [] : [`${names[other]}（${aspect.name}${soft ? `，偏差${aspect.deviation.toFixed(2)}°` : ''}）`]);
+  const receptionsByPair = indexBy(receptions, ({ first, second }) => pairKey(first, second));
+  const hasReceptionBetween = (first: string, second: string) => {
+    const reception = receptionsByPair.get(pairKey(first, second));
     if (!reception) return null;
     if (reception.mutual) return '双方互溶缓冲';
     const [{ host, guest }] = reception.directions;
@@ -519,105 +504,72 @@ function buildAstrolabePatternRelations(data: Data, receptions: ClassicalDigniti
 
   // 1. 相位格局的张力与出口
   const geometricPatterns = data.patterns.filter((p) => !['stellium_sign', 'stellium_house'].includes(p.type));
-  if (geometricPatterns.length) {
-    const patNotes = geometricPatterns.map((pattern) => {
-      const memberIds = new Set(pattern.members.map((m) => m.id));
-      const memberText = pattern.members.map((m) => m.name).join('、');
-      if (pattern.type === 't_square' && pattern.apex) {
-        const outlets = softOutletsOf(pattern.apex.id, memberIds);
-        return `T字刑（${memberText}）：顶点压力集中于${pattern.apex.name}（第${byId[pattern.apex.id]?.house ?? '?'}宫），外部和谐相位出口：${outlets.join('、') || '无外部拱/六合出口，压力须直接由顶点宫位转化'}`;
-      }
-      if (pattern.type === 'grand_cross') {
-        const outlets = pattern.members.flatMap((m) => softOutletsOf(m.id, memberIds).map((o) => `${m.name}→${o}`));
-        return `大十字（${memberText}）：四方双冲四刑高张力结构，外部和谐相位出口：${outlets.slice(0, 6).join('、') || '无外部拱/六合出口'}`;
-      }
-      if (pattern.type === 'yod' && pattern.apex) {
-        const outlets = softOutletsOf(pattern.apex.id, memberIds);
-        return `上帝之指（${memberText}）：双梅花相聚焦于顶点${pattern.apex.name}（第${byId[pattern.apex.id]?.house ?? '?'}宫），顶点外部和谐出口：${outlets.join('、') || '无外部拱/六合出口'}`;
-      }
-      if (pattern.type === 'kite') {
-        const opp = pattern.aspects.find((a) => a.type === 'opposition');
-        const axisText = opp ? `对冲中轴${names[opp.first]}–${names[opp.second]}` : '对冲中轴';
-        return `风筝（${memberText}）：大三角流畅能量经由${axisText}与双六合聚焦定向释放`;
-      }
-      if (pattern.type === 'grand_trine') {
-        const stimuli = pattern.members.flatMap((m) => hardStimuliOf(m.id, memberIds).map((s) => `${m.name}→${s}`));
-        return `大三角（${memberText}）：内部三拱能量流畅循环，外部刑冲驱动点：${stimuli.slice(0, 6).join('、') || '无外部刑冲刺激（易趋于惯性舒适区）'}`;
-      }
-      if (pattern.type === 'mystic_rectangle') {
-        return `神秘矩形（${memberText}）：双对冲张力由外围双拱双六合包络转化为可落地整合结构`;
-      }
-      return `${pattern.label}（${memberText}）`;
-    });
-    lines.push(`相位格局制衡：${patNotes.join('；')}。`);
-  } else {
-    lines.push('相位格局制衡：十大星体未成大三角/T字刑/大十字/风筝/上帝之指/神秘矩形等复合几何格局。');
-  }
-
-  // 2. 核心困难相位（刑/冲）的第三方调解与接纳缓冲
-  const personalIds = new Set(['sun', 'moon', 'mercury', 'venus', 'mars']);
-  const hardAspects = mainAspects
-    .filter((a) => hardTypes.has(a.type))
-    .sort((a, b) => {
-      const aPers = (personalIds.has(a.first) ? 1 : 0) + (personalIds.has(a.second) ? 1 : 0);
-      const bPers = (personalIds.has(b.first) ? 1 : 0) + (personalIds.has(b.second) ? 1 : 0);
-      return bPers - aPers || a.deviation - b.deviation;
-    })
-    .slice(0, 6);
-
-  if (hardAspects.length) {
-    const hardNotes = hardAspects.map((ha) => {
-      const mediators = [...mainSet].filter((cid) => {
-        if (cid === ha.first || cid === ha.second) return false;
-        const softToFirst = mainAspects.some((a) => softTypes.has(a.type) && ((a.first === cid && a.second === ha.first) || (a.second === cid && a.first === ha.first)));
-        const softToSecond = mainAspects.some((a) => softTypes.has(a.type) && ((a.first === cid && a.second === ha.second) || (a.second === cid && a.first === ha.second)));
-        return softToFirst && softToSecond;
+  const patNotes = geometricPatterns.map((pattern) => {
+    const memberIds = new Set(pattern.members.map((m) => m.id));
+    const { type, apex, label } = pattern;
+    const members = pattern.members.map((m) => m.name).join('、');
+    const templates = copy.patterns;
+    if ((type === 't_square' || type === 'yod') && apex) {
+      const { template, fallback } = templates[type];
+      return fillTemplate(template, {
+        members, apex: apex.name, house: byId.get(apex.id)?.house ?? '?',
+        outlets: outlets(apex.id, memberIds).join('、') || fallback,
       });
-      const rec = hasReceptionBetween(ha.first, ha.second);
-      const excludePair = new Set([ha.first, ha.second]);
-      const singleOutlets = mediators.length
-        ? []
-        : [...softOutletsOf(ha.first, excludePair).slice(0, 1).map((o) => `${names[ha.first]}→${o}`), ...softOutletsOf(ha.second, excludePair).slice(0, 1).map((o) => `${names[ha.second]}→${o}`)];
-      const bufferText = [
-        mediators.length ? `第三方调解星（拱/六合双联）：${mediators.map((id) => names[id]).join('、')}` : '',
-        rec ?? '',
-        !mediators.length && singleOutlets.length ? `单边和谐出口：${singleOutlets.join('、')}` : '',
-      ].filter(Boolean).join('；') || '无直接和谐出口或接纳缓冲';
-      return `${names[ha.first]}${ha.name}${names[ha.second]}（偏差${ha.deviation.toFixed(2)}°）→${bufferText}`;
-    });
-    lines.push(`核心困难相位与出口：${hardNotes.join('；')}。`);
-  } else {
-    lines.push('核心困难相位与出口：十大星体间未见容许度内的刑相或冲相。');
-  }
+    }
+    if (type === 'grand_cross' || type === 'grand_trine') {
+      const { template, fallback } = templates[type];
+      const outside = pattern.members.flatMap(({ id, name }) => outlets(id, memberIds, type === 'grand_cross').map((item) => `${name}→${item}`));
+      return fillTemplate(template, { members, outlets: outside.slice(0, 6).join('、') || fallback });
+    }
+    if (type === 'kite') {
+      const opp = pattern.aspects.find((a) => a.type === 'opposition');
+      const axis = opp ? `对冲中轴${names[opp.first]}–${names[opp.second]}` : '对冲中轴';
+      return fillTemplate(templates.kite, { members, axis });
+    }
+    return type === 'mystic_rectangle' ? fillTemplate(templates.mystic_rectangle, { members }) : `${label}（${members}）`;
+  });
+  const personalCount = ({ first, second }: Data['aspects'][number]) => Number(personalIds.has(first)) + Number(personalIds.has(second));
+  const strongestHardAspects = hardAspects.sort((a, b) => personalCount(b) - personalCount(a) || a.deviation - b.deviation).slice(0, 6);
 
-  // 3. 元素与模式失衡及宫位补位
-  const elemHouseMap: Record<string, number[]> = { 火: [1, 5, 9], 土: [2, 6, 10], 风: [3, 7, 11], 水: [4, 8, 12] };
-  const dominantElems = data.distributions.elements.filter((e) => e.members.length >= 4);
-  const weakElems = data.distributions.elements.filter((e) => e.members.length <= 1);
-  const elemParts: string[] = [];
-  if (dominantElems.length) {
-    elemParts.push(`主导元素：${dominantElems.map((e) => `${e.label}（${e.members.length}星：${e.members.map((m) => m.name).join('、')}）`).join('；')}`);
-  }
-  if (weakElems.length) {
-    const weakText = weakElems.map((e) => {
-      const compHouses = elemHouseMap[e.label];
-      const compStars = data.points
-        .filter((p) => mainSet.has(p.id) && compHouses.includes(p.house))
-        .map((p) => `${p.name}（第${p.house}宫）`);
-      return `${e.label}（${e.members.length}星${e.members.length ? `：${e.members[0].name}` : ''}；同元素对应${compHouses.join('/')}宫落星补位：${compStars.join('、') || '无'}）`;
+  const hardNotes = strongestHardAspects.map((ha) => {
+    const mediators = WESTERN_PLANETS.filter((cid) => {
+      if (cid === ha.first || cid === ha.second) return false;
+      return softPairs.has(pairKey(cid, ha.first)) && softPairs.has(pairKey(cid, ha.second));
     });
-    elemParts.push(`缺失/薄弱元素：${weakText.join('；')}`);
-  }
-  const dominantModes = data.distributions.modalities.filter((m) => m.members.length >= 5);
-  const missingModes = data.distributions.modalities.filter((m) => m.members.length === 0);
-  if (dominantModes.length) elemParts.push(`主导模式：${dominantModes.map((m) => `${m.label}（${m.members.length}星）`).join('、')}`);
-  if (missingModes.length) elemParts.push(`缺失模式：${missingModes.map((m) => `${m.label}（0星）`).join('、')}`);
-  lines.push(`元素与模式制衡：${elemParts.join('；') || '四元素与三模式分布相对均衡，无极端缺失或过载'}。`);
-
-  return lines.join('\n');
+    const rec = hasReceptionBetween(ha.first, ha.second);
+    const excludePair = new Set([ha.first, ha.second]);
+    const singleOutlets = mediators.length
+      ? []
+      : [...outlets(ha.first, excludePair).slice(0, 1).map((o) => `${names[ha.first]}→${o}`), ...outlets(ha.second, excludePair).slice(0, 1).map((o) => `${names[ha.second]}→${o}`)];
+    const bufferText = [
+      mediators.length ? `第三方调解星（拱/六合双联）：${mediators.map((id) => names[id]).join('、')}` : '',
+      rec ?? '',
+      !mediators.length && singleOutlets.length ? `单边和谐出口：${singleOutlets.join('、')}` : '',
+    ].filter(Boolean).join('；') || '无直接和谐出口或接纳缓冲';
+    return `${names[ha.first]}${ha.name}${names[ha.second]}（偏差${ha.deviation.toFixed(2)}°）→${bufferText}`;
+  });
+  const elemParts = kvLines([
+    ['主导元素', data.distributions.elements.filter(({ members }) => members.length >= 4)
+      .map(({ label, members }) => `${label}（${members.length}星：${members.map(({ name }) => name).join('、')}）`).join('；')],
+    ['缺失/薄弱元素', data.distributions.elements.filter(({ members }) => members.length <= 1).map(({ label, members }) => {
+      const houses = elementHouses[label];
+      const stars = data.points.filter((p) => mainSet.has(p.id) && houses.includes(p.house))
+        .map(({ name, house }) => `${name}（第${house}宫）`);
+      return `${label}（${members.length}星${members.length ? `：${members[0].name}` : ''}；同元素对应${houses.join('/')}宫落星补位：${stars.join('、') || '无'}）`;
+    }).join('；')],
+    ['主导模式', data.distributions.modalities.filter(({ members }) => members.length >= 5)
+      .map(({ label, members }) => `${label}（${members.length}星）`).join('、')],
+    ['缺失模式', data.distributions.modalities.filter(({ members }) => members.length === 0)
+      .map(({ label }) => `${label}（0星）`).join('、')],
+  ]);
+  return [
+    patNotes.length ? `相位格局制衡：${patNotes.join('；')}。` : astrolabeDataTables.noGeometricPatterns,
+    hardNotes.length ? `核心困难相位与出口：${hardNotes.join('；')}。` : astrolabeDataTables.noHardAspects,
+    `元素与模式制衡：${elemParts.join('；') || '四元素与三模式分布相对均衡，无极端缺失或过载'}。`,
+  ].join('\n');
 }
 
-function buildAstrolabeCompactProfection(data: Data, question: string, legacy = false, referenceTime?: string): string {
+function buildAstrolabeCompactProfection(data: Data, question: string, referenceTime?: string, timingMode?: FortuneTimingMode): string {
   const birth = data.input.birth;
   const birthYear = birth.year;
   const civil = profectionCivilClock(birth);
@@ -630,7 +582,7 @@ function buildAstrolabeCompactProfection(data: Data, question: string, legacy = 
   const refYear = refWall === undefined ? undefined : new Date(refWall).getUTCFullYear();
   // Encode the native civil date for the scope parser, which reads timestamps in UTC+8.
   const scope = inferFortuneScope(question, refYear,
-    refWall === undefined ? undefined : refWall - BEIJING_TIMEZONE_HOURS * HOUR_MS, birthYear);
+    refWall === undefined ? undefined : refWall - BEIJING_TIMEZONE_HOURS * HOUR_MS, birthYear, timingMode);
   if (scope.granularity === 'natal') return '';
   const questionInstants = Array.from(
     question.matchAll(/\b(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})\b/gi),
@@ -644,8 +596,7 @@ function buildAstrolabeCompactProfection(data: Data, question: string, legacy = 
     ? [scope.months[1]!] : scope.months;
   const flowYear = flowProfection?.status === 'calculated' ? flowWall?.getUTCFullYear() : undefined;
   const focusMonth = scope.focus === 'short-term' ? undefined : months[0];
-  const focusYear = legacy ? scope.referenceYear
-    : dates[0]?.year ?? focusMonth?.year ?? scope.explicitYears[0] ?? flowYear ?? scope.referenceYear;
+  const focusYear = dates[0]?.year ?? focusMonth?.year ?? scope.explicitYears[0] ?? flowYear ?? scope.referenceYear;
   const targetYears = [...new Set([...scope.years, focusYear])].filter((y) => y >= birthYear).sort((a, b) => a - b);
   if (!targetYears.length) targetYears.push(Math.max(scope.referenceYear, birthYear));
   while (targetYears.length < 3) targetYears.push(targetYears[targetYears.length - 1]! + 1);
@@ -659,25 +610,17 @@ function buildAstrolabeCompactProfection(data: Data, question: string, legacy = 
   const ascSignIndex = zodiacSignIndex(data.angles.find(({ id }) => id === 'asc')!.longitude);
   const atAge = (age: number) => {
     const houseNum = (age % 12) + 1;
-    const signIndex = legacy ? data.houses[houseNum - 1]!.signIndex : (ascSignIndex + (age % 12)) % 12;
+    const signIndex = (ascSignIndex + (age % 12)) % 12;
     return { age, houseNum, sign: signs[signIndex], ruler: classicalRulers[signIndex] };
   };
   const ageAt = (timestamp: number) => Math.max(0, calendarProfectionAge(natalTs, timestamp, birth).years);
-  const current = !legacy && refTs !== undefined ? atAge(ageAt(refTs)) : undefined;
-  const inYear = (wall: number, year: number) => {
-    const target = new Date(wall);
-    const month = target.getUTCMonth();
-    target.setUTCFullYear(year);
-    if (target.getUTCMonth() !== month) target.setUTCDate(0);
-    return target.getTime();
-  };
+  const current = refTs !== undefined ? atAge(ageAt(refTs)) : undefined;
   type ProfectionEntry = ReturnType<typeof atAge> & { year: number; birthday?: string; afterBirthday?: ReturnType<typeof atAge> };
   const flowTarget: ProfectionEntry | undefined = flowProfection?.status === 'calculated' && flowYear !== undefined
     ? { year: flowYear, age: flowProfection.ageYears, houseNum: flowProfection.annual.house,
       sign: flowProfection.annual.signZh, ruler: classicalRulers[flowProfection.annual.signIndex] }
     : undefined;
   const profectFor = (year: number, date?: TargetDate, month?: TargetMonth, instant?: number): ProfectionEntry => {
-    if (legacy) return { year, ...atAge(year - birthYear) };
     if (date) {
       const timestamp = instant ?? questionInstants.find(({ rawYmd }) => rawYmd === dateKey(date))?.ts
         ?? (flowWall?.getUTCFullYear() === year && flowWall.getUTCMonth() + 1 === date.month && flowWall.getUTCDate() === date.day
@@ -689,14 +632,14 @@ function buildAstrolabeCompactProfection(data: Data, question: string, legacy = 
       const end = civil.fromWall(Date.UTC(year, month.month, 1));
       const first = atAge(ageAt(start));
       const last = atAge(ageAt(end - 1000));
-      const anniversary = year === birthYear ? natalTs : civil.fromWall(inYear(natalWall, year));
+      const anniversary = year === birthYear ? natalTs : civil.fromWall(anniversaryAt(natalWall, year));
       return { year, ...first, ...(anniversary >= start && anniversary < end && {
         birthday: new Date(civil.toWall(anniversary)).toISOString().slice(0, 19), afterBirthday: last,
       }) };
     }
     if (current && year === scope.referenceYear) return { year, ...current };
     if (flowTarget?.year === year) return flowTarget;
-    const timestamp = civil.fromWall(inYear(refWall ?? natalWall, year));
+    const timestamp = civil.fromWall(anniversaryAt(refWall ?? natalWall, year));
     return { year, ...atAge(ageAt(timestamp)) };
   };
 
@@ -712,7 +655,7 @@ function buildAstrolabeCompactProfection(data: Data, question: string, legacy = 
     .join('｜')}`;
   const boundaries = entries.flatMap((e) => e.birthday ? [`生日切换（出生地当地时间）：${e.birthday} 起为${describe(e.afterBirthday!)}。`] : []);
   const isTargetDate = (target: TargetDate | TargetMonth): target is TargetDate => 'day' in target;
-  const targets = legacy || scope.focus === 'short-term' ? [] : dates.length ? dates : months;
+  const targets = scope.focus === 'short-term' ? [] : dates.length ? dates : months;
   const seenInstants = new Set<number>();
   const expandedTargets = targets.flatMap<{ target: TargetDate | TargetMonth; instant?: number }>((target) => {
     if (!isTargetDate(target) || !questionInstants.length) return [{ target }];
@@ -735,7 +678,7 @@ function buildAstrolabeCompactProfection(data: Data, question: string, legacy = 
   const questionTargetLines = datedEntries.map(({ target, entry }) =>
     `推运目标：${target.year}年${target.month}月${isTargetDate(target) ? `${target.day}日` : ''} ${describe(entry)}`);
 
-  const sameYearFlow = !legacy && flowTarget?.year === refYear && flowTs !== refTs ? flowTarget : undefined;
+  const sameYearFlow = flowTarget?.year === refYear && flowTs !== refTs ? flowTarget : undefined;
   const flowIsFocus = sameYearFlow && !dates[0] && !focusMonth && !scope.explicitYears[0];
   const focus = flowIsFocus ? sameYearFlow : entries.find((e) => e.year === focusYear) ?? entries[0]!;
   const sunLon = data.points.find((p) => p.id === 'sun')?.longitude ?? 0;
@@ -773,7 +716,7 @@ function buildAstrolabeCompactProfection(data: Data, question: string, legacy = 
   return [chainLine, ...boundaries, ...questionTargetLines, flowLine, currentLine, detailLine].filter(Boolean).join('\n');
 }
 
-export function renderAstrolabeIndependentData(data: Data & Partial<Pick<IndependentData, 'classicalDignities'>>, question: string, options?: Input['prompt'], renderOptions?: { includePeriod?: boolean; includeQuestion?: boolean; legacyProfection?: boolean; referenceTime?: string }) {
+export function renderAstrolabeIndependentData(data: Data & Partial<Pick<IndependentData, 'classicalDignities'>>, question: string, options?: Input['prompt'], renderOptions?: { includePeriod?: boolean; includeQuestion?: boolean; timingMode?: FortuneTimingMode; referenceTime?: string }) {
   const sunLon = data.points.find((p) => p.id === 'sun')?.longitude ?? 0;
   const location = (item: { name: string; sign: string; degreeInSign: number; house: number }) => `${item.name}${item.sign}${item.degreeInSign.toFixed(2)}°，第${item.house}宫`;
   const pointLocation = (item: Data['points'][number]) => `${location(item)}${formatPointDignityAndSolar(item, sunLon)}`;
@@ -788,7 +731,8 @@ export function renderAstrolabeIndependentData(data: Data & Partial<Pick<Indepen
       `互溶结构：${names[first]}与${names[second]}${mutualTypes.map((type) => dignityLabels[type]).join('／')}互溶`) : []),
   ];
   const patternText = patternLines.join('\n');
-  const houseRulerText = buildHouseRulerLines(data);
+  const byId = indexBy(data.points, (point) => point.id);
+  const houseRulerText = buildHouseRulerLines(data.houses, byId);
   const schools = options?.schools?.map((school) => ({ modern: '现代占星：结合星体、星座、宫位和相位讨论心理与生活议题。', traditional: '传统占星：结合昼夜盘与已列尊贵状态，不补造未计算的主星规则。', hellenistic: '希腊古典：结合昼夜星体阵营、整宫主星及福点等阿拉伯点定位论断。', timing: data.flow ? '时机：依据已列参考瞬时推运，不能将快照当作整个周期。' : '时机：本盘未计算运限，不能据此断定具体时间。' })[school]).join('\n');
   const flowText = data.flow ? (() => {
     const flow = data.flow;
@@ -825,32 +769,39 @@ export function renderAstrolabeIndependentData(data: Data & Partial<Pick<Indepen
   ].filter(Boolean);
   const digestLines = buildMethodSituationDigest('astrolabe', data, question);
   const natalWarnings = formatAstroChartWarnings(data.warnings);
+  const evidence = formatSections([
+    { title: '本命相位', lines: [aspectText || '未发现符合阈值的相位。'] },
+    { title: '十大星体分布', lines: [
+      `元素：${distribution(data.distributions.elements)}`,
+      `模式：${distribution(data.distributions.modalities)}`,
+      `逆行：${data.distributions.retrograde.map((item) => item.name).join('、') || '无'}`,
+    ] },
+    { title: '十大星体格局', lines: [patternText || '按当前相位及星群规则未发现格局。'] },
+  ]);
   const text = [`【西洋星盘本命】\n${birthMeta.length ? `${birthMeta.join('；')}；` : ''}出生 UTC ${data.basis.utcDateTime}；${formatAstroHouseSystem(data.basis.houseSystem)}宫位制；${data.basis.dayChart ? '昼盘' : '夜盘'}。`,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     `【星体与计算点】\n${pointItems.join('；')}`,
-    dignities ? formatClassicalDignities(data, dignities, options?.schools?.some((school) => school === 'traditional' || school === 'hellenistic') ?? false) : '',
+    dignities ? formatClassicalDignities(names, dignities, options?.schools?.some((school) => school === 'traditional' || school === 'hellenistic') ?? false) : '',
     `【四轴与宫首】\n${data.angles.map(location).join('；')}\n${data.houses.map((item) => `${item.house}宫${item.sign}${item.degreeInSign.toFixed(2)}°`).join('；')}`,
     `【十二宫宫主星与飞宫】\n${houseRulerText}`,
-    `【本命相位】\n${aspectText || '未发现符合阈值的相位。'}`,
-    `【十大星体分布】\n元素：${distribution(data.distributions.elements)}\n模式：${distribution(data.distributions.modalities)}\n逆行：${data.distributions.retrograde.map((item) => item.name).join('、') || '无'}`, 
-    `【十大星体格局】\n${patternText || '按当前相位及星群规则未发现格局。'}`,
-    `【相位格局与能量制衡关系】\n${buildAstrolabePatternRelations(data, receptions)}`,
+    evidence,
+    `【相位格局与能量制衡关系】\n${buildAstrolabePatternRelations(data, receptions, names, byId)}`,
     (() => {
-      const prof = buildAstrolabeCompactProfection(data, question, renderOptions?.legacyProfection, renderOptions?.referenceTime);
+      const prof = buildAstrolabeCompactProfection(data, question, renderOptions?.referenceTime, renderOptions?.timingMode);
       return prof ? `【小限与年运窗口（压平精要）】\n${prof}` : '';
     })(),
     flowText,
     formatSchoolAlgorithmSection(evaluateAstrolabeSchoolAlgorithms(data, options?.schools)),
-    schools ? `【解读口径】\n${schools}` : '', options?.topic ? `【关注主题】\n${topicLabels[options.topic]}` : '',
+    schools ? `【解读口径】\n${schools}` : '', options?.topic ? `【关注主题】\n${ASTROLOGY_TOPIC_LABELS[options.topic]}` : '',
     formatAstrolabeClassics(options?.includeClassics),
     `【任务】\n依据列出的盘面解释问题，区分计算事实与占星诠释；对缺失资料明确说明，不虚构未提供的动态运限。`,
     `【限制】\n${data.limitations.join('\n')}${natalWarnings.length ? `\n星历提醒：${natalWarnings.join('；')}` : ''}`,
     renderOptions?.includeQuestion !== false ? `【问题】\n${question}` : ''].filter(Boolean).join('\n\n');
   return { text };
 }
-export async function calculateStandaloneNatal(source: AstrolabeSource, context?: RuntimeContext, compat?: CompatOptions): Promise<IndependentData> {
-  const data = await calculateAstrolabeIndependentData(source, context, undefined, compat);
-  // Publish metadata in the summary while preserving historical data fingerprints.
+export async function calculateStandaloneNatal(source: AstrolabeSource, context?: RuntimeContext): Promise<IndependentData> {
+  const data = await calculateAstrolabeIndependentData(source, context, undefined);
+  // Publish the day-night basis in the summary while preserving the chart data shape.
   const basis = { ...data.basis, dayNightBasis: NATAL_DAY_NIGHT_BASIS };
   return {
     ...data,
@@ -859,10 +810,9 @@ export async function calculateStandaloneNatal(source: AstrolabeSource, context?
   };
 }
 
-export async function astrolabeIndependent(input: Input, context?: RuntimeContext, compat?: CompatOptions | boolean, legacyAsiaShanghaiDst?: boolean) {
+export async function astrolabeIndependent(input: Input, context?: RuntimeContext, { timingMode }: FortuneTimingOptions = {}) {
   const currentTime = input.currentTime ?? new Date().toISOString();
-  const data = await calculateStandaloneNatal(input, context, typeof compat === 'object' ? compat
-    : compat || legacyAsiaShanghaiDst ? { legacyWholeSign: compat, legacyAsiaShanghaiDst } : undefined);
+  const data = await calculateStandaloneNatal(input, context);
   return {
     // Keep the clock used for natal-only profections in the calculation envelope.
     currentTime,
@@ -873,32 +823,15 @@ export async function astrolabeIndependent(input: Input, context?: RuntimeContex
       dayNightBasis: { natal: NATAL_DAY_NIGHT_BASIS, planetaryHour: PLANETARY_HOUR_DAY_NIGHT_BASIS },
       classicalDignityScoring: CLASSICAL_DIGNITY_SCORING,
     },
-    prompt: renderAstrolabeIndependentData(data, input.question, input.prompt, { referenceTime: currentTime }),
+    prompt: renderAstrolabeIndependentData(data, input.question, input.prompt, { referenceTime: currentTime, timingMode }),
   };
 }
-export async function promptForSavedAstrolabeIndependent(data: unknown, source: AstrolabeSource, question: string, options?: Input['prompt'], context?: RuntimeContext, referenceTime?: string) {
-  const saved = data as Partial<IndependentData> | null;
-  const { resolved, clock } = resolveNatalClock(source.birth);
-  const legacyDst = matchesChinaHistoricalDstOffset(source.birth.timeZoneId, resolved.timezone, saved?.basis?.timezone);
-  const timezone = legacyDst ? 9 : resolved.timezone;
-  const mismatch = () => new Error('星盘与保存的出生资料不一致。');
-  if (!sameJsonValue(saved?.input, natalInput(source), 1e-9) || saved?.basis?.utcDateTime !== resolved.utcDateTime
-    || saved.basis.timezone !== timezone || !sameJsonValue(saved.basis.julianDay, resolved.utcTimestamp / 86_400_000 + 2_440_587.5, 1e-9)
-    || !sameJsonValue(saved.basis.coordinates, { latitude: source.birth.latitude, longitude: source.birth.longitude,
-      accuracy: source.birth.coordinateAccuracy ?? 'unspecified' }, 1e-9)
-    || saved.basis.requestedHouseSystem !== (source.options?.houseSystem ?? 'placidus')) throw mismatch();
-  const corrected = await correctBirthClock(clock, { utcTimestamp: resolved.utcTimestamp, timezone });
-  const legacyUnwrappedClock = corrected.dateLineDays !== 0
-    && sameJsonValue(saved.basis.trueSolarTimeCorrection, legacyUnwrappedBirthClock(corrected).correction, 1e-9);
-  if (!legacyUnwrappedClock && !sameJsonValue(saved.basis.trueSolarTimeCorrection, corrected.correction ?? null, 1e-9)) throw mismatch();
-
-  const birthClock = { legacyAsiaShanghaiDst: legacyDst, legacyUnwrappedClock };
-  const expected = await calculateStandaloneNatal(source, context, birthClock);
-  const rendered = sameJsonValue(data, expected, 1e-9) ? expected
-    : await (await import('./astrolabe-compat')).verifyHistoricalAstrolabe(data, source, expected, context, birthClock);
-  if (!rendered) {
-    throw mismatch();
-  }
+export async function promptForSavedAstrolabeIndependent(data: unknown, source: AstrolabeSource, question: string, options?: Input['prompt'], context?: RuntimeContext, referenceTime?: string, timingMode?: FortuneTimingMode) {
+  const birth = resolveNatalClock(source.birth).resolved;
+  const saved = data as { basis?: { utcDateTime?: unknown } } | null;
+  if (saved?.basis?.utcDateTime !== new Date(birth.utcTimestamp).toISOString()) throw new Error('星盘与保存的出生资料不一致。');
+  const expected = await calculateStandaloneNatal(source, context);
+  if (!sameJsonValue(data, expected, 1e-9)) throw new Error('星盘与保存的出生资料不一致。');
   const fallback = source.prompt ? { ...source.prompt, includeClassics: false } : undefined;
-  return renderAstrolabeIndependentData(rendered, question, options ?? fallback, { referenceTime });
+  return renderAstrolabeIndependentData(expected, question, options ?? fallback, { referenceTime, timingMode });
 }

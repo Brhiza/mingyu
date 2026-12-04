@@ -1,17 +1,13 @@
 import type { z } from 'zod';
-import type { baziZiweiIndependentInput } from '../schema';
-import type { RuntimeContext } from '../runtime-context';
-import { calculateBaziIndependentData, projectLegacyBaziFortune } from './bazi';
-import { calculateUnknownBaziTime, resolveUnknownBaziSegments } from './bazi/unknown-time';
+import type { baziZiweiIndependentInput } from '../schemas/index';
+import type { RuntimeContext } from '../core/runtime-context';
+import { calculateBaziIndependentData } from './bazi';
 import { resolveBaziDayHour } from './bazi/pillars';
 import { resolveBaziRules } from './defaults';
-import { sameJsonValue } from '../json-value';
-import { sameSavedBaziData } from './bazi/natal-facts';
-import { calculateZiweiIndependentData, formatZiweiStarLabel, legacyZiweiSnapshotOptions, type ZiweiCalculationOptions, type ZiweiExactData, selectZiweiClassicsForPalaces } from './ziwei';
-import { birthSolarDateLineDays, correctBirthClock, isChinaHistoricalDstZone, chinaDstAdvisoryText, legacyChinaDstAdvisoryText, legacyUnwrappedBirthClock, isLunarDateDiscrepancyWarning } from './birth-time';
-import { civilDateTimeToUtcTimestamp, formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './huangji/civil-time';
-import { buildZiweiAstrolabe, buildZiweiHoroscope } from './ziwei/chart';
-import { dedupeExcerpts, formatClassicExcerpts, selectBaziClassics } from './classics';
+import { sameJsonValue } from '../core/json-value';
+import { calculateZiweiIndependentData, formatZiweiStarLabel, selectZiweiClassicsForPalaces } from './ziwei';
+import { isLunarDateDiscrepancyWarning } from './birth-time';
+import { dedupeExcerpts, formatClassicExcerpts, selectBaziClassics } from './classics/index';
 import { baziSchools } from './bazi/prompt-options';
 import { summarizeClimate } from './bazi/climate';
 import { summarizeClimateDecision } from './bazi/climate-decision';
@@ -20,11 +16,11 @@ import { formatUsefulGod } from './bazi/useful-god';
 import { formatPatternEvidence } from './bazi/pattern-evidence';
 import { formatFortuneShensha } from './bazi/fortune-shensha';
 import { formatBaziShensha, formatBaziShenshaHits, partitionBaziShensha } from './bazi/shensha';
-import { formatNatalFlying, formatScopeMutagens, locateScopeMutagens } from './ziwei-flying';
+import { formatNatalFlying, formatScopeMutagens } from './ziwei-flying';
 import { evaluateBaziZiweiCorroboration, evaluateBaziZiweiTiming, formatCorroborationSection, formatCrossSystemBalanceSection, type BaziZiweiCorroborationResult } from './bazi-ziwei-corroboration';
 import { assertAlignedBaziZiweiCharts } from './bazi-ziwei-alignment';
 import { buildMethodSituationDigest } from './situation-digest';
-import { DomainError } from '../domain-error';
+import { DomainError } from '../core/domain-error';
 
 type Input = z.infer<typeof baziZiweiIndependentInput>;
 type Source = Pick<Input, 'birth' | 'gender' | 'referenceTime' | 'ziweiRules' | 'prompt'>;
@@ -44,73 +40,11 @@ type Position = 'year' | 'month' | 'day' | 'hour';
 const labels: Record<Position, string> = { year: '年', month: '月', day: '日', hour: '时' };
 const ziweiSchools = { sanhe: '三合：核对命身宫与三方四正所列星曜及吉煞成败。', feixing: '飞星：核对本命宫干化星、落宫与离心/向心自化，以及已列运限四化落点（逐宫运限飞化按本命宫干映射参断）。', sihua: '四化：分别核对生年和所列运限的四化及我宫/他宫归属。', zhongzhou: '中州：核对对宫借星、双星组合、邻宫夹辅与运限流曜。' } as const;
 
-type UnwrappedClock = {
-  wall: ReturnType<typeof getCivilDateTimeAtFixedOffset>;
-  correction: NonNullable<Awaited<ReturnType<typeof correctBirthClock>>['correction']>;
-};
-type UnwrappedExactClock = UnwrappedClock & {
-  birth: Source['birth'];
-  originalBaziBasis: NonNullable<Awaited<ReturnType<typeof calculateBaziIndependentData>>['chart']>['basis'];
-  originalZiwei: ZiweiExactData;
-};
-
-function hasDateLineReference(ziwei: ZiweiExactData, longitude: number) {
-  return Boolean(ziwei.reference && birthSolarDateLineDays(longitude, ziwei.reference.timezone));
-}
-
-async function unwrappedZiweiReference(ziwei: ZiweiExactData, original: ZiweiExactData, natalWall: UnwrappedClock['wall'], options?: ZiweiCalculationOptions): Promise<ZiweiExactData['reference']> {
-  const { reference } = original;
-  if (!reference) return null;
-  const { utcTimestamp, timezone, localDateTime, lunarDateWarning } = reference;
-  const { birth, gender } = original.input;
-  const birthTimestamp = Date.parse(original.basis.utcDateTime);
-  const corrected = legacyUnwrappedBirthClock(await correctBirthClock({ ...birth, ...natalWall }, { utcTimestamp, timezone }));
-  const wall = getCivilDateTimeAtFixedOffset(new Date(corrected.timestamp), timezone);
-  const timeIndex = Math.floor((wall.hour + 1) / 2);
-  const { rules, timeIndex: birthIndex } = ziwei.basis;
-  const mutagenTable = options?.legacyQuanshu && rules.mutagenSchool === 'quanshu' ? 'legacy-quanshu' : rules.mutagenSchool;
-  const chart = buildZiweiAstrolabe({ solarDate: natalWall, timeIndex: birthIndex, gender, rules,
-    solarTermTimestamp: birthTimestamp, mutagenTable, legacyPrimaryVoidOnly: options?.legacyPrimaryVoidOnly });
-  const horoscope = buildZiweiHoroscope(chart, wall, timeIndex, {
-    solarTermTimestamp: utcTimestamp, mutagenTable,
-    birthCivilDate: getCivilDateTimeAtFixedOffset(new Date(birthTimestamp), original.basis.timezone),
-    referenceCivilDate: getCivilDateTimeAtFixedOffset(new Date(utcTimestamp), timezone),
-  });
-  const layers = Object.fromEntries((['decadal', 'yearly', 'monthly', 'daily', 'hourly', 'age'] as const).map((scope) => {
-    const { index, name, heavenlyStem, earthlyBranch, palaceNames, mutagen, stars } = horoscope[scope];
-    return [scope, { index, name, heavenlyStem, earthlyBranch, palaceNames, mutagen,
-      mutagenPlacements: locateScopeMutagens(ziwei.natal.palaces, horoscope[scope]),
-      ...(scope === 'age' ? { nominalAge: horoscope.age.nominalAge } : {}),
-      ...(stars ? { stars: stars.map((group) => group.map(({ name, type, scope, brightness, mutagen }) => ({
-        name, type, scope, ...(brightness ? { brightness } : {}), ...(mutagen ? { mutagen } : {}),
-      }))) } : {}) }];
-  })) as typeof reference.layers;
-  return { utcTimestamp, timezone, localDateTime, timeIndex,
-    calculationIndex: rules.dayDivide === 'current' && timeIndex === 12 ? 0 : timeIndex,
-    lunarDate: horoscope.lunarDate, layers, decadalPeriod: { kind: horoscope.decadal.kind, range: horoscope.decadal.range },
-    monthLabel: horoscope.monthly.monthLabel, ...(lunarDateWarning ? { lunarDateWarning } : {}) };
-}
-
-async function restoreUnwrappedZiweiClock(ziwei: ZiweiExactData, original: ZiweiExactData, clock: UnwrappedClock, options?: ZiweiCalculationOptions): Promise<ZiweiExactData> {
-  const reference = await unwrappedZiweiReference(ziwei, original, clock.wall, options);
-  return { ...ziwei, input: original.input,
-    basis: { ...ziwei.basis, timezone: original.basis.timezone, localDateTime: original.basis.localDateTime, trueSolarCorrection: clock.correction },
-    reference, limitations: [...new Set([...ziwei.limitations, ...(reference?.lunarDateWarning ? [reference.lunarDateWarning] : [])])] };
-}
-
-async function calculateData(input: Source, context?: RuntimeContext, options?: ZiweiCalculationOptions, unwrapped?: UnwrappedExactClock) {
+async function calculateData(input: Source, context?: RuntimeContext) {
   const source = { birth: input.birth, gender: input.gender, ...(input.referenceTime ? { referenceTime: input.referenceTime } : {}), ...(input.ziweiRules ? { ziweiRules: input.ziweiRules } : {}), ...(input.prompt ? { prompt: input.prompt } : {}) };
-  const birth = unwrapped?.birth ?? source.birth;
-  const exact = birth.clock.kind === 'exact';
-  let bazi = await calculateBaziIndependentData({ birth, gender: source.gender, ...(exact && source.referenceTime ? { referenceTime: source.referenceTime } : {}) }, context, false, undefined, options);
-  let ziwei = await calculateZiweiIndependentData({ birth, gender: source.gender, referenceTime: unwrapped ? undefined : source.referenceTime, rules: source.ziweiRules }, undefined, undefined, undefined, options);
-  if (unwrapped && source.birth.clock.kind === 'exact' && bazi.chart && !('unknown' in ziwei)) {
-    const { originalBaziBasis, originalZiwei, correction, wall } = unwrapped;
-    bazi = { ...bazi, input: { ...bazi.input, birth: source.birth },
-      chart: { ...bazi.chart, input: { ...source.birth, clock: source.birth.clock },
-        basis: { ...originalBaziBasis, calculationClock: wall, trueSolar: correction } } };
-    ziwei = await restoreUnwrappedZiweiClock(ziwei, originalZiwei, unwrapped, options);
-  }
+  const { birth, gender, referenceTime } = source;
+  const bazi = await calculateBaziIndependentData({ birth, gender, ...(birth.clock.kind === 'exact' && referenceTime ? { referenceTime } : {}) }, context);
+  const ziwei = await calculateZiweiIndependentData({ birth, gender, referenceTime, rules: source.ziweiRules });
   return assembleData(source, bazi, ziwei);
 }
 
@@ -128,105 +62,6 @@ function assembleData(source: Source, bazi: Awaited<ReturnType<typeof calculateB
     limitations: ['两套体系共用真实出生瞬时，但干支、历法与时区分界口径可能不同，不能强行认定结果相同。', '八字旺衰、化气、曲直、从儿及普通格局成败为所列条件模型；紫微本命宫干四化、本命格局及所列运限四化落点均已展开，跨层逐宫飞化按本命宫干映射参断。', '不确定出生时只比较真实时间有交集的候选；八字精确起运和岁运未计算，候选首秒不是确定出生时刻。', '跨体系并列证据不等于独立验证或对现实结果的保证。', ...new Set(calendarWarnings)] };
 }
 type Data = Awaited<ReturnType<typeof calculateData>>;
-
-function unwrappedSnapshotClock(source: Source, saved: Partial<Data> | null, expected: Data): UnwrappedExactClock | undefined {
-  const basis = expected.charts.bazi.chart?.basis;
-  const ziwei = expected.charts.ziwei;
-  const savedBazi = saved?.charts?.bazi?.chart?.basis;
-  const savedZiwei = saved?.charts?.ziwei;
-  if (source.birth.clock.kind !== 'exact' || !basis?.trueSolar || 'unknown' in ziwei || !savedZiwei || typeof savedZiwei !== 'object' || 'unknown' in savedZiwei
-    || savedBazi?.utcTimestamp !== basis.utcTimestamp || savedZiwei.basis?.utcDateTime !== ziwei.basis.utcDateTime) return;
-  const dateLineDays = birthSolarDateLineDays(basis.trueSolar.longitude, basis.timezone);
-  if (!dateLineDays) return;
-  const timestamp = civilDateTimeToUtcTimestamp(basis.calculationClock, basis.timezone);
-  const legacy = legacyUnwrappedBirthClock({ timestamp, correction: basis.trueSolar, dateLineDays });
-  const wall = getCivilDateTimeAtFixedOffset(new Date(legacy.timestamp), basis.timezone);
-  if (!legacy.correction || !sameJsonValue(savedBazi.calculationClock, wall)
-    || !sameJsonValue(savedBazi.trueSolar, legacy.correction, 1e-9)
-    || savedZiwei.basis.correctedLocalDateTime !== formatCivilDateTime(wall)
-    || !sameJsonValue(savedZiwei.basis.trueSolarCorrection, legacy.correction, 1e-9)) return;
-  // Resolve the same UTC instant at a fixed offset that leaves the apparent solar date unwrapped.
-  // Both engines use that solar date for natal facts; the result carries the original civil metadata.
-  const birth = unwrappedExactBirth(basis.utcTimestamp, basis.trueSolar.longitude, dateLineDays);
-  return { birth, wall, correction: legacy.correction, originalBaziBasis: basis, originalZiwei: ziwei };
-}
-
-function unwrappedExactBirth(timestamp: number, longitude: number, dateLineDays: number) {
-  const timezone = dateLineDays > 0 ? 11 : -8;
-  const { year, month, day, hour, minute, second } = getCivilDateTimeAtFixedOffset(new Date(timestamp), timezone);
-  return { year, month, day, clock: { kind: 'exact' as const, hour, minute, second }, timezone, timeStandard: 'true-solar' as const, longitude };
-}
-
-function unwrappedCandidateWalls(saved: Partial<Data> | null, expected: Data) {
-  const { ziwei } = expected.charts;
-  const { longitude, timeStandard } = expected.input.birth;
-  const savedZiwei = saved?.charts?.ziwei;
-  if (timeStandard !== 'true-solar' || longitude === undefined || !('unknown' in ziwei)
-    || !savedZiwei || typeof savedZiwei !== 'object' || !('unknown' in savedZiwei)) return;
-  const archived = savedZiwei.unknown?.candidates;
-  const { candidates } = ziwei.unknown;
-  if (!Array.isArray(archived) || archived.length !== candidates.length) return;
-  let changed = false;
-  const walls = candidates.map(({ chart, correctedStart, timezone }) => {
-    const days = birthSolarDateLineDays(longitude, timezone);
-    changed ||= Boolean(days) || hasDateLineReference(chart, longitude);
-    if (!days) return correctedStart;
-    const timestamp = civilDateTimeToUtcTimestamp(correctedStart, timezone) - days * 86_400_000;
-    return getCivilDateTimeAtFixedOffset(new Date(timestamp), timezone);
-  });
-  if (changed && walls.every((wall, index) => sameJsonValue(wall, archived[index]?.correctedStart))) return walls;
-}
-
-async function replayUnwrappedCandidates(expected: Data, walls: NonNullable<ReturnType<typeof unwrappedCandidateWalls>>,
-  context?: RuntimeContext, options?: ZiweiCalculationOptions) {
-  const { input: source, charts: { bazi, ziwei } } = expected;
-  if (!bazi.unknown || !('unknown' in ziwei)) return;
-  const rules = resolveBaziRules();
-  const birth = bazi.unknown.input;
-  const prepared = await resolveUnknownBaziSegments(birth, rules);
-  const longitude = source.birth.longitude!;
-  // Unwrapping shifts the day within each offset interval. The UTC, term and hour boundaries stay put.
-  for (const state of prepared.states) {
-    if (!birthSolarDateLineDays(longitude, state.timezone)) continue;
-    const solar = legacyUnwrappedBirthClock(await correctBirthClock({ ...source.birth, ...state.localStart }, {
-      utcTimestamp: state.startTimestamp, timezone: state.timezone,
-    }));
-    const wall = getCivilDateTimeAtFixedOffset(new Date(solar.timestamp), state.timezone);
-    state.names = { ...state.names, ...resolveBaziDayHour(wall, rules) };
-  }
-  const unknown = await calculateUnknownBaziTime(birth, source.gender, context?.staticDataset, rules, prepared);
-  const candidates = await Promise.all(ziwei.unknown.candidates.map(async (candidate, index) => {
-    const { startTimestamp, chart: original } = candidate;
-    const timezone = original.basis.timezone;
-    const wall = walls[index];
-    const days = birthSolarDateLineDays(longitude, timezone);
-    const legacy = legacyUnwrappedBirthClock(await correctBirthClock({ ...source.birth, ...candidate.localStart }, { utcTimestamp: startTimestamp, timezone }));
-    const birth = days ? unwrappedExactBirth(startTimestamp, longitude, days) : original.input.birth;
-    const chart = await calculateZiweiIndependentData({ ...original.input, birth, referenceTime: undefined },
-      undefined, undefined, undefined, options);
-    if ('unknown' in chart || !legacy.correction) throw new Error('紫微出生候选缺少精确排盘钟表。');
-    return { ...candidate, correctedStart: wall, chart: await restoreUnwrappedZiweiClock(chart, original, { wall, correction: legacy.correction }, options) };
-  }));
-  const possible = {
-    soulBranch: [...new Set(candidates.map(({ chart }) => chart.natal.soulBranch))],
-    bodyBranch: [...new Set(candidates.map(({ chart }) => chart.natal.bodyBranch))],
-    fiveElementsClass: [...new Set(candidates.map(({ chart }) => chart.natal.fiveElementsClass))],
-  };
-  return assembleData(source, { ...bazi, unknown }, { ...ziwei, unknown: { ...ziwei.unknown, candidates, possible } });
-}
-
-async function replayUnwrappedReference(expected: Data, options?: ZiweiCalculationOptions) {
-  const { input, charts: { bazi, ziwei } } = expected;
-  if ('unknown' in ziwei || !bazi.chart) return;
-  const { birth } = ziwei.input;
-  if (birth.clock.kind !== 'exact') return;
-  const { timezone } = ziwei.basis;
-  const utcTimestamp = Date.parse(ziwei.basis.utcDateTime);
-  const corrected = await correctBirthClock({ ...birth, ...birth.clock }, { utcTimestamp, timezone });
-  const natalWall = getCivilDateTimeAtFixedOffset(new Date(corrected.timestamp), timezone);
-  const reference = await unwrappedZiweiReference(ziwei, ziwei, natalWall, options);
-  return assembleData(input, bazi, { ...ziwei, reference });
-}
 
 export function resolveBaziZiweiCandidate(alignment: Data['alignment'], index: number | undefined) {
   if (index === undefined) return undefined;
@@ -414,84 +249,8 @@ export async function baziZiweiIndependent(input: Input, context?: RuntimeContex
   return { data, summary: { title: '八字紫微合参', lines: [data.alignment.kind === 'exact' ? '两盘共用精确出生瞬时' : `出生时间交集：${data.alignment.candidates.length} 段`, `主题：${baziZiweiThemes.length} 项`] }, prompt: render(data, input.question, input.prompt) };
 }
 export async function promptForSavedBaziZiweiIndependent(data: unknown, source: Source, question: string, options?: Input['prompt'], context?: RuntimeContext) {
-  const saved = data as Partial<Data> | null;
-  const check = (expected: Data) => {
-    const ziwei = saved?.charts?.ziwei;
-    if (!saved || !sameSavedZiweiReference(ziwei, expected.charts.ziwei)) return false;
-    const { corroboration: savedCorroboration, ...savedChartData } = saved;
-    const { corroboration, ...expectedChartData } = expected;
-    const { alignment, charts } = expected;
-    const bazi = projectLegacyBaziFortune(saved.charts?.bazi, charts.bazi) ?? charts.bazi;
-    if (!sameSavedBaziData(savedChartData, { ...expectedChartData, charts: { bazi, ziwei } }, 1e-9)) return false;
-
-    const matchesCorroboration = (candidate: Data['corroboration']) => {
-      if (sameSavedBaziData(savedCorroboration, candidate, 1e-9)) return true;
-      if (!candidate?.timing) return false;
-      const { timing: _timing, ...natal } = candidate;
-      return sameSavedBaziData(savedCorroboration, natal, 1e-9);
-    };
-    if (matchesCorroboration(corroboration)) return true;
-    if (!savedCorroboration || !corroboration) return false;
-    if (alignment.kind === 'exact' && charts.bazi.chart && !('unknown' in charts.ziwei)) {
-      return matchesCorroboration(evaluateBaziZiweiCorroboration(charts.bazi.chart, charts.ziwei, corroboration.timing, true));
-    }
-    const index = source.prompt?.candidateIndex;
-    if (index === undefined || alignment.kind !== 'candidates' || !charts.bazi.unknown || !('unknown' in charts.ziwei)) return false;
-    const chosen = alignment.candidates[index];
-    if (!chosen) return false;
-    return matchesCorroboration(evaluateBaziZiweiCorroboration(charts.bazi.unknown.segments[chosen.baziIndex],
-      charts.ziwei.unknown.candidates[chosen.ziweiIndex].chart, undefined, true));
-  };
   const fallback = source.prompt ? { ...source.prompt, includeClassics: false } : undefined;
   const expected = await calculateData(source, context);
-  if (check(expected)) return render(expected, question, options ?? fallback);
-  const unwrapped = unwrappedSnapshotClock(source, saved, expected);
-  const walls = unwrapped ? undefined : unwrappedCandidateWalls(saved, expected);
-  const currentZiwei = expected.charts.ziwei;
-  const referenceOnly = source.birth.timeStandard === 'true-solar' && source.birth.longitude !== undefined
-    && !('unknown' in currentZiwei) && !birthSolarDateLineDays(source.birth.longitude, currentZiwei.basis.timezone)
-    && hasDateLineReference(currentZiwei, source.birth.longitude);
-  if (unwrapped || walls || referenceOnly) {
-    const ziwei = saved?.charts?.ziwei;
-    const palaces = ziwei && typeof ziwei === 'object'
-      ? ('unknown' in ziwei ? ziwei.unknown?.candidates?.[0]?.chart : ziwei)?.natal?.palaces : undefined;
-    const legacyRules = Array.isArray(palaces) && !palaces.some((palace) =>
-      Array.isArray(palace?.adjectiveStars) && palace.adjectiveStars.some((star) => star?.name === '副旬空'));
-    const variant = legacyRules ? legacyZiweiSnapshotOptions : undefined;
-    const candidate = unwrapped ? await calculateData(source, context, variant, unwrapped)
-      : walls ? await replayUnwrappedCandidates(expected, walls, context, variant)
-        : await replayUnwrappedReference(variant ? await calculateData(source, context, variant) : expected, variant);
-    if (candidate && check(candidate)) return render(candidate, question, options ?? fallback);
-  }
-  const legacyOptions: ZiweiCalculationOptions[] = [legacyZiweiSnapshotOptions];
-  if (isChinaHistoricalDstZone(source.birth.timeZoneId)) {
-    legacyOptions.push({ legacyAsiaShanghaiDst: true }, { ...legacyZiweiSnapshotOptions, legacyAsiaShanghaiDst: true });
-  }
-  for (const variant of legacyOptions) {
-    const legacyExpected = await calculateData(source, context, variant);
-    if (check(legacyExpected)) return render(legacyExpected, question, options ?? fallback);
-  }
-  throw new Error('八字紫微合参与出生资料不一致。');
-}
-
-/** a791a181 already stored both timelines, before their display labels were added. */
-export function sameSavedZiweiReference(saved: unknown, expected: Awaited<ReturnType<typeof calculateZiweiIndependentData>> | null) {
-  if (sameJsonValue(saved, expected)) return true;
-  if (!expected) return false;
-  const exact = (chart: Exclude<NonNullable<typeof expected>, { unknown: unknown }>, legacyWarning: boolean) => {
-    const { reference, basis } = chart;
-    const { decadalPeriod: _period, monthLabel: _label, ...facts } = reference ?? {};
-    return { ...chart, reference: reference ? facts : null,
-      ...(legacyWarning && basis.chinaDstWarning === chinaDstAdvisoryText ? {
-        basis: { ...basis, chinaDstWarning: legacyChinaDstAdvisoryText },
-        limitations: chart.limitations.map((line) => line === chinaDstAdvisoryText ? legacyChinaDstAdvisoryText : line),
-      } : {}),
-    };
-  };
-  return [false, true].some((legacyWarning) => sameJsonValue(saved, 'unknown' in expected
-    ? { ...expected, unknown: {
-      ...expected.unknown,
-      candidates: expected.unknown.candidates.map((candidate) => ({ ...candidate, chart: exact(candidate.chart, legacyWarning) })),
-    } }
-    : exact(expected, legacyWarning)));
+  if (!sameJsonValue(data, expected, 1e-9)) throw new Error('八字紫微合参与出生资料不一致。');
+  return render(expected, question, options ?? fallback);
 }

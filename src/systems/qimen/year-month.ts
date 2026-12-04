@@ -1,6 +1,6 @@
-import { EARTHLY_BRANCHES, HEAVENLY_STEMS } from '../calendar';
+import { SIXTY_CYCLE } from '../shared/ganzhi-constants';
 
-const cycle = Array.from({ length: 60 }, (_, index) => HEAVENLY_STEMS[index % 10] + EARTHLY_BRANCHES[index % 12]);
+const cycle = SIXTY_CYCLE;
 const baseYear = 1864;
 const mod = (value: number, divisor: number) => ((value % divisor) + divisor) % divisor;
 function cycleIndex(value: string, label: string) {

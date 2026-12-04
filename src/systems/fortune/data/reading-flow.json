@@ -1,0 +1,17 @@
+{
+  "daily": {"action":["今天先做什么","当天先做什么"],"windows":"今日关键时段","rhythm":["未来 7 天节奏","未来 7 天节奏"]},
+  "monthly": {"action":["本月先做什么","该月先做什么"],"windows":"本月重点日期","rhythm":["本月分周节奏","该月分周节奏"]},
+  "yearly": {"action":["今年先做什么","该年先做什么"],"windows":"今年关键流月","rhythm":["今年四季节奏","该年四季节奏"]},
+  "seasons": ["春令（1–3月）","夏令（4–6月）","秋令（7–9月）","冬令（10–12月）"],
+  "status": {"good":"偏顺","caution":"宜稳","neutral":"平稳"},
+  "dayFocus": {"good":"适合推进重点","caution":"先确认边界少冒进","neutral":"按计划有序推进"},
+  "monthPrimary": "本月峰值窗口（{tag}），适合安排签约或启动大事",
+  "monthGood": "全月较顺窗口，可安排重点推进",
+  "monthSecondary": "次优窗口，适合协作洽谈、对账或落实阶段成果",
+  "monthCaution": "重要承诺宜核对条款、避免情绪拍板",
+  "yearGood": "气势走高，适合主动争取突破与阶段落地",
+  "yearCaution": "守稳控险为主，重大改动预留缓冲时间",
+  "cautionEvidence": {"label":"冲克压力较轻","detail":"未见突出损耗信号，按现实规划稳步推进即可。"},
+  "actions": {"first":{"key":"action-first","badge":"先","tone":"good","title":"把重心放在「{label}」","emptyTitle":"先处理当前最明确的重点","preamble":"宜","fallback":"顺着{tier}基调，优先完成一件最关键的事。"},"support":{"key":"action-support","badge":"辅","tone":"accent","title":"环境配置与发力节奏","fallback":"保持分段专注，重要沟通提前写清要点。"},"check":{"key":"action-check","badge":"查","tone":"caution","title":"「{label}」先核边界再拍板","emptyTitle":"留意易耗损环节，确认边界","preamble":"避开","fallback":"合同条款、开支预算与精力分配多留一道复核。"}},
+  "weekFocus": {"good":"含 {count} 个优选日，适合集中安排重点","caution":"有 {count} 个慎用日，节奏放平优先核对","neutral":"整体走势平缓，照常推进既有计划"}
+}

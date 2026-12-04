@@ -11,8 +11,10 @@ export function parseDivinationRange(range: Range, label: string): Bounds {
   return { start, end };
 }
 
+export class RangePillarsMismatchError extends Error {}
+
 export function assertRangePillars(expected: Range['pillars'], actual: Record<'year' | 'month' | 'day' | 'hour', string>, label: string) {
-  if (expected && (Object.keys(expected) as Array<keyof typeof expected>).some((key) => actual[key] !== expected[key])) throw new Error(`${label}范围内的干支与所给四柱来源不一致。`);
+  if (expected && (Object.keys(expected) as Array<keyof typeof expected>).some((key) => actual[key] !== expected[key])) throw new RangePillarsMismatchError(`${label}范围内的干支与所给四柱来源不一致。`);
 }
 
 /** 按已知边界切分，并核对每段末秒；调用方决定哪些事实用于合并。 */
@@ -22,6 +24,7 @@ export async function partitionDivinationRange<T>(bounds: Bounds, settings: Cloc
   clockHours?: number[];
   termTimestampBasis?: 'utc' | 'historical-beijing-label';
   trueSolarClockBasis?: 'utc' | 'historical-beijing-label';
+  allowIanaOffsetSeconds?: boolean;
   extraCuts?: readonly number[];
   calculate: (timestamp: number) => T | Promise<T>;
   fingerprint: (value: T) => string;
@@ -35,6 +38,7 @@ export async function partitionDivinationRange<T>(bounds: Bounds, settings: Cloc
     options.clockHours,
     options.termTimestampBasis,
     options.trueSolarClockBasis,
+    options.allowIanaOffsetSeconds,
   );
   if (options.extraCuts?.length) {
     cuts.push(...options.extraCuts.filter((timestamp) => timestamp > bounds.start && timestamp < bounds.end && !cuts.includes(timestamp)));

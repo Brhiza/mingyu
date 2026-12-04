@@ -1,4 +1,11 @@
+import tables from './data/sanhe-data.json';
 import { SANHE_GROUPS, type EarthlyBranch } from '../ganzhi-foundation';
+import { indexBy } from '../shared/declarative';
+
+const groups = Object.entries(SANHE_GROUPS).map(([group, members]) => ({ group, members }));
+const groupByTrigger = new Map(groups.flatMap((entry) => entry.members.map((branch) => [
+  branch, { ...entry, required: entry.members.filter((member) => member !== branch) },
+] as const)));
 
 export interface LiuyaoSanheEntry {
   position: number;
@@ -17,47 +24,30 @@ export function getLiuyaoSanheWithTrigger(
   triggerBranch: string,
   triggerLabel: '日辰' | '月建',
 ): LiuyaoSanheResult | null {
-  const activeBranchSet = new Set(activeBranches);
-  for (const [group, members] of Object.entries(SANHE_GROUPS)) {
-    if (!members.includes(triggerBranch as EarthlyBranch)) continue;
-    const requiredYaoBranches = members.filter((member) => member !== triggerBranch);
-    if (requiredYaoBranches.every((member) => activeBranchSet.has(member))) {
-      return {
-        group,
-        members: [...members],
-        description: `${triggerLabel}${triggerBranch}与动变爻同见三合${group}三支`,
-      };
-    }
-  }
-  return null;
+  const match = groupByTrigger.get(triggerBranch as EarthlyBranch);
+  if (!match) return null;
+  const branches = new Set(activeBranches);
+  const { group, members, required } = match;
+  if (!required.every((branch) => branches.has(branch))) return null;
+  return { group, members: [...members], description: `${triggerLabel}${triggerBranch}与动变爻同见三合${group}三支` };
 }
 
-/**
- * 带爻位去重校验的三合局触发判定：须至少来自两个不同动爻/暗动爻位（禁止单动爻+自身变爻+日月误凑成局）。
- */
+/** 三合须来自至少两个动爻或暗动爻位。 */
 export function getLiuyaoSanheWithTriggerFromEntries(
   entries: readonly LiuyaoSanheEntry[],
   triggerBranch: string,
   triggerLabel: '日辰' | '月建',
 ): LiuyaoSanheResult | null {
-  for (const [group, members] of Object.entries(SANHE_GROUPS)) {
-    if (!members.includes(triggerBranch as EarthlyBranch)) continue;
-    const requiredYaoBranches = members.filter((member) => member !== triggerBranch);
-    const matchedEntries = entries.filter((entry) => requiredYaoBranches.includes(entry.branch as EarthlyBranch));
-    const hasAllBranches = requiredYaoBranches.every((b) =>
-      matchedEntries.some((entry) => entry.branch === b),
-    );
-    if (!hasAllBranches) continue;
-    const distinctPositions = new Set(matchedEntries.map((entry) => entry.position));
-    if (distinctPositions.size >= 2) {
-      return {
-        group,
-        members: [...members],
-        description: `${triggerLabel}${triggerBranch}与${[...distinctPositions].sort((a, b) => a - b).map((p) => `第${p}爻`).join('、')}同见三合${group}三支`,
-      };
-    }
+  const match = groupByTrigger.get(triggerBranch as EarthlyBranch);
+  if (!match) return null;
+  const { group, members, required } = match;
+  const matched = entries.filter(({ branch }) => required.includes(branch as EarthlyBranch));
+  const positions = [...new Set(matched.map((entry) => entry.position))].sort((a, b) => a - b);
+  if (positions.length < 2 || !required.every((branch) => matched.some((entry) => entry.branch === branch))) {
+    return null;
   }
-  return null;
+  const positionText = positions.map((position) => `第${position}爻`).join('、');
+  return { group, members: [...members], description: `${triggerLabel}${triggerBranch}与${positionText}同见三合${group}三支` };
 }
 
 type ActiveYao = LiuyaoSanheEntry & {
@@ -70,6 +60,12 @@ export interface LiuyaoInHexagramSanheResult extends LiuyaoSanheResult {
   positions: number[];
 }
 
+const trigrams = tables.trigrams as ReadonlyArray<{
+  first: number;
+  last: number;
+  label: '内卦' | '外卦';
+}>;
+
 /**
  * 检测不依赖日月的卦内自成三合局（《增删卜易·三合章》）：
  * 1) 卦中至少三爻（明动/暗动）原爻支合齐三合局三支；
@@ -77,11 +73,8 @@ export interface LiuyaoInHexagramSanheResult extends LiuyaoSanheResult {
  */
 export function collectLiuyaoInHexagramSanhe(activeYaos: readonly ActiveYao[]): LiuyaoInHexagramSanheResult[] {
   const results: LiuyaoInHexagramSanheResult[] = [];
-  const trigrams = [
-    { label: '内卦', first: 1, last: 3 },
-    { label: '外卦', first: 4, last: 6 },
-  ] as const;
-  for (const [group, members] of Object.entries(SANHE_GROUPS)) {
+  const movingByPosition = indexBy(activeYaos.filter((yao) => yao.isChanging).reverse(), (yao) => yao.position);
+  for (const { group, members } of groups) {
     const byOwn = activeYaos.filter((yao) => members.includes(yao.branch as EarthlyBranch));
     const hasThreeBranches = (yaos: readonly ActiveYao[]) => new Set(yaos.map((yao) => yao.position)).size >= 3
       && members.every((member) => yaos.some((yao) => yao.branch === member));
@@ -100,8 +93,8 @@ export function collectLiuyaoInHexagramSanhe(activeYaos: readonly ActiveYao[]): 
 
     for (const { first, last, label } of trigrams) {
       if (localMatches.some((match) => match.label === label)) continue;
-      const firstYao = activeYaos.find((yao) => yao.position === first && yao.isChanging);
-      const lastYao = activeYaos.find((yao) => yao.position === last && yao.isChanging);
+      const firstYao = movingByPosition.get(first);
+      const lastYao = movingByPosition.get(last);
       if (!firstYao || !lastYao) continue;
       const branches = [firstYao.branch, lastYao.branch, firstYao.changedBranch, lastYao.changedBranch];
       if (members.every((member) => branches.includes(member))) {

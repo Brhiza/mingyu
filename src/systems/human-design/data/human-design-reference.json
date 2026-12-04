@@ -1,0 +1,14 @@
+{
+  "HUMAN_DESIGN_SCHOOL_LABELS": {"rave":{"label":"经典机械图谱派","task":"以类型、人生策略与内在权威为核心执行指令，辅以已定义通道、悬空闸门与非我中心陷阱给出实操建议。","basis":"经典人类图机械结构（9 中心、36 通道、12 人生角色与 192 轮回交叉）"},"gene-keys":{"label":"基因天命转化派（阴影→天赋→悉地）","task":"重点围绕个性/设计太阳地球四核心闸门及主要通道，剖析限制性阴影习惯向建设性天赋潜能转化的路径。","basis":"64 闸门对应的阴影-天赋转化脉络（严格围绕实算闸门号展开）"},"phs":{"label":"初级健康与环境变量派","task":"聚焦四箭头变量（消化/环境/视角/动机），说明饮食吸收节奏、最适物理环境、专注习惯与原生心理动因。","basis":"太阳/地球与南北交点的 色阶（1–6）与音阶（1–6，区分左箭头和右箭头）"}},
+  "ratioLabels": {"9-0":"完整闭合","8-1":"协奏玩耍","7-2":"留有呼吸","6-3":"独立空间"},
+  "limitations": ["设计时间（红字/潜意识）按太阳黄经精确回溯 -88.0°（非固定减 88 天）结合真实星历推算。","闸门、中心与内在权威由 36 条通道无向连通性严格判定，悬空闸门不点亮能量中心。","若出生分钟处于闸门/爻或变量色阶或音阶 临界边缘，需以精确医院记录时间为准。"],
+  "tasks": {"synastry":"结合双方的类型策略、内在权威差异，以及合图的中心定义格局与四类通道（电磁/伴侣/主导/妥协）说明相处吸引力、互补方式与摩擦调适建议；不混入八字或紫微术语。","single":"严格依据实算的类型、策略、内在权威、已定义通道与开放中心制约机制解答问题；区分图谱事实与生活实践建议，不混入八字或紫微术语，不对医疗/投资做确定性断言。"},
+  "returnStatus": {"ok":"","partial_range":"部分搜寻窗口超出星历范围","out_of_range":"超出星历范围（1900–2100 年）","not_found":"窗口内未找到精确交会"},
+  "returnDirection": {"direct":"顺行","stationary":"停驻","retrograde":"逆行"},
+  "gateColors": {"both":"双色","personality":"黑","design":"红"},
+  "compositeKinds": {"electromagnetic":["电磁吸引通道","各自一端接通"],"companionship":["伴侣共鸣通道","双方皆整条拥有"],"dominance":["主导牵引通道","单方整条覆盖空白"],"compromise":["妥协磨合通道","完整通道覆半条"]},
+  "variables": {"determination":"消化","environment":"环境","motivation":"动机","perspective":"视角"},
+  "basisPrompt": "{meta}出生 {natal}；设计时间 {design}（太阳 -88.0° 回溯 {rollback} 天）；交点：{node}。",
+  "corePrompt": ["类型：{type}｜策略：{strategy}","正念标志 / 非我主题：{signature} / {notSelf}","内在权威：{authority} —— {guidance}","定义：{definition}（连通区 {components} 块）｜人生角色：{profile} {profileName}","轮回交叉：{cross} · {quarter}","变量四箭头 {variableCode}：{arrows}"],
+  "returnPrompt": "回归核心：太阳 {sunGate}.{sunLine}、地球 {earthGate}.{earthLine}、北交点 {northNodeGate}、南交点 {southNodeGate}｜轮回交叉 {angle}"
+}

@@ -1,5 +1,6 @@
+import mansions28Data from './mansions28-tables.json';
 import { SolarDay } from 'tyme4ts';
-import { freezeJsonValue } from '../../json-value';
+import { freezeJsonValue } from '../../core/json-value';
 import { Astronomy } from '../astronomy/engine';
 import { getDayTwentyEightStar } from '../almanac/rules';
 import {
@@ -15,32 +16,12 @@ import { locateMansion, mansionBoundaries } from '../qizheng/mansions';
 
 const QUADRANTS = ['东方青龙', '北方玄武', '西方白虎', '南方朱雀'] as const;
 // 《玉匣记·二十八宿值日吉凶歌》择日象意节录改述，星名与禽名从项目黄历。
-const DATE_SELECTION_IMAGES = [
-  '造作兴家，宜嫁娶，慎修坟安葬', '造作多阻，慎嫁娶安葬', '慎动土、嫁娶与行船',
-  '置产兴宅，婚葬皆可参照', '慎兴造、嫁娶及安葬', '兴宅纳财，宜嫁娶修造',
-  '宜修造、安葬与开门放水', '田宅聚财，宜修造与开门', '田宅难兴，慎兴造嫁娶',
-  '慎兴造、埋葬及开门', '慎兴工开门，多守成', '慎建高堂、埋葬与放水',
-  '开门纳财，宜兴造嫁娶', '田蚕丰足，宜兴宅及婚葬', '造作可用，慎安葬与开门放水',
-  '宜竖柱开门及嫁娶', '田宅丰足，宜造作婚葬', '置田可参，慎婚葬与开门',
-  '宜安葬、嫁娶与开门放水', '慎兴造安葬，防资财耗损', '利造作开门，慎婚葬',
-  '宜兴造开门，慎安葬', '安葬可参，慎动土与嫁娶', '慎造作、安葬及开门放水',
-  '可参新建，慎安葬与放水', '宜造作、婚葬及开门', '慎建宅、安葬与嫁娶',
-  '临水营建，宜婚葬安宅',
-] as const;
+const DATE_SELECTION_IMAGES = mansions28Data.DATE_SELECTION_IMAGES;
 // 《四翼附编》卷三「二十八宿，改正五行」。禽五行与宿名所带七曜各有口径。
-const ANIMAL_ELEMENTS = [
-  '金', '火', '土', '木', '火', '水', '金',
-  '木', '木', '水', '木', '土', '木', '土',
-  '金', '土', '金', '水', '木', '金', '金',
-  '水', '土', '火', '火', '火', '土', '水',
-] as const satisfies readonly Wuxing[];
-const YAO_PLANETS: Record<SevenStarName, string> = {
-  日: '太阳', 月: '月亮', 火: '火星', 水: '水星', 木: '木星', 金: '金星', 土: '土星',
-};
+const ANIMAL_ELEMENTS = mansions28Data.ANIMAL_ELEMENTS as readonly Wuxing[];
+const YAO_PLANETS: Record<SevenStarName, string> = mansions28Data.YAO_PLANETS as Record<SevenStarName, string>;
 // 七曜生扶以日属火、月属水配入五行。
-const YAO_ELEMENTS: Record<SevenStarName, Wuxing> = {
-  日: '火', 月: '水', 火: '火', 水: '水', 木: '木', 金: '金', 土: '土',
-};
+const YAO_ELEMENTS: Record<SevenStarName, Wuxing> = mansions28Data.YAO_ELEMENTS as Record<SevenStarName, Wuxing>;
 
 const dayStarMetadata = new Map(Array.from({ length: 7 }, (_, weekday) =>
   EARTHLY_BRANCHES.slice(0, 4).map((branch) => {

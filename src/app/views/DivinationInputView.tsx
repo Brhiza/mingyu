@@ -1,13 +1,12 @@
 import * as React from 'react';
 import '../../styles/divination-studio.css';
-import { ChevronLeft } from 'lucide-react';
-import { SubPillBar, Button, PageHeader } from '../../components/ui';
+import { SubPillBar, Button, PageHeader } from '../../components/ui/index';
 import { methodLabels, type Method } from '../../method-meta';
-import type { ShiyueOracleRestorePayload } from '../components/divination/ShiyueOraclePanel';
-import type { DivinationFormMethod } from '../../v2-ui/chart-tabs';
-import { preloadVisualBoardAssets } from '../../web-boards';
+import type { CustomOracleRestorePayload } from '../components/divination/CustomOraclePanel';
+import type { DivinationFormMethod } from '../../web/workspace/chart-tabs';
+import { preloadVisualBoardAssets } from '../components/boards/shared/board-registry';
 import { preloadCalculateEngine } from '../../workers/calc-runner';
-import { WorkspaceSkeleton } from '../components/WorkspaceSkeleton';
+import { DesktopFormAction, FormFallback, RoutedDivinationForm } from './workspace-form-controls';
 import {
   DIVINATION_CARDS_SUB_ITEMS,
   DIVINATION_SANSHAN_SUB_ITEMS,
@@ -20,12 +19,9 @@ import {
 } from '../workspace-catalog';
 import { isStandaloneHomeMethod } from '../workspace-router';
 
-const LazyDivinationFormPanel = React.lazy(
-  () => import('../components/divination/DivinationFormPanel'),
-);
-const LazyShiyueOraclePanel = React.lazy(() =>
-  import('../components/divination/ShiyueOraclePanel').then((m) => ({
-    default: m.ShiyueOraclePanel,
+const LazyCustomOraclePanel = React.lazy(() =>
+  import('../components/divination/CustomOraclePanel').then((m) => ({
+    default: m.CustomOraclePanel,
   })),
 );
 
@@ -34,7 +30,7 @@ export interface DivinationInputViewProps {
   activeDivMethod: DivinationFormMethod;
   divinationLatestPayloadRef: React.MutableRefObject<Record<string, unknown>>;
   pendingQuestionRef?: React.MutableRefObject<{ method: DivinationFormMethod; text: string } | null>;
-  shiyueRestorePayload?: ShiyueOracleRestorePayload | null;
+  customOracleRestorePayload?: CustomOracleRestorePayload | null;
   onNavigateHome: () => void;
   onOpenConnect?: () => void;
   onSelectMethod: (id: DivinationCenterMethod) => void;
@@ -57,21 +53,15 @@ export function DivinationInputView({
   activeDivMethod,
   divinationLatestPayloadRef,
   pendingQuestionRef,
-  shiyueRestorePayload = null,
+  customOracleRestorePayload = null,
   onNavigateHome,
   onOpenConnect,
   onSelectMethod,
   onExecuteDivination,
 }: DivinationInputViewProps) {
-  const isCardTable =
-    activeDivId === 'tarot' ||
-    activeDivId === 'lenormand' ||
-    activeDivId === 'runes' ||
-    activeDivId === 'ziwei-cards' ||
-    activeDivId === 'yapai' ||
-    activeDivId === 'shiyue-oracle';
-  const isSsgwAltar = activeDivId === 'ssgw' || activeDivId === 'sanshan-shengbei';
   const activeTopTab = resolveDivinationTopTab(activeDivId);
+  const isCardTable = activeTopTab === 'cards';
+  const isSsgwAltar = activeTopTab === 'sanshan';
   const lastSanshanRef = React.useRef<DivinationSanshanSubId>('ssgw');
   const lastCardsRef = React.useRef<DivinationCardsSubId>('tarot');
   const subTrackRef = React.useRef<HTMLDivElement | null>(null);
@@ -88,34 +78,13 @@ export function DivinationInputView({
   }, [activeDivId]);
 
   React.useEffect(() => {
-    if (activeDivId === 'ssgw' || activeDivId === 'sanshan-shengbei') {
-      lastSanshanRef.current = activeDivId;
-    } else if (
-      activeDivId === 'tarot' ||
-      activeDivId === 'lenormand' ||
-      activeDivId === 'runes' ||
-      activeDivId === 'ziwei-cards' ||
-      activeDivId === 'yapai' ||
-      activeDivId === 'shiyue-oracle'
-    ) {
-      lastCardsRef.current = activeDivId;
-    }
-  }, [activeDivId]);
+    if (isSsgwAltar) lastSanshanRef.current = activeDivId as DivinationSanshanSubId;
+    if (isCardTable) lastCardsRef.current = activeDivId as DivinationCardsSubId;
+  }, [activeDivId, isCardTable, isSsgwAltar]);
 
-  const handleTopTabChange = React.useCallback(
-    (next: DivinationTopTabId) => {
-      if (next === 'sanshan') {
-        onSelectMethod(lastSanshanRef.current);
-        return;
-      }
-      if (next === 'cards') {
-        onSelectMethod(lastCardsRef.current);
-        return;
-      }
-      onSelectMethod(next);
-    },
-    [onSelectMethod],
-  );
+  const handleTopTabChange = (next: DivinationTopTabId) => {
+    onSelectMethod(next === 'sanshan' ? lastSanshanRef.current : next === 'cards' ? lastCardsRef.current : next);
+  };
 
   const secondaryBarConfig =
     activeTopTab === 'sanshan'
@@ -133,7 +102,7 @@ export function DivinationInputView({
         : null;
 
   React.useEffect(() => {
-    if (activeDivId === 'shiyue-oracle') return;
+    if (activeDivId === 'custom-oracle') return;
     preloadCalculateEngine(activeDivMethod);
     preloadVisualBoardAssets(activeDivMethod);
   }, [activeDivId, activeDivMethod]);
@@ -153,32 +122,16 @@ export function DivinationInputView({
     }
   });
 
-  const panelContent =
-    activeDivId === 'shiyue-oracle' ? (
-      <LazyShiyueOraclePanel restorePayload={shiyueRestorePayload} />
-    ) : (
-      <LazyDivinationFormPanel
-        key={activeDivMethod}
-        method={activeDivMethod}
-        initialPayload={
-          seededQuestion?.method === activeDivMethod
-            ? { question: seededQuestion.text }
-            : undefined
-        }
-        showSubmitButton
-        onOpenConnect={onOpenConnect}
-        onChange={(next) => {
-          divinationLatestPayloadRef.current = next;
-        }}
-        onSubmit={(submitted) => {
-          onExecuteDivination(activeDivMethod, submitted ?? divinationLatestPayloadRef.current);
-        }}
-      />
-    );
+  const panel = <FormFallback>
+    {activeDivId === 'custom-oracle' ? <LazyCustomOraclePanel restorePayload={customOracleRestorePayload} onOpenConnect={onOpenConnect} />
+      : <RoutedDivinationForm key={activeDivMethod} method={activeDivMethod} onOpenConnect={onOpenConnect}
+        initialPayload={seededQuestion?.method === activeDivMethod ? { question: seededQuestion.text } : undefined}
+        latestPayload={divinationLatestPayloadRef} onExecute={onExecuteDivination} />}
+  </FormFallback>;
 
   return (
     <div
-      className={`workspace-ui-screen workspace-focused-page workspace-divination-page is-wide is-live-chart-page${
+      className={`workspace-ui-screen w-full grid grid-cols-[minmax(0,_1fr)] min-w-0 max-w-295 gap-3 my-0 mx-auto max-[679.01px]:gap-1.5 workspace-focused-page workspace-divination-page is-wide is-live-chart-page${
         isCardTable ? ' is-card-table-page' : isSsgwAltar ? ' is-ssgw-altar-page' : ''
       }`}
     >
@@ -186,21 +139,9 @@ export function DivinationInputView({
         <>
           <PageHeader
             title={methodLabels[activeDivMethod] ?? activeDivId}
-            rightSlot={
-              <Button
-                variant="secondary"
-                size="sm"
-                className="ws-desktop-only-action hidden min-[680px]:inline-flex"
-                onClick={onNavigateHome}
-              >
-                <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>返回</span>
-              </Button>
-            }
+            rightSlot={<DesktopFormAction onClick={onNavigateHome} />}
           />
-          <React.Suspense fallback={<WorkspaceSkeleton variant="form" />}>
-            {panelContent}
-          </React.Suspense>
+          {panel}
         </>
       ) : (
         <>
@@ -231,7 +172,7 @@ export function DivinationInputView({
                   {secondaryBarConfig.items.map((item) => {
                     const active = secondaryBarConfig.value === item.id;
                     return (
-                      <button
+                      <Button variant={null} size={null}
                         key={item.id}
                         type="button"
                         role="tab"
@@ -240,22 +181,16 @@ export function DivinationInputView({
                         onClick={() => onSelectMethod(item.id)}
                       >
                         {item.label}
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>
               </nav>
               <div className="divination-group-stage">
-                <React.Suspense fallback={<WorkspaceSkeleton variant="form" />}>
-                  {panelContent}
-                </React.Suspense>
+                {panel}
               </div>
             </div>
-          ) : (
-            <React.Suspense fallback={<WorkspaceSkeleton variant="form" />}>
-              {panelContent}
-            </React.Suspense>
-          )}
+          ) : panel}
         </>
       )}
     </div>

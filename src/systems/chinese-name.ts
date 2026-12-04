@@ -1,9 +1,9 @@
 import type { z } from 'zod';
-import type { chineseNameInput } from '../schema';
-import type { CharacterIndexLoader, CharacterShardLoader } from '../character-data';
-import type { StaticDatasetLoader } from '../static-data';
-import { sameJsonValue } from '../json-value';
-import { birthFacts, birthForNaming, nameFacts, nameStructure, namingDetails, namingPreferences, namingPromptSelection, splitSurname } from './naming-foundation';
+import type { chineseNameInput } from '../schemas/index';
+import type { CharacterIndexLoader, CharacterShardLoader } from '../data/loaders/character-data';
+import type { StaticDatasetLoader } from '../data/loaders/static-data';
+import { sameJsonValue } from '../core/json-value';
+import { baseNameReading, birthFacts, birthForNaming, detectToneCategory, firstNameReading, nameFacts, nameReading, nameStructure, namingDetails, namingPreferences, namingPromptSelection, splitSurname } from './naming-foundation';
 import { buildMethodSituationDigest } from './situation-digest';
 
 type Input = z.infer<typeof chineseNameInput>;
@@ -11,27 +11,6 @@ type Source = Omit<Input, 'question' | 'currentTime'>;
 type NameAnalysis = ReturnType<typeof nameStructure>;
 type NamePreference = ReturnType<typeof namingPreferences>;
 type NameBirthContext = Awaited<ReturnType<typeof birthForNaming>>;
-
-function primaryReading(item: NameAnalysis['chars'][number]): string {
-  const raw = 'surnameReading' in item && typeof item.surnameReading === 'string' ? item.surnameReading : item.pinyin;
-  return (raw ?? '').split(/[,，、/\s]+/)[0] ?? '';
-}
-
-function stripTone(pinyin: string): string {
-  return pinyin
-    .toLowerCase()
-    .replace(/[üǖǘǚǜ]/gu, 'v')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/v/g, 'ü');
-}
-
-function detectTone(pinyin: string): '平' | '仄' | '待考' {
-  if (!pinyin) return '待考';
-  if (/[āēīōūǖáéíóúǘ]/u.test(pinyin)) return '平';
-  if (/[ǎěǐǒǔǚàèìòùǜ]/u.test(pinyin)) return '仄';
-  return '待考';
-}
 
 export function analyzeChineseNameRelations(
   analysis: NameAnalysis,
@@ -56,17 +35,17 @@ export function analyzeChineseNameRelations(
   const halfJiGrids = gridValues.filter((g) => g.level === '半吉').length;
   const xiongGrids = gridValues.filter((g) => g.level === '凶' || g.level === '大凶').length;
 
-  const readings = analysis.chars.map((c) => ({ char: c.char, reading: primaryReading(c) }));
+  const readings = analysis.chars.map((c) => ({ char: c.char, reading: firstNameReading(nameReading(c)) }));
   const homophones: string[] = [];
   for (let i = 1; i < readings.length; i += 1) {
     const prev = readings[i - 1], curr = readings[i];
     if (!prev.reading || !curr.reading) continue;
     if (prev.reading === curr.reading) homophones.push(`${prev.char}${curr.char}（完全同音 ${curr.reading}）`);
-    else if (stripTone(prev.reading) === stripTone(curr.reading)) {
+    else if (baseNameReading(prev.reading) === baseNameReading(curr.reading)) {
       homophones.push(`${prev.char}${curr.char}（近音同韵 ${prev.reading}/${curr.reading}）`);
     }
   }
-  const tones = readings.map((r) => detectTone(r.reading));
+  const tones = readings.map((r) => detectToneCategory(r.reading));
   const toneSummary =
     tones.every((t) => t !== '待考' && t === tones[0])
       ? `${tones.join('–')}（平仄单一）`

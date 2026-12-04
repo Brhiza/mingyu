@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { Bot, Maximize2, Minimize2, Sparkles } from 'lucide-react';
-import { Button, Card, CopyButton } from '../../../components/ui';
+import { Button, Card, CopyButton } from '../../../components/ui/index';
 import { cn } from '../../../lib/utils';
 import {
   AiFollowupComposer,

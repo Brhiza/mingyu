@@ -1,3 +1,4 @@
+import { onStorageChange } from '../../../web/browser-storage';
 import * as React from 'react';
 import { Send, Share2 } from 'lucide-react';
 import {
@@ -7,8 +8,8 @@ import {
   loadExternalAiQuickJumpSettings,
   sharePromptViaSystem,
   type ExternalAiClientConfig,
-} from '../../../external-ai-share';
-import { Button } from '../../../components/ui';
+} from '../../../web/external-ai-share';
+import { Button } from '../../../components/ui/index';
 
 export function ExternalAiShareButtons({
   promptText,
@@ -28,11 +29,9 @@ export function ExternalAiShareButtons({
 
   React.useEffect(() => {
     const sync = () => setSettings(loadExternalAiQuickJumpSettings());
-    window.addEventListener(EXTERNAL_AI_JUMP_CHANGED_EVENT, sync);
-    window.addEventListener('storage', sync);
+    const unsubscribe = onStorageChange(true, [EXTERNAL_AI_JUMP_CHANGED_EVENT], sync);
     return () => {
-      window.removeEventListener(EXTERNAL_AI_JUMP_CHANGED_EVENT, sync);
-      window.removeEventListener('storage', sync);
+      unsubscribe();
       if (timerRef.current) window.clearTimeout(timerRef.current);
     };
   }, []);
@@ -58,7 +57,7 @@ export function ExternalAiShareButtons({
       flash('复制失败，请手动复制');
       return;
     }
-    if (mode === 'none') setWebFallback(webUrl);
+    if (mode !== 'web') setWebFallback(webUrl);
     flash(mode === 'web' ? `已复制并打开${client.label}` : '已复制');
   };
 
@@ -69,9 +68,15 @@ export function ExternalAiShareButtons({
     else if (res === 'failed') flash('分享失败');
   };
 
+  const shareGridClass =
+    totalItems === 1 ? 'grid-cols-1'
+    : totalItems === 3 || totalItems === 6 || totalItems === 9 ? 'grid-cols-3'
+    : totalItems === 5 || totalItems === 7 ? 'grid-cols-6 external-ai-share-grid-split'
+    : 'grid-cols-2';
+
   return (
-    <div className="external-ai-share-wrap">
-      <div className="external-ai-share-grid" data-count={totalItems}>
+    <div className="external-ai-share-wrap [container-type:inline-size] w-full min-w-0">
+      <div className={`external-ai-share-grid grid ${shareGridClass} gap-1.5 w-full min-w-0`} data-count={totalItems}>
         {visibleClients.map((client) => (
           <Button
             key={client.id}

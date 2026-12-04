@@ -1,3 +1,5 @@
+import tables from './utils-data.json';
+import type { JinkoujueData } from './types';
 import { HEAVENLY_STEMS, getBranchIndex, isKe, isSheng } from '../calendar';
 import type {
   JinkoujueFourPosition,
@@ -6,15 +8,8 @@ import type {
   JinkoujueYinYang,
 } from './types';
 
-const CANONICAL_JINKOU_POSITION_ROLES: Record<JinkoujuePositionName, string> = {
-  地分: '四象中的田宅、子孙、奴仆、鞍马与六畜位',
-  将神: '四象中的己身、妻财、亲戚与内位',
-  贵神: '四象中的主、臣、父与官禄位',
-  人元: '四象中的客、天、君、祖与外位',
-};
-
 export function getJinkouPositionRole(name: JinkoujuePositionName): string {
-  return CANONICAL_JINKOU_POSITION_ROLES[name];
+  return tables.positionRoles[name];
 }
 
 const VALID_WUXING = new Set(['木', '火', '土', '金', '水']);
@@ -34,59 +29,12 @@ export function getJinkoujueElementRelation(
 }
 
 const FORWARD_NOBLEMAN_BRANCHES = new Set(['亥', '子', '丑', '寅', '卯', '辰']);
-const NOBLEMAN_BRANCH_BY_STEM: Record<string, { day: string; night: string }> = {
-  甲: { day: '丑', night: '未' },
-  戊: { day: '丑', night: '未' },
-  庚: { day: '丑', night: '未' },
-  乙: { day: '子', night: '申' },
-  己: { day: '子', night: '申' },
-  丙: { day: '亥', night: '酉' },
-  丁: { day: '亥', night: '酉' },
-  壬: { day: '巳', night: '卯' },
-  癸: { day: '巳', night: '卯' },
-  辛: { day: '午', night: '寅' },
-};
-const GUI_SHEN_SEQUENCE = [
-  '贵人',
-  '螣蛇',
-  '朱雀',
-  '六合',
-  '勾陈',
-  '青龙',
-  '天空',
-  '白虎',
-  '太常',
-  '玄武',
-  '太阴',
-  '天后',
-] as const;
-type GuiShenName = (typeof GUI_SHEN_SEQUENCE)[number];
-const GUI_SHEN_ATTRIBUTES: Record<
-  GuiShenName,
-  { stem: string; branch: string; element: string; yinYang: JinkoujueYinYang }
-> = {
-  贵人: { stem: '己', branch: '丑', element: '土', yinYang: '阴' },
-  螣蛇: { stem: '丁', branch: '巳', element: '火', yinYang: '阴' },
-  朱雀: { stem: '丙', branch: '午', element: '火', yinYang: '阳' },
-  六合: { stem: '乙', branch: '卯', element: '木', yinYang: '阴' },
-  勾陈: { stem: '戊', branch: '辰', element: '土', yinYang: '阳' },
-  青龙: { stem: '甲', branch: '寅', element: '木', yinYang: '阳' },
-  天空: { stem: '戊', branch: '戌', element: '土', yinYang: '阳' },
-  白虎: { stem: '庚', branch: '申', element: '金', yinYang: '阳' },
-  太常: { stem: '己', branch: '未', element: '土', yinYang: '阴' },
-  玄武: { stem: '壬', branch: '子', element: '水', yinYang: '阳' },
-  太阴: { stem: '辛', branch: '酉', element: '金', yinYang: '阴' },
-  天后: { stem: '癸', branch: '亥', element: '水', yinYang: '阴' },
-};
-
-const NOBLEMAN_BRANCH_BY_STEM_OLD: Record<string, { day: string; night: string }> = {
-  ...NOBLEMAN_BRANCH_BY_STEM,
-  甲: { day: '未', night: '丑' },
-  乙: { day: '申', night: '子' },
-  丙: { day: '酉', night: '亥' },
-  壬: { day: '卯', night: '巳' },
-  辛: { day: '寅', night: '午' },
-};
+const guiShenSequence = Object.keys(tables.guiShen) as Array<keyof typeof tables.guiShen>;
+const guiShenAttributes = tables.guiShen as Record<(typeof guiShenSequence)[number], {
+  stem: string; branch: string; element: string; yinYang: JinkoujueYinYang;
+}>;
+const noblemanTable: Record<string, { day: string; night: string }> = tables.nobleman;
+const alternateNoblemanTable: typeof noblemanTable = { ...noblemanTable, ...tables.alternateNobleman };
 
 export function getJinkouNoblemanBranch(
   dayStem: string,
@@ -96,7 +44,7 @@ export function getJinkouNoblemanBranch(
   if (guiRenTable !== 'jia-wu-geng-chou-wei' && guiRenTable !== 'jia-yang-wu-geng-niu') {
     throw new Error(`未知的金口诀贵人起例口诀: ${String(guiRenTable)}`);
   }
-  const table = guiRenTable === 'jia-yang-wu-geng-niu' ? NOBLEMAN_BRANCH_BY_STEM_OLD : NOBLEMAN_BRANCH_BY_STEM;
+  const table = guiRenTable === 'jia-yang-wu-geng-niu' ? alternateNoblemanTable : noblemanTable;
   const pair = table[dayStem];
   if (!pair) throw new Error(`无法识别日干“${dayStem}”的金口诀贵人起例。`);
   return dayNight === '昼占' ? pair.day : pair.night;
@@ -110,8 +58,8 @@ export function getGuiShenOnDiFen(noblemanBranch: string, diFenBranch: string) {
   const step = isForward
     ? (diFenIndex - noblemanIndex + 12) % 12
     : (noblemanIndex - diFenIndex + 12) % 12;
-  const god = GUI_SHEN_SEQUENCE[step];
-  const attributes = god ? GUI_SHEN_ATTRIBUTES[god] : undefined;
+  const god = guiShenSequence[step];
+  const attributes = god ? guiShenAttributes[god] : undefined;
   if (!god || !attributes) {
     throw new Error(`金口诀贵神“${god || '空'}”缺少本属数据。`);
   }
@@ -123,18 +71,7 @@ export function getGuiShenOnDiFen(noblemanBranch: string, diFenBranch: string) {
 }
 
 /** 五子元遁：甲己还加甲，乙庚丙作初，丙辛从戊起，丁壬庚子居，戊癸何方发，壬子是真途。 */
-const WUZI_YUAN_STEM: Record<string, string> = {
-  甲: '甲',
-  己: '甲',
-  乙: '丙',
-  庚: '丙',
-  丙: '戊',
-  辛: '戊',
-  丁: '庚',
-  壬: '庚',
-  戊: '壬',
-  癸: '壬',
-};
+const WUZI_YUAN_STEM: Record<string, string> = tables.wuziYuanStem;
 
 export function getYuanStemOnBranch(dayStem: string, branch: string): string {
   const startStem = WUZI_YUAN_STEM[dayStem];
@@ -177,3 +114,28 @@ export function formatJinkoujuePositionPromptText(
     .filter(Boolean)
     .join('；');
 }
+
+type Positions = JinkoujueData['positions'];
+type PositionKey = keyof Positions;
+
+const positionKeys: Record<JinkoujuePositionName, PositionKey> = {
+  地分: 'diFen', 将神: 'jiangShen', 贵神: 'guiShen', 人元: 'renYuan',
+};
+
+export function getJinkouPosition(positions: Positions, name: JinkoujuePositionName) {
+  const position = positions[positionKeys[name]];
+  if (position?.name === name) return position;
+  for (const candidate of Object.values(positions)) {
+    if (candidate.name === name) return candidate;
+  }
+  return undefined;
+}
+
+export const relationPairs = [
+  ['guiToJiang', 'gui-jiang', 'guiShen', 'jiangShen'],
+  ['guiToRen', 'gui-ren', 'guiShen', 'renYuan'],
+  ['renToJiang', 'ren-jiang', 'renYuan', 'jiangShen'],
+  ['jiangToDi', 'jiang-di', 'jiangShen', 'diFen'],
+  ['renToDi', 'ren-di', 'renYuan', 'diFen'],
+  ['guiToDi', 'gui-di', 'guiShen', 'diFen'],
+] as const satisfies ReadonlyArray<readonly [keyof JinkoujueData['relations'], string, PositionKey, PositionKey]>;

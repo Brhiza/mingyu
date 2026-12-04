@@ -1,0 +1,25 @@
+[
+  {
+    "conflictType": "财印相战", "left": "wealth", "right": "resource",
+    "remedies": ["优先取官杀（{officer}）通关（财生官、官生印），化财印相克为连续相生", "若官杀无力或忌官杀，可察食伤（{output}）泄身生财，但须避印重夺食"],
+    "weakRemedies": ["身弱财破印，优先取比劫（{dmWuxing}）制财护印，稳住印星生身之源", "次选官杀（{officer}）引财生印，但须防官杀泄财反克弱身，需配印星有根"]
+  },
+  {
+    "conflictType": "官杀混杂", "left": "officer", "right": "killer",
+    "remedies": ["优先取食伤（{output}）制杀留官或合杀留官，去浊留清", "若原局带印，亦可用印星（{resource}）化杀护身，忌财星再党杀攻身"],
+    "weakRemedies": ["身弱遇官杀混杂，宜取印星（{resource}）化杀生身，以印通关化浊为清", "次选合杀留官或轻用比劫（{dmWuxing}）抗杀，慎用重食伤再泄弱身"]
+  },
+  {
+    "conflictType": "伤官见官", "left": "hurting", "right": "officer",
+    "remedies": ["优先取印星（{resource}）制伤护官（伤官佩印），护住官星清气", "次选财星（{wealth}）通关（伤官生财、财生正官），化相克为相生"]
+  },
+  {
+    "conflictType": "枭神夺食", "left": "indirectResource", "right": "food",
+    "remedies": ["优先取财星（{wealth}，尤以偏财为佳）制枭护食，解倒食之病", "次选比劫（{dmWuxing}）泄枭生食，缓冲偏印直克食神之势"]
+  },
+  {
+    "conflictType": "比劫夺财", "left": "companion", "right": "wealth",
+    "remedies": ["身强比劫争财，优先取食伤（{output}）通关（比劫生食伤、食伤生财）", "次选官杀（{officer}）制劫护财，约束比劫不夺财星"],
+    "weakRemedies": ["身弱比劫原为助身，若财多身弱可借比劫（{dmWuxing}）分担财势，待身健再取食伤生财", "忌再增重财破印，宜以印比护身后再议求财"]
+  }
+]

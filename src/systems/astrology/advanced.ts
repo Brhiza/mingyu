@@ -1,10 +1,11 @@
+import advancedData from './advanced-tables.json';
+import copy from './data/advanced-interpretation.json';
 import { hasDegenerateAxes, polarAxisDegeneracy, snapWholeSignCusps, westernChartAt } from './geometry';
 import {
   type Engine,
   DEG,
   gast,
   planetLines,
-  profectionAt,
   isDayChart,
   lotFortune,
   lotSpirit,
@@ -15,7 +16,7 @@ import {
   type Zodiac,
 } from 'caelus';
 import { jdToUtcIso as jdToIsoUtc, julianDayToTimestamp } from '../astronomy/ephemeris';
-import { WESTERN_SIGNS_ZH, WESTERN_PLANET_NAMES_ZH as PLANET_NAMES_ZH, TRADITIONAL_RULER_BY_SIGN } from './constants';
+import { WESTERN_SIGNS_ZH, WESTERN_PLANET_NAMES_ZH as PLANET_NAMES_ZH, TRADITIONAL_RULER_BY_SIGN, WESTERN_PLANETS } from './constants';
 import { embeddedEphemeris } from './ephemeris';
 import { normalizeDegrees, shortestArcDegrees as lonDeltaDeg, signedDegreesDifference, zodiacSignIndex as getSignIndex } from '../astronomy/circle-math';
 
@@ -48,19 +49,15 @@ export function findPrenatalSyzygy(jd: number, engine: Pick<Engine, 'longitude'>
   throw new Error('出生前 20 日内未能求得朔望。');
 }
 
-const normalizeDeg = normalizeDegrees;
+// 年/月小限（Annual & Monthly Profections）
 
-// ============================================================================
-// 1. 年/月小限（Annual & Monthly Profections）
-// ============================================================================
-
-const anniversaryAt = (natalMs: number, year: number) => {
+export function anniversaryAt(natalMs: number, year: number) {
   const birthday = new Date(natalMs);
   const month = birthday.getUTCMonth();
   birthday.setUTCFullYear(year);
   if (birthday.getUTCMonth() !== month) birthday.setUTCDate(0);
   return birthday.getTime();
-};
+}
 
 export function profectionCivilClock(zone: CivilTimeZoneInput = {}) {
   const offsetAt = zone.timeZoneId ? createTimezoneOffsetReader(zone.timeZoneId) : () => zone.timezone ?? 0;
@@ -95,7 +92,6 @@ export function calculateAstroProfection(
   longitude: number,
   zodiac: Zodiac = 'tropical',
   engine: Engine = embeddedEphemeris,
-  legacyAge = false,
   natalPlacements?: Pick<ReturnType<Engine['chartAt']>, 'angles' | 'bodies'>,
   zone?: CivilTimeZoneInput,
 ) {
@@ -104,75 +100,32 @@ export function calculateAstroProfection(
   });
   const ascSignIndex = getSignIndex(natalChart.angles.asc);
 
-  const prof = legacyAge ? profectionAt(engine, natalJd, targetJd, latitude, longitude, zodiac) : (() => {
-    const age = calendarProfectionAge(Math.round(julianDayToTimestamp(natalJd)), Math.round(julianDayToTimestamp(targetJd)), zone);
-    const placement = (steps: number) => {
-      const sign_index = normalizeDegrees(ascSignIndex + steps, 12);
-      return { house: normalizeDegrees(steps, 12) + 1, sign_index, lord: TRADITIONAL_RULER_BY_SIGN[sign_index] };
-    };
-    return { age_years: age.years, month: age.month + 1, annual: placement(age.years), monthly: placement(age.years + age.month) };
-  })();
-
-  const inspectLord = (lordKeyRaw: string) => {
-    const lordKey = lordKeyRaw.toLowerCase();
+  const { years: ageYears, month } = calendarProfectionAge(
+    Math.round(julianDayToTimestamp(natalJd)), Math.round(julianDayToTimestamp(targetJd)), zone);
+  const placement = (steps: number) => {
+    const signIndex = normalizeDegrees(ascSignIndex + steps, 12);
+    const lordKey = TRADITIONAL_RULER_BY_SIGN[signIndex].toLowerCase();
+    const lordZh = PLANET_NAMES_ZH[lordKey] ?? lordKey;
     const body = natalChart.bodies[lordKey];
-    if (!body) {
-      return {
-        lordKey,
-        lordZh: PLANET_NAMES_ZH[lordKey] ?? lordKey,
-        natalSignIndex: 0,
-        natalSignZh: '未知',
-        natalDegreeInSign: 0,
-        natalWholeSignHouse: 1,
-        retrograde: false,
-      };
-    }
-    const signIndex = getSignIndex(body.lon);
-    return {
-      lordKey,
-      lordZh: PLANET_NAMES_ZH[lordKey] ?? lordKey,
-      natalSignIndex: signIndex,
-      natalSignZh: WESTERN_SIGNS_ZH[signIndex],
-      natalDegreeInSign: Number((body.lon % 30).toFixed(2)),
-      natalWholeSignHouse: ((signIndex - ascSignIndex + 12) % 12) + 1,
-      retrograde: body.retrograde,
+    const natalSignIndex = body ? getSignIndex(body.lon) : 0;
+    const lordNatalState = {
+      lordKey, lordZh, natalSignIndex, natalSignZh: body ? WESTERN_SIGNS_ZH[natalSignIndex] : '未知',
+      natalDegreeInSign: body ? Number((body.lon % 30).toFixed(2)) : 0,
+      natalWholeSignHouse: body ? ((natalSignIndex - ascSignIndex + 12) % 12) + 1 : 1,
+      retrograde: body?.retrograde ?? false,
     };
+    return { house: normalizeDegrees(steps, 12) + 1, signIndex, signZh: WESTERN_SIGNS_ZH[signIndex], lordKey, lordZh, lordNatalState };
   };
-
-  const annualSignIndex = ((prof.annual.sign_index % 12) + 12) % 12;
-  const monthlySignIndex = ((prof.monthly.sign_index % 12) + 12) % 12;
-  const annualLord = inspectLord(prof.annual.lord);
-  const monthlyLord = inspectLord(prof.monthly.lord);
-
+  const annual = placement(ageYears), monthly = placement(ageYears + month);
   return {
-    ageYears: prof.age_years,
-    monthIndex: prof.month,
-    annual: {
-      house: prof.annual.house,
-      signIndex: annualSignIndex,
-      signZh: WESTERN_SIGNS_ZH[annualSignIndex],
-      lordKey: annualLord.lordKey,
-      lordZh: annualLord.lordZh,
-      lordNatalState: annualLord,
-    },
-    monthly: {
-      house: prof.monthly.house,
-      signIndex: monthlySignIndex,
-      signZh: WESTERN_SIGNS_ZH[monthlySignIndex],
-      lordKey: monthlyLord.lordKey,
-      lordZh: monthlyLord.lordZh,
-      lordNatalState: monthlyLord,
-    },
-    summaryText:
-      `按${legacyAge ? '回归年' : '生日周年'}计龄 ${prof.age_years} 岁：年小限激活第 ${prof.annual.house} 宫（${WESTERN_SIGNS_ZH[annualSignIndex]}），` +
-      `年主星【${annualLord.lordZh}】本命落整宫第 ${annualLord.natalWholeSignHouse} 宫 ${annualLord.natalSignZh}${annualLord.retrograde ? '（逆行）' : ''}；` +
-      `月小限（第 ${prof.month} 月）激活第 ${prof.monthly.house} 宫（${WESTERN_SIGNS_ZH[monthlySignIndex]}），月主星【${monthlyLord.lordZh}】本命落第 ${monthlyLord.natalWholeSignHouse} 宫。`,
+    ageYears, monthIndex: month + 1, annual, monthly,
+    summaryText: `按生日周年计龄 ${ageYears} 岁：年小限激活第 ${annual.house} 宫（${annual.signZh}），` +
+      `年主星【${annual.lordZh}】本命落整宫第 ${annual.lordNatalState.natalWholeSignHouse} 宫 ${annual.lordNatalState.natalSignZh}${annual.lordNatalState.retrograde ? '（逆行）' : ''}；` +
+      `月小限（第 ${month + 1} 月）激活第 ${monthly.house} 宫（${monthly.signZh}），月主星【${monthly.lordZh}】本命落第 ${monthly.lordNatalState.natalWholeSignHouse} 宫。`,
   };
 }
 
-// ============================================================================
-// 2. 黄道释放（Zodiacal Releasing）
-// ============================================================================
+// 黄道释放（Zodiacal Releasing）
 
 export function isAngularRelativeTo(signIdx: number, baseSignIdx: number): boolean {
   const diff = (signIdx - baseSignIdx + 12) % 12;
@@ -278,7 +231,7 @@ export function calculateAstroZodiacalReleasing(
 
     return {
       lot,
-      lotZh: lot === 'spirit' ? '精神点（Lot of Spirit · 事业行动力）' : '福点（Lot of Fortune · 境遇财帛）',
+      lotZh: copy.lotNames[lot],
       lotSignIndex,
       lotSignZh: WESTERN_SIGNS_ZH[lotSignIndex],
       releasingStartSignIndex,
@@ -304,24 +257,9 @@ export function calculateAstroZodiacalReleasing(
   };
 }
 
-// ============================================================================
-// 3. 星图地理（Astrocartography / ACG 精简摘要）
-// ============================================================================
+// 星图地理（Astrocartography / ACG 精简摘要）
 
-export const DEFAULT_ACG_CITIES = [
-  { nameZh: '北京', lat: 39.9042, lonEast: 116.4074 },
-  { nameZh: '上海', lat: 31.2304, lonEast: 121.4737 },
-  { nameZh: '香港', lat: 22.3193, lonEast: 114.1694 },
-  { nameZh: '台北', lat: 25.033, lonEast: 121.5654 },
-  { nameZh: '东京', lat: 35.6762, lonEast: 139.6503 },
-  { nameZh: '新加坡', lat: 1.3521, lonEast: 103.8198 },
-  { nameZh: '伦敦', lat: 51.5074, lonEast: -0.1278 },
-  { nameZh: '巴黎', lat: 48.8566, lonEast: 2.3522 },
-  { nameZh: '纽约', lat: 40.7128, lonEast: -74.006 },
-  { nameZh: '洛杉矶', lat: 34.0522, lonEast: -118.2437 },
-  { nameZh: '旧金山', lat: 37.7749, lonEast: -122.4194 },
-  { nameZh: '悉尼', lat: -33.8688, lonEast: 151.2093 },
-] as const;
+export const DEFAULT_ACG_CITIES = advancedData.DEFAULT_ACG_CITIES;
 
 export function calculateAstrocartographySummary(
   natalJd: number,
@@ -330,13 +268,9 @@ export function calculateAstrocartographySummary(
     latBand?: [number, number];
     maxOrbDeg?: number;
   },
-  engine: Engine = embeddedEphemeris,
-  legacy = false,
+  engine: Engine = embeddedEphemeris
 ) {
-  const bodies: BodyId[] = options?.bodies ?? [
-    'sun', 'moon', 'mercury', 'venus', 'mars',
-    'jupiter', 'saturn', 'uranus', 'neptune', 'pluto',
-  ];
+  const bodies = options?.bodies ?? WESTERN_PLANETS;
   const latBand: [number, number] = options?.latBand ?? [20, 55];
   const maxOrbDeg = options?.maxOrbDeg ?? 2.5;
 
@@ -345,44 +279,28 @@ export function calculateAstrocartographySummary(
   const rawAcg = Object.fromEntries([...equatorial].map(([body, { ra, dec }]) =>
     [body, planetLines(ra, dec, siderealTime, -60, 60, 5)]));
 
+  const toRange = (points: Array<[number, number]>) => {
+    const band = points.filter(([, lat]) => lat >= latBand[0] && lat <= latBand[1]);
+    if (!band.length) return null;
+    const lons = [band[0][0]];
+    for (let i = 1; i < band.length; i++) {
+      lons.push(lons[i - 1] + signedDegreesDifference(band[i][0], band[i - 1][0]));
+    }
+    // Endpoints share a continuous branch and may extend beyond ±180°.
+    return {
+      minLon: Number(Math.min(...lons).toFixed(2)),
+      maxLon: Number(Math.max(...lons).toFixed(2)),
+      sampleMidLon: Number(lons[Math.floor(lons.length / 2)].toFixed(2)),
+      crossesAntimeridian: lons.some((lon) => lon < -180 || lon > 180),
+    };
+  };
   const bodyLines = bodies.flatMap((body) => {
     const line = rawAcg[body];
-    if (!line) return [];
-    const filterBand = (pts: Array<[number, number]>) =>
-      pts.filter(([, lat]) => lat >= latBand[0] && lat <= latBand[1]);
-    const toRange = (pts: Array<[number, number]>) => {
-      if (!pts.length) return null;
-      if (legacy) {
-        const lons = pts.map(([lon]) => lon);
-        return {
-          minLon: Number(Math.min(...lons).toFixed(2)),
-          maxLon: Number(Math.max(...lons).toFixed(2)),
-          sampleMidLon: Number(lons[Math.floor(lons.length / 2)].toFixed(2)),
-        };
-      }
-      const lons = [pts[0][0]];
-      for (let i = 1; i < pts.length; i++) {
-        lons.push(lons[i - 1] + signedDegreesDifference(pts[i][0], pts[i - 1][0]));
-      }
-      // Endpoints share a continuous branch and may extend beyond ±180°.
-      const crossesAntimeridian = lons.some((lon) => lon < -180 || lon > 180);
-      return {
-        minLon: Number(Math.min(...lons).toFixed(2)),
-        maxLon: Number(Math.max(...lons).toFixed(2)),
-        sampleMidLon: Number(lons[Math.floor(lons.length / 2)].toFixed(2)),
-        crossesAntimeridian,
-      };
-    };
-    return [
-      {
-        body,
-        bodyZh: PLANET_NAMES_ZH[body] ?? body,
-        mcLonEast: Number(line.mc.toFixed(2)),
-        icLonEast: Number(line.ic.toFixed(2)),
-        ascBandLonRange: toRange(filterBand(line.asc)),
-        dscBandLonRange: toRange(filterBand(line.dsc)),
-      },
-    ];
+    return line ? [{
+      body, bodyZh: PLANET_NAMES_ZH[body] ?? body,
+      mcLonEast: Number(line.mc.toFixed(2)), icLonEast: Number(line.ic.toFixed(2)),
+      ascBandLonRange: toRange(line.asc), dscBandLonRange: toRange(line.dsc),
+    }] : [];
   });
 
   const cityHits: Array<{
@@ -428,9 +346,7 @@ export function calculateAstrocartographySummary(
   };
 }
 
-// ============================================================================
-// 4. 时空盘（Davison）与马克思盘（Marks）
-// ============================================================================
+// 时空盘（Davison）与马克思盘（Marks）
 
 export interface GeoMidpointResult {
   latitude: number;
@@ -457,7 +373,7 @@ function geoMidpoint(a: GeoVector, b: GeoVector, fallbackLongitude: number) {
   if (length < 1e-12) {
     const longitude = Number((((fallbackLongitude + 540) % 360) - 180).toFixed(6));
     return { geo: { latitude: 0, longitude, isAntipodalDegenerate: true,
-      warning: '双方出生地近似地球对跖点（球面中点不唯一），已触发安全退化坐标。' },
+      warning: copy.antipodalWarning },
       vector: unitGeoVector(0, longitude) };
   }
   if (horizontal / length < 1e-12) {
@@ -477,21 +393,7 @@ export function sphericalGeoMidpoint(latA: number, lonEastA: number, latB: numbe
   return geoMidpoint(unitGeoVector(latA, lonEastA), unitGeoVector(latB, lonEastB), (canonicalLongitude(lonEastA) + canonicalLongitude(lonEastB)) / 2).geo;
 }
 
-const SYNASTRY_ASPECT_RULES = [
-  { type: 'conjunction', label: '合相', angle: 0, orb: 8 },
-  { type: 'sextile', label: '六合', angle: 60, orb: 4 },
-  { type: 'square', label: '刑相', angle: 90, orb: 6 },
-  { type: 'trine', label: '拱相', angle: 120, orb: 6 },
-  { type: 'opposition', label: '冲相', angle: 180, orb: 8 },
-] as const;
-
-type DerivedChartCompatOptions = { legacyHouses?: boolean; unsnappedWholeSign?: boolean };
-const currentChartOptions: DerivedChartCompatOptions = {};
-
-function derivedChartOptions(compat?: DerivedChartCompatOptions | boolean, unsnappedWholeSign?: boolean) {
-  return typeof compat === 'object' ? compat
-    : compat || unsnappedWholeSign ? { legacyHouses: compat, unsnappedWholeSign } : currentChartOptions;
-}
+const SYNASTRY_ASPECT_RULES = advancedData.SYNASTRY_ASPECT_RULES as readonly { type: string; label: string; angle: number; orb: number }[];
 
 export function buildDerivedChartSummary(
   title: string,
@@ -499,36 +401,25 @@ export function buildDerivedChartSummary(
   geo: GeoMidpointResult,
   houseSystem: HouseSystem = 'placidus',
   zodiac: Zodiac = 'tropical',
-  engine: Engine = embeddedEphemeris,
-  compat?: DerivedChartCompatOptions | boolean,
-  legacyUnsnappedWholeSign?: boolean,
+  engine: Engine = embeddedEphemeris
 ) {
-  const { legacyHouses, unsnappedWholeSign } = derivedChartOptions(compat, legacyUnsnappedWholeSign);
   const degenerate = geo.isPolarDegenerate || hasDegenerateAxes(geo.latitude);
-  const chart = degenerate ? null : legacyHouses
-    ? { ...engine.chartAt(jdUt, geo.latitude, geo.longitude, { houseSystem, zodiac }), fallbackReason: undefined, rawMeridian: undefined }
-    : westernChartAt(engine, jdUt, geo.latitude, geo.longitude, { houseSystem, zodiac }, unsnappedWholeSign);
-  const legacyNormalizeDeg = (deg: number) => ((deg % 360) + 360) % 360;
-  const normalizeCoord = legacyHouses || unsnappedWholeSign ? legacyNormalizeDeg : normalizeDeg;
-  const keys = ['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'] as const;
-  const bodies = keys.flatMap((key) => {
+  const chart = degenerate ? null : westernChartAt(engine, jdUt, geo.latitude, geo.longitude, { houseSystem, zodiac });
+  const position = (longitude: number) => {
+    const lon = normalizeDegrees(longitude), signIndex = getSignIndex(lon);
+    return { longitude: Number(lon.toFixed(4)), signIndex, sign: WESTERN_SIGNS_ZH[signIndex], degreeInSign: Number((lon % 30).toFixed(2)) };
+  };
+  const axis = (longitude: number) => {
+    const { signIndex: _signIndex, ...formatted } = position(longitude);
+    return formatted;
+  };
+  const bodies = WESTERN_PLANETS.flatMap((key) => {
     const placed = chart?.bodies[key];
-    const b = chart ? placed : engine.position(key, jdUt, { zodiac });
-    if (!b) return [];
-    const lon = normalizeCoord(b.lon);
-    const signIndex = getSignIndex(lon);
-    return [
-      {
-        id: key,
-        name: PLANET_NAMES_ZH[key] ?? key,
-        longitude: Number(lon.toFixed(4)),
-        signIndex,
-        sign: WESTERN_SIGNS_ZH[signIndex],
-        degreeInSign: Number((lon % 30).toFixed(2)),
-        house: placed?.house,
-        retrograde: b.retrograde,
-      },
-    ];
+    const body = chart ? placed : engine.position(key, jdUt, { zodiac });
+    return body ? [{
+      id: key, name: PLANET_NAMES_ZH[key] ?? key, ...position(body.lon),
+      house: placed?.house, retrograde: body.retrograde,
+    }] : [];
   });
 
   const tightAspects: Array<{
@@ -556,7 +447,7 @@ export function buildDerivedChartSummary(
             point1Name: a.name,
             point2Name: b.name,
             label: rule.label,
-            ...(!legacyHouses ? { type: rule.type } : {}),
+            type: rule.type,
             deviation: Number(deviation.toFixed(2)),
           });
           break;
@@ -566,23 +457,16 @@ export function buildDerivedChartSummary(
   }
   tightAspects.sort((x, y) => x.deviation - y.deviation);
 
-  const position = (longitude: number) => {
-    const lon = normalizeCoord(longitude), signIndex = getSignIndex(lon);
-    return { longitude: Number(lon.toFixed(4)), sign: WESTERN_SIGNS_ZH[signIndex],
-      degreeInSign: Number((lon % 30).toFixed(2)) };
-  };
-  const ascendant = chart ? position(chart.angles.asc) : null;
-  const mc = chart ? position(chart.angles.mc) : null;
+  const ascendant = chart ? axis(chart.angles.asc) : null;
+  const mc = chart ? axis(chart.angles.mc) : null;
   const cusps = chart?.cusps.slice(0, 12) ?? [];
-  const houses = (!unsnappedWholeSign && chart?.houseSystem === 'whole_sign' ? snapWholeSignCusps(cusps) : cusps)
-    .map((cusp, index) => ({ house: index + 1, ...position(cusp) }));
+  const houses = (chart?.houseSystem === 'whole_sign' ? snapWholeSignCusps(cusps) : cusps)
+    .map((cusp, index) => ({ house: index + 1, ...axis(cusp) }));
   const angles = chart && ascendant && mc ? [
     { id: 'ascendant', name: '上升', ...ascendant },
     { id: 'midheaven', name: '天顶', ...mc },
-    ...(!legacyHouses ? [
-      { id: 'descendant', name: '下降', ...position(chart.angles.asc + 180) },
-      { id: 'imum_coeli', name: '天底', ...position('ic' in chart.angles ? chart.angles.ic as number : chart.angles.mc + 180) },
-    ] : []),
+    { id: 'descendant', name: '下降', ...axis(chart.angles.asc + 180) },
+    { id: 'imum_coeli', name: '天底', ...axis(chart.angles.ic) },
   ] : [];
 
   return {
@@ -590,7 +474,7 @@ export function buildDerivedChartSummary(
     utcDateTime: jdToIsoUtc(jdUt),
     julianDay: jdUt,
     coordinates: geo,
-    ...(!legacyHouses ? { houseSystemRequested: chart?.houseSystemRequested ?? houseSystem } : {}),
+    houseSystemRequested: chart?.houseSystemRequested ?? houseSystem,
     houseSystem: chart?.houseSystem ?? null,
     ...(chart?.fallbackReason ? { houseSystemFallbackReason: chart.fallbackReason } : {}),
     ...(chart?.rawMeridian ? { rawMeridian: chart.rawMeridian } : {}),
@@ -610,8 +494,6 @@ export function calculateDavisonChart(
   houseSystem: HouseSystem = 'placidus',
   zodiac: Zodiac = 'tropical',
   engine: Engine = embeddedEphemeris,
-  compat?: DerivedChartCompatOptions | boolean,
-  legacyUnsnappedWholeSign?: boolean,
 ) {
   const jdDavison = (person1.julianDay + person2.julianDay) / 2;
   const geoDavison = sphericalGeoMidpoint(
@@ -620,7 +502,7 @@ export function calculateDavisonChart(
     person2.latitude,
     person2.longitude,
   );
-  return buildDerivedChartSummary('时空盘（Davison 真实关系实体盘）', jdDavison, geoDavison, houseSystem, zodiac, engine, derivedChartOptions(compat, legacyUnsnappedWholeSign));
+  return buildDerivedChartSummary(copy.davisonTitle, jdDavison, geoDavison, houseSystem, zodiac, engine);
 }
 
 export function calculateMarksCharts(
@@ -629,45 +511,20 @@ export function calculateMarksCharts(
   houseSystem: HouseSystem = 'placidus',
   zodiac: Zodiac = 'tropical',
   engine: Engine = embeddedEphemeris,
-  compat?: DerivedChartCompatOptions | boolean,
-  legacyUnsnappedWholeSign?: boolean,
 ) {
-  const options = derivedChartOptions(compat, legacyUnsnappedWholeSign);
   const jdDavison = (person1.julianDay + person2.julianDay) / 2;
   const a = unitGeoVector(person1.latitude, person1.longitude);
   const b = unitGeoVector(person2.latitude, person2.longitude);
   const davison = geoMidpoint(a, b, (canonicalLongitude(person1.longitude) + canonicalLongitude(person2.longitude)) / 2);
-  const midway = options.legacyHouses ? unitGeoVector(davison.geo.latitude, davison.geo.longitude) : davison.vector;
+  const midway = davison.vector;
 
   const marksGeo = (person: typeof person1, vector: GeoVector): GeoMidpointResult => {
     const { geo } = geoMidpoint(vector, midway, (canonicalLongitude(person.longitude) + davison.geo.longitude) / 2);
     if (!davison.geo.isAntipodalDegenerate) return geo;
-    const warning = '上游时空盘的双方出生地近似对跖，球面中点不唯一。此盘坐标、四轴与宫位基于所选退化坐标。';
-    return { ...geo, isAntipodalDegenerate: true, warning: [warning, geo.warning].filter(Boolean).join(' ') };
+    return { ...geo, isAntipodalDegenerate: true, warning: [copy.marksAntipodalWarning, geo.warning].filter(Boolean).join(' ') };
   };
-  const jdMarks1 = (person1.julianDay + jdDavison) / 2;
-  const geoMarks1 = marksGeo(person1, a);
-  const jdMarks2 = (person2.julianDay + jdDavison) / 2;
-  const geoMarks2 = marksGeo(person2, b);
-
-  return {
-    person1ToPerson2: buildDerivedChartSummary(
-      `${person1.label}对${person2.label} 马克思盘（内心投射盘）`,
-      jdMarks1,
-      geoMarks1,
-      houseSystem,
-      zodiac,
-      engine,
-      options,
-    ),
-    person2ToPerson1: buildDerivedChartSummary(
-      `${person2.label}对${person1.label} 马克思盘（内心投射盘）`,
-      jdMarks2,
-      geoMarks2,
-      houseSystem,
-      zodiac,
-      engine,
-      options,
-    ),
-  };
+  const marks = (person: typeof person1, other: typeof person2, vector: GeoVector) =>
+    buildDerivedChartSummary(`${person.label}对${other.label} 马克思盘（内心投射盘）`,
+      (person.julianDay + jdDavison) / 2, marksGeo(person, vector), houseSystem, zodiac, engine);
+  return { person1ToPerson2: marks(person1, person2, a), person2ToPerson1: marks(person2, person1, b) };
 }

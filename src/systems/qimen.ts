@@ -1,31 +1,31 @@
-import { qimenPointSnapshotSchema, rangeBranchesSchema } from '../reprompt/contract';
-import { fromZodError } from '../domain-error';
+import { formatQimenReference } from './qimen/prompt-reference';
+import { qimenFactsSection } from './qimen/prompt-facts';
+import { formatPromptQuestion } from '../prompt/prompt-question';
+import { qimenPointSnapshotSchema, rangeBranchesSchema } from '../prompt/reprompt/contract';
+import { fromZodError } from '../core/domain-error';
 import { estimateYingQi } from './qimen/ying-qi';
 import { resolveQimenMatterFocus } from './situation-digest/qimen';
 import type { z } from 'zod';
-import { sameJsonValue } from '../json-value';
+import { sameJsonValue } from '../core/json-value';
 import { computeQimen } from './qimen/compute';
-import { analyzeQimenEvidence, buildQimenStarDoorStateSummary, getQimenActiveSpecialConditionText } from './qimen/evidence';
+import { analyzeQimenEvidence, getQimenActiveSpecialConditionText } from './qimen/evidence';
 import { formatQimenPatternRelations } from './qimen/patterns';
 import type { QimenData } from './qimen/types';
-import type { qimenInput } from '../schema';
-import { formatSchoolGuidance, resolvePromptSelection } from '../prompt-selection';
+import type { qimenInput } from '../schemas/index';
+import { formatSchoolGuidance, resolvePromptSelection } from '../prompt/prompt-selection';
 import { evaluateQimenSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
 import { generateQimenRange, type QimenRange } from './qimen/range';
 import reference from './qimen-reference.json';
 import {
   formatClassicExcerpts,
-  formatReferenceClassics,
   selectQimenClassics,
-  type ReferenceClassicEntry,
-} from './classics';
-import { createTimezoneOffsetReader, formatFixedTimezoneOffset } from './huangji/civil-time';
+} from './classics/index';
+import { createTimezoneOffsetReader, formatFixedTimezoneOffset } from './shared/civil-time';
 import { buildMethodSituationDigest } from './situation-digest';
 import { isPreGregorianReformUtc } from './calendar';
-import { withLegacyQimenDayOfficer } from './qimen/seasonality';
 import { isKe } from './ganzhi-foundation';
 import { QIMEN_PUNISHMENTS, doorElements, getTianPanStems, hasTianPanStar, hasTianPanStem, stemTombs } from './qimen/palace';
-import { getDunJiaStem, isLegacyQimenWithoutHiddenStems, stripQimenHiddenStems } from './qimen/layout';
+import { getDunJiaStem } from './qimen/layout';
 
 type Input = z.infer<typeof qimenInput>;
 type Options = Input['prompt'];
@@ -38,8 +38,11 @@ function seasonalityText(data: QimenData) {
 }
 
 async function canonicalChart(data: QimenData & { pointSnapshotTime?: unknown }) {
+  const offset = data?.timezoneOffsetMinutes;
+  const validOffset = typeof offset === 'number' &&
+    (data.civilTime?.timeZoneId ? Math.abs(offset * 60 - Math.round(offset * 60)) < 1e-8 : Number.isInteger(offset));
   if (!data || !Number.isSafeInteger(data.timestamp) || !['hour', 'day', 'month', 'year'].includes(data.scope ?? '') ||
-      !['zhuanpan', 'feipan'].includes(data.method ?? '') || !Number.isInteger(data.timezoneOffsetMinutes)) {
+      !['zhuanpan', 'feipan'].includes(data.method ?? '') || !validOffset) {
     throw new Error('奇门结果缺少有效时间、层级、时区或排盘方式。');
   }
   if ((!data.civilTime && data.timezoneOffsetMinutes !== 480) ||
@@ -61,34 +64,8 @@ async function canonicalChart(data: QimenData & { pointSnapshotTime?: unknown })
   const refTimestamp = context?.referenceTimestamp ?? data.timestamp;
   const expected = await computeQimen(new Date(refTimestamp), settings);
   const { evidenceAnalysis: _savedEvidence, pointSnapshotTime: _savedTime, ...saved } = data;
-  const matchesCanonical = (candidate: typeof expected) => {
-    const compare = (target: typeof expected) => {
-      const { evidenceAnalysis: _expectedEvidence, ...canonical } = target;
-      const isLegacyWithoutHiddenStems = isLegacyQimenWithoutHiddenStems(saved.jiuGongGe);
-      return isLegacyWithoutHiddenStems
-        ? sameJsonValue(
-            stripQimenHiddenStems(saved as unknown as { jiuGongGe: ReadonlyArray<Record<string, unknown>> }),
-            stripQimenHiddenStems(canonical as unknown as { jiuGongGe: ReadonlyArray<Record<string, unknown>> }),
-          )
-        : sameJsonValue(saved, canonical);
-    };
-    if (compare(candidate)) return true;
-    return Boolean(saved.seasonality && candidate.seasonality && compare(withLegacyQimenDayOfficer(candidate)));
-  };
-  // Results are JSON values at the HTTP/MCP boundary; normalize optional undefined
-  // fields before comparing so a serialized saved chart has the same semantics.
-  if (!matchesCanonical(expected)) {
-    if (isPreGregorianReformUtc(refTimestamp)) {
-      let legacyExpected: typeof expected | undefined;
-      try {
-        legacyExpected = await computeQimen(new Date(refTimestamp), settings, true, true);
-      } catch {
-        legacyExpected = undefined;
-      }
-      if (legacyExpected && matchesCanonical(legacyExpected)) return legacyExpected;
-    }
-    throw new Error('奇门盘面与起局时间和排盘设置不一致。');
-  }
+  const { evidenceAnalysis: _expectedEvidence, ...canonical } = expected;
+  if (!sameJsonValue(saved, canonical)) throw new Error('奇门盘面与起局时间和排盘设置不一致。');
   return expected;
 }
 
@@ -238,44 +215,14 @@ function withCandidateTiming(data: QimenData, timing: ReturnType<typeof estimate
   } };
 }
 
-function buildPrompt(data: QimenData, question: string, options: Options, now: string) {
+function buildPrompt(data: QimenData, question: string, options: Options, now: string, includeQuestion = true) {
   const evidence = data.evidenceAnalysis ?? analyzeQimenEvidence(data);
   const selection = resolvePromptSelection('qimen', options, scopes[data.scope!]);
   const schools = formatSchoolGuidance(options?.schools, reference.schools, {
     multiNote: '多口径合参：分别依据各口径分析，再比较共同点、分歧及其对应盘面依据。',
   });
   const schoolAlgorithmsText = formatSchoolAlgorithmSection(evaluateQimenSchoolAlgorithms(data, options?.schools));
-  const hasMenPo = data.jiuGongGe.some(
-    (p) => p.gong !== 5 && p.renPan.door && doorElements[p.renPan.door] && isKe(doorElements[p.renPan.door], p.element),
-  );
-  const hasGongPo = data.jiuGongGe.some(
-    (p) => p.gong !== 5 && p.renPan.door && doorElements[p.renPan.door] && isKe(p.element, doorElements[p.renPan.door]),
-  );
-  const classics = options?.includeClassics
-    ? formatReferenceClassics(
-        reference.classics as readonly ReferenceClassicEntry[],
-        (entry) => {
-          if (entry.id === 'qimen-yin-yang-dun-and-palaces') {
-            const matched = Boolean(
-              data.jiuGongGe.length === 9 && data.zhiFu && data.zhiShi && Number.isFinite(data.juShu),
-            );
-            return {
-              matched,
-              matchedCondition: `${data.isYangDun ? '阳遁' : '阴遁'}${data.juShu}局九宫排布完整，值符${data.zhiFu}、值使${data.zhiShi}`,
-            };
-          }
-          if (entry.id === 'qimen-door-palace-control') {
-            const hits = [hasMenPo ? '门迫（门克宫）' : '', hasGongPo ? '宫迫（宫克门）' : ''].filter(Boolean);
-            return {
-              matched: hits.length > 0,
-              matchedCondition: `本盘实测命中${hits.join('、')}`,
-            };
-          }
-          return false;
-        },
-        '经典依据',
-      )
-    : '';
+  const classics = options?.includeClassics ? formatQimenReference(data) : '';
   const classicExcerpts = options?.includeClassics
     ? formatClassicExcerpts(
         selectQimenClassics(collectQimenFocalClassicInputs(data, options?.schools)),
@@ -285,8 +232,6 @@ function buildPrompt(data: QimenData, question: string, options: Options, now: s
     : '';
   const special = getQimenActiveSpecialConditionText(data);
   const season = seasonalityText(data);
-  const setupRuleLine = evidence.ruleSourceFacts[0]?.promptText ?? '';
-  const starDoorStateLine = buildQimenStarDoorStateSummary(data);
   const concisePatterns = data.patternTags?.length
     ? [`全局格局标签：${data.patternTags.join('、')}`]
     : [];
@@ -326,11 +271,11 @@ function buildPrompt(data: QimenData, question: string, options: Options, now: s
     data.timeContext
       ? `【时间】\n实际起局：${new Date(data.timeContext.referenceTimestamp).toISOString()}；真太阳时钟表：${new Date(data.timestamp + 8 * 3_600_000).toISOString().slice(0, 19)}（按北京时间钟表口径校正）；经度 ${data.timeContext.longitude}°，经度修正 ${data.timeContext.longitudeCorrectionMinutes.toFixed(3)} 分钟，均时差 ${data.timeContext.equationOfTimeMinutes.toFixed(3)} 分钟，合计 ${data.timeContext.totalCorrectionMinutes.toFixed(3)} 分钟。节气及年月按实际起局瞬时确定，日时按真太阳时确定；提示词时间：${now}。`
       : `【时间】\n起局：${new Date(data.timestamp).toISOString()}；历法时区 UTC${formatFixedTimezoneOffset(data.timezoneOffsetMinutes! / 60)}${data.civilTime?.timeZoneId ? `（${data.civilTime.timeZoneId}）` : ''}；提示词时间：${now}。`,
-    `【起局与规则】\n${evidence.calculationEvidenceFacts.map((fact) => fact.promptText).join('；')}${setupRuleLine ? `\n${setupRuleLine}` : ''}`,
+    qimenFactsSection(data, evidence, 'setup'),
     special ? `【特殊条件】\n${special}` : '',
     season ? `【节令背景】\n${season}` : '',
     data.seasonality?.lunarDateWarning ? `【历法差异】\n${data.seasonality.lunarDateWarning}` : '',
-    `【九宫】\n${evidence.palaceFacts.map((item) => item.promptText).join('\n')}${starDoorStateLine ? `\n${starDoorStateLine}` : ''}`,
+    qimenFactsSection(data, evidence, 'board'),
     concisePatterns.length ? `【盘面格局】\n${concisePatterns.join('\n')}` : '',
     `【格局叠加与吉凶制衡关系】\n${patternRelationsText}`,
     evidence.relations.length ? `【候选宫间关系】\n${evidence.relations.map((item) => item.promptText).join('；')}` : '',
@@ -344,7 +289,7 @@ function buildPrompt(data: QimenData, question: string, options: Options, now: s
     classics,
     classicExcerpts,
     `【任务】\n围绕问题先明确主体、事项用神和主客身份，逐宫核验门星神、天地盘干、空亡马星及命中格局；列出支持、反证、成立条件与现实核验点。${selection ? `\n${selection.task}` : ''}`,
-    `【问题】\n${question}`,
+    includeQuestion ? formatPromptQuestion(question) : '',
   ].filter(Boolean);
   const user = sections.join('\n\n');
   return { text: user, timing };
@@ -355,11 +300,11 @@ function rangePrompt(range: QimenRange, question: string, options: Options, now:
   const readOffset = civil && zone ? createTimezoneOffsetReader(zone) : undefined;
   const format = (timestamp: number) => {
     const offset = civil ? readOffset ? readOffset(timestamp) : range.input.qimen.timezone! : 8;
-    return `${new Date(timestamp + offset * 3_600_000).toISOString().slice(0, 19).replace('T', ' ')}（${civil ? `UTC${formatFixedTimezoneOffset(offset)}${zone ? `，${zone}` : ''}` : '北京时间'}）`;
+    return `${new Date(timestamp + Math.round(offset * 3_600_000)).toISOString().slice(0, 19).replace('T', ' ')}（${civil ? `UTC${formatFixedTimezoneOffset(offset)}${zone ? `，${zone}` : ''}` : '北京时间'}）`;
   };
   const branches: QimenRange['branches'] = [];
   const sections = range.branches.map((branch, index) => {
-    const prompt = buildPrompt(branch.data, question, options, now);
+    const prompt = buildPrompt(branch.data, question, options, now, false);
     branches.push({ ...branch, data: withCandidateTiming(branch.data, prompt.timing) });
     const phase = branch.data.scope === 'hour' || branch.data.scope === 'day'
       ? `月相起止采样：${format(branch.moonPhaseEvidence.start.utcTimestamp)} ${branch.moonPhaseEvidence.start.eightPhaseName}，照明 ${branch.moonPhaseEvidence.start.illuminationPercent.toFixed(3)}%；${format(branch.moonPhaseEvidence.end.utcTimestamp)} ${branch.moonPhaseEvidence.end.eightPhaseName}，照明 ${branch.moonPhaseEvidence.end.illuminationPercent.toFixed(3)}%；月相连续变化，采样值只代表所标注时刻。`
@@ -367,20 +312,19 @@ function rangePrompt(range: QimenRange, question: string, options: Options, now:
     return [`【分支 ${index + 1}】\n${format(branch.startTimestamp)} 至 ${format(branch.endTimestamp)}（起点含、终点不含）`, phase, prompt.text].filter(Boolean).join('\n');
   });
   const standard = range.input.qimen.timeStandard === 'true-solar' ? `真太阳时（经度 ${range.input.qimen.longitude}°）` : range.input.qimen.timeStandard === 'civil' ? `地方民用时（${range.source.timezone}）` : '北京时间';
-  const text = [`【时间范围】\n${format(range.source.startTimestamp)} 至 ${format(range.source.endTimestamp)}（起点含、终点不含）；按${standard}的时辰、日界及实际瞬时的节气、节令阶段切分，共 ${range.branches.length} 段。`, ...sections, '【范围任务】\n分别分析每个分支的共同点和差异，结论须标明适用时间段；不将任一分支当作整个范围的确定结果。'].join('\n\n');
+  const text = [`【时间范围】\n${format(range.source.startTimestamp)} 至 ${format(range.source.endTimestamp)}（起点含、终点不含）；按${standard}的时辰、日界及实际瞬时的节气、节令阶段切分，共 ${range.branches.length} 段。`, ...sections, '【范围任务】\n分别分析每个分支的共同点和差异，结论须标明适用时间段；不将任一分支当作整个范围的确定结果。',
+    formatPromptQuestion(question)].join('\n\n');
   return { text, branches };
 }
 
-function withoutCachedEvidence(range: QimenRange, stripHiddenStems = false) {
+function withoutCachedEvidence(range: QimenRange) {
   return {
     ...range,
     branches: range.branches.map((branch) => {
       const { evidenceAnalysis: _evidence, ...data } = branch.data;
       return {
         ...branch,
-        data: stripHiddenStems
-          ? stripQimenHiddenStems(data as unknown as { jiuGongGe: ReadonlyArray<Record<string, unknown>> })
-          : data,
+        data,
       };
     }),
   };
@@ -396,26 +340,7 @@ async function canonicalRange(value: unknown, input: Input): Promise<QimenRange>
   if (!branches.success) throw fromZodError(branches.error, ['result', 'data', 'branches']);
   if (!input.range) throw new Error('奇门范围结果缺少有效区间。');
   const expected = await generateQimenRange(input.range, input.qimen);
-  const isLegacyWithoutHiddenStems = data.branches.length > 0
-    && data.branches.every((branch) => isLegacyQimenWithoutHiddenStems(branch?.data?.jiuGongGe));
-  const savedClean = withoutCachedEvidence(data, isLegacyWithoutHiddenStems);
-  const matchesRange = (candidate: QimenRange) => {
-    if (sameJsonValue(savedClean, withoutCachedEvidence(candidate, isLegacyWithoutHiddenStems))) return true;
-    return sameJsonValue(savedClean, withoutCachedEvidence({
-      ...candidate,
-      branches: candidate.branches.map((branch) => ({ ...branch, data: withLegacyQimenDayOfficer(branch.data) })),
-    }, isLegacyWithoutHiddenStems));
-  };
-  if (!matchesRange(expected)) {
-    if (isPreGregorianReformUtc(Date.parse(input.range.start))) {
-      let legacyExpected: QimenRange | undefined;
-      try {
-        legacyExpected = await generateQimenRange(input.range, input.qimen, true);
-      } catch {
-        legacyExpected = undefined;
-      }
-      if (legacyExpected && matchesRange(legacyExpected)) return legacyExpected;
-    }
+  if (!sameJsonValue(withoutCachedEvidence(data), withoutCachedEvidence(expected))) {
     throw new Error('奇门范围结果与原始输入不一致。');
   }
   return expected;

@@ -1,0 +1,56 @@
+[
+  {
+    "id": "quzhi-follow-wood", "label": "曲直格顺势泄秀规则",
+    "patterns": ["曲直格"], "favorable": "resource_companion_output", "unfavorable": "officer",
+    "description": "曲直格以水木顺势、火泄木秀，金为制破；土财只按实际作用另论，不因出现便列为破格或固定忌神。",
+    "trace": "曲直格取水木顺势、火泄秀；土财见火通关可用，无火克印则忌", "primaryReason": "曲直顺势泄秀"
+  },
+  {
+    "id": "follow-special-strong", "label": "专旺格顺势规则",
+    "patterns": ["专旺格"], "favorable": "resource_companion", "unfavorable": "wealth_officer",
+    "description": "通用专旺格以印比顺势为确定取向；原局印轻时食伤可泄秀为喜，印重则食伤与印相碍不取，若已有印食具体冲克则按实际作用干限制。",
+    "trace": "专旺格以印比顺势；原局印轻时食伤可泄秀，印重则不取食伤", "primaryReason": "顺势"
+  },
+  {
+    "id": "follow-conger", "label": "从儿格顺局规则",
+    "patterns": ["从儿格"], "favorable": "wealth_output", "unfavorable": "resource_officer",
+    "description": "《滴天髓阐微·顺局》从儿以食伤生财为喜，印星制食伤为首忌，官杀耗财逆局次忌；比劫在财旺时助生食伤可用，财轻时争财转忌。",
+    "trace": "从儿格取财星、食伤顺局，忌印星、官杀逆局；比劫财旺可用、财轻争财转忌", "primaryReason": "从儿顺局"
+  },
+  {
+    "id": "follow-kill", "label": "从杀格顺杀规则",
+    "patterns": ["从杀格"], "favorable": "officer_wealth", "unfavorable": "output_resource_companion",
+    "description": "从杀格以官杀顺势为主，财星生杀为辅；食伤制杀、印比扶身逆势。",
+    "trace": "从杀格取官杀顺势、财星生杀，忌食伤制杀与印比扶身", "primaryReason": "从杀顺势"
+  },
+  {
+    "id": "follow-wealth", "label": "从财格顺财规则",
+    "patterns": ["从财格"], "favorable": "wealth_output", "unfavorable": "resource_companion",
+    "description": "从财格以财星为主，食伤生财为辅；印比扶身逆势。",
+    "trace": "从财格取财星顺势、食伤生财，忌印比扶身", "primaryReason": "从财顺势"
+  },
+  {
+    "id": "follow-special-weak", "label": "从格从势规则",
+    "patterns": ["从格", "从势格"], "favorable": "output_wealth_officer", "unfavorable": "resource_companion",
+    "description": "混杂从势格保留食伤、财星与官杀多种异党取向，具体作用仍按原局核验。",
+    "trace": "从格从势取用", "primaryReason": "从势"
+  },
+  {
+    "id": "balance-strong", "label": "身强扶抑规则",
+    "strengths": ["身强", "偏强", "极强"], "favorable": "output_wealth_officer", "unfavorable": "resource_companion",
+    "description": "普通身强命局以泄耗克为先，抑其太过。",
+    "trace": "身强取泄耗克", "primaryReason": "扶抑"
+  },
+  {
+    "id": "balance-weak", "label": "身弱扶抑规则",
+    "strengths": ["身弱", "偏弱", "极弱"], "favorable": "resource_companion", "unfavorable": "output_wealth_officer",
+    "description": "普通身弱命局以印比扶助为先，培元固本。",
+    "trace": "身弱取印比", "primaryReason": "扶抑"
+  },
+  {
+    "id": "balance-neutral", "label": "中和动态取用规则",
+    "strengths": ["中和"], "favorable": "none", "unfavorable": "none",
+    "description": "中和命局不机械套用整五行扶抑；结合月令寒暖调候、原局生扶/克泄微偏及病药流通给出明确一级主选方向，并随岁运偏枯动态切换。",
+    "trace": "中和命局先观寒暖调候、次看原局微偏与病药流通定一级主选方向，岁运偏枯再转扶抑", "primaryReason": "中和流通调候"
+  }
+]

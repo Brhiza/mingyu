@@ -1,6 +1,7 @@
+import { EARTHLY_BRANCHES } from '../shared/ganzhi-constants';
 import type { z } from 'zod';
-import type { StaticDatasetLoader } from '../../static-data';
-import type { almanacInput } from '../../schema';
+import type { StaticDatasetLoader } from '../../data/loaders/static-data';
+import type { almanacInput } from '../../schemas/index';
 import { calculateBaziPillars, resolveBaziPillarClock } from '../bazi/pillars';
 import { resolveUnknownBaziSegments } from '../bazi/unknown-time';
 import { determineUsefulGod } from '../bazi/useful-god';
@@ -10,7 +11,7 @@ import { getSanxingType, isLiuchong, isLiuhai, isLiupo, isSanxing } from '../liu
 type Participant = NonNullable<z.infer<typeof almanacInput>['participants']>[number];
 type Interval = { startTimestamp: number; endTimestamp: number; endExclusive: true };
 type Variant = { yearBranch: string; dayBranch: string; intervals: Interval[] };
-const branches = [...'子丑寅卯辰巳午未申酉戌亥'];
+const branches: readonly string[] = EARTHLY_BRANCHES;
 
 /** 比较两支的四类关系；保留同一对地支可能同时命中的多种关系。 */
 export function participantBranchConflicts(candidate: string, target: string) {

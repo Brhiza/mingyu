@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { renderMarkdownContent } from '../../markdown-renderer';
+import { renderMarkdownContent } from '../../web/markdown-renderer';
 import { cn } from '../../lib/utils';
 
 export interface AgentMarkdownProps {
@@ -21,7 +21,7 @@ export function AgentMarkdown({ content, className }: AgentMarkdownProps) {
   return (
     <div
       ref={containerRef}
-      className={cn('ai-analysis-content markdown-body agent-markdown-body', className)}
+      className={cn('ai-analysis-content markdown-body agent-markdown-body wrap-anywhere text-[14.5px] leading-relaxed text-card-foreground', className)}
     />
   );
 }

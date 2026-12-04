@@ -1,9 +1,8 @@
+import { pillarPositions as positions, pillarLabels as labels } from './pillar-labels';
 import type { BaziPillar, PillarName } from './pillars';
 import { branchesClash } from './natal-facts';
 
 type Pillars = Record<PillarName, BaziPillar>;
-const positions: PillarName[] = ['year', 'month', 'day', 'hour'];
-const labels: Record<PillarName, string> = { year: '年柱', month: '月柱', day: '日柱', hour: '时柱' };
 
 /** 曲直按两种明确路线核对，支中金及局外直接六冲分别保留。 */
 export function buildQuzhi(pillars: Pillars) {

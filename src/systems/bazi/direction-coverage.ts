@@ -1,3 +1,5 @@
+import { pillarPositions as positions } from './pillar-labels';
+import tables from './data/direction-coverage-tables.json';
 import { isKe, isSheng } from '../calendar';
 import { comparePillars, stemElementOf } from './natal-facts';
 import type { BaziPillar, PillarName } from './pillars';
@@ -7,8 +9,6 @@ import type { determineUsefulGod } from './useful-god';
 type Pillars = Record<PillarName, BaziPillar>;
 type Strategy = ReturnType<typeof buildUsefulStrategy>;
 type UsefulGod = ReturnType<typeof determineUsefulGod>;
-const positions: PillarName[] = ['year', 'month', 'day', 'hour'];
-const labels: Record<PillarName, string> = { year: '年柱', month: '月柱', day: '日柱', hour: '时柱' };
 const unique = (items: string[]) => [...new Set(items)];
 
 /** 仅对已有条件候选做符号出现核对，不推断对方对本人产生作用。 */
@@ -31,8 +31,8 @@ export function buildDirectionCoverage(beneficiary: Strategy, provider: Pillars)
 }
 
 export function formatDirectionCoverage(value: ReturnType<typeof buildDirectionCoverage>) {
-  const shortLayer: Record<string, string> = { 天干: '干', 地支: '支', 藏干: '藏' };
-  const shortPillar: Record<PillarName, string> = { year: '年', month: '月', day: '日', hour: '时' };
+  const shortLayer: Record<string, string> = tables.shortLayer;
+  const shortPillar: Record<PillarName, string> = tables.shortPillar;
   const sources = (items: Array<{ pillar: PillarName; layer: string; value: string }>) => items.map((item) => `${shortPillar[item.pillar]}${shortLayer[item.layer] ?? item.layer}${item.value}`).join('、') || '未出现';
   const elements = (items: typeof value.favorable) => items.map((item) => `${item.element}（${sources(item.sources)}）`).join('；') || '随运平衡';
   const stems = (items: typeof value.favorableStems) => items.map((item) => `${item.stem}（${sources(item.sources)}）`).join('；');

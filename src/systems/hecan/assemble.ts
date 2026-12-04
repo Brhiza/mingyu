@@ -1,10 +1,14 @@
+import { asRec, asStr, field, labelAt, names, records } from './read-chart';
+import { formatSections, fillTemplate } from '../shared/declarative';
+import copy from './data/assembly-copy.json';
 import type { BaziZiweiAlignmentOutcome } from '../bazi-ziwei-alignment';
 import {
   formatCorroborationSection,
   type BaziZiweiCorroborationResult,
 } from '../bazi-ziwei-corroboration';
 import { getYearSixtyCycle } from '../ganzhi-foundation';
-import { getCivilDateTimeAtFixedOffset } from '../huangji/civil-time';
+import { getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
+import { getBeijingYear } from '../shared/fixed-offset-time';
 import { parseQuestionContext } from '../question-context';
 import {
   evaluateHecanCorroborations,
@@ -29,21 +33,7 @@ import {
   type MultiHecanResult,
 } from './meta';
 
-const CN_NUMERALS = ['一', '二', '三', '四', '五', '六', '七', '八'] as const;
-
-function asRec(v: unknown): Record<string, unknown> | undefined {
-  return v && typeof v === 'object' && !Array.isArray(v)
-    ? (v as Record<string, unknown>)
-    : undefined;
-}
-
-function asArr(v: unknown): unknown[] {
-  return Array.isArray(v) ? v : [];
-}
-
-function asStr(v: unknown): string {
-  return typeof v === 'string' ? v : '';
-}
+const timedSystems = new Set(copy.timedSystems);
 
 function formatSignedOffset(offsetHours: number): string {
   const sign = offsetHours >= 0 ? '+' : '-';
@@ -84,12 +74,12 @@ function formatBaziZiweiAlignmentSection(
   if (alignment.kind === 'incompatible') {
     return [
       '【时间对齐提醒】',
-      `${alignment.reason} 当前八字与紫微盘面不满足同一出生瞬时或同一有效时间范围，严禁跨盘合并推论或套用跨盘共振结论；请核正时间基准后分别独立解读。`,
+      `${alignment.reason} ${copy.incompatibleAlignment}`,
     ].join('\n');
   }
 
-  const bzSegments = asArr(asRec(baziData?.unknown)?.segments).map(asRec);
-  const zwCandidates = asArr(asRec(ziweiData?.unknown)?.candidates).map(asRec);
+  const bzSegments = records(field(baziData?.unknown, 'segments'));
+  const zwCandidates = records(field(ziweiData?.unknown, 'candidates'));
   const totalSeconds = Math.round(
     alignment.candidates.reduce((sum, item) => sum + item.endTimestamp - item.startTimestamp, 0) / 1000,
   );
@@ -97,20 +87,15 @@ function formatBaziZiweiAlignmentSection(
     const seg = bzSegments[item.baziIndex];
     const pillars = asRec(seg?.pillars);
     const pillarStr = ['year', 'month', 'day', 'hour']
-      .map((k) => asStr(asRec(pillars?.[k])?.ganZhi))
+      .map((k) => labelAt(pillars?.[k], 'ganZhi'))
       .filter(Boolean)
       .join(' ');
-    const pattern = asStr(asRec(seg?.patternOverview)?.pattern);
+    const pattern = labelAt(seg?.patternOverview, 'pattern');
 
     const zwChart = asRec(zwCandidates[item.ziweiIndex]?.chart);
     const zwNatal = asRec(zwChart?.natal);
-    const zwMing = asArr(zwNatal?.palaces)
-      .map(asRec)
-      .find((p) => p?.name === '命宫');
-    const zwMingStars = asArr(zwMing?.majorStars)
-      .map((s) => asStr(asRec(s)?.name))
-      .filter(Boolean)
-      .join('、') || '空宫借对宫';
+    const zwMing = records(zwNatal?.palaces).find((palace) => palace?.name === '命宫');
+    const zwMingStars = names(zwMing?.majorStars).join('、') || '空宫借对宫';
     const zwSummary = zwNatal
       ? `命宫${asStr(zwNatal.soulBranch)}(${zwMingStars})·${asStr(zwNatal.fiveElementsClass)}`
       : `紫微候选#${item.ziweiIndex}`;
@@ -124,7 +109,7 @@ function formatBaziZiweiAlignmentSection(
   return [
     '【出生时间交集】',
     `按真实时间半开区间 [起, 止) 对齐八字（${bzSegments.length} 段）与紫微（${zwCandidates.length} 候选），共得 ${alignment.candidates.length} 个有效交集段（覆盖 ${totalSeconds} 秒），只组合实际时间重叠而不作笛卡尔交叉。`,
-    '边界约束：当前出生时刻未锁定单一候选，以下仅限按候选区间范围并列比较共同点与分化点，禁止把多个候选合并为单一结论，也未展开精确起运岁运与单盘互证。',
+    copy.candidateAlignment,
     ...rows,
   ].join('\n');
 }
@@ -158,29 +143,11 @@ function buildMultiHecanContract(params: {
   includeClassics: boolean;
   promptPrefs?: HecanPromptPrefs;
 }): string {
-  const {
-    computedSystems,
-    question,
-    flowYear,
-    alignmentStatus,
-    hasUnknownTime,
-    hasExactBaziZiweiBalance,
-    hasAnyCorroboration,
-    hasUnpairedSystems,
-    includeClassics,
-    promptPrefs,
-  } = params;
-  const prefs = {
-    enableContract: promptPrefs?.enableContract ?? true,
-    replyStyle: promptPrefs?.replyStyle ?? 'standard',
-    customFramework: promptPrefs?.customFramework?.trim() ?? '',
-  };
-
-  if (!prefs.enableContract) {
-    return prefs.customFramework
-      ? `【用户自定义规则框架】\n${prefs.customFramework}`
-      : '';
-  }
+  const { computedSystems, question, flowYear, alignmentStatus, hasUnknownTime,
+    hasExactBaziZiweiBalance, hasAnyCorroboration, hasUnpairedSystems, includeClassics, promptPrefs } = params;
+  const custom = promptPrefs?.customFramework?.trim();
+  const customSection = custom ? `【用户自定义规则框架】\n${custom}` : '';
+  if (promptPrefs?.enableContract === false) return customSection;
 
   const termRules = computedSystems.map((id) => SYSTEM_TERM_MAP[id]).join('、');
   const topic = question ? parseQuestionContext(question).inferredTopic : 'general';
@@ -192,60 +159,36 @@ function buildMultiHecanContract(params: {
   );
 
   const isMulti = computedSystems.length >= 2;
-  let outputFormat: string;
-  if (hasUnknownTime || alignmentStatus === 'candidates') {
-    outputFormat =
-      '输出格式：① 候选时间交集与边界说明（明确当前出生时刻未定，严禁从候选盘挑一个凑互证或把多候选合并为单一结论）→ ② 各候选段的共同倾向、分化点与缺失输入（逐项注明候选段编号与本体系盘面依据）→ ③ 定盘核验线索（列出可用于核对真实出生时段的现实特征，说明确认出生时刻后再作单盘细断）。';
-  } else if (alignmentStatus === 'incompatible') {
-    outputFormat =
-      '输出格式：① 时间基准差异说明（明确指出八字与紫微的时间或精度不兼容；其他组合按已列结构化证据核对）→ ② 各体系独立盘面事实、规则命中与缺失输入拆解 → ③ 核正出生时间后再合参的核验要点。';
-  } else if (isMulti && hasAnyCorroboration) {
-    const scopeText = hasExactBaziZiweiBalance
-      ? '同确切出生时刻八字×紫微专用结构化互证及其他已提供同源结构化互证条目'
-      : '上方已提供的同源结构化互证条目';
-    const unpairedClause = hasUnpairedSystems ? '；未配对或无共同量纲体系一律明确“无法比较/依据不足”' : '';
-    outputFormat =
-      prefs.replyStyle === 'concise'
-        ? `输出格式：① 各已选体系独立盘面事实、规则命中与适用阶段 → ② 仅复述上方已提供的${scopeText}与成立条件边界${unpairedClause} → ③ 可执行建议。`
-        : `输出格式：① 各已选体系独立盘面事实、本体系规则命中、适用阶段与缺失输入 → ② 同源结构化互证复述（仅复述上方已提供的${scopeText}及其成立条件与反证边界${unpairedClause}，禁止自创跨范式映射或硬凑共识）→ ③ 紧扣问题的展开分析 → ④ 落地行动建议（2–3 条具体动作）。`;
-  } else if (isMulti) {
-    outputFormat =
-      prefs.replyStyle === 'concise'
-        ? '输出格式：① 各已选体系独立盘面事实与核心判断（未提供结构化跨体系互证对象，跨体系标明“无法比较/依据不足”，禁止自创映射或强凑共识）→ ② 各自关键依据与缺失边界 → ③ 可执行建议。'
-        : '输出格式：① 各已选体系独立盘面事实、本体系规则命中、适用阶段与缺失输入（未提供结构化跨体系互证对象，跨体系维度一律标明“无法比较/依据不足”，禁止自创映射、投票、打分或硬凑一致结论）→ ② 各体系视角边界与现实核验条件 → ③ 紧扣问题的展开分析 → ④ 落地行动建议（2–3 条具体动作）。';
-  } else {
-    outputFormat =
-      '输出格式：① 一句话明确结论 → ② 2–4 条核心盘面依据 → ③ 机会、阻力与关键节点 → ④ 具体可落地的行动建议。';
-  }
+  const concise = promptPrefs?.replyStyle === 'concise';
+  const unresolved = hasUnknownTime || alignmentStatus === 'candidates';
+  const scope = hasExactBaziZiweiBalance ? copy.scope.exact : copy.scope.paired;
+  const unpaired = hasUnpairedSystems ? copy.scope.unpaired : '';
+  const pairedFormat = concise ? copy.pairedConcise : copy.pairedStandard;
+  const outputFormat = unresolved ? copy.candidates
+    : alignmentStatus === 'incompatible' ? copy.incompatible
+    : !isMulti ? copy.single
+    : hasAnyCorroboration ? pairedFormat.replace('{scope}', scope).replace('{unpaired}', unpaired)
+    : concise ? copy.unpairedConcise : copy.unpairedStandard;
 
-  const evidenceGateRule = hasUnknownTime || alignmentStatus === 'candidates'
-    ? '候选边界约束：出生时刻未锁定单一候选时，只按真实时间交集分段比较，严禁从候选盘挑一个凑互证，也严禁把多个候选合并为单一结论或伪造跨体系共识。'
-    : alignmentStatus === 'incompatible'
-      ? '时间基准约束：八字与紫微时间基准或精度不一致，须各自独立说明；其余组合仅复述已列的同源互证。'
-      : hasAnyCorroboration
-        ? `证据门控约束：禁止将不同体系的术语、宫位、星曜、五行标签自创映射、投票或合成一个分数；仅允许复述上方已真实传入的同源结构化互证${hasExactBaziZiweiBalance ? '（含同确切出生时刻八字×紫微专用结构化互证）' : ''}及其成立条件与反证边界，其他无同源配对体系或未提供结构化证据的维度一律明确“无法比较/依据不足”，不得以同对象、同时间或同口径为由自行发明跨范式映射。`
-        : '证据门控约束：禁止将不同体系的术语、宫位、星曜、五行标签自创映射、投票或合成一个分数；本次未提供结构化跨体系互证对象，跨体系维度一律明确“无法比较/依据不足”并逐体系独立陈述，不得以同对象、同时间或同口径为由自行发明跨体系映射或硬凑共识。';
+  const evidenceGateRule = unresolved ? copy.evidenceGate.candidates
+    : alignmentStatus === 'incompatible' ? copy.evidenceGate.incompatible
+    : hasAnyCorroboration ? copy.evidenceGate.paired.replace('{exact}', hasExactBaziZiweiBalance ? copy.evidenceGate.exact : '')
+    : copy.evidenceGate.unpaired;
 
   const rules = [
-    '直面推演，拒绝敷衍：直接按已选术数逻辑给出明确判断，不要以“AI 不能算命/无法预测”推脱，不堆砌免责空话。',
-    '严禁重算与补造：所有盘面、对齐区间与结构化证据已由引擎算定，禁止重算、篡改或脑补未选/未列出的术数。',
+    ...copy.contractRules,
     evidenceGateRule,
     `术语独立不串味：本次仅涉及 ${termRules}；各体系按自身术语独立阐释，不混用或自创等价换算，用大白话直译结论。`,
-    ...(includeClassics
-      ? []
-      : ['古籍边界：本次已关闭古籍参考，严禁凭记忆补写、引用或编造原典引文。']),
-    ...(topicFocus ? [topicFocus] : []),
-    ...(flowYear ? [`时间基准：本次重点参照 ${flowYear}（${getYearSixtyCycle(flowYear)}）年流运切片。`] : []),
+    !includeClassics && copy.noClassics,
+    topicFocus,
+    flowYear ? `时间基准：本次重点参照 ${flowYear}（${getYearSixtyCycle(flowYear)}）年流运切片。` : '',
     outputFormat,
-  ];
+  ].filter(Boolean);
 
-  const sections = [
-    `【解读与交付契约】\n${rules.map((line, i) => `${i + 1}. ${line}`).join('\n')}`,
-  ];
-  if (prefs.customFramework) {
-    sections.push(`【用户自定义规则框架】\n${prefs.customFramework}`);
-  }
-  return sections.join('\n\n');
+  return formatSections([
+    { title: '解读与交付契约', lines: rules.map((line, i) => `${i + 1}. ${line}`) },
+    { lines: [customSection] },
+  ]);
 }
 
 function buildTopTaskAnchorIfNeeded(
@@ -253,8 +196,10 @@ function buildTopTaskAnchorIfNeeded(
   promptPrefs?: HecanPromptPrefs,
 ): string {
   if (!promptPrefs?.topTaskAnchor) return '';
-  const baseYear = flowYear ?? new Date().getFullYear();
-  return `【顶部任务锚点】\n请紧扣文末用户问题直接合参作答；（时间基准：${baseYear}年为${getYearSixtyCycle(baseYear)}年，${baseYear + 1}年为${getYearSixtyCycle(baseYear + 1)}年）下方已整理好已选术数的独立盘面精要与可核验对照资料，严禁自行重算、脑补未选术数或强凑跨盘一致结论。`;
+  const baseYear = flowYear ?? getBeijingYear();
+  return formatSections([{ title: '顶部任务锚点', lines: [fillTemplate(copy.topAnchor, {
+    year: baseYear, cycle: getYearSixtyCycle(baseYear), nextYear: baseYear + 1, nextCycle: getYearSixtyCycle(baseYear + 1),
+  })] }]);
 }
 
 export function assembleFullHecanResult(params: {
@@ -275,7 +220,7 @@ export function assembleFullHecanResult(params: {
   const flowYear = options?.flowYear ?? null;
   const cleanQuestion =
     (params.question.trim() ? params.question : '') ||
-    '请按本次已选术数分别列出本体系盘面事实、规则命中、适用阶段与缺失输入；仅复述上方已提供的结构化互证与反证条件，无法比较处明确标注“依据不足/无法比较”并给出阶段建议。';
+    copy.defaultQuestion;
 
   const anchors: Partial<Record<HecanSystemId, string>> = {};
   for (const id of computedSystems) {
@@ -295,10 +240,10 @@ export function assembleFullHecanResult(params: {
     Boolean(computedMap.ziwei && ziweiRaw && 'unknown' in ziweiRaw);
   const hasIncompatibleAlignment = alignment?.kind === 'incompatible';
 
-  const selectedLabels = selectedSystems.map((id) => HECAN_SYSTEM_MAP.get(id)?.label ?? id);
-  const computedLabels = computedSystems.map((id) => HECAN_SYSTEM_MAP.get(id)?.label ?? id);
-  const genderText =
-    person.gender === 'male' ? '乾造（男）' : person.gender === 'female' ? '坤造（女）' : '未指定';
+  const describe = (id: HecanSystemId) => HECAN_SYSTEM_MAP.get(id)?.label ?? id;
+  const selectedLabels = selectedSystems.map(describe);
+  const computedLabels = computedSystems.map(describe);
+  const genderText = person.gender === 'male' || person.gender === 'female' ? copy.gender[person.gender] : '未指定';
 
   // Layer 1: 命主基准与合参范围
   const layer1Lines = [
@@ -309,9 +254,7 @@ export function assembleFullHecanResult(params: {
     ]
       .filter(Boolean)
       .join('；'),
-    computedSystems.some((id) => id === 'qizheng' || id === 'vedic' || id === 'suyao' || id === 'human-design')
-      ? '岁运与过境以各证据条目所列参考时点或参考日为准。'
-      : '',
+    computedSystems.some((id) => timedSystems.has(id)) && copy.timingNote,
     alignment?.kind === 'candidates'
       ? `时间对齐：八字与紫微按真实半开时间区间对齐，共 ${alignment.candidates.length} 个候选交集段（未锁定单一出生时刻）`
       : alignment?.kind === 'incompatible'
@@ -341,47 +284,24 @@ export function assembleFullHecanResult(params: {
   const hasAnyCorroboration =
     (alignment?.kind === 'exact' && Boolean(corroboration)) || pairedCorroborations.length > 0;
 
-  const layer3Parts: string[] = [];
-  if (alignment?.kind === 'exact' && corroboration) {
-    layer3Parts.push(
-      '范围说明（八字×紫微）：以下结构化对照仅适用于同一确切出生时刻的八字×紫微专用结构化互证，不代表全术数投票、打分或通用跨体系映射；除显式列出的同源互证外，不得自行补造其他跨体系互证。',
-    );
-    layer3Parts.push(formatCorroborationSection(corroboration));
-    if (crossResonance?.formattedText) {
-      layer3Parts.push(crossResonance.formattedText);
-    }
-    const supplementaryBalance = formatBaziZiweiSupplementaryBalanceLines(corroboration);
-    if (supplementaryBalance) {
-      layer3Parts.push(supplementaryBalance);
-    }
-  }
-  for (const pair of pairedCorroborations) {
-    layer3Parts.push(formatPairedCorroborationSection(pair));
-  }
-  if (!hasUnknownTime && (!hasIncompatibleAlignment || hasAnyCorroboration)) {
-    if (hasAnyCorroboration && unpairedSystems.length > 0) {
-      const unpairedLabels = unpairedSystems.map((id) => HECAN_SYSTEM_MAP.get(id)?.label ?? id);
-      layer3Parts.push(
-        `其余已选体系边界（${unpairedLabels.join('、')}）：未纳入上述同源结构化互证，无共同量纲（无法比较/依据不足），严禁以同对象、同时间或同口径为由自创跨体系映射、投票或共振结论，请按下方独立盘面事实分别陈述。`,
-      );
-    }
-  }
-
-  const layer3 =
-    layer3Parts.length > 0
-      ? `【跨体系共振与分歧预筛】\n${layer3Parts.join('\n')}`
-      : hasUnknownTime
-        ? '【跨体系对照说明】\n因出生时辰未定（输入不足/无法比较），未生成结构化跨体系互证；严禁从候选盘中挑选单一候选凑互证，请仅按已列真实时间交集分段或各体系独立边界陈述。'
-        : hasIncompatibleAlignment
-          ? '【跨体系对照说明】\n因已选盘面时间基准或精度不兼容（无法比较/依据不足），未生成结构化互证；严禁合并为跨体系印证或冲突结论，请按各体系独立事实分别陈述。'
-          : computedSystems.length >= 2
-            ? '【跨体系对照说明】\n全术数自选合参默认逐体系独立呈现。当前已选组合之间无同源天文/干支量纲，未随提示词提供结构化跨体系互证对象，跨体系维度一律按“无法比较/依据不足”处理；严禁以同对象、同时间或同口径为由将不同体系的术语、宫位、星曜、五行标签自创映射、投票、打分或硬凑一致结论。'
-            : '';
+  const showUnpaired = !hasUnknownTime && hasAnyCorroboration && unpairedSystems.length > 0;
+  const layer3Parts = [
+    ...(alignment?.kind === 'exact' && corroboration ? [
+      copy.pairBoundary, formatCorroborationSection(corroboration), crossResonance?.formattedText,
+      formatBaziZiweiSupplementaryBalanceLines(corroboration),
+    ] : []),
+    ...pairedCorroborations.map(formatPairedCorroborationSection),
+    showUnpaired && fillTemplate(copy.unpairedBoundary, { systems: unpairedSystems.map(describe).join('、') }),
+  ].filter(Boolean);
+  const layer3 = layer3Parts.length ? formatSections([{ title: '跨体系共振与分歧预筛', lines: layer3Parts }])
+    : hasUnknownTime ? copy.candidateOverview
+    : hasIncompatibleAlignment ? copy.incompatibleOverview
+    : computedSystems.length >= 2 ? copy.independentOverview : '';
 
   // Layer 4: 各体系精要证据卡（全 8 体系）
   const layer4Cards = computedSystems
     .map((id, idx) => {
-      const num = CN_NUMERALS[idx] ?? String(idx + 1);
+      const num = copy.numerals[idx] ?? String(idx + 1);
       const label = HECAN_SYSTEM_MAP.get(id)?.label ?? id;
       const body = buildEvidenceCard(id, computedMap[id]!);
       if (!body) return '';
@@ -391,34 +311,14 @@ export function assembleFullHecanResult(params: {
 
   // 可选：典籍参考合并去重（仅显式开启 includeClassics === true 时注入）
   const includeClassics = options?.includeClassics === true;
-  let classicsSection = '';
-  if (includeClassics) {
-    const seenClassics = new Set<string>();
-    const classicLines: string[] = [];
-    const classicsHeaderPatterns = [
-      /^【典籍片段】$/u,
-      /^【经典依据】$/u,
-      /^【经典资料摘要】$/u,
-    ];
-    for (const id of computedSystems) {
-      const raw = computedMap[id]?.result.prompt?.text ?? '';
-      for (const pattern of classicsHeaderPatterns) {
-        const block = extractNamedPromptBlock(raw, pattern);
-        if (!block) continue;
-        for (const line of block.split('\n')) {
-          const trimmed = line.trim();
-          if (!trimmed || trimmed.startsWith('- 说明：')) continue;
-          if (seenClassics.has(trimmed)) continue;
-          seenClassics.add(trimmed);
-          classicLines.push(trimmed);
-        }
-      }
-    }
-    classicsSection =
-      classicLines.length > 0
-        ? `【典籍参考】\n${classicLines.slice(0, 10).join('\n')}`
-        : '【典籍参考】\n- 说明：当前所选各体系盘面、主题或范围暂无可公开核验且匹配的古籍条文；请仅依据实算盘面事实解读，严禁自行补造原典引文。';
-  }
+  const classicHeadings = [/^【典籍片段】$/u, /^【经典依据】$/u, /^【经典资料摘要】$/u];
+  const classicLines = includeClassics ? [...new Set(computedSystems.flatMap((id) => {
+    const raw = computedMap[id]?.result.prompt?.text ?? '';
+    return classicHeadings.flatMap((heading) => extractNamedPromptBlock(raw, heading).split('\n'))
+      .map((line) => line.trim()).filter((line) => line && !line.startsWith('- 说明：'));
+  }))] : [];
+  const classicsSection = !includeClassics ? '' : classicLines.length
+    ? formatSections([{ title: '典籍参考', lines: classicLines.slice(0, 10) }]) : copy.emptyClassics;
 
   // Layer 5: 问题 + 定制契约
   const questionSection = `【问题】\n${cleanQuestion}`;
@@ -436,19 +336,9 @@ export function assembleFullHecanResult(params: {
   });
   const topAnchor = buildTopTaskAnchorIfNeeded(flowYear, options?.promptPrefs);
 
-  const text = [
-    topAnchor,
-    layer1,
-    alignmentSection,
-    layer2,
-    layer3,
-    ...layer4Cards,
-    classicsSection,
-    contractSection,
-    questionSection,
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  const sections = [topAnchor, layer1, alignmentSection, layer2, layer3,
+    ...layer4Cards, classicsSection, contractSection, questionSection];
+  const text = formatSections(sections.map((body) => ({ lines: [body] })));
 
   const charts: Partial<Record<HecanSystemId, unknown>> = {};
   for (const id of computedSystems) {

@@ -1,6 +1,6 @@
-import { DEG, angles, housesWholeSign, type Engine } from 'caelus';
+import { DEG, angles, type Engine } from 'caelus';
 
-import { locateInCyclicIntervals, normalizeDegrees as norm, normalizeLongitude as legacyNorm } from '../astronomy/circle-math';
+import { locateInCyclicIntervals, normalizeDegrees as norm } from '../astronomy/circle-math';
 
 export const polarAxisDegeneracy = '地理极点处四轴与宫位退化。';
 
@@ -20,27 +20,9 @@ function cuspDirection(cusps: readonly number[]) {
   return Math.abs(cusps.length * 360 - forwardSpan - 360) < 1e-8 ? -1 : 0;
 }
 
-function legacyCuspDirection(cusps: readonly number[]) {
-  let span = 0;
-  for (let i = 0; i < cusps.length; i++) {
-    const arc = legacyNorm(cusps[(i + 1) % cusps.length] - cusps[i] + 180) - 180;
-    if (Math.abs(arc) < 1e-9 || (span !== 0 && Math.sign(arc) !== Math.sign(span))) return 0;
-    span += arc;
-  }
-  return Math.abs(Math.abs(span) - 360) < 1e-8 ? Math.sign(span) : 0;
-}
-
 /** House cusps are left-closed; snap numerical noise at an exact cusp. */
-export function houseAt(longitude: number, cusps: readonly number[], legacyGeometry = false) {
+export function houseAt(longitude: number, cusps: readonly number[]) {
   if (cusps.length !== 12 || !Number.isFinite(longitude) || !cusps.every(Number.isFinite)) throw new Error('宫位计算需要有效的十二宫头与黄经。');
-  if (legacyGeometry) {
-    const boundary = cusps.findIndex((cusp) => Math.abs(legacyNorm(longitude - cusp + 180) - 180) < 1e-9);
-    if (boundary >= 0) return boundary + 1;
-    const direction = legacyCuspDirection(cusps) || 1;
-    const index = cusps.findIndex((cusp, i) => legacyNorm(direction * (longitude - cusp)) < legacyNorm(direction * (cusps[(i + 1) % 12] - cusp)));
-    if (index < 0) throw new Error('无法确定星体所在宫位。');
-    return index + 1;
-  }
   const direction = cuspDirection(cusps);
   if (!direction) throw new Error('十二宫头混序或退化。');
   const index = locateInCyclicIntervals(longitude, cusps, direction, 1e-9);
@@ -59,9 +41,9 @@ export function snapWholeSignCusps(cusps: readonly number[]): number[] {
   return cusps.map((cusp) => (((Math.round(norm(cusp) / 30) % 12) + 12) % 12) * 30);
 }
 
-export function resolveHouseCusps<T extends string>(cusps: number[], asc: number, houseSystem: T, unsnappedWholeSign = false) {
+export function resolveHouseCusps<T extends string>(cusps: number[], asc: number, houseSystem: T) {
   if (cuspDirection(cusps)) return { cusps, houseSystem, fallbackReason: undefined };
-  const raw = unsnappedWholeSign ? housesWholeSign(asc * DEG).map((value) => norm(value / DEG)) : wholeSignCusps(asc);
+  const raw = wholeSignCusps(asc);
   return {
     cusps: raw,
     houseSystem: 'whole_sign' as const,
@@ -103,35 +85,22 @@ function placidusCusps(asc: number, mc: number, armc: number, latitude: number, 
     normalize(asc + 180), normalize(h2 + 180), normalize(h3 + 180), mc, h11, h12];
 }
 
-export function westernChartAt(engine: Engine, jd: number, latitude: number, longitude: number, options: NonNullable<Parameters<Engine['chartAt']>[3]>, unsnappedWholeSign = false, legacyGeometry = false) {
+export function westernChartAt(engine: Engine, jd: number, latitude: number, longitude: number, options: NonNullable<Parameters<Engine['chartAt']>[3]>) {
   const chart = engine.chartAt(jd, latitude, longitude, options);
   let revised = false;
   if (chart.houseSystemRequested === 'placidus' && chart.houseSystem === 'whole_sign') {
     const [, , armc, eps] = angles(engine.data, jd, latitude, longitude);
     if (Math.abs(latitude) < 90 - eps / DEG) {
-      chart.cusps = placidusCusps(chart.angles.asc, chart.angles.mc, armc, latitude * DEG, eps, legacyGeometry ? legacyNorm : norm);
+      chart.cusps = placidusCusps(chart.angles.asc, chart.angles.mc, armc, latitude * DEG, eps, norm);
       chart.houseSystem = 'placidus';
       revised = true;
     }
   }
-  if (legacyGeometry) {
-    // 旧盘只对混序的波利希-佩奇宫头降级，并保留星历原始四轴。
-    let fallbackReason: string | undefined;
-    if (chart.houseSystem === 'polich_page' && !legacyCuspDirection(chart.cusps)) {
-      chart.cusps = housesWholeSign(chart.angles.asc * DEG).map((value) => value / DEG);
-      chart.houseSystem = 'whole_sign';
-      fallbackReason = '波利希-佩奇宫制在该时刻与纬度产生混序宫头，已改用整宫制。';
-    }
-    if (revised || fallbackReason || legacyCuspDirection(chart.cusps) === -1) {
-      for (const point of Object.values(chart.bodies)) if (point) point.house = houseAt(point.lon, chart.cusps, true);
-    }
-    return { ...chart, angles: { ...chart.angles, ic: legacyNorm(chart.angles.mc + 180) }, rawMeridian: undefined, fallbackReason };
-  }
-  const resolved = resolveHouseCusps(chart.cusps, chart.angles.asc, chart.houseSystem, unsnappedWholeSign);
+  const resolved = resolveHouseCusps(chart.cusps, chart.angles.asc, chart.houseSystem);
   const fallbackReason = chart.houseSystem === 'polich_page' && resolved.fallbackReason
     ? '波利希-佩奇宫制在该时刻与纬度产生混序宫头，已改用整宫制。'
     : resolved.fallbackReason;
-  chart.cusps = !unsnappedWholeSign && resolved.houseSystem === 'whole_sign' ? wholeSignCusps(chart.angles.asc) : resolved.cusps;
+  chart.cusps = resolved.houseSystem === 'whole_sign' ? wholeSignCusps(chart.angles.asc) : resolved.cusps;
   chart.houseSystem = resolved.houseSystem;
   if (revised || fallbackReason || cuspDirection(chart.cusps) === -1) {
     for (const point of Object.values(chart.bodies)) if (point) point.house = houseAt(point.lon, chart.cusps);

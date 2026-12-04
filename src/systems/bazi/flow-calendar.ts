@@ -1,3 +1,4 @@
+import { julianDayToTimestamp } from '../shared/julian-day';
 import {
   getHistoricalBeijingDateTimeParts, getSolarTerm, getSolarTermBoundary, getSolarTermPillarsAt,
   getSolarTermTime, getSolarYmdDaySixtyCycle, historicalBeijingLabelToUtcTimestamp,
@@ -85,7 +86,7 @@ export function getFlowMonthDays(flowYear: number, monthIndex: number): BaziFlow
   let cur = getSolarTermTime(startTerm).getSolarDay();
   for (let step = 0; step < 36; step++, cur = cur.next(1)) {
     const y = cur.getYear(), m = cur.getMonth(), d = cur.getDay();
-    const dayStart = Math.round((cur.getJulianDay().getDay() - 2_440_587.5) * 86_400_000) - BEIJING_TIMEZONE_HOURS * HOUR_MS;
+    const dayStart = Math.round(julianDayToTimestamp(cur.getJulianDay().getDay())) - BEIJING_TIMEZONE_HOURS * HOUR_MS;
     if (dayStart >= endTimestamp) break;
     const dayEnd = dayStart + 24 * HOUR_MS;
     const key = `${y}-${pad2(m)}-${pad2(d)}`;

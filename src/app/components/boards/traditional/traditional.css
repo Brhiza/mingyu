@@ -1,0 +1,14 @@
+@reference "../shared/boards-common.css";
+
+@media (prefers-reduced-motion: no-preference) {
+  .hx-moving-yao {
+    animation: hx-yao-pulse 1.8s ease-in-out infinite;
+  }
+
+  @keyframes hx-yao-pulse {
+    50% { opacity: 0.62; }
+  }
+}
+
+.jk-matrix :is(td, th) { @apply p-1.5; }
+.hx-yao-table :is(td, th) { @apply p-1; }

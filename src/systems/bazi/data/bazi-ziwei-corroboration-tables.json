@@ -1,0 +1,29 @@
+{
+  "STANDARD_PALACE_NAMES": ["命", "兄弟", "夫妻", "子女", "财帛", "疾厄", "迁移", "交友", "官禄", "田宅", "福德", "父母"],
+  "SHA_KEY_PALACES": ["命", "身", "官禄", "迁移"],
+  "GUI_KEY_PALACES": ["命", "身", "官禄", "财帛", "迁移"],
+  "SHA_STAR_SET": ["擎羊", "陀罗", "火星", "铃星"],
+  "GUI_STAR_SET": ["左辅", "右弼", "天魁", "天钺"],
+  "AUXILIARY_STARS_WITHOUT_DEFAULT_BRIGHTNESS": ["左辅", "右弼", "天魁", "天钺"],
+  "SCOPE_LABELS": {"decadal": "大限", "yearly": "流年", "monthly": "流月", "daily": "流日", "hourly": "流时", "age": "小限"},
+  "KEY_MUTAGEN_PALACES": ["命", "夫妻", "财帛", "官禄", "福德"],
+  "conditions": {
+    "missingStarState": "紫微本命十二宫资料缺失或不完整，无法核验{label}状态。",
+    "absentStar": "未在关键宫记录{label}。",
+    "constrainedStar": "{stars}带有落陷或化忌条件，需分别核对制约；其他星曜保留各自状态。",
+    "supportedStar": "{stars}；已核对所列亮度及其适用性，当前目标星未列落陷或化忌；辅弼魁钺按本次所列宫位、四化与同宫组合判断。",
+    "unknownStarState": "{label}已记录{total}项，其中{stateful}项列亮度；未列亮度的星曜按本次安星口径核对适用性，未带四化本身不表示缺失资料。",
+    "completeOrigin": "紫微本命十二宫资料已提供。",
+    "missingOrigin": "紫微本命十二宫资料{origin}，无法完成双盘核验。",
+    "missingTimingOrigin": "紫微本命十二宫资料缺失或不完整，无法将运限与本命目标星曜核对。",
+    "missingTimingLayer": "本次资料未列可定位的紫微运限日期，结构线索不能外推终身结论或固定应期。",
+    "adverseTiming": "紫微运限仅见化忌引动：{hits}，未构成正面吉化同宫增力（属负向化忌制约）。",
+    "hitTiming": "紫微运限定位：{hits}。{partial}这些是紫微单盘引动事实，双盘同一时间窗口并参八字岁运。",
+    "partialTiming": "部分运限落宫未在当前层级展开，已先就定位宫位与四化星曜落点裁定。",
+    "absentTiming": "已核对{scopes}，目标星未命中所列运限宫位或四化。",
+    "unknownTiming": "已列紫微运限日期，但部分落宫未定位，无法完整核对本命目标星曜的运限引动。"
+  },
+  "assess": {"sha": {"baziRule": "羊刃", "baziKey": "bazi.yang-ren-position", "starLabel": "煞曜", "absentStars": "擎羊、陀罗、火星或铃星"}, "gui": {"baziRule": "天乙贵人", "baziKey": "bazi.tianyi-position", "starLabel": "贵人星", "absentStars": "左辅、右弼、天魁或天钺"}},
+  "balanceGroups": {"resonances": {"label": "相互印证/同向共振", "basis": "成立条件", "empty": "两盘未检出显著同向叠加信号，以各自单盘主线独立参看。"}, "complements": {"label": "互补线索", "basis": "互补边界", "empty": ""}, "tensions": {"label": "冲突/分歧制衡", "basis": "制衡条件", "empty": "两盘格局与强弱未检出显著结构张力。"}},
+  "timingBoundary": "同一瞬时对照。八字岁运与紫微大限、流年各循本门历法；喜忌及禄忌落点仅供条件互证。"
+}

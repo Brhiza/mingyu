@@ -34,12 +34,12 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
             aria-hidden="true"
             className={cn(
               'inline-flex size-4 items-center justify-center rounded-[5px] border transition-colors duration-150',
-              'border-[var(--border-contrast)] bg-[var(--surface-elevated-strong)] text-[var(--accent-contrast)]',
-              'peer-checked:border-[var(--accent-strong)] peer-checked:bg-[var(--accent-strong)]',
-              'peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--accent-surface)]',
+              'border-[var(--border-contrast)] bg-[var(--surface-elevated-strong)] text-transparent',
+              'peer-checked:border-[var(--accent-strong)] peer-checked:bg-[var(--accent-strong)] peer-checked:text-[var(--accent-contrast)]',
+              'peer-focus-visible:ring-2 peer-focus-visible:ring-ring',
             )}
           >
-            {checked ? <Check className="size-3 stroke-[2.75]" /> : null}
+            <Check className="size-3 stroke-[2.75]" />
           </span>
         </span>
         {label ? <span>{label}</span> : null}

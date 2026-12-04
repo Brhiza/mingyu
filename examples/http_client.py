@@ -13,7 +13,7 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-base = urlsplit(os.environ.get('MINGYU_BASE_URL') or 'http://127.0.0.1:18788')
+base = urlsplit(os.environ.get('MINGYU_BASE_URL') or 'http://127.0.0.1:8787')
 if base.scheme not in ('http', 'https') or not base.hostname or base.username or base.password or base.query or base.fragment:
     raise ValueError('MINGYU_BASE_URL 必须是不含账号、查询参数或片段的 HTTP(S) 地址。')
 token = os.environ.get('MINGYU_ACCESS_TOKEN', '').strip()

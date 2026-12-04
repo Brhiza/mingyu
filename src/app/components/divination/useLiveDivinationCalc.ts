@@ -1,9 +1,12 @@
+import { onStorageChange } from '../../../web/browser-storage';
+import { ResultCache } from '../../../web/workspace/result-cache';
 import * as React from 'react';
+import { warnDev } from '../../../lib/dev-log';
 import { createAsyncGeneration } from '../../../lib/async-generation';
 import type { Method } from '../../../method-meta';
 import { NON_CLASSICS_METHODS } from '../../../method-registry';
-import { applyGlobalRulesToPayload, GLOBAL_RULES_CHANGED_EVENT, GLOBAL_RULES_STORAGE_KEY, loadGlobalRules } from '../../../web-settings';
-import { preloadVisualBoardAssets } from '../../../web-boards';
+import { applyGlobalRulesToPayload, GLOBAL_RULES_CHANGED_EVENT, GLOBAL_RULES_STORAGE_KEY, loadGlobalRules } from '../../../web/web-settings';
+import { preloadVisualBoardAssets } from '../boards/shared/board-registry';
 import { preloadCalculateEngine, runCalculateInBackground } from '../../../workers/calc-runner';
 import type { PromptTier } from './LivePromptAiDock';
 import { currentLiveDivinationSnapshot, useAutoDivinationHistory, type LiveDivinationSnapshot } from './useAutoDivinationHistory';
@@ -13,24 +16,10 @@ type Rules = ReturnType<typeof loadGlobalRules>;
 type CachedCalculation = Pick<LiveDivinationSnapshot, 'result' | 'payload'>;
 
 export function createDivinationCalcCache(maxEntries = 24) {
-  const entries = new Map<string, CachedCalculation>();
+  const entries = new ResultCache<CachedCalculation>(maxEntries);
   return {
-    read(key: string) {
-      const hit = entries.get(key);
-      if (hit) {
-        entries.delete(key);
-        entries.set(key, hit);
-      }
-      return hit;
-    },
-    write(key: string, value: CachedCalculation) {
-      entries.delete(key);
-      entries.set(key, value);
-      if (entries.size > maxEntries) {
-        const oldest = entries.keys().next();
-        if (!oldest.done) entries.delete(oldest.value);
-      }
-    },
+    read: (key: string) => entries.get(key),
+    write: (key: string, value: CachedCalculation) => { entries.set(key, value); },
   };
 }
 
@@ -87,9 +76,7 @@ export function liveDivinationCacheKey(boardSignature: string, guidance: Rules['
 }
 
 interface BaseOptions {
-  method: Method;
-  enabled: boolean;
-  payload: Payload;
+  method: Method; enabled: boolean; payload: Payload;
 }
 
 interface PreviewOptions extends BaseOptions {
@@ -97,36 +84,26 @@ interface PreviewOptions extends BaseOptions {
 }
 
 interface ReadingOptions extends BaseOptions {
-  preview?: never;
-  question: string;
-  promptTier: PromptTier;
-  autoSaveMode?: 'immediate' | 'on-engage' | 'off';
-  preloadBoard?: boolean;
-  renderBoard?: (result: unknown, isCurrent: () => boolean, signal?: AbortSignal) => Promise<boolean>;
+  preview?: never; question: string; promptTier: PromptTier; drawRevision?: number;
+  autoSaveMode?: 'immediate' | 'on-engage' | 'off'; preloadBoard?: boolean;
 }
 
 export type UseLiveDivinationCalcOptions = PreviewOptions | ReadingOptions;
 
 export interface UseLiveDivinationCalcResult {
-  result: unknown | null;
-  rawPromptText: string;
-  loading: boolean;
-  updatingPrompt: boolean;
-  error: string | null;
-  supportsClassics: boolean;
-  boardSignature: string;
+  result: unknown | null; rawPromptText: string; loading: boolean; updatingPrompt: boolean;
+  error: string | null; supportsClassics: boolean; boardSignature: string;
   retry: () => void;
   saveHistoryNow: () => void;
 }
 
 export function useLiveDivinationCalc(options: UseLiveDivinationCalcOptions): UseLiveDivinationCalcResult {
   const { method, enabled, payload, preview } = options;
-  const { question = '', promptTier, autoSaveMode = 'immediate', preloadBoard = true, renderBoard } = options.preview ? {} : options;
+  const { question = '', promptTier, drawRevision = 0, autoSaveMode = 'immediate', preloadBoard = true } = options.preview ? {} : options;
   const [generation] = React.useState(createAsyncGeneration);
   const lastBoardSigRef = React.useRef('');
   const [snapshot, setSnapshot] = React.useState<LiveDivinationSnapshot | null>(null);
-  const [loading, setLoading] = React.useState(Boolean(renderBoard));
-  const [updatingPrompt, setUpdatingPrompt] = React.useState(false);
+  const [progress, setProgress] = React.useState<'idle' | 'board' | 'prompt'>('idle');
   const [error, setError] = React.useState<string | null>(null);
   const [retryCount, setRetryCount] = React.useState(0);
   const [rules, setRules] = React.useState(loadGlobalRules);
@@ -137,15 +114,7 @@ export function useLiveDivinationCalc(options: UseLiveDivinationCalcOptions): Us
       generation.invalidate();
       setRules(loadGlobalRules());
     };
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === GLOBAL_RULES_STORAGE_KEY || event.key === null) syncRules();
-    };
-    window.addEventListener(GLOBAL_RULES_CHANGED_EVENT, syncRules);
-    window.addEventListener('storage', onStorage);
-    return () => {
-      window.removeEventListener(GLOBAL_RULES_CHANGED_EVENT, syncRules);
-      window.removeEventListener('storage', onStorage);
-    };
+    return onStorageChange([GLOBAL_RULES_STORAGE_KEY], [GLOBAL_RULES_CHANGED_EVENT], syncRules);
   }, [generation]);
 
   React.useEffect(() => {
@@ -166,17 +135,16 @@ export function useLiveDivinationCalc(options: UseLiveDivinationCalcOptions): Us
   const effectiveQuestion = questionFor(debouncedQuestion);
   const supportsClassics = !NON_CLASSICS_METHODS.has(method);
   const effectiveTier = !supportsClassics && promptTier === 'deep' ? 'standard' : promptTier;
-  const boardSignature = `${method}:${JSON.stringify({ ...rules, prompt: undefined })}:${boardPayloadKey}`;
+  const boardSignature = `${method}:${JSON.stringify({ ...rules, prompt: undefined })}:${boardPayloadKey}${drawRevision ? `:${drawRevision}` : ''}`;
   const cacheKey = liveDivinationCacheKey(boardSignature, rules.prompt, effectiveTier, preview ? undefined : effectiveQuestion);
-  const currentKey = liveDivinationCacheKey(boardSignature, rules.prompt, effectiveTier, preview ? undefined : questionFor(question));
+  const currentKey = preview ? cacheKey : liveDivinationCacheKey(boardSignature, rules.prompt, effectiveTier, questionFor(question));
   const calculationKey = `${cacheKey}:${retryCount}`;
 
   React.useLayoutEffect(() => {
     if (!enabled) {
       lastBoardSigRef.current = '';
       setSnapshot(null);
-      setLoading(false);
-      setUpdatingPrompt(false);
+      setProgress('idle');
       setError(null);
       return;
     }
@@ -184,12 +152,11 @@ export function useLiveDivinationCalc(options: UseLiveDivinationCalcOptions): Us
     const retrying = retryCount > 0;
     const boardChanged = lastBoardSigRef.current !== boardSignature || retrying;
     const cached = retrying ? undefined : calcCache.read(cacheKey);
-    setLoading((boardChanged && (!cached || Boolean(renderBoard))) || Boolean(preview && !cached));
-    setUpdatingPrompt(!preview && !boardChanged && !cached);
+    setProgress(cached ? 'idle' : (boardChanged || preview) ? 'board' : 'prompt');
     setError(null);
 
     const delay = preview === 'folk' ? 90 : preview === 'liuyao' ? 60
-      : renderBoard ? (lastBoardSigRef.current && boardChanged ? 36 : 0) : 16;
+      : lastBoardSigRef.current && boardChanged ? 36 : 16;
     return scheduleLiveDivinationCalculation(generation, cached ? undefined : delay, async (isCurrent, signal) => {
       try {
         let value = cached;
@@ -198,24 +165,10 @@ export function useLiveDivinationCalc(options: UseLiveDivinationCalcOptions): Us
           const finalPayload = prepareLiveDivinationPayload(
             method, preview ? parsed : { ...parsed, question: effectiveQuestion }, rules, effectiveTier,
           );
-          const result = await runCalculateInBackground(method, finalPayload, { promptGuidance: rules.prompt });
+          const result = await runCalculateInBackground(method, finalPayload, { promptGuidance: rules.prompt, signal });
           value = { result, payload: finalPayload };
         }
         if (!isCurrent()) return;
-        if (renderBoard && boardChanged) {
-          let rendered = false;
-          try {
-            rendered = await renderBoard(value.result, isCurrent, signal);
-          } catch {
-            // Renderer failures are retried through the same request lifecycle.
-          }
-          if (!isCurrent()) return;
-          if (!rendered) {
-            lastBoardSigRef.current = '';
-            setError('盘面渲染失败，请点击重试');
-            return;
-          }
-        }
         if (!cached) calcCache.write(cacheKey, value);
         lastBoardSigRef.current = boardSignature;
         setSnapshot({
@@ -225,19 +178,17 @@ export function useLiveDivinationCalc(options: UseLiveDivinationCalcOptions): Us
         });
       } catch (err) {
         if (!isCurrent()) return;
-        const fallback = renderBoard ? '排盘计算失败，请稍后重试' : '测算失败，请稍后重试';
+        warnDev('useLiveDivinationCalc', `计算盘面失败（${method}）`, err);
+        const fallback = preview ? '测算失败，请稍后重试' : '排盘计算失败，请稍后重试';
         setError(err instanceof Error ? err.message : fallback);
-        if (preview === 'liuyao') setSnapshot(null);
+        if (preview) setSnapshot(null);
       } finally {
-        if (isCurrent()) {
-          setLoading(false);
-          setUpdatingPrompt(false);
-        }
+        if (isCurrent()) setProgress('idle');
       }
     });
   }, [
     boardPayloadKey, boardSignature, cacheKey, calculationKey, effectiveQuestion, effectiveTier,
-    enabled, generation, method, preview, renderBoard, retryCount, rules,
+    enabled, generation, method, preview, retryCount, rules,
   ]);
 
   const retry = React.useCallback(() => setRetryCount((count) => count + 1), []);
@@ -255,8 +206,8 @@ export function useLiveDivinationCalc(options: UseLiveDivinationCalcOptions): Us
   return {
     result: (preview && enabled ? snapshot : current)?.result ?? null,
     rawPromptText: current?.prompt ?? '',
-    loading,
-    updatingPrompt: updatingPrompt || (!preview && enabled && !error && !current),
+    loading: progress === 'board',
+    updatingPrompt: progress === 'prompt' || (!preview && enabled && !error && !current),
     error,
     supportsClassics,
     boardSignature,

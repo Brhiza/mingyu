@@ -1,130 +1,16 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { z } from 'zod';
-import { calculate, inputSchemas, type Method } from './core';
+import { calculate, type Method } from './core';
 import { getPromptCatalog } from './catalog';
 import { enabledInputSchema, enabledMethods } from './mcp';
-import { randomDivinationSchema } from './systems/random-divination';
-import { createRepromptRequest, methodLabels } from './schema';
-import { toCompactResult, type CompactableCalculationResult } from './compact';
+import { createRepromptRequest, methodLabels } from './schemas/index';
+import { toCompactResult, type CompactableCalculationResult } from './core/compact';
 import { reprompt } from './reprompt';
-import { DomainError, formatDomainErrorBody, unsupportedMethod } from './domain-error';
-import { normalizeAgentToolInput } from './tool-input-normalizer';
+import { DomainError, formatDomainErrorBody, unsupportedMethod } from './core/domain-error';
+import { normalizeAgentToolInput, normalizeToolOutputLanguage } from './core/tool-input-normalizer';
+import { countJsonSources, flagBool, flagString, parseArgs, readLanguageFlag, resolveJsonInput } from './lib/cli-options';
 
 declare const __MINGYU_CLI_METHODS__: readonly Method[] | undefined;
-
-interface ParsedArgs {
-  command?: string;
-  positionals: string[];
-  flags: Map<string, string | boolean>;
-}
-
-const commonValues = ['output'];
-const commandValues: Record<string, readonly string[]> = {
-  methods: [],
-  schema: ['method'],
-  prompts: ['method'],
-  calculate: ['method', 'input', 'input-file', 'lang', 'output-language'],
-  reprompt: ['method', 'input', 'input-file', 'lang', 'output-language', 'result', 'result-file',
-    'token', 'token-file', 'question', 'current-time', 'prompt'],
-};
-const commandBooleans: Record<string, readonly string[]> = {
-  calculate: ['stdin', 'compact'],
-  reprompt: ['stdin'],
-};
-
-function parseArgs(argv: string[]): ParsedArgs {
-  const positionals: string[] = [];
-  const flags = new Map<string, string | boolean>();
-  const setFlag = (key: string, value: string | boolean) => {
-    if (flags.has(key) && flags.get(key) !== value) throw new Error(`选项 --${key} 重复提供且值不一致。`);
-    flags.set(key, value);
-  };
-  // Flags may precede the command. The group of value-taking names is shared
-  // for scanning, then each flag is checked against the selected command.
-  const allValues = new Set([...commonValues, ...Object.values(commandValues).flat()]);
-
-  for (let i = 0; i < argv.length; i++) {
-    const token = argv[i];
-    if (token === '--') {
-      positionals.push(...argv.slice(i + 1));
-      break;
-    }
-    if (token === '-h') { setFlag('help', true); continue; }
-    if (!token.startsWith('--')) {
-      if (token.startsWith('-') && token !== '-') throw new Error(`未知选项：${token}。`);
-      positionals.push(token);
-      continue;
-    }
-    const eq = token.indexOf('=');
-    const key = token.slice(2, eq === -1 ? undefined : eq);
-    if (allValues.has(key)) {
-      const value = eq === -1 ? argv[i + 1] : token.slice(eq + 1);
-      if (!value || (eq === -1 && (value.startsWith('--') || value === '-h'))) throw new Error(`--${key} 缺少参数值。`);
-      setFlag(key, value);
-      if (eq === -1) i++;
-    } else {
-      const value = eq === -1 ? undefined : token.slice(eq + 1);
-      if (value !== undefined && value !== 'true' && value !== 'false') throw new Error(`--${key} 只接受 true 或 false。`);
-      setFlag(key, value === undefined || value === 'true');
-    }
-  }
-
-  const [command, ...rest] = positionals;
-  if (command && command !== 'help' && !Object.hasOwn(commandValues, command)) throw new Error(`未知命令：${command}。`);
-  const allowed = new Set(['help', 'pretty', ...commonValues, ...(commandValues[command ?? ''] ?? []),
-    ...(Object.hasOwn(commandBooleans, command ?? '') ? commandBooleans[command!] : [])]);
-  for (const key of flags.keys()) if (!allowed.has(key)) throw new Error(`${command ?? 'CLI'} 不支持 --${key}。`);
-  if (flags.has('lang') && flags.has('output-language') && flags.get('lang') !== flags.get('output-language')) {
-    throw new Error('选项 --lang 与 --output-language 的值不一致。');
-  }
-  const maxPositionals = command === 'reprompt' ? 2
-    : command === 'calculate' ? (flags.has('method') ? 1 : 2)
-    : command === 'schema' || command === 'prompts' ? (flags.has('method') ? 0 : 1)
-    : 0;
-  if (rest.length > maxPositionals) throw new Error(`${command} 的位置参数过多。`);
-  return { command, positionals: rest, flags };
-}
-
-function flagString(flags: Map<string, string | boolean>, name: string): string | undefined {
-  const value = flags.get(name);
-  return typeof value === 'string' ? value : undefined;
-}
-
-function flagBool(flags: Map<string, string | boolean>, name: string): boolean {
-  return flags.get(name) === true || flags.get(name) === 'true';
-}
-
-async function readStdinText(): Promise<string> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of process.stdin) {
-    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
-  }
-  return Buffer.concat(chunks).toString('utf8');
-}
-
-async function resolveJsonInput(
-  flags: Map<string, string | boolean>,
-  positionalJson?: string,
-  required = true,
-): Promise<unknown> {
-  const inputFile = flagString(flags, 'input-file');
-  if (inputFile) {
-    return JSON.parse(await readFile(inputFile, 'utf8'));
-  }
-  const inline = flagString(flags, 'input') ?? positionalJson;
-  if (inline !== undefined) {
-    if (inline === '-') {
-      return JSON.parse(await readStdinText());
-    }
-    return JSON.parse(inline);
-  }
-  if (flagBool(flags, 'stdin') || !process.stdin.isTTY) {
-    const text = (await readStdinText()).trim();
-    if (text) return JSON.parse(text);
-  }
-  if (!required) return undefined;
-  throw new Error('缺少 JSON 输入，请使用 --input \'...\'、--input-file <路径> 或标准输入传入。');
-}
 
 function assertEnabledMethod(value: string | undefined, enabled: readonly Method[]): Method {
   if (!value) {
@@ -180,48 +66,31 @@ async function main() {
 
   if (command === 'methods') {
     const labels = Object.fromEntries(enabled.map((m) => [m, methodLabels[m]]));
-    await emitOutput({ methods: enabled, labels }, flags);
-    return;
+    return emitOutput({ methods: enabled, labels }, flags);
   }
 
-  if (command === 'schema') {
+  if (command === 'schema' || command === 'prompts') {
     const target = flagString(flags, 'method') ?? positionals[0];
     const selected = target ? [assertEnabledMethod(target, enabled)] : [...enabled];
-    await emitOutput(
-      {
-        methods: Object.fromEntries(selected.map((m) => [m, z.toJSONSchema(m === 'random-divination' ? randomDivinationSchema(enabled) : inputSchemas[m])])),
-        reprompt: z.toJSONSchema(createRepromptRequest(selected)),
-      },
-      flags,
-    );
-    return;
-  }
-
-  if (command === 'prompts') {
-    const target = flagString(flags, 'method') ?? positionals[0];
-    const selected = target ? [assertEnabledMethod(target, enabled)] : [...enabled];
-    await emitOutput({ methods: getPromptCatalog(selected) }, flags);
-    return;
+    const payload = command === 'prompts' ? { methods: getPromptCatalog(selected) } : {
+      methods: Object.fromEntries(selected.map((method) => [method, z.toJSONSchema(enabledInputSchema(method, enabled))])),
+      reprompt: z.toJSONSchema(createRepromptRequest(selected)),
+    };
+    return emitOutput(payload, flags);
   }
 
   if (command === 'calculate') {
     const methodFlag = flagString(flags, 'method');
     const method = assertEnabledMethod(methodFlag ?? positionals[0], enabled);
     const json = positionals[methodFlag ? 0 : 1];
-    const sources = Number(flags.has('input')) + Number(flags.has('input-file'))
-      + Number(flagBool(flags, 'stdin')) + Number(json !== undefined);
+    const sources = countJsonSources(flags, json);
     if (sources > 1) throw new Error('计算只能提供一种 JSON 输入来源。');
     const rawInput = await resolveJsonInput(flags, json);
-    const langFlag = flagString(flags, 'lang') ?? flagString(flags, 'output-language');
-    const mergedRaw =
-      langFlag && rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput) && !('outputLanguage' in rawInput)
-        ? { ...(rawInput as Record<string, unknown>), outputLanguage: langFlag }
-        : rawInput;
-    const input = enabledInputSchema(method, enabled).parse(normalizeAgentToolInput(method, mergedRaw));
+    const normalized = normalizeAgentToolInput(method, rawInput, { outputLanguage: readLanguageFlag(flags) });
+    const input = enabledInputSchema(method, enabled).parse(normalized);
     const result = await calculate(method, input, { enabledMethods: enabled }) as CompactableCalculationResult;
     const stdoutData = flagBool(flags, 'compact') ? await toCompactResult(result) : result;
-    await emitOutput(stdoutData, flags, result);
-    return;
+    return emitOutput(stdoutData, flags, result);
   }
 
   if (command === 'reprompt') {
@@ -232,8 +101,7 @@ async function main() {
     if (extra.length || (firstIsJson && second !== undefined)) throw new Error('追问的位置参数过多。');
 
     const sources = ['result-file', 'result', 'token-file', 'token'].filter((key) => flags.has(key));
-    const payloadSources = Number(flags.has('input')) + Number(flags.has('input-file'))
-      + Number(flagBool(flags, 'stdin')) + Number(positionalJson !== undefined);
+    const payloadSources = countJsonSources(flags, positionalJson);
     if (sources.length + payloadSources > 1) {
       throw new Error('追问输入来源冲突：--result/--result-file、--token/--token-file 与 JSON 请求体只能提供一种。');
     }
@@ -263,10 +131,10 @@ async function main() {
       if (methods.length) request.method = flagMethod ?? positionalMethod ?? request.method ?? savedMethod;
     }
 
+    normalizeToolOutputLanguage(request, readLanguageFlag(flags));
     const overrides = {
       question: flagString(flags, 'question'),
       currentTime: flagString(flags, 'current-time'),
-      outputLanguage: flagString(flags, 'lang') ?? flagString(flags, 'output-language'),
     };
     for (const [key, value] of Object.entries(overrides)) {
       if (value === undefined) continue;
@@ -281,9 +149,7 @@ async function main() {
       request.prompt = JSON.parse(promptRaw);
     }
 
-    const result = await reprompt(request, { enabledMethods: enabled });
-    await emitOutput(result, flags);
-    return;
+    return emitOutput(await reprompt(request, { enabledMethods: enabled }), flags);
   }
 
   throw new Error(`未知命令：${command}。运行 --help 查看可用命令。`);
@@ -291,11 +157,9 @@ async function main() {
 
 main().catch((error) => {
   const payload = formatDomainErrorBody(error, {
-    legacy: 'cli',
     legacyInputPath: 'input',
     internalMessage: error instanceof Error ? error.message : String(error),
   });
-  if (error instanceof SyntaxError) payload.error = error.message;
   process.stderr.write(`${JSON.stringify(payload, null, 2)}\n`);
   process.exitCode = 1;
 });

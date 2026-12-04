@@ -1,0 +1,29 @@
+{
+  "DIRECTION_TRIGRAM_INDEX": {
+    "northwest": 1,
+    "west": 2,
+    "south": 3,
+    "east": 4,
+    "southeast": 5,
+    "north": 6,
+    "northeast": 7,
+    "southwest": 8
+  },
+  "OBJECT_TRIGRAM_INDEX": {
+    "heaven": 1,
+    "lake": 2,
+    "fire": 3,
+    "thunder": 4,
+    "wind": 5,
+    "water": 6,
+    "mountain": 7,
+    "earth": 8
+  },
+  "characterRules": {
+    "splitStrokes": "单字按左右分笔取上下卦",
+    "strokes": "2-3字按各字笔画数分半取上下卦",
+    "tones": "4-10字按传统平、上、去、入声类分别取1、2、3、4数，再分半取上下卦（不等同于普通话一至四声）",
+    "count": "11-100字按字数分半取上下卦"
+  },
+  "countedMethods": {"number":{"input":"number","label":"数字起卦法","validation":"数字起卦","timing":"数字起卦","sumForLower":false},"sound":{"input":"soundCount","label":"声音起卦法","validation":"声音数","timing":"声音起卦","sumForLower":true}}
+}

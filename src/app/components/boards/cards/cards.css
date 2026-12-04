@@ -1,0 +1,12 @@
+@reference "../shared/boards-common.css";
+
+@keyframes cb-tarot-deal {
+  from { opacity: 0; transform: translate(-50%, -44%) scale(0.88); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+.cb-lenormand-eight > :nth-child(33) { grid-column-start: 3; }
+[data-double-six] .yapai-tile-face circle { fill: #24201f; stroke: #141211; }
+@media (width >= 48rem) {
+  .cb-tarot-holy-triangle > :first-child { width: 100%; max-width: 280px; justify-self: center; }
+}

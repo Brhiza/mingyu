@@ -1,9 +1,8 @@
 import { mountains, mountainTrigram, trigrams } from '../compass';
-import { flyStars } from './foundation';
+import { flyStars, mountainFlightDirection } from './foundation';
 import type { XuankongPalaceResult } from './combinations';
 
 const gongRing = [1, 8, 3, 4, 9, 2, 7, 6] as const;
-const forwardMountains = '壬甲丙庚艮寅巽巳坤申乾亥';
 
 /** 《沈氏玄空学》卷一〈论城门〉：向首两旁取同元山，河图生成配为正，旁一宫为副。 */
 export function castleGate(yun: number, facingMountain: string, palaces?: readonly XuankongPalaceResult[]) {
@@ -19,7 +18,7 @@ export function castleGate(yun: number, facingMountain: string, palaces?: readon
     const yunStar = plate[gong - 1], referenceGong = yunStar === 5 ? yun : yunStar;
     const referenceRingIndex = gongRing.findIndex((number) => number === referenceGong);
     const referenceMountain = mountains[(referenceRingIndex * 3 + yuan + 23) % 24];
-    const flyDirection = forwardMountains.includes(referenceMountain) ? '顺飞' as const : '逆飞' as const;
+    const flyDirection = mountainFlightDirection(referenceMountain);
     const arrivalStar = flyStars(yunStar, flyDirection)[gong - 1];
     const waterStar = palaces?.find((p) => p.earth === gong)?.water ?? null;
     const receivesWang = arrivalStar === yun;

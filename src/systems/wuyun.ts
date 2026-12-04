@@ -1,15 +1,15 @@
 import type { z } from 'zod';
-import type { wuyunInput } from '../schema';
+import type { wuyunInput } from '../schemas/index';
 import { calculateWuyunLiuqi, formatWuyunLiuqiFacts } from './wuyun/index';
-import { sameJsonValue } from '../json-value';
-import { formatSchoolGuidance, resolvePromptSelection } from '../prompt-selection';
+import { sameJsonValue } from '../core/json-value';
+import { formatSchoolGuidance, resolvePromptSelection } from '../prompt/prompt-selection';
 import { evaluateWuyunSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
 import {
   formatClassicExcerpts,
   formatReferenceClassics,
-  selectWuyunClassics,
   type ReferenceClassicEntry,
-} from './classics';
+} from './classics/types';
+import { selectWuyunClassics } from './classics/wuyun';
 import reference from './wuyun-reference.json';
 import { buildMethodSituationDigest } from './situation-digest';
 

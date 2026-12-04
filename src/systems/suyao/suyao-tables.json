@@ -1,0 +1,97 @@
+{
+  "SUYAO_27_MANSIONS": [
+    {"index27":0,"name":"角","fullName":"角宿","quadrant":"东方苍龙","category7":"和善","imageMetaphor":"长幢","nakshatraIndex":13,"nakshatraSanskrit":"Chitra"},
+    {"index27":1,"name":"亢","fullName":"亢宿","quadrant":"东方苍龙","category7":"轻燥","imageMetaphor":"火珠","nakshatraIndex":14,"nakshatraSanskrit":"Swati"},
+    {"index27":2,"name":"氐","fullName":"氐宿","quadrant":"东方苍龙","category7":"刚柔","imageMetaphor":"牛角","nakshatraIndex":15,"nakshatraSanskrit":"Vishakha"},
+    {"index27":3,"name":"房","fullName":"房宿","quadrant":"东方苍龙","category7":"和善","imageMetaphor":"帐幕","nakshatraIndex":16,"nakshatraSanskrit":"Anuradha"},
+    {"index27":4,"name":"心","fullName":"心宿","quadrant":"东方苍龙","category7":"毒害","imageMetaphor":"阶梯","nakshatraIndex":17,"nakshatraSanskrit":"Jyeshtha"},
+    {"index27":5,"name":"尾","fullName":"尾宿","quadrant":"东方苍龙","category7":"毒害","imageMetaphor":"狮顶毛","nakshatraIndex":18,"nakshatraSanskrit":"Mula"},
+    {"index27":6,"name":"箕","fullName":"箕宿","quadrant":"东方苍龙","category7":"猛恶","imageMetaphor":"牛步","nakshatraIndex":19,"nakshatraSanskrit":"Purva Ashadha"},
+    {"index27":7,"name":"斗","fullName":"斗宿","quadrant":"北方玄武","category7":"安重","imageMetaphor":"象步","nakshatraIndex":20,"nakshatraSanskrit":"Uttara Ashadha"},
+    {"index27":8,"name":"女","fullName":"女宿","quadrant":"北方玄武","category7":"轻燥","imageMetaphor":"梨格","nakshatraIndex":21,"nakshatraSanskrit":"Shravana"},
+    {"index27":9,"name":"虚","fullName":"虚宿","quadrant":"北方玄武","category7":"轻燥","imageMetaphor":"诃梨勒果","nakshatraIndex":22,"nakshatraSanskrit":"Dhanishta"},
+    {"index27":10,"name":"危","fullName":"危宿","quadrant":"北方玄武","category7":"轻燥","imageMetaphor":"花穗","nakshatraIndex":23,"nakshatraSanskrit":"Shatabhisha"},
+    {"index27":11,"name":"室","fullName":"室宿","quadrant":"北方玄武","category7":"猛恶","imageMetaphor":"车辕","nakshatraIndex":24,"nakshatraSanskrit":"Purva Bhadrapada"},
+    {"index27":12,"name":"壁","fullName":"壁宿","quadrant":"北方玄武","category7":"安重","imageMetaphor":"立竿","nakshatraIndex":25,"nakshatraSanskrit":"Uttara Bhadrapada"},
+    {"index27":13,"name":"奎","fullName":"奎宿","quadrant":"西方白虎","category7":"和善","imageMetaphor":"小艇","nakshatraIndex":26,"nakshatraSanskrit":"Revati"},
+    {"index27":14,"name":"娄","fullName":"娄宿","quadrant":"西方白虎","category7":"急速","imageMetaphor":"马头","nakshatraIndex":0,"nakshatraSanskrit":"Ashwini"},
+    {"index27":15,"name":"胃","fullName":"胃宿","quadrant":"西方白虎","category7":"急速","imageMetaphor":"三角","nakshatraIndex":1,"nakshatraSanskrit":"Bharani"},
+    {"index27":16,"name":"昴","fullName":"昴宿","quadrant":"西方白虎","category7":"刚柔","imageMetaphor":"剃刀","nakshatraIndex":2,"nakshatraSanskrit":"Krittika"},
+    {"index27":17,"name":"毕","fullName":"毕宿","quadrant":"西方白虎","category7":"安重","imageMetaphor":"半车","nakshatraIndex":3,"nakshatraSanskrit":"Rohini"},
+    {"index27":18,"name":"觜","fullName":"觜宿","quadrant":"西方白虎","category7":"和善","imageMetaphor":"鹿头","nakshatraIndex":4,"nakshatraSanskrit":"Mrigashira"},
+    {"index27":19,"name":"参","fullName":"参宿","quadrant":"西方白虎","category7":"毒害","imageMetaphor":"额上点","nakshatraIndex":5,"nakshatraSanskrit":"Ardra"},
+    {"index27":20,"name":"井","fullName":"井宿","quadrant":"南方朱雀","category7":"轻燥","imageMetaphor":"屋宅","nakshatraIndex":6,"nakshatraSanskrit":"Punarvasu"},
+    {"index27":21,"name":"鬼","fullName":"鬼宿","quadrant":"南方朱雀","category7":"急速","imageMetaphor":"佛顶","nakshatraIndex":7,"nakshatraSanskrit":"Pushya"},
+    {"index27":22,"name":"柳","fullName":"柳宿","quadrant":"南方朱雀","category7":"毒害","imageMetaphor":"蛇首","nakshatraIndex":8,"nakshatraSanskrit":"Ashlesha"},
+    {"index27":23,"name":"星","fullName":"星宿","quadrant":"南方朱雀","category7":"猛恶","imageMetaphor":"河岸","nakshatraIndex":9,"nakshatraSanskrit":"Magha"},
+    {"index27":24,"name":"张","fullName":"张宿","quadrant":"南方朱雀","category7":"猛恶","imageMetaphor":"羊足","nakshatraIndex":10,"nakshatraSanskrit":"Purva Phalguni"},
+    {"index27":25,"name":"翼","fullName":"翼宿","quadrant":"南方朱雀","category7":"安重","imageMetaphor":"四足","nakshatraIndex":11,"nakshatraSanskrit":"Uttara Phalguni"},
+    {"index27":26,"name":"轸","fullName":"轸宿","quadrant":"南方朱雀","category7":"急速","imageMetaphor":"人手","nakshatraIndex":12,"nakshatraSanskrit":"Hasta"}
+  ],
+  "RYOHAN_INTERVALS": [
+    [[6,1,16],[0,17,30]],
+    [[1,1,14],[2,15,30]],
+    [[3,1,12],[4,13,30]],
+    [[5,1,10],[6,11,30]],
+    [[0,1,8],[1,9,30]],
+    [[2,1,6],[3,7,30]],
+    [[5,1,3],[6,4,30]],
+    [[2,1,27]],
+    [[4,1,25],[5,26,30]],
+    [[6,1,23],[0,24,30]],
+    [[2,1,20],[3,21,30]],
+    [[4,1,18],[5,19,30]]
+  ],
+  "ROKUGAI_MAP": {
+    "0": "命宿",
+    "3": "意宿",
+    "9": "事宿",
+    "12": "克宿",
+    "15": "聚宿",
+    "19": "同宿"
+  },
+  "ROKUGAI_IMAGES": {
+    "命宿": "慎重大决定，留意财物与身体",
+    "意宿": "慎因情绪波动而仓促判断",
+    "事宿": "留意工作差错与名誉纠纷",
+    "克宿": "留意耗损及信用压力",
+    "聚宿": "留意亲友与伙伴失和",
+    "同宿": "留意同伴争执与财务耗损"
+  },
+  "SEVEN_YAO_BY_WEEKDAY": [
+    {"zhWeekday":"星期日","yaoName":"日曜","planetZh":"太阳"},
+    {"zhWeekday":"星期一","yaoName":"月曜","planetZh":"月亮"},
+    {"zhWeekday":"星期二","yaoName":"火曜","planetZh":"火星"},
+    {"zhWeekday":"星期三","yaoName":"水曜","planetZh":"水星"},
+    {"zhWeekday":"星期四","yaoName":"木曜","planetZh":"木星"},
+    {"zhWeekday":"星期五","yaoName":"金曜","planetZh":"金星"},
+    {"zhWeekday":"星期六","yaoName":"土曜","planetZh":"土星"}
+  ],
+  "RELATION_NOTES": {
+    "命之星": "同宿同频，观念与行为模式高度相似，易生共鸣也易因太像而较劲。",
+    "业胎": "宿世深缘之象，一方为业（前因牵引）、一方为胎（承接滋养），常见于深刻长期羁绊。",
+    "荣亲": "相互扶持、体贴亲和之象，荣方助长格局、亲方提供情感归属，利合作、伴侣与长久相处。",
+    "友衰": "趣味相投、沟通轻松之象，友方带来愉悦助力、衰方多承担倾听与协调，重精神共鸣而须注意现实落地。",
+    "安坏": "张力与牵制并存之象，坏方更具主导与推动力、安方容易被吸纳或安顿，需要清晰边界与相互尊重。",
+    "危成": "机遇与波折共生之象，成方象征成就与资源兑现、危方象征风险试炼，常见于事业共创或高张力成长关系。"
+  },
+  "SUYAO_SCHOOL_LABELS": {
+    "lunar": {"label":"唐密农历查表派（《宿曜经》卷下）","task":"以农历月日（正月室宿起）为核心定本命宿，兼参当日七曜与二十八宿值日。","basis":"《宿曜经》卷下略算本命宿法与日本高野山真言宗宿曜历传统"},
+    "sidereal": {"label":"天文恒星真宿派（Lahiri 月亮实测）","task":"以出生时刻月亮在恒星黄道（Lahiri）的实测宿位定宿，并说明与农历查表法的异同。","basis":"印度二十七宿 Nakshatra 恒星黄道实测与四足 Pada"},
+    "synastry": {"label":"三九秘法关系派","task":"严密区分双方主客角色（如安方/坏方、荣方/亲方）与近中远距离，给出现实磨合建议。","basis":"《宿曜经》卷上三九品二十七宿关系环"}
+  },
+  "SANJIU_POLARITY_LABELS": {
+    "auspicious": "传统吉象",
+    "neutral": "平",
+    "inauspicious": "传统凶象",
+    "extreme_inauspicious": "六害大凶"
+  },
+  "LUNAR_MONTH_NAMES": ["正","二","三","四","五","六","七","八","九","十","十一","十二"],
+  "specialDays": [
+    {"mansions":[19,17,5,22,21,3,23],"label":"甘露吉祥日","natalAdvice":"（宜修福、合作、立业）"},
+    {"mansions":[5,4,12,16,20,24,1],"label":"金刚峰日","natalAdvice":"（宜果断决事、破障推进）"},
+    {"mansions":[15,21,25,19,2,13,22],"label":"罗刹日","natalAdvice":"（宜守成慎行、忌急躁起事）"}
+  ],
+  "sanjiuRoles": ["命","荣","衰","安","危","成","坏","友","亲"],
+  "sanjiuRelations": ["命之星","荣亲","友衰","安坏","危成","危成","安坏","友衰","荣亲"]
+}

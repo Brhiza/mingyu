@@ -4,7 +4,6 @@ node_modules/
 
 # 构建产物
 dist/
-dist-independent/
 dist-mcp/
 dist-cli/
 

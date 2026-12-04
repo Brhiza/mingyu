@@ -1,25 +1,26 @@
+import { DesktopFormAction, FormFallback } from './workspace-form-controls';
 import * as React from 'react';
 import { Settings } from 'lucide-react';
-import { Button, PageHeader } from '../../components/ui';
+import { Button, PageHeader, Select } from '../../components/ui/index';
 import { cn } from '../../lib/utils';
 import type { Method } from '../../method-meta';
 import {
   SYNASTRY_RELATIONSHIP_OPTIONS,
   type SynastryRelationship,
 } from '../../systems/focus-presets';
-import type { createBirthPlaceModal } from '../../v2-ui/birth-place-modal';
-import { formatFixedTimezoneOffset } from '../../systems/huangji/civil-time';
+import type { createBirthPlaceModal } from '../contexts/WorkspaceModalContext';
+import { formatFixedTimezoneOffset } from '../../systems/shared/civil-time';
 import {
   INVALID_CASE_TIME_ZONE_MESSAGE,
   listCaseBirthRepeatedOffsets,
   selectRepeatedCivilTimeOffset,
-} from '../../v2-ui/case-birth';
+} from '../../web/workspace/case-birth';
 import {
   inspectPersonBirthCompleteness,
-} from '../../v2-ui/birth-completeness';
-import { saveTemporaryCase, type PersonalCase } from '../../v2-ui/cases-store';
-import type { PersonalChartTabId } from '../../v2-ui/chart-tabs';
-import { hasInvalidCaseTimeZone } from '../../v2-ui/history-codec';
+} from '../../web/workspace/birth-completeness';
+import { saveTemporaryCase, type PersonalCase } from '../../web/workspace/cases-store';
+import type { PersonalChartTabId } from '../../web/workspace/chart-tabs';
+import { hasInvalidCaseTimeZone } from '../../web/workspace/history-codec';
 import { WorkspaceSkeleton } from '../components/WorkspaceSkeleton';
 import type { PersonFormSaveChoices, PersonFormWorkspaceHandle, PersonRole } from '../components/person/person-form-helpers';
 
@@ -140,7 +141,7 @@ export function ChartInputView({
   return (
     <div
       className={cn(
-        'workspace-ui-screen workspace-input-page',
+        'workspace-ui-screen workspace-input-page mx-auto grid w-full min-w-0 grid-cols-1 gap-3 max-[679px]:gap-1.5',
         isCompatibilityMode ? 'is-wide is-compatibility' : 'is-narrow',
       )}
     >
@@ -159,17 +160,7 @@ export function ChartInputView({
             onSelectSingleMode();
           }
         }}
-        rightSlot={
-          <Button
-            variant="secondary"
-            size="sm"
-            className="ws-desktop-only-action hidden min-[680px]:inline-flex"
-            onClick={onOpenSettings}
-          >
-            <Settings className="h-3.5 w-3.5" />
-            <span>排盘偏好</span>
-          </Button>
-        }
+        rightSlot={<DesktopFormAction icon={Settings} decorative={false} onClick={onOpenSettings}>排盘偏好</DesktopFormAction>}
       />
 
       {isRangeMode ? (
@@ -190,14 +181,14 @@ export function ChartInputView({
           {!isCompatibilityMode && personalCases.length > 0 && onOpenCaseChart ? (
             <div
               data-testid="chart-quick-cases"
-              className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none"
               aria-label="已存档案直出排盘"
             >
               <span className="shrink-0 text-[11.5px] font-semibold text-[var(--text-muted)]">
                 档案直排
               </span>
               {personalCases.slice(0, 8).map((item) => (
-                <button
+                <Button variant={null} size={null}
                   key={item.id}
                   type="button"
                   onClick={() => onOpenCaseChart(item)}
@@ -207,12 +198,12 @@ export function ChartInputView({
                   <span className="text-[10.5px] text-[var(--text-muted)]">
                     {item.gender === 'male' ? '男' : '女'}
                   </span>
-                </button>
+                </Button>
               ))}
             </div>
           ) : null}
 
-          <React.Suspense fallback={<WorkspaceSkeleton variant="form" />}>
+          <FormFallback>
             <LazyPersonFormWorkspace
               key={isCompatibilityMode ? 'compat' : 'single'}
               ref={personWorkspaceRef}
@@ -228,13 +219,13 @@ export function ChartInputView({
               onChange={updatePeople}
               onReady={onPersonFormReady}
             />
-          </React.Suspense>
+          </FormFallback>
 
-          <div className="workspace-chart-actions-surface">
+          <div className="workspace-chart-actions-surface bg-transparent border-0 shadow-[none] pt-0.5 pr-0 pb-0 pl-0">
             {personFormReady && offsetFields.map(({ role, offsets, selected }) => (
               <label key={role} className="mb-2.5 grid gap-1 text-xs text-[var(--text-secondary)]">
                 {isCompatibilityMode ? (role === 'self' ? '命主一' : '命主二') : '出生时间'}夏令时回拨偏移
-                <select
+                <Select
                   className="workspace-ui-control"
                   value={selected ?? ''}
                   onChange={(event) => {
@@ -242,8 +233,7 @@ export function ChartInputView({
                     const card = role === 'self' ? workspace?.selfCard : workspace?.partnerCard;
                     if (!workspace || !card) return;
                     const timezone = event.target.value ? Number(event.target.value) : undefined;
-                    card.setPerson({ ...card.getPerson(), timezone });
-                    updatePeople(workspace.getState());
+                    card.updatePerson({ timezone });
                   }}
                 >
                   <option value="">选择回拨前或回拨后</option>
@@ -252,7 +242,7 @@ export function ChartInputView({
                       {index === 0 ? '回拨前' : '回拨后'} UTC{formatFixedTimezoneOffset(offset)}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
             ))}
             {isCompatibilityMode ? (
@@ -264,7 +254,7 @@ export function ChartInputView({
                 {SYNASTRY_RELATIONSHIP_OPTIONS.map((item) => {
                   const active = compatRelationship === item.value;
                   return (
-                    <button
+                    <Button variant={null} size={null}
                       key={item.value}
                       type="button"
                       aria-pressed={active}
@@ -275,7 +265,7 @@ export function ChartInputView({
                       )}
                     >
                       {item.label}
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
@@ -288,7 +278,7 @@ export function ChartInputView({
             {invalidTimeZone || chartError ? (
               <div className="workspace-ui-form-error">{invalidTimeZone ? INVALID_CASE_TIME_ZONE_MESSAGE : chartError}</div>
             ) : null}
-            <div className="workspace-ui-form-actions is-sticky-mobile">
+            <div className="workspace-ui-form-actions is-sticky-mobile max-[679.01px]:static max-[679.01px]:justify-center max-[679.01px]:w-full max-[679.01px]:m-0 max-[679.01px]:[padding-top:7px] max-[679.01px]:pr-0 max-[679.01px]:pb-0 max-[679.01px]:pl-0 max-[679.01px]:bg-transparent max-[679.01px]:[backdrop-filter:none]">
               {personFormReady ? (
                 <Button
                   variant="primary"

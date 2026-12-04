@@ -1,0 +1,28 @@
+{
+  "ganzhi": {"甲":"甲木","乙":"乙木","丙":"丙火","丁":"丁火","戊":"戊土","己":"己土","庚":"庚金","辛":"辛金","壬":"壬水","癸":"癸水","子":"子水","丑":"丑土","寅":"寅木","卯":"卯木","辰":"辰土","巳":"巳火","午":"午火","未":"未土","申":"申金","酉":"酉金","戌":"戌土","亥":"亥水"},
+  "categoryHints": [
+    ["塔罗","塔罗"],
+    ["雷诺曼","雷诺曼"],
+    ["卢恩|古弗萨克","卢恩"],
+    ["牙牌","牙牌"],
+    ["紫微","紫微"],
+    ["奇门","奇门"],
+    ["六壬|金口诀","六壬"],
+    ["六爻","六爻"],
+    ["七政|宿曜|四余","七政宿曜"],
+    ["八宅|玄空|风水|阳宅","风水"],
+    ["人类图|玛雅","人类图与玛雅"],
+    ["占星|星盘|印占|卜卦","占星"],
+    ["周易|梅花|易理","易理"],
+    ["神煞","神煞"],
+    ["八字","八字"],
+    ["通论|小六壬|太乙|五运六气","通论"]
+  ],
+  "cards": {
+    "tarot": {"category":"塔罗","summary":"{type}（{suitLabel}{elementName}）：核心意象为「{keywords}」。","positive":"正位顺流呈现「{keywords}」的建设性推进，贴合{archetype}课题。","negative":"逆位时需防能量受阻、过犹不及或内耗逃避「{keywords}」对应的核心功课。","advice":"围绕「{keywords}」检视当下处境与可控行动，既不过度透支也不逃避应对。","detail":"{name}属{type}（{element}），代表{archetype}。"},
+    "lenormand": {"category":"雷诺曼","summary":"第 {id} 号雷诺曼牌「{name}」：{meaning}","positive":"与吉牌邻近时放大「{keywords}」的务实落地助力，推进清晰可见。","negative":"受挑战牌紧邻或落入不利宫位时，留意「{keywords}」引发的损耗或耽搁。","advice":"结合前后邻牌与所落宫位综合合读，重点看它与指示牌的邻接互动。","detail":"{name}（#{id}）核心关键词：{keywords}。{meaning}"},
+    "runes": {"category":"卢恩","summary":"古弗萨克第 {number} 符 {symbol} {nameOldNorse}（{aettZh} · {elementZh}元素）：{keywords}。","positive":"{uprightMeaning}","negative":"{caution}","advice":"{merkstaveAdvisory}","detail":"{nameZh}（{nameOldNorse}，读音 {phonetic}），归属{aettZh}，五行象{elementZh}，{orientation}。"},
+    "ziwei": {"category":"紫微","summary":"紫微{groupZh}（{sectZh} · 五行属{element}）：核心特质「{keywords}」。","positive":"{uprightMeaning}","negative":"{cautionMeaning}","advice":"善用「{keywords}」所长，同时留意同宫或三方吉辅煞曜及四化引动。","detail":"{nameZh}为紫微斗数{groupZh}（归属{sectZh}），五行主{element}。{uprightMeaning}"},
+    "yapai": {"category":"牙牌","summary":"牙牌神数{kind}（上 {topPip} 点 / 下 {bottomPip} 点 · 共 {totalPips} 点）：{meaningZh}","positive":"{meaningZh}","negative":"若落入散局或周边点数悬殊失衡，需防进退缓急失度、顾此失彼。","advice":"结合所在组别三牌牌型（如不同、五子、合巧等）与红黑点数比例统筹取用。","detail":"{nameZh}属宣和三十二张牙牌中之{kind}，上 {topPip} 点、下 {bottomPip} 点，合 {totalPips} 点（朱 {redPips} · 墨 {blackPips}）。"}
+  }
+}

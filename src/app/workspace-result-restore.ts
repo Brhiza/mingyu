@@ -1,4 +1,4 @@
-import { rememberHistoryResultVersion } from '../v2-ui/history-codec';
+import { rememberHistoryResultVersion } from '../web/workspace/history-codec';
 import { toast } from '../components/ui/toast';
 import type * as React from 'react';
 import { isSynastryRelationship } from '../systems/focus-presets';
@@ -7,25 +7,25 @@ import {
   decodeHistoryInput,
   ensureDivinationHistoryReady,
   getPersonalCaseById,
+  hasAuthoritativeDivinationHistory,
   hasRenderableDivinationResult,
   isSamePersonalCaseRevision,
   loadCompatibilityRecords,
-  loadDivinationRecordResult,
+  loadDivinationRecordResultAtRevision,
   loadTemporaryCase,
   setActiveCaseId,
   type PersonalCase,
   type CompatibilityRecord,
   type DivinationRecord,
-} from '../v2-ui/cases-store';
+} from '../web/workspace/cases-store';
 import {
   isCompatibilityChartMethod,
   isPersonalChartMethod,
   type CompatibilityChartTabId,
   type PersonalChartTabId,
-} from '../v2-ui/chart-tabs';
-import type { ResultPageController } from '../v2-ui/result-page';
-import type { ResultPublicationContext } from '../v2-ui/result-page/calculation';
-import type { TopDomainId, WorkspaceRouteId } from './workspace-catalog';
+} from '../web/workspace/chart-tabs';
+import type { ResultPageController, ResultPublicationContext } from './components/result/result-state';
+import { isRangeChartMethod, type TopDomainId, type WorkspaceRouteId } from './workspace-catalog';
 import {
   loadResultSnapshot,
   pruneHistoryResultSnapshots,
@@ -92,9 +92,7 @@ export function matchesResultSnapshot(
 }
 
 export async function readSavedDivinationResult(record: DivinationRecord): Promise<ResultContext['initialResult']> {
-  const result = hasRenderableDivinationResult(record.result)
-    ? record.result
-    : await loadDivinationRecordResult(record.id);
+  const result = await loadDivinationRecordResultAtRevision(record.id, record.updatedAt);
   if (!hasRenderableDivinationResult(result)) return;
   rememberHistoryResultVersion(result, record);
   return result as ResultContext['initialResult'];
@@ -104,9 +102,7 @@ export async function restoreResultFromLocationAction(
   deps: RestoreResultDeps,
   parsed: ParsedWorkspaceLocation,
 ): Promise<void> {
-  const refMode = parsed.resultRef?.mode;
-  const refCaseId = parsed.resultRef?.caseId;
-  const refRecordId = parsed.resultRef?.recordId;
+  const { mode: refMode, caseId: refCaseId, recordId: refRecordId } = parsed.resultRef ?? {};
 
   const entryId = typeof window === 'undefined' ? undefined : window.history.state?.mingyuResultEntryId;
   const snapshot = loadResultSnapshot(entryId);
@@ -126,7 +122,7 @@ export async function restoreResultFromLocationAction(
     });
   if (!deps.isCurrent()) return;
   const matchesSnapshot = snapshot && matchesResultSnapshot(snapshot, parsed, entryId);
-  const isRange = parsed.method === 'astrolabe-range' || parsed.method === 'qizheng-range';
+  const isRange = isRangeChartMethod(parsed.method);
   const openSnapshot = (
     saved: StoredResultSnapshot, record?: CompatibilityRecord, person?: PersonalCase,
     publication?: Pick<ResultPublicationContext, 'canPublishResult' | 'selectRestoringTab'>,
@@ -159,6 +155,7 @@ export async function restoreResultFromLocationAction(
     return;
   }
 
+  let historyRecordMissing = false;
   if (refRecordId && refMode === 'compatibility') {
     const compatRec = loadCompatibilityRecords().find((r) => r.id === refRecordId);
     if (compatRec) {
@@ -182,11 +179,13 @@ export async function restoreResultFromLocationAction(
       }, () => deps.setCompatibilityMethod(tab));
       return;
     }
+    historyRecordMissing = true;
   } else if (refRecordId) {
     const allDivRecords = await ensureDivinationHistoryReady(true);
     if (!deps.isCurrent()) return;
-    const divRec = allDivRecords.find((r) => r.id === refRecordId && r.method === parsed.method);
-    if (divRec) {
+    const divRec = allDivRecords.find((r) => r.id === refRecordId);
+    historyRecordMissing = !divRec && hasAuthoritativeDivinationHistory();
+    if (divRec?.method === parsed.method) {
       if (matchesSnapshot && snapshot.recordUpdatedAt === divRec.updatedAt &&
           hasRenderableDivinationResult(snapshot.initialResult)) {
         rememberHistoryResultVersion(snapshot.initialResult, divRec);
@@ -207,7 +206,7 @@ export async function restoreResultFromLocationAction(
       toast.error('这条历史缺少原盘，无法恢复。');
     }
   }
-  if (refRecordId) {
+  if (refRecordId && historyRecordMissing) {
     pruneHistoryResultSnapshots((saved) => saved.mode === refMode && saved.recordId === refRecordId);
   }
 
@@ -255,12 +254,9 @@ export async function restoreResultFromLocationAction(
   if (!deps.isCurrent()) return;
   const fallback = resolveResultFallbackTarget({
     method: parsed.method,
-    mode: parsed.resultRef?.mode,
+    mode: refMode,
     featureId: parsed.featureId,
     domainHint: parsed.domainHint,
   });
-  deps.navigateToRoute(fallback.route, {
-    ...fallback,
-    historyMode: 'replace',
-  });
+  deps.navigateToRoute(fallback.route, { ...fallback, historyMode: 'replace' });
 }

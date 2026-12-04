@@ -1,16 +1,17 @@
+import astrolabePeriodData from './astrolabe/astrolabe-period-tables.json';
 import { DAY_MS as day, timestampToJulianDay as toJd, julianDayToTimestamp as toMs } from './astronomy/ephemeris';
 import { WESTERN_SIGNS_ZH as signs, WESTERN_PLANET_NAMES_ZH as labels } from './astrology/constants';
-import { countAstrolabePeriodSamples, createRemoteAstrolabePeriodBudget, createRemoteLegacyAstrolabePeriodBudget, DEFAULT_ASTROLABE_PERIOD_BODIES } from '../worker-budget';
-import { DEG, jdTT, lunarPhases, mod, solarEclipses, lunarEclipses } from 'caelus';
+import { countAstrolabePeriodSamples, createRemoteAstrolabePeriodBudget, DEFAULT_ASTROLABE_PERIOD_BODIES } from '../core/worker-budget';
+import { DEG, jdTT, solarEclipses, lunarEclipses } from 'caelus';
 import { embeddedEphemeris } from './astrology/ephemeris';
 import type { z } from 'zod';
-import type { astrolabeIndependentInput } from '../schema';
+import type { astrolabeIndependentInput } from '../schemas/index';
 import type { Natal } from './astrolabe-flow';
-import { createTimezoneOffsetReader, formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './huangji/civil-time';
-import { houseAfterCusp, houseAt } from './astrology/geometry';
+import { createTimezoneOffsetReader, formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './shared/civil-time';
+import { houseAfterCusp } from './astrology/geometry';
 import { normalizeDegrees as norm, signedDegreesDifference, shortestArcDegrees } from './astronomy/circle-math';
 import { findOuterPlanetWindows, isIndexedOuterPlanet, OUTER_START_MS, OUTER_END_MS } from './astronomy/outer-planet-index';
-import { bracketedRoot } from './astronomy/root-finder';
+import { bracketedRoot, secantCandidate } from './astronomy/root-finder';
 
 type Input = z.infer<typeof astrolabeIndependentInput>;
 type Period = NonNullable<NonNullable<Input['flow']>['period']>;
@@ -37,10 +38,7 @@ const planetStationBand = 2_000;
 // Conservative upper bounds on apparent longitude curvature (degrees/day²)
 // for the embedded ephemeris over 1900–2100. These leave over threefold
 // headroom over the largest half-day second differences in that interval.
-const maxAcceleration: Record<Body, number> = {
-  sun: 0.004, moon: 2, mercury: 0.75, venus: 0.2, mars: 0.075,
-  jupiter: 0.016, saturn: 0.009, uranus: 0.004, neptune: 0.003, pluto: 0.0025, true_node: 0.2,
-};
+const maxAcceleration: Record<Body, number> = astrolabePeriodData.maxAcceleration as Record<Body, number>;
 const embeddedSamples = new WeakSet<object>();
 const sampleLimit = 2048;
 const eclipsePages = new Map<string, { solar: ReturnType<typeof solarEclipses>; lunar: ReturnType<typeof lunarEclipses>; cost: number }>();
@@ -104,29 +102,20 @@ function chordCanReach(from: number, arc: number, days: number, acceleration: nu
 }
 
 function gridRoot(sample: (time: number) => number, left: number, right: number, before: number, after: number, band = 160) {
-  if (before * after < 0) {
-    let previous = left, previousValue = before, current = right, value = after;
-    for (let i = 0; i < 5; i++) {
-      const estimate = current - value * ((current - previous) / (value - previousValue));
-      if (!(estimate > left && estimate < right)) break;
-      if (Math.abs(estimate - current) < band / 2) {
-        // Reconstruct a cell on the original bisection path. For a single
-        // sign change, matching signs certify every skipped bisection step.
-        let lo = left, hi = right;
-        while (hi - lo > band) {
-          const mid = lo + (hi - lo) / 2;
-          if (Math.abs(mid - estimate) < band / 2) break;
-          if (mid < estimate) lo = mid;
-          else hi = mid;
-        }
-        const a = lo === left ? before : sample(lo), b = hi === right ? after : sample(hi);
-        if (Math.sign(a) === Math.sign(before) && Math.sign(b) === Math.sign(after)) {
-          return bracketedRoot(sample, lo, hi, 10, a, b);
-        }
-        break;
-      }
-      previous = current; previousValue = value;
-      current = estimate; value = sample(current);
+  const estimate = before * after < 0 ? secantCandidate(sample, left, right, before, after, 5, band / 2) : undefined;
+  if (estimate !== undefined) {
+    // Reconstruct a cell on the original bisection path. Matching signs
+    // certify the skipped steps when there is a single sign change.
+    let lo = left, hi = right;
+    while (hi - lo > band) {
+      const mid = lo + (hi - lo) / 2;
+      if (Math.abs(mid - estimate) < band / 2) break;
+      if (mid < estimate) lo = mid;
+      else hi = mid;
+    }
+    const a = lo === left ? before : sample(lo), b = hi === right ? after : sample(hi);
+    if (Math.sign(a) === Math.sign(before) && Math.sign(b) === Math.sign(after)) {
+      return bracketedRoot(sample, lo, hi, 10, a, b);
     }
   }
   return bracketedRoot(sample, left, right, 10, before, after);
@@ -183,18 +172,11 @@ export function scanAstrolabePeriod(period: Period, birth: Input['birth'], natal
   const aspectRoot = (left: number, right: number, f: (t: number) => number, a: number, b: number) => {
     if (Math.abs(a) < 1e-10) return left;
     if (Math.abs(b) < 1e-10) return right;
-    let previous = left, previousValue = a, current = right, value = b;
-    for (let i = 0; i < 6; i++) {
-      const estimate = current - value * ((current - previous) / (value - previousValue));
-      if (!(estimate > left && estimate < right)) break;
-      if (Math.abs(estimate - current) < 100) {
-        const second = Math.round(estimate / 1000) * 1000;
-        const lo = second - 490, hi = second + 490;
-        if (lo > left && hi < right && Math.sign(f(lo)) === Math.sign(a) && Math.sign(f(hi)) === Math.sign(b)) return second;
-        break;
-      }
-      previous = current; previousValue = value;
-      current = estimate; value = f(current);
+    const estimate = secantCandidate(f, left, right, a, b, 6, 100);
+    if (estimate !== undefined) {
+      const second = Math.round(estimate / 1000) * 1000;
+      const lo = second - 490, hi = second + 490;
+      if (lo > left && hi < right && Math.sign(f(lo)) === Math.sign(a) && Math.sign(f(hi)) === Math.sign(b)) return second;
     }
     return bracketedRoot(f, left, right, 10, a, b);
   };
@@ -406,163 +388,3 @@ export function scanAstrolabePeriod(period: Period, birth: Input['birth'], natal
     limitations: ['逐 6 小时取样并在速度转向处补点与求根；结果按秒归属半开窗口，接近停滞的极端情况仍需独立核验。', '朔望和交食分别列出；交食为全球事件，不代表出生地可见。', '事件列表不等于现实事件或固定应期；须按 nextCursor 读取全部页面。'] };
 }
 
-/** Exact pre-upgrade (`a791a181`) period scanner used solely for verifying archived legacy results. */
-export function scanLegacyAstrolabePeriod(period: Period, birth: Input['birth'], natal: Natal) {
-  const scopeStart = Date.parse(period.start), scopeEnd = Date.parse(period.end), cursor = period.cursor ? Date.parse(period.cursor) : scopeStart;
-  const pageDays = period.pageDays ?? 7, pageMs = pageDays * day;
-  if (scopeEnd <= scopeStart || scopeEnd - scopeStart > 370 * day) throw new Error('周期终点须晚于起点，且整个周期不得超过 370 日。');
-  if (scopeStart < Date.UTC(1900, 0, 1) || scopeEnd > Date.UTC(2101, 0, 1)) throw new Error('周期窗口须位于 UTC 1900-01-01 至 2101-01-01 之间。');
-  if (cursor < scopeStart || cursor >= scopeEnd || (cursor - scopeStart) % pageMs !== 0) throw new Error('周期游标须在范围内且按当前 pageDays 对齐；建议使用返回的 nextCursor。');
-  const end = Math.min(scopeEnd, cursor + pageMs), selected = period.bodies ?? bodies, selectedKinds = period.kinds ?? kinds;
-  const natalPoints = [...natal.points.filter((p) => bodies.includes(p.id as Body)), ...natal.derived.filter((p) => p.id === 'south_node'), ...natal.angles.filter((p) => p.id === 'asc' || p.id === 'mc')];
-  const budget = typeof __MINGYU_WORKER_ASSETS__ !== 'undefined' && __MINGYU_WORKER_ASSETS__
-    ? createRemoteLegacyAstrolabePeriodBudget() : undefined;
-  const countSample = budget && countAstrolabePeriodSamples(budget);
-  const rawLon = countSample ? (body: string, jd: number) => {
-    countSample(body, jd);
-    return defaultLongitude(body, jd);
-  } : defaultLongitude;
-  // Phase and eclipse helpers also evaluate ephemeris samples. Keep their
-  // historical brackets and charge those evaluations to the same budget.
-  const countEclipseSample = budget && countAstrolabePeriodSamples(budget);
-  const ephemeris: typeof engine = Object.assign(Object.create(engine), {
-    longitude: rawLon,
-    ecliptic(body: string, jde: number) {
-      countEclipseSample?.(body, jde);
-      return engine.ecliptic(body, jde);
-    },
-  });
-  const longitude = (body: Body, time: number) => rawLon(body, toJd(time));
-  const speed = (body: Body, time: number) => {
-    const jd = toJd(time);
-    return (mod(rawLon(body, jd + 0.25) - rawLon(body, jd - 0.25) + 540, 360) - 180) / 0.5;
-  };
-  const legacyNorm = (n: number) => ((n % 360) + 360) % 360;
-  const wrap = (n: number) => legacyNorm(n + 180) - 180;
-  const root = (left: number, right: number, f: (t: number) => number) => {
-    let a = left, b = right, av = f(a), bv = f(b);
-    if (Math.abs(av) < 1e-10) return a;
-    if (Math.abs(bv) < 1e-10) return b;
-    for (let i = 0; i < 45 && b - a > 10; i++) {
-      const mid = (a + b) / 2, value = f(mid);
-      if (Math.sign(av) === Math.sign(value)) { a = mid; av = value; } else { b = mid; bv = value; }
-    }
-    return (a + b) / 2;
-  };
-  const aspectRoot = (left: number, right: number, f: (t: number) => number, a: number, b: number) => {
-    if (Math.abs(a) < 1e-10) return left;
-    if (Math.abs(b) < 1e-10) return right;
-    let previous = left, previousValue = a, current = right, value = b;
-    for (let i = 0; i < 6; i++) {
-      const estimate = current - value * ((current - previous) / (value - previousValue));
-      if (!(estimate > left && estimate < right)) break;
-      if (Math.abs(estimate - current) < 100) {
-        const second = Math.round(estimate / 1000) * 1000;
-        const lo = second - 490, hi = second + 490;
-        if (lo > left && hi < right && Math.sign(f(lo)) === Math.sign(a) && Math.sign(f(hi)) === Math.sign(b)) return second;
-        break;
-      }
-      previous = current; previousValue = value;
-      current = estimate; value = f(current);
-    }
-    return root(left, right, f);
-  };
-  const crosses = (a: number, b: number) => (Math.abs(a) < 1e-10 || Math.abs(b) < 1e-10 || Math.sign(a) !== Math.sign(b)) && Math.abs(a - b) < 180 && !(Math.abs(a) < 1e-10 && Math.abs(b) < 1e-10);
-  const offsetAt = birth.timeZoneId ? createTimezoneOffsetReader(birth.timeZoneId) : () => birth.timezone!;
-  const events: Event[] = [], seen = new Set<string>();
-  const add = (raw: number, fields: Omit<Event, 'utcTimestamp' | 'utcDateTime' | 'localDateTime' | 'timezone'>) => {
-    const utcTimestamp = Math.round(raw / 1000) * 1000;
-    if (utcTimestamp < cursor || utcTimestamp >= end) return;
-    const timezone = offsetAt(utcTimestamp);
-    const key = [fields.kind, fields.moving, fields.target, fields.aspect, fields.direction, fields.sign, fields.house, fields.phase, fields.eclipse, utcTimestamp].join(':');
-    if (seen.has(key)) return; seen.add(key);
-    events.push({ ...fields, utcTimestamp, utcDateTime: new Date(utcTimestamp).toISOString(), localDateTime: formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(utcTimestamp), timezone)), timezone });
-  };
-  const step = 6 * 3_600_000, times = [cursor - 60_000, cursor];
-  for (let t = cursor + step; t < end; t += step) times.push(t);
-  times.push(end, end + 60_000);
-  const turns = new Map<Body, number[]>();
-  if (selectedKinds.some((kind) => ['transit_aspect', 'sky_aspect', 'station', 'sign_ingress', 'house_ingress'].includes(kind))) {
-    for (const body of selected) {
-      const found: number[] = [];
-      for (let i = 1; i < times.length; i++) {
-        const left = times[i - 1], right = times[i], a = speed(body, left), b = speed(body, right);
-        if (!crosses(a, b)) continue;
-        const time = root(left, right, (t) => speed(body, t));
-        if (!found.some((v) => Math.abs(v - time) < 1000)) found.push(time);
-        if (selectedKinds.includes('station') && !['sun', 'moon', 'true_node'].includes(body)) {
-          const before = speed(body, time - 60_000), after = speed(body, time + 60_000);
-          if (before * after < 0) add(time, { kind: 'station', moving: body, movingName: labels[body], direction: after < 0 ? 'retrograde' : 'direct' });
-        }
-      }
-      turns.set(body, found);
-    }
-  }
-  const houseCusps = natal.houses.map((house) => house.longitude);
-  for (const body of selected) {
-    if (!selectedKinds.some((kind) => ['transit_aspect', 'sign_ingress', 'house_ingress'].includes(kind))) break;
-    const frames = [...new Set([...times, ...(turns.get(body) ?? [])])].sort((a, b) => a - b);
-    for (let i = 1; i < frames.length; i++) {
-      const left = frames[i - 1], right = frames[i], from = longitude(body, left), to = longitude(body, right);
-      const crossing = (target: number, roundOnly = false) => {
-        const a = wrap(from - target), b = wrap(to - target);
-        if (!crosses(a, b)) return null;
-        const residual = (t: number) => wrap(longitude(body, t) - target);
-        return roundOnly ? aspectRoot(left, right, residual, a, b) : root(left, right, residual);
-      };
-      if (selectedKinds.includes('transit_aspect')) for (const natalPoint of natalPoints) for (const rule of rules) for (const offset of offsets(rule.angle)) {
-        const t = crossing(legacyNorm(natalPoint.longitude + offset), true);
-        if (t !== null) add(t, { kind: 'transit_aspect', moving: body, movingName: labels[body], target: natalPoint.id, targetName: natalPoint.name, aspect: rule.id, aspectName: rule.name, direction: offset < 0 ? 'negative' : 'positive' });
-      }
-      if (selectedKinds.includes('sign_ingress')) for (let sign = 0; sign < 12; sign++) {
-        const t = crossing(sign * 30); if (t === null) continue;
-        const before = Math.floor(legacyNorm(longitude(body, t - 60_000)) / 30), after = Math.floor(legacyNorm(longitude(body, t + 60_000)) / 30);
-        if (before !== after) add(t, { kind: 'sign_ingress', moving: body, movingName: labels[body], sign: signs[after], direction: speed(body, t) < 0 ? 'retrograde' : 'direct' });
-      }
-      if (selectedKinds.includes('house_ingress')) for (let index = 0; index < 12; index++) {
-        const t = crossing(natal.houses[index].longitude); if (t === null) continue;
-        const locate = (longitude: number) => houseAt(longitude, houseCusps);
-        const before = locate(longitude(body, t - 60_000)), after = locate(longitude(body, t + 60_000));
-        if (before && after && before !== after) add(t, { kind: 'house_ingress', moving: body, movingName: labels[body], house: after, direction: speed(body, t) < 0 ? 'retrograde' : 'direct' });
-      }
-    }
-  }
-  if (selectedKinds.includes('sky_aspect')) for (let i = 0; i < selected.length; i++) for (let j = i + 1; j < selected.length; j++) {
-    const first = selected[i], second = selected[j];
-    if ((first === 'sun' && second === 'moon') || (first === 'moon' && second === 'sun')) continue;
-    const extra: number[] = [];
-    for (let k = 1; k < times.length; k++) {
-      const l = times[k - 1], r = times[k], relative = (t: number) => speed(first, t) - speed(second, t);
-      if (crosses(relative(l), relative(r))) extra.push(root(l, r, relative));
-    }
-    const frames = [...new Set([...times, ...extra])].sort((a, b) => a - b);
-    for (let k = 1; k < frames.length; k++) {
-      const left = frames[k - 1], right = frames[k];
-      for (const rule of rules) for (const offset of offsets(rule.angle)) {
-        const residual = (t: number) => wrap(longitude(first, t) - longitude(second, t) - offset), a = residual(left), b = residual(right);
-        if (crosses(a, b)) add(aspectRoot(left, right, residual, a, b), { kind: 'sky_aspect', moving: first, movingName: labels[first], target: second, targetName: labels[second], aspect: rule.id, aspectName: rule.name, direction: offset < 0 ? 'negative' : 'positive' });
-      }
-    }
-  }
-  if (selectedKinds.includes('moon_phase')) {
-    const phaseNames: Record<string, string> = { new: '朔', first_quarter: '上弦', full: '望', last_quarter: '下弦' };
-    for (const [jd, phase] of lunarPhases(ephemeris, toJd(cursor) - 0.5, toJd(end) + 0.5)) {
-      const t = toMs(jd), moon = rawLon('moon', jd);
-      const touches = natalPoints.filter((p) => ['sun', 'moon', 'asc', 'mc', 'true_node', 'south_node'].includes(p.id)).flatMap((p) => {
-        const separation = Math.abs(wrap(moon - p.longitude));
-        return [{ name: '合相', angle: 0 }, { name: '刑相', angle: 90 }, { name: '冲相', angle: 180 }].flatMap((rule) => Math.abs(separation - rule.angle) <= 3 ? [{ point: p.id, pointName: p.name, aspect: rule.name, deviation: Math.abs(separation - rule.angle) }] : []);
-      }).sort((a, b) => a.deviation - b.deviation);
-      add(t, { kind: 'moon_phase', moving: 'moon', movingName: '月亮', target: 'sun', targetName: '太阳', phase: phaseNames[phase], touches });
-    }
-  }
-  if (selectedKinds.includes('eclipse')) {
-    const startJd = toJd(cursor) - 0.75, endJd = toJd(end) + 0.75;
-    for (const event of solarEclipses(ephemeris, startJd, endJd)) add(toMs(event.tMax), { kind: 'eclipse', moving: 'sun', movingName: '太阳', target: 'moon', targetName: '月亮', eclipse: `solar_${event.type}` });
-    for (const event of lunarEclipses(ephemeris, startJd, endJd)) add(toMs(event.tMax), { kind: 'eclipse', moving: 'moon', movingName: '月亮', target: 'sun', targetName: '太阳', eclipse: `lunar_${event.type}` });
-  }
-  events.sort((a, b) => a.utcTimestamp - b.utcTimestamp || a.kind.localeCompare(b.kind) || (a.moving ?? '').localeCompare(b.moving ?? '') || (a.target ?? '').localeCompare(b.target ?? ''));
-  return { scope: { start: new Date(scopeStart).toISOString(), end: new Date(scopeEnd).toISOString(), endExclusive: true as const },
-    page: { start: new Date(cursor).toISOString(), end: new Date(end).toISOString(), endExclusive: true as const, pageDays, nextCursor: end < scopeEnd ? new Date(end).toISOString() : null },
-    bodies: [...selected], kinds: [...selectedKinds], sampleHours: 6, events,
-    limitations: ['逐 6 小时取样并在速度转向处补点与求根；结果按秒归属半开窗口，接近停滞的极端情况仍需独立核验。', '朔望和交食分别列出；交食为全球事件，不代表出生地可见。', '事件列表不等于现实事件或固定应期；须按 nextCursor 读取全部页面。'] };
-}

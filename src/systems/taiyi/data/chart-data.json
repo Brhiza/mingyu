@@ -1,0 +1,15 @@
+{
+  "TAIYI_MODEL_INFO": {
+    "id": "taiyi-four-calculations-72-table",
+    "name": "太乙四计七十二局基础盘",
+    "supportedScopes": ["year", "month", "day", "hour"],
+    "precision": "年计按积年起局；月计按逐月节气换局；日、时计采用现代历法定位，时计按冬夏至分阴阳遁；始击与定目按本计地支重排，主客定算以正间逐宫起算；三门、五将、阴阳和按所列《太乙金镜式经》条文复算，仍属于传统规则条件",
+    "sources": [{"title": "《太乙金镜式经》", "url": "https://www.shidianguji.com/book/SK1615/chapter/1l9lir71oidda", "evidence": "年、月、日、时四计积数规则及太乙行宫、文昌、始击、计神与主客算"}, {"title": "Kintaiyi", "url": "https://github.com/kentang2017/kintaiyi/tree/9842d8f35e895ea6f09e9787edf6da5c16fab91b", "evidence": "用于交叉核对四计积数、阴阳遁、七十二局位置表与初始算表"}, {"title": "《武备志》卷一百六十九·求定计目法", "url": "https://www.shidianguji.com/zh/book/CADAL02092259/chapter/1lb3wzm7f2qzs", "evidence": "六合合神加本计支取定目，正宫按宫数、间神起一，逐宫行算至太乙宫前并定位定将参"}, {"title": "《太乙金镜式经》三门、五将与阴阳和条文", "url": "https://www.shidianguji.com/book/SK1615/chapter/1l9lir94lo45l", "evidence": "用于计算三门直使、五将发不发与太乙及上下二目和算的阴阳配合条件"}, {"title": "《太乙统宗宝鉴》卷五·明三门具不具", "url": "https://www.shidianguji.com/book/CADAL02055529/chapter/1l5erimkclsn3", "evidence": "三门具不具按太乙、天目所临开、休、生门判定；各目所临八门另行保留"}]
+  },
+  "SCOPE_LABELS": {
+    "year": {"title": "年计", "accumulated": "积年"},
+    "month": {"title": "月计", "accumulated": "积月"},
+    "day": {"title": "日计", "accumulated": "积日"},
+    "hour": {"title": "时计", "accumulated": "积时"}
+  }
+}

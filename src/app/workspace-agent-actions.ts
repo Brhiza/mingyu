@@ -5,9 +5,8 @@ import {
   getPersonalCaseById,
   saveTemporaryCase,
   setActiveCaseId,
-  upsertCompatibilityRecord,
   type PersonalCase,
-} from '../v2-ui/cases-store';
+} from '../web/workspace/cases-store';
 import {
   isCompatibilityChartMethod,
   isDivinationFormMethod,
@@ -15,12 +14,14 @@ import {
   type CompatibilityChartTabId,
   type DivinationFormMethod,
   type PersonalChartTabId,
-} from '../v2-ui/chart-tabs';
-import type { ResultPageController } from '../v2-ui/result-page';
-import type { AgentToolTrace } from '../web-agent-storage';
+} from '../web/workspace/chart-tabs';
+import type { ResultPageController } from './components/result/result-state';
+import type { AgentToolTrace } from '../web/web-agent-storage';
 import type { LocalAgentApplyPayload } from './components/AgentChatPanel';
-import type { TopDomainId, WorkspaceRouteId } from './workspace-catalog';
-import type { WorkspaceResultRef } from './workspace-router';
+import { isRangeChartMethod, type TopDomainId } from './workspace-catalog';
+import { saveCompatibilityChart } from './workspace-compatibility-record';
+import { canQuickCastHomeTile, type HomeActionNavigate } from './workspace-home-actions';
+import { isUtilityDestination } from './workspace-router';
 
 export interface AgentActionDeps {
   isCurrent: () => boolean;
@@ -40,15 +41,7 @@ export interface AgentActionDeps {
     customQuestion?: string,
     castNumbers?: number[],
   ) => Promise<void>;
-  navigateToRoute: (
-    route: WorkspaceRouteId,
-    params?: {
-      featureId?: string;
-      method?: Method;
-      domain?: TopDomainId;
-      resultRef?: WorkspaceResultRef;
-    },
-  ) => void;
+  navigateToRoute: HomeActionNavigate;
   openResult: (ctx: Parameters<ResultPageController['openWithContext']>[0]) => Promise<void>;
 }
 
@@ -59,12 +52,6 @@ function canUsePointTime(person: PersonalCase): boolean {
 
 const personalMethodsRequiringPointTime = new Set<Method>([
   'astrolabe', 'qizheng', 'vedic', 'human-design', 'qimen-lifetime', 'minglu',
-]);
-
-const utilitiesWorkbenchMethods = new Set<string>([
-  'almanac', 'calendar', 'bazhai', 'xuankong', 'residential',
-  'name-char', 'character-query', 'chinese-name', 'chinese-naming',
-  'zhouyi', 'terms', 'number-energy', 'fortune', 'compatibility', 'birth-range',
 ]);
 
 export async function applyLocalAgentRecommendationAction(
@@ -152,39 +139,17 @@ export async function applyLocalAgentRecommendationAction(
   const method = payload.method;
 
   if (isCompatibilityChartMethod(method) && (!isPersonalChartMethod(method) || payload.isTwoPerson || (firstCase && secondCase))) {
-    const targetCompatMethod = method;
-    deps.setCompatibilityMethod(targetCompatMethod);
-    const needsExactTime = targetCompatMethod === 'astrolabe-synastry' || targetCompatMethod === 'human-design';
-    const canDirectRun =
-      Boolean(firstCase && secondCase) &&
-      (!needsExactTime ||
-        (canUsePointTime(firstCase!) && canUsePointTime(secondCase!)));
-
-    if (canDirectRun && firstCase && secondCase) {
-      deps.pendingChartQuestionRef.current = '';
-      const { buildCompatibilityChartPayload } = await import('../v2-ui/chart-payloads');
+    deps.setCompatibilityMethod(method);
+    const needsExactTime = method === 'astrolabe-synastry' || method === 'human-design';
+    if (firstCase && secondCase && (!needsExactTime || (canUsePointTime(firstCase) && canUsePointTime(secondCase)))) {
+      const { buildCompatibilityChartPayload } = await import('../web/workspace/chart-payloads');
       if (!deps.isCurrent()) return;
-      const compatPayload = buildCompatibilityChartPayload(
-        firstCase,
-        secondCase,
-        targetCompatMethod,
-        qText,
-        { relationship: rel },
+      const savedCompat = await saveCompatibilityChart(
+        buildCompatibilityChartPayload, firstCase, secondCase, method, qText, rel,
       );
-      let savedCompat: ReturnType<typeof upsertCompatibilityRecord> | undefined;
-      try {
-        savedCompat = upsertCompatibilityRecord(firstCase, secondCase, {
-          method: targetCompatMethod,
-          question: qText,
-          inputJson: JSON.stringify(compatPayload),
-          relationship: rel,
-        });
-      } catch {
-        // failCaseWrite has already surfaced the storage warning; still open the chart.
-      }
       deps.navigateToRoute('result', {
         featureId: 'compatibility',
-        method: targetCompatMethod,
+        method: method,
         domain: 'personal-chart',
         resultRef: {
           mode: 'compatibility',
@@ -194,7 +159,7 @@ export async function applyLocalAgentRecommendationAction(
       await deps.openResult({
         mode: 'compatibility',
         recordUpdatedAt: savedCompat?.updatedAt,
-        activeMethod: targetCompatMethod,
+        activeMethod: method,
         person: firstCase,
         partner: secondCase,
         compatibilityRelationship: rel,
@@ -206,7 +171,7 @@ export async function applyLocalAgentRecommendationAction(
     deps.pendingChartQuestionRef.current = qText;
     deps.navigateToRoute('chart-input', {
       featureId: 'compatibility',
-      method: targetCompatMethod,
+      method: method,
       domain: 'personal-chart',
     });
     return;
@@ -215,11 +180,7 @@ export async function applyLocalAgentRecommendationAction(
   if (isPersonalChartMethod(method)) {
     deps.setPreferredPersonalChartTab(method);
     const needsExactTime = personalMethodsRequiringPointTime.has(method);
-    const canDirectRun =
-      Boolean(firstCase) && (!needsExactTime || canUsePointTime(firstCase!));
-
-    if (canDirectRun && firstCase) {
-      deps.pendingChartQuestionRef.current = '';
+    if (firstCase && (!needsExactTime || canUsePointTime(firstCase))) {
       deps.navigateToRoute('result', {
         featureId: method,
         method,
@@ -244,7 +205,7 @@ export async function applyLocalAgentRecommendationAction(
     return;
   }
 
-  if (method === 'astrolabe-range' || method === 'qizheng-range') {
+  if (isRangeChartMethod(method)) {
     deps.navigateToRoute('chart-input', { featureId: 'range', method, domain: 'personal-chart' });
     return;
   }
@@ -256,7 +217,6 @@ export async function applyLocalAgentRecommendationAction(
       : /^[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼]/.test(val)
         ? 'plate'
         : 'general';
-    deps.pendingChartQuestionRef.current = '';
     await deps.executeDivination('number-energy', {
       value: val,
       purpose,
@@ -266,7 +226,6 @@ export async function applyLocalAgentRecommendationAction(
   }
 
   if (method === 'chinese-name' && payload.structured.targetName) {
-    deps.pendingChartQuestionRef.current = '';
     await deps.executeDivination('chinese-name', {
       fullName: payload.structured.targetName,
       question: qText || `请综合评测姓名「${payload.structured.targetName}」的音形义与数理吉凶。`,
@@ -274,26 +233,7 @@ export async function applyLocalAgentRecommendationAction(
     return;
   }
 
-  const directDivinationMethods = new Set<string>([
-    'liuyao',
-    'meihua',
-    'qimen',
-    'liuren',
-    'jinkoujue',
-    'xiaoliuren',
-    'tarot',
-    'lenormand',
-    'runes',
-    'ziwei-cards',
-    'yapai',
-    'ssgw',
-    'sanshan-shengbei',
-    'zhuge',
-    'taiyi',
-    'random-divination',
-  ]);
-  if (directDivinationMethods.has(method)) {
-    deps.pendingChartQuestionRef.current = '';
+  if (canQuickCastHomeTile(method)) {
     await deps.quickExecuteHomeTile(method, qText, payload.structured.castNumbers);
     return;
   }
@@ -301,8 +241,7 @@ export async function applyLocalAgentRecommendationAction(
   if (
     qText
     && deps.pendingDivinationQuestionRef
-    && !utilitiesWorkbenchMethods.has(method)
-    && !isPersonalChartMethod(method)
+    && !isUtilityDestination(method)
     && isDivinationFormMethod(method)
   ) {
     deps.pendingDivinationQuestionRef.current = { method, text: qText };
@@ -315,7 +254,7 @@ export async function openVisualResultFromAgentAction(
   deps: Pick<AgentActionDeps, 'isCurrent' | 'navigateToRoute' | 'openResult'>,
   trace: AgentToolTrace,
 ): Promise<void> {
-  const { restoreToolTraceResult } = await import('../web-agent');
+  const { restoreToolTraceResult } = await import('../web/web-agent');
   if (!deps.isCurrent()) return;
   const restored = await restoreToolTraceResult(trace).catch((error: unknown) => {
     if (deps.isCurrent()) throw error;

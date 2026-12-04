@@ -1,0 +1,24 @@
+{
+  "sameElementRemainder": {
+    "木": "紫炁",
+    "火": "罗睺",
+    "土": "计都",
+    "水": "月孛"
+  },
+  "names": {
+    "sun_moon_bright": "日月并明",
+    "five_planets_gathering": "五星朝拱",
+    "four_planets_gathering": "四曜朝拱",
+    "metal_water_assist_sun": "金水辅日",
+    "water_wood_pure": "水木清奇",
+    "wood_fire_bright": "木火通明",
+    "fire_rahu_flank_ming": "火罗夹命",
+    "double_malefics_flank_ming": "双煞夹命",
+    "saturn_ketu_obscure_moon": "土计掩月",
+    "en_star_guard_ming": "恩星拱命",
+    "nan_star_offend_du": "难星犯度",
+    "double_benefics_flank_ming": "双吉夹拱命宫",
+    "yangren_with_sha": "阳刃驾杀",
+    "lu_ma_chao_yuan": "禄马朝元"
+  }
+}

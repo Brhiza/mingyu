@@ -1,0 +1,7 @@
+{
+  "gender": {"general":"通用","male":"男","female":"女"},
+  "relationCounts": {"smoothSancaiCount":0,"balancedToneCount":0,"variedStructureCount":0,"homophoneConflictCount":0,"favorableHitCount":0,"avoidConflictCount":0},
+  "noRelations": "当前约束下未生成候选，暂无三才喜忌制衡统计。",
+  "tradition": "《左传·桓公六年》记载命名五法；五格三才是后世姓名学数理取象。字库、数理和文献资料仍需独立校勘。",
+  "task": "比较候选的字义、音律、字形、谐音、日常辨识和所列三才五格；严格遵守忌用字与辈分字。出生条件模型仅供参考，不当作最终喜用或现实必然结果；若提出新组合须标明并说明选字依据。"
+}

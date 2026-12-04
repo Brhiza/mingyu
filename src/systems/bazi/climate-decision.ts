@@ -1,3 +1,4 @@
+import { HEAVENLY_STEMS } from '../shared/ganzhi-constants';
 import { stemElementOf } from './natal-facts';
 import type { buildClimateCandidates } from './climate';
 import type { buildUsefulBaseline } from './useful-baseline';
@@ -5,7 +6,7 @@ import type { buildUsefulBaseline } from './useful-baseline';
 type Candidate = ReturnType<typeof buildClimateCandidates>['candidates'][number];
 type Baseline = ReturnType<typeof buildUsefulBaseline>;
 type Effect = { stem: string; wuxing: string; role: string; targetStems?: string[]; rank?: string };
-const stems = [...'甲乙丙丁戊己庚辛壬癸'];
+const stems: readonly string[] = HEAVENLY_STEMS;
 const unique = (items: string[]) => [...new Set(items.filter(Boolean))];
 const textPresent = (value: unknown) => typeof value === 'string' && value.trim().length > 0;
 function validEffect(effect: Effect) {

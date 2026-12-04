@@ -1,4 +1,4 @@
-import { CopyButton } from '../../../components/ui';
+import { CopyButton } from '../../../components/ui/index';
 import { cn } from '../../../lib/utils';
 
 export interface PromptPreviewBoxProps {

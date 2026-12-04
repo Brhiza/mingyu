@@ -4,20 +4,59 @@ import {
   SIXTY_CYCLE,
   type HeavenlyStem,
 } from '../../../systems/ganzhi-foundation';
-import type { PersonalCase } from '../../../v2-ui/cases-store';
-import type { ValidationResult } from '../../../v2-ui/case-birth';
+import { createDefaultPersonalCase, getTimeIndexFromClock, PersonalCaseConflictError, savePersonalCaseDrafts, savePersonalCaseTargets, type PersonalCase, type PersonalCaseSaveDraft } from '../../../web/workspace/cases-store';
+import type { ValidationResult } from '../../../web/workspace/case-birth';
 
 export type PersonRole = 'self' | 'partner';
 export type PersonInputMode = 'solar' | 'lunar' | 'pillars';
 
+// Keep the opening revision with drafts that move between roles or screens.
+const caseBaselines = new WeakMap<Partial<PersonalCase>, PersonalCase>();
+
+export const getPersonDraftBase = (person: Partial<PersonalCase>) => caseBaselines.get(person);
+
+export function copyPersonDraft(
+  person: PersonalCase, patch: Partial<PersonalCase> = {}, baseCase = getPersonDraftBase(person),
+): PersonalCase {
+  const draft = { ...person, ...patch };
+  if (baseCase) caseBaselines.set(draft, baseCase);
+  return draft;
+}
+
+export function openingCaseSnapshot(draft: Partial<PersonalCase> | undefined, normalized: PersonalCase) {
+  if (normalized.isTemporary || normalized.id === 'temporary') return undefined;
+  return (draft && getPersonDraftBase(draft)) ?? structuredClone(normalized);
+}
+export function normalizeInitialPerson(initialCase: Partial<PersonalCase> | undefined, forcePrecise: boolean) {
+  const next = createDefaultPersonalCase({ ...initialCase, ...(forcePrecise && { useTrueSolarTime: true }) });
+  if (forcePrecise && (next.birthHour === '' || next.birthMinute === '')) {
+    next.birthHour = '12';
+    next.birthMinute = '00';
+  }
+  return next;
+}
+
+export function deriveInputMode(person: PersonalCase): PersonInputMode {
+  return person.reverseSource ? 'pillars' : person.calendar === 'lunar' ? 'lunar' : 'solar';
+}
+
+export const emptyBirthClock = { birthHour: '', birthMinute: '', birthSecond: '' };
+export function makeBirthClockPatch(birthHour: string, birthMinute: string): Partial<PersonalCase> {
+  const timeIndex = getTimeIndexFromClock(Number(birthHour), Number(birthMinute));
+  return { birthHour, birthMinute, birthSecond: '0', ...(timeIndex >= 0 && { timeIndex }) };
+}
+
 export interface PersonFormCardHandle {
   getPerson: () => PersonalCase;
   setPerson: (next: Partial<PersonalCase>) => void;
+  updatePerson: (patch: Partial<PersonalCase>) => void;
   getInputMode: () => PersonInputMode;
   setInputMode: (mode: PersonInputMode) => void;
   shouldSaveToCase: () => boolean;
   setSaveToCase: (save: boolean) => void;
   validate: () => ValidationResult;
+  getSaveDraft: () => PersonalCaseSaveDraft;
+  applySavedCase: (saved: PersonalCase) => void;
   saveToCasesStore: () => PersonalCase;
 }
 
@@ -40,9 +79,34 @@ export function persistOptionalPersonCase(
   if (!card.shouldSaveToCase()) return card.getPerson();
   try {
     return card.saveToCasesStore();
-  } catch {
+  } catch (error) {
+    if (error instanceof PersonalCaseConflictError) throw error;
     return { ...card.getPerson(), id: 'temporary', isTemporary: true };
   }
+}
+
+export function persistCompatibilityPersons(selfCard: PersonFormCardHandle, partnerCard: PersonFormCardHandle) {
+  if (!selfCard.shouldSaveToCase() || !partnerCard.shouldSaveToCase()) {
+    return { self: persistOptionalPersonCase(selfCard), partner: persistOptionalPersonCase(partnerCard) };
+  }
+  const self = selfCard.getPerson();
+  const partner = partnerCard.getPerson();
+  const selfId = self.isTemporary ? undefined : self.id;
+  const partnerId = partner.isTemporary ? undefined : partner.id;
+  const selfDraft = selfCard.getSaveDraft();
+  const partnerDraft = partnerCard.getSaveDraft();
+  if (selfId && selfId === partnerId) {
+    const saved = savePersonalCaseDrafts([selfDraft, partnerDraft], selfId);
+    selfCard.applySavedCase(saved);
+    partnerCard.applySavedCase(saved);
+    return { self: saved, partner: saved };
+  }
+  const [savedSelf, savedPartner] = savePersonalCaseTargets([
+    { drafts: [selfDraft], existingId: selfId }, { drafts: [partnerDraft], existingId: partnerId },
+  ]);
+  selfCard.applySavedCase(savedSelf!);
+  partnerCard.applySavedCase(savedPartner!);
+  return { self: savedSelf!, partner: savedPartner! };
 }
 
 const FIRST_MONTH_STEM_BY_YEAR_STEM: Record<HeavenlyStem, HeavenlyStem> = {

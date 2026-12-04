@@ -1,0 +1,10 @@
+{
+  "providers": [
+    {"id": "deepseek", "label": "DeepSeek", "baseUrl": "https://api.deepseek.com/v1", "modelHint": "例如 deepseek-flash"},
+    {"id": "openai", "label": "OpenAI", "baseUrl": "https://api.openai.com/v1", "modelHint": "例如 gpt-4o-mini"},
+    {"id": "qwen", "label": "通义千问", "baseUrl": "https://dashscope.aliyuncs.com/compatible-mode/v1", "modelHint": "例如 qwen-plus"},
+    {"id": "moonshot", "label": "Moonshot", "baseUrl": "https://api.moonshot.cn/v1", "modelHint": "例如 moonshot-v1-8k"},
+    {"id": "zhipu", "label": "智谱 GLM", "baseUrl": "https://open.bigmodel.cn/api/paas/v4", "modelHint": "例如 glm-4-flash"},
+    {"id": "ollama", "label": "本地 Ollama", "baseUrl": "http://localhost:11434/v1", "modelHint": "例如 qwen2.5"}
+  ]
+}

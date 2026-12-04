@@ -1,0 +1,23 @@
+{
+  "DEFAULT_ACG_CITIES": [
+    {"nameZh":"北京","lat":39.9042,"lonEast":116.4074},
+    {"nameZh":"上海","lat":31.2304,"lonEast":121.4737},
+    {"nameZh":"香港","lat":22.3193,"lonEast":114.1694},
+    {"nameZh":"台北","lat":25.033,"lonEast":121.5654},
+    {"nameZh":"东京","lat":35.6762,"lonEast":139.6503},
+    {"nameZh":"新加坡","lat":1.3521,"lonEast":103.8198},
+    {"nameZh":"伦敦","lat":51.5074,"lonEast":-0.1278},
+    {"nameZh":"巴黎","lat":48.8566,"lonEast":2.3522},
+    {"nameZh":"纽约","lat":40.7128,"lonEast":-74.006},
+    {"nameZh":"洛杉矶","lat":34.0522,"lonEast":-118.2437},
+    {"nameZh":"旧金山","lat":37.7749,"lonEast":-122.4194},
+    {"nameZh":"悉尼","lat":-33.8688,"lonEast":151.2093}
+  ],
+  "SYNASTRY_ASPECT_RULES": [
+    {"type":"conjunction","label":"合相","angle":0,"orb":8},
+    {"type":"sextile","label":"六合","angle":60,"orb":4},
+    {"type":"square","label":"刑相","angle":90,"orb":6},
+    {"type":"trine","label":"拱相","angle":120,"orb":6},
+    {"type":"opposition","label":"冲相","angle":180,"orb":8}
+  ]
+}

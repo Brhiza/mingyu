@@ -1,0 +1,12 @@
+{
+  "LU_BRANCH": {"甲": "寅", "乙": "卯", "丙": "巳", "丁": "午", "戊": "巳", "己": "午", "庚": "申", "辛": "酉", "壬": "亥", "癸": "子"},
+  "TWO_GOD_LABELS": {"木火": "木火通明（相生两神）", "火土": "火土炎燥/相生两神", "土金": "土金毓秀（相生两神）", "金水": "金水相涵（相生两神）", "水木": "水木清华（相生两神）", "木土": "木土相制（相克两神）", "土水": "土水相激（相克两神）", "水火": "水火既济（相克两神）", "火金": "火金相炼（相克两神）", "金木": "金木交战（相克两神）"},
+  "KUI_GANG_PILLARS": ["庚辰", "庚戌", "壬辰", "戊戌"],
+  "JIN_SHEN_HOURS": ["乙丑", "己巳", "癸酉"],
+  "RI_DE_PILLARS": ["甲寅", "丙辰", "戊辰", "庚辰", "壬戌"],
+  "RI_GUI_PILLARS": ["丁酉", "丁亥", "癸卯", "癸巳"],
+  "GONG_LU_RULES": [{"day": "癸亥", "hour": "癸丑", "arched": "子"}, {"day": "癸丑", "hour": "癸亥", "arched": "子"}, {"day": "丁巳", "hour": "丁未", "arched": "午"}, {"day": "己未", "hour": "己巳", "arched": "午"}, {"day": "戊辰", "hour": "戊午", "arched": "巳"}],
+  "GONG_GUI_RULES": [{"day": "甲申", "hour": "甲戌", "arched": "酉"}, {"day": "乙未", "hour": "乙酉", "arched": "申"}, {"day": "甲寅", "hour": "甲子", "arched": "丑"}, {"day": "戊申", "hour": "戊午", "arched": "未"}, {"day": "辛丑", "hour": "辛卯", "arched": "寅"}],
+  "patterns": {"liang-shen-cheng-xiang": {"category": "象法格"}, "kui-gang": {"category": "日时外格", "guidance": "魁罡喜身旺成势，忌刑冲破害与岁运再逢冲日支之年"}, "jin-shen": {"category": "日时外格", "name": "金神格", "guidance": "《三命通会》云“金神入火乡，富贵天下响”，最喜丙丁巳午火运制化，忌水乡熄火"}, "ri-de": {"category": "日时外格", "name": "日德格", "guidance": "日德喜身旺印比帮扶，忌刑冲破害与官杀无制"}, "ri-gui": {"category": "日时外格", "name": "日贵格", "guidance": "日贵贵在纯静无冲，喜财官印清透护贵"}, "ri-lu-gui-shi": {"category": "日时外格", "name": "日禄归时格", "guidance": "归禄清格最喜食伤生财、印星护禄，忌官星冲克与时支逢冲"}, "gong-lu": {"category": "暗拱暗冲格", "guidance": "拱禄最喜虚拱清纯，忌填实、忌冲破拱位、忌官星混杂"}, "gong-gui": {"category": "暗拱暗冲格", "guidance": "拱贵喜清纯无伤，岁运忌填实冲破与空亡落空"}, "liu-yin-zhao-yang": {"category": "暗拱暗冲格", "name": "六阴朝阳格", "basis": "辛金日主配戊子时，时干戊合子中癸，戊禄在巳引出丙火正官", "guidance": "六阴朝阳喜西北金水运助势，忌丙丁午火填实冲子"}, "jing-lan-cha": {"category": "暗拱暗冲格", "name": "井栏叉格", "basis": "庚金日主地支全见申子辰三合水局，暗冲寅午戌财官印库", "guidance": "井栏叉喜北方水运与东方木运，忌原局及岁运丙丁巳午填实官杀"}, "ren-qi-long-bei": {"category": "暗拱暗冲格", "name": "壬骑龙背格", "guidance": "壬骑龙背重地支辰寅相济，忌戌字填实与官杀混杂"}},
+  "jinShenUsefulRule": {"id":"jin-shen-fire-control","reason":"金神火制","favorable":["火"],"unfavorable":["水"],"basis":"金神格以有效火根制金为成立条件，取火锻炼，忌水损火破制；其余五行随火势与岁运配合核定。"}
+}

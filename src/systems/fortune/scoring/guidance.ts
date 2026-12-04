@@ -1,3 +1,4 @@
+import reference from '../data/score-guidance-reference.json';
 import {
   getBranchWuxing,
   getNayinWuxing,
@@ -11,6 +12,8 @@ import {
 import { isValidTwoCharGanZhi, type DimId } from '../calibration';
 import { buildModernActionGuide } from '../almanac-modern';
 import { pickSeeded } from '../seed';
+import { isAwakeHour } from '../reading-windows';
+import { fillTemplate } from '../../shared/declarative';
 import type { FortuneCalendarContext, FortuneQimenSummary, FortuneScope, PersonalBaziSummary } from '../types';
 import type { ScoringInput } from './state';
 import type { buildDimensions } from './dimensions';
@@ -18,44 +21,11 @@ import type { scoreQimen } from './qimen';
 import type { scoreBazi } from './bazi';
 import type { scoreCalendar } from './calendar';
 
-const WUXING_COLORS: Record<string, string[]> = {
-  木: ['翠绿', '青色', '墨绿', '竹青', '松柏绿', '青碧'],
-  火: ['朱红', '暖橙', '绛紫', '绯红', '珊瑚红', '赤霞红'],
-  土: ['米黄', '焦糖', '暖咖', '浅驼', '麦穗黄', '杏黄'],
-  金: ['银白', '浅金', '珍珠白', '月光银', '香槟金', '米白'],
-  水: ['海蓝', '玄黑', '烟青', '藏青', '雾蓝', '墨黑'],
-};
+const WUXING_COLORS: Record<string, string[]> = reference.WUXING_COLORS;
 
-const WUXING_DIRECTIONS: Record<string, string[]> = {
-  木: ['正东', '东南'],
-  火: ['正南'],
-  土: ['西南', '东北'],
-  金: ['正西', '西北'],
-  水: ['正北'],
-};
+const WUXING_DIRECTIONS: Record<string, string[]> = reference.WUXING_DIRECTIONS;
 
-const DIR_NORM_MAP: Record<string, string> = {
-  东: '正东',
-  南: '正南',
-  西: '正西',
-  北: '正北',
-  正东: '正东',
-  正南: '正南',
-  正西: '正西',
-  正北: '正北',
-  东南: '东南',
-  西南: '西南',
-  东北: '东北',
-  西北: '西北',
-  坎一宫: '正北',
-  坤二宫: '西南',
-  震三宫: '正东',
-  巽四宫: '东南',
-  乾六宫: '西北',
-  兑七宫: '正西',
-  艮八宫: '东北',
-  离九宫: '正南',
-};
+const DIR_NORM_MAP: Record<string, string> = reference.DIR_NORM_MAP;
 
 function normalizeDirection(dir?: string): string | null {
   if (!dir) return null;
@@ -64,7 +34,7 @@ function normalizeDirection(dir?: string): string | null {
   return DIR_NORM_MAP[clean] ?? clean;
 }
 
-const YANG_STEMS = new Set(['甲', '丙', '戊', '庚', '壬']);
+const YANG_STEMS = new Set(reference.YANG_STEMS);
 
 function resolveDynamicLuckyWuxing(
   activeGz: string,
@@ -82,13 +52,10 @@ function resolveDynamicLuckyWuxing(
     const pool = [...new Set(bazi.favorableWuxing)];
     if (pool.length < 2) {
       const fav0 = pool[0]!;
-      const candidates = [
-        ...WUXING.filter((w) => !pool.includes(w) && !unfav.has(w) && isSheng(pBranchEl, w) && isSheng(w, fav0)),
-        ...WUXING.filter((w) => !pool.includes(w) && !unfav.has(w) && isSheng(w, fav0)),
-        ...WUXING.filter((w) => !pool.includes(w) && !unfav.has(w) && isSheng(fav0, w)),
-        ...WUXING.filter((w) => !pool.includes(w) && !unfav.has(w)),
-      ];
-      if (candidates[0]) pool.push(candidates[0]);
+      const other = WUXING.filter((element) => element !== fav0 && !unfav.has(element));
+      const best = other.find((w) => isSheng(pBranchEl, w) && isSheng(w, fav0))
+        ?? other.find((w) => isSheng(w, fav0)) ?? other.find((w) => isSheng(fav0, w)) ?? other[0];
+      if (best) pool.push(best);
     }
 
     const branchIsUnfav = unfav.has(pBranchEl);
@@ -113,34 +80,19 @@ function resolveDynamicLuckyWuxing(
   return secondary && secondary !== pStemEl ? [pStemEl, secondary] : [pStemEl];
 }
 
-function buildDynamicLuckyColors(
-  luckyWuxing: readonly string[],
-  cycleIdx: number,
-  month: number,
-  day: number,
-): string[] {
-  const primaryPool = WUXING_COLORS[luckyWuxing[0] ?? '木'] ?? WUXING_COLORS['木']!;
-  const secondaryPool = WUXING_COLORS[luckyWuxing[1] ?? luckyWuxing[0] ?? '木'] ?? primaryPool;
-  const result: string[] = [];
-
-  const first = primaryPool[(cycleIdx + month) % primaryPool.length]!;
-  result.push(first);
-
-  for (let step = 0; step < secondaryPool.length; step += 1) {
-    const pick = secondaryPool[(cycleIdx + day + 2 + step) % secondaryPool.length]!;
-    if (!result.includes(pick)) {
-      result.push(pick);
+function buildDynamicLuckyColors(wuxing: readonly string[], index: number, month: number, day: number) {
+  const primary = WUXING_COLORS[wuxing[0] ?? '木'] ?? WUXING_COLORS.木;
+  const secondary = WUXING_COLORS[wuxing[1] ?? wuxing[0] ?? '木'] ?? primary;
+  const colors = [primary[(index + month) % primary.length]];
+  for (const [pool, offset] of [[secondary, 2], [primary, 4]] as const) {
+    for (let step = 0; step < pool.length; step++) {
+      const color = pool[(index + day + offset + step) % pool.length];
+      if (colors.includes(color)) continue;
+      colors.push(color);
       break;
     }
   }
-  for (let step = 0; step < primaryPool.length; step += 1) {
-    const pick = primaryPool[(cycleIdx + day + 4 + step) % primaryPool.length]!;
-    if (!result.includes(pick)) {
-      result.push(pick);
-      break;
-    }
-  }
-  return result.slice(0, 3);
+  return colors;
 }
 
 function buildDynamicLuckyDirections(params: {
@@ -156,46 +108,23 @@ function buildDynamicLuckyDirections(params: {
   const candidates: Array<string | undefined> = [];
 
   if (scope === 'daily') {
-    if (topDimId === 'wealth') {
-      candidates.push(calendar.dailyDirections.wealth, qimen?.goodDirection, calendar.dailyDirections.mascot);
-    } else if (topDimId === 'relationship') {
-      candidates.push(calendar.dailyDirections.joy, qimen?.goodDirection, calendar.dailyDirections.yinGui);
-    } else if (topDimId === 'health') {
-      candidates.push(calendar.dailyDirections.mascot, qimen?.goodDirection, calendar.dailyDirections.joy);
-    } else {
-      candidates.push(calendar.dailyDirections.yangGui, qimen?.goodDirection, calendar.dailyDirections.wealth);
-    }
+    const profiles = reference.directions as Record<string, Array<keyof FortuneCalendarContext['dailyDirections']>>;
+    const [first, second] = profiles[topDimId ?? 'default'] ?? profiles.default;
+    candidates.push(calendar.dailyDirections[first], qimen?.goodDirection, calendar.dailyDirections[second]);
   } else {
     candidates.push(qimen?.goodDirection);
-    if (qimen?.zhiShi && ['开门', '生门', '休门', '景门'].includes(qimen.zhiShi)) {
-      candidates.push(qimen.zhiShiDirection);
-    }
+    if (qimen?.zhiShi && reference.helpfulDoors.includes(qimen.zhiShi)) candidates.push(qimen.zhiShiDirection);
     candidates.push(qimen?.horseDirection);
   }
-
   for (const wx of luckyWuxing) {
-    const dirs = [...(WUXING_DIRECTIONS[wx] ?? [])];
-    if (dirs.length > 1 && cycleIdx % 2 === 1) {
-      dirs.reverse();
-    }
-    candidates.push(...dirs);
+    const dirs = WUXING_DIRECTIONS[wx] ?? [];
+    candidates.push(...(cycleIdx % 2 === 1 ? [...dirs].reverse() : dirs));
   }
-
   if (scope === 'daily') {
-    candidates.push(
-      calendar.dailyDirections.wealth,
-      calendar.dailyDirections.joy,
-      calendar.dailyDirections.mascot,
-    );
+    const { wealth, joy, mascot } = calendar.dailyDirections;
+    candidates.push(wealth, joy, mascot);
   }
-
-  const normalized = [
-    ...new Set(
-      candidates
-        .map((d) => normalizeDirection(d))
-        .filter((d): d is string => Boolean(d)),
-    ),
-  ];
+  const normalized = [...new Set(candidates.map(normalizeDirection).filter((dir): dir is string => Boolean(dir)))];
   const safe = avoidDir ? normalized.filter((d) => d !== avoidDir) : normalized;
   return (safe.length >= 2 ? safe : normalized).slice(0, 3);
 }
@@ -212,13 +141,7 @@ function buildDynamicLuckyNums(luckyWuxing: readonly string[], activeGz: string)
   return sorted.slice(0, 4);
 }
 
-const WUXING_NUMBERS: Record<string, number[]> = {
-  木: [3, 8],
-  火: [2, 7],
-  土: [5, 0],
-  金: [4, 9],
-  水: [1, 6],
-};
+const WUXING_NUMBERS: Record<string, number[]> = reference.WUXING_NUMBERS;
 
 export function buildGuidance(
   input: ScoringInput,
@@ -228,186 +151,69 @@ export function buildGuidance(
   { personalHeadline, activeTenGodTone }: ReturnType<typeof scoreBazi>,
   { officerClean, dutyProfile }: ReturnType<typeof scoreCalendar>,
 ) {
-  const { scope, calendar, qimen, bazi, ziwei, astrolabe, wuyunRelation, wuyunMonthStepKind, hours, monthlyDays, yearlyMonths } = input;
-  // 9. 现代宜忌与开运锚点
-  const activeGz = scope === 'daily' ? calendar.ganzhi.day : scope === 'monthly' ? calendar.ganzhi.month : calendar.ganzhi.year;
-  const activeTenGod = bazi
-    ? scope === 'daily'
-      ? bazi.flowTenGods.day
-      : scope === 'monthly'
-        ? bazi.flowTenGods.month
-        : bazi.flowTenGods.year
-    : null;
+  const { scope, calendar, qimen, bazi, wuyunRelation, hours, monthlyDays, yearlyMonths } = input;
+  const layer = scope === 'daily' ? 'day' : scope === 'monthly' ? 'month' : 'year';
+  const activeGz = calendar.ganzhi[layer], activeTenGod = bazi?.flowTenGods[layer] ?? null;
   const luckyWuxing = resolveDynamicLuckyWuxing(activeGz, bazi);
-  const luckyCycleIdx = isValidTwoCharGanZhi(activeGz) ? getSixtyCycleIndex(activeGz) : 0;
-  const luckyColors = buildDynamicLuckyColors(luckyWuxing, luckyCycleIdx, calendar.month, calendar.day);
-  const luckyDirs = buildDynamicLuckyDirections({
-    scope,
-    luckyWuxing,
-    cycleIdx: luckyCycleIdx,
-    topDimId: topDimItem?.id,
-    calendar,
-    qimen,
-  });
-  const luckyNums = buildDynamicLuckyNums(luckyWuxing, activeGz);
-  const luckyHours = hours
-    ? hours
-        .filter((h) => h.rating === '吉')
-        .sort((a, b) => {
-          const aAwake = !a.range.startsWith('00:') && !a.range.startsWith('01:') && !a.range.startsWith('03:') && !a.range.startsWith('05:') && !a.range.startsWith('23:');
-          const bAwake = !b.range.startsWith('00:') && !b.range.startsWith('01:') && !b.range.startsWith('03:') && !b.range.startsWith('05:') && !b.range.startsWith('23:');
-          if (aAwake !== bAwake) return aAwake ? -1 : 1;
-          return (b.score ?? 78) - (a.score ?? 78);
-        })
-        .slice(0, 3)
-        .map((h) => h.range.replace('-', '–'))
-    : undefined;
+  const index = isValidTwoCharGanZhi(activeGz) ? getSixtyCycleIndex(activeGz) : 0;
+  const colors = buildDynamicLuckyColors(luckyWuxing, index, calendar.month, calendar.day);
+  const directions = buildDynamicLuckyDirections({ scope, luckyWuxing, cycleIdx: index, topDimId: topDimItem?.id, calendar, qimen });
+  const numbers = buildDynamicLuckyNums(luckyWuxing, activeGz);
+  const luckyHours = hours?.filter((hour) => hour.rating === '吉').sort((a, b) =>
+    Number(isAwakeHour(b.range)) - Number(isAwakeHour(a.range)) || (b.score ?? 78) - (a.score ?? 78))
+    .slice(0, 3).map(({ range }) => range.replace('-', '–'));
+  const seedKey = [scope, calendar.targetDate, activeGz, qimen?.zhiShi ?? '',
+    qimen?.topGoodPattern ?? qimen?.topBadPattern ?? '', bazi?.dayMaster ?? '', activeTenGod ?? ''].join(':');
+  const { suitable, caution } = buildModernActionGuide({ ...input, overallScore, activeTenGod, tenGodTone: activeTenGodTone, seedKey });
 
-  const seedKey = [
-    scope,
-    calendar.targetDate,
-    activeGz,
-    qimen?.zhiShi ?? '',
-    qimen?.topGoodPattern ?? qimen?.topBadPattern ?? '',
-    bazi?.dayMaster ?? '',
-    activeTenGod ?? '',
-  ].join(':');
-
-  const { suitable, caution } = buildModernActionGuide({
-    scope,
-    overallScore,
-    calendar,
-    qimen,
-    bazi,
-    ziwei,
-    astrolabe,
-    activeTenGod,
-    tenGodTone: activeTenGodTone,
-    wuyunRelation,
-    wuyunMonthStepKind,
-    monthlyDays,
-    yearlyMonths,
-    seedKey,
-  });
-
-  // 10. 首屏 100% 去黑话（Jargon-Free）生成 archetype 与 headline
-
-  const archetype =
-    qimenArchetype ??
-    (overallScore >= 80
-      ? '顺势推进'
-      : overallScore < 62
-        ? '守稳避耗'
-        : dutyProfile?.keyword ?? '稳步向前');
-
+  const archetype = qimenArchetype ?? (overallScore >= 80 ? '顺势推进' : overallScore < 62 ? '守稳避耗' : dutyProfile?.keyword ?? '稳步向前');
+  const pickQimen = () => qimenHeadlines ? pickSeeded(qimenHeadlines, seedKey) : undefined;
+  const copy = reference.headlines;
   let headline: string;
   if (bazi) {
-    const clashBrief = bazi.pillarHits?.find((h) => h.kind === 'clash');
-    const harmonyBrief = bazi.pillarHits?.find((h) => h.kind === 'harmony' || h.kind === 'stem-he');
     const bestName = topDimItem?.label ?? '主线事项';
-    const watchName = watchId ? dimensions.find((d) => d.id === watchId)?.label : undefined;
-
-    if (personalHeadline) {
-      const prefix = harmonyBrief
-        ? '人际与协作有意外接应，'
-        : clashBrief
-          ? '今天容易有临时变数，'
-          : '';
-      const suffix =
-        overallScore >= 78
-          ? `重点发力「${bestName}」`
-          : watchName
-            ? `留意保护「${watchName}」`
-            : '';
-      headline = suffix && !personalHeadline.includes(bestName) && !personalHeadline.includes(watchName ?? 'NONE')
-        ? `${prefix}${personalHeadline}；${suffix}`
-        : `${prefix}${personalHeadline}`;
+    const watchName = dimensions.find((d) => d.id === watchId)?.label;
+    if (!personalHeadline) {
+      headline = pickQimen() ?? fillTemplate(copy.personal, { label: bestName });
     } else {
-      headline = qimenHeadlines
-        ? pickSeeded(qimenHeadlines, seedKey)
-        : `今天「${bestName}」较顺，按节奏稳步推进即可`;
+      const harmony = bazi.pillarHits?.some(({ kind }) => kind === 'harmony' || kind === 'stem-he');
+      const clash = bazi.pillarHits?.some(({ kind }) => kind === 'clash');
+      const prefix = harmony ? '人际与协作有意外接应，' : clash ? '今天容易有临时变数，' : '';
+      const suffix = overallScore >= 78 ? `重点发力「${bestName}」` : watchName ? `留意保护「${watchName}」` : '';
+      const useSuffix = suffix && !personalHeadline.includes(bestName) && !personalHeadline.includes(watchName ?? 'NONE');
+      headline = prefix + personalHeadline + (useSuffix ? `；${suffix}` : '');
     }
   } else if (scope === 'daily') {
-    const baseLine = qimenHeadlines
-      ? pickSeeded(qimenHeadlines, seedKey)
-      : pickSeeded(
-          [
-            `${dutyProfile?.plainNote ?? '节奏平顺'}，把精力集中在最确定的一件事`,
-            '适合按节奏处理手头交付，重要约定多确认一道',
-          ],
-          seedKey,
-        );
-    const pickNonOverlappingDailyTail = (
-      base: string,
-      candidateTail: string,
-      fallbackTail = '',
-    ): string => {
-      const semanticGroups: ReadonlyArray<readonly string[]> = [
-        ['口头', '承诺', '字据', '书面', '落纸', '约定'],
-        ['合作', '约人', '谈条件', '约谈', '商量'],
-        ['火气', '急躁', '摩擦', '冲突', '硬碰'],
-        ['钱', '账', '款', '条款', '预算'],
-      ];
-      const hasOverlap = (tailStr: string) =>
-        !tailStr ||
-        semanticGroups.some(
-          (group) => group.some((kw) => base.includes(kw)) && group.some((kw) => tailStr.includes(kw)),
-        );
-      if (candidateTail && !base.includes(candidateTail.slice(1, 5)) && !hasOverlap(candidateTail)) {
-        return candidateTail;
-      }
-      if (fallbackTail && !base.includes(fallbackTail.slice(1, 5)) && !hasOverlap(fallbackTail)) {
-        return fallbackTail;
-      }
-      return '';
-    };
-    const [candidateTail, fallbackTail] =
-      officerClean === '破' || officerClean === '闭'
-        ? [dutyProfile?.plainNote ? `；${dutyProfile.plainNote}` : '', '']
-        : qimen?.zhiShiVoid
-          ? ['；落纸留痕更稳', '；关键约定留后手']
-          : qimen?.zhiShiGod === '六合'
-            ? ['；宜约谈合作', '']
-            : qimen?.zhiShiGod === '白虎'
-              ? ['；少急躁留余量', '']
-              : qimen?.zhiShiGod === '玄武'
-                ? ['；钱款条款多复核', '']
-                : qimen?.topGoodPattern
-                  ? [`；优先抓「${topDimItem?.label ?? '主线'}」`, '']
-                  : ['', ''];
-    const resolvedTail = pickNonOverlappingDailyTail(baseLine, candidateTail, fallbackTail);
-    headline = `${baseLine}${resolvedTail}`;
+    const base = pickQimen() ?? pickSeeded(copy.daily.map((line) => fillTemplate(line, { duty: dutyProfile?.plainNote ?? '节奏平顺' })), seedKey);
+    const tails: Record<string, string> = reference.dailyTails;
+    const godTail = qimen?.zhiShiGod && tails[qimen.zhiShiGod];
+    const candidates = officerClean === '破' || officerClean === '闭'
+      ? [dutyProfile?.plainNote ? `；${dutyProfile.plainNote}` : '']
+      : qimen?.zhiShiVoid ? ['；落纸留痕更稳', '；关键约定留后手']
+      : [godTail || (qimen?.topGoodPattern ? `；优先抓「${topDimItem?.label ?? '主线'}」` : '')];
+    const tail = candidates.find((line) => line && !base.includes(line.slice(1, 5)) &&
+      !reference.semanticGroups.some((group) => group.some((term) => base.includes(term)) && group.some((term) => line.includes(term))));
+    headline = base + (tail ?? '');
   } else if (scope === 'monthly') {
-    const goodCount = monthlyDays?.filter((d) => d.rating === '优选').length ?? 0;
-    headline = `本月共有 ${goodCount} 个优选日，关键签约或重要安排挑好日子集中落定`;
+    headline = fillTemplate(copy.monthly, { count: monthlyDays?.filter(({ rating }) => rating === '优选').length ?? 0 });
   } else {
-    const strongCount = yearlyMonths?.filter((m) => m.trend === '旺').length ?? 0;
-    const wuyunHint =
-      wuyunRelation === '顺化' || wuyunRelation === '同气'
-        ? '（大势顺畅）'
-        : wuyunRelation === '天刑' || wuyunRelation === '不和'
-          ? '（外部波动偏多）'
-          : wuyunRelation === '小逆'
-            ? '（节奏略反复）'
-            : '';
-    headline = `全年有 ${strongCount} 个发力旺月${wuyunHint}，旺月推进、淡月沉淀最省力`;
+    const hints: Record<string, string> = reference.movementHints;
+    headline = fillTemplate(copy.yearly, { count: yearlyMonths?.filter(({ trend }) => trend === '旺').length ?? 0, hint: hints[wuyunRelation ?? ''] ?? '' });
   }
 
   return {
     archetype,
     headline,
     actionGuide: {
-      suitable: suitable.length ? suitable : ['按部就班推进日常事项'],
-      caution: caution.length ? caution : ['忌急躁冒进、忌熬夜透支'],
+      suitable: suitable.length ? suitable : [reference.actions.suitable],
+      caution: caution.length ? caution : [reference.actions.caution],
       luckyElements: {
         wuxing: luckyWuxing,
-        colors: luckyColors,
-        directions: luckyDirs,
-        numbers: luckyNums,
+        colors, directions, numbers,
         ...(luckyHours?.length ? { hours: luckyHours } : {}),
-        focusTip: bazi
-          ? `穿戴或桌面可点缀${luckyColors.join('/')}，工位或重要约谈可优先选${luckyDirs.join('/')}方。`
-          : `今日利方在${luckyDirs.join('/')}，穿搭点缀${luckyColors.join('/')}有助于提升专注度。`,
+        focusTip: fillTemplate(bazi ? reference.focus.personal : reference.focus.general, {
+          colors: colors.join('/'), directions: directions.join('/'),
+        }),
       },
     },
   };

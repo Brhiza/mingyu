@@ -79,3 +79,11 @@ export function getCivilDateTimeAtFixedOffset(date: Date, timezone = BEIJING_TIM
   assertFixedTimezoneHours(timezone);
   return getUtcDateTimeParts(new Date(shiftUtcTimestampByTimezone(date.getTime(), timezone)));
 }
+
+export function getBeijingYear(date = new Date()): number {
+  return getCivilDateTimeAtFixedOffset(date, BEIJING_TIMEZONE_HOURS).year;
+}
+
+export function formatBeijingDateTime(date: Date): string {
+  return formatCivilDateTime(getCivilDateTimeAtFixedOffset(date)).replace('T', ' ');
+}

@@ -1,0 +1,13 @@
+{
+  "TEMPLE_OR_PROSPEROUS": ["庙","旺"],
+  "FOUR_MALEFICS": ["擎羊","陀罗","火星","铃星"],
+  "VOID_STARS": ["空亡","旬空","天空","截空","截路","截路空亡"],
+  "KONG_JIE_STARS": ["地空","地劫"],
+  "kindLabels": {"auspicious":"吉格","inauspicious":"凶格","neutral":"中性"},
+  "FIRE_GREED_IDS": ["tan-huo-xiang-feng","huo-gui"],
+  "BREAKING_STARS": ["地空","地劫","擎羊","陀罗","火星","铃星"],
+  "RESCUE_AUX_STARS": ["禄存","左辅","右弼","天魁","天钺"],
+  "supportPairs": [{"names":["左辅","右弼"],"label":"辅弼齐会"},{"names":["文昌","文曲"],"label":"昌曲齐会"},{"names":["天魁","天钺"],"label":"魁钺齐会"}],
+  "flankChecks": [["地空","地劫","空劫夹命"],["擎羊","陀罗","羊陀夹命"],["火星","铃星","火铃夹命"]],
+  "prompt": {"noPattern":"未命中已登记本命格局（仅评估已校勘可复算规则，未命中不代表无其他传统格局）。","noSynergy":"原局未见多吉格并见或三方四正双禄/辅弼/三奇叠合增力。","noDamage":"已命中吉格未见同宫煞忌空劫或命宫煞夹破格。","noRescueNeeded":"未命中凶格，且命宫主星无落陷。","noRescueEvidence":"未见化禄/权/科、禄存及辅弼魁钺"}
+}

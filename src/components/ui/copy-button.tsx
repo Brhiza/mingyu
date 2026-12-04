@@ -73,28 +73,20 @@ export function CopyButton({
   const [copied, setCopied] = React.useState(false);
   const timerRef = React.useRef<number | null>(null);
 
-  React.useEffect(() => {
-    return () => {
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
-      }
-    };
-  }, []);
+  const clearReset = () => {
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+  };
+  React.useEffect(() => clearReset, []);
 
   const handleClick = async () => {
     if (disabled) return;
-    let resolved = '';
+    let ok = false;
     try {
-      resolved = typeof text === 'function' ? await text() : text;
+      const resolved = typeof text === 'function' ? await text() : text;
+      ok = await copyTextToClipboard(resolved);
     } catch {
-      if (toastError) toast.error(toastError);
-      return;
+      // Treat a failed text producer the same way as a write failure.
     }
-    if (!resolved.trim()) {
-      if (toastError) toast.error(toastError);
-      return;
-    }
-    const ok = await copyTextToClipboard(resolved);
     if (!ok) {
       if (toastError) toast.error(toastError);
       return;
@@ -102,9 +94,7 @@ export function CopyButton({
     setCopied(true);
     if (toastSuccess) toast.success(toastSuccess);
     onCopied?.();
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-    }
+    clearReset();
     timerRef.current = window.setTimeout(() => {
       setCopied(false);
       timerRef.current = null;
@@ -112,51 +102,30 @@ export function CopyButton({
   };
 
   const iconSizeCls = size === 'xs' || variant === 'inline' ? 'h-3 w-3' : size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4';
-  const iconNode = showIcon ? (
-    copied ? (
-      <Check
-        className={cn(
-          iconSizeCls,
-          'shrink-0',
-          variant !== 'primary' && 'text-[var(--success-text)]',
-        )}
-        aria-hidden="true"
-      />
-    ) : (
-      <Copy className={cn(iconSizeCls, 'shrink-0')} aria-hidden="true" />
-    )
-  ) : null;
+  const Icon = copied ? Check : Copy;
+  const iconClass = cn(iconSizeCls, 'shrink-0', copied && variant !== 'primary' && 'text-[var(--success-text)]');
+  const content = <>{showIcon ? <Icon className={iconClass} aria-hidden="true" /> : null}<span>{copied ? copiedLabel : label}</span></>;
+  const buttonProps = { type: 'button' as const, disabled, 'aria-label': ariaLabel, onClick: () => void handleClick() };
 
   if (variant === 'inline') {
     return (
       <button
-        type="button"
-        disabled={disabled}
-        aria-label={ariaLabel}
-        onClick={() => void handleClick()}
+        {...buttonProps}
         className={cn(
           'inline-flex items-center gap-1 border-0 bg-transparent p-0 text-[11px] font-semibold text-[var(--accent-strong)] cursor-pointer hover:underline disabled:cursor-not-allowed disabled:opacity-50',
           className,
         )}
       >
-        {iconNode}
-        <span>{copied ? copiedLabel : label}</span>
+        {content}
       </button>
     );
   }
 
   return (
     <Button
-      type="button"
-      variant={variant}
-      size={size}
-      disabled={disabled}
-      aria-label={ariaLabel}
-      className={className}
-      onClick={() => void handleClick()}
+      {...buttonProps} variant={variant} size={size} className={className}
     >
-      {iconNode}
-      <span>{copied ? copiedLabel : label}</span>
+      {content}
     </Button>
   );
 }

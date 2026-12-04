@@ -1,77 +1,26 @@
 import { scoreSingleCalendarDay, type MinimalBaziDayContext } from './timeline';
-import type { FortuneScope } from './types';
+import copy from './data/reading-flow.json';
+import { bestByScore, futureCalendarDays, isAwakeHour } from './reading-windows';
+import { fillTemplate } from '../shared/declarative';
+import type { DailyHourSlice, FortuneCalendarContext, FortuneDimension, FortuneLuckyElements, FortuneScope, FortuneScoreFactor, MonthlyDaySlice, YearlyMonthSlice } from './types';
 
 export interface FortuneFlowInput {
   scope: FortuneScope;
   mode?: 'personalized' | 'general';
-  calendar: {
-    year: number;
-    month: number;
-    day: number;
-    ganzhi: { year: string; month: string; day: string };
-  };
+  calendar: Pick<FortuneCalendarContext, 'year' | 'month' | 'day' | 'ganzhi'>;
   baziSummary?: MinimalBaziDayContext | null;
   overview: {
     overallScore: number;
     overallTier: string;
     headline: string;
-    scoreFactors: Array<{
-      label: string;
-      category: string;
-      impact: number;
-      sentiment: 'positive' | 'neutral' | 'caution';
-      detail: string;
-    }>;
-    dimensions: Array<{
-      id: string;
-      label: string;
-      score: number;
-      trend: '旺' | '平' | '谨';
-      highlight?: 'best' | 'watch';
-      actionTip?: string;
-      summary: string;
-    }>;
-    actionGuide: {
-      suitable: string[];
-      caution: string[];
-      luckyElements: {
-        wuxing: string[];
-        colors: string[];
-        directions: string[];
-        hours?: string[];
-      };
-    };
+    scoreFactors: Array<Omit<FortuneScoreFactor, 'category'> & { category: string }>;
+    dimensions: Array<Omit<FortuneDimension, 'id' | 'focused'> & { id: string }>;
+    actionGuide: { suitable: string[]; caution: string[]; luckyElements: Pick<FortuneLuckyElements, 'wuxing' | 'colors' | 'directions' | 'hours'> };
   };
   timeline: {
-    hours?: Array<{
-      name: string;
-      range: string;
-      ganzhi: string;
-      twelveStar: string;
-      score?: number;
-      rating: '吉' | '平' | '慎';
-      note: string;
-    }>;
-    days?: Array<{
-      date: string;
-      day: number;
-      weekday: string;
-      lunarDate: string;
-      dayGanZhi: string;
-      score: number;
-      rating: '优选' | '平稳' | '慎用';
-      tag: string;
-    }>;
-    months?: Array<{
-      monthIndex: number;
-      jieName: string;
-      startDate: string;
-      endDate: string;
-      monthGanZhi: string;
-      score: number;
-      trend: '旺' | '平' | '谨';
-      note: string;
-    }>;
+    hours?: Omit<DailyHourSlice, 'tenGod'>[];
+    days?: Array<Omit<MonthlyDaySlice, 'weekdayIndex' | 'dayOfficer' | 'twelveStar' | 'tenGod'>>;
+    months?: Array<Pick<YearlyMonthSlice, 'monthIndex' | 'jieName' | 'startDate' | 'endDate' | 'monthGanZhi' | 'score' | 'trend' | 'note'>>;
   };
 }
 
@@ -112,13 +61,6 @@ export interface FortuneDecisionFlow {
     support: Array<{ label: string; detail: string }>;
     caution: Array<{ label: string; detail: string }>;
   };
-}
-
-const WEEKDAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
-
-function isAwakeHourRange(range: string): boolean {
-  // 清醒活跃时段：07:00-23:00（排除 00:00-07:00 与 23:00-24:00 睡眠时段）
-  return !range.startsWith('00:') && !range.startsWith('01:') && !range.startsWith('03:') && !range.startsWith('05:') && !range.startsWith('23:');
 }
 
 function dedupePhrase(text: string, blocked: string[]): string {
@@ -171,7 +113,7 @@ function buildDailyWindows(
   hours: NonNullable<FortuneFlowInput['timeline']['hours']>,
 ): FortuneKeyWindow[] {
   // 优先筛选白天/晚间清醒时段（07:00-23:00）的吉时与慎时，不拿半夜 01:00 凑数
-  const awakeHours = hours.filter((h) => isAwakeHourRange(h.range));
+  const awakeHours = hours.filter((h) => isAwakeHour(h.range));
   const awakeRuns = buildWindowRuns(awakeHours);
   const allRuns = awakeRuns.length > 0 ? awakeRuns : buildWindowRuns(hours);
   const topGood = allRuns.slice(0, 2);
@@ -194,72 +136,29 @@ function buildDailyWindows(
 function buildMonthlyWindows(
   days: NonNullable<FortuneFlowInput['timeline']['days']>,
 ): FortuneKeyWindow[] {
-  const result: FortuneKeyWindow[] = [];
-  const goodDays = [...days].filter((d) => d.rating === '优选').sort((a, b) => b.score - a.score);
-  if (goodDays.length > 0) {
-    const primary = goodDays[0]!;
-    result.push({
-      key: 'm-good-1',
-      label: `${primary.day}日（${primary.weekday}）`,
-      range: `${primary.lunarDate} · ${primary.score}分`,
-      tone: 'good',
-      usage: primary.tag ? `本月峰值窗口（${primary.tag}），适合安排签约或启动大事` : '全月较顺窗口，可安排重点推进',
-    });
-    if (goodDays.length > 1) {
-      const secondary = goodDays[1]!;
-      result.push({
-        key: 'm-good-2',
-        label: `${secondary.day}日（${secondary.weekday}）`,
-        range: `${secondary.lunarDate} · ${secondary.score}分`,
-        tone: 'good',
-        usage: '次优窗口，适合协作洽谈、对账或落实阶段成果',
-      });
-    }
-  }
-  const cautionDay = [...days]
-    .filter((d) => d.rating === '慎用')
-    .sort((a, b) => a.score - b.score)[0];
-  if (cautionDay) {
-    result.push({
-      key: 'm-caution',
-      label: `留意 ${cautionDay.day}日（${cautionDay.weekday}）`,
-      range: `${cautionDay.lunarDate} · ${cautionDay.score}分`,
-      tone: 'caution',
-      usage: `${cautionDay.tag ? `${cautionDay.tag}，` : ''}重要承诺宜核对条款、避免情绪拍板`,
-    });
-  }
-  return result;
+  const good = days.filter(({ rating }) => rating === '优选').sort((a, b) => b.score - a.score).slice(0, 2);
+  const caution = bestByScore(days.filter(({ rating }) => rating === '慎用'), ({ score }) => -score);
+  const windows: FortuneKeyWindow[] = good.map(({ day, weekday, lunarDate, score, tag }, index) => ({
+    key: `m-good-${index + 1}`, label: `${day}日（${weekday}）`, range: `${lunarDate} · ${score}分`, tone: 'good',
+    usage: index ? copy.monthSecondary : tag ? fillTemplate(copy.monthPrimary, { tag }) : copy.monthGood,
+  }));
+  if (caution) windows.push({
+    key: 'm-caution', label: `留意 ${caution.day}日（${caution.weekday}）`,
+    range: `${caution.lunarDate} · ${caution.score}分`, tone: 'caution',
+    usage: caution.tag ? `${caution.tag}，${copy.monthCaution}` : copy.monthCaution,
+  });
+  return windows;
 }
 
-function buildYearlyWindows(
-  months: NonNullable<FortuneFlowInput['timeline']['months']>,
-): FortuneKeyWindow[] {
-  const result: FortuneKeyWindow[] = [];
-  const strongMonths = [...months]
-    .filter((m) => m.trend === '旺')
-    .sort((a, b) => b.score - a.score);
-  for (const m of strongMonths.slice(0, 2)) {
-    result.push({
-      key: `y-good-${m.monthIndex}`,
-      label: `${m.jieName} · ${m.monthGanZhi}月`,
-      range: `${m.startDate.slice(5)} ~ ${m.endDate.slice(5)}`,
-      tone: 'good',
-      usage: m.note || '气势走高，适合主动争取突破与阶段落地',
-    });
-  }
-  const cautionMonth = [...months]
-    .filter((m) => m.trend === '谨')
-    .sort((a, b) => a.score - b.score)[0];
-  if (cautionMonth) {
-    result.push({
-      key: `y-caution-${cautionMonth.monthIndex}`,
-      label: `留意 ${cautionMonth.jieName} · ${cautionMonth.monthGanZhi}月`,
-      range: `${cautionMonth.startDate.slice(5)} ~ ${cautionMonth.endDate.slice(5)}`,
-      tone: 'caution',
-      usage: cautionMonth.note || '守稳控险为主，重大改动预留缓冲时间',
-    });
-  }
-  return result;
+function buildYearlyWindows(months: NonNullable<FortuneFlowInput['timeline']['months']>): FortuneKeyWindow[] {
+  const format = (month: typeof months[number], tone: FortuneKeyWindow['tone']): FortuneKeyWindow => ({
+    key: `y-${tone}-${month.monthIndex}`, label: `${tone === 'caution' ? '留意 ' : ''}${month.jieName} · ${month.monthGanZhi}月`,
+    range: `${month.startDate.slice(5)} ~ ${month.endDate.slice(5)}`, tone,
+    usage: month.note || (tone === 'good' ? copy.yearGood : copy.yearCaution),
+  });
+  const strongest = months.filter(({ trend }) => trend === '旺').sort((a, b) => b.score - a.score).slice(0, 2);
+  const weakest = bestByScore(months.filter(({ trend }) => trend === '谨'), ({ score }) => -score);
+  return [...strongest.map((month) => format(month, 'good')), ...(weakest ? [format(weakest, 'caution')] : [])];
 }
 
 /**
@@ -271,55 +170,17 @@ export function computeSevenDayRhythm(
   day: number,
   baziSummary?: FortuneFlowInput['baziSummary'],
 ): FortuneRhythmCard[] {
-  const cards: FortuneRhythmCard[] = [];
-
-  for (let offset = 1; offset <= 7; offset += 1) {
-    const dt = new Date(Date.UTC(year, month - 1, day + offset));
-    const y = dt.getUTCFullYear();
-    const m = dt.getUTCMonth() + 1;
-    const d = dt.getUTCDate();
-    if (y < 1900 || y > 2100) continue;
-
-    const dateKey = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-    const weekday = WEEKDAY_NAMES[dt.getUTCDay()] ?? '';
-    const title = offset === 1 ? '明天' : offset === 2 ? '后天' : weekday;
-    const subLabel = `${m}/${d} · ${weekday}`;
-
+  return futureCalendarDays(year, month, day, 7).map(({ y, m, d, dateKey, weekday, title }) => {
+    const card = { key: dateKey, dateKey, title, subLabel: `${m}/${d} · ${weekday}` };
     try {
       const scored = scoreSingleCalendarDay(y, m, d, baziSummary);
-      const tone: FortuneRhythmCard['tone'] =
-        scored.rating === '优选' ? 'good' : scored.rating === '慎用' ? 'caution' : 'neutral';
-      const status = tone === 'good' ? '偏顺' : tone === 'caution' ? '宜稳' : '平稳';
-      const focus =
-        tone === 'good'
-          ? `${scored.dayGanZhi} · ${scored.tag}（${scored.score}分），适合推进重点`
-          : tone === 'caution'
-            ? `${scored.dayGanZhi} · ${scored.tag}（${scored.score}分），先确认边界少冒进`
-            : `${scored.dayGanZhi} · ${scored.dayOfficer}日（${scored.score}分），按计划有序推进`;
-
-      cards.push({
-        key: dateKey,
-        dateKey,
-        title,
-        subLabel,
-        status,
-        tone,
-        focus,
-      });
+      const tone = scored.rating === '优选' ? 'good' : scored.rating === '慎用' ? 'caution' : 'neutral';
+      const tag = tone === 'neutral' ? `${scored.dayOfficer}日` : scored.tag;
+      return { ...card, status: copy.status[tone], tone, focus: `${scored.dayGanZhi} · ${tag}（${scored.score}分），${copy.dayFocus[tone]}` };
     } catch {
-      cards.push({
-        key: dateKey,
-        dateKey,
-        title,
-        subLabel,
-        status: '平稳',
-        tone: 'neutral',
-        focus: '按日常节奏稳步推进',
-      });
+      return { ...card, status: '平稳', tone: 'neutral', focus: '按日常节奏稳步推进' };
     }
-  }
-
-  return cards;
+  });
 }
 
 function buildWeeklyRhythm(
@@ -335,26 +196,11 @@ function buildWeeklyRhythm(
     const avg = Math.round(chunk.reduce((s, d) => s + d.score, 0) / chunk.length);
     const goodCount = chunk.filter((d) => d.rating === '优选').length;
     const cautionCount = chunk.filter((d) => d.rating === '慎用').length;
-    const tone: FortuneRhythmCard['tone'] =
-      avg >= 77 || (goodCount >= 2 && cautionCount === 0)
-        ? 'good'
-        : avg < 64 || cautionCount >= 2
-          ? 'caution'
-          : 'neutral';
-    const status = tone === 'good' ? '偏顺' : tone === 'caution' ? '宜稳' : '平稳';
-    cards.push({
-      key: `week-${weekNum}`,
-      title: `第 ${weekNum} 周`,
-      subLabel: `${first.day}日–${last.day}日 · 均分${avg}`,
-      status,
-      tone,
-      focus:
-        goodCount > 0
-          ? `含 ${goodCount} 个优选日，适合集中安排重点`
-          : cautionCount > 0
-            ? `有 ${cautionCount} 个慎用日，节奏放平优先核对`
-            : '整体走势平缓，照常推进既有计划',
-    });
+    const tone = avg >= 77 || (goodCount >= 2 && !cautionCount) ? 'good' : avg < 64 || cautionCount >= 2 ? 'caution' : 'neutral';
+    const focus = goodCount ? fillTemplate(copy.weekFocus.good, { count: goodCount })
+      : cautionCount ? fillTemplate(copy.weekFocus.caution, { count: cautionCount }) : copy.weekFocus.neutral;
+    cards.push({ key: `week-${weekNum}`, title: `第 ${weekNum} 周`, subLabel: `${first.day}日–${last.day}日 · 均分${avg}`,
+      status: copy.status[tone], tone, focus });
   }
   return cards;
 }
@@ -362,19 +208,13 @@ function buildWeeklyRhythm(
 function buildSeasonalRhythm(
   months: NonNullable<FortuneFlowInput['timeline']['months']>,
 ): FortuneRhythmCard[] {
-  const buckets = [
-    { title: '春令（1–3月）', slice: months.slice(0, 3) },
-    { title: '夏令（4–6月）', slice: months.slice(3, 6) },
-    { title: '秋令（7–9月）', slice: months.slice(6, 9) },
-    { title: '冬令（10–12月）', slice: months.slice(9, 12) },
-  ];
-  return buckets
+  return copy.seasons.map((title, index) => ({ title, slice: months.slice(index * 3, index * 3 + 3) }))
     .filter((b) => b.slice.length > 0)
     .map((b, idx) => {
       const avg = Math.round(b.slice.reduce((s, m) => s + m.score, 0) / b.slice.length);
-      const peak = [...b.slice].sort((a, bItem) => bItem.score - a.score)[0]!;
+      const peak = bestByScore(b.slice, ({ score }) => score)!;
       const tone: FortuneRhythmCard['tone'] = avg >= 77 ? 'good' : avg < 64 ? 'caution' : 'neutral';
-      const status = tone === 'good' ? '偏顺' : tone === 'caution' ? '宜稳' : '平稳';
+      const status = copy.status[tone];
       return {
         key: `season-${idx}`,
         title: b.title,
@@ -391,20 +231,8 @@ export function buildFortuneDecisionFlow(
   options: { isCurrentTarget: boolean },
 ): FortuneDecisionFlow {
   const { scope, overview, timeline, calendar, baziSummary } = data;
-  const isCurrent = options.isCurrentTarget;
-
-  const actionTitle =
-    scope === 'daily'
-      ? isCurrent
-        ? '今天先做什么'
-        : '当天先做什么'
-      : scope === 'monthly'
-        ? isCurrent
-          ? '本月先做什么'
-          : '该月先做什么'
-        : isCurrent
-          ? '今年先做什么'
-          : '该年先做什么';
+  const text = copy[scope];
+  const titleIndex = options.isCurrentTarget ? 0 : 1;
 
   const dimsSorted = [...overview.dimensions].sort((a, b) => b.score - a.score);
   const topDim = dimsSorted[0];
@@ -412,112 +240,59 @@ export function buildFortuneDecisionFlow(
   const blockedPhrases = [overview.headline];
 
   // 关键窗口先算出，方便行动建议精准引用清醒时段
-  const windowsTitle =
-    scope === 'daily' ? '今日关键时段' : scope === 'monthly' ? '本月重点日期' : '今年关键流月';
-  const keyWindows =
-    scope === 'daily' && timeline.hours
-      ? buildDailyWindows(timeline.hours)
-      : scope === 'monthly' && timeline.days
-        ? buildMonthlyWindows(timeline.days)
-        : scope === 'yearly' && timeline.months
-          ? buildYearlyWindows(timeline.months)
-          : [];
+  const keyWindows = {
+    daily: () => buildDailyWindows(timeline.hours ?? []),
+    monthly: () => buildMonthlyWindows(timeline.days ?? []),
+    yearly: () => buildYearlyWindows(timeline.months ?? []),
+  }[scope]();
 
-  const joinPhrases = (parts: string[]): string =>
-    parts
-      .map((s) => s.trim().replace(/[。；;]+$/u, ''))
-      .filter(Boolean)
-      .join('；');
-
-  // 1. 先做什么（不直接搬运五维 summary 全文，用 actionTip + 优选窗口 + 核心行动提炼）
-  const primaryWin = keyWindows.find((w) => w.tone === 'good');
-  const firstActionHint = topDim?.actionTip ? dedupePhrase(topDim.actionTip, blockedPhrases) : '';
-  const suitableText = overview.actionGuide.suitable.slice(0, 2).join('、');
-  const firstItem: FortuneActionItem = {
-    key: 'action-first',
-    badge: '先',
-    tone: 'good',
-    title: topDim ? `把重心放在「${topDim.label}」` : '先处理当前最明确的重点',
-    detail:
-      joinPhrases([
-        firstActionHint,
-        primaryWin ? `借 ${primaryWin.label}（${primaryWin.range}）推进` : '',
-        suitableText && (!firstActionHint || !suitableText.includes(firstActionHint)) ? `宜${suitableText}` : '',
-      ]) || `顺着${overview.overallTier}基调，优先完成一件最关键的事。`,
+  const joinPhrases = (parts: ReadonlyArray<string | false | undefined>) => parts
+    .map((part) => part ? part.trim().replace(/[。；;]+$/u, '') : '').filter(Boolean).join('；');
+  const { actionGuide, scoreFactors, overallTier } = overview;
+  const act = copy.actions;
+  const action = ({ key, badge, tone }: typeof act[keyof typeof act], title: string, detail: string): FortuneActionItem =>
+    ({ key, badge: badge as FortuneActionItem['badge'], tone: tone as FortuneActionItem['tone'], title, detail });
+  const plan = (rule: typeof act.first, dim: typeof topDim, window: string | undefined, options: readonly string[]) => {
+    const tip = dedupePhrase(dim?.actionTip ?? '', blockedPhrases);
+    const advice = options.slice(0, 2).join('、');
+    const detail = joinPhrases([tip, window, advice && (!tip || !advice.includes(tip)) && rule.preamble + advice]);
+    const title = dim ? fillTemplate(rule.title, { label: dim.label }) : rule.emptyTitle;
+    return action(rule, title, detail || fillTemplate(rule.fallback, { tier: overallTier }));
   };
+
+  const primary = keyWindows.find(({ tone }) => tone === 'good');
+  const firstItem = plan(act.first, topDim, primary ? `借 ${primary.label}（${primary.range}）推进` : '', actionGuide.suitable);
   blockedPhrases.push(firstItem.detail);
-
-  // 2. 借势增效（开运锚点 + 支持依据）
-  const colors = overview.actionGuide.luckyElements.colors.slice(0, 2).join('/');
-  const dirs = overview.actionGuide.luckyElements.directions.slice(0, 2).join('/');
-  const topSupport = overview.scoreFactors.find((f) => f.sentiment === 'positive');
-  const secondItem: FortuneActionItem = {
-    key: 'action-support',
-    badge: '辅',
-    tone: 'accent',
-    title: '环境配置与发力节奏',
-    detail:
-      joinPhrases([
-        colors || dirs ? `${colors ? `穿戴/桌面点缀${colors}` : ''}${colors && dirs ? '，' : ''}${dirs ? `工位或约谈朝向${dirs}方` : ''}` : '',
-        topSupport ? `${topSupport.label}加持，重要沟通宜主动先声对齐` : '分段专注推进，减少多线切换损耗',
-      ]) || '保持分段专注，重要沟通提前写清要点。',
-  };
+  const colors = actionGuide.luckyElements.colors.slice(0, 2).join('/');
+  const dirs = actionGuide.luckyElements.directions.slice(0, 2).join('/');
+  const supportFactor = scoreFactors.find(({ sentiment }) => sentiment === 'positive');
+  const secondItem = action(act.support, act.support.title, joinPhrases([
+    [colors && `穿戴/桌面点缀${colors}`, dirs && `工位或约谈朝向${dirs}方`].filter(Boolean).join('，'),
+    supportFactor ? `${supportFactor.label}加持，重要沟通宜主动先声对齐` : '分段专注推进，减少多线切换损耗',
+  ]) || act.support.fallback);
   blockedPhrases.push(secondItem.detail);
-
-  // 3. 核查边界（最低维度 actionTip + 负面因子）
-  const cautionFactor = overview.scoreFactors.find((f) => f.sentiment === 'caution');
-  const lowTip = lowDim?.actionTip ? dedupePhrase(lowDim.actionTip, blockedPhrases) : '';
-  const cautionList = overview.actionGuide.caution.slice(0, 2).join('、');
-  const cautionWin = keyWindows.find((w) => w.tone === 'caution');
-  const checkItem: FortuneActionItem = {
-    key: 'action-check',
-    badge: '查',
-    tone: 'caution',
-    title: lowDim ? `「${lowDim.label}」先核边界再拍板` : '留意易耗损环节，确认边界',
-    detail:
-      joinPhrases([
-        lowTip,
-        cautionWin ? `${cautionWin.label}少做重大承诺` : cautionFactor?.label ? `留意${cautionFactor.label}` : '',
-        cautionList && (!lowTip || !cautionList.includes(lowTip)) ? `避开${cautionList}` : '',
-      ]) || '合同条款、开支预算与精力分配多留一道复核。',
-  };
+  const cautionWin = keyWindows.find(({ tone }) => tone === 'caution');
+  const cautionFactor = scoreFactors.find(({ sentiment }) => sentiment === 'caution');
+  const cautionMessage = cautionWin ? `${cautionWin.label}少做重大承诺` : cautionFactor?.label ? `留意${cautionFactor.label}` : '';
+  const checkItem = plan(act.check, lowDim, cautionMessage, actionGuide.caution);
 
   // 后续节奏
-  const rhythmTitle =
-    scope === 'daily'
-      ? '未来 7 天节奏'
-      : scope === 'monthly'
-        ? isCurrent
-          ? '本月分周节奏'
-          : '该月分周节奏'
-        : isCurrent
-          ? '今年四季节奏'
-          : '该年四季节奏';
-  const rhythmCards =
-    scope === 'daily'
-      ? computeSevenDayRhythm(calendar.year, calendar.month, calendar.day, baziSummary)
-      : scope === 'monthly' && timeline.days
-        ? buildWeeklyRhythm(timeline.days)
-        : scope === 'yearly' && timeline.months
-          ? buildSeasonalRhythm(timeline.months)
-          : [];
-
-  // 判断依据
-  const support = overview.scoreFactors
-    .filter((f) => f.sentiment !== 'caution')
-    .slice(0, 4)
-    .map((f) => ({ label: f.label, detail: f.detail }));
-  const caution = overview.scoreFactors
-    .filter((f) => f.sentiment === 'caution')
-    .slice(0, 4)
-    .map((f) => ({ label: f.label, detail: f.detail }));
+  const rhythmCards = {
+    daily: () => computeSevenDayRhythm(calendar.year, calendar.month, calendar.day, baziSummary),
+    monthly: () => buildWeeklyRhythm(timeline.days ?? []),
+    yearly: () => buildSeasonalRhythm(timeline.months ?? []),
+  }[scope]();
+  const evidence = (caution: boolean) => overview.scoreFactors
+    .filter(({ sentiment }) => (sentiment === 'caution') === caution)
+    .slice(0, 4).map(({ label, detail }) => ({ label, detail }));
+  const support = evidence(false), caution = evidence(true);
 
   return {
-    actionTitle,
+    actionTitle: text.action[titleIndex],
     actions: [firstItem, secondItem, checkItem],
-    windowsTitle,
+    windowsTitle: text.windows,
     keyWindows,
-    rhythmTitle,
+    rhythmTitle: text.rhythm[titleIndex],
     rhythmCards,
     evidenceGroups: {
       support:
@@ -527,7 +302,7 @@ export function buildFortuneDecisionFlow(
       caution:
         caution.length > 0
           ? caution
-          : [{ label: '冲克压力较轻', detail: '未见突出损耗信号，按现实规划稳步推进即可。' }],
+          : [{ ...copy.cautionEvidence }],
     },
   };
 }

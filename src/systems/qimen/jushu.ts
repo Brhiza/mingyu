@@ -1,3 +1,4 @@
+import catalog from './data/jushu-catalog.json';
 import { SIXTY_CYCLE } from '../ganzhi-foundation';
 import type { SolarDay, SolarTerm } from 'tyme4ts';
 import {
@@ -29,62 +30,31 @@ export interface QimenJuShuResult {
 }
 
 // 每节上、中、下元局数；冬至至芒种为阳遁，夏至至大雪为阴遁。
-const yangRules: Record<string, [number, number, number]> = {
-  冬至: [1, 7, 4], 小寒: [2, 8, 5], 大寒: [3, 9, 6], 立春: [8, 5, 2], 雨水: [9, 6, 3], 惊蛰: [1, 7, 4],
-  春分: [3, 9, 6], 清明: [4, 1, 7], 谷雨: [5, 2, 8], 立夏: [4, 1, 7], 小满: [5, 2, 8], 芒种: [6, 3, 9],
-};
-const yinRules: Record<string, [number, number, number]> = {
-  夏至: [9, 3, 6], 小暑: [8, 2, 5], 大暑: [7, 1, 4], 立秋: [2, 5, 8], 处暑: [1, 4, 7], 白露: [9, 3, 6],
-  秋分: [7, 1, 4], 寒露: [6, 9, 3], 霜降: [5, 8, 2], 立冬: [6, 9, 3], 小雪: [5, 8, 2], 大雪: [4, 7, 1],
-};
+const yangRules: Record<string, number[]> = catalog.yangRules;
+const yinRules: Record<string, number[]> = catalog.yinRules;
 function rule(term: string) {
   if (yangRules[term]) return { isYangDun: true, ju: yangRules[term] };
   if (yinRules[term]) return { isYangDun: false, ju: yinRules[term] };
   throw new Error(`找不到节气 "${term}" 对应的局数规则。`);
 }
 
-const upperFuTou = new Set(['甲子', '己卯', '甲午', '己酉']);
-const yuanNames = ['上元', '中元', '下元'];
+const upperFuTou = new Set(catalog.upperFuTou);
+const yuanNames = catalog.yuanNames;
 const dayDiff = (from: SolarDay, to: SolarDay) => Math.round(Number(to.getJulianDay()) - Number(from.getJulianDay()));
-type TermClock = (timestamp: number) => Parameters<typeof solarTimeFromCivilParts>[0];
-let activeTermClock: TermClock | undefined;
-let useLegacyIntercalation = false;
+export type QimenTermClock = (timestamp: number) => Parameters<typeof solarTimeFromCivilParts>[0];
 
-export function qimenBirthSolarTermClock(longitude: number, timezone: number, legacyProjection = false): TermClock {
+export function qimenBirthSolarTermClock(longitude: number, timezone: number): QimenTermClock {
   return (timestamp) => {
     const solar = trueSolarTime(new Date(timestamp), longitude);
-    if (legacyProjection) return getHistoricalBeijingDateTimeParts(solar.effectiveTimestamp);
     const corrected = applyBirthSolarCorrection(solar, timezone);
     return getHistoricalBeijingDateTimeParts(shiftUtcTimestampByTimezone(corrected.timestamp, timezone - BEIJING_TIMEZONE_HOURS));
   };
 }
 
-/** Scope the clock to a synchronous chart generation (the shared chart entry point supplies only civil zone arguments). */
-export function withQimenTermClock<T>(clock: TermClock, calculate: () => T): T {
-  const previous = activeTermClock;
-  activeTermClock = clock;
-  try {
-    return calculate();
-  } finally {
-    activeTermClock = previous;
-  }
-}
-
-/** Replay the published next-segment rule during a synchronous chart calculation. */
-export function withLegacyQimenIntercalation<T>(calculate: () => T): T {
-  const previous = useLegacyIntercalation;
-  useLegacyIntercalation = true;
-  try {
-    return calculate();
-  } finally {
-    useLegacyIntercalation = previous;
-  }
-}
-
 const qimenDay = (time: ReturnType<typeof solarTimeFromCivilParts>) =>
   time.getHour() >= 23 ? time.getSolarDay().next(1) : time.getSolarDay();
 
-const termDay = (term: SolarTerm, offsetMinutes = 480, timeZoneId?: string, clock?: TermClock) => {
+const termDay = (term: SolarTerm, offsetMinutes = 480, timeZoneId?: string, clock?: QimenTermClock) => {
   if (clock) return qimenDay(solarTimeFromCivilParts(clock(getUtcSolarTermTimestamp(term))));
   if (offsetMinutes === 480 && !timeZoneId) {
     const localTime = getSolarTermTime(term);
@@ -106,12 +76,12 @@ export function getQimenJuShu(
   reference?: { year: number; month: number; day: number; hour: number; minute: number; second: number },
   offsetMinutes = 480,
   timeZoneId?: string,
+  termClock?: QimenTermClock,
 ): QimenJuShuResult {
   if (juMethod !== 'chaibu' && juMethod !== 'zhirun' && juMethod !== 'maoshan') throw new Error(`未知的奇门定局方法：${String(juMethod)}。`);
   const time = solarTimeFromCivilParts(solar);
   const today = qimenDay(time);
-  const clock = activeTermClock;
-  const dayOfTerm = (term: SolarTerm) => termDay(term, offsetMinutes, timeZoneId, clock);
+  const dayOfTerm = (term: SolarTerm) => termDay(term, offsetMinutes, timeZoneId, termClock);
   const timestamp = reference
     ? beijingSolarTimeToUtcTimestamp(solarTimeFromCivilParts(reference))
     : offsetMinutes === 480 && !timeZoneId
@@ -161,7 +131,7 @@ export function getQimenJuShu(
     const nextStart: SolarDay = start.next(15);
     const nextTerm = activeTerm.next(1);
     const nextIntercalary: boolean = !intercalary && ['芒种', '大雪'].includes(activeTerm.getName())
-      && (useLegacyIntercalation ? dayDiff(nextStart, dayOfTerm(nextTerm)) : dayDiff(start, dayOfTerm(activeTerm))) >= 9;
+      && dayDiff(start, dayOfTerm(activeTerm)) >= 9;
     start = nextStart;
     if (!nextIntercalary) activeTerm = nextTerm;
     intercalary = nextIntercalary;

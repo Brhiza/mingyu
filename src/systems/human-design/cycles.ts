@@ -1,3 +1,5 @@
+import { indexBy } from '../shared/declarative';
+import reference from './data/cycles.json';
 import { DAY_MS as MS_PER_DAY } from '../astronomy/ephemeris';
 import { normalizeDegrees as mod360, signedDegreesDifference as signedAngleDiff } from '../astronomy/circle-math';
 import {
@@ -14,22 +16,17 @@ import {
   type InnerAuthorityId,
 } from './constants';
 import type { PlanetaryActivation } from '../human-design';
-import {
-  OUTER_START_MS, OUTER_END_MS, findOuterPlanetWindows,
-} from '../astronomy/outer-planet-index';
-
+import { OUTER_START_MS, OUTER_END_MS, findOuterPlanetWindows } from '../astronomy/outer-planet-index';
 
 const TROPICAL_YEAR_DAYS = 365.24219;
 // Observed longitude roundoff near embedded-ephemeris stations, in degrees.
 // A sampled extremum inside this noise floor does not establish a sign.
-const STATION_ROUNDOFF = { saturn: 2e-13, uranus: 1.5e-12, chiron: 4e-12 };
-const CAELUS_MIN_MS = OUTER_START_MS;
-const CAELUS_MAX_MS = OUTER_END_MS;
+const STATION_ROUNDOFF = reference.stationRoundoff;
 
 export { mod360, signedAngleDiff };
 
 function inEphemerisRange(ms: number): boolean {
-  return ms >= CAELUS_MIN_MS && ms <= CAELUS_MAX_MS;
+  return ms >= OUTER_START_MS && ms <= OUTER_END_MS;
 }
 
 export function classifyChannelMembership(
@@ -50,7 +47,7 @@ export interface TransitChannelResult extends ChannelMeta {
   transitGatesPresent: number[];
 }
 
-function legacyBridgedChannels(natalGates: ReadonlySet<number>, movingGates: ReadonlySet<number>) {
+function bridgedChannels(natalGates: ReadonlySet<number>, movingGates: ReadonlySet<number>) {
   return CHANNELS.flatMap((channel) => {
     const members = classifyChannelMembership(channel, natalGates, movingGates);
     if (!members || members.fullFirst) return [];
@@ -61,9 +58,17 @@ function legacyBridgedChannels(natalGates: ReadonlySet<number>, movingGates: Rea
 
 type TransitDefinition = { definedCenters: CenterId[]; typeId: HumanDesignTypeId; authorityId: InnerAuthorityId };
 type ActivationsAt = (utcMs: number) => PlanetaryActivation[];
-
 const channelsForGates = (gates: ReadonlySet<number>) =>
   CHANNELS.filter((channel) => channel.gates.every((gate) => gates.has(gate)));
+
+function compareDefinitions<T extends TransitDefinition>(natalGates: ReadonlySet<number>, mergedGates: ReadonlySet<number>,
+  derive: (channels: readonly ChannelMeta[]) => T) {
+  const natal = derive(channelsForGates(natalGates)), merged = derive(channelsForGates(mergedGates));
+  return {
+    natal, merged, typeChanged: natal.typeId !== merged.typeId, authorityChanged: natal.authorityId !== merged.authorityId,
+    newlyDefinedCenters: merged.definedCenters.filter((center) => !natal.definedCenters.includes(center)),
+  };
+}
 
 export function calculateTransitOverlay(
   referenceMs: number,
@@ -78,16 +83,14 @@ export function calculateTransitOverlay(
   const natalGates = new Set(gates);
   const transitGates = new Set(transitActivations.map(({ gate }) => gate));
   const mergedGates = new Set([...natalGates, ...transitGates]);
-  const natal = deriveDefinition(channelsForGates(natalGates));
-  const merged = deriveDefinition(channelsForGates(mergedGates));
-  const transitingDefinedCenters = merged.definedCenters.filter((center) => !natal.definedCenters.includes(center));
-  const typeChanged = natal.typeId !== merged.typeId;
-  const authorityChanged = natal.authorityId !== merged.authorityId;
+  const { natal, merged, typeChanged, authorityChanged, newlyDefinedCenters: transitingDefinedCenters } =
+    compareDefinitions(natalGates, mergedGates, deriveDefinition);
   const channels = CHANNELS.flatMap((channel): TransitChannelResult[] => {
     const members = classifyChannelMembership(channel, natalGates, transitGates);
     return members ? [{ ...copyChannelMeta(channel), kind: members.kind, natalGatesPresent: members.first, transitGatesPresent: members.second }] : [];
   });
   const natalNewChannels = channels.filter(({ natalGatesPresent }) => natalGatesPresent.length < 2);
+  const byKind = (expected: TransitChannelResult['kind']) => channels.filter(({ kind }) => kind === expected);
 
   return {
     status: 'ok' as const,
@@ -95,10 +98,10 @@ export function calculateTransitOverlay(
     transitActivations,
     transitGates: [...transitGates].sort((a, b) => a - b),
     mergedGates: [...mergedGates].sort((a, b) => a - b),
-    electromagneticChannels: channels.filter(({ kind }) => kind === 'electromagnetic'),
-    companionshipChannels: channels.filter(({ kind }) => kind === 'companionship'),
-    dominanceChannels: channels.filter(({ kind }) => kind === 'dominance'),
-    compromiseChannels: channels.filter(({ kind }) => kind === 'compromise'),
+    electromagneticChannels: byKind('electromagnetic'),
+    companionshipChannels: byKind('companionship'),
+    dominanceChannels: byKind('dominance'),
+    compromiseChannels: byKind('compromise'),
     pureTransitChannels: natalNewChannels.filter(({ natalGatesPresent }) => natalGatesPresent.length === 0)
       .map((channel) => ({ ...copyChannelMeta(channel), kind: 'pureTransit' as const })),
     natalNewChannels,
@@ -202,8 +205,8 @@ export function findExactLongitudePasses(
 ): PlanetaryReturnResult {
   // The public return window is bounded by the generated 1900–2100 coverage.
   // The embedded VSOP and Chiron packs both cover this whole window.
-  const start = Math.max(Math.ceil(rawStartMs), CAELUS_MIN_MS);
-  const end = Math.min(Math.floor(rawEndMs), CAELUS_MAX_MS);
+  const start = Math.max(Math.ceil(rawStartMs), OUTER_START_MS);
+  const end = Math.min(Math.floor(rawEndMs), OUTER_END_MS);
   const target = targetLon !== null && Number.isFinite(targetLon) ? mod360(targetLon) : null;
   const result: PlanetaryReturnResult = {
     body,
@@ -246,8 +249,8 @@ export function findExactLongitudePasses(
   const scanWindow = (from: number, to: number) => {
     const step = Math.max(1, Math.round(stepDays * MS_PER_DAY));
     const slope = (time: number) => signedAngleDiff(
-      longitudeAt(body, Math.min(CAELUS_MAX_MS, time + 1000)),
-      longitudeAt(body, Math.max(CAELUS_MIN_MS, time - 1000)),
+      longitudeAt(body, Math.min(OUTER_END_MS, time + 1000)),
+      longitudeAt(body, Math.max(OUTER_START_MS, time - 1000)),
     );
     let left = at(from);
     let leftSlope = body === 'sun' ? 1 : slope(from);
@@ -276,11 +279,11 @@ export function findExactLongitudePasses(
         scanMonotone(left, right);
         continue;
       }
-      const stationStart = Math.max(CAELUS_MIN_MS, Math.floor(seed - 7_200_000));
-      const stationEnd = Math.min(CAELUS_MAX_MS, Math.ceil(seed + 7_200_000));
+      const stationStart = Math.max(OUTER_START_MS, Math.floor(seed - 7_200_000));
+      const stationEnd = Math.min(OUTER_END_MS, Math.ceil(seed + 7_200_000));
       const isMaximum = at(stationStart).difference < at(Math.round(seed)).difference;
-      const station = refineStation(Math.max(CAELUS_MIN_MS, stationStart - 7_200_000),
-        Math.min(CAELUS_MAX_MS, stationEnd + 7_200_000), at, isMaximum, seed);
+      const station = refineStation(Math.max(OUTER_START_MS, stationStart - 7_200_000),
+        Math.min(OUTER_END_MS, stationEnd + 7_200_000), at, isMaximum, seed);
       if (station.time >= left.time && station.time <= right.time) scanSplit(left, right, station);
       else scanMonotone(left, right);
     }
@@ -294,83 +297,6 @@ export function findExactLongitudePasses(
 }
 
 // Saved V2 charts used the calendar-year window and this fixed sampling grid.
-function findLegacyLongitudePasses(
-  body: ReturnBody,
-  targetLon: number | null,
-  rawStartMs: number,
-  rawEndMs: number,
-  longitudeAt: LongitudeAt,
-  stepDays = body === 'sun' ? 0.5 : 1,
-): PlanetaryReturnResult {
-  const start = Math.max(rawStartMs, CAELUS_MIN_MS);
-  const end = Math.min(rawEndMs, CAELUS_MAX_MS);
-  const target = targetLon === null ? null : mod360(targetLon);
-  const result: PlanetaryReturnResult = {
-    body,
-    targetLongitude: target,
-    status: 'out_of_range',
-    windowStartUtc: new Date(start <= end ? start : rawStartMs).toISOString(),
-    windowEndUtc: new Date(start <= end ? end : rawEndMs).toISOString(),
-    passes: [],
-    primaryPass: null,
-  };
-  if (target === null || start > end) return result;
-
-  const differenceAt = (ms: number) => signedAngleDiff(longitudeAt(body, ms), target);
-  const addPass = (ms: number) => {
-    const exactTimeMs = Math.round(ms);
-    if (result.passes.at(-1)?.exactTimeMs === exactTimeMs) return;
-    const before = differenceAt(Math.max(CAELUS_MIN_MS, exactTimeMs - 3_600_000));
-    const after = differenceAt(Math.min(CAELUS_MAX_MS, exactTimeMs + 3_600_000));
-    result.passes.push({
-      exactTimeUtc: new Date(exactTimeMs).toISOString(),
-      exactTimeMs,
-      longitude: mod360(longitudeAt(body, exactTimeMs)),
-      direction: after >= before ? 'direct' : 'retrograde',
-    });
-  };
-
-  const step = Math.max(1, Math.round(stepDays * MS_PER_DAY));
-  const scanSegment = (segStart: number, segEnd: number, segStep: number) => {
-    let left = segStart;
-    let leftDiff = differenceAt(left);
-    if (leftDiff === 0) addPass(left);
-    while (left < segEnd) {
-      const right = Math.min(left + segStep, segEnd);
-      const rightDiff = differenceAt(right);
-      const subStep = Math.round(6 * 3_600_000);
-      if (segStep > subStep && Math.abs(leftDiff) < 12 && Math.abs(rightDiff) < 12 && leftDiff * rightDiff >= 0) {
-        scanSegment(left, right, subStep);
-      } else {
-        if (rightDiff === 0) addPass(right);
-        if (leftDiff * rightDiff < 0 && Math.abs(leftDiff) < 90 && Math.abs(rightDiff) < 90) {
-          let low = left;
-          let high = right;
-          while (high - low > 1) {
-            const mid = Math.floor((low + high) / 2);
-            const midDiff = differenceAt(mid);
-            if (midDiff === 0) {
-              low = high = mid;
-            } else if (Math.sign(midDiff) === Math.sign(leftDiff)) {
-              low = mid;
-            } else {
-              high = mid;
-            }
-          }
-          addPass(Math.abs(differenceAt(low)) <= Math.abs(differenceAt(high)) ? low : high);
-        }
-      }
-      left = right;
-      leftDiff = rightDiff;
-    }
-  };
-  scanSegment(start, end, step);
-
-  result.primaryPass = result.passes[0] ?? null;
-  result.status = start !== rawStartMs || end !== rawEndMs ? 'partial_range' : result.primaryPass ? 'ok' : 'not_found';
-  return result;
-}
-
 export function calculateLifeReturns(
   natalMs: number,
   referenceMs: number,
@@ -384,7 +310,6 @@ export function calculateLifeReturns(
     ) => PlanetaryReturnResult;
   },
   natalCross: { angle: CrossAngleId; angleZh: string; personality: PlanetaryActivation[]; design: PlanetaryActivation[] },
-  contract: 'current' | 'birthday-window' | 'unclipped' | 'calendar-year' = 'current',
   deriveDefinition?: (channels: readonly ChannelMeta[]) => TransitDefinition & { definitionId: DefinitionId },
 ) {
   const { longitudeAt, activationsAt } = ephemeris;
@@ -396,9 +321,6 @@ export function calculateLifeReturns(
   // A local birth at either calendar boundary can fall outside the return
   // index in UTC. Read the unrounded natal longitude from the body's own ephemeris.
   const natalBodyLon = (body: ReturnBody) => {
-    if (contract === 'calendar-year' && !inEphemerisRange(natalMs)) {
-      return natalCross.personality.find((item) => item.body === body)?.lon ?? null;
-    }
     try {
       const longitude = longitudeAt(body, natalMs);
       return Number.isFinite(longitude) ? longitude : null;
@@ -407,46 +329,25 @@ export function calculateLifeReturns(
       throw error;
     }
   };
-  const sunLongitude = natalBodyLon('sun');
-  const calendarYear = contract === 'calendar-year';
-  const clipped = contract === 'current' || contract === 'birthday-window';
-  const beforeBirth = clipped && referenceMs < natalMs;
-  const anniversaryAt = (birthdayYear: number) => {
-    const anniversary = new Date(natalMs);
-    anniversary.setUTCFullYear(birthdayYear);
-    return anniversary.getTime();
-  };
-  const sampleReturn = (target: number | null, left: number, right: number, step: number) => calendarYear
-    ? findLegacyLongitudePasses('sun', target, left, right, longitudeAt)
-    : findExact('sun', target, left, right, step);
-  const searchBirthday = (birthdayYear: number) => {
-    const solarCenter = anniversaryAt(birthdayYear);
-    const solarStart = solarCenter - 4 * MS_PER_DAY, solarEnd = solarCenter + 4 * MS_PER_DAY;
-    const january = new Date(0), nextJanuary = new Date(0);
-    january.setUTCFullYear(birthdayYear, 0, 1);
-    nextJanuary.setUTCFullYear(birthdayYear + 1, 0, 1);
-    const spansNewYear = solarStart < january.getTime() || solarEnd >= nextJanuary.getTime();
-    const start = clipped ? Math.max(solarStart, natalMs + 1) : solarStart;
-    const result: PlanetaryReturnResult = beforeBirth || start > solarEnd ? {
+  const sunLongitude = natalBodyLon('sun'), beforeBirth = referenceMs < natalMs;
+  const anniversaryAt = (year: number) => new Date(natalMs).setUTCFullYear(year);
+  const searchBirthday = (year: number) => {
+    const center = anniversaryAt(year);
+    const end = center + 4 * MS_PER_DAY, start = Math.max(center - 4 * MS_PER_DAY, natalMs + 1);
+    const result: PlanetaryReturnResult = beforeBirth || start > end ? {
       body: 'sun', targetLongitude: sunLongitude, status: 'not_found',
-      windowStartUtc: new Date(start).toISOString(),
-      windowEndUtc: new Date(Math.max(start, solarEnd)).toISOString(),
+      windowStartUtc: new Date(start).toISOString(), windowEndUtc: new Date(Math.max(start, end)).toISOString(),
       passes: [], primaryPass: null,
-    } : sampleReturn(sunLongitude,
-      calendarYear && spansNewYear ? january.getTime() : start,
-      calendarYear && spansNewYear ? nextJanuary.getTime() - 1 : solarEnd, 8);
-    const pass = calendarYear ? result.passes.reduce<ReturnPass | null>((closest, candidate) =>
-      !closest || Math.abs(candidate.exactTimeMs - solarCenter) < Math.abs(closest.exactTimeMs - solarCenter) ? candidate : closest, null)
-      : result.primaryPass;
-    return { year: birthdayYear, result, pass };
+    } : findExact('sun', sunLongitude, start, end, 8);
+    return { year, result, pass: result.primaryPass };
   };
-  const designFor = (pass: ReturnPass | null) => pass && sunLongitude !== null ? sampleReturn(
-    sunLongitude - 88, pass.exactTimeMs - 95 * MS_PER_DAY, pass.exactTimeMs - 82 * MS_PER_DAY, 13,
+  const designFor = (pass: ReturnPass | null) => pass && sunLongitude !== null ? findExact(
+    'sun', sunLongitude - 88, pass.exactTimeMs - 95 * MS_PER_DAY, pass.exactTimeMs - 82 * MS_PER_DAY, 13,
   ) : null;
 
   let active = searchBirthday(year);
   let upcomingDesignReturn: { year: number; designReturn: PlanetaryReturnResult; personalityPass: ReturnPass } | null = null;
-  if (contract === 'current' && !beforeBirth && inEphemerisRange(referenceMs)) {
+  if (!beforeBirth && inEphemerisRange(referenceMs)) {
     // Birthday windows can straddle January 1. Test the adjacent year only when
     // it can affect the active return or the upcoming design window.
     let upcoming = active.pass && active.pass.exactTimeMs > referenceMs ? active : null;
@@ -479,57 +380,48 @@ export function calculateLifeReturns(
     : [];
   const personality = returnActivations(solarPass, natalCross.personality);
   const design = returnActivations(designReturn?.primaryPass ?? null, natalCross.design);
+  const activations = indexBy([...personality].reverse(), ({ body }) => body);
+  const sun = activations.get('sun'), earth = activations.get('earth');
   const coreGates = solarPass ? {
-    sunGate: personality.find(({ body }) => body === 'sun')!.gate,
-    sunLine: personality.find(({ body }) => body === 'sun')!.line,
-    earthGate: personality.find(({ body }) => body === 'earth')!.gate,
-    earthLine: personality.find(({ body }) => body === 'earth')!.line,
-    northNodeGate: personality.find(({ body }) => body === 'north_node')!.gate,
-    southNodeGate: personality.find(({ body }) => body === 'south_node')!.gate,
+    sunGate: sun!.gate, sunLine: sun!.line, earthGate: earth!.gate, earthLine: earth!.line,
+    northNodeGate: activations.get('north_node')!.gate, southNodeGate: activations.get('south_node')!.gate,
   } : null;
-  const solarGates = new Set([...personality, ...design].map(({ gate }) => gate));
-  const natalGates = new Set(gates);
-  const composite = contract === 'current' && solarPass && deriveDefinition ? (() => {
-    const natal = deriveDefinition(channelsForGates(natalGates));
-    const merged = deriveDefinition(channelsForGates(new Set([...natalGates, ...solarGates])));
+  const solarGates = new Set([...personality, ...design].map(({ gate }) => gate)), natalGates = new Set(gates);
+  const composite = solarPass && deriveDefinition ? (() => {
+    const { natal, merged, newlyDefinedCenters, typeChanged, authorityChanged } =
+      compareDefinitions(natalGates, new Set([...natalGates, ...solarGates]), deriveDefinition);
     return {
-      definedCenters: merged.definedCenters,
-      newlyDefinedCenters: merged.definedCenters.filter((center) => !natal.definedCenters.includes(center)),
-      type: merged.typeId, typeChanged: merged.typeId !== natal.typeId,
-      authority: merged.authorityId, authorityChanged: merged.authorityId !== natal.authorityId,
-      definition: merged.definitionId, definitionChanged: merged.definitionId !== natal.definitionId,
+      definedCenters: merged.definedCenters, newlyDefinedCenters, type: merged.typeId, typeChanged,
+      authority: merged.authorityId, authorityChanged, definition: merged.definitionId, definitionChanged: merged.definitionId !== natal.definitionId,
     };
   })() : null;
   const lunarNodesTheme = (['south_node', 'north_node'] as const).flatMap((node) => {
-    const activation = personality.find(({ body }) => body === node);
+    const activation = activations.get(node);
     return activation ? [{ node, gate: activation.gate, line: activation.line }] : [];
   });
-  const saturnLongitude = natalBodyLon('saturn');
-  const uranusRaw = natalBodyLon('uranus');
-  const uranusLongitude = uranusRaw === null ? null : mod360(uranusRaw + 180);
-  const chironLongitude = natalBodyLon('chiron');
   const atAge = (age: number) => Math.round(natal.getTime() + age * TROPICAL_YEAR_DAYS * MS_PER_DAY);
-  const scan = (body: ReturnBody, target: number | null, minAge: number, maxAge: number) =>
-    calendarYear ? findLegacyLongitudePasses(body, target, atAge(minAge), atAge(maxAge), longitudeAt)
-      : findExact(body, target, atAge(minAge), atAge(maxAge), 1, ephemeris.useOuterIndex);
+  const scan = (body: ReturnBody, target: number | null, [min, max]: number[]) =>
+    findExact(body, target, atAge(min), atAge(max), 1, ephemeris.useOuterIndex);
+  const saturnLongitude = natalBodyLon('saturn'), uranusLongitude = natalBodyLon('uranus');
+  const windows = reference.outerReturns;
 
   return {
     solarReturn: {
       year: active.year,
-      ...(contract === 'current' ? { composite, lunarNodesTheme, upcomingDesignReturn } : {}),
+      composite, lunarNodesTheme, upcomingDesignReturn,
       ...(beforeBirth ? { status: 'before_birth' as const } : {}),
       personalityReturn: { ...personalityReturn, primaryPass: solarPass },
       designReturn,
       personality,
       design,
       coreGates,
-      newlyBridgedChannels: legacyBridgedChannels(natalGates, solarGates),
+      newlyBridgedChannels: bridgedChannels(natalGates, solarGates),
       incarnationCrossAngle: solarPass ? natalCross.angle : null,
       incarnationCrossAngleZh: solarPass ? natalCross.angleZh : null,
       annualThemeKey: coreGates ? `${coreGates.sunGate}-${coreGates.earthGate}` : null,
     },
-    saturnReturns: [scan('saturn', saturnLongitude, 27.5, 31.5), scan('saturn', saturnLongitude, 57, 61)],
-    uranusOpposition: scan('uranus', uranusLongitude, 38, 46),
-    chironReturn: scan('chiron', chironLongitude, 48, 53),
+    saturnReturns: windows.saturnReturns.map((ages) => scan('saturn', saturnLongitude, ages)),
+    uranusOpposition: scan('uranus', uranusLongitude === null ? null : mod360(uranusLongitude + 180), windows.uranusOpposition),
+    chironReturn: scan('chiron', natalBodyLon('chiron'), windows.chironReturn),
   };
 }

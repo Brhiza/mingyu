@@ -1,637 +1,279 @@
-import type { DivinationFormMethod } from '../../../v2-ui/chart-tabs';
-import type { GrandTableauLayout } from '../../../systems/lenormand';
-import {
-  ZIWEI_CARD_SPREADS,
-  type ZiweiCardDeckScope,
-  type ZiweiCardSpread,
-  type ZiweiCardThreeMode,
-} from '../../../systems/ziwei-cards-meta';
+import type { RuneSpreadType, ThreeSpreadMode } from '../../../systems/runes-meta';
+import type { DrawMode } from './card-draw-types';
+import type { ActiveDivinationState, DivinationFormStateSnapshot, DivinationMethodState, FengShuiFormMethod } from './divination-fields';
+export type { DivinationFormStateSnapshot, DivinationMethodState, ActiveDivinationState } from './divination-fields';
+import type { DivinationFormMethod } from '../../../web/workspace/chart-tabs';
+import { ZIWEI_CARD_SPREADS, type ZiweiCardSpread } from '../../../systems/ziwei-cards-meta';
 import { YAPAI_SPREADS, type YapaiSpread } from '../../../systems/yapai-meta';
-import type { CoinThrow, ShengbeiKind } from './ritual-rng';
-import type { SanshanRecastItem } from './SanshanShengbeiStudio';
+import { getPendingSanshanRecastSlot } from './ritual-rng';
+export { getPendingSanshanRecastSlot, replaceSanshanRecasts } from './ritual-rng';
 import {
-  LENORMAND_SPREAD_LIST,
-  TAROT_SPREAD_LIST,
-  getDefaultQuestionForMethod,
-  getRunesSpreadList,
-  toBeijingIso,
-  type AlmanacParticipantDraft,
-  type DrawnCardItem,
-} from './divination-shared';
+  LENORMAND_SPREAD_LIST, TAROT_SPREAD_LIST, getDefaultQuestionForMethod, getRunesSpreadList,
+  toBeijingIso, toBeijingIsoFromDate, type DrawnCardItem,
+} from './divination-catalog';
 
-export const LIVE_CHART_METHODS = new Set<DivinationFormMethod>([
-  'qimen',
-  'liuren',
-  'taiyi',
-  'huangji-jingshi',
-  'wuyun-liuqi',
-  'horary',
-]);
+export { toBeijingPartsFromDate, toBeijingIsoFromDate } from './divination-catalog';
 
-export const CARD_TABLE_METHODS = new Set<DivinationFormMethod>([
-  'tarot',
-  'lenormand',
-  'runes',
-  'ziwei-cards',
-  'yapai',
-]);
-
+export const LIVE_CHART_METHODS = new Set<DivinationFormMethod>(['qimen', 'liuren', 'taiyi', 'huangji-jingshi', 'wuyun-liuqi', 'horary']);
+export const CARD_TABLE_METHODS = new Set<DivinationFormMethod>(['tarot', 'lenormand', 'runes', 'ziwei-cards', 'yapai']);
 export const OPEN_STUDIO_METHODS = new Set<DivinationFormMethod>([
-  ...LIVE_CHART_METHODS,
-  ...CARD_TABLE_METHODS,
-  'ssgw',
-  'sanshan-shengbei',
+  ...LIVE_CHART_METHODS, ...CARD_TABLE_METHODS, 'ssgw', 'sanshan-shengbei',
 ]);
-
 export const RITUAL_SELF_SUBMIT_METHODS = new Set<DivinationFormMethod>([
-  'ssgw',
-  'sanshan-shengbei',
-  'liuyao',
-  'meihua',
-  'xiaoliuren',
-  'qimen',
-  'liuren',
-  'jinkoujue',
-  'taiyi',
-  'huangji-jingshi',
-  'wuyun-liuqi',
-  'zhuge',
-  'horary',
-  ...CARD_TABLE_METHODS,
+  ...OPEN_STUDIO_METHODS, 'liuyao', 'meihua', 'xiaoliuren', 'jinkoujue', 'zhuge',
 ]);
 
-export function toBeijingPartsFromDate(date: Date) {
-  const b = new Date(date.getTime() + 8 * 3_600_000);
-  const year = b.getUTCFullYear();
-  const month = b.getUTCMonth() + 1;
-  const day = b.getUTCDate();
-  const hour = b.getUTCHours();
-  const minute = b.getUTCMinutes();
-  const p = (n: number) => String(n).padStart(2, '0');
-  return {
-    year,
-    month,
-    day,
-    hour,
-    minute,
-    dateStr: `${year}-${p(month)}-${p(day)}`,
-    timeStr: `${p(hour)}:${p(minute)}`,
-  };
-}
+const selectSpread = <Spread extends { id: string }>(spreads: readonly Spread[], id: string) =>
+  spreads.find((spread) => spread.id === id) ?? spreads[1]!;
 
-export function toBeijingIsoFromDate(date: Date): string {
-  const safe = Number.isFinite(date.getTime()) ? date : new Date();
-  const b = new Date(safe.getTime() + 8 * 3_600_000);
-  const p = (n: number) => String(n).padStart(2, '0');
-  const year = String(b.getUTCFullYear()).padStart(4, '0');
-  return `${year}-${p(b.getUTCMonth() + 1)}-${p(b.getUTCDate())}T${p(b.getUTCHours())}:${p(b.getUTCMinutes())}:${p(b.getUTCSeconds())}+08:00`;
-}
+const runesSpreadInfo = (spread: RuneSpreadType, mode: ThreeSpreadMode) =>
+  selectSpread(getRunesSpreadList(mode), spread);
+const completeDrawAt = (complete: boolean) => complete ? new Date().toISOString() : undefined;
+const nonemptyId = (id: unknown) => typeof id === 'string' && id.length > 0;
+const hasCompleteZiweiCardsDraw = (spread: ZiweiCardSpread, cards: readonly DrawnCardItem[]) =>
+  cards.length === ZIWEI_CARD_SPREADS[spread].count && cards.every(({ cardId }) => nonemptyId(cardId));
 
-export interface DivinationFormStateSnapshot {
-  method: DivinationFormMethod;
-  question?: string;
-  nowYear: number;
-  timeMode: 'current' | 'custom';
-  customDate: string;
-  customTime: string;
-  liveNowDate: Date;
-  useTrueSolar: boolean;
-  placeLatitude: number;
-  placeLongitude: number;
-  liuyaoCastMode: 'coins' | 'manual' | 'yarrow' | 'time';
-  liuyaoCoinThrows: CoinThrow[];
-  liuyaoManualYaos: Array<6 | 7 | 8 | 9>;
-  liuyaoYarrowYaos: Array<6 | 7 | 8 | 9>;
-  meihuaCastMode: 'time' | 'number' | 'character' | 'sound' | 'direction';
-  meihuaNumber: string;
-  meihuaCharText: string;
-  meihuaSoundCount: string;
-  meihuaDirection: string;
-  meihuaObjectType: string;
-  qimenMethod: 'zhuanpan' | 'feipan';
-  qimenScope: 'hour' | 'day' | 'month' | 'year';
-  liurenGuiRenTable: 'jia-wu-geng-chou-wei' | 'jia-yang-wu-geng-niu';
-  jinkoujueMode: 'time' | 'branch' | 'number' | 'random';
-  jinkoujueBranch: string;
-  jinkoujueNumber: string;
-  taiyiScope: 'year' | 'month' | 'day' | 'hour';
-  taiyiYear: string;
-  xiaoliurenRule: 'common' | 'duoneng';
-  xiaoliurenMode: 'time' | 'numbers';
-  xiaoliurenNumbers: [string, string, string];
-  huangjiMode: 'year' | 'datetime' | 'six-day';
-  huangjiYear: string;
-  wuyunYear: string;
-  tarotDeckScope: 'all' | 'major';
-  tarotSpreadId: string;
-  tarotDrawMode: 'interactive' | 'random' | 'manual';
-  tarotReversalMode: 'realistic' | 'balanced' | 'upright-only';
-  tarotDrawnCards: DrawnCardItem[];
-  lenormandSpreadId: string;
-  lenormandGrandTableauLayout?: GrandTableauLayout;
-  lenormandDrawMode: 'interactive' | 'random' | 'manual';
-  lenormandDrawnCards: DrawnCardItem[];
-  zhugeCastMode: 'text' | 'numbers' | 'coins';
-  zhugeChars: [string, string, string];
-  zhugeNumbers: [string, string, string];
-  kongmingCoins: Array<'●' | '○'>;
-  ssgwMode: 'interactive' | 'manual' | 'random';
-  ssgwNumber: string;
-  ssgwConfirmed: boolean;
-  sssbMode: 'interactive' | 'manual' | 'random';
-  sssbCasts: Array<ShengbeiKind | null>;
-  sssbRecasts: SanshanRecastItem[];
-  runesSpread: 'single' | 'three' | 'five' | 'nine';
-  runesThreeMode: 'time' | 'situation';
-  runesAllowReversed: boolean;
-  runesDrawMode: 'interactive' | 'random' | 'manual';
-  runesDrawnCards: DrawnCardItem[];
-  runesDrawnAt?: string;
-  ziweiCardsSpread: ZiweiCardSpread;
-  ziweiCardsThreeMode: ZiweiCardThreeMode;
-  ziweiCardsDeckScope: ZiweiCardDeckScope;
-  ziweiCardsEnableSihua: boolean;
-  ziweiCardsDrawMode: 'interactive' | 'random' | 'manual';
-  ziweiCardsDrawnCards: DrawnCardItem[];
-  ziweiCardsDrawnAt?: string;
-  yapaiSpread: YapaiSpread;
-  yapaiDrawMode: 'interactive' | 'random' | 'manual';
-  yapaiDrawnCards: DrawnCardItem[];
-  yapaiDrawnAt?: string;
-  horaryQuesitedHouse: number;
-  horaryHouseSystem: 'regiomontanus' | 'alcabitius' | 'whole_sign';
-  almanacTopic: string;
-  almanacCustomKeyword: string;
-  almanacStartDate: string;
-  almanacEndDate: string;
-  almanacWeekendPref: 'any' | 'prefer' | 'avoid';
-  almanacTimePrefs: Array<'work-hours' | 'morning' | 'afternoon'>;
-  almanacParticipants: AlmanacParticipantDraft[];
-  fengshuiOrientationKind: 'mountain' | 'degree';
-  fengshuiSitMountain: string;
-  fengshuiDegree: number;
-  fengshuiConstructionYear: number;
-  fengshuiFlowYear: number;
-  fengshuiMode: '下卦' | '替卦';
-  fengshuiPersonYear: string;
-  fengshuiPersonGender: 'male' | 'female';
-}
-
-function hasCompleteRunesDraw(
-  spread: 'single' | 'three' | 'five' | 'nine',
-  threeMode: 'time' | 'situation',
-  cards: readonly DrawnCardItem[],
-) {
-  const spreadList = getRunesSpreadList(threeMode);
-  const spreadInfo = spreadList.find((sp) => sp.id === spread) ?? spreadList[1]!;
-  return cards.length === spreadInfo.cardCount &&
-    cards.every(({ runeId }) => typeof runeId === 'string' && runeId.length > 0);
-}
-
-export function createRunesDraw(
-  spread: 'single' | 'three' | 'five' | 'nine',
-  threeMode: 'time' | 'situation',
-  cards: DrawnCardItem[],
-) {
-  return {
-    runesDrawnCards: cards,
-    runesDrawnAt: hasCompleteRunesDraw(spread, threeMode, cards) ? new Date().toISOString() : undefined,
-  };
-}
-
-function hasCompleteZiweiCardsDraw(spread: ZiweiCardSpread, cards: readonly DrawnCardItem[]) {
-  return cards.length === ZIWEI_CARD_SPREADS[spread].count &&
-    cards.every(({ cardId }) => typeof cardId === 'string' && cardId.length > 0);
+export function createRunesDraw(spread: RuneSpreadType, threeMode: ThreeSpreadMode, cards: DrawnCardItem[]) {
+  const complete = cards.length === runesSpreadInfo(spread, threeMode).cardCount &&
+    cards.every(({ runeId }) => nonemptyId(runeId));
+  return { runesDrawnCards: cards, runesDrawnAt: completeDrawAt(complete) };
 }
 
 export function createZiweiCardsDraw(spread: ZiweiCardSpread, cards: DrawnCardItem[]) {
-  return {
-    ziweiCardsDrawnCards: cards,
-    ziweiCardsDrawnAt: hasCompleteZiweiCardsDraw(spread, cards) ? new Date().toISOString() : undefined,
-  };
-}
-
-function hasCompleteYapaiDraw(spread: YapaiSpread, cards: readonly DrawnCardItem[]) {
-  return cards.length === YAPAI_SPREADS[spread].count &&
-    cards.every(({ id }) => Number.isInteger(id) && id >= 1 && id <= 32);
+  return { ziweiCardsDrawnCards: cards, ziweiCardsDrawnAt: completeDrawAt(hasCompleteZiweiCardsDraw(spread, cards)) };
 }
 
 export function createYapaiDraw(spread: YapaiSpread, cards: DrawnCardItem[]) {
+  const complete = cards.length === YAPAI_SPREADS[spread].count &&
+    cards.every(({ id }) => Number.isInteger(id) && id >= 1 && id <= 32);
+  return { yapaiDrawnCards: cards, yapaiDrawnAt: completeDrawAt(complete) };
+}
+
+const SCOPE_PROMPT = { hour: 'hourly', day: 'daily', month: 'monthly', year: 'yearly' } as const;
+
+const readInteger = (raw: string, fallback: number, min: number, max = Infinity) =>
+  Math.min(max, Math.max(min, Number.parseInt(raw, 10) || fallback));
+
+function residentialFormPayload(
+  s: Extract<DivinationMethodState, { method: FengShuiFormMethod }> | DivinationFormStateSnapshot, question: string,
+): Record<string, unknown> {
+  const useMountain = s.fengshuiOrientationKind === 'mountain';
+  const mountain = { kind: 'mountain', sitMountain: s.fengshuiSitMountain };
+  const reading = { reading: 'sit', degree: s.fengshuiDegree, northReference: 'true', uncertaintyDegrees: 1 };
+  const person = () => ({
+    kind: 'birth', year: readInteger(s.fengshuiPersonYear, 1990, 1900, 2100),
+    gender: s.fengshuiPersonGender
+  });
+  if (s.method === 'bazhai') return {
+    question, person: person(),
+    house: useMountain ? mountain : { kind: 'measurement', ...reading },
+  };
+  const orientation = useMountain ? mountain : { kind: 'degree', ...reading };
+  const construction = { year: s.fengshuiConstructionYear };
+  const site = s.method === 'residential' ? { person: person(), orientation, construction } : { construction, orientation };
   return {
-    yapaiDrawnCards: cards,
-    yapaiDrawnAt: hasCompleteYapaiDraw(spread, cards) ? new Date().toISOString() : undefined,
+    question, ...site, mode: s.fengshuiMode,
+    ...(s.fengshuiMode === '替卦' && { confirmJianXiang: true }),
+    flow: { kind: 'year', year: s.fengshuiFlowYear },
   };
 }
 
-export function buildDivinationPayload(s: DivinationFormStateSnapshot): Record<string, unknown> {
-  const question = s.question?.trim() || getDefaultQuestionForMethod(s.method);
-  const divinationTimeIso =
-    s.timeMode === 'custom'
-      ? toBeijingIso(s.customDate, s.customTime)
-      : toBeijingIsoFromDate(s.liveNowDate);
-  const solarArgs = s.useTrueSolar
-    ? { timeStandard: 'true-solar', longitude: s.placeLongitude }
-    : { timeStandard: 'beijing' };
+const drawSelection = (complete: boolean, selectionMode: DrawMode, key: string, items: () => unknown[]) =>
+  complete ? { [key]: items(), selectionMode } : {};
 
+export function buildDivinationPayload(s: ActiveDivinationState | DivinationFormStateSnapshot): Record<string, unknown> {
+  const question = s.question?.trim() || getDefaultQuestionForMethod(s.method);
+  const divinationTimeIso = s.timeMode === 'custom'
+    ? toBeijingIso(s.customDate, s.customTime) : toBeijingIsoFromDate(s.liveNowDate);
+  const solarArgs = s.useTrueSolar
+    ? { timeStandard: 'true-solar', longitude: s.placeLongitude } : { timeStandard: 'beijing' };
+
+  const timed = { question, divinationTime: divinationTimeIso };
   switch (s.method) {
     case 'liuyao': {
-      const liuyaoObj: Record<string, unknown> = { ...solarArgs };
-      let dt: string | undefined;
-      if (s.liuyaoCastMode === 'time') {
-        liuyaoObj.method = 'time';
-        dt = divinationTimeIso;
-      } else if (s.liuyaoCastMode === 'coins') {
-        liuyaoObj.method = 'coins';
-        if (s.liuyaoCoinThrows.length === 6) {
-          liuyaoObj.coinThrows = s.liuyaoCoinThrows.map((item) => ({
-            coins: [...item.coins],
-            total: item.total,
-          }));
+      const mode = s.liuyaoCastMode;
+      const method = ['time', 'manual', 'coins'].includes(mode) ? mode : 'yarrow';
+      const base = { ...solarArgs, method };
+      if (method === 'time') return { ...timed, liuyao: base };
+      if (method === 'manual') return { question, liuyao: { ...base, yaos: [...s.liuyaoManualYaos] } };
+      if (method === 'coins' && s.liuyaoCoinThrows.length === 6) return {
+        question, liuyao: {
+          ...base, coinThrows: s.liuyaoCoinThrows.map(({ coins, total }) => ({ coins: [...coins], total })),
         }
-      } else if (s.liuyaoCastMode === 'manual') {
-        liuyaoObj.method = 'manual';
-        liuyaoObj.yaos = [...s.liuyaoManualYaos];
-      } else if (s.liuyaoYarrowYaos.length === 6) {
-        liuyaoObj.method = 'manual';
-        liuyaoObj.yaos = [...s.liuyaoYarrowYaos];
-      } else {
-        liuyaoObj.method = 'yarrow';
-      }
-      return {
-        question,
-        ...(dt ? { divinationTime: dt } : {}),
-        liuyao: liuyaoObj,
       };
+      if (method === 'yarrow' && s.liuyaoYarrowLines.length === 6) return {
+        question, liuyao: {
+          ...base,
+          yarrowSplits: s.liuyaoYarrowLines.flatMap(({ changes }) => changes.map(({ left }) => left)),
+          yarrowSplitSource: s.liuyaoYarrowLines.some(({ splitSource }) => splitSource === 'mixed') ? 'mixed' : 'simulated',
+        }
+      };
+      return { question, liuyao: base };
     }
-
     case 'meihua': {
-      const meihuaObj: Record<string, unknown> = { ...solarArgs };
-      if (s.meihuaCastMode === 'time') {
-        meihuaObj.method = 'time';
-      } else if (s.meihuaCastMode === 'number') {
-        meihuaObj.method = 'number';
-        meihuaObj.number = Math.max(1, Number.parseInt(s.meihuaNumber, 10) || 1);
-      } else if (s.meihuaCastMode === 'character') {
-        meihuaObj.method = 'character';
-        meihuaObj.characterText = s.meihuaCharText.trim();
-      } else if (s.meihuaCastMode === 'sound') {
-        meihuaObj.method = 'sound';
-        meihuaObj.soundCount = Math.max(1, Number.parseInt(s.meihuaSoundCount, 10) || 3);
-      } else if (s.meihuaCastMode === 'direction') {
-        meihuaObj.method = 'direction';
-        meihuaObj.direction = s.meihuaDirection;
-        meihuaObj.objectType = s.meihuaObjectType;
-      }
-      return {
-        question,
-        divinationTime: divinationTimeIso,
-        meihua: meihuaObj,
-      };
+      const read = {
+        time: () => ({}),
+        number: () => ({ number: readInteger(s.meihuaNumber, 1, 1) }),
+        character: () => ({ characterText: s.meihuaCharText.trim() }),
+        sound: () => ({ soundCount: readInteger(s.meihuaSoundCount, 3, 1) }),
+        direction: () => ({ direction: s.meihuaDirection, objectType: s.meihuaObjectType }),
+      }[s.meihuaCastMode];
+      return { ...timed, meihua: { ...solarArgs, ...(read && { method: s.meihuaCastMode, ...read() }) } };
     }
-
-    case 'qimen': {
-      const scopeToPrompt: Record<string, string> = {
-        hour: 'hourly',
-        day: 'daily',
-        month: 'monthly',
-        year: 'yearly',
-      };
+    case 'qimen':
       return {
-        question,
-        divinationTime: divinationTimeIso,
-        qimen: {
-          method: s.qimenMethod,
-          scope: s.qimenScope,
-          ...solarArgs,
-        },
-        prompt: { scope: scopeToPrompt[s.qimenScope] },
+        ...timed, qimen: { method: s.qimenMethod, scope: s.qimenScope, ...solarArgs },
+        prompt: { scope: SCOPE_PROMPT[s.qimenScope] },
       };
-    }
-
-    case 'liuren': {
-      return {
-        question,
-        divinationTime: divinationTimeIso,
-        liuren: {
-          ...solarArgs,
-          guiRenTable: s.liurenGuiRenTable,
-        },
-      };
-    }
-
+    case 'liuren':
+      return { ...timed, liuren: { ...solarArgs, guiRenTable: s.liurenGuiRenTable } };
     case 'jinkoujue': {
-      const jkj: Record<string, unknown> = {
-        method: s.jinkoujueMode,
-        ...solarArgs,
-      };
-      if (s.jinkoujueMode === 'branch') jkj.branch = s.jinkoujueBranch;
-      if (s.jinkoujueMode === 'number') {
-        jkj.number = Math.max(1, Number.parseInt(s.jinkoujueNumber, 10) || 7);
-      }
-      return {
-        question,
-        divinationTime: divinationTimeIso,
-        jinkoujue: jkj,
-      };
+      const jinkoujue: Record<string, unknown> = { method: s.jinkoujueMode, ...solarArgs };
+      if (s.jinkoujueMode === 'branch') jinkoujue.branch = s.jinkoujueBranch;
+      if (s.jinkoujueMode === 'number') jinkoujue.number = readInteger(s.jinkoujueNumber, 7, 1);
+      return { ...timed, jinkoujue };
     }
-
-    case 'taiyi': {
-      const scopeMap: Record<string, string> = {
-        year: 'yearly',
-        month: 'monthly',
-        day: 'daily',
-        hour: 'hourly',
-      };
-      if (s.taiyiScope === 'year') {
-        return {
-          question,
-          taiyi: {
-            scope: 'year',
-            year: Math.min(2200, Math.max(1900, Number.parseInt(s.taiyiYear, 10) || s.nowYear)),
-          },
-          prompt: { scope: 'yearly' },
-        };
-      }
+    case 'taiyi':
       return {
-        question,
-        taiyi: {
-          scope: s.taiyiScope,
-          date: divinationTimeIso,
-          ...solarArgs,
-        },
-        prompt: { scope: scopeMap[s.taiyiScope] },
+        question, taiyi: s.taiyiScope === 'year'
+          ? { scope: 'year', year: readInteger(s.taiyiYear, s.nowYear, 1900, 2200) }
+          : { scope: s.taiyiScope, date: divinationTimeIso, ...solarArgs },
+        prompt: { scope: SCOPE_PROMPT[s.taiyiScope] },
       };
-    }
-
     case 'xiaoliuren': {
+      const rule = s.xiaoliurenRule;
       if (s.xiaoliurenMode === 'numbers') {
-        const nums = s.xiaoliurenNumbers.map((raw) => Math.max(1, Number.parseInt(raw, 10) || 1)) as [
-          number,
-          number,
-          number,
-        ];
-        return {
-          question,
-          xiaoliuren: { rule: s.xiaoliurenRule, numbers: nums, ...solarArgs },
-        };
+        const numbers = s.xiaoliurenNumbers.map((raw) => readInteger(raw, 1, 1));
+        return { question, xiaoliuren: { rule, numbers, ...solarArgs } };
       }
-      return {
-        question,
-        divinationTime: divinationTimeIso,
-        xiaoliuren: { rule: s.xiaoliurenRule, ...solarArgs },
-      };
+      return { ...timed, xiaoliuren: { rule, ...solarArgs } };
     }
-
-    case 'huangji-jingshi': {
+    case 'huangji-jingshi':
       if (s.huangjiMode === 'year') {
-        const y = Number.parseInt(s.huangjiYear, 10) || s.nowYear;
-        return {
-          question,
-          huangji: { mode: 'year', year: y === 0 ? 1 : y },
-        };
+        const year = Number.parseInt(s.huangjiYear, 10) || s.nowYear;
+        return { question, huangji: { mode: 'year', year: year === 0 ? 1 : year } };
       }
-      if (s.huangjiMode === 'six-day') {
-        return {
-          question,
-          huangji: {
-            mode: 'six-day',
-            dateTime: divinationTimeIso,
-            calendarModel: 'six-day-seven-part',
-            timezone: 8,
-          },
-        };
-      }
-      return {
+      if (s.huangjiMode === 'six-day') return {
         question,
-        huangji: {
-          mode: 'datetime',
-          date: divinationTimeIso,
-          ...solarArgs,
-        },
+        huangji: { mode: 'six-day', dateTime: divinationTimeIso, calendarModel: 'six-day-seven-part', timezone: 8 },
       };
-    }
-
-    case 'wuyun-liuqi': {
-      return {
-        question,
-        wuyun: {
-          year: Math.min(9999, Math.max(1, Number.parseInt(s.wuyunYear, 10) || s.nowYear)),
-        },
-      };
-    }
-
+      return { question, huangji: { mode: 'datetime', date: divinationTimeIso, ...solarArgs } };
+    case 'wuyun-liuqi':
+      return { question, wuyun: { year: readInteger(s.wuyunYear, s.nowYear, 1, 9999) } };
     case 'runes': {
-      const spreadList = getRunesSpreadList(s.runesThreeMode);
-      const spreadInfo = spreadList.find((sp) => sp.id === s.runesSpread) ?? spreadList[1]!;
-      const runesObj: Record<string, unknown> = {
-        spread: s.runesSpread,
-        ...(s.runesSpread === 'three' ? { threeMode: s.runesThreeMode } : {}),
-        allowReversed: s.runesDrawMode === 'manual' ? true : s.runesAllowReversed,
-      };
-      if (s.runesDrawnCards.length === spreadInfo.cardCount) {
-        runesObj.manualRunes = s.runesDrawnCards.map((c) => ({
-          id: c.runeId || 'fehu',
-          reversed: c.reversible === false ? false : Boolean(c.reversed),
-        }));
-        runesObj.selectionMode = s.runesDrawMode;
-      }
+      const { runesSpread: spread, runesThreeMode: threeMode, runesDrawnCards: cards, runesDrawMode: mode } = s;
+      const complete = cards.length === runesSpreadInfo(spread, threeMode).cardCount;
       return {
-        question,
-        ...(s.runesDrawnCards.length === spreadInfo.cardCount && s.runesDrawnAt
-          ? { currentTime: s.runesDrawnAt }
-          : {}),
-        runes: runesObj,
+        question, ...(complete && s.runesDrawnAt && { currentTime: s.runesDrawnAt }),
+        runes: {
+          spread, ...(spread === 'three' && { threeMode }), allowReversed: mode === 'manual' || s.runesAllowReversed,
+          ...drawSelection(complete, mode, 'manualRunes', () => cards.map((card) => ({
+            id: card.runeId || 'fehu', reversed: card.reversible !== false && Boolean(card.reversed),
+          }))),
+        },
       };
     }
-
     case 'ziwei-cards': {
-      const spread = s.ziweiCardsSpread;
+      const { ziweiCardsSpread: spread, ziweiCardsDrawnCards: cards, ziweiCardsDrawMode: mode } = s;
       return {
-        question,
-        divinationTime: s.ziweiCardsDrawnAt ?? divinationTimeIso,
+        question, divinationTime: s.ziweiCardsDrawnAt ?? divinationTimeIso,
         ziweiCards: {
-          spread,
-          ...(spread === 'three' ? { threeMode: s.ziweiCardsThreeMode } : {}),
-          deckScope: s.ziweiCardsDeckScope,
-          enableSihua: s.ziweiCardsEnableSihua,
-          ...(hasCompleteZiweiCardsDraw(spread, s.ziweiCardsDrawnCards) ? {
-            manualCardIds: s.ziweiCardsDrawnCards.map(({ cardId }) => cardId),
-            selectionMode: s.ziweiCardsDrawMode,
-          } : {}),
+          spread, ...(spread === 'three' && { threeMode: s.ziweiCardsThreeMode }),
+          deckScope: s.ziweiCardsDeckScope, enableSihua: s.ziweiCardsEnableSihua,
+          ...drawSelection(hasCompleteZiweiCardsDraw(spread, cards), mode, 'manualCardIds', () => cards.map(({ cardId }) => cardId)),
         },
       };
     }
-
     case 'yapai': {
-      const spread = s.yapaiSpread;
-      const ids = s.yapaiDrawnCards.map((card) => card.id);
+      const { yapaiSpread: spread, yapaiDrawnCards: cards, yapaiDrawMode: mode, yapaiDrawnAt } = s;
+      const complete = cards.length === YAPAI_SPREADS[spread].count;
       return {
-        question,
-        ...(ids.length === YAPAI_SPREADS[spread].count && s.yapaiDrawnAt
-          ? { currentTime: s.yapaiDrawnAt }
-          : {}),
-        yapai: {
-          spread,
-          ...(ids.length === YAPAI_SPREADS[spread].count ? {
-            manualTileIds: ids,
-            selectionMode: s.yapaiDrawMode,
-          } : {}),
-        },
+        question, ...(complete && yapaiDrawnAt && { currentTime: yapaiDrawnAt }),
+        yapai: { spread, ...drawSelection(complete, mode, 'manualTileIds', () => cards.map(({ id }) => id)) },
       };
     }
-
     case 'horary': {
-      const horaryUtcMs = Date.parse(divinationTimeIso);
+      const ms = Date.parse(divinationTimeIso);
       return {
-        question,
-        divinationTime: Number.isFinite(horaryUtcMs)
-          ? new Date(horaryUtcMs).toISOString()
-          : divinationTimeIso,
+        question, divinationTime: Number.isFinite(ms) ? new Date(ms).toISOString() : divinationTimeIso,
         horary: {
-          latitude: s.placeLatitude,
-          longitude: s.placeLongitude,
-          quesitedHouse: s.horaryQuesitedHouse,
-          houseSystem: s.horaryHouseSystem,
+          latitude: s.placeLatitude, longitude: s.placeLongitude,
+          quesitedHouse: s.horaryQuesitedHouse, houseSystem: s.horaryHouseSystem
         },
       };
     }
-
     case 'tarot': {
-      const spreadInfo =
-        TAROT_SPREAD_LIST.find((sp) => sp.id === s.tarotSpreadId) ?? TAROT_SPREAD_LIST[1]!;
-      const tarotObj: Record<string, unknown> = {
-        spread: spreadInfo.id,
-        ...(s.tarotDeckScope === 'major' ? { deckScope: 'major' } : {}),
+      const { id: spread, cardCount } = selectSpread(TAROT_SPREAD_LIST, s.tarotSpreadId);
+      const { tarotDrawnCards: cards, tarotDrawMode: mode } = s;
+      return {
+        question, tarot: {
+          spread, ...(s.tarotDeckScope === 'major' && { deckScope: 'major' }),
+          ...(mode !== 'manual' && { reversalMode: s.tarotReversalMode }),
+          ...drawSelection(cards.length === cardCount, mode, 'manualCards',
+            () => cards.map(({ id, reversed }) => ({ id, reversed: Boolean(reversed) }))),
+        }
       };
-      if (s.tarotDrawnCards.length === spreadInfo.cardCount) {
-        tarotObj.manualCards = s.tarotDrawnCards.map((c) => ({
-          id: c.id,
-          reversed: Boolean(c.reversed),
-        }));
-        tarotObj.selectionMode = s.tarotDrawMode === 'manual' ? 'manual' : 'interactive';
-      } else if (s.tarotDrawMode === 'random') {
-        tarotObj.reversalMode = s.tarotReversalMode;
-      }
-      return { question, tarot: tarotObj };
     }
-
     case 'lenormand': {
-      const spreadInfo =
-        LENORMAND_SPREAD_LIST.find((sp) => sp.id === s.lenormandSpreadId) ??
-        LENORMAND_SPREAD_LIST[1]!;
-      const lenObj: Record<string, unknown> = { spread: spreadInfo.id };
-      if (spreadInfo.id === 'grandTableau') {
-        lenObj.grandTableauLayout = s.lenormandGrandTableauLayout ?? '9x4';
-      }
-      if (s.lenormandDrawnCards.length === spreadInfo.cardCount) {
-        lenObj.manualCardIds = s.lenormandDrawnCards.map((c) => c.id);
-        lenObj.selectionMode = s.lenormandDrawMode === 'manual' ? 'manual' : 'interactive';
-      }
-      return { question, lenormand: lenObj };
+      const { id: spread, cardCount } = selectSpread(LENORMAND_SPREAD_LIST, s.lenormandSpreadId);
+      const { lenormandDrawnCards: cards, lenormandDrawMode: mode } = s;
+      return {
+        question, lenormand: {
+          spread,
+          ...(spread === 'grandTableau' && { grandTableauLayout: s.lenormandGrandTableauLayout ?? '9x4' }),
+          ...drawSelection(cards.length === cardCount, mode, 'manualCardIds', () => cards.map(({ id }) => id)),
+        }
+      };
     }
-
     case 'zhuge': {
-      if (s.zhugeCastMode === 'coins') {
-        return {
-          question,
-          zhuge: { method: 'coins', pattern: s.kongmingCoins.join('') },
-        };
+      const method = s.zhugeCastMode;
+      if (method === 'coins') return { question, zhuge: { method, pattern: s.kongmingCoins.join('') } };
+      if (method === 'numbers') {
+        const numbers = s.zhugeNumbers.map((raw) => Math.abs(Number.parseInt(raw, 10) || 0));
+        return { question, zhuge: { method, numbers } };
       }
-      if (s.zhugeCastMode === 'numbers') {
-        const numbers = s.zhugeNumbers.map((raw) => {
-          const num = Number.parseInt(raw, 10);
-          return Number.isNaN(num) ? 0 : Math.abs(num);
-        }) as [number, number, number];
-        return {
-          question,
-          zhuge: { method: 'numbers', numbers },
-        };
-      }
-      const text = s.zhugeChars.map((c) => c.trim() || '定').join('');
-      return {
-        question,
-        zhuge: { method: 'text', text: [...text].slice(0, 3).join('').padEnd(3, '乾') },
-      };
+      const text = s.zhugeChars.map((char) => char.trim() || '定').join('');
+      return { question, zhuge: { method: 'text', text: [...text].slice(0, 3).join('').padEnd(3, '乾') } };
     }
-
     case 'ssgw': {
-      const parsed = Number.parseInt(s.ssgwNumber, 10);
-      if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 92) {
-        return {
-          question,
-          ssgw: { method: 'manual', number: parsed },
-        };
-      }
-      if (s.ssgwMode === 'manual') {
-        return {
-          question,
-          ssgw: { method: 'manual', number: 36 },
-        };
-      }
-      return {
-        question,
-        ssgw: { method: 'random' },
-      };
+      const number = Number.parseInt(s.ssgwNumber, 10);
+      if (Number.isInteger(number) && number >= 1 && number <= 92) return { question, ssgw: { method: 'manual', number } };
+      return { question, ssgw: s.ssgwMode === 'manual' ? { method: 'manual', number: 36 } : { method: 'random' } };
     }
-
     case 'sanshan-shengbei': {
-      const timeCfg = s.useTrueSolar
-        ? { timeStandard: 'true-solar', longitude: s.placeLongitude }
-        : { timeStandard: 'beijing' };
-      const fourReady = s.sssbCasts.length === 4 && s.sssbCasts.every((c) => c !== null);
-      if (fourReady) {
-        const cleanCasts = s.sssbCasts as [ShengbeiKind, ShengbeiKind, ShengbeiKind, ShengbeiKind];
-        const cleanRecasts = s.sssbRecasts
-          .filter((r) => cleanCasts[r.slot] === 'laugh' && r.throws.length > 0)
-          .map((r) => ({ slot: r.slot, throws: r.throws }));
-        return {
-          question,
-          divinationTime: divinationTimeIso,
-          sanshanShengbei: {
-            method: s.sssbMode === 'random' ? 'interactive' : s.sssbMode,
-            casts: cleanCasts,
-            ...(cleanRecasts.length > 0 ? { recasts: cleanRecasts } : {}),
-            ...timeCfg,
-          },
-        };
+      const casts = s.sssbCasts;
+      if (casts.length !== 4 || casts.some((cast) => cast === null)) {
+        return { ...timed, sanshanShengbei: { method: 'random', ...solarArgs } };
       }
+      const recasts = s.sssbRecasts
+        .filter((item) => casts[item.slot] === 'laugh' && item.throws.length > 0)
+        .map(({ slot, throws }) => ({ slot, throws }));
       return {
-        question,
-        divinationTime: divinationTimeIso,
-        sanshanShengbei: {
-          method: 'random',
-          ...timeCfg,
-        },
+        ...timed, sanshanShengbei: {
+          method: s.sssbMode === 'random' ? 'interactive' : s.sssbMode, casts,
+          ...(recasts.length ? { recasts } : {}), ...solarArgs,
+        }
       };
     }
-
-    case 'random-divination': {
-      return { question };
-    }
-
+    case 'random-divination': return { question };
     case 'almanac': {
       const validParticipants = s.almanacParticipants
         .filter((p) => p.year && p.month && p.day)
         .map((p, idx) => ({
           name: p.name.trim() || `参与人${idx + 1}`,
           birth: {
-            year: Math.min(2100, Math.max(1900, Number.parseInt(p.year, 10) || 1990)),
-            month: Math.min(12, Math.max(1, Number.parseInt(p.month, 10) || 1)),
-            day: Math.min(31, Math.max(1, Number.parseInt(p.day, 10) || 1)),
+            year: readInteger(p.year, 1990, 1900, 2100),
+            month: readInteger(p.month, 1, 1, 12), day: readInteger(p.day, 1, 1, 31),
             calendar: p.calendar,
-            clock:
-              p.shichenIndex === ''
-                ? { kind: 'unknown' as const }
-                : { kind: 'shichen' as const, index: Number.parseInt(p.shichenIndex, 10) || 0 },
+            clock: p.shichenIndex === '' ? { kind: 'unknown' as const }
+              : { kind: 'shichen' as const, index: Number.parseInt(p.shichenIndex, 10) || 0 },
             timezone: 8,
           },
         }));
       return {
         question,
         topic: s.almanacTopic,
-        ...(s.almanacTopic === 'custom'
-          ? { customKeyword: s.almanacCustomKeyword.trim() || '祈福' }
-          : {}),
+        ...(s.almanacTopic === 'custom' && { customKeyword: s.almanacCustomKeyword.trim() || '祈福' }),
         startDate: s.almanacStartDate,
         endDate: s.almanacEndDate >= s.almanacStartDate ? s.almanacEndDate : s.almanacStartDate,
         weekendPreference: s.almanacWeekendPref,
@@ -639,180 +281,71 @@ export function buildDivinationPayload(s: DivinationFormStateSnapshot): Record<s
         ...(validParticipants.length ? { participants: validParticipants } : {}),
       };
     }
-
-    case 'bazhai': {
-      const yearNum = Math.min(
-        2100,
-        Math.max(1900, Number.parseInt(s.fengshuiPersonYear, 10) || 1990),
-      );
-      const house =
-        s.fengshuiOrientationKind === 'mountain'
-          ? { kind: 'mountain' as const, sitMountain: s.fengshuiSitMountain }
-          : {
-              kind: 'measurement' as const,
-              reading: 'sit' as const,
-              degree: s.fengshuiDegree,
-              northReference: 'true' as const,
-              uncertaintyDegrees: 1,
-            };
-      return {
-        question,
-        person: { kind: 'birth', year: yearNum, gender: s.fengshuiPersonGender },
-        house,
-      };
-    }
-
-    case 'xuankong': {
-      const orientation =
-        s.fengshuiOrientationKind === 'mountain'
-          ? { kind: 'mountain' as const, sitMountain: s.fengshuiSitMountain }
-          : {
-              kind: 'degree' as const,
-              reading: 'sit' as const,
-              degree: s.fengshuiDegree,
-              northReference: 'true' as const,
-              uncertaintyDegrees: 1,
-            };
-      return {
-        question,
-        construction: { year: s.fengshuiConstructionYear },
-        orientation,
-        mode: s.fengshuiMode,
-        ...(s.fengshuiMode === '替卦' ? { confirmJianXiang: true } : {}),
-        flow: { kind: 'year', year: s.fengshuiFlowYear },
-      };
-    }
-
-    case 'residential': {
-      const yearNum = Math.min(
-        2100,
-        Math.max(1900, Number.parseInt(s.fengshuiPersonYear, 10) || 1990),
-      );
-      const orientation =
-        s.fengshuiOrientationKind === 'mountain'
-          ? { kind: 'mountain' as const, sitMountain: s.fengshuiSitMountain }
-          : {
-              kind: 'degree' as const,
-              reading: 'sit' as const,
-              degree: s.fengshuiDegree,
-              northReference: 'true' as const,
-              uncertaintyDegrees: 1,
-            };
-      return {
-        question,
-        person: { kind: 'birth', year: yearNum, gender: s.fengshuiPersonGender },
-        orientation,
-        construction: { year: s.fengshuiConstructionYear },
-        mode: s.fengshuiMode,
-        ...(s.fengshuiMode === '替卦' ? { confirmJianXiang: true } : {}),
-        flow: { kind: 'year', year: s.fengshuiFlowYear },
-      };
-    }
+    case 'bazhai': case 'xuankong': case 'residential':
+      return residentialFormPayload(s, question);
   }
 }
 
-export function getPendingSanshanRecastSlot(
-  casts: readonly (ShengbeiKind | null)[],
-  recasts: readonly SanshanRecastItem[],
-): SanshanRecastItem['slot'] | null {
-  return ([0, 1, 2, 3] as const).find((slot) => {
-    if (casts[slot] !== 'laugh') return false;
-    const throws = recasts.find((item) => item.slot === slot)?.throws;
-    return !throws?.length || (throws.at(-1) === 'laugh' && throws.length < 3);
-  }) ?? null;
-}
+const requiredDraw = (
+  mode: DrawMode, done: readonly DrawnCardItem[], count: number, ending = '张牌后，再点击「开始占卜」。',
+) => mode === 'interactive' && done.length < count ? `请先抽取全部 ${count} ${ending}` : null;
 
-export function validateDivinationFormInput(s: DivinationFormStateSnapshot): string | null {
-  if (s.method === 'liuyao') {
-    if (s.liuyaoCastMode === 'coins' && s.liuyaoCoinThrows.length < 6) {
-      return '请先摇满六爻，或点击「一键连摇」完成起卦。';
+export function validateDivinationFormInput(s: ActiveDivinationState | DivinationFormStateSnapshot): string | null {
+  switch (s.method) {
+    case 'liuyao':
+      if (s.liuyaoCastMode === 'coins' && s.liuyaoCoinThrows.length < 6) return '请先摇满六爻，或点击「一键连摇」完成起卦。';
+      if (s.liuyaoCastMode === 'yarrow' && s.liuyaoYarrowLines.length < 6) return '请先演满六爻，或点击「连演六爻」完成起卦。';
+      return null;
+    case 'meihua': {
+      const required = {
+        number: [s.meihuaNumber, '请先输入起卦数字。'],
+        character: [s.meihuaCharText, '请先输入要测算的汉字。'],
+        sound: [s.meihuaSoundCount, '请先输入声响次数。'],
+        time: null,
+        direction: null,
+      }[s.meihuaCastMode];
+      return required && !required[0]?.trim() ? required[1]! : null;
     }
-    if (s.liuyaoCastMode === 'yarrow' && s.liuyaoYarrowYaos.length < 6) {
-      return '请先演满六爻，或点击「连演六爻」完成起卦。';
+    case 'jinkoujue':
+      return s.jinkoujueMode === 'number' && !s.jinkoujueNumber.trim() ? '请先输入起课数字。' : null;
+    case 'xiaoliuren':
+      return s.xiaoliurenMode === 'numbers' && !s.xiaoliurenNumbers.every((value) => {
+        const number = Number.parseInt(value, 10);
+        return Number.isInteger(number) && number >= 1;
+      })
+        ? '请先填齐三个正整数后再起课。' : null;
+    case 'zhuge':
+      if (s.zhugeCastMode === 'text' && !s.zhugeChars.every((char) => char.trim())) return '请先填齐三个汉字后再点击起卦。';
+      if (s.zhugeCastMode === 'numbers' && !s.zhugeNumbers.every((num) => num.trim())) return '请先填齐三个起卦数字后再点击起卦。';
+      return null;
+    case 'tarot':
+      return requiredDraw(s.tarotDrawMode, s.tarotDrawnCards, selectSpread(TAROT_SPREAD_LIST, s.tarotSpreadId).cardCount);
+    case 'lenormand':
+      return requiredDraw(s.lenormandDrawMode, s.lenormandDrawnCards, selectSpread(LENORMAND_SPREAD_LIST, s.lenormandSpreadId).cardCount);
+    case 'runes':
+      return requiredDraw(s.runesDrawMode, s.runesDrawnCards,
+        runesSpreadInfo(s.runesSpread, s.runesThreeMode).cardCount, '枚符文后，再继续查看解读。');
+    case 'ziwei-cards':
+      if (s.ziweiCardsDrawMode !== 'interactive') return null;
+      return requiredDraw(s.ziweiCardsDrawMode, s.ziweiCardsDrawnCards, ZIWEI_CARD_SPREADS[s.ziweiCardsSpread].count, '张牌后，再继续查看解读。');
+    case 'yapai':
+      if (s.yapaiDrawMode !== 'interactive') return null;
+      return requiredDraw(s.yapaiDrawMode, s.yapaiDrawnCards, YAPAI_SPREADS[s.yapaiSpread].count, '张牌后，再继续查看解读。');
+    case 'ssgw': {
+      if (s.ssgwMode === 'interactive' && !s.ssgwConfirmed) return '请先摇动签筒并掷得圣杯确认，再点击「开始占卜」。';
+      if (s.ssgwMode === 'manual') {
+        const number = Number.parseInt(s.ssgwNumber, 10);
+        if (!Number.isInteger(number) || number < 1 || number > 92) return '请输入 1 到 92 之间的签号。';
+      }
+      return null;
     }
+    case 'sanshan-shengbei': {
+      const fourFilled = s.sssbCasts.length === 4 && s.sssbCasts.every((cast) => cast !== null);
+      if (s.sssbMode === 'interactive' && (!fourFilled || getPendingSanshanRecastSlot(s.sssbCasts, s.sssbRecasts) !== null)) {
+        return '请先掷满四筶并完成笑杯活眼复掷。';
+      }
+      return s.sssbMode === 'manual' && !fourFilled ? '请先录入巾山、明山、独山、巡境四筶结果。' : null;
+    }
+    default: return null;
   }
-  if (s.method === 'meihua') {
-    if (s.meihuaCastMode === 'number' && !s.meihuaNumber.trim()) {
-      return '请先输入起卦数字。';
-    }
-    if (s.meihuaCastMode === 'character' && !s.meihuaCharText.trim()) {
-      return '请先输入要测算的汉字。';
-    }
-    if (s.meihuaCastMode === 'sound' && !s.meihuaSoundCount.trim()) {
-      return '请先输入声响次数。';
-    }
-  }
-  if (s.method === 'jinkoujue' && s.jinkoujueMode === 'number' && !s.jinkoujueNumber.trim()) {
-    return '请先输入起课数字。';
-  }
-  if (s.method === 'xiaoliuren' && s.xiaoliurenMode === 'numbers') {
-    const valid = s.xiaoliurenNumbers.every((raw) => {
-      const n = Number.parseInt(raw, 10);
-      return Number.isInteger(n) && n >= 1;
-    });
-    if (!valid) {
-      return '请先填齐三个正整数后再起课。';
-    }
-  }
-  if (s.method === 'zhuge') {
-    if (s.zhugeCastMode === 'text' && !s.zhugeChars.every((c) => Boolean(c.trim()))) {
-      return '请先填齐三个汉字后再点击起卦。';
-    }
-    if (s.zhugeCastMode === 'numbers' && !s.zhugeNumbers.every((n) => Boolean(n.trim()))) {
-      return '请先填齐三个起卦数字后再点击起卦。';
-    }
-  }
-  if (s.method === 'tarot' && s.tarotDrawMode === 'interactive') {
-    const spreadInfo =
-      TAROT_SPREAD_LIST.find((sp) => sp.id === s.tarotSpreadId) ?? TAROT_SPREAD_LIST[1]!;
-    if (s.tarotDrawnCards.length < spreadInfo.cardCount) {
-      return `请先抽取全部 ${spreadInfo.cardCount} 张牌后，再点击「开始占卜」。`;
-    }
-  }
-  if (s.method === 'lenormand' && s.lenormandDrawMode === 'interactive') {
-    const spreadInfo =
-      LENORMAND_SPREAD_LIST.find((sp) => sp.id === s.lenormandSpreadId) ??
-      LENORMAND_SPREAD_LIST[1]!;
-    if (s.lenormandDrawnCards.length < spreadInfo.cardCount) {
-      return `请先抽取全部 ${spreadInfo.cardCount} 张牌后，再点击「开始占卜」。`;
-    }
-  }
-  if (s.method === 'runes' && s.runesDrawMode === 'interactive') {
-    const spreadList = getRunesSpreadList(s.runesThreeMode);
-    const spreadInfo = spreadList.find((sp) => sp.id === s.runesSpread) ?? spreadList[1]!;
-    if (s.runesDrawnCards.length < spreadInfo.cardCount) {
-      return `请先抽取全部 ${spreadInfo.cardCount} 枚符文后，再继续查看解读。`;
-    }
-  }
-  if (s.method === 'ziwei-cards' && s.ziweiCardsDrawMode === 'interactive') {
-    const { count } = ZIWEI_CARD_SPREADS[s.ziweiCardsSpread];
-    if (s.ziweiCardsDrawnCards.length < count) {
-      return `请先抽取全部 ${count} 张牌后，再继续查看解读。`;
-    }
-  }
-  if (s.method === 'yapai' && s.yapaiDrawMode === 'interactive') {
-    const { count } = YAPAI_SPREADS[s.yapaiSpread];
-    if (s.yapaiDrawnCards.length < count) {
-      return `请先抽取全部 ${count} 张牌后，再继续查看解读。`;
-    }
-  }
-  if (s.method === 'ssgw' && s.ssgwMode === 'interactive' && !s.ssgwConfirmed) {
-    return '请先摇动签筒并掷得圣杯确认，再点击「开始占卜」。';
-  }
-  if (s.method === 'ssgw' && s.ssgwMode === 'manual') {
-    const n = Number.parseInt(s.ssgwNumber, 10);
-    if (!Number.isInteger(n) || n < 1 || n > 92) {
-      return '请输入 1 到 92 之间的签号。';
-    }
-  }
-  if (s.method === 'sanshan-shengbei') {
-    const fourFilled = s.sssbCasts.length === 4 && !s.sssbCasts.some((c) => c === null);
-    if (s.sssbMode === 'interactive' && (!fourFilled || getPendingSanshanRecastSlot(s.sssbCasts, s.sssbRecasts) !== null)) {
-      return '请先掷满四筶并完成笑杯活眼复掷。';
-    }
-    if (s.sssbMode === 'manual' && !fourFilled) {
-      return '请先录入巾山、明山、独山、巡境四筶结果。';
-    }
-  }
-  return null;
 }

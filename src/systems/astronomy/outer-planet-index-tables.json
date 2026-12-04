@@ -1,0 +1,7 @@
+{
+  "auditedEnvelopes": {
+    "saturn": {"fingerprint":1078142640,"stationMargin":106},
+    "uranus": {"fingerprint":933119035,"stationMargin":84},
+    "chiron": {"fingerprint":876539578,"stationMargin":105}
+  }
+}

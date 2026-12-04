@@ -1,3 +1,6 @@
+import copy from './astrology/data/horary-interpretation.json';
+import horaryDataTables from './astrology/horary-tables.json';
+import horaryData from './classics/data/horary.json';
 import {
   type Engine,
   DEG,
@@ -6,10 +9,7 @@ import {
   housesAlcabitius,
   housesWholeSign,
   angularity,
-  dignityScore as archivedDignityScore,
   azAlt,
-  isDayChart,
-  julianDay,
   jdTT,
 } from 'caelus';
 import { embeddedEphemeris } from './astrology/ephemeris';
@@ -17,67 +17,33 @@ import { hasDegenerateAxes, houseAt, meridianAxes, polarAxisDegeneracy, resolveH
 import { normalizeDegrees, normalizeLongitude as normDeg, shortestArcDegrees as separation, signedDegreesDifference, zodiacSignIndex } from './astronomy/circle-math';
 import { jdToUtcIso, timestampToJulianDay, julianDayToTimestamp } from './astronomy/ephemeris';
 import { CLASSICAL_PLANETS, type ClassicalPlanet, WESTERN_SIGNS as SIGNS, WESTERN_SIGNS_ZH,
-  WESTERN_PLANET_NAMES_ZH as PLANET_ZH, TRADITIONAL_RULER_BY_SIGN, CLASSICAL_EXALTATION_BY_SIGN,
+  WESTERN_PLANET_NAMES_ZH as PLANET_ZH, TRADITIONAL_RULER_BY_SIGN,
   CHALDEAN_PLANET_ORDER } from './astrology/constants';
-import { scoreClassicalDignity } from './astrology/dignities';
+import { classicalRulersAt, CLASSICAL_DIGNITY_SCORING } from './astrology/dignities';
 import { cyclicResidual } from './astronomy/root-finder';
-import type { CivilTimeZoneInput } from './huangji/civil-time';
+import type { CivilTimeZoneInput } from './shared/civil-time';
 import { solarPlanetaryHour } from './astrology/planetary-hour';
 import type { z } from 'zod';
-import { sameJsonValue } from '../json-value';
-import { formatSchoolGuidance } from '../prompt-selection';
-import type { horaryInput } from '../schema';
-import { formatClassicExcerpts, type ClassicExcerpt } from './classics';
+import { sameJsonValue } from '../core/json-value';
+import { formatSchoolGuidance } from '../prompt/prompt-selection';
+import type { horaryInput } from '../schemas/index';
+import { formatClassicExcerpts, type ClassicExcerpt } from './classics/index';
+import { bulletList, formatSections, kvLines, matchRules } from './shared/declarative';
 import { buildMethodSituationDigest } from './situation-digest';
 
 export { CLASSICAL_PLANETS, type ClassicalPlanet } from './astrology/constants';
 export type HoraryHouseSystem = 'regiomontanus' | 'alcabitius' | 'whole_sign';
 export type ZodiacElement = 'fire' | 'earth' | 'air' | 'water';
 
-const HORARY_CLASSICS: readonly ClassicExcerpt[] = [
-  {
-    book: '基督教占星学（Christian Astrology）',
-    chapter: '卷二·问事起盘先决与审盘警示',
-    title: '上升早晚、土星七宫、月亮空亡与合根性',
-    textType: 'paraphrase',
-    edition: 'William Lilly《Christian Astrology》(1647) 规则概要释义（非原文）',
-    quote: '上升不足三度为时尚早、过二十七度则局势已定；土星居一或七宫须慎防偏颇或障碍；月亮出座前不与任何古典行星成正相位则为虚空。',
-    explanation: '古典卜卦在断吉凶前，先查上升度数、土星落位、燃烧之路、行星时合根性与月亮是否空亡，避免强断未熟之局。',
-    condition: '古典卜卦占星起盘审盘警示（Strictures）与月亮状态核对',
-  },
-  {
-    book: '基督教占星学（Christian Astrology）',
-    chapter: '卷二·成事机制与互容接纳',
-    title: '入相、光线传递与庙旺互容',
-    textType: 'paraphrase',
-    edition: 'William Lilly《Christian Astrology》(1647) 规则概要释义（非原文）',
-    quote: '两征象星正行入相、或经快星光线传递与慢星光线收集而成局；若兼得庙旺互容，则即便阻滞亦能彼此成全。',
-    explanation: '成事核心在入相（Applying）而非已过之出相（Separating），接纳与互容决定双方意愿与实质助力。',
-    condition: '问卜者与事体主入出相、光线传递与互容核对',
-  },
-];
+const HORARY_CLASSICS = horaryData as readonly ClassicExcerpt[];
 
 export function formatHoraryClassics(include?: boolean): string {
   return include
-    ? formatClassicExcerpts(HORARY_CLASSICS, '典籍片段', {
-        showEmptyNote: true,
-        emptyNote: '当前卜卦占星暂未收录额外原典链接；请严格依古典七星与实算星历审盘。',
-      })
+    ? formatClassicExcerpts(HORARY_CLASSICS, '典籍片段', copy.classics)
     : '';
 }
 
-export const HORARY_SCHOOL_LABELS = {
-  lilly: {
-    label: 'William Lilly 古典卜卦派（严守审盘警示与接纳成事）',
-    task: '严格按古典审盘警示、合根性、月亮空亡、尊贵分与入相/光线传递/互容分步裁断成败。',
-    basis: 'William Lilly《Christian Astrology》雷格蒙塔努斯古典卜卦体系',
-  },
-  'modern-horary': {
-    label: '现代实务卜卦派（重事件流向与心理阻滞剖析）',
-    task: '以古典七星与宫位为骨架，重点结合月亮过去/未来相位、焦伤逆行压力及现实阻碍给出可执行调整建议。',
-    basis: '现代实务卜卦（整合古典尊贵度与现实动因流向）',
-  },
-} as const;
+export const HORARY_SCHOOL_LABELS = horaryDataTables.HORARY_SCHOOL_LABELS;
 
 export interface StrictureItem {
   code:
@@ -111,17 +77,7 @@ export interface PlanetHoraryStatus {
   inSect: boolean;
   viaCombusta: boolean;
   dignities: string[];
-  dignityBreakdown: {
-    rulership: number;
-    exaltation: number;
-    triplicity: number;
-    term: number;
-    face: number;
-    detriment: number;
-    fall: number;
-    total: number;
-    peregrine: boolean;
-  };
+  dignityBreakdown: ReturnType<typeof horaryDignityScore>;
 }
 
 export interface HoraryAspectRecord {
@@ -140,7 +96,6 @@ export type SignificatorPerfection =
   | { status: 'prohibited' | 'frustrated'; julianDay: number; blocker: ClassicalPlanet; intervened: ClassicalPlanet; aspect: string }
   | { status: 'refranation'; julianDay: number; blocker: ClassicalPlanet; stationJulianDay: number | null }
   | { status: 'sign_exit_before_perfection'; julianDay: number; blocker: ClassicalPlanet };
-
 
 export interface MoonAspectScanItem {
   other: ClassicalPlanet;
@@ -185,71 +140,19 @@ export interface LightTransferRecord {
 const SIGNS_ORDER = SIGNS.map((sign) => sign.toLowerCase());
 const SIGN_ZH = Object.fromEntries(SIGNS_ORDER.map((sign, index) => [sign, `${WESTERN_SIGNS_ZH[index]}座`]));
 
+const SIGN_ELEMENT: Record<string, ZodiacElement> = horaryDataTables.SIGN_ELEMENT as Record<string, ZodiacElement>;
 
-const SIGN_ELEMENT: Record<string, ZodiacElement> = {
-  aries: 'fire', leo: 'fire', sagittarius: 'fire',
-  taurus: 'earth', virgo: 'earth', capricorn: 'earth',
-  gemini: 'air', libra: 'air', aquarius: 'air',
-  cancer: 'water', scorpio: 'water', pisces: 'water',
-};
+const PLANET_TEMPERAMENT_ELEMENT: Record<ClassicalPlanet, ZodiacElement[]> = horaryDataTables.PLANET_TEMPERAMENT_ELEMENT as Record<ClassicalPlanet, ZodiacElement[]>;
 
-const PLANET_TEMPERAMENT_ELEMENT: Record<ClassicalPlanet, ZodiacElement[]> = {
-  sun: ['fire'],
-  mars: ['fire'],
-  saturn: ['earth'],
-  jupiter: ['air'],
-  mercury: ['earth', 'air'],
-  moon: ['water'],
-  venus: ['water'],
-};
+const TRIPLICITY_RULERS: Record<ZodiacElement, readonly ClassicalPlanet[]> = horaryDataTables.TRIPLICITY_RULERS as Record<ZodiacElement, readonly ClassicalPlanet[]>;
 
-const TRIPLICITY_RULERS: Record<ZodiacElement, readonly ClassicalPlanet[]> = {
-  fire: ['sun', 'jupiter', 'saturn'],
-  earth: ['venus', 'moon', 'mars'],
-  air: ['saturn', 'mercury', 'jupiter'],
-  water: ['venus', 'mars', 'moon'],
-};
+const HOUSE_TOPIC_ZH: Record<number, string> = horaryDataTables.HOUSE_TOPIC_ZH;
 
-const HOUSE_TOPIC_ZH: Record<number, string> = {
-  1: '第1宫（自身/健康状态/问卜者处境）',
-  2: '第2宫（财运/动产/随身失物）',
-  3: '第3宫（兄弟手足/短途出行/文书消息）',
-  4: '第4宫（田宅房产/父母/失物归宿/根基结局）',
-  5: '第5宫（子女/恋爱桃花/投机娱乐）',
-  6: '第6宫（疾病健康/下属雇员/日常劳务）',
-  7: '第7宫（婚姻伴侣/合作谈判/对手他人）',
-  8: '第8宫（他人钱财/遗产债务/深层危机）',
-  9: '第9宫（高等学业/远行海外/官司法律/信仰）',
-  10: '第10宫（事业名望/官禄上司/关键抉择）',
-  11: '第11宫（贵人朋友/社群愿望/事业收益）',
-  12: '第12宫（隐秘暗疾/小人是非/封闭场所）',
-};
+const DEFAULT_HORARY_ORBS = horaryDataTables.DEFAULT_HORARY_ORBS;
 
-const DEFAULT_HORARY_ORBS = {
-  conjunction: 8,
-  sextile: 6,
-  square: 7,
-  trine: 8,
-  opposition: 8,
-} as const;
+export const PTOLEMAIC_ASPECTS = horaryDataTables.PTOLEMAIC_ASPECTS as readonly { name: 'conjunction' | 'sextile' | 'square' | 'trine' | 'opposition'; deg: 0 | 60 | 90 | 120 | 180 }[];
 
-export const PTOLEMAIC_ASPECTS = [
-  { name: 'conjunction', deg: 0 },
-  { name: 'sextile', deg: 60 },
-  { name: 'square', deg: 90 },
-  { name: 'trine', deg: 120 },
-  { name: 'opposition', deg: 180 },
-] as const;
-
-export const ASPECT_NAME_ZH: Record<string, string> = {
-  conjunction: '合相 (0°)',
-  sextile: '六合 (60°)',
-  square: '四分 (90°)',
-  trine: '三分 (120°)',
-  opposition: '对冲 (180°)',
-};
-
-
+export const ASPECT_NAME_ZH: Record<string, string> = horaryDataTables.ASPECT_NAME_ZH;
 
 function signFromLon(lon: number) {
   const n = normDeg(lon);
@@ -274,16 +177,7 @@ function getClassicalSignRulerByIndex(signIndex: number): ClassicalPlanet {
   return TRADITIONAL_RULER_BY_SIGN[normalizeDegrees(signIndex, 12)];
 }
 
-function isPlanetExaltedInSignIndex(planet: ClassicalPlanet, signIndex: number): boolean {
-  return CLASSICAL_EXALTATION_BY_SIGN[normalizeDegrees(signIndex, 12)] === planet;
-}
-
-const ELEMENT_ZH: Record<ZodiacElement, string> = {
-  fire: '火象',
-  earth: '土象',
-  air: '风象',
-  water: '水象',
-};
+const ELEMENT_ZH: Record<ZodiacElement, string> = horaryDataTables.ELEMENT_ZH as Record<ZodiacElement, string>;
 
 function evaluateRadicality(
   hourRulerRaw: string | null,
@@ -292,68 +186,24 @@ function evaluateRadicality(
   ascLord: ClassicalPlanet,
   ascSign: string,
 ) {
-  if (!hourRulerRaw) {
-    return {
-      isRadical: false,
-      hourRuler: null as string | null,
-      dayRuler: dayRulerRaw,
-      hourKind,
-      ascLord,
-      reasonZh: '当前高纬度无常规日出日落周期，无法计算行星时（免予强行否定合根性）',
-    };
-  }
-  const hourRuler = hourRulerRaw.toLowerCase() as ClassicalPlanet;
-  if (hourRuler === ascLord) {
-    return {
-      isRadical: true,
-      hourRuler,
-      dayRuler: dayRulerRaw,
-      hourKind,
-      ascLord,
-      reasonZh: `完全合根：行星时主星（${PLANET_ZH[hourRuler]}）与上升主星为同一星体`,
-    };
-  }
-  const hrTemps = PLANET_TEMPERAMENT_ELEMENT[hourRuler] ?? [];
-  const ascTemps = PLANET_TEMPERAMENT_ELEMENT[ascLord] ?? [];
-  const sharedTemp = hrTemps.find((el) => ascTemps.includes(el));
-  if (sharedTemp) {
-    return {
-      isRadical: true,
-      hourRuler,
-      dayRuler: dayRulerRaw,
-      hourKind,
-      ascLord,
-      reasonZh: `同性合根：行星时主星（${PLANET_ZH[hourRuler]}）与上升主星（${PLANET_ZH[ascLord]}）同属${ELEMENT_ZH[sharedTemp]}性情`,
-    };
-  }
+  const hourRuler = hourRulerRaw ? hourRulerRaw.toLowerCase() as ClassicalPlanet : null;
+  const base = { hourRuler, dayRuler: dayRulerRaw, hourKind, ascLord };
+  if (!hourRuler) return { ...base, isRadical: false, reasonZh: copy.noPlanetaryHour };
+  const sharedTemp = PLANET_TEMPERAMENT_ELEMENT[hourRuler]?.find((el) => PLANET_TEMPERAMENT_ELEMENT[ascLord]?.includes(el));
   const ascElement = SIGN_ELEMENT[ascSign];
-  if (ascElement && TRIPLICITY_RULERS[ascElement].includes(hourRuler)) {
-    return {
-      isRadical: true,
-      hourRuler,
-      dayRuler: dayRulerRaw,
-      hourKind,
-      ascLord,
-      reasonZh: `三分合根：行星时主星（${PLANET_ZH[hourRuler]}）为上升星座（${SIGN_ZH[ascSign]}）三分主星之一`,
-    };
-  }
-  return {
-    isRadical: false,
-    hourRuler,
-    dayRuler: dayRulerRaw,
-    hourKind,
-    ascLord,
-    reasonZh: `未显古典合根：行星时主星（${PLANET_ZH[hourRuler] ?? hourRuler}）与上升主星（${PLANET_ZH[ascLord]}）非同星、非同性且非上升三分主`,
-  };
+  const reasons = matchRules(null, [
+    { when: () => hourRuler === ascLord, produce: () => `完全合根：行星时主星（${PLANET_ZH[hourRuler]}）与上升主星为同一星体` },
+    { when: () => Boolean(sharedTemp), produce: () => `同性合根：行星时主星（${PLANET_ZH[hourRuler]}）与上升主星（${PLANET_ZH[ascLord]}）同属${ELEMENT_ZH[sharedTemp!]}性情` },
+    { when: () => Boolean(ascElement && TRIPLICITY_RULERS[ascElement].includes(hourRuler)),
+      produce: () => `三分合根：行星时主星（${PLANET_ZH[hourRuler]}）为上升星座（${SIGN_ZH[ascSign]}）三分主星之一` },
+  ]);
+  return { ...base, isRadical: reasons.length > 0, reasonZh: reasons[0] ??
+    `未显古典合根：行星时主星（${PLANET_ZH[hourRuler] ?? hourRuler}）与上升主星（${PLANET_ZH[ascLord]}）非同星、非同性且非上升三分主` };
 }
 
-type ExactAspect = {
+type ExactAspect = Omit<MoonAspectScanItem, 'phase' | 'aspect'> & {
   kind: 'exact_aspect';
-  julianDay: number;
-  other: ClassicalPlanet;
   aspect: (typeof PTOLEMAIC_ASPECTS)[number]['name'];
-  aspectDeg: number;
-  orbDeg: number;
 };
 type CarrierEvent = ExactAspect
   | { kind: 'ingress'; julianDay: number; body: ClassicalPlanet; sign: string }
@@ -395,7 +245,7 @@ function eventRoot(left: number, right: number, before: number, after: number, r
 }
 
 // Conservative daily acceleration envelopes for the six apparent geocentric longitudes.
-const maxAcceleration = { sun: 0.003, moon: 3, mercury: 0.6, venus: 0.25, mars: 0.1, jupiter: 0.04, saturn: 0.025 };
+const maxAcceleration = horaryDataTables.maxAcceleration;
 
 type MoonWindow = { events: CarrierEvent[]; start: number; end: number; exit: number | null };
 const moonWindows = new WeakMap<Engine, Map<number, MoonWindow>>();
@@ -447,7 +297,7 @@ function scanMoonWindow(engine: Engine, jd: number, raw: PlanetPositions, sign: 
       const left = wrap(from - target), right = left + wrap(moonEnd - atEnd() - from);
       if (left > 0 || right <= 0) continue;
       const root = eventRoot(start, end, left, right, (time) => wrap(rel(time) - target));
-      const exact = Math.round((root - 2_440_587.5) * 86_400_000) / 86_400_000 + 2_440_587.5;
+      const exact = timestampToJulianDay(Math.round(julianDayToTimestamp(root)));
       if (exact >= end) continue;
       events.push({ kind: 'exact_aspect', julianDay: exact, other: body, aspect: name, aspectDeg: deg, orbDeg: 0 });
     }
@@ -497,20 +347,35 @@ export function scanHoraryMoonEvents(engine: Engine, jd: number, raw: PlanetPosi
   }
   const { start, end, exit } = window;
   // The events are shared by the whole sign passage; their orbs belong to the chart.
-  const events = window.events.map((event) => event.kind === 'exact_aspect'
-    ? { ...event, orbDeg: Number(Math.abs(separation(raw.moon.lon, raw[event.other].lon) - event.aspectDeg).toFixed(3)) }
-    : { ...event });
-  const aspects = events.filter((event): event is ExactAspect => event.kind === 'exact_aspect');
-  const past = aspects.filter((event) => event.julianDay <= jd);
-  const future = aspects.filter((event) => event.julianDay > jd);
+  const events: CarrierEvent[] = [];
+  const aspects: ExactAspect[] = [];
+  const finalIntervalAspects: MoonAspectScanItem[] = [];
+  const finalIntervalStart = exit === null ? Infinity : jd + Math.floor((exit - jd) / 0.125) * 0.125;
+  let last: ExactAspect | undefined;
+  let next: ExactAspect | undefined;
   const scanItem = ({ kind: _kind, ...event }: ExactAspect, phase: MoonAspectScanItem['phase']): MoonAspectScanItem =>
     ({ ...event, phase });
+
+  for (const event of window.events) {
+    if (event.kind !== 'exact_aspect') {
+      events.push({ ...event });
+      continue;
+    }
+    const orb = Math.abs(separation(raw.moon.lon, raw[event.other].lon) - event.aspectDeg);
+    const aspect = { ...event, orbDeg: Number(orb.toFixed(3)) };
+    events.push(aspect);
+    aspects.push(aspect);
+    if (aspect.julianDay <= jd) last = aspect;
+    else {
+      next ??= aspect;
+      if (aspect.julianDay >= finalIntervalStart) finalIntervalAspects.push(scanItem(aspect, 'applying'));
+    }
+  }
   return {
     events, aspects, window: { start, end }, sign: SIGNS[sign], signExit: exit,
-    lastAspect: past.length ? scanItem(past.at(-1)!, 'separating') : null,
-    nextAspectBeforeSignExit: future.length ? scanItem(future[0], 'applying') : null,
-    finalIntervalAspects: future.filter((event) => exit !== null && event.julianDay >= jd + Math.floor((exit - jd) / 0.125) * 0.125)
-      .map((event) => scanItem(event, 'applying')),
+    lastAspect: last ? scanItem(last, 'separating') : null,
+    nextAspectBeforeSignExit: next ? scanItem(next, 'applying') : null,
+    finalIntervalAspects,
   };
 }
 
@@ -773,10 +638,8 @@ function detectLightTransfers(
   querent: ClassicalPlanet,
   quesited: ClassicalPlanet,
   orbs: Record<string, number>,
-  sect: 'day' | 'night',
-  legacy: boolean,
+  rulers: RulersByPlanet,
   at: ReturnType<typeof samplePlanetLongitudes>,
-
 ): LightTransferRecord[] {
   if (querent === quesited) return [];
   const results: LightTransferRecord[] = [];
@@ -798,18 +661,16 @@ function detectLightTransfers(
 
     if (speedC < speedA && speedC < speedB && aspCA.phase === 'applying' && aspCB.phase === 'applying') {
       let collectionEvidence: LightTransferRecord['collectionEvidence'];
-      if (!legacy) {
-        const weight = CHALDEAN_PLANET_ORDER.indexOf(c);
-        if (weight >= Math.min(CHALDEAN_PLANET_ORDER.indexOf(querent), CHALDEAN_PLANET_ORDER.indexOf(quesited))) continue;
-        const receptionA = evaluateReceptionBetween(querent, c, raw, sect);
-        const receptionB = evaluateReceptionBetween(quesited, c, raw, sect);
-        if (!receptionA || !receptionB) continue;
-        const first = evaluateSignificatorPerfection(engine, raw, jd, aspCA, quesited, at);
-        if (first?.status !== 'perfects') continue;
-        const second = evaluateSignificatorPerfection(engine, raw, jd, aspCB, querent, at);
-        if (second?.status !== 'perfects') continue;
-        collectionEvidence = { planetAJulianDay: first.julianDay, planetBJulianDay: second.julianDay, receptions: [receptionA, receptionB] };
-      }
+      const weight = CHALDEAN_PLANET_ORDER.indexOf(c);
+      if (weight >= Math.min(CHALDEAN_PLANET_ORDER.indexOf(querent), CHALDEAN_PLANET_ORDER.indexOf(quesited))) continue;
+      const receptionA = evaluateReceptionBetween(querent, c, rulers);
+      const receptionB = evaluateReceptionBetween(quesited, c, rulers);
+      if (!receptionA || !receptionB) continue;
+      const first = evaluateSignificatorPerfection(engine, raw, jd, aspCA, quesited, at);
+      if (first?.status !== 'perfects') continue;
+      const second = evaluateSignificatorPerfection(engine, raw, jd, aspCB, querent, at);
+      if (second?.status !== 'perfects') continue;
+      collectionEvidence = { planetAJulianDay: first.julianDay, planetBJulianDay: second.julianDay, receptions: [receptionA, receptionB] };
       results.push({
         kind: 'collection',
         ...(collectionEvidence ? { collectionEvidence } : {}),
@@ -825,35 +686,33 @@ function detectLightTransfers(
   return results;
 }
 
-function horaryDignityScore(planet: ClassicalPlanet, longitude: number, sect: 'day' | 'night', legacy: boolean) {
-  if (legacy) return archivedDignityScore(planet, longitude, sect);
-  const score = scoreClassicalDignity(planet, longitude, sect === 'day');
-  const points = Object.fromEntries(score.details.map(({ kind, points }) => [kind, points]));
-  return { rulership: points.domicile ?? 0, exaltation: points.exaltation ?? 0,
-    triplicity: points.triplicity ?? 0, term: points.term ?? 0, face: points.face ?? 0,
-    detriment: points.detriment ?? 0, fall: points.fall ?? 0, total: score.score, peregrine: score.peregrine };
+type Rulers = ReturnType<typeof classicalRulersAt>;
+type RulersByPlanet = Record<ClassicalPlanet, Rulers>;
+
+const receptionDignities = copy.receptionDignities as Record<ReceptionDetail['dignitiesHeld'][number], Exclude<keyof Rulers, 'detriment' | 'fall'>>;
+const heldDignities = Object.keys(receptionDignities) as Array<keyof typeof receptionDignities>;
+const dignityZhMap = horaryDataTables.dignityZhMap;
+const { weights } = CLASSICAL_DIGNITY_SCORING;
+
+function horaryDignityScore(planet: ClassicalPlanet, rulers: Rulers) {
+  const points = (kind: keyof Rulers) => rulers[kind] === planet ? weights[kind] : 0;
+  const rulership = points('domicile'), exaltation = points('exaltation');
+  const triplicity = points('triplicity'), term = points('term'), face = points('face');
+  const detriment = points('detriment'), fall = points('fall');
+  const positive = rulership + exaltation + triplicity + term + face;
+  const peregrine = positive === 0;
+  return {
+    rulership, exaltation, triplicity, term, face, detriment, fall,
+    total: positive + detriment + fall + (peregrine ? weights.peregrine : 0),
+    peregrine,
+  };
 }
 
-function evaluateReceptionBetween(
-  from: ClassicalPlanet,
-  to: ClassicalPlanet,
-  planets: Record<ClassicalPlanet, { lon: number }>,
-  sect: 'day' | 'night',
-  legacy = false,
-): ReceptionDetail | null {
+function evaluateReceptionBetween(from: ClassicalPlanet, to: ClassicalPlanet, rulers: RulersByPlanet): ReceptionDetail | null {
   if (from === to) return null;
-  const score = horaryDignityScore(to, planets[from].lon, sect, legacy);
-  const held: Array<'rulership' | 'exaltation' | 'triplicity' | 'term' | 'face'> = [];
-  if (score.rulership > 0) held.push('rulership');
-  if (score.exaltation > 0) held.push('exaltation');
-  if (score.triplicity > 0) held.push('triplicity');
-  if (score.term > 0) held.push('term');
-  if (score.face > 0) held.push('face');
-
-  const weight = score.rulership + score.exaltation + score.triplicity + score.term + score.face;
-  if (held.length === 0 || weight <= 0) return null;
-
-  const dignityZhMap = { rulership: '庙(+5)', exaltation: '旺(+4)', triplicity: '三分(+3)', term: '界(+2)', face: '面(+1)' } as const;
+  const held = heldDignities.filter((kind) => rulers[from][receptionDignities[kind]] === to);
+  if (!held.length) return null;
+  const weight = held.reduce((total, kind) => total + weights[receptionDignities[kind]], 0);
   return {
     from,
     to,
@@ -894,33 +753,11 @@ function planetaryHourAt(engine: Engine, jd: number, latitude: number, longitude
   return result;
 }
 
-type CalcCompatOptions = {
-  weekdayBasis?: 'civil-sunrise' | 'utc-sunrise';
-  legacyClassical?: boolean;
-  legacyGeometry?: boolean;
-  previousHourSolver?: boolean;
-  planetaryHour?: (...args: Parameters<typeof planetaryHourAt>) => Omit<NonNullable<ReturnType<typeof planetaryHourAt>>, 'dayNightBasis'> | null;
-  archive?: typeof import('./horary-compat').historicalAlgorithms;
-};
-
-const legacyClassicalOptions: CalcCompatOptions = { legacyClassical: true };
-
-export function calculateHoraryData(input: HoraryCalculationSource, compat?: Pick<CalcCompatOptions, 'legacyClassical' | 'legacyGeometry'> | boolean) {
-  return calculateHoraryChart(input, typeof compat === 'object' ? compat : compat ? legacyClassicalOptions : undefined).chart;
+export function calculateHoraryData(input: HoraryCalculationSource) {
+  return calculateHoraryChart(input).chart;
 }
 
-/** Synchronous source-module entry point used by the Node archive fixtures. */
-export function calculateHistoricalHoraryData(input: HoraryCalculationSource) {
-  const load = process.getBuiltinModule('module')!.createRequire(import.meta.url);
-  const { calculateArchivedHorary } = load('./horary-compat.ts') as typeof import('./horary-compat');
-  return calculateArchivedHorary(input);
-}
-
-export function calculateHoraryChart(input: HoraryCalculationSource, compat?: CalcCompatOptions) {
-  const historical = Boolean(compat?.archive);
-  const weekdayBasis = compat?.weekdayBasis ?? 'civil-sunrise';
-  const legacyClassical = compat?.legacyClassical ?? historical;
-  const legacyGeometry = compat?.legacyGeometry ?? legacyClassical;
+export function calculateHoraryChart(input: HoraryCalculationSource) {
   const lat = input.horary.latitude;
   const lon = input.horary.longitude;
   const quesitedHouse = input.horary.quesitedHouse;
@@ -928,63 +765,61 @@ export function calculateHoraryChart(input: HoraryCalculationSource, compat?: Ca
 
   const d = new Date(Date.parse(input.divinationTime));
   if (Number.isNaN(d.getTime())) throw new Error('无效的卜卦时间。');
-  const jdUt = historical
-    ? julianDay(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds())
-    : timestampToJulianDay(d.getTime());
-
+  const jdUt = timestampToJulianDay(d.getTime());
   const engine = embeddedEphemeris;
-  const degenerate = !historical && hasDegenerateAxes(lat);
+  const degenerate = hasDegenerateAxes(lat);
   const axes = degenerate ? null : angles(engine.data, jdUt, lat, lon);
   const degrees = (rad: number) => normalizeDegrees(rad / DEG, 360);
   const ascLon = axes ? degrees(axes[0]) : null;
   const houses = axes && ascLon !== null ? (() => {
     const [asc, , armc, eps] = axes;
-    const requestedCusps = houseSystem === 'whole_sign' && !legacyGeometry ? wholeSignCusps(ascLon)
+    const requestedCusps = houseSystem === 'whole_sign' ? wholeSignCusps(ascLon)
       : (houseSystem === 'regiomontanus' ? housesRegiomontanus(armc, lat * DEG, eps)
       : houseSystem === 'alcabitius' ? housesAlcabitius(armc, lat * DEG, eps) : housesWholeSign(asc)).map(degrees);
-    return historical ? { cusps: requestedCusps, houseSystem, fallbackReason: undefined } : resolveHouseCusps(requestedCusps, ascLon, houseSystem);
+    return resolveHouseCusps(requestedCusps, ascLon, houseSystem);
   })() : null;
   const cusps = houses?.cusps ?? [];
   const rawMc = axes ? degrees(axes[1]) : null;
-  const meridian = rawMc !== null && houses && !legacyGeometry ? meridianAxes(rawMc, cusps, houses.houseSystem) : null;
+  const meridian = rawMc !== null && houses ? meridianAxes(rawMc, cusps, houses.houseSystem) : null;
   const mcLon = meridian?.mc ?? rawMc;
   const jde = jdTT(jdUt), beforeJde = jdTT(jdUt - 0.25), afterJde = jdTT(jdUt + 0.25);
   // Reuse the same three TT frames for the classical planets, with Caelus' half-day speed stencil.
   const raw = {} as Record<ClassicalPlanet, { lon: number; lat: number; speed: number; retrograde: boolean }>;
   for (const body of CLASSICAL_PLANETS) {
-    if (historical) {
-      raw[body] = engine.position(body, jdUt);
-      continue;
-    }
     const [longitude, latitude] = engine.ecliptic(body, jde);
     const before = engine.ecliptic(body, beforeJde)[0] / DEG;
     const after = engine.ecliptic(body, afterJde)[0] / DEG;
     const speed = signedDegreesDifference(after, before) / 0.5;
     raw[body] = { lon: longitude / DEG, lat: latitude / DEG, speed, retrograde: speed < 0 };
   }
-  const dayFlag = historical ? isDayChart(engine, jdUt, lat, lon)
-    : azAlt(engine.data, raw.sun.lon, raw.sun.lat, jdUt, lat, lon)[1] > 0;
+  const dayFlag = azAlt(engine.data, raw.sun.lon, raw.sun.lat, jdUt, lat, lon)[1] > 0;
   const sect: 'day' | 'night' = dayFlag ? 'day' : 'night';
 
-  const ascSignInfo = ascLon === null ? null : signFromLon(ascLon);
-  const ascSignZh = ascSignInfo ? SIGN_ZH[ascSignInfo.sign] ?? ascSignInfo.sign : '';
-  const ascLord = ascSignInfo ? getClassicalSignRulerByIndex(ascSignInfo.signIndex) : null;
-  const mcSignInfo = mcLon === null ? null : signFromLon(mcLon);
-  const mcSignZh = mcSignInfo ? SIGN_ZH[mcSignInfo.sign] ?? mcSignInfo.sign : '';
-  const quesitedSignIndex = houses && ascSignInfo
-    ? houses.houseSystem === 'whole_sign' && !legacyGeometry
+  const axisPosition = (lon: number | null) => {
+    if (lon === null) return null;
+    const { sign, signDeg } = signFromLon(lon);
+    const signZh = SIGN_ZH[sign] ?? sign;
+    return { lon: Number(lon.toFixed(4)), sign, signZh, signDeg: Number(signDeg.toFixed(4)), formattedDeg: formatSignDeg(signZh, signDeg) };
+  };
+  const ascRaw = ascLon === null ? null : signFromLon(ascLon);
+  const asc = axisPosition(ascLon);
+  const ascLord = ascRaw ? getClassicalSignRulerByIndex(ascRaw.signIndex) : null;
+  const quesitedSignIndex = houses && ascRaw
+    ? houses.houseSystem === 'whole_sign'
       ? (cusps[0] / 30 + quesitedHouse - 1) % 12
       : signFromLon(cusps[quesitedHouse - 1]).signIndex
     : null;
   const quesitedLord = quesitedSignIndex === null ? null : getClassicalSignRulerByIndex(quesitedSignIndex);
 
   const planets = {} as Record<ClassicalPlanet, PlanetHoraryStatus>;
+  const rulers = {} as RulersByPlanet;
   for (const p of CLASSICAL_PLANETS) {
     const body = raw[p];
-    const house = houses ? compat?.archive ? compat.archive.house(body.lon, cusps) : houseAt(body.lon, cusps) : null;
+    const house = houses ? houseAt(body.lon, cusps) : null;
     const sInfo = signFromLon(body.lon);
     const sZh = SIGN_ZH[sInfo.sign] ?? sInfo.sign;
-    const dScore = horaryDignityScore(p, body.lon, sect, legacyClassical);
+    rulers[p] = classicalRulersAt(body.lon, dayFlag);
+    const dScore = horaryDignityScore(p, rulers[p]);
     const basicDignities = [
       dScore.rulership ? 'domicile' : null, dScore.exaltation ? 'exaltation' : null,
       dScore.detriment ? 'detriment' : null, dScore.fall ? 'fall' : null,
@@ -1011,85 +846,61 @@ export function calculateHoraryChart(input: HoraryCalculationSource, compat?: Ca
       inSect: sectMatched,
       viaCombusta: isViaCombusta(body.lon),
       dignities: basicDignities,
-      dignityBreakdown: {
-        rulership: dScore.rulership,
-        exaltation: dScore.exaltation,
-        triplicity: dScore.triplicity,
-        term: dScore.term,
-        face: dScore.face,
-        detriment: dScore.detriment,
-        fall: dScore.fall,
-        total: dScore.total,
-        peregrine: dScore.peregrine,
-      },
+      dignityBreakdown: dScore,
     };
   }
 
   // Resolve planetary-hour weekday from the observation site's explicit civil zone
   // or mean solar longitude, independent of the caller's ISO offset formatting.
-  const zone = weekdayBasis === 'utc-sunrise'
-    ? { timezone: 0 }
-    : { timeZoneId: input.horary.timeZoneId, timezone: input.horary.timezone };
-  const pHour = degenerate
-    ? null
-    : compat?.previousHourSolver ? solarPlanetaryHour(engine, jdUt, lat, lon, zone, true)
-      : (compat?.planetaryHour ?? planetaryHourAt)(engine, jdUt, lat, lon, zone);
-  const radicality = ascLord && ascSignInfo ? evaluateRadicality(
+  const zone = { timeZoneId: input.horary.timeZoneId, timezone: input.horary.timezone };
+  const pHour = degenerate ? null : planetaryHourAt(engine, jdUt, lat, lon, zone);
+  const radicality = ascLord && asc ? evaluateRadicality(
     pHour?.ruler ?? null,
     pHour?.dayRuler ?? null,
     pHour?.kind ?? null,
     ascLord,
-    ascSignInfo.sign,
+    asc.sign,
   ) : { isRadical: false, hourRuler: null, dayRuler: null, hourKind: null, ascLord: null, reasonZh: polarAxisDegeneracy };
 
   const lunar = scanHoraryMoonEvents(engine, jdUt, raw);
   const moonFlow = { lastAspect: lunar.lastAspect, nextAspectBeforeSignExit: lunar.nextAspectBeforeSignExit };
-  const archivedMoon = compat?.archive?.moon(engine, jdUt, planets, raw);
-  const isVoid = archivedMoon?.voidOfCourse.isVoid ?? !lunar.nextAspectBeforeSignExit;
+  const isVoid = !lunar.nextAspectBeforeSignExit;
 
-  const strictures: StrictureItem[] = degenerate ? [{ code: 'degenerate_axes', severity: 'warning', messageZh: polarAxisDegeneracy }] : [];
-  if (ascSignInfo && ascSignInfo.signDeg < 3) {
-    strictures.push({ code: 'asc_early', severity: 'warning', messageZh: `上升点仅 ${ascSignInfo.signDeg.toFixed(2)}°（< 3°）：问事时机过早、变数未熟` });
-  }
-  if (ascSignInfo && ascSignInfo.signDeg > 27) {
-    strictures.push({ code: 'asc_late', severity: 'warning', messageZh: `上升点达 ${ascSignInfo.signDeg.toFixed(2)}°（> 27°）：大局已定或错失最佳介入时机` });
-  }
-  if (planets.saturn.house === 1) {
-    strictures.push({ code: 'saturn_h1', severity: 'caution', messageZh: '土星落第1宫：问卜者自身背负顾虑或推进迟滞' });
-  }
-  if (planets.saturn.house === 7) {
-    strictures.push({ code: 'saturn_h7', severity: 'warning', messageZh: '土星落第7宫：古典「占星师警示」（对方/合作方存障碍或判断易偏）' });
-  }
-  if (planets.moon.viaCombusta) {
-    strictures.push({ code: 'via_combusta_moon', severity: 'warning', messageZh: `月亮落燃烧之路（${planets.moon.formattedDeg}，天秤15°~天蝎15°）：情绪波动与局势动荡` });
-  }
-  if (ascLon !== null && ascSignInfo && isViaCombusta(ascLon)) {
-    strictures.push({ code: 'via_combusta_asc', severity: 'caution', messageZh: `上升点落燃烧之路（${formatSignDeg(ascSignZh, ascSignInfo.signDeg)}）` });
-  }
-  if (isVoid) {
-    strictures.push({ code: 'moon_voc', severity: 'warning', messageZh: `月亮空亡（Void of Course，离开${planets.moon.signZh}前无正相位入相）：事态多维持现状` });
-  }
-  if (!radicality.isRadical && pHour) {
-    strictures.push({ code: 'not_radical', severity: 'caution', messageZh: radicality.reasonZh });
-  }
+  const degree = ascRaw?.signDeg;
+  const viaCombusta = ascLon !== null && isViaCombusta(ascLon);
+  const strictureInputs: Record<StrictureItem['code'], [boolean, StrictureItem['severity'], string]> = {
+    degenerate_axes: [degenerate, 'warning', polarAxisDegeneracy],
+    asc_early: [degree !== undefined && degree < 3, 'warning', `上升点仅 ${degree?.toFixed(2)}°（< 3°）：问事时机过早、变数未熟`],
+    asc_late: [degree !== undefined && degree > 27, 'warning', `上升点达 ${degree?.toFixed(2)}°（> 27°）：大局已定或错失最佳介入时机`],
+    saturn_h1: [planets.saturn.house === 1, 'caution', horaryDataTables.strictures.saturn_h1],
+    saturn_h7: [planets.saturn.house === 7, 'warning', horaryDataTables.strictures.saturn_h7],
+    via_combusta_moon: [planets.moon.viaCombusta, 'warning', `月亮落燃烧之路（${planets.moon.formattedDeg}，天秤15°~天蝎15°）：情绪波动与局势动荡`],
+    via_combusta_asc: [viaCombusta, 'caution', `上升点落燃烧之路（${asc?.formattedDeg}）`],
+    moon_voc: [isVoid, 'warning', `月亮空亡（Void of Course，离开${planets.moon.signZh}前无正相位入相）：事态多维持现状`],
+    not_radical: [!radicality.isRadical && Boolean(pHour), 'caution', radicality.reasonZh],
+  };
+  const strictures = (Object.keys(strictureInputs) as StrictureItem['code'][]).flatMap((code) => {
+    const [applies, severity, messageZh] = strictureInputs[code];
+    return applies ? [{ code, severity, messageZh }] : [];
+  });
 
   const orbs = { ...DEFAULT_HORARY_ORBS, ...input.horary.aspectOrbs };
   const pairAspect = (first: ClassicalPlanet | null, second: ClassicalPlanet | null) =>
-    first && second ? queryPairAspect(first, second, raw, orbs, historical ? planets : raw) : null;
+    first && second ? queryPairAspect(first, second, raw, orbs, raw) : null;
   const at = samplePlanetLongitudes(engine, raw, jdUt);
   const withPerfection = (aspect: HoraryAspectRecord | null) =>
-    aspect?.phase === 'applying' && !legacyClassical
+    aspect?.phase === 'applying'
       ? { ...aspect, perfection: evaluateSignificatorPerfection(engine, raw, jdUt, aspect, undefined, at) } : aspect;
   const significatorAspects = {
     querentToQuesited: withPerfection(pairAspect(ascLord, quesitedLord)),
     moonToQuesited: withPerfection(pairAspect('moon', quesitedLord)),
     moonToQuerent: withPerfection(pairAspect('moon', ascLord)),
   };
-  const transfers = (first: ClassicalPlanet, second: ClassicalPlanet) => compat?.archive
-    ? compat.archive.transfers(raw, first, second, planets, orbs)
-    : detectLightTransfers(engine, jdUt, raw, first, second, orbs, sect, legacyClassical, at);
+  const transfers = (first: ClassicalPlanet, second: ClassicalPlanet) =>
+    detectLightTransfers(engine, jdUt, raw, first, second, orbs, rulers, at);
+
   const lightTransfers = ascLord && quesitedLord ? [
-    ...(!historical && ascLord !== quesitedLord && ascLord !== 'moon' && quesitedLord !== 'moon'
+    ...(ascLord !== quesitedLord && ascLord !== 'moon' && quesitedLord !== 'moon'
       ? translationsFromEvents('moon', lunar.events, jdUt, ascLord, quesitedLord, (body) => pairAspect('moon', body))
       : []),
     ...transfers(ascLord, quesitedLord),
@@ -1109,64 +920,37 @@ export function calculateHoraryChart(input: HoraryCalculationSource, compat?: Ca
       const deviation = separation(raw[target].lon, longitude);
       return deviation <= mirrorOrb ? [{ source, target, longitude, deviation, allowedOrb: mirrorOrb }] : [];
     }));
-  const significatorAntiscia = legacyGeometry ? undefined : {
+  const significatorAntiscia = {
     antiscia: mirrorContacts(180),
     contraAntiscia: mirrorContacts(0),
   };
 
-  for (let i = 0; i < keyPlanets.length; i++) {
-    for (let j = i + 1; j < keyPlanets.length; j++) {
-      const a = keyPlanets[i]!;
-      const b = keyPlanets[j]!;
-      const rAB = evaluateReceptionBetween(a, b, legacyClassical ? planets : raw, sect, legacyClassical);
-      const rBA = evaluateReceptionBetween(b, a, legacyClassical ? planets : raw, sect, legacyClassical);
+  const mutualFor = (a: ClassicalPlanet, b: ClassicalPlanet, outer: boolean) => {
+    const rAB = evaluateReceptionBetween(a, b, rulers), rBA = evaluateReceptionBetween(b, a, rulers);
+    if (!outer) {
       if (rAB) receptions.push(rAB);
       if (rBA) receptions.push(rBA);
-      if (rAB && rBA && (rAB.isMajorReception || rBA.isMajorReception)) {
-        const bothMajor = rAB.isMajorReception && rBA.isMajorReception;
-        mutualReceptions.push({
-          planetA: a,
-          planetB: b,
-          type: bothMajor ? 'major_mutual' : 'mixed_mutual',
-          aInB: rAB,
-          bInA: rBA,
-          descriptionZh: `${bothMajor ? '强互容（庙/旺互容）' : '混合互容'}：${PLANET_ZH[a]} 与 ${PLANET_ZH[b]} 互相接纳`,
-        });
-      }
     }
-  }
-
-  for (let i = 0; i < CLASSICAL_PLANETS.length; i++) {
-    for (let j = i + 1; j < CLASSICAL_PLANETS.length; j++) {
-      const a = CLASSICAL_PLANETS[i]!;
-      const b = CLASSICAL_PLANETS[j]!;
-      if (mutualReceptions.some((m) => (m.planetA === a && m.planetB === b) || (m.planetA === b && m.planetB === a))) {
-        continue;
-      }
-      const aInBByDomOrEx =
-        getClassicalSignRulerByIndex(planets[a].signIndex) === b || isPlanetExaltedInSignIndex(b, planets[a].signIndex);
-      const bInAByDomOrEx =
-        getClassicalSignRulerByIndex(planets[b].signIndex) === a || isPlanetExaltedInSignIndex(a, planets[b].signIndex);
-      if (aInBByDomOrEx && bInAByDomOrEx) {
-        const rAB = evaluateReceptionBetween(a, b, legacyClassical ? planets : raw, sect, legacyClassical);
-        const rBA = evaluateReceptionBetween(b, a, legacyClassical ? planets : raw, sect, legacyClassical);
-        if (rAB && rBA) {
-          mutualReceptions.push({
-            planetA: a,
-            planetB: b,
-            type: 'major_mutual',
-            aInB: rAB,
-            bInA: rBA,
-            descriptionZh: `外围庙/旺互容：${PLANET_ZH[a]} 与 ${PLANET_ZH[b]} 互相拥有主要主权`,
-          });
-        }
-      }
+    if (!rAB || !rBA || !(rAB.isMajorReception || rBA.isMajorReception)) return;
+    const bothMajor = rAB.isMajorReception && rBA.isMajorReception;
+    if (outer && !bothMajor) return;
+    mutualReceptions.push({
+      planetA: a, planetB: b, type: bothMajor ? 'major_mutual' : 'mixed_mutual', aInB: rAB, bInA: rBA,
+      descriptionZh: outer
+        ? `外围庙/旺互容：${PLANET_ZH[a]} 与 ${PLANET_ZH[b]} 互相拥有主要主权`
+        : `${bothMajor ? '强互容（庙/旺互容）' : '混合互容'}：${PLANET_ZH[a]} 与 ${PLANET_ZH[b]} 互相接纳`,
+    });
+  };
+  keyPlanets.forEach((a, i) => keyPlanets.slice(i + 1).forEach((b) => mutualFor(a, b, false)));
+  CLASSICAL_PLANETS.forEach((a, i) => CLASSICAL_PLANETS.slice(i + 1).forEach((b) => {
+    if (!mutualReceptions.some(({ planetA, planetB }) => (planetA === a && planetB === b) || (planetA === b && planetB === a))) {
+      mutualFor(a, b, true);
     }
-  }
+  }));
 
   const chart = {
     input,
-    planetaryHourWeekdayBasis: weekdayBasis,
+    planetaryHourWeekdayBasis: 'civil-sunrise' as const,
     utcIso: d.toISOString(),
     jdUt,
     location: { lat, lon },
@@ -1176,22 +960,8 @@ export function calculateHoraryChart(input: HoraryCalculationSource, compat?: Ca
     ...(meridian?.rawMeridian ? { rawMeridian: meridian.rawMeridian, ic: { lon: Number(meridian.ic.toFixed(4)) } } : {}),
     ...(degenerate ? { axisStatus: 'degenerate' as const, axisDegeneracyReason: polarAxisDegeneracy } : {}),
     sect,
-    asc: ascLon !== null && ascSignInfo ? {
-      lon: Number(ascLon.toFixed(4)),
-      sign: ascSignInfo.sign,
-      signZh: ascSignZh,
-      signDeg: Number(ascSignInfo.signDeg.toFixed(4)),
-      formattedDeg: formatSignDeg(ascSignZh, ascSignInfo.signDeg),
-      viaCombusta: isViaCombusta(ascLon),
-      lord: ascLord,
-    } : null,
-    mc: mcLon !== null && mcSignInfo ? {
-      lon: Number(mcLon.toFixed(4)),
-      sign: mcSignInfo.sign,
-      signZh: mcSignZh,
-      signDeg: Number(mcSignInfo.signDeg.toFixed(4)),
-      formattedDeg: formatSignDeg(mcSignZh, mcSignInfo.signDeg),
-    } : null,
+    asc: asc && { ...asc, viaCombusta, lord: ascLord },
+    mc: axisPosition(mcLon),
     cusps: cusps.map((c) => Number(c.toFixed(4))),
     quesitedHouse,
     quesitedHouseLabelZh: HOUSE_TOPIC_ZH[quesitedHouse] ?? `第${quesitedHouse}宫`,
@@ -1215,13 +985,9 @@ export function calculateHoraryChart(input: HoraryCalculationSource, compat?: Ca
     lightTransfers,
     receptions,
     mutualReceptions,
-    limitations: [
-      '月亮事件以所在星座的进入至离开为搜索窗。传光以古典五相位连续成相为依据，在途传光的两端须在起卦容许度内，并核对相关星体停驻与换座。',
-      '严格采用古典七星（日月水金火木土）与传统尊贵体系，不混入现代三王星主宰。',
-      '追问沿用原起卦时刻盘面，禁止为同一事项反复起卦。',
-    ],
+    limitations: [...horaryDataTables.limitations],
   };
-  return { chart, archivedMoon };
+  return { chart };
 }
 
 export type HoraryData = ReturnType<typeof calculateHoraryData>;
@@ -1240,23 +1006,11 @@ function normalizeHorarySource(input: Input, now: string): HoraryCalculationSour
   };
 }
 
-const HOUSE_SYSTEM_ZH: Record<HoraryHouseSystem, string> = {
-  regiomontanus: '雷格蒙塔努斯',
-  alcabitius: '阿尔卡比图斯',
-  whole_sign: '整宫制',
-};
+const HOUSE_SYSTEM_ZH: Record<HoraryHouseSystem, string> = horaryDataTables.HOUSE_SYSTEM_ZH as Record<HoraryHouseSystem, string>;
 
-const ANGULARITY_ZH: Record<string, string> = {
-  angular: '角宫',
-  succedent: '续宫',
-  cadent: '果宫',
-};
+const ANGULARITY_ZH: Record<string, string> = horaryDataTables.ANGULARITY_ZH;
 
-const PHASE_ZH: Record<string, string> = {
-  applying: '入相',
-  separating: '出相',
-  exact: '精确',
-};
+const PHASE_ZH: Record<string, string> = horaryDataTables.PHASE_ZH;
 
 type RenderableHoraryMoonItem = Omit<MoonAspectScanItem, 'julianDay'> & { julianDay?: number };
 export type RenderableHoraryData = Omit<
@@ -1276,7 +1030,7 @@ export function renderHoraryPrompt(data: RenderableHoraryData, question: string,
       : typeof m.julianDay === 'number' && Number.isFinite(m.julianDay)
         ? `${ASPECT_NAME_ZH[m.aspect] ?? m.aspect} ${PLANET_ZH[m.other]}（起盘距正相 ${m.orbDeg}°，成相 UTC ${jdToUtcIso(m.julianDay)}）`
         : `${ASPECT_NAME_ZH[m.aspect] ?? m.aspect} ${PLANET_ZH[m.other]}（容许度 ${m.orbDeg}°）`;
-  const perfectionLabels = { perfects: '成相', prohibited: '阻碍', frustrated: '另行成相', refranation: '退行失约', sign_exit_before_perfection: '成相前出座' };
+  const perfectionLabels = copy.perfectionLabels;
   const fmtAsp = (a: HoraryAspectRecord | null, label: string) =>
     a
       ? `- ${label}：${PLANET_ZH[a.from]} ${ASPECT_NAME_ZH[a.aspect] ?? a.aspect} ${PLANET_ZH[a.to]} ｜ 状态=${PHASE_ZH[a.phase] ?? a.phase} ｜ 容许度=${a.orb}°${a.perfection ? ` ｜ ${perfectionLabels[a.perfection.status]} UTC ${jdToUtcIso(a.perfection.julianDay)}${'blocker' in a.perfection ? `（${PLANET_ZH[a.perfection.blocker]}）` : ''}` : ''}`
@@ -1293,34 +1047,42 @@ export function renderHoraryPrompt(data: RenderableHoraryData, question: string,
     return `- ${st.nameZh}：${st.formattedDeg} ｜ ${st.house && st.angularity ? `第${st.house}宫(${ANGULARITY_ZH[st.angularity] ?? st.angularity})` : '宫位退化'} ｜ 尊贵分=${st.dignityBreakdown.total} (庙${st.dignityBreakdown.rulership}/旺${st.dignityBreakdown.exaltation}/三${st.dignityBreakdown.triplicity}/界${st.dignityBreakdown.term}/面${st.dignityBreakdown.face}/陷${st.dignityBreakdown.detriment + st.dignityBreakdown.fall}) ｜ ${flags.join('，')}`;
   }).join('\n');
 
-  const schoolSection = formatSchoolGuidance(options?.schools, HORARY_SCHOOL_LABELS, {
-    heading: '解读流派',
-    basisLabel: '传统依据',
-  });
+  const schoolSection = formatSchoolGuidance(options?.schools, HORARY_SCHOOL_LABELS, copy.school);
   const digestLines = buildMethodSituationDigest('horary', data, question);
 
-  const mirrorLines = data.significatorAntiscia ? [
-    ...data.significatorAntiscia.antiscia.map((hit) => `- 映点：${PLANET_ZH[hit.source]} → ${PLANET_ZH[hit.target]}，偏差 ${hit.deviation.toFixed(4)}°。`),
-    ...data.significatorAntiscia.contraAntiscia.map((hit) => `- 反映点：${PLANET_ZH[hit.source]} → ${PLANET_ZH[hit.target]}，偏差 ${hit.deviation.toFixed(4)}°。`),
-  ] : [];
+  const mirrors = data.significatorAntiscia;
+  const mirrorLines = mirrors ? Object.entries(copy.mirrors).flatMap(([key, label]) =>
+    mirrors[key as keyof typeof copy.mirrors].map(({ source, target, deviation }) =>
+      `- ${label}：${PLANET_ZH[source]} → ${PLANET_ZH[target]}，偏差 ${deviation.toFixed(4)}°。`)) : [];
 
-  const text = [
-    `【古典卜卦占星（William Lilly 体系）】\n起卦 UTC ${data.utcIso}；坐标 (${data.location.lat}, ${data.location.lon})；${data.houseSystem ? `${HOUSE_SYSTEM_ZH[data.houseSystem] ?? data.houseSystem}宫位制` : polarAxisDegeneracy}；${data.sect === 'day' ? '日生盘' : '夜生盘'}。\n- 上升点：${data.asc?.formattedDeg ?? '退化'}（1宫主：${data.querentLord ? PLANET_ZH[data.querentLord] : '无'}）｜ 中天：${data.mc?.formattedDeg ?? '退化'}\n- 事体宫位：${data.quesitedHouseLabelZh}（事体主：${data.quesitedLord ? PLANET_ZH[data.quesitedLord] : '无'}${data.sameSignificatorFallbackToMoon ? '；同主星由月亮代领问卜者' : ''}）\n- 合根性：${data.radicality.reasonZh}`,
-    data.houseSystemFallbackReason ?? '',
-    digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【审盘警示与月亮动向】\n${data.strictures.length ? data.strictures.map((s) => `- [${s.severity === 'warning' ? '高警' : '提示'}] ${s.messageZh}`).join('\n') : '- 盘面清澈有效。'}\n- 月亮：${data.planets.moon.formattedDeg}${data.planets.moon.house ? `（第${data.planets.moon.house}宫）` : ''}｜ 空亡：${data.voidOfCourse.isVoid ? '是' : '否'}\n- 月亮上一出离相位：${fmtMoonItem(data.moonFlow.lastAspect)}\n- 月亮下一入相位：${fmtMoonItem(data.moonFlow.nextAspectBeforeSignExit)}`,
-    `【征象星成事与互容接纳】\n${fmtAsp(data.significatorAspects.querentToQuesited, '1宫主 ↔ 事体主')}\n${fmtAsp(data.significatorAspects.moonToQuesited, '月亮 ↔ 事体主')}\n${fmtAsp(data.significatorAspects.moonToQuerent, '月亮 ↔ 1宫主')}${data.lightTransfers.length ? `\n- 光线传递/收集：${data.lightTransfers.map((l) => l.descriptionZh).join('；')}` : ''}${data.mutualReceptions.length ? `\n- 互容：${data.mutualReceptions.map((m) => m.descriptionZh).join('；')}` : ''}${data.receptions.length ? `\n- 单向接纳：${data.receptions.map((r) => r.descriptionZh).join('；')}` : ''}`,
-    mirrorLines.length ? `【Lilly 映点与反映点】\n${mirrorLines.join('\n')}` : '',
-    `【古典七星明细】\n${planetLines}`,
-    schoolSection,
-    formatHoraryClassics(options?.includeClassics),
-    `【任务】\n严格依古典卜卦准则依次评估审盘警示、征象星尊贵强弱、入相/光线传递与互容接纳是否成事，给出明确结论与建议。`,
-    `【限制】\n${data.limitations.join('\n')}`,
-    `【问题】\n${question}`,
-  ]
-    .filter(Boolean)
-    .join('\n\n');
-
+  const text = formatSections([
+    { lines: [`【古典卜卦占星（William Lilly 体系）】\n起卦 UTC ${data.utcIso}；坐标 (${data.location.lat}, ${data.location.lon})；${data.houseSystem ? `${HOUSE_SYSTEM_ZH[data.houseSystem] ?? data.houseSystem}宫位制` : polarAxisDegeneracy}；${data.sect === 'day' ? '日生盘' : '夜生盘'}。\n- 上升点：${data.asc?.formattedDeg ?? '退化'}（1宫主：${data.querentLord ? PLANET_ZH[data.querentLord] : '无'}）｜ 中天：${data.mc?.formattedDeg ?? '退化'}\n- 事体宫位：${data.quesitedHouseLabelZh}（事体主：${data.quesitedLord ? PLANET_ZH[data.quesitedLord] : '无'}${data.sameSignificatorFallbackToMoon ? '；同主星由月亮代领问卜者' : ''}）\n- 合根性：${data.radicality.reasonZh}`] },
+    { lines: [data.houseSystemFallbackReason] },
+    { title: '局势要点', lines: digestLines },
+    { title: '审盘警示与月亮动向', lines: [
+      ...(data.strictures.length ? bulletList(data.strictures.map(({ severity, messageZh }) => `[${severity === 'warning' ? '高警' : '提示'}] ${messageZh}`)) : ['- 盘面清澈有效。']),
+      `- 月亮：${data.planets.moon.formattedDeg}${data.planets.moon.house ? `（第${data.planets.moon.house}宫）` : ''}｜ 空亡：${data.voidOfCourse.isVoid ? '是' : '否'}`,
+      ...kvLines([['- 月亮上一出离相位', fmtMoonItem(data.moonFlow.lastAspect)],
+        ['- 月亮下一入相位', fmtMoonItem(data.moonFlow.nextAspectBeforeSignExit)]]),
+    ] },
+    { title: '征象星成事与互容接纳', lines: [
+      fmtAsp(data.significatorAspects.querentToQuesited, '1宫主 ↔ 事体主'),
+      fmtAsp(data.significatorAspects.moonToQuesited, '月亮 ↔ 事体主'),
+      fmtAsp(data.significatorAspects.moonToQuerent, '月亮 ↔ 1宫主'),
+      ...kvLines([
+        ['- 光线传递/收集', data.lightTransfers.map(({ descriptionZh }) => descriptionZh).join('；')],
+        ['- 互容', data.mutualReceptions.map(({ descriptionZh }) => descriptionZh).join('；')],
+        ['- 单向接纳', data.receptions.map(({ descriptionZh }) => descriptionZh).join('；')],
+      ]),
+    ] },
+    { title: 'Lilly 映点与反映点', lines: mirrorLines },
+    { title: '古典七星明细', lines: [planetLines] },
+    { lines: [schoolSection] },
+    { lines: [formatHoraryClassics(options?.includeClassics)] },
+    { title: '任务', lines: [copy.task] },
+    { title: '限制', lines: data.limitations },
+    { lines: [`【问题】\n${question}`] },
+  ]);
   return { text };
 }
 
@@ -1349,12 +1111,6 @@ export async function promptForSavedHorary(
   const source = normalizeHorarySource(input, now);
   if (!sameJsonValue(saved?.input, source)) throw new Error('卜卦盘面与保存的起卦时刻资料不一致。');
   const expected = calculateHoraryData(source);
-  if (sameJsonValue(data, expected, 1e-9)) return renderHoraryPrompt(expected, input.question, input.prompt);
-  if (saved?.significatorAntiscia !== undefined && saved.planetaryHourWeekdayBasis !== undefined
-    && sameJsonValue(saved.planetaryHour, expected.planetaryHour, 1e-9)) {
-    throw new Error('卜卦盘面与保存的起卦时刻资料不一致。');
-  }
-  const verified = await (await import('./horary-compat')).verifyHistoricalHorary(data, source, expected, saved);
-  if (!verified) throw new Error('卜卦盘面与保存的起卦时刻资料不一致。');
-  return renderHoraryPrompt(verified, input.question, input.prompt);
+  if (!sameJsonValue(data, expected, 1e-9)) throw new Error('卜卦盘面与保存的起卦时刻资料不一致。');
+  return renderHoraryPrompt(expected, input.question, input.prompt);
 }

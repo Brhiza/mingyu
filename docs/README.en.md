@@ -39,7 +39,7 @@
 </p>
 
 > **Stop letting LLMs "hallucinate" birth charts and calendar math.**  
-> Mingyu V2 separates **deterministic calculation** (astronomical ephemeris, solar terms, True Solar Time, historical DST, classical rule evidence) from **AI interpretation**. Code computes the exact chart and verified evidence; the generated `prompt.text` lets any LLM deliver accurate, grounded readings in **English or any target language** via `outputLanguage` (backed by 8-system multi-chart synthesis, 6-system synastry, browser IndexedDB local history up to 5,000 records, and 1,100+ automated tests).
+> Mingyu V2 separates **deterministic calculation** (astronomical ephemeris, solar terms, True Solar Time, historical DST, classical rule evidence) from **AI interpretation**. Code computes the exact chart and verified evidence; the generated `prompt.text` lets any LLM deliver accurate, grounded readings in **English or any target language** via `outputLanguage` (backed by 8-system multi-chart synthesis, 7-system synastry, browser IndexedDB local history up to 5,000 records, and 2,100+ automated tests).
 
 ---
 
@@ -97,7 +97,7 @@ POST https://sydf.cc/api/prompt
 
 ### 3. Agent Skill & Offline Single-File CLI
 - Install skill into Claude Code / Codex / Cursor: `npx skills add Brhiza/mingyu`
-- Or download standalone bundles (`mingyu.mjs`, `mingyu-skill.zip`, `mingyu-mcp.zip` + `SHA256SUMS.txt`) from [GitHub Releases](https://github.com/Brhiza/mingyu/releases) (CN mirror: `https://sydf.cc/downloads/mingyu-skill.zip`; runs offline on Node.js 20+):
+- Or download standalone bundles (`mingyu.mjs`, `mingyu-skill.zip`, `mingyu-mcp.zip` + `SHA256SUMS.txt`) from [GitHub Releases](https://github.com/Brhiza/mingyu/releases) (CN mirror: `https://sydf.cc/downloads/mingyu-skill.zip`; runs offline on Node.js `>=22.0.0`):
   ```bash
   node scripts/mingyu.mjs methods
   node scripts/mingyu.mjs calculate bazi --lang en --input '{"question":"Career outlook?","gender":"male","birth":{"year":1990,"month":5,"day":15,"clock":{"kind":"exact","hour":14,"minute":30,"second":0},"timezone":8}}' --compact
@@ -116,15 +116,15 @@ POST https://sydf.cc/api/prompt
 | **Feng Shui & Date Selection (5)** | `bazhai`, `xuankong`, `residential`, `almanac`, `calendar` | Eight Mansions & Xuan Kong Flying Stars with bearing-tolerance candidates, 180-day auspicious date selection with clash checks, 24 solar terms & lunar phases |
 | **Naming & Classics (6)** | `chinese-name`, `chinese-naming`, `zhouyi`, `character-query`, `wuyun-liuqi`, `huangji-jingshi` | Five-Grid stroke analysis, complete *I Ching (Zhouyi)* + *Ten Wings* search, 4,096 *Jiaoshi Yilin* verses, 32-sharded *Kangxi* dictionary, Huangji cycles & Six-Day Seven-Part method |
 
-> The web workbench also features a built-in **60 Jiazi Oracle** deck (60 cards across 12 spreads), **8-system chart synthesis**, and **6-system synastry**.
+> The web workbench also features a built-in **60 Jiazi Oracle** deck (60 cards across 12 spreads), **8-system chart synthesis**, and **7-system synastry**.
 
 ---
 
 ## 🚀 Cloudflare Workers Deploy & Local Development
 
 - **One-Click Cloudflare Workers Deploy (Free Tier)**: [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Brhiza/mingyu) (set `ENABLED_METHODS` in [wrangler.jsonc](../wrangler.jsonc), optional `ACCESS_TOKEN` secret, and `VITE_*` branding variables — see [Customization Guide](./CUSTOMIZATION.md)).
-- **Local Setup** (Node.js `>= 22.12.0`, `pnpm 11.25.0`): `pnpm install --frozen-lockfile && pnpm dev`; full verification: `pnpm check:all`.
-- **Examples & Docs**: [Customization Guide](./CUSTOMIZATION.md) · [Node.js client](../examples/http-client.mjs) · [Python client](../examples/http_client.py) · [Agent Skill](../skills/mingyu/SKILL.md) · [Capability Baseline](./v2-capability-baseline.json)
+- **Local Setup** (Node.js `>=22.15.0`, `pnpm 11.25.0`): `pnpm install --frozen-lockfile && pnpm dev`; full verification: `pnpm check:all`.
+- **Examples & Docs**: [Customization Guide](./CUSTOMIZATION.md) · [Node.js client](../examples/http-client.mjs) · [Python client](../examples/http_client.py) · [Agent Skill](../skills/mingyu/SKILL.md)
 
 ---
 

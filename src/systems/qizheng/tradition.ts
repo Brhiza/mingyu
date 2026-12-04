@@ -1,13 +1,14 @@
+import traditionData from './tradition-tables.json';
 import { GUO_YIN, LU_SHEN, SANHE_SHENSHA, tianyiBranches, wenchangBranch, YANG_REN_GUANDAI } from '../shared/shensha-tables';
 import { EARTHLY_BRANCHES, HEAVENLY_STEMS, getProlepticGregorianDaySixtyCycle, getSolarTermPillarsAt, isKe, isSheng } from '../calendar';
 import { birthTimezoneMinutes } from '../birth-time';
 import { getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
 import { getTwentyEightStarSevenStar } from '../ganzhi-foundation';
 
-const seasonGroups = [{ members: '亥子丑', values: '寅戌' }, { members: '寅卯辰', values: '巳丑' }, { members: '巳午未', values: '申辰' }, { members: '申酉戌', values: '亥未' }];
-const tangFu = '酉戌子丑子丑卯辰午未';
-const tianChu = '巳午子巳午申寅午酉亥';
-const branchStars = { 飞廉: '申酉戌巳午未寅卯辰亥子丑', 的杀: '巳丑酉巳丑酉巳丑酉巳丑酉' };
+const seasonGroups = traditionData.seasonGroups;
+const tangFu = traditionData.tangFu;
+const tianChu = traditionData.tianChu;
+const branchStars = traditionData.branchStars;
 
 export function getDouBiaoBranch(monthBranch: string, hourBranch: string) {
   const month = EARTHLY_BRANCHES.indexOf(monthBranch), hour = EARTHLY_BRANCHES.indexOf(hourBranch);
@@ -45,22 +46,19 @@ export function qizhengShensha(timestamp: number, civilTimezone: number, douBiao
     limitation: '神煞按节气年干支、民用日干及可选月建生时定位。' };
 }
 
-const elements = { 太阳: '火', 太阴: '水', 水星: '水', 金星: '金', 火星: '火', 木星: '木', 土星: '土', 紫炁: '木', 月孛: '水', 罗睺: '火', 计都: '土' } as const;
+const elements = traditionData.elements;
 type StarName = keyof typeof elements;
-const aliases: Record<string, StarName> = { 日: '太阳', 月: '太阴', 水: '水星', 金: '金星', 火: '火星', 木: '木星', 土: '土星', 辰星: '水星', 太白: '金星', 荧惑: '火星', 岁星: '木星', 镇星: '土星',
-  紫气: '紫炁', 炁: '紫炁', 气: '紫炁', 孛: '月孛', 罗: '罗睺', 计: '计都' };
+const aliases: Record<string, StarName> = traditionData.aliases as Record<string, StarName>;
 export function qizhengStarName(name: string): StarName | undefined {
   const base = name.replace(/[（(].*$/, '').trim();
   return Object.hasOwn(elements, base) ? base as StarName : Object.hasOwn(aliases, base) ? aliases[base] : undefined;
 }
-export const QIZHENG_PALACE_RULERS: Readonly<Record<string, string>> = {
-  子: '土', 丑: '土', 寅: '木', 卯: '火', 辰: '金', 巳: '水', 午: '日', 未: '月', 申: '水', 酉: '金', 戌: '火', 亥: '木',
-};
+export const QIZHENG_PALACE_RULERS: Readonly<Record<string, string>> = traditionData.QIZHENG_PALACE_RULERS;
 export function qizhengStarElement(name: string) {
   const star = qizhengStarName(name);
   return star ? elements[star] : undefined;
 }
-const rules: Record<string, readonly [number, number]> = { 同宫: [0, 8], 六合: [60, 4], 四正: [90, 6], 三方: [120, 6], 对照: [180, 8] };
+const rules: Record<string, readonly number[]> = traditionData.rules;
 
 const REMAINDER_STARS = new Set(['紫炁', '月孛', '罗睺', '计都']);
 
@@ -90,13 +88,9 @@ export function qizhengEnNan(input: { daylight: boolean; mingZhu: string; stars:
     ...roles, interactions, limitation: '以本命星位和传统五行关系描述恩难交会；昼夜按当地太阳上缘升落划分，不推断现实吉凶。' };
 }
 
-export const qizhengDignityLabels = { temple: '庙', exalted: '旺', favored: '喜', rejoicing: '乐', fall: '陷' } as const;
+export const qizhengDignityLabels = traditionData.qizhengDignityLabels;
 type QizhengDignityState = keyof typeof qizhengDignityLabels;
-const dignityPalaces: Record<string, readonly [string, string, string, string, string]> = {
-  日: ['戌', '巳', '寅', '午', '子辰'], 月: ['戌', '酉', '亥', '未', '卯丑'], 水: ['午', '子巳', '辰', '巳申', '寅亥'],
-  金: ['辰', '午亥', '午', '辰酉', '卯戌'], 火: ['卯', '丑', '申', '卯戌', '辰酉'], 木: ['亥', '未亥', '未', '亥寅', '巳申'],
-  土: ['丑', '卯辰', '午', '子丑', '午未'],
-};
+const dignityPalaces: Record<string, readonly string[]> = traditionData.dignityPalaces;
 
 export function qizhengDignityStates(key: string, signBranch: string): QizhengDignityState[] {
   return (Object.keys(qizhengDignityLabels) as QizhengDignityState[]).filter((_, index) => dignityPalaces[key][index].includes(signBranch));
@@ -122,13 +116,10 @@ export const QIZHENG_TEN_STEM_TRANSFORMS: Readonly<Record<string, Readonly<Recor
 );
 
 const maleficRoles = new Set<HuaYaoRole>(['天暗', '天耗', '天刑', '天囚']);
-const governedPalaces: Record<HuaYaoRole, readonly string[]> = {
-  天禄: ['官禄'], 天暗: ['相貌'], 天福: ['财帛', '福德', '迁移'], 天耗: ['兄弟'], 天荫: ['妻妾'],
-  天贵: ['男女'], 天刑: ['奴仆'], 天印: ['田宅'], 天囚: ['疾厄'], 天权: ['命宫'],
-};
+const governedPalaces: Record<HuaYaoRole, readonly string[]> = traditionData.governedPalaces as Record<HuaYaoRole, readonly string[]>;
 const strongPalaces = new Set(['命宫', '官禄', '福德', '妻妾', '财帛', '男女', '田宅']);
-const sensitivePalaces: Partial<Record<HuaYaoRole, readonly string[]>> = { 天耗: ['财帛', '田宅'], 天暗: ['命宫', '官禄'] };
-const favorablePalaces: Partial<Record<HuaYaoRole, readonly string[]>> = { 天福: ['命宫', '财帛', '福德'], 天印: ['命宫', '田宅', '官禄'] };
+const sensitivePalaces: Partial<Record<HuaYaoRole, readonly string[]>> = traditionData.sensitivePalaces as Partial<Record<HuaYaoRole, readonly string[]>>;
+const favorablePalaces: Partial<Record<HuaYaoRole, readonly string[]>> = traditionData.favorablePalaces as Partial<Record<HuaYaoRole, readonly string[]>>;
 
 export function qizhengBranchOffset(branch: string, target: string) {
   const first = EARTHLY_BRANCHES.indexOf(branch), second = EARTHLY_BRANCHES.indexOf(target);

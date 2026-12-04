@@ -50,13 +50,11 @@ export function SegmentedTabs<T extends string = string>({
             aria-selected={active}
             onClick={() => onValueChange(opt.id)}
             className={cn(
-              'workspace-ui-tab min-h-[34px] px-3 rounded-[8px] border-0 font-sans text-[13px] font-bold whitespace-nowrap cursor-pointer transition-colors duration-150 focus-visible:outline-none',
+              'workspace-ui-tab font-sans font-bold focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
               fullWidthOnMobile
                 ? 'flex-none max-sm:flex-1 max-sm:px-1.5 max-sm:text-[12px] max-sm:text-center'
                 : 'flex-none',
-              active
-                ? 'is-active bg-[var(--state-selected-surface-strong)] text-[var(--state-selected-text)]'
-                : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-strong)] hover:bg-[var(--state-hover-surface)]',
+              active && 'is-active',
               opt.extraClass,
               itemClassName,
             )}

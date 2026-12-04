@@ -1,7 +1,8 @@
+import annualDoors from '../data/lifetime-annual-doors.json';
 import { birthTimezoneMinutes } from '../../birth-time';
 import { getSolarTermBoundary, getSolarYmdDaySixtyCycle } from '../../calendar';
 import { createTimezoneOffsetReader, createUtcTimestamp, formatCivilDateTime, getCivilDateTimeAtFixedOffset, getUtcDateParts, resolveCivilDateThreshold, resolveCivilDayStart, resolveCivilDayWindow, shiftUtcTimestampByTimezone } from '../../shared/civil-time';
-import { getBranchIndex, getSixtyCycleIndex, getSixtyCycleName, LIUCHONG_MAP, type EarthlyBranch } from '../../ganzhi-foundation';
+import { getBranchIndex, getSixtyCycleIndex, getSixtyCycleName, getYearSixtyCycle, LIUCHONG_MAP, type EarthlyBranch } from '../../ganzhi-foundation';
 import { branchPalaces } from '../palace';
 import { generateQimen } from '../chart';
 import type { QimenData } from '../types';
@@ -28,9 +29,16 @@ export interface DynamicFact {
   topics?: string[];
 }
 
+const doorFacts: Record<string, { topics: string[]; fact: string; constraint?: boolean }> = annualDoors;
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 const pad = (n: number) => String(n).padStart(2, '0');
 const dateText = (year: number, month: number, day: number) => `${String(year).padStart(4, '0')}-${pad(month)}-${pad(day)}`;
+
+export function lifetimeCivilMonthRange(year: number, month: number): DynamicRange {
+  const last = getUtcDateParts(new Date(createUtcTimestamp(year, month, 0)));
+  return { startDate: dateText(year, month, 1), endDate: dateText(year, month, last.day) };
+}
+
 function parseDate(value: string) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!match) throw new Error('动态日期须为 YYYY-MM-DD。');
@@ -76,20 +84,42 @@ function stagesInInterval(stages: readonly Stage[], start: number, end: number, 
     : s.calendarStart <= last && s.calendarEnd >= first).map((s) => s.stageIndex);
 }
 
-const yearFacts = new Map<string, Readonly<Pick<QimenData, 'classicPatterns'> & { ganzhi: string }>>();
+export function resolveLifetimeFlowYear(timestamp: number, civilYear: number) {
+  const beforeSpring = timestamp < termInstant(civilYear, 3);
+  const flowYear = beforeSpring ? civilYear - 1 : civilYear;
+  return { flowYear, ganzhi: getYearSixtyCycle(flowYear), phase: beforeSpring ? '立春前' : '立春后' };
+}
+
+export function splitLifetimeFlowYears(range: DynamicRange, context: DynamicContext) {
+  const start = parseDate(range.startDate), end = parseDate(range.endDate);
+  if (start.stamp > end.stamp) throw new Error('动态结束日期不能早于起始日期。');
+  if (end.year > start.year + 30) throw new Error('动态范围最多支持连续 31 个年份。');
+  const rangeStart = dayStart(start, context), rangeEnd = dayStart(shiftedDay(end.stamp, 1), context);
+  const intervals = [];
+  for (let year = start.year; year <= end.year; year++) {
+    const yearStart = dayStart({ year, month: 1, day: 1 }, context);
+    const yearEnd = dayStart({ year: year + 1, month: 1, day: 1 }, context);
+    const lichun = termInstant(year, 3);
+    for (const [lower, upper] of [[yearStart, lichun], [lichun, yearEnd]]) {
+      const startTimestamp = Math.max(lower, rangeStart), endTimestamp = Math.min(upper, rangeEnd);
+      if (startTimestamp >= endTimestamp) continue;
+      intervals.push({ year, ...resolveLifetimeFlowYear(startTimestamp, year), startTimestamp, endTimestamp });
+    }
+  }
+  return intervals;
+}
+
+const yearFacts = new Map<string, Readonly<Pick<QimenData, 'classicPatterns'>>>();
 
 function lifetimeYearFacts(method: QimenData['method'], year: number, context: DynamicContext) {
   const key = JSON.stringify([method, year, context.timeZoneId ?? context.timezone]);
   let facts = yearFacts.get(key);
   if (!facts) {
     const sample = createUtcTimestamp(year, 5, 15, 12);
-    const offsetMs = Math.round(offsetAt(sample, context) * HOUR);
-    const minutes = Math.trunc(offsetMs / 60_000);
-    const residualMs = offsetMs - minutes * 60_000;
-    // Keep the annual chart's wall clock and the instant used for solar terms separate.
-    const chart = generateQimen(new Date(sample + residualMs), method, 'year', 'chaibu',
-      residualMs ? new Date(sample) : undefined, minutes, context.timeZoneId, { evidence: false, seasonality: false });
-    facts = Object.freeze({ ganzhi: chart.ganzhi.year, classicPatterns: chart.classicPatterns });
+    const minutes = Math.round(offsetAt(sample, context) * 3600) / 60;
+    const chart = generateQimen(new Date(sample), method, 'year', 'chaibu',
+      undefined, minutes, context.timeZoneId, { evidence: false, seasonality: false });
+    facts = Object.freeze({ classicPatterns: chart.classicPatterns });
     if (yearFacts.size >= 128) yearFacts.delete(yearFacts.keys().next().value!);
     yearFacts.set(key, facts);
   }
@@ -99,53 +129,34 @@ function lifetimeYearFacts(method: QimenData['method'], year: number, context: D
 /** 按请求区间生成流年、相冲月建交节和本命空马日支的可核验事实。 */
 export function scanLifetimeDynamic(chart: QimenData, stages: readonly Stage[], range: DynamicRange, context: DynamicContext): DynamicFact[] {
   const start = parseDate(range.startDate), end = parseDate(range.endDate);
-  if (start.stamp > end.stamp) throw new Error('动态结束日期不能早于起始日期。');
-  if (end.year > start.year + 30) throw new Error('动态范围最多支持连续 31 个年份。');
-  offsetAt(start.stamp, context);
+  const intervals = splitLifetimeFlowYears(range, context);
   const facts: DynamicFact[] = [];
-  const rangeStart = dayStart(start, context), rangeEnd = dayStart(shiftedDay(end.stamp, 1), context);
   const palaceName = (n: number) => chart.jiuGongGe.find((p) => p.gong === n)?.name ?? `${n}宫`;
-  for (let year = start.year; year <= end.year; year++) {
-    const yearStart = dayStart({ year, month: 1, day: 1 }, context), nextYear = dayStart({ year: year + 1, month: 1, day: 1 }, context);
-    const lichun = termInstant(year, 3);
-    for (const [flowYear, phase, lower, upper] of [[year - 1, '立春前', yearStart, lichun], [year, '立春后', lichun, nextYear]] as const) {
-      const a = Math.max(lower, rangeStart), b = Math.min(upper, rangeEnd);
-      if (a >= b) continue;
-      // 公历 1900 年立春前仍使用 1899 年盘。
-      const yearChart = lifetimeYearFacts(chart.method, flowYear, context);
-      const ganzhi = yearChart.ganzhi, branch = ganzhi[1], palace = branchPalaces[branch];
-      const natal = chart.jiuGongGe.find((p) => p.gong === palace);
-      if (!natal) throw new Error('流年太岁宫在本命盘中不存在。');
-      const details = [`${ganzhi}太岁落${palaceName(palace)}；本命宫门${natal.renPan.door || '无'}、星${natal.tianPan.star || '无'}、神${natal.shenPan.god || '无'}。`];
-      const supports: string[] = [], constraints: string[] = [];
-      const doorFacts: Record<string, { topics: string[]; fact: string; constraint?: boolean }> = {
-        生门: { topics: ['wealth'], fact: '太岁临本命生门，传统门象关联生发与经营。' },
-        开门: { topics: ['career'], fact: '太岁临本命开门，传统门象关联对外事务与启动。' },
-        休门: { topics: ['family', 'marriage'], fact: '太岁临本命休门，传统门象关联休养、交流与家庭议题。' },
-        死门: { topics: ['health'], fact: '太岁临本命死门，传统门象涉及收束与停滞。', constraint: true },
-        伤门: { topics: ['relocation'], fact: '太岁临本命伤门，传统门象涉及冲突、损耗与迁动议题。', constraint: true },
-        景门: { topics: ['academic', 'career'], fact: '太岁临本命景门，传统门象涉及文书、呈现与声誉议题。' },
-        杜门: { topics: ['career'], fact: '太岁临本命杜门，传统门象涉及闭藏与专注。', constraint: true },
-        惊门: { topics: ['career'], fact: '太岁临本命惊门，传统门象涉及突发变化与言语争议。', constraint: true },
-      };
-      const door = doorFacts[natal.renPan.door];
-      const topics = new Set(door?.topics ?? ['career']);
-      if (door) (door.constraint ? constraints : supports).push(door.fact);
-      if (natal.shenPan.god === '六合') { topics.add('marriage'); topics.add('partnership'); supports.push('太岁宫同见六合，传统神象关联合作与协调。'); }
-      if (chart.voidBranches?.includes(branch)) supports.push(`流年支${branch}同本命旬空，形成填实条件。`);
-      if (chart.horseStar?.branch === branch) { topics.add('relocation'); supports.push(`流年支${branch}同本命驿马，传统取象涉及迁动。`); }
-      if (chart.horseStar && LIUCHONG_MAP[chart.horseStar.branch as EarthlyBranch] === branch) { topics.add('relocation'); supports.push(`流年支${branch}冲本命驿马${chart.horseStar.branch}，传统取象涉及迁动。`); }
-      for (const pattern of yearChart.classicPatterns ?? []) if (pattern.palaces.includes(palace)) {
-        if (pattern.type === 'good') supports.push(`年盘吉格「${pattern.name}」命中太岁宫。`);
-        if (pattern.type === 'bad') constraints.push(`年盘凶格「${pattern.name}」命中太岁宫。`);
-      }
-      facts.push({ kind: 'annual', label: `${year}年${phase}（${ganzhi}）`, stageIndices: stagesInInterval(stages, a, b, context), interval: { startTimestamp: a, endTimestamp: b, endExclusive: true }, flowYear: ganzhi, branch, palace, details, supports, constraints, topics: [...topics] });
-      const clash = LIUCHONG_MAP[branch as EarthlyBranch], index = (getBranchIndex(clash) * 2 + 23) % 24;
-      const instant = termInstant(clash === '丑' ? flowYear + 1 : flowYear, index);
-      if (instant >= a && instant < b) {
-        const date = localDate(instant, context), localTime = formatCivilDateTime(local(instant, context));
-        facts.push({ kind: 'month-clash', label: `${clash}月建交节与${ganzhi}年支相冲`, timestamp: instant, dateTime: localTime, stageIndices: stageAtInstant(stages, instant, date), flowYear: ganzhi, branch: clash, palace: branchPalaces[clash], details: [`${clash}月建与${branch}年支相冲，落${palaceName(branchPalaces[clash])}；交节以实际瞬时定位。`], supports: [], constraints: [] });
-      }
+  for (const { year, flowYear, ganzhi, phase, startTimestamp: a, endTimestamp: b } of intervals) {
+    // 公历 1900 年立春前仍使用 1899 年盘。
+    const yearChart = lifetimeYearFacts(chart.method, flowYear, context);
+    const branch = ganzhi[1], palace = branchPalaces[branch];
+    const natal = chart.jiuGongGe.find((p) => p.gong === palace);
+    if (!natal) throw new Error('流年太岁宫在本命盘中不存在。');
+    const details = [`${ganzhi}太岁落${palaceName(palace)}；本命宫门${natal.renPan.door || '无'}、星${natal.tianPan.star || '无'}、神${natal.shenPan.god || '无'}。`];
+    const supports: string[] = [], constraints: string[] = [];
+    const door = doorFacts[natal.renPan.door];
+    const topics = new Set(door?.topics ?? ['career']);
+    if (door) (door.constraint ? constraints : supports).push(door.fact);
+    if (natal.shenPan.god === '六合') { topics.add('marriage'); topics.add('partnership'); supports.push('太岁宫同见六合，传统神象关联合作与协调。'); }
+    if (chart.voidBranches?.includes(branch)) supports.push(`流年支${branch}同本命旬空，形成填实条件。`);
+    if (chart.horseStar?.branch === branch) { topics.add('relocation'); supports.push(`流年支${branch}同本命驿马，传统取象涉及迁动。`); }
+    if (chart.horseStar && LIUCHONG_MAP[chart.horseStar.branch as EarthlyBranch] === branch) { topics.add('relocation'); supports.push(`流年支${branch}冲本命驿马${chart.horseStar.branch}，传统取象涉及迁动。`); }
+    for (const pattern of yearChart.classicPatterns ?? []) if (pattern.palaces.includes(palace)) {
+      if (pattern.type === 'good') supports.push(`年盘吉格「${pattern.name}」命中太岁宫。`);
+      if (pattern.type === 'bad') constraints.push(`年盘凶格「${pattern.name}」命中太岁宫。`);
+    }
+    facts.push({ kind: 'annual', label: `${year}年${phase}（${ganzhi}）`, stageIndices: stagesInInterval(stages, a, b, context), interval: { startTimestamp: a, endTimestamp: b, endExclusive: true }, flowYear: ganzhi, branch, palace, details, supports, constraints, topics: [...topics] });
+    const clash = LIUCHONG_MAP[branch as EarthlyBranch], index = (getBranchIndex(clash) * 2 + 23) % 24;
+    const instant = termInstant(clash === '丑' ? flowYear + 1 : flowYear, index);
+    if (instant >= a && instant < b) {
+      const date = localDate(instant, context), localTime = formatCivilDateTime(local(instant, context));
+      facts.push({ kind: 'month-clash', label: `${clash}月建交节与${ganzhi}年支相冲`, timestamp: instant, dateTime: localTime, stageIndices: stageAtInstant(stages, instant, date), flowYear: ganzhi, branch: clash, palace: branchPalaces[clash], details: [`${clash}月建与${branch}年支相冲，落${palaceName(branchPalaces[clash])}；交节以实际瞬时定位。`], supports: [], constraints: [] });
     }
   }
   const groups = new Map<string, NonNullable<DynamicFact['dates']>>();

@@ -1,10 +1,11 @@
+import { withSettingsWriteLock } from '../../../web/web-settings';
 import { isReadingMessageList, type ReadingMessage } from '../../../lib/reading-messages';
 import type { FortuneScope } from '../../../systems/fortune/types';
 
 export const WEEKDAY_HEADERS = ['一', '二', '三', '四', '五', '六', '日'] as const;
 
 export const FORTUNE_REPORT_STORAGE_KEY = 'mingyu.v2.fortune.reports';
-const DAILY_HEXAGRAM_STORAGE_KEY = 'mingyu.v2.daily-hexagram.v1';
+export const DAILY_HEXAGRAM_STORAGE_KEY = 'mingyu.v2.daily-hexagram.v1';
 const MAX_SAVED_FORTUNE_REPORTS = 15;
 
 export interface SavedDailyHexagramRecord {
@@ -48,11 +49,13 @@ export function readTodayDailyHexagram(todayStr: string): SavedDailyHexagramReco
   }
 }
 
-export function writeTodayDailyHexagram(record: SavedDailyHexagramRecord): void {
-  if (typeof window === 'undefined') return;
+export function writeTodayDailyHexagram(record: SavedDailyHexagramRecord): boolean {
   try {
     window.localStorage.setItem(DAILY_HEXAGRAM_STORAGE_KEY, JSON.stringify(record));
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export interface SavedFortuneReportEntry {
@@ -124,32 +127,53 @@ export function readSavedFortuneReports(storage?: Storage): Record<string, Saved
   }
 }
 
+function updateStoredFortuneReports(
+  update: (store: Record<string, SavedFortuneReportEntry>) => void,
+): boolean | Promise<boolean> {
+  const write = () => {
+    try {
+      const storage = window.localStorage;
+      const raw = storage.getItem(FORTUNE_REPORT_STORAGE_KEY);
+      const parsed = raw === null ? {} : JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+      // Keep other raw entries while applying this report's patch.
+      update(parsed);
+      storage.setItem(FORTUNE_REPORT_STORAGE_KEY, JSON.stringify(parsed));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  try {
+    const pending = withSettingsWriteLock(write);
+    return typeof pending === 'boolean' ? pending : pending.catch(() => false);
+  } catch {
+    return false;
+  }
+}
+
 export function writeSavedFortuneReport(
   key: string,
   messages: ReadingMessage[],
   status: string,
-): void {
-  if (typeof window === 'undefined' || messages.length === 0) return;
-  try {
-    const store = { ...readSavedFortuneReports(), [key]: { messages, status, updatedAt: Date.now() } };
-    const entries = Object.entries(store);
-    const isFingerprinted = ([reportKey]: [string, SavedFortuneReportEntry]) => /:v2:[0-9a-z]+$/.test(reportKey);
-    const recent = entries.filter(isFingerprinted)
-      .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
-      .slice(0, MAX_SAVED_FORTUNE_REPORTS);
-    const snapshots = entries.filter((entry) => !isFingerprinted(entry));
-    window.localStorage.setItem(FORTUNE_REPORT_STORAGE_KEY, JSON.stringify(Object.fromEntries([...snapshots, ...recent])));
-  } catch {}
+): boolean | Promise<boolean> {
+  if (!messages.length) return false;
+  const updatedAt = Date.now();
+  return updateStoredFortuneReports((store) => {
+    if (store[key]?.updatedAt > updatedAt) return;
+    store[key] = { messages, status, updatedAt };
+    const recent = Object.entries(sanitizeFortuneReports(store))
+      .filter(([reportKey]) => /:v2:[0-9a-z]+$/.test(reportKey))
+      .sort((a, b) => b[1].updatedAt - a[1].updatedAt);
+    for (const [oldKey] of recent.slice(MAX_SAVED_FORTUNE_REPORTS)) delete store[oldKey];
+  });
 }
 
-export function removeSavedFortuneReport(key: string): void {
-  if (typeof window === 'undefined') return;
-  try {
-    const store = readSavedFortuneReports();
-    if (!Object.hasOwn(store, key)) return;
+export function removeSavedFortuneReport(key: string, legacyKeys: readonly string[] = []): boolean | Promise<boolean> {
+  return updateStoredFortuneReports((store) => {
     delete store[key];
-    window.localStorage.setItem(FORTUNE_REPORT_STORAGE_KEY, JSON.stringify(store));
-  } catch {}
+    for (const legacyKey of legacyKeys) delete store[legacyKey];
+  });
 }
 
 export function trendBadgeCls(trend: '旺' | '平' | '谨' | '吉' | '慎' | '优选' | '平稳' | '慎用'): string {

@@ -26,6 +26,9 @@ export interface SelectProps {
   placeholder?: string;
   size?: 'sm' | 'md';
   'aria-label'?: string;
+  'aria-labelledby'?: string;
+  'aria-describedby'?: string;
+  'aria-invalid'?: React.AriaAttributes['aria-invalid'];
   ariaLabel?: string;
   'data-testid'?: string;
   title?: string;
@@ -41,34 +44,23 @@ function getTextContent(node: React.ReactNode): string {
   return '';
 }
 
-function parseChildrenOptions(children: React.ReactNode, currentGroup?: string): SelectOptionItem[] {
+function parseChildrenOptions(
+  children: React.ReactNode,
+  currentGroup?: string,
+  groupDisabled = false,
+): SelectOptionItem[] {
   const result: SelectOptionItem[] = [];
   React.Children.forEach(children, (child) => {
-    if (!React.isValidElement(child)) return;
+    if (!React.isValidElement<{ label?: string; value?: string | number; disabled?: boolean; children?: React.ReactNode }>(child)) return;
+    const { label, value, disabled, children } = child.props;
     if (child.type === React.Fragment) {
-      const fragProps = child.props as { children?: React.ReactNode };
-      result.push(...parseChildrenOptions(fragProps.children, currentGroup));
-      return;
-    }
-    if (typeof child.type === 'string' && child.type === 'optgroup') {
-      const groupProps = child.props as { label?: string; children?: React.ReactNode };
-      result.push(...parseChildrenOptions(groupProps.children, groupProps.label));
-      return;
-    }
-    if (typeof child.type === 'string' && child.type === 'option') {
-      const optProps = child.props as {
-        value?: string | number;
-        disabled?: boolean;
-        children?: React.ReactNode;
-      };
-      const label = getTextContent(optProps.children);
-      const rawValue = optProps.value !== undefined ? String(optProps.value) : label;
-      result.push({
-        value: rawValue,
-        label: label || rawValue,
-        disabled: Boolean(optProps.disabled),
-        group: currentGroup,
-      });
+      result.push(...parseChildrenOptions(children, currentGroup, groupDisabled));
+    } else if (child.type === 'optgroup') {
+      result.push(...parseChildrenOptions(children, label, groupDisabled || disabled));
+    } else if (child.type === 'option') {
+      const text = getTextContent(children);
+      const key = value !== undefined ? String(value) : text;
+      result.push({ value: key, label: text || key, disabled: groupDisabled || Boolean(disabled), group: currentGroup });
     }
   });
   return result;
@@ -92,6 +84,9 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
       size = 'md',
       ariaLabel,
       'aria-label': ariaLabelProp,
+      'aria-labelledby': ariaLabelledBy,
+      'aria-describedby': ariaDescribedBy,
+      'aria-invalid': ariaInvalid,
       'data-testid': dataTestId,
       title,
     },
@@ -118,8 +113,21 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
     const [menuPos, setMenuPos] = React.useState<ReturnType<typeof computeDropdownPosition> | null>(null);
 
     const triggerRef = React.useRef<HTMLButtonElement | null>(null);
+    const popupRef = React.useRef<HTMLDivElement | null>(null);
     const menuRef = React.useRef<HTMLDivElement | null>(null);
     const listboxId = React.useId();
+    const accessibleLabel = ariaLabelProp ?? ariaLabel;
+    const optionId = (index: number) => `${listboxId}-option-${index}`;
+    const highlightedOption = parsedOptions[highlightedIdx];
+    const highlightedId = highlightedOption && !highlightedOption.disabled
+      ? optionId(highlightedIdx)
+      : undefined;
+    const showMenu = open && !disabled && parsedOptions.length > 0;
+
+    const closeAndFocus = React.useCallback(() => {
+      setOpen(false);
+      triggerRef.current?.focus();
+    }, []);
 
     const setMergedRef = React.useCallback(
       (node: HTMLButtonElement | null) => {
@@ -153,16 +161,13 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
         if (opt.disabled) return;
         if (!isControlled) setUncontrolledValue(opt.value);
         if (opt.value !== currentValue) {
-          onChange?.({
-            target: { value: opt.value, name },
-            currentTarget: { value: opt.value, name },
-          });
+          const selection = { value: opt.value, name };
+          onChange?.({ target: selection, currentTarget: { ...selection } });
           onValueChange?.(opt.value);
         }
-        setOpen(false);
-        triggerRef.current?.focus();
+        closeAndFocus();
       },
-      [currentValue, isControlled, name, onChange, onValueChange],
+      [closeAndFocus, currentValue, isControlled, name, onChange, onValueChange],
     );
 
     const openMenu = React.useCallback(() => {
@@ -174,28 +179,21 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
     }, [currentValue, disabled, parsedOptions, updatePosition]);
 
     React.useEffect(() => {
-      if (!open) return;
+      if (!showMenu) return;
 
       const handlePointerDown = (e: PointerEvent) => {
         const target = e.target as Node | null;
-        if (
-          (target && triggerRef.current?.contains(target)) ||
-          (target && menuRef.current?.contains(target))
-        ) {
-          return;
-        }
+        if (target && (triggerRef.current?.contains(target) || popupRef.current?.contains(target))) return;
         setOpen(false);
       };
 
       const handleKeyDown = (e: KeyboardEvent) => {
         if (e.key === 'Escape') {
           e.preventDefault();
-          setOpen(false);
-          triggerRef.current?.focus();
+          closeAndFocus();
         }
       };
 
-      const handleResize = () => updatePosition();
       const handleScroll = (e: Event) => {
         const target = e.target as Node | null;
         if (target && menuRef.current?.contains(target)) return;
@@ -204,30 +202,28 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
 
       document.addEventListener('pointerdown', handlePointerDown, true);
       document.addEventListener('keydown', handleKeyDown);
-      window.addEventListener('resize', handleResize);
+      window.addEventListener('resize', updatePosition);
       window.addEventListener('scroll', handleScroll, true);
 
       return () => {
         document.removeEventListener('pointerdown', handlePointerDown, true);
         document.removeEventListener('keydown', handleKeyDown);
-        window.removeEventListener('resize', handleResize);
+        window.removeEventListener('resize', updatePosition);
         window.removeEventListener('scroll', handleScroll, true);
       };
-    }, [open, updatePosition]);
+    }, [closeAndFocus, showMenu, updatePosition]);
 
     React.useLayoutEffect(() => {
-      if (!open || !menuRef.current) return;
       const menuEl = menuRef.current;
-      const activeBtn = menuEl.querySelector<HTMLElement>('[aria-selected="true"]');
-      if (activeBtn) {
-        const top = activeBtn.offsetTop;
-        const bottom = top + activeBtn.offsetHeight;
-        if (top < menuEl.scrollTop) menuEl.scrollTop = Math.max(0, top - 6);
-        else if (bottom > menuEl.scrollTop + menuEl.clientHeight) {
-          menuEl.scrollTop = bottom - menuEl.clientHeight + 6;
-        }
+      const activeBtn = highlightedId && document.getElementById(highlightedId);
+      if (!showMenu || !menuEl || !activeBtn) return;
+      const top = activeBtn.offsetTop;
+      const bottom = top + activeBtn.offsetHeight;
+      if (top < menuEl.scrollTop) menuEl.scrollTop = Math.max(0, top - 6);
+      else if (bottom > menuEl.scrollTop + menuEl.clientHeight) {
+        menuEl.scrollTop = bottom - menuEl.clientHeight + 6;
       }
-    }, [open, menuPos]);
+    }, [showMenu, isPhoneSheet, highlightedId]);
 
     const moveHighlight = (delta: number) => {
       if (parsedOptions.length === 0) return;
@@ -243,7 +239,9 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
 
     const handleTriggerKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
       if (disabled) return;
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (e.key === 'Tab') {
+        setOpen(false);
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
         if (!open) openMenu();
         else moveHighlight(e.key === 'ArrowDown' ? 1 : -1);
@@ -252,9 +250,9 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
         setHighlightedIdx(parsedOptions.findIndex((o) => !o.disabled));
       } else if (e.key === 'End' && open) {
         e.preventDefault();
-        for (let i = parsedOptions.length - 1; i >= 0; i -= 1) {
-          if (!parsedOptions[i]?.disabled) {
-            setHighlightedIdx(i);
+        for (let index = parsedOptions.length - 1; index >= 0; index--) {
+          if (!parsedOptions[index]?.disabled) {
+            setHighlightedIdx(index);
             break;
           }
         }
@@ -267,16 +265,57 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
 
     const groupedRender = React.useMemo(() => {
       const blocks: Array<{ group?: string; items: Array<{ option: SelectOptionItem; flatIdx: number }> }> = [];
-      let lastGroup: string | undefined = undefined;
       parsedOptions.forEach((option, flatIdx) => {
-        if (blocks.length === 0 || option.group !== lastGroup) {
+        if (blocks.length === 0 || option.group !== blocks.at(-1)?.group) {
           blocks.push({ group: option.group, items: [] });
-          lastGroup = option.group;
         }
         blocks[blocks.length - 1]!.items.push({ option, flatIdx });
       });
       return blocks;
     }, [parsedOptions]);
+
+    const listboxProps = {
+      id: listboxId,
+      role: 'listbox',
+      'aria-label': accessibleLabel ?? title ?? placeholder,
+      'aria-labelledby': ariaLabelledBy,
+    };
+    const renderOptions = () => groupedRender.map(({ group, items }, index) => {
+      const options = items.map(({ option, flatIdx }) => {
+        const isSelected = option.value === currentValue;
+        return (
+          <button
+            key={flatIdx}
+            id={optionId(flatIdx)}
+            type="button"
+            role="option"
+            tabIndex={-1}
+            aria-selected={isSelected}
+            disabled={option.disabled}
+            className={cn(
+              'ui-custom-select-option',
+              isPhoneSheet && 'is-sheet-option',
+              isSelected && 'is-selected',
+              flatIdx === highlightedIdx && !isSelected && 'is-highlighted',
+            )}
+            onMouseDown={(event) => event.preventDefault()}
+            onMouseEnter={() => {
+              if (!isPhoneSheet && !option.disabled) setHighlightedIdx(flatIdx);
+            }}
+            onClick={() => commitSelect(option)}
+          >
+            <span className="ui-custom-select-option-label">{option.label}</span>
+            {isSelected ? <Check className="ui-custom-select-check" aria-hidden="true" /> : null}
+          </button>
+        );
+      });
+      return group ? (
+        <div key={index} role="group" aria-label={group}>
+          <div className="ui-custom-select-group-label" aria-hidden="true">{group}</div>
+          {options}
+        </div>
+      ) : <React.Fragment key={index}>{options}</React.Fragment>;
+    });
 
     return (
       <>
@@ -287,9 +326,13 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
           disabled={disabled}
           role="combobox"
           aria-haspopup="listbox"
-          aria-expanded={open}
-          aria-controls={open ? listboxId : undefined}
-          aria-label={ariaLabelProp ?? ariaLabel}
+          aria-expanded={showMenu}
+          aria-controls={showMenu ? listboxId : undefined}
+          aria-activedescendant={showMenu ? highlightedId : undefined}
+          aria-label={accessibleLabel}
+          aria-labelledby={ariaLabelledBy}
+          aria-describedby={ariaDescribedBy}
+          aria-invalid={ariaInvalid}
           data-testid={dataTestId}
           title={title}
           style={style}
@@ -312,84 +355,45 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
           <ChevronDown className="ui-custom-select-chevron" aria-hidden="true" />
         </button>
 
-        {open && (isPhoneSheet || menuPos) && typeof document !== 'undefined'
+        {showMenu && (isPhoneSheet || menuPos) && typeof document !== 'undefined'
           ? ReactDOM.createPortal(
               isPhoneSheet ? (
                 <div
+                  ref={popupRef}
                   data-ui-select-menu="true"
                   className="ui-custom-select-sheet-backdrop"
                   onPointerDown={(e) => {
                     e.stopPropagation();
-                    if (e.target === e.currentTarget) setOpen(false);
+                    if (e.target === e.currentTarget) closeAndFocus();
                   }}
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <div
-                    ref={menuRef}
-                    id={listboxId}
-                    role="listbox"
-                    data-ui-select-menu="true"
-                    aria-label={ariaLabelProp ?? ariaLabel}
-                    className="ui-custom-select-sheet ws-sheet-up"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => e.stopPropagation()}
-                  >
+                  <div className="ui-custom-select-sheet ws-sheet-up">
                     <div className="ui-custom-select-sheet-handle" aria-hidden="true" />
                     <div className="ui-custom-select-sheet-head">
-                      <strong>{ariaLabelProp ?? ariaLabel ?? title ?? '请选择'}</strong>
+                      <strong>{accessibleLabel ?? title ?? placeholder}</strong>
                       <button
                         type="button"
-                        onClick={() => setOpen(false)}
+                        onClick={closeAndFocus}
                         className="ui-custom-select-sheet-close"
                       >
                         关闭
                       </button>
                     </div>
-                    <div className="ui-custom-select-sheet-list">
-                      {groupedRender.map((block, bIdx) => (
-                        <React.Fragment key={`${block.group ?? '__default'}-${bIdx}`}>
-                          {block.group ? (
-                            <div className="ui-custom-select-group-label">{block.group}</div>
-                          ) : null}
-                          {block.items.map(({ option, flatIdx }) => {
-                            const isSelected = option.value === currentValue;
-                            return (
-                              <button
-                                key={`${option.value}-${flatIdx}`}
-                                type="button"
-                                role="option"
-                                aria-selected={isSelected}
-                                disabled={option.disabled}
-                                className={cn(
-                                  'ui-custom-select-option is-sheet-option',
-                                  isSelected && 'is-selected',
-                                )}
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  commitSelect(option);
-                                }}
-                              >
-                                <span className="ui-custom-select-option-label">{option.label}</span>
-                                {isSelected ? (
-                                  <Check className="ui-custom-select-check" aria-hidden="true" />
-                                ) : null}
-                              </button>
-                            );
-                          })}
-                        </React.Fragment>
-                      ))}
+                    <div ref={menuRef} {...listboxProps} className="ui-custom-select-sheet-list">
+                      {renderOptions()}
                     </div>
                   </div>
                 </div>
               ) : menuPos ? (
                 <div
-                  ref={menuRef}
-                  id={listboxId}
-                  role="listbox"
+                  ref={(node) => {
+                    menuRef.current = node;
+                    popupRef.current = node;
+                  }}
+                  {...listboxProps}
                   data-ui-select-menu="true"
                   data-placement={menuPos.placement}
-                  aria-label={ariaLabelProp ?? ariaLabel}
                   className="ui-custom-select-menu"
                   style={{
                     position: 'fixed',
@@ -404,44 +408,7 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => e.stopPropagation()}
                 >
-                  {groupedRender.map((block, bIdx) => (
-                    <React.Fragment key={`${block.group ?? '__default'}-${bIdx}`}>
-                      {block.group ? (
-                        <div className="ui-custom-select-group-label">{block.group}</div>
-                      ) : null}
-                      {block.items.map(({ option, flatIdx }) => {
-                        const isSelected = option.value === currentValue;
-                        const isHighlighted = flatIdx === highlightedIdx;
-                        return (
-                          <button
-                            key={`${option.value}-${flatIdx}`}
-                            type="button"
-                            role="option"
-                            aria-selected={isSelected}
-                            disabled={option.disabled}
-                            className={cn(
-                              'ui-custom-select-option',
-                              isSelected && 'is-selected',
-                              isHighlighted && !isSelected && 'is-highlighted',
-                            )}
-                            onMouseEnter={() => {
-                              if (!option.disabled) setHighlightedIdx(flatIdx);
-                            }}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              commitSelect(option);
-                            }}
-                          >
-                            <span className="ui-custom-select-option-label">{option.label}</span>
-                            {isSelected ? (
-                              <Check className="ui-custom-select-check" aria-hidden="true" />
-                            ) : null}
-                          </button>
-                        );
-                      })}
-                    </React.Fragment>
-                  ))}
+                  {renderOptions()}
                 </div>
               ) : null,
               document.body,

@@ -1,8 +1,9 @@
+import referenceData from './data/change-data.json';
 import { getBranchIndex } from '../ganzhi-foundation';
 import { isKe, isLiuchong, isLiuhe, isSheng } from './relations';
 type LiuyaoChangeRelation = '回头生' | '回头克' | '回头冲' | '化空' | '比和' | '化泄' | '化耗';
 export type LiuyaoFullChangeRelation = LiuyaoChangeRelation | '回头合';
-const wuxing = { 木: 1, 火: 1, 土: 1, 金: 1, 水: 1 };
+const wuxing = referenceData.wuxing;
 
 /**
  * 回头生克冲：动爻变出之爻对动爻本身的关系。
@@ -30,14 +31,12 @@ export function getLiuyaoChangeRelation(
     changedBranch,
     changedIsVoid,
   );
-  const relation = getLegacyLiuyaoChangeRelation(relations);
-  if (!relation) {
-    throw new Error(`动变五行关系无法判定：${originalWuxing}→${changedWuxing}`);
-  }
+  const relation = getPrimaryLiuyaoChangeRelation(relations);
+  if (!relation) throw new Error(`动变五行关系无法判定：${originalWuxing}→${changedWuxing}`);
   return relation;
 }
 
-export function getLegacyLiuyaoChangeRelation(relations: readonly LiuyaoFullChangeRelation[]) {
+export function getPrimaryLiuyaoChangeRelation(relations: readonly LiuyaoFullChangeRelation[]) {
   return relations.includes('化空') ? '化空' : relations.find((item) => item !== '回头合') ?? null;
 }
 
@@ -60,9 +59,7 @@ export function getLiuyaoChangeRelations(
   if (getBranchIndex(originalBranch) < 0 || getBranchIndex(changedBranch) < 0) {
     throw new Error(`六爻动变地支无效：${originalBranch || '空'}→${changedBranch || '空'}`);
   }
-  if (typeof changedIsVoid !== 'boolean') {
-    throw new Error('六爻变爻旬空标记必须是布尔值');
-  }
+  if (typeof changedIsVoid !== 'boolean') throw new Error('六爻变爻旬空标记必须是布尔值');
   const wuxingRelation: LiuyaoChangeRelation = isSheng(changedWuxing, originalWuxing)
     ? '回头生'
     : isKe(changedWuxing, originalWuxing)
@@ -84,36 +81,16 @@ export function getLiuyaoChangeRelations(
   return relations;
 }
 
-const LIUYAO_ADVANCING_CHANGE: Record<string, string> = {
-  亥: '子',
-  寅: '卯',
-  巳: '午',
-  申: '酉',
-  丑: '辰',
-  辰: '未',
-  未: '戌',
-};
+const LIUYAO_ADVANCING_CHANGE: Record<string, string> = referenceData.LIUYAO_ADVANCING_CHANGE;
 
-const LIUYAO_RETREATING_CHANGE: Record<string, string> = {
-  子: '亥',
-  卯: '寅',
-  午: '巳',
-  酉: '申',
-  辰: '丑',
-  未: '辰',
-  戌: '未',
-};
+const LIUYAO_RETREATING_CHANGE: Record<string, string> = referenceData.LIUYAO_RETREATING_CHANGE;
 
 /** 按《增删卜易》进神退神章明表判定，不按十二地支循环外推。 */
 export function getLiuyaoChangeDirection(
   originalBranch: string,
   changedBranch: string,
 ): '化进神' | '化退神' | null {
-  if (LIUYAO_ADVANCING_CHANGE[originalBranch] === changedBranch) {
-    return '化进神';
-  }
-  if (LIUYAO_RETREATING_CHANGE[originalBranch] === changedBranch) {
-    return '化退神';
-  }
+  if (LIUYAO_ADVANCING_CHANGE[originalBranch] === changedBranch) return '化进神';
+  if (LIUYAO_RETREATING_CHANGE[originalBranch] === changedBranch) return '化退神';
   return null;
 }

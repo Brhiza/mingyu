@@ -1,0 +1,6 @@
+{
+  "pillarLimits": [{"pillar":"year","start":0,"end":16,"title":"初限·早年阶段","label":"年","useBranch":true,"theme":"年柱主限：以年干、年支落宫观察早年家庭与学习议题。"},{"pillar":"month","start":17,"end":32,"title":"中前限·青年阶段","label":"月","useBranch":true,"theme":"月柱主限：以月干、月支落宫观察青年阶段的交往与事务发展。"},{"pillar":"day","start":33,"end":48,"title":"中后限·中年阶段","label":"日","theme":"日柱主限：以日干落宫观察中年阶段的个人事务。"},{"pillar":"hour","start":49,"end":80,"title":"末限·晚年阶段","label":"时","useDoor":true,"theme":"时柱主限：以时干及值使门落宫观察晚年阶段议题。"}],
+  "palaceWalk": {"clockwise":[1,8,3,4,9,2,7,6],"counterclockwise":[1,6,7,2,9,4,3,8],"title":"行限第{0}步（{1}）","theme":"九宫巡行运限：当值{0}，能量由该宫门星神干及奇仪克应主导。"},
+  "fushiAlternating": {"title":"符使交替第{0}段","theme":"符使交替十年分段：第{0}段由{1}的{2}气机作为阶段观察入口。"},
+  "limitations": {"pillarFourLimits":"四柱分限只反映人生不同年龄主干阶段的能量倾向与宏观节奏，不代表具体某一年的必然事件。","palaceWalk":"九宫巡行阶段卡依据洛书运限流布生成；外圈八宫循环，九个阶段中首宫会再次出现，需结合流年动态合参。","fushiAlternating":"本模型是值符宫与值使宫交替的十年分段；不等同于《奇门遁甲统宗》的六爻运限，也不表示真实卦爻推演。"}
+}

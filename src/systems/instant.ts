@@ -1,11 +1,12 @@
+import { sameJsonValue } from '../core/json-value';
 import type { z } from 'zod';
-import type { instantInput } from '../schema';
-import type { RuntimeContext } from '../runtime-context';
-import type { StaticDatasetLoader } from '../static-data';
-import { sameSavedBaziData } from './bazi/natal-facts';
-import { createTimezoneOffsetReader, formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './huangji/civil-time';
+import type { instantInput } from '../schemas/index';
+import type { RuntimeContext } from '../core/runtime-context';
+import type { StaticDatasetLoader } from '../data/loaders/static-data';
+import { createTimezoneOffsetReader, formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './shared/civil-time';
 import { formatNatalFlying } from './ziwei-flying';
 import { formatZiweiStarLabel } from './ziwei';
+import { astroDignityLabels } from './astrology/constants';
 import { buildMethodSituationDigest } from './situation-digest';
 import { formatAstroChartWarnings, formatAstroHouseSystem } from './prompt-format';
 import { formatPatternEvidence } from './bazi/pattern-evidence';
@@ -18,15 +19,16 @@ type Input = z.infer<typeof instantInput>;
 type Source = Pick<Input, 'type' | 'at' | 'timeStandard' | 'observer' | 'ziweiAlgorithm'>;
 const labels = { bazi: '八字', ziwei: '紫微', 'bazi-ziwei': '八字紫微', astrolabe: '西洋星盘', qizheng: '七政四余' } as const;
 
-async function calculateData(source: Source, currentTime: string, context?: RuntimeContext, legacyPrimaryVoidOnly = false) {
+async function calculateData(source: Source, currentTime: string, context?: RuntimeContext) {
   const timestamp = source.at ? Date.parse(source.at) : Math.floor(Date.parse(currentTime) / 1000) * 1000;
   const at = new Date(timestamp).toISOString(), observer = source.observer, standard = source.timeStandard ?? 'beijing';
   const useObserverClock = standard === 'true-solar' || source.type === 'astrolabe' || source.type === 'qizheng';
   const actualOffset = observer?.timeZoneId ? createTimezoneOffsetReader(observer.timeZoneId)(timestamp) : observer?.timezone;
   if (observer?.timeZoneId && observer.timezone !== undefined && Math.abs(actualOffset! - observer.timezone) > 1e-6) throw new Error('观测地点固定偏移与起盘时刻的 IANA 时区不一致。');
-  const offsetMinutes = timezoneOffsetMinutes(useObserverClock ? actualOffset! : 8, '即时盘仅支持整分钟 UTC 偏移。');
-  const timezone = offsetMinutes / 60;
-  const wall = getCivilDateTimeAtFixedOffset(new Date(timestamp + offsetMinutes * 60_000), 0);
+  const timezone = !useObserverClock ? 8
+    : observer?.timeZoneId ? actualOffset!
+      : timezoneOffsetMinutes(actualOffset!, '即时盘仅支持整分钟 UTC 偏移。') / 60;
+  const wall = getCivilDateTimeAtFixedOffset(new Date(timestamp), timezone);
   if (wall.year < 1900 || wall.year > 2100) throw new Error('即时盘支持当地 1900 至 2100 年。');
   const zone = { timezone, ...(useObserverClock && observer?.timeZoneId ? { timeZoneId: observer.timeZoneId } : {}) };
   const birth = { year: wall.year, month: wall.month, day: wall.day, clock: { kind: 'exact' as const, hour: wall.hour, minute: wall.minute, second: wall.second }, ...zone,
@@ -34,7 +36,7 @@ async function calculateData(source: Source, currentTime: string, context?: Runt
   let bazi: Awaited<ReturnType<typeof neutralBazi>> | undefined, ziwei: Awaited<ReturnType<typeof neutralZiwei>> | undefined;
   let astrolabe: Awaited<ReturnType<typeof neutralAstrolabe>> | undefined, qizheng: Awaited<ReturnType<typeof neutralQizheng>> | undefined;
   if (source.type === 'bazi' || source.type === 'bazi-ziwei') bazi = await neutralBazi(birth, context?.staticDataset);
-  if (source.type === 'ziwei' || source.type === 'bazi-ziwei') ziwei = await neutralZiwei(birth, source.ziweiAlgorithm, legacyPrimaryVoidOnly);
+  if (source.type === 'ziwei' || source.type === 'bazi-ziwei') ziwei = await neutralZiwei(birth, source.ziweiAlgorithm);
   if (source.type === 'astrolabe' || source.type === 'qizheng') {
     const location = { ...wall, ...zone, longitude: observer!.longitude, latitude: observer!.latitude! };
     if (source.type === 'astrolabe') astrolabe = await neutralAstrolabe(location, standard === 'true-solar');
@@ -62,7 +64,7 @@ async function neutralBazi(birth: Birth, staticDataset?: StaticDatasetLoader) {
     patternOverview: chart.patternOverview, patternEvidence: chart.patternEvidence, usefulBaseline: chart.usefulBaseline, climate: chart.climate, climateDecision: chart.climateDecision, usefulStrategy: chart.usefulStrategy,
     calculationClock: chart.basis.calculationClock, trueSolar: chart.basis.trueSolar ?? null };
 }
-async function neutralZiwei(birth: Birth, algorithm: Input['ziweiAlgorithm'], legacyPrimaryVoidOnly: boolean) {
+async function neutralZiwei(birth: Birth, algorithm: Input['ziweiAlgorithm']) {
   const clock = { year: birth.year, month: birth.month, day: birth.day, ...birth.clock, timezone: birth.timezone, timeZoneId: birth.timeZoneId, timeStandard: birth.timeStandard, longitude: birth.longitude };
   const resolved = resolveBirthClock(clock), corrected = await correctBirthClock(clock, resolved);
   const wall = getCivilDateTimeAtFixedOffset(new Date(corrected.timestamp), resolved.timezone);
@@ -78,7 +80,6 @@ async function neutralZiwei(birth: Birth, algorithm: Input['ziweiAlgorithm'], le
     timeIndex: effectiveIndex,
     gender: 'neutral',
     rules,
-    legacyPrimaryVoidOnly,
     solarTermMoment: { year: wall.year, month: wall.month, day: wall.day, hour: wall.hour, minute: wall.minute, second: wall.second },
   });
   const mapStar = (value: ZiweiStar) => ({
@@ -163,7 +164,8 @@ function render(data: Data, question: string) {
   const astro = data.astrolabe ? (() => {
     const chart = data.astrolabe, names = Object.fromEntries(chart.points.map((p) => [p.id, p.name]));
     const points = [...chart.points, ...chart.derived, ...chart.angles].map((p) => {
-      const dignity = 'dignity' in p && Array.isArray(p.dignity) && p.dignity.length ? `（${p.dignity.map((d: string) => ({ domicile: '入庙', exaltation: '耀升', detriment: '失势', fall: '落陷' } as Record<string, string>)[d] ?? d).join('、')}）` : '';
+      const dignity = 'dignities' in p && Array.isArray(p.dignities) && p.dignities.length
+        ? `（${p.dignities.map((kind: keyof typeof astroDignityLabels) => astroDignityLabels[kind] ?? kind).join('、')}）` : '';
       const retro = 'retrograde' in p && p.retrograde ? '（逆行）' : '';
       return `${p.name} ${p.sign}${p.degreeInSign.toFixed(2)}°${retro}${dignity} 第${p.house}宫`;
     }).join('\n');
@@ -196,14 +198,6 @@ export async function instant(input: Input, currentTime: string, context?: Runti
 export async function promptForSavedInstant(data: unknown, source: Source, question: string, context?: RuntimeContext) {
   if (!source.at) throw new Error('即时盘结果缺少原始起盘时刻。');
   const expected = await calculateData(source, source.at, context);
-  const matchesCurrent = sameSavedBaziData(data, expected, 1e-9);
-  if (!matchesCurrent) {
-    const historical = expected.qizheng
-      ? { ...expected, qizheng: (await import('./qizheng')).toBaselineQizhengNatal(expected.qizheng) }
-      : expected.ziwei ? await calculateData(source, source.at, context, true) : undefined;
-    if (!historical || !sameSavedBaziData(data, historical, 1e-9)) {
-      throw new Error('即时盘与起盘时刻或观测资料不一致。');
-    }
-  }
+  if (!sameJsonValue(data, expected, 1e-9)) throw new Error('即时盘与起盘时刻或观测资料不一致。');
   return render(expected, question);
 }

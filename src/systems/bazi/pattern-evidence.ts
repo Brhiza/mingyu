@@ -1,3 +1,5 @@
+import { pillarPositions as positions, pillarLabels as labels } from './pillar-labels';
+import tables from './data/pattern-evidence-tables.json';
 import { getTenStar } from '../ganzhi-foundation';
 import type { BaziPillar, PillarName } from './pillars';
 import { ordinaryPatternRuleFromLabel, type summarizePattern } from './pattern';
@@ -6,11 +8,9 @@ import { buildPatternPaths } from './pattern-paths';
 import { decideOrdinaryPattern } from './pattern-decision';
 
 type Pillars = Record<PillarName, BaziPillar>;
-const positions: PillarName[] = ['year', 'month', 'day', 'hour'];
-const labels: Record<PillarName, string> = { year: '年柱', month: '月柱', day: '日柱', hour: '时柱' };
-const pairs: Record<string, string> = { 甲: '己', 己: '甲', 乙: '庚', 庚: '乙', 丙: '辛', 辛: '丙', 丁: '壬', 壬: '丁', 戊: '癸', 癸: '戊' };
-const clashes: Record<string, string> = { 甲: '庚', 庚: '甲', 乙: '辛', 辛: '乙', 丙: '壬', 壬: '丙', 丁: '癸', 癸: '丁' };
-const controls: Record<string, string> = { 木: '土', 土: '水', 水: '火', 火: '金', 金: '木' };
+const pairs: Record<string, string> = tables.pairs;
+const clashes: Record<string, string> = tables.clashes;
+const controls: Record<string, string> = tables.controls;
 
 /** 透干可用性只供后续格局路径核验，不独自推导成败。 */
 export function buildPatternEvidence(pillars: Pillars, pattern: ReturnType<typeof summarizePattern>, commanderStem: string, strength?: string) {
@@ -32,7 +32,7 @@ export function buildPatternEvidence(pillars: Pillars, pattern: ReturnType<typeo
     const harmony = harmonies.filter((item) => item.participants.some((participant) => participant.position === position) && item.blocked);
     return { position, stem: pillar.gan, tenGod: pillar.tenGod, element: pillar.stemElement, rooted: rootFacts.length > 0,
       rootType: rootFacts.some((root) => root.stem === pillar.gan) ? '本根' : rootFacts.length ? '同类根' : '无根',
-      roots: structuredClone(rootFacts), monthControlled, ...(monthControlled ? { controller: principal } : {}), actionable, harmony, effective: actionable && harmony.length === 0 };
+      roots: rootFacts.map((root) => ({ ...root, clashSources: root.clashSources.map((clash) => ({ ...clash })) })), monthControlled, ...(monthControlled ? { controller: principal } : {}), actionable, harmony, effective: actionable && harmony.length === 0 };
   });
   const rule = 'ordinaryRule' in pattern ? pattern.ordinaryRule : ordinaryPatternRuleFromLabel(pattern.pattern);
   const target = rule && ['正官', '七杀', '正财', '偏财', '正印', '偏印', '食神', '伤官'].includes(rule) ? rule : undefined;

@@ -1,3 +1,4 @@
+import shadbalaData from './shadbala-tables.json';
 import { WEEKDAY_PLANET_RULERS as WEEKDAY_LORDS, CHALDEAN_PLANET_ORDER as HORA_ORDER } from '../astrology/constants';
 import { julianDayToTimestamp } from '../astronomy/ephemeris';
 import { createTimezoneOffsetReader, type CivilTimeZoneInput } from '../shared/civil-time';
@@ -7,27 +8,17 @@ import { ASHTAKAVARGA_PLANETS, type AshtakavargaPlanet as Planet } from './ashta
 import { GRAHA_DIGNITY_RULES, isMoolatrikona, RASHIS } from './constants';
 
 const PLANETS = ASHTAKAVARGA_PLANETS;
-export const SHADBALA_MINIMUM_VIRUPAS: Readonly<Record<Planet, number>> = {
-  sun: 390, moon: 360, mars: 300, mercury: 420, jupiter: 390, venus: 330, saturn: 300,
-};
+export const SHADBALA_MINIMUM_VIRUPAS: Readonly<Record<Planet, number>> = shadbalaData.SHADBALA_MINIMUM_VIRUPAS as Readonly<Record<Planet, number>>;
 
 const VARGA_DIGNITY_STRENGTH = [2, 4, 10, 15, 20] as const;
 const NATURAL_ORDER = ['saturn', 'mars', 'mercury', 'jupiter', 'venus', 'moon', 'sun'] as const;
-const MEAN_DAILY_MOTION = { mars: 0.524, mercury: 0.986, jupiter: 0.0831, venus: 0.986, saturn: 0.0335 };
+const MEAN_DAILY_MOTION = shadbalaData.MEAN_DAILY_MOTION;
 export const SHADBALA_VERSION = 'bphs-seven-grahas-v3' as const;
 // BPHS 27.4 assigns male, neuter and female planets to decanates 1–3.
-const DREKKANA = { sun: 0, moon: 2, mars: 0, mercury: 1, jupiter: 0, venus: 2, saturn: 1 };
-const V2_DREKKANA = { sun: 0, moon: 1, mars: 0, mercury: 2, jupiter: 0, venus: 1, saturn: 2 };
+const DREKKANA = shadbalaData.DREKKANA;
 
-const NATURAL_FRIENDS: Record<Planet, readonly Planet[]> = {
-  sun: ['moon', 'mars', 'jupiter'], moon: ['sun', 'mercury'], mars: ['sun', 'moon', 'jupiter'],
-  mercury: ['sun', 'venus'], jupiter: ['sun', 'moon', 'mars'], venus: ['mercury', 'saturn'],
-  saturn: ['mercury', 'venus'],
-};
-const NATURAL_ENEMIES: Record<Planet, readonly Planet[]> = {
-  sun: ['venus', 'saturn'], moon: [], mars: ['mercury'], mercury: ['moon'],
-  jupiter: ['mercury', 'venus'], venus: ['sun', 'moon'], saturn: ['sun', 'moon', 'mars'],
-};
+const NATURAL_FRIENDS: Record<Planet, readonly Planet[]> = shadbalaData.NATURAL_FRIENDS as Record<Planet, readonly Planet[]>;
+const NATURAL_ENEMIES: Record<Planet, readonly Planet[]> = shadbalaData.NATURAL_ENEMIES as Record<Planet, readonly Planet[]>;
 
 interface PlanetPosition {
   lon: number;
@@ -51,19 +42,13 @@ export interface ShadbalaInput {
   eclipseAtBirth?: 'solar' | 'lunar' | null;
 }
 
-const COVERAGE = [
-  'BPHS 七曜六力，1 Rupa = 60 Virupas。D1/D2/D3/D7/D9/D12/D30 采用本垣和五等友敌关系，临时友敌由 D1 确定。',
-  '宫位力用整宫，方向力用实际升降点与天顶天底。时间力按当地视太阳时计昼夜，以均太阳时 06:00 开日，年、月取公历首日主星。',
-  '太阳 Ayana（星历赤纬，23.45°标尺）与月亮 Paksha（日月距角÷3，0–60 Virupas）各以同一分量计入 Kala 和 Chesta。五星运动用相对均速与留逆近似。',
-  '相位力用有向角距离及特殊全相位。朔望近交点仅计交点负向凝视近似，交食接触窗内另扣受食曜 15 Virupas。',
-  'Drekkana v1 按男、女、中性曜顺序对应每座第一、第二、第三个 10°。行星战争、历元年/月主与传统五星运动中心公式未计。',
-];
+const COVERAGE = shadbalaData.COVERAGE;
 
 function clamp60(value: number): number {
   return Math.max(0, Math.min(60, value));
 }
 
-function positionalStrength(key: Planet, lon: number, sign: number, d9: number, signs: Record<Planet, number>, ascSign: number, legacy: boolean) {
+function positionalStrength(key: Planet, lon: number, sign: number, d9: number, signs: Record<Planet, number>, ascSign: number) {
   const rule = GRAHA_DIGNITY_RULES[key];
   const degree = lon % 30;
   const d7 = (sign + (sign % 2) * 6 + Math.floor(degree * 7 / 30)) % 12;
@@ -92,7 +77,7 @@ function positionalStrength(key: Planet, lon: number, sign: number, d9: number, 
       saptavargaja,
       ojhayugma: 15 * (Number(sign % 2 === evenSign) + Number(d9 % 2 === evenSign)),
       kendradi: [60, 30, 15][mod(sign - ascSign, 12) % 3],
-      drekkana: Math.floor(degree / 10) === (legacy ? V2_DREKKANA : DREKKANA)[key] ? 15 : 0,
+      drekkana: Math.floor(degree / 10) === (DREKKANA)[key] ? 15 : 0,
     },
     saptavargajaByVarga,
   };
@@ -118,18 +103,18 @@ function aspectVirupas(angle: number, special: readonly number[]): number {
   return clamp60(strength);
 }
 
-function timeLords({ julianDay, longitude, solarArc, zone }: ShadbalaInput, legacy: boolean) {
+function timeLords({ julianDay, longitude, solarArc, zone }: ShadbalaInput) {
   const localDay = julianDay + 0.5 + longitude / 360 - 6 / 24;
   const sunrise = solarArc?.sunrise ?? solarArc?.start;
-  const offsetAtSunrise = !legacy && sunrise !== undefined && zone?.timeZoneId
+  const offsetAtSunrise = sunrise !== undefined && zone?.timeZoneId
     ? createTimezoneOffsetReader(zone.timeZoneId)(Math.round(julianDayToTimestamp(sunrise)))
     : zone?.timezone ?? longitude / 15;
-  const day = legacy || sunrise === undefined ? localDay : sunrise + 0.5 + offsetAtSunrise / 24;
+  const day = sunrise === undefined ? localDay : sunrise + 0.5 + offsetAtSunrise / 24;
   const vara = WEEKDAY_LORDS[mod(Math.floor(day) + 1, 7)];
   const date = new Date(Math.floor(localDay - 2_440_588) * 86_400_000);
   const firstWeekday = mod(date.getUTCDay() - date.getUTCDate() + 1, 7);
   date.setUTCMonth(0, 1);
-  const hour = !legacy && solarArc
+  const hour = solarArc
     ? (solarArc.isDay ? 0 : 12) + Math.max(0, Math.min(11, Math.floor(12 * (julianDay - solarArc.start) / (solarArc.end - solarArc.start))))
     : Math.floor(mod(localDay, 1) * 24);
   const hora = HORA_ORDER[(HORA_ORDER.indexOf(vara) + hour) % 7];
@@ -139,8 +124,8 @@ function timeLords({ julianDay, longitude, solarArc, zone }: ShadbalaInput, lega
 // BPHS 27.12: three daylight lords followed by three night lords.
 const TRIBHAGA_LORDS = ['mercury', 'sun', 'saturn', 'moon', 'venus', 'mars'] as const;
 
-function tribhagaSegment({ julianDay, solarArc, apparentSolarHour }: ShadbalaInput, legacy: boolean) {
-  const lordAt = (index: number) => TRIBHAGA_LORDS[legacy ? (index + 3) % 6 : index];
+function tribhagaSegment({ julianDay, solarArc, apparentSolarHour }: ShadbalaInput) {
+  const lordAt = (index: number) => TRIBHAGA_LORDS[index];
   if (solarArc && julianDay >= solarArc.start && julianDay < solarArc.end) {
     const third = Math.min(2, Math.floor(3 * (julianDay - solarArc.start) / (solarArc.end - solarArc.start)));
     return { lord: lordAt((solarArc.isDay ? 0 : 3) + third), basis: 'apparent-sunrise-sunset-arc' as const };
@@ -186,7 +171,7 @@ function syzygyNodeProximity(input: ShadbalaInput) {
   return { kind: solar ? 'solar' : 'lunar', node } as const;
 }
 
-export function calculateShadbala(input: ShadbalaInput, legacyDepth = false, legacyClassical = legacyDepth) {
+export function calculateShadbala(input: ShadbalaInput) {
   const { planets, ascendant, midheaven, navamshaSigns } = input;
   const signs = Object.fromEntries(PLANETS.map((key) => [key, signOf(planets[key].lon)])) as Record<Planet, number>;
   const ascSign = signOf(ascendant);
@@ -199,7 +184,7 @@ export function calculateShadbala(input: ShadbalaInput, legacyDepth = false, leg
   // identify exact central alignment, or supply an explicit contact assessment.
   const exactAlignment = input.moonLatitude === 0 &&
     (distance(planets.sun.lon, planets.moon.lon) === 0 || distance(planets.sun.lon + 180, planets.moon.lon) === 0);
-  const eclipseKind = legacyDepth || (input.eclipseAtBirth === undefined && exactAlignment)
+  const eclipseKind = (input.eclipseAtBirth === undefined && exactAlignment)
     ? nodeProximity?.kind : input.eclipseAtBirth;
   const eclipse = eclipseKind ? { kind: eclipseKind, node: nearestNode } : null;
   const maleficMercury = signs.mercury === signs.sun || signs.mercury === signs.mars ||
@@ -210,19 +195,19 @@ export function calculateShadbala(input: ShadbalaInput, legacyDepth = false, leg
     sun: midheaven, moon: midheaven + 180, mars: midheaven, mercury: ascendant,
     jupiter: ascendant, venus: midheaven + 180, saturn: ascendant + 180,
   };
-  const lords = timeLords(input, legacyClassical);
-  const tribhaga = tribhagaSegment(input, legacyClassical);
+  const lords = timeLords(input);
+  const tribhaga = tribhagaSegment(input);
 
   const ranking = PLANETS.map((key) => {
     const { lon, dec, speed } = planets[key];
-    const { sthana, saptavargajaByVarga } = positionalStrength(key, mod(lon, 360), signs[key], navamshaSigns[key], signs, ascSign, legacyClassical);
+    const { sthana, saptavargajaByVarga } = positionalStrength(key, mod(lon, 360), signs[key], navamshaSigns[key], signs, ascSign);
     const kala = temporalStrength(key, dec, input.apparentSolarHour, phaseBala, benefic[key], lords, tribhaga.lord);
     const chesta = motionalStrength(key, speed, kala);
     const eclipsed = Boolean(
       eclipse &&
         ((key === 'sun' && eclipse.kind === 'solar') || (key === 'moon' && eclipse.kind === 'lunar')),
     );
-    const nodeAspect = nodeProximity && (!legacyDepth || !eclipsed)
+    const nodeAspect = nodeProximity
       ? aspectVirupas(mod(lon - input.nodes[nodeProximity.node], 360), GRAHA_DIGNITY_RULES[nodeProximity.node].specialAspects) / 4 : 0;
     const drik = PLANETS.reduce((sum, from) => {
       if (from === key) return sum;
@@ -252,15 +237,9 @@ export function calculateShadbala(input: ShadbalaInput, legacyDepth = false, leg
     ? '昼夜三分按当地实际日出日落弧长，采用含标准折射与太阳半径的上缘地平线。'
     : '当地日出日落弧未判定（如极昼、极夜或缺少弧段资料）。昼夜三分回退至视太阳时 06:00/18:00 近似。';
   return {
-    shadbalaVersion: legacyClassical ? 'bphs-seven-grahas-v2' as const : SHADBALA_VERSION,
-    drekkanaVersion: legacyClassical ? 'bphs-sex-order-v1' as const : 'bphs-sex-order-v2' as const,
-    coverage: legacyDepth ? [
-      COVERAGE[0],
-      COVERAGE[1],
-      'Ayana 按星历赤纬计算，太阳 Ayana 及月亮 Paksha 同时作为各自运动力。五星运动用相对均速与留逆近似。',
-      '相位力用有向角距离及特殊全相位，食相采用朔望及交点几何近似，食相期间计交点负向凝视并扣受食曜 15 Virupas。',
-      '昼夜三分力按视太阳时 06:00/18:00 等分。行星战争、历元年/月主与传统五星运动中心公式不在本口径内。',
-    ] : legacyClassical ? [...COVERAGE, tribhagaCoverage] : [
+    shadbalaVersion: SHADBALA_VERSION,
+    drekkanaVersion: 'bphs-sex-order-v2' as const,
+    coverage: [
       COVERAGE[0],
       '宫位力用整宫，方向力用实际升降点与天顶天底。日主与时主按实际日出日落推算，无昼夜弧时按均太阳时 06:00 开日，年、月取公历首日主星。',
       COVERAGE[2], COVERAGE[3],

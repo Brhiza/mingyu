@@ -1,19 +1,14 @@
+import natalEvidenceData from './natal-evidence-tables.json';
 import { detectPatternsIn, PATTERN_ORBS } from 'caelus';
 import { natalAspectRules } from './natal-aspects';
 
 type Point = { id: string; name: string; longitude: number; sign: string; signIndex: number; house: number; retrograde: boolean };
 type Aspect = { first: string; second: string; type: string; name: string; deviation: number; allowedOrb: number; strength: number };
 const mainIds = ['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'];
-const elementLabels = ['火', '土', '风', '水'];
-const modalityLabels = ['基本', '固定', '变动'];
-const patternLabels: Record<string, string> = { t_square: 'T字刑', grand_trine: '大三角', grand_cross: '大十字', yod: '上帝之指', kite: '风筝', mystic_rectangle: '神秘矩形', stellium_sign: '同星座星群', stellium_house: '同宫星群' };
-const required: Record<string, string[]> = {
-  t_square: ['opposition', 'square', 'square'], grand_trine: ['trine', 'trine', 'trine'],
-  grand_cross: ['opposition', 'opposition', 'square', 'square', 'square', 'square'],
-  yod: ['sextile', 'quincunx', 'quincunx'],
-  kite: ['opposition', 'sextile', 'sextile', 'trine', 'trine', 'trine'],
-  mystic_rectangle: ['opposition', 'opposition', 'sextile', 'sextile', 'trine', 'trine'],
-};
+const elementLabels = natalEvidenceData.elementLabels;
+const modalityLabels = natalEvidenceData.modalityLabels;
+const patternLabels: Record<string, string> = natalEvidenceData.patternLabels;
+const required: Record<string, string[]> = natalEvidenceData.required as Record<string, string[]>;
 export function natalEvidence(points: Point[], aspects: Aspect[]) {
   const main = mainIds.map((id) => points.find((point) => point.id === id));
   if (main.some((point) => !point)) throw new Error('十大星体不完整，无法计算本命分布与格局。');

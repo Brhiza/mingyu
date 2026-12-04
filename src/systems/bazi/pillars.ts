@@ -1,5 +1,7 @@
+import tables from './data/pillars-tables.json';
+import { pillarPositions as keys } from './pillar-labels';
 import { SolarTime } from 'tyme4ts';
-import { getCivilDateTimeAtFixedOffset } from '../huangji/civil-time';
+import { getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
 import { getDivinationTime, getMonthLeaderByZhongqi, getSolarTermName } from '../calendar';
 import { chinaDstAdvisory, correctBirthClock, resolveBirthClock } from '../birth-time';
 import {
@@ -22,22 +24,14 @@ import {
   getYearSixtyCycle,
   stepSixtyCycle,
 } from '../ganzhi-foundation';
-import type { StaticDatasetLoader } from '../../static-data';
+import type { StaticDatasetLoader } from '../../data/loaders/static-data';
 import { resolveBaziRules } from '../defaults';
 import { civilDayHour } from './civil-day-hour';
 import { getMonthCommanderAt, type BaziCommanderMode } from './season';
 import { buildNatalFacts } from './natal-facts';
-import { buildDayMasterStrength } from './strength';
-import { detectBaziSpecialPatterns } from './special-patterns';
-import { buildOrdinaryPattern, summarizePattern, type BaziPatternMode } from './pattern';
-import { buildTransformation } from './transformation';
-import { buildQuzhi } from './quzhi';
-import { buildCongEr } from './conger';
-import { buildExtremePattern } from './extreme';
-import { buildUsefulBaseline } from './useful-baseline';
-import { buildClimateCandidates, ensureClimateRulesLoaded } from './climate';
-import { resolveClimate } from './climate-decision';
-import { buildUsefulStrategy } from './useful-strategy';
+import type { BaziPatternMode } from './pattern';
+import { ensureClimateRulesLoaded } from './climate';
+import { buildNatalDirections, buildNatalPatterns } from './natal-analysis';
 import { buildPatternEvidence } from './pattern-evidence';
 import {
   calculateBaziShensha,
@@ -98,11 +92,7 @@ export interface BaziExtraPalaces {
   taiYuan: BaziPillar;
   taiXi: BaziPillar;
 }
-const keys: PillarName[] = ['year', 'month', 'day', 'hour'];
-const timePeriods = [
-  [0, 30], [2, 0], [4, 0], [6, 0], [8, 0], [10, 0], [12, 0],
-  [14, 0], [16, 0], [18, 0], [20, 0], [22, 0], [23, 30],
-] as const;
+const { timePeriods } = tables;
 
 function toBeijingSolarTime(timestamp: number) {
   const d = new Date(timestamp + 8 * 3_600_000);
@@ -159,8 +149,21 @@ function buildExtraPalaces(names: PillarNames, termTimestamp: number, dayMaster:
   };
 }
 
+const pillarFacts = new Map<string, BaziPillar>();
+
 /** 从四柱计算藏干、十神、纳音、旬空及十二长生；不包含旺衰或格局判断。 */
-export function buildPillarFact(name: string, dayMasterName: string, isDayMaster = false, earthRule?: EarthRule, legacyEarthRule = false): BaziPillar {
+export function buildPillarFact(name: string, dayMasterName: string, isDayMaster = false, earthRule?: EarthRule): BaziPillar {
+  const key = `${name}/${dayMasterName}/${isDayMaster}/${earthRule ?? ''}`;
+  let fact = pillarFacts.get(key);
+  if (!fact) {
+    fact = computePillarFact(name, dayMasterName, isDayMaster, earthRule);
+    if (pillarFacts.size >= 2048) pillarFacts.delete(pillarFacts.keys().next().value!);
+    pillarFacts.set(key, fact);
+  }
+  return { ...fact, hiddenStems: fact.hiddenStems.map((item) => ({ ...item })), voidBranches: [...fact.voidBranches] };
+}
+
+function computePillarFact(name: string, dayMasterName: string, isDayMaster: boolean, earthRule?: EarthRule): BaziPillar {
   getSixtyCycleIndex(name);
   const stem = name[0];
   const branch = name[1];
@@ -178,18 +181,18 @@ export function buildPillarFact(name: string, dayMasterName: string, isDayMaster
     voidBranches: getVoidBranches(name),
     lifeStage: getLifeStage(dayMasterName, branch, earthRule ? { earthRule } : undefined),
     selfLifeStage: getLifeStage(stem, branch, earthRule ? { earthRule } : undefined),
-    ...(isDayMaster && !legacyEarthRule && earthRule && earthRule !== 'follow-fire' ? { earthRule } : {}),
+    ...(isDayMaster && earthRule && earthRule !== 'follow-fire' ? { earthRule } : {}),
   };
 }
 
-export function buildPillarFacts(names: PillarNames, earthRule?: EarthRule, legacyEarthRule = false): Record<PillarName, BaziPillar> {
+export function buildPillarFacts(names: PillarNames, earthRule?: EarthRule): Record<PillarName, BaziPillar> {
   getSixtyCycleIndex(names.day);
   const dayMaster = names.day[0];
-  return Object.fromEntries(keys.map((key) => [key, buildPillarFact(names[key], dayMaster, key === 'day', earthRule, legacyEarthRule)])) as Record<PillarName, BaziPillar>;
+  return Object.fromEntries(keys.map((key) => [key, buildPillarFact(names[key], dayMaster, key === 'day', earthRule)])) as Record<PillarName, BaziPillar>;
 }
 
 /** 解析出生钟表和四柱边界，可用于只需要干支的计算。 */
-export async function resolveBaziPillarClock(birth: BaziBirth, rules?: BaziRules, options?: { legacyAsiaShanghaiDst?: boolean }) {
+export async function resolveBaziPillarClock(birth: BaziBirth, rules?: BaziRules) {
   if (!Number.isInteger(birth.year) || birth.year < 1900 || birth.year > 2100) throw new Error('出生年份须在 1900 至 2100 之间。');
   if (!birth.clock || !['exact', 'shichen'].includes(birth.clock.kind)) throw new Error('须提供明确时分秒或时辰。');
   if (birth.clock.kind === 'shichen' && birth.timeStandard === 'true-solar') throw new Error('真太阳时须提供精确出生时分秒。');
@@ -200,7 +203,7 @@ export async function resolveBaziPillarClock(birth: BaziBirth, rules?: BaziRules
     [hour, minute] = timePeriods[birth.clock.index]; second = 0;
   }
   const clock = { year: birth.year, month: birth.month, day: birth.day, hour, minute, second, calendar: birth.calendar, leapMonth: birth.leapMonth, timezone: birth.timezone, timeZoneId: birth.timeZoneId, applyChinaDst: birth.applyChinaDst, timeStandard: birth.timeStandard, longitude: birth.longitude };
-  const resolved = resolveBirthClock(clock, options);
+  const resolved = resolveBirthClock(clock);
   const chinaDstWarning = chinaDstAdvisory(clock);
   const { timestamp: corrected, correction: trueSolar } = await correctBirthClock(clock, resolved);
   const resolvedRules = resolveBaziRules(rules);
@@ -217,22 +220,14 @@ export async function resolveBaziPillarClock(birth: BaziBirth, rules?: BaziRules
   return { names, resolved, chinaDstWarning, trueSolar, resolvedRules, termTimestamp, calculationClock };
 }
 
-export async function calculateBaziPillars(birth: BaziBirth, gender?: 'male' | 'female', rules?: BaziRules, staticDataset?: StaticDatasetLoader, legacyEarthRule = false, options?: { legacyAsiaShanghaiDst?: boolean }) {
-  const { names, resolved, chinaDstWarning, trueSolar, resolvedRules, termTimestamp, calculationClock } = await resolveBaziPillarClock(birth, rules, options);
-  const pillars = buildPillarFacts(names, resolvedRules.earthRule, legacyEarthRule);
+export async function calculateBaziPillars(birth: BaziBirth, gender?: 'male' | 'female', rules?: BaziRules, staticDataset?: StaticDatasetLoader) {
+  const { names, resolved, chinaDstWarning, trueSolar, resolvedRules, termTimestamp, calculationClock } = await resolveBaziPillarClock(birth, rules);
+  const pillars = buildPillarFacts(names, resolvedRules.earthRule);
   const monthCommander = getMonthCommanderAt(termTimestamp, resolvedRules.commanderMode);
-  const strength = buildDayMasterStrength(pillars, monthCommander.stem);
-  const ordinaryPattern = buildOrdinaryPattern(pillars, monthCommander.stem);
-  const transformation = buildTransformation(pillars, strength);
-  const quzhi = buildQuzhi(pillars);
-  const conger = buildCongEr(pillars, strength, monthCommander.stem);
-  const extreme = buildExtremePattern(pillars, strength, monthCommander.stem, quzhi, conger);
-  const patternOverview = summarizePattern(ordinaryPattern, transformation, quzhi, conger, extreme, resolvedRules.patternMode,
-      resolvedRules.patternMode === 'special-first' ? detectBaziSpecialPatterns(pillars, strength) : undefined);
-  const usefulBaseline = buildUsefulBaseline(pillars, strength, patternOverview, transformation);
+  const { patternOverview, usefulBaseline, ...patterns } = buildNatalPatterns(pillars, monthCommander.stem, resolvedRules.patternMode);
   const climateRules = await ensureClimateRulesLoaded(staticDataset);
-  const climate = buildClimateCandidates(pillars, strength, patternOverview, getSolarTermName(termTimestamp), climateRules);
-  const climateDecision = resolveClimate(climate.candidates, usefulBaseline);
+  const directions = buildNatalDirections(pillars, { ...patterns, patternOverview, usefulBaseline },
+    monthCommander.stem, getSolarTermName(termTimestamp), climateRules);
   const extraPalaces = !resolvedRules.includeExtraPalaces
     ? undefined
     : buildExtraPalaces(names, termTimestamp, pillars.day.gan, resolvedRules.mingGongMethod, resolvedRules.earthRule);
@@ -248,20 +243,12 @@ export async function calculateBaziPillars(birth: BaziBirth, gender?: 'male' | '
     pillars,
     ...(extraPalaces ? { extraPalaces } : {}),
     natalFacts: buildNatalFacts(pillars, monthCommander.stem),
-    shensha: calculateBaziShensha(pillars, gender, undefined, {
-      yangRenMode: resolvedRules.yangRenMode,
-      kongWangMode: resolvedRules.kongWangMode,
-      shenshaBaseMode: resolvedRules.shenshaBaseMode,
-      xueTangMode: resolvedRules.xueTangMode,
-      tianYiMode: resolvedRules.tianYiMode,
-      tianGuanMode: resolvedRules.tianGuanMode,
-      hongYanMode: resolvedRules.hongYanMode,
-      tongZiMode: resolvedRules.tongZiMode,
-    }),
-    strength,
-    ordinaryPattern, transformation, quzhi, conger, extreme, patternEvidence: buildPatternEvidence(pillars, patternOverview, monthCommander.stem, strength.status),
+    shensha: calculateBaziShensha(pillars, gender, undefined, resolvedRules),
+    ...patterns,
+    patternEvidence: buildPatternEvidence(pillars, patternOverview, monthCommander.stem, patterns.strength.status),
     patternOverview,
-    usefulBaseline, climate, climateDecision, usefulStrategy: buildUsefulStrategy(pillars, strength, patternOverview, monthCommander.stem, climateDecision),
+    usefulBaseline,
+    ...directions,
     monthCommander,
   };
 }

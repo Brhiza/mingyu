@@ -1,12 +1,15 @@
-import { SolarDay, SolarTerm, SolarTime } from 'tyme4ts';
+import reference from './almanac/data/almanac-reference.json';
+import { SolarDay, SolarTime } from 'tyme4ts';
 import type { z } from 'zod';
-import type { almanacInput } from '../schema';
-import type { RuntimeContext } from '../runtime-context';
-import { sameJsonValue } from '../json-value';
-import { formatSchoolGuidance, type SchoolGuidanceEntry } from '../prompt-selection';
+import type { almanacInput } from '../schemas/index';
+import type { RuntimeContext } from '../core/runtime-context';
+import { formatSections, indexBy, fillTemplate } from './shared/declarative';
+
+import { sameJsonValue } from '../core/json-value';
+import { formatSchoolGuidance, type SchoolGuidanceEntry } from '../prompt/prompt-selection';
 import { evaluateAlmanacSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
 import { buildMethodSituationDigest } from './situation-digest';
-import { formatClassicExcerpts, selectAlmanacClassics } from './classics';
+import { formatClassicExcerpts, selectAlmanacClassics } from './classics/index';
 import { participantProfile } from './almanac/participants';
 import { assessAlmanacTaboos, classifyAlmanacGodSource, collectFolkTabooGods, getAlmanacSolarDayGods } from './almanac/gods';
 import {
@@ -30,19 +33,10 @@ import { lunarDateDiscrepancy } from './birth-time';
 
 type Input = z.infer<typeof almanacInput>;
 type Source = Pick<Input, 'topic' | 'customKeyword' | 'startDate' | 'endDate' | 'page' | 'participants' | 'includeBaziMatch' | 'screeningMode' | 'includeMoonPhase' | 'weekendPreference' | 'timePreferences' | 'prompt'>;
-const schoolGuidance: Record<'xiejibianfang' | 'tongshu', SchoolGuidanceEntry> = {
-  xiejibianfang: { label: '协纪辨方书', task: '依建除十二神、月令四时及正统宜忌条例核对吉凶宜忌，优先辨别四离四绝与岁破月破。', basis: '《钦定协纪辨方书》建除、神煞与正统择日例' },
-  tongshu: { label: '民间通书', task: '结合通书常见宜忌条目、二十八宿、九星及民间避忌，对照实际事项与时辰可用性。', basis: '民间通书宜忌、二十八宿与彭祖百忌' },
-};
+const schoolGuidance: Record<'xiejibianfang' | 'tongshu', SchoolGuidanceEntry> = reference.schoolGuidance;
 
-const topics: Record<Input['topic'], { label: string; keywords: readonly string[] }> = {
-  move: { label: '搬家入宅', keywords: ['入宅', '移徙'] }, marriage: { label: '订婚结婚', keywords: ['嫁娶', '纳采', '订盟'] },
-  opening: { label: '开业启动', keywords: ['开市'] }, contract: { label: '签约合作', keywords: ['交易', '立券'] },
-  travel: { label: '出行赴任', keywords: ['出行', '赴任'] }, medical: { label: '就医手术', keywords: ['求医', '治病'] },
-  study: { label: '考试学习', keywords: ['入学'] }, burial: { label: '安葬修坟', keywords: ['安葬', '修坟', '启钻', '立碑', '入殓', '移柩', '成服', '除服'] },
-  renovation: { label: '修造动土', keywords: ['修造', '动土', '竖柱', '上梁', '盖屋', '起基'] }, custom: { label: '自定义事项', keywords: [] },
-};
-const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+const topics: Record<Input['topic'], { label: string; keywords: readonly string[] }> = reference.topics;
+const weekdays = reference.weekdays;
 function match(recommends: string[], avoids: string[], keywords: readonly string[]) {
   const support = recommends.filter((item) => keywords.some((keyword) => item.includes(keyword)));
   const caution = avoids.filter((item) => keywords.some((keyword) => item.includes(keyword)));
@@ -68,9 +62,9 @@ async function calculateData(source: Source, context?: RuntimeContext) {
   const moonPhaseAt = input.includeMoonPhase ? (await import('./astronomy/moon-phase-evidence')).createAlmanacMoonPhaseReader() : undefined;
   const lunarAt = createLunarDateReader(), jieAt = createActiveJieReader(), nineStarAt = createSolarDayNineStarReader();
   const hourPreferences = SHICHEN_BRANCHES.map((branch) => ({
-    withinWorkHours: !timePreferences.includes('work-hours') || '巳午未申'.includes(branch),
+    withinWorkHours: !timePreferences.includes('work-hours') || reference.preferenceBranches['work-hours'].includes(branch),
     preferredTime: (!timePreferences.includes('morning') && !timePreferences.includes('afternoon'))
-      || (timePreferences.includes('morning') && '辰巳午'.includes(branch)) || (timePreferences.includes('afternoon') && '未申酉'.includes(branch)),
+      || (timePreferences.includes('morning') && reference.preferenceBranches.morning.includes(branch)) || (timePreferences.includes('afternoon') && reference.preferenceBranches.afternoon.includes(branch)),
   }));
   const hourReasons = new Map(SHICHEN_BRANCHES.slice(0, 12).map((branch) => [branch, participantScreeningReasons(branch, participants, 'hour')]));
   const dayReasons = new Map<string, ReturnType<typeof participantScreeningReasons>>();
@@ -157,7 +151,10 @@ type Data = Awaited<ReturnType<typeof calculateData>>;
 function render(data: Data, question: string, options: Input['prompt']) {
   const matchText = (fact: Data['days'][number]['match']) => `宜项命中${fact.support.join('、') || '无'}；忌项命中${fact.caution.join('、') || '无'}${fact.restriction ? `；${fact.restriction}` : ''}`;
   const requested = options?.dates;
-  if (requested?.some((date) => !data.days.some((day) => day.date === date))) throw new Error(data.page ? '提示词日期须在当前结果页内。' : '提示词日期须在原始结果范围内。');
+  if (requested) {
+    const dates = indexBy(data.days, ({ date }) => date);
+    if (requested.some((date) => !dates.has(date))) throw new Error(data.page ? '提示词日期须在当前结果页内。' : '提示词日期须在原始结果范围内。');
+  }
   const selected = requested ? data.days.filter((day) => requested.includes(day.date)) : data.days;
   const view = requested ? {
     ...data,
@@ -233,29 +230,41 @@ function render(data: Data, question: string, options: Input['prompt']) {
           },
         ),
         '典籍片段',
-        { showEmptyNote: true, emptyNote: '当前所选日期范围未命中已录建除典籍条目；请以实算逐日宜忌与神煞为准。' },
+        { showEmptyNote: true, emptyNote: reference.classicFallback },
       )
     : '';
   const rec = view.recommendations;
-  const recommendationText = [
-    `【综合择日分级与吉时推荐】`,
+  const recommendationLines = [
     `优选日期（${rec.preferredDays.length}天）：${rec.preferredDays.slice(0, 5).map((d) => `${d.date}（${d.weekday}，${d.dayOfficer}日，${d.huangdao ? '黄道' : '黑道'}${d.keyAuspiciousGods.length ? `，吉神${d.keyAuspiciousGods.join('、')}` : ''}；推荐时辰：${d.bestHours.map((h) => `${h.name}${h.huangdao ? '〔黄道〕' : ''}`).join('、') || '无'}）`).join('；') || '无'}`,
     `次选日期（${rec.secondaryDays.length}天）：${rec.secondaryDays.slice(0, 5).map((d) => `${d.date}（${d.weekday}，${d.dayOfficer}日；可用时辰：${d.bestHours.map((h) => h.name).join('、') || '无'}）`).join('；') || '无'}`,
     `慎用日期（${rec.cautionDays.length}天）：${rec.cautionDays.slice(0, 5).map((d) => `${d.date}${d.majorTabooGods.length ? `（犯${d.majorTabooGods.join('、')}）` : ''}`).join('、') || '无'}`,
     rec.rule,
-  ].join('\n');
-  const digestLines = buildMethodSituationDigest('almanac', view, question);
-  const text = [`【黄历择日基础资料】\n事项：${data.topicLabel}${data.input.customKeyword ? `（${data.input.customKeyword}）` : ''}；匹配关键词：${data.keywords.join('、')}。计算范围：${data.input.startDate}至${data.input.endDate}；${pageText}提示词列出${selected.length}天${requested ? `，其余${data.days.length - selected.length}天未列入` : data.page ? '（本页全部日期）' : '（全部日期）'}。周末偏好：${{ any: '不限', prefer: '优先周末', avoid: '避开周末' }[data.preferences.weekendPreference]}；时段偏好：${data.preferences.timePreferences.map((value) => ({ 'work-hours': '工作时间', morning: '上午优先', afternoon: '下午优先' })[value]).join('、') || '不限'}。`,
-    digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    recommendationText,
-    ...(mode === 'compact' ? [`【简版说明】\n保留所选全部日期和每个时辰的初筛状态及偏好标记；未展开时辰宜忌、限制原因和传统历注，不能据此断定时辰适宜。须与当日初筛一并核对，不得推测未列原因。北京时间时段：${selected[0].hours.map((hour) => `${hour.name}${hour.range}`).join('、')}。可用 prompt.dates 选择日期，或以 prompt.detailMode=full 展开完整提示词；完整资料见结构化结果。`] : []),
-    `【逐日及时辰】\n${days.join('\n')}`,
-    `【参与人地支关系】\n${participantText.join('\n') || '未提供参与人，不作个人化关系判断。'}\n将各候选日支或时支与上表同名地支对应，保留不同时段的条件。`,
-    formatSchoolAlgorithmSection(evaluateAlmanacSchoolAlgorithms(view, options?.schools)),
-    schools,
-    classics,
-    `【限制与任务】\n${view.limitations.join('\n')}\n${data.page ? '只比较本页所列日期，其他日期需继续获取；' : ''}请逐日说明支持、限制与尚缺资料，不能将关键词未命中称为适宜，也不能忽视宜忌同时命中。`,
-    `【问题】\n${question}`].filter(Boolean).join('\n\n');
+  ];
+  const custom = data.input.customKeyword;
+  const basis = fillTemplate(reference.basis, {
+    topic: data.topicLabel + (custom ? `（${custom}）` : ''), keywords: data.keywords.join('、'),
+    start: data.input.startDate, end: data.input.endDate, page: pageText, count: selected.length,
+    selection: requested ? `，其余${data.days.length - selected.length}天未列入` : data.page ? '（本页全部日期）' : '（全部日期）',
+    weekend: reference.weekendPreferences[data.preferences.weekendPreference],
+    time: data.preferences.timePreferences.map((value) => reference.timePreferences[value]).join('、') || '不限',
+  });
+  const text = formatSections([
+    { title: '黄历择日基础资料', lines: [basis] },
+    { title: '局势要点', lines: buildMethodSituationDigest('almanac', view, question) },
+    { title: '综合择日分级与吉时推荐', lines: recommendationLines },
+    { title: '简版说明', lines: [mode === 'compact' && fillTemplate(reference.compact, {
+      hours: selected[0].hours.map(({ name, range }) => name + range).join('、'),
+    })] },
+    { title: '逐日及时辰', lines: days },
+    { title: '参与人地支关系', lines: [
+      participantText.join('\n') || '未提供参与人，不作个人化关系判断。',
+      '将各候选日支或时支与上表同名地支对应，保留不同时段的条件。',
+    ] },
+    { lines: [formatSchoolAlgorithmSection(evaluateAlmanacSchoolAlgorithms(view, options?.schools))] },
+    { lines: [schools] }, { lines: [classics] },
+    { title: '限制与任务', lines: [...view.limitations, (data.page ? '只比较本页所列日期，其他日期需继续获取；' : '') + reference.task] },
+    { lines: [`【问题】\n${question}`] },
+  ]);
   return { text };
 }
 export async function almanac(input: Input, context?: RuntimeContext) {
@@ -263,72 +272,10 @@ export async function almanac(input: Input, context?: RuntimeContext) {
   const lunarWarnings = [...new Set(data.days.map((day) => day.lunarDateWarning).filter((w): w is string => Boolean(w)))];
   return { data, summary: { title: '黄历择日', lines: [`事项：${data.topicLabel}`, data.page ? `本页：${data.days.length} / ${data.page.total} 天；${data.page.nextOffset === null ? '最后一页' : `下一页偏移 ${data.page.nextOffset}`}` : `日期：${data.days.length} 天`, `参与人：${data.participants.length} 位`, ...lunarWarnings] }, prompt: render(data, input.question, input.prompt) };
 }
-function toHistoricalAlmanac(expected: Data) {
-  const strict = expected.input.screeningMode === 'strict';
-  const fourTerminations = new Map<string, string>();
-  for (let year = Number(expected.input.startDate.slice(0, 4)); year <= Number(expected.input.endDate.slice(0, 4)); year++) {
-    for (const index of [3, 9, 15, 21]) {
-      const term = SolarTerm.fromIndex(year, index), time = getSolarTermTime(term);
-      const previous = new Date(Date.UTC(time.getYear(), time.getMonth() - 1, time.getDay() - 1));
-      fourTerminations.set(previous.toISOString().slice(0, 10), term.getName());
-    }
-  }
-  const days = expected.days.map((day) => {
-    const fourTermination = fourTerminations.get(day.date) ?? null;
-    const restriction = strict ? '严格初筛列为传统限制' : '当前预设事项列为传统限制';
-    const seasonal = [
-      ...(fourTermination ? [`四绝（${fourTermination}前一日）：${restriction}`] : []),
-      ...(day.gods.some(({ name }) => name === '四离') ? [`四离：${restriction}`] : []),
-    ];
-    const reasons = day.screening.reasons.filter(({ source }) => source !== '四离四绝' && source !== '主要大煞');
-    const baseCount = Number(Boolean(day.match.caution.length)) + Number(Boolean(day.match.restriction));
-    const major = day.taboos.filter(({ source }) => source === '主要大煞').map(({ name }) => name);
-    reasons.splice(baseCount, 0,
-      ...((expected.input.topic !== 'custom' || strict) ? seasonal.map((text) => ({ source: '四离四绝' as const, text, strength: '明确限制' as const })) : []),
-      ...(strict && major.length ? [{ source: '主要大煞' as const, text: major.join('、'), strength: '明确限制' as const }] : []));
-    const status = reasons.some(({ strength }) => strength === '明确限制') ? '有明确限制' as const
-      : reasons.length ? '需要核对' as const : '未见已列限制' as const;
-    return { ...day, fourTermination, screening: { ...day.screening, status, reasons } };
-  });
-  return {
-    ...expected,
-    recommendations: buildAlmanacRecommendations(days),
-    days: days.map(({ taboos: _taboos, gods, hours, ...day }) => ({
-      ...day, gods: gods.map(({ adjacentTerm: _term, ...god }) => god),
-      hours: hours.map(({ nayin: _nayin, ...hour }) => hour),
-    })),
-  };
-}
-
 export async function promptForSavedAlmanac(data: unknown, source: Source, question: string, options?: Input['prompt'], context?: RuntimeContext) {
   const expected = await calculateData(source, context);
-  if (!sameJsonValue(data, expected)) {
-    const saved = data as Partial<Data> | null;
-    const mismatch = () => new Error('黄历结果与原始资料不一致。');
-    if (!sameJsonValue(saved?.input, expected.input) || !sameJsonValue(saved?.page, expected.page)
-      || !Array.isArray(saved?.days) || saved.days.length !== expected.days.length
-      || !saved.days.every((day, index) => day?.date === expected.days[index].date
-        && sameJsonValue(day.ganzhi, expected.days[index].ganzhi))
-      || !sameJsonValue(saved.participants, expected.participants)) throw mismatch();
-    if (!sameJsonValue(data, toHistoricalAlmanac(expected))) {
-      if (source.screeningMode !== 'strict') throw mismatch();
-      const oldScreening = toLegacyHourScreening(expected);
-      if (!sameJsonValue(data, oldScreening) && !sameJsonValue(data, toHistoricalAlmanac(oldScreening))) throw mismatch();
-    }
-  }
+  if (!sameJsonValue(data, expected)) throw new Error('黄历结果与原始资料不一致。');
   const fallback = source.prompt ? { ...source.prompt, includeClassics: false } : undefined;
   return render(expected, question, options ?? fallback);
 }
 
-function toLegacyHourScreening(expected: Data): Data {
-  const { participants } = expected;
-  const days = expected.days.map((day) => {
-    const hours = day.hours.map((hour, index) => ({ ...hour, screening: screenAlmanac(hour.match, SHICHEN_BRANCHES[index], participants, { scope: 'hour' }) }));
-    const noUsableHours = !hours.some((hour) => hour.preference.withinWorkHours && hour.screening.status !== '有明确限制');
-    const screening = screenAlmanac(day.match, day.ganzhi.day[1], participants, { scope: 'day', strict: true, taboos: day.taboos,
-      noUsableHours: noUsableHours ? '条件提示' : false,
-      ...(day.jieBoundary ? { boundary: `${day.jieBoundary.name} ${day.jieBoundary.time}交节，需核对具体时刻` } : {}) });
-    return { ...day, hours, screening };
-  });
-  return { ...expected, days, recommendations: buildAlmanacRecommendations(days) };
-}

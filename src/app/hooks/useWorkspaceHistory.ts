@@ -1,9 +1,10 @@
 import { toast } from '../../components/ui/toast';
+import { runCurrentResultAction } from './runCurrentResultAction';
 import {
-  deleteCompatibilityRecord, deleteDivinationRecord, type CompatibilityRecord,
+  withCaseRecordsWriteLock, deleteCompatibilityRecord, deleteDivinationRecord, type CompatibilityRecord,
   type DivinationRecord,
-} from '../../v2-ui/cases-store';
-import { type AgentChatSession } from '../../web-agent-storage';
+} from '../../web/workspace/cases-store';
+import { type AgentChatSession } from '../../web/web-agent-storage';
 import type { useWorkspaceResultState } from './useWorkspaceResultState';
 import type { useWorkspaceDialogs } from './useWorkspaceDialogs';
 import type { useWorkspaceNavigation } from './useWorkspaceNavigation';
@@ -17,7 +18,7 @@ export function useWorkspaceHistory(
     'resultOpenGeneration'
   >,
   dialogs: Pick<ReturnType<typeof useWorkspaceDialogs>,
-    'setShiyueRestorePayload'
+    'setCustomOracleRestorePayload'
   >,
   navigation: Pick<ReturnType<typeof useWorkspaceNavigation>,
     'selectDivinationMethod' | 'navigateToRoute'
@@ -42,24 +43,16 @@ export function useWorkspaceHistory(
   const { setStoreRevision } = casesStore;
 
   const restoreContext = { route, navigation, dialogs, results, resultOpenGeneration };
-  const handleSelectHistoryDivination = async (record: DivinationRecord) => {
-    const generation = resultOpenGeneration.begin();
-    try {
+  const handleSelectHistoryDivination = (record: DivinationRecord) =>
+    runCurrentResultAction(resultOpenGeneration, '恢复占卜历史失败，请稍后重试。', async (token) => {
       const { restoreWorkspaceDivination } = await import('./useWorkspaceResultActions');
-      await restoreWorkspaceDivination(restoreContext, record, generation);
-    } catch {
-      if (resultOpenGeneration.isCurrent(generation)) toast.error('恢复占卜历史失败，请稍后重试。');
-    }
-  };
-  const handleSelectHistoryCompatibility = async (record: CompatibilityRecord) => {
-    const generation = resultOpenGeneration.begin();
-    try {
+      await restoreWorkspaceDivination(restoreContext, record, token);
+    });
+  const handleSelectHistoryCompatibility = (record: CompatibilityRecord) =>
+    runCurrentResultAction(resultOpenGeneration, '恢复合盘历史失败，请稍后重试。', async (token) => {
       const { restoreWorkspaceCompatibility } = await import('./useWorkspaceResultActions');
-      await restoreWorkspaceCompatibility(restoreContext, record, generation);
-    } catch {
-      if (resultOpenGeneration.isCurrent(generation)) toast.error('恢复合盘历史失败，请稍后重试。');
-    }
-  };
+      await restoreWorkspaceCompatibility(restoreContext, record, token);
+    });
 
   const handleDeleteHistoryRecord = async (
     kind: 'divination' | 'instant' | 'compatibility' | 'chat',
@@ -70,7 +63,7 @@ export function useWorkspaceHistory(
         await handleAgentDeleteSession(id);
         return;
       }
-      if (kind === 'compatibility') deleteCompatibilityRecord(id);
+      if (kind === 'compatibility') await withCaseRecordsWriteLock(() => deleteCompatibilityRecord(id));
       else await deleteDivinationRecord(id);
       setStoreRevision((n) => n + 1);
     } catch {

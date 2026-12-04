@@ -1,0 +1,106 @@
+{
+  "HORARY_SCHOOL_LABELS": {"lilly":{"label":"William Lilly 古典卜卦派（严守审盘警示与接纳成事）","task":"严格按古典审盘警示、合根性、月亮空亡、尊贵分与入相/光线传递/互容分步裁断成败。","basis":"William Lilly《Christian Astrology》雷格蒙塔努斯古典卜卦体系"},"modern-horary":{"label":"现代实务卜卦派（重事件流向与心理阻滞剖析）","task":"以古典七星与宫位为骨架，重点结合月亮过去/未来相位、焦伤逆行压力及现实阻碍给出可执行调整建议。","basis":"现代实务卜卦（整合古典尊贵度与现实动因流向）"}},
+  "SIGN_ELEMENT": {
+    "aries": "fire",
+    "leo": "fire",
+    "sagittarius": "fire",
+    "taurus": "earth",
+    "virgo": "earth",
+    "capricorn": "earth",
+    "gemini": "air",
+    "libra": "air",
+    "aquarius": "air",
+    "cancer": "water",
+    "scorpio": "water",
+    "pisces": "water"
+  },
+  "PLANET_TEMPERAMENT_ELEMENT": {
+    "sun": ["fire"],
+    "mars": ["fire"],
+    "saturn": ["earth"],
+    "jupiter": ["air"],
+    "mercury": ["earth","air"],
+    "moon": ["water"],
+    "venus": ["water"]
+  },
+  "TRIPLICITY_RULERS": {
+    "fire": ["sun","jupiter","saturn"],
+    "earth": ["venus","moon","mars"],
+    "air": ["saturn","mercury","jupiter"],
+    "water": ["venus","mars","moon"]
+  },
+  "HOUSE_TOPIC_ZH": {
+    "1": "第1宫（自身/健康状态/问卜者处境）",
+    "2": "第2宫（财运/动产/随身失物）",
+    "3": "第3宫（兄弟手足/短途出行/文书消息）",
+    "4": "第4宫（田宅房产/父母/失物归宿/根基结局）",
+    "5": "第5宫（子女/恋爱桃花/投机娱乐）",
+    "6": "第6宫（疾病健康/下属雇员/日常劳务）",
+    "7": "第7宫（婚姻伴侣/合作谈判/对手他人）",
+    "8": "第8宫（他人钱财/遗产债务/深层危机）",
+    "9": "第9宫（高等学业/远行海外/官司法律/信仰）",
+    "10": "第10宫（事业名望/官禄上司/关键抉择）",
+    "11": "第11宫（贵人朋友/社群愿望/事业收益）",
+    "12": "第12宫（隐秘暗疾/小人是非/封闭场所）"
+  },
+  "DEFAULT_HORARY_ORBS": {
+    "conjunction": 8,
+    "sextile": 6,
+    "square": 7,
+    "trine": 8,
+    "opposition": 8
+  },
+  "PTOLEMAIC_ASPECTS": [
+    {"name":"conjunction","deg":0},
+    {"name":"sextile","deg":60},
+    {"name":"square","deg":90},
+    {"name":"trine","deg":120},
+    {"name":"opposition","deg":180}
+  ],
+  "ASPECT_NAME_ZH": {
+    "conjunction": "合相 (0°)",
+    "sextile": "六合 (60°)",
+    "square": "四分 (90°)",
+    "trine": "三分 (120°)",
+    "opposition": "对冲 (180°)"
+  },
+  "ELEMENT_ZH": {
+    "fire": "火象",
+    "earth": "土象",
+    "air": "风象",
+    "water": "水象"
+  },
+  "maxAcceleration": {
+    "sun": 0.003,
+    "moon": 3,
+    "mercury": 0.6,
+    "venus": 0.25,
+    "mars": 0.1,
+    "jupiter": 0.04,
+    "saturn": 0.025
+  },
+  "dignityZhMap": {
+    "rulership": "庙(+5)",
+    "exaltation": "旺(+4)",
+    "triplicity": "三分(+3)",
+    "term": "界(+2)",
+    "face": "面(+1)"
+  },
+  "HOUSE_SYSTEM_ZH": {
+    "regiomontanus": "雷格蒙塔努斯",
+    "alcabitius": "阿尔卡比图斯",
+    "whole_sign": "整宫制"
+  },
+  "ANGULARITY_ZH": {
+    "angular": "角宫",
+    "succedent": "续宫",
+    "cadent": "果宫"
+  },
+  "PHASE_ZH": {
+    "applying": "入相",
+    "separating": "出相",
+    "exact": "精确"
+  },
+  "strictures": {"saturn_h1":"土星落第1宫：问卜者自身背负顾虑或推进迟滞","saturn_h7":"土星落第7宫：古典「占星师警示」（对方/合作方存障碍或判断易偏）"},
+  "limitations": ["月亮事件以所在星座的进入至离开为搜索窗。传光以古典五相位连续成相为依据，在途传光的两端须在起卦容许度内，并核对相关星体停驻与换座。","严格采用古典七星（日月水金火木土）与传统尊贵体系，不混入现代三王星主宰。","追问沿用原起卦时刻盘面，禁止为同一事项反复起卦。"]
+}

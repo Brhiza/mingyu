@@ -1,0 +1,28 @@
+{
+  "tripletRules": {
+    "different": {"nameZh":"不同","grade":"上上","meaningZh":"六种点数各见一次，各有其位，宜整合多方条件。"},
+    "five": {"nameZh":"五子","grade":"上上","meaningZh":"五面同点，局势归于一处，宜把握已成形的主线。"},
+    "he-qiao": {"nameZh":"合巧","grade":"上中","meaningZh":"四面同点，余两面相加与之相应，宜留意互补条件。"},
+    "fen-xiang": {"nameZh":"分相","grade":"上中","meaningZh":"两种点数各成三面，两势并立，宜厘清分工。"},
+    "ma-jun": {"nameZh":"马军","grade":"上中","meaningZh":"六面齐成两组顺连，宜按次序推进。"},
+    "yao-er-san": {"nameZh":"幺二三","grade":"上中","meaningZh":"一二三点各见两面，宜从起步到衔接依次落实。"},
+    "dui-zi": {"nameZh":"对子","grade":"中平","meaningZh":"副中见文对、武对或至尊对，有相应之处，可从已知助力着手。"},
+    "er-san-kao": {"nameZh":"二三靠","grade":"中平","meaningZh":"二三点多处相靠，局中有可借之力，宜待条件齐备。"},
+    "zheng-kuai": {"nameZh":"正快","grade":"下下","meaningZh":"恰有三面同点，其余三面合计至少十四点。"},
+    "scattered": {"nameZh":"散局","grade":"待机慎行","meaningZh":"六面分布未成计开副型，宜审清条件再行动。"}
+  },
+  "tripletOpenings": {
+    "different": 6,
+    "five": 5,
+    "he-qiao": 4,
+    "fen-xiang": 3,
+    "ma-jun": 3,
+    "yao-er-san": 3,
+    "dui-zi": 3,
+    "er-san-kao": 3,
+    "zheng-kuai": 1,
+    "scattered": 0
+  },
+  "drawMethods": {"random":"洗牌后不放回抽取","manual":"按牌位手工录入","interactive":"界面逐张亲手选牌"},
+  "martialPairs": [[23,"杂九对"],[25,"杂八对"],[27,"杂七对"],[29,"杂五对"]]
+}

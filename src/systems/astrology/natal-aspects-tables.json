@@ -1,0 +1,15 @@
+{
+  "natalAspectRules": [
+    {"type":"conjunction","label":"合相","angle":0,"orb":8},
+    {"type":"sextile","label":"六合","angle":60,"orb":6},
+    {"type":"square","label":"刑相","angle":90,"orb":7},
+    {"type":"trine","label":"拱相","angle":120,"orb":8},
+    {"type":"opposition","label":"冲相","angle":180,"orb":8},
+    {"type":"semi-sextile","label":"半六合","angle":30,"orb":2},
+    {"type":"semi-square","label":"半刑","angle":45,"orb":2},
+    {"type":"quintile","label":"五分相","angle":72,"orb":2},
+    {"type":"sesquiquadrate","label":"补八分相","angle":135,"orb":2},
+    {"type":"biquintile","label":"双五分相","angle":144,"orb":2},
+    {"type":"quincunx","label":"梅花相","angle":150,"orb":3}
+  ]
+}

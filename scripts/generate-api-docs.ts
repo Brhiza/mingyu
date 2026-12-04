@@ -1,10 +1,52 @@
+import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { resolveApiOrigin } from '../src/brand-config';
 import { getPromptCatalog } from '../src/catalog';
 import { METHOD_CATEGORY_GROUPS } from '../src/method-registry';
-import { createRepromptRequest, inputSchemas, methodEnglishLabels, methodIds, methodLabels, type Method } from '../src/schema';
-import { domainErrorBodySchema, domainErrorStatuses } from '../src/domain-error';
+import { createRepromptRequest, inputSchemas, methodEnglishLabels, methodIds, methodLabels, type Method } from '../src/schemas/index';
+import { domainErrorBodySchema, domainErrorStatuses } from '../src/core/domain-error';
 import { calendarExamples, methodExamples } from './method-examples.mjs';
+
+const LOCAL_API_ORIGIN = 'http://127.0.0.1:8787';
+
+function pythonClientExample(origin: string): string {
+  const client = readFileSync(new URL('../examples/http_client.py', import.meta.url), 'utf8');
+  const noRedirect = /^class NoRedirect\(HTTPRedirectHandler\):\r?\n(?:    .+\r?\n)+/m.exec(client)?.[0].trimEnd();
+  if (!noRedirect) throw new Error('Python HTTP 客户端缺少 NoRedirect 处理器');
+  return `import json
+import os
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+${noRedirect}
+
+
+BASE_URL = (os.getenv('MINGYU_BASE_URL') or ${JSON.stringify(origin)}).rstrip('/')
+ACCESS_TOKEN = os.getenv('MINGYU_ACCESS_TOKEN', '')
+opener = build_opener(NoRedirect())
+
+
+def post_api(path, payload):
+    headers = {'content-type': 'application/json'}
+    if ACCESS_TOKEN:
+        headers['authorization'] = f'Bearer {ACCESS_TOKEN}'
+    req = Request(f'{BASE_URL}{path}', data=json.dumps(payload, ensure_ascii=False).encode('utf-8'),
+                  headers=headers, method='POST')
+    with opener.open(req, timeout=30) as resp:
+        return json.load(resp)
+
+
+first = post_api('/api/calculate', {
+    'method': 'tarot',
+    'input': {'question': '近期工作应注意什么？', 'tarot': {'spread': 'three'}},
+    'responseMode': 'compact',
+})
+print(first['prompt']['text'])
+followup = post_api('/api/prompt', {
+    'repromptToken': first['repromptToken'],
+    'question': '针对这组牌，接下来可以如何行动？',
+})
+print(followup['prompt']['text'])`;
+}
 
 function protocolFields() {
   const reprompt = z.toJSONSchema(createRepromptRequest(methodIds), { io: 'input' });
@@ -181,12 +223,12 @@ export function generateApiDocsMarkdown(baseUrl = resolveApiOrigin()): string {
   lines.push('');
   lines.push('## Quickstart for Global Developers & AI Agents (English)');
   lines.push('');
-  lines.push(`- **Base URL**: \`${baseUrl}\` (replace with your deployed origin, or \`http://127.0.0.1:18788\` locally).`);
+  lines.push(`- **Base URL**: \`${baseUrl}\` (replace with your deployed origin, or \`${LOCAL_API_ORIGIN}\` locally).`);
   lines.push(`- **Compact Router MCP (Recommended for AI Agents)**: \`${origin}/mcp?mode=router\` (4 tools: \`list_methods\`, \`get_method_schema\`, \`calculate\`, \`reprompt\` — ~97% smaller context footprint than full mode).`);
   lines.push('- **Multilingual AI Output (`outputLanguage`)**: Pass optional `"outputLanguage"` in `POST /api/calculate`, `POST /api/prompt`, or MCP `calculate` / `reprompt` (supports `"en"`, `"zh-TW"`, `"ja"`, `"ko"`, `"vi"`, or any language tag/name; defaults to Simplified Chinese `zh-CN`). Deterministic chart `data` stays unchanged while `prompt.text` enforces mainstream metaphysics terminology for that language.');
   lines.push('- **Low-Token Follow-ups**: Send `"responseMode": "compact"` in `POST /api/calculate` to receive `summary`, `prompt.text`, and `repromptToken`, then pass `{ "repromptToken": "...", "question": "..." }` to `POST /api/prompt` without re-casting.');
   lines.push('');
-  lines.push(`- **服务基础地址（示例）**：\`${baseUrl}\`（接入时请替换为实际部署域名，例如本地开发通常为 \`http://127.0.0.1:18788\`）`);
+  lines.push(`- **服务基础地址（示例）**：\`${baseUrl}\`（接入时请替换为实际部署域名，例如本地开发通常为 \`${LOCAL_API_ORIGIN}\`）`);
   lines.push('- **数据格式与跨域**：全接口使用 `application/json; charset=utf-8`，支持标准浏览器跨域（CORS 与 `OPTIONS` 预检）。');
   lines.push('- **OpenAPI 3.1 规范**：`/openapi.json`（可直接导入 Dify、Coze、FastGPT、n8n、Swagger）。');
   lines.push('- **MCP 极简路由模式**：`/mcp?mode=router` 提供 4 个核心工具（`list_methods` / `get_method_schema` / `calculate` / `reprompt`）。');
@@ -279,15 +321,15 @@ export function generateApiDocsMarkdown(baseUrl = resolveApiOrigin()): string {
   lines.push('');
   lines.push('## 四、可运行客户端代码范例（零外部依赖）');
   lines.push('');
-  lines.push('### Node.js (22.12+，原生 `fetch`)');
+  lines.push('### Node.js (22.15.0+，原生 `fetch`)');
   lines.push('');
   lines.push('```javascript');
-  lines.push(`const BASE_URL = process.env.MINGYU_BASE_URL || '${origin || 'http://127.0.0.1:18788'}';`);
+  lines.push(`const BASE_URL = process.env.MINGYU_BASE_URL || '${origin || LOCAL_API_ORIGIN}';`);
   lines.push(`const ACCESS_TOKEN = ''; // 若服务端启用了 ACCESS_TOKEN 请填写`);
   lines.push('');
   lines.push('async function postApi(path, body) {');
   lines.push('  const res = await fetch(`${BASE_URL}${path}`, {');
-  lines.push("    method: 'POST',");
+  lines.push("    method: 'POST', redirect: 'error',");
   lines.push('    headers: {');
   lines.push("      'content-type': 'application/json',");
   lines.push("      ...(ACCESS_TOKEN ? { authorization: `Bearer ${ACCESS_TOKEN}` } : {}),");
@@ -318,35 +360,7 @@ export function generateApiDocsMarkdown(baseUrl = resolveApiOrigin()): string {
   lines.push('### Python (3.9+，标准库 `urllib`)');
   lines.push('');
   lines.push('```python');
-  lines.push('import json');
-  lines.push('import os');
-  lines.push('from urllib.request import Request, urlopen');
-  lines.push('');
-  lines.push(`BASE_URL = os.getenv('MINGYU_BASE_URL', '${origin || 'http://127.0.0.1:18788'}')`);
-  lines.push("ACCESS_TOKEN = ''  # 可选");
-  lines.push('');
-  lines.push('def post_api(path, payload):');
-  lines.push("    headers = {'content-type': 'application/json'}");
-  lines.push('    if ACCESS_TOKEN:');
-  lines.push("        headers['authorization'] = f'Bearer {ACCESS_TOKEN}'");
-  lines.push("    req = Request(f'{BASE_URL}{path}', data=json.dumps(payload, ensure_ascii=False).encode('utf-8'), headers=headers, method='POST')");
-  lines.push('    with urlopen(req, timeout=30) as resp:');
-  lines.push('        return json.load(resp)');
-  lines.push('');
-  lines.push("# 1. 首次计算（compact 模式仅返回摘要、prompt.text 与 repromptToken）");
-  lines.push("first = post_api('/api/calculate', {");
-  lines.push("    'method': 'tarot',");
-  lines.push("    'input': {'question': '近期工作应注意什么？', 'tarot': {'spread': 'three'}},");
-  lines.push("    'responseMode': 'compact',");
-  lines.push('})');
-  lines.push("print(first['prompt']['text'])");
-  lines.push('');
-  lines.push('# 2. 基于 repromptToken 原盘追问');
-  lines.push("followup = post_api('/api/prompt', {");
-  lines.push("    'repromptToken': first['repromptToken'],");
-  lines.push("    'question': '针对这组牌，接下来可以如何行动？',");
-  lines.push('})');
-  lines.push("print(followup['prompt']['text'])");
+  lines.push(pythonClientExample(origin || LOCAL_API_ORIGIN));
   lines.push('```');
   lines.push('');
   lines.push('---');
@@ -367,7 +381,7 @@ export function generateApiDocsHtml(baseUrl = resolveApiOrigin()): string {
   const protocol = protocolFields();
   const configuredOrigin = baseUrl.replace(/\/+$/, '');
   const htmlOrigin = escapeHtml(configuredOrigin);
-  const exampleOrigin = htmlOrigin || 'http://127.0.0.1:18788';
+  const exampleOrigin = configuredOrigin || LOCAL_API_ORIGIN;
   verifyCategoryCoverage();
   const catalog = getPromptCatalog(methodIds) as Record<string, unknown>;
   const markdownContent = generateApiDocsMarkdown(baseUrl);
@@ -690,8 +704,8 @@ export function generateApiDocsHtml(baseUrl = resolveApiOrigin()): string {
         <p>结构化错误字段 ${protocol.errors.map((key) => `<code>${escapeHtml(key)}</code>`).join('、')}。错误码与状态 ${protocol.codes.map(escapeHtml).join('、')}。</p>
         <h2 class="section-heading">三、零依赖客户端代码范例（compact + repromptToken）</h2>
         <div class="code-box">
-          <div class="code-head"><span>Node.js (22.12+) · compact + repromptToken</span><button type="button" class="copy-btn" data-copy-target="next">复制 JS 代码</button></div>
-          <pre class="origin-replace-pre">const BASE_URL = '${exampleOrigin}';
+          <div class="code-head"><span>Node.js (22.15.0+) · compact + repromptToken</span><button type="button" class="copy-btn" data-copy-target="next">复制 JS 代码</button></div>
+          <pre class="origin-replace-pre">const BASE_URL = '${escapeHtml(exampleOrigin)}';
 const res = await fetch(\`\${BASE_URL}/api/calculate\`, {
   method: 'POST',
   headers: { 'content-type': 'application/json' },
@@ -714,25 +728,7 @@ console.log(followup.prompt.text);</pre>
         </div>
         <div class="code-box">
           <div class="code-head"><span>Python (3.9+) · 标准库 urllib</span><button type="button" class="copy-btn" data-copy-target="next">复制 Python 代码</button></div>
-          <pre class="origin-replace-pre">import json
-from urllib.request import Request, urlopen
-
-BASE_URL = '${exampleOrigin}'
-
-def post_api(path, payload):
-    req = Request(f'{BASE_URL}{path}', data=json.dumps(payload, ensure_ascii=False).encode('utf-8'),
-                  headers={'content-type': 'application/json'}, method='POST')
-    with urlopen(req, timeout=30) as resp:
-        return json.load(resp)
-
-first = post_api('/api/calculate', {
-    'method': 'tarot',
-    'input': {'question': '近期工作应注意什么？', 'tarot': {'spread': 'three'}},
-    'responseMode': 'compact',
-})
-print(first['prompt']['text'])
-followup = post_api('/api/prompt', {'repromptToken': first['repromptToken'], 'question': '接下来可以如何行动？'})
-print(followup['prompt']['text'])</pre>
+          <pre class="origin-replace-pre">${escapeHtml(pythonClientExample(exampleOrigin))}</pre>
         </div>
       </section>
     </main>

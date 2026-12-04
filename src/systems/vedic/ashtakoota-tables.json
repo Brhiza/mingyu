@@ -1,0 +1,91 @@
+{
+  "VASHYA_SCORE_MATRIX": [
+    [2,1,1,0,1],
+    [1,2,0.5,0,1],
+    [1,0.5,2,0,1],
+    [0,0,0,2,0],
+    [1,1,1,0,2]
+  ],
+  "YONI_ANIMALS": ["Horse","Elephant","Sheep","Serpent","Dog","Cat","Rat","Cow","Buffalo","Tiger","Deer","Monkey","Mongoose","Lion"],
+  "NAKSHATRA_YONI": [
+    {"animalIdx":0,"gender":"M"},
+    {"animalIdx":1,"gender":"M"},
+    {"animalIdx":2,"gender":"F"},
+    {"animalIdx":3,"gender":"M"},
+    {"animalIdx":3,"gender":"F"},
+    {"animalIdx":4,"gender":"F"},
+    {"animalIdx":5,"gender":"F"},
+    {"animalIdx":2,"gender":"M"},
+    {"animalIdx":5,"gender":"M"},
+    {"animalIdx":6,"gender":"M"},
+    {"animalIdx":6,"gender":"F"},
+    {"animalIdx":7,"gender":"M"},
+    {"animalIdx":8,"gender":"F"},
+    {"animalIdx":9,"gender":"F"},
+    {"animalIdx":8,"gender":"M"},
+    {"animalIdx":9,"gender":"M"},
+    {"animalIdx":10,"gender":"F"},
+    {"animalIdx":10,"gender":"M"},
+    {"animalIdx":4,"gender":"M"},
+    {"animalIdx":11,"gender":"M"},
+    {"animalIdx":12,"gender":"M"},
+    {"animalIdx":11,"gender":"F"},
+    {"animalIdx":13,"gender":"F"},
+    {"animalIdx":0,"gender":"F"},
+    {"animalIdx":13,"gender":"M"},
+    {"animalIdx":7,"gender":"F"},
+    {"animalIdx":1,"gender":"F"}
+  ],
+  "YONI_SCORE_MATRIX": [
+    [4,2,2,3,2,2,2,1,0,1,3,3,2,1],
+    [2,4,3,3,2,2,2,2,3,1,2,3,2,0],
+    [2,3,4,2,1,2,1,3,3,1,2,0,3,1],
+    [3,3,2,4,2,1,1,1,1,2,2,2,0,2],
+    [2,2,1,2,4,2,1,2,2,1,0,2,1,1],
+    [2,2,2,1,2,4,0,2,2,1,3,3,2,1],
+    [2,2,1,1,1,0,4,2,2,2,2,2,1,2],
+    [1,2,3,1,2,2,2,4,3,0,3,2,2,1],
+    [0,3,3,1,2,2,2,3,4,1,2,2,2,1],
+    [1,1,1,2,1,1,2,0,1,4,1,1,2,1],
+    [3,2,2,2,0,3,2,3,2,1,4,2,2,1],
+    [3,3,0,2,2,3,2,2,2,1,2,4,3,2],
+    [2,2,3,0,1,2,1,2,2,2,2,3,4,2],
+    [1,0,1,2,1,1,2,1,1,1,1,2,2,4]
+  ],
+  "NATURAL_FRIENDSHIP": {
+    "sun": {"sun":1,"moon":1,"mars":1,"mercury":0,"jupiter":1,"venus":-1,"saturn":-1},
+    "moon": {"sun":1,"moon":1,"mars":0,"mercury":1,"jupiter":0,"venus":0,"saturn":0},
+    "mars": {"sun":1,"moon":1,"mars":1,"mercury":-1,"jupiter":1,"venus":0,"saturn":0},
+    "mercury": {"sun":1,"moon":-1,"mars":0,"mercury":1,"jupiter":0,"venus":1,"saturn":0},
+    "jupiter": {"sun":1,"moon":1,"mars":1,"mercury":-1,"jupiter":1,"venus":-1,"saturn":0},
+    "venus": {"sun":-1,"moon":-1,"mars":0,"mercury":1,"jupiter":0,"venus":1,"saturn":1},
+    "saturn": {"sun":-1,"moon":-1,"mars":-1,"mercury":1,"jupiter":0,"venus":1,"saturn":1}
+  },
+  "NAKSHATRA_GANA": ["Deva","Manushya","Rakshasa","Manushya","Deva","Manushya","Deva","Deva","Rakshasa","Rakshasa","Manushya","Manushya","Deva","Rakshasa","Deva","Rakshasa","Deva","Rakshasa","Rakshasa","Manushya","Manushya","Deva","Rakshasa","Rakshasa","Manushya","Manushya","Deva"],
+  "GANA_DIRECTED_MATRIX": [
+    [6,5,1],
+    [5,6,0],
+    [0,0,6]
+  ],
+  "GANA_SYMMETRIC_MATRIX": [
+    [6,5,0],
+    [5,6,0],
+    [0,0,6]
+  ],
+  "KOOTA_META": {
+    "varna": {"label":"月座等级","maxScore":1},
+    "vashya": {"label":"月座类别","maxScore":2},
+    "tara": {"label":"月宿距离","maxScore":3},
+    "yoni": {"label":"月宿动物","maxScore":4},
+    "grahaMaitri": {"label":"宫主友谊","maxScore":5},
+    "gana": {"label":"月宿性情","maxScore":6},
+    "bhakoot": {"label":"月座宫距","maxScore":7},
+    "nadi": {"label":"月宿脉系","maxScore":8}
+  },
+  "ASHTAKOOTA_PERSPECTIVE_LABELS": {
+    "symmetric": "无性别对称口径",
+    "p1_as_groom": "甲方取传统男方视角",
+    "p2_as_groom": "乙方取传统男方视角"
+  },
+  "vashyaBySign": [[0,0],[0,0],[1,1],[2,2],[3,3],[1,1],[1,1],[4,4],[1,0],[0,2],[1,1],[2,2]]
+}

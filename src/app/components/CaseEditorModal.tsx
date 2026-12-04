@@ -1,12 +1,13 @@
 import * as React from 'react';
-import type { BirthPlaceModalController } from '../../v2-ui/birth-place-modal';
+import type { BirthPlaceModalController } from '../contexts/WorkspaceModalContext';
 import {
   createDefaultPersonalCase,
   getPersonalCaseById,
   setActiveCaseId,
   savePersonalCase,
+  withCaseRecordsWriteLock,
   type PersonalCase,
-} from '../../v2-ui/cases-store';
+} from '../../web/workspace/cases-store';
 import { PersonFormCard } from './person/PersonFormCard';
 import type { PersonFormCardHandle } from './person/person-form-helpers';
 import {
@@ -17,7 +18,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '../../components/ui';
+} from '../../components/ui/index';
 
 export interface CaseEditorModalProps {
   open: boolean;
@@ -46,7 +47,9 @@ export function CaseEditorModal({
     [editingCase],
   );
 
-  const handleSave = (saveAs = false) => {
+  const savingRef = React.useRef(false);
+  const handleSave = async (saveAs = false) => {
+    if (savingRef.current) return;
     const card = cardRef.current;
     if (!card) return;
     const val = card.validate();
@@ -55,13 +58,22 @@ export function CaseEditorModal({
       return;
     }
     let saved: PersonalCase;
+    savingRef.current = true;
     try {
-      saved = savePersonalCase(card.getPerson(), saveAs ? undefined : editingCase?.id);
+      const { input, baseCase, validation } = card.getSaveDraft();
+      const commit = () => {
+        const record = savePersonalCase(input, saveAs ? undefined : initialCase.id, saveAs ? null : baseCase ?? initialCase, validation);
+        setActiveCaseId(record.id);
+        return record;
+      };
+      const pending = withCaseRecordsWriteLock(commit);
+      saved = pending instanceof Promise ? await pending : pending;
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : '档案保存失败，请重试。');
       return;
+    } finally {
+      savingRef.current = false;
     }
-    setActiveCaseId(saved.id);
     onSaved(saved);
     onClose();
   };
@@ -75,7 +87,7 @@ export function CaseEditorModal({
           </DialogTitle>
         </DialogHeader>
 
-        <DialogBody className="case-editor-body">
+        <DialogBody className="case-editor-body grid gap-2.5 ">
           {open ? (
             <PersonFormCard
               key={editingCase?.id ?? '__new__'}

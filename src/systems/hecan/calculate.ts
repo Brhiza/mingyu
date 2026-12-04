@@ -1,8 +1,9 @@
-import { civilDateAtReference } from '../shared/civil-time';
-import type { RuntimeContext } from '../../runtime-context';
+import tables from './data/calculate-tables.json';
+import { civilDateAtReference, getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
+import type { RuntimeContext } from '../../core/runtime-context';
 import type { z } from 'zod';
-import type { baziIndependentInput, ziweiIndependentInput } from '../../schema';
-import { isChinaHistoricalDstZone, resolveBirthClock } from '../birth-time';
+import type { baziIndependentInput, ziweiIndependentInput } from '../../schemas/index';
+import { isChinaHistoricalDstZone, lunarToCivilDate, resolveBirthCivilDay, resolveBirthClock } from '../birth-time';
 import { assembleFullHecanResult } from './assemble';
 import {
   DEFAULT_HECAN_SYSTEMS,
@@ -15,6 +16,8 @@ import {
   type HecanSystemId,
   type MultiHecanResult,
 } from './meta';
+
+const coordRequiredSystems = new Set(tables.coordRequiredSystems);
 
 type BaziBirthInput = NonNullable<z.output<typeof baziIndependentInput>['birth']>;
 type ZiweiRulesInput = z.output<typeof ziweiIndependentInput>['rules'];
@@ -45,69 +48,31 @@ function wholeSecondIsoNow(now?: string): string {
   return new Date(Math.floor(base / 1000) * 1000).toISOString().replace('.000Z', 'Z');
 }
 
-function resolveBirthMetaForSuyaoAndSummary(birth: BaziBirthInput, locationName?: string): {
-  solarYmd: { year: number; month: number; day: number; hour?: number; minute?: number; second?: number };
-  timezone: number;
-  timeZoneId?: string;
-  personMeta: HecanPersonMeta['birth'];
-} {
-  const exactClock = birth.clock.kind === 'exact' ? birth.clock : null;
-  const baseHour = exactClock ? exactClock.hour : 12;
-  const baseMinute = exactClock ? exactClock.minute : 0;
-  const baseSecond = exactClock ? (exactClock.second ?? 0) : 0;
-
-  const resolved = resolveBirthClock({
-    year: birth.year,
-    month: birth.month,
-    day: birth.day,
-    hour: baseHour,
-    minute: baseMinute,
-    second: baseSecond,
-    calendar: birth.calendar,
-    leapMonth: birth.leapMonth,
-    timezone: exactClock || !birth.timeZoneId ? birth.timezone : undefined,
-    timeZoneId: birth.timeZoneId,
-    timeStandard: birth.timeStandard,
-    longitude: birth.longitude,
-    applyChinaDst: birth.applyChinaDst,
-  });
-
+function resolveSubchartBirth(birth: BaziBirthInput) {
+  if (birth.clock.kind !== 'exact') {
+    const solarYmd = birth.calendar === 'lunar'
+      ? lunarToCivilDate(birth.year, birth.month, birth.day, birth.leapMonth)
+      : { year: birth.year, month: birth.month, day: birth.day };
+    const window = resolveBirthCivilDay(solarYmd, birth);
+    return {
+      solarYmd: { ...solarYmd, hour: undefined, minute: undefined, second: undefined },
+      timezone: window.offsetAt(window.startUtcMs),
+      timeZoneId: birth.timeZoneId,
+      civilClock: undefined,
+    };
+  }
+  const resolved = resolveBirthClock({ ...birth, ...birth.clock, second: birth.clock.second ?? 0 });
+  const correctedIana = 'usedChinaDstCorrection' in resolved && resolved.usedChinaDstCorrection &&
+    isChinaHistoricalDstZone(birth.timeZoneId);
   return {
-    solarYmd: {
-      year: resolved.localTime.year,
-      month: resolved.localTime.month,
-      day: resolved.localTime.day,
-      ...(exactClock
-        ? {
-            hour: resolved.localTime.hour,
-            minute: resolved.localTime.minute,
-            second: resolved.localTime.second,
-          }
-        : {}),
-    },
+    solarYmd: resolved.localTime,
     timezone: resolved.timezone,
-    timeZoneId: 'usedChinaDstCorrection' in resolved && resolved.usedChinaDstCorrection &&
-      isChinaHistoricalDstZone(birth.timeZoneId) ? undefined : birth.timeZoneId,
-    personMeta: {
-      calendar: birth.calendar,
-      isLeapMonth: birth.leapMonth,
-      year: birth.year,
-      month: birth.month,
-      day: birth.day,
-      ...(exactClock
-        ? {
-            hour: exactClock.hour,
-            minute: exactClock.minute,
-          }
-        : {
-            timeLabel:
-              birth.clock.kind === 'shichen'
-                ? `时辰索引 ${birth.clock.index}`
-                : '未知时辰',
-          }),
-      useTrueSolarTime: birth.timeStandard === 'true-solar',
-      birthPlace: locationName,
-    },
+    timeZoneId: correctedIana ? undefined : birth.timeZoneId,
+    civilClock: correctedIana ? {
+      ...getCivilDateTimeAtFixedOffset(new Date(resolved.utcTimestamp), 9),
+      timezone: 9,
+      timeZoneId: birth.timeZoneId,
+    } : undefined,
   };
 }
 
@@ -144,272 +109,163 @@ export async function calculateFullHecan(
     && Number.isFinite(input.location.longitude),
   );
   const missingLocationPolicy = input.missingLocationPolicy ?? 'skip-coord-systems';
-  const coordRequiredSystems = new Set<HecanSystemId>(['astrolabe', 'qizheng', 'vedic']);
-  const latitude = input.location?.latitude ?? 39.9042;
-  const longitude = input.location?.longitude ?? input.birth.longitude ?? 116.4074;
+  const latitude = input.location?.latitude ?? tables.fallbackLocation.latitude;
+  const longitude = input.location?.longitude ?? input.birth.longitude ?? tables.fallbackLocation.longitude;
   const effectiveLocationName = input.location?.locationName
-    ?? (!hasExplicitLocation && missingLocationPolicy === 'default-beijing' ? '默认参考地（北京估算）' : undefined);
+    ?? (!hasExplicitLocation && missingLocationPolicy === 'default-beijing' ? tables.fallbackLocation.name : undefined);
   const useTrueSolar = input.birth.timeStandard === 'true-solar';
 
-  const resolvedMeta = resolveBirthMetaForSuyaoAndSummary(
-    input.birth,
-    effectiveLocationName,
-  );
+  const { birth } = input;
   const personMeta: HecanPersonMeta = {
     gender: input.gender,
-    birth: resolvedMeta.personMeta,
+    birth: {
+      calendar: birth.calendar,
+      isLeapMonth: birth.leapMonth,
+      year: birth.year,
+      month: birth.month,
+      day: birth.day,
+      ...(birth.clock.kind === 'exact' ? { hour: birth.clock.hour, minute: birth.clock.minute } : {
+        timeLabel: birth.clock.kind === 'shichen' ? `时辰索引 ${birth.clock.index}` : '未知时辰',
+      }),
+      useTrueSolarTime: useTrueSolar,
+      birthPlace: effectiveLocationName,
+    },
   };
+  let resolvedMeta: ReturnType<typeof resolveSubchartBirth> | undefined;
+  const resolveMeta = () => resolvedMeta ??= resolveSubchartBirth(birth);
 
   const omitted: HecanOmittedEntry[] = [];
   const computable: HecanSystemId[] = [];
 
   for (const id of selectedSystems) {
     const meta = HECAN_SYSTEM_MAP.get(id);
-    if (!meta) {
-      omitted.push({ id, label: id, reason: '暂不支持该术数' });
-      continue;
-    }
-    if (!isExactClock && meta.needsKnownTime) {
-      omitted.push({ id, label: meta.label, reason: '未知时辰' });
-      continue;
-    }
-    if (id === 'ziwei' && !input.gender) {
-      omitted.push({ id, label: meta.label, reason: '需要提供性别' });
-      continue;
-    }
-    if (!hasExplicitLocation && missingLocationPolicy === 'skip-coord-systems' && coordRequiredSystems.has(id)) {
-      omitted.push({
-        id,
-        label: meta.label,
-        reason: '缺少出生地经纬度（默认不套用北京坐标，可在设置中改为按默认出生地估算）',
-      });
-      continue;
-    }
-    computable.push(id);
+    const reason = !meta ? tables.omission.unsupported
+      : !isExactClock && meta.needsKnownTime ? tables.omission.unknownClock
+      : id === 'ziwei' && !input.gender ? tables.omission.gender
+      : !hasExplicitLocation && missingLocationPolicy === 'skip-coord-systems' && coordRequiredSystems.has(id)
+        ? tables.omission.coordinates : undefined;
+    if (reason) omitted.push({ id, label: meta?.label ?? id, reason });
+    else computable.push(id);
   }
 
-  const astroBirth = isExactClock
-    ? {
-        ...(input.name ? { name: input.name } : {}),
-        ...(input.gender ? { gender: input.gender } : {}),
-        year: resolvedMeta.solarYmd.year,
-        month: resolvedMeta.solarYmd.month,
-        day: resolvedMeta.solarYmd.day,
-        hour: resolvedMeta.solarYmd.hour!,
-        minute: resolvedMeta.solarYmd.minute!,
-        second: resolvedMeta.solarYmd.second ?? 0,
-        latitude,
-        longitude,
-        timezone: resolvedMeta.timezone,
-        ...(resolvedMeta.timeZoneId ? { timeZoneId: resolvedMeta.timeZoneId } : {}),
-        ...(effectiveLocationName ? { locationName: effectiveLocationName } : {}),
-        ...(useTrueSolar ? { useTrueSolarTime: true } : {}),
-      }
-    : null;
+  const astroBirth = (preserveCivilClock = false) => {
+    const { solarYmd, timezone, timeZoneId, civilClock } = resolveMeta();
+    return {
+      ...(input.name ? { name: input.name } : {}),
+      ...(input.gender ? { gender: input.gender } : {}),
+      year: solarYmd.year,
+      month: solarYmd.month,
+      day: solarYmd.day,
+      hour: solarYmd.hour!,
+      minute: solarYmd.minute!,
+      second: solarYmd.second ?? 0,
+      latitude,
+      longitude,
+      timezone,
+      ...(timeZoneId ? { timeZoneId } : {}),
+      ...(preserveCivilClock ? civilClock : undefined),
+      ...(effectiveLocationName ? { locationName: effectiveLocationName } : {}),
+      ...(useTrueSolar ? { useTrueSolarTime: true } : {}),
+    };
+  };
 
-  const computedMap: Partial<Record<HecanSystemId, HecanComputedEntry>> = {};
+  const question = input.question;
+  const promptOptions = () => ({ includeClassics });
+  const named = input.name ? { name: input.name } : {};
+  const gender = input.gender ? { gender: input.gender } : {};
+  const civilBirth = () => {
+    const { solarYmd, timezone, timeZoneId } = resolveMeta();
+    const { year, month, day, hour, minute, second } = solarYmd;
+    return { year, month, day, hour: hour!, minute: minute!, second: second ?? 0,
+      timezone, ...(timeZoneId ? { timeZoneId } : {}) };
+  };
 
-  const settled = await Promise.all(
-    computable.map(async (sysId) => {
-      const label = HECAN_SYSTEM_MAP.get(sysId)?.label ?? sysId;
-      try {
-        switch (sysId) {
-          case 'bazi': {
-            const { baziIndependent } = await import('../bazi');
-            const payload = {
-              question: input.question,
-              birth: input.birth,
-              ...(input.gender ? { gender: input.gender } : {}),
-              ...(isExactClock && input.gender
-                ? {
-                    referenceTime: refIso,
-                    ...(flowYear ? { timelineYear: flowYear } : {}),
-                  }
-                : {}),
-              prompt: { includeClassics },
-            };
-            const res = await baziIndependent(
-              payload as Parameters<typeof baziIndependent>[0],
-              context,
-            );
-            return { ok: true as const, sysId, payload, res };
-          }
-          case 'ziwei': {
-            const { ziweiIndependent } = await import('../ziwei');
-            const payload = {
-              question: input.question,
-              birth: input.birth,
-              gender: input.gender!,
-              referenceTime: refIso,
-              ...(input.ziweiRules ? { rules: input.ziweiRules } : {}),
-              prompt: { includeClassics },
-            };
-            const res = await ziweiIndependent(
-              payload as Parameters<typeof ziweiIndependent>[0],
-            );
-            return { ok: true as const, sysId, payload, res };
-          }
-          case 'qimen-lifetime': {
-            const { qimenLifetime } = await import('../qimen-lifetime');
-            const payload = {
-              question: input.question,
-              ...(input.name ? { name: input.name } : {}),
-              birth: {
-                year: resolvedMeta.solarYmd.year,
-                month: resolvedMeta.solarYmd.month,
-                day: resolvedMeta.solarYmd.day,
-                hour: resolvedMeta.solarYmd.hour!,
-                minute: resolvedMeta.solarYmd.minute!,
-                second: resolvedMeta.solarYmd.second ?? 0,
-                timezone: resolvedMeta.timezone,
-                ...(resolvedMeta.timeZoneId ? { timeZoneId: resolvedMeta.timeZoneId } : {}),
-                ...(useTrueSolar
-                  ? { timeStandard: 'true-solar' as const, longitude }
-                  : {}),
-              },
-              ...(input.gender
-                ? { gender: input.gender, stagePolicy: { model: 'decadalGanzhi' as const } }
-                : {}),
-              prompt: { includeClassics },
-            };
-            const res = await qimenLifetime(
-              payload as Parameters<typeof qimenLifetime>[0],
-              nowIso,
-            );
-            return { ok: true as const, sysId, payload, res };
-          }
-          case 'astrolabe': {
-            const { astrolabeIndependent } = await import('../astrolabe');
-            const payload = {
-              question: input.question,
-              birth: astroBirth!,
-              ...(skyReference
-                ? {
-                    flow: {
-                      reference: skyReference,
-                      techniques: [
-                        'transit',
-                        'solar-return',
-                        'secondary',
-                        'solar-arc',
-                        'profection',
-                        'zodiacal-releasing',
-                        'firdaria',
-                      ] as const,
-                    },
-                  }
-                : {}),
-              prompt: { includeClassics },
-            };
-            const res = await astrolabeIndependent(
-              payload as Parameters<typeof astrolabeIndependent>[0],
-              context,
-            );
-            return { ok: true as const, sysId, payload, res };
-          }
-          case 'qizheng': {
-            const { qizheng } = await import('../qizheng');
-            const payload = {
-              question: input.question,
-              birth: {
-                year: resolvedMeta.solarYmd.year,
-                month: resolvedMeta.solarYmd.month,
-                day: resolvedMeta.solarYmd.day,
-                hour: resolvedMeta.solarYmd.hour!,
-                minute: resolvedMeta.solarYmd.minute!,
-                second: resolvedMeta.solarYmd.second ?? 0,
-                latitude,
-                longitude,
-                timezone: resolvedMeta.timezone,
-                ...(resolvedMeta.timeZoneId ? { timeZoneId: resolvedMeta.timeZoneId } : {}),
-                ...(useTrueSolar ? { timeStandard: 'true-solar' as const } : {}),
-              },
-              ...(skyReference
-                ? {
-                    ...(input.gender ? { gender: input.gender } : {}),
-                    flow: skyReference,
-                  }
-                : {}),
-              prompt: { includeClassics },
-            };
-            const res = await qizheng(payload as Parameters<typeof qizheng>[0]);
-            return { ok: true as const, sysId, payload, res };
-          }
-          case 'vedic': {
-            const { vedic } = await import('../vedic');
-            const payload = {
-              question: input.question,
-              birth: astroBirth!,
-              referenceTime: refIso,
-              prompt: { includeClassics },
-            };
-            const res = await vedic(
-              payload as Parameters<typeof vedic>[0],
-              nowIso,
-            );
-            return { ok: true as const, sysId, payload, res };
-          }
-          case 'suyao': {
-            const { suyao } = await import('../suyao');
-            const referenceDate = civilDateAtReference(refIso, {
-              timezone: resolvedMeta.timezone, timeZoneId: input.birth.timeZoneId,
-            });
-            const payload = {
-              question: input.question,
-              person1: {
-                ...(input.name ? { name: input.name } : {}),
-                year: resolvedMeta.solarYmd.year,
-                month: resolvedMeta.solarYmd.month,
-                day: resolvedMeta.solarYmd.day,
-                ...(isExactClock
-                  ? {
-                      hour: resolvedMeta.solarYmd.hour,
-                      minute: resolvedMeta.solarYmd.minute,
-                      second: resolvedMeta.solarYmd.second,
-                    }
-                  : {}),
-                ...(!resolvedMeta.timeZoneId || isExactClock ? { timezone: resolvedMeta.timezone } : {}),
-                ...(resolvedMeta.timeZoneId ? { timeZoneId: resolvedMeta.timeZoneId } : {}),
-              },
-              currentTime: refIso,
-              ...(flowYear || input.referenceTime ? { targetDate: referenceDate } : {}),
-              prompt: { includeClassics },
-            };
-            const res = await suyao(payload as Parameters<typeof suyao>[0]);
-            return { ok: true as const, sysId, payload, res };
-          }
-          case 'human-design': {
-            const { humanDesign } = await import('../human-design');
-            const payload = {
-              question: input.question,
-              birth: astroBirth!,
-              referenceTime: refIso,
-            };
-            const res = await humanDesign(payload as Parameters<typeof humanDesign>[0]);
-            return { ok: true as const, sysId, payload, res };
-          }
-        }
-      } catch (err) {
-        return {
-          ok: false as const,
-          sysId,
-          label,
-          reason: err instanceof Error ? err.message : '计算失败',
-        };
-      }
-    }),
-  );
-
-  for (const item of settled) {
-    if (item.ok) {
-      computedMap[item.sysId] = {
-        systemId: item.sysId,
-        payload: item.payload as Record<string, unknown>,
-        result: item.res as HecanComputedEntry['result'],
+  const adapters: Record<HecanSystemId, () => Promise<Pick<HecanComputedEntry, 'payload' | 'result'>>> = {
+    bazi: async () => {
+      const { baziIndependent } = await import('../bazi');
+      const payload = {
+        question, birth, ...gender,
+        ...(isExactClock && input.gender ? { referenceTime: refIso, ...(flowYear ? { timelineYear: flowYear } : {}) } : {}),
+        prompt: promptOptions(),
       };
-    } else {
-      omitted.push({ id: item.sysId, label: item.label, reason: item.reason });
+      return { payload, result: await baziIndependent(payload, context) };
+    },
+    ziwei: async () => {
+      const { ziweiIndependent } = await import('../ziwei');
+      const payload = { question, birth, gender: input.gender!, referenceTime: refIso,
+        ...(input.ziweiRules ? { rules: input.ziweiRules } : {}), prompt: promptOptions() };
+      return { payload, result: await ziweiIndependent(payload) };
+    },
+    'qimen-lifetime': async () => {
+      const clock = civilBirth();
+      const { qimenLifetime } = await import('../qimen-lifetime');
+      const payload = {
+        question, ...named,
+        birth: { ...clock, ...(useTrueSolar ? { timeStandard: 'true-solar' as const, longitude } : {}) },
+        ...(input.gender ? { ...gender, stagePolicy: { model: 'decadalGanzhi' as const } } : {}),
+        prompt: promptOptions(),
+      };
+      return { payload, result: await qimenLifetime(payload, nowIso) };
+    },
+    astrolabe: async () => {
+      const { astrolabeIndependent } = await import('../astrolabe');
+      const techniques = [...tables.techniques] as NonNullable<NonNullable<Parameters<typeof astrolabeIndependent>[0]['flow']>['techniques']>;
+      const payload = { question, birth: astroBirth(true),
+        ...(skyReference ? { flow: { reference: skyReference, techniques } } : {}), prompt: promptOptions() };
+      return { payload, result: await astrolabeIndependent(payload, context) };
+    },
+    qizheng: async () => {
+      const clock = civilBirth();
+      const { qizheng } = await import('../qizheng');
+      const { timezone, timeZoneId, ...dateTime } = clock;
+      const payload = {
+        question,
+        birth: { ...dateTime, latitude, longitude, timezone, ...(timeZoneId ? { timeZoneId } : {}),
+          ...(useTrueSolar ? { timeStandard: 'true-solar' as const } : {}) },
+        ...(skyReference ? { ...gender, flow: skyReference } : {}),
+        prompt: promptOptions(),
+      };
+      return { payload, result: await qizheng(payload) };
+    },
+    vedic: async () => {
+      const { vedic } = await import('../vedic');
+      const payload = { question, birth: astroBirth(), referenceTime: refIso, prompt: promptOptions() };
+      return { payload, result: await vedic(payload as Parameters<typeof vedic>[0], nowIso) };
+    },
+    suyao: async () => {
+      const { solarYmd, timezone, timeZoneId } = resolveMeta();
+      const { suyao } = await import('../suyao');
+      const referenceDate = civilDateAtReference(refIso, { timezone, timeZoneId: birth.timeZoneId });
+      const { year, month, day, hour, minute, second } = solarYmd;
+      const payload = {
+        question,
+        person1: { ...named, year, month, day, ...(isExactClock ? { hour, minute, second } : {}),
+          ...(!timeZoneId || isExactClock ? { timezone } : {}), ...(timeZoneId ? { timeZoneId } : {}) },
+        currentTime: refIso,
+        ...(flowYear || input.referenceTime ? { targetDate: referenceDate } : {}),
+        prompt: promptOptions(),
+      };
+      return { payload, result: await suyao(payload as Parameters<typeof suyao>[0]) };
+    },
+    'human-design': async () => {
+      const { humanDesign } = await import('../human-design');
+      const payload = { question, birth: astroBirth(), referenceTime: refIso };
+      return { payload, result: await humanDesign(payload as Parameters<typeof humanDesign>[0]) };
+    },
+  };
+
+  const settled = await Promise.all(computable.map(async (id) => {
+    try {
+      return { ok: true as const, entry: { systemId: id, ...await adapters[id]() } };
+    } catch (error) {
+      return { ok: false as const, id, label: HECAN_SYSTEM_MAP.get(id)?.label ?? id,
+        reason: error instanceof Error ? error.message : tables.omission.calculation };
     }
+  }));
+  const computedMap: Partial<Record<HecanSystemId, HecanComputedEntry>> = {};
+  for (const item of settled) {
+    if (item.ok) computedMap[item.entry.systemId] = item.entry;
+    else omitted.push({ id: item.id, label: item.label, reason: item.reason });
   }
 
   const result = assembleFullHecanResult({

@@ -1,8 +1,11 @@
+import tables from './data/yapai-rules.json';
 import type { z } from 'zod';
-import { formatSchoolGuidance } from '../prompt-selection';
+import { formatSchoolGuidance } from '../prompt/prompt-selection';
 import type { yapaiInput } from '../schemas/divination';
 import { YAPAI_ROUND_COUNT, YAPAI_ROUND_SIZE } from './yapai-settings';
 import { randomContext } from './random';
+import { drawWithoutReplacement } from './random-divination';
+import { sameCardSnapshot } from './prompt-format';
 import { buildMethodSituationDigest } from './situation-digest';
 import { YAPAI_SCHOOL_LABELS, YAPAI_SPREADS, YAPAI_TILES, type YapaiSpread, type YapaiTile } from './yapai-meta';
 
@@ -10,22 +13,11 @@ export * from './yapai-meta';
 
 type Input = z.infer<typeof yapaiInput>;
 
-const tripletRules = {
-  different: { nameZh: '不同', grade: '上上', meaningZh: '六种点数各见一次，各有其位，宜整合多方条件。' },
-  five: { nameZh: '五子', grade: '上上', meaningZh: '五面同点，局势归于一处，宜把握已成形的主线。' },
-  'he-qiao': { nameZh: '合巧', grade: '上中', meaningZh: '四面同点，余两面相加与之相应，宜留意互补条件。' },
-  'fen-xiang': { nameZh: '分相', grade: '上中', meaningZh: '两种点数各成三面，两势并立，宜厘清分工。' },
-  'ma-jun': { nameZh: '马军', grade: '上中', meaningZh: '六面齐成两组顺连，宜按次序推进。' },
-  'yao-er-san': { nameZh: '幺二三', grade: '上中', meaningZh: '一二三点各见两面，宜从起步到衔接依次落实。' },
-  'dui-zi': { nameZh: '对子', grade: '中平', meaningZh: '副中见文对、武对或至尊对，有相应之处，可从已知助力着手。' },
-  'er-san-kao': { nameZh: '二三靠', grade: '中平', meaningZh: '二三点多处相靠，局中有可借之力，宜待条件齐备。' },
-  'zheng-kuai': { nameZh: '正快', grade: '下下', meaningZh: '恰有三面同点，其余三面合计至少十四点。' },
-  scattered: { nameZh: '散局', grade: '待机慎行', meaningZh: '六面分布未成计开副型，宜审清条件再行动。' },
-} as const;
+const tripletRules = tables.tripletRules;
 
 type TripletRule = keyof typeof tripletRules;
 
-const martialPairs = new Map([[23, '杂九对'], [25, '杂八对'], [27, '杂七对'], [29, '杂五对']]);
+const martialPairs = new Map(tables.martialPairs as [number, string][]);
 type PairKind = 'wen-pair' | 'wu-pair' | 'supreme-pair';
 
 function pairKind(a: YapaiTile, b: YapaiTile): PairKind | null {
@@ -40,20 +32,17 @@ function pairKind(a: YapaiTile, b: YapaiTile): PairKind | null {
   return null;
 }
 
-const tripletOpenings: Record<TripletRule, number> = {
-  different: 6, five: 5, 'he-qiao': 4, 'fen-xiang': 3, 'ma-jun': 3, 'yao-er-san': 3,
-  'dui-zi': 3, 'er-san-kao': 3, 'zheng-kuai': 1, scattered: 0,
-};
+const tripletOpenings: Record<TripletRule, number> = tables.tripletOpenings;
 
 export function evaluateYapaiTriplet(tiles: [YapaiTile, YapaiTile, YapaiTile]) {
-  return evaluateTriplet(tiles, false);
+  return evaluateTriplet(tiles);
 }
 
-function evaluateTriplet(tiles: [YapaiTile, YapaiTile, YapaiTile], legacy: boolean) {
-  return tripletCandidates(tiles, legacy)[0];
+function evaluateTriplet(tiles: [YapaiTile, YapaiTile, YapaiTile]) {
+  return tripletCandidates(tiles)[0];
 }
 
-function tripletCandidates(tiles: [YapaiTile, YapaiTile, YapaiTile], legacy: boolean) {
+function tripletCandidates(tiles: [YapaiTile, YapaiTile, YapaiTile]) {
   const halves = tiles.flatMap(({ topPip, bottomPip }) => [topPip, bottomPip]);
   const counts: [number, number, number, number, number, number, number] = [0, 0, 0, 0, 0, 0, 0];
   for (const pip of halves) counts[pip]++;
@@ -63,8 +52,7 @@ function tripletCandidates(tiles: [YapaiTile, YapaiTile, YapaiTile], legacy: boo
   const [a, b, c] = tiles;
   const result = (type: TripletRule) => ({
     kind: 'triplet' as const, type, ...tripletRules[type],
-    meaningZh: legacy && type === 'dui-zi' ? '副中见文对或至尊对，有相应之处，可从已知助力着手。'
-      : legacy && type === 'scattered' ? '六面分布未成前七副型，宜审清条件再行动。' : tripletRules[type].meaningZh,
+    meaningZh: tripletRules[type].meaningZh,
     counts,
   });
 
@@ -78,28 +66,28 @@ function tripletCandidates(tiles: [YapaiTile, YapaiTile, YapaiTile], legacy: boo
 
   const lowRuns = Math.min(counts[1], counts[2], counts[3]);
   const highRuns = Math.min(counts[4], counts[5], counts[6]);
-  if (!legacy && lowRuns === 2) matches.push(result('yao-er-san'));
+  if (lowRuns === 2) matches.push(result('yao-er-san'));
   if (lowRuns + highRuns === 2) matches.push(result('ma-jun'));
   const pairs = [[a, b], [a, c], [b, c]] as const;
   if (pairs.some(([first, second]) => {
     const pair = pairKind(first, second);
-    return pair && (!legacy || pair !== 'wu-pair');
+    return pair;
   })) matches.push(result('dui-zi'));
   if ((counts[2] >= 2 && counts[3] >= 2) || (lowRuns === 1 && (counts[2] >= 2 || counts[3] >= 2))) {
     matches.push(result('er-san-kao'));
   }
   const repeatedThree = counts.indexOf(3);
-  if (!legacy && repeatedThree !== -1 && halves.reduce((sum, pip) => sum + pip, 0) - 3 * repeatedThree >= 14) {
+  if (repeatedThree !== -1 && halves.reduce((sum, pip) => sum + pip, 0) - 3 * repeatedThree >= 14) {
     matches.push(result('zheng-kuai'));
   }
   return [...matches, result('scattered')];
 }
 
 export function evaluateYapaiPair(tiles: [YapaiTile, YapaiTile]) {
-  return evaluatePair(tiles, false);
+  return evaluatePair(tiles);
 }
 
-function evaluatePair(tiles: [YapaiTile, YapaiTile], legacy: boolean) {
+function evaluatePair(tiles: [YapaiTile, YapaiTile]) {
   const [a, b] = tiles;
   const totalPips = a.totalPips + b.totalPips;
   const tenCount = Math.floor(totalPips / 10);
@@ -107,7 +95,7 @@ function evaluatePair(tiles: [YapaiTile, YapaiTile], legacy: boolean) {
   const isHeShi = remainderPips === 0;
   const parity: 'even' | 'odd' = totalPips % 2 === 0 ? 'even' : 'odd';
   const kind = pairKind(a, b);
-  const pair = legacy && kind === 'wu-pair' ? null : kind;
+  const pair = kind;
   const [lower, higher] = a.totalPips <= b.totalPips ? [a.totalPips, b.totalPips] : [b.totalPips, a.totalPips];
   const gang: '天杠' | '地杠' | null = lower === 8 && higher === 12 ? '天杠' : lower === 2 && higher === 8 ? '地杠' : null;
   const base = { kind: 'pair' as const, pair, gang, totalPips, tenCount, remainderPips, isHeShi, parity };
@@ -123,11 +111,7 @@ function evaluatePair(tiles: [YapaiTile, YapaiTile], legacy: boolean) {
 type Evaluation = ReturnType<typeof evaluateYapaiTriplet> | ReturnType<typeof evaluateYapaiPair> | ReturnType<typeof evaluateYapaiRound>;
 type DrawMode = 'random' | 'manual' | 'interactive';
 
-const drawMethods = {
-  random: '洗牌后不放回抽取',
-  manual: '按牌位手工录入',
-  interactive: '界面逐张亲手选牌',
-} as const;
+const drawMethods = tables.drawMethods;
 
 function tileById(id: number): YapaiTile | undefined {
   return Number.isInteger(id) && id >= 1 && id <= YAPAI_TILES.length ? YAPAI_TILES[id - 1] : undefined;
@@ -138,13 +122,12 @@ function openingGrade(openings: number) {
   return openings >= 12 ? '上上' : openings >= 10 ? '上中' : openings >= 8 ? '中平' : openings >= 5 ? '中下' : '下下';
 }
 
-const oldClassicalRule = '每轮从左向右，同一起位取开数较高的相邻双牌或三牌副，同分先取双牌；已计开的牌不重复使用。逐轮分级，三轮合计另按同一阈值展示。';
 
 const classicalRuleVersion = 'yapai-classical-full-v2';
 const classicalTieBreak = '每轮从左向右，先筛选整排合法副型，再取同一起位开数最高的一副，同分先双牌、三牌同分按副型顺序；计开后跳过已用牌。';
 const classicalRule = `${classicalTieBreak}保留三轮原始次序与等级，零开另行处理，合计仅供统计。`;
 
-function evaluateYapaiRound(tiles: YapaiTile[], indices: readonly number[], oldClassical = false) {
+function evaluateYapaiRound(tiles: YapaiTile[], indices: readonly number[]) {
   const sets: { positions: number[]; tileIds: number[]; nameZh: string; openings: number }[] = [];
   const unmatchedPositions: number[] = [];
   let openings = 0;
@@ -155,8 +138,8 @@ function evaluateYapaiRound(tiles: YapaiTile[], indices: readonly number[], oldC
     const pair = b && evaluateYapaiPair([a, b]);
     const pairOpenings = pair && pair.pair ? 3 : 0;
     // 整排对子仅由相邻双牌计开，不能遮蔽同窗口内的合法三牌副。
-    const triplets = c ? tripletCandidates([a, b, c], false) : [];
-    const triplet = oldClassical ? triplets[0] : triplets
+    const triplets = c ? tripletCandidates([a, b, c]) : [];
+    const triplet = triplets
       .filter(({ type }) => type !== 'dui-zi')
       .sort((left, right) => tripletOpenings[right.type] - tripletOpenings[left.type])[0];
     const tripletScore = triplet && triplet.type !== 'dui-zi' ? tripletOpenings[triplet.type] : 0;
@@ -177,7 +160,7 @@ function evaluateYapaiRound(tiles: YapaiTile[], indices: readonly number[], oldC
     openings += score;
     index += size;
   }
-  return { kind: 'round' as const, nameZh: `${openings} 开`, meaningZh: oldClassical ? oldClassicalRule : classicalRule,
+  return { kind: 'round' as const, nameZh: `${openings} 开`, meaningZh: classicalRule,
     openings, grade: openingGrade(openings), sets, unmatchedPositions };
 }
 
@@ -196,22 +179,16 @@ function resolveTiles(ids: readonly number[], spread: YapaiSpread): YapaiTile[] 
 }
 
 function drawTiles(count: number, randomSource?: () => number): YapaiTile[] {
-  const random = randomContext(randomSource);
-  const bag = [...YAPAI_TILES];
-  for (let i = 0; i < count; i++) {
-    const j = i + random.integer(bag.length - i);
-    [bag[i], bag[j]] = [bag[j]!, bag[i]!];
-  }
-  return bag.slice(0, count);
+  return drawWithoutReplacement([...YAPAI_TILES], count, randomContext(randomSource).integer);
 }
 
-function buildYapaiData(spread: YapaiSpread, tiles: YapaiTile[], timestamp: number, drawMode: DrawMode, legacy = false, oldClassical = false) {
+function buildYapaiData(spread: YapaiSpread, tiles: YapaiTile[], timestamp: number, drawMode: DrawMode) {
   const config = YAPAI_SPREADS[spread];
   const groups = config.groups.map(({ nameZh, roleZh, indices }) => {
     const [a, b, c] = indices;
-    const result = spread === 'classical-full' ? evaluateYapaiRound(tiles, indices, oldClassical)
-      : c === undefined ? evaluatePair([tiles[a]!, tiles[b]!], legacy)
-      : evaluateTriplet([tiles[a]!, tiles[b]!, tiles[c]!], legacy);
+    const result = spread === 'classical-full' ? evaluateYapaiRound(tiles, indices)
+      : c === undefined ? evaluatePair([tiles[a]!, tiles[b]!])
+      : evaluateTriplet([tiles[a]!, tiles[b]!, tiles[c]!]);
     return { nameZh, roleZh, indices: [...indices], result };
   });
   const totalPips = tiles.reduce((sum, tile) => sum + tile.totalPips, 0);
@@ -220,13 +197,11 @@ function buildYapaiData(spread: YapaiSpread, tiles: YapaiTile[], timestamp: numb
     ? [{ round: index + 1, openings: result.openings, grade: result.grade, zeroOpening: result.openings === 0 }]
     : []);
   const totalOpenings = rounds.reduce((sum, round) => sum + round.openings, 0);
-  const classical = oldClassical
-    ? { rule: oldClassicalRule, totalOpenings, grade: openingGrade(totalOpenings) }
-    : { rule: classicalRule, ruleVersion: classicalRuleVersion, tieBreak: classicalTieBreak, rounds, totalOpenings };
+  const classical = { rule: classicalRule, ruleVersion: classicalRuleVersion, tieBreak: classicalTieBreak, rounds, totalOpenings };
   return {
-    spread, spreadNameZh: legacy && spread === 'classic-three' ? '上中下三副定局' : config.nameZh, timestamp, drawMode, drawMethod: drawMethods[drawMode],
+    spread, spreadNameZh: config.nameZh, timestamp, drawMode, drawMethod: drawMethods[drawMode],
     tiles, groups, totalPips, redPips, blackPips: totalPips - redPips,
-    ...(!legacy ? { selectionMode: drawMode } : {}),
+    selectionMode: drawMode,
     ...(spread === 'classical-full' ? { classical } : {}),
   };
 }
@@ -308,18 +283,6 @@ function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' ? value as Record<string, unknown> : undefined;
 }
 
-function sameSnapshot(value: unknown, expected: unknown): boolean {
-  const target = record(expected);
-  if (!target) return value === expected;
-  const source = record(value);
-  if (!source || Array.isArray(value) !== Array.isArray(expected)) return false;
-  if (Array.isArray(value) && Array.isArray(expected) && value.length !== expected.length) return false;
-  const keys = Object.keys(target);
-  return Object.keys(source).length === keys.length && keys.every((key) =>
-    Object.hasOwn(source, key) && sameSnapshot(source[key], target[key]),
-  );
-}
-
 function validTimestamp(timestamp: unknown): timestamp is number {
   return typeof timestamp === 'number' && Number.isInteger(timestamp) && Number.isFinite(new Date(timestamp).getTime());
 }
@@ -341,15 +304,7 @@ export async function verifySavedYapai(value: unknown, savedCurrentTime?: string
   }
   const data = buildYapaiData(spread as YapaiSpread, canonicalTiles, timestamp, drawMode as DrawMode);
   const integrity = await snapshotIntegrity(data);
-  if (sameSnapshot(value, { ...data, integrity })) return data;
-  if (spread === 'classical-full' && !Object.hasOwn(record(saved?.classical) ?? {}, 'ruleVersion')) {
-    const legacy = buildYapaiData(spread, canonicalTiles, timestamp, drawMode as DrawMode, false, true);
-    if (sameSnapshot(value, { ...legacy, integrity: await snapshotIntegrity(legacy) })) return data;
-  }
-  if (spread !== 'classical-full' && !Object.hasOwn(saved!, 'selectionMode')) {
-    const legacy = buildYapaiData(spread as YapaiSpread, canonicalTiles, timestamp, drawMode as DrawMode, true);
-    if (sameSnapshot(value, { ...legacy, integrity: await snapshotIntegrity(legacy) })) return data;
-  }
+  if (sameCardSnapshot(value, { ...data, integrity })) return data;
   throw new Error('防篡改校验失败：牙牌快照的牌面、点数、副型、等级、牌阵或时间戳不一致。');
 }
 

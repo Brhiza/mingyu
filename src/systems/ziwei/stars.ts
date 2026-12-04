@@ -1,3 +1,4 @@
+import rules from './data/star-rules.json';
 import {
   BOSHI_12_STARS,
   BRANCH_META,
@@ -158,62 +159,32 @@ export function getMajorStars(params: {
   mutagenSchool?: MutagenTable;
 }): ZiweiStar[][] {
   const stars = createEmptyStarBuckets();
-  const mutagenSchool = params.mutagenSchool ?? 'default';
-  const ziweiGroup = ['紫微', '天机', '', '太阳', '武曲', '天同', '', '', '廉贞'] as const;
-  const tianfuGroup = ['天府', '太阴', '贪狼', '巨门', '天相', '天梁', '七杀', '', '', '', '破军'] as const;
-
-  ziweiGroup.forEach((name, i) => {
-    if (!name) return;
-    const idx = fixIndex(params.ziweiIndex - i);
-    stars[idx].push(makeStar(name, 'major', 'origin', idx, params.yearStem, true, mutagenSchool));
-  });
-  tianfuGroup.forEach((name, i) => {
-    if (!name) return;
-    const idx = fixIndex(params.tianfuIndex + i);
-    stars[idx].push(makeStar(name, 'major', 'origin', idx, params.yearStem, true, mutagenSchool));
-  });
+  const groups = [
+    { names: rules.ziweiGroup, start: params.ziweiIndex, direction: -1 },
+    { names: rules.tianfuGroup, start: params.tianfuIndex, direction: 1 },
+  ];
+  for (const { names, start, direction } of groups) {
+    names.forEach((name, offset) => {
+      if (!name) return;
+      const index = fixIndex(start + direction * offset);
+      stars[index].push(makeStar(name, 'major', 'origin', index, params.yearStem, true, params.mutagenSchool));
+    });
+  }
   return stars;
 }
 
-export function getLuYangTuoMaIndex(stem: HeavenlyStem, branch: EarthlyBranch) {
-  let maIndex = 0;
-  switch (branch) {
-    case '寅':
-    case '午':
-    case '戌':
-      maIndex = earthlyBranchToPalaceIndex('申');
-      break;
-    case '申':
-    case '子':
-    case '辰':
-      maIndex = earthlyBranchToPalaceIndex('寅');
-      break;
-    case '巳':
-    case '酉':
-    case '丑':
-      maIndex = earthlyBranchToPalaceIndex('亥');
-      break;
-    case '亥':
-    case '卯':
-    case '未':
-      maIndex = earthlyBranchToPalaceIndex('巳');
-      break;
-  }
+// Trines share the same branch index modulo four.
+type TrineStart = Record<'horse' | 'fire' | 'bell' | 'canopy' | 'peach' | 'general', EarthlyBranch> & { robbery: number };
+const trineStarts = rules.trineStarts as readonly TrineStart[];
+const trineStart = (branch: EarthlyBranch) => trineStarts[EARTHLY_BRANCHES.indexOf(branch) % 4];
+const luBranches: Record<HeavenlyStem, EarthlyBranch> = rules.luBranches as Record<HeavenlyStem, EarthlyBranch>;
+const kuiYueBranches: Record<HeavenlyStem, readonly EarthlyBranch[]> = rules.kuiYueBranches as Record<HeavenlyStem, readonly EarthlyBranch[]>;
+const changQuBranches: Record<HeavenlyStem, readonly EarthlyBranch[]> = rules.changQuBranches as Record<HeavenlyStem, readonly EarthlyBranch[]>;
 
-  let luBranch: EarthlyBranch = '寅';
-  switch (stem) {
-    case '甲': luBranch = '寅'; break;
-    case '乙': luBranch = '卯'; break;
-    case '丙':
-    case '戊': luBranch = '巳'; break;
-    case '丁':
-    case '己': luBranch = '午'; break;
-    case '庚': luBranch = '申'; break;
-    case '辛': luBranch = '酉'; break;
-    case '壬': luBranch = '亥'; break;
-    case '癸': luBranch = '子'; break;
-  }
-  const luIndex = earthlyBranchToPalaceIndex(luBranch);
+export function getLuYangTuoMaIndex(stem: HeavenlyStem, branch: EarthlyBranch) {
+  const horse = trineStart(branch)?.horse;
+  const maIndex = horse ? earthlyBranchToPalaceIndex(horse) : 0;
+  const luIndex = earthlyBranchToPalaceIndex(luBranches[stem] ?? '寅');
   return {
     luIndex,
     maIndex,
@@ -223,23 +194,9 @@ export function getLuYangTuoMaIndex(stem: HeavenlyStem, branch: EarthlyBranch) {
 }
 
 export function getKuiYueIndex(stem: HeavenlyStem) {
-  switch (stem) {
-    case '甲':
-    case '戊':
-    case '庚':
-      return { kuiIndex: earthlyBranchToPalaceIndex('丑'), yueIndex: earthlyBranchToPalaceIndex('未') };
-    case '乙':
-    case '己':
-      return { kuiIndex: earthlyBranchToPalaceIndex('子'), yueIndex: earthlyBranchToPalaceIndex('申') };
-    case '辛':
-      return { kuiIndex: earthlyBranchToPalaceIndex('午'), yueIndex: earthlyBranchToPalaceIndex('寅') };
-    case '丙':
-    case '丁':
-      return { kuiIndex: earthlyBranchToPalaceIndex('亥'), yueIndex: earthlyBranchToPalaceIndex('酉') };
-    case '壬':
-    case '癸':
-      return { kuiIndex: earthlyBranchToPalaceIndex('卯'), yueIndex: earthlyBranchToPalaceIndex('巳') };
-  }
+  const branches = kuiYueBranches[stem];
+  if (branches) return { kuiIndex: earthlyBranchToPalaceIndex(branches[0]), yueIndex: earthlyBranchToPalaceIndex(branches[1]) };
+  return undefined!;
 }
 
 export function getZuoYouIndex(lunarMonth: number) {
@@ -258,18 +215,9 @@ export function getChangQuIndex(timeIndex: number) {
 }
 
 export function getChangQuIndexByStem(stem: HeavenlyStem) {
-  switch (stem) {
-    case '甲': return { changIndex: earthlyBranchToPalaceIndex('巳'), quIndex: earthlyBranchToPalaceIndex('酉') };
-    case '乙': return { changIndex: earthlyBranchToPalaceIndex('午'), quIndex: earthlyBranchToPalaceIndex('申') };
-    case '丙':
-    case '戊': return { changIndex: earthlyBranchToPalaceIndex('申'), quIndex: earthlyBranchToPalaceIndex('午') };
-    case '丁':
-    case '己': return { changIndex: earthlyBranchToPalaceIndex('酉'), quIndex: earthlyBranchToPalaceIndex('巳') };
-    case '庚': return { changIndex: earthlyBranchToPalaceIndex('亥'), quIndex: earthlyBranchToPalaceIndex('卯') };
-    case '辛': return { changIndex: earthlyBranchToPalaceIndex('子'), quIndex: earthlyBranchToPalaceIndex('寅') };
-    case '壬': return { changIndex: earthlyBranchToPalaceIndex('寅'), quIndex: earthlyBranchToPalaceIndex('子') };
-    case '癸': return { changIndex: earthlyBranchToPalaceIndex('卯'), quIndex: earthlyBranchToPalaceIndex('亥') };
-  }
+  const branches = changQuBranches[stem];
+  if (branches) return { changIndex: earthlyBranchToPalaceIndex(branches[0]), quIndex: earthlyBranchToPalaceIndex(branches[1]) };
+  return undefined!;
 }
 
 export function getKongJieIndex(timeIndex: number) {
@@ -283,37 +231,10 @@ export function getKongJieIndex(timeIndex: number) {
 
 export function getHuoLingIndex(yearBranch: EarthlyBranch, timeIndex: number) {
   const fixed = fixIndex(timeIndex);
-  let huoStart: EarthlyBranch;
-  let lingStart: EarthlyBranch;
-  switch (yearBranch) {
-    case '寅':
-    case '午':
-    case '戌':
-      huoStart = '丑';
-      lingStart = '卯';
-      break;
-    case '申':
-    case '子':
-    case '辰':
-      huoStart = '寅';
-      lingStart = '戌';
-      break;
-    case '巳':
-    case '酉':
-    case '丑':
-      huoStart = '卯';
-      lingStart = '戌';
-      break;
-    case '亥':
-    case '卯':
-    case '未':
-      huoStart = '酉';
-      lingStart = '戌';
-      break;
-  }
+  const trine = trineStart(yearBranch);
   return {
-    huoIndex: fixIndex(earthlyBranchToPalaceIndex(huoStart) + fixed),
-    lingIndex: fixIndex(earthlyBranchToPalaceIndex(lingStart) + fixed),
+    huoIndex: fixIndex(earthlyBranchToPalaceIndex(trine?.fire) + fixed),
+    lingIndex: fixIndex(earthlyBranchToPalaceIndex(trine?.bell) + fixed),
   };
 }
 
@@ -338,21 +259,16 @@ export function getMinorStars(params: {
   const { luIndex, yangIndex, tuoIndex } = getLuYangTuoMaIndex(params.yearStem, params.yearBranch);
   const { maIndex } = getLuYangTuoMaIndex(params.yearStem, maBranch);
 
-  stars[zuoIndex].push(makeStar('左辅', 'soft', 'origin', zuoIndex, params.yearStem, true, mutagenSchool));
-  stars[youIndex].push(makeStar('右弼', 'soft', 'origin', youIndex, params.yearStem, true, mutagenSchool));
-  stars[changIndex].push(makeStar('文昌', 'soft', 'origin', changIndex, params.yearStem, true, mutagenSchool));
-  stars[quIndex].push(makeStar('文曲', 'soft', 'origin', quIndex, params.yearStem, true, mutagenSchool));
-  stars[kuiIndex].push(makeStar('天魁', 'soft', 'origin', kuiIndex));
-  stars[yueIndex].push(makeStar('天钺', 'soft', 'origin', yueIndex));
-  stars[luIndex].push(makeStar('禄存', 'lucun', 'origin', luIndex));
-  stars[maIndex].push(makeStar('天马', 'tianma', 'origin', maIndex));
-  stars[kongIndex].push(makeStar('地空', 'tough', 'origin', kongIndex));
-  stars[jieIndex].push(makeStar('地劫', 'tough', 'origin', jieIndex));
-  stars[huoIndex].push(makeStar('火星', 'tough', 'origin', huoIndex));
-  stars[lingIndex].push(makeStar('铃星', 'tough', 'origin', lingIndex));
-  stars[yangIndex].push(makeStar('擎羊', 'tough', 'origin', yangIndex));
-  stars[tuoIndex].push(makeStar('陀罗', 'tough', 'origin', tuoIndex));
-
+  const indices = {
+    left: zuoIndex, right: youIndex, chang: changIndex, qu: quIndex, kui: kuiIndex, yue: yueIndex,
+    lu: luIndex, ma: maIndex, kong: kongIndex, jie: jieIndex, huo: huoIndex, ling: lingIndex,
+    yang: yangIndex, tuo: tuoIndex,
+  };
+  const placements = rules.minorStars as [keyof typeof indices, string, StarType, boolean?][];
+  for (const [position, name, type, mutates] of placements) {
+    const index = indices[position];
+    stars[index].push(makeStar(name, type, 'origin', index, params.yearStem, mutates, mutagenSchool));
+  }
   return stars;
 }
 
@@ -362,77 +278,10 @@ export function getLuanXiIndex(yearBranch: EarthlyBranch) {
   return { hongluanIndex, tianxiIndex };
 }
 
+const branchAt = (table: readonly string[], index: number) => earthlyBranchToPalaceIndex(table[index] as EarthlyBranch);
+
 export function getNianjieIndex(yearBranch: EarthlyBranch): number {
-  const table: readonly EarthlyBranch[] = ['戌', '酉', '申', '未', '午', '巳', '辰', '卯', '寅', '丑', '子', '亥'];
-  return earthlyBranchToPalaceIndex(table[EARTHLY_BRANCHES.indexOf(yearBranch)]);
-}
-
-function getHuagaiXianchiIndex(yearBranch: EarthlyBranch) {
-  switch (yearBranch) {
-    case '寅':
-    case '午':
-    case '戌':
-      return { huagaiIndex: earthlyBranchToPalaceIndex('戌'), xianchiIndex: earthlyBranchToPalaceIndex('卯') };
-    case '申':
-    case '子':
-    case '辰':
-      return { huagaiIndex: earthlyBranchToPalaceIndex('辰'), xianchiIndex: earthlyBranchToPalaceIndex('酉') };
-    case '巳':
-    case '酉':
-    case '丑':
-      return { huagaiIndex: earthlyBranchToPalaceIndex('丑'), xianchiIndex: earthlyBranchToPalaceIndex('午') };
-    case '亥':
-    case '未':
-    case '卯':
-      return { huagaiIndex: earthlyBranchToPalaceIndex('未'), xianchiIndex: earthlyBranchToPalaceIndex('子') };
-  }
-}
-
-function getGuGuaIndex(yearBranch: EarthlyBranch) {
-  switch (yearBranch) {
-    case '寅':
-    case '卯':
-    case '辰':
-      return { guchenIndex: earthlyBranchToPalaceIndex('巳'), guasuIndex: earthlyBranchToPalaceIndex('丑') };
-    case '巳':
-    case '午':
-    case '未':
-      return { guchenIndex: earthlyBranchToPalaceIndex('申'), guasuIndex: earthlyBranchToPalaceIndex('辰') };
-    case '申':
-    case '酉':
-    case '戌':
-      return { guchenIndex: earthlyBranchToPalaceIndex('亥'), guasuIndex: earthlyBranchToPalaceIndex('未') };
-    case '亥':
-    case '子':
-    case '丑':
-      return { guchenIndex: earthlyBranchToPalaceIndex('寅'), guasuIndex: earthlyBranchToPalaceIndex('戌') };
-  }
-}
-
-function getJieshaAdjIndex(yearBranch: EarthlyBranch): number {
-  switch (yearBranch) {
-    case '申':
-    case '子':
-    case '辰':
-      return 3;
-    case '亥':
-    case '卯':
-    case '未':
-      return 6;
-    case '寅':
-    case '午':
-    case '戌':
-      return 9;
-    case '巳':
-    case '酉':
-    case '丑':
-      return 0;
-  }
-}
-
-function getDahaoIndex(yearBranch: EarthlyBranch): number {
-  const matched: readonly EarthlyBranch[] = ['未', '午', '酉', '申', '亥', '戌', '丑', '子', '卯', '寅', '巳', '辰'];
-  return earthlyBranchToPalaceIndex(matched[EARTHLY_BRANCHES.indexOf(yearBranch)]);
+  return branchAt(rules.nianjieBranches, EARTHLY_BRANCHES.indexOf(yearBranch));
 }
 
 export function getTianshiTianshangIndex(gender: GenderLabel, yearBranch: EarthlyBranch, soulIndex: number, algorithm: ZiweiAlgorithm) {
@@ -447,84 +296,44 @@ export function getTianshiTianshangIndex(gender: GenderLabel, yearBranch: Earthl
   return { tianshangIndex, tianshiIndex };
 }
 
+function placeCycle(names: readonly string[], startIndex: number, direction = 1): string[] {
+  const result: string[] = Array(12).fill('');
+  for (let i = 0; i < 12; i++) result[fixIndex(startIndex + direction * i)] = names[i];
+  return result;
+}
+
 export function getYearly12(yearBranch: EarthlyBranch, algorithm: ZiweiAlgorithm) {
-  const suiqianNames = algorithm === 'zhongzhou' ? SUIQIAN_12_STARS_ZHONGZHOU : SUIQIAN_12_STARS_DEFAULT;
-  const suiqian12: string[] = Array(12).fill('');
-  const yearStart = earthlyBranchToPalaceIndex(yearBranch);
-  for (let i = 0; i < 12; i++) {
-    suiqian12[fixIndex(yearStart + i)] = suiqianNames[i];
-  }
-
-  let jqStartBranch: EarthlyBranch;
-  switch (yearBranch) {
-    case '寅':
-    case '午':
-    case '戌':
-      jqStartBranch = '午';
-      break;
-    case '申':
-    case '子':
-    case '辰':
-      jqStartBranch = '子';
-      break;
-    case '巳':
-    case '酉':
-    case '丑':
-      jqStartBranch = '酉';
-      break;
-    case '亥':
-    case '卯':
-    case '未':
-      jqStartBranch = '卯';
-      break;
-  }
-  const jqStart = earthlyBranchToPalaceIndex(jqStartBranch);
-  const jiangqian12: string[] = Array(12).fill('');
-  for (let i = 0; i < 12; i++) {
-    jiangqian12[fixIndex(jqStart + i)] = JIANGQIAN_12_STARS[i];
-  }
-
-  return { suiqian12, jiangqian12 };
-}
-
-export function getChangsheng12(params: {
-  fiveElementsClass: FiveElementsClass;
-  gender: GenderLabel;
-  yearBranch: EarthlyBranch;
-}): string[] {
-  const startBranches: Record<number, EarthlyBranch> = {
-    2: '申',
-    3: '亥',
-    4: '巳',
-    5: '申',
-    6: '寅',
+  const suiqian = algorithm === 'zhongzhou' ? SUIQIAN_12_STARS_ZHONGZHOU : SUIQIAN_12_STARS_DEFAULT;
+  return {
+    suiqian12: placeCycle(suiqian, earthlyBranchToPalaceIndex(yearBranch)),
+    jiangqian12: placeCycle(JIANGQIAN_12_STARS, earthlyBranchToPalaceIndex(trineStart(yearBranch)?.general)),
   };
-  const startIdx = earthlyBranchToPalaceIndex(startBranches[FIVE_ELEMENTS_CLASS_VALUE[params.fiveElementsClass]]);
-  const genderYinYang = params.gender === '男' ? '阳' : '阴';
-  const sameYinYang = genderYinYang === BRANCH_META[params.yearBranch].yinYang;
-  const result: string[] = Array(12).fill('');
-  for (let i = 0; i < 12; i++) {
-    const idx = sameYinYang ? fixIndex(startIdx + i) : fixIndex(startIdx - i);
-    result[idx] = CHANGSHENG_12_STARS[i];
-  }
-  return result;
 }
 
-export function getBoshi12(params: {
-  yearStem: HeavenlyStem;
-  yearBranch: EarthlyBranch;
-  gender: GenderLabel;
-}): string[] {
-  const { luIndex } = getLuYangTuoMaIndex(params.yearStem, params.yearBranch);
-  const genderYinYang = params.gender === '男' ? '阳' : '阴';
-  const sameYinYang = genderYinYang === BRANCH_META[params.yearBranch].yinYang;
-  const result: string[] = Array(12).fill('');
-  for (let i = 0; i < 12; i++) {
-    const idx = sameYinYang ? fixIndex(luIndex + i) : fixIndex(luIndex - i);
-    result[idx] = BOSHI_12_STARS[i];
-  }
-  return result;
+function cycleDirection(gender: GenderLabel, yearBranch: EarthlyBranch): number {
+  return (gender === '男' ? '阳' : '阴') === BRANCH_META[yearBranch].yinYang ? 1 : -1;
 }
+
+export function getChangsheng12(params: { fiveElementsClass: FiveElementsClass; gender: GenderLabel; yearBranch: EarthlyBranch }): string[] {
+  const startBranches = rules.startBranches as Record<number, EarthlyBranch>;
+  const start = earthlyBranchToPalaceIndex(startBranches[FIVE_ELEMENTS_CLASS_VALUE[params.fiveElementsClass]]);
+  return placeCycle(CHANGSHENG_12_STARS, start, cycleDirection(params.gender, params.yearBranch));
+}
+
+export function getBoshi12(params: { yearStem: HeavenlyStem; yearBranch: EarthlyBranch; gender: GenderLabel }): string[] {
+  const { luIndex } = getLuYangTuoMaIndex(params.yearStem, params.yearBranch);
+  return placeCycle(BOSHI_12_STARS, luIndex, cycleDirection(params.gender, params.yearBranch));
+}
+
+type StarOffset = 'yearStem' | 'yearBranch' | 'month' | 'monthPair' | 'day' | 'hour';
+type StarPosition = 'hongluan' | 'tianxi' | 'xianchi' | 'huagai' | 'soul' | 'body' | 'year'
+  | 'zuo' | 'you' | 'chang' | 'qu' | 'xunkong' | 'secondaryVoid' | 'guchen' | 'guasu';
+type AdjectiveRule = {
+  name: string; type?: StarType; start?: EarthlyBranch; position?: StarPosition;
+  offset?: StarOffset; period?: number; direction?: number; adjustment?: number;
+  lookup?: 'tianwuBranches' | 'yuejieBranches' | 'tianguanBranches' | 'tianfuBranches' | 'tianchuBranches'
+    | 'tianyueBranches' | 'feilianBranches' | 'posuiBranches' | 'yinshaBranches';
+};
 
 export function getAdjectiveStars(params: {
   solarDate: SimpleSolarDate;
@@ -539,7 +348,6 @@ export function getAdjectiveStars(params: {
   horoscopeYearStem: HeavenlyStem;
   horoscopeYearBranch: EarthlyBranch;
   suiqian12: string[];
-  legacyPrimaryVoidOnly?: boolean;
 }): ZiweiStar[][] {
   const stars = createEmptyStarBuckets();
   const { effectiveDate, effectiveTimeIndex } = resolveZiweiEffectiveCalendar(
@@ -552,121 +360,64 @@ export function getAdjectiveStars(params: {
 
   const { hongluanIndex, tianxiIndex } = getLuanXiIndex(params.natalYearBranch);
 
-  const stemIdx = HEAVENLY_STEMS.indexOf(params.horoscopeYearStem);
-  const branchIdx = EARTHLY_BRANCHES.indexOf(params.horoscopeYearBranch);
-  const { huagaiIndex, xianchiIndex } = getHuagaiXianchiIndex(params.horoscopeYearBranch);
-  const { guchenIndex, guasuIndex } = getGuGuaIndex(params.horoscopeYearBranch);
-
-  const tiancaiIndex = fixIndex(params.soulIndex + branchIdx);
-  const tianshouIndex = fixIndex(params.bodyIndex + branchIdx);
-  const tianchuIndex = earthlyBranchToPalaceIndex((['巳', '午', '子', '巳', '午', '申', '寅', '午', '酉', '亥'] as const)[stemIdx]);
-  const posuiIndex = earthlyBranchToPalaceIndex((['巳', '丑', '酉'] as const)[branchIdx % 3]);
-  const feilianIndex = earthlyBranchToPalaceIndex((['申', '酉', '戌', '巳', '午', '未', '寅', '卯', '辰', '亥', '子', '丑'] as const)[branchIdx]);
-  const longchiIndex = fixIndex(earthlyBranchToPalaceIndex('辰') + branchIdx);
-  const fenggeIndex = fixIndex(earthlyBranchToPalaceIndex('戌') - branchIdx);
-  const tiankuIndex = fixIndex(earthlyBranchToPalaceIndex('午') - branchIdx);
-  const tianxuIndex = fixIndex(earthlyBranchToPalaceIndex('午') + branchIdx);
-  const tianguanIndex = earthlyBranchToPalaceIndex((['未', '辰', '巳', '寅', '卯', '酉', '亥', '酉', '戌', '午'] as const)[stemIdx]);
-  const tianfuIndex = earthlyBranchToPalaceIndex((['酉', '申', '子', '亥', '卯', '寅', '午', '巳', '午', '巳'] as const)[stemIdx]);
-  const tiandeIndex = fixIndex(earthlyBranchToPalaceIndex('酉') + branchIdx);
-  const yuedeIndex = fixIndex(earthlyBranchToPalaceIndex('巳') + branchIdx);
-  const tiankongIndex = fixIndex(earthlyBranchToPalaceIndex(params.horoscopeYearBranch) + 1);
-  const jieluIndex = earthlyBranchToPalaceIndex((['申', '午', '辰', '寅', '子'] as const)[stemIdx % 5]);
-  const kongwangIndex = earthlyBranchToPalaceIndex((['酉', '未', '巳', '卯', '丑'] as const)[stemIdx % 5]);
-
-  const firstVoidIndex = fixIndex(earthlyBranchToPalaceIndex(params.horoscopeYearBranch) + 10 - stemIdx);
-  const secondVoidIndex = fixIndex(firstVoidIndex + 1);
-  const branchYinYang = branchIdx % 2;
-  const [xunkongIndex, secondaryVoidIndex] = branchYinYang === firstVoidIndex % 2
-    ? [firstVoidIndex, secondVoidIndex] : [secondVoidIndex, firstVoidIndex];
-  const jiekongIndex = branchYinYang === 0 ? jieluIndex : kongwangIndex;
-  const jieshaAdjIndex = getJieshaAdjIndex(params.horoscopeYearBranch);
-  const nianjieIndex = getNianjieIndex(params.horoscopeYearBranch);
-  const dahaoAdjIndex = getDahaoIndex(params.horoscopeYearBranch);
-  const { tianshiIndex, tianshangIndex } = getTianshiTianshangIndex(
-    params.gender,
-    params.horoscopeYearBranch,
-    params.soulIndex,
-    params.algorithm,
-  );
-
-  // 月系杂曜
-  const yuejieIndex = earthlyBranchToPalaceIndex((['申', '戌', '子', '寅', '辰', '午'] as const)[Math.floor(monthIndex / 2)]);
-  const tianyaoIndex = fixIndex(earthlyBranchToPalaceIndex('丑') + monthIndex);
-  const tianxingIndex = fixIndex(earthlyBranchToPalaceIndex('酉') + monthIndex);
-  const yinshaIndex = earthlyBranchToPalaceIndex((['寅', '子', '戌', '申', '午', '辰'] as const)[monthIndex % 6]);
-  const tianyueIndex = earthlyBranchToPalaceIndex((['戌', '巳', '辰', '寅', '未', '卯', '亥', '未', '寅', '午', '戌', '寅'] as const)[monthIndex]);
-  const tianwuIndex = earthlyBranchToPalaceIndex((['巳', '申', '寅', '亥'] as const)[monthIndex % 4]);
-
-  // 日系杂曜
+  const { horoscopeYearBranch: yearBranch, algorithm, gender, soulIndex, bodyIndex } = params;
+  const stemIndex = HEAVENLY_STEMS.indexOf(params.horoscopeYearStem);
+  const branchIndex = EARTHLY_BRANCHES.indexOf(yearBranch);
+  const yearIndex = earthlyBranchToPalaceIndex(yearBranch);
+  const trine = trineStart(yearBranch);
+  const [solitary, widow] = rules.guGuaBranches[Math.floor(fixIndex(branchIndex - 2) / 3)];
   const { zuoIndex, youIndex } = getZuoYouIndex(monthIndex + 1);
   const { changIndex, quIndex } = getChangQuIndex(effectiveTimeIndex);
-  const dayIndex = lunar.lunarDay - 1;
-  const santaiIndex = fixIndex((zuoIndex + dayIndex) % 12);
-  const bazuoIndex = fixIndex((youIndex - dayIndex) % 12);
-  const enguangIndex = fixIndex(((changIndex + dayIndex) % 12) - 1);
-  const tianguiIndex = fixIndex(((quIndex + dayIndex) % 12) - 1);
 
-  // 时系杂曜
-  const fixedTime = fixIndex(effectiveTimeIndex);
-  const taifuIndex = fixIndex(earthlyBranchToPalaceIndex('午') + fixedTime);
-  const fenggaoIndex = fixIndex(earthlyBranchToPalaceIndex('寅') + fixedTime);
+  // 旬空 is the primary void with the same polarity as the year branch.
+  const firstVoid = fixIndex(yearIndex + 10 - stemIndex);
+  const secondVoid = fixIndex(firstVoid + 1);
+  const samePolarity = branchIndex % 2 === firstVoid % 2;
+  const positions: Record<StarPosition, number> = {
+    year: yearIndex, soul: soulIndex, body: bodyIndex, hongluan: hongluanIndex, tianxi: tianxiIndex,
+    huagai: earthlyBranchToPalaceIndex(trine.canopy), xianchi: earthlyBranchToPalaceIndex(trine.peach),
+    zuo: zuoIndex, you: youIndex, chang: changIndex, qu: quIndex,
+    xunkong: samePolarity ? firstVoid : secondVoid, secondaryVoid: samePolarity ? secondVoid : firstVoid,
+    guchen: earthlyBranchToPalaceIndex(solitary as EarthlyBranch), guasu: earthlyBranchToPalaceIndex(widow as EarthlyBranch),
+  };
+  const offsets: Record<StarOffset, number> = {
+    yearStem: stemIndex, yearBranch: branchIndex, month: monthIndex, monthPair: Math.floor(monthIndex / 2),
+    day: lunar.lunarDay - 1, hour: fixIndex(effectiveTimeIndex),
+  };
+  const add = (index: number, name: string, type: StarType = 'adjective') => {
+    stars[index].push({ name, type, scope: 'origin' });
+  };
+  const place = (catalog: readonly AdjectiveRule[]) => {
+    for (const spec of catalog) {
+      const offset = spec.offset ? offsets[spec.offset] : 0;
+      const index = spec.lookup ? branchAt(rules[spec.lookup], spec.period ? offset % spec.period : offset)
+        : fixIndex((spec.position ? positions[spec.position] : earthlyBranchToPalaceIndex(spec.start!))
+          + offset * (spec.direction ?? 1) + (spec.adjustment ?? 0));
+      add(index, spec.name, spec.type);
+    }
+  };
+  place(rules.natalAdjectiveStars as AdjectiveRule[]);
 
-  stars[hongluanIndex].push({ name: '红鸾', type: 'flower', scope: 'origin' });
-  stars[tianxiIndex].push({ name: '天喜', type: 'flower', scope: 'origin' });
-  stars[tianyaoIndex].push({ name: '天姚', type: 'flower', scope: 'origin' });
-  stars[xianchiIndex].push({ name: '咸池', type: 'flower', scope: 'origin' });
-  stars[yuejieIndex].push({ name: '解神', type: 'helper', scope: 'origin' });
-  stars[santaiIndex].push({ name: '三台', type: 'adjective', scope: 'origin' });
-  stars[bazuoIndex].push({ name: '八座', type: 'adjective', scope: 'origin' });
-  stars[enguangIndex].push({ name: '恩光', type: 'adjective', scope: 'origin' });
-  stars[tianguiIndex].push({ name: '天贵', type: 'adjective', scope: 'origin' });
-  stars[longchiIndex].push({ name: '龙池', type: 'adjective', scope: 'origin' });
-  stars[fenggeIndex].push({ name: '凤阁', type: 'adjective', scope: 'origin' });
-  stars[tiancaiIndex].push({ name: '天才', type: 'adjective', scope: 'origin' });
-  stars[tianshouIndex].push({ name: '天寿', type: 'adjective', scope: 'origin' });
-  stars[taifuIndex].push({ name: '台辅', type: 'adjective', scope: 'origin' });
-  stars[fenggaoIndex].push({ name: '封诰', type: 'adjective', scope: 'origin' });
-  stars[tianwuIndex].push({ name: '天巫', type: 'adjective', scope: 'origin' });
-  stars[huagaiIndex].push({ name: '华盖', type: 'adjective', scope: 'origin' });
-  stars[tianguanIndex].push({ name: '天官', type: 'adjective', scope: 'origin' });
-  stars[tianfuIndex].push({ name: '天福', type: 'adjective', scope: 'origin' });
-  stars[tianchuIndex].push({ name: '天厨', type: 'adjective', scope: 'origin' });
-  stars[tianyueIndex].push({ name: '天月', type: 'adjective', scope: 'origin' });
-  stars[tiandeIndex].push({ name: '天德', type: 'adjective', scope: 'origin' });
-  stars[yuedeIndex].push({ name: '月德', type: 'adjective', scope: 'origin' });
-  stars[tiankongIndex].push({ name: '天空', type: 'adjective', scope: 'origin' });
-  stars[xunkongIndex].push({ name: '旬空', type: 'adjective', scope: 'origin' });
-
-  // 格局判据中的「旬空」沿用与年支同阴阳的主空。
-  if (!params.legacyPrimaryVoidOnly) stars[secondaryVoidIndex].push({ name: '副旬空', type: 'adjective', scope: 'origin' });
-
-  if (params.algorithm === 'default') {
-    stars[jieluIndex].push({ name: '截路', type: 'adjective', scope: 'origin' });
-    stars[kongwangIndex].push({ name: '空亡', type: 'adjective', scope: 'origin' });
-  } else if (params.algorithm === 'beipai') {
-    stars[jiekongIndex].push({ name: '截空', type: 'adjective', scope: 'origin' });
+  const jielu = branchAt(rules.jieluBranches, stemIndex % 5);
+  const kongwang = branchAt(rules.kongwangBranches, stemIndex % 5);
+  if (algorithm === 'default') {
+    add(jielu, '截路');
+    add(kongwang, '空亡');
   } else {
-    stars[params.suiqian12.indexOf('龙德')].push({ name: '龙德', type: 'adjective', scope: 'origin' });
-    stars[jiekongIndex].push({ name: '截空', type: 'adjective', scope: 'origin' });
-    stars[jieshaAdjIndex].push({ name: '劫杀', type: 'adjective', scope: 'origin' });
-    stars[dahaoAdjIndex].push({ name: '大耗', type: 'adjective', scope: 'origin' });
+    if (algorithm !== 'beipai') add(params.suiqian12.indexOf('龙德'), '龙德');
+    add(branchIndex % 2 === 0 ? jielu : kongwang, '截空');
+    if (algorithm !== 'beipai') {
+      add(trine.robbery, '劫杀');
+      add(branchAt(rules.dahaoBranches, branchIndex), '大耗');
+    }
   }
-
-  stars[guchenIndex].push({ name: '孤辰', type: 'adjective', scope: 'origin' });
-  stars[guasuIndex].push({ name: '寡宿', type: 'adjective', scope: 'origin' });
-  stars[feilianIndex].push({ name: '蜚廉', type: 'adjective', scope: 'origin' });
-  stars[posuiIndex].push({ name: '破碎', type: 'adjective', scope: 'origin' });
-  stars[tianxingIndex].push({ name: '天刑', type: 'adjective', scope: 'origin' });
-  stars[yinshaIndex].push({ name: '阴煞', type: 'adjective', scope: 'origin' });
-  stars[tiankuIndex].push({ name: '天哭', type: 'adjective', scope: 'origin' });
-  stars[tianxuIndex].push({ name: '天虚', type: 'adjective', scope: 'origin' });
-  if (!(params.gender === '中性' && params.algorithm === 'zhongzhou')) {
-    stars[tianshiIndex].push({ name: '天使', type: 'adjective', scope: 'origin' });
-    stars[tianshangIndex].push({ name: '天伤', type: 'adjective', scope: 'origin' });
+  place(rules.lateAdjectiveStars as AdjectiveRule[]);
+  if (!(gender === '中性' && algorithm === 'zhongzhou')) {
+    const { tianshiIndex, tianshangIndex } = getTianshiTianshangIndex(gender, yearBranch, soulIndex, algorithm);
+    add(tianshiIndex, '天使');
+    add(tianshangIndex, '天伤');
   }
-  stars[nianjieIndex].push({ name: '年解', type: 'helper', scope: 'origin' });
-
+  add(getNianjieIndex(yearBranch), '年解', 'helper');
   return stars;
 }
 
@@ -699,11 +450,8 @@ export function getHoroscopeStars(
     tianxi: tianxiIndex,
   };
 
-  for (const key of [
-    'tiankui', 'tianyue', 'wenchang', 'wenqu', 'lucun',
-    'qingyang', 'tuoluo', 'tianma', 'hongluan', 'tianxi',
-  ] as const) {
-    stars[indices[key]].push({ name: meta[key].name, type: meta[key].type, scope });
+  for (const [key, entry] of Object.entries(meta)) {
+    stars[indices[key as HoroscopeStarKey]].push({ ...entry, scope });
   }
   return stars;
 }

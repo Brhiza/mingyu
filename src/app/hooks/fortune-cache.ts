@@ -1,8 +1,10 @@
-import { timeReverseRangePayload } from '../../v2-ui/history-codec';
-import { applyGlobalRulesToPayload, GLOBAL_RULES_STORAGE_KEY, loadGlobalRules } from '../../web-settings';
+import { ResultCache } from '../../web/workspace/result-cache';
+import { warnDev } from '../../lib/dev-log';
+import { timeReverseRangePayload } from '../../web/workspace/history-codec';
+import { applyGlobalRulesToPayload, GLOBAL_RULES_STORAGE_KEY, loadGlobalRules } from '../../web/web-settings';
 import { runCalculateInBackground } from '../../workers/calc-runner';
 import type { FortuneScope } from '../../systems/fortune/types';
-import type { PersonalCase } from '../../v2-ui/cases-store';
+import type { PersonalCase } from '../../web/workspace/cases-store';
 
 export interface HomeFortunePreview {
   dateKey: string;
@@ -16,183 +18,7 @@ export interface HomeFortunePreview {
   luckyColorHex: string;
 }
 
-export interface FortuneCalculatedData {
-  scope: FortuneScope;
-  scopeLabel: string;
-  targetLabel: string;
-  mode: 'personalized' | 'general';
-  caseName: string | null;
-  calendar: {
-    targetDate: string;
-    year: number;
-    month: number;
-    day: number;
-    weekday: string;
-    lunarDate: string;
-    solarTerm: string;
-    ganzhi: { year: string; month: string; day: string };
-    nayin: { year: string; month: string; day: string };
-    dayOfficer: string;
-    twelveStar: string;
-    twentyEightStar: string;
-    twentyEightStarLuck?: '吉' | '凶';
-    nineStar: string;
-    clash: string;
-    recommends: string[];
-    avoids: string[];
-    goodGods?: string[];
-    dailyDirections: {
-      joy: string;
-      wealth: string;
-      mascot: string;
-      yangGui: string;
-      yinGui: string;
-    };
-  };
-  wuyunSummary: string | null;
-  qimenSummary?: {
-    juLabel: string;
-    zhiFu: string;
-    zhiShi: string;
-    zhiShiPalace: string;
-    zhiShiDirection: string;
-    zhiShiGod: string;
-    zhiShiVoid: boolean;
-    goodPalaceCount: number;
-    riskPalaceCount: number;
-    topGoodPattern?: string;
-    topBadPattern?: string;
-    goodDirection?: string;
-    avoidDirection?: string;
-    horseDirection?: string;
-    lunarPhase?: string;
-    seasonRelation?: string;
-  } | null;
-  baziSummary: {
-    dayMaster: string;
-    dayMasterElement: string;
-    strengthStatus: string;
-    pattern: string;
-    useful: string;
-    favorableWuxing: string[];
-    unfavorableWuxing: string[];
-    natalPillars: { year: string; month: string; day: string; hour: string };
-    dayunGanZhi: string | null;
-    flowYearGanZhi: string;
-    flowMonthGanZhi: string;
-    flowDayGanZhi: string;
-    flowTenGods: { dayun?: string; year: string; month: string; day: string };
-    interactions: string[];
-    shenshaHits: string[];
-    activeChangSheng?: string;
-    isKongWang?: boolean;
-    dayunElementMatch?: 'fav' | 'unfav' | 'neutral';
-    flowMonthElementMatch?: 'fav' | 'unfav' | 'neutral';
-    pillarHits?: Array<{
-      layer: 'year' | 'month' | 'day' | 'hour';
-      pillarLabel: string;
-      kind: 'clash' | 'harmony' | 'punish' | 'harm' | 'stem-he' | 'stem-chong' | 'fuyin';
-      detail: string;
-    }>;
-    precisionNote?: string;
-  } | null;
-  ziweiSummary: {
-    yearlyPalace?: string;
-    yearlyMutagens: Array<{ mutagen: string; star: string; targetPalace: string }>;
-    monthlyPalace?: string;
-    monthlyMutagens: Array<{ mutagen: string; star: string; targetPalace: string }>;
-    dailyPalace?: string;
-    dailyMutagens: Array<{ mutagen: string; star: string; targetPalace: string }>;
-  } | null;
-  astrolabeSummary: {
-    sunSign: string;
-    moonSign: string;
-    ascSign: string;
-    topAspects: Array<{
-      movingName: string;
-      aspectLabel: string;
-      natalName: string;
-      strength: number;
-    }>;
-  } | null;
-  omitted: Array<{ system: string; reason: string }>;
-  markdown?: string;
-  overview: {
-    overallScore: number;
-    overallTier: string;
-    archetype?: string;
-    headline: string;
-    keywords: string[];
-    scoreFactors: Array<{
-      label: string;
-      category: string;
-      impact: number;
-      sentiment: 'positive' | 'neutral' | 'caution';
-      detail: string;
-    }>;
-    dimensions: Array<{
-      id: string;
-      label: string;
-      score: number;
-      trend: '旺' | '平' | '谨';
-      highlight?: 'best' | 'watch';
-      actionTip?: string;
-      summary: string;
-    }>;
-    actionGuide: {
-      suitable: string[];
-      caution: string[];
-      luckyElements: {
-        wuxing: string[];
-        colors: string[];
-        directions: string[];
-        numbers: number[];
-        hours?: string[];
-        focusTip: string;
-      };
-    };
-  };
-  timeline: {
-    hours?: Array<{
-      name: string;
-      range: string;
-      ganzhi: string;
-      twelveStar: string;
-      tenGod?: string;
-      score?: number;
-      rating: '吉' | '平' | '慎';
-      note: string;
-    }>;
-    solarTerms?: Array<{ name: string; date: string; time: string }>;
-    days?: Array<{
-      date: string;
-      day: number;
-      weekday: string;
-      weekdayIndex?: number;
-      lunarDate: string;
-      dayGanZhi: string;
-      dayOfficer: string;
-      twelveStar: string;
-      tenGod?: string;
-      score: number;
-      rating: '优选' | '平稳' | '慎用';
-      tag: string;
-    }>;
-    months?: Array<{
-      monthIndex: number;
-      jieName: string;
-      startDate: string;
-      endDate: string;
-      monthGanZhi: string;
-      tenGod?: string;
-      ziweiPalace?: string;
-      ziweiMutagens?: string[];
-      score: number;
-      trend: '旺' | '平' | '谨';
-      note: string;
-    }>;
-  };
-}
+export type FortuneCalculatedData = Awaited<ReturnType<typeof import('../../systems/fortune').fortuneDataOnly>>;
 
 export interface FortuneCacheResult {
   data: FortuneCalculatedData;
@@ -209,10 +35,9 @@ export interface FortuneQueryParams {
 }
 
 const HOME_FORTUNE_PREVIEW_PREFIX = 'mingyu.home.fortune.v6:';
-const MAX_FORTUNE_CACHE_ENTRIES = 20;
 
 type FortuneCacheEntry = { result: FortuneCacheResult; hasPrompt: boolean };
-const resultCache = new Map<string, FortuneCacheEntry>();
+const resultCache = new ResultCache<FortuneCacheEntry>(20);
 const inFlightRequests = new Map<string, Promise<FortuneCacheResult>>();
 
 function pad2(n: number): string {
@@ -243,7 +68,8 @@ function readGlobalRulesSignature(): string {
   if (typeof window === 'undefined') return 'default';
   try {
     return window.localStorage.getItem(GLOBAL_RULES_STORAGE_KEY) || 'default';
-  } catch {
+  } catch (error) {
+    warnDev('fortune-cache', '读取运势计算偏好失败，已使用默认缓存版本', error);
     return 'default';
   }
 }
@@ -263,12 +89,12 @@ export function formatTargetDateKey(scope: FortuneScope, year: number, month: nu
   return String(year);
 }
 
-export function buildFortuneCacheKey(params: FortuneQueryParams): string {
+export function buildFortuneCacheKey(params: FortuneQueryParams, legacyRevision?: string): string {
   const { scope, year, month, day, selectedCase } = params;
   const datePart = formatTargetDateKey(scope, year, month, day);
   const casePart = selectedCase
     ? `${selectedCase.id}:${hashFortuneInput(JSON.stringify([
-        selectedCase.updatedAt, selectedCase.name, selectedCase.gender, selectedCase.calendar,
+        ...(legacyRevision === undefined ? [] : [legacyRevision]), selectedCase.name, selectedCase.gender, selectedCase.calendar,
         selectedCase.isLeapMonth, selectedCase.year, selectedCase.month, selectedCase.day,
         selectedCase.birthTimeKind, selectedCase.timeIndex, selectedCase.birthHour, selectedCase.birthMinute,
         selectedCase.birthSecond, selectedCase.useTrueSolarTime, selectedCase.birthPlace, selectedCase.longitude,
@@ -278,6 +104,13 @@ export function buildFortuneCacheKey(params: FortuneQueryParams): string {
     : 'general';
   const rulesSig = hashFortuneInput(readGlobalRulesSignature());
   return `${scope}:${datePart}:${casePart}:${rulesSig}`;
+}
+
+export function getLegacyFortuneCacheKeys(params: FortuneQueryParams): string[] {
+  const person = params.selectedCase;
+  if (!person) return [];
+  return [...new Set([person.updatedAt, person.lastUsedAt, person.createdAt])].flatMap((revision) =>
+    revision ? [buildFortuneCacheKey(params, revision)] : []);
 }
 
 export function deriveHomeFortunePreview(data: FortuneCalculatedData, dateKey: string): HomeFortunePreview {
@@ -299,18 +132,23 @@ export function deriveHomeFortunePreview(data: FortuneCalculatedData, dateKey: s
 }
 
 function writePreviewToSession(cacheKey: string, preview: HomeFortunePreview): void {
-  if (typeof sessionStorage === 'undefined') return;
   try {
-    sessionStorage.setItem(`${HOME_FORTUNE_PREVIEW_PREFIX}${cacheKey}`, JSON.stringify(preview));
-  } catch {}
+    globalThis.sessionStorage?.setItem(`${HOME_FORTUNE_PREVIEW_PREFIX}${cacheKey}`, JSON.stringify(preview));
+  } catch (error) {
+    warnDev('fortune-cache', '写入首页运势预览缓存失败', error);
+  }
 }
 
-export function readCachedHomeFortunePreview(cacheKey: string): HomeFortunePreview | null {
-  const cached = readMemoryCache(cacheKey);
+export function readCachedHomeFortunePreview(cacheKey: string, legacyKeys: readonly string[] = []): HomeFortunePreview | null {
+  const cached = resultCache.get(cacheKey);
   if (cached) return cached.result.preview;
-  if (typeof sessionStorage === 'undefined') return null;
   try {
-    const raw = sessionStorage.getItem(`${HOME_FORTUNE_PREVIEW_PREFIX}${cacheKey}`);
+    const storage = globalThis.sessionStorage;
+    let raw = storage?.getItem(`${HOME_FORTUNE_PREVIEW_PREFIX}${cacheKey}`);
+    for (const legacy of legacyKeys) {
+      if (raw) break;
+      raw = storage?.getItem(`${HOME_FORTUNE_PREVIEW_PREFIX}${legacy}`);
+    }
     if (!raw) return null;
     const parsed = JSON.parse(raw) as HomeFortunePreview;
     if (
@@ -320,31 +158,15 @@ export function readCachedHomeFortunePreview(cacheKey: string): HomeFortunePrevi
     ) {
       return parsed;
     }
-  } catch {}
+  } catch (error) {
+    warnDev('fortune-cache', '读取首页运势预览缓存失败，将重新计算', error);
+  }
   return null;
 }
 
 export function getCachedFortuneResult(cacheKey: string): FortuneCacheResult | null {
-  const cached = readMemoryCache(cacheKey);
-  return cached?.hasPrompt ? cached.result : null;
-}
-
-function readMemoryCache(cacheKey: string): FortuneCacheEntry | undefined {
   const cached = resultCache.get(cacheKey);
-  if (cached) setMemoryCache(cacheKey, cached);
-  return cached;
-}
-
-function setMemoryCache(cacheKey: string, entry: FortuneCacheEntry): void {
-  if (resultCache.has(cacheKey)) {
-    resultCache.delete(cacheKey);
-  } else if (resultCache.size >= MAX_FORTUNE_CACHE_ENTRIES) {
-    const oldestKey = resultCache.keys().next().value;
-    if (oldestKey !== undefined) {
-      resultCache.delete(oldestKey);
-    }
-  }
-  resultCache.set(cacheKey, entry);
+  return cached?.hasPrompt ? cached.result : null;
 }
 
 function cacheDailyPreviewIfToday(cacheKey: string, params: FortuneQueryParams, dateKey: string, preview: HomeFortunePreview) {
@@ -387,7 +209,7 @@ export async function buildFortunePayload(params: FortuneQueryParams, rules = lo
         pillars: selectedCase.reverseSource.pillars,
       };
     } else {
-      const { toV2BirthPayload } = await import('../../v2-ui/case-birth');
+      const { toV2BirthPayload } = await import('../../web/workspace/case-birth');
       const hasKnownTime = selectedCase.timeIndex !== 'unknown';
       raw.birth = toV2BirthPayload(selectedCase, {
         method: 'bazi',
@@ -417,7 +239,7 @@ export function loadFortuneDataOnly(
   { previewOnly = false }: { previewOnly?: boolean } = {},
 ): Promise<FortuneCacheResult> {
   const cacheKey = buildFortuneCacheKey(params);
-  const cached = readMemoryCache(cacheKey);
+  const cached = resultCache.get(cacheKey);
   if (cached && (cached.hasPrompt || previewOnly)) return Promise.resolve(cached.result);
 
   const requestKey = previewOnly ? `${cacheKey}:preview` : cacheKey;
@@ -441,7 +263,7 @@ export function loadFortuneDataOnly(
         runCalculateInBackground<{ data: FortuneCalculatedData; prompt?: { text: string } }>(
           'fortune', payload, { promptGuidance: rules.prompt },
         ),
-        import('../../prompt-profile'),
+        import('../../prompt/prompt-profile'),
       ]);
       data = res.data;
       const rawPrompt = res.prompt?.text ?? '';
@@ -451,7 +273,7 @@ export function loadFortuneDataOnly(
     const result = { data, promptText, preview: deriveHomeFortunePreview(data, dateKey) };
     const fullResult = previewOnly ? getCachedFortuneResult(cacheKey) : null;
     if (fullResult) return fullResult;
-    setMemoryCache(cacheKey, { result, hasPrompt: !previewOnly });
+    resultCache.set(cacheKey, { result, hasPrompt: !previewOnly });
     cacheDailyPreviewIfToday(cacheKey, params, dateKey, result.preview);
     return result;
   })().finally(() => inFlightRequests.delete(requestKey));

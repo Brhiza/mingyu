@@ -56,4 +56,3 @@ export interface TaiyiResult {
   evidenceAnalysis: import('./evidence').TaiyiEvidenceAnalysis;
   prompt: string;
 }
-

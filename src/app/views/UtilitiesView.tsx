@@ -1,7 +1,7 @@
-import { normalizeNumberEnergyInput, validateNumberEnergyInput } from '../../shared/number-energy-input';
+import { normalizeNumberEnergyInput, validateNumberEnergyInput } from '../../core/number-energy-input';
 import * as React from 'react';
 import '../../styles/divination-studio.css';
-import { ChevronLeft, Sun } from 'lucide-react';
+import { Sun } from 'lucide-react';
 import {
   Button,
   Card,
@@ -14,12 +14,13 @@ import {
   PageHeader,
   SegmentedTabs,
   SubPillBar,
-} from '../../components/ui';
+} from '../../components/ui/index';
 import { cn } from '../../lib/utils';
 import type { Method } from '../../method-meta';
-import type { PersonalCase } from '../../v2-ui/cases-store';
+import type { PersonalCase } from '../../web/workspace/cases-store';
 import type { AlmanacPreset } from '../components/divination/DivinationFormPanel';
 import type { AlmanacParticipantDraft } from '../components/divination/divination-shared';
+import { DesktopFormAction, FormFallback, RoutedDivinationForm } from './workspace-form-controls';
 import { WorkspaceSkeleton } from '../components/WorkspaceSkeleton';
 import {
   NAME_CHAR_SUB_TABS,
@@ -30,11 +31,8 @@ import {
 } from '../workspace-catalog';
 import { UTILITY_SINGLE_PAGE_TITLES } from '../workspace-router';
 
-const LazyDivinationFormPanel = React.lazy(
-  () => import('../components/divination/DivinationFormPanel'),
-);
 const LazyCultureToolsPanel = React.lazy(
-  () => import('../components/culture/CultureToolsPanel'),
+  () => import('../components/CultureToolsPanel'),
 );
 const LazyTermGlossaryPanel = React.lazy(() =>
   import('../components/culture/TermGlossaryPanel').then((m) => ({
@@ -105,14 +103,15 @@ export function UtilitiesView({
   }, [currentUtilityMainTab]);
 
   const handleNumberEnergySubmit = () => {
-    const error = validateNumberEnergyInput(normalizeNumberEnergyInput(numVal));
+    const value = numVal.trim();
+    const error = validateNumberEnergyInput(normalizeNumberEnergyInput(value));
     if (error) {
       setNumError(error);
       return;
     }
     setNumError(null);
     void onExecuteDivination('number-energy', {
-      value: numVal.trim(),
+      value,
       purpose: numPurpose,
       question: '请分析这组号码的八星磁场分布与数理吉凶。',
     });
@@ -121,7 +120,7 @@ export function UtilitiesView({
   return (
     <div
       className={cn(
-        'workspace-ui-screen workspace-focused-page',
+        `workspace-ui-screen w-[min(1040px,_100%)] grid grid-cols-[minmax(0,_1fr)] min-w-0 max-w-full gap-3 my-0 mx-auto max-[679.01px]:gap-1.5 workspace-focused-page`,
         currentUtilityMainTab === 'almanac' || currentUtilityMainTab === 'residential'
           ? `workspace-divination-page is-wide is-timing-domain${
               currentUtilityMainTab === 'almanac' ? ' is-almanac' : ''
@@ -150,15 +149,7 @@ export function UtilitiesView({
                 <span>天文历法</span>
               </Button>
             ) : null}
-            <Button
-              variant="secondary"
-              size="sm"
-              className="ws-desktop-only-action hidden min-[680px]:inline-flex"
-              onClick={onNavigateHome}
-            >
-              <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>返回</span>
-            </Button>
+            <DesktopFormAction onClick={onNavigateHome} />
           </>
         }
       />
@@ -186,13 +177,13 @@ export function UtilitiesView({
               }}
             />
           ) : currentNameCharSubTab === 'terms' ? (
-            <React.Suspense fallback={<WorkspaceSkeleton variant="form" />}>
+            <FormFallback>
               <LazyTermGlossaryPanel />
-            </React.Suspense>
+            </FormFallback>
           ) : (
-            <React.Suspense fallback={<WorkspaceSkeleton variant="form" />}>
+            <FormFallback>
               <LazyCultureToolsPanel initialMethod={currentNameCharSubTab} hideHeader />
-            </React.Suspense>
+            </FormFallback>
           )}
         </>
       ) : null}
@@ -239,34 +230,21 @@ export function UtilitiesView({
       ) : null}
 
       {currentUtilityMainTab === 'residential' ? (
-        <React.Suspense fallback={<WorkspaceSkeleton variant="form" />}>
+        <FormFallback>
           <LazyFengShuiWorkbench
             personalCases={personalCases}
             onExecuteDivination={onExecuteDivination}
             onOpenAlmanacPreset={onOpenAlmanacPreset}
           />
-        </React.Suspense>
+        </FormFallback>
       ) : null}
 
       {currentUtilityMainTab === 'almanac' ? (
         <div className="grid gap-3">
-          <React.Suspense fallback={<WorkspaceSkeleton variant="form" />}>
-            <LazyDivinationFormPanel
-              key="almanac"
-              method="almanac"
-              almanacPreset={almanacPreset}
-              showSubmitButton
-              onChange={(next) => {
-                divinationLatestPayloadRef.current = next;
-              }}
-              onSubmit={(submitted) => {
-                void onExecuteDivination(
-                  'almanac',
-                  submitted ?? divinationLatestPayloadRef.current,
-                );
-              }}
-            />
-          </React.Suspense>
+          <FormFallback>
+            <RoutedDivinationForm method="almanac" almanacPreset={almanacPreset}
+              latestPayload={divinationLatestPayloadRef} onExecute={onExecuteDivination} />
+          </FormFallback>
 
           <Dialog
             open={currentAlmanacSubTab === 'calendar'}

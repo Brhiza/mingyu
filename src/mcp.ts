@@ -1,19 +1,21 @@
+import { createToolRegistry, type McpRuntime, type ToolRegistry } from './lib/mcp-tool-registry';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { calculate, inputSchemas, type Method } from './core';
 import { getPromptCatalog } from './catalog';
 import { z } from 'zod';
-import { createCalculateRequest, createRepromptRequest, methodEnglishLabels, methodIds, methodLabels } from './schema';
+import { createCalculateRequest, createRepromptRequest, methodEnglishLabels, methodIds, methodLabels } from './schemas/index';
 import { METHOD_CATEGORY_GROUPS } from './method-registry';
-import { normalizeAgentToolInput } from './tool-input-normalizer';
-import { AssetLoadError } from './json-asset';
-import { DomainError, formatDomainErrorBody, unsupportedMethod } from './domain-error';
+import { normalizeAgentToolInput } from './core/tool-input-normalizer';
+import { AssetLoadError } from './data/loaders/json-asset';
+import { DomainError, formatDomainErrorBody, unsupportedMethod } from './core/domain-error';
 import { prepareReprompt, repromptPrepared } from './reprompt';
-import { checkRemoteBudget, checkRemoteRepromptBudget, remoteCalculationContext, REMOTE_COMPACT_BYTES } from './worker-budget';
+import { prepareRemoteCalculationInput, checkRemoteRepromptBudget, remoteCalculationContext, REMOTE_COMPACT_BYTES } from './core/worker-budget';
 import { checkRemoteJsonStructure } from './lib/json-bounds';
-import type { RuntimeContext } from './runtime-context';
-import { toCompactResult, type CompactableCalculationResult } from './compact';
-import { enabledRandomDivinationMethods, randomDivinationSchema } from './systems/random-divination';
+import type { RuntimeContext } from './core/runtime-context';
+import { toCompactResult, type CompactableCalculationResult } from './core/compact';
+import { enabledRandomDivinationMethods } from './core/random-methods';
+import { randomDivinationSchema } from './systems/random-divination';
 import { APP_VERSION } from './app-version';
 
 export type McpServerMode = 'full' | 'router';
@@ -45,37 +47,6 @@ export function checkRemoteMcpRequestStructure(value: unknown) {
   checkRemoteJsonStructure(value, reprompt ? ['params', 'arguments', 'result'] : undefined);
 }
 
-type McpRuntime = RuntimeContext & { enabledMethods: readonly Method[]; remote: boolean };
-
-type ToolConfig<S extends z.ZodObject = z.ZodObject> = { description: string; inputSchema: S };
-type RunTool = (args: unknown, runtime: McpRuntime) => Promise<CallToolResult>;
-
-function createToolRegistry() {
-  const tools = new Map<string, { definition(): Tool; run: RunTool }>();
-  let definitions: Tool[] | undefined;
-  function registerRawTool(name: string, { inputSchema, description }: ToolConfig, run: RunTool) {
-    tools.set(name, {
-      definition: () => {
-        const { $schema: _dialect, ...schema } = z.toJSONSchema(inputSchema, { io: 'input' });
-        return { name, description, inputSchema: { ...schema, type: 'object' } as Tool['inputSchema'] };
-      },
-      run,
-    });
-  }
-  return {
-    tools,
-    listTools: () => definitions ??= Array.from(tools.values(), ({ definition }) => definition()),
-    registerRawTool,
-    registerTool<S extends z.ZodObject>(
-      name: string, config: ToolConfig<S>, handler: (args: z.output<S>, runtime: McpRuntime) => Promise<CallToolResult>,
-    ) {
-      registerRawTool(name, config, (args, runtime) => handler(config.inputSchema.parse(args), runtime));
-    },
-  };
-}
-
-type ToolRegistry = ReturnType<typeof createToolRegistry>;
-
 function toolResult(result: Record<string, unknown>): CallToolResult {
   return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
 }
@@ -83,8 +54,8 @@ function toolResult(result: Record<string, unknown>): CallToolResult {
 async function calculateForTool(
   method: Method, args: unknown, runtime: McpRuntime, responseMode: 'full' | 'compact' = 'full',
 ) {
-  const input = enabledInputSchema(method, runtime.enabledMethods).parse(args);
-  if (runtime.remote) checkRemoteBudget(method, input);
+  const { parse } = enabledInputSchema(method, runtime.enabledMethods);
+  const input = runtime.remote ? prepareRemoteCalculationInput(method, args, parse, responseMode) : parse(args);
   const context = runtime.remote ? remoteCalculationContext(method, runtime) : runtime;
   const result = await calculate(method, input, context) as CompactableCalculationResult;
   return responseMode === 'full' ? result : toCompactResult(result, runtime.remote ? REMOTE_COMPACT_BYTES : undefined, context);
@@ -127,6 +98,10 @@ function registerFullTools(server: ToolRegistry, enabled: readonly Method[]) {
 function registerRouterTools(server: ToolRegistry, enabled: readonly Method[]) {
   if (!enabled.length) return;
   const enabledSet = new Set(enabled);
+  const describeMethod = (method: Method) => ({
+    label: methodLabels[method], labelEn: methodEnglishLabels[method],
+    description: inputSchemas[method].description ?? methodLabels[method],
+  });
 
   server.registerTool('list_methods', {
     description: `List enabled Eastern/Western metaphysics methods by category (with English/Chinese labels; ${methodIds.length} methods in the registry) before calling get_method_schema or calculate. / 列出开放术数方法标识、中英文名称与分类。`,
@@ -135,23 +110,14 @@ function registerRouterTools(server: ToolRegistry, enabled: readonly Method[]) {
     }).strict(),
   }, async ({ category }) => {
     const groups = METHOD_CATEGORY_GROUPS
-      .filter((group) => !category || group.id === category)
-      .map((group) => ({
-        id: group.id,
-        label: group.label,
-        labelEn: group.labelEn,
-        methods: group.methods
-          .filter((id) => enabledSet.has(id))
-          .map((id) => ({
-            id,
-            label: methodLabels[id],
-            labelEn: methodEnglishLabels[id],
-            description: inputSchemas[id].description ?? methodLabels[id],
-          })),
+      .filter(({ id }) => !category || id === category)
+      .map(({ id, label, labelEn, methods }) => ({
+        id, label, labelEn,
+        methods: methods.filter((method) => enabledSet.has(method)).map((id) => ({ id, ...describeMethod(id) })),
       }))
-      .filter((group) => group.methods.length > 0);
-    const result = { count: groups.reduce((sum, group) => sum + group.methods.length, 0), totalEnabled: enabled.length, categories: groups };
-    return toolResult(result);
+      .filter(({ methods }) => methods.length > 0);
+    return toolResult({ count: groups.reduce((sum, { methods }) => sum + methods.length, 0),
+      totalEnabled: enabled.length, categories: groups });
   });
 
   server.registerTool('get_method_schema', {
@@ -162,9 +128,7 @@ function registerRouterTools(server: ToolRegistry, enabled: readonly Method[]) {
   }, async ({ method }) => {
     const result = {
       method,
-      label: methodLabels[method],
-      labelEn: methodEnglishLabels[method],
-      description: inputSchemas[method].description ?? methodLabels[method],
+      ...describeMethod(method),
       inputSchema: z.toJSONSchema(enabledInputSchema(method, enabled)),
       repromptSchema: z.toJSONSchema(createRepromptRequest([method])),
       promptCatalog: getPromptCatalog([method])[method] ?? null,

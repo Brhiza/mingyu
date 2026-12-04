@@ -1,4 +1,4 @@
-import type { StaticDatasetLoader } from '../static-data';
+import type { StaticDatasetLoader } from '../data/loaders/static-data';
 
 export const localStaticDataset: StaticDatasetLoader = async (name) => {
   switch (name) {

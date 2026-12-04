@@ -1,0 +1,9 @@
+{
+  "MAJOR_AUSPICIOUS_GODS": ["天德","月德","天德合","月德合","天赦","天愿","岁德","岁德合","三合","六合","母仓","五富","天喜","益后","续世"],
+  "FAVORABLE_OFFICERS": ["成","开","定","满"],
+  "CAUTION_OFFICERS": ["破","闭"],
+  "elementWeights": [{"label":"干","good":4,"primary":5},{"label":"支","good":5,"primary":6}],
+  "topBlessings": ["天德","月德","天赦","天德合","月德合"],
+  "rankWeights": {"status":{"未见已列限制":40,"需要核对":15,"有明确限制":-40},"support":20,"caution":-25,"taboo":-20,"auspicious":6,"huangdao":8,"favorableOfficer":6,"cautionOfficer":-15,"goodStar":4,"weekend":5},
+  "rule": "综合原始宜忌、参与人年日支冲克、四离四绝、岁破/月破/受死/十恶大败等大忌、天德/月德/天赦等吉神、建除十二神、黄黑道及二十八宿分级；优选须无明确限制且无大忌神煞。"
+}

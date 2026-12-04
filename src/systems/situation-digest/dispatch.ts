@@ -1,139 +1,84 @@
-import type { Method } from '../../schema';
+import type { Method } from '../../schemas/index';
 import { parseQuestionContext } from '../question-context';
+import * as astrology from './astrology';
+import * as calendar from './calendar';
+import * as cards from './cards';
+import * as fengshui from './fengshui';
+import * as liuren from './liuren';
+import * as naming from './naming';
+import * as oracles from './oracles';
+import * as synastry from './synastry';
 import { digestBazi } from './bazi';
 import { digestZiwei } from './ziwei';
 import { digestLiuyao } from './liuyao';
 import { digestMeihua } from './meihua';
 import { digestQimen, digestQimenLifetime } from './qimen';
-import { digestLiuren, digestJinkoujue, digestXiaoliuren } from './liuren';
-import { digestBaziSynastry, digestZiweiSynastry, digestAstrolabeSynastry } from './synastry';
-import { digestResidential, digestBazhai, digestXuankong } from './fengshui';
 import { digestFortune } from './fortune';
-import {
-  digestTarot,
-  digestLenormand,
-  digestRunes,
-  digestZiweiCards,
-  digestYapai,
-} from './cards';
-import {
-  digestAstrolabe,
-  digestQizheng,
-  digestAstrologyRange,
-  digestVedic,
-  digestSuyao,
-  digestHorary,
-  digestHumanDesign,
-} from './astrology';
-import {
-  digestAlmanac,
-  digestWuyunLiuqi,
-  digestHuangjiJingshi,
-  digestTaiyi,
-  digestInstant,
-  digestMaya,
-} from './calendar';
-import { digestChineseName, digestChineseNaming, digestNumberEnergy } from './naming';
 import { digestMinglu, digestBaziReverse } from './birth-search';
-import { digestSsgw, digestSanshanShengbei, digestZhuge } from './oracles';
 import type { DigestRecord } from './types';
 
-const divinationRanges = new Set(['qimen', 'liuyao', 'liuren', 'jinkoujue', 'taiyi', 'huangji-jingshi']);
+type DigestHandler = (data: DigestRecord, question: string) => string[];
+const withContext = (handler: (data: DigestRecord, context: ReturnType<typeof parseQuestionContext>) => string[]): DigestHandler =>
+  (data, question) => handler(data, parseQuestionContext(question));
+const withChart = (handler: DigestHandler): DigestHandler =>
+  (data, question) => handler((data.chart as DigestRecord | undefined) ?? data, question);
 
-function digestDivinationRange(method: string, rec: DigestRecord, question: string): string[] {
-  if (!Array.isArray(rec.branches) || !rec.branches.length) return [];
-  const branches = rec.branches.map((branch: {
-    startTimestamp: number; endTimestamp: number; chart?: DigestRecord; data?: DigestRecord;
-  }) => {
-    if (!branch || typeof branch !== 'object') return;
+const handlers: Partial<Record<Method, DigestHandler>> = {
+  bazi: (data) => digestBazi(data, 'bazi'), 'bazi-ziwei': (data) => digestBazi(data, 'bazi-ziwei'), ziwei: digestZiwei,
+  liuyao: withContext(digestLiuyao), meihua: digestMeihua, qimen: digestQimen, 'qimen-lifetime': digestQimenLifetime,
+  liuren: liuren.digestLiuren, jinkoujue: liuren.digestJinkoujue, xiaoliuren: liuren.digestXiaoliuren,
+  'bazi-synastry': withContext(synastry.digestBaziSynastry), 'ziwei-synastry': withContext(synastry.digestZiweiSynastry),
+  'astrolabe-synastry': withContext(synastry.digestAstrolabeSynastry),
+  residential: fengshui.digestResidential, bazhai: fengshui.digestBazhai, xuankong: fengshui.digestXuankong,
+  fortune: digestFortune, tarot: cards.digestTarot, lenormand: cards.digestLenormand, runes: cards.digestRunes,
+  'ziwei-cards': cards.digestZiweiCards, yapai: cards.digestYapai,
+  astrolabe: astrology.digestAstrolabe, qizheng: astrology.digestQizheng,
+  'qizheng-range': astrology.digestAstrologyRange, 'astrolabe-range': astrology.digestAstrologyRange,
+  vedic: astrology.digestVedic, suyao: astrology.digestSuyao, horary: astrology.digestHorary, 'human-design': astrology.digestHumanDesign,
+  almanac: calendar.digestAlmanac, 'wuyun-liuqi': withChart(calendar.digestWuyunLiuqi),
+  'huangji-jingshi': (data) => {
+    const time = data.dateTimeForecast as { hexagrams?: { daily?: { name?: string }; hourJing?: { name?: string } } } | undefined;
+    const extra = [['日卦', time?.hexagrams?.daily?.name], ['时经卦', time?.hexagrams?.hourJing?.name]];
+    return calendar.digestHuangjiJingshi(data).concat(extra.flatMap(([label, name]) => name ? [`${label}「${name}」。`] : []));
+  },
+  taiyi: withChart(calendar.digestTaiyi), instant: calendar.digestInstant, maya: calendar.digestMaya,
+  'chinese-name': naming.digestChineseName, 'chinese-naming': naming.digestChineseNaming, 'number-energy': naming.digestNumberEnergy,
+  minglu: digestMinglu, 'bazi-reverse': digestBaziReverse, ssgw: oracles.digestSsgw,
+  'sanshan-shengbei': oracles.digestSanshanShengbei, zhuge: oracles.digestZhuge,
+};
+
+const divinationRanges = new Set(['qimen', 'liuyao', 'liuren', 'jinkoujue', 'taiyi', 'huangji-jingshi']);
+type Branch = { startTimestamp: number; endTimestamp: number; chart?: DigestRecord; data?: DigestRecord };
+
+function digestRange(method: string, records: Branch[], question: string): string[] {
+  const branches: Array<{ interval: string; facts: string[] }> = [];
+  for (const branch of records) {
+    if (!branch || typeof branch !== 'object') return [];
+    const { startTimestamp, endTimestamp } = branch;
     const chart = branch.data ?? branch.chart;
-    const start = new Date(branch.startTimestamp);
-    const end = new Date(branch.endTimestamp);
-    if (!chart || chart.kind === 'range' || !Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || start >= end) return;
-    return { interval: `${start.toISOString()} 至 ${end.toISOString()}（起点含、终点不含）`,
-      facts: buildMethodSituationDigest(method, chart, question) };
-  });
-  if (branches.some((branch) => branch === undefined)) return [];
-  const valid = branches.filter((branch) => branch !== undefined);
-  const common = valid.length > 1 ? valid[0].facts.filter((fact) => valid.every((branch) => branch.facts.includes(fact))) : [];
+    const start = new Date(startTimestamp), end = new Date(endTimestamp);
+    if (!chart || chart.kind === 'range' || !Number.isFinite(+start) || !Number.isFinite(+end) || start >= end) return [];
+    branches.push({ interval: `${start.toISOString()} 至 ${end.toISOString()}（起点含、终点不含）`,
+      facts: buildMethodSituationDigest(method, chart, question) });
+  }
+  const sets = branches.slice(1).map(({ facts }) => new Set(facts));
+  const common = sets.length ? branches[0].facts.filter((value) => sets.every((set) => set.has(value))) : [];
+  const commonFacts = new Set(common);
   return [
     ...(common.length ? [`各分支共同要点：${common.join(' ')}`] : []),
-    ...valid.map(({ interval, facts }, index) => {
-      const details = facts.filter((fact) => !common.includes(fact)).join(' ');
+    ...branches.map(({ interval, facts }, index) => {
+      const details = facts.filter((fact) => !commonFacts.has(fact)).join(' ');
       return `分支 ${index + 1}｜${interval}${details ? `：${details}` : ''}`;
     }),
   ];
 }
 
-type DigestHandler = (data: DigestRecord, question: string) => string[];
-
-const digestHandlers: Partial<Record<Method, DigestHandler>> = {
-  bazi: (rec) => digestBazi(rec, 'bazi'),
-  'bazi-ziwei': (rec) => digestBazi(rec, 'bazi-ziwei'),
-  ziwei: digestZiwei,
-  liuyao: (rec, question) => digestLiuyao(rec, parseQuestionContext(question)),
-  meihua: digestMeihua,
-  qimen: digestQimen,
-  'qimen-lifetime': digestQimenLifetime,
-  liuren: digestLiuren,
-  jinkoujue: digestJinkoujue,
-  xiaoliuren: digestXiaoliuren,
-  'bazi-synastry': (rec, question) => digestBaziSynastry(rec, parseQuestionContext(question)),
-  'ziwei-synastry': (rec, question) => digestZiweiSynastry(rec, parseQuestionContext(question)),
-  'astrolabe-synastry': (rec, question) => digestAstrolabeSynastry(rec, parseQuestionContext(question)),
-  residential: digestResidential,
-  bazhai: digestBazhai,
-  xuankong: digestXuankong,
-  fortune: digestFortune,
-  tarot: digestTarot,
-  lenormand: digestLenormand,
-  runes: digestRunes,
-  'ziwei-cards': digestZiweiCards,
-  yapai: digestYapai,
-  astrolabe: digestAstrolabe,
-  qizheng: digestQizheng,
-  'qizheng-range': digestAstrologyRange,
-  'astrolabe-range': digestAstrologyRange,
-  vedic: digestVedic,
-  suyao: digestSuyao,
-  horary: digestHorary,
-  'human-design': digestHumanDesign,
-  almanac: digestAlmanac,
-  'wuyun-liuqi': (rec) => digestWuyunLiuqi((rec.chart as DigestRecord | undefined) ?? rec),
-  'huangji-jingshi': (rec) => {
-    const lines = digestHuangjiJingshi(rec);
-    const time = rec.dateTimeForecast as { hexagrams?: { daily?: { name?: string }; hourJing?: { name?: string } } } | undefined;
-    const daily = time?.hexagrams?.daily?.name;
-    const hour = time?.hexagrams?.hourJing?.name;
-    if (daily) lines.push(`日卦「${daily}」。`);
-    if (hour) lines.push(`时经卦「${hour}」。`);
-    return lines;
-  },
-  taiyi: (rec) => digestTaiyi((rec.chart as DigestRecord | undefined) ?? rec),
-  instant: digestInstant,
-  maya: digestMaya,
-  'chinese-name': digestChineseName,
-  'chinese-naming': digestChineseNaming,
-  'number-energy': digestNumberEnergy,
-  minglu: digestMinglu,
-  'bazi-reverse': digestBaziReverse,
-  ssgw: digestSsgw,
-  'sanshan-shengbei': digestSanshanShengbei,
-  zhuge: digestZhuge,
-};
-
-/**
- * 为六爻、梅花、奇门、大六壬、八字、紫微及合盘生成面向上层用户与 AI 的简明「局势要点」。
- */
-export function buildMethodSituationDigest(
-  method: string,
-  data: unknown,
-  question = '',
-): string[] {
+export function buildMethodSituationDigest(method: string, data: unknown, question = ''): string[] {
   if (!data || typeof data !== 'object') return [];
   const outer = data as DigestRecord;
   const rec = method === 'huangji-jingshi' ? (outer.chart as DigestRecord | undefined) ?? outer : outer;
-  if (rec.kind === 'range' && divinationRanges.has(method)) return digestDivinationRange(method, rec, question);
-  const handler = Object.hasOwn(digestHandlers, method) ? digestHandlers[method as Method] : undefined;
-  return handler?.(rec, question) ?? [];
+  if (rec.kind === 'range' && divinationRanges.has(method)) {
+    return Array.isArray(rec.branches) ? digestRange(method, rec.branches, question) : [];
+  }
+  return Object.hasOwn(handlers, method) ? handlers[method as Method]?.(rec, question) ?? [] : [];
 }

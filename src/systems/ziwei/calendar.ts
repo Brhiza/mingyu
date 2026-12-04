@@ -1,3 +1,4 @@
+import catalog from './data/calendar-catalog.json';
 import { SolarDay } from 'tyme4ts';
 import { createLunarDateReader } from '../lunar-calendar';
 import { getDivinationTime, getSolarYmdHmsPillars } from '../calendar';
@@ -16,12 +17,8 @@ import type {
 export { createLunarDateReader } from '../lunar-calendar';
 
 const LUNAR_DIGITS = [...'〇一二三四五六七八九'];
-const LUNAR_MONTH_NAMES = ['', '正', '二', '三', '四', '五', '六', '七', '八', '九', '十', '冬', '腊'];
-const LUNAR_DAY_NAMES = [
-  '', '初一', '初二', '初三', '初四', '初五', '初六', '初七', '初八', '初九', '初十',
-  '十一', '十二', '十三', '十四', '十五', '十六', '十七', '十八', '十九', '二十',
-  '廿一', '廿二', '廿三', '廿四', '廿五', '廿六', '廿七', '廿八', '廿九', '三十',
-];
+const LUNAR_MONTH_NAMES = catalog.LUNAR_MONTH_NAMES;
+const LUNAR_DAY_NAMES = catalog.LUNAR_DAY_NAMES;
 
 export interface SimpleSolarDate {
   year: number;
@@ -78,27 +75,13 @@ export function resolveZiweiEffectiveCalendar(
   shiftedToNextDay: boolean;
 } {
   const rawTimeIndex = Math.max(0, Math.min(12, Math.trunc(timeIndex)));
-  if (rawTimeIndex < 12) {
-    return {
-      effectiveDate: date,
-      effectiveTimeIndex: rawTimeIndex,
-      rawTimeIndex,
-      shiftedToNextDay: false,
-    };
-  }
-  if (dayDivide === 'current') {
-    return {
-      effectiveDate: date,
-      effectiveTimeIndex: 0,
-      rawTimeIndex,
-      shiftedToNextDay: false,
-    };
-  }
+  const lateZi = !(rawTimeIndex < 12);
+  const shiftedToNextDay = lateZi && dayDivide !== 'current';
   return {
-    effectiveDate: shiftSolarDateByDays(date, 1),
-    effectiveTimeIndex: 0,
+    effectiveDate: shiftedToNextDay ? shiftSolarDateByDays(date, 1) : date,
+    effectiveTimeIndex: lateZi ? 0 : rawTimeIndex,
     rawTimeIndex,
-    shiftedToNextDay: true,
+    shiftedToNextDay,
   };
 }
 
@@ -142,10 +125,7 @@ export function resolveLeapMonthOffset(
   timeIndex: number,
   leapMonthMode: LeapMonthMode,
 ): number {
-  if (!lunar.isLeap) return 0;
-  if (leapMonthMode === 'same') return 0;
-  if (leapMonthMode === 'next') return 1;
-  return lunar.lunarDay > 15 ? 1 : 0;
+  return Number(lunar.isLeap && (leapMonthMode === 'next' || leapMonthMode !== 'same' && lunar.lunarDay > 15));
 }
 
 export function getStemBranchSet(
@@ -182,11 +162,8 @@ export function getStemBranchSet(
     monthly = splitGanZhi(termPillars.month);
   } else {
     const rawMonth = lunar!.signedMonth;
-    const leapMode = options.leapMonthMode ?? 'split-15';
-    const fixLeapOffset = rawMonth < 0
-      ? (leapMode === 'next' ? 1 : leapMode === 'split-15' && lunar!.day > 15 ? 1 : 0)
-      : 0;
-    const monthOffset = Math.abs(rawMonth) - 1 + fixLeapOffset;
+    const offset = resolveLeapMonthOffset({ isLeap: rawMonth < 0, lunarDay: lunar!.day }, timeIndex, options.leapMonthMode ?? 'split-15');
+    const monthOffset = Math.abs(rawMonth) - 1 + offset;
     const startStem = TIGER_RULE[yearly[0]];
     const stem = HEAVENLY_STEMS[fixIndex(HEAVENLY_STEMS.indexOf(startStem) + monthOffset, 10)];
     const branch = EARTHLY_BRANCHES[fixIndex(2 + monthOffset)];

@@ -1,0 +1,16 @@
+{
+  "VEDIC_KEY_YOGAS": ["raja","mahapurusha","neechabhanga"],
+  "SYSTEM_ROOT_LABEL": {"bazi":"八字概况：","ziwei":"紫微概况：","astrolabe":"西洋星盘概况：","qizheng":"七政四余概况：","vedic":"印度占星概况：","suyao":"宿曜占星概况：","human-design":"人类图概况：","qimen-lifetime":"奇门终身局概况："},
+  "matrixTitles": {"personality":"本命底色","career":"事业财富","relationship":"感情人际","timing":"岁运节奏"},
+  "WRAPPER_HEADER_RE": "^【(?:顶部任务锚点|解读与交付契约|AI 报告输出规范|局势要点|任务|任务与限制|限制与任务|限制|合参任务|问题|提示词参考时间|计算口径|资料口径|模型口径|口径|传统语境|适用边界|计算限制|传统依据|解读选择|主题：综合|主题与任务|典籍片段|典籍参考|经典依据|经典资料摘要)】",
+  "SYSTEM_ROOT_REMAP": {"bazi":"^【八字命盘】\\s*","ziwei":"^【紫微斗数】\\s*","astrolabe":"^【西洋星盘本命】\\s*","qizheng":"^【七政四余本命】\\s*","vedic":"^【印度占星（Jyotish）命盘】\\s*","suyao":"^【宿曜占星（《宿曜经》二十七宿）】\\s*","human-design":"^【人类图（Human Design）机械图谱】\\s*","qimen-lifetime":"^【奇门终身局基础盘】\\s*"},
+  "timingHeadings": {"astrolabe":"^【小限与年运窗口（压平精要）】$","qizheng":"^【行限与流年小限（压平精要）】$","vedic":"^【Vimshottari 120年大运时间线】$","qimen-lifetime":"^【阶段运限与流年落宫（压平精要）】$"},
+  "KEY_SHENSHA_RE": "天乙贵人|太极贵人|文昌贵人|天德贵人|月德贵人|福星贵人|禄神|羊刃|驿马|桃花|咸池|华盖|将星|孤辰|寡宿|红鸾|天喜|空亡|天罗地网|金舆|国印",
+  "promptExcerpts": {
+    "bazi": {"pattern":{"title":"格局互制","pattern":"^【格局组合与互制关系】$"},"timing":{"title":"岁运精要","pattern":"^【岁运动态与格局引动（压平精要）】$"}},
+    "ziwei": {"pattern":{"title":"格局制衡","pattern":"^【格局叠合与成败制衡关系】$"},"timing":{"title":"运限精要","pattern":"^【运限动态与流年四化（压平精要）】$"},"mutagens":{"title":"三代四化叠宫","pattern":"^【三代四化叠宫引动（本命×大限×流年）】$","maxLines":5}},
+    "astrolabe": {"pattern":{"title":"相位格局与制衡","pattern":"^【相位格局与能量制衡关系】$"},"timing":{"title":"小限与年运精要","pattern":"^【小限与年运窗口（压平精要）】$"},"transits":{"title":"流年推运切片","pattern":"^【推运|【行运","maxLines":4}},
+    "qizheng": {"pattern":{"title":"星曜制衡","pattern":"^【恩用仇难与星曜制衡关系】$"},"timing":{"title":"行限与小限精要","pattern":"^【行限与流年小限（压平精要）】$"}},
+    "qimen": {"pattern":{"title":"格局与制衡","pattern":"^【格局叠加与吉凶制衡关系】$"},"timing":{"title":"阶段运限精要","pattern":"^【阶段运限与流年落宫（压平精要）】$"}}
+  }
+}

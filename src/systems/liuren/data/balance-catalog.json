@@ -1,0 +1,6 @@
+{
+  "SOURCES": ["《六壬大全》重审、知一、三交诸课","《六壬指南》卷一·三传课体","《御定六壬直指》论旬空及丙辰日第十二课","《六壬粹言》卷三·逢罗网"],
+  "checks": [{"name":"伏吟","pattern":"伏吟","conditions":["天地盘同位"],"reading":"沿实取三传核验刑冲与是否仍落原支"},{"name":"返吟","pattern":"反吟","conditions":["天地盘对冲"],"reading":"分别核验有克承取、无克井栏及初末是否回环"},{"name":"重审","includes":"重审","conditions":["下贼上取用"],"reading":"审下贼上之后，须看发用及中末能否递生日干，或有克制与空亡"},{"name":"遥克内比用","includes":"比用","remote":true,"conditions":["遥克候选内按日干阴阳比用"],"reading":"取用后再审传克、旺衰与空亡"},{"name":"知一","includes":"比用","remote":false,"conditions":["直接克候选内按日干阴阳比用"],"reading":"取用后再审传克、旺衰与空亡"}],
+  "crossings": {"san-jiao":{"name":"三交","reading":"《指南》按三传支类记三交卦"},"san-jiao-daquan":{"reading":"《大全》三交课三层同时命中，仍须参月令与年命"}},
+  "limitation": "旬空看传支，陷空看地盘落点；二者同见可叠列。旺衰、德合、冲克、类神与年命会改变解释条件，未提供年命时只列盘内事实。"
+}

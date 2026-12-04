@@ -1,22 +1,16 @@
-import { chinaDstAdvisoryText, legacyChinaDstAdvisoryText } from '../birth-time';
-import { sameJsonValue } from '../../json-value';
+import { pillarPositions as positions } from './pillar-labels';
+import tables from './data/natal-facts-tables.json';
 import { getTenStar, STEM_WUXING } from '../ganzhi-foundation';
 import type { BaziPillar, PillarName } from './pillars';
 
-const positions: PillarName[] = ['year', 'month', 'day', 'hour'];
 const stemElements: Record<string, string> = STEM_WUXING;
 const pairs = (values: string[]) => new Set(values.flatMap(([a, b]) => [a + b, b + a]));
-const branchPairs = {
-  liuhe: pairs(['子丑', '寅亥', '卯戌', '辰酉', '巳申', '午未']),
-  liuchong: pairs(['子午', '丑未', '寅申', '卯酉', '辰戌', '巳亥']),
-  liuhai: pairs(['子未', '丑午', '寅巳', '卯辰', '申亥', '酉戌']),
-  po: pairs(['子酉', '丑辰', '寅亥', '卯午', '巳申', '未戌']),
-};
-const stemPairs = { tianhe: pairs(['甲己', '乙庚', '丙辛', '丁壬', '戊癸']), tianchong: pairs(['甲庚', '乙辛', '丙壬', '丁癸']) };
-const pairLabels = {
-  fuyin: '同柱伏吟', sameStem: '天干同干', sameBranch: '地支同支', tiankediChong: '天克地冲',
-  tianhe: '天干五合', tianchong: '天干相冲', liuhe: '六合', liuchong: '六冲', liuhai: '六害', xing: '相刑', po: '相破',
-} as const;
+function pairSets<K extends string>(definitions: Record<K, string[]>): Record<K, Set<string>> {
+  return Object.fromEntries(Object.entries<string[]>(definitions).map(([kind, values]) => [kind, pairs(values)])) as Record<K, Set<string>>;
+}
+const branchPairs = pairSets(tables.branchPairs);
+const stemPairs = pairSets(tables.stemPairs);
+const pairLabels = tables.pairLabels;
 export type PillarRelationKind = keyof typeof pairLabels;
 type PillarRelation = { kind: PillarRelationKind; name: string; values: string[]; subtype?: string };
 const pairTables = {
@@ -24,28 +18,12 @@ const pairTables = {
   branches: Object.entries(branchPairs) as Array<[keyof typeof branchPairs, Set<string>]>,
 };
 
-export const branchFormationGroups = [
-  { name: '三合局', element: '水', members: '申子辰' }, { name: '三合局', element: '木', members: '亥卯未' },
-  { name: '三合局', element: '火', members: '寅午戌' }, { name: '三合局', element: '金', members: '巳酉丑' },
-  { name: '三会局', element: '木', members: '寅卯辰' }, { name: '三会局', element: '火', members: '巳午未' },
-  { name: '三会局', element: '金', members: '申酉戌' }, { name: '三会局', element: '水', members: '亥子丑' },
-] as const;
-const halfGroups = [
-  { name: '生地半合', element: '木', members: '卯亥' }, { name: '墓地半合', element: '木', members: '卯未' },
-  { name: '生地半合', element: '火', members: '寅午' }, { name: '墓地半合', element: '火', members: '午戌' },
-  { name: '生地半合', element: '金', members: '巳酉' }, { name: '墓地半合', element: '金', members: '丑酉' },
-  { name: '生地半合', element: '水', members: '子申' }, { name: '墓地半合', element: '水', members: '子辰' },
-] as const;
+export const branchFormationGroups = tables.branchFormationGroups;
+const halfGroups = tables.halfGroups;
 const halfPairs = halfGroups.map((group) => ({ ...group, pairs: pairs([group.members]) }));
 const tenGods = ['比肩', '劫财', '正印', '偏印', '食神', '伤官', '正财', '偏财', '正官', '七杀'] as const;
-const familyMembers = { 比劫: ['比肩', '劫财'], 印绶: ['正印', '偏印'], 食伤: ['食神', '伤官'], 财才: ['正财', '偏财'], 官杀: ['正官', '七杀'] } as const;
-const seasonStates: Record<string, Record<string, string>> = {
-  木: { 木: '旺', 火: '相', 土: '死', 金: '囚', 水: '休' },
-  火: { 火: '旺', 土: '相', 金: '死', 水: '囚', 木: '休' },
-  土: { 土: '旺', 金: '相', 水: '死', 木: '囚', 火: '休' },
-  金: { 金: '旺', 水: '相', 木: '死', 火: '囚', 土: '休' },
-  水: { 水: '旺', 木: '相', 火: '死', 土: '囚', 金: '休' },
-};
+const familyMembers = tables.familyMembers;
+const seasonStates: Record<string, Record<string, string>> = tables.seasonStates;
 export function stemElementOf(stem: string) {
   const element = stemElements[stem];
   if (!element) throw new Error(`未知天干：${stem}`);
@@ -57,7 +35,7 @@ export function seasonalState(monthElement: string, element: string) {
   return state;
 }
 export function branchesClash(first: string, second: string) { return branchPairs.liuchong.has(first + second); }
-const overcome = pairs(['木土', '土水', '水火', '火金', '金木']);
+const overcome = pairs(tables.overcome);
 
 function punishment(a: string, b: string) {
   if ((a === '子' && b === '卯') || (a === '卯' && b === '子')) return '无礼之刑';
@@ -140,31 +118,3 @@ export function buildNatalFacts(pillars: Pillars, commanderStem?: string) {
     limitation: '配对和透藏只反映原局结构；是否合化、冲根、作用成立或身强身弱，须另行分析。' };
 }
 
-const legacyRelationLabels: Record<string, string> = { ...pairLabels, suiyun: '岁运并临' };
-
-/** 旧柱象配对缺 kind，旧候选关系事实缺 relationKind。仍核对名称、成员、柱位及计数。 */
-export function sameSavedBaziData(saved: unknown, expected: unknown, tolerance = 0) {
-  if (sameJsonValue(saved, expected, tolerance)) return true;
-
-  function project(actual: unknown, rebuilt: unknown, field?: string): unknown {
-    if (field === 'chinaDstWarning' && actual === legacyChinaDstAdvisoryText && rebuilt === chinaDstAdvisoryText) return rebuilt;
-    if (!actual || !rebuilt || typeof actual !== 'object' || typeof rebuilt !== 'object') return actual;
-    if (Array.isArray(actual)) {
-      return Array.isArray(rebuilt) ? actual.map((item, index) => project(item, rebuilt[index], field)) : actual;
-    }
-    if (Array.isArray(rebuilt)) return actual;
-
-    const fields = actual as Record<string, unknown>;
-    const reference = rebuilt as Record<string, unknown>;
-    const kindField = field === 'relations' || field === 'crossDayunRelations' ? 'kind'
-      : field === 'fact' && fields.kind === '跨柱关系' && reference.kind === fields.kind ? 'relationKind'
-      : undefined;
-    const kind = kindField && typeof reference[kindField] === 'string' ? reference[kindField] : undefined;
-    if (kindField && kind && Object.hasOwn(legacyRelationLabels, kind) && reference.name === legacyRelationLabels[kind]
-      && fields.name === reference.name && Array.isArray(reference.values) && !Object.hasOwn(fields, kindField)) {
-      return { ...fields, [kindField]: kind };
-    }
-    return Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, project(value, reference[key], key)]));
-  }
-  return sameJsonValue(project(saved, expected), expected, tolerance);
-}

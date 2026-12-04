@@ -1,76 +1,15 @@
-import { EARTHLY_BRANCHES, SIXTY_CYCLE } from './ganzhi';
-import { NEXT_AFTER_CARDINAL, getHexagramByShortName, getHexagramByBinary, shortHexagramName, summarizeHexagram, toBottomUpLines, fromBottomUpLines, type HexagramData } from './hexagram';
+import referenceData from './data/standard-data.json';
+import { EARTHLY_BRANCHES, SIXTY_CYCLE } from '../ganzhi-foundation';
+import { NEXT_AFTER_CARDINAL, getHexagramByShortName, shortHexagramName, summarizeHexagram, getRelatedHexagrams, flipHexagramLine, type HexagramData } from './hexagram';
 
-export const HUANGJI_STANDARD_EPOCH = Object.freeze({
-  model: '先天圆图值年卦通行排法',
-  yuanStartYear: -67_017,
-  annualAnchorYear: 1984,
-  annualAnchorHexagram: '鼎',
-  calendar: '公元纪年（无公元0年）',
-});
+export const HUANGJI_STANDARD_EPOCH = Object.freeze(referenceData.HUANGJI_STANDARD_EPOCH as unknown as Readonly<{ model: "先天圆图值年卦通行排法"; yuanStartYear: -67017; annualAnchorYear: 1984; annualAnchorHexagram: "鼎"; calendar: "公元纪年（无公元0年）" }>);
 
-export const HUANGJI_CIRCLE_HEXAGRAMS = Object.freeze([
-  '复',
-  '颐',
-  '屯',
-  '益',
-  '震',
-  '噬嗑',
-  '随',
-  '无妄',
-  '明夷',
-  '贲',
-  '既济',
-  '家人',
-  '丰',
-  '革',
-  '同人',
-  '临',
-  '损',
-  '节',
-  '中孚',
-  '归妹',
-  '睽',
-  '兑',
-  '履',
-  '泰',
-  '大畜',
-  '需',
-  '小畜',
-  '大壮',
-  '大有',
-  '夬',
-  '姤',
-  '大过',
-  '鼎',
-  '恒',
-  '巽',
-  '井',
-  '蛊',
-  '升',
-  '讼',
-  '困',
-  '未济',
-  '解',
-  '涣',
-  '蒙',
-  '师',
-  '遁',
-  '咸',
-  '旅',
-  '小过',
-  '渐',
-  '蹇',
-  '艮',
-  '谦',
-  '否',
-  '萃',
-  '晋',
-  '豫',
-  '观',
-  '比',
-  '剥',
-] as const);
+export const HUANGJI_CIRCLE_HEXAGRAMS = Object.freeze(referenceData.HUANGJI_CIRCLE_HEXAGRAMS);
+const circleIndices = new Map<string, number>(HUANGJI_CIRCLE_HEXAGRAMS.map((name, index) => [name, index]));
+
+export function getCircleHexagramIndex(name: string): number {
+  return circleIndices.get(name) ?? -1;
+}
 
 const YEARS_PER_GOVERNING_HEXAGRAM = 2_160;
 const YEARS_PER_YUN_HEXAGRAM = 360;
@@ -130,9 +69,7 @@ export interface HuangjiStandardForecast {
 }
 
 export function civilYearToSerial(year: number): number {
-  if (!Number.isSafeInteger(year) || year === 0) {
-    throw new Error('公元纪年必须是非零安全整数。');
-  }
+  if (!Number.isSafeInteger(year) || year === 0) throw new Error('公元纪年必须是非零安全整数。');
   return year > 0 ? year : year + 1;
 }
 
@@ -149,13 +86,6 @@ export function formatHuangjiCivilYear(year: number): string {
 
 function mod(value: number, divisor: number): number {
   return ((value % divisor) + divisor) % divisor;
-}
-
-function changeLine(hexagram: HexagramData, line: number): HexagramData {
-  if (!Number.isInteger(line) || line < 1 || line > 6) throw new Error('变爻必须介于1至6。');
-  const lines = toBottomUpLines(hexagram.binarySymbol);
-  lines[line - 1] = lines[line - 1] === '1' ? '0' : '1';
-  return getHexagramByBinary(fromBottomUpLines(lines));
 }
 
 function normalizeSixtyYearHexagram(hexagram: HexagramData): HexagramData {
@@ -189,15 +119,8 @@ function buildPeriod(
 }
 
 function relatedHexagrams(hexagram: HexagramData): HuangjiStandardForecast['relatedHexagrams'] {
-  const lines = toBottomUpLines(hexagram.binarySymbol);
-  const mutualLines = [lines[1], lines[2], lines[3], lines[2], lines[3], lines[4]];
-  const oppositeLines = lines.map((line) => (line === '1' ? '0' : '1'));
-  const reversedLines = [...lines].reverse();
-  return {
-    mutual: summarizeHexagram(getHexagramByBinary(fromBottomUpLines(mutualLines))),
-    opposite: summarizeHexagram(getHexagramByBinary(fromBottomUpLines(oppositeLines))),
-    reversed: summarizeHexagram(getHexagramByBinary(fromBottomUpLines(reversedLines))),
-  };
+  const { mutual, opposite, reversed } = getRelatedHexagrams(hexagram);
+  return { mutual: summarizeHexagram(mutual), opposite: summarizeHexagram(opposite), reversed: summarizeHexagram(reversed) };
 }
 
 export function calculateStandardHuangjiForecast(year: number): HuangjiStandardForecast {
@@ -206,9 +129,7 @@ export function calculateStandardHuangjiForecast(year: number): HuangjiStandardF
   const elapsedYears = yearSerial - epochSerial;
   if (!Number.isSafeInteger(elapsedYears)) throw new Error('纪元差值超出安全整数范围。');
   if (elapsedYears < 0) {
-    throw new Error(
-      `year 不能早于${formatHuangjiCivilYear(HUANGJI_STANDARD_EPOCH.yuanStartYear)}。`,
-    );
+    throw new Error(`year 不能早于${formatHuangjiCivilYear(HUANGJI_STANDARD_EPOCH.yuanStartYear)}。`);
   }
 
   const offsetInYuan = mod(elapsedYears, YEARS_PER_YUAN);
@@ -219,27 +140,19 @@ export function calculateStandardHuangjiForecast(year: number): HuangjiStandardF
   const governingIndex = Math.floor(offsetInYuan / YEARS_PER_GOVERNING_HEXAGRAM);
   const governingHexagram = getHexagramByShortName(HUANGJI_CIRCLE_HEXAGRAMS[governingIndex]);
   const governingStartSerial = yuanStartSerial + governingIndex * YEARS_PER_GOVERNING_HEXAGRAM;
-  const offsetInGoverning = yearSerial - governingStartSerial;
-
-  const yunLine = Math.floor(offsetInGoverning / YEARS_PER_YUN_HEXAGRAM) + 1;
-  const yunHexagram = changeLine(governingHexagram, yunLine);
-  const yunStartSerial = governingStartSerial + (yunLine - 1) * YEARS_PER_YUN_HEXAGRAM;
-  const offsetInYun = yearSerial - yunStartSerial;
-
-  const sixtyYearLine = Math.floor(offsetInYun / YEARS_PER_SIXTY_YEAR_HEXAGRAM) + 1;
-  const rawSixtyYearHexagram = changeLine(yunHexagram, sixtyYearLine);
-  const sixtyYearHexagram = normalizeSixtyYearHexagram(rawSixtyYearHexagram);
-  const sixtyYearStartSerial = yunStartSerial + (sixtyYearLine - 1) * YEARS_PER_SIXTY_YEAR_HEXAGRAM;
-  const offsetInSixtyYears = yearSerial - sixtyYearStartSerial;
-
-  const decadeLine = Math.floor(offsetInSixtyYears / YEARS_PER_DECADE_HEXAGRAM) + 1;
-  const decadeHexagram = changeLine(sixtyYearHexagram, decadeLine);
-  const decadeStartSerial = sixtyYearStartSerial + (decadeLine - 1) * YEARS_PER_DECADE_HEXAGRAM;
-
+  const periodAt = (parent: HexagramData, parentStart: number, years: number) => {
+    const index = Math.floor((yearSerial - parentStart) / years);
+    const line = index + 1;
+    const start = parentStart + index * years;
+    return { line, start, hexagram: flipHexagramLine(parent, line) };
+  };
+  const yunPeriod = periodAt(governingHexagram, governingStartSerial, YEARS_PER_YUN_HEXAGRAM);
+  const sixtyYearPeriod = periodAt(yunPeriod.hexagram, yunPeriod.start, YEARS_PER_SIXTY_YEAR_HEXAGRAM);
+  const sixtyYearHexagram = normalizeSixtyYearHexagram(sixtyYearPeriod.hexagram);
+  const decadePeriod = periodAt(sixtyYearHexagram, sixtyYearPeriod.start, YEARS_PER_DECADE_HEXAGRAM);
+  const offsetInSixtyYears = yearSerial - sixtyYearPeriod.start;
   const sixtyYearName = shortHexagramName(sixtyYearHexagram);
-  const annualStartIndex = HUANGJI_CIRCLE_HEXAGRAMS.indexOf(
-    sixtyYearName as (typeof HUANGJI_CIRCLE_HEXAGRAMS)[number],
-  );
+  const annualStartIndex = getCircleHexagramIndex(sixtyYearName);
   if (annualStartIndex < 0) throw new Error(`值年卦序缺少六十年统卦：${sixtyYearName}。`);
   const annualName =
     HUANGJI_CIRCLE_HEXAGRAMS[
@@ -255,30 +168,30 @@ export function calculateStandardHuangjiForecast(year: number): HuangjiStandardF
     YEARS_PER_GOVERNING_HEXAGRAM,
   );
   const yun = buildPeriod(
-    yunHexagram,
-    yunStartSerial,
+    yunPeriod.hexagram,
+    yunPeriod.start,
     YEARS_PER_YUN_HEXAGRAM,
     governingHexagram,
-    yunLine,
+    yunPeriod.line,
   );
   const sixtyYear = {
     ...buildPeriod(
       sixtyYearHexagram,
-      sixtyYearStartSerial,
+      sixtyYearPeriod.start,
       YEARS_PER_SIXTY_YEAR_HEXAGRAM,
-      yunHexagram,
-      sixtyYearLine,
+      yunPeriod.hexagram,
+      sixtyYearPeriod.line,
     ),
-    ...(rawSixtyYearHexagram.id !== sixtyYearHexagram.id
-      ? { normalizedFrom: shortHexagramName(rawSixtyYearHexagram) }
+    ...(sixtyYearPeriod.hexagram.id !== sixtyYearHexagram.id
+      ? { normalizedFrom: shortHexagramName(sixtyYearPeriod.hexagram) }
       : {}),
   };
   const decade = buildPeriod(
-    decadeHexagram,
-    decadeStartSerial,
+    decadePeriod.hexagram,
+    decadePeriod.start,
     YEARS_PER_DECADE_HEXAGRAM,
     sixtyYearHexagram,
-    decadeLine,
+    decadePeriod.line,
   );
   const annual = { ...summarizeHexagram(annualHexagram), year, ganzhi };
 

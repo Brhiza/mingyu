@@ -139,12 +139,10 @@ export function resolveDailyRange(
   };
 }
 
-function chunkItems<T>(items: T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += size) {
-    out.push(items.slice(i, i + size));
-  }
-  return out;
+function dailyRows(tokens: string[], size: number): string[] {
+  const rows: string[] = [];
+  for (let i = 0; i < tokens.length; i += size) rows.push(tokens.slice(i, i + size).join('｜'));
+  return rows;
 }
 
 /** 压平渲染八字手动区间流日（不写逐日喜忌，仅标干支与月日支六冲） */
@@ -163,8 +161,7 @@ export function formatBaziDailyRangeBlock(
       clashDay && clashMonth ? '(冲月日支)' : clashDay ? '(冲日支)' : clashMonth ? '(冲月支)' : '';
     return `${d.month}/${d.day}${gz}${clash}`;
   });
-  const rows = chunkItems(tokens, 8).map((row) => row.join('｜'));
-  return [`【手动区间流日一览】`, `${resolved.label}`, ...rows].join('\n');
+  return ['【手动区间流日一览】', resolved.label, ...dailyRows(tokens, 8)].join('\n');
 }
 
 /** Old ranges omit the anchor field. Rebuilt dates and all other fields still have to match. */
@@ -188,6 +185,5 @@ export function formatZiweiDailyRangeBlock(resolved: ResolvedDailyRange, samples
     const day = `${date.month}/${date.day}`;
     return sample ? `${day}${sample.ganZhi}(${sample.natalPalaceName}·忌${sample.jiStar})` : `${day}(无可用取样)`;
   });
-  const rows = chunkItems(tokens, 6).map((row) => row.join('｜'));
-  return ['【手动区间流日一览】', resolved.label, '按出生地当地民用正午取样（重复时取首次），按原盘规则定位流日命宫与化忌。', ...rows].join('\n');
+  return ['【手动区间流日一览】', resolved.label, '按出生地当地民用正午取样（重复时取首次），按原盘规则定位流日命宫与化忌。', ...dailyRows(tokens, 6)].join('\n');
 }

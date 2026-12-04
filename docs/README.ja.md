@@ -39,7 +39,7 @@
 </p>
 
 > **LLM に命式・ホロスコープを「暗算」させないための決定論的占術エンジン。**  
-> 命語 V2 は、節入り時刻・真太陽時・サマータイム補正・天文天体暦・古典ルール根拠層をプログラムで厳密に計算し、そのまま任意の AI に渡せる高品質なプロンプト（`prompt.text`）を生成します（8 体系マルチチャート統合・6 体系相性鑑定・IndexedDB 最大 5,000 件のローカル履歴・1,100+ 項目の自動テストを実装）。API / MCP / CLI で `outputLanguage: "ja"` を指定すれば、**日本の四柱推命・紫微斗数・西洋占星術の標準用語に沿った日本語鑑定**をそのまま出力できます。
+> 命語 V2 は、節入り時刻・真太陽時・サマータイム補正・天文天体暦・古典ルール根拠層をプログラムで厳密に計算し、そのまま任意の AI に渡せる高品質なプロンプト（`prompt.text`）を生成します（8 体系マルチチャート統合・7 体系相性鑑定・IndexedDB 最大 5,000 件のローカル履歴・2,100+ 項目の自動テストを実装）。API / MCP / CLI で `outputLanguage: "ja"` を指定すれば、**日本の四柱推命・紫微斗数・西洋占星術の標準用語に沿った日本語鑑定**をそのまま出力できます。
 
 ---
 
@@ -82,7 +82,7 @@ POST https://sydf.cc/api/prompt
 
 ### 3. Agent Skill ＆ オフライン CLI
 - スキル追加：`npx skills add Brhiza/mingyu`
-- [GitHub Releases](https://github.com/Brhiza/mingyu/releases) から単一ファイル CLI（`mingyu.mjs` / `mingyu-skill.zip` / `mingyu-mcp.zip`）を取得可能（ミラー：`https://sydf.cc/downloads/mingyu-skill.zip`、Node.js 20+ 対応）：
+- [GitHub Releases](https://github.com/Brhiza/mingyu/releases) から単一ファイル CLI（`mingyu.mjs` / `mingyu-skill.zip` / `mingyu-mcp.zip`）を取得可能（ミラー：`https://sydf.cc/downloads/mingyu-skill.zip`、Node.js `>=22.0.0` 対応）：
   ```bash
   node scripts/mingyu.mjs calculate ziwei --lang ja --input '...' --compact
   ```
@@ -100,15 +100,15 @@ POST https://sydf.cc/api/prompt
 | **風水・択日・暦法 (5)** | `bazhai`, `xuankong`, `residential`, `almanac`, `calendar` | 八宅・玄空飛星（方位誤差許容候補展開）、180 日吉日選定（参加者干支の沖剋回避）、二十四節気・月相・均時差・真太陽時 |
 | **姓名・古典 (6)** | `chinese-name`, `chinese-naming`, `zhouyi`, `character-query`, `wuyun-liuqi`, `huangji-jingshi` | 漢字画数・五行バランス、`周易` 64 卦＋十翼・焦氏易林 4096 則・康熙字典 32 分割検索、五運六気・皇極経世（六日七分推歩） |
 
-> Web ワークベンチには **60 甲子オラクルカード（12 スプレッド）**、**8 体系同時合参**、**6 体系相性合盤**も内蔵しています。
+> Web ワークベンチには **60 甲子オラクルカード（12 スプレッド）**、**8 体系同時合参**、**7 体系相性合盤**も内蔵しています。
 
 ---
 
 ## 🚀 Cloudflare Workers 配備 ＆ ローカル開発
 
 - **Cloudflare Workers 配備（無料枠対応）**：[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Brhiza/mingyu)（[wrangler.jsonc](../wrangler.jsonc) で `ENABLED_METHODS` や `ACCESS_TOKEN` を設定可能。ブランド設定は [カスタマイズガイド](./CUSTOMIZATION.md) を参照）。
-- **ローカル検証**（Node.js `>= 22.12.0`、`pnpm 11.25.0`）：`pnpm install --frozen-lockfile && pnpm dev` / 全量テスト：`pnpm check:all`。
-- **サンプル＆仕様**：[カスタマイズガイド](./CUSTOMIZATION.md) · [Node.js](../examples/http-client.mjs) · [Python](../examples/http_client.py) · [Agent Skill](../skills/mingyu/SKILL.md) · [Capability Baseline](./v2-capability-baseline.json)
+- **ローカル検証**（Node.js `>=22.15.0`、`pnpm 11.25.0`）：`pnpm install --frozen-lockfile && pnpm dev` / 全量テスト：`pnpm check:all`。
+- **サンプル＆仕様**：[カスタマイズガイド](./CUSTOMIZATION.md) · [Node.js](../examples/http-client.mjs) · [Python](../examples/http_client.py) · [Agent Skill](../skills/mingyu/SKILL.md)
 
 ---
 

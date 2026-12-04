@@ -1,0 +1,82 @@
+{
+  "tools": {
+    "list_methods": {
+      "description": "列出命语项目里所有可调用的算命、占卜、命盘、风水、择吉、姓名与典籍工具（method 标识与中文名称）。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "description": "可选，按分类筛选：mingli(命理合参)、ziwei-astro(紫微星象)、qimen-liuren(奇门六壬)、divination(占卜灵签)、fengshui(风水择日)、name-classics(姓名典籍)",
+            "enum": ["mingli", "ziwei-astro", "qimen-liuren", "divination", "fengshui", "name-classics"]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "get_method_schema": {
+      "description": "获取指定术数方法的入参示例（example）、完整 JSON Schema 与提示词选项。在不确定某工具需要什么参数时优先调用。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "description": "术数方法标识，例如 bazi, ziwei, liuyao, meihua, qimen, liuren, xiaoliuren, tarot, lenormand, ssgw, sanshan-shengbei, zhuge, almanac, number-energy, chinese-name, chinese-naming, random-divination 等"
+          }
+        },
+        "required": ["method"],
+        "additionalProperties": false
+      }
+    },
+    "calculate": {
+      "description": "在本地执行算命、占卜或排盘计算工具，返回结构化摘要（summary）、解析依据文本（promptText）和用于后续追问的 repromptToken。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "method": {"type": "string", "description": "术数方法标识（如 liuyao, bazi, ziwei, tarot, qimen, liuren, meihua, xiaoliuren, almanac 等）"},
+          "input": {
+            "type": "object",
+            "description": "传给该术数方法的 JSON 参数对象，通常含 question 及该术数所需字段。可用 caseId 自动填入本轮附加的个人档案；若双方均已附加，合盘可传 caseId、partnerCaseId 与 relationship（如 marriage/career）。",
+            "additionalProperties": true
+          },
+          "outputLanguage": {"type": "string", "description": "可选的解读语言标签或名称（如 en、zh-TW）；input.outputLanguage 优先。", "maxLength": 64}
+        },
+        "required": ["method", "input"],
+        "additionalProperties": false
+      }
+    },
+    "reprompt": {
+      "description": "基于原盘继续追问。使用 calculate 返回的 repromptToken，或同时提供 method 与完整 result。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "repromptToken": {"type": "string", "description": "上一次 calculate 返回的 repromptToken"},
+          "method": {"type": "string", "description": "完整原盘的术数方法标识。"},
+          "result": {"type": "object", "description": "上一次 calculate 返回的完整原盘。", "additionalProperties": true},
+          "question": {"type": "string", "description": "用户的追问问题"},
+          "currentTime": {"type": "string", "description": "可选的追问参考时间，须含时区。", "format": "date-time"},
+          "outputLanguage": {"type": "string", "description": "可选的解读语言标签或名称；省略时沿用原盘。", "maxLength": 64},
+          "prompt": {"type": "object", "description": "可选的提示词选项（如流派或焦点主题）", "additionalProperties": true}
+        },
+        "required": ["question"],
+        "oneOf": [
+          {"required": ["repromptToken"], "not": {"required": ["result"]}},
+          {"required": ["method", "result"], "not": {"required": ["repromptToken"]}}
+        ],
+        "additionalProperties": false
+      }
+    },
+    "list_personal_cases": {
+      "description": "读取本轮已附加的个人档案。若指定 method（如 bazi、ziwei、astrolabe、minglu），会附带可传给 calculate 的 suggestedInput。",
+      "parameters": {
+        "type": "object",
+        "properties": {"method": {"type": "string", "description": "可选的目标命盘方法，用于生成可直接用于 calculate 的 suggestedInput"}},
+        "additionalProperties": false
+      }
+    },
+    "get_current_time": {
+      "description": "获取当前本地日期时间、ISO 时间戳、时区以及用户在全局设置中配置的默认时间口径与参考地点。",
+      "parameters": {"type": "object", "properties": {}, "additionalProperties": false}
+    }
+  }
+}

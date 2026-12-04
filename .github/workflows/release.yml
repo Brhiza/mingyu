@@ -18,12 +18,12 @@ jobs:
       prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - name: 检出仓库
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
       - name: 安装 Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 
@@ -46,7 +46,7 @@ jobs:
           NODE
 
       - name: 安装 pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           cache: true
 
@@ -61,11 +61,12 @@ jobs:
       - name: 构建独立 CLI、Skill、Web、MCP 与验证
         run: |
           pnpm build:cli
-          MINGYU_SKILL_CLI_PATH=dist-cli/mingyu.mjs pnpm build:skill
-          MINGYU_SKILL_CLI_PATH=dist-cli/mingyu.mjs pnpm build
+          pnpm build:skill
+          pnpm build:web
           pnpm check:worker-profile
           pnpm build:mcp
           pnpm build:cli-variant -- --preset=bazi
+          node scripts/smoke-bazi-cli.mjs
           pnpm check:mcp-profile
 
       - name: 归档并校验发布产物
@@ -74,8 +75,9 @@ jobs:
           artifacts="$RUNNER_TEMP/mingyu-release"
           extracted="$(mktemp -d "$RUNNER_TEMP/mingyu-smoke.XXXXXX")"
           mkdir -p "$artifacts"
+          cmp dist-cli/mingyu-skill.zip dist/downloads/mingyu-skill.zip
           cp dist-cli/mingyu.mjs dist-cli/mingyu-skill.zip "$artifacts/"
-          (cd dist-mcp && zip -qr "$artifacts/mingyu-mcp.zip" .)
+          (cd dist-mcp && zip -qr "$artifacts/mingyu-mcp.zip" . -x '.vite/*')
           (
             cd "$artifacts"
             sha256sum mingyu.mjs mingyu-skill.zip mingyu-mcp.zip > SHA256SUMS.txt
@@ -86,7 +88,7 @@ jobs:
           node scripts/smoke-release.mjs "$artifacts/mingyu.mjs" "$extracted/skill/mingyu" "$extracted/mcp"
 
       - name: 上传已验证的工作流产物
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mingyu-release
           path: ${{ runner.temp }}/mingyu-release/
@@ -102,7 +104,7 @@ jobs:
       contents: write
     steps:
       - name: 下载已验证的产物
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: mingyu-release
           path: ${{ runner.temp }}/mingyu-release/

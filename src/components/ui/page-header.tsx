@@ -31,7 +31,7 @@ export function PageHeader<T extends string = string>({
   rightSlot,
   className,
 }: PageHeaderProps<T>) {
-  const hasTabs = Boolean(tabs && tabs.length > 0 && activeTab !== undefined && onTabChange);
+  const hasTabs = tabs?.length && activeTab !== undefined && onTabChange;
 
   return (
     <header
@@ -65,7 +65,7 @@ export function PageHeader<T extends string = string>({
         </div>
       ) : null}
 
-      {hasTabs && tabs && activeTab !== undefined && onTabChange ? (
+      {hasTabs ? (
         <div className="ws-page-header-tabs-wrap order-3 w-full max-w-full sm:order-2 sm:w-auto sm:flex sm:items-center sm:justify-end">
           <SegmentedTabs
             value={activeTab}
@@ -120,7 +120,7 @@ export function SubPillBar<T extends string = string>({
       className={cn(
         'ws-sub-pills',
         isSecondary
-          ? 'flex w-fit max-w-full min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:flex-wrap lg:overflow-visible mt-0 mb-2 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] p-1 sm:mb-3'
+          ? 'flex w-fit max-w-full min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar lg:flex-wrap lg:overflow-visible mt-0 mb-2 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] p-1 sm:mb-3'
           : 'workspace-ui-tabs mt-0 mb-1 min-[680px]:mb-0 lg:flex-wrap lg:overflow-visible',
         className,
       )}

@@ -1,3 +1,4 @@
+import ashtakootaData from './ashtakoota-tables.json';
 import type { AshtakavargaPlanet } from './ashtakavarga';
 import { RASHIS } from './constants';
 import { evaluateManglikMatch, type ManglikResult } from './dosha';
@@ -5,27 +6,14 @@ import { evaluateManglikMatch, type ManglikResult } from './dosha';
 export const VARNA_BY_RASHI = [2, 1, 0, 3, 2, 1, 0, 3, 2, 1, 0, 3] as const;
 
 export function getVashyaTypeIndex(rashiIndex: number, degreeInSign: number): number {
-  switch (rashiIndex) {
-    case 0: case 1: return 0; // Aries, Taurus -> Chatushpada
-    case 2: case 5: case 6: case 10: return 1; // Gemini, Virgo, Libra, Aquarius -> Manava
-    case 3: case 11: return 2; // Cancer, Pisces -> Jalachara
-    case 4: return 3; // Leo -> Vanachara
-    case 7: return 4; // Scorpio -> Keeta
-    case 8: return degreeInSign < 15 ? 1 : 0; // Sagittarius: 0-15 Manava, 15-30 Chatushpada
-    case 9: return degreeInSign < 15 ? 0 : 2; // Capricorn: 0-15 Chatushpada, 15-30 Jalachara
-    default: throw new Error(`Invalid rashiIndex: ${rashiIndex}`);
-  }
+  const division = ashtakootaData.vashyaBySign[rashiIndex];
+  if (!division) throw new Error(`Invalid rashiIndex: ${rashiIndex}`);
+  return division[degreeInSign < 15 ? 0 : 1];
 }
 
 // 通行对称 5x5 Vashya 计分矩阵（含 2 / 1 / 0.5 / 0）
 // 行/列索引：0=Chatushpada, 1=Manava, 2=Jalachara, 3=Vanachara, 4=Keeta
-export const VASHYA_SCORE_MATRIX: readonly (readonly number[])[] = [
-  [2,   1,   1,   0, 1], // Chatushpada
-  [1,   2,   0.5, 0, 1], // Manava (与 Jalachara = 0.5，与 Vanachara = 0)
-  [1,   0.5, 2,   0, 1], // Jalachara
-  [0,   0,   0,   2, 0], // Vanachara (Leo 仅与同类得 2，余均 0)
-  [1,   1,   1,   0, 2], // Keeta
-];
+export const VASHYA_SCORE_MATRIX: readonly (readonly number[])[] = ashtakootaData.VASHYA_SCORE_MATRIX as readonly (readonly number[])[];
 
 export function calcTaraKoota(n1: number, n2: number): {
   d1: number; // 1..9 (从 p1 数至 p2)
@@ -40,121 +28,29 @@ export function calcTaraKoota(n1: number, n2: number): {
   return { d1, d2, score };
 }
 
-export const YONI_ANIMALS = [
-  'Horse', 'Elephant', 'Sheep', 'Serpent', 'Dog', 'Cat', 'Rat',
-  'Cow', 'Buffalo', 'Tiger', 'Deer', 'Monkey', 'Mongoose', 'Lion',
-] as const;
+export const YONI_ANIMALS = ashtakootaData.YONI_ANIMALS as readonly string[];
 
 // 索引 0..26 严格对应 Ashwini..Revati
-export const NAKSHATRA_YONI: readonly { animalIdx: number; gender: 'M' | 'F' }[] = [
-  { animalIdx: 0,  gender: 'M' }, // 0  Ashwini         - Horse (M)
-  { animalIdx: 1,  gender: 'M' }, // 1  Bharani         - Elephant (M)
-  { animalIdx: 2,  gender: 'F' }, // 2  Krittika        - Sheep (F)
-  { animalIdx: 3,  gender: 'M' }, // 3  Rohini          - Serpent (M)
-  { animalIdx: 3,  gender: 'F' }, // 4  Mrigashira      - Serpent (F)
-  { animalIdx: 4,  gender: 'F' }, // 5  Ardra           - Dog (F)
-  { animalIdx: 5,  gender: 'F' }, // 6  Punarvasu       - Cat (F)
-  { animalIdx: 2,  gender: 'M' }, // 7  Pushya          - Sheep (M)
-  { animalIdx: 5,  gender: 'M' }, // 8  Ashlesha        - Cat (M)
-  { animalIdx: 6,  gender: 'M' }, // 9  Magha           - Rat (M)
-  { animalIdx: 6,  gender: 'F' }, // 10 Purva Phalguni  - Rat (F)
-  { animalIdx: 7,  gender: 'M' }, // 11 Uttara Phalguni - Cow (M)
-  { animalIdx: 8,  gender: 'F' }, // 12 Hasta           - Buffalo (F)
-  { animalIdx: 9,  gender: 'F' }, // 13 Chitra          - Tiger (F)
-  { animalIdx: 8,  gender: 'M' }, // 14 Swati           - Buffalo (M)
-  { animalIdx: 9,  gender: 'M' }, // 15 Vishakha        - Tiger (M)
-  { animalIdx: 10, gender: 'F' }, // 16 Anuradha        - Deer (F)
-  { animalIdx: 10, gender: 'M' }, // 17 Jyeshtha        - Deer (M)
-  { animalIdx: 4,  gender: 'M' }, // 18 Mula            - Dog (M)
-  { animalIdx: 11, gender: 'M' }, // 19 Purva Ashadha   - Monkey (M)
-  { animalIdx: 12, gender: 'M' }, // 20 Uttara Ashadha  - Mongoose (M)
-  { animalIdx: 11, gender: 'F' }, // 21 Shravana        - Monkey (F)
-  { animalIdx: 13, gender: 'F' }, // 22 Dhanishta       - Lion (F)
-  { animalIdx: 0,  gender: 'F' }, // 23 Shatabhisha     - Horse (F)
-  { animalIdx: 13, gender: 'M' }, // 24 Purva Bhadrapada- Lion (M)
-  { animalIdx: 7,  gender: 'F' }, // 25 Uttara Bhadrapada-Cow (F)
-  { animalIdx: 1,  gender: 'F' }, // 26 Revati          - Elephant (F)
-];
+export const NAKSHATRA_YONI: readonly { animalIdx: number; gender: 'M' | 'F' }[] = ashtakootaData.NAKSHATRA_YONI as readonly { animalIdx: number; gender: 'M' | 'F' }[];
 
 // 14x14 严格对称 Yoni 矩阵（4=同类, 3=友, 2=中, 1=疏/微敌, 0=死敌 Mahavaira）
 // 死敌 7 对：(0,8) Horse-Buffalo, (1,13) Elephant-Lion, (2,11) Sheep-Monkey,
 // (3,12) Serpent-Mongoose, (4,10) Dog-Deer, (5,6) Cat-Rat, (7,9) Cow-Tiger
-export const YONI_SCORE_MATRIX: readonly (readonly number[])[] = [
-  // Hor Ele She Ser Dog Cat Rat Cow Buf Tig Dee Mon Mng Lio
-  [   4,  2,  2,  3,  2,  2,  2,  1,  0,  1,  3,  3,  2,  1 ], // 0  Horse
-  [   2,  4,  3,  3,  2,  2,  2,  2,  3,  1,  2,  3,  2,  0 ], // 1  Elephant
-  [   2,  3,  4,  2,  1,  2,  1,  3,  3,  1,  2,  0,  3,  1 ], // 2  Sheep
-  [   3,  3,  2,  4,  2,  1,  1,  1,  1,  2,  2,  2,  0,  2 ], // 3  Serpent
-  [   2,  2,  1,  2,  4,  2,  1,  2,  2,  1,  0,  2,  1,  1 ], // 4  Dog
-  [   2,  2,  2,  1,  2,  4,  0,  2,  2,  1,  3,  3,  2,  1 ], // 5  Cat
-  [   2,  2,  1,  1,  1,  0,  4,  2,  2,  2,  2,  2,  1,  2 ], // 6  Rat
-  [   1,  2,  3,  1,  2,  2,  2,  4,  3,  0,  3,  2,  2,  1 ], // 7  Cow
-  [   0,  3,  3,  1,  2,  2,  2,  3,  4,  1,  2,  2,  2,  1 ], // 8  Buffalo
-  [   1,  1,  1,  2,  1,  1,  2,  0,  1,  4,  1,  1,  2,  1 ], // 9  Tiger
-  [   3,  2,  2,  2,  0,  3,  2,  3,  2,  1,  4,  2,  2,  1 ], // 10 Deer
-  [   3,  3,  0,  2,  2,  3,  2,  2,  2,  1,  2,  4,  3,  2 ], // 11 Monkey
-  [   2,  2,  3,  0,  1,  2,  1,  2,  2,  2,  2,  3,  4,  2 ], // 12 Mongoose
-  [   1,  0,  1,  2,  1,  1,  2,  1,  1,  1,  1,  2,  2,  4 ], // 13 Lion
-];
+export const YONI_SCORE_MATRIX: readonly (readonly number[])[] = ashtakootaData.YONI_SCORE_MATRIX as readonly (readonly number[])[];
 
-export const NATURAL_FRIENDSHIP: Record<AshtakavargaPlanet, Record<AshtakavargaPlanet, 1 | 0 | -1>> = {
-  sun:     { sun: 1,  moon: 1, mars: 1,  mercury: 0,  jupiter: 1,  venus: -1, saturn: -1 },
-  moon:    { sun: 1,  moon: 1, mars: 0,  mercury: 1,  jupiter: 0,  venus: 0,  saturn: 0  },
-  mars:    { sun: 1,  moon: 1, mars: 1,  mercury: -1, jupiter: 1,  venus: 0,  saturn: 0  },
-  mercury: { sun: 1,  moon: -1,mars: 0,  mercury: 1,  jupiter: 0,  venus: 1,  saturn: 0  },
-  jupiter: { sun: 1,  moon: 1, mars: 1,  mercury: -1, jupiter: 1,  venus: -1, saturn: 0  },
-  venus:   { sun: -1, moon: -1,mars: 0,  mercury: 1,  jupiter: 0,  venus: 1,  saturn: 1  },
-  saturn:  { sun: -1, moon: -1,mars: -1, mercury: 1,  jupiter: 0,  venus: 1,  saturn: 1  },
-};
+export const NATURAL_FRIENDSHIP: Record<AshtakavargaPlanet, Record<AshtakavargaPlanet, 1 | 0 | -1>> = ashtakootaData.NATURAL_FRIENDSHIP as Record<AshtakavargaPlanet, Record<AshtakavargaPlanet, 1 | 0 | -1>>;
 
 export const GANA_TYPES = ['Deva', 'Manushya', 'Rakshasa'] as const;
 export type GanaType = (typeof GANA_TYPES)[number];
 
 // 严格按 27 星宿索引 0..26 排布（每类恰好 9 宿）
-export const NAKSHATRA_GANA: readonly GanaType[] = [
-  'Deva',     // 0  Ashwini
-  'Manushya', // 1  Bharani
-  'Rakshasa', // 2  Krittika
-  'Manushya', // 3  Rohini
-  'Deva',     // 4  Mrigashira
-  'Manushya', // 5  Ardra
-  'Deva',     // 6  Punarvasu
-  'Deva',     // 7  Pushya
-  'Rakshasa', // 8  Ashlesha
-  'Rakshasa', // 9  Magha
-  'Manushya', // 10 Purva Phalguni
-  'Manushya', // 11 Uttara Phalguni
-  'Deva',     // 12 Hasta
-  'Rakshasa', // 13 Chitra
-  'Deva',     // 14 Swati
-  'Rakshasa', // 15 Vishakha
-  'Deva',     // 16 Anuradha
-  'Rakshasa', // 17 Jyeshtha
-  'Rakshasa', // 18 Mula
-  'Manushya', // 19 Purva Ashadha
-  'Manushya', // 20 Uttara Ashadha
-  'Deva',     // 21 Shravana
-  'Rakshasa', // 22 Dhanishta
-  'Rakshasa', // 23 Shatabhisha
-  'Manushya', // 24 Purva Bhadrapada
-  'Manushya', // 25 Uttara Bhadrapada
-  'Deva',     // 26 Revati
-];
+export const NAKSHATRA_GANA: readonly GanaType[] = ashtakootaData.NAKSHATRA_GANA as readonly GanaType[];
 
 // 古典有向矩阵：[groomGana][brideGana]（Deva=0, Manushya=1, Rakshasa=2）
-export const GANA_DIRECTED_MATRIX: readonly (readonly number[])[] = [
-  // Bride: Deva  Manushya  Rakshasa
-  [         6,    5,        1 ], // Groom = Deva (部分简表此格计 0)
-  [         5,    6,        0 ], // Groom = Manushya
-  [         0,    0,        6 ], // Groom = Rakshasa (Deva女配Rakshasa男=0，为严重Gana Dosha)
-];
+export const GANA_DIRECTED_MATRIX: readonly (readonly number[])[] = ashtakootaData.GANA_DIRECTED_MATRIX as readonly (readonly number[])[];
 
 // 无性别对称简化矩阵
-export const GANA_SYMMETRIC_MATRIX: readonly (readonly number[])[] = [
-  [ 6, 5, 0 ],
-  [ 5, 6, 0 ],
-  [ 0, 0, 6 ],
-];
+export const GANA_SYMMETRIC_MATRIX: readonly (readonly number[])[] = ashtakootaData.GANA_SYMMETRIC_MATRIX as readonly (readonly number[])[];
 
 export const NADI_TYPES = ['Adi', 'Madhya', 'Antya'] as const;
 export const NAKSHATRA_NADI = Array.from({ length: 27 }, (_, index) => {
@@ -241,22 +137,9 @@ export function calcNadi(p1: AshtakootaPerson, p2: AshtakootaPerson) {
   };
 }
 
-const KOOTA_META = {
-  varna: { label: '月座等级', maxScore: 1 },
-  vashya: { label: '月座类别', maxScore: 2 },
-  tara: { label: '月宿距离', maxScore: 3 },
-  yoni: { label: '月宿动物', maxScore: 4 },
-  grahaMaitri: { label: '宫主友谊', maxScore: 5 },
-  gana: { label: '月宿性情', maxScore: 6 },
-  bhakoot: { label: '月座宫距', maxScore: 7 },
-  nadi: { label: '月宿脉系', maxScore: 8 },
-} as const;
+const KOOTA_META = ashtakootaData.KOOTA_META;
 
-export const ASHTAKOOTA_PERSPECTIVE_LABELS = {
-  symmetric: '无性别对称口径',
-  p1_as_groom: '甲方取传统男方视角',
-  p2_as_groom: '乙方取传统男方视角',
-} as const;
+export const ASHTAKOOTA_PERSPECTIVE_LABELS = ashtakootaData.ASHTAKOOTA_PERSPECTIVE_LABELS;
 
 export function ashtakootaGrade(score: number) {
   return score < 18 ? '低于传统门槛' : score <= 24 ? '中等可配' : score <= 32 ? '优良' : '极佳';

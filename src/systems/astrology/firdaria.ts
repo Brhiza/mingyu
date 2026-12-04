@@ -1,3 +1,4 @@
+import firdariaData from './firdaria-tables.json';
 /**
  * A4 · 古典西洋占星法达星限（Firdaria）计算引擎
  *
@@ -15,56 +16,15 @@ interface FirdariaMajorDef {
   hasSubPeriods: boolean;
 }
 
-const DAY_SEQUENCE: readonly FirdariaMajorDef[] = [
-  { ruler: '太阳', years: 10, hasSubPeriods: true },
-  { ruler: '金星', years: 8, hasSubPeriods: true },
-  { ruler: '水星', years: 13, hasSubPeriods: true },
-  { ruler: '月亮', years: 9, hasSubPeriods: true },
-  { ruler: '土星', years: 11, hasSubPeriods: true },
-  { ruler: '木星', years: 12, hasSubPeriods: true },
-  { ruler: '火星', years: 7, hasSubPeriods: true },
-  { ruler: '北交点', years: 3, hasSubPeriods: false },
-  { ruler: '南交点', years: 2, hasSubPeriods: false },
-];
+const DAY_SEQUENCE: readonly FirdariaMajorDef[] = firdariaData.DAY_SEQUENCE as readonly FirdariaMajorDef[];
 
-const NIGHT_SEQUENCE: readonly FirdariaMajorDef[] = [
-  { ruler: '月亮', years: 9, hasSubPeriods: true },
-  { ruler: '土星', years: 11, hasSubPeriods: true },
-  { ruler: '木星', years: 12, hasSubPeriods: true },
-  { ruler: '火星', years: 7, hasSubPeriods: true },
-  { ruler: '太阳', years: 10, hasSubPeriods: true },
-  { ruler: '金星', years: 8, hasSubPeriods: true },
-  { ruler: '水星', years: 13, hasSubPeriods: true },
-  { ruler: '北交点', years: 3, hasSubPeriods: false },
-  { ruler: '南交点', years: 2, hasSubPeriods: false },
-];
+const NIGHT_SEQUENCE: readonly FirdariaMajorDef[] = firdariaData.NIGHT_SEQUENCE as readonly FirdariaMajorDef[];
 
-const BONATTI_NIGHT_SEQUENCE: readonly FirdariaMajorDef[] = [
-  { ruler: '月亮', years: 9, hasSubPeriods: true },
-  { ruler: '土星', years: 11, hasSubPeriods: true },
-  { ruler: '木星', years: 12, hasSubPeriods: true },
-  { ruler: '火星', years: 7, hasSubPeriods: true },
-  { ruler: '北交点', years: 3, hasSubPeriods: false },
-  { ruler: '南交点', years: 2, hasSubPeriods: false },
-  { ruler: '太阳', years: 10, hasSubPeriods: true },
-  { ruler: '金星', years: 8, hasSubPeriods: true },
-  { ruler: '水星', years: 13, hasSubPeriods: true },
-];
+const BONATTI_NIGHT_SEQUENCE: readonly FirdariaMajorDef[] = firdariaData.BONATTI_NIGHT_SEQUENCE as readonly FirdariaMajorDef[];
 
 export type FirdariaSchool = 'al-biruni' | 'bonatti';
 export const DEFAULT_FIRDARIA_SCHOOL: FirdariaSchool = 'al-biruni';
-const SCHOOL_NOTE: Record<FirdariaSchool, string> = { 'al-biruni': 'Al-Biruni口径', bonatti: 'Bonatti口径' };
-
-export function legacyFirdariaProjection(expected: FirdariaSnapshot, saved: Partial<FirdariaSnapshot>) {
-  const { school, summaryText, subStartAge, subEndAge, ...period } = expected;
-  const hasSubAges = Object.hasOwn(saved, 'subStartAge') || Object.hasOwn(saved, 'subEndAge');
-  const unlabelled = summaryText.replace(`［${SCHOOL_NOTE[school]}］`, '');
-  if (hasSubAges) {
-    return { ...period, subStartAge, subEndAge, summaryText: saved.summaryText === unlabelled ? unlabelled : summaryText };
-  }
-  const legacySummary = unlabelled.replace(`，${subStartAge}–${subEndAge} 岁）`, '）');
-  return { ...period, summaryText: legacySummary };
-}
+const SCHOOL_NOTE: Record<FirdariaSchool, string> = firdariaData.SCHOOL_NOTE as Record<FirdariaSchool, string>;
 
 export interface FirdariaSnapshot {
   school: FirdariaSchool;

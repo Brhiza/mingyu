@@ -1,0 +1,32 @@
+{
+  "tombElementLabel": {"辰": "水库", "戌": "火库", "丑": "金库", "未": "木库"},
+  "tombClashPartner": {"辰": "戌", "戌": "辰", "丑": "未", "未": "丑"},
+  "specialGejuRule": {"mode": "顺势特殊格", "xiangshen": ["顺势五行"], "breakers": ["逆势冲克五行"], "rescues": ["通关转化之神"]},
+  "defaultGejuRule": {"mode": "月外取用", "xiangshen": ["正官", "七杀", "正财", "偏财", "食神", "伤官"], "breakers": ["比肩", "劫财"], "rescues": ["正官", "七杀", "食神"]},
+  "gejuRules": [
+    {"names": ["正官"], "rule": {"mode": "顺用", "xiangshen": ["正财", "偏财", "正印", "偏印"], "breakers": ["伤官", "七杀"], "rescues": ["正印", "偏印", "食神"]}},
+    {"names": ["七杀", "偏官"], "rule": {"mode": "逆用", "xiangshen": ["食神", "正印", "偏印"], "breakers": ["正财", "偏财"], "rescues": ["正印", "偏印", "比肩", "劫财"]}},
+    {"names": ["正财", "偏财"], "rule": {"mode": "顺用", "xiangshen": ["食神", "伤官", "正官"], "breakers": ["比肩", "劫财"], "rescues": ["正官", "食神", "伤官"]}},
+    {"names": ["正印"], "rule": {"mode": "顺用", "xiangshen": ["正官", "七杀", "比肩", "劫财"], "breakers": ["正财", "偏财"], "rescues": ["正官", "比肩", "劫财"]}},
+    {"names": ["偏印", "枭"], "rule": {"mode": "逆用", "xiangshen": ["偏财", "正财", "正官"], "breakers": ["食神"], "rescues": ["偏财", "正财"]}},
+    {"names": ["食神"], "rule": {"mode": "顺用", "xiangshen": ["正财", "偏财", "比肩"], "breakers": ["偏印"], "rescues": ["偏财", "正财"]}},
+    {"names": ["伤官"], "rule": {"mode": "逆用", "xiangshen": ["正印", "偏印", "正财", "偏财"], "breakers": ["正官"], "rescues": ["正财", "偏财", "正印"]}},
+    {"names": ["刃", "劫财"], "rule": {"mode": "月外取用", "xiangshen": ["七杀", "正官"], "breakers": ["比肩", "劫财"], "rescues": ["七杀", "正官", "食神"]}}
+  ],
+  "climateSeasons": [
+    {"branches": ["亥", "子", "丑"], "nature": "冬令极寒", "urgency": "极急", "preferred": ["火", "木"], "risk": "水冷金寒/湿冻失温", "score": 48},
+    {"branches": ["巳", "午", "未"], "nature": "夏令极燥", "urgency": "极急", "preferred": ["水", "金"], "risk": "火炎土燥/枯焦失润", "score": 48},
+    {"branches": ["戌"], "nature": "季秋燥土", "urgency": "中等", "preferred": ["水", "木"], "risk": "秋末燥土脆金耗水", "score": 62},
+    {"branches": ["辰"], "nature": "季春湿土", "urgency": "中等", "preferred": ["火", "木"], "risk": "暮春湿重易晦火", "score": 62},
+    {"branches": ["寅"], "nature": "初春余寒", "urgency": "中等", "preferred": ["火", "水"], "risk": "初春余寒未尽需暖", "score": 62},
+    {"branches": ["申", "酉"], "nature": "秋令微凉偏燥", "urgency": "从缓", "preferred": ["水", "火"], "risk": "秋肃微燥需淘洗或炼制", "score": 74}
+  ],
+  "defaultClimate": {"nature": "仲春平和", "urgency": "从缓", "preferred": ["火", "水"], "risk": "气候平和，寒暖冲突轻", "score": 74},
+  "adjacentRoles": {"新派身旺": {"support": ["忌神", "紧贴为忌神（增旺助身）"], "drain": ["用神", "紧贴为用神（泄耗克身）"]}, "新派身弱": {"support": ["用神", "紧贴为用神（直接助身）"], "drain": ["忌神", "紧贴为忌神（直接耗克）"]}, "新派中和": {"support": ["中性", "中性待岁运定喜忌"], "drain": ["中性", "中性待岁运定喜忌"]}},
+  "officerRescues": {"伤官": ["正印", "偏印"], "七杀": ["食神"]},
+  "workRelationGroups": {"combine": ["六合", "天干五合", "生地半合", "墓地半合", "三合局", "三会局"], "control": ["六冲", "相刑", "天干相冲"], "harm": ["六害"]},
+  "workChains": [
+    {"groups": [["正官", "七杀"], ["正印", "偏印"]], "score": 12, "label": "官杀生印→印生身（化官杀归主，温和持久）"},
+    {"groups": [["食神", "伤官"], ["正财", "偏财"]], "score": 12, "label": "食伤生财（以体生用，主技艺/经营求财）"}
+  ]
+}

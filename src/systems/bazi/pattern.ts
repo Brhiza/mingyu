@@ -1,3 +1,4 @@
+import tables from './data/pattern-tables.json';
 import { getTenStar, TEN_STAR_NAMES, type TenStarName } from '../ganzhi-foundation';
 import type { BaziPillar, PillarName } from './pillars';
 import type { buildTransformation } from './transformation';
@@ -7,8 +8,8 @@ import type { SpecialPatternMatch } from './special-patterns';
 import type { buildExtremePattern } from './extreme';
 
 type Pillars = Record<PillarName, BaziPillar>;
-const lu: Record<string, string> = { 甲: '寅', 乙: '卯', 丙: '巳', 丁: '午', 戊: '巳', 己: '午', 庚: '申', 辛: '酉', 壬: '亥', 癸: '子' };
-const blade: Record<string, string> = { 甲: '卯', 丙: '午', 戊: '午', 庚: '酉', 壬: '子' };
+const lu: Record<string, string> = tables.lu;
+const blade: Record<string, string> = tables.blade;
 const exposedOrder = ['month', 'hour', 'year'] as const;
 
 export type OrdinaryPatternRule = TenStarName | 'jian-lu' | 'month-blade';

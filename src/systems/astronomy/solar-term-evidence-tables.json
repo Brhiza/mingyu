@@ -1,0 +1,19 @@
+{
+  "TERM_NAMES": ["冬至","小寒","大寒","立春","雨水","惊蛰","春分","清明","谷雨","立夏","小满","芒种","夏至","小暑","大暑","立秋","处暑","白露","秋分","寒露","霜降","立冬","小雪","大雪"],
+  "method": "排盘采用 tyme4ts 节气历表；另以前后 18 小时包围搜索，对 Meeus/NOAA 低阶太阳视黄经二分至 1 秒区间作独立核验",
+  "source": "节气定义采用太阳视运动每隔 15° 的回归黄经；太阳视黄经采用 Meeus/NOAA 低阶公式，tyme4ts 提供独立历表初值",
+  "limitations": [
+    "Meeus/NOAA 低阶太阳公式适合民用历法级节气核验，但二分到 1 秒只表示数值求根区间，不等于观测级一秒精度。",
+    "未接入实时 UT1、完整章动项或 JPL 高精度星历；保留与 tyme4ts 历表的差值。出生时间无法满足排盘精度要求时应拒绝进入排盘流程，不生成候选盘。"
+  ],
+  "steps": [
+    {"id":"target","stage":"目标黄经","status":"已计算","dependencies":[],"sources":["二十四节气每隔15°回归黄经定义"]},
+    {"id":"adopted-table","stage":"历表时刻","status":"已采用","dependencies":["target"],"sources":["tyme4ts 节气历表"]},
+    {"id":"model-root","stage":"独立求根","status":"已计算","dependencies":["target"],"sources":["Meeus/NOAA 低阶太阳视黄经公式","二分求根"]},
+    {"id":"comparison","stage":"差值核验","status":"已计算","dependencies":["adopted-table","model-root"],"sources":["采用历表与独立低阶模型逐时刻比较"]}
+  ],
+  "limitationFacts": [
+    {"id":"numerical-root","type":"数值求根精度","steps":["model-root"],"sources":["低阶太阳公式与二分求根精度说明"]},
+    {"id":"ephemeris","type":"星历模型边界","steps":["adopted-table","model-root"],"sources":["UT1、章动项与高精度星历覆盖范围"]}
+  ]
+}

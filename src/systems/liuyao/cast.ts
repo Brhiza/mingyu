@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import type { liuyaoInput } from '../../schema';
+import type { liuyaoInput } from '../../schemas/index';
 import { randomContext } from '../random';
 
 type Options = NonNullable<z.infer<typeof liuyaoInput>['liuyao']>;
@@ -7,7 +7,18 @@ type Coin = 2 | 3;
 type Yao = 6 | 7 | 8 | 9;
 type CoinThrow = { coins: [Coin, Coin, Coin]; total: Yao };
 type Change = { initial: number; left: number; right: number; hanging: 1; leftRemainder: number; rightRemainder: number; removed: number; remaining: number };
-type Yarrow = { lines: { changes: Change[]; value: Yao }[]; yaos: Yao[]; samplingModel: '手工分堆' | '余数等概率，类内分堆等概率' };
+type YarrowSplitSource = NonNullable<Options['yarrowSplitSource']>;
+export const yarrowSamplingModels = {
+  'user-record': '手工分堆',
+  simulated: '余数等概率，类内分堆等概率',
+  mixed: '手工与程序模拟混合分堆',
+} as const satisfies Record<YarrowSplitSource, string>;
+type Yarrow = {
+  lines: { changes: Change[]; value: Yao }[];
+  yaos: Yao[];
+  samplingModel: typeof yarrowSamplingModels[YarrowSplitSource];
+  splitSource?: YarrowSplitSource;
+};
 type Generation = { method: 'time' | 'manual' | 'coins' | 'yarrow'; coinSource?: 'user-record' | 'simulated'; coinThrows?: CoinThrow[]; yarrow?: Yarrow };
 
 /** 时间起卦按起卦时刻取数；不暴露随机种子或随机轨迹。 */
@@ -25,43 +36,51 @@ function timeSource(timestamp: number) {
   };
 }
 
-/** 四十九策、十八变；传入分堆即按实际记录计算。 */
-export function castYarrow(splits?: readonly number[]): Yarrow {
-  if (splits !== undefined && (!Array.isArray(splits) || splits.length !== 18)) throw new Error('蓍草分堆记录必须恰好包含十八变。');
-  const random = splits ? undefined : randomContext();
-  const lines: Yarrow['lines'] = [];
-  for (let line = 0; line < 6; line++) {
-    let remaining = 49;
-    const changes: Change[] = [];
-    for (let turn = 0; turn < 3; turn++) {
-      let left: number;
-      if (splits) left = splits[line * 3 + turn];
-      else {
-        const remainder = random!.integer(4) + 1;
-        const count = Math.floor((remaining - 2 - remainder) / 4) + 1;
-        left = remainder + 4 * random!.integer(count);
-      }
-      if (!Number.isInteger(left) || left < 1 || left > remaining - 2) throw new Error(`第${line + 1}爻第${turn + 1}变左堆须为1至${remaining - 2}的整数。`);
-      const right = remaining - left;
-      const leftRemainder = ((left - 1) % 4) + 1;
-      const rightRemainder = ((right - 2) % 4) + 1;
-      const removed = 1 + leftRemainder + rightRemainder;
-      changes.push({ initial: remaining, left, right, hanging: 1, leftRemainder, rightRemainder, removed, remaining: remaining - removed });
-      remaining -= removed;
+/** 按左堆记录演算一爻，缺少的分堆由蓍草抽样模型补齐。 */
+export function castYarrowLine(splits: readonly number[] = [], source?: () => number, line = 0): Yarrow['lines'][number] {
+  const random = randomContext(source);
+  let remaining = 49;
+  const changes: Change[] = [];
+  for (let turn = 0; turn < 3; turn++) {
+    let left = splits[turn];
+    if (turn >= splits.length) {
+      const remainder = random.integer(4) + 1;
+      const count = Math.floor((remaining - 2 - remainder) / 4) + 1;
+      left = remainder + 4 * random.integer(count);
     }
-    lines.push({ changes, value: remaining / 4 as Yao });
+    if (!Number.isInteger(left) || left < 1 || left > remaining - 2) throw new Error(`第${line + 1}爻第${turn + 1}变左堆须为1至${remaining - 2}的整数。`);
+    const right = remaining - left;
+    const leftRemainder = ((left - 1) % 4) + 1;
+    const rightRemainder = ((right - 2) % 4) + 1;
+    const removed = 1 + leftRemainder + rightRemainder;
+    changes.push({ initial: remaining, left, right, hanging: 1, leftRemainder, rightRemainder, removed, remaining: remaining - removed });
+    remaining -= removed;
   }
-  return { lines, yaos: lines.map((line) => line.value), samplingModel: splits ? '手工分堆' : '余数等概率，类内分堆等概率' };
+  return { changes, value: remaining / 4 as Yao };
+}
+
+/** 四十九策、十八变；传入分堆即按实际记录计算。 */
+export function castYarrow(splits?: readonly number[], splitSource?: YarrowSplitSource): Yarrow {
+  if (splitSource !== undefined && (!splits || !Object.hasOwn(yarrowSamplingModels, splitSource))) {
+    throw new Error('蓍草分堆来源须随有效的十八变分堆记录一起提供。');
+  }
+  if (splits !== undefined && (!Array.isArray(splits) || splits.length !== 18)) throw new Error('蓍草分堆记录必须恰好包含十八变。');
+  const lines = Array.from({ length: 6 }, (_, line) => castYarrowLine(splits?.slice(line * 3, line * 3 + 3), undefined, line));
+  return {
+    lines, yaos: lines.map((line) => line.value),
+    samplingModel: yarrowSamplingModels[splitSource ?? (splits ? 'user-record' : 'simulated')],
+    ...(splitSource !== undefined ? { splitSource } : {}),
+  };
 }
 
 export function castLiuyao(timestamp: number, options: Options = {}): { yaos: Yao[]; generation: Generation } {
   const method = options.method ?? (options.yaos !== undefined ? 'manual' : 'time');
   if (method === 'yarrow') {
     if (options.yaos !== undefined || options.coinThrows !== undefined) throw new Error('蓍草起卦不能同时提供手工爻值或铜钱记录。');
-    const yarrow = castYarrow(options.yarrowSplits);
+    const yarrow = castYarrow(options.yarrowSplits, options.yarrowSplitSource);
     return { yaos: yarrow.yaos, generation: { method, yarrow } };
   }
-  if (options.yarrowSplits !== undefined) throw new Error('蓍草分堆记录只适用于蓍草起卦。');
+  if (options.yarrowSplits !== undefined || options.yarrowSplitSource !== undefined) throw new Error('蓍草分堆记录只适用于蓍草起卦。');
   if (method === 'manual') {
     if (options.coinThrows !== undefined) throw new Error('六爻手工起卦不能同时提供手摇记录。');
     if (!Array.isArray(options.yaos) || options.yaos.length !== 6 || !options.yaos.every((n) => Number.isInteger(n) && n >= 6 && n <= 9)) throw new Error('六爻手工爻值必须是六个 6、7、8、9。');

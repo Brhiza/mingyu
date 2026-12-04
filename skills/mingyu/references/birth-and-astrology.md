@@ -24,14 +24,28 @@
 
 八字普通格局的已列制化路径核对透藏、根气、合绊和柱位；多段路径要求同一中间干承接。条件模型的成败和救应仅适用于返回的有限规则，不等于完整流派裁定。
 
-独立西洋双盘可调用 `astrolabe-synastry`，两人均需精确出生时间和地点。返回双向落宫、主要跨盘相位和传统接纳互溶；注意 `counts.omittedAspects`，必要时提高 `maxAspects`（最多 200）。它不提供动态运限或组合盘。
+独立西洋双盘可调用 `astrolabe-synastry`，两人均需精确出生时间和地点。返回双向落宫、主要跨盘相位、传统接纳互溶，并支持组合中点盘、Davison 时空盘、马克思盘及 `referenceTime`/`syncYears` 同步推运；注意 `counts.omittedAspects`，必要时提高 `maxAspects`（最多 200）。
 
 独立西洋本命结果中的 `distributions` 按太阳至冥王星十大星体统计元素、模式与逆行，`patterns` 列出格局成员及必要相位证据；同座或同宫星群不要求每对星体合相。150° 梅花相已计入相位与上帝之指判定。
 
 西洋周期事件使用 `astrolabe` 的 `flow.period`：提供带偏移的 `start`、`end`，读取返回的 `data.flow.period.page.nextCursor` 并保持其他输入一致续页，直到为 `null`。窗口是 UTC 半开区间，每页最多 7 日。月相与交食可能同时列出；交食是全球事件，不可推断当地可见。单页追问不包含其他页面。
 
-西洋出生时间范围使用 `astrolabe-range`：逐秒分页并按 `data.range.nextCursor` 续取；本命每页最多 20 秒，带推运最多 2 秒。组合 `flow.period` 时出生页为 1 秒、`period.pageDays` 必须为 1；每个出生候选都会独立扫描当前周期页，事件时间范围保存在分支 `metrics`。出生分页完成后仍须检查分支首盘 `flow.period.page.nextCursor`，以其续取下一个周期页并从出生游标 0 重新收集。网页和 `pnpm astrolabe-range 输入.json [HTTP计算接口URL]` 每次只汇总一个周期页。分支首秒只代表一个候选，连续指标及其他分支均须保留。
+西洋出生时间范围使用 `astrolabe-range`：逐秒分页并按 `data.range.nextCursor` 续取；本命每页最多 20 秒，带推运最多 2 秒。组合 `flow.period` 时出生页为 1 秒、`period.pageDays` 必须为 1；每个出生候选都会独立扫描当前周期页，事件时间范围保存在分支 `metrics`。出生分页完成后仍须检查分支首盘的 `flow.period.page.nextCursor`，以其续取下一个周期页并从出生游标 0 重新收集。网页与源码仓库的西洋范围收集脚本每次只汇总一个周期页。分支首秒只代表一个候选，连续指标及其他分支均须保留。
 
-七政或西洋出生范围的完整命令行收集结果可在网页导入，或分别用 `pnpm --silent qizheng-range --reprompt 结果.json '新问题'`、`pnpm --silent astrolabe-range --reprompt 结果.json '新问题'` 追问；命令会重新计算整个出生范围并核对盘面。完整收集结果不能直接作为单页结果提交 HTTP/MCP 的 `reprompt`；西洋周期事件仍只覆盖收集结果中的当前周期页。
+### 源码仓库的范围收集脚本
+
+`pnpm qizheng-range 输入.json [HTTP计算接口URL]` 与 `pnpm astrolabe-range 输入.json [HTTP计算接口URL]` 仅在装好依赖的源码仓库中可用，需用 `tsx` 执行。收集结果可在网页导入，或用 `pnpm --silent qizheng-range --reprompt 结果.json '新问题'`、`pnpm --silent astrolabe-range --reprompt 结果.json '新问题'` 追问。脚本会重新计算整个出生范围并核对盘面。HTTP/MCP 的 `reprompt` 接收单页结果。西洋周期事件的收集结果覆盖当前周期页。
+
+### 离线 ZIP 的单页计算与追问
+
+在解压后的 `mingyu/` 目录中运行以下命令。输入 JSON 使用所选方法的 schema，包含出生资料和 `range.start`、`range.end`。需要逐秒翻页时设置 `range.pageSize`。
+
+```bash
+node scripts/mingyu.mjs schema qizheng-range
+node scripts/mingyu.mjs calculate qizheng-range --input-file input.json --output page-1.json
+node scripts/mingyu.mjs reprompt --result-file page-1.json --question '这页的候选盘有哪些变化？'
+```
+
+西洋星盘将方法名改为 `astrolabe-range`，并改用对应的输入 JSON。首轮可省略 `range.cursor`。从保存的页面读取 `data.range.nextCursor`，将该值写入原输入的 `range.cursor`，保留其他参数，再用新的输出文件名计算下一页，直到游标为 `null`。若西洋输入还含 `flow.period`，收齐当前周期的出生页后，若还有下一周期页，将 `data.branches[0].first.flow.period.page.nextCursor` 写入 `flow.period.cursor`，并从 `range.cursor: 0` 开始下一周期。每次追问使用所讨论的单页文件。
 
 七政 `prompt.includeStarMeanings: true` 可附十一曜取象参考；它是未经古籍原文校核的项目整理，需与实际盘面事实分开，不应当作原典引文。出生范围多分支只附一次。

@@ -1,6 +1,7 @@
+import { HEAVENLY_STEMS, EARTHLY_BRANCHES } from './shared/ganzhi-constants';
 import type { z } from 'zod';
-import type { huangjiInput } from '../schema';
-import { sameJsonValue } from '../json-value';
+import type { huangjiInput } from '../schemas/index';
+import { sameJsonValue } from '../core/json-value';
 import tables from './huangji-table-data.json';
 import { formatHuangjiTableLabel } from './prompt-format';
 
@@ -9,8 +10,12 @@ type Settings = Extract<Input['huangji'], { mode: 'reference' }>;
 type ReferenceInput = Input & { huangji: Settings };
 // Fixed source texts and labels were transcribed from the repository's reference tables.
 // Each historical block has 30 consecutive sexagenary entries starting at 甲子 or 甲午.
-const stems = '甲乙丙丁戊己庚辛壬癸';
-const branches = '子丑寅卯辰巳午未申酉戌亥';
+const stems: readonly string[] = HEAVENLY_STEMS;
+const branches: readonly string[] = EARTHLY_BRANCHES;
+
+const historicalLabels = tables.historical.labels.map((entries) =>
+  new Map(entries.map(([row, label]) => [row, label])),
+);
 
 function query(settings: Settings) {
   if (settings.table === 'sound-rhythm') return structuredClone(tables.sound);
@@ -23,7 +28,7 @@ function query(settings: Settings) {
   const entries = tables.historical.labels[index];
   const rows = tables.historical.texts[index].map((sourceText, row) => {
     const position = (index * 30 + row) % 60;
-    const label = entries.find(([rowIndex]) => rowIndex === row + 1)?.[1];
+    const label = historicalLabels[index].get(row + 1);
     return { rowIndex: row + 1, ganzhi: stems[position % 10] + branches[position % 12], sourceText, ...(label === undefined ? {} : { historicalLabel: String(label) }) };
   });
   return {

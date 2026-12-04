@@ -1,4 +1,4 @@
-import { freezeJsonValue } from '../../json-value';
+import { freezeJsonValue } from '../../core/json-value';
 
 /** Cache immutable calculation inputs/facts with a fixed FIFO capacity. */
 export function remember<K, V>(cache: Map<K, V>, key: K, limit: number, calculate: () => V): V {

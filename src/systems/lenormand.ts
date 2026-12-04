@@ -1,9 +1,14 @@
-import { sameJsonValue } from '../json-value';
+import copy from './data/lenormand-interpretation.json';
+
+import { indexBy, fillTemplate } from './shared/declarative';
+import tables from './data/lenormand-evidence.json';
+import { sameJsonValue } from '../core/json-value';
 import type { z } from 'zod';
-import type { lenormandInput } from '../schema';
+import type { lenormandInput } from '../schemas/index';
 import reference from './lenormand-data.json';
 import { randomContext } from './random';
-import { formatSchoolGuidance, resolvePromptSelection } from '../prompt-selection';
+import { shuffleDeck, suppliedCardDrawMethods as suppliedDrawMethods } from './random-divination';
+import { formatSchoolGuidance, resolvePromptSelection } from '../prompt/prompt-selection';
 import { evaluateLenormandSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
 import { buildMethodSituationDigest } from './situation-digest';
 
@@ -40,9 +45,9 @@ export interface MirrorPairs {
   fateRowMirrorIdx?: number | null;
 }
 
-const FATE_ROW_INDICES = [32, 33, 34, 35] as const;
-const GRAND_TABLEAU_INDICATORS = new Set([28, 29, 24, 25, 34, 35, 36]);
-const KNIGHT_OFFSETS = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]] as const;
+const FATE_ROW_INDICES = tables.FATE_ROW_INDICES;
+const GRAND_TABLEAU_INDICATORS = new Set(tables.GRAND_TABLEAU_INDICATORS);
+const KNIGHT_OFFSETS = tables.KNIGHT_OFFSETS;
 
 export function indexToCoord(idx: number, layout: GrandTableauLayout = '9x4'): GTCoord {
   if (!Number.isInteger(idx) || idx < 0 || idx > 35) throw new RangeError(`大桌牌位索引无效：${idx}`);
@@ -115,8 +120,8 @@ function resolveGrandTableauLayout(spreadType: Spread, value: unknown): GrandTab
   return value;
 }
 
-const LENORMAND_POSITIVE_IDS = new Set([2, 4, 9, 16, 17, 18, 24, 25, 30, 31, 33, 34]);
-const LENORMAND_CHALLENGING_IDS = new Set([6, 7, 8, 10, 11, 14, 21, 23, 36]);
+const LENORMAND_POSITIVE_IDS = new Set(tables.LENORMAND_POSITIVE_IDS);
+const LENORMAND_CHALLENGING_IDS = new Set(tables.LENORMAND_CHALLENGING_IDS);
 
 type LenormandValence = '顺畅' | '中性' | '阻滞';
 
@@ -127,14 +132,12 @@ function cardValence(id: number): LenormandValence {
 }
 
 function pairEchoLabel(v1: LenormandValence, v2: LenormandValence): string {
-  if (v1 === '顺畅' && v2 === '顺畅') return '同向增益';
-  if (v1 === '阻滞' && v2 === '阻滞') return '阻力叠加';
-  if (v1 === '顺畅' && v2 === '阻滞') return '先顺后阻（顺逆对冲）';
-  if (v1 === '阻滞' && v2 === '顺畅') return '先阻后顺（逆转趋畅）';
-  if (v1 === '顺畅' || v2 === '顺畅') return '媒介引动增益';
-  if (v1 === '阻滞' || v2 === '阻滞') return '媒介引动警示';
-  return '中性并置';
+  return tables.valenceEcho[v1][v2];
 }
+
+const isPersonCard = (card: Card) => card.name === '男士' || card.name === '女士';
+const nearPerson = (cards: Card[], card: Card) => cards.filter((other) =>
+  other.id !== card.id && Math.abs(other.row! - card.row!) <= 1 && Math.abs(other.column! - card.column!) <= 1);
 
 export function analyzeLenormandRelations(spreadType: Spread, cards: Card[], combinations: Combination[]) {
   const positiveCount = cards.filter((c) => cardValence(c.id) === '顺畅').length;
@@ -149,29 +152,29 @@ export function analyzeLenormandRelations(spreadType: Spread, cards: Card[], com
           ? '全为中性媒介'
           : '顺逆均衡';
 
-  const cardByName = new Map(cards.map((c) => [c.name, c]));
+  const cardByName = indexBy(cards, ({ name }) => name);
 
+  const indicator = (index: number) => {
+    const { position, name, id } = cards[index];
+    return `「${position}」${name}（${cardValence(id)}）`;
+  };
+  const echo = (first: Card, second: Card) => pairEchoLabel(cardValence(first.id), cardValence(second.id));
+  const templates: Partial<Record<Spread, { text: string; indices: number[] }>> = copy.indicators;
+  const layoutType = spreadType === 'relationship' ? 'five' : spreadType;
+  const template = templates[layoutType];
   let indicatorSummary: string;
-  if (spreadType === 'single') {
-    indicatorSummary = `核心指示牌：「${cards[0].position}」${cards[0].name}（${cardValence(cards[0].id)}）`;
-  } else if (spreadType === 'three') {
-    indicatorSummary = `核心指示牌：中心「${cards[1].position}」${cards[1].name}（${cardValence(cards[1].id)}），左承「${cards[0].position}」${cards[0].name}（${cardValence(cards[0].id)}）、右启「${cards[2].position}」${cards[2].name}（${cardValence(cards[2].id)}）`;
-  } else if (spreadType === 'five' || spreadType === 'relationship') {
-    indicatorSummary = `核心指示牌：中心「${cards[2].position}」${cards[2].name}（${cardValence(cards[2].id)}）`;
-  } else if (spreadType === 'nine') {
-    indicatorSummary = `核心指示牌：九宫中心「${cards[4].position}」${cards[4].name}（${cardValence(cards[4].id)}）`;
+  if (template) {
+    const positions = Object.fromEntries(template.indices.map((index) => [index, indicator(index)]));
+    indicatorSummary = fillTemplate(template.text, positions);
   } else if (spreadType === 'decision') {
-    const aEcho = pairEchoLabel(cardValence(cards[1].id), cardValence(cards[2].id));
-    const bEcho = pairEchoLabel(cardValence(cards[3].id), cardValence(cards[4].id));
-    indicatorSummary = `核心指示牌：起手「${cards[0].position}」${cards[0].name}（${cardValence(cards[0].id)}）、终局「${cards[5].position}」${cards[5].name}（${cardValence(cards[5].id)}）；分支甲（${cards[1].name}→${cards[2].name}：${aEcho}）、分支乙（${cards[3].name}→${cards[4].name}：${bEcho}）`;
+    const branch = (left: Card, right: Card) => `${left.name}→${right.name}：${echo(left, right)}`;
+    indicatorSummary = `核心指示牌：起手${indicator(0)}、终局${indicator(5)}；分支甲（${branch(cards[1], cards[2])}）、分支乙（${branch(cards[3], cards[4])}）`;
   } else if (spreadType === 'grandTableau') {
     const personNotes = cards
       .map((card, index) => ({ card, houseIndex: index + 1 }))
-      .filter(({ card }) => card.name === '男士' || card.name === '女士')
+      .filter(({ card }) => isPersonCard(card))
       .map(({ card, houseIndex }) => {
-        const neighbors = cards.filter(
-          (other) => other.id !== card.id && Math.abs(other.row! - card.row!) <= 1 && Math.abs(other.column! - card.column!) <= 1,
-        );
+        const neighbors = nearPerson(cards, card);
         const nPos = neighbors.filter((n) => cardValence(n.id) === '顺畅').length;
         const nNeg = neighbors.filter((n) => cardValence(n.id) === '阻滞').length;
         return `${card.name}落第${houseIndex}宫（${card.house}宫），近身 ${neighbors.length} 牌（顺畅 ${nPos}、阻滞 ${nNeg}）`;
@@ -188,24 +191,18 @@ export function analyzeLenormandRelations(spreadType: Spread, cards: Card[], com
     const c1 = cardByName.get(combo.card1);
     const c2 = cardByName.get(combo.card2);
     if (!c1 || !c2) continue;
-    const echo = pairEchoLabel(cardValence(c1.id), cardValence(c2.id));
-    echoCounts.set(echo, (echoCounts.get(echo) ?? 0) + 1);
+    const relation = echo(c1, c2);
+    echoCounts.set(relation, (echoCounts.get(relation) ?? 0) + 1);
     if (pairSummaries.length < 6) {
-      pairSummaries.push(`${combo.card1}+${combo.card2}（${combo.source}·${echo}）`);
+      pairSummaries.push(`${combo.card1}+${combo.card2}（${combo.source}·${relation}）`);
     }
   }
   const fixedCount = combinations.filter((c) => c.source === '固定组合').length;
   const echoStats = [...echoCounts.entries()].map(([k, v]) => `${k} ${v} 组`).join('、');
 
-  const mirrorEchoes: string[] = [];
-  if (spreadType === 'three') {
-    mirrorEchoes.push(`首尾镜像：${cards[0].name}↔${cards[2].name}（${pairEchoLabel(cardValence(cards[0].id), cardValence(cards[2].id))}）`);
-  } else if (spreadType === 'five' || spreadType === 'relationship') {
-    mirrorEchoes.push(
-      `外层镜像：${cards[0].name}↔${cards[4].name}（${pairEchoLabel(cardValence(cards[0].id), cardValence(cards[4].id))}）`,
-      `内层镜像：${cards[1].name}↔${cards[3].name}（${pairEchoLabel(cardValence(cards[1].id), cardValence(cards[3].id))}）`,
-    );
-  }
+  const mirrors: Partial<Record<Spread, typeof tables.mirrorPairs.five>> = tables.mirrorPairs;
+  const mirrorEchoes = (mirrors[layoutType] ?? []).map(({ label, left, right }) =>
+    `${label}：${cards[left].name}↔${cards[right].name}（${echo(cards[left], cards[right])}）`);
 
   const lines = [
     `顺逆极性分布：顺畅 ${positiveCount} 张、中性 ${neutralCount} 张、阻滞 ${challengingCount} 张（${valenceTilt}）。`,
@@ -227,7 +224,7 @@ export function analyzeLenormandRelations(spreadType: Spread, cards: Card[], com
   };
 }
 
-const directional = new Set(['骑士+心', '月亮+太阳', '星星+月亮', '锚+星星', '船+鹳']);
+const directional = new Set(tables.directional);
 const fixed = reference.fixed as Record<string, { raw: string; conditioned: string }>;
 
 function placeCards(spreadType: Spread, ids: readonly number[], grandTableauLayout?: GrandTableauLayout): Card[] {
@@ -251,10 +248,9 @@ function buildCombinations(spreadType: Spread, cards: Card[]): Combination[] {
   const candidates: { first: Card; second: Card; relation: Relation; rowDistance: number; columnDistance: number }[] = [];
   const grid = spreadType === 'nine' || spreadType === 'grandTableau';
   if (!grid && spreadType === 'decision') {
-    const decisionEdges: readonly [number, number][] = [[0, 1], [0, 3], [1, 2], [3, 4], [2, 5], [4, 5]];
-    for (const [a, b] of decisionEdges) {
-      if (cards[a] && cards[b]) {
-        candidates.push({ first: cards[a], second: cards[b], relation: '牌序相邻', rowDistance: 0, columnDistance: 0 });
+    for (const { from, to } of tables.decisionEdges) {
+      if (cards[from] && cards[to]) {
+        candidates.push({ first: cards[from], second: cards[to], relation: '牌序相邻', rowDistance: 0, columnDistance: 0 });
       }
     }
   } else {
@@ -278,7 +274,7 @@ function buildCombinations(spreadType: Spread, cards: Card[]): Combination[] {
   return candidates.flatMap(({ first, second, relation, rowDistance, columnDistance }) => {
     const direct = `${first.name}+${second.name}`, reverse = `${second.name}+${first.name}`;
     const matched = fixed[direct] ?? (!directional.has(reverse) ? fixed[reverse] : undefined);
-    const person = ['男士', '女士'].includes(first.name) || ['男士', '女士'].includes(second.name);
+    const person = isPersonCard(first) || isPersonCard(second);
     if (spreadType === 'grandTableau' && !matched && !person) return [];
     const firstMeaning = first.meaning.replace(/[。！？]$/u, '');
     const meaning = matched?.raw ?? (relation === '牌序相邻'
@@ -292,16 +288,15 @@ function buildCombinations(spreadType: Spread, cards: Card[]): Combination[] {
 
 function buildLayout(spreadType: Spread, cards: Card[]): Layout[] {
   if (spreadType === 'nine') {
-    const paths: [string, number[]][] = [
-      ['上排', [0, 1, 2]], ['中排', [3, 4, 5]], ['下排', [6, 7, 8]],
-      ['左列', [0, 3, 6]], ['中列', [1, 4, 7]], ['右列', [2, 5, 8]],
-      ['左上至右下对角线', [0, 4, 8]], ['右上至左下对角线', [2, 4, 6]],
-    ];
-    return [{ kind: '九宫中心', positions: [cards[4].position], cards: [cards[4].name], detail: `中心位置为${cards[4].name}` }, ...paths.map(([kind, indices]) => ({ kind, positions: indices.map((index) => cards[index].position), cards: indices.map((index) => cards[index].name), detail: `${kind}：${indices.map((index) => cards[index].name).join('→')}` }))];
+    return [{ kind: '九宫中心', positions: [cards[4].position], cards: [cards[4].name], detail: `中心位置为${cards[4].name}` }, ...tables.paths.map(({ kind, indices }) => {
+      const path = indices.map((index) => cards[index]);
+      const names = path.map((card) => card.name);
+      return { kind, positions: path.map((card) => card.position), cards: names, detail: `${kind}：${names.join('→')}` };
+    })];
   }
   if (spreadType !== 'grandTableau') return [];
-  const people = cards.filter((card) => card.name === '男士' || card.name === '女士').map((card) => {
-    const neighbors = cards.filter((other) => other.id !== card.id && Math.abs(other.row! - card.row!) <= 1 && Math.abs(other.column! - card.column!) <= 1);
+  const people = cards.filter(isPersonCard).map((card) => {
+    const neighbors = nearPerson(cards, card);
     return { kind: '人物牌近身', positions: [card.position, ...neighbors.map((item) => item.position)], cards: [card.name, ...neighbors.map((item) => item.name)], detail: `${card.name}落${card.position}，第${card.row}排第${card.column}列；近身牌：${neighbors.map((item) => item.name).join('、') || '无'}` };
   });
   const home = cards.filter((card) => card.name === card.house);
@@ -366,16 +361,11 @@ function analyze(spreadType: Spread, cards: Card[], combinations: Combination[],
       { stage: '布局', detail: layout.length ? `记录 ${layout.length} 条九宫或大桌布局关系。` : '当前牌阵按实际牌位和牌序读取。' },
     ],
     sources: ['小雷诺曼牌面、牌阵位置与固定组合资料', '当前牌面顺序和网格布局'],
-    limitations: [
-      '单牌与组合是传统象征主题，不直接证明现实事件、人物意图或确定结果。',
-      '固定组合与普通相邻联读分别取义；有先后含义的固定组合不能倒序套用。',
-      '九宫路径、大桌宫位、人物牌近身和归宫只描述布局关系，不直接推导吉凶或日期。',
-      '选择牌阵的 A、B 两条路径不能当作连续牌序；时间判断须有实际牌位和现实资料。',
-    ],
+    limitations: [...copy.limitations],
   };
 }
 
-const drawMethods = ['用户逐张抽取牌面', '用户按牌位手工录入', 'Fisher-Yates 洗牌后依牌位顺序取顶牌'];
+const shuffledDrawMethod = copy.drawMethod;
 
 function drawOrder(cards: Card[]): Data['draw']['order'] {
   return cards.map((card, index) => ({
@@ -390,22 +380,15 @@ export function calculateLenormand(input: Input, now: string, randomSource?: () 
   const spread = reference.spreads[spreadType];
   const grandTableauLayout = resolveGrandTableauLayout(spreadType, input.lenormand?.grandTableauLayout);
   const supplied = input.lenormand?.manualCardIds;
-  let ids: number[];
-  if (supplied) ids = [...supplied];
-  else {
-    const shuffled = reference.cards.map((card) => card.id), random = randomContext(randomSource);
-    for (let index = shuffled.length - 1; index > 0; index--) {
-      const target = random.integer(index + 1);
-      [shuffled[index], shuffled[target]] = [shuffled[target], shuffled[index]];
-    }
-    ids = shuffled.slice(0, spread.positions.length);
-  }
+  const ids = supplied ? [...supplied] : shuffleDeck(
+    reference.cards.map((card) => card.id), randomContext(randomSource).integer,
+  ).slice(0, spread.positions.length);
   const cards = placeCards(spreadType, ids, grandTableauLayout);
   const combinations = buildCombinations(spreadType, cards);
   const evidenceAnalysis = analyze(spreadType, cards, combinations, grandTableauLayout);
   const draw = {
     deckSize: reference.cards.length,
-    method: supplied ? drawMethods[input.lenormand?.selectionMode === 'interactive' ? 0 : 1] : drawMethods[2],
+    method: supplied ? suppliedDrawMethods[input.lenormand?.selectionMode ?? 'manual'] : shuffledDrawMethod,
     order: drawOrder(cards),
   };
   const data: Data = {
@@ -442,29 +425,28 @@ export function promptForLenormand(value: unknown, question: string, options: In
     }
     if (JSON.stringify(actual.keywords) !== JSON.stringify(expected.keywords)) throw new Error(`第 ${index + 1} 张牌的关键词与标准牌面不一致。`);
   }
-  if (data.draw?.deckSize !== reference.cards.length || !drawMethods.includes(data.draw.method)
+  if (data.draw?.deckSize !== reference.cards.length ||
+    (data.draw.method !== shuffledDrawMethod && !Object.values(suppliedDrawMethods).some((method) => method === data.draw.method))
     || !sameJsonValue(data.draw.order, drawOrder(cards))) {
     throw new Error('雷诺曼抽牌记录 draw.order 与牌面不一致。');
   }
   const combinations = buildCombinations(data.spreadType, cards);
   const evidence = analyze(data.spreadType, cards, combinations, grandTableauLayout);
   const selection = resolvePromptSelection('lenormand', options);
-  const schools = formatSchoolGuidance(options?.schools, reference.schools, {
-    multiNote: '多口径合参：分别依据各口径判断，再比较共同点、分歧与对应牌面依据。',
-  }).replaceAll('Petit Lenormand ', '小雷诺曼');
+  const schools = formatSchoolGuidance(options?.schools, reference.schools, copy.school).replaceAll('Petit Lenormand ', '小雷诺曼');
   const cardText = cards.map((card, index) => `${card.position}：${card.name}（#${card.id}）；关键词：${card.keywords.join('、')}；核心牌义：${card.meaning}${card.house ? `；落第${index + 1}宫（${card.house}宫）` : ''}${card.row ? `；第${card.row}排第${card.column}列` : ''}`).join('\n');
   const mirrorHints = data.spreadType === 'three'
     ? `中心焦点牌：${cards[1].position}${cards[1].name}；首尾镜像对读：${cards[0].position}${cards[0].name} ↔ ${cards[2].position}${cards[2].name}。`
     : data.spreadType === 'five' || data.spreadType === 'relationship'
       ? `中心焦点牌：${cards[2].position}${cards[2].name}；外层镜像：${cards[0].position}${cards[0].name} ↔ ${cards[4].position}${cards[4].name}；内层镜像：${cards[1].position}${cards[1].name} ↔ ${cards[3].position}${cards[3].name}。`
       : '';
-  const cardByName = new Map(cards.map((card) => [card.name, card]));
+  const cardByName = indexBy(cards, ({ name }) => name);
   const combinationText = combinations.map((item) => item.source === '固定组合'
     ? `${item.position1}${item.card1} + ${item.position2}${item.card2}（${item.relation}）：传统固定组合，关注${item.conditioned}。`
     : `${item.position1}${item.card1} + ${item.position2}${item.card2}（${item.relation}）：联读${cardByName.get(item.card1)!.keywords.slice(0, 2).join('、')}与${cardByName.get(item.card2)!.keywords.slice(0, 2).join('、')}，不视为固定组合。`).join('\n');
   const digestLines = grandTableauLayout ? [] : buildMethodSituationDigest('lenormand', { cards, combinations }, question);
   const sections = [
-    '【传统依据】\n雷诺曼以牌序、邻牌关系、固定组合、中心焦点与镜像布局为主要资料；象征取义须与现实资料区分。',
+    copy.tradition,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     `【提示词参考时间】\n${now}`,
     `【占卜资料】\n占法：雷诺曼；牌阵：${spread.name}；共 ${cards.length} 张。\n${cardText}${mirrorHints ? `\n${mirrorHints}` : ''}`,
@@ -474,8 +456,8 @@ export function promptForLenormand(value: unknown, question: string, options: In
     selection ? `【解读选择】\n${selection.section}` : '',
     formatSchoolAlgorithmSection(evaluateLenormandSchoolAlgorithms({ spreadType: data.spreadType, cards }, combinations.length, options?.schools)),
     schools,
-    options?.includeClassics ? '【传统资料】\n采用小雷诺曼的牌面、牌位和组合资料；不同牌组的图像与解释可能有差异。' : '',
-    `【任务】\n围绕问题按实际牌位、顺序、相邻关系和布局解读；区分固定组合与一般联读。${selection ? `\n${selection.task}` : ''}\n结合现实条件说明成立依据、相反线索与前提边界；不要把象征直接当作已发生的事件或人物意图。`,
+    options?.includeClassics ? copy.classics : '',
+    fillTemplate(copy.task, { selection: selection ? `\n${selection.task}` : '' }),
   ].filter(Boolean);
   const text = sections.join('\n\n');
   return { text: `${text}\n\n【问题】\n${question}` };

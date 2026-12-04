@@ -1,0 +1,32 @@
+{
+  "MANSION_STARS": [
+    {"mansion":"角","chineseName":"角宿一","simbadId":"* alf Vir","raJ2000Degrees":201.298247361563,"decJ2000Degrees":-11.161319485112,"pmRaMasPerYear":-42.35,"pmDecMasPerYear":-30.67},
+    {"mansion":"亢","chineseName":"亢宿一","simbadId":"* kap Vir","raJ2000Degrees":213.223936885957,"decJ2000Degrees":-10.273703461482,"pmRaMasPerYear":6.674,"pmDecMasPerYear":138.987},
+    {"mansion":"氐","chineseName":"氐宿一","simbadId":"* alf Lib","raJ2000Degrees":222.71963789158,"decJ2000Degrees":-16.041776519834,"pmRaMasPerYear":-105.68,"pmDecMasPerYear":-68.4},
+    {"mansion":"房","chineseName":"房宿一","simbadId":"* pi Sco","raJ2000Degrees":239.712971824167,"decJ2000Degrees":-26.114107945,"pmRaMasPerYear":-11.42,"pmDecMasPerYear":-26.83},
+    {"mansion":"心","chineseName":"心宿一","simbadId":"* sig Sco","raJ2000Degrees":245.297148805833,"decJ2000Degrees":-25.592792076667,"pmRaMasPerYear":-10.6,"pmDecMasPerYear":-16.28},
+    {"mansion":"尾","chineseName":"尾宿一","simbadId":"* mu.01 Sco","raJ2000Degrees":252.96761814529,"decJ2000Degrees":-38.047399464,"pmRaMasPerYear":-10.451,"pmDecMasPerYear":-18.315},
+    {"mansion":"箕","chineseName":"箕宿一","simbadId":"* gam Sgr","raJ2000Degrees":271.452033745,"decJ2000Degrees":-30.424089849444,"pmRaMasPerYear":-48.839,"pmDecMasPerYear":-204.86},
+    {"mansion":"斗","chineseName":"斗宿一","simbadId":"* phi Sgr","raJ2000Degrees":281.414123094121,"decJ2000Degrees":-26.990782645111,"pmRaMasPerYear":49.919,"pmDecMasPerYear":-0.09},
+    {"mansion":"牛","chineseName":"牛宿一","simbadId":"* bet Cap","raJ2000Degrees":305.25277749238,"decJ2000Degrees":-14.78140760208,"pmRaMasPerYear":44.133,"pmDecMasPerYear":0.36},
+    {"mansion":"女","chineseName":"女宿一","simbadId":"* eps Aqr","raJ2000Degrees":311.918956553417,"decJ2000Degrees":-9.495776926901,"pmRaMasPerYear":33.923,"pmDecMasPerYear":-34.936},
+    {"mansion":"虚","chineseName":"虚宿一","simbadId":"* bet Aqr","raJ2000Degrees":322.889716983479,"decJ2000Degrees":-5.571174828064,"pmRaMasPerYear":19.214,"pmDecMasPerYear":-8.163},
+    {"mansion":"危","chineseName":"危宿一","simbadId":"* alf Aqr","raJ2000Degrees":331.445981440948,"decJ2000Degrees":-0.319850955424,"pmRaMasPerYear":18.59,"pmDecMasPerYear":-10.45},
+    {"mansion":"室","chineseName":"室宿一","simbadId":"* alf Peg","raJ2000Degrees":346.190222691426,"decJ2000Degrees":15.205267147928,"pmRaMasPerYear":60.4,"pmDecMasPerYear":-41.3},
+    {"mansion":"壁","chineseName":"壁宿一","simbadId":"* gam Peg","raJ2000Degrees":3.308968120905,"decJ2000Degrees":15.183598429594,"pmRaMasPerYear":0.492,"pmDecMasPerYear":-10.73},
+    {"mansion":"奎","chineseName":"奎宿一","simbadId":"* eta And","raJ2000Degrees":14.301667830111,"decJ2000Degrees":23.417650023124,"pmRaMasPerYear":-43.008,"pmDecMasPerYear":-45.254},
+    {"mansion":"娄","chineseName":"娄宿一","simbadId":"* bet Ari","raJ2000Degrees":28.660045788845,"decJ2000Degrees":20.808031471916,"pmRaMasPerYear":98.74,"pmDecMasPerYear":-110.41},
+    {"mansion":"胃","chineseName":"胃宿一","simbadId":"* 35 Ari","raJ2000Degrees":40.8629761644,"decJ2000Degrees":27.70714940929,"pmRaMasPerYear":8.502,"pmDecMasPerYear":-11.433},
+    {"mansion":"昴","chineseName":"昴宿一","simbadId":"* 17 Tau","raJ2000Degrees":56.218904540788,"decJ2000Degrees":24.11333785002,"pmRaMasPerYear":20.542,"pmDecMasPerYear":-46.081},
+    {"mansion":"毕","chineseName":"毕宿一","simbadId":"* eps Tau","raJ2000Degrees":67.154167729665,"decJ2000Degrees":19.180434205814,"pmRaMasPerYear":107.526,"pmDecMasPerYear":-36.2},
+    {"mansion":"觜","chineseName":"觜宿一","simbadId":"* lam Ori","raJ2000Degrees":83.784490021032,"decJ2000Degrees":9.934155874167,"pmRaMasPerYear":-0.34,"pmDecMasPerYear":-2.94},
+    {"mansion":"参","chineseName":"参宿一","simbadId":"* zet Ori","raJ2000Degrees":85.189694427931,"decJ2000Degrees":-1.942573585972,"pmRaMasPerYear":3.19,"pmDecMasPerYear":2.03},
+    {"mansion":"井","chineseName":"井宿一","simbadId":"* mu. Gem","raJ2000Degrees":95.740111926196,"decJ2000Degrees":22.513582745904,"pmRaMasPerYear":56.39,"pmDecMasPerYear":-110.03},
+    {"mansion":"鬼","chineseName":"鬼宿一","simbadId":"* tet Cnc","raJ2000Degrees":127.89887483425,"decJ2000Degrees":18.09441817296,"pmRaMasPerYear":-59.639,"pmDecMasPerYear":-56.615},
+    {"mansion":"柳","chineseName":"柳宿一","simbadId":"* del Hya","raJ2000Degrees":129.41403113663,"decJ2000Degrees":5.70378776223,"pmRaMasPerYear":-68.867,"pmDecMasPerYear":-7.551},
+    {"mansion":"星","chineseName":"星宿一","simbadId":"* alf Hya","raJ2000Degrees":141.896844595859,"decJ2000Degrees":-8.658599531746,"pmRaMasPerYear":-15.23,"pmDecMasPerYear":34.37},
+    {"mansion":"张","chineseName":"张宿一","simbadId":"* ups01 Hya","raJ2000Degrees":147.869479078842,"decJ2000Degrees":-14.846628713347,"pmRaMasPerYear":31.037,"pmDecMasPerYear":-26.862},
+    {"mansion":"翼","chineseName":"翼宿一","simbadId":"* alf Crt","raJ2000Degrees":164.943604815762,"decJ2000Degrees":-18.298786220616,"pmRaMasPerYear":-462.303,"pmDecMasPerYear":128.614},
+    {"mansion":"轸","chineseName":"轸宿一","simbadId":"* gam Crv","raJ2000Degrees":183.951545037377,"decJ2000Degrees":-17.541930457603,"pmRaMasPerYear":-158.61,"pmDecMasPerYear":21.86}
+  ]
+}

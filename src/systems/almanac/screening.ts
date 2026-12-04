@@ -1,3 +1,4 @@
+import reference from './data/screening-reference.json';
 import type { participantProfile } from './participants';
 import { getBranchWuxing, getStemWuxing } from '../ganzhi-foundation';
 import { isHuangdaoStar, shichenCautions } from '../shichen-facts';
@@ -44,9 +45,9 @@ export function screenAlmanac(match: Match, branch: string, participants: Partic
     reasons, limitation: strict ? '当前为严格初筛，仅按已列规则核对。' : '仅按已列规则初筛，不等于完整择日、现实适宜或成功率。' };
 }
 
-const MAJOR_AUSPICIOUS_GODS = new Set(['天德', '月德', '天德合', '月德合', '天赦', '天愿', '岁德', '岁德合', '三合', '六合', '母仓', '五富', '天喜', '益后', '续世']);
-const FAVORABLE_OFFICERS = new Set(['成', '开', '定', '满']);
-const CAUTION_OFFICERS = new Set(['破', '闭']);
+const MAJOR_AUSPICIOUS_GODS = new Set(reference.MAJOR_AUSPICIOUS_GODS);
+const FAVORABLE_OFFICERS = new Set(reference.FAVORABLE_OFFICERS);
+const CAUTION_OFFICERS = new Set(reference.CAUTION_OFFICERS);
 
 export interface BaziElementMatch {
   stemElement: string;
@@ -77,23 +78,20 @@ export function evaluateBaziElementMatch(ganzhi: string, participants: readonly 
     const favorableHits: string[] = [];
     const unfavorableHits: string[] = [];
     let personDelta = 0;
-    if (ug.favorable.includes(stemElement)) {
-      favorableHits.push(`干${ganzhi[0]}(${stemElement})喜用`);
-      personDelta += 4;
-    } else if (ug.primaryUnfavorable.includes(stemElement) || ug.unfavorable.includes(stemElement)) {
-      const isPrimary = ug.primaryUnfavorable.includes(stemElement);
-      if (isPrimary) hasPrimaryUnfavorable = true;
-      unfavorableHits.push(`干${ganzhi[0]}(${stemElement})${isPrimary ? '主忌神' : '忌神'}`);
-      personDelta -= isPrimary ? 5 : 3;
-    }
-    if (ug.favorable.includes(branchElement)) {
-      favorableHits.push(`支${ganzhi[1]}(${branchElement})喜用`);
-      personDelta += 5;
-    } else if (ug.primaryUnfavorable.includes(branchElement) || ug.unfavorable.includes(branchElement)) {
-      const isPrimary = ug.primaryUnfavorable.includes(branchElement);
-      if (isPrimary) hasPrimaryUnfavorable = true;
-      unfavorableHits.push(`支${ganzhi[1]}(${branchElement})${isPrimary ? '主忌神' : '忌神'}`);
-      personDelta -= isPrimary ? 6 : 3;
+    for (const [index, element] of [stemElement, branchElement].entries()) {
+      const { label, good, primary } = reference.elementWeights[index];
+      const name = `${label}${ganzhi[index]}(${element})`;
+      if (ug.favorable.includes(element)) {
+        favorableHits.push(`${name}喜用`);
+        personDelta += good;
+      } else {
+        const isPrimary = ug.primaryUnfavorable.includes(element);
+        if (isPrimary) hasPrimaryUnfavorable = true;
+        if (isPrimary || ug.unfavorable.includes(element)) {
+          unfavorableHits.push(`${name}${isPrimary ? '主忌神' : '忌神'}`);
+          personDelta -= isPrimary ? primary : 3;
+        }
+      }
     }
     rawSum += personDelta;
     if (personDelta < minPersonDelta) minPersonDelta = personDelta;
@@ -156,57 +154,29 @@ export function buildAlmanacRecommendations(days: readonly DayForRecommendation[
     const majorTabooGods = day.taboos.map((taboo) => taboo.name);
     const isHuangdao = isHuangdaoStar(day.twelveStar);
     const starLuck = day.traditionalFacts.twentyEightStar.luck;
-    const cautionsFor = (hour: DayForRecommendation['hours'][number]) =>
-      shichenCautions(hour.ganzhi, hour.effectiveDayGanZhi ?? day.ganzhi?.day);
-    const bestHours = day.hours
-      .filter((h) => h.screening.status !== '有明确限制' && h.preference.withinWorkHours)
-      .sort((a, b) => {
-        const scoreHour = (h: typeof a) => {
-          const { dayBreak, wuBuYu } = cautionsFor(h);
-          return (h.screening.status === '未见已列限制' && h.match.support.length ? 10 : h.screening.status === '未见已列限制' ? 2 : 0)
-          + (h.match.support.length ? 6 : -4)
-          + (isHuangdaoStar(h.twelveStar) ? 4 : 0)
-          + (dayBreak ? -12 : 0)
-          + (wuBuYu ? -10 : 0)
-          + (h.preference.preferredTime ? 3 : 0)
-          + (h.baziMatch?.scoreDelta ?? 0);
-        };
-        return scoreHour(b) - scoreHour(a);
-      })
-      .slice(0, 4)
-      .map((h) => {
-        const { dayBreak, wuBuYu } = cautionsFor(h);
-        const hourCautions = [
-          ...(dayBreak ? ['日破时'] : []),
-          ...(wuBuYu ? ['五不遇时'] : []),
-          ...(!h.match.support.length ? ['原始时宜未明确列宜'] : []),
-        ];
-        return {
-          name: h.name,
-          range: h.range,
-          ganzhi: h.ganzhi,
-          twelveStar: h.twelveStar,
-          huangdao: isHuangdaoStar(h.twelveStar),
-          status: h.screening.status,
-          ...(hourCautions.length ? { hourCautions } : {}),
-          ...(h.baziMatch ? { baziMatchSummary: h.baziMatch.summary } : {}),
-        };
-      });
-    let rankScore = 0;
-    if (day.screening.status === '未见已列限制') rankScore += 40;
-    else if (day.screening.status === '需要核对') rankScore += 15;
-    else rankScore -= 40;
-    if (day.match.support.length) rankScore += 20;
-    if (day.match.caution.length) rankScore -= 25;
-    if (majorTabooGods.length) rankScore -= 20 * majorTabooGods.length;
-    if (keyAuspiciousGods.length) rankScore += 6 * Math.min(3, keyAuspiciousGods.length);
-    if (isHuangdao) rankScore += 8;
-    if (FAVORABLE_OFFICERS.has(day.dayOfficer)) rankScore += 6;
-    if (CAUTION_OFFICERS.has(day.dayOfficer)) rankScore -= 15;
-    if (starLuck === '吉') rankScore += 4;
-    if (day.preference.matchesWeekend) rankScore += 5;
-    if (day.baziMatch) rankScore += day.baziMatch.scoreDelta;
-    const hasTopBlessing = keyAuspiciousGods.some((g) => ['天德', '月德', '天赦', '天德合', '月德合'].includes(g));
+    const bestHours = day.hours.flatMap((hour) => {
+      const { screening: { status }, preference, match, ganzhi, twelveStar, effectiveDayGanZhi } = hour;
+      if (status === '有明确限制' || !preference.withinWorkHours) return [];
+      const listed = status === '未见已列限制', supported = match.support.length > 0;
+      const { dayBreak, wuBuYu } = shichenCautions(ganzhi, effectiveDayGanZhi ?? day.ganzhi?.day);
+      const huangdao = isHuangdaoStar(twelveStar);
+      const score = (listed ? supported ? 10 : 2 : 0) + (supported ? 6 : -4) + (huangdao ? 4 : 0)
+        + (dayBreak ? -12 : 0) + (wuBuYu ? -10 : 0) + (preference.preferredTime ? 3 : 0) + (hour.baziMatch?.scoreDelta ?? 0);
+      const hourCautions = [dayBreak && '日破时', wuBuYu && '五不遇时', !supported && '原始时宜未明确列宜']
+        .filter((item): item is string => Boolean(item));
+      return [{ score, hour: {
+        name: hour.name, range: hour.range, ganzhi, twelveStar, huangdao, status,
+        ...(hourCautions.length ? { hourCautions } : {}),
+        ...(hour.baziMatch ? { baziMatchSummary: hour.baziMatch.summary } : {}),
+      } }];
+    }).sort((a, b) => b.score - a.score).slice(0, 4).map(({ hour }) => hour);
+    const w = reference.rankWeights;
+    const rankScore = w.status[day.screening.status] + (day.match.support.length ? w.support : 0)
+      + (day.match.caution.length ? w.caution : 0) + w.taboo * majorTabooGods.length
+      + w.auspicious * Math.min(3, keyAuspiciousGods.length) + (isHuangdao ? w.huangdao : 0)
+      + (FAVORABLE_OFFICERS.has(day.dayOfficer) ? w.favorableOfficer : 0) + (CAUTION_OFFICERS.has(day.dayOfficer) ? w.cautionOfficer : 0)
+      + (starLuck === '吉' ? w.goodStar : 0) + (day.preference.matchesWeekend ? w.weekend : 0) + (day.baziMatch?.scoreDelta ?? 0);
+    const hasTopBlessing = keyAuspiciousGods.some((name) => reference.topBlessings.includes(name));
     const hasPrimaryBaziClash = Boolean(day.baziMatch?.hasPrimaryUnfavorable);
     const bestHoursReason = bestHours.length ? undefined : day.screening.reasons.find((reason) => reason.source === '时段限制');
     const tier: '优选' | '次选' | '慎用' =
@@ -236,12 +206,12 @@ export function buildAlmanacRecommendations(days: readonly DayForRecommendation[
       ...(bestHoursReason?.strength === '明确限制' ? { bestHoursReason: bestHoursReason.text } : {}),
     };
   });
-  const sorted = [...evaluated].sort((a, b) => b.rankScore - a.rankScore || a.date.localeCompare(b.date));
+  const sorted = evaluated.sort((a, b) => b.rankScore - a.rankScore || a.date.localeCompare(b.date));
   return {
     preferredDays: sorted.filter((d) => d.tier === '优选'),
     secondaryDays: sorted.filter((d) => d.tier === '次选'),
     cautionDays: sorted.filter((d) => d.tier === '慎用'),
     ranked: sorted,
-    rule: '综合原始宜忌、参与人年日支冲克、四离四绝、岁破/月破/受死/十恶大败等大忌、天德/月德/天赦等吉神、建除十二神、黄黑道及二十八宿分级；优选须无明确限制且无大忌神煞。',
+    rule: reference.rule,
   };
 }

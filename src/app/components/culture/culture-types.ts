@@ -11,11 +11,8 @@ export type CalendarToolTabId =
   | 'time-scales'
   | 'solar-illumination';
 
-export const CULTURE_TOOL_METHODS: readonly CultureToolTabId[] = [
-  'character-query',
-  'chinese-name',
-  'chinese-naming',
-  'number-energy',
+export const CULTURE_TOOL_METHODS: readonly CultureToolTabId[] = [ 'character-query', 'chinese-name',
+  'chinese-naming', 'number-energy',
 ];
 
 export function isCultureOrCalendarMethod(method: string): method is CultureToolTabId {

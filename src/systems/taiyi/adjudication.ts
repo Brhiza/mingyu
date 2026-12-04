@@ -1,13 +1,9 @@
+import tables from './data/adjudication-data.json';
 import { TAIYI_GATE_PALACE_ORDER, TAIYI_EYE_RING, TAIYI_EYE_PRESSURE_BASIS, TAIYI_GUEST_EYE_HIT_BASIS, type TaiyiRuleConditions } from './conditions';
 
 const PALACE_RING = [...TAIYI_GATE_PALACE_ORDER];
 const EYE_POSITIONS = [...TAIYI_EYE_RING];
-const SOURCES = [
-  '《太乙金镜式经》卷三·掩迫囚击与卷四·三门五将阴阳和',
-  '《太乙金镜式经》卷五·三才算及重阴重阳',
-  '《太乙统宗宝鉴》卷五·长短算、主客比较',
-  '《武备志》卷一百六十九·太乙庙算',
-] as const;
+const SOURCES = tables.SOURCES;
 
 const LIMITATION =
   '本盘依《统宗宝鉴》十一为长算的口径。三才缺项、二目与太乙的和算、格局制约分别核对。主客制约交错时保留待审，定算作客方复审。数齐关与五将所用的主客四将同宫关分别记录。';

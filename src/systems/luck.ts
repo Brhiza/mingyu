@@ -1,7 +1,7 @@
 import { SolarTime } from 'tyme4ts';
 import { getSolarTermBoundaries, getSolarYmdHmsPillars } from './calendar';
 import { getSixtyCycleIndex, stepSixtyCycle } from './ganzhi-foundation';
-import { createUtcTimestamp, getCivilDateTimeAtFixedOffset, type CivilDateTimeParts } from './huangji/civil-time';
+import { createUtcTimestamp, getCivilDateTimeAtFixedOffset, type CivilDateTimeParts } from './shared/civil-time';
 
 export function chinaParts(timestamp: number) { return getCivilDateTimeAtFixedOffset(new Date(timestamp), 8); }
 export function chinaTimestamp(value: CivilDateTimeParts) { return createUtcTimestamp(value.year, value.month - 1, value.day, value.hour - 8, value.minute, value.second); }

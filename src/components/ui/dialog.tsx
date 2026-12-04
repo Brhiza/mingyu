@@ -2,35 +2,14 @@ import * as React from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { Button } from './button';
+import { protectSelect } from './select-utils';
 
 export function Dialog({
   modal = false,
   ...props
 }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Root>) {
   return <DialogPrimitive.Root modal={modal} {...props} />;
-}
-
-export const DialogTrigger = DialogPrimitive.Trigger;
-export const DialogPortal = DialogPrimitive.Portal;
-export const DialogClose = DialogPrimitive.Close;
-
-export const DialogOverlay = React.forwardRef<
-  React.ComponentRef<typeof DialogPrimitive.Overlay>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
->(({ className, ...props }, ref) => (
-  <DialogPrimitive.Overlay
-    ref={ref}
-    className={cn(
-      'fixed inset-0 z-[1600] bg-[var(--backdrop-scrim)] backdrop-blur-[3px]',
-      className,
-    )}
-    {...props}
-  />
-));
-DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
-
-function isSelectMenuTarget(target: EventTarget | null): boolean {
-  return target instanceof Element && Boolean(target.closest('[data-ui-select-menu="true"]'));
 }
 
 let mountedDialogContents = 0;
@@ -68,11 +47,11 @@ export const DialogContent = React.forwardRef<
     },
     ref,
   ) => (
-    <DialogPortal>
+    <DialogPrimitive.Portal>
       <div
         aria-hidden="true"
         className={cn(
-          'ws-fade-in fixed inset-0 bg-[var(--backdrop-scrim)] backdrop-blur-[3px]',
+          'ws-fade-in fixed inset-0 bg-scrim backdrop-blur-[3px]',
           layer === 'nested' ? 'z-[1700]' : 'z-[1600]',
         )}
       />
@@ -84,66 +63,45 @@ export const DialogContent = React.forwardRef<
       >
         <DialogPrimitive.Content
           ref={ref}
-          onEscapeKeyDown={onEscapeKeyDown}
-          onPointerDownOutside={(e) => {
-            if (isSelectMenuTarget(e.target)) {
-              e.preventDefault();
-              return;
-            }
-            onPointerDownOutside?.(e);
-          }}
-          onFocusOutside={(e) => {
-            if (isSelectMenuTarget(e.target)) {
-              e.preventDefault();
-              return;
-            }
-            onFocusOutside?.(e);
-          }}
-          onInteractOutside={(e) => {
-            if (isSelectMenuTarget(e.target)) {
-              e.preventDefault();
-              return;
-            }
-            onInteractOutside?.(e);
-          }}
+          onEscapeKeyDown={protectSelect(onEscapeKeyDown, true)}
+          onPointerDownOutside={protectSelect(onPointerDownOutside)}
+          onFocusOutside={protectSelect(onFocusOutside)}
+          onInteractOutside={protectSelect(onInteractOutside)}
           className={cn(
-            'ws-dialog-in relative flex max-h-[90dvh] w-full max-w-[740px] flex-col overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-base)] text-[var(--text-primary)] shadow-[var(--shadow-lg)] focus:outline-none max-[679px]:max-w-none max-[679px]:rounded-t-[24px] max-[679px]:rounded-b-none max-[679px]:border-x-0 max-[679px]:border-b-0 max-[679px]:max-h-[88dvh] max-[679px]:pb-[env(safe-area-inset-bottom,0px)] max-[679px]:animate-[ws-sheet-up_220ms_var(--ease-enter)_backwards]',
+            'ws-dialog-in relative flex max-h-[90dvh] w-full max-w-[740px] flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-(--shadow-lg) focus:outline-none max-[679px]:max-w-none max-[679px]:rounded-t-[24px] max-[679px]:rounded-b-none max-[679px]:border-x-0 max-[679px]:border-b-0 max-[679px]:max-h-[88dvh] max-[679px]:pb-[env(safe-area-inset-bottom,0px)] max-[679px]:animate-[ws-sheet-up_220ms_var(--ease-enter)_backwards]',
             className,
           )}
           {...props}
         >
-        <DialogBodyLock />
-        {showClose ? (
-          <div
-            aria-hidden="true"
-            className="mx-auto mt-2 mb-0.5 h-1 w-9 shrink-0 rounded-full bg-[var(--border-strong)] min-[680px]:hidden"
-          />
-        ) : null}
-        {children}
-        {showClose && (
-          <DialogPrimitive.Close
-            aria-label="关闭窗口"
-            className="absolute top-3.5 right-3.5 inline-flex h-8 w-8 items-center justify-center rounded-lg border-0 bg-[var(--surface-soft)] text-[var(--text-muted)] cursor-pointer hover:bg-[var(--state-hover-surface)] hover:text-[var(--text-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-          >
-            <X className="h-4 w-4" />
-          </DialogPrimitive.Close>
-        )}
-      </DialogPrimitive.Content>
-    </div>
-  </DialogPortal>
-));
+          <DialogBodyLock />
+          {showClose && (
+            <div
+              aria-hidden="true"
+              className="mx-auto mt-2 mb-0.5 h-1 w-9 shrink-0 rounded-full bg-border-strong min-[680px]:hidden"
+            />
+          )}
+          {children}
+          {showClose && (
+            <DialogPrimitive.Close asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="关闭窗口"
+                className="absolute top-3.5 right-3.5 border-0 bg-muted text-muted-foreground"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </Button>
+            </DialogPrimitive.Close>
+          )}
+        </DialogPrimitive.Content>
+      </div>
+    </DialogPrimitive.Portal>
+  ),
+);
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
 export function DialogHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return (
-    <div
-      className={cn(
-        'flex shrink-0 flex-col gap-1 border-b border-[var(--border-soft)] px-5 py-4 pr-12',
-        className,
-      )}
-      {...props}
-    />
-  );
+  return <div className={cn('flex shrink-0 flex-col gap-1 border-b border-border px-5 py-4 pr-12', className)} {...props} />;
 }
 
 export const DialogTitle = React.forwardRef<
@@ -152,7 +110,7 @@ export const DialogTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Title
     ref={ref}
-    className={cn('m-0 font-sans text-base font-extrabold text-[var(--text-strong)]', className)}
+    className={cn('m-0 font-sans text-base font-extrabold text-foreground', className)}
     {...props}
   />
 ));
@@ -164,32 +122,16 @@ export const DialogDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Description
     ref={ref}
-    className={cn('m-0 text-xs text-[var(--text-muted)]', className)}
+    className={cn('m-0 text-xs text-muted-foreground', className)}
     {...props}
   />
 ));
 DialogDescription.displayName = DialogPrimitive.Description.displayName;
 
 export function DialogFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return (
-    <div
-      className={cn(
-        'flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-[var(--border-soft)] px-5 py-3.5',
-        className,
-      )}
-      {...props}
-    />
-  );
+  return <div className={cn('flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-3.5', className)} {...props} />;
 }
 
 export function DialogBody({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return (
-    <div
-      className={cn(
-        'min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4',
-        className,
-      )}
-      {...props}
-    />
-  );
+  return <div className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4', className)} {...props} />;
 }

@@ -1,3 +1,5 @@
+import { pillarPositions as positions, pillarLabels as names } from './pillar-labels';
+import tables from './data/extreme-tables.json';
 import { getTenStar } from '../ganzhi-foundation';
 import { branchesClash } from './natal-facts';
 import type { BaziPillar, PillarName } from './pillars';
@@ -6,8 +8,6 @@ import type { buildQuzhi } from './quzhi';
 import type { buildCongEr } from './conger';
 
 type Pillars = Record<PillarName, BaziPillar>;
-const positions: PillarName[] = ['year', 'month', 'day', 'hour'];
-const names: Record<PillarName, string> = { year: '年柱', month: '月柱', day: '日柱', hour: '时柱' };
 const sameParty = (god: string) => ['比肩', '劫财', '正印', '偏印'].includes(god);
 const isCompanion = (god: string) => ['比肩', '劫财'].includes(god);
 const isSeal = (god: string) => ['正印', '偏印'].includes(god);
@@ -82,13 +82,7 @@ export function buildExtremePattern(pillars: Pillars, strength: ReturnType<typeo
   const categories = [...new Set(categoryFacts.map((item) => item.category))];
   const cmdCategory = category(commanderGod);
   const fakeCandidate = cmdCategory === '官杀' ? '假从杀格' : cmdCategory === '财' ? '假从财格' : cmdCategory === '食伤' ? '假从儿格' : '假从势格';
-  const SPECIALIZED_ZHUANWANG_NAMES: Record<string, string> = {
-    木: '曲直格',
-    火: '炎上格',
-    土: '稼穑格',
-    金: '从革格',
-    水: '润下格',
-  };
+  const SPECIALIZED_ZHUANWANG_NAMES: Record<string, string> = tables.SPECIALIZED_ZHUANWANG_NAMES;
   const specializedName =
     strong && !(brokenSealFakeFollow && !eligible)
       ? SPECIALIZED_ZHUANWANG_NAMES[pillars.day.stemElement]

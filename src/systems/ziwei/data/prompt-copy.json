@@ -1,0 +1,92 @@
+{
+  "topicLabels": {
+    "life": "整体人生",
+    "destiny": "命局综述",
+    "relationship": "婚恋关系",
+    "relationship-push": "关系推进",
+    "relationship-decision": "关系去留",
+    "children": "子女亲缘",
+    "career-wealth": "事业财运",
+    "job-change": "工作变动",
+    "startup-partnership": "创业合作",
+    "investment-partnership": "投资合作",
+    "recent": "近期趋势",
+    "family": "家庭六亲",
+    "home-move": "搬家置业",
+    "settle-relocate": "定居换城",
+    "social": "人际合作",
+    "emotion": "情绪调节",
+    "health": "健康养护",
+    "study": "学业成长",
+    "study-advance": "考证进修",
+    "exam-landing": "考试准备",
+    "reconciliation-decision": "复合判断",
+    "growth": "成长课题",
+    "talent": "天赋优势",
+    "chat": "自由问答"
+  },
+  "topicFocus": {
+    "life": "命宫、身宫、福德宫及十二宫关系",
+    "destiny": "命身宫、主辅星和实际列出的四化",
+    "relationship": "夫妻宫、命身宫及相关四化",
+    "relationship-push": "夫妻宫、福德宫、迁移宫，结合双方意愿与沟通",
+    "relationship-decision": "夫妻宫、福德宫及双方已知相处条件",
+    "reconciliation-decision": "夫妻宫、福德宫、迁移宫及实际分歧，不预设对方意愿",
+    "children": "子女宫及其相关星曜",
+    "career-wealth": "官禄宫、财帛宫、迁移宫及命身宫",
+    "job-change": "官禄宫、迁移宫、福德宫及实际工作选择",
+    "startup-partnership": "官禄宫、财帛宫、迁移宫及合作职责",
+    "investment-partnership": "财帛宫、田宅宫、福德宫及出资和风险承担",
+    "recent": "已选运限层级及其与本命的对应",
+    "family": "父母宫、兄弟宫、子女宫和田宅宫",
+    "home-move": "田宅宫、迁移宫及居住成本",
+    "settle-relocate": "迁移宫、田宅宫、官禄宫及现实地点选择",
+    "social": "迁移宫、兄弟宫、夫妻宫及合作边界",
+    "emotion": "福德宫、命宫、疾厄宫及用户描述的压力",
+    "health": "疾厄宫、父母宫、福德宫及用户已知情况；传统取象不作为医学诊断",
+    "study": "官禄宫、父母宫、福德宫及实际学习计划",
+    "study-advance": "官禄宫、父母宫、福德宫及学习目标",
+    "exam-landing": "官禄宫、父母宫、迁移宫及备考条件，不断言考试结果",
+    "growth": "命宫、身宫、福德宫及现实成长目标",
+    "talent": "命宫、身宫、官禄宫及实际训练经历",
+    "chat": "与问题相关且实际列出的宫位与星曜"
+  },
+  "schoolTasks": {
+    "sanhe": "三合：核对相关宫位、对宫及三方的星曜组合。",
+    "feixing": "飞星：核对本命宫干四化及所列运限四化落点；若列出运限宫名映射，须按说明沿用本命宫干，不把它当作另起运限宫干或流曜飞化。",
+    "sihua": "四化：区分生年与各运限四化，逐项核对化星及所在宫。",
+    "zhongzhou": "中州：核对安星对宫借星、双星同宫、邻宫夹辅与各层流曜叠冲。"
+  },
+  "algorithmLabels": {
+    "default": "默认",
+    "zhongzhou": "中州",
+    "beipai": "北派"
+  },
+  "mutagenLabels": {
+    "default": "通行四化",
+    "zhongzhou": "中州四化",
+    "zhanyan": "占验四化",
+    "quanshu": "全书四化",
+    "tianfu": "天府科四化"
+  },
+  "plateLabels": {
+    "heaven": "天盘",
+    "earth": "地盘（身宫立极）",
+    "human": "人盘（福德立极）"
+  },
+  "leapLabels": {
+    "split-15": "闰月修正启用（十五日分界）",
+    "same": "闰月修正关闭（沿用本月）",
+    "next": "闰月按次月处理"
+  },
+  "yearDivideLabels": {
+    "normal": "农历年",
+    "exact": "立春"
+  },
+  "dayDivideLabels": {
+    "forward": "归次日",
+    "current": "归当日"
+  },
+  "limitations": {"timeline":"已开启十二大限、当前大限十年流年、流年十二流月时间线与运限十二宫逐宫飞化结构。","reference":"默认仅展开指定参考瞬时运限四化定位；如需十二大限、十年流年与十二流月时间线，可在排盘设置中开启完整运限时间线。","placements":"运限四化仅定位该层化星的本命与动态宫位，不直接证明现实事件应期。","birthday":"运限年龄按公历出生日换岁（按生辰换岁口径），超过 120 岁按小限 12 岁、大限 120 岁循环续行；排盘与飞化结果按自研紫微引擎与本命宫干规则计算。","lunarAge":"运限年龄使用农历自然年换岁（农历年换岁口径），超过 120 岁按小限 12 岁、大限 120 岁循环续行；排盘与飞化结果按自研紫微引擎与本命宫干规则计算。","solarTerms":"农历与干支历法基于统一历法引擎计算，按精确交节瞬时分界；重大边界仍建议核对出生记录。","lunarPillars":"农历与干支历法基于统一历法引擎计算，按农历正月初一换年换月分界。"},
+  "guidance": {"exactTopic":"根据盘中列出的实际宫位和星曜回答，列出依据、不同解释及需要现实核验的条件，不虚构未计算的格局或飞化。","rangeTopic":"分别指出各候选的共同点、差异和现实核验条件，不把任一候选当作已确定命盘。","flyingByScope":"以下将本命物理宫的宫干四化按所选运限宫名重新标注；沿用本命宫干及本命化星，未另起运限宫干，也不计算流曜或跨层飞化。","rangeData":"主星以外的完整星曜与各层运限见结构化结果；可按 candidateIndex 选择一个候选生成详细提示词。","rangeFlying":"各候选的运限宫名与本命宫干飞化映射未在比较摘要展开；可通过 candidateIndex 选择候选查看。","rangeClassicsEmpty":"当前出生候选盘未命中已录紫微典籍条目；请先定盘后结合实算星曜与四化判断。"}
+}

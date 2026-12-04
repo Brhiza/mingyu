@@ -1,0 +1,22 @@
+[
+  { "id": "calendar-utility", "label": "历法与实用", "items": [
+    {"id": "almanac", "label": "万年历"},
+    {"id": "calendar", "label": "天文历法"},
+    {"id": "residential", "label": "阳宅风水"},
+    {"id": "time-reverse", "label": "时辰逆推"}
+  ] },
+  { "id": "classical-systems", "label": "传统神数", "items": [
+    {"id": "huangji-jingshi", "label": "皇极经世"},
+    {"id": "wuyun-liuqi", "label": "五运六气"},
+    {"id": "taiyi", "label": "太乙神数"},
+    {"id": "zhuge", "label": "诸葛神数"}
+  ] },
+  { "id": "naming-classics", "label": "姓名与典籍", "items": [
+    {"id": "chinese-name", "label": "姓名五格"},
+    {"id": "chinese-naming", "label": "起名方案"},
+    {"id": "number-energy", "label": "数字能量"},
+    {"id": "character-query", "label": "汉字字典"},
+    {"id": "zhouyi", "label": "周易经文"},
+    {"id": "terms", "label": "术语词典"}
+  ] }
+]

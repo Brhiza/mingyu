@@ -9,6 +9,14 @@ export function mountainTrigram(mountain: string) {
   if (index < 0) throw new Error('坐山须为二十四山之一。');
   return trigrams[Math.floor(((index + 1) % 24) / 3)];
 }
+
+export function describeMountain(sitMountain: string) {
+  const houseGua = mountainTrigram(sitMountain);
+  const facingMountain = mountains[(mountains.indexOf(sitMountain) + 12) % 24];
+  return { sitMountain, facingMountain, houseGua };
+}
+
+export const degreeToSitting = (degree: number, reading?: string) => reading === 'facing' ? (degree + 180) % 360 : degree;
 export function mountainAt(degree: number) {
   if (!Number.isFinite(degree) || degree < 0 || degree > 360) throw new Error('罗盘度数须在 0 至 360 度之间。');
   const normalized = normalize(degree), index = Math.floor(normalize(normalized + 7.5) / 15);
@@ -53,11 +61,3 @@ export function measureSitDirection(input: { degree: number; northReference?: 'u
 
 }
 
-export function toHistoricalSitMeasurement<T extends ReturnType<typeof measureSitDirection>>(expected: T) {
-  const { jianXiang, candidates, warnings, ...measurement } = expected;
-  return {
-    ...measurement,
-    candidates: candidates.map(({ isCenterReading: _center, ...candidate }) => candidate),
-    warnings: jianXiang.reachesOuterBand || jianXiang.extendsBeyondLowerPlate ? warnings.slice(0, -1) : warnings,
-  };
-}

@@ -1,6 +1,6 @@
 import { warnDev } from '../lib/dev-log';
 import type { Method } from '../method-meta';
-import type { DivinationFormMethod, PersonalChartTabId } from '../v2-ui/chart-tabs';
+import type { DivinationFormMethod, PersonalChartTabId } from '../web/workspace/chart-tabs';
 import { preloadCalculateEngine } from '../workers/calc-runner';
 import type { TopDomainId } from './workspace-catalog';
 
@@ -89,11 +89,12 @@ export function shouldAllowIdlePrefetch(conn?: NetworkConnectionLike | null): bo
   return true;
 }
 
-function preloadResultController(
+function preloadResultAssets(
   method?: Method,
   opts?: { skipCalculator?: boolean },
 ): Promise<void> {
-  return import('../v2-ui/result-page')
+  void runPreloadOnce('view/ResultWorkbench', () => import('./components/result/ResultWorkbench'));
+  return import('./components/result/preload-result')
     .then((module) => module.preloadResultWorkspace(method, opts))
     .catch((error) => {
       warnDev('preload-scheduler', '预热结果页样式与盘面资源失败', error);
@@ -106,7 +107,7 @@ function preloadResultController(
  */
 export function preloadChartExecution(method: Method): void {
   preloadCalculateEngine(method);
-  void preloadResultController(method);
+  void preloadResultAssets(method);
 }
 
 /**
@@ -131,7 +132,7 @@ export function preloadDomainAssets(
       void runPreloadOnce('view/PersonFormWorkspace', () =>
         import('./components/person/PersonFormWorkspace'),
       );
-      void preloadResultController(safeChart);
+      void preloadResultAssets(safeChart);
       preloadCalculateEngine(safeChart);
       return;
     }
@@ -141,7 +142,7 @@ export function preloadDomainAssets(
       void runPreloadOnce('view/DivinationFormPanel', () =>
         import('./components/divination/DivinationFormPanel'),
       );
-      void preloadResultController(divinationMethod, { skipCalculator: !canPreloadDivCalc });
+      void preloadResultAssets(divinationMethod, { skipCalculator: !canPreloadDivCalc });
       if (canPreloadDivCalc) {
         preloadCalculateEngine(divinationMethod);
       } else {

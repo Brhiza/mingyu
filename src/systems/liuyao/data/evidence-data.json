@@ -1,0 +1,81 @@
+{
+  "TRADITIONAL_RELATIVE_IMAGES": {
+    "父母": "传统常取文书、消息、单位、房屋、长辈、辛劳等类象",
+    "兄弟": "传统常取同辈、竞争、合作分配、朋友、资源消耗等类象",
+    "官鬼": "传统常取职责、职位、压力、忧虑、疾病、官非等类象",
+    "妻财": "传统常取财物、交易、资源、伴侣或关系对象等类象",
+    "子孙": "传统常取产出、子女、放松、解忧、医药、财源等类象"
+  },
+  "relativeCandidates": {
+    "shiye": [{"label": "事业用神", "relative": "官鬼", "reason": "事业工作以官鬼为用神。"}, {"label": "文书辅证", "relative": "父母", "reason": "父母爻作为文书、单位与消息辅证。"}],
+    "caifu": [{"label": "财运用神", "relative": "妻财", "reason": "财运交易以妻财为用神。"}, {"label": "财源辅证", "relative": "子孙", "reason": "子孙爻作为财源与经营能力辅证。"}],
+    "guaishen": [{"label": "怪异事项候选", "relative": "官鬼", "reason": "仅按传统取官鬼为候选，不能据此证明超自然原因。"}]
+  },
+  "roleCandidates": {
+    "guaishen": [["isWorld", "求测者主轴", "仍须先检查世爻状态与现实因素。"]],
+    "ganqing": [["isWorld", "关系我方", "感情关系以世爻为我方。"], ["isResponse", "关系对方", "感情关系以应爻为对方。"]],
+    "general": [["isWorld", "通用主轴", "未另指定用神时，以世爻为求测者主轴。"], ["isResponse", "应爻辅轴", "应爻用于观察对方与外部条件。"]]
+  },
+  "limitations": [
+    "逐爻与伏神事实只记录纳甲、六亲、六神、世应、月日、空破墓及动变条件；资料缺失时不得补造爻位或伏神，资料完整也不单独证明现实吉凶",
+    "主题默认用神只是候选；实际问题语义、求测者身份与所问对象可能改变取用。原神、忌神和仇神只按候选五行建立盘内关系，不证明现实助力、阻碍或结果",
+    "整卦六合六冲、反吟伏吟、三合、特殊卦象与六亲类象只提供盘内结构和传统事项候选；不得直接写成现实和合冲散、疾病官非、财运关系或固定应期",
+    "空亡、月破、日破、休囚死、入墓、回头克冲、化空化退等反证须与支持证据并列；应期只保留触发条件，未给期限时不得换算唯一日期或事件概率",
+    "不得按候选、支持、反证或动爻数量生成吉凶总分与成功率；不得仅凭官鬼、白虎、螣蛇等单项证明疾病、灾祸或超自然原因，也不得替代医疗、法律、财务与安全核验"
+  ],
+  "methodology": [
+    "先由明确指定或问题主题提出用神候选，再在本卦与伏神中检索，不把候选当成已证实结论。",
+    "逐爻保留世应、发动、暗动、月令、月日同支合冲、空破墓、回头生克和进退神证据。",
+    "原神取生用神者，忌神取克用神者，仇神取生忌神并克原神者。",
+    "六亲类象保留传统原始范围，提示词只把它作为随问题变化的候选，不把单一持世六亲写成现实事件。",
+    "只输出支持、反证、限制和触发条件，不生成吉凶总分或成功率。"
+  ],
+  "factText": {
+    "usefulGodCandidate": {"limitation": "用神候选只记录由明确指定、问题主题或世应动爻提出的取用范围及其盘面匹配；候选不等于已证明现实事项，也不得按候选顺序、数量或匹配数量换算吉凶分与成功率", "sources": ["当前问题取用范围", "本卦与伏神六亲、爻位及五行逐项匹配"]},
+    "godChainItem": {"limitation": "原神、忌神与仇神只按已选候选五行的生克链定义，并记录盘中是否有对应爻；盘中有无对应不直接证明现实助力、阻碍、吉凶或结果", "sources": ["当前选定候选五行", "五行生克公共关系", "本卦与伏神逐爻五行"]},
+    "traditionalSymbol": {"limitation": "六亲只提供随问题变化的事项候选，不证明现实身份、疾病、官非、财运或关系结果", "sources": ["传统六亲类象表", "当前本卦与伏神六亲排布"]},
+    "line": {"limitation": "逐爻字段是纳甲、世应、月日旺衰与动变规则的计算事实，只限定六爻取证条件，不单独证明现实吉凶、事件、身份、疾病、官非、关系或财务结果", "sources": ["京房八宫纳甲与六亲排布", "日干起六神与八宫安世应", "起卦月建、日辰、旬空与动变计算"]},
+    "hiddenSpirit": {"limitation": "伏神结构只证明本卦六亲排布中存在伏藏关系；透出、受制或得助仍须结合飞神、月日、动变与现实进展复核", "sources": ["本宫首卦六亲全集与当前本卦六亲差集", "当前爻位飞伏配对与旬空计算"]},
+    "generation": {"limitation": "起卦来源只说明卦象如何生成以及六个爻值如何录入或生成，不提高卦象证据等级，也不证明预测有效性或现实结果"},
+    "lineCoverage": {"limitation": "六爻覆盖状态只说明当前结果能否完整核验初爻至上爻；缺少、重复或越界爻位时不得反推纳甲、六亲、六神、世应、空破墓或动变内容", "sources": ["当前逐爻详情的位置、数量与唯一性核验"]},
+    "hiddenSpiritCoverage": {"limitation": "伏神覆盖状态只说明当前结果是否明确保存伏神数组以及是否检出伏神；字段缺失时不得把无记录解释为无伏神，也不得反推伏神位置与六亲", "sources": ["当前伏神字段存在性与伏神事实数量核验"]},
+    "usefulGodSelection": {"limitation": "用神选择状态只说明当前候选是否在本卦或伏神中找到匹配；缺少匹配时不得硬取用神，已有匹配也仍须结合具体问题语义、求测者身份与现实资料复核", "sources": ["候选顺序、匹配状态与逐爻引用核验"]},
+    "counterEvidence": {"limitation": "反证事实只表示候选用神命中空亡、月破、日破、休囚死、入墓、回头克冲、化空、化退或未匹配等限制；不得把单项反证直接写成现实失败、灾祸或必然结果", "sources": ["当前用神候选匹配结果", "对应本卦或伏神支持与限制字段"], "variants": {"tabooActive": ["明动/暗动爻五行与用神五行相克核验", "原神同动贪生忘克与忌神动变自损核验"], "sixClash": ["主卦与变卦六冲结构核验"], "fanfu": ["主卦与变卦内外卦反吟伏吟核验"]}},
+    "counterSummary": {"limitation": "反证汇总只说明当前候选核验是否发现明确限制；未见明确反证不代表现实风险为零，也不得按反证数量换算吉凶分或成功率", "sources": ["候选 constraints 字段逐项汇总"]},
+    "timing": {"limitation": "六爻应期事实只提供动爻、出空冲实、伏神透出与静卦复核等触发条件；未给期限时不得把爻位、支序或卦数换算唯一日期，也不证明事件必然发生"},
+    "hexagramStructure": {"limitation": "整卦六合六冲、反吟伏吟、特殊卦象与日月三合只描述已计算的卦内结构；不得直接写成现实和合、冲散、反复、成功、失败或固定应期"},
+    "timingSummary": {"limitation": "应期汇总只说明当前盘面保存了哪些触发与边界条件；不得按条件数量、爻位或地支序换算固定天数、绝对日期或事件概率", "sources": ["逐项应期事实汇总"]},
+    "calculationStep": {"limitation": "计算步骤只证明起卦来源、逐爻、伏神、用神候选、五行作用链、反证与应期事实如何形成当前证据；不证明现实吉凶、预测有效性、事件概率或固定应期"}
+  },
+  "steps": {
+    "lines": {"stage": "六爻逐爻计算", "dependsOn": ["generation"]},
+    "hidden-spirits": {"stage": "伏神资料核验", "dependsOn": ["lines"]},
+    "candidates": {"stage": "用神候选筛选", "dependsOn": ["lines", "hidden-spirits"]},
+    "god-chain": {"stage": "原忌仇神作用链", "dependsOn": ["candidates"], "sources": ["所选候选五行与五行生克关系", "本卦与伏神逐项五行匹配"]},
+    "counter-timing": {"stage": "反证与应期核验", "dependsOn": ["lines", "candidates", "god-chain"], "sources": ["候选空破墓退等限制", "动爻、旬空、伏神与反吟伏吟触发条件"]}
+  },
+  "schools": {
+    "zengshanbuyi": {"label": "增删卜易口径", "guaShenRule": "不拘月卦身（专以用神、世应、月日与动变生克定成败）", "dayClashRule": "静爻月破逢日冲仍作日破；暗动依月令旺相、旬空冲起或有效明动生扶，并严辨真空假空与化进退神"},
+    "bushizhengzong": {"label": "卜筮正宗口径", "guaShenRule": "专重月卦身（上卦与否、空破及与世应关系纳入核心核验）", "dayClashRule": "兼参日冲暗动、飞伏生克与世应生克比和"},
+    "huozhulin": {"label": "火珠林口径", "guaShenRule": "兼参月卦身与卦宫归属（游魂/归魂定体象）", "dayClashRule": "古法重日辰冲静爻之引动，需在旺衰边界细辨冲起与冲散"}
+  },
+  "LIUYAO_EFFECTIVE_LIFE_STAGES": ["长生","帝旺","墓","绝"],
+  "ELEMENTS": ["木","火","土","金","水"],
+  "lineCoverageText": {"完整":"六爻资料完整覆盖初爻至上爻，可逐爻核验","缺少爻位":"六爻资料缺少第{missing}爻，不得补造缺失爻内容","爻位异常":"六爻位置异常：重复{duplicate}；越界{invalid}"},
+  "hiddenCoverageText": {"有伏神":"当前记录{count}条伏神与飞神配对事实","无伏神":"当前结果明确记录伏神数组为空，不补造伏神","字段缺失":"旧结果未提供伏神字段，不能据此断定无伏神，也不得反推伏神位置"},
+  "structure": {"hexagram":{"key":"hexagram-relation","kind":"整卦六合六冲","sources":["主卦与变卦六支六合、六冲完整性核验"]},"fanfu":{"kind":"反吟伏吟","sources":["主卦与变卦内外卦纳甲地支反吟伏吟核验"]},"special":{"kind":"特殊卦象","sources":["六爻动静数量、乾坤用爻与特殊卦象核验"]},"chaotic":{"key":"chaotic","kind":"特殊卦象","sources":["动爻数量与乱动条件核验"]},"day":{"key":"sanhe-day","kind":"日辰三合","sources":["当前动爻、变爻与日支三合成员完整性核验"]},"month":{"key":"sanhe-month","kind":"月建三合","sources":["当前动爻、变爻与月支三合成员完整性核验"]},"chaoticDefault":"当前卦象标记为乱动结构"},
+  "textReplacements": [["事势增强","传统上视为合局条件较集中"],["事体不虚","传统上可作为事项线索"],["主(?!(?:卦|轴|证|判|要|动|客))","传统类象提示"],["必然","可能"],["必定","较可能"]],
+  "generation": {"time":{"label":"时间起卦","source":"项目时间戳确定性模拟规则","detail":"按起卦时间戳确定性模拟三钱得到六爻值{yaos}；未实摇铜钱，也不是按年月日时取数的传统起法"},"manual":{"label":"手工录入六爻值","source":"调用方手工录入的六个爻值","detail":"手工爻值为{yaos}"},"coins":{"label":"三钱起卦","recordedSource":"调用方提供的逐爻三钱结果","simulatedSource":"程序随机模拟的逐爻三钱结果","recordedDetail":"三钱结果由调用方提供，服务无法证明线下投掷来源","simulatedDetail":"三钱结果由程序随机模拟，并非线下实摇","line":"第{position}爻{coins}={total}（{name}）","names":{"6":"老阴","7":"少阳","8":"少阴","9":"老阳"}},"yarrow":{"mixed":"手工与程序模拟混合蓍草分堆","recorded":"调用方提供的蓍草分堆","simulated":"程序随机模拟蓍草分堆","source":"《周易衍义》揲蓍十八变与分堆记录","header":"分堆方式：{model}","line":"第{position}爻：{changes}，爻值{value}","change":"第{turn}变{initial}策，左{left}右{right}，右挂一，左余{leftRemainder}右余{rightRemainder}，去{removed}余{remaining}"},"source":"六爻起卦方式与原始爻值结果"},
+  "lineText": {
+    "supportFlags": {"isWorld":"临世","isResponse":"临应","isChanging":"发动","isHiddenMove":"暗动"},
+    "constraintFlags": {"isRiMu":"入日墓","isDongMu":"入动墓","isHuaMu":"动而化墓"},
+    "voidText": "本爻空亡（{status}：{reasons}）",
+    "rescuedBreak": "月破（有救：{reasons}，出月或逢合可解）",
+    "broken": "月破（无日辰动爻生合救应）",
+    "breakSupport": "月破有救（{reasons}）",
+    "hiddenLine": "第{position}爻伏神{sixRelative}{branch}{wuxing}，飞神{flying}覆盖{voidNote}{interaction}",
+    "flyingEmerged": "{tags}（利伏神引拔）",
+    "hiddenCover": "受飞神{flying}覆盖",
+    "flyingSupport": "飞神{flying}生伏"
+  }
+}

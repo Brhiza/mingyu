@@ -1,5 +1,5 @@
 import { SolarTerm } from 'tyme4ts';
-import { createTimezoneOffsetReader } from './huangji/civil-time';
+import { createTimezoneOffsetReader } from './shared/civil-time';
 import { getUtcSolarTermTimestamp, historicalBeijingLabelToUtcTimestamp, utcTimestampToHistoricalBeijingLabel } from './calendar';
 import { scanDiscreteTimeSegments } from './shared/time-segments';
 
@@ -13,6 +13,7 @@ export async function divinationBoundaries(
   clockHours: number[] = [0, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23],
   termTimestampBasis: 'utc' | 'historical-beijing-label' = 'utc',
   trueSolarClockBasis: 'utc' | 'historical-beijing-label' = 'utc',
+  allowIanaOffsetSeconds = false,
 ) {
   const result = new Set([start, end]);
   const add = (value: number) => { if (value > start && value < end) result.add(value); };
@@ -23,6 +24,9 @@ export async function divinationBoundaries(
     const read = settings.timeZoneId ? createTimezoneOffsetReader(settings.timeZoneId) : () => settings.timezone!;
     const offsetAt = (timestamp: number) => {
       const offset = read(timestamp);
+      if (allowIanaOffsetSeconds && settings.timeZoneId && Number.isFinite(offset) && offset >= -12 && offset <= 14) {
+        return Math.round(offset * 3600) * 1000;
+      }
       if (!Number.isFinite(offset) || offset < -12 || offset > 14 || Math.abs(offset * 60 - Math.round(offset * 60)) >= 1e-8) throw new Error('地方时区须为 UTC-12 至 UTC+14 的整分钟偏移。');
       return Math.round(offset * 60) * 60_000;
     };

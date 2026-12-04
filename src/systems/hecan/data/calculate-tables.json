@@ -1,0 +1,6 @@
+{
+  "coordRequiredSystems": ["astrolabe","qizheng","vedic"],
+  "techniques": ["transit","solar-return","secondary","solar-arc","profection","zodiacal-releasing","firdaria"],
+  "omission": {"unsupported":"暂不支持该术数","unknownClock":"未知时辰","gender":"需要提供性别","coordinates":"缺少出生地经纬度（默认不套用北京坐标，可在设置中改为按默认出生地估算）","calculation":"计算失败"},
+  "fallbackLocation": {"latitude":39.9042,"longitude":116.4074,"name":"默认参考地（北京估算）"}
+}

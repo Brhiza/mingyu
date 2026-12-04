@@ -49,7 +49,7 @@
 > 註：目前線上網頁介面為簡體中文顯示；若需純繁體中文解讀，可於網頁複製提示詞後請 AI 以繁體中文回覆，或透過下方 API / MCP / CLI 傳入 `"outputLanguage": "zh-TW"`。
 
 開啟 **[sydf.cc](https://sydf.cc)**，免註冊、免 API Key，所有核心計算直接在瀏覽器本機完成：
-1. 輸入出生資料或體驗抽牌／擲筶／占卜工作台，即時產出結構化命盤（支援 **8 體系同屏合參**、**6 體系雙人合盤**與 **60 甲子神諭卡**）；
+1. 輸入出生資料或體驗抽牌／擲筶／占卜工作台，即時產出結構化命盤（支援 **8 體系同屏合參**、**7 體系雙人合盤**與 **60 甲子神諭卡**）；
 2. 一鍵複製提示詞，快速跳轉豆包、DeepSeek、ChatGPT、Gemini 等 **8 大 AI 平台**，或在**「設定 → AI 模型」**填入介面位址後即自動啟用站內對話與全螢幕閱讀。
 
 ### 方式 2：為 AI 助手安裝命語 Skill / 串接遠端 MCP（推薦繁體與跨語種使用者）
@@ -61,7 +61,7 @@
 - **精簡路由遠端 MCP（推薦，僅 4 個核心工具，節省約 97% Token）**：
   `https://sydf.cc/mcp?mode=router`
 - **全量工具模式**：`https://sydf.cc/mcp`
-- **離線單檔 Skill 與單文件 CLI（[GitHub Releases](https://github.com/Brhiza/mingyu/releases)）**：可於 Releases 下載 `mingyu.mjs`、`mingyu-skill.zip` 與 `mingyu-mcp.zip`（國內加速：`https://sydf.cc/downloads/mingyu-skill.zip`），可斷網於 Node.js 執行。
+- **離線單檔 Skill 與單文件 CLI（[GitHub Releases](https://github.com/Brhiza/mingyu/releases)）**：可於 Releases 下載 `mingyu.mjs`、`mingyu-skill.zip` 與 `mingyu-mcp.zip`（國內加速：`https://sydf.cc/downloads/mingyu-skill.zip`），可斷網於 Node.js `>=22.0.0` 執行。
 
 呼叫 `/api/calculate`、MCP `calculate` 或 CLI 時，加上 `"outputLanguage": "zh-TW"`（或 `"zh-HK"`）即可輸出符合台港習慣的繁體中文解讀指示（如紫微斗數之化祿／化權／化科／化忌、四柱八字之正官／七殺、陽宅風水等），且**不會改動任何底層排盤數據**。
 
@@ -112,8 +112,8 @@ POST https://sydf.cc/api/calculate
 ## 🚀 Cloudflare Workers 部署與本機開發
 
 - **一鍵部署至 Cloudflare Workers（免費額度可用）**：[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Brhiza/mingyu)（可於 [wrangler.jsonc](../wrangler.jsonc) 與 `ACCESS_TOKEN` 設定存取權限與開放術數；品牌與皮膚自訂見 [自訂指南](./CUSTOMIZATION.md)）。
-- **本機環境**（Node.js `>= 22.12.0`、`pnpm 11.25.0`）：`pnpm install --frozen-lockfile && pnpm dev`；驗收：`pnpm check:all`。
-- **相關文件**：[品牌與皮膚自訂指南](./CUSTOMIZATION.md) · [Agent Skill 說明](../skills/mingyu/SKILL.md) · [能力基線清單](./v2-capability-baseline.json)
+- **本機環境**（Node.js `>=22.15.0`、`pnpm 11.25.0`）：`pnpm install --frozen-lockfile && pnpm dev`；驗收：`pnpm check:all`。
+- **相關文件**：[品牌與皮膚自訂指南](./CUSTOMIZATION.md) · [Agent Skill 說明](../skills/mingyu/SKILL.md)
 
 ---
 

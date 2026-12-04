@@ -1,5 +1,6 @@
-import { cp, mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { execFileSync, spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
@@ -15,7 +16,9 @@ async function checkDev() {
   await new Promise((resolve, reject) => { socket.once('error', reject); socket.listen(0, '127.0.0.1', resolve); });
   const port = socket.address().port;
   await new Promise((resolve, reject) => socket.close((error) => error ? reject(error) : resolve()));
-  const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: temporary, stdio: 'ignore' });
+  const tempRequire = createRequire(join(temporary, 'package.json'));
+  const viteBin = join(dirname(tempRequire.resolve('vite/package.json')), 'bin/vite.js');
+  const server = spawn(process.execPath, [viteBin, '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: temporary, stdio: 'ignore' });
   const origin = `http://127.0.0.1:${port}`;
   try {
     let ready = false;
@@ -58,15 +61,12 @@ async function checkDev() {
 }
 try {
   for (const file of files) await cp(join(root, file), join(temporary, file), { recursive: true });
-  await mkdir(join(temporary, 'tests'));
-  const independentTests = (await readdir(join(root, 'tests'))).filter((file) => file.endsWith('.test.ts'));
-  assert.ok(independentTests.length, '缺少独立测试文件。');
-  for (const file of independentTests) await cp(join(root, 'tests', file), join(temporary, 'tests', file));
-  await cp(join(root, 'tests/fixtures'), join(temporary, 'tests/fixtures'), { recursive: true });
+  await cp(join(root, 'tests'), join(temporary, 'tests'), { recursive: true });
+  // The copied package runs the same recursive discovery via scripts/run-tests.mjs.
   const steps = [
     ['install', '--offline', '--frozen-lockfile'],
     ['test'],
-    ['typecheck'], ['build'], ['build:mcp'], ['check:worker-profile'], ['check:mcp-profile'],
+    ['typecheck'], ['build:cli'], ['build:web'], ['build:mcp'], ['check:worker-profile'], ['check:mcp-profile'],
   ];
   const runPnpm = (args) => {
     const options = { cwd: temporary, encoding: 'utf8', stdio: 'pipe', timeout: 180_000, maxBuffer: 16 * 1024 * 1024,
@@ -92,7 +92,7 @@ try {
       runPnpm(args);
       console.log(`干净目录检查通过：pnpm ${args.join(' ')}`);
       if (args[0] === 'install') {
-        const check = `import assert from 'node:assert/strict';import {calculate} from './src/core.ts';import {methodIds} from './src/schema.ts';import {methodExamples} from './scripts/method-examples.mjs';assert.deepEqual(methodIds,Object.keys(methodExamples));const r=await calculate('zhouyi',{query:{kind:'hexagram',id:1}});assert.equal(r.data.result.hexagram.id,1);`;
+        const check = `import assert from 'node:assert/strict';import {calculate} from './src/core.ts';import {methodIds} from './src/schemas/index';import {methodExamples} from './scripts/method-examples.mjs';assert.deepEqual(methodIds,Object.keys(methodExamples));const r=await calculate('zhouyi',{query:{kind:'hexagram',id:1}});assert.equal(r.data.result.hexagram.id,1);`;
         execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', check], { cwd: temporary, encoding: 'utf8', stdio: 'pipe', timeout: 30_000 });
         console.log('干净目录检查通过：Node 源码默认独立运行');
         await checkDev();

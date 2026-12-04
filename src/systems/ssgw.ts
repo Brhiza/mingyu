@@ -1,9 +1,10 @@
-import { isSnapshotTimestamp, makeSnapshotTimeBasis, verifySnapshotTime } from '../reprompt/snapshot-verifier';
-import { getSplitSolarPillars } from './calendar';
+import { isSnapshotTimestamp, makeSnapshotTimeBasis, verifySnapshotTime } from '../prompt/reprompt/snapshot-verifier';
+import { getDivinationTime } from './calendar';
+import { sameJsonValue } from '../core/json-value';
 import type { z } from 'zod';
-import type { ssgwInput } from '../schema';
-import { resolvePromptSelection } from '../prompt-selection';
-import type { StaticDatasetLoader } from '../static-data';
+import type { ssgwInput } from '../schemas/index';
+import { resolvePromptSelection } from '../prompt/prompt-selection';
+import type { StaticDatasetLoader } from '../data/loaders/static-data';
 import { randomContext } from './random';
 import { buildMethodSituationDigest } from './situation-digest';
 import { loadStaticDataset } from './static-data-loader';
@@ -16,24 +17,10 @@ type Data = {
   draw: { method: 'random' | 'manual'; poolSize: number; selectedNumber: number };
 };
 
-function timeFacts(timestamp: number) {
-  if (!isSnapshotTimestamp(timestamp)) throw new Error('求签时间无效。');
-  const wall = new Date(timestamp + 8 * 60 * 60 * 1000);
-  const year = wall.getUTCFullYear();
-  const month = wall.getUTCMonth() + 1;
-  const day = wall.getUTCDate();
-  const hour = wall.getUTCHours();
-  const minute = wall.getUTCMinutes();
-  return getSplitSolarPillars(
-    { year, month, day, hour, minute, second: wall.getUTCSeconds() },
-    { year, month, day, hour },
-  );
-}
-
 function makeData(sign: Sign, poolSize: number, timestamp: number, method: 'random' | 'manual'): Data {
   return {
     number: sign.id, title: sign.title, poem: sign.qianwen, story: sign.story, details: { ...sign.details },
-    timestamp, ganzhi: timeFacts(timestamp), draw: { method, poolSize, selectedNumber: sign.id },
+    timestamp, ganzhi: getDivinationTime(new Date(timestamp)).ganzhi, draw: { method, poolSize, selectedNumber: sign.id },
   };
 }
 
@@ -137,8 +124,8 @@ export async function promptForSsgw(
       !details || Object.keys(details).length !== Object.keys(canonical.details).length ||
       Object.entries(canonical.details).some(([key, value]) => details[key] !== value) ||
       data.draw.poolSize !== canonical.draw.poolSize || data.draw.selectedNumber !== data.number ||
-      !data.ganzhi || Object.entries(canonical.ganzhi).some(([key, value]) => data.ganzhi[key as keyof Data['ganzhi']] !== value)) {
+      !sameJsonValue(canonical.ganzhi, data.ganzhi)) {
     throw new Error('签面、求签记录或时间资料与签号不一致。');
   }
-  return buildPrompt(canonical, question, options, now);
+  return buildPrompt({ ...canonical, ganzhi: data.ganzhi }, question, options, now);
 }

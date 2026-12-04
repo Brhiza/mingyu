@@ -1,5 +1,6 @@
+import tables from './foundation-data.json';
 import { SolarTerm } from 'tyme4ts';
-import { createUtcTimestamp, resolveCivilDayStart } from '../huangji/civil-time';
+import { createUtcTimestamp, resolveCivilDayStart } from '../shared/civil-time';
 import { mountains, mountainTrigram, type measureSitDirection } from '../compass';
 import {
   detectXuankongCombinations,
@@ -14,32 +15,48 @@ const PALACE_DEFS: ReadonlyArray<{
   earth: number;
   row: 0 | 1 | 2;
   col: 0 | 1 | 2;
-}> = [
-  { key: 'xun', name: '巽', direction: '东南', earth: 4, row: 0, col: 0 },
-  { key: 'li', name: '离', direction: '南', earth: 9, row: 0, col: 1 },
-  { key: 'kun', name: '坤', direction: '西南', earth: 2, row: 0, col: 2 },
-  { key: 'zhen', name: '震', direction: '东', earth: 3, row: 1, col: 0 },
-  { key: 'center', name: '中', direction: '中', earth: 5, row: 1, col: 1 },
-  { key: 'dui', name: '兑', direction: '西', earth: 7, row: 1, col: 2 },
-  { key: 'gen', name: '艮', direction: '东北', earth: 8, row: 2, col: 0 },
-  { key: 'kan', name: '坎', direction: '北', earth: 1, row: 2, col: 1 },
-  { key: 'qian', name: '乾', direction: '西北', earth: 6, row: 2, col: 2 },
-];
+}> = tables.PALACE_DEFS as typeof PALACE_DEFS;
 
-const home: Record<number, readonly [string, string, string]> = {
-  1: ['壬', '子', '癸'], 2: ['未', '坤', '申'], 3: ['甲', '卯', '乙'], 4: ['辰', '巽', '巳'],
-  6: ['戌', '乾', '亥'], 7: ['庚', '酉', '辛'], 8: ['丑', '艮', '寅'], 9: ['丙', '午', '丁'],
-};
+const home: Record<number, readonly string[]> = tables.home;
 // 《沈氏玄空学》卷一〈论起星·挨星口诀〉。五组依次为贪狼、巨门、武曲、破军、右弼。
 // 武曲一组原文有“连戌”，右弼只有四山。二十四山中十三山实际换星，十一山保留原星。
-const substituteGroups: ReadonlyArray<readonly [string, number]> = [
-  ['子癸甲申', 1], ['壬卯乙未坤', 2], ['乾亥辰巽巳戌', 6], ['酉辛丑艮丙', 7], ['寅午庚丁', 9],
-];
-const trigramGong: Record<string, number> = { 坎: 1, 坤: 2, 震: 3, 巽: 4, 乾: 6, 兑: 7, 艮: 8, 离: 9 };
+const substituteGroups = tables.substituteGroups as unknown as readonly (readonly [string, number])[];
+const trigramGong: Record<string, number> = tables.trigramGong;
 const MIN_CONSTRUCTION_YEAR = 1800;
 const MAX_CONSTRUCTION_YEAR = 2200;
-const forwardMountains = '壬甲丙庚艮寅巽巳坤申乾亥';
+const forwardMountains = tables.forwardMountains;
 type Direction = '顺飞' | '逆飞';
+
+export function mountainFlightDirection(mountain: string): Direction {
+  return forwardMountains.includes(mountain) ? '顺飞' : '逆飞';
+}
+
+type FocusChart = {
+  period: { yun: number };
+  sitMountain: string;
+  facingMountain: string;
+  palaces: readonly (Pick<XuankongPalaceResult, 'name' | 'mountain' | 'water'> & { yearStar?: number })[];
+};
+
+export function selectPalaceFocusStars(charts: readonly FocusChart[], method: 'xuankong' | 'residential') {
+  const stars = new Set<number>();
+  const includeYearEvidence = method === 'xuankong';
+  for (const { period, sitMountain, facingMountain, palaces } of charts) {
+    stars.add(period.yun);
+    const axes = [mountainTrigram(sitMountain), mountainTrigram(facingMountain)];
+    for (const { name, mountain, water, yearStar } of palaces) {
+      if (axes.includes(name)) {
+        stars.add(mountain).add(water);
+        if (includeYearEvidence && typeof yearStar === 'number') stars.add(yearStar);
+      } else if ([mountain, water, yearStar].includes(5)) {
+        stars.add(5);
+      } else if (includeYearEvidence && period.yun !== 2 && [mountain, water, yearStar].includes(2)) {
+        stars.add(2);
+      }
+    }
+  }
+  return [...stars].slice(0, includeYearEvidence ? 5 : 4);
+}
 
 /** 按洛书宫序飞布，数组索引 0–8 分别对应一至九宫。 */
 export function flyStars(center: number, direction: Direction) {
@@ -86,8 +103,7 @@ function resolveMountainLeg(mountain: string, originalCenterStar: number) {
   const yuan = (index + 1) % 3;
   const referenceMountain = originalCenterStar === 5 ? mountain : home[originalCenterStar]?.[yuan];
   if (!referenceMountain) throw new Error('无法确定飞星参考山。');
-  const direction: Direction = forwardMountains.includes(referenceMountain) ? '顺飞' : '逆飞';
-  return { referenceMountain, direction };
+  return { referenceMountain, direction: mountainFlightDirection(referenceMountain) };
 }
 
 const yuanDragons = ['地元龙', '天元龙', '人元龙'] as const;
@@ -148,7 +164,7 @@ function resolveSubstituteSide(sitMountain: string, measurement?: Measurement | 
     sittingNeighbor, facingNeighbor, offsetDegrees: offset, uncertaintyDegrees: input.uncertaintyDegrees,
     crossesTrigram: measurement.houseGuas.length > 1,
     adjacentTrigramDiffers: mountainTrigram(sittingNeighbor) !== mountainTrigram(sitMountain),
-    mixesPolarity: forwardMountains.includes(sittingNeighbor) !== forwardMountains.includes(sitMountain),
+    mixesPolarity: mountainFlightDirection(sittingNeighbor) !== mountainFlightDirection(sitMountain),
     verified: input.northReference !== 'unspecified' && jianXiang.whollyWithinSubstituteBand && measurement.candidates.length === 1,
   };
 }

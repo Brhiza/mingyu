@@ -4,7 +4,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
+import { loadEnv } from 'vite';
 import { bundleLicenseEntries } from './bundle-licenses.mjs';
+import { resolveBrandConfig } from '../src/brand-config.ts';
+
+const defaultCliPath = 'dist-cli/mingyu.mjs';
+const placeholderOrigin = 'https://your-mingyu-host.example';
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -112,21 +117,16 @@ export function buildStandaloneCli(rootDir) {
 /**
  * @param {string} rootDir
  * @param {Buffer} [cliBytes]
+ * @param {string} [appOrigin]
  * @returns {Buffer}
  */
-export function buildSkillZipBuffer(rootDir, cliBytes) {
-  let resolvedCliBytes = cliBytes;
-  if (resolvedCliBytes === undefined) {
-    const envCliPath = process.env.MINGYU_SKILL_CLI_PATH?.trim();
-    if (envCliPath) {
-      const resolvedPath = resolve(rootDir, envCliPath);
-      if (!existsSync(resolvedPath)) {
-        throw new Error(`MINGYU_SKILL_CLI_PATH 指向的 CLI 文件不存在：${resolvedPath}`);
-      }
-      resolvedCliBytes = readFileSync(resolvedPath);
-    } else {
-      resolvedCliBytes = buildStandaloneCli(rootDir);
+export function buildSkillZipBuffer(rootDir, cliBytes, appOrigin = resolveBrandConfig().explicitAppOrigin) {
+  if (cliBytes === undefined) {
+    const path = resolve(rootDir, process.env.MINGYU_SKILL_CLI_PATH?.trim() || defaultCliPath);
+    if (!existsSync(path)) {
+      throw new Error(`找不到 CLI 文件：${path}。请先运行 pnpm build:cli，或用 MINGYU_SKILL_CLI_PATH 指定已有产物。`);
     }
+    cliBytes = readFileSync(path);
   }
   const skillDir = join(rootDir, 'skills', 'mingyu');
   const refDir = join(skillDir, 'references');
@@ -134,18 +134,18 @@ export function buildSkillZipBuffer(rootDir, cliBytes) {
     .filter((name) => name.endsWith('.md'))
     .sort();
 
-  const mcpConfigPath = join(skillDir, '.mcp.json');
+  const readTemplate = (name) =>
+    readFileSync(join(skillDir, name), 'utf8').replaceAll(placeholderOrigin, appOrigin || placeholderOrigin);
+  // Skill distributes the full standalone CLI and its complete notice set.
   const entries = [
-    { name: 'mingyu/SKILL.md', data: readFileSync(join(skillDir, 'SKILL.md')) },
+    { name: 'mingyu/SKILL.md', data: readTemplate('SKILL.md') },
     ...bundleLicenseEntries(rootDir).map(({ name, data }) => ({ name: `mingyu/${name}`, data })),
-    ...(existsSync(mcpConfigPath)
-      ? [{ name: 'mingyu/.mcp.json', data: readFileSync(mcpConfigPath) }]
-      : []),
+    { name: 'mingyu/.mcp.json', data: readTemplate('.mcp.json') },
     ...refFiles.map((name) => ({
       name: `mingyu/references/${name}`,
-      data: readFileSync(join(refDir, name)),
+      data: readTemplate(join('references', name)),
     })),
-    { name: 'mingyu/scripts/mingyu.mjs', data: resolvedCliBytes, executable: true },
+    { name: 'mingyu/scripts/mingyu.mjs', data: cliBytes, executable: true },
   ];
 
   return createZipBuffer(entries);
@@ -156,7 +156,8 @@ if (isDirectRun) {
   const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
   const outPath = join(rootDir, 'dist-cli', 'mingyu-skill.zip');
   mkdirSync(dirname(outPath), { recursive: true });
-  const zipBuffer = buildSkillZipBuffer(rootDir);
+  const brand = resolveBrandConfig(loadEnv('production', rootDir, 'VITE_'));
+  const zipBuffer = buildSkillZipBuffer(rootDir, undefined, brand.explicitAppOrigin);
   writeFileSync(outPath, zipBuffer);
   console.log(`已生成 Skill 压缩包：${outPath} (${(zipBuffer.length / (1024 * 1024)).toFixed(2)} MiB)`);
 }

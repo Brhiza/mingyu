@@ -26,7 +26,7 @@ if (!executable) {
   throw new Error('未找到 Chrome 或 Chromium；请通过 CHROME_PATH 指定。');
 }
 
-const pageUrl = process.env.MINGYU_BROWSER_TEST_URL ?? 'http://127.0.0.1:18788/';
+const pageUrl = process.env.MINGYU_BROWSER_TEST_URL ?? 'http://127.0.0.1:4173/';
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const withoutSentTime = (content) =>
   content.replace(/\n\n【本次发送时间（UTC）】\n\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/, '');

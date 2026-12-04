@@ -1,7 +1,7 @@
+import positionsData from './positions-tables.json';
 import { Astronomy, type Body } from '../astronomy/engine';
 import {
   J2000_JD,
-  UNIX_EPOCH_JD,
   normalizeDegrees as normalizeLongitude,
   signedDegreesDifference as signedAngle,
   timestampToJulianDay,
@@ -11,47 +11,29 @@ const { MakeTime, Rotation_EQJ_ECT, GeoMoon, RotateState, StateVector } = Astron
 const JULIAN_CENTURY_DAYS = 36_525;
 const LUNAR_INCLINATION_DEGREES = 5.1453964;
 
-/** Swiss Ephemeris Moshier 平均月球根数的长期项。 */
-const MOSHIER_LUNAR_Z: number[] = [
-  -13.12045233711, -0.00113821591258, -0.000009646018347184, 31.468347198839, 0.0476835758578,
-  -0.0003421689790404, -6.84707090541, -0.005834100476561, -0.0002905334122698, -5.663161722088,
-  0.005722859298199, -0.00008466472828815,
-];
-
 function modArcSeconds(value: number): number {
   return ((value % 1_296_000) + 1_296_000) % 1_296_000;
 }
 
-function moshierMeanNodeLongitude(jd: number): number {
+/** Moshier mean lunar elements. Retain the original term order for rounding. */
+function meanLunarElement(jd: number, { cycle, linear, correction, epoch, secular }: typeof positionsData.meanLunarElements.node) {
   const t = (jd - J2000_JD) / JULIAN_CENTURY_DAYS;
-  const t2 = t * t;
-  const fracT = t % 1;
-  const nfArc = modArcSeconds(
-    1_739_232_000 * fracT + 295_263.0983 * t - 0.207941990176 * t + 335_779.55755,
-  );
-  const lpArc = modArcSeconds(
-    1_731_456_000 * fracT + 1_108_372.83264 * t - 0.6784914260953 * t + 785_939.95571,
-  );
-  const nf = nfArc + ((MOSHIER_LUNAR_Z[2] * t + MOSHIER_LUNAR_Z[1]) * t + MOSHIER_LUNAR_Z[0]) * t2;
-  const lp =
-    lpArc + ((MOSHIER_LUNAR_Z[11] * t + MOSHIER_LUNAR_Z[10]) * t + MOSHIER_LUNAR_Z[9]) * t2;
-  return normalizeLongitude(((lp - nf) / 3600 + 360) % 360);
+  const [quadratic, cubic, quartic] = secular;
+  const arc = modArcSeconds(cycle * (t % 1) + linear * t - correction * t + epoch);
+  return arc + ((quartic * t + cubic) * t + quadratic) * (t * t);
+}
+
+const meanLunarElements = positionsData.meanLunarElements;
+function moshierMeanNodeLongitude(jd: number): number {
+  const node = meanLunarElement(jd, meanLunarElements.node);
+  const elongation = meanLunarElement(jd, meanLunarElements.elongation);
+  return normalizeLongitude(((elongation - node) / 3600 + 360) % 360);
 }
 
 function moshierMeanApogeeLongitude(jd: number): number {
-  const t = (jd - J2000_JD) / JULIAN_CENTURY_DAYS;
-  const t2 = t * t;
-  const fracT = t % 1;
-  const mpArc = modArcSeconds(
-    1_717_200_000 * fracT + 715_923.4728 * t - 0.2035946368532 * t + 485_868.28096,
-  );
-  const lpArc = modArcSeconds(
-    1_731_456_000 * fracT + 1_108_372.83264 * t - 0.6784914260953 * t + 785_939.95571,
-  );
-  const mp = mpArc + ((MOSHIER_LUNAR_Z[5] * t + MOSHIER_LUNAR_Z[4]) * t + MOSHIER_LUNAR_Z[3]) * t2;
-  const lp =
-    lpArc + ((MOSHIER_LUNAR_Z[11] * t + MOSHIER_LUNAR_Z[10]) * t + MOSHIER_LUNAR_Z[9]) * t2;
-  return normalizeLongitude((modArcSeconds(lp - mp + 648_000) / 3600 + 360) % 360);
+  const anomaly = meanLunarElement(jd, meanLunarElements.anomaly);
+  const elongation = meanLunarElement(jd, meanLunarElements.elongation);
+  return normalizeLongitude((modArcSeconds(elongation - anomaly + 648_000) / 3600 + 360) % 360);
 }
 
 function trueNodeLongitude(utcMs: number, moonAt = GeoMoon): number {
@@ -85,7 +67,7 @@ function trueNodeLongitude(utcMs: number, moonAt = GeoMoon): number {
 }
 
 function moshierMeanLilithLongitude(utcMs: number): number {
-  const jd = utcMs / 86_400_000 + UNIX_EPOCH_JD;
+  const jd = timestampToJulianDay(utcMs);
   const node = moshierMeanNodeLongitude(jd);
   const apogee = moshierMeanApogeeLongitude(jd);
   const u = ((apogee - node) * Math.PI) / 180;

@@ -1,0 +1,9 @@
+{
+  "classics": {"showEmptyNote":true,"emptyNote":"当前印度占星暂未收录已核实底本的可公开原典引文；请仅依据恒星黄道实算星历与大运事实解读。"},
+  "school": {"heading":"解读流派","basisLabel":"经典依据"},
+  "synastryTask": "依据双方月亮、分项得分及未豁免条件分析关系，将甲方过境与双盘合参分开说明。",
+  "natalTask": "依据恒星黄道分盘、月宿、大运及过境事实回答问题。",
+  "noYogas": "- 暂未触发重点古典大格，宜回归命主星与月亮强弱评估。",
+  "yogakaraka": "{sign}上升的全吉主星（Yogakaraka）为【{planets}】，兼管纯四正宫与纯三方宫。",
+  "noYogakaraka": "{sign}上升无单一全吉主星，须看四正宫主与三方宫主联结成格。"
+}

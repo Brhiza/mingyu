@@ -1,5 +1,6 @@
+import { onStorageChange } from '../../web/browser-storage';
 import * as React from 'react';
-import { isChatAgentActive } from '../../web-ai';
+import { isChatAgentActive } from '../../web/web-ai';
 import { useAgentChat } from './useAgentChat';
 import type { useWorkspaceRouteState } from './useWorkspaceRouteState';
 import type { useCasesStore } from './useCasesStore';
@@ -19,12 +20,7 @@ export function useWorkspaceChat(
 
   React.useEffect(() => {
     const syncChatMode = () => setChatModeActive(isChatAgentActive());
-    window.addEventListener('mingyu:web-ai-changed', syncChatMode);
-    window.addEventListener('storage', syncChatMode);
-    return () => {
-      window.removeEventListener('mingyu:web-ai-changed', syncChatMode);
-      window.removeEventListener('storage', syncChatMode);
-    };
+    return onStorageChange(true, ['mingyu:web-ai-changed'], syncChatMode);
   }, []);
   const chat = useAgentChat({
     initialChatSessionId: initialLocation.chatSessionId,

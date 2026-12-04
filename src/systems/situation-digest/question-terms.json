@@ -1,0 +1,44 @@
+{
+  "topicScores": [
+    {"topic":"lost","strong":"(?:失物|遗失|寻人|走失|弄丢)","normal":"(?:丢了|找回|找不到)","liuyaoCategory":"lost"},
+    {"topic":"litigation","strong":"(?:官司|词讼|诉讼|官非|起诉|打官司|劳资纠纷|仲裁)","normal":"(?:纠纷|维权|法院|赔偿|判决)","liuyaoCategory":"litigation"},
+    {"topic":"travel","strong":"(?:签证|出国|远行|航班|自驾|平安回来)","normal":"(?:出行|旅游|旅行|开车)","weak":"(?:出差)","liuyaoCategory":"travel","qimenMatterIntent":"travel"},
+    {"topic":"house","strong":"(?:家宅|搬家|乔迁|阳宅|置业)","normal":"(?:买房|卖房|租房|装修|居住|房子|户型)","liuyaoCategory":"house"},
+    {"topic":"guaishen","strong":"(?:生病|疾病|看病|手术|体检|就医|医院|康复|看诊)","normal":"(?:健康|身体|失眠|亚健康|调理|病症|养病)","liuyaoCategory":"health","qimenMatterIntent":"health"},
+    {"topic":"academic","strong":"(?:考研|考公|考编|高考|中考|留学|申研|法考|教资|答辩|录取|上岸)","normal":"(?:考试|升学|学历|成绩|进修|证书|论文|备考|学业)","liuyaoCategory":"career","qimenMatterIntent":"academic"},
+    {"topic":"family","strong":"(?:备孕|怀孕|生娃|生孩子|育儿|亲子|婆媳|孝养)","normal":"(?:家庭|家人|父母|长辈|子女|孩子|亲戚|老人)","roles":["家人长辈","子女晚辈"]},
+    {"topic":"social","strong":"(?:贵人|小人|勾心斗角|流言|是非|团队关系)","normal":"(?:人际|社交|口碑|朋友|闺蜜|人脉)","qimenMatterIntent":"relationship"},
+    {"topic":"decision","strong":"(?:二选一|换赛道|去还是留|怎么选|选哪个)","normal":"(?:做决定|取舍|抉择|留城|定居|要不要)"},
+    {"topic":"ganqing","strong":"(?:复合|正缘|分手|暧昧|单身|离婚|暗恋|相亲|脱单|催婚|冷战|异地恋|烂桃花|领证|前任|婚恋)","normal":"(?:感情|婚姻|恋爱|伴侣|对象|已婚|桃花|结婚|表白|求婚|情感)","liuyaoCategory":"marriage","qimenMatterIntent":"relationship","roles":["伴侣对象"]},
+    {"topic":"caifu","strong":"(?:投资|股票|基金|炒股|负债|亏损|回本|分红|正财|偏财|现金流|副业变现)","normal":"(?:赚钱|生意|借款|欠款|买卖|收入|收益|发财|还款|涨薪|奖金|存款|理财|财运|贷款)","weak":"(?:财|钱)","liuyaoCategory":"wealth","qimenMatterIntent":"wealth"},
+    {"topic":"shiye","strong":"(?:跳槽|升职|求职|面试|创业|签单|晋升|裁员|转行|体制内|离职|升迁)","normal":"(?:工作|事业|职场|合作|合伙|老板|同事|调岗|换工|在职|副业|业绩|客户|项目|合伙人)","liuyaoCategory":"career","qimenMatterIntent":"career","roles":["职场合作方"]}
+  ],
+  "synastry": [
+    {"pattern":"(姻亲|婆媳|公婆|岳父|岳母|岳父母|亲家)","relationship":"inlaws"},
+    {"pattern":"(师生|导师|老师|学生|师徒|导学)","relationship":"mentor"},
+    {"pattern":"(上下级|同事|领导|下属|职场协作|上司)","relationship":"workplace"},
+    {"pattern":"(合伙|创业|商业合作|共事|投资|股东)","relationship":"career"},
+    {"pattern":"(亲子|育儿|子女|孩子|教育|养育)","relationship":"children"},
+    {"pattern":"(父母|长辈|孝养|照护)","relationship":"parents"},
+    {"pattern":"(同胞|手足|兄弟姐妹)","relationship":"siblings"},
+    {"pattern":"(友人|知己|朋友|闺蜜|同学|合住)","relationship":"friendship"},
+    {"pattern":"(合婚|恋爱|婚恋|夫妻|婚姻|伴侣|前任|复合|对象|磨合)","relationship":"marriage"},
+    {"pattern":"(通用综合|通用|综合互动|不限)","relationship":"general"}
+  ],
+  "relatives": {
+    "marriageMale": {"relative":"妻财","reason":"男占婚恋伴侣，依传统取妻财爻为主用神"},
+    "marriageFemale": {"relative":"官鬼","reason":"女占婚恋伴侣，依传统取官鬼爻为主用神"},
+    "elderRole": {"relative":"父母","reason":"所问对象为家人长辈，取父母爻为主用神"},
+    "childRole": {"relative":"子孙","reason":"所问对象为子女晚辈，取子孙爻为主用神"},
+    "childTopic": {"relative":"子孙","reason":"所问涉及备孕或子女晚辈，取子孙爻为主用神"},
+    "elderTopic": {"relative":"父母","reason":"所问涉及父母长辈，取父母爻为主用神"},
+    "colleague": {"relative":"兄弟","reason":"问平级合作或同事竞争，先察兄弟爻与应爻"},
+    "workplace": {"relative":"官鬼","reason":"问职场管理、上级或官方事务，取官鬼爻为主用神"},
+    "social": {"relative":"兄弟","reason":"问人际口舌或平辈贵人关系，先察兄弟爻与应爻"},
+    "academic": {"relative":"父母","reason":"问学业考试文书，取父母爻（印星文书）为主用神，兼看官鬼"},
+    "health": {"relative":"官鬼","reason":"问病症以官鬼为病机、子孙为医药，世爻为本人"},
+    "house": {"relative":"父母","reason":"问家宅以父母爻主屋宅安稳、子孙主兴旺"},
+    "wealth": {"relative":"妻财","reason":"求财投资以妻财为主用神、子孙为财源"},
+    "career": {"relative":"官鬼","reason":"求职升迁与官业以官鬼为主用神、父母为文书印信"}
+  }
+}

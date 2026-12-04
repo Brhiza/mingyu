@@ -29,8 +29,7 @@ function createSolarHorizonEvaluator(engine: Engine, latitude: number, longitude
   };
 }
 
-// Archived solver, used to verify snapshots produced before short nights were handled.
-function previousSolarDayNightArc(engine: Engine, jd: number, latitude: number, longitude: number) {
+function sampledSolarDayNightArc(engine: Engine, jd: number, latitude: number, longitude: number) {
   const phi = latitude * DEG, sinPhi = Math.sin(phi), cosPhi = Math.cos(phi);
   const horizon = createSolarHorizonEvaluator(engine, latitude, longitude);
   function refine(lo: number, hi: number, left: number, right: number) {
@@ -103,7 +102,7 @@ function previousSolarDayNightArc(engine: Engine, jd: number, latitude: number, 
 /** Bracket crossings between adjacent extrema so even a very short night has two distinct roots. */
 export function solarDayNightArc(engine: Engine, jd: number, latitude: number, longitude: number) {
   if (Math.abs(latitude) < 60) {
-    const fast = previousSolarDayNightArc(engine, jd, latitude, longitude);
+    const fast = sampledSolarDayNightArc(engine, jd, latitude, longitude);
     if (fast !== null) return fast;
   }
   const horizon = createSolarHorizonEvaluator(engine, latitude, longitude);
@@ -148,8 +147,8 @@ export function solarDayNightArc(engine: Engine, jd: number, latitude: number, l
   return { sunrise, start: start.at, end: end.at, isDay: start.rise };
 }
 
-export function solarPlanetaryHour(engine: Engine, jd: number, latitude: number, longitude: number, zone: CivilTimeZoneInput = {}, previousSolver = false) {
-  const arc = (previousSolver ? previousSolarDayNightArc : solarDayNightArc)(engine, jd, latitude, longitude);
+export function solarPlanetaryHour(engine: Engine, jd: number, latitude: number, longitude: number, zone: CivilTimeZoneInput = {}) {
+  const arc = solarDayNightArc(engine, jd, latitude, longitude);
   if (!arc || arc.sunrise === null) return null;
   const { start: anchor, end, sunrise, isDay } = arc;
   const span = (end - anchor) / 12;
@@ -168,53 +167,3 @@ export function solarPlanetaryHour(engine: Engine, jd: number, latitude: number,
   return Object.defineProperty(result, 'dayNightBasis', { enumerable: false, writable: false });
 }
 
-/** Pre-upgrade contiguous sunrise solver for verifying archived horary snapshots near polar transitions. */
-export function legacySolarPlanetaryHour(engine: Engine, jd: number, latitude: number, longitude: number) {
-  const horizon = createSolarHorizonEvaluator(engine, latitude, longitude);
-  function crossing(start: number, rise: boolean) {
-    const step = 1 / 48;
-    let previous = horizon(start);
-    for (let t = start + step; t <= start + 2; t += step) {
-      const current = horizon(t);
-      if (rise ? previous < 0 && current >= 0 : previous > 0 && current <= 0) {
-        let lo = t - step, hi = t, value = horizon(lo);
-        for (let i = 0; i < 45; i++) {
-          const mid = (lo + hi) / 2;
-          if (mid === lo || mid === hi) break;
-          const next = horizon(mid);
-          if (value * next <= 0) hi = mid;
-          else { lo = mid; value = next; }
-        }
-        return (lo + hi) / 2;
-      }
-      previous = current;
-    }
-    return null;
-  }
-  let sunrise = crossing(jd - 1, true);
-  if (sunrise === null || sunrise > jd) return null;
-  for (;;) {
-    const next = crossing(sunrise + 0.01, true);
-    if (next === null || next > jd) break;
-    sunrise = next;
-  }
-  const sunset = crossing(sunrise + 0.01, false);
-  if (sunset === null) return null;
-  const nextRise = crossing(sunset + 0.01, true);
-  if (nextRise === null) return null;
-  const isDay = jd < sunset;
-  const anchor = isDay ? sunrise : sunset;
-  const span = ((isDay ? sunset : nextRise) - anchor) / 12;
-  const index = Math.min(Math.floor((jd - anchor) / span), 11);
-  const hour = index + (isDay ? 0 : 12);
-  const dayRuler = dayRulers[Math.floor(sunrise + 1.5) % 7];
-  const start = anchor + index * span;
-  return {
-    ruler: chaldean[(chaldean.indexOf(dayRuler) + hour) % 7],
-    kind: isDay ? 'day' as const : 'night' as const,
-    hour: hour + 1,
-    dayRuler,
-    start,
-    end: start + span,
-  };
-}

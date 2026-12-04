@@ -1,0 +1,16 @@
+{
+  "definitions": ["none","single","split","tripleSplit","quadrupleSplit"],
+  "crossAngles": {"rightAngle":"右角度","juxtaposition":"并列","leftAngle":"左角度"},
+  "lifeReturns": {
+    "beforeBirth": "太阳回归：参考时刻早于出生，尚无个人太阳回归。",
+    "solar": "{year} 年太阳回归",
+    "design": "设计太阳回归",
+    "upcoming": "{year} 年回归前设计太阳入点",
+    "saturn": ["第一次土星回归","第二次土星回归"],
+    "uranus": "天王星对分",
+    "chiron": "凯龙星回归"
+  },
+  "school": {"heading":"解读流派","basisLabel":"体系依据"},
+  "noChannels": "- 无已定义通道（全开放反映者结构）",
+  "noCircuit": "回路平衡：无已定义通道。"
+}

@@ -1,7 +1,7 @@
-// Node.js 22.12+，无需安装依赖。结果保留在变量中，追问不会再次抽牌。
+// Node.js 22.15.0+，无需安装依赖。结果保留在变量中，追问不会再次抽牌。
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-const base = new URL(process.env.MINGYU_BASE_URL || 'http://127.0.0.1:18788');
+const base = new URL(process.env.MINGYU_BASE_URL || 'http://127.0.0.1:8787');
 if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password || base.search || base.hash) {
   throw new Error('MINGYU_BASE_URL 必须是不含账号、查询参数或片段的 HTTP(S) 地址。');
 }

@@ -1,3 +1,4 @@
+import tables from './flow-data.json';
 import { SolarDay } from 'tyme4ts';
 import { getSolarDayHourPillars, getSolarTerm, getSolarTermPillarsAt, getSolarTermTime } from '../calendar';
 import { getSolarDayNineStar, isSolarDayNineStarYangDun } from '../almanac/rules';
@@ -5,7 +6,7 @@ import { getBranchIndex, getMonthNineStar, getYearNineStar } from '../ganzhi-fou
 import { resolveCivilTime } from '../shared/civil-time';
 import { flyStars } from './foundation';
 
-const starNames = ['一白', '二黑', '三碧', '四绿', '五黄', '六白', '七赤', '八白', '九紫'];
+const starNames = tables.starNames;
 
 function annual(year: number) {
   const centerStar = getYearNineStar(year);

@@ -1,5 +1,11 @@
-import catalog from './prompt-catalog.json';
-import { almanacInput, astrolabeIndependentInput, bazhaiInput, baziZiweiIndependentInput, fortuneInput, horaryInput, humanDesignInput, liurenInput, liuyaoInput, mayaInput, mingluInput, qimenLifetimeInput, qizhengInput, residentialInput, runesInput, suyaoInput, vedicInput, xuankongInput, yapaiInput, ziweiCardsInput, ziweiIndependentInput, type Method } from './schema';
+import catalog from './prompt/prompt-catalog.json';
+import { NON_CLASSICS_METHODS } from './method-registry';
+import {
+  almanacInput, astrolabeIndependentInput, astrolabeSynastryIndependentInput, bazhaiInput, baziZiweiIndependentInput,
+  fortuneInput, horaryInput, humanDesignInput, liurenInput, liuyaoInput, mayaInput, methodPromptSchema, mingluInput, qimenLifetimeInput,
+  qizhengInput, residentialInput, runesInput, suyaoInput, vedicInput, xuankongInput, yapaiInput, ziweiCardsInput,
+  ziweiIndependentInput, ziweiSynastryIndependentInput, type Method,
+} from './schemas/index';
 import { baziTopicIds, baziTopics, baziSchoolIds, baziSchools } from './systems/bazi/prompt-options';
 import qizhengTopics from './systems/qizheng/prompt-topics.json';
 import { SYNASTRY_RELATIONSHIP_VALUES } from './systems/focus-presets';
@@ -8,6 +14,9 @@ const almanacPrompt = almanacInput.shape.prompt.unwrap().shape;
 const bazhaiPrompt = bazhaiInput.shape.prompt.unwrap().shape;
 const xuankongPrompt = xuankongInput.shape.prompt.unwrap().shape;
 const residentialPrompt = residentialInput.shape.prompt.unwrap().shape;
+const ziweiPrompt = ziweiIndependentInput.shape.prompt.unwrap().shape;
+const ziweiSynastryPrompt = ziweiSynastryIndependentInput.shape.prompt.unwrap().shape;
+const astrolabeSynastryPrompt = astrolabeSynastryIndependentInput.shape.prompt.unwrap().shape;
 const astrolabePrompt = astrolabeIndependentInput.shape.prompt.unwrap().shape;
 const astrolabeFlow = astrolabeIndependentInput.shape.flow.unwrap().shape;
 const vedicPrompt = vedicInput.shape.prompt.unwrap().shape;
@@ -42,11 +51,11 @@ const promptCatalog = {
   'qizheng-range': { ...qizhengTopics, scopeIds: qizhengPrompt.scope.unwrap().options, eventDetail: qizhengPrompt.eventDetail.unwrap().options, schools: qizhengPrompt.schools.unwrap().element.options, includeClassics: true, defaultScope: 'natal', note: '逐秒分页比较本命及可选流曜时点；提供 flow 时默认 full。范围上限两小时，按 nextCursor 续取全部页面；周期事件须显式启用并缩小分页。includeStarMeanings 可附未校核的项目整理取象。' },
   qizheng: { ...qizhengTopics, scopeIds: qizhengPrompt.scope.unwrap().options, eventDetail: qizhengPrompt.eventDetail.unwrap().options, schools: qizhengPrompt.schools.unwrap().element.options, includeClassics: true, defaultScope: 'natal', note: '本命包含神煞、恩难、命宫宿度、十干化曜及日月天文资料；提供 flow 时默认 full，可用 periodEvents 启用周期事件。includeStarMeanings 可附未校核的项目整理取象；行限提供洞微百岁定式参考，实测交限岁数未作唯一裁定。' },
   'bazi-ziwei': { topics: baziZiweiPrompt.topic.unwrap().options, detailLevels: baziZiweiPrompt.detailLevel.unwrap().options, baziSchools: baziZiweiPrompt.baziSchools.unwrap().element.options, ziweiSchools: baziZiweiPrompt.ziweiSchools.unwrap().element.options, note: 'MCP/API 合参范围为八字与紫微。未知时辰按两盘时间交集比较。网页多术数合参可另选星盘、印占、宿曜、人类图等体系。' },
-  'ziwei-synastry': { relationships: [...SYNASTRY_RELATIONSHIP_VALUES], schools: ['sanhe', 'feixing', 'sihua', 'zhongzhou'], detailModes: ['compact', 'full'], note: '本命同支叠宫与生年四化跨盘定位；可比较全部出生时段候选，变化事实按 comparisonPage 分页。' },
-  'ziwei': { topicIds: ziweiIndependentInput.shape.prompt.unwrap().shape.topic.unwrap().options, schools: ['sanhe', 'feixing', 'sihua', 'zhongzhou'], scopes: ['origin', 'full', 'decadal', 'yearly', 'monthly', 'daily', 'hourly', 'age'], note: '支持精确出生、民用时辰或未知时辰；选择运限须提供不早于全部候选的 referenceTime，可用 candidateIndex 聚焦候选。' },
+  'ziwei-synastry': { relationships: [...SYNASTRY_RELATIONSHIP_VALUES], schools: ziweiSynastryPrompt.schools.unwrap().element.options, detailModes: ['compact', 'full'], note: '本命同支叠宫与生年四化跨盘定位；可比较全部出生时段候选，变化事实按 comparisonPage 分页。' },
+  'ziwei': { topicIds: ziweiPrompt.topic.unwrap().options, schools: ziweiPrompt.schools.unwrap().element.options, scopes: ['origin', 'full', 'decadal', 'yearly', 'monthly', 'daily', 'hourly', 'age'], note: '支持精确出生、民用时辰或未知时辰；选择运限须提供不早于全部候选的 referenceTime，可用 candidateIndex 聚焦候选。' },
   'astrolabe-range': { topicIds: astrolabePrompt.topic.unwrap().options, schools: astrolabePrompt.schools.unwrap().element.options, eventDetail: astrolabePrompt.eventDetail.unwrap().options, note: '出生时间逐秒分页；本命每页最多 20 秒，推运最多 2 秒，周期事件每页 1 秒且周期页为 1 日；出生与周期游标分别续取。' },
   'astrolabe': { topicIds: astrolabePrompt.topic.unwrap().options, schools: astrolabePrompt.schools.unwrap().element.options, eventDetail: astrolabePrompt.eventDetail.unwrap().options, techniques: astrolabeFlow.techniques.unwrap().element.options, firdariaSchools: astrolabeFlow.firdariaSchool.unwrap().options, periodEventKinds: ['transit_aspect', 'sky_aspect', 'station', 'sign_ingress', 'house_ingress', 'moon_phase', 'eclipse'], note: '本命及指定时点推运（含行运、返照、次限、太阳弧、年月小限、黄道释放、星图地理摘要、法达星限）；可指定太阳返照地点，可选四颗小行星和最多 7 日一页的周期扫描；出生范围使用 astrolabe-range。' },
-  'astrolabe-synastry': { schools: ['modern', 'traditional', 'hellenistic', 'timing'], note: '双人本命盘、五种跨盘相位、双向落宫、传统接纳互溶、组合中点盘、Davison 时空盘与双人马克思盘；referenceTime 支持双人行运参考，syncYears 支持双人年度同步运限。' },
+  'astrolabe-synastry': { schools: astrolabeSynastryPrompt.schools.unwrap().element.options, note: '双人本命盘、五种跨盘相位、双向落宫、传统接纳互溶、组合中点盘、Davison 时空盘与双人马克思盘；referenceTime 支持双人行运参考，syncYears 支持双人年度同步运限。' },
   vedic: { topicIds: vedicPrompt.topic.unwrap().options, schools: vedicPrompt.schools.unwrap().element.options, ayanamsas: ['lahiri', 'raman', 'krishnamurti', 'fagan_bradley', 'yukteshwar'], includeClassics: true, note: '印度占星 D1/D9/D10、月宿与大运。独立 MCP/API 提供 birth2 时计算八部合婚与火星煞互抵。网页综合合盘（multi-compat）可汇总印占与其他双人体系。' },
   suyao: { schools: suyaoPrompt.schools.unwrap().element.options, includeClassics: true, note: '《宿曜经》二十七宿：支持单人农历查表宿与天文恒星真宿双口径对照、七曜与二十八宿值日、以及双人三九秘法（安坏/荣亲/危成/友衰/业胎）。' },
   'human-design': { schools: humanDesignPrompt.schools.unwrap().element.options, note: '人类图输出 9 大中心、36 通道、类型、权威、人生角色与 PHS 变量。独立 MCP/API 的 referenceTime 指定过境与太阳回归时刻，birth2 启用双人合图。网页可将其纳入综合合盘或多术数合参。' },
@@ -61,8 +70,15 @@ const promptCatalog = {
   ...catalog,
   liuyao: { ...catalog.liuyao, liuyaoTemplate: liuyaoInput.shape.prompt.unwrap().shape.liuyaoTemplate.unwrap().options },
   liuren: { ...catalog.liuren, liurenTemplate: liurenInput.shape.prompt.unwrap().shape.liurenTemplate.unwrap().options },
-};
+} satisfies Record<Method, unknown>;
+
+function catalogEntry(method: Method) {
+  const entry = promptCatalog[method];
+  const promptShape = methodPromptSchema(method)?.unwrap().shape;
+  const supportsClassics = !NON_CLASSICS_METHODS.has(method) && Boolean(promptShape && 'includeClassics' in promptShape);
+  return supportsClassics && !('includeClassics' in entry) ? { ...entry, includeClassics: true as const } : entry;
+}
 
 export function getPromptCatalog(enabled: readonly Method[]) {
-  return Object.fromEntries(enabled.map((method) => [method, promptCatalog[method]]));
+  return Object.fromEntries(enabled.map((method) => [method, catalogEntry(method)]));
 }

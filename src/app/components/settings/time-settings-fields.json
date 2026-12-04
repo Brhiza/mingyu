@@ -1,0 +1,65 @@
+{
+  "time": {
+    "defaultDivinationTimeMode": { "label": "占卜默认时间", "options": [
+      {"value": "current", "label": "当前此刻"},
+      {"value": "custom", "label": "自定义时间"}
+    ] },
+    "defaultTimeStandard": { "label": "默认时间制式", "options": [
+      {"value": "beijing", "label": "北京时间"},
+      {"value": "true-solar", "label": "真太阳时"}
+    ] }
+  },
+  "casting": {
+    "liuyaoDefaultMethod": { "label": "六爻起卦", "options": [
+      {"value": "coins", "label": "手动摇三钱"},
+      {"value": "yarrow", "label": "蓍草起卦"},
+      {"value": "time", "label": "自动按时间"},
+      {"value": "manual", "label": "手动指定卦象"}
+    ] },
+    "meihuaDefaultMethod": { "label": "梅花易数", "options": [
+      {"value": "number", "label": "数字报数"},
+      {"value": "time", "label": "自动按时间"},
+      {"value": "character", "label": "测字起卦"},
+      {"value": "sound", "label": "声音起卦"},
+      {"value": "direction", "label": "方位起卦"}
+    ] },
+    "jinkoujueDefaultMethod": { "label": "金口诀", "options": [
+      {"value": "time", "label": "自动按时间"},
+      {"value": "random", "label": "随机地分"},
+      {"value": "number", "label": "数字报数"},
+      {"value": "branch", "label": "手动点选地分"}
+    ] },
+    "tarotDefaultDrawMode": { "label": "塔罗抽牌", "options": [
+      {"value": "random", "label": "自动随机抽取"},
+      {"value": "interactive", "label": "手动洗牌抽牌"},
+      {"value": "manual", "label": "手动自选牌面"}
+    ] },
+    "tarotReversalMode": { "label": "塔罗逆位概率", "options": [
+      {"value": "realistic", "label": "约 30% 逆位"},
+      {"value": "balanced", "label": "50% 对半"},
+      {"value": "upright-only", "label": "仅正位"}
+    ] },
+    "lenormandDefaultDrawMode": { "label": "雷诺曼抽牌", "options": [
+      {"value": "random", "label": "自动随机抽取"},
+      {"value": "interactive", "label": "手动洗牌抽牌"},
+      {"value": "manual", "label": "手动自选牌面"}
+    ] },
+    "ssgwDefaultMode": { "label": "三山国王灵签", "options": [
+      {"value": "interactive", "label": "手动摇签筒"},
+      {"value": "random", "label": "自动一键求签"},
+      {"value": "manual", "label": "手动指定签号"}
+    ] },
+    "kongmingDefaultMode": { "label": "诸葛神数", "options": [
+      {"value": "random", "label": "自动摇钱起卦"},
+      {"value": "manual", "label": "手动三字 / 报数"}
+    ] },
+    "qimenDefaultMethod": { "label": "奇门盘式", "options": [
+      {"value": "zhuanpan", "label": "转盘奇门"},
+      {"value": "feipan", "label": "飞盘奇门"}
+    ] },
+    "xiaoliurenDefaultRule": { "label": "小六壬掌诀", "options": [
+      {"value": "common", "label": "六宫通行版"},
+      {"value": "duoneng", "label": "九宫《多能鄙事》版"}
+    ] }
+  }
+}

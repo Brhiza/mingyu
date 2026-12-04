@@ -2,7 +2,7 @@ import * as React from 'react';
 import { BookOpen, Search, Sparkles } from 'lucide-react';
 import { createAsyncGeneration } from '../../lib/async-generation';
 import { runCalculateInBackground } from '../../workers/calc-runner';
-import { Button, Card, CopyButton, Input, SegmentedTabs, Select } from '../../components/ui';
+import { Button, Card, CopyButton, Input, SegmentedTabs, Select } from '../../components/ui/index';
 
 type ZhouyiMode = 'hexagram' | 'search' | 'wings';
 
@@ -91,256 +91,119 @@ export function ZhouyiLookupPanel({ onOpenInResult }: ZhouyiLookupPanelProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const result = lookup?.response;
-  const promptText = result?.prompt?.text ?? '';
-  const dataResult = result?.data?.result;
-  const hexagram = dataResult?.kind === 'hexagram' ? (dataResult.hexagram as Record<string, unknown>) : null;
-  const searchItems =
-    dataResult?.kind === 'search' && Array.isArray(dataResult.items)
-      ? (dataResult.items as Array<{
-          id: number;
-          name: string;
-          matches: Array<{ field: string; excerpt: string }>;
-        }>)
-      : null;
-  const wingItems =
-    dataResult?.kind === 'wings' && Array.isArray(dataResult.items)
-      ? (dataResult.items as Array<{ wing: string; chapter: string; title: string; text: string }>)
-      : null;
+  const promptText = lookup?.response.prompt?.text ?? '';
+  const fields = {
+    hexagram: <>
+      {renderTextField({ label: '卦名或卦序（1–64）', placeholder: '例如：乾、坤、既济，或数字 1–64', value: hexQuery, onChange: setHexQuery })}
+      {renderChoiceField({ label: '指定爻位（可选 1–6）', value: lineNum, onChange: setLineNum, options: lineOptions })}
+    </>,
+    search: renderTextField({ label: '经文关键词', placeholder: '例如：天行健、潜龙勿用、元亨利贞', value: searchText, onChange: setSearchText }),
+    wings: <>
+      {renderChoiceField({ label: '选择传文', value: wingName, options: WING_OPTIONS, onChange: setWingName })}
+      {renderTextField({ label: '传文关键词（可选）', placeholder: '输入关键词筛选传文片段', value: wingText, onChange: setWingText })}
+    </>,
+  };
+  return <div className="grid gap-4">
+    <Card className="grid gap-3.5 p-4 sm:p-5">
+      <div className="grid gap-1.5">
+        <span className="text-xs font-bold text-foreground">检索模式</span>
+        <SegmentedTabs value={mode} onValueChange={(next) => { setMode(next); setError(null); }}
+          options={[{ id: 'hexagram', label: '按卦名 / 卦序查全卦' }, { id: 'search', label: '经文关键词检索' }, { id: 'wings', label: '十翼传文浏览' }]} />
+      </div>
+      {mode === 'search' ? fields.search : <div className="grid gap-3 sm:grid-cols-2">{fields[mode]}</div>}
+      {renderTextField({ label: '附带解读问题（可选）', placeholder: '例如：这句卦辞对当下做决定有什么启发？', value: question, onChange: setQuestion })}
+      {error && <div className="workspace-ui-form-error">{error}</div>}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="primary" size="md" onClick={() => void runQuery()} disabled={loading}>
+          <Search className="size-4" />{loading ? '查询中…' : '查询经文'}
+        </Button>
+        {promptText && <CopyButton variant="secondary" size="md" text={promptText} label="复制提示词" copiedLabel="已复制" />}
+        {lookup && onOpenInResult && <Button variant="secondary" size="md" onClick={() => onOpenInResult(lookup.payload, lookup.response)}>
+          <Sparkles className="size-4" /><span>深度解读</span>
+        </Button>}
+      </div>
+    </Card>
+    <LookupResults result={lookup?.response.data?.result} onSelect={(id) => {
+      setMode('hexagram');
+      setHexQuery(String(id));
+      setLineNum('');
+    }} />
+  </div>;
+}
 
-  return (
-    <div className="grid gap-4">
-      <Card className="grid gap-3.5 p-4 sm:p-5">
-        <div className="grid gap-1.5">
-          <span className="text-xs font-bold text-[var(--text-strong)]">检索模式</span>
-          <SegmentedTabs
-            value={mode}
-            onValueChange={(next) => {
-              setMode(next);
-              setError(null);
-            }}
-            options={[
-              { id: 'hexagram', label: '按卦名 / 卦序查全卦' },
-              { id: 'search', label: '经文关键词检索' },
-              { id: 'wings', label: '十翼传文浏览' },
-            ]}
-          />
+const lineOptions = [
+  { value: '', label: '查看全卦六爻' },
+  ...['初', '二', '三', '四', '五', '上'].map((name, index) => ({
+    value: String(index + 1), label: `${name}爻（第 ${index + 1} 爻）`,
+  })),
+];
+const fieldClass = 'grid gap-1.5 text-xs font-bold text-foreground';
+const resultTile = 'rounded-xl border border-border bg-muted px-3 py-2.5 text-sm';
+type FieldProps = { label: string; value: string; onChange: (value: string) => void };
+
+function renderTextField({ label, value, onChange, placeholder }: FieldProps & { placeholder: string }) {
+  return <label className={fieldClass}>{label}
+    <Input value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} />
+  </label>;
+}
+
+function renderChoiceField({ label, value, onChange, options }: FieldProps & { options: readonly { value: string; label: string }[] }) {
+  return <label className={fieldClass}>{label}
+    <Select value={value} onChange={(event) => onChange(event.target.value)}>
+      {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+    </Select>
+  </label>;
+}
+
+function LookupResults({ result, onSelect }: { result?: Record<string, unknown>; onSelect: (id: number) => void }) {
+  if (result?.kind === 'hexagram' && result.hexagram) {
+    const hex = result.hexagram as Record<string, unknown>;
+    const summary = [['卦辞', hex.guaCi], ['彖辞', hex.tuanCi], ['大象', hex.daXiang], ...(hex.wenYan ? [['文言', hex.wenYan]] : [])];
+    return <Card className="grid gap-3 p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+        <h3 className="m-0 flex items-center gap-2 text-base font-bold text-foreground">
+          <BookOpen className="size-4 text-primary" />
+          <span>{`第 ${String(hex.id)} 卦 · ${String(hex.name)}（上${String(hex.upper)}下${String(hex.lower)}）`}</span>
+        </h3>
+        <span className="text-xs text-muted-foreground">{String(hex.palace)}</span>
+      </div>
+      {summary.map(([label, value], index) => <p key={index} className={index === 0 ? 'text-sm leading-relaxed text-foreground' : 'text-sm leading-relaxed text-content-secondary'}>
+        <strong>{String(label)}：</strong>{String(value ?? '')}
+      </p>)}
+      {Array.isArray(hex.yaos) && <div className="grid gap-2 pt-1">
+        {(hex.yaos as Array<{ positionName: string; yaoCi: string; xiaoXiang: string }>).map((line) => <div key={line.positionName} className={resultTile}>
+          <div className="font-semibold text-foreground">{line.positionName}：{line.yaoCi}</div>
+          <div className="mt-0.5 text-xs text-muted-foreground">小象：{line.xiaoXiang}</div>
+        </div>)}
+      </div>}
+    </Card>;
+  }
+  if (!Array.isArray(result?.items)) return null;
+  const count = String(result.total ?? result.items.length);
+  if (result.kind === 'search') {
+    const items = result.items as Array<{ id: number; name: string; matches: Array<{ field: string; excerpt: string }> }>;
+    return <Card className="grid gap-2.5 p-4 sm:p-5">
+      <h3 className="text-sm font-bold text-foreground">检索结果（共 {count} 卦命中）</h3>
+      {!items.length && <p className="text-sm text-muted-foreground">未找到包含该关键词的经文。</p>}
+      {items.map((item) => <div key={item.id} className={resultTile}>
+        <div className="flex items-center justify-between gap-2">
+          <strong className="text-foreground">第 {item.id} 卦 · {item.name}</strong>
+          <button type="button" className="cursor-pointer text-xs font-semibold text-primary hover:underline"
+            onClick={() => onSelect(item.id)}>查看全卦 →</button>
         </div>
-
-        {mode === 'hexagram' ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="grid gap-1.5 text-xs font-bold text-[var(--text-strong)]">
-              <span>卦名或卦序（1–64）</span>
-              <Input
-                value={hexQuery}
-                placeholder="例如：乾、坤、既济，或数字 1–64"
-                onChange={(e) => setHexQuery(e.target.value)}
-              />
-            </label>
-            <label className="grid gap-1.5 text-xs font-bold text-[var(--text-strong)]">
-              <span>指定爻位（可选 1–6）</span>
-              <Select
-                value={lineNum}
-                onChange={(e) => setLineNum(e.target.value)}
-              >
-                <option value="">查看全卦六爻</option>
-                <option value="1">初爻（第 1 爻）</option>
-                <option value="2">二爻（第 2 爻）</option>
-                <option value="3">三爻（第 3 爻）</option>
-                <option value="4">四爻（第 4 爻）</option>
-                <option value="5">五爻（第 5 爻）</option>
-                <option value="6">上爻（第 6 爻）</option>
-              </Select>
-            </label>
-          </div>
-        ) : null}
-
-        {mode === 'search' ? (
-          <label className="grid gap-1.5 text-xs font-bold text-[var(--text-strong)]">
-            <span>经文关键词</span>
-            <Input
-              value={searchText}
-              placeholder="例如：天行健、潜龙勿用、元亨利贞"
-              onChange={(e) => setSearchText(e.target.value)}
-            />
-          </label>
-        ) : null}
-
-        {mode === 'wings' ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="grid gap-1.5 text-xs font-bold text-[var(--text-strong)]">
-              <span>选择传文</span>
-              <Select
-                value={wingName}
-                onChange={(e) => setWingName(e.target.value)}
-              >
-                {WING_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </Select>
-            </label>
-            <label className="grid gap-1.5 text-xs font-bold text-[var(--text-strong)]">
-              <span>传文关键词（可选）</span>
-              <Input
-                value={wingText}
-                placeholder="输入关键词筛选传文片段"
-                onChange={(e) => setWingText(e.target.value)}
-              />
-            </label>
-          </div>
-        ) : null}
-
-        <label className="grid gap-1.5 text-xs font-bold text-[var(--text-strong)]">
-          <span>附带解读问题（可选）</span>
-          <Input
-            value={question}
-            placeholder="例如：这句卦辞对当下做决定有什么启发？"
-            onChange={(e) => setQuestion(e.target.value)}
-          />
-        </label>
-
-        {error ? <div className="workspace-ui-form-error">{error}</div> : null}
-
-        <div className="flex flex-wrap gap-2">
-          <Button variant="primary" size="md" onClick={() => void runQuery()} disabled={loading}>
-            <Search className="h-4 w-4" />
-            <span>{loading ? '查询中…' : '查询经文'}</span>
-          </Button>
-          {promptText ? (
-            <CopyButton
-              variant="secondary"
-              size="md"
-              text={promptText}
-              label="复制提示词"
-              copiedLabel="已复制"
-            />
-          ) : null}
-          {lookup && onOpenInResult ? (
-            <Button
-              variant="secondary"
-              size="md"
-              onClick={() => onOpenInResult(lookup.payload, lookup.response)}
-            >
-              <Sparkles className="h-4 w-4" />
-              <span>深度解读</span>
-            </Button>
-          ) : null}
+        <div className="mt-1 grid gap-1 text-xs text-content-secondary">
+          {item.matches.map(({ field, excerpt }, index) => <div key={index}><span className="font-medium text-foreground">{field}：</span>{excerpt}</div>)}
         </div>
-      </Card>
-
-      {hexagram ? (
-        <Card className="grid gap-3 p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-soft)] pb-2.5">
-            <h3 className="m-0 flex items-center gap-2 text-base font-bold text-[var(--text-strong)]">
-              <BookOpen className="h-4 w-4 text-[var(--accent)]" />
-              <span>
-                第 {String(hexagram.id)} 卦 · {String(hexagram.name)}（上{String(hexagram.upper)}下
-                {String(hexagram.lower)}）
-              </span>
-            </h3>
-            <span className="text-xs text-[var(--text-muted)]">{String(hexagram.palace)}</span>
-          </div>
-          <p className="m-0 text-sm leading-relaxed text-[var(--text-strong)]">
-            <strong>卦辞：</strong>
-            {String(hexagram.guaCi ?? '')}
-          </p>
-          <p className="m-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-            <strong>彖辞：</strong>
-            {String(hexagram.tuanCi ?? '')}
-          </p>
-          <p className="m-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-            <strong>大象：</strong>
-            {String(hexagram.daXiang ?? '')}
-          </p>
-          {hexagram.wenYan ? (
-            <p className="m-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-              <strong>文言：</strong>
-              {String(hexagram.wenYan)}
-            </p>
-          ) : null}
-          {Array.isArray(hexagram.yaos) ? (
-            <div className="grid gap-2 pt-1">
-              {(hexagram.yaos as Array<{ positionName: string; yaoCi: string; xiaoXiang: string }>).map(
-                (y) => (
-                  <div
-                    key={y.positionName}
-                    className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] px-3 py-2 text-sm"
-                  >
-                    <div className="font-semibold text-[var(--text-strong)]">
-                      {y.positionName}：{y.yaoCi}
-                    </div>
-                    <div className="mt-0.5 text-xs text-[var(--text-muted)]">小象：{y.xiaoXiang}</div>
-                  </div>
-                ),
-              )}
-            </div>
-          ) : null}
-        </Card>
-      ) : null}
-
-      {searchItems ? (
-        <Card className="grid gap-2.5 p-4 sm:p-5">
-          <h3 className="m-0 text-sm font-bold text-[var(--text-strong)]">
-            检索结果（共 {String(dataResult?.total ?? searchItems.length)} 卦命中）
-          </h3>
-          {searchItems.length === 0 ? (
-            <p className="m-0 text-sm text-[var(--text-muted)]">未找到包含该关键词的经文。</p>
-          ) : (
-            searchItems.map((item) => (
-              <div
-                key={item.id}
-                className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] px-3 py-2.5 text-sm"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <strong className="text-[var(--text-strong)]">
-                    第 {item.id} 卦 · {item.name}
-                  </strong>
-                  <button
-                    type="button"
-                    className="cursor-pointer border-0 bg-transparent text-xs font-semibold text-[var(--accent)] hover:underline"
-                    onClick={() => {
-                      setMode('hexagram');
-                      setHexQuery(String(item.id));
-                      setLineNum('');
-                    }}
-                  >
-                    查看全卦 →
-                  </button>
-                </div>
-                <div className="mt-1 grid gap-1 text-xs text-[var(--text-secondary)]">
-                  {item.matches.map((m, idx) => (
-                    <div key={idx}>
-                      <span className="font-medium text-[var(--text-strong)]">{m.field}：</span>
-                      {m.excerpt}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))
-          )}
-        </Card>
-      ) : null}
-
-      {wingItems ? (
-        <Card className="grid gap-2.5 p-4 sm:p-5">
-          <h3 className="m-0 text-sm font-bold text-[var(--text-strong)]">
-            十翼原文（共 {String(dataResult?.total ?? wingItems.length)} 节）
-          </h3>
-          {wingItems.map((item, idx) => (
-            <div
-              key={idx}
-              className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] px-3 py-2.5 text-sm"
-            >
-              <div className="text-xs font-bold text-[var(--accent-strong)]">
-                {item.wing} · {item.chapter} · {item.title}
-              </div>
-              <p className="m-0 mt-1 leading-relaxed text-[var(--text-strong)]">{item.text}</p>
-            </div>
-          ))}
-        </Card>
-      ) : null}
-    </div>
-  );
+      </div>)}
+    </Card>;
+  }
+  if (result.kind !== 'wings') return null;
+  const items = result.items as Array<{ wing: string; chapter: string; title: string; text: string }>;
+  return <Card className="grid gap-2.5 p-4 sm:p-5">
+    <h3 className="text-sm font-bold text-foreground">十翼原文（共 {count} 节）</h3>
+    {items.map((item, index) => <div key={index} className={resultTile}>
+      <div className="text-xs font-bold text-primary-strong">{item.wing} · {item.chapter} · {item.title}</div>
+      <p className="mt-1 leading-relaxed text-foreground">{item.text}</p>
+    </div>)}
+  </Card>;
 }

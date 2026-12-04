@@ -1,3 +1,6 @@
+import { kvLines } from './shared/declarative';
+import { MUTAGEN_LABELS } from './ziwei/constants';
+
 type FlyingPalace = {
   index?: number;
   name: string;
@@ -14,7 +17,7 @@ type ScopeFlyingPalace = Omit<FlyingPalace, 'flyingTransformations'> & { index: 
 /** 按当前运限四化星名定位本命物理宫位及该层动态宫名。 */
 export function locateScopeMutagens(palaces: readonly NatalPalace[], layer: ScopeLayer) {
   if (layer.mutagen.length !== 4 || layer.palaceNames.length !== 12) throw new Error(`紫微${layer.name}四化或宫序数据不完整。`);
-  return (['禄', '权', '科', '忌'] as const).map((mutagen, index) => {
+  return MUTAGEN_LABELS.map((mutagen, index) => {
     const star = layer.mutagen[index];
     const matches = palaces.filter((palace) => [...palace.majorStars, ...palace.minorStars].some((item) => item.name === star));
     if (matches.length !== 1) throw new Error(`紫微${layer.name}化${mutagen}${star}落宫无法确认。`);
@@ -60,16 +63,12 @@ export function buildScopePalaceFlying(palaces: readonly ScopeFlyingPalace[], pa
 
 /** 同一本命宫干飞化按运限宫序重新标注，不另起宫干或计算流曜飞化。 */
 export function formatScopeFlying(palaces: readonly ScopeFlyingPalace[], palaceNames: readonly string[]) {
-  if (palaces.length !== 12 || palaceNames.length !== 12 || new Set(palaceNames).size !== 12) throw new Error('紫微运限宫序数据不完整。');
-  return palaces.map((palace) => {
-    const source = palaceNames[palace.index];
-    if (!source || palace.flyingTransformations.length !== 4) throw new Error('紫微运限来源宫位资料不完整。');
-    const targets = palace.flyingTransformations.map((item) => {
-      const target = palaceNames[item.targetIndex];
-      if (!target) throw new Error('紫微运限飞化目标宫位缺失。');
-      return `化${item.mutagen}${item.star}→${target}（本命${item.targetName}·${item.targetBranch}${item.relation === 'self' ? '，自化' : item.relation === 'opposite' ? '，对宫' : ''}）`;
+  return buildScopePalaceFlying(palaces, palaceNames).map((palace) => {
+    const targets = palace.transformations.map((item) => {
+      const relation = item.relation === 'self' ? '，自化' : item.relation === 'opposite' ? '，对宫' : '';
+      return `化${item.mutagen}${item.star}→${item.targetScopePalace}（本命${item.targetNatalPalace}·${item.targetBranch}${relation}）`;
     });
-    return `${source}（本命${palace.name}·${palace.earthlyBranch}，${palace.heavenlyStem}干）：${targets.join('；')}`;
+    return `${palace.scopePalace}（本命${palace.natalPalace}·${palace.earthlyBranch}，${palace.heavenlyStem}干）：${targets.join('；')}`;
   }).join('\n');
 }
 
@@ -203,107 +202,60 @@ export function buildThreeTierMutagenOverlay(
       }
     }
   }
-  for (const item of decadalPlacements ?? []) {
-    addHit(item.targetIndex, {
-      tier: '大限',
-      mutagen: item.mutagen,
-      star: item.star,
-      scopePalace: item.scopePalace,
-    });
-  }
-  for (const item of yearlyPlacements ?? []) {
-    addHit(item.targetIndex, {
-      tier: '流年',
-      mutagen: item.mutagen,
-      star: item.star,
-      scopePalace: item.scopePalace,
-    });
+  const scopes = [['大限', decadalPlacements], ['流年', yearlyPlacements]] as const;
+  for (const [tier, placements] of scopes) {
+    for (const { targetIndex, mutagen, star, scopePalace } of placements ?? []) {
+      addHit(targetIndex, { tier, mutagen, star, scopePalace });
+    }
   }
 
   const results: ThreeTierOverlayItem[] = [];
   const fmtHit = (h: ThreeTierMutagenHit) =>
     `${h.tier}化${h.mutagen}${h.star}${h.scopePalace ? `(${h.tier}${h.scopePalace})` : ''}`;
 
-  for (const p of palaces) {
-    const hits = buckets.get(p.index) ?? [];
-    if (hits.length < 2) continue;
-    const distinctTiers = new Set(hits.map((h) => h.tier));
-    const opp = palaces[(p.index + 6) % 12]!;
-    const luHits = hits.filter((h) => h.mutagen === '禄');
-    const jiHits = hits.filter((h) => h.mutagen === '忌');
-    const qkHits = hits.filter((h) => h.mutagen === '权' || h.mutagen === '科');
+  const describeHits = (hits: ThreeTierMutagenHit[]) => hits.map(fmtHit).join('＋');
+  const tiers = (hits: ThreeTierMutagenHit[]) => new Set(hits.map(({ tier }) => tier)).size;
+  const palaceLabel = (palace: NatalPalace) => `本命${palace.name}（${palace.earthlyBranch}）`;
+  const emit = (palace: NatalPalace, opposite: NatalPalace, kind: ThreeTierOverlayItem['kind'],
+    label: string, hits: ThreeTierMutagenHit[], detail: string) => results.push({
+    palaceIndex: palace.index, natalPalace: palace.name, earthlyBranch: palace.earthlyBranch,
+    oppositeNatalPalace: opposite.name, kind, label, hits, detail,
+  });
 
-    if (distinctTiers.size >= 2 && jiHits.length >= 2) {
-      results.push({
-        palaceIndex: p.index,
-        natalPalace: p.name,
-        earthlyBranch: p.earthlyBranch,
-        oppositeNatalPalace: opp.name,
-        kind: 'multi-ji',
-        label: jiHits.length >= 3 ? '三忌叠冲' : '双忌叠冲',
-        hits: jiHits,
-        detail: `本命${p.name}（${p.earthlyBranch}）叠见${jiHits.map(fmtHit).join('＋')}，直冲对宫本命${opp.name}`,
-      });
+  for (const palace of palaces) {
+    const hits = buckets.get(palace.index) ?? [];
+    if (hits.length < 2) continue;
+    const opposite = palaces[(palace.index + 6) % 12]!;
+    const lu = hits.filter(({ mutagen }) => mutagen === '禄');
+    const ji = hits.filter(({ mutagen }) => mutagen === '忌');
+    const authority = hits.filter(({ mutagen }) => mutagen === '权' || mutagen === '科');
+    const prefix = palaceLabel(palace);
+    const stacks = [
+      { hits: ji, kind: 'multi-ji', labels: ['双忌叠冲', '三忌叠冲'], effect: '直冲' },
+      { hits: lu, kind: 'multi-lu', labels: ['双禄叠加', '三禄聚焦'], effect: '照耀' },
+    ] as const;
+    for (const stack of stacks) {
+      if (tiers(hits) < 2 || stack.hits.length < 2) continue;
+      emit(palace, opposite, stack.kind, stack.labels[stack.hits.length >= 3 ? 1 : 0], stack.hits,
+        `${prefix}叠见${describeHits(stack.hits)}，${stack.effect}对宫本命${opposite.name}`);
     }
-    if (distinctTiers.size >= 2 && luHits.length >= 2) {
-      results.push({
-        palaceIndex: p.index,
-        natalPalace: p.name,
-        earthlyBranch: p.earthlyBranch,
-        oppositeNatalPalace: opp.name,
-        kind: 'multi-lu',
-        label: luHits.length >= 3 ? '三禄聚焦' : '双禄叠加',
-        hits: luHits,
-        detail: `本命${p.name}（${p.earthlyBranch}）叠见${luHits.map(fmtHit).join('＋')}，照耀对宫本命${opp.name}`,
-      });
+    if (lu.length && ji.length) {
+      const both = [...lu, ...ji];
+      emit(palace, opposite, 'lu-ji-clash', '禄忌交战', both,
+        `${prefix}同宫见${describeHits(both)}（先得后耗/得失并存，波及对宫${opposite.name}）`);
     }
-    if (luHits.length >= 1 && jiHits.length >= 1) {
-      const both = [...luHits, ...jiHits];
-      results.push({
-        palaceIndex: p.index,
-        natalPalace: p.name,
-        earthlyBranch: p.earthlyBranch,
-        oppositeNatalPalace: opp.name,
-        kind: 'lu-ji-clash',
-        label: '禄忌交战',
-        hits: both,
-        detail: `本命${p.name}（${p.earthlyBranch}）同宫见${both.map(fmtHit).join('＋')}（先得后耗/得失并存，波及对宫${opp.name}）`,
-      });
-    }
-    if (distinctTiers.size >= 2 && qkHits.length >= 2 && new Set(qkHits.map((h) => h.tier)).size >= 2) {
-      results.push({
-        palaceIndex: p.index,
-        natalPalace: p.name,
-        earthlyBranch: p.earthlyBranch,
-        oppositeNatalPalace: opp.name,
-        kind: 'quan-ke-boost',
-        label: '权科叠加',
-        hits: qkHits,
-        detail: `本命${p.name}（${p.earthlyBranch}）叠见${qkHits.map(fmtHit).join('＋')}（职权/声望/执行力加持）`,
-      });
-    }
+    if (tiers(authority) >= 2) emit(palace, opposite, 'quan-ke-boost', '权科叠加', authority,
+      `${prefix}叠见${describeHits(authority)}（职权/声望/执行力加持）`);
   }
 
-  for (const p of palaces) {
-    if (p.index >= 6) continue;
-    const opp = palaces[p.index + 6]!;
-    const pJi = (buckets.get(p.index) ?? []).filter((h) => h.mutagen === '忌');
-    const oppJi = (buckets.get(opp.index) ?? []).filter((h) => h.mutagen === '忌');
-    if (pJi.length >= 1 && oppJi.length >= 1) {
-      const combined = [...pJi, ...oppJi];
-      if (new Set(combined.map((h) => h.tier)).size >= 2) {
-        results.push({
-          palaceIndex: p.index,
-          natalPalace: p.name,
-          earthlyBranch: p.earthlyBranch,
-          oppositeNatalPalace: opp.name,
-          kind: 'multi-ji',
-          label: '对宫双忌对冲',
-          hits: combined,
-          detail: `本命${p.name}（${p.earthlyBranch}）见${pJi.map(fmtHit).join('＋')}与对宫本命${opp.name}（${opp.earthlyBranch}）${oppJi.map(fmtHit).join('＋')}对冲激荡`,
-        });
-      }
-    }
+  const jiAt = (palace: NatalPalace) => (buckets.get(palace.index) ?? []).filter(({ mutagen }) => mutagen === '忌');
+  for (const palace of palaces) {
+    if (palace.index >= 6) continue;
+    const opposite = palaces[palace.index + 6]!;
+    const local = jiAt(palace), other = jiAt(opposite);
+    const combined = [...local, ...other];
+    if (local.length && other.length && tiers(combined) >= 2) emit(palace, opposite, 'multi-ji', '对宫双忌对冲', combined,
+      `${palaceLabel(palace)}见${describeHits(local)}与对宫${palaceLabel(opposite)}${describeHits(other)}对冲激荡`);
   }
 
   return results;
@@ -330,29 +282,22 @@ export function buildZiweiStructureHighlights(
   })[],
 ): string {
   if (palaces.length !== 12) return '';
+  const core = palaces.filter((palace) => CORE_ZIWEI_PALACES.has(palace.name) || palace.isBodyPalace);
   const allStarNames = (p: (typeof palaces)[number]) =>
-    new Set([
-      ...p.majorStars.map((s) => s.name),
-      ...p.minorStars.map((s) => s.name),
-      ...(p.adjectiveStars ?? []).map((s) => s.name),
-    ]);
-  const hasMutagen = (p: (typeof palaces)[number], mut: string) =>
-    [...p.majorStars, ...p.minorStars].some((s) => s.mutagen === mut);
+    new Set([...p.majorStars, ...p.minorStars, ...(p.adjectiveStars ?? [])].map(({ name }) => name));
+  const hasMutagen = (p: (typeof palaces)[number], mutagen: string) =>
+    [...p.majorStars, ...p.minorStars].some((star) => star.mutagen === mutagen);
+  const tag = (p: (typeof palaces)[number]) => p.isBodyPalace ? `${p.name}(身)` : p.name;
 
-  // 1. 空宫借星（尤其命/身/财/官/夫/福/迁）
-  const emptyBorrows: string[] = [];
-  for (const p of palaces) {
-    if (p.majorStars.length > 0) continue;
-    const opp = palaces[(p.index + 6) % 12]!;
-    const tag = p.isBodyPalace ? `${p.name}(身)` : p.name;
-    const borrowed = opp.majorStars.map((s) => `${s.name}${s.brightness === '不' ? '不得' : (s.brightness ?? '')}${s.mutagen ? `·化${s.mutagen}` : ''}`).join('、') || '无主星';
-    const hasLocalSha = ['擎羊', '陀罗', '火星', '铃星', '地空', '地劫'].some((sha) => allStarNames(p).has(sha));
-    if (CORE_ZIWEI_PALACES.has(p.name) || p.isBodyPalace) {
-      emptyBorrows.push(`${tag}空宫借对宫${opp.name}[${borrowed}]（借星力约七八折${hasLocalSha ? '，本宫见煞防破' : ''}）`);
-    }
-  }
+  const emptyBorrows = core.filter((p) => !p.majorStars.length).map((p) => {
+    const opposite = palaces[(p.index + 6) % 12]!;
+    const borrowed = opposite.majorStars.map(({ name, brightness, mutagen }) =>
+      `${name}${brightness === '不' ? '不得' : brightness ?? ''}${mutagen ? `·化${mutagen}` : ''}`).join('、') || '无主星';
+    const names = allStarNames(p);
+    const localSha = ['擎羊', '陀罗', '火星', '铃星', '地空', '地劫'].some((sha) => names.has(sha));
+    return `${tag(p)}空宫借对宫${opposite.name}[${borrowed}]（借星力约七八折${localSha ? '，本宫见煞防破' : ''}）`;
+  });
 
-  // 2. 夹宫核验（针对核心宫与身宫）
   const flankingSpecs: ReadonlyArray<{ a: string; b: string; label: string }> = [
     { a: '擎羊', b: '陀罗', label: '羊陀夹' },
     { a: '火星', b: '铃星', label: '火铃夹' },
@@ -363,40 +308,39 @@ export function buildZiweiStructureHighlights(
     { a: '天魁', b: '天钺', label: '魁钺夹' },
   ];
   const flankingHits: string[] = [];
-  for (const p of palaces) {
-    if (!CORE_ZIWEI_PALACES.has(p.name) && !p.isBodyPalace) continue;
+  for (const p of core) {
     const prev = palaces[(p.index + 11) % 12]!;
     const next = palaces[(p.index + 1) % 12]!;
     const prevSet = allStarNames(prev);
     const nextSet = allStarNames(next);
-    const tag = p.isBodyPalace ? `${p.name}(身)` : p.name;
+    const label = tag(p);
     for (const spec of flankingSpecs) {
       const hit =
         (prevSet.has(spec.a) && nextSet.has(spec.b)) ||
         (prevSet.has(spec.b) && nextSet.has(spec.a));
       if (!hit) continue;
       if (spec.label === '羊陀夹' && hasMutagen(p, '忌')) {
-        flankingHits.push(`羊陀夹忌（${tag}坐生年化忌受邻宫羊陀夹制）`);
+        flankingHits.push(`羊陀夹忌（${label}坐生年化忌受邻宫羊陀夹制）`);
       } else {
-        flankingHits.push(`${spec.label}${tag}`);
+        flankingHits.push(`${spec.label}${label}`);
       }
     }
-    const prevHasLuQuanKe = hasMutagen(prev, '禄') || hasMutagen(prev, '权') || hasMutagen(prev, '科');
-    const nextHasLuQuanKe = hasMutagen(next, '禄') || hasMutagen(next, '权') || hasMutagen(next, '科');
+    const positive = ['科', '权', '禄'];
+    const prevHasLuQuanKe = positive.some((mutagen) => hasMutagen(prev, mutagen));
+    const nextHasLuQuanKe = positive.some((mutagen) => hasMutagen(next, mutagen));
     if (prevHasLuQuanKe && nextHasLuQuanKe) {
-      const foundMutagens = (['科', '权', '禄'] as const).filter(
+      const foundMutagens = positive.filter(
         (m) => hasMutagen(prev, m) || hasMutagen(next, m),
       );
       const flankPrefix = foundMutagens.length === 3 ? '科权禄' : foundMutagens.join('');
-      flankingHits.push(`${flankPrefix}夹${tag}`);
+      flankingHits.push(`${flankPrefix}夹${label}`);
     }
   }
 
   // 3. 核心宫离心自化与对宫冲忌/照禄精要
   const selfMutagens: string[] = [];
   const oppMutagens: string[] = [];
-  for (const p of palaces) {
-    if (!CORE_ZIWEI_PALACES.has(p.name) && !p.isBodyPalace) continue;
+  for (const p of core) {
     for (const ft of p.flyingTransformations) {
       if (ft.relation === 'self' && (ft.mutagen === '禄' || ft.mutagen === '忌')) {
         selfMutagens.push(`${p.name}自化${ft.mutagen}(${ft.star})`);
@@ -406,15 +350,12 @@ export function buildZiweiStructureHighlights(
     }
   }
 
-  const lines: string[] = [];
-  if (emptyBorrows.length) lines.push(`- 空宫借星：${emptyBorrows.join('；')}。`);
-  if (flankingHits.length) lines.push(`- 夹宫格局：${flankingHits.join('、')}。`);
-  if (selfMutagens.length || oppMutagens.length) {
-    const parts = [
-      selfMutagens.length ? `核心离心自化：${selfMutagens.join('、')}` : '',
-      oppMutagens.length ? `对宫射入：${oppMutagens.slice(0, 4).join('、')}` : '',
-    ].filter(Boolean);
-    lines.push(`- 核心飞化闭环：${parts.join('；')}。`);
-  }
-  return lines.join('\n');
+  const loops = kvLines([
+    ['核心离心自化', selfMutagens.join('、')], ['对宫射入', oppMutagens.slice(0, 4).join('、')],
+  ]);
+  return kvLines([
+    ['- 空宫借星', emptyBorrows.length ? `${emptyBorrows.join('；')}。` : undefined],
+    ['- 夹宫格局', flankingHits.length ? `${flankingHits.join('、')}。` : undefined],
+    ['- 核心飞化闭环', loops.length ? `${loops.join('；')}。` : undefined],
+  ]).join('\n');
 }

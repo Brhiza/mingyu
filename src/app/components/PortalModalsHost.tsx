@@ -1,8 +1,5 @@
 import * as React from 'react';
-import {
-  closePlaceModalSession, closeQuestionInspirationSession, closeTermModalSession,
-  getModalBusSnapshot, subscribeModalBus,
-} from '../modal-bus';
+import { useWorkspaceModals, useWorkspaceModalSnapshot } from '../contexts/WorkspaceModalContext';
 import { ChunkErrorBoundary } from './WorkspaceSkeleton';
 
 const BirthPlaceModal = React.lazy(() =>
@@ -16,11 +13,8 @@ const TermDetailModal = React.lazy(() =>
 );
 
 export function PortalModalsHost() {
-  const { place, inspiration, term } = React.useSyncExternalStore(
-    subscribeModalBus,
-    getModalBusSnapshot,
-    getModalBusSnapshot,
-  );
+  const { place, inspiration, term } = useWorkspaceModalSnapshot();
+  const modals = useWorkspaceModals();
 
   return (
     <div
@@ -31,23 +25,21 @@ export function PortalModalsHost() {
       }}
     >
       {place && (
-        <ChunkErrorBoundary key={place.key} resetKey={`place-${place.key}`} modal onReset={() => closePlaceModalSession(place.key)}>
+        <ChunkErrorBoundary key={place.key} resetKey={`place-${place.key}`} modal onReset={() => modals.close('place', place.key)}>
           <React.Suspense fallback={null}>
             <BirthPlaceModal session={place} />
           </React.Suspense>
         </ChunkErrorBoundary>
       )}
       {inspiration && (
-        <ChunkErrorBoundary key={inspiration.key} resetKey={`inspiration-${inspiration.key}`} modal onReset={() => closeQuestionInspirationSession(inspiration.key)}>
+        <ChunkErrorBoundary key={inspiration.key} resetKey={`inspiration-${inspiration.key}`} modal onReset={() => modals.close('inspiration', inspiration.key)}>
           <React.Suspense fallback={null}>
             <QuestionInspirationModal session={inspiration} />
           </React.Suspense>
         </ChunkErrorBoundary>
       )}
       {term && (
-        <ChunkErrorBoundary key={term.key} resetKey={`term-${term.key}`} modal onReset={() => {
-          if (getModalBusSnapshot().term?.key === term.key) closeTermModalSession();
-        }}>
+        <ChunkErrorBoundary key={term.key} resetKey={`term-${term.key}`} modal onReset={() => modals.close('term', term.key)}>
           <React.Suspense fallback={null}>
             <TermDetailModal session={term} />
           </React.Suspense>

@@ -1,19 +1,19 @@
 import * as React from 'react';
 import { Moon, Sun } from 'lucide-react';
-import { Button, Select } from '../../../components/ui';
+import { Button, Select } from '../../../components/ui/index';
 import { cn } from '../../../lib/utils';
 import {
   getSkinLogoUrl,
   packageIdForSkinTheme,
   warmAssetPackageInBackground,
   type RemoteSkinDefinition,
-} from '../../../remote-assets';
+} from '../../../web/remote-assets';
 import {
   PERSONAL_CHART_TABS,
   type DivinationFormMethod,
-  type PersonalChartTabId,
-} from '../../../v2-ui/chart-tabs';
+} from '../../../web/workspace/chart-tabs';
 import {
+  CUSTOM_ORACLE_ID,
   DIVINATION_FLAT_ITEMS,
   WORKSPACE_THEME_DEFINITIONS,
   applyWorkspaceTheme,
@@ -21,7 +21,7 @@ import {
 } from '../../workspace-catalog';
 
 const DIVINATION_CENTER_DEFAULT_CHOICES = DIVINATION_FLAT_ITEMS.filter(
-  (o): o is { id: DivinationFormMethod; label: string } => o.id !== 'number-energy',
+  (o): o is { id: DivinationFormMethod; label: string } => o.id !== 'number-energy' && o.id !== CUSTOM_ORACLE_ID,
 );
 
 export interface SettingsGeneralTabProps {
@@ -32,190 +32,77 @@ export interface SettingsGeneralTabProps {
   remoteSkins: readonly RemoteSkinDefinition[];
 }
 
-export function SettingsGeneralTab({
-  draft,
-  setDraft,
-  colorScheme,
-  onToggleScheme,
-  remoteSkins,
-}: SettingsGeneralTabProps) {
+type PaletteChoice = { id: string; label: string; swatches: readonly [string, string, string] };
+const sectionClass = 'grid gap-3 rounded-xl border border-border bg-muted p-3.5';
+const titleClass = 'm-0 text-[13px] font-extrabold text-foreground';
+
+function ThemeSwatches({ colors }: { colors: PaletteChoice['swatches'] }) {
+  const [primary, secondary, paper] = colors;
+  return <span className="inline-flex h-7 items-center gap-1 rounded-full border border-black/10 px-2 py-1"
+    style={{ backgroundColor: paper }} aria-hidden="true">
+    <i className="block size-3 rounded-full" style={{ backgroundColor: primary }} />
+    <i className="block size-2 rounded-full opacity-90" style={{ backgroundColor: secondary }} />
+  </span>;
+}
+
+export function SettingsGeneralTab({ draft, setDraft, colorScheme, onToggleScheme, remoteSkins }: SettingsGeneralTabProps) {
   const [failedThemeLogos, setFailedThemeLogos] = React.useState<Record<string, boolean>>({});
+  const dark = colorScheme === 'dark';
+  const SchemeIcon = dark ? Sun : Moon;
+  const groups = [
+    { title: '主题颜色', options: WORKSPACE_THEME_DEFINITIONS, remote: false },
+    { title: '主题皮肤', options: remoteSkins, remote: true },
+  ] satisfies Array<{ title: string; options: readonly PaletteChoice[]; remote: boolean }>;
+  const defaults = [
+    { label: '常用排盘', key: 'defaultChartFeature', options: PERSONAL_CHART_TABS },
+    { label: '常用起卦', key: 'defaultDivinationFeature', options: DIVINATION_CENTER_DEFAULT_CHOICES },
+  ] as const;
 
-  return (
-    <div className="grid gap-4">
-      {/* 主题颜色与明暗 */}
-      <section className="grid gap-3 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] p-3.5">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="m-0 text-[13px] font-extrabold text-[var(--text-strong)]">
-            主题颜色
-          </h3>
-          <Button variant="secondary" size="xs" onClick={onToggleScheme}>
-            {colorScheme === 'dark' ? (
-              <>
-                <Sun className="h-3.5 w-3.5" />
-                <span>亮色</span>
-              </>
-            ) : (
-              <>
-                <Moon className="h-3.5 w-3.5" />
-                <span>暗色</span>
-              </>
-            )}
-          </Button>
-        </div>
+  function selectTheme(id: string, remote: boolean) {
+    setDraft((previous) => ({ ...previous, theme: id }));
+    applyWorkspaceTheme(id);
+    if (remote) {
+      const packageId = packageIdForSkinTheme(id);
+      if (packageId) void warmAssetPackageInBackground(packageId);
+    }
+  }
 
-        <div className="grid grid-cols-3 gap-2 sm:grid-cols-5" role="radiogroup" aria-label="主题颜色">
-          {WORKSPACE_THEME_DEFINITIONS.map((theme) => {
-            const active = draft.theme === theme.id;
-            const [primaryHex, secondaryHex, paperHex] = theme.swatches;
-            return (
-              <button
-                key={theme.id}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => {
-                  setDraft((prev) => ({ ...prev, theme: theme.id }));
-                  applyWorkspaceTheme(theme.id);
-                }}
-                className={cn(
-                  'flex flex-col items-center gap-1.5 rounded-xl border px-2 py-2.5 text-xs cursor-pointer transition-[border-color,background-color,color,box-shadow] duration-150',
-                  active
-                    ? 'border-[var(--accent-strong)] bg-[var(--state-selected-surface)] font-bold text-[var(--state-selected-text)] shadow-xs'
-                    : 'border-[var(--border-soft)] bg-[var(--surface-base)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]',
-                )}
-              >
-                <span
-                  className="inline-flex h-7 items-center gap-1 rounded-full border border-black/10 px-2 py-1"
-                  style={{ backgroundColor: paperHex }}
-                  aria-hidden="true"
-                >
-                  <i
-                    className="block h-3 w-3 rounded-full"
-                    style={{ backgroundColor: primaryHex }}
-                  />
-                  <i
-                    className="block h-2 w-2 rounded-full opacity-90"
-                    style={{ backgroundColor: secondaryHex }}
-                  />
-                </span>
-                <span className="whitespace-nowrap text-[11.5px]">{theme.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* 主题皮肤（仅在部署启用远程资源时展示） */}
-      {remoteSkins.length > 0 ? (
-        <section className="grid gap-3 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] p-3.5">
-          <h3 className="m-0 text-[13px] font-extrabold text-[var(--text-strong)]">
-            主题皮肤
-          </h3>
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-5" role="radiogroup" aria-label="主题皮肤">
-            {remoteSkins.map((skin) => {
-              const active = draft.theme === skin.id;
-              const [primaryHex, secondaryHex, paperHex] = skin.swatches;
-              const skinLogoUrl = getSkinLogoUrl(skin.id);
-              const showLogo = Boolean(skinLogoUrl && !failedThemeLogos[skin.id]);
-              return (
-                <button
-                  key={skin.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  onClick={() => {
-                    setDraft((prev) => ({ ...prev, theme: skin.id }));
-                    applyWorkspaceTheme(skin.id);
-                    const pkgId = packageIdForSkinTheme(skin.id);
-                    if (pkgId) void warmAssetPackageInBackground(pkgId);
-                  }}
-                  className={cn(
-                    'flex flex-col items-center gap-1.5 rounded-xl border px-2 py-2.5 text-xs cursor-pointer transition-[border-color,background-color,color,box-shadow] duration-150',
-                    active
-                      ? 'border-[var(--accent-strong)] bg-[var(--state-selected-surface)] font-bold text-[var(--state-selected-text)] shadow-xs'
-                      : 'border-[var(--border-soft)] bg-[var(--surface-base)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]',
-                  )}
-                >
-                  {showLogo && skinLogoUrl ? (
-                    <img
-                      src={skinLogoUrl}
-                      alt=""
-                      loading="lazy"
-                      className="h-10 w-10 rounded-xl border border-black/10 object-cover"
-                      onError={() =>
-                        setFailedThemeLogos((prev) => ({ ...prev, [skin.id]: true }))
-                      }
-                    />
-                  ) : (
-                    <span
-                      className="inline-flex h-7 items-center gap-1 rounded-full border border-black/10 px-2 py-1"
-                      style={{ backgroundColor: paperHex }}
-                      aria-hidden="true"
-                    >
-                      <i
-                        className="block h-3 w-3 rounded-full"
-                        style={{ backgroundColor: primaryHex }}
-                      />
-                      <i
-                        className="block h-2 w-2 rounded-full opacity-90"
-                        style={{ backgroundColor: secondaryHex }}
-                      />
-                    </span>
-                  )}
-                  <span className="max-w-full truncate text-[11.5px]">{skin.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      ) : null}
-
-      {/* 默认排盘与起卦 */}
-      <section className="grid gap-3 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] p-3.5">
-        <h3 className="m-0 text-[13px] font-extrabold text-[var(--text-strong)]">
-          默认术数
-        </h3>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <label className="grid gap-1 text-xs font-semibold text-[var(--text-secondary)]">
-            <span>常用排盘</span>
-            <Select
-              value={draft.defaultChartFeature}
-              onChange={(e) =>
-                setDraft((prev) => ({
-                  ...prev,
-                  defaultChartFeature: e.target.value as PersonalChartTabId,
-                }))
-              }
-            >
-              {PERSONAL_CHART_TABS.map((tab) => (
-                <option key={tab.id} value={tab.id}>
-                  {tab.label}
-                </option>
-              ))}
-            </Select>
-          </label>
-
-          <label className="grid gap-1 text-xs font-semibold text-[var(--text-secondary)]">
-            <span>常用起卦</span>
-            <Select
-              value={draft.defaultDivinationFeature}
-              onChange={(e) =>
-                setDraft((prev) => ({
-                  ...prev,
-                  defaultDivinationFeature: e.target.value as DivinationFormMethod,
-                }))
-              }
-            >
-              {DIVINATION_CENTER_DEFAULT_CHOICES.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.label}
-                </option>
-              ))}
-            </Select>
-          </label>
-        </div>
-      </section>
-    </div>
-  );
+  return <div className="grid gap-4">
+    {groups.filter(({ options }) => options.length).map(({ title, options, remote }) => <section key={title} className={sectionClass}>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className={titleClass}>{title}</h3>
+        {!remote && <Button variant="secondary" size="xs" onClick={onToggleScheme}>
+          <SchemeIcon className="size-3.5" /><span>{dark ? '亮色' : '暗色'}</span>
+        </Button>}
+      </div>
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-5" role="radiogroup" aria-label={title}>
+        {options.map(({ id, label, swatches }) => {
+          const active = draft.theme === id;
+          const logo = remote && !failedThemeLogos[id] ? getSkinLogoUrl(id) : undefined;
+          return <button key={id} type="button" role="radio" aria-checked={active} onClick={() => selectTheme(id, remote)}
+            className={cn('flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border px-2 py-2.5 text-xs transition-colors',
+              active ? 'border-primary-strong bg-accent font-bold text-accent-foreground shadow-xs'
+                : 'border-border bg-card text-content-secondary hover:border-border-strong')}>
+            {logo ? <img src={logo} alt="" loading="lazy" className="size-10 rounded-xl border border-black/10 object-cover"
+              onError={() => setFailedThemeLogos((previous) => ({ ...previous, [id]: true }))} /> : <ThemeSwatches colors={swatches} />}
+            <span className={cn('text-[11.5px]', remote ? 'max-w-full truncate' : 'whitespace-nowrap')}>{label}</span>
+          </button>;
+        })}
+      </div>
+    </section>)}
+    <section className={sectionClass}>
+      <h3 className={titleClass}>默认术数</h3>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {defaults.map(({ label, key, options }) => <label key={key} className="grid gap-1 text-xs font-semibold text-content-secondary">
+          <span>{label}</span>
+          <Select value={draft[key]} onChange={(event) => {
+            const chosen = options.find(({ id }) => id === event.target.value);
+            if (chosen) setDraft((previous) => ({ ...previous, [key]: chosen.id }));
+          }}>
+            {options.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          </Select>
+        </label>)}
+      </div>
+    </section>
+  </div>;
 }

@@ -1,0 +1,66 @@
+{
+  "MANGALIK_WEIGHTS": {
+    "1": 1.5,
+    "2": 1,
+    "4": 1.5,
+    "7": 2,
+    "8": 2,
+    "12": 1.5
+  },
+  "MARS_HOUSE_EXEMPTIONS": {
+    "2": [2,5],
+    "4": [0,7],
+    "7": [9,3],
+    "8": [8,11],
+    "12": [1,6]
+  },
+  "SATURN_VEDHA": {
+    "3": 12,
+    "5": 11,
+    "6": 9,
+    "9": 6,
+    "11": 5,
+    "12": 3
+  },
+  "MANGALIK_SEVERITY_LABELS": {
+    "none": "未触发",
+    "low": "轻度",
+    "medium": "中度",
+    "high": "重度",
+    "mitigated": "部分缓和",
+    "cancelled": "严格豁免"
+  },
+  "MANGALIK_EXEMPTIONS": {
+    "mars_own_or_exalted": "火星入本垣或曜升",
+    "mars_friendly_or_special_signs": "火星落友星座或符合宫座特免",
+    "jupiter_aspect_or_conjunct": "木星与火星同宫或以特殊相位投射火星",
+    "venus_aspect_or_conjunct": "金星与火星同宫、对望或有力驻守命宫与第七宫之一",
+    "mars_is_yogakaraka_or_lagna_lord": "火星为全吉主星或命宫主星",
+    "strong_benefics_in_kendra_or_moon": "月木成四正关系",
+    "saturn_aspect_on_mars": "土星同宫或以特殊相位制衡火星或第七宫"
+  },
+  "KALA_SARPA_NAMES": ["Ananta","Kulika","Vasuki","Shankhapala","Padma","Mahapadma","Takshaka","Karkotaka","Shankhachuda","Ghataka","Vishadhara","Sheshnag"],
+  "KALA_SARPA_ZH_NAMES": ["无尽蛇","俱利迦蛇","婆苏吉蛇","商迦波罗蛇","莲花蛇","大莲花蛇","德叉迦蛇","迦尔科吒迦蛇","商迦丘荼蛇","伽塔迦蛇","毗沙陀罗蛇","舍沙蛇"],
+  "KALA_SARPA_STATUS_LABELS": {
+    "none": "未成局",
+    "partial": "部分成局",
+    "full_with_conjunction": "成局且有合轴",
+    "full_strict": "严格成局"
+  },
+  "SADE_SATI_LABELS": {
+    "rising": "初入期",
+    "peak": "顶峰期",
+    "setting": "收尾期"
+  },
+  "DHAIYA_LABELS": {"kantaka_shani":"四宫小土星期","ashtama_shani":"八宫小土星期"},
+  "TRANSIT_OUTLOOK_LABELS": {
+    "benefic": "吉位",
+    "mixed": "调整位",
+    "challenging": "承压位"
+  },
+  "TRANSIT_WEIGHT_LABELS": {
+    "supportive": "吉点有力",
+    "neutral": "吉点平常",
+    "weak": "吉点偏弱"
+  }
+}

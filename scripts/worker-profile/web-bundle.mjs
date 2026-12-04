@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import { readdir, readFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { methodExamples } from '../method-examples.mjs';
+import { staticDataSpecs } from '../static-data-version.mjs';
+
+export function resolveDynamicManifestEntry(manifest, sourcePath) {
+  const name = sourcePath.split('/').at(-1).replace(/\.[^.]+$/, '');
+  const exact = Object.entries(manifest).filter(([key, entry]) =>
+    entry.isDynamicEntry && (key === sourcePath || entry.src === sourcePath));
+  const candidates = exact.length ? exact : Object.entries(manifest).filter(([, entry]) =>
+    entry.isDynamicEntry && !entry.src && entry.name === name);
+  assert.equal(candidates.length, 1, `构建清单中应有唯一动态入口：${sourcePath}（${candidates.map(([key]) => key).join(', ')}）`);
+  return candidates[0][0];
+}
+
+export function collectStaticManifestDeps(manifest, entryKey, seen = new Set()) {
+  if (seen.has(entryKey)) return seen;
+  const entry = manifest[entryKey];
+  assert.ok(entry?.file, `构建清单缺少静态依赖：${entryKey}`);
+  seen.add(entryKey);
+  for (const dependency of entry.imports ?? []) {
+    collectStaticManifestDeps(manifest, dependency, seen);
+  }
+  return seen;
+}
+
+export function checkResultPageClosure(manifest) {
+  const key = resolveDynamicManifestEntry(manifest, 'src/app/components/result/ResultWorkbench.tsx');
+  const deps = [...collectStaticManifestDeps(manifest, key)];
+  for (const forbidden of ['vendor-zod', 'location', 'local-agent', 'multi-hecan', 'situation-digest']) {
+    assert.ok(
+      !deps.some((dep) => dep.includes(forbidden) || manifest[dep].file.includes(forbidden)),
+      `ResultWorkbench.tsx 不应静态依赖 ${forbidden}：${deps.join(', ')}`,
+    );
+  }
+}
+
+export async function checkWebBundle(root) {
+  const manifest = JSON.parse(await readFile(join(root, 'dist/.vite/manifest.json'), 'utf8'));
+  const webSources = Object.keys(manifest);
+  assert.ok(!webSources.some((path) => path.includes('src/legacy-') || path.includes('tests/legacy/') || path.includes('packages/core/')), '精简网页不得引用旧核心');
+  assert.ok(!webSources.some((path) => /src\/data\/characters\/(?:index|search-order|(?:definitions|references)-\d\d)\.json$/.test(path)), '网页和 Worker 应共用静态字库，不重复打包索引、字义和原文');
+  assert.ok(!webSources.some((path) => /src\/systems\/astrology\/data\/(ceres|pallas|juno|vesta)_cheb\.js$/.test(path)), '网页和 Worker 应共用小行星星历，不重复打包脚本');
+  for (const spec of staticDataSpecs) {
+    assert.ok(!webSources.includes(spec.relativePath), `网页主包不应静态打入静态典籍：${spec.relativePath}`);
+  }
+  const builtAssetFiles = await readdir(join(root, 'dist/assets'));
+  const calcWorkerFile = builtAssetFiles.find((name) => /^calc\.worker-.*\.js$/.test(name));
+  const rangeWorkerFile = builtAssetFiles.find((name) => /^range\.worker-.*\.js$/.test(name));
+  assert.equal(calcWorkerFile, undefined, `常规算盘已回迁主线程按需加载，不应再生成 calc.worker：${calcWorkerFile}`);
+  assert.ok(rangeWorkerFile, '独立网页缺少 range.worker 构建产物');
+  const rangeWorkerStat = await stat(join(root, 'dist/assets', rangeWorkerFile));
+  assert.ok(rangeWorkerStat.size < 100 * 1024, `range.worker 入口体积过大（应已拆分为按需导入）：${rangeWorkerStat.size} B`);
+  const entryStaticImports = Array.isArray(manifest['index.html']?.imports) ? manifest['index.html'].imports : [];
+  assert.ok(
+    !entryStaticImports.some((imp) => /(?:^|[_/])(?:calculate|reprompt)-/.test(imp)),
+    `首屏入口不应静态打入 calculate/reprompt：${entryStaticImports.join(', ')}`,
+  );
+  const homeClosureFiles = new Set();
+  for (const key of collectStaticManifestDeps(manifest, 'index.html')) {
+    const entry = manifest[key];
+    if (entry?.file) homeClosureFiles.add(entry.file);
+    for (const cssFile of entry?.css ?? []) homeClosureFiles.add(cssFile);
+  }
+  for (const name of ['vendor-astronomy-engine', 'vendor-caelus']) {
+    const file = builtAssetFiles.find((entry) => entry.startsWith(`${name}-`) && entry.endsWith('.js'));
+    assert.ok(file, `缺少天文分片：${name}`);
+    assert.ok(!homeClosureFiles.has(`assets/${file}`), `首页静态闭包不应加载 ${file}`);
+    assert.ok((await stat(join(root, 'dist/assets', file))).size < 500_000, `天文分片超过 500 kB：${file}`);
+  }
+  let homeClosureRawBytes = 0;
+  let homeClosureGzipBytes = 0;
+  for (const relPath of homeClosureFiles) {
+    const buf = await readFile(join(root, 'dist', relPath));
+    homeClosureRawBytes += buf.length;
+    homeClosureGzipBytes += gzipSync(buf).length;
+  }
+  console.log(
+    `首页静态闭包：${homeClosureFiles.size} 个文件，${(homeClosureRawBytes / 1024).toFixed(1)} KiB raw / ${(homeClosureGzipBytes / 1024).toFixed(1)} KiB gzip`,
+  );
+  assert.ok(
+    homeClosureRawBytes > 0 && homeClosureRawBytes < 1400 * 1024,
+    `首页静态闭包原始体积超出红线（${(homeClosureRawBytes / 1024).toFixed(1)} KiB >= 1400 KiB）`,
+  );
+  assert.ok(
+    homeClosureGzipBytes > 0 && homeClosureGzipBytes <= 275 * 1024,
+    `首页静态闭包 gzip 体积超出红线（${(homeClosureGzipBytes / 1024).toFixed(1)} KiB > 275 KiB）`,
+  );
+  for (const chunkBase of ['huangji-tables', 'zhuge', 'ssgw', 'pillars']) {
+    const matched = builtAssetFiles.filter((name) => name.startsWith(`${chunkBase}-`) && name.endsWith('.js'));
+    assert.equal(matched.length, 1, `构建目录中 ${chunkBase} 应仅有 1 份按需分片，不应主包/Worker 重复打包（当前：${matched.join(', ')}）`);
+  }
+  const moduleNames = { calendar: 'calendar-tool', 'wuyun-liuqi': 'wuyun', 'huangji-jingshi': 'huangji-chart' };
+  for (const method of Object.keys(methodExamples)) {
+    const name = moduleNames[method] ?? method;
+    assert.ok(
+      builtAssetFiles.some((file) => file.startsWith(`${name}-`) && file.endsWith('.js')),
+      `独立网页缺少 ${method} (${name}) 按需分片`,
+    );
+  }
+  checkResultPageClosure(manifest);
+  return { manifest, homeClosureFiles };
+}
+
+export function checkFortuneClosure(manifest) {
+  const fortuneKey = resolveDynamicManifestEntry(manifest, 'src/systems/fortune.ts');
+  const fortuneDeps = [...collectStaticManifestDeps(manifest, fortuneKey)];
+  for (const forbidden of ['vendor-zod', 'situation-digest', 'astrolabe', 'bazi', 'ziwei']) {
+    assert.ok(
+      !fortuneDeps.some((dep) => dep.includes(forbidden) || String(manifest[dep]?.file || '').includes(forbidden)),
+      `fortune.ts 不应静态依赖 ${forbidden}：${fortuneDeps.join(', ')}`,
+    );
+  }
+}

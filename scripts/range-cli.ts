@@ -1,7 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
-import { applyOutputLanguageToPrompt, normalizeOutputLanguage } from '../src/output-language';
-import { sameJsonValue } from '../src/json-value';
+import { normalizeOutputLanguage } from '../src/core/output-language';
+import { finalizePrompt } from '../src/prompt/prompt-finalize';
+import { resolvePromptReferenceTime } from '../src/prompt/prompt-reference-time';
+import { sameJsonValue } from '../src/core/json-value';
 
 type Prompt = { text: string };
 type Collection<D> = { data: D; summary: unknown; prompt: Prompt };
@@ -12,7 +14,7 @@ type Adapter<I extends RangeInput, D extends RangeData> = {
   parse: (value: unknown) => I;
   calculate: (input: I) => Promise<D>;
   collect: (input: I, fetchPage: (input: I, signal?: AbortSignal) => Promise<D>, options: { onProgress: (completed: number, total: number) => void }) => Promise<Collection<D>>;
-  render: (data: D, question: string, options: unknown) => Prompt;
+  render: (data: D, question: string, options: unknown, referenceTime: string) => Prompt;
 };
 
 /** 本地或远程收集完整范围；追问前按相同输入重算核验。 */
@@ -44,7 +46,7 @@ export async function runRangeCli<I extends RangeInput, D extends RangeData>(ada
       if (!response.ok || !payload.data) throw new Error(`分页请求失败（HTTP ${response.status}）：${JSON.stringify(payload.error ?? '缺少盘面')}`);
       return payload.data;
     };
-    const result = await adapter.collect(input, fetchPage, { onProgress: (completed, total) => { process.stderr.write(`\r已收集 ${completed}/${total} 秒`); } });
+    const result = await adapter.collect({ ...input, currentTime }, fetchPage, { onProgress: (completed, total) => { process.stderr.write(`\r已收集 ${completed}/${total} 秒`); } });
     if (previous) {
       // Older dedicated CLI collections did not include the merge marker.
       const data = previous.data.range?.merged === undefined
@@ -54,7 +56,12 @@ export async function runRangeCli<I extends RangeInput, D extends RangeData>(ada
     }
     const promptOptions = previous?.promptOptions ?? input.prompt;
     const outputLanguage = normalizeOutputLanguage(input.outputLanguage);
-    const prompt = reprompt ? applyOutputLanguageToPrompt(adapter.render(result.data, input.question, promptOptions), outputLanguage, adapter.method) : result.prompt;
+    const referenceTime = resolvePromptReferenceTime(adapter.method, input, currentTime);
+    const prompt = reprompt
+      ? finalizePrompt(adapter.method, adapter.render(result.data, input.question, promptOptions, referenceTime), {
+          question: input.question, referenceTime, promptOptions, outputLanguage,
+        })
+      : result.prompt;
     const output = { version: '2.0.0', method: adapter.method, kind, currentTime,
       data: result.data, summary: result.summary, prompt, ...(promptOptions === undefined ? {} : { promptOptions }), ...(outputLanguage ? { outputLanguage } : {}) };
     process.stderr.write('\n');

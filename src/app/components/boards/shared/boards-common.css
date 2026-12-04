@@ -1,0 +1,260 @@
+/* 共享结构钩子与尚未迁移到 Tailwind 的盘面标记。 */
+@reference "../../../../styles/tailwind.css";
+@layer components.base, components.responsive;
+
+@utility board-panel {
+  @apply border border-border bg-card;
+}
+@utility board-inset-panel {
+  @apply border border-border bg-muted;
+}
+@utility board-inset-card {
+  @apply board-inset-panel rounded-md;
+}
+@utility board-emphasis {
+  @apply font-bold text-foreground;
+}
+@utility board-highlight {
+  @apply font-bold text-primary-strong;
+}
+
+@layer components.base {
+  .board-card {
+    @apply flex w-full min-w-0 flex-col gap-[14px] rounded-lg border border-border p-[18px];
+    @apply bg-(--surface-elevated) shadow-(--shadow-card);
+  }
+  .board-head {
+    @apply flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border pb-[10px];
+  }
+  .board-title,
+  .wb-title {
+    @apply m-0 font-sans text-[length:var(--text-heading,1.125rem)] font-extrabold tracking-[-0.02em] text-foreground;
+  }
+  .wb-subtitle {
+    @apply font-sans text-[0.8125rem] tabular-nums text-muted-foreground;
+  }
+  .wb-badges {
+    @apply flex flex-wrap items-center gap-x-2 gap-y-1;
+  }
+  .board-chip {
+    @apply inline-flex shrink-0 items-center whitespace-nowrap text-[0.8125rem]/[1.45] font-semibold text-content-secondary;
+  }
+  .board-chip.is-accent {
+    @apply board-highlight;
+  }
+  .wb-header .wb-badges .wb-badge:not(:last-child)::after {
+    content: '·';
+    @apply ml-2 font-normal text-subtle-foreground;
+  }
+  .board-term-trigger {
+    @apply cursor-pointer rounded-sm border border-transparent bg-transparent px-[6px] py-0.5;
+    @apply [font:inherit] text-inherit underline decoration-dotted decoration-[rgba(154,111,43,0.42)] underline-offset-[3px];
+    @apply transition-[background-color,border-color] duration-150;
+  }
+  .board-term-trigger:hover,
+  .board-term-trigger:focus-visible {
+    @apply border-border-strong bg-hover [outline:none];
+  }
+
+  [data-wuxing='木'] { color: var(--wuxing-mu); }
+  [data-wuxing='火'] { color: var(--wuxing-huo); }
+  [data-wuxing='土'] { color: var(--wuxing-tu); }
+  [data-wuxing='金'] { color: var(--wuxing-jin); }
+  [data-wuxing='水'] { color: var(--wuxing-shui); }
+
+  .board-view { @apply mb-[14px]; }
+  .board-view[hidden] { @apply hidden; }
+  .compat-overview-board-shell { @apply min-w-0 wrap-anywhere; }
+  .compat-overview-toggles {
+    @apply flex min-w-0 gap-1.5 overflow-x-auto overscroll-x-contain px-0.5 pt-0.5 pb-[5px] [scrollbar-width:thin];
+  }
+  .compat-overview-grid {
+    @apply grid grid-cols-[repeat(auto-fit,minmax(min(100%,250px),1fr))] gap-[10px];
+  }
+  .compat-overview-card {
+    @apply flex min-w-0 flex-col justify-between gap-2 rounded-[10px] border border-border p-3;
+  }
+  .compat-overview-card-copy {
+    @apply grid grid-cols-1 gap-[5px] text-[0.8125rem];
+  }
+  .compat-overview-headline {
+    @apply text-[0.78125rem] font-semibold text-primary-strong;
+  }
+  .compat-overview-highlight {
+    @apply text-[0.75rem]/[1.45] text-content-secondary;
+  }
+  .compat-overview-toggles > button:focus-visible,
+  .compat-overview-card > button:focus-visible {
+    @apply outline-2 -outline-offset-[3px] outline-primary-strong;
+  }
+  .compat-overview-toggles > button[aria-disabled="true"] { @apply cursor-default; }
+
+  /* 部分盘面仍直接输出徽标、说明框和分节标题。 */
+  .wb-badge {
+    @apply board-inset-panel inline-flex max-w-full shrink-0 items-center rounded-full px-2 py-0.5;
+    @apply text-[0.75rem]/[1.4] font-semibold text-content-secondary;
+  }
+  .wb-badge-accent {
+    @apply border-border-contrast bg-ring-soft text-primary-strong;
+  }
+  .wb-badge-good {
+    @apply border-[rgba(38,104,71,0.25)] bg-[rgba(38,104,71,0.12)] text-(--success-text);
+  }
+  .wb-badge-warn {
+    @apply border-[rgba(180,35,24,0.24)] bg-[rgba(180,35,24,0.1)] text-destructive;
+  }
+  .wb-chip-wrap { @apply flex flex-wrap gap-x-[5px] gap-y-1; }
+  .wb-info-modal-body .wb-chip-wrap { @apply gap-1.5; }
+  .wb-note-box {
+    @apply board-inset-card m-0 wrap-anywhere px-3 py-2.5 text-[0.84rem]/[1.55] text-content-secondary;
+  }
+  .wb-info-modal-body .wb-note-box {
+    @apply rounded-[10px] border-border-contrast bg-ring-soft px-3.5 py-[11px] text-[0.83rem]/[1.6] text-popover-foreground;
+  }
+  .lr-section { @apply flex min-w-0 flex-col gap-2; }
+  .lr-section-title { @apply board-emphasis m-0 text-[0.85rem]; }
+  .wb-info-modal-body .lr-section-title {
+    @apply border-b border-border pb-1 text-[0.86rem];
+  }
+  .al-hour-top { @apply flex items-center justify-between gap-1.5; }
+  .al-hour-top .wb-badge { @apply shrink-0 whitespace-nowrap; }
+  .al-hour-name { @apply min-w-0 text-[0.82rem] text-foreground; }
+  .al-hour-gz { @apply text-[0.76rem] font-semibold text-primary-strong; }
+  .al-hour-range { @apply wrap-anywhere text-[0.73rem] text-muted-foreground; }
+  .al-hour-card { @apply border-border; }
+  .al-hour-card.is-warn { @apply border-[rgba(180,35,24,0.3)]; }
+
+  /* 栅格与标签尺寸保留在同一层，供各盘面的容器和断点规则覆盖。 */
+  .wb-meta-grid { @apply grid-cols-3 gap-x-[10px] gap-y-2; }
+  .wb-meta-grid.is-single { @apply grid-cols-1; }
+  .wb-meta-grid.is-pair { @apply grid-cols-2; }
+  .wb-meta-grid.is-quad { @apply grid-cols-4; }
+  .wb-meta-grid:not(.is-single):not(.is-quad):not(.is-pair) > .wb-meta-item:last-child:nth-child(3n + 1),
+  .wb-meta-grid:not(.is-single) > .wb-meta-item:first-child:not(.is-wide):has(+ .wb-meta-item.is-wide),
+  .wb-meta-grid:not(.is-single) > .is-wide + .wb-meta-item:not(.is-wide):has(+ .wb-meta-item.is-wide),
+  .wb-meta-grid:not(.is-single) > .is-wide + .wb-meta-item:not(.is-wide):last-child,
+  .wb-meta-item.is-wide {
+    grid-column: 1 / -1;
+  }
+  .wb-meta-item { @apply rounded-[10px] px-3 py-[9px]; }
+  .wb-meta-label { @apply text-[0.75rem]; }
+  .wb-meta-value { @apply break-keep text-[0.86rem]; }
+  .wb-info-modal-body .wb-meta-grid { @apply grid-cols-2 gap-2; }
+  .wb-info-modal-body .wb-meta-grid.is-single { @apply grid-cols-1; }
+  .wb-info-modal-body .wb-meta-item { @apply board-inset-panel px-3 py-2.5; }
+  .wb-info-modal-body .wb-meta-label { @apply text-[0.74rem]; }
+  .wb-info-modal-body .wb-meta-value { @apply text-[0.84rem]/[1.5]; }
+  .wb-tabs { @apply gap-1.5; }
+  .wb-tab { @apply px-3 py-[5px] text-[0.8rem]; }
+
+  .report-digest-box {
+    @apply mb-3 rounded-[12px] border border-[color:var(--accent-border,rgba(160,74,48,0.18))];
+    @apply bg-[var(--accent-soft,rgba(160,74,48,0.06))] px-3.5 py-3;
+  }
+  .report-digest-title { @apply board-highlight m-0 mb-1.5 text-[0.84rem]; }
+  .report-digest-lines { @apply m-0 flex flex-col gap-1 pl-4 text-[0.82rem]/[1.55] text-foreground; }
+  .wb-detail-actions-bar { @apply mt-1.5 flex flex-wrap gap-2; }
+  .board-view > .wb-detail-actions-bar { @apply mt-2.5; }
+
+  .bazi-fortune-card, .qizheng-fortune-card {
+    @apply board-panel flex min-w-0 flex-col gap-2 rounded-xl px-3 py-2.5;
+  }
+  .bazi-fortune-row, .qizheng-fortune-row { @apply flex min-w-0 items-stretch; }
+  .bazi-fortune-row-title, .qizheng-fortune-row-title {
+    @apply mr-2 flex w-6 shrink-0 items-center justify-center border-r-2 border-primary/34 pr-1.5;
+    @apply whitespace-nowrap text-[0.72rem] font-bold tracking-[0.08em] text-muted-foreground;
+    writing-mode: vertical-rl;
+    text-orientation: mixed;
+  }
+  .bazi-fortune-strip, .qizheng-fortune-strip {
+    @apply relative flex min-w-0 flex-1 gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain py-px [scrollbar-width:thin];
+  }
+  .bazi-fortune-item { --board-fortune-item-basis: 60px; }
+  .qizheng-fortune-item { --board-fortune-item-basis: 76px; }
+  .bazi-fortune-item, .qizheng-fortune-item {
+    @apply flex flex-[0_0_var(--board-fortune-item-basis)] min-w-14 cursor-pointer appearance-none flex-col items-center gap-0.5;
+    @apply rounded-lg border border-transparent bg-transparent px-1 py-[5px] text-center wrap-anywhere text-foreground;
+    @apply transition-[background-color,border-color] duration-[140ms] hover:bg-[var(--state-hover-surface,var(--surface-soft))];
+    @apply focus-visible:outline-2 focus-visible:-outline-offset-[3px] focus-visible:outline-primary-strong;
+    &.is-today:not(.is-selected) { @apply border-primary/28; }
+    &.is-selected { @apply border-primary/45 bg-[var(--state-selected-surface-strong,var(--accent-soft))]; }
+  }
+  .bazi-fortune-top, .qizheng-fortune-top { @apply whitespace-nowrap text-[0.7rem]/[1.15] font-bold text-foreground; }
+  .bazi-fortune-sub, .qizheng-fortune-sub { @apply whitespace-nowrap text-[0.62rem]/[1.15] text-muted-foreground; }
+
+  .bazi-table-mode-bar { @apply flex flex-wrap items-center justify-between gap-2; }
+  .bazi-table-mode-hint { @apply text-[0.76rem] font-semibold text-muted-foreground; }
+  .hx-detail-card { @apply board-inset-panel flex flex-col gap-2 rounded-[10px] p-3; }
+  .bazi-dayun-head, .ziwei-center-focus-head {
+    @apply flex flex-wrap items-center justify-between gap-1.5;
+  }
+
+  @keyframes wbSheetSlideUp {
+    from {
+      opacity: 0;
+      transform: translateY(24px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
+
+@layer components.responsive {
+  @media (max-width: 1023px) {
+    .board-head { @apply min-w-0 max-w-full flex-col items-stretch gap-1.5; }
+    .wb-badges { @apply w-full min-w-0 max-w-full overflow-x-visible; }
+    .wb-badges > .wb-badge { @apply whitespace-nowrap; }
+    .wb-meta-grid, .wb-meta-grid.is-quad { @apply grid-cols-2; }
+    .wb-meta-grid:not(.is-single):not(.is-quad):not(.is-pair) > .wb-meta-item:last-child:nth-child(3n + 1) {
+      grid-column: auto;
+    }
+    .wb-meta-grid:not(.is-single) > .wb-meta-item:last-child:nth-child(odd),
+    .wb-meta-grid > .wb-meta-item.is-wide { grid-column: 1 / -1; }
+  }
+  @media (max-width: 899px) {
+    .board-view, .board-card, .ziwei-board-shell, .ziwei-grid, .qm-grid, .ty-nine-grid { @apply min-w-0 max-w-full; }
+    .board-card { @apply rounded-2xl p-3.5; }
+    .wb-detail-sheet.is-open { @apply fixed inset-0 z-[1100] flex flex-col justify-end; }
+    .wb-detail-sheet.is-open :is(.ziwei-detail-card, .qm-detail-card, .ty-detail-card, .hx-detail-card) {
+      @apply mt-0 rounded-none border-0 bg-transparent p-0;
+    }
+  }
+  @media (max-width: 720px) {
+    .qm-grid, .hx-dual-box { @apply overscroll-x-contain [-webkit-overflow-scrolling:touch]; }
+  }
+  @media (max-width: 679px) {
+    .board-card {
+      @apply gap-[10px] rounded-none border-0 border-b border-border bg-transparent px-0 pt-2 pb-3 shadow-none;
+    }
+    .board-card:last-child { @apply border-b-0 pb-1; }
+    .board-head { @apply gap-x-2 gap-y-[5px] pb-1.5; }
+    .wb-subtitle { @apply text-[0.74rem]/[1.35]; }
+    .wb-badges { @apply gap-1; }
+    .wb-badge { @apply px-1.5 py-px text-[0.68rem]; }
+    .wb-chip-wrap .wb-badge { @apply text-[0.7rem]; }
+    .wb-meta-grid, .wb-meta-grid.is-quad { @apply items-start gap-[5px]; }
+    .wb-meta-grid.is-single, .wb-info-modal-body .wb-meta-grid { @apply grid-cols-1; }
+    .wb-meta-item { @apply px-2 py-[5px]; }
+    .wb-meta-label { @apply text-[0.68rem]; }
+    .wb-meta-value { @apply text-[0.78rem]; }
+    .wb-computed-item { @apply px-[9px] py-[7px]; }
+    .lr-section { @apply gap-1.5; }
+    .bazi-fortune-card, .qizheng-fortune-card { @apply gap-1.5 p-2; }
+    .bazi-fortune-row-title, .qizheng-fortune-row-title { @apply mr-1.5 w-[22px] pr-[5px] text-[0.68rem]; }
+    .bazi-fortune-item, .qizheng-fortune-item { @apply min-w-[52px] px-[3px] py-1; }
+  }
+  @media (max-width: 640px) {
+    .bz-eight-grid, .ty-nine-grid { @apply gap-[5px]; }
+    .ty-palace { @apply p-[7px]; }
+  }
+  @media (max-width: 379px) {
+    .board-card { @apply pt-1.5 pb-2.5; }
+  }
+}
+
+.wb-shell .table-scroll { overscroll-behavior-x: contain; }
+.wb-align-triggers > .wb-detail-trigger-btn { align-self: flex-start; }
+.wb-info-modal-body * { box-sizing: border-box; }
+.wb-tab.is-active { @apply border-border-contrast bg-ring-soft text-primary-strong; }

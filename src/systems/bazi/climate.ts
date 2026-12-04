@@ -1,5 +1,6 @@
-import { freezeJsonValue } from '../../json-value';
-import { validateStaticDataset, type StaticDatasetLoader } from '../../static-data';
+import { pillarPositions as positions } from './pillar-labels';
+import { freezeJsonValue } from '../../core/json-value';
+import { validateStaticDataset, type StaticDatasetLoader } from '../../data/loaders/static-data';
 import { STEM_WUXING, type HeavenlyStem } from '../ganzhi-foundation';
 import { loadStaticDataset } from '../static-data-loader';
 import { assessClimateRule, type ClimateContext, type ClimateRule } from './climate-match';
@@ -8,7 +9,6 @@ import type { buildDayMasterStrength } from './strength';
 import type { summarizePattern } from './pattern';
 
 type Pillars = Record<PillarName, BaziPillar>;
-const positions: PillarName[] = ['year', 'month', 'day', 'hour'];
 let loadedClimateRules: readonly ClimateRule[] | null = null;
 const validatedRuleArrays = new WeakSet<readonly ClimateRule[]>();
 const ruleBuckets = new WeakMap<readonly ClimateRule[], Map<string, readonly ClimateRule[]>>();

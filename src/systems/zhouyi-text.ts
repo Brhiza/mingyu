@@ -1,5 +1,5 @@
-import { freezeJsonValue } from '../json-value';
-import type { StaticDatasetLoader } from '../static-data';
+import { freezeJsonValue } from '../core/json-value';
+import type { StaticDatasetLoader } from '../data/loaders/static-data';
 import type { ClassicExcerpt } from './classics/types';
 import { loadStaticDataset } from './static-data-loader';
 import { trigrams } from './trigrams';
@@ -77,6 +77,18 @@ export function findHexagram(value: number | string, hexagrams = getAllHexagrams
   return hexagrams.find((item) => item.name === name || item.shortName === name);
 }
 
+export function formatZhouyiSource(edition: typeof source, suffix: string = edition.note) {
+  const { attribution, license, licenseUrl } = edition;
+  return `${attribution}；${edition.edition}；${license}（${licenseUrl}）。${suffix}`;
+}
+
+export function paginateZhouyiEntries<T>(entries: T[], offset: number, limit: number) {
+  return {
+    items: entries.slice(offset, offset + limit), total: entries.length, offset, limit,
+    nextOffset: offset + limit < entries.length ? offset + limit : null,
+  };
+}
+
 /** 仅按实际动爻提供原文，不将静爻伪称为动爻。 */
 export function hexagramClassics(originalName: string, changedName: string, moving: readonly number[], hexagrams = getAllHexagrams()) {
   const original = findHexagram(originalName, hexagrams), changed = findHexagram(changedName, hexagrams);
@@ -87,7 +99,7 @@ export function hexagramClassics(originalName: string, changedName: string, movi
     ...selected.map((line) => `${line.positionName}爻辞：${line.yaoCi}；${line.xiaoXiang}`),
     ...(selected.length === 6 && original.yongCi ? [`${original.id === 1 ? '用九' : '用六'}：${original.yongCi}`] : []),
     ...(changed.id !== original.id ? [`变卦《${changed.name}》卦辞：${changed.guaCi}；${changed.daXiang}`] : []),
-    `经文来源：${source.attribution}；${source.edition}；${source.license}（${source.licenseUrl}）。本卦版本：${sourceUrl(original)}${changed.id !== original.id ? `；变卦版本：${sourceUrl(changed)}` : ''}。${source.note}`].join('\n');
+    `经文来源：${formatZhouyiSource(source, `本卦版本：${sourceUrl(original)}${changed.id !== original.id ? `；变卦版本：${sourceUrl(changed)}` : ''}。${source.note}`)}`].join('\n');
 }
 
 const trigramAliases = new Map(Object.values(trigrams).flatMap(({ name, symbol, nature }) =>
@@ -125,11 +137,11 @@ export function normalizeTrigram(raw: unknown): string | null {
   return typeof raw === 'string' ? trigramAliases.get(raw.trim().replace(/卦$/u, '')) ?? null : null;
 }
 
-function buildExcerpt(text: string, keyword: string): string | undefined {
+export function buildExcerpt(text: string, keyword: string, contextLength = 24): string | undefined {
   const index = text.indexOf(keyword);
   if (index < 0) return undefined;
-  const start = Math.max(0, index - 24);
-  const end = Math.min(text.length, index + keyword.length + 24);
+  const start = Math.max(0, index - contextLength);
+  const end = Math.min(text.length, index + keyword.length + contextLength);
   return `${start > 0 ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`;
 }
 
@@ -161,16 +173,7 @@ export function searchWings(params: WingSearchParams = {}, wings?: ReturnType<ty
     return [{ ...entry, ...(entry.trigrams ? { trigrams: [...entry.trigrams] } : {}), ...(excerpt ? { excerpt } : {}) }];
   });
 
-  const offset = params.offset ?? 0;
-  const limit = params.limit ?? 20;
-  const items = matched.slice(offset, offset + limit);
-  return {
-    items,
-    total: matched.length,
-    offset,
-    limit,
-    nextOffset: offset + limit < matched.length ? offset + limit : null,
-  };
+  return paginateZhouyiEntries(matched, params.offset ?? 0, params.limit ?? 20);
 }
 
 function extractShuoguaTrigramQuote(trigram: string, wings = getAllWings()): string | null {
@@ -189,7 +192,14 @@ function extractShuoguaTrigramQuote(trigram: string, wings = getAllWings()): str
 }
 
 const ZHOUYI_WINGS_URL = 'https://zh.wikisource.org/wiki/%E5%91%A8%E6%98%93';
-const ZHOUYI_WINGS_EDITION = `${source.edition}（${ZHOUYI_WINGS_URL}）`;
+
+function wingExcerpt(
+  excerpt: Pick<ClassicExcerpt, 'book' | 'chapter' | 'title' | 'quote' | 'condition' | 'variantNote'>,
+  url = ZHOUYI_WINGS_URL,
+): ClassicExcerpt {
+  const edition = `${source.edition}（${url}）`;
+  return { ...excerpt, textType: 'verbatim', edition, provenance: { status: 'verified', sourceUrl: url, edition } };
+}
 
 /** 按本卦/体用八卦提取《说卦传》八卦类象与《文言》《系辞》经典片段。 */
 export function selectZhouyiWingClassics({
@@ -221,100 +231,43 @@ export function selectZhouyiWingClassics({
   for (const trigram of uniqueTrigrams.slice(0, 4)) {
     const quote = extractShuoguaTrigramQuote(trigram, wings());
     if (quote) {
-      results.push({
+      results.push(wingExcerpt({
         book: '周易·说卦传',
         chapter: '八卦德性与万物类象',
         title: `${trigram}卦类象`,
         quote,
-        textType: 'verbatim',
-        edition: ZHOUYI_WINGS_EDITION,
         condition: trigram,
         variantNote: '采用简体通行本《说卦传》，未逐字校勘帛书及汉唐古注异文。',
-        provenance: {
-          status: 'verified',
-          sourceUrl: ZHOUYI_WINGS_URL,
-          edition: ZHOUYI_WINGS_EDITION,
-        },
-      });
+      }));
     }
   }
 
-  if (orig?.id === 1 || changed?.id === 1) {
-    const qianWenyan = wings().find((w) => w.id === 'wenyan-qian');
-    const firstParagraph = qianWenyan?.text.split('\n')[0];
-    if (firstParagraph) {
-      const url = orig?.id === 1 ? sourceUrl(orig) : changed?.id === 1 ? sourceUrl(changed) : ZHOUYI_WINGS_URL;
-      const edition = `${source.edition}（${url}）`;
-      results.push({
-        book: '周易·文言传',
-        chapter: '乾文言',
-        title: '乾元四德',
-        quote: firstParagraph,
-        textType: 'verbatim',
-        edition,
-        condition: '乾卦',
-        provenance: {
-          status: 'verified',
-          sourceUrl: url,
-          edition,
-        },
-      });
-    }
-  }
-
-  if (orig?.id === 2 || changed?.id === 2) {
-    const kunWenyan = wings().find((w) => w.id === 'wenyan-kun');
-    const firstParagraph = kunWenyan?.text.split('\n')[0];
-    if (firstParagraph) {
-      const url = orig?.id === 2 ? sourceUrl(orig) : changed?.id === 2 ? sourceUrl(changed) : ZHOUYI_WINGS_URL;
-      const edition = `${source.edition}（${url}）`;
-      results.push({
-        book: '周易·文言传',
-        chapter: '坤文言',
-        title: '坤道柔顺',
-        quote: firstParagraph,
-        textType: 'verbatim',
-        edition,
-        condition: '坤卦',
-        provenance: {
-          status: 'verified',
-          sourceUrl: url,
-          edition,
-        },
-      });
-    }
+  for (const [id, wingId, chapter, title, condition] of [
+    [1, 'wenyan-qian', '乾文言', '乾元四德', '乾卦'],
+    [2, 'wenyan-kun', '坤文言', '坤元柔顺', '坤卦'],
+  ] as const) {
+    const hexagram = orig?.id === id ? orig : changed?.id === id ? changed : undefined;
+    if (!hexagram) continue;
+    const quote = wings().find((entry) => entry.id === wingId)?.text.split('\n')[0];
+    if (quote) results.push(wingExcerpt({ book: '周易·文言传', chapter, title, quote, condition }, sourceUrl(hexagram)));
   }
 
   if (typeof movingCount === 'number' && movingCount > 0) {
-    results.push({
+    results.push(wingExcerpt({
       book: '周易·系辞下传',
       chapter: '第一章',
       title: '动变生吉凶',
       quote: '吉凶悔吝者，生乎动者也；刚柔者，立本者也；变通者，趣时者也。',
-      textType: 'verbatim',
-      edition: ZHOUYI_WINGS_EDITION,
       condition: `动爻数=${movingCount}`,
-      provenance: {
-        status: 'verified',
-        sourceUrl: ZHOUYI_WINGS_URL,
-        edition: ZHOUYI_WINGS_EDITION,
-      },
-    });
+    }));
   } else if (orig || uniqueTrigrams.length > 0) {
-    results.push({
+    results.push(wingExcerpt({
       book: '周易·系辞上传',
       chapter: '第二章',
       title: '观象玩辞观变玩占',
       quote: '是故君子居则观其象而玩其辞，动则观其变而玩其占，是以自天佑之，吉无不利。',
-      textType: 'verbatim',
-      edition: ZHOUYI_WINGS_EDITION,
       condition: orig ? `本卦${orig.name}静卦` : '八卦静象',
-      provenance: {
-        status: 'verified',
-        sourceUrl: ZHOUYI_WINGS_URL,
-        edition: ZHOUYI_WINGS_EDITION,
-      },
-    });
+    }));
   }
 
   return results;

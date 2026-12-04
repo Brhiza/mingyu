@@ -1,10 +1,10 @@
 # 命语 V2（Mingyu V2）
 
-Deterministic calculation & AI-prompt engine for **46 Eastern and Western metaphysics & calendar methods** (BaZi / Four Pillars, Zi Wei Dou Shu, Western Astrology, Qi Zheng Si Yu, Qi Men Dun Jia, Da Liu Ren, I Ching / Liu Yao, Tarot, Lenormand, Feng Shui, Chinese Almanac, Naming & Classical Texts). Code handles all astronomical, calendar, and classical rule calculations deterministically; AI only interprets the verified chart and evidence.
+Deterministic calculation & AI-prompt engine for **48 Eastern and Western metaphysics & calendar methods** (BaZi / Four Pillars, Zi Wei Dou Shu, Western Astrology, Qi Zheng Si Yu, Qi Men Dun Jia, Da Liu Ren, I Ching / Liu Yao, Tarot, Lenormand, Feng Shui, Chinese Almanac, Naming & Classical Texts). Code handles all astronomical, calendar, and classical rule calculations deterministically; AI only interprets the verified chart and evidence.
 
 Supports **any AI output language** via optional `outputLanguage` (`en`, `zh-TW`, `ja`, `ko`, `vi`, or any language tag/name; defaults to Simplified Chinese `zh-CN`).
 
-命语提供 46 项东方与西洋术数排盘、天文历法推算、典籍检索、考时分支展开及可直接交给任意大模型解读的自包含提示词工作台。排盘与规则证据均由确定性代码计算；AI 只负责解读，不参与或改写排盘。
+命语提供 48 项东方与西洋术数排盘、天文历法推算、典籍检索、考时分支展开及可直接交给任意大模型解读的自包含提示词工作台。排盘与规则证据均由确定性代码计算；AI 只负责解读，不参与或改写排盘。
 
 ## Quick Method Routing / 日常请求识别
 
@@ -16,25 +16,27 @@ Supports **any AI output language** via optional `outputLanguage` (`en`, `zh-TW`
 - **Auspicious date selection** (“选好日子、黄道吉日”): `almanac` (Chinese Almanac Ze Ri, 180-day pagination & clash check).
 - **Feng Shui** (“看住宅风水”): `residential` (Ba Zhai + Flying Stars), `bazhai`, or `xuankong`.
 
-## Official V2 Entry Points / 官方 V2 入口
+## V2 Deployment Entry Points / V2 部署入口
 
-- Web Workbench (Simplified Chinese UI): https://sydf.cc
-- API Docs (HTML): https://sydf.cc/api-docs
-- AI-Ready API Docs (Markdown): https://sydf.cc/api-docs.md
-- OpenAPI 3.1 Spec: https://sydf.cc/openapi.json
+Resolve the following paths against the origin serving this file.
+
+- Web Workbench (Simplified Chinese UI): /
+- API Docs (HTML): /api-docs
+- AI-Ready API Docs (Markdown): /api-docs.md
+- OpenAPI 3.1 Spec: /openapi.json
 - HTTP REST Core Endpoints:
-  - Health Check: `GET https://sydf.cc/api/health`
-  - Enabled Methods: `GET https://sydf.cc/api/methods`
-  - Schemas & Prompt Catalog: `GET https://sydf.cc/api/schema`, `GET https://sydf.cc/api/prompts`
-  - Calculate & Generate Prompt: `POST https://sydf.cc/api/calculate` (pass `"responseMode": "compact"` for summary + `prompt.text` + `repromptToken`; pass optional `"outputLanguage": "en" | "zh-TW" | "ja" | "ko" | "vi" | ...` for localized AI readings)
-  - Follow-up Reprompt (no re-casting): `POST https://sydf.cc/api/prompt` (accepts `repromptToken` or full `result`, plus optional `outputLanguage` override)
+  - Health Check: `GET /api/health`
+  - Enabled Methods: `GET /api/methods`
+  - Schemas & Prompt Catalog: `GET /api/schema`, `GET /api/prompts`
+  - Calculate & Generate Prompt: `POST /api/calculate` (pass `"responseMode": "compact"` for summary + `prompt.text` + `repromptToken`; pass optional `"outputLanguage": "en" | "zh-TW" | "ja" | "ko" | "vi" | ...` for localized AI readings)
+  - Follow-up Reprompt (no re-casting): `POST /api/prompt` (accepts `repromptToken` or full `result`, plus optional `outputLanguage` override)
 - Remote MCP (Streamable HTTP):
-  - Compact Router Mode (Recommended, 4 core tools + `repromptToken`): https://sydf.cc/mcp?mode=router
-  - Full Tool Mode: https://sydf.cc/mcp
+  - Compact Router Mode (Recommended, 4 core tools + `repromptToken`): /mcp?mode=router
+  - Full Tool Mode: /mcp
 - Agent Skill:
   - Install via CLI: `npx skills add Brhiza/mingyu`
   - GitHub Releases (`mingyu.mjs` / `mingyu-skill.zip` / `mingyu-mcp.zip` + `SHA256SUMS.txt`): https://github.com/Brhiza/mingyu/releases
-  - Offline single-file package mirror (faster download in CN): https://sydf.cc/downloads/mingyu-skill.zip
+  - Offline Skill package on this deployment: /downloads/mingyu-skill.zip
 - Customization Guide (Cloudflare Workers + `VITE_*` brand & remote skin CDN): https://github.com/Brhiza/mingyu/blob/HEAD/docs/CUSTOMIZATION.md
 - Source Repository (MIT): https://github.com/Brhiza/mingyu
 

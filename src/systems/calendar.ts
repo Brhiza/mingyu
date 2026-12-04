@@ -1,3 +1,5 @@
+import tables from './data/calendar.json';
+import { DAY_MS, timestampToJulianDay } from './shared/julian-day';
 import { JulianDay, SolarDay, SolarTerm, SolarTime } from 'tyme4ts';
 import {
   BEIJING_TIMEZONE_HOURS,
@@ -38,7 +40,7 @@ export {
 
 const DAY_GANZHI_ANCHOR_SOLAR = SolarDay.fromYmd(1900, 1, 1);
 const DAY_GANZHI_ANCHOR_INDEX = getSixtyCycleIndex('甲戌');
-const zhongqi: Record<string, string> = { 雨水: '亥', 春分: '戌', 谷雨: '酉', 小满: '申', 夏至: '未', 大暑: '午', 处暑: '巳', 秋分: '辰', 霜降: '卯', 小雪: '寅', 冬至: '丑', 大寒: '子' };
+const zhongqi: Record<string, string> = tables.zhongqi;
 
 /** 历表日期采用儒略历至 1582-10-04，格里历自 1582-10-15 起。子初进次日。 */
 export function getSolarYmdDaySixtyCycle(year: number, month: number, day: number, hour = 12): string {
@@ -54,8 +56,16 @@ export function getJulianDaySixtyCycleIndex(julianDay: number): number {
 
 /** IANA 和 ISO 民用钟表使用外推格里历，含 1582-10-05 至 1582-10-14。 */
 export function getProlepticGregorianDaySixtyCycle(local: Pick<CivilDateTimeParts, 'year' | 'month' | 'day' | 'hour'>): string {
-  const day = civilDateTimeToUtcTimestamp({ year: local.year, month: local.month, day: local.day }, 0) / 86_400_000 + 2_440_587.5;
-  return getSixtyCycleName(getJulianDaySixtyCycleIndex(day) + (local.hour >= 23 ? 1 : 0));
+  return getSixtyCycleName(getJulianDaySixtyCycleIndex(prolepticGregorianDateToJulianDay(local)) + (local.hour >= 23 ? 1 : 0));
+}
+
+function prolepticGregorianDateToJulianDay({ year, month, day }: Pick<CivilDateTimeParts, 'year' | 'month' | 'day'>) {
+  return timestampToJulianDay(civilDateTimeToUtcTimestamp({ year, month, day }, 0));
+}
+
+/** 将外推格里历的民用日期按连续日序映射到历表。 */
+export function getProlepticGregorianSolarDay(local: Pick<CivilDateTimeParts, 'year' | 'month' | 'day'>): SolarDay {
+  return JulianDay.fromJulianDay(prolepticGregorianDateToJulianDay(local)).getSolarDay();
 }
 
 const J2000_BEIJING_NOON_UTC = civilDateTimeToUtcTimestamp({ year: 2000, month: 1, day: 1, hour: 12 }, BEIJING_TIMEZONE_HOURS);
@@ -66,10 +76,14 @@ export function beijingJulianDayToUtcTimestamp(julianDay: number): number {
   return J2000_BEIJING_NOON_UTC + Math.round((julianDay - JulianDay.J2000) * 86_400) * 1000;
 }
 
+function utcTimestampToBeijingJulianDay(utcTimestamp: number): number {
+  return JulianDay.J2000 + (utcTimestamp - J2000_BEIJING_NOON_UTC) / DAY_MS;
+}
+
 /** 历表中的北京日序可直接读取 JD，避开 Date 无法编码的儒略历闰日标签。 */
 export function getHistoricalBeijingSolarDayAt(utcTimestamp: number): SolarDay {
   if (!Number.isFinite(new Date(utcTimestamp).getTime())) throw new Error('参考时间不是有效日期。');
-  const jd = JulianDay.J2000 + (utcTimestamp - J2000_BEIJING_NOON_UTC) / 86_400_000;
+  const jd = utcTimestampToBeijingJulianDay(utcTimestamp);
   return JulianDay.fromJulianDay(Math.floor(jd + 0.5) - 0.5).getSolarDay();
 }
 
@@ -183,7 +197,7 @@ export function getHistoricalBeijingDateTimeParts(utcTimestamp: number): CivilDa
   if (utcTimestamp < firstInstant) {
     return getCivilDateTimeAtFixedOffset(new Date(firstBeijingLabel + (utcTimestamp - firstInstant)), BEIJING_TIMEZONE_HOURS);
   }
-  const jd = JulianDay.J2000 + (utcTimestamp - J2000_BEIJING_NOON_UTC) / 86_400_000;
+  const jd = utcTimestampToBeijingJulianDay(utcTimestamp);
   const time = JulianDay.fromJulianDay(jd).getSolarTime();
   return {
     year: time.getYear(),
@@ -282,29 +296,14 @@ export function getDivinationTime(date: Date, timezoneOffsetMinutes = 480) {
   const day = getProlepticGregorianDaySixtyCycle(local);
   return { ganzhi: { year, month, day, hour: getHourSixtyCycle(day, local.hour) }, timestamp, timezoneOffsetMinutes };
 }
-/** 按历法改革前旧式儒略历标签口径推导四柱，仅用于历史存盘验真。 */
-export function getLegacyDivinationTime(date: Date, timezoneOffsetMinutes = 480) {
-  if (!Number.isInteger(timezoneOffsetMinutes) || timezoneOffsetMinutes < -720 || timezoneOffsetMinutes > 840) throw new Error('时区偏移必须是 -720 至 840 分钟的整数。');
-  const timestamp = date.getTime();
-  if (!Number.isFinite(timestamp)) throw new Error('起课时间无效。');
-  const p = getCivilDateTimeAtFixedOffset(date);
-  const local = getCivilDateTimeAtFixedOffset(date, timezoneOffsetMinutes / 60);
-  return { ganzhi: getSplitSolarPillars(p, local), timestamp, timezoneOffsetMinutes };
-}
 export function getMonthLeaderByZhongqi(timestamp: number) {
   const name = getSolarTermBoundaries(timestamp, 'zhongqi').active?.term.getName();
   if (!name || !zhongqi[name]) throw new Error('历表无法定位占时之前已交的中气。');
   return zhongqi[name];
-}
-export function getLegacyMonthLeaderByZhongqi(timestamp: number) {
-  return getMonthLeaderByZhongqi(historicalBeijingLabelToUtcTimestamp(timestamp));
 }
 /** 最近已交节气，按实际 UTC 交节秒数定位。 */
 export function getSolarTermName(timestamp: number) {
   const active = getSolarTermBoundaries(timestamp).active;
   if (!active) throw new Error('历表无法定位占时之前已交的节气。');
   return active.term.getName();
-}
-export function getLegacySolarTermName(timestamp: number) {
-  return solarTimeFromCivilParts(getCivilDateTimeAtFixedOffset(new Date(timestamp))).getTerm().getName();
 }

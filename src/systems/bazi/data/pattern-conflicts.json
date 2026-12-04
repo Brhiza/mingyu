@@ -1,0 +1,7 @@
+{
+  "mixedOfficers": {"conflict": "官杀混杂", "remedyNeeded": "取合杀留官、食神制杀或印星化杀统一气机"},
+  "unseatingFood": {"conflict": "枭神夺食", "remedyNeeded": "财星（尤喜明透偏财）制枭护食"},
+  "hurtingOfficer": {"conflict": "伤官见官", "remedyNeeded": "财星通关（伤官生财、财生官）或印星制伤护官"},
+  "excessResource": {"conflict": "印重成病（母慈灭子/土重埋金类）", "remedyNeeded": "财星破印疏通、食伤泄秀，严忌官杀再生印助病"},
+  "wealthResource": {"conflict": "贪财坏印", "remedyNeeded": "比劫制财护印或官杀通关（财生官、官生印）"}
+}

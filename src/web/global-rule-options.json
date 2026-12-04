@@ -1,0 +1,103 @@
+{
+  "groups": {
+    "bazi": {
+      "yearBoundary": {"lichun": true, "lunar-new-year": true, "dongzhi": true},
+      "ziHourMode": {"23:00": true, "split-zi": true},
+      "nightZiStemMode": {"next-day": true, "current-day": true},
+      "solarTermMode": {"exact-instant": true, "civil-day": true},
+      "patternMode": {"standard": true, "main-qi-first": true, "special-first": true},
+      "kongWangMode": {"day": true, "day-and-year": true},
+      "fortuneRule": {"exact-3days": true, "round-day": true},
+      "includeExtraPalaces": true,
+      "mingGongMethod": {"traditional": true, "solar-position": true},
+      "yangRenMode": {"all-stems": true, "yang-only": true, "all-stems-guandai": true},
+      "shenshaBaseMode": {"year-and-day": true, "day-only": true, "year-only": true},
+      "xueTangMode": {"nayin": true, "stem-changsheng": true, "zheng-xuetang": true, "nayin-and-stem": true},
+      "tianYiMode": {"standard": true, "classical-geng-yinwu": true},
+      "tianGuanMode": {"standard": true, "jingji-variant": true},
+      "hongYanMode": {"standard": true, "yi-shen": true, "year-and-day": true},
+      "tongZiMode": {"standard": true, "hour-only": true, "strict-both": true},
+      "commanderMode": {"standard": true, "yuanhai": true},
+      "earthRule": {"follow-fire": true, "follow-water": true, "independent": true}
+    },
+    "ziwei": {
+      "ageDivide": {"normal": true, "birthday": true},
+      "algorithm": {"default": true, "zhongzhou": true, "beipai": true},
+      "mutagenSchool": {"default": true, "zhongzhou": true, "zhanyan": true, "quanshu": true, "tianfu": true},
+      "leapMonthMode": {"split-15": true, "same": true, "next": true},
+      "plateType": {"heaven": true, "earth": true, "human": true},
+      "tianmaMode": {"year": true, "month": true},
+      "yearDivide": {"normal": true, "exact": true},
+      "horoscopeDivide": {"normal": true, "exact": true},
+      "dayDivide": {"forward": true, "current": true},
+      "includeTimeline": false
+    },
+    "qizheng": {"mingGongMethod": {"mao-palace": true, "ascendant": true}, "nodeModel": {"true": true, "mean": true}},
+    "qimen": {
+      "juMethod": {"chaibu": true, "zhirun": true, "maoshan": true},
+      "centerPalace": {"kun2": true, "yang-gen8-yin-kun2": true},
+      "feipanMode": {"star-only": true, "all-fly": true}
+    },
+    "liuren": {
+      "guiRenTable": {"jia-wu-geng-chou-wei": true, "jia-yang-wu-geng-niu": true},
+      "dayNightMode": {"mao-you": true, "sunrise-sunset": true},
+      "shehaiMode": {"depth": true, "meng-zhong-ji": true}
+    },
+    "jinkoujue": {
+      "guiRenTable": {"jia-wu-geng-chou-wei": true, "jia-yang-wu-geng-niu": true},
+      "dayNightMode": {"mao-you": true, "sunrise-sunset": true}
+    },
+    "xuankong": {"hourDunMode": {"solstice": true, "nearest-jiazi": true}},
+    "almanac": {"screeningMode": {"standard": true, "strict": true}},
+    "hecan": {"missingLocationPolicy": {"skip-coord-systems": true, "default-beijing": true}},
+    "liuyao": {"ziHourMode": {"23:00": true, "00:00": true}},
+    "xiaoliuren": {"ziHourMode": {"00:00": true, "23:00": true}, "leapMonthMode": {"same": true, "next": true, "split-15": true}},
+    "astro": {
+      "houseSystem": {
+        "placidus": true,
+        "whole_sign": true,
+        "equal": true,
+        "koch": true,
+        "porphyry": true,
+        "regiomontanus": true,
+        "campanus": true,
+        "alcabitius": true,
+        "morinus": true,
+        "meridian": true,
+        "polich_page": true,
+        "vehlow": true
+      }
+    },
+    "prompt": {
+      "preset": {"standard": true, "brief": true, "classics": true, "raw": true, "custom": true},
+      "defaultTier": {"standard": true, "brief": true, "deep": true},
+      "includeClassics": false,
+      "enableContract": true,
+      "replyStyle": {"standard": true, "concise": true, "deep": true},
+      "timingMode": {"auto": true, "natal": true, "years": true, "months": true, "days": true},
+      "topTaskAnchor": true,
+      "customFramework": ""
+    },
+    "time": {
+      "defaultDivinationTimeMode": {"current": true, "custom": true},
+      "defaultTimeStandard": {"beijing": true, "true-solar": true},
+      "defaultPlaceDisplayName": "北京市 东城区",
+      "defaultPlaceLongitude": 116.416,
+      "defaultPlaceLatitude": 39.928,
+      "defaultBirthUseTrueSolar": false
+    },
+    "casting": {
+      "preferManualMode": {"manual": true, "auto": true},
+      "liuyaoDefaultMethod": {"time": true, "coins": true, "manual": true, "yarrow": true},
+      "meihuaDefaultMethod": {"time": true, "number": true, "character": true, "sound": true, "direction": true},
+      "jinkoujueDefaultMethod": {"time": true, "branch": true, "number": true, "random": true},
+      "tarotDefaultDrawMode": {"random": true, "interactive": true, "manual": true},
+      "tarotReversalMode": {"realistic": true, "balanced": true, "upright-only": true},
+      "lenormandDefaultDrawMode": {"random": true, "interactive": true, "manual": true},
+      "ssgwDefaultMode": {"interactive": true, "random": true, "manual": true},
+      "kongmingDefaultMode": {"random": true, "manual": true},
+      "qimenDefaultMethod": {"zhuanpan": true, "feipan": true},
+      "xiaoliurenDefaultRule": {"common": true, "duoneng": true}
+    }
+  }
+}

@@ -1,3 +1,8 @@
+import { pillarPositions, shortPillarLabels as pillarLabels } from '../bazi/pillar-labels';
+import { asArr, asNum, asRec, asStr, field, labelAt, names, records } from './read-chart';
+import tables from './data/evidence-tables.json';
+import copy from './data/evidence-copy.json';
+import { formatSections, indexBy } from '../shared/declarative';
 import type { locateBaziFortune } from '../bazi/fortune';
 import { ASTRO_HOUSE_SYSTEM_LABELS } from '../prompt-format';
 import type { QuestionTopic } from '../question-context';
@@ -6,24 +11,6 @@ import { SAV_GRADE_LABELS } from '../vedic/ashtakavarga';
 import { GRAHA_NAMES, type GrahaKey } from '../vedic/constants';
 import { DHAIYA_LABELS, KALA_SARPA_STATUS_LABELS, MANGALIK_SEVERITY_LABELS, SADE_SATI_LABELS, TRANSIT_OUTLOOK_LABELS } from '../vedic/dosha';
 import { HECAN_SYSTEM_MAP, type HecanComputedEntry, type HecanSystemId } from './meta';
-
-function asRec(v: unknown): Record<string, unknown> | undefined {
-  return v && typeof v === 'object' && !Array.isArray(v)
-    ? (v as Record<string, unknown>)
-    : undefined;
-}
-
-function asArr(v: unknown): unknown[] {
-  return Array.isArray(v) ? v : [];
-}
-
-function asStr(v: unknown): string {
-  return typeof v === 'string' ? v : '';
-}
-
-function asNum(v: unknown): number | undefined {
-  return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
-}
 
 function lookupLabel(labels: Readonly<Record<string, string>>, key: unknown): string {
   return typeof key === 'string' && Object.hasOwn(labels, key) ? labels[key] : '';
@@ -35,15 +22,15 @@ export function joinHecanAnchors(...values: Array<string | null | undefined>): s
 
 export function extractQizhengDepth(data: unknown) {
   const chart = asRec(data);
-  const current = asRec(asRec(chart?.timeLords)?.currentMajorLimit);
+  const current = asRec(field(chart?.timeLords, 'currentMajorLimit'));
   const branch = asStr(current?.signBranch);
   const palace = asStr(current?.palace);
   const limitRuler = lookupLabel(QIZHENG_PALACE_RULERS, branch);
   const xiu = asStr(current?.limitXiu);
   const degree = asNum(current?.limitXiuDegree);
   const degreeRuler = asStr(current?.limitDuZhu);
-  const referenceTime = asStr(asRec(asRec(chart?.flowing)?.time)?.utcDateTime);
-  const patterns = asArr(chart?.patterns).map((item) => asStr(asRec(item)?.name)).filter(Boolean);
+  const referenceTime = labelAt(chart?.flowing, 'time', 'utcDateTime');
+  const patterns = asArr(chart?.patterns).map((item) => labelAt(item, 'name')).filter(Boolean);
   return {
     referenceTime,
     limit: branch && palace ? joinHecanAnchors(
@@ -56,7 +43,7 @@ export function extractQizhengDepth(data: unknown) {
   };
 }
 
-const VEDIC_KEY_YOGAS = new Set(['raja', 'mahapurusha', 'neechabhanga']);
+const VEDIC_KEY_YOGAS = new Set(tables.VEDIC_KEY_YOGAS);
 
 function vedicYogaLabel(yoga: ReturnType<typeof asRec>): string {
   const name = asStr(yoga?.zhName);
@@ -115,17 +102,17 @@ export function extractVedicDepth(data: unknown) {
     : tribhagaBasis === 'fixed-apparent-solar-06-18-fallback' ? '日出日落弧未判定，三分力用固定昼夜近似' : '';
   const shadbala = strongest && weakest
     ? `Shadbala 六力最强 ${strongest}、最弱 ${weakest}（Virupas 模型估算/门槛，${version}${tribhaga ? `，${tribhaga}` : ''}）` : '';
-  const yogaEntries = asArr(asRec(chart?.yogas)?.verifiedList).map(asRec).filter((item) =>
+  const yogaEntries = records(field(chart?.yogas, 'verifiedList')).filter((item) =>
     (item?.present === true && VEDIC_KEY_YOGAS.has(asStr(item.category))) ||
     (item?.present === false && item.category === 'neechabhanga' && item.status === 'weakened'));
   const yogaLabel = (item: ReturnType<typeof asRec>) =>
     item?.present === false ? `${vedicYogaLabel(item)}（完整解救未成立）` : vedicYogaLabel(item);
   const yogas = yogaEntries.map((item) => {
-    const notes = asArr(item?.counterevidence).map((note) => asStr(asRec(note)?.text)).filter(Boolean);
+    const notes = asArr(item?.counterevidence).map((note) => labelAt(note, 'text')).filter(Boolean);
     return joinHecanAnchors(yogaLabel(item), asStr(item?.evidence), notes.length ? `反证 ${notes.join('、')}` : '');
   }).join('；');
   const keyYogas = yogaEntries.map(yogaLabel).filter(Boolean).join('、');
-  const sameSigns = asArr(asRec(chart?.vargottama)?.matches).map((placement) => {
+  const sameSigns = asArr(field(chart?.vargottama, 'matches')).map((placement) => {
     const entry = asRec(placement);
     const name = entry?.key === 'lagna' ? '上升' : asStr(entry?.zhName);
     const sign = asStr(entry?.signZh);
@@ -148,7 +135,7 @@ export function extractVedicDepth(data: unknown) {
 
 export function extractSuyaoDepth(data: unknown) {
   const chart = asRec(data);
-  const natal28 = asRec(asRec(asRec(chart?.mansions28)?.person1)?.duty);
+  const natal28 = asRec(field(chart?.mansions28, 'person1', 'duty'));
   const duty = asStr(natal28?.fullName);
   const timing = asRec(chart?.timing);
   const date = asRec(timing?.referenceDate);
@@ -156,15 +143,15 @@ export function extractSuyaoDepth(data: unknown) {
   const referenceDate = ymd.every((part) => part !== undefined)
     ? ymd.map((part, i) => String(part).padStart(i === 0 ? 4 : 2, '0')).join('-') : '';
   const year = asRec(timing?.year);
-  const yearMansion = asStr(asRec(year?.mansion)?.fullName);
-  const yearRelation = asStr(asRec(year?.relation)?.relation);
+  const yearMansion = labelAt(year?.mansion, 'fullName');
+  const yearRelation = labelAt(year?.relation, 'relation');
   const lunarYear = asNum(year?.lunarYear);
   const month = asRec(timing?.month);
   const ryohan = asRec(month?.ryohan);
   const start = asNum(ryohan?.startLunarDay);
   const end = asNum(ryohan?.endLunarDay);
   const day = asRec(timing?.day);
-  const rokugai = asStr(asRec(day?.relation)?.rokugai);
+  const rokugai = labelAt(day?.relation, 'rokugai');
   const window = start !== undefined && end !== undefined
     ? `凌犯：农历${start}–${end}日${day?.isRyohan === true ? '，参考日处于凌犯' : day?.isRyohan === false ? '，参考日在期外' : ''}`
     : month?.ryohan === null ? '本月无凌犯期间' : '';
@@ -190,7 +177,7 @@ export function extractHumanDesignDepth(data: unknown) {
   const nearestReturn = (label: string, ...events: unknown[]) => {
     const dates = events.flatMap((event) => {
       const item = asRec(event);
-      return [item?.primaryPass, ...asArr(item?.passes)].map((pass) => asStr(asRec(pass)?.exactTimeUtc));
+      return [item?.primaryPass, ...asArr(item?.passes)].map((pass) => labelAt(pass, 'exactTimeUtc'));
     }).filter((date) => Number.isFinite(Date.parse(date)));
     const nearest = dates.reduce((best, date) =>
       !best || (Number.isFinite(refMs) && Math.abs(Date.parse(date) - refMs) < Math.abs(Date.parse(best) - refMs)) ? date : best, '');
@@ -218,9 +205,9 @@ export function extractHumanDesignDepth(data: unknown) {
 }
 
 export function extractMayaDepth(data: unknown) {
-  const annual = asRec(asRec(data)?.personalYear);
+  const annual = asRec(field(data, 'personalYear'));
   const kin = asNum(annual?.personalYearKin);
-  const name = asStr(asRec(annual?.node)?.fullName);
+  const name = labelAt(annual?.node, 'fullName');
   const anchorYear = asNum(annual?.anchorYear);
   const cycle = asRec(annual?.cycle);
   const castle = asStr(cycle?.castleName);
@@ -242,174 +229,88 @@ function formatZiweiStarCompact(star: unknown): string {
   return `${name}${br}${mutPart}`;
 }
 
+const compactList = (items: readonly (string | false | undefined)[], separator = ' · ') =>
+  items.filter(Boolean).join(separator);
+const withLabel = (label: string, value: string) => value ? label + value : '';
+
+const anchors: Record<HecanSystemId, (data: Record<string, unknown>) => string> = {
+  bazi: (data) => {
+    const chart = asRec(data.chart);
+    if (chart) return compactList([
+      compactList(pillarPositions.map((position) => labelAt(chart, 'pillars', position, 'ganZhi')), ' '),
+      labelAt(chart, 'strength', 'status'), labelAt(chart, 'patternOverview', 'pattern'),
+      withLabel('喜', asArr(field(chart, 'usefulGod', 'favorableWuxing')).filter((value) => typeof value === 'string').join('')),
+    ]);
+    const segments = asArr(field(data, 'unknown', 'segments'));
+    const days = asArr(field(data, 'unknown', 'possible', 'day')).filter((value) => typeof value === 'string').join('/');
+    return compactList([segments.length ? `候选 ${segments.length} 段` : '', withLabel('日柱 ', days)]) || '不确定时辰候选';
+  },
+  ziwei: (data) => {
+    if ('unknown' in data) {
+      const count = asArr(field(data, 'unknown', 'candidates')).length;
+      return count ? `候选 ${count} 段` : '不确定时辰候选';
+    }
+    const natal = asRec(data.natal);
+    const ming = records(natal?.palaces).find((palace) => palace?.name === '命宫');
+    const branch = asStr(natal?.soulBranch);
+    return compactList([
+      branch && `命宫${branch}（${names(ming?.majorStars).join('、') || '无主星'}）`,
+      withLabel('身宫', asStr(natal?.bodyBranch)), asStr(natal?.fiveElementsClass),
+    ]);
+  },
+  astrolabe: (data) => {
+    const points = records(data.points);
+    return compactList([
+      withLabel('日', asStr(points.find((point) => point?.id === 'sun')?.sign)),
+      withLabel('月', asStr(points.find((point) => point?.id === 'moon')?.sign)),
+      withLabel('升', asStr(records(data.angles).find((angle) => angle?.id === 'asc')?.sign)),
+    ]);
+  },
+  qizheng: (data) => compactList([
+    withLabel('命宫', asStr(records(data.twelvePalaces).find((palace) => palace?.palace === '命宫')?.signBranch)),
+    withLabel('命主', asStr(data.mingZhu)), withLabel('度主', labelAt(data, 'mingDu', 'duZhu')),
+  ]),
+  vedic: (data) => {
+    const lagna = asRec(data.lagna);
+    const moon = asRec(field(data, 'dashas', 'birthMoonNakshatra'));
+    const dasha = asRec(field(data, 'dashas', 'active', 'vimshottari'));
+    return compactList([
+      lagna ? `升${asStr(lagna.signZh)}` : '', moon ? `月宿${asStr(moon.suyaoZh)}` : '',
+      dasha ? `${asStr(dasha.maha)}/${asStr(dasha.antar)}` : '',
+    ]);
+  },
+  suyao: (data) => {
+    const lunar = labelAt(data, 'person1', 'lunarMansion', 'fullName');
+    const sidereal = labelAt(data, 'person1', 'siderealMansion', 'fullName');
+    return compactList([withLabel('农历宿', lunar), sidereal !== lunar && withLabel('恒星', sidereal),
+      labelAt(data, 'person1', 'weekday', 'yaoName')]);
+  },
+  'human-design': (data) => compactList([
+    labelAt(data, 'type', 'nameZh'), labelAt(data, 'profile', 'code'), labelAt(data, 'authority', 'nameZh'),
+  ]),
+  'qimen-lifetime': (data) => {
+    const base = asRec(data.baseChart);
+    return base ? compactList([`${base.isYangDun ? '阳遁' : '阴遁'}${String(base.juShu ?? '')}局`,
+      withLabel('值符', asStr(base.zhiFu)), withLabel('值使', asStr(base.zhiShi))]) : '';
+  },
+};
+
 export function extractHecanAnchor(systemId: HecanSystemId, data: unknown): string {
-  const d = asRec(data);
-  if (!d) return '已排盘';
-
-  if (systemId === 'bazi') {
-    const chart = asRec(d.chart);
-    if (chart) {
-      const pillars = asRec(chart.pillars);
-      const gz = ['year', 'month', 'day', 'hour']
-        .map((k) => asStr(asRec(pillars?.[k])?.ganZhi))
-        .filter(Boolean)
-        .join(' ');
-      const strength = asStr(asRec(chart.strength)?.status);
-      const pattern = asStr(asRec(chart.patternOverview)?.pattern);
-      const fav = asArr(asRec(chart.usefulGod)?.favorableWuxing)
-        .filter((x): x is string => typeof x === 'string')
-        .join('');
-      return [gz, strength, pattern, fav ? `喜${fav}` : ''].filter(Boolean).join(' · ') || '已排盘';
-    }
-    const unknown = asRec(d.unknown);
-    const segments = asArr(unknown?.segments);
-    const dayPossible = asArr(asRec(unknown?.possible)?.day)
-      .filter((x): x is string => typeof x === 'string')
-      .join('/');
-    return (
-      [
-        segments.length ? `候选 ${segments.length} 段` : '',
-        dayPossible ? `日柱 ${dayPossible}` : '',
-      ]
-        .filter(Boolean)
-        .join(' · ') || '不确定时辰候选'
-    );
-  }
-
-  if (systemId === 'ziwei') {
-    if ('unknown' in d) {
-      const candidates = asArr(asRec(d.unknown)?.candidates);
-      return candidates.length ? `候选 ${candidates.length} 段` : '不确定时辰候选';
-    }
-    const natal = asRec(d.natal);
-    if (natal) {
-      const soulBranch = asStr(natal.soulBranch);
-      const bodyBranch = asStr(natal.bodyBranch);
-      const fiveClass = asStr(natal.fiveElementsClass);
-      const palaces = asArr(natal.palaces).map(asRec);
-      const mingPalace = palaces.find((p) => p?.name === '命宫');
-      const majorStars = asArr(mingPalace?.majorStars)
-        .map((s) => asStr(asRec(s)?.name))
-        .filter(Boolean)
-        .join('、');
-      return (
-        [
-          soulBranch ? `命宫${soulBranch}（${majorStars || '无主星'}）` : '',
-          bodyBranch ? `身宫${bodyBranch}` : '',
-          fiveClass,
-        ]
-          .filter(Boolean)
-          .join(' · ') || '已排盘'
-      );
-    }
-  }
-
-  if (systemId === 'astrolabe') {
-    const points = asArr(d.points).map(asRec);
-    const angles = asArr(d.angles).map(asRec);
-    const sun = asStr(points.find((p) => p?.id === 'sun')?.sign);
-    const moon = asStr(points.find((p) => p?.id === 'moon')?.sign);
-    const asc = asStr(angles.find((a) => a?.id === 'asc')?.sign);
-    return (
-      [sun ? `日${sun}` : '', moon ? `月${moon}` : '', asc ? `升${asc}` : '']
-        .filter(Boolean)
-        .join(' · ') || '已排盘'
-    );
-  }
-
-  if (systemId === 'qizheng') {
-    const twelve = asArr(d.twelvePalaces).map(asRec);
-    const mingBranch = asStr(twelve.find((p) => p?.palace === '命宫')?.signBranch);
-    const mingZhu = asStr(d.mingZhu);
-    const duZhu = asStr(asRec(d.mingDu)?.duZhu);
-    return (
-      [
-        mingBranch ? `命宫${mingBranch}` : '',
-        mingZhu ? `命主${mingZhu}` : '',
-        duZhu ? `度主${duZhu}` : '',
-      ]
-        .filter(Boolean)
-        .join(' · ') || '已排盘'
-    );
-  }
-
-  if (systemId === 'vedic') {
-    const lagna = asRec(d.lagna);
-    const moonNak = asRec(asRec(d.dashas)?.birthMoonNakshatra);
-    const activeVim = asRec(asRec(asRec(d.dashas)?.active)?.vimshottari);
-    return (
-      [
-        lagna ? `升${asStr(lagna.signZh)}` : '',
-        moonNak ? `月宿${asStr(moonNak.suyaoZh)}` : '',
-        activeVim ? `${asStr(activeVim.maha)}/${asStr(activeVim.antar)}` : '',
-      ]
-        .filter(Boolean)
-        .join(' · ') || '已排盘'
-    );
-  }
-
-  if (systemId === 'suyao') {
-    const p1 = asRec(d.person1);
-    const lunar = asStr(asRec(p1?.lunarMansion)?.fullName);
-    const sidereal = asStr(asRec(p1?.siderealMansion)?.fullName);
-    const yao = asStr(asRec(p1?.weekday)?.yaoName);
-    return (
-      [
-        lunar ? `农历宿${lunar}` : '',
-        sidereal && sidereal !== lunar ? `恒星${sidereal}` : '',
-        yao,
-      ]
-        .filter(Boolean)
-        .join(' · ') || '已排盘'
-    );
-  }
-
-  if (systemId === 'human-design') {
-    const type = asStr(asRec(d.type)?.nameZh);
-    const profile = asStr(asRec(d.profile)?.code);
-    const auth = asStr(asRec(d.authority)?.nameZh);
-    return [type, profile, auth].filter(Boolean).join(' · ') || '已排盘';
-  }
-
-  if (systemId === 'qimen-lifetime') {
-    const base = asRec(d.baseChart);
-    if (base) {
-      const dun = `${base.isYangDun ? '阳遁' : '阴遁'}${String(base.juShu ?? '')}局`;
-      const zhiFu = asStr(base.zhiFu);
-      const zhiShi = asStr(base.zhiShi);
-      return [dun, zhiFu ? `值符${zhiFu}` : '', zhiShi ? `值使${zhiShi}` : '']
-        .filter(Boolean)
-        .join(' · ');
-    }
-  }
-
-  return '已排盘';
+  const record = asRec(data);
+  return (record && anchors[systemId]?.(record)) || '已排盘';
 }
 
 const WRAPPER_HEADER_RE =
-  /^【(?:顶部任务锚点|解读与交付契约|AI 报告输出规范|局势要点|任务|任务与限制|限制与任务|限制|合参任务|问题|提示词参考时间|计算口径|资料口径|模型口径|口径|传统语境|适用边界|计算限制|传统依据|解读选择|主题：综合|主题与任务|典籍片段|典籍参考|经典依据|经典资料摘要)】/u;
+  new RegExp(tables.WRAPPER_HEADER_RE, 'u');
 
-const SYSTEM_ROOT_REMAP: Record<HecanSystemId, RegExp> = {
-  bazi: /^【八字命盘】\s*/u,
-  ziwei: /^【紫微斗数】\s*/u,
-  astrolabe: /^【西洋星盘本命】\s*/u,
-  qizheng: /^【七政四余本命】\s*/u,
-  vedic: /^【印度占星（Jyotish）命盘】\s*/u,
-  suyao: /^【宿曜占星（《宿曜经》二十七宿）】\s*/u,
-  'human-design': /^【人类图（Human Design）机械图谱】\s*/u,
-  'qimen-lifetime': /^【奇门终身局基础盘】\s*/u,
-};
+function compileHeaders<K extends string>(patterns: Record<K, string>): Record<K, RegExp> {
+  const entries = Object.entries<string>(patterns).map(([key, pattern]) => [key, new RegExp(pattern, 'u')]);
+  return Object.fromEntries(entries) as Record<K, RegExp>;
+}
 
-const SYSTEM_ROOT_LABEL: Record<HecanSystemId, string> = {
-  bazi: '八字概况：',
-  ziwei: '紫微概况：',
-  astrolabe: '西洋星盘概况：',
-  qizheng: '七政四余概况：',
-  vedic: '印度占星概况：',
-  suyao: '宿曜占星概况：',
-  'human-design': '人类图概况：',
-  'qimen-lifetime': '奇门终身局概况：',
-};
+const SYSTEM_ROOT_REMAP: Record<HecanSystemId, RegExp> = compileHeaders(tables.SYSTEM_ROOT_REMAP);
+
+const SYSTEM_ROOT_LABEL: Record<HecanSystemId, string> = tables.SYSTEM_ROOT_LABEL;
 
 export function splitTopHeadingBlocks(rawText: string): Array<{ header: string; lines: string[] }> {
   const normalized = rawText.replace(/\r\n/g, '\n').trim();
@@ -474,8 +375,10 @@ export function extractCleanSystemPromptBody(
 }
 
 export function extractNamedPromptBlock(rawPromptText: string, headerRe: RegExp): string {
-  if (!rawPromptText) return '';
-  const blocks = splitTopHeadingBlocks(rawPromptText);
+  return rawPromptText ? namedBlock(splitTopHeadingBlocks(rawPromptText), headerRe) : '';
+}
+
+function namedBlock(blocks: ReturnType<typeof splitTopHeadingBlocks>, headerRe: RegExp): string {
   for (const block of blocks) {
     if (block.header && headerRe.test(block.header)) {
       return block.lines.join('\n').trim();
@@ -484,12 +387,20 @@ export function extractNamedPromptBlock(rawPromptText: string, headerRe: RegExp)
   return '';
 }
 
+const timingHeadings: Readonly<Partial<Record<HecanSystemId, RegExp>>> = compileHeaders(tables.timingHeadings);
+
+function compactTimingFromPrompt(systemId: HecanSystemId, text: string) {
+  const heading = timingHeadings[systemId];
+  const block = heading && extractNamedPromptBlock(text, heading);
+  return block ? block.split('\n').slice(0, 2).join('｜') : null;
+}
+
 export function extractCompactTimingLine(
   systemId: HecanSystemId,
   entry: HecanComputedEntry,
 ): string | null {
   const data = asRec(entry.result.data);
-  const promptText = entry.result.prompt?.text ?? '';
+  const promptTiming = () => compactTimingFromPrompt(systemId, entry.result.prompt?.text ?? '');
 
   if (systemId === 'bazi') {
     const located = asRec(data?.located) as ReturnType<typeof locateBaziFortune> | undefined;
@@ -503,47 +414,24 @@ export function extractCompactTimingLine(
     const ref = asRec(data?.reference);
     const layers = asRec(ref?.layers);
     if (!layers) return null;
-    const dec = asRec(layers.decadal);
-    const yr = asRec(layers.yearly);
-    const fmtMut = (layer: Record<string, unknown> | undefined) => {
-      const muts = asArr(layer?.mutagenPlacements).map(asRec);
-      return muts
-        .map((m) => `${asStr(m?.star)}化${asStr(m?.mutagen)}→${asStr(m?.natalPalace)}`)
-        .filter(Boolean)
-        .join('、');
-    };
-    const decText = dec
-      ? `大限${asStr(dec.heavenlyStem)}${asStr(dec.earthlyBranch)}（${fmtMut(dec) || '四化见下'}）`
-      : '';
-    const yrText = yr
-      ? `流年${asStr(yr.heavenlyStem)}${asStr(yr.earthlyBranch)}（${fmtMut(yr) || '四化见下'}）`
-      : '';
-    return [decText, yrText].filter(Boolean).join('；') || null;
+    return ([['大限', layers.decadal], ['流年', layers.yearly]] as const).flatMap(([label, value]) => {
+      const layer = asRec(value);
+      if (!layer) return [];
+      const mutations = records(layer.mutagenPlacements)
+        .map((m) => `${asStr(m?.star)}化${asStr(m?.mutagen)}→${asStr(m?.natalPalace)}`).join('、');
+      return [`${label}${asStr(layer.heavenlyStem)}${asStr(layer.earthlyBranch)}（${mutations || '四化见下'}）`];
+    }).join('；') || null;
   }
 
-  if (systemId === 'astrolabe') {
-    const block = extractNamedPromptBlock(promptText, /^【小限与年运窗口（压平精要）】$/u);
-    if (!block) return null;
-    return block.split('\n').slice(0, 2).join('｜');
-  }
-
-  if (systemId === 'qizheng') {
-    const { limit } = extractQizhengDepth(data);
-    if (limit) return limit;
-    const block = extractNamedPromptBlock(promptText, /^【行限与流年小限（压平精要）】$/u);
-    if (!block) return null;
-    return block.split('\n').slice(0, 2).join('｜');
-  }
+  if (systemId === 'qizheng') return extractQizhengDepth(data).limit || promptTiming();
 
   if (systemId === 'vedic') {
-    const active = asRec(asRec(data?.dashas)?.active);
+    const active = asRec(field(data?.dashas, 'active'));
     const vim = asRec(active?.vimshottari);
     const dasha = [vim?.maha, vim?.antar, vim?.pratyantar].map(asStr).filter(Boolean).join(' / ');
     const { transit } = extractVedicDepth(data);
     if (dasha || transit) return joinHecanAnchors(dasha && `Vimshottari ${dasha}`, transit);
-    const block = extractNamedPromptBlock(promptText, /^【Vimshottari 120年大运时间线】$/u);
-    if (!block) return null;
-    return block.split('\n').slice(0, 2).join('｜');
+    return promptTiming();
   }
 
   if (systemId === 'suyao') return extractSuyaoDepth(data).timing || null;
@@ -552,34 +440,45 @@ export function extractCompactTimingLine(
     return (transit || returns) || null;
   }
 
-  if (systemId === 'qimen-lifetime') {
-    const block = extractNamedPromptBlock(promptText, /^【阶段运限与流年落宫（压平精要）】$/u);
-    if (!block) return null;
-    return block.split('\n').slice(0, 2).join('｜');
-  }
+  return promptTiming();
+}
 
-  return null;
+type Excerpt = { title: string; pattern: string; maxLines?: number };
+type CardId = keyof typeof tables.promptExcerpts;
+const excerpts = Object.fromEntries(Object.entries(tables.promptExcerpts).map(([id, specs]) => [id,
+  Object.fromEntries(Object.entries(specs).map(([key, spec]: [string, Excerpt]) =>
+    [key, { ...spec, heading: new RegExp(spec.pattern, 'u') }])),
+])) as Record<CardId, Record<string, Excerpt & { heading: RegExp }>>;
+
+function promptEvidence(id: CardId, text: string) {
+  let blocks: ReturnType<typeof splitTopHeadingBlocks> | undefined;
+  return (key: string) => {
+    const { title, heading, maxLines } = excerpts[id][key];
+    const block = namedBlock(blocks ??= splitTopHeadingBlocks(text), heading);
+    const body = maxLines === undefined ? block : block.split('\n').slice(0, maxLines).join('\n');
+    return block ? `▸ ${title}：\n${body}` : '';
+  };
 }
 
 const KEY_SHENSHA_RE =
-  /天乙贵人|太极贵人|文昌贵人|天德贵人|月德贵人|福星贵人|禄神|羊刃|驿马|桃花|咸池|华盖|将星|孤辰|寡宿|红鸾|天喜|空亡|天罗地网|金舆|国印/;
+  new RegExp(tables.KEY_SHENSHA_RE);
 
 function buildBaziEvidenceCard(entry: HecanComputedEntry): string {
   const data = asRec(entry.result.data);
-  const promptText = entry.result.prompt?.text ?? '';
+  const prompt = promptEvidence('bazi', entry.result.prompt?.text ?? '');
   const chart = asRec(data?.chart);
 
   if (!chart) {
     const unknown = asRec(data?.unknown);
-    const segments = asArr(unknown?.segments).map(asRec);
+    const segments = records(unknown?.segments);
     const segLines = segments.slice(0, 6).map((seg, idx) => {
       const p = asRec(seg?.pillars);
-      const gz = ['year', 'month', 'day', 'hour']
-        .map((k) => asStr(asRec(p?.[k])?.ganZhi))
+      const gz = pillarPositions
+        .map((k) => labelAt(p?.[k], 'ganZhi'))
         .filter(Boolean)
         .join(' ');
-      const strength = asStr(asRec(seg?.strength)?.status);
-      const pattern = asStr(asRec(seg?.patternOverview)?.pattern);
+      const strength = labelAt(seg?.strength, 'status');
+      const pattern = labelAt(seg?.patternOverview, 'pattern');
       const ug = asRec(seg?.usefulGod);
       const fav = asArr(ug?.favorableWuxing).join('、');
       return `候选${idx + 1}：${gz}｜${strength}｜${pattern}｜喜[${fav || '中和'}]`;
@@ -594,34 +493,28 @@ function buildBaziEvidenceCard(entry: HecanComputedEntry): string {
   }
 
   const pillars = asRec(chart.pillars);
-  const posLabels: Array<[string, string]> = [
-    ['year', '年'],
-    ['month', '月'],
-    ['day', '日'],
-    ['hour', '时'],
-  ];
-  const pillarStr = posLabels
-    .map(([k, lbl]) => {
+  const pillarStr = pillarPositions.map((k) => {
+      const lbl = pillarLabels[k];
       const p = asRec(pillars?.[k]);
       const hidden = asArr(p?.hiddenStems)
-        .map((h) => `${asStr(asRec(h)?.stem)}${asStr(asRec(h)?.tenGod)}`)
+        .map((h) => `${labelAt(h, 'stem')}${labelAt(h, 'tenGod')}`)
         .filter(Boolean)
         .join('/');
       return `${lbl}${asStr(p?.ganZhi)}(${asStr(p?.tenGod)}${hidden ? `·藏${hidden}` : ''})`;
     })
     .join('｜');
 
-  const strength = asStr(asRec(chart.strength)?.status);
-  const pattern = asStr(asRec(chart.patternOverview)?.pattern);
-  const ordPattern = asStr(asRec(chart.ordinaryPattern)?.candidate);
+  const strength = labelAt(chart.strength, 'status');
+  const pattern = labelAt(chart.patternOverview, 'pattern');
+  const ordPattern = labelAt(chart.ordinaryPattern, 'candidate');
   const ug = asRec(chart.usefulGod);
   const usefulMain = asStr(ug?.useful);
   const fav = asArr(ug?.favorableWuxing).join('、');
   const unfav = asArr(ug?.unfavorableWuxing).join('、');
-  const climateFav = asArr(asRec(chart.climateDecision)?.favorable).join('、');
+  const climateFav = asArr(field(chart.climateDecision, 'favorable')).join('、');
 
-  const shenshaEntries = asArr(asRec(chart.shensha)?.entries).map(asRec);
-  const posCn: Record<string, string> = { year: '年', month: '月', day: '日', hour: '时' };
+  const shenshaEntries = records(field(chart.shensha, 'entries'));
+  const posCn: Record<string, string> = pillarLabels;
   const keyShensha: string[] = [];
   const seenSs = new Set<string>();
   for (const s of shenshaEntries) {
@@ -635,51 +528,39 @@ function buildBaziEvidenceCard(entry: HecanComputedEntry): string {
     if (keyShensha.length >= 8) break;
   }
 
-  const patternRelBlock = extractNamedPromptBlock(promptText, /^【格局组合与互制关系】$/u);
-  const compactFortuneBlock = extractNamedPromptBlock(
-    promptText,
-    /^【岁运动态与格局引动（压平精要）】$/u,
-  );
 
   const lines = [
     `四柱：${pillarStr}`,
     `格局与用神：${strength} · 主格「${pattern || ordPattern}」；主用${usefulMain || '待定'}，喜[${fav || '中和'}]，忌[${unfav || '偏颇'}]${climateFav ? `（调候参考：${climateFav}）` : ''}`,
     keyShensha.length > 0 ? `▸ 核心神煞（精选）：${keyShensha.join('、')}` : '',
-    patternRelBlock ? `▸ 格局互制：\n${patternRelBlock}` : '',
-    compactFortuneBlock ? `▸ 岁运精要：\n${compactFortuneBlock}` : '',
+    prompt('pattern'),
+    prompt('timing'),
   ];
   return lines.filter(Boolean).join('\n');
 }
 
-const CORE_ZIWEI_MINOR_SET = new Set([
-  '左辅',
-  '右弼',
-  '文昌',
-  '文曲',
-  '天魁',
-  '天钺',
-  '禄存',
-  '天马',
-  '擎羊',
-  '陀罗',
-  '火星',
-  '铃星',
-  '地空',
-  '地劫',
-]);
+const compactMajorStars = (palace: ReturnType<typeof asRec>) =>
+  compactList(asArr(palace?.majorStars).map(formatZiweiStarCompact), '、');
+
+function oppositePalace(palace: ReturnType<typeof asRec>, palaces: ReturnType<typeof records>) {
+  const index = palace?.index;
+  return typeof index === 'number' && index >= 0 ? palaces[(index + 6) % 12] : undefined;
+}
+
+const CORE_ZIWEI_MINOR_SET = new Set(copy.coreZiweiMinorStars);
 
 function buildZiweiEvidenceCard(entry: HecanComputedEntry): string {
   const data = asRec(entry.result.data);
-  const promptText = entry.result.prompt?.text ?? '';
+  const prompt = promptEvidence('ziwei', entry.result.prompt?.text ?? '');
   if (!data) return '';
 
   if ('unknown' in data) {
-    const candidates = asArr(asRec(data.unknown)?.candidates).map(asRec);
+    const candidates = records(field(data.unknown, 'candidates'));
     const rows = candidates.slice(0, 6).map((c, idx) => {
-      const natal = asRec(asRec(c?.chart)?.natal);
-      const palaces = asArr(natal?.palaces).map(asRec);
+      const natal = asRec(field(c?.chart, 'natal'));
+      const palaces = records(natal?.palaces);
       const ming = palaces.find((p) => p?.name === '命宫');
-      const majors = asArr(ming?.majorStars).map(formatZiweiStarCompact).filter(Boolean).join('、');
+      const majors = compactMajorStars(ming);
       return `候选${idx + 1}：命宫${asStr(natal?.soulBranch)}（${majors || '空宫'}）· 身宫${asStr(natal?.bodyBranch)} · ${asStr(natal?.fiveElementsClass)}`;
     });
     return [`未知时辰紫微候选（共 ${candidates.length} 盘）：`, ...rows].join('\n');
@@ -687,20 +568,18 @@ function buildZiweiEvidenceCard(entry: HecanComputedEntry): string {
 
   const natal = asRec(data.natal);
   if (!natal) return '';
-  const palaces = asArr(natal.palaces).map(asRec);
+  const palaces = records(natal.palaces);
   const formatPalaceLine = (p: Record<string, unknown> | undefined) => {
     if (!p) return '';
-    const majors = asArr(p.majorStars).map(formatZiweiStarCompact).filter(Boolean);
     const minors = asArr(p.minorStars)
-      .filter((s) => CORE_ZIWEI_MINOR_SET.has(asStr(asRec(s)?.name)))
+      .filter((s) => CORE_ZIWEI_MINOR_SET.has(labelAt(s, 'name')))
       .map(formatZiweiStarCompact)
       .filter(Boolean);
-    let majorStr = majors.join('、');
+    let majorStr = compactMajorStars(p);
     if (!majorStr) {
-      const idx = typeof p.index === 'number' ? p.index : -1;
-      const opp = idx >= 0 ? palaces[(idx + 6) % 12] : undefined;
-      const oppMajors = asArr(opp?.majorStars).map(formatZiweiStarCompact).filter(Boolean).join('、');
-      majorStr = oppMajors ? `空宫(借${asStr(opp?.name)}:${oppMajors})` : '空宫';
+      const opposite = oppositePalace(p, palaces);
+      const borrowed = compactMajorStars(opposite);
+      majorStr = borrowed ? `空宫(借${asStr(opposite?.name)}:${borrowed})` : '空宫';
     }
     const bodyTag = p.isBodyPalace ? '·身' : '';
     const minorStr = minors.length ? `｜辅煞:${minors.join('、')}` : '';
@@ -708,65 +587,36 @@ function buildZiweiEvidenceCard(entry: HecanComputedEntry): string {
   };
 
   const palaceLines = palaces.map(formatPalaceLine).filter(Boolean);
-  const patterns = asArr(natal.patterns)
-    .map((pt) => asStr(asRec(pt)?.name))
-    .filter(Boolean);
-  const patternBalance = extractNamedPromptBlock(promptText, /^【格局叠合与成败制衡关系】$/u);
-  const flowCompact = extractNamedPromptBlock(
-    promptText,
-    /^【运限动态与流年四化（压平精要）】$/u,
-  );
-  const stackMutagens = extractNamedPromptBlock(
-    promptText,
-    /^【三代四化叠宫引动（本命×大限×流年）】$/u,
-  );
+  const patterns = names(natal.patterns);
 
   const lines = [
     `命身局：命宫${asStr(natal.soulBranch)}、身宫${asStr(natal.bodyBranch)}、命主${asStr(natal.soul)}、身主${asStr(natal.body)}、${asStr(natal.fiveElementsClass)}`,
     patterns.length ? `命中格局：${patterns.slice(0, 8).join('、')}` : '',
     `▸ 十二宫核心星曜（主星+六吉六煞禄马）：\n${palaceLines.join('\n')}`,
-    patternBalance ? `▸ 格局制衡：\n${patternBalance}` : '',
-    flowCompact ? `▸ 运限精要：\n${flowCompact}` : '',
-    stackMutagens
-      ? `▸ 三代四化叠宫：\n${stackMutagens.split('\n').slice(0, 5).join('\n')}`
-      : '',
+    prompt('pattern'),
+    prompt('timing'),
+    prompt('mutagens'),
   ];
   return lines.filter(Boolean).join('\n');
 }
 
-const MAIN_ASTRO_POINT_IDS = new Set([
-  'sun',
-  'moon',
-  'mercury',
-  'venus',
-  'mars',
-  'jupiter',
-  'saturn',
-  'uranus',
-  'neptune',
-  'pluto',
-  'true_node',
-  'chiron',
-]);
+const MAIN_ASTRO_POINT_IDS = new Set(copy.astrolabePointIds);
+const validAspectIds = new Set([...MAIN_ASTRO_POINT_IDS, 'asc', 'mc']);
 
 function buildAstrolabeEvidenceCard(entry: HecanComputedEntry): string {
   const data = asRec(entry.result.data);
-  const promptText = entry.result.prompt?.text ?? '';
+  const prompt = promptEvidence('astrolabe', entry.result.prompt?.text ?? '');
   if (!data) return '';
 
   const basis = asRec(data.basis);
   const hsKey = asStr(basis?.houseSystem);
   const hsLabel = ASTRO_HOUSE_SYSTEM_LABELS[hsKey.toLowerCase()] ?? hsKey;
 
-  const points = asArr(data.points).map(asRec);
-  const angles = asArr(data.angles).map(asRec);
-  const idToName = new Map<string, string>();
-  for (const p of points) {
-    if (asStr(p?.id) && asStr(p?.name)) idToName.set(asStr(p?.id), asStr(p?.name));
-  }
-  for (const a of angles) {
-    if (asStr(a?.id) && asStr(a?.name)) idToName.set(asStr(a?.id), asStr(a?.name));
-  }
+  const points = records(data.points);
+  const angles = records(data.angles);
+  const namedPoints = [...points, ...angles].filter((point) => asStr(point?.id) && asStr(point?.name));
+  const byId = indexBy(namedPoints, (point) => asStr(point?.id));
+  const pointName = (id: unknown) => asStr(byId.get(asStr(id))?.name) || asStr(id);
 
   const angleText = angles
     .filter((a) => ['asc', 'mc', 'desc', 'ic'].includes(asStr(a?.id)))
@@ -784,43 +634,30 @@ function buildAstrolabeEvidenceCard(entry: HecanComputedEntry): string {
     })
     .join('；');
 
-  const validAspectIds = new Set([...MAIN_ASTRO_POINT_IDS, 'asc', 'mc']);
-  const aspects = asArr(data.aspects)
-    .map(asRec)
+  const aspects = records(data.aspects)
     .filter((a) => validAspectIds.has(asStr(a?.first)) && validAspectIds.has(asStr(a?.second)))
     .sort((a, b) => Number(a?.deviation ?? 99) - Number(b?.deviation ?? 99))
     .slice(0, 12)
-    .map((a) => {
-      const n1 = idToName.get(asStr(a?.first)) ?? asStr(a?.first);
-      const n2 = idToName.get(asStr(a?.second)) ?? asStr(a?.second);
-      const dev = Number(a?.deviation ?? 0).toFixed(1);
-      return `${n1}${asStr(a?.name)}${n2}(${dev}°)`;
-    });
+    .map((aspect) => `${pointName(aspect?.first)}${asStr(aspect?.name)}${pointName(aspect?.second)}(${Number(aspect?.deviation ?? 0).toFixed(1)}°)`);
 
-  const patternBalance = extractNamedPromptBlock(promptText, /^【相位格局与能量制衡关系】$/u);
-  const compactProfection = extractNamedPromptBlock(
-    promptText,
-    /^【小限与年运窗口（压平精要）】$/u,
-  );
-  const flowBlock = extractNamedPromptBlock(promptText, /^【推运|【行运/u);
 
   const lines = [
     `宫位制：${hsLabel || '普拉西度'}｜四轴：${angleText}`,
     `星体落宫：${pointText}`,
     aspects.length ? `▸ 紧密主相位（前${aspects.length}条）：${aspects.join('；')}` : '',
-    patternBalance ? `▸ 相位格局与制衡：\n${patternBalance}` : '',
-    compactProfection ? `▸ 小限与年运精要：\n${compactProfection}` : '',
-    flowBlock ? `▸ 流年推运切片：\n${flowBlock.split('\n').slice(0, 4).join('\n')}` : '',
+    prompt('pattern'),
+    prompt('timing'),
+    prompt('transits'),
   ];
   return lines.filter(Boolean).join('\n');
 }
 
 function buildQizhengEvidenceCard(entry: HecanComputedEntry): string {
   const data = asRec(entry.result.data);
-  const promptText = entry.result.prompt?.text ?? '';
+  const prompt = promptEvidence('qizheng', entry.result.prompt?.text ?? '');
   if (!data) return '';
 
-  const twelve = asArr(data.twelvePalaces).map(asRec);
+  const twelve = records(data.twelvePalaces);
   const mingBranch = asStr(twelve.find((p) => p?.palace === '命宫')?.signBranch);
   const shenBranch = asStr(twelve.find((p) => p?.palace === '身宫')?.signBranch);
   const mingDu = asRec(data.mingDu);
@@ -835,8 +672,7 @@ function buildQizhengEvidenceCard(entry: HecanComputedEntry): string {
     })
     .join('；');
 
-  const aspects = asArr(data.aspects)
-    .map(asRec)
+  const aspects = records(data.aspects)
     .sort((a, b) => Number(a?.orb ?? 99) - Number(b?.orb ?? 99))
     .slice(0, 8)
     .map((a) => `${asStr(a?.star1)}与${asStr(a?.star2)}${asStr(a?.type)}(${Number(a?.orb ?? 0).toFixed(1)}°)`);
@@ -845,8 +681,6 @@ function buildQizhengEvidenceCard(entry: HecanComputedEntry): string {
     ? `${asStr(enNan.sect)}（${asStr(enNan.sectSummary)}）｜恩:${asArr(enNan.enStars).join('、')}｜用:${asArr(enNan.yongStars).join('、')}｜仇:${asArr(enNan.chouStars).join('、')}｜难:${asArr(enNan.nanStars).join('、')}`
     : '';
 
-  const enNanBalance = extractNamedPromptBlock(promptText, /^【恩用仇难与星曜制衡关系】$/u);
-  const compactLimits = extractNamedPromptBlock(promptText, /^【行限与流年小限（压平精要）】$/u);
   const { limit, patterns } = extractQizhengDepth(data);
 
   const lines = [
@@ -854,10 +688,10 @@ function buildQizhengEvidenceCard(entry: HecanComputedEntry): string {
     enNanLine ? `恩难仇用：${enNanLine}` : '',
     `十一星落宫：${stars}`,
     aspects.length ? `▸ 紧密吊照：${aspects.join('；')}` : '',
-    enNanBalance ? `▸ 星曜制衡：\n${enNanBalance}` : '',
+    prompt('pattern'),
     patterns,
     limit,
-    compactLimits ? `▸ 行限与小限精要：\n${compactLimits}` : '',
+    prompt('timing'),
   ];
   return lines.filter(Boolean).join('\n');
 }
@@ -871,12 +705,11 @@ function buildVedicEvidenceCard(entry: HecanComputedEntry): string {
   const grahas = Object.values(asRec(data.grahas) ?? {}).map(asRec);
   const dashas = asRec(data.dashas);
   const birthMoon = asRec(dashas?.birthMoonNakshatra);
-  const activeVim = asRec(asRec(dashas?.active)?.vimshottari);
-  const activeYog = asRec(asRec(dashas?.active)?.yogini);
+  const activeVim = asRec(field(dashas?.active, 'vimshottari'));
+  const activeYog = asRec(field(dashas?.active, 'yogini'));
   const atma = asRec(data.atmakaraka);
   const yogaKaraka = asRec(data.yogakarakas);
-  const verifiedYogas = asArr(asRec(data.yogas)?.verifiedList)
-    .map(asRec)
+  const verifiedYogas = records(field(data.yogas, 'verifiedList'))
     .filter((y) => y?.present === true && y.cancelled !== true && !VEDIC_KEY_YOGAS.has(asStr(y.category)))
     .filter((y) => y?.id !== 'kemadruma' || (
       !asStr(y.zhName).includes('已破格') &&
@@ -898,7 +731,7 @@ function buildVedicEvidenceCard(entry: HecanComputedEntry): string {
   const lines = [
     `岁差与宫位制：${asStr(basis?.ayanamsaLabel) || 'Lahiri 恒星黄道'} · 整宫制（与回归黄道差约 24°）`,
     lagna
-      ? `上升 Lagna：${asStr(lagna.signZh)} ${asNum(lagna.signDeg)?.toFixed(2) ?? ''}°（${asStr(asRec(lagna.nakshatra)?.suyaoZh)} Pada ${String(asRec(lagna.nakshatra)?.pada ?? '?')}）｜D9 ${asStr(lagna.d9SignZh)}｜D10 ${asStr(lagna.d10SignZh)}${lagna.isVargottama ? '【Vargottama】' : ''}`
+      ? `上升 Lagna：${asStr(lagna.signZh)} ${asNum(lagna.signDeg)?.toFixed(2) ?? ''}°（${labelAt(lagna.nakshatra, 'suyaoZh')} Pada ${String(asRec(lagna.nakshatra)?.pada ?? '?')}）｜D9 ${asStr(lagna.d9SignZh)}｜D10 ${asStr(lagna.d10SignZh)}${lagna.isVargottama ? '【Vargottama】' : ''}`
       : '',
     grahaLine ? `九曜落宫（D1/D9）：${grahaLine}` : '',
     atma ? `灵魂星 Atmakaraka：${asStr(atma.zhName)}（${asStr(atma.signZh)}·D1第${String(atma.houseD1 ?? '?')}宫·D9 ${asStr(atma.d9SignZh)}）${asStr(yogaKaraka?.explanation) ? `｜${asStr(yogaKaraka?.explanation)}` : ''}` : '',
@@ -954,11 +787,10 @@ function buildHumanDesignEvidenceCard(entry: HecanComputedEntry): string {
   const vars = asRec(data.variables);
   const defCenters = asArr(data.definedCenters).filter((x): x is string => typeof x === 'string');
   const undefCenters = asArr(data.undefinedCenters).filter((x): x is string => typeof x === 'string');
-  const channels = asArr(data.definedChannels)
-    .map(asRec)
+  const channels = records(data.definedChannels)
     .map((c) => `${asStr(c?.id)} ${asStr(c?.nameZh)}（${asStr(c?.circuitGroup)}）`);
-  const pers = asArr(data.personality).map(asRec);
-  const design = asArr(data.design).map(asRec);
+  const pers = records(data.personality);
+  const design = records(data.design);
   const pSun = pers.find((p) => asStr(p?.body) === 'sun');
   const dSun = design.find((p) => asStr(p?.body) === 'sun');
   const pEarth = pers.find((p) => asStr(p?.body) === 'earth');
@@ -980,9 +812,19 @@ function buildHumanDesignEvidenceCard(entry: HecanComputedEntry): string {
   return lines.filter(Boolean).join('\n');
 }
 
+function qimenPalaceNames(base: ReturnType<typeof asRec>) {
+  const names = new Map<number, string>();
+  for (const palace of records(base?.jiuGongGe)) {
+    const number = asNum(palace?.gong) ?? asNum(palace?.palace);
+    const name = asStr(palace?.name) || asStr(palace?.palaceName);
+    if (number !== undefined && name) names.set(number, name);
+  }
+  return names;
+}
+
 function buildQimenEvidenceCard(entry: HecanComputedEntry): string {
   const data = asRec(entry.result.data);
-  const promptText = entry.result.prompt?.text ?? '';
+  const prompt = promptEvidence('qimen', entry.result.prompt?.text ?? '');
   if (!data) return '';
 
   const base = asRec(data.baseChart);
@@ -990,28 +832,20 @@ function buildQimenEvidenceCard(entry: HecanComputedEntry): string {
   const dun = `${base.isYangDun ? '阳遁' : '阴遁'}${String(base.juShu ?? '')}局`;
   const zhiFu = asStr(base.zhiFu);
   const zhiShi = asStr(base.zhiShi);
-  const horse = asStr(asRec(base.horseStar)?.palaceName) || asStr(base.horseStar);
+  const horse = labelAt(base.horseStar, 'palaceName') || asStr(base.horseStar);
   const voidPalaces = asArr(base.voidPalaces)
     .map((v) => {
       const rec = asRec(v);
       return rec ? asStr(rec.palaceName) || `${String(rec.palace)}宫` : String(v);
     })
     .join('、');
-  const jiuGong = asArr(base.jiuGongGe).map(asRec);
-  const gongNameByNum = new Map<number, string>();
-  for (const g of jiuGong) {
-    const num = asNum(g?.gong) ?? asNum(g?.palace);
-    const name = asStr(g?.name) || asStr(g?.palaceName);
-    if (num !== undefined && name) gongNameByNum.set(num, name);
-  }
+  const gongNameByNum = qimenPalaceNames(base);
 
-  const markers = asArr(data.personalMarkers)
-    .map(asRec)
+  const markers = records(data.personalMarkers)
     .map((m) => `${asStr(m?.palaceName)}（${asStr(m?.value)}）：${asStr(m?.traditionalSignificance)}`)
     .slice(0, 6);
 
-  const topics = asArr(data.topicCandidates)
-    .map(asRec)
+  const topics = records(data.topicCandidates)
     .slice(0, 5)
     .map((t) => {
       const pNames = asArr(t?.primaryPalaces)
@@ -1020,54 +854,43 @@ function buildQimenEvidenceCard(entry: HecanComputedEntry): string {
       return `${asStr(t?.topicName) || asStr(t?.topic)}→主宫[${pNames}]`;
     });
 
-  const patternBalance = extractNamedPromptBlock(
-    promptText,
-    /^【格局叠加与吉凶制衡关系】$/u,
-  );
-  const compactStages = extractNamedPromptBlock(
-    promptText,
-    /^【阶段运限与流年落宫（压平精要）】$/u,
-  );
 
   const lines = [
     `局象：${dun} · 值符${zhiFu} · 值使${zhiShi}${horse ? ` · 马星${horse}` : ''}${voidPalaces ? ` · 空亡${voidPalaces}` : ''}`,
     markers.length ? `▸ 个人标记：\n${markers.join('\n')}` : '',
     topics.length ? `▸ 事项用神落宫：${topics.join('｜')}` : '',
-    patternBalance ? `▸ 格局与制衡：\n${patternBalance}` : '',
-    compactStages ? `▸ 阶段运限精要：\n${compactStages}` : '',
+    prompt('pattern'),
+    prompt('timing'),
   ];
   return lines.filter(Boolean).join('\n');
 }
 
-export function buildEvidenceCard(
-  id: HecanSystemId,
-  entry: HecanComputedEntry,
-): string {
-  switch (id) {
-    case 'bazi':
-      return buildBaziEvidenceCard(entry);
-    case 'ziwei':
-      return buildZiweiEvidenceCard(entry);
-    case 'qimen-lifetime':
-      return buildQimenEvidenceCard(entry);
-    case 'astrolabe':
-      return buildAstrolabeEvidenceCard(entry);
-    case 'qizheng':
-      return buildQizhengEvidenceCard(entry);
-    case 'vedic':
-      return buildVedicEvidenceCard(entry);
-    case 'suyao':
-      return buildSuyaoEvidenceCard(entry);
-    case 'human-design':
-      return buildHumanDesignEvidenceCard(entry);
-  }
+const evidenceCards: Record<HecanSystemId, (entry: HecanComputedEntry) => string> = {
+  bazi: buildBaziEvidenceCard,
+  ziwei: buildZiweiEvidenceCard,
+  'qimen-lifetime': buildQimenEvidenceCard,
+  astrolabe: buildAstrolabeEvidenceCard,
+  qizheng: buildQizhengEvidenceCard,
+  vedic: buildVedicEvidenceCard,
+  suyao: buildSuyaoEvidenceCard,
+  'human-design': buildHumanDesignEvidenceCard,
+};
+
+export function buildEvidenceCard(id: HecanSystemId, entry: HecanComputedEntry): string {
+  return evidenceCards[id](entry);
 }
 
-interface AxisRow {
-  id: 'personality' | 'career' | 'relationship' | 'timing';
-  title: string;
-  entries: string[];
+function indexRecords(records: ReadonlyArray<ReturnType<typeof asRec>>, field: string) {
+  const entries = new Map<string, NonNullable<ReturnType<typeof asRec>>>();
+  for (const record of records) {
+    const key = record?.[field];
+    if (record && typeof key === 'string' && !entries.has(key)) entries.set(key, record);
+  }
+  return entries;
 }
+
+type AxisId = 'personality' | 'career' | 'relationship' | 'timing';
+const matrixTitles: Record<AxisId, string> = tables.matrixTitles;
 
 export function buildCrossTopicMatrix(
   computedSystems: readonly HecanSystemId[],
@@ -1087,194 +910,138 @@ export function buildCrossTopicMatrix(
   const suyaoData = asRec(computedMap.suyao?.result.data);
   const hdData = asRec(computedMap['human-design']?.result.data);
 
-  const ziweiPalaces = asArr(asRec(ziweiExact?.natal)?.palaces).map(asRec);
+  const ziweiPalaces = records(field(ziweiExact?.natal, 'palaces'));
+  const ziweiByName = indexRecords(ziweiPalaces, 'name');
   const getZiweiPalaceSummary = (name: string) => {
-    const p = ziweiPalaces.find((x) => x?.name === name);
-    if (!p) return '';
-    const majors = asArr(p.majorStars).map(formatZiweiStarCompact).filter(Boolean);
-    if (majors.length > 0) return majors.join('、');
-    const idx = typeof p.index === 'number' ? p.index : -1;
-    const opp = idx >= 0 ? ziweiPalaces[(idx + 6) % 12] : undefined;
-    const oppMajors = asArr(opp?.majorStars).map(formatZiweiStarCompact).filter(Boolean);
-    return oppMajors.length ? `空宫借${asStr(opp?.name)}[${oppMajors.join('、')}]` : '空宫';
+    const palace = ziweiByName.get(name);
+    if (!palace) return '';
+    const majorStars = compactMajorStars(palace);
+    if (majorStars) return majorStars;
+    const opposite = oppositePalace(palace, ziweiPalaces);
+    const oppositeStars = compactMajorStars(opposite);
+    return oppositeStars ? `空宫借${asStr(opposite?.name)}[${oppositeStars}]` : '空宫';
   };
 
-  const astroPoints = asArr(astroData?.points).map(asRec);
-  const astroAngles = asArr(astroData?.angles).map(asRec);
-  const qzTwelve = asArr(qizhengData?.twelvePalaces).map(asRec);
-  const qzStars = (asArr(qizhengData?.stars).length
-    ? asArr(qizhengData?.stars)
-    : asArr(qizhengData?.starPlacements)
-  ).map(asRec);
+  const astroPoints = records(astroData?.points);
+  const astroPointById = indexRecords(astroPoints, 'id');
+  const astroAngleById = indexRecords(records(astroData?.angles), 'id');
+  const astroHouseStars = (house: number) => astroPoints.filter((point) => point?.house === house)
+    .map((point) => asStr(point?.name)).filter(Boolean).join('、');
+  const qzTwelve = records(qizhengData?.twelvePalaces);
+  const qzStars = asArr(qizhengData?.stars);
+  const qzPlacements = (qzStars.length ? qzStars : asArr(qizhengData?.starPlacements)).map(asRec);
+  const qzPalaceStars = (palace: string) => qzPlacements.filter((star) => star?.palace === palace)
+    .map((star) => `${asStr(star?.name)}(${asStr(star?.dignity)})`).join('、');
+
   const qimenBase = asRec(qimenData?.baseChart);
-  const qimenGongMap = new Map<number, string>();
-  for (const g of asArr(qimenBase?.jiuGongGe).map(asRec)) {
-    const num = asNum(g?.gong) ?? asNum(g?.palace);
-    const name = asStr(g?.name) || asStr(g?.palaceName);
-    if (num !== undefined && name) qimenGongMap.set(num, name);
-  }
-  const qimenTopics = asArr(qimenData?.topicCandidates).map(asRec);
+  const qimenGongMap = qimenPalaceNames(qimenBase);
+  const qimenTopics = indexRecords(records(qimenData?.topicCandidates), 'topic');
+  const qimenTopicPalaces = (topic: string) =>
+    asArr(qimenTopics.get(topic)?.primaryPalaces).map((palace) =>
+      typeof palace === 'number' ? qimenGongMap.get(palace) ?? `${palace}宫` : String(palace),
+    ).join('/');
   const vDepth = extractVedicDepth(vedicData);
   const vLagna = asRec(vedicData?.lagna);
   const vGrahas = Object.values(asRec(vedicData?.grahas) ?? {}).map(asRec);
-  const vHouses = asArr(vedicData?.houses).map(asRec);
-  const vMoonNak = asRec(asRec(vedicData?.dashas)?.birthMoonNakshatra);
+  const vHouses = records(vedicData?.houses);
+  const vMoonNak = asRec(field(vedicData?.dashas, 'birthMoonNakshatra'));
   const syP1 = asRec(suyaoData?.person1);
 
-  // 1. 本命底色
-  const pEntries: string[] = [];
-  if (computedMap.bazi) {
-    if (baziChart) {
-      const day = asRec(asRec(baziChart.pillars)?.day);
-      const fav = asArr(asRec(baziChart.usefulGod)?.favorableWuxing).join('、') || '中和';
-      pEntries.push(
-        `八字[${asStr(day?.gan)}${asStr(day?.stemElement)}日主·${asStr(asRec(baziChart.strength)?.status)}·${asStr(asRec(baziChart.patternOverview)?.pattern)}·喜${fav}]`,
-      );
-    } else {
-      pEntries.push('八字[未知/区间时辰候选]');
-    }
-  }
-  if (computedMap.ziwei) {
-    if (ziweiExact) {
+  type NatalRow = readonly [string, string?, string?];
+  const systems: Array<NatalRow | undefined> = [
+    computedMap.bazi ? (() => {
+      if (!baziChart) return ['八字[未知/区间时辰候选]'];
+      const day = asRec(field(baziChart, 'pillars', 'day'));
+      const fav = asArr(field(baziChart, 'usefulGod', 'favorableWuxing')).join('、') || '中和';
+      const strength = labelAt(baziChart, 'strength', 'status');
+      const pattern = labelAt(baziChart, 'patternOverview', 'pattern');
+      const dayStem = asStr(day?.gan) + asStr(day?.stemElement);
+      const hidden = records(day?.hiddenStems).map((item) => asStr(item?.stem) + asStr(item?.tenGod)).join('、');
+      return [
+        `八字[${dayStem}日主·${strength}·${pattern}·喜${fav}]`,
+        `八字[月${labelAt(baziChart, 'pillars', 'month', 'tenGod')}/时${labelAt(baziChart, 'pillars', 'hour', 'tenGod')}·主用${labelAt(baziChart, 'usefulGod', 'useful')}]`,
+        `八字[日支${asStr(day?.zhi)}(${hidden || '-'})]`,
+      ];
+    })() : undefined,
+    computedMap.ziwei ? (() => {
+      if (!ziweiExact) return ['紫微[多候选时辰]'];
       const natal = asRec(ziweiExact.natal);
-      const pts = asArr(natal?.patterns).slice(0, 2).map((pt) => asStr(asRec(pt)?.name)).filter(Boolean);
-      pEntries.push(
-        `紫微[命宫${asStr(natal?.soulBranch)}:${getZiweiPalaceSummary('命宫')}·身宫${asStr(natal?.bodyBranch)}${pts.length ? `·${pts.join('/')}` : ''}]`,
-      );
-    } else {
-      pEntries.push('紫微[多候选时辰]');
-    }
-  }
-  if (astroData) {
-    const sun = asStr(astroPoints.find((p) => p?.id === 'sun')?.sign);
-    const moon = asStr(astroPoints.find((p) => p?.id === 'moon')?.sign);
-    const asc = asStr(astroAngles.find((a) => a?.id === 'asc')?.sign);
-    const ptLabels = asArr(astroData.patterns)
-      .slice(0, 2)
-      .map((pt) => asStr(asRec(pt)?.label) || asStr(asRec(pt)?.name))
-      .filter(Boolean);
-    pEntries.push(`星盘[日${sun}·月${moon}·升${asc}${ptLabels.length ? `·${ptLabels.join('/')}` : ''}]`);
-  }
-  if (qizhengData) {
-    const mingBr = asStr(qzTwelve.find((p) => p?.palace === '命宫')?.signBranch);
-    const enNan = asRec(qizhengData.enNan);
-    pEntries.push(
-      `七政[命${mingBr}·命主${asStr(qizhengData.mingZhu)}·度主${asStr(asRec(qizhengData.mingDu)?.duZhu)}${asStr(enNan?.sect) ? `·${asStr(enNan?.sect)}` : ''}]`,
-    );
-  }
-  if (vedicData && vLagna) {
-    pEntries.push(
-      `印占[恒星升${asStr(vLagna.signZh)}·月宿${asStr(vMoonNak?.suyaoZh)}·D9 ${asStr(vLagna.d9SignZh)}${vDepth.shadbala ? `·${vDepth.shadbala}` : ''}${vDepth.vargottama ? `·${vDepth.vargottama}` : ''}]`,
-    );
-  }
-  if (syP1) {
-    const lMan = asRec(syP1.lunarMansion);
-    const sMan = asRec(syP1.siderealMansion);
-    pEntries.push(
-      `宿曜[农历${asStr(lMan?.fullName)}(${asStr(lMan?.category7)})·恒星${asStr(sMan?.fullName)}·${asStr(asRec(syP1.weekday)?.yaoName)}]`,
-    );
-  }
-  if (hdData) {
-    pEntries.push(
-      `人类图[${asStr(asRec(hdData.type)?.nameZh)}·${asStr(asRec(hdData.profile)?.code)}·${asStr(asRec(hdData.authority)?.nameZh)}·${asStr(asRec(hdData.definition)?.nameZh)}]`,
-    );
-  }
-  if (qimenBase) {
-    pEntries.push(
-      `奇门[${qimenBase.isYangDun ? '阳遁' : '阴遁'}${String(qimenBase.juShu ?? '')}局·符${asStr(qimenBase.zhiFu)}·使${asStr(qimenBase.zhiShi)}]`,
-    );
-  }
+      const patterns = names(asArr(natal?.patterns).slice(0, 2)).join('/');
+      const soul = `命宫${asStr(natal?.soulBranch)}:${getZiweiPalaceSummary('命宫')}`;
+      return [
+        `紫微[${soul}·身宫${asStr(natal?.bodyBranch)}${patterns ? `·${patterns}` : ''}]`,
+        `紫微[官(${getZiweiPalaceSummary('官禄')})/财(${getZiweiPalaceSummary('财帛')})]`,
+        `紫微[夫妻(${getZiweiPalaceSummary('夫妻')})/福德(${getZiweiPalaceSummary('福德')})]`,
+      ];
+    })() : undefined,
+    astroData ? (() => {
+      const sun = asStr(astroPointById.get('sun')?.sign);
+      const moon = asStr(astroPointById.get('moon')?.sign);
+      const asc = asStr(astroAngleById.get('asc')?.sign);
+      const mc = asStr(astroAngleById.get('mc')?.sign);
+      const desc = asStr(astroAngleById.get('desc')?.sign);
+      const venus = astroPointById.get('venus');
+      const patterns = records(astroData.patterns).slice(0, 2)
+        .map((item) => asStr(item?.label) || asStr(item?.name)).filter(Boolean).join('/');
+      const houseTag = (house: number) => {
+        const stars = astroHouseStars(house);
+        return stars ? `·${house}宫(${stars})` : '';
+      };
+      return [
+        `星盘[日${sun}·月${moon}·升${asc}${patterns ? `·${patterns}` : ''}]`,
+        `星盘[天顶${mc}${houseTag(10)}${houseTag(2)}]`,
+        `星盘[下降${desc}·金星${asStr(venus?.sign)}(${String(venus?.house ?? '?')}宫)${houseTag(7)}]`,
+      ];
+    })() : undefined,
+    qizhengData ? (() => {
+      const ming = asStr(qzTwelve.find((palace) => palace?.palace === '命宫')?.signBranch);
+      const sect = labelAt(qizhengData, 'enNan', 'sect');
+      const palaceStars = (name: string) => qzPalaceStars(name) || '无主星';
+      return [
+        `七政[命${ming}·命主${asStr(qizhengData.mingZhu)}·度主${labelAt(qizhengData, 'mingDu', 'duZhu')}${sect ? `·${sect}` : ''}]`,
+        `七政[官(${palaceStars('官禄')})/财(${palaceStars('财帛')})]`,
+        `七政[妻妾(${palaceStars('妻妾')})]`,
+      ];
+    })() : undefined,
+    vedicData && vLagna ? (() => {
+      const tenth = asRec(field(vedicData, 'dashamsha', 'tenthLord'));
+      const tenthText = tenth ? `·D1十宫主${asStr(tenth.nameZh)}落D10第${String(tenth.d10House)}宫${asStr(tenth.d10SignZh)}` : '';
+      const g10 = vGrahas.filter((graha) => Number(graha?.houseD1) === 10).map((graha) => asStr(graha?.zhName)).join('、');
+      const h7 = vHouses.find((house) => Number(house?.house) === 7);
+      const venus = asRec(field(vedicData, 'grahas', 'venus'));
+      const lagna = `恒星升${asStr(vLagna.signZh)}·月宿${asStr(vMoonNak?.suyaoZh)}·D9 ${asStr(vLagna.d9SignZh)}`;
+      return [
+        `印占[${compactList([lagna, vDepth.shadbala, vDepth.vargottama], '·')}]`,
+        `印占[D10升${asStr(vLagna.d10SignZh)}${tenthText}${g10 ? `·D1第10宫(${g10})` : ''}${vDepth.keyYogas ? `·重点格局 ${vDepth.keyYogas}` : ''}]`,
+        `印占[D9升${asStr(vLagna.d9SignZh)}·7宫主${asStr(h7?.lordZh)}飞第${String(h7?.lordHouseD1 ?? '?')}宫·金星${asStr(venus?.signZh)}D1第${String(venus?.houseD1 ?? '?')}宫]`,
+      ];
+    })() : undefined,
+    syP1 ? [
+      `宿曜[农历${labelAt(syP1, 'lunarMansion', 'fullName')}(${labelAt(syP1, 'lunarMansion', 'category7')})·恒星${labelAt(syP1, 'siderealMansion', 'fullName')}·${labelAt(syP1, 'weekday', 'yaoName')}]`,
+      undefined,
+      `宿曜[农历${labelAt(syP1, 'lunarMansion', 'fullName')}·${labelAt(syP1, 'lunarMansion', 'category7')}性情基调]`,
+    ] : undefined,
+    hdData ? (() => {
+      const authority = labelAt(hdData, 'authority', 'nameZh');
+      const channels = names(asArr(hdData.definedChannels).slice(0, 3), 'nameZh').join('、');
+      const defined = asArr(hdData.definedCenters).filter((value) => typeof value === 'string');
+      const open = asArr(hdData.undefinedCenters).filter((value) => typeof value === 'string');
+      return [
+        `人类图[${labelAt(hdData, 'type', 'nameZh')}·${labelAt(hdData, 'profile', 'code')}·${authority}·${labelAt(hdData, 'definition', 'nameZh')}]`,
+        `人类图[${authority}决策·通道(${channels || '全开放反映者'})]`,
+        `人类图[${defined.includes('solar_plexus') ? '情绪有定义' : '情绪开放'}·已定义${defined.length}/开放${open.length}中心]`,
+      ];
+    })() : undefined,
+    qimenData ? (() => {
+      const career = qimenTopicPalaces('career'), wealth = qimenTopicPalaces('wealth'), marriage = qimenTopicPalaces('marriage');
+      return [
+        qimenBase ? `奇门[${qimenBase.isYangDun ? '阳遁' : '阴遁'}${String(qimenBase.juShu ?? '')}局·符${asStr(qimenBase.zhiFu)}·使${asStr(qimenBase.zhiShi)}]` : '',
+        career || wealth ? `奇门[事业${career || '-'}/资产${wealth || '-'}]` : '',
+        marriage ? `奇门[婚恋${marriage}]` : '',
+      ];
+    })() : undefined,
+  ];
 
-  // 2. 事业与财富
-  const cEntries: string[] = [];
-  if (computedMap.bazi && baziChart) {
-    const pillars = asRec(baziChart.pillars);
-    cEntries.push(
-      `八字[月${asStr(asRec(pillars?.month)?.tenGod)}/时${asStr(asRec(pillars?.hour)?.tenGod)}·主用${asStr(asRec(baziChart.usefulGod)?.useful)}]`,
-    );
-  }
-  if (ziweiExact) {
-    cEntries.push(`紫微[官(${getZiweiPalaceSummary('官禄')})/财(${getZiweiPalaceSummary('财帛')})]`);
-  }
-  if (astroData) {
-    const mc = asStr(astroAngles.find((a) => a?.id === 'mc')?.sign);
-    const p10 = astroPoints.filter((p) => p?.house === 10).map((p) => asStr(p?.name)).filter(Boolean).join('、');
-    const p2 = astroPoints.filter((p) => p?.house === 2).map((p) => asStr(p?.name)).filter(Boolean).join('、');
-    cEntries.push(`星盘[天顶${mc}${p10 ? `·10宫(${p10})` : ''}${p2 ? `·2宫(${p2})` : ''}]`);
-  }
-  if (qizhengData) {
-    const gStars = qzStars.filter((s) => s?.palace === '官禄').map((s) => `${asStr(s?.name)}(${asStr(s?.dignity)})`).join('、');
-    const cStars = qzStars.filter((s) => s?.palace === '财帛').map((s) => `${asStr(s?.name)}(${asStr(s?.dignity)})`).join('、');
-    cEntries.push(`七政[官(${gStars || '无主星'})/财(${cStars || '无主星'})]`);
-  }
-  if (vedicData && vLagna) {
-    const tenthLord = asRec(asRec(vedicData.dashamsha)?.tenthLord);
-    const g10 = vGrahas.filter((g) => Number(g?.houseD1) === 10).map((g) => asStr(g?.zhName)).join('、');
-    cEntries.push(
-      `印占[D10升${asStr(vLagna.d10SignZh)}${tenthLord ? `·D1十宫主${asStr(tenthLord.nameZh)}落D10第${String(tenthLord.d10House)}宫${asStr(tenthLord.d10SignZh)}` : ''}${g10 ? `·D1第10宫(${g10})` : ''}${vDepth.keyYogas ? `·重点格局 ${vDepth.keyYogas}` : ''}]`,
-    );
-  }
-  if (hdData) {
-    const channels = asArr(hdData.definedChannels).slice(0, 3).map((c) => asStr(asRec(c)?.nameZh)).filter(Boolean).join('、');
-    cEntries.push(
-      `人类图[${asStr(asRec(hdData.authority)?.nameZh)}决策·通道(${channels || '全开放反映者'})]`,
-    );
-  }
-  if (qimenData) {
-    const careerTc = qimenTopics.find((t) => t?.topic === 'career');
-    const wealthTc = qimenTopics.find((t) => t?.topic === 'wealth');
-    const cPal = asArr(careerTc?.primaryPalaces).map((n) => (typeof n === 'number' ? qimenGongMap.get(n) ?? `${n}宫` : String(n))).join('/');
-    const wPal = asArr(wealthTc?.primaryPalaces).map((n) => (typeof n === 'number' ? qimenGongMap.get(n) ?? `${n}宫` : String(n))).join('/');
-    if (cPal || wPal) cEntries.push(`奇门[事业${cPal || '-'}/资产${wPal || '-'}]`);
-  }
-
-  // 3. 感情与人际
-  const rEntries: string[] = [];
-  if (computedMap.bazi && baziChart) {
-    const day = asRec(asRec(baziChart.pillars)?.day);
-    const hidden = asArr(day?.hiddenStems).map((h) => `${asStr(asRec(h)?.stem)}${asStr(asRec(h)?.tenGod)}`).join('、');
-    rEntries.push(`八字[日支${asStr(day?.zhi)}(${hidden || '-'})]`);
-  }
-  if (ziweiExact) {
-    rEntries.push(`紫微[夫妻(${getZiweiPalaceSummary('夫妻')})/福德(${getZiweiPalaceSummary('福德')})]`);
-  }
-  if (astroData) {
-    const desc = asStr(astroAngles.find((a) => a?.id === 'desc')?.sign);
-    const venus = astroPoints.find((p) => p?.id === 'venus');
-    const p7 = astroPoints.filter((p) => p?.house === 7).map((p) => asStr(p?.name)).filter(Boolean).join('、');
-    rEntries.push(
-      `星盘[下降${desc}·金星${asStr(venus?.sign)}(${String(venus?.house ?? '?')}宫)${p7 ? `·7宫(${p7})` : ''}]`,
-    );
-  }
-  if (qizhengData) {
-    const qStars = qzStars.filter((s) => s?.palace === '妻妾').map((s) => `${asStr(s?.name)}(${asStr(s?.dignity)})`).join('、');
-    rEntries.push(`七政[妻妾(${qStars || '无主星'})]`);
-  }
-  if (vedicData && vLagna) {
-    const h7 = vHouses.find((h) => Number(h?.house) === 7);
-    const venusV = asRec(asRec(vedicData.grahas)?.venus);
-    rEntries.push(
-      `印占[D9升${asStr(vLagna.d9SignZh)}·7宫主${asStr(h7?.lordZh)}飞第${String(h7?.lordHouseD1 ?? '?')}宫·金星${asStr(venusV?.signZh)}D1第${String(venusV?.houseD1 ?? '?')}宫]`,
-    );
-  }
-  if (syP1) {
-    const lMan = asRec(syP1.lunarMansion);
-    rEntries.push(`宿曜[农历${asStr(lMan?.fullName)}·${asStr(lMan?.category7)}性情基调]`);
-  }
-  if (hdData) {
-    const defCenters = asArr(hdData.definedCenters).filter((x): x is string => typeof x === 'string');
-    const undefCenters = asArr(hdData.undefinedCenters).filter((x): x is string => typeof x === 'string');
-    rEntries.push(
-      `人类图[${defCenters.includes('solar_plexus') ? '情绪有定义' : '情绪开放'}·已定义${defCenters.length}/开放${undefCenters.length}中心]`,
-    );
-  }
-  if (qimenData) {
-    const mTc = qimenTopics.find((t) => t?.topic === 'marriage');
-    const mPal = asArr(mTc?.primaryPalaces).map((n) => (typeof n === 'number' ? qimenGongMap.get(n) ?? `${n}宫` : String(n))).join('/');
-    if (mPal) rEntries.push(`奇门[婚恋${mPal}]`);
-  }
-
-  // 4. 岁运与阶段节奏
   const tEntries: string[] = [];
   for (const id of computedSystems) {
     const entry = computedMap[id];
@@ -1286,90 +1053,37 @@ export function buildCrossTopicMatrix(
     }
   }
 
-  const rawRows: AxisRow[] = [
-    { id: 'personality', title: '本命底色', entries: pEntries },
-    { id: 'career', title: '事业财富', entries: cEntries },
-    { id: 'relationship', title: '感情人际', entries: rEntries },
-    { id: 'timing', title: '岁运节奏', entries: tEntries },
-  ];
-  const allRows = rawRows.filter((row) => row.entries.length >= 2);
-
-  if (allRows.length === 0) return '';
-
-  const preferredId: AxisRow['id'] =
-    topic === 'shiye' || topic === 'caifu'
-      ? 'career'
-      : topic === 'ganqing'
-        ? 'relationship'
-        : 'personality';
+  const natalAxes = ['personality', 'career', 'relationship'] as const;
+  const allRows = [
+    ...natalAxes.map((id, index) => ({ id, entries: systems.flatMap((row) => row?.[index] ? [row[index]!] : []) })),
+    { id: 'timing' as const, entries: tEntries },
+  ].filter(({ entries }) => entries.length >= 2);
+  const preferredId = topic === 'shiye' || topic === 'caifu' ? 'career'
+    : topic === 'ganqing' ? 'relationship' : 'personality';
   const orderedRows = [
     ...allRows.filter((r) => r.id === preferredId),
     ...allRows.filter((r) => r.id !== preferredId),
   ];
 
-  return `【跨体系主题矩阵】\n${orderedRows.map((r) => `- ${r.title}：${r.entries.join(' ｜ ')}`).join('\n')}`;
+  return formatSections([{ title: '跨体系主题矩阵', lines: orderedRows.map((row) => `- ${matrixTitles[row.id]}：${row.entries.join(' ｜ ')}`) }]);
 }
 
-export const SYSTEM_TERM_MAP: Record<HecanSystemId, string> = {
-  bazi: '八字（干支十神喜忌与岁运）',
-  ziwei: '紫微（宫位星曜四化与运限）',
-  'qimen-lifetime': '奇门终身局（九宫门星神与阶段）',
-  astrolabe: '西洋星盘（回归星座宫位相位与行运）',
-  qizheng: '七政四余（星宿恩难与行限）',
-  vedic: '印度占星（恒星黄道 D1/D9/D10 与 Vimshottari 大运）',
-  suyao: '宿曜占星（二十七宿农历查表、恒星真宿与七曜）',
-  'human-design': '人类图（类型策略、内在权威、中心通道与变量）',
-};
+export const SYSTEM_TERM_MAP: Record<HecanSystemId, string> = copy.systemTerms;
 
-export function buildMultiHecanTopicFocus(
-  topic: QuestionTopic,
-  computedSystems: readonly HecanSystemId[],
-  hasAnyCorroboration: boolean,
-  hasUnpairedSystems: boolean,
-): string {
-  if (topic === 'general') return '';
-  const has = (id: HecanSystemId) => computedSystems.includes(id);
-  const hints: string[] = [];
+interface TopicFocus {
+  template: string;
+  hints?: Partial<Record<HecanSystemId, string>>;
+  fallback?: string;
+}
+const topicFocus: Partial<Record<QuestionTopic, TopicFocus>> = copy.topicFocus;
+
+export function buildMultiHecanTopicFocus(topic: QuestionTopic, computedSystems: readonly HecanSystemId[],
+  hasAnyCorroboration: boolean, hasUnpairedSystems: boolean): string {
+  const focus = topicFocus[topic];
+  if (!focus) return '';
+  const hints = Object.entries(focus.hints ?? {}).filter(([id]) => computedSystems.includes(id as HecanSystemId))
+    .map(([, hint]) => hint);
   const evidenceGate = hasAnyCorroboration
-    ? `须先按已选体系分别列出本体系盘面事实、规则命中、适用阶段与缺失输入；禁止将不同体系的术语、宫位、星曜、五行标签自创映射、投票或合成一个分数，仅可复述上方已真实提供的结构化同源互证条目及其边界${hasUnpairedSystems ? '；未配对体系或未提供结构化证据项一律明确“无法比较/依据不足”并分别陈述' : ''}。`
-    : '须先按已选体系分别列出本体系盘面事实、规则命中、适用阶段与缺失输入；禁止将不同体系的术语、宫位、星曜、五行标签自创映射、投票或合成一个分数；本次未随提示词提供结构化跨体系互证对象，跨体系维度一律明确“无法比较/依据不足”并分别陈述，不得以同对象、同时间或同口径为由自创映射或硬凑共识。';
-
-  switch (topic) {
-    case 'shiye':
-      if (has('bazi')) hints.push('八字月令格局与官印食伤');
-      if (has('ziwei')) hints.push('紫微官禄/命宫三方四正');
-      if (has('astrolabe')) hints.push('星盘天顶与10宫星象');
-      if (has('qizheng')) hints.push('七政官禄宫与恩用星');
-      if (has('vedic')) hints.push('印占D10与10宫主状态');
-      if (has('human-design')) hints.push('人类图内在权威与通道能量方向');
-      if (has('qimen-lifetime')) hints.push('奇门开门与事业候选宫');
-      return `事业焦点：围绕${hints.join('、') || '各已选体系事业主轴'}分别说明各自提示的适配方向、发力窗口与阻力；${evidenceGate}`;
-    case 'caifu':
-      if (has('bazi')) hints.push('八字财星食伤与用忌');
-      if (has('ziwei')) hints.push('紫微财帛/田宅与禄忌');
-      if (has('astrolabe')) hints.push('星盘2宫/8宫与木土金相位');
-      if (has('qizheng')) hints.push('七政财帛宫与恩难制衡');
-      if (has('vedic')) hints.push('印占D1第2/11宫与财帛Yoga');
-      if (has('human-design')) hints.push('人类图策略决策与意志/荐骨边界');
-      if (has('qimen-lifetime')) hints.push('奇门生门与资产候选宫');
-      return `财运焦点：围绕${hints.join('、') || '各已选体系资源主轴'}分别说明各自提示的生财通道、守财短板与风控边界；${evidenceGate}`;
-    case 'ganqing':
-      if (has('bazi')) hints.push('八字日支夫妻宫与配偶星');
-      if (has('ziwei')) hints.push('紫微夫妻/福德宫星曜四化');
-      if (has('astrolabe')) hints.push('星盘下降点/金火月与7宫');
-      if (has('qizheng')) hints.push('七政妻妾宫与恩难交会');
-      if (has('vedic')) hints.push('印占D9与7宫主落宫');
-      if (has('suyao')) hints.push('宿曜本命宿性情与七类属性');
-      if (has('human-design')) hints.push('人类图情绪与开放中心互动边界');
-      if (has('qimen-lifetime')) hints.push('奇门婚恋候选宫');
-      return `感情焦点：围绕${hints.join('、') || '各已选体系关系主轴'}分别说明各自提示的关系底色、磨合卡点与改善关键；${evidenceGate}`;
-    case 'guaishen':
-      return `身心焦点：按已选体系分别说明体质偏枯、压力源与作息情绪调养节点（仅作生活参考，不替代就医）；${evidenceGate}`;
-    case 'house':
-      return `居所置业焦点：按已选体系分别说明安居稳定度、搬迁时机与空间方位取舍；${evidenceGate}`;
-    case 'academic':
-      return `学业考运焦点：按已选体系分别说明思维表达、专注力与阶段考运发力点；${evidenceGate}`;
-    default:
-      return '';
-  }
+    ? copy.evidenceGate + (hasUnpairedSystems ? copy.unpairedGate : '') + '。' : copy.noEvidenceGate;
+  return focus.template.replace('{hints}', hints.join('、') || focus.fallback || '') + evidenceGate;
 }

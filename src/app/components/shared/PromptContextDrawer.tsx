@@ -2,8 +2,8 @@ import * as React from 'react';
 import { warnDev } from '../../../lib/dev-log';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import { joinPromptQuestion, splitPromptQuestion } from '../../../prompt-question';
-import { DEFAULT_SUPPLEMENTARY_VALUES, type SupplementaryInfoValues } from '../../../v2-ui/supplementary-info';
+import { joinPromptQuestion, splitPromptQuestion } from '../../../prompt/prompt-question';
+import { DEFAULT_SUPPLEMENTARY_VALUES, type SupplementaryInfoValues } from '../../../web/workspace/supplementary-info';
 
 export function countPromptContextFields(values: SupplementaryInfoValues): number {
   return [values.subjectRole, values.timeHorizon, values.currentSituation, values.knownFacts, values.desiredOutcome]
@@ -76,94 +76,34 @@ export function PromptContextDrawer({
 
       {open ? (
         <div className="live-dock-guide-drawer">
-          <div className="live-dock-guide-pills-row">
-            <span className="live-dock-guide-row-label">所问对象</span>
-            <div className="live-dock-guide-pill-group">
-              {(['自己', '伴侣对象', '家人长辈', '职场合作方'] as const).map((roleVal) => {
-                const active = values.subjectRole === roleVal;
-                return (
-                  <button
-                    key={roleVal}
-                    type="button"
-                    aria-pressed={active}
-                    className={cn('live-dock-guide-pill', active && 'is-active')}
-                    onClick={() =>
-                      onChange((prev) => ({
-                        ...prev,
-                        subjectRole: prev.subjectRole === roleVal ? '' : roleVal,
-                      }))
-                    }
-                  >
-                    {roleVal}
+          {([
+            ['subjectRole', '所问对象', ['自己', '伴侣对象', '家人长辈', '职场合作方']],
+            ['timeHorizon', '关注时间', ['近期几天', '一三个月', '半年一年', '长期走向']],
+          ] as const).map(([field, label, options]) => (
+            <div key={field} className="live-dock-guide-pills-row">
+              <span className="live-dock-guide-row-label">{label}</span>
+              <div className="live-dock-guide-pill-group">
+                {options.map((value) => (
+                  <button key={value} type="button" aria-pressed={values[field] === value}
+                    className={cn('live-dock-guide-pill', values[field] === value && 'is-active')}
+                    onClick={() => onChange((prev) => ({ ...prev, [field]: prev[field] === value ? '' : value }))}>
+                    {value}
                   </button>
-                );
-              })}
+                ))}
+              </div>
             </div>
-          </div>
-
-          <div className="live-dock-guide-pills-row">
-            <span className="live-dock-guide-row-label">关注时间</span>
-            <div className="live-dock-guide-pill-group">
-              {(['近期几天', '一三个月', '半年一年', '长期走向'] as const).map((hVal) => {
-                const active = values.timeHorizon === hVal;
-                return (
-                  <button
-                    key={hVal}
-                    type="button"
-                    aria-pressed={active}
-                    className={cn('live-dock-guide-pill', active && 'is-active')}
-                    onClick={() =>
-                      onChange((prev) => ({
-                        ...prev,
-                        timeHorizon: prev.timeHorizon === hVal ? '' : hVal,
-                      }))
-                    }
-                  >
-                    {hVal}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <label className="live-dock-guide-field">
-            <span>事情起因</span>
-            <input
-              type="text"
-              className="workspace-ui-control"
-              placeholder="例如：刚提交转岗申请，目前还在等二面消息…"
-              value={values.currentSituation}
-              onChange={(e) =>
-                onChange((prev) => ({ ...prev, currentSituation: e.target.value }))
-              }
-            />
-          </label>
-
-          <label className="live-dock-guide-field">
-            <span>已知线索</span>
-            <input
-              type="text"
-              className="workspace-ui-control"
-              placeholder="例如：已有竞争者人选，或预算/期限较紧…"
-              value={values.knownFacts}
-              onChange={(e) =>
-                onChange((prev) => ({ ...prev, knownFacts: e.target.value }))
-              }
-            />
-          </label>
-
-          <label className="live-dock-guide-field">
-            <span>期望方向</span>
-            <input
-              type="text"
-              className="workspace-ui-control"
-              placeholder="例如：本周是否值得主动跟进，结果如何…"
-              value={values.desiredOutcome}
-              onChange={(e) =>
-                onChange((prev) => ({ ...prev, desiredOutcome: e.target.value }))
-              }
-            />
-          </label>
+          ))}
+          {([
+            ['currentSituation', '事情起因', '例如：刚提交转岗申请，目前还在等二面消息…'],
+            ['knownFacts', '已知线索', '例如：已有竞争者人选，或预算/期限较紧…'],
+            ['desiredOutcome', '期望方向', '例如：本周是否值得主动跟进，结果如何…'],
+          ] as const).map(([field, label, placeholder]) => (
+            <label key={field} className="live-dock-guide-field">
+              <span>{label}</span>
+              <input type="text" className="workspace-ui-control" placeholder={placeholder} value={values[field]}
+                onChange={(event) => onChange((prev) => ({ ...prev, [field]: event.target.value }))} />
+            </label>
+          ))}
 
           {filledCount > 0 ? (
             <div className="live-dock-guide-footer">

@@ -1,20 +1,18 @@
-import type { ResultPageContext, ResultPageOptions } from '../../v2-ui/result-page';
-import { calculatedPersonalCase, type PersonalResultPayload } from '../../v2-ui/result-page/calculation';
+import { calculatedPersonalCase, type PersonalResultPayload, type ResultPageContext, type ResultPageOptions } from '../components/result/result-state';
 import { toast } from '../../components/ui/toast';
 import type { AsyncGenerationToken } from '../../lib/async-generation';
 import type { Method } from '../../method-meta';
 import {
   buildBirthText, compatibilityRecordRevision, decodeHistoryInput, getActiveCaseId, getCompatibilityRecordById,
   getPersonalCaseById, isSamePersonalCaseRevision, type CompatibilityRecord, type DivinationRecord, type PersonalCase,
-} from '../../v2-ui/cases-store';
+} from '../../web/workspace/cases-store';
 import { buildCompatibilityRestoreContext, readSavedDivinationResult, type ActiveResultMeta } from '../workspace-result-restore';
-import type { ShiyueOracleRestorePayload } from '../components/divination/ShiyueOraclePanel';
-import { isCompatibilityChartMethod, isDivinationFormMethod, isPersonalChartMethod, resolveChartEditTarget, type CompatibilityChartTabId } from '../../v2-ui/chart-tabs';
+import type { CustomOracleRestorePayload } from '../components/divination/CustomOraclePanel';
+import { isCompatibilityChartMethod, isDivinationFormMethod, isPersonalChartMethod, resolveChartEditTarget, type CompatibilityChartTabId } from '../../web/workspace/chart-tabs';
 import { recordLocalRouterMethodChoice } from '../../router-model/local-preferences';
 import type { MethodId as RouterMethodId } from '../../router-model/features';
-import { buildWorkspaceUrl, isStandaloneHomeMethod, saveResultSnapshot, type ResultMode, type StoredResultSnapshot } from '../workspace-router';
-import type { DivinationCenterMethod, UtilityMainTabId } from '../workspace-catalog';
-import type { WorkspaceAppBridge } from '../WorkspaceApp';
+import { buildWorkspaceUrl, isRangeEntry, isStandaloneHomeMethod, isUtilityResultMethod, saveResultSnapshot, type ResultMode, type StoredResultSnapshot } from '../workspace-router';
+import type { DivinationCenterMethod } from '../workspace-catalog';
 import type { useWorkspaceResultState } from './useWorkspaceResultState';
 import type { useWorkspaceRouteState } from './useWorkspaceRouteState';
 import type { useWorkspaceNavigation } from './useWorkspaceNavigation';
@@ -25,7 +23,6 @@ import type { WorkspaceResultFormRef } from './useWorkspaceCaseSelection';
 type Change = Parameters<NonNullable<ResultPageOptions['onActiveResultChange']>>;
 
 interface ResultCommitContext {
-  bridge: WorkspaceAppBridge;
   route: Pick<ReturnType<typeof useWorkspaceRouteState>,
     'activeRoute' | 'setActiveMethod' | 'setPreferredPersonalChartTab' | 'setCompatibilityMethod'>;
   resultState: Pick<ReturnType<typeof useWorkspaceResultState>, 'activeResultMetaRef' | 'lastResultContextRef'>;
@@ -54,27 +51,19 @@ export function isCompatibilityResultStale(meta: ActiveResultMeta, context?: Com
 }
 
 export function commitWorkspaceResult(
-  { bridge, route, resultState }: ResultCommitContext,
+  { route, resultState }: ResultCommitContext,
   ...[method, payload, res, viewState, context]: Change
-): void {
+): boolean {
   const { activeRoute, setActiveMethod, setPreferredPersonalChartTab, setCompatibilityMethod } = route;
   const { activeResultMetaRef, lastResultContextRef } = resultState;
   const meta = activeResultMetaRef.current;
   const person = (payload as PersonalResultPayload)[calculatedPersonalCase] ??
     context?.person ?? lastResultContextRef.current.person;
-  if (meta.caseId && (person?.id !== meta.caseId || !isSamePersonalCaseRevision(getPersonalCaseById(meta.caseId), person))) return;
+  if (meta.caseId && (person?.id !== meta.caseId || !isSamePersonalCaseRevision(getPersonalCaseById(meta.caseId), person))) return false;
   if (meta.caseId) lastResultContextRef.current.person = person;
   lastResultContextRef.current.viewState = viewState;
   setActiveMethod(method);
   recordLocalRouterMethodChoice(method as RouterMethodId);
-  if (res.prompt?.text) {
-    bridge.setAiPrompt({
-      text: res.prompt.text,
-      ...(Array.isArray(res.followUps) ? { followUps: res.followUps } : {}),
-    });
-  } else {
-    bridge.clearReading();
-  }
   if (meta.mode === 'personal' && isPersonalChartMethod(method)) {
     setPreferredPersonalChartTab(method);
   } else if (meta.mode === 'compatibility' && isCompatibilityChartMethod(method)) {
@@ -86,11 +75,7 @@ export function commitWorkspaceResult(
     method,
     domainHint: meta.domainHint,
     featureId: meta.featureId,
-    resultRef: {
-      mode: meta.mode,
-      caseId: meta.caseId,
-      recordId: meta.recordId,
-    },
+    resultRef: meta,
   });
   if (
     typeof window !== 'undefined' &&
@@ -120,6 +105,7 @@ export function commitWorkspaceResult(
     entryId: typeof window === 'undefined' ? undefined : window.history.state?.mingyuResultEntryId,
   };
   saveResultSnapshot(snapshot);
+  return true;
 }
 
 interface ResultBackContext {
@@ -143,19 +129,9 @@ export function backToWorkspaceForm(
   const { navigateToRoute, navigateToUtilities } = navigation;
   const { setPartnerSeed } = dialogs;
   const target = resolveChartEditTarget(method, mode);
-  if (method === 'astrolabe-range' || method === 'qizheng-range') {
-    navigateToRoute('chart-input', {
-      featureId: 'range',
-      method,
-      domain: 'personal-chart',
-    });
-  } else if (
-    method === 'calendar' ||
-    method === 'zhouyi' ||
-    method === 'chinese-name' ||
-    method === 'chinese-naming' ||
-    method === 'character-query'
-  ) {
+  if (isRangeEntry(undefined, method)) {
+    navigateToRoute('chart-input', { featureId: 'range', method, domain: 'personal-chart' });
+  } else if (isUtilityResultMethod(method, activeDomainHint)) {
     navigateToUtilities(method);
   } else if (target) {
     if (target.mode === 'compatibility') {
@@ -179,24 +155,8 @@ export function backToWorkspaceForm(
       method: target.method,
       domain: 'personal-chart',
     });
-  } else if (
-    method === 'almanac' ||
-    method === 'residential' ||
-    method === 'xuankong' ||
-    method === 'number-energy' ||
-    (method === 'bazhai' && activeDomainHint === 'utilities')
-  ) {
-    const mergedTab: UtilityMainTabId =
-      method === 'almanac'
-        ? 'almanac'
-        : method === 'number-energy'
-          ? 'number-energy'
-          : 'residential';
-    navigateToUtilities(mergedTab);
   } else {
-    const divId = (
-      isDivinationFormMethod(method) ? method : 'liuyao'
-    ) as DivinationCenterMethod;
+    const divId: DivinationCenterMethod = isDivinationFormMethod(method) ? method : 'liuyao';
     setCurrentDivinationMethod(divId);
     navigateToRoute('divination-input', {
       featureId: divId,
@@ -209,7 +169,7 @@ export function backToWorkspaceForm(
 interface RestoreHistoryContext {
   route: Pick<ReturnType<typeof useWorkspaceRouteState>, 'activeDomainHint' | 'setCompatibilityMethod'>;
   navigation: Pick<ReturnType<typeof useWorkspaceNavigation>, 'navigateToRoute' | 'selectDivinationMethod'>;
-  dialogs: Pick<ReturnType<typeof useWorkspaceDialogs>, 'setShiyueRestorePayload'>;
+  dialogs: Pick<ReturnType<typeof useWorkspaceDialogs>, 'setCustomOracleRestorePayload'>;
   results: Pick<ReturnType<typeof useWorkspaceResults>, 'openResult'>;
   resultOpenGeneration: ReturnType<typeof useWorkspaceResultState>['resultOpenGeneration'];
 }
@@ -223,24 +183,24 @@ export async function restoreWorkspaceDivination(
   const { activeDomainHint } = route;
   const { selectDivinationMethod, navigateToRoute } = navigation;
   const { openResult } = results;
-  const { setShiyueRestorePayload } = dialogs;
+  const { setCustomOracleRestorePayload } = dialogs;
   const payload = decodeHistoryInput(rec.inputJson);
-  if ((rec.method as string) === 'shiyue-oracle') {
+  if (rec.method === 'custom-oracle' || rec.method === 'shiyue-oracle') {
     const spreadId =
       typeof payload.spreadId === 'string'
-        ? (payload.spreadId as ShiyueOracleRestorePayload['spreadId'])
+        ? (payload.spreadId as CustomOracleRestorePayload['spreadId'])
         : 'three';
     const cardIds = Array.isArray(payload.cardIds)
       ? payload.cardIds.filter((n): n is number => typeof n === 'number')
       : [];
-    setShiyueRestorePayload({
+    setCustomOracleRestorePayload({
       nonce: Date.now(),
       recordId: rec.id,
       spreadId,
       cardIds,
       question: rec.question,
     });
-    selectDivinationMethod('shiyue-oracle');
+    selectDivinationMethod('custom-oracle');
     return;
   }
   const method = (rec.method as Method) || 'liuyao';

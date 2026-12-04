@@ -24,6 +24,24 @@ export function bracketedRoot(
   return left + (right - left) / 2;
 }
 
+/** Return a converged secant trial inside the bracket for the caller to verify. */
+export function secantCandidate(
+  sample: Sample, left: number, right: number, before: number, after: number,
+  iterations: number, tolerance: number,
+) {
+  let previous = left, current = right;
+  let previousValue = before, value = after;
+  for (let i = 0; i < iterations; i++) {
+    const estimate = current - value * ((current - previous) / (value - previousValue));
+    if (!(estimate > left && estimate < right)) return undefined;
+    if (Math.abs(estimate - current) < tolerance) return estimate;
+    previous = current;
+    previousValue = value;
+    current = estimate;
+    value = sample(current);
+  }
+}
+
 /** Lift one small angular arc onto the same branch as its left endpoint. */
 export function cyclicResidual(sample: Sample, origin: number, target: number): Sample {
   const initial = signedDegreesDifference(origin, target);

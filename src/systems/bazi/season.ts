@@ -1,3 +1,4 @@
+import tables from './data/season-tables.json';
 import type { SolarTerm } from 'tyme4ts';
 import { getSolarTermBoundaries, getUtcSolarTermTimestamp } from '../calendar';
 import { EARTHLY_BRANCHES, JIE_TERM_MONTH_INDEX } from '../ganzhi-foundation';
@@ -5,19 +6,9 @@ import { EARTHLY_BRANCHES, JIE_TERM_MONTH_INDEX } from '../ganzhi-foundation';
 export type BaziCommanderMode = 'standard' | 'yuanhai';
 
 // 当前项目采用的月令司权分日口径（《三命通会/滴天髓》折中表）与《渊海子平·详论节气歌》古法表。
-const standardPeriods: Record<string, readonly (readonly [string, number])[]> = {
-  寅: [['戊', 7], ['丙', 7], ['甲', 16]], 卯: [['甲', 10], ['乙', 20]], 辰: [['乙', 9], ['癸', 3], ['戊', 18]],
-  巳: [['戊', 5], ['庚', 9], ['丙', 16]], 午: [['丙', 10], ['己', 9], ['丁', 11]], 未: [['丁', 9], ['乙', 3], ['己', 18]],
-  申: [['戊', 7], ['壬', 7], ['庚', 16]], 酉: [['庚', 10], ['辛', 20]], 戌: [['辛', 9], ['丁', 3], ['戊', 18]],
-  亥: [['戊', 7], ['甲', 7], ['壬', 16]], 子: [['壬', 10], ['癸', 20]], 丑: [['癸', 9], ['辛', 3], ['己', 18]],
-};
-const yuanhaiPeriods: Record<string, readonly (readonly [string, number])[]> = {
-  ...standardPeriods,
-  寅: [['戊', 7], ['丙', 5], ['甲', 18]],
-  巳: [['戊', 7], ['庚', 5], ['丙', 18]],
-  申: [['戊', 7], ['壬', 5], ['庚', 18]],
-  亥: [['戊', 7], ['甲', 5], ['壬', 18]],
-};
+type CommanderTable = Record<string, readonly (readonly [string, number])[]>;
+const standardPeriods = tables.standard as unknown as CommanderTable;
+const yuanhaiPeriods = { ...standardPeriods, ...(tables.yuanhai as unknown as CommanderTable) };
 const DAY = 86_400_000;
 export function termTimestamp(term: SolarTerm) {
   return getUtcSolarTermTimestamp(term);
@@ -43,9 +34,7 @@ export function getMonthCommanderAt(timestamp: number, mode: BaziCommanderMode =
     const until = index === entries.length - 1 ? end : Math.min(from + days * DAY, end);
     if (timestamp < until) return { stem, branch, index, startTimestamp: from, endTimestamp: until, endExclusive: true as const,
       previousJie: { name: jie.getName(), timestamp: start }, nextJie: { name: next.getName(), timestamp: end },
-      rule: mode === 'yuanhai'
-        ? '按实际交节瞬时及《渊海子平·详论节气歌》月令分日表（四孟月7/5/18）确定。'
-        : '按实际交节瞬时及本项目月令分日表确定；不同文献的分日口径可能不同。' };
+      rule: tables.rules[mode === 'yuanhai' ? 'yuanhai' : 'standard'] };
     from = until;
   }
   throw new Error('无法定位月令司权阶段。');

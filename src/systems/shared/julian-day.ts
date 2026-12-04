@@ -1,0 +1,77 @@
+export const DAY_MS = 86_400_000;
+export const UNIX_EPOCH_JD = 2_440_587.5;
+export const J2000_JD = 2_451_545;
+
+export function timestampToJulianDay(utcTimestamp: number): number {
+  return utcTimestamp / DAY_MS + UNIX_EPOCH_JD;
+}
+
+export function julianDayToTimestamp(julianDay: number): number {
+  return (julianDay - UNIX_EPOCH_JD) * DAY_MS;
+}
+
+export function jdToUtcIso(julianDay: number): string {
+  return new Date(Math.round(julianDayToTimestamp(julianDay))).toISOString();
+}
+
+/** Format a JD with the historical Julian-to-Gregorian cutover and day-end clamping. */
+function pad2(n: number): string {
+  return String(Math.trunc(n)).padStart(2, '0');
+}
+
+function pad3(n: number): string {
+  return String(Math.trunc(n)).padStart(3, '0');
+}
+
+export function julianDayToUtcIso(jdUt: number): string {
+  const jdPlusHalf = jdUt + 0.5;
+  const z = Math.floor(jdPlusHalf);
+  const f = jdPlusHalf - z;
+
+  let a = z;
+  if (z >= 2299161) {
+    const alpha = Math.floor((z - 1867216.25) / 36524.25);
+    a = z + 1 + alpha - Math.floor(alpha / 4);
+  }
+
+  const b = a + 1524;
+  const c = Math.floor((b - 122.1) / 365.25);
+  const d = Math.floor(365.25 * c);
+  const e = Math.floor((b - d) / 30.6001);
+
+  const day = b - d - Math.floor(30.6001 * e);
+  const month = e < 14 ? e - 1 : e - 13;
+  const year = month > 2 ? c - 4716 : c - 4715;
+
+  const totalMs = Math.round(f * DAY_MS);
+  const clampedMs = Math.min(DAY_MS - 1, Math.max(0, totalMs));
+  const hour = Math.floor(clampedMs / 3_600_000);
+  const minute = Math.floor((clampedMs % 3_600_000) / 60_000);
+  const second = Math.floor((clampedMs % 60_000) / 1_000);
+  const ms = clampedMs % 1_000;
+
+  return `${String(year).padStart(4, '0')}-${pad2(month)}-${pad2(day)}T${pad2(hour)}:${pad2(minute)}:${pad2(second)}.${pad3(ms)}Z`;
+}
+
+export function julianDayToLocalIso(jdUt: number, tzOffsetMinutes: number): string {
+  const localJd = jdUt + tzOffsetMinutes / 1440;
+  const utcPart = julianDayToUtcIso(localJd).slice(0, -1);
+  const sign = tzOffsetMinutes >= 0 ? '+' : '-';
+  const abs = Math.abs(Math.trunc(tzOffsetMinutes));
+  return `${utcPart}${sign}${pad2(Math.floor(abs / 60))}:${pad2(abs % 60)}`;
+}
+
+export function gregorianToJdn(year: number, month: number, day: number): number {
+  const a = Math.floor((14 - month) / 12);
+  const y = year + 4800 - a;
+  const m = month + 12 * a - 3;
+  return (
+    day +
+    Math.floor((153 * m + 2) / 5) +
+    365 * y +
+    Math.floor(y / 4) -
+    Math.floor(y / 100) +
+    Math.floor(y / 400) -
+    32045
+  );
+}

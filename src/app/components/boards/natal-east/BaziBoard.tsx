@@ -1,0 +1,128 @@
+import '../shared/boards-common.css';
+import './natal-east.css';
+import { useMemo, useState } from 'react';
+import { SolarTime } from 'tyme4ts';
+import { BadgeList, BoardTabs } from '../shared/BoardLayout';
+import { BoardHeader, BoardShell } from '../shared/BoardShell';
+import { formatCandidateClock, type BoardComponentProps } from '../shared/types';
+import {
+  extractBaziPayload, extractBaziUnknownBundle, formatApproxAgeText, segmentToChartPayload,
+  type BaziChartPayload, type BaziShellOptions, type BaziUnknownBundle,
+} from './bazi-data';
+import { BaziDetailModals, formatBaziTimeStandard } from './BaziDetailModals';
+import { BaziFortuneFlow, useBaziFortune } from './BaziFortuneFlow';
+import { BaziNatalDetails, BaziRelations } from './BaziNatalDetails';
+import { BaziPillarsTable } from './BaziPillarsTable';
+
+function getLunarMeta(clock?: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})/.exec(clock ?? '');
+  if (!match) return [];
+  const [year, month, day, hour, minute, second] = match.slice(1).map(Number);
+  try {
+    const solar = SolarTime.fromYmdHms(year, month, day, hour, minute, second);
+    const lunar = solar.getLunarHour().getLunarDay();
+    const zodiac = lunar.getLunarMonth().getLunarYear().getSixtyCycle().getEarthBranch().getZodiac().getName();
+    return [lunar.toString(), `生肖 · ${zodiac}`, `${solar.getSolarDay().getConstellation().getName()}座`, `节令 · ${solar.getTerm().getName()}后`];
+  } catch {
+    return [];
+  }
+}
+
+function BaziChart({ payload, options, personLabel, method, showClassics }: {
+  payload: BaziChartPayload; options?: BaziShellOptions; personLabel?: string; method: string; showClassics: boolean;
+}) {
+  const flow = useBaziFortune(payload);
+  const { chart, fortune } = payload;
+  const approximate = options?.approximateFortune;
+  const hideHour = options?.hideHourColumn === true;
+  const clock = chart.basis?.localDateTime;
+  const subtitle = options?.subtitleOverride ?? clock?.replace('T', ' ');
+  const title = hideHour ? '八字三柱盘' : '八字四柱盘';
+  const gender = payload.input?.gender ?? chart.input?.gender;
+  const lunarMeta = useMemo(() => getLunarMeta(hideHour && clock ? `${clock} 12:00:00` : clock), [clock, hideHour]);
+  const commander = chart.strength?.month?.commanderStem;
+  const startAge = approximate
+    ? `参考起运 ${formatApproxAgeText(approximate.minStartAge)}～${formatApproxAgeText(approximate.maxStartAge)}（估算）`
+    : fortune?.startAge && `${formatApproxAgeText(fortune.startAge)}起运`;
+  const firstCycle = approximate ? undefined : fortune?.cycles?.[0]?.startTimestamp;
+  const cycleDate = firstCycle === undefined ? undefined : formatCandidateClock(firstCycle, 8, undefined, true).split(' ')[0];
+
+  return <BoardShell className="bazi-board-shell" ariaLabel={hideHour ? '八字三柱命盘（未知时辰）' : '八字四柱命盘'}>
+    <BoardHeader title={personLabel ? `${personLabel} · ${title}` : title} subtitle={subtitle} badges={[
+      ...(options?.degradedChips ?? []).map((text) => ({ text, tone: 'accent' as const })),
+      { text: formatBaziTimeStandard(chart.basis?.timeStandard) ?? '' },
+      { text: fortune?.direction ? fortune.direction === 'forward' ? '顺排大运' : '逆排大运' : '' },
+      { text: startAge ?? '', tone: 'accent' }, { text: cycleDate ? `交运 ${cycleDate}` : '' },
+    ]} />
+    <BadgeList className="empty:hidden" tags={[
+      gender === 'male' ? '乾造 · 男命' : gender === 'female' ? '坤造 · 女命' : '', ...lunarMeta,
+      commander && `人元司令 · ${commander}`,
+    ].filter((text): text is string => Boolean(text))} />
+    <BaziPillarsTable flow={flow} hideHour={hideHour} />
+    <BaziFortuneFlow flow={flow} approximate={approximate} />
+    <BaziRelations flow={flow} hideHour={hideHour} />
+    <BaziNatalDetails chart={chart} hideHour={hideHour} />
+    <BaziDetailModals payload={payload} method={method} showClassics={showClassics} />
+  </BoardShell>;
+}
+
+function BaziCandidates({ bundle, personLabel, method, showClassics }: {
+  bundle: BaziUnknownBundle; personLabel?: string; method: string; showClassics: boolean;
+}) {
+  const { unknown, input } = bundle;
+  const { segments } = unknown;
+  const isUnknownDay = !unknown.source?.shichen && !input?.birthRange && segments.length > 1;
+  const [selection, setSelection] = useState(isUnknownDay ? -1 : 0);
+  const index = segments[selection] ? selection : isUnknownDay ? -1 : 0;
+  const threePillars = index < 0;
+  const segment = segments[threePillars ? 0 : index];
+  const start = formatCandidateClock(segment.startTimestamp, segment.timezone, segment.localStart);
+  const payload = useMemo(() => segmentToChartPayload(segment, bundle, threePillars), [segment, bundle, threePillars]);
+  const qualifier = unknown.source?.shichen ? '时辰跨界候选' : '出生范围候选';
+  const degraded = threePillars ? '未知时辰 · 三柱排盘' : unknown.source?.shichen || input?.birthRange
+    ? segments.length === 1 ? unknown.source?.shichen ? '指定时辰降级盘' : '出生范围降级盘' : `${qualifier} ${index + 1}/${segments.length}`
+    : `候选时辰 ${start} ${segment.pillars.hour.ganZhi}时`;
+  const boundaryLabels = { year: '年柱跨交界', month: '月柱跨节气', day: '日柱跨换日' };
+  const boundaries = Object.entries(boundaryLabels).flatMap(([key, label]) => {
+    const values = unknown.possible?.[key] ?? [];
+    return values.length > 1 ? [`${label}（${values.join('/')}）`] : [];
+  });
+  const entries = [
+    ...(isUnknownDay ? [{ index: -1, label: '三柱（未知时辰）' }] : []),
+    ...segments.map((item, i) => ({
+      index: i, label: `${formatCandidateClock(item.startTimestamp, item.timezone, item.localStart)} ${item.pillars.hour.ganZhi}时`,
+    })),
+  ];
+  const chart = <BaziChart key={index} method={method} payload={payload} personLabel={personLabel} showClassics={showClassics}
+    options={{
+      hideHourColumn: threePillars,
+      degradedChips: [degraded, ...(threePillars && boundaries.length ? [`${boundaries.join('、')}（暂列主段）`] : [])],
+      approximateFortune: unknown.approximateFortune,
+      subtitleOverride: threePillars ? `${unknown.source?.solarDate ?? ''}（时辰未知）` : `${start}–${formatCandidateClock(segment.endTimestamp, segment.timezone)}`,
+    }} />;
+
+  if (entries.length === 1) return chart;
+  return <div className="bazi-unknown-board-wrap grid min-w-0 gap-3">
+    <BoardTabs tabList className="bazi-candidate-tabs max-w-full" label="八字候选时段切换" active={index} onSelect={setSelection}
+      options={entries.map(({ index: value, label }) => ({ value, label }))} />
+    {chart}
+  </div>;
+}
+
+export function BaziNatalBoard({ method, data, result, personLabel, showClassics = true }: BoardComponentProps & {
+  personLabel?: string; showClassics?: boolean;
+}) {
+  const payload = useMemo(() => extractBaziPayload(data) ?? extractBaziPayload(result), [data, result]);
+  const candidates = useMemo(() => payload ? undefined : extractBaziUnknownBundle(data) ?? extractBaziUnknownBundle(result),
+    [data, result, payload]);
+  if (payload) {
+    const identity = [payload.chart.basis?.utcTimestamp, payload.chart.basis?.localDateTime,
+      ...Object.values(payload.chart.pillars).map((pillar) => pillar.ganZhi), payload.located?.timestamp].join('/');
+    return <BaziChart key={identity} method={method} payload={payload} personLabel={personLabel} showClassics={showClassics} />;
+  }
+  return candidates ? <BaziCandidates bundle={candidates} personLabel={personLabel} method={method} showClassics={showClassics} /> : null;
+}
+
+export function BaziBoard({ method, data, result }: BoardComponentProps) {
+  return <BaziNatalBoard method={method} data={data} result={result} />;
+}

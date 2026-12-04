@@ -1,16 +1,19 @@
+import { cn } from '../../../lib/utils';
+import { Button } from '../../../components/ui/index';
 import * as React from 'react';
 import { ArrowLeftRight } from 'lucide-react';
-import type { Method } from '../../../schema';
-import { createBirthPlaceModal } from '../../../v2-ui/birth-place-modal';
-import { isCompatibilityChartMethod } from '../../../v2-ui/chart-tabs';
+import type { Method } from '../../../schemas/index';
+import { createBirthPlaceModal } from '../../contexts/WorkspaceModalContext';
+import { isCompatibilityChartMethod } from '../../../web/workspace/chart-tabs';
 import {
   createDefaultPersonalCase,
   setActiveCaseId,
   type PersonalCase,
-} from '../../../v2-ui/cases-store';
+} from '../../../web/workspace/cases-store';
 import { PersonFormCard } from './PersonFormCard';
 import {
   persistOptionalPersonCase,
+  persistCompatibilityPersons,
   type PersonFormSaveChoices,
   type PersonFormCardHandle,
   type PersonFormWorkspaceHandle,
@@ -121,12 +124,11 @@ const PersonFormWorkspace = React.forwardRef<PersonFormWorkspaceHandle, PersonFo
         },
         persistIfRequested: () => {
           const selfCard = selfCardRef.current!;
+          const partnerCard = isCompatibility ? partnerCardRef.current : null;
+          if (partnerCard) return persistCompatibilityPersons(selfCard, partnerCard);
           const self = persistOptionalPersonCase(selfCard);
           if (!isCompatibility && selfCard.shouldSaveToCase() && !self.isTemporary) setActiveCaseId(self.id);
-          const partner = isCompatibility && partnerCardRef.current
-            ? persistOptionalPersonCase(partnerCardRef.current)
-            : undefined;
-          return { self, ...(partner ? { partner } : {}) };
+          return { self };
         },
       }),
       [initialSelf, isCompatibility],
@@ -161,48 +163,31 @@ const PersonFormWorkspace = React.forwardRef<PersonFormWorkspaceHandle, PersonFo
 
     return (
       <div
-        className={`workspace-ui-form-layout person-form-workspace${
-          isCompatibility ? ' is-two-column is-compatibility' : ''
-        }`}
+        className={cn('workspace-ui-form-layout person-form-workspace grid w-full grid-cols-1 gap-3',
+          isCompatibility && 'is-two-column is-compatibility items-start min-[680px]:grid-cols-2')}
       >
         {isCompatibility ? (
           <div className="col-span-full flex flex-wrap items-center justify-between gap-2">
             <div
-              className="compatibility-mobile-switcher"
+              className="compatibility-mobile-switcher col-span-full grid grid-cols-2 gap-1.5 p-1 rounded-[12px] bg-muted border border-border min-[680px]:hidden"
               role="tablist"
               aria-label="合盘人员资料切换"
             >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeMobileRole === 'self'}
-                className={`compatibility-mobile-switcher-btn${
-                  activeMobileRole === 'self' ? ' is-active' : ''
-                }`}
-                onClick={() => setActiveMobileRole('self')}
-              >
-                命主一
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeMobileRole === 'partner'}
-                className={`compatibility-mobile-switcher-btn${
-                  activeMobileRole === 'partner' ? ' is-active' : ''
-                }`}
-                onClick={() => setActiveMobileRole('partner')}
-              >
-                命主二
-              </button>
+              {(['self', 'partner'] as const).map((role) => (
+                <Button variant={null} size={null} key={role} type="button" role="tab" aria-selected={activeMobileRole === role}
+                  className={cn('compatibility-mobile-switcher-btn min-h-9.5 cursor-pointer truncate rounded-lg px-2.5 py-1.5 text-[13px] font-bold transition-colors',
+                    activeMobileRole === role ? 'is-active bg-accent text-accent-foreground shadow-xs' : 'text-muted-foreground')}
+                  onClick={() => setActiveMobileRole(role)}>{role === 'self' ? '命主一' : '命主二'}</Button>
+              ))}
             </div>
-            <button
+            <Button variant={null} size={null}
               type="button"
               onClick={handleSwapPersons}
               className="workspace-ui-button is-secondary is-small inline-flex items-center gap-1.5"
             >
               <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
               <span>互换甲乙</span>
-            </button>
+            </Button>
           </div>
         ) : null}
 
@@ -217,7 +202,7 @@ const PersonFormWorkspace = React.forwardRef<PersonFormWorkspaceHandle, PersonFo
           showSaveToCaseOption
           defaultSaveToCase={initialSaveChoices?.self ?? defaultSaveToCase}
           birthPlaceModal={sharedPlaceModal}
-          className={isCompatibility && activeMobileRole !== 'self' ? 'is-mobile-hidden-card' : ''}
+          className={isCompatibility && activeMobileRole !== 'self' ? 'is-mobile-hidden-card max-[679px]:hidden!' : ''}
           onRequestCasePicker={onRequestCasePicker}
           onOpenTimeReverse={onOpenTimeReverse}
           onOpenRangeScan={allowRangeScan ? onOpenRangeScan : undefined}
@@ -236,7 +221,7 @@ const PersonFormWorkspace = React.forwardRef<PersonFormWorkspaceHandle, PersonFo
             showSaveToCaseOption
             defaultSaveToCase={initialSaveChoices?.partner ?? false}
             birthPlaceModal={sharedPlaceModal}
-            className={activeMobileRole !== 'partner' ? 'is-mobile-hidden-card' : ''}
+            className={activeMobileRole !== 'partner' ? 'is-mobile-hidden-card max-[679px]:hidden!' : ''}
             onRequestCasePicker={onRequestCasePicker}
             onOpenTimeReverse={onOpenTimeReverse}
             onChange={handleCardChange}

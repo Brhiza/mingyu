@@ -1,12 +1,14 @@
-import type { Method } from './schema';
+import { METHOD_FAMILY, METHOD_META, methodIds, type Method, type MethodCategoryId, type MethodFamily, type MethodMetadata } from './method-meta';
 
-export type MethodCategoryId =
-  | 'mingli'
-  | 'ziwei-astro'
-  | 'qimen-liuren'
-  | 'divination'
-  | 'fengshui'
-  | 'name-classics';
+export { METHOD_FAMILY, METHOD_META, type MethodCategoryId, type MethodFamily, type MethodMetadata } from './method-meta';
+
+export type MethodWith<K extends keyof MethodMetadata, Value = unknown> = {
+  [M in Method]: (typeof METHOD_META)[M] extends Record<K, Value> ? M : never;
+}[Method];
+
+export function methodsWith<K extends keyof MethodMetadata>(key: K): MethodWith<K>[] {
+  return methodIds.filter((id): id is MethodWith<K> => key in METHOD_META[id]);
+}
 
 export interface MethodCategoryGroup {
   id: MethodCategoryId;
@@ -15,139 +17,47 @@ export interface MethodCategoryGroup {
   methods: readonly Method[];
 }
 
-/**
- * MCP Router、Web Agent 与全局设置使用的展示分类。
- */
-export const METHOD_CATEGORY_GROUPS: readonly MethodCategoryGroup[] = [
+/** MCP Router、Web Agent 与全局设置使用的展示分类。 */
+const methodCategories = [
   {
     id: 'mingli',
     label: '命理合参',
     labelEn: 'BaZi & Natal Destiny',
-    methods: ['bazi', 'bazi-synastry', 'bazi-ziwei', 'bazi-reverse', 'minglu', 'fortune', 'instant', 'maya'],
   },
   {
     id: 'ziwei-astro',
     label: '紫微星象',
     labelEn: 'Zi Wei Dou Shu & Astrology',
-    methods: ['ziwei', 'ziwei-synastry', 'qizheng', 'qizheng-range', 'astrolabe', 'astrolabe-range', 'astrolabe-synastry', 'vedic', 'suyao', 'human-design'],
   },
   {
     id: 'qimen-liuren',
     label: '奇门六壬',
     labelEn: 'Qi Men, Liu Ren & Three Styles',
-    methods: ['qimen', 'qimen-lifetime', 'liuren', 'jinkoujue', 'xiaoliuren', 'taiyi'],
   },
   {
     id: 'divination',
     label: '占卜灵签',
     labelEn: 'I Ching, Tarot & Divination',
-    methods: ['liuyao', 'meihua', 'tarot', 'lenormand', 'random-divination', 'ssgw', 'sanshan-shengbei', 'zhuge', 'runes', 'ziwei-cards', 'yapai', 'horary', 'number-energy'],
   },
   {
     id: 'fengshui',
     label: '风水择日',
     labelEn: 'Feng Shui & Date Selection',
-    methods: ['bazhai', 'xuankong', 'residential', 'almanac', 'calendar'],
   },
   {
     id: 'name-classics',
     label: '姓名典籍',
     labelEn: 'Chinese Naming & Classics',
-    methods: ['chinese-name', 'chinese-naming', 'zhouyi', 'character-query', 'wuyun-liuqi', 'huangji-jingshi'],
   },
-];
+] as const satisfies readonly Omit<MethodCategoryGroup, 'methods'>[];
+
+export const METHOD_CATEGORY_GROUPS: readonly MethodCategoryGroup[] = methodCategories.map((category) => ({
+  ...category,
+  methods: methodIds.filter((id) => METHOD_META[id].category === category.id)
+    .sort((left, right) => METHOD_META[left].categoryOrder - METHOD_META[right].categoryOrder),
+}));
 
 export const METHOD_CATEGORY_IDS: readonly MethodCategoryId[] = METHOD_CATEGORY_GROUPS.map((g) => g.id);
-
-export type MethodFamily =
-  | 'bazi'
-  | 'ziwei'
-  | 'multi-natal'
-  | 'western-astro'
-  | 'western-astro-range'
-  | 'qizheng'
-  | 'qizheng-range'
-  | 'vedic'
-  | 'suyao'
-  | 'human-design'
-  | 'maya'
-  | 'horary'
-  | 'runes'
-  | 'chinese-cards'
-  | 'liuyao'
-  | 'meihua'
-  | 'qimen'
-  | 'liuren'
-  | 'jinkoujue'
-  | 'xiaoliuren'
-  | 'taiyi'
-  | 'sanshan-shengbei'
-  | 'qimen-lifetime'
-  | 'card-sign'
-  | 'fengshui'
-  | 'naming'
-  | 'calendar'
-  | 'zhouyi'
-  | 'character-query'
-  | 'bazi-reverse'
-  | 'wuyun-liuqi'
-  | 'huangji-jingshi'
-  | 'instant'
-  | 'random-divination'
-  | 'almanac'
-  | 'number-energy';
-
-/** 提示词规则与术数能力分组共用的体系归属。 */
-export const METHOD_FAMILY = {
-  bazi: 'bazi',
-  'bazi-synastry': 'bazi',
-  ziwei: 'ziwei',
-  'ziwei-synastry': 'ziwei',
-  'bazi-ziwei': 'multi-natal',
-  minglu: 'multi-natal',
-  fortune: 'multi-natal',
-  astrolabe: 'western-astro',
-  'astrolabe-synastry': 'western-astro',
-  'astrolabe-range': 'western-astro-range',
-  qizheng: 'qizheng',
-  'qizheng-range': 'qizheng-range',
-  vedic: 'vedic',
-  suyao: 'suyao',
-  'human-design': 'human-design',
-  maya: 'maya',
-  horary: 'horary',
-  runes: 'runes',
-  'ziwei-cards': 'chinese-cards',
-  yapai: 'chinese-cards',
-  liuyao: 'liuyao',
-  meihua: 'meihua',
-  qimen: 'qimen',
-  liuren: 'liuren',
-  jinkoujue: 'jinkoujue',
-  xiaoliuren: 'xiaoliuren',
-  taiyi: 'taiyi',
-  'sanshan-shengbei': 'sanshan-shengbei',
-  'qimen-lifetime': 'qimen-lifetime',
-  tarot: 'card-sign',
-  lenormand: 'card-sign',
-  ssgw: 'card-sign',
-  zhuge: 'card-sign',
-  bazhai: 'fengshui',
-  xuankong: 'fengshui',
-  residential: 'fengshui',
-  'chinese-name': 'naming',
-  'chinese-naming': 'naming',
-  calendar: 'calendar',
-  zhouyi: 'zhouyi',
-  'character-query': 'character-query',
-  'bazi-reverse': 'bazi-reverse',
-  'wuyun-liuqi': 'wuyun-liuqi',
-  'huangji-jingshi': 'huangji-jingshi',
-  instant: 'instant',
-  'random-divination': 'random-divination',
-  almanac: 'almanac',
-  'number-energy': 'number-energy',
-} satisfies Record<Method, MethodFamily>;
 
 const familyEntries = Object.entries(METHOD_FAMILY) as [Method, MethodFamily][];
 
@@ -159,7 +69,7 @@ function methodsIn(...families: MethodFamily[]): ReadonlySet<Method> {
 
 /** 明确不支持古籍经典片段附带（includeClassics）的方法集合 */
 export const NON_CLASSICS_METHODS = methodsIn(
-  'random-divination', 'sanshan-shengbei', 'naming', 'number-energy', 'instant',
+  'random-divination', 'naming', 'number-energy', 'instant',
   'calendar', 'character-query', 'bazi-reverse', 'zhouyi', 'human-design', 'maya', 'runes', 'chinese-cards',
 );
 

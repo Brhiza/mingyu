@@ -1,0 +1,4 @@
+{
+  "short": {"year":"年","month":"月","day":"日","hour":"时"},
+  "full": {"year":"年柱","month":"月柱","day":"日柱","hour":"时柱"}
+}

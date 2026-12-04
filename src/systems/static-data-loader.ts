@@ -2,7 +2,7 @@ import {
   browserStaticDataset,
   type StaticDatasetLoader,
   type StaticDatasetName,
-} from '../static-data';
+} from '../data/loaders/static-data';
 
 const defaultStaticCache = new Map<StaticDatasetName, unknown>();
 

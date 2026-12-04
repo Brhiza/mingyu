@@ -7,9 +7,9 @@ export function isVedicEphemerisYear(year: number): boolean {
 
 export const VEDIC_EPHEMERIS_RANGE = `${FIRST_YEAR} 至 ${LAST_YEAR} 年`;
 
-export function normalizeVedicReferenceTime(value: string | number, allowLegacyOutOfRange = false): string {
+export function normalizeVedicReferenceTime(value: string | number): string {
   const date = new Date(value);
-  if (!Number.isFinite(date.getTime()) || (!allowLegacyOutOfRange && !isVedicEphemerisYear(date.getUTCFullYear()))) {
+  if (!Number.isFinite(date.getTime()) || (!isVedicEphemerisYear(date.getUTCFullYear()))) {
     throw new Error(`印度占星参考时刻须在星历覆盖范围（UTC ${VEDIC_EPHEMERIS_RANGE}）内。`);
   }
   return date.toISOString();

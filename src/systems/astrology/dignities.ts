@@ -1,3 +1,4 @@
+import dignitiesData from './dignities-tables.json';
 import { normalizeDegrees, zodiacSignIndex } from '../astronomy/circle-math';
 import type { PLANETARY_HOUR_DAY_NIGHT_BASIS } from './planetary-hour';
 
@@ -6,25 +7,11 @@ import { CLASSICAL_PLANETS, type ClassicalPlanet, TRADITIONAL_RULER_BY_SIGN as D
 export { CLASSICAL_PLANETS, type ClassicalPlanet } from './constants';
 
 // Dorothean sect rulers, ordered by element: fire, earth, air, water.
-const TRIPLICITIES = [
-  ['sun', 'jupiter'], ['venus', 'moon'], ['saturn', 'mercury'], ['venus', 'mars'],
-] as const;
+const TRIPLICITIES = dignitiesData.TRIPLICITIES as readonly (readonly ClassicalPlanet[])[];
 
 // Egyptian bounds, Tetrabiblos I.20. Each endpoint is exclusive.
-const EGYPTIAN_TERMS: ReadonlyArray<ReadonlyArray<readonly [ClassicalPlanet, number]>> = [
-  [['jupiter', 6], ['venus', 12], ['mercury', 20], ['mars', 25], ['saturn', 30]],
-  [['venus', 8], ['mercury', 14], ['jupiter', 22], ['saturn', 27], ['mars', 30]],
-  [['mercury', 6], ['jupiter', 12], ['venus', 17], ['mars', 24], ['saturn', 30]],
-  [['mars', 7], ['venus', 13], ['mercury', 19], ['jupiter', 26], ['saturn', 30]],
-  [['jupiter', 6], ['venus', 11], ['saturn', 18], ['mercury', 24], ['mars', 30]],
-  [['mercury', 7], ['venus', 17], ['jupiter', 21], ['mars', 28], ['saturn', 30]],
-  [['saturn', 6], ['mercury', 14], ['jupiter', 21], ['venus', 28], ['mars', 30]],
-  [['mars', 7], ['venus', 11], ['mercury', 19], ['jupiter', 24], ['saturn', 30]],
-  [['jupiter', 12], ['venus', 17], ['mercury', 21], ['saturn', 26], ['mars', 30]],
-  [['mercury', 7], ['jupiter', 14], ['venus', 22], ['saturn', 26], ['mars', 30]],
-  [['mercury', 7], ['venus', 13], ['jupiter', 20], ['mars', 25], ['saturn', 30]],
-  [['venus', 12], ['jupiter', 16], ['mercury', 19], ['mars', 28], ['saturn', 30]],
-];
+const EGYPTIAN_TERMS: readonly (readonly { planet: ClassicalPlanet; end: number }[])[] =
+  dignitiesData.EGYPTIAN_TERMS as readonly (readonly { planet: ClassicalPlanet; end: number }[])[];
 
 const FACE_SEQUENCE = ['mars', 'sun', 'venus', 'mercury', 'moon', 'saturn', 'jupiter'] as const;
 const weights = Object.freeze({ domicile: 5, exaltation: 4, triplicity: 3, term: 2, face: 1,
@@ -51,7 +38,7 @@ export function classicalRulersAt(longitude: number, dayChart: boolean) {
     domicile: DOMICILES[sign],
     exaltation: EXALTATIONS[sign],
     triplicity: TRIPLICITIES[sign % 4][dayChart ? 0 : 1],
-    term: EGYPTIAN_TERMS[sign].find(([, end]) => degree < end)![0],
+    term: EGYPTIAN_TERMS[sign].find(({ end }) => degree < end)!.planet,
     face: FACE_SEQUENCE[Math.floor(lon / 10) % FACE_SEQUENCE.length],
     detriment: DOMICILES[opposite],
     fall: EXALTATIONS[opposite],

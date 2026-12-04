@@ -1,4 +1,4 @@
-import { freezeJsonValue } from '../json-value';
+import { freezeJsonValue } from '../core/json-value';
 
 export type RuneAett = 'freyr' | 'heimdall' | 'tyr';
 export type RuneSpreadType = 'single' | 'three' | 'five' | 'nine';

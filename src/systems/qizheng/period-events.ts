@@ -1,6 +1,8 @@
+import { secantCandidate } from '../astronomy/root-finder';
+import periodEventsData from './period-events-tables.json';
 import { normalizeLongitude as normalize } from '../astronomy/circle-math';
-import { JsonAssetError } from '../../json-asset';
-import { freezeJsonValue } from '../../json-value';
+import { JsonAssetError } from '../../data/loaders/json-asset';
+import { freezeJsonValue } from '../../core/json-value';
 import { createTimezoneOffsetReader, formatCivilDateTime, formatFixedTimezoneOffset, getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
 import { createPeriodLongitudeSampler, sampleLongitudes } from './positions';
 import { mergePeriodFrames, yearlyGrid, YEARLY_PERIOD_STEP_MS, type QizhengPeriodShard } from './period-data/format';
@@ -11,9 +13,9 @@ type Palace = { palace: string; signIndex: number; signBranch: string };
 export type PeriodEvent = { kind: '换宫' | '停逆' | '精确吊照'; utcTimestamp: number; localDateTime: string; timezone: number; movingStar: string;
   signBranch?: string; palace?: string; stationDirection?: '顺行' | '逆行'; targetStar?: string; aspectType?: string; aspectDirection?: '正向' | '逆向'; text: string };
 type Sampler = (timestamp: number, names: readonly string[]) => Array<{ name: string; longitude: number }>;
-export const annualBodies = ['太阳', '太白(金)', '荧惑(火)', '岁星(木)', '镇星(土)', '罗睺(火余)'];
+export const annualBodies = periodEventsData.annualBodies;
 const otherBodies = [...annualBodies, '辰星(水)', '太阴', '计都(土余)', '紫炁(木余)'];
-const aspectRules = [{ type: '同宫', angle: 0 }, { type: '六合', angle: 60 }, { type: '四正', angle: 90 }, { type: '三方', angle: 120 }, { type: '对照', angle: 180 }] as const;
+const aspectRules = periodEventsData.aspectRules as readonly { type: '同宫' | '六合' | '四正' | '三方' | '对照'; angle: 0 | 60 | 90 | 120 | 180 }[];
 const signBranches = [...'戌酉申未午巳辰卯寅丑子亥'];
 const wrap = (value: number) => { const angle = normalize(value); return angle > 180 ? angle - 360 : angle; };
 const signIndex = (value: number) => Math.floor(normalize(value) / 30) % 12;
@@ -55,43 +57,29 @@ function bisect(start: number, end: number, evaluate: (timestamp: number) => num
 }
 
 function aspectRoot(left: number, right: number, f: (time: number) => number, a: number, b: number) {
-  let previous = left, current = right, before = a, after = b;
-  for (let i = 0; i < 5; i++) {
-    const estimate = current - after * ((current - previous) / (after - before));
-    if (!(estimate > left && estimate < right)) break;
-    if (Math.abs(estimate - current) < 100) {
-      const second = Math.floor(estimate / 1000) * 1000;
-      const lo = second + 1, hi = second + 999;
-      if (lo > left && hi < right && Math.sign(f(lo)) === Math.sign(a) && Math.sign(f(hi)) === Math.sign(b)) return second;
-      break;
-    }
-    previous = current; before = after;
-    current = estimate; after = f(current);
+  const estimate = secantCandidate(f, left, right, a, b, 5, 100);
+  if (estimate !== undefined) {
+    const second = Math.floor(estimate / 1000) * 1000;
+    const lo = second + 1, hi = second + 999;
+    if (lo > left && hi < right && Math.sign(f(lo)) === Math.sign(a) && Math.sign(f(hi)) === Math.sign(b)) return second;
   }
   return bisect(left, right, f);
 }
 
 // Narrow a smooth station to an occupied bracket on the original dyadic grid.
 function stationRoot(left: number, right: number, f: (time: number) => number, a: number, b: number) {
-  let previous = left, current = right, before = a, after = b;
-  for (let i = 0; i < 6; i++) {
-    const estimate = current - after * ((current - previous) / (after - before));
-    if (!(estimate > left && estimate < right)) break;
-    if (Math.abs(estimate - current) < 100) {
-      let lo = left, hi = right, depth = 0;
-      while (depth < 24 && hi - lo > 1_000) {
-        const mid = (lo + hi) / 2;
-        if (estimate < mid) hi = mid; else lo = mid;
-        depth++;
-      }
-      const low = f(lo), high = f(hi);
-      if (!nearZero(low) && !nearZero(high) && Math.sign(low) === Math.sign(a) && Math.sign(high) === Math.sign(b)) {
-        return bisect(lo, hi, f, 32 - depth);
-      }
-      break;
+  const estimate = secantCandidate(f, left, right, a, b, 6, 100);
+  if (estimate !== undefined) {
+    let lo = left, hi = right, depth = 0;
+    while (depth < 24 && hi - lo > 1_000) {
+      const mid = (lo + hi) / 2;
+      if (estimate < mid) hi = mid; else lo = mid;
+      depth++;
     }
-    previous = current; before = after;
-    current = estimate; after = f(current);
+    const low = f(lo), high = f(hi);
+    if (!nearZero(low) && !nearZero(high) && Math.sign(low) === Math.sign(a) && Math.sign(high) === Math.sign(b)) {
+      return bisect(lo, hi, f, 32 - depth);
+    }
   }
   return bisect(left, right, f);
 }

@@ -1,8 +1,8 @@
 import { SolarTime } from 'tyme4ts';
 import type { z } from 'zod';
 import { applyBirthSolarCorrection, birthTimezoneMinutes, civilShichenHours, lunarToCivilDate, resolveBirthCivilDay } from './birth-time';
-import type { ziweiIndependentInput } from '../schema';
-import { getCivilDateTimeAtFixedOffset } from './huangji/civil-time';
+import type { ziweiIndependentInput } from '../schemas/index';
+import { getCivilDateTimeAtFixedOffset } from './shared/civil-time';
 import { resolveActiveJie } from './calendar';
 import { termTimestamp } from './bazi/season';
 import { normalizeZiweiRules, type ZiweiEngineRules } from './ziwei/index';
@@ -14,7 +14,7 @@ const dateKey = (value: Pick<Clock, 'year' | 'month' | 'day'>) => `${value.year}
 const timeIndex = (hour: number) => hour === 23 ? 12 : Math.floor((hour + 1) / 2);
 
 /** 将指定当地日或民用时辰按时区、排盘日期及时辰分成半开整秒区间。 */
-export async function ziweiBirthSegments(birth: Birth, rules: ZiweiEngineRules = normalizeZiweiRules(), options?: { legacyAsiaShanghaiDst?: boolean }) {
+export async function ziweiBirthSegments(birth: Birth, rules: ZiweiEngineRules = normalizeZiweiRules()) {
   if (birth.clock.kind === 'exact') throw new Error('精确出生不需要时段候选。');
   if ((birth.calendar ?? 'solar') !== 'lunar' && birth.leapMonth !== undefined) throw new Error('只有农历可指定闰月。');
   let day = { year: birth.year, month: birth.month, day: birth.day };
@@ -24,7 +24,7 @@ export async function ziweiBirthSegments(birth: Birth, rules: ZiweiEngineRules =
   const zone = birth.timeZoneId?.trim();
   if (birth.timeZoneId !== undefined && !zone) throw new Error('IANA 时区名不能为空。');
   const fixed = birthTimezoneMinutes(birth.timezone ?? 8) / 60;
-  const window = resolveBirthCivilDay(day, birth, options);
+  const window = resolveBirthCivilDay(day, birth);
   if (window.endUtcMs - window.startUtcMs > 49 * 3_600_000) throw new Error('无法确定当地出生日期的完整时间范围。');
   const exactCuts: number[] = [];
   if (rules.yearDivide === 'exact' || rules.horoscopeDivide === 'exact') {

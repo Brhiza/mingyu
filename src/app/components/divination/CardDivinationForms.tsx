@@ -1,0 +1,130 @@
+import { useCallback, useMemo, useState } from 'react';
+import type { GrandTableauLayout } from '../../../systems/lenormand';
+import type { RuneSpreadType, ThreeSpreadMode } from '../../../systems/runes-meta';
+import type { ZiweiCardDeckScope, ZiweiCardSpread, ZiweiCardThreeMode } from '../../../systems/ziwei-cards-meta';
+import type { YapaiSpread } from '../../../systems/yapai-meta';
+import type { DrawMode } from './card-draw-types';
+import { createRunesDraw, createYapaiDraw, createZiweiCardsDraw } from './divination-form-helpers';
+import type { DrawnCardItem } from './divination-catalog';
+import { CardStudioForm } from './DivinationStudioForm';
+import { useDivinationFormFields, type DivinationFormOptions } from './useDivinationFormFields';
+import { renderTarotControls, renderLenormandControls, renderRuneControls, renderZiweiControls } from './card-deck-controls';
+
+type GetDrawTime<Spread> = (spread: Spread, cards: DrawnCardItem[]) => string | undefined;
+
+function useDeckDraw<Spread extends string>(defaultSpread: Spread, defaultMode: DrawMode, timestamp?: GetDrawTime<Spread>) {
+  const [spreadId, setSpread] = useState(defaultSpread);
+  const [mode, changeMode] = useState(defaultMode);
+  const [{ drawn, drawnAt }, setDraw] = useState<{ drawn: DrawnCardItem[]; drawnAt?: string }>({ drawn: [] });
+  const changeSpread = (id: string) => setSpread(id as Spread);
+  const updateDrawnCards = useCallback((cards: DrawnCardItem[]) => {
+    setDraw({ drawn: cards, drawnAt: timestamp?.(spreadId, cards) });
+  }, [spreadId, timestamp]);
+  return { drawnAt, settings: { spreadId, mode, drawn, changeMode, changeSpread, updateDrawnCards } };
+}
+
+type TarotReversals = 'realistic' | 'balanced' | 'upright-only';
+const tarotReversals = new Set<TarotReversals>(['realistic', 'balanced', 'upright-only']);
+
+export function TarotDivinationForm(options: DivinationFormOptions) {
+  const fields = useDivinationFormFields(options);
+  const { casting } = fields.globalPrefs;
+  const initial = options.initialPayload?.tarot as { deckScope?: string; reversalMode?: TarotReversals } | undefined;
+  const [tarotDeckScope, onChangeTarotDeckScope] = useState<'all' | 'major'>(
+    options.tarotMajorOnly || initial?.deckScope === 'major' ? 'major' : 'all',
+  );
+  const [tarotReversalMode, onChangeTarotReversalMode] = useState(() =>
+    initial?.reversalMode && tarotReversals.has(initial.reversalMode) ? initial.reversalMode : casting.tarotReversalMode);
+  const { settings } = useDeckDraw<string>('three', casting.tarotDefaultDrawMode);
+  const { spreadId: tarotSpreadId, mode: tarotDrawMode, drawn: tarotDrawnCards } = settings;
+  const majorOnly = tarotDeckScope === 'major';
+  const methodState = useMemo(() => ({
+    method: 'tarot' as const, tarotSpreadId, tarotDeckScope, tarotDrawMode, tarotReversalMode, tarotDrawnCards,
+  }), [tarotSpreadId, tarotDeckScope, tarotDrawMode, tarotReversalMode, tarotDrawnCards]);
+
+  return <CardStudioForm fields={fields} options={options} methodState={methodState}
+    settings={{ ...settings, majorOnly, drawOptions: { majorOnly, reversalMode: tarotReversalMode } }}
+    renderControls={(reset, className) => renderTarotControls({
+      tarotDeckScope, tarotDrawMode, tarotReversalMode, onChangeTarotDeckScope, onChangeTarotReversalMode,
+    }, reset, className)} />;
+}
+
+export function LenormandDivinationForm(options: DivinationFormOptions) {
+  const fields = useDivinationFormFields(options);
+  const [lenormandGrandTableauLayout, onChangeLenormandGrandTableauLayout] = useState<GrandTableauLayout>('9x4');
+  const { settings } = useDeckDraw<string>('three', fields.globalPrefs.casting.lenormandDefaultDrawMode);
+  const { spreadId: lenormandSpreadId, mode: lenormandDrawMode, drawn: lenormandDrawnCards } = settings;
+  const methodState = useMemo(() => ({
+    method: 'lenormand' as const, lenormandSpreadId, lenormandGrandTableauLayout, lenormandDrawnCards, lenormandDrawMode,
+  }), [lenormandSpreadId, lenormandGrandTableauLayout, lenormandDrawnCards, lenormandDrawMode]);
+
+  return <CardStudioForm fields={fields} options={options} methodState={methodState}
+    settings={{
+      ...settings, changeSpread: (id) => {
+        settings.changeSpread(id);
+        if (id !== 'grandTableau') onChangeLenormandGrandTableauLayout('9x4');
+      }
+    }}
+    renderControls={() => renderLenormandControls({
+      lenormandSpreadId, lenormandGrandTableauLayout, onChangeLenormandGrandTableauLayout,
+    })} />;
+}
+
+export function RunesDivinationForm(options: DivinationFormOptions) {
+  const fields = useDivinationFormFields(options);
+  const [runesThreeMode, onChangeRunesThreeMode] = useState<ThreeSpreadMode>('time');
+  const [runesAllowReversed, onChangeRunesAllowReversed] = useState(true);
+  const timestamp = useCallback<GetDrawTime<RuneSpreadType>>(
+    (spread, cards) => createRunesDraw(spread, runesThreeMode, cards).runesDrawnAt, [runesThreeMode]);
+  const { drawnAt: runesDrawnAt, settings } = useDeckDraw<RuneSpreadType>('three', 'random', timestamp);
+  const { spreadId: runesSpread, mode: runesDrawMode, drawn: runesDrawnCards } = settings;
+  const methodState = useMemo(() => ({
+    method: 'runes' as const, runesThreeMode, runesSpread, runesDrawMode, runesAllowReversed, runesDrawnCards, runesDrawnAt,
+  }), [runesThreeMode, runesSpread, runesDrawMode, runesAllowReversed, runesDrawnCards, runesDrawnAt]);
+
+  return <CardStudioForm fields={fields} options={options} methodState={methodState}
+    settings={{
+      ...settings, threeMode: runesThreeMode,
+      drawOptions: { threeMode: runesThreeMode, allowReversed: runesAllowReversed },
+    }}
+    renderControls={(reset, className) => renderRuneControls({
+      runesSpread, runesDrawMode, runesThreeMode, runesAllowReversed, onChangeRunesThreeMode, onChangeRunesAllowReversed,
+    }, reset, className)} />;
+}
+
+const ziweiTimestamp: GetDrawTime<ZiweiCardSpread> = (spread, cards) => createZiweiCardsDraw(spread, cards).ziweiCardsDrawnAt;
+const yapaiTimestamp: GetDrawTime<YapaiSpread> = (spread, cards) => createYapaiDraw(spread, cards).yapaiDrawnAt;
+
+export function ZiweiCardsDivinationForm(options: DivinationFormOptions) {
+  const fields = useDivinationFormFields(options);
+  const [ziweiCardsThreeMode, onChangeZiweiCardsThreeMode] = useState<ZiweiCardThreeMode>('time');
+  const [ziweiCardsDeckScope, onChangeZiweiCardsDeckScope] = useState<ZiweiCardDeckScope>('full');
+  const [ziweiCardsEnableSihua, onChangeZiweiCardsEnableSihua] = useState(true);
+  const { drawnAt: ziweiCardsDrawnAt, settings } = useDeckDraw<ZiweiCardSpread>('three', 'random', ziweiTimestamp);
+  const { spreadId: ziweiCardsSpread, mode: ziweiCardsDrawMode, drawn: ziweiCardsDrawnCards } = settings;
+  const methodState = useMemo(() => ({
+    method: 'ziwei-cards' as const, ziweiCardsSpread, ziweiCardsDrawnAt, ziweiCardsThreeMode,
+    ziweiCardsDeckScope, ziweiCardsEnableSihua, ziweiCardsDrawnCards, ziweiCardsDrawMode,
+  }), [ziweiCardsSpread, ziweiCardsDrawnAt, ziweiCardsThreeMode,
+    ziweiCardsDeckScope, ziweiCardsEnableSihua, ziweiCardsDrawnCards, ziweiCardsDrawMode]);
+
+  return <CardStudioForm fields={fields} options={options} methodState={methodState}
+    settings={{
+      ...settings, majorOnly: ziweiCardsDeckScope === 'major', threeMode: ziweiCardsThreeMode,
+      drawOptions: { ziweiDeckScope: ziweiCardsDeckScope, ziweiThreeMode: ziweiCardsThreeMode },
+    }}
+    renderControls={(reset, className) => renderZiweiControls({
+      ziweiCardsDeckScope, ziweiCardsEnableSihua, ziweiCardsSpread, ziweiCardsThreeMode,
+      onChangeZiweiCardsDeckScope, onChangeZiweiCardsEnableSihua, onChangeZiweiCardsThreeMode,
+    }, reset, className)} />;
+}
+
+export function YapaiDivinationForm(options: DivinationFormOptions) {
+  const fields = useDivinationFormFields(options);
+  const { drawnAt: yapaiDrawnAt, settings } = useDeckDraw<YapaiSpread>('classic-three', 'random', yapaiTimestamp);
+  const { spreadId: yapaiSpread, mode: yapaiDrawMode, drawn: yapaiDrawnCards } = settings;
+  const methodState = useMemo(() => ({
+    method: 'yapai' as const, yapaiSpread, yapaiDrawnCards, yapaiDrawnAt, yapaiDrawMode,
+  }), [yapaiSpread, yapaiDrawnCards, yapaiDrawnAt, yapaiDrawMode]);
+  return <CardStudioForm fields={fields} options={options} methodState={methodState} settings={settings} />;
+}

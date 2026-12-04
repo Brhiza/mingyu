@@ -17,13 +17,17 @@ export interface BaseYaoDetail {
 export type LiuyaoChangeRelation =
   '回头生' | '回头克' | '回头冲' | '化空' | '比和' | '化泄' | '化耗';
 
-export interface LiuyaoYaoDetail extends BaseYaoDetail {
-  rawValue: number;
-  changeType: string;
-  sixGod: string;
+interface LiuyaoLineIdentity {
+  position: number;
   sixRelative: string;
   najiaDizhi: string;
   wuxing: string;
+}
+
+export interface LiuyaoYaoDetail extends BaseYaoDetail, LiuyaoLineIdentity {
+  rawValue: number;
+  changeType: string;
+  sixGod: string;
   isWorld: boolean;
   isResponse: boolean;
   isVoid: boolean;
@@ -70,18 +74,9 @@ export interface LiuyaoYaoDetail extends BaseYaoDetail {
   isRiMu?: boolean;
 }
 
-export interface LiuyaoHiddenSpirit {
-  sixRelative: string;
-  position: number;
-  najiaDizhi: string;
-  wuxing: string;
+export interface LiuyaoHiddenSpirit extends LiuyaoLineIdentity {
   isVoid: boolean;
-  underYao: {
-    position: number;
-    sixRelative: string;
-    najiaDizhi: string;
-    wuxing: string;
-  };
+  underYao: LiuyaoLineIdentity;
   /** 飞伏生克实效断语（依据《增删卜易·伏神章》与《卜筮正宗》） */
   interactionEffect?: string;
 }
@@ -129,6 +124,12 @@ export interface BaseHexagramData {
   interName?: string;
   ganzhi: BaseGanZhi;
   timestamp: number;
+}
+
+interface LiuyaoSanheDescription {
+  group: string;
+  members: string[];
+  description: string;
 }
 
 export interface LiuyaoData extends BaseHexagramData {
@@ -189,23 +190,11 @@ export interface LiuyaoData extends BaseHexagramData {
   isChaotic?: boolean;
   chaoticReason?: string;
   /** 与日支的三合局 */
-  sanheWithDay?: {
-    group: string;
-    members: string[];
-    description: string;
-  } | null;
+  sanheWithDay?: LiuyaoSanheDescription | null;
   /** 与月建的三合局 */
-  sanheWithMonth?: {
-    group: string;
-    members: string[];
-    description: string;
-  } | null;
+  sanheWithMonth?: LiuyaoSanheDescription | null;
   /** 卦内动变爻自成三合局 */
-  sanheInHexagram?: {
-    group: string;
-    members: string[];
-    description: string;
-  } | null;
+  sanheInHexagram?: LiuyaoSanheDescription | null;
   sanheInHexagramAll?: LiuyaoInHexagramSanheResult[];
   /** 爻中的三刑 */
   sanxingInYaos?: Array<{
@@ -227,4 +216,3 @@ export interface LiuyaoData extends BaseHexagramData {
     totalCorrectionMinutes: number;
   };
 }
-

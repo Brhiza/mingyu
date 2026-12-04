@@ -1,13 +1,44 @@
+import { IconLabelButton } from './IconLabelButton';
 import * as React from 'react';
 import { Loader2, Send, Square } from 'lucide-react';
-import { Button, CopyButton } from '../../../components/ui';
+import { Button, CopyButton } from '../../../components/ui/index';
 import { cn } from '../../../lib/utils';
 import { AgentMarkdown } from '../AgentMarkdown';
+
+export const readingLabels = {
+  streaming: '生成中…', stopped: '已停止', incomplete: '未完整结束', failed: '请求中断',
+} as const;
+
+export interface ChartFollowUp {
+  label: string;
+  question: string;
+  reason?: string;
+}
+
+export function AiFollowUpSuggestions({ items, onSelect }: {
+  items: readonly ChartFollowUp[];
+  onSelect: (question: string) => void;
+}) {
+  if (!items.length) return null;
+  return (
+    <div className="mb-2 flex flex-wrap items-center gap-1.5" aria-label="快捷追问建议">
+      {items.slice(0, 4).map(({ label, question, reason }) => (
+        <Button key={question} type="button" variant="secondary" size="xs"
+          title={reason || question} onClick={() => onSelect(question)}>
+          {label}
+        </Button>
+      ))}
+    </div>
+  );
+}
 
 export interface AiChatMessage {
   role: 'user' | 'assistant';
   content: string;
-  status?: 'streaming';
+  status?: 'streaming' | 'stopped' | 'incomplete' | 'failed';
+  reasoning?: string;
+  model?: string;
+  restarted?: boolean;
 }
 
 /**
@@ -31,7 +62,7 @@ export function useExpandableOverlay(active: boolean, onClose: () => void) {
 
 export interface AiMessageListProps {
   messages: ReadonlyArray<AiChatMessage>;
-  variant?: 'card' | 'dock';
+  variant?: 'card' | 'dock' | 'result';
   assistantLabel?: string;
   thinkingText?: string;
   className?: string;
@@ -48,9 +79,12 @@ export function AiMessageList({
   className,
 }: AiMessageListProps) {
   const isDock = variant === 'dock';
+  const isResult = variant === 'result';
 
   const content = messages.map((msg, idx) => {
-    const itemCls = isDock
+    const itemCls = isResult
+      ? cn('ai-message grid min-w-0 gap-1.5 rounded-xl', `ai-message-${msg.role}`, msg.status === 'streaming' && 'is-streaming')
+      : isDock
       ? cn('live-dock-ai-msg', msg.role === 'user' ? 'is-user' : 'is-assistant')
       : cn(
           'text-[14.5px] leading-[1.75]',
@@ -60,12 +94,12 @@ export function AiMessageList({
         );
 
     return (
-      <div key={idx} className={itemCls}>
+      <article key={idx} className={itemCls}>
         {msg.role === 'assistant' ? (
           <>
             <div
               className={
-                isDock
+                isResult ? 'ai-message-meta flex items-center justify-between gap-2' : isDock
                   ? 'live-dock-ai-msg-head'
                   : 'mb-1.5 flex items-center justify-between'
               }
@@ -77,6 +111,7 @@ export function AiMessageList({
                   {assistantLabel}
                 </strong>
               )}
+              {msg.status ? <span className="ai-streaming-badge">{readingLabels[msg.status]}</span> : null}
               {msg.content && msg.status !== 'streaming' ? (
                 <CopyButton
                   variant="inline"
@@ -88,16 +123,23 @@ export function AiMessageList({
                 />
               ) : null}
             </div>
+            {msg.reasoning ? (
+              <details className="mb-2 rounded-lg border border-[var(--border-soft)] px-2.5 py-1.5 text-xs"
+                open={msg.status === 'streaming' && !msg.content}>
+                <summary>{msg.status === 'streaming' && !msg.content ? '思考中…' : '思考过程'}</summary>
+                <p className="whitespace-pre-wrap">{msg.reasoning}</p>
+              </details>
+            ) : null}
             {msg.content ? msg.status === 'streaming' ? (
               <p className="m-0 whitespace-pre-wrap break-words">{msg.content}</p>
             ) : (
-              <AgentMarkdown content={msg.content} />
-            ) : (
+              <AgentMarkdown content={msg.content} className={isResult ? 'ai-message-body' : undefined} />
+            ) : msg.status === 'streaming' && !msg.reasoning ? (
               <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                 <span>{thinkingText}</span>
               </div>
-            )}
+            ) : null}
           </>
         ) : (
           <p
@@ -110,11 +152,11 @@ export function AiMessageList({
             {msg.content}
           </p>
         )}
-      </div>
+      </article>
     );
   });
 
-  if (isDock) {
+  if (isDock || isResult) {
     return <>{content}</>;
   }
 
@@ -131,10 +173,14 @@ export interface AiFollowupComposerProps {
   ariaLabel?: string;
   placeholder?: string;
   rows?: number;
-  variant?: 'card' | 'dock';
+  variant?: 'card' | 'dock' | 'result';
   stopPropagationOnEnter?: boolean;
   leftAction?: React.ReactNode;
   sendLabel?: string;
+  inputId?: string;
+  sendId?: string;
+  inputDisabled?: boolean;
+  showStop?: boolean;
 }
 
 /**
@@ -154,55 +200,52 @@ export function AiFollowupComposer({
   stopPropagationOnEnter = false,
   leftAction,
   sendLabel = '发送',
+  inputId,
+  sendId,
+  inputDisabled = false,
+  showStop = true,
 }: AiFollowupComposerProps) {
   const isDock = variant === 'dock';
+  const isResult = variant === 'result';
 
   return (
     <div
       className={
-        isDock
+        isResult ? 'ai-followup-composer grid gap-2 rounded-xl border border-border bg-card px-3.5 py-3 focus-within:border-ring' : isDock
           ? 'live-dock-chat-composer'
           : 'flex shrink-0 flex-col gap-2 rounded-[14px] border border-[var(--border-soft)] bg-[var(--surface-input)] p-3 transition-colors focus-within:border-[var(--accent-strong)]'
       }
     >
       <textarea
+        id={inputId}
         rows={rows}
         value={value}
         aria-label={ariaLabel}
         placeholder={placeholder}
-        disabled={streaming}
+        disabled={inputDisabled || (streaming && !isResult)}
         className={
           isDock
             ? 'workspace-ui-control live-dock-chat-input'
             : 'min-h-[84px] w-full resize-y border-0 bg-transparent p-0 text-[14px] leading-[1.6] text-[var(--text-strong)] outline-none'
         }
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => onChange(e.currentTarget.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+          if (!streaming && !sendDisabled && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
             if (stopPropagationOnEnter) e.stopPropagation();
             onSend();
           }
         }}
       />
-      <div className={isDock ? 'live-dock-chat-send' : 'flex items-center justify-end gap-2'}>
+      <div className={isResult ? 'ai-followup-actions flex items-center justify-end gap-2' : isDock ? 'live-dock-chat-send' : 'flex items-center justify-end gap-2'}>
         {leftAction}
-        {streaming ? (
-          <Button type="button" variant="destructive" size="sm" onClick={onStop}>
-            <Square className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>停止</span>
-          </Button>
+        {streaming && showStop ? (
+          <IconLabelButton icon={Square} decorative variant="destructive" size="sm" onClick={onStop}>
+            停止
+          </IconLabelButton>
         ) : (
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            disabled={sendDisabled}
-            onClick={onSend}
-          >
-            <Send className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{sendLabel}</span>
-          </Button>
+          <IconLabelButton icon={Send} decorative variant="primary" size="sm" id={sendId}
+            disabled={sendDisabled || streaming} onClick={onSend}>{sendLabel}</IconLabelButton>
         )}
       </div>
     </div>

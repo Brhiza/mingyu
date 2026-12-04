@@ -1,6 +1,8 @@
+import config from '../data/lifetime-stages.json';
+import { fillText } from '../rule-text';
 import { evaluateQimenStagePalaceFacts } from './palace-facts';
 import { LunarYear, SolarTerm } from 'tyme4ts';
-import { createUtcTimestamp, getCivilDateTimeAtFixedOffset, getHistoricalTimezoneOffsetAt, resolveCivilTime, type CivilDateTimeParts } from '../../huangji/civil-time';
+import { createUtcTimestamp, getCivilDateTimeAtFixedOffset, getHistoricalTimezoneOffsetAt, resolveCivilTime, type CivilDateTimeParts } from '../../shared/civil-time';
 import { getDunJiaStem } from '../layout';
 import { branchPalaces, hasTianPanStar } from '../palace';
 import type { QimenData } from '../types';
@@ -97,39 +99,46 @@ export function buildLifetimeStages(chart: QimenData, input: StageInput): Lifeti
   if (policy.model === 'palaceWalk' && (!Number.isInteger(span) || span < 1 || span > 100)) throw new Error('九宫巡行每阶段年数须为 1 至 100 的整数。');
   const base = anchor(input), offset = policy.ageSystem === 'nominalAge' ? 1 : 0;
   const name = (n: number) => chart.jiuGongGe.find((p) => p.gong === n)?.name ?? `${n}宫`;
-  type Definition = { title: string; start: number; end: number; palaces: number[]; markers: string[]; theme: string; limitation: string };
-  const definitions: Definition[] = [];
+  const definitions = [];
   if (policy.model === 'pillarFourLimits') {
-    const pillars = [chart.ganzhi.year, chart.ganzhi.month, chart.ganzhi.day, chart.ganzhi.hour];
-    const stemPalaces = pillars.map((pillar) => {
-      const stem = pillar[0] === '甲' ? getDunJiaStem(pillar) : pillar[0];
-      return chart.jiuGongGe.filter((p) => p.tianPan.stem === stem || p.tianPan.companionStem === stem || p.diPan.stem === stem).map((p) => p.gong);
-    });
-    const append = (i: number, palace: number | undefined) => { if (palace && !stemPalaces[i].includes(palace)) stemPalaces[i].push(palace); };
-    append(0, branchPalaces[pillars[0][1]]); append(1, branchPalaces[pillars[1][1]]);
-    append(3, chart.jiuGongGe.find((p) => p.renPan.door === chart.zhiShi)?.gong);
-    const titles = ['初限·早年阶段', '中前限·青年阶段', '中后限·中年阶段', '末限·晚年阶段'];
-    const themes = ['年柱主限：以年干、年支落宫观察早年家庭与学习议题。', '月柱主限：以月干、月支落宫观察青年阶段的交往与事务发展。', '日柱主限：以日干落宫观察中年阶段的个人事务。', '时柱主限：以时干及值使门落宫观察晚年阶段议题。'];
-    const marks = [[`年干${pillars[0][0]}`, `年支${pillars[0][1]}`], [`月干${pillars[1][0]}`, `月支${pillars[1][1]}`], [`日干${pillars[2][0]}`], [`时干${pillars[3][0]}`, `值使${chart.zhiShi}`]];
-    const boundaries = [0, 17, 33, 49, 81];
-    for (let i = 0; i < 4; i++) definitions.push({ title: titles[i], start: boundaries[i], end: boundaries[i + 1] - 1, palaces: stemPalaces[i], markers: marks[i], theme: themes[i], limitation: '四柱分限只反映人生不同年龄主干阶段的能量倾向与宏观节奏，不代表具体某一年的必然事件。' });
-  } else if (policy.model === 'palaceWalk') {
-    const yang = ['甲', '丙', '戊', '庚', '壬'].includes(chart.ganzhi.year[0]);
-    const clockwise = input.gender === 'female' ? !yang : yang;
-    const ring = clockwise ? [1, 8, 3, 4, 9, 2, 7, 6] : [1, 6, 7, 2, 9, 4, 3, 8];
-    const first = ring.indexOf(branchPalaces[chart.ganzhi.year[1]]);
-    if (first < 0) throw new Error('无法定位年支的九宫巡行起点。');
-    for (let i = 0; i < 9; i++) {
-      const palace = ring[(first + i) % ring.length];
-      definitions.push({ title: `行限第${i + 1}步（${name(palace)}）`, start: i * span, end: (i + 1) * span - 1, palaces: [palace], markers: [`行限临${name(palace)}`], theme: `九宫巡行运限：当值${name(palace)}，能量由该宫门星神干及奇仪克应主导。`, limitation: '九宫巡行阶段卡依据洛书运限流布生成；外圈八宫循环，九个阶段中首宫会再次出现，需结合流年动态合参。' });
+    for (const { pillar, start, end, title, label, useBranch, useDoor, theme } of config.pillarLimits) {
+      const ganzhi = chart.ganzhi[pillar as keyof QimenData['ganzhi']];
+      const [stem, branch] = ganzhi;
+      const lookup = stem === '甲' ? getDunJiaStem(ganzhi) : stem;
+      const palaces = chart.jiuGongGe.filter(({ tianPan, diPan }) =>
+        tianPan.stem === lookup || tianPan.companionStem === lookup || diPan.stem === lookup).map(({ gong }) => gong);
+      const markers = [label + '干' + stem];
+      const extraPalace = useBranch ? branchPalaces[branch]
+        : useDoor ? chart.jiuGongGe.find((palace) => palace.renPan.door === chart.zhiShi)?.gong : undefined;
+      if (extraPalace && !palaces.includes(extraPalace)) palaces.push(extraPalace);
+      if (useBranch) markers.push(label + '支' + branch);
+      if (useDoor) markers.push('值使' + chart.zhiShi);
+      definitions.push({ title, start, end, palaces, markers, theme });
     }
   } else {
-    const fu = chart.jiuGongGe.find((p) => hasTianPanStar(p, chart.zhiFu))?.gong;
-    const shi = chart.jiuGongGe.find((p) => p.renPan.door === chart.zhiShi)?.gong;
-    if (!fu || !shi) throw new Error('终身局无法定位值符星或值使门。');
-    for (let i = 0; i < 8; i++) {
-      const palace = i % 2 === 0 ? fu : shi, role = i % 2 === 0 ? '值符星' : '值使门';
-      definitions.push({ title: `符使交替第${i + 1}段`, start: i * 10, end: (i + 1) * 10 - 1, palaces: [palace], markers: [`${role}${i % 2 === 0 ? chart.zhiFu : chart.zhiShi}`], theme: `符使交替十年分段：第${i + 1}段由${name(palace)}的${role}气机作为阶段观察入口。`, limitation: '本模型是值符宫与值使宫交替的十年分段；不等同于《奇门遁甲统宗》的六爻运限，也不表示真实卦爻推演。' });
+    const isWalk = policy.model === 'palaceWalk';
+    const walk = config.palaceWalk;
+    const yang = ['甲', '丙', '戊', '庚', '壬'].includes(chart.ganzhi.year[0]);
+    const direction = input.gender === 'female' ? !yang : yang;
+    const ring = direction ? walk.clockwise : walk.counterclockwise;
+    const first = ring.indexOf(branchPalaces[chart.ganzhi.year[1]]);
+    const fu = isWalk ? undefined : chart.jiuGongGe.find((p) => hasTianPanStar(p, chart.zhiFu))?.gong;
+    const shi = isWalk ? undefined : chart.jiuGongGe.find((p) => p.renPan.door === chart.zhiShi)?.gong;
+    if (isWalk && first < 0) throw new Error('无法定位年支的九宫巡行起点。');
+    if (!isWalk && (!fu || !shi)) throw new Error('终身局无法定位值符星或值使门。');
+    for (let i = 0; i < (isWalk ? 9 : 8); i++) {
+      const isFu = i % 2 === 0;
+      const role = isFu ? '值符星' : '值使门';
+      const palace = isWalk ? ring[(first + i) % ring.length] : (isFu ? fu! : shi!);
+      const palaceName = name(palace);
+      definitions.push({
+        title: fillText(isWalk ? walk.title : config.fushiAlternating.title, [i + 1, palaceName]),
+        start: i * span, end: (i + 1) * span - 1,
+        palaces: [palace],
+        markers: [isWalk ? `行限临${palaceName}` : role + (isFu ? chart.zhiFu : chart.zhiShi)],
+        theme: isWalk ? fillText(walk.theme, [palaceName])
+          : fillText(config.fushiAlternating.theme, [i + 1, palaceName, role]),
+      });
     }
   }
   return definitions.map((definition, stageIndex) => {
@@ -137,6 +146,6 @@ export function buildLifetimeStages(chart: QimenData, input: StageInput): Lifeti
     return { stageIndex, title: definition.title, ageStart: definition.start + offset, ageEnd: definition.end + offset,
       calendarStart: anniversary(base, definition.start), calendarEnd: dayBefore(anniversary(base, definition.end + 1)),
       dominantPalaces: definition.palaces.map((p) => ({ palace: p, name: name(p) })), associatedMarkers: definition.markers, stageTheme: definition.theme,
-      ...facts, limitations: [definition.limitation] };
+      ...facts, limitations: [config.limitations[policy.model]] };
   });
 }

@@ -1,3 +1,4 @@
+import { IconLabelButton } from './shared/IconLabelButton';
 import * as React from 'react';
 import {
   ArrowLeft,
@@ -7,27 +8,19 @@ import {
   PanelLeftOpen,
   Trash2,
 } from 'lucide-react';
-import type { PersonalCase } from '../../v2-ui/cases-store';
-import type { AgentChatSession, AgentToolTrace } from '../../web-agent';
-import { Badge, Button, Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from '../../components/ui';
+import type { AgentChatSession } from '../../web/web-agent';
+import { Badge, Button, Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from '../../components/ui/index';
 import { cn } from '../../lib/utils';
-import { AgentChatPanel } from './AgentChatPanel';
+import { AgentChatPanel, type AgentChatPanelProps } from './AgentChatPanel';
 
-export interface ChatPageProps {
+export interface ChatPageProps extends Pick<AgentChatPanelProps,
+  'cases' | 'isRunning' | 'statusText' | 'brandSeal' | 'onNewChat' | 'onSendMessage' | 'onStop' |
+  'onSelectAttachedCase' | 'onOpenConnect' | 'onOpenVisualResult'
+> {
   sessions: readonly AgentChatSession[];
   activeSession: AgentChatSession;
-  cases: readonly PersonalCase[];
-  isRunning: boolean;
-  statusText: string;
-  brandSeal?: React.ReactNode;
   onSelectSession: (id: string) => void;
   onDeleteSession: (id: string) => void;
-  onNewChat: () => void;
-  onSendMessage: (text: string) => void;
-  onStop: () => void;
-  onSelectAttachedCase: (caseId: string | null) => void;
-  onOpenConnect: () => void;
-  onOpenVisualResult: (trace: AgentToolTrace) => void;
   onBack?: () => void;
 }
 
@@ -46,23 +39,8 @@ function formatSessionTime(iso: string): string {
   }
 }
 
-export function ChatPage({
-  sessions,
-  activeSession,
-  cases,
-  isRunning,
-  statusText,
-  brandSeal,
-  onSelectSession,
-  onDeleteSession,
-  onNewChat,
-  onSendMessage,
-  onStop,
-  onSelectAttachedCase,
-  onOpenConnect,
-  onOpenVisualResult,
-  onBack,
-}: ChatPageProps) {
+export function ChatPage({ sessions, activeSession, onSelectSession, onDeleteSession, onBack, ...panel }: ChatPageProps) {
+  const { isRunning, onNewChat } = panel;
   const [sidebarOpen, setSidebarOpen] = React.useState(true);
   const [mobileSessionsOpen, setMobileSessionsOpen] = React.useState(false);
 
@@ -127,10 +105,7 @@ export function ChatPage({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           {onBack ? (
-            <Button variant="secondary" size="xs" onClick={onBack}>
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span>返回</span>
-            </Button>
+            <IconLabelButton icon={ArrowLeft} variant="secondary" size="xs" onClick={onBack}>返回</IconLabelButton>
           ) : null}
 
           <Button
@@ -157,10 +132,8 @@ export function ChatPage({
             <span>会话 ({nonEmptyCount || sessions.length})</span>
           </Button>
 
-          <Button variant="primary" size="xs" disabled={isRunning} onClick={onNewChat}>
-            <MessageSquarePlus className="h-3.5 w-3.5" />
-            <span>新对话</span>
-          </Button>
+          <IconLabelButton icon={MessageSquarePlus} variant="primary" size="xs" disabled={isRunning}
+            onClick={onNewChat}>新对话</IconLabelButton>
         </div>
       </div>
 
@@ -183,20 +156,7 @@ export function ChatPage({
         ) : null}
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <AgentChatPanel
-            variant="full-page"
-            session={activeSession}
-            cases={cases}
-            isRunning={isRunning}
-            statusText={statusText}
-            brandSeal={brandSeal}
-            onSendMessage={onSendMessage}
-            onStop={onStop}
-            onNewChat={onNewChat}
-            onSelectAttachedCase={onSelectAttachedCase}
-            onOpenConnect={onOpenConnect}
-            onOpenVisualResult={onOpenVisualResult}
-          />
+          <AgentChatPanel {...panel} variant="full-page" session={activeSession} />
         </div>
       </div>
 

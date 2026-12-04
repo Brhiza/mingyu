@@ -1,0 +1,40 @@
+{
+  "groups": {"seal":["正印","偏印"],"wealth":["正财","偏财"],"companion":["比肩","劫财"],"output":["食神","伤官"],"officer":["正官","七杀"],"selfAndCompanion":["日主","比肩","劫财"]},
+  "paths": {
+    "印制伤官": {"label":"印星制伤官护官","from":"seal","to":"伤官","visible":"伤官"},
+    "食神制七杀": {"label":"食神制七杀取清","from":"食神","to":"七杀","visible":"七杀"},
+    "比劫生食伤": {"label":"比劫泄秀生食伤","from":"companion","to":"output"},
+    "食伤生财": {"label":"食伤泄比生财","from":"output","to":"pattern"},
+    "比劫泄秀生财": {"label":"比劫→食伤→财","chain":["比劫生食伤","食伤生财"]},
+    "官杀护财": {"label":"官杀制比护财","from":"officer","to":"companion"},
+    "比劫护印": {"label":"比劫制财存印","from":"companion","to":"wealth","visible":"wealth"},
+    "财制偏印": {"label":"财星制枭护食","from":"wealth","to":"偏印","visible":"偏印"},
+    "食神制杀": {"label":"食神制七杀","from":"食神","to":"七杀"},
+    "食神生财": {"label":"食神泄秀生财","from":"食神","to":"wealth","visible":"wealth"},
+    "七杀生印": {"label":"七杀生印","from":"七杀","to":"seal"},
+    "印生身": {"label":"印星生身","from":"seal","to":"日主"},
+    "印化杀": {"label":"七杀→印→身","chain":["七杀生印","印生身"]},
+    "印配伤官": {"label":"印星配伤官制伤","from":"seal","to":"伤官","visible":"seal"},
+    "伤官驾杀": {"label":"伤官驾七杀","from":"伤官","to":"七杀","visible":"七杀"},
+    "伤官生财": {"label":"伤官泄秀生财","from":"伤官","to":"wealth","visible":"wealth"},
+    "官杀制比劫": {"label":"官杀制身与比劫","from":"officer","to":"selfAndCompanion"},
+    "食伤泄秀": {"label":"日主生食伤泄秀","from":"日主","to":"output"},
+    "财星承禄劫": {"label":"日主克财承载","from":"日主","to":"wealth"}
+  },
+  "patterns": [
+    {"names":["正官"],"paths":["印制伤官","食神制七杀"]},
+    {"names":["正财","偏财"],"visible":"companion","paths":["比劫生食伤","食伤生财","比劫泄秀生财","官杀护财"]},
+    {"names":["正印","偏印"],"paths":["比劫护印"]},
+    {"names":["食神"],"paths":["财制偏印","食神制杀","食神生财"],"requireVisible":{"食神制杀":"七杀"}},
+    {"names":["七杀"],"paths":["食神制杀","七杀生印","印生身","印化杀"]},
+    {"names":["伤官"],"paths":["印配伤官","伤官驾杀","伤官生财"]},
+    {"names":["jian-lu","month-blade","劫财","比肩"],"paths":["官杀制比劫","食伤泄秀","财星承禄劫"]}
+  ],
+  "breakers": [
+    {"patterns":["正官"],"specs":[{"label":"伤官见官","gods":["伤官"],"repairs":["印制伤官"]},{"label":"官杀混杂","gods":["七杀"],"repairs":["食神制七杀"]}]},
+    {"patterns":["正财","偏财"],"specs":[{"label":"比劫夺财","gods":["比肩","劫财"],"repairs":["比劫泄秀生财","官杀护财"]}]},
+    {"patterns":["正印","偏印"],"specs":[{"label":"财星破印","gods":["正财","偏财"],"repairs":["比劫护印"]}]},
+    {"patterns":["食神"],"specs":[{"label":"枭神夺食","gods":["偏印"],"repairs":["财制偏印"]}]},
+    {"patterns":["伤官"],"specs":[{"label":"伤官见官","gods":["正官"],"repairs":["印配伤官"]}]}
+  ]
+}

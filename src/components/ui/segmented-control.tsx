@@ -82,7 +82,7 @@ export function SegmentedControl<T extends string | number | boolean>({
       ref={containerRef}
       className={className ? `workspace-ui-segmented ${className}` : 'workspace-ui-segmented'}
     >
-      <div className="workspace-ui-segmented-indicator" style={indicatorStyle} />
+      <div className="workspace-ui-segmented-indicator" style={indicatorStyle} aria-hidden="true" />
       {options.map((option, idx) => {
         const isActive = option.value === value;
         return (
@@ -92,6 +92,7 @@ export function SegmentedControl<T extends string | number | boolean>({
               itemRefs.current[idx] = el;
             }}
             type="button"
+            aria-pressed={isActive}
             className={`workspace-ui-segmented-item workspace-ui-segmented-option${isActive ? ' is-active' : ''}`}
             onClick={() => {
               if (!isActive) onChange(option.value);

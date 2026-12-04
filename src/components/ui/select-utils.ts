@@ -15,6 +15,17 @@ export interface DropdownPositionResult {
   placement: 'bottom' | 'top';
 }
 
+export function isSelectMenuTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && Boolean(target.closest('[data-ui-select-menu="true"]'));
+}
+
+export function isExpandedSelectTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && (
+    Boolean(target.closest('.ui-custom-select-trigger[aria-expanded="true"]')) ||
+    isSelectMenuTarget(target)
+  );
+}
+
 export function computeDropdownPosition(
   triggerRect: { top: number; bottom: number; left: number; width: number },
   viewport: { width: number; height: number },
@@ -36,23 +47,16 @@ export function computeDropdownPosition(
   const maxLeft = Math.max(margin, viewport.width - margin - minWidth);
   const left = Math.round(Math.min(Math.max(margin, triggerRect.left), maxLeft));
 
-  if (placement === 'top') {
-    return {
-      bottom: Math.round(viewport.height - triggerRect.top + gap),
-      left,
-      minWidth,
-      maxWidth,
-      maxHeight,
-      placement,
-    };
-  }
+  const vertical = placement === 'top'
+    ? { bottom: Math.round(viewport.height - triggerRect.top + gap) }
+    : { top: Math.round(triggerRect.bottom + gap) };
+  return { ...vertical, left, minWidth, maxWidth, maxHeight, placement };
+}
 
-  return {
-    top: Math.round(triggerRect.bottom + gap),
-    left,
-    minWidth,
-    maxWidth,
-    maxHeight,
-    placement,
+export function protectSelect<E extends Event>(handler: ((event: E) => void) | undefined, escape = false) {
+  return (event: E) => {
+    const isSelect = escape ? isExpandedSelectTarget : isSelectMenuTarget;
+    if (isSelect(event.target)) event.preventDefault();
+    else handler?.(event);
   };
 }

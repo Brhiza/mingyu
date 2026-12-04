@@ -1,6 +1,8 @@
+import { onStorageChange } from '../../../web/browser-storage';
 import * as React from 'react';
-import { streamChat, type AiConfig, type AiMessage } from '../../../ai';
-import { splitPromptIntoSystemAndUser } from '../../../prompt-profile';
+import { BUILTIN_AI_BASE_URL, streamChat, type AiConfig, type AiMessage } from '../../../ai';
+import { splitPromptIntoSystemAndUser } from '../../../prompt/prompt-profile';
+import { isWebAiStorageChange, requireCurrentWebAiMode, WebAiModeChangedError } from '../../../web/web-ai';
 import { createStreamFrame } from '../../../lib/stream-frame';
 
 type StreamResult = Awaited<ReturnType<typeof streamChat>>;
@@ -14,6 +16,7 @@ export type ChartReadingFrame =
   | ({ phase: 'failed'; error: unknown } & StreamText);
 
 export function formatChartReadingError(error: unknown, surface: 'single' | 'live' = 'single'): string {
+  if (error instanceof WebAiModeChangedError) return error.message;
   if (surface === 'single') {
     return error instanceof TypeError
       ? '无法连接模型服务，请检查地址和网络。'
@@ -44,6 +47,7 @@ type FrameListener = (frame: ChartReadingFrame) => void;
 export function createStreamingChartReading(
   request: typeof streamChat = streamChat,
   onStreamingChange: (streaming: boolean) => void = () => {},
+  validateMode?: (config: AiConfig) => void,
 ) {
   let active: {
     controller: AbortController;
@@ -107,6 +111,7 @@ export function createStreamingChartReading(
       try {
         emit({ phase: 'started' });
         if (active !== current) return;
+        validateMode?.(config);
         result = await request(
           config, messages, (chunk) => update('content', chunk), controller.signal, fetch,
           (chunk) => update('reasoning', chunk),
@@ -138,19 +143,30 @@ export function bindStreamingChartReading(
       settingsCallback.current = onSettingsChange;
     }, [onSettingsChange]);
 
-    const [reading] = React.useState(() => createStreamingChartReading(request, setIsStreaming));
+    const [reading] = React.useState(() => createStreamingChartReading(request, setIsStreaming, (config) => {
+      requireCurrentWebAiMode(config.baseUrl.trim() === BUILTIN_AI_BASE_URL ? 'builtin' : 'custom');
+    }));
     React.useLayoutEffect(() => () => reading.reset(), [reading]);
     React.useEffect(() => {
       const sync = () => settingsCallback.current();
-      window.addEventListener('mingyu:web-ai-changed', sync);
-      if (syncCrossTab) window.addEventListener('storage', sync);
-      return () => {
-        window.removeEventListener('mingyu:web-ai-changed', sync);
-        if (syncCrossTab) window.removeEventListener('storage', sync);
-      };
+      return onStorageChange(syncCrossTab && isWebAiStorageChange, ['mingyu:web-ai-changed'], sync);
     }, [syncCrossTab]);
     return { isStreaming, ...reading };
   };
 }
 
 export const useStreamingChartReading = bindStreamingChartReading(React, streamChat);
+
+/** Settings still publish through web-ai until its subscribers move to a shared store. */
+export function useWebAiSettings<T>(read: () => T): T {
+  const [value, setValue] = React.useState(read);
+  const reader = React.useRef(read);
+  React.useLayoutEffect(() => { reader.current = read; }, [read]);
+  React.useEffect(() => {
+    const sync = () => setValue(reader.current());
+    const unsubscribe = onStorageChange(isWebAiStorageChange, ['mingyu:web-ai-changed'], sync);
+    sync();
+    return unsubscribe;
+  }, []);
+  return value;
+}

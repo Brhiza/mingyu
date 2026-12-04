@@ -1,4 +1,5 @@
-import { isCompleteOfflineCore, isOfflineManifestItem, isOfflineShellAssetList, OFFLINE_CARD_BACKS } from './src/shared/offline-manifest-rules';
+import { zodLocalesPlugin } from './scripts/zod-locales-plugin.mjs';
+import { isCompleteOfflineCore, isOfflineManifestItem, isOfflineShellAssetList, OFFLINE_CARD_BACKS, totalBytes } from './src/web/offline-manifest-rules';
 import { defineConfig, loadEnv, normalizePath, type Plugin, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
@@ -8,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve, sep } from 'node:path';
 import { characterVersion } from './scripts/character-version.mjs';
 import { asteroidAssets } from './scripts/asteroid-version.mjs';
-import { qizhengPeriodAssets, qizhengPeriodDirectory } from './scripts/qizheng-period-version.mjs';
+import { checkedQizhengPeriodAssets, qizhengPeriodDirectory } from './scripts/qizheng-period-version.mjs';
 import { staticDataAssets } from './scripts/static-data-version.mjs';
 import { generateApiDocsHtml, generateApiDocsMarkdown } from './scripts/generate-api-docs';
 import { generateOpenApiDocument } from './scripts/generate-openapi';
@@ -101,7 +102,7 @@ const qizhengPeriodData = versionedJsonAssetsPlugin({
   versionFile: fileURLToPath(new URL(`./${qizhengPeriodDirectory}/version.json`, import.meta.url)),
   mismatchMessage: '七政周期版本与内容不一致；运行 node scripts/qizheng-period-version.mjs --write。',
   filePattern: /shard-\d{4}-\d{4}\.json/,
-  loadAssets: qizhengPeriodAssets,
+  loadAssets: checkedQizhengPeriodAssets,
 });
 
 const staticDataPlugin = versionedJsonAssetsPlugin({
@@ -118,7 +119,7 @@ const staticDataPlugin = versionedJsonAssetsPlugin({
 function aiConnectArtifactsPlugin(brand: BrandConfig): Plugin {
   const apiOrigin = resolveApiOrigin(undefined, brand);
   const rootDir = dirname(fileURLToPath(import.meta.url));
-  let cachedZip: Buffer | undefined;
+  const skillZip = () => buildSkillZipBuffer(rootDir, undefined, brand.explicitAppOrigin);
 
   return {
     name: 'mingyu-ai-connect-artifacts',
@@ -153,12 +154,19 @@ function aiConnectArtifactsPlugin(brand: BrandConfig): Plugin {
           return;
         }
         if (pathname === '/downloads/mingyu-skill.zip') {
-          cachedZip ??= buildSkillZipBuffer(rootDir);
-          response.setHeader('content-type', 'application/zip');
-          response.setHeader('content-disposition', 'attachment; filename="mingyu-skill.zip"');
-          response.setHeader('content-length', String(cachedZip.length));
           response.setHeader('cache-control', 'no-store');
-          response.end(method === 'HEAD' ? undefined : cachedZip);
+          try {
+            const zip = skillZip();
+            response.setHeader('content-type', 'application/zip');
+            response.setHeader('content-disposition', 'attachment; filename="mingyu-skill.zip"');
+            response.setHeader('content-length', String(zip.length));
+            response.end(method === 'HEAD' ? undefined : zip);
+          } catch (error) {
+            server.config.logger.error(String(error));
+            response.statusCode = 503;
+            response.setHeader('content-type', 'text/plain; charset=utf-8');
+            response.end(method === 'HEAD' ? undefined : '请先运行 pnpm build:cli，再下载离线 Skill。');
+          }
           return;
         }
         next();
@@ -168,8 +176,7 @@ function aiConnectArtifactsPlugin(brand: BrandConfig): Plugin {
       this.emitFile({ type: 'asset', fileName: 'api-docs/index.html', source: generateApiDocsHtml(apiOrigin) });
       this.emitFile({ type: 'asset', fileName: 'api-docs.md', source: generateApiDocsMarkdown(apiOrigin) });
       this.emitFile({ type: 'asset', fileName: 'openapi.json', source: JSON.stringify(generateOpenApiDocument(apiOrigin), null, 2) });
-      const zipBuffer = buildSkillZipBuffer(rootDir);
-      this.emitFile({ type: 'asset', fileName: 'downloads/mingyu-skill.zip', source: zipBuffer });
+      this.emitFile({ type: 'asset', fileName: 'downloads/mingyu-skill.zip', source: skillZip() });
     },
   };
 }
@@ -223,13 +230,13 @@ function swVersionStampPlugin(): Plugin {
   const rootDir = dirname(fileURLToPath(import.meta.url));
   return {
     name: 'mingyu-sw-version-stamp',
+    enforce: 'post',
     writeBundle(outputOptions) {
-      const outDir = outputOptions.dir ?? join(rootDir, 'dist-independent');
+      const outDir = outputOptions.dir ?? join(rootDir, 'dist');
       const swPath = join(outDir, 'sw.js');
       const swSource = readFileSync(join(rootDir, 'public/sw.js'), 'utf8');
-      if (!swSource.includes('__MINGYU_SW_VERSION__') || !swSource.includes("'__MINGYU_PRECACHE_ASSETS__'") ||
-          !swSource.includes("'__MINGYU_SHELL_INTEGRITY__'")) {
-        throw new Error('Service worker source is missing its build placeholders');
+      if (!swSource.includes('__MINGYU_SW_VERSION__')) {
+        throw new Error('Service worker source is missing its version placeholder');
       }
       const hash = createHash('sha256').update(swSource);
       const charVersionPath = join(rootDir, 'src/data/characters/version.json');
@@ -255,14 +262,6 @@ function swVersionStampPlugin(): Plugin {
       if (!isOfflineShellAssetList(precacheAssets)) {
         throw new Error('PRECACHE_ASSETS must include the Vite entry script and stylesheet');
       }
-      const shellIntegrity = Object.fromEntries([...precacheAssets, '/theme-init.js'].map((url) => [
-        url, createHash('sha256').update(readFileSync(join(outDir, url))).digest('hex'),
-      ]));
-      const version = hash.update(JSON.stringify(shellIntegrity)).digest('hex').slice(0, 8);
-      let nextSw = swSource.replace('__MINGYU_SW_VERSION__', version)
-        .replace("'__MINGYU_PRECACHE_ASSETS__'", JSON.stringify(precacheAssets))
-        .replace("'__MINGYU_SHELL_INTEGRITY__'", JSON.stringify(shellIntegrity));
-
       const charVersion = (JSON.parse(readFileSync(charVersionPath, 'utf8')) as { version: string }).version;
       const staticVersion = (JSON.parse(readFileSync(staticVersionPath, 'utf8')) as { version: string }).version;
       const asteroidVersion = (JSON.parse(readFileSync(asteroidVersionPath, 'utf8')) as { version: string }).version;
@@ -270,17 +269,8 @@ function swVersionStampPlugin(): Plugin {
         JSON.parse(readFileSync(join(rootDir, qizhengPeriodDirectory, 'version.json'), 'utf8')) as { version: string }
       ).version;
 
-      const defaultCardBacks = OFFLINE_CARD_BACKS;
-      const dataPrefixes = [
-        `/character-data/${charVersion}/`,
-        `/static-data/${staticVersion}/`,
-        `/asteroid-data/${asteroidVersion}/`,
-        `/qizheng-period-data/${qizhengPeriodVersion}/`,
-      ];
-      nextSw = nextSw.replace("'__MINGYU_DATA_PREFIXES__'", JSON.stringify(dataPrefixes))
-        .replace("'__MINGYU_CARD_BACKS__'", JSON.stringify(defaultCardBacks));
       const coreAssets = [
-        ...defaultCardBacks.map((url) => ({ url, bytes: statSync(join(outDir, url)).size })),
+        ...OFFLINE_CARD_BACKS.map((url) => ({ url, bytes: statSync(join(outDir, url)).size })),
         ...listDirFilesWithSizes(join(outDir, 'assets'), '/assets', (name) => !name.endsWith('.map')),
         ...listDirFilesWithSizes(
           join(outDir, 'static-data', staticVersion),
@@ -308,19 +298,20 @@ function swVersionStampPlugin(): Plugin {
         const { url } = item;
         if (!isOfflineManifestItem(item, 'characters')) throw new Error(`Invalid offline asset: ${url}`);
       }
-      writeFileSync(swPath, nextSw, 'utf8');
-      const coreBytes = coreAssets.reduce((sum, item) => sum + item.bytes, 0);
-      const characterBytes = characterAssets.reduce((sum, item) => sum + item.bytes, 0);
-
+      for (const url of [...precacheAssets, ...OFFLINE_CARD_BACKS]) {
+        hash.update(readFileSync(join(outDir, url)));
+      }
+      const version = hash.update(JSON.stringify([coreAssets, characterAssets])).digest('hex').slice(0, 8);
+      writeFileSync(swPath, swSource.replace('__MINGYU_SW_VERSION__', version), 'utf8');
       writeFileSync(
         join(outDir, 'pwa-offline-manifest.json'),
         JSON.stringify(
           {
             version,
             coreCount: coreAssets.length,
-            coreBytes,
+            coreBytes: totalBytes(coreAssets),
             characterCount: characterAssets.length,
-            characterBytes,
+            characterBytes: totalBytes(characterAssets),
             shellAssets: precacheAssets,
             coreAssets,
             characterAssets,
@@ -336,21 +327,26 @@ function swVersionStampPlugin(): Plugin {
 
 const configRoot = dirname(fileURLToPath(import.meta.url));
 
-function browserZodPlugin(): Plugin {
+function browserZodPlugin(requireMatch = true): Plugin {
   const localesUrl = import.meta.resolve('zod/v4/locales');
-  const localesEntry = normalizePath(fileURLToPath(localesUrl));
   const coreEntry = normalizePath(fileURLToPath(new URL('../core/core.js', localesUrl)));
-  const localesStub = normalizePath(join(configRoot, 'scripts/stubs/zod-locales.ts'));
+  let matched = false;
   return {
     name: 'mingyu-browser-zod',
     apply: 'build',
     enforce: 'pre',
-    load(id) {
-      if (id === localesEntry) return `export * from ${JSON.stringify(localesStub)};`;
-    },
     transform(code, id) {
       // Enforced CSP blocks Zod's Function constructor probe.
-      if (id === coreEntry) return `${code}\nconfig({ jitless: true });\n`;
+      if (id === coreEntry) {
+        matched = true;
+        return `${code}\nconfig({ jitless: true });\n`;
+      }
+    },
+    buildEnd() {
+      const hasZod = [...this.getModuleIds()].some((id) => normalizePath(id).includes('/zod/'));
+      if (!matched && (requireMatch || hasZod)) {
+        this.error(`未能命中 Zod 核心入口 (${coreEntry})，无法注入 jitless: true。`);
+      }
     },
   };
 }
@@ -364,6 +360,19 @@ function escapeHtmlAttribute(value: string): string {
 }
 
 function brandConfigHtmlPlugin(brand: BrandConfig): Plugin {
+  const renderThemeInit = () => {
+    const tokens = readFileSync(join(configRoot, 'src/styles/tokens.css'), 'utf8');
+    const backgrounds: Record<string, Record<string, string>> = { light: {}, dark: {} };
+    for (const [, dark, accent, rule] of tokens.matchAll(
+      /(?:^|\n):root(\[data-theme='dark'\])?(?:\[data-accent-theme='([a-z0-9-]+)'\])?\s*\{([^}]+)\}/g,
+    )) {
+      const page = /--surface-page:\s*(#[a-f0-9]+)\s*;/i.exec(rule)?.[1];
+      if (page) backgrounds[dark ? 'dark' : 'light'][accent ?? 'blossom'] = page;
+    }
+    const config = JSON.stringify({ defaultTheme: brand.defaultTheme, assetOrigin: brand.assetOrigin, backgrounds });
+    return readFileSync(join(configRoot, 'public/theme-init.js'), 'utf8')
+      .replace("'__MINGYU_THEME_CONFIG__'", () => config);
+  };
   const renderManifest = (manifestPath: string) => {
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
     return JSON.stringify({
@@ -384,6 +393,12 @@ function brandConfigHtmlPlugin(brand: BrandConfig): Plugin {
           () => `<meta name="description" content="${escapeHtmlAttribute(brand.description)}">`);
     },
     configureServer(server) {
+      server.middlewares.use('/theme-init.js', (request, response, next) => {
+        if (!['GET', 'HEAD'].includes(request.method ?? '')) return next();
+        response.setHeader('content-type', 'application/javascript; charset=utf-8');
+        response.setHeader('cache-control', 'no-cache');
+        response.end(request.method === 'HEAD' ? undefined : renderThemeInit());
+      });
       server.middlewares.use('/manifest.webmanifest', (request, response, next) => {
         if (!['GET', 'HEAD'].includes(request.method ?? '')) return next();
         response.setHeader('content-type', 'application/manifest+json; charset=utf-8');
@@ -391,8 +406,10 @@ function brandConfigHtmlPlugin(brand: BrandConfig): Plugin {
       });
     },
     writeBundle(outputOptions) {
-      const manifestPath = join(outputOptions.dir ?? join(configRoot, 'dist-independent'), 'manifest.webmanifest');
-      writeFileSync(manifestPath, renderManifest(manifestPath), 'utf8');
+      const outDir = outputOptions.dir ?? join(configRoot, 'dist');
+      const manifestPath = join(outDir, 'manifest.webmanifest');
+      writeFileSync(manifestPath, renderManifest(join(configRoot, 'public/manifest.webmanifest')), 'utf8');
+      writeFileSync(join(outDir, 'theme-init.js'), renderThemeInit(), 'utf8');
     },
   };
 }
@@ -444,9 +461,10 @@ function localDevAssetPreviewPlugin(localAssetDir?: string): Plugin {
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, configRoot, 'VITE_');
   const brand = resolveBrandConfig(env);
-  const localAssetDir = env.VITE_LOCAL_ASSET_DIR || process.env.VITE_LOCAL_ASSET_DIR;
+  const localAssetDir = env.VITE_LOCAL_ASSET_DIR;
   return {
     plugins: [
+      zodLocalesPlugin(),
       browserZodPlugin(),
       react(),
       tailwindcss(),
@@ -465,9 +483,9 @@ export default defineConfig(({ mode }) => {
       __MINGYU_BRAND_CONFIG__: JSON.stringify(brand),
       __MINGYU_LOCAL_ZIWEI_CARDS__: JSON.stringify(listLocalZiweiCardAssets(configRoot)),
     },
-    worker: { format: 'es', plugins: () => [browserZodPlugin()] },
+    worker: { format: 'es', plugins: () => [zodLocalesPlugin({ requireMatch: false }), browserZodPlugin(false)] },
     build: {
-      outDir: 'dist-independent',
+      outDir: 'dist',
       manifest: true,
       rollupOptions: {
         output: {

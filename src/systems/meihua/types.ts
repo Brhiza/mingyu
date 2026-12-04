@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import type { meihuaInput } from '../../schema';
+import type { meihuaInput } from '../../schemas/index';
 
 export type MeihuaSettings = NonNullable<z.infer<typeof meihuaInput>['meihua']>;
 export type MeihuaDirection = NonNullable<MeihuaSettings['direction']>;
@@ -42,4 +42,3 @@ export interface MeihuaCalculation {
   methodKey?: MeihuaSettings['method'];
   [key: string]: unknown;
 }
-

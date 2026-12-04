@@ -1,0 +1,15 @@
+{
+  "maxAcceleration": {
+    "sun": 0.004,
+    "moon": 2,
+    "mercury": 0.75,
+    "venus": 0.2,
+    "mars": 0.075,
+    "jupiter": 0.016,
+    "saturn": 0.009,
+    "uranus": 0.004,
+    "neptune": 0.003,
+    "pluto": 0.0025,
+    "true_node": 0.2
+  }
+}

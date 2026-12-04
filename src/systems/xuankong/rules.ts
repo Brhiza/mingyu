@@ -1,43 +1,14 @@
+import tables from './rules-data.json';
 import { EARTHLY_BRANCHES, getYearSixtyCycle, type EarthlyBranch } from '../ganzhi-foundation';
 import { monthFlyingStar, yearFlyingStar } from './flow';
 
 export const LUOSHU_GRID_ORDER = [4, 9, 2, 3, 5, 7, 8, 1, 6] as const;
 
-export const LUOSHU_DIR_BY_EARTH: Record<number, string> = {
-  4: '东南',
-  9: '南',
-  2: '西南',
-  3: '东',
-  5: '中',
-  7: '西',
-  8: '东北',
-  1: '北',
-  6: '西北',
-};
+export const LUOSHU_DIR_BY_EARTH: Record<number, string> = tables.LUOSHU_DIR_BY_EARTH;
 
-export const TRIGRAM_BY_EARTH: Record<number, string> = {
-  4: '巽',
-  9: '离',
-  2: '坤',
-  3: '震',
-  5: '中',
-  7: '兑',
-  8: '艮',
-  1: '坎',
-  6: '乾',
-};
+export const TRIGRAM_BY_EARTH: Record<number, string> = tables.TRIGRAM_BY_EARTH;
 
-export const NINE_STAR_SHORT: Record<number, string> = {
-  1: '一白贪狼',
-  2: '二黑巨门',
-  3: '三碧禄存',
-  4: '四绿文曲',
-  5: '五黄廉贞',
-  6: '六白武曲',
-  7: '七赤破军',
-  8: '八白左辅',
-  9: '九紫右弼',
-};
+export const NINE_STAR_SHORT: Record<number, string> = tables.NINE_STAR_SHORT;
 
 export const BAZHAI_LUCKY_SET: ReadonlySet<string> = new Set(['生气', '延年', '天医', '伏位']);
 
@@ -48,20 +19,7 @@ type ZhengLingEntry = ZhengLingFields<number> | {
 };
 
 // 各运正神、零神、照神所落的洛书宫。五运前后十年寄艮坤，采用惯用表述。
-export const ZHENG_LING_TABLE: Readonly<Partial<Record<number, ZhengLingEntry>>> = {
-  1: { zheng: 1, ling: 9, zhao: 2 },
-  2: { zheng: 2, ling: 8, zhao: 4 },
-  3: { zheng: 3, ling: 7, zhao: 6 },
-  4: { zheng: 4, ling: 6, zhao: 3 },
-  5: {
-    compact: { zheng: '坤艮（前艮后坤）', ling: '坤艮互参', zhao: '坎离互参' },
-    detailed: { zheng: '中五寄坤艮（前十年艮、后十年坤）', ling: '前十年坤、后十年艮', zhao: '坎离互参' },
-  },
-  6: { zheng: 6, ling: 4, zhao: 7 },
-  7: { zheng: 7, ling: 3, zhao: 9 },
-  8: { zheng: 8, ling: 2, zhao: 1 },
-  9: { zheng: 9, ling: 1, zhao: 8 },
-};
+export const ZHENG_LING_TABLE: Readonly<Partial<Record<number, ZhengLingEntry>>> = tables.ZHENG_LING_TABLE;
 
 export function formatZhengLing(yun: number, detailed = false): ZhengLingFields<string> {
   const entry = ZHENG_LING_TABLE[yun] ?? ZHENG_LING_TABLE[9]!;
@@ -80,20 +38,7 @@ export function formatZhengLing(yun: number, detailed = false): ZhengLingFields<
   };
 }
 
-export const DOUBLE_STAR_REMEDY_GUIDANCE = {
-  火: {
-    xuankong: '二三斗牛煞（木克土）：宜火通关（暖光/红色点缀泄木生土）',
-    residential: '二三斗牛煞化解：以暖光/红色火气通关泄木生土',
-  },
-  水: {
-    xuankong: '三七穿途/六七交剑（金木相战或金刃相交）：宜水通关（静水/黑蓝色泄金生木）',
-    residential: '三七/六七金木相战化解：以静水/黑蓝色水气通关泄金',
-  },
-  土: {
-    xuankong: '七九火煞（火克金）：宜土通关（陶瓷/米黄色泄火生金）',
-    residential: '七九火煞化解：以陶瓷/米黄色土气通关泄火生金',
-  },
-} as const;
+export const DOUBLE_STAR_REMEDY_GUIDANCE = tables.DOUBLE_STAR_REMEDY_GUIDANCE;
 
 interface DoubleStarMeta {
   label: string;
@@ -104,28 +49,7 @@ interface DoubleStarMeta {
   highRisk?: true;
 }
 
-export const DOUBLE_STAR_META: Readonly<Partial<Record<string, DoubleStarMeta>>> = {
-  '14': { label: '一四同宫（文昌科名）', kind: 'good' },
-  '41': { label: '四一同宫（文昌显达）', kind: 'good' },
-  '16': { label: '一六共宗（水天官贵）', kind: 'good' },
-  '61': { label: '六一官星（文武皆利）', kind: 'good' },
-  '68': { label: '六八同宫（武科富贵）', kind: 'good' },
-  '86': { label: '八六同宫（地产功名）', kind: 'good' },
-  '89': { label: '八九相生（婚喜庆典）', kind: 'good' },
-  '98': { label: '九八辅弼（添丁进财）', kind: 'good' },
-  '23': { label: '二三斗牛煞（口舌争执）', kind: 'bad', remedy: '宜暖光/红色点缀泄木生土', residentialLabel: '二三斗牛煞', remedyElement: '火' },
-  '32': { label: '三二斗牛煞（是非兴讼）', kind: 'bad', remedy: '宜暖光/红色点缀泄木生土', residentialLabel: '三二斗牛煞', remedyElement: '火' },
-  '25': { label: '二五交加（病符重煞）', kind: 'bad', remedy: '宜铜铃/金属/白色静置泄土，忌红黄火土与动土', residentialLabel: '二五交加', highRisk: true },
-  '52': { label: '五二交加（灾病损耗）', kind: 'bad', remedy: '宜铜铃/金属/白色静置泄土，忌红黄火土与动土', residentialLabel: '五二交加', highRisk: true },
-  '37': { label: '三七穿途（劫盗争端）', kind: 'bad', remedy: '宜静水/黑蓝色水气泄金生木', residentialLabel: '三七穿途', remedyElement: '水' },
-  '73': { label: '七三穿途（口舌官非）', kind: 'bad', remedy: '宜静水/黑蓝色水气泄金生木', residentialLabel: '七三穿途', remedyElement: '水' },
-  '67': { label: '六七交剑煞（金刃争斗）', kind: 'bad', remedy: '宜静水/黑蓝色水气泄金', residentialLabel: '六七交剑煞', remedyElement: '水' },
-  '76': { label: '七六交剑煞（竞争伤损）', kind: 'bad', remedy: '宜静水/黑蓝色水气泄金', residentialLabel: '七六交剑煞', remedyElement: '水' },
-  '79': { label: '七九穿途（回禄火患）', kind: 'bad', remedy: '宜陶瓷/米黄色土气泄火生金', residentialLabel: '七九火煞', remedyElement: '土' },
-  '97': { label: '九七合辙（祝融火煞）', kind: 'bad', remedy: '宜陶瓷/米黄色土气泄火生金', residentialLabel: '九七火煞', remedyElement: '土' },
-  '59': { label: '五九相聚（火生五黄毒煞）', kind: 'bad', remedy: '严忌红火动土，宜金属器物静泄土气', residentialLabel: '五九毒煞', highRisk: true },
-  '95': { label: '九五相聚（廉贞烈火顽疾）', kind: 'bad', remedy: '严忌红火动土，宜金属器物静泄土气', residentialLabel: '九五毒煞', highRisk: true },
-};
+export const DOUBLE_STAR_META: Readonly<Partial<Record<string, DoubleStarMeta>>> = tables.DOUBLE_STAR_META as typeof DOUBLE_STAR_META;
 
 export function starTimeliness(star: number, yun: number): string {
   if (star === yun) return '旺';
@@ -201,20 +125,7 @@ export interface AnnualFengShuiSha {
   }>;
 }
 
-const BRANCH_TO_PLACE: Record<EarthlyBranch, { direction: string; trigram: string; earth: number }> = {
-  子: { direction: '北', trigram: '坎', earth: 1 },
-  丑: { direction: '东北', trigram: '艮', earth: 8 },
-  寅: { direction: '东北', trigram: '艮', earth: 8 },
-  卯: { direction: '东', trigram: '震', earth: 3 },
-  辰: { direction: '东南', trigram: '巽', earth: 4 },
-  巳: { direction: '东南', trigram: '巽', earth: 4 },
-  午: { direction: '南', trigram: '离', earth: 9 },
-  未: { direction: '西南', trigram: '坤', earth: 2 },
-  申: { direction: '西南', trigram: '坤', earth: 2 },
-  酉: { direction: '西', trigram: '兑', earth: 7 },
-  戌: { direction: '西北', trigram: '乾', earth: 6 },
-  亥: { direction: '西北', trigram: '乾', earth: 6 },
-};
+const BRANCH_TO_PLACE: Record<EarthlyBranch, { direction: string; trigram: string; earth: number }> = tables.BRANCH_TO_PLACE as typeof BRANCH_TO_PLACE;
 
 function resolveSanShaByBranch(branch: string) {
   if ('申子辰'.includes(branch)) {
@@ -229,17 +140,9 @@ function resolveSanShaByBranch(branch: string) {
   return { groupLabel: '亥卯未年', direction: '西', mountains: '申酉戌', earth: 7 };
 }
 
-const ANNUAL_STAR_EFFECT: Record<number, { tag: string; tone: 'good' | 'warn' | 'neutral'; avoidDigging: boolean }> = {
-  1: { tag: '桃花人缘·远行', tone: 'good', avoidDigging: false },
-  2: { tag: '二黑病符·宜静', tone: 'warn', avoidDigging: true },
-  3: { tag: '三碧是非·防争', tone: 'warn', avoidDigging: false },
-  4: { tag: '四绿文昌·学业', tone: 'good', avoidDigging: false },
-  5: { tag: '五黄大煞·忌动土', tone: 'warn', avoidDigging: true },
-  6: { tag: '六白武曲·贵人', tone: 'good', avoidDigging: false },
-  7: { tag: '七赤破军·防破耗', tone: 'neutral', avoidDigging: false },
-  8: { tag: '八白正财·置业', tone: 'good', avoidDigging: false },
-  9: { tag: '九紫当运·喜庆旺财', tone: 'good', avoidDigging: false },
-};
+const ANNUAL_STAR_EFFECT = tables.ANNUAL_STAR_EFFECT as Record<number, {
+  tag: string; tone: 'good' | 'warn' | 'neutral'; avoidDigging: boolean;
+}>;
 
 export function computeAnnualFengShuiSha(year: number): AnnualFengShuiSha {
   const safeYear = Math.min(2100, Math.max(1900, Math.round(year)));

@@ -1,0 +1,20 @@
+{
+  "TRANSFORMATION_USEFUL_RULE": {"id": "transformed-element-following", "label": "化神顺势取用", "description": "《子平真诠》从化取用以所化之物及生化神者为基础，化神偏旺时以食伤财星疏泄分势；《滴天髓》化土阴寒先取火温养。"},
+  "THERAPEUTIC_PRIORITY_RULE": {"id": "earth-month-release-output", "label": "土月疏泄病药规则", "description": "辰戌丑未月土日主身强而土重壅滞时，优先取食伤以疏泄。"},
+  "STRENGTH_HINT_RULES": [{"id": "strength-strong-stagnation", "label": "身强壅滞病药提示", "description": "身强多壅，宜疏泄流通。", "strengths": ["身强", "偏强", "极强"], "hint": "病在壅滞，宜疏泄流通"}, {"id": "strength-weak-deficiency", "label": "身弱不足病药提示", "description": "身弱多虚，宜扶助培元。", "strengths": ["身弱", "偏弱", "极弱"], "hint": "病在不足，宜扶助培元"}],
+  "strongStatuses": ["身强", "偏强", "极强"],
+  "weakStatuses": ["身弱", "偏弱", "极弱"],
+  "earthMonths": ["辰", "戌", "丑", "未"],
+  "neutralSeasons": [{"branches": ["亥", "子", "丑"], "favorable": "火", "unfavorable": "水", "name": "冬月", "action": "暖局"}, {"branches": ["巳", "午", "未"], "favorable": "水", "unfavorable": "火", "name": "夏月", "action": "润局"}],
+  "strongFollowPatterns": ["曲直格", "专旺格", "炎上格", "稼穑格", "从革格", "润下格"],
+  "climateTradeoffs": {
+    "specialWithClimate": {"status": "特殊格从势优先", "summary": "{pattern}以顺从旺势为先，不按常规扶抑倒置喜忌", "priorityAdvice": "若兼见寒暖需求（{requested}），须在不逆破{pattern}气势的前提下顺势配合"},
+    "special": {"status": "特殊格从势优先", "summary": "{pattern}以顺从旺势为先，不按常规扶抑倒置喜忌", "priorityAdvice": "以维护{pattern}纯粹气势为第一要义"},
+    "noClimate": {"status": "调候未触发", "summary": "月令{branch}（{season}）未触发显性调候条目，以扶抑与格局成败为主线", "priorityAdvice": "优先围绕日主扶抑与月令格局相神取用，兼看原局病药通关"},
+    "urgentConflict": {"status": "冲突", "summary": "调候需{requested}，与{strength}扶抑基线忌神（{unfavorable}）存在张力", "priorityAdvice": "冬夏急候先顾调候（以{primary}调和寒暖燥湿），但须配扶抑喜用（{urgentFavorable}）护身或通关，切忌单用{primary}而伤日主"},
+    "mildConflict": {"status": "冲突", "summary": "调候需{requested}，与{strength}扶抑基线忌神（{unfavorable}）存在张力", "priorityAdvice": "非冬夏极候时以扶抑与格局为本（喜{favorable}），调候{primary}作辅助润色"},
+    "aligned": {"status": "一致", "summary": "调候主需（{requested}）与{strength}扶抑喜用方向一致", "priorityAdvice": "调候与扶抑同向共振，优先取{primary}可一举兼顾寒暖与强弱"},
+    "balanced": {"status": "一致", "summary": "中和命局不预设扶抑偏枯，以调候（{requested}）作为优先抓手", "priorityAdvice": "先取{primary}调和气候，再随岁运偏枯动态微调扶抑"},
+    "default": {"status": "一致", "summary": "调候参考（{requested}）未与扶抑基线直接冲突", "priorityAdvice": "以扶抑喜用（{favorable}）为主，遇{primary}岁运可兼顾气候平衡"}
+  }
+}

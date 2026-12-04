@@ -1,5 +1,5 @@
 import { Astronomy } from './engine';
-import { createTimezoneOffsetReader, formatCivilDateTime, getCivilDateTimeAtFixedOffset } from '../huangji/civil-time';
+import { createTimezoneOffsetReader, formatCivilDateTime, getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
 
 /** 太阳上中天时角为零；民用重历日可有多个正午。 */
 export function solarNoons(

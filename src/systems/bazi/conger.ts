@@ -1,3 +1,4 @@
+import { pillarPositions as positions, pillarLabels as labels } from './pillar-labels';
 import { KE_MAP, SHENG_MAP, TIAN_GAN_CHONG, TIAN_GAN_HE, type HeavenlyStem } from '../ganzhi-foundation';
 import type { BaziPillar, PillarName } from './pillars';
 import { branchesClash, seasonalState, stemElementOf } from './natal-facts';
@@ -5,8 +6,6 @@ import { collectTraditionalRoots, type buildDayMasterStrength } from './strength
 
 type Pillars = Record<PillarName, BaziPillar>;
 type Strength = ReturnType<typeof buildDayMasterStrength>;
-const positions: PillarName[] = ['year', 'month', 'day', 'hour'];
-const labels: Record<PillarName, string> = { year: '年柱', month: '月柱', day: '日柱', hour: '时柱' };
 const generates: Record<string, string> = SHENG_MAP;
 const controls: Record<string, string> = KE_MAP;
 const resource = (god: string) => god === '正印' || god === '偏印';

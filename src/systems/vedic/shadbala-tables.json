@@ -1,0 +1,52 @@
+{
+  "SHADBALA_MINIMUM_VIRUPAS": {
+    "sun": 390,
+    "moon": 360,
+    "mars": 300,
+    "mercury": 420,
+    "jupiter": 390,
+    "venus": 330,
+    "saturn": 300
+  },
+  "MEAN_DAILY_MOTION": {
+    "mars": 0.524,
+    "mercury": 0.986,
+    "jupiter": 0.0831,
+    "venus": 0.986,
+    "saturn": 0.0335
+  },
+  "DREKKANA": {
+    "sun": 0,
+    "moon": 2,
+    "mars": 0,
+    "mercury": 1,
+    "jupiter": 0,
+    "venus": 2,
+    "saturn": 1
+  },
+  "NATURAL_FRIENDS": {
+    "sun": ["moon","mars","jupiter"],
+    "moon": ["sun","mercury"],
+    "mars": ["sun","moon","jupiter"],
+    "mercury": ["sun","venus"],
+    "jupiter": ["sun","moon","mars"],
+    "venus": ["mercury","saturn"],
+    "saturn": ["mercury","venus"]
+  },
+  "NATURAL_ENEMIES": {
+    "sun": ["venus","saturn"],
+    "moon": [],
+    "mars": ["mercury"],
+    "mercury": ["moon"],
+    "jupiter": ["mercury","venus"],
+    "venus": ["sun","moon"],
+    "saturn": ["sun","moon","mars"]
+  },
+  "COVERAGE": [
+    "BPHS 七曜六力，1 Rupa = 60 Virupas。D1/D2/D3/D7/D9/D12/D30 采用本垣和五等友敌关系，临时友敌由 D1 确定。",
+    "宫位力用整宫，方向力用实际升降点与天顶天底。时间力按当地视太阳时计昼夜，以均太阳时 06:00 开日，年、月取公历首日主星。",
+    "太阳 Ayana（星历赤纬，23.45°标尺）与月亮 Paksha（日月距角÷3，0–60 Virupas）各以同一分量计入 Kala 和 Chesta。五星运动用相对均速与留逆近似。",
+    "相位力用有向角距离及特殊全相位。朔望近交点仅计交点负向凝视近似，交食接触窗内另扣受食曜 15 Virupas。",
+    "Drekkana v1 按男、女、中性曜顺序对应每座第一、第二、第三个 10°。行星战争、历元年/月主与传统五星运动中心公式未计。"
+  ]
+}

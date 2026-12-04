@@ -1,23 +1,10 @@
+import { J2000_JD, timestampToJulianDay } from '../shared/julian-day';
 import { Astronomy } from './engine';
 import { normalizeDegrees } from './circle-math';
 
 export * from './circle-math';
 
-export const DAY_MS = 86_400_000;
-export const UNIX_EPOCH_JD = 2_440_587.5;
-export const J2000_JD = 2_451_545;
-
-export function timestampToJulianDay(utcTimestamp: number): number {
-  return utcTimestamp / DAY_MS + UNIX_EPOCH_JD;
-}
-
-export function julianDayToTimestamp(julianDay: number): number {
-  return (julianDay - UNIX_EPOCH_JD) * DAY_MS;
-}
-
-export function jdToUtcIso(julianDay: number): string {
-  return new Date(Math.round(julianDayToTimestamp(julianDay))).toISOString();
-}
+export * from '../shared/julian-day';
 
 /** 通过主天文星历（Astronomy Engine）获取指定天体或日月地心视黄经。 */
 export function sunEclipticLongitudeAt(utcTimestamp: number): number {

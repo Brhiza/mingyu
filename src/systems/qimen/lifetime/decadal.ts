@@ -1,5 +1,5 @@
 import { evaluateQimenStagePalaceFacts } from './palace-facts';
-import { formatCivilDateTime, formatFixedTimezoneOffset, getCivilDateTimeAtFixedOffset, getHistoricalTimezoneOffsetAt } from '../../huangji/civil-time';
+import { formatCivilDateTime, formatFixedTimezoneOffset, getCivilDateTimeAtFixedOffset, getHistoricalTimezoneOffsetAt } from '../../shared/civil-time';
 import { calculateDecadalTimeline, chinaParts, chinaTimestamp, shiftCivilYears } from '../../luck';
 import { getDunJiaStem } from '../layout';
 import { branchPalaces } from '../palace';

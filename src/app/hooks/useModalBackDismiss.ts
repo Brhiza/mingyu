@@ -1,11 +1,6 @@
 import * as React from 'react';
-import {
-  closePlaceModalSession,
-  closeQuestionInspirationSession,
-  closeTermModalSession,
-  getModalBusSnapshot,
-  subscribeModalBus,
-} from '../modal-bus';
+import { useWorkspaceModals, useWorkspaceModalSnapshot } from '../contexts/WorkspaceModalContext';
+export { closeWorkspacePortalModals } from '../contexts/WorkspaceModalContext';
 
 const MODAL_HISTORY_FLAG = '__mingyuModal';
 
@@ -14,22 +9,10 @@ type ModalDismissLayer = {
   dismiss: () => void;
 };
 
-export function closeWorkspacePortalModals(): void {
-  const { place, inspiration } = getModalBusSnapshot();
-  closeTermModalSession();
-  if (inspiration) closeQuestionInspirationSession(inspiration.key);
-  if (place) closePlaceModalSession(place.key);
-}
-
-function getTopPortalDismiss(): (() => void) | undefined {
-  const { place, inspiration, term } = getModalBusSnapshot();
-  const newestKey = Math.max(place?.key ?? 0, inspiration?.key ?? 0, term?.key ?? 0);
-  if (place?.key === newestKey) return () => closePlaceModalSession(place.key);
-  if (inspiration?.key === newestKey) return () => closeQuestionInspirationSession(inspiration.key);
-  if (term?.key === newestKey) return closeTermModalSession;
-}
-
-export function createModalBackDismiss(host: Pick<Window, 'history' | 'location'>) {
+export function createModalBackDismiss(
+  host: Pick<Window, 'history' | 'location'>,
+  getTopPortalDismiss: () => (() => void) | undefined = () => undefined,
+) {
   const { history, location } = host;
   let reactLayers: ModalDismissLayer[] = [];
   let guardUrl: string | undefined;
@@ -94,17 +77,22 @@ export function createModalBackDismiss(host: Pick<Window, 'history' | 'location'
 
 /** 让浏览器返回键每次关闭一层弹窗。 */
 export function useModalBackDismiss(layers: ModalDismissLayer[]) {
+  const modals = useWorkspaceModals();
+  const snapshot = useWorkspaceModalSnapshot();
   const [controller] = React.useState(() =>
-    typeof window === 'undefined' ? null : createModalBackDismiss(window),
+    typeof window === 'undefined' ? null : createModalBackDismiss(window, () => {
+      const { place, inspiration, term, detail } = modals.getSnapshot();
+      const newestKey = Math.max(place?.key ?? 0, inspiration?.key ?? 0, term?.key ?? 0, detail?.key ?? 0);
+      if (place?.key === newestKey) return () => modals.close('place', place.key);
+      if (inspiration?.key === newestKey) return () => modals.close('inspiration', inspiration.key);
+      if (detail?.key === newestKey) return () => modals.close('detail', detail.key);
+      if (term?.key === newestKey) return () => modals.close('term', term.key);
+    }),
   );
 
   React.useLayoutEffect(() => {
-    if (!controller) return;
-    return subscribeModalBus(controller.syncGuard);
-  }, [controller]);
-  React.useLayoutEffect(() => {
     controller?.setReactLayers(layers);
-  });
+  }, [controller, layers, snapshot]);
 
   return {
     consumePopState: controller?.consumePopState ?? ignorePopState,

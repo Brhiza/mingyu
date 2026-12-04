@@ -1,0 +1,39 @@
+@reference "../shared/boards-common.css";
+
+@layer components.base {
+  .ziwei-grid > [data-pos='3'] { grid-area: 1 / 1; }
+  .ziwei-grid > [data-pos='4'] { grid-area: 1 / 2; }
+  .ziwei-grid > [data-pos='5'] { grid-area: 1 / 3; }
+  .ziwei-grid > [data-pos='6'] { grid-area: 1 / 4; }
+  .ziwei-grid > [data-pos='2'] { grid-area: 2 / 1; }
+  .ziwei-grid > [data-pos='7'] { grid-area: 2 / 4; }
+  .ziwei-grid > [data-pos='1'] { grid-area: 3 / 1; }
+  .ziwei-grid > [data-pos='8'] { grid-area: 3 / 4; }
+  .ziwei-grid > [data-pos='0'] { grid-area: 4 / 1; }
+  .ziwei-grid > [data-pos='11'] { grid-area: 4 / 2; }
+  .ziwei-grid > [data-pos='10'] { grid-area: 4 / 3; }
+  .ziwei-grid > [data-pos='9'] { grid-area: 4 / 4; }
+
+  .ziwei-relation-svg :is(polygon, line, circle) { vector-effect: non-scaling-stroke; }
+  .ziwei-relation-opposite { stroke-dasharray: 4 4; }
+}
+
+.wb-badge.is-lucky { color: var(--wuxing-mu); }
+.wb-badge.is-unlucky { color: var(--wuxing-huo); }
+.bazi-pillars-table :is(td, th) { @apply border border-border; }
+.bazi-pillars-table td { @apply p-1 align-top; }
+.bazi-pillars-table th { @apply bg-muted px-1 py-2 whitespace-nowrap; }
+.minglu-steps > div { @apply shrink-0 rounded-md border border-border px-2 text-center; }
+.minglu-steps > .is-current { @apply bg-ring-soft; }
+.ziwei-star.is-major { font-weight: 700; }
+.ziwei-star.is-adj { @apply text-muted-foreground; }
+.ziwei-star-bright.is-high { @apply text-primary-strong; }
+.ziwei-star-bright.is-low { opacity: 0.7; }
+.ziwei-palace.is-body-palace { border-color: var(--secondary); }
+.ziwei-palace.is-ming-palace { @apply border-border-contrast; }
+.ziwei-palace.is-opposite { background: var(--secondary-soft); }
+.ziwei-palace.is-sanfang { @apply bg-muted; }
+.ziwei-palace.is-scope-ming { @apply ring-1 ring-primary/40; }
+@media (width < 899px) {
+  .ziwei-board-shell > .wb-header { display: none; }
+}

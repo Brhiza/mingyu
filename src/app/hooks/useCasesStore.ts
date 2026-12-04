@@ -5,7 +5,7 @@ import {
   loadDivinationRecords,
   loadPersonalCases,
   onCasesStoreChange,
-} from '../../v2-ui/cases-store';
+} from '../../web/workspace/cases-store';
 
 /**
  * 统一订阅个人档案、占卜历史与合盘记录的 React Hook，

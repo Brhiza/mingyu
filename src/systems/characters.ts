@@ -1,5 +1,5 @@
-import type { CharacterIndexData, CharacterIndexLoader, CharacterShardLoader } from '../character-data';
-import { freezeJsonValue } from '../json-value';
+import type { CharacterIndexData, CharacterIndexLoader, CharacterShardLoader } from '../data/loaders/character-data';
+import { freezeJsonValue } from '../core/json-value';
 import { characterEntries, loadCharacterIndexData } from './character-shards';
 
 export interface CharacterDetail {

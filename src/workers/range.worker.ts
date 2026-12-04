@@ -1,3 +1,5 @@
+import { scanRange } from './scan-range';
+
 export interface RangeWorkerRequest {
   id: number;
   kind: 'astrolabe-range' | 'qizheng-range';
@@ -5,6 +7,7 @@ export interface RangeWorkerRequest {
 }
 
 export type RangeWorkerResponse =
+  | { id: number; type: 'ready' }
   | { id: number; type: 'progress'; completed: number; total: number }
   | { id: number; type: 'result'; result: unknown }
   | { id: number; type: 'error'; error: string };
@@ -16,26 +19,14 @@ const ctx = self as unknown as {
 
 ctx.onmessage = async (event: MessageEvent<RangeWorkerRequest>) => {
   const { id, kind, payload } = event.data;
+  ctx.postMessage({ id, type: 'ready' });
   const options = {
     onProgress: (completed: number, total: number) => {
       ctx.postMessage({ id, type: 'progress', completed, total });
     },
   };
   try {
-    let collected: unknown;
-    if (kind === 'astrolabe-range') {
-      const [{ collectAstrolabeRange }, { astrolabeRange }] = await Promise.all([
-        import('../astrolabe-range-client'),
-        import('../systems/astrolabe-range'),
-      ]);
-      collected = await collectAstrolabeRange(payload, async (page) => (await astrolabeRange(page)).data, options);
-    } else {
-      const [{ collectQizhengRange }, { qizhengRange }] = await Promise.all([
-        import('../qizheng-range-client'),
-        import('../systems/qizheng-range'),
-      ]);
-      collected = await collectQizhengRange(payload, async (page) => (await qizhengRange(page)).data, options);
-    }
+    const collected = await scanRange(kind, payload, options);
     ctx.postMessage({ id, type: 'result', result: collected });
   } catch (err) {
     ctx.postMessage({

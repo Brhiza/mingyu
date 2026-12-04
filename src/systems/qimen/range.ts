@@ -1,10 +1,10 @@
 import { assertRangePillars, parseDivinationRange, partitionDivinationRange } from '../divination-range';
 import type { z } from 'zod';
-import type { qimenInput } from '../../schema';
+import type { qimenInput } from '../../schemas/index';
 import { computeQimen } from './compute';
 import { analyzeQimenEvidence } from './evidence';
 import type { QimenData } from './types';
-import { formatFixedTimezoneOffset } from '../huangji/civil-time';
+import { formatFixedTimezoneOffset } from '../shared/civil-time';
 
 type Input = z.infer<typeof qimenInput>;
 type Range = NonNullable<Input['range']>;
@@ -28,10 +28,11 @@ function fingerprint(data: QimenData) {
 }
 
 /** 精确到整秒的半开时间区间；连续月相在每段两端采样。 */
-export async function generateQimenRange(range: Range, qimen: Settings = {}, legacyCalendar = false): Promise<QimenRange> {
+export async function generateQimenRange(range: Range, qimen: Settings = {}): Promise<QimenRange> {
   const { start, end } = parseDivinationRange(range, '奇门');
   const segments = await partitionDivinationRange({ start, end }, qimen, {
-    label: '奇门', termOffsetsDays: [0, 5, 10], calculate: (timestamp) => computeQimen(new Date(timestamp), qimen, false, legacyCalendar), fingerprint,
+    label: '奇门', termOffsetsDays: [0, 5, 10], allowIanaOffsetSeconds: true,
+    calculate: (timestamp) => computeQimen(new Date(timestamp), qimen, false), fingerprint,
     check: (data) => { assertRangePillars(range.pillars, data.ganzhi, '奇门'); if (!data.seasonality) throw new Error('奇门范围缺少月相证据。'); },
   });
   const branches: QimenRange['branches'] = segments.map(({ startTimestamp, endTimestamp, endExclusive, first, last }) => {

@@ -1,24 +1,44 @@
-    (function () {
-      try {
-        var root = document.documentElement;
-        var savedMode = localStorage.getItem('mingyu-theme-mode');
-        var isDark = savedMode === 'dark' || (savedMode !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-        if (savedMode === 'dark' || savedMode === 'light') root.setAttribute('data-theme', savedMode);
-        var prefsRaw = localStorage.getItem('mingyu_workspace_preferences_v5');
-        var accent = '';
-        if (prefsRaw) {
-          var parsed = JSON.parse(prefsRaw);
-          if (parsed && typeof parsed.theme === 'string' && /^[a-z0-9-]+$/.test(parsed.theme) && parsed.theme !== 'blossom') {
-            accent = parsed.theme;
-            root.setAttribute('data-accent-theme', accent);
-          }
-        }
-        var lightBg = { jade: '#f1f6f3', indigo: '#f1f5f9', amber: '#f8f4ec', violet: '#f6f2f8' };
-        var bg = isDark ? '#111110' : (lightBg[accent] || '#f7f4ee');
-        root.style.backgroundColor = bg;
-        var themeMeta = document.querySelector('meta[name="theme-color"]');
-        if (themeMeta) themeMeta.setAttribute('content', bg);
-        var appleMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
-        if (appleMeta) appleMeta.setAttribute('content', isDark ? 'black-translucent' : 'default');
-      } catch (e) {}
-    })();
+(function () {
+  const injected = '__MINGYU_THEME_CONFIG__';
+  const config = typeof injected === 'object' ? injected : {
+    defaultTheme: 'blossom',
+    backgrounds: { light: { blossom: '#f7f4ee' }, dark: { blossom: '#111110' } },
+  };
+  const root = document.documentElement;
+  const { assetOrigin, backgrounds } = config;
+  const isTheme = (value) => typeof value === 'string' &&
+    (Object.hasOwn(backgrounds.light, value) || (assetOrigin && /^[a-z0-9-]+$/.test(value)));
+
+  let savedMode;
+  let accent = isTheme(config.defaultTheme) ? config.defaultTheme : 'blossom';
+  let remoteTokens;
+  try {
+    savedMode = localStorage.getItem('mingyu-theme-mode');
+    const preferences = JSON.parse(localStorage.getItem('mingyu_workspace_preferences_v5'));
+    if (isTheme(preferences?.theme)) accent = preferences.theme;
+    if (assetOrigin && !Object.hasOwn(backgrounds.light, accent)) {
+      const raw = localStorage.getItem('mingyu.remote.manifest.v1:' + assetOrigin);
+      if (raw && raw.length <= 1024 * 1024) {
+        remoteTokens = JSON.parse(raw)?.skins?.find((skin) => skin?.id === accent)?.tokens;
+      }
+    }
+  } catch {
+    // Storage may be blocked or contain preferences from a previous build.
+  }
+
+  if (savedMode === 'light' || savedMode === 'dark') root.dataset.theme = savedMode;
+  const dark = savedMode === 'dark' ||
+    (savedMode !== 'light' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+  const mode = dark ? 'dark' : 'light';
+  const palette = backgrounds[mode];
+  const remotePage = remoteTokens?.[mode]?.['--surface-page'] ?? remoteTokens?.light?.['--surface-page'];
+  const bg = typeof remotePage === 'string' && remotePage.length <= 160 &&
+    /^(?:#[a-f0-9]{3,8}|(?:rgb|rgba|hsl|hsla)\([0-9.,% +\/-]+\))$/i.test(remotePage.trim())
+    ? remotePage.trim() : (Object.hasOwn(palette, accent) ? palette[accent] : palette.blossom);
+
+  root.dataset.accentTheme = accent;
+  root.style.backgroundColor = bg;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg);
+  document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')
+    ?.setAttribute('content', dark ? 'black-translucent' : 'default');
+})();

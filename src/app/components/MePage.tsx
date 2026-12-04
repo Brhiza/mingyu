@@ -16,10 +16,10 @@ import {
   Sparkles,
   Sun,
 } from 'lucide-react';
-import { formatBirthTimeText, type PersonalCase } from '../../v2-ui/cases-store';
+import { formatBirthTimeText, type PersonalCase } from '../../web/workspace/cases-store';
 import { subscribeDisplayThemeMode } from '../hooks/useWorkspacePreferences';
 import { getDisplayThemeMode, setDisplayThemeMode } from '../workspace-catalog';
-import { Badge, Button, Card, PageHeader, Switch } from '../../components/ui';
+import { Badge, Button, Card, PageHeader, Switch } from '../../components/ui/index';
 
 export interface MePageProps {
   activeCase: PersonalCase | null;
@@ -109,6 +109,22 @@ export function MePage({
     ? `${activeCase.reverseSource ? '四柱' : activeCase.calendar === 'lunar' ? '农历' : '公历'} ${activeCase.birthText} ${formatBirthTimeText(activeCase)}`
     : null;
 
+  const sectionsClass = 'divide-y divide-border overflow-hidden rounded-2xl border border-border bg-popover p-0';
+  const counts = [
+    { icon: FolderOpen, label: '个人档案', count: caseCount, onClick: onOpenCases },
+    { icon: Clock, label: '推演历史', count: historyCount, onClick: onOpenHistory },
+    { icon: LayoutGrid, label: '工具箱', onClick: onOpenTools },
+    { icon: Sparkles, label: '黄历运势', onClick: onOpenFortune },
+  ];
+  const settings = [
+    { icon: Settings, label: '外观与排盘设置', onClick: onOpenSettings },
+    { icon: Info, label: '关于', onClick: onOpenAbout },
+    { icon: Download, label: '添加到主屏幕', onClick: pwaIsStandalone ? undefined : onInstallPwa },
+    { icon: RefreshCw, label: '发现新版本', onClick: pwaUpdateAvailable ? onApplyPwaUpdate : undefined,
+      trailing: <Badge variant="accent">立即更新</Badge> },
+  ];
+  const newCaseLabel = <><FolderPlus className="size-3.5" aria-hidden="true" /><span>新建</span></>;
+
   return (
     <div
       data-testid="me-page"
@@ -135,21 +151,9 @@ export function MePage({
             </span>
           </div>
 
-          {activeCase ? (
-            <Button
-              variant="primary"
-              size="sm"
-              className="shrink-0"
-              onClick={() => onOpenCaseChart(activeCase)}
-            >
-              直接看盘
-            </Button>
-          ) : (
-            <Button variant="primary" size="sm" className="shrink-0" onClick={onNewCase}>
-              <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>新建</span>
-            </Button>
-          )}
+          <Button variant="primary" size="sm" className="shrink-0" onClick={activeCase ? () => onOpenCaseChart(activeCase) : onNewCase}>
+            {activeCase ? '直接看盘' : newCaseLabel}
+          </Button>
         </div>
 
         <div className="flex items-center gap-2 border-t border-[var(--border-soft)] pt-2.5">
@@ -159,33 +163,17 @@ export function MePage({
           </Button>
           {activeCase ? (
             <Button variant="secondary" size="xs" className="shrink-0" onClick={onNewCase}>
-              <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>新建</span>
+              {newCaseLabel}
             </Button>
           ) : null}
         </div>
       </Card>
 
-      {/* 记录与工具 */}
-      <Card className="divide-y divide-[var(--border-soft)] overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] p-0">
-        <MeRow
-          icon={FolderOpen}
-          label="个人档案"
-          trailing={<span className="font-mono text-[12px] tabular-nums">{caseCount}</span>}
-          onClick={onOpenCases}
-        />
-        <MeRow
-          icon={Clock}
-          label="推演历史"
-          trailing={<span className="font-mono text-[12px] tabular-nums">{historyCount}</span>}
-          onClick={onOpenHistory}
-        />
-        <MeRow icon={LayoutGrid} label="工具箱" onClick={onOpenTools} />
-        <MeRow icon={Sparkles} label="黄历运势" onClick={onOpenFortune} />
+      <Card className={sectionsClass}>
+        {counts.map(({ label, count, ...row }) => <MeRow key={label} label={label} {...row}
+          trailing={count === undefined ? undefined : <span className="font-mono text-xs tabular-nums">{count}</span>} />)}
       </Card>
-
-      {/* AI 与偏好设置 */}
-      <Card className="divide-y divide-[var(--border-soft)] overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] p-0">
+      <Card className={sectionsClass}>
         <MeRow
           icon={Bot}
           label="AI 设置"
@@ -212,19 +200,7 @@ export function MePage({
             onCheckedChange={handleToggleDarkMode}
           />
         </div>
-        <MeRow icon={Settings} label="外观与排盘设置" onClick={onOpenSettings} />
-        {onOpenAbout ? <MeRow icon={Info} label="关于" onClick={onOpenAbout} /> : null}
-        {!pwaIsStandalone && onInstallPwa ? (
-          <MeRow icon={Download} label="添加到主屏幕" onClick={onInstallPwa} />
-        ) : null}
-        {pwaUpdateAvailable && onApplyPwaUpdate ? (
-          <MeRow
-            icon={RefreshCw}
-            label="发现新版本"
-            trailing={<Badge variant="accent">立即更新</Badge>}
-            onClick={onApplyPwaUpdate}
-          />
-        ) : null}
+        {settings.map(({ label, onClick, ...row }) => onClick && <MeRow key={label} label={label} onClick={onClick} {...row} />)}
       </Card>
 
       {/* 公益支持（仅配置时展示） */}

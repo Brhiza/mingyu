@@ -39,7 +39,7 @@
 </p>
 
 > **LLM에게 사주 간지나 절입 시각을 '암산'시키지 마세요.**  
-> 밍위 V2는 절기 정밀 시각, 진태양시 보정, 서머타임, 천문역법, 고전 규칙 근거를 코드로 결정론적으로 계산한 뒤 AI가 바로 해석할 수 있는 프롬프트(`prompt.text`)를 생성합니다(8개 체계 동시 합참·6개 체계 다중 궁합·브라우저 IndexedDB 최대 5,000건 로컬 히스토리·1,100개 이상 자동 테스트 지원). API / MCP / CLI 호출 시 `outputLanguage: "ko"`를 지정하면 **한국 명리학·자미두수·점성술 표준 용어(일간·십성·대운·세운·용신 등)에 맞춘 자연스러운 한국어 풀이**를 받을 수 있습니다.
+> 밍위 V2는 절기 정밀 시각, 진태양시 보정, 서머타임, 천문역법, 고전 규칙 근거를 코드로 결정론적으로 계산한 뒤 AI가 바로 해석할 수 있는 프롬프트(`prompt.text`)를 생성합니다(8개 체계 동시 합참·7개 체계 다중 궁합·브라우저 IndexedDB 최대 5,000건 로컬 히스토리·2,100개 이상 자동 테스트 지원). API / MCP / CLI 호출 시 `outputLanguage: "ko"`를 지정하면 **한국 명리학·자미두수·점성술 표준 용어(일간·십성·대운·세운·용신 등)에 맞춘 자연스러운 한국어 풀이**를 받을 수 있습니다.
 
 ---
 
@@ -82,7 +82,7 @@ POST https://sydf.cc/api/prompt
 
 ### 3. Agent Skill 및 오프라인 CLI
 - 스킬 설치: `npx skills add Brhiza/mingyu`
-- [GitHub Releases](https://github.com/Brhiza/mingyu/releases)에서 단일 파일 CLI/패키지(`mingyu.mjs`, `mingyu-skill.zip`, `mingyu-mcp.zip`) 다운로드 가능 (미러: `https://sydf.cc/downloads/mingyu-skill.zip`, Node.js 20+):
+- [GitHub Releases](https://github.com/Brhiza/mingyu/releases)에서 단일 파일 CLI/패키지(`mingyu.mjs`, `mingyu-skill.zip`, `mingyu-mcp.zip`) 다운로드 가능 (미러: `https://sydf.cc/downloads/mingyu-skill.zip`, Node.js `>=22.0.0`):
   ```bash
   node scripts/mingyu.mjs calculate bazi-synastry --lang ko --input '...' --compact
   ```
@@ -100,15 +100,15 @@ POST https://sydf.cc/api/prompt
 | **풍수·택일·역법 (5)** | `bazhai`, `xuankong`, `residential`, `almanac`, `calendar` | 팔택/현공비성 방위 오차 후보 계산, 180일 황력 길일 택일(참여자 충살 회피), 24절기·월상·진태양시 |
 | **성명·고전 (6)** | `chinese-name`, `chinese-naming`, `zhouyi`, `character-query`, `wuyun-liuqi`, `huangji-jingshi` | 한자 획수·오행 분석, 주역 64괘·십익·초씨역림 4096조·강희자전 32분할 검색, 오운육기·황극경세(육일칠분) |
 
-> 웹 워크벤치에는 **60갑자 오라클 카드(12종 스프레드)**, **8개 체계 동시 합참**, **6개 체계 다중 궁합** 뷰도 내장되어 있습니다.
+> 웹 워크벤치에는 **60갑자 오라클 카드(12종 스프레드)**, **8개 체계 동시 합참**, **7개 체계 다중 궁합** 뷰도 내장되어 있습니다.
 
 ---
 
 ## 🚀 Cloudflare Workers 배포 및 로컬 개발
 
 - **Cloudflare Workers 원클릭 배포 (무료 플랜 지원)**: [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Brhiza/mingyu) ([wrangler.jsonc](../wrangler.jsonc), `ACCESS_TOKEN` 및 [브랜드/스킨 커스터마이징 가이드](./CUSTOMIZATION.md) 지원).
-- **로컬 개발** (Node.js `>= 22.12.0`, `pnpm 11.25.0`): `pnpm install --frozen-lockfile && pnpm dev` / 전체 검증: `pnpm check:all`.
-- **예제 및 문서**: [커스터마이징 가이드](./CUSTOMIZATION.md) · [Node.js](../examples/http-client.mjs) · [Python](../examples/http_client.py) · [Agent Skill](../skills/mingyu/SKILL.md) · [Capability Baseline](./v2-capability-baseline.json)
+- **로컬 개발** (Node.js `>=22.15.0`, `pnpm 11.25.0`): `pnpm install --frozen-lockfile && pnpm dev` / 전체 검증: `pnpm check:all`.
+- **예제 및 문서**: [커스터마이징 가이드](./CUSTOMIZATION.md) · [Node.js](../examples/http-client.mjs) · [Python](../examples/http_client.py) · [Agent Skill](../skills/mingyu/SKILL.md)
 
 ---
 

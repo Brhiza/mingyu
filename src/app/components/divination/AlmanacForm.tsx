@@ -1,312 +1,138 @@
-import * as React from 'react';
-import { DateField } from '../../../components/ui';
+import { StudioButton } from './StudioButton';
+import { Button, DateField } from '../../../components/ui/index';
 import { GanzhiCalendarPanel } from '../culture/GanzhiCalendarPanel';
 import {
-  ALMANAC_TOPICS,
-  LabeledInput,
-  LabeledSelect,
-  SHICHEN_OPTIONS,
-  addDaysToDateStr,
+  ALMANAC_TOPICS, LabeledInput, LabeledSelect, SHICHEN_OPTIONS, addDaysToDateStr,
   type AlmanacParticipantDraft,
 } from './divination-shared';
 
-export function AlmanacForm({
-  topic,
-  customKeyword,
-  startDate,
-  endDate,
-  nowDateStr,
-  weekendPref,
-  timePrefs,
-  participants,
-  onChangeTopic,
-  onChangeCustomKeyword,
-  onChangeStartDate,
-  onChangeEndDate,
-  onChangeWeekendPref,
-  onChangeTimePrefs,
-  onChangeParticipants,
-}: {
-  topic: string;
-  customKeyword: string;
-  startDate: string;
-  endDate: string;
-  nowDateStr: string;
-  weekendPref: 'any' | 'prefer' | 'avoid';
-  timePrefs: ReadonlyArray<'work-hours' | 'morning' | 'afternoon'>;
-  participants: readonly AlmanacParticipantDraft[];
-  onChangeTopic: (next: string) => void;
-  onChangeCustomKeyword: (next: string) => void;
-  onChangeStartDate: (next: string) => void;
-  onChangeEndDate: (next: string) => void;
-  onChangeWeekendPref: (next: 'any' | 'prefer' | 'avoid') => void;
-  onChangeTimePrefs: (next: Array<'work-hours' | 'morning' | 'afternoon'>) => void;
-  onChangeParticipants: (next: AlmanacParticipantDraft[]) => void;
+const sectionClass = 'almanac-form-section grid min-w-0 gap-3 border-t border-t-border py-4 first:border-t-0 first:pt-0.5 last:pb-0.5 max-[721px]:gap-2.5 max-[721px]:py-3.5';
+const sectionHead = 'almanac-form-section-head flex flex-wrap items-center justify-between gap-2 text-sm font-bold';
+const DATE_FIELDS = [['year', '年', '1990'], ['month', '月', '5'], ['day', '日', '15']] as const;
+const CALENDARS = [{ value: 'solar', label: '公历' }, { value: 'lunar', label: '农历' }] as const;
+const WEEKENDS = [['any', '日期不限'], ['prefer', '优先周末'], ['avoid', '避开周末']] as const;
+const TIMES = [['work-hours', '工作时间'], ['morning', '优先上午'], ['afternoon', '优先下午']] as const;
+type Weekend = typeof WEEKENDS[number][0];
+type TimePreference = typeof TIMES[number][0];
+type Change<T = string> = (next: T) => void;
+
+interface AlmanacFormProps {
+  topic: string; customKeyword: string; startDate: string; endDate: string; nowDateStr: string; weekendPref: Weekend; timePrefs: readonly TimePreference[];
+  participants: readonly AlmanacParticipantDraft[]; onChangeTopic: Change; onChangeCustomKeyword: Change; onChangeStartDate: Change; onChangeEndDate: Change; onChangeWeekendPref: Change<Weekend>; onChangeTimePrefs: Change<TimePreference[]>;
+  onChangeParticipants: Change<AlmanacParticipantDraft[]>;
+}
+
+function PreferenceButtons<T extends string>({ options, active, onClick }: {
+  options: ReadonlyArray<readonly [T, string]>; active: readonly T[]; onClick: Change<T>;
 }) {
-  return (
-    <div className="almanac-form almanac-form-flow">
-      <section className="almanac-form-section almanac-calendar-section">
-        <div>
-          <GanzhiCalendarPanel
-            selectedDate={startDate}
-            embedded={false}
-            onSelectDate={(pickedDate) => {
-              onChangeStartDate(pickedDate);
-              if (endDate < pickedDate) {
-                onChangeEndDate(pickedDate);
-              }
-            }}
-          />
+  return <div role="group" className="flex flex-wrap gap-1">
+    {options.map(([id, label]) => <Button key={id} variant={active.includes(id) ? 'pillActive' : 'pill'} size="xs" aria-pressed={active.includes(id)} onClick={() => onClick(id)}>{label}</Button>)}
+  </div>;
+}
+
+export function AlmanacForm({ topic, customKeyword, startDate, endDate, nowDateStr, weekendPref, timePrefs, participants,
+  onChangeTopic, onChangeCustomKeyword, onChangeStartDate, onChangeEndDate, onChangeWeekendPref, onChangeTimePrefs, onChangeParticipants,
+}: AlmanacFormProps) {
+  function selectStart(date: string, offset: number) {
+    onChangeStartDate(date);
+    if (endDate < date) onChangeEndDate(addDaysToDateStr(date, offset));
+  }
+
+  const dateFields = [
+    {
+      id: 'almanac-start-date-input', label: '开始日期', value: startDate,
+      onChange: (date: string) => selectStart(date || nowDateStr, 20)
+    },
+    {
+      id: 'almanac-end-date-input', label: '结束日期', value: endDate,
+      minDate: startDate, onChange: (date: string) => onChangeEndDate(date || startDate)
+    },
+  ];
+  const addParticipant = () => onChangeParticipants([...participants, {
+    id: `p-${Date.now()}`, name: '本人', gender: '', year: '1990', month: '5', day: '15',
+    shichenIndex: '', calendar: 'solar',
+  }]);
+
+  const renderDate = ({ id, label, ...props }: typeof dateFields[number]) => <div className="form-item workspace-ui-field">
+    <label htmlFor={id}>{label}</label>
+    <DateField id={id} title={`选择${label}`} ariaLabel={label} showTodayAction {...props} />
+  </div>;
+
+  return <div className="almanac-form almanac-form-flow grid min-w-0 gap-3.5">
+    <section className={`${sectionClass} almanac-calendar-section`}>
+      <GanzhiCalendarPanel selectedDate={startDate} onSelectDate={(date) => selectStart(date, 0)} />
+    </section>
+    <section className={sectionClass}>
+      <div className={sectionHead}><strong>择日事项</strong></div>
+      <div className="almanac-topic-grid grid grid-cols-3 gap-1.5 sm:grid-cols-5" role="group" aria-label="择日事项">
+        {ALMANAC_TOPICS.map(({ value, label }) => <Button key={value} variant={topic === value ? 'pillActive' : 'secondary'} size="sm"
+          aria-pressed={topic === value} onClick={() => onChangeTopic(value)}>{label}</Button>)}
+      </div>
+      {topic === 'custom' && <LabeledInput label="自定义黄历宜忌词" value={customKeyword} placeholder="输入黄历宜忌关键词" onChange={onChangeCustomKeyword} />}
+    </section>
+    <section className={`${sectionClass} almanac-date-section`}>
+      <div className={sectionHead}>
+        <strong>择吉日期范围</strong>
+        <div className="almanac-quick-ranges flex items-center gap-1 overflow-x-auto rounded-lg bg-muted p-1">
+          {[7, 21, 30, 90, 180].map((days) => <Button key={days} variant="ghost" size="xs" onClick={() => onChangeEndDate(addDaysToDateStr(startDate, days - 1))}>{days}天</Button>)}
         </div>
-      </section>
+      </div>
+      <div className="almanac-date-fields grid w-[min(100%,640px)] grid-cols-[minmax(180px,1fr)_auto_minmax(180px,1fr)] items-end gap-3 max-[721px]:grid-cols-2 max-[721px]:gap-2">
+        {renderDate(dateFields[0]!)}<span className="pb-2 text-xs text-muted-foreground max-[721px]:hidden" aria-hidden="true">至</span>{renderDate(dateFields[1]!)}
+      </div>
+      <div className="almanac-common-options flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <span>日期</span><PreferenceButtons options={WEEKENDS} active={[weekendPref]} onClick={onChangeWeekendPref} />
+        <span>时段</span><PreferenceButtons options={TIMES} active={timePrefs} onClick={(id) =>
+          onChangeTimePrefs(timePrefs.includes(id) ? timePrefs.filter((item) => item !== id) : [...timePrefs, id])} />
+      </div>
+    </section>
+    <section className={sectionClass}>
+      <div className={sectionHead}>
+        <div><strong>参与人</strong></div>
+        <div className="almanac-participant-actions flex items-center justify-end gap-[7px] max-[721px]:min-w-29.5 max-[721px]:flex-col max-[721px]:items-stretch max-[421px]:grid max-[421px]:grid-cols-2">
+          <StudioButton className="workspace-ui-button is-secondary is-small" onClick={addParticipant}>手动添加</StudioButton>
+        </div>
+      </div>
+      {participants.length > 0 && <div className="almanac-participant-list grid overflow-hidden rounded-xl border border-border bg-[var(--surface-elevated)]">
+        {participants.map((participant, index) => <ParticipantEditor key={participant.id} participant={participant} index={index}
+          update={(patch) => onChangeParticipants(participants.map((item) =>
+            item.id === participant.id ? { ...item, ...patch } : item))}
+          remove={() => onChangeParticipants(participants.filter(({ id }) => id !== participant.id))} />)}
+      </div>}
+    </section>
+  </div>;
+}
 
-      <section className="almanac-form-section">
-            <div className="almanac-form-section-head">
-              <strong>择日事项</strong>
-            </div>
-            <div className="almanac-topic-grid" role="group" aria-label="择日事项">
-              {ALMANAC_TOPICS.map((item) => {
-                const isActive = topic === item.value;
-                return (
-                  <button
-                    key={item.value}
-                    type="button"
-                    className={isActive ? 'is-active' : ''}
-                    aria-pressed={isActive}
-                    onClick={() => onChangeTopic(item.value)}
-                  >
-                    {item.label}
-                  </button>
-                );
-              })}
-            </div>
-            {topic === 'custom' ? (
-              <LabeledInput
-                label="自定义黄历宜忌词"
-                value={customKeyword}
-                placeholder="输入黄历宜忌关键词"
-                onChange={onChangeCustomKeyword}
-              />
-            ) : null}
-          </section>
-
-          <section className="almanac-form-section almanac-date-section">
-            <div className="almanac-form-section-head">
-              <strong>择吉日期范围</strong>
-              <div className="almanac-quick-ranges">
-                {([7, 21, 30, 90, 180] as const).map((days) => (
-                  <button
-                    key={days}
-                    type="button"
-                    onClick={() => onChangeEndDate(addDaysToDateStr(startDate, days - 1))}
-                  >
-                    {`${days}天`}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="almanac-date-fields">
-              <div className="form-item workspace-ui-field">
-                <label htmlFor="almanac-start-date-input">开始日期</label>
-                <DateField
-                  id="almanac-start-date-input"
-                  title="选择开始日期"
-                  ariaLabel="开始日期"
-                  showTodayAction
-                  value={startDate}
-                  onChange={(next) => {
-                    const nextStart = next || nowDateStr;
-                    onChangeStartDate(nextStart);
-                    if (endDate < nextStart) {
-                      onChangeEndDate(addDaysToDateStr(nextStart, 20));
-                    }
-                  }}
-                />
-              </div>
-              <span aria-hidden="true">至</span>
-              <div className="form-item workspace-ui-field">
-                <label htmlFor="almanac-end-date-input">结束日期</label>
-                <DateField
-                  id="almanac-end-date-input"
-                  title="选择结束日期"
-                  ariaLabel="结束日期"
-                  minDate={startDate}
-                  showTodayAction
-                  value={endDate}
-                  onChange={(next) => onChangeEndDate(next || startDate)}
-                />
-              </div>
-            </div>
-
-            <div className="almanac-common-options">
-              <span>日期</span>
-              <div role="group">
-                {(
-                  [
-                    { id: 'any', label: '日期不限' },
-                    { id: 'prefer', label: '优先周末' },
-                    { id: 'avoid', label: '避开周末' },
-                  ] as const
-                ).map((w) => (
-                  <button
-                    key={w.id}
-                    type="button"
-                    className={weekendPref === w.id ? 'is-active' : ''}
-                    onClick={() => onChangeWeekendPref(w.id)}
-                  >
-                    {w.label}
-                  </button>
-                ))}
-              </div>
-
-              <span>时段</span>
-              <div role="group">
-                {(
-                  [
-                    { id: 'work-hours', label: '工作时间' },
-                    { id: 'morning', label: '优先上午' },
-                    { id: 'afternoon', label: '优先下午' },
-                  ] as const
-                ).map((tp) => {
-                  const active = timePrefs.includes(tp.id);
-                  return (
-                    <button
-                      key={tp.id}
-                      type="button"
-                      className={active ? 'is-active' : ''}
-                      onClick={() => {
-                        onChangeTimePrefs(
-                          active ? timePrefs.filter((x) => x !== tp.id) : [...timePrefs, tp.id],
-                        );
-                      }}
-                    >
-                      {tp.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </section>
-
-          <section className="almanac-form-section">
-            <div className="almanac-form-section-head">
-              <div>
-                <strong>参与人</strong>
-              </div>
-              <div className="almanac-participant-actions">
-                <button
-                  type="button"
-                  className="workspace-ui-button is-secondary is-small"
-                  onClick={() =>
-                    onChangeParticipants([
-                      ...participants,
-                      {
-                        id: `p-${Date.now()}`,
-                        name: '本人',
-                        gender: '',
-                        year: '1990',
-                        month: '5',
-                        day: '15',
-                        shichenIndex: '',
-                        calendar: 'solar',
-                      },
-                    ])
-                  }
-                >
-                  手动添加
-                </button>
-              </div>
-            </div>
-
-            {participants.length > 0 ? (
-              <div className="almanac-participant-list">
-                {participants.map((p, idx) => {
-                  const shichenLabel =
-                    SHICHEN_OPTIONS.find((o) => o.value === p.shichenIndex)?.label ?? '时辰不详';
-                  const updateItem = (patch: Partial<AlmanacParticipantDraft>) => {
-                    onChangeParticipants(
-                      participants.map((item) => (item.id === p.id ? { ...item, ...patch } : item)),
-                    );
-                  };
-                  return (
-                    <details key={p.id} className="almanac-participant-item" open>
-                      <summary>
-                        <span className="almanac-participant-index">{idx + 1}</span>
-                        <span className="almanac-participant-summary">
-                          <strong>{p.name || `参与人${idx + 1}`}</strong>
-                          <small>
-                            {`${p.calendar === 'lunar' ? '农历' : '公历'} ${p.year}-${p.month}-${
-                              p.day
-                            } · ${shichenLabel}`}
-                          </small>
-                        </span>
-                        <span className="almanac-participant-edit">编辑</span>
-                      </summary>
-                      <div className="almanac-participant-editor">
-                        <div className="form-row-flex">
-                          <LabeledInput
-                            label="称呼"
-                            value={p.name}
-                            placeholder="本人"
-                            onChange={(v) => updateItem({ name: v })}
-                          />
-                          <LabeledSelect
-                            label="历法"
-                            options={[
-                              { value: 'solar', label: '公历' },
-                              { value: 'lunar', label: '农历' },
-                            ]}
-                            value={p.calendar}
-                            onChange={(v) => updateItem({ calendar: v as 'solar' | 'lunar' })}
-                          />
-                        </div>
-                        <div className="form-row-flex has-third-item">
-                          <LabeledInput
-                            label="年"
-                            value={p.year}
-                            placeholder="1990"
-                            onChange={(v) => updateItem({ year: v.replace(/[^\d]/g, '').slice(0, 4) })}
-                          />
-                          <LabeledInput
-                            label="月"
-                            value={p.month}
-                            placeholder="5"
-                            onChange={(v) =>
-                              updateItem({ month: v.replace(/[^\d]/g, '').slice(0, 2) })
-                            }
-                          />
-                          <LabeledInput
-                            label="日"
-                            value={p.day}
-                            placeholder="15"
-                            onChange={(v) => updateItem({ day: v.replace(/[^\d]/g, '').slice(0, 2) })}
-                          />
-                        </div>
-                        <div className="form-row">
-                          <LabeledSelect
-                            label="时辰"
-                            options={SHICHEN_OPTIONS}
-                            value={p.shichenIndex}
-                            onChange={(v) => updateItem({ shichenIndex: v })}
-                          />
-                        </div>
-                        <button
-                          type="button"
-                          className="almanac-participant-remove"
-                          onClick={() =>
-                            onChangeParticipants(participants.filter((item) => item.id !== p.id))
-                          }
-                        >
-                          移除此人
-                        </button>
-                      </div>
-                    </details>
-                  );
-                })}
-              </div>
-            ) : null}
-      </section>
+function ParticipantEditor({ participant, index, update, remove }: {
+  participant: AlmanacParticipantDraft; index: number; update: Change<Partial<AlmanacParticipantDraft>>; remove: () => void;
+}) {
+  const { name, year, month, day, calendar, shichenIndex } = participant;
+  const shichen = SHICHEN_OPTIONS.find(({ value }) => value === shichenIndex)?.label ?? '时辰不详';
+  return <details className="almanac-participant-item border-b border-border last:border-b-0" open>
+    <summary className="flex cursor-pointer list-none items-center gap-2 p-2.5">
+      <span className="almanac-participant-index grid size-7 place-items-center rounded-[9px] bg-[var(--accent-surface)] text-xs font-bold text-primary-deep">{index + 1}</span>
+      <span className="almanac-participant-summary grid min-w-0 flex-1 gap-0.5 text-xs">
+        <strong className="truncate">{name || `参与人${index + 1}`}</strong>
+        <small className="truncate text-muted-foreground">{`${calendar === 'lunar' ? '农历' : '公历'} ${year}-${month}-${day} · ${shichen}`}</small>
+      </span>
+      <span className="almanac-participant-edit text-[11px] text-muted-foreground">编辑</span>
+    </summary>
+    <div className="almanac-participant-editor grid gap-2.5 border-t border-t-border bg-[var(--surface-muted)] p-3">
+      <div className="grid grid-cols-2 gap-2">
+        <LabeledInput label="称呼" value={name} placeholder="本人" onChange={(name) => update({ name })} />
+        <LabeledSelect label="历法" options={CALENDARS} value={calendar} onChange={(calendar) => update({ calendar })} />
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        {DATE_FIELDS.map(([key, label, placeholder]) => <LabeledInput key={key} label={label} value={participant[key]} placeholder={placeholder}
+          onChange={(value) => update({ [key]: value.replace(/[^\d]/g, '').slice(0, key === 'year' ? 4 : 2) })} />)}
+      </div>
+      <div className="form-row">
+        <LabeledSelect label="时辰" options={SHICHEN_OPTIONS} value={shichenIndex}
+          onChange={(shichenIndex) => update({ shichenIndex })} />
+      </div>
+      <StudioButton onClick={remove} className="almanac-participant-remove min-h-7 cursor-pointer justify-self-end border-0 bg-transparent px-[7px] py-[3px] text-[11px] text-muted-foreground hover:text-destructive">
+        移除此人
+      </StudioButton>
     </div>
-  );
+  </details>;
 }

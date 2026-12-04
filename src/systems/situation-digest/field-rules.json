@@ -1,0 +1,69 @@
+{
+  "wuyun": [
+    {"label":"年度运气骨架","any":["annualMovement.name","sitian.name"],"text":"岁运{annualMovement.name}（{annualMovement.element}{annualMovement.strength}），上半年{sitian.name}司天，下半年{zaiquan.name}在泉。"}
+  ],
+  "maya": [
+    {"label":"玛雅主线","all":["composite.compositeKin"],"text":"Kin {kin} {fullName}（{wavespell.nameZh} 第{wavespell.day|?}天）；合盘 Kin {composite.compositeKin} {composite.compositeNode.fullName}。"},
+    {"label":"玛雅主线","none":["composite.compositeKin"],"text":"Kin {kin} {fullName}（{wavespell.nameZh} 第{wavespell.day|?}天）。"}
+  ],
+  "suyao": [
+    {"label":"宿曜主线","all":["synastry.lunarRelation.directionSummary"],"text":"{synastry.lunarRelation.directionSummary}。"},
+    {"label":"宿曜主线","all":["person1.lunarMansion.fullName"],"none":["synastry.lunarRelation.directionSummary"],"text":"农历本命{person1.lunarMansion.fullName}，天文真宿{person1.siderealMansion.fullName}。"}
+  ],
+  "humanDesign": [
+    {"label":"人类图合图骨架","all":["type.nameZh","composite"],"text":"{type.nameZh}({profile.code}) × {composite.person2.type.nameZh}({composite.person2.profile.code})；合图 {composite.centerRatioLabelZh}，电磁通道 {composite.channels.electromagnetic.length|0} 条 / 伴侣 {composite.channels.companionship.length|0} 条 / 妥协 {composite.channels.compromise.length|0} 条。"},
+    {"label":"人类图骨架","all":["type.nameZh"],"none":["composite"],"text":"{type.nameZh}｜{profile.code}｜{authority.nameZh}；已定义通道 {channels}。"}
+  ],
+  "xiaoliuren": [
+    {"label":"三宫落点","all":["primary.name"],"text":"{sequence.month.name} → {sequence.day.name} → 主占「{primary.name}」。"},
+    {"label":"体用定性","all":["evidenceAnalysis.sanGongAnalysis.tiYongRelation"],"text":"{evidenceAnalysis.sanGongAnalysis.tiYongRelation}。"}
+  ],
+  "qimenLifetime": [
+    {"label":"终身盘骨架","all":["baseChart"],"text":"{dun}{baseChart.juShu}局，值符 {baseChart.zhiFu}、值使 {baseChart.zhiShi}。"},
+    {"label":"个人核心落宫","all":["markers"],"text":"{markers}。"}
+  ],
+  "instant": [
+    {"label":"即时盘骨架","any":["basis.localDateTime","summary"],"text":"{basis.localDateTime}｜{summary|已按所选时刻起盘}。"}
+  ],
+  "baziReverse": [
+    {"label":"反推主线","text":"四柱「{pillars}」在 {input.startYear}–{input.endYear} 年间共命中 {candidates.length} 个候选时段。"},
+    {"label":"时间窗口","all":["candidates.length"],"text":"首段起于 {candidates.0.start}；末段止于 {last.end}。"}
+  ],
+  "minglu": [
+    {"label":"八字骨架","all":["bazi.chart.pillars.day.gan","bazi.chart.pillars.month.zhi"],"text":"{bazi.chart.pillars.day.gan}日主生于{bazi.chart.pillars.month.zhi}月（{bazi.chart.strength.status}），主格「{bazi.chart.patternOverview.pattern}」{favorite}。"},
+    {"label":"紫微与星盘","all":["ziwei.natal.soulBranch"],"text":"紫微命宫{ziwei.natal.soulBranch}（{stars}·{ziwei.natal.fiveElementsClass}）{linked}。"},
+    {"label":"八字×紫微结构化核验","all":["baziZiweiCorroboration.crossSystemBalance.incomparable.length"],"text":"因输入或资料不足无法比较，请分别按单盘事实参看。"},
+    {"label":"八字×紫微结构化核验","none":["baziZiweiCorroboration.crossSystemBalance.incomparable.length"],"any":["baziZiweiCorroboration.crossSystemBalance.resonances.length","baziZiweiCorroboration.crossSystemBalance.complements.length","baziZiweiCorroboration.crossSystemBalance.tensions.length"],"text":"检出 {baziZiweiCorroboration.crossSystemBalance.resonances.length|0} 项同向条件、{baziZiweiCorroboration.crossSystemBalance.complements.length|0} 项互补线索、{baziZiweiCorroboration.crossSystemBalance.tensions.length|0} 项冲突/张力（仅限八字×紫微同确切出生时刻，其余体系独立呈现）。"}
+  ],
+  "numberEnergy": [
+    {"label":"磁场主线","all":["pairs.length"],"text":"起首「{pairs.0.span}」{pairs.0.name} → 收口「{last.span}」{last.name}（助益{magneticSummary.supportiveCount|0}/守成{magneticSummary.steadyCount|0}/考验{magneticSummary.challengingCount|0}；主数{primaryIndex}{level}）。"}
+  ],
+  "astrolabe": [
+    {"label":"本命骨架","any":["asc","sun","moon"],"text":"{sect}，{asc}{sun}{moon}。"},
+    {"label":"最紧核心相位","all":["natal"],"text":"{natal}。"},
+    {"label":"当前行运触发","all":["transit"],"text":"{transit}。"}
+  ],
+  "qizheng": [
+    {"label":"命度骨架","text":"命主{ruler}、命度{mingDu.xiu}宿（度主{mingDu.duZhu}）{roles}。"},
+    {"label":"恩难交会","all":["interactions"],"text":"{interactions}。"},
+    {"label":"最紧本命吊照","all":["aspects"],"text":"{aspects}。"}
+  ],
+  "vedic": [
+    {"label":"印占骨架","all":["lagna.signZh"],"text":"上升{lagna.signZh}（{lagna.nakshatra.suyaoZh}），命中格局 {yogas}{dasha}。"}
+  ],
+  "horary": [
+    {"label":"卜卦骨架","all":["asc.formattedDeg"],"text":"上升 {asc.formattedDeg}（1宫主 {querent} ↔ 事体主 {quesited}），月亮{moon}{strictures}。"}
+  ],
+  "housing": [
+    {"label":"{label}","text":"{period.yuan}{period.yun}运 {sitMountain}山{facingMountain}向（{formation}）{combinations}。"}
+  ],
+  "jinkoujue": [
+    {"label":"四位与发用","all":["renYuan","guiShen","jiangShen","diFen"],"text":"人元{renYuan.stem} / 贵神{guiShen.god}({guiShen.branch}) / 将神{jiangShen.stem}{jiangShen.branch} / 地分{diFen.branch}{use}。"},
+    {"label":"触发动象","all":["moves"],"text":"{moves}。"},
+    {"label":"反证提醒","all":["warning"],"text":"{warning}"}
+  ],
+  "chineseName": [
+    {"label":"姓名骨架","all":["analysis"],"text":"「{analysis.surname}{analysis.given}」三才{analysis.sancaiEvidence.combo}{flow}{tone}。"},
+    {"label":"核查要点","all":["analysis","relations"],"text":"谐音{homophones}{fav}{avoid}。"}
+  ]
+}

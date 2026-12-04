@@ -1,0 +1,7 @@
+{
+  "runeLimitations": [
+    "古弗萨克 24 符中 9 枚几何中心对称符文（Gebo/Hagalaz/Nauthiz/Isa/Jera/Eihwaz/Sowilo/Ingwaz/Dagaz）无物理逆位，仅在警示层参考默克位。",
+    "追问一律沿用本次已抽符阵快照，禁止重抽。"
+  ],
+  "suppliedRuneMethods": {"manual":"用户按牌位手工录入","interactive":"界面逐张亲手抽符","random":"随机抽取（沿用已抽符文）"}
+}
