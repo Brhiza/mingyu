@@ -119,7 +119,7 @@ export function LivePromptAiDock({
   }
 
   const inspirationButton = (
-    <button type="button" className="live-dock-inspiration-btn" onClick={() => {
+    <button type="button" className="live-dock-inspiration-btn inline-flex items-center gap-1 whitespace-nowrap" onClick={() => {
       inspirationKey.current = modals.openInspiration({
         method, mode: inferInspirationMode(method), selectedQuestion: question.trim(),
         onSelect: (selected) => {

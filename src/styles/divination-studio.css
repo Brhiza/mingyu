@@ -73,6 +73,8 @@
 .live-dock-guide-trigger, .live-dock-guide-pill, .live-dock-bg-clear {
   @apply cursor-pointer rounded-md border border-border bg-muted px-2 py-1 text-xs;
 }
+.live-dock-guide-trigger { @apply inline-flex items-center gap-2 whitespace-nowrap; }
+.live-dock-guide-trigger-main, .live-dock-guide-trigger-action { @apply inline-flex items-center gap-1 whitespace-nowrap; }
 .live-dock-guide-pill.is-active { @apply border-primary text-primary-strong; }
 .live-dock-guide-field { @apply grid min-w-0 gap-1 text-xs; }
 @layer utilities {
@@ -221,8 +223,8 @@
   .divination-prompt-dock :is(.live-dock-expand-btn, .live-dock-inspiration-btn, .live-dock-starter-btn) {
     @apply bg-ring-soft text-primary-deep;
   }
-  .divination-prompt-dock :is(.live-dock-expand-btn, .live-dock-preview-toggle, .live-dock-bg-toggle) {
-    @apply inline-flex items-center gap-1;
+  .divination-prompt-dock :is(.live-dock-expand-btn, .live-dock-inspiration-btn, .live-dock-starter-btn, .live-dock-preview-toggle, .live-dock-bg-toggle) {
+    @apply inline-flex items-center gap-1 whitespace-nowrap;
   }
   .divination-prompt-dock :is(.live-dock-head, .live-dock-footer, .live-dock-stale-bar) { @apply flex items-center justify-between gap-2; }
   .divination-prompt-dock :is(.live-dock-preview-toggle, .live-dock-bg-toggle, .live-dock-inline-link) {

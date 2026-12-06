@@ -30,7 +30,7 @@ export function FortuneOverview({ scope, fortuneData, selectedCase, onOpenDetail
 
   const renderFocusPair = (compact = false) => {
     if (!ov) return null;
-    const maxItems = compact ? 5 : 6;
+    const maxItems = compact ? 4 : 6;
     const suitableItems = ov.actionGuide.suitable.slice(0, maxItems);
     const cautionItems = ov.actionGuide.caution.slice(0, maxItems);
     return (
@@ -86,31 +86,40 @@ export function FortuneOverview({ scope, fortuneData, selectedCase, onOpenDetail
     const primaryColor = ov.actionGuide.luckyElements.colors[0];
     const swatchHex = resolveLuckySwatchHex(primaryColor, ov.actionGuide.luckyElements.wuxing[0]);
     const bestHour = scope === 'daily' ? ov.actionGuide.luckyElements.hours?.[0] : undefined;
+    const detailsTrigger = (
+      <IconLabelButton icon={FileText} iconClassName="h-3 w-3" decorative variant={null} size={null}
+        onClick={onOpenDetails}
+        className={cn(
+          'inline-flex items-center gap-1 border-0 bg-transparent p-0 text-[11.5px] font-semibold text-[var(--accent-strong)] cursor-pointer hover:underline',
+          bestHour ? 'justify-self-end sm:ml-auto' : 'ml-auto',
+        )}>
+        专业依据
+      </IconLabelButton>
+    );
     return (
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-[var(--border-soft)] bg-[var(--surface-soft)] px-3 py-2 text-[11.5px] sm:px-5">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <span className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
-            <span
-              className="size-2.5 shrink-0 rounded-full border border-[var(--border-contrast)]"
-              style={{ backgroundColor: swatchHex }}
-              aria-hidden="true"
-            />
-            幸运色 <strong className="text-[var(--text-strong)]">{ov.actionGuide.luckyElements.colors.slice(0, 2).join(' / ')}</strong>
-          </span>
+      <div className={cn(
+        'border-t border-[var(--border-soft)] bg-[var(--surface-soft)] px-3 py-2 text-[11.5px] sm:px-5',
+        bestHour
+          ? 'grid grid-cols-2 items-center gap-x-3 gap-y-1.5 sm:flex sm:flex-wrap sm:items-center sm:gap-x-4'
+          : 'flex flex-wrap items-center gap-x-3 gap-y-1 sm:gap-x-4',
+      )}>
+        <span className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
+          <span
+            className="size-2.5 shrink-0 rounded-full border border-[var(--border-contrast)]"
+            style={{ backgroundColor: swatchHex }}
+            aria-hidden="true"
+          />
+          幸运色 <strong className="text-[var(--text-strong)]">{ov.actionGuide.luckyElements.colors.slice(0, 2).join(' / ')}</strong>
+        </span>
+        <span className="text-[var(--text-secondary)]">
+          顺手方向 <strong className="text-[var(--text-strong)]">{ov.actionGuide.luckyElements.directions.slice(0, 2).join(' / ')}</strong>
+        </span>
+        {bestHour ? (
           <span className="text-[var(--text-secondary)]">
-            顺手方向 <strong className="text-[var(--text-strong)]">{ov.actionGuide.luckyElements.directions.slice(0, 2).join(' / ')}</strong>
+            黄金时段 <strong className="font-mono text-[var(--text-strong)]">{bestHour}</strong>
           </span>
-          {bestHour ? (
-            <span className="text-[var(--text-secondary)]">
-              黄金时段 <strong className="font-mono text-[var(--text-strong)]">{bestHour}</strong>
-            </span>
-          ) : null}
-        </div>
-        <IconLabelButton icon={FileText} iconClassName="h-3 w-3" decorative variant={null} size={null}
-          onClick={onOpenDetails}
-          className="inline-flex items-center gap-1 border-0 bg-transparent p-0 text-[11.5px] font-semibold text-[var(--accent-strong)] cursor-pointer hover:underline">
-          专业依据
-        </IconLabelButton>
+        ) : null}
+        {detailsTrigger}
       </div>
     );
   };

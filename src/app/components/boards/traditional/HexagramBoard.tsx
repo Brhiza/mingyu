@@ -205,14 +205,29 @@ function LiuyaoChart({ data }: { data: LiuyaoSingle }) {
               <small className="text-primary-strong">{positionName(pos)}{yao.isChanging === true && (yang || asString(yao.changeType)?.includes('阳') ? ' ○' : ' ×')}</small>
             </button>;
           } },
-          { id: 'state', heading: '旺衰 / 神态', cell: (yao) => <TagList className="flex flex-wrap gap-0.5"
-            tagClassName="rounded px-0.5 text-[0.66rem]" tags={[
-              { text: [asString(yao.seasonState), asString(yao.shiErGong) ?? asString(yao.dayLifeStage)].filter(Boolean).join(' · ') },
+          { id: 'state', heading: '旺衰 / 神态', cell: (yao) => {
+            const stateSummary = [asString(yao.seasonState), asString(yao.shiErGong) ?? asString(yao.dayLifeStage)]
+              .filter(Boolean)
+              .join('·');
+            const statusTags = [
               ...yaoTags(yao),
-              ...[yao.isDayClash === true && yao.isDayBreak !== true && yao.isHiddenMove !== true && '日冲',
+              ...[
+                yao.isDayClash === true && yao.isDayBreak !== true && yao.isHiddenMove !== true && '日冲',
                 yao.isRiMu === true ? '日墓' : yao.isDongMu === true && '动墓',
-                spirit?.branch && spiritPos === asNumber(yao.position) && '身'].filter(Boolean).map((text) => ({ text: String(text) })),
-            ]} /> },
+                spirit?.branch && spiritPos === asNumber(yao.position) && '身',
+              ].filter(Boolean).map((text) => ({ text: String(text) })),
+            ];
+            return <div className="grid gap-0.5 justify-items-start">
+              {stateSummary ? (
+                <span className="text-[0.66rem] leading-tight text-content-secondary whitespace-nowrap">
+                  {stateSummary}
+                </span>
+              ) : null}
+              {statusTags.length ? (
+                <TagList className="flex flex-wrap gap-0.5" tagClassName="rounded px-0.5 text-[0.66rem]" tags={statusTags} />
+              ) : null}
+            </div>;
+          } },
           ...changedColumns,
         ]} />
     </div>

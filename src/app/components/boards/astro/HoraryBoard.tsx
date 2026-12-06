@@ -201,9 +201,9 @@ export function HoraryBoard({ method, data, result }: BoardComponentProps) {
               ['先天 / 后天尊贵', ([, st]) => st.dignities?.length ? `${st.dignities.join(' · ')}（${st.dignityBreakdown?.total ?? 0}分）` : `${st.dignityBreakdown?.total ?? 0}分`],
             ]} />
         </AstroSection>
-        <div className="horary-terms flex flex-wrap gap-1.5">
+        <div className="horary-terms grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap">
           {['日生夜生', '映点与反映点', '灼伤与日光掩蔽', '互容与接纳'].map((label) => (
-            <TermTrigger key={label} label={label} query={label} fallback={{ category: '西占与星曜' }} />
+            <TermTrigger key={label} label={label} query={label} className="justify-center" fallback={{ category: '西占与星曜' }} />
           ))}
         </div>
       </div>

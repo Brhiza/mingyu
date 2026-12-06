@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ResultMobileDock } from '../../src/app/components/shared/ResultMobileDock';
+import { PromptContextDrawer } from '../../src/app/components/shared/PromptContextDrawer';
+import { DEFAULT_SUPPLEMENTARY_VALUES } from '../../src/web/workspace/supplementary-info';
 
 describe('mobile divination dock & CSS layer precedence', () => {
   it('live 模式底栏抬高至主导航上方并提升层级，非 live 模式贴底显示', () => {
@@ -75,5 +77,33 @@ describe('mobile divination dock & CSS layer precedence', () => {
       true,
       'general .workspace-ui-form-actions.is-sticky-mobile rule should stay before @layer utilities',
     );
+  });
+
+  it('图标按钮使用 inline-flex 同行排布，移动端分段控件禁止孤立换行', () => {
+    const drawerHtml = renderToStaticMarkup(
+      createElement(PromptContextDrawer, {
+        values: DEFAULT_SUPPLEMENTARY_VALUES,
+        onChange: () => {},
+        open: false,
+        onToggle: () => {},
+      }),
+    );
+
+    assert.match(drawerHtml, /class="live-dock-guide-trigger inline-flex\b/);
+    assert.match(drawerHtml, /class="live-dock-guide-trigger-main inline-flex\b/);
+    assert.match(drawerHtml, /class="live-dock-guide-trigger-action inline-flex\b/);
+
+    const studioCss = readFileSync(join(process.cwd(), 'src/styles/divination-studio.css'), 'utf8');
+    assert.match(studioCss, /\.live-dock-guide-trigger\s*\{\s*@apply inline-flex\b/);
+    assert.match(
+      studioCss,
+      /\.divination-prompt-dock\s*:is\([^)]*\.live-dock-inspiration-btn[^)]*\.live-dock-starter-btn[^)]*\)\s*\{\s*@apply inline-flex\b/,
+    );
+
+    const appCss = readFileSync(join(process.cwd(), 'src/styles/app.css'), 'utf8');
+    const segmentedBlock = appCss.match(/@media\s*\(max-width:\s*768px\)\s*\{[\s\S]*?\.workspace-ui-segmented[\s\S]*?\n\s*\}/)?.[0] ?? '';
+    assert.ok(segmentedBlock.includes('flex-nowrap'), 'mobile .workspace-ui-segmented must use flex-nowrap');
+    assert.ok(segmentedBlock.includes('overflow-x-auto'), 'mobile .workspace-ui-segmented must allow horizontal overflow');
+    assert.equal(segmentedBlock.includes('flex-wrap'), false, 'mobile .workspace-ui-segmented must not wrap into orphan rows');
   });
 });

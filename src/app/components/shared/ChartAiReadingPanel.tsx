@@ -214,7 +214,7 @@ export function ChartAiReadingPanel({
 
   const start = (
     <button id={isResult ? 'ai-start' : undefined} type="button"
-      className={isResult ? `ai-starter-pill inline-flex items-center gap-1.5 py-1.5 px-3.25 rounded-full border border-border-contrast bg-[var(--accent-soft)] text-primary-deep text-[12px] font-bold cursor-pointer [transition:border-color_0.15s_ease,_transform_0.15s_ease] enabled:hover:border-primary-strong enabled:hover:-translate-y-px disabled:opacity-50 disabled:cursor-not-allowed` : 'live-dock-starter-btn'}
+      className={isResult ? `ai-starter-pill inline-flex items-center gap-1.5 py-1.5 px-3.25 rounded-full border border-border-contrast bg-[var(--accent-soft)] text-primary-deep text-[12px] font-bold cursor-pointer [transition:border-color_0.15s_ease,_transform_0.15s_ease] enabled:hover:border-primary-strong enabled:hover:-translate-y-px disabled:opacity-50 disabled:cursor-not-allowed` : 'live-dock-starter-btn inline-flex items-center gap-1 whitespace-nowrap'}
       disabled={!ready || isStreaming}
       onClick={() => ask(isResult ? undefined : '请结合当前盘面做一次整体解读', true)}>
       <Sparkles size={14} aria-hidden="true" />

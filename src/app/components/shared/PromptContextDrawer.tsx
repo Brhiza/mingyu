@@ -45,20 +45,20 @@ export function PromptContextDrawer({
         <button
           type="button"
           className={cn(
-            'live-dock-guide-trigger',
+            'live-dock-guide-trigger inline-flex items-center gap-2 whitespace-nowrap',
             open && 'is-open',
             filledCount > 0 && 'has-filled',
           )}
           aria-expanded={open}
           onClick={onToggle}
         >
-          <span className="live-dock-guide-trigger-main">
+          <span className="live-dock-guide-trigger-main inline-flex items-center gap-1.5">
             <span className="live-dock-guide-trigger-label">补充背景</span>
             {filledCount > 0 ? (
               <span className="live-dock-guide-count">{`已补 ${filledCount} 项`}</span>
             ) : null}
           </span>
-          <span className="live-dock-guide-trigger-action">
+          <span className="live-dock-guide-trigger-action inline-flex items-center gap-0.5">
             <span>{open ? '收起' : '展开'}</span>
             {open ? (
               <ChevronUp size={14} aria-hidden="true" />

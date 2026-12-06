@@ -339,10 +339,10 @@
     .workspace-topbar-action-btn { @apply py-0 [padding-inline:7px]; }
   }
   @media (max-width: 768px) {
-    .workspace-ui-segmented { @apply flex-wrap gap-1 overflow-x-visible; }
+    .workspace-ui-segmented { @apply flex-nowrap gap-0.5 overflow-x-auto scrollbar-none; }
     .workspace-ui-segmented-indicator { @apply hidden; }
-    .workspace-ui-segmented-item { @apply flex-auto; }
-    .workspace-ui-segmented-item.is-active { @apply bg-accent text-accent-foreground shadow-[none]; }
+    .workspace-ui-segmented-item, .workspace-ui-segmented-option { @apply [flex:1_0_auto] py-1 px-2 text-[12px]; }
+    .workspace-ui-segmented-item.is-active, .workspace-ui-segmented-option.is-active { @apply bg-accent text-accent-foreground shadow-[none]; }
   }
   @media (max-width: 700px) {
     .culture-grid-list { @apply grid-cols-3; }
