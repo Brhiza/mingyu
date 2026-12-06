@@ -1,0 +1,79 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ResultMobileDock } from '../../src/app/components/shared/ResultMobileDock';
+
+describe('mobile divination dock & CSS layer precedence', () => {
+  it('live 模式底栏抬高至主导航上方并提升层级，非 live 模式贴底显示', () => {
+    const liveHtml = renderToStaticMarkup(
+      createElement(ResultMobileDock, {
+        live: true,
+        assistantOpen: false,
+        assistantLabel: '提示词',
+        onSelect: () => {},
+        action: createElement('button', { type: 'button' }, '复制提示词'),
+      }),
+    );
+
+    assert.match(liveHtml, /\blive-divination-mobile-dock\b/);
+    assert.ok(liveHtml.includes('bottom-[calc(52px+env(safe-area-inset-bottom,0px))]'));
+    assert.match(liveHtml, /\bz-880\b/);
+    assert.match(liveHtml, /\bpb-2\b/);
+    assert.doesNotMatch(liveHtml, /\bbottom-0\b/);
+    assert.doesNotMatch(liveHtml, /\bz-820\b/);
+
+    const resultHtml = renderToStaticMarkup(
+      createElement(ResultMobileDock, {
+        assistantOpen: false,
+        assistantLabel: '提示词',
+        onSelect: () => {},
+        action: createElement('button', { type: 'button' }, '复制提示词'),
+      }),
+    );
+
+    assert.doesNotMatch(resultHtml, /\blive-divination-mobile-dock\b/);
+    assert.match(resultHtml, /\bbottom-0\b/);
+    assert.match(resultHtml, /\bz-820\b/);
+    assert.ok(resultHtml.includes('pb-[calc(8px+env(safe-area-inset-bottom,0px))]'));
+  });
+
+  it('app.css 中的移动端占卜底栏、操作栏、提示词切页与留白规则位于 @layer utilities 而非 @layer components.base', () => {
+    const css = readFileSync(join(process.cwd(), 'src/styles/app.css'), 'utf8');
+    const utilitiesMarker = '@layer utilities {';
+    const utilitiesStart = css.indexOf(utilitiesMarker);
+    assert.notEqual(utilitiesStart, -1, 'app.css must contain @layer utilities');
+
+    const beforeUtilities = css.slice(0, utilitiesStart);
+    const insideUtilities = css.slice(utilitiesStart);
+
+    const migratedSelectors = [
+      '.live-divination-mobile-dock',
+      '.ritual-stage-actions.is-mobile-action-dock',
+      '.live-prompt-dock.is-mobile-active',
+      '.workspace-main:not(.is-home):has(.workspace-divination-page) .workspace-page',
+    ];
+
+    for (const selector of migratedSelectors) {
+      assert.equal(
+        beforeUtilities.includes(selector),
+        false,
+        `${selector} must not remain before @layer utilities`,
+      );
+      assert.equal(
+        insideUtilities.includes(selector),
+        true,
+        `${selector} must be placed inside @layer utilities`,
+      );
+    }
+
+    // .workspace-ui-form-actions.is-sticky-mobile (通用表单) 需留在 @layer components.base，以免覆盖 ChartInputView 的 static 类
+    assert.equal(
+      beforeUtilities.includes('.workspace-ui-form-actions.is-sticky-mobile {'),
+      true,
+      'general .workspace-ui-form-actions.is-sticky-mobile rule should stay before @layer utilities',
+    );
+  });
+});

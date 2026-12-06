@@ -7,8 +7,10 @@ export function ResultMobileDock({ assistantOpen, assistantLabel, onSelect, acti
   assistantOpen: boolean; assistantLabel: string; onSelect: (open: boolean) => void; action: ReactNode; live?: boolean;
 }) {
   return <div className={cn(
-    'workspace-result-mobile-dock fixed inset-x-0 bottom-0 z-820 flex items-center justify-between gap-2.5 border-t border-border bg-popover/92 px-3 pt-2 pb-[calc(8px+env(safe-area-inset-bottom,0px))] shadow-lg backdrop-blur-xl min-[680px]:hidden',
-    live && 'live-divination-mobile-dock',
+    'workspace-result-mobile-dock fixed inset-x-0 flex items-center justify-between gap-2.5 border-t border-border bg-popover/92 px-3 pt-2 shadow-lg backdrop-blur-xl min-[680px]:hidden',
+    live
+      ? 'live-divination-mobile-dock bottom-[calc(52px+env(safe-area-inset-bottom,0px))] z-880 pb-2'
+      : 'bottom-0 z-820 pb-[calc(8px+env(safe-area-inset-bottom,0px))]',
   )} data-testid={live ? 'divination-mobile-dock' : undefined}>
     <div className="workspace-result-mobile-dock-seg inline-flex flex-none items-center gap-0.5 rounded-lg border border-border bg-muted p-0.75"
       role="tablist" aria-label="盘面与提示词切换">
