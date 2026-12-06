@@ -1,6 +1,6 @@
 import { IconLabelButton } from '../components/shared/IconLabelButton';
 import * as React from 'react';
-import { ArrowUpRight, Bot, Check, Copy, Eye, Loader2, X } from 'lucide-react';
+import { ArrowDown, ArrowUpRight, Bot, Check, Copy, Eye, Loader2, X } from 'lucide-react';
 import type { AgentChatSession, AgentToolTrace } from '../../web/web-agent';
 import { Button } from '../../components/ui/index';
 import { cn } from '../../lib/utils';
@@ -109,19 +109,41 @@ export function AgentChatMessages({
   handleCopy: (id: string, text: string) => Promise<void>;
   copiedMsgId: string | null;
 }) {
+  const [showScrollBottom, setShowScrollBottom] = React.useState(false);
+
+  React.useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) {
+      setShowScrollBottom(false);
+      return;
+    }
+    const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    setShowScrollBottom(!near && el.scrollHeight > el.clientHeight + 120);
+  }, [scrollRef, session.id, session.messages.length]);
+
   return (
     <div
-      ref={scrollRef}
-      onScroll={({ currentTarget: el }) => {
-        nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-      }}
       className={cn(
-        'flex flex-col gap-5 px-1 py-2',
+        'relative flex w-full min-w-0 flex-col',
         isHomeHero
-          ? 'min-[680px]:max-h-[460px] min-[680px]:min-h-[120px] min-[680px]:overflow-y-auto min-[820px]:max-h-none min-[820px]:min-h-0 min-[820px]:flex-1 min-[820px]:overscroll-contain scroll-mb-40'
-          : 'min-h-0 flex-1 overflow-y-auto overscroll-contain',
+          ? 'min-[820px]:min-h-0 min-[820px]:flex-1'
+          : 'min-h-0 flex-1',
       )}
     >
+      <div
+        ref={scrollRef}
+        onScroll={({ currentTarget: el }) => {
+          const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          nearBottomRef.current = near;
+          setShowScrollBottom(!near && el.scrollHeight > el.clientHeight + 120);
+        }}
+        className={cn(
+          'ws-scroll-fade-y ws-scrollbar-subtle flex flex-col gap-5 px-1 py-2',
+          isHomeHero
+            ? 'min-[680px]:max-h-[460px] min-[680px]:min-h-[120px] min-[680px]:overflow-y-auto min-[820px]:max-h-none min-[820px]:min-h-0 min-[820px]:flex-1 min-[820px]:overscroll-contain scroll-mb-40'
+            : 'min-h-0 flex-1 overflow-y-auto overscroll-contain',
+        )}
+      >
       {!hasMessages && !isHomeHero ? (
         <div className="my-auto flex flex-col items-center justify-center gap-2 py-8 text-center">
           {brandSeal ?? (
@@ -212,6 +234,23 @@ export function AgentChatMessages({
           );
         })
       )}
+      </div>
+      {showScrollBottom ? (
+        <button
+          type="button"
+          aria-label="回到底部"
+          onClick={() => {
+            const el = scrollRef.current;
+            if (!el) return;
+            nearBottomRef.current = true;
+            setShowScrollBottom(false);
+            el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+          }}
+          className="ws-fade-in absolute bottom-3 left-1/2 z-10 inline-flex size-8 -translate-x-1/2 cursor-pointer items-center justify-center rounded-full border border-[var(--border-strong)] bg-[color-mix(in_srgb,var(--surface-elevated-strong)_88%,transparent)] text-[var(--text-primary)] backdrop-blur-md [box-shadow:var(--surface-highlight-inset),var(--shadow-md)] transition-colors hover:border-[var(--border-contrast)] hover:text-[var(--accent-strong)]"
+        >
+          <ArrowDown className="size-4" aria-hidden="true" />
+        </button>
+      ) : null}
     </div>
   );
 }

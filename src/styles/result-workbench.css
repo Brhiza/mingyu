@@ -108,7 +108,4 @@
   @media (min-width: 680px) and (max-width: 1023px) {
     .result-assistant-layer.is-active:has(.wb-detail-sheet.is-open) { z-index: 1100; }
   }
-  @media (max-width: 1023px) {
-    .result-navigation-tabs { mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent); }
-  }
 }

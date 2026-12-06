@@ -204,7 +204,7 @@ export function ChartInputView({
           {!isCompatibilityMode && personalCases.length > 0 && onOpenCaseChart ? (
             <div
               data-testid="chart-quick-cases"
-              className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none"
+              className="ws-scroll-fade-x ws-scroll-fade-sm flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none"
               aria-label="已存档案直出排盘"
             >
               <span className="shrink-0 text-[11.5px] font-semibold text-[var(--text-muted)]">

@@ -66,7 +66,7 @@
   .board-view[hidden] { @apply hidden; }
   .compat-overview-board-shell { @apply min-w-0 wrap-anywhere; }
   .compat-overview-toggles {
-    @apply flex min-w-0 gap-1.5 overflow-x-auto overscroll-x-contain px-0.5 pt-0.5 pb-[5px] [scrollbar-width:thin];
+    @apply flex min-w-0 gap-1.5 overflow-x-auto overscroll-x-contain px-0.5 pt-0.5 pb-[5px] scrollbar-none;
   }
   .compat-overview-grid {
     @apply grid grid-cols-[repeat(auto-fit,minmax(min(100%,250px),1fr))] gap-[10px];

@@ -35,7 +35,7 @@ export function SegmentedTabs<T extends string = string>({
       role="tablist"
       aria-label={ariaLabel}
       className={cn(
-        'inline-flex w-fit justify-self-start self-start min-w-0 max-w-full items-center gap-1 overflow-x-auto rounded-[11px] bg-[var(--state-idle-surface)] p-[3px] [scrollbar-width:none]',
+        'ws-scroll-fade-x ws-scroll-fade-sm inline-flex w-fit justify-self-start self-start min-w-0 max-w-full items-center gap-1 overflow-x-auto rounded-[11px] bg-[var(--state-idle-surface)] p-[3px] [scrollbar-width:none]',
         fullWidthOnMobile && 'max-md:w-full',
         className,
       )}

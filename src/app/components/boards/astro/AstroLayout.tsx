@@ -5,7 +5,7 @@ import { DataTable, DetailSection, KvGrid } from '../shared/BoardLayout';
 export const PANEL = 'grid min-w-0 content-start gap-2 rounded-lg border border-border bg-card p-3';
 export const SPLIT = 'grid min-w-0 items-start gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))]';
 export const CHOICE = 'cursor-pointer rounded-md border border-border bg-muted px-2 py-1 text-xs hover:bg-hover aria-pressed:border-border-contrast aria-pressed:bg-ring-soft aria-pressed:text-primary-strong';
-export const STRIP = 'flex min-w-0 gap-1 overflow-x-auto overscroll-x-contain py-0.5 [scrollbar-width:thin]';
+export const STRIP = 'ws-scroll-fade-x ws-scroll-fade-sm flex min-w-0 gap-1 overflow-x-auto overscroll-x-contain py-0.5 scrollbar-none';
 export const STRIP_BUTTON = `${CHOICE} board-astro-strip-choice grid shrink-0 justify-items-center gap-0.5 min-w-16 tabular-nums`;
 
 type Choice<T> = { value: T; label: ReactNode; controls?: string; data?: Record<`data-${string}`, string> };

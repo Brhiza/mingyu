@@ -89,6 +89,9 @@
   --motion-slow: 260ms;
   --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --scrollbar-thumb: rgba(92, 82, 70, 0.34);
+  --scrollbar-thumb-hover: rgba(92, 82, 70, 0.52);
+  --surface-highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.65);
 
   color: var(--text-primary);
   background:
@@ -151,6 +154,9 @@
   --shadow-card: 0 10px 28px rgba(0, 0, 0, 0.24);
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.48);
   --backdrop-scrim: rgba(10, 9, 8, 0.7);
+  --scrollbar-thumb: rgba(205, 192, 174, 0.30);
+  --scrollbar-thumb-hover: rgba(205, 192, 174, 0.48);
+  --surface-highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 :root[data-theme='dark'] { @apply dark-palette-blossom; }
 

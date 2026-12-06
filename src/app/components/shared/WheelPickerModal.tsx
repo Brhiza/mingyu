@@ -210,7 +210,7 @@ export function WheelPickerModal({
               ref={(el) => {
                 colRefs.current[colIdx] = el;
               }}
-              className={`ui-picker-column min-w-0 h-55 overflow-y-auto overflow-x-hidden [overscroll-behavior:contain] [scroll-snap-type:y_mandatory] scrollbar-none [touch-action:pan-y]`}
+              className={`ui-picker-column min-w-0 h-55 overflow-y-auto overflow-x-hidden [overscroll-behavior:contain] [scroll-snap-type:y_mandatory] scrollbar-none [touch-action:pan-y] [mask-image:linear-gradient(to_bottom,transparent_0%,#000_26%,#000_74%,transparent_100%)]`}
               style={{ flex: column.flex ?? 1 }}
               role="listbox"
               aria-label={column.label}

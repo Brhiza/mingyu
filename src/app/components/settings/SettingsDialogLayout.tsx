@@ -41,7 +41,7 @@ export function renderSettingsDialog({ open, saving, activePage, onPageChange, o
         </DialogHeader>
         {saveError && <p role="alert" className="px-4 pb-2 text-sm text-destructive">{saveError}</p>}
         <div className="flex min-h-0 flex-1 flex-col min-[680px]:flex-row" inert={saving}>
-          <nav aria-label="设置分页" className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border bg-muted p-2 scrollbar-none min-[680px]:w-43 min-[680px]:flex-col min-[680px]:items-stretch min-[680px]:border-r min-[680px]:border-b-0 min-[680px]:p-3">
+          <nav aria-label="设置分页" className="ws-scroll-fade-x ws-scroll-fade-sm flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border bg-muted p-2 scrollbar-none min-[680px]:w-43 min-[680px]:flex-col min-[680px]:items-stretch min-[680px]:border-r min-[680px]:border-b-0 min-[680px]:p-3">
             {SETTINGS_PAGES.map(({ id, label, icon: Icon }) => (
               <Button key={id} type="button" variant={id === activePage ? 'pillActive' : 'ghost'} size="sm"
                 className="shrink-0 justify-start rounded-xl min-[680px]:h-10"
@@ -50,7 +50,7 @@ export function renderSettingsDialog({ open, saving, activePage, onPageChange, o
               </Button>
             ))}
           </nav>
-          <div ref={contentScrollRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pt-4 pb-[calc(28px+env(safe-area-inset-bottom,0px))] min-[680px]:px-6 min-[680px]:pb-6">
+          <div ref={contentScrollRef} className="ws-scroll-fade-y ws-scroll-fade-sm ws-scrollbar-subtle min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pt-4 pb-[calc(28px+env(safe-area-inset-bottom,0px))] min-[680px]:px-6 min-[680px]:pb-6">
             {content}
           </div>
         </div>

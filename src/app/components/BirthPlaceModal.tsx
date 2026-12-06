@@ -26,7 +26,7 @@ function PlaceColumn<Item extends { id: string; label: string }>({ label, option
   return (
     <div className="flex h-[min(300px,42dvh)] min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-muted">
       <strong className="shrink-0 border-b border-border bg-card px-3 py-2 text-xs text-muted-foreground">{label}</strong>
-      <div className="flex-1 overflow-y-auto p-1">
+      <div className="ws-scroll-fade-y ws-scroll-fade-sm ws-scrollbar-subtle flex-1 overflow-y-auto p-1">
         {options.map(item => (
           <button key={item.id} type="button" data-selected={item.id === selected ? 'true' : undefined}
             className="block w-full cursor-pointer rounded-lg px-2.5 py-1.5 text-left text-xs text-card-foreground hover:bg-hover data-[selected=true]:bg-accent data-[selected=true]:font-bold data-[selected=true]:text-accent-foreground"
@@ -144,7 +144,7 @@ export function BirthPlaceModal({ session }: { session: PlaceModalSession }) {
           </div>
 
           {searchQuery.trim() ? (
-            <div className="max-h-[320px] overflow-y-auto rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] p-2">
+            <div className="ws-scroll-fade-y ws-scroll-fade-sm ws-scrollbar-subtle max-h-[320px] overflow-y-auto rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] p-2">
               {filteredResults.length === 0 ? (
                 <div className="py-10 text-center text-xs text-[var(--text-muted)]">
                   未找到匹配地区

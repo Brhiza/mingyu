@@ -1,6 +1,30 @@
 @import "./tailwind.css";
 @import "./tokens.css";
 
+@property --ws-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --ws-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes ws-reveal-fade-start {
+  to {
+    --ws-fade-start: var(--ws-fade-size);
+  }
+}
+
+@keyframes ws-hide-fade-end {
+  from {
+    --ws-fade-end: var(--ws-fade-size);
+  }
+}
+
 /* Shared controls and compatibility styles for the board and utility packages. */
 @layer components.base {
   *, *::before, *::after {
@@ -40,9 +64,6 @@
     background: linear-gradient( 100deg, var(--surface-muted), color-mix(in srgb, var(--accent-soft) 72%, var(--surface-elevated-strong)), var(--surface-muted) );
     @apply [background-size:220%_100%] [animation:ws-skeleton-pulse_1.35s_ease-in-out_infinite];
   }
-  @media (prefers-reduced-motion: reduce) {
-    .ws-skeleton-block { @apply [animation:none]; }
-  }
   @keyframes ws-view-enter {
     from { opacity: 0; translate: 0 6px; }
     to { opacity: 1; translate: 0 0; }
@@ -77,20 +98,117 @@
   }
   .ws-app-push { @apply [animation:ws-app-push_var(--motion-base)_var(--ease-enter)_backwards]; }
   @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
-      animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
-      scroll-behavior: auto !important;
+    html { scroll-behavior: auto; }
+    .ws-fade-in,
+    .ws-dialog-in,
+    .ws-drawer-in,
+    .ws-app-push,
+    .ws-view-enter,
+    .ws-skeleton-block,
+    .ui-custom-select-menu,
+    .ui-toast-item {
+      animation: none !important;
     }
-    .ws-skeleton-block { @apply [animation:none] bg-muted; }
+    .ws-skeleton-block { @apply bg-muted; }
   }
   .ws-fade-in { @apply [animation:ws-fade-in_var(--motion-fast)_var(--ease-standard)_backwards]; }
   .ws-dialog-in { @apply [animation:ws-dialog-in_var(--motion-base)_var(--ease-enter)_backwards]; }
   .ws-drawer-in { @apply [animation:ws-drawer-in_var(--motion-slow)_var(--ease-enter)_backwards]; }
+
+  .ws-scroll-fade-y,
+  .ws-scroll-fade-x,
+  .ui-custom-select-sheet-list {
+    --ws-fade-size: 28px;
+  }
+  .ws-scroll-fade-sm,
+  .ui-custom-select-sheet-list {
+    --ws-fade-size: 18px;
+  }
+  .ws-scroll-fade-lg {
+    --ws-fade-size: 36px;
+  }
+  .ws-scroll-fade-y,
+  .ui-custom-select-sheet-list {
+    scroll-padding-block: var(--ws-fade-size);
+    mask:
+      linear-gradient(#000, #000) no-clip subtract,
+      linear-gradient(to bottom, #000, transparent) 0 0 / 100% var(--ws-fade-start) no-repeat no-clip,
+      linear-gradient(to bottom, transparent, #000) 0 100% / 100% var(--ws-fade-end) no-repeat no-clip;
+    animation: ws-reveal-fade-start linear both, ws-hide-fade-end linear both;
+    animation-timeline: scroll(self block);
+    animation-range: 0 var(--ws-fade-size), calc(100% - var(--ws-fade-size)) 100%;
+  }
+  .ws-scroll-fade-x {
+    --ws-fade-dir: right;
+    --ws-fade-start-pos: 0;
+    --ws-fade-end-pos: 100%;
+    scroll-padding-inline: var(--ws-fade-size);
+    mask:
+      linear-gradient(#000, #000) no-clip subtract,
+      linear-gradient(to var(--ws-fade-dir), #000, transparent) var(--ws-fade-start-pos) 0 / var(--ws-fade-start) 100% no-repeat no-clip,
+      linear-gradient(to var(--ws-fade-dir), transparent, #000) var(--ws-fade-end-pos) 0 / var(--ws-fade-end) 100% no-repeat no-clip;
+    animation: ws-reveal-fade-start linear both, ws-hide-fade-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 var(--ws-fade-size), calc(100% - var(--ws-fade-size)) 100%;
+  }
+  .ws-scroll-fade-x:dir(rtl) {
+    --ws-fade-dir: left;
+    --ws-fade-start-pos: 100%;
+    --ws-fade-end-pos: 0;
+  }
+  @supports not (animation-timeline: scroll()) {
+    .ws-scroll-fade-y,
+    .ws-scroll-fade-x,
+    .ui-custom-select-sheet-list {
+      transition: --ws-fade-start 160ms ease, --ws-fade-end 160ms ease;
+    }
+    .ws-scroll-fade-y.is-fade-start,
+    .ws-scroll-fade-x.is-fade-start,
+    .ui-custom-select-sheet-list.is-fade-start {
+      --ws-fade-start: var(--ws-fade-size);
+    }
+    .ws-scroll-fade-y.is-fade-end,
+    .ws-scroll-fade-x.is-fade-end,
+    .ui-custom-select-sheet-list.is-fade-end {
+      --ws-fade-end: var(--ws-fade-size);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ws-scrollbar-subtle,
+    .ui-custom-select-menu {
+      -ms-overflow-style: auto;
+      scrollbar-width: thin;
+      scrollbar-color: var(--scrollbar-thumb) transparent;
+    }
+    @supports not (scrollbar-color: auto) {
+      .ws-scrollbar-subtle,
+      .ui-custom-select-menu {
+        scrollbar-width: auto;
+      }
+      .ws-scrollbar-subtle::-webkit-scrollbar,
+      .ui-custom-select-menu::-webkit-scrollbar {
+        display: block;
+        width: 6px;
+        height: 6px;
+      }
+      .ws-scrollbar-subtle::-webkit-scrollbar-track,
+      .ui-custom-select-menu::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      .ws-scrollbar-subtle::-webkit-scrollbar-thumb,
+      .ui-custom-select-menu::-webkit-scrollbar-thumb {
+        border-radius: 999px;
+        background: var(--scrollbar-thumb);
+      }
+      .ws-scrollbar-subtle::-webkit-scrollbar-thumb:hover,
+      .ui-custom-select-menu::-webkit-scrollbar-thumb:hover {
+        background: var(--scrollbar-thumb-hover);
+      }
+    }
+  }
   .workspace-brand-seal { @apply w-10 h-10 grid place-items-center flex-none border-0 rounded-[12px] [background:linear-gradient(145deg,_var(--accent)_0%,_var(--accent-strong)_100%)] text-primary-foreground font-sans font-extrabold tracking-[0.02em] shadow-[0_4px_14px_var(--accent-soft-strong)]; }
   .workspace-brand-seal.is-skin-logo { @apply p-0 overflow-hidden bg-transparent shadow-[0_3px_10px_var(--accent-soft-strong)]; }
-  .workspace-ui-surface { @apply min-w-0 p-4 border border-border rounded-[14px] bg-card shadow-[var(--shadow-card)]; }
+  .workspace-ui-surface { @apply min-w-0 p-4 border border-border rounded-[14px] bg-card [box-shadow:var(--surface-highlight-inset),var(--shadow-card)]; }
   .workspace-ui-surface.is-flat { box-shadow: none; }
   .workspace-ui-surface.is-plain { @apply p-0 border-0 rounded-none bg-transparent shadow-none; }
   .workspace-ui-surface.is-compact { @apply p-3 rounded-[13px]; }
@@ -213,8 +331,7 @@
   .ui-custom-select-value.is-placeholder { @apply text-subtle-foreground; }
   .ui-custom-select-chevron { @apply w-3.5 h-3.5 shrink-0 text-muted-foreground [transition:transform_0.18s_cubic-bezier(0.22,_1,_0.36,_1)]; }
   .ui-custom-select-trigger.is-open .ui-custom-select-chevron { @apply [transform:rotate(180deg)] text-primary-strong; }
-  .ui-custom-select-menu { @apply z-2200 box-border p-1 rounded-[12px] border border-border bg-popover text-foreground shadow-[var(--shadow-lg)] overflow-y-auto [overscroll-behavior:contain] scrollbar-none [animation:ui-select-pop_0.14s_cubic-bezier(0.22,_1,_0.36,_1)]; }
-  .ui-custom-select-menu::-webkit-scrollbar { @apply hidden; }
+  .ui-custom-select-menu { @apply z-2200 box-border p-1 rounded-[12px] border border-border bg-popover text-foreground [box-shadow:var(--surface-highlight-inset),var(--shadow-lg)] overflow-y-auto [overscroll-behavior:contain] [animation:ui-select-pop_0.14s_cubic-bezier(0.22,_1,_0.36,_1)]; }
   @keyframes ui-select-pop {
     from { opacity: 0; transform: translateY(-3px) scale(0.985); }
     to { opacity: 1; transform: translateY(0) scale(1); }
@@ -252,7 +369,7 @@
   .ui-slider::-moz-range-progress, #v2-workspace-root input[type='range']::-moz-range-progress { @apply h-[5px] rounded-full bg-primary-strong; }
   .ui-slider::-moz-range-thumb, #v2-workspace-root input[type='range']::-moz-range-thumb { @apply w-4 h-4 rounded-full border-[2px] border-popover bg-primary-strong shadow-[0_1px_4px_rgba(0,_0,_0,_0.22)]; }
   .ui-toast-stack { @apply fixed top-17 right-4 z-2400 flex flex-col gap-2 w-[min(340px,_calc(100vw_-_24px))] pointer-events-none; }
-  .ui-toast-item { @apply pointer-events-auto flex items-center gap-2 py-2.5 px-3 rounded-[12px] border border-border bg-popover text-foreground text-[12.5px] font-semibold shadow-[var(--shadow-lg)] [animation:ui-select-pop_0.16s_cubic-bezier(0.22,_1,_0.36,_1)]; }
+  .ui-toast-item { @apply pointer-events-auto flex items-center gap-2 py-2.5 px-3 rounded-[12px] border border-border bg-popover text-foreground text-[12.5px] font-semibold [box-shadow:var(--surface-highlight-inset),var(--shadow-lg)] [animation:ui-select-pop_0.16s_cubic-bezier(0.22,_1,_0.36,_1)]; }
   .ui-toast-item.is-error { @apply border-[color-mix(in_srgb,_var(--danger-text)_35%,_transparent)]; }
   .ui-toast-item.is-success { @apply border-[color-mix(in_srgb,_var(--success-text)_35%,_transparent)]; }
   @media (max-width: 679px) {

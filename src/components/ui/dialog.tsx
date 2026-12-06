@@ -71,7 +71,7 @@ export const DialogContent = React.forwardRef<
           onFocusOutside={protectDialogLayer(onFocusOutside, layer)}
           onInteractOutside={protectDialogLayer(onInteractOutside, layer)}
           className={cn(
-            'ws-dialog-in relative flex max-h-[90dvh] w-full max-w-[740px] flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-(--shadow-lg) focus:outline-none max-[679px]:max-w-none max-[679px]:rounded-t-[24px] max-[679px]:rounded-b-none max-[679px]:border-x-0 max-[679px]:border-b-0 max-[679px]:max-h-[88dvh] max-[679px]:pb-[env(safe-area-inset-bottom,0px)] max-[679px]:animate-[ws-sheet-up_220ms_var(--ease-enter)_backwards]',
+            'ws-dialog-in relative flex max-h-[90dvh] w-full max-w-[740px] flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground [box-shadow:var(--surface-highlight-inset),var(--shadow-lg)] focus:outline-none max-[679px]:max-w-none max-[679px]:rounded-t-[24px] max-[679px]:rounded-b-none max-[679px]:border-x-0 max-[679px]:border-b-0 max-[679px]:max-h-[88dvh] max-[679px]:pb-[env(safe-area-inset-bottom,0px)] max-[679px]:animate-[ws-sheet-up_220ms_var(--ease-enter)_backwards]',
             className,
           )}
           {...props}
@@ -136,5 +136,5 @@ export function DialogFooter({ className, ...props }: React.HTMLAttributes<HTMLD
 }
 
 export function DialogBody({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4', className)} {...props} />;
+  return <div className={cn('ws-scroll-fade-y ws-scroll-fade-sm ws-scrollbar-subtle min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4', className)} {...props} />;
 }

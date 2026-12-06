@@ -185,7 +185,7 @@ export function ResultWorkbench({
     ai && !minglu && !hecan && 'is-ai-split',
     showExpanded && 'is-assistant-expanded', showCollapsed && 'is-assistant-collapsed',
   );
-  const assistantFlags = cn('workspace-result-assistant-pane', ai ? 'is-ai-mode' : 'is-prompt-mode',
+  const assistantFlags = cn('workspace-result-assistant-pane ws-scroll-fade-y ws-scroll-fade-sm ws-scrollbar-subtle', ai ? 'is-ai-mode' : 'is-prompt-mode',
     hideAssistant ? 'is-inactive' : 'is-active');
 
   return (
@@ -212,7 +212,7 @@ export function ResultWorkbench({
           <>
             <ResultTabs session={session} actions={splitButton} hidden={immersive} onBack={() => onBack(session)} onSwitchPerson={onSwitchPerson} />
             <div className={cn('result-tab-stage workspace-result-split mx-auto flex w-full min-w-0 flex-col gap-2 min-[680px]:grid min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:flex-auto min-[680px]:items-stretch min-[680px]:overflow-hidden', stageFlags)}>
-              <div className={cn('result-tab-pane workspace-result-chart-pane w-full min-w-0', immersive ? 'is-inactive' : 'is-active')}
+              <div className={cn('result-tab-pane workspace-result-chart-pane ws-scroll-fade-y ws-scroll-fade-sm ws-scrollbar-subtle w-full min-w-0', immersive ? 'is-inactive' : 'is-active')}
                 hidden={hideChart} aria-hidden={hideChart}>
                 <div className="single-panel-shell mx-auto w-full min-w-0">
                   <section className="w-full min-w-0 p-0 bg-transparent border-0 shadow-none workspace-ui-surface is-plain v2-result-chart-surface">{chart}</section>
@@ -232,7 +232,7 @@ export function ResultWorkbench({
           <div className="divination-panel-shell">
             <div className={"divination-result-workspace is-split flex min-h-0 w-full flex-col gap-3 min-[680px]:h-full min-[680px]:overflow-hidden"}>
               <div className={cn('divination-result-stage min-w-0 grid gap-3 max-[679.01px]:flex max-[679.01px]:flex-col max-[679.01px]:gap-2', stageFlags, showExpanded && 'min-[680px]:grid-cols-1!')}>
-                <div className={cn('divination-result-board-pane min-w-0', immersive && 'is-inactive')} hidden={hideChart} aria-hidden={hideChart}>
+                <div className={cn('divination-result-board-pane ws-scroll-fade-y ws-scroll-fade-sm ws-scrollbar-subtle min-w-0', immersive && 'is-inactive')} hidden={hideChart} aria-hidden={hideChart}>
                   <section className="workspace-ui-surface is-plain divination-result-panel rounded-none border-0 bg-transparent p-0 shadow-none max-[679.01px]:m-0 max-[679.01px]:rounded-none max-[679.01px]:border-0 max-[679.01px]:bg-transparent max-[679.01px]:p-0 max-[679.01px]:shadow-none max-[679.01px]:w-full max-[679.01px]:max-w-full">
                     <div hidden={phone} className={`workspace-ui-panel-head min-w-0 flex items-start justify-between gap-3.5 mb-3.5 divination-result-panel-head`}>
                       <h2 className="m-0 text-foreground text-[18px]">{title}</h2>

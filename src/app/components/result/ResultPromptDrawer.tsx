@@ -153,7 +153,7 @@ export function ResultPromptDrawer({ session, share, hidden }: {
             <span>预览提示词</span><small className="tabular-nums text-muted-foreground">{share.text ? `${share.text.length} 字` : ''}</small>
           </summary>
           <div className="workspace-prompt-preview-body rounded-lg border border-border bg-muted" aria-live="polite">
-            <pre className="wrap-anywhere whitespace-pre-wrap p-3 font-mono text-xs min-[680px]:max-h-105 min-[680px]:overflow-y-auto">{share.text}</pre>
+            <pre className="ws-scroll-fade-y ws-scroll-fade-sm ws-scrollbar-subtle wrap-anywhere whitespace-pre-wrap p-3 font-mono text-xs min-[680px]:max-h-105 min-[680px]:overflow-y-auto">{share.text}</pre>
           </div>
         </details>
         {state.promptError && <div className="workspace-prompt-refresh-notice flex flex-wrap items-center justify-between gap-2 text-sm" role="status">

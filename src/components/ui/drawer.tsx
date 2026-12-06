@@ -29,7 +29,7 @@ export const DrawerContent = React.forwardRef<
       onFocusOutside={protectDialogLayer(onFocusOutside, 'drawer')}
       onInteractOutside={protectDialogLayer(onInteractOutside, 'drawer')}
       className={cn(
-        'ws-drawer-in fixed top-3 right-3 bottom-3 z-[1500] flex w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] text-[var(--text-primary)] shadow-[var(--shadow-lg)] focus:outline-none max-[679px]:top-auto max-[679px]:right-0 max-[679px]:bottom-0 max-[679px]:left-0 max-[679px]:max-h-[88dvh] max-[679px]:w-full max-[679px]:rounded-t-[24px] max-[679px]:rounded-b-none max-[679px]:border-x-0 max-[679px]:border-b-0 max-[679px]:pb-[env(safe-area-inset-bottom,0px)] max-[679px]:animate-[ws-sheet-up_220ms_var(--ease-enter)_backwards]',
+        'ws-drawer-in fixed top-3 right-3 bottom-3 z-[1500] flex w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] text-[var(--text-primary)] [box-shadow:var(--surface-highlight-inset),var(--shadow-lg)] focus:outline-none max-[679px]:top-auto max-[679px]:right-0 max-[679px]:bottom-0 max-[679px]:left-0 max-[679px]:max-h-[88dvh] max-[679px]:w-full max-[679px]:rounded-t-[24px] max-[679px]:rounded-b-none max-[679px]:border-x-0 max-[679px]:border-b-0 max-[679px]:pb-[env(safe-area-inset-bottom,0px)] max-[679px]:animate-[ws-sheet-up_220ms_var(--ease-enter)_backwards]',
         className,
       )}
       {...props}
@@ -105,5 +105,5 @@ export function PanelTitle({
 }
 
 export function DrawerBody({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3', className)} {...props} />;
+  return <div className={cn('ws-scroll-fade-y ws-scroll-fade-sm ws-scrollbar-subtle min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3', className)} {...props} />;
 }

@@ -46,7 +46,7 @@ export function ResultTabs({ session, actions, hidden, onBack, onSwitchPerson }:
   return (
     <nav className="workspace-result-navigation mx-auto flex w-full min-w-0 items-center justify-between gap-2 bg-background pb-1 min-[680px]:pb-1.5 lg:flex-wrap lg:gap-3 lg:py-2"
       aria-label="排盘结果" hidden={hidden}>
-      <div className="workspace-ui-tabs result-navigation-tabs max-lg:flex max-lg:min-w-0 max-lg:flex-auto max-lg:flex-nowrap max-lg:gap-1 max-lg:overflow-x-auto max-lg:pr-4.5" aria-label="结果内容" role="tablist">
+      <div className="workspace-ui-tabs ws-scroll-fade-x ws-scroll-fade-sm result-navigation-tabs max-lg:flex max-lg:min-w-0 max-lg:flex-auto max-lg:flex-nowrap max-lg:gap-1 max-lg:overflow-x-auto max-lg:pr-4.5" aria-label="结果内容" role="tablist">
         {compatibility && <>{tab('overview', '综合合盘')}<span className="workspace-ui-tab-divider" aria-hidden="true" /></>}
         {options.map(({ id, shortLabel, group }, index) => (
           <React.Fragment key={id}>
