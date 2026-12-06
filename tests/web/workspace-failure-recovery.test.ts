@@ -52,11 +52,17 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+const realSetTimeout = globalThis.setTimeout;
 const nextTask = () => new Promise<void>((resolve) => setImmediate(resolve));
-async function waitFor(predicate: () => boolean) {
-  for (let i = 0; i < 100; i++) {
+async function waitFor(predicate: () => boolean, timeoutMs = 3000) {
+  const deadline = Date.now() + timeoutMs;
+  for (let attempt = 0; attempt < 20; attempt++) {
     if (predicate()) return;
     await nextTask();
+  }
+  while (Date.now() < deadline) {
+    if (predicate()) return;
+    await new Promise<void>((resolve) => realSetTimeout(resolve, 5));
   }
   assert.ok(predicate(), '未等到预期状态');
 }
