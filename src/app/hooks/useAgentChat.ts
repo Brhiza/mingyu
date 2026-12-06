@@ -290,6 +290,20 @@ export function useAgentChat({ initialChatSessionId, activeRoute, activeDomainHi
     };
   }, [clearActiveTurn, handleAgentStop, preserveLocalDrafts, preserveStreamingTurn, reconcileSessions, replaceSessions]);
 
+  React.useEffect(() => {
+    const activeCaseId = getActiveCaseId();
+    if (!activeCaseId || !personalCases.some((item) => item.id === activeCaseId)) return;
+    const isSyncableDraft = (session: AgentChatSession) =>
+      !persistedSessionIds.current.has(session.id) &&
+      session.messages.length === 0 &&
+      session.attachedCaseId == null &&
+      !attachmentOverrides.current.has(session.id);
+    if (!agentSessionsRef.current.some(isSyncableDraft)) return;
+    replaceSessions(agentSessionsRef.current.map((session) =>
+      isSyncableDraft(session) ? { ...session, attachedCaseId: activeCaseId } : session,
+    ));
+  }, [personalCases, replaceSessions]);
+
   const handleAgentSelectAttachedCase = React.useCallback(
     (caseId: string | null) => {
       const local = agentSessionsRef.current.find((session) => session.id === activeAgentSession?.id);

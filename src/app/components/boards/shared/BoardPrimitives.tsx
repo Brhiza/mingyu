@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from '../../../../components/ui/index';
 import { cn } from '../../../../lib/utils';
+import { hasOpenNestedDialog } from '../../../../components/ui/select-utils';
 import { DetailList, type DetailItem } from './BoardLayout';
 import { BoardMetaGrid, type BoardFacts } from './BoardShell';
 import {
@@ -201,7 +202,7 @@ export function MobileDetailSheet({
   React.useEffect(() => {
     if (!sheetActive) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) {
+      if (event.key === 'Escape' && !event.defaultPrevented && !hasOpenNestedDialog()) {
         event.preventDefault();
         onClose();
       }

@@ -50,6 +50,7 @@ export function BirthPlaceModal({ session }: { session: PlaceModalSession }) {
   React.useEffect(() => {
     setSearchQuery('');
     const matched =
+      (session.options.initialDistrictId ? index.districtById.get(session.options.initialDistrictId) : undefined) ??
       findCascadeDistrictByPlace(session.options.initialDistrictId) ??
       findCascadeDistrictByPlace(session.options.initialPlace);
     if (matched) {
@@ -88,11 +89,11 @@ export function BirthPlaceModal({ session }: { session: PlaceModalSession }) {
   );
 
   const filteredResults = React.useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return [];
+    const tokens = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!tokens.length) return [];
     const results: CascadeDistrictOption[] = [];
     for (const item of index.allDistricts) {
-      if (!item.searchTerms.includes(q)) continue;
+      if (!tokens.every((token) => item.searchTerms.includes(token))) continue;
       results.push(item);
       if (results.length >= 60) break;
     }

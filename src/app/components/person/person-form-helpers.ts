@@ -33,6 +33,7 @@ export function normalizeInitialPerson(initialCase: Partial<PersonalCase> | unde
   if (forcePrecise && (next.birthHour === '' || next.birthMinute === '')) {
     next.birthHour = '12';
     next.birthMinute = '00';
+    next.timeIndex = getTimeIndexFromClock(12, 0);
   }
   return next;
 }

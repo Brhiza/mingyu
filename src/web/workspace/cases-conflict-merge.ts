@@ -54,15 +54,20 @@ function rejectCaseEditConflict(
   }
 }
 
+const PLACE_FIELDS = [
+  'birthPlace', 'provinceId', 'provinceName', 'cityId', 'cityName', 'districtId', 'districtName',
+  'longitude', 'latitude', 'timezone', 'timeZoneId',
+] as const satisfies readonly (keyof PersonalCase)[];
+
 function personalCaseEdits(input: Partial<PersonalCase>, base: PersonalCase, existing: PersonalCase): Partial<PersonalCase> {
   const edits = caseChanges(input, base);
+  if (PLACE_FIELDS.some((key) => Object.hasOwn(edits, key))) {
+    for (const key of PLACE_FIELDS) {
+      if (Object.hasOwn(input, key)) edits[key] = input[key] as never;
+    }
+  }
   // 地点解析模块异步就绪后重新解码的 existing 会补全空省市与经纬度，先对基线执行同样补全以免误判为跨标签页冲突。
-  const enrichedBase = createDefaultPersonalCase({
-    ...base,
-    provinceId: base.provinceId || undefined,
-    cityId: base.cityId || undefined,
-    districtId: base.districtId || undefined,
-  });
+  const enrichedBase = createDefaultPersonalCase(base);
   // Decoding can omit optional fields that were present in the opening revision.
   const live = { ...Object.fromEntries(Object.keys(enrichedBase).map((key) => [key, undefined])), ...existing };
   rejectCaseEditConflict(edits, caseChanges(live, enrichedBase), '已被其他标签页修改');

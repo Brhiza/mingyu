@@ -25,8 +25,10 @@ export function useCasesStore() {
         .then((summary) => {
           if (!active || !summary) return;
           const importedCount = summary.personalCasesAdded + summary.compatibilityAdded + summary.historyAdded;
-          if (importedCount > 0) {
+          if (importedCount > 0 || summary.legacyKeysCleaned) {
             setStoreRevision((n) => n + 1);
+          }
+          if (importedCount > 0) {
             const parts = [
               summary.personalCasesAdded > 0 ? `档案 ${summary.personalCasesAdded} 份` : '',
               summary.compatibilityAdded > 0 ? `合盘 ${summary.compatibilityAdded} 条` : '',

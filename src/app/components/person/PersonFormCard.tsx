@@ -2,7 +2,7 @@ import { toast } from '../../../components/ui/toast';
 import * as React from 'react';
 import { CalendarDays, FolderOpen } from 'lucide-react';
 import { type BirthPlaceModalController } from '../../contexts/WorkspaceModalContext';
-import { clampNumericField, normalizeTimeIndex, type PersonalCase } from '../../../web/workspace/cases-store';
+import { clampNumericField, getTimeIndexFromClock, normalizeTimeIndex, type PersonalCase } from '../../../web/workspace/cases-store';
 import { validatePersonalCase } from '../../../web/workspace/case-birth';
 import { Checkbox, Select, TimeField, Button, Input } from '../../../components/ui/index';
 import { SegmentedControl } from '../../../components/ui/segmented-control';
@@ -93,9 +93,19 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
     }
 
     function toggleSolarTime(useTrueSolarTime: boolean) {
-      const { birthHour, birthMinute } = personRef.current;
+      const { birthHour, birthMinute, timeIndex } = personRef.current;
       const needsDefault = useTrueSolarTime && (birthHour === '' || birthMinute === '');
-      patchBirth({ useTrueSolarTime, birthHour: needsDefault ? '12' : birthHour, birthMinute: needsDefault ? '00' : birthMinute });
+      const nextHour = needsDefault ? '12' : birthHour;
+      const nextMinute = needsDefault ? '00' : birthMinute;
+      const resolvedIndex = nextHour !== '' && nextMinute !== ''
+        ? getTimeIndexFromClock(Number(nextHour), Number(nextMinute))
+        : -1;
+      patchBirth({
+        useTrueSolarTime,
+        birthHour: nextHour,
+        birthMinute: nextMinute,
+        ...(useTrueSolarTime && resolvedIndex >= 0 ? { timeIndex: resolvedIndex } : { timeIndex }),
+      });
     }
 
     const rangeActions = [
@@ -127,7 +137,7 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
           : 'workspace-ui-form-row'}>
           {showNameField && <FormField label="姓名" htmlFor={inputId('name')}>
             <Input id={inputId('name')} type="text" className="workspace-ui-control" placeholder="请输入姓名"
-              value={person.name} onChange={(event) => patch({ name: event.target.value })} />
+              value={person.name} onChange={(event) => patch({ name: event.target.value, generatedName: false })} />
           </FormField>}
           <FormField label="性别">
             <SegmentedControl<'male' | 'female'> value={person.gender} onChange={(gender) => patch({ gender })}

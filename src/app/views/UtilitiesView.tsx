@@ -255,17 +255,6 @@ export function UtilitiesView({
             <DialogContent
               className="max-h-[88dvh] max-w-[820px]"
               aria-label="天文历法"
-              onInteractOutside={(event) => {
-                const target = event.target as HTMLElement | null;
-                if (target?.closest('[role="dialog"]')) {
-                  event.preventDefault();
-                }
-              }}
-              onEscapeKeyDown={(event) => {
-                if (document.querySelectorAll('[role="dialog"]').length > 1) {
-                  event.preventDefault();
-                }
-              }}
             >
               <DialogHeader>
                 <DialogTitle>天文历法</DialogTitle>

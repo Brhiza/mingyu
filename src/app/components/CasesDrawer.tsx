@@ -2,7 +2,7 @@ import * as React from 'react';
 import { FolderPlus, Upload } from 'lucide-react';
 import { toast } from '../../components/ui/toast';
 import { sortPersonalCases, type PersonalCase } from '../../web/workspace/cases-store';
-import { hasAnyLegacySydfStorageKey } from '../../web/workspace/legacy-sydf-keys';
+import { hasLegacyProfileKeys } from '../../web/workspace/legacy-sydf-keys';
 import type { PersonRole } from './person/person-form-helpers';
 import { Badge, Button, Card, Drawer, DrawerBody, DrawerContent, DrawerHeader, PageHeader, PanelTitle } from '../../components/ui/index';
 import { cn } from '../../lib/utils';
@@ -84,15 +84,15 @@ export function CasesPage({
   const { setPending: setPendingDelete, dialog } = useCaseDelete(onDeleteCase);
 
   const { sortedCases, filtered } = useFilteredCases(cases, filter, keyword);
-  const canImportLegacy = sortedCases.length === 0 && hasAnyLegacySydfStorageKey();
+  const canImportLegacy = sortedCases.length === 0 && hasLegacyProfileKeys();
 
   const handleImportLegacy = async () => {
     if (importingLegacy) return;
     setImportingLegacy(true);
     try {
-      const { importLegacySydfDataAsync } = await import('../../web/workspace/legacy-sydf-import');
-      const result = await importLegacySydfDataAsync();
-      if (result.personalCasesAdded > 0 || result.historyAdded > 0 || result.compatibilityAdded > 0) {
+      const { ensureLegacySydfMigrated } = await import('../../web/workspace/legacy-sydf-import');
+      const result = await ensureLegacySydfMigrated();
+      if (result && (result.personalCasesAdded > 0 || result.historyAdded > 0 || result.compatibilityAdded > 0)) {
         toast.success(`已导入旧版档案 ${result.personalCasesAdded} 份`);
       } else {
         toast.info('未发现可导入的有效旧版档案');

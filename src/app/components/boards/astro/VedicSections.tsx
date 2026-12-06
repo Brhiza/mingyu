@@ -122,7 +122,7 @@ export function SavCard({ data }: { data: VedicData['ashtakavarga'] }) {
   </AstroPanel>;
 }
 
-export function GocharaCard({ data, paired }: { data: VedicData['gochara']; paired: boolean }) {
+export function GocharaCard({ data, paired, personName }: { data: VedicData['gochara']; paired: boolean; personName?: string }) {
   const { saturn, jupiter, dasha } = data;
   if (!asString(saturn?.signZh) || !asString(jupiter?.signZh) || !asRecord(dasha) || !asString(data.referenceTime) ||
       (dasha.lord && !Object.hasOwn(GRAHA_NAMES, dasha.lord))) return null;
@@ -138,7 +138,7 @@ export function GocharaCard({ data, paired }: { data: VedicData['gochara']; pair
   const synergy = jupiter.vedhaActive && dasha.dashaTransitSynergy !== 'none'
     ? '阻滞削弱联动' : dasha.dashaTransitSynergy === 'strong_auspicious' ? '联动支持较强' : '';
   const outlook = jupiter.effectiveOutlook ?? (jupiter.vedhaActive ? 'mixed' : jupiter.outlook);
-  return <AstroPanel heading={<>{paired ? '甲方' : ''}土星与木星过境</>} headClassName="vedic-card-head" badge={<BoardBadge tone={saturn.sadeSatiPhase || saturn.dhaiyaType ? 'warn' : 'neutral'}>{saturnStage}</BoardBadge>}>
+  return <AstroPanel heading={<>{paired ? (personName || '甲方') : ''}土星与木星过境</>} headClassName="vedic-card-head" badge={<BoardBadge tone={saturn.sadeSatiPhase || saturn.dhaiyaType ? 'warn' : 'neutral'}>{saturnStage}</BoardBadge>}>
     <div className="vedic-time-note text-xs/relaxed text-muted-foreground">参考时刻：{formatFriendlyUtcTime(data.referenceTime)}</div>
     <BoardMetaGrid items={[
       ['土星过境', `${position(saturn)} · ${weight(saturn)}`],
@@ -154,11 +154,11 @@ export function GocharaCard({ data, paired }: { data: VedicData['gochara']; pair
   </AstroPanel>;
 }
 
-export function DoshaCard({ data, paired }: { data: VedicData['doshas']; paired: boolean }) {
+export function DoshaCard({ data, paired, personName }: { data: VedicData['doshas']; paired: boolean; personName?: string }) {
   const { manglik, kalaSarpa } = data;
   if (!manglik || !kalaSarpa || !Object.hasOwn(MANGALIK_SEVERITY_LABELS, manglik.effectiveSeverity) ||
     !Object.hasOwn(KALA_SARPA_STATUS_LABELS, kalaSarpa.status) || !Array.isArray(manglik.exemptions)) return null;
-  return <AstroPanel heading={<>{paired ? '甲方' : ''}本命煞格</>} headClassName="vedic-card-head">
+  return <AstroPanel heading={<>{paired ? (personName || '甲方') : ''}本命煞格</>} headClassName="vedic-card-head">
     <div className="wb-chip-wrap">
       <BoardBadge tone={manglik.effectiveSeverity === 'cancelled' ? 'good' : manglik.rawManglik ? 'warn' : 'neutral'}>
         火星煞 · {MANGALIK_SEVERITY_LABELS[manglik.effectiveSeverity]}
@@ -177,17 +177,19 @@ export function DoshaCard({ data, paired }: { data: VedicData['doshas']; paired:
   </AstroPanel>;
 }
 
-export function SynastryCard({ synastry, partner }: {
+export function SynastryCard({ synastry, partner, partnerName }: {
   synastry: NonNullable<VedicData['synastry']>;
   partner: NonNullable<VedicData['partner']>;
+  partnerName?: string;
 }) {
   const moon = partner.grahas?.moon;
   if (!moon?.nakshatra || !partner.lagna || !Array.isArray(synastry.kootas) ||
       !Array.isArray(synastry.warnings) || !Array.isArray(synastry.cancellationReasons)) return null;
   const { totalScore, maxScore, grade, kootas, manglikSummary, cancellationReasons, warnings } = synastry;
   const isWarn = warnings.includes(manglikSummary);
+  const partnerLabel = partnerName || '乙方';
   return <AstroPanel heading={<>八部合婚 · {totalScore}/{maxScore} 分</>} headClassName="vedic-card-head" badge={<BoardBadge tone="accent">{grade}</BoardBadge>}>
-    <div className="vedic-time-note text-xs/relaxed text-muted-foreground">乙方上升 {partner.lagna.signZh} · 月亮 {moon.signZh} · {moon.nakshatra.zhCN}第{moon.nakshatra.pada}足</div>
+    <div className="vedic-time-note text-xs/relaxed text-muted-foreground">{partnerLabel}上升 {partner.lagna.signZh} · 月亮 {moon.signZh} · {moon.nakshatra.zhCN}第{moon.nakshatra.pada}足</div>
     <div className="vedic-synastry-meters grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-2">
       {kootas.map((item, index) => item && (
         <div className="vedic-koota-item grid gap-1 text-xs" key={index}>
@@ -199,7 +201,7 @@ export function SynastryCard({ synastry, partner }: {
     <div className="wb-chip-wrap">
       <BoardBadge tone={isWarn ? 'warn' : synastry.mutual_manglik_cancellation ? 'good' : 'neutral'}>{manglikSummary}</BoardBadge>
       {records(partner.doshas?.manglik?.exemptions).map((item, index) => (
-        <span className="board-chip is-accent" key={index}>乙方火星煞豁免 · {asString(item.label)}</span>
+        <span className="board-chip is-accent" key={index}>{partnerLabel}火星煞豁免 · {asString(item.label)}</span>
       ))}
       {strings(cancellationReasons).filter((reason) => reason !== manglikSummary).map((text) => <span key={text} className="board-chip">{text}</span>)}
       {strings(warnings).filter((warning) => warning !== manglikSummary).map((text) => <BoardBadge key={text} tone="warn">{text}</BoardBadge>)}

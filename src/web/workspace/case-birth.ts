@@ -171,7 +171,7 @@ export function toV2BirthPayload(
       return { ...birth, timeStandard: useTrueSolar ? 'true-solar' : 'civil' };
     }
     return {
-      ...(person.name?.trim() ? { name: person.name.trim() } : {}),
+      ...(!person.generatedName && person.name?.trim() ? { name: person.name.trim() } : {}),
       ...(person.gender ? { gender: person.gender } : {}),
       ...birth,
       ...(person.birthPlace?.trim() ? { locationName: person.birthPlace.trim() } : {}),

@@ -78,9 +78,12 @@ export function AstrolabeSynastryBoard({ method, data, result }: BoardComponentP
     { text: `互溶与接纳 ${receptions.length} 条` }, { text: composite ? '含中点组合盘' : '', tone: 'accent' },
     { text: davison ? '含时空盘' : '', tone: 'good' }, { text: marks ? '含双马盘' : '', tone: 'accent' },
   ];
+  const synastryTitle = first !== '命主一' || second !== '命主二'
+    ? `${first} × ${second} 的西洋星盘合盘`
+    : '西洋星盘双人合盘';
   return <div className={STACK}>
     <BoardShell ariaLabel="星盘合盘跨盘相位摘要">
-      <BoardHeader title="西洋星盘双人合盘" subtitle={subtitle(result)} badges={badges} />
+      <BoardHeader title={synastryTitle} subtitle={subtitle(result)} badges={badges} />
       {chips(aspects.slice(0, 6).map(aspectTag))}
       <BoardMetaGrid items={[
         ['互溶与接纳', receptions.slice(0, 5).map((r) => r.type === 'mutual'

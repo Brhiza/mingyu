@@ -18,12 +18,14 @@ import {
   LEGACY_SYDF_HISTORY_KEYS,
   LEGACY_SYDF_PREFERENCES_KEY,
   LEGACY_V1_ACTIVE_CASE_KEY,
+  LEGACY_V1_AI_SETTINGS_KEY,
   LEGACY_V1_COMPAT_KEY,
   LEGACY_V1_HISTORY_KEY,
   LEGACY_V1_PERSONAL_CASES_KEY,
   detectLegacySydfStorage,
   ensureLegacySydfMigrated,
   hasAnyLegacySydfStorageKey,
+  hasLegacyProfileKeys,
   importLegacySydfDataAsync,
 } from '../../src/web/workspace/legacy-sydf-import';
 
@@ -354,4 +356,167 @@ test('兼容旧版 sydf.cc 字符串时区、数字区县键与 React V1 本地�
   const compat = JSON.parse(storage.getItem(COMPATIBILITY_RECORDS_STORAGE_KEY) ?? '[]') as Array<{ id: string }>;
   assert.equal(compat.length, 1);
   assert.equal(compat[0]?.id, 'v1-compat-1');
+});
+
+test('旧版迁移精准识别无效占位键、24:00/timeIndex、DST 消歧及历史别名与即时盘元数据', async () => {
+  // 仅含空白 apiKey 或无有效日期的 guangxing-birth 时，不应误触迁移与横幅
+  const noopStorage = createMemoryStorage({
+    [LEGACY_SYDF_CASES_KEY]: '[]',
+    [LEGACY_SYDF_GUANGXING_BIRTH_KEY]: JSON.stringify({ gender: 'male' }),
+    [LEGACY_V1_AI_SETTINGS_KEY]: JSON.stringify({ apiKey: '   ', baseUrl: 'https://example.com' }),
+  });
+  assert.equal(hasLegacyProfileKeys(noopStorage), false);
+  assert.equal(hasAnyLegacySydfStorageKey(noopStorage), false);
+  assert.equal(detectLegacySydfStorage(noopStorage).hasLegacyData, false);
+
+  // 仅历史记录或密钥时，hasAnyLegacySydfStorageKey 为 true 但 hasLegacyProfileKeys 为 false
+  const historyOnly = createMemoryStorage({
+    'shiyue-name-number-history': JSON.stringify([
+      {
+        id: 'nn-1',
+        kind: 'kongming',
+        question: '问前程',
+        createdAt: '2026-03-04T08:00:00.000Z',
+      },
+    ]),
+  });
+  assert.equal(hasLegacyProfileKeys(historyOnly), false);
+  assert.equal(hasAnyLegacySydfStorageKey(historyOnly), true);
+
+  // 混合：24:00、timeIndex 回退、Asia/Shanghai 归一、V1 空 timeZoneId、DST 重复小时与不存在钟点、huangji/wuyun/instant 及 V1 AI 密钥
+  const richStorage = createMemoryStorage({
+    [LEGACY_SYDF_CASES_KEY]: JSON.stringify([
+      {
+        id: 'vue-2400',
+        name: '夜半测试',
+        date: '1995-07-10',
+        time: '24:00',
+        timezone: 'PRC',
+      },
+      {
+        id: 'vue-time-idx',
+        name: '时辰测试',
+        date: '1991-06-01',
+        timeIndex: 4,
+        timezone: 'Asia/Shanghai',
+      },
+      {
+        id: 'vue-dst-fold',
+        name: '纽约回拨',
+        date: '2023-11-05',
+        time: '01:30',
+        timezone: 'America/New_York',
+      },
+      {
+        id: 'vue-dst-gap',
+        name: '纽约春跳无效',
+        date: '2023-03-12',
+        time: '02:30',
+        timezone: 'America/New_York',
+      },
+    ]),
+    [LEGACY_V1_PERSONAL_CASES_KEY]: JSON.stringify([
+      {
+        id: 'v1-null-tz',
+        name: '一期空时区',
+        updatedAt: '2026-03-01T00:00:00.000Z',
+        timeZoneId: null,
+        input: {
+          year: '1996',
+          month: '5',
+          day: '18',
+          dateType: 'solar',
+          timeIndex: 6,
+          timeZoneId: '',
+        },
+      },
+    ]),
+    'shiyue-name-number-history': JSON.stringify([
+      {
+        id: 'h-kongming',
+        kind: 'kongming',
+        question: '问功名',
+        createdAt: '2026-03-04T08:00:00.000Z',
+      },
+      {
+        id: 'h-huangji',
+        kind: 'huangji',
+        question: '流年运势',
+        createdAt: '2026-03-05T08:00:00.000Z',
+      },
+      {
+        id: 'h-wuyun',
+        kind: 'wuyun',
+        question: '岁运调养',
+        createdAt: '2026-03-06T08:00:00.000Z',
+      },
+      {
+        id: 'h-instant',
+        type: 'instant',
+        instantType: 'qimen',
+        timeStandard: 'true-solar',
+        date: '2026-03-07',
+        time: '10:15',
+        createdAt: '2026-03-07T02:15:00.000Z',
+      },
+    ]),
+    [LEGACY_V1_AI_SETTINGS_KEY]: JSON.stringify({
+      enabled: true,
+      baseUrl: 'https://api.example.com/v1',
+      apiKey: 'sk-v1-secret-123',
+      model: 'gpt-4o-mini',
+    }),
+  });
+
+  const summary = await importLegacySydfDataAsync({ storage: richStorage });
+  assert.equal(summary.personalCasesAdded, 4);
+  assert.equal(summary.invalidCasesSkipped, 1);
+  assert.equal(summary.historyAdded, 4);
+  assert.equal(summary.legacyAiKeysCleared, true);
+
+  const importedCases = JSON.parse(richStorage.getItem(PERSONAL_CASES_STORAGE_KEY) ?? '[]') as Array<{
+    id: string;
+    birthHour: string;
+    birthMinute: string;
+    timeIndex: number | string;
+    timezone?: number;
+    timeZoneId?: string;
+  }>;
+  const case2400 = importedCases.find((c) => c.id === 'vue-2400');
+  assert.equal(case2400?.birthHour, '23');
+  assert.equal(case2400?.birthMinute, '59');
+  assert.equal(case2400?.timeIndex, 12);
+  assert.equal(case2400?.timezone, 8);
+  assert.equal(case2400?.timeZoneId, undefined);
+
+  const caseIdx = importedCases.find((c) => c.id === 'vue-time-idx');
+  assert.equal(caseIdx?.timeIndex, 4);
+  assert.equal(caseIdx?.timezone, 8);
+
+  const caseFold = importedCases.find((c) => c.id === 'vue-dst-fold');
+  assert.equal(typeof caseFold?.timezone, 'number');
+  assert.equal(caseFold?.timeZoneId, 'America/New_York');
+
+  assert.ok(importedCases.some((c) => c.id === 'v1-null-tz'));
+  assert.equal(richStorage.getItem('shiyue-name-number-history'), null);
+
+  const history = JSON.parse(richStorage.getItem(DIVINATION_RECORDS_STORAGE_KEY) ?? '[]') as Array<{
+    id: string;
+    type: string;
+    method: string;
+    methodLabel: string;
+    timeStandard?: string;
+    inputJson: string;
+  }>;
+  assert.equal(history.find((r) => r.id === 'h-kongming')?.methodLabel, '孔明神数');
+  assert.equal(history.find((r) => r.id === 'h-huangji')?.method, 'huangji-jingshi');
+  assert.equal(history.find((r) => r.id === 'h-wuyun')?.method, 'wuyun-liuqi');
+  const instantRow = history.find((r) => r.id === 'h-instant');
+  assert.equal(instantRow?.type, 'instant');
+  assert.equal(instantRow?.timeStandard, 'true-solar');
+  assert.equal(JSON.parse(instantRow?.inputJson ?? '{}').date, '2026-03-07');
+
+  const sanitizedAi = JSON.parse(richStorage.getItem(LEGACY_V1_AI_SETTINGS_KEY) ?? '{}') as Record<string, unknown>;
+  assert.equal('apiKey' in sanitizedAi, false);
+  assert.equal(sanitizedAi.model, 'gpt-4o-mini');
 });

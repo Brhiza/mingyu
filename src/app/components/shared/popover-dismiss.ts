@@ -9,6 +9,8 @@ export function listenForPopoverDismiss(
   }
   function escape(event: Event) {
     if ((event as KeyboardEvent).key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
     dismiss();
     restoreFocus?.();
   }

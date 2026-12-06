@@ -1,3 +1,4 @@
+import { sameJsonValue } from '../../core/json-value';
 import { DesktopFormAction, FormFallback } from './workspace-form-controls';
 import * as React from 'react';
 import { Settings } from 'lucide-react';
@@ -104,10 +105,32 @@ export function ChartInputView({
   const [livePartner, setLivePartner] = React.useState<Partial<PersonalCase> | undefined>(
     partnerSeed,
   );
+  const initialTempSnapshotRef = React.useRef<PersonalCase | null>(null);
+
+  React.useEffect(() => {
+    initialTempSnapshotRef.current = null;
+  }, [isCompatibilityMode]);
 
   React.useEffect(() => {
     setLiveSelf(seededPerson);
   }, [seededPerson]);
+
+  React.useEffect(() => {
+    const card = personWorkspaceRef?.current?.selfCard;
+    if (!personFormReady || !card) return;
+    const current = card.getPerson();
+    if (!initialTempSnapshotRef.current && (current.isTemporary || current.id === 'temporary')) {
+      initialTempSnapshotRef.current = structuredClone(current);
+    }
+    if (!seededPerson.isTemporary && seededPerson.id !== 'temporary' &&
+        (current.isTemporary || current.id === 'temporary')) {
+      const baseline = initialTempSnapshotRef.current;
+      if (baseline && sameJsonValue({ ...current, createdAt: baseline.createdAt, updatedAt: baseline.updatedAt }, baseline)) {
+        card.setPerson(seededPerson);
+        initialTempSnapshotRef.current = null;
+      }
+    }
+  }, [personFormReady, personWorkspaceRef, seededPerson]);
 
   React.useEffect(() => {
     setLivePartner(partnerSeed);

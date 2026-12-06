@@ -167,10 +167,16 @@ export function MayaBoard({ method, data, result, personName }: BoardComponentPr
     .replace(/（Core：([^）]+)）/g, '（$1）')
     .replace(/\(Core:\s*([^)]+)\)/g, '（$1）');
 
-  const subjectName = personName?.trim() || (chart.person1Name && chart.person1Name !== '命主' ? chart.person1Name : undefined);
+  const subjectName = personName?.trim() || (chart.person1Name && chart.person1Name !== '命主' ? chart.person1Name.trim() : undefined);
+  const rawPartnerName = composite?.partnerName?.trim();
+  const partnerName = rawPartnerName && rawPartnerName !== '乙方' ? rawPartnerName : undefined;
+  const mayaTitle = composite
+    ? (subjectName && partnerName ? `${subjectName} × ${partnerName} 的玛雅合盘`
+      : subjectName || partnerName ? `${subjectName ?? partnerName} 的玛雅合盘` : '玛雅历 · 双人合盘')
+    : formatPersonalBoardTitle('玛雅历 · 星系印记', subjectName, '玛雅历');
 
   return <BoardShell ariaLabel="玛雅历星系印记盘">
-    <BoardHeader title={formatPersonalBoardTitle('玛雅历 · 星系印记', subjectName, '玛雅历')} subtitle={subjectName ? (chart.inputDate ?? '') : `${chart.person1Name ?? '命主'} · ${chart.inputDate ?? ''}`}
+    <BoardHeader title={mayaTitle} subtitle={subjectName ? (chart.inputDate ?? '') : `${chart.person1Name ?? '命主'} · ${chart.inputDate ?? ''}`}
       badges={[
         { text: natalCandidates?.basis ?? `Kin ${kin}`, tone: 'accent' },
         { text: name, tone: 'good' },
@@ -201,10 +207,10 @@ export function MayaBoard({ method, data, result, personName }: BoardComponentPr
       <AstroSection title="共时祈祷词"><p className="whitespace-pre-line font-serif">{affirmation}</p></AstroSection>
     )}
     {composite && (
-      <AstroPanel heading={<>双人合盘 · {composite.partnerName ?? '乙方'}</>} headClassName="maya-card-head" badge={<span className="board-chip is-accent">合盘 Kin {composite.compositeKin} {composite.compositeNode?.fullName}</span>}>
-        <div className="maya-comp-partner">对方印记：{partnerCandidates?.basis ?? `Kin ${partnerKin ?? '—'}`} {composite.partnerFullName}</div>
-        {([['甲方', natalCandidates], ['乙方', partnerCandidates]] as const).map(([label, candidates]) => candidates && (
-          <div className="maya-comp-hint text-xs/relaxed text-muted-foreground" key={label}>{label}{candidates.label}；合盘以{candidates.basis}为基准。</div>
+      <AstroPanel heading={<>双人合盘 · {partnerName ?? '乙方'}</>} headClassName="maya-card-head" badge={<span className="board-chip is-accent">合盘 Kin {composite.compositeKin} {composite.compositeNode?.fullName}</span>}>
+        <div className="maya-comp-partner">{partnerName ?? '对方'}印记：{partnerCandidates?.basis ?? `Kin ${partnerKin ?? '—'}`} {composite.partnerFullName}</div>
+        {([[subjectName ?? '甲方', natalCandidates], [partnerName ?? '乙方', partnerCandidates]] as const).map(([label, candidates], index) => candidates && (
+          <div className="maya-comp-hint text-xs/relaxed text-muted-foreground" key={index}>{label}{candidates.label}；合盘以{candidates.basis}为基准。</div>
         ))}
         {(composite.relationshipHints ?? []).map((hint, index) => <div className="maya-comp-hint text-xs/relaxed text-muted-foreground" key={index}>· {hint}</div>)}
       </AstroPanel>

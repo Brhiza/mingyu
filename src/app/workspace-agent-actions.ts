@@ -65,16 +65,18 @@ export async function applyLocalAgentRecommendationAction(
   const toPersonalCasePatch = (
     profile: LocalAgentApplyPayload['profiles'][number],
     base: Partial<PersonalCase>,
-    defaultName: string,
+    defaultName = '',
   ): PersonalCase => {
     const nowIso = new Date().toISOString();
     const exact = profile.timeKind === 'exact' && profile.hour !== undefined;
+    const trimmedName = profile.name?.trim();
     return {
       ...deps.seededPerson,
       ...base,
       id: base.id || `temp-${Date.now()}`,
       isTemporary: true,
-      name: profile.name || defaultName,
+      name: trimmedName || defaultName,
+      generatedName: !trimmedName,
       gender: profile.gender ?? base.gender ?? 'male',
       calendar: profile.calendarType,
       isLeapMonth: Boolean(profile.isLeapMonth),
@@ -100,9 +102,9 @@ export async function applyLocalAgentRecommendationAction(
     };
   };
 
-  const assignTemporarySelf = (profile: LocalAgentApplyPayload['profiles'][number]): PersonalCase => {
+  const assignTemporarySelf = (profile: LocalAgentApplyPayload['profiles'][number], defaultName = ''): PersonalCase => {
     setActiveCaseId(null);
-    const person = toPersonalCasePatch(profile, deps.seededPerson, '命主一');
+    const person = toPersonalCasePatch(profile, deps.seededPerson, defaultName);
     saveTemporaryCase(person);
     return person;
   };
@@ -116,7 +118,7 @@ export async function applyLocalAgentRecommendationAction(
   let secondCase: PersonalCase | null = null;
   const attachedCase = payload.attachedCaseId ? getPersonalCaseById(payload.attachedCaseId) : null;
   if (payload.profiles.length >= 2) {
-    firstCase = assignTemporarySelf(payload.profiles[0]!);
+    firstCase = assignTemporarySelf(payload.profiles[0]!, '命主一');
     secondCase = assignTemporaryPartner(payload.profiles[1]!);
   } else if (payload.profiles.length === 1) {
     if (attachedCase && isCompatibilityChartMethod(payload.method)) {

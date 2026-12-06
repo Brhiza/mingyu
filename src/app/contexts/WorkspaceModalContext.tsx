@@ -178,7 +178,6 @@ export function createBirthPlaceModal(
   initialOptions: BirthPlaceModalOptions = {},
   getActions: () => WorkspaceModalActions | null = () => mountedActions,
 ): BirthPlaceModalController {
-  let options = initialOptions;
   let active: { actions: WorkspaceModalActions; key: number } | undefined;
   function close() {
     const open = active;
@@ -187,9 +186,9 @@ export function createBirthPlaceModal(
   }
   return {
     open(override: PlaceOptions = {}) {
-      options = { ...options, ...override };
+      const merged = { ...initialOptions, ...override };
       const actions = getActions();
-      active = actions ? { actions, key: actions.openPlace(options) } : undefined;
+      active = actions ? { actions, key: actions.openPlace(merged) } : undefined;
     },
     close,
     destroy: close,

@@ -364,12 +364,15 @@ export function SuyaoBoard({ method, data, result, personName }: BoardComponentP
   const person1 = chart?.person1;
   if (!chart || !person1) return null;
   const { person2, synastry, targetDay, timing } = chart;
+  const resolvedName1 = person1.name?.trim() || personName?.trim() || undefined;
+  const resolvedPerson1 = resolvedName1 && resolvedName1 !== person1.name ? { ...person1, name: resolvedName1 } : person1;
+  const resolvedName2 = person2?.name?.trim() || undefined;
   const lunar = synastry?.lunarRelation;
   const sidereal = synastry?.siderealRelation;
   const relation = lunar?.relationType;
   const term = relation && ['荣亲', '安坏', '危成', '友衰'].includes(relation) ? `${relation}关系`
     : relation && ['业', '胎', '业胎'].includes(relation) ? '胎关系' : undefined;
-  const wheel = getSuyaoWheel(person1, person2, synastry, targetDay);
+  const wheel = getSuyaoWheel(resolvedPerson1, person2, synastry, targetDay);
   const natal = person1.lunarMansion?.index27;
   const oxMergeRule: SuyaoOxMergeRule = timing?.year?.oxMergeRule
     ?? chart.options?.oxMergeRule
@@ -380,10 +383,14 @@ export function SuyaoBoard({ method, data, result, personName }: BoardComponentP
   const traditional = chart.mansions28;
   const hasTraditional = traditional && hasTraditionalWheel(traditional, Boolean(person2));
   const selected = hasTraditional ? mode : '27';
-  const people = [person1, person2];
+  const people = [resolvedPerson1, person2];
+  const suyaoTitle = person2
+    ? (resolvedName1 && resolvedName2 ? `${resolvedName1} × ${resolvedName2} 的宿曜合盘`
+      : resolvedName1 || resolvedName2 ? `${resolvedName1 ?? resolvedName2} 的宿曜合盘` : '宿曜占星')
+    : formatPersonalBoardTitle('宿曜占星', resolvedName1);
 
   return <BoardShell className="suyao-board-shell" ariaLabel="宿曜占星">
-    <BoardHeader title={person2 ? '宿曜占星' : formatPersonalBoardTitle('宿曜占星', personName)} subtitle={person2 ? '双人三九关系' : '二十七宿本命'} badges={[
+    <BoardHeader title={suyaoTitle} subtitle={person2 ? '双人三九关系' : '二十七宿本命'} badges={[
       { text: lunar ? `农历：${lunar.distance ?? ''}${relation ?? ''}` : '', tone: 'accent' },
       { text: sidereal ? `恒星：${sidereal.distance ?? ''}${sidereal.relationType ?? ''}` : '', tone: 'good' },
     ]} />
@@ -400,7 +407,7 @@ export function SuyaoBoard({ method, data, result, personName }: BoardComponentP
             ['恒星口径判定', sidereal.directionSummary],
             ['关系基调', lunar.classicalNote],
           ]} />}
-          <div className="suyao-cards-wrap grid min-w-0 content-start gap-2"><PersonCard person={person1} />{person2 && <PersonCard person={person2} />}</div>
+          <div className="suyao-cards-wrap grid min-w-0 content-start gap-2"><PersonCard person={resolvedPerson1} />{person2 && <PersonCard person={person2} />}</div>
           <TermChipsBar items={['本命宿', ...(term ? [term] : ['荣亲关系', '安坏关系', '危成关系', '友衰关系']), '凌犯期间']} category="七政宿曜" />
           {targetDay && <BoardMetaGrid items={[
             [`目标日（${targetDay.date ?? ''}）`, `${targetDay.weekday?.yaoName ?? ''} · ${targetDay.dutyMansion?.name28 ?? ''}`],

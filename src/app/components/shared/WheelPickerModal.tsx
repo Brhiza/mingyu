@@ -90,11 +90,13 @@ export function WheelPickerModal({
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
         onCancel();
       }
     };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
   }, [open, onCancel]);
 
   React.useEffect(() => {
@@ -168,7 +170,8 @@ export function WheelPickerModal({
 
   return createPortal(
     <div
-      className={`ui-picker-layer fixed inset-0 z-1650 flex items-center justify-center p-4.5 [background:rgba(24,_18,_34,_0.36)]
+      data-dialog-layer="nested"
+      className={`ui-picker-layer fixed inset-0 z-[1720] flex items-center justify-center p-4.5 [background:rgba(24,_18,_34,_0.36)]
         [animation:ws-fade-in_var(--motion-fast)_var(--ease-standard)_backwards] max-[720.01px]:items-end max-[720.01px]:p-0`}
       role="presentation"
       onClick={(e) => {

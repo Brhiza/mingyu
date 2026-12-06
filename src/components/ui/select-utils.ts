@@ -61,6 +61,14 @@ export function hasOpenNestedDialog(): boolean {
   return typeof document !== 'undefined' && Boolean(document.querySelector('[data-dialog-layer="nested"]'));
 }
 
+export function isBaseOrNestedDialogInteraction(target: EventTarget | null): boolean {
+  return target instanceof Element && Boolean(target.closest('[data-dialog-layer="base"], [data-dialog-layer="nested"]'));
+}
+
+export function hasOpenBaseOrNestedDialog(): boolean {
+  return typeof document !== 'undefined' && Boolean(document.querySelector('[data-dialog-layer="base"], [data-dialog-layer="nested"]'));
+}
+
 export function protectSelect<E extends Event>(handler: ((event: E) => void) | undefined, escape = false) {
   return (event: E) => {
     const isSelect = escape ? isExpandedSelectTarget : isSelectMenuTarget;
@@ -71,7 +79,7 @@ export function protectSelect<E extends Event>(handler: ((event: E) => void) | u
 
 export function protectDialogLayer<E extends Event>(
   handler: ((event: E) => void) | undefined,
-  layer: 'base' | 'nested',
+  layer: 'base' | 'drawer' | 'nested',
   escape = false,
 ) {
   return (event: E) => {
@@ -81,6 +89,10 @@ export function protectDialogLayer<E extends Event>(
       return;
     }
     if (layer === 'base' && (hasOpenNestedDialog() || (!escape && isNestedDialogInteraction(event.target)))) {
+      event.preventDefault();
+      return;
+    }
+    if (layer === 'drawer' && (hasOpenBaseOrNestedDialog() || (!escape && isBaseOrNestedDialogInteraction(event.target)))) {
       event.preventDefault();
       return;
     }

@@ -168,16 +168,23 @@ export function VedicBoard({ method, data, result, personName }: BoardComponentP
   const sav = chart.ashtakavarga;
   const gochara = chart.gochara;
   const doshas = chart.doshas;
+  const rawInput = asRecord(asRecord(chart)?.input);
+  const name1 = asString(asRecord(rawInput?.birth)?.name)?.trim() || personName?.trim() || undefined;
+  const name2 = asString(asRecord(rawInput?.birth2)?.name)?.trim() || undefined;
+  const vedicTitle = synastry
+    ? (name1 && name2 ? `${name1} × ${name2} 的印度占星双盘`
+      : name1 || name2 ? `${name1 ?? name2} 的印度占星双盘` : '印度占星双盘')
+    : formatPersonalBoardTitle('印度占星 · Jyotish', name1, '印度占星');
 
   return <BoardShell className="vedic-board-shell" ariaLabel="印度占星">
-    <BoardHeader title={synastry ? '印度占星双盘' : formatPersonalBoardTitle('印度占星 · Jyotish', personName, '印度占星')}
+    <BoardHeader title={vedicTitle}
       subtitle={asString(basis?.ayanamsaLabel)?.split('（')[0]} badges={[
         { text: '整宫制' },
         { text: `上升 ${asString(rawLagna.signZh) ?? ''}`, tone: 'accent' },
         { text: moonNak ? `月宿 ${asString(moonNak.suyaoZh) ?? ''}` : '', tone: 'good' },
         { text: activeVim ? `当前大运 ${asString(activeVim.maha) ?? ''}/${asString(activeVim.antar) ?? ''}` : '', tone: 'accent' },
       ]} />
-    {synastry && partner && <SynastryCard synastry={synastry} partner={partner} />}
+    {synastry && partner && <SynastryCard synastry={synastry} partner={partner} partnerName={name2} />}
     <div className="flex flex-wrap gap-2">
       <AstroChoices label="印度盘式切换" active={style} onSelect={setStyle}
         options={STYLES.map((option) => ({ ...option, data: { 'data-style': option.value } }))} />
@@ -224,8 +231,8 @@ export function VedicBoard({ method, data, result, personName }: BoardComponentP
     {sav && <SavCard data={sav} />}
     {(gochara || doshas) && (
       <div className={SPLIT}>
-        {gochara && <GocharaCard data={gochara} paired={Boolean(partner)} />}
-        {doshas && <DoshaCard data={doshas} paired={Boolean(partner)} />}
+        {gochara && <GocharaCard data={gochara} paired={Boolean(partner)} personName={name1} />}
+        {doshas && <DoshaCard data={doshas} paired={Boolean(partner)} personName={name1} />}
       </div>
     )}
     <BoardDetailBar>
