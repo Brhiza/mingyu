@@ -16,7 +16,7 @@ import {
   type ResultPageController, type ResultPageOptions, type ResultPublicationContext, type ResultState,
 } from './result-state';
 import { calculateResult, type CalculatedResult, type CompatRetry } from './calculate-result';
-import { buildPromptFollowUps, transformResultPrompt } from './result-prompt';
+import { buildPromptFollowUps, stripDefaultResultQuestion, transformResultPrompt } from './result-prompt';
 import { repromptResult, restoreCalculatedResult } from './result-calculation-flow';
 
 type Snapshot = CalculatedResult['result'];
@@ -103,7 +103,7 @@ function createResultSession(callbacks: () => ResultPageOptions, updateView: (st
     method: Method, { payload, result, hecan }: CalculatedResult, draft: string,
     opts: { preserveBoard?: boolean; raw?: string; person?: PersonalCase } = {},
   ) {
-    const raw = opts.raw ?? (result.prompt?.text ?? '').replace(/\n*【问题】\n未指定具体问题\s*$/u, '');
+    const raw = opts.raw ?? stripDefaultResultQuestion(result.prompt?.text ?? '');
     const text = opts.raw === undefined ? transformResultPrompt(raw, method, { ...state, questionDraft: draft })
       : result.prompt?.text ?? '';
     const display = { ...result, prompt: result.prompt && { text } };

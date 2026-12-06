@@ -1,3 +1,4 @@
+import { inputError } from '../../core/domain-error-base';
 import { EARTHLY_BRANCHES } from '../shared/ganzhi-constants';
 import type { z } from 'zod';
 import type { StaticDatasetLoader } from '../../data/loaders/static-data';
@@ -60,7 +61,7 @@ export async function participantProfile(person: Participant, index: number, opt
       if (previous?.endTimestamp === segment.startTimestamp) previous.endTimestamp = segment.endTimestamp;
       else variant.intervals.push({ startTimestamp: segment.startTimestamp, endTimestamp: segment.endTimestamp, endExclusive: true });
     }
-    if (!variants.length) throw new Error('参与人出生时段没有可用候选。');
+    if (!variants.length) throw inputError('参与人出生时段没有可用候选。', 'participants');
     basis = { precision: clock.kind === 'shichen' ? '时辰范围' : '时辰未知', excludedSeconds: result.source.excludedSeconds };
     if (options?.includeBaziMatch) {
       baziUsefulGodNote = '出生时刻未精确，暂不结合八字喜用五行，仅核对年支日支关系。';

@@ -1,9 +1,9 @@
 import referenceData from './data/chart-data.json';
 // 六爻排盘：起卦结果和历法是输入，证据由调用方独立生成。
-import type { LiuyaoData } from './types';
+import type { LiuyaoData, LiuyaoGuaShenMatch } from './types';
 export type { LiuyaoFanFuKind, LiuyaoFanFuRelationItem, LiuyaoFanFuRelations, LiuyaoFanFuScope } from './types';
 import { trueSolarTime } from '../astronomy/true-solar';
-import { getTrueSolarDayHour, projectTrueSolarClock } from '../true-solar-clock';
+import { getTrueSolarDayHour, projectTrueSolarClock } from '../shared/divination-clock';
 import { resolveLiuyaoZiHourMode } from '../defaults';
 import { getDivinationTime, getVoidBranches } from '../calendar';
 import { castLiuyao } from './cast';
@@ -15,7 +15,7 @@ import {
 } from './sanhe';
 import { getPrimaryLiuyaoChangeRelation, getLiuyaoChangeDirection, getLiuyaoChangeRelations } from './change';
 import { matchRules } from '../shared/declarative';
-import { isLiuyaoHiddenMove, voidCanRise } from './line-strength';
+import { isEffectiveLiuyaoMover, isLiuyaoHiddenMove, voidCanRise } from './line-strength';
 import {
   collectSanxingInBranches, findPalace, getLiuyaoFanFuRelations, getLiuyaoHexagramRelations,
   getNaJiaAndLiuQin, getLiuyaoPalaceStage, getSpecialPattern, hexagramsByBinary, palaceHexagrams, worldByStage,
@@ -35,6 +35,14 @@ export function getLiuyaoGuaShenBranch(shiPosition: number, shiYaoIsYang: boolea
   const branch = (shiYaoIsYang ? GUA_SHEN_BRANCHES.yang : GUA_SHEN_BRANCHES.yin)[shiPosition - 1];
   if (!branch) throw new Error(`六爻月卦身资料缺失：世爻${shiPosition}，${shiYaoIsYang ? '阳' : '阴'}`);
   return branch;
+}
+
+export function findLiuyaoGuaShenMatches(
+  lines: LiuyaoData['yaosDetail'], branch: string,
+): LiuyaoGuaShenMatch[] {
+  return lines
+    .filter((line) => line.najiaDizhi === branch)
+    .map(({ position, sixRelative }) => ({ branch, position, sixRelative }));
 }
 
 export {
@@ -124,6 +132,8 @@ export type LiuyaoHiddenMoveBasis =
 declare const chartBrand: unique symbol;
 export type LiuyaoChart = Omit<LiuyaoData, 'yaosDetail'> & {
   readonly [chartBrand]: true;
+  readonly guaShenAll: readonly LiuyaoGuaShenMatch[];
+  readonly guaShenBranch: string;
   yaosDetail: Array<LiuyaoData['yaosDetail'][number] & {
     changeCombination?: '合中带克';
     hiddenMoveBasis?: LiuyaoHiddenMoveBasis[];
@@ -201,8 +211,7 @@ export function generateLiuyaoChart(
     const changeRelations = changedInfo
       ? getLiuyaoChangeRelations(info.wuxing, changedInfo.wuxing, info.dizhi, changedInfo.dizhi, voids.includes(changedInfo.dizhi))
       : [];
-    // 《增删卜易·元神忌神衰旺章》：休囚而动化克者无力生用。
-    const canSupport = isChanging && (seasonState === '旺' || seasonState === '相' || !changeRelations.includes('回头克'));
+    const canSupport = isEffectiveLiuyaoMover({ isChanging, seasonState, changeRelations });
     return { isChanging, changedInfo, seasonState, changeRelations, canSupport };
   });
 
@@ -250,9 +259,8 @@ export function generateLiuyaoChart(
     const isRiMuFlag = dayLifeStage === '墓';
 
     const liuhePartner = [dayBranch, monthBranch].find((branch) => isLiuhe(info.dizhi, branch));
-    const isSelfSanxingBranch = info.dizhi === dayBranch || info.dizhi === monthBranch;
-    const yaoSanxing =
-      !isSelfSanxingBranch && (isSanxing(info.dizhi, dayBranch) || isSanxing(info.dizhi, monthBranch));
+    const yaoSanxing = [dayBranch, monthBranch].some((branch) =>
+      info.dizhi !== branch && isSanxing(info.dizhi, branch));
 
     const line: LiuyaoChart['yaosDetail'][number] = {
       position: index + 1,
@@ -302,11 +310,18 @@ export function generateLiuyaoChart(
   // 三合局取有力明动、暗动及变爻，且须至少两处不同爻位参与。
   const yaoBranches = yaosInfo.map((i) => i.dizhi);
   const sanheYaos = yaosDetail.filter((yao, index) => lineStates[index].canSupport || yao.isHiddenMove);
-  const sanheEntries = sanheYaos.map(({ position, najiaDizhi, changedYao, isChanging }) => ({
-    position, branch: najiaDizhi, changedBranch: changedYao?.dizhi, isChanging,
+  const sanheEntries = sanheYaos.map((yao) => ({
+    position: yao.position, branch: yao.najiaDizhi, isChanging: yao.isChanging,
+    isVoid: yao.isVoid, isBroken: yao.isMonthBreak || yao.isDayBreak, isTomb: yao.isRuMu,
+    isExternalTomb: yao.isRiMu || yao.isHuaMu,
+    dongMuPositions: (yao.movingLifeStages ?? []).filter(({ stage }) => stage === '墓').map(({ position }) => position),
+    changedEntry: yao.changedYao ? {
+      position: yao.position, branch: yao.changedYao.dizhi, isVoid: yao.changedYao.isVoid,
+      isBroken: isLiuchong(yao.changedYao.dizhi, monthBranch),
+      isTomb: getShiErGong(yao.changedYao.wuxing, dayBranch) === '墓',
+    } : undefined,
   }));
-  const activeEntries = sanheEntries.flatMap(({ position, branch, changedBranch }) => changedBranch
-    ? [{ position, branch }, { position, branch: changedBranch }] : [{ position, branch }]);
+  const activeEntries = sanheEntries.flatMap((entry) => entry.changedEntry ? [entry, entry.changedEntry] : [entry]);
   const sanheWithDay = getLiuyaoSanheWithTriggerFromEntries(activeEntries, dayBranch, '日辰');
   const sanheWithMonth = getLiuyaoSanheWithTriggerFromEntries(activeEntries, monthBranch, '月建');
   const sanheInHexagramAll = collectLiuyaoInHexagramSanhe(sanheEntries);
@@ -320,10 +335,8 @@ export function generateLiuyaoChart(
   const shiYaoType = mainYaos[shiYing.shi - 1];
   if (shiYaoType !== '阳' && shiYaoType !== '阴') throw new Error(`六爻世爻资料缺失：第${shiYing.shi}爻`);
   const guaShenBranch = getLiuyaoGuaShenBranch(shiYing.shi, shiYaoType === '阳');
-  const guaShenIndex = yaoBranches.indexOf(guaShenBranch);
-  const guaShen = guaShenIndex < 0 ? null : {
-    branch: guaShenBranch, sixRelative: yaosInfo[guaShenIndex].liuqin, position: guaShenIndex + 1,
-  };
+  const guaShenAll = findLiuyaoGuaShenMatches(yaosDetail, guaShenBranch);
+  const guaShen = guaShenAll[0] ? { ...guaShenAll[0] } : null;
 
   const result: LiuyaoData = {
     originalName: mainHexagram.name,
@@ -363,5 +376,9 @@ export function generateLiuyaoChart(
       equationOfTimeMinutes: correction.equationOfTimeMinutes, totalCorrectionMinutes: correction.totalCorrectionMinutes,
     } } : {}),
   };
-  return result as LiuyaoChart;
+  // Keep saved point and range charts compatible. Evidence serializes the full list.
+  return Object.defineProperties(result, {
+    guaShenAll: { value: guaShenAll },
+    guaShenBranch: { value: guaShenBranch },
+  }) as LiuyaoChart;
 }

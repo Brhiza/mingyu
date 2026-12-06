@@ -1,4 +1,5 @@
 import tables from './data/birth-time.json';
+import { inputError } from '../core/domain-error-base';
 import { assertUnambiguousLunarBirthDate } from './lunar-birth-date';
 import { getSolarDateFromLunarDate } from './lunar-calendar';
 import type { trueSolarTime } from './astronomy/true-solar';
@@ -13,7 +14,7 @@ import {
   resolveCivilTime,
   type CivilDateTimeParts,
 } from './shared/civil-time';
-import { timezoneOffsetMinutes } from './time-offset';
+import { normalizeFixedOffsetMinutes } from './shared/resolved-instant';
 
 export interface BirthClock extends CivilDateTimeParts {
   calendar?: 'solar' | 'lunar';
@@ -116,7 +117,7 @@ export function chinaDstAdvisory(
 
 /** 农历日期按当前历表转为公历；存在已知一日分歧时要求明确公历。 */
 export function lunarToCivilDate(year: number, month: number, day: number, leapMonth?: boolean) {
-  if (!Number.isInteger(month) || month < 1 || month > 12) throw new Error('农历月份须在 1 至 12 之间。');
+  if (!Number.isInteger(month) || month < 1 || month > 12) throw inputError('农历月份须在 1 至 12 之间。');
   assertUnambiguousLunarBirthDate(year, month, day, leapMonth);
   return getSolarDateFromLunarDate(year, leapMonth ? -month : month, day);
 }
@@ -126,13 +127,18 @@ export function isBaziBirthRangeDuration(duration: number, timeStandard?: 'civil
   return duration > 0 && duration <= (timeStandard === 'true-solar' ? 7_203_000 : 7_200_000);
 }
 
-export const birthTimezoneMinutes = timezoneOffsetMinutes;
+export const birthTimezoneMinutes = normalizeFixedOffsetMinutes;
 
 // IANA backward links to Asia/Shanghai. Xinjiang's Asia/Urumqi and Asia/Kashgar have separate rules.
 const chinaHistoricalDstZones = new Set(tables.chinaHistoricalDstZones);
 
 export function isChinaHistoricalDstZone(timeZoneId?: string): boolean {
   return chinaHistoricalDstZones.has(timeZoneId?.trim().toLowerCase() ?? '');
+}
+
+/** 1986–1991 中国历史夏令时期间（UTC+9），排盘基准统一归算回标准东八区（UTC+8）。 */
+export function normalizeChinaHistoricalDstOffset(timeZoneId: string | undefined, offsetHours: number): number {
+  return isChinaHistoricalDstZone(timeZoneId) && offsetHours === 9 ? 8 : offsetHours;
 }
 
 export function birthTimezoneOrDefault(timezone?: number) {
@@ -152,16 +158,14 @@ export function resolveBirthCivilDay(
   settings: Pick<BirthClock, 'timezone' | 'timeZoneId' | 'applyChinaDst'>,
 ) {
   const zone = settings.timeZoneId?.trim();
-  if (settings.timeZoneId !== undefined && !zone) throw new Error('IANA 时区名不能为空。');
+  if (settings.timeZoneId !== undefined && !zone) throw inputError('IANA 时区名不能为空。');
   const fixed = zone ? undefined : birthTimezoneMinutes(birthTimezoneOrDefault(settings.timezone)) / 60;
   validateChinaDstSettings(settings);
   const window = resolveCivilDayWindow({ ...day, ...(zone ? { timeZoneId: zone } : { timezone: fixed }) });
   const readOffset = zone ? createTimezoneOffsetReader(zone) : () => fixed!;
-  const offsetAt = (timestamp: number) => {
-    const off = readOffset(timestamp);
+  const offsetAt = (timestamp: number) =>
     // Asia/Shanghai 在 1986–1991 历史夏令时期间民用表快 1 小时（UTC+9），排盘基准仍归算回标准东八区（UTC+8）。
-    return isChinaHistoricalDstZone(zone) && off === 9 ? 8 : off;
-  };
+    normalizeChinaHistoricalDstOffset(zone, readOffset(timestamp));
   if (!settings.applyChinaDst) return { ...window, offsetAt, civilOffsetAt: readOffset };
 
   const civilOffsetAt = chinaDstCivilOffsetAt;
@@ -175,8 +179,8 @@ export function resolveBirthCivilDay(
 
 function validateChinaDstSettings(settings: Pick<BirthClock, 'timezone' | 'timeZoneId' | 'applyChinaDst'>) {
   if (!settings.applyChinaDst) return;
-  if (settings.timeZoneId) throw new Error('timeZoneId 已包含历史夏令时规则，不能同时启用 applyChinaDst。');
-  if (settings.timezone !== undefined && birthTimezoneMinutes(settings.timezone) !== 480) throw new Error('中国历史夏令时校正仅适用于东八区钟表时间。');
+  if (settings.timeZoneId) throw inputError('timeZoneId 已包含历史夏令时规则，不能同时启用 applyChinaDst。');
+  if (settings.timezone !== undefined && birthTimezoneMinutes(settings.timezone) !== 480) throw inputError('中国历史夏令时校正仅适用于东八区钟表时间。');
 }
 
 export { civilShichenHours } from './shared/civil-time';
@@ -188,10 +192,10 @@ function beijingBirthClock(timestamp: number) {
 
 /** 将公历或农历出生钟表解析为真实瞬时；冲突和夏令时歧义不作猜测。 */
 export function resolveBirthClock(birth: BirthClock) {
-  if (!birth || !['solar', 'lunar'].includes(birth.calendar ?? 'solar')) throw new Error('出生历法须为公历或农历。');
-  if (!['civil', 'true-solar'].includes(birth.timeStandard ?? 'civil')) throw new Error('未知出生时间标准。');
-  if (birth.calendar !== 'lunar' && birth.leapMonth !== undefined) throw new Error('只有农历可指定闰月。');
-  if (birth.timeStandard === 'true-solar' ? birth.longitude === undefined : birth.longitude !== undefined) throw new Error('真太阳时必须提供经度；民用时间不接受经度。');
+  if (!birth || !['solar', 'lunar'].includes(birth.calendar ?? 'solar')) throw inputError('出生历法须为公历或农历。');
+  if (!['civil', 'true-solar'].includes(birth.timeStandard ?? 'civil')) throw inputError('未知出生时间标准。');
+  if (birth.calendar !== 'lunar' && birth.leapMonth !== undefined) throw inputError('只有农历可指定闰月。');
+  if (birth.timeStandard === 'true-solar' ? birth.longitude === undefined : birth.longitude !== undefined) throw inputError('真太阳时必须提供经度；民用时间不接受经度。');
   validateChinaDstSettings(birth);
   let civil: CivilDateTimeParts = { year: birth.year, month: birth.month, day: birth.day, hour: birth.hour, minute: birth.minute, second: birth.second };
   if (birth.calendar === 'lunar') {
@@ -202,7 +206,7 @@ export function resolveBirthClock(birth: BirthClock) {
     timezone: birth.timeZoneId || timezone === undefined ? timezone : birthTimezoneMinutes(timezone) / 60,
     timeZoneId: birth.timeZoneId,
   });
-  if (isChinaHistoricalDstZone(birth.timeZoneId) && resolved.timezone === 9) {
+  if (normalizeChinaHistoricalDstOffset(birth.timeZoneId, resolved.timezone) !== resolved.timezone) {
     return {
       ...resolved,
       ...beijingBirthClock(resolved.utcTimestamp),
@@ -214,8 +218,8 @@ export function resolveBirthClock(birth: BirthClock) {
   if (!birth.applyChinaDst) return resolved;
 
   const dst = checkChinaDst(civil.year, civil.month, civil.day, civil.hour, civil.minute);
-  if (dst.nonexistent) throw new Error('该中国历史钟表时间处于夏令时跳时缺口，实际并不存在。');
-  if (dst.ambiguous) throw new Error('该中国历史钟表时间处于夏令时回拨重复时段，无法唯一定时。');
+  if (dst.nonexistent) throw inputError('该中国历史钟表时间处于夏令时跳时缺口，实际并不存在。');
+  if (dst.ambiguous) throw inputError('该中国历史钟表时间处于夏令时回拨重复时段，无法唯一定时。');
   if (!dst.inDst) return { ...resolved, usedChinaDstCorrection: false };
 
   const utcTimestamp = resolved.utcTimestamp - HOUR_MS;

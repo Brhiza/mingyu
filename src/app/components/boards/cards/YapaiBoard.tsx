@@ -3,7 +3,8 @@ import './cards.css';
 import { cn } from '../../../../lib/utils';
 import { YAPAI_SPREADS, YAPAI_TILES, yapaiRedPipsOnHalf, type YapaiPip, type YapaiSpread, type YapaiTile } from '../../../../systems/yapai-meta';
 import { BoardHeader, BoardShell } from '../shared/BoardShell';
-import { asArray, asNumber, asRecord, asString, unwrapBoardData, records, type BoardComponentProps } from '../shared/types';
+import { readTypedBoardData } from '../shared/method-types';
+import { type BoardComponentProps } from '../shared/types';
 import type { CardFaceSize } from './card-art';
 import { CardDetailButton, CardSpreadGrid, CardSpreadSlot, CardSpreadToolbar, formatCardDrawMethodLabel } from './card-spread';
 
@@ -61,46 +62,50 @@ function YapaiTileRow({ tiles, size }: { tiles: readonly YapaiTile[]; size: Card
 }
 
 export function YapaiBoard({ data, result }: BoardComponentProps) {
-  const board = unwrapBoardData(data ?? result);
-  const spread = asString(board?.spread);
+  const board = readTypedBoardData<'yapai'>({ data, result });
+  const spread = typeof board?.spread === 'string' ? board.spread : undefined;
   if (!board || !spread || !Object.hasOwn(YAPAI_SPREADS, spread)) return null;
   const config = YAPAI_SPREADS[spread as YapaiSpread];
-  const tileValues = asArray(board.tiles);
-  const tiles = tileValues.map((value) => tilesById.get(asNumber(asRecord(value)?.id) ?? 0)).filter((tile) => tile !== undefined);
-  const rawGroups = asArray(board.groups);
+  const tileValues = Array.isArray(board.tiles) ? board.tiles : [];
+  const tiles = tileValues.map((value) => tilesById.get(typeof value?.id === 'number' ? value.id : 0)).filter((tile): tile is YapaiTile => tile !== undefined);
+  const rawGroups = Array.isArray(board.groups) ? board.groups : [];
   if (tiles.length !== config.count || tiles.length !== tileValues.length || rawGroups.length !== config.groups.length) return null;
   const groups = config.groups.flatMap(({ nameZh: name, roleZh: role, indices }, index) => {
-    const item = asRecord(asRecord(rawGroups[index])?.result);
-    return item ? [{ name, role, tiles: indices.map((position) => tiles[position]), item }] : [];
+    const item = rawGroups[index]?.result;
+    return item && typeof item === 'object' ? [{ name, role, tiles: indices.map((position) => tiles[position]), item }] : [];
   });
   if (groups.length !== config.groups.length) return null;
-  const classical = asRecord(board.classical);
+  const classical = board.classical;
+  const classicalGrade = classical && 'grade' in classical && typeof classical.grade === 'string' ? classical.grade : undefined;
   const full = spread === 'classical-full';
   if (full ? !classical || groups.some((group) => group.item.kind !== 'round' || new Set(group.tiles).size !== group.tiles.length)
-    : new Set(tiles).size !== tiles.length || groups.some(({ item }) => !asString(item.nameZh) || !asString(item.meaningZh))) return null;
+    : new Set(tiles).size !== tiles.length || groups.some(({ item }) => !item.nameZh || !item.meaningZh)) return null;
   const points = [['总点', board.totalPips, 'neutral'], ['朱红', board.redPips, 'red'], ['墨黑', board.blackPips, 'black']] as const;
   return <BoardShell ariaLabel="牙牌神数看板">
     <BoardHeader title={`牙牌神数 · ${config.nameZh}`}
-      subtitle={[`${tiles.length}张牌`, formatCardDrawMethodLabel(asString(board.drawMethod))].filter(Boolean).join(' · ')} />
-    <CardSpreadToolbar pills={points.flatMap(([label, raw, tone]) => {
-      const value = asNumber(raw);
-      return value === undefined ? [] : [{ text: `${label} ${value} 点`, tone }];
-    })} />
+      subtitle={[`${tiles.length}张牌`, formatCardDrawMethodLabel(board.drawMethod)].filter(Boolean).join(' · ')} />
+    <CardSpreadToolbar pills={points.flatMap(([label, raw, tone]) => (
+      typeof raw === 'number' && Number.isFinite(raw) ? [{ text: `${label} ${raw} 点`, tone }] : []
+    ))} />
     {full ? <>
-      <p>三轮合计 {asNumber(classical?.totalOpenings)} 开 · {asString(classical?.grade)}</p>
-      {groups.map(({ name, tiles: hand, item }) => <details key={name} className="rounded border border-border p-2">
-        <summary className="cursor-pointer">{name} · {asNumber(item.openings)} 开 · {asString(item.grade)}</summary>
-        <YapaiTileRow tiles={hand} size="sm" />
-        <ul>{records(item.sets).map((set, index) => <li key={index}>
-          第 {asArray(set.positions).join('、')} 位 · {asString(set.nameZh)} · {asNumber(set.openings)} 开
-        </li>)}</ul>
-      </details>)}
+      <p>三轮合计 {classical?.totalOpenings} 开{classicalGrade ? ` · ${classicalGrade}` : ''}</p>
+      {groups.map(({ name, tiles: hand, item }) => {
+        if (item.kind !== 'round') return null;
+        return <details key={name} className="rounded border border-border p-2">
+          <summary className="cursor-pointer">{name} · {item.openings} 开 · {item.grade}</summary>
+          <YapaiTileRow tiles={hand} size="sm" />
+          <ul>{item.sets.map((set, index) => <li key={index}>
+            第 {set.positions.join('、')} 位 · {set.nameZh} · {set.openings} 开
+          </li>)}</ul>
+        </details>;
+      })}
     </> : <CardSpreadGrid className="cb-yapai-spread max-sm:grid-cols-1" count={groups.length}>
       {groups.map(({ name, role, tiles: hand, item }, index) => {
-        const label = asString(item.nameZh) ?? '';
-        const meaning = asString(item.meaningZh);
-        const grade = asString(item.grade);
-        const remainder = asNumber(item.remainderPips);
+        if (item.kind === 'round') return null;
+        const label = item.nameZh ?? '';
+        const meaning = item.meaningZh;
+        const grade = 'grade' in item ? item.grade : undefined;
+        const remainder = item.kind === 'pair' ? item.remainderPips : undefined;
         const note = item.kind === 'pair' ? `总点${item.parity === 'even' ? '偶数' : '奇数'}${remainder === undefined ? '' : ` · 去十余 ${remainder} 点`}` : undefined;
         return <CardSpreadSlot key={name} indexLabel={index + 1} position={name} rightTags={[{ text: role }]} meaning={meaning} note={note}
           face={<YapaiTileRow tiles={hand} size={spread === 'pair' ? 'lg' : 'sm'} />} faceInteractive

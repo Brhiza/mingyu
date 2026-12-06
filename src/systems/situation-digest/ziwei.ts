@@ -1,11 +1,7 @@
 import { digestFields } from './fields';
 import { analyzeZiweiPatternRelations, type ZiweiPattern, type ZiweiPatternPalace } from '../ziwei-patterns';
+import { resolveOppositePalaceIndex } from '../ziwei/index';
 import type { DigestRecord } from './types';
-
-export function normalizeDigestPalaceName(name: string): string {
-  const bare = name.endsWith('宫') ? name.slice(0, -1) : name;
-  return bare === '仆役' ? '交友' : bare;
-}
 
 export function summarizeZiweiPatternBalanceLines(natal: Record<string, unknown> | undefined): string[] {
   if (!natal) return [];
@@ -35,14 +31,16 @@ export function digestZiwei(rec: DigestRecord): string[] {
   const mingStars = ming?.majorStars?.length
     ? ming.majorStars.map((s) => `${s.name}${s.mutagen ? `化${s.mutagen}` : ''}`).join('、')
     : ming
-      ? `空宫借对宫${natal.palaces?.[(ming.index + 6) % 12]?.majorStars?.map((s) => s.name).join('、') || '无'}`
+      ? `空宫借对宫${natal.palaces?.[resolveOppositePalaceIndex(ming.index)]?.majorStars?.map((s) => s.name).join('、') || '无'}`
       : '';
   const balance = summarizeZiweiPatternBalanceLines(natal as unknown as DigestRecord);
-  type Layer = { heavenlyStem?: string; earthlyBranch?: string; nominalAge?: number };
-  const layers = (rec.reference as { layers?: { decadal?: Layer; yearly?: Layer } } | undefined)?.layers;
-  const flow = [['大限', layers?.decadal], ['流年', layers?.yearly]].flatMap(([label, layer]) =>
+  type Layer = { name?: string; heavenlyStem?: string; earthlyBranch?: string; nominalAge?: number };
+  const layers = (rec.reference as { layers?: { decadal?: Layer; yearly?: Layer; age?: Layer } } | undefined)?.layers;
+  const decadalLabel = layers?.decadal?.name || '大限';
+  const nominalAge = layers?.age?.nominalAge ?? layers?.yearly?.nominalAge;
+  const flow = [[decadalLabel, layers?.decadal], ['流年', layers?.yearly]].flatMap(([label, layer]) =>
     typeof layer === 'object' && layer
-      ? [`${label}${layer.heavenlyStem ?? ''}${layer.earthlyBranch ?? ''}${label === '流年' && layer.nominalAge ? `(${layer.nominalAge}虚岁)` : ''}`] : []);
+      ? [`${label}${layer.heavenlyStem ?? ''}${layer.earthlyBranch ?? ''}${label === '流年' && nominalAge ? `(${nominalAge}虚岁)` : ''}`] : []);
   return digestFields([
     ['命盘骨架', `命宫${natal.soulBranch ?? ''}${mingStars ? `（${mingStars}）` : ''}、身宫${natal.bodyBranch ?? ''}（${natal.fiveElementsClass ?? ''}）${patNames.length ? `；命中格局：${patNames.join('、')}` : ''}。`],
     ['格局制衡', balance.length > 0 && balance.join('｜') + '。'],

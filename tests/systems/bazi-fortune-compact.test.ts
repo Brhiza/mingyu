@@ -216,3 +216,34 @@ test('bazi-fortune-compact: 最近几个月自动附带压平流月，问哪一�
   assert.match(rPick.prompt.text, /流日：/);
   assert.match(rPick.prompt.text, /流月\(按月中节气月建，月初未交节属上月\)：/);
 });
+
+test('fortune-compact: 高龄 80+ 岁自动覆盖当前大运、起运岁数与 fortune.startAge 一致且标出冲年支', async () => {
+  const baseChart = await calculateBaziPillars(
+    { year: 1935, month: 5, day: 15, clock: { kind: 'exact', hour: 12, minute: 0, second: 0 }, timezone: 8 },
+    'male',
+  );
+  const chart = { ...baseChart, usefulGod: determineUsefulGod(baseChart) };
+  const fortune = calculateBaziFortune(chart, 'male');
+  const patternRelations = buildPatternRelations({
+    pillars: chart.pillars,
+    strength: chart.strength,
+    patternOverview: chart.patternOverview,
+    ordinaryPattern: chart.ordinaryPattern,
+    usefulGod: chart.usefulGod,
+  });
+
+  // 1935 乙亥年，2026 年虚岁 92 处于第 9/10 步大运，且 2025 乙巳年冲乙亥年支
+  const dynamics = buildCompactFortuneDynamics({
+    chart,
+    fortune,
+    patternRelations,
+    question: '2025和2026年运势如何',
+    referenceTime: '2026-06-15T04:00:00Z',
+    referenceYear: 2026,
+  });
+  assert.ok(dynamics.dayun.length > 8, '80+ 岁应自动延伸覆盖当前大运');
+  assert.equal(dynamics.dayun.filter((d) => d.isCurrent).length, 1, '高龄盘也必须恰好标出 1 步当前大运');
+  assert.equal(dynamics.dayun[0].startAge, fortune.startAge.years);
+  const y2025 = dynamics.years.find((y) => y.year === 2025);
+  assert.ok(y2025?.clashTags.includes('冲年支'), '2025乙巳年冲1935乙亥年支应标出冲年支');
+});

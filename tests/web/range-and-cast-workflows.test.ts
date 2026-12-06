@@ -15,7 +15,7 @@ import { getDivinationTime, getProlepticGregorianSolarDay } from '../../src/syst
 import { getLunarDayAt } from '../../src/systems/lunar-calendar';
 import { DEFAULT_WORKSPACE_PREFERENCES } from '../../src/app/workspace-catalog';
 import { setWebAiMode, writeWebAiConfig } from '../../src/web/web-ai';
-import { loadStoredSingleReadings } from '../../src/app/components/single-reading-storage';
+import { loadStoredSingleReadings } from '../../src/web/workspace/single-reading-storage';
 import { runRangeScanInBackground } from '../../src/workers/range-runner';
 import type { RangeWorkerRequest, RangeWorkerResponse } from '../../src/workers/range.worker';
 import { browserQizhengPeriodDataset } from '../../src/data/loaders/qizheng-period-data';

@@ -298,7 +298,7 @@ test('per-system 缓存命中复用：增选新术数时不重复计算已缓存
   const second = await runMultiHecan({
     person: exactPerson,
     selectedSystems: ['bazi', 'ziwei', 'astrolabe'],
-    question: '第二问',
+    question: '第一问',
     options: { cache, rulesSig: 'default', applyGlobalRules: false },
   });
   assert.equal(second.computedMap.bazi, cachedBazi);

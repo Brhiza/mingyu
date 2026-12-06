@@ -1,10 +1,7 @@
 import type { Method } from '../../method-meta';
-import { lunarToCivilDate } from '../../systems/birth-time';
+import { lunarBirthToCivilDate } from '../../systems/lunar-birth-date';
 import { listCivilTimeCandidates, type CivilDateTimeParts } from '../../systems/shared/civil-time';
-import {
-  BIRTH_TIME_OPTIONS, enrichPlaceCoordinates, hasInvalidCaseTimeZone,
-  type PersonalCase,
-} from './history-codec';
+import { BIRTH_TIME_OPTIONS, enrichPlaceCoordinates, hasInvalidCaseTimeZone, type PersonalCase } from './case-codec';
 import { INVALID_CASE_TIME_ZONE_MESSAGE, resolveCaseBirthClock, resolveTimeReverseMidpoint, type V2BirthClock } from './case-birth-validation';
 
 export {
@@ -60,7 +57,7 @@ function resolveSolarYmd(
   isLeapMonth: boolean,
 ): BirthDate {
   if (calendar !== 'lunar') return { year, month, day };
-  return lunarToCivilDate(year, month, day, isLeapMonth);
+  return lunarBirthToCivilDate(year, month, day, isLeapMonth);
 }
 
 export function listRepeatedCivilTimeOffsets(parts: CivilDateTimeParts, timeZoneId: string): number[] {
@@ -85,7 +82,7 @@ export function listCaseBirthRepeatedOffsets(
   if (clock.kind !== 'exact') return [];
   try {
     const solar = resolveSolarYmd(Number(person.year), Number(person.month), Number(person.day),
-      (person.calendar ?? person.dateType) === 'lunar' ? 'lunar' : 'solar', Boolean(person.isLeapMonth));
+      person.calendar === 'lunar' ? 'lunar' : 'solar', Boolean(person.isLeapMonth));
     return listRepeatedCivilTimeOffsets({ ...solar, ...clock }, timeZoneId);
   } catch {
     return [];
@@ -146,7 +143,7 @@ export function toV2BirthPayload(
   const range = person.timeReverseBirthRange;
   const midpoint = range && resolveTimeReverseMidpoint(range);
   const { year, month, day } = midpoint ?? readCaseBirthDate(person);
-  const calendar = !midpoint && (person.calendar ?? person.dateType) === 'lunar' ? 'lunar' : 'solar';
+  const calendar = !midpoint && person.calendar === 'lunar' ? 'lunar' : 'solar';
   const isLeapMonth = calendar === 'lunar' ? Boolean(person.isLeapMonth) : false;
 
   const placeInfo = enrichPlaceCoordinates(person);

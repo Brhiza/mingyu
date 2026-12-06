@@ -3,7 +3,8 @@ import {
   HEAVENLY_STEMS,
   SIXTY_CYCLE,
   type HeavenlyStem,
-} from '../../../systems/ganzhi-foundation';
+} from '../../../systems/shared/ganzhi-constants';
+import { OPEN_CASE_PICKER_EVENT } from '../../workspace-events';
 import { createDefaultPersonalCase, getTimeIndexFromClock, PersonalCaseConflictError, savePersonalCaseDrafts, savePersonalCaseTargets, type PersonalCase, type PersonalCaseSaveDraft } from '../../../web/workspace/cases-store';
 import type { ValidationResult } from '../../../web/workspace/case-birth';
 
@@ -171,7 +172,7 @@ export function openCasePickerModal(options: {
   const role: PersonRole = options.roleLabel?.includes('二') ? 'partner' : 'self';
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
-      new CustomEvent('mingyu:open-case-picker', {
+      new CustomEvent(OPEN_CASE_PICKER_EVENT, {
         detail: {
           role,
           applyCase: (person: PersonalCase, isTemporary: boolean) =>

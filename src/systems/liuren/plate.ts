@@ -2,14 +2,13 @@ import catalog from './data/plate-catalog.json';
 import ruleData from './data/plate-tables.json';
 import type { LiurenPlateItem } from './types';
 import { EARTHLY_BRANCHES, HEAVENLY_STEMS } from '../calendar';
-import { getBranchIndex, isKe, isSheng } from '../calendar';
-import { BAZI_RELATION_MAPPINGS, GANZHI_RELATION_TABLES } from './relations';
-import { getXunHead } from '../ganzhi-foundation';
+import { getBranchIndex, isKe } from '../calendar';
+import { BRANCH_WUXING, assertBranch, assertStem, getElementRelation, getXunHead, STEM_WUXING, type EarthlyBranch, type HeavenlyStem } from '../ganzhi-foundation';
+import { TIANYI_DAY_NIGHT_TABLES } from '../shared/shensha-tables';
 
 export const DIZHI = EARTHLY_BRANCHES;
 export const TIANGAN = HEAVENLY_STEMS;
 export { DAYTIME_BRANCHES } from '../nobleman-day-night';
-const VALID_WUXING = new Set(catalog.VALID_WUXING);
 
 /**
  * 十二天将（《大六壬大全》天将体系）：
@@ -35,22 +34,8 @@ export const TIANJIANG_ATTRIBUTES = ruleData.TIANJIANG_ATTRIBUTES as Record<
 
 export type LiurenGuiRenTable = 'jia-wu-geng-chou-wei' | 'jia-yang-wu-geng-niu';
 
-export const GUIREN_BRANCH_BY_STEM: Record<string, { day: string; night: string }> = ruleData.GUIREN_BRANCH_BY_STEM;
-export const GUIREN_BRANCH_BY_STEM_OLD: Record<string, { day: string; night: string }> = ruleData.GUIREN_BRANCH_BY_STEM_OLD;
 const REVERSE_GENERAL_GROUND_BRANCHES = new Set(catalog.REVERSE_GENERAL_GROUND_BRANCHES);
 export const DAY_STEM_RESIDENCE_MAP: Record<string, string> = ruleData.DAY_STEM_RESIDENCE_MAP;
-
-function assertBranch(value: string, label: string): void {
-  if (!DIZHI.includes(value as (typeof DIZHI)[number])) {
-    throw new Error(`${label}必须是有效地支。`);
-  }
-}
-
-function assertStem(value: string, label: string): void {
-  if (!TIANGAN.includes(value as (typeof TIANGAN)[number])) {
-    throw new Error(`${label}必须是有效天干。`);
-  }
-}
 
 function assertDayNight(value: string): asserts value is '昼占' | '夜占' {
   if (value !== '昼占' && value !== '夜占') {
@@ -61,54 +46,25 @@ function assertDayNight(value: string): asserts value is '昼占' | '夜占' {
 export function describeRelation(sourceBranch: string, targetBranch: string) {
   const sourceElement = getGanZhiWuxing(sourceBranch);
   const targetElement = getGanZhiWuxing(targetBranch);
-  if (sourceElement === targetElement) {
-    return '比和';
-  }
-  if (isSheng(sourceElement, targetElement)) {
-    return `${sourceElement}生${targetElement}`;
-  }
-  if (isSheng(targetElement, sourceElement)) {
-    return `${targetElement}生${sourceElement}`;
-  }
-  if (isKe(sourceElement, targetElement)) {
-    return `${sourceElement}克${targetElement}`;
-  }
-  if (isKe(targetElement, sourceElement)) {
-    return `${targetElement}克${sourceElement}`;
-  }
-
-  return `${sourceElement}与${targetElement}杂见`;
+  const relation = getElementRelation(sourceElement, targetElement);
+  if (relation === '比和') return '比和';
+  if (relation === '生' || relation === '克') return `${sourceElement}${relation}${targetElement}`;
+  return `${targetElement}${relation === '被生' ? '生' : '克'}${sourceElement}`;
 }
 
 export function getGanZhiWuxing(value: string) {
-  const stemIndex = TIANGAN.indexOf(value as (typeof TIANGAN)[number]);
-  if (stemIndex >= 0) {
-    const element = BAZI_RELATION_MAPPINGS.BASIC_MAPPINGS.STEM_WUXING[stemIndex];
-    if (!VALID_WUXING.has(element)) {
-      throw new Error(`天干 ${value} 的五行数据缺失。`);
-    }
-    return element;
+  if (Object.hasOwn(STEM_WUXING, value)) {
+    return STEM_WUXING[value as HeavenlyStem];
   }
-  const element = GANZHI_RELATION_TABLES.BRANCH_WUXING[value];
-  if (!VALID_WUXING.has(element)) {
-    throw new Error(`无法识别干支 "${value}" 的五行属性。`);
+  if (Object.hasOwn(BRANCH_WUXING, value)) {
+    return BRANCH_WUXING[value as EarthlyBranch];
   }
-  return element;
+  throw new Error(`无法识别干支 "${value}" 的五行属性。`);
 }
 
 export function isBranchKe(sourceBranch: string, targetBranch: string) {
   const sourceElement = getGanZhiWuxing(sourceBranch);
   const targetElement = getGanZhiWuxing(targetBranch);
-  return isKe(sourceElement, targetElement);
-}
-
-export function isElementKe(sourceElement: string, targetElement: string) {
-  if (!VALID_WUXING.has(sourceElement) || !VALID_WUXING.has(targetElement)) {
-    throw new Error(
-      `大六壬五行比较参数无效：${sourceElement || '空'} -> ${targetElement || '空'}。`,
-    );
-  }
-
   return isKe(sourceElement, targetElement);
 }
 
@@ -122,8 +78,7 @@ export function getNoblemanBranch(
   if (guiRenTable !== 'jia-wu-geng-chou-wei' && guiRenTable !== 'jia-yang-wu-geng-niu') {
     throw new Error(`未知的贵人起例口诀：${String(guiRenTable)}`);
   }
-  const table = guiRenTable === 'jia-yang-wu-geng-niu' ? GUIREN_BRANCH_BY_STEM_OLD : GUIREN_BRANCH_BY_STEM;
-  const pair = table[dayStem];
+  const pair = TIANYI_DAY_NIGHT_TABLES[guiRenTable][dayStem];
   return dayNight === '昼占' ? pair.day : pair.night;
 }
 

@@ -15,17 +15,9 @@ const fuMeta: Record<string, {
 export const ZIWEI_STAR_CLASSICS = structuredClone(stars);
 export const ZIWEI_FU_CLASSICS = structuredClone(data.ziweiFuClassics);
 const classic = createClassicMatcher('ziwei');
-export const ZIWEI_QUANSHU_WIKISOURCE_URL =
-  'https://zh.wikisource.org/zh-hans/%E7%B4%AB%E5%BE%AE%E6%96%97%E6%95%B0%E5%85%A8%E4%B9%A6/%E5%8D%B7%E4%B8%80';
 
 export function getZiweiStarClassic(star: string): ZiweiStarClassic | undefined {
   return structuredClone(findNamedClassic(star, namedStars));
-}
-export function getZiweiFuClassic(key: string): ZiweiFuClassic | undefined {
-  return structuredClone(data.ziweiFuClassics.find((entry) => entry.key === key));
-}
-export function getAllZiweiFuClassics(): ZiweiFuClassic[] {
-  return structuredClone(data.ziweiFuClassics);
 }
 
 export interface ZiweiClassicsContext {

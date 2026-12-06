@@ -1,17 +1,16 @@
 import profileHeaders from './profile-headers.json';
 import { joinPromptQuestion, splitPromptQuestion } from './prompt-question';
+import { renderPromptBlocks } from './prompt-blocks';
+import { parsePromptDocument, renderPromptDocument, type PromptSection } from './prompt-document';
 import {
   CLASSICS_DROP_HEADERS, cleanBaziOrZiweiHeaderBody, cleanBodyNoise, cleanCastMethodBody,
   cleanTimeSectionBody, cleanTimezoneNoise, replaceIsoTimestamps,
 } from './prompt-body-noise';
 import { normalizeOutputLanguage, OUTPUT_LANGUAGE_HEADER } from '../core/output-language';
-import { formatCivilDateTime, getCivilDateTimeAtFixedOffset } from '../systems/shared/fixed-offset-time';
-
-function beijingTimestamp(iso: string): string {
-  const local = formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(iso))).replace('T', ' ');
-  const fraction = /\.(\d+)Z$/.exec(iso)?.[1];
-  return fraction && /[1-9]/.test(fraction) ? `${local}.${fraction}` : local;
-}
+import {
+  compactDistilledSection, compactQizhengRangeHeader, compactTimeSectionForBeijing,
+  stripClassicsContractRules, trimBodyForBrief,
+} from './prompt-section-compactors';
 
 const ALWAYS_DROP_HEADERS = new Set(profileHeaders.ALWAYS_DROP_HEADERS);
 
@@ -34,78 +33,22 @@ const BRIEF_DROP_HEADERS = new Set(profileHeaders.BRIEF_DROP_HEADERS);
 function isBriefDroppedHeader(header: string, headers: ReadonlySet<string>): boolean {
   return BRIEF_DROP_HEADERS.has(header) || header.startsWith('【本命神煞')
     || (header === '【运限】' && headers.has('【运限动态与流年四化（压平精要）】'))
+    || (header === '【阶段运限】' && headers.has('【阶段运限与流年落宫（压平精要）】'))
     || (hasBaziSummary(headers) && ['【日主旺衰条件模型】', '【十神分布】', '【四柱条件证据】'].includes(header));
-}
-
-function trimBodyForBrief(header: string, body: string): string {
-  let out = body;
-  if (header === '【体用与阶段】') {
-    out = out.replace(/\n?(?:《梅花易数·万物属类》本局涉卦类象：|本局涉卦八卦万物属类类象：)[\s\S]*$/, '');
-    out = out.replace(/^旁通与反观：[^\n]*\n?/gm, '');
-  } else if (header === '【指定时刻岁运】') {
-    const kept = out
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .filter((line) => !line.startsWith('未由所列岁运补全'));
-    out = (kept.length > 0 ? kept.slice(0, 8) : out.split('\n').slice(0, 8)).join('\n');
-  } else if (header === '【用神裁定与落位】') {
-    out = out.replace(/^用神落位（[^\n]*\n?/gm, '');
-  } else if (header === '【占卜资料】') {
-    out = out.replace(/[；;]\s*洗牌模式：[^。\n]*/g, '');
-    out = out.replace(/^牌阵结构统计：[^\n]*\n?/gm, '');
-  } else if (header === '【牌面组合】') {
-    out = out
-      .split('\n')
-      .filter((line) => line.trim() && !line.trim().endsWith('不视为固定组合。'))
-      .join('\n');
-  }
-  return out.replace(/\n{3,}/g, '\n\n').trim();
 }
 
 const HEADER_REMAP: Record<string, string> = profileHeaders.remap;
 
-/**
- * 兼容空行与单换行分隔的【标题】段落切分，杜绝相邻单换行标题（如【任务】\n...\n【问题】）粘连误删。
- */
-function splitPromptBlocks(rawText: string): Array<{ header: string; body: string }> {
-  const normalized = rawText.replace(/\r\n/g, '\n').trim();
-  const lines = normalized.split('\n');
-  const blocks: Array<{ header: string; bodyLines: string[] }> = [];
-
-  for (const line of lines) {
-    // 匹配独立成行的【标题】，或形如【知】简体知... 的字库条目行
-    const standalone = /^(【[^】\n]+】)\s*$/.exec(line.trim());
-    const inlineHeading = !standalone ? /^(【[^】\n]{1,18}】)(.+)$/.exec(line.trim()) : null;
-    if (standalone) {
-      blocks.push({ header: standalone[1], bodyLines: [] });
-    } else if (inlineHeading && !/^[，。；：、）】》]/.test(inlineHeading[2].trim()) && (blocks.length === 0 || blocks[blocks.length - 1].bodyLines.length === 0 || /^【[\u4e00-\u9fa5]】$/.test(inlineHeading[1]) || /^【(?:七政四余本命|西洋星盘本命|八字命盘|紫微斗数)/.test(inlineHeading[1]))) {
-      blocks.push({ header: inlineHeading[1], bodyLines: [inlineHeading[2].trim()] });
-    } else if (blocks.length === 0) {
-      blocks.push({ header: '', bodyLines: [line] });
-    } else {
-      blocks[blocks.length - 1].bodyLines.push(line);
-    }
-  }
-
-  return blocks.map((b) => ({
-    header: b.header,
-    body: b.bodyLines.join('\n').trim(),
-  }));
-}
+const PROFILE_PARSE_OPTIONS = {
+  maxInlineHeaderLength: 18,
+  inlineRootHeaderPattern: /^【[\u4e00-\u9fa5]】$|^【(?:七政四余本命|西洋星盘本命|八字命盘|紫微斗数)/,
+} as const;
 
 const sectionCleaners = new Map([
   ['【时间】', cleanTimeSectionBody], ['【起卦方式】', cleanCastMethodBody],
   ...Object.keys(HEADER_REMAP).map((header) => [header, cleanBaziOrZiweiHeaderBody] as const),
   ['【八字命盘概况】', cleanBaziOrZiweiHeaderBody], ['【紫微命盘概况】', cleanBaziOrZiweiHeaderBody],
 ]);
-
-function stripClassicsContractRules(body: string): string {
-  let number = 0;
-  return body.split('\n').map((line) => line.trim()).filter(Boolean)
-    .filter((line) => !/^\d+\.\s*证据分层与古籍核验[：:]/.test(line) && !line.includes('本次没有可核验的古籍原文'))
-    .map((line) => line.replace(/^\d+\.\s*/, () => `${++number}. `)).join('\n');
-}
 
 export interface DistillPromptOptions {
   includeClassics?: boolean;
@@ -127,21 +70,20 @@ export function distillPromptForUser(
   const isCompactMode = mode === 'agent' || mode === 'brief';
   const dedupeRedundant = options?.dedupeRedundantSections ?? true;
 
-  const { body: promptBody, questionSection } = splitPromptQuestion(rawText);
-  const parsedBlocks = splitPromptBlocks(promptBody);
+  const { sections: parsedBlocks, questionSection } = parsePromptDocument(rawText, PROFILE_PARSE_OPTIONS);
   const headerSet = new Set(parsedBlocks.map((b) => b.header).filter(Boolean));
   const hasExplicitSelection = headerSet.has('【解读选择】');
   const hasContract = headerSet.has('【解读与交付契约】') || isCompactMode;
   const hasBaziSummaryCore = hasBaziSummary(headerSet);
   const hasCompactDayun = headerSet.has('【岁运动态与格局引动（压平精要）】');
 
-  const cleanedBlocks: string[] = [];
+  const cleanedSections: PromptSection[] = [];
   let strippedClassics = false;
 
   for (const { header: rawHeader, body: rawBody } of parsedBlocks) {
     if (!rawHeader) {
       const text = replaceIsoTimestamps(rawBody);
-      if (text) cleanedBlocks.push(text);
+      if (text) cleanedSections.push({ header: '', body: text });
       continue;
     }
 
@@ -160,21 +102,26 @@ export function distillPromptForUser(
     if (!body) {
       // 章节分隔符（如【一、八字资料】【二、紫微斗数资料】）允许无正文保留；【汉字资料】空头略去
       if (/^【[一二三四五六七八九十]+、/.test(rawHeader)) {
-        cleanedBlocks.push(rawHeader);
+        cleanedSections.push({ header: rawHeader, body: '' });
       }
       continue;
     }
 
-    if (rawHeader === '【七政四余出生时间范围】' && /^出生时区：(?:Asia\/Shanghai|UTC\+8)。$/m.test(body)) {
-      body = body.replace(/^UTC (\S+Z) 至 (\S+Z)/, (match, start: string, end: string) =>
-        Number.isFinite(Date.parse(start)) && Number.isFinite(Date.parse(end))
-          ? `${beijingTimestamp(start)} 至 ${beijingTimestamp(end)}（UTC+08:00）` : match);
+    if (rawHeader === '【七政四余出生时间范围】') {
+      body = compactQizhengRangeHeader(body);
     }
+    const language = normalizeOutputLanguage(options?.outputLanguage);
+    const chineseForBody = options?.outputLanguage !== undefined ? language === undefined || language === 'zh-TW'
+      : !headerSet.has(OUTPUT_LANGUAGE_HEADER) || rawText.includes('Traditional Chinese (zh-TW / 繁體中文)');
     const cleaner = sectionCleaners.get(rawHeader);
     if (cleaner) {
       body = cleaner(body);
+      if (rawHeader === '【时间】') {
+        body = compactTimeSectionForBeijing(body, chineseForBody);
+      }
     } else {
       body = cleanBodyNoise(rawHeader, body, includeClassics);
+      body = compactDistilledSection(rawHeader, body, chineseForBody);
       if (strippedClassics && rawHeader === '【解读与交付契约】') body = stripClassicsContractRules(body);
       if (mode === 'brief') body = trimBodyForBrief(rawHeader, body);
       if (dedupeRedundant && rawHeader === '【大运】' && hasCompactDayun) {
@@ -189,13 +136,13 @@ export function distillPromptForUser(
     if (/^【本命神煞（\d+项）】$/.test(header) && body.split('\n').length <= 3) {
       header = '【本命神煞（命中项）】';
     }
-    cleanedBlocks.push(`${header}\n${body}`);
+    cleanedSections.push({ header, body });
   }
 
-  const body = cleanedBlocks.join('\n\n');
+  const body = renderPromptBlocks(cleanedSections);
   const language = normalizeOutputLanguage(options?.outputLanguage);
   const chinese = options?.outputLanguage !== undefined ? language === undefined || language === 'zh-TW'
-    : !promptBody.includes(OUTPUT_LANGUAGE_HEADER) || promptBody.includes('Traditional Chinese (zh-TW / 繁體中文)');
+    : !headerSet.has(OUTPUT_LANGUAGE_HEADER) || rawText.includes('Traditional Chinese (zh-TW / 繁體中文)');
   return joinPromptQuestion(mode === 'user' && chinese && !options?.preserveTimeZoneId ? cleanTimezoneNoise(body) : body, questionSection);
 }
 
@@ -234,33 +181,34 @@ export function splitPromptIntoSystemAndUser(promptText: string): {
   user: string;
 } {
   if (!promptText.trim()) return { user: '' };
-  const { body, questionSection } = splitPromptQuestion(promptText);
-  const blocks = splitPromptBlocks(body);
-  const systemParts: string[] = [];
-  const userParts: string[] = [];
+  const { sections, questionSection } = parsePromptDocument(promptText, PROFILE_PARSE_OPTIONS);
+  const systemParts: PromptSection[] = [];
+  const userParts: PromptSection[] = [];
 
-  for (const { header, body } of blocks) {
-    const full = header ? (body ? `${header}\n${body}` : header) : body;
-    if (!full) continue;
-    const systemRole = SYSTEM_ROLE_HEADERS.has(header) || /^【(?:指定|推荐)解读框架：/.test(header);
-    (systemRole ? systemParts : userParts).push(full);
+  for (const section of sections) {
+    if (!section.header && !section.body) continue;
+    const systemRole = SYSTEM_ROLE_HEADERS.has(section.header) || /^【(?:指定|推荐)解读框架：/.test(section.header);
+    (systemRole ? systemParts : userParts).push(section);
   }
   if (!systemParts.length) return { user: promptText };
 
   // 已有独立 system 规则时，剔除 user 顶部冗余的【顶部任务锚点】（避免重复说教），但把时间基准同步进 system 头部
-  const anchorPart = userParts.find((part) => part.startsWith('【顶部任务锚点】'));
-  const yearNoteMatch = anchorPart?.match(/（时间基准：\d{4}年为[^）]+）/);
-  const filteredUserParts = userParts.filter((part) => !part.startsWith('【顶部任务锚点】'));
-  const userText = (filteredUserParts.length ? filteredUserParts : userParts).join('\n\n').trim();
+  const anchorPart = userParts.find((part) => part.header === '【顶部任务锚点】');
+  const yearNoteMatch = anchorPart?.body.match(/（时间基准：\d{4}年[^）]*）/);
+  const filteredUserParts = userParts.filter((part) => part.header !== '【顶部任务锚点】');
+  const user = renderPromptDocument({
+    sections: filteredUserParts.length ? filteredUserParts : userParts,
+    questionSection,
+  });
   const baseSystemLead =
     '你是专业且善于把复杂术数讲成大白话的解读助手。请严格遵循以下交付契约与框架，仅基于用户提供的引擎既定盘面与指标作答。';
   const systemLead =
-    yearNoteMatch && !systemParts.some((part) => part.includes('时间基准：'))
+    yearNoteMatch && !systemParts.some((part) => part.body.includes('时间基准：'))
       ? `${baseSystemLead}${yearNoteMatch[0]}`
       : baseSystemLead;
-  const systemText = [systemLead, ...systemParts].join('\n\n').trim();
+  const system = `${systemLead}\n\n${renderPromptBlocks(systemParts)}`.trim();
 
-  return { system: systemText, user: joinPromptQuestion(userText, questionSection) };
+  return { system, user };
 }
 
 /**
@@ -279,7 +227,7 @@ export type PromptProfile = 'standard' | 'user' | 'agent' | 'ultra-compact' | 'a
  * 源头无损清理（用于默认 standard 档位）：
  * 只清除内部实现泄露与明显噪声，不删减任何领域事实、任务要求、边界限制或精确时间戳。
  */
-export function sanitizeSourcePromptStandard(rawText: string): string {
+function sanitizeSourcePromptStandard(rawText: string): string {
   const { body, questionSection } = splitPromptQuestion(rawText);
   let out = body;
   out = out

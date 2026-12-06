@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { normalizeOutputLanguage } from '../src/core/output-language';
-import { finalizePrompt } from '../src/prompt/prompt-finalize';
+import { finalizeMethodPrompt } from '../src/prompt/prompt-finalize';
+import type { PromptMeta } from '../src/prompt/prompt-meta';
 import { resolvePromptReferenceTime } from '../src/prompt/prompt-reference-time';
 import { sameJsonValue } from '../src/core/json-value';
 
@@ -15,6 +16,7 @@ type Adapter<I extends RangeInput, D extends RangeData> = {
   calculate: (input: I) => Promise<D>;
   collect: (input: I, fetchPage: (input: I, signal?: AbortSignal) => Promise<D>, options: { onProgress: (completed: number, total: number) => void }) => Promise<Collection<D>>;
   render: (data: D, question: string, options: unknown, referenceTime: string) => Prompt;
+  promptMeta: (data: D) => PromptMeta;
 };
 
 /** 本地或远程收集完整范围；追问前按相同输入重算核验。 */
@@ -33,7 +35,7 @@ export async function runRangeCli<I extends RangeInput, D extends RangeData>(ada
     if (reprompt) {
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('范围结果格式无效。');
       const value = raw as Record<string, unknown>;
-      if ((value.version !== '2.0.0' && value.version !== '2-preview') || value.method !== adapter.method || value.kind !== kind || !z.iso.datetime({ offset: true }).safeParse(value.currentTime).success || !value.data || typeof value.data !== 'object' || Array.isArray(value.data) || !('input' in value.data)) throw new Error('范围结果类型或起始资料无效。');
+      if (value.version !== '2.0.0' || value.method !== adapter.method || value.kind !== kind || !z.iso.datetime({ offset: true }).safeParse(value.currentTime).success || !value.data || typeof value.data !== 'object' || Array.isArray(value.data) || !('input' in value.data)) throw new Error('范围结果类型或起始资料无效。');
       previous = value as typeof previous;
     }
     const input = adapter.parse(reprompt ? { ...previous!.data.input, question, outputLanguage: previous!.outputLanguage } : raw);
@@ -48,22 +50,25 @@ export async function runRangeCli<I extends RangeInput, D extends RangeData>(ada
     };
     const result = await adapter.collect({ ...input, currentTime }, fetchPage, { onProgress: (completed, total) => { process.stderr.write(`\r已收集 ${completed}/${total} 秒`); } });
     if (previous) {
-      // Older dedicated CLI collections did not include the merge marker.
-      const data = previous.data.range?.merged === undefined
-        ? { ...previous.data, range: { ...previous.data.range, merged: true } }
-        : previous.data;
-      if (!sameJsonValue(data, result.data, 1e-9)) throw new Error('出生范围结果与原始输入不一致。');
+      if (!sameJsonValue(previous.data, result.data, 1e-9)) throw new Error('出生范围结果与原始输入不一致。');
     }
     const promptOptions = previous?.promptOptions ?? input.prompt;
-    const outputLanguage = normalizeOutputLanguage(input.outputLanguage);
-    const referenceTime = resolvePromptReferenceTime(adapter.method, input, currentTime);
-    const prompt = reprompt
-      ? finalizePrompt(adapter.method, adapter.render(result.data, input.question, promptOptions, referenceTime), {
-          question: input.question, referenceTime, promptOptions, outputLanguage,
-        })
-      : result.prompt;
+    const finalized = reprompt
+      ? finalizeMethodPrompt(
+          adapter.method,
+          adapter.render(result.data, input.question, promptOptions, resolvePromptReferenceTime(adapter.method, input, currentTime)),
+          {
+            question: input.question,
+            inputSource: input,
+            referenceFallbackTime: currentTime,
+            promptOptions,
+            outputLanguage: input.outputLanguage,
+            promptMeta: adapter.promptMeta(result.data),
+          },
+        )
+      : { prompt: result.prompt, outputLanguage: normalizeOutputLanguage(input.outputLanguage) };
     const output = { version: '2.0.0', method: adapter.method, kind, currentTime,
-      data: result.data, summary: result.summary, prompt, ...(promptOptions === undefined ? {} : { promptOptions }), ...(outputLanguage ? { outputLanguage } : {}) };
+      data: result.data, summary: result.summary, prompt: finalized.prompt, ...(promptOptions === undefined ? {} : { promptOptions }), ...(finalized.outputLanguage ? { outputLanguage: finalized.outputLanguage } : {}) };
     process.stderr.write('\n');
     process.stdout.write(`${JSON.stringify(output, null, 2)}\n`);
   } catch (error) {

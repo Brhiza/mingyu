@@ -1,23 +1,22 @@
 import moonPhaseEvidenceData from './moon-phase-evidence-tables.json';
 import { timestampToJulianDay } from './ephemeris';
-import { normalizeLongitude as normalizeDegrees } from './circle-math';
-// Caelus 0.24.1 日月地心位置、月相和朔弦望证据。
-import { DEG, Engine, jdTT, type EngineData } from 'caelus';
-import earthMoonData from './caelus-earth-moon.json';
+import { normalizeLongitude as normalizeDegrees, signedDegreesDifference } from './circle-math';
+// Astronomy Engine 日月地心位置、月相和朔弦望证据。
+import { Astronomy } from './engine';
+import { inputError } from '../../core/domain-error-base';
 import { calculateMoonGeometry } from './moon-geometry';
+import {
+  eightMoonPhaseName, SYNODIC_MONTH_DAYS,
+  type EightMoonPhaseName, type PrincipalMoonPhaseName,
+} from './moon-phase-constants';
 
-const engine = new Engine(earthMoonData as EngineData);
 const MIN_FIXED_TIMEZONE_HOURS = -12, MAX_FIXED_TIMEZONE_HOURS = 14;
 
-const SYNODIC_MONTH_DAYS = 29.530588861;
 const MEAN_PHASE_SPEED_DEGREES_PER_DAY = 360 / SYNODIC_MONTH_DAYS;
 
 const PRINCIPAL_PHASES = moonPhaseEvidenceData.PRINCIPAL_PHASES as readonly { name: PrincipalMoonPhaseName; angle: 0 | 90 | 180 | 270 }[];
 
-const EIGHT_PHASE_NAMES = moonPhaseEvidenceData.EIGHT_PHASE_NAMES as readonly EightMoonPhaseName[];
-
-export type PrincipalMoonPhaseName = '朔' | '上弦' | '望' | '下弦';
-export type EightMoonPhaseName = '新月' | '蛾眉月' | '上弦月' | '盈凸月' | '满月' | '亏凸月' | '下弦月' | '残月';
+export type { PrincipalMoonPhaseName, EightMoonPhaseName };
 
 export interface PrincipalMoonPhaseEvent {
   key: string;
@@ -128,35 +127,35 @@ const LIMITATION_FACT_LIMITATION =
 const SUMMARY_FACT_LIMITATION =
   '月相证据汇总只统计日月黄经、月相角、几何照明、前后四正事件与限制覆盖；不得按数量生成月相吉凶、月食可见性、可信度或现实应期' as const;
 
-function signedDifference(value: number, target: number) {
-  return ((value - target + 540) % 360) - 180;
-}
-
-function caelusPositionsAt(timestamp: number) {
+function astronomyEnginePositionsAt(timestamp: number) {
   const julianDay = timestampToJulianDay(timestamp);
-  const jde = jdTT(julianDay);
-  const [sunLon, sunLat, sunDist] = engine.ecliptic('sun', jde);
-  const [moonLon, moonLat, moonDist] = engine.ecliptic('moon', jde);
-  for (const value of [sunLon, sunLat, sunDist ?? 0, moonLon, moonLat, moonDist ?? 0]) {
+  const time = Astronomy.MakeTime(new Date(timestamp));
+  const sun = Astronomy.Ecliptic(Astronomy.GeoVector(Astronomy.Body.Sun, time, true));
+  const moon = Astronomy.EclipticGeoMoon(time);
+  const sunDistance = sun.vec.Length();
+  for (const value of [sun.elon, sun.elat, sunDistance, moon.lon, moon.lat, moon.dist]) {
     if (!Number.isFinite(value)) throw new RangeError('当前儒略日无法计算有效星历位置。');
   }
   return {
     julianDay,
-    sunLongitude: normalizeDegrees(sunLon / DEG),
-    sunLatitude: sunLat / DEG,
-    sunDistance: sunDist ?? 0,
-    moonLongitude: normalizeDegrees(moonLon / DEG),
-    moonLatitude: moonLat / DEG,
-    moonDistance: moonDist ?? 0,
-    phaseAngle: normalizeDegrees(moonLon / DEG - sunLon / DEG),
+    sunLongitude: normalizeDegrees(sun.elon),
+    sunLatitude: sun.elat,
+    sunDistance,
+    moonLongitude: normalizeDegrees(moon.lon),
+    moonLatitude: moon.lat,
+    moonDistance: moon.dist,
+    phaseAngle: normalizeDegrees(moon.lon - sun.elon),
   };
 }
-type MoonPhasePositionSource = { positionsAt: (timestamp: number) => ReturnType<typeof caelusPositionsAt>; name: string; angleAt?: (timestamp: number) => number };
-const CAELUS_SOURCE: MoonPhasePositionSource = {
-  positionsAt: caelusPositionsAt, name: 'Caelus',
+type MoonPhasePositionSource = { positionsAt: (timestamp: number) => ReturnType<typeof astronomyEnginePositionsAt>; name: string; angleAt?: (timestamp: number) => number };
+const ASTRONOMY_ENGINE_SOURCE: MoonPhasePositionSource = {
+  positionsAt: astronomyEnginePositionsAt,
+  name: 'Astronomy Engine',
   angleAt: (timestamp) => {
-    const jd = timestampToJulianDay(timestamp);
-    return normalizeDegrees(engine.longitude('moon', jd) - engine.longitude('sun', jd));
+    const time = Astronomy.MakeTime(new Date(timestamp));
+    const sun = Astronomy.Ecliptic(Astronomy.GeoVector(Astronomy.Body.Sun, time, true));
+    const moon = Astronomy.EclipticGeoMoon(time);
+    return normalizeDegrees(moon.lon - sun.elon);
   },
 };
 
@@ -169,8 +168,8 @@ function refinePhaseEvent(
   const angleAt = source.angleAt ?? ((time) => source.positionsAt(time).phaseAngle);
   let left = estimatedTimestamp - 2 * 86400000;
   let right = estimatedTimestamp + 2 * 86400000;
-  let leftDifference = signedDifference(angleAt(left), phase.angle);
-  const rightDifference = signedDifference(angleAt(right), phase.angle);
+  let leftDifference = signedDegreesDifference(angleAt(left), phase.angle);
+  const rightDifference = signedDegreesDifference(angleAt(right), phase.angle);
   if (Math.abs(leftDifference) > 90 || Math.abs(rightDifference) > 90) {
     throw new Error(`无法在预计窗口内稳定包围${phase.name}相位。`);
   }
@@ -182,7 +181,7 @@ function refinePhaseEvent(
   // 将求根区间缩至整秒舍入点以下，避免相邻查询把同一事件分到不同秒。
   while (right - left > 10 && refinementIterations < 64) {
     const middle = Math.round((left + right) / 2);
-    const middleDifference = signedDifference(angleAt(middle), phase.angle);
+    const middleDifference = signedDegreesDifference(angleAt(middle), phase.angle);
     if (leftDifference * middleDifference <= 0) {
       right = middle;
     } else {
@@ -197,11 +196,11 @@ function refinePhaseEvent(
   const rightSecond = Math.round(right / 1000) * 1000;
   if (leftSecond !== rightSecond) {
     const halfSecond = Math.floor(rightSecond / 1000) * 1000 - 500;
-    const halfDifference = signedDifference(angleAt(halfSecond), phase.angle);
+    const halfDifference = signedDegreesDifference(angleAt(halfSecond), phase.angle);
     utcTimestamp = leftDifference * halfDifference <= 0 ? leftSecond : rightSecond;
   }
   const residualDegrees = Math.abs(
-    signedDifference(angleAt(utcTimestamp), phase.angle),
+    signedDegreesDifference(angleAt(utcTimestamp), phase.angle),
   );
   const utcDateTime = new Date(utcTimestamp).toISOString();
   const calculation = `以平均朔望月估计${phase.name}初值${new Date(estimatedTimestamp).toISOString()}，在前后各2日窗口内对日月地心黄经差=${phase.angle}°执行二分求根，迭代${refinementIterations}次后区间小于等于1秒`;
@@ -275,19 +274,18 @@ function calculateMoonPhaseEvidenceWithSource(
   utcTimestamp: number,
   positionSource: MoonPhasePositionSource,
 ): MoonPhaseEvidence {
-  if (!Number.isFinite(utcTimestamp)) throw new Error('月相证据需要有效的 UTC 时间戳。');
+  if (!Number.isFinite(utcTimestamp)) throw inputError('月相证据需要有效的 UTC 时间戳。', 'timestamp');
   // 当地 1900–2200 年钟表按合法 UTC 偏移换算，可进入相邻 UTC 年。
   const firstUtcTimestamp = Date.UTC(1900, 0, 1) - MAX_FIXED_TIMEZONE_HOURS * 3_600_000;
   const lastUtcTimestampExclusive = Date.UTC(2201, 0, 1) - MIN_FIXED_TIMEZONE_HOURS * 3_600_000;
   if (utcTimestamp < firstUtcTimestamp || utcTimestamp >= lastUtcTimestampExclusive) {
-    throw new Error('月相证据需对应 1900-2200 年的当地钟表范围。');
+    throw inputError('月相证据需对应 1900-2200 年的当地钟表范围。', 'timestamp');
   }
 
   const positions = positionSource.positionsAt(utcTimestamp);
   const phaseAngleDegrees = positions.phaseAngle;
   const { elongationDegrees, illuminationFraction } = calculateMoonGeometry(positions);
-  const eightPhaseIndex = Math.floor((phaseAngleDegrees + 22.5) / 45) % 8;
-  const eightPhaseName = EIGHT_PHASE_NAMES[eightPhaseIndex];
+  const eightPhaseName = eightMoonPhaseName(phaseAngleDegrees);
   const waxing = phaseAngleDegrees < 180;
   const approximateMoonAgeDays = (phaseAngleDegrees / 360) * SYNODIC_MONTH_DAYS;
   const events = nearestPrincipalEvents(utcTimestamp, phaseAngleDegrees, (time, phase, keys) => refinePhaseEvent(time, phase, keys, positionSource));
@@ -438,9 +436,9 @@ function calculateMoonPhaseEvidenceWithSource(
   };
 }
 
-/** 北京时间日期对应的瞬时，采用 Caelus 日月位置和四正月相求根。 */
+/** 北京时间日期对应的瞬时，采用 Astronomy Engine 日月位置和四正月相求根。 */
 export function calculateCivilMoonPhaseEvidence(utcTimestamp: number): MoonPhaseEvidence {
-  return calculateMoonPhaseEvidenceWithSource(utcTimestamp, CAELUS_SOURCE);
+  return calculateMoonPhaseEvidenceWithSource(utcTimestamp, ASTRONOMY_ENGINE_SOURCE);
 }
 
 
@@ -463,7 +461,7 @@ export function createAlmanacMoonPhaseReader() {
   return (timestamp: number) => {
     const previous = almanacPhases.get(timestamp);
     if (previous) return structuredClone(previous);
-    const positions = caelusPositionsAt(timestamp);
+    const positions = astronomyEnginePositionsAt(timestamp);
     const { phaseAngle } = positions;
     const { illuminationFraction } = calculateMoonGeometry(positions);
     const events = nearestPrincipalEvents(timestamp, phaseAngle, (estimate, phase, keys) => {
@@ -471,16 +469,16 @@ export function createAlmanacMoonPhaseReader() {
       // One quarter can share its old rounded second only when the true root
       // is clear of the half-second boundaries and still lies in the new bracket.
       if (cached && Math.abs(estimate - cached.utcTimestamp) < 1.9 * 86400000 && Math.abs(timestamp - cached.utcTimestamp) > 1000) return cached;
-      const event = refinePhaseEvent(estimate, phase, keys, CAELUS_SOURCE);
+      const event = refinePhaseEvent(estimate, phase, keys, ASTRONOMY_ENGINE_SOURCE);
       const second = event.utcTimestamp;
-      const before = signedDifference(CAELUS_SOURCE.angleAt!(second - 490), phase.angle);
-      const after = signedDifference(CAELUS_SOURCE.angleAt!(second + 490), phase.angle);
+      const before = signedDegreesDifference(ASTRONOMY_ENGINE_SOURCE.angleAt!(second - 490), phase.angle);
+      const after = signedDegreesDifference(ASTRONOMY_ENGINE_SOURCE.angleAt!(second + 490), phase.angle);
       if (before < 0 && after > 0) eventsByAngle.set(phase.angle, event);
       return event;
     });
     const compact = (event: PrincipalMoonPhaseEvent) => ({ name: event.name, utcDateTime: event.utcDateTime });
     const result = { utcDateTime: new Date(timestamp).toISOString(),
-      eightPhaseName: EIGHT_PHASE_NAMES[Math.floor((phaseAngle + 22.5) / 45) % 8], waxing: phaseAngle < 180,
+      eightPhaseName: eightMoonPhaseName(phaseAngle), waxing: phaseAngle < 180,
       phaseAngleDegrees: Number(phaseAngle.toFixed(8)), illuminationFraction: Number(illuminationFraction.toFixed(8)),
       previous: compact(events.previous), ...(events.current ? { current: compact(events.current) } : {}), next: compact(events.next) };
     if (almanacPhases.size >= 128) almanacPhases.delete(almanacPhases.keys().next().value!);

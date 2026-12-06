@@ -1,3 +1,4 @@
+import { inputError, serviceUnavailableError } from '../../core/domain-error-base';
 import type { StaticDatasetLoader } from '../../data/loaders/static-data';
 import { loadStaticDataset } from '../static-data-loader';
 import data from './data/matching.json';
@@ -46,9 +47,9 @@ export function queryYilinEntry(
 ): YilinEntry {
   const base = normalizeYilinHexagramName(baseHexagram);
   const target = normalizeYilinHexagramName(targetHexagram);
-  if (!base) throw new Error(`本卦不是有效的六十四卦名：${baseHexagram || '（空）'}。`);
-  if (!target) throw new Error(`变卦不是有效的六十四卦名：${targetHexagram || '（空）'}。`);
-  if (!entries) throw new Error('《焦氏易林》资料尚未加载。');
+  if (!base) throw inputError(`本卦不是有效的六十四卦名：${baseHexagram || '（空）'}。`, 'baseHexagram');
+  if (!target) throw inputError(`变卦不是有效的六十四卦名：${targetHexagram || '（空）'}。`, 'targetHexagram');
+  if (!entries) throw serviceUnavailableError('《焦氏易林》资料尚未加载。');
   const entry = getYilinEntry(base, target, entries);
   if (!entry) throw new Error(`《焦氏易林》中未找到 ${base}之${target} 条目。`);
   return entry;
@@ -58,8 +59,8 @@ export function explainYilinTone(verse: string): string {
   const sanitized = verse.replace(
     /(?:不|无|無|弗|未)(?:吉|喜|利|福|安|和|成|通|昌|樂|乐|泰|興|兴|貴|贵|豐|丰|得|歸|归|憂|忧|災|灾|阻|難|难|失|危|悔|凶|病|訟|讼|苦|敗|败|傷|伤|亡|驚|惊|困)/gu, '',
   );
-  const positive = sanitized.match(/[吉喜利福安和成通昌乐泰兴贵丰得归]/gu)?.length ?? 0;
-  const caution = sanitized.match(/[忧灾阻难失危悔凶病讼苦败伤亡惊困]/gu)?.length ?? 0;
+  const positive = sanitized.match(/[吉喜利福安和成通昌樂乐泰興兴貴贵豐丰得歸归]/gu)?.length ?? 0;
+  const caution = sanitized.match(/[憂忧災灾阻難难失危悔凶病訟讼苦敗败傷伤亡驚惊困]/gu)?.length ?? 0;
   return data.yilinTone[positive > caution + 1 ? 'positive' : caution > positive + 1 ? 'caution' : 'balanced'];
 }
 

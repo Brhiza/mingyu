@@ -4,7 +4,15 @@
  * already-computed BaZi and ZiWei charts.
  */
 
-export interface BaziZiweiRangeSource {
+import { parseIsoTimestamp } from './shared/fixed-offset-time';
+import { inputError } from '../core/domain-error-base';
+
+interface BirthTimeStandard {
+  timeStandard?: 'civil' | 'true-solar';
+  longitude?: number;
+}
+
+export interface BaziZiweiRangeSource extends BirthTimeStandard {
   startTimestamp: number;
   endTimestamp: number;
   excludedSeconds: number;
@@ -18,10 +26,14 @@ export interface BaziZiweiIntervalSegment {
 }
 
 export interface BaziAlignmentLike {
+  input?: { birth?: BirthTimeStandard };
   chart?: {
     basis?: {
       utcTimestamp?: number;
+      timeStandard?: 'civil' | 'true-solar';
+      longitude?: number;
     };
+    input?: BirthTimeStandard;
   } | null;
   unknown?: {
     source: BaziZiweiRangeSource;
@@ -30,12 +42,16 @@ export interface BaziAlignmentLike {
 }
 
 export interface ZiweiExactAlignmentLike {
+  input?: { birth?: BirthTimeStandard };
   basis: {
     utcDateTime: string;
+    timeStandard?: 'civil' | 'true-solar';
+    longitude?: number;
   };
 }
 
 export interface ZiweiUnknownAlignmentLike {
+  input?: { birth?: BirthTimeStandard };
   unknown: {
     source: BaziZiweiRangeSource;
     candidates: readonly BaziZiweiIntervalSegment[];
@@ -99,7 +115,8 @@ function areMonotonicDisjointSegments(segments: readonly BaziZiweiIntervalSegmen
  */
 export function alignBaziZiweiCharts<TSource extends BaziZiweiRangeSource = BaziZiweiRangeSource>(
   bazi: {
-    chart?: { basis?: { utcTimestamp?: number } } | null;
+    input?: { birth?: BirthTimeStandard };
+    chart?: { basis?: { utcTimestamp?: number; timeStandard?: 'civil' | 'true-solar'; longitude?: number }; input?: BirthTimeStandard } | null;
     unknown?: { source: TSource; segments: readonly BaziZiweiIntervalSegment[] } | null;
   },
   ziwei: ZiweiAlignmentLike,
@@ -107,7 +124,7 @@ export function alignBaziZiweiCharts<TSource extends BaziZiweiRangeSource = Bazi
   if (bazi.chart && !isZiweiUnknown(ziwei)) {
     const baziTimestamp = bazi.chart.basis?.utcTimestamp;
     const ziweiTimestamp = ziwei.basis && typeof ziwei.basis.utcDateTime === 'string'
-      ? Date.parse(ziwei.basis.utcDateTime)
+      ? parseIsoTimestamp(ziwei.basis.utcDateTime)
       : Number.NaN;
     if (
       typeof baziTimestamp !== 'number' ||
@@ -119,6 +136,24 @@ export function alignBaziZiweiCharts<TSource extends BaziZiweiRangeSource = Bazi
         kind: 'incompatible',
         code: 'exact-timestamp-mismatch',
         reason: '八字与紫微出生瞬时不一致。',
+      };
+    }
+    const baziStandard = bazi.chart.basis?.timeStandard ?? bazi.chart.input?.timeStandard ?? bazi.input?.birth?.timeStandard;
+    const ziweiStandard = ziwei.basis.timeStandard ?? ziwei.input?.birth?.timeStandard;
+    if (baziStandard && ziweiStandard && baziStandard !== ziweiStandard) {
+      return {
+        kind: 'incompatible',
+        code: 'exact-timestamp-mismatch',
+        reason: '八字与紫微采用的时间基准（真太阳时/钟表时）不一致。',
+      };
+    }
+    const baziLongitude = bazi.chart.basis?.longitude ?? bazi.chart.input?.longitude ?? bazi.input?.birth?.longitude;
+    const ziweiLongitude = ziwei.basis.longitude ?? ziwei.input?.birth?.longitude;
+    if ((baziStandard ?? ziweiStandard) === 'true-solar' && baziLongitude !== undefined && ziweiLongitude !== undefined && baziLongitude !== ziweiLongitude) {
+      return {
+        kind: 'incompatible',
+        code: 'exact-timestamp-mismatch',
+        reason: '八字与紫微采用的真太阳时经度不一致。',
       };
     }
     return { kind: 'exact', timestamp: baziTimestamp };
@@ -140,14 +175,21 @@ export function alignBaziZiweiCharts<TSource extends BaziZiweiRangeSource = Bazi
         reason: '八字与紫微的出生范围不一致。',
       };
     }
-    if (
-      (firstSource.timeStandard !== undefined || secondSource.timeStandard !== undefined) &&
-      firstSource.timeStandard !== secondSource.timeStandard
-    ) {
+    const firstStandard = firstSource.timeStandard ?? 'civil';
+    const secondStandard = secondSource.timeStandard ?? ziwei.input?.birth?.timeStandard ?? 'civil';
+    if (firstStandard !== secondStandard) {
       return {
         kind: 'incompatible',
         code: 'unknown-range-mismatch',
         reason: '八字与紫微采用的时间基准（真太阳时/钟表时）不一致。',
+      };
+    }
+    const secondLongitude = secondSource.longitude ?? ziwei.input?.birth?.longitude;
+    if (firstStandard === 'true-solar' && firstSource.longitude !== secondLongitude) {
+      return {
+        kind: 'incompatible',
+        code: 'unknown-range-mismatch',
+        reason: '八字与紫微采用的真太阳时经度不一致。',
       };
     }
     if (!areMonotonicDisjointSegments(a) || !areMonotonicDisjointSegments(b)) {
@@ -214,7 +256,7 @@ export function assertAlignedBaziZiweiCharts<TSource extends BaziZiweiRangeSourc
 ): BaziZiweiAlignment<TSource> {
   const outcome = alignBaziZiweiCharts(bazi, ziwei);
   if (outcome.kind === 'incompatible') {
-    throw new Error(outcome.reason);
+    throw inputError(outcome.reason);
   }
   return outcome;
 }

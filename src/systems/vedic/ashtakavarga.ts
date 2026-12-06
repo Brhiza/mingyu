@@ -7,7 +7,6 @@ export type AshtakavargaPlanet = (typeof ASHTAKAVARGA_PLANETS)[number];
 export type AshtakavargaRef = AshtakavargaPlanet | 'lagna';
 
 export const BAV_EXPECTED_TOTALS: Record<AshtakavargaPlanet, number> = ashtakavargaDataTables.BAV_EXPECTED_TOTALS as Record<AshtakavargaPlanet, number>;
-export const SAV_EXPECTED_TOTAL = 337;
 
 export const BAV_RULES: Record<AshtakavargaPlanet, Record<AshtakavargaRef, readonly number[]>> = ashtakavargaData;
 

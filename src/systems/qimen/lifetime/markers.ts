@@ -2,7 +2,7 @@ import catalog from '../data/lifetime-markers-catalog.json';
 import type { QimenData, QimenJiuGongGe } from '../types';
 import { STEM_WUXING } from '../../ganzhi-foundation';
 import { getDunJiaStem } from '../layout';
-import { branchPalaces, hasTianPanStar } from '../palace';
+import { branchPalaces, hasTianPanStar, hasTianPanStem } from '../palace';
 
 export const lifetimeTopics = ['career', 'wealth', 'marriage', 'health', 'academic', 'relocation', 'family', 'children', 'partnership'] as const;
 export type LifetimeTopic = typeof lifetimeTopics[number];
@@ -24,6 +24,13 @@ export interface TopicCandidate {
   alternatives?: Array<{ rule: 'male' | 'female'; primaryPalaces: number[]; secondaryPalaces: number[] }>;
 }
 
+function resolvePillarStem(chart: QimenData, pillar: 'year' | 'day' | 'hour') {
+  const ganzhi = chart.ganzhi[pillar], stem = ganzhi[0];
+  const lookup = stem === '甲' ? getDunJiaStem(ganzhi) : stem;
+  const heavenPalaces = chart.jiuGongGe.filter((palace) => hasTianPanStem(palace, lookup));
+  return { stem, lookup, heavenPalaces };
+}
+
 /** 从本命时局读取实际落宫；六甲按本旬遁干查找，天禽随宫干也参与匹配。 */
 export function extractPersonalMarkers(chart: QimenData): PersonalMarker[] {
   const markers: PersonalMarker[] = [];
@@ -34,12 +41,11 @@ export function extractPersonalMarkers(chart: QimenData): PersonalMarker[] {
   } as const;
   const labels = { year: '年', day: '日', hour: '时' } as const;
   const addStem = (pillar: 'year' | 'day' | 'hour') => {
-    const ganzhi = chart.ganzhi[pillar], stem = ganzhi[0];
-    const lookup = stem === '甲' ? getDunJiaStem(ganzhi) : stem;
+    const { stem, lookup, heavenPalaces } = resolvePillarStem(chart, pillar);
     const value = stem === '甲' ? `甲(遁${lookup})` : stem;
     const display = stem === '甲' ? `甲木遁${lookup}` : stem;
     for (const palace of chart.jiuGongGe) for (const layer of ['tianPan', 'diPan'] as const) {
-      const match = layer === 'tianPan' ? palace.tianPan.stem === lookup || palace.tianPan.companionStem === lookup : palace.diPan.stem === lookup;
+      const match = layer === 'tianPan' ? heavenPalaces.includes(palace) : palace.diPan.stem === lookup;
       if (match) markers.push({ markerType: `${pillar}Stem`, value, palace: palace.gong, palaceName: palace.name, layer,
         traditionalSignificance: `${labels[pillar]}干${layer === 'tianPan' ? '天' : '地'}盘落宫（${display}）：${descriptions[pillar][layer === 'tianPan' ? 0 : 1]}` });
     }
@@ -71,8 +77,16 @@ function palaceSummary(palace: QimenJiuGongGe, chart: QimenData) {
   const facts: string[] = [];
   if (palace.renPan.door) facts.push(`人盘${palace.renPan.door}`);
   if (palace.shenPan.god) facts.push(`神盘${palace.shenPan.god}`);
-  if (palace.tianPan.star) facts.push(`天盘${palace.tianPan.star}`);
-  facts.push(`干组合: ${palace.tianPan.stem}+${palace.diPan.stem}`);
+  if (palace.tianPan.star) {
+    const starText = palace.tianPan.companionStar
+      ? `${palace.tianPan.star}/${palace.tianPan.companionStar}`
+      : palace.tianPan.star;
+    facts.push(`天盘${starText}`);
+  }
+  const heavenStemText = palace.tianPan.companionStem
+    ? `${palace.tianPan.stem}(寄${palace.tianPan.companionStem})`
+    : palace.tianPan.stem;
+  facts.push(`干组合: ${heavenStemText}+${palace.diPan.stem}`);
   if (chart.voidPalaces?.some((item) => item.palace === palace.gong)) facts.push('临旬空');
   if (chart.horseStar?.palace === palace.gong) facts.push('临驿马');
   for (const pattern of chart.classicPatterns ?? []) if (pattern.palaces.includes(palace.gong)) facts.push(`格局:${pattern.name}(${pattern.type === 'good' ? '吉' : pattern.type === 'bad' ? '凶' : '平'})`);
@@ -84,9 +98,10 @@ export function buildTopicCandidates(chart: QimenData, gender?: 'male' | 'female
   const door = (name: string) => chart.jiuGongGe.find((p) => p.renPan.door === name)?.gong;
   const god = (name: string) => chart.jiuGongGe.filter((p) => p.shenPan.god === name).map((p) => p.gong);
   const star = (name: string) => chart.jiuGongGe.find((p) => p.tianPan.star === name)?.gong;
-  const stem = (name: string) => chart.jiuGongGe.filter((p) => p.tianPan.stem === name || p.tianPan.companionStem === name).map((p) => p.gong);
+  const stem = (name: string) => chart.jiuGongGe.filter((p) => hasTianPanStem(p, name)).map((p) => p.gong);
   const relatives: Record<Relative, number[]> = { 父母: [], 子息: [], 兄弟: [], 官鬼: [], 妻财: [] };
-  const yearStem = chart.ganzhi.year[0];
+  const { stem: yearStem, heavenPalaces: yearPalaces } = resolvePillarStem(chart, 'year');
+  const { heavenPalaces: hourPalaces } = resolvePillarStem(chart, 'hour');
   for (const p of chart.jiuGongGe) for (const value of [p.tianPan.stem, p.tianPan.companionStem]) if (value) {
     const list = relatives[sixRelative(yearStem, value)];
     if (!list.includes(p.gong)) list.push(p.gong);
@@ -113,8 +128,8 @@ export function buildTopicCandidates(chart: QimenData, gender?: 'male' | 'female
     make('health', '身体疾厄', [star('天芮'), door('死门'), ...relatives.官鬼], [door('伤门')], '《统宗》天芮星为疾病根源病灶，死门主气机滞塞，克我者官鬼疾厄司病患侵袭，伤门司外伤手术'),
     make('academic', '学业进修', [...relatives.父母, star('天辅'), door('景门'), ...stem('丁')], god('九天'), '《统宗》生我者父母司学业文凭庇荫，天辅为文曲导师，景门司试卷考选，丁奇为文书玉印'),
     make('relocation', '居所差旅', [chart.horseStar?.palace, ...god('九天'), door('开门')], [door('伤门'), door('杜门')], '《烟波钓叟歌》天马为动应之神，九天主升迁远行迁徙，开门司通达，伤门司车马动迁'),
-    make('family', '原生家庭', [...relatives.父母, door('休门')], chart.jiuGongGe.filter((p) => p.tianPan.stem === yearStem).map((p) => p.gong), '《统宗》生我者为父母长辈，年干为宗族根基，休门为宅舍庇护之宫'),
-    make('children', '晚辈后嗣', [...relatives.子息, ...chart.jiuGongGe.filter((p) => p.tianPan.stem === chart.ganzhi.hour[0]).map((p) => p.gong)], [door('生门')], '《统宗》我生者子息司晚辈团队，时干司晚运终局与具体事态产出'),
+    make('family', '原生家庭', [...relatives.父母, door('休门')], yearPalaces.map((p) => p.gong), '《统宗》生我者为父母长辈，年干为宗族根基，休门为宅舍庇护之宫'),
+    make('children', '晚辈后嗣', [...relatives.子息, ...hourPalaces.map((p) => p.gong)], [door('生门')], '《统宗》我生者子息司晚辈团队，时干司晚运终局与具体事态产出'),
     make('partnership', '合伙合作', [...relatives.兄弟, ...god('六合')], [door('开门')], '《统宗》比肩者兄弟司同侪伙伴与合伙人，六合主契约协议合作共事'),
   ];
   return selected?.length ? candidates.filter((c) => selected.includes(c.topic)) : candidates;

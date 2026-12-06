@@ -9,7 +9,15 @@ export const latitude = z.number().min(-90).max(90);
 export const longitude = z.number().min(-180).max(180);
 export const civilDate = (maxYear: number) => ({ year: integer(1900, maxYear), month: integer(1, 12), day: integer(1, 31) });
 export const civilClock = { hour: integer(0, 23), minute: integer(0, 59), second: integer(0, 59) };
+export const optionalSecondClock = { ...civilClock, second: civilClock.second.optional() };
 export const civilTimeZones = { timezone: utcOffset, timeZoneId: ianaZone };
+export const hasBirthZone = ({ timezone, timeZoneId }: { timezone?: number; timeZoneId?: string }) =>
+  timezone !== undefined || timeZoneId !== undefined;
+export const gender = z.enum(['male', 'female']);
+export const optionalGender = gender.optional();
+export const optionalName = z.string().trim().min(1).max(100).optional();
+export const includeClassics = z.boolean().optional();
+export const detailMode = z.enum(['compact', 'full']).optional();
 
 export const isoTime = z.iso.datetime({ offset: true });
 export const wholeSecondIso = (message: string) =>

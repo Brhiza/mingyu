@@ -8,12 +8,13 @@ import { cardDeckStrategies } from './card-decks';
 import type { CardDeck, CardDrawStudioProps, ShuffledDeck } from './card-draw-types';
 
 import { pickAvailableCardSlot, waitForCardBatch, useCardDrawSession } from './card-batch';
+import { useSkinArtworkVersion } from '../../hooks/useSkinArtwork';
 
 export { waitForCardBatch } from './card-batch';
 
 export function useCardDrawEngine(props: CardDrawStudioProps & { deck: CardDeck }) {
   const { method, deck, settings, buildPayload, question = '' } = props;
-  const [skinTick, setSkinTick] = React.useState(0);
+  const skinTick = useSkinArtworkVersion();
   const [drawRevision, setDrawRevision] = React.useState(0);
   const [promptTier, setPromptTier] = React.useState<PromptTier>(() => getDefaultPromptTier(false));
   const shuffledDeckRef = React.useRef<ShuffledDeck | null>(null);
@@ -27,18 +28,6 @@ export function useCardDrawEngine(props: CardDrawStudioProps & { deck: CardDeck 
     focus: focusedFanIndex, setFocus: setFocusedFanIndex, cancel: invalidateDraw,
     clearTimers: clearCardTimers, run: runDraw, shuffle,
   } = useCardDrawSession(resetDeck);
-
-  React.useEffect(() => {
-    const syncDeck = () => {
-      setSkinTick((t) => t + 1);
-    };
-    window.addEventListener('mingyu:theme-changed', syncDeck);
-    window.addEventListener('mingyu:remote-skins-loaded', syncDeck);
-    return () => {
-      window.removeEventListener('mingyu:theme-changed', syncDeck);
-      window.removeEventListener('mingyu:remote-skins-loaded', syncDeck);
-    };
-  }, []);
 
   const strategy = cardDeckStrategies[method];
   const { spreadId: currentSpreadId, mode: currentMode, drawn, updateDrawnCards, changeMode,

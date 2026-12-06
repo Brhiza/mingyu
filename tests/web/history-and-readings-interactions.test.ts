@@ -4,12 +4,12 @@ import { registerHooks } from 'node:module';
 import test, { type TestContext } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
-import { readSavedFortuneReports } from '../../src/app/components/fortune/fortune-storage';
+import { readSavedFortuneReports } from '../../src/web/workspace/fortune-storage';
 import { buildFortuneCacheKey, hashFortuneInput, loadFortuneDataOnly } from '../../src/app/hooks/fortune-cache';
 
 import { zhouyiInput } from '../../src/schemas/reference';
 import { loadDivinationRecordResult, loadDivinationRecords, saveDivinationRecord } from '../../src/web/workspace/cases-store';
-import { DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/history-codec';
+import { DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/case-codec';
 import { HISTORY_META_STORE, HISTORY_RESULT_STORE } from '../../src/web/workspace/history-db';
 import { normalizeWebAiDraft, WEB_AI_STORAGE_KEYS } from '../../src/web/web-ai';
 
@@ -242,13 +242,10 @@ test('IndexedDB 事务与降级保存读取原盘后只替换真正重复的历�
   assert.deepEqual(originals.get('first')?.result, { data: { cards: ['愚者'], spread: 'single' } });
 
   db.failWrites = true;
-  assert.equal((await save('fallback-different', { cards: ['月亮'] }))?.id, 'fallback-different');
-  assert.equal((await save('fallback-duplicate', { cards: ['世界'], spread: 'single' }))?.id, 'fallback-duplicate');
-  const mirror = JSON.parse(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY)!) as Array<{ id: string; replaces?: string[] }>;
-  assert.equal(mirror.find(({ id }) => id === 'fallback-different')?.replaces, undefined);
-  assert.deepEqual(mirror.find(({ id }) => id === 'fallback-duplicate')?.replaces, ['duplicate']);
+  assert.equal(await save('failed-when-db-down', { cards: ['月亮'] }), null);
+  assert.equal(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY), null);
   assert.deepEqual(await loadDivinationRecordResult('first'), { data: { cards: ['愚者'], spread: 'single' } });
-  assert.equal(await loadDivinationRecordResult('duplicate'), undefined);
+  assert.deepEqual(await loadDivinationRecordResult('duplicate'), { data: { spread: 'single', cards: ['世界'] } });
 });
 
 test('切换录爻或卸载时清除蓍草动画，迟到回调无法写入爻位', async (t) => {
@@ -368,9 +365,11 @@ test('停止运势 AI 流时同步缓存已收到的内容，流抛出 AbortErro
           });
         },
       },
-      '../../web/web-ai': { isWebAiConfigured: () => true, isWebAiEnabled: () => true, readWebAiConfig: () => ({}) },
+      '../../web/web-ai': {
+        isWebAiConfigured: () => true, isWebAiEnabled: () => true, readWebAiConfig: () => ({}),
+        subscribeWebAiConfig: () => () => {}, requireCurrentWebAiModeForConfig: () => {}, WebAiModeChangedError: class extends Error {},
+      },
       '../hooks/fortune-cache': {
-        getLegacyFortuneCacheKeys: () => [],
         buildFortuneCacheKey, hashFortuneInput,
         getCachedFortuneResult: () => ({ ...fixture, promptText: '【问题】\n今日如何？' }),
         ensureFortunePrompt: () => Promise.resolve(fixture),
@@ -379,7 +378,6 @@ test('停止运势 AI 流时同步缓存已收到的内容，流抛出 AbortErro
     },
     'useFortuneCalculation.ts': { react: harness.hooks,
       '../hooks/fortune-cache': {
-        getLegacyFortuneCacheKeys: () => [],
         buildFortuneCacheKey, hashFortuneInput,
         getCachedFortuneResult: () => ({ ...fixture, promptText: '【问题】\n今日如何？' }),
         ensureFortunePrompt: () => Promise.resolve(fixture),

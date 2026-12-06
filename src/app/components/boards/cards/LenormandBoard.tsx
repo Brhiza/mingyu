@@ -3,9 +3,13 @@ import { cn } from '../../../../lib/utils';
 import { BoardTabs, DetailSection, PalaceGrid } from '../shared/BoardLayout';
 import { BoardModalTrigger } from '../shared/BoardPrimitives';
 import { BoardHeader, BoardMetaGrid, BoardShell } from '../shared/BoardShell';
-import { asArray, asNumber, asRecord, asString, records, strings, type UnknownRecord } from '../shared/types';
+import type { MethodData } from '../shared/method-types';
+import { asArray, asNumber, asRecord, asString, records, strings } from '../shared/types';
 import { LenormandCardFace } from './card-art';
 import { CardComboList, CardSpreadGrid, CardSpreadSlot, formatCardDrawMethodLabel } from './card-spread';
+
+type LenormandData = MethodData<'lenormand'>;
+type LenormandRawCard = LenormandData['cards'][number];
 
 const layouts = new Map([
   ['element', { areas: '', classes: 'md:grid-cols-2 md:max-w-xl' }],
@@ -13,10 +17,10 @@ const layouts = new Map([
   ['relationship', { areas: 'you other bond hidden outcome', classes: 'md:[grid-template-areas:"._hidden_."_"you_bond_other"_"._outcome_."]' }],
   ['decision', { areas: 'base a1 a2 b1 b2 advice', classes: 'md:[grid-template-areas:"._advice_."_"a2_._b2"_"a1_base_b1"]' }],
 ]);
-const readCard = (raw: UnknownRecord) => ({
-  name: asString(raw.name) || '未知牌', id: asNumber(raw.id), house: asString(raw.house), position: asString(raw.position),
-  row: asNumber(raw.row), col: asNumber(raw.column), isHomeHouse: Boolean(raw.house && raw.name === raw.house),
-  isPerson: raw.name === '男士' || raw.name === '女士', meaning: asString(raw.meaning), keywords: strings(raw.keywords),
+const readCard = (raw: LenormandRawCard) => ({
+  name: asString(raw?.name) || '未知牌', id: asNumber(raw?.id), house: asString(raw?.house), position: asString(raw?.position),
+  row: asNumber(raw?.row), col: asNumber(raw?.column), isHomeHouse: Boolean(raw?.house && raw?.name === raw?.house),
+  isPerson: raw?.name === '男士' || raw?.name === '女士', meaning: asString(raw?.meaning), keywords: strings(raw?.keywords),
 });
 type Card = ReturnType<typeof readCard>;
 
@@ -26,12 +30,12 @@ function adjacent(a: Card, b: Card) {
   return Math.max(dx, dy) === 1;
 }
 
-function GrandTableau({ data, cards, title, drawMethod }: { data: UnknownRecord; cards: Card[]; title: string; drawMethod?: string }) {
-  const [selection, setSelection] = useState<{ data: UnknownRecord; index: number }>();
+function GrandTableau({ data, cards, title, drawMethod }: { data: LenormandData; cards: Card[]; title: string; drawMethod?: string }) {
+  const [selection, setSelection] = useState<{ data: LenormandData; index: number }>();
   const active = selection?.data === data ? selection.index : Math.max(cards.findIndex(({ isPerson }) => isPerson), 0);
   const select = (index: number) => setSelection({ data, index });
   const eight = data.grandTableauLayout === '8x4+4';
-  const geometry = asRecord(asRecord(data.evidenceAnalysis)?.grandTableauGeometry);
+  const geometry = data.evidenceAnalysis?.grandTableauGeometry;
   const indicators = records(geometry?.indicators);
   const focus = indicators.flatMap(({ idx }) => typeof idx === 'number' && cards[idx] ? [{ value: idx, label: cards[idx].name }] : []);
   const indicator = indicators.find(({ idx }) => idx === active);
@@ -73,15 +77,16 @@ function GrandTableau({ data, cards, title, drawMethod }: { data: UnknownRecord;
   </>;
 }
 
-export function LenormandBoard({ data }: { data: UnknownRecord }) {
-  const cards = records(data.cards).map(readCard);
+export function LenormandBoard({ data }: { data: LenormandData }) {
+  const rawCards = Array.isArray(data?.cards) ? data.cards : [];
+  const cards = rawCards.map(readCard);
   if (!cards.length) return null;
   const spread = asString(data.spreadType) ?? 'single';
   const grand = spread === 'grandTableau' && cards.length === 36;
   const title = asString(data.spreadName) ?? (grand ? '大桌牌阵' : '雷诺曼牌阵');
-  const drawMethod = formatCardDrawMethodLabel(asString(asRecord(data.draw)?.method));
-  const combos = records(data.combinations);
-  const fixed = combos.filter(({ source }) => source === '固定组合');
+  const drawMethod = formatCardDrawMethodLabel(asString(data.draw?.method));
+  const combos = Array.isArray(data.combinations) ? data.combinations : [];
+  const fixed = combos.filter((item) => item?.source === '固定组合');
   const layoutEvidence = strings(data.layoutEvidence);
   const layout = layouts.get(spread);
   const center = ({ three: 1, five: 2, nine: 4 } as Record<string, number>)[spread];

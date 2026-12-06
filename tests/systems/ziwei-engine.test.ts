@@ -74,6 +74,58 @@ test('自研紫微引擎：exact 口径按真实立春交节瞬时分界，与�
   assert.equal(afterLichun.data.natal.chineseDate, '甲辰 丙寅 戊戌 庚申');
 });
 
+test('立春换年时，农历月柱仍从农历年干起五虎遁', async () => {
+  const before = { kind: 'exact', hour: 16, minute: 27, second: 6 } as const;
+  const input = {
+    question: '立春分界', gender: 'male',
+    birth: { year: 2024, month: 2, day: 4, clock: before, timezone: 8 },
+    rules: { yearDivide: 'exact', horoscopeDivide: 'normal' },
+  } as const;
+  const [beforeLichun, afterLichun] = await Promise.all([
+    calculate('ziwei', input),
+    calculate('ziwei', { ...input, birth: { ...input.birth, clock: { ...before, second: 7 } } }),
+  ]);
+  assert.equal(beforeLichun.data.natal.chineseDate, '癸卯 乙丑 戊戌 庚申');
+  assert.equal(afterLichun.data.natal.chineseDate, '甲辰 乙丑 戊戌 庚申');
+});
+
+test('中州派流日及流时在闰月上半月接续常月实际天数', () => {
+  const birth = { solarDate: '1990-02-01', timeIndex: 6, gender: 'male' } as const;
+  const chart = buildZiweiAstrolabe({ ...birth, rules: { algorithm: 'zhongzhou', leapMonthMode: 'split-15' } });
+  for (const { lastRegularDay, firstLeapDay, regularMonthDays } of [
+    { lastRegularDay: '2017-07-22', firstLeapDay: '2017-07-23', regularMonthDays: 29 },
+    { lastRegularDay: '2025-07-24', firstLeapDay: '2025-07-25', regularMonthDays: 30 },
+  ]) {
+    const previous = buildZiweiHoroscope(chart, lastRegularDay, 6);
+    const leap = buildZiweiHoroscope(chart, firstLeapDay, 6);
+    assert.match(leap.lunarDate, /闰六月初一/);
+    assert.equal(leap.monthly.index, previous.monthly.index);
+    assert.equal(leap.daily.index, (leap.monthly.index + regularMonthDays) % 12);
+    assert.equal(leap.daily.index, (previous.daily.index + 1) % 12);
+    assert.equal(leap.hourly.index, (previous.hourly.index + 1) % 12);
+  }
+  const fifteenth = buildZiweiHoroscope(chart, '2025-08-08', 6);
+  const sixteenth = buildZiweiHoroscope(chart, '2025-08-09', 6);
+  assert.equal(fifteenth.daily.index, (fifteenth.monthly.index + 30 + 14) % 12);
+  assert.equal(sixteenth.daily.index, (sixteenth.monthly.index + 15) % 12);
+  for (const rules of [{ algorithm: 'default' }, { algorithm: 'zhongzhou', leapMonthMode: 'same' }, { algorithm: 'zhongzhou', leapMonthMode: 'next' }] as const) {
+    const otherChart = buildZiweiAstrolabe({ ...birth, rules });
+    const leap = buildZiweiHoroscope(otherChart, '2025-07-25', 6);
+    assert.equal(leap.daily.index, leap.monthly.index);
+  }
+});
+
+test('引擎盘面保留显式四化表，运限继承且允许显式覆盖', () => {
+  const rules = { mutagenSchool: 'zhongzhou' } as const;
+  const chart = buildZiweiAstrolabe({ solarDate: '1990-02-01', timeIndex: 6, gender: 'male', rules, mutagenTable: 'zhanyan' });
+  assert.equal(chart.rules.mutagenSchool, 'zhanyan');
+  assert.equal(rules.mutagenSchool, 'zhongzhou');
+  const flow = buildZiweiHoroscope(chart, '2020-06-01', 6);
+  assert.deepEqual(flow.yearly.mutagen, ['太阳', '武曲', '天同', '天相']);
+  const override = buildZiweiHoroscope(chart, '2020-06-01', 6, { mutagenTable: 'default' });
+  assert.deepEqual(override.yearly.mutagen, ['太阳', '武曲', '太阴', '天同']);
+});
+
 test('自研紫微引擎：突破 1900–2100 限制，支持古代日期及 2101+ 十年流年时间线无截断', async () => {
   const ancient = buildZiweiAstrolabe({ solarDate: '1850-05-15', timeIndex: 6, gender: 'male' });
   assert.equal(ancient.zodiac, '狗');

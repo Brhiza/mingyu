@@ -1,3 +1,4 @@
+import { serviceUnavailableError } from '../../core/domain-error-base';
 import { pillarPositions as positions } from './pillar-labels';
 import { freezeJsonValue } from '../../core/json-value';
 import { validateStaticDataset, type StaticDatasetLoader } from '../../data/loaders/static-data';
@@ -61,7 +62,7 @@ function cloneJsonValue(value: unknown): unknown {
 export function buildClimateCandidates(pillars: Pillars, strength: ReturnType<typeof buildDayMasterStrength>, pattern: ReturnType<typeof summarizePattern>, currentJieqi?: string, rulesOverride?: readonly ClimateRule[]) {
   if (pattern.source !== '普通月令取格候选' && pattern.source !== '外格优先条件模型') return { applicability: '特殊格暂不套用普通调候' as const, currentJieqi: currentJieqi ?? null, candidates: [], limitation: '特殊格以顺从旺势为先，不直接套用普通扶抑调候；寒暖需求在不逆破格势前提下配合，见用神权衡层。' };
   const climateRules = rulesOverride ?? loadedClimateRules;
-  if (!climateRules) throw new Error('八字调候规则尚未加载。');
+  if (!climateRules) throw serviceUnavailableError('八字调候规则尚未加载。');
   validateClimateRules(climateRules);
   const visibleStemSources = positions.map((pillar) => ({ pillar, stem: pillars[pillar].gan }));
   const hiddenStemSources = positions.map((pillar) => ({ pillar, branch: pillars[pillar].zhi, stems: pillars[pillar].hiddenStems.map((item) => item.stem) }));

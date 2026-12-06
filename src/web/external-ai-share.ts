@@ -3,13 +3,6 @@ import { copyTextToClipboard } from '../components/ui/copy-button';
 import { decodeRecordRows } from './browser-storage';
 import { APP_NAME } from '../brand-config';
 
-export type ExternalAiShareTarget = 'doubao' | 'deepseek';
-
-export const EXTERNAL_AI_TARGETS = {
-  doubao: { appUrl: 'doubao://', label: '豆包' },
-  deepseek: { appUrl: 'dpsk://chat/new', label: 'DeepSeek' },
-} satisfies Record<ExternalAiShareTarget, { appUrl: string; label: string }>;
-
 export interface ExternalAiClientConfig {
   id: string;
   label: string;
@@ -43,8 +36,8 @@ type ExternalClientPreset = {
 };
 
 const EXTERNAL_CLIENT_PRESETS: readonly ExternalClientPreset[] = [
-  { id: 'doubao', ...EXTERNAL_AI_TARGETS.doubao, webUrl: 'https://www.doubao.com/chat/', enabled: true },
-  { id: 'deepseek', ...EXTERNAL_AI_TARGETS.deepseek, webUrl: 'https://chat.deepseek.com/', enabled: true },
+  { id: 'doubao', appUrl: 'doubao://', label: '豆包', webUrl: 'https://www.doubao.com/chat/', enabled: true },
+  { id: 'deepseek', appUrl: 'dpsk://chat/new', label: 'DeepSeek', webUrl: 'https://chat.deepseek.com/', enabled: true },
   { id: 'yuanbao', label: '腾讯元宝', appUrl: 'yuanbao://', webUrl: 'https://yuanbao.tencent.com/' },
   { id: 'kimi', label: 'Kimi', appUrl: 'kimi://', webUrl: 'https://kimi.moonshot.cn/' },
   { id: 'qwen', label: '通义千问', appUrl: 'tongyi://', webUrl: 'https://tongyi.aliyun.com/qianwen/' },
@@ -204,17 +197,17 @@ export function getVisibleExternalAiClients(
   return settings.clients.filter((client) => client.enabled && Boolean(resolveExternalAiLaunchPlan(client)));
 }
 
-export function isAndroidUserAgent(userAgent: string): boolean {
+function isAndroidUserAgent(userAgent: string): boolean {
   return /Android/i.test(userAgent);
 }
 
-export function isIosDevice(userAgent: string, platform = '', maxTouchPoints = 0): boolean {
+function isIosDevice(userAgent: string, platform = '', maxTouchPoints = 0): boolean {
   return /iPad|iPhone|iPod/i.test(userAgent) || (platform === 'MacIntel' && maxTouchPoints > 1);
 }
 
-export const buildExternalAiShareData = (text: string): ShareData => ({ title: `${APP_NAME}解读提示词`, text });
-export const getExternalAiAppUrl = (target: ExternalAiShareTarget): string => EXTERNAL_AI_TARGETS[target].appUrl;
-export const copyPromptText = copyTextToClipboard;
+function buildExternalAiShareData(text: string): ShareData {
+  return { title: `${APP_NAME}解读提示词`, text };
+}
 
 function navigateExternalAiWindow(popup: Window, url: string) {
   const link = popup.document.createElement('a');
@@ -244,7 +237,7 @@ export async function launchExternalAiClient(
       popup = null;
     }
   }
-  const copied = await copyPromptText(promptText);
+  const copied = await copyTextToClipboard(promptText);
   if (!copied || typeof window === 'undefined' || !plan) {
     closePopup();
     return { copied, mode: 'none', webUrl };
@@ -301,22 +294,6 @@ export async function launchExternalAiClient(
   }
 }
 
-export async function launchExternalAiApp(
-  target: ExternalAiShareTarget,
-  promptText: string,
-): Promise<{ copied: boolean }> {
-  const settings = loadExternalAiQuickJumpSettings();
-  const matched = settings.clients.find((c) => c.id === target);
-  if (matched) {
-    return launchExternalAiClient(matched, promptText);
-  }
-  const copied = await copyPromptText(promptText);
-  if (copied && typeof window !== 'undefined') {
-    window.location.href = getExternalAiAppUrl(target);
-  }
-  return { copied };
-}
-
 export async function sharePromptViaSystem(promptText: string): Promise<'shared' | 'cancelled' | 'copied' | 'failed'> {
   const clean = promptText.trim();
   if (!clean) return 'failed';
@@ -330,5 +307,5 @@ export async function sharePromptViaSystem(promptText: string): Promise<'shared'
       }
     }
   }
-  return (await copyPromptText(clean)) ? 'copied' : 'failed';
+  return (await copyTextToClipboard(clean)) ? 'copied' : 'failed';
 }

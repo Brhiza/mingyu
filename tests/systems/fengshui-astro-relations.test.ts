@@ -30,7 +30,16 @@ test('八宅：同组与异组输出客观【方位格局与理气制衡关系�
 });
 
 test('玄空飞星：修复八运一白进气/九紫流年标签/组合去重，并输出【方位格局与理气制衡关系】', () => {
-  // 八运（2010年）子山午向，叠 2024 流年
+  // 八运（2010年）子山午向不叠 2024 流年时按本运 8 运评估，1 白为进气、9 紫为生
+  const period8 = xuankong({
+    question: '分析八运子山午向本盘旺衰',
+    construction: { year: 2010, month: 6, day: 1 },
+    orientation: { kind: 'mountain', sitMountain: '子' },
+  });
+  assert.match(period8.prompt.text, /[山向]1（进气）/);
+  assert.match(period8.prompt.text, /[山向]9（生）/);
+
+  // 叠 2024 九运流年时按 9 运评估飞星旺衰：1 白为生、9 紫为旺，流年 9 紫不再硬编码为“九紫当旺”
   const result = xuankong({
     question: '分析八运子山午向飞星与制衡',
     construction: { year: 2010, month: 6, day: 1 },
@@ -38,9 +47,9 @@ test('玄空飞星：修复八运一白进气/九紫流年标签/组合去重，
     flow: { kind: 'year', year: 2024 },
   });
   const text = result.prompt.text;
-  // 八运 1 白应正确标为“进气”，9 紫为“生”，流年 9 紫不再硬编码为“九紫当旺”
-  assert.match(text, /[山向]1（进气）/);
-  assert.match(text, /[山向]9（生）/);
+  assert.match(text, /按9运评估飞星旺衰/);
+  assert.match(text, /[山向]1（生）/);
+  assert.match(text, /[山向]9（旺）/);
   assert.match(text, /年9\(九紫喜庆\)/);
   assert.doesNotMatch(text, /九紫当旺/);
   // 新增方位格局与理气制衡关系

@@ -79,9 +79,9 @@ export function ZiweiPalaceCell({ palace, status, isMing, layer, prefix, scope, 
   </button>;
 }
 
-export function ZiweiPalaceDetail({ palace, layer, prefix, layerTitle, opposite, trines, scope, onSelect }: {
+export function ZiweiPalaceDetail({ palace, layer, prefix, layerTitle, opposite, trines, scope, ageRangeLabel, onSelect }: {
   palace: ZiweiPalace; layer?: ZiweiScopeLayer; prefix: string; layerTitle: string;
-  opposite?: string; trines: string; scope: ScopeMutagens; onSelect: (index: number) => void;
+  opposite?: string; trines: string; scope: ScopeMutagens; ageRangeLabel?: string; onSelect: (index: number) => void;
 }) {
   const self = collectSelfMutagens(palace);
   const scopeName = layer?.palaceNames?.[palace.index];
@@ -97,13 +97,12 @@ export function ZiweiPalaceDetail({ palace, layer, prefix, layerTitle, opposite,
     palace.changsheng12 && `长生·${palace.changsheng12}`, palace.boshi12 && `博士·${palace.boshi12}`,
     palace.jiangqian12 && `将前·${palace.jiangqian12}`, palace.suiqian12 && `岁前·${palace.suiqian12}`,
   ].filter((text): text is string => Boolean(text));
-  const range = palace.decadal?.range;
 
   return <div className="ziwei-detail-card grid gap-2 rounded-lg border border-border bg-muted p-3 text-sm" aria-label="当前选中宫位详情">
     <div className="ziwei-detail-head flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
       <strong className="ziwei-detail-title">
         {palace.name}{scopeName && `（${layerTitle}·${scopeName}）`} · {palace.heavenlyStem}{palace.earthlyBranch}
-        {range?.length === 2 && `（大限 ${range.join('–')}岁）`}
+        {ageRangeLabel && `（${ageRangeLabel}）`}
       </strong>
       <span className="ziwei-detail-sub text-muted-foreground">对宫 {opposite ?? '—'} · 三方 {trines || '—'}</span>
     </div>
@@ -112,7 +111,7 @@ export function ZiweiPalaceDetail({ palace, layer, prefix, layerTitle, opposite,
       facts={groups.map(({ label, stars, kind }) => ({ label, value: stars.length
         ? <StarList stars={stars} kind={kind} self={self} scope={scope} prefix={prefix} clickable /> : '无' }))} />
     {(meta.length > 0 || !!palace.ages?.length) && <BadgeList
-      tags={[...meta, ...(palace.ages?.length ? [`流年虚岁：${palace.ages.slice(0, 8).join(' · ')}`] : [])]} />}
+      tags={[...meta, ...(palace.ages?.length ? [`小限虚岁：${palace.ages.slice(0, 8).join(' · ')}`] : [])]} />}
     {!!palace.flyingTransformations?.length && <div className="ziwei-detail-fly grid gap-1">
       <TermTrigger label="宫干四化飞星" query="四化" className="ziwei-detail-label font-bold text-muted-foreground" fallback={{ category: '紫微' }} />
       <div className="ziwei-fly-list flex flex-wrap gap-1">

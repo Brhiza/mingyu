@@ -351,6 +351,20 @@ test('人类图：元旦与年末按跨年周年窗口各得一次太阳回归',
   }
 });
 
+test('人类图：天王星对冲保留 38 岁前的首个顺行过点及同组折返', async () => {
+  const data = await calculateHumanDesignData({
+    birth: { year: 1947, month: 3, day: 11, hour: 0, minute: 0, timezone: 0, latitude: 0, longitude: 0 },
+    referenceTime: '1985-06-01T00:00:00Z',
+  });
+  const { passes, primaryPass } = data.lifeReturns.uranusOpposition;
+  assert.deepEqual(passes.map(({ exactTimeUtc, direction }) => [exactTimeUtc.slice(0, 10), direction]), [
+    ['1985-03-04', 'direct'], ['1985-04-10', 'retrograde'], ['1985-12-04', 'direct'],
+  ]);
+  assert.deepEqual(primaryPass, passes[0]);
+  const age = (passes[0].exactTimeMs - Date.parse(data.basis.natalUtcIso)) / (365.24219 * dayMs);
+  assert.equal(Number(age.toFixed(3)), 37.984);
+});
+
 test('人类图：慢行星索引与直接全扫描逐根一致，覆盖首尾年份和逆行', () => {
   for (const body of ['saturn', 'uranus', 'chiron'] as const) {
     for (const [year, endYear] of [[1900, 1905], [1986, 1991], [1999, 2004], [2096, 2101]]) {

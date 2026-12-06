@@ -6,7 +6,6 @@ export type WuyunLiuqiClassic = {
   factor: string; category: '大运' | '司天' | '在泉'; sourceBook: string; verse: string; climateFeature: string;
 };
 const canonical = data as Record<string, WuyunLiuqiClassic>;
-export const WUYUN_LIUQI_CLASSICS = structuredClone(canonical);
 const indexed = new Map<string, WuyunLiuqiClassic>();
 for (const [key, entry] of Object.entries(canonical)) {
   if (!indexed.has(key)) indexed.set(key, entry);

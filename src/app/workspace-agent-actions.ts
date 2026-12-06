@@ -77,7 +77,6 @@ export async function applyLocalAgentRecommendationAction(
       name: profile.name || defaultName,
       gender: profile.gender ?? base.gender ?? 'male',
       calendar: profile.calendarType,
-      dateType: profile.calendarType,
       isLeapMonth: Boolean(profile.isLeapMonth),
       year: String(profile.year),
       month: String(profile.month),
@@ -101,32 +100,30 @@ export async function applyLocalAgentRecommendationAction(
     };
   };
 
+  const assignTemporarySelf = (profile: LocalAgentApplyPayload['profiles'][number]): PersonalCase => {
+    setActiveCaseId(null);
+    const person = toPersonalCasePatch(profile, deps.seededPerson, '命主一');
+    saveTemporaryCase(person);
+    return person;
+  };
+  const assignTemporaryPartner = (profile: LocalAgentApplyPayload['profiles'][number]): PersonalCase => {
+    const partner = toPersonalCasePatch(profile, deps.partnerSeed ?? deps.seededPerson, '命主二');
+    deps.setPartnerSeed(partner);
+    return partner;
+  };
+
   let firstCase: PersonalCase | null = null;
   let secondCase: PersonalCase | null = null;
   const attachedCase = payload.attachedCaseId ? getPersonalCaseById(payload.attachedCaseId) : null;
   if (payload.profiles.length >= 2) {
-    setActiveCaseId(null);
-    firstCase = toPersonalCasePatch(payload.profiles[0]!, deps.seededPerson, '命主一');
-    saveTemporaryCase(firstCase);
-    secondCase = toPersonalCasePatch(
-      payload.profiles[1]!,
-      deps.partnerSeed ?? deps.seededPerson,
-      '命主二',
-    );
-    deps.setPartnerSeed(secondCase);
+    firstCase = assignTemporarySelf(payload.profiles[0]!);
+    secondCase = assignTemporaryPartner(payload.profiles[1]!);
   } else if (payload.profiles.length === 1) {
     if (attachedCase && isCompatibilityChartMethod(payload.method)) {
       firstCase = attachedCase;
-      secondCase = toPersonalCasePatch(
-        payload.profiles[0]!,
-        deps.partnerSeed ?? deps.seededPerson,
-        '命主二',
-      );
-      deps.setPartnerSeed(secondCase);
+      secondCase = assignTemporaryPartner(payload.profiles[0]!);
     } else {
-      setActiveCaseId(null);
-      firstCase = toPersonalCasePatch(payload.profiles[0]!, deps.seededPerson, '命主一');
-      saveTemporaryCase(firstCase);
+      firstCase = assignTemporarySelf(payload.profiles[0]!);
     }
   } else if (attachedCase) {
     firstCase = attachedCase;

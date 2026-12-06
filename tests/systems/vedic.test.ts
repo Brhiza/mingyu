@@ -3,6 +3,8 @@ import test from 'node:test';
 import { calculate, reprompt } from '../../src/core';
 import worker from '../../src/worker';
 import { dashamshaSignIndex } from '../../src/systems/vedic';
+import { embeddedEphemeris } from '../../src/systems/astrology/ephemeris';
+import { locateNakshatraPada } from '../../src/systems/vedic/nakshatra';
 import { ASHTAKAVARGA_PLANETS, BAV_EXPECTED_TOTALS, BAV_RULES, calculateAshtakavarga, gradeSavBindus } from '../../src/systems/vedic/ashtakavarga';
 import { calculateAshtakoota, calcBhakoot, calcNadi, getVashyaTypeIndex, NAKSHATRA_GANA, NAKSHATRA_NADI, YONI_SCORE_MATRIX } from '../../src/systems/vedic/ashtakoota';
 import { evaluateGochara, evaluateKalaSarpa, evaluateVedicDoshas, KALA_SARPA_NAMES } from '../../src/systems/vedic/dosha';
@@ -20,6 +22,43 @@ const birth = {
   timezone: 8,
   coordinateAccuracy: 'user-provided' as const,
 };
+
+test('108 足的精确边界同时约束月宿和九分盘', () => {
+  for (let i = 0; i < 108; i++) {
+    const start = i * 10 / 3;
+    const { index, pada, d9SignIndex, remaining } = locateNakshatraPada(start);
+    assert.equal(index, Math.floor(i / 4));
+    assert.equal(pada, i % 4 + 1);
+    assert.equal(d9SignIndex, i % 12);
+    if (i % 4 === 0) assert.equal(remaining, 1);
+    if (i > 0) {
+      const previous = locateNakshatraPada(start - Number.EPSILON * start);
+      assert.equal(previous.index, Math.floor((i - 1) / 4));
+      assert.equal(previous.pada, (i - 1) % 4 + 1);
+      assert.equal(previous.d9SignIndex, (i - 1) % 12);
+    }
+  }
+  assert.deepEqual(locateNakshatraPada(360), locateNakshatraPada(0));
+  assert.deepEqual(locateNakshatraPada(-340), locateNakshatraPada(20));
+});
+
+test('月亮恰到 Bharani 初度时九分盘进入狮子，Vimshottari 从足额金星大运起排', async (t) => {
+  const position = embeddedEphemeris.position.bind(embeddedEphemeris);
+  t.mock.method(embeddedEphemeris, 'position', (...args: Parameters<typeof position>) => {
+    const body = position(...args);
+    return args[0] === 'moon' ? { ...body, lon: 40 / 3 } : body;
+  });
+  const { data } = await calculate('vedic', {
+    birth: { ...birth, day: 16, hour: 16, minute: 43 }, referenceTime: '1991-01-01T00:00:00Z', question: '宿界测试',
+  });
+  assert.equal(data.grahas.moon.nakshatra.sanskrit, 'Bharani');
+  assert.equal(data.grahas.moon.nakshatra.pada, 1);
+  assert.equal(data.grahas.moon.d9SignIndex, 4);
+  assert.equal(data.dashas.birthMoonNakshatra.lord, 'venus');
+  assert.equal(data.dashas.birthMoonNakshatra.balanceYears, 20);
+  assert.equal(data.dashas.vimshottariTimeline[0].lord, 'venus');
+  assert.equal(data.dashas.vimshottariTimeline[0].years, 20);
+});
 
 test('印度占星：恒星黄道 D1/D9/D10、Rahu/Ketu 180° 对冲、九大运 120 年与格局计算', async () => {
   const result = await calculate('vedic', {
@@ -213,6 +252,7 @@ test('火星煞分级和豁免，以及跨零度的双向蛇局', () => {
 test('八部合婚：八项满分合计 36，自配 27，低分豁免和火星煞互抵独立列明', () => {
   const self = { rashiIndex: 0, degreeInSign: 1, nakshatraIndex: 0, pada: 1 };
   const selfScore = calculateAshtakoota(self, self);
+  assert.equal(selfScore.yoni.score, 3);
   assert.deepEqual(selfScore.kootas.map(({ score }) => score), [1, 2, 3, 3, 5, 6, 7, 0]);
   assert.equal(selfScore.maxScore, 36);
   assert.equal(selfScore.totalScore, 27);
@@ -253,6 +293,27 @@ test('八部合婚：八项满分合计 36，自配 27，低分豁免和火星�
   assert.ok(pairing.cancellationReasons.some((reason) => reason.includes('互抵')));
   assert.equal(calculateAshtakoota({ ...self, manglik }, other).mutual_manglik_cancellation, false);
   assert.ok(calculateAshtakoota({ ...self, manglik }, other).warnings.some((warning) => warning.includes('火星煞')));
+});
+
+test('月座或九分盘宫主互友可解除性情煞，月宿距离未满分仍保留原始性情分', () => {
+  const moonAt = (longitude: number) => {
+    const { index, pada, d9SignIndex } = locateNakshatraPada(longitude);
+    return { rashiIndex: Math.floor(longitude / 30), degreeInSign: longitude % 30, nakshatraIndex: index, pada, d9RashiIndex: d9SignIndex };
+  };
+  const moonLords = calculateAshtakoota(moonAt(348), { ...moonAt(28), d9RashiIndex: undefined });
+  const d9Lords = calculateAshtakoota(moonAt(1), moonAt(38));
+  for (const [result, placement] of [[moonLords, '月亮星座'], [d9Lords, '月亮九分盘星座']] as const) {
+    assert.equal(result.tara.score, 1.5);
+    assert.equal(result.kootas.find(({ id }) => id === 'gana')?.score, 0);
+    assert.deepEqual(result.cancellationReasons.filter((reason) => reason.startsWith('性情煞')), [`性情煞豁免：${placement}宫主互为自然友星`]);
+    assert.ok(!result.warnings.includes('月宿性情煞未获豁免。'));
+  }
+  const unpaired = calculateAshtakoota(moonAt(1), { ...moonAt(38), d9RashiIndex: undefined });
+  assert.ok(unpaired.warnings.includes('月宿性情煞未获豁免。'));
+  const oneWay = calculateAshtakoota(moonAt(1), { ...moonAt(107), d9RashiIndex: undefined });
+  assert.equal(oneWay.tara.score, 3);
+  assert.equal(oneWay.kootas.find(({ id }) => id === 'grahaMaitri')?.score, 4);
+  assert.ok(oneWay.warnings.includes('月宿性情煞未获豁免。'));
 });
 
 test('双盘本命与参考时刻分开解读，序列化后可追问并拒绝篡改', async () => {

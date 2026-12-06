@@ -1,4 +1,5 @@
 // Resolve fixed offsets and IANA wall-clock times without retaining timezone diagnostic scaffolding.
+import { inputError } from '../../core/domain-error-base';
 import {
   HOUR_MS,
   assertFixedTimezoneHours,
@@ -6,6 +7,8 @@ import {
   formatCivilDateTime,
   formatFixedTimezoneOffset,
   getCivilDateTimeAtFixedOffset,
+  parseIsoOffsetHours,
+  parseIsoTimestamp,
   shiftUtcTimestampByTimezone,
   validateCivilDate,
   type CivilDateParts,
@@ -28,7 +31,7 @@ const zoneReaders = new Map<string, ZoneReader>();
 
 function validate(value: CivilDateTimeParts) {
   validateCivilDate(value);
-  if (![value.hour, value.minute, value.second].every(Number.isInteger) || value.hour < 0 || value.hour > 23 || value.minute < 0 || value.minute > 59 || value.second < 0 || value.second > 59) throw new Error('当地钟表时间需使用有效的 24 小时时分秒。');
+  if (![value.hour, value.minute, value.second].every(Number.isInteger) || value.hour < 0 || value.hour > 23 || value.minute < 0 || value.minute > 59 || value.second < 0 || value.second > 59) throw inputError('当地钟表时间需使用有效的 24 小时时分秒。');
 }
 function formatter(timeZoneId: string) {
   try { return new Intl.DateTimeFormat('en-CA', { timeZone: timeZoneId, calendar: 'gregory', numberingSystem: 'latn', hourCycle: 'h23', era: 'short', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
@@ -63,7 +66,7 @@ function getZoneReader(timeZoneId: string): ZoneReader {
   const format = formatter(timeZoneId);
   const buckets = new Map<number, OffsetBucket>();
   const readOffset = (instant: number) => {
-    if (!Number.isFinite(instant) || Math.abs(instant) > maxDateMs) throw new Error('历史时区参考时间不是有效日期。');
+    if (!Number.isFinite(instant) || Math.abs(instant) > maxDateMs) throw inputError('历史时区参考时间不是有效日期。');
     if (instant < firstCachedInstant || instant >= maxDateMs - 48 * HOUR_MS || (instant < 0 && !Number.isInteger(instant))) {
       return offsetAt(format, instant);
     }
@@ -88,15 +91,15 @@ function getZoneReader(timeZoneId: string): ZoneReader {
 /** 对同一时区的多个瞬时复用格式器；返回小时为单位的历史偏移。 */
 export function createTimezoneOffsetReader(timeZoneId: string) {
   const zone = timeZoneId?.trim();
-  if (!zone) throw new Error('IANA 时区名不能为空。');
+  if (!zone) throw inputError('IANA 时区名不能为空。');
   return getZoneReader(zone).readOffset;
 }
 /** Resolve the civil day at a reference instant, preferring the native's zone. */
 export function civilDateAtReference(reference: string | Date, zone: CivilTimeZoneInput = {}, defaultOffset = 0): CivilDateParts {
-  const date = typeof reference === 'string' ? new Date(reference) : reference;
-  const isoOffset = typeof reference === 'string' ? /([+-])(\d{2}):?(\d{2})$/.exec(reference) : null;
+  const date = typeof reference === 'string' ? new Date(parseIsoTimestamp(reference)) : reference;
+  const isoOffset = typeof reference === 'string' ? parseIsoOffsetHours(reference) : undefined;
   const offset = zone.timeZoneId ? createTimezoneOffsetReader(zone.timeZoneId)(date.getTime())
-    : zone.timezone ?? (isoOffset ? (isoOffset[1] === '-' ? -1 : 1) * (Number(isoOffset[2]) + Number(isoOffset[3]) / 60) : defaultOffset);
+    : zone.timezone ?? isoOffset ?? defaultOffset;
   const { year, month, day } = getCivilDateTimeAtFixedOffset(date, offset);
   return { year, month, day };
 }
@@ -116,12 +119,12 @@ export function listCivilTimeCandidates(input: CivilDateTimeParts & { timeZoneId
   const localTime = { year: input.year, month: input.month, day: input.day, hour: input.hour, minute: input.minute, second: input.second };
   validate(localTime);
   const timeZoneId = input.timeZoneId?.trim();
-  if (!timeZoneId) throw new Error('IANA 时区名不能为空。');
+  if (!timeZoneId) throw inputError('IANA 时区名不能为空。');
   return candidates(localTime, getZoneReader(timeZoneId)).map(({ offset, timestamp: utcTimestamp }) => ({ offset, utcTimestamp }));
 }
 export function getHistoricalTimezoneOffsetAt(date: Date, timeZoneId: string) {
-  if (!(date instanceof Date) || Number.isNaN(date.getTime())) throw new Error('历史时区参考时间不是有效日期。');
-  if (!timeZoneId?.trim()) throw new Error('IANA 时区名不能为空。');
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) throw inputError('历史时区参考时间不是有效日期。');
+  if (!timeZoneId?.trim()) throw inputError('IANA 时区名不能为空。');
   return createTimezoneOffsetReader(timeZoneId)(date.getTime());
 }
 export function resolveCivilTime(input: CivilInput) {
@@ -129,18 +132,18 @@ export function resolveCivilTime(input: CivilInput) {
   validate(localTime);
   if (input.timezone !== undefined) assertFixedTimezoneHours(input.timezone);
   const timeZoneId = input.timeZoneId?.trim();
-  if (input.timeZoneId !== undefined && !timeZoneId) throw new Error('IANA 时区名不能为空。');
+  if (input.timeZoneId !== undefined && !timeZoneId) throw inputError('IANA 时区名不能为空。');
   let timezone = input.timezone, utcTimestamp: number;
   if (timeZoneId) {
     const matches = candidates(localTime, getZoneReader(timeZoneId));
-    if (!matches.length) throw new Error(`${timeZoneId} 的当地钟表时间 ${formatCivilDateTime(localTime)} 不存在，通常由夏令时跳时造成。`);
-    if (matches.length > 1 && timezone === undefined) throw new Error(`${timeZoneId} 的当地钟表时间 ${formatCivilDateTime(localTime)} 存在夏令时回拨歧义，请同时提供与原始记录一致的 timezone 固定偏移。`);
+    if (!matches.length) throw inputError(`${timeZoneId} 的当地钟表时间 ${formatCivilDateTime(localTime)} 不存在，通常由夏令时跳时造成。`);
+    if (matches.length > 1 && timezone === undefined) throw inputError(`${timeZoneId} 的当地钟表时间 ${formatCivilDateTime(localTime)} 存在夏令时回拨歧义，请同时提供与原始记录一致的 timezone 固定偏移。`);
     const selected = timezone === undefined ? matches[0] : matches.find((item) => Math.abs(item.offset - timezone!) <= 1 / 3600);
-    if (!selected) throw new Error(`timezone 固定偏移 UTC${formatFixedTimezoneOffset(timezone!)} 与 ${timeZoneId} 在该当地时刻的历史偏移不一致。`);
+    if (!selected) throw inputError(`timezone 固定偏移 UTC${formatFixedTimezoneOffset(timezone!)} 与 ${timeZoneId} 在该当地时刻的历史偏移不一致。`);
     timezone = selected.offset;
     utcTimestamp = selected.timestamp;
   } else {
-    if (timezone === undefined) throw new Error('timezone 与 timeZoneId 至少需要提供一项。');
+    if (timezone === undefined) throw inputError('timezone 与 timeZoneId 至少需要提供一项。');
     utcTimestamp = civilDateTimeToUtcTimestamp(localTime, timezone);
   }
   return { localTime, localDateTime: formatCivilDateTime(localTime), timezone, ...(timeZoneId ? { timeZoneId } : {}), utcTimestamp, utcDateTime: new Date(utcTimestamp).toISOString() };
@@ -169,7 +172,7 @@ function collectWallIntervals(
     else intervals.push({ startUtcMs, endUtcMs, endExclusive: true });
   };
   if (zone.timeZoneId === undefined) {
-    if (zone.timezone === undefined) throw new Error('timezone 与 timeZoneId 至少需要提供一项。');
+    if (zone.timezone === undefined) throw inputError('timezone 与 timeZoneId 至少需要提供一项。');
     assertFixedTimezoneHours(zone.timezone);
     const startUtcMs = shiftUtcTimestampByTimezone(wallStart, -zone.timezone);
     const endUtcMs = wallEnd !== undefined ? shiftUtcTimestampByTimezone(wallEnd, -zone.timezone) : shiftUtcTimestampByTimezone(wallStart, 36);
@@ -207,7 +210,7 @@ export function resolveCivilDayWindow(input: CivilDateParts & CivilTimeZoneInput
   const wallStart = civilDateTimeToUtcTimestamp({ year, month, day }, 0);
   const wallEnd = shiftUtcTimestampByTimezone(wallStart, 24);
   const intervals = collectWallIntervals(wallStart, wallEnd, input);
-  if (!intervals.length) throw new Error(`${input.timeZoneId} 的当地公历日 ${input.year}-${pad(input.month)}-${pad(input.day)} 整日不存在。`);
+  if (!intervals.length) throw inputError(`${input.timeZoneId} 的当地公历日 ${input.year}-${pad(input.month)}-${pad(input.day)} 整日不存在。`);
   return { startUtcMs: intervals[0].startUtcMs, endUtcMs: intervals.at(-1)!.endUtcMs, endExclusive: true as const, intervals };
 }
 
@@ -216,7 +219,7 @@ export function resolveCivilDateThreshold(input: CivilDateParts & CivilTimeZoneI
   validateCivilDate(input);
   const wallCutoff = civilDateTimeToUtcTimestamp({ year: input.year, month: input.month, day: input.day }, 0);
   const intervals = collectWallIntervals(wallCutoff, undefined, input);
-  if (!intervals.length) throw new Error(`${input.timeZoneId} 的当地公历日 ${input.year}-${pad(input.month)}-${pad(input.day)} 阈值不存在。`);
+  if (!intervals.length) throw inputError(`${input.timeZoneId} 的当地公历日 ${input.year}-${pad(input.month)}-${pad(input.day)} 阈值不存在。`);
   const rollbackGaps: CivilDayInterval[] = [];
   for (let i = 0; i + 1 < intervals.length; i++) {
     rollbackGaps.push({ startUtcMs: intervals[i].endUtcMs, endUtcMs: intervals[i + 1].startUtcMs, endExclusive: true });

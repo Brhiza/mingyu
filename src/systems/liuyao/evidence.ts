@@ -1,10 +1,8 @@
 import { matchRules } from '../shared/declarative';
-import { renderNote } from '../school-algorithms/shared';
 import tables from './data/evidence-data.json';
 import { indexLiuyaoLines } from './line-index';
 import type { LiuyaoChart } from './chart';
 import type { LiuyaoData, LiuyaoYaoDetail } from './types';
-import { yarrowSamplingModels, type castYarrow } from './cast';
 import { isKe, isSheng } from './relations';
 import { evidenceText } from './evidence-text';
 import {
@@ -12,72 +10,25 @@ import {
   buildLineCoverageFact, buildHiddenSpiritCoverageFact,
 } from './line-evidence';
 import { buildLiuyaoSchoolAlgorithms } from './school-evidence';
+import {
+  conditionLiuyaoTraditionalText,
+  formatYao,
+  formatHexagramRelations,
+  buildHexagramStructureFacts,
+  buildGenerationFact,
+  buildCalculationSteps,
+} from './evidence-format';
 import type {
   LiuyaoEvidenceTopic, LiuyaoGodRole, LiuyaoEvidenceOptions,
-  LiuyaoYaoReference, LiuyaoUsefulGodCandidate, LiuyaoGodChainItem,
-  LiuyaoTraditionalSymbolFact, LiuyaoLineFact, LiuyaoHiddenSpiritFact,
-  LiuyaoGenerationFact, LiuyaoLineCoverageFact, LiuyaoHiddenSpiritCoverageFact,
+  LiuyaoUsefulGodCandidate, LiuyaoGodChainItem,
+  LiuyaoTraditionalSymbolFact,
   LiuyaoUsefulGodSelectionFact, LiuyaoCounterEvidenceFact, LiuyaoCounterSummaryFact,
-  LiuyaoTimingFact, LiuyaoHexagramStructureFact, LiuyaoTimingSummaryFact,
-  LiuyaoCalculationStep,
+  LiuyaoTimingFact, LiuyaoTimingSummaryFact,
 } from './evidence-types';
 export type * from './evidence-types';
-
-function formatYarrowProcess(yarrow: ReturnType<typeof castYarrow>): string {
-  const { header, line, change } = tables.generation.yarrow;
-  return [
-    renderNote(header, { model: yarrow.samplingModel }),
-    ...yarrow.lines.map(({ changes, value }, index) => renderNote(line, {
-      position: index + 1, value,
-      changes: changes.map((step, turn) => renderNote(change, { ...step, turn: turn + 1 })).join('；'),
-    })),
-  ].join('；');
-}
+export { conditionLiuyaoTraditionalText };
 
 const traditionalRelativeImages: Readonly<Record<string, string>> = tables.TRADITIONAL_RELATIVE_IMAGES;
-const traditionalTextReplacements = tables.textReplacements.map(([pattern, replacement]) =>
-  [new RegExp(pattern, 'g'), replacement] as const,
-);
-
-export function conditionLiuyaoTraditionalText(text: string): string {
-  return traditionalTextReplacements.reduce((draft, [pattern, replacement]) => draft.replace(pattern, replacement), text);
-}
-
-function formatYao({ source, position, sixRelative, branch, wuxing, changedYao }: LiuyaoYaoReference) {
-  const changed = changedYao
-    ? `→${changedYao.sixRelative}${changedYao.branch}${changedYao.wuxing}${changedYao.relations.length ? `（${changedYao.relations.join('、')}）` : changedYao.isVoid ? '（变爻空亡）' : ''}${changedYao.direction ? `（${changedYao.direction}）` : ''}`
-    : '';
-  return `${source}${position}爻${sixRelative}${branch}${wuxing}${changed}`;
-}
-
-function formatHexagramRelations(relations: LiuyaoData['hexagramRelations']) {
-  return [
-    relations?.original ? `主卦${relations.original}` : '',
-    relations?.changed ? `变卦${relations.changed}` : '',
-    relations?.transition,
-  ].filter(Boolean).join('；');
-}
-
-function buildHexagramStructureFacts(data: LiuyaoData): LiuyaoHexagramStructureFact[] {
-  const { hexagram, fanfu, special, chaotic, day, month, chaoticDefault } = tables.structure;
-  const rows = [
-    { ...hexagram, text: formatHexagramRelations(data.hexagramRelations) },
-    ...[...(data.fanfuRelations?.fanyin ?? []), ...(data.fanfuRelations?.fuyin ?? [])].map((item, index) => ({
-      ...fanfu, key: `fanfu:${index + 1}:${item.kind}:${item.scope}`, text: `${item.label}：${item.description}`,
-    })),
-    { ...special, key: `special:${data.specialPattern}`,
-      text: data.specialPattern && [data.specialPattern, data.specialAdvice].filter(Boolean).join('：') },
-    { ...chaotic, text: !data.specialPattern && (data.isChaotic || data.chaoticReason) &&
-      (data.chaoticReason || chaoticDefault) },
-    { ...day, text: data.sanheWithDay?.description },
-    { ...month, text: data.sanheWithMonth?.description },
-  ];
-  return rows.flatMap(({ key, kind, sources, text }) => text && text.trim() ? [{
-    key: `liuyao:structure:${key}`, kind: kind as LiuyaoHexagramStructureFact['kind'], status: '已计算',
-    originalText: text, promptText: conditionLiuyaoTraditionalText(text), sources: [...sources],
-    limitation: tables.factText.hexagramStructure.limitation as LiuyaoHexagramStructureFact['limitation'],
-  }] : []);
-}
 
 const generatingElement = new Map(tables.ELEMENTS.flatMap((element) =>
   tables.ELEMENTS.filter((target) => isSheng(element, target)).map((target) => [target, element] as const),
@@ -115,104 +66,6 @@ function candidateSpecs(
       })));
   }
   return specs;
-}
-
-function buildGenerationFact(data: LiuyaoData): LiuyaoGenerationFact {
-  const { method, yarrow, coinSource, coinThrows: recorded } = data.generation!;
-  const coinThrows = (recorded ?? []).map(({ coins, total }) => ({ coins: [...coins] as typeof coins, total }));
-  const specs = tables.generation;
-  let methodLabel: string, detail: string, source: string;
-  let recordedLineCount = data.yaoArray.length;
-  if (method === 'yarrow') {
-    const spec = specs.yarrow;
-    methodLabel = yarrow?.splitSource === 'mixed' ? spec.mixed
-      : yarrow?.samplingModel === yarrowSamplingModels['user-record'] ? spec.recorded : spec.simulated;
-    detail = formatYarrowProcess(yarrow!);
-    recordedLineCount = yarrow!.lines.length;
-    source = spec.source;
-  } else if (method === 'coins') {
-    const spec = specs.coins;
-    const fromUser = coinSource === 'user-record';
-    methodLabel = spec.label;
-    source = fromUser ? spec.recordedSource : spec.simulatedSource;
-    recordedLineCount = coinThrows.length;
-    const lines = coinThrows.map(({ coins, total }, index) => renderNote(spec.line, {
-      position: index + 1, coins: coins.join('+'), total, name: spec.names[total],
-    }));
-    detail = `${fromUser ? spec.recordedDetail : spec.simulatedDetail}；${lines.join('；')}`;
-  } else {
-    const spec = specs[method === 'manual' ? 'manual' : 'time'];
-    ({ label: methodLabel, source } = spec);
-    detail = renderNote(spec.detail, { yaos: data.yaoArray.join('、') });
-  }
-  return {
-    key: `generation:liuyao:${method}`, status: '可核验', method, methodLabel,
-    yaoValues: [...data.yaoArray], coinThrows, ...(method === 'yarrow' ? { yarrow } : {}),
-    expectedLineCount: 6, recordedLineCount, promptText: `起卦方式为${methodLabel}；${detail}`,
-    sources: [source, specs.source], limitation: tables.factText.generation.limitation as LiuyaoGenerationFact['limitation'],
-  };
-}
-
-function buildCalculationSteps(params: {
-  lineCoverageFact: LiuyaoLineCoverageFact;
-  lineFacts: LiuyaoLineFact[];
-  hiddenSpiritCoverageFact: LiuyaoHiddenSpiritCoverageFact;
-  hiddenSpiritFacts: LiuyaoHiddenSpiritFact[];
-  candidates: LiuyaoUsefulGodCandidate[];
-  selectionFact: LiuyaoUsefulGodSelectionFact;
-  godChain: LiuyaoGodChainItem[];
-  counterEvidenceFacts: LiuyaoCounterEvidenceFact[];
-  timingFacts: LiuyaoTimingFact[];
-}): LiuyaoCalculationStep[] {
-  const { lineCoverageFact, lineFacts, hiddenSpiritCoverageFact, hiddenSpiritFacts, candidates,
-    selectionFact, godChain, counterEvidenceFacts, timingFacts } = params;
-  const step = (id: keyof typeof tables.steps, ready: boolean, inputs: LiuyaoCalculationStep['inputs'],
-    result: LiuyaoCalculationStep['result'], promptText: string, sources?: string[],
-  ): LiuyaoCalculationStep => {
-    const spec = tables.steps[id];
-    return {
-      key: 'liuyao:calculation:' + id, stage: spec.stage as LiuyaoCalculationStep['stage'],
-      status: ready ? '已计算' : '资料不足', inputs, result, promptText,
-      sources: sources ?? ('sources' in spec ? [...spec.sources] : []),
-      dependsOnStepKeys: spec.dependsOn.map((dependency) => 'liuyao:calculation:' + dependency),
-      limitation: tables.factText.calculationStep.limitation as LiuyaoCalculationStep['limitation'],
-    };
-  };
-  return [
-    step('lines', lineCoverageFact.status === '完整',
-      { expectedPositions: lineCoverageFact.expectedPositions.map(String), recordedLineCount: lineFacts.length },
-      {
-      coverageStatus: lineCoverageFact.status,
-      actualPositions: lineCoverageFact.actualPositions.map(String),
-      missingPositions: lineCoverageFact.missingPositions.map(String),
-    },
-      `${lineCoverageFact.promptText}；已形成${lineFacts.length}项逐爻纳甲、世应、月日与动变事实`,
-      ['起卦六个爻值', ...lineCoverageFact.sources, '逐爻纳甲与动变计算']),
-    step('hidden-spirits', hiddenSpiritCoverageFact.status !== '字段缺失',
-      { lineFactCount: lineFacts.length },
-      { coverageStatus: hiddenSpiritCoverageFact.status, hiddenSpiritFactCount: hiddenSpiritFacts.length },
-      hiddenSpiritCoverageFact.promptText,
-      hiddenSpiritCoverageFact.sources),
-    step('candidates', selectionFact.status === '已选定候选',
-      { candidateCount: candidates.length, candidateKeys: candidates.map((item) => item.key) },
-      {
-      selectionStatus: selectionFact.status,
-      matchedCandidateCount: candidates.filter((item) => item.status === '已匹配').length,
-      selectedCandidateKey: selectionFact.selectedCandidateKey ?? '无',
-    },
-      selectionFact.promptText,
-      selectionFact.sources),
-    step('god-chain', godChain.length > 0,
-      { selectionStatus: selectionFact.status },
-      { godChainFactCount: godChain.length, roles: godChain.map((item) => item.role) },
-      godChain.length
-      ? `按所选候选五行建立${godChain.map((item) => item.role).join('、')}作用链`
-      : '当前没有可用候选，未强定原神、忌神与仇神'),
-    step('counter-timing', true,
-      { candidateCount: candidates.length, lineFactCount: lineFacts.length },
-      { counterEvidenceCount: counterEvidenceFacts.length, timingFactCount: timingFacts.length },
-      `逐项核验候选限制${counterEvidenceFacts.length}项，并记录应期触发与边界${timingFacts.length}项`),
-  ];
 }
 
 export function analyzeLiuyaoEvidence(data: LiuyaoChart, options: LiuyaoEvidenceOptions = {}) {
@@ -531,6 +384,7 @@ export function analyzeLiuyaoEvidence(data: LiuyaoChart, options: LiuyaoEvidence
     key: 'liuyao:evidence' as const, status: '已计算' as const, topic, monthBranch, dayBranch,
     candidates, selectedCandidate, godChain, traditionalSymbols, structureFacts, lineCoverageFact,
     lineFacts, hiddenSpiritCoverageFact, hiddenSpiritFacts, selectionFact, generationFact,
+    guaShenAll: data.guaShenAll.map((match) => ({ ...match })),
     timingFacts, timingSummaryFact, counterEvidenceFacts, counterSummaryFact,
     ...(schoolAlgorithms.length ? { schoolAlgorithms } : {}),
     calculationSteps: steps,

@@ -1,5 +1,6 @@
 import outerPlanetIndexData from './outer-planet-index-tables.json';
 import { normalizeDegrees, signedDegreesDifference } from './circle-math';
+import { fnv1a32 } from '../shared/hash';
 import {
   OUTER_START_MS,
   OUTER_END_MS,
@@ -61,12 +62,8 @@ function decodeIndex(body: IndexedOuterPlanet) {
   } else {
     const payload = [OUTER_END_MS, OUTER_START_MS, OUTER_STEP_MS, OUTER_UNITS_PER_DEGREE,
       packed.longitudes, packed.stations].join(':');
-    let fingerprint = 2166136261;
-    for (let i = 0; i < payload.length; i++) {
-      fingerprint = Math.imul(fingerprint ^ payload.charCodeAt(i), 16777619);
-    }
     const proof = auditedEnvelopes[body];
-    if ((fingerprint >>> 0) === proof.fingerprint) {
+    if (fnv1a32(payload) === proof.fingerprint) {
       envelopes = Array.from(stations, (station) => String.fromCharCode(station.charCodeAt(0) ? proof.stationMargin : 65)).join('');
     }
   }

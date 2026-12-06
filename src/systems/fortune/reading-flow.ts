@@ -197,8 +197,14 @@ function buildWeeklyRhythm(
     const goodCount = chunk.filter((d) => d.rating === '优选').length;
     const cautionCount = chunk.filter((d) => d.rating === '慎用').length;
     const tone = avg >= 77 || (goodCount >= 2 && !cautionCount) ? 'good' : avg < 64 || cautionCount >= 2 ? 'caution' : 'neutral';
-    const focus = goodCount ? fillTemplate(copy.weekFocus.good, { count: goodCount })
-      : cautionCount ? fillTemplate(copy.weekFocus.caution, { count: cautionCount }) : copy.weekFocus.neutral;
+    const focus = tone === 'caution'
+      ? (cautionCount ? fillTemplate(copy.weekFocus.caution, { count: cautionCount }) : copy.weekFocus.neutral)
+      : tone === 'good'
+        ? (goodCount ? fillTemplate(copy.weekFocus.good, { count: goodCount }) : copy.weekFocus.neutral)
+        : goodCount && cautionCount
+          ? `含 ${goodCount} 个优选日与 ${cautionCount} 个慎用日，择优推进、慎日复核`
+          : goodCount ? fillTemplate(copy.weekFocus.good, { count: goodCount })
+            : cautionCount ? fillTemplate(copy.weekFocus.caution, { count: cautionCount }) : copy.weekFocus.neutral;
     cards.push({ key: `week-${weekNum}`, title: `第 ${weekNum} 周`, subLabel: `${first.day}日–${last.day}日 · 均分${avg}`,
       status: copy.status[tone], tone, focus });
   }
@@ -282,10 +288,12 @@ export function buildFortuneDecisionFlow(
     monthly: () => buildWeeklyRhythm(timeline.days ?? []),
     yearly: () => buildSeasonalRhythm(timeline.months ?? []),
   }[scope]();
-  const evidence = (caution: boolean) => overview.scoreFactors
-    .filter(({ sentiment }) => (sentiment === 'caution') === caution)
+  const support = overview.scoreFactors
+    .filter(({ sentiment, impact }) => sentiment === 'positive' || (sentiment === 'neutral' && impact > 0))
     .slice(0, 4).map(({ label, detail }) => ({ label, detail }));
-  const support = evidence(false), caution = evidence(true);
+  const caution = overview.scoreFactors
+    .filter(({ sentiment, impact }) => sentiment === 'caution' || impact < 0)
+    .slice(0, 4).map(({ label, detail }) => ({ label, detail }));
 
   return {
     actionTitle: text.action[titleIndex],

@@ -41,6 +41,7 @@ export function buildConditionFacts(
     ...fiveGenerals.relations
       .filter((item) => item.kind === '主客同宫关')
       .map((item) => `${item.left}与${item.right}同在第${item.leftPalace}宫`),
+    ...(fiveGenerals.blockedInCenterPalace ?? []).map(({ role }) => `${role}落中五宫杜塞`),
   ].filter((item): item is string => item !== undefined);
 
   const hostGuest = fiveGenerals.hostGuestElementRelation;

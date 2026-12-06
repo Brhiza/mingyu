@@ -1,5 +1,7 @@
 import versionData from '../characters/version.json';
-import { fetchJsonAssetWithReload, JsonAssetError, parseJsonAsset, parseJsonObjectAsset } from './json-asset';
+import {
+  createSingleFlightCache, fetchJsonAssetWithReload, JsonAssetError, parseJsonAsset, parseJsonObjectAsset,
+} from './json-asset';
 import { isCharacterIndex, isCharacterSearchOrder, isCharacterShard } from './data-shard-validation';
 
 export const characterDataVersion = versionData.version;
@@ -55,30 +57,15 @@ export function combineCharacterIndex(index: RawCharacterIndex, searchOrder: num
 }
 
 export const BROWSER_CHARACTER_SHARD_LIMIT = 16;
-const browserShards = new Map<string, Record<string, string | null>>();
-const pendingBrowserShards = new Map<string, Promise<Record<string, string | null>>>();
+const browserShardCache = createSingleFlightCache<string, Record<string, string | null>>({
+  maxEntries: BROWSER_CHARACTER_SHARD_LIMIT,
+});
 
-export const browserCharacterShard: CharacterShardLoader = async (kind, shard) => {
+export const browserCharacterShard: CharacterShardLoader = (kind, shard) => {
   const name = `${kind}-${String(shard).padStart(2, '0')}.json`;
-  const cached = browserShards.get(name);
-  if (cached) {
-    browserShards.delete(name);
-    browserShards.set(name, cached);
-    return cached;
-  }
-
-  const existing = pendingBrowserShards.get(name);
-  if (existing) return existing;
-  const pending = (async () => {
-    const data = await fetchJsonAssetWithReload(`/character-data/${characterDataVersion}/${name}`, parseCharacterShard);
-    browserShards.set(name, data);
-    if (browserShards.size > BROWSER_CHARACTER_SHARD_LIMIT) {
-      browserShards.delete(browserShards.keys().next().value!);
-    }
-    return data;
-  })().finally(() => pendingBrowserShards.delete(name));
-  pendingBrowserShards.set(name, pending);
-  return pending;
+  return browserShardCache.load(name, () =>
+    fetchJsonAssetWithReload(`/character-data/${characterDataVersion}/${name}`, parseCharacterShard),
+  );
 };
 
 let browserIndexPromise: Promise<CharacterIndexData> | undefined;

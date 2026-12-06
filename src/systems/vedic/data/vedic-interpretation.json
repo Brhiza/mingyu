@@ -5,5 +5,6 @@
   "natalTask": "依据恒星黄道分盘、月宿、大运及过境事实回答问题。",
   "noYogas": "- 暂未触发重点古典大格，宜回归命主星与月亮强弱评估。",
   "yogakaraka": "{sign}上升的全吉主星（Yogakaraka）为【{planets}】，兼管纯四正宫与纯三方宫。",
+  "yogakarakaPrompt": "{sign}上升的全吉主星为「{planets}」，兼管纯四正宫与纯三方宫。",
   "noYogakaraka": "{sign}上升无单一全吉主星，须看四正宫主与三方宫主联结成格。"
 }

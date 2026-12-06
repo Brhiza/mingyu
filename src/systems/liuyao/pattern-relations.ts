@@ -3,8 +3,10 @@ import { indexBy, kvLines, matchRules } from '../shared/declarative';
 import { renderNote } from '../school-algorithms/shared';
 import { LU_SHEN, SANHE_SHENSHA, tianyiBranches, wenchangBranch, YANG_REN } from '../shared/shensha-tables';
 import { EARTHLY_BRANCHES, getBranchIndex, getBranchWuxing, isChong, isHe, isKe, isSheng, isXing } from '../calendar';
+import { LIUCHONG_MAP, LIUHE_MAP } from '../ganzhi-foundation';
 import { classifyLiuyaoVoidStatus, evaluateLiuyaoMonthBreakStatus } from './line-strength';
 import { indexLiuyaoLines } from './line-index';
+import { findLiuyaoGuaShenMatches, getLiuyaoGuaShenBranch } from './chart';
 import type { LiuyaoData } from './types';
 import type { analyzeLiuyaoEvidence } from './evidence';
 
@@ -33,13 +35,25 @@ function worldResponseRelations(world: Line, response: Line) {
 }
 
 export function buildLiuyaoGuaShenAndShenshaSummary(data: LiuyaoData): string {
-  const gs = data.guaShen;
-  const guaShenLine = gs
-    ? renderNote(typeof gs.position === 'number' ? text.guaShenVisible : text.guaShenHidden, {
-        ...gs, voidNote: data.voidBranches.includes(gs.branch) ? '（逢旬空）' : '',
-      })
-    : text.guaShenMissing;
   const { isWorld: shiYao, isResponse: yingYao } = indexLiuyaoLines(data.yaosDetail);
+  const gs = data.guaShen;
+  const guaShenBranch =
+    (data as { guaShenBranch?: string }).guaShenBranch
+    ?? gs?.branch
+    ?? (shiYao ? getLiuyaoGuaShenBranch(shiYao.position, shiYao.yaoType === '阳') : undefined);
+  const guaShenLines = guaShenBranch ? findLiuyaoGuaShenMatches(data.yaosDetail, guaShenBranch) : [];
+  const voidNote = guaShenBranch && data.voidBranches.includes(guaShenBranch) ? '（逢旬空）' : '';
+  const hiddenGuaShen = guaShenBranch && !guaShenLines.length
+    ? (data.hiddenSpirits ?? []).filter((item) => item.najiaDizhi === guaShenBranch)
+    : [];
+  const hiddenNote = hiddenGuaShen.length
+    ? `，见于伏神${hiddenGuaShen.map((item) => `第${item.position}爻${item.sixRelative}`).join('、')}`
+    : '';
+  const guaShenText = guaShenLines.length
+    ? guaShenLines.map((match) => renderNote(text.guaShenVisible, { ...match, voidNote }))
+    : [guaShenBranch
+        ? `月卦身：${guaShenBranch}${gs?.sixRelative ? `（${gs.sixRelative}）` : ''}，伏藏未上主卦${hiddenNote}${voidNote}（《卜筮正宗》以卦身不现主事体未显或尚缺依托）。`
+        : text.guaShenMissing];
   let shiYingLine = '';
   if (shiYao && yingYao) {
     const { relation, branchTags } = worldResponseRelations(shiYao, yingYao);
@@ -79,7 +93,7 @@ export function buildLiuyaoGuaShenAndShenshaSummary(data: LiuyaoData): string {
   ];
 
   return [
-    guaShenLine,
+    ...guaShenText,
     shiYingLine,
     shenshaParts.length ? `常用神煞：${shenshaParts.join('；')}。` : '',
   ]
@@ -87,8 +101,8 @@ export function buildLiuyaoGuaShenAndShenshaSummary(data: LiuyaoData): string {
     .join('\n');
 }
 
-const CHONG_BRANCH: Record<string, string> = tables.CHONG_BRANCH;
-const HE_BRANCH: Record<string, string> = tables.HE_BRANCH;
+const CHONG_BRANCH: Record<string, string> = LIUCHONG_MAP;
+const HE_BRANCH: Record<string, string> = LIUHE_MAP;
 
 export function buildLiuyaoPatternRelations(data: LiuyaoData, evidence: ReturnType<typeof analyzeLiuyaoEvidence>): string {
   const monthBranch = data.ganzhi.month[1] ?? '';

@@ -9,6 +9,7 @@ import { dailyShichenFacts } from '../shichen-facts';
 import { getSolarTermTime, getDivinationTime, getLichunYearBoundaries } from '../calendar';
 import {
   classifySanheRelation,
+  getBranchWuxing,
   getLifeStage,
   getTenStar,
   isLiuchong,
@@ -23,6 +24,7 @@ import { chinaParts } from '../luck';
 import { remember } from './cache';
 import {
   CHANGSHENG_ZERO_SCORE,
+  normalizeDayOfficer,
   clampRange,
   computeEffectiveScale,
   DAY_OFFICER_ZERO_SCORE,
@@ -114,7 +116,13 @@ function evaluatePillarMatch(
     const clash = isLiuchong(branch, gz[1]);
     if (clash) {
       const rule = data.natalClash[layer];
-      delta += layer === 'day' && wx.branchTone === 'unfav' ? -1.8 : rule.score;
+      const natalBranchEl = getBranchWuxing(gz[1]!);
+      const natalBranchTone = favorable.includes(natalBranchEl) ? 'fav' : unfavorable.includes(natalBranchEl) ? 'unfav' : 'neutral';
+      delta += natalBranchTone === 'unfav'
+        ? Math.round(rule.score * 0.55 * 10) / 10
+        : natalBranchTone === 'fav'
+          ? rule.score - 0.4
+          : rule.score;
       clashNotes.push(rule.tag);
     } else if (layer === 'day' && isLiuhe(branch, gz[1])) {
       delta += 2.6;
@@ -162,7 +170,7 @@ function calculateDailyCalendarFacts(year: number, month: number, day: number) {
     };
   }
 
-  const officerClean = dayOfficer.replace(/[日值神]/g, '').slice(0, 1);
+  const officerClean = normalizeDayOfficer(dayOfficer);
   let calDelta = 0;
   calDelta += DAY_OFFICER_ZERO_SCORE[officerClean] ?? 0;
   calDelta += TWELVE_STAR_ZERO_SCORE[twelveStar] ?? 0;
@@ -390,7 +398,7 @@ export function buildYearlyMonthsTimeline(
     const effectiveScale = computeEffectiveScale(sigmas, SCOPE_RHO.monthly);
     const z = totalDelta / effectiveScale;
     const clamped = mapZScoreToScore(z, 'monthly');
-    const trend: FortuneTrend = clamped >= 78 ? '旺' : clamped >= 63 ? '平' : '谨';
+    const trend: FortuneTrend = clamped >= 78 ? '旺' : clamped >= 62 ? '平' : '谨';
 
     const notes = [
       match.tenGod && `${match.tenGod}月`, match.favHit && '喜用临月', monthCalendar.tags[0],

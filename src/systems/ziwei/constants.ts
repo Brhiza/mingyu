@@ -1,5 +1,6 @@
 import catalog from './data/constants-catalog.json';
 import rules from './data/star-rules.json';
+import { freezeJsonValue } from '../../core/json-value';
 import starBrightness from './data/star-brightness.json';
 import type {
   Brightness,
@@ -59,7 +60,7 @@ export const BRANCH_META: Record<EarthlyBranch, { yinYang: YinYang; soul: string
 export const STAR_BRIGHTNESS: Record<string, readonly Brightness[]> = starBrightness as Record<string, readonly Brightness[]>;
 
 /** 校勘只描述可核对的档位，安星与四化流派选项沿用这张庙旺表。 */
-export const STAR_BRIGHTNESS_METADATA = {
+export const STAR_BRIGHTNESS_METADATA = freezeJsonValue({
   id: 'mingyu-ziwei-brightness-v1',
   base: '命语现行数字化庙旺表（与 iztro 现代排盘表大体同系，含命语差值）',
   branchOrder: [...EARTHLY_BRANCHES.slice(2), ...EARTHLY_BRANCHES.slice(0, 2)],
@@ -74,9 +75,12 @@ export const STAR_BRIGHTNESS_METADATA = {
   comparisons: [
     { star: '文曲', branch: '午', engine: STAR_BRIGHTNESS.文曲[4], quanshu: '庙', zhongzhou: '陷', iztro: '陷' },
     { star: '文昌', branch: '卯', engine: STAR_BRIGHTNESS.文昌[1], zhongzhou: '平', iztro: '利' },
-    { star: '太阴', branch: '酉', engine: STAR_BRIGHTNESS.太阴[7], iztro: '旺' },
+    { star: '太阴', branch: '酉', engine: STAR_BRIGHTNESS.太阴[7], quanshu: '旺', zhongzhou: '旺', iztro: '旺' },
+    { star: '太阳', branch: '戌', engine: STAR_BRIGHTNESS.太阳[8], quanshu: '陷', zhongzhou: '陷', iztro: '陷' },
+    { star: '太阳', branch: '午', engine: STAR_BRIGHTNESS.太阳[4], quanshu: '庙', zhongzhou: '庙', iztro: '庙' },
+    { star: '太阳', branch: '酉', engine: STAR_BRIGHTNESS.太阳[7], quanshu: '平', zhongzhou: '平', iztro: '平' },
   ],
-} as const;
+} as const);
 
 export const CHANGSHENG_12_STARS: readonly string[] = rules.CHANGSHENG_12_STARS;
 

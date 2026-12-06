@@ -35,7 +35,7 @@ export function getQimenPatternTags({ zhiFu, zhiShi, zhiShiLandingPalace, jiuGon
   });
   if (placements.every((item) => item.landing === item.home)) tags.push('星伏吟');
   else if (placements.every((item) => item.landing === (getOppositePalace(item.home) ?? item.home))) tags.push('星反吟');
-  const doorHome = doorPalaces[zhiShi];
+  const doorHome = zhiShi === '中门' ? 5 : doorPalaces[zhiShi];
   if (!doorHome) throw new Error(`值使门 "${zhiShi}" 无法识别。`);
   if (jiuGongGe.some((palace) => palace.renPan.door === '中门')) {
     const doorPlacements = jiuGongGe.map(({ gong, renPan }) => ({
@@ -173,7 +173,7 @@ export function analyzeQimenPatternRelations(data: QimenData): QimenPatternRelat
   const badRescuePalaces: QimenBadRescuePalace[] = [];
 
   for (const palace of data.jiuGongGe) {
-    if (palace.gong === 5) continue;
+    if (palace.gong === 5 && data.method !== 'feipan') continue;
     const { gong, name, renPan, shenPan } = palace;
     const door = renPan.door;
     const doorEl = door ? getDoorElement(door) : '';
@@ -236,7 +236,7 @@ export function analyzeQimenPatternRelations(data: QimenData): QimenPatternRelat
 
     if (badPatterns.length > 0) {
       const rescueFactors: string[] = [];
-      if (door && goodDoors.has(door)) rescueFactors.push(`吉门${door}`);
+      if (door && goodDoors.has(door) && !isMenPo) rescueFactors.push(`吉门${door}`);
       const sanQiInPalace = getTianPanStems(palace).filter((stem) => QIMEN_SAN_QI.has(stem));
       for (const qi of sanQiInPalace) rescueFactors.push(`天盘${qi}奇`);
       if (door && doorEl && isSheng(QIMEN_PALACE_ELEMENTS[gong], doorEl)) rescueFactors.push(`宫生门（${name}生${door}）`);

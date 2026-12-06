@@ -1,7 +1,7 @@
 import featureRules from './feature-rules.json';
 import { EARTHLY_BRANCHES, HEAVENLY_STEMS } from '../systems/shared/ganzhi-constants';
 import { METHOD_FAMILY, methodIds, methodLabels, type Method, type MethodFamily as RegistryFamily } from '../method-meta';
-import { compilePattern, compilePatterns, PHONE_NUMBER } from './text-patterns';
+import { compilePattern, compilePatterns, PHONE_NUMBER, PLATE_RE, PLATE_SRC } from './text-patterns';
 
 export const CLASSIFIER_METHODS = [
   'instant', 'random-divination', 'calendar', 'zhouyi', 'number-energy', 'character-query',
@@ -153,16 +153,13 @@ const NON_CHAR_QUERY_SHORT_WORDS = new Set(featureRules.shortWords);
 export const PILLAR_RE = new RegExp(`[${HEAVENLY_STEMS.join('')}][${EARTHLY_BRANCHES.join('')}]`, 'g');
 const ISO_DATE_RE = /(?:19|20)\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}[日号]?|(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])/g;
 const PHONE_GLOBAL = new RegExp(PHONE_NUMBER, 'g');
-const PLATE_RE = /[京沪粤浙苏川渝鲁豫湘鄂皖闽辽吉黑晋陕甘青琼桂宁新藏云贵蒙][a-z][·.\s-]?[a-z0-9]{5,6}/i;
-const PLATE_GLOBAL = new RegExp(PLATE_RE.source, 'gi');
-const PHONE_OR_PLATE = new RegExp(`${PHONE_NUMBER}|${PLATE_RE.source}`, 'i');
+const PLATE_GLOBAL = new RegExp(PLATE_SRC, 'gi');
+const PHONE_OR_PLATE = new RegExp(`${PHONE_NUMBER}|${PLATE_SRC}`, 'i');
 const STRUCTURED_PUNCTUATION = /[\s,，、.;；:：\-/()（）【】\[\]?？!！]+/g;
 const PILLAR_FILLER = /(乾造|坤造|四柱|干支|八字|男|女|反推|公历|出生|日期|查一下)/g;
 const NUMBER_FILLER = /(手机号|手机|号码|尾号|车牌号|车牌|门牌号|门牌|看看|测一下|测测|好不好|怎么样|数字|能量|磁场|和|与|对比|哪个好)/g;
 const DATE_FILLER = /(公历|阳历|农历|阴历|早上|上午|中午|下午|晚上|凌晨|半夜|左右|男|女|生|出生|和|与|合|配|北京|上海|广州|深圳|成都|杭州|南京|武汉|西安|重庆|长沙|青岛|苏州|天津|郑州)/g;
 const DATE_CLOCK = /\d{1,2}[:点时]\d{0,2}分?半?/g;
-
-export const detectWildStructuredInput = (rawQuery: string) => matchStructuredInput(foldQuery(rawQuery).trim());
 
 function matchStructuredInput(text: string): WildInputKind {
   if (!text) return null;
@@ -187,13 +184,13 @@ function matchStructuredInput(text: string): WildInputKind {
 }
 
 const LONG_TERM_PATTERN = compilePattern(featureRules.LONG_TERM_PATTERN);
-export const detectLongTermNatalIntent = (query: string): boolean => LONG_TERM_PATTERN.test(query);
+const detectLongTermNatalIntent = (query: string): boolean => LONG_TERM_PATTERN.test(query);
 
 const SHORT_TERM_PATTERN = compilePattern(featureRules.SHORT_TERM_PATTERN);
-export const detectShortTermEventIntent = (query: string): boolean => SHORT_TERM_PATTERN.test(query);
+const detectShortTermEventIntent = (query: string): boolean => SHORT_TERM_PATTERN.test(query);
 
 const TWO_PERSON_PATTERN = compilePattern(featureRules.TWO_PERSON_PATTERN);
-export const detectTwoPersonIntent = (query: string): boolean => TWO_PERSON_PATTERN.test(query);
+const detectTwoPersonIntent = (query: string): boolean => TWO_PERSON_PATTERN.test(query);
 
 export type ExplicitDivinationIntent = 'hexagram' | 'lesson' | 'lots' | 'cards' | 'general';
 
@@ -214,7 +211,6 @@ export function matchDivinationIntent(query: string): ExplicitDivinationIntent |
 export const detectExplicitDivinationIntent = (rawQuery: string) => matchDivinationIntent(normalizeQuery(rawQuery));
 
 export const CHART_INTENT_PATTERN = compilePattern(featureRules.CHART_INTENT_PATTERN);
-export const detectExplicitChartIntent = (rawQuery: string) => CHART_INTENT_PATTERN.test(normalizeQuery(rawQuery));
 
 const EXPLICIT_METHOD_LABELS = methodIds
   .map((method) => [normalizeQuery(methodLabels[method]), method] as const)
@@ -274,9 +270,6 @@ export function matchSecondaryMethods(query: string, primaryMethod: MethodId): M
   return [...secondary];
 }
 
-export const detectSecondaryIntentMethods = (rawQuery: string, primaryMethod: MethodId) =>
-  matchSecondaryMethods(normalizeQuery(rawQuery), primaryMethod);
-
 function pushNgrams(tokens: string[], text: string) {
   const cleaned = text.replace(PHONE_GLOBAL, 'P').replace(/\d{4}年/g, 'Y年').replace(/\d+/g, 'N')
     .replace(/[，。！？、；：“”‘’（）()【】\[\]《》<>—…·.,!?;:'"~`@#$%^&*+=\/\\|-]/g, ' ');
@@ -298,10 +291,6 @@ function pushPatternTokens(tokens: string[], text: string, patterns: readonly Si
   for (const [signal, pattern, required] of patterns) {
     if (pattern.test(text) && (!required || required.test(text))) tokens.push(`SEM:${signal}`);
   }
-}
-
-export function extractFeatureTokens(input: RouterInput): string[] {
-  return collectFeatureTokens(input, prepareQuery((input.query || '').trim()));
 }
 
 export function prepareQuery(original: string) {

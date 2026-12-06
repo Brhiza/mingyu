@@ -195,6 +195,21 @@ test('逆转王侯格列齐三型，凶宫主守原宫不触发', () => {
   assert.equal(item('viparita_raja', yogaChart({ mercury: 5, mars: 7, jupiter: 11 })).present, false);
 });
 
+test('月亮四正的火木土金水五曜均可解除孤月格', () => {
+  const signs = { sun: 4, moon: 1, mars: 6, mercury: 6, jupiter: 6, venus: 6, saturn: 6, rahu: 7, ketu: 1 };
+  const isolated = item('kemadruma', yogaChart(signs));
+  assert.ok('cancelled' in isolated);
+  assert.equal(isolated.present, true);
+  assert.equal(isolated.cancelled, false);
+  for (const planet of ['mars', 'mercury', 'jupiter', 'venus', 'saturn'] as const) {
+    const result = item('kemadruma', yogaChart({ ...signs, [planet]: 4 }));
+    assert.ok('cancelled' in result);
+    assert.equal(result.cancelled, true, planet);
+    assert.equal(result.status, 'suppressed', planet);
+    assert.equal(result.counterevidence[0].code, 'kemadruma_cancellation');
+  }
+});
+
 test('落陷解救区分座主、该座曜升星、D9 曜升及同座仍落陷', () => {
   const falling = { mercury: 11, jupiter: 1, venus: 4 };
   const none = item('neechabhanga_raja', yogaChart(falling));
@@ -212,6 +227,21 @@ test('落陷解救区分座主、该座曜升星、D9 曜升及同座仍落陷',
   assert.equal(repeatedFall.status, 'weakened');
   assert.equal(repeatedFall.counterevidence[0].code, 'vargottama_debilitation');
   assert.equal(item('neechabhanga_raja', yogaChart({})).present, false);
+});
+
+test('落陷太阳可由在上升和月亮四正的曜升座主火星解救', () => {
+  const chart = yogaChart({ sun: 6, moon: 0, mars: 9, mercury: 6, jupiter: 5, venus: 1, saturn: 1, rahu: 2, ketu: 8 }, {
+    sun: { lon: 184 }, moon: { lon: 4 }, mars: { lon: 274 }, mercury: { lon: 200 }, jupiter: { lon: 154 },
+    venus: { lon: 34 }, saturn: { lon: 34 }, rahu: { lon: 64 }, ketu: { lon: 244 },
+  });
+  const rescue = item('neechabhanga_raja', chart);
+  assert.equal(rescue.present, true);
+  assert.equal(rescue.triggers.length, 1);
+  const [trigger] = rescue.triggers;
+  assert.deepEqual(trigger.planets, ['sun', 'mars']);
+  assert.deepEqual(trigger.houses, [7, 10]);
+  assert.equal(trigger.fromMoon, 10);
+  assert.match(trigger.evidence, /曜升座主火星/);
 });
 
 test("印占公开排盘、提示词与合参同步核对六力、格局和同座", async () => {

@@ -276,21 +276,27 @@ export function calculateAstrocartographySummary(
 
   const siderealTime = gast(engine.data, natalJd) / DEG;
   const equatorial = new Map(bodies.map((body) => [body, engine.position(body, natalJd)]));
-  const rawAcg = Object.fromEntries([...equatorial].map(([body, { ra, dec }]) =>
-    [body, planetLines(ra, dec, siderealTime, -60, 60, 5)]));
+  const [minLat, maxLat] = latBand;
+  const midLat = (minLat + maxLat) / 2;
+  const latitudes = [...new Set([minLat, midLat, maxLat])].filter((lat) => lat >= minLat && lat <= maxLat && Math.abs(lat) < 90);
+  const rawAcg = Object.fromEntries([...equatorial].map(([body, { ra, dec }]) => {
+    const samples = latitudes.map((lat) => planetLines(ra, dec, siderealTime, lat, lat));
+    const { mc, ic } = samples[0] ?? planetLines(ra, dec, siderealTime, 0, 0);
+    return [body, { mc, ic, asc: samples.flatMap((line) => line.asc), dsc: samples.flatMap((line) => line.dsc) }];
+  }));
 
   const toRange = (points: Array<[number, number]>) => {
-    const band = points.filter(([, lat]) => lat >= latBand[0] && lat <= latBand[1]);
-    if (!band.length) return null;
-    const lons = [band[0][0]];
-    for (let i = 1; i < band.length; i++) {
-      lons.push(lons[i - 1] + signedDegreesDifference(band[i][0], band[i - 1][0]));
+    if (!points.length) return null;
+    const lons = [points[0][0]];
+    for (let i = 1; i < points.length; i++) {
+      lons.push(lons[i - 1] + signedDegreesDifference(points[i][0], points[i - 1][0]));
     }
+    const midIndex = points.findIndex(([, lat]) => lat === midLat);
     // Endpoints share a continuous branch and may extend beyond ±180°.
     return {
       minLon: Number(Math.min(...lons).toFixed(2)),
       maxLon: Number(Math.max(...lons).toFixed(2)),
-      sampleMidLon: Number(lons[Math.floor(lons.length / 2)].toFixed(2)),
+      sampleMidLon: Number(lons[midIndex < 0 ? Math.floor(lons.length / 2) : midIndex].toFixed(2)),
       crossesAntimeridian: lons.some((lon) => lon < -180 || lon > 180),
     };
   };
@@ -336,13 +342,19 @@ export function calculateAstrocartographySummary(
     .map((c) => `${c.city}(${c.hits.map((h) => `${h.bodyZh}-${h.angle} 距${h.lonDeltaDeg}°`).join('、')})`)
     .join('；');
 
+  const latBandText = latBand[0] >= 0 && latBand[1] >= 0
+    ? `${latBand[0]}°–${latBand[1]}°N`
+    : latBand[0] <= 0 && latBand[1] <= 0
+      ? `${Math.abs(latBand[0])}°–${Math.abs(latBand[1])}°S`
+      : `${Math.abs(latBand[0])}°${latBand[0] < 0 ? 'S' : 'N'}–${Math.abs(latBand[1])}°${latBand[1] < 0 ? 'S' : 'N'}`;
+
   return {
     latBand,
     bodyLines,
     cityHits,
     summaryText: hitDesc
       ? `城市能量线命中（容许度≤${maxOrbDeg}°）：${hitDesc}`
-      : `预设主要城市均未在 ≤${maxOrbDeg}° 内紧贴四轴能量线，可依据各星 MC/IC 经度与 ${latBand[0]}°–${latBand[1]}°N 经度带筛选。`,
+      : `预设主要城市均未在 ≤${maxOrbDeg}° 内紧贴四轴能量线，可依据各星 MC/IC 经度与 ${latBandText} 经度带筛选。`,
   };
 }
 
@@ -417,7 +429,7 @@ export function buildDerivedChartSummary(
     const placed = chart?.bodies[key];
     const body = chart ? placed : engine.position(key, jdUt, { zodiac });
     return body ? [{
-      id: key, name: PLANET_NAMES_ZH[key] ?? key, ...position(body.lon),
+      id: key, name: PLANET_NAMES_ZH[key] ?? key, longitude: body.lon,
       house: placed?.house, retrograde: body.retrograde,
     }] : [];
   });
@@ -436,8 +448,7 @@ export function buildDerivedChartSummary(
     for (let j = i + 1; j < bodies.length; j++) {
       const a = bodies[i];
       const b = bodies[j];
-      const raw = Math.abs(a.longitude - b.longitude);
-      const diff = raw > 180 ? 360 - raw : raw;
+      const diff = lonDeltaDeg(a.longitude, b.longitude);
       for (const rule of SYNASTRY_ASPECT_RULES) {
         const deviation = Math.abs(diff - rule.angle);
         if (deviation <= rule.orb) {
@@ -483,7 +494,7 @@ export function buildDerivedChartSummary(
     mc,
     angles,
     houses,
-    points: bodies,
+    points: bodies.map(({ id, name, longitude, house, retrograde }) => ({ id, name, ...position(longitude), house, retrograde })),
     tightAspects: tightAspects.slice(0, 15),
   };
 }

@@ -146,16 +146,25 @@ export async function runLocalAgentPlan(rawQuery: string, options?: AgentOptions
   const disabledMethods = [...EXCLUDED_ROUTER_METHODS, ...(options?.disabledMethods ?? settings.disabledMethods)];
   const routingInputQuery = profiles.length && extracted.question
     ? `${profiles.map(({ summary }) => summary).join('；')}。${query}` : clean;
+  const birthTimeStatus = options?.birthTimeStatus ?? inferredBirthTime(profiles);
+  const explicitRange = birthTimeStatus === 'range' &&
+    (explicitMethod === 'astrolabe' ? 'astrolabe-range' : explicitMethod === 'qizheng' ? 'qizheng-range' : undefined);
   const rawRouting = explicitMethod ? {
-    recommendations: [recommendation(explicitMethod, 1, `已按你明确指定的「${METHOD_LABELS[explicitMethod]}」定位。`)],
+    recommendations: [recommendation(explicitRange || explicitMethod, 1, `已按你明确指定的「${METHOD_LABELS[explicitMethod]}」定位。`)],
     latencyMs: 0,
   } : (await import('./index')).recommendMethods({
-    query: routingInputQuery, birthTimeStatus: options?.birthTimeStatus ?? inferredBirthTime(profiles),
+    query: routingInputQuery, birthTimeStatus,
     depthPref: options?.depthPref, traditionPref: options?.traditionPref, preferredChart, preferredDivination, disabledMethods,
   });
   let recommendations = rawRouting.recommendations;
   if (recommendations[0]?.method === 'bazi-reverse' && !hasFourPillarsGanzhi && explicitMethod !== 'bazi-reverse') {
     recommendations = recommendations.filter((rec) => rec.method !== 'bazi-reverse');
+  }
+  if (!explicitMethod && !isTwoPerson && recommendations.some(({ method }) => SYNASTRY_METHODS.has(method))) {
+    const scope = inferFortuneScope(query, options?.referenceYear, undefined, undefined, 'auto');
+    if (scope.focus === 'explicit-dates') {
+      recommendations = recommendations.filter(({ method }) => !SYNASTRY_METHODS.has(method));
+    }
   }
   if (!explicitMethod && rawRouting.recommendations.length) {
     const first = recommendations[0]?.method;

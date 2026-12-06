@@ -22,13 +22,20 @@ test('远程皮肤文档中的 JSON 清单保留所有资源包和文件', () =>
   }
 });
 
-test('API 文档与独立 HTTP 示例使用默认 Worker 端口', () => {
+test('API 文档与独立 HTTP 示例使用默认 Worker 端口且与当前协议契约同步', () => {
+  const md = generateApiDocsMarkdown('');
+  const html = generateApiDocsHtml('');
   for (const content of [
-    generateApiDocsMarkdown(''), generateApiDocsHtml(''), read('../../public/api-docs/app.js'),
+    md, html, read('../../public/api-docs/app.js'),
     read('../../examples/http-client.mjs'), read('../../examples/http_client.py'),
   ]) {
     assert.match(content, /http:\/\/127\.0\.0\.1:8787\b/);
     assert.doesNotMatch(content, /127\.0\.0\.1:18788\b/);
+  }
+  assert.doesNotMatch(md, /仍可能是问题数组/);
+  assert.match(md, /nextCursor/);
+  for (const status of ['415', '422', '503']) {
+    assert.ok(html.includes(`<code>${status}</code>`), `API HTML 文档缺少状态码 ${status}`);
   }
 });
 

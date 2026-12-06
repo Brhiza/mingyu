@@ -8,7 +8,8 @@ export function evaluateMeihuaSchoolAlgorithms(
   data: {
     originalName: string; interName: string; changedName: string; tiGua: Trigram; yongGua: Trigram;
     movingYao: { position: number; text?: string }; interHexagram?: Hexagram; changedHexagram?: Hexagram;
-    analysis: { tiYongRaw: string; tiSeasonState?: string; tiSeason?: string; tiYongSeasonEvaluation?: string;
+    yaosDetail?: ReadonlyArray<{ position: number; yaoType: '阴' | '阳' }>;
+    analysis: { tiYongRaw: string; tiSeasonState?: string; tiYongSeasonEvaluation?: string;
       timelineTrend?: { trend: string; summary: string } };
   },
   schools: readonly ('tiyong' | 'xiangshu' | 'yaoci')[] | undefined,
@@ -17,8 +18,7 @@ export function evaluateMeihuaSchoolAlgorithms(
   const { analysis, interHexagram: inter, changedHexagram: changed, tiGua, yongGua } = data;
   const { position } = data.movingYao;
   const notes = schoolNotes.meihua;
-  const { tiSeasonState, tiSeason: legacySeason, tiYongRaw, timelineTrend } = analysis;
-  const season = tiSeasonState ?? legacySeason;
+  const { tiSeasonState: season, tiYongRaw, timelineTrend } = analysis;
   const strong = !!season && /旺|相/.test(season), weak = !!season && /休|囚|死/.test(season);
   const tiElem = tiGua.element || elements[tiGua.name] || '', yongElem = yongGua.element || elements[yongGua.name] || '';
   const upperMoves = position > 3;
@@ -38,7 +38,11 @@ export function evaluateMeihuaSchoolAlgorithms(
   const stageVerdict = start.tone === '吉' && end.tone === '吉' ? (weak ? notes.weakStart : stage)
     : start.tone === '阻' && end.tone === '阻' && strong ? notes.strongEnd : stage ?? notes.final[end.tone as keyof typeof notes.final];
   const centered = [2, 5].includes(position), crossing = [3, 4].includes(position);
-  const yaoStageHint = renderNote(notes.yao[position === 1 ? 'first' : centered ? 'centered' : crossing ? 'crossing' : 'last'], { position });
+  const polarity = data.yaosDetail?.find((line) => line.position === position)?.yaoType;
+  const correctPosition = polarity === undefined ? undefined : (polarity === '阳') === (position % 2 === 1);
+  const yaoPosition = `${centered ? '得中' : ''}${correctPosition === undefined ? '' : correctPosition ? '得位' : '失位'}`;
+  const stageHint = renderNote(notes.yao[position === 1 ? 'first' : centered ? 'centered' : crossing ? 'crossing' : 'last'], { position });
+  const yaoStageHint = yaoPosition ? `第${position}爻${yaoPosition}，${stageHint}` : stageHint;
   const delta = end.score - start.score;
   const tiyongScore = clampScore(start.score * 0.3 + middleScore * 0.25 + end.score * 0.45 + (strong ? 8 : weak ? -8 : 0));
   const xiangshuScore = clampScore(start.score * 0.25 + middleScore * 0.45 + end.score * 0.3 + Math.sign(delta) * 6);
@@ -66,7 +70,8 @@ export function evaluateMeihuaSchoolAlgorithms(
     }),
     yaoci: () => ({
       data, yaoStageHint, changedSummary, stageVerdict, stance: tone(yaociScore, `第${position}爻动变`),
-      centered, crossing, endFavorable: end.tone === '吉', endRisk: end.tone === '阻', yaociScore,
+      correctPosition, incorrectPosition: correctPosition === false, yaoPosition,
+      crossing, endFavorable: end.tone === '吉', endRisk: end.tone === '阻', yaociScore,
     }),
   });
 }

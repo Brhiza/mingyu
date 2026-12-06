@@ -2,7 +2,25 @@ import referenceData from './data/chart-data.json';
 import hexagramsData from '../huangji-hexagrams.json';
 import tables from './data/tables.json';
 import { indexBy } from '../shared/declarative';
+import { LIUCHONG_MAP } from '../ganzhi-foundation';
 import { isLiuchong, isLiuhe, isSanxing, getSanxingType } from './relations';
+
+export const TRIGRAM_NAJIA_STEMS: Readonly<Record<string, readonly [string, string]>> = {
+  乾: ['甲', '壬'], 坤: ['乙', '癸'], 震: ['庚', '庚'], 巽: ['辛', '辛'],
+  坎: ['戊', '戊'], 离: ['己', '己'], 艮: ['丙', '丙'], 兑: ['丁', '丁'],
+};
+
+export function getHexagramNajiaStems(lowerTrigram?: string, upperTrigram?: string): { inner: string; outer: string } {
+  return {
+    inner: TRIGRAM_NAJIA_STEMS[lowerTrigram || '乾']?.[0] ?? '',
+    outer: TRIGRAM_NAJIA_STEMS[upperTrigram || '乾']?.[1] ?? '',
+  };
+}
+
+export function getMonthBreakBranch(monthGanzhi?: string): string | undefined {
+  const branch = monthGanzhi?.[1];
+  return branch ? (LIUCHONG_MAP as Partial<Record<string, string>>)[branch] : undefined;
+}
 import type { LiuyaoFanFuKind, LiuyaoFanFuRelationItem, LiuyaoFanFuRelations } from './types';
 
 const elementByBranch = new Map(Object.entries(tables.wuxing).flatMap(([element, branches]) =>
@@ -106,7 +124,7 @@ const trigramScopes = [['lower', '内卦', 0], ['upper', '外卦', 3]] as const;
  * 判断六爻卦变层面的反吟、伏吟。
  *
  * 《增删卜易》“反吟伏吟”：
- * - 卦反吟：乾巽、坎离、震兑、坤艮相变。
+ * - 卦反吟：乾巽、坎离、震兑、坤艮相变，另保留原书乾坤相变卦例。
  * - 爻反吟：对应爻纳甲地支逐位相冲。
  * - 伏吟：卦有动变，但变后六爻纳甲地支不变，并分内卦、外卦、内外。
  */

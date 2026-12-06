@@ -6,6 +6,7 @@ import {
   clampRange,
   DAY_OFFICER_ZERO_SCORE,
   isValidTwoCharGanZhi,
+  normalizeDayOfficer,
   scoreDayMonthBranchRelation,
   scoreMonthVsYearGanZhi,
   scoreNayinRelation,
@@ -48,7 +49,7 @@ function scoreYearlyNayinHarmony(yearGz: string): number {
 const effects = reference.effects as unknown as Record<keyof typeof reference.effects, DimensionEffect>;
 
 export function scoreCalendar({ scope, calendar, monthlyDays, yearlyMonths }: ScoringInput, state: ScoreState) {
-  const officerClean = calendar.dayOfficer.replace(/[日值神]/g, '').slice(0, 1);
+  const officerClean = normalizeDayOfficer(calendar.dayOfficer);
   const dutyProfile = DUTY_PROFILES[officerClean];
   const { keywords, activeSigmas, addDimReason, pushDimPolar } = state;
   const addFactor = recordFactors(state);
@@ -93,7 +94,7 @@ export function scoreCalendar({ scope, calendar, monthlyDays, yearlyMonths }: Sc
       applyEffect(state, effects.inauspiciousMansion);
       addFactor(
         'almanac', `星宿「${calendar.twentyEightStar}宿」提醒`,
-        -2.1, 'neutral',
+        -2.1, 'caution',
         `「${calendar.twentyEightStar}宿」值日，重大开工或远行宜提前核对天气与行程细节。`,
       );
     }
@@ -145,14 +146,13 @@ export function scoreCalendar({ scope, calendar, monthlyDays, yearlyMonths }: Sc
 
   } else if (scope === 'monthly') {
     const monthCal = scoreMonthVsYearGanZhi(calendar.ganzhi.month, calendar.ganzhi.year);
-    calDelta += monthCal.delta * 0.55;
+    const contribution = monthCal.delta * 0.55;
+    calDelta += contribution;
     if (monthCal.tags.length > 0) {
       addFactor(
         'almanac', `流月气机「${monthCal.tags[0]}」`,
-        Math.round(monthCal.delta * 0.55 * 10) / 10, monthCal.delta >= 0 ? 'positive' : 'caution',
-        monthCal.delta >= 0
-          ? '流月干支与岁君顺生相合，整体气候助推节奏。'
-          : '流月与太岁存在刑冲克战，重要计划宜分步落实。',
+        Math.round(contribution * 10) / 10, contribution > 0 ? 'positive' : contribution < 0 ? 'caution' : 'neutral',
+        `流月干支与太岁关系：${monthCal.tags.join('、')}。`,
       );
     }
 
@@ -176,15 +176,14 @@ export function scoreCalendar({ scope, calendar, monthlyDays, yearlyMonths }: Sc
       const profile = reference.longPeriods[scope];
       const offset = clampRange((good - bad - profile.bias) * profile.weight, -profile.cap, profile.cap);
       calDelta += offset;
-      const band = good >= profile.fav ? 'good' : bad >= profile.caut ? 'bad' : 'neutral';
+      const band = offset > 0 && good >= profile.fav ? 'good' : offset < 0 && bad >= profile.caut ? 'bad' : 'neutral';
       const copy = profile[band], values = { good, bad, total: timeline.length };
       if ('dims' in copy) {
         pushDimPolar(copy.dims, 0.75);
         addDimReason(copy.dim as DimId, 4, fillTemplate(copy.reason, values), copy.tip);
       }
-      const impact = band === 'good' ? Math.max(1, offset) : band === 'bad' ? Math.min(-1, offset) : offset;
-      addFactor(profile.category as 'almanac' | 'bazi', fillTemplate(copy.label, values), Math.round(impact * 10) / 10,
-        band === 'good' ? 'positive' : band === 'bad' ? 'caution' : 'neutral', fillTemplate(copy.detail, values));
+      addFactor(profile.category as 'almanac' | 'bazi', fillTemplate(copy.label, values), Math.round(offset * 10) / 10,
+        offset > 0 ? 'positive' : offset < 0 ? 'caution' : 'neutral', fillTemplate(copy.detail, values));
     }
   }
   state.totalDelta += calDelta;

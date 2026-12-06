@@ -1,4 +1,4 @@
-import { fetchJsonAssetWithReload, JsonAssetError, parseJsonAsset } from './json-asset';
+import { createSingleFlightCache, fetchJsonAssetWithReload, JsonAssetError, parseJsonAsset } from './json-asset';
 import versionData from '../static-data-version.json';
 
 export const staticDataVersion = versionData.version;
@@ -134,23 +134,9 @@ export async function parseStaticDataset(response: Response, name: StaticDataset
   return data;
 }
 
-const browserStaticCache = new Map<StaticDatasetName, Promise<unknown>>();
+const browserStaticCache = createSingleFlightCache<StaticDatasetName, unknown>();
 
-export const browserStaticDataset: StaticDatasetLoader = async (name) => {
-  let pending = browserStaticCache.get(name);
-  if (!pending) {
-    pending = fetchJsonAssetWithReload(
-      `/static-data/${staticDataVersion}/${name}.json`,
-      (response) => parseStaticDataset(response, name),
-    );
-    browserStaticCache.set(name, pending);
-  }
-  try {
-    return await pending;
-  } catch (error) {
-    if (browserStaticCache.get(name) === pending) {
-      browserStaticCache.delete(name);
-    }
-    throw error;
-  }
-};
+export const browserStaticDataset: StaticDatasetLoader = (name) =>
+  browserStaticCache.load(name, () =>
+    fetchJsonAssetWithReload(`/static-data/${staticDataVersion}/${name}.json`, (response) => parseStaticDataset(response, name)),
+  );

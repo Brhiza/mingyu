@@ -1,4 +1,5 @@
 import reference from './data/calibration-reference.json';
+import { normalizeZiweiPalaceName } from '../ziwei/palace-utils';
 import {
   getBranchWuxing,
   getLifeStage,
@@ -231,12 +232,23 @@ export function scoreMonthVsYearGanZhi(monthGanZhi: string, yearGanZhi: string):
   return { delta, isSuiPo, isHeSui, isSanHeSui, yearLifeStage, tags };
 }
 
-function normPalace(name?: string): string {
-  return (name ?? '').replace(/宫$/u, '');
+/** 将“建日”/“除值神”等建除十二神标签归一化为单字名称（如“建”“除”）。 */
+export function normalizeDayOfficer(dayOfficer: string): string {
+  return dayOfficer.replace(/[日值神]/g, '').slice(0, 1);
 }
 
 const palaceScores: Record<string, number> = reference.palaceScores;
 const mutagenScores: Record<string, { scores: Record<string, number>; other: number; resonance: number }> = reference.mutagens;
+const CANONICAL_ZIWEI_PALACES = ['命', '兄弟', '夫妻', '子女', '财帛', '疾厄', '迁移', '交友', '官禄', '田宅', '福德', '父母'] as const;
+const mutagenPriorMean: Record<string, number> = Object.fromEntries(
+  Object.entries(mutagenScores).map(([mutagen, rule]) => [
+    mutagen,
+    CANONICAL_ZIWEI_PALACES.reduce(
+      (sum, palace) => sum + (Object.hasOwn(rule.scores, palace) ? rule.scores[palace] : rule.other),
+      0,
+    ) / CANONICAL_ZIWEI_PALACES.length,
+  ]),
+);
 type Mutagen = { mutagen: string; star: string; targetPalace: string };
 
 /** Score palace placement and cross-layer resonance, with a cap of two of each resonance kind. */
@@ -246,14 +258,15 @@ export function scoreZiweiLayerZeroMean(params: {
   parentLuPalaces?: ReadonlySet<string>;
   parentJiPalaces?: ReadonlySet<string>;
 }) {
-  const active = normPalace(params.activePalace);
+  const active = params.activePalace ? normalizeZiweiPalaceName(params.activePalace) : '';
   const palaceScore = Object.hasOwn(palaceScores, active) ? palaceScores[active] : 0;
-  let delta = palaceScore, luBonusCount = 0, jiPenaltyCount = 0;
+  let delta = palaceScore, luBonusCount = 0, jiPenaltyCount = 0, priorMeanTotal = 0;
   const luPalaces = new Set<string>(), jiPalaces = new Set<string>();
   const mutagenDetails = params.mutagens.map(({ mutagen, star, targetPalace }) => {
-    const palace = normPalace(targetPalace);
+    const palace = normalizeZiweiPalaceName(targetPalace);
     const rule = Object.hasOwn(mutagenScores, mutagen) ? mutagenScores[mutagen] : undefined;
     let impact = rule ? (Object.hasOwn(rule.scores, palace) ? rule.scores[palace] : rule.other) : 0;
+    if (rule) priorMeanTotal += mutagenPriorMean[mutagen] ?? 0;
     if (mutagen === '禄') luPalaces.add(palace);
     if (mutagen === '忌') jiPalaces.add(palace);
     const isResonanceLu = (mutagen === '禄' || mutagen === '权') && luBonusCount < 2 && Boolean(params.parentLuPalaces?.has(palace));
@@ -264,6 +277,8 @@ export function scoreZiweiLayerZeroMean(params: {
     delta += impact;
     return { mutagen, star, targetPalace, impact, isResonanceJi, isResonanceLu };
   });
+  // 扣除该层四化先验均值，保持层整体零均值同时维持单项禄/权/科 >= 0、忌 <= 0 的极性
+  delta -= priorMeanTotal;
   for (const palace of luPalaces) if (jiPalaces.has(palace)) delta -= 2;
   if (params.parentLuPalaces?.size || params.parentJiPalaces?.size) delta += 0.15;
   return { delta, palaceScore, mutagenDetails };

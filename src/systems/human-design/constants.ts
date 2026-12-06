@@ -21,11 +21,7 @@ export type ProfileCode = keyof typeof constantsData.PROFILES_META;
 export type HdBodyKey = keyof typeof constantsData.PLANET_META;
 
 export const RAVE_MANDALA_START_DEG = 302.0; // 水瓶座 02°00'00" (Gate 41 Line 1 起点)
-export const GATE_WIDTH_DEG = 5.625;         // 360 / 64 = 5°37'30"
-export const LINE_WIDTH_DEG = 0.9375;        // 5.625 / 6 = 56'15"
-export const COLOR_WIDTH_DEG = 0.15625;      // 0.9375 / 6
 export const TONE_WIDTH_DEG = 0.15625 / 6;   // ~0.0260416667°
-export const BASE_WIDTH_DEG = TONE_WIDTH_DEG / 5;
 
 export const RAVE_MANDALA_ORDER: readonly number[] = Object.freeze(constantsData.RAVE_MANDALA_ORDER);
 

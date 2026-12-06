@@ -79,7 +79,11 @@ test('七政真上升取地平东侧，明确本命范围跳过流年，整分�
   const natal = await calculate('qizheng', { question: q, birth, flow, gender: 'male', prompt: { scope: 'natal' } });
   assert.doesNotMatch(natal.prompt.text, /压平精要|【流曜取样】|【行限】/);
   const ungendered = await calculate('qizheng', { question: q, birth, flow });
-  assert.doesNotMatch(ungendered.prompt.text, /流年小限：/);
+  assert.ok(ungendered.data.timeLords);
+  assert.match(ungendered.prompt.text, /流年小限：[^\n]*2136[^\n]*2137/);
+  const preBirthUngendered = await calculate('qizheng', { question: q, birth, flow: { kind: 'year', year: 1989 } });
+  assert.equal(preBirthUngendered.data.timeLords, null);
+  assert.doesNotMatch(preBirthUngendered.prompt.text, /流年小限：/);
   const timed = await calculate('qizheng', { question: q, birth, flow, gender: 'male' });
   assert.match(timed.prompt.text, /流年小限：[^\n]*2136[^\n]*2137/);
   assert.ok(inferFortuneScope(q, 2136, Date.UTC(2136, 6), 1990, undefined, { minYear: 1900, maxYear: 2200 }).years.includes(2137));
@@ -195,8 +199,8 @@ test('西洋星历公共缓存与独立扫描一致，七日周期和返照保�
   const period = { start: '2026-06-15T00:00:00Z', end: '2026-06-22T00:00:00Z' };
   const ab = await calculate('astrolabe', { question, birth, flow: { reference, techniques, period } });
   const { classicalDignities, ...legacyData } = ab.data;
-  assert.equal(hash(legacyData), '2bbdd12cac8d189cac3f1676d4f0802f8ac62098a27f89d1d2317e90cbd13c49');
-  assert.equal(hash(ab.data), '1ad6d673cbdb6491cf260f1e05d34a083e41c09b87f456f6b74d8dca77572e7a');
+  assert.equal(hash(legacyData), 'fcdc90a0c2d2a7b878bf70413e7ad1c7e7f838c1c5a330f44396f3fc17c1665e');
+  assert.equal(hash(ab.data), 'd31fbb0a4dfd2cfc24ac9a44db5e6934b2950422944b46b050fccd652203038e');
   const shifted = await calculate('astrolabe', { question, birth: { ...birth, second: 1 } });
   const cache = createAstrolabePeriodCache();
   assert.deepEqual(scanAstrolabePeriod(period, birth, ab.data, cache), ab.data.flow!.period);
@@ -215,7 +219,7 @@ test('西洋星历公共缓存与独立扫描一致，七日周期和返照保�
 
 test('黄历 180 天回归快照，朔弦望舍入边缘和闰月切换复核', async () => {
   const { data } = await calculate('almanac', { question, topic: 'move', startDate: '2026-01-01', endDate: '2026-06-29', includeMoonPhase: true });
-  assert.equal(hash(data), '5e0229e4c32434315a385ef3fdde8ea2837bb5c1f7d4b8b1c34a122057ccbd5e');
+  assert.equal(hash(data), '99ef41d46fa3e076863919bc83f91ff2775805cc4a1d82737fa906eb3801e162');
   const reader = createAlmanacMoonPhaseReader();
   const timestamp = Date.parse(data.days[0].moonPhase!.next.utcDateTime);
   for (const offset of [-day, -500, -1, 0, 1, 500, day]) {
@@ -240,5 +244,5 @@ test('起名字库预计算保留逐项排名、笔画和提示证据数据', as
   assert.ok(data.relations && data.relations.smoothSancaiCount > 0);
   const { relations: _relations, ...dataWithoutRelations } = data;
   const baselineFields = { ...dataWithoutRelations, candidates: data.candidates.map(({ alternateSpellings: _spellings, ...candidate }) => candidate) };
-  assert.equal(hash(baselineFields), '2fcbf76601daf154b690cbe8ff53ea742621e3284dd6b5c2c31d62f3ed9805c8');
+  assert.equal(hash(baselineFields), '42a51e150558edd889065d79eb9cd912322610b8c7dca770faea78578cfddf8d');
 });

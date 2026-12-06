@@ -1,9 +1,11 @@
-import { sameJsonValue } from '../core/json-value';
+import { inputError } from '../core/domain-error-base';
+import { assertSavedSnapshotMatch, snapshotTampered } from '../core/snapshot-verify';
+import type { PromptMeta } from '../prompt/prompt-meta';
 import type { z } from 'zod';
 import type { instantInput } from '../schemas/index';
 import type { RuntimeContext } from '../core/runtime-context';
 import type { StaticDatasetLoader } from '../data/loaders/static-data';
-import { createTimezoneOffsetReader, formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './shared/civil-time';
+import { createTimezoneOffsetReader, formatCivilDateTime, getCivilDateTimeAtFixedOffset, parseIsoTimestamp } from './shared/civil-time';
 import { formatNatalFlying } from './ziwei-flying';
 import { formatZiweiStarLabel } from './ziwei';
 import { astroDignityLabels } from './astrology/constants';
@@ -11,25 +13,25 @@ import { buildMethodSituationDigest } from './situation-digest';
 import { formatAstroChartWarnings, formatAstroHouseSystem } from './prompt-format';
 import { formatPatternEvidence } from './bazi/pattern-evidence';
 import { formatUsefulStrategy } from './bazi/useful-strategy';
-import { timezoneOffsetMinutes } from './time-offset';
+import { normalizeFixedOffsetMinutes as timezoneOffsetMinutes } from './shared/resolved-instant';
 import { correctBirthClock, lunarDateDiscrepancy, resolveBirthClock } from './birth-time';
-import { buildZiweiAstrolabe, getMutagensByStem, normalizeZiweiRules, resolveZiweiEffectiveCalendar, type ZiweiStar } from './ziwei/index';
+import { buildNatalPalaceBaseRecords, buildZiweiAstrolabe, normalizeZiweiRules, resolveZiweiEffectiveCalendar } from './ziwei/index';
 
 type Input = z.infer<typeof instantInput>;
 type Source = Pick<Input, 'type' | 'at' | 'timeStandard' | 'observer' | 'ziweiAlgorithm'>;
 const labels = { bazi: '八字', ziwei: '紫微', 'bazi-ziwei': '八字紫微', astrolabe: '西洋星盘', qizheng: '七政四余' } as const;
 
 async function calculateData(source: Source, currentTime: string, context?: RuntimeContext) {
-  const timestamp = source.at ? Date.parse(source.at) : Math.floor(Date.parse(currentTime) / 1000) * 1000;
+  const timestamp = source.at ? parseIsoTimestamp(source.at) : Math.floor(parseIsoTimestamp(currentTime) / 1000) * 1000;
   const at = new Date(timestamp).toISOString(), observer = source.observer, standard = source.timeStandard ?? 'beijing';
   const useObserverClock = standard === 'true-solar' || source.type === 'astrolabe' || source.type === 'qizheng';
   const actualOffset = observer?.timeZoneId ? createTimezoneOffsetReader(observer.timeZoneId)(timestamp) : observer?.timezone;
-  if (observer?.timeZoneId && observer.timezone !== undefined && Math.abs(actualOffset! - observer.timezone) > 1e-6) throw new Error('观测地点固定偏移与起盘时刻的 IANA 时区不一致。');
+  if (observer?.timeZoneId && observer.timezone !== undefined && Math.abs(actualOffset! - observer.timezone) > 1e-6) throw inputError('观测地点固定偏移与起盘时刻的 IANA 时区不一致。', 'observer.timezone');
   const timezone = !useObserverClock ? 8
     : observer?.timeZoneId ? actualOffset!
       : timezoneOffsetMinutes(actualOffset!, '即时盘仅支持整分钟 UTC 偏移。') / 60;
   const wall = getCivilDateTimeAtFixedOffset(new Date(timestamp), timezone);
-  if (wall.year < 1900 || wall.year > 2100) throw new Error('即时盘支持当地 1900 至 2100 年。');
+  if (wall.year < 1900 || wall.year > 2100) throw inputError('即时盘支持当地 1900 至 2100 年。', 'at');
   const zone = { timezone, ...(useObserverClock && observer?.timeZoneId ? { timeZoneId: observer.timeZoneId } : {}) };
   const birth = { year: wall.year, month: wall.month, day: wall.day, clock: { kind: 'exact' as const, hour: wall.hour, minute: wall.minute, second: wall.second }, ...zone,
     ...(standard === 'true-solar' ? { timeStandard: 'true-solar' as const, longitude: observer!.longitude } : {}) };
@@ -47,7 +49,7 @@ async function calculateData(source: Source, currentTime: string, context?: Runt
     : bazi ? formatCivilDateTime(bazi.calculationClock)
       : ziwei ? ziwei.correctedLocalDateTime
         : qizheng ? formatCivilDateTime(qizheng.basis.palaceClock)
-          : correction ? formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(Math.floor((timestamp + correction.totalCorrectionMinutes * 60_000) / 1000) * 1000), timezone))
+          : astrolabe && correction ? formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(Math.floor((timestamp + correction.totalCorrectionMinutes * 60_000) / 1000) * 1000), astrolabe.basis.timezone))
             : undefined;
   return { input: { type: source.type, at, timeStandard: standard, ...(observer ? { observer } : {}), ...(source.ziweiAlgorithm ? { ziweiAlgorithm: source.ziweiAlgorithm } : {}) },
     basis: { utcDateTime: at, localDateTime: formatCivilDateTime(wall), timezone, clockSource: useObserverClock ? 'observer' as const : 'beijing' as const, ...(trueSolarDateTime ? { trueSolarDateTime } : {}) },
@@ -82,41 +84,7 @@ async function neutralZiwei(birth: Birth, algorithm: Input['ziweiAlgorithm']) {
     rules,
     solarTermMoment: { year: wall.year, month: wall.month, day: wall.day, hour: wall.hour, minute: wall.minute, second: wall.second },
   });
-  const mapStar = (value: ZiweiStar) => ({
-    name: value.name,
-    type: value.type,
-    scope: value.scope,
-    ...(value.brightness ? { brightness: value.brightness } : {}),
-    ...(value.mutagen ? { mutagen: value.mutagen } : {}),
-  });
-  const palaces = chart.palaces.map((palace) => {
-    const stars = getMutagensByStem(palace.heavenlyStem, rules.mutagenSchool);
-    const flyingTransformations = (['禄', '权', '科', '忌'] as const).map((mutagen, index) => {
-      const targets = chart.palaces.filter((item) => [...item.majorStars, ...item.minorStars].some((s) => s.name === stars[index]));
-      if (targets.length !== 1) throw new Error(`紫微${palace.name}化${mutagen}落宫无法确认。`);
-      const target = targets[0];
-      return {
-        mutagen,
-        star: stars[index],
-        targetIndex: target.index,
-        targetName: target.name,
-        targetBranch: target.earthlyBranch,
-        relation: target.index === palace.index ? 'self' as const : (target.index + 6) % 12 === palace.index ? 'opposite' as const : 'other' as const,
-      };
-    });
-    return {
-      index: palace.index,
-      name: palace.name,
-      isBodyPalace: palace.isBodyPalace,
-      isOriginalPalace: palace.isOriginalPalace,
-      heavenlyStem: palace.heavenlyStem,
-      earthlyBranch: palace.earthlyBranch,
-      majorStars: palace.majorStars.map(mapStar),
-      minorStars: palace.minorStars.map(mapStar),
-      adjectiveStars: palace.adjectiveStars.map(mapStar),
-      flyingTransformations,
-    };
-  });
+  const palaces = buildNatalPalaceBaseRecords(chart.palaces, rules.mutagenSchool);
   const warning = lunarDateDiscrepancy(effectiveDate);
   return {
     solarDate: chart.solarDate,
@@ -139,10 +107,18 @@ async function neutralZiwei(birth: Birth, algorithm: Input['ziweiAlgorithm']) {
 }
 type Location = { year: number; month: number; day: number; hour: number; minute: number; second: number; timezone: number; timeZoneId?: string; latitude: number; longitude: number };
 async function neutralAstrolabe(location: Location, trueSolar: boolean) {
-  const { calculateAstrolabeIndependentData } = await import('./astrolabe');
+  const { buildAstrolabeInstantLimitations, calculateAstrolabeIndependentData } = await import('./astrolabe');
   const chart = await calculateAstrolabeIndependentData({ birth: { ...location, useTrueSolarTime: trueSolar, coordinateAccuracy: 'user-provided' } });
+  const fallbackReason = chart.limitations.find((item) => item !== '未提供推运参考时间，当前只计算本命盘。'
+    && item !== '默认未计算谷神、智神、婚神和灶神；如需查看可在小行星选项中开启。'
+    && !item.startsWith('出生时间范围') && !item.startsWith('本命相位') && !item.startsWith('元素、模式') && !item.startsWith('出生地坐标'));
   return { basis: chart.basis, points: chart.points, derived: chart.derived, angles: chart.angles, houses: chart.houses, aspects: chart.aspects,
-    distributions: chart.distributions, patterns: chart.patterns, warnings: chart.warnings, limitations: chart.limitations.filter((item) => item.includes('改用') || item.includes('未计算谷神')) };
+    distributions: chart.distributions, patterns: chart.patterns, warnings: chart.warnings,
+    limitations: buildAstrolabeInstantLimitations(chart.input.options, {
+      houseSystem: chart.basis.houseSystem,
+      houseSystemRequested: chart.basis.requestedHouseSystem,
+      fallbackReason,
+    }) };
 }
 async function neutralQizheng(location: Location, trueSolar: boolean) {
   const { calculateQizhengData } = await import('./qizheng');
@@ -190,14 +166,21 @@ function render(data: Data, question: string) {
     `【任务与限制】\n${data.limitation} 根据所列即时盘面与问题解释，区分事实与推论，不虚构未提供的个人资料。`, `【问题】\n${question}`].filter(Boolean).join('\n\n');
   return { text };
 }
+export function buildInstantPromptMeta(): PromptMeta {
+  return {
+    uncertainTime: false,
+    isPaginated: false,
+    hasExactCrossBalance: false,
+  };
+}
 export async function instant(input: Input, currentTime: string, context?: RuntimeContext) {
   const data = await calculateData(input, currentTime, context);
   const timeLabel = `${data.basis.clockSource === 'beijing' ? '北京时间' : '当地时间'} ${data.basis.localDateTime.replace('T', ' ')}`;
-  return { data, summary: { title: `${labels[input.type]}即时盘`, lines: [timeLabel, '即时盘不代表个人出生盘'] }, prompt: render(data, input.question) };
+  return { data, summary: { title: `${labels[input.type]}即时盘`, lines: [timeLabel, '即时盘不代表个人出生盘'] }, prompt: render(data, input.question), promptMeta: buildInstantPromptMeta() };
 }
 export async function promptForSavedInstant(data: unknown, source: Source, question: string, context?: RuntimeContext) {
-  if (!source.at) throw new Error('即时盘结果缺少原始起盘时刻。');
+  if (!source.at) throw snapshotTampered('即时盘结果缺少原始起盘时刻。');
   const expected = await calculateData(source, source.at, context);
-  if (!sameJsonValue(data, expected, 1e-9)) throw new Error('即时盘与起盘时刻或观测资料不一致。');
+  assertSavedSnapshotMatch(data, expected, '即时盘与起盘时刻或观测资料不一致。', 1e-9);
   return render(expected, question);
 }

@@ -2,6 +2,7 @@ import { ritualPrimaryButton } from './studio-classes';
 import { StudioButton } from './StudioButton';
 import { CastingStepBar } from './CastingStepBar';
 import * as React from 'react';
+import { randomContext } from '../../../systems/random';
 import { computeDayangThreeChanges, rollThreeCoins, type CoinThrow, type DayangChangeStep, type DayangLineResult } from './ritual-rng';
 import { CoinTrayVisual } from './CoinTrayVisual';
 import { YarrowTrayVisual } from './YarrowTrayVisual';
@@ -78,7 +79,7 @@ export function useInteractiveLiuyaoParts({ mode, coinThrows, manualYaos, yarrow
       clearYarrowTimers();
       const generation = yarrowGenerationRef.current;
       const splitPoint =
-        typeof leftSplit === 'number' ? leftSplit : 14 + Math.floor(Math.random() * 21);
+        typeof leftSplit === 'number' ? leftSplit : 14 + randomContext().integer(21);
       const res = computeDayangThreeChanges(splitPoint);
       setYarrowSplitInfo(res.changes[0]);
 

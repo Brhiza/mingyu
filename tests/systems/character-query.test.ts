@@ -44,7 +44,7 @@ test('原资料可追问，修改笔画或原文后拒绝复用', async () => {
 test('HTTP 与 MCP 返回同一查询及追问', async () => {
   const input = { query: { kind: 'text', text: '知远' }, question, currentTime: '2025-01-01T00:00:00Z' };
   const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'character-query' };
-  const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', body: JSON.stringify(body) }), env);
+  const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), env);
   const response = await send('/api/calculate', { method: 'character-query', input });
   assert.equal(response.status, 200);
   const result = await response.json();

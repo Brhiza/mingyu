@@ -7,13 +7,16 @@ import { staticDataAssets, staticDataSpecs } from '../../scripts/static-data-ver
 import { getPromptCatalog } from '../../src/catalog';
 import { toCompactResult, unpackRepromptToken } from '../../src/core/compact';
 import { calculate, reprompt } from '../../src/core';
+import { DomainError } from '../../src/core/domain-error';
+import { executeCalculate } from '../../src/core/service';
+import { astrolabeIndependentInput, qimenLifetimeInput, type Method } from '../../src/schemas/index';
 import { parseSnapshotTime } from '../../src/prompt/reprompt/snapshot-verifier';
 import { browserStaticDataset, parseStaticDataset, validateStaticDataset, type StaticDatasetLoader } from '../../src/data/loaders/static-data';
 import { birthTimezoneMinutes } from '../../src/systems/birth-time';
 import { measureSitDirection } from '../../src/systems/compass';
 import { buildDailyHoursTimeline } from '../../src/systems/fortune/timeline';
 import { shichenFacts } from '../../src/systems/shichen-facts';
-import { timezoneOffsetMinutes } from '../../src/systems/time-offset';
+import { normalizeFixedOffsetMinutes as timezoneOffsetMinutes } from '../../src/systems/shared/resolved-instant';
 
 const question = '如何核对这些资料？';
 const currentTime = '2026-06-15T04:00:00.125Z';
@@ -268,4 +271,29 @@ test('browserStaticDataset 遇到非 JSON 或损坏响应时触发一次 reload 
   assert.equal(calls.length, 2);
   assert.equal(calls[0]?.cache, undefined);
   assert.equal(calls[1]?.cache, 'reload');
+});
+
+test('Schema 整秒/时区校验与 calculate/executeCalculate 非法输入边界一致', async () => {
+  const subMsQimen = qimenLifetimeInput.safeParse({
+    question: '边界核对',
+    birth: { year: 2024, month: 2, day: 19, hour: 11, minute: 24, second: 48, timezone: 8 },
+    birthRange: { start: '2024-02-19T03:24:48.0001Z', end: '2024-02-19T03:24:50Z' },
+  });
+  assert.equal(subMsQimen.success, false, 'qimenLifetimeInput.birthRange 应拒绝亚毫秒非零小数秒');
+
+  const blankZoneAstro = astrolabeIndependentInput.safeParse({
+    question: '边界核对',
+    birth: { year: 2000, month: 5, day: 15, hour: 10, minute: 30, latitude: 39.9, longitude: 116.4, timeZoneId: '   ' },
+  });
+  assert.equal(blankZoneAstro.success, false, 'astroBirth.timeZoneId 应裁剪并拒绝纯空白字符串');
+
+  await assert.rejects(
+    calculate('unknown-method' as Method, {}),
+    (err: unknown) => err instanceof DomainError && err.code === 'UNSUPPORTED_METHOD',
+  );
+
+  await assert.rejects(
+    executeCalculate({ method: 'tarot', input: null as unknown as Record<string, unknown>, outputLanguage: 'en' }),
+    (err: unknown) => !(err instanceof TypeError),
+  );
 });

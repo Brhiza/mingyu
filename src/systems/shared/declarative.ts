@@ -63,3 +63,31 @@ export function fillTemplate(template: string, values: Readonly<Record<string, s
   return template.replace(/\{(\w+)\}/g, (token, key: string) =>
     Object.hasOwn(values, key) ? String(values[key]) : token);
 }
+
+/** Traverse a dot-separated property path on an unknown record safely. */
+export function getPath(root: unknown, path: string): unknown {
+  let current: unknown = root;
+  for (const key of path.split('.')) {
+    if (current == null || typeof current !== 'object') return undefined;
+    current = (current as Record<string, unknown>)[key];
+  }
+  return current;
+}
+
+/** Positive Euclidean modulo for cyclic calendar/zodiac indices. */
+export function mod(value: number, divisor: number): number {
+  return ((value % divisor) + divisor) % divisor;
+}
+
+/** Substitute canonical placeholder names ('第一人' / '第二人') with display names when rendering synastry prompts. */
+export function substituteSynastryNames(text: string, persons: { person1: string; person2: string }): string {
+  if (persons.person1 === '第一人' && persons.person2 === '第二人') return text;
+  return text.replace(/第一人|第二人/g, (token) => (token === '第一人' ? persons.person1 : persons.person2));
+}
+
+/** Canonical reprompt fallback: preserve saved prompt preferences except opt-in classics. */
+export function repromptFallbackOptions<T extends { includeClassics?: boolean }>(
+  savedPrompt: T | undefined,
+): (T & { includeClassics: false }) | undefined {
+  return savedPrompt ? { ...savedPrompt, includeClassics: false } : undefined;
+}

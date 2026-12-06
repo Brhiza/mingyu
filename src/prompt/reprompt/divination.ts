@@ -1,6 +1,6 @@
 import { verifyPointSnapshotTime } from './snapshot-verifier';
 import { inputSchemas, qimenScopeMatches, randomDivinationMethods, repromptInput, type Method } from '../../schemas/index';
-import { interpretSnapshotError, requireSavedInput, type RepromptArgs, type RepromptHandler } from './shared';
+import { interpretSnapshotError, requireSavedInput, withPromptMeta, type RepromptArgs, type RepromptHandler, type RepromptOutput } from './shared';
 import { DomainError, fromZodError, unsupportedMethod } from '../../core/domain-error';
 import { randomTaiyiYear } from '../../systems/random-divination';
 
@@ -67,7 +67,7 @@ function savedRange<M extends RangeMethod>(method: M, { data, request }: Repromp
 
 function withOptions<M extends DivinationMethod, Engine>(
   method: M, load: () => Promise<Engine>,
-  render: (engine: Engine, args: RepromptArgs, options: ParsedPrompt<M>) => ReturnType<RepromptHandler> | { text: string },
+  render: (engine: Engine, args: RepromptArgs, options: ParsedPrompt<M>) => ReturnType<RepromptHandler> | RepromptOutput,
 ): RepromptHandler {
   return async (args) => {
     const engine = await load();
@@ -76,50 +76,90 @@ function withOptions<M extends DivinationMethod, Engine>(
   };
 }
 
+type PointRangeMethod = 'qimen' | 'liuren' | 'jinkoujue' | 'liuyao';
+
+function pointOrRangeHandler<M extends PointRangeMethod, Engine>(
+  method: M,
+  label: string,
+  load: () => Promise<Engine>,
+  handlers: {
+    allowTrueSolar?: boolean;
+    beforePoint?: (args: RepromptArgs, options: ParsedPrompt<M>) => void;
+    runRange: (engine: Engine, args: RepromptArgs, input: ParsedInput<M>) => ReturnType<RepromptHandler>;
+    runPoint: (engine: Engine, args: RepromptArgs, options: ParsedPrompt<M>) => ReturnType<RepromptHandler> | RepromptOutput;
+  },
+): RepromptHandler {
+  return withOptions(method, load, (engine, args, options) => {
+    if (args.data.kind === 'range') {
+      return handlers.runRange(engine, args, savedRange(method, args, options, label));
+    }
+    verifyPointSnapshotTime(args.request.result, handlers.allowTrueSolar);
+    handlers.beforePoint?.(args, options);
+    return handlers.runPoint(engine, args, options);
+  });
+}
+
 export const divinationHandlers = {
   'random-divination': randomDivinationHandler,
-  qimen: withOptions('qimen', () => import('../../systems/qimen'), (engine, args, options) => {
-    const { request, data, currentTime } = args;
-    if (data.kind === 'range') return engine.promptForQimenRange(data, savedRange('qimen', args, options, '奇门'), currentTime);
-    verifyPointSnapshotTime(request.result, true);
-    if (!qimenScopeMatches(String(data.scope), options?.scope)) throw new Error('提示词时间范围与奇门盘层级不一致。');
-    return engine.promptForQimen(data, request.question, options, request.currentTime ?? request.result.currentTime);
+  qimen: pointOrRangeHandler('qimen', '奇门', () => import('../../systems/qimen'), {
+    allowTrueSolar: true,
+    beforePoint: ({ request, data }, options) => {
+      if (!qimenScopeMatches(String(data.scope), options?.scope)) {
+        throw new DomainError('INPUT_VALIDATION_ERROR', '提示词时间范围与奇门盘层级不一致。', {
+          path: request.prompt !== undefined ? 'prompt.scope' : 'result.promptOptions.scope',
+        });
+      }
+    },
+    runRange: (engine, { data, currentTime }, input) =>
+      withPromptMeta(engine.promptForQimenRange(data, input, currentTime), engine.buildQimenPromptMeta(true)),
+    runPoint: (engine, { request, data }, options) =>
+      withPromptMeta(engine.promptForQimen(data, request.question, options, request.currentTime ?? request.result.currentTime), engine.buildQimenPromptMeta(false)),
   }),
   taiyi: async (args) => {
     const engine = await import('../../systems/taiyi');
     const { data, request, promptOptions, currentTime } = args;
-    if (data.kind === 'range') return engine.promptForTaiyiRange(data, savedRange('taiyi', args, promptOptions, '太乙'), currentTime);
-    return engine.promptForTaiyi(data, inputSchemas.taiyi.parse({ taiyi: data.input, question: request.question, prompt: promptOptions }), currentTime);
-  },
-  liuyao: withOptions('liuyao', () => import('../../systems/liuyao'), async (engine, args, options) => {
-    const { request, data, currentTime, context } = args;
     if (data.kind === 'range') {
-      const input = savedRange('liuyao', args, options, '六爻');
-      return (await import('../../systems/liuyao-range')).promptForLiuyaoRange(data, input, currentTime, context);
+      return withPromptMeta(
+        engine.promptForTaiyiRange(data, savedRange('taiyi', args, promptOptions, '太乙'), currentTime),
+        engine.buildTaiyiPromptMeta(true),
+      );
     }
-    verifyPointSnapshotTime(request.result);
-    return engine.promptForLiuyao(data, request.question, options, currentTime, context);
+    return withPromptMeta(
+      engine.promptForTaiyi(data, inputSchemas.taiyi.parse({ taiyi: data.input, question: request.question, prompt: promptOptions }), currentTime),
+      engine.buildTaiyiPromptMeta(false),
+    );
+  },
+  liuyao: pointOrRangeHandler('liuyao', '六爻', () => import('../../systems/liuyao'), {
+    runRange: async (engine, { data, currentTime, context }, input) =>
+      withPromptMeta((await import('../../systems/liuyao-range')).promptForLiuyaoRange(data, input, currentTime, context), engine.buildLiuyaoPromptMeta(true)),
+    runPoint: (engine, { request, data, currentTime, context }, options) =>
+      withPromptMeta(engine.promptForLiuyao(data, request.question, options, currentTime, context), engine.buildLiuyaoPromptMeta(false)),
   }),
   meihua: withOptions('meihua', () => import('../../systems/meihua'), (engine, { request, data, currentTime, context }, options) => {
     verifyPointSnapshotTime(request.result);
     return engine.promptForMeihua(data, request.question, options, currentTime, context);
   }),
-  liuren: withOptions('liuren', () => import('../../systems/liuren'), (engine, args, options) => {
-    const { request, data, currentTime } = args;
-    if (data.kind === 'range') return engine.promptForLiurenRange(data, savedRange('liuren', args, options, '大六壬'), currentTime);
-    verifyPointSnapshotTime(request.result, true);
-    return engine.promptForLiuren(data, request.question, options, currentTime);
+  liuren: pointOrRangeHandler('liuren', '大六壬', () => import('../../systems/liuren'), {
+    allowTrueSolar: true,
+    runRange: (engine, { data, currentTime }, input) =>
+      withPromptMeta(engine.promptForLiurenRange(data, input, currentTime), engine.buildLiurenPromptMeta(true)),
+    runPoint: (engine, { request, data, currentTime }, options) =>
+      withPromptMeta(engine.promptForLiuren(data, request.question, options, currentTime), engine.buildLiurenPromptMeta(false)),
   }),
-  jinkoujue: withOptions('jinkoujue', () => import('../../systems/jinkoujue'), (engine, args, options) => {
-    const { request, data, currentTime } = args;
-    if (data.kind === 'range') return engine.promptForJinkouRange(data, savedRange('jinkoujue', args, options, '金口诀'), currentTime);
-    verifyPointSnapshotTime(request.result, true);
-    return engine.promptForJinkoujue(data, request.question, options, currentTime);
+  jinkoujue: pointOrRangeHandler('jinkoujue', '金口诀', () => import('../../systems/jinkoujue'), {
+    allowTrueSolar: true,
+    runRange: (engine, { data, currentTime }, input) =>
+      withPromptMeta(engine.promptForJinkouRange(data, input, currentTime), engine.buildJinkoujuePromptMeta(true)),
+    runPoint: (engine, { request, data, currentTime }, options) =>
+      withPromptMeta(engine.promptForJinkoujue(data, request.question, options, currentTime), engine.buildJinkoujuePromptMeta(false)),
   }),
   'wuyun-liuqi': async ({ request, data, currentTime, promptOptions }) => {
     const engine = await import('../../systems/wuyun');
-    return engine.promptForWuyun(data,
-      inputSchemas['wuyun-liuqi'].parse({ wuyun: data.input, question: request.question, prompt: promptOptions }), currentTime);
+    return withPromptMeta(
+      engine.promptForWuyun(data,
+        inputSchemas['wuyun-liuqi'].parse({ wuyun: data.input, question: request.question, prompt: promptOptions }), currentTime),
+      engine.buildWuyunPromptMeta(),
+    );
   },
   xiaoliuren: withOptions('xiaoliuren', () => import('../../systems/xiaoliuren'), (engine, { request, data, currentTime }, options) => {
     verifyPointSnapshotTime(request.result);
@@ -135,20 +175,8 @@ export const divinationHandlers = {
     engine.promptForSanshanShengbei(data, request.question, options, currentTime, request.result.currentTime)),
   zhuge: withOptions('zhuge', () => import('../../systems/zhuge'), (engine, { request, data, currentTime, context }, options) =>
     engine.promptForZhuge(data, request.question, options, currentTime, context?.staticDataset)),
-  'runes': async ({ request, data, currentTime, promptOptions }) => {
-    const module = await import('../../systems/runes');
-    const options = inputSchemas.runes.shape.prompt.parse(promptOptions);
-    try {
-      return await module.promptForSavedRunes(data, request.question, options, currentTime, request.result.currentTime);
-    } catch (error) {
-      if (error instanceof Error && error.message.startsWith('防篡改校验失败')) {
-        throw new DomainError('REPROMPT_SNAPSHOT_TAMPERED',
-          error.message.replace('防篡改校验失败', '结构与资料一致性校验失败'),
-          { path: error.message.includes('时间戳') ? 'result.data.timestamp' : 'result.data', cause: error });
-      }
-      throw error;
-    }
-  },
+  'runes': withOptions('runes', () => import('../../systems/runes'), (module, { request, data, currentTime }, options) =>
+    module.promptForSavedRunes(data, request.question, options, currentTime, request.result.currentTime)),
   'ziwei-cards': withOptions('ziwei-cards', () => import('../../systems/ziwei-cards'), (engine, { request, data, currentTime }, options) =>
     engine.promptForSavedZiweiCards(data, request.question, options, currentTime, request.result.currentTime)),
   yapai: withOptions('yapai', () => import('../../systems/yapai'), (engine, { request, data, currentTime }, options) =>

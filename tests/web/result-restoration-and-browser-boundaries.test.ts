@@ -155,34 +155,52 @@ test('历史事务中止后完整回退，两种存储同时失败时保留旧�
   const transactionStaged = deferred();
   const releaseWrite = deferred();
   let writes = 0;
+  let dbFails = true;
+  const metaRows = new Map<string, typeof old & { updatedAt: string }>([[old.id, old]]);
+  const resultRows = new Map<string, { id: string; updatedAt?: string; result: unknown }>([[old.id, { id: old.id, result: oldResult }]]);
   const attempted: Array<[string, string, string]> = [];
   const database = {
     onclose() {},
     transaction(stores: string | string[], mode: string) {
+      const stagedMeta = new Map(metaRows);
+      const stagedResults = new Map(resultRows);
       const tx = {
         onabort() {},
+        oncomplete() {},
         objectStore(store: string) {
           assert.ok(stores.includes(store));
+          const rows = store === HISTORY_META_STORE ? stagedMeta : stagedResults as Map<string, { id: string }>;
           return {
             getAll() {
-              const request = { result: [old], onsuccess() {} };
+              const request = { result: [...rows.values()], onsuccess() {} };
               queueMicrotask(() => request.onsuccess());
               return request;
             },
             get(id: string) {
               if (store === HISTORY_META_STORE) {
-                const request = { result: id === old.id ? old : undefined, onsuccess() {} };
+                const request = { result: stagedMeta.get(id), onsuccess() {} };
                 queueMicrotask(() => request.onsuccess());
                 return request;
               }
-              const request = { result: { result: oldResult }, onsuccess() {} };
-              assert.equal(id, old.id);
-              plotRead.resolve();
-              void releaseRead.promise.then(() => request.onsuccess());
+              const row = stagedResults.get(id);
+              const request = { result: row, onsuccess() {} };
+              if (generation === 1 && id === old.id) {
+                plotRead.resolve();
+                void releaseRead.promise.then(() => request.onsuccess());
+              } else {
+                queueMicrotask(() => request.onsuccess());
+              }
               return request;
             },
-            put(row: { id: string }) { attempted.push(['put', store, row.id]); },
-            delete(id: string) { attempted.push(['delete', store, id]); },
+            put(row: { id: string; result?: unknown; updatedAt?: string }) {
+              attempted.push(['put', store, row.id]);
+              if (store === HISTORY_META_STORE) stagedMeta.set(row.id, row as typeof old);
+              else stagedResults.set(row.id, row as { id: string; result: unknown });
+            },
+            delete(id: string) {
+              attempted.push(['delete', store, id]);
+              rows.delete(id);
+            },
           };
         },
       };
@@ -190,18 +208,24 @@ test('历史事务中止后完整回退，两种存储同时失败时保留旧�
         writes++;
         setImmediate(() => {
           transactionStaged.resolve();
-          void releaseWrite.promise.then(() => tx.onabort());
+          void releaseWrite.promise.then(() => {
+            if (dbFails) {
+              tx.onabort();
+              return;
+            }
+            metaRows.clear();
+            for (const [id, row] of stagedMeta) metaRows.set(id, row);
+            resultRows.clear();
+            for (const [id, row] of stagedResults) resultRows.set(id, row);
+            tx.oncomplete();
+          });
         });
       }
       return tx;
     },
   };
-  let localFails = true;
   setGlobal(t, 'localStorage', {
-    ...stored, setItem(key: string, value: string) {
-      if (localFails) throw new Error('quota');
-      stored.setItem(key, value);
-    },
+    ...stored, setItem() { throw new Error('quota'); },
   });
   setGlobal(t, 'indexedDB', {
     open() {
@@ -248,13 +272,11 @@ test('历史事务中止后完整回退，两种存储同时失败时保留旧�
   assert.equal(stored.getItem(historyKey), null);
   assert.deepEqual(await loadDivinationRecordResult('old'), oldResult);
   assert.match(notices[0], /未保存/);
-  localFails = false;
+  dbFails = false;
   assert.equal((await save())?.id, 'new');
   assert.equal(writes, 2);
   assert.deepEqual(loadDivinationRecords().map(({ id }) => id), ['new']);
-  const [fallback] = JSON.parse(stored.getItem(historyKey)!);
-  assert.deepEqual(fallback.fullResult, oldResult);
-  assert.deepEqual(fallback.replaces, ['old']);
+  assert.equal(stored.getItem(historyKey), null);
   assert.deepEqual(await loadDivinationRecordResult('new'), oldResult);
   database.onclose();
 });

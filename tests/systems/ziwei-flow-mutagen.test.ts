@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculate, reprompt } from '../../src/core';
-import { formatScopeFlying, formatScopeMutagens, locateScopeMutagens } from '../../src/systems/ziwei-flying';
+import { buildThreeTierMutagenOverlay, formatScopeFlying, formatScopeMutagens, locateScopeMutagens } from '../../src/systems/ziwei-flying';
 import { buildZiweiAstrolabe, buildZiweiHoroscope } from '../../src/systems/ziwei/index';
 import worker from '../../src/worker';
 
@@ -12,6 +12,19 @@ const stemStars: Record<string, string[]> = {
   丁: ['太阴', '天同', '天机', '巨门'], 戊: ['贪狼', '太阴', '右弼', '天机'], 己: ['武曲', '贪狼', '天梁', '文曲'],
   庚: ['太阳', '武曲', '太阴', '天同'], 辛: ['巨门', '太阳', '文曲', '文昌'], 壬: ['天梁', '紫微', '左辅', '武曲'], 癸: ['破军', '巨门', '太阴', '贪狼'],
 };
+
+test('重排本命宫后，三代叠忌仍冲同一物理对宫', async () => {
+  const { data: { natal, reference } } = await calculate('ziwei', {
+    ...input,
+    birth: { ...birth, year: 1992, month: 8, day: 15, clock: { ...birth.clock, hour: 10 } },
+    referenceTime: '2026-06-15T10:00:00+08:00',
+  });
+  const { decadal, yearly } = reference.layers;
+  const overlay = buildThreeTierMutagenOverlay(natal.palaces, decadal.mutagenPlacements, yearly.mutagenPlacements);
+  const hit = overlay.find((item) => item.label === '双忌叠冲' && item.natalPalace === '官禄');
+  assert.equal(hit?.oppositeNatalPalace, '夫妻');
+  assert.deepEqual(buildThreeTierMutagenOverlay([...natal.palaces].reverse(), decadal.mutagenPlacements, yearly.mutagenPlacements), overlay);
+});
 
 test('六个运限的四化按实际本命星曜及动态宫名定位', async () => {
   const seen = new Set<string>();

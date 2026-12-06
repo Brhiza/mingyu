@@ -3,6 +3,7 @@ import tables from './data/corroboration-tables.json';
 import { bulletList, matchRules } from '../shared/declarative';
 import pairing from './data/pair-rules.json';
 import { shortestArcDegrees } from '../astronomy/circle-math';
+import { parseIsoTimestamp } from '../shared/fixed-offset-time';
 import type { calculateBaziIndependentData } from '../bazi';
 import type { ZiweiExactData } from '../ziwei';
 import type { QimenLifetimeData } from '../qimen-lifetime';
@@ -31,6 +32,7 @@ import type {
 
 const { pairMetadata, comparisonDomains, factCopy } = pairing;
 const classicalPointIds = new Set(tables.ASTRO_CLASSICAL_IDS);
+const classicalQizhengKeys = new Set(['日', '月', '水', '金', '火', '木', '土']);
 const skyLabels: Partial<Record<HecanSystemId, string>> = tables.labels;
 
 /** 仅由八字×紫微既有结构化 crossSystemBalance 派生摘要。 */
@@ -188,9 +190,11 @@ function evaluateAstroTrinity(
     astrolabe: ({ astroHouses }) => astroPoints
       .filter((p) => classicalPointIds.has(asStr(p?.id)) && astroHouses.includes(Number(p?.house)))
       .map((p) => `${asStr(p?.name)}(${asNum(p?.house)}宫)`).join('、'),
-    qizheng: ({ qizhengPalaces }) => qzStars.filter((star) => qizhengPalaces.includes(asStr(star?.palace)))
+    qizheng: ({ qizhengPalaces }) => qzStars
+      .filter((star) => classicalQizhengKeys.has(asStr(star?.key)) && qizhengPalaces.includes(asStr(star?.palace)))
       .map((star) => `${asStr(star?.name)}(${asStr(star?.dignity)})`).join('、'),
-    vedic: ({ vedicHouses }) => vGrahas.filter((graha) => vedicHouses.includes(Number(graha?.houseD1)))
+    vedic: ({ vedicHouses }) => vGrahas
+      .filter((graha) => classicalPointIds.has(asStr(graha?.key)) && vedicHouses.includes(Number(graha?.houseD1)))
       .map((graha) => `${asStr(graha?.zhName)}(${asStr(graha?.dignityZh)})`).join('、'),
   };
   for (const spec of comparisonDomains) {
@@ -206,12 +210,12 @@ function evaluateAstroTrinity(
   if (present.includes('qizheng') && present.includes('vedic')) {
     const qizheng = extractQizhengDepth(qizhengData);
     const vedic = extractVedicDepth(vedicData);
-    const reference = Date.parse(qizheng.referenceTime);
+    const reference = parseIsoTimestamp(qizheng.referenceTime);
     items.push(...matchRules({ qizheng, vedic, reference }, [
       { when: ({ qizheng, vedic }) => Boolean(qizheng.patterns && vedic.sav),
         produce: ({ qizheng, vedic }) => fact('classicalStructure', [qizheng.patterns, vedic.sav]) },
       { when: ({ qizheng, vedic, reference }) => Boolean(qizheng.limit && vedic.transit)
-          && Number.isFinite(reference) && reference === Date.parse(vedic.referenceTime),
+          && Number.isFinite(reference) && reference === parseIsoTimestamp(vedic.referenceTime),
         produce: ({ qizheng, vedic }) => fact('gochara', [qizheng.limit, vedic.transit]) },
     ]));
   }
@@ -413,7 +417,7 @@ export function evaluateHecanCorroborations(params: {
   const humanDesign = dataFor('human-design'), qimen = dataFor('qimen-lifetime');
   const qizheng = dataFor('qizheng');
   const basis = (data: Record<string, unknown> | undefined) => asRec(data?.basis);
-  const isoTimestamp = (value: unknown) => Date.parse(asStr(value));
+  const isoTimestamp = (value: unknown) => parseIsoTimestamp(asStr(value));
   const sameInstant = (a: number | undefined, b: number | undefined) => Number.isFinite(a) && a === b;
   const astroTime = isoTimestamp(basis(astro)?.utcDateTime);
   const vedicTime = isoTimestamp(basis(vedic)?.utcDateTime);

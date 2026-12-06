@@ -1,5 +1,6 @@
 import type { CharacterIndexData, CharacterIndexLoader, CharacterShardLoader } from '../data/loaders/character-data';
 import { freezeJsonValue } from '../core/json-value';
+import { inputError } from '../core/domain-error-base';
 import { characterEntries, loadCharacterIndexData } from './character-shards';
 
 export interface CharacterDetail {
@@ -22,7 +23,15 @@ export interface CharacterDictionary {
 function buildDictionary({ index, searchOrder }: CharacterIndexData): CharacterDictionary {
   const glyphs = Object.freeze({ ...index.glyphs });
   const rows = freezeJsonValue(index.records.map((row) => Object.isFrozen(row) ? row : [...row] as typeof row));
-  const order = Object.freeze([...searchOrder]);
+  // 原排序之后补入已启用的预留字目，保留原有结果的相对顺序。
+  const order = [...searchOrder];
+  const orderedIds = new Set(searchOrder);
+  for (const id of Object.values(glyphs)) {
+    if (orderedIds.has(id)) continue;
+    orderedIds.add(id);
+    order.push(id);
+  }
+  Object.freeze(order);
   const details: CharacterDetail[] = [];
   const detailAt = (id: number) => details[id] ??= (() => {
     const row = rows[id];
@@ -74,12 +83,6 @@ async function completeDetails(dict: CharacterDictionary, ids: number[], loadSha
   return Object.fromEntries(ids.map((id) => [id, { ...dict.detailAt(id), definition: definitions[id] ?? null }]));
 }
 
-export async function characterDetail(char: string, loadShard?: CharacterShardLoader, loadIndex?: CharacterIndexLoader) {
-  const dict = await loadCharacterDictionary(loadIndex);
-  const id = dict.recordId(char);
-  return id === undefined ? null : (await completeDetails(dict, [id], loadShard))[id];
-}
-
 export async function characterDetails(chars: readonly string[], loadShard?: CharacterShardLoader, loadIndex?: CharacterIndexLoader) {
   const dict = await loadCharacterDictionary(loadIndex);
   const known = [...new Set(chars.map(dict.recordId).filter((id): id is number => id !== undefined))];
@@ -97,7 +100,7 @@ export async function lookupCharacters(
   loadIndex?: CharacterIndexLoader,
 ) {
   const chars = [...text.trim()];
-  if (!chars.length || chars.length > 20 || chars.some((char) => !/\p{Script=Han}/u.test(char))) throw new Error('请输入 1 至 20 个汉字。');
+  if (!chars.length || chars.length > 20 || chars.some((char) => !/\p{Script=Han}/u.test(char))) throw inputError('请输入 1 至 20 个汉字。', 'query.text');
   const dict = await loadCharacterDictionary(loadIndex);
   const ids = chars.map(dict.recordId);
   const known = ids.filter((id): id is number => id !== undefined);
@@ -122,14 +125,15 @@ export interface CharacterFilter {
   strokes?: number; strokesMin?: number; strokesMax?: number; wuxing?: string; radical?: string; pinyin?: string; commonOnly?: boolean; offset?: number; limit?: number;
 }
 function normalizePinyin(value: string) {
-  return value.trim().toLowerCase().normalize('NFD').replace(/u\u0308|u:/g, 'v').replace(/[\u0300-\u036f]/g, '').replace(/[1-5]/g, '');
+  return value.trim().toLowerCase().replaceAll('ɑ', 'a').replaceAll('ɡ', 'g')
+    .normalize('NFD').replace(/u\u0308|u:/g, 'v').replace(/[\u0300-\u036f]/g, '').replace(/[1-5]/g, '');
 }
 export async function searchCharacters(
   filter: CharacterFilter,
   loadShard?: CharacterShardLoader,
   loadIndex?: CharacterIndexLoader,
 ) {
-  if (filter.strokesMin !== undefined && filter.strokesMax !== undefined && filter.strokesMin > filter.strokesMax) throw new Error('最小笔画不能大于最大笔画。');
+  if (filter.strokesMin !== undefined && filter.strokesMax !== undefined && filter.strokesMin > filter.strokesMax) throw inputError('最小笔画不能大于最大笔画。', 'query.strokesMin');
   const dict = await loadCharacterDictionary(loadIndex);
   const pinyin = normalizePinyin(filter.pinyin ?? ''), offset = filter.offset ?? 0, limit = filter.limit ?? 50;
   const { strokes, strokesMin, strokesMax, wuxing, radical, commonOnly = true } = filter;

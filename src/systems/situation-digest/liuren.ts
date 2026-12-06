@@ -2,6 +2,7 @@ import rules from './field-rules.json';
 import { formatSections, kvLines } from '../shared/declarative';
 import { EARTHLY_BRANCHES, HEAVENLY_STEMS, getBranchWuxing, getStemWuxing, isKe, isSheng } from '../calendar';
 import { getYearSixtyCycle } from '../ganzhi-foundation';
+import { getLunarDayAt } from '../lunar-calendar';
 import { parseQuestionContext } from '../question-context';
 import { arrayField, digestFields, extractDigest, textField } from './fields';
 import type { DigestRecord } from './types';
@@ -17,7 +18,7 @@ export function buildLiurenLifeYearSection(
   const { birthYear, gender } = parseQuestionContext(question);
   if (!birthYear) return '';
   const time = typeof chartTimestamp === 'number' && Number.isFinite(chartTimestamp) ? chartTimestamp : Date.now();
-  const nominalAge = Math.max(1, new Date(time + 8 * 3_600_000).getUTCFullYear() - birthYear + 1);
+  const nominalAge = Math.max(1, getLunarDayAt(time).getYear() - birthYear + 1);
   const birthCycle = getYearSixtyCycle(birthYear);
   const steps = nominalAge - 1;
   const year = (stem: string, branch: string, offset: number) =>
@@ -36,6 +37,50 @@ export function buildLiurenLifeYearSection(
       voidBranches.includes(branch) && '落旬空',
     ];
     return [`${label}（${branch}）`, notes.filter(Boolean).join('；') || '待结合四课三传参看'] as const;
+  };
+  const selected = gender === '男' ? male : gender === '女' ? female : undefined;
+  const lines = kvLines([
+    ['本命年柱', `${birthCycle}（虚岁${nominalAge}岁）`], describe('本命落位', birthCycle.slice(1, 2)),
+    ...(selected ? [
+      [gender === '男' ? '男命行年（1岁丙寅顺行）' : '女命行年（1岁壬申逆行）', selected] as const,
+      describe('行年落位', selected.slice(1, 2)),
+    ] : [['行年参考', `男命在${male}（${male.slice(1, 2)}），女命在${female}（${female.slice(1, 2)}）（补选性别可精准锁定）`] as const]),
+  ]);
+  return formatSections([{ title: '本命与行年', lines }]);
+}
+
+export function buildJinkoujueLifeYearSection(
+  question: string,
+  chartTimestamp: number,
+  positions: {
+    guiShen: { stem?: string; branch: string; god?: string };
+    jiangShen: { stem?: string; branch: string };
+    diFen: { branch: string };
+  },
+  voidBranches: readonly string[] = [],
+): string {
+  const { birthYear, gender } = parseQuestionContext(question);
+  if (!birthYear) return '';
+  const time = typeof chartTimestamp === 'number' && Number.isFinite(chartTimestamp) ? chartTimestamp : Date.now();
+  const nominalAge = Math.max(1, getLunarDayAt(time).getYear() - birthYear + 1);
+  const birthCycle = getYearSixtyCycle(birthYear);
+  const steps = nominalAge - 1;
+  const year = (stem: string, branch: string, offset: number) =>
+    cycleOffset(HEAVENLY_STEMS, stem, offset) + cycleOffset(EARTHLY_BRANCHES, branch, offset);
+  const male = year('丙', '寅', steps), female = year('壬', '申', -steps);
+  const describe = (label: string, branch: string) => {
+    const notes: string[] = [];
+    if (positions.guiShen.branch === branch) {
+      notes.push(`临贵神${positions.guiShen.stem ?? ''}${branch}${positions.guiShen.god ? `乘${positions.guiShen.god}` : ''}`);
+    }
+    if (positions.jiangShen.branch === branch) {
+      notes.push(`临将神${positions.jiangShen.stem ?? ''}${branch}`);
+    }
+    if (positions.diFen.branch === branch) {
+      notes.push(`临地分${branch}`);
+    }
+    if (voidBranches.includes(branch)) notes.push('落旬空');
+    return [`${label}（${branch}）`, notes.join('；') || '待结合四位与用爻参看'] as const;
   };
   const selected = gender === '男' ? male : gender === '女' ? female : undefined;
   const lines = kvLines([

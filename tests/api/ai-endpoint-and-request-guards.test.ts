@@ -5,7 +5,7 @@ import { BUILTIN_CHAT_REQUEST_BYTES, listModels, streamChat, type AgentApiMessag
 import { collectQizhengRange } from '../../src/core/qizheng-range-client';
 import { AGENT_CONTEXT_MAX_BYTES, runAgentTurn } from '../../src/web/web-agent';
 import { clearWebAiConfig, fetchBuiltinAiStatus, readBuiltinAiToken, readWebAiConfig, setBuiltinAiToken, setWebAiMode, WEB_AI_STORAGE_KEYS } from '../../src/web/web-ai';
-import { buildLocalDataBackup } from '../../src/web/workspace/data-backup';
+import { buildLocalDataBackupAsync } from '../../src/web/workspace/data-backup';
 import worker from '../../src/worker';
 
 type Env = Parameters<typeof worker.fetch>[1];
@@ -82,7 +82,7 @@ test('站点令牌可用于状态检查与内置对话，且只保存在站点�
     assert.equal((await streamChat(readWebAiConfig(), chatMessages, () => {}, undefined, browser)).content, '收到');
   }
   assert.equal(upstream.mock.callCount(), 2);
-  assert.ok(!JSON.stringify(buildLocalDataBackup(storage)).includes('site-test-token'));
+  assert.ok(!JSON.stringify(await buildLocalDataBackupAsync(storage)).includes('site-test-token'));
   assert.equal(setWebAiMode('custom'), true);
   assert.equal(readWebAiConfig().builtinToken, undefined);
   assert.equal(clearWebAiConfig(), true);

@@ -126,6 +126,20 @@ export function getInitialSourceLessonPositions(data: LiurenData): Set<number> {
         }),
       );
     }
+    if (rule.startsWith('返吟') && rule !== '返吟法') {
+      const lowerKe = data.fourLessons.flatMap((lesson, index) =>
+        isKe(getGanZhiWuxing(lesson.lower), getGanZhiWuxing(lesson.upper)) ? [{ lesson, position: index + 1 }] : [],
+      );
+      const upperKe = data.fourLessons.flatMap((lesson, index) =>
+        isKe(getGanZhiWuxing(lesson.upper), getGanZhiWuxing(lesson.lower)) ? [{ lesson, position: index + 1 }] : [],
+      );
+      const pool = lowerKe.length ? lowerKe : upperKe;
+      return new Set(
+        pool
+          .filter(({ lesson }) => lesson.upper === data.threeTransmissions[0].branch)
+          .map(({ position }) => position),
+      );
+    }
   }
   return new Set();
 }

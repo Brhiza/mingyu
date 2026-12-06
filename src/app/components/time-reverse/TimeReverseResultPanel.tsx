@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { Bot, Square } from 'lucide-react';
 import type { AiMessage } from '../../../ai';
+import { NAVIGATE_CONNECT_EVENT } from '../../workspace-events';
 import { Button, Card, CopyButton } from '../../../components/ui/index';
 import { cn } from '../../../lib/utils';
 import { BIRTH_TIME_OPTIONS } from '../../../web/workspace/cases-store';
@@ -90,7 +91,7 @@ export function TimeReverseResultPanel({
             <span className="truncate text-xs font-bold text-foreground">当前模型：{aiModelName}</span>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="ghost" size="xs" onClick={() => window.dispatchEvent(new CustomEvent('mingyu:navigate-connect'))}>配置 AI</Button>
+            <Button variant="ghost" size="xs" onClick={() => window.dispatchEvent(new CustomEvent(NAVIGATE_CONNECT_EVENT))}>配置 AI</Button>
             <Button variant={isStreaming ? 'destructive' : 'primary'} size="xs"
               disabled={!isStreaming && isComputing} onClick={isStreaming ? onStopStreaming : onStartAiFromPrompt}>
               <ActionIcon className={isStreaming ? 'size-3' : 'size-3.5'} aria-hidden="true" />

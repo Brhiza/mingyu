@@ -5,7 +5,7 @@ import {
   activateWebAiProfile, clearWebAiConfig, deleteWebAiProfile, saveWebAiProfile, loadWebAiProfiles, getActiveWebAiProfileId,
   diagnoseWebAiConnection, fetchBuiltinAiStatus, isWebAiConfigured, isWebAiEnabled, isWebAiStorageChange,
   getWebAiMode, setWebAiMode, requireCurrentWebAiMode, readCustomWebAiConfig, changeWebAiDraftBaseUrl, normalizeWebAiDraft,
-  readBuiltinAiToken, setBuiltinAiToken, WebAiProfileLimitError, type BuiltinAiStatus, type WebAiMode,
+  readBuiltinAiToken, setBuiltinAiToken, WEB_AI_CHANGED_EVENT, WebAiProfileLimitError, type BuiltinAiStatus, type WebAiMode,
 } from '../../web/web-ai';
 import { Button } from '../../components/ui/button';
 import { Check } from 'lucide-react';
@@ -72,10 +72,10 @@ export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
       setDraft(readCustomWebAiConfig());
       setBuiltinToken(readBuiltinAiToken());
     };
-    window.addEventListener('mingyu:web-ai-changed', sync);
+    window.addEventListener(WEB_AI_CHANGED_EVENT, sync);
     window.addEventListener('storage', onStorage);
     return () => {
-      window.removeEventListener('mingyu:web-ai-changed', sync);
+      window.removeEventListener(WEB_AI_CHANGED_EVENT, sync);
       window.removeEventListener('storage', onStorage);
     };
   }, [invalidateRequests]);

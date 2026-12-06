@@ -4,6 +4,7 @@ import { createLunarDateReader } from '../lunar-calendar';
 import { getDivinationTime, getSolarYmdHmsPillars } from '../calendar';
 import { getYearSixtyCycle } from '../ganzhi-foundation';
 import { EARTHLY_BRANCHES, HEAVENLY_STEMS, TIGER_RULE } from './constants';
+import { inputError } from '../../core/domain-error-base';
 import type {
   ChineseDatePillars,
   DayDivideMode,
@@ -44,7 +45,7 @@ export function formatSolarDate(date: SimpleSolarDate): string {
 export function parseSolarDate(dateStr: string): SimpleSolarDate {
   const parts = dateStr.trim().split(/[-/.]/).map((item) => Number(item));
   if (parts.length < 3 || parts.some((n) => !Number.isInteger(n))) {
-    throw new Error(`非法公历日期：${dateStr}`);
+    throw inputError(`非法公历日期：${dateStr}`);
   }
   return { year: parts[0], month: parts[1], day: parts[2] };
 }
@@ -144,6 +145,7 @@ export function getStemBranchSet(
   const moment = options.solarTermMoment;
   const lunar = options.yearDivide === 'exact' && options.monthDivide === 'exact'
     ? undefined : readLunarDate(SolarDay.fromYmd(date.year, date.month, date.day));
+  const lunarYearPillar = lunar && splitGanZhi(getYearSixtyCycle(lunar.year));
   const repPillars = getSolarYmdHmsPillars(date.year, date.month, date.day, repHour, 30, 0);
   const termPillars = options.yearDivide === 'exact' || options.monthDivide === 'exact'
     ? options.solarTermTimestamp !== undefined
@@ -155,7 +157,7 @@ export function getStemBranchSet(
 
   const yearly = options.yearDivide === 'exact'
     ? splitGanZhi(termPillars.year)
-    : splitGanZhi(getYearSixtyCycle(lunar!.year));
+    : lunarYearPillar!;
 
   let monthly: [HeavenlyStem, EarthlyBranch];
   if (options.monthDivide === 'exact') {
@@ -164,7 +166,7 @@ export function getStemBranchSet(
     const rawMonth = lunar!.signedMonth;
     const offset = resolveLeapMonthOffset({ isLeap: rawMonth < 0, lunarDay: lunar!.day }, timeIndex, options.leapMonthMode ?? 'split-15');
     const monthOffset = Math.abs(rawMonth) - 1 + offset;
-    const startStem = TIGER_RULE[yearly[0]];
+    const startStem = TIGER_RULE[lunarYearPillar![0]];
     const stem = HEAVENLY_STEMS[fixIndex(HEAVENLY_STEMS.indexOf(startStem) + monthOffset, 10)];
     const branch = EARTHLY_BRANCHES[fixIndex(2 + monthOffset)];
     monthly = [stem, branch];

@@ -6,7 +6,10 @@ import type { z } from 'zod';
 import type { chineseNamingInput } from '../schemas/index';
 import type { CharacterIndexLoader, CharacterShardLoader } from '../data/loaders/character-data';
 import type { StaticDatasetLoader } from '../data/loaders/static-data';
+import { inputError } from '../core/domain-error-base';
 import { sameJsonValue } from '../core/json-value';
+import type { PromptMeta } from '../prompt/prompt-meta';
+import { snapshotTampered } from '../core/snapshot-verify';
 import { loadCharacterDictionary, type CharacterDetail, type CharacterDictionary } from './characters';
 import { baseNameReading, birthFacts, birthForNaming, createSurnameStrokeScorer, detectToneCategory, firstNameReading, getSurnameReading, nameCharacterFacts, nameFacts, nameReading, nameStructure, namingDetails, namingPreferences, namingPromptSelection } from './naming-foundation';
 import { buildMethodSituationDigest } from './situation-digest';
@@ -107,13 +110,12 @@ function createNamingDictionary(dict: CharacterDictionary) {
       selections.set(key, selection);
       return selection;
     },
-    rankedPool(gender: Gender, strokes: number[], preference: ReturnType<typeof namingPreferences>) {
-      const key = `${gender}:${strokes.join(',')}:${preference.stable.join(',')}:${preference.conditional.join(',')}`;
+    rankedPool(gender: Gender, preference: ReturnType<typeof namingPreferences>) {
+      const key = `${gender}:${preference.stable.join(',')}:${preference.conditional.join(',')}`;
       let ranked = rankings.get(key);
       if (!ranked) {
-        const scoreStrokes = createSurnameStrokeScorer(strokes);
         const pool = basePools[gender] ??= basePool(gender);
-        ranked = pool.map((entry) => ({ ...entry, score: entry.score + scoreStrokes(entry.meta.kangxiStrokes) + elementScore(entry.meta, preference) })).sort(byScore);
+        ranked = pool.map((entry) => ({ ...entry, score: entry.score + elementScore(entry.meta, preference) })).sort(byScore);
         if (rankings.size >= 8) rankings.delete(rankings.keys().next().value!);
         rankings.set(key, ranked);
       }
@@ -202,29 +204,29 @@ async function dataFor(input: Source, dict: CharacterDictionary, loadShard?: Cha
   const { metadata } = cache;
   const canonical = (char: string) => metadata(char)?.simplified ?? char;
   const surname = input.surname.trim(), surnameChars = [...surname], length = input.givenNameLength ?? 2, gender = input.gender ?? 'general', limit = input.limit ?? 20;
-  if (surnameChars.length < 1 || surnameChars.length > 2 || surnameChars.some((char) => !/\p{Script=Han}/u.test(char))) throw new Error('姓氏需为一至二个汉字。');
+  if (surnameChars.length < 1 || surnameChars.length > 2 || surnameChars.some((char) => !/\p{Script=Han}/u.test(char))) throw inputError('姓氏需为一至二个汉字。', 'surname');
   const missing = surnameChars.filter((char) => !metadata(char));
-  if (missing.length) throw new Error(`姓氏用字暂未收录在字典中：${[...new Set(missing)].join('、')}。`);
+  if (missing.length) throw inputError(`姓氏用字暂未收录在字典中：${[...new Set(missing)].join('、')}。`, 'surname');
   const generation = input.generationCharacter?.trim() || undefined;
-  if (generation && ([...generation].length !== 1 || !/\p{Script=Han}/u.test(generation))) throw new Error('辈分字只能填写一个汉字。');
-  if (!generation && input.generationPosition) throw new Error('指定辈分字位置时须提供辈分字。');
-  if (generation && length === 1 && input.generationPosition === 'second') throw new Error('单字名不能指定辈分字为第二字。');
-  if (generation && !metadata(generation)) throw new Error('辈分字暂未收录在字典中。');
+  if (generation && ([...generation].length !== 1 || !/\p{Script=Han}/u.test(generation))) throw inputError('辈分字只能填写一个汉字。', 'generationCharacter');
+  if (!generation && input.generationPosition) throw inputError('指定辈分字位置时须提供辈分字。', 'generationPosition');
+  if (generation && length === 1 && input.generationPosition === 'second') throw inputError('单字名不能指定辈分字为第二字。', 'generationPosition');
+  if (generation && !metadata(generation)) throw inputError('辈分字暂未收录在字典中。', 'generationCharacter');
   const forbidden = new Set(han(input.forbiddenCharacters).map(canonical));
-  if (generation && forbidden.has(canonical(generation))) throw new Error('辈分字不能同时设为忌用字。');
+  if (generation && forbidden.has(canonical(generation))) throw inputError('辈分字不能同时设为忌用字。', 'generationCharacter');
   const preferred = han(input.preferredCharacters).filter((char) => !forbidden.has(canonical(char))), preferredSet = new Set(preferred);
   const unavailablePreferredCharacters = preferred.filter((char) => !metadata(char));
   const surnameMetas = surnameChars.map((char) => metadata(char)!);
   const surnameStrokes = surnameMetas.map((item) => item.kangxiStrokes);
   const lastSurnameMeta = surnameMetas.at(-1)!;
-  const lastSurnameReading = getSurnameReading(surnameMetas.map((meta) => meta.simplified), surnameMetas.length - 1);
+  const lastSurnameReading = getSurnameReading(surnameChars, surnameChars.length - 1, lastSurnameMeta.simplified);
   const surnameReading = lastSurnameReading === undefined ? characterReading(lastSurnameMeta) : namingReading(lastSurnameReading);
   const scoreStrokes = createSurnameStrokeScorer(surnameStrokes);
   const birthContext = await birthForNaming(input.birth, input.birthRange, staticDataset), preference = namingPreferences(input.preferredElements, birthContext);
   const selectionKey = JSON.stringify([surname, surnameStrokes, surnameReading.first, gender, length, limit, generation,
     input.generationPosition, preferred, [...forbidden].sort(), preference.stable, preference.conditional]);
   const selection = cache.selectNames(selectionKey, () => {
-    const ranked = cache.rankedPool(gender, surnameStrokes, preference);
+    const ranked = cache.rankedPool(gender, preference);
     const preferredKeys = new Set<string>();
     const preferredEntries = preferred.flatMap((char) => {
       const meta = metadata(char);
@@ -232,14 +234,14 @@ async function dataFor(input: Source, dict: CharacterDictionary, loadShard?: Cha
       const entry = cache.makeEntry(char, meta, gender);
       if (preferredKeys.has(entry.key)) return [];
       preferredKeys.add(entry.key);
-      entry.score += 200 + scoreStrokes(meta.kangxiStrokes) + elementScore(meta, preference);
+      entry.score += 200 + elementScore(meta, preference);
       return [entry];
     }).sort(byScore);
 
     const selectedEntries = [];
     let preferredIndex = 0;
     let baseIndex = 0;
-    while (length === 2 || selectedEntries.length < 80) {
+    while (length === 2 || !generation || selectedEntries.length < 80) {
       while (baseIndex < ranked.length && (preferredKeys.has(ranked[baseIndex].key) || forbidden.has(ranked[baseIndex].meta.simplified))) baseIndex++;
       const base = ranked[baseIndex], favored = preferredEntries[preferredIndex];
       if (favored && (!base || favored.score >= base.score)) {
@@ -250,7 +252,7 @@ async function dataFor(input: Source, dict: CharacterDictionary, loadShard?: Cha
         baseIndex++;
       } else break;
     }
-    if (!selectedEntries.length) throw new Error('当前用字条件没有可用候选字。');
+    if (!selectedEntries.length) throw inputError('当前用字条件没有可用候选字。', 'input');
 
     const genMeta = generation ? metadata(generation)! : null;
     const scoredNames: Array<{ given: string; score: number }> = [];
@@ -258,7 +260,7 @@ async function dataFor(input: Source, dict: CharacterDictionary, loadShard?: Cha
     if (length === 1) {
       if (generation) scoredNames.push({ given: generation, score: 0 });
       else for (const { char, meta, reading, score } of selectedEntries) {
-        scoredNames.push({ given: char, score: scoreStrokes(meta.kangxiStrokes) * 2 + score + homophonePenalty(surnameReading, reading) });
+        scoredNames.push({ given: char, score: scoreStrokes(meta.kangxiStrokes) * 3 + score + homophonePenalty(surnameReading, reading) });
       }
     } else if (generation && genMeta) {
       const isSecond = input.generationPosition === 'second';
@@ -276,10 +278,24 @@ async function dataFor(input: Source, dict: CharacterDictionary, loadShard?: Cha
       scoredNames.push(...rankFreeDoubleNames(selectedEntries, scoreStrokes, surnameReading, limit));
     }
 
-    const names = scoredNames.sort(byScore).slice(0, limit).map((item) => item.given);
-    const pool = length === 2
-      ? [...new Set([...selectedEntries.slice(0, 48).map((entry) => entry.char), ...names.flatMap((given) => [...given])])]
-      : selectedEntries.map((entry) => entry.char);
+    scoredNames.sort(byScore);
+    const names = scoredNames.slice(0, limit).map((item) => item.given);
+    if (length === 2) {
+      const pool = [...new Set([...selectedEntries.slice(0, 48).map((entry) => entry.char), ...names.flatMap((given) => [...given])])];
+      return { names, pool };
+    }
+    // 保留候选字池的偏好顺序，并给按最终分入选的字预留位置。
+    const finalists = new Set(generation ? [] : names);
+    let remaining = 80 - finalists.size;
+    const pool: string[] = [];
+    for (const { char } of selectedEntries) {
+      if (finalists.has(char)) pool.push(char);
+      else if (remaining > 0) {
+        pool.push(char);
+        remaining--;
+      }
+      if (pool.length === 80) break;
+    }
     return { names, pool };
   });
   const { names, pool } = selection;
@@ -327,12 +343,14 @@ export function analyzeChineseNamingRelations(data: Data) {
     segments.length ? select(segments[0]).filter((el) => segments.every((segment) => select(segment).includes(el))) : [];
   const stableUnfavorable = commonElements(({ unfavorable }) => unfavorable);
   const usefulAvoid = commonElements(({ usefulGod }) => usefulGod.unfavorable);
-  const hasExplicitPref = data.preference.source.includes('手动');
+  const hasExplicitPref = data.preference.source === '用户指定' || data.preference.source.includes('手动');
   const preferredOverride = new Set(hasExplicitPref ? data.preference.stable : []);
-  const avoidElements = [...new Set([...stableUnfavorable, ...usefulAvoid])].filter((el) => !preferredOverride.has(el));
   const favorableAll = hasExplicitPref
     ? [...new Set(data.preference.stable)]
-    : [...new Set([...data.preference.stable, ...(data.birthContext?.stableUsefulGod ?? [])])];
+    : [...new Set([...data.preference.stable, ...(data.birthContext?.stableUsefulGod ?? [])])]
+        .filter((el) => !usefulAvoid.includes(el));
+  const rawAvoid = usefulAvoid.length ? usefulAvoid : stableUnfavorable;
+  const avoidElements = [...new Set(rawAvoid)].filter((el) => !preferredOverride.has(el) && !favorableAll.includes(el));
 
   const topLines: string[] = [];
   const readingsCache = new Map<string, NamingReading>();
@@ -417,6 +435,13 @@ function render(data: Data, question: string, options: Input['prompt'], dict: Ch
   ]);
   return { text };
 }
+export function buildChineseNamingPromptMeta(data: { birthContext?: { precision?: string } | null }): PromptMeta {
+  return {
+    uncertainTime: data.birthContext?.precision === 'range',
+    isPaginated: false,
+    hasExactCrossBalance: false,
+  };
+}
 export async function chineseNaming(input: Input, loadShard?: CharacterShardLoader, loadIndex?: CharacterIndexLoader, staticDataset?: StaticDatasetLoader) {
   const { question, currentTime: _time, ...source } = input;
   const dict = await loadCharacterDictionary(loadIndex);
@@ -424,7 +449,7 @@ export async function chineseNaming(input: Input, loadShard?: CharacterShardLoad
   const analysis = analyzeChineseNamingRelations(data);
   const { text: _text, ...relations } = analysis;
   return { data: { ...data, relations }, summary: { title: '中文起名', lines: [`姓氏：${source.surname}`, `${data.candidates.length} 个候选`] },
-    prompt: render(data, question, input.prompt, dict, candidateText, analysis) };
+    prompt: render(data, question, input.prompt, dict, candidateText, analysis), promptMeta: buildChineseNamingPromptMeta(data) };
 }
 export async function promptForSavedChineseNaming(
   data: unknown,
@@ -442,5 +467,5 @@ export async function promptForSavedChineseNaming(
   if (sameJsonValue(data, { ...expected, relations }) || sameJsonValue(data, expected)) {
     return render(expected, question, options ?? source.prompt, dict, candidateText, analysis);
   }
-  throw new Error('起名结果与输入不一致。');
+  throw snapshotTampered('起名结果与输入不一致。');
 }

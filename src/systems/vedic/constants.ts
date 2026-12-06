@@ -41,12 +41,14 @@ export interface NakshatraMeta {
 
 export const RASHIS = freezeJsonValue<readonly RashiMeta[]>(constantsData.RASHIS as readonly RashiMeta[]);
 
+export const KENDRAS: readonly number[] = [1, 4, 7, 10];
+
 export const GRAHA_NAMES = freezeJsonValue<Record<GrahaKey, { zh: string; sanskrit: string }>>(constantsData.GRAHA_NAMES as Record<GrahaKey, { zh: string; sanskrit: string }>);
 
 export interface GrahaDignityRule {
   ownSigns: readonly number[];
   moolatrikona?: { sign: number; minDeg: number; maxDeg: number };
-  exaltation: { sign: number; peakDeg?: number };
+  exaltation: { sign: number; peakDeg?: number; maxDeg?: number };
   debilitation: { sign: number; deepDeg?: number };
   specialAspects: readonly number[];
 }

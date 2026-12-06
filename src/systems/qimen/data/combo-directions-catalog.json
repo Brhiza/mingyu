@@ -4,7 +4,7 @@
   "yinHourStems": ["己", "庚", "辛", "壬", "癸"],
   "yangStars": ["天蓬", "天任", "天冲", "天辅", "天禽"],
   "yinStars": ["天英", "天芮", "天柱", "天心"],
-  "yangNobleDayBranches": ["子", "丑", "寅", "卯", "辰", "巳"],
+  "yangNobleHourBranches": ["子", "丑", "寅", "卯", "辰", "巳"],
   "nobleForwardGroundBranches": ["亥", "子", "丑", "寅", "卯", "辰"],
   "openClose": [{"name": "开通", "advice": "逢开利以有为，宜主动推进", "tone": "super-good", "palaces": [1, 8, 3, 4]}, {"name": "闭塞", "advice": "值闭尤宜静默，宜守势等待", "tone": "super-bad", "palaces": [9, 2, 7, 6]}],
   "xingDeStates": {"de": [["德在门", "尽开", "宜动宜战"], ["德在门", "半开", "宜动宜战"]], "xing": [["刑在门", "半阖", "宜静宜守"], ["刑在门", "尽阖", "宜静宜守"]], "other": [["不当刑德", "开", "偏客动、宜主动取势"], ["不当刑德", "阖", "偏主守、宜静守审势"]]},

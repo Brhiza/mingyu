@@ -9,8 +9,8 @@ import {
   EXTERNAL_AI_JUMP_CHANGED_EVENT, EXTERNAL_AI_JUMP_STORAGE_KEY, loadExternalAiQuickJumpSettings,
 } from '../../src/web/external-ai-share';
 
-import { BACKUP_FORMAT_TAG, importLocalDataBackup, importLocalDataBackupAsync } from '../../src/web/workspace/data-backup';
-import { COMPATIBILITY_RECORDS_STORAGE_KEY } from '../../src/web/workspace/history-codec';
+import { BACKUP_FORMAT_TAG, importLocalDataBackupAsync } from '../../src/web/workspace/data-backup';
+import { COMPATIBILITY_RECORDS_STORAGE_KEY } from '../../src/web/workspace/case-codec';
 
 import type { ActiveResultMeta } from '../../src/app/workspace-result-restore';
 import {
@@ -165,7 +165,7 @@ function rulesBackup(time: GlobalRulesSettings['time'], bazi = initialRules.bazi
 }
 
 function restoreRules(time: GlobalRulesSettings['time'], bazi = initialRules.bazi) {
-  return importLocalDataBackup(rulesBackup(time, bazi));
+  return importLocalDataBackupAsync(rulesBackup(time, bazi));
 }
 
 type Props = Record<string, unknown>;
@@ -293,7 +293,7 @@ test('Settings saves only edited fields and waits for the entire storage batch',
     assert.deepEqual(notifications, ['mingyu:theme-changed', GLOBAL_RULES_CHANGED_EVENT, EXTERNAL_AI_JUMP_CHANGED_EVENT]);
   });
 
-  await t.test('a casting edit preserves a backup restored in another tab', () => {
+  await t.test('a casting edit preserves a backup restored in another tab', async () => {
     saveGlobalRules(initialRules);
     openAt('time-casting');
     (timeCasting().onUpdateCastingRule as (key: string, value: string) => void)('preferManualMode', 'manual');
@@ -302,7 +302,7 @@ test('Settings saves only edited fields and waits for the entire storage batch',
     const tabB = Object.assign(new EventTarget(), { localStorage: browser.storage });
     (globalThis as { window: unknown }).window = tabB;
     try {
-      assert.equal(restoreRules(restoredTime).settingsRestored, 1);
+      assert.equal((await restoreRules(restoredTime)).settingsRestored, 1);
     } finally {
       (globalThis as { window: unknown }).window = browser.window;
     }
@@ -314,13 +314,13 @@ test('Settings saves only edited fields and waits for the entire storage batch',
     assert.equal(loadGlobalRules().casting.preferManualMode, 'manual');
   });
 
-  await t.test('a conflicting edit keeps the restored value and shows a Chinese conflict message', () => {
+  await t.test('a conflicting edit keeps the restored value and shows a Chinese conflict message', async () => {
     saveGlobalRules(initialRules);
     openAt('time-casting');
     (timeCasting().onUpdateDefaultPlace as (place: object) => void)({
       displayName: '上海市', longitude: 121.4737, latitude: 31.2304,
     });
-    assert.equal(restoreRules(restoredTime).settingsRestored, 1);
+    assert.equal((await restoreRules(restoredTime)).settingsRestored, 1);
     save();
     assert.equal(open, true);
     assert.equal(saves, 2);

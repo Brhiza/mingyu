@@ -26,7 +26,7 @@
   "attackAvoidanceByDayStem": [["甲 乙",{"direction":"正西","palaces":[7]}],["丙 丁",{"direction":"正北","palaces":[1]}],["戊 己",{"direction":"正东","palaces":[3]}],["庚 辛",{"direction":"正南","palaces":[9]}],["壬 癸",{"direction":"四维","palaces":[8,4,2,6]}]],
   "xiongBranchByMonthBranch": [["寅 卯 辰","寅"],["巳 午 未","巳"],["申 酉 戌","申"],["亥 子 丑","亥"]],
   "wuJiangDirectionByDayBranch": [["寅 午 戌",{"direction":"东方","palace":3}],["亥 卯 未",{"direction":"南方","palace":9}],["申 子 辰",{"direction":"西方","palace":7}],["巳 酉 丑",{"direction":"北方","palace":1}]],
-  "daJiangJunBranchByYearBranch": [["寅 卯 辰","巳"],["巳 午 未","卯"],["申 酉 戌","午"],["亥 子 丑","酉"]],
+  "daJiangJunBranchByYearBranch": [["寅 卯 辰","子"],["巳 午 未","卯"],["申 酉 戌","午"],["亥 子 丑","酉"]],
   "shiZhongJiangXingHourByDayBranch": [["申 子 辰","卯"],["巳 酉 丑","子"],["亥 卯 未","午"],["寅 午 戌","酉"]],
   "monthGeneralBySolarTerm": [["大寒 立春","子"],["雨水 惊蛰","亥"],["春分 清明","戌"],["谷雨 立夏","酉"],["小满 芒种","申"],["夏至 小暑","未"],["大暑 立秋","午"],["处暑 白露","巳"],["秋分 寒露","辰"],["霜降 立冬","卯"],["小雪 大雪","寅"],["冬至 小寒","丑"]]
 }

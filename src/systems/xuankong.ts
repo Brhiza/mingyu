@@ -1,7 +1,8 @@
 import tables from './xuankong/data/prompt.json';
 import type { z } from 'zod';
 import type { xuankongInput } from '../schemas/index';
-import { sameJsonValue } from '../core/json-value';
+import { inputError } from '../core/domain-error-base';
+import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
 import { formatSchoolGuidance, type SchoolGuidanceEntry } from '../prompt/prompt-selection';
 import { selectXuankongClassics } from './classics/fengshui';
 import { formatClassicExcerpts } from './classics/types';
@@ -12,17 +13,22 @@ import { resolveXuankongMode } from './defaults';
 import { calculateXuanKongPlate, resolveEffectivePeriod, resolvePeriod, selectPalaceFocusStars, solarTermYearCandidates } from './xuankong/foundation';
 import { dayFlyingStar, hourFlyingStar, monthFlyingStar, yearFlyingStar } from './xuankong/flow';
 import { castleGate } from './xuankong/castle-gate';
-import { DOUBLE_STAR_META, DOUBLE_STAR_REMEDY_GUIDANCE, formatZhengLing, hasFiveSha, hasTwoSha, isGoodStarTime, starTimeliness } from './xuankong/rules';
+import { DOUBLE_STAR_META, DOUBLE_STAR_REMEDY_GUIDANCE, evaluatePalaceFiveTwoSha, formatZhengLing, hasFiveSha, hasTwoSha, isGoodStarTime, starTimeliness } from './xuankong/rules';
 
 type Input = z.infer<typeof xuankongInput>;
 type Source = Pick<Input, 'construction' | 'orientation' | 'mode' | 'hourDunMode' | 'confirmJianXiang' | 'flow'>;
 const schoolGuidance: Record<'shenshi' | 'wuchang', SchoolGuidanceEntry> = tables.schoolGuidance;
+
+export function resolveXuankongEvaluationYun(flowYear?: number) {
+  return flowYear === undefined ? undefined : resolveEffectivePeriod(flowYear).yun;
+}
+
 function calculateData(source: Source) {
   const input = { construction: source.construction, orientation: source.orientation, ...(source.mode ? { mode: source.mode } : {}), ...(source.confirmJianXiang !== undefined ? { confirmJianXiang: source.confirmJianXiang } : {}), ...(source.flow ? { flow: source.flow } : {}), ...(source.hourDunMode ? { hourDunMode: source.hourDunMode } : {}) };
   const mode = resolveXuankongMode(input.mode);
-  if (mode === '替卦' ? input.confirmJianXiang !== true : input.confirmJianXiang === true) throw new Error('替卦须显式确认已核定兼向；下卦不接受兼向确认。');
+  if (mode === '替卦' ? input.confirmJianXiang !== true : input.confirmJianXiang === true) throw inputError('替卦须显式确认已核定兼向；下卦不接受兼向确认。', 'confirmJianXiang');
   const { year, month, day } = input.construction;
-  if ((month === undefined) !== (day === undefined)) throw new Error('建造或起运月日须同时提供。');
+  if ((month === undefined) !== (day === undefined)) throw inputError('建造或起运月日须同时提供。', 'construction');
   const birth = month !== undefined && day !== undefined ? solarTermYearCandidates({ year, month, day, timezone: 8 }) : null;
   const periodYears = birth ? birth.years : resolvePeriod(year).boundaryUncertain ? [year - 1, year] : [year];
   const uniqueYears = periodYears.filter((value, index, all) => all.findIndex((other) => resolveEffectivePeriod(other).startYear === resolveEffectivePeriod(value).startYear) === index);
@@ -32,7 +38,7 @@ function calculateData(source: Source) {
     measurement.input.northReference === 'unspecified' || measurement.candidates.length !== 1
     || !measurement.jianXiang.whollyWithinSubstituteBand
   )) {
-    throw new Error('替卦须确认北向基准，且测量误差范围完整位于同一山的兼向外侧三度。');
+    throw inputError('替卦须确认北向基准，且测量误差范围完整位于同一山的兼向外侧三度。', 'orientation');
   }
   const sits = orientation.kind === 'mountain' ? [orientation.sitMountain] : measurement!.candidates.map((item) => item.sitMountain);
   for (const sit of sits) mountainTrigram(sit);
@@ -41,14 +47,14 @@ function calculateData(source: Source) {
     : input.flow?.kind === 'date'
       ? (() => {
           const monthPlate = monthFlyingStar(input.flow.year, input.flow.month, input.flow.day, input.flow.hour);
-          const dayPlate = dayFlyingStar(input.flow.year, input.flow.month, input.flow.day);
+          const dayPlate = dayFlyingStar(input.flow.year, input.flow.month, input.flow.day, input.flow.hour);
           const hourPlate = input.flow.hour !== undefined
             ? hourFlyingStar(input.flow.year, input.flow.month, input.flow.day, input.flow.hour, input.hourDunMode)
             : null;
           return { year: monthPlate.yearPlate, month: monthPlate, day: dayPlate, hour: hourPlate };
         })()
       : null;
-  const evaluationYun = flow?.year ? resolvePeriod(flow.year.year).yun : undefined;
+  const evaluationYun = resolveXuankongEvaluationYun(flow?.year.year);
   const charts = uniqueYears.flatMap((effectiveYear) => sits.map((sit) => {
     const chart = calculateXuanKongPlate(effectiveYear, sit, mode, evaluationYun, measurement);
     return {
@@ -71,17 +77,17 @@ function calculateData(source: Source) {
 type Data = ReturnType<typeof calculateData>;
 const YEAR_STAR_TAGS: Record<number, string> = tables.YEAR_STAR_TAGS;
 
-function buildXuankongPatternRelations(data: Data): string {
+function buildXuankongPatternRelations(data: Data, evaluationYun: number | undefined): string {
   const lines: string[] = [];
   for (const [index, chart] of data.charts.entries()) {
-    const yun = chart.period.yun;
+    const yun = evaluationYun ?? chart.period.yun;
     const prefix = data.charts.length > 1 ? `候选盘${index + 1}（${chart.period.yun}运${chart.sitMountain}山${chart.facingMountain}向）` : `${chart.period.yun}运${chart.sitMountain}山${chart.facingMountain}向`;
     const activeGates = chart.castleGate.candidates
       .filter((c) => c.classification !== '未成城门')
       .map((c) => {
         const palace = chart.palaces.find((p) => p.earth === c.gong)!;
         const flow = [palace.yearStar];
-        const overlapping = hasFiveSha(palace, { flow }) || (yun !== 9 && hasTwoSha(palace, { flow }));
+        const overlapping = hasFiveSha(palace, { yun, flow }) || (yun !== 9 && hasTwoSha(palace, { yun, flow }));
         return `${c.role}${c.mountain}方（${c.classification}${overlapping ? '，须核二黑五黄叠宫' : ''}）`;
       });
     const formationRule: Record<string, string> = tables.formationRule;
@@ -98,10 +104,11 @@ function buildXuankongPatternRelations(data: Data): string {
     for (const p of chart.palaces) {
       const mTime = starTimeliness(p.mountain, yun);
       const wTime = starTimeliness(p.water, yun);
-      const pairKey = `${p.mountain}${p.water}`;
-      const pair = DOUBLE_STAR_META[pairKey];
-      const hasFive = hasFiveSha(p, { flow: [p.yearStar, p.monthStar, p.dayStar] });
-      const hasTwo = hasTwoSha(p, { flow: [p.yearStar, p.monthStar] });
+      const { pair, hasFive, hasTwo, riskLabels: risks } = evaluatePalaceFiveTwoSha(
+        { mountain: p.mountain, water: p.water, year: p.yearStar, month: p.monthStar, day: p.dayStar },
+        yun,
+        'detailed',
+      );
 
       const gongLabel = p.direction === '中' && p.name === '中' ? '中宫' : `${p.direction}${p.name}宫`;
       if ((isGoodStarTime(mTime) || isGoodStarTime(wTime) || pair?.kind === 'good') && !hasFive && !(hasTwo && yun !== 9)) {
@@ -111,18 +118,6 @@ function buildXuankongPatternRelations(data: Data): string {
         if (pair?.kind === 'good') tags.push(pair.label);
         thriving.push(`${gongLabel}（${tags.join('、')}）`);
       }
-
-      const risks: string[] = [];
-      if (p.mountain === 5 && yun !== 5) risks.push('山星五黄');
-      if (p.water === 5 && yun !== 5) risks.push('向星五黄');
-      if (p.yearStar === 5) risks.push('流年五黄叠临');
-      if (p.monthStar === 5) risks.push('流月五黄叠临');
-      if (p.dayStar === 5) risks.push('流日五黄叠临');
-      if (p.mountain === 2 && yun !== 2) risks.push(yun === 9 ? '山星二黑（九运进气仍防病符余气）' : '山星二黑');
-      if (p.water === 2 && yun !== 2) risks.push(yun === 9 ? '向星二黑（九运进气仍防病符余气）' : '向星二黑');
-      if (p.yearStar === 2) risks.push('流年二黑叠临');
-      if (p.monthStar === 2) risks.push('流月二黑叠临');
-      if (pair?.kind === 'bad') risks.push(pair.label);
 
       if (risks.length) {
         shaZones.push(`${gongLabel}（${risks.join('、')}）`);
@@ -149,14 +144,17 @@ function buildXuankongPatternRelations(data: Data): string {
 }
 
 function render(data: Data, question: string, options?: Input['prompt']) {
+  const flowYun = resolveXuankongEvaluationYun(data.flow?.year.year);
   const charts = data.charts.map((chart) => {
     const yun = chart.period.yun;
-    const zl = formatZhengLing(yun, true);
+    const evaluationYun = flowYun ?? yun;
+    const zl = formatZhengLing(evaluationYun, true);
     const candidateLabel = (data.measurement?.candidates.length ?? 0) > 1
       ? chart.isCenterReading ? '（中心读数盘，待复测核定）' : '（误差范围候选盘）'
       : '';
     const { sitting, facing } = chart.formationEvidence;
     return [`${chart.period.yuan}${yun}运（${chart.period.startYear}–${chart.period.endYear}），${chart.sitMountain}山${chart.facingMountain}向，${chart.mode}，${chart.formation}${candidateLabel}。`,
+      ...(evaluationYun !== yun ? [`按${evaluationYun}运评估飞星旺衰。`] : []),
       `坐宫山${sitting.mountain}向${sitting.water}，向宫山${facing.mountain}向${facing.water}。到山：${chart.arrival.shanToMountain ? '是' : '否'}；到向：${chart.arrival.xiangToFacing ? '是' : '否'}。${chart.formationEvidence.limitation ?? ''}`,
       `元运水神（正零照）：正神${zl.zheng}；零神${zl.ling}；照神${zl.zhao}。`,
       ...(chart.replacement ? [`替星：山${chart.replacement.mountain.originalCenterStar}→${chart.replacement.mountain.replacementStar}（${chart.replacement.mountain.referenceMountain}、${chart.replacement.mountain.yuanDragon}、${chart.replacement.mountain.direction}、${chart.replacement.mountain.reason}）；向${chart.replacement.facing.originalCenterStar}→${chart.replacement.facing.replacementStar}（${chart.replacement.facing.referenceMountain}、${chart.replacement.facing.yuanDragon}、${chart.replacement.facing.direction}、${chart.replacement.facing.reason}）。`] : []),
@@ -169,7 +167,7 @@ function render(data: Data, question: string, options?: Input['prompt']) {
         const yearLabel = p.yearStar
           ? `、年${p.yearStar}${YEAR_STAR_TAGS[p.yearStar] ? `(${YEAR_STAR_TAGS[p.yearStar]})` : ''}`
           : '';
-        return `${dirLabel}（${p.earth}宫）：运${p.period}、山${p.mountain}（${starTimeliness(p.mountain, yun)}）、向${p.water}（${starTimeliness(p.water, yun)}）${yearLabel}${p.monthStar ? `、月${p.monthStar}` : ''}${p.dayStar ? `、日${p.dayStar}` : ''}${p.hourStar ? `、时${p.hourStar}` : ''}${note}`;
+        return `${dirLabel}（${p.earth}宫）：运${p.period}、山${p.mountain}（${starTimeliness(p.mountain, evaluationYun)}）、向${p.water}（${starTimeliness(p.water, evaluationYun)}）${yearLabel}${p.monthStar ? `、月${p.monthStar}` : ''}${p.dayStar ? `、日${p.dayStar}` : ''}${p.hourStar ? `、时${p.hourStar}` : ''}${note}`;
       }),
       `组合：${chart.combinations.map((item) => item.name).join('、') || '未命中已列组合'}。`].join('\n');
   });
@@ -202,7 +200,7 @@ function render(data: Data, question: string, options?: Input['prompt']) {
       : '【流年流月】\n未指定流年或日期，不附加流年飞星。',
     `【候选盘】\n${charts.join('\n\n')}`,
     patternEvidence.length ? `【格局证据】\n${patternEvidence.join('\n')}` : '',
-    `【方位格局与理气制衡关系】\n${buildXuankongPatternRelations(data)}`,
+    `【方位格局与理气制衡关系】\n${buildXuankongPatternRelations(data, flowYun)}`,
     formatSchoolAlgorithmSection(evaluateXuankongSchoolAlgorithms(data, options?.schools)),
     schools,
     classics,
@@ -216,6 +214,6 @@ export function xuankong(input: Input) {
 }
 export function promptForSavedXuankong(data: unknown, source: Source, question: string, options?: Input['prompt']) {
   const expected = calculateData(source);
-  if (!sameJsonValue(data, expected)) throw new Error('玄空盘面与输入资料不一致。');
+  assertSavedSnapshotMatch(data, expected, '玄空盘面与输入资料不一致。');
   return render(expected, question, options);
 }

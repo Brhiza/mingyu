@@ -23,7 +23,7 @@ import {
   createDefaultHouseProfile,
 } from '../../src/app/components/fengshui/fengshui-store';
 import { residential } from '../../src/systems/residential';
-import { xuankong } from '../../src/systems/xuankong';
+import { resolveXuankongEvaluationYun, xuankong } from '../../src/systems/xuankong';
 import {
   BAZHAI_LUCKY_SET,
   DOUBLE_STAR_META,
@@ -102,21 +102,21 @@ const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(va
 const palaceFixtures = [
   [
     1945, '2026-07-07', '子',
-    'aba15828ebe1b19f4a68670eff66dfd09d35bd10276038a765d4c6c076662dc9',
-    '53f3048eae95515e41d7badd7b91ac4dd2babba67f8fa290e13cae5ad502f2a2',
-    'fb3c742aeb5a32ae41e3bb6bc02739bc531a97e7a15d41fd6e994f2e08a6b093',
+    '8b63ff823ff8b46094cded26511b81982d782431d333e9a4fc0ae8cb0343c00a',
+    'ba3810658e863d16c31828f7d3a223504c155c5f0a402531ff1630fc20cb1710',
+    '50c2c27e20b38f8563178e0df08b3f2511d214cc727be72db656451b007be851',
   ],
   [
     1965, '2025-10-12', '卯',
-    '3a8fac4536f9c031aeb168abcc31546d27383a12e67f2b607eab233c9af38c3c',
-    '1612823e410b94f4c8712eab408b154ba15f2a94942b6b64eb93f01b5a6627a4',
-    'aaedeca4d29a035c76b0ef308bf318eb396fa9421ac03d2c1369ade569b553ad',
+    '6fc70b2e9c1ffb85ce60177be1c2a0661ce76fdd7a750bfd4e7ad5ad7962ff43',
+    '35b16b6c7308ec9856a2aee3213142893efbeb4b75a6248fef93c0f6f28ea80a',
+    '26b796fb6e6e4b0e45ce94af44e8b974dc138fbf548dc2f0a1f03390253962ef',
   ],
   [
     2025, '2026-03-15', '午',
-    '7d3f566721f582bcd4de37236d7ee507acec6a9345da309816b5883a925ebf3e',
-    'c385f4dff03321c339b342c782d121864baaa4253153cccc6486262c01f3888f',
-    '0844062f4f44dae14e690d857b2f4d660486e4758c659401fb09fa80ab8d6722',
+    'cd15c5329e49ae07c49a876e7f16bd395ba004f6d307d09090569a01a967d1d5',
+    '0d6706de0f9d126e392d9f3f7692f32b5e914ae3576fad93c24a450546decb71',
+    '2534228ee397cd356df1d45233cdd711e5bb3d82b74ce4b5926ee0f7a2f2b6fd',
   ],
 ] as const;
 
@@ -141,7 +141,7 @@ for (const [constructionYear, flowDate, sitMountain, workbenchDigest, xkDigest, 
     assert.equal(digest([res.data.advice, res.prompt.text]), resDigest);
 
     const chart = xk.data.charts[0]!;
-    const yun = chart.period.yun;
+    const yun = resolveXuankongEvaluationYun(xk.data.flow?.year.year) ?? chart.period.yun;
     for (const palace of chart.palaces) {
       const view = snapshot.palaces.find(({ earth }) => earth === palace.earth)!;
       const overlay = view.xuankong!;
@@ -163,11 +163,11 @@ for (const [constructionYear, flowDate, sitMountain, workbenchDigest, xkDigest, 
 test('岁煞兼容重导出保留四组三煞、年/月飞星及年份取整边界', () => {
   assert.strictEqual(workbenchAnnualSha, computeAnnualFengShuiSha);
   for (const [year, expected] of [
-    [1899, '6f4637740bae3ebc1a277f85ff341cd52538f242482197c8e1ef1b0b02a3ee33'],
-    [2025, '87846d28a1b9f6af152fe472a529b9586f68161575ce8686e9dbaae980abdfcd'],
-    [2025.7, '1874b22df1a83934ec1b3f466b8574ac4fdd20bf9b692c968021ca73d84b4ab7'],
-    [2027, 'd9ffd31be02b0d4a83e16a9ce1d715a7c54f19ffdbe781baba295a4d15bf1ae4'],
-    [2101, '2168aa571ecafcc60fe024ce4a61c3060f78a0db600efc44aa0c1031bfc36366'],
+    [1899, 'a1a7e5dee9b1b71a555e4378ec6fbb727748a134949c849f5c4faee2e7a4800b'],
+    [2025, 'a5b8f4c204aa2efce5ccf306211a23ca3c75ed6c63eafe088fe4605b06077f82'],
+    [2025.7, '622b74153f75eff783e3740876e2d64a0692557b3ca74891f41aa80e84b9c867'],
+    [2027, 'ac73d92fc934d31a4f69d55a219ba4ba40fea801074d7778a42b29b6f62bc089'],
+    [2101, 'da2fdb37225574c8293756cb299a7286fbbcd319d409837410026c8a2c8ee1f0'],
   ] as const) {
     assert.equal(digest(computeAnnualFengShuiSha(year)), expected, String(year));
   }

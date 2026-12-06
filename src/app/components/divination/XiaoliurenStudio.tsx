@@ -1,6 +1,7 @@
 import { ritualPrimaryButton } from './studio-classes';
 import { StudioButton } from './StudioButton';
 import * as React from 'react';
+import { randomContext } from '../../../systems/random';
 import { ChartField } from './ChartTimeControls';
 import { RitualStageShell } from './RitualStageShell';
 import { useFolkPreview } from './useFolkPreview';
@@ -130,9 +131,10 @@ export function XiaoliurenStudio({ mode, numbers, previewPayload, timeControl, s
           ) : <RitualNumberFields maxLength={4} fields={tripleNumberFields(numbers,
             ['初数（月）', '次数（日）', '末数（时）'], ['1', '2', '3'], onChangeNumbers)}
             onRandom={() => {
-              const month = Math.floor(Math.random() * 12) + 1;
-              const day = Math.floor(Math.random() * 30) + 1;
-              const hour = Math.floor(Math.random() * 12) + 1;
+              const random = randomContext();
+              const month = random.integer(12) + 1;
+              const day = random.integer(30) + 1;
+              const hour = random.integer(12) + 1;
               onChangeNumbers([String(month), String(day), String(hour)]);
               const monthPalace = (month - 1) % 6;
               const dayPalace = (monthPalace + day - 1) % 6;

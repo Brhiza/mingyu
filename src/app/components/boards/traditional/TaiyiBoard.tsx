@@ -1,60 +1,84 @@
+import { useState } from 'react';
 import { cn } from '../../../../lib/utils';
 import { formatHuangjiTableLabel } from '../../../../systems/prompt-format';
-import { BadgeList, DetailList, PalaceGrid, TagList } from '../shared/BoardLayout';
+import type { MethodData } from '../shared/method-types';
+import { BadgeList, BoardTabs, DetailList, PalaceGrid, TagList } from '../shared/BoardLayout';
 import { BoardHeader, BoardMetaGrid, BoardSection } from '../shared/BoardShell';
 import { BoardModalTrigger, MobileDetailSheet, useDetailSelection, TermChipsBar } from '../shared/BoardPrimitives';
-import { readFields, asArray, asNumber, asRecord, asString, strings, records, type BoardComponentProps, type UnknownRecord } from '../shared/types';
+import { formatCandidateClock, asArray, asNumber, asRecord, asString, strings, records, type BoardComponentProps, type UnknownRecord } from '../shared/types';
 import { TRIGRAM_LINES, YaoBars } from './HexagramSvg';
-import { TraditionalBoardShell } from './TraditionalBoardShell';
+import { TraditionalBoardShell, typedTraditionalChart, type SingleMethodData } from './TraditionalBoardShell';
+
+type TaiyiData = SingleMethodData<'taiyi'>;
+type HuangjiData = SingleMethodData<'huangji-jingshi'>;
+type TaiyiChartInner = TaiyiData['chart'];
+type TaiyiRelationItem = {
+  kind?: string;
+  relation?: string;
+  left?: string;
+  leftPalace?: number;
+  right?: string;
+  rightPalace?: number;
+};
 
 const slots = [
   [9, '巽', '☴', '东南'], [2, '离', '☲', '南'], [7, '坤', '☷', '西南'],
   [4, '震', '☳', '东'], [5, '中', '☯', '中宫'], [6, '兑', '☱', '西'],
   [3, '艮', '☶', '东北'], [8, '坎', '☵', '北'], [1, '乾', '☰', '西北'],
 ] as const;
-const roles = [
-  ['taiyi', '太乙', 'accent'], ['wenChang', '文昌', 'good'], ['shiJi', '始击', 'warn'], ['jiShen', '计神', 'neutral'],
-] as const;
-const generals = [
-  ['lordGeneral', '主大将', 'good'], ['lordAssistant', '主参将', 'neutral'],
-  ['guestGeneral', '客大将', 'warn'], ['guestAssistant', '客参将', 'neutral'],
-  ['setGeneral', '定大将', 'neutral'], ['setAssistant', '定参将', 'neutral'],
-] as const;
 
-function TaiyiRelations({ relations }: { relations: UnknownRecord[] }) {
+function TaiyiRelations({ relations }: { relations: readonly TaiyiRelationItem[] }) {
   return relations.length ? <BadgeList tagClassName="wb-badge-warn"
     tags={relations.map((rel) => ({
-      text: `${asString(rel.kind) ?? asString(rel.relation) ?? ''}：${asString(rel.left) ?? ''}(${asNumber(rel.leftPalace) ?? ''}宫) ${asString(rel.relation) ?? ''} ${asString(rel.right) ?? ''}(${asNumber(rel.rightPalace) ?? ''}宫)`,
+      text: `${asString(rel?.kind) ?? asString(rel?.relation) ?? ''}：${asString(rel?.left) ?? ''}(${asNumber(rel?.leftPalace) ?? ''}宫) ${asString(rel?.relation) ?? ''} ${asString(rel?.right) ?? ''}(${asNumber(rel?.rightPalace) ?? ''}宫)`,
     }))} /> : null;
 }
 
-function TaiyiChart({ data }: { data: UnknownRecord }) {
+function TaiyiChart({ data }: { data: TaiyiData }) {
   const { selected: selection, select, open, close } = useDetailSelection<number>();
-  const chart = asRecord(data.chart) ?? data;
-  const main = asNumber(chart.taiyiPalace);
-  if (main === undefined && asNumber(chart.lordCount) === undefined) return null;
-  const conditions = asRecord(chart.conditions);
-  const gates = asRecord(conditions?.threeGates);
+  const chart = (asRecord(data)?.chart ? data.chart : data) as TaiyiChartInner;
+  const main = asNumber(chart?.taiyiPalace);
+  if (main === undefined && asNumber(chart?.lordCount) === undefined) return null;
+  const conditions = chart?.conditions;
+  const gates = conditions?.threeGates;
   const byPalace = asRecord(gates?.gateByPalace);
   const direct = asString(gates?.directGate);
-  const five = asRecord(conditions?.fiveGenerals);
-  const harmony = asRecord(conditions?.yinYangHarmony);
-  const hostGuest = asRecord(five?.hostGuestElementRelation);
-  const relations = records(five?.relations);
-  const gods = records(chart.sixteenGods);
-  const natures = asRecord(chart.countNatures);
-  const tactic = asString(chart.tacticGuidance);
-  const [accumulated, entry, bureau] = readFields(chart, asNumber, 'accumulatedValue', 'entryYears', 'bureau');
-  const ev = asRecord(chart.evidenceAnalysis);
-  const judgments = asArray(chart.judgments ?? data.judgments).flatMap((item) =>
+  const five = conditions?.fiveGenerals;
+  const harmony = conditions?.yinYangHarmony;
+  const hostGuest = five?.hostGuestElementRelation;
+  const relations = Array.isArray(five?.relations) ? five.relations : [];
+  const gods = Array.isArray(chart?.sixteenGods) ? chart.sixteenGods : [];
+  const natures = chart?.countNatures;
+  const tactic = asString(chart?.tacticGuidance);
+  const accumulated = asNumber(chart?.accumulatedValue);
+  const entry = asNumber(chart?.entryYears);
+  const bureau = asNumber(chart?.bureau);
+  const ev = chart?.evidenceAnalysis;
+  const rawJudgments = ('judgments' in data ? data.judgments : undefined) ?? asRecord(chart)?.judgments;
+  const judgments = asArray(rawJudgments).flatMap((item) =>
     asString(item) ?? asString(asRecord(item)?.summary) ?? asString(asRecord(item)?.text) ?? []);
   const evidence = [...judgments.map((description) => ({ description })),
     ...strings(ev?.primaryFacts).map((description) => ({ description, tone: 'good' as const })),
     ...strings(ev?.counterEvidence).map((description) => ({ description: `限制：${description}`, tone: 'bad' as const }))];
+  const roleMarkers = [
+    ['太乙', 'accent', chart?.taiyiPalace, chart?.taiyiPosition],
+    ['文昌', 'good', chart?.wenChangPalace, chart?.wenChangPosition],
+    ['始击', 'warn', chart?.shiJiPalace, chart?.shiJiPosition],
+    ['计神', 'neutral', chart?.jiShenPalace, chart?.jiShenPosition],
+  ] as const;
+  const generalMarkers = [
+    ['主大将', 'good', chart?.lordGeneral],
+    ['主参将', 'neutral', chart?.lordAssistant],
+    ['客大将', 'warn', chart?.guestGeneral],
+    ['客参将', 'neutral', chart?.guestAssistant],
+    ['定大将', 'neutral', chart?.setGeneral],
+    ['定参将', 'neutral', chart?.setAssistant],
+  ] as const;
   const markers = [
-    ...roles.map(([key, name, tone]) => ({ palace: asNumber(chart[`${key}Palace`]), tone,
-      label: `${name}(${asString(chart[`${key}Position`]) ?? ''})` })),
-    ...generals.map(([key, label, tone]) => ({ palace: asNumber(chart[key]), label, tone })),
+    ...roleMarkers.map(([name, tone, palace, position]) => ({
+      palace: asNumber(palace), tone, label: `${name}(${asString(position) ?? ''})`,
+    })),
+    ...generalMarkers.map(([label, tone, palace]) => ({ palace: asNumber(palace), label, tone })),
   ];
   const tags = (palace: number) => markers.filter((marker) => marker.palace === palace)
     .map(({ label, tone }) => ({ key: label, text: label, className: `wb-badge-${tone}` }));
@@ -66,22 +90,27 @@ function TaiyiChart({ data }: { data: UnknownRecord }) {
   const activeTags = tags(active);
   const launch = five ? five.launched === true ? '五将发' : '五将不发' : '';
   const relation = asString(hostGuest?.relation);
+  const counts = [
+    ['主', chart?.lordCount, natures?.lord],
+    ['客', chart?.guestCount, natures?.guest],
+    ['定', chart?.setCount, natures?.set],
+  ] as const;
   return <>
-    <BoardHeader title="太乙神数九宫盘" subtitle={[chart.ganZhi, chart.dateTime].map(asString).filter(Boolean).join(' · ')} badges={[
-      { text: asString(chart.yinYang) ?? '' }, { text: bureau === undefined ? '' : `${bureau}局`, tone: 'accent' },
-      { text: main === undefined ? '' : `太乙${main}宫(${asString(chart.taiyiPosition) ?? ''})`, tone: 'accent' },
+    <BoardHeader title="太乙神数九宫盘" subtitle={[chart?.ganZhi, chart?.dateTime].map(asString).filter(Boolean).join(' · ')} badges={[
+      { text: asString(chart?.yinYang) ?? '' }, { text: bureau === undefined ? '' : `${bureau}局`, tone: 'accent' },
+      { text: main === undefined ? '' : `太乙${main}宫(${asString(chart?.taiyiPosition) ?? ''})`, tone: 'accent' },
       { text: asString(gates?.status) ?? '', tone: gates?.complete === true ? 'good' : 'warn' },
       { text: launch, tone: five?.launched === true ? 'good' : 'warn' },
     ]} />
     <BoardMetaGrid items={[
-      ['主算 / 客算 / 定算', ([['lord', '主'], ['guest', '客'], ['set', '定']] as const).flatMap(([key, label]) => {
-        const count = asNumber(chart[`${key}Count`]);
-        const nature = asString(natures?.[key]);
+      ['主算 / 客算 / 定算', counts.flatMap(([label, rawCount, rawNature]) => {
+        const count = asNumber(rawCount);
+        const nature = asString(rawNature);
         return count === undefined ? [] : [`${label}${count}${nature ? `(${nature})` : ''}`];
       }).join(' · ')],
       ['门将条件', [asString(gates?.status), launch, harmony && (harmony.matched === true ? '阴阳和' : '阴阳不和'),
         relation && relation !== '未判定' && [relation, asString(hostGuest?.dayNayin)].filter(Boolean).join(' · ')].filter(Boolean).join(' · ')],
-      ['天目直门', records(gates?.roles).map((item) => `${asString(item.role) ?? ''}(${asString(item.position) ?? ''}·${asString(item.gate) ?? ''})`).join(' · ')],
+      ['天目直门', (Array.isArray(gates?.roles) ? gates.roles : []).map((item) => `${asString(item?.role) ?? ''}(${asString(item?.position) ?? ''}·${asString(item?.gate) ?? ''})`).join(' · ')],
     ]} />
     <TermChipsBar items={['太乙主客算', '五行生克', '旺相休囚死']} category="通论" />
     <PalaceGrid className="ty-nine-grid mx-auto grid w-full max-w-2xl grid-cols-3 gap-1.5" aria-label="太乙神数九宫格"
@@ -107,14 +136,14 @@ function TaiyiChart({ data }: { data: UnknownRecord }) {
     </MobileDetailSheet>
     {!!gods.length && <BoardSection title="十六神方位"><TagList className="grid grid-cols-4 gap-1 sm:grid-cols-8"
       tagClassName="rounded border border-border bg-muted p-1 text-center text-xs" tags={gods.map((god) => {
-        const branch = asString(god.branch);
-        const hits = roles.filter(([key]) => branch && chart[`${key}Position`] === branch).map(([, name]) => name);
-        return { text: [branch, asString(god.god), hits.join('/')].filter(Boolean).join(' · '), className: hits.length ? 'border-primary text-primary-strong' : undefined };
+        const branch = asString(god?.branch);
+        const hits = roleMarkers.filter(([, , , position]) => branch && position === branch).map(([name]) => name);
+        return { text: [branch, asString(god?.god), hits.join('/')].filter(Boolean).join(' · '), className: hits.length ? 'border-primary text-primary-strong' : undefined };
       })} /></BoardSection>}
     <TaiyiRelations relations={relations} />
     {(accumulated !== undefined || entry !== undefined || tactic || evidence.length) ? <BoardModalTrigger label="积数推演与断语核验"
       title="太乙积数推演与格局断语" badge={evidence.length ? `${evidence.length}项` : undefined} renderContent={() => <>
-        <BoardMetaGrid items={[[asString(chart.accumulatedLabel) ?? '积数', accumulated?.toString()], ['入纪元', entry === undefined ? undefined : `${entry}年`]]} />
+        <BoardMetaGrid items={[[asString(chart?.accumulatedLabel) ?? '积数', accumulated?.toString()], ['入纪元', entry === undefined ? undefined : `${entry}年`]]} />
         {tactic && <p className="wb-note-box">{tactic}</p>}<DetailList items={evidence} />
       </>} /> : null}
   </>;
@@ -172,21 +201,24 @@ function HuangjiReference({ reference }: { reference: UnknownRecord }) {
   </>;
 }
 
-function HuangjiChart({ data }: { data: UnknownRecord }) {
-  const reference = asRecord(data.reference);
+function HuangjiChart({ data }: { data: HuangjiData }) {
+  const raw = asRecord(data) ?? {};
+  const reference = asRecord(raw.reference);
   if (reference) return <HuangjiReference reference={reference} />;
-  const chart = asRecord(data.chart) ?? data;
-  const coords = asRecord(chart.position) ?? asRecord(chart.coordinates) ?? asRecord(data.coordinates);
-  const forecast = asRecord(chart.forecast) ?? asRecord(data.forecast);
-  if (!coords && !forecast) return null;
+  const chart = asRecord(raw.chart) ?? raw;
+  const coords = asRecord(chart.position) ?? asRecord(chart.coordinates) ?? asRecord(raw.coordinates);
+  const forecast = asRecord(chart.forecast) ?? asRecord(raw.forecast);
+  const timeHexagrams = asRecord(asRecord(chart.dateTimeForecast)?.hexagrams);
+  const sixDayHexagrams = asRecord(asRecord(chart.sixDayCycle)?.hexagrams);
+  if (!coords && !forecast && !timeHexagrams && !sixDayHexagrams) return null;
   const progress = asRecord(chart.progress);
   const reading = asRecord(forecast?.reading);
-  const trend = asRecord(chart.eraTrend) ?? asRecord(data.eraTrend);
+  const trend = asRecord(chart.eraTrend) ?? asRecord(raw.eraTrend);
   const branch = asString((asRecord(forecast?.hui) ?? asRecord(coords?.hui))?.branch);
   const yang = asNumber(trend?.yangLineCount);
   const yin = asNumber(trend?.yinLineCount);
   const hexagrams = asRecord(forecast?.hexagrams);
-  const related = asRecord(forecast?.relatedHexagrams) ?? asRecord(chart.relatedHexagrams) ?? asRecord(data.relatedHexagrams);
+  const related = asRecord(forecast?.relatedHexagrams) ?? asRecord(chart.relatedHexagrams) ?? asRecord(raw.relatedHexagrams);
   const context = asString(reading?.cycleContext);
   const order = strings(reading?.interpretationOrder).join(' → ');
   const summary = asString(trend?.summary);
@@ -221,6 +253,14 @@ function HuangjiChart({ data }: { data: UnknownRecord }) {
       {[['governing', '统卦'], ['yun', '运卦'], ['sixtyYear', '六十年卦'], ['decade', '十年卦'], ['annual', '值年卦']].map(([key, label]) =>
         <HuangjiHexCard key={key} label={label} node={asRecord(hexagrams[key])} annual={key === 'annual'} />)}
     </div></BoardSection>}
+    {timeHexagrams && <BoardSection title="年月日时经纬卦"><div className="grid grid-cols-2 gap-2 md:grid-cols-3">
+      {[['annual', '值年卦'], ['monthJing', '月经卦'], ['xunWei', '旬纬卦'], ['daily', '日卦'], ['hourJing', '时经卦']].map(([key, label]) =>
+        <HuangjiHexCard key={key} label={label} node={asRecord(timeHexagrams[key])} annual={key === 'annual'} />)}
+    </div></BoardSection>}
+    {sixDayHexagrams && <BoardSection title="六日逐爻卦"><div className="grid grid-cols-2 gap-2 md:grid-cols-3">
+      {[['jing', '经卦'], ['daily', '当日变卦'], ['hourly', '时变卦']].map(([key, label]) =>
+        <HuangjiHexCard key={key} label={label} node={asRecord(sixDayHexagrams[key])} />)}
+    </div></BoardSection>}
     {related && <div className="grid grid-cols-3 gap-2">{[['mutual', '互卦'], ['opposite', '错卦'], ['reversed', '综卦']].map(([key, label]) =>
       <HuangjiHexCard key={key} label={label} node={asRecord(related[key])} />)}</div>}
     <BoardMetaGrid items={[[ '值年重点', asString(reading?.annualFocus) ]]} />
@@ -229,7 +269,30 @@ function HuangjiChart({ data }: { data: UnknownRecord }) {
   </>;
 }
 
-const charts = { taiyi: { Chart: TaiyiChart, label: '太乙神数九宫盘' }, 'huangji-jingshi': { Chart: HuangjiChart, label: '皇极经世运势盘' } };
+const charts = {
+  taiyi: typedTraditionalChart<'taiyi'>('太乙神数九宫盘', TaiyiChart),
+  'huangji-jingshi': typedTraditionalChart<'huangji-jingshi'>('皇极经世运势盘', HuangjiChart),
+};
+
+function RangeBoard({ method, data }: { method: string; data: UnknownRecord }) {
+  const [selected, setSelected] = useState(0);
+  const branches = records(data.branches);
+  const active = branches[selected] ? selected : 0;
+  if (!branches.length) return null;
+  return <>
+    <BoardSection title="起盘时段分支（北京时间，起点含、终点不含）">
+      <BoardTabs label="起盘时段分支" active={active} onSelect={setSelected} options={branches.map((branch, value) => ({
+        value,
+        label: `分支 ${value + 1} [${formatCandidateClock(branch.startTimestamp, 8, undefined, true)}, ${formatCandidateClock(branch.endTimestamp, 8, undefined, true)})`,
+      }))} />
+    </BoardSection>
+    <TraditionalBoardShell key={active} method={method} data={branches[active].chart} charts={charts} />
+  </>;
+}
+
 export function TaiyiBoard({ method, data }: BoardComponentProps) {
-  return <TraditionalBoardShell method={method === 'huangji' ? 'huangji-jingshi' : method} data={data} charts={charts} />;
+  const name = method === 'huangji' ? 'huangji-jingshi' : method;
+  const record = asRecord(data);
+  return record?.kind === 'range' ? <RangeBoard key={name} method={name} data={record} />
+    : <TraditionalBoardShell method={name} data={data} charts={charts} />;
 }

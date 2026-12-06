@@ -70,19 +70,21 @@ export function detectQizhengPatterns(input: {
     results.push({ id, name: patternsData.names[id], category, matched: evidence.length > 0, grade: evidence.length ? grade : 'low', evidence });
   const sun = get('太阳'), moon = get('太阴'), metal = get('金星'), water = get('水星'), wood = get('木星'), fire = get('火星'), lilith = get('月孛');
 
-  let sunMoonForm = '';
-  if (sun && moon && ![sun, moon].some((star) => sharesWith(star, '土星', '计都', '罗睺'))) {
-    if (daylight && (qizhengStarInDignity(sun) || '巳午未卯辰'.includes(sun.signBranch)) &&
-      (qizhengStarInDignity(moon) || '未酉戌亥子丑'.includes(moon.signBranch)) && qizhengAngularDistance(sun.longitude, moon.longitude) >= 15) {
-      sunMoonForm = '昼生日月得位且相距至少十五度';
-    } else if (paired(sun, moon, [1, 11])) sunMoonForm = '日月分居两邻宫夹命';
-    else if (paired(sun, moon, [4, 8])) sunMoonForm = '日月分居三合两翼拱命';
-  }
-  add('sun_moon_bright', sun && moon && sunMoonForm ? [sunMoonForm, describes(sun), describes(moon)] : [], 'high');
+  const clearLuminaries = sun && moon && ![sun, moon].some((star) => sharesWith(star, '土星', '计都', '罗睺'));
+  const bright = clearLuminaries && daylight === true &&
+    (qizhengStarInDignity(sun) || '巳午未卯辰'.includes(sun.signBranch)) &&
+    (qizhengStarInDignity(moon) || '未酉戌亥子丑'.includes(moon.signBranch)) &&
+    qizhengAngularDistance(sun.longitude, moon.longitude) >= 15;
+  add('sun_moon_bright', bright ? ['昼生日月得位且相距至少十五度', describes(sun), describes(moon)] : [], 'high');
+  add('sun_moon_flank', clearLuminaries && paired(sun, moon, [1, 11])
+    ? ['日月分居两邻宫夹命', describes(sun), describes(moon)] : [], 'high');
+  add('sun_moon_trine', clearLuminaries && paired(sun, moon, [4, 8])
+    ? ['日月分居三合两翼拱命', describes(sun), describes(moon)] : [], 'high');
 
   const direct = pick(...fivePlanets).filter((star) => !star.retrograde);
   const nearSun = sun ? direct.filter((star) => close(star, sun, 60)) : [];
-  const facingMing = direct.filter((star) => [0, 4, 6, 8, 9, 10, 11].includes(fromMing(star)));
+  // fromMing 按地支顺数（逆十二宫：0命/1相貌/2福德/3官禄/4迁移/6妻妾/8男女）。
+  const facingMing = direct.filter((star) => [0, 1, 2, 3, 4, 6, 8].includes(fromMing(star)));
   const gathering = nearSun.length >= facingMing.length ? nearSun : facingMing;
   const gatheringEvidence = [`${gathering.length}颗顺行纬星${gathering === nearSun ? '聚朝太阳' : '向命或向官禄'}`, ...gathering.map(describes)];
   add('five_planets_gathering', gathering.length === 5 ? gatheringEvidence : [], 'high');

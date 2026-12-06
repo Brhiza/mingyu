@@ -1,16 +1,8 @@
-import { DIZHI, TIANGAN, TIANJIANG } from './plate';
+import { TIANJIANG } from './plate';
+import { isBranch, isStem } from '../ganzhi-foundation';
 import type { LiurenLesson, LiurenPlateItem } from './types';
 import type { ResolveTransmissionContext } from './lessons';
-const validStems = new Set<string>(TIANGAN);
-const validBranches = new Set<string>(DIZHI);
 const validGenerals = new Set<string>(TIANJIANG);
-function isStem(value: string) {
-  return validStems.has(value);
-}
-
-function isBranch(value: string) {
-  return validBranches.has(value);
-}
 
 function assertStem(value: string | undefined, label: string): asserts value is string {
   if (!value || !isStem(value)) {

@@ -10,8 +10,6 @@ const stems: Record<string, BaziDitiansuiEntry> = data.ditiansui;
 const patterns = data.zipingPatterns as Record<string, BaziZipingPatternEntry>;
 const aliases: Record<string, string> = baziAliases;
 const patternSources = data.zipingProvenance as Record<string, Partial<ClassicExcerpt>>;
-export const BAZI_DITIANSUI_TABLE = structuredClone(stems);
-export const BAZI_ZIPING_PATTERNS = structuredClone(patterns);
 const classic = createClassicMatcher('bazi');
 
 export type BaziClassicsContext = {

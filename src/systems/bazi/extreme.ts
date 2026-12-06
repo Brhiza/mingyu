@@ -3,7 +3,8 @@ import tables from './data/extreme-tables.json';
 import { getTenStar } from '../ganzhi-foundation';
 import { branchesClash } from './natal-facts';
 import type { BaziPillar, PillarName } from './pillars';
-import type { buildDayMasterStrength } from './strength';
+import { hasStrongFoundation, type buildDayMasterStrength } from './strength';
+import { resolveCongErPattern } from './pattern';
 import type { buildQuzhi } from './quzhi';
 import type { buildCongEr } from './conger';
 
@@ -15,10 +16,13 @@ const isOutput = (god: string) => ['食神', '伤官'].includes(god);
 const isOfficer = (god: string) => ['正官', '七杀'].includes(god);
 const category = (god: string) => ['正财', '偏财'].includes(god) ? '财' : ['正官', '七杀'].includes(god) ? '官杀' : ['食神', '伤官'].includes(god) ? '食伤' : null;
 
-/** 仅在极强或极弱条件下检查专旺或通用从格；身弱唯一微弱印根遭日支直冲受破时标出假从候选提示。 */
+/** 旺势足时检查专旺，极弱时检查通用从格；身弱唯一微弱印根遭日支直冲时检查假从。 */
 export function buildExtremePattern(pillars: Pillars, strength: ReturnType<typeof buildDayMasterStrength>, commanderStem: string, quzhi: ReturnType<typeof buildQuzhi>, conger: ReturnType<typeof buildCongEr>) {
   const god = (stem: string) => getTenStar(pillars.day.gan, stem);
   const commanderGod = god(commanderStem);
+  const competingFollow = Boolean(resolveCongErPattern(conger));
+  const strong = strength.status === '极强' || hasStrongFoundation(strength);
+  const weak = strength.status === '极弱';
   const visibleHasSame = (['year', 'month', 'hour'] as PillarName[]).some((p) => sameParty(pillars[p].tenGod));
   const sameBranches = positions.filter((p) => pillars[p].hiddenStems.some((h) => sameParty(h.tenGod)));
   const soleBranchPos = sameBranches.length === 1 ? sameBranches[0] : null;
@@ -32,9 +36,9 @@ export function buildExtremePattern(pillars: Pillars, strength: ReturnType<typeo
     strength.support.every((item) => !item.actionable) &&
     strength.roots.every((item) => !item.actionable) &&
     !sameParty(commanderGod) &&
-    !conger?.route;
+    !competingFollow;
 
-  if (!['极强', '极弱'].includes(strength.status) && !brokenSealFakeFollow) return null;
+  if (!strong && !weak && !brokenSealFakeFollow) return null;
   const direct = positions.flatMap((position) => [
     ...(position === 'day' ? [] : [{ position, source: '天干', stem: pillars[position].gan, tenGod: pillars[position].tenGod }]),
     { position, source: '本气', stem: pillars[position].hiddenStems[0].stem, tenGod: pillars[position].hiddenStems[0].tenGod },
@@ -45,7 +49,6 @@ export function buildExtremePattern(pillars: Pillars, strength: ReturnType<typeo
   const established = strength.formations.filter((item) => item.established);
   const sameFormations = established.filter((item) => item.effect === '助身' || item.effect === '生身');
   const oppositeFormations = established.filter((item) => item.effect !== '助身' && item.effect !== '生身');
-  const strong = strength.status === '极强';
   // 专旺格重顺泄，食伤吐秀不破专旺；官杀犯旺直接破格，且必须有比劫地支本气或助身成势支局（仅印旺无木/火等不作专旺）
   const opposingDirect = strong
     ? oppositeDirect.filter((item) => !isOutput(item.tenGod))
@@ -59,6 +62,7 @@ export function buildExtremePattern(pillars: Pillars, strength: ReturnType<typeo
     sameDirect.some((item) => item.source === '本气' && isCompanion(item.tenGod))
     || sameFormations.some((item) => item.effect === '助身');
   const hasOfficerBreak = strong && opposingDirect.some((item) => isOfficer(item.tenGod));
+  const hasOpposingFormation = strong && oppositeFormations.some((item) => item.effect !== '泄身');
   const hasStrongFollowRoot =
     !strong
     && opposingDirect.some(
@@ -68,18 +72,19 @@ export function buildExtremePattern(pillars: Pillars, strength: ReturnType<typeo
     (opposingDirect.length === 0 || (favorableFormations.length > 0 && opposingDirect.length <= 1))
     && (residualPositions.length <= 1 || favorableFormations.length > 0);
   const forceSatisfied = strong
-    ? baseForceSatisfied && hasCompanionSupport && !hasOfficerBreak
+    ? baseForceSatisfied && hasCompanionSupport && !hasOfficerBreak && !hasOpposingFormation
     : baseForceSatisfied && !hasStrongFollowRoot;
   const pure =
     opposingDirect.length === 0
     && opposingResidual.length === 0
-    && (strong ? hasCompanionSupport : true);
+    && (strong ? hasCompanionSupport && !hasOpposingFormation : true);
   const commanderSatisfied = strong ? sameParty(commanderGod) : !sameParty(commanderGod);
-  const competingStructure = Boolean(conger?.route) || (strong && Boolean(quzhi));
-  const eligible = ['极强', '极弱'].includes(strength.status) && commanderSatisfied && !competingStructure && (pure || forceSatisfied);
+  const competingStructure = competingFollow || (strong && quzhi?.status === '条件成立');
   const categoryFacts = [...direct.flatMap((item) => { const value = category(item.tenGod); return value ? [{ source: `${item.position}${item.source}${item.stem}`, category: value }] : []; }),
     ...oppositeFormations.map((item) => ({ source: `${item.members}${item.name}`, category: item.effect === '耗身' ? '财' : item.effect === '克身' ? '官杀' : '食伤' }))];
   const categories = [...new Set(categoryFacts.map((item) => item.category))];
+  const pureOutputOnly = !strong && categories.length === 1 && categories[0] === '食伤';
+  const eligible = (strong || weak) && commanderSatisfied && !competingStructure && !pureOutputOnly && (pure || forceSatisfied);
   const cmdCategory = category(commanderGod);
   const fakeCandidate = cmdCategory === '官杀' ? '假从杀格' : cmdCategory === '财' ? '假从财格' : cmdCategory === '食伤' ? '假从儿格' : '假从势格';
   const SPECIALIZED_ZHUANWANG_NAMES: Record<string, string> = tables.SPECIALIZED_ZHUANWANG_NAMES;
@@ -89,7 +94,7 @@ export function buildExtremePattern(pillars: Pillars, strength: ReturnType<typeo
       : undefined;
   const candidate = brokenSealFakeFollow && !eligible
     ? fakeCandidate
-    : strong ? '专旺格' : categories.length === 1 && categories[0] === '财' ? '从财格' : categories.length === 1 && categories[0] === '官杀' ? '从杀格' : '从势格';
+    : strong ? '专旺格' : categories.length === 1 && categories[0] === '财' ? '从财格' : categories.length === 1 && categories[0] === '官杀' ? '从杀格' : pureOutputOnly ? '从儿格' : '从势格';
   const status: '条件成立' | '存在反证' | '假从候选（印根受日支冲破）' = eligible
     ? '条件成立'
     : brokenSealFakeFollow
@@ -101,11 +106,11 @@ export function buildExtremePattern(pillars: Pillars, strength: ReturnType<typeo
   return { candidate, ...(specializedName ? { specializedName } : {}), status, strengthStatus: strength.status, commanderStem, commanderGod, commanderSatisfied, competingStructure,
     direct, residual, sameFormations, oppositeFormations, opposingDirect, opposingResidual, residualPositions, forceSatisfied, pure, categoryFacts, categories,
     ...(fakeFollowHint ? { fakeFollowHint } : {}),
-    limitation: '按当前极强极弱及明干、本气、中余气和成势条件模型裁定；未成立时归回普通正格，综合调候与用神见用神裁定层。' };
+    limitation: '按旺势或极弱条件及明干、本气、中余气和成势模型裁定；专旺允许食伤泄秀。综合调候与用神见用神裁定层。' };
 }
 
 export function formatExtremePattern(value: ReturnType<typeof buildExtremePattern>) {
-  if (!value) return '未进入极强或极弱条件。';
+  if (!value) return '未进入专旺、通用从格或假从的核验条件。';
   const facts = (items: typeof value.direct) => items.map((item) => `${names[item.position]}${item.source}${item.stem}${item.tenGod}`).join('、') || '无';
   const hintLine = value.fakeFollowHint ? `\n假从提示：${value.fakeFollowHint}。` : '';
   const displayName = value.specializedName ? `${value.candidate}（${value.specializedName}）` : value.candidate;

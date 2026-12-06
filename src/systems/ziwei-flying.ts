@@ -158,7 +158,7 @@ export function formatScopeFlyingHighlights(
 }
 
 export interface ThreeTierMutagenHit {
-  tier: '生年' | '大限' | '流年';
+  tier: '生年' | '大限' | '童限' | '流年';
   mutagen: '禄' | '权' | '科' | '忌';
   star: string;
   scopePalace?: string;
@@ -186,8 +186,11 @@ export function buildThreeTierMutagenOverlay(
   })[],
   decadalPlacements?: ReturnType<typeof locateScopeMutagens>,
   yearlyPlacements?: ReturnType<typeof locateScopeMutagens>,
+  decadalTierLabel: '大限' | '童限' = '大限',
 ): ThreeTierOverlayItem[] {
   if (palaces.length !== 12) return [];
+  const palacesByIndex = new Map(palaces.map((palace) => [palace.index, palace]));
+  const orderedPalaces = [...palaces].sort((a, b) => a.index - b.index);
   const buckets = new Map<number, ThreeTierMutagenHit[]>();
   const addHit = (idx: number, hit: ThreeTierMutagenHit) => {
     const arr = buckets.get(idx) ?? [];
@@ -202,7 +205,7 @@ export function buildThreeTierMutagenOverlay(
       }
     }
   }
-  const scopes = [['大限', decadalPlacements], ['流年', yearlyPlacements]] as const;
+  const scopes = [[decadalTierLabel, decadalPlacements], ['流年', yearlyPlacements]] as const;
   for (const [tier, placements] of scopes) {
     for (const { targetIndex, mutagen, star, scopePalace } of placements ?? []) {
       addHit(targetIndex, { tier, mutagen, star, scopePalace });
@@ -222,10 +225,11 @@ export function buildThreeTierMutagenOverlay(
     oppositeNatalPalace: opposite.name, kind, label, hits, detail,
   });
 
-  for (const palace of palaces) {
+  for (const palace of orderedPalaces) {
     const hits = buckets.get(palace.index) ?? [];
     if (hits.length < 2) continue;
-    const opposite = palaces[(palace.index + 6) % 12]!;
+    const opposite = palacesByIndex.get((palace.index + 6) % 12);
+    if (!opposite) continue;
     const lu = hits.filter(({ mutagen }) => mutagen === '禄');
     const ji = hits.filter(({ mutagen }) => mutagen === '忌');
     const authority = hits.filter(({ mutagen }) => mutagen === '权' || mutagen === '科');
@@ -249,9 +253,10 @@ export function buildThreeTierMutagenOverlay(
   }
 
   const jiAt = (palace: NatalPalace) => (buckets.get(palace.index) ?? []).filter(({ mutagen }) => mutagen === '忌');
-  for (const palace of palaces) {
+  for (const palace of orderedPalaces) {
     if (palace.index >= 6) continue;
-    const opposite = palaces[palace.index + 6]!;
+    const opposite = palacesByIndex.get(palace.index + 6);
+    if (!opposite) continue;
     const local = jiAt(palace), other = jiAt(opposite);
     const combined = [...local, ...other];
     if (local.length && other.length && tiers(combined) >= 2) emit(palace, opposite, 'multi-ji', '对宫双忌对冲', combined,
@@ -282,15 +287,18 @@ export function buildZiweiStructureHighlights(
   })[],
 ): string {
   if (palaces.length !== 12) return '';
-  const core = palaces.filter((palace) => CORE_ZIWEI_PALACES.has(palace.name) || palace.isBodyPalace);
+  const palacesByIndex = new Map(palaces.map((palace) => [palace.index, palace]));
+  const core = palaces.filter((palace) => CORE_ZIWEI_PALACES.has(palace.name) || palace.isBodyPalace)
+    .sort((a, b) => a.index - b.index);
   const allStarNames = (p: (typeof palaces)[number]) =>
     new Set([...p.majorStars, ...p.minorStars, ...(p.adjectiveStars ?? [])].map(({ name }) => name));
   const hasMutagen = (p: (typeof palaces)[number], mutagen: string) =>
     [...p.majorStars, ...p.minorStars].some((star) => star.mutagen === mutagen);
   const tag = (p: (typeof palaces)[number]) => p.isBodyPalace ? `${p.name}(身)` : p.name;
 
-  const emptyBorrows = core.filter((p) => !p.majorStars.length).map((p) => {
-    const opposite = palaces[(p.index + 6) % 12]!;
+  const emptyBorrows = core.filter((p) => !p.majorStars.length).flatMap((p) => {
+    const opposite = palacesByIndex.get((p.index + 6) % 12);
+    if (!opposite) return [];
     const borrowed = opposite.majorStars.map(({ name, brightness, mutagen }) =>
       `${name}${brightness === '不' ? '不得' : brightness ?? ''}${mutagen ? `·化${mutagen}` : ''}`).join('、') || '无主星';
     const names = allStarNames(p);
@@ -309,8 +317,9 @@ export function buildZiweiStructureHighlights(
   ];
   const flankingHits: string[] = [];
   for (const p of core) {
-    const prev = palaces[(p.index + 11) % 12]!;
-    const next = palaces[(p.index + 1) % 12]!;
+    const prev = palacesByIndex.get((p.index + 11) % 12);
+    const next = palacesByIndex.get((p.index + 1) % 12);
+    if (!prev || !next) continue;
     const prevSet = allStarNames(prev);
     const nextSet = allStarNames(next);
     const label = tag(p);
@@ -319,8 +328,18 @@ export function buildZiweiStructureHighlights(
         (prevSet.has(spec.a) && nextSet.has(spec.b)) ||
         (prevSet.has(spec.b) && nextSet.has(spec.a));
       if (!hit) continue;
-      if (spec.label === '羊陀夹' && hasMutagen(p, '忌')) {
-        flankingHits.push(`羊陀夹忌（${label}坐生年化忌受邻宫羊陀夹制）`);
+      if (spec.label === '羊陀夹') {
+        const names = allStarNames(p);
+        const hasLocalSha = ['擎羊', '陀罗', '火星', '铃星', '地空', '地劫'].some((sha) => names.has(sha));
+        if (hasMutagen(p, '忌')) {
+          flankingHits.push(`羊陀夹忌（${label}坐生年化忌受邻宫羊陀夹制）`);
+        } else if (hasLocalSha) {
+          flankingHits.push(`羊陀夹煞（${label}见煞受邻宫羊陀夹制）`);
+        } else if (names.has('禄存')) {
+          flankingHits.push(`羊陀夹禄（${label}禄存守宫，护禄守成）`);
+        } else {
+          flankingHits.push(`${spec.label}${label}`);
+        }
       } else {
         flankingHits.push(`${spec.label}${label}`);
       }

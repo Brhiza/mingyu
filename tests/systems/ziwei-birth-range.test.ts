@@ -27,6 +27,8 @@ test('未知时辰覆盖当地整日，候选首中末与精确出生盘一致',
   const result = await checkEachSegment(source);
   const { candidates, source: coverage } = result.data.unknown;
   assert.equal(candidates.length, 13); assert.equal(coverage.excludedSeconds, 0);
+  assert.equal(coverage.timeStandard, 'civil');
+  assert.equal(Object.hasOwn(coverage, 'longitude'), false);
   assert.equal(candidates[0].startTimestamp, coverage.startTimestamp); assert.equal(candidates.at(-1).endTimestamp, coverage.endTimestamp);
   assert.equal(candidates.reduce((sum: number, item: any) => sum + item.endTimestamp - item.startTimestamp, 0), 86_400_000);
   for (let i = 1; i < candidates.length; i++) assert.equal(candidates[i - 1].endTimestamp, candidates[i].startTimestamp);
@@ -39,11 +41,43 @@ test('指定民用时辰结合真太阳时按变化秒拆分，并保留全部�
   const result = await checkEachSegment(input);
   assert.ok(result.data.unknown.candidates.length >= 2);
   assert.equal(result.data.unknown.source.excludedSeconds, 22 * 3600);
+  assert.equal(result.data.unknown.source.timeStandard, 'true-solar');
+  assert.equal(result.data.unknown.source.longitude, 87.6);
   assert.equal(result.data.unknown.candidates.reduce((sum: number, item: any) => sum + item.endTimestamp - item.startTimestamp, 0), 7200_000);
   assert.match(result.prompt.text, /运限：流年/);
   const selected = await calculate('ziwei', { ...input, prompt: { scope: 'yearly', candidateIndex: 1, topic: 'career-wealth' } });
   assert.match(selected.prompt.text, /出生候选 1/); assert.match(selected.prompt.text, /计算样本/); assert.match(selected.prompt.text, /事业财运/);
   await assert.rejects(() => calculate('ziwei', { ...input, prompt: { candidateIndex: 100 } }), /索引超出/);
+  const saved = JSON.parse(JSON.stringify(selected));
+  delete saved.data.unknown.source.timeStandard;
+  delete saved.data.unknown.source.longitude;
+  const legacy = await reprompt({ method: 'ziwei', result: saved, question: '接着问' });
+  assert.match(legacy.prompt.text, /出生候选 1/);
+  saved.data.unknown.source.timeStandard = 'true-solar';
+  saved.data.unknown.source.longitude = 90;
+  await assert.rejects(() => reprompt({ method: 'ziwei', result: saved, question: '接着问' }), /不一致/);
+});
+
+test('显式候选只要求参考时刻达到所选时段末秒，追问仍校验候选范围', async () => {
+  const input = {
+    ...source, birth: { ...birth, year: 2024, month: 2, day: 10 }, gender: 'male',
+    referenceTime: '2024-02-10T01:00:00+08:00', prompt: { candidateIndex: 0, scope: 'yearly' },
+  } as const;
+  const result = await calculate('ziwei', input);
+  const { candidates } = result.data.unknown;
+  assert.equal(candidates.length, 13);
+  assert.equal(candidates[0].endTimestamp, Date.parse(input.referenceTime));
+  assert.equal(candidates[0].chart.reference.utcTimestamp, Date.parse(input.referenceTime));
+  assert.equal(candidates[1].chart.reference, null);
+  assert.match(result.prompt.text, /出生候选 0/);
+  const saved = JSON.parse(JSON.stringify(result));
+  const followUp = await reprompt({ method: 'ziwei', result: saved, question: '接着问' });
+  assert.match(followUp.prompt.text, /出生候选 0/);
+  await assert.rejects(() => reprompt({ method: 'ziwei', result: saved, question: '换候选', prompt: { candidateIndex: 1 } }), /不得早于所选/);
+  const lastSecond = await calculate('ziwei', { ...input, referenceTime: '2024-02-10T00:59:59+08:00' });
+  assert.ok(lastSecond.data.unknown.candidates[0].chart.reference);
+  await assert.rejects(() => calculate('ziwei', { ...input, referenceTime: '2024-02-10T00:59:58+08:00' }), /不得早于所选/);
+  await assert.rejects(() => calculate('ziwei', { ...input, prompt: { scope: 'yearly' } }), /不得早于任一/);
 });
 
 test('夏令时跳时、回拨和指定偏移覆盖实际秒数', async () => {

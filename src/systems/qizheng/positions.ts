@@ -1,11 +1,13 @@
 import positionsData from './positions-tables.json';
 import { Astronomy, type Body } from '../astronomy/engine';
+import { inputError } from '../../core/domain-error-base';
 import {
   J2000_JD,
   normalizeDegrees as normalizeLongitude,
   signedDegreesDifference as signedAngle,
   timestampToJulianDay,
 } from '../astronomy/ephemeris';
+import { ziqiLongitude } from './ziqi';
 const { MakeTime, Rotation_EQJ_ECT, GeoMoon, RotateState, StateVector } = Astronomy;
 
 const JULIAN_CENTURY_DAYS = 36_525;
@@ -88,7 +90,7 @@ function planetLongitude(body: Body, time: ReturnType<typeof MakeTime>) {
 
 /** 周期搜索只读取指定星曜的黄经，避免为每次求根重复计算所有星体与逆行状态。 */
 export function sampleLongitudes(timestamp: number, names: readonly string[], options?: { nodeModel?: 'true' | 'mean' }, moonAt?: typeof GeoMoon) {
-  if (!Number.isFinite(timestamp)) throw new Error('星位计算时刻无效。');
+  if (!Number.isFinite(timestamp)) throw inputError('星位计算时刻无效。', 'birth');
   const wanted = new Set(names), result: Array<{ name: string; longitude: number }> = [];
   let time: ReturnType<typeof MakeTime> | undefined;
   for (const [name, body] of planets) if (wanted.has(name)) {
@@ -103,7 +105,7 @@ export function sampleLongitudes(timestamp: number, names: readonly string[], op
     if (wanted.has('计都(土余)')) result.push({ name: '计都(土余)', longitude: normalizeLongitude(node + 180) });
   }
   if (wanted.has('月孛(水余)')) result.push({ name: '月孛(水余)', longitude: moshierMeanLilithLongitude(timestamp) });
-  if (wanted.has('紫炁(木余)')) result.push({ name: '紫炁(木余)', longitude: normalizeLongitude(237.038993 + ((timestamp - Date.UTC(1995, 11, 31)) / 86_400_000) * (360 / 10227.1792)) });
+  if (wanted.has('紫炁(木余)')) result.push({ name: '紫炁(木余)', longitude: ziqiLongitude(timestamp) });
   if (result.length !== wanted.size) throw new Error('周期采样包含未知星曜。');
   return result;
 }
@@ -126,23 +128,26 @@ export function createPeriodLongitudeSampler() {
 
 /** 七政使用现代星历；月交点（支持真交点与平均交点）、平均月孛和紫炁分别标记来源。 */
 export function positionsAt(timestamp: number, options?: { nodeModel?: 'true' | 'mean' }) {
-  if (!Number.isFinite(timestamp)) throw new Error('星位计算时刻无效。');
+  if (!Number.isFinite(timestamp)) throw inputError('星位计算时刻无效。', 'birth');
   const center = MakeTime(new Date(timestamp));
   const before = MakeTime(new Date(timestamp - 432_000));
   const after = MakeTime(new Date(timestamp + 432_000));
   const regular = planets.map(([name, body, key]) => ({ name, kind: '七政' as const, key, longitude: normalizeLongitude(planetLongitude(body, center)),
-    retrograde: body === Astronomy.Body.Sun || body === Astronomy.Body.Moon ? false : signedAngle(planetLongitude(body, before), planetLongitude(body, after)) < 0,
+    retrograde: body === Astronomy.Body.Sun || body === Astronomy.Body.Moon ? false : signedAngle(planetLongitude(body, after), planetLongitude(body, before)) < 0,
     source: 'Astronomy Engine 地心视黄经', precision: '现代天文计算' as const }));
   const useMeanNode = options?.nodeModel === 'mean';
   const lilith = moshierMeanLilithLongitude(timestamp);
   const node = useMeanNode
     ? moshierMeanNodeLongitude(timestampToJulianDay(timestamp))
     : trueNodeLongitude(timestamp);
+  const nodeRetrograde = useMeanNode
+    ? true
+    : signedAngle(trueNodeLongitude(timestamp + 432_000), trueNodeLongitude(timestamp - 432_000)) < 0;
   const extra = [
-    { name: '罗睺(火余)', longitude: node, retrograde: undefined, source: useMeanNode ? 'Moshier 平均月交点' : 'Astronomy Engine 真月交点', precision: '现代天文计算' as const },
-    { name: '计都(土余)', longitude: normalizeLongitude(node + 180), retrograde: undefined, source: useMeanNode ? '平均月交点对宫' : '真月交点对宫', precision: '现代天文计算' as const },
-    { name: '月孛(水余)', longitude: lilith, retrograde: signedAngle(moshierMeanLilithLongitude(timestamp - 86_400_000), moshierMeanLilithLongitude(timestamp + 86_400_000)) < 0, source: 'Moshier 平均月孛模型', precision: '现代天文计算' as const },
-    { name: '紫炁(木余)', longitude: normalizeLongitude(237.038993 + ((timestamp - Date.UTC(1995, 11, 31)) / 86_400_000) * (360 / 10227.1792)), retrograde: false, source: '《七政算内篇》紫炁均速模型', precision: '传统均速模型' as const },
+    { name: '罗睺(火余)', longitude: node, retrograde: nodeRetrograde, source: useMeanNode ? 'Moshier 平均月交点' : 'Astronomy Engine 真月交点', precision: '现代天文计算' as const },
+    { name: '计都(土余)', longitude: normalizeLongitude(node + 180), retrograde: nodeRetrograde, source: useMeanNode ? '平均月交点对宫' : '真月交点对宫', precision: '现代天文计算' as const },
+    { name: '月孛(水余)', longitude: lilith, retrograde: signedAngle(moshierMeanLilithLongitude(timestamp + 86_400_000), moshierMeanLilithLongitude(timestamp - 86_400_000)) < 0, source: 'Moshier 平均月孛模型', precision: '现代天文计算' as const },
+    { name: '紫炁(木余)', longitude: ziqiLongitude(timestamp), retrograde: false, source: '《七政算内篇》紫炁均速模型', precision: '传统均速模型' as const },
   ].map((item) => ({ ...item, kind: '四余' as const, key: null }));
   return [...regular, ...extra];
 }
@@ -150,14 +155,17 @@ export function positionsAt(timestamp: number, options?: { nodeModel?: 'true' | 
 /** 计算出生地地平真上升点（Ascendant）视黄经。 */
 export function ascendantLongitude(timestamp: number, latitude: number, longitude: number): number {
   if (!Number.isFinite(latitude) || Math.abs(latitude) >= 90) {
-    throw new Error('计算地平真上升点（ASC）不支持南北极点（|纬度| >= 90°）。');
+    throw inputError('计算地平真上升点（ASC）不支持南北极点（|纬度| >= 90°）。', 'birth.latitude');
   }
   const time = MakeTime(new Date(timestamp));
   const gst = Astronomy.SiderealTime(time);
   const ramc = normalizeLongitude(gst * 15 + longitude) * (Math.PI / 180);
   const eps = Astronomy.e_tilt(time).tobl * (Math.PI / 180);
   const phi = latitude * (Math.PI / 180);
-  const intersection = Math.atan2(Math.cos(ramc), -(Math.sin(eps) * Math.tan(phi) + Math.cos(eps) * Math.sin(ramc)));
+  const x = Math.cos(phi) * Math.cos(ramc);
+  const y = Math.cos(phi) * Math.sin(ramc) * Math.cos(eps) + Math.sin(phi) * Math.sin(eps);
+  if (Math.hypot(x, y) < 1e-12) throw new Error('黄道与地平重合，无法确定地平真上升点（ASC）。');
+  const intersection = Math.atan2(x, -y);
   // Dot the equatorial intersection vector with the local east direction.
   const east = -Math.sin(ramc) * Math.cos(intersection) + Math.cos(ramc) * Math.sin(intersection) * Math.cos(eps);
   return normalizeLongitude((intersection + (east < 0 ? Math.PI : 0)) * (180 / Math.PI));

@@ -1,14 +1,14 @@
 import tables from './bazhai/data/prompt.json';
 import type { z } from 'zod';
 import type { bazhaiInput } from '../schemas/index';
-import { sameJsonValue } from '../core/json-value';
+import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
 import { formatSchoolGuidance, type SchoolGuidanceEntry } from '../prompt/prompt-selection';
 import { selectBazhaiClassics } from './classics/fengshui';
 import { formatClassicExcerpts } from './classics/types';
 import { evaluateBazhaiSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
 import { buildMethodSituationDigest } from './situation-digest';
 import { describeMountain, measureSitDirection } from './compass';
-import { bazhaiPalaces, bazhaiStarGuidance, birthYearCandidates, compareMingHouse, guaGroup, mingGuaForYear, starPalaceRelations, trigramProfiles } from './bazhai/foundation';
+import { bazhaiPalaces, bazhaiStarGuidance, birthYearCandidates, compareMingHouse, guaGroup, mingGuaForYear, selectBazhaiFocusStars, starPalaceRelations, trigramProfiles } from './bazhai/foundation';
 
 type Input = z.infer<typeof bazhaiInput>;
 type Source = Pick<Input, 'person' | 'house'>;
@@ -43,7 +43,7 @@ function buildBazhaiPatternRelations(data: Data): string {
       .filter((x) => luckyLabels.has(x.label) && (x.relation === '宫生星' || x.relation === '星与宫比和' || x.label === '伏位'))
       .map((x) => `${x.direction}（${x.label}${x.starElement}/${x.gua}宫${x.palaceElement}·${x.label === '伏位' && x.relation === '宫克星' ? '名虽木克实作本宫归位纯气' : x.relation}）`);
     const luckyChecked = entry.items
-      .filter((x) => luckyLabels.has(x.label) && x.label !== '伏位' && (x.relation === '宫克星' || x.relation === '星克宫'))
+      .filter((x) => luckyLabels.has(x.label) && x.label !== '伏位' && (x.relation === '宫克星' || x.relation === '星克宫' || x.relation === '星生宫'))
       .map((x) => `${x.direction}（${x.label}${x.starElement}/${x.gua}宫${x.palaceElement}·${x.relation}）`);
     const badChecked = entry.items
       .filter((x) => !luckyLabels.has(x.label) && x.relation === '宫克星')
@@ -88,22 +88,11 @@ function render(data: Data, question: string, options?: Input['prompt']) {
   const northRefLabel: Record<string, string> = tables.northRefLabel;
   const measurement = data.measurement ? `读数${data.measurement.input.degree}°（${data.measurement.reading === 'sit' ? '坐山' : '大门朝屋内（仅正中同轴门等同坐山，旁开大门须改测宅体坐向）'}）；${northRefLabel[String(data.measurement.input.northReference)] ?? `基准${data.measurement.input.northReference}`}；修正后${data.measurement.correctedDegree}°；误差±${data.measurement.input.uncertaintyDegrees}°；${data.measurement.stability}。${data.measurement.warnings.join('；')}` : data.houses.length ? '按用户指定坐山。' : '未提供住宅坐山，无法比较命宅。';
   const schools = formatSchoolGuidance(options?.schools, schoolGuidance);
-  const bazhaiFocusStars = (() => {
-    const out: string[] = [];
-    for (const comp of data.comparisons) {
-      for (const dir of comp.directions) {
-        if (dir.ming === '生气' || dir.house === '生气' || dir.ming === '绝命' || dir.house === '绝命') {
-          out.push(dir.ming, dir.house);
-        } else if (comp.match !== '同组' && dir.mingLuck !== dir.houseLuck && out.length < 6) {
-          out.push(dir.ming, dir.house);
-        }
-      }
-    }
-    if (!out.length) {
-      out.push('生气', '延年', '天医', '绝命');
-    }
-    return [...new Set(out)].slice(0, 4);
-  })();
+  const bazhaiFocusStars = selectBazhaiFocusStars(data.comparisons, {
+    includeMismatchPair: true,
+    limit: 4,
+    fallback: ['生气', '延年', '天医', '绝命'],
+  });
   const classics = options?.includeClassics
     ? formatClassicExcerpts(
         selectBazhaiClassics(bazhaiFocusStars, {
@@ -153,6 +142,6 @@ export function bazhai(input: Input) {
 }
 export function promptForSavedBazhai(data: unknown, source: Source, question: string, options?: Input['prompt']) {
   const expected = calculateData(source);
-  if (!sameJsonValue(data, expected)) throw new Error('八宅结果与输入资料不一致。');
+  assertSavedSnapshotMatch(data, expected, '八宅结果与输入资料不一致。');
   return render(expected, question, options);
 }

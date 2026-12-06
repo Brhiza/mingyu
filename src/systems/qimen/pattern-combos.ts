@@ -1,5 +1,6 @@
 import catalog from './data/pattern-combos-catalog.json';
 import namedRules from './data/combo-names.json';
+import { stemPressureRules } from './data/combo-lookups.json';
 import { matchRules } from '../shared/declarative';
 import { pushBoardCombos } from './combo-board';
 import { pushStrategicDirectionCombos, pushXingDeKaiHeCombo } from './combo-directions';
@@ -7,6 +8,7 @@ import { emit, type ComboRuleName } from './combo-matcher';
 // 复合格局根据同一盘面和经典格局命中，不生成旧版内部评分。
 import type { QimenBranchPalace, QimenJiuGongGe } from './types';
 import type { ClassicPattern } from './classic-patterns';
+import { getTianPanStems, inspectQimenPalaceObstructions } from './palace';
 import { indexQimenPalaces, type QimenPalaceIndex } from './palace-index';
 
 const auspiciousDoors = new Set(catalog.auspiciousDoors);
@@ -116,6 +118,7 @@ function pushPalaceCombos(ctx: IndexedComboContext, out: QimenPatternCombo[]): v
 }
 
 type PatternGroups = Map<string, ClassicPattern[]>;
+const nineEscapes = new Set(['天遁', '地遁', '人遁', '神遁', '鬼遁', '风遁', '云遁', '龙遁', '虎遁']);
 const returnPatterns = new Set(catalog.returnPatterns);
 const yunvPatterns = new Set(catalog.yunvPatterns);
 
@@ -132,9 +135,9 @@ function indexClassicPatterns(patterns: readonly ClassicPattern[]) {
   for (const pattern of patterns) {
     const { name, palace, tone } = pattern;
     names.add(name);
-    const dun = name.endsWith('遁');
-    if (dun || returnPatterns.has(name)) dunAndReturn.push(name);
-    if (dun && tone === 'good') hasGoodDun = true;
+    const goodDun = nineEscapes.has(name) && tone === 'good';
+    if (goodDun || returnPatterns.has(name)) dunAndReturn.push(name);
+    if (goodDun) hasGoodDun = true;
     if (yunvPatterns.has(name)) yunvAndDun.push(name);
     if (name.endsWith('奇得使')) deShi.push(pattern);
     if (tone === 'bad') {
@@ -258,6 +261,38 @@ function pushNamedCombos(ctx: IndexedComboContext, out: QimenPatternCombo[]): vo
   }
 }
 
+const stemPressureByName: Partial<Record<string, { palaces: number[] }>> = stemPressureRules;
+
+function qualifyAuspiciousCombo(combo: QimenPatternCombo, ctx: IndexedComboContext): QimenPatternCombo {
+  if (combo.tone !== 'super-good') return combo;
+  const { byGong, byDoor, byGod, byStar } = ctx.palaces;
+  const participants = combo.palace !== undefined ? [byGong[combo.palace]]
+    : combo.key === 'combo:sanShengDi' ? [ctx.zhiFu ? byStar[ctx.zhiFu] : undefined, byGod.九天, byDoor.生门]
+    : combo.sources.flatMap((name) => (ctx.patterns.byName.get(name) ?? []).map((pattern) => getPalace(ctx.palaces, pattern.palace)));
+
+  const restraints: string[] = [];
+  for (const palace of new Set(participants)) {
+    if (!palace) continue;
+    const { gong, name } = palace;
+    const { doorPressure, punishments, tombs } = inspectQimenPalaceObstructions(palace);
+    const facts = new Set((ctx.patterns.byPalace.get(gong) ?? []).filter(({ tone }) => tone === 'bad').map((pattern) => pattern.name));
+    if (doorPressure || ctx.patternTags?.some((tag) => isMenPoTagForPalace(tag, palace))) facts.add('门迫');
+    for (const stem of punishments) facts.add(`${stem}击刑`);
+    for (const { stem } of tombs) {
+      const label = stem === '乙' ? '日奇' : stem === '丙' ? '月奇' : stem === '丁' ? '星奇' : stem;
+      facts.add(`${label}入墓`);
+    }
+    for (const stem of getTianPanStems(palace)) {
+      if (stemPressureByName[stem]?.palaces.includes(gong)) facts.add(`奇仪受制（${stem}）`);
+    }
+    if (ctx.voidPalaces?.some((item) => item.palace === gong)) facts.add('旬空');
+    if (facts.size) restraints.push(`${name}同宫见${[...facts].join('、')}`);
+  }
+  if (!restraints.length) return combo;
+  return { ...combo, tone: 'mixed', summary: `${combo.summary}${restraints.join('；')}，叠加吉意受制。`,
+    sources: [...combo.sources, ...restraints] };
+}
+
 export function detectQimenPatternCombos(context: PatternComboContext, palaces = indexQimenPalaces(context.jiuGongGe)): QimenPatternCombo[] {
   const ctx = { ...context, palaces, patterns: indexClassicPatterns(context.classicPatterns ?? []) };
   const out: QimenPatternCombo[] = [];
@@ -272,5 +307,5 @@ export function detectQimenPatternCombos(context: PatternComboContext, palaces =
     if (seen.has(combo.key)) return false;
     seen.add(combo.key);
     return true;
-  });
+  }).map((combo) => qualifyAuspiciousCombo(combo, ctx));
 }

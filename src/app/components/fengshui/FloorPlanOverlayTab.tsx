@@ -48,7 +48,8 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
   const palaceByDir = React.useMemo(() => new Map(snapshot.palaces.map((p) => [p.direction, p])), [snapshot.palaces]);
   const markerReports = React.useMemo(() => evaluateFloorPlanMarkers(profile, snapshot), [profile, snapshot]);
   const markerReportMap = React.useMemo(() => new Map(markerReports.map((r) => [r.marker.id, r])), [markerReports]);
-  const annualSha = React.useMemo(() => computeAnnualFengShuiSha(profile.flowYear), [profile.flowYear]);
+  const flowYear = snapshot.rawResidentialResult.data.xuankong?.flow?.year.year ?? profile.flowYear;
+  const annualSha = React.useMemo(() => computeAnnualFengShuiSha(flowYear), [flowYear]);
   const promptText = React.useMemo(() => buildComprehensiveFengShuiPrompt(profile, snapshot, annualSha, markerReports),
     [profile, snapshot, annualSha, markerReports]);
 

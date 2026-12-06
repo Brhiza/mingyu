@@ -10,7 +10,8 @@ import {
   createDefaultPersonalCase, deleteDivinationRecord, ensureDivinationHistoryReady, importDivinationRecords,
   loadDivinationRecordResult, loadDivinationRecordResultAtRevision, saveDivinationRecord, savePersonalCase, togglePersonalCasePin, upsertCompatibilityRecord,
 } from '../../src/web/workspace/cases-store';
-import { COMPATIBILITY_RECORDS_STORAGE_KEY, DIVINATION_RECORDS_STORAGE_KEY, encodeBackupPayload, MAX_COMPATIBILITY_RECORDS, PERSONAL_CASES_STORAGE_KEY } from '../../src/web/workspace/history-codec';
+import { COMPATIBILITY_RECORDS_STORAGE_KEY, DIVINATION_RECORDS_STORAGE_KEY, MAX_COMPATIBILITY_RECORDS, PERSONAL_CASES_STORAGE_KEY } from '../../src/web/workspace/case-codec';
+import { encodeBackupPayload } from '../../src/web/workspace/workspace-migrations';
 import { buildLocalDataBackupAsync, importLocalDataBackupAsync } from '../../src/web/workspace/data-backup';
 import {
   activateWebAiProfile, getActiveWebAiProfileId, loadWebAiProfiles, readWebAiConfig, saveWebAiProfile, WEB_AI_STORAGE_KEYS, writeWebAiConfig,
@@ -21,10 +22,10 @@ import {
 } from '../../src/web/web-agent-storage';
 import { createDefaultHouseProfile, loadHouseProfilesStore, openImageDatabase, PROFILES_STORAGE_KEY, saveHouseProfilesStore } from '../../src/app/components/fengshui/fengshui-store';
 import { buildFortuneCacheKey, readCachedHomeFortunePreview } from '../../src/app/hooks/fortune-cache';
-import { DAILY_HEXAGRAM_STORAGE_KEY, writeTodayDailyHexagram } from '../../src/app/components/fortune/fortune-storage';
+import { DAILY_HEXAGRAM_STORAGE_KEY, writeTodayDailyHexagram } from '../../src/web/workspace/fortune-storage';
 import {
   removeStoredSingleReading, saveStoredSingleReading, SINGLE_READINGS_STORAGE_KEY,
-} from '../../src/app/components/single-reading-storage';
+} from '../../src/web/workspace/single-reading-storage';
 import { loadExternalAiQuickJumpSettings, saveExternalAiQuickJumpSettings } from '../../src/web/external-ai-share';
 import {
   loadLocalRouterPreferences, recordLocalRouterMethodChoice, ROUTER_METHOD_COUNTS_KEY, ROUTER_SETTINGS_STORAGE_KEY,
@@ -171,7 +172,7 @@ test('历史读写遇到关闭连接最多重开一次，配对读取校验双�
   assert.equal(flags.opened, 3);
 });
 
-test('显式删除落双表事务，旧镜像、自动保存和显式导入都不能复活同一 ID', async (t) => {
+test('显式删除落双表事务，旧镜像迁移、自动保存和显式导入都不能复活同一 ID', async (t) => {
   const { storage } = memoryStorage(t);
   const { metadata, originals } = memoryHistoryDb(t);
   const row = { ...record('removed'), result: plot };
@@ -187,20 +188,18 @@ test('显式删除落双表事务，旧镜像、自动保存和显式导入都�
   assert.equal((await buildLocalDataBackupAsync(storage)).historyWithoutOriginal, 0);
 });
 
-test('数据库打开失败时只清理已确认本地独有的记录，JSON 编码错误保留原盘', async (t) => {
+test('数据库打开失败时拒绝保存和删除而不写脏镜像，JSON 编码错误保留原盘', async (t) => {
   const { storage } = memoryStorage(t);
   const local = await saveDivinationRecord({ ...record('local'), result: plot });
   assert.ok(local);
-  const mirrored = { ...record('mirrored'), mirrored: true };
-  const rows = JSON.parse(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY)!);
-  storage.setItem(DIVINATION_RECORDS_STORAGE_KEY, JSON.stringify([...rows, mirrored]));
+  const before = storage.getItem(DIVINATION_RECORDS_STORAGE_KEY);
   setGlobal(t, 'indexedDB', { open() { throw new DOMException('denied', 'SecurityError'); } });
-  assert.deepEqual((await deleteDivinationRecord(local.id)).map(({ id }) => id), ['mirrored']);
-  assert.deepEqual((await deleteDivinationRecord(mirrored.id)).map(({ id }) => id), ['mirrored']);
+  assert.deepEqual((await deleteDivinationRecord(local.id)).map(({ id }) => id), ['local']);
   const cyclic: { data?: unknown } = {};
   cyclic.data = cyclic;
   assert.equal(await saveDivinationRecord({ ...record('cycle'), result: cyclic }), null);
-  assert.equal(await saveDivinationRecord({ ...record('local'), result: plot }), null);
+  assert.equal(await saveDivinationRecord({ ...record('after-error'), result: plot }), null);
+  assert.equal(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY), before);
 });
 
 test('备份预检失败和历史事务失败都发生在档案或设置落盘前', async (t) => {
@@ -325,7 +324,6 @@ test('置顶不改变运势指纹，受限存储安全降级，偏好计数可�
   const stable = buildFortuneCacheKey(params);
   assert.equal(stable, buildFortuneCacheKey({ ...params, selectedCase: { ...person, updatedAt: version, pinned: true } }));
   assert.notEqual(stable, buildFortuneCacheKey({ ...params, selectedCase: { ...person, day: '12' } }));
-  assert.notEqual(stable, buildFortuneCacheKey(params, person.updatedAt));
 
   Object.defineProperty(browser, 'localStorage', { configurable: true, get() { throw new DOMException('denied', 'SecurityError'); } });
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');

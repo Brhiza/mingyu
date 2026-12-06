@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { isCompleteOfflineCore, isOfflineManifestItem } from '../../src/web/offline-manifest-rules.ts';
+import { isCompleteOfflineCore, isOfflineManifestItem } from '../../src/lib/offline-manifest-rules.ts';
 import { asteroidAssets } from '../asteroid-version.mjs';
 import { characterVersion } from '../character-version.mjs';
 import { qizhengPeriodAssets } from '../qizheng-period-version.mjs';

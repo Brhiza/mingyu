@@ -1,8 +1,9 @@
 import tables from './evidence-data.json';
 // Facts are derived only from a freshly calculated chart. Saved charts are checked before this runs.
-import { getJinkouPosition, relationPairs } from './utils';
+import { formatJinkoujueMainLine, formatJinkoujuePositionPromptText, getJinkouPosition, relationPairs } from './utils';
 import { getXunHead } from '../ganzhi-foundation';
 import type { JinkoujueData, JinkoujueFourPosition, JinkoujueMovement } from './types';
+import { getJinkoujueUseMonthState } from './chart';
 
 interface EvidenceText<Limitation extends string> {
   key: string;
@@ -45,7 +46,7 @@ export interface JinkoujueFocusFact extends JinkoujueFocus, EvidenceText<"焦点
 
 export interface JinkoujueCounterEvidenceFact extends EvidenceText<"反证只表示当前四位存在空亡、休囚死或受克条件；不得把单项反证直接写成现实失败或灾祸"> {
   ownerKey: string;
-  type: '旬空' | '四大空亡' | '月令限制' | '受克' | '主证受限';
+  type: '旬空' | '四大空亡' | '月令限制' | '月破' | '受克' | '主证受限';
   status: '已触发';
   detail: string;
 }
@@ -86,14 +87,19 @@ export function formatJinkoujueUseLine(data: JinkoujueData, fourGreatVoid: Retur
   const position = getJinkouPosition(data.positions, data.yinYangUse.usePosition)!;
   const dayVoidText = position.isVoid ? '落日旬空' : '未落日旬空';
   const fourGreatVoidText = fourGreatVoid.usePositionIsVoid ? `落四大空亡（${fourGreatVoid.voidElement}）` : '未落四大空亡';
-  const explicit = `${position.promptText.replace(/；(?:旬空|不空)$/u, '')}；${dayVoidText}；${fourGreatVoidText}`;
-  return data.mainLine.replace(`取${position.promptText}为用`, () => `取${explicit}为用`);
+  const explicit = formatJinkoujuePositionPromptText(position, {
+    voidTextOverride: `${dayVoidText}；${fourGreatVoidText}`,
+  });
+  return formatJinkoujueMainLine(data.yinYangUse.rule, explicit, data.positions, data.movements);
 }
 
 export function analyzeJinkoujueEvidence(data: JinkoujueData) {
   const fourGreatVoid = analyzeFourGreatVoid(data);
   const mainLine = formatJinkoujueUseLine(data, fourGreatVoid);
   const { diFen, jiangShen, guiShen, renYuan } = data.positions;
+  const usePosition = getJinkouPosition(data.positions, data.yinYangUse.usePosition)!;
+  const useMonthState = getJinkoujueUseMonthState(usePosition, data.ganzhi.month[1]);
+  const { monthBranch, branch: useBranch, isMonthBreak } = useMonthState;
   const positions = [diFen, jiangShen, guiShen, renYuan].map(buildPositionFact);
   const pairs = relationPairs.map(([key, id, from, to]) => ({
     id, from, to, relation: data.relations[key],
@@ -151,10 +157,13 @@ export function analyzeJinkoujueEvidence(data: JinkoujueData) {
     counter(`ke:${target}:${source}`, target, '受克', `${target}受${source}克`,
       '《六壬神课金口诀古本》“干类、神类、将类、方类”');
   }
-  const usePosition = getJinkouPosition(data.positions, data.yinYangUse.usePosition);
+  if (isMonthBreak) {
+    const monthBreakText = `用爻${usePosition.name}${useBranch}与月建${monthBranch}相冲，落月破`;
+    counter(`month-break:${usePosition.name}`, usePosition.name, '月破', monthBreakText, '《六壬神课金口诀古本·月破休囚》');
+  }
   const useKey = `jinkoujue:position:${data.yinYangUse.usePosition}`;
   const mainPositionConstrained =
-    fourGreatVoid.usePositionIsVoid || Boolean(usePosition?.constraints.length) ||
+    fourGreatVoid.usePositionIsVoid || isMonthBreak || Boolean(usePosition.constraints.length) ||
     counterEvidenceFacts.some((fact) => fact.type === '受克' && fact.ownerKey === useKey);
   const summaryFact: JinkoujueEvidenceSummaryFact = {
     key: 'jinkoujue:evidence-summary',
@@ -186,5 +195,5 @@ export function analyzeJinkoujueEvidence(data: JinkoujueData) {
       '计算事实只证明地分、月将、贵神、遁干与发用如何形成当前课体；不证明现实结论' as const,
   };
 
-  return { key: 'jinkoujue:evidence' as const, status: '已计算' as const, mainLine, calculationFact, positions, relations, movementFacts, focusFacts, counterEvidenceFacts, summaryFact, fourGreatVoid };
+  return { key: 'jinkoujue:evidence' as const, status: '已计算' as const, mainLine, calculationFact, positions, relations, movementFacts, focusFacts, counterEvidenceFacts, summaryFact, fourGreatVoid, useMonthState };
 }

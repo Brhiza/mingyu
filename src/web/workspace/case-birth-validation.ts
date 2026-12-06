@@ -1,6 +1,6 @@
 import { getHistoricalTimezoneOffsetAt, listCivilTimeCandidates, resolveCivilTime, validateCivilDate } from '../../systems/shared/civil-time';
 import { assertUnambiguousLunarBirthDate, lunarBirthCivilDate, lunarBirthMonthLength } from '../../systems/lunar-birth-date';
-import { enrichPlaceCoordinates, hasInvalidCaseTimeZone, normalizeTimeIndex, type PersonalCase, type TimeReverseBirthRange } from './history-codec';
+import { enrichPlaceCoordinates, hasInvalidCaseTimeZone, normalizeTimeIndex, type PersonalCase, type TimeReverseBirthRange } from './case-codec';
 
 export interface ValidatePersonalCaseOptions {
   label?: string;
@@ -49,7 +49,7 @@ export function validatePersonalCaseCivilClock(person: Partial<PersonalCase>): V
   const { timeZoneId, timezone } = enrichPlaceCoordinates(person);
   try {
     const ymd = { year: Number(person.year), month: Number(person.month), day: Number(person.day) };
-    const civilDate = (person.calendar ?? person.dateType) === 'lunar'
+    const civilDate = person.calendar === 'lunar'
       ? lunarBirthCivilDate(ymd.year, ymd.month, ymd.day, Boolean(person.isLeapMonth)) : ymd;
     const local = { ...civilDate, ...clock };
     if (timeZoneId) {
@@ -86,7 +86,7 @@ export function validatePersonalBirthDate(person: Partial<PersonalCase>, label =
     return { ok: false, message: `${label}日期需在 1–31 之间` };
   }
 
-  const calendar = (person.calendar ?? person.dateType) === 'lunar' ? 'lunar' : 'solar';
+  const calendar = person.calendar === 'lunar' ? 'lunar' : 'solar';
   const isLeapMonth = calendar === 'lunar' && Boolean(person.isLeapMonth);
   try {
     if (calendar === 'lunar') {

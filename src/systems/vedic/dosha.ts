@@ -1,17 +1,17 @@
 import doshaData from './dosha-tables.json';
-import { normalizeDegrees as normalizeDeg, zodiacSignIndex as signOf } from '../astronomy/circle-math';
+import { normalizeDegrees as normalizeDeg, shortestArcDegrees, zodiacSignIndex as signOf } from '../astronomy/circle-math';
 import { timestampToJulianDay } from '../astronomy/ephemeris';
+import { parseIsoTimestamp } from '../shared/fixed-offset-time';
 import type { Zodiac } from 'caelus';
 import { embeddedEphemeris } from '../astrology/ephemeris';
 import { ASHTAKAVARGA_PLANETS, type calculateAshtakavarga } from './ashtakavarga';
-import { GRAHA_DIGNITY_RULES, RASHIS, type GrahaKey, type NodeModel } from './constants';
+import { GRAHA_DIGNITY_RULES, KENDRAS, RASHIS, type GrahaKey, type NodeModel } from './constants';
 import { normalizeVedicReferenceTime } from './ephemeris-range';
 
 type NatalGrahas = Record<GrahaKey, { signIndex: number; lon: number; isCombust?: boolean }>;
 
 const MANGALIK_WEIGHTS: Readonly<Partial<Record<number, number>>> = doshaData.MANGALIK_WEIGHTS as Readonly<Partial<Record<number, number>>>;
 const MARS_HOUSE_EXEMPTIONS: Readonly<Partial<Record<number, readonly number[]>>> = doshaData.MARS_HOUSE_EXEMPTIONS as Readonly<Partial<Record<number, readonly number[]>>>;
-const KENDRAS = [1, 4, 7, 10];
 const JUPITER_ASPECTS = [1, 5, 7, 9];
 const SATURN_ASPECTS = [1, 3, 7, 10];
 const SATURN_VEDHA: Readonly<Partial<Record<number, number>>> = doshaData.SATURN_VEDHA as Readonly<Partial<Record<number, number>>>;
@@ -125,7 +125,7 @@ export function evaluateKalaSarpa(
   const ketuHouse = (rahuHouse + 5) % 12 + 1;
   const deltas = ASHTAKAVARGA_PLANETS.map((planet) => {
     const delta = normalizeDeg(longitudes[planet] - rahuLon);
-    const axisDistance = Math.min(delta, 360 - delta, Math.abs(delta - 180));
+    const axisDistance = Math.min(shortestArcDegrees(delta, 0), Math.abs(delta - 180));
     return { planet, delta, axisDistance };
   });
   const axisConjunctPlanets = deltas
@@ -181,7 +181,7 @@ export function evaluateGochara(
   const referenceTime = normalizeVedicReferenceTime(
     options.referenceTime ?? options.currentTime ?? Date.now()
   );
-  const targetJd = timestampToJulianDay(Date.parse(referenceTime));
+  const targetJd = timestampToJulianDay(parseIsoTimestamp(referenceTime));
   const zodiac = options.zodiac ?? 'sidereal:lahiri';
   const moonSign = grahas.moon.signIndex;
   const node = options.nodeModel === 'mean' ? 'mean_node' : 'true_node';

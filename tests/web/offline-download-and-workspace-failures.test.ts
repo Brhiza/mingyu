@@ -17,7 +17,7 @@ import {
   loadAssetManifest, validateRemoteAssetManifest, warmAssetPackageInBackground,
 } from '../../src/web/remote-assets';
 import { getPersonalCaseById, loadTemporaryCase, savePersonalCase, saveTemporaryCase, setActiveCaseId } from '../../src/web/workspace/cases-store';
-import { DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/history-codec';
+import { DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/case-codec';
 import { computeTimeReverseCandidates, createEmptyTimeReverseDraft } from '../../src/web/workspace/time-reverse';
 
 function setGlobal(t: TestContext, key: string, value: unknown) {
@@ -74,6 +74,7 @@ test('逆推绑定命主与版本，切档后的旧回调和排队期间改版�
     useRef: <T>(value: T) => useMemo(() => ({ current: value }), []),
     useState: <T>(value: T | (() => T)) => [typeof value === 'function' ? (value as () => T)() : value, () => {}],
     useEffect() {},
+    useSyncExternalStore: <T>(_subscribe: unknown, getSnapshot: () => T) => getSnapshot(),
     useLayoutEffect(make: () => void | (() => void), deps: readonly unknown[]) {
       const i = cursor;
       const cleanup = useMemo(make, deps);

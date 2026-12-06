@@ -1,6 +1,7 @@
 import * as React from 'react';
 import type { RuneDefinition } from '../../../systems/runes';
 import { getActiveSkinThemeFromDocument, getSkinBannerUrl, getSkinLenormandCardUrl, getSkinRuneCardUrl, getSkinTarotCardUrl } from '../../../web/remote-assets';
+import { useSkinArtwork } from '../../hooks/useSkinArtwork';
 import type { DrawnCardItem } from './divination-shared';
 import { tarotArtCardClass } from './studio-classes';
 
@@ -86,31 +87,18 @@ export function TraditionalCardFace({ width, doubleSix, name, children }: {
 }
 
 export function CardStageBanner() {
-  const [tick, setTick] = React.useState(0);
+  const { theme: skinId, version } = useSkinArtwork();
   const [loadedUrl, setLoadedUrl] = React.useState<string | null>(null);
   const [failedUrl, setFailedUrl] = React.useState<string | null>(null);
   const imgRef = React.useRef<HTMLImageElement | null>(null);
 
   React.useEffect(() => {
-    const sync = () => {
-      setFailedUrl(null);
-      setTick((t) => t + 1);
-    };
-    const onControllerChange = () => window.dispatchEvent(new Event('mingyu:remote-skins-loaded'));
-    window.addEventListener('mingyu:theme-changed', sync);
-    window.addEventListener('mingyu:remote-skins-loaded', sync);
-    navigator.serviceWorker?.addEventListener('controllerchange', onControllerChange);
-    return () => {
-      window.removeEventListener('mingyu:theme-changed', sync);
-      window.removeEventListener('mingyu:remote-skins-loaded', sync);
-      navigator.serviceWorker?.removeEventListener('controllerchange', onControllerChange);
-    };
-  }, []);
+    setFailedUrl(null);
+  }, [version]);
 
-  const skinId = React.useMemo(() => getActiveSkinThemeFromDocument(), [tick]);
   const bannerUrl = React.useMemo(
     () => (skinId ? getSkinBannerUrl(skinId) : null),
-    [skinId, tick],
+    [skinId, version],
   );
 
   React.useLayoutEffect(() => {

@@ -1,4 +1,5 @@
-import { withSettingsWriteLock } from '../web/web-settings';
+import { createSettingsWriteLock } from '../lib/settings-lock';
+const withSettingsWriteLock = createSettingsWriteLock();
 import { methodIds, methodLabels } from '../method-meta';
 import { NATAL_METHODS, ROUTER_CATEGORY_LABELS, ROUTER_METHOD_TRAITS,
   type MethodId, type RouterMethodCategoryId, type TraditionPref } from './features';
@@ -65,13 +66,6 @@ function routerDefaults({ preferredChart, preferredDivination }: Partial<LocalRo
     preferredDivination: PREFERRED_DIVINATIONS.has(preferredDivination as MethodId) ? preferredDivination! : null,
   };
 }
-export function loadLocalRouterDefaults(): LocalRouterDefaults {
-  const { preferredChart, preferredDivination } = loadLocalRouterSettings();
-  return { preferredChart, preferredDivination };
-}
-export function loadLocalRouterDisabledMethods(): MethodId[] {
-  return loadLocalRouterSettings().disabledMethods;
-}
 
 export function loadLocalRouterSettings(): LocalRouterSettings {
   try {
@@ -93,24 +87,6 @@ export function loadLocalRouterSettings(): LocalRouterSettings {
   } catch {
     return { ...DEFAULT_LOCAL_ROUTER_SETTINGS, disabledMethods: [...DEFAULT_BROWSER_DISABLED_ROUTER_METHODS] };
   }
-}
-
-export function saveLocalRouterSettings(next: LocalRouterSettings): boolean {
-  try {
-    const clean: LocalRouterSettings = {
-      ...routerDefaults(next),
-      disabledMethods: [...new Set(next.disabledMethods)],
-      traditionPref: next.traditionPref, preferenceWeight: next.preferenceWeight, learnFromHistory: next.learnFromHistory,
-    };
-    window.localStorage.setItem(ROUTER_SETTINGS_STORAGE_KEY, JSON.stringify(clean));
-    return true;
-  } catch {
-    return reportWriteFailure();
-  }
-}
-
-export function saveLocalRouterDisabledMethods(methods: readonly MethodId[]): boolean {
-  return saveLocalRouterSettings({ ...loadLocalRouterSettings(), disabledMethods: [...methods] });
 }
 
 export interface LocalRouterPreferences {
@@ -191,10 +167,6 @@ export function resetLocalRouterPreferences(): boolean | Promise<boolean> {
     }
     pendingMethodCounts.clear();
   });
-}
-
-export function getLocalRouterMethodBonus(method: MethodId): number {
-  return scoreLocalMethodHistory(method, loadLocalRouterPreferences().counts);
 }
 
 export function scoreLocalMethodHistory(method: MethodId, counts: LocalRouterPreferences['counts']): number {

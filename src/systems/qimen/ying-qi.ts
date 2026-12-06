@@ -5,7 +5,7 @@ import type { QimenData } from './types';
 
 type TimingChart = Pick<QimenData, 'jiuGongGe' | 'voidPalaces' | 'horseStar'>;
 export interface QimenTimingTrigger {
-  kind: '用神冲合' | '填实' | '冲空' | '庚格' | '冲墓' | '冲刑' | '冲迫' | '值使宫数' | '马星冲动';
+  kind: '用神冲合' | '填实' | '冲空' | '庚格' | '冲墓' | '冲刑' | '冲宫' | '冲迫' | '值使宫数' | '马星冲动';
   palace?: number;
   branches?: readonly string[];
   stems?: readonly string[];
@@ -27,6 +27,8 @@ interface TimingConditions {
   voidBranches: string[];
 }
 const yangInner = new Set(catalog.yangInner);
+// 六仪所刑之支。同一宫含两支时，只取其一作为该仪的刑支。
+const punishmentBranches: Record<string, EarthlyBranch> = { 戊: '卯', 己: '未', 庚: '寅', 辛: '午', 壬: '辰', 癸: '巳' };
 const distance = (palace: number, isYangDun: boolean) => palace === 5 ? '中宫' : (yangInner.has(palace) === isYangDun ? '内宫' : '外宫');
 
 /** 未按具体事项选用神时，仅以值符宫作通用应期参考。 */
@@ -90,7 +92,11 @@ export function estimateYingQi(options: TimingConditions, context?: { chart: Tim
     const stems = getTianPanStems(palace);
     const { doorPressure, punishments, tombs } = inspectQimenPalaceObstructions(palace);
     addBranches('冲墓', opposite(tombs.map(({ branch }) => branch)), palace.name + '入墓，候冲墓支：');
-    if (punishments.length) addBranches('冲刑', opposite(palaceBranches), palace.name + '击刑，观察冲宫支与实际约束变化：');
+    if (punishments.length) {
+      const penaltyClashes = opposite(punishments.map((stem) => punishmentBranches[stem]));
+      addBranches('冲刑', penaltyClashes, palace.name + '击刑，候冲实际刑支：');
+      addBranches('冲宫', opposite(palaceBranches).filter((branch) => !penaltyClashes.includes(branch)), palace.name + '其余宫支逢冲，观察宫内事项变化：');
+    }
     if (doorPressure) addBranches('冲迫', opposite(palaceBranches), palace.name + '门迫，观察冲宫支与实际阻力缓解：');
     const shang = hasTianPanStem(palace, '庚');
     const xia = palace.diPan.stem === '庚';

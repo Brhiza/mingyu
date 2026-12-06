@@ -2,7 +2,7 @@ import catalog from './data/evidence-state-catalog.json';
 import type { QimenData } from './types';
 import { getBranchWuxing, getSeasonState, isKe, isSheng } from '../calendar';
 import { getDunJiaStem } from './layout';
-import { hasTianPanStem } from './palace';
+import { getTianPanStars, hasTianPanStem } from './palace';
 
 const QIMEN_STAR_WUXING: Record<string, string> = catalog.QIMEN_STAR_WUXING;
 const QIMEN_DOOR_WUXING: Record<string, string> = catalog.QIMEN_DOOR_WUXING;
@@ -26,20 +26,16 @@ export function buildQimenStarDoorStateSummary(data: QimenData): string {
     if (isKe(doorEl, palaceEl)) return '门克宫(迫)';
     return '宫克门(制)';
   };
-  const items = data.jiuGongGe
-    .filter((p) => p.gong !== 5)
-    .map((p) => {
-      const star = p.tianPan.star;
-      const starEl = QIMEN_STAR_WUXING[star] ?? '';
-      const door = p.renPan.door;
-      const doorEl = QIMEN_DOOR_WUXING[door] ?? '';
-      const starPart = star && starEl ? `${star}(${getStarState(starEl)})` : '';
-      const doorPart =
-        door && doorEl
-          ? `${door}(月${getSeasonState(doorEl, monthBranch)}·${getDoorPalaceRel(doorEl, p.element)})`
-          : '';
-      return `${p.name}［${[starPart, doorPart].filter(Boolean).join('/')}］`;
+  const items = data.jiuGongGe.flatMap((p) => {
+    const parts = getTianPanStars(p).flatMap((star) => {
+      const starEl = QIMEN_STAR_WUXING[star];
+      return starEl ? [`${star}(${getStarState(starEl)})`] : [];
     });
+    const door = p.renPan.door;
+    const doorEl = QIMEN_DOOR_WUXING[door];
+    if (doorEl) parts.push(`${door}(月${getSeasonState(doorEl, monthBranch)}·${getDoorPalaceRel(doorEl, p.element)})`);
+    return parts.length ? [`${p.name}［${parts.join('/')}］`] : [];
+  });
   return `九星旺相休囚废与八门迫制和义（按${monthBranch}月${monthEl}令）：${items.join('、')}`;
 }
 export function getQimenActiveSpecialConditionText(data: QimenData): string {

@@ -1,6 +1,7 @@
+import { DomainError, inputError } from '../../core/domain-error-base';
 import tables from './data/chart-data.json';
 import bureauTables from './data/bureau-tables.json';
-import { SIXTY_CYCLE } from '../shared/ganzhi-constants';
+import { SIXTY_CYCLE, assertSixtyCycle, getSixtyCycleIndex } from '../ganzhi-foundation';
 // 太乙四计：以同一组盘面条件生成证据与提示词。
 import { createUtcTimestamp, type CivilDateTimeParts } from '../shared/civil-time';
 import { SolarDay } from 'tyme4ts';
@@ -12,7 +13,6 @@ import { buildTaiyiEvidence, getTaiyiCountNature, getImprisonedRoles } from './e
 import { evaluateTaiyiAdjudication } from './adjudication';
 import { calculateTaiyiBureau, positiveOneBased, type TaiyiDun } from './bureau';
 import { getTaiyiPalaces, getTaiyiSixteenGods, type TaiyiPalaceProfile } from './fixed-data';
-const sixtyCycleIndices = new Map(SIXTY_CYCLE.map((name, index) => [name, index]));
 
 export const TAIYI_BASE_YEARS = 10153917;
 const TAIYI_MONTH_BRANCHES = '寅卯辰巳午未申酉戌亥子丑';
@@ -20,8 +20,6 @@ const TAIYI_MONTH_BRANCHES = '寅卯辰巳午未申酉戌亥子丑';
 /** 太乙八宫编号不是洛书九宫编号：1乾、2午、3艮、4卯、6酉、7坤、8子、9巽。 */
 const CANONICAL_TAIYI_PALACES: Readonly<Record<number, Readonly<TaiyiPalaceProfile>>> =
   getTaiyiPalaces();
-
-export const TAIYI_PALACES: typeof CANONICAL_TAIYI_PALACES = getTaiyiPalaces();
 
 const POINT_TO_PALACE: Record<string, number> = bureauTables.POINT_TO_PALACE;
 
@@ -50,10 +48,6 @@ const YIN_JISHEN_BY_BRANCH: Record<string, string> = bureauTables.YIN_JISHEN_BY_
 
 /** 十六神固定宫位。 */
 const CANONICAL_TAIYI_16_GODS = getTaiyiSixteenGods();
-
-export const TAIYI_16_GODS: typeof CANONICAL_TAIYI_16_GODS = CANONICAL_TAIYI_16_GODS.map((god) => ({
-  ...god,
-}));
 
 /** 保留立成表供公式全量校勘；表的计支随局数自子顺排。 */
 export function readTaiyiBureauTable(bureau: number, dun: TaiyiDun) {
@@ -168,7 +162,8 @@ function withTaiyiCalendarSupport<T>(operation: () => T): T {
       (error.message.startsWith('illegal solar year:') ||
         error.message.startsWith('illegal solar day:'))
     ) {
-      throw new Error('太乙日期无法在当前历法库支持的范围内换算为干支或节气。', {
+      throw new DomainError('INPUT_VALIDATION_ERROR', '太乙日期无法在当前历法库支持的范围内换算为干支或节气。', {
+        path: 'taiyi.date',
         cause: error,
       });
     }
@@ -201,42 +196,41 @@ const SCOPE_LABELS = tables.SCOPE_LABELS as Record<TaiyiScope, {
 }>;
 
 function validateInput(input: TaiyiInput) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('太乙参数必须是对象。');
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw inputError('太乙参数必须是对象。', 'taiyi');
   const scope = input.scope ?? 'year';
-  if (!Object.hasOwn(SCOPE_LABELS, scope)) throw new Error(`太乙计式无效：${String(scope)}`);
+  if (!Object.hasOwn(SCOPE_LABELS, scope)) throw inputError(`太乙计式无效：${String(scope)}`, 'taiyi.scope');
   for (const [value, label] of [[input.date, '日期'], [input.termReferenceDate, '实际占时']] as const) {
     if (value !== undefined && (!(value instanceof Date) || Number.isNaN(value.getTime()))) {
-      throw new Error(`太乙${label}无效。`);
+      throw inputError(`太乙${label}无效。`, 'taiyi.date');
     }
   }
-  if (input.termReferenceDate !== undefined && input.date === undefined) throw new Error('太乙实际占时必须与起局日期同时提供。');
-  if (scope === 'year' && input.year === undefined) throw new Error('太乙年计必须提供公历年份。');
-  if (scope === 'year' && input.date !== undefined) throw new Error('太乙年计只接受 year；月计、日计和时计使用 date。');
-  if (scope !== 'year' && input.date === undefined) throw new Error(`太乙${SCOPE_LABELS[scope].title}需要提供有效日期和时间。`);
+  if (input.termReferenceDate !== undefined && input.date === undefined) throw inputError('太乙实际占时必须与起局日期同时提供。', 'taiyi.date');
+  if (scope === 'year' && input.year === undefined) throw inputError('太乙年计必须提供公历年份。', 'taiyi.year');
+  if (scope === 'year' && input.date !== undefined) throw inputError('太乙年计只接受 year；月计、日计和时计使用 date。', 'taiyi.date');
+  if (scope !== 'year' && input.date === undefined) throw inputError(`太乙${SCOPE_LABELS[scope].title}需要提供有效日期和时间。`, 'taiyi.date');
   const dateYear = input.date ? readCivilParts(input.date).year : undefined;
   if (input.year !== undefined && dateYear !== undefined && input.year !== dateYear) {
-    throw new Error('太乙 year 与 date 的公历年份不一致。');
+    throw inputError('太乙 year 与 date 的公历年份不一致。', 'taiyi.year');
   }
   const year = input.year ?? dateYear;
   if (typeof year !== 'number' || !Number.isSafeInteger(year) || year < 1 || year > 9999) {
-    throw new Error('太乙年份必须是 1-9999 之间的整数。');
+    throw inputError('太乙年份必须是 1-9999 之间的整数。', 'taiyi.year');
   }
   const date = input.date ?? createYearProbeDate(year);
   const termReferenceDate = input.termReferenceDate ?? date;
   const pillars = getTaiyiGanZhiFromDate(date, termReferenceDate);
   const calculatedGanZhi = pillars[scope];
   if (input.ganZhi !== undefined) {
-    if (!sixtyCycleIndices.has(input.ganZhi)) throw new Error(`太乙干支无效：${input.ganZhi}`);
+    assertSixtyCycle(input.ganZhi, '太乙干支');
     if (input.ganZhi !== calculatedGanZhi) {
-      throw new Error(`太乙${SCOPE_LABELS[scope].title}干支与日期不一致：应为 ${calculatedGanZhi}。`);
+      throw inputError(`太乙${SCOPE_LABELS[scope].title}干支与日期不一致：应为 ${calculatedGanZhi}。`, 'taiyi.ganZhi');
     }
   }
   return { scope, year, date, termReferenceDate, ganZhi: input.ganZhi ?? calculatedGanZhi, yearGanZhi: pillars.year };
 }
 
 function alignToGanZhi(value: number, ganZhi: string): number {
-  const ganZhiIndex = sixtyCycleIndices.get(ganZhi);
-  if (ganZhiIndex === undefined) throw new Error(`太乙干支序缺失：${ganZhi}`);
+  const ganZhiIndex = getSixtyCycleIndex(ganZhi);
   const expectedRemainder = ganZhiIndex + 1;
   const currentRemainder = positiveOneBased(value, 60);
   return value + ((expectedRemainder - currentRemainder + 60) % 60);
@@ -305,13 +299,15 @@ export function buildTaiyiChart(input: TaiyiInput) {
   if (shiJiPosition === taiyiPosition) judgments.push('掩：始击与太乙同宫，传统称客目掩太乙。');
   const imprisonedRoles = getImprisonedRoles(conditionInput);
   if (imprisonedRoles.length > 0) judgments.push(`囚：${imprisonedRoles.join('、')}与太乙同宫。`);
-  for (const rel of conditions.fiveGenerals.relations) {
-    if (rel.relation === '击' || rel.relation === '迫' || rel.relation === '格') {
-      judgments.push(`${rel.relation}：${rel.left}（第${rel.leftPalace}宫）与${rel.right}（第${rel.rightPalace}宫）成${rel.kind}。`);
-    } else if (rel.kind === '主客同宫关') {
-      judgments.push(`关：${rel.left}与${rel.right}同落第${rel.leftPalace}宫成关。`);
-    } else if (rel.kind === '文昌对') {
-      judgments.push(`对：${rel.left}（第${rel.leftPalace}宫）与${rel.right}（第${rel.rightPalace}宫）对冲成对。`);
+  for (const formation of adjudication.formations) {
+    const leftPos = formation.eyePosition ? `${formation.eyePosition}位/第${formation.leftPalace}宫` : `第${formation.leftPalace}宫`;
+    const rightPos = formation.targetPosition ? `${formation.targetPosition}位/第${formation.rightPalace}宫` : `第${formation.rightPalace}宫`;
+    if (formation.relation === '击' || formation.relation === '迫' || formation.relation === '格') {
+      judgments.push(`${formation.relation}：${formation.left}（${leftPos}）与${formation.right}（${rightPos}）成${formation.classification}。`);
+    } else if (formation.kind === '关') {
+      judgments.push(`关：${formation.left}与${formation.right}同落第${formation.leftPalace}宫成关。`);
+    } else if (formation.relation === '对') {
+      judgments.push(`对：${formation.left}（第${formation.leftPalace}宫）与${formation.right}（第${formation.rightPalace}宫）对冲成对。`);
     }
   }
   const specialJudgments = [...judgments];

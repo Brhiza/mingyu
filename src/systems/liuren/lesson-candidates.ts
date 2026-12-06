@@ -1,7 +1,6 @@
 import catalog from './data/lesson-candidates-catalog.json';
 import { getBranchIndex, isKe } from '../calendar';
 import { isBranchKe, getGanZhiWuxing, DAY_STEM_RESIDENCE_MAP, DIZHI, TIANGAN } from './plate';
-import { GANZHI_RELATION_TABLES } from './relations';
 import type { LiurenLesson } from './types';
 import type { InitialTransmissionResult, ResolveTransmissionContext } from './lessons';
 import type { PlateIndex } from './lesson-input';
@@ -10,7 +9,7 @@ import ruleData from './data/lesson-rules.json';
 const yangStems = new Set(ruleData.yangStems);
 const yangBranches = new Set(ruleData.yangBranches);
 const bazhuanDays = new Set(ruleData.bazhuanDays);
-const branchOrder = Object.keys(GANZHI_RELATION_TABLES.BRANCH_WUXING);
+const branchOrder: string[] = [...DIZHI];
 const branchClassRank: Record<string, number> = ruleData.branchClassRank;
 const VALID_WUXING = new Set(catalog.VALID_WUXING);
 
@@ -40,6 +39,8 @@ export interface KeCandidate {
   type: '下贼上' | '上克下';
   index?: number;
 }
+
+export type TaggedTransmissionResult = InitialTransmissionResult & { subPattern?: '缀瑕' | '独足' };
 
 export function isSameYinYangAsDayStem(branch: string, dayStem: string) {
   return yangBranches.has(branch) === yangStems.has(dayStem);
@@ -73,10 +74,10 @@ function walkBranches(start: string, end: string) {
     throw new Error(`涉害深度计算收到非法地支：${start} -> ${end}。`);
   }
 
-  // 涉害从所临地盘之后起数，归上神本家即止；起点与本家均不重复计入。
+  // 《大六壬大全·涉害课》：自所临地盘本位起（含起点地支及其所寄天干），顺归上神本家前一位止。
   const length = branchOrder.length;
   const distance = (endIndex - startIndex + length) % length || length;
-  return Array.from({ length: distance - 1 }, (_, index) => getBranchAt(startIndex + index + 1));
+  return Array.from({ length: distance }, (_, index) => getBranchAt(startIndex + index));
 }
 
 type HarmAssessment = { walkedBranches: string[]; depth: number };
@@ -96,8 +97,7 @@ function getHarmAssessment(candidate: KeCandidate, context: IndexedTransmissionC
   const lowerControls = candidate.type === '下贼上';
   let depth = 0;
   for (const branch of walkedBranches) {
-    const branchElement = GANZHI_RELATION_TABLES.BRANCH_WUXING[branch];
-    if (!VALID_WUXING.has(branchElement)) throw new Error(`地支 ${branch} 的五行数据缺失。`);
+    const branchElement = getGanZhiWuxing(branch);
     if (lowerControls ? isKe(branchElement, upperElement) : isKe(upperElement, branchElement)) depth++;
     for (const element of housedStemElements.get(branch) ?? []) {
       if (lowerControls ? isKe(element, upperElement) : isKe(upperElement, element)) depth++;
@@ -139,21 +139,25 @@ export function rankHarmCandidates(candidates: KeCandidate[], context: IndexedTr
   return { ranked, firstPool, finalists, classFirst, classRank, depth, preference, preferredUpper, preferred };
 }
 
-function pickByHarmDepth(candidates: KeCandidate[], context: IndexedTransmissionContext) {
-  const { preferred, finalists } = rankHarmCandidates(candidates, context);
-  return (preferred ?? finalists[0]).candidate;
-}
-
 function resolveMultipleCandidatePlan(
   plan: ReturnType<typeof buildCandidateSelectionPlan>,
   context: IndexedTransmissionContext,
   prefix: string,
   directionTag?: string,
-): InitialTransmissionResult {
-  const biYong = plan.method === 'biYong';
-  const candidate = biYong ? plan.biYongCandidates[0] : pickByHarmDepth(plan.sheHaiCandidates, context);
-  const name = `${prefix}${biYong ? '比用' : '涉害'}`;
-  return { initial: candidate.lesson.upper, rule: `${name}法`, tag: directionTag ?? name };
+): TaggedTransmissionResult {
+  if (plan.method === 'biYong') {
+    const name = `${prefix}比用`;
+    return { initial: plan.biYongCandidates[0].lesson.upper, rule: `${name}法`, tag: directionTag ?? name };
+  }
+
+  const { preferred, finalists, firstPool, classFirst, preferredUpper } = rankHarmCandidates(plan.sheHaiCandidates, context);
+  const initial = (preferred ?? finalists[0]).candidate.lesson.upper;
+  const name = `${prefix}涉害`;
+  // 《六壬大全·涉害课》以涉害同深而取刚日干上、柔日支上为缀瑕。
+  const tied = classFirst ? finalists : firstPool;
+  return { initial, rule: `${name}法`, tag: directionTag ?? name,
+    ...(!prefix && tied.length > 1 && initial === preferredUpper ? { subPattern: '缀瑕' as const } : {}),
+  };
 }
 
 export function buildCandidateSelectionPlan(
@@ -173,7 +177,7 @@ export function buildCandidateSelectionPlan(
 }
 
 export interface MatchedTransmission {
-  result: InitialTransmissionResult;
+  result: TaggedTransmissionResult;
   selectionPlan: ReturnType<typeof buildCandidateSelectionPlan>;
 }
 

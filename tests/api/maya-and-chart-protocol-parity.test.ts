@@ -12,7 +12,8 @@ import { normalizeAgentToolInput } from '../../src/core/tool-input-normalizer';
 import {
   exportAllDivinationRecordsForBackup, importDivinationRecords, loadDivinationRecordResult, saveDivinationRecord,
 } from '../../src/web/workspace/cases-store';
-import { decodeDivinationHistory, DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/history-codec';
+import { DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/case-codec';
+import { decodeDivinationHistory } from '../../src/web/workspace/divination-codec';
 import worker from '../../src/worker';
 
 const question = '按原盘继续追问';
@@ -69,7 +70,7 @@ test('P1-1 玛雅的闰日午后与过境日期在 HTTP、CLI 和 MCP Router 一
   assert.equal(zoned.data.kin, 212);
   assert.equal(zoned.data.dailyTransit.date, '2024-12-31');
   assert.deepEqual(zoned.data.input.person1, {
-    name: '甲', year: 2000, month: 2, day: 29, hour: 13, minute: 30, timeZoneId: 'America/Los_Angeles',
+    name: '甲', year: 2000, month: 2, day: 29, hour: 13, minute: 30, second: 45, timeZoneId: 'America/Los_Angeles',
   });
   assert.deepEqual(normalizeAgentToolInput('maya', { ...input, person1: '2000-02-29' }).person1, {
     year: 2000, month: 2, day: 29,

@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import { randomContext } from '../../../systems/random';
 
 export function waitForCardBatch(signal: AbortSignal, delay = 110): Promise<void> {
   if (signal.aborted) return Promise.resolve();
@@ -17,7 +18,7 @@ export function pickAvailableCardSlot(count: number, picked: readonly number[], 
   const available = Array.from({ length: count }, (_, index) => index).filter((index) => !picked.includes(index));
   return requested !== undefined && available.includes(requested)
     ? requested
-    : available[Math.floor(Math.random() * available.length)];
+    : available[randomContext().integer(available.length)];
 }
 
 export function useCardDrawSession(resetDeck: () => void) {

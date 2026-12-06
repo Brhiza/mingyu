@@ -1,11 +1,25 @@
-import { DEG, angles, type Engine } from 'caelus';
+import { DEG, angles, findAspects, type ChartOptions, type Engine } from 'caelus';
 
 import { locateInCyclicIntervals, normalizeDegrees as norm } from '../astronomy/circle-math';
+import { formatAstroHouseSystem } from '../prompt-format';
+import { refineStationMotion } from './ephemeris';
 
 export const polarAxisDegeneracy = '地理极点处四轴与宫位退化。';
 
 export function hasDegenerateAxes(latitude: number): boolean {
   return Math.abs(latitude) === 90;
+}
+
+export function chartAxesAt(engine: Engine, jd: number, latitude: number, longitude: number) {
+  if (hasDegenerateAxes(latitude)) return { axes: null, degeneracyReason: polarAxisDegeneracy };
+  const axes = angles(engine.data, jd, latitude, longitude);
+  const [, , armc, eps] = axes;
+  const phi = latitude * DEG;
+  // These components give the cross product of the horizon and ecliptic normals.
+  const x = Math.cos(phi) * Math.cos(armc);
+  const y = Math.cos(phi) * Math.sin(armc) * Math.cos(eps) + Math.sin(phi) * Math.sin(eps);
+  if (Math.hypot(x, y) < 1e-12) return { axes: null, degeneracyReason: '黄道与地平重合，无法确定上升点与宫位。' };
+  return { axes, degeneracyReason: undefined };
 }
 
 function cuspDirection(cusps: readonly number[]) {
@@ -67,7 +81,7 @@ export function meridianAxes(rawMc: number, cusps: readonly number[], houseSyste
 }
 
 /** Near the polar circle, bracket the Placidus semi-arc equation in right ascension. */
-function placidusCusps(asc: number, mc: number, armc: number, latitude: number, eps: number, normalize = norm) {
+function placidusCusps(asc: number, mc: number, armc: number, latitude: number, eps: number, normalize = norm, zodiacOffset = 0) {
   const cusp = (offset: number, fraction: number) => {
     const base = armc + offset * DEG;
     let lo = base - fraction * Math.PI / 2, hi = base + fraction * Math.PI / 2;
@@ -78,20 +92,43 @@ function placidusCusps(asc: number, mc: number, armc: number, latitude: number, 
       else hi = ra;
     }
     const ra = (lo + hi) / 2;
-    return normalize(Math.atan2(Math.sin(ra), Math.cos(ra) * Math.cos(eps)) / DEG);
+    return normalize(Math.atan2(Math.sin(ra), Math.cos(ra) * Math.cos(eps)) / DEG + zodiacOffset);
   };
   const h2 = cusp(120, 2 / 3), h3 = cusp(150, 1 / 3), h11 = cusp(30, 1 / 3), h12 = cusp(60, 2 / 3);
   return [asc, h2, h3, normalize(mc + 180), normalize(h11 + 180), normalize(h12 + 180),
     normalize(asc + 180), normalize(h2 + 180), normalize(h3 + 180), mc, h11, h12];
 }
 
-export function westernChartAt(engine: Engine, jd: number, latitude: number, longitude: number, options: NonNullable<Parameters<Engine['chartAt']>[3]>) {
+export function westernChartAt(engine: Engine, jd: number, latitude: number, longitude: number, options: ChartOptions) {
+  const { axes, degeneracyReason } = chartAxesAt(engine, jd, latitude, longitude);
+  if (!axes) throw new Error(degeneracyReason);
   const chart = engine.chartAt(jd, latitude, longitude, options);
+  // Refine near-station velocities consistently for full engines; skip minimal stubs without longitude().
+  if (typeof engine.longitude === 'function') {
+    const calc = options.topocentric ? { ...options, observer: options.observer ?? { lat: latitude, lonEast: longitude, altM: 0 } } : options;
+    let refined = false;
+    for (const [body, point] of Object.entries(chart.bodies)) {
+      if (!point) continue;
+      const precise = refineStationMotion(point, engine, body, jd, calc);
+      if (precise !== point) {
+        point.speed = precise.speed;
+        point.retrograde = precise.retrograde;
+        refined = true;
+      }
+    }
+    if (refined && chart.aspects.length) {
+      const definedBodies = Object.fromEntries(
+        Object.entries(chart.bodies).filter((entry): entry is [string, NonNullable<typeof entry[1]>] => entry[1] !== undefined),
+      );
+      chart.aspects = findAspects(definedBodies, options.orbs, options);
+    }
+  }
   let revised = false;
   if (chart.houseSystemRequested === 'placidus' && chart.houseSystem === 'whole_sign') {
-    const [, , armc, eps] = angles(engine.data, jd, latitude, longitude);
+    const [, tropicalMcRad, armc, eps] = axes;
     if (Math.abs(latitude) < 90 - eps / DEG) {
-      chart.cusps = placidusCusps(chart.angles.asc, chart.angles.mc, armc, latitude * DEG, eps, norm);
+      const zodiacOffset = chart.angles.mc - norm(tropicalMcRad / DEG);
+      chart.cusps = placidusCusps(chart.angles.asc, chart.angles.mc, armc, latitude * DEG, eps, norm, zodiacOffset);
       chart.houseSystem = 'placidus';
       revised = true;
     }
@@ -99,7 +136,10 @@ export function westernChartAt(engine: Engine, jd: number, latitude: number, lon
   const resolved = resolveHouseCusps(chart.cusps, chart.angles.asc, chart.houseSystem);
   const fallbackReason = chart.houseSystem === 'polich_page' && resolved.fallbackReason
     ? '波利希-佩奇宫制在该时刻与纬度产生混序宫头，已改用整宫制。'
-    : resolved.fallbackReason;
+    : resolved.fallbackReason
+      ?? (resolved.houseSystem !== chart.houseSystemRequested
+        ? `所选${formatAstroHouseSystem(chart.houseSystemRequested)}宫位制在该纬度不可用，已改用${formatAstroHouseSystem(resolved.houseSystem)}。`
+        : undefined);
   chart.cusps = resolved.houseSystem === 'whole_sign' ? wholeSignCusps(chart.angles.asc) : resolved.cusps;
   chart.houseSystem = resolved.houseSystem;
   if (revised || fallbackReason || cuspDirection(chart.cusps) === -1) {

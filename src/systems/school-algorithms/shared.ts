@@ -1,9 +1,21 @@
 import definitions from './definitions.json';
-import { BRANCH_WUXING, isKe, isSheng, KE_MAP, STEM_WUXING } from '../ganzhi-foundation';
+import { BRANCH_WUXING, isKe, isSheng, STEM_WUXING } from '../ganzhi-foundation';
+import { getPath } from '../shared/declarative';
 
+export interface SchoolVerdictSignals {
+  favorableElements?: readonly string[];
+  avoidElements?: readonly string[];
+  strengthBias?: 'suppress-strong' | 'support-weak' | 'balanced' | 'special';
+  xinpaiStrength?: 'strong' | 'weak' | 'balanced';
+  monthVoidFallbackToYear?: boolean;
+  climateUrgency?: string;
+  primaryClimateElement?: string;
+  patternGrade?: string;
+  workAxis?: string;
+}
 export interface SchoolStructuredVerdict {
   stance: string; primaryFocus: string; favorableSignals: string[]; riskSignals: string[];
-  score?: number; keyConclusion: string;
+  score?: number; keyConclusion: string; signals?: SchoolVerdictSignals;
 }
 export interface SchoolAlgorithmEvaluation {
   school: string; label: string; ruleFocus: string;
@@ -24,9 +36,7 @@ const catalog = definitions as unknown as Record<keyof typeof definitions, Reado
 
 // A placeholder on its own keeps the fact's type so a row can insert a list or test a count.
 function buildSchoolResult({ label, ruleFocus, findings, structuredVerdict }: Definition, facts: Facts) {
-  const lookup = (path: string): unknown => path.split('.').reduce<unknown>(
-    (value, key) => value == null ? undefined : (Object(value) as Facts)[key], facts,
-  );
+  const lookup = (path: string): unknown => getPath(facts, path);
   const value = (text: string): unknown => {
     const reference = /^\{([\w.]+)\}$/.exec(text);
     return reference ? lookup(reference[1]) : interpolate(text, lookup);
@@ -61,7 +71,6 @@ export function clampScore(value: number, min = 10, max = 98): number {
   return Math.max(min, Math.min(max, Math.round(value)));
 }
 
-export const WUXING_CONTROL: Record<string, string> = KE_MAP;
 export const BRANCH_ELEMENT: Record<string, string> = BRANCH_WUXING;
 export const STEM_ELEMENT: Record<string, string> = STEM_WUXING;
 

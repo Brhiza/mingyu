@@ -1,17 +1,18 @@
+import { inputError } from '../../core/domain-error-base';
 import referenceData from './data/chart-data.json';
 import type { MeihuaSettings } from './types';
 import { renderNote } from '../school-algorithms/shared';
 import { createLunarDateReader } from '../lunar-calendar';
 import { trueSolarTime } from '../astronomy/true-solar';
+import { buildTrueSolarTimeContext } from '../shared/divination-clock';
 import {
   getDivinationTime,
   getHistoricalBeijingSolarDayAt,
   getSolarTermName,
   getBranchWuxing,
   getSeasonState,
-  isSheng,
-  isKe,
 } from '../calendar';
+import { VALID_WUXING, tryGetElementRelation } from '../ganzhi-foundation';
 import { trigrams } from './trigrams';
 import { findHexagramByTrigrams, resolveTiYongByMovingYao } from './hexagram';
 import { estimateYingQiText } from './timing';
@@ -27,18 +28,21 @@ function seasonByMonth(month: number) {
   return (['春', '夏', '秋', '冬'] as const)[Math.floor((month - 1) / 3)];
 }
 
-const VALID_WUXING = new Set(referenceData.VALID_WUXING);
 const MOVING_YAO_NAMES = referenceData.MOVING_YAO_NAMES;
 const MEIHUA_INPUT_FIELDS = referenceData.MEIHUA_INPUT_FIELDS as (keyof MeihuaSettings)[];
 const MEIHUA_METHOD_INPUTS = referenceData.methodInputs;
 
+const ELEMENT_DIRECTION_BY_RELATION = {
+  比和: 'equal',
+  生: 'generates',
+  被生: 'generated-by',
+  克: 'controls',
+  被克: 'controlled-by',
+} as const;
+
 function elementRelationDirection(source: string, target: string) {
-  if (source === target) return 'equal';
-  if (isSheng(source, target)) return 'generates';
-  if (isSheng(target, source)) return 'generated-by';
-  if (isKe(source, target)) return 'controls';
-  if (isKe(target, source)) return 'controlled-by';
-  return 'mixed';
+  const relation = tryGetElementRelation(source, target);
+  return relation ? ELEMENT_DIRECTION_BY_RELATION[relation] : 'mixed';
 }
 
 const tiYongLabels = referenceData.tiYongLabels;
@@ -199,7 +203,7 @@ export function generateMeihuaChart(date: Date, settings?: MeihuaSettings, saved
   const method = settings?.method ?? 'time';
   const acceptedInputs = Object.hasOwn(MEIHUA_METHOD_INPUTS, method) ? MEIHUA_METHOD_INPUTS[method] : undefined;
   if (acceptedInputs) for (const field of MEIHUA_INPUT_FIELDS) {
-    if (settings?.[field] !== undefined && !acceptedInputs.includes(field)) throw new Error(`梅花易数${method}起卦不接受 ${field}。`);
+    if (settings?.[field] !== undefined && !acceptedInputs.includes(field)) throw inputError(`梅花易数${method}起卦不接受 ${field}。`, `meihua.${field}`);
   }
   const methodResult: MeihuaMethodResult = (() => {
     switch (method) {
@@ -210,7 +214,7 @@ export function generateMeihuaChart(date: Date, settings?: MeihuaSettings, saved
       case 'character':
         return resolveCharacterMethod(settings ?? {});
       case 'direction': {
-        if (!settings?.direction || !settings.objectType) throw new Error('方位起卦必须提供 direction 和 objectType');
+        if (!settings?.direction || !settings.objectType) throw inputError('方位起卦必须提供 direction 和 objectType', 'meihua');
         return resolveDirectionMethod(
           settings.direction,
           settings.objectType,
@@ -222,7 +226,7 @@ export function generateMeihuaChart(date: Date, settings?: MeihuaSettings, saved
       case 'time':
         return resolveTimeMethod(ganzhi, solarDay);
       default:
-        throw new Error(`未知的梅花易数起卦方式: ${method}`);
+        throw inputError(`未知的梅花易数起卦方式: ${method}`, 'meihua.method');
     }
   })();
 
@@ -342,18 +346,7 @@ export function generateMeihuaChart(date: Date, settings?: MeihuaSettings, saved
 
     ganzhi,
     timestamp,
-    ...(correction
-      ? {
-          timeContext: {
-            standard: 'true-solar' as const,
-            longitude: correction.longitude,
-            referenceTimestamp: timestamp,
-            longitudeCorrectionMinutes: correction.longitudeCorrectionMinutes,
-            equationOfTimeMinutes: correction.equationOfTimeMinutes,
-            totalCorrectionMinutes: correction.totalCorrectionMinutes,
-          },
-        }
-      : {}),
+    ...(correction ? { timeContext: buildTrueSolarTimeContext(correction, timestamp) } : {}),
     yaosDetail,
     calculation,
   };

@@ -1,6 +1,6 @@
 import timeReverseOptions from './time-reverse-options.json';
-import { EARTHLY_BRANCHES } from '../../systems/ganzhi-foundation';
-import { BIRTH_TIME_OPTIONS, enrichPlaceCoordinates, ensureCaseLocationResolverLoaded, type PersonalCase, type TimeReverseBirthRange } from './history-codec';
+import { EARTHLY_BRANCHES } from '../../systems/shared/ganzhi-constants';
+import { BIRTH_TIME_OPTIONS, enrichPlaceCoordinates, ensureCaseLocationResolverLoaded, type PersonalCase, type TimeReverseBirthRange } from './case-codec';
 import { candidateMidpointTimestamp, resolveTimeReverseMidpoint } from './case-birth-validation';
 import { LunarDay } from 'tyme4ts';
 import { validateCivilDate } from '../../systems/shared/fixed-offset-time';
@@ -23,6 +23,7 @@ export interface TimeReverseKnownInfo extends ReversePlace, TimeReverseTarget {
   month: string;
   day: string;
   birthPlace: string;
+  useTrueSolarTime?: boolean;
   fuzzyTimeSlot: string;
   fuzzyHourFrom: string;
   fuzzyHourTo: string;
@@ -121,7 +122,6 @@ export function buildTimeReverseCandidatePatch(candidate: TimeReverseCandidateIt
   const pad = (value: number) => String(value).padStart(2, '0');
   return {
     calendar: 'solar',
-    dateType: 'solar',
     isLeapMonth: false,
     year: String(local.year),
     month: String(local.month),
@@ -170,7 +170,7 @@ export async function resolveTimeReverseKnownPlace(known: TimeReverseKnownInfo):
 
 export function createEmptyTimeReverseDraft(person?: Partial<PersonalCase>): TimeReverseDraft {
   const calendar: 'solar' | 'lunar' =
-    person && (person.calendar === 'lunar' || person.dateType === 'lunar') ? 'lunar' : 'solar';
+    person && person.calendar === 'lunar' ? 'lunar' : 'solar';
   return {
     known: {
       ...bindTimeReverseTarget(person),
@@ -182,6 +182,7 @@ export function createEmptyTimeReverseDraft(person?: Partial<PersonalCase>): Tim
       month: person?.month?.trim() ?? '',
       day: person?.day?.trim() ?? '',
       ...timeReversePlacePatch(person?.birthPlace ?? '', person),
+      useTrueSolarTime: person?.useTrueSolarTime,
       fuzzyTimeSlot: '',
       fuzzyHourFrom: '',
       fuzzyHourTo: '',
@@ -245,7 +246,7 @@ export async function computeTimeReverseCandidates(
   const { year, month, day } = readKnownDate(known);
   const hasPlaceCoords = typeof known.longitude === 'number' && Number.isFinite(known.longitude);
   const zone = known.timeZoneId ? { timeZoneId: known.timeZoneId } : { timezone: known.timezone ?? 8 };
-  const timeBasis = hasPlaceCoords
+  const timeBasis = known.useTrueSolarTime !== false && hasPlaceCoords
     ? { timeStandard: 'true-solar' as const, longitude: known.longitude }
     : { timeStandard: 'civil' as const };
   const rules = loadGlobalRules();
@@ -328,7 +329,7 @@ export async function computeTimeReverseCandidates(
         },
         civilOffset: offsetHours,
         shichenIndex: shichenIdx,
-        shichenLabel: branchIndex === 0 && hasPlaceCoords ? '子时' : optionMeta?.label ?? `时辰${shichenIdx}`,
+        shichenLabel: branchIndex === 0 && timeBasis.timeStandard === 'true-solar' ? '子时' : optionMeta?.label ?? `时辰${shichenIdx}`,
         timeWindow,
         pillarsText,
         hourPillar: seg.pillars.hour.ganZhi,

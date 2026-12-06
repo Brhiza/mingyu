@@ -15,7 +15,6 @@
   "yearBranchOffsets": [{"name": "丧门","distance": 2,"excludeYear": false},{"name": "官符","distance": 4,"excludeYear": true},{"name": "岁破","distance": 6,"excludeYear": true},{"name": "龙德","distance": 7,"excludeYear": true},{"name": "紫微","distance": 7,"excludeYear": true},{"name": "白虎","distance": 8,"excludeYear": true},{"name": "福德","distance": 9,"excludeYear": true},{"name": "吊客","distance": -2,"excludeYear": false},{"name": "病符","distance": -1,"excludeYear": true},{"name": "披麻","distance": -3,"excludeYear": false}],
   "seasons": ["亥子丑","寅卯辰","巳午未","申酉戌"],
   "net": {"戌": "亥","亥": "戌","辰": "巳","巳": "辰"},
-  "pairs": ["癸亥 癸丑","癸丑 癸亥","丁巳 丁未","己未 己巳","戊辰 戊午"],
   "labels": {"year": "年柱","month": "月柱","day": "日柱","hour": "时柱"},
   "stemRules": {"天乙贵人": "tianyi","天官贵人": "tianguan","太极贵人": "taiji","文昌贵人": "wenchang","福星贵人": "fuxing","国印贵人": "guoYin","金舆": "jinyu","天厨贵人": "tianchu"},
   "trineRules": [
@@ -34,7 +33,7 @@
     {"name": "词馆","stage": "临官","nayin": {"金": "申","木": "寅","水": "亥","土": "亥","火": "巳"},"zheng": {"金": "壬申","木": "庚寅","水": "癸亥","土": "丁亥","火": "乙巳"}}
   ],
   "seasonalBranch": ["寅卯辰","巳午未","申酉戌","亥子丑"],
-  "deXiu": [{"month": "寅午戌","stems": "丙丁戊癸"},{"month": "巳酉丑","stems": "庚辛乙"},{"month": "申子辰","stems": "壬癸戊己丙辛甲"},{"month": "亥卯未","stems": "甲乙丁壬"}],
+  "deXiu": [{"month": "寅午戌","de": "丙丁","xiuPairs": ["戊癸"]},{"month": "巳酉丑","de": "庚辛","xiuPairs": ["乙庚"]},{"month": "申子辰","de": "壬癸戊己","xiuPairs": ["丙辛","甲己"]},{"month": "亥卯未","de": "甲乙","xiuPairs": ["丁壬"]}],
   "solitary": {"孤辰": "寅巳申亥","寡宿": "戌丑辰未"},
   "naiYinTongZi": {"金": "午卯","木": "午卯","水": "酉戌","火": "酉戌","土": "辰巳"},
   "dayHourRules": [{"name": "金神","pillars": ["乙丑","己巳","癸酉"],"natalOnly": false},{"name": "进神","pillars": ["甲子","甲午","己卯","己酉"],"natalOnly": true}],

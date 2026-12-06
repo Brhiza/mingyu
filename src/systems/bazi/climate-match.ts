@@ -105,10 +105,20 @@ export function assessClimateRule(rule: ClimateRule, context: ClimateContext) {
         let counts: Record<string, number> = {};
         if (kind === 'Wuxing') counts = context.wuxingCounts!;
         else if (kind.startsWith('TenGodCategory')) {
-          const day = context.dayStem!, visible = kind.includes('Hidden') ? [] : [...context.visibleStems!], hidden = kind.includes('Visible') ? [] : [...context.hiddenStems!];
-          const distinct = kind.includes('Distinct');
-          if (distinct) { const stems = [...visible.filter((s) => s !== day), ...hidden]; for (const stem of new Set(stems)) { const cat = elementsCategory(day, stemElementOf(stem)); counts[cat] = (counts[cat] || 0) + 1; } }
-          else { const index = visible.indexOf(day); if (index >= 0) visible.splice(index, 1); for (const stem of [...visible, ...hidden]) { const cat = elementsCategory(day, stemElementOf(stem)); counts[cat] = (counts[cat] || 0) + 1; } }
+          const day = context.dayStem!;
+          const visible = kind.includes('Hidden') ? [] : context.visibleStemSources
+            ? context.visibleStemSources.filter(({ pillar }) => pillar !== 'day').map(({ stem }) => stem)
+            : [...context.visibleStems!];
+          if (!context.visibleStemSources) {
+            const index = visible.indexOf(day);
+            if (index >= 0) visible.splice(index, 1);
+          }
+          const hidden = kind.includes('Visible') ? [] : context.hiddenStems!;
+          const stems = [...visible, ...hidden];
+          for (const stem of kind.includes('Distinct') ? new Set(stems) : stems) {
+            const category = elementsCategory(day, stemElementOf(stem));
+            counts[category] = (counts[category] || 0) + 1;
+          }
         } else { const stems = kind === 'VisibleStem' ? context.visibleStems! : kind === 'HiddenStem' ? context.hiddenStems! : [...context.visibleStems!, ...context.hiddenStems!]; for (const stem of stems) counts[stem] = (counts[stem] || 0) + 1; }
         return Object.entries(raw as Record<string, number>).every(([name, threshold]) => bound === 'min' ? (counts[name] || 0) >= threshold : (counts[name] || 0) <= threshold);
       }); continue;

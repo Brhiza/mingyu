@@ -4,10 +4,10 @@ import {
   deleteDivinationRecord,
   extractSummaryTitleFromResult,
   hasRenderableDivinationResult,
+  importDivinationRecords,
   loadDivinationRecordResult,
   loadDivinationRecords,
   MAX_DIVINATION_RECORDS,
-  mergeDivinationRecordsIntoStore,
   saveDivinationRecord,
 } from '../../src/web/workspace/cases-store';
 
@@ -110,10 +110,10 @@ test('saveDivinationRecord 保留摘要与本地盘面、按 id/内容去重并�
   assert.equal(rawLs.every((item) => 'result' in item), true);
 
   // merge 去重 + delete
-  const added = await mergeDivinationRecordsIntoStore([
+  const added = (await importDivinationRecords([
     { id: first.id, method: 'qimen', question: '重复ID应跳过', inputJson: '{}' },
     { id: 'imported-1', method: 'tarot', question: '导入塔罗', inputJson: '{"tarot":{}}', summaryTitle: '愚人' },
-  ]);
+  ])).added;
   assert.equal(added, 1);
   assert.equal(loadDivinationRecords().length, 156);
 

@@ -1,6 +1,6 @@
 import versionData from '../../systems/qizheng/period-data/version.json';
 import { freezeJsonValue } from '../../core/json-value';
-import { fetchParsedJsonAsset, JsonAssetError, parseJsonObjectAsset } from './json-asset';
+import { fetchParsedJsonAsset, JsonAssetError, parseJsonObjectAsset, sha256Hex } from './json-asset';
 import { isQizhengPeriodShard, matchesQizhengShardDigest } from './data-shard-validation';
 import { FIRST_PERIOD_YEAR, LAST_PERIOD_YEAR, PERIOD_SHARD_YEARS, type QizhengPeriodShard } from '../../systems/qizheng/period-data/format';
 
@@ -45,9 +45,7 @@ async function evictBrowserShard(url: string, revision?: string | null, data?: Q
     // Unstamped entries from old workers or offline packs use their content instead.
     let digest: string | undefined;
     if (!revision && data) {
-      const bytes = new TextEncoder().encode(JSON.stringify(data));
-      const hash = await crypto.subtle.digest('SHA-256', bytes);
-      digest = Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      digest = await sha256Hex(new TextEncoder().encode(JSON.stringify(data)));
     }
     worker.postMessage({ type: 'MINGYU_EVICT_QIZHENG_SHARD', url, version: qizhengPeriodDataVersion, revision, digest });
   } catch {}

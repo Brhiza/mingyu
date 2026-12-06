@@ -1,3 +1,4 @@
+import { serviceUnavailableError } from '../core/domain-error-base';
 import {
   browserStaticDataset,
   type StaticDatasetLoader,
@@ -18,7 +19,7 @@ export async function loadStaticDataset<T = unknown>(
 ): Promise<T> {
   if (load) return await load(name) as T;
   if (typeof __MINGYU_WORKER_ASSETS__ !== 'undefined' && __MINGYU_WORKER_ASSETS__) {
-    throw new Error('静态典籍资源加载器未配置。');
+    throw serviceUnavailableError('静态典籍资源加载器未配置。');
   } else {
     if (defaultStaticCache.has(name)) {
       return defaultStaticCache.get(name) as T;

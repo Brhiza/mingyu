@@ -75,3 +75,12 @@ export function checkRemoteRequestStructure(source: unknown, snapshotPath: reado
   check(source, inputStructureLimits, snapshot);
   if (snapshot) check(snapshot, snapshotStructureLimits);
 }
+
+/** 对远端传入 JSON 应用字段宽度与嵌套上限，已存盘快照走较宽额度。 */
+export function checkRemoteJsonStructure(value: unknown, snapshot?: readonly string[] | 'root') {
+  if (snapshot === 'root') {
+    checkRemoteRequestStructure({ result: value }, ['result']);
+  } else {
+    checkRemoteRequestStructure(value, snapshot);
+  }
+}

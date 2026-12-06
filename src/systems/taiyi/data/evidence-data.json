@@ -27,6 +27,7 @@
     "32": "次和",
     "33": "纯阳",
     "34": "下和",
+    "36": "次和",
     "37": "杂重阳",
     "38": "下和",
     "39": "纯阳"
@@ -95,7 +96,7 @@
     "主将参中宫": {"calculation":"主大将第{lordGeneral}宫、主参将第{lordAssistant}宫与中五宫比较","yes":"主大将或主参将落中宫，传统上提示主方行动条件受限，须结合现实条件复核，不直接断宜守或成败","no":"主大将与主参将均未落中宫"},
     "客将参中宫": {"calculation":"客大将第{guestGeneral}宫、客参将第{guestAssistant}宫与中五宫比较","yes":"客大将或客参将落中宫，传统上提示客方行动条件受限，须结合现实条件复核，不直接断宜守或成败","no":"客大将与客参将均未落中宫"},
     "三门": {"calculation":"积数{accumulatedValue}按二百四十周期、三十换门得直使{directGate}；按{gateScope}取门，始击（客目）门位单列","yes":"太乙与文昌（主目）均未临开、休、生门，三门具；主门位为{mainGateRolesText}，直使{directGate}；始击（客目）另临{guestGate}","no":"三门状态为{gateStatus}；主门位为{mainGateRolesText}，命中{blockedRoles}；始击（客目）另临{guestGate}，不得把门条件省略为胜负结论"},
-    "五将": {"calculation":"按{launchRule}{nayinNote}","yes":"始击无掩击、文昌无囚迫，主客四将未见同宫关，按卷四三项条件记为五将发；不直接断战果","no":"五将不发：{blocking}"},
+    "五将": {"calculation":"按{launchRule}{nayinNote}","yes":"始击无掩击、文昌无囚迫，主客四将未见同宫关且无将入中五宫杜塞，按卷四条件记为五将发；不直接断战果","no":"五将不发：{blocking}"},
     "阴阳和": {"calculation":"{pairs}","yes":"太乙及上下二目与对应主客算逐项符合阳偶或阴奇，阴阳和；仍须结合长短与具体占题","no":"阴阳不和：{mismatched}"}
   },
   "conditionText": {"nayinNote":"；二目五行见文昌{hostPosition}（{hostElement}）、始击{guestPosition}（{guestElement}），相关判别为{relation}（{dayNayinSummary}）","nonDayNote":"；二目五行只记录文昌{hostPosition}属{hostElement}、始击{guestPosition}属{guestElement}，非日计未作日计纳音判层"}

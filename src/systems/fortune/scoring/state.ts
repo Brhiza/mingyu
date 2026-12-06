@@ -15,6 +15,13 @@ import type {
 export type MatchTone = 'fav' | 'unfav' | 'neutral';
 export const DIM_IDS: readonly DimId[] = ['career', 'wealth', 'relationship', 'health', 'decision'];
 
+const SCOPE_PERIOD_WORD: Record<FortuneScope, string> = { daily: '今天', monthly: '本月', yearly: '今年' };
+
+export function adaptScopeText(text: string, scope: FortuneScope): string {
+  if (scope === 'daily' || !text) return text;
+  return text.replace(/今晚/g, '睡前').replace(/今日|今天/g, SCOPE_PERIOD_WORD[scope]);
+}
+
 interface DimReason {
   weight: number;
   text: string;
@@ -36,7 +43,7 @@ export interface ScoringInput {
   yearlyMonths?: readonly YearlyMonthSlice[];
 }
 
-export function createScoreState() {
+export function createScoreState(scope: FortuneScope = 'daily') {
   const factors: FortuneScoreFactor[] = [];
   const dimPolar: Record<DimId, number> = { career: 0, wealth: 0, relationship: 0, health: 0, decision: 0 };
   const dimReasons: Partial<Record<DimId, DimReason>> = {};
@@ -45,7 +52,9 @@ export function createScoreState() {
   const addDimReason = (dim: DimId, weight: number, text: string, tip?: string) => {
     const previous = dimReasons[dim];
     // The original stable sort picked the earliest reason at equal weight.
-    if (!previous || weight > previous.weight) dimReasons[dim] = { weight, text, tip };
+    if (!previous || weight > previous.weight) {
+      dimReasons[dim] = { weight, text: adaptScopeText(text, scope), tip: tip ? adaptScopeText(tip, scope) : tip };
+    }
   };
 
   /** 将任意局部维度倾向转为严格零和向量，避免污染五维均值 */
@@ -59,7 +68,7 @@ export function createScoreState() {
   };
 
   const activeSigmas: number[] = [];
-  return { factors, dimPolar, dimReasons, keywords, addDimReason, pushDimPolar, activeSigmas, totalDelta: 0 };
+  return { scope, factors, dimPolar, dimReasons, keywords, addDimReason, pushDimPolar, activeSigmas, totalDelta: 0 };
 }
 
 export type ScoreState = ReturnType<typeof createScoreState>;
@@ -72,7 +81,7 @@ export function recordFactors(state: ScoreState, category: Category): (...fields
 export function recordFactors(state: ScoreState): (category: Category, ...fields: FactorFields) => void;
 export function recordFactors(state: ScoreState, category?: Category) {
   const add = (category: Category, label: string, impact: number, sentiment: Sentiment, detail: string) => {
-    state.factors.push({ label, category, impact, sentiment, detail });
+    state.factors.push({ label, category, impact, sentiment, detail: adaptScopeText(detail, state.scope) });
   };
   return category ? (...fields: FactorFields) => add(category, ...fields) : add;
 }

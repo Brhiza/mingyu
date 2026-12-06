@@ -7,8 +7,9 @@ import { exportFloorPlanCanvas } from '../../src/app/components/fengshui/exportF
 import { EXTERNAL_AI_JUMP_CHANGED_EVENT, EXTERNAL_AI_JUMP_STORAGE_KEY } from '../../src/web/external-ai-share';
 import { downloadOfflinePack, type PwaOfflineManifest } from '../../src/lib/pwa';
 import { CASES_STORE_EVENT, HISTORY_RECORDS_EVENT, ensureDivinationHistoryReady, loadDivinationRecords } from '../../src/web/workspace/cases-store';
-import { importLocalDataBackup } from '../../src/web/workspace/data-backup';
-import { DIVINATION_RECORDS_STORAGE_KEY, encodeBackupPayload } from '../../src/web/workspace/history-codec';
+import { importLocalDataBackupAsync } from '../../src/web/workspace/data-backup';
+import { DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/case-codec';
+import { encodeBackupPayload } from '../../src/web/workspace/workspace-migrations';
 import { getHistoryResultFromDb } from '../../src/web/workspace/history-tx';
 
 import { GLOBAL_RULES_CHANGED_EVENT, GLOBAL_RULES_STORAGE_KEY } from '../../src/web/web-settings';
@@ -147,22 +148,39 @@ test('恢复本地备份刷新历史缓存并通知当前窗口的设置订阅�
   const browser = new EventTarget();
   stubProperty(t, globalThis, 'localStorage', storage);
   stubProperty(t, globalThis, 'window', browser);
-  fakeHistoryDb(t, () => ({
-    objectStore: () => ({
-      getAll() {
-        const request: { result: unknown[]; onsuccess?: () => void } = { result: [] };
-        queueMicrotask(() => request.onsuccess?.());
-        return request;
-      },
-    }),
-  }));
+  const metadata = new Map<string, { id: string; method: string }>();
+  fakeHistoryDb(t, (_stores, mode) => {
+    const rows = new Map(metadata);
+    const tx = {
+      oncomplete() {},
+      onabort() {},
+      abort() { tx.onabort(); },
+      objectStore: () => ({
+        getAll() {
+          const request: { result: unknown[]; onsuccess?: () => void } = { result: [...rows.values()] };
+          queueMicrotask(() => {
+            request.onsuccess?.();
+            if (mode === 'readwrite') {
+              metadata.clear();
+              for (const [id, row] of rows) metadata.set(id, row);
+              tx.oncomplete();
+            }
+          });
+          return request;
+        },
+        put(value: { id: string; method: string }) { rows.set(value.id, value); },
+        delete(id: string) { rows.delete(id); },
+      }),
+    };
+    return tx;
+  });
   assert.deepEqual(await ensureDivinationHistoryReady(true), []);
 
   const events: string[] = [];
   for (const type of [GLOBAL_RULES_CHANGED_EVENT, EXTERNAL_AI_JUMP_CHANGED_EVENT, CASES_STORE_EVENT, HISTORY_RECORDS_EVENT]) {
     browser.addEventListener(type, () => events.push(type));
   }
-  const summary = importLocalDataBackup(JSON.stringify(encodeBackupPayload({
+  const summary = await importLocalDataBackupAsync(JSON.stringify(encodeBackupPayload({
     [DIVINATION_RECORDS_STORAGE_KEY]: JSON.stringify([{ id: 'restored', method: 'qimen' }]),
     [GLOBAL_RULES_STORAGE_KEY]: '{}',
     [EXTERNAL_AI_JUMP_STORAGE_KEY]: '{"enabled":false,"clients":[]}',
@@ -170,9 +188,10 @@ test('恢复本地备份刷新历史缓存并通知当前窗口的设置订阅�
   assert.equal(summary.historyAdded, 1);
   assert.deepEqual(summary.failedItems, []);
   await new Promise<void>((resolve) => setImmediate(resolve));
+  await new Promise<void>((resolve) => setImmediate(resolve));
   assert.deepEqual(loadDivinationRecords().map(({ id }) => id), ['restored']);
   assert.ok(events.includes(GLOBAL_RULES_CHANGED_EVENT));
-  assert.ok(events.includes(EXTERNAL_AI_JUMP_CHANGED_EVENT));
+  assert.ok(events.includes(EXTERNAL_AI_JUMP_STORAGE_KEY ? EXTERNAL_AI_JUMP_CHANGED_EVENT : EXTERNAL_AI_JUMP_CHANGED_EVENT));
   assert.ok(events.includes(CASES_STORE_EVENT));
   assert.ok(events.includes(HISTORY_RECORDS_EVENT));
 });

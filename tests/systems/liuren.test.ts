@@ -2,11 +2,35 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { calculate, reprompt } from '../../src/core';
-import catalog from '../../src/prompt/prompt-catalog.json';
+import { generateLiurenChart } from '../../src/systems/liuren/chart';
+import { PROMPT_CATALOG as catalog } from '../../src/prompt/prompt-catalog';
 import worker from '../../src/worker';
 
 const currentTime = '2025-01-01T00:00:00Z';
 const base = { question: '事业如何', currentTime };
+
+test('大六壬保留涉害与八专宗门并分别标记缀瑕、独足', () => {
+  for (const [instant, day, monthLeader, hourBranch, rule, mainTag, subTag, branches] of [
+    ['2024-01-04T00:00:00+08:00', '丁卯', '丑', '子', '涉害法', '涉害', '缀瑕', ['辰', '巳', '午']],
+    ['2025-08-18T08:00:00+08:00', '己未', '午', '辰', '八专法', '八专', '独足', ['酉', '酉', '酉']],
+  ] as const) {
+    const chart = generateLiurenChart(new Date(instant));
+    assert.deepEqual([chart.ganzhi.day, chart.monthLeader, chart.divinationBranch], [day, monthLeader, hourBranch]);
+    assert.equal(chart.transmissionRule, rule);
+    assert.deepEqual(chart.threeTransmissions.map(({ branch }) => branch), branches);
+    assert.ok(chart.patternTags?.includes(mainTag));
+    assert.ok(chart.patternTags?.includes(subTag));
+  }
+});
+
+test('大六壬各传同时保留日干十二长生和月令旺衰', () => {
+  const chart = generateLiurenChart(new Date('2026-01-10T03:00:00+08:00'));
+  assert.equal(chart.ganzhi.day, '甲申');
+  assert.deepEqual(chart.threeTransmissions.map(({ branch, dayStemStage }) => [branch, dayStemStage]),
+    [['子', '沐浴'], ['亥', '长生'], ['戌', '养']]);
+  const { seasonState, dayStemRelation, xunStem } = chart.threeTransmissions[1];
+  assert.deepEqual([seasonState, dayStemRelation, xunStem], ['死', '水生木', '丁']);
+});
 
 test('大六壬在月将、中气和昼夜样例中保留天地盘、四课、三传和证据', async () => {
   const instants = ['2024-02-04T08:20:00Z', '2024-02-04T08:30:00Z', '2024-02-19T04:00:00Z', '2024-02-19T06:00:00Z'];
@@ -30,6 +54,16 @@ test('大六壬在月将、中气和昼夜样例中保留天地盘、四课、�
     rules.add(result.data.transmissionRule!);
   }
   assert.ok(rules.size >= 4, `样例仅覆盖 ${[...rules].join('、')}`);
+});
+
+test('天后入传时将性为阴水', async () => {
+  const { data } = await calculate('liuren', { ...base, divinationTime: '2025-01-01T13:00:00+08:00' });
+  for (const index of [0, 2]) {
+    assert.equal(data.threeTransmissions[index].god, '天后');
+    assert.equal(data.threeTransmissions[index].branch, '寅');
+  }
+  assert.equal(data.tianJiangProps?.天后.wuxing, '水');
+  assert.equal(data.tianJiangProps?.天后.yinYang, '阴');
 });
 
 test('四种断课模板及全部口径进入提示词并与课盘位置一致', async () => {

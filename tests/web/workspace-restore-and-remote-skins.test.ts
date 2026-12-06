@@ -1,5 +1,5 @@
 import { resolveBoardPayload } from '../../src/app/components/boards/shared/types';
-import { OFFLINE_CARD_BACKS } from '../../src/web/offline-manifest-rules';
+import { OFFLINE_CARD_BACKS } from '../../src/lib/offline-manifest-rules';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 

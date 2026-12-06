@@ -5,6 +5,7 @@ import test, { type TestContext } from 'node:test';
 import { zhouyiInput } from '../../src/schemas/reference';
 
 import { exportAllDivinationRecordsForBackup, loadDivinationRecordResult, saveDivinationRecord } from '../../src/web/workspace/cases-store';
+import { DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/case-codec';
 import { HISTORY_META_STORE, HISTORY_RESULT_STORE } from '../../src/web/workspace/history-db';
 
 function setGlobal(t: TestContext, name: string, value: unknown) {
@@ -187,7 +188,7 @@ test('later workspace saves deduplicate ordinary records and preserve Home draws
   });
   const { quickExecuteHomeTileAction } = await import('../../src/app/workspace-home-actions');
 
-  for (const path of ['localStorage', 'IndexedDB', 'IndexedDB write fallback']) {
+  for (const path of ['localStorage', 'IndexedDB']) {
     await t.test(path, async (storageTest) => {
       const storage = installStorage(storageTest);
       const db = path === 'localStorage' ? undefined : installHistoryDb(storageTest);
@@ -214,7 +215,6 @@ test('later workspace saves deduplicate ordinary records and preserve Home draws
       assert.ok(backup.every((row) => Reflect.get(row, 'independentDraw') === true));
 
       const entry = { method: cast.method, question: cast.question, inputJson: cast.inputJson, result };
-      if (db && path === 'IndexedDB write fallback') db.failWrites = true;
       assert.ok(await saveDivinationRecord({ ...entry, id: draws[0] }));
       assert.ok(await saveDivinationRecord({ ...entry, id: 'ordinary-first' }));
       assert.ok(await saveDivinationRecord({ ...entry, id: 'ordinary-second' }));
@@ -225,6 +225,11 @@ test('later workspace saves deduplicate ordinary records and preserve Home draws
       const saved = await exportAllDivinationRecordsForBackup(storage);
       assert.deepEqual(saved.map(({ id }) => id).sort(), [...draws, 'ordinary-second'].sort());
       assert.deepEqual(saved.filter((row) => Reflect.get(row, 'independentDraw') === true).map(({ id }) => id).sort(), draws.sort());
+      if (db) {
+        db.failWrites = true;
+        assert.equal(await saveDivinationRecord({ ...entry, id: 'failed-db-write' }), null);
+        assert.equal(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY), null);
+      }
     });
   }
 });
@@ -273,7 +278,7 @@ test('unmount abort persists buffered Fortune text before the first render frame
   setGlobal(t, 'requestAnimationFrame', () => 1);
   setGlobal(t, 'cancelAnimationFrame', (id: number) => cancelledFrames.push(id));
   const { buildFortuneCacheKey, hashFortuneInput, loadFortuneDataOnly } = await import('../../src/app/hooks/fortune-cache');
-  const { readSavedFortuneReports } = await import('../../src/app/components/fortune/fortune-storage');
+  const { readSavedFortuneReports } = await import('../../src/web/workspace/fortune-storage');
   const fixture = {
     ...await loadFortuneDataOnly({ scope: 'daily', year: 2030, month: 1, day: 1, selectedCase: null }),
     promptText: '【问题】\n今日如何？',
@@ -294,16 +299,17 @@ test('unmount abort persists buffered Fortune text before the first render frame
           }, { once: true }));
         },
       },
-      '../../web/web-ai': { isWebAiConfigured: () => true, isWebAiEnabled: () => true, readWebAiConfig: () => ({}) },
+      '../../web/web-ai': {
+        isWebAiConfigured: () => true, isWebAiEnabled: () => true, readWebAiConfig: () => ({}),
+        subscribeWebAiConfig: () => () => {}, requireCurrentWebAiModeForConfig: () => {}, WebAiModeChangedError: class extends Error {},
+      },
       '../hooks/fortune-cache': {
-        getLegacyFortuneCacheKeys: () => [],
         buildFortuneCacheKey, hashFortuneInput, getCachedFortuneResult: () => fixture,
         ensureFortunePrompt: async () => fixture, resolveLuckySwatchHex: () => '#ffffff',
       },
     },
     'useFortuneCalculation.ts': { react: harness.hooks,
       '../hooks/fortune-cache': {
-        getLegacyFortuneCacheKeys: () => [],
         buildFortuneCacheKey, hashFortuneInput, getCachedFortuneResult: () => fixture,
         ensureFortunePrompt: async () => fixture, resolveLuckySwatchHex: () => '#ffffff',
       },

@@ -1,13 +1,11 @@
 import { warnDev } from '../lib/dev-log';
+import { allowsBackgroundNetwork, type NetworkConnectionLike } from '../lib/pwa';
 import type { Method } from '../method-meta';
 import type { DivinationFormMethod, PersonalChartTabId } from '../web/workspace/chart-tabs';
 import { preloadCalculateEngine } from '../workers/calc-runner';
 import type { TopDomainId } from './workspace-catalog';
 
-export interface NetworkConnectionLike {
-  saveData?: boolean;
-  effectiveType?: string;
-}
+export type { NetworkConnectionLike };
 
 export type PreloadDomainTarget =
   | TopDomainId
@@ -69,24 +67,12 @@ function runPreloadOnce(key: string, loader: () => Promise<unknown>): Promise<vo
     });
 }
 
-function readNavigatorConnection(): NetworkConnectionLike | null {
-  if (typeof navigator === 'undefined') return null;
-  const nav = navigator as Navigator & { connection?: NetworkConnectionLike };
-  return nav.connection ?? null;
-}
-
 /**
  * 省流量模式或 2G 弱网下跳过进站自动预热，避免抢占首屏与交互带宽；
  * 用户的悬停、按下抢跑及点击并行拉包仍不受限制。
  */
 export function shouldAllowIdlePrefetch(conn?: NetworkConnectionLike | null): boolean {
-  const effectiveConn = conn === undefined ? readNavigatorConnection() : conn;
-  if (!effectiveConn) return true;
-  if (effectiveConn.saveData) return false;
-  if (effectiveConn.effectiveType === '2g' || effectiveConn.effectiveType === 'slow-2g') {
-    return false;
-  }
-  return true;
+  return allowsBackgroundNetwork(conn);
 }
 
 function preloadResultAssets(
@@ -152,6 +138,9 @@ export function preloadDomainAssets(
     }
     case 'tools':
       void runPreloadOnce('view/ToolsHubPage', () => import('./components/ToolsHubPage'));
+      void runPreloadOnce('view/UtilitiesView', () => import('./views/UtilitiesView'));
+      return;
+    case 'utilities':
       void runPreloadOnce('view/UtilitiesView', () => import('./views/UtilitiesView'));
       return;
     case 'settings':

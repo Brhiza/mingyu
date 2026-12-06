@@ -1,25 +1,31 @@
 import type { QizhengData } from '../qizheng';
 import { isKe, isSheng } from '../ganzhi-foundation';
+import { formatAstroHouseSystem } from '../prompt-format';
 import { qizhengBranchOffset, qizhengStarElement, qizhengStarName } from '../qizheng/tradition';
 import { evaluateSchoolRules, clampScore } from './shared';
 
-type Point = { name: string; sign: string; house: number; retrograde?: boolean };
+type Point = { id?: string; name: string; sign: string; house: number; retrograde?: boolean };
 const outerPlanets = ['天王星', '海王星', '冥王星'];
 const classicalPlanets = ['太阳', '月亮', '水星', '金星', '火星', '木星', '土星'];
 const names = (rows: readonly { name: string }[]) => rows.map((item) => item.name);
 
 export function evaluateAstrolabeSchoolAlgorithms(
-  data: { basis: { dayChart: boolean; houseSystem: string }; points: Point[]; aspects: readonly unknown[];
+  data: { basis: { dayChart: boolean; houseSystem: string }; points: Point[]; derived?: Point[]; aspects: readonly unknown[];
     distributions: { retrograde: Array<{ name: string }> }; flow?: unknown },
   schools: readonly ('modern' | 'traditional' | 'hellenistic' | 'timing')[] | undefined,
 ) {
-  const { points, basis } = data;
+  const { points, derived, basis } = data;
   return evaluateSchoolRules('astrolabe', schools, 'timing', {
     modern: () => ({ data, retrograde: names(data.distributions.retrograde).join('、') || '无',
       outer: points.filter((p) => outerPlanets.includes(p.name)).map((p) => `${p.name}落${p.sign}${p.house}宫`).join('、') || '未列' }),
     traditional: () => ({ data, dayNight: basis.dayChart ? '昼盘' : '夜盘',
+      houseSystemLabel: formatAstroHouseSystem(basis.houseSystem),
       classical: points.filter((p) => classicalPlanets.includes(p.name)).map((p) => `${p.name}(${p.sign}${p.house}宫${p.retrograde ? '逆' : ''})`).join('、') }),
-    hellenistic: () => ({ data, fortune: points.find((p) => p.name.includes('福点')) }),
+    hellenistic: () => ({
+      data,
+      fortune: derived?.find((p) => p.id === 'fortune' || p.name.includes('福点'))
+        ?? points.find((p) => p.id === 'fortune' || p.name.includes('福点')),
+    }),
     timing: () => ({ data }),
   });
 }

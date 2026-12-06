@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculate, reprompt } from '../../src/core';
 import {
+  analyzeZiweiPatternRelations,
   detectZiweiPatterns,
   formatZiweiPatterns,
   ZIWEI_VERIFIED_PATTERN_RULE_COUNT,
   type ZiweiPatternPalace,
   type ZiweiPatternStar,
 } from '../../src/systems/ziwei-patterns';
+import { buildZiweiStructureHighlights } from '../../src/systems/ziwei-flying';
 
 const BRANCHES = ['寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥', '子', '丑'] as const;
 const PALACE_NAMES = [
@@ -110,6 +112,15 @@ test('本命同宫、夹命、三方与亮度四化格局规则准确命中', ()
   assert.ok(!detectZiweiPatterns(p3Dim).some((item) => item.id === 'ri-yue-bing-ming'));
 });
 
+test('左右朝垣取财帛与官禄两个三合宫，排除迁移对宫', () => {
+  const hasPattern = (rightStarIndex: number) => detectZiweiPatterns(makePalaces(0, {
+    4: { minorStars: [star('左辅')] },
+    [rightStarIndex]: { minorStars: [star('右弼')] },
+  })).some((item) => item.id === 'zuo-you-chao-yuan');
+  assert.equal(hasPattern(8), true);
+  assert.equal(hasPattern(6), false);
+});
+
 test('特定宫位地支、凶格与生年天干依赖规则准确区分', () => {
   // 巨机居卯：soulIndex=1 对应卯宫；乙辛己丙命中，甲或不传不命中
   const mao = makePalaces(1, { 1: { majorStars: [star('巨门'), star('天机')] } });
@@ -187,4 +198,88 @@ test('格局提示词格式化及真实命盘 calculate 与 reprompt 校验', as
     quote: '伪造',
   });
   await assert.rejects(() => reprompt({ method: 'ziwei', result: tampered, question: '追问格局' }), /不一致/);
+});
+
+test('回归：纯禄存守命（羊陀夹禄）不误判成中有破，仅夹忌/夹煞才破格', () => {
+  const pureLuCun = makePalaces(0, {
+    0: { majorStars: [star('紫微'), star('天府')], minorStars: [star('禄存')] },
+    11: { minorStars: [star('陀罗')] },
+    1: { minorStars: [star('擎羊')] },
+  });
+  const purePatterns = detectZiweiPatterns(pureLuCun);
+  const pureRel = analyzeZiweiPatternRelations(pureLuCun, purePatterns);
+  assert.equal(pureRel.damagedAuspicious.length, 0);
+
+  const withJi = makePalaces(0, {
+    0: { majorStars: [star('紫微', { mutagen: '忌' }), star('天府')], minorStars: [star('禄存')] },
+    11: { minorStars: [star('陀罗')] },
+    1: { minorStars: [star('擎羊')] },
+  });
+  const jiRel = analyzeZiweiPatternRelations(withJi, detectZiweiPatterns(withJi));
+  assert.ok(jiRel.damagedAuspicious.some((item) => item.breakers.some((b) => b.includes('羊陀夹忌'))));
+
+  const withSha = makePalaces(0, {
+    0: { majorStars: [star('紫微'), star('天府')], minorStars: [star('禄存'), star('地空')] },
+    11: { minorStars: [star('陀罗')] },
+    1: { minorStars: [star('擎羊')] },
+  });
+  const shaRel = analyzeZiweiPatternRelations(withSha, detectZiweiPatterns(withSha));
+  assert.ok(shaRel.damagedAuspicious.some((item) => item.breakers.some((b) => b.includes('羊陀夹煞'))));
+
+  const toFlyingPalaces = (ps: ZiweiPatternPalace[]) => ps.map((p) => ({
+    ...p,
+    flyingTransformations: [],
+  }));
+  const pureHighlights = buildZiweiStructureHighlights(toFlyingPalaces(pureLuCun));
+  assert.match(pureHighlights, /羊陀夹禄（命宫\(身\)禄存守宫，护禄守成）/);
+  const jiHighlights = buildZiweiStructureHighlights(toFlyingPalaces(withJi));
+  assert.match(jiHighlights, /羊陀夹忌/);
+  const shaHighlights = buildZiweiStructureHighlights(toFlyingPalaces(withSha));
+  assert.match(shaHighlights, /羊陀夹煞/);
+});
+
+test('回归：火贵格检出贪狼坐命/身会三方火星，不与同宫贪火相逢重复；左右同宫文案准确', () => {
+  // 贪狼坐命 + 火星居财帛（经典火贵格）
+  const canonicalHuoGui = makePalaces(0, {
+    0: { majorStars: [star('贪狼')] },
+    4: { minorStars: [star('火星')] },
+  });
+  const canonicalHit = detectZiweiPatterns(canonicalHuoGui).find((p) => p.id === 'huo-gui');
+  assert.ok(canonicalHit);
+  assert.match(canonicalHit.conditions[0], /命宫及三方会照/);
+
+  // 贪狼坐身宫 + 火星居身宫三方
+  const bodyHuoGui = makePalaces(0, {
+    0: { isBodyPalace: false },
+    2: { isBodyPalace: true, majorStars: [star('贪狼')] },
+    6: { minorStars: [star('火星')] },
+  });
+  const bodyHit = detectZiweiPatterns(bodyHuoGui).find((p) => p.id === 'huo-gui');
+  assert.ok(bodyHit);
+  assert.match(bodyHit.conditions[0], /身宫（/);
+
+  // 贪狼坐命 + 火星居财帛，但官禄见铃星 -> 不成立
+  const blockedCanonical = makePalaces(0, {
+    0: { majorStars: [star('贪狼')] },
+    4: { minorStars: [star('火星')] },
+    8: { minorStars: [star('铃星')] },
+  });
+  assert.ok(!detectZiweiPatterns(blockedCanonical).some((p) => p.id === 'huo-gui'));
+
+  // 贪狼旺 + 火星庙同守命宫 -> 仅命中贪火相逢，不重复报火贵格
+  const samePalaceBright = makePalaces(4, {
+    4: { majorStars: [star('贪狼', { brightness: '旺' })], minorStars: [star('火星', { brightness: '庙' })] },
+  });
+  const sameIds = detectZiweiPatterns(samePalaceBright).map((p) => p.id);
+  assert.ok(sameIds.includes('tan-huo-xiang-feng'));
+  assert.ok(!sameIds.includes('huo-gui'));
+
+  // 左右同宫（农历四/十月）会照命宫三方：文案不误称“分别从命宫三方会照”
+  const sameTrineFuBi = makePalaces(0, {
+    4: { minorStars: [star('左辅'), star('右弼')] },
+  });
+  const fuBiHit = detectZiweiPatterns(sameTrineFuBi).find((p) => p.id === 'zuo-you-chao-yuan');
+  assert.ok(fuBiHit);
+  assert.doesNotMatch(fuBiHit.conditions[0], /分别从命宫三方会照/);
+  assert.match(fuBiHit.conditions[0], /同守官禄从命宫三方会照/);
 });

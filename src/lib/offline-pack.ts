@@ -1,8 +1,7 @@
 import {
   hasOfflineAssetType, parseOfflineManifest, totalBytes, type OfflineDownloadProgress, type OfflineInspectionOptions,
   type OfflinePackScope, type OfflinePackStatus, type PwaOfflineAssetItem, type PwaOfflineManifest,
-} from '../web/offline-manifest-rules';
-import { toast } from '../components/ui/toast';
+} from './offline-manifest-rules';
 import { isStructuredDataShardPath, isValidDataShard, matchesQizhengShardDigest } from '../data/loaders/data-shard-validation';
 import { warnDev } from './dev-log';
 import { withDeadline, waitFor } from './abort';
@@ -54,7 +53,7 @@ export async function inspectOfflinePackStatus(
 }
 export async function downloadOfflinePack(
   manifest: PwaOfflineManifest, scope: OfflinePackScope, onProgress?: (progress: OfflineDownloadProgress) => void,
-  options?: { signal?: AbortSignal; fetcher?: typeof fetch; cacheStorage?: CacheStorage; concurrency?: number },
+  options?: { signal?: AbortSignal; fetcher?: typeof fetch; cacheStorage?: CacheStorage; concurrency?: number; onQuotaExceeded?: () => void },
 ): Promise<{ downloaded: number; skipped: number; failed: number }> {
   const storage = options?.cacheStorage ?? globalThis.caches;
   const items = scope === 'core' ? manifest.coreAssets : manifest.characterAssets;
@@ -91,7 +90,7 @@ export async function downloadOfflinePack(
         log(error);
         if (error instanceof DOMException && error.name === 'QuotaExceededError') {
           batch.abort();
-          toast.error('浏览器存储空间已满，离线下载已暂停。');
+          options?.onQuotaExceeded?.();
         }
       } finally {
         if (!signal.aborted) {
@@ -130,6 +129,7 @@ interface OfflinePackEnvironment {
   connection: () => { effectiveType?: string } | undefined;
   shouldAllowAutoOfflineWarm: () => boolean;
   updateSnapshot: (patch: { offlinePhase: 'idle' | 'syncing' | 'ready' | 'paused'; offlinePercent: number }) => void;
+  onQuotaExceeded?: () => void;
 }
 
 function pruneObsoleteSwCaches(workerContainer: ServiceWorkerContainer | undefined) {
@@ -145,7 +145,7 @@ function pruneObsoleteSwCaches(workerContainer: ServiceWorkerContainer | undefin
 }
 
 export function createOfflinePackManager({
-  workers, online, standalone, connection, shouldAllowAutoOfflineWarm, updateSnapshot,
+  workers, online, standalone, connection, shouldAllowAutoOfflineWarm, updateSnapshot, onQuotaExceeded,
 }: OfflinePackEnvironment) {
   let warmup: { controller: AbortController; done: Promise<void> } | undefined;
   let clearing: Promise<void> | undefined;
@@ -168,13 +168,13 @@ export function createOfflinePackManager({
       let ready = coreCached === coreTotal;
       if (!ready && (manual ? online() : shouldAllowAutoOfflineWarm())) {
         const result = await downloadOfflinePack(manifest, 'core', ({ completed, total }) =>
-          updateSnapshot({ offlinePhase: 'syncing', offlinePercent: Math.round(completed / total * 100) }), { signal, concurrency: 2 });
+          updateSnapshot({ offlinePhase: 'syncing', offlinePercent: Math.round(completed / total * 100) }), { signal, concurrency: 2, onQuotaExceeded });
         ready = result.downloaded + result.skipped === coreTotal;
       }
       if (signal.aborted) return;
       updateSnapshot({ offlinePhase: ready ? 'ready' : 'paused', offlinePercent: ready ? 100 : 0 });
       if (ready && standalone() && shouldAllowAutoOfflineWarm() && connection()?.effectiveType !== '3g')
-        await downloadOfflinePack(manifest, 'characters', undefined, { signal, concurrency: 2 });
+        await downloadOfflinePack(manifest, 'characters', undefined, { signal, concurrency: 2, onQuotaExceeded });
     })().catch((error) => {
       if (signal.aborted) return;
       log(error);

@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import type { zhugeInput } from '../schemas/index';
-import { sameJsonValue } from '../core/json-value';
+import { inputError } from '../core/domain-error-base';
+import { assertSavedSnapshotMatch, snapshotTampered } from '../core/snapshot-verify';
 import { resolvePromptSelection } from '../prompt/prompt-selection';
 import type { StaticDatasetLoader } from '../data/loaders/static-data';
 import { randomContext } from './random';
@@ -48,10 +49,10 @@ function buildSignFromDigits(digits: number[], signs: readonly ZhugeSignEntry[])
 
 function makeTextData(text: string, signs: readonly ZhugeSignEntry[]) {
   const chars = [...text.trim()];
-  if (chars.length !== 3) throw new Error('诸葛神数汉字取签需输入恰好三个汉字。');
+  if (chars.length !== 3) throw inputError('诸葛神数汉字取签需输入恰好三个汉字。', 'zhuge.text');
   const strokes = chars.map((character) => {
     if (!Object.hasOwn(strokesByCharacter, character)) {
-      throw new Error(`笔画资料未收录“${character}”。`);
+      throw inputError(`笔画资料未收录“${character}”。`, 'zhuge.text');
     }
     return strokesByCharacter[character];
   });
@@ -68,7 +69,7 @@ function makeTextData(text: string, signs: readonly ZhugeSignEntry[]) {
 
 function makeNumbersData(numbers: readonly [number, number, number], signs: readonly ZhugeSignEntry[]) {
   if (numbers.length !== 3 || numbers.some((n) => !Number.isInteger(n) || n < 0)) {
-    throw new Error('诸葛神数数字取签需提供三个非负整数。');
+    throw inputError('诸葛神数数字取签需提供三个非负整数。', 'zhuge.numbers');
   }
   const normalized = [numbers[0], numbers[1], numbers[2]] as [number, number, number];
   const digits = normalized.map((n) => n % 10);
@@ -82,13 +83,13 @@ function makeNumbersData(numbers: readonly [number, number, number], signs: read
 
 function normalizeCoinPattern(pattern: string) {
   const symbol = pattern.trim().replace(/[\s,，、]+/g, '').replace(/[阳正公1]/g, '●').replace(/[阴反字0]/g, '○');
-  if (!/^[●○]{5}$/u.test(symbol)) throw new Error('五枚铜钱卦象需由五个阴阳结果组成。');
+  if (!/^[●○]{5}$/u.test(symbol)) throw inputError('五枚铜钱卦象需由五个阴阳结果组成。', 'zhuge.pattern');
   return symbol;
 }
 
 function makeCoinsData(symbol: string, method: 'random' | 'manual'): CoinData {
   const entry = coinEntries.find((item) => item.symbol === symbol);
-  if (!entry) throw new Error('未找到对应的诸葛神数铜钱卦象。');
+  if (!entry) throw inputError('未找到对应的诸葛神数铜钱卦象。', 'zhuge.pattern');
   return {
     mode: 'coins',
     ...structuredClone(entry),
@@ -215,7 +216,7 @@ export async function calculateZhuge(
   const signs = await loadStaticDataset<ZhugeSignEntry[]>('zhuge-signs', staticDataset);
 
   if (mode === 'numbers') {
-    if (!input.zhuge.numbers) throw new Error('诸葛神数数字取签缺少三个数字参数。');
+    if (!input.zhuge.numbers) throw inputError('诸葛神数数字取签缺少三个数字参数。', 'zhuge.numbers');
     const data = makeNumbersData(input.zhuge.numbers, signs);
     return {
       data,
@@ -228,7 +229,7 @@ export async function calculateZhuge(
     };
   }
 
-  if (!input.zhuge.text) throw new Error('诸葛神数汉字取签缺少三个汉字参数。');
+  if (!input.zhuge.text) throw inputError('诸葛神数汉字取签缺少三个汉字参数。', 'zhuge.text');
   const data = makeTextData(input.zhuge.text, signs);
   return {
     data,
@@ -257,7 +258,7 @@ export async function promptForZhuge(
         text?: unknown;
       }
     | undefined;
-  if (!raw) throw new Error('诸葛神数结果缺少有效资料。');
+  if (!raw) throw snapshotTampered('诸葛神数结果缺少有效资料。');
 
   if (raw.mode === 'coins' || typeof raw.symbol === 'string') {
     if (
@@ -265,12 +266,10 @@ export async function promptForZhuge(
       (raw.draw.method !== 'random' && raw.draw.method !== 'manual') ||
       typeof raw.symbol !== 'string'
     ) {
-      throw new Error('诸葛神数铜钱结果缺少有效卦象或起卦方式。');
+      throw snapshotTampered('诸葛神数铜钱结果缺少有效卦象或起卦方式。');
     }
     const expected = makeCoinsData(normalizeCoinPattern(raw.symbol), raw.draw.method);
-    if (!sameJsonValue(raw, expected)) {
-      throw new Error('卦面或五枚铜钱的结果与卦象不一致。');
-    }
+    assertSavedSnapshotMatch(raw, expected, '卦面或五枚铜钱的结果与卦象不一致。');
     return buildCoinsPrompt(expected, question, options, now);
   }
 
@@ -278,25 +277,21 @@ export async function promptForZhuge(
 
   if (raw.mode === 'numbers' || Array.isArray(raw.numbers)) {
     if (!Array.isArray(raw.numbers) || raw.numbers.length !== 3) {
-      throw new Error('诸葛神数数字取签结果缺少三组数字。');
+      throw snapshotTampered('诸葛神数数字取签结果缺少三组数字。');
     }
     const expected = makeNumbersData([raw.numbers[0], raw.numbers[1], raw.numbers[2]] as [
       number,
       number,
       number,
     ], signs);
-    if (!sameJsonValue(raw, expected)) {
-      throw new Error('取数或签面与输入的数字不一致。');
-    }
+    assertSavedSnapshotMatch(raw, expected, '取数或签面与输入的数字不一致。');
     return buildSignPrompt(expected, question, options, now);
   }
 
   if (typeof raw.text !== 'string') {
-    throw new Error('诸葛神数结果缺少有效取数或卦象资料。');
+    throw snapshotTampered('诸葛神数结果缺少有效取数或卦象资料。');
   }
   const expected = makeTextData(raw.text, signs);
-  if (!sameJsonValue(raw, expected)) {
-    throw new Error('笔画、取数或签面与输入的三字不一致。');
-  }
+  assertSavedSnapshotMatch(raw, expected, '笔画、取数或签面与输入的三字不一致。');
   return buildSignPrompt(expected, question, options, now);
 }

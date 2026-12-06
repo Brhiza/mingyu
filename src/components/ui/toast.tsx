@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
+import { createClientId } from '../../lib/client-id';
 import { cn } from '../../lib/utils';
 
 export type ToastTone = 'info' | 'success' | 'error';
@@ -16,7 +17,7 @@ const TOAST_EVENT_NAME = 'mingyu:toast';
 function dispatchToast(message: string, tone: ToastTone = 'info', durationMs = 2400) {
   if (typeof globalThis.window?.dispatchEvent !== 'function' || !message.trim()) return;
   const payload: ToastPayload = {
-    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    id: createClientId('toast'),
     message: message.trim(),
     tone,
     durationMs,

@@ -1,3 +1,4 @@
+import { serviceUnavailableError } from '../core/domain-error-base';
 import {
   browserCharacterIndex,
   browserCharacterShard,
@@ -12,7 +13,7 @@ export async function characterEntries(kind: CharacterShardKind, ids: number[], 
   let loader: CharacterShardLoader;
   if (loadShard) loader = loadShard;
   else if (typeof __MINGYU_WORKER_ASSETS__ !== 'undefined' && __MINGYU_WORKER_ASSETS__) {
-    throw new Error('字库资源加载器未配置。');
+    throw serviceUnavailableError('字库资源加载器未配置。');
   } else if (typeof __MINGYU_BROWSER_ASSETS__ !== 'undefined' && __MINGYU_BROWSER_ASSETS__) {
     loader = browserCharacterShard;
   } else {
@@ -29,7 +30,7 @@ export async function loadCharacterIndexData(loadIndex?: CharacterIndexLoader): 
   let loader: CharacterIndexLoader;
   if (loadIndex) loader = loadIndex;
   else if (typeof __MINGYU_WORKER_ASSETS__ !== 'undefined' && __MINGYU_WORKER_ASSETS__) {
-    throw new Error('字库索引加载器未配置。');
+    throw serviceUnavailableError('字库索引加载器未配置。');
   } else if (typeof __MINGYU_BROWSER_ASSETS__ !== 'undefined' && __MINGYU_BROWSER_ASSETS__) {
     loader = browserCharacterIndex;
   } else {

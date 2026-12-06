@@ -1,20 +1,26 @@
 import { useId, useState } from 'react';
 import {
-  type calculateSuyaoData, calculateSuyaoMonthFlow, calculateSuyaoYearFlow, evaluateSanKuWithRyohan,
-  LUNAR_MONTH_MANSION_IDX, SANJIU_POLARITY_LABELS, SUYAO_27_MANSIONS,
+  type calculateSuyaoData, calculateSuyaoMonthFlow, calculateSuyaoYearFlow, computeSanjiuRelation, evaluateSanKuWithRyohan,
+  LUNAR_MONTH_MANSION_IDX, SANJIU_POLARITY_LABELS, SUYAO_27_MANSIONS, type SuyaoOxMergeRule,
 } from '../../../../systems/suyao';
 import { TRADITIONAL_MANSIONS_28, type TraditionalMansion } from '../../../../systems/suyao/mansions28';
 import { TermChipsBar } from '../shared/BoardPrimitives';
 import { BoardBadge, BoardHeader, BoardMetaGrid, BoardShell } from '../shared/BoardShell';
 import { buildArcPath, buildWedgePath, polarXY, svgButton, WheelRings } from '../shared/WheelSvg';
-import { readFields, asNumber, asRecord, asString, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
+import type { MethodData } from '../shared/method-types';
+import { type BoardComponentProps } from '../shared/types';
 import { TagList } from '../shared/BoardLayout';
 import { AstroChoices, AstroPanel, CycleStats, STRIP, STRIP_BUTTON } from './AstroLayout';
-import { readBoardData } from './board-utils';
+import { readTypedAstroBoardData } from './board-utils';
 import { CycleStrip } from '../shared/CycleStrip';
 
+type SuyaoData = MethodData<'suyao'>;
+type SuyaoPerson = SuyaoData['person1'];
+type SuyaoSynastry = NonNullable<SuyaoData['synastry']>;
+type SuyaoTargetDay = NonNullable<SuyaoData['targetDay']>;
+type SuyaoChartCompat = SuyaoData & { options?: { oxMergeRule?: SuyaoOxMergeRule }; input?: { options?: { oxMergeRule?: SuyaoOxMergeRule } } };
+
 const SUYAO_MODES = [['27', '二十七宿 · 宿曜三九'], ['28', '二十八星宿 · 传统演禽']] as const;
-const SANJIU_ROLES = ['命', '荣', '衰', '安', '危', '成', '坏', '友', '亲'] as const;
 
 const QUADRANT_CLASS: Record<string, string> = {
   东方苍龙: 'east', 东方青龙: 'east', 北方玄武: 'north', 西方白虎: 'west', 南方朱雀: 'south',
@@ -34,26 +40,13 @@ function quadrantRanges(mansions: ReadonlyArray<{ quadrant: string }>) {
 const QUADRANT_RANGES = quadrantRanges(SUYAO_27_MANSIONS);
 const QUADRANT28_RANGES = quadrantRanges(TRADITIONAL_MANSIONS_28);
 
-function describeSanjiuStep(fromIndex27: number, targetIndex27: number): {
+export function describeSanjiuStep(fromIndex27: number, targetIndex27: number): {
   shortChar: string;
   fullLabel: string;
 } {
-  const diff = (targetIndex27 - fromIndex27 + 27) % 27;
-  if (diff === 0) return { shortChar: '命', fullLabel: '本命星（同宿）' };
-  const dist = diff <= 8 ? '近距离' : diff <= 17 ? '中距离' : '远距离';
-  if (diff === 9) return { shortChar: '业', fullLabel: `${dist} · 业胎（业宿）` };
-  if (diff === 18) return { shortChar: '胎', fullLabel: `${dist} · 业胎（胎宿）` };
-  const step = diff % 9;
-  const char = SANJIU_ROLES[step] ?? '命';
-  const pair =
-    char === '荣' || char === '亲'
-      ? '荣亲'
-      : char === '友' || char === '衰'
-        ? '友衰'
-        : char === '安' || char === '坏'
-          ? '安坏'
-          : '危成';
-  return { shortChar: char, fullLabel: `${dist} · ${pair}（${char}宿）` };
+  const { relationType, distance, aSeesB } = computeSanjiuRelation(fromIndex27, targetIndex27);
+  if (relationType === '命之星') return { shortChar: '命', fullLabel: '本命星（同宿）' };
+  return { shortChar: aSeesB, fullLabel: `${distance ? `${distance} · ` : ''}${relationType}（${aSeesB}宿）` };
 }
 
 function polarityBadgeTone(polarity: keyof typeof SANJIU_POLARITY_LABELS): 'good' | 'bad' | 'neutral' {
@@ -62,7 +55,6 @@ function polarityBadgeTone(polarity: keyof typeof SANJIU_POLARITY_LABELS): 'good
   return 'neutral';
 }
 
-type SuyaoData = Awaited<ReturnType<typeof calculateSuyaoData>>;
 type Marker = { cls: string; index?: number; text: string; detail?: string };
 type Mansion = { name: string; fullName: string; quadrant: string };
 type WheelDetail = { subtitle: string; text: string; luck?: string };
@@ -80,27 +72,35 @@ interface MansionWheelSpec {
   detail: (index: number) => WheelDetail;
 }
 
-function getSuyaoWheel(person1: UnknownRecord, person2?: UnknownRecord, synastry?: UnknownRecord, targetDay?: UnknownRecord): MansionWheelSpec | undefined {
-  const lunar = asRecord(person1.lunarMansion), natal = asNumber(lunar?.index27);
-  if (natal === undefined || !SUYAO_27_MANSIONS[natal]) return;
-  const sidereal = asNumber(asRecord(person1.siderealMansion)?.index27);
-  const spouse = asRecord(person2?.lunarMansion), partner = asNumber(spouse?.index27);
-  const birthDuty = asRecord(person1.dutyMansion), duty = asRecord(targetDay?.dutyMansion);
-  const dutyIndex = (row?: UnknownRecord) => asNumber(row?.mergedIndex27) ?? asNumber(row?.index27);
-  const activeDuty = dutyIndex(duty) ?? dutyIndex(birthDuty);
-  const relation = person2 && asRecord(synastry?.lunarRelation);
-  const name1 = asString(person1.name), name2 = asString(person2?.name) ?? '命主二';
+function getSuyaoWheel(
+  person1: SuyaoPerson,
+  person2?: SuyaoPerson | null,
+  synastry?: SuyaoSynastry | null,
+  targetDay?: SuyaoTargetDay | null,
+): MansionWheelSpec | undefined {
+  const lunar = person1.lunarMansion;
+  const natal = lunar?.index27;
+  if (typeof natal !== 'number' || !SUYAO_27_MANSIONS[natal]) return;
+  const sidereal = person1.siderealMansion?.index27;
+  const spouse = person2?.lunarMansion;
+  const partner = spouse?.index27;
+  const birthDuty = person1.dutyMansion;
+  const duty = targetDay?.dutyMansion;
+  const activeDuty = duty?.mergedIndex27 ?? birthDuty?.mergedIndex27;
+  const relation = person2 ? synastry?.lunarRelation : undefined;
+  const name1 = person1.name;
+  const name2 = person2?.name ?? '命主二';
   const dutyLabel = targetDay ? '目标值日宿' : '出生值日宿';
-  const weekday = asString(asRecord(person1.weekday)?.yaoName) ?? '';
+  const weekday = person1.weekday?.yaoName ?? '';
 
   return {
     ariaLabel: '宿曜二十七宿三九星宿盘', mansions: SUYAO_27_MANSIONS, quadrants: QUADRANT_RANGES,
     selectedIndex: natal, partnerIndex: partner,
     center: [
-      relation ? asString(relation.relationType) ?? '关系' : asString(lunar?.fullName) ?? '',
-      relation ? asString(relation.distance) ?? '三九关系' : `${asString(lunar?.quadrant) ?? ''} · ${asString(lunar?.category7) ?? ''}`,
-      person2 ? `${asString(lunar?.name) ?? ''}宿 ↔ ${asString(spouse?.name) ?? ''}宿`
-        : `${weekday}${birthDuty?.name28 ? ` · 值日${asString(birthDuty.name28)}` : ''}`,
+      relation ? relation.relationType ?? '关系' : lunar.fullName ?? '',
+      relation ? relation.distance ?? '三九关系' : `${lunar.quadrant ?? ''} · ${lunar.category7 ?? ''}`,
+      person2 ? `${lunar.name ?? ''}宿 ↔ ${spouse?.name ?? ''}宿`
+        : `${weekday}${birthDuty?.name28 ? ` · 值日${birthDuty.name28}` : ''}`,
     ],
     markers: [
       { index: natal, cls: 'is-natal', text: `${person2 ? name1 ?? '命主一' : '本命'}农历宿`, detail: `${name1 ?? '命主'}农历命宿` },
@@ -119,11 +119,11 @@ function getSuyaoWheel(person1: UnknownRecord, person2?: UnknownRecord, synastry
   };
 }
 
-function getMansions28Wheel(data: SuyaoData['mansions28'], people: Array<UnknownRecord | undefined>, dateLabel?: string): MansionWheelSpec {
+function getMansions28Wheel(data: SuyaoData['mansions28'], people: Array<SuyaoPerson | null | undefined>, dateLabel?: string): MansionWheelSpec {
   const pair = data.pair, duty = data.person1.duty, partner = data.person2?.duty.index28;
   const { sun, moon } = data.person1.astronomical;
-  const name1 = asString(people[0]?.name) ?? (people[1] ? '甲方' : '命主');
-  const name2 = asString(people[1]?.name) ?? '乙方';
+  const name1 = people[0]?.name ?? (people[1] ? '甲方' : '命主');
+  const name2 = people[1]?.name ?? '乙方';
   return {
     ariaLabel: '中国传统二十八星宿演禽盘', mansions: TRADITIONAL_MANSIONS_28, quadrants: QUADRANT28_RANGES,
     selectedIndex: duty.index28, partnerIndex: partner, isTraditional: true,
@@ -135,10 +135,12 @@ function getMansions28Wheel(data: SuyaoData['mansions28'], people: Array<Unknown
     markers: [
       { index: duty.index28, cls: 'is-natal', text: `${people[1] ? name1 : '出生'}值日宿`, detail: `${name1}出生值日` },
       { index: partner, cls: 'is-partner', text: `${name2}值日宿`, detail: `${name2}出生值日` },
-      ...([['is-sun', '太阳', sun], ['is-moon', '月亮', moon]] as const).map(([cls, name, point]) => {
-        return { index: partner === undefined ? point.mansion.index28 : undefined, cls: String(cls),
-          text: `${name}距星宿`, detail: `${name}距星（${point.degreeInMansion.toFixed(1)}°）` };
-      }),
+      ...([['is-sun', '太阳', sun], ['is-moon', '月亮', moon]] as const).map(([cls, name, point]) => ({
+        index: partner === undefined ? point.mansion.index28 : undefined,
+        cls: String(cls),
+        text: `${name}距星宿`,
+        detail: `${name}距星（${point.degreeInMansion.toFixed(1)}°）`,
+      })),
       { index: data.targetDuty.index28, cls: 'is-duty', text: dateLabel ? `${dateLabel}值日` : '参考日值日' },
     ],
     role: (index) => TRADITIONAL_MANSIONS_28[index].animal,
@@ -166,7 +168,7 @@ function MansionWheel({ spec }: { spec: MansionWheelSpec }) {
   const [partnerX, partnerY] = point(rIn - 16, (spec.partnerIndex ?? spec.selectedIndex) * step);
   const traditional = spec.isTraditional ? ' is-28' : '';
   const gap = spec.isTraditional ? 1.1 : 1.2;
-  const tags = spec.markers.filter(({ index }) => index === selected).map(({ text, detail }) => detail ?? text);
+  const tags = spec.markers.filter(({ index }) => index === selected).map(({ text, detail: label }) => label ?? text);
   if (spec.isTraditional && sector.name === '牛') tags.push('二十八宿含牛位');
   const [centerTop, centerMid, centerSub] = spec.center;
 
@@ -227,38 +229,40 @@ function MansionWheel({ spec }: { spec: MansionWheelSpec }) {
   </section>;
 }
 
-function PersonCard({ person }: { person: UnknownRecord }) {
-  const [lunar, sidereal, weekday, duty, lunarDate] = readFields(person, asRecord, 'lunarMansion', 'siderealMansion', 'weekday', 'dutyMansion', 'lunarDate');
-  const lunarIdx = asNumber(lunar?.index27);
-  const siderealIdx = asNumber(sidereal?.index27);
-  const diff = lunarIdx !== undefined && siderealIdx !== undefined ? (siderealIdx - lunarIdx + 27) % 27 : undefined;
+function PersonCard({ person }: { person: SuyaoPerson }) {
+  const { lunarMansion: lunar, siderealMansion: sidereal, weekday, dutyMansion: duty, lunarDate } = person;
+  const lunarIdx = lunar?.index27;
+  const siderealIdx = sidereal?.index27;
+  const diff = typeof lunarIdx === 'number' && typeof siderealIdx === 'number' ? (siderealIdx - lunarIdx + 27) % 27 : undefined;
   const match = Boolean(person.dualCaliberMatch);
   const lunarText = lunarDate
-    ? `农历${lunarDate.isLeapMonth ? '闰' : ''}${Math.abs(asNumber(lunarDate.rawMonth) ?? asNumber(lunarDate.effectiveMonth) ?? 0) || ''}月${asNumber(lunarDate.day) ?? ''}日`
+    ? `农历${lunarDate.isLeapMonth ? '闰' : ''}${Math.abs(lunarDate.rawMonth ?? lunarDate.effectiveMonth ?? 0) || ''}月${lunarDate.day ?? ''}日`
     : undefined;
   const badge = match ? '农历与恒星同宿' : person.clockProvided === false
     ? '农历查表为主 · 恒星正午估算' : `农历查表为主 · 恒星差 ${diff === undefined ? 1 : Math.min(diff, 27 - diff)} 宿`;
 
-  return <AstroPanel heading={<>{asString(person.name) ?? '命主'} · {asString(person.solarDate)}</>} headClassName="suyao-person-head items-baseline gap-1 text-sm" badge={<BoardBadge tone={match ? 'good' : 'neutral'}>{badge}</BoardBadge>}>
+  return <AstroPanel heading={<>{person.name ?? '命主'} · {person.solarDate}</>} headClassName="suyao-person-head items-baseline gap-1 text-sm" badge={<BoardBadge tone={match ? 'good' : 'neutral'}>{badge}</BoardBadge>}>
     <BoardMetaGrid items={[
-      ['农历查表宿（主流）', lunar ? `${asString(lunar.fullName) ?? ''}（${asString(lunar.quadrant) ?? ''} · ${asString(lunar.category7) ?? ''}）` : undefined],
-      ['恒星月亮真宿（对照）', sidereal ? `${asString(sidereal.fullName) ?? ''}（${asString(sidereal.nakshatraSanskrit) ?? ''} Pada ${asNumber(sidereal.pada) ?? ''}）` : undefined],
-      ['本命七曜 / 出生值日', `${asString(weekday?.yaoName) ?? ''} · ${asString(duty?.name28) ?? ''}${duty?.isOxMansion ? `（归并${asString(duty.mergedName27) ?? ''}）` : ''}`],
+      ['农历查表宿（主流）', lunar ? `${lunar.fullName ?? ''}（${lunar.quadrant ?? ''} · ${lunar.category7 ?? ''}）` : undefined],
+      ['恒星月亮真宿（对照）', sidereal ? `${sidereal.fullName ?? ''}（${sidereal.nakshatraSanskrit ?? ''} Pada ${sidereal.pada ?? ''}）` : undefined],
+      ['本命七曜 / 出生值日', `${weekday?.yaoName ?? ''} · ${duty?.name28 ?? ''}${duty?.isOxMansion ? `（归并${duty.mergedName27 ?? ''}）` : ''}`],
       ['农历换算', lunarText],
-      ['特殊日象', strings(person.specialDayTags).join('、')],
+      ['特殊日象', (person.specialDayTags ?? []).join('、')],
     ]} />
     {!match && <div className="suyao-caliber-note text-xs/relaxed text-muted-foreground">传统宿曜以农历查表宿为准；天文月亮因变速与闰月常差 1 宿，属正常口径差异。</div>}
   </AstroPanel>;
 }
 
 function isValidTiming(timing: SuyaoData['timing']) {
-  return Number.isInteger(timing.year?.lunarYear) && Number.isInteger(timing.month?.lunarMonth) &&
+  return Number.isInteger(timing?.year?.lunarYear) && Number.isInteger(timing?.month?.lunarMonth) &&
     timing.month.lunarMonth >= 1 && timing.month.lunarMonth <= 12 &&
-    asString(timing.month.mansion?.fullName) && asString(timing.month.relation?.relation) &&
-    asString(timing.day?.mansion?.fullName) && asString(timing.day.relation?.polarity);
+    typeof timing.month.mansion?.fullName === 'string' && typeof timing.month.relation?.relation === 'string' &&
+    typeof timing.day?.mansion?.fullName === 'string' && typeof timing.day.relation?.polarity === 'string';
 }
 
-function SuyaoCycles({ timing, natalIndex }: { timing: SuyaoData['timing']; natalIndex: number }) {
+function SuyaoCycles({ timing, natalIndex, oxMergeRule }: {
+  timing: SuyaoData['timing']; natalIndex: number; oxMergeRule: SuyaoOxMergeRule;
+}) {
   const referenceYear = timing.year.lunarYear;
   const referenceMonth = timing.month.lunarMonth;
   const cycleStart = referenceYear - ((referenceYear - 2009) % 28 + 28) % 28;
@@ -267,7 +271,9 @@ function SuyaoCycles({ timing, natalIndex }: { timing: SuyaoData['timing']; nata
   const year = pickedYear !== undefined && pickedYear >= cycleStart && pickedYear < cycleStart + 28 ? pickedYear : referenceYear;
   const month = pickedMonth ?? referenceMonth;
   const isReference = year === referenceYear && month === referenceMonth;
-  const yearFlow = calculateSuyaoYearFlow(year, natalIndex);
+  const getYearFlow = (value: number) => value === referenceYear
+    ? timing.year : calculateSuyaoYearFlow(value, natalIndex, oxMergeRule);
+  const yearFlow = getYearFlow(year);
   const monthFlow = isReference ? timing.month : calculateSuyaoMonthFlow(year, month, natalIndex);
   const ryohan = monthFlow.ryohan;
   const dayRelation = isReference ? timing.day.relation : undefined;
@@ -285,7 +291,7 @@ function SuyaoCycles({ timing, natalIndex }: { timing: SuyaoData['timing']; nata
     <div className="text-xs text-muted-foreground">二十八年流年循环</div>
     <CycleStrip className={STRIP} buttonClassName={STRIP_BUTTON} label="选择农历流年"
       active={year} onSelect={setYear} choices={Array.from({ length: 28 }, (_, index) => {
-        const value = cycleStart + index, flow = calculateSuyaoYearFlow(value, natalIndex);
+        const value = cycleStart + index, flow = getYearFlow(value);
         return { value, current: value === referenceYear, content: choiceContent(`${value}年`, flow.mansion.fullName, flow.relation) };
       })} />
     <div className="text-xs text-muted-foreground">农历十二月流月</div>
@@ -308,7 +314,7 @@ function SuyaoCycles({ timing, natalIndex }: { timing: SuyaoData['timing']; nata
 }
 
 function hasTraditionalWheel(data: SuyaoData['mansions28'], paired: boolean) {
-  if (!asString(data.targetDuty?.fullName) || !TRADITIONAL_MANSIONS_28[data.targetDuty.index28] ||
+  if (typeof data.targetDuty?.fullName !== 'string' || !TRADITIONAL_MANSIONS_28[data.targetDuty.index28] ||
       (paired && !data.person2) || (data.pair && (!data.pair.person1 || !data.pair.person2))) return false;
   return [data.person1, ...(data.person2 ? [data.person2] : [])].every((person) =>
     person?.duty && TRADITIONAL_MANSIONS_28[person.duty.index28] &&
@@ -317,7 +323,7 @@ function hasTraditionalWheel(data: SuyaoData['mansions28'], paired: boolean) {
 }
 
 function TraditionalCards({ chart, people, dateLabel }: {
-  chart: SuyaoData['mansions28']; people: Array<UnknownRecord | undefined>; dateLabel?: string;
+  chart: SuyaoData['mansions28']; people: Array<SuyaoPerson | null | undefined>; dateLabel?: string;
 }) {
   const { pair, targetDuty } = chart;
   const dutyText = (duty: TraditionalMansion) => `${duty.yaoName}（${duty.planet}）｜禽${duty.animal}属${duty.animalElement}`;
@@ -336,7 +342,7 @@ function TraditionalCards({ chart, people, dateLabel }: {
     ...[chart.person1, chart.person2].flatMap((person, index) => {
       if (!person) return [];
       const { astronomical: { sun, moon }, duty } = person;
-      const name = asString(people[index]?.name) ?? (chart.person2 ? (index ? '乙方' : '甲方') : '命主');
+      const name = people[index]?.name ?? (chart.person2 ? (index ? '乙方' : '甲方') : '命主');
       return [{ title: `${name} · 出生值日 ${duty.fullName}`, tag: dutyBadge(duty), items: [
         ['值日七曜与演禽', dutyText(duty)], ['太阳距星宿位', `${sun.mansion.fullName} ${sun.degreeInMansion.toFixed(2)}°`],
         ['月亮距星宿位', `${moon.mansion.fullName} ${moon.degreeInMansion.toFixed(2)}°${people[index]?.clockProvided ? '' : '（正午估算）'}`],
@@ -354,29 +360,32 @@ function TraditionalCards({ chart, people, dateLabel }: {
 export function SuyaoBoard({ method, data, result }: BoardComponentProps) {
   const [mode, setMode] = useState<'27' | '28'>('27');
   const modeId = useId();
-  const chart = readBoardData({ method, data, result });
-  const person1 = asRecord(chart?.person1);
+  const chart = readTypedAstroBoardData<'suyao'>({ method, data, result }) as SuyaoChartCompat | undefined;
+  const person1 = chart?.person1;
   if (!chart || !person1) return null;
-  const [person2, synastry, targetDay] = readFields(chart, asRecord, 'person2', 'synastry', 'targetDay');
-  const lunar = asRecord(synastry?.lunarRelation);
-  const sidereal = asRecord(synastry?.siderealRelation);
-  const relation = asString(lunar?.relationType);
+  const { person2, synastry, targetDay, timing } = chart;
+  const lunar = synastry?.lunarRelation;
+  const sidereal = synastry?.siderealRelation;
+  const relation = lunar?.relationType;
   const term = relation && ['荣亲', '安坏', '危成', '友衰'].includes(relation) ? `${relation}关系`
     : relation && ['业', '胎', '业胎'].includes(relation) ? '胎关系' : undefined;
   const wheel = getSuyaoWheel(person1, person2, synastry, targetDay);
-  const natal = asNumber(asRecord(person1.lunarMansion)?.index27);
-  const timing = asRecord(chart.timing) as SuyaoData['timing'] | undefined;
+  const natal = person1.lunarMansion?.index27;
+  const oxMergeRule: SuyaoOxMergeRule = timing?.year?.oxMergeRule
+    ?? chart.options?.oxMergeRule
+    ?? chart.input?.options?.oxMergeRule
+    ?? 'dou';
   const ref = timing?.referenceDate;
   const date = ref && [ref.year, ref.month, ref.day].every(Number.isInteger) ? `${ref.year}年${ref.month}月${ref.day}日` : undefined;
-  const traditional = asRecord(chart.mansions28) as SuyaoData['mansions28'] | undefined;
+  const traditional = chart.mansions28;
   const hasTraditional = traditional && hasTraditionalWheel(traditional, Boolean(person2));
   const selected = hasTraditional ? mode : '27';
   const people = [person1, person2];
 
   return <BoardShell className="suyao-board-shell" ariaLabel="宿曜占星">
     <BoardHeader title="宿曜占星" subtitle={person2 ? '双人三九关系' : '二十七宿本命'} badges={[
-      { text: lunar ? `农历：${asString(lunar.distance) ?? ''}${relation ?? ''}` : '', tone: 'accent' },
-      { text: sidereal ? `恒星：${asString(sidereal.distance) ?? ''}${asString(sidereal.relationType) ?? ''}` : '', tone: 'good' },
+      { text: lunar ? `农历：${lunar.distance ?? ''}${relation ?? ''}` : '', tone: 'accent' },
+      { text: sidereal ? `恒星：${sidereal.distance ?? ''}${sidereal.relationType ?? ''}` : '', tone: 'good' },
     ]} />
     {hasTraditional && <AstroChoices className="suyao-mode-tabs" label="宿曜体系视图切换"
       active={selected} onSelect={setMode} options={SUYAO_MODES.map(([value, label]) => ({
@@ -387,20 +396,21 @@ export function SuyaoBoard({ method, data, result }: BoardComponentProps) {
         {wheel && <MansionWheel spec={wheel} />}
         <div className="suyao-info-col grid min-w-0 content-start gap-2">
           {lunar && sidereal && <BoardMetaGrid items={[
-            ['农历口径判定', asString(lunar.directionSummary)],
-            ['恒星口径判定', asString(sidereal.directionSummary)],
-            ['关系基调', asString(lunar.classicalNote)],
+            ['农历口径判定', lunar.directionSummary],
+            ['恒星口径判定', sidereal.directionSummary],
+            ['关系基调', lunar.classicalNote],
           ]} />}
           <div className="suyao-cards-wrap grid min-w-0 content-start gap-2"><PersonCard person={person1} />{person2 && <PersonCard person={person2} />}</div>
           <TermChipsBar items={['本命宿', ...(term ? [term] : ['荣亲关系', '安坏关系', '危成关系', '友衰关系']), '凌犯期间']} category="七政宿曜" />
           {targetDay && <BoardMetaGrid items={[
-            [`目标日（${asString(targetDay.date) ?? ''}）`, `${asString(asRecord(targetDay.weekday)?.yaoName) ?? ''} · ${asString(asRecord(targetDay.dutyMansion)?.name28) ?? ''}`],
-            ['对农历本命宿', asString(asRecord(targetDay.relationToLunarNatal)?.directionSummary)],
-            ['对恒星本命宿', asString(asRecord(targetDay.relationToSiderealNatal)?.directionSummary)],
+            [`目标日（${targetDay.date ?? ''}）`, `${targetDay.weekday?.yaoName ?? ''} · ${targetDay.dutyMansion?.name28 ?? ''}`],
+            ['对农历本命宿', targetDay.relationToLunarNatal?.directionSummary],
+            ['对恒星本命宿', targetDay.relationToSiderealNatal?.directionSummary],
           ]} />}
         </div>
       </div>
-      {timing && natal !== undefined && SUYAO_27_MANSIONS[natal] && isValidTiming(timing) && <SuyaoCycles timing={timing} natalIndex={natal} />}
+      {timing && typeof natal === 'number' && SUYAO_27_MANSIONS[natal] && isValidTiming(timing) &&
+        <SuyaoCycles timing={timing} natalIndex={natal} oxMergeRule={oxMergeRule === 'nv' ? 'nv' : 'dou'} />}
     </div>
     {traditional && hasTraditional && (
       <div className="suyao-system-view grid gap-3" id={`${modeId}-28`} hidden={selected !== '28'}>

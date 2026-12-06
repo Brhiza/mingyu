@@ -31,10 +31,10 @@ export function WorkspaceApp() {
   const resultState = useWorkspaceResultState(route);
   const selection = useWorkspaceCaseSelection(casesStore, chat, dialogs, route, resultState);
   const navigation = useWorkspaceNavigation(route, chat, resultState, dialogs, casesStore);
-  const results = useWorkspaceResults(resultState, preferences, route, navigation, dialogs);
+  const results = useWorkspaceResults(resultState, preferences, route, navigation, dialogs, selection.seedPersonalForm);
   const browser = useWorkspaceBrowserNavigation(route, resultState, dialogs, preferences, chat, navigation, results);
   const execution = useWorkspaceExecution(resultState, casesStore, navigation, route, results, dialogs, selection);
-  const history = useWorkspaceHistory(resultState, dialogs, navigation, route, results, chat, casesStore);
+  const history = useWorkspaceHistory(resultState, dialogs, navigation, route, results, chat);
   const agent = useWorkspaceAgentNavigation(resultState, navigation, results, selection, dialogs, route, execution);
 
   const { activeRoute } = route;

@@ -15,4 +15,8 @@ export interface RuntimeContext {
   enabledMethods?: readonly string[];
   promptGuidance?: PromptGuidanceOptions;
   promptProfile?: PromptProfile;
+  remoteSnapshot?: boolean;
+  remoteDirectResponse?: boolean;
+  /** 内部标记：仅当上层在精简模式消费并丢弃完整 data 时设置，允许重引擎跳过对外防御性深拷贝。 */
+  ephemeralCompactData?: boolean;
 }

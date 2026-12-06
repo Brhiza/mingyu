@@ -8,7 +8,6 @@ export type TaiyiGeneralClassic = {
 };
 const canonical: Record<string, TaiyiGeneralClassic> = data;
 const named = Object.entries(canonical);
-export const TAIYI_GENERAL_CLASSICS = structuredClone(canonical);
 const classic = createClassicMatcher('taiyi');
 
 export function getTaiyiGeneralClassic(general: string): TaiyiGeneralClassic | undefined {

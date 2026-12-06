@@ -3,12 +3,7 @@ import test from 'node:test';
 import { filterHistoryItems } from '../../src/app/components/history-items';
 import { CUSTOM_ORACLE_LABEL } from '../../src/app/workspace-catalog';
 import { normalizeDivinationAlias } from '../../src/app/workspace-router';
-import {
-  ACTIVE_CASE_ID_STORAGE_KEY,
-  DIVINATION_RECORDS_STORAGE_KEY,
-  MAX_PERSONAL_CASES,
-  PERSONAL_CASES_STORAGE_KEY,
-} from '../../src/web/workspace/history-codec';
+import { ACTIVE_CASE_ID_STORAGE_KEY, DIVINATION_RECORDS_STORAGE_KEY, MAX_PERSONAL_CASES, PERSONAL_CASES_STORAGE_KEY } from '../../src/web/workspace/case-codec';
 import {
   LEGACY_SYDF_ACTIVE_CASE_KEY,
   LEGACY_SYDF_AI_KEYS_KEY,

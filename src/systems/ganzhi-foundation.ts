@@ -9,6 +9,15 @@ import { HEAVENLY_STEMS, EARTHLY_BRANCHES, SIXTY_CYCLE, SIXTY_CYCLE_INDEX, type 
 export { HEAVENLY_STEMS, EARTHLY_BRANCHES, SIXTY_CYCLE, type HeavenlyStem, type EarthlyBranch } from './shared/ganzhi-constants';
 
 export const WUXING = ['木', '火', '土', '金', '水'] as const;
+export const VALID_WUXING = new Set<string>(WUXING);
+
+export function isStem(value: string): value is HeavenlyStem {
+  return Object.hasOwn(STEM_WUXING, value);
+}
+
+export function isBranch(value: string): value is EarthlyBranch {
+  return Object.hasOwn(BRANCH_WUXING, value);
+}
 export type Wuxing = (typeof WUXING)[number];
 
 export const ZODIACS = ['鼠', '牛', '虎', '兔', '龙', '蛇', '马', '羊', '猴', '鸡', '狗', '猪'] as const;
@@ -98,19 +107,19 @@ export const SHENG_BY_MAP: Record<Wuxing, Wuxing> = tables.SHENG_BY_MAP as typeo
 /** 克我者（官杀五行反查表） */
 export const KE_BY_MAP: Record<Wuxing, Wuxing> = tables.KE_BY_MAP as typeof KE_BY_MAP;
 
-function assertStem(stem: string): HeavenlyStem {
-  if (!Object.hasOwn(STEM_WUXING, stem)) throw new Error(`天干无效：${stem}`);
+export function assertStem(stem: string | undefined, label = '天干'): HeavenlyStem {
+  if (!stem || !Object.hasOwn(STEM_WUXING, stem)) throw new Error(`${label}无效：${stem ?? ''}`);
   return stem as HeavenlyStem;
 }
 
-function assertBranch(branch: string): EarthlyBranch {
-  if (!Object.hasOwn(BRANCH_WUXING, branch)) throw new Error(`地支无效：${branch}`);
+export function assertBranch(branch: string | undefined, label = '地支'): EarthlyBranch {
+  if (!branch || !Object.hasOwn(BRANCH_WUXING, branch)) throw new Error(`${label}无效：${branch ?? ''}`);
   return branch as EarthlyBranch;
 }
 
-function assertSixtyCycle(ganzhi: string): number {
+export function assertSixtyCycle(ganzhi: string, label = '干支'): number {
   const index = SIXTY_CYCLE_INDEX.get(ganzhi) ?? -1;
-  if (index < 0) throw new Error(`干支无效：${ganzhi}`);
+  if (index < 0) throw new Error(`${label}无效：${ganzhi}`);
   return index;
 }
 
@@ -312,6 +321,10 @@ export function getSanxingType(branch: string): SanxingType {
   return tables.SANXING_TYPES[assertBranch(branch)] as SanxingType;
 }
 
+export function getSanxingPairType(a: string, b: string): SanxingType | undefined {
+  return isSanxing(a, b) ? getSanxingType(a) : undefined;
+}
+
 export function isSanxing(a: string, b: string): boolean {
   const ba = assertBranch(a);
   const bb = assertBranch(b);
@@ -319,7 +332,7 @@ export function isSanxing(a: string, b: string): boolean {
 }
 
 function matchBranchGroup(branches: readonly string[], groups: Record<string, readonly EarthlyBranch[]>): string | null {
-  const unique = new Set(branches.map(assertBranch));
+  const unique = new Set(branches.map((branch) => assertBranch(branch)));
   for (const [name, members] of Object.entries(groups)) {
     if (members.every((m) => unique.has(m))) return name;
   }
@@ -343,7 +356,7 @@ export function classifySanheRelation(branches: readonly string[]): SanheRelatio
 
 const sanheGroups = Object.entries(SANHE_GROUPS);
 function findSanheRelation(branches: readonly string[], acceptFull: boolean): SanheRelation | null {
-  const unique = new Set(branches.map(assertBranch));
+  const unique = new Set(branches.map((branch) => assertBranch(branch)));
   let partial: SanheRelation | null = null;
   for (const [bureau, [birth, cardinal, tomb]] of sanheGroups) {
     const b = unique.has(birth), c = unique.has(cardinal), t = unique.has(tomb);
@@ -387,6 +400,37 @@ export function getHiddenResidualStem(branch: string): HeavenlyStem | undefined 
   return BRANCH_HIDDEN_STEMS[assertBranch(branch)][2];
 }
 
+export type WuxingRelation = '比和' | '生' | '被生' | '克' | '被克';
+export type SixRelative = '兄弟' | '子孙' | '父母' | '妻财' | '官鬼';
+
+const SIX_RELATIVE_BY_RELATION: Record<WuxingRelation, SixRelative> = {
+  比和: '兄弟',
+  生: '子孙',
+  被生: '父母',
+  克: '妻财',
+  被克: '官鬼',
+};
+
+export function tryGetElementRelation(source: string, target: string): WuxingRelation | undefined {
+  if (!Object.hasOwn(SHENG_MAP, source) || !Object.hasOwn(SHENG_MAP, target)) return undefined;
+  if (source === target) return '比和';
+  if (SHENG_MAP[source as Wuxing] === target) return '生';
+  if (SHENG_MAP[target as Wuxing] === source) return '被生';
+  return KE_MAP[source as Wuxing] === target ? '克' : '被克';
+}
+
+export function getElementRelation(source: string, target: string): WuxingRelation {
+  const relation = tryGetElementRelation(source, target);
+  if (!relation) throw new Error(`五行生克参数无效：${source || '空'} -> ${target || '空'}`);
+  return relation;
+}
+
+export function getSixRelative(dayElement: string | undefined, targetElement: string | undefined): SixRelative | '' {
+  if (!dayElement || !targetElement) return '';
+  const relation = tryGetElementRelation(dayElement, targetElement);
+  return relation ? SIX_RELATIVE_BY_RELATION[relation] : '';
+}
+
 export function isSheng(source: string, target: string): boolean {
   return Object.hasOwn(SHENG_MAP, source) && SHENG_MAP[source as Wuxing] === target;
 }
@@ -395,15 +439,20 @@ export function isKe(source: string, target: string): boolean {
   return Object.hasOwn(KE_MAP, source) && KE_MAP[source as Wuxing] === target;
 }
 
+/** 按月令五行定旺相休囚死（旺=同令，相=令生我，休=我生令，囚=我克令，死=令克我）。 */
+export function getElementSeasonState(monthElement: string, element: string): '旺' | '相' | '休' | '囚' | '死' {
+  const relation = tryGetElementRelation(monthElement, element);
+  if (!relation) throw new Error(`无法确定月令五行状态：${monthElement}/${element}`);
+  if (relation === '比和') return '旺';
+  if (relation === '生') return '相';
+  if (relation === '被生') return '休';
+  if (relation === '被克') return '囚';
+  return '死';
+}
+
 /** 按月令地支本气定五行旺相休囚死（旺=同令，相=令生我，休=我生令，囚=我克令，死=令克我）。 */
 export function getSeasonState(element: string, month: string): '旺' | '相' | '休' | '囚' | '死' {
-  const monthElement = getBranchWuxing(month);
-  if (monthElement === element) return '旺';
-  if (isSheng(monthElement, element)) return '相';
-  if (isSheng(element, monthElement)) return '休';
-  if (isKe(element, monthElement)) return '囚';
-  if (isKe(monthElement, element)) return '死';
-  throw new Error(`月令旺衰关系无法判断：${month}/${element}`);
+  return getElementSeasonState(getBranchWuxing(month), element);
 }
 
 /**

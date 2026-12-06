@@ -1,4 +1,5 @@
 import { onStorageChange } from '../../web/browser-storage';
+import { GLOBAL_RULES_CHANGED_EVENT, GLOBAL_RULES_STORAGE_KEY } from '../../web/web-settings';
 import * as React from 'react';
 import {
   buildFortuneCacheKey, ensureFortunePrompt, getCachedFortuneResult, type FortuneCacheResult,
@@ -8,7 +9,7 @@ export function useFortuneCalculation(computeParams: Parameters<typeof buildFort
   const [, setRulesRevision] = React.useState(0);
   React.useEffect(() => {
     const refresh = () => setRulesRevision((revision) => revision + 1);
-    return onStorageChange(true, ['mingyu:global-rules-changed'], refresh);
+    return onStorageChange([GLOBAL_RULES_STORAGE_KEY], [GLOBAL_RULES_CHANGED_EVENT], refresh);
   }, []);
   const cacheKey = buildFortuneCacheKey(computeParams);
   const [computing, setComputing] = React.useState(false);

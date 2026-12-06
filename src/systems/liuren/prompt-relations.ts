@@ -17,7 +17,7 @@ function branchRelations(first: string, second: string) {
 }
 
 function findAnchors(data: LiurenData, dayStem: string, dayBranch: string) {
-  return ([['日禄', LU_SHEN[dayStem]], ['日德', LIUREN_RI_DE[dayStem]], ['驿马', SANHE_SHENSHA[dayBranch]?.yima]] as const)
+  return ([['日禄', LU_SHEN[dayStem]], ['日德', LIUREN_RI_DE[dayStem]], ['支马（日驿马）', SANHE_SHENSHA[dayBranch]?.yima]] as const)
     .flatMap(([label, branch]) => branch ? [{
       label, branch,
       palace: data.heavenlyPlate.find((item) => item.branch === branch),

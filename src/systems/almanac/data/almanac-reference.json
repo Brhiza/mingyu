@@ -5,7 +5,7 @@
   "weekendPreferences": {"any":"不限","prefer":"优先周末","avoid":"避开周末"},
   "timePreferences": {"work-hours":"工作时间","morning":"上午优先","afternoon":"下午优先"},
   "preferenceBranches": {"work-hours":"巳午未申","morning":"辰巳午","afternoon":"未申酉"},
-  "compact": "保留所选全部日期和每个时辰的初筛状态及偏好标记；未展开时辰宜忌、限制原因和传统历注，不能据此断定时辰适宜。须与当日初筛一并核对，不得推测未列原因。北京时间时段：{hours}。可用 prompt.dates 选择日期，或以 prompt.detailMode=full 展开完整提示词；完整资料见结构化结果。",
+  "compact": "保留所选全部日期和每个时辰的初筛状态及偏好标记；未展开时辰宜忌、限制原因和传统历注，不能据此断定时辰适宜。须与当日初筛一并核对，不得推测未列原因。北京时间时段：{hours}。可用 prompt.dates 选择日期，或以 prompt.detailMode=full 展开完整提示词。",
   "task": "请逐日说明支持、限制与尚缺资料，不能将关键词未命中称为适宜，也不能忽视宜忌同时命中。",
   "classicFallback": "当前所选日期范围未命中已录建除典籍条目；请以实算逐日宜忌与神煞为准。",
   "basis": "事项：{topic}；匹配关键词：{keywords}。计算范围：{start}至{end}；{page}提示词列出{count}天{selection}。周末偏好：{weekend}；时段偏好：{time}。"

@@ -9,7 +9,7 @@ import { createAsyncGeneration } from '../../src/lib/async-generation';
 import { fetchOfflineManifest } from '../../src/lib/pwa';
 import { getSkinCardBackUrl, getSkinOracleCardUrl, loadAssetManifest, setCustomAssetOriginOverride } from '../../src/web/remote-assets';
 import { normalizeCivilClock, normalizeCoordinate, normalizeTimeZone, normalizeYear } from '../../src/core/date-coord-normalize';
-import { OFFLINE_CARD_BACKS, isOfflineShellAssetList } from '../../src/web/offline-manifest-rules';
+import { OFFLINE_CARD_BACKS, isOfflineShellAssetList } from '../../src/lib/offline-manifest-rules';
 import { createDefaultPersonalCase, importDivinationRecords, loadCompatibilityRecords, upsertCompatibilityRecord } from '../../src/web/workspace/cases-store';
 import { hasReportContent, loadReportDigest } from '../../src/web/web-report';
 

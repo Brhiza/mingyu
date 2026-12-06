@@ -3,6 +3,7 @@ import { EARTHLY_BRANCHES, getDivinationTime, getStemYinYang } from '../calendar
 import { getTwentyEightStarSevenStar, getYearSixtyCycle } from '../ganzhi-foundation';
 import { createTimezoneOffsetReader, createUtcTimestamp, getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
 import { locateMansion, type QizhengMansionBoundary } from './mansions';
+import { inputError } from '../../core/domain-error-base';
 
 type Palace = { palace: string; signIndex: number; signBranch: string };
 export type QizhengMajorLimit = Palace & { years: number; startAge: number; endAge: number; startNominalAge: number; endNominalAge: number };
@@ -20,24 +21,55 @@ export function qizhengAnnualMinorLimit(palaces: readonly Palace[], birthYear: n
   return { ganZhi, ...qizhengMinorLimit(palaces, birthGanZhi[1], ganZhi[1], year - birthYear + 1) };
 }
 
+function birthdayAnniversaryUtc(
+  birth: ReturnType<typeof getCivilDateTimeAtFixedOffset>,
+  targetYear: number,
+  birthCivilTimezone: number,
+  offsetAt?: (timestamp: number) => number,
+) {
+  const lastDay = new Date(createUtcTimestamp(targetYear, birth.month, 0)).getUTCDate();
+  const birthdayDay = Math.min(birth.day, lastDay);
+  const birthday = createUtcTimestamp(targetYear, birth.month - 1, birthdayDay, birth.hour, birth.minute, birth.second);
+  const hour = 3_600_000;
+  if (offsetAt && targetYear > birth.year) {
+    // 回拨取第一次出现的钟点，跳时按偏移差顺延，确保换宫只发生一次。
+    const candidates = [-36, 36].map((offset) => birthday - offsetAt(birthday + offset * hour) * hour);
+    const exact = candidates.filter((time) => time + offsetAt(time) * hour === birthday);
+    return exact.length ? Math.min(...exact) : Math.max(...candidates);
+  }
+  return birthday - birthCivilTimezone * hour;
+}
+
 /** 出生地民用生日与出生钟点到达后，洞微小限顺进一宫。 */
 export function qizhengBirthdayMinorLimit(palaces: readonly Palace[], birthTimestamp: number, flowTimestamp: number, birthCivilTimezone: number, flowCivilTimezone: number, timeZoneId?: string) {
   const birth = getCivilDateTimeAtFixedOffset(new Date(birthTimestamp), birthCivilTimezone);
   const flow = getCivilDateTimeAtFixedOffset(new Date(flowTimestamp), flowCivilTimezone);
-  const lastDay = new Date(createUtcTimestamp(flow.year, birth.month, 0)).getUTCDate();
-  const birthdayDay = Math.min(birth.day, lastDay);
-  const birthday = createUtcTimestamp(flow.year, birth.month - 1, birthdayDay, birth.hour, birth.minute, birth.second);
-  const hour = 3_600_000;
-  let anniversary = birthday - birthCivilTimezone * hour;
-  if (timeZoneId && flow.year > birth.year) {
-    // 回拨取第一次出现的钟点，跳时按偏移差顺延，确保换宫只发生一次。
-    const offsetAt = createTimezoneOffsetReader(timeZoneId);
-    const candidates = [-36, 36].map((offset) => birthday - offsetAt(birthday + offset * hour) * hour);
-    const exact = candidates.filter((time) => time + offsetAt(time) * hour === birthday);
-    anniversary = exact.length ? Math.min(...exact) : Math.max(...candidates);
-  }
+  const offsetAt = timeZoneId ? createTimezoneOffsetReader(timeZoneId) : undefined;
+  const anniversary = birthdayAnniversaryUtc(birth, flow.year, birthCivilTimezone, offsetAt);
   const completedAge = Math.max(0, flow.year - birth.year - Number(flowTimestamp < anniversary));
   return { ...palaces[completedAge % 12], completedAge, nominalAge: completedAge + 1 };
+}
+
+function exactBirthdayElapsedAge(
+  birthTimestamp: number,
+  flowTimestamp: number,
+  birthCivilTimezone: number,
+  flowCivilTimezone: number,
+  timeZoneId?: string,
+) {
+  if (flowTimestamp <= birthTimestamp) return 0;
+  const birth = getCivilDateTimeAtFixedOffset(new Date(birthTimestamp), birthCivilTimezone);
+  const flow = getCivilDateTimeAtFixedOffset(new Date(flowTimestamp), flowCivilTimezone);
+  const offsetAt = timeZoneId ? createTimezoneOffsetReader(timeZoneId) : undefined;
+  const thisYear = birthdayAnniversaryUtc(birth, flow.year, birthCivilTimezone, offsetAt);
+  const completedAge = Math.max(0, flow.year - birth.year - Number(flowTimestamp < thisYear));
+  const lastAnniversary = completedAge === 0
+    ? birthTimestamp
+    : birthdayAnniversaryUtc(birth, birth.year + completedAge, birthCivilTimezone, offsetAt);
+  const nextAnniversary = birthdayAnniversaryUtc(birth, birth.year + completedAge + 1, birthCivilTimezone, offsetAt);
+  const span = nextAnniversary - lastAnniversary;
+  const fraction = span > 0 ? Math.max(0, Math.min(1 - 1e-12, (flowTimestamp - lastAnniversary) / span)) : 0;
+  return completedAge + fraction;
 }
 
 export function resolveDongweiMajorLimit(
@@ -74,21 +106,24 @@ export function resolveDongweiMajorLimit(
 
 /** 实测命度与宿界成对提供时起洞微大限，缺省保留命宫十五年的定式参考。 */
 export function timeLords(input: {
-  gender: 'male' | 'female'; birthYear: number; flowYear: number; birthTimestamp: number; flowTimestamp: number; palaces: readonly Palace[];
+  gender?: 'male' | 'female'; birthYear: number; flowYear: number; birthTimestamp: number; flowTimestamp: number; palaces: readonly Palace[];
   mingDu?: { degreeInSign: number }; mansionBoundaries?: readonly QizhengMansionBoundary[];
   birthTimezone?: number; flowTimezone?: number; timeZoneId?: string;
   referenceNominalAge?: number; isNominalAge?: boolean;
 }) {
   if (input.palaces.length !== 12) throw new Error('行限需要完整十二宫。');
-  if (input.flowTimestamp < input.birthTimestamp || input.flowYear < input.birthYear) throw new Error('行限的流曜时刻不得早于出生时刻。');
+  if (input.flowTimestamp < input.birthTimestamp || input.flowYear < input.birthYear) throw inputError('行限的流曜时刻不得早于出生时刻。', 'flow');
   const birthYear = getDivinationTime(new Date(input.birthTimestamp)).ganzhi.year;
   const flowYear = getDivinationTime(new Date(input.flowTimestamp)).ganzhi.year;
   const birthBranch = birthYear[1], flowBranch = flowYear[1], civilNominalAge = input.flowYear - input.birthYear + 1;
   const isNominalAge = input.isNominalAge ?? true;
+  const birthTz = input.birthTimezone ?? 0;
+  const flowTz = input.flowTimezone ?? birthTz;
+  const elapsedAgeYears = exactBirthdayElapsedAge(input.birthTimestamp, input.flowTimestamp, birthTz, flowTz, input.timeZoneId);
   const referenceAge = input.referenceNominalAge ?? civilNominalAge - (isNominalAge ? 0 : 1);
   if (!Number.isFinite(referenceAge)) throw new Error('行限年龄无效。');
   const age = Math.max(1, referenceAge + (isNominalAge ? 0 : 1));
-  const currentMinorLimit = qizhengBirthdayMinorLimit(input.palaces, input.birthTimestamp, input.flowTimestamp, input.birthTimezone ?? 0, input.flowTimezone ?? input.birthTimezone ?? 0, input.timeZoneId);
+  const currentMinorLimit = qizhengBirthdayMinorLimit(input.palaces, input.birthTimestamp, input.flowTimestamp, birthTz, flowTz, input.timeZoneId);
   const lichunMinorLimit = qizhengMinorLimit(input.palaces, birthBranch, flowBranch, age);
   const annualPalace = input.palaces.find((palace) => palace.signBranch === flowBranch);
   if (!annualPalace) throw new Error('流年地支无法对应本命十二宫。');
@@ -121,11 +156,14 @@ export function timeLords(input: {
       startAge = endAge;
       return limit;
     });
-    const currentMajorLimit = resolveDongweiMajorLimit(majorLimits, mingDegree, input.mansionBoundaries, referenceAge, isNominalAge);
+    const majorLimitAge = input.referenceNominalAge === undefined ? elapsedAgeYears : referenceAge;
+    const majorLimitIsNominal = input.referenceNominalAge === undefined ? false : isNominalAge;
+    const currentMajorLimit = resolveDongweiMajorLimit(majorLimits, mingDegree, input.mansionBoundaries, majorLimitAge, majorLimitIsNominal);
     measured = { mingDegree, mingYears, childLimitEndNominalAge: Math.round(mingYears + 1), totalCycleYears: startAge,
       majorLimits, currentMajorLimit, cycleNumber: currentMajorLimit.cycleNumber, isPostCycle: currentMajorLimit.isPostCycle };
   }
-  return { yearStem: birthYear[0], yearStemYinYang: getStemYinYang(birthYear[0]), birthBranch, gender: input.gender, direction: '顺行' as const, nominalAge: age,
+  return { yearStem: birthYear[0], yearStemYinYang: getStemYinYang(birthYear[0]), birthBranch, ...(input.gender ? { gender: input.gender } : {}), direction: '顺行' as const, nominalAge: age,
+    elapsedAgeYears: Number(elapsedAgeYears.toFixed(6)),
     model: '洞微年分' as const, mingDegree: null, mingYears: null, childLimitEndNominalAge: null, totalCycleYears: null,
     currentMajorLimit: null, majorLimits: [], cycleNumber: null, isPostCycle: false, ...measured, majorPalaceYears,
     majorLimitStatus: measured ? '按实测命度起洞微大限' as const : '按洞微百岁定式推算' as const,
@@ -133,7 +171,7 @@ export function timeLords(input: {
     currentMinorLimit, lichunMinorLimit, annualGanZhi: flowYear, annualBranch: flowBranch, annualPalace,
     minorLimitBasis: '洞微小限按出生地民用生日及钟点换岁，出生起命宫，每满一周岁顺进一宫。闰日生日在平年按二月末。太岁与年支对照按立春。',
     ageNote: input.referenceNominalAge === undefined
-      ? `民用公元年${input.flowYear}减出生年${input.birthYear}加一得名义虚岁${age}。`
+      ? `实足年龄${elapsedAgeYears.toFixed(2)}周岁（生日换岁小限第${currentMinorLimit.nominalAge}岁，民用公元年差虚岁${age}）；实测洞微大限按实足年龄连续推进，百岁定式参考与立春小限按民用年差虚岁${age}对照。`
       : `行限取指定参考虚岁${age}。`,
     limitation: measured
       ? '命宫年分采用近似式 10 + 宫内命度 / 3，各宫内等速退行，以本命实测距星定限宿。交限以年龄区间表示，童限整数虚岁为约数。'

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import catalog from '../../src/prompt/prompt-catalog.json';
+import { PROMPT_CATALOG as catalog } from '../../src/prompt/prompt-catalog';
 import { calculate, reprompt } from '../../src/core';
 import { randomContext } from '../../src/systems/random';
 import {
@@ -15,6 +15,30 @@ import {
 import worker from '../../src/worker';
 
 const currentTime = '2025-05-01T04:00:00Z';
+
+test('两处活眼只落一处时保留净升，待复掷完成才判云开见霁', async () => {
+  const input = {
+    currentTime, question: '局势如何？',
+    sanshanShengbei: {
+      method: 'manual' as const,
+      casts: ['laugh', 'laugh', 'yin', 'yin'],
+      recasts: [{ slot: 0, throws: ['sacred'] }],
+    },
+  };
+  const partial = await calculate('sanshan-shengbei', input);
+  const { evolution, timingClues } = partial.data as SanshanShengbeiData;
+  assert.equal(evolution.hasPendingRecast, true);
+  assert.equal(evolution.trend, '活眼未落');
+  assert.equal(evolution.trendDelta, 1);
+  assert.match(timingClues.pace, /未定待明/);
+  assert.doesNotMatch(partial.prompt.text, /云开见霁/);
+  const complete = await calculate('sanshan-shengbei', {
+    ...input, sanshanShengbei: { ...input.sanshanShengbei, recasts: [
+      ...input.sanshanShengbei.recasts, { slot: 1, throws: ['sacred'] },
+    ] },
+  });
+  assert.equal((complete.data as SanshanShengbeiData).evolution.trend, '云开见霁');
+});
 
 test('全部 81 巡境局与 27 鼎势完备映射，且绝不含亵渎神明措辞', async () => {
   const kinds: BeiKind[] = ['yin', 'laugh', 'sacred'];

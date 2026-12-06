@@ -1,7 +1,6 @@
 import mansionsData from './mansions-tables.json';
 import { locateInCyclicIntervals, normalizeDegrees as normalize, shortestArcDegrees } from '../astronomy/circle-math';
 import { Astronomy } from '../astronomy/engine';
-import { estimateDeltaTSeconds } from '../astronomy/delta-t';
 
 export interface QizhengMansionStar {
   mansion: string;
@@ -28,8 +27,7 @@ export function mansionBoundaries(date: Date): QizhengMansionBoundary[] {
   if (!(date instanceof Date) || !Number.isFinite(date.getTime())) throw new Error('距星边界日期无效。');
   const year = date.getUTCFullYear(), start = Date.UTC(year, 0, 1), end = Date.UTC(year + 1, 0, 1);
   const decimalYear = year + (date.getTime() - start) / (end - start), years = decimalYear - 2000;
-  const tt = (date.getTime() - Date.UTC(2000, 0, 1, 12)) / 86_400_000 + estimateDeltaTSeconds(decimalYear) / 86_400;
-  const time = Astronomy.AstroTime.FromTerrestrialTime(tt), rotation = Astronomy.Rotation_EQJ_ECT(time);
+  const time = Astronomy.MakeTime(date), rotation = Astronomy.Rotation_EQJ_ECT(time);
   const boundaries = MANSION_STARS.map((star) => {
     const dec = (star.decJ2000Degrees + star.pmDecMasPerYear * years / 3_600_000) * Math.PI / 180;
     const ra = (star.raJ2000Degrees + star.pmRaMasPerYear * years / (3_600_000 * Math.cos(star.decJ2000Degrees * Math.PI / 180))) * Math.PI / 180;

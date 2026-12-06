@@ -2,6 +2,7 @@ import { ritualPrimaryButton } from './studio-classes';
 import { StudioButton } from './StudioButton';
 import { Input } from '../../../components/ui/index';
 import * as React from 'react';
+import { randomContext } from '../../../systems/random';
 import { SegmentedControl } from '../../../components/ui/segmented-control';
 import { coinFaceSrc } from './CoinTrayVisual';
 import { useRitualTimeout } from './useRitualTimeout';
@@ -28,7 +29,8 @@ export function ZhugeStudio({ mode, coins, charRawInputs, numbers, showSubmitBut
     setIsTossing(true);
     schedule(() => {
       setIsTossing(false);
-      onChangeCoins(Array.from({ length: 5 }, () => (Math.random() < 0.5 ? '●' : '○')));
+      const random = randomContext();
+      onChangeCoins(Array.from({ length: 5 }, () => (random.integer(2) === 0 ? '●' : '○')));
     }, 420);
   };
 
@@ -91,7 +93,7 @@ export function ZhugeStudio({ mode, coins, charRawInputs, numbers, showSubmitBut
     {mode === 'numbers' && <RitualNumberFields maxLength={4} fields={tripleNumberFields(numbers,
       ['第1数', '第2数', '第3数'], ['0–9', '0–9', '0–9'], onChangeNumbers)}
       onRandom={() => {
-        const random = () => String(Math.floor(Math.random() * 9) + 1);
+        const random = () => String(randomContext().integer(9) + 1);
         onChangeNumbers([random(), random(), random()]);
       }} />}
   </RitualStageShell>;

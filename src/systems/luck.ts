@@ -1,20 +1,15 @@
-import { SolarTime } from 'tyme4ts';
-import { getSolarTermBoundaries, getSolarYmdHmsPillars } from './calendar';
+import { inputError } from '../core/domain-error-base';
+import { getSolarTermBoundaries, getSolarTermPillarsAt } from './calendar';
 import { getSixtyCycleIndex, stepSixtyCycle } from './ganzhi-foundation';
-import { createUtcTimestamp, getCivilDateTimeAtFixedOffset, type CivilDateTimeParts } from './shared/civil-time';
+import { createUtcTimestamp, daysInGregorianMonth, getCivilDateTimeAtFixedOffset, type CivilDateTimeParts } from './shared/civil-time';
 
 export function chinaParts(timestamp: number) { return getCivilDateTimeAtFixedOffset(new Date(timestamp), 8); }
 export function chinaTimestamp(value: CivilDateTimeParts) { return createUtcTimestamp(value.year, value.month - 1, value.day, value.hour - 8, value.minute, value.second); }
 
-function daysInSolarMonth(year: number, month: number) {
-  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  return month === 2 ? (leap ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31;
-}
-
 export function shiftCivilYears(value: CivilDateTimeParts, years: number) {
   const year = value.year + years;
   if (!Number.isInteger(years) || year < 1 || year > 9999) throw new RangeError('大运日期超出支持的公历年份。');
-  return { ...value, year, day: Math.min(value.day, daysInSolarMonth(year, value.month)) };
+  return { ...value, year, day: Math.min(value.day, daysInGregorianMonth(year, value.month)) };
 }
 
 /** 按三天折一年、一天折四个月、一时辰折十天、一小时折五天、十二分钟折一天的传统起运算法推算交运时刻。 */
@@ -34,7 +29,7 @@ function addChildLimitDuration(
   const totalMonths = (birth.year + addYear) * 12 + (birth.month - 1) + addMonth;
   let year = Math.floor(totalMonths / 12);
   let month = (totalMonths % 12) + 1;
-  let monthDays = daysInSolarMonth(year, month);
+  let monthDays = daysInGregorianMonth(year, month);
   while (day > monthDays) {
     day -= monthDays;
     month += 1;
@@ -42,17 +37,29 @@ function addChildLimitDuration(
       month = 1;
       year += 1;
     }
-    monthDays = daysInSolarMonth(year, month);
+    monthDays = daysInGregorianMonth(year, month);
   }
   return { year, month, day, hour, minute, second: birth.second };
 }
 
 type FortuneRule = 'exact-3days' | 'round-day' | undefined;
+type SolarTermMode = 'exact-instant' | 'civil-day' | undefined;
 const DAY_SECONDS = 86_400;
 const MONTH_SECONDS = 21_600;
 
-function getStartAge(birthTimestamp: number, termTimestamp: number, rule: FortuneRule) {
-  let seconds = Math.abs(termTimestamp - birthTimestamp) / 1000;
+function startOfBeijingDay(timestamp: number) {
+  const p = chinaParts(timestamp);
+  return chinaTimestamp({ year: p.year, month: p.month, day: p.day, hour: 0, minute: 0, second: 0 });
+}
+
+function endOfBeijingDay(timestamp: number) {
+  const p = chinaParts(timestamp);
+  return chinaTimestamp({ year: p.year, month: p.month, day: p.day, hour: 23, minute: 59, second: 59 });
+}
+
+function getStartAge(birthTimestamp: number, termTimestamp: number, rule: FortuneRule, forward: boolean) {
+  const rawSeconds = forward ? (termTimestamp - birthTimestamp) / 1000 : (birthTimestamp - termTimestamp) / 1000;
+  let seconds = Math.max(0, rawSeconds);
   if (rule === 'round-day') {
     const days = Math.round(seconds / DAY_SECONDS);
     return { years: Math.floor(days / 3), months: (days % 3) * 4, days: 0, hours: 0, minutes: 0 };
@@ -69,7 +76,7 @@ function firstDecadalDate(birth: CivilDateTimeParts, age: ReturnType<typeof getS
   if (rule !== 'round-day') return addChildLimitDuration(birth, years, months, days, hours, minutes);
   const totalMonths = (birth.year + years) * 12 + birth.month - 1 + months;
   const year = Math.floor(totalMonths / 12), month = totalMonths % 12 + 1;
-  return { ...birth, year, month, day: Math.min(birth.day, daysInSolarMonth(year, month)) };
+  return { ...birth, year, month, day: Math.min(birth.day, daysInGregorianMonth(year, month)) };
 }
 
 /** 逐段取起运映射断点两侧的整秒，供各步大运分别比较交运极值。 */
@@ -77,26 +84,31 @@ export function* sampleDecadalTimelines(
   startTimestamp: number,
   endTimestamp: number,
   gender: 'male' | 'female',
-  overrides: { yearStem: string; monthPillar: string; fortuneRule?: FortuneRule },
+  overrides: { yearStem: string; monthPillar: string; fortuneRule?: FortuneRule; solarTermMode?: SolarTermMode },
 ) {
-  const { yearStem, monthPillar, fortuneRule: rule } = overrides;
+  const { yearStem, monthPillar, fortuneRule: rule, solarTermMode } = overrides;
   getSixtyCycleIndex(monthPillar);
   const forward = isForward(gender, yearStem);
   for (let cursor = startTimestamp; cursor < endTimestamp;) {
-    const { active, next } = getSolarTermBoundaries(cursor, 'jie');
-    const end = Math.min(next?.utcTimestamp ?? Infinity, endTimestamp);
+    const lookupTs = solarTermMode === 'civil-day' ? endOfBeijingDay(cursor) : cursor;
+    const { active, next } = getSolarTermBoundaries(lookupTs, 'jie');
+    const termEnd = next ? (solarTermMode === 'civil-day' ? startOfBeijingDay(next.utcTimestamp) : next.utcTimestamp) : Infinity;
+    const end = Math.min(termEnd, endTimestamp);
     const term = (forward ? next : active)!;
     const termInfo = { name: term.term.getName(), timestamp: term.utcTimestamp };
     const termSecond = termInfo.timestamp / 1000;
     const startSecond = cursor / 1000, endSecond = end / 1000;
     const cuts = new Set([startSecond, endSecond]);
+    if (termSecond > startSecond && termSecond < endSecond) cuts.add(termSecond);
+    if (termSecond + 1 > startSecond && termSecond + 1 < endSecond) cuts.add(termSecond + 1);
     // 折算月含折算整年边界。整时、整日进位仍是同一条线性映射。
     const step = rule === 'round-day' ? DAY_SECONDS : MONTH_SECONDS;
     const phase = termSecond + (rule === 'round-day' ? DAY_SECONDS / 2 : 0);
-    for (let cut = phase + Math.floor((startSecond - phase) / step) * step; cut < endSecond; cut += step) {
+    const cutStart = !forward && startSecond < termSecond ? termSecond : startSecond;
+    for (let cut = phase + Math.floor((cutStart - phase) / step) * step; cut < endSecond; cut += step) {
       // 逆向跨过恰好等于阈值的一秒时，下一秒才进入较小的折算值。
       const boundary = cut + Number(cut < termSecond);
-      if (boundary > startSecond && boundary < endSecond) cuts.add(boundary);
+      if (boundary > cutStart && boundary < endSecond) cuts.add(boundary);
     }
     const wallDay = (second: number) => Math.floor((second + 28_800) / DAY_SECONDS);
     const nextMidnight = (wallDay(startSecond) + 1) * DAY_SECONDS - 28_800;
@@ -108,7 +120,7 @@ export function* sampleDecadalTimelines(
       const firstTimeline = buildDecadalTimeline(first * 1000, chinaParts(first * 1000), forward, monthPillar, termInfo, rule);
       yield firstTimeline;
       if (first !== last) yield buildDecadalTimeline(last * 1000, chinaParts(last * 1000), forward, monthPillar, termInfo, rule);
-      if (first === last || rule === 'round-day') continue;
+      if (first === last || rule === 'round-day' || (!forward && first < termSecond)) continue;
       const atStart = firstTimeline.firstTimestamp / 1000;
       const slope = first < termSecond ? -119 : 121;
       const atEnd = atStart + (last - first) * slope;
@@ -130,7 +142,7 @@ export function* sampleDecadalTimelines(
 }
 
 function isForward(gender: 'male' | 'female', yearStem: string) {
-  if (gender !== 'male' && gender !== 'female') throw new Error('十年干支大运需要提供性别，以确定顺逆行。');
+  if (gender !== 'male' && gender !== 'female') throw inputError('十年干支大运需要提供性别，以确定顺逆行。');
   const yang = ['甲', '丙', '戊', '庚', '壬'].includes(yearStem);
   return gender === 'male' ? yang : !yang;
 }
@@ -139,28 +151,22 @@ function isForward(gender: 'male' | 'female', yearStem: string) {
 export function calculateDecadalTimeline(
   birthTimestamp: number,
   gender: 'male' | 'female',
-  overrides?: { yearStem?: string; monthPillar?: string; fortuneRule?: 'exact-3days' | 'round-day' },
+  overrides?: { yearStem?: string; monthPillar?: string; fortuneRule?: 'exact-3days' | 'round-day'; solarTermMode?: 'exact-instant' | 'civil-day' },
 ) {
-  if (!Number.isSafeInteger(birthTimestamp) || birthTimestamp % 1000 !== 0 || !Number.isFinite(new Date(birthTimestamp).getTime())) throw new Error('十年大运须提供整秒的有效出生瞬时。');
-  if (gender !== 'male' && gender !== 'female') throw new Error('十年干支大运需要提供性别，以确定顺逆行。');
+  if (!Number.isSafeInteger(birthTimestamp) || birthTimestamp % 1000 !== 0 || !Number.isFinite(new Date(birthTimestamp).getTime())) throw inputError('十年大运须提供整秒的有效出生瞬时。');
+  if (gender !== 'male' && gender !== 'female') throw inputError('十年干支大运需要提供性别，以确定顺逆行。');
   const birth = chinaParts(birthTimestamp);
-  const solar = SolarTime.fromYmdHms(birth.year, birth.month, birth.day, birth.hour, birth.minute, birth.second);
+  const lookupTs = overrides?.solarTermMode === 'civil-day' ? endOfBeijingDay(birthTimestamp) : birthTimestamp;
   const pillars = overrides?.yearStem === undefined || overrides.monthPillar === undefined
-    ? getSolarYmdHmsPillars(birth.year, birth.month, birth.day, birth.hour, birth.minute, birth.second)
+    ? getSolarTermPillarsAt(lookupTs)
     : undefined;
   const yearStem = overrides?.yearStem ?? pillars!.year[0];
   const monthPillar = overrides?.monthPillar ?? pillars!.month;
   getSixtyCycleIndex(monthPillar);
   const forward = isForward(gender, yearStem);
-  let term = solar.getTerm();
-  if (!term.isJie()) term = term.next(-1);
-  if (forward) term = term.next(2);
-  const termTime = term.getJulianDay().getSolarTime();
-  const termTs = chinaTimestamp({
-    year: termTime.getYear(), month: termTime.getMonth(), day: termTime.getDay(),
-    hour: termTime.getHour(), minute: termTime.getMinute(), second: termTime.getSecond(),
-  });
-  return buildDecadalTimeline(birthTimestamp, birth, forward, monthPillar, { name: term.getName(), timestamp: termTs }, overrides?.fortuneRule);
+  const { active, next } = getSolarTermBoundaries(lookupTs, 'jie');
+  const term = (forward ? next : active)!;
+  return buildDecadalTimeline(birthTimestamp, birth, forward, monthPillar, { name: term.term.getName(), timestamp: term.utcTimestamp }, overrides?.fortuneRule);
 }
 
 function buildDecadalTimeline(
@@ -171,7 +177,7 @@ function buildDecadalTimeline(
   term: { name: string; timestamp: number },
   rule: FortuneRule,
 ) {
-  const startAge = getStartAge(birthTimestamp, term.timestamp, rule);
+  const startAge = getStartAge(birthTimestamp, term.timestamp, rule, forward);
   const first = firstDecadalDate(birth, startAge, rule);
   const cycles = Array.from({ length: 12 }, (_, index) => ({
     index,

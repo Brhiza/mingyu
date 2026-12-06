@@ -208,7 +208,7 @@ export interface LiuyaoTimingFact extends EvidenceText<"六爻应期事实只提
 
 export interface LiuyaoHexagramStructureFact extends EvidenceText<"整卦六合六冲、反吟伏吟、特殊卦象与日月三合只描述已计算的卦内结构；不得直接写成现实和合、冲散、反复、成功、失败或固定应期"> {
   key: string;
-  kind: '整卦六合六冲' | '反吟伏吟' | '特殊卦象' | '日辰三合' | '月建三合';
+  kind: '整卦六合六冲' | '反吟伏吟' | '特殊卦象' | '日辰三合' | '月建三合' | '卦内三合';
   status: '已计算';
   originalText: string;
 }

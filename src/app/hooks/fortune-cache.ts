@@ -1,10 +1,12 @@
-import { ResultCache } from '../../web/workspace/result-cache';
+import { fnv1aHash, personalCaseFingerprintFields, ResultCache } from '../../web/workspace/result-cache';
 import { warnDev } from '../../lib/dev-log';
-import { timeReverseRangePayload } from '../../web/workspace/history-codec';
+import { formatTargetDateKey } from '../../web/workspace/fortune-storage';
 import { applyGlobalRulesToPayload, GLOBAL_RULES_STORAGE_KEY, loadGlobalRules } from '../../web/web-settings';
 import { runCalculateInBackground } from '../../workers/calc-runner';
 import type { FortuneScope } from '../../systems/fortune/types';
 import type { PersonalCase } from '../../web/workspace/cases-store';
+
+export { formatTargetDateKey };
 
 export interface HomeFortunePreview {
   dateKey: string;
@@ -40,16 +42,6 @@ type FortuneCacheEntry = { result: FortuneCacheResult; hasPrompt: boolean };
 const resultCache = new ResultCache<FortuneCacheEntry>(20);
 const inFlightRequests = new Map<string, Promise<FortuneCacheResult>>();
 
-function pad2(n: number): string {
-  return String(n).padStart(2, '0');
-}
-
-function toIsoRangeEndpoint(value: string): string {
-  const trimmed = value.trim();
-  const match = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})$/.exec(trimmed);
-  return match ? `${match[1]}T${match[2]}+08:00` : trimmed;
-}
-
 export function resolveLuckySwatchHex(colorName?: string, wuxing?: string): string {
   const sample = `${colorName ?? ''}${wuxing ?? ''}`;
   if (!sample) return '#c29347';
@@ -74,43 +66,16 @@ function readGlobalRulesSignature(): string {
   }
 }
 
-export function hashFortuneInput(text: string): string {
-  let h = 2166136261;
-  for (let i = 0; i < text.length; i++) {
-    h ^= text.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return (h >>> 0).toString(36);
-}
+export { fnv1aHash as hashFortuneInput };
 
-export function formatTargetDateKey(scope: FortuneScope, year: number, month: number, day: number): string {
-  if (scope === 'daily') return `${year}-${pad2(month)}-${pad2(day)}`;
-  if (scope === 'monthly') return `${year}-${pad2(month)}`;
-  return String(year);
-}
-
-export function buildFortuneCacheKey(params: FortuneQueryParams, legacyRevision?: string): string {
+export function buildFortuneCacheKey(params: FortuneQueryParams): string {
   const { scope, year, month, day, selectedCase } = params;
   const datePart = formatTargetDateKey(scope, year, month, day);
   const casePart = selectedCase
-    ? `${selectedCase.id}:${hashFortuneInput(JSON.stringify([
-        ...(legacyRevision === undefined ? [] : [legacyRevision]), selectedCase.name, selectedCase.gender, selectedCase.calendar,
-        selectedCase.isLeapMonth, selectedCase.year, selectedCase.month, selectedCase.day,
-        selectedCase.birthTimeKind, selectedCase.timeIndex, selectedCase.birthHour, selectedCase.birthMinute,
-        selectedCase.birthSecond, selectedCase.useTrueSolarTime, selectedCase.birthPlace, selectedCase.longitude,
-        selectedCase.latitude, selectedCase.timeZoneId, selectedCase.timezone,
-        selectedCase.reverseSource, selectedCase.timeReverseBirthRange,
-      ]))}`
+    ? `${selectedCase.id}:${fnv1aHash(JSON.stringify(personalCaseFingerprintFields(selectedCase)))}`
     : 'general';
-  const rulesSig = hashFortuneInput(readGlobalRulesSignature());
+  const rulesSig = fnv1aHash(readGlobalRulesSignature());
   return `${scope}:${datePart}:${casePart}:${rulesSig}`;
-}
-
-export function getLegacyFortuneCacheKeys(params: FortuneQueryParams): string[] {
-  const person = params.selectedCase;
-  if (!person) return [];
-  return [...new Set([person.updatedAt, person.lastUsedAt, person.createdAt])].flatMap((revision) =>
-    revision ? [buildFortuneCacheKey(params, revision)] : []);
 }
 
 export function deriveHomeFortunePreview(data: FortuneCalculatedData, dateKey: string): HomeFortunePreview {
@@ -139,16 +104,11 @@ function writePreviewToSession(cacheKey: string, preview: HomeFortunePreview): v
   }
 }
 
-export function readCachedHomeFortunePreview(cacheKey: string, legacyKeys: readonly string[] = []): HomeFortunePreview | null {
+export function readCachedHomeFortunePreview(cacheKey: string): HomeFortunePreview | null {
   const cached = resultCache.get(cacheKey);
   if (cached) return cached.result.preview;
   try {
-    const storage = globalThis.sessionStorage;
-    let raw = storage?.getItem(`${HOME_FORTUNE_PREVIEW_PREFIX}${cacheKey}`);
-    for (const legacy of legacyKeys) {
-      if (raw) break;
-      raw = storage?.getItem(`${HOME_FORTUNE_PREVIEW_PREFIX}${legacy}`);
-    }
+    const raw = globalThis.sessionStorage?.getItem(`${HOME_FORTUNE_PREVIEW_PREFIX}${cacheKey}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as HomeFortunePreview;
     if (
@@ -186,49 +146,19 @@ export async function buildFortunePayload(params: FortuneQueryParams, rules = lo
       : scope === 'monthly'
         ? { year, month }
         : { year };
-
-  const raw: Record<string, unknown> = {
-    question: '请综合梳理这段时间的整体运势基调、重点机遇与注意事项。',
-    scope,
-    target,
-    prompt: {
-      topic: 'general',
-      detailMode: 'compact',
-      includeClassics: false,
-    },
+  const question = '请综合梳理这段时间的整体运势基调、重点机遇与注意事项。';
+  const prompt = {
+    topic: 'general',
+    detailMode: 'compact',
+    includeClassics: false,
   };
 
+  let raw: Record<string, unknown>;
   if (selectedCase) {
-    if (selectedCase.timeReverseBirthRange) {
-      raw.birthRange = timeReverseRangePayload(selectedCase.timeReverseBirthRange);
-    } else if (selectedCase.reverseSource) {
-      raw.birthRange = {
-        start: toIsoRangeEndpoint(selectedCase.reverseSource.intervalStart),
-        end: toIsoRangeEndpoint(selectedCase.reverseSource.intervalEnd),
-        timezone: 8,
-        pillars: selectedCase.reverseSource.pillars,
-      };
-    } else {
-      const { toV2BirthPayload } = await import('../../web/workspace/case-birth');
-      const hasKnownTime = selectedCase.timeIndex !== 'unknown';
-      raw.birth = toV2BirthPayload(selectedCase, {
-        method: 'bazi',
-        forcePreciseBirthPlace: hasKnownTime,
-      });
-    }
-    raw.gender = selectedCase.gender;
-    if (selectedCase.name?.trim()) {
-      raw.caseName = selectedCase.name.trim();
-    }
-    if (selectedCase.latitude !== undefined && selectedCase.longitude !== undefined) {
-      raw.location = {
-        latitude: selectedCase.latitude,
-        longitude: selectedCase.longitude,
-        ...(selectedCase.birthPlace?.trim()
-          ? { locationName: selectedCase.birthPlace.trim() }
-          : {}),
-      };
-    }
+    const { buildCaseFortunePayload } = await import('../../web/workspace/case-payload-adapters');
+    raw = buildCaseFortunePayload(selectedCase, question, { scope, target, prompt });
+  } else {
+    raw = { question, scope, target, prompt };
   }
 
   return applyGlobalRulesToPayload('fortune', raw, true, rules) as Record<string, unknown>;

@@ -1,43 +1,47 @@
 import { useState } from 'react';
 import { BoardTabs } from '../shared/BoardLayout';
 import { BoardHeader, BoardShell } from '../shared/BoardShell';
-import { asNumber, asRecord, asString, records, strings, type UnknownRecord } from '../shared/types';
+import type { MethodData } from '../shared/method-types';
+import { asNumber, asRecord, asString, records, strings } from '../shared/types';
 import { TarotCardFace } from './card-art';
 import { CardBadge, CardDetailButton, CardMetaDetails, CardSpreadGrid, CardSpreadSlot, CardSpreadToolbar,
   formatCardDrawMethodLabel } from './card-spread';
 import { getTarotSlotStyle, SPATIAL_TAROT_LAYOUTS, tarotGridClasses } from './tarot-layout';
 
+type TarotData = MethodData<'tarot'>;
+
 const elements = [['大阿卡纳', 'major'], ['火', '火'], ['水', '水'], ['风', '风'], ['土', '土']] as const;
 const views = [{ value: 'cards', label: '卡片明细' }, { value: 'spatial', label: '牌桌视图' }] as const;
 
-export function TarotBoard({ data }: { data: UnknownRecord }) {
-  const [spatialData, setSpatialData] = useState<UnknownRecord>();
+export function TarotBoard({ data }: { data: TarotData }) {
+  const [spatialData, setSpatialData] = useState<TarotData>();
   const spatial = spatialData === data;
-  const cards = records(data.cards).map((card, index) => {
-    const name = asString(card.name) ?? '未知牌';
-    const position = asString(card.position) ?? `第 ${index + 1} 牌位`;
-    const element = asString(card.element);
-    const archetype = asString(card.archetype);
-    const reversed = card.reversed === true;
+  const rawCards = Array.isArray(data?.cards) ? data.cards : [];
+  const cards = rawCards.map((card, index) => {
+    const name = asString(card?.name) ?? '未知牌';
+    const position = asString(card?.position) ?? `第 ${index + 1} 牌位`;
+    const element = asString(card?.element);
+    const archetype = asString(card?.archetype);
+    const reversed = card?.reversed === true;
     const orientation = reversed ? '逆位' : '正位';
-    const keywords = strings(card.keywords);
-    return { id: asNumber(card.id), name, position, reversed, element: element?.split('（')[0].trim(), archetype,
+    const keywords = strings(card?.keywords);
+    return { id: asNumber(card?.id), name, position, reversed, element: element?.split('（')[0].trim(), archetype,
       badge: { text: orientation, tone: reversed ? 'warn' : 'good' } as const,
       detail: { label: name, category: '塔罗', title: `${name}（${orientation}）`,
         subtitle: [position, element, archetype].filter(Boolean).join(' · '),
-        meaning: asString(card.meaning) ?? (keywords.length ? `核心关键词：${keywords.join('、')}` : archetype), keywords },
+        meaning: asString(asRecord(card)?.meaning) ?? (keywords.length ? `核心关键词：${keywords.join('、')}` : archetype), keywords },
     };
   });
   if (!cards.length) return null;
   const spread = asString(data.spreadType) ?? 'single';
   const title = asString(data.spreadName) ?? '塔罗牌阵';
-  const draw = asRecord(data.draw);
+  const draw = data.draw;
   const major = asNumber(draw?.deckSize) === 22;
   const reversed = cards.filter((card) => card.reversed).length;
   const courts = cards.filter(({ name }) => /侍者|侍从|骑士|王后|国王/u.test(name)).length;
   const poses = Object.hasOwn(SPATIAL_TAROT_LAYOUTS, spread) ? SPATIAL_TAROT_LAYOUTS[spread] : undefined;
   const density = cards.length <= 3 ? 'w-[24%] max-w-36' : cards.length <= 6 ? 'w-[18%] max-w-24' : 'w-[12%] max-w-16';
-  const evidence = asRecord(data.evidenceAnalysis);
+  const evidence = data.evidenceAnalysis;
   const height = cards.length <= 3 ? 'h-[310px] sm:h-[min(52dvh,440px)]' : 'h-[min(68dvh,640px)] min-h-80';
   return <BoardShell ariaLabel="牌阵与灵签卡片" className="wb-align-triggers">
     <BoardHeader title={major ? `大阿卡纳 · ${title}` : title}
@@ -80,11 +84,11 @@ export function TarotBoard({ data }: { data: UnknownRecord }) {
       })}
     </CardSpreadGrid>}
     <CardMetaDetails label="牌阵呼应与逆位线索" title="塔罗牌阵元素呼应与逆位要点" items={[
-      ['元素尊贵', records(evidence?.elementalDignities).map(({ name, label }) => [asString(name), asString(label)].filter(Boolean).join(' · ')).join('；')],
-      ['数字与牌阶群聚', records(evidence?.numerologyClusters).map(({ kind, rankLabel, count, themeZh }) =>
+      ['元素尊贵', (Array.isArray(evidence?.elementalDignities) ? evidence.elementalDignities : []).map(({ name, label }) => [asString(name), asString(label)].filter(Boolean).join(' · ')).join('；')],
+      ['数字与牌阶群聚', (Array.isArray(evidence?.numerologyClusters) ? evidence.numerologyClusters : []).map(({ kind, rankLabel, count, themeZh }) =>
         `${asString(kind) ?? ''} · ${asString(rankLabel) ?? ''} ×${asNumber(count) ?? 0}${themeZh ? `（${asString(themeZh)}）` : ''}`).join('；')],
-      ['牌阵主元素主题', records(evidence?.recurringThemes).map(({ element, count }) => `${asString(element) ?? ''} ${asNumber(count) ?? 0}张`).join(' · ')],
-      ['相邻牌位元素呼应', records(evidence?.adjacent).map(({ first, second, relation }) =>
+      ['牌阵主元素主题', (Array.isArray(evidence?.recurringThemes) ? evidence.recurringThemes : []).map(({ element, count }) => `${asString(element) ?? ''} ${asNumber(count) ?? 0}张`).join(' · ')],
+      ['相邻牌位元素呼应', records(asRecord(evidence)?.adjacent).map(({ first, second, relation }) =>
         `${asString(first) ?? ''}→${asString(second) ?? ''}：${asString(relation) ?? ''}`).join('；')],
       ['逆位留意要点', strings(evidence?.reversalConstraints).join(' ')],
     ]} />

@@ -18,7 +18,6 @@ import type { useWorkspaceRouteState } from './useWorkspaceRouteState';
 import type { useWorkspaceNavigation } from './useWorkspaceNavigation';
 import type { useWorkspaceDialogs } from './useWorkspaceDialogs';
 import type { useWorkspaceResults } from './useWorkspaceResults';
-import type { WorkspaceResultFormRef } from './useWorkspaceCaseSelection';
 
 type Change = Parameters<NonNullable<ResultPageOptions['onActiveResultChange']>>;
 
@@ -112,13 +111,14 @@ interface ResultBackContext {
   route: Pick<ReturnType<typeof useWorkspaceRouteState>,
     'activeDomainHint' | 'setCompatibilityMethod' | 'setCompatibilityEditSelf' |
     'setCompatRelationship' | 'setPreferredPersonalChartTab' | 'setCurrentDivinationMethod'>;
-  resultState: { lastResultContextRef: WorkspaceResultFormRef };
+  resultState: Pick<ReturnType<typeof useWorkspaceResultState>, 'lastResultContextRef'>;
   navigation: Pick<ReturnType<typeof useWorkspaceNavigation>, 'navigateToRoute' | 'navigateToUtilities'>;
   dialogs: Pick<ReturnType<typeof useWorkspaceDialogs>, 'setPartnerSeed'>;
+  seedPersonalForm?: (person: PersonalCase | null) => void;
 }
 
 export function backToWorkspaceForm(
-  { route, resultState, navigation, dialogs }: ResultBackContext,
+  { route, resultState, navigation, dialogs, seedPersonalForm }: ResultBackContext,
   ...[method, mode, view]: Parameters<ResultPageOptions['onBackToForm']>
 ): void {
   const {
@@ -146,7 +146,7 @@ export function backToWorkspaceForm(
         const saved = person.isTemporary ? null : getPersonalCaseById(person.id);
         const usesActiveCase = saved && saved.id === getActiveCaseId() && isSamePersonalCaseRevision(saved, person);
         const editPerson = saved || person.isTemporary ? person : { ...person, id: 'temporary', isTemporary: true };
-        lastResultContextRef.seedPersonalForm?.(usesActiveCase ? null : editPerson);
+        seedPersonalForm?.(usesActiveCase ? null : editPerson);
       }
       setPreferredPersonalChartTab(target.method);
     }

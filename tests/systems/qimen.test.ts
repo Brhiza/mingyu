@@ -4,20 +4,20 @@ import { calculate, reprompt } from '../../src/core';
 import { generateQimen as generateV2Qimen } from '../../src/systems/qimen/chart';
 import { getMonthQimenJuShu, getYearQimenJuShu } from '../../src/systems/qimen/year-month';
 import { arrangeJiuGongGe, resolveZhiShiLandingPalace, getZhiFuZhiShiByGanZhi as newFuShi, checkSpecialHourConditions, getDunJiaStem } from '../../src/systems/qimen/layout';
-import { getQimenPatternTags, buildPatternDetails, buildPalaceInsights } from '../../src/systems/qimen/patterns';
+import { analyzeQimenPatternRelations, getQimenPatternTags, buildPatternDetails, buildPalaceInsights } from '../../src/systems/qimen/patterns';
 import { getStemRelations } from '../../src/systems/qimen/stem-relations';
 import { getClassicPatterns } from '../../src/systems/qimen/classic-patterns';
 import { detectQimenPatternCombos } from '../../src/systems/qimen/pattern-combos';
 import { branchPalaces } from '../../src/systems/qimen/palace';
 import { getQimenJuShu } from '../../src/systems/qimen/jushu';
-import { getQimenActiveSpecialConditionText } from '../../src/systems/qimen/evidence';
+import { buildQimenStarDoorStateSummary, getQimenActiveSpecialConditionText } from '../../src/systems/qimen/evidence';
 import { getDivinationTime, getSolarTermName, getVoidBranches } from '../../src/systems/calendar';
 import { SolarTerm } from 'tyme4ts';
 import { estimateYingQi } from '../../src/systems/qimen/ying-qi';
 import { analyzeGanzhiInteractions } from '../../src/systems/qimen/interactions';
 import { buildSeasonality } from '../../src/systems/qimen/seasonality';
 import { trueSolarTime } from '../../src/systems/astronomy/true-solar';
-import catalog from '../../src/prompt/prompt-catalog.json';
+import { PROMPT_CATALOG as catalog } from '../../src/prompt/prompt-catalog';
 import worker from '../../src/worker';
 
 const currentTime = '2025-01-01T00:00:00Z';
@@ -110,6 +110,70 @@ test('六十干支、九局和阴阳遁的转飞盘均有九个不同宫位', ()
     }
   }
   assert.throws(() => arrangeJiuGongGe(true, 0, '天蓬', '休门', { hour: '甲子' }));
+});
+
+test('奇门阴遁八局甲子时两种飞盘星门伏吟，乙丑时星门各随落宫飞移', () => {
+  const ju = { isYangDun: false, juShu: 8 };
+  const stars = ['天蓬', '天芮', '天冲', '天辅', '天禽', '天心', '天柱', '天任', '天英'];
+  const doors = ['休门', '死门', '伤门', '杜门', '中门', '开门', '惊门', '生门', '景门'];
+  for (const mode of ['star-only', 'all-fly'] as const) {
+    const { zhiFu, zhiShi } = newFuShi('甲子', ju, 'kun2', mode);
+    const board = arrangeJiuGongGe(false, 8, zhiFu, zhiShi, { hour: '甲子' }, 'feipan', 'kun2', mode);
+    assert.deepEqual(board.map(({ tianPan }) => tianPan.star), stars);
+    assert.deepEqual(board.map(({ renPan }) => renPan.door), mode === 'all-fly' ? doors : doors.with(4, ''));
+    const tags = getQimenPatternTags({ zhiFu, zhiShi, zhiFuLandingPalace: 8, zhiShiLandingPalace: 8,
+      jiuGongGe: board, activeGanForFind: '戊', activeGanLabel: '时干' });
+    assert.ok(tags.includes('星伏吟') && tags.includes('门伏吟'));
+  }
+  const shifted = arrangeJiuGongGe(false, 8, '天任', '生门', { hour: '乙丑' }, 'feipan', 'kun2', 'all-fly');
+  assert.deepEqual(shifted.map(({ tianPan }) => tianPan.star), [stars[8], ...stars.slice(0, 8)]);
+  assert.deepEqual(shifted.map(({ renPan }) => renPan.door), [...doors.slice(1), doors[0]]);
+});
+
+test('奇门全飞盘中五取中门，三参数定值使仍可与旧排盘配合', async () => {
+  const ju = { isYangDun: true, juShu: 4 };
+  const { zhiFu, zhiShi } = newFuShi('甲戌', ju, 'kun2');
+  assert.equal(zhiShi, '死门');
+  const legacy = arrangeJiuGongGe(true, 4, zhiFu, zhiShi, { hour: '甲戌' }, 'feipan', 'kun2', 'all-fly');
+  assert.equal(legacy[4].renPan.door, zhiShi);
+  assert.equal(legacy[4].anGan.stem, '己');
+  assert.equal(newFuShi('甲戌', ju, 'kun2', 'all-fly').zhiShi, '中门');
+
+  const divinationTime = '2026-01-14T23:00:00+08:00';
+  for (const centerPalace of ['kun2', 'yang-gen8-yin-kun2'] as const) {
+    const result = await calculate('qimen', { ...input, divinationTime,
+      qimen: { ...input.qimen, method: 'feipan', feipanMode: 'all-fly', centerPalace } });
+    const { data, prompt } = result;
+    assert.deepEqual([data.isYangDun, data.juShu, data.ganzhi.hour], [true, 5, '甲子']);
+    assert.deepEqual([data.zhiShi, data.jiuGongGe[4].renPan.door, data.jiuGongGe[4].anGan?.stem], ['中门', '中门', '戊']);
+    assert.ok(data.patternTags?.includes('门伏吟'));
+    assert.match(prompt.text, /值使中门/u);
+    const followed = await reprompt({ method: 'qimen', result: JSON.parse(JSON.stringify(result)), question: '追问' });
+    assert.match(followed.prompt.text, /值使中门/u);
+  }
+  assert.equal(newFuShi('甲戌', ju, 'yang-gen8-yin-kun2').zhiShi, '生门');
+});
+
+test('奇门门迫的开门不计救应，同宫三奇仍可救应', () => {
+  const chart = generateV2Qimen(new Date('2026-01-02T05:00:00+08:00'));
+  assert.equal(chart.jiuGongGe[3].renPan.door, '开门');
+  const rescue = () => analyzeQimenPatternRelations(chart).badRescuePalaces.find(({ gong }) => gong === 4);
+  assert.deepEqual(rescue()?.badPatterns, ['门迫', '癸击刑']);
+  assert.deepEqual(rescue()?.rescueFactors, []);
+  assert.equal(rescue()?.hasRescue, false);
+
+  chart.jiuGongGe[3].tianPan.stem = '乙';
+  assert.deepEqual(rescue()?.rescueFactors, ['天盘乙奇']);
+  assert.equal(rescue()?.hasRescue, true);
+});
+
+test('奇门旺衰摘要收录转盘寄星与全飞盘中五的天禽', async () => {
+  const divinationTime = '2026-01-14T23:00:00+08:00';
+  const rotating = generateV2Qimen(new Date(divinationTime));
+  assert.match(buildQimenStarDoorStateSummary(rotating), /坤二宫［天芮\(相\)\/天禽\(相\)\//u);
+  const { prompt } = await calculate('qimen', { ...input, divinationTime,
+    qimen: { ...input.qimen, method: 'feipan', feipanMode: 'all-fly' } });
+  assert.match(prompt.text, /中五宫［天禽\(相\)］/u);
 });
 
 test('奇门置闰法按主流满九日门槛：2015 大雪超神 8 天不置闰，2016 芒种超神 10 天闰芒种', async () => {

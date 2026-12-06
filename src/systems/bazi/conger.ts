@@ -27,7 +27,6 @@ export function buildCongEr(pillars: Pillars, strength: Strength, commanderStem:
   const visible = positions.filter((position) => position !== 'day').map((position) => ({ position, stem: pillars[position].gan, tenGod: pillars[position].tenGod, element: pillars[position].stemElement }));
   const rooted = (item: typeof visible[number]) => roots(item.element).length > 0;
   const visibleOutput = visible.filter((item) => output(item.tenGod)), rootedOutput = visibleOutput.filter(rooted);
-  const visibleWealth = visible.filter((item) => wealth(item.tenGod));
   const visibleCompanions = visible.filter((item) => companion(item.tenGod));
   const established = strength.formations.filter((item) => item.established);
   const outputFormation = established.find((item) => item.element === outputElement);
@@ -44,9 +43,20 @@ export function buildCongEr(pillars: Pillars, strength: Strength, commanderStem:
     : output(principal.month.tenGod) ? '月建食伤当权'
       : output(principal.day.tenGod) && rootedOutput.length >= 2 ? '食伤并透坐支同气' : null;
   if (!route) return wealthAllPrincipal ? { route: null, status: '未命中从儿结构', outputElement, wealthElement, competingWealth: '四支本气皆财', wealthConditions, blockers: [], limitation: '按所列顺局和从财条件模型裁定；综合调候与最终取用见用神裁定层。' } : null;
+  const resolutions: string[] = [];
+  const resolvedStems = new Set<PillarName>();
+  for (let i = 0; i < positions.length - 1; i++) {
+    const left = positions[i], right = positions[i + 1], a = pillars[left].gan, b = pillars[right].gan;
+    if (outputElement !== '木' || !((a === '丁' && b === '壬') || (a === '壬' && b === '丁'))) continue;
+    if (positions.some((p) => p !== left && p !== right && (pillars[p].gan === a || pillars[p].gan === b))) continue;
+    if (!outputFormation && pillars.month.branchElement !== outputElement) continue;
+    resolvedStems.add(left);
+    resolvedStems.add(right);
+    resolutions.push(`${labels[left]}${a}与${labels[right]}${b}紧贴合木，木气得月建或成局支持，按从儿原例记为食伤同向`);
+  }
+  const visibleWealth = visible.filter((item) => wealth(item.tenGod) && !resolvedStems.has(item.position));
   const outputRoots = roots(outputElement), wealthRoots = structuralRoots(wealthElement), actionableWealthRoots = roots(wealthElement);
   const wealthFlow = visibleWealth.length > 0 || Boolean(wealthFormation) || actionableWealthRoots.length > 0;
-  const resolutions: string[] = [];
   const isRescued = (position: PillarName, stem: string) => {
     if (!actionableWealthRoots.length || controls[wealthElement] !== stemElementOf(stem)) return false;
     for (const fact of visibleWealth) {
@@ -62,24 +72,15 @@ export function buildCongEr(pillars: Pillars, strength: Strength, commanderStem:
     }
     return false;
   };
-  const resolvedStems = new Set<string>();
-  for (let i = 0; i < positions.length - 1; i++) {
-    const left = positions[i], right = positions[i + 1], a = pillars[left].gan, b = pillars[right].gan;
-    if (outputElement !== '木' || !((a === '丁' && b === '壬') || (a === '壬' && b === '丁'))) continue;
-    if (positions.some((p) => p !== left && p !== right && (pillars[p].gan === a || pillars[p].gan === b))) continue;
-    if (!outputFormation && pillars.month.branchElement !== outputElement) continue;
-    resolvedStems.add(`${left}:${a}`); resolvedStems.add(`${right}:${b}`);
-    resolutions.push(`${labels[left]}${a}与${labels[right]}${b}紧贴合木，木气得月建或成局支持，按从儿原例记为食伤同向`);
-  }
   const formationPositions = outputFormation ? positions.filter((position) => outputFormation.members.includes(pillars[position].zhi)) : [];
   const principalOutputPositions = positions.filter((position) => output(principal[position].tenGod));
   const rootedResources = visible.filter((item) => resource(item.tenGod) && rooted(item));
   const activeResources = rootedResources.filter((item) => {
-    if (resolvedStems.has(`${item.position}:${item.stem}`)) return false;
+    if (resolvedStems.has(item.position)) return false;
     const acts = rootedOutput.some((other) => adjacent(item.position, other.position)) || route === '月建食伤当权' || formationPositions.some((p) => p === item.position || adjacent(item.position, p));
     return acts && !isRescued(item.position, item.stem);
   });
-  const activeOfficers = visible.filter((item) => officer(item.tenGod) && rooted(item) && !resolvedStems.has(`${item.position}:${item.stem}`));
+  const activeOfficers = visible.filter((item) => officer(item.tenGod) && rooted(item) && !resolvedStems.has(item.position));
   const hiddenResourceClashes = positions.flatMap((position) => {
     const hidden = principal[position];
     if (!resource(hidden.tenGod)) return [];

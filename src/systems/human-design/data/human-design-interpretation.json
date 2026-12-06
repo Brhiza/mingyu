@@ -3,6 +3,7 @@
   "crossAngles": {"rightAngle":"右角度","juxtaposition":"并列","leftAngle":"左角度"},
   "lifeReturns": {
     "beforeBirth": "太阳回归：参考时刻早于出生，尚无个人太阳回归。",
+    "beforeFirstReturn": "太阳回归：尚未满周岁（首次太阳回归在 {year} 年），当前仍处本命周期。",
     "solar": "{year} 年太阳回归",
     "design": "设计太阳回归",
     "upcoming": "{year} 年回归前设计太阳入点",

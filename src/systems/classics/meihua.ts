@@ -19,8 +19,11 @@ export function selectMeihuaClassics({
   const results: ClassicExcerpt[] = [];
   const schoolLabel = schools?.length ? schools.join(' / ') : '《梅花易数》体用生克通论';
   const weak = ['休', '囚', '死'].includes(tiSeasonState ?? '');
-  for (const [stageLabel, text] of [['主卦', relation], ['变卦', changedRelation]] as const) {
-    if (!text || (stageLabel === '变卦' && relation && text.includes(relation))) continue;
+  const normalizeRelation = (value?: string) => (value === '比和' ? '体用比和' : value);
+  const mainRelation = normalizeRelation(relation);
+  const finalRelation = normalizeRelation(changedRelation);
+  for (const [stageLabel, text] of [['主卦', mainRelation], ['变卦', finalRelation]] as const) {
+    if (!text || (stageLabel === '变卦' && mainRelation && text.includes(mainRelation))) continue;
     const entry = findNamedClassic(text, relations);
     if (!entry) continue;
     const key = relations.find(([, row]) => row === entry)![0];
@@ -28,8 +31,8 @@ export function selectMeihuaClassics({
       weak ? `当前体卦月令${tiSeasonState}（休囚死），须防体弱难承泄克`
         : tiSeasonState && ['用克体', '体生用'].includes(key)
           ? `当前体卦月令${tiSeasonState}（旺相），具一定抗克承泄能力，不可单凭本句径断大凶` : '',
-      stageLabel === '主卦' && changedRelation && !changedRelation.includes(key)
-        ? `变卦体用转为「${changedRelation}」，须以主互变三阶段全程走势综合权衡` : '',
+      stageLabel === '主卦' && finalRelation && !finalRelation.includes(key)
+        ? `变卦体用转为「${finalRelation}」，须以主互变三阶段全程走势综合权衡` : '',
     ].filter(Boolean);
     results.push(classic('relation', { entry, stageLabel, schoolLabel, counterCondition: notes.join('；') || undefined }));
   }

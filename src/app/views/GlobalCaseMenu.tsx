@@ -13,7 +13,7 @@ interface GlobalCaseMenuProps extends GlobalCaseSwitcherProps {
 }
 
 function caseDate(profile: PersonalCase) {
-  const calendar = (profile.calendar ?? profile.dateType) === 'lunar' ? '农历' : '公历';
+  const calendar = profile.calendar === 'lunar' ? '农历' : '公历';
   const date = profile.year && profile.month && profile.day
     ? `${profile.year}-${String(profile.month).padStart(2, '0')}-${String(profile.day).padStart(2, '0')}` : '日期待补';
   return `${calendar} ${date} · ${formatBirthTimeText(profile)}`;

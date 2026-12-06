@@ -19,7 +19,7 @@ import { splitPromptQuestion } from '../../src/prompt/prompt-question';
 
 import { normalizeAgentToolInput } from '../../src/core/tool-input-normalizer';
 import { listCaseBirthRepeatedOffsets, resolveCaseTimeZoneFields } from '../../src/web/workspace/case-birth';
-import { createDefaultPersonalCase } from '../../src/web/workspace/history-codec';
+import { createDefaultPersonalCase } from '../../src/web/workspace/case-codec';
 import { formatPromptForTier } from '../../src/app/components/result/result-prompt';
 import { WEB_AI_STORAGE_KEYS, writeWebAiConfig } from '../../src/web/web-ai';
 import { setGlobal } from '../fixtures/board-dom';

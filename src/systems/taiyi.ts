@@ -6,7 +6,10 @@ import { formatTaiyiAdjudication } from './taiyi/adjudication';
 import type { z } from 'zod';
 import type { taiyiInput } from '../schemas/index';
 import { buildTaiyiChart, getTaiyiGanZhiFromDate, getTaiyiSolsticeBoundaries, type generateTaiyi } from './taiyi/chart';
+import { DomainError, inputError } from '../core/domain-error-base';
 import { sameJsonValue } from '../core/json-value';
+import { snapshotTampered } from '../core/snapshot-verify';
+import type { PromptMeta } from '../prompt/prompt-meta';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt/prompt-selection';
 import { evaluateTaiyiSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
 import { buildMethodSituationDigest } from './situation-digest';
@@ -17,7 +20,7 @@ import {
   type ReferenceClassicEntry,
 } from './classics/index';
 import reference from './taiyi-reference.json';
-import { assertRangePillars, parseDivinationRange, partitionDivinationRange } from './divination-range';
+import { assertRangePillars, describeRangeTimeStandard, matchesDivinationRangeSnapshot, parseDivinationRange, partitionDivinationRange, renderDivinationRangePrompt, withoutCachedEvidence } from './divination-range';
 import { historicalBeijingLabelToUtcTimestamp, utcTimestampToHistoricalBeijingLabel } from './calendar';
 
 type Input = z.infer<typeof taiyiInput>;
@@ -28,16 +31,18 @@ const TAIYI_16_GOD_MEANINGS: Record<string, string> = tables.TAIYI_16_GOD_MEANIN
 
 const powerRules = [
   { when: (count: number) => count < 10, produce: '无天' },
-  { when: (count: number) => count % 10 >= 1 && count % 10 < 5, produce: '无地' },
-  { when: (count: number) => count % 10 === 0, produce: '无人' },
+  { when: (count: number) => count % 10 < 5, produce: '无地' },
+  { when: (count: number) => count % 5 === 0, produce: '无人' },
 ] as const;
 const powerDetails: Record<string, string> = tables.powerDetails;
 
 function describeCountDetail(label: string, count: number, nature?: string): string {
   const parity = count % 2 === 1 ? '单数阳算' : '偶数阴算';
   const lengthType = count >= 11 ? '长算（利缓图、深谋）' : '短算（利速决、浅攻）';
-  const details = matchRules(count, powerRules).map((tag) => powerDetails[tag]);
-  if (count >= 15 && count % 10 >= 5) details.push('天地人三才俱足');
+  const details = matchRules(count, powerRules).map((tag) =>
+    tag === '无人' && count % 10 === 5 ? '逢五杜塞无人（落中五宫，人事受阻未发）' : powerDetails[tag],
+  );
+  if (count >= 16 && count % 10 >= 6) details.push('天地人三才俱足');
   return `${label}${count}：${parity}、${lengthType}${nature ? `、${nature}` : ''}${details.length ? `，${details.join('，')}` : ''}`;
 }
 
@@ -59,8 +64,12 @@ export function analyzeTaiyiRelations(result: ReturnType<typeof generateTaiyi>) 
     ['客', guestCount, result.guestGeneral, result.guestAssistant],
     ['定', setCount, result.setGeneral, result.setAssistant],
   ] as const;
-  const countProfiles = sides.map(([side, count]) =>
-    `${side}算${count}（${count >= 11 ? '长算' : '短算'}/${count % 2 === 1 ? '阳' : '阴'}/${matchRules(count, powerRules).join('、') || '三才俱足'}）`);
+  const countProfiles = sides.map(([side, count]) => {
+    const missing = matchRules(count, powerRules).map((tag) =>
+      tag === '无人' && count % 10 === 5 ? '杜塞/无人' : tag,
+    );
+    return `${side}算${count}（${count >= 11 ? '长算' : '短算'}/${count % 2 === 1 ? '阳' : '阴'}/${missing.join('、') || '三才俱足'}）`;
+  });
   const centerTrapped = sides.flatMap(([side, , general, assistant]) => [
     general === 5 ? `${side}大将` : '',
     assistant === 5 ? `${side}参将` : '',
@@ -69,19 +78,13 @@ export function analyzeTaiyiRelations(result: ReturnType<typeof generateTaiyi>) 
     `${side}大将${general}宫/${side}参将${assistant}宫`).join('，');
 
   const { threeGates, fiveGenerals, yinYangHarmony } = result.conditions;
-  const eyes = [
-    [fiveGenerals.shiJiRelationToTaiyi, text.guestEye],
-    [fiveGenerals.wenChangRelationToTaiyi, text.lordEye],
-  ] as const;
-  const patterns = eyes.flatMap(([relation, spec]) => {
-    const templates: Partial<Record<string, string>> = spec;
-    const template = relation && templates[relation];
-    return template ? [renderNote(template, { ...result })] : [];
+  const patterns = result.adjudication.formations.map((fact) => {
+    const left = `${fact.left}${fact.eyePosition ?? fact.leftPalace}`;
+    const right = `${fact.right}${fact.targetPosition ?? fact.rightPalace}`;
+    return fact.kind === '对' ? `${fact.classification}（${left}对宫对${right}）`
+      : `${left}与${right}成${fact.classification}`;
   });
-  for (const rel of fiveGenerals.relations) {
-    if (rel.kind === '主客同宫关') patterns.push(renderNote(text.samePalace, { ...rel }));
-    if (rel.kind === '客目/客将格' && rel.left !== '始击') patterns.push(renderNote(text.guestOpposed, { ...rel }));
-  }
+  if (result.adjudication.shared.equalCountGuan) patterns.push('主客同算成数齐关');
 
   const gateSummary = `${threeGates.status}（直门${threeGates.directGate}；${threeGates.roles
     .map((r) => `${r.role}临${r.gate ?? '中宫'}`)
@@ -180,7 +183,7 @@ type TaiyiChartWithPrompt = Awaited<ReturnType<typeof compute>>['result'];
 
 function buildPrompt(result: TaiyiChartWithPrompt, question: string, options: Input['prompt'], now: string, correction?: Awaited<ReturnType<typeof compute>>['correction'], includeQuestion = true) {
   const scope = scopes[result.scope];
-  if (options?.scope && options.scope !== scope) throw new Error('提示词时间范围与太乙计式不一致。');
+  if (options?.scope && options.scope !== scope) throw new DomainError('INPUT_VALIDATION_ERROR', '提示词时间范围与太乙计式不一致。', { path: 'prompt' });
   const selection = resolvePromptSelection('taiyi', options, scope);
   const schoolText = formatSchoolGuidance(options?.schools, reference.schools);
   const classics = options?.includeClassics
@@ -241,7 +244,7 @@ function buildPrompt(result: TaiyiChartWithPrompt, question: string, options: In
     `【主客判据】\n${formatTaiyiAdjudication(result.adjudication)} 定目${result.setEyePosition}，按本计支六合复算得${result.setCount}。${options?.includeClassics ? `\n典据：${result.adjudication.sources.join('、')}。` : ''}`,
     `【模型口径】\n${result.model.precision}`,
     `【计算与条件】\n${evidence.calculationSteps
-      .filter((item) => !['taiyi:calculation:three-gates', 'taiyi:calculation:five-generals', 'taiyi:calculation:yinyang-harmony'].includes(item.key))
+      .filter((item) => !['taiyi:calculation:three-gates', 'taiyi:calculation:five-generals', 'taiyi:calculation:yin-yang-harmony'].includes(item.key))
       .map((item) => item.promptText)
       .join('；')}`,
     ...(() => {
@@ -277,7 +280,7 @@ export async function generateTaiyiRange(
   settings: Settings
 ): Promise<TaiyiRange> {
   const { start, end } = parseDivinationRange(range, '太乙');
-  if ((settings.scope ?? 'year') === 'year' || settings.date || settings.year !== undefined) throw new Error('太乙范围起局仅支持不指定单一日期的月、日、时计。');
+  if ((settings.scope ?? 'year') === 'year' || settings.date || settings.year !== undefined) throw inputError('太乙范围起局仅支持不指定单一日期的月、日、时计。', 'taiyi');
   const make = async (timestamp: number) => {
     const actual = new Date(timestamp), value = await compute({ ...settings, date: actual.toISOString() }, actual.toISOString());
     if (range.pillars) {
@@ -311,52 +314,58 @@ async function rangePrompt(
   options: Input['prompt'],
   now: string
 ) {
-  const format = (timestamp: number) => `${new Date(timestamp + 8 * 3_600_000).toISOString().slice(0, 19).replace('T', ' ')}（北京时间）`;
-  const sections = await Promise.all(range.branches.map(async (branch, index) => {
+  const rendered = await Promise.all(range.branches.map(async (branch) => {
     const { result, correction } = await compute({ ...range.input.taiyi, date: new Date(branch.startTimestamp).toISOString() }, now);
-    return `【分支 ${index + 1}】\n${format(branch.startTimestamp)} 至 ${format(branch.endTimestamp)}（起点含、终点不含）；以下盘面时间为该分支起点的代表时刻。\n${buildPrompt(result, question, options, now, correction, false).text}`;
+    return { branch, promptText: buildPrompt(result, question, options, now, correction, false).text };
   }));
-  const standard = range.input.taiyi.timeStandard === 'true-solar' ? `真太阳时（经度 ${range.input.taiyi.longitude}°）` : '北京时间';
-  const text = [`【时间范围】\n${format(range.source.startTimestamp)} 至 ${format(range.source.endTimestamp)}（起点含、终点不含）；按${standard}计算日时，节气与阴阳遁按实际起局时刻。`, ...sections,
-    '【范围任务】\n分别比较各分支的共同点和差异，结论须标明适用时间段；不能把某一分支起点当作确定起局时刻。',
-    formatPromptQuestion(question)].join('\n\n');
-  return { text };
-}
-
-function sameSavedTaiyiChart(value: unknown, expected: Chart) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const { evidenceAnalysis: _cached, ...saved } = value as Record<string, unknown>;
-  const { evidenceAnalysis: _rebuilt, ...rebuilt } = expected;
-  return sameJsonValue(saved, rebuilt);
+  return renderDivinationRangePrompt({
+    startTimestamp: range.source.startTimestamp,
+    endTimestamp: range.source.endTimestamp,
+    headerNote: `按${describeRangeTimeStandard(range.input.taiyi)}计算日时，节气与阴阳遁按实际起局时刻。`,
+    branches: rendered,
+    renderBranch: ({ branch, promptText }, _index, format) =>
+      `${format(branch.startTimestamp)} 至 ${format(branch.endTimestamp)}（起点含、终点不含）；以下盘面时间为该分支起点的代表时刻。\n${promptText}`,
+    taskLine: '分别比较各分支的共同点和差异，结论须标明适用时间段；不能把某一分支起点当作确定起局时刻。',
+    question,
+  });
 }
 
 function matchesSavedTaiyiRange(saved: TaiyiRange, expected: TaiyiRange) {
-  const { branches, ...metadata } = saved;
-  const { branches: expectedBranches, ...expectedMetadata } = expected;
-  return sameJsonValue(metadata, expectedMetadata)
-    && branches.length === expectedBranches.length
-    && branches.every((branch, index) => {
-      if (!branch || typeof branch !== 'object') return false;
-      const { chart, ...interval } = branch;
-      const { chart: expectedChart, ...expectedInterval } = expectedBranches[index];
-      return sameJsonValue(interval, expectedInterval) && sameSavedTaiyiChart(chart, expectedChart);
-    });
+  return matchesDivinationRangeSnapshot(saved, expected, (branch, expectedBranch) => {
+    const { chart, ...interval } = branch;
+    const { chart: expectedChart, ...expectedInterval } = expectedBranch;
+    return sameJsonValue(interval, expectedInterval)
+      && Boolean(chart) && typeof chart === 'object' && !Array.isArray(chart)
+      && sameJsonValue(
+        withoutCachedEvidence(chart as unknown as Record<string, unknown>),
+        withoutCachedEvidence(expectedChart as unknown as Record<string, unknown>),
+      );
+  });
 }
 
 export async function promptForTaiyiRange(data: unknown, input: Input, now: string) {
-  if (!data || typeof data !== 'object' || !input.range) throw new Error('太乙范围结果缺少有效区间。');
+  if (!data || typeof data !== 'object' || !input.range) throw snapshotTampered('太乙范围结果缺少有效区间。');
   const saved = data as TaiyiRange;
-  if (saved.kind !== 'range' || !saved.input || !Array.isArray(saved.branches)) throw new Error('太乙范围结果缺少原始输入或分支。');
+  if (saved.kind !== 'range' || !saved.input || !Array.isArray(saved.branches)) throw snapshotTampered('太乙范围结果缺少原始输入或分支。');
   const expected = await generateTaiyiRange(input.range, input.taiyi);
   if (matchesSavedTaiyiRange(saved, expected)) return rangePrompt(expected, input.question, input.prompt, now);
-  throw new Error('太乙范围结果与原始输入不一致。');
+  throw snapshotTampered('太乙范围结果与原始输入不一致。');
+}
+
+export function buildTaiyiPromptMeta(isRange: boolean): PromptMeta {
+  return {
+    uncertainTime: isRange,
+    hasTiming: true,
+    isPaginated: false,
+    hasExactCrossBalance: false,
+  };
 }
 
 export async function taiyi(input: Input, now: string) {
   if (input.range) {
     const data = await generateTaiyiRange(input.range, input.taiyi);
     return { data, summary: { title: '太乙神数范围起局', tags: [data.status === 'stable' ? '盘面稳定' : '条件分支', `${data.branches.length} 段`], lines: data.branches.map((branch, index) => `分支 ${index + 1}：${new Date(branch.startTimestamp).toISOString()} 至 ${new Date(branch.endTimestamp).toISOString()}（终点不含）；${branch.chart.yinYang}${branch.chart.bureau}局`) },
-      prompt: await rangePrompt(data, input.question, input.prompt, now) };
+      prompt: await rangePrompt(data, input.question, input.prompt, now), promptMeta: buildTaiyiPromptMeta(true) };
   }
   const { input: settings, result, correction } = await compute(input.taiyi, now);
   const { prompt: _prompt, ...chart } = result;
@@ -364,16 +373,20 @@ export async function taiyi(input: Input, now: string) {
     data: { input: settings, chart },
     summary: { title: `太乙神数${{ year: '年计', month: '月计', day: '日计', hour: '时计' }[result.scope]}`, tags: [`${result.yinYang}${result.bureau}局`, `太乙：${result.taiyiPosition}`], lines: [`主算${result.lordCount}、客算${result.guestCount}、定算${result.setCount}`] },
     prompt: buildPrompt(result, input.question, input.prompt, now, correction),
+    promptMeta: buildTaiyiPromptMeta(false),
   };
 }
 
 export async function promptForTaiyi(data: Record<string, unknown>, input: Input, now: string) {
-  if ((input.taiyi.scope ?? 'year') !== 'year' && !input.taiyi.date) throw new Error('太乙结果缺少原始起局时刻。');
+  if ((input.taiyi.scope ?? 'year') !== 'year' && !input.taiyi.date) throw snapshotTampered('太乙结果缺少原始起局时刻。');
   const { result, correction } = await compute(input.taiyi, now);
-  if (!data.chart || typeof data.chart !== 'object' || Array.isArray(data.chart)) throw new Error('太乙结果缺少盘面。');
+  if (!data.chart || typeof data.chart !== 'object' || Array.isArray(data.chart)) throw snapshotTampered('太乙结果缺少盘面。');
   const { prompt: _prompt, ...expected } = result;
-  if (sameSavedTaiyiChart(data.chart, expected)) {
+  if (sameJsonValue(
+    withoutCachedEvidence(data.chart as Record<string, unknown>),
+    withoutCachedEvidence(expected as unknown as Record<string, unknown>),
+  )) {
     return buildPrompt(result, input.question, input.prompt, now, correction);
   }
-  throw new Error('太乙盘面与计式或起局资料不一致。');
+  throw snapshotTampered('太乙盘面与计式或起局资料不一致。');
 }

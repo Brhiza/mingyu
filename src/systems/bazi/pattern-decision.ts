@@ -56,6 +56,7 @@ export function decideOrdinaryPattern(pillars: Pillars, pattern: string, source:
       : candidates.some(({ status }) => status !== '满足' && status !== '不满足') ? '偏成待运引透' : '破格';
   };
   let status: Decision, reason: string;
+  let activeBreakers = breakers;
   if (!monthGate) { status = '平常'; reason = '月令及司权未满足当前格局条件'; }
   else if (isLu || isBlade || target === '比肩' || target === '劫财') {
     status = pathsStatus(isBlade ? ['官杀制比劫'] : ['官杀制比劫', '食伤泄秀', '财星承禄劫']);
@@ -87,6 +88,7 @@ export function decideOrdinaryPattern(pillars: Pillars, pattern: string, source:
       if (metalWaterShangGuanExempt && item.label === '伤官见官') return false;
       return true;
     });
+    activeBreakers = effectiveBreakers;
     const active = effectiveBreakers.filter((item) => item.effective);
     if (active.some((item) => item.repairStatus === '不满足')) { status = '破格'; reason = '存在有效破格项且未见有效救应'; }
     else if (effectiveBreakers.some((item) => item.uncertain && item.repairStatus !== '满足')) { status = '轻度破格偏破'; reason = '破格项透出但根气受冲或受月令克制减力且未见完整救应，按轻度破格偏破论（岁运扶助易转实破）'; }
@@ -106,6 +108,6 @@ export function decideOrdinaryPattern(pillars: Pillars, pattern: string, source:
   if (wealthBearing && wealthBearing !== '满足' && (status === '成格' || status === '破而复成')) {
     reason = `有限格神结构为${status}，须岁运比印扶身承财；${reason}`; status = '格成待扶承财';
   }
-  return { status, reason, monthGate: monthGate ? '满足' as const : '不满足' as const, target: target ?? (isLu ? '建禄' : '月刃'), targetCondition, breakers, wealthBearing,
+  return { status, reason, monthGate: monthGate ? '满足' as const : '不满足' as const, target: target ?? (isLu ? '建禄' : '月刃'), targetCondition, breakers: activeBreakers, wealthBearing,
     limitation: '仅为当前列出条件下的普通格局模型，不代表其他流派或最终用神；旧规则对照不等于独立文献核验。' };
 }

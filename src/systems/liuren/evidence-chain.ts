@@ -1,5 +1,6 @@
 import chainData from './data/evidence-chain.json';
 import descriptorData from './data/evidence-descriptors.json';
+import { getPath } from '../shared/declarative';
 import { CALCULATION_STEP_LIMITATION, SUMMARY_FACT_LIMITATION, LIMITATION_FACT_LIMITATION } from './evidence-types';
 import type { LiurenLessonEvidence, LiurenTransmissionEvidence, LiurenTransitionFact, LiurenTransmissionRuleFact, LiurenOrdinaryTransmissionAdjudicationFact, LiurenCounterEvidenceFact, LiurenCounterSummaryFact, LiurenTimingFact, LiurenFocusFact, LiurenFocusSummaryFact, LiurenTraditionalFact, LiurenCalculationFact, LiurenPlateFact, LiurenPlateCoverageFact, LiurenEvidenceCalculationStep, LiurenSummaryFact, LiurenLimitationFact } from './evidence-types';
 
@@ -88,9 +89,7 @@ function readStepFields(fields: Record<string, StepField | undefined>, chain: Ch
       if ('literal' in field) return field.literal;
       return read(field.field) ?? field.fallback;
     }
-    let value: unknown = chain;
-    for (const key of field.split('.')) value = (value as Record<string, unknown> | undefined)?.[key];
-    return value as StepValue;
+    return getPath(chain, field) as StepValue;
   };
   return Object.fromEntries(Object.entries(fields).flatMap(([key, field]) => field === undefined ? [] : [[key, read(field)]]));
 }

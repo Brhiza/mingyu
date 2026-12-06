@@ -4,18 +4,17 @@ import {
   METHOD_META, methodIds, type DivinationGroup, type HomeInstantCastGroup, type Method, type MethodMetadata, type ShortcutGroup,
 } from '../method-meta';
 import { methodsWith, type MethodWith } from '../method-registry';
-import type { CultureToolTabId } from './components/culture/culture-types';
 import type { DivinationFormMethod } from '../web/workspace/chart-tabs';
 import { applyGlobalRulesToPayload, loadGlobalRules } from '../web/web-settings';
 
 export {
+  BACKUP_SETTINGS_RESTORED_EVENT, THEME_CHANGED_EVENT,
   type ColorThemeId, type WorkspaceThemeId, type WorkspacePreferences, COLOR_THEME_DEFINITIONS, WORKSPACE_THEME_DEFINITIONS,
   applyWorkspaceTheme, syncDocumentThemeColor, getDisplayThemeMode, setDisplayThemeMode, initSavedDisplayThemeMode,
-  applyStoredDisplayThemeMode, DISPLAY_THEME_MODE_STORAGE_KEY, WORKSPACE_PREFERENCES_STORAGE_KEY, DEFAULT_WORKSPACE_PREFERENCES,
+  applyStoredDisplayThemeMode, DISPLAY_THEME_MODE_STORAGE_KEY, DRAWER_PINNED_STORAGE_KEY,
+  WORKSPACE_PREFERENCES_STORAGE_KEY, DEFAULT_WORKSPACE_PREFERENCES,
   isWorkspaceThemeId, readWorkspacePreferences, saveWorkspacePreferences, readDrawerPinned, saveDrawerPinned,
 } from './workspace-preferences';
-
-export const BACKUP_SETTINGS_RESTORED_EVENT = 'mingyu:backup-settings-restored';
 
 export type TopDomainId = 'home' | 'fortune' | 'chat' | 'personal-chart' | 'divination' | 'tools' | 'utilities'
   | 'history' | 'cases' | 'me' | 'connect';
@@ -35,7 +34,6 @@ export type UtilityMainTabId = MethodUtilityTab | 'name-char';
 export type NameCharSubTabId = MethodNameCharTab | 'terms';
 export type UtilityToolId = MethodUtilityTab | NameCharSubTabId | 'calendar';
 
-type DivinationOption = MethodWith<'divination', { option: unknown }>;
 type StandaloneDivination = MethodWith<'divination', { standaloneOrder: number }>;
 type CenterMethod<G extends DivinationGroup = DivinationGroup> = MethodWith<'divination', { center: { group: G } }>;
 
@@ -50,10 +48,6 @@ function orderedMethodEntries<Id extends Method, Entry extends { order: number; 
 }
 
 const divinationMethods = methodsWith('divination');
-export const DIVINATION_METHOD_OPTIONS: ReadonlyArray<{ id: DivinationFormMethod; label: string }> = orderedMethodEntries(
-  divinationMethods.filter((id): id is DivinationOption => 'option' in METHOD_META[id].divination),
-  (id) => METHOD_META[id].divination.option,
-).map(({ id, label }) => ({ id, label }));
 
 export const HOME_NICHE_DIVINATION_ITEMS: ReadonlyArray<{ id: StandaloneDivination; label: string }> = orderedMethodEntries(
   divinationMethods.filter((id): id is StandaloneDivination => 'standaloneOrder' in METHOD_META[id].divination),
@@ -164,29 +158,8 @@ const homeInstantMethods = orderedMethodEntries(methodsWith('homeInstant'), (id)
 export const HOME_INSTANT_CAST_CATALOG: ReadonlyArray<HomeInstantCastOption> =
   homeInstantMethods.map(({ id, label, group }) => ({ id, label, group }));
 
-export interface HomeChartEntryOption {
-  id: string;
-  label: string;
-  hint: string;
-}
-
-export const HOME_CHART_ENTRY_CATALOG: ReadonlyArray<HomeChartEntryOption> = [
-  ...orderedMethodEntries(methodsWith('homeChart'), (id) => METHOD_META[id].homeChart),
-  { ...compatibilityEntry, hint: '八字 · 紫微 · 星盘合盘', order: 11 },
-  { id: 'birth-range', label: '时辰反推', hint: '未知时辰范围校对', order: 12 },
-  { id: 'single', label: '单人排盘', hint: '八字 · 紫微 · 星盘 · 七政 · 奇门', order: 13 },
-  { ...casesEntry, hint: '调用与管理已存生辰', order: 14 },
-].sort((left, right) => left.order - right.order).map(({ id, label, hint }) => ({ id, label, hint }));
-
 export const DEFAULT_HOME_INSTANT_CAST_IDS: ReadonlyArray<string> =
   homeInstantMethods.filter((entry) => 'default' in entry).map(({ id }) => id);
-
-export const DEFAULT_HOME_CHART_ENTRY_IDS: ReadonlyArray<string> = ['single', compatibilityEntry.id, casesEntry.id];
-
-export const DEFAULT_HOME_CARD_IDS: ReadonlyArray<string> = [
-  ...methodsWith('homeCardOrder').map((id) => ({ id, order: METHOD_META[id].homeCardOrder })),
-  { id: nameCharEntry.id, order: 3 },
-].sort((left, right) => left.order - right.order).map(({ id }) => id);
 
 export function formatUpdatedAt(iso: string): string {
   const dt = new Date(iso);
@@ -248,9 +221,4 @@ export function buildInstantPayload(
     method: choice,
     payload: applyGlobalRulesToPayload(choice, raw, false) as Record<string, unknown>,
   };
-}
-
-const cultureMethods = new Set<UtilityMainTabId | UtilityToolId>(['character-query', 'chinese-name', 'chinese-naming', 'number-energy']);
-export function isCultureTabToolMethod(tab: UtilityToolId | UtilityMainTabId): tab is CultureToolTabId {
-  return cultureMethods.has(tab);
 }

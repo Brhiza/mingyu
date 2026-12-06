@@ -14,7 +14,7 @@ test('check-worker-profile 脚本和离线规则在 Node >=22.15 兼容模式下
       'tsx',
       '--input-type=module',
       '-e',
-      "import { checkResultPageClosure } from './scripts/check-worker-profile.mjs'; import { isCompleteOfflineCore } from './src/web/offline-manifest-rules.ts'; if (typeof checkResultPageClosure !== 'function' || typeof isCompleteOfflineCore !== 'function') process.exit(1);",
+      "import { checkResultPageClosure } from './scripts/check-worker-profile.mjs'; import { isCompleteOfflineCore } from './src/lib/offline-manifest-rules.ts'; if (typeof checkResultPageClosure !== 'function' || typeof isCompleteOfflineCore !== 'function') process.exit(1);",
     ],
     { cwd: process.cwd(), stdio: 'pipe' },
   );

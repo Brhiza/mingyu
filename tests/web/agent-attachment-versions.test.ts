@@ -3,8 +3,8 @@ import { spawnSync } from 'node:child_process';
 import { registerHooks } from 'node:module';
 import test, { type TestContext } from 'node:test';
 import type { AgentApiMessage } from '../../src/ai';
-import { createDefaultPersonalCase } from '../../src/web/workspace/cases-store';
-import { PERSONAL_CASES_STORAGE_KEY } from '../../src/web/workspace/history-codec';
+import { createDefaultPersonalCase, readStoredPersonalCaseAvailability } from '../../src/web/workspace/cases-store';
+import { PERSONAL_CASES_STORAGE_KEY } from '../../src/web/workspace/case-codec';
 import { runAgentTurn } from '../../src/web/web-agent';
 import {
   AGENT_SESSIONS_STORAGE_KEY,
@@ -1101,4 +1101,25 @@ test('CLI stdin method null reaches shared validation even with --method', async
   const conflicting = cli({ result, ...options, method }, '--method', 'tarot');
   assert.equal(conflicting.status, 1);
   assert.equal(JSON.parse(conflicting.stderr).code, 'REPROMPT_METHOD_MISMATCH');
+});
+
+test('readStoredPersonalCaseAvailability honors per-case deletion tombstones and split records', () => {
+  const store = new Map<string, string>();
+  const storage = {
+    get length() { return store.size; },
+    clear() { store.clear(); },
+    key: (index: number) => Array.from(store.keys())[index] ?? null,
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => { store.set(key, value); },
+    removeItem: (key: string) => { store.delete(key); },
+  } satisfies Storage;
+
+  const legacyPrefix = 'mingyu.v2.personalCase:';
+  storage.setItem(PERSONAL_CASES_STORAGE_KEY, JSON.stringify([alpha]));
+  storage.setItem(legacyPrefix + alpha.id, 'null');
+  assert.deepEqual(readStoredPersonalCaseAvailability(alpha.id, storage), { hasStorage: true, available: false });
+
+  storage.setItem(PERSONAL_CASES_STORAGE_KEY, JSON.stringify([]));
+  storage.setItem(legacyPrefix + beta.id, JSON.stringify(beta));
+  assert.deepEqual(readStoredPersonalCaseAvailability(beta.id, storage), { hasStorage: true, available: true });
 });

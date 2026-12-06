@@ -128,8 +128,10 @@ export default function FengShuiWorkbench({ personalCases, onExecuteDivination, 
   });
 
   const snapshot = useMemo(() => computeWorkbenchSnapshot(activeProfile), [activeProfile]);
-  const annualSha = useMemo(() => computeAnnualFengShuiSha(activeProfile.flowYear), [activeProfile.flowYear]);
-  const facingDegree = resolveFacingDegree(activeProfile);
+  const flowYear = snapshot.rawResidentialResult.data.xuankong?.flow?.year.year ?? activeProfile.flowYear;
+  const annualSha = useMemo(() => computeAnnualFengShuiSha(flowYear), [flowYear]);
+  const rawFacingDegree = resolveFacingDegree(activeProfile);
+  const facingDegree = snapshot.correctedDegree === undefined ? rawFacingDegree : (snapshot.correctedDegree + 180) % 360;
   const directionLabel = getSimpleDirectionLabel(snapshot.sitMountain);
   const { residents, primaryResidentId } = activeProfile;
   const primaryResident = residents.find(({ id }) => id === primaryResidentId) ?? residents[0]!;
@@ -174,7 +176,7 @@ export default function FengShuiWorkbench({ personalCases, onExecuteDivination, 
         </div>
         <Button type="button" variant="ghost" size="xs" className="self-end sm:self-auto" onClick={finishWizardToReport}>直接看报告 →</Button>
       </div>
-      {wizardStep === 1 && <HouseOrientationStep {...stepProps} facingDegree={facingDegree} directionLabel={directionLabel} snapshot={snapshot}
+      {wizardStep === 1 && <HouseOrientationStep {...stepProps} facingDegree={rawFacingDegree} diagramFacingDegree={facingDegree} directionLabel={directionLabel} snapshot={snapshot}
         setShowProCalib={setShowProCalib} showProCalib={showProCalib} annualSha={annualSha} fiveShaDir={fiveShaDir} onOpenAlmanacPreset={onOpenAlmanacPreset} participants={residents.map(residentToAlmanacParticipant)} />}
       {wizardStep === 2 && <HouseResidentsStep {...stepProps} setYearDrafts={setYearDrafts} yearDrafts={yearDrafts} commitHouseYears={commitHouseYears} personalCases={personalCases} setShowCasePick={setShowCasePick} setShowAddMember={setShowAddMember}
         showCasePick={showCasePick} primaryResident={primaryResident} showAddMember={showAddMember}

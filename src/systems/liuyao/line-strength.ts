@@ -32,9 +32,20 @@ export function voidCanRise(element: string, dayBranch: string, monthBranch: str
 }
 
 type Line = LiuyaoData['yaosDetail'][number];
-type ActiveLine = Pick<Line, 'position' | 'wuxing' | 'isChanging' | 'isHiddenMove'>;
+type Movement = {
+  isChanging?: boolean; isHiddenMove?: boolean; seasonState?: string;
+  changeRelations?: readonly string[];
+};
+type ActiveLine = Pick<Line, 'position' | 'wuxing' | 'isChanging'> & Movement;
 type MonthBreakLine = Pick<Line, 'position' | 'najiaDizhi' | 'wuxing' | 'isChanging' | 'changeRelations' | 'changeDirection'>;
 type VoidLine = MonthBreakLine & Pick<Line, 'isHiddenMove' | 'isMonthBreak' | 'isDayClash' | 'seasonState' | 'changedLifeStage'>;
+
+/** 《增删卜易·元神忌神衰旺章》：休囚动化回头克，无力生用/克用。 */
+export function isEffectiveLiuyaoMover(line: Movement): boolean {
+  if (!line.isChanging) return Boolean(line.isHiddenMove);
+  return line.seasonState === '旺' || line.seasonState === '相'
+    || !line.changeRelations?.includes('回头克');
+}
 
 export interface LiuyaoVoidAssessment {
   status: '假空' | '真空';
@@ -67,8 +78,8 @@ export function classifyLiuyaoVoidStatus(params: {
   let hasActiveKe = false;
   for (const other of activeYaos) {
     if (other.position === yao.position || (!other.isChanging && !other.isHiddenMove)) continue;
-    hasActiveSupport ||= isSheng(other.wuxing, yao.wuxing);
-    hasActiveKe ||= isKe(other.wuxing, yao.wuxing);
+    hasActiveSupport ||= isEffectiveLiuyaoMover(other) && isSheng(other.wuxing, yao.wuxing);
+    hasActiveKe ||= isEffectiveLiuyaoMover(other) && isKe(other.wuxing, yao.wuxing);
     if (hasActiveSupport && hasActiveKe) break;
   }
   const monthStrong = season === '旺' || season === '相';
@@ -136,7 +147,7 @@ export function evaluateLiuyaoMonthBreakStatus(params: {
   const retreating = yao.changeDirection === '化退神';
   const changesToSupport = changed.includes('回头生');
   const activeSupport = activeYaos.some((other) => other.position !== yao.position &&
-    (other.isChanging || other.isHiddenMove) && isSheng(other.wuxing, yao.wuxing));
+    isEffectiveLiuyaoMover(other) && isSheng(other.wuxing, yao.wuxing));
   const reasons = matchRules(yao, [
     { when: (line) => line.najiaDizhi === dayBranch, produce: '值日辰（破而逢日不破）' },
     { when: (line) => isLiuhe(line.najiaDizhi, dayBranch), produce: '得日辰六合解破' },

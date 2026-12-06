@@ -2,7 +2,7 @@ import * as React from 'react';
 import { Check, Copy } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { methodLabels } from '../../../method-meta';
-import { isCompatibilityChartMethod, isPersonalChartMethod } from '../../../web/workspace/chart-payloads';
+import { isCompatibilityChartMethod, isPersonalChartMethod } from '../../../web/workspace/chart-tabs';
 import { evaluateCompatMethodReadiness, evaluatePersonalMethodReadiness } from '../../../web/workspace/birth-completeness';
 import { inferInspirationMode } from '../../../web/workspace/supplementary-info';
 import type { MultiHecanData } from '../../../web/workspace/multi-hecan-meta';
@@ -119,7 +119,7 @@ export function ResultWorkbench({
 
   const title = activeMethod === 'tarot' &&
     (currentCtx?.initialPayload?.tarot as { deckScope?: string } | undefined)?.deckScope === 'major'
-    ? '大阿卡纳' : (methodLabels[activeMethod] ?? activeMethod).replace(/（(?:基础)?预览）/g, '').replace('住宅风水', '阳宅风水');
+    ? '大阿卡纳' : (methodLabels[activeMethod] ?? activeMethod);
   const splitButton = canSplit ? (
     <button type="button" className={cn('workspace-ui-button is-secondary is-small workspace-result-split-toggle-btn', showCollapsed && 'is-active')}
       aria-pressed={!showCollapsed} onClick={() => { setExpanded(false); setCollapsed((value) => !value); }}>

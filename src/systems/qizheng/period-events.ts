@@ -3,6 +3,7 @@ import periodEventsData from './period-events-tables.json';
 import { normalizeLongitude as normalize } from '../astronomy/circle-math';
 import { JsonAssetError } from '../../data/loaders/json-asset';
 import { freezeJsonValue } from '../../core/json-value';
+import { inputError } from '../../core/domain-error-base';
 import { createTimezoneOffsetReader, formatCivilDateTime, formatFixedTimezoneOffset, getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
 import { createPeriodLongitudeSampler, sampleLongitudes } from './positions';
 import { mergePeriodFrames, yearlyGrid, YEARLY_PERIOD_STEP_MS, type QizhengPeriodShard } from './period-data/format';
@@ -14,7 +15,7 @@ export type PeriodEvent = { kind: '换宫' | '停逆' | '精确吊照'; utcTimes
   signBranch?: string; palace?: string; stationDirection?: '顺行' | '逆行'; targetStar?: string; aspectType?: string; aspectDirection?: '正向' | '逆向'; text: string };
 type Sampler = (timestamp: number, names: readonly string[]) => Array<{ name: string; longitude: number }>;
 export const annualBodies = periodEventsData.annualBodies;
-const otherBodies = [...annualBodies, '辰星(水)', '太阴', '计都(土余)', '紫炁(木余)'];
+const otherBodies = [...annualBodies, '辰星(水)', '太阴', '计都(土余)', '紫炁(木余)', '月孛(水余)'];
 const aspectRules = periodEventsData.aspectRules as readonly { type: '同宫' | '六合' | '四正' | '三方' | '对照'; angle: 0 | 60 | 90 | 120 | 180 }[];
 const signBranches = [...'戌酉申未午巳辰卯寅丑子亥'];
 const wrap = (value: number) => { const angle = normalize(value); return angle > 180 ? angle - 360 : angle; };
@@ -61,7 +62,7 @@ function aspectRoot(left: number, right: number, f: (time: number) => number, a:
   if (estimate !== undefined) {
     const second = Math.floor(estimate / 1000) * 1000;
     const lo = second + 1, hi = second + 999;
-    if (lo > left && hi < right && Math.sign(f(lo)) === Math.sign(a) && Math.sign(f(hi)) === Math.sign(b)) return second;
+    if (lo > left && hi < right && Math.sign(f(lo)) === Math.sign(a) && Math.sign(f(hi)) === Math.sign(b)) return estimate;
   }
   return bisect(left, right, f);
 }
@@ -102,7 +103,7 @@ export function prepareWindow(input: WindowInput, at: PeriodSampleCache = sample
   const times: number[] = [];
   for (let timestamp = input.startUtcMs; timestamp < input.endUtcMs; timestamp += step) times.push(timestamp);
   times.push(input.endUtcMs);
-  const skipStationBodies = new Set<string>(['太阳', '太阴', '紫炁(木余)']);
+  const skipStationBodies = new Set<string>(['太阳', '太阴', '紫炁(木余)', '月孛(水余)']);
   if (input.nodeModel === 'mean') {
     skipStationBodies.add('罗睺(火余)');
     skipStationBodies.add('计都(土余)');
@@ -323,7 +324,7 @@ export function unpackPrecomputedYearlyWindow(shardData: QizhengPeriodShard, yea
 
 /** 周期扫描只使用半开窗口；求根后以秒为分辨率记录，不声称亚秒精度。 */
 export function scanPeriodEvents(input: ScanInput, sharedSamples?: PeriodSampleCache) {
-  if (!Number.isFinite(input.startUtcMs) || !Number.isFinite(input.endUtcMs) || input.startUtcMs >= input.endUtcMs || input.endUtcMs - input.startUtcMs > 370 * 86_400_000) throw new Error('七政周期窗口无效或超过一年。');
+  if (!Number.isFinite(input.startUtcMs) || !Number.isFinite(input.endUtcMs) || input.startUtcMs >= input.endUtcMs || input.endUtcMs - input.startUtcMs > 370 * 86_400_000) throw inputError('七政周期窗口无效或超过一年。', 'flow');
   if (input.palaces.length !== 12 || input.natalStars.some((star) => !Number.isFinite(star.longitude))) throw new Error('周期扫描需要完整本命宫位及有效星曜黄经。');
   const moving = input.mode === 'yearly' ? annualBodies : otherBodies;
   const natal = input.mode === 'yearly' ? input.natalStars.filter((star) => ['太阳', '太阴', '岁星(木)', '镇星(土)'].includes(star.name)) : input.natalStars;
@@ -340,11 +341,14 @@ export function scanPeriodEvents(input: ScanInput, sharedSamples?: PeriodSampleC
     return { timezone, localDateTime: formatCivilDateTime(local) };
   };
   const eventTime = (raw: number) => Math.floor(raw / 1000) * 1000;
+  // A bracket within one second suffices only when every filter boundary is second-aligned.
+  const hasSubsecondBounds = input.startUtcMs % 1000 !== 0 || input.endUtcMs % 1000 !== 0 ||
+    input.intervals?.some(({ startUtcMs, endUtcMs }) => startUtcMs % 1000 !== 0 || endUtcMs % 1000 !== 0);
   const events: PeriodEvent[] = [];
   const add = (raw: number, event: Omit<PeriodEvent, 'utcTimestamp' | 'localDateTime' | 'timezone' | 'text'>, text: string) => {
     if (raw < input.startUtcMs || raw >= input.endUtcMs) return;
+    if (input.intervals && !input.intervals.some((span) => raw >= span.startUtcMs && raw < span.endUtcMs)) return;
     const utcTimestamp = eventTime(raw);
-    if (input.intervals && !input.intervals.some((span) => utcTimestamp >= span.startUtcMs && utcTimestamp < span.endUtcMs)) return;
     const time = describeTime(utcTimestamp);
     events.push({ ...event, utcTimestamp, ...time, text: `${time.localDateTime} UTC${formatFixedTimezoneOffset(time.timezone)} ${text}` });
   };
@@ -359,7 +363,7 @@ export function scanPeriodEvents(input: ScanInput, sharedSamples?: PeriodSampleC
       if (Math.sign(a) === Math.sign(b) || (right === input.endUtcMs && nearZero(b)) || Math.abs(b - a) >= 180) continue;
       const residual = (time: number) => wrap(wrap(at(time, [name]).get(name)! - target.longitude) - angle);
       const crossing = nearZero(a) ? left : nearZero(b) ? right
-        : input.sample ? bisect(left, right, residual) : aspectRoot(left, right, residual, a, b);
+        : input.sample || hasSubsecondBounds ? bisect(left, right, residual) : aspectRoot(left, right, residual, a, b);
       const direction = angle >= 0 ? '正向' as const : '逆向' as const;
       add(crossing, { kind: '精确吊照', movingStar: name, targetStar: target.name, aspectType: rule.type, aspectDirection: direction }, `流曜${name}与本命${target.name}成${rule.type === '同宫' ? '合相' : rule.type}（${direction}），目标角${rule.angle}°`);
     }

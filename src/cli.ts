@@ -1,13 +1,11 @@
 import { readFile, writeFile } from 'node:fs/promises';
-import { z } from 'zod';
-import { calculate, type Method } from './core';
+import { type Method } from './core';
 import { getPromptCatalog } from './catalog';
-import { enabledInputSchema, enabledMethods } from './mcp';
-import { createRepromptRequest, methodLabels } from './schemas/index';
-import { toCompactResult, type CompactableCalculationResult } from './core/compact';
-import { reprompt } from './reprompt';
+import { enabledMethods } from './core/enabled-methods';
+import { methodLabels } from './schemas/index';
 import { DomainError, formatDomainErrorBody, unsupportedMethod } from './core/domain-error';
-import { normalizeAgentToolInput, normalizeToolOutputLanguage } from './core/tool-input-normalizer';
+import { normalizeToolOutputLanguage } from './core/tool-input-normalizer';
+import { executeCalculateDetailed, executeReprompt, getMethodJsonSchema, getRepromptJsonSchema } from './core/service';
 import { countJsonSources, flagBool, flagString, parseArgs, readLanguageFlag, resolveJsonInput } from './lib/cli-options';
 
 declare const __MINGYU_CLI_METHODS__: readonly Method[] | undefined;
@@ -73,8 +71,8 @@ async function main() {
     const target = flagString(flags, 'method') ?? positionals[0];
     const selected = target ? [assertEnabledMethod(target, enabled)] : [...enabled];
     const payload = command === 'prompts' ? { methods: getPromptCatalog(selected) } : {
-      methods: Object.fromEntries(selected.map((method) => [method, z.toJSONSchema(enabledInputSchema(method, enabled))])),
-      reprompt: z.toJSONSchema(createRepromptRequest(selected)),
+      methods: Object.fromEntries(selected.map((method) => [method, getMethodJsonSchema(method, enabled)])),
+      reprompt: getRepromptJsonSchema(selected),
     };
     return emitOutput(payload, flags);
   }
@@ -84,13 +82,17 @@ async function main() {
     const method = assertEnabledMethod(methodFlag ?? positionals[0], enabled);
     const json = positionals[methodFlag ? 0 : 1];
     const sources = countJsonSources(flags, json);
-    if (sources > 1) throw new Error('计算只能提供一种 JSON 输入来源。');
+    if (sources > 1) throw new DomainError('INPUT_VALIDATION_ERROR', '计算只能提供一种 JSON 输入来源。', { path: 'input' });
     const rawInput = await resolveJsonInput(flags, json);
-    const normalized = normalizeAgentToolInput(method, rawInput, { outputLanguage: readLanguageFlag(flags) });
-    const input = enabledInputSchema(method, enabled).parse(normalized);
-    const result = await calculate(method, input, { enabledMethods: enabled }) as CompactableCalculationResult;
-    const stdoutData = flagBool(flags, 'compact') ? await toCompactResult(result) : result;
-    return emitOutput(stdoutData, flags, result);
+    const { response, fullResult } = await executeCalculateDetailed({
+      method,
+      input: rawInput as Record<string, unknown>,
+      responseMode: flagBool(flags, 'compact') ? 'compact' : 'full',
+      enabled,
+      normalize: true,
+      normalizerOptions: { outputLanguage: readLanguageFlag(flags) },
+    });
+    return emitOutput(response, flags, fullResult);
   }
 
   if (command === 'reprompt') {
@@ -98,12 +100,14 @@ async function main() {
     const firstIsJson = first === '-' || /^\s*[\[{]/.test(first ?? '');
     const positionalMethod = firstIsJson ? undefined : first;
     const positionalJson = firstIsJson ? first : second;
-    if (extra.length || (firstIsJson && second !== undefined)) throw new Error('追问的位置参数过多。');
+    if (extra.length || (firstIsJson && second !== undefined)) {
+      throw new DomainError('INPUT_VALIDATION_ERROR', '追问的位置参数过多。', { path: '' });
+    }
 
     const sources = ['result-file', 'result', 'token-file', 'token'].filter((key) => flags.has(key));
     const payloadSources = countJsonSources(flags, positionalJson);
     if (sources.length + payloadSources > 1) {
-      throw new Error('追问输入来源冲突：--result/--result-file、--token/--token-file 与 JSON 请求体只能提供一种。');
+      throw new DomainError('INPUT_VALIDATION_ERROR', '追问输入来源冲突：--result/--result-file、--token/--token-file 与 JSON 请求体只能提供一种。', { path: '' });
     }
 
     const source = sources[0];
@@ -149,15 +153,14 @@ async function main() {
       request.prompt = JSON.parse(promptRaw);
     }
 
-    return emitOutput(await reprompt(request, { enabledMethods: enabled }), flags);
+    return emitOutput(await executeReprompt({ request, enabled }), flags);
   }
 
-  throw new Error(`未知命令：${command}。运行 --help 查看可用命令。`);
+  throw new DomainError('INPUT_VALIDATION_ERROR', `未知命令：${command}。运行 --help 查看可用命令。`, { path: '' });
 }
 
 main().catch((error) => {
   const payload = formatDomainErrorBody(error, {
-    legacyInputPath: 'input',
     internalMessage: error instanceof Error ? error.message : String(error),
   });
   process.stderr.write(`${JSON.stringify(payload, null, 2)}\n`);

@@ -12,7 +12,6 @@ export interface MingluGlossaryEntry {
 }
 
 export const MINGLU_GLOSSARY_ENTRIES = glossary as readonly MingluGlossaryEntry[];
-export const ORIGINAL_MINGLU_GLOSSARY_ENTRIES = MINGLU_GLOSSARY_ENTRIES.slice(0, 33);
 
 const STEM_TERM_MAP: Record<string, string> = tables.STEM_TERM_MAP;
 const shenshaAliases: Readonly<Record<string, string>> = tables.shenshaAliases;

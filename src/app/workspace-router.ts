@@ -12,7 +12,7 @@ import {
   type TopDomainId, type UtilityMainTabId, type WorkspaceRouteId,
 } from './workspace-catalog';
 
-export { RESULT_SNAPSHOT_STORAGE_KEY, pruneHistoryResultSnapshots } from '../web/workspace/history-codec';
+export { RESULT_SNAPSHOT_STORAGE_KEY, pruneHistoryResultSnapshots } from '../web/workspace/divination-codec';
 import { isResultMode, type ResultMode } from './workspace-result-snapshot';
 export { loadResultSnapshot, saveResultSnapshot, type ResultMode, type StoredResultSnapshot } from './workspace-result-snapshot';
 

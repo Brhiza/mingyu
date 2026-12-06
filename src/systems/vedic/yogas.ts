@@ -1,7 +1,7 @@
 import yogasData from './yogas-tables.json';
-import { normalizeDegrees } from '../astronomy/circle-math';
+import { normalizeDegrees, shortestArcDegrees as angularDistance } from '../astronomy/circle-math';
 import { ASHTAKAVARGA_PLANETS, type AshtakavargaPlanet as Planet } from './ashtakavarga';
-import { GRAHA_DIGNITY_RULES, GRAHA_NAMES, RASHIS } from './constants';
+import { GRAHA_DIGNITY_RULES, GRAHA_NAMES, KENDRAS, RASHIS } from './constants';
 import type { GrahaKey } from './constants';
 import { relativeHouse } from './dosha';
 
@@ -51,18 +51,12 @@ export interface VedicYogaItem {
 }
 
 const MAHAPURUSHA = yogasData.MAHAPURUSHA as readonly { planet: Planet; zh: string; sanskrit: string }[];
-const KENDRAS = [1, 4, 7, 10] as const;
 const TRIKONAS = [1, 5, 9] as const;
 const DUSTHANAS = [6, 8, 12] as const;
 const VIPARITA = [[6, 'Harsha'], [8, 'Sarala'], [12, 'Vimala']] as const;
 const DEEP_COMBUSTION_DEG = 3;
 
 const RELATION_LABEL: Record<Relation, string> = yogasData.RELATION_LABEL as Record<Relation, string>;
-
-function angularDistance(a: number, b: number): number {
-  const delta = Math.abs(a - b) % 360;
-  return Math.min(delta, 360 - delta);
-}
 
 type YogaMetadata = Pick<VedicYogaItem, 'zhName' | 'sanskritName' | 'category' | 'type'>;
 const metadata = yogasData.metadata as Record<keyof typeof yogasData.metadata, YogaMetadata>;
@@ -130,7 +124,8 @@ export function evaluateClassicalYogas(ascSign: number, chart: Chart,
 
   const items = MAHAPURUSHA.map(({ planet: p, zh, sanskrit }) => {
     const rule = GRAHA_DIGNITY_RULES[p];
-    const exalted = chart[p].signIndex === rule.exaltation.sign;
+    const exalted = chart[p].signIndex === rule.exaltation.sign
+      && (rule.exaltation.maxDeg === undefined || (chart[p].lon % 30) < rule.exaltation.maxDeg);
     const dignified = exalted || rule.ownSigns.includes(chart[p].signIndex);
     const angular = isKendra(house(p)) || isKendra(moonHouse(p));
     const placement = `${position(p)}，月亮起第${moonHouse(p)}宫`;
@@ -174,13 +169,11 @@ export function evaluateClassicalYogas(ascSign: number, chart: Chart,
   });
   const jupiterFallen = fallen('jupiter');
   const jupiterCombust = chart.jupiter.isCombust;
-  const heavilyAfflicted = (jupiterCombust && (deepCombust('jupiter') || jupiterFallen)) ||
-    (closeNode !== undefined && (jupiterFallen || jupiterCombust));
   const jupiterPosition = `${position('jupiter')}，月亮起第${moonHouse('jupiter')}宫`;
   const jupiterKendra = isKendra(house('jupiter')) || isKendra(moonHouse('jupiter'));
   const baseJupiterTrigger = {
     rule: 'jupiter_kendra', planets: ['jupiter', 'moon'] as GrahaKey[], houses: [house('jupiter'), house('moon')], fromMoon: moonHouse('jupiter'),
-    evidence: jupiterPosition, counterevidence: jupiterAfflictions, suppressed: heavilyAfflicted,
+    evidence: jupiterPosition, counterevidence: jupiterAfflictions,
   };
   const noKendra = `${jupiterPosition}，从上升及月亮起均非四正`;
   const jupiterSign = chart.jupiter.signIndex, signLord = RASHIS[jupiterSign].lord;
@@ -243,6 +236,12 @@ export function evaluateClassicalYogas(ascSign: number, chart: Chart,
         candidates.set(q, candidates.has(q) ? '落陷座主兼该座曜升星' : '该座曜升星');
       }
     }
+    // Jātaka Pārijāta 7.13 includes the ruler of the fallen planet's exaltation sign.
+    const exaltationLord = RASHIS[GRAHA_DIGNITY_RULES[p].exaltation.sign].lord;
+    if (exaltationLord !== p) {
+      const existingRole = candidates.get(exaltationLord);
+      candidates.set(exaltationLord, existingRole ? `${existingRole}兼曜升座主` : '落陷星的曜升座主');
+    }
     const residual = afflictions(p).filter(({ code }) => code !== 'debilitation');
     const first = rescues.length;
     for (const [q, role] of candidates) {
@@ -294,13 +293,13 @@ export function evaluateClassicalYogas(ascSign: number, chart: Chart,
       counterevidence: [...afflictions('moon'), ...afflictions('mars')],
     }] : [], `火星在月亮起第${marsFromMoon}宫`));
   const isolated = MAHAPURUSHA.every(({ planet: p }) => ![1, 2, 12].includes(moonHouse(p)));
-  const cancelled = isKendra(house('moon')) || isKendra(moonHouse('jupiter')) || isKendra(moonHouse('venus'));
+  const cancelled = isKendra(house('moon')) || MAHAPURUSHA.some(({ planet: p }) => isKendra(moonHouse(p)));
   const kemadruma = yoga('kemadruma',
     isolated ? [{
       rule: 'empty_lunar_flanks', planets: ['moon'], houses: [house('moon')],
       evidence: '月亮同宫及前后邻宫均无火木土金水五曜',
       suppressed: cancelled,
-      counterevidence: cancelled ? [{ code: 'kemadruma_cancellation', planet: 'moon', text: '月亮在上升四正或木、金在月亮四正' }] : [],
+      counterevidence: cancelled ? [{ code: 'kemadruma_cancellation', planet: 'moon', text: '月亮在上升四正或火木土金水五曜之一在月亮四正' }] : [],
     }] : []);
   if (isolated && cancelled) kemadruma.zhName += '（已破格）';
   items.push({ ...kemadruma, cancelled: isolated && cancelled });

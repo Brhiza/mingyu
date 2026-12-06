@@ -2,9 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SolarTerm, DefaultChildLimitProvider, EarthBranch, HeavenStem, SixtyCycleYear, SolarDay, SolarTime, TwentyEightStar } from 'tyme4ts';
 import { calculate } from '../../src/core';
+import { evaluateAspectContact } from '../../src/systems/astrology/aspects';
+import { antipodalMidpoint } from '../../src/systems/astronomy/circle-math';
+import { eightMoonPhaseName } from '../../src/systems/astronomy/moon-phase-constants';
 import * as calendar from '../../src/systems/calendar';
 import { classifyAlmanacGodSource } from '../../src/systems/almanac/gods';
-import { lunar2097Warning, lunarDateDiscrepancy } from '../../src/systems/birth-time';
+import { PROMPT_CATALOG } from '../../src/prompt/prompt-catalog';
+import { tarotInput, lenormandInput } from '../../src/schemas/divination';
+import { getElementRelation, getSixRelative, tryGetElementRelation, WUXING } from '../../src/systems/ganzhi-foundation';
+import { LENORMAND_SPREAD_IDS, LENORMAND_SPREAD_LIST } from '../../src/systems/lenormand-spreads-meta';
+import { lunarBirthToCivilDate, lunarYearForCivilDate } from '../../src/systems/lunar-birth-date';
+import { getLunarDayForSolarDate } from '../../src/systems/lunar-calendar';
+import { TAROT_SPREAD_IDS, TAROT_SPREAD_LIST } from '../../src/systems/tarot-spreads-meta';
+import { lunar2097Warning, lunarDateDiscrepancy, lunarToCivilDate } from '../../src/systems/birth-time';
 import {
   UNIVERSAL_DEFAULTS,
   resolveBaziRules,
@@ -326,4 +336,74 @@ test('自研四柱算子在跨世纪立春秒级边界与黄历神煞溯源、20
   });
   assert.equal(almanac2097.data.days[0].lunarDateWarning, lunar2097Warning);
   assert.ok(almanac2097.data.days[0].gods.every((g: any) => g.source === 'xiejibianfang' || g.source === 'tongshu-folk'));
+});
+
+test('统一星盘相位、对分点中点与月相常数几何运算', () => {
+  const applying = evaluateAspectContact(10, 95, 90, 8, 1);
+  assert.equal(applying.separation, 85);
+  assert.equal(applying.deviation, 5);
+  assert.equal(applying.applying, true);
+  assert.equal(applying.phase, 'applying');
+
+  const separating = evaluateAspectContact(10, 95, 90, 8, -1);
+  assert.equal(separating.applying, false);
+  assert.equal(separating.phase, 'separating');
+
+  const exact = evaluateAspectContact(0, 120.002, 120, 6, 0.5);
+  assert.equal(exact.phase, 'exact');
+
+  assert.equal(antipodalMidpoint(10, 190, 1e-9), 100);
+  assert.equal(antipodalMidpoint(10, 190 + 5e-10, 1e-9), 100);
+  assert.equal(eightMoonPhaseName(0), '新月');
+  assert.equal(eightMoonPhaseName(90), '上弦月');
+  assert.equal(eightMoonPhaseName(180), '满月');
+  assert.equal(eightMoonPhaseName(270), '下弦月');
+});
+
+test('五行生克与六亲原语、农历轻量化换算、提示词目录及牌阵枚举单一真源一致性', () => {
+  for (const a of WUXING) {
+    for (const b of WUXING) {
+      const rel = getElementRelation(a, b);
+      assert.equal(tryGetElementRelation(a, b), rel);
+      const expectedRelative = rel === '比和' ? '兄弟' : rel === '生' ? '子孙' : rel === '被生' ? '父母' : rel === '克' ? '妻财' : '官鬼';
+      assert.equal(getSixRelative(a, b), expectedRelative);
+    }
+  }
+  assert.equal(tryGetElementRelation('木', '无效'), undefined);
+  assert.equal(getSixRelative('木', undefined), '');
+  assert.throws(() => getElementRelation('无效', '火'), /五行生克参数无效/);
+
+  const samples: Array<readonly [number, number, number, boolean?]> = [
+    [1900, 1, 1], [1900, 8, 15, true], [1984, 10, 15, true], [2000, 1, 1],
+    [2020, 4, 15, true], [2024, 12, 29], [2050, 3, 29, true], [2099, 12, 29],
+  ];
+  for (const [y, m, d, leap] of samples) {
+    assert.deepEqual(lunarBirthToCivilDate(y, m, d, leap), lunarToCivilDate(y, m, d, leap));
+  }
+  assert.throws(() => lunarBirthToCivilDate(2024, 12, 30), /超出该月天数/);
+  assert.throws(() => lunarBirthToCivilDate(2057, 9, 15), /2057 年农历/);
+  assert.throws(() => lunarBirthToCivilDate(1899, 1, 1), /1900 至 2199/);
+
+  for (const [method, entry] of Object.entries(PROMPT_CATALOG)) {
+    const expectedTopics = entry.topicIds.filter((id) => id !== 'general').sort();
+    assert.deepEqual(Object.keys(entry.subtopics).sort(), expectedTopics, method);
+  }
+  assert.deepEqual(tarotInput.shape.tarot.unwrap().shape.spread.unwrap().options, TAROT_SPREAD_IDS);
+  assert.deepEqual(TAROT_SPREAD_LIST.map((item) => item.id), TAROT_SPREAD_IDS);
+  assert.deepEqual(lenormandInput.shape.lenormand.unwrap().shape.spread.unwrap().options, LENORMAND_SPREAD_IDS);
+  assert.deepEqual(LENORMAND_SPREAD_LIST.map((item) => item.id), LENORMAND_SPREAD_IDS);
+
+  for (let year = 1900; year <= 2100; year++) {
+    const cny = lunarBirthToCivilDate(year, 1, 1, false);
+    const eveDate = new Date(Date.UTC(cny.year, cny.month - 1, cny.day - 1));
+    const eve = { year: eveDate.getUTCFullYear(), month: eveDate.getUTCMonth() + 1, day: eveDate.getUTCDate() };
+    for (const target of [{ year, month: 1, day: 1 }, eve, cny, { year, month: 12, day: 31 }]) {
+      const expectedYear = getLunarDayForSolarDate(target).getLunarMonth().getYear();
+      assert.equal(
+        lunarYearForCivilDate(target.year, target.month, target.day),
+        expectedYear,
+        `CNY boundary parity ${target.year}-${target.month}-${target.day}`,
+      );
+    }
+  }
 });

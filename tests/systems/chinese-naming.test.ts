@@ -71,7 +71,7 @@ test('多候选提示词共享重复用字资料，仍逐名保留五格与三�
 
 test('HTTP 与 MCP 使用相同姓名分析、起名和追问', async () => {
   const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'chinese-name,chinese-naming' };
-  const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', body: JSON.stringify(body) }), env);
+  const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), env);
   const [ct, st] = InMemoryTransport.createLinkedPair(), server = createServer(['chinese-name', 'chinese-naming']), client = new Client({ name: 'naming-test', version: '1' });
   await Promise.all([server.connect(st), client.connect(ct)]);
   try {

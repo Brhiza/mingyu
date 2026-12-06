@@ -3,6 +3,7 @@ import * as React from 'react';
 import { Send, Share2 } from 'lucide-react';
 import {
   EXTERNAL_AI_JUMP_CHANGED_EVENT,
+  EXTERNAL_AI_JUMP_STORAGE_KEY,
   getVisibleExternalAiClients,
   launchExternalAiClient,
   loadExternalAiQuickJumpSettings,
@@ -29,7 +30,7 @@ export function ExternalAiShareButtons({
 
   React.useEffect(() => {
     const sync = () => setSettings(loadExternalAiQuickJumpSettings());
-    const unsubscribe = onStorageChange(true, [EXTERNAL_AI_JUMP_CHANGED_EVENT], sync);
+    const unsubscribe = onStorageChange([EXTERNAL_AI_JUMP_STORAGE_KEY], [EXTERNAL_AI_JUMP_CHANGED_EVENT], sync);
     return () => {
       unsubscribe();
       if (timerRef.current) window.clearTimeout(timerRef.current);

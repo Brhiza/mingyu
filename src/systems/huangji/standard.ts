@@ -1,5 +1,7 @@
+import { inputError } from '../../core/domain-error-base';
 import referenceData from './data/standard-data.json';
 import { EARTHLY_BRANCHES, SIXTY_CYCLE } from '../ganzhi-foundation';
+import { mod } from '../shared/declarative';
 import { NEXT_AFTER_CARDINAL, getHexagramByShortName, shortHexagramName, summarizeHexagram, getRelatedHexagrams, flipHexagramLine, type HexagramData } from './hexagram';
 
 export const HUANGJI_STANDARD_EPOCH = Object.freeze(referenceData.HUANGJI_STANDARD_EPOCH as unknown as Readonly<{ model: "先天圆图值年卦通行排法"; yuanStartYear: -67017; annualAnchorYear: 1984; annualAnchorHexagram: "鼎"; calendar: "公元纪年（无公元0年）" }>);
@@ -69,23 +71,19 @@ export interface HuangjiStandardForecast {
 }
 
 export function civilYearToSerial(year: number): number {
-  if (!Number.isSafeInteger(year) || year === 0) throw new Error('公元纪年必须是非零安全整数。');
+  if (!Number.isSafeInteger(year) || year === 0) throw inputError('公元纪年必须是非零安全整数。', 'huangji.year');
   return year > 0 ? year : year + 1;
 }
 
 export function serialYearToCivil(year: number): number {
-  if (!Number.isSafeInteger(year)) throw new Error('内部年份超出安全整数范围。');
+  if (!Number.isSafeInteger(year)) throw inputError('内部年份超出安全整数范围。', 'huangji.year');
   const civilYear = year > 0 ? year : year - 1;
-  if (!Number.isSafeInteger(civilYear)) throw new Error('公元年份超出安全整数范围。');
+  if (!Number.isSafeInteger(civilYear)) throw inputError('公元年份超出安全整数范围。', 'huangji.year');
   return civilYear;
 }
 
 export function formatHuangjiCivilYear(year: number): string {
   return year < 0 ? `公元前${Math.abs(year)}年` : `公元${year}年`;
-}
-
-function mod(value: number, divisor: number): number {
-  return ((value % divisor) + divisor) % divisor;
 }
 
 function normalizeSixtyYearHexagram(hexagram: HexagramData): HexagramData {
@@ -127,9 +125,9 @@ export function calculateStandardHuangjiForecast(year: number): HuangjiStandardF
   const yearSerial = civilYearToSerial(year);
   const epochSerial = civilYearToSerial(HUANGJI_STANDARD_EPOCH.yuanStartYear);
   const elapsedYears = yearSerial - epochSerial;
-  if (!Number.isSafeInteger(elapsedYears)) throw new Error('纪元差值超出安全整数范围。');
+  if (!Number.isSafeInteger(elapsedYears)) throw inputError('纪元差值超出安全整数范围。', 'huangji.year');
   if (elapsedYears < 0) {
-    throw new Error(`year 不能早于${formatHuangjiCivilYear(HUANGJI_STANDARD_EPOCH.yuanStartYear)}。`);
+    throw inputError(`year 不能早于${formatHuangjiCivilYear(HUANGJI_STANDARD_EPOCH.yuanStartYear)}。`, 'huangji.year');
   }
 
   const offsetInYuan = mod(elapsedYears, YEARS_PER_YUAN);

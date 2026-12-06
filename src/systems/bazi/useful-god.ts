@@ -3,9 +3,9 @@ import tables from './data/useful-god-tables.json';
 import rules from './data/useful-conditions.json';
 import { JIN_SHEN_USEFUL_RULE } from './special-patterns';
 import baseRuleDefinitions from './data/useful-god-rules.json';
-import mediationDefinitions from './data/mediation-rules.json';
-import { kvLines, matchRules, fillTemplate } from '../shared/declarative';
+import { fillTemplate } from '../shared/declarative';
 import { KE_BY_MAP, KE_MAP, SHENG_BY_MAP, SHENG_MAP, WUXING } from '../ganzhi-foundation';
+import { buildTransformationUsefulSpec, resolveNeutralSeasonalAssist } from './useful-baseline';
 import type { BaziPillar, PillarName } from './pillars';
 import { collectTraditionalRoots, type buildDayMasterStrength } from './strength';
 import type { summarizePattern } from './pattern';
@@ -14,6 +14,15 @@ import type { buildPatternEvidence } from './pattern-evidence';
 import type { buildClimateCandidates } from './climate';
 import type { resolveClimate } from './climate-decision';
 import { stemElementOf } from './natal-facts';
+import {
+  buildUsefulGodTradeoffAnalysis,
+  strengthBias,
+  type MediationPath,
+  type UsefulGodTradeoffAnalysis,
+} from './useful-god-tradeoff';
+
+export type { MediationPath, UsefulGodTradeoffAnalysis } from './useful-god-tradeoff';
+export { formatUsefulGod } from './useful-god-format';
 
 type Pillars = Record<PillarName, BaziPillar>;
 type Strength = ReturnType<typeof buildDayMasterStrength>;
@@ -33,8 +42,6 @@ const unique = <T>(values: readonly T[]) => [...new Set(values)];
 
 const RESOURCE_TEN_GODS = new Set(tables.RESOURCE_TEN_GODS);
 const OUTPUT_TEN_GODS = new Set(tables.OUTPUT_TEN_GODS);
-const samePartyGods = new Set(tables.samePartyGods);
-const compatibleStrongExtremeGods = new Set(tables.compatibleStrongExtremeGods);
 
 export interface RuleMetadata {
   id: string;
@@ -75,7 +82,7 @@ export interface UsefulGodPlacementItem {
   branch?: string;
   stem: string;
   tenGod: string;
-  status: '喜用五行透出' | '喜用五行藏支' | '忌神五行透出' | '忌神五行藏支' | '喜忌冲突' | '中性';
+  status: '喜用五行透出' | '喜用五行藏支' | '忌神五行透出' | '忌神五行藏支' | '忌神干透出' | '忌神干藏支' | '喜忌冲突' | '中性';
   evidence: string;
 }
 
@@ -110,34 +117,6 @@ export interface UsefulGodDecisionEvidence {
   transformation?: { element: string; basis: string; conditions: string[] };
   appliedLayers: string[];
   conflicts: string[];
-}
-
-export interface MediationPath {
-  conflictType: '财印相战' | '官杀混杂' | '伤官见官' | '枭神夺食' | '比劫夺财';
-  severity: '显性明透' | '干支暗战';
-  involved: string[];
-  primaryRemedy: string;
-  alternativeRemedy: string;
-}
-
-export interface UsefulGodTradeoffAnalysis {
-  scenarioTags: string[];
-  climateVsBalance: {
-    status: '一致' | '冲突' | '调候未触发' | '特殊格从势优先';
-    summary: string;
-    priorityAdvice: string;
-  };
-  neutralGuidance?: {
-    tendencyNote: string;
-    dynamicTrigger: string;
-  };
-  followEdgeAssessment?: {
-    kind: '真从纯格' | '假从/从格边缘' | '扶抑近从边界';
-    summary: string;
-    fortuneSwitchRule: string;
-  };
-  mediationPaths: MediationPath[];
-  synthesis: string;
 }
 
 export interface UsefulGodResult {
@@ -310,9 +289,11 @@ export function analyzeUsefulGodPlacement(
   pillars: Pillars,
   favorableWuxing: string[],
   unfavorableWuxing: string[],
+  unfavorableStems: readonly string[] = [],
 ): UsefulGodPlacementProfile {
   const items: UsefulGodPlacementItem[] = [];
-  const classify = (element: string, location: '透出' | '藏支'): UsefulGodPlacementItem['status'] => {
+  const classify = (stem: string, element: string, location: '透出' | '藏支'): UsefulGodPlacementItem['status'] => {
+    if (unfavorableStems.includes(stem)) return location === '透出' ? '忌神干透出' : '忌神干藏支';
     const isFav = element !== '' && favorableWuxing.includes(element);
     const isUnfav = element !== '' && unfavorableWuxing.includes(element);
     if (isFav && isUnfav) return '喜忌冲突';
@@ -327,7 +308,7 @@ export function analyzeUsefulGodPlacement(
       pillar: pillarName,
       stem: pillar.gan,
       tenGod: pillar.tenGod,
-      status: classify(pillar.stemElement, '透出'),
+      status: classify(pillar.gan, pillar.stemElement, '透出'),
       evidence: `${pillar.gan}透于${pillarName}`,
     });
     for (const hidden of pillar.hiddenStems) {
@@ -336,7 +317,7 @@ export function analyzeUsefulGodPlacement(
         branch: pillar.zhi,
         stem: hidden.stem,
         tenGod: hidden.tenGod,
-        status: classify(stemElementOf(hidden.stem), '藏支'),
+        status: classify(hidden.stem, stemElementOf(hidden.stem), '藏支'),
         evidence: `${hidden.stem}藏于${pillar.zhi}`,
       });
     }
@@ -345,197 +326,6 @@ export function analyzeUsefulGodPlacement(
   const favorableCount = items.filter((i) => i.status.startsWith('喜用')).length;
   const unfavorableCount = items.filter((i) => i.status.startsWith('忌神')).length;
   return { items, favorableCount, unfavorableCount, summary: '用神落点分析' };
-}
-
-const WEALTH_TEN_GODS = new Set(tables.WEALTH_TEN_GODS);
-const COMPANION_TEN_GODS = new Set(tables.COMPANION_TEN_GODS);
-
-type MediationGroup = 'wealth' | 'resource' | 'companion' | 'officer' | 'killer' | 'hurting' | 'indirectResource' | 'food';
-interface MediationContext {
-  groups: Record<MediationGroup, { visibleCount: number; entries: { label: string }[] }>;
-  isWeak: boolean;
-  elements: ReturnType<typeof elementsFor> & { dmWuxing: string };
-}
-interface MediationRuleSpec {
-  conflictType: MediationPath['conflictType'];
-  left: MediationGroup;
-  right: MediationGroup;
-  remedies: [string, string];
-  weakRemedies?: [string, string];
-}
-
-const mediationRules = (mediationDefinitions as MediationRuleSpec[]).map((rule) => ({
-  when({ groups }: MediationContext) {
-    const left = groups[rule.left], right = groups[rule.right];
-    if (!right.entries.length) return false;
-    if (rule.left === 'companion') {
-      return left.entries.length >= 2 || (left.visibleCount > 0 && right.visibleCount > 0);
-    }
-    return left.entries.length > 0 && (left.visibleCount > 0 || right.visibleCount > 0);
-  },
-  produce(context: MediationContext): MediationPath {
-    const left = context.groups[rule.left], right = context.groups[rule.right];
-    const remedies = context.isWeak && rule.weakRemedies ? rule.weakRemedies : rule.remedies;
-    return {
-      conflictType: rule.conflictType,
-      severity: left.visibleCount > 0 && right.visibleCount > 0 ? '显性明透' : '干支暗战',
-      involved: [...left.entries.slice(0, 2), ...right.entries.slice(0, 2)].map((entry) => entry.label),
-      primaryRemedy: fillTemplate(remedies[0], context.elements),
-      alternativeRemedy: fillTemplate(remedies[1], context.elements),
-    };
-  },
-}));
-
-function detectMediationPaths(
-  pillars: Pillars,
-  dmWuxing: string,
-  strengthStatus: string,
-  isSpecial: boolean,
-): MediationPath[] {
-  if (isSpecial) return [];
-  const isWeak = rules.weakStatuses.includes(strengthStatus);
-  const visibleEntries = PILLAR_ORDER.filter((p) => p !== 'day').map((p) => ({
-    pillar: p,
-    label: `${PILLAR_LABELS[p].slice(0, 1)}干${pillars[p].gan}(${pillars[p].tenGod})`,
-    tenGod: pillars[p].tenGod,
-  }));
-  const branchEntries = PILLAR_ORDER.map((p) => {
-    const main = pillars[p].hiddenStems[0];
-    return {
-      pillar: p,
-      label: `${PILLAR_LABELS[p].slice(0, 1)}支${pillars[p].zhi}(${main?.tenGod ?? ''})`,
-      tenGod: main?.tenGod ?? '',
-    };
-  });
-  const allEntries = [...visibleEntries, ...branchEntries];
-
-  const group = (gods: ReadonlySet<string>) => ({
-    visibleCount: visibleEntries.filter((entry) => gods.has(entry.tenGod)).length,
-    entries: allEntries.filter((entry) => gods.has(entry.tenGod)),
-  });
-  const groups = {
-    wealth: group(WEALTH_TEN_GODS), resource: group(RESOURCE_TEN_GODS), companion: group(COMPANION_TEN_GODS),
-    officer: group(new Set(['正官'])), killer: group(new Set(['七杀'])), hurting: group(new Set(['伤官'])),
-    indirectResource: group(new Set(['偏印'])), food: group(new Set(['食神'])),
-  };
-  return matchRules({ groups, isWeak, elements: { ...elementsFor(dmWuxing), dmWuxing } }, mediationRules);
-}
-
-function strengthBias(strength: Strength) {
-  return strength.support.filter(({ actionable }) => actionable).length
-    + strength.roots.filter(({ actionable }) => actionable).length
-    - strength.constraint.filter(({ actionable }) => actionable).length;
-}
-
-function buildUsefulGodTradeoffAnalysis(
-  input: UsefulGodInput,
-  state: DecisionState,
-  dmWuxing: string,
-  isSpecial: boolean,
-): UsefulGodTradeoffAnalysis {
-  const { pillars, strength, patternOverview, patternEvidence, climate, climateDecision } = input;
-  const scenarioTags: string[] = [];
-  const baseFav = state.decisionEvidence.base.favorable;
-  const baseUnfav = state.decisionEvidence.base.unfavorable;
-
-  const climateRequestedElements = unique([
-    ...climateDecision.referenceOrder,
-    ...climate.candidates.filter((candidate) => candidate.status === '满足' || candidate.mode === 'reference')
-      .flatMap(({ favorableOrder, usefulElement }) => [...favorableOrder, usefulElement]).filter(Boolean),
-  ]);
-  const primaryClimate = climateRequestedElements[0];
-  const conflict = climateRequestedElements.some((element) => baseUnfav.includes(element));
-  const tradeoffId = isSpecial ? (climateRequestedElements.length ? 'specialWithClimate' : 'special')
-    : !climateRequestedElements.length ? 'noClimate'
-    : conflict ? (seasonalRule(pillars.month.zhi) ? 'urgentConflict' : 'mildConflict')
-    : baseFav.includes(primaryClimate) ? 'aligned' : strength.status === '中和' ? 'balanced' : 'default';
-  const tradeoff = rules.climateTradeoffs[tradeoffId];
-  const favorable = baseFav.slice(0, 2).join('、');
-  const values: Record<string, string> = {
-    pattern: patternOverview.pattern, branch: pillars.month.zhi, season: strength.month.season,
-    strength: strength.status, requested: climateRequestedElements.join('、'), primary: primaryClimate,
-    favorable: favorable || '流通护格', urgentFavorable: favorable || '印比/泄耗', unfavorable: baseUnfav.join('、'),
-  };
-  const climateVsBalance = {
-    status: tradeoff.status as UsefulGodTradeoffAnalysis['climateVsBalance']['status'],
-    summary: fillTemplate(tradeoff.summary, values), priorityAdvice: fillTemplate(tradeoff.priorityAdvice, values),
-  };
-  if (climateVsBalance.status === '冲突') scenarioTags.push('调候与扶抑冲突');
-
-  // 2. 中和命局动态取用指导
-  let neutralGuidance: UsefulGodTradeoffAnalysis['neutralGuidance'];
-  if (!isSpecial && strength.status === '中和') {
-    scenarioTags.push('中和动态取用');
-    const bias = strengthBias(strength);
-    const microBias = bias > 0 ? '微偏生扶侧（印比略多）'
-      : bias < 0 ? '微偏克泄耗侧（财官食伤略多）' : '生扶与克泄耗大致均衡';
-    const { tendencyNote, dynamicTrigger } = tables.neutralGuidance;
-    neutralGuidance = {
-      tendencyNote: fillTemplate(tendencyNote, {
-        bias: microBias, pattern: patternOverview.pattern,
-        climate: climateRequestedElements.length ? `及调候${primaryClimate}` : '',
-      }),
-      dynamicTrigger: fillTemplate(dynamicTrigger, elementsFor(dmWuxing)),
-    };
-  }
-
-  // 3. 真假从格边缘评估
-  let followEdgeAssessment: UsefulGodTradeoffAnalysis['followEdgeAssessment'];
-
-  const isStrongExtreme = strength.status === '极强' || rules.strongFollowPatterns.includes(patternOverview.pattern);
-  // 专旺格顺势喜食伤吐秀（化神通路），不可把食伤误判为“反向气机”
-
-  const opposes = (god: string) => isStrongExtreme
-    ? !compatibleStrongExtremeGods.has(god) : samePartyGods.has(god);
-  const opposingVisibleOrMain = PILLAR_ORDER.flatMap((pos) => {
-    const p = pillars[pos];
-    const label = PILLAR_LABELS[pos].slice(0, 1);
-    const main = p.hiddenStems[0];
-    return [
-      pos !== 'day' && opposes(p.tenGod) ? `${label}干${p.gan}${p.tenGod}` : '',
-      main && opposes(main.tenGod) ? `${label}支${p.zhi}${main.tenGod}` : '',
-    ].filter(Boolean);
-  });
-  const opposingResidual = PILLAR_ORDER.flatMap((pos) => pillars[pos].hiddenStems.slice(1)
-    .filter(({ tenGod }) => opposes(tenGod))
-    .map(({ stem, tenGod }) => `${PILLAR_LABELS[pos].slice(0, 1)}支藏${stem}${tenGod}`));
-
-  const mayFollow = isSpecial && patternOverview.source !== '五合化气条件模型'
-    && patternOverview.source !== '外格优先条件模型';
-  const mixed = [...opposingVisibleOrMain, ...opposingResidual].slice(0, 3).join('、');
-  const nearFollow = !isSpecial && (strength.status === '极强' || strength.status === '极弱'
-    || (strength.status === '身弱' && !strength.strongRoot && !strength.roots.some((root) => root.actionable)
-      && strength.support.filter((support) => support.actionable).length <= 1));
-  const edge = mayFollow ? mixed ? 'mixed' : 'pure' : nearFollow ? 'near' : undefined;
-  if (edge) {
-    const copy = tables.followEdge[edge];
-    followEdgeAssessment = { kind: copy.kind as NonNullable<typeof followEdgeAssessment>['kind'],
-      summary: fillTemplate(copy.summary, { pattern: patternOverview.pattern, mixed, strength: strength.status }),
-      fortuneSwitchRule: copy.fortuneSwitchRule };
-    if (edge !== 'pure') scenarioTags.push('真假从格边缘');
-  }
-
-  const mediationPaths = detectMediationPaths(pillars, dmWuxing, strength.status, isSpecial);
-  const patternBroken = !isSpecial && patternEvidence.decision?.status === '破格';
-  const synthesisParts = [
-    climateVsBalance.status === '冲突' ? `调候与扶抑有张力：${climateVsBalance.priorityAdvice}`
-      : climateVsBalance.status === '一致' ? climateVsBalance.summary : '',
-    neutralGuidance?.tendencyNote,
-    followEdgeAssessment && followEdgeAssessment.kind !== '真从纯格'
-      ? `${followEdgeAssessment.kind}：${followEdgeAssessment.summary}` : '',
-    mediationPaths.length ? `原局见${mediationPaths.map(({ conflictType, severity }) => `${conflictType}(${severity})`).join('、')}，病药宜${mediationPaths[0].primaryRemedy}` : '',
-    patternBroken ? '普通格局现破格迹象，须先救应格神再议常规扶抑' : '',
-  ].filter(Boolean);
-
-  return {
-    scenarioTags: unique([...scenarioTags, ...mediationPaths.map(({ conflictType }) => conflictType),
-      ...(patternBroken ? ['格局破格待救'] : [])]),
-    climateVsBalance,
-    ...(neutralGuidance ? { neutralGuidance } : {}),
-    ...(followEdgeAssessment ? { followEdgeAssessment } : {}),
-    mediationPaths,
-    synthesis: synthesisParts.join('；') || `${climateVsBalance.summary}；${climateVsBalance.priorityAdvice}`,
-  };
 }
 
 function finalizeUsefulGod(
@@ -586,7 +376,7 @@ function finalizeUsefulGod(
     strategyTrace: state.trace,
     primaryReason: state.primaryReason,
     matchedRules: resolveRuleMetadataList(state.matchedRuleIds, climateCandidates),
-    placement: analyzeUsefulGodPlacement(pillars, state.favorableWuxing, state.unfavorableWuxing),
+    placement: analyzeUsefulGodPlacement(pillars, favorableWuxing, unfavorableWuxing, decisionEvidence.conditionalUnfavorableStems),
     ...(tradeoffAnalysis ? { tradeoffAnalysis } : {}),
   };
 }
@@ -669,31 +459,25 @@ export function determineUsefulGod(input: UsefulGodInput): UsefulGodResult {
   const isSpecial = patternOverview.source !== '普通月令取格候选' && patternOverview.source !== '外格优先条件模型';
 
   if (patternOverview.source === '五合化气条件模型' && transformation?.status === '成化') {
-    const element = transformation.element;
-    const resource = (GENERATED_BY.get(element) ?? '');
-    const output = GENERATES[element];
-    const wealth = CONTROLS[element];
-    const controller = (CONTROLLED_BY.get(element) ?? '');
-    const coldEarth = element === '土' && rules.neutralSeasons[0].branches.includes(monthBranch);
-    const favorable = coldEarth ? [resource, element] : [element, resource];
-    const unfavorable = [controller];
-    const basis =
-      `按《子平真诠》从化口径，以化神${element}为取用主体，` +
-      (coldEarth ? '化土生于冬月，先取火温土，再论土气承接。' : `以${element}同气与${resource}生化神为顺势基础。`) +
-      '原日主旺衰保留作本命事实，十神称谓仍按原日干对应。';
-    const conditions = [
-      `日干与配干${transformation.adjacent ? '紧贴' : '隔位'}；月令本气${transformation.monthSupported ? '支持' : '不支持'}`,
-      `${output}泄化神、${wealth}为化神所克，须核对化神能否承受泄耗及岁运配合，再定是否可用。`,
-      `克化神的${controller}在顺势基线列忌；若化神过亢无泄，方按《滴天髓》权变取泄耗疏通，常规仍以护持化神纯粹为主。`,
-    ];
-    const transformState = startDecision(TRANSFORMATION_USEFUL_RULE.id, '化神顺势', favorable, unfavorable, [basis, ...conditions]);
-    transformState.decisionEvidence.transformation = { element, basis, conditions };
+    const spec = buildTransformationUsefulSpec(transformation, monthBranch);
+    const transformState = startDecision(
+      TRANSFORMATION_USEFUL_RULE.id,
+      spec.rule,
+      spec.favorable,
+      spec.unfavorable,
+      [spec.decisionBasis, ...spec.decisionConditions],
+    );
+    transformState.decisionEvidence.transformation = {
+      element: spec.element,
+      basis: spec.decisionBasis,
+      conditions: spec.decisionConditions,
+    };
     return finalizeUsefulGod(
       transformState,
       pillars,
       dmWuxing,
       climate.candidates,
-      buildUsefulGodTradeoffAnalysis(input, transformState, dmWuxing, true),
+      buildUsefulGodTradeoffAnalysis(input, transformState.decisionEvidence.base, dmWuxing, elementsFor(dmWuxing), true),
     );
   }
 
@@ -721,7 +505,7 @@ export function determineUsefulGod(input: UsefulGodInput): UsefulGodResult {
     const bias = strengthBias(strength);
     const climateRef = climateDecision.referenceOrder[0];
     if (climateRef || season) {
-      const aux = bias < 0 ? elements.resource : elements.output;
+      const { aux } = resolveNeutralSeasonalAssist(monthBranch, elements, bias);
       const balancingAvoid = bias < 0 ? elements.officer : elements.companion;
       const element = climateRef || season!.favorable;
       baseFavorable = unique([element, aux]);
@@ -801,10 +585,11 @@ export function determineUsefulGod(input: UsefulGodInput): UsefulGodResult {
   state.matchedRuleIds = unique([...state.matchedRuleIds, ...climateRuleIds]);
 
   const commander = isSpecial ? '' : stemElementOf(monthCommander.stem);
-  if (commander && state.favorableWuxing.includes(commander)) {
+  const seasonalTaboo = seasonalRule(monthBranch)?.unfavorable;
+  if (commander && state.favorableWuxing.includes(commander) && !(state.primaryReason === '中和调候' && commander === seasonalTaboo)) {
     state.favorableWuxing = prioritizeElement(state.favorableWuxing, commander);
     state.trace.push(`司令排序:${commander}`);
-    if (state.primaryReason !== '调候') state.primaryReason = '司令';
+    if (state.primaryReason !== '调候' && state.primaryReason !== '中和调候') state.primaryReason = '司令';
     recordLayer(state, '司令');
   }
 
@@ -848,41 +633,14 @@ export function determineUsefulGod(input: UsefulGodInput): UsefulGodResult {
     state.matchedRuleIds.push(hintRuleId);
   }
 
-  const tradeoffAnalysis = buildUsefulGodTradeoffAnalysis(input, state, dmWuxing, isSpecial);
+  const tradeoffAnalysis = buildUsefulGodTradeoffAnalysis(
+    input,
+    state.decisionEvidence.base,
+    dmWuxing,
+    elementsFor(dmWuxing),
+    isSpecial,
+  );
   if (hintText && !hintBlocked) state.trace.push(`病药提示:${hintText}`);
   state.trace.push(`最终取用:${state.favorableWuxing.join(' -> ')}`);
   return finalizeUsefulGod(state, pillars, dmWuxing, climate.candidates, tradeoffAnalysis);
-}
-
-export function formatUsefulGod(result: UsefulGodResult): string {
-  const categories = [
-    ['喜用', /^(喜用|主用)/u], ['忌神', /^忌神/u], ['喜忌冲突', /^喜忌冲突$/u],
-  ] as const;
-  const placementText = categories.flatMap(([label, status]) => {
-    const hits = result.placement.items.filter((item) => status.test(item.status)).map((item) =>
-      `${PILLAR_LABELS[item.pillar]}${item.branch ?? ''}${item.stem}（${item.tenGod}）`);
-    return hits.length ? [`${label}［${hits.join('、')}］`] : [];
-  }).join('；') || '未见明显喜忌落位';
-  const conditionalText = [
-    result.conditionalFavorableStems?.length ? `条件有利干${result.conditionalFavorableStems.join('、')}` : '',
-    result.conditionalUnfavorableStems?.length ? `条件不利干${result.conditionalUnfavorableStems.join('、')}` : '',
-  ].filter(Boolean).join('；');
-  const tradeoff = result.tradeoffAnalysis;
-  const follow = tradeoff?.followEdgeAssessment;
-  const trimPriority = (text: string) => text.replace(/^(?:优先取|次选)/, '').trim();
-  const paths = tradeoff?.mediationPaths.map(({ conflictType, severity, involved, primaryRemedy, alternativeRemedy }) =>
-    `${conflictType}[${severity}：${involved.join('、')}]→首选${trimPriority(primaryRemedy)}（备选：${trimPriority(alternativeRemedy)}）`);
-  const tradeoffLines = kvLines([
-    ['权衡要点', tradeoff && `${tradeoff.synthesis}。`],
-    ['中和动态取用', tradeoff?.neutralGuidance && `${tradeoff.neutralGuidance.dynamicTrigger}。`],
-    ['从格边界提示', follow && follow.kind !== '真从纯格' ? `${follow.fortuneSwitchRule}。` : undefined],
-    ['病药通关路径', paths?.length ? `${paths.join('；')}。` : undefined],
-  ]);
-  return [
-    `主裁定：${result.primaryReason}（${result.incrementStatus}）；主用神：${result.useful}；主忌神：${result.avoid}。`,
-    `喜用五行：${result.favorableWuxing.join('、') || '随运平衡'}（十神：${result.favorable.join('、') || '随运平衡'}）；忌神五行：${result.unfavorableWuxing.join('、') || '随运避偏'}（十神：${result.unfavorable.join('、') || '随运避偏'}）。${conditionalText ? `${conditionalText}。` : ''}`,
-    `用神落位（喜用${result.placement.favorableCount}处、忌神${result.placement.unfavorableCount}处）：${placementText}。`,
-    `裁定层级：${result.decisionEvidence.appliedLayers.join(' → ')}。`,
-    ...tradeoffLines,
-  ].join('\n');
 }

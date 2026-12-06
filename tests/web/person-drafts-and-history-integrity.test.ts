@@ -13,11 +13,9 @@ import { BROWSER_CHARACTER_SHARD_LIMIT, browserCharacterShard } from '../../src/
 import { calculate } from '../../src/calculate';
 import { validatePersonalCase } from '../../src/web/workspace/case-birth';
 import { loadPersonalCases, upsertPersonalCase } from '../../src/web/workspace/cases-store';
-import { importLocalDataBackup } from '../../src/web/workspace/data-backup';
-import {
-  COMPATIBILITY_RECORDS_STORAGE_KEY, DIVINATION_RECORDS_STORAGE_KEY, PERSONAL_CASES_STORAGE_KEY,
-  createDefaultPersonalCase, decodeBaziReverseSource, decodePersonalCase, encodeBackupPayload, ensureCaseLocationResolverLoaded,
-} from '../../src/web/workspace/history-codec';
+import { importLocalDataBackupAsync } from '../../src/web/workspace/data-backup';
+import { COMPATIBILITY_RECORDS_STORAGE_KEY, DIVINATION_RECORDS_STORAGE_KEY, PERSONAL_CASES_STORAGE_KEY, createDefaultPersonalCase, decodeBaziReverseSource, decodePersonalCase, ensureCaseLocationResolverLoaded } from '../../src/web/workspace/case-codec';
+import { encodeBackupPayload } from '../../src/web/workspace/workspace-migrations';
 import { HISTORY_META_STORE } from '../../src/web/workspace/history-db';
 import { buildPersonalResultPayload } from '../../src/app/components/result/calculate-result';
 
@@ -65,7 +63,7 @@ test('四柱逆推校验适用于旧版字符串和当前对象，坏备份拒�
   const corrupt = { id: 'corrupt', reverseSource: { intervalStart: source.intervalStart } };
   const corruptLegacy = { id: 'bad-legacy', input: { birthReverseSource: '{broken' } };
   const compatibility = { id: 'bad-pair', person1: legacy, person2: corrupt };
-  const summary = importLocalDataBackup(JSON.stringify(encodeBackupPayload({
+  const summary = await importLocalDataBackupAsync(JSON.stringify(encodeBackupPayload({
     [PERSONAL_CASES_STORAGE_KEY]: JSON.stringify([legacy, legacyWithZone, corrupt, corruptLegacy]),
     [COMPATIBILITY_RECORDS_STORAGE_KEY]: JSON.stringify([compatibility]),
   })), storage);
@@ -115,20 +113,20 @@ test("完整档案替换时保留显式时差并清空上一人的地点", async
   assert.equal(empty.timeZoneId, undefined);
 });
 
-test('运势报告按键与更新时间合并，空对象和较旧备份不写入', () => {
+test('运势报告按键与更新时间合并，空对象和较旧备份不写入', async () => {
   const storage = memoryStorage();
   const key = 'mingyu.v2.fortune.reports';
   const report = (updatedAt: number) => ({ updatedAt, status: '完成', messages: [{ role: 'assistant', content: String(updatedAt) }] });
   storage.setItem(key, JSON.stringify({ local: report(1), shared: report(3), unchanged: report(5) }));
-  const restore = (reports: Record<string, unknown>) => importLocalDataBackup(JSON.stringify(encodeBackupPayload({
+  const restore = (reports: Record<string, unknown>) => importLocalDataBackupAsync(JSON.stringify(encodeBackupPayload({
     [key]: JSON.stringify(reports),
   })), storage);
   const original = storage.getItem(key);
-  assert.equal(restore({}).settingsRestored, 0);
+  assert.equal((await restore({})).settingsRestored, 0);
   assert.equal(storage.getItem(key), original);
-  assert.equal(restore({ shared: report(2) }).settingsRestored, 0);
+  assert.equal((await restore({ shared: report(2) })).settingsRestored, 0);
   assert.equal(storage.getItem(key), original);
-  assert.equal(restore({ incoming: report(2), shared: report(4), unchanged: report(1) }).settingsRestored, 1);
+  assert.equal((await restore({ incoming: report(2), shared: report(4), unchanged: report(1) })).settingsRestored, 1);
   assert.deepEqual(JSON.parse(storage.getItem(key)!), {
     local: report(1), shared: report(4), unchanged: report(5), incoming: report(2),
   });
@@ -190,7 +188,6 @@ test('历史刷新核验 IndexedDB 更新版本，删除后清除关联会话快
   const parsed = parseWorkspaceLocation('/result/tarot', '?mode=divination&record=record', {
     defaultChartFeature: 'bazi', defaultDivinationFeature: 'liuyao',
   });
-  storage.setItem(historyKey, JSON.stringify([{ ...base, mirrored: true }]));
   const save = (entryId: string, recordUpdatedAt: string) => saveResultSnapshot({
     url: parsed.canonicalPath, mode: 'divination', activeMethod: 'tarot', featureId: 'tarot', domainHint: 'divination',
     recordId: id, recordUpdatedAt, entryId, initialResult: { data: { card: 'stale' } },

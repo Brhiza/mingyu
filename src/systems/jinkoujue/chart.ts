@@ -1,21 +1,21 @@
+import { inputError } from '../../core/domain-error-base';
 import tables from './chart-data.json';
 // 金口诀排盘：调用方保存最终地分，追问时按地分和时间核对，不记录随机过程。
 import {
   EARTHLY_BRANCHES, HEAVENLY_STEMS, getBranchIndex, getBranchWuxing, getSeasonState, getStemWuxing,
-  isKe, isSheng, getVoidBranches, getDivinationTime, getMonthLeaderByZhongqi,
+  isChong, isKe, isSheng, getVoidBranches, getDivinationTime, getMonthLeaderByZhongqi,
 } from '../calendar';
-import { getJinkouPosition, relationPairs, getJinkouPositionRole, formatJinkoujuePositionPromptText, getJinkoujueElementRelation, getGuiShenOnDiFen, getJinkouNoblemanBranch, getYuanStemOnBranch } from './utils';
+import { VALID_WUXING } from '../ganzhi-foundation';
+import { formatJinkoujueMainLine, formatJinkoujueSummary, getJinkouPosition, relationPairs, getJinkouPositionRole, formatJinkoujuePositionPromptText, getJinkoujueElementRelation, getGuiShenOnDiFen, getJinkouNoblemanBranch, getYuanStemOnBranch } from './utils';
 import { resolveNoblemanDayNight, type NoblemanDayNightSettings, type SunlightAt } from '../nobleman-day-night';
 import { randomContext } from '../random';
 import type { JinkoujueData, JinkoujueDivinationMethod, JinkoujueFourPosition, JinkoujueGuiRenTable, JinkoujueMovement, JinkoujuePositionName, JinkoujueYinYang } from './types';
 
 const METHOD_LABELS: Record<JinkoujueDivinationMethod, string> = tables.METHOD_LABELS;
 
-const VALID_WUXING = new Set(['木', '火', '土', '金', '水']);
-
 function assertMethod(method: JinkoujueDivinationMethod): void {
   if (!Object.prototype.hasOwnProperty.call(METHOD_LABELS, method)) {
-    throw new Error(`未知的金口诀起课方式: ${method}`);
+    throw inputError(`未知的金口诀起课方式: ${method}`, 'jinkoujue.method');
   }
 }
 
@@ -102,6 +102,16 @@ function buildPosition(params: {
 }
 
 type Positions = JinkoujueData['positions'];
+
+/** 《六壬神课金口诀古本·月建旺相、月破休囚》以月建支核对发用。 */
+export function getJinkoujueUseMonthState(position: JinkoujueFourPosition, monthBranch: string) {
+  const { name, branch, seasonState } = position;
+  const offset = (getBranchIndex(branch) - getBranchIndex(monthBranch) + EARTHLY_BRANCHES.length) % EARTHLY_BRANCHES.length;
+  const monthJiangQi = name === '将神' && offset <= 2 ? (offset === 0 ? '旺' : '相') : null;
+  const isMonthBreak = name !== '人元' && isChong(monthBranch, branch);
+  return { monthBranch, branch, seasonState, monthJiangQi, isMonthBreak };
+}
+
 type YinYangRule = readonly [
   pattern: JinkoujueData['yinYangUse']['pattern'],
   use: JinkoujuePositionName | JinkoujueYinYang,
@@ -191,7 +201,7 @@ function resolveDiFenBranch(params: {
   if (params.method === 'branch') {
     const branch = params.branch?.trim();
     if (!branch || !(EARTHLY_BRANCHES as readonly string[]).includes(branch)) {
-      throw new Error('金口诀指定地分必须是子、丑、寅、卯、辰、巳、午、未、申、酉、戌、亥之一。');
+      throw inputError('金口诀指定地分必须是子、丑、寅、卯、辰、巳、午、未、申、酉、戌、亥之一。', 'jinkoujue.branch');
     }
     const branchIndex = getBranchIndex(branch);
     return {
@@ -205,7 +215,7 @@ function resolveDiFenBranch(params: {
   if (params.method === 'number') {
     const number = params.number;
     if (!Number.isSafeInteger(number) || !number || number < 1) {
-      throw new Error('金口诀数字起课必须提供不小于 1 的安全整数。');
+      throw inputError('金口诀数字起课必须提供不小于 1 的安全整数。', 'jinkoujue.number');
     }
     const normalized = ((number - 1) % 12) + 1;
     const branch = EARTHLY_BRANCHES[normalized - 1];
@@ -218,7 +228,7 @@ function resolveDiFenBranch(params: {
   }
 
   const value = params.randomOutcome ?? randomContext().integer(12) + 1;
-  if (!Number.isInteger(value) || value < 1 || value > 12) throw new Error('金口诀随机地分无效。');
+  if (!Number.isInteger(value) || value < 1 || value > 12) throw inputError('金口诀随机地分无效。', 'jinkoujue');
   const branch = EARTHLY_BRANCHES[value - 1];
   return {
     branch,
@@ -274,14 +284,7 @@ export function generateJinkoujue(params: NoblemanDayNightSettings & { sunlight?
   if (!usePosition) {
     throw new Error(`金口诀找不到发用位${yinYangUse.usePosition}。`);
   }
-  const movementSummary = movements.length
-    ? movements.map((item) => `${item.name}（${item.trigger}）`).join('、')
-    : '未触发五动或三动';
-  const mainLine = [
-    `阴阳发用：${yinYangUse.rule}，取${usePosition.promptText}为用`,
-    `四位：人元${renYuan.stem}${renYuan.branch}、贵神${guiShen.stem}${guiShen.branch}乘${guiShen.god}、将神${jiangShen.stem}${jiangShen.branch}、地分${diFen.branch}`,
-    `动爻：${movementSummary}`,
-  ].join('；');
+  const mainLine = formatJinkoujueMainLine(yinYangUse.rule, usePosition.promptText, positions, movements);
 
   const methodLabel = METHOD_LABELS[method];
   const focusSources = {
@@ -318,10 +321,6 @@ export function generateJinkoujue(params: NoblemanDayNightSettings & { sunlight?
         limitations: member.isVoid ? [`${member.name}支${member.branch}旬空`] : [],
       };
     }),
-    summary: [
-      mainLine,
-      `四位：地分${diFen.branch}、将神${jiangShen.stem}${jiangShen.branch}、贵神${guiShen.stem}${guiShen.branch}乘${guiShen.god}、人元${renYuan.stem}${renYuan.branch}`,
-      `空亡：${xunKong.join('、') || '无'}`,
-    ].join('。'),
+    summary: formatJinkoujueSummary(mainLine, positions, xunKong),
   };
 }

@@ -1,3 +1,4 @@
+import { buildPersonalCaseSignature } from './result-cache';
 import { NON_CLASSICS_METHODS } from '../../method-registry';
 import { asRecord } from '../../lib/record-coerce';
 import {
@@ -9,9 +10,9 @@ import {
   type HecanComputedEntry, type HecanOmittedEntry, type HecanSystemId, type MultiHecanResult,
 } from './multi-hecan-meta';
 import { applyGlobalRulesToPayload, loadGlobalRules } from '../web-settings';
-import { runCalculateInBackground } from '../../workers/calc-runner';
+import { runCalculateInBackground, runRepromptInBackground } from '../../workers/calc-runner';
 import { INVALID_CASE_TIME_ZONE_MESSAGE, resolveCaseBirthClock } from './case-birth';
-import { BIRTH_TIME_OPTIONS, hasInvalidCaseTimeZone, type PersonalCase } from './history-codec';
+import { BIRTH_TIME_OPTIONS, ensureCaseLocationResolverLoaded, hasInvalidCaseTimeZone, type PersonalCase } from './case-codec';
 import { buildPersonalChartPayload } from './chart-payloads';
 
 export { extractCleanSystemPromptBody, extractHecanAnchor } from '../../systems/hecan/index';
@@ -22,7 +23,7 @@ export {
 } from './multi-hecan-meta';
 
 function formatBirthSummaryLine(person: PersonalCase): string {
-  const cal = (person.calendar ?? person.dateType) === 'lunar' ? '农历' : '公历';
+  const cal = person.calendar === 'lunar' ? '农历' : '公历';
   const leap = cal === '农历' && person.isLeapMonth ? '闰' : '';
   const datePart = `${cal}${person.year}年${leap}${person.month}月${person.day}日`;
   const clock = resolveCaseBirthClock(person);
@@ -60,35 +61,12 @@ export function assembleMultiHecanResult(params: {
   });
 }
 
-function buildPersonCacheSignature(person: PersonalCase): string {
-  return [
-    person.id,
-    person.name,
-    person.gender,
-    person.calendar,
-    person.isLeapMonth,
-    person.year,
-    person.month,
-    person.day,
-    person.timeIndex,
-    person.birthTimeKind,
-    person.birthHour,
-    person.birthMinute,
-    person.birthSecond,
-    person.useTrueSolarTime,
-    person.birthPlace,
-    person.longitude ?? '',
-    person.latitude ?? '',
-    person.timezone ?? '',
-    person.timeZoneId ?? '',
-    JSON.stringify(person.timeReverseBirthRange ?? null),
-    person.reverseSource
-      ? `${person.reverseSource.intervalStart}-${person.reverseSource.intervalEnd}`
-      : '',
-  ].join(':');
-}
+const REPROMPT_REUSABLE_HECAN_SYSTEMS = new Set<HecanSystemId>([
+  'bazi', 'ziwei', 'astrolabe', 'qizheng', 'suyao', 'human-design',
+]);
 
-export function buildHecanSystemCacheKey(params: {
+/** 仅由档案、体系与口径决定的纯盘面缓存键（不含 question）。 */
+export function buildHecanChartCacheKey(params: {
   person: PersonalCase;
   systemId: HecanSystemId;
   rulesSig?: string;
@@ -104,7 +82,32 @@ export function buildHecanSystemCacheKey(params: {
     params.systemId === 'astrolabe' || params.systemId === 'qizheng' || params.systemId === 'vedic'
       ? `::loc:${params.missingLocationPolicy ?? 'skip-coord-systems'}`
       : '';
-  return `${buildPersonCacheSignature(params.person)}::${params.systemId}::${params.rulesSig ?? ''}::cls:${clsPart}::flow:${flowPart}${locPart}`;
+    return `${buildPersonalCaseSignature(params.person)}::${params.systemId}::${params.rulesSig ?? ''}::cls:${clsPart}::flow:${flowPart}${locPart}`;
+}
+
+export function buildHecanSystemCacheKey(params: {
+  person: PersonalCase;
+  systemId: HecanSystemId;
+  question?: string;
+  rulesSig?: string;
+  includeClassics?: boolean;
+  flowYear?: number | null;
+  referenceTime?: string;
+  missingLocationPolicy?: 'skip-coord-systems' | 'default-beijing';
+}): string {
+  return `${buildHecanChartCacheKey(params)}::question:${JSON.stringify(params.question?.trim() ?? '')}`;
+}
+
+function findReusableHecanChartEntry(
+  cache: ReadonlyMap<string, HecanComputedEntry> | undefined,
+  chartKey: string,
+): HecanComputedEntry | undefined {
+  if (!cache) return undefined;
+  const prefix = `${chartKey}::question:`;
+  for (const [key, entry] of cache.entries()) {
+    if (key.startsWith(prefix) && entry?.result && 'data' in entry.result) return entry;
+  }
+  return undefined;
 }
 
 export async function runMultiHecan(params: {
@@ -134,6 +137,7 @@ export async function runMultiHecan(params: {
   const globalRules = loadGlobalRules();
   const missingLocationPolicy =
     options?.missingLocationPolicy ?? globalRules.hecan.missingLocationPolicy;
+  if (person.birthPlace?.trim() && !hasPersonCoordinates(person)) await ensureCaseLocationResolverLoaded();
   const effectivePerson: PersonalCase =
     missingLocationPolicy === 'default-beijing' && !hasPersonCoordinates(person)
       ? {
@@ -146,7 +150,7 @@ export async function runMultiHecan(params: {
 
   const computedMap: Partial<Record<HecanSystemId, HecanComputedEntry>> = {};
   const omitted: HecanOmittedEntry[] = [];
-  const pendingSystems: Array<{ systemId: HecanSystemId; cacheKey: string; label: string }> = [];
+  const pendingSystems: Array<{ systemId: HecanSystemId; cacheKey: string; label: string; reusableEntry?: HecanComputedEntry }> = [];
   const invalidTimeZone = hasInvalidCaseTimeZone(person);
 
   for (const sysId of selectedSystems) {
@@ -161,7 +165,7 @@ export async function runMultiHecan(params: {
       continue;
     }
 
-    const cacheKey = buildHecanSystemCacheKey({
+    const chartKey = buildHecanChartCacheKey({
       person: effectivePerson,
       systemId: sysId,
       rulesSig: options?.rulesSig,
@@ -170,12 +174,42 @@ export async function runMultiHecan(params: {
       referenceTime: options?.referenceTime,
       missingLocationPolicy,
     });
+    const cacheKey = `${chartKey}::question:${JSON.stringify(question?.trim() ?? '')}`;
     const hit = cache?.get(cacheKey);
     if (hit) computedMap[sysId] = hit;
-    else pendingSystems.push({ systemId: sysId, cacheKey, label });
+    else {
+      const reusableEntry = REPROMPT_REUSABLE_HECAN_SYSTEMS.has(sysId)
+        ? findReusableHecanChartEntry(cache, chartKey)
+        : undefined;
+      pendingSystems.push({ systemId: sysId, cacheKey, label, reusableEntry });
+    }
   }
 
-  const settled = await Promise.allSettled(pendingSystems.map(async ({ systemId, cacheKey }) => {
+  const settled = await Promise.allSettled(pendingSystems.map(async ({ systemId, cacheKey, reusableEntry }) => {
+    const promptGuidance = loadGlobalRules().prompt;
+    if (reusableEntry) {
+      try {
+        const promptOptions = asRecord(reusableEntry.result.promptOptions);
+        const reprompted = await runRepromptInBackground<{ prompt: HecanComputedEntry['result']['prompt'] }>(
+          {
+            method: systemId,
+            result: reusableEntry.result,
+            question,
+            ...(promptOptions ? { prompt: promptOptions } : {}),
+          },
+          { promptGuidance },
+        );
+        const entry: HecanComputedEntry = {
+          systemId,
+          payload: { ...reusableEntry.payload, question },
+          result: { ...reusableEntry.result, prompt: reprompted.prompt },
+        };
+        cache?.set(cacheKey, entry);
+        return entry;
+      } catch {
+        // 若旧条目缺少完整校验字段则退回重算，不阻塞合参流程。
+      }
+    }
     const payload = buildPersonalChartPayload(effectivePerson, systemId, question, {
       flowYear,
       referenceTime: options?.referenceTime,
@@ -191,7 +225,7 @@ export async function runMultiHecan(params: {
       ? { ...withRules, prompt: { ...asRecord(withRules.prompt), includeClassics } }
       : withRules;
     const result = await runCalculateInBackground(systemId, finalPayload, {
-      promptGuidance: loadGlobalRules().prompt,
+      promptGuidance,
     }) as HecanComputedEntry['result'];
     const entry = { systemId, payload: finalPayload, result };
     cache?.set(cacheKey, entry);

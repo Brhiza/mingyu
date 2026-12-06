@@ -1,5 +1,5 @@
 import { zodLocalesPlugin } from './scripts/zod-locales-plugin.mjs';
-import { isCompleteOfflineCore, isOfflineManifestItem, isOfflineShellAssetList, OFFLINE_CARD_BACKS, totalBytes } from './src/web/offline-manifest-rules';
+import { isCompleteOfflineCore, isOfflineManifestItem, isOfflineShellAssetList, OFFLINE_CARD_BACKS, totalBytes } from './src/lib/offline-manifest-rules';
 import { defineConfig, loadEnv, normalizePath, type Plugin, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';

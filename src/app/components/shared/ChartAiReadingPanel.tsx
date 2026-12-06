@@ -25,8 +25,8 @@ interface ReadingPanelProps {
   boardSignature?: string;
   followUps?: readonly ChartFollowUp[];
   initialReading?: ChartReadingMemory;
-  onSave?: (memory: ChartReadingMemory) => boolean;
-  onClear?: () => boolean;
+  onSave?: (memory: ChartReadingMemory) => boolean | Promise<boolean>;
+  onClear?: () => boolean | Promise<boolean>;
   onExport?: (turns: AiChatMessage[]) => void;
   onQuestion?: (question: string) => void;
   onEngage?: () => void;
@@ -75,6 +75,13 @@ export function ChartAiReadingPanel({
   const draftRef = React.useRef('');
   const draftVersion = React.useRef(0);
   const inspirationKey = React.useRef<number | undefined>(undefined);
+  const mountedRef = React.useRef(true);
+  const persistenceVersion = React.useRef(0);
+
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   function changeDraft(next: string) {
     draftRef.current = next;
@@ -130,7 +137,27 @@ export function ChartAiReadingPanel({
           setMemory(next);
           setFrozenPrompt(nextPrompt);
           lastAttempt.current = undefined;
-          setStatus(onSave?.(next) === false ? '解读未保存，请检查浏览器存储或清理旧解读。' : '');
+          const saveToken = ++persistenceVersion.current;
+          const saved = onSave?.(next);
+          if (saved === false) {
+            setStatus('解读未保存，请检查浏览器存储或清理旧解读。');
+          } else {
+            setStatus('');
+            if (saved && typeof saved !== 'boolean') {
+              void saved.then(
+                (ok) => {
+                  if (!ok && mountedRef.current && persistenceVersion.current === saveToken) {
+                    setStatus('解读未保存，请检查浏览器存储或清理旧解读。');
+                  }
+                },
+                () => {
+                  if (mountedRef.current && persistenceVersion.current === saveToken) {
+                    setStatus('解读未保存，请检查浏览器存储或清理旧解读。');
+                  }
+                },
+              );
+            }
+          }
           if (fromComposer && isResult && token === draftVersion.current) changeDraft('');
           break;
         }
@@ -147,11 +174,7 @@ export function ChartAiReadingPanel({
     });
   }
 
-  function clear() {
-    if (onClear?.() === false) {
-      setStatus('解读移除失败，请检查浏览器存储。');
-      return;
-    }
+  function applyClearedState() {
     reset();
     setMemory({ context: '', turns: [] });
     setFrozenPrompt('');
@@ -159,6 +182,34 @@ export function ChartAiReadingPanel({
     setStatus('');
     setSignature(undefined);
     lastAttempt.current = undefined;
+  }
+
+  function clear() {
+    const clearToken = ++persistenceVersion.current;
+    const cleared = onClear?.();
+    if (cleared === false) {
+      setStatus('解读移除失败，请检查浏览器存储。');
+      return;
+    }
+    if (cleared && typeof cleared !== 'boolean') {
+      void cleared.then(
+        (ok) => {
+          if (!mountedRef.current || persistenceVersion.current !== clearToken) return;
+          if (!ok) {
+            setStatus('解读移除失败，请检查浏览器存储。');
+            return;
+          }
+          applyClearedState();
+        },
+        () => {
+          if (mountedRef.current && persistenceVersion.current === clearToken) {
+            setStatus('解读移除失败，请检查浏览器存储。');
+          }
+        },
+      );
+      return;
+    }
+    applyClearedState();
   }
 
   const start = (

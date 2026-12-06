@@ -3,6 +3,44 @@ import test from 'node:test';
 import { calculate, reprompt } from '../../src/core';
 import worker from '../../src/worker';
 import { calculateHoraryData, CLASSICAL_PLANETS } from '../../src/systems/horary';
+import { embeddedEphemeris } from '../../src/systems/astrology/ephemeris';
+
+const equator = { latitude: 0, longitude: 0, quesitedHouse: 7, houseSystem: 'regiomontanus' as const };
+
+test('水星宗派随晨昏侧切换，日夜盘与精确合日各自判定', (t) => {
+  for (const [date, dayMatch] of [['2024-01-01', true], ['2024-03-25', false]] as const) {
+    const day = calculateHoraryData({ divinationTime: `${date}T12:00:00Z`, horary: equator });
+    const night = calculateHoraryData({ divinationTime: `${date}T00:00:00Z`, horary: equator });
+    assert.equal(day.sect, 'day');
+    assert.equal(night.sect, 'night');
+    assert.equal(day.planets.mercury.inSect, dayMatch);
+    assert.equal(night.planets.mercury.inSect, !dayMatch);
+  }
+  const position = embeddedEphemeris.position.bind(embeddedEphemeris);
+  t.mock.method(embeddedEphemeris, 'position', (body: string, jd: number) => position(body === 'mercury' ? 'sun' : body, jd));
+  for (const hour of ['00', '12']) {
+    const chart = calculateHoraryData({ divinationTime: `2024-04-12T${hour}:00:00Z`, horary: equator });
+    assert.equal(chart.planets.mercury.inSect, false);
+  }
+});
+
+test('水星停止逆行后一分内，卜卦已判水星为顺行', () => {
+  const mercuryAt = (divinationTime: string) => calculateHoraryData({ divinationTime, horary: equator }).planets.mercury;
+  assert.equal(mercuryAt('2024-01-02T03:07:00Z').retrograde, true);
+  const direct = mercuryAt('2024-01-02T03:08:08Z');
+  assert.equal(direct.retrograde, false);
+  assert.ok(Math.abs(direct.speed - 0.00005869) < 0.000005);
+});
+
+test('黄道与地平重合时卜卦盘不生成四轴与宫头', () => {
+  const chart = calculateHoraryData({ divinationTime: '2024-01-01T00:00:00Z', horary: {
+    ...equator, houseSystem: 'whole_sign', latitude: 66.56159081410838, longitude: 169.84873659211394,
+  } });
+  assert.equal(chart.asc, null);
+  assert.deepEqual(chart.cusps, []);
+  assert.equal(chart.axisStatus, 'degenerate');
+  assert.match(chart.axisDegeneracyReason!, /黄道与地平重合/);
+});
 
 test('古典卜卦占星：Regiomontanus 宫位、古典七星尊贵表与多时刻审盘警示扫描', () => {
   const base = calculateHoraryData({

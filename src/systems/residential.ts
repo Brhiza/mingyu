@@ -1,17 +1,19 @@
 import tables from './data/residential.json';
 import type { z } from 'zod';
 import type { residentialInput } from '../schemas/index';
-import { sameJsonValue } from '../core/json-value';
+import { inputError } from '../core/domain-error-base';
+import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
+import { parsePromptBlocks, renderPromptBlocks } from '../prompt/prompt-blocks';
 import { formatSchoolGuidance, type SchoolGuidanceEntry } from '../prompt/prompt-selection';
 import { selectBazhaiClassics, selectXuankongClassics } from './classics/fengshui';
 import { dedupeExcerpts, formatClassicExcerpts } from './classics/types';
 import { bazhai } from './bazhai';
-import { xuankong } from './xuankong';
+import { resolveXuankongEvaluationYun, xuankong } from './xuankong';
 import { degreeToSitting, describeMountain, measureSitDirection } from './compass';
 import { selectPalaceFocusStars } from './xuankong/foundation';
-import { bazhaiPalaces, starPalaceRelations } from './bazhai/foundation';
+import { bazhaiPalaces, selectBazhaiFocusStars, starPalaceRelations } from './bazhai/foundation';
 import { buildMethodSituationDigest } from './situation-digest';
-import { BAZHAI_LUCKY_SET, DOUBLE_STAR_META, DOUBLE_STAR_REMEDY_GUIDANCE, hasFiveSha, hasTwoSha, isGoodStarTime, starTimeliness } from './xuankong/rules';
+import { BAZHAI_LUCKY_SET, DOUBLE_STAR_REMEDY_GUIDANCE, evaluatePalaceFiveTwoSha, hasFiveSha, hasTwoSha, isGoodStarTime, starTimeliness } from './xuankong/rules';
 
 type Input = z.infer<typeof residentialInput>;
 type Source = Pick<Input, 'person' | 'orientation' | 'construction' | 'mode' | 'hourDunMode' | 'confirmJianXiang' | 'flow'>;
@@ -156,8 +158,9 @@ function buildAdvice(params: {
     );
     const luckyDirections = new Set(bazhaiData.mingPalaces.flatMap((mp) =>
       mp.palaces.filter((item) => item.luck === '吉').slice(0, 4).map((item) => item.direction)));
+    const evaluationYun = resolveXuankongEvaluationYun(xuanData?.flow?.year.year);
     for (const chart of xuanData?.charts ?? []) {
-      const yun = chart.period.yun;
+      const yun = evaluationYun ?? chart.period.yun;
       const overlaps = chart.palaces.filter((p) => luckyDirections.has(p.direction) &&
         hasResidentialSha(p, yun));
       if (overlaps.length) advice.push(
@@ -193,24 +196,25 @@ function buildAdvice(params: {
 }
 
 function hasResidentialSha(palace: XuanKongData['charts'][number]['palaces'][number], yun: number) {
-  return hasFiveSha(palace, { yun, flow: [palace.yearStar] }) ||
-    hasTwoSha(palace, { yun, ignoreNineYunNatal: true });
+  const flowStars = [palace.yearStar, palace.monthStar, palace.dayStar].filter((star): star is number => star !== undefined);
+  return hasFiveSha(palace, { yun, flow: flowStars }) ||
+    hasTwoSha(palace, { yun, flow: yun !== 9 ? flowStars : [], ignoreNineYunNatal: true });
 }
 
 function calculateData(source: Source) {
   const input = { ...(source.person ? { person: source.person } : {}), ...(source.orientation ? { orientation: source.orientation } : {}),
     ...(source.construction ? { construction: source.construction } : {}), ...(source.mode ? { mode: source.mode } : {}),
     ...(source.confirmJianXiang !== undefined ? { confirmJianXiang: source.confirmJianXiang } : {}), ...(source.flow ? { flow: source.flow } : {}), ...(source.hourDunMode ? { hourDunMode: source.hourDunMode } : {}) };
-  if (!input.person && !input.orientation) throw new Error('须提供居住人资料或住宅坐向。');
-  if (input.construction && !input.orientation) throw new Error('提供建造或起运年份时还需住宅坐向。');
-  if ((input.mode !== undefined || input.confirmJianXiang !== undefined || input.flow !== undefined) && (!input.construction || !input.orientation)) throw new Error('玄空起法或流年流月需要建造年份及住宅坐向。');
+  if (!input.person && !input.orientation) throw inputError('须提供居住人资料或住宅坐向。', 'input');
+  if (input.construction && !input.orientation) throw inputError('提供建造或起运年份时还需住宅坐向。', 'orientation');
+  if ((input.mode !== undefined || input.confirmJianXiang !== undefined || input.flow !== undefined) && (!input.construction || !input.orientation)) throw inputError('玄空起法或流年流月需要建造年份及住宅坐向。', 'construction');
   const orientation = input.orientation;
   const degree = orientation?.kind === 'degree' ? degreeToSitting(orientation.degree, orientation.reading) : undefined;
   const measurement = orientation?.kind === 'degree' ? measureSitDirection({ ...orientation, degree: degree! }) : null;
   const houses = orientation?.kind === 'mountain' ? [describeMountain(orientation.sitMountain)]
     : measurement?.candidates ?? [];
   const house = orientation?.kind === 'mountain' ? { kind: 'mountain' as const, sitMountain: orientation.sitMountain }
-    : orientation?.kind === 'degree' ? { kind: 'measurement' as const, reading: 'sit' as const, degree: degree!,
+    : orientation?.kind === 'degree' ? { kind: 'measurement' as const, reading: orientation.reading === 'door-to-interior' ? 'door-to-interior' as const : 'sit' as const, degree: degree!,
       ...(orientation.northReference !== undefined ? { northReference: orientation.northReference } : {}),
       ...(orientation.magneticDeclinationDegrees !== undefined ? { magneticDeclinationDegrees: orientation.magneticDeclinationDegrees } : {}),
       ...(orientation.uncertaintyDegrees !== undefined ? { uncertaintyDegrees: orientation.uncertaintyDegrees } : {}) } : undefined;
@@ -253,9 +257,10 @@ function buildResidentialPatternRelations(data: Calculation['data']): string {
     return '缺少居住人命卦、住宅坐向或建造年份之一，暂仅具备单层结果，待补齐双层资料后可输出八宅×玄空叠合制衡关系。';
   }
   const lines: string[] = [];
+  const evaluationYun = resolveXuankongEvaluationYun(data.xuankong?.flow?.year.year);
   for (const link of data.links) {
-    const yun = link.yun;
-    const header = `命卦${link.mingGua}${link.personYear === null ? '' : `（${link.personYear}年）`} × ${link.sitMountain}山${link.houseGua}宅（八宅${link.mingHouseMatch}｜玄空${yun}运${link.xuanFormation}）`;
+    const yun = evaluationYun ?? link.yun;
+    const header = `命卦${link.mingGua}${link.personYear === null ? '' : `（${link.personYear}年）`} × ${link.sitMountain}山${link.houseGua}宅（八宅${link.mingHouseMatch}｜玄空${link.yun}运${link.xuanFormation}${yun === link.yun ? '' : `，按${yun}运评估旺衰`}）`;
     const stackedGood: string[] = [];
     const conflicts: string[] = [];
     const fiveTwoSuppressions: string[] = [];
@@ -270,13 +275,12 @@ function buildResidentialPatternRelations(data: Calculation['data']): string {
       const shanGood = isGoodStarTime(starTimeliness(d.shanStar, yun));
       const xiangGood = isGoodStarTime(starTimeliness(d.xiangStar, yun));
       const xkGood = shanGood || xiangGood;
-      const pairKey = `${d.shanStar}${d.xiangStar}`;
-      const pair = DOUBLE_STAR_META[pairKey];
+      const { pair, hasFive, hasTwo, riskLabels } = evaluatePalaceFiveTwoSha(
+        { mountain: d.shanStar, water: d.xiangStar, year: d.yearStar },
+        yun,
+        'short',
+      );
       const shaPair = pair?.residentialLabel;
-      const palace = { mountain: d.shanStar, water: d.xiangStar };
-      const shaOptions = { yun, flow: [d.yearStar] };
-      const hasFive = hasFiveSha(palace, shaOptions);
-      const hasTwo = hasTwoSha(palace, shaOptions);
       const hasHardSha = hasFive || (hasTwo && yun !== 9) || Boolean(shaPair);
 
       const xkTags = [shanGood && `山${d.shanStar}`, xiangGood && `向${d.xiangStar}`].filter(Boolean).join('+');
@@ -301,14 +305,7 @@ function buildResidentialPatternRelations(data: Calculation['data']): string {
       }
 
       if (hasFive || (hasTwo && yun !== 9)) {
-        const starsText = [
-          d.shanStar === 5 && yun !== 5 ? '山五黄' : '',
-          d.xiangStar === 5 && yun !== 5 ? '向五黄' : '',
-          d.yearStar === 5 ? '年五黄' : '',
-          d.shanStar === 2 && yun !== 2 && yun !== 9 ? '山二黑' : '',
-          d.xiangStar === 2 && yun !== 2 && yun !== 9 ? '向二黑' : '',
-          d.yearStar === 2 && yun !== 9 ? '年二黑' : '',
-        ].filter(Boolean).join('+');
+        const starsText = riskLabels.join('+');
         const bazhaiState = !mingLucky && !houseLucky
           ? `叠八宅双凶（命${d.ming}/宅${d.house}）凶上加凶，宜静压设储物/卫浴、忌动土`
           : anyBazhaiLucky
@@ -339,20 +336,10 @@ function render(result: Calculation, question: string, options?: Input['prompt']
   const orientation = data.input.orientation;
   const directionInput = orientation?.kind === 'degree' ? `【输入与方位换算】\n原始读数${orientation.degree}°，来源${orientation.reading === 'facing' ? '住宅朝向' : orientation.reading === 'sit' ? '住宅坐山' : '大门朝屋内'}。${orientation.reading === 'facing' ? '八宅层使用加 180° 的坐山读数，再按北向基准修正。' : '该读数按坐山方向处理，并按北向基准修正。'}${!xuanResult && data.measurement?.warnings.length ? `\n${data.measurement.warnings.join('；')}` : ''}` : '';
   const schools = formatSchoolGuidance(options?.schools, schoolGuidance);
-  const residentialBazhaiFocus = (() => {
-    const out: string[] = [];
-    for (const link of data.links) {
-      for (const d of link.directions) {
-        if (d.ming === '生气' || d.house === '生气' || d.ming === '绝命' || d.house === '绝命') {
-          out.push(d.ming, d.house);
-        }
-      }
-    }
-    if (!out.length && (data.housePalaces.length || data.bazhai)) {
-      out.push('生气', '延年', '绝命');
-    }
-    return [...new Set(out)].slice(0, 3);
-  })();
+  const residentialBazhaiFocus = selectBazhaiFocusStars(data.links, {
+    limit: 3,
+    fallback: data.housePalaces.length || data.bazhai ? ['生气', '延年', '绝命'] : [],
+  });
   const residentialXkFocus = selectPalaceFocusStars(data.xuankong?.charts ?? [], 'residential');
   const classics = options?.includeClassics
     ? formatClassicExcerpts(
@@ -372,22 +359,18 @@ function render(result: Calculation, question: string, options?: Input['prompt']
         { showEmptyNote: true },
       )
     : '';
-  const stripSubNoise = (raw: string, stripRelations: boolean) => {
-    let cleaned = raw
-      .split(/【(?:任务与限制|限制与任务|问题)】/u)[0]
-      .replace(/\n{2,}【局势要点】[\s\S]*?(?=\n{2,}【|$)/gu, '');
-    if (stripRelations) {
-      cleaned = cleaned.replace(/\n{2,}【方位格局与理气制衡关系】[\s\S]*?(?=\n{2,}【|$)/gu, '');
-    }
-    return cleaned.trim();
+  const stripSubNoise = (raw: string, stripRelations: boolean, stripPatternEvidence = false) => {
+    const omittedHeaders = new Set(['【任务与限制】', '【限制与任务】', '【问题】', '【局势要点】']);
+    if (stripRelations) omittedHeaders.add('【方位格局与理气制衡关系】');
+    if (stripPatternEvidence) omittedHeaders.add('【格局证据】');
+    return renderPromptBlocks(parsePromptBlocks(raw).filter((block) => !omittedHeaders.has(block.header)));
   };
   const hasBothLayers = Boolean(bazhaiResult && xuanResult);
   const bazhaiSection = bazhaiResult
     ? stripSubNoise(bazhaiResult.prompt.text, hasBothLayers)
     : `【八宅宅卦】\n${palaceText.join('\n') || '缺少住宅坐向，未计算宅卦。'}\n未提供居住人命卦，不计算命宅适配。`;
   const xuanSection = xuanResult
-    ? stripSubNoise(xuanResult.prompt.text, hasBothLayers)
-        .replace(/\n{2,}【格局证据】[\s\S]*?(?=\n{2,}【|$)/gu, '')
+    ? stripSubNoise(xuanResult.prompt.text, hasBothLayers, true)
     : `【玄空】\n${data.input.construction ? '缺少住宅坐向，未排盘。' : '未提供建造或起运年份，未排盘。'}`;
   const xuanPatterns = data.xuankong?.charts.map((chart) => {
     const patterns = chart.combinations.flatMap(({ name, evidence }) => {
@@ -432,6 +415,6 @@ export function residential(input: Input) {
 }
 export function promptForSavedResidential(data: unknown, source: Source, question: string, options?: Input['prompt']) {
   const expected = calculateData(source);
-  if (!sameJsonValue(data, expected.data)) throw new Error('住宅风水结果与原始资料不一致。');
+  assertSavedSnapshotMatch(data, expected.data, '住宅风水结果与原始资料不一致。');
   return render(expected, question, options);
 }

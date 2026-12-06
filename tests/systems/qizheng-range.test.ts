@@ -125,7 +125,7 @@ test('客户端拒绝缺页、重复页、不同出生资料、错误分支或�
 });
 
 test('跨页圆周指标按末值连接，保留多次跨零范围', async () => {
-  const { mergeRangeMetric } = await import('../../src/core/qizheng-range-client');
+  const { mergeRangeMetric } = await import('../../src/core/range-metrics');
   const first = { first: 350, last: 370, min: 350, max: 370, circularPeriod: 360 };
   const second = { first: 10, last: 190, min: 10, max: 190, circularPeriod: 360 };
   const third = { first: 190, last: 380, min: 190, max: 380, circularPeriod: 360 };

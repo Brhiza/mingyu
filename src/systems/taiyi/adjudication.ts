@@ -12,8 +12,8 @@ function countProfile(count: number) {
   const units = count % 10;
   const missingThreePowers = [
     ...(count < 10 ? ['无天算'] : []),
-    ...(count === 0 || units > 0 && units < 5 ? ['无地算'] : []),
-    ...(units === 0 ? ['无人算'] : []),
+    ...(units < 5 ? ['无地算'] : []),
+    ...(units === 0 || units === 5 ? ['无人算'] : []),
   ];
   return {
     count,

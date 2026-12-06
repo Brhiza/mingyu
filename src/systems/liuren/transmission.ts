@@ -8,8 +8,8 @@ import type {
   LiurenLesson,
   LiurenTransmission,
 } from './types';
+import { getXunHead } from '../ganzhi-foundation';
 import { describeRelation, isBranchKe } from './plate';
-import { getXunHead } from './relations';
 
 const previousPosition = catalog.previousPosition;
 export function buildTransmissionNote(stage: LiurenTransmission['stage'], relation: string) {
@@ -55,7 +55,7 @@ export function isLiurenCardinalBranch(branch: string) {
 }
 
 function allCardinalTransmissions(branches: readonly string[]) {
-  return branches.length === 3 && branches.every(isLiurenCardinalBranch);
+  return branches.length === 3 && new Set(branches).size === 3 && branches.every(isLiurenCardinalBranch);
 }
 
 type Detector = LiurenGuaTiRule['detect'];
@@ -158,8 +158,6 @@ const REGISTERED_GUA_TI_RULES: LiurenGuaTiRule[] = (Object.keys(rules) as (keyof
   return { ...description, detect: condition ? compileCondition(condition) : detectors[id]! };
 });
 
-export const REGISTERED_LIUREN_GUA_TI_COUNT = REGISTERED_GUA_TI_RULES.length;
-
 /** 根据三传、四课及天将临地等可核对的条件标记课体。 */
 export function getLiurenGuaTiFacts(context: LiurenGuaTiContext): LiurenGuaTiFact[] {
   return REGISTERED_GUA_TI_RULES.flatMap((rule) => {
@@ -182,10 +180,6 @@ export function getLiurenGuaTiFacts(context: LiurenGuaTiContext): LiurenGuaTiFac
         ]
       : [];
   });
-}
-
-export function getLiurenTransmissionGuaTi(branches: string[]) {
-  return getLiurenGuaTiFacts({ transmissionBranches: branches }).map((fact) => fact.name);
 }
 
 export function buildTransmissionDetail(

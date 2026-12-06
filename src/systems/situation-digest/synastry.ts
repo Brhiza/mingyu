@@ -1,8 +1,9 @@
 import { getSynastryRelationshipOption, type SynastryRelationship } from '../focus-presets';
 import type { ParsedQuestionContext } from '../question-context';
-import focusPalaces from './synastry-palaces.json';
+import synastryCatalog from '../ziwei/data/independent-ziwei-synastry-catalog.json';
+const focusPalaces = synastryCatalog.RELATION_FOCUS_PALACES as Record<string, readonly string[]>;
 import { arrayField, digestFields } from './fields';
-import { normalizeDigestPalaceName } from './ziwei';
+import { normalizeZiweiPalaceName } from '../ziwei/index';
 import type { DigestRecord } from './types';
 
 type Pair<T> = { person1?: T; person2?: T };
@@ -53,7 +54,7 @@ export function digestZiweiSynastry(rec: DigestRecord, ctx: ParsedQuestionContex
   if (!evidence) return [`合盘场景：${label}；当前为紫微出生时段对比阶段，请先确认双方时辰候选。`];
   const focus = new Set(focusPalaces[rel] ?? ['命', '福德']);
   const overlays = (evidence.overlays ?? []).filter((item) => item.sourcePerson === 'person1'
-    && [item.sourcePalace, item.targetPalace].some((palace) => focus.has(normalizeDigestPalaceName(palace ?? '')))).slice(0, 3);
+    && [item.sourcePalace, item.targetPalace].some((palace) => focus.has(normalizeZiweiPalaceName(palace ?? '')))).slice(0, 3);
   const cross = evidence.crossMutagens?.length ?? 0;
   const lu = evidence.flyingBalance?.luPattern, ji = evidence.flyingBalance?.jiModulations ?? [];
   const breakdown = jiStatuses.flatMap(([status, name]) => {

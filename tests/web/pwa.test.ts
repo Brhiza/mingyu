@@ -11,7 +11,7 @@ import {
   shouldAllowAutoOfflineWarm,
   type PwaOfflineManifest,
 } from '../../src/lib/pwa.ts';
-import { OFFLINE_CARD_BACKS } from '../../src/web/offline-manifest-rules';
+import { OFFLINE_CARD_BACKS } from '../../src/lib/offline-manifest-rules';
 import { calculate } from '../../src/core.ts';
 import { parseQizhengPeriodShard, qizhengPeriodDataVersion } from '../../src/data/loaders/qizheng-period-data.ts';
 

@@ -8,7 +8,7 @@ import {
 } from '../bazi-ziwei-corroboration';
 import { getYearSixtyCycle } from '../ganzhi-foundation';
 import { getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
-import { getBeijingYear } from '../shared/fixed-offset-time';
+import { formatCivilDateTime, formatFixedTimezoneOffset, getBeijingYear } from '../shared/fixed-offset-time';
 import { parseQuestionContext } from '../question-context';
 import {
   evaluateHecanCorroborations,
@@ -19,7 +19,7 @@ import {
   buildEvidenceCard,
   buildMultiHecanTopicFocus,
   extractHecanAnchor,
-  extractNamedPromptBlock,
+  splitTopHeadingBlocks,
   SYSTEM_TERM_MAP,
 } from './evidence';
 import {
@@ -34,20 +34,6 @@ import {
 } from './meta';
 
 const timedSystems = new Set(copy.timedSystems);
-
-function formatSignedOffset(offsetHours: number): string {
-  const sign = offsetHours >= 0 ? '+' : '-';
-  const abs = Math.abs(offsetHours);
-  const whole = Math.floor(abs);
-  const mins = Math.round((abs - whole) * 60);
-  return `UTC${sign}${String(whole).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
-}
-
-function formatLocalStamp(timestamp: number, timezone: number): string {
-  const local = getCivilDateTimeAtFixedOffset(new Date(timestamp), timezone);
-  const pad2 = (n: number) => String(n).padStart(2, '0');
-  return `${local.year}-${pad2(local.month)}-${pad2(local.day)} ${pad2(local.hour)}:${pad2(local.minute)}:${pad2(local.second)}`;
-}
 
 function formatBirthSummary(person: HecanPersonMeta): string {
   if (person.birthSummaryLine) return person.birthSummaryLine;
@@ -100,9 +86,9 @@ function formatBaziZiweiAlignmentSection(
       ? `命宫${asStr(zwNatal.soulBranch)}(${zwMingStars})·${asStr(zwNatal.fiveElementsClass)}`
       : `紫微候选#${item.ziweiIndex}`;
 
-    const localStart = formatLocalStamp(item.startTimestamp, item.timezone);
-    const localEnd = formatLocalStamp(item.endTimestamp, item.timezone);
-    const tzLabel = formatSignedOffset(item.timezone);
+    const localStart = formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(item.startTimestamp), item.timezone)).replace('T', ' ');
+    const localEnd = formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(item.endTimestamp), item.timezone)).replace('T', ' ');
+    const tzLabel = `UTC${formatFixedTimezoneOffset(item.timezone)}`;
     return `- 交集段 ${idx}：[${localStart}, ${localEnd}) ${tzLabel}（UTC ${new Date(item.startTimestamp).toISOString()} 至 ${new Date(item.endTimestamp).toISOString()} 不含终点）｜八字段#${item.baziIndex}[${pillarStr || '-'}${pattern ? `·${pattern}` : ''}] ｜ 紫微候选#${item.ziweiIndex}[${zwSummary}]`;
   });
 
@@ -311,11 +297,15 @@ export function assembleFullHecanResult(params: {
 
   // 可选：典籍参考合并去重（仅显式开启 includeClassics === true 时注入）
   const includeClassics = options?.includeClassics === true;
-  const classicHeadings = [/^【典籍片段】$/u, /^【经典依据】$/u, /^【经典资料摘要】$/u];
+  const classicHeadingRe = /^【(?:典籍片段|经典依据|经典资料摘要)】$/u;
   const classicLines = includeClassics ? [...new Set(computedSystems.flatMap((id) => {
     const raw = computedMap[id]?.result.prompt?.text ?? '';
-    return classicHeadings.flatMap((heading) => extractNamedPromptBlock(raw, heading).split('\n'))
-      .map((line) => line.trim()).filter((line) => line && !line.startsWith('- 说明：'));
+    if (!raw) return [];
+    return splitTopHeadingBlocks(raw)
+      .filter((block) => block.header && classicHeadingRe.test(block.header))
+      .flatMap((block) => block.lines)
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith('- 说明：'));
   }))] : [];
   const classicsSection = !includeClassics ? '' : classicLines.length
     ? formatSections([{ title: '典籍参考', lines: classicLines.slice(0, 10) }]) : copy.emptyClassics;

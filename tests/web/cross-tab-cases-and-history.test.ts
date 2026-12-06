@@ -4,10 +4,8 @@ import { registerHooks } from 'node:module';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
-import {
-  ACTIVE_CASE_ID_STORAGE_KEY, COMPATIBILITY_RECORDS_STORAGE_KEY, DIVINATION_RECORDS_STORAGE_KEY,
-  MAX_PERSONAL_CASES, PERSONAL_CASES_STORAGE_KEY, createDefaultPersonalCase, encodeBackupPayload,
-} from '../../src/web/workspace/history-codec';
+import { ACTIVE_CASE_ID_STORAGE_KEY, COMPATIBILITY_RECORDS_STORAGE_KEY, DIVINATION_RECORDS_STORAGE_KEY, MAX_PERSONAL_CASES, PERSONAL_CASES_STORAGE_KEY, createDefaultPersonalCase } from '../../src/web/workspace/case-codec';
+import { encodeBackupPayload } from '../../src/web/workspace/workspace-migrations';
 import { HISTORY_META_STORE, HISTORY_RESULT_STORE } from '../../src/web/workspace/history-db';
 
 function setGlobal(t: TestContext, name: string, value: unknown) {
@@ -57,15 +55,17 @@ function memoryStorage(t: TestContext, beforeWrite = (_key: string) => {}) {
 
 test('selecting case A preserves a birth edit to case B committed by another tab', async (t) => {
   let saveFromOtherTab: (() => void) | undefined;
-  let deniedKey: string | undefined;
+  let blockRecencyWrite = false;
   const storage = memoryStorage(t, (key) => {
-    if (key === deniedKey) throw new DOMException('Storage full', 'QuotaExceededError');
+    if (key === PERSONAL_CASES_STORAGE_KEY && blockRecencyWrite) {
+      throw new DOMException('Storage full', 'QuotaExceededError');
+    }
     if (key !== ACTIVE_CASE_ID_STORAGE_KEY) return;
     const save = saveFromOtherTab;
     saveFromOtherTab = undefined;
     save?.();
   });
-  const { deletePersonalCase, loadPersonalCases, personalCaseRecencyKey, savePersonalCase, setActiveCaseId } =
+  const { deletePersonalCase, loadPersonalCases, savePersonalCase, setActiveCaseId } =
     await import('../../src/web/workspace/cases-store');
   const { buildLocalDataBackupAsync, importLocalDataBackupAsync } = await import('../../src/web/workspace/data-backup');
   const old = '2020-01-01T00:00:00.000Z';
@@ -80,78 +80,77 @@ test('selecting case A preserves a birth edit to case B committed by another tab
 
   const selected = setActiveCaseId('A');
   assert.ok(afterEdit);
-  assert.equal(storage.getItem(PERSONAL_CASES_STORAGE_KEY), afterEdit);
   assert.equal(storage.getItem(ACTIVE_CASE_ID_STORAGE_KEY), 'A');
   assert.equal(selected.updatedAt, old);
   assert.ok(selected.lastUsedAt && selected.lastUsedAt > old);
-  assert.equal(storage.getItem(personalCaseRecencyKey('A')), selected.lastUsedAt);
-  storage.setItem(personalCaseRecencyKey('B'), old);
   const cases = new Map(loadPersonalCases().map((person) => [person.id, person]));
   assert.equal(cases.get('A')?.lastUsedAt, selected.lastUsedAt);
   assert.deepEqual([cases.get('B')?.year, cases.get('B')?.month, cases.get('B')?.day], ['1994', '3', '17']);
   assert.equal(cases.get('B')?.lastUsedAt, cases.get('B')?.updatedAt);
 
   const backup = await buildLocalDataBackupAsync(storage);
-  assert.equal(Object.hasOwn(backup.items, personalCaseRecencyKey('A')), false);
   const exported = JSON.parse(backup.items[PERSONAL_CASES_STORAGE_KEY]!) as typeof first[];
   assert.equal(exported.find(({ id }) => id === 'A')?.lastUsedAt, selected.lastUsedAt);
   deletePersonalCase('A');
-  assert.equal(storage.getItem(personalCaseRecencyKey('A')), null);
   storage.clear();
-  assert.equal(storage.getItem(personalCaseRecencyKey('B')), null);
   assert.equal((await importLocalDataBackupAsync(JSON.stringify(backup), storage)).personalCasesAdded, 2);
   assert.equal(loadPersonalCases().find(({ id }) => id === 'A')?.lastUsedAt, selected.lastUsedAt);
 
   storage.setItem(PERSONAL_CASES_STORAGE_KEY, JSON.stringify([first]));
-  deniedKey = personalCaseRecencyKey('A');
+  blockRecencyWrite = true;
   assert.equal(setActiveCaseId('A').lastUsedAt, old);
   assert.equal(storage.getItem(ACTIVE_CASE_ID_STORAGE_KEY), 'A');
 });
 
 test('cross-tab case saves preserve both edits and a later deletion through stale array writes', async (t) => {
-  let fromOtherTab: (() => void) | undefined;
-  const storage = memoryStorage(t, (key) => {
-    if (key !== PERSONAL_CASES_STORAGE_KEY) return;
-    const write = fromOtherTab;
-    fromOtherTab = undefined;
-    write?.();
-  });
+  const storage = memoryStorage(t);
   const { deletePersonalCase, loadPersonalCases, savePersonalCase, togglePersonalCasePin } = await import('../../src/web/workspace/cases-store');
-  const { buildLocalDataBackup, importLocalDataBackup } = await import('../../src/web/workspace/data-backup');
+  const { buildLocalDataBackupAsync, importLocalDataBackupAsync } = await import('../../src/web/workspace/data-backup');
   const old = '2020-01-01T00:00:00.000Z';
   const first = createDefaultPersonalCase({ id: 'A', year: '1990', updatedAt: old });
   const second = createDefaultPersonalCase({ id: 'B', year: '1991', updatedAt: old });
   storage.setItem(PERSONAL_CASES_STORAGE_KEY, JSON.stringify([first, second]));
+  const interceptSecondRead = (run: () => void) => {
+    const getItem = storage.getItem;
+    let reads = 0;
+    const pause = t.mock.method(storage, 'getItem', (key: string) => {
+      if (key === PERSONAL_CASES_STORAGE_KEY && ++reads === 2) {
+        pause.mock.restore();
+        run();
+      }
+      return getItem(key);
+    });
+  };
 
-  fromOtherTab = () => savePersonalCase({ year: '1995' }, 'B');
+  interceptSecondRead(() => savePersonalCase({ year: '1995' }, 'B'));
   savePersonalCase({ year: '1996' }, 'A');
   const birthYears = (rows: Array<{ id: string; year: string }>) =>
     Object.fromEntries(rows.map(({ id, year }) => [id, year]));
   assert.deepEqual(birthYears(loadPersonalCases()), { A: '1996', B: '1995' });
-  const backup = buildLocalDataBackup(storage);
+  const backup = await buildLocalDataBackupAsync(storage);
   assert.deepEqual(Object.keys(backup.items), [PERSONAL_CASES_STORAGE_KEY]);
   assert.deepEqual(birthYears(JSON.parse(backup.items[PERSONAL_CASES_STORAGE_KEY]!)), { A: '1996', B: '1995' });
 
-  fromOtherTab = () => togglePersonalCasePin('B');
+  interceptSecondRead(() => togglePersonalCasePin('B'));
   savePersonalCase({ year: '1997' }, 'A');
   assert.equal(loadPersonalCases().find(({ id }) => id === 'B')?.pinned, true);
 
-  fromOtherTab = () => deletePersonalCase('B');
+  interceptSecondRead(() => deletePersonalCase('B'));
   savePersonalCase({ year: '1998' }, 'A');
   assert.deepEqual(birthYears(loadPersonalCases()), { A: '1998' });
-  const afterDeletion = buildLocalDataBackup(storage);
+  const afterDeletion = await buildLocalDataBackupAsync(storage);
   assert.deepEqual(birthYears(JSON.parse(afterDeletion.items[PERSONAL_CASES_STORAGE_KEY]!)), { A: '1998' });
 
-  assert.equal(importLocalDataBackup(JSON.stringify(backup), storage).personalCasesAdded, 1);
+  assert.equal((await importLocalDataBackupAsync(JSON.stringify(backup), storage)).personalCasesAdded, 1);
   assert.deepEqual(birthYears(loadPersonalCases()), { A: '1998', B: '1995' });
   storage.clear();
   assert.deepEqual(loadPersonalCases(), []);
 
-  fromOtherTab = () => savePersonalCase({ name: 'Second tab', year: '1991' });
+  interceptSecondRead(() => savePersonalCase({ name: 'Second tab', year: '1991' }));
   savePersonalCase({ name: 'First tab', year: '1990' });
   const names = (rows: Array<{ name: string }>) => rows.map(({ name }) => name).sort();
   assert.deepEqual(names(loadPersonalCases()), ['First tab', 'Second tab']);
-  assert.deepEqual(names(JSON.parse(buildLocalDataBackup(storage).items[PERSONAL_CASES_STORAGE_KEY]!)),
+  assert.deepEqual(names(JSON.parse((await buildLocalDataBackupAsync(storage)).items[PERSONAL_CASES_STORAGE_KEY]!)),
     ['First tab', 'Second tab']);
 });
 
@@ -171,17 +170,11 @@ test('an evicted per-case record stays removed when capacity becomes available a
   assert.equal(remaining.some(({ id }) => id === oldest.id), false);
 });
 
-test('concurrent saves into the last personal-case slot survive backup and restore', async (t) => {
-  let saveFromTabB: (() => void) | undefined;
-  const storage = memoryStorage(t, (key) => {
-    if (key !== PERSONAL_CASES_STORAGE_KEY) return;
-    const save = saveFromTabB;
-    saveFromTabB = undefined;
-    save?.();
-  });
-  const { deletePersonalCase, loadPersonalCases, mergeStoredPersonalCaseRows, personalCaseRecencyKey, savePersonalCase } =
+test('concurrent saves into the last personal-case slot survive backup, restore, and legacy 3-key migration', async (t) => {
+  const storage = memoryStorage(t);
+  const { deletePersonalCase, loadPersonalCases, readStoredPersonalCaseRows, savePersonalCase } =
     await import('../../src/web/workspace/cases-store');
-  const { buildLocalDataBackup, importLocalDataBackup } = await import('../../src/web/workspace/data-backup');
+  const { buildLocalDataBackupAsync, importLocalDataBackupAsync } = await import('../../src/web/workspace/data-backup');
   const baseTime = Date.parse('2020-01-01T00:00:00.000Z');
   const originals = Array.from({ length: MAX_PERSONAL_CASES - 1 }, (_, index) => {
     const time = new Date(baseTime + index).toISOString();
@@ -189,10 +182,18 @@ test('concurrent saves into the last personal-case slot survive backup and resto
   });
   const [pinned, recentlyUsed, oldestUnpinned] = originals;
   storage.setItem(PERSONAL_CASES_STORAGE_KEY, JSON.stringify(originals));
-  storage.setItem(personalCaseRecencyKey(recentlyUsed.id), '2021-01-01T00:00:00.000Z');
+  storage.setItem(`mingyu.v2.personalCaseRecency:${recentlyUsed.id}`, '2021-01-01T00:00:00.000Z');
 
   let tabB: ReturnType<typeof savePersonalCase> | undefined;
-  saveFromTabB = () => { tabB = savePersonalCase({ name: 'Tab B' }); };
+  const getItem = storage.getItem;
+  let reads = 0;
+  const pause = t.mock.method(storage, 'getItem', (key: string) => {
+    if (key === PERSONAL_CASES_STORAGE_KEY && ++reads === 2) {
+      pause.mock.restore();
+      tabB = savePersonalCase({ name: 'Tab B' });
+    }
+    return getItem(key);
+  });
   const tabA = savePersonalCase({ name: 'Tab A' });
   assert.ok(tabB);
   const ids = (rows: unknown[]) => rows.map((row) => (row as { id: string }).id);
@@ -202,43 +203,40 @@ test('concurrent saves into the last personal-case slot survive backup and resto
   assert.ok(expected.includes(recentlyUsed.id));
   assert.deepEqual(new Set(expected.slice(1, 3)), new Set([tabA.id, tabB.id]));
   assert.ok(!expected.includes(oldestUnpinned.id));
-  const backup = buildLocalDataBackup(storage);
+  assert.equal(storage.getItem(`mingyu.v2.personalCaseRecency:${recentlyUsed.id}`), null);
+
+  const backup = await buildLocalDataBackupAsync(storage);
   assert.deepEqual(ids(JSON.parse(backup.items[PERSONAL_CASES_STORAGE_KEY]!)), expected);
   assert.equal(deletePersonalCase(tabA.id).length, MAX_PERSONAL_CASES - 1);
 
   storage.clear();
-  const restored = importLocalDataBackup(JSON.stringify(backup), storage);
+  const restored = await importLocalDataBackupAsync(JSON.stringify(backup), storage);
   assert.equal(restored.personalCasesAdded, MAX_PERSONAL_CASES);
   assert.deepEqual(restored.failedItems, []);
   assert.deepEqual(ids(loadPersonalCases()), expected);
 
-  // Old backups could append the second tab's case after 200 other rows.
+  // One-time migration folds legacy per-case + recency keys into the single cases array and removes old keys.
   const oversized = JSON.stringify([tabA, ...originals, tabB]);
   storage.clear();
   storage.setItem(PERSONAL_CASES_STORAGE_KEY, JSON.stringify([tabA, ...originals]));
   storage.setItem(`mingyu.v2.personalCase:${tabB.id}`, JSON.stringify(tabB));
-  storage.setItem(personalCaseRecencyKey(recentlyUsed.id), '2021-01-01T00:00:00.000Z');
-  assert.deepEqual(ids(mergeStoredPersonalCaseRows([tabA, ...originals], storage)), expected);
+  storage.setItem(`mingyu.v2.personalCaseRecency:${recentlyUsed.id}`, '2021-01-01T00:00:00.000Z');
+  assert.deepEqual(ids(readStoredPersonalCaseRows(storage)), expected);
   assert.deepEqual(ids(loadPersonalCases()), expected);
-  assert.deepEqual(ids(JSON.parse(buildLocalDataBackup(storage).items[PERSONAL_CASES_STORAGE_KEY]!)), expected);
+  assert.equal(storage.getItem(`mingyu.v2.personalCase:${tabB.id}`), null);
+  assert.equal(storage.getItem(`mingyu.v2.personalCaseRecency:${recentlyUsed.id}`), null);
 
   storage.clear();
   storage.setItem(PERSONAL_CASES_STORAGE_KEY, JSON.stringify(originals));
-  storage.setItem(personalCaseRecencyKey(recentlyUsed.id), '2021-01-01T00:00:00.000Z');
-  const legacy = importLocalDataBackup(JSON.stringify(encodeBackupPayload({ [PERSONAL_CASES_STORAGE_KEY]: oversized })), storage);
+  storage.setItem(`mingyu.v2.personalCaseRecency:${recentlyUsed.id}`, '2021-01-01T00:00:00.000Z');
+  const legacy = await importLocalDataBackupAsync(JSON.stringify(encodeBackupPayload({ [PERSONAL_CASES_STORAGE_KEY]: oversized })), storage);
   assert.equal(legacy.personalCasesAdded, 1);
   assert.equal(legacy.personalCasesSkippedCapacity, 1);
   assert.deepEqual(new Set(ids(loadPersonalCases())), new Set([...originals.map(({ id }) => id), tabA.id]));
 });
 
-test('a concurrent save that loses the last slot rolls back only its own case', async (t) => {
-  let saveFromTabB: (() => void) | undefined;
-  const storage = memoryStorage(t, (key) => {
-    if (key !== PERSONAL_CASES_STORAGE_KEY) return;
-    const save = saveFromTabB;
-    saveFromTabB = undefined;
-    save?.();
-  });
+test('a concurrent save that loses the last slot preserves the winner cleanly in the single key', async (t) => {
+  const storage = memoryStorage(t);
   const { loadPersonalCases, savePersonalCase } = await import('../../src/web/workspace/cases-store');
   const originals = Array.from({ length: MAX_PERSONAL_CASES - 1 }, (_, index) =>
     createDefaultPersonalCase({ id: `pinned-${index}`, pinned: true, createdAt: '2020-01-01T00:00:00.000Z' }));
@@ -246,10 +244,16 @@ test('a concurrent save that loses the last slot rolls back only its own case', 
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2021-01-01T00:00:00.000Z') });
 
   let tabB: ReturnType<typeof savePersonalCase> | undefined;
-  saveFromTabB = () => {
-    t.mock.timers.tick(1);
-    tabB = savePersonalCase({ name: 'Tab B' });
-  };
+  const getItem = storage.getItem;
+  let reads = 0;
+  const pause = t.mock.method(storage, 'getItem', (key: string) => {
+    if (key === PERSONAL_CASES_STORAGE_KEY && ++reads === 2) {
+      pause.mock.restore();
+      t.mock.timers.tick(1);
+      tabB = savePersonalCase({ name: 'Tab B', pinned: true });
+    }
+    return getItem(key);
+  });
   assert.throws(() => savePersonalCase({ name: 'Tab A' }), {
     message: '档案已达上限，请取消置顶或删除一条档案后重试。',
   });
@@ -260,7 +264,7 @@ test('a concurrent save that loses the last slot rolls back only its own case', 
   assert.equal(cases.at(-1)?.id, tabB.id);
   const caseKeys = Array.from({ length: storage.length }, (_, index) => storage.key(index))
     .filter((key) => key?.startsWith('mingyu.v2.personalCase:'));
-  assert.deepEqual(caseKeys, [`mingyu.v2.personalCase:${tabB.id}`]);
+  assert.deepEqual(caseKeys, []);
   assert.ok(!storage.getItem(PERSONAL_CASES_STORAGE_KEY)?.includes('Tab A'));
 });
 
@@ -297,8 +301,6 @@ test('personal case mutations leave legacy cases intact after storage read failu
     assert.equal(storage.length, 1);
   }
 
-  faultKey = `mingyu.v2.personalCase:${originals[0].id}`;
-  assert.throws(() => savePersonalCase({}), readError);
   const enumerate = t.mock.method(storage, 'key', () => { throw cause; });
   assert.throws(() => savePersonalCase({}), readError);
   enumerate.mock.restore();
@@ -313,57 +315,58 @@ test('personal case mutations leave legacy cases intact after storage read failu
   assert.equal(storage.getItem(PERSONAL_CASES_STORAGE_KEY), '{}');
 });
 
-test('a capacity eviction aborts when another tab pins or edits its chosen case', async (t) => {
-  let concurrentEdit: (() => void) | undefined;
-  const storage = memoryStorage(t, (key) => {
-    if (key !== PERSONAL_CASES_STORAGE_KEY) return;
-    const edit = concurrentEdit;
-    concurrentEdit = undefined;
-    edit?.();
-  });
+test('a capacity eviction aborts when another tab pins or preserves a fresher peer edit over older unpinned records', async (t) => {
+  const storage = memoryStorage(t);
   const { loadPersonalCases, savePersonalCase, togglePersonalCasePin } = await import('../../src/web/workspace/cases-store');
   const old = '2020-01-01T00:00:00.000Z';
-  const pinned = Array.from({ length: MAX_PERSONAL_CASES - 1 }, (_, index) =>
+  const older = '2019-01-01T00:00:00.000Z';
+  const pinned = Array.from({ length: MAX_PERSONAL_CASES - 2 }, (_, index) =>
     createDefaultPersonalCase({ id: `pinned-${index}`, pinned: true, createdAt: old, updatedAt: old }));
+  const extraPinned = createDefaultPersonalCase({ id: 'pinned-extra', pinned: true, createdAt: old, updatedAt: old });
+  const oldest = createDefaultPersonalCase({ id: 'oldest', createdAt: older, updatedAt: older });
   const candidate = createDefaultPersonalCase({ id: 'X', createdAt: old, updatedAt: old });
   const capacityError = { message: '档案已达上限，请取消置顶或删除一条档案后重试。' };
-  for (const pin of [true, false]) {
-    storage.clear();
-    storage.setItem(PERSONAL_CASES_STORAGE_KEY, JSON.stringify([...pinned, candidate]));
-    const edit = () => {
-      if (pin) togglePersonalCasePin(candidate.id);
-      else savePersonalCase({ year: '1998' }, candidate.id);
-    };
-    if (pin) {
-      // The first tab read X to choose its eviction. Pin it before staging the deletion.
-      const key = 'mingyu.v2.personalCase:X';
-      let reads = 0;
-      const getItem = storage.getItem;
-      const pause = t.mock.method(storage, 'getItem', (currentKey: string) => {
-        if (currentKey === key && ++reads === 2) {
-          pause.mock.restore();
-          edit();
-        }
-        return getItem(currentKey);
-      });
-    } else {
-      concurrentEdit = edit;
+
+  // Case 1: peer pins the last unpinned record before commit -> CAS retry aborts on capacity.
+  storage.setItem(PERSONAL_CASES_STORAGE_KEY, JSON.stringify([...pinned, extraPinned, candidate]));
+  let reads = 0;
+  const getItem = storage.getItem;
+  const pausePin = t.mock.method(storage, 'getItem', (currentKey: string) => {
+    if (currentKey === PERSONAL_CASES_STORAGE_KEY && ++reads === 2) {
+      pausePin.mock.restore();
+      togglePersonalCasePin(candidate.id);
     }
-    assert.throws(() => savePersonalCase({ name: 'Tab A' }), capacityError);
-    const cases = loadPersonalCases();
-    assert.equal(cases.length, MAX_PERSONAL_CASES);
-    assert.equal(cases.find(({ id }) => id === candidate.id)?.pinned, pin);
-    assert.equal(cases.find(({ id }) => id === candidate.id)?.year, pin ? candidate.year : '1998');
-    assert.equal(cases.some(({ name }) => name === 'Tab A'), false);
-    const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
-    assert.deepEqual(keys.filter((key) => key?.startsWith('mingyu.v2.personalCase:')), ['mingyu.v2.personalCase:X']);
-  }
+    return getItem(currentKey);
+  });
+  assert.throws(() => savePersonalCase({ name: 'Tab A' }), capacityError);
+  let cases = loadPersonalCases();
+  assert.equal(cases.length, MAX_PERSONAL_CASES);
+  assert.equal(cases.find(({ id }) => id === candidate.id)?.pinned, true);
+  assert.equal(cases.some(({ name }) => name === 'Tab A'), false);
+
+  // Case 2: peer edits candidate making it newer -> CAS retry evicts the actually oldest unpinned record instead.
+  storage.clear();
+  storage.setItem(PERSONAL_CASES_STORAGE_KEY, JSON.stringify([...pinned, oldest, candidate]));
+  reads = 0;
+  const pauseEdit = t.mock.method(storage, 'getItem', (currentKey: string) => {
+    if (currentKey === PERSONAL_CASES_STORAGE_KEY && ++reads === 2) {
+      pauseEdit.mock.restore();
+      savePersonalCase({ year: '1998' }, candidate.id);
+    }
+    return getItem(currentKey);
+  });
+  const saved = savePersonalCase({ name: 'Tab A' });
+  cases = loadPersonalCases();
+  assert.equal(cases.length, MAX_PERSONAL_CASES);
+  assert.equal(cases.find(({ id }) => id === candidate.id)?.year, '1998');
+  assert.equal(cases.some(({ id }) => id === saved.id), true);
+  assert.equal(cases.some(({ id }) => id === oldest.id), false);
 });
 
 test('backup import rolls back its capacity eviction if another tab edits the candidate', async (t) => {
   const storage = memoryStorage(t);
   const { loadPersonalCases, savePersonalCase } = await import('../../src/web/workspace/cases-store');
-  const { importLocalDataBackup } = await import('../../src/web/workspace/data-backup');
+  const { importLocalDataBackupAsync } = await import('../../src/web/workspace/data-backup');
   const old = '2020-01-01T00:00:00.000Z';
   const pinned = Array.from({ length: MAX_PERSONAL_CASES - 1 }, (_, index) =>
     createDefaultPersonalCase({ id: `pinned-${index}`, pinned: true }));
@@ -381,7 +384,7 @@ test('backup import rolls back its capacity eviction if another tab edits the ca
     return getItem(key);
   });
 
-  const summary = importLocalDataBackup(JSON.stringify(backup), storage);
+  const summary = await importLocalDataBackupAsync(JSON.stringify(backup), storage);
 
   assert.equal(summary.personalCasesAdded, 0);
   assert.deepEqual(summary.failedItems, [PERSONAL_CASES_STORAGE_KEY]);
@@ -391,15 +394,13 @@ test('backup import rolls back its capacity eviction if another tab edits the ca
   assert.equal(cases.some(({ id }) => id === incoming.id), false);
 });
 
-for (const action of ['edit', 'pin', 'array-only edit'] as const) {
+for (const action of ['edit', 'pin'] as const) {
   test(`an in-flight case ${action} respects a peer delete`, async (t) => {
     const storage = memoryStorage(t);
     const { deletePersonalCase, loadPersonalCases, savePersonalCase, togglePersonalCasePin } =
       await import('../../src/web/workspace/cases-store');
     const person = savePersonalCase({ year: '1990' });
     if (action === 'pin') togglePersonalCasePin(person.id);
-    const caseKey = `mingyu.v2.personalCase:${person.id}`;
-    if (action === 'array-only edit') storage.removeItem(caseKey);
     const getItem = storage.getItem;
     let reads = 0;
     const pause = t.mock.method(storage, 'getItem', (key: string) => {
@@ -415,9 +416,7 @@ for (const action of ['edit', 'pin', 'array-only edit'] as const) {
       : savePersonalCase({ year: '1991' }, person.id), {
       message: '此档案已删除，无法保存原记录。可将当前资料另存为新档案。',
     });
-    const stored = JSON.parse(storage.getItem(caseKey)!);
     const listed = JSON.parse(storage.getItem(PERSONAL_CASES_STORAGE_KEY)!);
-    assert.equal(stored, null);
     assert.deepEqual(listed, []);
     assert.deepEqual(loadPersonalCases(), []);
   });
@@ -465,7 +464,7 @@ test('compatibility upsert, deletion and backup import preserve peer mutations',
   const storage = memoryStorage(t);
   const { deleteCompatibilityRecord, loadCompatibilityRecords, upsertCompatibilityRecord } =
     await import('../../src/web/workspace/cases-store');
-  const { buildLocalDataBackup, importLocalDataBackup } = await import('../../src/web/workspace/data-backup');
+  const { buildLocalDataBackupAsync, importLocalDataBackupAsync } = await import('../../src/web/workspace/data-backup');
   const savePair = (name: string, question?: string) =>
     upsertCompatibilityRecord({ name }, { name: 'Partner' }, { question });
   const deleted = savePair('Deleted');
@@ -503,10 +502,10 @@ test('compatibility upsert, deletion and backup import preserve peer mutations',
     [COMPATIBILITY_RECORDS_STORAGE_KEY]: JSON.stringify([edited, added]),
   });
   peerMutation = () => { deleteCompatibilityRecord(edited.id); };
-  const restored = importLocalDataBackup(JSON.stringify(backup), storage);
+  const restored = await importLocalDataBackupAsync(JSON.stringify(backup), storage);
   assert.equal(restored.compatibilityAdded, 1);
   assert.deepEqual(restored.failedItems, []);
-  const exported = JSON.parse(buildLocalDataBackup(storage).items[COMPATIBILITY_RECORDS_STORAGE_KEY]!) as Array<{ id: string }>;
+  const exported = JSON.parse((await buildLocalDataBackupAsync(storage)).items[COMPATIBILITY_RECORDS_STORAGE_KEY]!) as Array<{ id: string }>;
   assert.deepEqual(exported.map(({ id }) => id), [added.id]);
 });
 
@@ -547,52 +546,30 @@ function memoryHistoryDb(t: TestContext) {
   return metadata;
 }
 
-test('committed history saves and deletes preserve unrelated local originals when the mirror read fails', async (t) => {
+test('history saves and deletes migrate legacy local records once and operate solely on IndexedDB', async (t) => {
   const storage = memoryStorage(t);
   const database = memoryHistoryDb(t);
-  const { deleteDivinationRecord, saveDivinationRecord } = await import('../../src/web/workspace/cases-store');
+  const { deleteDivinationRecord, loadDivinationRecordResult, saveDivinationRecord } = await import('../../src/web/workspace/cases-store');
   const raw = JSON.stringify([{
     id: 'local-only', type: 'divination', method: 'tarot', question: '本地原盘',
     result: { data: { cards: ['世界'] } },
   }]);
   storage.setItem(DIVINATION_RECORDS_STORAGE_KEY, raw);
-  const getItem = storage.getItem.bind(storage);
   const entry = {
     id: 'db-only', method: 'tarot' as const, question: '数据库原盘',
     result: { data: { cards: ['星星'] } },
   };
-  let saving = true;
-  let readFaults = 0;
-  let corrupt = false;
-  storage.getItem = (key) => {
-    if (key === DIVINATION_RECORDS_STORAGE_KEY && (database.has(entry.id) && !Object.hasOwn(database.get(entry.id)!, 'tombstoned')) === saving) {
-      readFaults++;
-      if (corrupt) return '[';
-      throw new DOMException('Storage read failed', 'InvalidStateError');
-    }
-    return getItem(key);
-  };
+  assert.equal((await saveDivinationRecord(entry))?.id, 'db-only');
+  assert.equal(database.has('db-only'), true);
+  assert.equal(database.has('local-only'), true);
+  assert.equal(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY), null);
 
-  for (const invalidJson of [false, true]) {
-    entry.id = `db-only-${invalidJson}`;
-    corrupt = invalidJson;
-    saving = true;
-    readFaults = 0;
-    assert.equal((await saveDivinationRecord(entry))?.id, entry.id);
-    assert.equal(database.has(entry.id), true);
-    assert.ok(readFaults > 0);
-    assert.equal(getItem(DIVINATION_RECORDS_STORAGE_KEY), raw);
-
-    saving = false;
-    readFaults = 0;
-    assert.deepEqual((await deleteDivinationRecord(entry.id)).map(({ id }) => id), ['local-only']);
-    assert.equal(Object.hasOwn(database.get(entry.id)!, 'tombstoned'), true);
-    assert.ok(readFaults > 0);
-    assert.equal(getItem(DIVINATION_RECORDS_STORAGE_KEY), raw);
-  }
+  assert.deepEqual((await deleteDivinationRecord('db-only')).map(({ id }) => id), ['local-only']);
+  assert.equal(Object.hasOwn(database.get('db-only')!, 'tombstoned'), true);
+  assert.deepEqual(await loadDivinationRecordResult('local-only'), { data: { cards: ['世界'] } });
 });
 
-test('async history import rejects failed reads without overwriting local-only originals', async (t) => {
+test('async history import rejects unreadable or corrupt legacy local history before mutating IndexedDB', async (t) => {
   const storage = memoryStorage(t);
   const database = memoryHistoryDb(t);
   const { importLocalDataBackupAsync } = await import('../../src/web/workspace/data-backup');
@@ -606,31 +583,18 @@ test('async history import rejects failed reads without overwriting local-only o
   storage.setItem(DIVINATION_RECORDS_STORAGE_KEY, raw);
   const getItem = storage.getItem.bind(storage);
   const cause = new DOMException('Storage read failed', 'InvalidStateError');
-  let reads = 0;
-  let failAt = 1;
   storage.getItem = (key) => {
-    if (key === DIVINATION_RECORDS_STORAGE_KEY && ++reads === failAt) throw cause;
+    if (key === DIVINATION_RECORDS_STORAGE_KEY) throw cause;
     return getItem(key);
   };
 
-  await assert.rejects(importLocalDataBackupAsync(backup, storage), { message: /读取本地占卜历史失败/, cause });
+  await assert.rejects(importLocalDataBackupAsync(backup, storage), { message: /读取本地备份记录失败/, cause });
   assert.equal(database.has(incoming.id), false);
   assert.equal(getItem(DIVINATION_RECORDS_STORAGE_KEY), raw);
 
-  reads = 0;
-  const localOnlyStorage = { ...storage };
-  await assert.rejects(importLocalDataBackupAsync(backup, localOnlyStorage), { message: /读取本地占卜历史失败/, cause });
-  assert.equal(getItem(DIVINATION_RECORDS_STORAGE_KEY), raw);
-
-  reads = 0;
-  failAt = 2;
-  await assert.rejects(importLocalDataBackupAsync(backup, storage), { message: /读取本地占卜历史失败/, cause });
-  assert.equal(database.has(incoming.id), true);
-  assert.equal(database.has(record.id), false);
-  assert.equal(getItem(DIVINATION_RECORDS_STORAGE_KEY), raw);
-
+  storage.getItem = getItem;
   storage.setItem(DIVINATION_RECORDS_STORAGE_KEY, '[');
-  await assert.rejects(importLocalDataBackupAsync(backup, storage), /本地占卜历史数据损坏/);
+  await assert.rejects(importLocalDataBackupAsync(backup, storage), /读取本地备份记录失败/);
   assert.equal(getItem(DIVINATION_RECORDS_STORAGE_KEY), '[');
 
   storage.setItem(DIVINATION_RECORDS_STORAGE_KEY, raw);
@@ -648,51 +612,7 @@ test('async history import rejects failed reads without overwriting local-only o
   assert.equal(getItem(DIVINATION_RECORDS_STORAGE_KEY), raw);
 });
 
-test('history preserves an IndexedDB independent draw after a quota failure leaves newer local metadata behind', async (t) => {
-  let full = false;
-  const storage = memoryStorage(t, (key) => {
-    if (full && key === DIVINATION_RECORDS_STORAGE_KEY) throw new DOMException('full', 'QuotaExceededError');
-  });
-  const database = memoryHistoryDb(t);
-  const { ensureDivinationHistoryReady, importDivinationRecords, saveDivinationRecord } = await import('../../src/web/workspace/cases-store');
-  const { buildLocalDataBackupAsync } = await import('../../src/web/workspace/data-backup');
-  const original = { data: { cards: ['世界'] } };
-  const record = {
-    id: 'independent', type: 'divination' as const, method: 'tarot' as const, methodLabel: '塔罗',
-    question: '工作如何', inputJson: '{"question":"工作如何"}', result: original,
-    updatedAt: '2025-01-01T00:00:00.000Z', summaryTitle: '较旧的元数据',
-  };
-  assert.equal((await importDivinationRecords([{ ...record, result: undefined }], storage)).added, 1);
-  const local = { ...record, updatedAt: '2025-01-02T00:00:00.000Z', summaryTitle: '较新的本地元数据' };
-  storage.setItem(DIVINATION_RECORDS_STORAGE_KEY, JSON.stringify([local]));
-  full = true;
-  const imported = await importDivinationRecords([{ ...record, independentDraw: true }], storage);
-  assert.equal(imported.added, 1);
-  assert.equal(imported.failed, true);
-  assert.equal(database.get(record.id)?.independentDraw, true);
-  assert.equal(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY), JSON.stringify([local]));
-
-  const newer = { ...local, updatedAt: '2025-01-03T00:00:00.000Z' };
-  full = false;
-  storage.setItem(DIVINATION_RECORDS_STORAGE_KEY, JSON.stringify([newer]));
-  const [hydrated] = await ensureDivinationHistoryReady(true);
-  assert.equal(hydrated?.updatedAt, newer.updatedAt);
-  assert.equal(hydrated?.independentDraw, true);
-  const reimport = await importDivinationRecords([{ ...record, result: { data: { cards: ['星星'] } } }], storage);
-  assert.equal(reimport.added, 0);
-  const [exported] = JSON.parse((await buildLocalDataBackupAsync(storage)).items[DIVINATION_RECORDS_STORAGE_KEY]!);
-  assert.equal(exported.updatedAt, newer.updatedAt);
-  assert.equal(exported.summaryTitle, local.summaryTitle);
-  assert.equal(exported.independentDraw, true);
-  assert.deepEqual(exported.result, original);
-
-  await saveDivinationRecord({ ...record, id: 'ordinary' });
-  const saved = JSON.parse((await buildLocalDataBackupAsync(storage)).items[DIVINATION_RECORDS_STORAGE_KEY]!);
-  assert.equal(saved.length, 2);
-  assert.equal(saved.find((row: { id: string }) => row.id === record.id)?.independentDraw, true);
-});
-
-test('backup export falls back to IndexedDB only for policy-denied local history reads', async (t) => {
+test('backup export migrates local history once and falls back cleanly on SecurityError while rejecting non-policy read errors', async (t) => {
   const storage = memoryStorage(t);
   const database = memoryHistoryDb(t);
   const dbFactory = globalThis.indexedDB;
@@ -711,10 +631,10 @@ test('backup export falls back to IndexedDB only for policy-denied local history
   assert.ok(await saveDivinationRecord({ id: 'local-cast', method: 'tarot', question: '第一问', result: localResult }));
   globalThis.indexedDB = dbFactory;
   assert.ok(await saveDivinationRecord({ id: 'db-cast', method: 'tarot', question: '第二问', result: dbResult }));
-  assert.equal(database.has('local-cast'), false);
+  assert.equal(database.has('local-cast'), true);
   assert.equal(database.has('db-cast'), true);
+  assert.equal(getItem(DIVINATION_RECORDS_STORAGE_KEY), null);
 
-  const rawHistory = getItem(DIVINATION_RECORDS_STORAGE_KEY)!;
   const failure = { message: '读取本地备份记录失败，请检查浏览器存储状态后重试。' };
   for (const cause of [
     new Error('Storage read failed'),
@@ -734,10 +654,10 @@ test('backup export falls back to IndexedDB only for policy-denied local history
   ]) {
     readError = cause;
     const backup = await buildLocalDataBackupAsync();
-    const records = JSON.parse(backup.items[DIVINATION_RECORDS_STORAGE_KEY]!);
-    assert.equal(records.length, 1);
-    assert.equal(records[0].id, 'db-cast');
-    assert.deepEqual(records[0].result, dbResult);
+    const records = JSON.parse(backup.items[DIVINATION_RECORDS_STORAGE_KEY]!) as Array<{ id: string; result: unknown }>;
+    assert.deepEqual(Object.fromEntries(records.map(({ id, result }) => [id, result])), {
+      'local-cast': localResult, 'db-cast': dbResult,
+    });
   }
   await assert.rejects(downloadLocalDataBackupAsync(undefined, { localOnly: true }), failure);
   Object.defineProperty(globalThis, 'indexedDB', { value: undefined });
@@ -751,10 +671,10 @@ test('backup export falls back to IndexedDB only for policy-denied local history
     await assert.rejects(buildLocalDataBackupAsync(), failure);
     await assert.rejects(buildLocalDataBackupAsync(storage, { localOnly: true }), failure);
   }
-  storage.setItem(DIVINATION_RECORDS_STORAGE_KEY, rawHistory);
+  storage.removeItem(DIVINATION_RECORDS_STORAGE_KEY);
   const backup = await buildLocalDataBackupAsync();
-  const records = JSON.parse(backup.items[DIVINATION_RECORDS_STORAGE_KEY]!);
-  assert.deepEqual(Object.fromEntries(records.map(({ id, result }: { id: string; result: unknown }) => [id, result])), {
+  const records = JSON.parse(backup.items[DIVINATION_RECORDS_STORAGE_KEY]!) as Array<{ id: string; result: unknown }>;
+  assert.deepEqual(Object.fromEntries(records.map(({ id, result }) => [id, result])), {
     'local-cast': localResult, 'db-cast': dbResult,
   });
 });
@@ -764,7 +684,7 @@ test('backup export fails on unreadable or corrupt local cases, sessions and set
   memoryHistoryDb(t);
   const dbFactory = globalThis.indexedDB;
   const {
-    BACKUP_ARRAY_KEYS, BACKUP_SCALAR_KEYS, buildLocalDataBackup, buildLocalDataBackupAsync,
+    BACKUP_ARRAY_KEYS, BACKUP_SCALAR_KEYS, buildLocalDataBackupAsync,
   } = await import('../../src/web/workspace/data-backup');
   const getItem = storage.getItem.bind(storage);
   let unreadableKey = '';
@@ -776,7 +696,6 @@ test('backup export fails on unreadable or corrupt local cases, sessions and set
   const failure = { message: '读取本地备份记录失败，请检查浏览器存储状态后重试。', cause };
   for (const key of [...BACKUP_ARRAY_KEYS, ...BACKUP_SCALAR_KEYS]) {
     unreadableKey = key;
-    assert.throws(() => buildLocalDataBackup(storage), failure);
     await assert.rejects(buildLocalDataBackupAsync(storage), failure);
     await assert.rejects(buildLocalDataBackupAsync(storage, { localOnly: true }), failure);
   }
@@ -790,7 +709,6 @@ test('backup export fails on unreadable or corrupt local cases, sessions and set
   ]) {
     for (const corrupt of ['', '{', 'null']) {
       storage.setItem(key, corrupt);
-      assert.throws(() => buildLocalDataBackup(storage), /本地备份数据损坏/);
       await assert.rejects(buildLocalDataBackupAsync(storage), /本地备份数据损坏/);
       await assert.rejects(buildLocalDataBackupAsync(storage, { localOnly: true }), /本地备份数据损坏/);
     }
@@ -802,7 +720,6 @@ test('backup export fails on unreadable or corrupt local cases, sessions and set
   const denied = { ...failure, cause };
   storage.setItem(COMPATIBILITY_RECORDS_STORAGE_KEY, '[]');
   assert.deepEqual((await buildLocalDataBackupAsync()).items, { [COMPATIBILITY_RECORDS_STORAGE_KEY]: '[]' });
-  assert.throws(() => buildLocalDataBackup(storage), denied);
   await assert.rejects(buildLocalDataBackupAsync(storage, { localOnly: true }), denied);
   Object.defineProperty(globalThis, 'indexedDB', { value: undefined });
   await assert.rejects(buildLocalDataBackupAsync(), denied);
@@ -867,6 +784,7 @@ function reactHarness(t: TestContext) {
       useState, useEffect, useLayoutEffect: useEffect,
       useRef: <T>(current: T) => useState({ current })[0],
       useCallback: <T>(callback: T) => useState(() => callback)[0],
+      useSyncExternalStore: <T>(_subscribe: unknown, getSnapshot: () => T) => getSnapshot(),
     },
     render<T>(component: () => T) {
       cursor = 0;
@@ -904,7 +822,7 @@ test('backup import refreshes default chart, default divination method and setti
   const catalog = await import('../../src/app/workspace-catalog');
   const { useWorkspacePreferences } = await import('../../src/app/hooks/useWorkspacePreferences');
   const { SettingsModal } = await import('../../src/app/components/SettingsModal');
-  const { BACKUP_FORMAT_TAG, importLocalDataBackup } = await import('../../src/web/workspace/data-backup');
+  const { BACKUP_FORMAT_TAG, importLocalDataBackupAsync } = await import('../../src/web/workspace/data-backup');
   const rules = await import('../../src/web/web-settings');
   const initial = { ...catalog.DEFAULT_WORKSPACE_PREFERENCES, theme: 'jade' as const };
   catalog.saveWorkspacePreferences(initial);
@@ -926,7 +844,7 @@ test('backup import refreshes default chart, default divination method and setti
 
   const next = { ...initial, defaultChartFeature: 'ziwei', defaultDivinationFeature: 'tarot' };
   const importedRules = { prompt: { includeClassics: !rules.DEFAULT_GLOBAL_RULES.prompt.includeClassics } };
-  const backup = importLocalDataBackup(JSON.stringify({
+  const backup = await importLocalDataBackupAsync(JSON.stringify({
     format: BACKUP_FORMAT_TAG, schemaVersion: 1,
     items: {
       mingyu_workspace_preferences_v5: JSON.stringify(next),

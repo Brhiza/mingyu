@@ -1,9 +1,9 @@
 import {
   floorPlanImageId, readFloorPlanImageForBackup, saveFloorPlanImageBlob, type HouseProfile,
-} from '../../app/components/fengshui/fengshui-store';
+} from './fengshui-store';
 import { warnDev } from '../../lib/dev-log';
 import { createClientId } from '../../lib/client-id';
-import type { FloorPlanBackupImage } from './history-codec';
+import type { FloorPlanBackupImage } from './workspace-migrations';
 
 export const MAX_FLOOR_PLAN_IMAGE_BYTES = 50 * 1024 * 1024;
 const MAX_TOTAL_IMAGE_BYTES = 64 * 1024 * 1024;

@@ -69,7 +69,7 @@ test('5 大重点语言与任意语种按术数家族注入主流术语且不串
     currentTime: '2025-01-01T00:00:00Z',
     outputLanguage: 'en',
   })) as { prompt: { text: string } };
-  assert.ok(tarotEn.prompt.text.includes('Tarot/Lenormand'));
+  assert.ok(tarotEn.prompt.text.includes('Tarot (Upright/Reversed) and Lenormand'));
   assert.equal(tarotEn.prompt.text.includes('Day Master'), false, '塔罗英文提示词不得串入八字 Day Master');
   assert.equal(tarotEn.prompt.text.includes('Ten Gods'), false);
 
@@ -220,7 +220,7 @@ test('HTTP API、MCP Router 与 normalizer 支持 outputLanguage 及双语入口
     assert.equal(mcpCalc.isError, undefined);
     const mcpStructured = mcpCalc.structuredContent as { outputLanguage?: string; repromptToken: string; prompt: { text: string } };
     assert.equal(mcpStructured.outputLanguage, 'en');
-    assert.ok(mcpStructured.prompt.text.includes('Tarot/Lenormand'));
+    assert.ok(mcpStructured.prompt.text.includes('Tarot (Upright/Reversed) and Lenormand'));
 
     const mcpFollow = await client.callTool({
       name: 'reprompt',

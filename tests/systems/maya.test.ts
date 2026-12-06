@@ -2,7 +2,31 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculate, reprompt } from '../../src/core';
 import worker from '../../src/worker';
-import { calculateMayaData, GAP_KIN_LIST, GAP_KIN_SET } from '../../src/systems/maya';
+import { calculateMayaData, GAP_KIN_LIST, GAP_KIN_SET, renderMayaPrompt } from '../../src/systems/maya';
+
+test('Dreamspell 闰日出生按本命选用的替代日期换流年', () => {
+  const birthday = { year: 2024, month: 2, day: 29 };
+  const feb28 = { year: 2025, month: 2, day: 28 };
+  const mar01 = { year: 2025, month: 3, day: 1 };
+  const morning = calculateMayaData({ person1: { ...birthday, hour: 11 }, targetDate: feb28 });
+  const before = calculateMayaData({ person1: { ...birthday, hour: 12 }, targetDate: feb28 });
+  const after = calculateMayaData({ person1: { ...birthday, hour: 13 }, targetDate: mar01 });
+  assert.equal(morning.personalYear.personalYearKin, 236);
+  assert.equal(before.kin, 132);
+  assert.deepEqual(before.personalYear.anchorDate, { year: 2024, month: 3, day: 1 });
+  assert.equal(before.personalYear.personalYearKin, 132);
+  assert.deepEqual(after.personalYear.anchorDate, mar01);
+  assert.equal(after.personalYear.personalYearKin, 237);
+  assert.equal(after.personalYear.personalYearKin, after.dailyTransit.dayKin);
+  assert.match(renderMayaPrompt(after, '').text, /按三月一日换年/);
+
+  const unknown = calculateMayaData({ person1: birthday, targetDate: feb28 });
+  assert.deepEqual(unknown.personalYearCandidates?.map(({ timeOfDay, personalYear }) => [timeOfDay, personalYear.anchorDate, personalYear.personalYearKin]), [
+    ['before-noon', feb28, 236], ['from-noon', { year: 2024, month: 3, day: 1 }, 132],
+  ]);
+  const birthDay = calculateMayaData({ person1: { ...birthday, hour: 13 }, targetDate: birthday });
+  assert.equal(birthDay.personalYear.cycle.age, 0);
+});
 
 test('玛雅历：Dreamspell 黄金锚点、2/29 闰日不递增、无时间之日与 52 GAP', () => {
   assert.equal(GAP_KIN_LIST.length, 52);

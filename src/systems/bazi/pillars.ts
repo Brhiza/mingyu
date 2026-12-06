@@ -1,3 +1,4 @@
+import { inputError } from '../../core/domain-error-base';
 import tables from './data/pillars-tables.json';
 import { pillarPositions as keys } from './pillar-labels';
 import { SolarTime } from 'tyme4ts';
@@ -26,7 +27,7 @@ import {
 } from '../ganzhi-foundation';
 import type { StaticDatasetLoader } from '../../data/loaders/static-data';
 import { resolveBaziRules } from '../defaults';
-import { civilDayHour } from './civil-day-hour';
+import { civilDayHour } from '../shared/divination-clock';
 import { getMonthCommanderAt, type BaziCommanderMode } from './season';
 import { buildNatalFacts } from './natal-facts';
 import type { BaziPatternMode } from './pattern';
@@ -193,13 +194,13 @@ export function buildPillarFacts(names: PillarNames, earthRule?: EarthRule): Rec
 
 /** 解析出生钟表和四柱边界，可用于只需要干支的计算。 */
 export async function resolveBaziPillarClock(birth: BaziBirth, rules?: BaziRules) {
-  if (!Number.isInteger(birth.year) || birth.year < 1900 || birth.year > 2100) throw new Error('出生年份须在 1900 至 2100 之间。');
-  if (!birth.clock || !['exact', 'shichen'].includes(birth.clock.kind)) throw new Error('须提供明确时分秒或时辰。');
-  if (birth.clock.kind === 'shichen' && birth.timeStandard === 'true-solar') throw new Error('真太阳时须提供精确出生时分秒。');
+  if (!Number.isInteger(birth.year) || birth.year < 1900 || birth.year > 2100) throw inputError('出生年份须在 1900 至 2100 之间。');
+  if (!birth.clock || !['exact', 'shichen'].includes(birth.clock.kind)) throw inputError('须提供明确时分秒或时辰。');
+  if (birth.clock.kind === 'shichen' && birth.timeStandard === 'true-solar') throw inputError('真太阳时须提供精确出生时分秒。');
   let hour: number, minute: number, second: number;
   if (birth.clock.kind === 'exact') ({ hour, minute, second } = birth.clock);
   else {
-    if (!Number.isInteger(birth.clock.index) || !timePeriods[birth.clock.index]) throw new Error('出生时辰索引须在 0 至 12 之间。');
+    if (!Number.isInteger(birth.clock.index) || !timePeriods[birth.clock.index]) throw inputError('出生时辰索引须在 0 至 12 之间。');
     [hour, minute] = timePeriods[birth.clock.index]; second = 0;
   }
   const clock = { year: birth.year, month: birth.month, day: birth.day, hour, minute, second, calendar: birth.calendar, leapMonth: birth.leapMonth, timezone: birth.timezone, timeZoneId: birth.timeZoneId, applyChinaDst: birth.applyChinaDst, timeStandard: birth.timeStandard, longitude: birth.longitude };

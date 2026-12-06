@@ -1,3 +1,4 @@
+import { inputError } from '../../core/domain-error-base';
 import tables from './data/methods-data.json';
 import type { SolarDay } from 'tyme4ts';
 import { createLunarDateReader } from '../lunar-calendar';
@@ -34,11 +35,11 @@ function lunarDateParts(date: SolarDay) {
 }
 
 function assertIntegerRange(value: number, label: string, min: number, max: number): void {
-  if (!Number.isInteger(value) || value < min || value > max) throw new Error(`${label}必须是 ${min}-${max} 之间的整数。`);
+  if (!Number.isInteger(value) || value < min || value > max) throw inputError(`${label}必须是 ${min}-${max} 之间的整数。`, 'meihua');
 }
 
 function positiveSafeInteger(value: number | undefined, label: string): number {
-  if (!Number.isSafeInteger(value) || (value ?? 0) <= 0) throw new Error(`${label}必须提供安全范围内的正整数`);
+  if (!Number.isSafeInteger(value) || (value ?? 0) <= 0) throw inputError(`${label}必须提供安全范围内的正整数`, 'meihua');
   return value as number;
 }
 
@@ -96,7 +97,7 @@ export function resolveSoundMethod(soundCount: number, timeBranch: string): Meih
 function sum(values: number[], label: string): number {
   return values.reduce((total, value) => {
     const next = total + value;
-    if (!Number.isSafeInteger(next)) throw new Error(`${label}超出安全整数范围`);
+    if (!Number.isSafeInteger(next)) throw inputError(`${label}超出安全整数范围`, 'meihua');
     return next;
   }, 0);
 }
@@ -105,21 +106,21 @@ export function resolveCharacterMethod(settings: MeihuaSettings): MeihuaMethodRe
   const rawText = settings.characterText;
   const characterText = rawText === undefined ? undefined : rawText.trim();
   const textCharacters = characterText === undefined ? undefined : Array.from(characterText);
-  if (textCharacters && textCharacters.length === 0) throw new Error('字数起卦的文字不能为空');
+  if (textCharacters && textCharacters.length === 0) throw inputError('字数起卦的文字不能为空', 'meihua.characterText');
 
   const characterCount = positiveSafeInteger(
     settings.characterCount ?? textCharacters?.length ?? settings.characterStrokeCounts?.length,
     '字数起卦的字符数',
   );
-  if (characterCount > 100) throw new Error('字数起卦的字符数必须不超过100');
+  if (characterCount > 100) throw inputError('字数起卦的字符数必须不超过100', 'meihua.characterCount');
   if (textCharacters && textCharacters.length !== characterCount) {
-    throw new Error('字数起卦的 characterCount 必须与 characterText 的字符数一致');
+    throw inputError('字数起卦的 characterCount 必须与 characterText 的字符数一致', 'meihua.characterCount');
   }
   if (
     characterCount !== 1 &&
     (settings.characterLeftStrokes !== undefined || settings.characterRightStrokes !== undefined)
   ) {
-    throw new Error('左右分笔数只适用于单字起卦');
+    throw inputError('左右分笔数只适用于单字起卦', 'meihua');
   }
 
   const { characterTones: tones, characterStrokeCounts: strokeCounts } = settings;
@@ -131,8 +132,8 @@ export function resolveCharacterMethod(settings: MeihuaSettings): MeihuaMethodRe
   ];
   for (const { values, min, max, label, countLabel, verify } of measures) {
     if (values === undefined) continue;
-    if (values.length !== characterCount) throw new Error(`字数起卦的${countLabel}必须与字符数一致`);
-    if (characterCount < min || characterCount > max) throw new Error(`字数起卦仅支持${min}-${max}字输入${label}`);
+    if (values.length !== characterCount) throw inputError(`字数起卦的${countLabel}必须与字符数一致`, 'meihua');
+    if (characterCount < min || characterCount > max) throw inputError(`字数起卦仅支持${min}-${max}字输入${label}`, 'meihua');
     Array.from(values).forEach(verify);
   }
 
@@ -147,9 +148,9 @@ export function resolveCharacterMethod(settings: MeihuaSettings): MeihuaMethodRe
   } else if (characterCount <= 10) {
     const useStrokes = characterCount <= 3;
     const values = useStrokes ? strokeCounts : tones;
-    if (!values) throw new Error(useStrokes
+    if (!values) throw inputError(useStrokes
       ? '2-3字起卦必须提供 characterStrokeCounts 逐字笔画数'
-      : '4-10字起卦必须提供 characterTones 传统平上去入声数');
+      : '4-10字起卦必须提供 characterTones 传统平上去入声数', 'meihua');
     upperNumber = sum(values.slice(0, half), '字数起卦的上卦取数');
     lowerNumber = sum(values.slice(half), '字数起卦的下卦取数');
     characterRule = useStrokes ? tables.characterRules.strokes : tables.characterRules.tones;
@@ -181,7 +182,7 @@ export function resolveDirectionMethod(
 ): MeihuaMethodResult {
   const directionTrigramIndex = tables.DIRECTION_TRIGRAM_INDEX[direction];
   const objectTrigramIndex = tables.OBJECT_TRIGRAM_INDEX[objectType];
-  if (!directionTrigramIndex || !objectTrigramIndex) throw new Error('方位起卦必须提供有效的后天八卦方位和所见物类');
+  if (!directionTrigramIndex || !objectTrigramIndex) throw inputError('方位起卦必须提供有效的后天八卦方位和所见物类', 'meihua');
   const timeZhiIndex = branchIndices.get(timeBranch) ?? 0;
   if (timeZhiIndex <= 0) throw new Error('方位起卦无法识别起卦时辰');
   const totalWithTime = objectTrigramIndex + directionTrigramIndex + timeZhiIndex;

@@ -4,7 +4,7 @@ import { Select, toast } from '../../components/ui/index';
 import { activateWebAiProfile, getActiveWebAiProfileId, loadWebAiProfiles } from '../../web/web-ai';
 import type { InspirationContextMode, InspirationMethod } from '../../web/workspace/inspiration-library-data';
 import { DEFAULT_SUPPLEMENTARY_VALUES, formatSupplementaryAppendix } from '../../web/workspace/supplementary-info';
-import { loadStoredSingleReadings, removeStoredSingleReading, saveStoredSingleReading } from './single-reading-storage';
+import { loadStoredSingleReadings, removeStoredSingleReading, saveStoredSingleReading } from '../../web/workspace/single-reading-storage';
 import { readingLabels, type AiChatMessage, type ChartFollowUp } from './shared/AiReadingBlocks';
 import { ChartAiReadingPanel, type ChartReadingMemory } from './shared/ChartAiReadingPanel';
 import { PromptContextDrawer } from './shared/PromptContextDrawer';

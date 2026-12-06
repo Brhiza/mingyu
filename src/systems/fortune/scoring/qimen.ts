@@ -106,24 +106,14 @@ export function scoreQimen({ scope, qimen }: ScoringInput, state: ScoreState) {
     const detail = reference.pattern[kind];
     addFactor(fillTemplate(detail.label, { name }), impact, impact > 0 ? 'positive' : 'caution', detail.detail);
   };
-  if (goodPatternCount !== undefined && badPatternCount !== undefined) {
-    const centered = goodPatternCount - badPatternCount - profile.patternMean;
-    const balance = clampRange(centered * 0.9, -4, 4) * profile.pattern;
-    qimenDelta += balance;
-    if (good && centered >= 1.5) {
-      keywords.add(good);
-      addPattern(good, 'favorable', Math.round(Math.max(0.8, balance) * 10) / 10);
-    } else if (bad && centered <= -1.5) addPattern(bad, 'caution', Math.round(Math.min(-0.8, balance) * 10) / 10);
-  } else {
-    if (good) {
-      qimenDelta += 1.5 * profile.pattern;
-      keywords.add(good);
-      addPattern(good, 'legacyGood', 1.5);
-    }
-    if (bad) {
-      qimenDelta -= 1.5 * profile.pattern;
-      addPattern(bad, 'legacyBad', -1.5);
-    }
+  const centered = goodPatternCount - badPatternCount - profile.patternMean;
+  const balance = clampRange(centered * 0.9, -4, 4) * profile.pattern;
+  qimenDelta += balance;
+  if (good && centered >= 1.5) {
+    keywords.add(good);
+    addPattern(good, 'favorable', Math.round(Math.max(0.8, balance) * 10) / 10);
+  } else if (bad && centered <= -1.5) {
+    addPattern(bad, 'caution', Math.round(Math.min(-0.8, balance) * 10) / 10);
   }
 
   state.totalDelta += qimenDelta;

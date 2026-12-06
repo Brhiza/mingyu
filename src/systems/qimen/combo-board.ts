@@ -50,7 +50,7 @@ function indexHostGuestRelations(kind: GuestKind) {
   return pairs;
 }
 
-type DoorSeasonQiState = '旺' | '相' | '休' | '囚' | '废';
+type DoorSeasonQiState = '旺' | '相' | '休' | '囚' | '死';
 
 type StemPressureRule = {
   stemElement: string;
@@ -73,16 +73,17 @@ const starElements: Record<string, string> = ruleData.starElements;
 
 const branchElements: Record<string, string> = Object.fromEntries(branches.map((branch) => [branch, getBranchWuxing(branch)]));
 
+/** 八门月令旺相休囚死（与 evidence-state.ts 同口径：当令为旺、令生为相、生令为休、克令为囚、令克为死）。 */
 function getDoorSeasonQiState(
   doorElement: string,
   monthElement: string,
 ): DoorSeasonQiState | undefined {
   if (!doorElement || !monthElement) return undefined;
   if (doorElement === monthElement) return '旺';
-  if (isGenerating(doorElement, monthElement)) return '相';
-  if (isControlling(doorElement, monthElement)) return '休';
-  if (isControlling(monthElement, doorElement)) return '囚';
-  if (isGenerating(monthElement, doorElement)) return '废';
+  if (isGenerating(monthElement, doorElement)) return '相';
+  if (isGenerating(doorElement, monthElement)) return '休';
+  if (isControlling(doorElement, monthElement)) return '囚';
+  if (isControlling(monthElement, doorElement)) return '死';
   return undefined;
 }
 

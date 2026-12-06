@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildPillarFacts } from '../../src/systems/bazi/pillars';
 import { buildOrdinaryPattern } from '../../src/systems/bazi/pattern';
+import { buildNatalPatterns } from '../../src/systems/bazi/natal-analysis';
 import { buildPatternEvidence, formatPatternEvidence } from '../../src/systems/bazi/pattern-evidence';
 import { calculate } from '../../src/calculate.ts';
 
@@ -118,4 +119,30 @@ test('bazi-pattern-relations: 曲直专旺格识别食伤顺势泄秀协同关�
   const syn = res.data.chart!.usefulGod.tradeoffAnalysis?.synthesis || '';
   assert.equal(syn.includes('丁伤官'), false, '专旺格不可把丁火伤官误标为反向气机');
   assert.equal(syn.includes('丙食神'), false, '专旺格不可把丙火食神误标为反向气机');
+});
+
+test('从儿存在反证时可取成立的通用从势格', () => {
+  const { strength, conger, extreme, patternOverview } = buildNatalPatterns(from('庚子', '乙酉', '戊子', '癸亥'), '辛', 'standard');
+  assert.equal(strength.status, '极弱');
+  assert.equal(conger?.route, '月建食伤当权');
+  assert.equal(conger.status, '存在反证');
+  assert.equal(extreme?.competingStructure, false);
+  assert.equal(extreme?.status, '条件成立');
+  assert.equal(patternOverview.pattern, '从势格');
+});
+
+test('金会专旺允许食伤泄秀，并独立核验官杀和财星', () => {
+  const output = buildNatalPatterns(from('戊申', '壬戌', '辛酉', '戊子'), '戊', 'standard');
+  assert.equal(output.strength.status, '身强');
+  assert.deepEqual(output.strength.tendencies, { month: '扶身', root: '扶身', structure: '扶身' });
+  assert.equal(output.extreme?.specializedName, '从革格');
+  assert.equal(output.extreme?.status, '条件成立');
+  assert.equal(output.patternOverview.pattern, '专旺格');
+
+  const officer = buildNatalPatterns(from('戊申', '壬戌', '辛酉', '丙子'), '戊', 'standard');
+  assert.equal(officer.strength.status, '身强');
+  assert.equal(officer.extreme?.status, '存在反证');
+  const wealth = buildNatalPatterns(from('甲申', '壬戌', '辛酉', '乙未'), '戊', 'standard');
+  assert.equal(wealth.strength.status, '身强');
+  assert.equal(wealth.extreme?.status, '存在反证');
 });

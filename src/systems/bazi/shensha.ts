@@ -1,5 +1,6 @@
 import { pillarPositions as positions } from './pillar-labels';
 import tables from './data/shensha-tables.json';
+import specialPatternRules from './data/special-pattern-rules.json';
 import { GUO_YIN, LU_SHEN as lu, MONTH_TIAN_DE, SANHE_SHENSHA, tianyiBranches, wenchangBranch, YANG_REN_GUANDAI } from '../shared/shensha-tables';
 import { EARTHLY_BRANCHES, HEAVENLY_STEMS, TIAN_GAN_HE, type HeavenlyStem, getLifeStage, type EarthRule } from '../ganzhi-foundation';
 import type { BaziPillar, PillarName } from './pillars';
@@ -73,10 +74,13 @@ export function calculateBaziShensha(pillars: Pillars, gender?: 'male' | 'female
   if (!defaultWang) throw new Error('日干帝旺地支不可用。');
   const yangRenMode = options?.yangRenMode ?? 'all-stems';
   const isYangDay = stems.indexOf(pillars.day.gan) % 2 === 0;
+  const guandaiEarthRule = earthRule === 'follow-water' ? 'follow-water' : 'follow-fire';
   const wang = yangRenMode === 'yang-only'
     ? (isYangDay ? defaultWang : undefined)
     : yangRenMode === 'all-stems-guandai'
-      ? (isYangDay ? defaultWang : YANG_REN_GUANDAI[pillars.day.gan])
+      ? (isYangDay
+        ? defaultWang
+        : EARTHLY_BRANCHES.find((branch) => getLifeStage(pillars.day.gan, branch, { earthRule: guandaiEarthRule }) === '冠带'))
       : defaultWang;
   const kongWangMode = options?.kongWangMode ?? 'day';
   const kongWangPillars = kongWangMode === 'day-and-year' ? (['year', 'day'] as const) : (['day'] as const);
@@ -106,6 +110,14 @@ export function calculateBaziShensha(pillars: Pillars, gender?: 'male' | 'female
   };
   const season = tables.seasonalBranch.findIndex((item) => item.includes(pillars.month.zhi));
   if (season < 0) throw new Error('神煞月令地支无效。');
+  const deXiuRule = tables.deXiu.find(({ month }) => month.includes(pillars.month.zhi))!;
+  const deXiuPool = new Set(target
+    ? [...positions.map((p) => pillars[p].gan), target.gan]
+    : positions.map((p) => pillars[p].gan));
+  const hasDe = [...deXiuRule.de].some((stem) => deXiuPool.has(stem));
+  const matchedXiuPairs = deXiuRule.xiuPairs.filter((pair) => deXiuPool.has(pair[0]) && deXiuPool.has(pair[1]));
+  const deXiuActive = hasDe && matchedXiuPairs.length > 0;
+  const activeDeXiuStems = deXiuActive ? new Set([...deXiuRule.de, ...matchedXiuPairs.join('')]) : null;
   for (const position of target ? ['hour' as const] : positions) {
     const { zhi: branch, gan, ganZhi } = target ?? pillars[position];
     const add = (name: Name, targetKind: '干' | '支' | '柱', basis: Basis[]) => {
@@ -143,7 +155,8 @@ export function calculateBaziShensha(pillars: Pillars, gender?: 'male' | 'female
       const kind = stems.includes(target) ? '干' as const : '支' as const;
       add(name, kind, monthBranch(target, kind));
     }
-    add('天医', '支', monthBranch(offset(pillars.month.zhi, -1), '支')); add('血刃', '支', monthBranch(xueren[pillars.month.zhi], '支'));
+    add('天医', '支', monthBranch(offset(pillars.month.zhi, -1), '支'));
+    if (target || position !== 'month') add('血刃', '支', monthBranch(xueren[pillars.month.zhi], '支'));
     add('空亡', '支', kongWangPillars.flatMap((pillar) => pillars[pillar].voidBranches.includes(branch) ? [{ pillar, kind: '柱' as const, value: pillars[pillar].ganZhi, target: branch }] : []));
     const nayinElement = pillars.year.naYin.slice(-1);
     const nayinBasis = (targetBranch: string): Basis[] => position !== 'year' && targetBranch === branch ? [{ pillar: 'year', kind: '纳音', value: pillars.year.naYin, target: targetBranch }] : [];
@@ -165,8 +178,7 @@ export function calculateBaziShensha(pillars: Pillars, gender?: 'male' | 'female
       }
       add(rule.name, '支', basis);
     }
-    const deXiu = tables.deXiu.find(({ month }) => month.includes(pillars.month.zhi))!.stems;
-    add('德秀贵人', '干', deXiu.includes(gan) ? [{ pillar: 'month', kind: '支', value: pillars.month.zhi, target: gan }] : []);
+    add('德秀贵人', '干', activeDeXiuStems?.has(gan) ? [{ pillar: 'month', kind: '支', value: pillars.month.zhi, target: gan }] : []);
     const hongyanBasis: Basis[] = hongYanMode === 'year-and-day'
       ? (['year', 'day'] as const).flatMap((pillar) => hongyanTable[pillars[pillar].gan] === branch ? [{ pillar, kind: '干' as const, value: pillars[pillar].gan, target: branch }] : [])
       : dayStem(hongyanTable[pillars.day.gan]);
@@ -182,7 +194,7 @@ export function calculateBaziShensha(pillars: Pillars, gender?: 'male' | 'female
         add('铁扫帚', '支', yearBranch(tiesaoTarget, true));
       }
     }
-    if (!target && position === 'hour' && offset(pillars.day.zhi, 2) === branch) {
+    if (!target && position === 'hour' && (offset(pillars.day.zhi, 2) === branch || offset(pillars.day.zhi, -2) === branch)) {
       add('隔角煞', '支', [{ pillar: 'day', kind: '支', value: pillars.day.zhi, target: branch }]);
     }
     add('天罗地网', '支', basePillars.flatMap((pillar) => pillar !== position && net[pillars[pillar].zhi] === branch ? [{ pillar, kind: '支' as const, value: pillars[pillar].zhi, target: branch }] : []));
@@ -220,8 +232,10 @@ export function calculateBaziShensha(pillars: Pillars, gender?: 'male' | 'female
         break;
       }
     }
-    const pairs = tables.pairs;
-    if (pairs.includes(`${pillars.day.ganZhi} ${pillars.hour.ganZhi}`)) global.push({ name: '拱禄', basis: (['day', 'hour'] as const).map((pillar) => ({ pillar, kind: '柱', value: pillars[pillar].ganZhi, target: pillars[pillar].ganZhi })) });
+    const arch = specialPatternRules.GONG_LU_RULES.find(({ day, hour }) => day === pillars.day.ganZhi && hour === pillars.hour.ganZhi);
+    if (arch && arch.arched !== pillars.year.zhi && arch.arched !== pillars.month.zhi) {
+      global.push({ name: '拱禄', basis: (['day', 'hour'] as const).map((pillar) => ({ pillar, kind: '柱', value: pillars[pillar].ganZhi, target: pillars[pillar].ganZhi })) });
+    }
   }
   const included = gender ? [...names] : names.filter((name) => !genderDependent.has(name));
   const unavailable = gender ? [] : tables.genderDependent.map((name) => ({ name, reason: tables.genderRequired }));
@@ -245,16 +259,25 @@ export function formatBaziShenshaHits(value: ReturnType<typeof calculateBaziShen
 /** 仅合并起例、目标和柱位完全相同的命中项，不合并看似相同但来源不同的结果。 */
 export function partitionBaziShensha(values: ReturnType<typeof calculateBaziShensha>[]) {
   if (!values.length) throw new Error('神煞候选不能为空。');
-  const sharedKeys = (field: 'entries' | 'global') => {
-    const rest = values.slice(1).map((value) => new Set(value[field].map((item) => JSON.stringify(item))));
-    return new Set(values[0][field].map((item) => JSON.stringify(item)).filter((key) => rest.every((set) => set.has(key))));
+  const basisKey = (basis: readonly Basis[]) =>
+    basis.map((b) => `${b.pillar}\x1f${b.kind}\x1f${b.value}\x1f${b.target}`).join('\x1e');
+  const entryKey = (item: ReturnType<typeof calculateBaziShensha>['entries'][number]) =>
+    `${item.name}\x1d${item.position}\x1d${item.branch}\x1d${item.targetKind}\x1d${item.target}\x1d${basisKey(item.basis)}`;
+  const globalKey = (item: ReturnType<typeof calculateBaziShensha>['global'][number]) =>
+    `${item.name}\x1d${basisKey(item.basis)}`;
+  const keyedEntries = values.map((value) => value.entries.map((item) => [item, entryKey(item)] as const));
+  const keyedGlobal = values.map((value) => value.global.map((item) => [item, globalKey(item)] as const));
+  const sharedKeys = <T>(lists: ReadonlyArray<ReadonlyArray<readonly [T, string]>>) => {
+    const rest = lists.slice(1).map((list) => new Set(list.map(([, key]) => key)));
+    return new Set(lists[0].map(([, key]) => key).filter((key) => rest.every((set) => set.has(key))));
   };
-  const entries = sharedKeys('entries'), global = sharedKeys('global');
-  const pick = (value: typeof values[number], common: boolean) => ({ ...value,
-    entries: value.entries.filter((item) => entries.has(JSON.stringify(item)) === common),
-    global: value.global.filter((item) => global.has(JSON.stringify(item)) === common),
+  const commonEntries = sharedKeys(keyedEntries), commonGlobal = sharedKeys(keyedGlobal);
+  const pick = (index: number, common: boolean) => ({
+    ...values[index],
+    entries: keyedEntries[index].filter(([, key]) => commonEntries.has(key) === common).map(([item]) => item),
+    global: keyedGlobal[index].filter(([, key]) => commonGlobal.has(key) === common).map(([item]) => item),
   });
-  return { common: pick(values[0], true), differences: values.map((value) => pick(value, false)) };
+  return { common: pick(0, true), differences: values.map((_, index) => pick(index, false)) };
 }
 export function formatBaziShensha(value: ReturnType<typeof calculateBaziShensha>) {
   return `${formatBaziShenshaHits(value, true)}\n${value.rule}\n${value.limitation}`;

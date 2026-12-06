@@ -116,6 +116,17 @@ function stateEvidence(role: '体' | '用', state: string) {
   return { support: [], constraints: [] };
 }
 
+function mutualRelation(role: '体互' | '用互', element: string, originalElement: string) {
+  switch (relationOf(element, originalElement)) {
+    case '比和': return { label: `${role}与原体比和`, supports: true };
+    case '用生体': return { label: `${role}生原体`, supports: true };
+    case '体克用': return { label: `原体克${role}`, supports: true, constraint: `原体制约${role}可能伴随消耗` };
+    case '体生用': return { label: `原体生${role}`, supports: false, constraint: `原体生${role}而泄耗` };
+    case '用克体': return { label: `${role}克原体`, supports: false, constraint: `${role}克原体` };
+    default: return { label: `${role}与原体关系未定`, supports: false, constraint: `${role}与原体关系未定` };
+  }
+}
+
 function createStage(params: {
   stage: MeihuaEvidenceStageKey;
   label: string;
@@ -125,8 +136,13 @@ function createStage(params: {
   yong: { name: string; element: string };
   monthBranch: string;
   basis: string;
+  originalTi?: MeihuaData['tiGua'];
 }): MeihuaStageEvidence {
-  const relation = relationOf(params.yong.element, params.ti.element);
+  const mutual = params.originalTi && [
+    mutualRelation('体互', params.ti.element, params.originalTi.element),
+    mutualRelation('用互', params.yong.element, params.originalTi.element),
+  ];
+  const relation = mutual ? mutual.map(({ label }) => label).join('、') : relationOf(params.yong.element, params.ti.element);
   const relationItems = relationEvidence[relation] ?? unknownRelationEvidence;
   const tiState = getSeasonState(params.ti.element, params.monthBranch);
   const yongState = getSeasonState(params.yong.element, params.monthBranch);
@@ -142,23 +158,30 @@ function createStage(params: {
     ti: { ...params.ti, seasonState: tiState },
     yong: { ...params.yong, seasonState: yongState },
     relation,
-    support: [...relationItems.support, ...tiItems.support, ...yongItems.support],
-    constraints: [...relationItems.constraints, ...tiItems.constraints, ...yongItems.constraints],
+    support: mutual ? mutual.filter(({ supports }) => supports).map(({ label }) => label)
+      : [...relationItems.support, ...tiItems.support, ...yongItems.support],
+    constraints: mutual ? mutual.flatMap(({ constraint }) => constraint ? [constraint] : [])
+      : [...relationItems.constraints, ...tiItems.constraints, ...yongItems.constraints],
     basis: params.basis,
     promptText: '',
     sources: [
       '动爻所在经卦定体用规则',
       '主卦、互卦、变卦上下经卦五行',
+      ...(mutual ? ['《梅花易数·体用总诀》以体卦参看互卦生克'] : []),
       `月建${params.monthBranch}与五行旺相休囚死关系`,
     ],
     limitation: tables.factText.stageEvidence.limitation as MeihuaStageEvidence['limitation'],
   };
-  stage.promptText = `${formatStage(stage)}（体${tiState}、用${yongState}${params.stage === 'process' ? `；${stage.basis.replace(/。$/u, '')}` : ''}）${stage.status === '卦象资料缺失' ? '；卦象结构资料未记录' : ''}`;
+  const stateText = mutual
+    ? `体互月令${tiState}、用互月令${yongState}；${stage.basis.replace(/。$/u, '')}`
+    : `体${tiState}、用${yongState}`;
+  stage.promptText = `${formatStage(stage)}（${stateText}）${stage.status === '卦象资料缺失' ? '；卦象结构资料未记录' : ''}`;
   return stage;
 }
 
 function formatStage(stage: MeihuaStageEvidence) {
-  return `${stage.label}${stage.hexagram}：体卦${stage.ti.name}${stage.ti.element}，用卦${stage.yong.name}${stage.yong.element}，关系${stage.relation}`;
+  const [tiLabel, yongLabel] = stage.stage === 'process' ? ['体互', '用互'] : ['体卦', '用卦'];
+  return `${stage.label}${stage.hexagram}：${tiLabel}${stage.ti.name}${stage.ti.element}，${yongLabel}${stage.yong.name}${stage.yong.element}，关系${stage.relation}`;
 }
 
 export function buildHexagramStructureFacts(data: MeihuaData): MeihuaHexagramFact[] {
@@ -254,6 +277,7 @@ export function buildStages(data: MeihuaData, monthBranch: string) {
   const stage = (key: MeihuaEvidenceStageKey, hexagram: string, ti: MeihuaData['tiGua'], yong: MeihuaData['yongGua'],
     basis: string, hasHexagram = true) => createStage({
     stage: key, label: stageDefinitions[key].label, hexagram, ti, yong, monthBranch, basis,
+    originalTi: key === 'process' ? data.tiGua : undefined,
     hexagramFactKey: hasHexagram ? `meihua:hexagram:${key}` : null,
   });
   const stages = [stage('origin', data.originalName, data.tiGua, data.yongGua, tables.stages.origin.basis)];

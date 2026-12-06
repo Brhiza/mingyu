@@ -1,6 +1,5 @@
 import { pillarPositions as positions, pillarLabels as labels } from './pillar-labels';
-import tables from './data/pattern-evidence-tables.json';
-import { getTenStar } from '../ganzhi-foundation';
+import { getTenStar, KE_MAP, TIAN_GAN_CHONG, TIAN_GAN_HE, type HeavenlyStem, type Wuxing } from '../ganzhi-foundation';
 import type { BaziPillar, PillarName } from './pillars';
 import { ordinaryPatternRuleFromLabel, type summarizePattern } from './pattern';
 import { collectTraditionalRoots } from './strength';
@@ -8,26 +7,25 @@ import { buildPatternPaths } from './pattern-paths';
 import { decideOrdinaryPattern } from './pattern-decision';
 
 type Pillars = Record<PillarName, BaziPillar>;
-const pairs: Record<string, string> = tables.pairs;
-const clashes: Record<string, string> = tables.clashes;
-const controls: Record<string, string> = tables.controls;
 
 /** 透干可用性只供后续格局路径核验，不独自推导成败。 */
 export function buildPatternEvidence(pillars: Pillars, pattern: ReturnType<typeof summarizePattern>, commanderStem: string, strength?: string) {
   const harmonies = positions.flatMap((left, i) => positions.slice(i + 1).flatMap((right) => {
     const a = pillars[left].gan, b = pillars[right].gan;
-    if (pairs[a] !== b) return [];
-    const clashSources = positions.filter((position) => position !== left && position !== right && (pillars[position].gan === clashes[a] || pillars[position].gan === clashes[b]))
+    if (TIAN_GAN_HE[a as HeavenlyStem]?.partner !== b) return [];
+    const adjacent = positions[i + 1] === right;
+    const clashA = TIAN_GAN_CHONG[a as HeavenlyStem], clashB = TIAN_GAN_CHONG[b as HeavenlyStem];
+    const clashSources = positions.filter((position) => position !== left && position !== right && (pillars[position].gan === clashA || pillars[position].gan === clashB))
       .map((position) => ({ position, stem: pillars[position].gan }));
-    return [{ participants: [{ position: left, stem: a }, { position: right, stem: b }], adjacent: Math.abs(positions.indexOf(left) - positions.indexOf(right)) === 1,
-      clashSources, blocked: clashSources.length === 0 }];
+    return [{ participants: [{ position: left, stem: a }, { position: right, stem: b }], adjacent,
+      clashSources, blocked: adjacent && clashSources.length === 0 }];
   }));
   const roots = new Map<string, ReturnType<typeof collectTraditionalRoots>>();
   const rootsFor = (element: string) => { if (!roots.has(element)) roots.set(element, collectTraditionalRoots(pillars, element)); return roots.get(element)!; };
   const visible = positions.filter((position) => position !== 'day').map((position) => {
     const pillar = pillars[position], rootFacts = rootsFor(pillar.stemElement), effectiveRoots = rootFacts.filter((root) => root.actionable && root.kind !== '弱藏');
     const principal = pillars.month.hiddenStems[0].stem, principalElement = pillars.month.branchElement;
-    const monthControlled = position === 'month' && principal !== pillar.gan && controls[principalElement] === pillar.stemElement;
+    const monthControlled = position === 'month' && principal !== pillar.gan && KE_MAP[principalElement as Wuxing] === pillar.stemElement;
     const actionable = effectiveRoots.length > 0 && (!monthControlled || effectiveRoots.some((root) => root.kind === '本气'));
     const harmony = harmonies.filter((item) => item.participants.some((participant) => participant.position === position) && item.blocked);
     return { position, stem: pillar.gan, tenGod: pillar.tenGod, element: pillar.stemElement, rooted: rootFacts.length > 0,
@@ -46,7 +44,7 @@ export function buildPatternEvidence(pillars: Pillars, pattern: ReturnType<typeo
     limitation: '以上按月令取格、透干根气与制化路径直接裁定，终局喜忌并见用神层。' };
 }
 
-export function formatPatternEvidence(data: ReturnType<typeof buildPatternEvidence>) {
+export function formatPatternEvidence(data: ReturnType<typeof buildPatternEvidence>, includeLimitation = true) {
   const visible = data.visible.map((item) => `${labels[item.position]}${item.stem}${item.tenGod}（${item.rootType}${item.monthControlled ? `，受月支本气${item.controller}克` : ''}${item.harmony.length ? '，存在合绊' : ''}，${item.effective ? '可用' : item.harmony.length ? '合绊受阻' : item.monthControlled ? '受月令克制减力' : '无可用强根'}）`);
   const gate = data.monthGate ? `${data.monthGate.target}月令条件${data.monthGate.status}；月支藏干${data.monthGate.monthHiddenStems.join('、') || '无'}；司权${data.monthGate.commanderStem}${data.monthGate.commanderGod}${data.monthGate.commanderMatches ? '符合' : '不符'}。` : data.decision ? `${data.decision.target}月令条件${data.decision.monthGate}。` : '当前格局不适用普通格神月令门槛。';
   const formatPath = (path: ReturnType<typeof buildPatternPaths>[number]) => {
@@ -61,5 +59,6 @@ export function formatPatternEvidence(data: ReturnType<typeof buildPatternEviden
   };
   const paths = data.paths.map(formatPath);
   const decision = data.decision ? `普通格局条件模型：${data.decision.status}（${data.decision.reason}）；格神条件${data.decision.targetCondition}${data.decision.wealthBearing ? `；身承财条件${data.decision.wealthBearing === '满足' ? '满足' : '偏弱待扶'}` : ''}。${data.decision.breakers.map((item) => `${item.label}：${item.status}，救应${item.repairStatus}`).join('；')}\n` : '';
-  return `${gate}\n透干：${visible.join('；')}\n${paths.length ? `制化路径：${paths.join('；')}\n` : ''}${decision}${data.limitation}`;
+  const body = `${gate}\n透干：${visible.join('；')}\n${paths.length ? `制化路径：${paths.join('；')}\n` : ''}${decision}`;
+  return includeLimitation ? `${body}${data.limitation}` : body.trimEnd();
 }

@@ -88,8 +88,8 @@ export function analyzeLiurenBalance(data: BalanceInput) {
   const { residence, heavenNet, earthDayAhead, earthOpposite } = getLiurenNetRules(dayBranch, dayStem);
   const upperStem = data.fourLessons[0].upper, upperBranch = data.fourLessons[2].upper;
   const net = [
-    { name: '天罗', ruleId: undefined, uppers: [upperStem], target: heavenNet, condition: `${heavenNet}临${residence}前一辰` },
-    { name: '地网', uppers: [upperBranch], ...earthDayAhead, condition: `${earthDayAhead.target}临${dayBranch}前一辰` },
+    { name: '天罗', ruleId: undefined, uppers: [upperStem], target: heavenNet, condition: `${heavenNet}（${residence}前一辰）临${residence}` },
+    { name: '地网', uppers: [upperBranch], ...earthDayAhead, condition: `${earthDayAhead.target}（${dayBranch}前一辰）临${dayBranch}` },
     { name: '地网（天罗对冲）', uppers: [upperStem, upperBranch], ...earthOpposite, condition: `${earthOpposite.target}与天罗${heavenNet}对冲` },
   ];
   for (const { name, uppers, target, condition, ruleId } of net) {

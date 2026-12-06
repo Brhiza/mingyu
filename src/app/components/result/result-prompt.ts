@@ -2,6 +2,7 @@ import { methodLabels, type Method } from '../../../method-meta';
 import { formatFrameworkPromptBlock, generateChartFollowUps, recommendFrameworkForMethod } from '../../../router-model/chart-assistant';
 import { resolveAutoFrameworkForPrompt } from '../../../router-model/frameworks';
 import { mergeFrameworkIntoPrompt } from '../../../prompt/prompt-guidance';
+import { parsePromptDocument, prependSection, renderPromptDocument } from '../../../prompt/prompt-document';
 import { distillPromptForBrief, distillPromptForUser } from '../../../prompt/prompt-profile';
 import { splitPromptQuestion } from '../../../prompt/prompt-question';
 import { parseQuestionContext } from '../../../systems/question-context';
@@ -79,20 +80,17 @@ export function estimatePromptTokens(text: string): number {
   return Math.max(10, Math.round((cjk * 0.68 + other * 0.32) / 10) * 10);
 }
 
+export function stripDefaultResultQuestion(rawText: string): string {
+  const { body, questionSection } = splitPromptQuestion(rawText);
+  return questionSection.trim() === `【问题】\n${NO_RESULT_QUESTION}` ? body : rawText;
+}
+
 export function formatPromptForTier(rawText: string, tier: PromptDensityTier, questionDraft: string): string {
   if (!rawText) return '';
   const text = questionDraft.trim() ? rawText : splitPromptQuestion(rawText).body;
   return tier === 'brief'
     ? distillPromptForBrief(text)
     : distillPromptForUser(text, { includeClassics: tier === 'deep' });
-}
-
-function toRouterMethodId(method: Method): Parameters<typeof resolveAutoFrameworkForPrompt>[0] {
-  if (method === 'vedic' || method === 'human-design' || method === 'horary') return 'astrolabe';
-  if (method === 'suyao') return 'astrolabe-synastry';
-  if (method === 'maya') return 'bazi';
-  if (method === 'runes' || method === 'ziwei-cards' || method === 'yapai') return 'tarot';
-  return method as Parameters<typeof resolveAutoFrameworkForPrompt>[0];
 }
 
 export function transformResultPrompt(
@@ -105,21 +103,19 @@ export function transformResultPrompt(
   let text = formatPromptForTier(rawText, promptDensityTier, questionDraft ?? '');
   if (!text.trim()) return text;
   const { person, partner, mode, question } = currentCtx ?? {};
-  if (method !== 'maya' && (person?.timeReverseBirthRange || partner?.timeReverseBirthRange) &&
-      !text.includes('【逆推出生时间】')) {
+  if (method !== 'maya' && (person?.timeReverseBirthRange || partner?.timeReverseBirthRange)) {
     const note = mode === 'personal' && method === 'bazi'
       ? '八字采用逆推候选区间，请保留区间内的候选差异。'
       : mode === 'personal' && method === 'minglu'
         ? '八字采用逆推候选区间。其余需要时分的章节使用区间中点估算，宫位、运限等结论随实际出生时刻而变。'
         : '需要时分的盘面使用逆推候选区间中点估算，宫位、运限等结论随实际出生时刻而变。';
-    text = `【逆推出生时间】\n${note}\n\n${text}`;
+    text = renderPromptDocument(prependSection(parsePromptDocument(text), { header: '【逆推出生时间】', body: note }, { ifMissing: true }));
   }
   if (promptDensityTier === 'brief' || text.includes('【指定解读框架：')) return text;
 
   const activeQuestion = questionDraft ?? question ?? '';
-  const routerMethod = toRouterMethodId(method);
-  const recommended = recommendFrameworkForMethod(activeQuestion, routerMethod);
-  const frameworkId = resolveAutoFrameworkForPrompt(routerMethod, activeQuestion, recommended);
+  const recommended = recommendFrameworkForMethod(activeQuestion, method);
+  const frameworkId = resolveAutoFrameworkForPrompt(method, activeQuestion, recommended);
   if (!frameworkId || (mode === 'personal' && method === 'bazi-ziwei' && frameworkId === 'natal-panorama')) return text;
   const block = formatFrameworkPromptBlock(frameworkId);
   return block ? mergeFrameworkIntoPrompt(text, block) : text;
@@ -142,8 +138,7 @@ export function resolveResultQuestion(
   if (explicit) return explicit;
   const person = currentCtx?.person;
   if (person) return `${person.name || '当前命盘'} · ${formatCaseSummary(person)}`;
-  const title = hecanLabel ?? (methodLabels[method] ?? method)
-    .replace(/（(?:基础)?预览）/g, '').replace('住宅风水', '阳宅风水');
+  const title = hecanLabel ?? (methodLabels[method] ?? method);
   return `${title}综合解析`;
 }
 

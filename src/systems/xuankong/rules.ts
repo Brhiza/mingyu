@@ -5,6 +5,13 @@ import { monthFlyingStar, yearFlyingStar } from './flow';
 export const LUOSHU_GRID_ORDER = [4, 9, 2, 3, 5, 7, 8, 1, 6] as const;
 
 export const LUOSHU_DIR_BY_EARTH: Record<number, string> = tables.LUOSHU_DIR_BY_EARTH;
+export const EARTH_BY_LUOSHU_DIR: Record<string, number> = Object.fromEntries(
+  Object.entries(LUOSHU_DIR_BY_EARTH).map(([earth, dir]) => [dir, Number(earth)]),
+);
+
+export function xuankongCycleIndex(year: number): number {
+  return Math.floor((year - 1864) / 20);
+}
 
 export const TRIGRAM_BY_EARTH: Record<number, string> = tables.TRIGRAM_BY_EARTH;
 
@@ -18,7 +25,7 @@ type ZhengLingEntry = ZhengLingFields<number> | {
   detailed: ZhengLingFields<string>;
 };
 
-// 各运正神、零神、照神所落的洛书宫。五运前后十年寄艮坤，采用惯用表述。
+// 各运正神、零神、照神所落的洛书宫。照神采用三元玄空「零神先天位」口径（零神卦所居先天八卦方位对应的后天洛书宫）；五运前后十年寄艮坤。
 export const ZHENG_LING_TABLE: Readonly<Partial<Record<number, ZhengLingEntry>>> = tables.ZHENG_LING_TABLE;
 
 export function formatZhengLing(yun: number, detailed = false): ZhengLingFields<string> {
@@ -34,7 +41,7 @@ export function formatZhengLing(yun: number, detailed = false): ZhengLingFields<
   return {
     zheng: format(zheng, '宜收山忌见水'),
     ling: format(ling, '宜见水见门'),
-    zhao: format(zhao, yun === 1 ? '照神催官辅水' : '照神辅水'),
+    zhao: format(zhao, yun === 1 ? '零神先天位·照神催官辅水' : '零神先天位·照神辅水'),
   };
 }
 
@@ -119,6 +126,7 @@ export interface AnnualFengShuiSha {
     centerStar: number;
     starName: string;
     plate: number[];
+    yearPlate: ReturnType<typeof monthFlyingStar>['yearPlate'];
     fiveEarth: number;
     twoEarth: number;
     overlapAlerts: string[];
@@ -155,18 +163,22 @@ export function computeAnnualFengShuiSha(year: number): AnnualFengShuiSha {
   const suiPoPlace = BRANCH_TO_PLACE[oppBranch]!;
   const sanSha = resolveSanShaByBranch(yearBranch);
   const yearStarRes = yearFlyingStar(safeYear);
+  const currentYun = ((xuankongCycleIndex(safeYear) % 9) + 9) % 9 + 1;
 
   const annualPalaces = LUOSHU_GRID_ORDER.map((earth) => {
     const star = yearStarRes.plate[earth - 1]!;
     const meta = ANNUAL_STAR_EFFECT[star]!;
     const trigram = TRIGRAM_BY_EARTH[earth]!;
+    const tag = star === currentYun
+      ? (star === 9 ? '九紫当运·喜庆旺财' : `${meta.tag}（当运旺星）`)
+      : meta.tag;
     return {
       earth,
       direction: LUOSHU_DIR_BY_EARTH[earth]!,
       palaceName: trigram === '中' ? '中宫' : `${trigram}宫`,
       star,
       starName: NINE_STAR_SHORT[star] ?? `${star}`,
-      tag: meta.tag,
+      tag,
       tone: meta.tone,
       avoidDigging:
         meta.avoidDigging ||
@@ -183,7 +195,7 @@ export function computeAnnualFengShuiSha(year: number): AnnualFengShuiSha {
     const twoEarth = mStar.plate.indexOf(2) + 1;
     const overlapAlerts: string[] = [];
     for (const earth of LUOSHU_GRID_ORDER) {
-      const yStar = yearStarRes.plate[earth - 1]!;
+      const yStar = mStar.yearPlate.plate[earth - 1]!;
       const moStar = mStar.plate[earth - 1]!;
       const dir = LUOSHU_DIR_BY_EARTH[earth]!;
       if (yStar === 5 && moStar === 5) overlapAlerts.push(`${dir}双五黄叠煞`);
@@ -199,6 +211,7 @@ export function computeAnnualFengShuiSha(year: number): AnnualFengShuiSha {
       centerStar: mStar.centerStar,
       starName: mStar.starName ?? `${mStar.centerStar}`,
       plate: mStar.plate,
+      yearPlate: mStar.yearPlate,
       fiveEarth,
       twoEarth,
       overlapAlerts,
@@ -217,4 +230,34 @@ export function computeAnnualFengShuiSha(year: number): AnnualFengShuiSha {
     annualPalaces,
     monthlyPlates,
   };
+}
+
+/** 统一生成单宫五黄、二黑及双星凶煞标签与双星元数据，避免玄空与住宅各自拼装。 */
+export function evaluatePalaceFiveTwoSha(
+  stars: { mountain: number; water: number; year?: number; month?: number; day?: number },
+  yun: number,
+  style: 'short' | 'detailed',
+  options?: { ignoreNineYunNatal?: boolean },
+) {
+  const pair = DOUBLE_STAR_META[`${stars.mountain}${stars.water}`];
+  const hasFive = hasFiveSha(stars, { yun, flow: [stars.year, stars.month, stars.day] });
+  const hasTwo = hasTwoSha(stars, { yun, flow: [stars.year, stars.month], ignoreNineYunNatal: options?.ignoreNineYunNatal });
+  const riskLabels: string[] = [];
+  if (stars.mountain === 5 && yun !== 5) riskLabels.push(style === 'detailed' ? '山星五黄' : '山五黄');
+  if (stars.water === 5 && yun !== 5) riskLabels.push(style === 'detailed' ? '向星五黄' : '向五黄');
+  if (stars.year === 5) riskLabels.push(style === 'detailed' ? '流年五黄叠临' : '年五黄');
+  if (style === 'detailed') {
+    if (stars.month === 5) riskLabels.push('流月五黄叠临');
+    if (stars.day === 5) riskLabels.push('流日五黄叠临');
+    if (stars.mountain === 2 && yun !== 2) riskLabels.push(yun === 9 ? '山星二黑（九运进气仍防病符余气）' : '山星二黑');
+    if (stars.water === 2 && yun !== 2) riskLabels.push(yun === 9 ? '向星二黑（九运进气仍防病符余气）' : '向星二黑');
+    if (stars.year === 2) riskLabels.push('流年二黑叠临');
+    if (stars.month === 2) riskLabels.push('流月二黑叠临');
+    if (pair?.kind === 'bad') riskLabels.push(pair.label);
+  } else {
+    if (stars.mountain === 2 && yun !== 2 && yun !== 9) riskLabels.push('山二黑');
+    if (stars.water === 2 && yun !== 2 && yun !== 9) riskLabels.push('向二黑');
+    if (stars.year === 2 && yun !== 9) riskLabels.push('年二黑');
+  }
+  return { pair, hasFive, hasTwo, riskLabels };
 }

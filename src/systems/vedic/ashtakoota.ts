@@ -88,22 +88,24 @@ export function calcGrahaMaitri(rashi1: number, rashi2: number): number {
   return sum === -1 ? 0.5 : 0;
 }
 
+function lordFriendshipReasons(rashi1: number, rashi2: number, d9Rashi1?: number, d9Rashi2?: number) {
+  const reasons: string[] = [];
+  const add = (first: number, second: number, scope: string) => {
+    const { same, forward, reverse } = compareLords(first, second);
+    if (same) reasons.push(`${scope}同一宫主`);
+    else if (forward === 1 && reverse === 1) reasons.push(`${scope}宫主互为自然友星`);
+  };
+  add(rashi1, rashi2, '月亮星座');
+  if (d9Rashi1 !== undefined && d9Rashi2 !== undefined) add(d9Rashi1, d9Rashi2, '月亮九分盘星座');
+  return reasons;
+}
+
 export function calcBhakoot(rashi1: number, rashi2: number, d9Rashi1?: number, d9Rashi2?: number) {
   const rel1to2 = (rashi2 - rashi1 + 12) % 12 + 1;
   const rel2to1 = (rashi1 - rashi2 + 12) % 12 + 1;
   const pairMin = Math.min(rel1to2, rel2to1);
   const doshaType = pairMin === 2 ? '2-12' : pairMin === 5 ? '5-9' : pairMin === 6 ? '6-8' : 'none';
-  const cancellationReasons: string[] = [];
-  if (doshaType !== 'none') {
-    const lords = compareLords(rashi1, rashi2);
-    if (lords.same) cancellationReasons.push('月亮星座同一宫主');
-    else if (lords.forward === 1 && lords.reverse === 1) cancellationReasons.push('月亮星座宫主互为自然友星');
-    if (d9Rashi1 !== undefined && d9Rashi2 !== undefined) {
-      const d9 = compareLords(d9Rashi1, d9Rashi2);
-      if (d9.same) cancellationReasons.push('月亮九分盘星座同一宫主');
-      else if (d9.forward === 1 && d9.reverse === 1) cancellationReasons.push('月亮九分盘星座宫主互为自然友星');
-    }
-  }
+  const cancellationReasons = doshaType === 'none' ? [] : lordFriendshipReasons(rashi1, rashi2, d9Rashi1, d9Rashi2);
 
   return {
     rel1to2, rel2to1, doshaType, score: doshaType === 'none' ? 7 : 0,
@@ -191,7 +193,8 @@ export function calculateAshtakoota(
   ];
   const warnings: string[] = [];
   if (scores.gana <= 1) {
-    if (grahaMaitri >= 4 && tara.score === 3) cancellationReasons.push('性情煞豁免：宫主友谊至少四分且月宿距离双向得吉');
+    const reasons = lordFriendshipReasons(r1, r2, p1.d9RashiIndex, p2.d9RashiIndex);
+    if (reasons.length) cancellationReasons.push(...reasons.map((reason) => `性情煞豁免：${reason}`));
     else warnings.push('月宿性情煞未获豁免。');
   }
   if (bhakoot.doshaType !== 'none' && !bhakoot.cancelled) warnings.push(`月座宫距 ${bhakoot.doshaType} 煞未获豁免。`);

@@ -10,7 +10,7 @@ import {
   readTodayDailyHexagram,
   writeTodayDailyHexagram,
   type SavedDailyHexagramRecord,
-} from './fortune-storage';
+} from '../../../web/workspace/fortune-storage';
 
 export interface DailyHexagramCardProps {
   todayStr: string;

@@ -40,6 +40,24 @@ test('半开端点、内部采样点和不足一毫秒的周期末事件', () =>
   assert.ok(ingress); assert.equal(ingress.utcTimestamp, start + hour - 1000);
 });
 
+test('毫秒级子区间按精确吊照求根归属，事件仍显示整秒', () => {
+  const crossing = start + 750;
+  const sample = (timestamp: number, names: readonly string[]) => names.map((name) => ({
+    name, longitude: name === '太阴' ? 10 + (timestamp - crossing) / hour : 200,
+  }));
+  const scanInterval = (from: number, to: number, target: { longitude: number; sample?: typeof sample } = { longitude: 10, sample }) => scanPeriodEvents({
+    startUtcMs: start, endUtcMs: start + hour, intervals: [{ startUtcMs: start + from, endUtcMs: start + to }],
+    timezone: 0, mode: 'daily', natalStars: [{ name: '太阳', longitude: target.longitude }], palaces, sample: target.sample,
+  }).events.filter(({ kind, movingStar, aspectType }) => kind === '精确吊照' && movingStar === '太阴' && aspectType === '同宫');
+  assert.deepEqual(scanInterval(500, hour).map(({ utcTimestamp }) => utcTimestamp), [start]);
+  assert.deepEqual(scanInterval(0, 750), []);
+  assert.deepEqual(scanInterval(750, 1000).map(({ utcTimestamp }) => utcTimestamp), [start]);
+  assert.deepEqual(scanInterval(751, 1000), []);
+  const [realMoon] = sampleLongitudes(crossing, ['太阴']);
+  assert.deepEqual(scanInterval(500, 1000, realMoon).map(({ utcTimestamp }) => utcTimestamp), [start]);
+  assert.deepEqual(scanInterval(0, 500, realMoon), []);
+});
+
 test('停逆附近同段内两次吊照和两次换宫均保留', () => {
   const crossing = scan(12, (t) => 30.1 - 0.01 * (t - 6) ** 2, [{ name: '本命星', longitude: 29.9 }], 'monthly');
   const own = crossing.events.filter((event) => event.movingStar === '太阳');

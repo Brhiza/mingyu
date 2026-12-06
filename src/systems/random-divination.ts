@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import { randomDivinationInput } from '../schemas/divination';
+import { inputError } from '../core/domain-error-base';
 import { enabledRandomDivinationMethods, randomDivinationLabels, randomDivinationMethods } from '../core/random-methods';
 import type { RuntimeContext } from '../core/runtime-context';
 import { randomContext } from './random';
+import { BEIJING_TIMEZONE_HOURS, HOUR_MS, parseIsoTimestamp } from './shared/fixed-offset-time';
 
 type Input = z.infer<typeof randomDivinationInput>;
 export type RandomDivinationMethod = typeof randomDivinationMethods[number];
@@ -45,15 +47,15 @@ export function randomDivinationSchema(enabled: readonly string[]) {
 export function randomCandidates(input: Input, context?: RuntimeContext) {
   const enabled = context?.enabledMethods;
   if (input.methods && enabled && input.methods.some((method) => !enabled.includes(method))) {
-    throw new Error('候选术数包含当前服务未启用的方法。');
+    throw inputError('候选术数包含当前服务未启用的方法。', 'methods');
   }
   const candidates = input.methods ?? enabledRandomDivinationMethods(enabled);
-  if (!candidates.length) throw new Error('当前服务没有启用可供随机选择的术数。');
+  if (!candidates.length) throw inputError('当前服务没有启用可供随机选择的术数。', 'methods');
   return candidates;
 }
 
 export function randomTaiyiYear(currentTime: string) {
-  return new Date(Date.parse(currentTime) + 8 * 3_600_000).getUTCFullYear();
+  return new Date(parseIsoTimestamp(currentTime) + BEIJING_TIMEZONE_HOURS * HOUR_MS).getUTCFullYear();
 }
 
 export async function randomDivination(input: Input, currentTime: string, context: RuntimeContext | undefined, executeRaw: RandomDivinationExecutor, randomSource?: () => number): Promise<RandomResult> {

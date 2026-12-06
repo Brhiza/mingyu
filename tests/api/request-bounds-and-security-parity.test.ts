@@ -13,7 +13,7 @@ import { inputSchemas, methodIds } from '../../src/schemas/index';
 import { normalizeAgentToolInput } from '../../src/core/tool-input-normalizer';
 import {
   ACTIVE_CASE_ID_STORAGE_KEY, createDefaultPersonalCase, PERSONAL_CASES_STORAGE_KEY,
-} from '../../src/web/workspace/history-codec';
+} from '../../src/web/workspace/case-codec';
 import { runAgentTurn } from '../../src/web/web-agent';
 import { GLOBAL_RULES_STORAGE_KEY } from '../../src/web/web-settings';
 import worker from '../../src/worker';

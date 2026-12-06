@@ -1,10 +1,10 @@
-import { z } from 'zod';
-import { inputSchemas, methodPromptSchema, type Method } from '../schemas/index';
+import { inputSchemas, type Method } from '../schemas/index';
+import type { SynastryRelationship } from '../systems/focus-presets';
 import { normalizeOutputLanguage } from './output-language';
-import { NON_CLASSICS_METHODS } from '../method-registry';
+import { isPlainRecord, normalizationError, normalizeBirthAt } from './clock-parser';
 import {
-  dualBirthFields, isPlainRecord, mergeDualPersonBirth, normalizationError, normalizeBirthAt, normalizeDatePerson, parseLooseBirth, type BirthShape,
-} from './birth-input';
+  dualBirthFields, mergeDualPersonBirth, normalizeDatePerson, parseLooseBirth, type BirthShape,
+} from './birth-shape-adapter';
 
 export interface NormalizeToolInputOptions {
   defaultLongitude?: number;
@@ -28,14 +28,14 @@ const relationshipAliases = {
   siblings: ['siblings', 'sibling', '兄弟姐妹', '手足', '同胞', '同胞手足'],
   mentor: ['mentor', 'teacher', 'student', '师生', '导师', '老师', '学生', '师徒', '导学', '师生导学'],
   inlaws: ['inlaws', 'in-laws', '姻亲', '婆媳', '公婆', '岳父母', '岳父', '岳母', '亲家', '姻亲长辈'],
-};
-function normalizeAlias(value: unknown, aliases: Record<string, string[]>): unknown {
+} satisfies Record<SynastryRelationship, readonly string[]>;
+function normalizeAlias(value: unknown, aliases: Record<string, readonly string[]>): unknown {
   if (typeof value !== 'string') return value;
   const key = value.trim().toLowerCase();
   return Object.entries(aliases).find(([, names]) => names.includes(key))?.[0] ?? value;
 }
 
-export function normalizeGenderValue(value: unknown): 'male' | 'female' | unknown {
+function normalizeGenderValue(value: unknown): 'male' | 'female' | unknown {
   return normalizeAlias(value, genderAliases);
 }
 
@@ -100,9 +100,7 @@ function normalizePair(
       case 'suyao':
       case 'maya': {
         if (!(key in next)) break;
-        const normalized = normalizeBirthAt(key, () => normalizeDatePerson(person, options, method));
-        if (method === 'maya' && isPlainRecord(normalized)) delete normalized.second;
-        next[key] = normalized;
+        next[key] = normalizeBirthAt(key, () => normalizeDatePerson(person, options, method));
         break;
       }
       case 'bazi-synastry':
@@ -161,24 +159,12 @@ export function normalizeAgentToolInput(
   if ('gender' in next) next.gender = normalizeGenderValue(next.gender);
   if ('relationship' in next) next.relationship = normalizeRelationshipValue(next.relationship);
   if ('referenceTime' in next) next.referenceTime = normalizeIsoTime(next.referenceTime);
-  if (typeof next.includeClassics === 'boolean') {
-    const flag = next.includeClassics;
-    delete next.includeClassics;
-    const schema = methodPromptSchema(method)?.unwrap();
-    if (!NON_CLASSICS_METHODS.has(method) && schema instanceof z.ZodObject && 'includeClassics' in schema.shape
-      && (next.prompt === undefined || isPlainRecord(next.prompt))) {
-      const prompt = isPlainRecord(next.prompt) ? { ...next.prompt } : {};
-      if (prompt.includeClassics === undefined) prompt.includeClassics = flag;
-      next.prompt = prompt;
-    }
-  }
 
   const birthShape = birthShapes[method];
   if (birthShape) {
     for (const key of birthShape === dualAstroShape ? ['birth', 'birth2'] : ['birth']) {
       if (key in next) next[key] = normalizeBirthAt(key, () => parseLooseBirth(next[key], options, birthShape));
     }
-    if (birthShape === qizhengShape && next.gender && !next.flow) delete next.gender;
   }
   normalizePair(method, next, options);
   if ((method === 'bazhai' || method === 'residential') && isPlainRecord(next.person) && 'gender' in next.person) {

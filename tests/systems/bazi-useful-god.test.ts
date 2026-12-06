@@ -16,6 +16,18 @@ import { resolveClimate } from '../../src/systems/bazi/climate-decision';
 import { buildPatternEvidence } from '../../src/systems/bazi/pattern-evidence';
 import { analyzeUsefulGodPlacement, determineUsefulGod } from '../../src/systems/bazi/useful-god';
 
+test('格局裁定限制庚时，透干与藏干都退出喜用落位', async () => {
+  const result = await calculate('bazi', {
+    birth: { year: 1990, month: 3, day: 8, clock: { kind: 'exact', hour: 14, minute: 0, second: 0 }, timezone: 8 },
+    gender: 'male', question: '喜用落位',
+  });
+  const { usefulGod } = result.data.chart!;
+  assert.ok(usefulGod.conditionalUnfavorableStems?.includes('庚'));
+  assert.ok(usefulGod.favorableWuxing.includes('金'));
+  assert.deepEqual(usefulGod.placement.items.filter(({ stem }) => stem === '庚').map(({ status }) => status), ['忌神干透出', '忌神干藏支']);
+  assert.equal(usefulGod.placement.favorableCount, 2);
+});
+
 function runDetermine(
   names: { year: string; month: string; day: string; hour: string },
   commanderStem: string,

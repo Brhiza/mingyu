@@ -3,7 +3,7 @@ import * as React from 'react';
 import { toast } from '../../components/ui/toast';
 import { readWebAiConfig } from '../../web/web-ai';
 import { getActiveCaseId, type PersonalCase } from '../../web/workspace/cases-store';
-import { PERSONAL_CASES_STORAGE_KEY } from '../../web/workspace/history-codec';
+import { PERSONAL_CASES_STORAGE_KEY } from '../../web/workspace/case-codec';
 import {
   createEmptyAgentSession,
   loadAgentSessions,
@@ -279,7 +279,7 @@ export function useAgentChat({ initialChatSessionId, activeRoute, activeDomainHi
       replaceSessions(preserveStreamingTurn(current));
     };
     const unsubscribe = onAgentSessionsChange(sync);
-    const unsubscribeCase = onStorageChange((key) => key === PERSONAL_CASES_STORAGE_KEY, [], () => {
+    const unsubscribeCase = onStorageChange([PERSONAL_CASES_STORAGE_KEY], [], () => {
       if (runningTurn.current) sync();
     });
     return () => {

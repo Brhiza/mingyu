@@ -101,7 +101,7 @@ function getWuyunYear(year: number) {
 export function getMonthlyWuyunStep(year: number, anchorTs: number) {
   let { qiSteps } = getWuyunYear(year);
   const firstBoundary = qiSteps[0]?.boundaryTime?.startTimestamp;
-  if (firstBoundary !== undefined && anchorTs < firstBoundary && year > 1900) {
+  if (firstBoundary !== undefined && anchorTs < firstBoundary) {
     ({ qiSteps } = getWuyunYear(year - 1));
   }
   return findLiuqiStepAt(qiSteps, anchorTs)?.hostGuestRelation.kind ?? null;

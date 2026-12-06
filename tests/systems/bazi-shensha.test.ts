@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculate, reprompt } from '../../src/core';
-import { buildPillarFacts } from '../../src/systems/bazi/pillars';
+import { buildPillarFact, buildPillarFacts } from '../../src/systems/bazi/pillars';
 import { calculateBaziShensha } from '../../src/systems/bazi/shensha';
 import worker from '../../src/worker';
 
@@ -68,7 +68,7 @@ test('整局神煞按真实四柱顺序记录；未提供性别不猜测元辰',
     assert.equal(wang?.target, item.wangshen, `${item.year} 亡神应为 ${item.wangshen}`);
     assert.equal(jie?.target, item.jiesha, `${item.year} 劫煞应为 ${item.jiesha}`);
   }
-  const gonglu = calculateBaziShensha(buildPillarFacts({ year: '甲子', month: '丙寅', day: '癸亥', hour: '癸丑' }));
+  const gonglu = calculateBaziShensha(buildPillarFacts({ year: '甲戌', month: '丙寅', day: '癸亥', hour: '癸丑' }));
   assert.deepEqual(gonglu.global.find((item) => item.name === '拱禄')?.basis.map((item) => item.value), ['癸亥', '癸丑']);
 });
 
@@ -204,7 +204,7 @@ test('多流派神煞口径：学堂词馆（含丁酉学堂）、起例基准�
   });
   assert.match(e2e.prompt.text, /学堂=天干长生/);
   assert.match(e2e.prompt.text, /天乙=古诀甲戊丑未庚辛寅午/);
-  assert.match(e2e.prompt.text, /神煞基准=仅查日支/);
+  assert.match(e2e.prompt.text, /神煞基准=仅以日柱起例/);
   // 1990-05-15 为庚辰日，庚干长生在巳，月柱为辛巳 -> stem-changsheng 下月支巳必中天干学堂
   assert.ok(e2e.data.chart!.shensha.entries.some((e) => e.name === '学堂' && e.position === 'month' && e.basis.some((b) => b.kind === '干' && b.value === '庚')));
   // 2026 丙午流年，classical-geng-yinwu 下庚日见午必中岁运天乙贵人
@@ -278,7 +278,47 @@ test('新增 15 项高实用神煞：暗禄、天官贵人双流派、日德日�
     rules: { tianGuanMode: 'jingji-variant' },
     question: '测试新增神煞岁运同步',
   });
-  assert.match(flow.prompt.text, /天官=京氏变例/);
+  assert.match(flow.prompt.text, /天官=五行精纪别本/);
   const yearLayer = flow.data.located!.shensha.layers.find((l) => l.id === 'year');
   assert.ok(yearLayer?.entries.some((e) => e.name === '岁破' && e.target === '子'));
+});
+
+test('回归校验：亥月血刃不自中、德秀贵人须德与秀对同见、水土冠带羊刃、隔角煞双向及无性别岁运神煞', async () => {
+  // 1. 亥月本命月柱不自中血刃，但岁运逢亥仍正常命中血刃
+  const haiMonth = buildPillarFacts({ year: '甲子', month: '乙亥', day: '丙寅', hour: '戊辰' });
+  const haiNatal = calculateBaziShensha(haiMonth);
+  assert.equal(haiNatal.entries.some((e) => e.name === '血刃' && e.position === 'month'), false);
+  const haiFlow = calculateBaziShensha(haiMonth, 'male', buildPillarFact('丁亥', '丙'));
+  assert.ok(haiFlow.entries.some((e) => e.name === '血刃' && e.branch === '亥'));
+
+  // 2. 德秀贵人：申子辰月单见德/单支干不再误中；见德(壬)+秀对(丙辛)方命中，岁运补齐有效且不依赖时柱
+  const shenNoXiuPair = buildPillarFacts({ year: '甲子', month: '壬申', day: '丙寅', hour: '戊辰' });
+  assert.equal(calculateBaziShensha(shenNoXiuPair).entries.some((e) => e.name === '德秀贵人'), false);
+  const shenWithXiuPair = buildPillarFacts({ year: '丙子', month: '壬申', day: '辛卯', hour: '庚寅' });
+  const dxHits = calculateBaziShensha(shenWithXiuPair).entries.filter((e) => e.name === '德秀贵人');
+  assert.deepEqual(dxHits.map((e) => `${e.position}:${e.target}`), ['year:丙', 'month:壬', 'day:辛']);
+  // 岁运补齐秀对（月壬日丙，流年辛补齐丙辛对），且替换时干不影响
+  const shenNeedXinA = buildPillarFacts({ year: '甲子', month: '壬申', day: '丙寅', hour: '辛卯' });
+  const shenNeedXinB = buildPillarFacts({ year: '甲子', month: '壬申', day: '丙寅', hour: '戊辰' });
+  const dxFlowA = calculateBaziShensha(shenNeedXinA, 'male', buildPillarFact('辛丑', '丙'));
+  const dxFlowB = calculateBaziShensha(shenNeedXinB, 'male', buildPillarFact('辛丑', '丙'));
+  assert.ok(dxFlowA.entries.some((e) => e.name === '德秀贵人' && e.target === '辛'));
+  assert.deepEqual(dxFlowA.entries, dxFlowB.entries);
+
+  // 3. 水土同宫 + 阴干冠带羊刃：己未日(follow-water 己冠带在丑) 见丑支命中羊刃、未支不误中
+  const jiWater = buildPillarFacts({ year: '甲子', month: '丁丑', day: '己未', hour: '癸酉' }, 'follow-water');
+  const yrWater = calculateBaziShensha(jiWater, 'female', undefined, { earthRule: 'follow-water', yangRenMode: 'all-stems-guandai' });
+  assert.deepEqual(yrWater.entries.filter((e) => e.name === '羊刃').map((e) => `${e.position}:${e.branch}`), ['month:丑']);
+
+  // 4. 隔角煞双向（day.zhi ± 2）：寅日辰时（+2）与辰日寅时（-2）均命中
+  const gejiaoBackward = calculateBaziShensha(buildPillarFacts({ year: '甲子', month: '丙寅', day: '戊辰', hour: '甲寅' }));
+  assert.ok(gejiaoBackward.entries.some((e) => e.name === '隔角煞' && e.position === 'hour' && e.branch === '寅'));
+
+  // 5. 红艳煞古诀乙见申与无性别岁运神煞
+  const birth = { year: 1990, month: 5, day: 15, clock: { kind: 'exact' as const, hour: 14, minute: 30, second: 0 }, timezone: 8 };
+  const hyRes = await calculate('bazi', { birth, gender: 'female', rules: { hongYanMode: 'yi-shen' }, question: '红艳文案' });
+  assert.match(hyRes.prompt.text, /红艳=古诀乙见申/);
+  const { calculateFortuneShensha } = await import('../../src/systems/bazi/fortune-shensha');
+  const noGenderFortune = calculateFortuneShensha(haiMonth, [{ id: 'year', pillar: buildPillarFact('丙午', '丙') }]);
+  assert.ok(!noGenderFortune.layers[0].entries.some((e) => e.name === '元辰'));
 });

@@ -1,3 +1,4 @@
+import { inputError } from '../../core/domain-error-base';
 import tables from './data/cycle-data.json';
 import { renderNote } from '../school-algorithms/shared';
 // Year and explicit-coordinate calculations are self-contained in V2.
@@ -64,12 +65,12 @@ export interface HuangjiJingshiCalculation {
 }
 
 function assertSafeInteger(value: number, label: string): void {
-  if (!Number.isSafeInteger(value)) throw new Error(`${label}必须是安全范围内的整数。`);
+  if (!Number.isSafeInteger(value)) throw inputError(`${label}必须是安全范围内的整数。`, 'huangji');
 }
 
 function assertNonNegativeSafeInteger(value: number, label: string): void {
   assertSafeInteger(value, label);
-  if (value < 0) throw new Error(`${label}不能小于 0。`);
+  if (value < 0) throw inputError(`${label}不能小于 0。`, 'huangji');
 }
 
 function checkedAdd(left: number, right: number, label: string): number {
@@ -85,19 +86,19 @@ type ResolvedHuangjiInput = HuangjiJingshiCalculation['input'] & {
 };
 
 function resolveInput(input: HuangjiJingshiInput): ResolvedHuangjiInput {
-  if (!input || typeof input !== 'object') throw new Error('皇极经世输入不能为空。');
+  if (!input || typeof input !== 'object') throw inputError('皇极经世输入不能为空。', 'huangji');
   const hasYear = input.year !== undefined;
   const hasElapsedYears = input.elapsedYears !== undefined;
 
   if (input.epochYear === undefined) {
-    if (!hasYear || hasElapsedYears) throw new Error('通行公元值年卦模式必须只提供 year。');
+    if (!hasYear || hasElapsedYears) throw inputError('通行公元值年卦模式必须只提供 year。', 'huangji');
     assertSafeInteger(input.year as number, 'year');
     const axisYear = civilYearToSerial(input.year as number);
     const axisEpochYear = civilYearToSerial(HUANGJI_STANDARD_EPOCH.yuanStartYear);
     const elapsedYears = axisYear - axisEpochYear;
     assertSafeInteger(elapsedYears, '纪元差值');
     if (elapsedYears < 0) {
-      throw new Error(`year 不能早于${formatHuangjiCivilYear(HUANGJI_STANDARD_EPOCH.yuanStartYear)}。`);
+      throw inputError(`year 不能早于${formatHuangjiCivilYear(HUANGJI_STANDARD_EPOCH.yuanStartYear)}。`, 'huangji.year');
     }
     return {
       mode: '通行公元年',
@@ -112,7 +113,7 @@ function resolveInput(input: HuangjiJingshiInput): ResolvedHuangjiInput {
   }
 
   assertSafeInteger(input.epochYear, 'epochYear');
-  if (hasYear === hasElapsedYears) throw new Error('year 与 elapsedYears 必须且只能提供一个。');
+  if (hasYear === hasElapsedYears) throw inputError('year 与 elapsedYears 必须且只能提供一个。', 'huangji');
 
 
   const epochYear = input.epochYear;
@@ -126,7 +127,7 @@ function resolveInput(input: HuangjiJingshiInput): ResolvedHuangjiInput {
     assertSafeInteger(year, 'year');
     elapsedYears = year - epochYear;
     assertSafeInteger(elapsedYears, '纪元差值');
-    if (elapsedYears < 0) throw new Error('year 不能早于 epochYear。');
+    if (elapsedYears < 0) throw inputError('year 不能早于 epochYear。', 'huangji.year');
   }
   return {
     mode: hasElapsedYears ? '已过年数' : '年坐标', calendar: '整数坐标',

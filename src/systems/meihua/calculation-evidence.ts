@@ -44,6 +44,7 @@ function formatRemainderCalculation(
 ): string {
   if (!isSafeIntOrBigInt(value) || !Number.isSafeInteger(index)) return `${target}取数资料不完整`;
   const remainder = modRemainder(value, modulus);
+  if (target === '动爻') return `动爻=(${expression})除以${modulus}，余 ${remainder}，取第 ${index} 爻`;
   const zeroRemainderNote = remainder === 0 ? `（余0按${modulus}计索引）` : '';
   return `${target}=(${expression})除以${modulus}，余数为${remainder}${zeroRemainderNote}，索引为${index as number}`;
 }
@@ -179,7 +180,7 @@ export function buildMeihuaCalculation(data: MeihuaData) {
     calculationFacts.push(
       `方位取象：所见物类${object}取数${calculation.objectTrigramIndex}，方位${direction}取数${calculation.directionTrigramIndex}，时支${calculation.timeZhi}序${calculation.timeZhiIndex}`,
       `上卦=${formulas[0].expression}`, `下卦=${formulas[1].expression}`,
-      `动爻=(${formulas[2].expression})除6取余为${calculation.movingYaoIndex}`,
+      steps[2].promptText,
     );
   } else {
     calculationFacts.push(describeFormulas(spec, calculation, formulas));

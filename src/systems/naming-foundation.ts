@@ -1,3 +1,4 @@
+import { inputError } from '../core/domain-error-base';
 import tables from './data/naming-foundation.json';
 import { resolveBaziRules } from './defaults';
 import { KE_MAP, SHENG_MAP } from './ganzhi-foundation';
@@ -7,6 +8,7 @@ import type { CharacterDetail } from './characters';
 import type { CharacterIndexLoader, CharacterShardLoader } from '../data/loaders/character-data';
 import type { StaticDatasetLoader } from '../data/loaders/static-data';
 import { characterDetails } from './characters';
+import { parseIsoTimestamp } from './shared/fixed-offset-time';
 import numerology from './number-numerology.json';
 import shuli81 from '../data/characters/shuli-81.json';
 import sancaiData from '../data/characters/sancai.json';
@@ -17,25 +19,31 @@ type BirthRange = z.infer<typeof chineseNameInput>['birthRange'];
 const elements = tables.elements;
 const generates: Record<string, string> = SHENG_MAP;
 const controls: Record<string, string> = KE_MAP;
-const numeral = [...numerology, shuli81];
+const { overrides, ...number81 } = shuli81;
+const namingNumerologyOverrides: Readonly<Record<number, { poem?: string; keywords?: string }>> = overrides;
+const numeral = [...numerology.map((entry, index) => ({ ...entry, ...namingNumerologyOverrides[index + 1] })), number81];
 const sancai = sancaiData as Record<string, { combo: string; tian_ren: string; ren_di: string; level: string; text: string }>;
 const surnames = surnameReadings as Record<string, string>;
 const compoundReadings: Record<string, string[]> = tables.compoundReadings;
 export const COMPOUND_SURNAMES = Object.freeze(Object.keys(compoundReadings));
-export function getSurnameReading(simplifiedSurname: readonly string[], index: number) {
-  return simplifiedSurname.length === 1 ? surnames[simplifiedSurname[0]] : compoundReadings[simplifiedSurname.join('')]?.[index];
+const compoundSurnameSet = new Set<string>(COMPOUND_SURNAMES);
+const COMPOUND_SURNAME_TRAD_TO_SIMP: Record<string, string> = tables.COMPOUND_SURNAME_TRAD_TO_SIMP;
+
+function normalizeSurname(chars: readonly string[]) {
+  return chars.map((char) => COMPOUND_SURNAME_TRAD_TO_SIMP[char] ?? char).join('');
 }
 
-const compoundSurnameSet = new Set<string>(COMPOUND_SURNAMES);
-
-const COMPOUND_SURNAME_TRAD_TO_SIMP: Record<string, string> = tables.COMPOUND_SURNAME_TRAD_TO_SIMP;
+export function getSurnameReading(surname: readonly string[], index: number, simplifiedChar?: string) {
+  const key = normalizeSurname(surname);
+  return surname.length === 1 ? surnames[key] ?? surnames[simplifiedChar ?? key] : compoundReadings[key]?.[index];
+}
 
 /** Split a Chinese full name into surname and given name, auto-detecting compound surnames when length is omitted. */
 export function splitSurname(fullName: string, explicitLength?: 1 | 2) {
   const chars = [...fullName.trim()];
   let surnameLength: 1 | 2 = explicitLength ?? 1;
   if (explicitLength === undefined && chars.length >= 3) {
-    const prefix = chars.slice(0, 2).map((char) => COMPOUND_SURNAME_TRAD_TO_SIMP[char] ?? char).join('');
+    const prefix = normalizeSurname(chars.slice(0, 2));
     if (compoundSurnameSet.has(prefix)) surnameLength = 2;
   }
   return {
@@ -88,9 +96,9 @@ export function evaluateStrokeScore(s: readonly number[], g: readonly number[]):
 
 export async function birthForNaming(birth: Birth, range?: BirthRange, staticDataset?: StaticDatasetLoader) {
   if (!birth && !range) return null;
-  if (birth && range) throw new Error('出生资料与出生范围不能同时提供。');
+  if (birth && range) throw inputError('出生资料与出生范围不能同时提供。', 'birthRange');
   const data = range ? { chart: null, unknown: await (await import('./bazi/unknown-time')).calculateBaziTimeRange({
-    startTimestamp: Date.parse(range.start), endTimestamp: Date.parse(range.end), timezone: range.timezone, timeZoneId: range.timeZoneId, timeStandard: range.timeStandard, longitude: range.longitude,
+    startTimestamp: parseIsoTimestamp(range.start), endTimestamp: parseIsoTimestamp(range.end), timezone: range.timezone, timeZoneId: range.timeZoneId, timeStandard: range.timeStandard, longitude: range.longitude,
   }, undefined, staticDataset, resolveBaziRules(range.rules)) } : await (await import('./bazi')).calculateBaziIndependentData({ birth: birth! }, staticDataset ? { staticDataset } : undefined);
   const positions = ['year', 'month', 'day', 'hour'] as const;
   const describe = (chart: Pick<NonNullable<typeof data.chart>, 'pillars' | 'strength' | 'patternOverview' | 'usefulBaseline' | 'usefulGod'>) => ({
@@ -108,8 +116,8 @@ export async function birthForNaming(birth: Birth, range?: BirthRange, staticDat
   });
   const segments = data.chart ? [{ ...describe(data.chart), timezone: data.chart.basis.timezone, start: null, end: null }]
     : data.unknown!.segments.map((segment) => ({ ...describe(segment), timezone: segment.timezone, start: new Date(segment.startTimestamp).toISOString(), end: new Date(segment.endTimestamp).toISOString() }));
-  if (!segments.length) throw new Error('出生范围没有可用候选。');
-  if (range?.pillars && segments.some((segment) => positions.some((key, index) => segment.pillars[index] !== range.pillars![key]))) throw new Error('出生范围内的干支与所给四柱来源不一致。');
+  if (!segments.length) throw inputError('出生范围没有可用候选。', 'birthRange');
+  if (range?.pillars && segments.some((segment) => positions.some((key, index) => segment.pillars[index] !== range.pillars![key]))) throw inputError('出生范围内的干支与所给四柱来源不一致。', 'birthRange.pillars');
   const stable = segments[0].favorable.filter((element) => segments.every((segment) => segment.favorable.includes(element)));
   const conditional = [...new Set(segments.flatMap((segment) => segment.favorable))].filter((element) => !stable.includes(element));
   const stableUsefulGod = segments[0].usefulGod.favorable.filter((element) => segments.every((segment) => segment.usefulGod.favorable.includes(element)));
@@ -121,10 +129,22 @@ export async function birthForNaming(birth: Birth, range?: BirthRange, staticDat
     limitation: '所列基础方向为旺衰和格局模型的基础取向，不等于最终喜用；另附综合调候与病药的用神裁定参考。未知时辰的各候选不得当作确定出生时间。' };
 }
 
+export function resolveNamingPreferences(explicit: string[] | undefined, birth: Awaited<ReturnType<typeof birthForNaming>>) {
+  if (explicit?.length) {
+    return { preference: { stable: [...explicit], conditional: [], source: '用户指定' }, manualOverride: true };
+  }
+  if (!birth) {
+    return { preference: { stable: [], conditional: [], source: '未指定' }, manualOverride: false };
+  }
+  const hasUsefulGod = birth.stableUsefulGod.length > 0 || birth.conditionalUsefulGod.length > 0;
+  const preference = hasUsefulGod
+    ? { stable: birth.stableUsefulGod, conditional: birth.conditionalUsefulGod, source: '出生条件模型' }
+    : { stable: birth.stableFavorable, conditional: birth.conditionalFavorable, source: '出生条件模型' };
+  return { preference, manualOverride: false };
+}
+
 export function namingPreferences(explicit: string[] | undefined, birth: Awaited<ReturnType<typeof birthForNaming>>) {
-  return explicit?.length ? { stable: [...explicit], conditional: [], source: '用户指定' }
-    : birth ? { stable: birth.stableFavorable, conditional: birth.conditionalFavorable, source: '出生条件模型' }
-      : { stable: [], conditional: [], source: '未指定' };
+  return resolveNamingPreferences(explicit, birth).preference;
 }
 
 export async function namingDetails(
@@ -134,7 +154,7 @@ export async function namingDetails(
 ) {
   const map = await characterDetails(chars, loadShard, loadIndex);
   const missing = chars.filter((char) => !map[char]);
-  if (missing.length) throw new Error(`姓名用字暂未收录在字典中：${[...new Set(missing)].join('、')}。`);
+  if (missing.length) throw inputError(`姓名用字暂未收录在字典中：${[...new Set(missing)].join('、')}。`, 'fullName');
   return map as Record<string, CharacterDetail>;
 }
 
@@ -161,10 +181,9 @@ export function nameStructure(surname: string, given: string, map: Record<string
     return { left: a.name, right: b.name, relation: kind, explanation: kind === '同' ? `${a.name}与${b.name}同属${a.element}` : `${from.name}${from.element}${verb}${to.name}${to.element}` };
   };
   const combo = positions.map((item) => item.element).join('');
-  const simplifiedSurname = surnameChars.map((char) => map[char].simplified);
   const chars = surnameChars.map((char, index) => {
     const item = map[char];
-    const surnameReading = getSurnameReading(simplifiedSurname, index);
+    const surnameReading = getSurnameReading(surnameChars, index, item.simplified);
     return { ...item, char, isSurname: true, ...(surnameReading ? { surnameReading } : {}) };
   });
   chars.push(...givenChars.map((char) => ({ ...map[char], char, isSurname: false })));

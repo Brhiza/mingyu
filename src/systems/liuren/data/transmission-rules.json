@@ -1,5 +1,5 @@
 {
-  "san-jiao": {"id":"san-jiao","name":"三交卦","category":"三传支类","sourceTitle":"《六壬指南》卷一·三传课体","sourceUrl":"https://zh.wikisource.org/w/index.php?title=六壬指南/1&oldid=854504","sourceQuote":"子午卯酉仲神全见于三传曰三交。","condition":{"kind":"class","branches":"子午卯酉","text":"三传各为子午卯酉四仲之一"}},
+  "san-jiao": {"id":"san-jiao","name":"三交卦","category":"三传支类","sourceTitle":"《六壬指南》卷一·三传课体","sourceUrl":"https://zh.wikisource.org/w/index.php?title=六壬指南/1&oldid=854504","sourceQuote":"子午卯酉仲神全见于三传曰三交。","condition":{"kind":"distinctClass","branches":"子午卯酉","text":"三传各为子午卯酉四仲之一"}},
   "san-jiao-daquan": {"id":"san-jiao-daquan","name":"三交课","category":"三传支类","sourceTitle":"《六壬大全》卷九·三交课","sourceUrl":"https://zh.wikisource.org/wiki/六壬大全/9","sourceQuote":"四仲日，支辰阴阳见仲，三传皆仲，仲神乘太阴或六合。"},
   "xuan-tai": {"id":"xuan-tai","name":"玄胎卦","category":"三传支类","sourceTitle":"《六壬指南》卷一·三传课体","sourceUrl":"https://zh.wikisource.org/w/index.php?title=六壬指南/1&oldid=854504","sourceQuote":"寅申巳亥全在三传曰玄胎卦。","condition":{"kind":"distinctClass","branches":"寅申巳亥","text":"三传各为寅申巳亥四孟之一"}},
   "jia-se": {"id":"jia-se","name":"稼穑卦","category":"三传支类","sourceTitle":"《六壬指南》卷一·三传课体","sourceUrl":"https://zh.wikisource.org/w/index.php?title=六壬指南/1&oldid=854504","sourceQuote":"辰戌丑未全在三传曰稼穑卦。","condition":{"kind":"distinctClass","branches":"辰戌丑未","text":"三传各为辰戌丑未四季之一"}},

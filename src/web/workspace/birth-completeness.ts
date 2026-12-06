@@ -1,7 +1,7 @@
 import birthReadinessNotes from './birth-readiness-notes.json';
 import { loadGlobalRules } from '../web-settings';
 import { hasExactBirthTime, resolveCaseBirthClock, resolveCaseCoordinateAccuracy } from './case-birth';
-import { enrichPlaceCoordinates, type PersonalCase } from './history-codec';
+import { enrichPlaceCoordinates, type PersonalCase } from './case-codec';
 import type { CompatibilityChartTabId, PersonalChartTabId } from './chart-tabs';
 
 export interface PersonBirthCompleteness {

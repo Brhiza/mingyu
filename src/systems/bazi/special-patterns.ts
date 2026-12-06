@@ -12,7 +12,7 @@ import rules from './data/special-pattern-rules.json';
  *
  * 原则：未命中不输出噪声；命中必同时给出「成立依据」与「破格/反证核查」，绝不乱扣大格帽子。
  */
-import { KE_MAP, SHENG_MAP } from '../ganzhi-foundation';
+import { getStemWuxing, KE_MAP, SHENG_MAP } from '../ganzhi-foundation';
 import { branchesClash } from './natal-facts';
 import type { BaziPillar, PillarName } from './pillars';
 import type { buildDayMasterStrength } from './strength';
@@ -168,7 +168,8 @@ export function detectBaziSpecialPatterns(
     { id: 'gong-gui', pairs: rules.GONG_GUI_RULES, label: '贵' },
   ] as const;
   for (const { id, pairs, label } of arches) {
-    for (const { day, hour, arched } of pairs) {
+    for (const pair of pairs) {
+      const { day, hour, arched } = pair;
       if (dayGz !== day || hourGz !== hour) continue;
       const breaking: string[] = [];
       if (allBranches.includes(arched)) breaking.push(`原局已见${arched}字填实，不作暗拱论`);
@@ -176,7 +177,9 @@ export function detectBaziSpecialPatterns(
       if (id === 'gong-lu' && visibleTenGods.some((god) => god === '正官' || god === '七杀')) {
         breaking.push('天干透官杀，破暗拱清气');
       }
-      const basis = id === 'gong-lu' ? `日时同干夹拱日主禄位${arched}` : `日时夹拱天乙贵人${arched}位`;
+      const basis = 'officerStem' in pair
+        ? `日时夹拱${arched}中${pair.officerStem}${getStemWuxing(pair.officerStem)}正官贵${pair.includesTianyi ? '，兼拱天乙贵人' : ''}`
+        : `日时同干夹拱日主禄位${arched}`;
       add(id, breaking, { name: `拱${label}格（暗拱${arched}${label}）`, basis: `日柱${dayGz}配时柱${hourGz}，${basis}` });
     }
   }
@@ -189,11 +192,15 @@ export function detectBaziSpecialPatterns(
     add('liu-yin-zhao-yang', breaking);
   }
 
-  // 11. 井栏叉格（庚日申子辰全）
-  if (dayStem === '庚' && allBranches.includes('申') && allBranches.includes('子') && allBranches.includes('辰')) {
+  // 11. 井栏叉格（庚申、庚子、庚辰日，地支申子辰全）
+  if (dayStem === '庚' && ['申', '子', '辰'].includes(dayBranch) && allBranches.includes('申') && allBranches.includes('子') && allBranches.includes('辰')) {
     const breaking: string[] = [];
     if (allStems.some((s) => s === '丙' || s === '丁') || allBranches.some((b) => b === '巳' || b === '午')) {
       breaking.push('原局明见丙丁巳午火官杀，破井栏暗冲清局');
+    }
+    const fillBranches = [...new Set(allBranches.filter((b) => b === '寅' || b === '戌'))];
+    if (fillBranches.length) {
+      breaking.push(`地支见${fillBranches.join('、')}填实并直冲申辰水局，破暗冲清气`);
     }
     add('jing-lan-cha', breaking);
   }

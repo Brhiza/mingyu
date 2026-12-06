@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculate, reprompt } from '../../src/core';
+import { renderAstrolabeIndependentData } from '../../src/systems/astrolabe';
+import { WESTERN_SIGNS_ZH } from '../../src/systems/astrology/constants';
 import worker from '../../src/worker';
 
 const birth = { year: 1990, month: 5, day: 15, hour: 14, minute: 30, latitude: 39.9, longitude: 116.4, timezone: 8 };
@@ -20,6 +22,31 @@ test('时区、高纬降级、真太阳时和出生信息边界', async () => {
   await assert.rejects(() => calculate('astrolabe', { ...input, birth: { ...birth, latitude: 90 } }));
   await assert.rejects(() => calculate('astrolabe', { ...input, birth: { ...birth, month: 2, day: 30 } }));
   await assert.rejects(() => calculate('astrolabe', { ...input, birth: { ...birth, year: 1899 } }));
+});
+
+test('本命提示词区分同座焦伤、跨座日光下与十七角分日核', async () => {
+  const { data } = await calculate('astrolabe', input);
+  const pointLines = (longitudes: Record<string, number>) => {
+    const points = data.points.map((point) => {
+      const longitude = longitudes[point.id];
+      if (longitude === undefined) return point;
+      const signIndex = Math.floor(longitude / 30);
+      return { ...point, longitude, signIndex, sign: WESTERN_SIGNS_ZH[signIndex], degreeInSign: longitude % 30 };
+    });
+    const { text } = renderAstrolabeIndependentData({ ...data, points }, input.question);
+    const lines = text.split('【星体与计算点】\n')[1].split('\n')[0].split('；');
+    return (name: string) => lines.find((line) => line.startsWith(name))!;
+  };
+  const orb = pointLines({ sun: 29, moon: 26, mercury: 32, venus: 20.5, mars: 20.49, jupiter: 46, saturn: 46.01 });
+  assert.match(orb('月亮'), /焦伤/);
+  assert.match(orb('水星'), /日光下/);
+  assert.match(orb('金星'), /焦伤/);
+  assert.match(orb('火星'), /日光下/);
+  assert.match(orb('木星'), /日光下/);
+  assert.doesNotMatch(orb('土星'), /日核|焦伤|日光下/);
+  const cazimi = pointLines({ sun: 0, moon: 17 / 60, mercury: 17 / 60 + 0.000001 });
+  assert.match(cazimi('月亮'), /日核/);
+  assert.match(cazimi('水星'), /焦伤/);
 });
 
 test('保存与追问核对盘面，Worker HTTP 和 MCP 使用同一独立能力', async () => {

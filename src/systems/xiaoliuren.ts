@@ -1,3 +1,4 @@
+import { inputError } from '../core/domain-error-base';
 import { fillTemplate } from './shared/declarative';
 import copy from './data/xiaoliuren-interpretation.json';
 
@@ -5,8 +6,9 @@ import tables from './data/xiaoliuren.json';
 import { makeSnapshotTimeBasis } from '../prompt/reprompt/snapshot-verifier';
 import { SolarTime } from 'tyme4ts';
 import { trueSolarTime } from './astronomy/true-solar';
+import { buildTrueSolarTimeContext } from './shared/divination-clock';
 import { getProlepticGregorianDaySixtyCycle, getSolarTermPillarsAt } from './calendar';
-import { BRANCH_WUXING, getHourSixtyCycle, KE_MAP, SHENG_MAP } from './ganzhi-foundation';
+import { BRANCH_WUXING, getHourSixtyCycle, tryGetElementRelation } from './ganzhi-foundation';
 import { getLunarDayAt } from './lunar-calendar';
 import { getCivilDateTimeAtFixedOffset, shiftUtcTimestampByTimezone } from './shared/civil-time';
 import type { z } from 'zod';
@@ -18,6 +20,7 @@ import { formatClassicExcerpts, formatReferenceClassics } from './classics/types
 import { beijingLunarDateDiscrepancy } from './birth-time';
 import { resolveXiaoliurenZiHourMode } from './defaults';
 import { sameJsonValue } from '../core/json-value';
+import { snapshotTampered } from '../core/snapshot-verify';
 import { xiaoliurenInput } from '../schemas/divination';
 
 type Input = z.infer<typeof xiaoliurenInput>;
@@ -36,14 +39,8 @@ type Data = ReturnType<typeof createData>;
 const names = ['大安', '留连', '速喜', '赤口', '小吉', '空亡'] as const;
 const palaceMeta: Record<PalaceName, PalaceMetaEntry> = tables.palaceMeta as typeof palaceMeta;
 const branchElements: Record<string, string> = BRANCH_WUXING;
-const wuxingSheng: Record<string, string> = SHENG_MAP;
-const wuxingKe: Record<string, string> = KE_MAP;
 function classifyDirectedElementRelation(from: string, to: string) {
-  if (from === to) return '比和';
-  if (wuxingSheng[from] === to) return '生';
-  if (wuxingSheng[to] === from) return '被生';
-  if (wuxingKe[from] === to) return '克';
-  return wuxingKe[to] === from ? '被克' : 'unknown';
+  return tryGetElementRelation(from, to) ?? 'unknown';
 }
 
 function describeWuxingRelation(aEl: string, bEl: string, aName: string, bName: string) {
@@ -98,9 +95,10 @@ export function analyzeXiaoliurenRelations(params: {
     [`初宫${params.month}`, mMeta.element],
     [`中宫${params.day}`, dMeta.element],
   ] as const) {
-    if (el === hMeta.element || wuxingSheng[el] === hMeta.element) {
-      innerSupporters.push(`${label}（${el}${el === hMeta.element ? '比和' : '生'}）`);
-    } else if (wuxingKe[el] === hMeta.element) {
+    const rel = classifyDirectedElementRelation(el, hMeta.element);
+    if (rel === '比和' || rel === '生') {
+      innerSupporters.push(`${label}（${el}${rel}）`);
+    } else if (rel === '克') {
       innerRestrainers.push(`${label}（${el}克）`);
     }
   }
@@ -139,7 +137,7 @@ function palace(index: number, rule: Rule): Palace {
 }
 
 function createData(instant: Date, rule: Rule, settings?: NonNullable<Input['xiaoliuren']>) {
-  if (!Number.isFinite(instant.getTime())) throw new Error('起课时间无效。');
+  if (!Number.isFinite(instant.getTime())) throw inputError('起课时间无效。', 'divinationTime');
   const ziHourMode = resolveXiaoliurenZiHourMode(settings?.ziHourMode);
   const leapMonthMode = settings?.leapMonthMode ?? 'same';
   const numbers = settings?.numbers;
@@ -202,18 +200,7 @@ function createData(instant: Date, rule: Rule, settings?: NonNullable<Input['xia
     },
     primary: palace(calculation.hourPalaceIndex, rule),
     palaceOrder: names.map((_, index) => palace(index, rule)),
-    ...(correction
-      ? {
-          timeContext: {
-            standard: 'true-solar' as const,
-            longitude: correction.longitude,
-            referenceTimestamp: instant.getTime(),
-            longitudeCorrectionMinutes: correction.longitudeCorrectionMinutes,
-            equationOfTimeMinutes: correction.equationOfTimeMinutes,
-            totalCorrectionMinutes: correction.totalCorrectionMinutes,
-          },
-        }
-      : {}),
+    ...(correction ? { timeContext: buildTrueSolarTimeContext(correction, instant.getTime()) } : {}),
     evidenceAnalysis: (() => {
       const mName = names[calculation.monthPalaceIndex];
       const dName = names[calculation.dayPalaceIndex];
@@ -271,7 +258,7 @@ const schoolGuidance = tables.schoolGuidance;
 
 export function promptForXiaoliuren(value: unknown, question: string, options: Input['prompt'], now: string) {
   const data = (value && typeof value === 'object' ? value : undefined) as Data | undefined;
-  if (!data || !['common', 'duoneng'].includes(data.rule) || typeof data.timestamp !== 'number' || !Number.isFinite(data.timestamp)) throw new Error('小六壬盘面缺少起课时间或口径。');
+  if (!data || !['common', 'duoneng'].includes(data.rule) || typeof data.timestamp !== 'number' || !Number.isFinite(data.timestamp)) throw snapshotTampered('小六壬盘面缺少起课时间或口径。');
   const settings = xiaoliurenInput.shape.xiaoliuren.parse({
     rule: data.rule,
     ziHourMode: data.ziHourMode,
@@ -282,14 +269,14 @@ export function promptForXiaoliuren(value: unknown, question: string, options: I
   const canonical = createData(new Date(data.timestamp), settings?.rule ?? 'common', settings);
   const fields = ['ruleLabel', 'method', 'methodLabel', 'lunarMonth', 'lunarDay', 'isLeapMonth', 'hourIndex', 'hourLabel', 'ganzhi', 'calculation', 'sequence', 'primary', 'palaceOrder'] as const;
   const matchesTarget = (target: Data) => fields.every((field) => sameJsonValue(data[field], target[field]));
-  if (!matchesTarget(canonical)) throw new Error('小六壬盘面与起课时间或口径不一致。');
+  if (!matchesTarget(canonical)) throw snapshotTampered('小六壬盘面与起课时间或口径不一致。');
   if ((data.ziHourMode ?? '00:00') !== (canonical.ziHourMode ?? '00:00') ||
       (data.leapMonthMode ?? 'same') !== (canonical.leapMonthMode ?? 'same') ||
       !sameJsonValue(data.numbers ?? null, canonical.numbers ?? null)) {
-    throw new Error('小六壬盘面起课设置与重算结果不一致。');
+    throw snapshotTampered('小六壬盘面起课设置与重算结果不一致。');
   }
   if (!sameJsonValue(data.timeContext ?? null, canonical.timeContext ?? null)) {
-    throw new Error('小六壬盘面真太阳时口径与起课时间不一致。');
+    throw snapshotTampered('小六壬盘面真太阳时口径与起课时间不一致。');
   }
   return buildPrompt(canonical, question, options, now);
 }

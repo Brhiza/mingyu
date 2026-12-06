@@ -13,15 +13,15 @@
     "9": "九紫右弼"
   },
   "ZHENG_LING_TABLE": {
-    "1": {"zheng":1,"ling":9,"zhao":2},
-    "2": {"zheng":2,"ling":8,"zhao":4},
-    "3": {"zheng":3,"ling":7,"zhao":6},
-    "4": {"zheng":4,"ling":6,"zhao":3},
+    "1": {"zheng":1,"ling":9,"zhao":3},
+    "2": {"zheng":2,"ling":8,"zhao":6},
+    "3": {"zheng":3,"ling":7,"zhao":4},
+    "4": {"zheng":4,"ling":6,"zhao":9},
     "5": {"compact":{"zheng":"坤艮（前艮后坤）","ling":"坤艮互参","zhao":"坎离互参"},"detailed":{"zheng":"中五寄坤艮（前十年艮、后十年坤）","ling":"前十年坤、后十年艮","zhao":"坎离互参"}},
-    "6": {"zheng":6,"ling":4,"zhao":7},
-    "7": {"zheng":7,"ling":3,"zhao":9},
+    "6": {"zheng":6,"ling":4,"zhao":2},
+    "7": {"zheng":7,"ling":3,"zhao":8},
     "8": {"zheng":8,"ling":2,"zhao":1},
-    "9": {"zheng":9,"ling":1,"zhao":8}
+    "9": {"zheng":9,"ling":1,"zhao":7}
   },
   "DOUBLE_STAR_REMEDY_GUIDANCE": {
     "火": {"xuankong":"二三斗牛煞（木克土）：宜火通关（暖光/红色点缀泄木生土）","residential":"二三斗牛煞化解：以暖光/红色火气通关泄木生土"},
@@ -37,7 +37,7 @@
     "6": {"tag":"六白武曲·贵人","tone":"good","avoidDigging":false},
     "7": {"tag":"七赤破军·防破耗","tone":"neutral","avoidDigging":false},
     "8": {"tag":"八白正财·置业","tone":"good","avoidDigging":false},
-    "9": {"tag":"九紫当运·喜庆旺财","tone":"good","avoidDigging":false}
+    "9": {"tag":"九紫喜庆·利人缘","tone":"good","avoidDigging":false}
   },
   "DOUBLE_STAR_META": {
     "14": {"label":"一四同宫（文昌科名）","kind":"good"},

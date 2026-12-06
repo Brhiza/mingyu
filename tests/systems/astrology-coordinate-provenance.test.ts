@@ -7,7 +7,7 @@ import { normalizeAgentToolInput } from '../../src/core/tool-input-normalizer';
 import {
   deleteDivinationRecord, loadDivinationRecords, saveDivinationRecord,
 } from '../../src/web/workspace/cases-store';
-import { DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/history-codec';
+import { DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/case-codec';
 
 function setGlobal(t: TestContext, name: string, value: unknown) {
   const before = Object.getOwnPropertyDescriptor(globalThis, name);

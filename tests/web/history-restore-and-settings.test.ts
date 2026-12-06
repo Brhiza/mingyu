@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test, { type TestContext } from 'node:test';
 
-import { DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/history-codec';
+import { DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/case-codec';
 import { HISTORY_META_STORE, HISTORY_RESULT_STORE } from '../../src/web/workspace/history-db';
 
 function setGlobal(t: TestContext, key: string, value: unknown) {
@@ -86,142 +86,35 @@ function memoryHistoryDb(t: TestContext) {
   return { metadata, originals, abortNextWrite() { abortWrite = true; } };
 }
 
-test('IndexedDB import preserves an independent draw marked by a local restore after mirror quota trimming', async (t) => {
-  let quota = false;
-  const storage = memoryStorage(t, (key, value) => {
-    if (quota && key === DIVINATION_RECORDS_STORAGE_KEY && value !== '[]') {
-      throw new DOMException('Storage full', 'QuotaExceededError');
-    }
+test('IndexedDB 单源下备份与一次性旧本地历史迁移始终持久化 independentDraw 标记', async (t) => {
+  const storage = memoryStorage(t, (key) => {
+    if (key === DIVINATION_RECORDS_STORAGE_KEY) throw new DOMException('Storage full', 'QuotaExceededError');
   });
-  const { metadata, originals } = memoryHistoryDb(t);
-  const { importDivinationRecords, saveDivinationRecord } = await import('../../src/web/workspace/cases-store');
-  const { BACKUP_FORMAT_TAG, buildLocalDataBackupAsync, importLocalDataBackup } = await import('../../src/web/workspace/data-backup');
+  const { metadata, originals, abortNextWrite } = memoryHistoryDb(t);
+  const { exportAllDivinationRecordsForBackup, importDivinationRecords, saveDivinationRecord } = await import('../../src/web/workspace/cases-store');
   const record = {
     id: 'local-marker', method: 'tarot' as const, methodLabel: '塔罗', type: 'divination' as const,
     question: '工作如何', inputJson: '{"question":"工作如何"}', result: { data: { cards: ['世界'] } },
     updatedAt: '2026-01-01T00:00:00.000Z',
   };
   assert.equal((await importDivinationRecords([record], storage)).added, 1);
-  const backup = importLocalDataBackup(JSON.stringify({
-    format: BACKUP_FORMAT_TAG, schemaVersion: 1,
-    items: { [DIVINATION_RECORDS_STORAGE_KEY]: JSON.stringify([{ ...record, result: undefined, independentDraw: true }]) },
-  }), storage);
-  assert.equal(backup.historyAdded, 1);
-  assert.equal(metadata.get(record.id)?.independentDraw, undefined);
   const original = originals.get(record.id);
   assert.ok(original);
-  assert.deepEqual(await importDivinationRecords([record], storage), { added: 0, conflicts: 0, failed: false });
+  assert.equal((await importDivinationRecords([{ ...record, result: undefined, independentDraw: true }], storage)).added, 1);
   assert.equal(metadata.get(record.id)?.independentDraw, true);
   assert.equal(originals.get(record.id), original);
 
-  quota = true;
+  abortNextWrite();
+  assert.equal(await saveDivinationRecord({ ...record, id: 'aborted-save' }), null);
+  assert.equal(metadata.has('aborted-save'), false);
+
   await saveDivinationRecord({ ...record, id: 'ordinary' });
-  assert.equal(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY), '[]');
   await saveDivinationRecord({ ...record, id: 'ordinary-replacement' });
-  const exported = JSON.parse((await buildLocalDataBackupAsync(storage)).items[DIVINATION_RECORDS_STORAGE_KEY]!);
-  assert.deepEqual(exported.map(({ id }: { id: string }) => id).sort(), [record.id, 'ordinary-replacement']);
-  const draw = exported.find(({ id }: { id: string }) => id === record.id);
-  assert.equal(draw.independentDraw, true);
-  assert.deepEqual(draw.result, record.result);
-});
-
-test('an ordinary IndexedDB save persists an offline marker-only restore before trimming the local mirror', async (t) => {
-  let quota = false;
-  const storage = memoryStorage(t, (key, value) => {
-    if (quota && key === DIVINATION_RECORDS_STORAGE_KEY && value !== '[]') {
-      throw new DOMException('Storage full', 'QuotaExceededError');
-    }
-  });
-  const { metadata, originals } = memoryHistoryDb(t);
-  const { exportAllDivinationRecordsForBackup, importDivinationRecords, saveDivinationRecord } = await import('../../src/web/workspace/cases-store');
-  const record = {
-    id: 'offline-marker', method: 'tarot' as const, question: '工作如何', inputJson: '{"question":"工作如何"}',
-    result: { data: { cards: ['世界'] } },
-  };
-  const saved = await saveDivinationRecord(record);
-  assert.ok(saved);
-  const original = originals.get(record.id);
-  assert.ok(original);
-  await t.test('restore a marker while IndexedDB is unavailable', async (offline) => {
-    setGlobal(offline, 'indexedDB', undefined);
-    assert.equal((await importDivinationRecords([{ ...saved, independentDraw: true }], storage)).added, 1);
-    assert.equal(JSON.parse(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY)!)[0].independentDraw, true);
-  });
-  assert.equal(metadata.get(record.id)?.independentDraw, undefined);
-
-  quota = true;
-  assert.equal((await saveDivinationRecord({ ...record, id: 'ordinary' }))?.id, 'ordinary');
-  assert.equal(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY), '[]');
-  assert.equal(metadata.get(record.id)?.independentDraw, true);
-  assert.equal(originals.get(record.id), original);
-
-  assert.equal((await saveDivinationRecord({ ...record, id: 'ordinary-replacement' }))?.id, 'ordinary-replacement');
   const exported = await exportAllDivinationRecordsForBackup(storage);
   assert.deepEqual(exported.map(({ id }) => id).sort(), [record.id, 'ordinary-replacement']);
-  assert.equal(exported.find(({ id }) => id === record.id)?.independentDraw, true);
-});
-
-test('an aborted IndexedDB save keeps a local-only independent-draw marker through mirror trimming', async (t) => {
-  const { exportAllDivinationRecordsForBackup, importDivinationRecords, saveDivinationRecord } = await import('../../src/web/workspace/cases-store');
-  const { BACKUP_FORMAT_TAG, importLocalDataBackup } = await import('../../src/web/workspace/data-backup');
-  const record = {
-    id: 'original-draw', method: 'tarot' as const, question: '工作如何', inputJson: '{"question":"工作如何"}',
-    result: { data: { cards: ['世界'] } }, updatedAt: '2020-01-01T00:00:00.000Z',
-  };
-
-  for (const limit of ['mirror cap', 'localStorage quota']) {
-    await t.test(limit, async (subtest) => {
-      let quota = false;
-      let quotaRejections = 0;
-      const storage = memoryStorage(subtest, (key, value) => {
-        if (quota && key === DIVINATION_RECORDS_STORAGE_KEY && JSON.parse(value).length > 2) {
-          quotaRejections++;
-          throw new DOMException('Storage full', 'QuotaExceededError');
-        }
-      });
-      const { metadata, originals, abortNextWrite } = memoryHistoryDb(subtest);
-      const fillers = Array.from({ length: limit === 'mirror cap' ? 30 : 2 }, (_, i) => ({
-        ...record, id: `filler-${i}`, question: `其他问题 ${i}`, updatedAt: '2020-01-02T00:00:00.000Z',
-        ...(i === 0 ? { independentDraw: true } : {}),
-      }));
-      assert.equal((await importDivinationRecords([record, ...fillers], storage)).added, fillers.length + 1);
-      const original = originals.get(record.id);
-      assert.ok(original);
-      const restore = importLocalDataBackup(JSON.stringify({
-        format: BACKUP_FORMAT_TAG, schemaVersion: 1,
-        items: { [DIVINATION_RECORDS_STORAGE_KEY]: JSON.stringify([{ ...record, result: undefined, independentDraw: true }]) },
-      }), storage);
-      assert.equal(restore.historyAdded, 1);
-      const mirror = () => JSON.parse(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY)!) as
-        { id: string; independentDraw?: true; result?: unknown; fullResult?: unknown }[];
-      assert.equal(mirror().find(({ id }) => id === record.id)?.independentDraw, true);
-      assert.equal(metadata.get(record.id)?.independentDraw, undefined);
-
-      abortNextWrite();
-      quota = limit === 'localStorage quota';
-      assert.equal((await saveDivinationRecord({ ...record, id: 'ordinary' }))?.id, 'ordinary');
-      assert.equal(metadata.has('ordinary'), false);
-      assert.equal(metadata.get(record.id)?.independentDraw, undefined);
-      assert.equal(quotaRejections, quota ? 1 : 0);
-      const rows = mirror();
-      assert.equal(rows.length, quota ? 2 : 30);
-      assert.ok(rows.some(({ id }) => id === 'ordinary'));
-      const marker = rows.find(({ id }) => id === record.id);
-      assert.equal(marker?.independentDraw, true);
-      assert.equal(marker?.result, undefined);
-      assert.equal(marker?.fullResult, undefined);
-
-      assert.equal((await saveDivinationRecord({ ...record, id: 'ordinary-replacement' }))?.id, 'ordinary-replacement');
-      assert.equal(metadata.get(record.id)?.independentDraw, true);
-      assert.equal(originals.get(record.id), original);
-      const exported = await exportAllDivinationRecordsForBackup(storage);
-      assert.equal(exported.some(({ id }) => id === 'ordinary'), false);
-      assert.ok(exported.some(({ id }) => id === 'ordinary-replacement'));
-      const draw = exported.find(({ id }) => id === record.id);
-      assert.equal(draw?.independentDraw, true);
-      assert.deepEqual(draw?.result, record.result);
-    });
-  }
+  const draw = exported.find(({ id }) => id === record.id);
+  assert.equal(draw?.independentDraw, true);
+  assert.deepEqual(draw?.result, record.result);
 });
 
 class TestElement extends EventTarget {
@@ -268,6 +161,7 @@ function reactHarness(t: TestContext) {
       useRef: <T>(current: T) => useState({ current })[0],
       useMemo: <T>(factory: () => T) => useState(factory)[0],
       useCallback: <T>(callback: T) => callback,
+      useSyncExternalStore: <T>(_subscribe: unknown, getSnapshot: () => T) => getSnapshot(),
     },
     render<T>(component: () => T) {
       cursor = 0;
@@ -330,7 +224,7 @@ test('backup resets an equal saved Settings draft, updates tab destinations and 
   const { SettingsModal } = await import('../../src/app/components/SettingsModal');
   const { MePage } = await import('../../src/app/components/MePage');
   const catalog = await import('../../src/app/workspace-catalog');
-  const { BACKUP_FORMAT_TAG, importLocalDataBackup } = await import('../../src/web/workspace/data-backup');
+  const { BACKUP_FORMAT_TAG, importLocalDataBackupAsync } = await import('../../src/web/workspace/data-backup');
   const initial = { ...catalog.DEFAULT_WORKSPACE_PREFERENCES, theme: 'jade' as const };
   catalog.saveWorkspacePreferences(initial);
   catalog.setDisplayThemeMode('light');
@@ -359,12 +253,12 @@ test('backup resets an equal saved Settings draft, updates tab destinations and 
   assert.deepEqual(general().draft, staged);
 
   function restore(preferences: typeof workspacePrefs, mode: 'dark' | 'light') {
-    return importLocalDataBackup(JSON.stringify({
+    return importLocalDataBackupAsync(JSON.stringify({
       format: BACKUP_FORMAT_TAG, schemaVersion: 1,
       items: { mingyu_workspace_preferences_v5: JSON.stringify(preferences), 'mingyu-theme-mode': mode },
     }), storage);
   }
-  assert.equal(restore(initial, 'dark').settingsRestored, 2);
+  assert.equal((await restore(initial, 'dark')).settingsRestored, 2);
   assert.deepEqual(general().draft, initial);
   assert.equal(general().colorScheme, 'dark');
   const save = findProps(settings(), (props) => props.children === '保存设置')!;
@@ -375,7 +269,7 @@ test('backup resets an equal saved Settings draft, updates tab destinations and 
   assert.equal(renderRoute().currentDivinationMethod, initial.defaultDivinationFeature);
 
   const next = { ...initial, defaultChartFeature: 'ziwei', defaultDivinationFeature: 'tarot' } as const;
-  assert.equal(restore(next, 'light').settingsRestored, 2);
+  assert.equal((await restore(next, 'light')).settingsRestored, 2);
   assert.equal(meSwitch().checked, false);
   catalog.setDisplayThemeMode('dark');
   for (const observer of themeObservers) observer();

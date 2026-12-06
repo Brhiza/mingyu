@@ -64,12 +64,13 @@ export function buildUsefulStrategy(pillars: Pillars, strength: ReturnType<typeo
     limitation: '病药与通关仅为所列模型的候选，五行出现不等于力量或实际作用；格局成败、病药作用及岁运尚未综合，不是最终用神。' };
 }
 
-export function formatUsefulStrategy(value: ReturnType<typeof buildUsefulStrategy>) {
+export function formatUsefulStrategy(value: ReturnType<typeof buildUsefulStrategy>, includeLimitation = true) {
   const disease = value.disease.status === '候选' ? `${value.disease.direction}，候选${value.disease.element}（${value.disease.reason}）` : `不适用（${value.disease.reason}）`;
   const bridgesText = value.bridges.length
     ? `${value.bridges.map((item) => `${item.elements.join('、')}候选${item.bridge}`).join('；')}（须核对相克两端月令、根气与位置是否实际相战，再核通关神能否承接）`
     : '未见';
-  return `司权${value.commander.stem}${value.commander.element}${value.commander.applied ? '参与排序' : '未调整排序'}；土月疏泄${value.therapeutic.candidate ? `${value.therapeutic.candidate}（${value.therapeutic.applied ? '参与排序' : '未在当前有利方向中'}）` : '未命中'}。\n条件层方向：有利${value.favorable.join('、') || '随运平衡'}，不利${value.unfavorable.join('、') || '随运避偏'}；条件有利干${value.conditionalFavorableStems.join('、') || '无'}，条件不利干${value.conditionalUnfavorableStems.join('、') || '无'}。\n病药：${disease}。\n通关候选：${bridgesText}。${value.limitation}`;
+  const body = `司权${value.commander.stem}${value.commander.element}${value.commander.applied ? '参与排序' : '未调整排序'}；土月疏泄${value.therapeutic.candidate ? `${value.therapeutic.candidate}（${value.therapeutic.applied ? '参与排序' : '未在当前有利方向中'}）` : '未命中'}。\n条件层方向：有利${value.favorable.join('、') || '随运平衡'}，不利${value.unfavorable.join('、') || '随运避偏'}；条件有利干${value.conditionalFavorableStems.join('、') || '无'}，条件不利干${value.conditionalUnfavorableStems.join('、') || '无'}。\n病药：${disease}。\n通关候选：${bridgesText}。`;
+  return includeLimitation ? `${body}${value.limitation}` : body;
 }
 
 export function summarizeUsefulStrategy(value: ReturnType<typeof buildUsefulStrategy>) {

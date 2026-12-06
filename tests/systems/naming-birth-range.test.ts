@@ -85,7 +85,7 @@ test('四柱反推来源仅允许标准北京时间并核对整个半开范围',
 test('范围通过 HTTP 与 MCP 计算并基于原范围追问', async () => {
   const input = { fullName: '张知远', birthRange: cases[1], question, currentTime: '2025-01-01T00:00:00Z' };
   const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'chinese-name' };
-  const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', body: JSON.stringify(body) }), env);
+  const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), env);
   const response = await send('/api/calculate', { method: 'chinese-name', input }); assert.equal(response.status, 200);
   const result = await response.json(); assert.equal((await send('/api/prompt', { method: 'chinese-name', result, question: '追问' })).status, 200);
   const [ct, st] = InMemoryTransport.createLinkedPair(), server = createServer(['chinese-name']), client = new Client({ name: 'naming-range-test', version: '1' });

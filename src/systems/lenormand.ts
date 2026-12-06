@@ -2,10 +2,13 @@ import copy from './data/lenormand-interpretation.json';
 
 import { indexBy, fillTemplate } from './shared/declarative';
 import tables from './data/lenormand-evidence.json';
+import { DomainError, inputError } from '../core/domain-error-base';
+import { parseIsoTimestamp } from './shared/fixed-offset-time';
 import { sameJsonValue } from '../core/json-value';
 import type { z } from 'zod';
 import type { lenormandInput } from '../schemas/index';
 import reference from './lenormand-data.json';
+import { LENORMAND_SPREAD_MAP, type LenormandSpreadId } from './lenormand-spreads-meta';
 import { randomContext } from './random';
 import { shuffleDeck, suppliedCardDrawMethods as suppliedDrawMethods } from './random-divination';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt/prompt-selection';
@@ -16,7 +19,7 @@ type SchemaInput = z.infer<typeof lenormandInput>;
 type Input = Omit<SchemaInput, 'lenormand'> & {
   lenormand?: NonNullable<SchemaInput['lenormand']> & { grandTableauLayout?: GrandTableauLayout };
 };
-type Spread = keyof typeof reference.spreads;
+type Spread = LenormandSpreadId;
 type Card = { id: number; name: string; keywords: string[]; meaning: string; position: string; house?: string; row?: number; column?: number };
 type Relation = '牌序相邻' | '横向相邻' | '纵向相邻' | '对角相邻';
 type Combination = { card1: string; card2: string; position1: string; position2: string; relation: Relation; rowDistance: number; columnDistance: number; meaning: string; source: '固定组合' | '相邻牌义合读'; conditioned?: string };
@@ -116,7 +119,7 @@ export function analyzeGrandTableauGeometry(cards: readonly Pick<Card, 'id'>[], 
 
 function resolveGrandTableauLayout(spreadType: Spread, value: unknown): GrandTableauLayout | undefined {
   if (value === undefined) return spreadType === 'grandTableau' ? '9x4' : undefined;
-  if (spreadType !== 'grandTableau' || (value !== '9x4' && value !== '8x4+4')) throw new Error('大桌牌阵布局无效。');
+  if (spreadType !== 'grandTableau' || (value !== '9x4' && value !== '8x4+4')) throw inputError('大桌牌阵布局无效。', 'lenormand.grandTableauLayout');
   return value;
 }
 
@@ -228,12 +231,12 @@ const directional = new Set(tables.directional);
 const fixed = reference.fixed as Record<string, { raw: string; conditioned: string }>;
 
 function placeCards(spreadType: Spread, ids: readonly number[], grandTableauLayout?: GrandTableauLayout): Card[] {
-  const spread = reference.spreads[spreadType];
-  if (ids.length !== spread.positions.length) throw new Error(`${spread.name}需要按牌位提供 ${spread.positions.length} 张牌。`);
-  if (new Set(ids).size !== ids.length) throw new Error('同一牌阵不能重复提供同一张牌。');
+  const spread = LENORMAND_SPREAD_MAP[spreadType];
+  if (ids.length !== spread.positions.length) throw inputError(`${spread.name}需要按牌位提供 ${spread.positions.length} 张牌。`, 'lenormand.manualCardIds');
+  if (new Set(ids).size !== ids.length) throw inputError('同一牌阵不能重复提供同一张牌。', 'lenormand.manualCardIds');
   return ids.map((id, index) => {
     const card = reference.cards.find((entry) => entry.id === id);
-    if (!card) throw new Error(`第 ${index + 1} 张雷诺曼牌无效。`);
+    if (!card) throw inputError(`第 ${index + 1} 张雷诺曼牌无效。`, 'lenormand.manualCardIds');
     const coord = grandTableauLayout ? indexToCoord(index, grandTableauLayout)
       : spreadType === 'nine' ? { row: Math.floor(index / 3), col: index % 3 } : undefined;
     return {
@@ -356,7 +359,7 @@ function analyze(spreadType: Spread, cards: Card[], combinations: Combination[],
     layout,
     ...(grandTableauGeometry ? { grandTableauGeometry } : {}),
     calculationSteps: [
-      { stage: '牌阵', detail: `${reference.spreads[spreadType].name}：${cards.length} 张，按牌位顺序排列。` },
+      { stage: '牌阵', detail: `${LENORMAND_SPREAD_MAP[spreadType].name}：${cards.length} 张，按牌位顺序排列。` },
       { stage: '组合', detail: `计算 ${combinations.length} 组实际相邻关系，其中固定组合 ${combinations.filter((item) => item.source === '固定组合').length} 组。` },
       { stage: '布局', detail: layout.length ? `记录 ${layout.length} 条九宫或大桌布局关系。` : '当前牌阵按实际牌位和牌序读取。' },
     ],
@@ -377,7 +380,7 @@ function drawOrder(cards: Card[]): Data['draw']['order'] {
 
 export function calculateLenormand(input: Input, now: string, randomSource?: () => number) {
   const spreadType = input.lenormand?.spread ?? 'single';
-  const spread = reference.spreads[spreadType];
+  const spread = LENORMAND_SPREAD_MAP[spreadType];
   const grandTableauLayout = resolveGrandTableauLayout(spreadType, input.lenormand?.grandTableauLayout);
   const supplied = input.lenormand?.manualCardIds;
   const ids = supplied ? [...supplied] : shuffleDeck(
@@ -407,28 +410,31 @@ export function calculateLenormand(input: Input, now: string, randomSource?: () 
 
 /** Saved charts are supplied by callers; reconstruct facts from validated card IDs. */
 export function promptForLenormand(value: unknown, question: string, options: Input['prompt'], now: string, savedCurrentTime?: string) {
+  const tamper = (message: string, path = 'result.data') =>
+    new DomainError('REPROMPT_SNAPSHOT_TAMPERED', message, { path });
   const data = (value && typeof value === 'object' ? value : undefined) as Data | undefined;
-  if (!data || !Object.hasOwn(reference.spreads, data.spreadType) || !Array.isArray(data.cards)) throw new Error('雷诺曼牌阵资料不完整。');
-  const spread = reference.spreads[data.spreadType];
-  if (data.spreadName !== spread.name) throw new Error('牌阵名称与牌阵类型不一致。');
-  if (data.cards.some((card) => !card || typeof card !== 'object' || !Number.isInteger(card.id))) throw new Error('雷诺曼牌面资料格式无效。');
+  if (!data || !Object.hasOwn(LENORMAND_SPREAD_MAP, data.spreadType) || !Array.isArray(data.cards)) throw tamper('雷诺曼牌阵资料不完整。');
+  const spread = LENORMAND_SPREAD_MAP[data.spreadType];
+  if (data.spreadName !== spread.name) throw tamper('牌阵名称与牌阵类型不一致。');
+  if (data.cards.some((card) => !card || typeof card !== 'object' || !Number.isInteger(card.id))) throw tamper('雷诺曼牌面资料格式无效。');
   if (!Number.isInteger(data.timestamp) || !Number.isFinite(new Date(data.timestamp).getTime())
-    || (savedCurrentTime !== undefined && Date.parse(savedCurrentTime) !== data.timestamp)) {
-    throw new Error('雷诺曼抽牌时间戳与保存时刻不一致或无效。');
+    || (savedCurrentTime !== undefined && parseIsoTimestamp(savedCurrentTime) !== data.timestamp)) {
+    throw tamper('雷诺曼抽牌时间戳与保存时刻不一致或无效。', 'result.data.timestamp');
   }
   const grandTableauLayout = resolveGrandTableauLayout(data.spreadType, data.grandTableauLayout);
   const cards = placeCards(data.spreadType, data.cards.map((card) => card.id), grandTableauLayout);
   for (let index = 0; index < cards.length; index++) {
     const actual = data.cards[index], expected = cards[index];
+    const cardPath = `result.data.cards.${index}`;
     for (const key of ['id', 'name', 'position', 'meaning', 'house', 'row', 'column'] as const) {
-      if (actual[key] !== expected[key]) throw new Error(`第 ${index + 1} 张牌的 ${key} 与标准牌面不一致。`);
+      if (actual[key] !== expected[key]) throw tamper(`第 ${index + 1} 张牌的 ${key} 与标准牌面不一致。`, cardPath);
     }
-    if (JSON.stringify(actual.keywords) !== JSON.stringify(expected.keywords)) throw new Error(`第 ${index + 1} 张牌的关键词与标准牌面不一致。`);
+    if (JSON.stringify(actual.keywords) !== JSON.stringify(expected.keywords)) throw tamper(`第 ${index + 1} 张牌的关键词与标准牌面不一致。`, cardPath);
   }
   if (data.draw?.deckSize !== reference.cards.length ||
     (data.draw.method !== shuffledDrawMethod && !Object.values(suppliedDrawMethods).some((method) => method === data.draw.method))
     || !sameJsonValue(data.draw.order, drawOrder(cards))) {
-    throw new Error('雷诺曼抽牌记录 draw.order 与牌面不一致。');
+    throw tamper('雷诺曼抽牌记录 draw.order 与牌面不一致。');
   }
   const combinations = buildCombinations(data.spreadType, cards);
   const evidence = analyze(data.spreadType, cards, combinations, grandTableauLayout);

@@ -90,7 +90,7 @@ export function useWorkspaceBrowserNavigation(
     }
     if (activeRoute === 'utilities') return UTILITY_SINGLE_PAGE_TITLES[currentUtilityMainTab];
     if (activeDomain === 'connect') return '开发者接入';
-    if (result) return (methodLabels[activeMethod] ?? '占卜排盘').replace(/（(?:基础)?预览）/g, '').replace('住宅风水', '阳宅风水');
+    if (result) return methodLabels[activeMethod] ?? '占卜排盘';
     return activeDomain === 'utilities' ? UTILITY_SINGLE_PAGE_TITLES[currentUtilityMainTab] : '占卜起卦';
   };
 

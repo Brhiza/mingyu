@@ -6,7 +6,8 @@ import { getProlepticGregorianDaySixtyCycle } from './calendar';
 import { KE_MAP as controls, SHENG_MAP as generates } from './ganzhi-foundation';
 import { randomContext } from './random';
 import { drawWithoutReplacement } from './random-divination';
-import { sameCardSnapshot } from './prompt-format';
+import { DomainError, inputError } from '../core/domain-error-base';
+import { sameJsonValue } from '../core/json-value';
 import { buildMethodSituationDigest } from './situation-digest';
 import { findZiweiCardCombinations, ZIWEI_CARD_COMBINATION_COUNT } from './ziwei-card-combinations';
 import { MUTAGEN_LABELS, STEM_MUTAGENS } from './ziwei/constants';
@@ -92,12 +93,12 @@ function analyzeElementFlow(drawn: DrawnZiweiCard[], spread?: ZiweiCardSpread) {
 function resolveDraw(spread: ZiweiCardSpread, scope: ZiweiCardDeckScope, ids?: string[], source?: () => number) {
   const { count, nameZh } = ZIWEI_CARD_SPREADS[spread];
   if (ids) {
-    if (ids.length !== count) throw new Error(`${nameZh}需要按牌位提供 ${count} 张紫微牌。`);
-    if (new Set(ids).size !== ids.length) throw new Error('同一牌阵的紫微牌 ID 不可重复。');
+    if (ids.length !== count) throw inputError(`${nameZh}需要按牌位提供 ${count} 张紫微牌。`, 'ziweiCards.manualCardIds');
+    if (new Set(ids).size !== ids.length) throw inputError('同一牌阵的紫微牌 ID 不可重复。', 'ziweiCards.manualCardIds');
     return ids.map((id) => {
       const card = cardById.get(id);
-      if (!card) throw new Error(`无效的紫微牌 ID：${id}。`);
-      if (scope === 'major' && card.group !== 'major') throw new Error(`主星牌组不可录入「${card.nameZh}」。`);
+      if (!card) throw inputError(`无效的紫微牌 ID：${id}。`, 'ziweiCards.manualCardIds');
+      if (scope === 'major' && card.group !== 'major') throw inputError(`主星牌组不可录入「${card.nameZh}」。`, 'ziweiCards.manualCardIds');
       return card;
     });
   }
@@ -117,7 +118,7 @@ function buildData(
   const { deckScope } = snapshot;
   const enableSihua = settings.enableSihua ?? true;
   const timestamp = parseSnapshotTime(snapshot.divinationTime, '紫微牌占时须为带 UTC 偏移的 ISO 时刻。');
-  if (!Number.isFinite(timestamp)) throw new Error('紫微牌占时无效。');
+  if (!Number.isFinite(timestamp)) throw inputError('紫微牌占时无效。', 'divinationTime');
 
   let siHuaStem: HeavenlyStem | null = null;
   let siHuaStemSource: ZiweiCardsData['siHuaStemSource'] = null;
@@ -168,12 +169,13 @@ const savedSnapshotSchema = ziweiCardsInput.pick({ ziweiCards: true, divinationT
 
 function verifySavedData(value: unknown, savedCurrentTime?: string): ZiweiCardsData {
   const fail = '防篡改校验失败：紫微牌快照与重算盘面不一致。';
-  if (!value || typeof value !== 'object') throw new Error(fail);
+  const reject = () => new DomainError('REPROMPT_SNAPSHOT_TAMPERED', fail, { path: 'result.data' });
+  if (!value || typeof value !== 'object') throw reject();
   const { timeBasis, ...data } = value as Partial<ZiweiCardsData> & { timeBasis?: unknown };
   const snapshot = data.snapshot;
   if (!snapshot || !Array.isArray(snapshot.cardIds)
     || typeof snapshot.selectionMode !== 'string' || !Object.hasOwn(drawMethods, snapshot.selectionMode)) {
-    throw new Error(fail);
+    throw reject();
   }
 
   const parsed = savedSnapshotSchema.safeParse({
@@ -187,7 +189,7 @@ function verifySavedData(value: unknown, savedCurrentTime?: string): ZiweiCardsD
       manualCardIds: snapshot.cardIds,
     },
   });
-  if (!parsed.success || !parsed.data.divinationTime || !parsed.data.ziweiCards) throw new Error(fail);
+  if (!parsed.success || !parsed.data.divinationTime || !parsed.data.ziweiCards) throw reject();
 
   const settings = parsed.data.ziweiCards;
   const normalizedSnapshot: ZiweiCardsSnapshot = {
@@ -202,11 +204,11 @@ function verifySavedData(value: unknown, savedCurrentTime?: string): ZiweiCardsD
     const cards = resolveDraw(settings.spread ?? 'three', normalizedSnapshot.deckScope, normalizedSnapshot.cardIds);
     expected = buildData(settings, normalizedSnapshot, cards);
   } catch {
-    throw new Error(fail);
+    throw reject();
   }
   verifySnapshotTime(expected.timestamp, timeBasis, savedCurrentTime, '防篡改校验失败：紫微牌占时与原计算时间资料不一致。');
-  if (sameCardSnapshot(data, expected)) return expected;
-  throw new Error(fail);
+  if (sameJsonValue(data, expected)) return expected;
+  throw reject();
 }
 
 function renderPrompt(data: ZiweiCardsData, question: string, options: Input['prompt'], now: string) {
@@ -256,7 +258,7 @@ ${question}`,
 
 export async function ziweiCards(input: Input, now = new Date().toISOString(), randomSource?: () => number) {
   const parsed = ziweiCardsInput.safeParse(input);
-  if (!parsed.success) throw new Error(`紫微牌输入无效：${parsed.error.issues[0].message}`);
+  if (!parsed.success) throw inputError(`紫微牌输入无效：${parsed.error.issues[0].message}`, 'ziweiCards');
   const settings = parsed.data.ziweiCards ?? {};
   const { timeBasis } = makeSnapshotTimeBasis(now, parsed.data.divinationTime, '紫微牌占时须为带 UTC 偏移的 ISO 时刻。');
   const deckScope = settings.deckScope ?? 'full';

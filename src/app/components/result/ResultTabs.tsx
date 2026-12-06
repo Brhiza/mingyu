@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { UserRound, Users } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { formatCaseSummary } from '../../../web/workspace/cases-store';
-import { COMPATIBILITY_CHART_TABS, PERSONAL_CHART_TABS } from '../../../web/workspace/chart-payloads';
+import { COMPATIBILITY_CHART_TABS, PERSONAL_CHART_TABS } from '../../../web/workspace/chart-tabs';
 import type { Method } from '../../../method-meta';
 import type { ResultSession } from './useResultCalculation';
 import { preloadResultWorkspace } from './preload-result';

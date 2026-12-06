@@ -1,6 +1,7 @@
+import { inputError } from '../../core/domain-error-base';
 import { pillarPositions as keys } from './pillar-labels';
 import type { StaticDatasetLoader } from '../../data/loaders/static-data';
-import { applyBirthSolarCorrection, birthTimezoneMinutes, civilShichenHours, isChinaHistoricalDstZone, isBaziBirthRangeDuration, lunarToCivilDate, resolveBirthCivilDay } from '../birth-time';
+import { applyBirthSolarCorrection, birthTimezoneMinutes, civilShichenHours, isBaziBirthRangeDuration, lunarToCivilDate, normalizeChinaHistoricalDstOffset, resolveBirthCivilDay } from '../birth-time';
 import { getSolarTermBoundaries, getSolarTermPillarsAt } from '../calendar';
 import { createTimezoneOffsetReader, getCivilDateTimeAtFixedOffset, type CivilDateTimeParts } from '../shared/civil-time';
 import { scanDiscreteTimeSegments } from '../shared/time-segments';
@@ -29,37 +30,34 @@ const dateKey = (p: Pick<CivilDateTimeParts, 'year' | 'month' | 'day'>) => `${p.
 
 /** 逐段定位四柱边界，供只需年日支与需要完整盘面的调用方共用。 */
 export async function resolveUnknownBaziSegments(birth: UnknownBaziBirth, rules = resolveBaziRules()) {
-  if (!Number.isInteger(birth.year) || birth.year < 1900 || birth.year > 2100) throw new Error('出生年份须在 1900 至 2100 之间。');
-  if (birth.shichenIndex !== undefined && (!Number.isInteger(birth.shichenIndex) || birth.shichenIndex < 0 || birth.shichenIndex > 12)) throw new Error('出生时辰索引须在 0 至 12 之间。');
-  if (!['solar', 'lunar'].includes(birth.calendar ?? 'solar')) throw new Error('出生历法须为公历或农历。');
-  if (birth.calendar !== 'lunar' && birth.leapMonth !== undefined) throw new Error('只有农历可指定闰月。');
-  if (!['civil', 'true-solar'].includes(birth.timeStandard ?? 'civil')) throw new Error('未知出生时间标准。');
-  if (birth.timeStandard === 'true-solar' ? birth.longitude === undefined : birth.longitude !== undefined) throw new Error('真太阳时必须提供经度；民用时间不接受经度。');
-  if (birth.longitude !== undefined && (!Number.isFinite(birth.longitude) || birth.longitude < -180 || birth.longitude > 180)) throw new Error('经度须在 -180 至 180 度之间。');
-  if (birth.range && (birth.shichenIndex !== undefined || birth.calendar === 'lunar' || birth.leapMonth !== undefined || (birth.timeZoneId !== undefined && birth.timezone !== undefined))) throw new Error('出生范围不能同时指定农历、时辰或固定偏移与 IANA 时区。');
-  if (birth.range && (!Number.isSafeInteger(birth.range.startTimestamp) || !Number.isSafeInteger(birth.range.endTimestamp) || birth.range.startTimestamp % 1000 !== 0 || birth.range.endTimestamp % 1000 !== 0 || birth.range.endTimestamp <= birth.range.startTimestamp || !isBaziBirthRangeDuration(birth.range.endTimestamp - birth.range.startTimestamp, birth.timeStandard))) throw new Error('出生范围须为整秒、起点在前且不超过两小时的半开区间。');
+  if (!Number.isInteger(birth.year) || birth.year < 1900 || birth.year > 2100) throw inputError('出生年份须在 1900 至 2100 之间。');
+  if (birth.shichenIndex !== undefined && (!Number.isInteger(birth.shichenIndex) || birth.shichenIndex < 0 || birth.shichenIndex > 12)) throw inputError('出生时辰索引须在 0 至 12 之间。');
+  if (!['solar', 'lunar'].includes(birth.calendar ?? 'solar')) throw inputError('出生历法须为公历或农历。');
+  if (birth.calendar !== 'lunar' && birth.leapMonth !== undefined) throw inputError('只有农历可指定闰月。');
+  if (!['civil', 'true-solar'].includes(birth.timeStandard ?? 'civil')) throw inputError('未知出生时间标准。');
+  if (birth.timeStandard === 'true-solar' ? birth.longitude === undefined : birth.longitude !== undefined) throw inputError('真太阳时必须提供经度；民用时间不接受经度。');
+  if (birth.longitude !== undefined && (!Number.isFinite(birth.longitude) || birth.longitude < -180 || birth.longitude > 180)) throw inputError('经度须在 -180 至 180 度之间。');
+  if (birth.range && (birth.shichenIndex !== undefined || birth.calendar === 'lunar' || birth.leapMonth !== undefined || (birth.timeZoneId !== undefined && birth.timezone !== undefined))) throw inputError('出生范围不能同时指定农历、时辰或固定偏移与 IANA 时区。');
+  if (birth.range && (!Number.isSafeInteger(birth.range.startTimestamp) || !Number.isSafeInteger(birth.range.endTimestamp) || birth.range.startTimestamp % 1000 !== 0 || birth.range.endTimestamp % 1000 !== 0 || birth.range.endTimestamp <= birth.range.startTimestamp || !isBaziBirthRangeDuration(birth.range.endTimestamp - birth.range.startTimestamp, birth.timeStandard))) throw inputError('出生范围须为整秒、起点在前且不超过两小时的半开区间。');
   let date = { year: birth.year, month: birth.month, day: birth.day };
   if (birth.calendar === 'lunar') {
-    if (!Number.isInteger(birth.month) || birth.month < 1 || birth.month > 12) throw new Error('农历月份须在 1 至 12 之间。');
+    if (!Number.isInteger(birth.month) || birth.month < 1 || birth.month > 12) throw inputError('农历月份须在 1 至 12 之间。');
     date = lunarToCivilDate(birth.year, birth.month, birth.day, birth.leapMonth);
   }
   const zone = birth.timeZoneId?.trim();
-  if (birth.timeZoneId !== undefined && !zone) throw new Error('IANA 时区名不能为空。');
+  if (birth.timeZoneId !== undefined && !zone) throw inputError('IANA 时区名不能为空。');
   const timezone = birthTimezoneMinutes(birth.timezone ?? 8) / 60;
   const window = birth.range ? undefined : resolveBirthCivilDay(date, birth);
   const start = birth.range?.startTimestamp ?? window!.startUtcMs;
   const end = birth.range?.endTimestamp ?? window!.endUtcMs;
-  if (end <= start || end - start > 49 * HOUR) throw new Error('无法确定当地出生日期的完整时间范围。');
+  if (end <= start || end - start > 49 * HOUR) throw inputError('无法确定当地出生日期的完整时间范围。');
   const readOffset = zone ? createTimezoneOffsetReader(zone) : () => timezone;
-  const offsetAt = window?.offsetAt ?? ((timestamp: number) => {
-    const off = readOffset(timestamp);
-    return isChinaHistoricalDstZone(zone) && off === 9 ? 8 : off;
-  });
+  const offsetAt = window?.offsetAt ?? ((timestamp: number) => normalizeChinaHistoricalDstOffset(zone, readOffset(timestamp)));
   const civilOffsetAt = window?.civilOffsetAt ?? readOffset;
   const solarTime = birth.timeStandard === 'true-solar' ? (await import('../astronomy/true-solar')).trueSolarTime : undefined;
   if (birth.range && solarTime && end - start > 7_200_000
     && solarTime(new Date(end), birth.longitude!).effectiveTimestamp - solarTime(new Date(start), birth.longitude!).effectiveTimestamp > 7_200_000) {
-    throw new Error('出生范围换算为真太阳时后不得超过两小时。');
+    throw inputError('出生范围换算为真太阳时后不得超过两小时。');
   }
   let cachedCommander: ReturnType<typeof getMonthCommanderAt> | undefined;
   const commanderAt = (timestamp: number) => {
@@ -84,7 +82,7 @@ export async function resolveUnknownBaziSegments(birth: UnknownBaziBirth, rules 
     const offset = offsetAt(timestamp);
     const civilOffset = civilOffsetAt(timestamp);
     const local = getCivilDateTimeAtFixedOffset(new Date(timestamp), civilOffset);
-    if (birth.range && (local.year < 1900 || local.year > 2100)) throw new Error('出生范围的当地年份须在 1900 至 2100 之间。');
+    if (birth.range && (local.year < 1900 || local.year > 2100)) throw inputError('出生范围的当地年份须在 1900 至 2100 之间。');
     if (!birth.range && (local.year !== date.year || local.month !== date.month || local.day !== date.day
       || local.hour < windowStart || local.hour >= windowEnd || (zone && birth.timezone !== undefined && civilOffset !== timezone))) return { key: 'excluded', local };
     const termTimestamp = resolveBaziTermTimestamp(timestamp, rules.solarTermMode);
@@ -149,8 +147,9 @@ export async function resolveUnknownBaziSegments(birth: UnknownBaziBirth, rules 
         localStart: state.local, names: state.names, monthCommander: state.monthCommander, currentJieqi: state.currentJieqi! });
     } else excludedSeconds += (endTimestamp - startTimestamp) / 1000;
   }
-  if (!states.length) throw new Error('指定当地日、时辰或时区偏移没有有效候选时刻。');
-  const source = { solarDate: target, startTimestamp: start, endTimestamp: end, endExclusive: true, ...(birth.shichenIndex !== undefined ? { shichen: { index: birth.shichenIndex, startHour: windowStart, endHour: windowEnd, clock: 'civil' as const } } : {}), ...(zone ? { timeZoneId: zone } : { timezone }), ...(zone && birth.timezone !== undefined ? { requiredTimezone: timezone } : {}), excludedSeconds };
+  if (!states.length) throw inputError('指定当地日、时辰或时区偏移没有有效候选时刻。');
+  const source = { solarDate: target, startTimestamp: start, endTimestamp: end, endExclusive: true, ...(birth.shichenIndex !== undefined ? { shichen: { index: birth.shichenIndex, startHour: windowStart, endHour: windowEnd, clock: 'civil' as const } } : {}), ...(zone ? { timeZoneId: zone } : { timezone }), ...(zone && birth.timezone !== undefined ? { requiredTimezone: timezone } : {}), excludedSeconds,
+    timeStandard: birth.timeStandard ?? 'civil', ...(birth.timeStandard === 'true-solar' ? { longitude: birth.longitude } : {}) };
   return { source, states };
 }
 
@@ -161,7 +160,7 @@ function ageScore(age: { years: number; months: number; days: number; hours: num
 export function computeApproximateFortune(
   segments: ReadonlyArray<{ startTimestamp: number; endTimestamp: number; pillars: Record<PillarName, BaziPillar> }>,
   gender: 'male' | 'female' | undefined,
-  rules: Pick<BaziRules, 'fortuneRule' | 'earthRule'>,
+  rules: Pick<BaziRules, 'fortuneRule' | 'earthRule' | 'solarTermMode'>,
 ) {
   if (!gender || !segments.length) return undefined;
   const firstPillar = segments[0]!.pillars;
@@ -179,7 +178,8 @@ export function computeApproximateFortune(
   // discontinuities and leave excluded gaps between candidate windows intact.
   const timelines = windows.flatMap(({ startTimestamp, endTimestamp }) => [
     ...sampleDecadalTimelines(startTimestamp, endTimestamp, gender, {
-      yearStem: firstPillar.year.gan, monthPillar: firstPillar.month.ganZhi, fortuneRule: rules.fortuneRule,
+      yearStem: firstPillar.year.gan, monthPillar: firstPillar.month.ganZhi,
+      fortuneRule: rules.fortuneRule, solarTermMode: rules.solarTermMode,
     }),
   ]);
   const startTimeline = timelines[0]!;
@@ -263,13 +263,13 @@ export async function calculateUnknownBaziTime(birth: UnknownBaziBirth, gender?:
 
 /** 按已重建候选的首尾两秒复核旧版起运区间。 */
 export async function calculateBaziTimeRange(input: { startTimestamp: number; endTimestamp: number; timezone?: number; timeZoneId?: string; timeStandard?: 'civil' | 'true-solar'; longitude?: number }, gender?: 'male' | 'female', staticDataset?: StaticDatasetLoader, rules = resolveBaziRules()) {
-  if (!Number.isSafeInteger(input.startTimestamp) || !Number.isSafeInteger(input.endTimestamp) || input.startTimestamp % 1000 !== 0 || input.endTimestamp % 1000 !== 0 || input.endTimestamp <= input.startTimestamp || !isBaziBirthRangeDuration(input.endTimestamp - input.startTimestamp, input.timeStandard)) throw new Error('出生范围须为整秒、起点在前且不超过两小时的半开区间。');
-  if (input.timeZoneId !== undefined && input.timezone !== undefined) throw new Error('出生范围只能选择固定偏移或 IANA 时区。');
+  if (!Number.isSafeInteger(input.startTimestamp) || !Number.isSafeInteger(input.endTimestamp) || input.startTimestamp % 1000 !== 0 || input.endTimestamp % 1000 !== 0 || input.endTimestamp <= input.startTimestamp || !isBaziBirthRangeDuration(input.endTimestamp - input.startTimestamp, input.timeStandard)) throw inputError('出生范围须为整秒、起点在前且不超过两小时的半开区间。');
+  if (input.timeZoneId !== undefined && input.timezone !== undefined) throw inputError('出生范围只能选择固定偏移或 IANA 时区。');
   const offsetAt = input.timeZoneId ? createTimezoneOffsetReader(input.timeZoneId) : () => input.timezone ?? 8;
   const offset = offsetAt(input.startTimestamp);
   const local = getCivilDateTimeAtFixedOffset(new Date(input.startTimestamp), offset);
   const lastLocal = getCivilDateTimeAtFixedOffset(new Date(input.endTimestamp - 1000), offsetAt(input.endTimestamp - 1000));
-  if (local.year < 1900 || local.year > 2100 || lastLocal.year < 1900 || lastLocal.year > 2100) throw new Error('出生范围当地年份须在 1900 至 2100 之间。');
+  if (local.year < 1900 || local.year > 2100 || lastLocal.year < 1900 || lastLocal.year > 2100) throw inputError('出生范围当地年份须在 1900 至 2100 之间。');
   return calculateUnknownBaziTime({ year: local.year, month: local.month, day: local.day,
     ...(input.timeZoneId !== undefined ? { timeZoneId: input.timeZoneId } : input.timezone !== undefined ? { timezone: input.timezone } : {}),
     ...(input.timeStandard !== undefined ? { timeStandard: input.timeStandard } : {}), ...(input.longitude !== undefined ? { longitude: input.longitude } : {}),

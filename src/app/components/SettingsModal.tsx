@@ -10,6 +10,7 @@ import {
   getAssetOrigin,
   getRemoteSkins,
   loadAssetManifest,
+  REMOTE_SKINS_LOADED_EVENT,
 } from '../../web/remote-assets';
 import {
   applyPromptPresetToSettings,
@@ -26,12 +27,13 @@ import {
 import { warnDev } from '../../lib/dev-log';
 import { subscribeDisplayThemeMode, subscribeSavedWorkspacePreferences } from '../hooks/useWorkspacePreferences';
 import {
+  applyStoredDisplayThemeMode,
   applyWorkspaceTheme,
   BACKUP_SETTINGS_RESTORED_EVENT,
+  DISPLAY_THEME_MODE_STORAGE_KEY,
   getDisplayThemeMode,
   readWorkspacePreferences,
   WORKSPACE_PREFERENCES_STORAGE_KEY,
-  setDisplayThemeMode,
   type WorkspacePreferences,
 } from '../workspace-catalog';
 import { SettingsAiTab } from './settings/SettingsAiTab';
@@ -105,7 +107,7 @@ export function SettingsModal({
   const { draft: quickJumpDraft } = quickJumpEdits;
   const hasRemoteAssets = Boolean(getAssetOrigin());
 
-  React.useEffect(() => onStorageChange(false, ['mingyu:remote-skins-loaded'],
+  React.useEffect(() => onStorageChange(false, [REMOTE_SKINS_LOADED_EVENT],
     () => setRemoteSkins([...getRemoteSkins()])), []);
 
   React.useLayoutEffect(() => {
@@ -182,9 +184,9 @@ export function SettingsModal({
   const toggleScheme = () => saveSettings(async () => {
     const next = colorScheme === 'dark' ? 'light' : 'dark';
     await withSettingsWriteLock(() => {
-      persistSettingsBatch([['mingyu-theme-mode', next]]);
+      persistSettingsBatch([[DISPLAY_THEME_MODE_STORAGE_KEY, next]]);
+      applyStoredDisplayThemeMode(next);
       setColorScheme(next);
-      setDisplayThemeMode(next);
     });
   });
 

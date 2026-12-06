@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Engine } from 'caelus';
+import { embeddedData } from 'caelus/data-embedded';
 import { calculate, reprompt } from '../../src/core';
+import { calculateDavisonChart, calculateMarksCharts } from '../../src/systems/astrology/advanced';
 import worker from '../../src/worker';
 
 const p1 = { year: 1990, month: 5, day: 15, hour: 14, minute: 30, latitude: 39.9, longitude: 116.4, timezone: 8 };
@@ -76,6 +79,31 @@ test('西洋双盘支持跨日界线球面中点 Davison 时空盘与 Marks 马�
   assert.notEqual(marks.person1ToPerson2.utcDateTime, marks.person2ToPerson1.utcDateTime);
   assert.match(result.prompt.text, /【时空盘（Davison）】/);
   assert.match(result.prompt.text, /【马克思盘（第一人对第二人）】/);
+});
+
+test('Davison 与 Marks 以未舍入的日月黄经核对合相容许度', (t) => {
+  const engine = new Engine(embeddedData);
+  const chartAt = engine.chartAt.bind(engine);
+  let moon = 8.00004;
+  t.mock.method(engine, 'chartAt', (...args: Parameters<Engine['chartAt']>) => {
+    const chart = chartAt(...args);
+    return { ...chart, bodies: { sun: { ...chart.bodies.sun, lon: 0 }, moon: { ...chart.bodies.moon, lon: moon } } };
+  });
+  const first = { label: '甲', julianDay: 2451545, latitude: 30, longitude: 90 };
+  const second = { ...first, label: '乙', julianDay: 2451845, latitude: 40 };
+  const summaries = () => {
+    const davison = calculateDavisonChart(first, second, 'whole_sign', 'tropical', engine);
+    const marks = calculateMarksCharts(first, second, 'whole_sign', 'tropical', engine);
+    return [davison, marks.person1ToPerson2, marks.person2ToPerson1];
+  };
+  const conjunction = (summary: ReturnType<typeof calculateDavisonChart>) => summary.tightAspects.find(({ point1, point2, type }) =>
+    point1 === 'sun' && point2 === 'moon' && type === 'conjunction');
+  for (const summary of summaries()) {
+    assert.equal(summary.points.find(({ id }) => id === 'moon')?.longitude, 8);
+    assert.equal(conjunction(summary), undefined);
+  }
+  moon = 7.99996;
+  for (const summary of summaries()) assert.equal(conjunction(summary)?.deviation, 8);
 });
 
 test('组合盘的精确对冲轴采用互为对宫的主端与派生端，交换双人顺序一致', async () => {

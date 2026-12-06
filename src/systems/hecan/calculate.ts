@@ -1,5 +1,5 @@
 import tables from './data/calculate-tables.json';
-import { civilDateAtReference, getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
+import { civilDateAtReference, getCivilDateTimeAtFixedOffset, HOUR_MS, parseIsoTimestamp } from '../shared/civil-time';
 import type { RuntimeContext } from '../../core/runtime-context';
 import type { z } from 'zod';
 import type { baziIndependentInput, ziweiIndependentInput } from '../../schemas/index';
@@ -43,7 +43,7 @@ export interface FullHecanInput {
 }
 
 function wholeSecondIsoNow(now?: string): string {
-  const ts = now ? Date.parse(now) : Date.now();
+  const ts = now ? parseIsoTimestamp(now) : Date.now();
   const base = Number.isFinite(ts) ? ts : Date.now();
   return new Date(Math.floor(base / 1000) * 1000).toISOString().replace('.000Z', 'Z');
 }
@@ -54,24 +54,26 @@ function resolveSubchartBirth(birth: BaziBirthInput) {
       ? lunarToCivilDate(birth.year, birth.month, birth.day, birth.leapMonth)
       : { year: birth.year, month: birth.month, day: birth.day };
     const window = resolveBirthCivilDay(solarYmd, birth);
+    const dateOnly = { ...solarYmd, hour: undefined, minute: undefined, second: undefined };
+    const manualDstNoon = birth.applyChinaDst && window.civilOffsetAt(window.startUtcMs + 12 * HOUR_MS) === 9;
     return {
-      solarYmd: { ...solarYmd, hour: undefined, minute: undefined, second: undefined },
+      solarYmd: dateOnly,
       timezone: window.offsetAt(window.startUtcMs),
-      timeZoneId: birth.timeZoneId,
+      timeZoneId: manualDstNoon ? 'Asia/Shanghai' : birth.timeZoneId,
       civilClock: undefined,
     };
   }
   const resolved = resolveBirthClock({ ...birth, ...birth.clock, second: birth.clock.second ?? 0 });
-  const correctedIana = 'usedChinaDstCorrection' in resolved && resolved.usedChinaDstCorrection &&
-    isChinaHistoricalDstZone(birth.timeZoneId);
+  const corrected = 'usedChinaDstCorrection' in resolved && resolved.usedChinaDstCorrection;
+  const correctedIana = corrected && isChinaHistoricalDstZone(birth.timeZoneId);
   return {
     solarYmd: resolved.localTime,
     timezone: resolved.timezone,
     timeZoneId: correctedIana ? undefined : birth.timeZoneId,
-    civilClock: correctedIana ? {
+    civilClock: corrected ? {
       ...getCivilDateTimeAtFixedOffset(new Date(resolved.utcTimestamp), 9),
       timezone: 9,
-      timeZoneId: birth.timeZoneId,
+      timeZoneId: birth.timeZoneId ?? 'Asia/Shanghai',
     } : undefined,
   };
 }
@@ -163,7 +165,7 @@ export async function calculateFullHecan(
       longitude,
       timezone,
       ...(timeZoneId ? { timeZoneId } : {}),
-      ...(preserveCivilClock ? civilClock : undefined),
+      ...(preserveCivilClock && birth.timeZoneId ? civilClock : undefined),
       ...(effectiveLocationName ? { locationName: effectiveLocationName } : {}),
       ...(useTrueSolar ? { useTrueSolarTime: true } : {}),
     };
@@ -205,7 +207,7 @@ export async function calculateFullHecan(
         ...(input.gender ? { ...gender, stagePolicy: { model: 'decadalGanzhi' as const } } : {}),
         prompt: promptOptions(),
       };
-      return { payload, result: await qimenLifetime(payload, nowIso) };
+      return { payload, result: await qimenLifetime(payload, refIso) };
     },
     astrolabe: async () => {
       const { astrolabeIndependent } = await import('../astrolabe');
@@ -233,14 +235,16 @@ export async function calculateFullHecan(
       return { payload, result: await vedic(payload as Parameters<typeof vedic>[0], nowIso) };
     },
     suyao: async () => {
-      const { solarYmd, timezone, timeZoneId } = resolveMeta();
+      const { solarYmd, timezone, timeZoneId, civilClock } = resolveMeta();
       const { suyao } = await import('../suyao');
-      const referenceDate = civilDateAtReference(refIso, { timezone, timeZoneId: birth.timeZoneId });
-      const { year, month, day, hour, minute, second } = solarYmd;
+      const civilZone = civilClock?.timeZoneId ?? timeZoneId;
+      const civilOffset = civilClock?.timezone ?? timezone;
+      const referenceDate = civilDateAtReference(refIso, { timezone: civilOffset, timeZoneId: civilZone });
+      const { year, month, day, hour, minute, second } = civilClock ?? solarYmd;
       const payload = {
         question,
         person1: { ...named, year, month, day, ...(isExactClock ? { hour, minute, second } : {}),
-          ...(!timeZoneId || isExactClock ? { timezone } : {}), ...(timeZoneId ? { timeZoneId } : {}) },
+          ...(!civilZone || isExactClock ? { timezone: civilOffset } : {}), ...(civilZone ? { timeZoneId: civilZone } : {}) },
         currentTime: refIso,
         ...(flowYear || input.referenceTime ? { targetDate: referenceDate } : {}),
         prompt: promptOptions(),

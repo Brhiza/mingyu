@@ -1,3 +1,4 @@
+import { inputError } from '../../core/domain-error-base';
 import tables from './data/six-day-data.json';
 // Six-day mapping with explicit epoch or proportional winter-solstice years.
 import { getSolarTermBoundary } from '../calendar';
@@ -43,9 +44,9 @@ export function calculateHuangjiSixDayCycle(
   input: HuangjiSixDayCycleInput,
 ): HuangjiSixDayCycleResult {
   if (!input || !Number.isInteger(input.elapsedDays) || input.elapsedDays < 0 || input.elapsedDays >= HUANGJI_LOGICAL_DAYS) {
-    throw new Error('六日逐爻已经过日数必须为0至359的整数。');
+    throw inputError('六日逐爻已经过日数必须为0至359的整数。', 'huangji.elapsedDays');
   }
-  if (!Number.isInteger(input.hour) || input.hour < 0 || input.hour > 23) throw new Error('六日逐爻小时必须为0至23的整数。');
+  if (!Number.isInteger(input.hour) || input.hour < 0 || input.hour > 23) throw inputError('六日逐爻小时必须为0至23的整数。', 'huangji.hour');
   const jingIndex = Math.floor(input.elapsedDays / 6);
   const dayLine = (input.elapsedDays % 6) + 1;
   const hourLine = Math.floor(input.hour / 4) + 1;
@@ -74,7 +75,7 @@ function mapSolarYearToLogicalDay(
     !Number.isFinite(yearLengthMilliseconds) ||
     yearLengthMilliseconds <= 0
   ) {
-    throw new Error('六日逐爻公历时间不在冬至子半至下一冬至子半的单年范围内。');
+    throw inputError('六日逐爻公历时间不在冬至子半至下一冬至子半的单年范围内。', 'huangji.dateTime');
   }
   // 冬至发生在当地日子半之后时，冬至当地日期的子半会先于真实节气。
   // 该日期的节气前尾段仍归上一冬至岁周，逻辑位置在上一岁周末端封顶。
@@ -106,9 +107,9 @@ function calculateHuangjiSixDayCycleFromExplicitDate(
   const beijingYear = getCivilDateTimeAtFixedOffset(new Date(targetTimestamp), HUANGJI_SOLAR_TERM_TIMEZONE).year;
   const lowerBound = getSolarTermBoundary(1, 1).utcTimestamp;
   if (beijingYear < 1 || (beijingYear === 1 && targetTimestamp < lowerBound)) {
-    throw new Error('六日逐爻显式历元模型的北京时间年标缺少前冬至锚（历表下界）。');
+    throw inputError('六日逐爻显式历元模型的北京时间年标缺少前冬至锚（历表下界）。', 'huangji.dateTime');
   }
-  if (beijingYear > 9999) throw new Error('六日逐爻显式历元模型的北京时间年标缺少后冬至锚（历表上界）。');
+  if (beijingYear > 9999) throw inputError('六日逐爻显式历元模型的北京时间年标缺少后冬至锚（历表上界）。', 'huangji.dateTime');
   const calendar: HuangjiSixDayExplicitDateResult['calendar'] = {
     model: HUANGJI_SIX_DAY_CALENDAR_MODEL,
     mapping: 'explicit-epoch-civil-days',
@@ -152,7 +153,8 @@ function calculateHuangjiSixDayCycleFromProportionalDate(
   const actualElapsedDays = Math.floor(actualElapsedMilliseconds / MILLISECONDS_PER_DAY);
   const actualElapsedSeconds = Math.floor(actualElapsedMilliseconds / 1000);
   const mapped = mapSolarYearToLogicalDay(actualElapsedMilliseconds, yearLengthMilliseconds);
-  const cycleElapsedDays = (anchor.dayIndex + mapped.logicalElapsedDays) % HUANGJI_LOGICAL_DAYS;
+  // 冬至子半起地雷复（逻辑日 0）；冬至当天的日干支仅作历法背景保留，不偏移三百六十日卦气圈。
+  const cycleElapsedDays = mapped.logicalElapsedDays;
   const cycle = calculateHuangjiSixDayCycle({ elapsedDays: cycleElapsedDays, hour: target.localTime.hour });
   const cardinalSeasons = tables.cardinalSeasons as HuangjiSixDayProportionalDateResult['calendar']['cardinalSeason'][];
   const cardinalIndex = Math.floor(mapped.logicalElapsedDays / 90);
@@ -220,7 +222,7 @@ function calculateHuangjiSixDayCycleFromProportionalDate(
 export function calculateHuangjiSixDayCycleFromDate(
   input: HuangjiSixDayDateInput,
 ): HuangjiSixDayDateResult {
-  if (!input || typeof input !== 'object') throw new Error('六日逐爻公历输入不能为空。');
+  if (!input || typeof input !== 'object') throw inputError('六日逐爻公历输入不能为空。', 'huangji');
   if (input.calendarModel === HUANGJI_SIX_DAY_CALENDAR_MODEL) {
     return calculateHuangjiSixDayCycleFromExplicitDate(input);
   }

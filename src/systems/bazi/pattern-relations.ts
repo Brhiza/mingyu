@@ -202,7 +202,7 @@ export function buildPatternRelations(input: {
     output: visOutput.length ? fmtOcc(visOutput) : ordPat,
   }, synergyRules));
 
-  if (hasOfficer && hasKiller) {
+  if (!isSpecial && hasOfficer && hasKiller) {
     const targetGroups = { killer: visKiller, officer: visOfficer };
     let cleared = false;
     for (const { targets, partners, label } of tables.clearing) {
@@ -217,17 +217,18 @@ export function buildPatternRelations(input: {
       if (cleared) break;
     }
     if (!cleared) addConflict('mixedOfficers', fmtOcc([...visOfficer, ...visKiller]) || '正官与七杀并见',
-      Boolean(visSeal.length || visFood.length), allSeal.length > 0,
+      Boolean(visSeal.length || visFood.length), allSeal.length > 0 || byGod(['食神']).length > 0,
       visSeal.length ? `明透${fmtOcc(visSeal)}化官杀` : visFood.length ? `明透${fmtOcc(visFood)}制杀` : '原局未见明透合清或化杀之字');
   }
 
   const monthGod = pillars.month.hiddenStems[0]?.tenGod;
-  if ((visXiao.length || monthGod === '偏印') && hasFood) {
+  if (!isSpecial && (visXiao.length || monthGod === '偏印') && hasFood) {
     addConflict('unseatingFood', `${fmtOcc(visXiao) || '月令偏印'}克制${food}`, visWealth.length > 0, allWealth.length > 0,
       visWealth.length ? `明透${fmtOcc(visWealth)}制枭护食`
         : allWealth.length ? `仅${fmtOcc(allWealth, 2)}暗藏未透，救应力弱` : '全盘无财星制枭');
   }
-  if (hasHurt && hasOfficer) {
+  const metalWaterShangGuanExempt = pillars.day.stemElement === '金' && pillars.month.branchElement === '水';
+  if (!isSpecial && !metalWaterShangGuanExempt && hasHurt && hasOfficer) {
     addConflict('hurtingOfficer', `${hurt}直克${officer}`, Boolean(visWealth.length || visSeal.length),
       Boolean(allWealth.length || allSeal.length),
       visWealth.length ? `明透${fmtOcc(visWealth)}通关` : visSeal.length ? `明透${fmtOcc(visSeal)}制伤护官` : '原局缺明透财印解救');
@@ -241,7 +242,10 @@ export function buildPatternRelations(input: {
   if (!isSpecial && !isStrong && visWealth.length && allSeal.length && (visSeal.length || ordPat.includes('印'))) {
     addConflict('wealthResource', `${fmtOcc(visWealth)}克损${fmtOcc(visSeal) || '印根'}`,
       Boolean(visComp.length || visOfficer.length || visKiller.length), byGod(['比肩', '劫财', '正官', '七杀']).length > 0,
-      visComp.length ? `明透${fmtOcc(visComp)}护印` : visOfficer.length ? `明透${fmtOcc(visOfficer)}通关` : '原局缺明透比劫或官星护印');
+      visComp.length ? `明透${fmtOcc(visComp)}护印`
+        : visOfficer.length ? `明透${fmtOcc(visOfficer)}通关`
+          : visKiller.length ? `明透${fmtOcc(visKiller)}通关`
+            : '原局缺明透比劫或官杀护印');
   }
 
   const priority = mainPat === '金神格' && patternOverview.source === '外格优先条件模型' ? 'jinShen'

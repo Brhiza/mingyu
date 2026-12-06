@@ -2,19 +2,22 @@ import { CardTablePreview, CardTableResult, CardResultHeader, CardStudioToolbar 
 import * as React from 'react';
 import '../../../styles/divination-studio.css';
 import { CUSTOM_ORACLE_LABEL } from '../../workspace-catalog';
-import { getActiveSkinThemeFromDocument, getSkinCardBackUrl, getSkinOracleCardUrl } from '../../../web/remote-assets';
+import { getSkinCardBackUrl, getSkinOracleCardUrl } from '../../../web/remote-assets';
+import { subscribeSkinAssets, useSkinArtwork } from '../../hooks/useSkinArtwork';
 import {
   CUSTOM_ORACLE_BACK_IMAGE_URL, CUSTOM_ORACLE_CARDS, CUSTOM_ORACLE_ELEMENTS,
   CUSTOM_ORACLE_SPREADS, CUSTOM_ORACLE_SPREAD_CATEGORIES, analyzeCustomOracleElements,
   buildCustomOraclePrompt, drawCustomOracleCards, getCustomOracleImageUrl,
   type DrawnCustomOracleCard, type CustomOracleSpreadId,
 } from '../../../systems/custom-oracle';
-import { pickAvailableCardSlot, waitForCardBatch, useCardDrawSession } from './card-batch';
+import { randomContext } from '../../../systems/random';
+import { shuffleDeck } from '../../../systems/random-divination';
 import { CardSpreadSlots } from './CardSpreadBoard';
 import { CardArtFrame } from './CardDeckArtwork';
 import { getDefaultPromptTier, LivePromptAiDock, type PromptTier } from './LivePromptAiDock';
 import { LabeledSelect } from './divination-shared';
 import { useAutoDivinationHistory } from './useAutoDivinationHistory';
+import { pickAvailableCardSlot, waitForCardBatch, useCardDrawSession } from './card-batch';
 import { cardTableSurfaceClass, tarotArtCardClass } from './studio-classes';
 
 export interface CustomOracleRestorePayload {
@@ -38,28 +41,11 @@ function OracleCardVisual({ card, skinId, compact }: { card: DrawnCustomOracleCa
 }
 
 export function subscribeOracleSkinAssets(host: Window, refresh: () => void): () => void {
-  const worker = host.navigator.serviceWorker;
-  host.addEventListener('mingyu:theme-changed', refresh);
-  host.addEventListener('mingyu:remote-skins-loaded', refresh);
-  worker?.addEventListener('controllerchange', refresh);
-  return () => {
-    host.removeEventListener('mingyu:theme-changed', refresh);
-    host.removeEventListener('mingyu:remote-skins-loaded', refresh);
-    worker?.removeEventListener('controllerchange', refresh);
-  };
+  return subscribeSkinAssets(host, refresh);
 }
 
 const oracleSignature = (spread: CustomOracleSpreadId, ids: readonly number[]) =>
   `custom-oracle:${spread}:${ids.join(',')}`;
-
-function shuffleOracleDeck() {
-  const pool = [...CUSTOM_ORACLE_CARDS];
-  for (let i = pool.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [pool[i], pool[j]] = [pool[j]!, pool[i]!];
-  }
-  return pool;
-}
 
 export function CustomOraclePanel({ restorePayload = null, onOpenConnect }: CustomOraclePanelProps) {
   const [question, setQuestion] = React.useState('');
@@ -68,20 +54,13 @@ export function CustomOraclePanel({ restorePayload = null, onOpenConnect }: Cust
   const [manualIds, setManualIds] = React.useState<number[]>([1, 2, 3]);
   const [cards, setCards] = React.useState<DrawnCustomOracleCard[]>([]);
   const [promptTier, setPromptTier] = React.useState<PromptTier>(() => getDefaultPromptTier(false));
-  const [, refreshSkinAssets] = React.useReducer((revision: number) => revision + 1, 0);
-  const skinId = getActiveSkinThemeFromDocument();
+  const { theme: skinId } = useSkinArtwork();
   const poolRef = React.useRef<typeof CUSTOM_ORACLE_CARDS | null>(null);
   const resetPool = React.useCallback(() => { poolRef.current = null; }, []);
   const { picked, setPicked, focus, setFocus, isShuffling, isBatchDrawing, shuffleSeed, clearTimers, cancel, run, shuffle,
   } = useCardDrawSession(resetPool);
 
   React.useEffect(() => cancel, [cancel]);
-
-  React.useEffect(() => {
-    const unsubscribe = subscribeOracleSkinAssets(window, refreshSkinAssets);
-    refreshSkinAssets();
-    return unsubscribe;
-  }, []);
 
   const backUrl = (skinId && getSkinCardBackUrl(skinId)) || CUSTOM_ORACLE_BACK_IMAGE_URL;
   const spread = CUSTOM_ORACLE_SPREADS[spreadId];
@@ -145,7 +124,7 @@ export function CustomOraclePanel({ restorePayload = null, onOpenConnect }: Cust
   const handleShuffle = () => shuffle(() => setCards([]));
   const drawCards = (all: boolean, requested?: number) => run(async (signal) => {
     if (cards.length >= cardCount) return;
-    if (!poolRef.current || !cards.length) poolRef.current = shuffleOracleDeck();
+    if (!poolRef.current || !cards.length) poolRef.current = shuffleDeck([...CUSTOM_ORACLE_CARDS], randomContext().integer);
     const pool = poolRef.current;
     const limit = all ? cardCount : cards.length + 1;
     let drawn = cards;

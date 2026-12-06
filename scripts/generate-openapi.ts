@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { APP_VERSION } from '../src/app-version';
 import { resolveApiOrigin } from '../src/brand-config';
-import { createCalculateRequest, inputSchemas, methodEnglishLabels, methodIds, methodLabels, createRepromptRequest } from '../src/schemas/index';
+import { createCalculateRequest, methodEnglishLabels, methodIds, methodLabels } from '../src/schemas/index';
 import { isoTime, outputLanguage } from '../src/schemas/shared';
+import { getMethodJsonSchema, getRepromptJsonSchema } from '../src/core/method-discovery';
 import { domainErrorBodySchema } from '../src/core/domain-error';
 import { methodExamples } from './method-examples.mjs';
 
@@ -44,7 +45,7 @@ const repromptResponse = z.strictObject({
 
 export function generateOpenApiDocument(serverUrl = resolveApiOrigin()) {
   const methodInputSchemas = Object.fromEntries(
-    methodIds.map((method) => [method, z.toJSONSchema(inputSchemas[method], { io: 'input' })]),
+    methodIds.map((method) => [method, getMethodJsonSchema(method, methodIds)]),
   );
   const calculateInputComponents = Object.fromEntries(
     methodIds.map((method) => {
@@ -112,7 +113,7 @@ export function generateOpenApiDocument(serverUrl = resolveApiOrigin()) {
             outputLanguage: 'en',
           },
         },
-        RepromptRequest: z.toJSONSchema(createRepromptRequest(methodIds)),
+        RepromptRequest: getRepromptJsonSchema(methodIds),
         CalculateResponse: {
           oneOf: [
             { $ref: '#/components/schemas/FullCalculateResponse' },

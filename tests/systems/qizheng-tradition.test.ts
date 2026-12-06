@@ -87,6 +87,18 @@ test('扩展神煞保留七煞、采用辛年文昌戌和驾前取法，斗杓�
   assert.throws(() => getDouBiaoBranch('甲', '卯'), /月建/);
 });
 
+test('庚年按日光取昼天乙丑、夜玉堂未，省略昼夜时沿用乙日双支', async () => {
+  const timestamp = Date.parse('2020-06-01T00:00:00Z');
+  assert.deepEqual(qizhengShensha(timestamp, 8).stars[0], { name: '天乙贵人', value: '子申' });
+  for (const [hour, daylight, name, value] of [[8, true, '天乙贵人', '丑'], [20, false, '玉堂贵人', '未']] as const) {
+    const { data } = await calculate('qizheng', { question: '问题', birth: { ...birth, month: 6, day: 1, hour } });
+    assert.equal(data.illumination.daylight, daylight);
+    assert.equal(data.shensha.basis.yearGanZhi, '庚子');
+    assert.equal(data.shensha.basis.dayGanZhi, '乙亥');
+    assert.deepEqual(data.shensha.stars[0], { name, value });
+  }
+});
+
 function placement(name: string, signBranch: string, xiu = '毕', degrees = 10): QizhengStarPlacement {
   const signIndex = '戌酉申未午巳辰卯寅丑子亥'.indexOf(signBranch);
   const palace = signBranch === '戌' ? '命宫' : signBranch === '丑' ? '官禄' : '疾厄';
@@ -99,14 +111,14 @@ test('各格局有独立触发证据并覆盖解救、冲度、逆行与旬空�
     palaces: [], daylight: false, transforms: [], shensha: [], voidBranches: [] };
   const patterns = (stars: QizhengStarPlacement[], options: Partial<Input> = {}) => detectQizhengPatterns({ ...defaults, stars, ...options });
   const noStars = patterns([]);
-  assert.equal(noStars.length, 14);
-  assert.equal(new Set(noStars.map(({ id }) => id)).size, 14);
+  assert.equal(noStars.length, 16);
+  assert.equal(new Set(noStars.map(({ id }) => id)).size, 16);
   assert.ok(noStars.every(({ matched }) => !matched));
   const hit = (name: string, stars: QizhengStarPlacement[], options?: Partial<Input>) =>
     patterns(stars, options).find((pattern) => pattern.name === name)!;
   const cases: Array<[string, QizhengStarPlacement[], Partial<Input>?]> = [
-    ['日月并明', [placement('太阳', '午'), placement('太阴', '寅')]],
-    ['五星朝拱', [placement('木星', '戌'), placement('火星', '午'), placement('土星', '辰'), placement('金星', '寅'), placement('水星', '酉')]],
+    ['日月并明', [placement('太阳', '午'), placement('太阴', '未')], { daylight: true }],
+    ['五星朝拱', [placement('木星', '戌'), placement('火星', '午'), placement('土星', '辰'), placement('金星', '寅'), placement('水星', '丑')]],
     ['金水辅日', [placement('太阳', '戌'), placement('太白', '酉'), placement('辰星', '亥')]],
     ['水木清奇', [placement('水星', '午'), placement('岁星', '寅')]],
     ['木火通明', [placement('木星', '午'), placement('火星', '午')]],
@@ -129,7 +141,7 @@ test('各格局有独立触发证据并覆盖解救、冲度、逆行与旬空�
   assert.equal(hit('土计掩月', [placement('太阴', '戌'), placement('计都', '辰', '亢', 20)]).matched, false);
   assert.equal(hit('土计掩月', [...cases[6][1], placement('紫气', '午')]).matched, false);
   assert.equal(hit('水木清奇', [{ ...cases[3][1][0], retrograde: true }, cases[3][1][1]]).matched, false);
-  assert.equal(hit('日月并明', [...cases[0][1], placement('土星', '寅')]).matched, false);
+  assert.equal(hit('日月并明', [...cases[0][1], placement('土星', '未')], { daylight: true }).matched, false);
   assert.equal(hit('火罗夹命', [...cases[5][1], placement('太阳', '戌')]).grade, 'medium');
   assert.equal(hit('难星犯度', [...cases[8][1], placement('木星', '戌')]).matched, false);
   assert.equal(hit('难星犯度', [placement('罗睺', '申', '尾')]).matched, true);
@@ -151,6 +163,24 @@ test('各格局有独立触发证据并覆盖解救、冲度、逆行与旬空�
   assert.equal(hit('阳刃驾杀', [placement('水星', '巳'), placement('火星', '戌')], {
     ...cases[10][2], mingZhu: '金',
   }).category, 'malefic');
+});
+
+test('日月并明只取昼生，日月夹命与拱命分别取两邻宫与三合两翼', () => {
+  const mingDu = { duZhu: '火', xiu: '尾', signBranch: '戌' };
+  const matched = (stars: QizhengStarPlacement[], daylight: boolean, signBranch = mingDu.signBranch) =>
+    detectQizhengPatterns({ stars, daylight, mingZhu: '火', mingDu: { ...mingDu, signBranch },
+      palaces: [], transforms: [], shensha: [], voidBranches: [] })
+      .filter(({ id, matched }) => matched && id.startsWith('sun_moon_')).map(({ id }) => id);
+  const day = [placement('太阳', '午'), placement('太阴', '未')];
+  assert.deepEqual(matched(day, true), ['sun_moon_bright']);
+  assert.deepEqual(matched(day, false), []);
+  const flank = [placement('太阳', '寅'), placement('太阴', '子')];
+  assert.deepEqual(matched(flank, false, '丑'), ['sun_moon_flank']);
+  assert.deepEqual(matched([...flank, placement('罗睺', '子')], true, '丑'), []);
+  const trine = [placement('太阳', '午'), placement('太阴', '寅', '张')];
+  assert.deepEqual(matched(trine, false), ['sun_moon_trine']);
+  assert.deepEqual(matched(trine, true), ['sun_moon_bright', 'sun_moon_trine']);
+  assert.deepEqual(matched([...trine, placement('计都', '午')], true), []);
 });
 
 test('旧恩难规则仍能识别星名附注和紫气别名', () => {

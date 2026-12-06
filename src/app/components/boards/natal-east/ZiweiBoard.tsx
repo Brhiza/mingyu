@@ -7,7 +7,7 @@ import { BoardHeader, BoardShell } from '../shared/BoardShell';
 import { BoardClassicsTrigger } from '../shared/ClassicsCard';
 import { type BoardComponentProps } from '../shared/types';
 import {
-  extractZiweiBundle, extractZiweiUnknownCandidates, getSanfangIndices, LAYER_LABELS,
+  extractZiweiBundle, extractZiweiUnknownCandidates, formatZiweiAgeRange, getSanfangIndices, LAYER_LABELS,
   ZIWEI_GRID_ORDER, ZIWEI_PALACE_CENTER, type LayerKey, type ZiweiBundle,
 } from './ziwei-data';
 import { ZiweiPalaceCell, ZiweiPalaceDetail } from './ZiweiPalace';
@@ -30,7 +30,7 @@ function ZiweiRelationsSvg({ selected }: { selected: number }) {
 function ZiweiChart({ bundle, method, showClassics, personLabel, degraded, subtitle }: {
   bundle: ZiweiBundle; method: string; showClassics: boolean; personLabel?: string; degraded?: string; subtitle?: string;
 }) {
-  const { natal, layers, rules, referenceLunar } = bundle;
+  const { natal, layers, decadalPeriod, rules, referenceLunar } = bundle;
   const byIndex = useMemo(() => new Map(natal.palaces.map((palace) => [palace.index, palace])), [natal.palaces]);
   const soul = natal.palaces.find((palace) => palace.name === '命宫') ?? natal.palaces.find((palace) => palace.earthlyBranch === natal.soulBranch);
   const body = natal.palaces.find((palace) => palace.isBodyPalace) ?? natal.palaces.find((palace) => palace.earthlyBranch === natal.bodyBranch);
@@ -49,7 +49,7 @@ function ZiweiChart({ bundle, method, showClassics, personLabel, degraded, subti
   const oppositeName = byIndex.get(opposite)?.name;
   const trineNames = trines.map((index) => byIndex.get(index)?.name).filter(Boolean).join('、');
   const scopeName = layer?.palaceNames?.[selected.index];
-  const range = selected.decadal?.range;
+  const ageRangeLabel = formatZiweiAgeRange(selected, activeLayer === 'decadal' ? decadalPeriod : undefined);
   const select = (index: number, openSheet = false) => {
     if (!byIndex.has(index)) return;
     setSelection(index);
@@ -120,7 +120,7 @@ function ZiweiChart({ bundle, method, showClassics, personLabel, degraded, subti
           <div className="ziwei-center-focus rounded-md border border-border bg-muted p-1.5 text-xs max-sm:p-1 max-sm:text-[10px]">
             <div className="ziwei-center-focus-head">
               <strong className="ziwei-center-focus-name text-sm font-bold max-sm:text-xs">{selected.name}{scopeName && ` / ${prefix}·${scopeName}`}（{selected.heavenlyStem}{selected.earthlyBranch}）</strong>
-              {range?.length === 2 && <span className="board-chip">大限 {range.join('–')}岁</span>}
+              {ageRangeLabel && <span className="board-chip">{ageRangeLabel}</span>}
             </div>
             <div className="ziwei-center-focus-stars text-content-secondary">主星：{mainStars}</div>
             <div className="ziwei-center-relations flex flex-wrap gap-[6px]">
@@ -147,7 +147,7 @@ function ZiweiChart({ bundle, method, showClassics, personLabel, degraded, subti
     </div>}
     <MobileDetailSheet open={sheetOpen} onClose={closeSheet} label="紫微宫位详情">
       <ZiweiPalaceDetail palace={selected} layer={layer} layerTitle={title} prefix={prefix} opposite={oppositeName}
-        trines={trineNames} scope={scope} onSelect={select} />
+        trines={trineNames} scope={scope} ageRangeLabel={ageRangeLabel} onSelect={select} />
     </MobileDetailSheet>
     <BoardDetailBar>
       {patterns.length > 0 && <BoardModalTrigger label="命盘经典格局" title="紫微命盘经典格局" badge={`${patterns.length}项`}

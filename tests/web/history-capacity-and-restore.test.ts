@@ -6,11 +6,9 @@ import {
   deleteDivinationRecord, loadDivinationRecordResult, saveDivinationRecord,
   upsertCompatibilityRecord, upsertPersonalCase,
 } from '../../src/web/workspace/cases-store';
-import { buildLocalDataBackupAsync, importLocalDataBackup, importLocalDataBackupAsync } from '../../src/web/workspace/data-backup';
-import {
-  ACTIVE_CASE_ID_STORAGE_KEY, COMPATIBILITY_RECORDS_STORAGE_KEY, DIVINATION_RECORDS_STORAGE_KEY,
-  MAX_DIVINATION_RECORDS, PERSONAL_CASES_STORAGE_KEY, encodeBackupPayload,
-} from '../../src/web/workspace/history-codec';
+import { buildLocalDataBackupAsync, importLocalDataBackupAsync } from '../../src/web/workspace/data-backup';
+import { ACTIVE_CASE_ID_STORAGE_KEY, COMPATIBILITY_RECORDS_STORAGE_KEY, DIVINATION_RECORDS_STORAGE_KEY, MAX_DIVINATION_RECORDS, PERSONAL_CASES_STORAGE_KEY } from '../../src/web/workspace/case-codec';
+import { encodeBackupPayload } from '../../src/web/workspace/workspace-migrations';
 import { HISTORY_META_STORE, HISTORY_RESULT_STORE } from '../../src/web/workspace/history-db';
 
 const historyKey = DIVINATION_RECORDS_STORAGE_KEY;
@@ -115,7 +113,7 @@ test('满容量备份导入保留所有已有盘及置顶，两个入口报告�
   const data = backup([{ ...row('newer'), updatedAt: '2026-10-01', result: plot('newer') }, row('another')]);
   const raw = JSON.stringify(existing);
   storage.setItem(historyKey, raw);
-  const local = importLocalDataBackup(data, storage);
+  const local = await importLocalDataBackupAsync(data, storage);
   assert.equal(local.historyAdded, 0);
   assert.equal(local.historySkippedCapacity, 2);
   assert.equal(storage.getItem(historyKey), raw);
@@ -136,45 +134,29 @@ test('满容量备份导入保留所有已有盘及置顶，两个入口报告�
   assert.deepEqual(deleted, []);
 });
 
-test('降级保存和备份重写保留 replaces，重新读取时屏蔽被替换原盘', async (t) => {
+test('IndexedDB 单源下重复同盘替换与旧本地记录迁移后删除生效', async (t) => {
   const storage = memoryStorage(t);
   const old = row('old');
-  const { db, results } = memoryHistoryDb(t, [old]);
+  const { db, meta, results } = memoryHistoryDb(t, [old]);
   results.set('old', { id: 'old', result: plot('old') });
   db.failWrites = true;
+  assert.equal(await saveDivinationRecord({ ...old, id: 'failed-save', result: plot('old') }), null);
+  assert.equal(storage.getItem(historyKey), null);
+
+  db.failWrites = false;
+  storage.setItem(historyKey, JSON.stringify([{ ...row('legacy-extra'), fullResult: plot('legacy-extra') }]));
   const saved = await saveDivinationRecord({ ...old, id: 'replacement', result: plot('old') });
   assert.equal(saved?.id, 'replacement');
-  assert.deepEqual(JSON.parse(storage.getItem(historyKey)!)[0].replaces, ['old']);
-
-  // 降级环境可直接导入到同一个 localStorage 镜像。
-  const restored = importLocalDataBackup(backup([row('other'), old]), storage);
-  assert.equal(restored.historyAdded, 1);
-  assert.deepEqual(JSON.parse(storage.getItem(historyKey)!).find(({ id }: { id: string }) => id === 'replacement').replaces, ['old']);
-  db.failWrites = false;
-  await saveDivinationRecord({ ...row('new'), result: plot('new') });
-  assert.deepEqual(JSON.parse(storage.getItem(historyKey)!).find(({ id }: { id: string }) => id === 'replacement').replaces, ['old']);
+  assert.equal(meta.has('old'), false);
   assert.equal(await loadDivinationRecordResult('old'), undefined);
+  assert.deepEqual(await loadDivinationRecordResult('replacement'), plot('old'));
+  assert.equal(storage.getItem(historyKey), null);
   const exported = JSON.parse((await buildLocalDataBackupAsync(storage)).items[historyKey]);
-  assert.deepEqual(exported.map(({ id }: { id: string }) => id).sort(), ['new', 'other', 'replacement']);
-});
+  assert.deepEqual(exported.map(({ id }: { id: string }) => id).sort(), ['legacy-extra', 'replacement']);
 
-test('在 IndexedDB 提交过程中接纳另一个标签页新增的镜像盘并应用删除集合', async (t) => {
-  const storage = memoryStorage(t);
-  const { db, meta } = memoryHistoryDb(t, [row('deleted')]);
-  storage.setItem(historyKey, JSON.stringify([
-    { ...row('deleted'), fullResult: plot('deleted') },
-    { ...row('other-tab-deleted'), fullResult: plot('other-tab-deleted') },
-  ]));
-  db.beforeCommit = () => {
-    storage.setItem(historyKey, JSON.stringify([
-      { ...row('deleted'), fullResult: plot('deleted') },
-      { ...row('other-tab-added'), fullResult: plot('other-tab-added') },
-    ]));
-  };
-  const visible = await deleteDivinationRecord('deleted');
-  assert.equal(Object.hasOwn(meta.get('deleted')!, 'tombstoned'), true);
-  assert.deepEqual(visible.map(({ id }) => id), ['other-tab-added']);
-  assert.deepEqual(JSON.parse(storage.getItem(historyKey)!).map(({ id }: { id: string }) => id), ['other-tab-added']);
+  const visible = await deleteDivinationRecord('legacy-extra');
+  assert.equal(Object.hasOwn(meta.get('legacy-extra')!, 'tombstoned'), true);
+  assert.deepEqual(visible.map(({ id }) => id), ['replacement']);
 });
 
 test('档案配额失败保留 activeId，合盘及备份全量读取失败明确报错', async (t) => {

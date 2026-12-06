@@ -6,8 +6,6 @@ export type BazhaiStarClassic = (typeof data.bazhaiStarClassics)[keyof typeof da
 export type XuankongStarClassic = (typeof data.xuankongStarClassics)[keyof typeof data.xuankongStarClassics];
 const bazhai = Object.entries(data.bazhaiStarClassics);
 const xuankong: Record<number, XuankongStarClassic> = data.xuankongStarClassics;
-export const BAZHAI_STAR_CLASSICS: Record<string, BazhaiStarClassic> = structuredClone(data.bazhaiStarClassics);
-export const XUANKONG_STAR_CLASSICS = structuredClone(xuankong);
 const classic = createClassicMatcher('fengshui');
 
 export function getBazhaiStarClassic(star: string): BazhaiStarClassic | undefined {

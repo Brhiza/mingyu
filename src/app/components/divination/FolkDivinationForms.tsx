@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { randomContext } from '../../../systems/random';
 import { ChartField, ChartModeRow } from './ChartTimeControls';
 import { DivinationFormLayout } from './DivinationFormLayout';
 import { useDivinationFormFields, useDivinationSubmission, useMethodFields, type DivinationFormOptions } from './useDivinationFormFields';
@@ -115,9 +116,10 @@ export function ZhugeDivinationForm(options: DivinationFormOptions) {
   const [zhugeChars, setChars] = React.useState<Triple>(['', '', '']);
   const [rawChars, setRawChars] = React.useState<Triple>(['', '', '']);
   const [zhugeNumbers, setNumbers] = React.useState<Triple>(['', '', '']);
-  const [kongmingCoins, setCoins] = React.useState<Array<'●' | '○'>>(() =>
-    Array.from({ length: 5 }, () => Math.random() < 0.5 ? '●' : '○'),
-  );
+  const [kongmingCoins, setCoins] = React.useState<Array<'●' | '○'>>(() => {
+    const random = randomContext();
+    return Array.from({ length: 5 }, () => random.integer(2) === 0 ? '●' : '○');
+  });
   const state = React.useMemo(() => ({ method: 'zhuge' as const, zhugeCastMode, kongmingCoins, zhugeNumbers, zhugeChars }),
     [zhugeCastMode, kongmingCoins, zhugeNumbers, zhugeChars]);
 

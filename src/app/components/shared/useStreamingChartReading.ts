@@ -1,8 +1,7 @@
-import { onStorageChange } from '../../../web/browser-storage';
 import * as React from 'react';
-import { BUILTIN_AI_BASE_URL, streamChat, type AiConfig, type AiMessage } from '../../../ai';
+import { streamChat, type AiConfig, type AiMessage } from '../../../ai';
 import { splitPromptIntoSystemAndUser } from '../../../prompt/prompt-profile';
-import { isWebAiStorageChange, requireCurrentWebAiMode, WebAiModeChangedError } from '../../../web/web-ai';
+import { requireCurrentWebAiModeForConfig, subscribeWebAiConfig, WebAiModeChangedError } from '../../../web/web-ai';
 import { createStreamFrame } from '../../../lib/stream-frame';
 
 type StreamResult = Awaited<ReturnType<typeof streamChat>>;
@@ -143,13 +142,11 @@ export function bindStreamingChartReading(
       settingsCallback.current = onSettingsChange;
     }, [onSettingsChange]);
 
-    const [reading] = React.useState(() => createStreamingChartReading(request, setIsStreaming, (config) => {
-      requireCurrentWebAiMode(config.baseUrl.trim() === BUILTIN_AI_BASE_URL ? 'builtin' : 'custom');
-    }));
+    const [reading] = React.useState(() => createStreamingChartReading(request, setIsStreaming, requireCurrentWebAiModeForConfig));
     React.useLayoutEffect(() => () => reading.reset(), [reading]);
     React.useEffect(() => {
       const sync = () => settingsCallback.current();
-      return onStorageChange(syncCrossTab && isWebAiStorageChange, ['mingyu:web-ai-changed'], sync);
+      return subscribeWebAiConfig(sync, { syncCrossTab });
     }, [syncCrossTab]);
     return { isStreaming, ...reading };
   };
@@ -164,7 +161,7 @@ export function useWebAiSettings<T>(read: () => T): T {
   React.useLayoutEffect(() => { reader.current = read; }, [read]);
   React.useEffect(() => {
     const sync = () => setValue(reader.current());
-    const unsubscribe = onStorageChange(isWebAiStorageChange, ['mingyu:web-ai-changed'], sync);
+    const unsubscribe = subscribeWebAiConfig(sync);
     sync();
     return unsubscribe;
   }, []);

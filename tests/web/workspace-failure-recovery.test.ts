@@ -1,19 +1,18 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test, { type TestContext } from 'node:test';
-import { readSavedFortuneReports } from '../../src/app/components/fortune/fortune-storage';
-import { importLocalDataBackup, importLocalDataBackupAsync } from '../../src/web/workspace/data-backup';
-import {
-  DIVINATION_RECORDS_STORAGE_KEY, PERSONAL_CASES_STORAGE_KEY, encodeBackupPayload,
-  createDefaultPersonalCase, type DivinationRecord,
-} from '../../src/web/workspace/history-codec';
+import { readSavedFortuneReports } from '../../src/web/workspace/fortune-storage';
+import { importLocalDataBackupAsync } from '../../src/web/workspace/data-backup';
+import { DIVINATION_RECORDS_STORAGE_KEY, PERSONAL_CASES_STORAGE_KEY, createDefaultPersonalCase } from '../../src/web/workspace/case-codec';
+import { type DivinationRecord } from '../../src/web/workspace/divination-codec';
+import { encodeBackupPayload } from '../../src/web/workspace/workspace-migrations';
 import {
   AGENT_SESSIONS_STORAGE_KEY, createEmptyAgentSession, loadAgentSessions, commitAgentSessions,
 } from '../../src/web/web-agent-storage';
 import { checkForPwaUpdate, downloadOfflinePack, type PwaOfflineManifest } from '../../src/lib/pwa';
 import { normalizeNumberEnergyInput, validateNumberEnergyInput } from '../../src/core/number-energy-input';
 
-import { loadStoredSingleReadings, SINGLE_READINGS_STORAGE_KEY } from '../../src/app/components/single-reading-storage';
+import { loadStoredSingleReadings, SINGLE_READINGS_STORAGE_KEY } from '../../src/web/workspace/single-reading-storage';
 import { setWebAiMode, writeWebAiConfig } from '../../src/web/web-ai';
 import { mountSingleReading } from './reading-panel-harness';
 import type { RunAgentTurnCallbacks } from '../../src/web/web-agent';
@@ -76,7 +75,7 @@ test('算盘、追问、错误提示、地点与结果样式在分片加载失�
   const hook = registerHooks({
     resolve(specifier, context, next) {
       const parent = context.parentURL ?? '';
-      if (modules.has(specifier) && /\/(calc-runner|history-codec|preload-result)\.ts/.test(parent)) {
+      if (modules.has(specifier) && /\/(calc-runner|case-codec|case-location-loader|preload-result)\.ts/.test(parent)) {
         const count = (attempts.get(specifier) ?? 0) + 1;
         attempts.set(specifier, count);
         if (count === 1 && !specifier.includes('bazi-classics.css')) throw new Error(failedChunk);
@@ -96,7 +95,7 @@ test('算盘、追问、错误提示、地点与结果样式在分片加载失�
   await assert.rejects(runner.runRepromptInBackground({}), /已格式化：temporary chunk failure/);
   assert.equal(await runner.runRepromptInBackground({}), '追问成功');
 
-  const { ensureCaseLocationResolverLoaded } = await import('../../src/web/workspace/history-codec');
+  const { ensureCaseLocationResolverLoaded } = await import('../../src/web/workspace/case-codec');
   assert.equal(await ensureCaseLocationResolverLoaded(), null);
   assert.equal(typeof (await ensureCaseLocationResolverLoaded())?.searchLocations, 'function');
 
@@ -131,7 +130,7 @@ test('算盘、追问、错误提示、地点与结果样式在分片加载失�
   assert.deepEqual(requests.slice(2), ['/assets/result-workbench.css', '/assets/bazi-classics.css']);
 });
 
-test('运势只读取完整报告，备份跳过坏 JSON 和错误结构，并保留有效报告', (t) => {
+test('运势只读取完整报告，备份跳过坏 JSON 和错误结构，并保留有效报告', async (t) => {
   const { storage } = installStorage(t);
   const reports = 'mingyu.v2.fortune.reports';
   const prefs = 'mingyu_workspace_preferences_v5';
@@ -153,7 +152,7 @@ test('运势只读取完整报告，备份跳过坏 JSON 和错误结构，并�
     [reports]: mixed, [prefs]: '{bad', [external]: '{"enabled":true,"clients":[null]}',
     [rules]: '{"time":[]}', 'mingyu.v2.drawerPinned': '1',
   });
-  const summary = importLocalDataBackup(JSON.stringify(backup), storage);
+  const summary = await importLocalDataBackupAsync(JSON.stringify(backup), storage);
   assert.equal(summary.settingsRestored, 1);
   assert.deepEqual(new Set(summary.failedItems), new Set([reports, prefs, external, rules]));
   assert.equal(storage.getItem(reports), mixed);
@@ -196,7 +195,7 @@ test('存储满时保留原档案和设置，离线下载停止继续取资源',
   const theme = 'mingyu-theme-mode';
   storage.setItem(theme, 'dark');
   denied.add(theme);
-  const summary = importLocalDataBackup(JSON.stringify(encodeBackupPayload({ [theme]: 'light' })), storage);
+  const summary = await importLocalDataBackupAsync(JSON.stringify(encodeBackupPayload({ [theme]: 'light' })), storage);
   assert.deepEqual(summary.failedItems, [theme]);
   assert.equal(summary.settingsRestored, 0);
   assert.equal(storage.getItem(theme), 'dark');
@@ -623,26 +622,25 @@ test('超过前 30 条镜像的 IndexedDB 提交、导入和删除也会跨标�
   }));
   assert.equal((await writer.importDivinationRecords(head)).added, 30);
   assert.equal((await reader.ensureDivinationHistoryReady()).length, 30);
-  const mirror = storage.getItem(DIVINATION_RECORDS_STORAGE_KEY);
-  assert.equal(JSON.parse(mirror!).length, 30);
+  assert.equal(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY), null);
 
   const original = { summary: { title: '镜像外的原盘' }, prompt: { text: '原盘' }, data: {} };
   const hidden = await writer.saveDivinationRecord({
     id: 'hidden', method: 'liuyao', caseId: null, inputJson: '{}', question: '镜像外的记录', result: original,
   });
   assert.equal(hidden?.id, 'hidden');
-  assert.equal(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY), mirror);
+  assert.equal(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY), null);
   assert.equal((await reader.ensureDivinationHistoryReady()).length, 31);
   assert.deepEqual(await reader.loadDivinationRecordResult('hidden'), original);
 
   const imported = { ...head[0]!, id: 'imported', createdAt: '2000-01-01', updatedAt: '2000-01-01' };
   assert.equal((await writer.importDivinationRecords([imported])).added, 1);
-  assert.equal(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY), mirror);
+  assert.equal(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY), null);
   assert.equal((await reader.ensureDivinationHistoryReady()).length, 32);
 
   deliverBroadcasts = false;
   await writer.deleteDivinationRecord('hidden');
-  assert.equal(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY), mirror);
+  assert.equal(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY), null);
   assert.equal((await reader.ensureDivinationHistoryReady()).length, 32);
   windowTarget.dispatchEvent(Object.assign(new Event('storage'), {
     key: channelName,

@@ -17,11 +17,7 @@ import {
   downloadLocalDataBackupAsync,
   HISTORY_DB_BACKUP_UNAVAILABLE,
 } from '../../src/web/workspace/data-backup';
-import {
-  ACTIVE_CASE_ID_STORAGE_KEY,
-  DIVINATION_RECORDS_STORAGE_KEY,
-  PERSONAL_CASES_STORAGE_KEY,
-} from '../../src/web/workspace/history-codec';
+import { ACTIVE_CASE_ID_STORAGE_KEY, DIVINATION_RECORDS_STORAGE_KEY, PERSONAL_CASES_STORAGE_KEY } from '../../src/web/workspace/case-codec';
 import { SettingsDataTab } from '../../src/app/components/settings/SettingsDataTab';
 import { loadGlobalRules } from '../../src/web/web-settings';
 
@@ -51,8 +47,8 @@ function setupMemoryStorage(t: TestContext, blockedKeys = new Set<string>()) {
   return storage;
 }
 
-test('IndexedDB 无法打开时仍阻止无提示假全量导出，但支持显式标记的仅本地备份导出', async (t) => {
-  setupMemoryStorage(t);
+test('IndexedDB 无法打开时拒绝写入脏镜像并阻止假全量导出，仍支持显式仅本地备份导出', async (t) => {
+  const storage = setupMemoryStorage(t);
   setGlobal(t, 'indexedDB', {
     open() {
       const request = {
@@ -69,13 +65,13 @@ test('IndexedDB 无法打开时仍阻止无提示假全量导出，但支持显�
   const savedCase = upsertPersonalCase({ name: '本地档案' });
   const input = { question: '本地兜底导出测试' };
   const result = await calculate('tarot', input);
-  const record = await saveDivinationRecord({
+  assert.equal(await saveDivinationRecord({
     method: 'tarot',
     question: input.question,
     inputJson: JSON.stringify(input),
     result,
-  });
-  assert.ok(record);
+  }), null);
+  assert.equal(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY), null);
 
   await assert.rejects(
     () => buildLocalDataBackupAsync(),
@@ -88,10 +84,7 @@ test('IndexedDB 无法打开时仍阻止无提示假全量导出，但支持显�
   const localOnly = await buildLocalDataBackupAsync(undefined, { localOnly: true });
   const cases = JSON.parse(localOnly.items[PERSONAL_CASES_STORAGE_KEY]!);
   assert.equal(cases[0]?.id, savedCase.id);
-  const history = JSON.parse(localOnly.items[DIVINATION_RECORDS_STORAGE_KEY]!);
-  assert.equal(history.length, 1);
-  assert.equal(history[0]?.id, record.id);
-  assert.deepEqual(history[0]?.result?.data, JSON.parse(JSON.stringify(result.data)));
+  assert.equal(localOnly.items[DIVINATION_RECORDS_STORAGE_KEY], undefined);
 
   let downloadedName = '';
   const fakeAnchor = {
@@ -133,16 +126,13 @@ test('仅切换/打开已有档案时最近使用时间写入失败不阻断打�
   t.mock.timers.tick(1);
   assert.equal(setActiveCaseId(second.id).id, second.id);
 
-  const firstRecencyKey = `mingyu.v2.personalCaseRecency:${first.id}`;
-  blocked.add(firstRecencyKey);
+  blocked.add(PERSONAL_CASES_STORAGE_KEY);
   const selected = setActiveCaseId(first.id);
   assert.equal(selected.id, first.id);
   assert.equal(selected.name, '档案甲');
   assert.equal(selected.lastUsedAt, first.lastUsedAt);
   assert.equal(storage.getItem(ACTIVE_CASE_ID_STORAGE_KEY), first.id);
-  blocked.delete(firstRecencyKey);
 
-  blocked.add(PERSONAL_CASES_STORAGE_KEY);
   assert.throws(() => upsertPersonalCase({ name: '档案丙' }), /档案保存失败/);
   assert.throws(() => togglePersonalCasePin(first.id), /档案保存失败/);
   assert.throws(() => deletePersonalCase(first.id), /档案保存失败/);

@@ -1,12 +1,13 @@
 import reference from './data/maya-reference.json';
-import { civilDateAtReference } from './shared/civil-time';
+import { civilDateAtReference, parseIsoTimestamp } from './shared/civil-time';
 import type { z } from 'zod';
-import { sameJsonValue } from '../core/json-value';
+import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
+import { inputError } from '../core/domain-error-base';
 import { formatSchoolGuidance } from '../prompt/prompt-selection';
 import type { mayaInput } from '../schemas/index';
 import { buildMethodSituationDigest } from './situation-digest';
 
-import { bulletList, formatSections, kvLine, matchRules, fillTemplate } from './shared/declarative';
+import { bulletList, formatSections, kvLine, matchRules, fillTemplate, mod } from './shared/declarative';
 
 export type SealColor = 'red' | 'white' | 'blue' | 'yellow';
 type Named = { nameZh: string; nameEn: string };
@@ -64,7 +65,6 @@ export const CASTLES: readonly CastleInfo[] = reference.CASTLES as CastleInfo[];
 export const GAP_KIN_SET = new Set<number>(GAP_KIN_LIST);
 export const PERSONAL_CASTLES = reference.PERSONAL_CASTLES as readonly { color: SealColor; label: string; theme: string }[];
 
-const mod = (n: number, cycle: number) => ((n % cycle) + cycle) % cycle;
 const isLeapDay = ({ month, day }: CivilDate) => month === 2 && day === 29;
 const yearStart = ({ year, month, day }: CivilDate) => year - (month < 7 || (month === 7 && day < 26) ? 1 : 0);
 const wavespellIndex = (kin: number) => Math.floor((kin - 1) / 13);
@@ -73,7 +73,7 @@ const dateKey = ({ year, month, day }: CivilDate) => year * 10_000 + month * 100
 function validateYmd({ year, month, day }: CivilDate) {
   const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
   const maxDay = month === 2 && leap ? 29 : reference.DAYS_IN_MONTH[month - 1];
-  if (month < 1 || month > 12 || day < 1 || day > maxDay) throw new Error(`公历日期不存在：${year}-${month}-${day}`);
+  if (month < 1 || month > 12 || day < 1 || day > maxDay) throw inputError(`公历日期不存在：${year}-${month}-${day}`, 'birth');
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
@@ -129,12 +129,19 @@ export function personalYearKinAtAge(natalKin: number, age: number): KinNode {
   return buildKinNode(natalKin + age * 105);
 }
 
+function kinDate(birth: CivilDate, fromNoon: boolean): CivilDate {
+  if (!isLeapDay(birth)) return birth;
+  return fromNoon ? { year: birth.year, month: 3, day: 1 } : { year: birth.year, month: 2, day: 28 };
+}
+
 export function calculatePersonalMayaYear(birth: CivilDate, natalKin: number, target: CivilDate) {
   if (dateKey(target) < dateKey(birth)) return { status: 'before_birth' as const };
   const isHunabKuBirth = isLeapDay(birth);
-  const day = isHunabKuBirth ? 28 : birth.day;
-  const anchorDate = { year: target.year, month: birth.month, day };
-  if (dateKey(target) < dateKey(anchorDate)) anchorDate.year--;
+  const fromNoon = isHunabKuBirth && natalKin === kinForDate(kinDate(birth, true));
+  const { month, day } = kinDate(birth, fromNoon);
+  const anchorDate = { year: target.year, month, day };
+  // A leap-day afternoon birth still starts at age zero on its actual birth date.
+  if (target.year > birth.year && dateKey(target) < dateKey(anchorDate)) anchorDate.year--;
   const age = anchorDate.year - birth.year, cycleIndex = mod(age, 52), castleIndex = Math.floor(cycleIndex / 13);
   const castle = PERSONAL_CASTLES[castleIndex], node = personalYearKinAtAge(natalKin, age);
   const wavespellStartKin = wavespellIndex(node.kin) * 13 + 1;
@@ -160,9 +167,9 @@ export function calculateDailyMayaTransit(natalKin: number, targetDate: CivilDat
 }
 
 function natalKin(person: Source['person1']) {
-  const before = kinForDate(person);
+  const before = kinForDate(kinDate(person, false));
   if (!isLeapDay(person)) return { kin: before };
-  const after = kinForDate({ year: person.year, month: 3, day: 1 });
+  const after = kinForDate(kinDate(person, true));
   if (person.hour !== undefined) return { kin: person.hour < 12 ? before : after };
   return { kin: before, natalKinCandidates: [
     { timeOfDay: 'before-noon' as const, kin: before }, { timeOfDay: 'from-noon' as const, kin: after },
@@ -220,7 +227,11 @@ export function calculateMayaData(source: Source, defaultDate: Date | string = n
       : `0.0 Hunab Ku 闰日，按当地出生钟点取${person1.hour! < 12 ? '二月二十八日' : '三月一日'}的本命印记 Kin ${kin}。`,
     wavespell, oracle, thirteenMoon: thirteenMoonDate(person1), castle: CASTLES[Math.floor((kin - 1) / 52)],
     earthFamilyZh: reference.earthFamilies[(seal.id - 1) % 5], composite,
-    personalYear: calculatePersonalMayaYear(person1, kin, target), dailyTransit: calculateDailyMayaTransit(kin, target),
+    personalYear: calculatePersonalMayaYear(person1, kin, target),
+    ...(natalKinCandidates ? { personalYearCandidates: natalKinCandidates.map(({ timeOfDay, kin }) => ({
+      timeOfDay, personalYear: calculatePersonalMayaYear(person1, kin, target),
+    })) } : {}),
+    dailyTransit: calculateDailyMayaTransit(kin, target),
     affirmationZh: fillTemplate(reference.affirmation, {
       sealAction: seal.actionZh, toneAction: tone.actionZh, toneEssence: tone.essenceZh, sealEssence: seal.essenceZh,
       tone: tone.nameZh, tonePower: tone.powerZh, sealPower: seal.powerZh,
@@ -238,13 +249,16 @@ const annualLabels = Object.entries(reference.oracleAnnualLabels) as [keyof Drea
 export function renderMayaPrompt(data: MayaData, question: string, options?: Input['prompt']) {
   const { seal, tone, wavespell, castle, thirteenMoon, oracle, composite, dailyTransit: transit, personalYear: annual } = data;
   const school = formatSchoolGuidance(options?.schools, MAYA_SCHOOL_LABELS, { heading: '解读流派', basisLabel: '历法依据' });
-  const annualLine = annual?.status === 'active' ? fillTemplate(reference.annual, {
-    ...annual.anchorDate, castleName: annual.cycle.castleName, castleTheme: annual.cycle.castleTheme,
-    yearInWavespell13: annual.cycle.yearInWavespell13, kin: annual.personalYearKin, fullName: annual.node.fullName,
-    leap: annual.isHunabKuBirth ? '（二月二十九日出生按二月二十八日换年）' : '',
-    returnYear: annual.cycle.isGalacticReturnYear ? '，银河回归年' : '', wavespell: annual.wavespellSeal.nameZh,
-    oracle: annualLabels.map(([key, label]) => `${label} ${joinKin(annual.oracle[key])}`).join('｜'),
-  }) : annual && '目标日期早于出生日期，个人流年尚未开始。';
+  const formatAnnual = (year: MayaData['personalYear']) => year.status === 'active' ? fillTemplate(reference.annual, {
+    ...year.anchorDate, castleName: year.cycle.castleName, castleTheme: year.cycle.castleTheme,
+    yearInWavespell13: year.cycle.yearInWavespell13, kin: year.personalYearKin, fullName: year.node.fullName,
+    leap: year.isHunabKuBirth ? `（二月二十九日出生按${year.anchorDate.month === 3 ? '三月一日' : '二月二十八日'}换年）` : '',
+    returnYear: year.cycle.isGalacticReturnYear ? '，银河回归年' : '', wavespell: year.wavespellSeal.nameZh,
+    oracle: annualLabels.map(([key, label]) => `${label} ${joinKin(year.oracle[key])}`).join('｜'),
+  }) : '目标日期早于出生日期，个人流年尚未开始。';
+  const annualLines = annual.status === 'active' && data.personalYearCandidates
+    ? data.personalYearCandidates.map(({ timeOfDay, personalYear }) => `${timeOfDay === 'before-noon' ? '午前' : '正午起'}候选\n${formatAnnual(personalYear)}`)
+    : [formatAnnual(annual)];
   const partnerNote = composite?.partnerNatalKinCandidates ? candidateNote(reference.unknownPartner, composite.partnerNatalKinCandidates) : '';
   return { text: formatSections([
     { title: '玛雅 Dreamspell 13月亮卓尔金历', lines: [`${data.person1Name} · 公历 ${data.inputDate}${data.isLeapDay ? '（0.0 Hunab Ku 闰日）' : ''}`] },
@@ -267,7 +281,7 @@ export function renderMayaPrompt(data: MayaData, question: string, options?: Inp
       `${composite.partnerName}（${composite.partnerDate}）：Kin ${composite.partnerKin} ${composite.partnerFullName}${partnerNote}`,
       kvLine('合盘印记', `Kin ${joinKin(composite.compositeNode)}`), kvLine('合盘关系特征', composite.relationshipHints.join('；')),
     ]) : [] },
-    { title: '个人流年与五十二年四城堡', lines: [annualLine] },
+    { title: '个人流年与五十二年四城堡', lines: annualLines },
     { title: '每日过境合盘', lines: [transit && fillTemplate(reference.transit, {
       date: transit.date, leap: transit.isHunabKuDay ? '（闰日沿用二月二十八日印记）' : '',
       dayKin: transit.dayKin, dayName: transit.dayNode.fullName, compositeKin: transit.compositeKin, compositeName: transit.compositeNode.fullName,
@@ -295,8 +309,8 @@ export async function maya(input: Input, now?: string) {
 
 export async function promptForSavedMaya(data: unknown, source: Source, question: string,
   options?: Input['prompt'], savedCurrentTime?: string) {
-  const date = savedCurrentTime && Number.isFinite(Date.parse(savedCurrentTime)) ? savedCurrentTime : undefined;
+  const date = savedCurrentTime && Number.isFinite(parseIsoTimestamp(savedCurrentTime)) ? savedCurrentTime : undefined;
   const verified = calculateMayaData(source, date);
-  if (!sameJsonValue(data, verified, 1e-9)) throw new Error('玛雅历盘面与保存的资料不一致。');
+  assertSavedSnapshotMatch(data, verified, '玛雅历盘面与保存的资料不一致。', 1e-9);
   return renderMayaPrompt(verified, question, options ?? source.prompt);
 }

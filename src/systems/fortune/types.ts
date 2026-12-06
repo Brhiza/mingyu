@@ -20,8 +20,8 @@ export interface FortuneQimenSummary extends Record<'juLabel' | 'zhiFu' | 'zhiSh
   stemPalaceMenPo?: boolean;
   goodPalaceCount: number;
   riskPalaceCount: number;
-  goodPatternCount?: number;
-  badPatternCount?: number;
+  goodPatternCount: number;
+  badPatternCount: number;
   topGoodPattern?: string;
   topBadPattern?: string;
   goodDirection?: string;

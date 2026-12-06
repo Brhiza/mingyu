@@ -1,4 +1,5 @@
 import { Astronomy } from './engine';
+import { inputError } from '../../core/domain-error-base';
 import { createTimezoneOffsetReader, formatCivilDateTime, getCivilDateTimeAtFixedOffset, resolveCivilDayWindow } from '../shared/civil-time';
 type Input = { timestamp: number; year: number; month: number; day: number; latitude: number; longitude: number; timezone: number; timeZoneId?: string };
 type Direction = '上行' | '下行';
@@ -23,7 +24,7 @@ function inIntervals(timestamp: number, intervals: ReadonlyArray<DaySpan>) {
 
 /** 本地民用日的太阳高度阈值交点；支持极昼极夜及重历日期的多组交点。 */
 function prepareWindowDay<W extends DayWindow>(input: Input, window: W, activeIntervals: ReadonlyArray<DaySpan>) {
-  if (!inIntervals(input.timestamp, activeIntervals)) throw new Error('出生时刻不在指定当地民用日内。');
+  if (!inIntervals(input.timestamp, activeIntervals)) throw inputError('出生时刻不在指定当地民用日内。', 'birth');
   const observer = new Astronomy.Observer(input.latitude, input.longitude, 0), offsetAt = input.timeZoneId ? createTimezoneOffsetReader(input.timeZoneId) : () => input.timezone;
   const toLocal = (timestamp: number) => { const timezone = offsetAt(timestamp); return { timezone, localDateTime: formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(timestamp), timezone)) }; };
   const horizontal = (timestamp: number) => {
@@ -89,12 +90,12 @@ function prepareDay(input: Input) {
 }
 
 function validate(input: Input) {
-  if (!Number.isFinite(input.timestamp) || !Number.isFinite(input.latitude) || Math.abs(input.latitude) > 90 || !Number.isFinite(input.longitude) || Math.abs(input.longitude) > 180) throw new Error('太阳光照需要有效时刻及经纬度。');
+  if (!Number.isFinite(input.timestamp) || !Number.isFinite(input.latitude) || Math.abs(input.latitude) > 90 || !Number.isFinite(input.longitude) || Math.abs(input.longitude) > 180) throw inputError('太阳光照需要有效时刻及经纬度。', 'birth');
 }
 
 function atTime<W extends DayWindow>(input: Input, day: ReturnType<typeof prepareWindowDay<W>>, copy: boolean): SolarIlluminationResult<W> {
   const { sunriseSunset } = day.facts;
-  if (!inIntervals(input.timestamp, day.activeIntervals)) throw new Error('出生时刻不在指定当地民用日内。');
+  if (!inIntervals(input.timestamp, day.activeIntervals)) throw inputError('出生时刻不在指定当地民用日内。', 'birth');
   let daylight: boolean;
   if (!day.allSunriseCrossings.length) {
     daylight = sunriseSunset.status === '全天高于阈值'

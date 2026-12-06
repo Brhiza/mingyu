@@ -18,6 +18,15 @@ export {
 } from './calendar';
 export { getHoroscopeStars, getMutagensByStem, getPalaceNames } from './stars';
 export {
+  buildNatalPalaceBaseRecords,
+  buildNatalPalaceRecords,
+  normalizeZiweiPalaceName,
+  resolveOppositePalace,
+  resolveOppositePalaceIndex,
+  serializeZiweiStar,
+  type NatalFlyingTransformation,
+} from './palace-utils';
+export {
   buildZiweiAstrolabe,
   buildZiweiHoroscope,
   normalizeZiweiRules,

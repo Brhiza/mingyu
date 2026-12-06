@@ -19,20 +19,16 @@ export function normalizeCoordinate(value: unknown, axis: 'latitude' | 'longitud
 }
 
 export function normalizeTimeZone(
-  value: { timeZoneId?: string; timezone?: number },
+  value: { timeZoneId?: string; timezone?: number; disambiguationOffset?: number },
   fallback = 8,
-): { timeZoneId: string } | { timezone: number } {
+): { timeZoneId: string; timezone?: number } | { timezone: number } {
   const timeZoneId = value.timeZoneId?.trim();
-  if (timeZoneId) return { timeZoneId };
+  if (timeZoneId) {
+    const timezone = value.disambiguationOffset;
+    return timezone === undefined ? { timeZoneId } : { timeZoneId, timezone };
+  }
   const offset = value.timezone;
   return { timezone: typeof offset === 'number' && offset >= -12 && offset <= 14 ? offset : fallback };
 }
 
-export function normalizeCivilClock(date: string, time: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return undefined;
-  const [year, month, day] = date.split('-').map(Number);
-  const [hour, minute] = time.split(':').map(Number);
-  const parsed = new Date(`${date}T${time}:00Z`);
-  if (!Number.isFinite(parsed.getTime()) || parsed.getUTCDate() !== day || hour > 23) return undefined;
-  return { year, month, day, hour, minute, second: 0 };
-}
+export { parseStrictYmdHm as normalizeCivilClock } from './clock-parser';

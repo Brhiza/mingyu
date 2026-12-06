@@ -5,7 +5,7 @@ import type { FortuneRhythmCard } from '../../../systems/fortune/reading-flow';
 import type { FortuneCalculatedData } from '../../hooks/fortune-cache';
 import { Badge, Card, CollapsibleSection } from '../../../components/ui/index';
 import { cn } from '../../../lib/utils';
-import { WEEKDAY_HEADERS, trendBadgeCls, trendBadgeVariant } from './fortune-storage';
+import { WEEKDAY_HEADERS, trendBadgeCls, trendBadgeVariant } from '../../../web/workspace/fortune-storage';
 
 export interface FortuneTimelineSectionProps {
   scope: FortuneScope;

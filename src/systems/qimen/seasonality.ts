@@ -1,3 +1,4 @@
+import { inputError } from '../../core/domain-error-base';
 import catalog from './data/seasonality-catalog.json';
 import { SolarDay, SolarTime } from 'tyme4ts';
 import { findCivilSolarTermEvidence, type SolarTermName } from '../astronomy/solar-term-evidence';
@@ -34,7 +35,7 @@ export function buildSeasonality(ganzhi: { year: string; month: string; day: str
   const local = new Date(date.getTime() + offsetMs);
   const year = local.getUTCFullYear(), month = local.getUTCMonth() + 1, day = local.getUTCDate();
   const civilYear = new Date(referenceDate.getTime() + offsetMs).getUTCFullYear();
-  if (civilYear < 1900 || civilYear > 2200) throw new Error('奇门月相证据当前支持 1900-2200 年的当地钟表。');
+  if (civilYear < 1900 || civilYear > 2200) throw inputError('奇门月相证据当前支持 1900-2200 年的当地钟表。', 'divinationTime');
   const reference = new Date(referenceDate.getTime() + 8 * 3_600_000);
   const time = SolarTime.fromYmdHms(reference.getUTCFullYear(), reference.getUTCMonth() + 1, reference.getUTCDate(), reference.getUTCHours(), reference.getUTCMinutes(), reference.getUTCSeconds());
   const term = getQimenSolarTerm(time), currentJieQi = term.getName(), start = getSolarTermTime(term);

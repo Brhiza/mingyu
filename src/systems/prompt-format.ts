@@ -4,19 +4,6 @@ import tables from './data/prompt-format.json';
  * 供各术数核心渲染模块与精炼层共同引用，保证源头直接输出纯净中文而无需后期补丁翻译。
  */
 
-/** Saved card facts require the same own keys and values, independent of key order. */
-export function sameCardSnapshot(actual: unknown, expected: unknown): boolean {
-  if (actual === expected) return true;
-  if (!actual || !expected || typeof actual !== 'object' || typeof expected !== 'object') return false;
-  if (Array.isArray(actual) !== Array.isArray(expected)) return false;
-  if (Array.isArray(actual) && Array.isArray(expected) && actual.length !== expected.length) return false;
-  const source = actual as Record<string, unknown>;
-  const target = expected as Record<string, unknown>;
-  const keys = Object.keys(target);
-  return Object.keys(source).length === keys.length
-    && keys.every((key) => Object.hasOwn(source, key) && sameCardSnapshot(source[key], target[key]));
-}
-
 export const ASTRO_HOUSE_SYSTEM_LABELS: Record<string, string> = tables.ASTRO_HOUSE_SYSTEM_LABELS;
 
 export const ASTRO_BODY_LABELS: Record<string, string> = tables.ASTRO_BODY_LABELS;

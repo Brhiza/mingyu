@@ -177,8 +177,8 @@ const qimenFixtures = [
       },
       "divinationTime": "2026-06-15T04:00:00Z"
     },
-    "digest": "2178c12588d4669dcd4c9ef2e3a9ca66eef3d56910f55412aa0fcbbac5cb08c9",
-    "prompt": "162cf63430e569afce3292ec268fe641a896c6db5f45a0ea058d57c147b17ac4"
+    "digest": "0138a29ae5533011594509d9441ad82d952dd48945c3dab470b7a840659ed5fe",
+    "prompt": "53e966d8167b6fa445eabca1eb621de0003ffa670dcfc8974816adac54c4ad4c"
   },
   {
     "method": "qimen",
@@ -193,8 +193,8 @@ const qimenFixtures = [
       },
       "divinationTime": "2016-06-10T04:00:00Z"
     },
-    "digest": "7c8f83a83c6a7216e5796d7e3fb68de26ada4af4db7c5a727bdc4d30e0243463",
-    "prompt": "c1f6d55a2b5d2c151736e36f7779204aabe689cd594f3566f014643b88d6dfac"
+    "digest": "de472d49c2ea8cd55e3101698fda0dea6210afafb20a4876b2353a8010a8f7a9",
+    "prompt": "4cf27b7bf0838fc3c8d50c58d3f12bf01619d598081d9b7ff3fc19f491e2fd75"
   },
   {
     "method": "qimen",
@@ -211,8 +211,8 @@ const qimenFixtures = [
       },
       "divinationTime": "2024-02-04T08:30:00Z"
     },
-    "digest": "35358d41541379d2888700fa38cd0b6054fc223a9781291398e6d55237d1439f",
-    "prompt": "ebd20916d0b4e5085d4bc466ea8a86d09b4a215801f8e5334591706deb173317"
+    "digest": "5298666780e18e2f9a53046f46f9f71aaf0dedef15fe654df75e73f4453b9be5",
+    "prompt": "cec1c2824606434d2fe77a349e3875a253809c3a36662f59ae17c149b4dd652c"
   },
   {
     "method": "qimen",
@@ -228,8 +228,8 @@ const qimenFixtures = [
       },
       "divinationTime": "2026-06-15T04:00:00Z"
     },
-    "digest": "8dec60b533fa568534d1ba3aee99d2780dcd5be67dfd3603a392b8826aad74e3",
-    "prompt": "842022e1e3678c8cde838bca6f4fbe82b9a69b2faee998ac956ab01ddd5b7a16"
+    "digest": "a8cdc5732abe692e7f4187f58a873d51b997d9e081bdf9fcd4837410c2ce9bbf",
+    "prompt": "c02722ba3d5173a6a294087e2a44f545b7424fe17a9c69a8be149da1bb53bffb"
   },
   {
     "method": "qimen",
@@ -242,8 +242,8 @@ const qimenFixtures = [
       },
       "divinationTime": "2016-06-10T04:00:00Z"
     },
-    "digest": "d210744cb32b3b972f88b948c5e49d4d1898eb01935c990b8e334c3e1b794069",
-    "prompt": "1374b5d1169828acb14caecbddea921ca2f858f56bbc30a20aecda52ffddc0b6"
+    "digest": "4ec6b410c2a0eb1b27d0452002670ec56a03febd1b00490d3ae0c9e56a5c5398",
+    "prompt": "51857d811233ad2dd7f0ca8df1d3751553a0f7128d41962d8e095c24000f88fd"
   },
   {
     "method": "qimen",
@@ -256,8 +256,8 @@ const qimenFixtures = [
       },
       "divinationTime": "2024-02-04T08:30:00Z"
     },
-    "digest": "a73c0122569f8ab44206be649e16347f31b93ae1ed19aff55efae96a85d9e533",
-    "prompt": "64aa14830922062abf1bee22fe7088753b77f028625c4285f88788223b85327d"
+    "digest": "6682fa2ca8473dfff14024557f1b13401a084852f716c261325c44bb5c86177f",
+    "prompt": "8a34921b072e7b4cc9c6eb2434cc9eaf29c2a6e38c8f3d3e5ab1649babc718e8"
   },
   {
     "method": "qimen-lifetime",
@@ -278,8 +278,8 @@ const qimenFixtures = [
       },
       "currentTime": "2026-06-15T04:00:00Z"
     },
-    "digest": "ae81d1aaf594f5ba3175fa6e720a6c58ab28265a40b1e9f8c75d6f1b7fc3691b",
-    "prompt": "8329f43132fc233319c983d32c1b773ef1039c861933fc59454d24f9606d4c9c"
+    "digest": "3606debd58f8be3864ad1d9f54a3a6046249061fd87153d995edb95d03a06809",
+    "prompt": "83456e21ba81a40865f5db0cd82cd45679f335eea2701905d559f03fb6582f58"
   }
 ] as const;
 
@@ -288,26 +288,26 @@ const originalFieldDigests = {
   "method": "19a8e68c58acb6c9542fe66fa6aaf79f72f25cd4301c1cc274bda4d4900904ca",
   "scope": "48a6f41a2ae3f4b9be62ef6ca88f0f44f49e1b424069f62e6ff44c6014823746",
   "juMethod": "51e2ddee4a669eaf455e31bd1e7dfb38b144be68c7e605ed207dbd06caf538e9",
-  "timeInfo": "42f35abce63d8c0334646510e5c49290b9a2af99e51170c79866bde626b03e54",
+  "timeInfo": "df9e86eb8b6e6f59c8955bf73c64310018bb9e3cc042f2573e8253a3a3fbf822",
   "ganzhi": "4b461e80698d402c212f01445bb79fd36ed28366514ef18b4478b6296ddbcd6f",
   "isYangDun": "ccf56c22c149f231ac18f467bce7e82e6a568008e3ed687324afbf0c91af9942",
-  "juShu": "4ce856f7e1ee12e413fff2b0754299e4d48c8b5cd522ff0bd63f73e0f710c933",
-  "zhiFu": "f65eeadfd9355ac27e9a799b9ab5c5820d836ac8c3e63d024bcef177368532e3",
-  "zhiShi": "07f6fbe5ec215c2f0ef2031871357822f64752a2fa775b5f41bef7a3d4c230ad",
-  "patternTags": "bdda470a854eb0e1dce56f00487aac84b79fd8bc4b4d26c2c1e4d4626cac3e61",
-  "patternDetails": "a32aa224334dc4fc88496ae056416135f5816f460cd223a792127c7c898b9239",
-  "palaceInsights": "cc08a4a43dc1061b49c54f321938ee74ba0ff85a78d53e732b5b499e5bcff48a",
+  "juShu": "82ddd4aba3d8a795355e7b0d2b2f245ad32a37e742fdd6dc06c9ef712e2e4ad1",
+  "zhiFu": "2f25466d9d9a20203effa70244234076e7214bda7b96cecefa69869f00b0b676",
+  "zhiShi": "f8712988de8433766ccfaab37accc7e7957c4f03e47cbc78c43af79ce499cf0a",
+  "patternTags": "05cd9a60b73d53bfc6ae3d3a42f65ca6f1196ff06d81a557dcb4a53e765e2756",
+  "patternDetails": "df75966dc38d4727b2b03a056cf3e483fbd3d7287c4051c57f04e5b2029979df",
+  "palaceInsights": "955f438f8b7a38d4c745d4b1add4dd228178f9f30d511c11df7f182e496f7d65",
   "voidBranches": "c76121f1ddbb7fcc8343877a19dbe755f9e7894578691613f244aef37ca82440",
   "voidPalaces": "8f498664f22e59a20a0ab83d8b6816d6b8687e8d692014d26133d7a5cb8bba6c",
   "horseStar": "767fc2fdfd1c5939b03d08abf94c602f617a70db218f9c02a1bb7681fc7ea927",
   "specialConditions": "cf57965ab8f90e64086118dfff24318eb9cc22d8bbe55831361034e9bf81c695",
   "seasonality": "72d6f4f4e387ec759f26c237e0ac43c47920c7927f19ec79a7d2337253316ee7",
-  "jiuGongGe": "a01d8c031d3ff098e60eb43a7815a0d21ed70edbca08d8c1a3a3d7d6e4047374",
-  "classicPatterns": "e3bc83cc0dda79b1e202c3ab7f06cff9003df491c905521723c88c8c0871ecb8",
-  "stemRelations": "c5a8524c9c7b5d521960e12f90125a122f86c6bf7971136b6d50462eb72bc9b4",
-  "patternCombos": "19af3631e2fd63da286f84504facf5cce45cf90426b1fa5e6ec1dffa44a921cc",
-  "directions": "bfd7b53da3a02e63de112a37fa5ba01340c1431f66131082cc0a3149bafbff83",
-  "yingQi": "4c181c46c31307ff222c7131007a93870080fa1796479b3360ca5ca1deae5e0a",
+  "jiuGongGe": "64e45b354c14275ff0fcf510ec47b5e2f5247cfb6ed34e12f9accbf8b889a30e",
+  "classicPatterns": "f1559561f1382e6bec1f438f6fc5429ce6b43d5535de742d9ec1bd03b2da7670",
+  "stemRelations": "903bf85efbc2bfc3a364a40b08333a36e3cce4f4b9ae1ebeef265e958e2e3fc1",
+  "patternCombos": "da2ac68d58b9a91c7410a3e8ec0d6fbfc5a4684f79bc08563ad330c06d5dda04",
+  "directions": "8377b09b38234ff63495ae7de119054b096e7300ccbdd1767a65fa3ebc22812a",
+  "yingQi": "589e3e74584606f5a199e9c0d2ea1b9c2eab124078c7a204c1fea04d7d74c332",
   "timestamp": "4b8510ad12a649998d537bd7e65cfa8e77f111505b6c3500b8cea4fa30d5afce",
   "centerPalace": "1e2b5653a44827ed5630c455752731a8c0645d303c9e2f549392c024121f4a95",
   "feipanMode": "ace862a351152fb51406d9c878eb647cbd7336b7b5c9fa9c16c532ab3362e9a9"

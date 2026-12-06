@@ -2,11 +2,25 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { calculate, reprompt } from '../../src/core';
-import catalog from '../../src/prompt/prompt-catalog.json';
+import { PROMPT_CATALOG as catalog } from '../../src/prompt/prompt-catalog';
+import { calculateWuyunLiuqi, findLiuqiStepAt } from '../../src/systems/wuyun/index';
 import worker from '../../src/worker';
 
 const currentTime = '2025-01-01T00:00:00Z';
 const question = '年度运气节律如何';
+
+test('1899 年终之气区间止于 1900 年大寒交节瞬时', () => {
+  const previous = calculateWuyunLiuqi({ year: 1899 });
+  const next = calculateWuyunLiuqi({ year: 1900 });
+  const nextStart = next.qiSteps[0].boundaryTime!.startTimestamp;
+  const final = previous.qiSteps.at(-1)!;
+  assert.equal(previous.input.yearGanZhi, '己亥');
+  assert.equal(final.boundaryTime?.endTimestampExclusive, nextStart);
+  assert.equal(final.hostGuestRelation.kind, '主克客');
+  assert.equal(findLiuqiStepAt(previous.qiSteps, nextStart - 1), final);
+  assert.equal(findLiuqiStepAt(previous.qiSteps, nextStart), undefined);
+  assert.equal(findLiuqiStepAt(next.qiSteps, nextStart), next.qiSteps[0]);
+});
 
 test('原盘追问校验年度资料，主题和细项进入任务', async () => {
   for (const wuyun of [{ year: 2025 }, { yearGanZhi: '乙巳' }, { year: 2025, yearGanZhi: '乙巳' }]) {

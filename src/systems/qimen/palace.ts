@@ -44,10 +44,23 @@ export function formatTianPanStems(palace: TianPanPalace) {
   return [palace.tianPan.stem, palace.tianPan.companionStem].filter(Boolean).join('、');
 }
 
+export type QimenStemHarm = '刑墓' | '击刑' | '入墓' | '';
+
+export function getQimenStemHarm(stem: string, gong: number): QimenStemHarm {
+  const xing = QIMEN_PUNISHMENTS[stem] === gong;
+  const mu = stemTombs[stem]?.palace === gong;
+  return xing && mu ? '刑墓' : xing ? '击刑' : mu ? '入墓' : '';
+}
+
+export function isQimenGateHarm(door: string | undefined, gong: number): boolean {
+  const doorElement = door ? doorElements[door] : undefined;
+  return Boolean(doorElement && isKe(doorElement, QIMEN_PALACE_ELEMENTS[gong]));
+}
+
 export function inspectQimenPalaceObstructions(palace: QimenJiuGongGe) {
   const stems = getTianPanStems(palace);
   return {
-    doorPressure: isKe(doorElements[palace.renPan.door] ?? '', QIMEN_PALACE_ELEMENTS[palace.gong]),
+    doorPressure: isQimenGateHarm(palace.renPan.door, palace.gong),
     punishments: stems.filter((stem) => QIMEN_PUNISHMENTS[stem] === palace.gong),
     tombs: stems.flatMap((stem) => {
       const tomb = stemTombs[stem];

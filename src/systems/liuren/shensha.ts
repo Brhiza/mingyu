@@ -1,8 +1,7 @@
 import catalog from './data/shensha-catalog.json';
 import rules from './data/shensha-rules.json';
-import { LIUREN_RI_DE, LU_SHEN, MONTH_TIAN_DE, MONTH_TIAN_MA, SANHE_SHENSHA } from '../shared/shensha-tables';
+import { getYiMa, LIUREN_RI_DE, LU_SHEN, MONTH_TIAN_DE, MONTH_TIAN_MA, SANHE_SHENSHA } from '../shared/shensha-tables';
 import type { LiurenShenShaFact } from './types';
-import { getYiMa } from './relations';
 import { DAY_STEM_RESIDENCE_MAP, DIZHI } from './plate';
 
 export function getLiurenNetRules(dayBranch: string, dayStem: string) {

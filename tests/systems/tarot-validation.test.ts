@@ -48,7 +48,8 @@ test('二十二张大阿卡纳均按黄金黎明映射四元素并保留两种�
   for (const [rwsNumber, card] of MAJOR_ARCANA_ELEMENTS.entries()) {
     assert.equal(card.id, rwsNumber + 1);
     assert.equal(card.rwsNumber, rwsNumber);
-    assert.equal(card.gdNumber, rwsNumber === 8 ? 11 : rwsNumber === 11 ? 8 : rwsNumber);
+    assert.equal(card.gdNumber, rwsNumber);
+    assert.equal(card.marseilleNumber, rwsNumber === 8 ? 11 : rwsNumber === 11 ? 8 : rwsNumber);
     const result = await draw([card.id], 'single');
     assert.equal(result.data.cards[0].name, card.nameZh);
     const [dignity] = result.data.evidenceAnalysis.elementalDignities;

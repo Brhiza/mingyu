@@ -1,5 +1,3 @@
-import type { ZodIssue } from 'zod';
-
 import { errorFieldLabels } from './input-field-labels';
 
 interface InputIssue {
@@ -26,11 +24,8 @@ const MAX_INPUT_ISSUES = 25;
 const MAX_ISSUE_MESSAGE = 160;
 const MAX_ISSUE_PATH = 256;
 const MAX_INPUT_MESSAGE = 1_024;
-const MAX_ISSUE_METADATA_SIZE = 2_048;
-const MAX_ISSUE_METADATA_DEPTH = 16;
-const MAX_ISSUE_KEYS = 10;
 
-function shorten(value: string, limit: number): string {
+export function shorten(value: string, limit: number): string {
   return value.length <= limit ? value : value.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, '') + '…';
 }
 
@@ -38,7 +33,7 @@ function fieldLabel(key: string): string {
   return Object.hasOwn(errorFieldLabels, key) ? errorFieldLabels[key] : key;
 }
 
-export function formatInputIssueMessage(issue: InputIssue, unknownKey?: string): string {
+function formatInputIssueMessage(issue: InputIssue, unknownKey?: string): string {
   if (issue.code === 'unrecognized_keys') {
     const field = unknownKey === undefined ? '' : `（${shorten(fieldLabel(unknownKey), 80)}）`;
     return `包含未识别的字段${field}，请检查输入。`;
@@ -100,56 +95,6 @@ export function collectInputIssues(issues: readonly InputIssue[], prefix: readon
     message: shorten(formatInputIssueMessage(issue, unknownKey), MAX_ISSUE_MESSAGE),
     code,
   }));
-}
-
-// Union branches and refinement parameters can contain nested metadata. Share one budget across each issue.
-function boundIssueMetadata(value: unknown, budget: { remaining: number }, depth = 0): unknown {
-  budget.remaining--;
-  if (depth >= MAX_ISSUE_METADATA_DEPTH) return undefined;
-  if (typeof value === 'bigint') value = value.toString();
-  if (typeof value === 'string') {
-    if (budget.remaining === 0) return '';
-    const bounded = shorten(value, Math.min(MAX_ISSUE_MESSAGE, budget.remaining));
-    budget.remaining -= bounded.length;
-    return bounded;
-  }
-  if (typeof value === 'function' || typeof value === 'symbol') return undefined;
-  if (value === null || typeof value !== 'object') return value;
-  if (Array.isArray(value)) {
-    const bounded: unknown[] = [];
-    for (let i = 0; i < value.length && budget.remaining > 0; i++) {
-      bounded.push(boundIssueMetadata(value[i], budget, depth + 1));
-    }
-    return bounded;
-  }
-  const record = value as Record<string, unknown>;
-  const entries: [string, unknown][] = [];
-  for (const key in record) {
-    if (budget.remaining <= 1) break;
-    if (!Object.hasOwn(record, key)) continue;
-    const boundedKey = shorten(key, Math.min(MAX_ISSUE_MESSAGE, budget.remaining - 1));
-    budget.remaining -= boundedKey.length;
-    let property = record[key];
-    if (record.code === 'unrecognized_keys') {
-      if (key === 'message') property = formatInputIssueMessage({ code: 'unrecognized_keys' });
-      if (key === 'keys' && Array.isArray(property)) property = property.slice(0, MAX_ISSUE_KEYS);
-    }
-    entries.push([boundedKey, boundIssueMetadata(property, budget, depth + 1)]);
-  }
-  return Object.fromEntries(entries);
-}
-
-export function serializeZodIssues(issues: readonly ZodIssue[]) {
-  return Array.from(boundedInputIssues(issues), ({ issue, path, code, unknownKey }) => {
-    if (code === 'unrecognized_keys') {
-      // Each expanded issue describes one field. Copying the full list would multiply the payload.
-      const keys = unknownKey === undefined ? [] : [shorten(unknownKey, MAX_ISSUE_MESSAGE)];
-      return { path, message: formatInputIssueMessage(issue, unknownKey), code, keys };
-    }
-    const { path: _path, message, code: _code, ...metadata } = issue;
-    const boundedMetadata = boundIssueMetadata(metadata, { remaining: MAX_ISSUE_METADATA_SIZE }) as Record<string, unknown>;
-    return { ...boundedMetadata, path, message: shorten(message, MAX_ISSUE_MESSAGE), code };
-  });
 }
 
 export function formatCollectedInputIssues(issues: ReturnType<typeof collectInputIssues>): string {

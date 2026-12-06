@@ -5,6 +5,7 @@
  * - 八字流日：每 7–8 天一行，仅输出 M/D干支 与关键月日支六冲（冲日支/冲月支/冲月日支），31 天仅约 320 字
  * - 紫微流日：每 7–8 天一行，输出 M/D干支(落X宫·忌Y)，采用紫微运限引擎的流日宫位与化忌星
  */
+import { inputError } from '../core/domain-error-base';
 import { addCivilDays, BEIJING_TIMEZONE_HOURS, getUtcDateParts, shiftUtcTimestampByTimezone } from './shared/civil-time';
 import { getSixtyCycleName, isLiuchong } from './ganzhi-foundation';
 import type { BaziPillar, PillarName } from './bazi/pillars';
@@ -37,20 +38,19 @@ function formatYMD(d: TargetDate): string {
 
 function parseYMD(str: string): TargetDate {
   const m = str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!m) throw new Error(`无效日期格式：${str}，请使用 YYYY-MM-DD`);
+  if (!m) throw inputError(`无效日期格式：${str}，请使用 YYYY-MM-DD`);
   const year = Number(m[1]);
   const month = Number(m[2]);
   const day = Number(m[3]);
   const date = getUtcDateParts(new Date(Date.UTC(year, month - 1, day)));
   if (date.year !== year || date.month !== month || date.day !== day) {
-    throw new Error(`不存在的公历日期：${str}`);
+    throw inputError(`不存在的公历日期：${str}`);
   }
   return { year, month, day };
 }
 
-function getBeijingToday(refTimestamp?: number): TargetDate {
-  const ts = typeof refTimestamp === 'number' && Number.isFinite(refTimestamp) ? refTimestamp : Date.now();
-  return getUtcDateParts(new Date(shiftUtcTimestampByTimezone(ts, BEIJING_TIMEZONE_HOURS)));
+function getBeijingCivilDate(timestamp: number): TargetDate {
+  return getUtcDateParts(new Date(shiftUtcTimestampByTimezone(timestamp, BEIJING_TIMEZONE_HOURS)));
 }
 
 export function getExactDayGanZhi(year: number, month: number, day: number): string {
@@ -58,39 +58,16 @@ export function getExactDayGanZhi(year: number, month: number, day: number): str
   return getSixtyCycleName(54 + diffDays);
 }
 
-/** 从已保存的隐式周/月流日快照（无 anchorDate 且无 referenceTime）反推候选锚定时间戳。 */
-export function deriveImplicitDailyRangeAnchorTs(
-  savedData: unknown,
-  dailyRange: DailyRangeInput | undefined,
-  referenceTime: string | undefined,
-): number | undefined {
-  if (!dailyRange || !('preset' in dailyRange) || dailyRange.anchorDate || referenceTime) return undefined;
-  if (!savedData || typeof savedData !== 'object' || Array.isArray(savedData)) return undefined;
-  const savedRange = (savedData as { dailyRange?: unknown }).dailyRange;
-  if (!savedRange || typeof savedRange !== 'object' || Array.isArray(savedRange)) return undefined;
-  if (Object.hasOwn(savedRange, 'anchorDate')) return undefined;
-  const startDate = (savedRange as { startDate?: unknown }).startDate;
-  if (typeof startDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) return undefined;
-  if (dailyRange.preset === 'month') {
-    if (!startDate.endsWith('-01')) return undefined;
-    const [yStr, mStr] = startDate.split('-');
-    if (dailyRange.year !== undefined && Number(yStr) !== dailyRange.year) return undefined;
-    if (dailyRange.month !== undefined && Number(mStr) !== dailyRange.month) return undefined;
-  }
-  const ts = Date.parse(`${startDate}T12:00:00+08:00`);
-  return Number.isFinite(ts) ? ts : undefined;
-}
-
 /** 将任意手动 dailyRange 参数解析为 1–31 天精确公历日期数组 */
 export function resolveDailyRange(
   input: DailyRangeInput,
   referenceTimestamp?: number,
+  referenceCivilDateAt: (timestamp: number) => TargetDate = getBeijingCivilDate,
 ): ResolvedDailyRange {
-  const today = getBeijingToday(referenceTimestamp);
-
   if ('preset' in input) {
+    const timestamp = typeof referenceTimestamp === 'number' && Number.isFinite(referenceTimestamp) ? referenceTimestamp : Date.now();
+    const anchor = input.anchorDate ? parseYMD(input.anchorDate) : referenceCivilDateAt(timestamp);
     if (input.preset === 'week') {
-      const anchor = input.anchorDate ? parseYMD(input.anchorDate) : today;
       const dates = Array.from({ length: 7 }, (_, i) => addCivilDays(anchor, i));
       return {
         startDate: formatYMD(dates[0]),
@@ -102,7 +79,6 @@ export function resolveDailyRange(
       };
     }
     // preset === 'month'
-    const anchor = input.anchorDate ? parseYMD(input.anchorDate) : today;
     const year = input.year ?? anchor.year;
     const month = input.month ?? anchor.month;
     const lastDay = addCivilDays({ year, month: month + 1, day: 1 }, -1).day;
@@ -124,10 +100,10 @@ export function resolveDailyRange(
       86_400_000,
   );
   if (diff < 0) {
-    throw new Error(`流日区间结束日期（${input.endDate}）不能早于开始日期（${input.startDate}）`);
+    throw inputError(`流日区间结束日期（${input.endDate}）不能早于开始日期（${input.startDate}）`);
   }
   if (diff + 1 > MAX_RANGE_DAYS) {
-    throw new Error(`单次手动区间流日最多支持 ${MAX_RANGE_DAYS} 天（当前请求 ${diff + 1} 天）`);
+    throw inputError(`单次手动区间流日最多支持 ${MAX_RANGE_DAYS} 天（当前请求 ${diff + 1} 天）`);
   }
   const dates = Array.from({ length: diff + 1 }, (_, i) => addCivilDays(start, i));
   return {
@@ -162,13 +138,6 @@ export function formatBaziDailyRangeBlock(
     return `${d.month}/${d.day}${gz}${clash}`;
   });
   return ['【手动区间流日一览】', resolved.label, ...dailyRows(tokens, 8)].join('\n');
-}
-
-/** Old ranges omit the anchor field. Rebuilt dates and all other fields still have to match. */
-export function dailyRangeForSnapshot(saved: ResolvedDailyRange | undefined, expected: ResolvedDailyRange | undefined): ResolvedDailyRange | undefined {
-  if (!saved || Object.hasOwn(saved, 'anchorDate') || !expected?.anchorDate) return expected;
-  const { anchorDate: _anchorDate, ...range } = expected;
-  return range;
 }
 
 export interface ZiweiDailySample {

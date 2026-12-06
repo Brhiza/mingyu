@@ -7,7 +7,8 @@ import {
 } from '../../../../systems/ziwei-cards-meta';
 import { BoardModalTrigger } from '../shared/BoardPrimitives';
 import { BoardHeader, BoardShell } from '../shared/BoardShell';
-import { asArray, asNumber, asRecord, asString, unwrapBoardData, records, strings, type BoardComponentProps } from '../shared/types';
+import { readTypedBoardData } from '../shared/method-types';
+import { asArray, asNumber, asRecord, asString, strings, type BoardComponentProps } from '../shared/types';
 import { cardWidths, DeckArtwork, getLocalZiweiArtworkUrl, useSkinArtwork, type CardFaceSize } from './card-art';
 import {
   CardComboList, CardSpreadGrid, CardSpreadSlot, CardSpreadToolbar, formatCardDrawMethodLabel,
@@ -117,21 +118,21 @@ function readDraw(value: unknown) {
 
 export function ZiweiCardsBoard({ data, result }: BoardComponentProps) {
   const { theme, version } = useSkinArtwork();
-  const board = unwrapBoardData(data ?? result);
+  const board = readTypedBoardData<'ziwei-cards'>({ data, result });
   const deck = board?.deckScope;
   const spread = asString(board?.spreadNameZh);
-  const elements = asRecord(board?.elementCounts);
+  const elements = board?.elementCounts;
   const raw = asArray(board?.drawn);
   const drawn = raw.map(readDraw).filter((draw) => draw !== undefined);
   if (!board || !spread || !elements || (deck !== 'major' && deck !== 'full') || !drawn.length || drawn.length !== raw.length) return null;
   const names = new Map(drawn.map(({ star }) => [star.id, star.nameZh]));
-  const combos = records(board.combinations).flatMap((combo): CardComboEntry[] => {
-    const { kind } = combo;
-    const name = asString(combo.name);
-    const description = asString(combo.note);
+  const combos = (Array.isArray(board.combinations) ? board.combinations : []).flatMap((combo): CardComboEntry[] => {
+    const kind = combo?.kind;
+    const name = asString(combo?.name);
+    const description = asString(combo?.note);
     if (!name || !description || (kind !== 'auspicious' && kind !== 'caution' && kind !== 'balance')) return [];
-    const id = asString(combo.id)?.trim().toLowerCase();
-    const members = strings(combo.cards).flatMap((key) => names.get(key) ?? []);
+    const id = asString(combo?.id)?.trim().toLowerCase();
+    const members = strings(combo?.cards).flatMap((key) => names.get(key) ?? []);
     return [{ badge: badges[kind], title: members.length ? `${name}（${members.join(' · ')}）` : name, description,
       artwork: id && /^[a-z0-9-]+$/.test(id) ? { src: theme && getSkinZiweiCombinationUrl(theme, id),
         localSrc: getLocalZiweiArtworkUrl(`combinations/${id}.webp`), alt: `${name}格局牌面`, version } : undefined }];

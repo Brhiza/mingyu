@@ -9,7 +9,7 @@ import { ziweiCards } from '../../src/systems/ziwei-cards';
 import {
   deleteDivinationRecord, ensureDivinationHistoryReady, loadDivinationRecordResult, loadDivinationRecords,
 } from '../../src/web/workspace/cases-store';
-import { DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/history-codec';
+import { DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/case-codec';
 import { HISTORY_META_STORE, HISTORY_RESULT_STORE } from '../../src/web/workspace/history-db';
 
 const beforeMidnight = '2026-08-24T15:59:59.000Z';
@@ -97,7 +97,7 @@ function setGlobal(t: TestContext, name: string, value: unknown) {
   });
 }
 
-test('历史镜像写失败时已提交的删除标记仍隐藏原盘', async (t) => {
+test('IndexedDB 单源删除不受 localStorage 配额写入失败影响，旧本地镜像迁移后即清除', async (t) => {
   const row = (id: string) => ({
     id, method: 'tarot', question: id, createdAt: beforeMidnight, updatedAt: beforeMidnight,
   });
@@ -137,10 +137,12 @@ test('历史镜像写失败时已提交的删除标记仍隐藏原盘', async (t
       return request;
     },
   });
+  const removedKeys: string[] = [];
   const mirror = JSON.stringify([{ ...dbRow, mirrored: true }, { ...localRow, fullResult: original }]);
   const storage = {
-    getItem: (key: string) => key === DIVINATION_RECORDS_STORAGE_KEY ? mirror : null,
+    getItem: (key: string) => key === DIVINATION_RECORDS_STORAGE_KEY && !removedKeys.includes(key) ? mirror : null,
     setItem: () => { throw new DOMException('quota', 'QuotaExceededError'); },
+    removeItem: (key: string) => { removedKeys.push(key); },
   };
   setGlobal(t, 'localStorage', storage);
   const window = new EventTarget();
@@ -150,7 +152,9 @@ test('历史镜像写失败时已提交的删除标记仍隐藏原盘', async (t
 
   const ids = (rows: Array<{ id: string }>) => rows.map(({ id }) => id).sort();
   assert.deepEqual(ids(await ensureDivinationHistoryReady()), [dbRow.id, localRow.id]);
+  assert.deepEqual(removedKeys, [DIVINATION_RECORDS_STORAGE_KEY, 'mingyu.v2.history.deleted']);
   assert.deepEqual(await loadDivinationRecordResult(dbRow.id), original);
+  assert.deepEqual(await loadDivinationRecordResult(localRow.id), original);
   const published: string[][] = [];
   window.addEventListener('mingyu:history-records', () => published.push(ids(loadDivinationRecords())));
   assert.deepEqual(ids(await deleteDivinationRecord(dbRow.id)), [localRow.id]);
@@ -159,16 +163,9 @@ test('历史镜像写失败时已提交的删除标记仍隐藏原盘', async (t
   assert.equal(Object.hasOwn(metadata.get(dbRow.id)!, 'tombstoned'), true);
   assert.equal(originals.has(dbRow.id), false);
   assert.equal(await loadDivinationRecordResult(dbRow.id), undefined);
-  assert.equal(toasts.at(-1)?.tone, 'info');
-  assert.match(toasts.at(-1)?.message ?? '', /镜像未能更新/);
+  assert.equal(toasts.length, 0);
 
   assert.deepEqual(ids(await deleteDivinationRecord(localRow.id)), []);
-  assert.equal(await loadDivinationRecordResult(localRow.id), undefined);
-  assert.equal(toasts.at(-1)?.tone, 'info');
-  assert.equal(JSON.parse(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY)!).some(({ id }: { id: string }) => id === localRow.id), true);
-
-  Object.defineProperty(globalThis, 'indexedDB', { value: undefined });
-  assert.deepEqual(loadDivinationRecords(), []);
   assert.equal(await loadDivinationRecordResult(localRow.id), undefined);
   assert.deepEqual(published, [[localRow.id], []]);
 });

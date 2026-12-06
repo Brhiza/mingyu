@@ -9,7 +9,7 @@ import { isKe, isSheng } from './calendar';
 import type { meihuaInput } from '../schemas/index';
 import type { RuntimeContext } from '../core/runtime-context';
 import type { MeihuaSettings } from './meihua/types';
-import { sameJsonValue } from '../core/json-value';
+import { assertSavedSnapshotMatch, snapshotTampered } from '../core/snapshot-verify';
 import { beijingLunarDateDiscrepancy } from './birth-time';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt/prompt-selection';
 import { evaluateMeihuaSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
@@ -199,7 +199,7 @@ async function buildPrompt(data: MeihuaData, evidence: Evidence, question: strin
     ? formatClassicExcerpts(
         selectMeihuaClassics({
           trigrams: [data.tiGua.name, data.yongGua.name, data.changedHexagram.upper, data.changedHexagram.lower],
-          relation: data.analysis.tiYongRaw,
+          relation: data.analysis.tiYongRelation,
           changedRelation: data.analysis.changedTiYongRelation,
           tiSeasonState: data.analysis.tiSeasonState,
           supportPartyCount,
@@ -247,11 +247,11 @@ async function buildPrompt(data: MeihuaData, evidence: Evidence, question: strin
 
 function reconstruct(data: MeihuaData & { evidenceAnalysis?: unknown; pointSnapshotTime?: unknown }): MeihuaData {
   if (!data || !Number.isSafeInteger(data.timestamp) || !Number.isFinite(new Date(data.timestamp).getTime()) || !data.calculation || data.calculation.timezoneOffsetMinutes !== 480) {
-    throw new Error('梅花结果缺少有效的北京时间和起卦资料。');
+    throw snapshotTampered('梅花结果缺少有效的北京时间和起卦资料。');
   }
   const c = data.calculation;
   if (!c.methodKey || !['time', 'number', 'sound', 'character', 'direction', 'random'].includes(c.methodKey)) {
-    throw new Error('梅花结果缺少有效起卦方式。');
+    throw snapshotTampered('梅花结果缺少有效起卦方式。');
   }
   const settings: MeihuaSettings = {
     method: c.methodKey,
@@ -274,7 +274,7 @@ function reconstruct(data: MeihuaData & { evidenceAnalysis?: unknown; pointSnaps
   } : undefined;
   const rebuilt = generateMeihuaChart(new Date(data.timestamp), settings, savedRandom);
   const { evidenceAnalysis: _cached, pointSnapshotTime: _pointSnapshotTime, ...saved } = data;
-  if (!sameJsonValue(saved, rebuilt)) throw new Error('梅花卦盘与起卦资料不一致。');
+  assertSavedSnapshotMatch(saved, rebuilt, '梅花卦盘与起卦资料不一致。');
   return rebuilt;
 }
 

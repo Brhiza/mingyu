@@ -2,20 +2,23 @@ import type { z } from 'zod';
 import type { chineseNameInput } from '../schemas/index';
 import type { CharacterIndexLoader, CharacterShardLoader } from '../data/loaders/character-data';
 import type { StaticDatasetLoader } from '../data/loaders/static-data';
-import { sameJsonValue } from '../core/json-value';
-import { baseNameReading, birthFacts, birthForNaming, detectToneCategory, firstNameReading, nameFacts, nameReading, nameStructure, namingDetails, namingPreferences, namingPromptSelection, splitSurname } from './naming-foundation';
+import { inputError } from '../core/domain-error-base';
+import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
+import type { PromptMeta } from '../prompt/prompt-meta';
+import { baseNameReading, birthFacts, birthForNaming, detectToneCategory, firstNameReading, nameFacts, nameReading, nameStructure, namingDetails, namingPromptSelection, resolveNamingPreferences, splitSurname } from './naming-foundation';
 import { buildMethodSituationDigest } from './situation-digest';
 
 type Input = z.infer<typeof chineseNameInput>;
 type Source = Omit<Input, 'question' | 'currentTime'>;
 type NameAnalysis = ReturnType<typeof nameStructure>;
-type NamePreference = ReturnType<typeof namingPreferences>;
+type NamePreference = ReturnType<typeof resolveNamingPreferences>['preference'];
 type NameBirthContext = Awaited<ReturnType<typeof birthForNaming>>;
 
 export function analyzeChineseNameRelations(
   analysis: NameAnalysis,
   preference: NamePreference,
   birthContext: NameBirthContext,
+  manualOverride = preference.source === '手动指定喜用五行' || preference.source === '用户指定',
 ) {
   const [tr, rd] = analysis.sancaiEvidence.relations;
   const isSupport = (rel: string) => rel === '生' || rel === '被生';
@@ -75,12 +78,13 @@ export function analyzeChineseNameRelations(
         birthContext!.segments.every((seg) => seg.usefulGod.unfavorable.includes(el)),
       )
     : [];
-  const hasExplicitPref = preference.source.includes('手动');
-  const preferredOverride = new Set(hasExplicitPref ? preference.stable : []);
-  const avoidElements = [...new Set([...stableUnfavorable, ...usefulAvoid])].filter((el) => !preferredOverride.has(el));
-  const favorableAll = hasExplicitPref
+  const preferredOverride = new Set(manualOverride ? preference.stable : []);
+  const favorableAll = manualOverride
     ? [...new Set(preference.stable)]
-    : [...new Set([...preference.stable, ...(birthContext?.stableUsefulGod ?? [])])];
+    : [...new Set([...preference.stable, ...(birthContext?.stableUsefulGod ?? [])])]
+        .filter((el) => !usefulAvoid.includes(el));
+  const rawAvoid = usefulAvoid.length ? usefulAvoid : stableUnfavorable;
+  const avoidElements = [...new Set(rawAvoid)].filter((el) => !preferredOverride.has(el) && !favorableAll.includes(el));
 
   const charFavorableHits = givenChars.filter((c) => c.wuxing && favorableAll.includes(c.wuxing)).map((c) => `${c.char}（${c.wuxing}）`);
   const charConditionalHits = givenChars
@@ -118,16 +122,16 @@ export function analyzeChineseNameRelations(
 
 async function dataFor(input: Source, loadShard?: CharacterShardLoader, loadIndex?: CharacterIndexLoader, staticDataset?: StaticDatasetLoader) {
   const { chars, surnameLength, surname, given } = splitSurname(input.fullName, input.surnameLength);
-  if (chars.some((char) => !/\p{Script=Han}/u.test(char))) throw new Error('姓名只能包含汉字。');
-  if (chars.length <= surnameLength || chars.length > surnameLength + 2) throw new Error('姓名需由一至二字姓氏和一至二字名字组成。');
+  if (chars.some((char) => !/\p{Script=Han}/u.test(char))) throw inputError('姓名只能包含汉字。', 'fullName');
+  if (chars.length <= surnameLength || chars.length > surnameLength + 2) throw inputError('姓名需由一至二字姓氏和一至二字名字组成。', 'fullName');
   const [details, birthContext] = await Promise.all([namingDetails(chars, loadShard, loadIndex), birthForNaming(input.birth, input.birthRange, staticDataset)]);
-  const preference = namingPreferences(input.preferredElements, birthContext);
+  const { preference, manualOverride } = resolveNamingPreferences(input.preferredElements, birthContext);
   const analysis = nameStructure(surname, given, details, preference.stable, preference.conditional);
-  return { input, birthContext, preference, analysis };
+  return { data: { input, birthContext, preference, analysis }, manualOverride };
 }
-type Data = Awaited<ReturnType<typeof dataFor>>;
-function render(data: Data, question: string, options: Input['prompt']) {
-  const relations = analyzeChineseNameRelations(data.analysis, data.preference, data.birthContext);
+type Data = Awaited<ReturnType<typeof dataFor>>['data'];
+function render(data: Data, question: string, options: Input['prompt'], manualOverride: boolean) {
+  const relations = analyzeChineseNameRelations(data.analysis, data.preference, data.birthContext, manualOverride);
   const digestLines = buildMethodSituationDigest('chinese-name', { ...data, relations }, question);
   const text = [
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
@@ -136,10 +140,17 @@ function render(data: Data, question: string, options: Input['prompt']) {
     namingPromptSelection(options, 'name-analysis'), '【任务】\n根据实际姓名、字义、读音、字形、五格三才和已列出生资料回答问题。分开说明字义与姓名学取象，具体读音以本人及家族用法为准；五格吉凶数理仅供民俗数理参考，严禁将“凶/大凶”数理断定为寿夭、疾病或必然灾祸，字义、音律与日常实用性优先，也不要虚构未提供的出生资料。', `【问题】\n${question}`].filter(Boolean).join('\n\n');
   return { text };
 }
+export function buildChineseNamePromptMeta(data: { birthContext?: { precision?: string } | null }): PromptMeta {
+  return {
+    uncertainTime: data.birthContext?.precision === 'range',
+    isPaginated: false,
+    hasExactCrossBalance: false,
+  };
+}
 export async function chineseName(input: Input, loadShard?: CharacterShardLoader, loadIndex?: CharacterIndexLoader, staticDataset?: StaticDatasetLoader) {
   const { question, currentTime: _time, ...source } = input;
-  const data = await dataFor(source, loadShard, loadIndex, staticDataset);
-  return { data, summary: { title: '姓名分析', lines: [`${data.analysis.surname}${data.analysis.given}`, `三才：${data.analysis.sancaiEvidence.combo}`] }, prompt: render(data, question, input.prompt) };
+  const { data, manualOverride } = await dataFor(source, loadShard, loadIndex, staticDataset);
+  return { data, summary: { title: '姓名分析', lines: [`${data.analysis.surname}${data.analysis.given}`, `三才：${data.analysis.sancaiEvidence.combo}`] }, prompt: render(data, question, input.prompt, manualOverride), promptMeta: buildChineseNamePromptMeta(data) };
 }
 export async function promptForSavedChineseName(
   data: unknown,
@@ -150,7 +161,7 @@ export async function promptForSavedChineseName(
   loadIndex?: CharacterIndexLoader,
   staticDataset?: StaticDatasetLoader,
 ) {
-  const expected = await dataFor(source, loadShard, loadIndex, staticDataset);
-  if (!sameJsonValue(data, expected)) throw new Error('姓名分析结果与输入不一致。');
-  return render(expected, question, options ?? source.prompt);
+  const { data: expected, manualOverride } = await dataFor(source, loadShard, loadIndex, staticDataset);
+  assertSavedSnapshotMatch(data, expected, '姓名分析结果与输入不一致。');
+  return render(expected, question, options ?? source.prompt, manualOverride);
 }

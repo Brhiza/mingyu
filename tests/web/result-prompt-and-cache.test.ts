@@ -74,3 +74,12 @@ test('prompt transformations inject a framework once and construct reprompt opti
   assert.deepEqual(Object.keys(suggestions[0]!), ['label', 'question', 'reason']);
   assert.deepEqual(buildPromptFollowUps('liuyao', null, 'general', 2026), []);
 });
+
+test('personal suyao prompt transformation routes directly without astrolabe-synastry remapping', () => {
+  const suyaoPrompt = transformResultPrompt('【宿曜】\n本命宿资料', 'suyao', {
+    currentCtx: { mode: 'personal', activeMethod: 'suyao', question: '' },
+    questionDraft: '看看近况如何',
+    promptDensityTier: 'standard',
+  });
+  assert.doesNotMatch(suyaoPrompt, /双人合盘关系/);
+});

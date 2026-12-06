@@ -1,12 +1,14 @@
 import { useId, useState } from 'react';
-import type { HumanDesignData } from '../../../../systems/human-design';
 import type { PlanetaryReturnResult } from '../../../../systems/human-design/cycles';
 import { CENTERS_META, CHANNELS, type CenterId } from '../../../../systems/human-design/constants';
+import type { MethodData } from '../shared/method-types';
 import { TermChipsBar } from '../shared/BoardPrimitives';
 import { BoardBadge, BoardHeader, BoardMetaGrid, BoardShell } from '../shared/BoardShell';
 import { asNumber, asRecord, asString, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
 import { AstroPanel, AstroSection, AstroTable, PANEL } from './AstroLayout';
-import { readBoardData } from './board-utils';
+import { readTypedAstroBoardData } from './board-utils';
+
+type HumanDesignData = MethodData<'human-design'>;
 import { svgButton } from '../shared/WheelSvg';
 import { BoardTabs, TagList } from '../shared/BoardLayout';
 
@@ -64,7 +66,7 @@ function CenterShape({ id, defined }: { id: CenterId; defined: boolean }) {
   return <rect x={x - 28} y={y - 28} width={56} height={56} rx={6} {...props} />;
 }
 
-function BodyGraph({ chart }: { chart: UnknownRecord }) {
+function BodyGraph({ chart }: { chart: HumanDesignData }) {
   const patternId = useId();
   const [selection, setSelection] = useState<CenterId>();
   const definedCenters = new Set(strings(chart.definedCenters));
@@ -72,9 +74,9 @@ function BodyGraph({ chart }: { chart: UnknownRecord }) {
   const meta = CENTERS_META[selected];
   const isDefined = definedCenters.has(selected);
   const colors = new Map<number, string>();
-  for (const row of records(chart.activatedGates)) {
-    const gate = asNumber(row.gate);
-    const color = asString(row.activationColor);
+  for (const row of Array.isArray(chart.activatedGates) ? chart.activatedGates : []) {
+    const gate = asNumber(row?.gate);
+    const color = asString(row?.activationColor);
     if (gate !== undefined && color) colors.set(gate, color);
   }
   const strokeFor = (gate: number) => {
@@ -132,7 +134,7 @@ function BodyGraph({ chart }: { chart: UnknownRecord }) {
   </div>;
 }
 
-function PlanetColumn({ title, items, side }: { title: string; items: UnknownRecord[]; side: 'design' | 'personality' }) {
+function PlanetColumn({ title, items, side }: { title: string; items: HumanDesignData['design']; side: 'design' | 'personality' }) {
   return <div className={`${PANEL} hd-col-${side} max-sm:p-1`}>
     <AstroTable aria-label={`${title}闸门与爻线表`} rows={items}
       caption={<caption className={`mb-1 text-left text-xs font-bold ${side === 'design' ? 'text-destructive' : ''}`}>{title}</caption>}
@@ -143,7 +145,7 @@ function PlanetColumn({ title, items, side }: { title: string; items: UnknownRec
   </div>;
 }
 
-function channelLabel(item: UnknownRecord) {
+function channelLabel(item: { id?: string; nameZh?: string }) {
   return [asString(item.id), asString(item.nameZh)].filter(Boolean).join(' ');
 }
 
@@ -151,7 +153,7 @@ function formatChannels(value: unknown) {
   return records(value).map(channelLabel).filter(Boolean).join('、') || '无';
 }
 
-function TransitCard({ transit }: { transit: UnknownRecord }) {
+function TransitCard({ transit }: { transit: NonNullable<HumanDesignData['transitOverlay']> }) {
   const reference = asString(transit.referenceTimeUtc);
   if (!reference || !asString(transit.status) ||
       (transit.status === 'ok' && (!Array.isArray(transit.electromagneticChannels) || !Array.isArray(transit.pureTransitChannels)))) return null;
@@ -214,9 +216,9 @@ function ReturnsCard({ returns }: { returns: HumanDesignData['lifeReturns'] }) {
   </AstroPanel>;
 }
 
-function CompositeCard({ composite, chart }: { composite: UnknownRecord; chart: UnknownRecord }) {
-  const partner = asRecord(composite.person2);
-  const channels = asRecord(composite.channels);
+function CompositeCard({ composite, chart }: { composite: NonNullable<HumanDesignData['composite']>; chart: HumanDesignData }) {
+  const partner = composite.person2;
+  const channels = composite.channels;
   const p1 = asString(composite.person1Name) ?? '命主一';
   const p2 = asString(composite.person2Name) ?? '命主二';
   const groups = [
@@ -225,8 +227,8 @@ function CompositeCard({ composite, chart }: { composite: UnknownRecord; chart: 
     ['主导牵引（一方整条覆盖另一方空白）', records(channels?.dominance)],
     ['妥协磨合（一方整条覆另一方单闸门）', records(channels?.compromise)],
   ] as const;
-  const summary = (person: UnknownRecord | undefined) => [
-    asString(asRecord(person?.type)?.nameZh), asString(asRecord(person?.profile)?.code), asString(asRecord(person?.authority)?.nameZh),
+  const summary = (person: { type?: { nameZh?: string }; profile?: { code?: string }; authority?: { nameZh?: string } } | undefined) => [
+    asString(person?.type?.nameZh), asString(person?.profile?.code), asString(person?.authority?.nameZh),
   ].filter(Boolean).join(' · ');
   const centers = (value: unknown) => strings(value).map((id) => CENTER_SHORT_ZH[id as CenterId] ?? id).join('、') || '无';
   return <>
@@ -244,16 +246,16 @@ function CompositeCard({ composite, chart }: { composite: UnknownRecord; chart: 
 }
 
 export function HumanDesignBoard({ method, data, result }: BoardComponentProps) {
-  const chart = readBoardData({ method, data, result });
-  const type = asRecord(chart?.type);
+  const chart = readTypedAstroBoardData<'human-design'>({ method, data, result });
+  const type = chart?.type;
   if (!chart || !type || !Array.isArray(chart.personality) || !Array.isArray(chart.design)) return null;
-  const profile = asRecord(chart.profile);
-  const composite = asRecord(chart.composite);
-  const channels = records(chart.definedChannels);
-  const hanging = records(chart.hangingGates);
-  const transit = asRecord(chart.transitOverlay);
-  const returns = asRecord(chart.lifeReturns);
-  const rollbackDays = asNumber(asRecord(chart.basis)?.rollbackDays);
+  const profile = chart.profile;
+  const composite = chart.composite;
+  const channels = Array.isArray(chart.definedChannels) ? chart.definedChannels : [];
+  const hanging = Array.isArray(chart.hangingGates) ? chart.hangingGates : [];
+  const transit = chart.transitOverlay;
+  const returns = chart.lifeReturns;
+  const rollbackDays = asNumber(chart.basis?.rollbackDays);
   const typeName = asString(type.nameZh) ?? '';
 
   return <BoardShell className="human-design-board-shell" ariaLabel="人类图身体图">
@@ -262,21 +264,21 @@ export function HumanDesignBoard({ method, data, result }: BoardComponentProps) 
       badges={[
         { text: typeName, tone: 'accent' },
         { text: [asString(profile?.code), asString(profile?.nameZh)].filter(Boolean).join(' '), tone: 'good' },
-        { text: asString(asRecord(chart.definition)?.nameZh) ?? '' },
+        { text: asString(chart.definition?.nameZh) ?? '' },
       ]} />
     <BoardMetaGrid items={[
       ['人生策略', stripEnParens(asString(type.strategyZh) ?? '—')],
-      ['内在权威', stripEnParens(asString(asRecord(chart.authority)?.nameZh) ?? '—')],
-      ['轮回交叉', stripEnParens(asString(asRecord(chart.incarnationCross)?.summary) ?? '—')],
-      ['变量箭头', asString(asRecord(chart.variables)?.code) ?? '—'],
+      ['内在权威', stripEnParens(asString(chart.authority?.nameZh) ?? '—')],
+      ['轮回交叉', stripEnParens(asString(chart.incarnationCross?.summary) ?? '—')],
+      ['变量箭头', asString(chart.variables?.code) ?? '—'],
       ['正念 / 非我', `${stripEnParens(asString(type.signatureZh) ?? '')} / ${stripEnParens(asString(type.notSelfZh) ?? '')}`],
       ['设计回溯', rollbackDays === undefined ? '—' : `-${rollbackDays} 天（太阳 -88°）`],
     ]} />
     <TermChipsBar items={[stripEnParens(typeName), '内在权威', '人生角色', '能量中心']} category="人类图与玛雅" />
     <div className="hd-body-grid grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,1fr)] items-start gap-2 max-sm:grid-cols-2">
-      <PlanetColumn title="设计（红 · 潜意识）" items={records(chart.design)} side="design" />
+      <PlanetColumn title="设计（红 · 潜意识）" items={chart.design} side="design" />
       <BodyGraph chart={chart} />
-      <PlanetColumn title="个性（黑 · 意识）" items={records(chart.personality)} side="personality" />
+      <PlanetColumn title="个性（黑 · 意识）" items={chart.personality} side="personality" />
     </div>
     <AstroPanel heading={<>已定义通道（{channels.length}/36）</>} headClassName="hd-card-head" badge={<span className="board-chip">{channels.length ? `${channels.length} 条接通` : '反映者全开放'}</span>}>
       {channels.length > 0 ? <TagList className="wb-chip-wrap" tagClassName="board-chip is-accent"
@@ -288,6 +290,6 @@ export function HumanDesignBoard({ method, data, result }: BoardComponentProps) 
       </details>}
     </AstroPanel>
     {transit && <TransitCard transit={transit} />}
-    {returns && <ReturnsCard returns={returns as HumanDesignData['lifeReturns']} />}
+    {returns && <ReturnsCard returns={returns} />}
   </BoardShell>;
 }

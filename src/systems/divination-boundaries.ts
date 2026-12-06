@@ -1,9 +1,12 @@
+import { inputError } from '../core/domain-error-base';
 import { SolarTerm } from 'tyme4ts';
 import { createTimezoneOffsetReader } from './shared/civil-time';
 import { getUtcSolarTermTimestamp, historicalBeijingLabelToUtcTimestamp, utcTimestampToHistoricalBeijingLabel } from './calendar';
 import { scanDiscreteTimeSegments } from './shared/time-segments';
+import { trueSolarClockTimestamp } from './shared/divination-clock';
 
 const HOUR = 3_600_000, DAY = 24 * HOUR, OFFSET = 8 * HOUR;
+export type TrueSolarClockBasis = 'utc' | 'historical-beijing-label' | 'local-apparent';
 
 export async function divinationBoundaries(
   start: number,
@@ -12,7 +15,7 @@ export async function divinationBoundaries(
   termOffsetsDays: number[] = [0],
   clockHours: number[] = [0, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23],
   termTimestampBasis: 'utc' | 'historical-beijing-label' = 'utc',
-  trueSolarClockBasis: 'utc' | 'historical-beijing-label' = 'utc',
+  trueSolarClockBasis: TrueSolarClockBasis = 'utc',
   allowIanaOffsetSeconds = false,
 ) {
   const result = new Set([start, end]);
@@ -27,7 +30,7 @@ export async function divinationBoundaries(
       if (allowIanaOffsetSeconds && settings.timeZoneId && Number.isFinite(offset) && offset >= -12 && offset <= 14) {
         return Math.round(offset * 3600) * 1000;
       }
-      if (!Number.isFinite(offset) || offset < -12 || offset > 14 || Math.abs(offset * 60 - Math.round(offset * 60)) >= 1e-8) throw new Error('地方时区须为 UTC-12 至 UTC+14 的整分钟偏移。');
+      if (!Number.isFinite(offset) || offset < -12 || offset > 14 || Math.abs(offset * 60 - Math.round(offset * 60)) >= 1e-8) throw inputError('地方时区须为 UTC-12 至 UTC+14 的整分钟偏移。', 'timezone');
       return Math.round(offset * 60) * 60_000;
     };
     for (const { startTimestamp: from, endTimestamp: to, state: { key: offset } } of scanDiscreteTimeSegments(start, end, (timestamp) => ({ key: offsetAt(timestamp) }))) {
@@ -40,21 +43,27 @@ export async function divinationBoundaries(
     }
   }
   if (settings.timeStandard === 'true-solar') {
-    if (settings.longitude === undefined) throw new Error('真太阳时必须提供经度。');
+    const longitude = settings.longitude;
+    if (longitude === undefined) throw inputError('真太阳时必须提供经度。', 'longitude');
     const { trueSolarTime } = await import('./astronomy/true-solar');
+    const clockOffset = trueSolarClockBasis === 'local-apparent' ? 0 : OFFSET;
     const effective = (seconds: number) => {
       const raw = seconds * 1000;
       if (trueSolarClockBasis === 'historical-beijing-label') {
         return utcTimestampToHistoricalBeijingLabel(
-          trueSolarTime(new Date(historicalBeijingLabelToUtcTimestamp(raw)), settings.longitude!).effectiveTimestamp,
+          trueSolarTime(new Date(historicalBeijingLabelToUtcTimestamp(raw)), longitude).effectiveTimestamp,
         );
       }
-      return trueSolarTime(new Date(raw), settings.longitude!).effectiveTimestamp;
+      const solar = trueSolarTime(new Date(raw), longitude);
+      // 六爻的日时柱与历法背景使用同一当地整秒钟表。
+      return trueSolarClockBasis === 'local-apparent'
+        ? trueSolarClockTimestamp(raw, longitude, solar.equationOfTimeMinutes)
+        : solar.effectiveTimestamp;
     };
     const firstSecond = start / 1000, lastSecond = end / 1000 - 1;
     const firstSolar = effective(firstSecond), lastSolar = effective(lastSecond);
-    const firstSolarDay = Math.floor((firstSolar + OFFSET) / DAY) * DAY - OFFSET;
-    const lastSolarDay = Math.floor((lastSolar + OFFSET) / DAY) * DAY - OFFSET;
+    const firstSolarDay = Math.floor((firstSolar + clockOffset) / DAY) * DAY - clockOffset;
+    const lastSolarDay = Math.floor((lastSolar + clockOffset) / DAY) * DAY - clockOffset;
     for (let day = firstSolarDay; day <= lastSolarDay; day += DAY) for (const hour of clockHours) {
       const threshold = day + hour * HOUR;
       if (threshold <= firstSolar || threshold > lastSolar) continue;

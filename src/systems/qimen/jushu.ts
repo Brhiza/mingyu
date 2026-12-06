@@ -69,7 +69,7 @@ const termDay = (term: SolarTerm, offsetMinutes = 480, timeZoneId?: string, cloc
 };
 const formatDay = (day: SolarDay) => `${day.getYear()}-${String(day.getMonth()).padStart(2, '0')}-${String(day.getDay()).padStart(2, '0')}`;
 
-/** 北京时间定局：交节按精确时刻，日干支在晚子时换日。 */
+/** 交节先后按精确时刻判断，符头与交节日按所选钟表在晚子时换日。 */
 export function getQimenJuShu(
   solar: { year: number; month: number; day: number; hour: number; minute: number; second: number },
   juMethod: QimenJuMethod,

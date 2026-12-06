@@ -2,7 +2,7 @@ import type { Method } from '../../../method-meta';
 import type { SynastryRelationship } from '../../../systems/focus-presets';
 import type { PersonalCase } from '../../../web/workspace/cases-store';
 import type { CompatibilityChartTabId, SyncYearsPreset } from '../../../web/workspace/chart-payloads';
-import type { HistoryResultSnapshot } from '../../../web/workspace/history-codec';
+import type { HistoryResultSnapshot } from '../../../web/workspace/divination-codec';
 
 export type ResultFollowUp = { label: string; question: string; reason?: string };
 

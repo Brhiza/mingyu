@@ -34,24 +34,6 @@ export const DrawerContent = React.forwardRef<
 ));
 DrawerContent.displayName = 'DrawerContent';
 
-export function DockedSidePanel({
-  className,
-  children,
-  ...props
-}: React.HTMLAttributes<HTMLElement>) {
-  return (
-    <aside
-      className={cn(
-        'ws-drawer-in fixed top-[74px] right-4 z-[1200] flex max-h-[calc(100dvh-90px)] w-[320px] flex-col overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] text-[var(--text-primary)] shadow-[0_2px_12px_rgba(32,24,16,0.04)]',
-        className,
-      )}
-      {...props}
-    >
-      {children}
-    </aside>
-  );
-}
-
 export function DrawerHeader({
   className,
   children,
@@ -109,19 +91,6 @@ export function PanelTitle({
     <h2 className={cls} {...props} />
   ) : (
     <DialogPrimitive.Title className={cls} {...props} />
-  );
-}
-
-export function PanelDescription({
-  className,
-  isDocked = false,
-  ...props
-}: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description> & { isDocked?: boolean }) {
-  const cls = cn('m-0 text-xs text-[var(--text-muted)]', className);
-  return isDocked ? (
-    <p className={cls} {...props} />
-  ) : (
-    <DialogPrimitive.Description className={cls} {...props} />
   );
 }
 

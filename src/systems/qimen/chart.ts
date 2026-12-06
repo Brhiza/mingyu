@@ -77,11 +77,22 @@ export function generateQimen(
   const activeGanZhi = ganzhi[scope];
   const isYearOrMonth = scope === 'year' || scope === 'month';
 
-  const jushuResult = isYearOrMonth
+  const rawJushuResult = isYearOrMonth
     ? getPeriodJu(scope, ganzhi.year, ganzhi.month, solar.year, jieQi, juMethod)
     : getQimenJuShu(solar, juMethod, referenceSolar, timezoneOffsetMinutes, timeZoneId, options?.termClock);
+  const jushuResult: QimenJuShuResult = scope === 'day'
+    ? {
+        ...rawJushuResult,
+        juMethodNote: `${rawJushuResult.juMethodNote ? `${rawJushuResult.juMethodNote}；` : ''}日家排盘沿用时家二十四节气定局并以日干支定位符使（注：传统《奇门遁甲统宗》日家奇门另以冬至后阳一七四、夏至后阴九三六六十日一元排局）`,
+      }
+    : rawJushuResult;
   const { isYangDun, juShu, yuan, actualJieQi, jieQi: juTerm } = jushuResult;
-  const { zhiFu, zhiShi } = getZhiFuZhiShiByGanZhi(activeGanZhi, jushuResult, centerPalace);
+  const { zhiFu, zhiShi } = getZhiFuZhiShiByGanZhi(
+    activeGanZhi,
+    jushuResult,
+    centerPalace,
+    method === 'feipan' ? feipanMode : 'star-only',
+  );
   const specialConditions = scope === 'hour'
     ? checkSpecialHourConditions(activeGanZhi, ganzhi.day)
     : { isLiuJiaHour: false, isLiuGuiHour: false, isShiGanRuMu: false, isWuBuYuShi: false, description: '' };

@@ -1,7 +1,9 @@
+import { inputError } from '../../core/domain-error-base';
+
 /** NASA/Espenak–Meeus 分段估算 TT−UT1 秒数。 */
 export function estimateDeltaTSeconds(decimalYear: number) {
   if (!Number.isFinite(decimalYear) || decimalYear < 1899 || decimalYear >= 2202) {
-    throw new Error('ΔT 估算的 UTC 年份需在 1899-2201 之间。');
+    throw inputError('ΔT 估算的 UTC 年份需在 1899-2201 之间。', 'year');
   }
   let value: number;
   if (decimalYear < 1900) {

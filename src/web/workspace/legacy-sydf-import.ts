@@ -1,5 +1,5 @@
-import { methodLabels } from '../../method-meta';
-import { validatePersonalBirthDate } from './case-birth';
+import { sameJsonValue } from '../../core/json-value';
+import { methodIds, methodLabels } from '../../method-meta';
 import { importLocalDataBackupAsync } from './data-backup';
 import {
   ACTIVE_CASE_ID_STORAGE_KEY,
@@ -7,14 +7,13 @@ import {
   PERSONAL_CASES_STORAGE_KEY,
   createDefaultPersonalCase,
   decodePersonalCase,
-  encodeBackupPayload,
   getTimeIndexFromClock,
-  hasInvalidCaseTimeZone,
-  type DivinationRecord,
   type PersonalCase,
-} from './history-codec';
+} from './case-codec';
+import { decodeDivinationRecord, type DivinationRecord } from './divination-codec';
+import { encodeBackupPayload, validateCanonicalPersonalCase } from './workspace-migrations';
 import { getHistoryLocalStorage, readLocalValueStrict, writeLocalValue } from './history-tx';
-import { CASES_STORE_EVENT, PERSONAL_CASE_PREFIX } from './cases-store';
+import { CASES_STORE_EVENT, exportAllDivinationRecordsForBackup, readStoredPersonalCaseRows } from './cases-store';
 
 export const LEGACY_SYDF_CASES_KEY = 'shiyue-cases';
 export const LEGACY_SYDF_GUANGXING_BIRTH_KEY = 'guangxing-birth';
@@ -26,24 +25,11 @@ export const LEGACY_SYDF_HISTORY_KEYS = ['shiyue-history', 'sydf-history', 'guan
 const CUSTOM_ORACLE_ID = 'custom-oracle';
 const CUSTOM_ORACLE_LABEL = '时月神谕';
 
-const SUPPORTED_LEGACY_HISTORY_KINDS = new Set([
-  'meihua',
-  'liuyao',
-  'ssgw',
-  'xiaoliuren',
-  'jinkoujue',
-  'qimen',
-  'liuren',
-  'taiyi',
-  'wuyun-liuqi',
-  'huangji-jingshi',
-  'almanac',
-  'tarot',
-  'lenormand',
-  'runes',
-  'shiyue-oracle',
-  'custom-oracle',
+const LEGACY_HISTORY_ALIASES = new Map([
+  ['daily', 'fortune'],
+  ['shiyue-oracle', CUSTOM_ORACLE_ID],
 ]);
+const SUPPORTED_LEGACY_HISTORY_METHODS = new Set<string>([...methodIds, CUSTOM_ORACLE_ID]);
 
 export interface LegacySydfDetection {
   hasLegacyData: boolean;
@@ -77,11 +63,14 @@ function safeGet(storage: Storage | undefined, key: string): string | null {
   }
 }
 
-function safeRemove(storage: Storage | undefined, key: string): void {
-  if (!storage) return;
+function safeRemove(storage: Storage, key: string): boolean {
   try {
+    if (storage.getItem(key) === null) return false;
     storage.removeItem(key);
-  } catch {}
+    return storage.getItem(key) === null;
+  } catch {
+    return false;
+  }
 }
 
 function parseJson<T>(raw: string | null): T | null {
@@ -140,8 +129,7 @@ export function clearLegacySydfAiCredentials(
   if (!storage) return false;
   let cleared = false;
   if (safeGet(storage, LEGACY_SYDF_AI_KEYS_KEY) !== null) {
-    safeRemove(storage, LEGACY_SYDF_AI_KEYS_KEY);
-    cleared = true;
+    cleared = safeRemove(storage, LEGACY_SYDF_AI_KEYS_KEY);
   }
   const prefs = asObject(parseJson<unknown>(safeGet(storage, LEGACY_SYDF_PREFERENCES_KEY)));
   if (!prefs) return cleared;
@@ -226,7 +214,6 @@ function convertLegacyCaseToPersonalCase(raw: unknown, index: number): PersonalC
     name: rawName,
     gender: obj.gender === 'female' ? 'female' : 'male',
     calendar,
-    dateType: calendar,
     isLeapMonth: calendar === 'lunar' && Boolean(obj.isLeapMonth),
     year: dateParts.year,
     month: dateParts.month,
@@ -246,7 +233,7 @@ function convertLegacyCaseToPersonalCase(raw: unknown, index: number): PersonalC
     pinned: Boolean(obj.isDefault),
   });
 
-  if (hasInvalidCaseTimeZone(candidate) || !validatePersonalBirthDate(candidate, '出生资料', 2199).ok) {
+  if (!validateCanonicalPersonalCase(candidate, { label: '出生资料', maxYear: 2199, checkCivilClock: false }).ok) {
     return null;
   }
   return candidate;
@@ -321,64 +308,56 @@ function buildLegacyInputJson(obj: Record<string, unknown>): string {
   return '{}';
 }
 
-function convertLegacyHistoryRows(storage: Storage): Array<DivinationRecord & { result: Record<string, unknown> }> {
-  const seenIds = new Set<string>();
-  const records: Array<DivinationRecord & { result: Record<string, unknown> }> = [];
+function convertLegacyHistoryRow(raw: unknown) {
+  const obj = asObject(raw);
+  const id = typeof obj?.id === 'string' ? obj.id.trim() : '';
+  if (!obj || !id) return null;
+  const method = [obj.kind, obj.method, obj.type].flatMap((value) => {
+    if (typeof value !== 'string') return [];
+    const kind = value.trim();
+    const mapped = LEGACY_HISTORY_ALIASES.get(kind) ?? kind;
+    return SUPPORTED_LEGACY_HISTORY_METHODS.has(mapped) ? [mapped] : [];
+  })[0];
+  if (!method) return null;
+  const methodLabel =
+    (typeof obj.methodLabel === 'string' && obj.methodLabel.trim()) ||
+    (method === CUSTOM_ORACLE_ID ? CUSTOM_ORACLE_LABEL : (methodLabels as Record<string, string>)[method]) ||
+    method;
+  const isoTime = toIsoTimestamp(obj.createdAt) ?? toIsoTimestamp(obj.timestamp) ?? toIsoTimestamp(obj.updatedAt) ?? '1970-01-01T00:00:00.000Z';
+  const question = (typeof obj.question === 'string' && obj.question.trim()) || `${methodLabel}排盘`;
+  const resultObj = asObject(obj.result);
+  const summaryTitle = legacySummaryTitle(obj, resultObj);
+  const notice = '旧版原盘快照，仅作历史存档回看。';
 
-  for (const key of LEGACY_SYDF_HISTORY_KEYS) {
-    const rows = parseJson<unknown>(safeGet(storage, key));
-    if (!Array.isArray(rows)) continue;
-    for (const rawRow of rows) {
-      const obj = asObject(rawRow);
-      if (!obj) continue;
-      const id = typeof obj.id === 'string' ? obj.id.trim() : '';
-      const rawKind = typeof obj.kind === 'string' ? obj.kind.trim() : typeof obj.method === 'string' ? obj.method.trim() : '';
-      if (!id || !rawKind || !SUPPORTED_LEGACY_HISTORY_KINDS.has(rawKind) || seenIds.has(id)) continue;
-      seenIds.add(id);
-
-      const method = rawKind === 'shiyue-oracle' ? CUSTOM_ORACLE_ID : rawKind;
-      const methodLabel =
-        (typeof obj.methodLabel === 'string' && obj.methodLabel.trim()) ||
-        (method === CUSTOM_ORACLE_ID ? CUSTOM_ORACLE_LABEL : (methodLabels as Record<string, string>)[method]) ||
-        method;
-      const isoTime = toIsoTimestamp(obj.createdAt) ?? toIsoTimestamp(obj.updatedAt) ?? new Date().toISOString();
-      const question = (typeof obj.question === 'string' && obj.question.trim()) || `${methodLabel}排盘`;
-      const resultObj = asObject(obj.result);
-      const summaryTitle = legacySummaryTitle(obj, resultObj);
-      const notice = '旧版原盘快照，仅作历史存档回看。';
-
-      records.push({
-        id,
-        type: 'divination',
-        method,
-        methodLabel,
-        question,
-        ...(summaryTitle ? { summaryTitle } : {}),
-        ...(typeof obj.caseId === 'string' && obj.caseId.trim() ? { caseId: obj.caseId.trim() } : {}),
-        inputJson: buildLegacyInputJson(obj),
-        pinned: Boolean(obj.pinned),
-        createdAt: isoTime,
-        updatedAt: toIsoTimestamp(obj.updatedAt) ?? isoTime,
-        result: {
-          summary: {
-            title: summaryTitle || methodLabel,
-            lines: [notice, `占问：${question}`, `时间：${isoTime}`],
-          },
-          prompt: {
-            text: [
-              `【旧版记录回放 · ${methodLabel}】`,
-              notice,
-              `所问：${question}`,
-              `记录时间：${isoTime}`,
-              ...(summaryTitle ? [`摘要：${summaryTitle}`] : []),
-              `原始快照：\n${JSON.stringify(obj, null, 2)}`,
-            ].join('\n'),
-          },
-        },
-      });
-    }
-  }
-  return records;
+  return {
+    id,
+    type: 'divination',
+    method,
+    methodLabel,
+    question,
+    ...(summaryTitle ? { summaryTitle } : {}),
+    ...(typeof obj.caseId === 'string' && obj.caseId.trim() ? { caseId: obj.caseId.trim() } : {}),
+    inputJson: buildLegacyInputJson(obj),
+    pinned: Boolean(obj.pinned),
+    createdAt: isoTime,
+    updatedAt: toIsoTimestamp(obj.updatedAt) ?? isoTime,
+    result: {
+      summary: {
+        title: summaryTitle || methodLabel,
+        lines: [notice, `占问：${question}`, `时间：${isoTime}`],
+      },
+      prompt: {
+        text: [
+          `【旧版记录回放 · ${methodLabel}】`,
+          notice,
+          `所问：${question}`,
+          `记录时间：${isoTime}`,
+          ...(summaryTitle ? [`摘要：${summaryTitle}`] : []),
+          `原始快照：\n${JSON.stringify(obj, null, 2)}`,
+        ].join('\n'),
+      },
+    },
+  } satisfies DivinationRecord & { result: Record<string, unknown> };
 }
 
 function restoreLegacyActiveCaseId(
@@ -396,10 +375,8 @@ function restoreLegacyActiveCaseId(
   const candidateId = legacyActiveId || pinnedCaseId || cases[0]?.id || '';
   if (!candidateId) return;
 
-  const existsInList = parseJson<unknown[]>(safeGet(storage, PERSONAL_CASES_STORAGE_KEY))
-    ?.some((row) => decodePersonalCase(row)?.id === candidateId);
-  const existsPerCase = Boolean(decodePersonalCase(parseJson<unknown>(safeGet(storage, PERSONAL_CASE_PREFIX + candidateId))));
-  if (!existsInList && !existsPerCase) return;
+  const exists = readStoredPersonalCaseRows(storage).some((row) => decodePersonalCase(row)?.id === candidateId);
+  if (!exists) return;
 
   if (writeLocalValue(ACTIVE_CASE_ID_STORAGE_KEY, candidateId, storage) && typeof window !== 'undefined') {
     window.dispatchEvent(new Event(CASES_STORE_EVENT));
@@ -415,7 +392,12 @@ export async function importLegacySydfDataAsync(
   }
 
   const { cases, invalidCount } = collectLegacyCases(storage);
-  const historyRows = convertLegacyHistoryRows(storage);
+  const historySources = LEGACY_SYDF_HISTORY_KEYS.flatMap((key) => {
+    const raw = safeGet(storage, key);
+    const rows = parseJson<unknown>(raw);
+    return Array.isArray(rows) && rows.length ? [{ key, raw, rows: rows.map(convertLegacyHistoryRow) }] : [];
+  });
+  const historyRows = historySources.flatMap(({ rows }) => rows.filter((row) => row !== null));
   const items: Record<string, string> = {};
   if (cases.length > 0) items[PERSONAL_CASES_STORAGE_KEY] = JSON.stringify(cases);
   if (historyRows.length > 0) items[DIVINATION_RECORDS_STORAGE_KEY] = JSON.stringify(historyRows);
@@ -426,6 +408,7 @@ export async function importLegacySydfDataAsync(
 
   const failedItems = imported?.failedItems ?? [];
   const personalCasesSkippedCapacity = imported?.personalCasesSkippedCapacity ?? 0;
+  const historyAdded = imported?.historyAdded ?? 0;
   const historyConflicts = imported?.historyConflicts ?? 0;
   const historySkippedCapacity = imported?.historySkippedCapacity ?? 0;
 
@@ -443,19 +426,21 @@ export async function importLegacySydfDataAsync(
       personalCasesSkippedCapacity === 0 &&
       invalidCount === 0;
     if (canCleanCases) {
-      safeRemove(storage, LEGACY_SYDF_CASES_KEY);
-      safeRemove(storage, LEGACY_SYDF_GUANGXING_BIRTH_KEY);
-      safeRemove(storage, LEGACY_SYDF_ACTIVE_CASE_KEY);
-      legacyKeysCleaned = true;
+      for (const key of [LEGACY_SYDF_CASES_KEY, LEGACY_SYDF_GUANGXING_BIRTH_KEY, LEGACY_SYDF_ACTIVE_CASE_KEY]) {
+        if (safeRemove(storage, key)) legacyKeysCleaned = true;
+      }
     }
 
-    const canCleanHistory =
-      !failedItems.includes(DIVINATION_RECORDS_STORAGE_KEY) &&
-      historySkippedCapacity === 0 &&
-      historyConflicts === 0;
-    if (canCleanHistory) {
-      for (const key of LEGACY_SYDF_HISTORY_KEYS) safeRemove(storage, key);
-      legacyKeysCleaned = true;
+    if (historyAdded > 0) {
+      // Verify the full stored snapshot, including rows the merge may have skipped.
+      const stored = await exportAllDivinationRecordsForBackup(storage).catch(() => []);
+      const byId = new Map(stored.map((row) => [row.id, decodeDivinationRecord(row)]));
+      for (const { key, raw, rows } of historySources) {
+        if (rows.every((row) => row !== null && sameJsonValue(decodeDivinationRecord(row), byId.get(row.id))) &&
+            safeGet(storage, key) === raw) {
+          if (safeRemove(storage, key)) legacyKeysCleaned = true;
+        }
+      }
     }
   }
 
@@ -463,7 +448,7 @@ export async function importLegacySydfDataAsync(
     personalCasesAdded: imported?.personalCasesAdded ?? 0,
     personalCasesSkippedCapacity,
     invalidCasesSkipped: invalidCount,
-    historyAdded: imported?.historyAdded ?? 0,
+    historyAdded,
     historyConflicts,
     historySkippedCapacity,
     legacyAiKeysCleared,

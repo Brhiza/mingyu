@@ -1,4 +1,5 @@
 import { freezeJsonValue } from '../core/json-value';
+import { inputError, serviceUnavailableError } from '../core/domain-error-base';
 import type { StaticDatasetLoader } from '../data/loaders/static-data';
 import type { ClassicExcerpt } from './classics/types';
 import { loadStaticDataset } from './static-data-loader';
@@ -60,13 +61,13 @@ export async function ensureZhouyiLoaded(load?: StaticDatasetLoader): Promise<Zh
 
 export function getAllHexagrams(): readonly Hexagram[] {
   const entries = texts.defaults.value ?? classicsEdition?.hexagrams;
-  if (!entries) throw new Error('周易经文资料尚未加载。');
+  if (!entries) throw serviceUnavailableError('周易经文资料尚未加载。');
   return entries;
 }
 
 export function getAllWings(): readonly ZhouyiWingEntry[] {
   const entries = wings.defaults.value ?? classicsEdition?.wings;
-  if (!entries) throw new Error('周易十翼资料尚未加载。');
+  if (!entries) throw serviceUnavailableError('周易十翼资料尚未加载。');
   return entries;
 }
 
@@ -159,7 +160,7 @@ export function searchWings(params: WingSearchParams = {}, wings?: ReturnType<ty
   const wingTargets = normalizeWingFilter(params.wing);
   const chapterQuery = params.chapter?.trim();
   const trigramQuery = params.trigram === undefined ? undefined : normalizeTrigram(params.trigram);
-  if (trigramQuery === null) throw new Error(`trigram 须为有效的八卦名或别名：${params.trigram}`);
+  if (trigramQuery === null) throw inputError(`trigram 须为有效的八卦名或别名：${params.trigram}`, 'trigram');
   const textQuery = params.text?.trim();
 
   const matched = (wings ?? getAllWings()).flatMap((entry) => {

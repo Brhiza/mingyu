@@ -1,4 +1,4 @@
-import type { Method } from '../schemas/index';
+import type { Method } from '../method-meta';
 import data from './situation-digest/focus-presets.json';
 
 export const SYNASTRY_RELATIONSHIP_VALUES = [

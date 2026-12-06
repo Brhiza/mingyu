@@ -5,9 +5,11 @@ import {
   warmAssetPackageInBackground,
 } from '../../web/remote-assets';
 import {
-  applyStoredDisplayThemeMode, applyWorkspaceTheme, BACKUP_SETTINGS_RESTORED_EVENT, DISPLAY_THEME_MODE_STORAGE_KEY, initSavedDisplayThemeMode, readWorkspacePreferences, syncDocumentThemeColor,
+  applyStoredDisplayThemeMode, applyWorkspaceTheme, BACKUP_SETTINGS_RESTORED_EVENT, DISPLAY_THEME_MODE_STORAGE_KEY,
+  initSavedDisplayThemeMode, readWorkspacePreferences, syncDocumentThemeColor, THEME_CHANGED_EVENT,
   WORKSPACE_PREFERENCES_STORAGE_KEY, type WorkspacePreferences,
 } from '../workspace-catalog';
+import { subscribeSkinAssets } from './useSkinArtwork';
 
 export function subscribeSavedWorkspacePreferences(
   onChange: (preferences: WorkspacePreferences, previous: WorkspacePreferences, restored: boolean) => void,
@@ -29,11 +31,11 @@ export function subscribeSavedWorkspacePreferences(
   const onBackupRestored = (event: Event) => {
     if ((event as CustomEvent<ReadonlySet<string>>).detail.has(WORKSPACE_PREFERENCES_STORAGE_KEY)) sync(true);
   };
-  window.addEventListener('mingyu:theme-changed', onThemeChanged);
+  window.addEventListener(THEME_CHANGED_EVENT, onThemeChanged);
   window.addEventListener('storage', onStorage);
   window.addEventListener(BACKUP_SETTINGS_RESTORED_EVENT, onBackupRestored);
   return () => {
-    window.removeEventListener('mingyu:theme-changed', onThemeChanged);
+    window.removeEventListener(THEME_CHANGED_EVENT, onThemeChanged);
     window.removeEventListener('storage', onStorage);
     window.removeEventListener(BACKUP_SETTINGS_RESTORED_EVENT, onBackupRestored);
   };
@@ -120,19 +122,16 @@ export function useWorkspacePreferences() {
         setActiveThemeId(detail);
       }
     };
-    const onRemoteSkinsLoaded = () => {
+    const onSkinAssetsChanged = () => {
       setAssetRevision((revision) => revision + 1);
       setFailedLogoUrl(null);
       syncDocumentThemeColor();
     };
-    const onControllerChange = () => window.dispatchEvent(new Event('mingyu:remote-skins-loaded'));
-    navigator.serviceWorker?.addEventListener('controllerchange', onControllerChange);
-    window.addEventListener('mingyu:theme-changed', onThemeChanged);
-    window.addEventListener('mingyu:remote-skins-loaded', onRemoteSkinsLoaded);
+    window.addEventListener(THEME_CHANGED_EVENT, onThemeChanged);
+    const unsubscribeSkins = subscribeSkinAssets(window, onSkinAssetsChanged, { includeTheme: false });
     return () => {
-      window.removeEventListener('mingyu:theme-changed', onThemeChanged);
-      window.removeEventListener('mingyu:remote-skins-loaded', onRemoteSkinsLoaded);
-      navigator.serviceWorker?.removeEventListener('controllerchange', onControllerChange);
+      window.removeEventListener(THEME_CHANGED_EVENT, onThemeChanged);
+      unsubscribeSkins();
     };
   }, []);
   const skinLogoUrl = getSkinLogoUrl(activeThemeId);

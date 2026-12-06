@@ -8,7 +8,6 @@
   "officerTenGods": ["正官","七杀"],
   "outputTenGods": ["食神","伤官"],
   "resourceTenGods": ["正印","偏印"],
-  "tombBranches": ["辰","戌","丑","未"],
   "tombTenGods": [{"tag": "财库","gods": ["正财","偏财"]},{"tag": "官杀库","gods": ["正官","七杀"]},{"tag": "印库","gods": ["正印","偏印"]},{"tag": "食伤库","gods": ["食神","伤官"]}],
   "mangpaiRelations": {"combine": [{"when": ["mixed","guestYong"],"score": 15,"captures": true,"finding": "主位合取宾位{guest}({relation})"},{"when": ["mixed","hostYong"],"score": -10,"warning": "宾位合分主位{host}({relation})","finding": "宾位合动主位{host}({relation}，防分夺外流)"},{"when": ["mixed"],"score": 6,"finding": "主宾合气({relation})"},{"when": ["host","yong"],"score": 12,"finding": "主位自合得用({relation})"}],"harm": [{"when": ["mixed","hostTi","guestYong"],"score": 16,"captures": true,"finding": "主位体神穿制宾位{guest}({positions}穿，制用快而带折损)"},{"when": ["mixed","hostTi"],"score": -15,"warning": "宾位{positions}相穿伤及主位体神，防反制"},{"when": ["ti","yong"],"score": 8,"finding": "{scope}穿制({positions}害)"}],"control": [{"when": ["ti","yong","host","guestYong"],"score": 18,"captures": true,"finding": "主位冲刑制宾位{guest}({relation})"},{"when": ["ti","yong","mixed","hostYong"],"score": -15,"warning": "宾位{relation}冲动主位财官，须防动摇"},{"when": ["ti","yong"],"score": 10,"finding": "{scope}制用({relation})"}]},
   "mangpaiTiers": [{"min": 80,"label": "高效率做功（主位强收宾用，富贵层次偏高）"},{"min": 60,"label": "中上效率做功（路径清晰，实干累积成势）"},{"min": 42,"label": "中等做功（局部得用，须借大运流年加力）"},{"min": 0,"label": "做功偏弱或见反制（宜守成避险、待岁运开库合冲）"}],

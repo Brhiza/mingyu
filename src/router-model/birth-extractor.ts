@@ -5,7 +5,11 @@ import { EARTHLY_BRANCHES } from '../systems/shared/ganzhi-constants';
 import type { SynastryRelationship } from '../systems/focus-presets';
 import { resolveLocationCoordinates, searchLocations, type LocationEntry } from '../systems/location';
 import { detectExplicitMethod, PILLAR_RE, type MethodId } from './features';
-import { compilePattern, firstMatch, parseCalendarNumber, PHONE_NUMBER, replaceChineseYears } from './text-patterns';
+import {
+  BIRTH_DATE_PREFIX_TOKENS_SRC, DATE_QUERY_JOIN_TOKENS_SRC,
+  DATE_QUERY_PREFIX_SRC, FULL_DAY_PERIOD_SRC, LUNAR_MARKER_RE, SPOKEN_DAY_PERIOD_SRC,
+} from './chinese-time-patterns';
+import { compilePattern, firstMatch, parseCalendarNumber, PHONE_NUMBER, PLATE_SRC, replaceChineseYears } from './text-patterns';
 
 export type ExtractedBirthTimeKind = 'exact' | 'range' | 'unknown' | 'invalid';
 
@@ -128,9 +132,10 @@ function detectGender(segment: string) {
 const UNKNOWN_CLOCK = { timeKind: 'unknown', timeIndex: 'unknown' } as const;
 const INVALID_CLOCK = { ...UNKNOWN_CLOCK, timeKind: 'invalid' } as const;
 const PM_PERIOD = /^(?:下午|傍晚|晚上|夜里|中午)$/;
-const CLOCK_PATTERN = /(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里)?\s*(?<!\d[.-])(\d+)\s*[:：.]\s*(\d+)(?:\s*[:：]\s*(\d+))?(?![\d.-])/;
-const TWO_HOUR_PATTERN = /(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里)?\s*([一二两三四五六七八九])\s*([二三四五六七八九十])\s*[点时]/;
-const SPOKEN_CLOCK = /(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里)?\s*(\d+|[零一二两三四五六七八九十]{1,3})\s*[点时]\s*(半|整|(\d+|[零一二三四五六七八九十]{1,3})\s*分?)?(?:\s*(\d+|[零一二三四五六七八九十]{1,3})\s*秒)?/;
+const CLOCK_PATTERN = new RegExp(String.raw`(${SPOKEN_DAY_PERIOD_SRC})?\s*(?<!\d[.-])(\d+)\s*[:：.]\s*(\d+)(?:\s*[:：]\s*(\d+))?(?![\d.-])`);
+const HOUR_RANGE_PATTERN = new RegExp(String.raw`(${SPOKEN_DAY_PERIOD_SRC})?\s*(?<!\d)(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*[点时]?\s*(?:[-–—~～]|到|至)\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*[点时]`);
+const TWO_HOUR_PATTERN = new RegExp(String.raw`(${SPOKEN_DAY_PERIOD_SRC})?\s*([一二两三四五六七八九])\s*([二三四五六七八九十])\s*[点时]`);
+const SPOKEN_CLOCK = new RegExp(String.raw`(${SPOKEN_DAY_PERIOD_SRC})?\s*(\d+|[零一二两三四五六七八九十]{1,3})\s*[点时]\s*(半|整|(\d+|[零一二三四五六七八九十]{1,3})\s*分?)?(?:\s*(\d+|[零一二三四五六七八九十]{1,3})\s*秒)?`);
 const SHICHEN = EARTHLY_BRANCHES.map((branch, index) => [`${branch}时`, 2 * index] as const);
 const APPROXIMATE_CLOCKS = birthPatterns.APPROXIMATE_CLOCKS.map(([pattern, hour]) =>
   [compilePattern(pattern as string[]), hour as number] as const);
@@ -153,6 +158,16 @@ function detectTime(segment: string): BirthClock {
   if (precise) {
     const [, period, hour, minute, second = '0'] = precise;
     return clock(clockHour(Number(hour), period), Number(minute), Number(second));
+  }
+  const range = HOUR_RANGE_PATTERN.exec(segment);
+  if (range) {
+    const [, period, first, last] = range;
+    const start = clockHour(parseCalendarNumber(first), period, true);
+    const end = clockHour(parseCalendarNumber(last), period, true);
+    if (!(start >= 0 && start < end && end <= 24)) return INVALID_CLOCK;
+    const firstIndex = Math.floor((start + 1) / 2);
+    const lastIndex = Math.floor(end / 2);
+    return { ...clock(start, 0, 0, 'range'), timeIndex: firstIndex === lastIndex ? firstIndex : 'unknown' };
   }
   const approximate = TWO_HOUR_PATTERN.exec(segment);
   if (approximate) {
@@ -185,7 +200,7 @@ const RELATIONSHIP_PATTERNS = birthPatterns.RELATIONSHIP_PATTERNS.map(([relation
 
 const NUMBER_PATTERNS = [
   new RegExp(String.raw`(?<!\d)(${PHONE_NUMBER})(?!\d)`),
-  /([京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-Z][A-Z0-9]{5,6})/,
+  new RegExp(String.raw`(${PLATE_SRC})`, 'i'),
 ];
 const CAST_PATTERNS = birthPatterns.CAST_PATTERNS.map(compilePattern);
 const TARGET_NAME_PATTERNS = birthPatterns.TARGET_NAME_PATTERNS.map(compilePattern);
@@ -213,7 +228,7 @@ interface RawDateHit {
 
 // Each format claims its matches before the next format looks for dates.
 const DATE_PATTERNS = birthPatterns.DATE_PATTERNS.map(compilePattern);
-const LUNAR_MARKER = /农历|阴历|旧历/;
+const LUNAR_MARKER = LUNAR_MARKER_RE;
 
 function splitCompactDate(digits: string): [number, number] {
   if (digits.length === 2) return [Number(digits[0]), Number(digits[1])];
@@ -279,6 +294,34 @@ const ROLE_BOUNDARY = /(?:^|\n)\s*(?=(?:男方|女方|命主[一二12]|甲方|�
 const QUESTION_LABEL = /(?:^|\n)\s*(?:问题|想问|所问之事|咨询问题|求测事项)\s*[:：\s]\s*([\s\S]+)$/;
 const TWO_PERSON_HINT = /合盘|合婚|双人配对/;
 const TWO_PERSON_NO_DATES = /合盘|合婚|配对|两个人|双方|我和(?:他|她|对象|伴侣|男友|女友)/;
+const DATE_QUERY_PREFIX = new RegExp(`${DATE_QUERY_PREFIX_SRC}$`);
+const DATE_QUERY_JOIN = new RegExp(String.raw`^[\s，,、]*(?:${DATE_QUERY_JOIN_TOKENS_SRC}|[，,、])\s*$`, 'i');
+const DATE_QUERY_SUFFIX = /^\s*(?:这[两二]天)?(?:的)?\s*(?:运势|流[日月年]|(?:财|事业|学业|桃花|健康|感情)运)/;
+const BIRTH_DATE_PREFIX = new RegExp(String.raw`(?:${BIRTH_DATE_PREFIX_TOKENS_SRC}|男方|女方|命主[一二12]|甲方|乙方)[\s，,：:]*$`);
+const DATE_CLOCK_PREFIX = new RegExp(String.raw`^\s*(?:T(?=\d)|${FULL_DAY_PERIOD_SRC}|\d{1,2}\s*[:：点时–—~～到至-])`);
+const BIRTH_DATE_SUFFIX = /^[^，,。；;！？!?\n]{0,24}?(?:出生|生人|生的)/;
+
+function selectBirthDateHits(text: string, hits: RawDateHit[]): RawDateHit[] {
+  const evidence = hits.map(({ start, end }, index) => {
+    const before = text.slice(hits[index - 1]?.end ?? 0, start);
+    const after = text.slice(end, hits[index + 1]?.start);
+    const birth = BIRTH_DATE_PREFIX.test(before) || BIRTH_DATE_SUFFIX.test(after) ||
+      (DATE_CLOCK_PREFIX.test(after) && detectTime(after).timeKind !== 'unknown');
+    const query = !birth && (DATE_QUERY_PREFIX.test(before) || DATE_QUERY_SUFFIX.test(after));
+    return { birth, query, joined: DATE_QUERY_JOIN.test(before) };
+  });
+  for (let index = 1; index < evidence.length; index++) {
+    const item = evidence[index]!;
+    if (item.joined && !item.birth && evidence[index - 1]!.query) item.query = true;
+  }
+  for (let index = evidence.length - 2; index >= 0; index--) {
+    const item = evidence[index]!;
+    const next = evidence[index + 1]!;
+    if (!item.birth && next.joined && next.query) item.query = true;
+  }
+  return hits.filter((_, index) => !evidence[index]!.query);
+}
+
 export function extractBirthProfiles(text: string): ExtractedBirthResult {
   const clean = text.trim();
   const relationship = RELATIONSHIP_PATTERNS.find(([, pattern]) => pattern.test(clean))?.[0];
@@ -293,15 +336,17 @@ export function extractBirthProfiles(text: string): ExtractedBirthResult {
   if (blocks.length >= 2) {
     const profiles: ExtractedBirthProfile[] = [];
     for (const block of blocks) {
-      const hit = findDateHits(block)[0];
+      const hit = selectBirthDateHits(block, findDateHits(block))[0];
       if (hit) profiles.push(birthProfile(hit.date, block.slice(0, hit.start), block.slice(hit.end), profiles.length));
       if (profiles.length === 2) return { profiles, isTwoPerson: true, ...context };
     }
   }
-  const hits = findDateHits(source).slice(0, 2);
+  const rawHits = findDateHits(source);
+  const hits = selectBirthDateHits(source, rawHits).slice(0, 2);
   const profiles = hits.map(({ date, start, end }, index) => {
-    const previous = hits[index - 1];
-    const next = hits[index + 1];
+    const hitIndex = rawHits.findIndex((hit) => hit.start === start);
+    const previous = rawHits[hitIndex - 1];
+    const next = rawHits[hitIndex + 1];
     const before = source.slice(Math.max(previous?.end ?? 0, start - (index ? 24 : 64)), start);
     const after = source.slice(end, Math.min(next?.start ?? source.length, end + (next ? 42 : 80)));
     return birthProfile(date, before, after, hits.length > 1 ? index : undefined);

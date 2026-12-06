@@ -5,7 +5,9 @@ import type { yapaiInput } from '../schemas/divination';
 import { YAPAI_ROUND_COUNT, YAPAI_ROUND_SIZE } from './yapai-settings';
 import { randomContext } from './random';
 import { drawWithoutReplacement } from './random-divination';
-import { sameCardSnapshot } from './prompt-format';
+import { DomainError, inputError } from '../core/domain-error-base';
+import { parseIsoTimestamp } from './shared/fixed-offset-time';
+import { sameJsonValue } from '../core/json-value';
 import { buildMethodSituationDigest } from './situation-digest';
 import { YAPAI_SCHOOL_LABELS, YAPAI_SPREADS, YAPAI_TILES, type YapaiSpread, type YapaiTile } from './yapai-meta';
 
@@ -73,9 +75,8 @@ function tripletCandidates(tiles: [YapaiTile, YapaiTile, YapaiTile]) {
     const pair = pairKind(first, second);
     return pair;
   })) matches.push(result('dui-zi'));
-  if ((counts[2] >= 2 && counts[3] >= 2) || (lowRuns === 1 && (counts[2] >= 2 || counts[3] >= 2))) {
-    matches.push(result('er-san-kao'));
-  }
+  // 《绘芳录》第十八回以长二、长三、天牌成二三靠，二、三、六各两面。
+  if (counts[2] === 2 && counts[3] === 2 && counts[6] === 2) matches.push(result('er-san-kao'));
   const repeatedThree = counts.indexOf(3);
   if (repeatedThree !== -1 && halves.reduce((sum, pip) => sum + pip, 0) - 3 * repeatedThree >= 14) {
     matches.push(result('zheng-kuai'));
@@ -166,13 +167,13 @@ function evaluateYapaiRound(tiles: YapaiTile[], indices: readonly number[]) {
 
 function resolveTiles(ids: readonly number[], spread: YapaiSpread): YapaiTile[] {
   const { count, nameZh } = YAPAI_SPREADS[spread];
-  if (ids.length !== count) throw new Error(`${nameZh}需要 ${count} 张牙牌。`);
+  if (ids.length !== count) throw inputError(`${nameZh}需要 ${count} 张牙牌。`, 'yapai.manualTileIds');
   const seen = new Set<number>();
   return Array.from(ids, (id, index) => {
     if (spread === 'classical-full' && index % YAPAI_ROUND_SIZE === 0) seen.clear();
     const tile = tileById(id);
-    if (!tile) throw new Error('牙牌 ID 必须是 1 至 32 的整数。');
-    if (seen.has(id)) throw new Error(`同一牌阵不能重复使用牙牌 ID ${id}。`);
+    if (!tile) throw inputError('牙牌 ID 必须是 1 至 32 的整数。', 'yapai.manualTileIds');
+    if (seen.has(id)) throw inputError(`同一牌阵不能重复使用牙牌 ID ${id}。`, 'yapai.manualTileIds');
     seen.add(id);
     return tile;
   });
@@ -288,24 +289,28 @@ function validTimestamp(timestamp: unknown): timestamp is number {
 }
 
 export async function verifySavedYapai(value: unknown, savedCurrentTime?: string): Promise<YapaiSnapshot> {
+  const tamper = (message: string, path = 'result.data', cause?: unknown) =>
+    new DomainError('REPROMPT_SNAPSHOT_TAMPERED', message, { path, cause });
   const saved = record(value);
   const { spread, tiles, timestamp, drawMode } = saved ?? {};
-  if (typeof spread !== 'string' || !Object.hasOwn(YAPAI_SPREADS, spread) || !Array.isArray(tiles) ||
-      !validTimestamp(timestamp) || (savedCurrentTime !== undefined && Date.parse(savedCurrentTime) !== timestamp)
+  if (!validTimestamp(timestamp) || (savedCurrentTime !== undefined && parseIsoTimestamp(savedCurrentTime) !== timestamp)) {
+    throw tamper('防篡改校验失败：牙牌抽牌时间戳无效或与保存时刻不一致。', 'result.data.timestamp');
+  }
+  if (typeof spread !== 'string' || !Object.hasOwn(YAPAI_SPREADS, spread) || !Array.isArray(tiles)
       || typeof drawMode !== 'string' || !Object.hasOwn(drawMethods, drawMode)) {
-    throw new Error('防篡改校验失败：牙牌牌阵、抽牌方式或时间戳无效。');
+    throw tamper('防篡改校验失败：牙牌牌阵、抽牌方式或牌面无效。');
   }
 
   let canonicalTiles: YapaiTile[];
   try {
     canonicalTiles = resolveTiles(tiles.map((tile) => record(tile)?.id as number), spread as YapaiSpread);
   } catch (error) {
-    throw new Error('防篡改校验失败：牙牌 ID 或牌阵数量无效。', { cause: error });
+    throw tamper('防篡改校验失败：牙牌 ID 或牌阵数量无效。', 'result.data', error);
   }
   const data = buildYapaiData(spread as YapaiSpread, canonicalTiles, timestamp, drawMode as DrawMode);
   const integrity = await snapshotIntegrity(data);
-  if (sameCardSnapshot(value, { ...data, integrity })) return data;
-  throw new Error('防篡改校验失败：牙牌快照的牌面、点数、副型、等级、牌阵或时间戳不一致。');
+  if (sameJsonValue(value, { ...data, integrity })) return data;
+  throw tamper('防篡改校验失败：牙牌快照的牌面、点数、副型、等级、牌阵或时间戳不一致。');
 }
 
 function describeClassical(classical: NonNullable<YapaiSnapshot['classical']>) {
@@ -365,7 +370,7 @@ export async function yapai(input: Input, now = new Date().toISOString(), random
   const spread = input.yapai?.spread ?? 'classic-three';
   const manual = input.yapai?.manualTileIds;
   const timestamp = new Date(now).getTime();
-  if (!validTimestamp(timestamp)) throw new Error('牙牌抽牌时间无效。');
+  if (!validTimestamp(timestamp)) throw inputError('牙牌抽牌时间无效。', 'currentTime');
   const tiles = manual ? resolveTiles(manual, spread)
     : spread === 'classical-full' ? Array.from({ length: YAPAI_ROUND_COUNT }, () => drawTiles(YAPAI_ROUND_SIZE, randomSource)).flat()
     : drawTiles(YAPAI_SPREADS[spread].count, randomSource);

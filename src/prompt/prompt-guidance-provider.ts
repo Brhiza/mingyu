@@ -13,9 +13,9 @@ let defaultGuidanceProvider: PromptGuidanceProvider | null = null;
 
 /** 供浏览器设置模块注册全局提示词偏好；Node/Worker 无状态环境默认不注册。 */
 export function setDefaultPromptGuidanceProvider(provider: PromptGuidanceProvider | null): void {
-  defaultGuidanceProvider = provider;
+  if (typeof window !== 'undefined') defaultGuidanceProvider = provider;
 }
 
 export function getDefaultPromptGuidanceProvider(): PromptGuidanceProvider | null {
-  return defaultGuidanceProvider;
+  return typeof window === 'undefined' ? null : defaultGuidanceProvider;
 }

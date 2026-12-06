@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SolarDay, SolarTerm } from 'tyme4ts';
 import { calculate, reprompt } from '../../src/core';
-import { getTrueSolarDayHour, projectTrueSolarClock } from '../../src/systems/true-solar-clock';
+import { getTrueSolarDayHour, projectTrueSolarClock } from '../../src/systems/shared/divination-clock';
 import { getSolarTermBoundaries, getUtcSolarTermTimestamp } from '../../src/systems/calendar';
 import { resolveCalendar } from '../../src/systems/huangji/datetime';
 import { createLunarDateReader } from '../../src/systems/lunar-calendar';

@@ -82,7 +82,7 @@ test('太乙分别标记前后辰、内外宫，且始击不作主目迫', () =>
 });
 
 test('六壬《大全》三交随四仲日、支辰阴阳和乘将独立判定，地网两法各有规则键', () => {
-  const transmissionBranches = ['卯', '午', '卯'];
+  const transmissionBranches = ['卯', '午', '子'];
   const transmissionGods = ['太阴', '勾陈', '太阴'];
   const fourLessons = [{ upper: '辰', lower: '戊' }, { upper: '申', lower: '辰' },
     { upper: '寅', lower: '子' }, { upper: '午', lower: '寅' }];

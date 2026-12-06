@@ -3,7 +3,21 @@ import {
   OVERSEAS_CITIES,
   type OverseasCityInput,
 } from '../../systems/location';
-import type { BirthPlaceSelection } from '../../app/contexts/WorkspaceModalContext';
+
+export interface BirthPlaceSelection {
+  displayName: string;
+  provinceId: string;
+  provinceName: string;
+  cityId: string;
+  cityName: string;
+  districtId: string;
+  districtName: string;
+  longitude: number;
+  latitude: number;
+  timezone?: number;
+  timeZoneId?: string;
+  isOverseas?: boolean;
+}
 
 export interface CascadeDistrictOption {
   id: string;

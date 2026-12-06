@@ -33,7 +33,7 @@ test('保存的号码可用于新问题，修改计算事实会被拒绝', async
 test('HTTP 与 MCP 可发现、调用并追问数字能量', async () => {
   const input = { value: '102503', question, currentTime: '2025-01-01T00:00:00Z' };
   const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'number-energy' };
-  const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', body: JSON.stringify(body) }), env);
+  const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), env);
   const response = await send('/api/calculate', { method: 'number-energy', input });
   assert.equal(response.status, 200);
   const result = await response.json();

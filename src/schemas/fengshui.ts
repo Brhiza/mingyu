@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-  baziBirth, civilClock, civilDate, ianaZone, integer, requiredQuestionBase, uniqueArray, uniqueSchools,
+  baziBirth, civilClock, civilDate, houseSchema, ianaZone, integer, requiredQuestionBase, uniqueArray, uniqueSchools,
   utcOffset,
 } from './shared';
 
@@ -45,10 +45,7 @@ export const bazhaiInput = z.object({
       applyChinaDst: baziBirth.shape.applyChinaDst,
       timezone: utcOffset, timeZoneId: ianaZone }).strict(),
   ]),
-  house: z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('mountain'), sitMountain: z.string().length(1) }).strict(),
-    z.object({ kind: z.literal('measurement'), reading: z.enum(['sit', 'door-to-interior']), degree: z.number().min(0).max(360), northReference: z.enum(['unspecified', 'true', 'magnetic']).optional(), magneticDeclinationDegrees: z.number().min(-30).max(30).optional(), uncertaintyDegrees: z.number().min(0).max(45).optional() }).strict(),
-  ]).optional(),
+  house: houseSchema.optional(),
   prompt: z.object({
     schools: uniqueSchools(['bazhaimingjing', 'yangzhaisanyao']).optional(),
     includeClassics: z.boolean().optional(),

@@ -2,7 +2,8 @@ import tables from './data/number-energy.json';
 import { normalizeNumberEnergyInput, validateNumberEnergyInput } from '../core/number-energy-input';
 import type { z } from 'zod';
 import type { numberEnergyInput } from '../schemas/index';
-import { sameJsonValue } from '../core/json-value';
+import { inputError } from '../core/domain-error-base';
+import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
 import { bazhaiPalaces } from './bazhai/palaces';
 import { trigrams } from './trigrams';
 import numerology from './number-numerology.json';
@@ -36,7 +37,7 @@ function calculateData(source: Source) {
   const purpose = source.purpose ?? 'general', input = { value: source.value, purpose, ...(source.prompt ? { prompt: source.prompt } : {}) };
   const normalized = normalizeNumberEnergyInput(source.value);
   const error = validateNumberEnergyInput(normalized);
-  if (error) throw new Error(error);
+  if (error) throw inputError(error, 'value');
   const chars = [...normalized], digits = chars.filter((char) => /[0-9]/.test(char)), letters = chars.filter((char) => /[A-Z]/.test(char));
   const alphanumeric = chars.filter((char) => /[0-9A-Z]/.test(char)).join('');
   const excludedCharacters = [...new Set(chars.filter((char) => !/[0-9A-Z·.()]/.test(char)))];
@@ -272,6 +273,6 @@ export function numberEnergy(input: Input) {
 }
 export function promptForSavedNumberEnergy(data: unknown, source: Source, question: string, options?: Input['prompt']) {
   const expected = calculateData(source);
-  if (!sameJsonValue(data, expected)) throw new Error('数字能量结果与输入号码不一致。');
+  assertSavedSnapshotMatch(data, expected, '数字能量结果与输入号码不一致。');
   return render(expected, question, options ?? source.prompt);
 }

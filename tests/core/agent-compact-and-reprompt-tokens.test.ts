@@ -208,7 +208,7 @@ test('预设提示词按术数类别与提问主题自动附带精炼无串味�
   })) as { prompt: { text: string } };
   assert.ok(baziRes.prompt.text.includes('【解读与交付契约】'));
   assert.ok(baziRes.prompt.text.includes('直面推演，沿用原盘'));
-  assert.ok(baziRes.prompt.text.includes('大白话转译'));
+  assert.ok(baziRes.prompt.text.includes('大白话与边界表达'));
   assert.ok(baziRes.prompt.text.includes('事业焦点'));
   assert.equal(baziRes.prompt.text.includes('多候选考时'), false, '精确八字单盘不应误触发多候选考时');
   assert.equal(baziRes.prompt.text.includes('咨询相关专业人士'), false, '提示词契约不应堆砌诱发模型敷衍的免责声明');
@@ -280,4 +280,62 @@ test('预设提示词按术数类别与提问主题自动附带精炼无串味�
   )) as { prompt: { text: string } };
   assert.equal(disabledRes.prompt.text.includes('【解读与交付契约】'), false, '关闭内置契约后不应再追加内置契约');
   assert.ok(disabledRes.prompt.text.includes('仅输出三句话总结。'));
+});
+
+test('核心域错误辅助、追问令牌无效载荷与 freshVerified 单次签名复用均按契约工作', async () => {
+  const { DomainError, inputError, serviceUnavailableError } = await import('../../src/core/domain-error-base');
+  const { encodeToken } = await import('../../src/core/reprompt-token-codec');
+  const { unpackRepromptToken, toCompactResult } = await import('../../src/core/compact');
+  const { recordFreshRemoteSnapshot, takeFreshRemoteSnapshotSignature } = await import('../../src/core/snapshot-envelope');
+
+  const badInput = inputError('参数错误', 'birth.year');
+  assert.ok(badInput instanceof DomainError);
+  assert.equal(badInput.code, 'INPUT_VALIDATION_ERROR');
+  assert.equal(badInput.status, 400);
+  assert.equal(badInput.path, 'birth.year');
+
+  const unavailable = serviceUnavailableError('静态资源未配置');
+  assert.equal(unavailable.code, 'SERVICE_UNAVAILABLE');
+  assert.equal(unavailable.status, 503);
+
+  const nonObjectToken = await encodeToken(new TextEncoder().encode('[]'), false);
+  await assert.rejects(
+    () => unpackRepromptToken(nonObjectToken),
+    (err: unknown) => err instanceof DomainError && err.code === 'REPROMPT_TOKEN_INVALID' && err.path === 'repromptToken',
+  );
+  const missingFieldsToken = await encodeToken(new TextEncoder().encode('{}'), false);
+  await assert.rejects(
+    () => unpackRepromptToken(missingFieldsToken),
+    (err: unknown) => err instanceof DomainError && err.code === 'REPROMPT_TOKEN_INVALID',
+  );
+  const missingDataToken = await encodeToken(
+    new TextEncoder().encode(JSON.stringify({ version: '2.0.0', method: 'bazi', currentTime: '2026-06-15T00:00:00Z' })),
+    false,
+  );
+  await assert.rejects(
+    () => unpackRepromptToken(missingDataToken),
+    (err: unknown) => err instanceof DomainError && err.code === 'REPROMPT_TOKEN_INVALID',
+  );
+
+  // takeFreshRemoteSnapshotSignature is strictly one-time and context/timingMode scoped.
+  const ctx = { remoteSnapshot: true };
+  const sample = {
+    version: '2.0.0',
+    method: 'minglu',
+    currentTime: '2026-06-15T00:00:00Z',
+    data: { input: {}, ok: true },
+    prompt: { text: '测试' },
+    snapshotQuestion: '测试',
+  };
+  recordFreshRemoteSnapshot(sample, ctx, 'natal');
+  assert.equal(takeFreshRemoteSnapshotSignature(sample, {}, 'natal'), undefined);
+  recordFreshRemoteSnapshot(sample, ctx, 'natal');
+  const sig = takeFreshRemoteSnapshotSignature(sample, ctx, 'natal');
+  assert.equal(typeof sig, 'string');
+  assert.equal(takeFreshRemoteSnapshotSignature(sample, ctx, 'natal'), undefined);
+
+  // freshVerified compact packing reuses the recorded signature without re-stringifying.
+  const res = await calculate('minglu', methodExamples.minglu, { remoteSnapshot: true, remoteDirectResponse: true });
+  const compact = await toCompactResult(res, undefined, { remoteSnapshot: true, remoteDirectResponse: true }, { freshVerified: true });
+  assert.match(compact.repromptToken, /^mingyu:v2:d[12]:/);
 });

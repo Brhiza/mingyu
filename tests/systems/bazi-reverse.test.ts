@@ -71,7 +71,7 @@ test('非法柱与五虎遁、五鼠遁矛盾明确拒绝，保存结果可追�
 test('HTTP 与 MCP 返回同一反推结果、提示词及追问', async () => {
   const input = { pillars: known, startYear: 2024, endYear: 2024, currentTime: '2025-01-01T00:00:00Z' };
   const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'bazi-reverse' };
-  const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', body: JSON.stringify(body) }), env);
+  const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), env);
   const response = await send('/api/calculate', { method: 'bazi-reverse', input }); assert.equal(response.status, 200);
   const result = await response.json(); assert.equal((await send('/api/prompt', { method: 'bazi-reverse', result, question: '追问' })).status, 200);
   const [ct, st] = InMemoryTransport.createLinkedPair(), server = createServer(['bazi-reverse']), client = new Client({ name: 'reverse-test', version: '1' });

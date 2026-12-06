@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BACKUP_FORMAT_TAG,
-  buildLocalDataBackup,
-  importLocalDataBackup,
+  buildLocalDataBackupAsync,
+  importLocalDataBackupAsync,
 } from '../../src/web/workspace/data-backup';
 
 function createMemoryStorage(initial: Record<string, string> = {}): Storage {
@@ -30,7 +30,7 @@ function createMemoryStorage(initial: Record<string, string> = {}): Storage {
   };
 }
 
-test('本地数据备份默认排除 AI 密钥等敏感字段，保留档案、历史与偏好', () => {
+test('本地数据备份默认排除 AI 密钥等敏感字段，保留档案、历史与偏好', async () => {
   const storage = createMemoryStorage({
     'mingyu.v2.personal.cases': JSON.stringify([{ id: 'c1', name: '张三' }]),
     'mingyu.v2.history.records': JSON.stringify([{ id: 'h1', method: 'liuyao' }]),
@@ -39,7 +39,7 @@ test('本地数据备份默认排除 AI 密钥等敏感字段，保留档案、�
     'mingyu.v2.ai.baseUrl': 'https://api.example.com/v1',
   });
 
-  const backup = buildLocalDataBackup(storage);
+  const backup = await buildLocalDataBackupAsync(storage);
   assert.equal(backup.format, BACKUP_FORMAT_TAG);
   assert.ok('mingyu.v2.personal.cases' in backup.items);
   assert.ok('mingyu.v2.history.records' in backup.items);
@@ -48,7 +48,7 @@ test('本地数据备份默认排除 AI 密钥等敏感字段，保留档案、�
   assert.equal('mingyu.v2.ai.baseUrl' in backup.items, false);
 });
 
-test('导入备份支持按 ID 合并去重，不覆盖已有档案且忽略未授权键', () => {
+test('导入备份支持按 ID 合并去重，不覆盖已有档案且忽略未授权键', async () => {
   const source = createMemoryStorage({
     'mingyu.v2.personal.cases': JSON.stringify([
       { id: 'c1', name: '张三', year: 1990, month: 1, day: 1 },
@@ -61,14 +61,14 @@ test('导入备份支持按 ID 合并去重，不覆盖已有档案且忽略未�
     }]),
     'mingyu-theme-mode': 'dark',
   });
-  const backup = buildLocalDataBackup(source);
+  const backup = await buildLocalDataBackupAsync(source);
   backup.items['mingyu.v2.ai.apiKey'] = 'sk-injected';
 
   const target = createMemoryStorage({
     'mingyu.v2.personal.cases': JSON.stringify([{ id: 'c1', name: '张三（本机版）', year: 1990, month: 1, day: 1 }]),
   });
 
-  const summary = importLocalDataBackup(JSON.stringify(backup), target);
+  const summary = await importLocalDataBackupAsync(JSON.stringify(backup), target);
   assert.equal(summary.personalCasesAdded, 1);
   assert.equal(summary.compatibilityAdded, 1);
   assert.equal(summary.settingsRestored, 1);
@@ -83,11 +83,11 @@ test('导入备份支持按 ID 合并去重，不覆盖已有档案且忽略未�
   assert.equal(target.getItem('mingyu.v2.ai.apiKey'), null);
 });
 
-test('无效备份文本抛出明确中文提示', () => {
+test('无效备份文本抛出明确中文提示', async () => {
   const target = createMemoryStorage();
-  assert.throws(() => importLocalDataBackup('not-json', target), /格式无效/);
-  assert.throws(
-    () => importLocalDataBackup(JSON.stringify({ format: 'other', items: {} }), target),
+  await assert.rejects(() => importLocalDataBackupAsync('not-json', target), /格式无效/);
+  await assert.rejects(
+    () => importLocalDataBackupAsync(JSON.stringify({ format: 'other', items: {} }), target),
     /不是有效的命语本地备份文件/,
   );
 });

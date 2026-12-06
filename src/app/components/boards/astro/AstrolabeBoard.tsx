@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { TRADITIONAL_RULER_BY_SIGN, WESTERN_SIGNS_ZH } from '../../../../systems/astrology/constants';
-import { formatAstroChartWarnings } from '../../../../systems/prompt-format';
+import { formatAstroChartWarnings, formatAstroHouseSystem } from '../../../../systems/prompt-format';
 import { DataTable, KvGrid } from '../shared/BoardLayout';
 import { BoardDetailBar, BoardModalTrigger, TermChipsBar, TermTrigger } from '../shared/BoardPrimitives';
 import { BoardHeader, BoardShell } from '../shared/BoardShell';
 import { BoardClassicsTrigger } from '../shared/ClassicsCard';
 import { buildWedgePath, toWheelPoint, ZodiacHouseWheelLayer, ZODIAC_WHEEL, svgButton } from '../shared/WheelSvg';
+import type { MethodData } from '../shared/method-types';
 import { asArray, asNumber, asRecord, asString, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
 import { AstroSection, AstroTable, SPLIT } from './AstroLayout';
-import { readBoardData } from './board-utils';
+import { ASTRO_PLANET_GLYPHS, readTypedAstroBoardData } from './board-utils';
 
 interface Position { longitude: number; sign: string; degreeInSign: number }
 interface AstrolabePoint extends Position {
@@ -26,18 +27,6 @@ interface AstrolabePayload {
   axisStatus?: 'degenerate'; axisDegeneracyReason?: string;
   houses: AstrolabeHouse[]; aspects: AstrolabeAspect[];
 }
-
-const PLANET_GLYPHS: Record<string, string> = {
-  sun: '☉', moon: '☽', mercury: '☿', venus: '♀', mars: '♂', jupiter: '♃', saturn: '♄', uranus: '♅',
-  neptune: '♆', pluto: '♇', chiron: '⚷', true_node: '☊', mean_node: '☊', south_node: '☋',
-  fortune: '⊗', ceres: '⚳', pallas: '⚴', juno: '⚵', vesta: '⚶',
-};
-
-const HOUSE_SYSTEM_NAMES: Record<string, string> = {
-  placidus: '普拉西德制', whole_sign: '整宫制', equal: '等宫制', koch: '科赫制', porphyry: '波菲利制',
-  regiomontanus: '雷吉奥蒙塔努斯制', campanus: '坎帕努斯制', alcabitius: '阿尔卡比特制', morinus: '莫里努斯制',
-  meridian: '子午线制', polich_page: '波利希-佩奇制', vehlow: '维洛制',
-};
 
 const ASPECT_PAINT: Record<string, 'tense' | 'harmonious'> = {
   square: 'tense', opposition: 'tense', 'semi-square': 'tense', sesquiquadrate: 'tense',
@@ -243,7 +232,7 @@ function AspectMatrix({ aspects, names, isHighlighted }: {
 
 export function AstrolabeBoard({ method, data, result }: BoardComponentProps) {
   const [selection, setSelection] = useState<Selection>(null);
-  const raw = readBoardData({ method, data, result });
+  const raw = asRecord(readTypedAstroBoardData<'astrolabe'>({ method, data, result }));
   const chart = extractAstrolabePayload(raw);
   if (!raw || !chart) return null;
 
@@ -280,7 +269,7 @@ export function AstrolabeBoard({ method, data, result }: BoardComponentProps) {
   return <BoardShell className="astrolabe-board-shell" ariaLabel="西洋星盘图">
     <BoardHeader title="西洋占星星盘" subtitle={chart.basis?.utcDateTime?.replace('T', ' ').replace('.000Z', ' 世界时')}
       badges={[
-        { text: houseSystem ? HOUSE_SYSTEM_NAMES[houseSystem] ?? houseSystem : '' },
+        { text: houseSystem ? formatAstroHouseSystem(houseSystem) : '' },
         { text: chart.basis?.dayChart === undefined ? '' : chart.basis.dayChart ? '日生盘' : '夜生盘', tone: 'accent' },
       ]} />
     {chart.axisStatus === 'degenerate' && (
@@ -329,7 +318,7 @@ export function AstrolabeBoard({ method, data, result }: BoardComponentProps) {
               <line x1={position.x} y1={position.y} x2={rim.x} y2={rim.y} className="astrolabe-planet-tick stroke-(--border-strong) stroke-[0.7] [stroke-dasharray:1.5_1.5]" />
               <circle cx={position.x} cy={position.y} r={12} className="astrolabe-planet-dot fill-(--surface-elevated-strong) stroke-(--secondary) stroke-[1.1]" />
               <text x={position.x} y={position.y} className="astrolabe-planet-label fill-(--text-strong)" dominantBaseline="central">
-                {PLANET_GLYPHS[point.id] ?? point.name.slice(0, 1)}{point.retrograde ? '℞' : ''}
+                {ASTRO_PLANET_GLYPHS[point.id] ?? point.name.slice(0, 1)}{point.retrograde ? '℞' : ''}
               </text>
             </g>;
           })}
@@ -351,7 +340,7 @@ export function AstrolabeBoard({ method, data, result }: BoardComponentProps) {
             const dignity = strings(point.dignities ?? point.dignity).map((item) => DIGNITY_SHORT[item] ?? item).join('');
             return <button type="button" key={point.id} aria-pressed={point.id === activePoint?.id} onClick={() => selectPoint(point.id)}
               className={`astrolabe-planet-row${point.id === 'fortune' ? ' is-fortune' : ''}${highlighted(point.id) ? ' is-active' : ''} grid cursor-pointer grid-cols-[1rem_minmax(0,1fr)_auto_auto_1rem] items-center gap-1 rounded-md border border-border bg-muted px-2 py-1 text-left text-xs hover:bg-hover`}>
-              <span className="astrolabe-row-glyph text-center text-primary-strong">{PLANET_GLYPHS[point.id]}</span>
+              <span className="astrolabe-row-glyph text-center text-primary-strong">{ASTRO_PLANET_GLYPHS[point.id]}</span>
               <span className="astrolabe-row-name truncate font-semibold">{point.name}{dignity ? `(${dignity})` : ''}</span>
               <span className="astrolabe-row-pos whitespace-nowrap tabular-nums text-content-secondary">{positionText(point)}</span>
               <span className="astrolabe-row-house whitespace-nowrap tabular-nums text-content-secondary">{point.house ? `${point.house}宫` : '—'}</span>

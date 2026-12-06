@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test, { type TestContext } from 'node:test';
 
-import { DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/history-codec';
+import { DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/case-codec';
 import { HISTORY_META_STORE, HISTORY_RESULT_STORE } from '../../src/web/workspace/history-db';
 
 function setGlobal(t: TestContext, name: string, value: unknown) {
@@ -179,6 +179,7 @@ function reactHarness(t: TestContext) {
       useState, useEffect, useLayoutEffect: useEffect,
       useRef: <T>(current: T) => useState({ current })[0],
       useCallback: <T>(callback: T) => useState(() => callback)[0],
+      useSyncExternalStore: <T>(_subscribe: unknown, getSnapshot: () => T) => getSnapshot(),
     },
     render<T>(component: () => T) {
       cursor = 0;
@@ -204,7 +205,7 @@ test('restoring the backup accent updates workspace preferences and survives imm
   const catalog = await import('../../src/app/workspace-catalog');
   const { useWorkspacePreferences } = await import('../../src/app/hooks/useWorkspacePreferences');
   const { SettingsModal } = await import('../../src/app/components/SettingsModal');
-  const { BACKUP_FORMAT_TAG, importLocalDataBackup } = await import('../../src/web/workspace/data-backup');
+  const { BACKUP_FORMAT_TAG, importLocalDataBackupAsync } = await import('../../src/web/workspace/data-backup');
   const original = { ...catalog.DEFAULT_WORKSPACE_PREFERENCES, theme: 'jade' as const };
   catalog.saveWorkspacePreferences(original);
   const saved = preferences.render(useWorkspacePreferences);
@@ -219,7 +220,7 @@ test('restoring the backup accent updates workspace preferences and survives imm
 
   catalog.applyWorkspaceTheme('blossom');
   assert.equal(preferences.render(useWorkspacePreferences).preferences.theme, 'jade');
-  const restored = importLocalDataBackup(JSON.stringify({
+  const restored = await importLocalDataBackupAsync(JSON.stringify({
     format: BACKUP_FORMAT_TAG, schemaVersion: 1,
     items: { mingyu_workspace_preferences_v5: JSON.stringify({ ...original, theme: 'indigo' }) },
   }));

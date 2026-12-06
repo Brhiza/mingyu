@@ -3,9 +3,11 @@ import type { minglu } from '../../../../systems/minglu';
 import { pillarLabels as PILLARS, pillarPositions } from '../../../../systems/bazi/pillar-labels';
 import { partitionBaziShensha } from '../../../../systems/bazi/shensha';
 import { formatAstroHouseSystem } from '../../../../systems/prompt-format';
+import { tallyWuxing, WUXING } from '../../../../systems/ganzhi-foundation';
 import { BadgeList, DetailSection, KvGrid, TagList } from '../shared/BoardLayout';
 import { asRecord, formatAge, unwrapBoardData } from '../shared/types';
 import { getWuxing } from '../shared/wuxing';
+import { formatYear } from './bazi-data';
 
 type MingluData = Awaited<ReturnType<typeof minglu>>['data'];
 type Fact = readonly [label: string, value: string | null | undefined, display?: ReactNode];
@@ -29,7 +31,7 @@ interface Chapter {
   columns?: string;
 }
 
-const ELEMENTS = ['木', '火', '土', '金', '水'] as const;
+const ELEMENTS = WUXING;
 const FOCUS = {
   baziFocus: '八字', ziweiFocus: '紫微', astrolabeFocus: '西洋星盘', qizhengFocus: '七政四余',
   qimenFocus: '奇门终身局', vedicFocus: '印度占星', suyaoFocus: '宿曜',
@@ -113,13 +115,17 @@ function baziChapters(bazi: MingluData['bazi']): Chapter[] {
 
   const structure: Card[] = [];
   if (keys.every((key) => (unknown?.possible[key]?.length ?? 1) === 1)) {
-    const visible = keys.flatMap((key) => [chart.pillars[key].gan, chart.pillars[key].zhi]);
+    const ganZhis = keys.map((key) => `${chart.pillars[key].gan}${chart.pillars[key].zhi}`);
     const hidden = keys.flatMap((key) => chart.pillars[key].hiddenStems.map(({ stem }) => stem));
-    const counts = ELEMENTS.map((element) => {
-      const shown = visible.filter((char) => getWuxing(char) === element).length;
-      const stored = hidden.filter((char) => getWuxing(char) === element).length;
-      return { element, shown, stored, weight: shown * 2 + stored };
-    });
+    const shownCounts = tallyWuxing(ganZhis, { weightHidden: false });
+    const storedCounts = tallyWuxing(hidden, { weightHidden: false });
+    const weighted = tallyWuxing(ganZhis, { weightHidden: true });
+    const counts = ELEMENTS.map((element) => ({
+      element,
+      shown: shownCounts[element],
+      stored: storedCounts[element],
+      weight: weighted[element],
+    }));
     const max = Math.max(1, ...counts.map(({ weight }) => weight));
     structure.push({ title: '五行分布', facts: counts.map(({ element, shown, stored }) => [element, `明字 ${shown} · 藏干 ${stored}`]),
       content: <div className="grid gap-2">{counts.map(({ element, shown, stored, weight }) =>
@@ -147,7 +153,7 @@ function baziChapters(bazi: MingluData['bazi']): Chapter[] {
   const cycles = approx ? approx.cycles.map(({ ganZhi }, index) => ({ ganZhi, range: `第${index + 1}步`, current: false }))
     : bazi.fortune?.cycles.map(({ ganZhi, startTimestamp, endTimestamp }) => ({
       ganZhi, current: startTimestamp <= ref && ref < endTimestamp,
-      range: `${new Date(startTimestamp).getUTCFullYear()}–${new Date(endTimestamp).getUTCFullYear()}`,
+      range: `${formatYear(startTimestamp)}–${formatYear(endTimestamp)}`,
     }));
   if (cycles) structure.push({
     title: approx ? '区间估算大运' : '十年大运', className: 'col-span-full',

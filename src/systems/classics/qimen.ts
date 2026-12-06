@@ -4,10 +4,11 @@ import { createClassicMatcher, lookupClassic } from './selectors';
 import { dedupeExcerpts, type ClassicExcerpt } from './types';
 
 const verified = data.verifiedQimenRuleExcerpts as Record<string, ClassicExcerpt>;
-export const DUNJIA_YANYI_VOL1_URL = data.verifiedQimenRuleExcerpts.门迫.provenance.sourceUrl;
 const pairs: Record<string, { name: string; summary: string; type: string }> = stemPairNames;
 const variants: Record<string, Pick<ClassicExcerpt, 'counterCondition' | 'variantNote'> & { category?: string }> = data.stemPairVariantMeta;
 const classic = createClassicMatcher('qimen');
+const threeEscapes = new Set(['天遁', '地遁', '人遁']);
+const deShiTag = /^(?:(?:宝鉴)?三|[日月星])奇得使(?:临吉门)?$/u;
 
 export interface SelectQimenClassicsInput {
   zhiFu?: string; zhiShi?: string; deities?: string[]; stemPairs?: string[];
@@ -17,12 +18,13 @@ export interface SelectQimenClassicsInput {
 export function selectQimenClassics({
   zhiFu, zhiShi, deities, stemPairs, hitPatterns, hasMenPo, hasRuMu, hasJiXing,
 }: SelectQimenClassicsInput = {}): ClassicExcerpt[] {
-  const tags = (hitPatterns ?? []).join(' ');
+  const names = (hitPatterns ?? []).map((name) => name.trim());
+  const tags = names.join(' ');
   const ruleMatches = [
     [hasMenPo || tags.includes('门迫'), '门迫'], [hasJiXing || tags.includes('击刑'), '击刑'],
     [/日奇入墓|月奇入墓|星奇入墓|入墓（[^）]*[乙丙丁]/.test(tags), '三奇入墓'],
-    [hasRuMu || tags.includes('入墓'), '入墓'], [tags.includes('三奇得使'), '三奇得使'],
-    [/天遁|地遁|人遁/.test(tags), '三遁'], [tags.includes('玉女守门'), '玉女守门'],
+    [hasRuMu || tags.includes('入墓'), '入墓'], [names.some((name) => deShiTag.test(name)), '三奇得使'],
+    [names.some((name) => threeEscapes.has(name)), '三遁'], [tags.includes('玉女守门'), '玉女守门'],
   ] as const;
   const results = ruleMatches.flatMap(([matched, key]) => matched ? [structuredClone(verified[key])] : []);
   for (const raw of stemPairs ?? []) {

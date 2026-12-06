@@ -36,11 +36,18 @@ const handlers: Partial<Record<Method, DigestHandler>> = {
   'qizheng-range': astrology.digestAstrologyRange, 'astrolabe-range': astrology.digestAstrologyRange,
   vedic: astrology.digestVedic, suyao: astrology.digestSuyao, horary: astrology.digestHorary, 'human-design': astrology.digestHumanDesign,
   almanac: calendar.digestAlmanac, 'wuyun-liuqi': withChart(calendar.digestWuyunLiuqi),
-  'huangji-jingshi': (data) => {
+  'huangji-jingshi': withChart((data) => {
     const time = data.dateTimeForecast as { hexagrams?: { daily?: { name?: string }; hourJing?: { name?: string } } } | undefined;
-    const extra = [['日卦', time?.hexagrams?.daily?.name], ['时经卦', time?.hexagrams?.hourJing?.name]];
+    const sixDay = data.sixDayCycle as { hexagrams?: { jing?: { name?: string }; daily?: { name?: string }; hourly?: { name?: string } } } | undefined;
+    const extra = [
+      ['日卦', time?.hexagrams?.daily?.name],
+      ['时经卦', time?.hexagrams?.hourJing?.name],
+      ['六日经卦', sixDay?.hexagrams?.jing?.name],
+      ['当日变卦', sixDay?.hexagrams?.daily?.name],
+      ['时变卦', sixDay?.hexagrams?.hourly?.name],
+    ];
     return calendar.digestHuangjiJingshi(data).concat(extra.flatMap(([label, name]) => name ? [`${label}「${name}」。`] : []));
-  },
+  }),
   taiyi: withChart(calendar.digestTaiyi), instant: calendar.digestInstant, maya: calendar.digestMaya,
   'chinese-name': naming.digestChineseName, 'chinese-naming': naming.digestChineseNaming, 'number-energy': naming.digestNumberEnergy,
   minglu: digestMinglu, 'bazi-reverse': digestBaziReverse, ssgw: oracles.digestSsgw,

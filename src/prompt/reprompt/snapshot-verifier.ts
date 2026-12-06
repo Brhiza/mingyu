@@ -1,4 +1,6 @@
-import { DomainError } from '../../core/domain-error';
+import { DomainError } from '../../core/domain-error-base';
+import { POINT_SNAPSHOT_METHODS } from '../../core/method-capabilities';
+import type { Method } from '../../method-meta';
 import { isoTime } from '../../schemas/shared';
 
 export function isSnapshotTimestamp(value: unknown): value is number {
@@ -87,10 +89,8 @@ export function verifyPointSnapshotTime(
   verifySnapshotTime(actualTimestamp, basis, savedCurrentTime, message, 'result.data', 'result.timeBasis');
 }
 
-const pointMethods = new Set(['jinkoujue', 'liuren', 'liuyao', 'meihua', 'qimen', 'xiaoliuren']);
-
 export function savePointSnapshotTime(method: string, result: object, currentTime: string, input: object) {
-  if (!pointMethods.has(method) || !('data' in result) || !result.data || typeof result.data !== 'object'
+  if (!POINT_SNAPSHOT_METHODS.has(method as Method) || !('data' in result) || !result.data || typeof result.data !== 'object'
     || ('kind' in result.data && result.data.kind === 'range') || !('timestamp' in result.data)) return {};
   const divinationTime = 'divinationTime' in input
     && typeof input.divinationTime === 'string' ? input.divinationTime : undefined;

@@ -38,12 +38,13 @@ function describePair(aLabel: string, a: QimenGongLike, bLabel: string, b: Qimen
 
 export function resolveQimenMatterFocus(
   question: string, gongs: readonly QimenGongLike[], voidBranches: readonly string[] = [],
-  zhiFu?: string, ganzhi?: { day?: string; hour?: string },
+  zhiFu?: string, ganzhi?: { year?: string; month?: string; day?: string; hour?: string },
+  horsePalace?: number, scope?: QimenData['scope'],
 ) {
   const { qimenMatterIntent: intent } = parseQuestionContext(question);
   const door = (text: string) => (gong: QimenGongLike) => gong.renPan?.door?.includes(text);
   const stem = (text: string) => (gong: QimenGongLike) => hasStem(gong, text);
-  const star = (test: (name: string) => boolean) => (gong: QimenGongLike) => palaceNumber(gong) !== 5 && stars(gong).some(test);
+  const star = (test: (name: string) => boolean) => (gong: QimenGongLike) => stars(gong).some(test);
   const targets = {
     wealth: [['求财门神（生门）', door('生')], ['资本本金（甲子戊）', stem('戊')]],
     career: [['官禄就业（开门）', door('开')], ...(zhiFu ? [[`上级主事（${zhiFu}）`, star((name) => name === zhiFu)] as const] : [])],
@@ -55,11 +56,19 @@ export function resolveQimenMatterFocus(
   } as const;
   const locate = (cycle?: string) => {
     if (!cycle) return undefined;
-    const hidden = cycle[0] === '甲', effective = hidden ? getDunJiaStem(cycle) : cycle[0];
-    return gongs.find((gong) => palaceNumber(gong) !== 5
-      && (hasStem(gong, effective) || (hidden && zhiFu && stars(gong).includes(zhiFu))));
+    const effective = cycle[0] === '甲' ? getDunJiaStem(cycle) : cycle[0];
+    return gongs.find(stem(effective));
   };
-  const day = locate(ganzhi?.day), hour = locate(ganzhi?.hour);
+  const effectiveScope = scope ?? 'hour';
+  const hostCycle = effectiveScope === 'year' ? ganzhi?.year
+    : effectiveScope === 'month' ? ganzhi?.month : ganzhi?.day;
+  const hostTitle = effectiveScope === 'year' ? '当年/年干'
+    : effectiveScope === 'month' ? '当月/月干'
+      : effectiveScope === 'day' ? '当日/日干' : '求测人/日干';
+  const hostShort = effectiveScope === 'year' ? '年干宫'
+    : effectiveScope === 'month' ? '月干宫' : '日干宫';
+  const host = locate(hostCycle);
+  const hour = effectiveScope === 'hour' ? locate(ganzhi?.hour) : undefined;
   const matter = (intent ? targets[intent] : []).flatMap(([label, test]) => {
     const gong = gongs.find(test);
     return gong ? [{ label, gong }] : [];
@@ -70,18 +79,19 @@ export function resolveQimenMatterFocus(
     const excerpt = pair ? selectQimenClassics({ stemPairs: [pair] }).find(isPublishableClassicExcerpt) : undefined;
     const branches = gong.diZhi ?? Object.keys(branchPalaces).filter((branch) => branchPalaces[branch] === number);
     const isVoid = gong.isVoid || gong.isEmpty || branches.some((branch) => voidBranches.includes(branch));
+    const hasHorse = Boolean(gong.horse || (horsePalace !== undefined && number === horsePalace));
     const tags = [gong.shenPan?.god, [...new Set(stars(gong))].join('/'), gong.renPan?.door,
       pair && `天盘${heaven}加地盘${earth}`, excerpt && `【${excerpt.title.replace(/^[^（]+（|）$/gu, '')}】`,
-      isVoid && '逢空亡', gong.horse && '带驿马'].filter(Boolean).join(' · ');
+      isVoid && '逢空亡', hasHorse && '带驿马'].filter(Boolean).join(' · ');
     const name = gong.name ?? gong.palaceName;
     return `- ${label}落${name || (number ? number + '宫' : '宫')}：${tags}`;
   };
   const primary = matter[0];
-  const relations = [day && hour && describePair('日干宫', day, '时干宫', hour),
-    day && primary && describePair('日干宫', day, primary.label.split('（')[0], primary.gong)].filter(Boolean);
+  const relations = [host && hour && describePair(hostShort, host, '时干宫', hour),
+    host && primary && describePair(hostShort, host, primary.label.split('（')[0], primary.gong)].filter(Boolean);
   return {
     text: formatSections([{ title: '事项用神落宫', lines: [
-      day && ganzhi?.day?.[0] && show(`求测人/日干（${ganzhi.day[0]}）`, day),
+      host && hostCycle?.[0] && show(`${hostTitle}（${hostCycle[0]}）`, host),
       hour && ganzhi?.hour?.[0] && show(`事体/时干（${ganzhi.hour[0]}）`, hour),
       ...matter.map(({ label, gong }) => show(label, gong)),
       relations.length > 0 && `- 主客与用神生克链：${relations.join('；')}。`,

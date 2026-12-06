@@ -3,7 +3,6 @@ import type { BirthPlaceModalController } from '../contexts/WorkspaceModalContex
 import {
   createDefaultPersonalCase,
   getPersonalCaseById,
-  setActiveCaseId,
   savePersonalCase,
   withCaseRecordsWriteLock,
   type PersonalCase,
@@ -62,9 +61,7 @@ export function CaseEditorModal({
     try {
       const { input, baseCase, validation } = card.getSaveDraft();
       const commit = () => {
-        const record = savePersonalCase(input, saveAs ? undefined : initialCase.id, saveAs ? null : baseCase ?? initialCase, validation);
-        setActiveCaseId(record.id);
-        return record;
+        return savePersonalCase(input, saveAs ? undefined : initialCase.id, saveAs ? null : baseCase ?? initialCase, validation);
       };
       const pending = withCaseRecordsWriteLock(commit);
       saved = pending instanceof Promise ? await pending : pending;

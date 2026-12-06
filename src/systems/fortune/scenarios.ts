@@ -1,4 +1,6 @@
 import scenariosData from './data/scenarios.json';
+import { normalizeDayOfficer } from './calibration';
+import { normalizeZiweiPalaceName } from '../ziwei/palace-utils';
 import { pickSeeded } from './seed';
 import { scoreSingleCalendarDay, type MinimalBaziDayContext } from './timeline';
 import { remember } from './cache';
@@ -81,7 +83,11 @@ export interface ScenarioInputData {
 }
 
 const order = scenariosData.order as ScenarioKey[];
-const meta = indexBy(order.map((key) => ({ key, ...scenariosData[key] })), ({ key }) => key);
+const meta = indexBy(order.map((key) => ({
+  key,
+  ...scenariosData[key],
+  preferredPalaceKeys: new Set(scenariosData[key].preferredPalaces.map(normalizeZiweiPalaceName)),
+})), ({ key }) => key);
 const verdicts = scenariosData.scoreVerdicts as Array<Pick<FortuneScenarioVerdict, 'tone' | 'verdict'> & { min: number }>;
 
 function dayReason(rating: MonthlyDaySlice['rating'], key?: ScenarioKey) {
@@ -132,7 +138,7 @@ function rankScenarioDays(
   for (const { y, m, d, offset, title, weekday } of futureCalendarDays(year, month, day, days)) {
     const evaluated = scoreDay(y, m, d);
     if (!evaluated) continue;
-    const officer = evaluated.dayOfficer.replace(/[日值神]/g, '').slice(0, 1);
+    const officer = normalizeDayOfficer(evaluated.dayOfficer);
     const officerBonus = profile.preferredOfficers.includes(officer) ? 5 : 0;
     const tenGodBonus = evaluated.tenGod && profile.preferredTenGods.includes(evaluated.tenGod) ? 4 : 0;
     const label = offset < 3 ? `${title} ${m}/${d} ${weekday}` : `${m}月${d}日 ${weekday}`;
@@ -170,7 +176,7 @@ function findRescheduleDay(
   const found = rankScenarioDays(key, year, month, day, 7, scoreDay);
   const top = found.bestDays[0];
   if (!top || top.score < Math.max(74, currentScore + 5)) return;
-  const rating = top.score >= 76 ? '优选' : top.score <= 56 ? '慎用' : '平稳';
+  const rating = top.score >= 78 ? '优选' : top.score <= 60 ? '慎用' : '平稳';
   const { tag, ...date } = top;
   return { ...date, reason: dayReason(rating, key) };
 }
@@ -219,7 +225,7 @@ export function buildScenarioVerdicts(input: ScenarioInputData): FortuneScenario
       if (score < 70) rescheduleTip = findRescheduleDay(key, year, month, day, score, sharedDayScore);
     } else if (scope === 'monthly' && timeline.days?.length) {
       const bestDay = bestByScore(timeline.days, ({ dayOfficer, tenGod, score }) => {
-        const officerBonus = profile.preferredOfficers.includes(dayOfficer.slice(0, 1)) ? 4 : 0;
+        const officerBonus = profile.preferredOfficers.includes(normalizeDayOfficer(dayOfficer)) ? 4 : 0;
         const tenGodBonus = tenGod && profile.preferredTenGods.includes(tenGod) ? 4 : 0;
         return score + officerBonus + tenGodBonus;
       })!;
@@ -236,7 +242,7 @@ export function buildScenarioVerdicts(input: ScenarioInputData): FortuneScenario
     } else if (scope === 'yearly' && timeline.months?.length) {
       const bestMonth = bestByScore(timeline.months, ({ tenGod, ziweiPalace, score }) => {
         const tenGodBonus = tenGod && profile.preferredTenGods.includes(tenGod) ? 4 : 0;
-        const palaceBonus = ziweiPalace && profile.preferredPalaces.includes(ziweiPalace) ? 3 : 0;
+        const palaceBonus = ziweiPalace && profile.preferredPalaceKeys.has(normalizeZiweiPalaceName(ziweiPalace)) ? 3 : 0;
         return score + tenGodBonus + palaceBonus;
       })!;
       const ym = /^(\d{4})-(\d{2})/.exec(bestMonth.startDate);

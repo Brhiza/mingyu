@@ -49,13 +49,12 @@ export function adjudicateHiddenSpirits(data: LiuyaoData) {
     if (fly?.seasonState && ['休', '囚', '死'].includes(fly.seasonState)) flySuppression.push(`飞神月令${fly.seasonState}`);
     if (fly?.isRiMu || fly?.isDongMu || fly?.isHuaMu || fly?.isRuMu) flySuppression.push('飞神入墓');
     if (fly?.dayLifeStage === '绝' || fly?.changedLifeStage === '绝') flySuppression.push('飞神临绝');
-    // 飞神为生源时，受制会削弱生扶，不能同时把它当成压伏解除。
+    // 飞神受制时分别记录生源削弱与覆盖力减弱。
     if (isSheng(flying.wuxing, element)) {
       if (!flySuppression.length) conditions.push('飞神生伏');
       else counters.push(`飞神生伏受限（${flySuppression.join('、')}）`);
-    } else {
-      conditions.push(...flySuppression);
     }
+    conditions.push(...flySuppression);
     if (isKe(flying.wuxing, element) || isLiuhai(flying.najiaDizhi, branch)) {
       if (flySuppression.length) counters.push('飞神克害伏神，现有制飞条件');
       else if (fly?.seasonState === '旺' || fly?.seasonState === '相') traps.push('旺相飞神克害伏神');
@@ -75,9 +74,10 @@ export function adjudicateHiddenSpirits(data: LiuyaoData) {
     }
     counters.push(...traps);
     const hasVitality = conditions.some((condition) => !flySuppression.includes(condition));
-    if (!hasVitality) pending.push('待伏神得日月或有效动爻生扶');
+    const canEmerge = hasVitality || (flySuppression.length > 0 && traps.length === 0);
+    if (!canEmerge) pending.push('待伏神得日月或有效动爻生扶');
     if (traps.length) pending.push('待解除伏神所受冲克、墓绝或飞神压制');
-    const verdict = !hasVitality ? '难出或无用' : pending.length ? '待时出用' : '有用';
+    const verdict = !canEmerge ? '难出或无用' : pending.length ? '待时出用' : '有用';
     return { position, sixRelative: hidden.sixRelative, branch, verdict, conditions, counters, pending };
   });
 }

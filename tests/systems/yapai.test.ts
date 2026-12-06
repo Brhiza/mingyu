@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { drawNext } from '../../src/interactive';
 import { yapaiInput } from '../../src/schemas/divination';
@@ -52,8 +53,10 @@ const tripletCases = [
   { ids: [3, 9, 10], name: '对子', grade: '中平' },
   { ids: [9, 31, 32], name: '对子', grade: '中平' },
   { ids: [1, 11, 13], name: '二三靠', grade: '中平' },
-  { ids: [7, 13, 24], name: '二三靠', grade: '中平' },
-  { ids: [7, 9, 30], name: '二三靠', grade: '中平' },
+  { ids: [23, 25, 30], name: '二三靠', grade: '中平' },
+  { ids: [7, 13, 24], name: '散局', grade: '待机慎行' },
+  { ids: [7, 9, 30], name: '散局', grade: '待机慎行' },
+  { ids: [13, 30, 23], name: '散局', grade: '待机慎行' },
   { ids: [1, 3, 5], name: '散局', grade: '待机慎行' },
   { ids: [7, 23, 24], name: '对子', grade: '中平' },
   { ids: [1, 3, 7], name: '正快', grade: '下下' },
@@ -69,11 +72,39 @@ for (const { ids: [a, b, c], name, grade } of tripletCases) {
   });
 }
 
-test('成副按优先级判定，不同先于大小混合马军，对子先于二三靠', () => {
+test('成副按优先级判定，不同先于大小混合马军，保留至尊对子', () => {
   const mixedRuns = evaluateYapaiTriplet([tile(7), tile(15), tile(31)]);
   assert.equal(mixedRuns.nameZh, '不同');
   assert.deepEqual(mixedRuns.counts.slice(1), [1, 1, 1, 1, 1, 1]);
   assert.equal(evaluateYapaiTriplet([tile(31), tile(32), tile(11)]).nameZh, '对子');
+});
+
+test('古法整排只为二、三、六各两面的二三靠计三开', async () => {
+  const ordered = YAPAI_TILES.map(({ id }) => id);
+  const valid = [1, 11, 13], invalid = [13, 30, 23];
+  const round = (first: number[]) => [...first, ...ordered.filter((id) => !first.includes(id))];
+  const { data } = await yapai(yapaiInput.parse({
+    question, yapai: { spread: 'classical-full', manualTileIds: [...round(valid), ...round(invalid), ...ordered] },
+  }), now);
+  assert.deepEqual(evaluateYapaiTriplet([tile(1), tile(11), tile(13)]).counts.slice(1), [0, 2, 2, 0, 0, 2]);
+  const [accepted, rejected] = data.groups.map(({ result }) => result);
+  assert.equal(accepted.kind, 'round');
+  assert.equal(rejected.kind, 'round');
+  assert.deepEqual(accepted.sets[0], { positions: [1, 2, 3], tileIds: valid, nameZh: '二三靠', openings: 3 });
+  assert.ok(rejected.unmatchedPositions.includes(1));
+});
+
+test('旧版误判为二三靠的伪造/旧快照被拒绝追问', async () => {
+  const { data } = await yapai(yapaiInput.parse({
+    question, yapai: { spread: 'single-set', manualTileIds: [13, 30, 23] },
+  }), now);
+  const { integrity: _currentIntegrity, ...legacy } = data;
+  legacy.groups[0].result = {
+    ...evaluateYapaiTriplet([tile(1), tile(11), tile(13)]),
+    counts: evaluateYapaiTriplet([tile(13), tile(30), tile(23)]).counts,
+  };
+  const saved = { ...legacy, integrity: createHash('sha256').update(JSON.stringify(legacy)).digest('hex') };
+  await assert.rejects(() => promptForSavedYapai(saved, question, undefined, now), /防篡改校验失败/);
 });
 
 test('双牌检测文对、至尊对、杠、合十、去十余点与奇偶', () => {

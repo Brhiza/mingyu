@@ -1,3 +1,4 @@
+import { inputError } from '../core/domain-error-base';
 import { createUtcTimestamp, getUtcDateParts } from './shared/fixed-offset-time';
 
 // Month lengths from tyme4ts LunarYear.getMonths() for the supported profile and backup years.
@@ -59,6 +60,33 @@ export function lunarBirthCivilDate(year: number, month: number, day: number, le
 export function assertUnambiguousLunarBirthDate(year: number, month: number, day: number, leap?: boolean): void {
   // The Hong Kong Observatory and tyme4ts differ by a day near the 2057 new moon.
   if (year === 2057 && !leap && ((month === 8 && day === 30) || month === 9)) {
-    throw new Error('2057 年农历八月三十或九月的日期在不同历表中相差一天；请核对出生记录并使用公历日期。');
+    throw inputError('2057 年农历八月三十或九月的日期在不同历表中相差一天；请核对出生记录并使用公历日期。');
   }
+}
+
+export function lunarYearForCivilDate(year: number, month: number, day: number): number {
+  if (!Number.isInteger(year) || year < 1900 || year > 2199) {
+    throw inputError('农历换算年份须在 1900 至 2199 年之间。');
+  }
+  const cny = lunarBirthCivilDate(year, 1, 1, false);
+  return month < cny.month || (month === cny.month && day < cny.day) ? year - 1 : year;
+}
+
+export function lunarBirthToCivilDate(year: number, month: number, day: number, leapMonth?: boolean) {
+  if (!Number.isInteger(year) || year < 1900 || year > 2199) {
+    throw inputError('农历出生年份须在 1900 至 2199 年之间。');
+  }
+  if (!Number.isInteger(month) || month < 1 || month > 12) {
+    throw inputError('农历月份须在 1 至 12 之间。');
+  }
+  const leap = Boolean(leapMonth);
+  const length = lunarBirthMonthLength(year, month, leap);
+  if (!length) {
+    throw inputError(leap ? `${year}年农历无闰${month}月。` : `农历日期无效：${year}-${month}-${day}`);
+  }
+  if (!Number.isInteger(day) || day < 1 || day > length) {
+    throw inputError(`农历日期超出该月天数（1–${length}日）。`);
+  }
+  assertUnambiguousLunarBirthDate(year, month, day, leap);
+  return lunarBirthCivilDate(year, month, day, leap);
 }

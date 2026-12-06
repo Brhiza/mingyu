@@ -10,7 +10,6 @@ function mergeShiftedMetric(first: RangeMetric, second: RangeMetric, shift: numb
   return { ...first, last: second.last + shift, min: Math.min(first.min, second.min + shift), max: Math.max(first.max, second.max + shift) };
 }
 
-/** Align circular metrics to the preceding page before combining extrema. */
 export function mergeRangeMetric(first: RangeMetric, second: RangeMetric): RangeMetric {
   return mergeShiftedMetric(first, second, circularShift(first, second));
 }
@@ -26,9 +25,8 @@ export function mergeRangeMetrics(first: Record<string, RangeMetric>, second: Re
   return Object.fromEntries(Object.entries(second).map(([key, next]) => {
     const previous = first[key];
     if (!previous) return [key, next];
-    const shift = circularShift(previous, next);
     const anchor = bandAnchorKey(key, next.circularPeriod);
-    return [key, mergeShiftedMetric(previous, next, anchor ? circularShift(first[anchor], second[anchor]) : shift)];
+    return [key, anchor ? mergeShiftedMetric(previous, next, circularShift(first[anchor], second[anchor])) : mergeRangeMetric(previous, next)];
   }));
 }
 

@@ -1,6 +1,9 @@
 import type { z } from 'zod';
 import type { baziReverseInput } from '../schemas/index';
+import { inputError } from '../core/domain-error-base';
+import type { PromptMeta } from '../prompt/prompt-meta';
 import { sameJsonValue } from '../core/json-value';
+import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
 import {
   getDivinationTime, getHistoricalBeijingDateTimeParts, getSolarTerm, getSolarTermPillarsAt,
   getUtcSolarTermTimestamp, historicalBeijingLabelToUtcTimestamp, isPreGregorianReformUtc,
@@ -11,7 +14,7 @@ import { trueSolarTime } from './astronomy/true-solar';
 import { buildPillarFacts, resolveBaziDayHour } from './bazi/pillars';
 import { buildNatalFacts } from './bazi/natal-facts';
 import { buildMethodSituationDigest } from './situation-digest';
-import { BEIJING_TIMEZONE_HOURS, civilDateTimeToUtcTimestamp, formatCivilDateTime, shiftUtcTimestampByTimezone, getCivilDateTimeAtFixedOffset } from './shared/civil-time';
+import { BEIJING_TIMEZONE_HOURS, civilDateTimeToUtcTimestamp, formatCivilDateTime, parseIsoTimestamp, shiftUtcTimestampByTimezone, getCivilDateTimeAtFixedOffset } from './shared/civil-time';
 
 type Input = z.infer<typeof baziReverseInput>;
 type ZiHourRules = NonNullable<Input['rules']>;
@@ -39,17 +42,17 @@ function hourBranchAt(timestamp: number) {
 function validatePillars(pillars: Pillars, rules: ZiHourRules) {
   const parsed = Object.fromEntries(keys.map((key) => {
     try { return [key, getSixtyCycleIndex(pillars[key])]; }
-    catch { throw new Error(`${labels[key]}不是有效的六十甲子。`); }
+    catch { throw inputError(`${labels[key]}不是有效的六十甲子。`); }
   })) as Record<keyof Pillars, number>;
   const yearStem = parsed.year % 10, monthBranch = parsed.month % 12;
   const monthIndex = (monthBranch + 10) % 12;
-  if ((parsed.month % 10) !== ((yearStem % 5) * 2 + 2 + monthIndex) % 10) throw new Error('年柱与月柱不符合五虎遁排月规则。');
+  if ((parsed.month % 10) !== ((yearStem % 5) * 2 + 2 + monthIndex) % 10) throw inputError('年柱与月柱不符合五虎遁排月规则。');
   const hourBranch = parsed.hour % 12;
   const stemMatches = (dayIndex: number) => parsed.hour % 10 === ((dayIndex % 5) * 2 + hourBranch) % 10;
   const splitZi = hourBranch === 0 && rules.ziHourMode === 'split-zi';
   const regular = stemMatches(parsed.day);
   const lateZi = splitZi && stemMatches(parsed.day + Number(rules.nightZiStemMode !== 'current-day'));
-  if (!regular && !lateZi) throw new Error('日柱与时柱不符合五鼠遁排时规则。');
+  if (!regular && !lateZi) throw inputError('日柱与时柱不符合五鼠遁排时规则。');
   const windows = splitZi
     ? [...(regular ? [[0, 1]] : []), ...(lateZi ? [[23, 24]] : [])]
     : hourBranch === 0 ? [[-1, 1]] : [[hourBranch * 2 - 1, hourBranch * 2 + 1]];
@@ -118,23 +121,25 @@ function chinaDstAnnotation(startTimestamp: number, endTimestamp: number) {
   if (!inDst) return { inDst: false as const };
   const clippedStart = Math.max(startTimestamp, dstStartUtc);
   const clippedEnd = Math.min(endTimestamp, dstEndUtc);
+  const dstWallStart = `${formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(clippedStart), 9))}+09:00`;
+  const dstWallEnd = `${formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(clippedEnd), 9))}+09:00`;
   return {
     inDst: true as const,
     partial: clippedStart > startTimestamp || clippedEnd < endTimestamp,
-    dstWallStart: `${formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(clippedStart), 9))}+09:00`,
-    dstWallEnd: `${formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(clippedEnd), 9))}+09:00`,
+    dstWallStart,
+    dstWallEnd,
     note: clippedStart > startTimestamp || clippedEnd < endTimestamp
-      ? '部分区间处于 1986–1991 中国夏令时期间；重叠段当时拨快 1 小时的夏令时钟表记录对应 dstWallStart 至 dstWallEnd（未重叠段仍为 +08:00）。'
-      : '处于 1986–1991 中国夏令时期间；当时拨快 1 小时的夏令时钟表记录对应 dstWallStart 至 dstWallEnd。',
+      ? `部分区间处于 1986–1991 中国夏令时期间；重叠段当时拨快 1 小时的夏令时钟表记录对应 ${dstWallStart} 至 ${dstWallEnd}（未重叠段仍为 +08:00）。`
+      : `处于 1986–1991 中国夏令时期间；当时拨快 1 小时的夏令时钟表记录对应 ${dstWallStart} 至 ${dstWallEnd}。`,
   };
 }
 
 export function searchBaziDates(source: Source) {
-  if (!Number.isInteger(source.startYear) || !Number.isInteger(source.endYear) || source.startYear < 1 || source.endYear > 2100 || source.startYear > source.endYear) throw new Error('查询年份须在 1 至 2100 之间，且起始年不晚于结束年。');
-  if (source.longitude !== undefined && (!Number.isFinite(source.longitude) || source.longitude < -180 || source.longitude > 180)) throw new Error('经度须在 -180 至 180 度之间。');
+  if (!Number.isInteger(source.startYear) || !Number.isInteger(source.endYear) || source.startYear < 1 || source.endYear > 2100 || source.startYear > source.endYear) throw inputError('查询年份须在 1 至 2100 之间，且起始年不晚于结束年。');
+  if (source.longitude !== undefined && (!Number.isFinite(source.longitude) || source.longitude < -180 || source.longitude > 180)) throw inputError('经度须在 -180 至 180 度之间。');
   const { rules } = source;
-  if (rules?.ziHourMode !== undefined && !['23:00', 'split-zi'].includes(rules.ziHourMode)) throw new Error('未知子时换日口径。');
-  if (rules?.nightZiStemMode !== undefined && !['next-day', 'current-day'].includes(rules.nightZiStemMode)) throw new Error('未知晚子时起时干口径。');
+  if (rules?.ziHourMode !== undefined && !['23:00', 'split-zi'].includes(rules.ziHourMode)) throw inputError('未知子时换日口径。');
+  if (rules?.nightZiStemMode !== undefined && !['next-day', 'current-day'].includes(rules.nightZiStemMode)) throw inputError('未知晚子时起时干口径。');
   const { yearIndex, dayIndex, monthIndex, windows } = validatePillars(source.pillars, rules ?? {});
   const dayChange = rules?.ziHourMode === 'split-zi'
     ? `分早晚子时、零点换日，晚子按${rules.nightZiStemMode === 'current-day' ? '当日' : '次日'}日干起时`
@@ -169,7 +174,7 @@ export function searchBaziDates(source: Source) {
         const chinaDst = source.applyChinaDst ? chinaDstAnnotation(startTimestamp, endTimestamp) : undefined;
         const canTransfer = ([[start, startTimestamp], [end, endTimestamp]] as const).every(([label, timestamp]) => {
           const year = Number(label.slice(0, 4));
-          return year >= 1900 && year <= 2100 && Date.parse(label) === timestamp;
+          return year >= 1900 && year <= 2100 && parseIsoTimestamp(label) === timestamp;
         });
         candidates.push({ start, end, startTimestamp, endTimestamp, endExclusive: true,
           startBoundary: startTimestamp === rangeStart ? '查询范围开始' : boundaryReason(startTimestamp, source),
@@ -213,7 +218,9 @@ export function searchBaziDates(source: Source) {
   };
   const limitation = source.longitude !== undefined
     ? '候选已按所给经度的真太阳时换算为标准北京时间（UTC+8）范围，不代表已经确定具体出生秒。'
-    : '候选只是满足四柱的时间范围，不代表已经确定实际出生时间；不使用地方历史夏令时或真太阳时。';
+    : source.applyChinaDst
+      ? '候选按标准北京时间（UTC+8）列出时间范围并另附 1986–1991 中国历史夏令时钟表标注，不代表已经确定实际出生时间；不使用真太阳时。'
+      : '候选只是满足四柱的时间范围，不代表已经确定实际出生时间；不使用地方历史夏令时或真太阳时。';
   return { input: inputRecord, candidates, candidateCount: candidates.length, policy, limitation };
 }
 type Data = ReturnType<typeof searchBaziDates>;
@@ -245,9 +252,18 @@ function render(data: Data, question: string) {
     `【问题】\n${question}`].filter(Boolean).join('\n\n');
   return { text };
 }
+export function buildBaziReversePromptMeta(data: Data): PromptMeta {
+  return {
+    uncertainTime: data.candidates.length >= 2,
+    hasTiming: false,
+    isPaginated: false,
+    hasExactCrossBalance: false,
+  };
+}
+
 export function baziReverse(input: Input) {
   const data = searchBaziDates(input), question = input.question?.trim() || '请列出符合四柱的候选时间范围。';
-  return { data, summary: { title: '四柱反推', lines: [`${data.candidateCount} 个候选范围`] }, prompt: render(data, question) };
+  return { data, summary: { title: '四柱反推', lines: [`${data.candidateCount} 个候选范围`] }, prompt: render(data, question), promptMeta: buildBaziReversePromptMeta(data) };
 }
 export function promptForBaziReverse(data: unknown, source: Source, question: string) {
   const expected = searchBaziDates(source);
@@ -257,7 +273,7 @@ export function promptForBaziReverse(data: unknown, source: Source, question: st
       const { rules: _rules, ...birthRange } = item.birthRange;
       return { ...item, birthRange };
     });
-    if (!sameJsonValue(data, { ...expected, candidates })) throw new Error('四柱反推结果与输入不一致。');
+    assertSavedSnapshotMatch(data, { ...expected, candidates }, '四柱反推结果与输入不一致。');
   }
-  return render(expected, question);
+  return { ...render(expected, question), promptMeta: buildBaziReversePromptMeta(expected) };
 }

@@ -1,22 +1,22 @@
 import { pillarLabels, pillarPositions } from '../../../../systems/bazi/pillar-labels';
 import { comparePillars } from '../../../../systems/bazi/natal-facts';
 import { buildPillarFact } from '../../../../systems/bazi/pillars';
-import { getYearSixtyCycle } from '../../../../systems/ganzhi-foundation';
+import { getYearSixtyCycle, tallyWuxing, WUXING, type Wuxing } from '../../../../systems/ganzhi-foundation';
 import { DetailSection, TagList } from '../shared/BoardLayout';
 import { BoardMiniCardGrid } from '../shared/BoardShell';
-import { getWuxing, type Wuxing } from '../shared/wuxing';
+import { getWuxing } from '../shared/wuxing';
 import { formatFortuneLayerLabel, toComparablePillar, type BaziChartPayload } from './bazi-data';
 import type { BaziFortune } from './BaziFortuneFlow';
 import { BaziTerm } from './BaziPillarsTable';
 
-const ELEMENTS: Wuxing[] = ['木', '火', '土', '金', '水'];
+const ELEMENTS: readonly Wuxing[] = WUXING;
 const TEN_GOD_GROUP: Record<string, string> = {
   比肩: '比劫', 劫财: '比劫', 食神: '食伤', 伤官: '食伤', 正财: '财星', 偏财: '财星',
   正官: '官杀', 七杀: '官杀', 正印: '印枭', 偏印: '印枭',
 };
 
 export function BaziRelations({ flow, hideHour }: { flow: BaziFortune; hideHour: boolean }) {
-  const { chart, year, located, activeCycle, hasFortune } = flow;
+  const { chart, year, located, activeCycle, inChildhood, hasFortune, earthRule } = flow;
   const { day } = chart.pillars;
   const natal = pillarPositions.filter((key) => key !== 'hour' || !hideHour);
 
@@ -36,10 +36,10 @@ export function BaziRelations({ flow, hideHour }: { flow: BaziFortune; hideHour:
   }
 
   if (hasFortune) {
-    const cycle = activeCycle?.pillar ?? (activeCycle?.ganZhi ? buildPillarFact(activeCycle.ganZhi, day.gan) : located?.cycle?.pillar);
+    const cycle = inChildhood ? undefined : activeCycle?.pillar ?? (activeCycle?.ganZhi ? buildPillarFact(activeCycle.ganZhi, day.gan, false, earthRule) : located?.cycle?.pillar);
     const annualGanZhi = getYearSixtyCycle(year);
     const annual = located?.flowYear === year && located.year?.ganZhi === annualGanZhi
-      ? located.year : buildPillarFact(annualGanZhi, day.gan);
+      ? located.year : buildPillarFact(annualGanZhi, day.gan, false, earthRule);
     const sources = [
       { label: '大运', pillar: cycle },
       { label: `${year}流年`, pillar: annual },
@@ -111,30 +111,18 @@ function BaziInsights({ chart }: { chart: BaziChartPayload['chart'] }) {
 
 function BaziElementBalance({ chart, hideHour }: { chart: BaziChartPayload['chart']; hideHour: boolean }) {
   const { pillars, usefulGod } = chart;
-  const counts: Record<Wuxing, number> = { 木: 0, 火: 0, 土: 0, 金: 0, 水: 0 };
-  const weights = { ...counts };
+  const activePillars = Object.entries(pillars).filter(([key]) => !(key === 'hour' && hideHour));
+  const pillarTokens = activePillars.map(([, pillar]) => `${pillar.gan}${pillar.zhi}`);
+  const counts = tallyWuxing(pillarTokens, { weightHidden: false });
+  const weights = tallyWuxing(pillarTokens, { weightHidden: true });
   const gods: Record<string, number> = { 比劫: 0, 食伤: 0, 财星: 0, 官杀: 0, 印枭: 0 };
   const countGod = (god?: string) => {
     const group = god && TEN_GOD_GROUP[god];
     if (group) gods[group] += 1;
   };
-  for (const [key, pillar] of Object.entries(pillars)) {
-    if (key === 'hour' && hideHour) continue;
-    const stem = getWuxing(pillar.stemElement) ?? getWuxing(pillar.gan);
-    const branch = getWuxing(pillar.branchElement) ?? getWuxing(pillar.zhi);
-    if (stem) {
-      counts[stem] += 1;
-      weights[stem] += 1;
-    }
-    if (branch) counts[branch] += 1;
+  for (const [key, pillar] of activePillars) {
     if (key !== 'day') countGod(pillar.tenGod);
-    if (pillar.hiddenStems?.length) {
-      pillar.hiddenStems.forEach(({ stem: hiddenStem, tenGod }, index) => {
-        const element = getWuxing(hiddenStem);
-        if (element) weights[element] += [1, 0.5][index] ?? 0.25;
-        if (index === 0) countGod(tenGod);
-      });
-    } else if (branch) weights[branch] += 1;
+    countGod(pillar.hiddenStems?.[0]?.tenGod);
   }
   const total = ELEMENTS.reduce((sum, element) => sum + weights[element], 0) || 1;
   const dominant = ELEMENTS.reduce((a, b) => counts[b] > counts[a] ? b : a);

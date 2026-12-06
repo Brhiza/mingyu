@@ -79,7 +79,7 @@ test('梅花月令使用实盘旺衰，候选应期附先天数、主变窗口�
   assert.equal(score('旺') - score(), 8);
   assert.equal(score() - score('死'), 8);
   const triggers = data.evidenceAnalysis.candidateTriggers;
-  assert.ok(triggers.some((trigger) => trigger.kind === '先天数基数' && trigger.base === data.calculation.upperTrigramIndex + data.calculation.lowerTrigramIndex + data.movingYao.position));
+  assert.ok(triggers.some((trigger) => trigger.kind === '先天卦气' && trigger.trigram === data.tiGua.name));
   assert.ok(triggers.some((trigger) => trigger.kind === '用卦当令' && trigger.stage === '变卦' && trigger.branches.length));
   assert.ok(triggers.some((trigger) => trigger.kind === '互卦转折'));
   assert.match(prompt.text, /【候选应期触发】/);

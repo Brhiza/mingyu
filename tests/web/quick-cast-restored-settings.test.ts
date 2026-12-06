@@ -6,7 +6,7 @@ import test, { type TestContext } from 'node:test';
 import { createAsyncGeneration } from '../../src/lib/async-generation';
 
 import { loadDivinationRecords } from '../../src/web/workspace/cases-store';
-import { BACKUP_FORMAT_TAG, importLocalDataBackup } from '../../src/web/workspace/data-backup';
+import { BACKUP_FORMAT_TAG, importLocalDataBackupAsync } from '../../src/web/workspace/data-backup';
 import { GLOBAL_RULES_STORAGE_KEY, loadGlobalRules, saveGlobalRules } from '../../src/web/web-settings';
 
 function setGlobal(t: TestContext, key: string, value: unknown) {
@@ -96,7 +96,7 @@ test('a mounted quick cast uses and saves the time standard and place from an im
   assert.equal(loadDivinationRecords()[0]?.timeStandard, 'beijing');
 
   const place = { displayName: '乌鲁木齐市', longitude: 87.6168, latitude: 43.8256 };
-  const restored = importLocalDataBackup(JSON.stringify({
+  const restored = await importLocalDataBackupAsync(JSON.stringify({
     format: BACKUP_FORMAT_TAG, schemaVersion: 1,
     items: {
       [GLOBAL_RULES_STORAGE_KEY]: JSON.stringify({

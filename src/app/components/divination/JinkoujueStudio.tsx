@@ -1,5 +1,6 @@
 import { StudioButton } from './StudioButton';
 import * as React from 'react';
+import { randomContext } from '../../../systems/random';
 import { ChartField } from './ChartTimeControls';
 import { RitualNumberFields } from './RitualNumberFields';
 import { RitualStageShell } from './RitualStageShell';
@@ -55,9 +56,9 @@ export function JinkoujueStudio({ mode, branch, numberValue, previewPayload, tim
     {pillars}
     {mode === 'number' && <RitualNumberFields fields={[{
       label: '起课数字', placeholder: '输入正整数', value: numberValue, onChange: onChangeNumber,
-    }]} onRandom={() => onChangeNumber(String(Math.floor(Math.random() * 12) + 1))} />}
+    }]} onRandom={() => onChangeNumber(String(randomContext().integer(12) + 1))} />}
     {mode === 'random' && <StudioButton className={ritualMiniBtnClass} onClick={() => {
-      onChangeBranch(COMPASS_BRANCHES[Math.floor(Math.random() * COMPASS_BRANCHES.length)]!);
+      onChangeBranch(COMPASS_BRANCHES[randomContext().integer(COMPASS_BRANCHES.length)]!);
       onChangeMode('branch');
     }}>机选地分</StudioButton>}
     {timeControl}

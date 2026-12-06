@@ -1,3 +1,4 @@
+import { inputError } from '../../core/domain-error-base';
 import tables from './foundation-data.json';
 import { SolarTerm } from 'tyme4ts';
 import { createUtcTimestamp, resolveCivilDayStart } from '../shared/civil-time';
@@ -74,7 +75,7 @@ export function flyStars(center: number, direction: Direction) {
 /** 按 1864 年一运的二十年周期；交运首年只给年份时保留交界双候选标记。 */
 export function resolvePeriod(year: number) {
   if (!Number.isInteger(year) || year < MIN_CONSTRUCTION_YEAR || year > MAX_CONSTRUCTION_YEAR) {
-    throw new Error('建造或起运年份须在 1800 至 2200 之间。');
+    throw inputError('建造或起运年份须在 1800 至 2200 之间。', 'construction.year');
   }
   return resolveEffectivePeriod(year);
 }
@@ -82,7 +83,7 @@ export function resolvePeriod(year: number) {
 /** 立春前的最早公历输入可落入上一节气年。 */
 export function resolveEffectivePeriod(year: number) {
   if (!Number.isInteger(year) || year < MIN_CONSTRUCTION_YEAR - 1 || year > MAX_CONSTRUCTION_YEAR) {
-    throw new Error('有效节气年份超出建造或起运支持范围。');
+    throw inputError('有效节气年份超出建造或起运支持范围。', 'construction.year');
   }
   const elapsed = Math.floor((year - 1864) / 20);
   const yun = ((elapsed % 9) + 9) % 9 + 1;
@@ -99,7 +100,7 @@ export function resolveEffectivePeriod(year: number) {
 
 function resolveMountainLeg(mountain: string, originalCenterStar: number) {
   const index = mountains.indexOf(mountain);
-  if (index < 0) throw new Error('坐向须为二十四山。');
+  if (index < 0) throw inputError('坐向须为二十四山。', 'orientation');
   const yuan = (index + 1) % 3;
   const referenceMountain = originalCenterStar === 5 ? mountain : home[originalCenterStar]?.[yuan];
   if (!referenceMountain) throw new Error('无法确定飞星参考山。');
@@ -138,7 +139,7 @@ function classify(yun: number, sit: number, facing: number, shan: number[], xian
 /** 按立春切分 1800–2200 年建造/起运年份候选（东八区基准，跨立春保留双候选）。 */
 export function solarTermYearCandidates(input: { year: number; month: number; day: number; timezone?: number }) {
   if (!Number.isInteger(input.year) || input.year < MIN_CONSTRUCTION_YEAR || input.year > MAX_CONSTRUCTION_YEAR) {
-    throw new Error('建造或起运年份须在 1800 至 2200 之间。');
+    throw inputError('建造或起运年份须在 1800 至 2200 之间。', 'construction.year');
   }
   const timezone = input.timezone ?? 8;
   const term = SolarTerm.fromIndex(input.year, 3).getJulianDay().getSolarTime();
@@ -173,7 +174,7 @@ function resolveSubstituteSide(sitMountain: string, measurement?: Measurement | 
 export function calculateXuanKongPlate(year: number, sitMountain: string, mode: '下卦' | '替卦', evaluationYun?: number, measurement?: Measurement | null) {
   const period = resolveEffectivePeriod(year);
   const index = mountains.indexOf(sitMountain);
-  if (index < 0 || !['下卦', '替卦'].includes(mode)) throw new Error('须提供有效二十四坐山及起法。');
+  if (index < 0 || !['下卦', '替卦'].includes(mode)) throw inputError('须提供有效二十四坐山及起法。', 'orientation');
   const facingMountain = mountains[(index + 12) % 24];
   const sitGong = trigramGong[mountainTrigram(sitMountain)];
   const facingGong = trigramGong[mountainTrigram(facingMountain)];

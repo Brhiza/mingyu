@@ -67,8 +67,8 @@ function buildTestChart(
 }
 
 test('盲派深度推演：识别冲开墓库得财官、制用/合用/化用与主位得用断语', () => {
-  // 甲日主，月支辰（财库）、日支戌（财库），辰戌冲开主宾财库；年干丙食神、月干戊偏财构成食伤生财化用
-  const chart = buildTestChart({ year: '丙寅', month: '戊辰', day: '甲戌', hour: '丁卯' }, '戊');
+  // 壬日主的辰为比劫库，戌为财库；辰戌冲开主位财库，寅卯木食伤与丙丁火财星构成食伤生财化用
+  const chart = buildTestChart({ year: '丙寅', month: '戊辰', day: '壬戌', hour: '丁卯' }, '戊');
   const [mangpai] = evaluateBaziSchoolAlgorithms(chart, ['mangpai']);
   const joined = mangpai.findings.join('\n');
 

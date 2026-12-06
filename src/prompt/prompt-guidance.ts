@@ -1,7 +1,13 @@
 import guidanceRules from './guidance-rules.json';
-import { getEvidenceFocus, getEvidenceGroundingRule, CLASSICS_EVIDENCE_HEADER } from './prompt-evidence';
-import { detectInstantKind, getTopicFocusRule, SECONDARY_TOPIC_HINT } from './prompt-topics';
-import { joinPromptQuestion, movePromptQuestionToEnd, splitPromptQuestion } from './prompt-question';
+import { getEvidenceFocus, getEvidenceGroundingRule, getPaginationBoundaryRule, CLASSICS_EVIDENCE_HEADER } from './prompt-evidence';
+import { getTopicFocusRule, resolveInstantKind, SECONDARY_TOPIC_HINT } from './prompt-topics';
+import type { PromptMeta } from './prompt-meta';
+import { movePromptQuestionToEnd } from './prompt-question';
+import { parsePromptBlocks, renderPromptBlocks } from './prompt-blocks';
+import {
+  hasSection, mapSections, parsePromptDocument, prependSection, removeSections, renderPromptDocument,
+} from './prompt-document';
+import { getBeijingYear } from '../systems/shared/fixed-offset-time';
 import type { Method } from '../schemas/index';
 import {
   ASTROLOGY_METHODS,
@@ -19,17 +25,21 @@ import {
   NAMING_METHODS,
   RANGE_COMPARE_METHODS,
   REFERENCE_LOOKUP_METHODS,
+  SUYAO_METHODS,
   SYNASTRY_METHODS,
   TRADITIONAL_DIVINATION_METHODS,
+  VEDIC_METHODS,
+  WESTERN_ASTRO_METHODS,
+  ZIWEI_METHODS,
 } from '../method-registry';
 import { getYearSixtyCycle } from '../systems/ganzhi-foundation';
 import { parseQuestionContext, type QuestionTopic } from '../systems/question-context';
 
 const GUIDANCE_HEADER = '【解读与交付契约】';
 const TOP_ANCHOR_HEADER = '【顶部任务锚点】';
-const GUIDANCE_LINE = new RegExp(`(?:^|\\n)${GUIDANCE_HEADER}(?=\\r?\\n|$)`, 'u');
-const TOP_ANCHOR_LINE = new RegExp(`(?:^|\\n)${TOP_ANCHOR_HEADER}(?=\\r?\\n|$)`, 'u');
+const CUSTOM_FRAMEWORK_RE = /^【(?:指定|推荐)解读框架：/;
 const LONG_PROMPT_ANCHOR_THRESHOLD = 1600;
+const GUIDANCE_PARSE_OPTIONS = { maxInlineHeaderLength: 18 } as const;
 
 import {
   getDefaultPromptGuidanceProvider,
@@ -46,7 +56,8 @@ export {
   type PromptReplyStyle,
 };
 
-function hasUncertainTimeSignal(method: Method, promptText: string): boolean {
+function hasUncertainTimeSignal(method: Method, promptText: string, meta?: PromptMeta): boolean {
+  if (meta?.uncertainTime !== undefined) return meta.uncertainTime;
   if (method === 'astrolabe-range' || method === 'qizheng-range') return true;
   if (method === 'bazi-reverse') return /候选\s*(?:[2-9]|\d{2,})|候选范围[^\n]*(?:[2-9]|\d{2,})/.test(promptText);
   return /(?:【区间分支\s*1】|【分支\s*1】|【稳定与候选】|【候选时段|【出生时间交集】|【合参出生候选\s*\d+】|该区间并非确定出生时刻|不能将任一候选当作确定出生时刻|出生时段未定|当前出生时刻未锁定单一确切瞬时)/.test(
@@ -54,11 +65,10 @@ function hasUncertainTimeSignal(method: Method, promptText: string): boolean {
   );
 }
 
-/**
- * 仅当调用方已真实生成并传入“同一确切出生时刻且八字、紫微均已计算”的 crossSystemBalance 结构化证据时返回 true。
- * 未知时辰、候选区间、命录未含紫微、运势或即时盘均返回 false。
- */
-function hasExactBaziZiweiCrossBalance(method: Method, promptText: string, uncertainTime: boolean): boolean {
+function hasExactBaziZiweiCrossBalance(
+  method: Method, promptText: string, uncertainTime: boolean, meta?: PromptMeta,
+): boolean {
+  if (meta?.hasExactCrossBalance !== undefined) return meta.hasExactCrossBalance;
   if (method !== 'bazi-ziwei' && method !== 'minglu') return false;
   if (uncertainTime) return false;
   if (promptText.includes('［因输入不足无法比较］')) return false;
@@ -91,27 +101,51 @@ const SCENARIO_RULES: Partial<Record<MethodFamily, string>> = {
 
 const SCENARIO_OVERRIDES: Partial<Record<Method, string>> = guidanceRules.scenarioOverrides;
 
-function getScenarioRule(method: Method, promptText: string, uncertainMultiNatalTime: boolean, exactCrossBalance: boolean): string {
+function getScenarioRule(
+  method: Method,
+  promptText: string,
+  uncertainMultiNatalTime: boolean,
+  exactCrossBalance: boolean,
+  meta?: PromptMeta,
+): string {
   if (SYNASTRY_METHODS.has(method)) return '双盘对照：先简述双方底色再析跨盘互动；若含多候选，分别说明差异，不私自选盘。';
   const family = METHOD_FAMILY[method];
-  if (family === 'multi-natal' || (family === 'instant' && detectInstantKind(promptText) === 'mixed')) {
-    const uncertainTime = family === 'multi-natal' ? uncertainMultiNatalTime : hasUncertainTimeSignal(method, promptText);
-    if (uncertainTime) return '多候选考时与多体系边界：严禁私自选盘，未知时辰不得从候选盘挑一个凑互证；须先按已算体系分述候选共同特征、分化点、适用阶段与缺失输入，跨体系标明“无法比较/依据不足”，再引导提供 2–3 件过往大事年份定盘（宝宝/青少年跳过考时）。';
-    if (method === 'fortune') return '运势多体系边界：上方各维与综合分为引擎既定参考，请按体系分别拆解具体成因、助力与避坑点；禁止自创跨体系术语映射或另行合成新分数，无直接对比依据处明确“依据不足/无法比较”。';
+  if (family === 'multi-natal' || (family === 'instant' && resolveInstantKind(promptText, meta) === 'mixed')) {
+    if (family === 'instant') {
+      return '即时多体系证据边界：先按已算即时体系分述当前时刻盘面事实、规则命中与待补条件（不虚构个人出生盘或个人大运）；禁止将不同体系的术语、宫位、星曜、五行标签自创映射、投票或合成一个分数，跨体系维度一律标明“无法比较/依据不足”并分述。';
+    }
+    if (method === 'fortune') {
+      return uncertainMultiNatalTime
+        ? '运势多体系边界与未定时辰：上方各维与综合分为引擎既定参考（已按各候选一致事实降级），请按体系分别拆解具体成因、助力与避坑点；严禁私自选定单一时辰候选或脑补缺失的紫微/星盘宫位，禁止自创跨体系术语映射或另行合成新分数，无直接对比依据处明确“依据不足/无法比较”。'
+        : '运势多体系边界：上方各维与综合分为引擎既定参考，请按体系分别拆解具体成因、助力与避坑点；禁止自创跨体系术语映射或另行合成新分数，无直接对比依据处明确“依据不足/无法比较”。';
+    }
+    if (uncertainMultiNatalTime) return '多候选考时与多体系边界：严禁私自选盘，未知时辰不得从候选盘挑一个凑互证；须先按已算体系分述候选共同特征、分化点、适用阶段与待补条件，跨体系标明“无法比较/依据不足”，再引导提供 2–3 件过往大事年份定盘（宝宝/青少年跳过考时）。';
     return exactCrossBalance
-      ? '多体系证据边界：先按已算体系分述盘面事实、规则命中、适用阶段与缺失输入；禁止将不同体系的术语、宫位、星曜、五行标签自创映射、投票或合成一个分数，仅可复述上方同确切出生时刻八字×紫微专用结构化互证及其反证与成立条件，其余维度一律标明“无法比较/依据不足”。'
-      : '多体系证据边界：先按已算体系分述盘面事实、规则命中、适用阶段与缺失输入；禁止将不同体系的术语、宫位、星曜、五行标签自创映射、投票或合成一个分数；本次未提供同确切出生时刻八字×紫微专用结构化互证，跨体系维度一律标明“无法比较/依据不足”并分述。';
+      ? '多体系证据边界：先按已算体系分述盘面事实、规则命中、适用阶段与待补条件；禁止将不同体系的术语、宫位、星曜、五行标签自创映射、投票或合成一个分数，仅可复述上方同确切出生时刻八字×紫微专用结构化互证及其反证与成立条件，其余维度一律标明“无法比较/依据不足”。'
+      : '多体系证据边界：先按已算体系分述盘面事实、规则命中、适用阶段与待补条件；禁止将不同体系的术语、宫位、星曜、五行标签自创映射、投票或合成一个分数；本次未提供同确切出生时刻八字×紫微专用结构化互证，跨体系维度一律标明“无法比较/依据不足”并分述。';
   }
-  if ((
-    family === 'bazi' || family === 'ziwei' || ASTROLOGY_METHODS.has(method)
-    || family === 'bazi-reverse' || family === 'qimen-lifetime'
-  ) && hasUncertainTimeSignal(method, promptText)) {
-    return '多候选考时：不私自选盘；先分出「各候选共同稳定特征」与「因时辰而异的差异点」，再引导提供 2–3 件过往大事年份定盘（宝宝/青少年跳过考时）。';
+  const uncertainTime = hasUncertainTimeSignal(method, promptText, meta);
+  if (uncertainTime) {
+    if (
+      family === 'bazi' || family === 'ziwei' || ASTROLOGY_METHODS.has(method)
+      || family === 'bazi-reverse' || family === 'qimen-lifetime'
+    ) {
+      return '多候选考时：不私自选盘；先分出「各候选共同稳定特征」与「因时辰而异的差异点」，再引导提供 2–3 件过往大事年份定盘（宝宝/青少年跳过考时）。';
+    }
+    if (NAMING_METHODS.has(method)) {
+      return '多候选出生时段与起名实用：出生时段未定时严禁私自选定单一八字候选，仅取各候选共同特征参看；不用单姓天格吉凶吓唬家长；评估字义气质、简体书写难度、重名度风险，并提醒用普通话/方言连读排查谐音及长辈避讳。';
+    }
+    if (TRADITIONAL_DIVINATION_METHODS.has(method) || MACRO_LUCK_METHODS.has(method)) {
+      const base = SCENARIO_OVERRIDES[method] ?? SCENARIO_RULES[family] ?? '';
+      const rangeGuard = '多分支时间范围：严禁私自选定某一分支当作确切起盘时刻，须先分述各分支共同特征与分化条件，再按实际发生时段对应核验。';
+      return base ? `${rangeGuard}${base}` : rangeGuard;
+    }
   }
   return SCENARIO_OVERRIDES[method] ?? SCENARIO_RULES[family] ?? '';
 }
 
-function hasTimingData(promptText: string): boolean {
+function hasTimingData(promptText: string, meta?: PromptMeta): boolean {
+  if (meta?.hasTiming !== undefined) return meta.hasTiming;
   return /(?:【岁运动态|【大运】|【流年|【运限动态|【阶段运限|【指定时刻岁运】|【流年十二流月时间线】|【推运参考】|【行限与流年小限|【黄历|小限年运：|流曜：|Vimshottari|行运焦点：)/.test(
     promptText,
   );
@@ -178,7 +212,7 @@ function resolveGuidanceOptions(explicit?: PromptGuidanceOptions): Required<Prom
 }
 
 export function buildPromptGuidance(
-  method: Method, question = '', promptText = '', options?: PromptGuidanceOptions,
+  method: Method, question = '', promptText = '', options?: PromptGuidanceOptions, meta?: PromptMeta,
 ): string {
   const resolved = resolveGuidanceOptions(options);
   const framework = resolved.customFramework && `【用户自定义规则框架】\n${resolved.customFramework}`;
@@ -205,7 +239,7 @@ export function buildPromptGuidance(
   const highRiskRule = needsHighRiskGuardrail(topic, question) || (secondaryTopic && needsHighRiskGuardrail(secondaryTopic, ''))
     ? HIGH_RISK_DOMAIN_GUARDRAIL : '';
   const card = isCardReading(method);
-  const primary = getTopicFocusRule(method, topic, promptText);
+  const primary = getTopicFocusRule(method, topic, promptText, meta);
   const secondary = secondaryTopic && SECONDARY_TOPIC_HINT[secondaryTopic];
   const topicRule = secondary
     ? (primary ? `${primary.replace(/[。.]$/, '')}（兼顾${secondary}）。`
@@ -216,7 +250,7 @@ export function buildPromptGuidance(
     const signGuard = method === 'ssgw' || method === 'zhuge'
       ? '只依签诗与所附资料直解，严禁编造签诗历史典故、古人注疏或出处。' : '';
     return render([
-      `温和直白，沿用原盘：紧扣上方「${getEvidenceFocus(method, promptText)}」用生活化大白话直断当下处境与可行建议，不重算、不编造出处、不堆砌免责或审查腔；追问沿用原盘不重抽。${signGuard}`,
+      `温和直白，沿用原盘：紧扣上方「${getEvidenceFocus(method, promptText, false, meta)}」用生活化大白话直断当下处境与可行建议，不重算、不编造出处、不堆砌免责或审查腔；追问沿用原盘不重抽。${signGuard}`,
       highRiskRule, topicRule, outputRule,
     ]);
   }
@@ -226,18 +260,24 @@ export function buildPromptGuidance(
     && !TRADITIONAL_DIVINATION_METHODS.has(method)
     && !MAYA_METHODS.has(method)
     && !HUMAN_DESIGN_METHODS.has(method)
-    && !hasTimingData(promptText)
+    && !NAMING_METHODS.has(method)
+    && !SUYAO_METHODS.has(method)
+    && method !== 'instant'
+    && method !== 'bazi-reverse'
+    && method !== 'bazhai'
+    && !hasTimingData(promptText, meta)
       ? '；缺时间推演数据时直说需补并只断触发条件，不估具体月份'
       : '';
 
-  const uncertainMultiNatalTime = MULTI_NATAL_METHODS.has(method) && hasUncertainTimeSignal(method, promptText);
-  const exactCrossBalance = hasExactBaziZiweiCrossBalance(method, promptText, uncertainMultiNatalTime);
+  const uncertainMultiNatalTime = MULTI_NATAL_METHODS.has(method) && hasUncertainTimeSignal(method, promptText, meta);
+  const exactCrossBalance = hasExactBaziZiweiCrossBalance(method, promptText, uncertainMultiNatalTime, meta);
   return render([
-    `直面推演，沿用原盘：直接按术数逻辑给明确判断（跳过客套空话与原盘抄录），只挑核心「${getEvidenceFocus(method, promptText, exactCrossBalance)}」展开，不重算、不编造出处或古籍原句${timingGapNote}。`,
-    '大白话转译与反证：像懂行好沟通的老师讲盘——先给生活判断再括号点明信号（例：“近期宜稳步打磨，暂缓盲目单干（主轴得助但仍有暗阻）”）；抓 1–2 条主线写透阻力，并将【反证/制衡】转译为“出现何种征兆时结论转向”。',
+    `直面推演，沿用原盘：直接按术数逻辑给明确判断（跳过客套空话与原盘抄录），只挑核心「${getEvidenceFocus(method, promptText, exactCrossBalance, meta)}」展开，不重算、不编造出处或古籍原句${timingGapNote}。`,
+    '大白话与边界表达：像懂行好沟通的老师讲盘，结论直白落地，不在正文中照抄“未计算项目/资料状态/【反证】”等内部标签；抓 1–2 条主线写透阻力，并把反证线索转译为“出现何种征兆时结论转向”。',
     highRiskRule,
     getEvidenceGroundingRule(method, promptText),
-    getScenarioRule(method, promptText, uncertainMultiNatalTime, exactCrossBalance),
+    getPaginationBoundaryRule(promptText, meta),
+    getScenarioRule(method, promptText, uncertainMultiNatalTime, exactCrossBalance, meta),
     topicRule, outputRule,
   ]);
 }
@@ -251,18 +291,68 @@ function resolveAnchorYear(referenceTime?: string): number {
     }
     const parsed = Date.parse(trimmed);
     if (Number.isFinite(parsed)) {
-      const y = new Date(parsed + 8 * 3_600_000).getUTCFullYear();
+      const y = getBeijingYear(new Date(parsed));
       if (y >= 1900 && y <= 2200) return y;
     }
   }
-  return new Date(Date.now() + 8 * 3_600_000).getUTCFullYear();
+  return getBeijingYear();
 }
 
-function buildTopTaskAnchor(method: Method, anchorYear?: number): string {
-  const baseYear = anchorYear ?? new Date(Date.now() + 8 * 3_600_000).getUTCFullYear();
-  const boundary = method === 'wuyun-liuqi' ? '大寒' : '立春';
+function isNonChineseSolarTermMethod(method: Method): boolean {
+  return WESTERN_ASTRO_METHODS.has(method)
+    || VEDIC_METHODS.has(method)
+    || HORARY_METHODS.has(method)
+    || HUMAN_DESIGN_METHODS.has(method)
+    || MAYA_METHODS.has(method)
+    || RUNES_METHODS.has(method)
+    || CARD_SIGN_METHODS.has(method)
+    || CHINESE_CARDS_METHODS.has(method)
+    || method === 'sanshan-shengbei'
+    || method === 'zhouyi'
+    || method === 'number-energy'
+    || method === 'character-query';
+}
+
+function buildTopTaskAnchorBody(method: Method, anchorYear?: number, promptText = '', meta?: PromptMeta): string {
+  const baseYear = anchorYear ?? getBeijingYear();
+  const gregorianAnchor = `紧扣文中问题直接推演；（时间基准：${baseYear}年，次年为${baseYear + 1}年）严格沿用下方引擎既定盘面与指标作答。`;
+  const dualTrackAnchor = `紧扣文中问题直接推演；（时间基准：${baseYear}年为${getYearSixtyCycle(baseYear)}年，八字以立春换年、紫微以农历正月初一换年，界前仍属${getYearSixtyCycle(baseYear - 1)}年，${baseYear + 1}年为${getYearSixtyCycle(baseYear + 1)}年）严格沿用下方引擎既定盘面与指标作答。`;
+  if (isNonChineseSolarTermMethod(method)) {
+    return gregorianAnchor;
+  }
+  if (method === 'instant') {
+    const isWesternInstant = meta?.instantType === 'astrolabe'
+      || (!meta?.instantType && promptText.includes('西洋星盘') && !promptText.includes('七政四余')
+        && !promptText.includes('即时四柱') && !promptText.includes('即时紫微'));
+    if (isWesternInstant) return gregorianAnchor;
+    const instantKind = resolveInstantKind(promptText, meta);
+    if (instantKind === 'mixed') return dualTrackAnchor;
+    const boundary = instantKind === 'ziwei' ? '农历正月初一' : '立春';
+    const yearNote = `（时间基准：${baseYear}年为${getYearSixtyCycle(baseYear)}年，${boundary}前仍属${getYearSixtyCycle(baseYear - 1)}年，${baseYear + 1}年为${getYearSixtyCycle(baseYear + 1)}年）`;
+    return `紧扣文中问题直接推演；${yearNote}严格沿用下方引擎既定盘面与指标作答。`;
+  }
+  if (method === 'huangji-jingshi') {
+    const isWinterSolsticeMode = promptText.includes('【六日逐爻】') || promptText.includes('【年月日时卦】');
+    const ruleNote = isWinterSolsticeMode ? '按冬至换年定值年卦（冬至后入次年岁周）' : '以公历年定值年卦';
+    const yearNote = `（时间基准：${baseYear}年为${getYearSixtyCycle(baseYear)}年，${ruleNote}，${baseYear + 1}年为${getYearSixtyCycle(baseYear + 1)}年）`;
+    return `紧扣文中问题直接推演；${yearNote}严格沿用下方引擎既定盘面与指标作答。`;
+  }
+  if (method === 'meihua') {
+    const yearNote = `（时间基准：${baseYear}年为${getYearSixtyCycle(baseYear)}年，四柱与月令以立春换年、时间起卦年数依农历正月初一，界前仍属${getYearSixtyCycle(baseYear - 1)}年，${baseYear + 1}年为${getYearSixtyCycle(baseYear + 1)}年）`;
+    return `紧扣文中问题直接推演；${yearNote}严格沿用下方引擎既定盘面与指标作答。`;
+  }
+  if (MULTI_NATAL_METHODS.has(method)) {
+    if (method !== 'fortune' || promptText.includes('紫微')) {
+      return dualTrackAnchor;
+    }
+  }
+  const boundary = method === 'wuyun-liuqi'
+    ? '大寒'
+    : ZIWEI_METHODS.has(method) || SUYAO_METHODS.has(method) || method === 'xiaoliuren'
+      ? '农历正月初一'
+      : '立春';
   const yearNote = `（时间基准：${baseYear}年为${getYearSixtyCycle(baseYear)}年，${boundary}前仍属${getYearSixtyCycle(baseYear - 1)}年，${baseYear + 1}年为${getYearSixtyCycle(baseYear + 1)}年）`;
-  return `${TOP_ANCHOR_HEADER}\n紧扣文中问题直接推演；${yearNote}严格沿用下方引擎既定盘面与指标作答。`;
+  return `紧扣文中问题直接推演；${yearNote}严格沿用下方引擎既定盘面与指标作答。`;
 }
 
 /**
@@ -272,18 +362,20 @@ function buildTopTaskAnchor(method: Method, anchorYear?: number): string {
  */
 export function mergeFrameworkIntoPrompt(promptText: string, frameworkBlock: string): string {
   if (!promptText.trim() || !frameworkBlock.trim()) return promptText;
-  const { body, questionSection } = splitPromptQuestion(promptText);
-  if (/^【(?:指定|推荐)解读框架：/m.test(body)) return promptText;
-  let next = body.trimEnd();
-  // 若已有【AI 报告输出规范】（如运势页），与外部指定框架二选一，避免三套格式并存
-  next = next.replace(/\n{2,}【AI 报告输出规范】[\s\S]*?(?=\n{2,}【|$)/u, '');
-  if (next.includes(GUIDANCE_HEADER)) {
-    next = next.replace(
+  let doc = parsePromptDocument(promptText, GUIDANCE_PARSE_OPTIONS);
+  if (hasSection(doc, CUSTOM_FRAMEWORK_RE)) return promptText;
+  doc = removeSections(doc, '【AI 报告输出规范】');
+  doc = mapSections(doc, (section) => {
+    if (section.header !== GUIDANCE_HEADER) return section;
+    const body = section.body.replace(
       /^(\d+\.\s*)输出格式(?:（[^）]+）)?[：:][^\n]+$/mu,
       '$1输出格式：严格按下方【指定解读框架】分步结构输出，每节带简短小标题与清晰要点，先给通俗结论再顺带点明盘面依据，每段不超过 3 句，不机械罗列审查标签。',
     );
-  }
-  return joinPromptQuestion(`${next}\n\n${frameworkBlock.trim()}`, questionSection);
+    return body === section.body ? section : { ...section, body };
+  });
+  const additions = parsePromptBlocks(frameworkBlock.trim(), GUIDANCE_PARSE_OPTIONS)
+    .map(({ header, body }) => ({ header, body }));
+  return renderPromptDocument({ ...doc, sections: [...doc.sections, ...additions] });
 }
 
 export function applyPromptGuidance<T extends { text?: string } | undefined>(
@@ -292,31 +384,37 @@ export function applyPromptGuidance<T extends { text?: string } | undefined>(
   question = '',
   options?: PromptGuidanceOptions,
   referenceTime?: string,
+  meta?: PromptMeta,
 ): T {
   if (!prompt || typeof prompt.text !== 'string' || !prompt.text.trim()) return prompt;
   const resolved = resolveGuidanceOptions(options);
-  const { body, questionSection } = splitPromptQuestion(movePromptQuestionToEnd(prompt, question).text!);
-  let text = body;
+  const moved = movePromptQuestionToEnd(prompt, question);
+  let doc = parsePromptDocument(moved.text!, GUIDANCE_PARSE_OPTIONS);
 
   if (resolved.customFramework) {
-    text = text.replace(/\n{2,}【AI 报告输出规范】[\s\S]*?(?=\n{2,}【|$)/u, '');
+    doc = removeSections(doc, '【AI 报告输出规范】');
   }
 
   if (
     resolved.topTaskAnchor
     && prompt.text.length >= LONG_PROMPT_ANCHOR_THRESHOLD
-    && !TOP_ANCHOR_LINE.test(text)
+    && !hasSection(doc, TOP_ANCHOR_HEADER)
   ) {
-    text = `${buildTopTaskAnchor(method, resolveAnchorYear(referenceTime))}\n\n${text}`;
+    doc = prependSection(doc, {
+      header: TOP_ANCHOR_HEADER,
+      body: buildTopTaskAnchorBody(method, resolveAnchorYear(referenceTime), renderPromptBlocks(doc.sections), meta),
+    });
   }
 
-  if (!GUIDANCE_LINE.test(text)) {
-    const guidance = buildPromptGuidance(method, question, text, resolved);
+  if (!hasSection(doc, GUIDANCE_HEADER)) {
+    const guidance = buildPromptGuidance(method, question, renderPromptBlocks(doc.sections), resolved, meta);
     if (guidance) {
-      text = `${text}\n\n${guidance}`;
+      const additions = parsePromptBlocks(guidance, GUIDANCE_PARSE_OPTIONS)
+        .map(({ header, body }) => ({ header, body }));
+      doc = { ...doc, sections: [...doc.sections, ...additions] };
     }
   }
 
-  text = joinPromptQuestion(text, questionSection);
+  const text = renderPromptDocument(doc);
   return text === prompt.text ? prompt : { ...prompt, text };
 }

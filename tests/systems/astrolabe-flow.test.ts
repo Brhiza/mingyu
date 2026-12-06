@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculate, reprompt } from '../../src/core';
+import { calculateAstrocartographySummary } from '../../src/systems/astrology/advanced';
 import worker from '../../src/worker';
 
 const birth = { year: 1990, month: 5, day: 15, hour: 14, minute: 30, latitude: 39.9, longitude: 116.4, timezone: 8 };
@@ -75,4 +76,12 @@ test('高阶推运技法：小限法（Profection）、黄道释放（ZR）与�
   assert.match(advanced.prompt.text, /【年月小限（Profections）】/);
   assert.match(advanced.prompt.text, /【黄道释放（Zodiacal Releasing）】/);
   assert.match(advanced.prompt.text, /【星图地理（Astrocartography）】/);
+});
+
+test('星图地理直接计算狭窄纬度带的端点和中点', () => {
+  const [line] = calculateAstrocartographySummary(2451545, { bodies: ['sun'], latBand: [21, 24] }).bodyLines;
+  assert.deepEqual(line.ascBandLonRange, { minLon: -79.79, maxLon: -78.27, sampleMidLon: -79.04, crossesAntimeridian: false });
+  assert.deepEqual(line.dscBandLonRange, { minLon: 79.91, maxLon: 81.43, sampleMidLon: 80.68, crossesAntimeridian: false });
+  const [single] = calculateAstrocartographySummary(2451545, { bodies: ['sun'], latBand: [22.5, 22.5] }).bodyLines;
+  assert.deepEqual(single.ascBandLonRange, { minLon: -79.04, maxLon: -79.04, sampleMidLon: -79.04, crossesAntimeridian: false });
 });

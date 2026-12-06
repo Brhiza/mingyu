@@ -287,7 +287,7 @@ test('七政四余原生输出超紧凑 2 行行限与流年小限块，含精�
   const flowBlock = extractSection(withFlow.prompt.text, '【行限与流年小限（压平精要）】');
   const flowLines = flowBlock.split('\n');
   assert.equal(flowLines.length, 2);
-  assert.ok(flowLines[0].includes(`洞微大限：${withFlow.data.timeLords!.nominalAge}虚岁行${withFlow.data.timeLords!.currentMajorLimit.signBranch}宫${withFlow.data.timeLords!.currentMajorLimit.palace}`), flowLines[0]);
+  assert.ok(flowLines[0].includes(`洞微大限：${(withFlow.data.timeLords!.elapsedAgeYears + 1).toFixed(2)}虚岁行${withFlow.data.timeLords!.currentMajorLimit.signBranch}宫${withFlow.data.timeLords!.currentMajorLimit.palace}`), flowLines[0]);
   assert.ok(flowLines[0].includes(`流年太岁${withFlow.data.timeLords!.annualBranch}入${withFlow.data.timeLords!.annualPalace.palace}`), flowLines[0]);
   assert.equal(ISO_RE.test(flowBlock), false);
 

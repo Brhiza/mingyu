@@ -2,9 +2,9 @@ import triggerRules from './data/fortune-trigger-rules.json';
 import { kvLines } from '../shared/declarative';
 import { type FortuneTimingMode } from '../../router-model/fortune-timing-provider';
 import { resolveChinaDstCandidateClock } from '../birth-time';
-import { getSolarTermPillarsAt } from '../calendar';
-import { getSixtyCycleName, getYearMonthGanZhi, getYearSixtyCycle } from '../ganzhi-foundation';
-import { BEIJING_TIMEZONE_HOURS, createTimezoneOffsetReader, HOUR_MS } from '../shared/civil-time';
+import { getNoonGregorianDaySixtyCycle, getProlepticGregorianSolarDay, getSolarTermPillarsAt } from '../calendar';
+import { getYearMonthGanZhi, getYearSixtyCycle, type EarthRule } from '../ganzhi-foundation';
+import { BEIJING_TIMEZONE_HOURS, createTimezoneOffsetReader, HOUR_MS, parseIsoTimestamp } from '../shared/civil-time';
 import { buildPillarFact, type BaziPillar, type PillarName } from './pillars';
 import { branchesClash } from './natal-facts';
 import type { calculateBaziFortune } from './fortune';
@@ -18,7 +18,7 @@ type Fortune = ReturnType<typeof calculateBaziFortune>;
 export interface CompactFortuneDynamicsInput {
   chart: {
     pillars: Pillars;
-    basis: { utcTimestamp: number; timezone?: number; timeZoneId?: string };
+    basis: { utcTimestamp: number; timezone?: number; timeZoneId?: string; earthRule?: EarthRule };
     input?: { applyChinaDst?: boolean };
     usefulGod: UsefulGodResult;
   };
@@ -66,12 +66,6 @@ export interface CompactFortuneDynamics {
 }
 
 const BEIJING_OFFSET_MS = BEIJING_TIMEZONE_HOURS * HOUR_MS;
-const BASE_DAY_UTC = Date.UTC(2000, 0, 1); // 2000-01-01 = 戊午 (index 54)
-
-function getGregorianDayGanZhi(year: number, month: number, day: number): string {
-  const diffDays = Math.round((Date.UTC(year, month - 1, day) - BASE_DAY_UTC) / 86_400_000);
-  return getSixtyCycleName(54 + diffDays);
-}
 
 // January's 丑 month belongs to the preceding solar year.
 const getGregorianMidMonthGanZhi = (year: number, month: number) =>
@@ -117,28 +111,34 @@ function evaluateConflictChainTriggers(pillar: BaziPillar, conflictChains: Patte
   let pathogenTag = '';
   for (const { conflict } of conflictChains) {
     const rule = triggerRulesInOrder.find(([name]) => conflict.includes(name))?.[1];
-    const effect = rule?.find(([, , ...matchingGods]) => matchingGods.some((god) => gods.includes(god)));
-    if (!effect) continue;
-    const [kind, label] = effect;
-    if (kind === 'remedy') remedyTag ||= label;
-    else pathogenTag ||= label;
+    for (const [kind, label, ...matchingGods] of rule ?? []) {
+      if (!matchingGods.some((god) => gods.includes(god))) continue;
+      if (kind === 'remedy') remedyTag ||= label;
+      else pathogenTag ||= label;
+    }
   }
-  return { triggersRemedy: Boolean(remedyTag), triggersPathogen: !Boolean(remedyTag) && Boolean(pathogenTag), remedyTag, pathogenTag };
+  return { triggersRemedy: Boolean(remedyTag), triggersPathogen: Boolean(pathogenTag), remedyTag, pathogenTag };
 }
 
-function evaluateBranchClashes(pillar: BaziPillar, natal: Pillars): string[] {
-  const day = branchesClash(pillar.zhi, natal.day.zhi);
+function evaluateBranchClashes(pillar: BaziPillar, natal: Pillars, includeYearHour = true): string[] {
+  const year = includeYearHour && branchesClash(pillar.zhi, natal.year.zhi);
   const month = branchesClash(pillar.zhi, natal.month.zhi);
-  if (day && month) return ['冲月日支'];
-  if (day) return ['冲日支'];
-  return month ? ['冲月支'] : [];
+  const day = branchesClash(pillar.zhi, natal.day.zhi);
+  const hour = includeYearHour && branchesClash(pillar.zhi, natal.hour.zhi);
+  const tags: string[] = [];
+  if (year) tags.push('冲年支');
+  if (day && month) tags.push('冲月日支');
+  else if (day) tags.push('冲日支');
+  else if (month) tags.push('冲月支');
+  if (hour) tags.push('冲时支');
+  return tags;
 }
 
 export function buildCompactFortuneDynamics(input: CompactFortuneDynamicsInput): CompactFortuneDynamics {
   const { chart, fortune, patternRelations, question = '', referenceTime } = input;
   const fav = new Set(chart.usefulGod.favorableWuxing);
   const unfav = new Set(chart.usefulGod.unfavorableWuxing);
-  const parsed = typeof referenceTime === 'string' ? Date.parse(referenceTime) : NaN;
+  const parsed = typeof referenceTime === 'string' ? parseIsoTimestamp(referenceTime) : NaN;
   const refTimestamp = typeof referenceTime === 'number' ? referenceTime : Number.isFinite(parsed) ? parsed : Date.now();
   const refYear = input.referenceYear ?? getSolarTermPillarsAt(refTimestamp).solarTermYear;
   const { timeZoneId, timezone = BEIJING_TIMEZONE_HOURS } = chart.basis;
@@ -147,28 +147,33 @@ export function buildCompactFortuneDynamics(input: CompactFortuneDynamicsInput):
   // The scope parser reads its timestamp in UTC+8. Encode the native civil date in that clock.
   const civilAnchor = refTimestamp + (offsetAt(refTimestamp) - BEIJING_TIMEZONE_HOURS) * HOUR_MS;
   const civilYear = beijingYear(civilAnchor);
-  const birthYear = beijingYear(fortune.birthTimestamp);
   const civilBirthYear = new Date(fortune.birthTimestamp + offsetAt(fortune.birthTimestamp) * HOUR_MS).getUTCFullYear();
   const civilScope = inferFortuneScope(question, civilYear, civilAnchor, civilBirthYear, input.timingMode);
   const scope = { ...civilScope, years: annualYearsForCivilScope(civilScope, refYear) };
 
   const dayMaster = chart.pillars.day.gan;
-  const evaluate = (ganZhi: string, pillar = buildPillarFact(ganZhi, dayMaster)): FortuneSignal => {
+  const evaluate = (
+    ganZhi: string,
+    pillar = buildPillarFact(ganZhi, dayMaster, false, chart.basis.earthRule),
+    includeYearHour = true,
+  ): FortuneSignal => {
     const { tag, score } = evaluateWuxingAlignment(pillar, fav, unfav);
     const chain = evaluateConflictChainTriggers(pillar, patternRelations.conflictChains);
     return {
       ganZhi, wuxingTag: tag,
       favorableScore: score + (chain.triggersRemedy ? 1.5 : 0) - (chain.triggersPathogen ? 1.5 : 0),
-      ...chain, clashTags: evaluateBranchClashes(pillar, chart.pillars),
+      ...chain, clashTags: evaluateBranchClashes(pillar, chart.pillars, includeYearHour),
     };
   };
-  const dayun = fortune.cycles.slice(0, 8).map((cycle): CompactFortuneStep => {
+  const currentIdx = fortune.cycles.findIndex((cycle) => cycle.startTimestamp <= refTimestamp && refTimestamp < cycle.endTimestamp);
+  const dayunLimit = currentIdx >= 8 ? Math.min(fortune.cycles.length, currentIdx + 2) : 8;
+  const dayun = fortune.cycles.slice(0, dayunLimit).map((cycle): CompactFortuneStep => {
     const startYear = beijingYear(cycle.startTimestamp);
     const endYear = beijingYear(cycle.endTimestamp);
-    const startAge = Math.max(0, startYear - birthYear);
+    const startAge = fortune.startAge.years + cycle.index * 10;
     const { ganZhi, ...signal } = evaluate(cycle.ganZhi, cycle.pillar);
     return {
-      index: cycle.index, ganZhi, startAge, endAge: Math.max(startAge, endYear - birthYear - 1),
+      index: cycle.index, ganZhi, startAge, endAge: startAge + 9,
       startYear, endYear, isCurrent: cycle.startTimestamp <= refTimestamp && refTimestamp < cycle.endTimestamp,
       ...signal,
     };
@@ -177,7 +182,7 @@ export function buildCompactFortuneDynamics(input: CompactFortuneDynamicsInput):
   const months = scope.months.map(({ year, month }) =>
     ({ year, month, ...evaluate(getGregorianMidMonthGanZhi(year, month)) }));
   const days = scope.dates.map(({ year, month, day }) =>
-    ({ year, month, day, ...evaluate(getGregorianDayGanZhi(year, month, day)) }));
+    ({ year, month, day, ...evaluate(getNoonGregorianDaySixtyCycle(year, month, day), undefined, false) }));
 
   const bestDayun = dayun.filter((step) => step.favorableScore > 0)
     .sort((a, b) => b.favorableScore - a.favorableScore || a.index - b.index).slice(0, 2);

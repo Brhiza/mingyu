@@ -2,7 +2,8 @@ import { HECAN_STORAGE_KEY } from './system-preference-keys';
 import { readSystemPreference, writeSystemPreference } from './system-preferences';
 import { resolveCaseBirthClock } from './case-birth';
 import { ALL_HECAN_SYSTEMS, DEFAULT_HECAN_SYSTEMS, HECAN_SYSTEM_MAP, normalizeHecanSystems, type HecanSystemId } from '../../systems/hecan/meta';
-import type { PersonalCase } from './cases-store';
+import { hasValidPersonCoordinates } from './case-payload-adapters';
+import { type PersonalCase } from './case-codec';
 
 export {
   ALL_HECAN_SYSTEMS,
@@ -38,11 +39,7 @@ export function saveHecanSystems(systems: readonly HecanSystemId[]): HecanSystem
 const COORD_REQUIRED_SYSTEMS = new Set<HecanSystemId>(['astrolabe', 'qizheng', 'vedic']);
 
 export function hasPersonCoordinates(person: Partial<PersonalCase>): boolean {
-  return (
-    (typeof person.latitude === 'number' && Number.isFinite(person.latitude)
-      && typeof person.longitude === 'number' && Number.isFinite(person.longitude))
-    || Boolean(person.birthPlace?.trim())
-  );
+  return hasValidPersonCoordinates(person);
 }
 
 export function getHecanSystemAvailability(

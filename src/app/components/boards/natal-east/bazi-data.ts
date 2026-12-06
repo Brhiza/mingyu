@@ -2,7 +2,8 @@ import { formatClockLike } from '../../../../systems/prompt-format';
 import type { calculateBaziFortune } from '../../../../systems/bazi/fortune';
 import type { UsefulGodResult } from '../../../../systems/bazi/useful-god';
 import type { CivilDateTimeParts } from '../../../../systems/shared/fixed-offset-time';
-import type { BaziPillar, PillarName } from '../../../../systems/bazi/pillars';
+import type { BaziPillar, BaziRules, PillarName } from '../../../../systems/bazi/pillars';
+import type { EarthRule } from '../../../../systems/ganzhi-foundation';
 import { asRecord, formatCandidateClock, unwrapBoardData } from '../shared/types';
 import { getWuxing } from '../shared/wuxing';
 
@@ -22,11 +23,17 @@ type BaziUsefulGod = Partial<Pick<UsefulGodResult,
 
 type PillarIdentity = 'ganZhi' | 'gan' | 'zhi';
 export type BaziPillarData = Pick<BaziPillar, PillarIdentity> & Partial<Omit<BaziPillar, PillarIdentity>>;
-type BaziShenshaEntry = { name: string; position: PillarName };
+type BaziShenshaEntry = { name: string; position: PillarName; basis?: Array<{ pillar?: string }> };
+type BaziGlobalShensha = { name: string };
 type FortuneCycle = ReturnType<typeof calculateBaziFortune>['cycles'][number];
 type BaziFortuneCycle = Pick<FortuneCycle, 'index' | 'ganZhi' | 'startTimestamp' | 'endTimestamp'> & { pillar?: BaziPillarData };
 type BaziStartAge = Partial<Pick<ReturnType<typeof calculateBaziFortune>['startAge'], 'years' | 'months' | 'days'>>;
-type BaziFortuneData = { direction?: 'forward' | 'backward'; startAge?: BaziStartAge; cycles?: BaziFortuneCycle[] };
+type BaziFortuneData = {
+  direction?: 'forward' | 'backward';
+  startAge?: BaziStartAge;
+  childhood?: { startTimestamp: number; endTimestamp: number } | null;
+  cycles?: BaziFortuneCycle[];
+};
 
 interface BaziChartData {
   basis?: {
@@ -37,6 +44,7 @@ interface BaziChartData {
     calculationClock?: unknown;
     timezone?: number;
     timeZoneId?: string;
+    earthRule?: EarthRule;
     limitation?: string;
     chinaDstWarning?: string;
     trueSolar?: { longitudeCorrectionMinutes?: number; equationOfTimeMinutes?: number; totalCorrectionMinutes?: number; longitude?: number };
@@ -54,15 +62,16 @@ interface BaziChartData {
   pillars: Record<PillarKey, BaziPillarData>;
   shensha?: {
     entries?: BaziShenshaEntry[];
+    global?: BaziGlobalShensha[];
   };
 }
 
 export interface BaziChartPayload {
-  input?: { gender?: string };
+  input?: { gender?: string; rules?: BaziRules };
   chart: BaziChartData;
   fortune?: BaziFortuneData;
   located?: Partial<Record<PillarKey, BaziPillarData>> & {
-    timestamp?: number; flowYear?: number; cycle?: BaziFortuneCycle | null;
+    timestamp?: number; flowYear?: number; cycle?: BaziFortuneCycle | null; inChildhood?: boolean;
     smallFortune?: { nominalAge?: number; pillar?: BaziPillarData };
     monthCommander?: { stem?: string; branch?: string; previousJie?: { name?: string }; nextJie?: { name?: string } };
     shensha?: { layers?: Array<{ id: string; ganZhi: string; entries?: Array<{ name: string; target?: string }> }> };
@@ -77,15 +86,15 @@ export type PillarKey = PillarName;
 
 const LUCKY_SHENSHA = new Set(`天乙贵人 天官贵人 太极贵人 文昌贵人 福星贵人 国印贵人 金舆
 天厨贵人 禄神 暗禄 天德贵人 天德合 月德贵人 月德合
-天医 学堂 词馆 德秀贵人 红艳煞 红鸾 天喜
+天医 学堂 词馆 德秀贵人 红鸾 天喜
 龙德 紫微 福德 天赦日 三奇贵人 拱禄 将星
-十灵日 六秀日 日德 日贵 进神 金神`.split(/\s+/));
+十灵日 六秀日 日德 日贵 进神`.split(/\s+/));
 
 const UNLUCKY_SHENSHA = new Set(`羊刃 飞刃 流霞 亡神 劫煞 灾煞 岁煞
 六厄 孤辰 寡宿 丧门 官符 岁破 白虎
 吊客 病符 披麻 血刃 勾绞煞 天罗地网 童子煞
 隔角煞 铁扫帚 阴差阳错 孤鸾煞 九丑 十恶大败 四废日
-元辰 空亡`.split(/\s+/));
+天转 地转 八专 元辰 空亡`.split(/\s+/));
 
 export function getShenshaTone(name: string): 'is-lucky' | 'is-unlucky' | 'is-neutral' {
   if (LUCKY_SHENSHA.has(name)) return 'is-lucky';
@@ -104,7 +113,7 @@ type BaziUnknownSegment = Pick<BaziChartData, 'pillars' | 'shensha' | 'strength'
 };
 
 export interface BaziUnknownBundle {
-  input?: { gender?: string; birthRange?: unknown };
+  input?: { gender?: string; birthRange?: unknown; rules?: BaziRules };
   unknown: {
     input?: { timeStandard?: string };
     source?: { solarDate?: string; shichen?: unknown };

@@ -1,8 +1,6 @@
 import type { Method } from '../method-meta';
 import { warnDev } from '../lib/dev-log';
-import {
-  readHistoryResultVersion, RESULT_SNAPSHOT_STORAGE_KEY, type HistoryResultSnapshot,
-} from '../web/workspace/history-codec';
+import { readHistoryResultVersion, RESULT_SNAPSHOT_STORAGE_KEY, type HistoryResultSnapshot } from '../web/workspace/divination-codec';
 import type { ResultViewState } from './components/result/result-state';
 import { isRangeChartMethod, isWorkspaceMethod, type TopDomainId } from './workspace-catalog';
 

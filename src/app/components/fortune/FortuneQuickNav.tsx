@@ -16,7 +16,7 @@ import {
 import type { PersonalCase } from '../../../web/workspace/cases-store';
 import { Button, Select } from '../../../components/ui/index';
 import { cn } from '../../../lib/utils';
-import { WEEKDAY_HEADERS, pad2 } from './fortune-storage';
+import { WEEKDAY_HEADERS, pad2 } from '../../../web/workspace/fortune-storage';
 
 export interface FortuneQuickNavProps {
   scope: FortuneScope;

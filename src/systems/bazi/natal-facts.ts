@@ -1,48 +1,49 @@
 import { pillarPositions as positions } from './pillar-labels';
 import tables from './data/natal-facts-tables.json';
-import { getTenStar, STEM_WUXING } from '../ganzhi-foundation';
+import {
+  BRANCH_WUXING,
+  getBranchWuxing,
+  getElementSeasonState,
+  getSanxingPairType,
+  getTenStar,
+  isKe,
+  isLiuchong,
+  isLiuhai,
+  isLiuhe,
+  isLiupo,
+  isStemChong,
+  isStemHe,
+  SANHE_GROUPS,
+  SANHE_WUXING,
+  SANHUI_GROUPS,
+  STEM_WUXING,
+} from '../ganzhi-foundation';
 import type { BaziPillar, PillarName } from './pillars';
 
 const stemElements: Record<string, string> = STEM_WUXING;
 const pairs = (values: string[]) => new Set(values.flatMap(([a, b]) => [a + b, b + a]));
-function pairSets<K extends string>(definitions: Record<K, string[]>): Record<K, Set<string>> {
-  return Object.fromEntries(Object.entries<string[]>(definitions).map(([kind, values]) => [kind, pairs(values)])) as Record<K, Set<string>>;
-}
-const branchPairs = pairSets(tables.branchPairs);
-const stemPairs = pairSets(tables.stemPairs);
 const pairLabels = tables.pairLabels;
 export type PillarRelationKind = keyof typeof pairLabels;
 type PillarRelation = { kind: PillarRelationKind; name: string; values: string[]; subtype?: string };
-const pairTables = {
-  stems: Object.entries(stemPairs) as Array<[keyof typeof stemPairs, Set<string>]>,
-  branches: Object.entries(branchPairs) as Array<[keyof typeof branchPairs, Set<string>]>,
-};
 
-export const branchFormationGroups = tables.branchFormationGroups;
+export const branchFormationGroups = [
+  ...Object.entries(SANHE_GROUPS).map(([name, members]) => ({ name: '三合局' as const, element: SANHE_WUXING[name], members: members.join('') })),
+  ...Object.entries(SANHUI_GROUPS).map(([, members]) => ({ name: '三会局' as const, element: getBranchWuxing(members[1]), members: members.join('') })),
+];
 const halfGroups = tables.halfGroups;
 const halfPairs = halfGroups.map((group) => ({ ...group, pairs: pairs([group.members]) }));
 const tenGods = ['比肩', '劫财', '正印', '偏印', '食神', '伤官', '正财', '偏财', '正官', '七杀'] as const;
 const familyMembers = tables.familyMembers;
-const seasonStates: Record<string, Record<string, string>> = tables.seasonStates;
 export function stemElementOf(stem: string) {
   const element = stemElements[stem];
   if (!element) throw new Error(`未知天干：${stem}`);
   return element;
 }
 export function seasonalState(monthElement: string, element: string) {
-  const state = seasonStates[monthElement]?.[element];
-  if (!state) throw new Error(`无法确定月令五行状态：${monthElement}/${element}`);
-  return state;
+  return getElementSeasonState(monthElement, element);
 }
-export function branchesClash(first: string, second: string) { return branchPairs.liuchong.has(first + second); }
-const overcome = pairs(tables.overcome);
-
-function punishment(a: string, b: string) {
-  if ((a === '子' && b === '卯') || (a === '卯' && b === '子')) return '无礼之刑';
-  if (a !== b && '寅巳申'.includes(a) && '寅巳申'.includes(b)) return '无恩之刑';
-  if (a !== b && '丑戌未'.includes(a) && '丑戌未'.includes(b)) return '恃势之刑';
-  if (a === b && '辰午酉亥'.includes(a)) return '自刑';
-  return undefined;
+export function branchesClash(first: string, second: string) {
+  return Object.hasOwn(BRANCH_WUXING, first) && Object.hasOwn(BRANCH_WUXING, second) && isLiuchong(first, second);
 }
 
 type Pillars = Record<PillarName, BaziPillar>;
@@ -59,12 +60,16 @@ export function comparePillars(a: BaziPillar, b: BaziPillar) {
     if (a.gan === b.gan) result.push({ kind: 'sameStem', name: pairLabels.sameStem, values: [...stems] });
     if (a.zhi === b.zhi) result.push({ kind: 'sameBranch', name: pairLabels.sameBranch, values: [...branches] });
   }
-  if (overcome.has(a.stemElement + b.stemElement) && branchPairs.liuchong.has(branches)) {
+  if ((isKe(a.stemElement, b.stemElement) || isKe(b.stemElement, a.stemElement)) && isLiuchong(a.zhi, b.zhi)) {
     result.push({ kind: 'tiankediChong', name: pairLabels.tiankediChong, values: [a.ganZhi, b.ganZhi] });
   }
-  for (const [kind, table] of pairTables.stems) if (table.has(stems)) result.push({ kind, name: pairLabels[kind], values: [...stems] });
-  for (const [kind, table] of pairTables.branches) if (table.has(branches)) result.push({ kind, name: pairLabels[kind], values: [...branches] });
-  const subtype = punishment(a.zhi, b.zhi);
+  if (isStemHe(a.gan, b.gan)) result.push({ kind: 'tianhe', name: pairLabels.tianhe, values: [...stems] });
+  if (isStemChong(a.gan, b.gan)) result.push({ kind: 'tianchong', name: pairLabels.tianchong, values: [...stems] });
+  if (isLiuhe(a.zhi, b.zhi)) result.push({ kind: 'liuhe', name: pairLabels.liuhe, values: [...branches] });
+  if (isLiuchong(a.zhi, b.zhi)) result.push({ kind: 'liuchong', name: pairLabels.liuchong, values: [...branches] });
+  if (isLiuhai(a.zhi, b.zhi)) result.push({ kind: 'liuhai', name: pairLabels.liuhai, values: [...branches] });
+  if (isLiupo(a.zhi, b.zhi)) result.push({ kind: 'po', name: pairLabels.po, values: [...branches] });
+  const subtype = getSanxingPairType(a.zhi, b.zhi);
   if (subtype) result.push({ kind: 'xing', name: pairLabels.xing, values: [...branches], subtype });
   return result;
 }
@@ -87,7 +92,7 @@ export function buildNatalFacts(pillars: Pillars, commanderStem?: string) {
     const { gan: stem, stemElement, tenGod } = pillars[position];
     const sources = positions.flatMap((rootPosition) => {
       const root = pillars[rootPosition];
-      const clashSources = positions.filter((other) => other !== rootPosition && branchPairs.liuchong.has(root.zhi + pillars[other].zhi))
+      const clashSources = positions.filter((other) => other !== rootPosition && isLiuchong(root.zhi, pillars[other].zhi))
         .map((other) => ({ position: other, branch: pillars[other].zhi }));
       return root.hiddenStems.flatMap((hidden, index) => stemElements[hidden.stem] === stemElement ? [{
         position: rootPosition, branch: root.zhi, stem: hidden.stem, hiddenIndex: index,
@@ -111,7 +116,7 @@ export function buildNatalFacts(pillars: Pillars, commanderStem?: string) {
     matchesCommander: commanderStem === undefined ? null : pillars[position].gan === commanderStem,
     monthHiddenIndex: month.hiddenStems.findIndex((hidden) => hidden.stem === pillars[position].gan),
     sameElementAsMonthBranch: pillars[position].stemElement === month.branchElement,
-    seasonStatus: seasonStates[month.branchElement][pillars[position].stemElement],
+    seasonStatus: seasonalState(month.branchElement, pillars[position].stemElement),
     rootStatus: roots.find((root) => root.position === position)!.status,
   }));
   return { relations, roots, tenGodDistribution, tenGodFamilies, exposedStems,

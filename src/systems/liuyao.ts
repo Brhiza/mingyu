@@ -7,6 +7,7 @@ export { buildLiuyaoPatternRelations } from './liuyao/pattern-relations';
 export { adjudicateHiddenSpirits } from './liuyao/hidden-spirit-verdict';
 export { reconstruct } from './liuyao/reconstruct';
 import { formatPromptQuestion } from '../prompt/prompt-question';
+import type { PromptMeta } from '../prompt/prompt-meta';
 import { makeSnapshotTimeBasis } from '../prompt/reprompt/snapshot-verifier';
 import { evaluateLiuyaoSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
 import type { z } from 'zod';
@@ -38,7 +39,7 @@ function resolveTopic({ inferredTopic }: QuestionContext, options: Options) {
   return options?.liuyaoTemplate ?? (evidenceTopics.has(inferredTopic ?? '') ? inferredTopic as Topic : 'general');
 }
 
-function evidenceForQuestion(chart: Parameters<typeof analyzeLiuyaoEvidence>[0], question: string, options: Options) {
+export function evidenceForQuestion(chart: Parameters<typeof analyzeLiuyaoEvidence>[0], question: string, options: Options) {
   const parsed = parseQuestionContext(question);
   return buildLiuyaoEvidence(chart, {
     topic: resolveTopic(parsed, options),
@@ -202,6 +203,14 @@ export function calculateLiuyaoChart(date: Date, cast: ReturnType<typeof castLiu
   return generateLiuyaoChart(date, cast, settings?.timezoneOffsetMinutes, settings?.ziHourMode, liuyaoTimeOptions(settings));
 }
 
+export function buildLiuyaoPromptMeta(isRange: boolean): PromptMeta {
+  return {
+    uncertainTime: isRange,
+    isPaginated: false,
+    hasExactCrossBalance: false,
+  };
+}
+
 export async function liuyao(input: Input, now: string, context?: RuntimeContext) {
   if (input.range) return (await import('./liuyao-range')).calculateLiuyaoRange(input, now, context);
   const date = new Date(input.divinationTime ?? now);
@@ -213,7 +222,7 @@ export async function liuyao(input: Input, now: string, context?: RuntimeContext
     tags: [`主卦：${data.originalName}`, `变卦：${data.changedName}`, `互卦：${data.interName}`],
     lines: [evidenceAnalysis.selectionFact.promptText, ...evidenceAnalysis.structureFacts.map((item) => item.promptText)],
   };
-  return { timeBasis: makeSnapshotTimeBasis(now, input.divinationTime, '起盘时间无效。').timeBasis, data: { ...data, evidenceAnalysis }, summary, prompt: await buildPrompt(data, evidenceAnalysis, input.question, input.prompt, now, '起卦', context) };
+  return { timeBasis: makeSnapshotTimeBasis(now, input.divinationTime, '起盘时间无效。').timeBasis, data: { ...data, evidenceAnalysis }, summary, prompt: await buildPrompt(data, evidenceAnalysis, input.question, input.prompt, now, '起卦', context), promptMeta: buildLiuyaoPromptMeta(false) };
 }
 
 export function promptForLiuyao(value: unknown, question: string, options: Options, now: string, context?: RuntimeContext) {

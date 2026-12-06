@@ -4,6 +4,8 @@ import { mountains } from '../../src/systems/compass';
 import { calculateXuanKongPlate, flyStars, resolvePeriod } from '../../src/systems/xuankong/foundation';
 import { dayFlyingStar, hourFlyingStar, monthFlyingStar } from '../../src/systems/xuankong/flow';
 import { castleGate } from '../../src/systems/xuankong/castle-gate';
+import { computeAnnualFengShuiSha } from '../../src/systems/xuankong/rules';
+import { calculate } from '../../src/core';
 
 
 test('九星顺逆飞布、三元运期和城门结构保持完整', () => {
@@ -23,6 +25,40 @@ test('九星顺逆飞布、三元运期和城门结构保持完整', () => {
   assert.throws(() => calculateXuanKongPlate(2024, '错', '下卦'));
   assert.throws(() => flyStars(0, '顺飞'));
   assert.throws(() => monthFlyingStar(2024, 2, 30));
+});
+
+test('流月按采样日所属立春年叠流年飞星', () => {
+  const report = computeAnnualFengShuiSha(2025);
+  const [january, february] = report.monthlyPlates;
+  assert.equal(january.yearPlate.year, 2024);
+  assert.deepEqual(january.overlapAlerts, ['东南双二黑病符', '西双五黄叠煞']);
+  assert.equal(february.yearPlate.year, 2025);
+  assert.deepEqual(february.yearPlate.plate, report.annualPlate);
+});
+
+test('玄空与住宅以评估运看旺衰，五运当令五黄可列旺生', async () => {
+  const base = { question: '旺衰如何？', orientation: { kind: 'mountain', sitMountain: '子' } } as const;
+  const flow = { kind: 'year', year: 2026 } as const;
+  const xuan = await calculate('xuankong', { ...base, construction: { year: 2020 }, flow });
+  assert.equal(xuan.data.charts[0].period.yun, 8);
+  assert.equal(xuan.data.charts[0].formation, '双星到向');
+  assert.match(xuan.prompt.text, /按9运评估飞星旺衰/);
+  assert.match(xuan.prompt.text, /北坎（1宫）[^\n]*山9（旺）/);
+  assert.match(xuan.prompt.text, /南离（9宫）[^\n]*向8（退）/);
+  assert.match(xuan.prompt.text, /旺生吉位：[^\n]*北坎宫（山9旺/);
+
+  const residential = await calculate('residential', {
+    ...base, construction: { year: 1945 }, flow, person: { kind: 'gua', mingGua: '坎' },
+  });
+  assert.equal(residential.data.links[0].yun, 5);
+  assert.match(residential.prompt.text, /按9运评估旺衰/);
+  const suppression = residential.prompt.text.split('\n').find((line) => line.includes('五黄二黑压制位：'))!;
+  assert.match(suppression, /北方（山五黄/);
+
+  const five = await calculate('xuankong', { ...base, construction: { year: 1945 } });
+  const thriving = five.prompt.text.split('\n').find((line) => line.includes('旺生吉位：'))!;
+  assert.match(thriving, /北坎宫（[^）]*山5旺/);
+  assert.match(thriving, /南离宫（[^）]*向5旺/);
 });
 
 test('自研玄空下卦与替卦排盘覆盖全部九运二十四山且格局检测准确', () => {

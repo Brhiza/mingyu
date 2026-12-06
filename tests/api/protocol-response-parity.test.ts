@@ -70,8 +70,21 @@ test('领域错误保留中文提示、统一错误字段及精确机器路径',
   assert.deepEqual(domain.issues, [{ path: 'birth.year', code: 'invalid_type', message: '请填写有效的数字。' }]);
   assert.equal(toDomainError(domain), domain);
   assert.equal(toDomainError(new TypeError('internal context')).code, 'INTERNAL_ERROR');
-  assert.doesNotMatch(toDomainError(new Error('internal context')).message, /internal context/);
+  const unexpected = toDomainError(new Error('unexpected internal failure'));
+  assert.equal(unexpected.code, 'INTERNAL_ERROR');
+  assert.equal(unexpected.status, 500);
+  assert.doesNotMatch(unexpected.message, /unexpected internal failure/);
+  const unexpectedBody = formatDomainErrorBody(new Error('unexpected internal failure'));
+  assert.equal(unexpectedBody.status, 500);
+  assert.equal(unexpectedBody.code, 'INTERNAL_ERROR');
   assert.equal(toDomainError(new SyntaxError()).code, 'INVALID_JSON');
+
+  const explicitInput = toDomainError(new DomainError('INPUT_VALIDATION_ERROR', '参数无效', { path: 'input' }));
+  assert.equal(explicitInput.status, 400);
+  assert.equal(explicitInput.code, 'INPUT_VALIDATION_ERROR');
+  const unavailable = toDomainError(new DomainError('SERVICE_UNAVAILABLE', '资源未加载'));
+  assert.equal(unavailable.status, 503);
+  assert.equal(unavailable.code, 'SERVICE_UNAVAILABLE');
 
   assert.throws(() => normalizeAgentToolInput('ziwei-synastry', {
     person1: { birth: { clock: { kind: 'exact', hour: 25 } } },

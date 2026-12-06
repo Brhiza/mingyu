@@ -1,4 +1,5 @@
 import firdariaData from './firdaria-tables.json';
+import { parseIsoTimestamp } from '../shared/fixed-offset-time';
 /**
  * A4 · 古典西洋占星法达星限（Firdaria）计算引擎
  *
@@ -48,8 +49,8 @@ export function calculateFirdaria(
   dayChart: boolean,
   school: FirdariaSchool = DEFAULT_FIRDARIA_SCHOOL,
 ): FirdariaSnapshot | null {
-  const birthMs = Date.parse(birthUtcIso);
-  const refMs = Date.parse(referenceUtcIso);
+  const birthMs = parseIsoTimestamp(birthUtcIso);
+  const refMs = parseIsoTimestamp(referenceUtcIso);
   if (!Number.isFinite(birthMs) || !Number.isFinite(refMs) || refMs < birthMs) return null;
 
   const exactAge = (refMs - birthMs) / TROPICAL_YEAR_MS;

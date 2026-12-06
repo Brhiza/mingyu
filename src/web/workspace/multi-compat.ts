@@ -1,7 +1,9 @@
 import { asRecord } from '../../lib/record-coerce';
 import { COMPAT_SYSTEMS_STORAGE_KEY } from './system-preference-keys';
 import { readSystemPreference, writeSystemPreference } from './system-preferences';
-import { movePromptQuestionToEnd, splitPromptQuestion } from '../../prompt/prompt-question';
+import { renderPromptBlocks } from '../../prompt/prompt-blocks';
+import { parsePromptDocument, removeSections } from '../../prompt/prompt-document';
+import { movePromptQuestionToEnd } from '../../prompt/prompt-question';
 import { applyGlobalRulesToPayload, loadGlobalRules } from '../web-settings';
 import { runCalculateInBackground } from '../../workers/calc-runner';
 import {
@@ -11,6 +13,7 @@ import {
 } from '../../systems/focus-presets';
 import type { PersonalCase } from './cases-store';
 import { resultInputKey } from './result-cache';
+import { METHOD_META } from '../../method-meta';
 import { NON_CLASSICS_METHODS } from '../../method-registry';
 import { buildCompatibilityChartPayload } from './chart-payloads';
 import { formatCompatPrecisionNote, inspectPersonBirthCompleteness } from './birth-completeness';
@@ -18,27 +21,24 @@ import type { CompatibilityChartTabId } from './chart-tabs';
 import type { calculateAshtakoota } from '../../systems/vedic/ashtakoota';
 
 function cleanSubSystemPrompt(raw: string, question: string): string {
-  const { body } = splitPromptQuestion(movePromptQuestionToEnd({ text: raw }, question).text);
-  return body
-    .replace(/^【(?:局势要点|提示词说明|输出要求|[^】]*任务)】[\s\S]*?(?=\n\n【|(?![\s\S]))/gm, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  const moved = movePromptQuestionToEnd({ text: raw }, question).text;
+  const doc = removeSections(parsePromptDocument(moved), /^【(?:局势要点|提示词说明|输出要求|[^】]*任务)】$/);
+  return renderPromptBlocks(doc.sections);
 }
 
-const COMPAT_LABELS = {
-  'bazi-synastry': ['八字合盘', '八字'],
-  'ziwei-synastry': ['紫微合盘', '紫微'],
-  'astrolabe-synastry': ['西洋星盘合盘', '星盘'],
-  vedic: ['印占合盘', '印占'],
-  suyao: ['宿曜关系', '宿曜'],
-  maya: ['玛雅合盘', '玛雅'],
-  'human-design': ['人类图合图', '人类图'],
-} satisfies Record<CompatibilityChartTabId, readonly [label: string, shortLabel: string]>;
-
-export const ALL_COMPAT_SYSTEMS = Object.keys(COMPAT_LABELS) as readonly CompatibilityChartTabId[];
+export const ALL_COMPAT_SYSTEMS: readonly CompatibilityChartTabId[] = [
+  'bazi-synastry',
+  'ziwei-synastry',
+  'astrolabe-synastry',
+  'vedic',
+  'suyao',
+  'maya',
+  'human-design',
+];
 export const COMPAT_SYSTEM_META = Object.fromEntries(ALL_COMPAT_SYSTEMS.map((id) => {
-  const [label, shortLabel] = COMPAT_LABELS[id];
-  return [id, { id, label, shortLabel }];
+  const meta = METHOD_META[id];
+  const compat = meta.compatibility as { label?: string };
+  return [id, { id, label: compat.label ?? meta.label, shortLabel: meta.shortLabel }];
 })) as Record<CompatibilityChartTabId, { id: CompatibilityChartTabId; label: string; shortLabel: string }>;
 
 export function normalizeCompatSystems(ids: readonly string[]): CompatibilityChartTabId[] {

@@ -10,6 +10,16 @@ import { createDefaultPersonalCase } from '../../src/web/workspace/cases-store';
 import { buildCompatibilityChartPayload, buildPersonalChartPayload } from '../../src/web/workspace/chart-payloads';
 import worker from '../../src/worker';
 
+test('星期日甘露只命中轸宿，参宿不再命中', async () => {
+  for (const [day, mansion, tags] of [[18, '参', []], [25, '轸', ['甘露吉祥日']]] as const) {
+    const date = { year: 2024, month: 2, day };
+    const { data } = await calculate('suyao', { person1: date, targetDate: date, question: '择日' });
+    assert.equal(data.targetDay?.weekday.index, 0);
+    assert.equal(data.targetDay?.lunarMansion.name, mansion);
+    assert.deepEqual(data.targetDay?.specialDayTags, tags);
+  }
+});
+
 test('宿曜占星：《宿曜经》二月初五毕宿校验与二十八宿去牛归并规则', async () => {
   // 1990-03-01 为农历庚午年二月初五 → 查表二月初一奎(13) + 4 = 17(毕宿)
   const result = await calculate('suyao', {

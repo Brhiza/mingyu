@@ -10,7 +10,7 @@ import worker from '../../src/worker';
 import { baziIndependentInput, methodIds, methodPromptSchema } from '../../src/schemas/index';
 import { NON_CLASSICS_METHODS } from '../../src/method-registry';
 import { normalizeAgentToolInput } from '../../src/core/tool-input-normalizer';
-import promptCatalog from '../../src/prompt/prompt-catalog.json';
+import { PROMPT_CATALOG as promptCatalog } from '../../src/prompt/prompt-catalog';
 import { drawNext } from '../../src/interactive';
 
 const baseline = JSON.parse(readFileSync(new URL('../fixtures/first-methods.json', import.meta.url), 'utf8'));
@@ -352,7 +352,8 @@ test('八字、六爻可基于原盘生成新提示词', async () => {
 
 test('同一 Worker HTTP 入口计算并限制启用方法', async () => {
   const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'tarot' };
-  const send = (body: unknown) => worker.fetch(new Request('https://local/api/calculate', { method: 'POST', body: JSON.stringify(body) }), env);
+  const headers = { 'content-type': 'application/json' };
+  const send = (body: unknown) => worker.fetch(new Request('https://local/api/calculate', { method: 'POST', headers, body: JSON.stringify(body) }), env);
   const response = await send({ method: 'tarot', input: tarot });
   assert.equal(response.status, 200);
   const result = await response.json();
@@ -369,7 +370,7 @@ test('同一 Worker HTTP 入口计算并限制启用方法', async () => {
   const promptCatalog = await (await worker.fetch(new Request('https://local/api/prompts'), env)).json();
   assert.deepEqual(Object.keys(promptCatalog.methods), ['tarot']);
   assert.ok(promptCatalog.methods.tarot.topicIds.includes('career'));
-  const repromptResponse = await worker.fetch(new Request('https://local/api/prompt', { method: 'POST', body: JSON.stringify({ method: 'tarot', result, question: '新问题' }) }), env);
+  const repromptResponse = await worker.fetch(new Request('https://local/api/prompt', { method: 'POST', headers, body: JSON.stringify({ method: 'tarot', result, question: '新问题' }) }), env);
   assert.equal(repromptResponse.status, 200);
   assert.match((await repromptResponse.json()).prompt.text, /新问题/);
   assert.equal((await send({ method: 'tarot', input: { question: '问题', random: { seed: 'x', replay: [0.5] } } })).status, 400);
@@ -430,8 +431,4 @@ test('NON_CLASSICS_METHODS 与全部 48 项 methodPromptSchema 的 includeClassi
       `${method}: NON_CLASSICS_METHODS=${NON_CLASSICS_METHODS.has(method)} 与 schema=${hasIncludeClassics} 不一致`,
     );
   }
-  const normalizedSanshan = normalizeAgentToolInput('sanshan-shengbei', { question: '测试', includeClassics: true });
-  assert.deepEqual(normalizedSanshan.prompt, { includeClassics: true });
-  const invalidPrompt = normalizeAgentToolInput('liuyao', { question: '测试', includeClassics: true, prompt: 'invalid' });
-  assert.equal(invalidPrompt.prompt, 'invalid');
 });

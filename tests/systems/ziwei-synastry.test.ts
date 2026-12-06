@@ -4,6 +4,7 @@ import { calculate, reprompt } from '../../src/core';
 import { getCivilDateTimeAtFixedOffset } from '../../src/systems/shared/civil-time';
 import worker from '../../src/worker';
 import { formatNatalFlying } from '../../src/systems/ziwei-flying';
+import { buildZiweiSynastryFlyingBalance } from '../../src/systems/ziwei-synastry';
 
 const person1 = { name: '甲', gender: 'female', birth: { year: 1990, month: 5, day: 15, clock: { kind: 'exact', hour: 14, minute: 30, second: 0 }, timezone: 8 } } as const;
 const person2 = { name: '乙', gender: 'male', birth: { year: 1992, month: 8, day: 12, clock: { kind: 'exact', hour: 9, minute: 0, second: 0 }, timezone: 8 } } as const;
@@ -19,12 +20,30 @@ test('十二宫双向叠合、生年四化与本命飞化进入双盘提示词',
   assert.match(result.prompt.text, /运限合参与完整专业证据尚未迁移/);
 });
 
+test('合作合盘将迁移宫飞禄纳入核心结果', async () => {
+  const partner = (hour: number) => ({
+    gender: 'male', birth: { year: 1990, month: 2, day: 1, clock: { kind: 'exact', hour, minute: 0, second: 0 }, timezone: 8 },
+  });
+  const result = await calculate('ziwei-synastry', {
+    ...input, person1: partner(1), person2: partner(3), prompt: { schools: ['feixing'] },
+  });
+  const { crossFlying, flyingBalance } = result.data.selected.evidence;
+  assert.ok(crossFlying.paths.some((path: { sourcePerson: string; sourcePalace: string; star: string; mutagen: string; targetPalace: string }) =>
+    path.sourcePerson === 'person1' && path.sourcePalace === '迁移' && path.star === '破军' && path.mutagen === '禄' && path.targetPalace === '命宫'));
+  assert.ok(flyingBalance.p1ToP2Lu.includes('迁移飞禄(破军)→命宫'));
+  assert.match(result.prompt.text, /迁移飞禄\(破军\)→命宫/);
+});
+
 test('未知时辰自动比较全部组合，统计不是概率', async () => {
   const unknown = { ...person1, birth: { ...person1.birth, clock: { kind: 'unknown' } } };
   const result = await calculate('ziwei-synastry', { ...input, person1: unknown });
   assert.equal(result.data.selected, null); assert.equal(result.data.comparison.person1Candidates, 13); assert.equal(result.data.comparison.total, 13);
   assert.match(result.prompt.text, /不代表概率/); assert.match(result.prompt.text, /候选尚未确定|全部出生候选比较/);
   assert.doesNotMatch(result.prompt.text, /【双方各自本命宫干四化】/);
+  const saved = JSON.parse(JSON.stringify(result));
+  delete saved.data.charts.person1.unknown.source.timeStandard;
+  const legacy = await reprompt({ method: 'ziwei-synastry', result: saved, question: '接着问' });
+  assert.match(legacy.prompt.text, /全部出生候选比较/);
   const candidates = result.data.charts.person1.unknown.candidates;
   for (const entry of [...result.data.comparison.common, ...result.data.comparison.variable]) {
     assert.ok(entry.count >= 1 && entry.count <= 13); assert.ok(entry.example.person1Index >= 0);
@@ -134,4 +153,67 @@ test('已选出生时段只采用该时段的最晚候选瞬时作为运限下�
   assert.ok(birthYear.sampleTimestamp < rest.at(-1).endTimestamp - 1000);
   const timed = await calculate('ziwei-synastry', { ...source, referenceTime: new Date(chosen.endTimestamp - 1000).toISOString() });
   assert.ok(timed.data.horoscopeComparison.person2.decadal);
+});
+
+test('回归：紫微合盘飞忌制衡仅计核心宫缓解、对方飞禄同宫计禄忌交战、多路飞忌计跨盘叠忌', () => {
+  const mkNatal = () => ({
+    soulBranch: '寅',
+    bodyBranch: '寅',
+    fiveElementsClass: '水二局',
+    soul: '贪狼',
+    body: '火星',
+    palaces: [...'寅卯辰巳午未申酉戌亥子丑'].map((earthlyBranch, index) => ({
+      index,
+      name: ['命宫', '兄弟', '夫妻', '子女', '财帛', '疾厄', '迁移', '交友', '官禄', '田宅', '福德', '父母'][index],
+      isBodyPalace: index === 0,
+      heavenlyStem: '甲',
+      earthlyBranch,
+      majorStars: [],
+      minorStars: [],
+      adjectiveStars: [],
+    })),
+  });
+
+  // 1. 非关系聚焦宫（疾厄）飞科/飞禄到对方夫妻宫，不得把核心飞忌误判为“有缓冲”
+  const nonFocusRelief = buildZiweiSynastryFlyingBalance(mkNatal() as any, mkNatal() as any, 'marriage', {
+    paths: [
+      { sourcePerson: 'person1', sourcePalace: '夫妻', targetPerson: 'person2', targetPalace: '夫妻', targetBranch: '辰', targetBody: false, star: '太阳', mutagen: '忌' },
+      { sourcePerson: 'person1', sourcePalace: '疾厄', targetPerson: 'person2', targetPalace: '夫妻', targetBranch: '辰', targetBody: false, star: '天梁', mutagen: '科' },
+    ],
+  } as any, [] as any);
+  assert.equal(nonFocusRelief.jiModulations.length, 1);
+  assert.equal(nonFocusRelief.jiModulations[0].status, '无明解');
+  assert.equal(nonFocusRelief.jiModulations[0].reliefFactors.length, 0);
+
+  // 2. 聚焦宫（夫妻）飞科到对方夫妻宫 -> “有缓冲”
+  const focusKeRelief = buildZiweiSynastryFlyingBalance(mkNatal() as any, mkNatal() as any, 'marriage', {
+    paths: [
+      { sourcePerson: 'person1', sourcePalace: '夫妻', targetPerson: 'person2', targetPalace: '夫妻', targetBranch: '辰', targetBody: false, star: '太阳', mutagen: '忌' },
+      { sourcePerson: 'person1', sourcePalace: '福德', targetPerson: 'person2', targetPalace: '夫妻', targetBranch: '辰', targetBody: false, star: '天梁', mutagen: '科' },
+    ],
+  } as any, [] as any);
+  assert.equal(focusKeRelief.jiModulations[0].status, '有缓冲');
+
+  // 3. 对方聚焦宫飞禄落入同一目标宫 -> 同时记缓解与“禄忌交战”，判“吉煞并见（须防叠忌/交战）”
+  const partnerLuClash = buildZiweiSynastryFlyingBalance(mkNatal() as any, mkNatal() as any, 'marriage', {
+    paths: [
+      { sourcePerson: 'person1', sourcePalace: '夫妻', targetPerson: 'person2', targetPalace: '夫妻', targetBranch: '辰', targetBody: false, star: '太阳', mutagen: '忌' },
+      { sourcePerson: 'person1', sourcePalace: '福德', targetPerson: 'person2', targetPalace: '夫妻', targetBranch: '辰', targetBody: false, star: '天同', mutagen: '禄' },
+    ],
+  } as any, [] as any);
+  assert.equal(partnerLuClash.jiModulations[0].status, '吉煞并见（须防叠忌/交战）');
+  assert.ok(partnerLuClash.jiModulations[0].aggravationFactors?.some((f) => f.includes('禄忌交战')));
+
+  // 4. 同一来源方 >=2 路聚焦/生年化忌同入对方同一宫位 -> 记“跨盘叠忌”，无缓解时判“叠忌承压”
+  const crossStackedJi = buildZiweiSynastryFlyingBalance(mkNatal() as any, mkNatal() as any, 'marriage', {
+    paths: [
+      { sourcePerson: 'person1', sourcePalace: '夫妻', targetPerson: 'person2', targetPalace: '夫妻', targetBranch: '辰', targetBody: false, star: '太阳', mutagen: '忌' },
+      { sourcePerson: 'person1', sourcePalace: '福德', targetPerson: 'person2', targetPalace: '夫妻', targetBranch: '辰', targetBody: false, star: '巨门', mutagen: '忌' },
+    ],
+  } as any, [] as any);
+  assert.equal(crossStackedJi.jiModulations.length, 2);
+  for (const item of crossStackedJi.jiModulations) {
+    assert.equal(item.status, '叠忌承压');
+    assert.ok(item.aggravationFactors?.some((f) => f.includes('跨盘叠忌')));
+  }
 });

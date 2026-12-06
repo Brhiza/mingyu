@@ -1,6 +1,7 @@
+import { LIUCHONG_MAP, SANXING_MAP, TIAN_GAN_HE } from '../ganzhi-foundation';
+import { getYiMa } from '../shared/shensha-tables';
 import { DAY_STEM_RESIDENCE_MAP } from './plate';
-import { getYiMa, GANZHI_RELATION_TABLES } from './relations';
-import { getDirectKeCandidates, isBazhuanDay, isYangStem, resolveKeCandidates, shiftBranch, type IndexedTransmissionContext } from './lesson-candidates';
+import { getDirectKeCandidates, isBazhuanDay, isYangStem, resolveKeCandidates, shiftBranch, type IndexedTransmissionContext, type TaggedTransmissionResult } from './lesson-candidates';
 import type { InitialTransmissionResult } from './lessons';
 import type { LiurenLesson, LiurenPlateItem } from './types';
 
@@ -11,7 +12,7 @@ export function isFuyinPlate(plate: LiurenPlateItem[]) {
 export function isFanyinPlate(plate: LiurenPlateItem[]) {
   return (
     plate.length === 12 &&
-    plate.every((item) => GANZHI_RELATION_TABLES.LIUCHONG_MAP[item.under] === item.branch)
+    plate.every((item) => (LIUCHONG_MAP as Record<string, string>)[item.under] === item.branch)
   );
 }
 
@@ -33,7 +34,7 @@ function isThreeLessonPattern(lessons: LiurenLesson[], dayStemResidence: string)
 }
 
 function getPunishment(branch: string) {
-  const punishment = GANZHI_RELATION_TABLES.SANXING_MAP[branch];
+  const punishment = (SANXING_MAP as Record<string, string>)[branch];
   if (!punishment) {
     throw new Error(`地支 ${branch} 的三刑映射缺失。`);
   }
@@ -51,7 +52,7 @@ function buildFuyinBranches(initial: string, yiKeUpper: string, sanKeUpper: stri
   let final = getPunishment(middle);
   // 中传再次自刑，或子卯互刑回传初传（杜传），末传不再论刑而改取中传之冲。
   if (final === middle || final === initial) {
-    const opposite = GANZHI_RELATION_TABLES.LIUCHONG_MAP[middle];
+    const opposite = (LIUCHONG_MAP as Record<string, string>)[middle];
     if (!opposite) {
       throw new Error(`地支 ${middle} 的六冲映射缺失。`);
     }
@@ -118,7 +119,7 @@ export function resolveFanyinTransmission(
 export function resolveSpecialTransmission(
   lessons: LiurenLesson[],
   context: IndexedTransmissionContext,
-): InitialTransmissionResult {
+): TaggedTransmissionResult {
   const yiKeUpper = lessons[0].upper;
   const sanKeUpper = lessons[2].upper;
   const siKeUpper = lessons[3].upper;
@@ -131,6 +132,8 @@ export function resolveSpecialTransmission(
       branches: [initial, yiKeUpper, yiKeUpper],
       rule: '八专法',
       tag: '八专',
+      // 《大六壬探原》以八专三传同支为独足。
+      ...(initial === yiKeUpper ? { subPattern: '独足' as const } : {}),
     };
   }
 
@@ -149,7 +152,7 @@ export function resolveSpecialTransmission(
 
   let initial: string;
   if (isYangDay) {
-    const heStem = GANZHI_RELATION_TABLES.TIAN_GAN_HE[context.dayStem]?.partner;
+    const heStem = (TIAN_GAN_HE as Record<string, { partner: string; wuxing: string }>)[context.dayStem]?.partner;
     if (!heStem) throw new Error(`日干 ${context.dayStem} 的天干五合映射缺失。`);
     const heStemResidence = DAY_STEM_RESIDENCE_MAP[heStem];
     if (!heStemResidence) throw new Error(`合干 ${heStem} 的寄宫映射缺失。`);

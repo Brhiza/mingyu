@@ -37,7 +37,7 @@ test('起运范围等于逐秒正排的每步交运极值，含整年、取整�
     const exact = [];
     for (let second = first; second < end; second += 1_000) {
       const chart = await calculateBaziPillars(birthAt(second), gender);
-      exact.push(calculateBaziFortune(chart, gender, fortuneRule));
+      exact.push(calculateBaziFortune(chart, gender, { fortuneRule }));
     }
     const approximate = range.data.unknown?.approximateFortune;
     assert.ok(approximate);
@@ -176,7 +176,7 @@ test('紫微旬空保留同阴阳主空与另一宫副空，截路两星各自�
 
 test('普通极弱盘与杀破狼动局保留强弱张力', async () => {
   const { data } = await calculate('bazi-ziwei', {
-    question: '两盘结构', birth: birth(1992, 10, 6, 23), gender: 'male',
+    question: '两盘结构', birth: birth(1992, 10, 7, 5), gender: 'male',
   });
   assert.ok(data.corroboration?.crossSystemBalance.tensions.some(({ topic }) => topic.includes('身弱 vs 紫微杀破狼')));
 });

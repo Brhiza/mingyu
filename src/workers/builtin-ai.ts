@@ -1,5 +1,5 @@
 import { BUILTIN_CHAT_MAX_RAW_MESSAGES, BUILTIN_CHAT_REQUEST_BYTES, BuiltinChatSizeError, fitBuiltinChatMessages, type AiMessage } from '../ai';
-import { DomainError } from '../core/domain-error';
+import { DomainError } from '../core/domain-error-base';
 
 export interface BuiltinAiEnvironment {
   AI_BUILTIN_ENABLED?: string;

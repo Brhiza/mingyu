@@ -1,11 +1,7 @@
 import outputTerminology from './output-terminology.json';
 import { joinPromptQuestion, splitPromptQuestion } from '../prompt/prompt-question';
 import type { Method } from '../method-meta';
-import {
-  BAZI_METHODS, CARD_SIGN_METHODS, CHINESE_CARDS_METHODS, FENGSHUI_METHODS, HORARY_METHODS, HUMAN_DESIGN_METHODS,
-  MAYA_METHODS, MULTI_NATAL_METHODS, QIZHENG_METHODS, RUNES_METHODS, SUYAO_METHODS,
-  TRADITIONAL_DIVINATION_METHODS, VEDIC_METHODS, WESTERN_ASTRO_METHODS, ZIWEI_METHODS,
-} from '../method-registry';
+import { getMethodTerminologyGroups, type TerminologyGroup } from './method-capabilities';
 
 export const OUTPUT_LANGUAGE_HEADER = '【Output Language / 输出语言】';
 
@@ -50,26 +46,7 @@ function classifyLanguageBucket(normalized: string): LanguageBucket {
   return 'other';
 }
 
-const baziTerms = (method: Method) => BAZI_METHODS.has(method) || MULTI_NATAL_METHODS.has(method) || method === 'bazi-reverse' || method === 'instant';
-const ziweiTerms = (method: Method) => ZIWEI_METHODS.has(method) || MULTI_NATAL_METHODS.has(method) || method === 'instant' || QIZHENG_METHODS.has(method);
-const westernTerms = (method: Method) => WESTERN_ASTRO_METHODS.has(method) || MULTI_NATAL_METHODS.has(method) || method === 'instant' || HORARY_METHODS.has(method);
-const vedicTerms = (method: Method) => VEDIC_METHODS.has(method);
-const suyaoTerms = (method: Method) => SUYAO_METHODS.has(method);
-const humanDesignTerms = (method: Method) => HUMAN_DESIGN_METHODS.has(method);
-const mayaTerms = (method: Method) => MAYA_METHODS.has(method);
-const runeTerms = (method: Method) => RUNES_METHODS.has(method);
-const traditionalTerms = (method: Method) => TRADITIONAL_DIVINATION_METHODS.has(method) || method === 'qimen-lifetime' || method === 'random-divination' || method === 'zhouyi';
-const cardTerms = (method: Method) => CARD_SIGN_METHODS.has(method) || CHINESE_CARDS_METHODS.has(method) || method === 'number-energy' || method === 'random-divination';
-const fengshuiTerms = (method: Method) => FENGSHUI_METHODS.has(method) || method === 'almanac' || method === 'calendar';
-const westernOrVedicTerms = (method: Method) => westernTerms(method) || vedicTerms(method);
-const modernSystemsTerms = (method: Method) => humanDesignTerms(method) || mayaTerms(method) || runeTerms(method);
-
-const termMethods = {
-  baziTerms, ziweiTerms, westernTerms, vedicTerms, suyaoTerms, humanDesignTerms, mayaTerms,
-  runeTerms, traditionalTerms, fengshuiTerms, cardTerms, westernOrVedicTerms, modernSystemsTerms,
-};
-
-export function buildOutputLanguageDirective(outputLanguage: string | undefined, method: Method): string {
+function buildOutputLanguageDirective(outputLanguage: string | undefined, method: Method): string {
   const normalized = normalizeOutputLanguage(outputLanguage);
   if (!normalized) return '';
   const bucket = classifyLanguageBucket(normalized);
@@ -82,8 +59,9 @@ export function buildOutputLanguageDirective(outputLanguage: string | undefined,
   }
   if (bucket !== 'other') {
     const { lead, guard, fallback, terms } = outputTerminology.languages[bucket];
+    const groups = getMethodTerminologyGroups(method);
     const lines = Object.entries(terms).flatMap(([group, text]) =>
-      termMethods[group as keyof typeof termMethods](method) ? [text] : []);
+      groups.has(group as TerminologyGroup) ? [text] : []);
     return [OUTPUT_LANGUAGE_HEADER, lead.replace('{language}', () => normalized), ...(lines.length ? lines : [fallback]), guard].join('\n');
   }
   return [

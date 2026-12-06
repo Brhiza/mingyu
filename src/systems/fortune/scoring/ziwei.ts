@@ -1,9 +1,17 @@
 import reference from '../data/score-ziwei-reference.json';
 import { scoreZiweiLayerZeroMean, type DimId } from '../calibration';
+import { normalizeZiweiPalaceName } from '../../ziwei/palace-utils';
 import { fillTemplate } from '../../shared/declarative';
 import { recordFactors, type ScoreState, type ScoringInput } from './state';
 
-const palaces = reference.ZIWEI_PALACE_DIM as Record<string, { dim: DimId; scene: string }>;
+const palaces = new Map(
+  Object.entries(reference.ZIWEI_PALACE_DIM as Record<string, { dim: DimId; scene: string }>)
+    .map(([name, profile]) => [normalizeZiweiPalaceName(name), profile]),
+);
+
+function formatZiweiPalaceLabel(palace: string): string {
+  return palace.endsWith('宫') ? palace : `${palace}宫`;
+}
 
 export function scoreZiwei({ scope, ziwei }: ScoringInput, state: ScoreState) {
   if (!ziwei) return;
@@ -14,7 +22,7 @@ export function scoreZiwei({ scope, ziwei }: ScoringInput, state: ScoreState) {
     : scope === 'monthly' ? ziwei.yearlyMutagens : [];
   const parentLuPalaces = new Set<string>(), parentJiPalaces = new Set<string>();
   for (const { mutagen, targetPalace } of parents) {
-    const palace = targetPalace.replace(/宫$/u, '');
+    const palace = normalizeZiweiPalaceName(targetPalace);
     if (mutagen === '禄' || mutagen === '权') parentLuPalaces.add(palace);
     if (mutagen === '忌') parentJiPalaces.add(palace);
   }
@@ -22,30 +30,42 @@ export function scoreZiwei({ scope, ziwei }: ScoringInput, state: ScoreState) {
   state.totalDelta += result.delta;
   activeSigmas.push(scope === 'daily' ? 4.2 : scope === 'monthly' ? 3.8 : 3.5);
   if (activePalace) {
-    const profile = palaces[activePalace];
-    if (profile) {
-      pushDimPolar({ [profile.dim]: 2.5 }, 0.85);
-      addDimReason(profile.dim, 3, `生活重心集中在${profile.scene}`, `优先打理好${profile.scene}`);
-    }
+    const activeLabel = formatZiweiPalaceLabel(activePalace);
+    const profile = palaces.get(normalizeZiweiPalaceName(activePalace));
     const score = result.palaceScore;
-    addFactor(`紫微${scopeName}叠入本命「${activePalace}宫」`, score, score > 0 ? 'positive' : score < 0 ? 'caution' : 'neutral',
-      profile ? `当前阶段精力与事件主要围绕「${profile.scene}」展开。` : `流运宫位锚定在本命${activePalace}宫。`);
+    if (profile) {
+      const dimDelta = score < 0 ? -2.5 : 2.5;
+      pushDimPolar({ [profile.dim]: dimDelta }, 0.85);
+      addDimReason(
+        profile.dim,
+        3,
+        score < 0 ? `${profile.scene}方面易有耗神或变量` : `生活重心集中在${profile.scene}`,
+        score < 0 ? `留意${profile.scene}边界并预留缓冲` : `优先打理好${profile.scene}`,
+      );
+    }
+    addFactor(`紫微${scopeName}叠入本命「${activeLabel}」`, score, score > 0 ? 'positive' : score < 0 ? 'caution' : 'neutral',
+      profile ? `当前阶段精力与事件主要围绕「${profile.scene}」展开。` : `流运宫位锚定在本命${activeLabel}。`);
   }
   for (const { mutagen, star, targetPalace: palace, impact, isResonanceJi, isResonanceLu } of result.mutagenDetails) {
     if (!Object.hasOwn(reference.mutagenRules, mutagen)) continue;
     const rule = reference.mutagenRules[mutagen as keyof typeof reference.mutagenRules];
-    const profile = palaces[palace], dim = profile?.dim ?? (mutagen === '忌' ? 'decision' : undefined);
-    const values = { palace, scene: profile?.scene ?? `${palace}事务` };
+    const palaceLabel = formatZiweiPalaceLabel(palace);
+    const profile = palaces.get(normalizeZiweiPalaceName(palace));
+    const dim = profile?.dim ?? (mutagen === '忌' ? 'decision' : undefined);
+    const values = { palace: palaceLabel, scene: profile?.scene ?? `${palaceLabel}事务` };
     if (dim) {
-      pushDimPolar({ [dim]: isResonanceJi ? -6.5 : rule.dimScore, ...rule.extra }, rule.weight);
+      const dims: Partial<Record<DimId, number>> = { ...rule.extra };
+      dims[dim] = (dims[dim] ?? 0) + (isResonanceJi ? -6.5 : rule.dimScore);
+      pushDimPolar(dims, rule.weight);
       addDimReason(dim, isResonanceJi ? 8 : rule.reasonWeight, fillTemplate(rule.reason, values), fillTemplate(rule.tip, values));
     }
     if (mutagen === '禄') keywords.add(`化禄入${palace}`);
-    if (mutagen === '忌') keywords.add(`留意${palace}宫`);
+    if (mutagen === '忌') keywords.add(`留意${palaceLabel}`);
     const suffix = (mutagen === '禄' && isResonanceLu) || isResonanceJi ? rule.suffix : '';
-    const sentiment = mutagen === '禄' ? impact >= 0 ? 'positive' : 'neutral'
-      : impact < 0 ? 'caution' : impact > 0 && mutagen !== '忌' ? 'positive' : 'neutral';
-    addFactor(`紫微${scopeName}${star}化${mutagen}入「${palace}宫」${suffix}`,
+    const sentiment = mutagen === '忌'
+      ? (impact < 0 ? 'caution' : 'neutral')
+      : (impact > 0 ? 'positive' : 'neutral');
+    addFactor(`紫微${scopeName}${star}化${mutagen}入「${palaceLabel}」${suffix}`,
       Math.round(impact * 10) / 10, sentiment, fillTemplate(rule.detail, values));
   }
 }

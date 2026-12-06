@@ -6,5 +6,5 @@
   "effects": {"void":{"dims":{"decision":-4,"wealth":-3,"health":1},"weight":0.8,"reasons":[["decision",6,"承诺与推进容易出现虚空落差，先见实锤再定","签字或付款前核实交付节点"]]}},
   "scope": {"daily":{"door":1,"relation":0.6,"god":0.8,"stem":0.9,"palace":0.85,"pattern":0.8,"patternMean":-4.5,"sigma":5.5,"doorDimensions":1,"stemLabel":"日干"},"monthly":{"door":0.3,"relation":1,"god":0.9,"stem":1.1,"palace":1,"pattern":0.95,"patternMean":-3,"sigma":4.5,"doorDimensions":0.55,"stemLabel":"月干"},"yearly":{"door":0.15,"relation":1.1,"god":1,"stem":1.25,"palace":1.05,"pattern":1,"patternMean":-2.5,"sigma":4,"doorDimensions":0.55,"stemLabel":"年干"}},
   "stemPalace": {"有利":{"ordinary":4.2,"blocked":3.4,"detail":"{stem}所临宫位星门得助，主线状态有依托。"},"风险":{"ordinary":-0.6,"blocked":-1.1,"detail":"{stem}落宫承压或遇阻，重要出手前宜多一道复核。"},"关注":{"ordinary":1.3,"blocked":1.3,"detail":""}},
-  "pattern": {"favorable":{"label":"奇门格局偏向有利（代表：{name}）","detail":"奇门全盘吉格密度高于警示格，关键节点顺水推进更有把握。"},"caution":{"label":"奇门盘面存警示格（代表：{name}）","detail":"奇门盘面警示格偏多，重要动作宜缩小试错范围、多一道复核。"},"legacyGood":{"label":"奇门吉格「{name}」","detail":"奇门盘面形成有利格局组合，关键节点顺水推进更有把握。"},"legacyBad":{"label":"奇门警示格「{name}」","detail":"奇门盘面出现阻力格局，重要动作宜缩小试错范围、多一道复核。"}}
+  "pattern": {"favorable":{"label":"奇门格局偏向有利（代表：{name}）","detail":"奇门全盘吉格密度高于警示格，关键节点顺水推进更有把握。"},"caution":{"label":"奇门盘面存警示格（代表：{name}）","detail":"奇门盘面警示格偏多，重要动作宜缩小试错范围、多一道复核。"}}
 }

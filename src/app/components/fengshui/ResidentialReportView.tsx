@@ -65,7 +65,8 @@ export function ResidentialReportView({ store, activeProfile, snapshot, facingDe
   const [showMonthlyTable, setShowMonthlyTable] = React.useState(false);
   const [showProBoard, setShowProBoard] = React.useState(false);
 
-  const { flowYear, roomPlacements, residents } = activeProfile;
+  const { roomPlacements, residents } = activeProfile;
+  const flowYear = snapshot.rawResidentialResult.data.xuankong?.flow?.year.year ?? activeProfile.flowYear;
   const annual = React.useMemo(() => computeAnnualFengShuiSha(flowYear), [flowYear]);
   const plain = React.useMemo(() => buildPlainLayoutSummary(snapshot, annual), [snapshot, annual]);
   const diagnoses = React.useMemo(() => evaluateRoomPlacements(roomPlacements, snapshot), [roomPlacements, snapshot]);

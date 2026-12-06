@@ -1,15 +1,6 @@
 import topics from './liuren/template-topics.json';
 import type { LiurenTemplateData, LiurenTemplateType } from './liuren-template-types';
 
-const patternHints: Record<string, string> = {
-  伏吟: '传态伏吟：旧因反复。', 反吟: '传态反吟：冲动与反复并存。',
-  回环: '传态回环：问题会回到原点。', 递传: '传态递传：按阶段推进。',
-};
-
-export function getLiurenPatternHint(pattern?: LiurenTemplateData['transmissionPattern']) {
-  return pattern && Object.hasOwn(patternHints, pattern) ? patternHints[pattern] : '传态未标注。';
-}
-
 function formatGodLocations(data: LiurenTemplateData, god: string) {
   const plate = data.heavenlyPlate.filter((item) => item.god === god).map((item) => `天盘${item.branch}下临地盘${item.under}`);
   const lessons = data.fourLessons.filter((item) => item.god === god).map((item) =>

@@ -1,20 +1,19 @@
 // Initialize the same Zod entry point used by the MCP SDK before its schemas.
-import { z } from 'zod/v4';
+import { z as _zodV4 } from 'zod/v4';
+import { createCalculateRequest, methodIds, type Method } from './schemas/index';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { isJSONRPCNotification, isJSONRPCRequest, SUPPORTED_PROTOCOL_VERSIONS } from '@modelcontextprotocol/sdk/types.js';
-import { calculate, inputSchemas, type Method } from './core';
-import { remoteResponseContext } from './calculate';
-import { checkRemoteMcpRequestStructure, createServer, enabledInputSchema, enabledMethods, type McpServerMode } from './mcp';
+void _zodV4;
+import { checkRemoteMcpRequestStructure, createServer, type McpServerMode } from './mcp';
+import { enabledMethods } from './core/enabled-methods';
 import { getPromptCatalog } from './catalog';
-import { createCalculateRequest, createRepromptRequest, methodIds } from './schemas/index';
-import { checkRemoteJsonPrefix, checkRemoteJsonStructure, RemoteInputStructureError } from './lib/json-bounds';
 import {
-  prepareRemoteCalculationInput, checkRemoteRepromptBudget, remoteCalculationContext, REMOTE_COMPACT_BYTES,
+  checkRemoteJsonPrefix, checkRemoteJsonStructure, RemoteInputStructureError,
 } from './core/worker-budget';
-import { readStreamWithLimit, toCompactResult, type CompactableCalculationResult } from './core/compact';
+import { readStreamWithLimit } from './core/compact';
 import { DomainError, formatDomainErrorBody, unsupportedMethod } from './core/domain-error';
-import { prepareReprompt, repromptPrepared } from './reprompt';
-import { BUILTIN_CHAT_REQUEST_BYTES, BuiltinChatSizeError } from './ai';
+import { executeCalculate, executeReprompt, getMethodJsonSchema, getRepromptJsonSchema } from './core/service';
+import { BUILTIN_CHAT_REQUEST_BYTES } from './ai';
 import { handleBuiltinAi, isBuiltinAiConfigured, parseHttpOrigin, type BuiltinAiEnvironment } from './workers/builtin-ai';
 import { assetContext } from './data/loaders/worker-assets';
 import { APP_VERSION } from './app-version';
@@ -110,31 +109,19 @@ async function readJsonBody(request: Request, checkStructure = false): Promise<u
   catch { throw new InvalidJsonError('请求体须为有效 JSON。'); }
 }
 
-function readApiJsonBody(request: Request, { allowOriginlessLegacy = false, checkStructure = false } = {}): Promise<unknown> {
+function isAllowedJsonMediaType(request: Request, { allowSameOrigin = false } = {}) {
   const mediaType = request.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
-  if (mediaType !== 'application/json') {
-    const origin = request.headers.get('origin');
-    // Older direct clients send JSON strings with the Fetch default text/plain type.
-    const legacyJson = (mediaType === undefined || mediaType === 'text/plain')
-      && !request.headers.has('sec-fetch-site')
-      && (origin === new URL(request.url).origin || (allowOriginlessLegacy && origin === null));
-    if (!legacyJson) {
-      throw new DomainError('INPUT_VALIDATION_ERROR', '请求必须使用 Content-Type: application/json。', { status: 415 });
-    }
-  }
-  return readJsonBody(request, checkStructure);
+  if (mediaType === 'application/json') return true;
+  if ((mediaType !== undefined && mediaType !== 'text/plain') || request.headers.has('sec-fetch-site')) return false;
+  if (!allowSameOrigin) return true;
+  return request.headers.get('origin') === new URL(request.url).origin;
 }
 
-// 方法 schema 不随请求或部署配置变化；只缓存实际请求过的项。
-function generateMethodSchema(method: Method) { return z.toJSONSchema(inputSchemas[method]); }
-const methodSchemaCache = new Map<Method, ReturnType<typeof generateMethodSchema>>();
-function methodSchema(method: Method, enabled: readonly Method[]) {
-  if (method === 'random-divination') return z.toJSONSchema(enabledInputSchema(method, enabled));
-  const cached = methodSchemaCache.get(method);
-  if (cached) return cached;
-  const value = generateMethodSchema(method);
-  methodSchemaCache.set(method, value);
-  return value;
+function readApiJsonBody(request: Request, { checkStructure = false } = {}): Promise<unknown> {
+  if (!isAllowedJsonMediaType(request, { allowSameOrigin: true })) {
+    throw new DomainError('INPUT_VALIDATION_ERROR', '请求必须使用 Content-Type: application/json。', { status: 415 });
+  }
+  return readJsonBody(request, checkStructure);
 }
 
 // Optional shared bearer credential for deployments that do not want public API access.
@@ -176,8 +163,7 @@ function resolveMcpMode(url: URL, env: Env): McpServerMode {
 }
 
 function calculationError(error: unknown, headers?: HeadersInit): Response {
-  const body = formatDomainErrorBody(error instanceof BuiltinChatSizeError
-    ? new DomainError('PAYLOAD_TOO_LARGE', error.message) : error, { legacyInputPath: 'input' });
+  const body = formatDomainErrorBody(error);
   return apiJson(body, body.status, headers);
 }
 
@@ -260,29 +246,34 @@ async function handleApiRequest(
         return apiJson({ methods: getPromptCatalog(selected) }, 200, readonlyCacheHeaders(env));
       }
       return apiJson({
-        methods: Object.fromEntries(selected.map((method) => [method, methodSchema(method, enabled)])),
-        reprompt: z.toJSONSchema(createRepromptRequest(selected)),
+        methods: Object.fromEntries(selected.map((method) => [method, getMethodJsonSchema(method, enabled)])),
+        reprompt: getRepromptJsonSchema(selected),
       }, 200, readonlyCacheHeaders(env));
     }
     if (url.pathname === '/api/calculate') {
-      const body = await readApiJsonBody(request, { allowOriginlessLegacy: true, checkStructure: true });
+      const body = await readApiJsonBody(request, { checkStructure: true });
       checkRemoteJsonStructure(body);
       const { method, input, responseMode, outputLanguage } = calculateRequest.parse(body);
-      if (!enabled.includes(method)) throw unsupportedMethod();
-      const effectiveInput = outputLanguage !== undefined && input.outputLanguage === undefined ? { ...input, outputLanguage } : input;
-      const parsed = prepareRemoteCalculationInput(method, effectiveInput, enabledInputSchema(method, enabled).parse, responseMode);
-      const context = remoteCalculationContext(method, remoteResponseContext({ ...assetContext(env, ctx), enabledMethods: enabled }));
-      const result = await calculate(method, parsed, context) as CompactableCalculationResult;
-      return apiJson(responseMode === 'compact' ? await toCompactResult(result, REMOTE_COMPACT_BYTES, context) : result, 200);
+      return apiJson(await executeCalculate({
+        method,
+        input,
+        responseMode,
+        outputLanguage,
+        enabled,
+        context: assetContext(env, ctx),
+        remote: true,
+        normalize: false,
+      }), 200);
     }
     if (url.pathname === '/api/prompt') {
-      const requestBody = await readApiJsonBody(request, { allowOriginlessLegacy: true, checkStructure: true });
+      const requestBody = await readApiJsonBody(request, { checkStructure: true });
       checkRemoteJsonStructure(requestBody, ['result']);
-      const runtime = { ...assetContext(env, ctx), enabledMethods: enabled };
-      const body = await prepareReprompt(requestBody, enabled, { context: runtime, remote: true });
-      checkRemoteRepromptBudget(body.method, body.result.data, body.prompt ?? body.result.promptOptions);
-      const context = remoteCalculationContext(body.method, runtime);
-      return apiJson(await repromptPrepared(body, context), 200);
+      return apiJson(await executeReprompt({
+        request: requestBody,
+        enabled,
+        context: assetContext(env, ctx),
+        remote: true,
+      }), 200);
     }
   } catch (error) {
     return calculationError(error);
@@ -306,9 +297,7 @@ async function handleApiRequest(
     let parsedBody: unknown;
     if (request.method === 'POST') {
       try {
-        const mediaType = request.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
-        const legacyUnmarked = (mediaType === undefined || mediaType === 'text/plain') && !request.headers.has('sec-fetch-site');
-        if (mediaType !== 'application/json' && !legacyUnmarked) {
+        if (!isAllowedJsonMediaType(request)) {
           return rpcError(415, -32000, 'Unsupported Media Type: Content-Type must be application/json.');
         }
         parsedBody = await readJsonBody(request, true);
@@ -336,7 +325,7 @@ async function handleApiRequest(
       }
     }
     const mode = resolveMcpMode(url, env);
-    const server = createServer(enabled, remoteResponseContext(assetContext(env, ctx)), { mode, remote: true });
+    const server = createServer(enabled, assetContext(env, ctx), { mode, remote: true });
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     try {
       await server.connect(transport);

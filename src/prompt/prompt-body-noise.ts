@@ -10,7 +10,8 @@ function replaceText(text: string, rules: ReadonlyArray<readonly [RegExp, string
   return text;
 }
 
-export const CLASSICS_DROP_HEADERS = new Set(bodyNoise.classicsHeaders);
+export const CLASSICS_HEADERS: readonly string[] = bodyNoise.classicsHeaders;
+export const CLASSICS_DROP_HEADERS = new Set(CLASSICS_HEADERS);
 
 export function replaceIsoTimestamps(text: string): string {
   return replaceText(text, replacements.isoTimestamps);
@@ -49,10 +50,16 @@ function cleanBirthClockNoise(body: string, heading = false): string {
   out = out.replace(/[；;，,]?\s*时辰索引\s*\d+/g, '');
   const localClockLabel = /出生当地(?:公历)?钟表[：:]/g;
   if (!heading) out = out.replace(localClockLabel, '出生时间：');
-  // The heading uses a separator before the normalized birth time.
-  out = out.replace(/出生地钟表\s*(\d{4}-\d{2}-\d{2}\s*\d{2}:\d{2}(?::\d{2})?)[，,]?\s*排盘钟表\s*\1/g, heading ? '；出生时间：$1' : '出生时间：$1');
+  // The heading uses a separator before the normalized birth time without leaving trailing commas.
+  out = out.replace(
+    heading
+      ? /[，,；;\s]*出生地钟表\s*(\d{4}-\d{2}-\d{2}\s*\d{2}:\d{2}(?::\d{2})?)[，,]?\s*排盘钟表\s*\1/g
+      : /出生地钟表\s*(\d{4}-\d{2}-\d{2}\s*\d{2}:\d{2}(?::\d{2})?)[，,]?\s*排盘钟表\s*\1/g,
+    heading ? '；出生时间：$1' : '出生时间：$1',
+  );
   if (heading) out = out.replace(localClockLabel, '出生时间：');
   out = out.replace(/日时依据[：:]\s*当地民用时间/g, '');
+  out = out.replace(/\bUTC(\d{1,2})\b/g, 'UTC+$1');
   return out;
 }
 

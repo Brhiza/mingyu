@@ -1,6 +1,5 @@
 import referenceData from './data/timing-data.json';
-import { BRANCH_WUXING, EARTHLY_BRANCHES, isKe, isSheng } from '../ganzhi-foundation';
-import { trigrams } from './trigrams';
+import { BRANCH_WUXING, EARTHLY_BRANCHES, HEAVENLY_STEMS, STEM_WUXING, isKe, isSheng } from '../ganzhi-foundation';
 
 /** 动爻、体用与月令只给相对触发条件，不换算固定日期。 */
 export function estimateYingQiText(params: {
@@ -35,8 +34,6 @@ export function estimateYingQiText(params: {
 }
 
 type Trigram = { name: string; element: string };
-const xiantianNumbers = Object.fromEntries(Object.entries(trigrams).map(([number, gua]) => [gua.name, Number(number)]));
-
 export function estimateYingQi(params: Parameters<typeof estimateYingQiText>[0] & {
   ti: Trigram;
   yong: Trigram;
@@ -46,13 +43,18 @@ export function estimateYingQi(params: Parameters<typeof estimateYingQiText>[0] 
   interYong: Trigram;
   directionTiming?: { totalWithTime: number; timeZhiIndex: number };
 }) {
-  const { ti, yong, changedTi, changedYong, interTi, interYong, movingYaoIndex, directionTiming } = params;
+  const { ti, yong, changedTi, changedYong, interTi, interYong, directionTiming } = params;
   const scale = '动事先验较近的时日，静事先验较远的月度；实际单位按事项期限核验';
-  const base = directionTiming?.totalWithTime ?? xiantianNumbers[ti.name] + xiantianNumbers[yong.name] + movingYaoIndex;
-  const numberTrigger = directionTiming
-    ? { kind: '方位数基数' as const, base, scale, timeZhiIndex: directionTiming.timeZhiIndex,
-        condition: `物象卦数、方位卦数加时支序${directionTiming.timeZhiIndex}得${base}。${scale}` }
-    : { kind: '先天数基数' as const, base, scale, condition: `${ti.name}${yong.name}先天卦数加动爻位得${base}。${scale}` };
+  // 《梅花易数·先天后天论》：先天取卦气，后天方位用卦数加时数。
+  const methodTriggers = directionTiming
+    ? [{ kind: '方位数基数' as const, base: directionTiming.totalWithTime, scale, timeZhiIndex: directionTiming.timeZhiIndex,
+        condition: `物象卦数、方位卦数加时支序${directionTiming.timeZhiIndex}得${directionTiming.totalWithTime}。${scale}` }]
+    : [...new Map([ti, yong, changedYong].map((gua) => [gua.name, gua])).values()].map(({ name, element }) => {
+      const stems = HEAVENLY_STEMS.filter((stem) => STEM_WUXING[stem] === element);
+      const branches = EARTHLY_BRANCHES.filter((branch) => BRANCH_WUXING[branch] === element);
+      return { kind: '先天卦气' as const, trigram: name, elements: [element], stems, branches,
+        condition: `${name}卦${element}气，可观察${stems.join('、')}干或${branches.join('、')}支值临之时` };
+    });
   const windows = ([['主卦', ti, yong], ['变卦', changedTi, changedYong]] as const).flatMap(([stage, body, use]) => {
     const window = (kind: '用卦当令' | '制克护体', elements: readonly string[]) => {
       const branches = EARTHLY_BRANCHES.filter((branch) => elements.includes(BRANCH_WUXING[branch]));
@@ -69,7 +71,7 @@ export function estimateYingQi(params: Parameters<typeof estimateYingQiText>[0] 
   return {
     description: estimateYingQiText(params),
     candidateTriggers: [
-      numberTrigger,
+      ...methodTriggers,
       ...windows,
       { kind: '互卦转折' as const, elements: interElements, condition: '体互' + interTi.name + '、用互' + interYong.name
         + (interPressure ? '见克泄，观察中程约束是否解除或投入是否下降' : '观察中程配合、资源或外部条件是否实际接续') },

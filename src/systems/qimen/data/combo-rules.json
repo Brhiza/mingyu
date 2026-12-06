@@ -26,7 +26,7 @@
   "hostGuest": {"key":"{0}:{1}","name":"{2}宫主客","summary":"{3}与落宫形成主客取向：{4}。宫为主，{2}为客；此为兵事主客强弱参考，不作通用吉凶评分。"},
   "starDoorHostGuestInjury": {"key":"starDoorHostGuestInjury:{0}","name":"星门主客互伤","summary":"同宫星门与宫形成一克一生：{1}。宫为主，星门为客；合“一克一生，主客互伤”，偏兵事主客冲突参考，不作通用吉凶评分。"},
   "boardDescription": {"key":"{0}:{1}","name":"{2}","summary":"{3}{4}。{5}"},
-  "doorSeasonQi": {"key":"doorSeasonQi:{0}:{1}","name":"八门余气","summary":"{2}，八门余气为：{3}。合“当时者为旺，我生者为相，我克者为休，克我者为囚，生我者为废”；偏用门旺衰和兵事进退参考，不作通用吉凶评分。"},
+  "doorSeasonQi": {"key":"doorSeasonQi:{0}:{1}","name":"八门余气","summary":"{2}，八门余气为：{3}。按五行月令“当令为旺，令生为相，生令为休，克令为囚，令克为死”核验；偏用门旺衰和兵事进退参考，不作通用吉凶评分。"},
   "zhiFuOpenClose": {"key":"zhiFuOpenClose:{0}","name":"值符开通闭塞","summary":"值符星{1}落{2}，符临{0}宫为{3}；{4}。此为《奇门宝鉴御定》开合时机参考，不作通用吉凶评分。","sources":["值符星{1}落{2}","{0}宫：{3}"]},
   "sanShengDi": {"key":"sanShengDi","name":"三胜地","summary":"值符星落{0}、九天在{1}、生门在{2}，为三胜所取之地，可作为争取主动与择方参考。","tone":"super-good","sources":["值符星{3}落{0}","九天在{1}","生门在{2}"]},
   "tianYiJiChong": {"key":"tianYiJiChong","name":"天乙击冲","summary":"值符星{0}落{1}为天乙宫，兵事宜居其方、击其对冲{2}；此为坐击取向参考，不作通用吉凶评分。","sources":["天乙宫：{1}","对冲：{2}"]},

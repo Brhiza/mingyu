@@ -530,3 +530,15 @@ test("八字时辰与未知时辰输出区间参考大运，React 盘面显示�
   const ziwei = await renderBoard(ZiweiBoard, { method: 'ziwei', data: shichenZiwei.data, result: shichenZiwei });
   assert.ok((ziwei.match(/role="tab"/g)?.length ?? 0) >= 2);
 });
+
+test('nobleman-day-night 对海外经度按当地经度时区切分日窗而非写死东八区', async () => {
+  const { createNoblemanSunlight } = await import('../../src/systems/nobleman-day-night');
+  const readNy = createNoblemanSunlight({ dayNightMode: 'sunrise-sunset', latitude: 40.7128, longitude: -74.006 });
+  const nyResult = readNy(Date.parse('2026-06-15T16:00:00Z'));
+  assert.equal(nyResult.window.startUtcMs, Date.parse('2026-06-15T05:00:00Z'));
+  assert.equal(nyResult.daylight, true);
+  const readDefault = createNoblemanSunlight({ dayNightMode: 'sunrise-sunset' });
+  const bjResult = readDefault(Date.parse('2026-06-15T04:00:00Z'));
+  assert.equal(bjResult.window.startUtcMs, Date.parse('2026-06-14T16:00:00Z'));
+  assert.equal(bjResult.daylight, true);
+});

@@ -5,7 +5,9 @@ import { isQimenLifetimeStageActive, locateQimenLifetimeStage } from './qimen/li
 import { evaluateQimenStagePalaceFacts } from './qimen/lifetime/palace-facts';
 import type { z } from 'zod';
 import type { qimenLifetimeInput } from '../schemas/index';
-import { sameJsonValue } from '../core/json-value';
+import { inputError } from '../core/domain-error-base';
+import { assertSavedSnapshotMatch, snapshotTampered } from '../core/snapshot-verify';
+import type { PromptMeta } from '../prompt/prompt-meta';
 import { calculateLifetime, resolveLifetimeBirth, type LifetimeInput } from './qimen/lifetime/chart';
 import { lifetimeCivilMonthRange, resolveLifetimeFlowYear, splitLifetimeFlowYears } from './qimen/lifetime/dynamic';
 import { formatQimenPatternRelations } from './qimen/patterns';
@@ -17,7 +19,7 @@ import reference from './qimen-reference.json';
 import { buildMethodSituationDigest } from './situation-digest';
 import { inferFortuneScope } from '../router-model/fortune-scope';
 import { getYearSixtyCycle, isKe } from './ganzhi-foundation';
-import { getHistoricalTimezoneOffsetAt } from './shared/civil-time';
+import { getHistoricalTimezoneOffsetAt, parseIsoTimestamp } from './shared/civil-time';
 import { generateQimen } from './qimen/chart';
 import { buildDecadalLifetimeStages } from './qimen/lifetime/decadal';
 import { getDunJiaStem } from './qimen/layout';
@@ -55,7 +57,7 @@ function buildCompactQimenFortuneBlock(
 ): string {
   if (!stages.length || !data.baseChart.jiuGongGe.length) return '';
 
-  const parsedNow = Date.parse(now);
+  const parsedNow = parseIsoTimestamp(now);
   const refTs = Number.isFinite(parsedNow) ? parsedNow : Date.now();
   const offset = data.basis.timeZoneId
     ? getHistoricalTimezoneOffsetAt(new Date(refTs), data.basis.timeZoneId)
@@ -166,18 +168,12 @@ function buildCompactQimenFortuneBlock(
   return `【阶段运限与流年落宫（压平精要）】\n阶段：${stageLine}\n流年：${yearLine}`;
 }
 
-function compactStageFact(text: string): string {
-  return text
-    .replace(/^((?:成吉格|逢凶格)「[^」]+」)：.+$/u, '$1')
-    .replace(/，传统(?:门|神|取)象(?:对应|涉及).+$/u, '');
-}
-
 export function renderQimenLifetime(data: Data, question: string, options: Options, now: string, timingMode?: FortuneTimingMode) {
   const evidence = data.baseChart.evidenceAnalysis;
   if (!evidence) throw new Error('终身局缺少本命盘证据。');
   const scope = options?.scope ?? 'full';
   const selectedStage = scope === 'stage' ? data.stages[options!.stageIndex!] : undefined;
-  if (scope === 'stage' && !selectedStage) throw new Error('所选阶段索引超出已有阶段范围。');
+  if (scope === 'stage' && !selectedStage) throw inputError('所选阶段索引超出已有阶段范围。', 'prompt.stageIndex');
   const stages = scope === 'natal' ? [] : selectedStage ? [selectedStage] : data.stages;
   const dynamic = scope === 'natal' ? [] : (data.dynamicFacts ?? []).filter((fact) => !selectedStage || fact.stageIndices.includes(selectedStage.stageIndex));
   const dynamicText = dynamic.map((fact) => {
@@ -199,12 +195,16 @@ export function renderQimenLifetime(data: Data, question: string, options: Optio
         : `${stage.startDateTime.slice(0, 4)}–${stage.endDateTimeExclusive.slice(0, 4)}年`
       : `日期：${stage.calendarStart} 至 ${stage.calendarEnd}（含两端）`;
     const isDecadal = data.basis.stagePolicy.model === 'decadalGanzhi';
-    const supports = isFullDetail
-      ? stage.supportFacts
-      : [...new Set(stage.supportFacts.map(compactStageFact))];
-    const constraints = isFullDetail
-      ? stage.constraintFacts
-      : [...new Set(stage.constraintFacts.map(compactStageFact))];
+    const compactFacts = isFullDetail
+      ? undefined
+      : evaluateQimenStagePalaceFacts(
+          data.baseChart,
+          stage.dominantPalaces.map((p) => p.palace),
+          'ganzhi' in stage && typeof stage.ganzhi === 'string' ? stage.ganzhi : undefined,
+          { compact: true },
+        );
+    const supports = isFullDetail ? stage.supportFacts : compactFacts!.supportFacts;
+    const constraints = isFullDetail ? stage.constraintFacts : compactFacts!.constraintFacts;
     if (!isFullDetail) {
       const assoc = stage.associatedMarkers.join('、') || `主导宫：${stage.dominantPalaces.map((p) => p.name).join('、') || '无'}`;
       return [
@@ -330,6 +330,39 @@ const STAGE_MODEL_NAMES: Record<string, string> = {
   fushiAlternating: '符使交替',
 };
 
+type QimenLifetimePromptMetaData = Pick<QimenLifetimeData, 'birthRange' | 'stages' | 'dynamicFacts'> & {
+  input?: Pick<LifetimeInput, 'birthRange' | 'periodRange'>;
+  candidates?: unknown;
+};
+
+export function buildQimenLifetimePromptMeta(
+  data: QimenLifetimePromptMetaData,
+  input?: Pick<LifetimeInput, 'birthRange' | 'periodRange'>,
+  promptOptions?: { scope?: string },
+  timingMode: FortuneTimingMode = 'auto',
+): PromptMeta {
+  const uncertainTime = Boolean(
+    data.birthRange
+    || input?.birthRange
+    || data.input?.birthRange
+    || ('candidates' in data && Array.isArray(data.candidates)),
+  );
+  const hasTiming = promptOptions?.scope !== 'natal'
+    && timingMode !== 'natal'
+    && Boolean(
+      (Array.isArray(data.stages) && data.stages.length > 0)
+      || data.dynamicFacts
+      || input?.periodRange
+      || data.input?.periodRange,
+    );
+  return {
+    uncertainTime,
+    hasTiming,
+    isPaginated: false,
+    hasExactCrossBalance: false,
+  };
+}
+
 export async function qimenLifetime(input: Input, now: string, options?: FortuneTimingOptions) {
   const { birth, birthRange, name, gender, method, juMethod, topics, stagePolicy, periodRange } = input;
   const data = await calculateLifetime({ birth, birthRange, name, gender, method, juMethod, topics, stagePolicy, periodRange });
@@ -338,14 +371,22 @@ export async function qimenLifetime(input: Input, now: string, options?: Fortune
     : data.basis.localDateTime;
   const modelLabel = STAGE_MODEL_NAMES[data.basis.stagePolicy.model] ?? data.basis.stagePolicy.model;
   const summary = { title: '奇门终身局', tags: [`${data.baseChart.isYangDun ? '阳遁' : '阴遁'}${data.baseChart.juShu}局`, `${data.stages.length} 个阶段`], lines: [`出生时刻：${birthTimeLabel}`, ...(data.birthRange ? [`出生范围候选：第 ${data.birthRange.index + 1}/${data.birthRange.totalSamples} 个整秒`] : []), `阶段模型：${modelLabel}`, periodRange ? `动态范围：${periodRange.startDate} 至 ${periodRange.endDate}` : '可选指定动态扫描日期范围。', ...(data.baseChart.seasonality?.lunarDateWarning ? [data.baseChart.seasonality.lunarDateWarning] : [])] };
-  return { data, summary, prompt: renderQimenLifetime(data, input.question, input.prompt, now, options?.timingMode) };
+  return {
+    data,
+    summary,
+    prompt: renderQimenLifetime(data, input.question, input.prompt, now, options?.timingMode),
+    promptMeta: buildQimenLifetimePromptMeta(data, input, input.prompt, options?.timingMode),
+  };
 }
 
 export async function promptForQimenLifetime(data: unknown, savedInput: LifetimeInput, question: string, options: Options, now: string, timingMode?: FortuneTimingMode) {
   const birth = resolveLifetimeBirth(savedInput).resolved;
   const saved = data as Partial<Data> | null;
-  if (saved?.basis?.birthTimestamp !== birth.utcTimestamp) throw new Error('奇门终身局结果与出生资料和计算规则不一致。');
+  if (saved?.basis?.birthTimestamp !== birth.utcTimestamp) throw snapshotTampered('奇门终身局结果与出生资料和计算规则不一致。');
   const expected = await calculateLifetime(savedInput);
-  if (!sameJsonValue(data, expected)) throw new Error('奇门终身局结果与出生资料和计算规则不一致。');
-  return renderQimenLifetime(expected, question, options, now, timingMode);
+  assertSavedSnapshotMatch(data, expected, '奇门终身局结果与出生资料和计算规则不一致。');
+  return {
+    ...renderQimenLifetime(expected, question, options, now, timingMode),
+    promptMeta: buildQimenLifetimePromptMeta(expected, savedInput, options, timingMode),
+  };
 }

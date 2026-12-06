@@ -2,8 +2,7 @@ import { AiCompletionSizeError } from '../../ai';
 import { createClientId } from '../../lib/client-id';
 import { createStreamFrame } from '../../lib/stream-frame';
 import { toast } from '../../components/ui/toast';
-import type { PersonalCase } from '../../web/workspace/cases-store';
-import { decodePersonalCase, parseJsonArray, PERSONAL_CASES_STORAGE_KEY } from '../../web/workspace/history-codec';
+import { readStoredPersonalCaseAvailability, type PersonalCase } from '../../web/workspace/cases-store';
 import { readStoredAgentSessions, readAttachmentVersion, mergeCompletedAgentTurn, type AgentChatSession, type AgentChatMessage } from '../../web/web-agent-storage';
 import type { RunAgentTurnCallbacks } from '../../web/web-agent';
 import type { readWebAiConfig } from '../../web/web-ai';
@@ -50,23 +49,15 @@ export async function sendAgentMessage(text: string, {
   const selectionRevision = selectionRevisionRef.current;
   const draft = localSession.messages.length === 0 && !persistedSessionIds.current.has(sessionId) ? localSession : undefined;
   let hasPersonalCaseStorage = false;
-  const readStoredPersonalCases = () => {
-    try {
-      const raw = (globalThis.localStorage ?? window.localStorage).getItem(PERSONAL_CASES_STORAGE_KEY);
-      // Once observed, a removed key also revokes access for this turn.
-      hasPersonalCaseStorage ||= raw !== null;
-      return raw;
-    } catch {
-      hasPersonalCaseStorage = true;
-      return null;
-    }
+  const syncPersonalCaseStorage = (caseId?: string) => {
+    const status = readStoredPersonalCaseAvailability(caseId);
+    // Once observed, a removed key also revokes access for this turn.
+    hasPersonalCaseStorage ||= status.hasStorage;
+    return status.available;
   };
   const isCaseAvailable = (caseId: string) => {
-    const raw = readStoredPersonalCases();
-    return !hasPersonalCaseStorage || !!parseJsonArray(raw)?.some((row) => {
-      const record = decodePersonalCase(row);
-      return record?.id === caseId && record.year && record.month && record.day;
-    });
+    const available = syncPersonalCaseStorage(caseId);
+    return !hasPersonalCaseStorage || available;
   };
   const nowIso = new Date().toISOString();
   const turnId = createClientId();
@@ -138,7 +129,7 @@ export async function sendAgentMessage(text: string, {
 
   try {
     const config = readConfig();
-    readStoredPersonalCases();
+    syncPersonalCaseStorage();
     if (draft) pendingDraftSends.current.set(sessionId, abortController);
     let savedStart: boolean;
     try {

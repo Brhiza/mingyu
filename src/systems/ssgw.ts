@@ -1,6 +1,8 @@
 import { isSnapshotTimestamp, makeSnapshotTimeBasis, verifySnapshotTime } from '../prompt/reprompt/snapshot-verifier';
 import { getDivinationTime } from './calendar';
+import { inputError } from '../core/domain-error-base';
 import { sameJsonValue } from '../core/json-value';
+import { snapshotTampered } from '../core/snapshot-verify';
 import type { z } from 'zod';
 import type { ssgwInput } from '../schemas/index';
 import { resolvePromptSelection } from '../prompt/prompt-selection';
@@ -93,7 +95,7 @@ export async function calculateSsgw(
   const sign = method === 'manual'
     ? (Number.isInteger(input.ssgw?.number) ? signs.find((item) => item.id === input.ssgw!.number) : undefined)
     : signs[randomContext(source).integer(signs.length)];
-  if (!sign) throw new Error('签号不在签谱中。');
+  if (!sign) throw inputError('签号不在签谱中。', 'ssgw.number');
   const { timestamp, timeBasis } = makeSnapshotTimeBasis(now, input.divinationTime, '求签时间无效。');
   const data = makeData(sign, signs.length, timestamp, method);
   const analysis = evidence(data);
@@ -114,10 +116,10 @@ export async function promptForSsgw(
 ) {
   const signs = await loadStaticDataset<Sign[]>('ssgw-data', staticDataset);
   const data = (value && typeof value === 'object' ? value : undefined) as (Data & { timeBasis?: unknown }) | undefined;
-  if (!data || !Number.isInteger(data.number) || !isSnapshotTimestamp(data.timestamp) || !['random', 'manual'].includes(data.draw?.method)) throw new Error('灵签结果缺少有效签号或求签方式。');
+  if (!data || !Number.isInteger(data.number) || !isSnapshotTimestamp(data.timestamp) || !['random', 'manual'].includes(data.draw?.method)) throw snapshotTampered('灵签结果缺少有效签号或求签方式。');
   verifySnapshotTime(data.timestamp, data.timeBasis, savedCurrentTime, '灵签求签时间与原计算时间资料不一致。');
   const sign = signs.find((item) => item.id === data.number);
-  if (!sign) throw new Error('签号不在签谱中。');
+  if (!sign) throw snapshotTampered('签号不在签谱中。');
   const canonical = makeData(sign, signs.length, data.timestamp, data.draw.method);
   const details = data.details;
   if (data.title !== canonical.title || data.poem !== canonical.poem || data.story !== canonical.story ||
@@ -125,7 +127,7 @@ export async function promptForSsgw(
       Object.entries(canonical.details).some(([key, value]) => details[key] !== value) ||
       data.draw.poolSize !== canonical.draw.poolSize || data.draw.selectedNumber !== data.number ||
       !sameJsonValue(canonical.ganzhi, data.ganzhi)) {
-    throw new Error('签面、求签记录或时间资料与签号不一致。');
+    throw snapshotTampered('签面、求签记录或时间资料与签号不一致。');
   }
   return buildPrompt({ ...canonical, ganzhi: data.ganzhi }, question, options, now);
 }

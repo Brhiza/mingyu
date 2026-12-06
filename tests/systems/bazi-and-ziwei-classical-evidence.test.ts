@@ -24,6 +24,7 @@ import {
   buildThreeTierMutagenOverlay,
   buildZiweiStructureHighlights,
   formatScopeFlyingHighlights,
+  locateScopeMutagens,
 } from '../../src/systems/ziwei-flying';
 
 const BRANCHES = ['寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥', '子', '丑'] as const;
@@ -257,13 +258,15 @@ test('Wave 1B 紫微算法与古籍修复：财帛宫羊陀夹忌、紫微坐午
     0: { majorStars: [{ name: '太阳', mutagen: '忌' }] },
     6: { majorStars: [{ name: '太阴' }] },
   });
-  const oppOverlay = buildThreeTierMutagenOverlay(mockPalaces, [
+  const opposedPlacements: ReturnType<typeof locateScopeMutagens> = [
     { mutagen: '忌', star: '太阴', targetIndex: 6, natalPalace: '迁移', targetBranch: '申', scopePalace: '大限迁移' },
-  ]);
+  ];
+  const oppOverlay = buildThreeTierMutagenOverlay(mockPalaces, opposedPlacements);
   assert.ok(
     oppOverlay.some((item) => item.label === '对宫双忌对冲'),
     '应检出本命与大限分居对宫的双忌对冲',
   );
+  assert.deepEqual(buildThreeTierMutagenOverlay([...mockPalaces].reverse(), opposedPlacements), oppOverlay);
 
   // 5. buildZiweiStructureHighlights 不再把二吉化夹虚称为「科权禄夹」
   const twoFlankPalaces = makeZiweiPalaces(0, {
@@ -273,6 +276,7 @@ test('Wave 1B 紫微算法与古籍修复：财帛宫羊陀夹忌、紫微坐午
   const highlights = buildZiweiStructureHighlights(twoFlankPalaces);
   assert.doesNotMatch(highlights, /科权禄夹命宫/);
   assert.match(highlights, /权禄夹命宫/);
+  assert.equal(buildZiweiStructureHighlights([...twoFlankPalaces].reverse()), highlights);
 
   // 6. formatScopeFlyingHighlights 保留飞入运限核心宫的引动
   const scopePalaceNames = [

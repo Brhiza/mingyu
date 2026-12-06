@@ -41,7 +41,10 @@ export function formatAge(age?: {
   return `${years ?? 0}岁${months ? `${months}月` : ''}${days ? `${days}天` : ''}`;
 }
 
-export function formatGanzhi(ganzhi?: UnknownRecord, separator = ' ') {
+export function formatGanzhi(
+  ganzhi?: { year?: unknown; month?: unknown; day?: unknown; hour?: unknown },
+  separator = ' ',
+) {
   return joinText([ganzhi?.year, ganzhi?.month, ganzhi?.day, ganzhi?.hour], separator);
 }
 

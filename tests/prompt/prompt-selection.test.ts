@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculate, reprompt } from '../../src/core';
-import catalog from '../../src/prompt/prompt-catalog.json';
+import { PROMPT_CATALOG as catalog } from '../../src/prompt/prompt-catalog';
 
 const now = '2025-01-01T00:00:00Z';
 const cases = {

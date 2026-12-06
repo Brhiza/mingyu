@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { Button } from '../../../components/ui/index';
 import { cn } from '../../../lib/utils';
-import { decodeBaziReverseSource } from '../../../web/workspace/history-codec';
+import { decodeBaziReverseSource } from '../../../web/workspace/case-codec';
 import { applyGlobalRulesToPayload, loadGlobalRules } from '../../../web/web-settings';
 import { runCalculateInBackground } from '../../../workers/calc-runner';
 import {

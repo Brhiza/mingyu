@@ -1,3 +1,4 @@
+import { METHOD_META } from '../method-meta';
 import chartSuggestions from './chart-suggestions.json';
 import { asArray, asNumber, asRecord, type UnknownRecord } from '../lib/record-coerce';
 import { getBeijingYear } from '../systems/shared/fixed-offset-time';
@@ -102,8 +103,16 @@ function synastryFollowUps(method: Method, data: UnknownRecord, currentYear: num
 }
 
 const HECAN_LABELS: Record<string, string> = {
-  bazi: '八字', ziwei: '紫微', astrolabe: '星盘', qizheng: '七政', 'qimen-lifetime': '奇门终身',
-  vedic: '印度占星', suyao: '宿曜占星', 'human-design': '人类图', maya: '玛雅历', bazhai: '八宅',
+  bazi: METHOD_META.bazi.shortLabel,
+  ziwei: METHOD_META.ziwei.shortLabel,
+  astrolabe: METHOD_META.astrolabe.shortLabel,
+  qizheng: METHOD_META.qizheng.shortLabel,
+  'qimen-lifetime': METHOD_META['qimen-lifetime'].homeChart.label,
+  vedic: METHOD_META.vedic.label,
+  suyao: METHOD_META.suyao.label,
+  'human-design': METHOD_META['human-design'].label,
+  maya: METHOD_META.maya.label,
+  bazhai: METHOD_META.bazhai.label,
 };
 const HECAN_FOLLOW_UPS = chartSuggestions.crossSystem as [string[], ChartFollowUpSuggestion][];
 

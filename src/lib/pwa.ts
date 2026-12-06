@@ -1,9 +1,18 @@
-import { createOfflinePackManager } from './offline-pack';
+import { createOfflinePackManager, downloadOfflinePack as rawDownloadOfflinePack } from './offline-pack';
 import { withDeadline } from './abort';
 import { toast } from '../components/ui/toast';
 import { warnDev } from './dev-log';
-export { downloadOfflinePack, fetchOfflineManifest, hasControlledOfflineShell, inspectOfflinePackStatus } from './offline-pack';
-export type { OfflineDownloadProgress, OfflinePackStatus, PwaOfflineAssetItem, PwaOfflineManifest } from '../web/offline-manifest-rules';
+export { fetchOfflineManifest, hasControlledOfflineShell, inspectOfflinePackStatus } from './offline-pack';
+export function downloadOfflinePack(
+  ...args: Parameters<typeof rawDownloadOfflinePack>
+): ReturnType<typeof rawDownloadOfflinePack> {
+  const [manifest, scope, onProgress, options] = args;
+  return rawDownloadOfflinePack(manifest, scope, onProgress, {
+    onQuotaExceeded: () => toast.error('浏览器存储空间已满，离线下载已暂停。'),
+    ...options,
+  });
+}
+export type { OfflineDownloadProgress, OfflinePackStatus, PwaOfflineAssetItem, PwaOfflineManifest } from './offline-manifest-rules';
 export type PwaInstallPlatform = 'standalone' | 'native-prompt' | 'ios-safari' | 'ios-other' | 'in-app' | 'unsupported';
 export type OfflineSyncPhase = 'idle' | 'syncing' | 'ready' | 'paused';
 export interface PwaSnapshot {
@@ -34,9 +43,12 @@ let registration: ServiceWorkerRegistration | undefined;
 let applyingWorker: ServiceWorker | undefined;
 let initialized = false;
 let lastUpdateCheck = Date.now();
-export function shouldAllowAutoOfflineWarm(conn?: NetworkConnectionLike | null, isOnline = online()): boolean {
+export function allowsBackgroundNetwork(conn?: NetworkConnectionLike | null): boolean {
   const effective = conn === undefined ? connection() : conn;
-  return isOnline && !effective?.saveData && !['2g', 'slow-2g'].includes(effective?.effectiveType ?? '');
+  return !effective?.saveData && !['2g', 'slow-2g'].includes(effective?.effectiveType ?? '');
+}
+export function shouldAllowAutoOfflineWarm(conn?: NetworkConnectionLike | null, isOnline = online()): boolean {
+  return isOnline && allowsBackgroundNetwork(conn);
 }
 export function detectPwaInstallPlatform(env?: {
   userAgent?: string; maxTouchPoints?: number; isStandalone?: boolean; hasDeferredPrompt?: boolean;
@@ -186,5 +198,16 @@ export async function getStorageUsageEstimate(): Promise<{ usageBytes: number; q
 }
 const { abortWarmup, prepareOfflinePack, clearOfflinePackCache } = createOfflinePackManager({
   workers, online, standalone, connection, shouldAllowAutoOfflineWarm, updateSnapshot,
+  onQuotaExceeded: () => toast.error('浏览器存储空间已满，离线下载已暂停。'),
 });
 export { prepareOfflinePack, clearOfflinePackCache };
+
+export function subscribeServiceWorkerControllerChange(
+  listener: () => void,
+  target: { navigator?: { serviceWorker?: Pick<EventTarget, 'addEventListener' | 'removeEventListener'> } } = globalThis,
+): () => void {
+  const sw = target.navigator?.serviceWorker;
+  if (!sw) return () => {};
+  sw.addEventListener('controllerchange', listener);
+  return () => sw.removeEventListener('controllerchange', listener);
+}

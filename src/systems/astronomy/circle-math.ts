@@ -16,11 +16,15 @@ export function shortestArcDegrees(a: number, b: number, period = 360): number {
   return Math.abs(signedDegreesDifference(a, b, period));
 }
 
+export function areAntipodal(a: number, b: number, tolerance = 1e-9): boolean {
+  return Math.abs(shortestArcDegrees(a, b) - 180) < tolerance;
+}
+
 /** Midpoint of the shorter arc. For antipodes, take the arc starting at the smaller normalized endpoint. */
-export function antipodalMidpoint(a: number, b: number): number {
+export function antipodalMidpoint(a: number, b: number, antipodalTolerance = 0): number {
   const first = normalizeDegrees(a), second = normalizeDegrees(b);
   const delta = signedDegreesDifference(second, first);
-  return delta === 180 ? Math.min(first, second) + 90 : normalizeDegrees(first + delta / 2);
+  return Math.abs(Math.abs(delta) - 180) <= antipodalTolerance ? Math.min(first, second) + 90 : normalizeDegrees(first + delta / 2);
 }
 
 /** Locate a start-inclusive, end-exclusive interval in a single ordered turn. */

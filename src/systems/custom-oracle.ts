@@ -1,4 +1,5 @@
 import tables from './data/custom-oracle.json';
+import { randomContext } from './random';
 import { shuffleDeck } from './random-divination';
 const CUSTOM_ORACLE_ART_PATH = '/cards/oracle';
 
@@ -88,6 +89,7 @@ export const CUSTOM_ORACLE_CARDS: readonly CustomOracleCardDefinition[] = RAW_CA
 export function drawCustomOracleCards(
   spreadId: CustomOracleSpreadSpec['id'],
   selectedIds?: readonly number[],
+  randomSource?: () => number,
 ): DrawnCustomOracleCard[] {
   if (!Object.hasOwn(CUSTOM_ORACLE_SPREADS, spreadId)) return [];
   const spread = CUSTOM_ORACLE_SPREADS[spreadId];
@@ -100,7 +102,7 @@ export function drawCustomOracleCards(
     return cards.map((card, index) => ({ ...card!, position: spread.positions[index] }));
   }
 
-  const pool = shuffleDeck([...CUSTOM_ORACLE_CARDS], (max) => Math.floor(Math.random() * max));
+  const pool = shuffleDeck([...CUSTOM_ORACLE_CARDS], randomContext(randomSource).integer);
   return spread.positions.map((position, idx) => ({
     ...pool[idx]!,
     position,

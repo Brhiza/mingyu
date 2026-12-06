@@ -260,7 +260,7 @@ test('八字范围按所选规则跨冬至、春节、立春和子时界', async
   assert.match(byDay.data.unknown!.segments[0].monthCommander.rule, /渊海子平/);
 });
 
-test('八字冬至换本命年柱，小运出生瞬时为一岁，大运与流柱共用土行规则', async () => {
+test('八字冬至同步换本命年柱与流年柱，小运出生瞬时为一岁，大运与流柱共用土行规则', async () => {
   const { data } = await calculate('bazi', {
     question, birth: { year: 2024, month: 12, day: 22, clock: clock(12), timezone: 8 },
     gender: 'female', referenceTime: '2024-12-22T12:00:00+08:00', timelineYear: 2024,
@@ -269,7 +269,7 @@ test('八字冬至换本命年柱，小运出生瞬时为一岁，大运与流�
   assert.equal(data.chart!.pillars.year.ganZhi, '乙巳');
   assert.equal(data.fortune!.direction, 'forward');
   const flow = data.located!;
-  assert.equal(flow.year.ganZhi, '甲辰');
+  assert.equal(flow.year.ganZhi, '乙巳');
   assert.equal(flow.smallFortune.nominalAge, 1);
   assert.equal(flow.smallFortune.pillar.ganZhi, '癸未');
   assert.ok('timeline' in data && data.timeline);
@@ -341,15 +341,19 @@ test('奇门全飞值使直落中五，人盘、格局、应期和证据一致',
   })).data;
   const center = await dataAt('2025-02-06T04:00:00Z');
   const palace = center.jiuGongGe.find(({ renPan }) => renPan.door === center.zhiShi)!;
-  assert.equal(center.zhiShi, '死门');
+  assert.equal(center.zhiShi, '中门');
   assert.equal(palace.gong, 5);
   assert.ok(center.patternTags!.some((tag) => tag.includes('符使同宫') && tag.includes('中五宫')));
-  assert.ok(!center.patternTags!.includes('门伏吟'));
+  assert.ok(center.patternTags!.includes('门伏吟'));
   assert.ok(!center.yingQi!.sources.some((source) => source.includes('值使落2宫')));
   const evidence = center.evidenceAnalysis!.calculationEvidenceFacts.find(({ key }) => key === 'qimen:calculation:zhishi')!;
   assert.equal(evidence.result.palace, 5);
   assert.ok((await dataAt('2025-02-04T10:00:00Z')).patternTags!.includes('门伏吟'));
-  assert.ok((await dataAt('2025-07-01T20:00:00Z')).patternTags!.includes('门反吟'));
+  assert.ok(!(await dataAt('2025-07-01T20:00:00Z')).patternTags!.includes('门反吟'));
+  const starOnlyYin = (await calculate('qimen', {
+    question, divinationTime: '2025-07-01T20:00:00Z', qimen: { method: 'feipan', feipanMode: 'star-only' },
+  })).data;
+  assert.ok(starOnlyYin.patternTags!.includes('门反吟'));
 });
 
 test('奇门茅山法按交节秒起算，满五日与十日的首秒切换到下一元', () => {
@@ -375,7 +379,7 @@ test('奇门月相接受本地 1900 与 2200 年合法边缘偏移', async () =>
 
 test('宿曜以月望起例日宿查甘露、金刚峰和罗刹，跳过二十八宿值日索引', async () => {
   for (const [month, day, mansion, tag, weekday] of [
-    [7, 20, '参', '甘露吉祥日', 0],
+    [9, 21, '轸', '甘露吉祥日', 0],
     [2, 15, '亢', '金刚峰日', 6],
     [1, 31, '奎', '罗刹日', 5],
   ] as const) {

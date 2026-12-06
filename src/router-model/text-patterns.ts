@@ -6,6 +6,8 @@ const CHINESE_YEAR = /([一二][零〇一二三四五六七八九]{3})\s*年/g;
 const SHORT_CHINESE_YEAR = /(?<![一二三四五六七八九十零〇\d])([零〇一二三四五六七八九]{2})\s*年/g;
 const CALENDAR_NUMBERS: Record<string, number> = { 正: 1, 冬: 11, 腊: 12 };
 export const PHONE_NUMBER = String.raw`1[3-9]\d{9}`;
+export const PLATE_SRC = String.raw`[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][a-z][·.\s-]?[a-z0-9]{5,6}`;
+export const PLATE_RE = new RegExp(PLATE_SRC, 'i');
 
 export function compilePattern([source, flags]: readonly string[]): RegExp {
   return new RegExp(source, flags);

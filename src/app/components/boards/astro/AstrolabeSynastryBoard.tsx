@@ -2,7 +2,9 @@ import { lazy, Suspense, useState } from 'react';
 import { selectAnnualSyncAspects } from '../../../../systems/astrolabe/annual-sync';
 import { BoardTabs, DetailSection } from '../shared/BoardLayout';
 import { BoardHeader, BoardMetaGrid, BoardShell, type BoardBadgeItem } from '../shared/BoardShell';
-import { asArray, asNumber, asRecord as rec, asString, unwrapBoardData, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
+import type { MethodData } from '../shared/method-types';
+import { asArray, asNumber, asRecord as rec, asString, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
+import { readTypedAstroBoardData } from './board-utils';
 import { PEOPLE, STACK, badge, cardSection, chips, details, names, range, str, subtitle } from '../natal-east/SynastryLayout';
 
 const AstrolabeBoard = lazy(() => import('./AstrolabeBoard').then(({ AstrolabeBoard }) => ({ default: AstrolabeBoard })));
@@ -31,9 +33,13 @@ export function ChartPreview({ method, data }: { method: 'astrolabe' | 'qizheng'
   </Suspense>;
 }
 
-function derivedText(chart?: UnknownRecord) {
-  if (!chart) return;
-  const asc = asString(rec(chart.ascendant)?.sign), points = records(chart.points);
+type AstrolabeSynastryData = MethodData<'astrolabe-synastry'>;
+type AstrolabeDerivedChart = AstrolabeSynastryData['composite'];
+
+function derivedText(chart?: AstrolabeDerivedChart | UnknownRecord | null) {
+  const recChart = rec(chart);
+  if (!recChart) return;
+  const asc = asString(rec(recChart.ascendant)?.sign), points = records(recChart.points);
   return [asc && `升${asc}`, ...['sun', 'moon', 'venus'].map((id, i) => {
     const p = points.find((row) => row.id === id);
     return p && `${'日月金'[i]}${str(p.sign)}${asNumber(p.house) ?? ''}宫`;
@@ -42,9 +48,10 @@ function derivedText(chart?: UnknownRecord) {
 
 const transitText = (p: UnknownRecord) => str(p.transitName) + str(p.label) + str(p.natalName);
 
-export function AstrolabeSynastryBoard({ data, result }: BoardComponentProps) {
-  const raw = unwrapBoardData(data ?? result);
-  if (!raw) return null;
+export function AstrolabeSynastryBoard({ method, data, result }: BoardComponentProps) {
+  const typed = readTypedAstroBoardData<'astrolabe-synastry'>({ method, data, result });
+  const raw = rec(typed);
+  if (!typed || !raw) return null;
   const [first, second] = names(raw), natal = rec(raw.charts), marks = rec(raw.marks);
   const aspects = records(raw.aspects), receptions = records(raw.receptions), overlays = records(raw.overlays);
   const transits = rec(raw.transits), sync = rec(raw.annualSync), years = records(sync?.years);

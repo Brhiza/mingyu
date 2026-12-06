@@ -3,7 +3,7 @@ import test from 'node:test';
 import { calculate, reprompt } from '../../src/core';
 import { calculateSsgw } from '../../src/systems/ssgw';
 import { rollShengbeiResult } from '../../src/app/components/divination/ManualCastStudio';
-import catalog from '../../src/prompt/prompt-catalog.json';
+import { PROMPT_CATALOG as catalog } from '../../src/prompt/prompt-catalog';
 import worker from '../../src/worker';
 
 const currentTime = '2025-01-01T00:00:00Z';

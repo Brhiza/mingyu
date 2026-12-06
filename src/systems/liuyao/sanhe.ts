@@ -10,6 +10,11 @@ const groupByTrigger = new Map(groups.flatMap((entry) => entry.members.map((bran
 export interface LiuyaoSanheEntry {
   position: number;
   branch: string;
+  isVoid?: boolean;
+  isBroken?: boolean;
+  isTomb?: boolean;
+  isExternalTomb?: boolean;
+  dongMuPositions?: readonly number[];
 }
 
 export interface LiuyaoSanheResult {
@@ -18,18 +23,39 @@ export interface LiuyaoSanheResult {
   description: string;
 }
 
-/** 按动爻、暗动爻及其变爻，复算月建或日辰参与的三合三支。 */
-export function getLiuyaoSanheWithTrigger(
-  activeBranches: readonly string[],
-  triggerBranch: string,
-  triggerLabel: '日辰' | '月建',
-): LiuyaoSanheResult | null {
-  const match = groupByTrigger.get(triggerBranch as EarthlyBranch);
-  if (!match) return null;
-  const branches = new Set(activeBranches);
-  const { group, members, required } = match;
-  if (!required.every((branch) => branches.has(branch))) return null;
-  return { group, members: [...members], description: `${triggerLabel}${triggerBranch}与动变爻同见三合${group}三支` };
+function describeFormation(
+  detail: string, ready: string, { group, members }: typeof groups[number],
+  entries: readonly LiuyaoSanheEntry[], minPositions: number, required: readonly string[] = members,
+) {
+  const combinations = required.reduce<LiuyaoSanheEntry[][]>((prefixes, branch) => {
+    const matches = entries.filter((entry) => entry.branch === branch);
+    return prefixes.flatMap((prefix) => matches.map((entry) => [...prefix, entry]));
+  }, [[]]);
+  const pendingSets = combinations
+    .filter((selection) => new Set(selection.map(({ position }) => position)).size >= minPositions)
+    .map((selection) => {
+      const selectionPositions = new Set(selection.map(({ position }) => position));
+      return [...new Set(selection.flatMap((entry) => {
+        const tomb = entry.dongMuPositions !== undefined
+          ? Boolean(entry.isExternalTomb) || entry.dongMuPositions.some((pos) => !selectionPositions.has(pos))
+          : Boolean(entry.isTomb);
+        return [
+          ...(entry.isVoid || entry.isBroken ? [`待${entry.branch}填实`] : []),
+          ...(tomb ? [`待${entry.branch}冲墓`] : []),
+        ];
+      }))];
+    });
+  if (!pendingSets.length || pendingSets.some((items) => items.length === 0)) {
+    return `${detail}${ready}`;
+  }
+  // 去掉被更简成立条件严格包含的冗余分支（例如「待卯填实」已涵盖「待卯填实、待卯冲墓」）。
+  const minimal = pendingSets.filter((items, idx) => !pendingSets.some((other, otherIdx) =>
+    otherIdx !== idx
+    && other.length < items.length
+    && other.every((cond) => items.includes(cond)),
+  ));
+  const labels = [...new Set(minimal.map((items) => items.join('、')))];
+  return `${detail}，${members.join('')}齐，${labels.join('或')}后成三合${group}`;
 }
 
 /** 三合须来自至少两个动爻或暗动爻位。 */
@@ -47,11 +73,13 @@ export function getLiuyaoSanheWithTriggerFromEntries(
     return null;
   }
   const positionText = positions.map((position) => `第${position}爻`).join('、');
-  return { group, members: [...members], description: `${triggerLabel}${triggerBranch}与${positionText}同见三合${group}三支` };
+  return { group, members: [...members],
+    description: describeFormation(`${triggerLabel}${triggerBranch}与${positionText}`, `同见三合${group}三支`, match, matched, 2, required) };
 }
 
 type ActiveYao = LiuyaoSanheEntry & {
   changedBranch?: string;
+  changedEntry?: LiuyaoSanheEntry;
   isChanging: boolean;
 };
 
@@ -74,7 +102,8 @@ const trigrams = tables.trigrams as ReadonlyArray<{
 export function collectLiuyaoInHexagramSanhe(activeYaos: readonly ActiveYao[]): LiuyaoInHexagramSanheResult[] {
   const results: LiuyaoInHexagramSanheResult[] = [];
   const movingByPosition = indexBy(activeYaos.filter((yao) => yao.isChanging).reverse(), (yao) => yao.position);
-  for (const { group, members } of groups) {
+  for (const match of groups) {
+    const { group, members } = match;
     const byOwn = activeYaos.filter((yao) => members.includes(yao.branch as EarthlyBranch));
     const hasThreeBranches = (yaos: readonly ActiveYao[]) => new Set(yaos.map((yao) => yao.position)).size >= 3
       && members.every((member) => yaos.some((yao) => yao.branch === member));
@@ -82,7 +111,8 @@ export function collectLiuyaoInHexagramSanhe(activeYaos: readonly ActiveYao[]): 
       results.push({
         group, members: [...members], trigram,
         positions: [...new Set(yaos.map((yao) => yao.position))].sort((a, b) => a - b),
-        description: `卦内三动爻（${yaos.map((yao) => `第${yao.position}爻${yao.branch}`).join('、')}）自成三合${group}`,
+        description: describeFormation(
+          `卦内三动爻（${yaos.map((yao) => `第${yao.position}爻${yao.branch}`).join('、')}）`, `自成三合${group}`, match, yaos, 3),
       });
     };
     const localMatches = trigrams.map(({ first, last, label }) => ({
@@ -96,11 +126,14 @@ export function collectLiuyaoInHexagramSanhe(activeYaos: readonly ActiveYao[]): 
       const firstYao = movingByPosition.get(first);
       const lastYao = movingByPosition.get(last);
       if (!firstYao || !lastYao) continue;
-      const branches = [firstYao.branch, lastYao.branch, firstYao.changedBranch, lastYao.changedBranch];
-      if (members.every((member) => branches.includes(member))) {
+      const entries = [firstYao, lastYao].flatMap((yao) => {
+        const changed = yao.changedEntry ?? (yao.changedBranch ? { position: yao.position, branch: yao.changedBranch } : undefined);
+        return changed ? [yao, changed] : [yao];
+      });
+      if (members.every((member) => entries.some(({ branch }) => branch === member))) {
         results.push({
           group, members: [...members], trigram: label, positions: [first, last],
-          description: `第${first}、${last}两爻动合变爻成三合${group}`,
+          description: describeFormation(`第${first}、${last}两爻动合变爻`, `成三合${group}`, match, entries, 2),
         });
       }
     }

@@ -22,6 +22,7 @@
     "typecheck": "tsc --noEmit",
     "check:worker-profile": "node --import tsx scripts/check-worker-profile.mjs",
     "check:mcp-profile": "node scripts/check-mcp-profile.mjs",
+    "check:character-data": "node scripts/check-character-data.mjs",
     "check:browser-form": "node scripts/check-browser-form.mjs",
     "check:browser-ai": "node scripts/check-browser-ai.mjs",
     "check:clean-build": "node scripts/check-clean-build.mjs",

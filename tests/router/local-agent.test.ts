@@ -225,10 +225,15 @@ test('超多野生简写与口语输入覆盖矩阵：6/7位紧凑日期、空�
   assert.equal(namePlan.routing.recommendations[0]?.method, 'chinese-name');
   assert.equal(namePlan.analysis.extractedBirth.structured.targetName, '王洋');
 
-  // 车牌号数字能量
+  // 车牌号数字能量（覆盖含津/冀/赣与分隔符/小写车牌的统一正则）
   const platePlan = await runLocalAgentPlan('帮我看下车牌 粤B8899A 吉利吗');
   assert.equal(platePlan.routing.recommendations[0]?.method, 'number-energy');
   assert.equal(platePlan.analysis.extractedBirth.structured.numberEnergy, '粤B8899A');
+  for (const plate of ['津A·12345', '冀b88888', '赣C66666']) {
+    const plan = await runLocalAgentPlan(`测一下车牌 ${plate}`);
+    assert.equal(plan.routing.recommendations[0]?.method, 'number-energy', plate);
+    assert.equal(plan.analysis.extractedBirth.structured.numberEnergy, plate, plate);
+  }
 
   // 口语心里想数字
   const freeCast = extractBirthProfiles('心里想了两个数 17 和 42，看看这次面试能不能过');

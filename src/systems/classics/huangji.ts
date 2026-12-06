@@ -9,11 +9,8 @@ export type HuangjiCycleClassic = {
 };
 const primary = data.huangjiCycleClassics as Record<string, HuangjiCycleClassic>;
 const supplemental = data.supplementalHuangjiClassics as Record<string, HuangjiCycleClassic>;
-export const HUANGJI_CYCLE_CLASSICS = structuredClone(primary);
 export const HUANGJI_SUOYIN_EDITION = data.huangjiCycleClassics.元.edition;
 export const HUANGJI_SUOYIN_URL = 'https://www.shidianguji.com/zh/book/SK1574/chapter/1l9mfbfej5tm0';
-export const HUANGJI_WAIPAN_VOL14_URL = data.supplementalHuangjiClassics.观物外篇.sourceUrl;
-export const HUANGJI_WAIPAN_VOL14_EDITION = data.supplementalHuangjiClassics.观物外篇.edition;
 const classic = createClassicMatcher('huangji');
 
 export function getHuangjiCycleClassic(cycle: string): HuangjiCycleClassic | undefined {

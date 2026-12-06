@@ -152,6 +152,8 @@ export function buildAlmanacRecommendations(days: readonly DayForRecommendation[
   const evaluated = days.map((day) => {
     const keyAuspiciousGods = day.gods.filter((g) => MAJOR_AUSPICIOUS_GODS.has(g.name)).map((g) => g.name);
     const majorTabooGods = day.taboos.map((taboo) => taboo.name);
+    // 月破与大耗同由日支对冲月建而来，排序只扣一次。
+    const majorTabooCount = new Set(majorTabooGods.map((name) => name === '大耗' ? '月破' : name)).size;
     const isHuangdao = isHuangdaoStar(day.twelveStar);
     const starLuck = day.traditionalFacts.twentyEightStar.luck;
     const bestHours = day.hours.flatMap((hour) => {
@@ -172,7 +174,7 @@ export function buildAlmanacRecommendations(days: readonly DayForRecommendation[
     }).sort((a, b) => b.score - a.score).slice(0, 4).map(({ hour }) => hour);
     const w = reference.rankWeights;
     const rankScore = w.status[day.screening.status] + (day.match.support.length ? w.support : 0)
-      + (day.match.caution.length ? w.caution : 0) + w.taboo * majorTabooGods.length
+      + (day.match.caution.length ? w.caution : 0) + w.taboo * majorTabooCount
       + w.auspicious * Math.min(3, keyAuspiciousGods.length) + (isHuangdao ? w.huangdao : 0)
       + (FAVORABLE_OFFICERS.has(day.dayOfficer) ? w.favorableOfficer : 0) + (CAUTION_OFFICERS.has(day.dayOfficer) ? w.cautionOfficer : 0)
       + (starLuck === '吉' ? w.goodStar : 0) + (day.preference.matchesWeekend ? w.weekend : 0) + (day.baziMatch?.scoreDelta ?? 0);

@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculate, reprompt } from '../../src/core';
 import { generateMeihuaChart } from '../../src/systems/meihua/chart';
+import { analyzeMeihuaEvidence } from '../../src/systems/meihua/evidence';
 import worker from '../../src/worker';
-import catalog from '../../src/prompt/prompt-catalog.json';
+import { PROMPT_CATALOG as catalog } from '../../src/prompt/prompt-catalog';
 
 const currentTime = '2025-01-01T00:00:00Z';
 const base = { question: '工作如何', currentTime };
@@ -15,6 +16,54 @@ const examples = [
   { method: 'character', characterCount: 11 },
   { method: 'direction', direction: 'east', objectType: 'fire' },
 ] as const;
+
+test('天风姤的两个乾金互卦都克原体巽木', () => {
+  const chart = generateMeihuaChart(new Date('2025-01-16T16:00:00+08:00'), { method: 'random' }, {
+    upperTrigramIndex: 1, lowerTrigramIndex: 5, movingYaoIndex: 4,
+  });
+  const evidence = analyzeMeihuaEvidence(chart);
+  const process = evidence.stages.find(({ stage }) => stage === 'process');
+  assert.equal(chart.originalName, '天风姤');
+  assert.ok(process);
+  assert.deepEqual([process.ti.name, process.yong.name], ['乾', '乾']);
+  assert.equal(process.relation, '体互克原体、用互克原体');
+  assert.deepEqual(process.support, []);
+  assert.deepEqual(process.constraints, ['体互克原体', '用互克原体']);
+  assert.ok(evidence.counterEvidenceFacts.some(({ stage, detail }) => stage === 'process' && detail.includes('用互克原体')));
+});
+
+test('观梅先天应期取兑卦庚辛、申酉卦气', async () => {
+  const { data } = await calculate('meihua', {
+    ...base, currentTime: '2025-01-16T16:00:00+08:00', meihua: { method: 'time' },
+  });
+  assert.equal(data.originalName, '泽火革');
+  assert.equal(data.changedName, '泽山咸');
+  const [first] = data.evidenceAnalysis.candidateTriggers;
+  assert.equal(first.kind, '先天卦气');
+  assert.equal(first.trigram, '兑');
+  assert.deepEqual(first.stems, ['庚', '辛']);
+  assert.deepEqual(first.branches, ['申', '酉']);
+  assert.ok(data.evidenceAnalysis.candidateTriggers.every((trigger) => !('base' in trigger)));
+});
+
+test('后天方位保留卦数加时数，整除六标明余零取上爻', async () => {
+  const { data, prompt } = await calculate('meihua', {
+    ...base, currentTime: '2025-01-16T12:00:00+08:00',
+    meihua: { method: 'direction', objectType: 'heaven', direction: 'east' },
+  });
+  const { calculationFact, candidateTriggers } = data.evidenceAnalysis;
+  const [first] = candidateTriggers;
+  assert.equal(first.kind, '方位数基数');
+  assert.equal(first.base, 12);
+  assert.equal(first.timeZhiIndex, 7);
+  const step = calculationFact.steps.find(({ target }) => target === '动爻');
+  assert.ok(step);
+  assert.equal(step.remainder, 0);
+  assert.equal(step.result, 6);
+  assert.match(step.promptText, /余 0，取第 6 爻/);
+  assert.ok(calculationFact.promptText.includes(step.promptText));
+  assert.ok(prompt.text.includes(step.promptText));
+});
 
 test('随机起卦覆盖六十四卦与六个动爻，结果不暴露内部随机轨迹', () => {
   const date = new Date(currentTime), names = new Set<string>();

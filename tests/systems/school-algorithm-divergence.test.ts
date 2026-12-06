@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculate } from '../../src/core';
+import { computeWorkbenchSnapshot } from '../../src/app/components/fengshui/fengshui-engine';
+import { createDefaultHouseProfile } from '../../src/app/components/fengshui/fengshui-store';
 import { buildPillarFacts } from '../../src/systems/bazi/pillars';
 import { buildNatalFacts } from '../../src/systems/bazi/natal-facts';
 import { buildDayMasterStrength } from '../../src/systems/bazi/strength';
@@ -28,6 +30,125 @@ import {
   evaluateZiweiSchoolAlgorithms,
   formatSchoolAlgorithmSection,
 } from '../../src/systems/school-algorithms';
+
+test('中州派只在兄弟与父母各有一颗配对星时判为夹命', async () => {
+  const { data } = await calculate('ziwei', {
+    question: '夹命核验', gender: 'male',
+    birth: { year: 1992, month: 8, day: 28, clock: { kind: 'exact', hour: 6, minute: 30, second: 0 }, timezone: 8 },
+  });
+  const [same] = evaluateZiweiSchoolAlgorithms(data, ['zhongzhou']);
+  assert.equal(same.structuredVerdict?.score, 70);
+  assert.doesNotMatch(same.structuredVerdict!.stance, /吉曜夹命/);
+
+  const split = structuredClone(data);
+  const parents = split.natal.palaces.find(({ name }) => name === '父母')!;
+  const siblings = split.natal.palaces.find(({ name }) => name === '兄弟')!;
+  const [wenQu] = parents.minorStars.splice(parents.minorStars.findIndex(({ name }) => name === '文曲'), 1);
+  assert.equal(wenQu.name, '文曲');
+  siblings.minorStars.push(wenQu);
+  const [oppositeSides] = evaluateZiweiSchoolAlgorithms(split, ['zhongzhou']);
+  assert.equal(oppositeSides.structuredVerdict?.score, 88);
+  assert.match(oppositeSides.structuredVerdict!.stance, /吉曜夹命/);
+});
+
+test('钦天四化按受冲对宫判定是否冲我宫', async () => {
+  const { data } = await calculate('ziwei', {
+    question: '生年忌对宫核验', gender: 'male',
+    birth: { year: 1992, month: 8, day: 1, clock: { kind: 'exact', hour: 20, minute: 30, second: 0 }, timezone: 8 },
+  });
+  const [other] = evaluateZiweiSchoolAlgorithms(data, ['sihua']);
+  assert.match(other.findings.join('\n'), /武曲化忌落兄弟[\s\S]*忌冲他宫仆役/);
+  assert.doesNotMatch(other.structuredVerdict!.riskSignals.join('、'), /冲我宫/);
+
+  const selfOpposite = structuredClone(data);
+  const servants = selfOpposite.natal.palaces.find(({ name }) => name === '仆役')!;
+  const career = selfOpposite.natal.palaces.find(({ name }) => name === '官禄')!;
+  [servants.name, career.name] = [career.name, servants.name];
+  selfOpposite.natal.palaces.reverse();
+  const [self] = evaluateZiweiSchoolAlgorithms(selfOpposite, ['sihua']);
+  assert.ok(self.structuredVerdict?.riskSignals.includes('生年忌落兄弟，冲我宫官禄'));
+});
+
+test('奇门宫位派显示值使宫实际命中的休门', async () => {
+  const { data } = await calculate('qimen', {
+    question: '吉门核验', divinationTime: '2026-06-01T00:30:00+08:00',
+    qimen: { method: 'zhuanpan', scope: 'hour', juMethod: 'chaibu' },
+  }) as { data: Parameters<typeof evaluateQimenSchoolAlgorithms>[0] };
+  const [palace] = evaluateQimenSchoolAlgorithms(data, ['gongwei']);
+  assert.match(palace.findings.join('\n'), /时干.*震.*死门/);
+  const doors = palace.structuredVerdict?.favorableSignals.filter((item) => item.startsWith('得三吉门'));
+  assert.deepEqual(doors, ['得三吉门（休门）']);
+});
+
+test('六壬课体派三传相克兼看两个方向', async () => {
+  const { data } = await calculate('liuren', {
+    question: '三传核验', divinationTime: '2026-06-01T02:30:00+08:00',
+  });
+  assert.deepEqual(data.threeTransmissions.map(({ branch }) => branch), ['子', '未', '寅']);
+  const [reversedControl] = evaluateLiurenSchoolAlgorithms(data, ['keti']);
+  assert.match(reversedControl.findings.join('\n'), /传间见克/);
+  assert.equal(reversedControl.structuredVerdict?.score, 58);
+  const [forwardControl] = evaluateLiurenSchoolAlgorithms({
+    ...data, threeTransmissions: [...data.threeTransmissions].reverse(),
+  }, ['keti']);
+  assert.match(forwardControl.findings.join('\n'), /传间见克/);
+});
+
+test('梅花爻辞派将动爻得中和阴阳得位分别判定', async () => {
+  const { data } = await calculate('meihua', {
+    question: '动爻核验', divinationTime: '2026-11-19T14:30:00+08:00', meihua: { method: 'number', number: 3 },
+  }) as { data: Parameters<typeof evaluateMeihuaSchoolAlgorithms>[0] };
+  const [fifth] = evaluateMeihuaSchoolAlgorithms(data, ['yaoci']);
+  assert.match(fifth.findings.join('\n'), /第5爻得中失位/);
+  assert.ok(fifth.structuredVerdict?.riskSignals.includes('第5爻得中失位'));
+  const [second] = evaluateMeihuaSchoolAlgorithms({ ...data, movingYao: { position: 2 } }, ['yaoci']);
+  assert.ok(second.structuredVerdict?.favorableSignals.includes('第2爻得中得位'));
+  const [first] = evaluateMeihuaSchoolAlgorithms({
+    ...data, movingYao: { position: 1 }, yaosDetail: [{ position: 1, yaoType: '阳' }],
+  }, ['yaoci']);
+  assert.ok(first.structuredVerdict?.favorableSignals.includes('第1爻得位'));
+});
+
+test('风水工作台按流年节气年评估飞星、正零照与本命二黑', () => {
+  const profile = createDefaultHouseProfile({ orientationKind: 'mountain', sitMountain: '子', constructionYear: 2005, flowYear: 2025 });
+  const snapshot = computeWorkbenchSnapshot(profile);
+  assert.equal(snapshot.yun, 8);
+  assert.equal(snapshot.evaluationYun, 9);
+  assert.equal(snapshot.zhengLing.zheng, '离（正南）');
+  assert.equal(snapshot.palaces.find(({ direction }) => direction === '东北')?.xuankong?.waterTimeliness, '旺');
+  const northwest = snapshot.palaces.find(({ direction }) => direction === '西北')?.xuankong;
+  assert.equal(northwest?.waterTimeliness, '进气');
+  assert.equal(northwest.hasTwoSha, false);
+
+  const beforeLichun = computeWorkbenchSnapshot({ ...profile, flowGranularity: 'date', flowDate: '2024-01-15' });
+  assert.equal(beforeLichun.evaluationYun, 8);
+  assert.equal(beforeLichun.zhengLing.zheng, '艮（东北）');
+});
+
+test('风水工作台罗盘跨界时使用中心读数盘与同坐山八宅', () => {
+  const snapshot = computeWorkbenchSnapshot(createDefaultHouseProfile({
+    orientationKind: 'degree', degreeReading: 'sit', degree: 23, uncertaintyDegrees: 1, constructionYear: 2005, flowYear: 2025,
+  }));
+  assert.deepEqual([snapshot.sitMountain, snapshot.facingMountain, snapshot.houseGua, snapshot.formation], ['丑', '未', '艮', '旺山旺向']);
+  assert.equal(snapshot.palaces.find(({ direction }) => direction === '东北')?.bazhai?.houseLabel, '伏位');
+  assert.deepEqual(snapshot.rawResidentialResult.data.xuankong?.charts.map(({ sitMountain }) => sitMountain), ['癸', '丑']);
+});
+
+test('风水工作台住户卡、八宅比较与九宫落星采用同一立春候选', () => {
+  const snapshot = computeWorkbenchSnapshot(createDefaultHouseProfile({
+    orientationKind: 'mountain', sitMountain: '子', constructionYear: 2005, flowYear: 2025, primaryResidentId: 'primary',
+    residents: [{ id: 'other', name: '家人', birthYear: 1991, gender: 'female' }, { id: 'primary', name: '宅主', birthYear: 1990, gender: 'male' }],
+  }));
+  const [resident] = snapshot.residentAnalyses;
+  assert.equal(resident.member.id, 'primary');
+  assert.equal(resident.mingGua, '坎');
+  assert.equal(resident.selectedBirthYear, 1990);
+  assert.deepEqual(resident.candidateYears, [1989, 1990]);
+  assert.match(resident.layeredAdvice, /1989年坤命、1990年坎命/);
+  const north = snapshot.palaces.find(({ direction }) => direction === '北')?.bazhai;
+  assert.equal(north?.mingLabel, '伏位');
+  assert.equal(north.starName, '左辅');
+});
 
 function buildBaziChart(
   names: { year: string; month: string; day: string; hour: string },
@@ -204,15 +325,20 @@ test('调候派独立算法：冬令极寒(极急喜火) vs 夏令极燥(极急�
 });
 
 test('盲派做功量化评分引擎：主位开财库+化用高分 vs 宾位冲穿反制扣分', () => {
-  // 辰戌冲开主宾财库 + 食伤生财化用
-  const highWorkChart = buildBaziChart({ year: '丙寅', month: '戊辰', day: '甲戌', hour: '丁卯' }, '戊');
+  // 壬水日主：戌为火库即主位财库，辰戌冲开财库 + 食伤生财化用
+  const highWorkChart = buildBaziChart({ year: '丙寅', month: '戊辰', day: '壬戌', hour: '丁卯' }, '戊');
+  // 甲木日主：戌为火库(食伤库)、辰为水库(印库)，不误归为财官库，主轴落入以体冲穿制用做功
+  const tombTypeChart = buildBaziChart({ year: '丙寅', month: '戊辰', day: '甲戌', hour: '丁卯' }, '戊');
   // 宾位子水与主位未土相穿（子未害），且无开库制宾
   const lowWorkChart = buildBaziChart({ year: '壬子', month: '壬子', day: '甲寅', hour: '甲子' }, '癸');
 
   const [highMang] = evaluateBaziSchoolAlgorithms(highWorkChart, ['mangpai']);
+  const [tombMang] = evaluateBaziSchoolAlgorithms(tombTypeChart, ['mangpai']);
   const [lowMang] = evaluateBaziSchoolAlgorithms(lowWorkChart, ['mangpai']);
 
   assert.match(highMang.structuredVerdict!.stance, /主位开财官库做功/);
+  assert.match(tombMang.structuredVerdict!.stance, /以体冲穿制用做功/);
+  assert.match(tombMang.findings.join('\n'), /日支戌\(主位火库\/食伤库\)/);
   assert.ok((highMang.structuredVerdict!.score ?? 0) >= 75);
   assert.ok(
     (highMang.structuredVerdict!.score ?? 0) > (lowMang.structuredVerdict!.score ?? 0) + 25,
@@ -312,4 +438,69 @@ test('非八字核心术数（紫微/奇门/六爻/大六壬/梅花）流派均�
   for (const e of mhEvals) {
     assert.equal(typeof e.structuredVerdict?.score, 'number');
   }
+});
+
+test('跨流派共识摘要优先读取 structuredVerdict.signals，改写立场文案仍准确检出冲突', () => {
+  const summary = buildSchoolConsensusSummary([
+    {
+      school: 'ziping',
+      label: '子平扶抑',
+      ruleFocus: '平衡',
+      findings: [],
+      structuredVerdict: {
+        stance: '完全改写后的子平文案',
+        primaryFocus: '平衡',
+        favorableSignals: [],
+        riskSignals: [],
+        score: 72,
+        keyConclusion: '改写结论',
+        signals: {
+          favorableElements: ['金'],
+          avoidElements: ['火'],
+          strengthBias: 'suppress-strong',
+        },
+      },
+    },
+    {
+      school: 'xinpai',
+      label: '新派',
+      ruleFocus: '反断',
+      findings: [],
+      structuredVerdict: {
+        stance: '完全改写后的新派文案',
+        primaryFocus: '反断',
+        favorableSignals: [],
+        riskSignals: [],
+        score: 52,
+        keyConclusion: '改写结论',
+        signals: {
+          favorableElements: ['木'],
+          xinpaiStrength: 'weak',
+          monthVoidFallbackToYear: true,
+        },
+      },
+    },
+    {
+      school: 'tiaohou',
+      label: '调候派',
+      ruleFocus: '寒暖',
+      findings: [],
+      structuredVerdict: {
+        stance: '完全改写后的调候文案',
+        primaryFocus: '寒暖',
+        favorableSignals: [],
+        riskSignals: [],
+        score: 48,
+        keyConclusion: '改写结论',
+        signals: {
+          favorableElements: ['火'],
+          primaryClimateElement: '火',
+          climateUrgency: '极急',
+        },
+      },
+    },
+  ]);
+
+  assert.ok(summary.divergences.some((d) => d.topic.includes('旺衰与喜用五行立场相反')));
+  assert.ok(summary.divergences.some((d) => d.topic.includes('调候主药与扶抑喜忌冲突')));
 });

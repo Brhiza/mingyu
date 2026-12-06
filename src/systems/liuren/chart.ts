@@ -15,7 +15,8 @@ import { resolveLiurenClassicalRules } from './classical-rules';
 import { buildLiurenFocusEvidence, buildLiurenTimingEvidence, buildTransmissionDetail, buildTransmissionNote, getLiurenGuaTiFacts, getPatternTag, getTransmissionPattern } from './transmission';
 import { resolveNoblemanDayNight, type NoblemanDayNightSettings, type SunlightAt } from '../nobleman-day-night';
 import { buildShenShaFacts } from './shensha';
-import { getXunHead } from '../ganzhi-foundation';
+import { getLifeStage, getXunHead } from '../ganzhi-foundation';
+import type { TaggedTransmissionResult } from './lesson-candidates';
 
 type XunDingFact = ReturnType<typeof buildShenShaFacts>[number] & {
   name: '旬丁';
@@ -27,14 +28,16 @@ declare const chartBrand: unique symbol;
 export type LiurenChart = LiurenData & {
   readonly [chartBrand]: true;
   heavenlyPlate: ReturnType<typeof placeLiurenXunStems>;
-  threeTransmissions: Array<LiurenTransmission & Pick<ReturnType<typeof placeLiurenXunStems>[number], 'xunStem' | 'isVoid'>>;
+  threeTransmissions: Array<LiurenTransmission & Pick<ReturnType<typeof placeLiurenXunStems>[number], 'xunStem' | 'isVoid'> & {
+    dayStemStage: ReturnType<typeof getLifeStage>;
+  }>;
   shenShaFacts: Array<ReturnType<typeof buildShenShaFacts>[number] | XunDingFact>;
 };
 
 /** 历法定日与月将后，直接在盘上取四课和三传。 */
 export function resolveLiurenLessonChart(context: ResolveTransmissionContext, xunKong: string[]) {
   const fourLessons = buildFourLessons({ ...context, xunKong });
-  const initialResult = resolveInitialTransmission(fourLessons, context);
+  const initialResult: TaggedTransmissionResult = resolveInitialTransmission(fourLessons, context);
   const { initial: chu, branches, rule } = initialResult;
   if (branches) {
     if (branches.length !== 3 || branches[0] !== chu) {
@@ -99,6 +102,8 @@ export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, 
       isVoid: plateItem.isVoid,
       dayRelation: describeRelation(branch, dayBranch),
       dayStemRelation,
+      // 日干十二长生采用阳顺阴逆、火土同宫，与月令旺衰分别计算。
+      dayStemStage: getLifeStage(dayStem, branch, { earthRule: 'follow-fire' }),
       ...(index === 0 ? { residenceRelation: describeRelation(branch, dayStemResidence) } : {}),
     };
   });
@@ -116,6 +121,7 @@ export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, 
   const patternTags = [
     `${threeTransmissions[0].god}发用`,
     initialResult.tag,
+    ...(initialResult.subPattern ? [initialResult.subPattern] : []),
     threeTransmissions.some((item) => item.isVoid) ? '空亡入传' : '传不逢空',
     getPatternTag(transmissionPattern),
   ];

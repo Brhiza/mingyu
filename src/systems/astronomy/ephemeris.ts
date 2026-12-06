@@ -1,21 +1,9 @@
 import { J2000_JD, timestampToJulianDay } from '../shared/julian-day';
-import { Astronomy } from './engine';
 import { normalizeDegrees } from './circle-math';
 
 export * from './circle-math';
 
 export * from '../shared/julian-day';
-
-/** 通过主天文星历（Astronomy Engine）获取指定天体或日月地心视黄经。 */
-export function sunEclipticLongitudeAt(utcTimestamp: number): number {
-  const time = Astronomy.MakeTime(new Date(utcTimestamp));
-  return normalizeDegrees(Astronomy.Ecliptic(Astronomy.GeoVector(Astronomy.Body.Sun, time, true)).elon);
-}
-
-export function moonEclipticLongitudeAt(utcTimestamp: number): number {
-  const time = Astronomy.MakeTime(new Date(utcTimestamp));
-  return normalizeDegrees(Astronomy.EclipticGeoMoon(time).lon);
-}
 
 /** Meeus/NOAA 太阳视黄经低阶公式；用于节气独立核验与交叉巡检，不取代主星历。 */
 export function apparentSunLongitudeMeeus(utcTimestamp: number): number {

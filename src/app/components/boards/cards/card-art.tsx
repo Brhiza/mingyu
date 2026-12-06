@@ -1,6 +1,5 @@
-import { useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
-  getActiveSkinThemeFromDocument,
   getSkinCardBackUrl,
   getSkinLenormandCardUrl,
   getSkinRuneCardBackUrl,
@@ -12,47 +11,14 @@ import tarotData from '../../../../systems/tarot-data.json';
 import lenormandData from '../../../../systems/lenormand-data.json';
 import { ELDER_FUTHARK_RUNES, RUNE_MAP } from '../../../../systems/runes';
 import { cn } from '../../../../lib/utils';
+import { useSkinArtwork, useSkinArtworkVersion } from '../../../hooks/useSkinArtwork';
+
+export { useSkinArtwork, useSkinArtworkVersion };
 
 export const SHARED_CARD_BACK_URL = '/cards/lenormand/back.webp';
 export const DEFAULT_RUNE_CARD_BACK_URL = '/cards/runes/back.webp';
 export const DEFAULT_YAPAI_CARD_BACK_URL = '/cards/yapai/back.webp';
 export type CardFaceSize = 'sm' | 'md' | 'lg';
-
-const skinEvents = ['mingyu:theme-changed', 'mingyu:remote-skins-loaded'] as const;
-const subscribers = new Set<() => void>();
-let skinArtworkVersion = 0;
-
-function notifySkinChange() {
-  skinArtworkVersion += 1;
-  subscribers.forEach((listener) => listener());
-}
-
-function subscribeToSkinArtwork(listener: () => void) {
-  if (typeof window === 'undefined') return () => {};
-  if (subscribers.size === 0) {
-    for (const event of skinEvents) window.addEventListener(event, notifySkinChange);
-    window.navigator.serviceWorker?.addEventListener('controllerchange', notifySkinChange);
-    // Recheck the initial snapshot in case the theme or manifest changed before subscription.
-    skinArtworkVersion += 1;
-  }
-  subscribers.add(listener);
-  return () => {
-    subscribers.delete(listener);
-    if (subscribers.size === 0) {
-      for (const event of skinEvents) window.removeEventListener(event, notifySkinChange);
-      window.navigator.serviceWorker?.removeEventListener('controllerchange', notifySkinChange);
-    }
-  };
-}
-
-export function useSkinArtworkVersion(): number {
-  return useSyncExternalStore(subscribeToSkinArtwork, () => skinArtworkVersion, () => 0);
-}
-
-export function useSkinArtwork() {
-  const version = useSkinArtworkVersion();
-  return { theme: getActiveSkinThemeFromDocument(), version };
-}
 
 const localZiweiFiles = new Set(
   typeof __MINGYU_LOCAL_ZIWEI_CARDS__ === 'undefined' ? [] : __MINGYU_LOCAL_ZIWEI_CARDS__,

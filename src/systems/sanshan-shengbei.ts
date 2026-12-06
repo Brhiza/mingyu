@@ -2,6 +2,8 @@ import reference from './data/sanshan-shengbei-reference.json';
 import { bulletList, formatSections, indexBy, kvLine, matchRules, fillTemplate } from './shared/declarative';
 
 import { isSnapshotTimestamp, makeSnapshotTimeBasis, verifySnapshotTime } from '../prompt/reprompt/snapshot-verifier';
+import { inputError } from '../core/domain-error-base';
+import { snapshotTampered } from '../core/snapshot-verify';
 import type { z } from 'zod';
 import { resolvePromptSelection } from '../prompt/prompt-selection';
 import type { sanshanShengbeiInput } from '../schemas/index';
@@ -82,11 +84,11 @@ export function rollPhysicalBei(rng: ReturnType<typeof randomContext>): { kind: 
 
 function resolveTimeContext(timestamp: number, timeStandard: 'beijing' | 'true-solar', longitude?: number) {
   if (!Number.isSafeInteger(timestamp) || !Number.isFinite(new Date(timestamp).getTime())) {
-    throw new Error('起局时间无效。');
+    throw inputError('起局时间无效。', 'divinationTime');
   }
   let effectiveTs = timestamp;
   if (timeStandard === 'true-solar') {
-    if (longitude === undefined) throw new Error('真太阳时必须提供经度。');
+    if (longitude === undefined) throw inputError('真太阳时必须提供经度。', 'longitude');
     effectiveTs = trueSolarTime(new Date(timestamp), longitude).effectiveTimestamp;
   }
   const dayClock = getCivilDateTimeAtFixedOffset(new Date(effectiveTs));
@@ -157,7 +159,7 @@ function buildCoreData(params: {
   const laughCount = laughSlots.length;
   const delta = target.balance - base.balance;
   const [mode, modeCopy] = reference.modes[Math.min(laughCount, 3)] as [Mode, string];
-  const trendKey = laughCount > 0 && !resolved ? (hasPendingRecast ? 'pending' : 'suspended')
+  const trendKey = hasPendingRecast ? 'pending' : laughCount > 0 && !resolved ? 'suspended'
     : delta > 0 ? 'rising' : delta < 0 ? 'falling' : resolved ? 'shifted' : 'steady';
   const [trend, trendCopy] = reference.trends[trendKey] as [Trend, string];
   const basePatrol = resolvePatrolStrategy(base.trits), final = resolvePatrolStrategy(target.trits);
@@ -205,8 +207,14 @@ function buildPrompt(data: SanshanShengbeiData, question: string, options: Input
   const { base, target, evolution, patrol, climate, timingClues } = data;
   const copy = reference.prompt;
   const slotLines = bulletList(data.slots.map((s) => `${s.seat}（${s.domain}）：${s.label}（${reference.TRIT_SYMBOL[s.trit]}）`));
-  const recastLines = bulletList(evolution.recastTraces.map((t) =>
-    `${t.seat}（${t.domain}）：${t.labels.join(' → ') || '未复掷'}（${t.finalLabel}）`));
+  const recastLines = bulletList(evolution.recastTraces.map((t) => {
+    const trace = t.labels.length === 1 && t.labels[0] === t.finalLabel
+      ? t.finalLabel
+      : t.labels.length > 1
+        ? `${t.labels.join(' → ')}（终得${t.finalLabel}）`
+        : `未复掷（${t.finalLabel}）`;
+    return `${t.seat}（${t.domain}）：${trace}`;
+  }));
   const targetSlots = seats.map(({ seat }, i) => `${seat.slice(0, 2)}${BEI_META[target.kinds[i]].label}`).join(' / ');
   const compare = patrol.changed ? `本局${patrol.base.name} → 之局${patrol.final.name}` : patrol.final.name;
   return { text: formatSections([
@@ -317,16 +325,16 @@ export async function promptForSanshanShengbei(
     data.draw.casts.length !== 4 ||
     !data.draw.casts.every((k) => VALID_BEI_KINDS.has(k))
   ) {
-    throw new Error('三山圣筶结果缺少有效的四筶记录或起局时间。');
+    throw snapshotTampered('三山圣筶结果缺少有效的四筶记录或起局时间。');
   }
 
   verifySnapshotTime(data.timestamp, data.timeBasis, savedCurrentTime, '三山圣筶起局时间与原计算时间资料不一致。');
   const timeStandard = data.timeStandard === 'true-solar' ? 'true-solar' : 'beijing';
   if (timeStandard === 'true-solar' && (typeof data.longitude !== 'number' || !Number.isFinite(data.longitude))) {
-    throw new Error('真太阳时结果缺少经度信息。');
+    throw snapshotTampered('真太阳时结果缺少经度信息。');
   }
   if (timeStandard === 'beijing' && data.longitude !== undefined) {
-    throw new Error('北京时间结果不应包含经度信息。');
+    throw snapshotTampered('北京时间结果不应包含经度信息。');
   }
 
   const rawRecasts = Array.isArray(data.draw.recasts) ? data.draw.recasts : [];
@@ -344,7 +352,7 @@ export async function promptForSanshanShengbei(
       !item.throws.every((k) => VALID_BEI_KINDS.has(k)) ||
       item.throws.slice(0, -1).some((k) => k !== 'laugh')
     ) {
-      throw new Error('三山圣筶复掷记录无效或与笑杯槽位不匹配。');
+      throw snapshotTampered('三山圣筶复掷记录无效或与笑杯槽位不匹配。');
     }
     seenSlots.add(item.slot);
     recasts.push({ slot: item.slot as SlotIndex, throws: [...item.throws] });
@@ -370,7 +378,7 @@ export async function promptForSanshanShengbei(
     !Object.entries(candidate.ganzhi).some(([key, val]) => data.ganzhi?.[key as keyof SanshanShengbeiData['ganzhi']] !== val)
   );
 
-  if (!matchesCore(canonical)) throw new Error('局号、鼎势、营盘或时间资料与四筶记录不一致。');
+  if (!matchesCore(canonical)) throw snapshotTampered('局号、鼎势、营盘或时间资料与四筶记录不一致。');
 
   return buildPrompt(canonical, question, options, now);
 }

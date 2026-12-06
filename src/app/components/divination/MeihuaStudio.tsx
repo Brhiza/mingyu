@@ -1,6 +1,7 @@
 import { StudioButton } from './StudioButton';
 import { Input } from '../../../components/ui/index';
 import * as React from 'react';
+import { randomContext } from '../../../systems/random';
 import { ChartField } from './ChartTimeControls';
 import { MEIHUA_DIRECTIONS, MEIHUA_OBJECTS } from './divination-shared';
 import { RitualStageShell } from './RitualStageShell';
@@ -47,7 +48,7 @@ export function MeihuaStudio({ mode, numberValue, charText, soundCount, directio
     {mode === 'time' && timeControl}
     {mode === 'number' && <RitualNumberFields fields={[{
       label: '起卦数字', placeholder: '输入起卦正整数', value: numberValue, onChange: onChangeNumber,
-    }]} onRandom={() => onChangeNumber(String(Math.floor(Math.random() * 999) + 1))} />}
+    }]} onRandom={() => onChangeNumber(String(randomContext().integer(999) + 1))} />}
     {mode === 'sound' ? <div className="ritual-center-block mh-sound-block flex flex-col items-center gap-3 w-[min(100%,_480px)] gap-3">
       <StudioButton className="mh-sound-gong relative grid size-23 cursor-pointer place-content-center gap-1 rounded-full border border-primary/40 bg-ring-soft sm:size-28" aria-label="轻击青铜磬计声"
         onClick={() => {
@@ -66,7 +67,7 @@ export function MeihuaStudio({ mode, numberValue, charText, soundCount, directio
         {parsedSoundCount > 0 ? <StudioButton className={ritualMiniBtnClass} onClick={() => onChangeSoundCount('')}>清零</StudioButton> : null}
         <StudioButton className={ritualMiniBtnClass}
           onClick={() => {
-            onChangeSoundCount(String(Math.floor(Math.random() * 12) + 1));
+            onChangeSoundCount(String(randomContext().integer(12) + 1));
           }}>
           机选声数
         </StudioButton>

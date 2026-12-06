@@ -7,14 +7,14 @@ import {
 import { canIdlePreloadCalculator } from '../../src/app/preload-scheduler';
 import { applyLocalAgentRecommendationAction, openVisualResultFromAgentAction } from '../../src/app/workspace-agent-actions';
 import { fetchOfflineManifest } from '../../src/lib/pwa';
-import { OFFLINE_CARD_BACKS, isOfflineManifestItem } from '../../src/web/offline-manifest-rules';
+import { OFFLINE_CARD_BACKS, isOfflineManifestItem } from '../../src/lib/offline-manifest-rules';
 import { solarIllumination } from '../../src/systems/astronomy/solar-illumination';
 import { solarNoons } from '../../src/systems/astronomy/solar-noon';
 import {
   createDefaultPersonalCase, decodeHistoryInput, loadCompatibilityRecords,
   loadDivinationRecordResult, upsertCompatibilityRecord,
 } from '../../src/web/workspace/cases-store';
-import { BACKUP_FORMAT_TAG, importLocalDataBackup, importLocalDataBackupAsync } from '../../src/web/workspace/data-backup';
+import { BACKUP_FORMAT_TAG, importLocalDataBackupAsync } from '../../src/web/workspace/data-backup';
 import { HISTORY_META_STORE, HISTORY_RESULT_STORE } from '../../src/web/workspace/history-db';
 
 import type { AgentToolTrace } from '../../src/web/web-agent-storage';
@@ -101,7 +101,7 @@ test('太阳光照使用真实夜间高度、交点和全部正午，并显示�
   }
 });
 
-test('合盘历史逐条隔离，并按双方完整时间和场景去重', (t) => {
+test('合盘历史逐条隔离，并按双方完整时间和场景去重', async (t) => {
   const storage = memoryStorage();
   setGlobal(t, 'localStorage', storage);
   const first = createDefaultPersonalCase({ name: '甲', birthHour: '7', birthMinute: '15' });
@@ -114,7 +114,7 @@ test('合盘历史逐条隔离，并按双方完整时间和场景去重', (t) =
   const hour = upsertCompatibilityRecord(first, { ...second, birthHour: '17' }, { relationship: 'career' });
   assert.equal(upsertCompatibilityRecord(first, second, { relationship: 'career' }).id, career.id);
   assert.equal(new Set([firstChart.id, career.id, minute.id, hour.id]).size, 4);
-  const imported = importLocalDataBackup(backup({
+  const imported = await importLocalDataBackupAsync(backup({
     [compatibilityKey]: [{ id: 'no-partner', person1: first }, { ...career, id: 'saved', inputJson: null }],
   }), storage);
   assert.equal(imported.compatibilityAdded, 1);

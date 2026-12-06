@@ -7,18 +7,18 @@ import type { QimenData, QimenJiuGongGe } from '../types';
 const positiveDoors: Record<string, string> = catalog.positiveDoors;
 const difficultDoors: Record<string, string> = catalog.difficultDoors;
 
-function basicPalaceFacts(chart: QimenData, palace: QimenJiuGongGe) {
+function basicPalaceFacts(chart: QimenData, palace: QimenJiuGongGe, compact = false) {
   const number = palace.gong;
   const support: string[] = [], constraints: string[] = [];
   const door = palace.renPan.door, god = palace.shenPan.god;
-  if (positiveDoors[door]) support.push(`临${door}，传统门象对应${positiveDoors[door]}`);
-  else if (difficultDoors[door]) constraints.push(`临${door}，传统门象涉及${difficultDoors[door]}`);
-  else if (door === '杜门') constraints.push('临杜门，传统门象涉及闭藏与专注');
-  else if (door === '景门') support.push('临景门，传统门象涉及文书、呈现与声誉议题');
-  if (['值符', '太阴', '六合', '九天', '九地'].includes(god)) support.push(`临${god}，传统神象对应助力与协同线索`);
-  else if (['白虎', '螣蛇', '玄武'].includes(god)) constraints.push(`临${god}，传统神象涉及阻力或变动议题`);
+  if (positiveDoors[door]) support.push(compact ? `临${door}` : `临${door}，传统门象对应${positiveDoors[door]}`);
+  else if (difficultDoors[door]) constraints.push(compact ? `临${door}` : `临${door}，传统门象涉及${difficultDoors[door]}`);
+  else if (door === '杜门') constraints.push(compact ? '临杜门' : '临杜门，传统门象涉及闭藏与专注');
+  else if (door === '景门') support.push(compact ? '临景门' : '临景门，传统门象涉及文书、呈现与声誉议题');
+  if (['值符', '太阴', '六合', '九天', '九地'].includes(god)) support.push(compact ? `临${god}` : `临${god}，传统神象对应助力与协同线索`);
+  else if (['白虎', '螣蛇', '玄武'].includes(god)) constraints.push(compact ? `临${god}` : `临${god}，传统神象涉及阻力或变动议题`);
   if (chart.voidPalaces?.some((p) => p.palace === number)) constraints.push('宫逢旬空，该宫议题须待出空、填实或冲实之期方能兑现');
-  if (chart.horseStar?.palace === number) support.push('临驿马星，传统取象涉及移动与变化');
+  if (chart.horseStar?.palace === number) support.push(compact ? '临驿马星' : '临驿马星，传统取象涉及移动与变化');
   for (const pattern of chart.classicPatterns ?? []) if (pattern.palaces.includes(number)) {
     if (pattern.type === 'good') support.push(`成吉格「${pattern.name}」：${pattern.summary}`);
     if (pattern.type === 'bad') constraints.push(`逢凶格「${pattern.name}」：${pattern.summary}`);
@@ -28,8 +28,9 @@ function basicPalaceFacts(chart: QimenData, palace: QimenJiuGongGe) {
 
 /** 逐宫核对本命盘，另列流运天盘干与本命日干宫的五行关系。 */
 export function evaluateQimenStagePalaceFacts(
-  chart: QimenData, palaces: Iterable<number>, activeGanZhi?: string,
+  chart: QimenData, palaces: Iterable<number>, activeGanZhi?: string, options?: { compact?: boolean },
 ) {
+  const compact = options?.compact ?? false;
   const supportFacts: string[] = [], constraintFacts: string[] = [];
   const activeStem = activeGanZhi ? getDunJiaStem(activeGanZhi) : undefined;
   const dayStem = activeStem ? getDunJiaStem(chart.ganzhi.day) : undefined;
@@ -39,7 +40,7 @@ export function evaluateQimenStagePalaceFacts(
     const palace = chart.jiuGongGe.find((p) => p.gong === number);
     if (!palace) throw new Error('终身局缺少' + number + '宫。');
     const prefix = palace.name + '：';
-    const { support, constraints } = basicPalaceFacts(chart, palace);
+    const { support, constraints } = basicPalaceFacts(chart, palace, compact);
     supportFacts.push(...support.map((fact) => prefix + fact));
     constraintFacts.push(...constraints.map((fact) => prefix + fact));
     const element = QIMEN_PALACE_ELEMENTS[number];

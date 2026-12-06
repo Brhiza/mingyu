@@ -11,7 +11,6 @@ import type { useWorkspaceNavigation } from './useWorkspaceNavigation';
 import type { useWorkspaceRouteState } from './useWorkspaceRouteState';
 import type { useWorkspaceResults } from './useWorkspaceResults';
 import type { useWorkspaceChat } from './useWorkspaceChat';
-import type { useCasesStore } from './useCasesStore';
 
 export function useWorkspaceHistory(
   resultState: Pick<ReturnType<typeof useWorkspaceResultState>,
@@ -32,15 +31,11 @@ export function useWorkspaceHistory(
   chat: Pick<ReturnType<typeof useWorkspaceChat>,
     'handleAgentDeleteSession' | 'setActiveAgentSessionId'
   >,
-  casesStore: Pick<ReturnType<typeof useCasesStore>,
-    'setStoreRevision'
-  >,
 ) {
   const { resultOpenGeneration } = resultState;
   const { navigateToRoute } = navigation;
   const { activeRoute } = route;
   const { handleAgentDeleteSession, setActiveAgentSessionId } = chat;
-  const { setStoreRevision } = casesStore;
 
   const restoreContext = { route, navigation, dialogs, results, resultOpenGeneration };
   const handleSelectHistoryDivination = (record: DivinationRecord) =>
@@ -65,7 +60,6 @@ export function useWorkspaceHistory(
       }
       if (kind === 'compatibility') await withCaseRecordsWriteLock(() => deleteCompatibilityRecord(id));
       else await deleteDivinationRecord(id);
-      setStoreRevision((n) => n + 1);
     } catch {
       toast.error('删除历史记录失败，请稍后重试。');
     }

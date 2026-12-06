@@ -9,15 +9,15 @@ import type { PersonFormCardHandle, PersonFormWorkspaceHandle } from '../../src/
 import {
   createDefaultFloorPlan, createDefaultHouseProfile, loadFloorPlanImageBlob, PROFILES_STORAGE_KEY, saveFloorPlanImageBlob,
 } from '../../src/app/components/fengshui/fengshui-store';
-import { loadStoredSingleReadings, MAX_STORED_SINGLE_READINGS, saveStoredSingleReading, SINGLE_READINGS_STORAGE_KEY } from '../../src/app/components/single-reading-storage';
+import { loadStoredSingleReadings, MAX_STORED_SINGLE_READINGS, saveStoredSingleReading, SINGLE_READINGS_STORAGE_KEY } from '../../src/web/workspace/single-reading-storage';
 import { calculate } from '../../src/calculate';
 
 import { isQizhengPeriodShard } from '../../src/data/loaders/data-shard-validation';
 
 import { deleteDivinationRecord, getPersonalCaseById, saveDivinationRecord, savePersonalCase, togglePersonalCasePin } from '../../src/web/workspace/cases-store';
 import { buildLocalDataBackupAsync, importLocalDataBackupAsync } from '../../src/web/workspace/data-backup';
-import { DIVINATION_RECORDS_STORAGE_KEY, encodeBackupPayload } from '../../src/web/workspace/history-codec';
-import { LOCAL_HISTORY_DELETIONS_KEY } from '../../src/web/workspace/history-tx';
+import { DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/case-codec';
+import { encodeBackupPayload } from '../../src/web/workspace/workspace-migrations';
 import { fetchBuiltinAiStatus, setBuiltinAiToken, setWebAiMode } from '../../src/web/web-ai';
 
 import worker from '../../src/worker';
@@ -312,15 +312,18 @@ test('the real single-chart start and follow-up use the current site token throu
   assert.equal(loadStoredSingleReadings()[0]?.messages.at(-1)?.content, '第 2 次回复');
 });
 
-test('an unrelated tombstone does not prevent deleting a new fallback history row during an IndexedDB outage', async (t) => {
+test('IndexedDB 不可用环境下的占卜保存与删除直接写入单源 localStorage，IDB 故障时不降级脏写', async (t) => {
   const storage = browserStorage(t);
-  setGlobal(t, 'indexedDB', { open() { throw new DOMException('unavailable', 'UnknownError'); } });
-  storage.setItem(LOCAL_HISTORY_DELETIONS_KEY, JSON.stringify(['previously-deleted']));
+  setGlobal(t, 'indexedDB', undefined);
   const saved = await saveDivinationRecord({ method: 'tarot', question: '新问', inputJson: '{}', result: { prompt: { text: '原盘' } } });
   assert.ok(saved);
-  assert.equal(JSON.parse(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY)!)[0].replaces, undefined);
+  assert.equal(JSON.parse(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY)!).length, 1);
   assert.deepEqual(await deleteDivinationRecord(saved.id), []);
-  assert.deepEqual(new Set(JSON.parse(storage.getItem(LOCAL_HISTORY_DELETIONS_KEY)!)), new Set(['previously-deleted', saved.id]));
+  assert.deepEqual(JSON.parse(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY)!), []);
+
+  setGlobal(t, 'indexedDB', { open() { throw new DOMException('unavailable', 'UnknownError'); } });
+  assert.equal(await saveDivinationRecord({ method: 'tarot', question: '故障写', inputJson: '{}', result: { prompt: { text: '原盘' } } }), null);
+  assert.deepEqual(JSON.parse(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY)!), []);
 });
 
 test('backup import accepts only remaining single-reading slots and existing conversations stay writable over the limit', async (t) => {

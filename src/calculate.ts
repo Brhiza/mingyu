@@ -1,13 +1,16 @@
 import { resolveFortuneTimingMode, type FortuneTimingOptions } from './router-model/fortune-timing-provider';
-import { resolvePromptReferenceTime } from './prompt/prompt-reference-time';
 import type { z } from 'zod';
+import { unsupportedMethod } from './core/domain-error-base';
 import { normalizeOutputLanguage } from './core/output-language';
-import { finalizePrompt } from './prompt/prompt-finalize';
-import { inputSchemas, methodIds, randomDivinationMethods, type Method } from './schemas/index';
+import { finalizeMethodPrompt } from './prompt/prompt-finalize';
+import type { PromptMeta } from './prompt/prompt-meta';
+import { inputSchemas, methodIds, type Method } from './schemas/index';
 import type { RuntimeContext } from './core/runtime-context';
 import { savePointSnapshotTime } from './prompt/reprompt/snapshot-verifier';
-import type { CompactableCalculationResult } from './core/compact';
-import { checkRemoteMingluCompactBudget, isRemoteSnapshotContext } from './core/worker-budget';
+import {
+  recordFreshRemoteSnapshot, type CompactableCalculationResult,
+} from './core/snapshot-envelope';
+import { isRemoteSnapshotContext } from './core/worker-budget';
 import type { RandomDivinationExecutor, RandomDivinationMethod } from './systems/random-divination';
 
 type Calculator<I, R> = (input: I, currentTime: string, context?: RuntimeContext, options?: FortuneTimingOptions) => Promise<R>;
@@ -94,50 +97,31 @@ export function preloadMethodCalculator(method: Method): Promise<unknown> {
 
 type Calculation = Awaited<ReturnType<(typeof calculators)[Method]>>;
 
-type RepromptEnvelope = Pick<CompactableCalculationResult, 'version' | 'method' | 'currentTime' | 'timeBasis'
-  | 'pointTimeInput' | 'promptOptions' | 'outputLanguage' | 'snapshotQuestion'>;
+/** 48 项术数排盘返回完整信封类型映射（仅编译期类型推导，零运行时代价）。 */
+export type MethodCalculationMap = {
+  [M in Method]: Awaited<ReturnType<(typeof calculators)[M]>>;
+};
 
-export function buildRebuildDigestPayload(envelope: RepromptEnvelope, data: Record<string, unknown>) {
-  return {
-    version: envelope.version,
-    method: envelope.method,
-    currentTime: envelope.currentTime,
-    timeBasis: envelope.timeBasis,
-    pointTimeInput: envelope.pointTimeInput,
-    promptOptions: envelope.promptOptions,
-    outputLanguage: envelope.outputLanguage,
-    snapshotQuestion: envelope.snapshotQuestion,
-    data,
-  };
-}
-
-export function repromptSnapshot(result: CompactableCalculationResult) {
-  return buildRebuildDigestPayload(result, result.data);
-}
-
-const remoteResponse = Symbol('remoteResponse');
-type RemoteResponseContext = RuntimeContext & { [remoteResponse]?: true };
-
-/** Worker responses consume the calculation directly, before exposing it to callers. */
-export function remoteResponseContext(context: RuntimeContext): RemoteResponseContext {
-  return { ...context, [remoteResponse]: true };
-}
-
-const freshSnapshots = new WeakMap<object, { context: RuntimeContext; signature?: string }>();
-
-export function takeFreshRemoteSnapshot(result: CompactableCalculationResult, context: RuntimeContext | undefined, signature: string) {
-  const fresh = freshSnapshots.get(result);
-  freshSnapshots.delete(result);
-  if (!fresh || fresh.context !== context || (fresh.signature !== undefined && fresh.signature !== signature)) return false;
-  // Full responses can avoid token compression and still serve these charts.
-  if (result.method === 'minglu' && (context as RemoteResponseContext)[remoteResponse]) {
-    checkRemoteMingluCompactBudget(result.data.input, result.promptOptions);
-  }
-  return true;
-}
+/** 48 项术数核心盘面 data（或原生结构）类型映射（仅编译期类型推导）。 */
+export type MethodDataMap = {
+  [M in Method]: MethodCalculationMap[M] extends { data: infer D } ? D : MethodCalculationMap[M];
+};
 
 export async function calculate(method: Method, value: unknown, context?: RuntimeContext, options?: FortuneTimingOptions) {
   return calculateResult(method, value, context, true, { timingMode: resolveFortuneTimingMode(options?.timingMode) });
+}
+
+const rawCandidatePromptMeta = new WeakMap<object, PromptMeta>();
+
+function extractNestedCandidatePromptMeta(data: unknown): PromptMeta | undefined {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return undefined;
+  const nested = (data as { result?: unknown }).result;
+  if (!nested || typeof nested !== 'object' || Array.isArray(nested)) return undefined;
+  const nestedData = (nested as { data?: unknown }).data;
+  if (!nestedData || typeof nestedData !== 'object') return undefined;
+  const meta = rawCandidatePromptMeta.get(nestedData);
+  if (meta !== undefined) rawCandidatePromptMeta.delete(nestedData);
+  return meta;
 }
 
 function calculateRandomCandidate(method: RandomDivinationMethod, value: unknown, context?: RuntimeContext): ReturnType<RandomDivinationExecutor> {
@@ -146,7 +130,7 @@ function calculateRandomCandidate(method: RandomDivinationMethod, value: unknown
 }
 
 async function calculateResult(method: Method, value: unknown, context: RuntimeContext | undefined, finalize: boolean, options?: FortuneTimingOptions) {
-  if (!methodIds.includes(method)) throw new Error(`暂不支持术数：${method}`);
+  if (!methodIds.includes(method)) throw unsupportedMethod(`暂不支持术数：${method}`);
   const input = inputSchemas[method].parse(value);
   const currentTime = input.currentTime ?? new Date().toISOString();
   const rawOutputLanguage = 'outputLanguage' in input && typeof input.outputLanguage === 'string'
@@ -162,22 +146,38 @@ async function calculateResult(method: Method, value: unknown, context: RuntimeC
   const savedOptions = 'prompt' in calcInput && calcInput.prompt !== undefined ? { promptOptions: calcInput.prompt } : {};
   // 键和输入来自同一次 schema 查找；类型系统无法将动态索引关联到对应输入。
   const calculator = calculators[method] as Calculator<typeof input, Calculation>;
-  const result = await calculator(calcInput, currentTime, context, options);
+  const rawResult = await calculator(calcInput, currentTime, context, options);
+  let explicitPromptMeta: PromptMeta | undefined;
+  let result = rawResult;
+  if ('promptMeta' in rawResult) {
+    const { promptMeta, ...rest } = rawResult as Calculation & { promptMeta?: PromptMeta };
+    explicitPromptMeta = promptMeta;
+    result = rest as Calculation;
+  }
+  const resultData = 'data' in result ? result.data : undefined;
+  if (!finalize && explicitPromptMeta !== undefined && resultData && typeof resultData === 'object') {
+    rawCandidatePromptMeta.set(resultData, explicitPromptMeta);
+  }
   const question = 'question' in calcInput && typeof calcInput.question === 'string' ? calcInput.question : '';
-  const selectedMethod = method === 'random-divination' && 'data' in result && result.data &&
-    typeof result.data === 'object' && 'selectedMethod' in result.data ? result.data.selectedMethod : undefined;
-  const guidanceMethod = randomDivinationMethods.find((candidate) => candidate === selectedMethod) ?? method;
-  const anchorRef = resolvePromptReferenceTime(method, calcInput, currentTime);
+  const selectedMethod = method === 'random-divination' && resultData &&
+    typeof resultData === 'object' && 'selectedMethod' in resultData ? resultData.selectedMethod : undefined;
+  const effectivePromptMeta = explicitPromptMeta
+    ?? (method === 'random-divination' ? extractNestedCandidatePromptMeta(resultData) : undefined);
   const rawPromptInput = 'prompt' in calcInput ? calcInput.prompt : undefined;
   const enriched =
     finalize && 'prompt' in result && result.prompt && typeof result.prompt === 'object'
       ? {
           ...result,
-          prompt: finalizePrompt(guidanceMethod, result.prompt as { text?: string }, {
-            question, guidance: context?.promptGuidance, referenceTime: anchorRef,
-            promptOptions: rawPromptInput, profile: context?.promptProfile,
+          prompt: finalizeMethodPrompt(method, result.prompt as { text?: string }, {
+            question,
+            inputSource: calcInput,
+            selectedMethod,
+            referenceFallbackTime: currentTime,
+            promptOptions: rawPromptInput,
             outputLanguage: requestedOutputLanguage,
-          }),
+            ...(effectivePromptMeta !== undefined ? { promptMeta: effectivePromptMeta } : {}),
+            context,
+          }).prompt,
         }
       : result;
   const response = {
@@ -190,13 +190,11 @@ async function calculateResult(method: Method, value: unknown, context: RuntimeC
     ...savedOptions,
     ...(requestedOutputLanguage ? { outputLanguage: requestedOutputLanguage } : {}),
   };
-  if ((method === 'bazi-ziwei' || method === 'minglu') && isRemoteSnapshotContext(context)
-      && (!context.enabledMethods || context.enabledMethods.includes(method))) {
-    // Direct responses stay inside the handler. Other callers can edit the result before compacting it.
-    const signature = (context as RemoteResponseContext)[remoteResponse]
-      ? undefined
-      : JSON.stringify(repromptSnapshot(response as CompactableCalculationResult));
-    freshSnapshots.set(response, { context, signature });
+  if (finalize && (method === 'bazi-ziwei' || method === 'minglu') && isRemoteSnapshotContext(context)) {
+    const timingMode = method === 'minglu' && options?.timingMode && options.timingMode !== 'auto'
+      ? options.timingMode
+      : undefined;
+    recordFreshRemoteSnapshot(response as typeof response & CompactableCalculationResult, context, timingMode);
   }
-  return response;
+  return response as typeof response & CompactableCalculationResult;
 }

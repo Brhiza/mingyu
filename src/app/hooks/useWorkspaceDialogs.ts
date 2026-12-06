@@ -1,10 +1,11 @@
 import type { AlmanacPreset } from '../components/divination/DivinationFormPanel';
 import * as React from 'react';
+import { NAVIGATE_CONNECT_EVENT, OPEN_CASE_PICKER_EVENT } from '../workspace-events';
 import {
   createBirthPlaceModal,
   useWorkspaceModalSnapshot,
 } from '../contexts/WorkspaceModalContext';
-import { deferCaseEditorActivation, setActiveCaseId, type PersonalCase } from '../../web/workspace/cases-store';
+import { setActiveCaseId, type PersonalCase } from '../../web/workspace/cases-store';
 import type { PersonFormSaveChoices, PersonFormWorkspaceHandle, PersonRole } from '../components/person/person-form-helpers';
 import { useModalBackDismiss } from './useModalBackDismiss';
 import { usePwaStatus } from './usePwaStatus';
@@ -34,9 +35,6 @@ export function useWorkspaceDialogs() {
     open: boolean;
     editingCase: PersonalCase | null;
   }>({ open: false, editingCase: null });
-  React.useLayoutEffect(() => {
-    if (caseEditorState.open) return deferCaseEditorActivation();
-  }, [caseEditorState.open]);
   const pwa = usePwaStatus();
   const handleInstallPwa = React.useCallback(async () => {
     if (pwa.isStandalone) return;
@@ -92,11 +90,11 @@ export function useWorkspaceDialogs() {
       setDrawerFillTarget(custom.detail ?? null);
       setDrawerTab('cases');
     };
-    window.addEventListener('mingyu:navigate-connect', handleNavConnect);
-    window.addEventListener('mingyu:open-case-picker', handleOpenCasePicker);
+    window.addEventListener(NAVIGATE_CONNECT_EVENT, handleNavConnect);
+    window.addEventListener(OPEN_CASE_PICKER_EVENT, handleOpenCasePicker);
     return () => {
-      window.removeEventListener('mingyu:navigate-connect', handleNavConnect);
-      window.removeEventListener('mingyu:open-case-picker', handleOpenCasePicker);
+      window.removeEventListener(NAVIGATE_CONNECT_EVENT, handleNavConnect);
+      window.removeEventListener(OPEN_CASE_PICKER_EVENT, handleOpenCasePicker);
     };
   }, [openSettings]);
 

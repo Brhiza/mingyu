@@ -1,8 +1,13 @@
 import type { ReactNode } from 'react';
 import { BoardHeader, BoardMetaGrid, BoardShell } from '../shared/BoardShell';
-import { readFields, formatGanzhi, joinText, asArray, asNumber, asRecord, asString, records, strings, type UnknownRecord } from '../shared/types';
+import type { MethodData } from '../shared/method-types';
+import { asArray, asNumber, asRecord, asString, formatGanzhi, joinText, strings } from '../shared/types';
 import { DeckArtwork } from './card-art';
 import { CardMetaDetails, formatCardDrawMethodLabel } from './card-spread';
+
+type SsgwData = MethodData<'ssgw'>;
+type ZhugeData = MethodData<'zhuge'>;
+type ShengbeiData = MethodData<'sanshan-shengbei'>;
 
 function SlipPaper({ brand, title, subtitle, seal, muted, children, footer }: {
   brand: string; title: string; subtitle?: string; seal?: string; muted?: boolean; children: ReactNode; footer?: string;
@@ -26,13 +31,13 @@ function Poem({ text, vertical }: { text?: string; vertical?: boolean }) {
     aria-label="签诗">{lines.map((line, index) => <p key={index} className={columns ? '[writing-mode:vertical-rl] tracking-widest' : undefined}>{line}</p>)}</div>;
 }
 
-function colophon(data: UnknownRecord, ...parts: Array<string | undefined>) {
-  return joinText([formatGanzhi(asRecord(data.ganzhi), ' · '), ...parts]);
+function colophon(data: { ganzhi?: { year?: unknown; month?: unknown; day?: unknown; hour?: unknown } | null }, ...parts: Array<string | undefined>) {
+  return joinText([formatGanzhi(data.ganzhi ?? undefined, ' · '), ...parts]);
 }
 
-function SsgwBoard({ data }: { data: UnknownRecord }) {
-  const title = asString(data.title);
-  const poem = asString(data.poem);
+function SsgwBoard({ data }: { data: SsgwData }) {
+  const title = asString(data?.title);
+  const poem = asString(data?.poem);
   if (!title && !poem) return null;
   const details = asRecord(data.details) ?? {};
   const text = (key: string) => asString(details[key]);
@@ -41,7 +46,7 @@ function SsgwBoard({ data }: { data: UnknownRecord }) {
   const lot = match?.[1] ?? (num === undefined ? '灵签' : `第${num}签`);
   const poeticTitle = (match?.[2] ?? title ?? '').replace(/[，,]/gu, ' · ');
   const luck = text('吉凶') ?? match?.[3];
-  const draw = formatCardDrawMethodLabel(asString(asRecord(data.draw)?.method), 'ssgw');
+  const draw = formatCardDrawMethodLabel(asString(data.draw?.method), 'ssgw');
   const core = text('此签核心') ?? text('核心寓意');
   const [overview, ...verses] = (text('解签总论') ?? text('解曰') ?? '').split(/\s+-\s+/u);
   return <BoardShell ariaLabel="牌阵与灵签卡片" className="wb-align-triggers">
@@ -62,35 +67,38 @@ function SsgwBoard({ data }: { data: UnknownRecord }) {
   </BoardShell>;
 }
 
-function ZhugeBoard({ data }: { data: UnknownRecord }) {
-  const draws = records(data.draws);
-  const symbol = asString(data.symbol);
+function ZhugeBoard({ data }: { data: ZhugeData }) {
+  const raw = asRecord(data) ?? {};
+  const draws = 'draws' in data && Array.isArray(data.draws) ? data.draws : [];
+  const symbol = 'symbol' in data ? asString(data.symbol) : undefined;
   const coins = Boolean(draws.length || symbol);
-  const sign = asRecord(data.sign);
-  const interpretation = asRecord(data.interpretation);
-  const name = asString(data.name);
-  const poem = asString(coins ? data.poem : sign?.poem);
+  const sign = 'sign' in data ? data.sign : undefined;
+  const interpretation = data?.interpretation;
+  const name = 'name' in data ? asString(data.name) : undefined;
+  const poem = asString(coins && 'poem' in data ? data.poem : sign?.poem);
   if (coins ? !name && !poem : !sign) return null;
-  const chars = asArray(data.chars).map(asString);
-  const strokes = asArray(data.strokes).map(asNumber);
-  const digits = asArray(data.digits).map(asNumber);
-  const numbers = asArray(data.numbers).map(asNumber).filter((number) => number !== undefined);
+  const chars = 'chars' in data ? asArray(data.chars).map(asString) : [];
+  const strokes = 'strokes' in data ? asArray(data.strokes).map(asNumber) : [];
+  const digits = 'digits' in data ? asArray(data.digits).map(asNumber) : [];
+  const numbers = 'numbers' in data ? asArray(data.numbers).map(asNumber).filter((number) => number !== undefined) : [];
   const inputs = chars.length ? chars.flatMap((char, index) =>
     char ? [{ glyph: char, detail: `${strokes[index] ?? '?'}画 → ${digits[index] ?? '?'}` }] : [])
     : numbers.length === 3 ? numbers.map((number, index) => ({ glyph: number, detail: `个位 → ${digits[index] ?? number % 10}` })) : [];
-  const text = asString(data.text);
-  const sum = asNumber(data.rawNumber);
+  const text = 'text' in data ? asString(data.text) : undefined;
+  const sum = asNumber(raw.rawNumber);
   const quote = asString(interpretation?.quote);
   const core = coins ? quote : asString(sign?.summary);
+  const sourceSummary = 'sourceSummary' in data ? asString(data.sourceSummary) : undefined;
+  const grade = 'grade' in data ? asString(data.grade) : undefined;
   return <BoardShell ariaLabel="牌阵与灵签卡片" className="wb-align-triggers">
     <SlipPaper brand="诸葛神数" title={`第${asNumber(data.number) ?? ''}${coins ? '卦' : '签'}${coins && name ? ` · ${name}` : ''}`}
-      seal={coins ? asString(data.grade) ?? '三十二课' : '神数灵签'}
+      seal={coins ? grade ?? '三十二课' : '神数灵签'}
       subtitle={coins ? symbol : [text ? `测字「${text}」` : numbers.length === 3 ? `报数「${numbers.join(' · ')}」` : '',
-        sum !== undefined && `合数 ${sum}`, asString(data.sourceSummary)].filter(Boolean).join(' · ')}>
+        sum !== undefined && `合数 ${sum}`, sourceSummary].filter(Boolean).join(' · ')}>
       {coins ? <div className="flex flex-wrap justify-center gap-2">
         {draws.map((draw, index) => {
-          const mark = asString(draw.symbol);
-          const yang = draw.polarity === '阳' || mark === '●';
+          const mark = asString(draw?.symbol);
+          const yang = draw?.polarity === '阳' || mark === '●';
           const label = yang ? '阳（正面）' : '阴（反面）';
           return <DeckArtwork key={index} localSrc={`/divination-assets/ritual/coin-${yang ? 'heads' : 'tails'}.webp`}
             className="size-10 object-contain" alt={label} fallback={<span role="img" aria-label={label}>{mark ?? (yang ? '●' : '○')}</span>} />;
@@ -110,35 +118,38 @@ function ZhugeBoard({ data }: { data: UnknownRecord }) {
 const cupFaces = { sacred: ['yang', 'yin'], laugh: ['yang', 'yang'], yin: ['yin', 'yin'] } as const;
 const signed = (number: number) => number >= 0 ? `+${number}` : String(number);
 
-function ShengbeiBoard({ data }: { data: UnknownRecord }) {
-  const slots = records(data.slots);
-  const base = asRecord(data.base);
-  const target = asRecord(data.target);
-  const patrol = asRecord(asRecord(data.patrol)?.final);
+function ShengbeiBoard({ data }: { data: ShengbeiData }) {
+  const slots = Array.isArray(data?.slots) ? data.slots : [];
+  const base = data?.base;
+  const target = data?.target;
+  const patrol = data?.patrol?.final;
   if (slots.length !== 4 || !base || !target || !patrol) return null;
-  const [evolution, climate, timing] = readFields(data, asRecord, 'evolution', 'climate', 'timingClues');
-  const tripod = asRecord(target.tripod);
-  const traces = records(evolution?.recastTraces);
+  const evolution = data.evolution;
+  const climate = data.climate;
+  const timing = data.timingClues;
+  const tripod = target.tripod;
+  const traces = Array.isArray(evolution?.recastTraces) ? evolution.recastTraces : [];
   const baseJu = asNumber(base.juNumber) ?? 0;
   const targetJu = asNumber(target.juNumber) ?? baseJu;
   const baseBalance = asNumber(base.balance) ?? 0;
   const targetBalance = asNumber(target.balance) ?? 0;
-  const draw = asRecord(data.draw)?.method;
+  const draw = data.draw?.method;
+  const formations = Array.isArray(data.formations) ? data.formations : [];
   return <BoardShell ariaLabel="牌阵与灵签卡片" className="wb-align-triggers">
     <SlipPaper brand="三山圣筶" title={baseJu === targetJu ? `第 ${baseJu} / 81 局` : `第 ${baseJu} 局 → 第 ${targetJu} 局`}
       subtitle={asString(evolution?.mode)} seal={asString(patrol.name) ?? '文营'} muted={patrol.id === 'anmiao'}
       footer={colophon(data, draw === 'manual' ? '录入真筶' : draw === 'interactive' ? '亲掷四筶' : '随机起局',
-        asString(timing?.window) ?? asString(asRecord(data.solarTerm)?.currentJie))}>
+        asString(timing?.window) ?? asString(data.solarTerm?.currentJie))}>
       <div className="sssb-board-slots grid grid-cols-2 gap-2 sm:grid-cols-4">{slots.map((slot, index) => {
-        const kind = slot.kind === 'laugh' || slot.kind === 'yin' ? slot.kind : 'sacred';
-        const trace = traces.find((item) => asNumber(item.slot) === asNumber(slot.slot));
+        const kind = slot?.kind === 'laugh' || slot?.kind === 'yin' ? slot.kind : 'sacred';
+        const trace = traces.find((item) => asNumber(item?.slot) === asNumber(slot?.slot));
         const labels = strings(trace?.labels);
         const replay = labels.length ? `复：${labels.join('→')}` : asString(trace?.finalLabel);
         return <div key={index} className="grid justify-items-center gap-1 rounded-lg border border-border bg-popover p-2 text-sm">
-          <strong>{asString(slot.seat)}</strong><small>{asString(slot.domain)}</small>
+          <strong>{asString(slot?.seat)}</strong><small>{asString(slot?.domain)}</small>
           <div className="flex" aria-hidden="true">{cupFaces[kind].map((face, side) =>
             <DeckArtwork key={side} localSrc={`/divination-assets/ritual/shengbei-${face}.webp`} className="size-8 object-contain" alt="" />)}</div>
-          <strong>{asString(slot.label)}</strong>{replay && <small>{replay}</small>}
+          <strong>{asString(slot?.label)}</strong>{replay && <small>{replay}</small>}
         </div>;
       })}</div>
       <BoardMetaGrid items={[
@@ -146,7 +157,7 @@ function ShengbeiBoard({ data }: { data: UnknownRecord }) {
         ['衡平', baseBalance === targetBalance ? signed(baseBalance) : `${signed(baseBalance)} → ${signed(targetBalance)}`],
         ['局势', asString(evolution?.trend)], ['营盘', asString(patrol.stance)],
         ['气候', [asString(climate?.name), asString(climate?.nature)].filter(Boolean).join(' · ')],
-        ['格局', records(data.formations).flatMap((item) => asString(item.name) ?? []).join(' · ')],
+        ['格局', formations.flatMap((item) => asString(item?.name) ?? []).join(' · ')],
       ]} />
     </SlipPaper>
     <CardMetaDetails label="三山鼎势与候气详析" title="三山圣筶 · 鼎势与候气详析" items={[
@@ -158,7 +169,18 @@ function ShengbeiBoard({ data }: { data: UnknownRecord }) {
   </BoardShell>;
 }
 
-export function OracleLotBoard({ method, data }: { method: 'ssgw' | 'zhuge' | 'sanshan-shengbei'; data: UnknownRecord }) {
-  const Slip = { ssgw: SsgwBoard, zhuge: ZhugeBoard, 'sanshan-shengbei': ShengbeiBoard }[method];
-  return <Slip data={data} />;
+export type OracleLotBoardProps =
+  | { method: 'ssgw'; data: SsgwData }
+  | { method: 'zhuge'; data: ZhugeData }
+  | { method: 'sanshan-shengbei'; data: ShengbeiData };
+
+export function OracleLotBoard(props: OracleLotBoardProps) {
+  switch (props.method) {
+    case 'ssgw':
+      return <SsgwBoard data={props.data} />;
+    case 'zhuge':
+      return <ZhugeBoard data={props.data} />;
+    case 'sanshan-shengbei':
+      return <ShengbeiBoard data={props.data} />;
+  }
 }

@@ -12,7 +12,7 @@ import { buildGuidance } from './guidance';
 
 export function buildFortuneOverview(input: ScoringInput): FortuneOverview {
   const { scope, calendar, bazi, wuyunRelation } = input;
-  const state = createScoreState();
+  const state = createScoreState(scope);
   const qimen = scoreQimen(input, state);
   const calendarScore = scoreCalendar(input, state);
   scoreWuyun(input, state);

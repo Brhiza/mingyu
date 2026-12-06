@@ -2,6 +2,7 @@ import type { ClassicExcerpt } from '../../../../systems/classics/types';
 import { asArray, asNumber, asRecord, asString, recordLabels, records, strings } from './types';
 
 const cycleLevels = [['yuan', '元'], ['hui', '会'], ['yun', '运'], ['shi', '世']] as const;
+const wuyunMovementKeys = new Map([['土', '甲己化土'], ['金', '乙庚化金'], ['水', '丙辛化水'], ['木', '丁壬化木'], ['火', '戊癸化火']]);
 const flyingStarFields = [['mountain', 'mountainStar'], ['water', 'facingStar'], ['period', 'timeStar']] as const;
 const nameList = (value: unknown) => strings(asArray(value).map((entry) => asString(asRecord(entry)?.name) ?? entry));
 
@@ -249,7 +250,8 @@ export async function resolveBoardClassicsData(
       }
       case 'huangji':
       case 'huangji-jingshi': {
-        const cycle = asRecord(rec.cycle) ?? asRecord(asRecord(rec.chart)?.cycle) ?? rec;
+        const chart = asRecord(rec.chart) ?? rec;
+        const cycle = asRecord(chart.position) ?? asRecord(chart.cycle) ?? asRecord(rec.cycle) ?? rec;
         const levels = cycleLevels.flatMap(([key, label]) =>
           ['', 'Index', 'Hexagram'].some((suffix) => cycle[key + suffix] !== undefined) ? [label] : []);
         if (levels.length === 0) return null;
@@ -259,7 +261,13 @@ export async function resolveBoardClassicsData(
       case 'wuyun-liuqi': {
         const chart = asRecord(rec.chart) ?? rec;
         const { selectWuyunClassics } = await import('../../../../systems/classics/wuyun');
-        const factors = recordLabels(['annualMovement', 'sitian', 'zaiquan'].map((key) => chart[key]), 'name');
+        const movement = asRecord(chart.annualMovement);
+        const movementName = asString(movement?.name);
+        const element = asString(movement?.element) ?? movementName?.replace(/运$/, '') ?? '';
+        const factors = [wuyunMovementKeys.get(element) ?? movementName, ...([['sitian', '司天'], ['zaiquan', '在泉']] as const).flatMap(([key, suffix]) => {
+          const name = asString(asRecord(chart[key])?.name);
+          return name ? [name.endsWith(suffix) ? name : `${name}${suffix}`] : [];
+        })].filter((factor): factor is string => Boolean(factor));
         return match('五运六气经典参考', selectWuyunClassics(factors));
       }
       case 'bazhai': {

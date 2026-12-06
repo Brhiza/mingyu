@@ -31,6 +31,8 @@ test('runCalculateInBackground 在非 Worker 环境下计算四柱反推、命�
     ...mingluPayload,
     question: '今年事业怎么看',
   };
+  const previousWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = {};
   setDefaultPromptGuidanceProvider(() => ({ enableContract: true, replyStyle: 'concise' }));
   try {
     const directMinglu = await calculate('minglu', mingluPayload);
@@ -47,5 +49,7 @@ test('runCalculateInBackground 在非 Worker 环境下计算四柱反推、命�
     assert.deepEqual(bgAgent, directAgent);
   } finally {
     setDefaultPromptGuidanceProvider(null);
+    if (previousWindow === undefined) delete (globalThis as { window?: unknown }).window;
+    else (globalThis as { window?: unknown }).window = previousWindow;
   }
 });

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { calculate, reprompt } from '../../src/core';
 import { generateTaiyi as generateV2Taiyi } from '../../src/systems/taiyi/chart';
-import catalog from '../../src/prompt/prompt-catalog.json';
+import { PROMPT_CATALOG as catalog } from '../../src/prompt/prompt-catalog';
 import worker from '../../src/worker';
 
 const currentTime = '2025-01-01T00:00:00Z';
@@ -46,6 +46,20 @@ test('返回盘面、证据与模型资料不会共享可变引用', () => {
   result.model.sources[0].title = '伪造';
   assert.deepEqual(result.evidenceAnalysis, expected);
   assert.notEqual(generateV2Taiyi({ scope: 'year', year: 2025 }).model.sources[0].title, '伪造');
+});
+
+test('1921 年计文昌对太乙定为对，盘面与提示词一致', async () => {
+  const result = await calculate('taiyi', { currentTime, question, taiyi: { year: 1921 } });
+  const chart = result.data.chart;
+  const fiveGenerals = chart.conditions.fiveGenerals;
+  assert.equal(fiveGenerals.wenChangRelationToTaiyi, '对');
+  assert.deepEqual(fiveGenerals.relations.find((item) => item.kind === '文昌对'), {
+    relation: '对', left: '文昌', leftPalace: 1, right: '太乙', rightPalace: 9, kind: '文昌对',
+  });
+  assert.equal(fiveGenerals.noGuestOppositionOrWenChangOpposition, false);
+  assert.ok(chart.judgments.includes('对：文昌（第1宫）与太乙（第9宫）对冲成对。'));
+  assert.match(result.prompt.text, /对（文昌[^）]+对宫对太乙[^）]+）/);
+  assert.doesNotMatch(result.prompt.text, /格：文昌/);
 });
 
 test('保存四计后可追问，拒绝不一致盘面及范围', async () => {

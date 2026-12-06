@@ -11,14 +11,14 @@ import {
   type RouterInput,
 } from './features';
 
-export const FRAMEWORK_IDS = [
+const FRAMEWORK_IDS = [
   'decision-ab', 'event-verdict', 'period-roadmap', 'natal-panorama',
   'relationship-diagnosis', 'crisis-remedy', 'space-layout', 'naming-aesthetic',
 ] as const;
 
 export type FrameworkId = (typeof FRAMEWORK_IDS)[number];
 
-export const DOMAIN_IDS = [
+const DOMAIN_IDS = [
   'career', 'wealth', 'love', 'family', 'study', 'health', 'travel', 'dispute', 'lost_and_misc', 'general',
 ] as const;
 
@@ -31,11 +31,13 @@ export interface PromptFrameworkDef {
   template: string;
 }
 
+export type DomainFocusKey = MethodFamily | MethodId;
+
 export interface DomainDefinition {
   id: DomainId;
   label: string;
   generalFocus: string[];
-  byMethodFamily: Partial<Record<MethodFamily, string[]>>;
+  byMethodFamily: Partial<Record<DomainFocusKey, string[]>>;
   safetyNote?: string;
 }
 
@@ -54,7 +56,7 @@ export const PROMPT_FRAMEWORKS = Object.fromEntries(FRAMEWORK_IDS.map((id) => {
 
 type DomainRule = readonly [weight: number, pattern: readonly string[]];
 type DomainRow = readonly [
-  label: string, rule: DomainRule | null, generalFocus: string[], byFamily?: Partial<Record<MethodFamily, string[]>>,
+  label: string, rule: DomainRule | null, generalFocus: string[], byFamily?: Partial<Record<DomainFocusKey, string[]>>,
   safetyNote?: string,
 ];
 const DOMAINS = frameworkContent.domains as unknown as Record<DomainId, DomainRow>;
@@ -83,9 +85,7 @@ export interface RecommendedFrameworkResult {
   composedPromptGuidance: string;
 }
 
-export function detectDomain(rawQuery: string, primaryMethod?: MethodId): DetectedDomainResult {
-  return scoreDomain(normalizeQuery(rawQuery), primaryMethod);
-}
+const EXACT_METHOD_ONLY_FAMILIES = new Set<MethodFamily>(['meihua', 'liuyao', 'almanac', 'liuren', 'cards', 'naming', 'macro']);
 
 export function scoreDomain(query: string, method?: MethodId): DetectedDomainResult {
   const scores = DOMAIN_IDS.map((id, index) => {
@@ -99,7 +99,10 @@ export function scoreDomain(query: string, method?: MethodId): DetectedDomainRes
     scores[DOMAIN_IDS.indexOf('career')] < 2) scores[DOMAIN_IDS.indexOf('family')] += 1.2;
   const id = DOMAIN_IDS[scores.indexOf(Math.max(...scores))];
   const { label, byMethodFamily, generalFocus, safetyNote } = DOMAIN_DEFINITIONS[id];
-  const specific = method ? byMethodFamily[ROUTER_METHOD_TRAITS[method].family] ?? [] : [];
+  const family = method ? ROUTER_METHOD_TRAITS[method].family : undefined;
+  const specific = method
+    ? (byMethodFamily[method] ?? (family && !EXACT_METHOD_ONLY_FAMILIES.has(family) ? byMethodFamily[family] : undefined) ?? [])
+    : [];
   return { id, label, focusPoints: [...specific, ...generalFocus, ...(safetyNote ? [safetyNote] : [])] };
 }
 
@@ -149,12 +152,6 @@ const FRAMEWORK_RULES: readonly [
     true,
     '提问属于具体单事占验或短期结果预测，直断框架会首句定性成败并明确阻滞点与应期时间窗。'],
 ];
-
-export function selectPromptFramework(
-  input: RouterInput, primaryMethod: MethodId, detectedDomain: DetectedDomainResult,
-): RecommendedFrameworkResult {
-  return scoreFramework(normalizeQuery(input.query || ''), primaryMethod, detectedDomain);
-}
 
 export function scoreFramework(
   query: string, method: MethodId, detectedDomain: DetectedDomainResult,

@@ -1,9 +1,10 @@
 import traditionData from './tradition-tables.json';
 import { GUO_YIN, LU_SHEN, SANHE_SHENSHA, tianyiBranches, wenchangBranch, YANG_REN_GUANDAI } from '../shared/shensha-tables';
-import { EARTHLY_BRANCHES, HEAVENLY_STEMS, getProlepticGregorianDaySixtyCycle, getSolarTermPillarsAt, isKe, isSheng } from '../calendar';
+import { EARTHLY_BRANCHES, HEAVENLY_STEMS, getProlepticGregorianDaySixtyCycle, getSolarTermPillarsAt } from '../calendar';
 import { birthTimezoneMinutes } from '../birth-time';
 import { getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
-import { getTwentyEightStarSevenStar } from '../ganzhi-foundation';
+import { getTwentyEightStarSevenStar, isKe, isSheng, KE_BY_MAP, SHENG_BY_MAP, SHENG_MAP, type Wuxing } from '../ganzhi-foundation';
+import { shortestArcDegrees } from '../astronomy/circle-math';
 
 const seasonGroups = traditionData.seasonGroups;
 const tangFu = traditionData.tangFu;
@@ -16,17 +17,19 @@ export function getDouBiaoBranch(monthBranch: string, hourBranch: string) {
   return EARTHLY_BRANCHES[(month + hour + 2) % 12];
 }
 
-/** 年支按出生真实瞬时的节气年，日干按出生地民用钟表取值。 */
-export function qizhengShensha(timestamp: number, civilTimezone: number, douBiao?: { monthBranch?: string; hourBranch: string }, timeZoneId?: string) {
+/** 贵人按《张果星宗·天干吉凶星例》的节气年干及昼夜定位。未传昼夜时沿用民用日干取法。 */
+export function qizhengShensha(timestamp: number, civilTimezone: number, douBiao?: { monthBranch?: string; hourBranch: string }, timeZoneId?: string, daylight?: boolean) {
   const timezone = timeZoneId ? civilTimezone : birthTimezoneMinutes(civilTimezone) / 60;
   const local = getCivilDateTimeAtFixedOffset(new Date(timestamp), timezone);
   const ganzhi = { ...getSolarTermPillarsAt(timestamp), day: getProlepticGregorianDaySixtyCycle(local) };
-  const dayStem = ganzhi.day[0], yearBranch = ganzhi.year[1];
-  const group = SANHE_SHENSHA[yearBranch], season = seasonGroups.find((item) => item.members.includes(yearBranch)), noble = tianyiBranches(dayStem);
-  if (!group || !season || !noble) throw new Error('七政神煞年支或日干无效。');
+  const [yearStem, yearBranch] = ganzhi.year;
+  const stemIndex = HEAVENLY_STEMS.indexOf(yearStem), yearIndex = EARTHLY_BRANCHES.indexOf(yearBranch);
+  const group = SANHE_SHENSHA[yearBranch], season = seasonGroups.find((item) => item.members.includes(yearBranch));
+  const noble = daylight === undefined ? tianyiBranches(ganzhi.day[0])
+    : (daylight ? traditionData.tianyiDay : traditionData.yutangNight)[stemIndex];
+  if (!group || !season || !noble) throw new Error('七政神煞年干支或日干无效。');
+  const nobleName = daylight === false ? '玉堂贵人' : '天乙贵人';
   const values = [noble, group.yima, group.jiesha, group.taohua, group.huagai, ...season.values];
-  const stemIndex = HEAVENLY_STEMS.indexOf(ganzhi.year[0]), yearIndex = EARTHLY_BRANCHES.indexOf(yearBranch);
-  const yearStem = ganzhi.year[0];
   const extendedStars = [
     { name: '禄勋', value: LU_SHEN[yearStem] }, { name: '阳刃', value: YANG_REN_GUANDAI[yearStem] },
     { name: '唐符', value: tangFu[stemIndex] }, { name: '国印', value: GUO_YIN[yearStem] },
@@ -40,10 +43,11 @@ export function qizhengShensha(timestamp: number, civilTimezone: number, douBiao
   const douBiaoBasis = douBiao ? { monthBranch: douBiao.monthBranch ?? ganzhi.month[1], hourBranch: douBiao.hourBranch } : undefined;
   if (douBiaoBasis) extendedStars.push({ name: '斗杓', value: getDouBiaoBranch(douBiaoBasis.monthBranch, douBiaoBasis.hourBranch) });
   return { basis: { yearGanZhi: ganzhi.year, dayGanZhi: ganzhi.day, dayStandard: '出生地民用时间' as const },
-    stars: ['天乙贵人', '驿马', '劫煞', '咸池', '华盖', '孤辰', '寡宿'].map((name, index) => ({ name, value: values[index] })),
+    stars: [nobleName, '驿马', '劫煞', '咸池', '华盖', '孤辰', '寡宿'].map((name, index) => ({ name, value: values[index] })),
     extendedStars,
     ...(douBiaoBasis ? { douBiaoBasis } : {}),
-    limitation: '神煞按节气年干支、民用日干及可选月建生时定位。' };
+    limitation: daylight === undefined ? '神煞按节气年干支、民用日干及可选月建生时定位。'
+      : '神煞按节气年干支及可选月建生时定位，贵人按年干取昼天乙或夜玉堂。' };
 }
 
 const elements = traditionData.elements;
@@ -64,10 +68,10 @@ const REMAINDER_STARS = new Set(['紫炁', '月孛', '罗睺', '计都']);
 
 /** 命主恩难仇用按五行计算，交会须由当前星位和相位共同支持。 */
 export function qizhengEnNan(input: { daylight: boolean; mingZhu: string; stars: ReadonlyArray<{ name: string; longitude: number }>; aspects: ReadonlyArray<{ star1: string; star2: string; type: string }> }) {
-  const mingStar = qizhengStarName(input.mingZhu), mingElement = mingStar ? elements[mingStar] : undefined;
+  const mingStar = qizhengStarName(input.mingZhu), mingElement = (mingStar ? elements[mingStar] : undefined) as Wuxing | undefined;
   if (!mingStar || !mingElement) throw new Error('七政恩难命主名称无效。');
-  const wuxing = [...'木火土金水'], en = wuxing.find((element) => isSheng(element, mingElement))!, nan = wuxing.find((element) => isKe(element, mingElement))!,
-    yong = wuxing.find((element) => isSheng(mingElement, element))!, chou = wuxing.find((element) => isKe(element, en))!;
+  const en = SHENG_BY_MAP[mingElement], nan = KE_BY_MAP[mingElement],
+    yong = SHENG_MAP[mingElement], chou = KE_BY_MAP[en];
   const roles = { enStars: [] as string[], nanStars: [] as string[], chouStars: [] as string[], yongStars: [] as string[], yuNuStars: [] as string[] };
   for (const [star, element] of Object.entries(elements)) {
     if (star === mingStar) continue;
@@ -78,7 +82,7 @@ export function qizhengEnNan(input: { daylight: boolean; mingZhu: string; stars:
   const interactions = input.aspects.flatMap((aspect) => {
     const first = qizhengStarName(aspect.star1), second = qizhengStarName(aspect.star2), firstAngle = longitudes.get(first), secondAngle = longitudes.get(second), rule = Object.hasOwn(rules, aspect.type) ? rules[aspect.type] : undefined;
     if (!first || !second || (first !== mingStar && second !== mingStar) || !Number.isFinite(firstAngle) || !Number.isFinite(secondAngle) || !rule) return [];
-    const difference = Math.abs(((firstAngle! - secondAngle!) % 360 + 360) % 360), angle = Math.min(difference, 360 - difference);
+    const angle = shortestArcDegrees(firstAngle!, secondAngle!);
     if (Math.abs(angle - rule[0]) > rule[1]) return [];
     const counterpart = first === mingStar ? aspect.star2 : aspect.star1, target = first === mingStar ? second : first, element = elements[target];
     const role = element === nan ? '难星' as const : element === en ? '恩星' as const : null;
@@ -127,8 +131,7 @@ export function qizhengBranchOffset(branch: string, target: string) {
 }
 
 export function qizhengAngularDistance(first: number, second: number) {
-  const angle = Math.abs(first - second) % 360;
-  return Math.min(angle, 360 - angle);
+  return shortestArcDegrees(first, second);
 }
 
 export function qizhengStarInDignity(star: QizhengStarPlacement) {

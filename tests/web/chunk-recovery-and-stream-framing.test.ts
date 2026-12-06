@@ -159,10 +159,11 @@ test('冷首页在空闲回调中启动轻量计算，关闭预览会取消回�
     useMemo: (compute: () => unknown) => compute(),
     useState: (initial: () => unknown) => [initial(), () => {}],
     useEffect: (callback: () => () => void) => { effect = callback; },
+    useSyncExternalStore: <T>(_subscribe: unknown, getSnapshot: () => T) => getSnapshot(),
   };
   setGlobal(t, 'homeFortuneTestHooks', hooks);
   const reactStub = 'data:text/javascript,' + encodeURIComponent(
-    'export const { useMemo, useState, useEffect } = globalThis.homeFortuneTestHooks;',
+    'export const { useMemo, useState, useEffect, useSyncExternalStore } = globalThis.homeFortuneTestHooks;',
   );
   const hook = registerHooks({
     resolve(specifier, context, next) {

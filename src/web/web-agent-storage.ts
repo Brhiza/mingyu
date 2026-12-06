@@ -1,4 +1,5 @@
 import { asRecord } from '../lib/record-coerce';
+import { createClientId } from '../lib/client-id';
 import { nonNegativeInteger, onStorageChange, optionalString, pickStringFields, stringList } from './browser-storage';
 import { warnDev } from '../lib/dev-log';
 import { sameJsonValue } from '../core/json-value';
@@ -62,13 +63,9 @@ export interface AgentChatSession {
   apiHistoryTurnIds?: string[];
 }
 
-function makeId(prefix: string): string {
-  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-}
-
 export function createEmptyAgentSession(attachedCaseId: string | null = null): AgentChatSession {
   const now = new Date().toISOString();
-  return { id: makeId('chat'), title: '新算命对话', createdAt: now, updatedAt: now,
+  return { id: createClientId('chat'), title: '新算命对话', createdAt: now, updatedAt: now,
     attachedCaseId, messages: [], apiHistory: [], };
 }
 
@@ -321,7 +318,7 @@ export function mergeAgentSessions(
         if (sameConversation(current) || [...existing, ...additions].some((item) =>
           item.id.startsWith('agent-import_') && sameConversation(item))) continue;
         // Keep both conversation branches, including their tool-call histories.
-        candidate = { ...session, id: makeId('agent-import') };
+        candidate = { ...session, id: createClientId('agent-import') };
       }
       if (existing.length + additions.length >= MAX_STORED_SESSIONS) {
         skipped = true;

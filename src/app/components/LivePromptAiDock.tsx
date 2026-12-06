@@ -4,6 +4,7 @@ import { CopyButton, DateField } from '../../components/ui/index';
 import { cn } from '../../lib/utils';
 import type { Method } from '../../method-meta';
 import { distillPromptForBrief, distillPromptForUser, stripQuestionSectionFromPrompt } from '../../prompt/prompt-profile';
+import { getYearSixtyCycle } from '../../systems/ganzhi-foundation';
 import {
   DEFAULT_SUPPLEMENTARY_VALUES, formatSupplementaryAppendix, inferInspirationMode,
 } from '../../web/workspace/supplementary-info';
@@ -50,8 +51,6 @@ const tiers: { id: PromptTier; label: string }[] = [
   { id: 'brief', label: '精简' }, { id: 'standard', label: '标准' }, { id: 'deep', label: '典籍' },
 ];
 const readActiveCase = () => getPersonalCaseById(getActiveCaseId()) ?? null;
-const stems = '甲乙丙丁戊己庚辛壬癸';
-const branches = '子丑寅卯辰巳午未申酉戌亥';
 type Background = { gender: '' | '男' | '女'; date: string };
 
 function getBackground(person: PersonalCase | null): Background {
@@ -64,7 +63,7 @@ function getBackground(person: PersonalCase | null): Background {
 
 function formatBackground({ gender, date }: Background) {
   const year = Number(date.slice(0, 4));
-  const ganzhi = year >= 1800 && year <= 2200 ? `（${year}${stems[(year - 4) % 10]}${branches[(year - 4) % 12]}年生）` : '';
+  const ganzhi = year >= 1800 && year <= 2200 ? `（${year}${getYearSixtyCycle(year)}年生）` : '';
   const fields = [gender && `性别：${gender}`, date && `出生日期：${date}${ganzhi}`].filter(Boolean);
   return fields.length ? `【问测人背景】\n${fields.join('；')}` : '';
 }

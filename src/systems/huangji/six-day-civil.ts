@@ -1,3 +1,4 @@
+import { inputError } from '../../core/domain-error-base';
 import {
   assertFixedTimezoneHours, createUtcTimestamp, formatCivilDateTime, formatFixedTimezoneOffset,
   resolveCivilTime, type CivilDateTimeParts,
@@ -12,7 +13,7 @@ const MILLISECONDS_PER_DAY = 86_400_000;
 
 export function assertSixDayMillisecond(value: number | undefined): number {
   const millisecond = value ?? 0;
-  if (!Number.isInteger(millisecond) || millisecond < 0 || millisecond > 999) throw new Error('六日逐爻毫秒必须为0至999的整数。');
+  if (!Number.isInteger(millisecond) || millisecond < 0 || millisecond > 999) throw inputError('六日逐爻毫秒必须为0至999的整数。', 'huangji.millisecond');
   return millisecond;
 }
 
@@ -21,7 +22,7 @@ function parseSixDayTimezoneOffset(value: string): number {
   const sign = value.startsWith('-') ? -1 : 1;
   // The surrounding ISO pattern has already checked that each field is two digits.
   const [hours, minutes, seconds = 0] = value.slice(1).split(':').map(Number);
-  if (minutes > 59 || seconds > 59) throw new Error('六日逐爻公历时间的时区偏移无效。');
+  if (minutes > 59 || seconds > 59) throw inputError('六日逐爻公历时间的时区偏移无效。', 'huangji.timezone');
   const offset = sign * (hours + minutes / 60 + seconds / 3600);
   assertFixedTimezoneHours(offset, '六日逐爻公历时间的 timezone');
   return offset;
@@ -35,10 +36,10 @@ type ParsedSixDayDateTime = CivilDateTimeParts & {
 const SIX_DAY_DATETIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:\d{2}(?::\d{2})?)?$/u;
 
 function parseSixDayDateTimeParts(value: string, label: string): ParsedSixDayDateTime {
-  if (typeof value !== 'string') throw new Error(`${label}必须是 ISO 8601 字符串。`);
+  if (typeof value !== 'string') throw inputError(`${label}必须是 ISO 8601 字符串。`, 'huangji.dateTime');
   const match = SIX_DAY_DATETIME.exec(value);
   if (!match) {
-    throw new Error(`${label}必须为 YYYY-MM-DDTHH:mm[:ss[.SSS]]，并明确提供时区偏移或 timeZoneId。`);
+    throw inputError(`${label}必须为 YYYY-MM-DDTHH:mm[:ss[.SSS]]，并明确提供时区偏移或 timeZoneId。`, 'huangji.dateTime');
   }
   const [, year, month, day, hour, minute, second = '0', fraction = '', offset] = match;
   return {
@@ -60,25 +61,25 @@ function resolveParsedTimezone(
     offset === undefined || offset === expected;
   if (timeZoneId !== undefined) {
     if (timezone !== undefined && !sameOffset(targetTimezone, timezone)) {
-      throw new Error(epoch
+      throw inputError(epoch
         ? 'sixDayDateTime 的时区偏移与 timezone 不一致。'
-        : '六日逐爻公历时间内的时区偏移与 timezone 不一致。');
+        : '六日逐爻公历时间内的时区偏移与 timezone 不一致。', 'huangji.timezone');
     }
     return timezone ?? targetTimezone;
   }
   const inferred = timezone ?? targetTimezone ?? epoch?.embeddedTimezone;
-  if (inferred === undefined) throw new Error('timezone 与 timeZoneId 至少需要提供一项。');
+  if (inferred === undefined) throw inputError('timezone 与 timeZoneId 至少需要提供一项。', 'huangji.timezone');
   if (!sameOffset(targetTimezone, inferred) || !sameOffset(epoch?.embeddedTimezone, inferred)) {
-    throw new Error(epoch
+    throw inputError(epoch
       ? 'sixDayDateTime 与 sixDayEpochDateTime 的时区偏移必须一致。'
-      : '六日逐爻公历时间内的时区偏移与 timezone 不一致。');
+      : '六日逐爻公历时间内的时区偏移与 timezone 不一致。', 'huangji.timezone');
   }
   return inferred;
 }
 
 function assertMidnight({ hour, minute, second, millisecond }: ParsedSixDayDateTime) {
   if (hour !== 0 || minute !== 0 || second !== 0 || millisecond !== 0) {
-    throw new Error('六日逐爻显式历元必须是当地子半（00:00:00.000）。');
+    throw inputError('六日逐爻显式历元必须是当地子半（00:00:00.000）。', 'huangji.epochDateTime');
   }
 }
 
@@ -106,12 +107,12 @@ export function parseHuangjiSixDayDateTime(
   });
   if (calendarModel === HUANGJI_SIX_DAY_PROPORTIONAL_CALENDAR_MODEL) {
     if (epochDateTime !== undefined) {
-      throw new Error('six-day-seven-part 现代比例模型不使用 sixDayEpochDateTime；需要显式历元时应选择 six-day-explicit-epoch。');
+      throw inputError('six-day-seven-part 现代比例模型不使用 sixDayEpochDateTime；需要显式历元时应选择 six-day-explicit-epoch。', 'huangji.epochDateTime');
     }
     return { ...civil, ...zoneFields(resolveParsedTimezone(embeddedTimezone, timezone, timeZoneId)), calendarModel };
   }
   if (typeof epochDateTime !== 'string' || !epochDateTime.trim()) {
-    throw new Error('六日逐爻公历时间必须同时提供经校定的 sixDayEpochDateTime。');
+    throw inputError('六日逐爻公历时间必须同时提供经校定的 sixDayEpochDateTime。', 'huangji.epochDateTime');
   }
   const epoch = parseSixDayDateTimeParts(epochDateTime, '六日逐爻显式历元');
   const inferred = resolveParsedTimezone(embeddedTimezone, timezone, timeZoneId, epoch);
@@ -154,7 +155,7 @@ export function resolveExplicitEpoch(input: HuangjiSixDayExplicitDateInput, targ
     epochParts.embeddedTimezone !== undefined &&
     epochParts.embeddedTimezone !== input.timezone
   ) {
-    throw new Error('sixDayEpochDateTime 的时区偏移与 timezone 不一致。');
+    throw inputError('sixDayEpochDateTime 的时区偏移与 timezone 不一致。', 'huangji.epochDateTime');
   }
   assertMidnight(epochParts);
   const epochTimezone =
@@ -162,14 +163,14 @@ export function resolveExplicitEpoch(input: HuangjiSixDayExplicitDateInput, targ
   const target = resolveCivilTime(input);
   const epoch = resolveCivilTime({ ...epochParts, timezone: epochTimezone, timeZoneId: input.timeZoneId });
   const actualElapsedDays = civilDayNumber(target.localTime) - civilDayNumber(epoch.localTime);
-  if (!Number.isInteger(actualElapsedDays)) throw new Error('六日逐爻公历历元与目标日期无法形成完整的当地公历日坐标。');
-  if (actualElapsedDays < 0 || actualElapsedDays >= 360) throw new Error('六日逐爻公历时间超出显式历元后0至359日的已定义坐标范围。');
+  if (!Number.isInteger(actualElapsedDays)) throw inputError('六日逐爻公历历元与目标日期无法形成完整的当地公历日坐标。', 'huangji.dateTime');
+  if (actualElapsedDays < 0 || actualElapsedDays >= 360) throw inputError('六日逐爻公历时间超出显式历元后0至359日的已定义坐标范围。', 'huangji.dateTime');
   const targetTimestamp = target.utcTimestamp + targetMillisecond;
   const epochTimestamp = epoch.utcTimestamp;
-  if (targetTimestamp < epochTimestamp) throw new Error('六日逐爻目标真实瞬时不能早于显式历元起点。');
+  if (targetTimestamp < epochTimestamp) throw inputError('六日逐爻目标真实瞬时不能早于显式历元起点。', 'huangji.dateTime');
   return { target, epoch, targetTimestamp, epochTimestamp, actualElapsedDays };
 }
 
 export function unsupportedCalendar() {
-  return new Error(`六日逐爻公历换算暂只支持${HUANGJI_SIX_DAY_CALENDAR_MODEL}或${HUANGJI_SIX_DAY_PROPORTIONAL_CALENDAR_MODEL}模型。`);
+  return inputError(`六日逐爻公历换算暂只支持${HUANGJI_SIX_DAY_CALENDAR_MODEL}或${HUANGJI_SIX_DAY_PROPORTIONAL_CALENDAR_MODEL}模型。`, 'huangji.calendarModel');
 }

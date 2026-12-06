@@ -5,15 +5,16 @@ import { calculate } from '../../src/calculate';
 import { reprompt } from '../../src/reprompt';
 import { createAsyncGeneration } from '../../src/lib/async-generation';
 import { buildInitialRangeSeed, resolveScanEndpoints } from '../../src/app/components/BirthRangeScanPanel';
-import { buildFortuneReportKey } from '../../src/app/components/fortune/fortune-storage';
+import { buildFortuneReportKey } from '../../src/web/workspace/fortune-storage';
 import { buildFortuneCacheKey, getCachedFortuneResult, hashFortuneInput, loadFortuneDataOnly, readCachedHomeFortunePreview } from '../../src/app/hooks/fortune-cache';
 import { buildCompatibilityRestoreContext, restoreResultFromLocationAction } from '../../src/app/workspace-result-restore';
 import { isCompatibilityResultStale } from '../../src/app/hooks/useWorkspaceResultActions';
 import { loadResultSnapshot, parseWorkspaceLocation, saveResultSnapshot } from '../../src/app/workspace-router';
 import { evaluatePersonalMethodReadiness } from '../../src/web/workspace/birth-completeness';
 import { deletePersonalCase, getActiveCaseId, savePersonalCase, setActiveCaseId, upsertCompatibilityRecord, upsertPersonalCase } from '../../src/web/workspace/cases-store';
-import { importLocalDataBackup } from '../../src/web/workspace/data-backup';
-import { createDefaultPersonalCase, decodePersonalCase, encodeBackupPayload, PERSONAL_CASES_STORAGE_KEY } from '../../src/web/workspace/history-codec';
+import { importLocalDataBackupAsync } from '../../src/web/workspace/data-backup';
+import { createDefaultPersonalCase, decodePersonalCase, PERSONAL_CASES_STORAGE_KEY } from '../../src/web/workspace/case-codec';
+import { encodeBackupPayload } from '../../src/web/workspace/workspace-migrations';
 import { runMultiHecan } from '../../src/web/workspace/multi-hecan';
 import { buildPersonalResultPayload, calculateMingluForCandidate } from '../../src/app/components/result/calculate-result';
 import { buildResultPageRepromptRequest } from '../../src/app/components/result/result-prompt';
@@ -192,7 +193,7 @@ test('逆推手改地点清空旧城市元数据并重新解析，命录同时�
   assert.ok(result.data.astrolabe?.points.length);
 });
 
-test('严格备份逐条拒绝空日期、非法公历和错误农历闰月', () => {
+test('严格备份逐条拒绝空日期、非法公历和错误农历闰月', async () => {
   const storage = memoryStorage();
   const row = { year: '2020', month: '4', day: '5', calendar: 'lunar', isLeapMonth: true };
   const backup = encodeBackupPayload({
@@ -204,7 +205,7 @@ test('严格备份逐条拒绝空日期、非法公历和错误农历闰月', ()
       { ...row, id: 'good' },
     ]),
   });
-  const summary = importLocalDataBackup(JSON.stringify(backup), storage);
+  const summary = await importLocalDataBackupAsync(JSON.stringify(backup), storage);
   assert.equal(summary.personalCasesAdded, 1);
   assert.deepEqual(summary.invalidCaseRecords?.map(({ id }) => id), ['empty', 'bad-solar', 'bad-leap', 'bad-day']);
 });
@@ -330,6 +331,7 @@ const simpleHooks = {
   useState: <T>(initial: T | (() => T)) => [typeof initial === 'function' ? (initial as () => T)() : initial, () => {}],
   useEffect() {},
   useLayoutEffect: (fn: () => void) => fn(),
+  useSyncExternalStore: <T>(_subscribe: unknown, getSnapshot: () => T) => getSnapshot(),
 };
 
 test('首页运势预览未展示时既不读取缓存也不启动计算', async (t) => {
@@ -339,7 +341,6 @@ test('首页运势预览未展示时既不读取缓存也不启动计算', async
   mockImports(t, 'useHomeFortunePreview.ts', {
     react: { ...simpleHooks, useEffect: simpleHooks.useLayoutEffect },
     './fortune-cache': {
-        getLegacyFortuneCacheKeys: () => [],
       buildFortuneCacheKey: () => 'preview',
       getCachedFortuneResult() { reads++; return null; },
       readCachedHomeFortunePreview() { reads++; return null; },
@@ -493,6 +494,7 @@ function hookHarness() {
           slots[slot] = typeof value === 'function' ? (value as (prev: T) => T)(slots[slot] as T) : value;
         }];
       },
+      useSyncExternalStore: <T>(_subscribe: unknown, getSnapshot: () => T) => getSnapshot(),
     },
     render<T>(component: () => T) {
       cursor = 0;
@@ -524,9 +526,11 @@ test('运势同 ID 改档立即中止旧 AI 流，迟到结果无法写入新旧
         return response;
       },
     },
-    '../../web/web-ai': { isWebAiConfigured: () => true, isWebAiEnabled: () => true, readWebAiConfig: () => ({}) },
+    '../../web/web-ai': {
+      isWebAiConfigured: () => true, isWebAiEnabled: () => true, readWebAiConfig: () => ({}),
+      subscribeWebAiConfig: () => () => {}, requireCurrentWebAiModeForConfig: () => {}, WebAiModeChangedError: class extends Error {},
+    },
     '../hooks/fortune-cache': {
-        getLegacyFortuneCacheKeys: () => [],
       buildFortuneCacheKey, hashFortuneInput,
       getCachedFortuneResult: (key: string) => ({ ...fixture, promptText: '【问题】\n' + key }),
       ensureFortunePrompt: () => Promise.resolve(fixture),
@@ -535,7 +539,6 @@ test('运势同 ID 改档立即中止旧 AI 流，迟到结果无法写入新旧
   });
   mockImports(t, 'useFortuneCalculation.ts', { react: harness.hooks,
     '../hooks/fortune-cache': {
-        getLegacyFortuneCacheKeys: () => [],
       buildFortuneCacheKey, hashFortuneInput,
       getCachedFortuneResult: (key: string) => ({ ...fixture, promptText: '【问题】\n' + key }),
       ensureFortunePrompt: () => Promise.resolve(fixture),

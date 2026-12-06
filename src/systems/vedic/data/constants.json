@@ -65,9 +65,9 @@
   },
   "grahaDignityRules": {
     "sun": {"ownSigns":[4],"moolatrikona":{"sign":4,"minDeg":0,"maxDeg":20},"exaltation":{"sign":0,"peakDeg":10},"debilitation":{"sign":6,"deepDeg":10},"specialAspects":[]},
-    "moon": {"ownSigns":[3],"moolatrikona":{"sign":1,"minDeg":4,"maxDeg":30},"exaltation":{"sign":1,"peakDeg":3},"debilitation":{"sign":7,"deepDeg":3},"specialAspects":[]},
+    "moon": {"ownSigns":[3],"moolatrikona":{"sign":1,"minDeg":3,"maxDeg":30},"exaltation":{"sign":1,"peakDeg":3,"maxDeg":3},"debilitation":{"sign":7,"deepDeg":3},"specialAspects":[]},
     "mars": {"ownSigns":[0,7],"moolatrikona":{"sign":0,"minDeg":0,"maxDeg":12},"exaltation":{"sign":9,"peakDeg":28},"debilitation":{"sign":3,"deepDeg":28},"specialAspects":[4,8]},
-    "mercury": {"ownSigns":[2,5],"moolatrikona":{"sign":5,"minDeg":16,"maxDeg":20},"exaltation":{"sign":5,"peakDeg":15},"debilitation":{"sign":11,"deepDeg":15},"specialAspects":[]},
+    "mercury": {"ownSigns":[2,5],"moolatrikona":{"sign":5,"minDeg":15,"maxDeg":20},"exaltation":{"sign":5,"peakDeg":15,"maxDeg":15},"debilitation":{"sign":11,"deepDeg":15},"specialAspects":[]},
     "jupiter": {"ownSigns":[8,11],"moolatrikona":{"sign":8,"minDeg":0,"maxDeg":10},"exaltation":{"sign":3,"peakDeg":5},"debilitation":{"sign":9,"deepDeg":5},"specialAspects":[5,9]},
     "venus": {"ownSigns":[1,6],"moolatrikona":{"sign":6,"minDeg":0,"maxDeg":15},"exaltation":{"sign":11,"peakDeg":27},"debilitation":{"sign":5,"deepDeg":27},"specialAspects":[]},
     "saturn": {"ownSigns":[9,10],"moolatrikona":{"sign":10,"minDeg":0,"maxDeg":20},"exaltation":{"sign":6,"peakDeg":20},"debilitation":{"sign":0,"deepDeg":20},"specialAspects":[3,10]},

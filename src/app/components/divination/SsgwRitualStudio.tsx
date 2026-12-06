@@ -1,6 +1,7 @@
 import { StudioButton } from './StudioButton';
 import { Button, Input } from '../../../components/ui/index';
 import * as React from 'react';
+import { randomContext } from '../../../systems/random';
 import { type RitualReadingProps } from './LiveStudioResult';
 import { RitualStage, ShengbeiPair } from './RitualStage';
 import type { ShengbeiFace, ShengbeiKind } from './ritual-rng';
@@ -126,7 +127,7 @@ export function SsgwRitualStudio({ mode, candidateNumber, confirmed, beiMessage,
       className={`ssgw-manual-number-input text-center font-serif text-lg font-bold ${inline ? 'w-16' : 'w-28'}`} />
     <StudioButton className={ritualMiniBtnClass} onClick={() => chooseLot(1)}>+1</StudioButton>
     <StudioButton className={ritualMiniBtnClass}
-      onClick={() => onChangeManualNumber(String(Math.floor(Math.random() * 92) + 1))}>
+      onClick={() => onChangeManualNumber(String(randomContext().integer(92) + 1))}>
       {inline ? '机选' : '机选一签'}
     </StudioButton>
   </div>;

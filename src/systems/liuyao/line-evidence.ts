@@ -1,11 +1,11 @@
 import tables from './data/evidence-data.json';
 import { matchRules, type DeclarativeRule } from '../shared/declarative';
 import { renderNote } from '../school-algorithms/shared';
-import { classifyLiuyaoVoidStatus, evaluateLiuyaoMonthBreakStatus } from './line-strength';
+import { classifyLiuyaoVoidStatus, evaluateLiuyaoMonthBreakStatus, isEffectiveLiuyaoMover } from './line-strength';
 import type { LiuyaoChart } from './chart';
 import type { LiuyaoChangeRelation, LiuyaoData, LiuyaoHiddenSpirit, LiuyaoYaoDetail } from './types';
 import { inspectSixLinePositions } from './line-index';
-import { isKe, isLiuhai, isLiuhe, isSanxing, isSheng } from './relations';
+import { getBranchWuxing, isKe, isLiuhai, isLiuhe, isSanxing, isSheng } from './relations';
 import { evidenceText } from './evidence-text';
 import type {
   LiuyaoYaoReference, LiuyaoLineFact, LiuyaoHiddenSpiritFact,
@@ -25,12 +25,19 @@ const supportRules = flagRules(text.supportFlags);
 const constraintRules = flagRules(text.constraintFlags);
 
 export function getChangeRelations(yao: LiuyaoYaoDetail): LiuyaoChangeRelation[] {
-  const relations = yao.changeRelations?.length
-    ? yao.changeRelations
-    : yao.changeRelation
-      ? [yao.changeRelation]
-      : [];
-  return [...new Set(relations)];
+  return [...new Set(yao.changeRelations ?? [])];
+}
+
+/** 《增删卜易·生旺墓绝章》：土爻有气，遇巳火论生。 */
+function earthCanReceiveSiFire(
+  yao: LiuyaoYaoDetail, monthBranch: string, dayBranch: string, activeYaos: readonly LiuyaoYaoDetail[],
+) {
+  if (yao.wuxing !== '土') return false;
+  const dayElement = getBranchWuxing(dayBranch);
+  return strongSeason(yao.seasonState) || getBranchWuxing(monthBranch) === '火'
+    || dayElement === '土' || (dayBranch !== '巳' && isSheng(dayElement, yao.wuxing))
+    || activeYaos.some((other) => other.position !== yao.position
+      && other.najiaDizhi !== '巳' && isEffectiveLiuyaoMover(other) && isSheng(other.wuxing, yao.wuxing));
 }
 
 function buildVisibleReference(
@@ -48,6 +55,9 @@ function buildVisibleReference(
     : null;
   const movingStages = yao.movingLifeStages ?? [];
   const monthBreakReasons = monthBreakAssessment?.reasons.join('、');
+  const receiveSiFire = earthCanReceiveSiFire(yao, monthBranch, dayBranch, activeYaos);
+  const daySiSupport = receiveSiFire && dayBranch === '巳' && yao.dayLifeStage === '绝';
+  const changedSiSupport = receiveSiFire && yao.changedYao?.dizhi === '巳' && yao.changedLifeStage === '绝';
   const support = [
     ...matchRules(yao, supportRules),
     strongSeason(yao.seasonState) ? `月令${yao.seasonState}` : '',
@@ -58,7 +68,11 @@ function buildVisibleReference(
     changeRelations.includes('回头生') ? '回头生' : '',
     yao.changeDirection === '化进神' ? '化进神' : '',
     strength(yao.dayLifeStage) && `日辰${yao.dayLifeStage}`,
+    daySiSupport && '日辰巳火生扶',
     ...movingStages.filter(({ stage }) => strength(stage)).map(stageLabel),
+    ...movingStages.filter(({ position, branch, stage }) => receiveSiFire && branch === '巳' && stage === '绝'
+      && activeYaos.some((other) => other.position === position && isEffectiveLiuyaoMover(other)))
+      .map(({ position }) => `第${position}爻巳火生扶`),
     strength(yao.changedLifeStage) && `化${yao.changedLifeStage}`,
     monthBreakAssessment?.hasRescue && renderNote(text.breakSupport, { reasons: monthBreakReasons }),
   ].filter((item): item is string => Boolean(item));
@@ -69,9 +83,9 @@ function buildVisibleReference(
     yao.isDayBreak && '日破',
     ['休', '囚', '死'].includes(yao.seasonState ?? '') && `月令${yao.seasonState}`,
     ...matchRules(yao, constraintRules),
-    yao.dayLifeStage === '绝' && '日辰逢绝',
-    ...movingStages.filter(({ stage }) => stage === '绝').map(stageLabel),
-    yao.changedLifeStage === '绝' && '动而化绝',
+    yao.dayLifeStage === '绝' && !daySiSupport && '日辰逢绝',
+    ...movingStages.filter(({ branch, stage }) => stage === '绝' && !(receiveSiFire && branch === '巳')).map(stageLabel),
+    yao.changedLifeStage === '绝' && !changedSiSupport && '动而化绝',
     changeRelations.includes('回头克') && '回头克',
     changeRelations.includes('回头冲') && '回头冲',
     (changeRelations.includes('化空') || yao.changedYao?.isVoid) && '变爻空亡',
@@ -169,7 +183,7 @@ export function buildLineFacts(
       isLiuhe(yao.najiaDizhi, monthBranch) ? '合月建' : '',
       yao.isMonthBreak ? '月破' : '',
       isLiuhai(yao.najiaDizhi, monthBranch) ? '与月建相害' : '',
-      isSanxing(yao.najiaDizhi, monthBranch) ? '与月建成刑' : '',
+      yao.najiaDizhi !== monthBranch && isSanxing(yao.najiaDizhi, monthBranch) ? '与月建成刑' : '',
     ].filter(Boolean);
     const dayRelations = [
       yao.najiaDizhi === dayBranch ? '值日辰' : '',
@@ -182,8 +196,9 @@ export function buildLineFacts(
             ? '日辰冲动'
             : '',
       yao.isRiMu ? '入日墓' : '',
+      reference.support.includes('日辰巳火生扶') ? '日辰巳火生扶' : '',
       isLiuhai(yao.najiaDizhi, dayBranch) ? '与日辰相害' : '',
-      isSanxing(yao.najiaDizhi, dayBranch) ? '与日辰成刑' : '',
+      yao.najiaDizhi !== dayBranch && isSanxing(yao.najiaDizhi, dayBranch) ? '与日辰成刑' : '',
     ].filter(Boolean);
     const movingRelations = [yao.isDongMu ? '入动墓' : '', yao.isHuaMu ? '动而化墓' : ''].filter(
       Boolean,
@@ -194,8 +209,12 @@ export function buildLineFacts(
         ? '暗动'
         : '静爻';
     const effectiveMovingLifeStages = yao.movingLifeStages?.filter((item) =>
-      effectiveStages.has(item.stage),
+      item.stage === '绝' ? reference.constraints.includes(stageLabel(item)) : effectiveStages.has(item.stage),
     );
+    const effectiveDayLifeStage = yao.dayLifeStage === '绝' && !reference.constraints.includes('日辰逢绝')
+      ? undefined : yao.dayLifeStage;
+    const effectiveChangedLifeStage = yao.changedLifeStage === '绝' && !reference.constraints.includes('动而化绝')
+      ? undefined : yao.changedLifeStage;
     const changedYao = reference.changedYao && { ...reference.changedYao, relations: [...reference.changedYao.relations] };
     const promptText = [
       `第${yao.position}爻${yao.sixRelative}${yao.najiaDizhi}${yao.wuxing}`,
@@ -207,14 +226,14 @@ export function buildLineFacts(
       dayRelations.join('、'),
       movingRelations.join('、'),
       yao.isVoid ? '本爻空亡' : '',
-      yao.dayLifeStage && effectiveStages.has(yao.dayLifeStage)
-        ? `日辰生旺墓绝：${yao.dayLifeStage}`
+      effectiveDayLifeStage && effectiveStages.has(effectiveDayLifeStage)
+        ? `日辰生旺墓绝：${effectiveDayLifeStage}`
         : '',
       effectiveMovingLifeStages?.length
         ? `动爻生旺墓绝${effectiveMovingLifeStages.map(stageLabel).join('、')}`
         : '',
       changedYao
-        ? `化${changedYao.sixRelative}${changedYao.branch}${changedYao.wuxing}${yao.changedLifeStage && effectiveStages.has(yao.changedLifeStage) ? `、化${yao.changedLifeStage}` : ''}${changedYao.direction ? `、${changedYao.direction}` : ''}${changedYao.relations.length ? `、${changedYao.relations.join('、')}` : changedYao.isVoid ? '、变爻空亡' : ''}`
+        ? `化${changedYao.sixRelative}${changedYao.branch}${changedYao.wuxing}${effectiveChangedLifeStage && effectiveStages.has(effectiveChangedLifeStage) ? `、化${effectiveChangedLifeStage}` : ''}${changedYao.direction ? `、${changedYao.direction}` : ''}${changedYao.relations.length ? `、${changedYao.relations.join('、')}` : changedYao.isVoid ? '、变爻空亡' : ''}`
         : '',
     ]
       .filter(Boolean)

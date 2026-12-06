@@ -1,8 +1,9 @@
 import { birthTimezoneMinutes } from '../birth-time';
+import { inputError } from '../../core/domain-error-base';
 import { getSolarTermBoundary } from '../calendar';
 import type { z } from 'zod';
 import type { qizhengInput } from '../../schemas/index';
-import { addCivilDays, createTimezoneOffsetReader, formatCivilDateTime, getCivilDateTimeAtFixedOffset, resolveCivilDayStart, resolveCivilDayWindow, resolveCivilTime } from '../shared/civil-time';
+import { addCivilDays, createTimezoneOffsetReader, formatCivilDateTime, getCivilDateTimeAtFixedOffset, parseIsoTimestamp, resolveCivilDayStart, resolveCivilDayWindow, resolveCivilTime } from '../shared/civil-time';
 
 type Input = z.infer<typeof qizhengInput>;
 type Flow = NonNullable<Input['flow']>;
@@ -17,9 +18,9 @@ export function resolveFlowTime(flow: Flow, birth: Input['birth']) {
     timestamp = lichun(flow.year);
     flowYear = flow.year; note = '年度流曜取立春交节瞬时；不代表整年。';
   } else if (flow.kind === 'instant') {
-    timestamp = Date.parse(flow.at);
+    timestamp = parseIsoTimestamp(flow.at);
     const local = getCivilDateTimeAtFixedOffset(new Date(timestamp), offsetAt(timestamp));
-    if (local.year < 1900 || local.year > 2200) throw new Error('流曜当地年份须在 1900 至 2200 之间。');
+    if (local.year < 1900 || local.year > 2200) throw inputError('流曜当地年份须在 1900 至 2200 之间。', 'flow');
     flowYear = local.year; note = '流曜取指定瞬时；不代表整日或整个周期。';
   } else {
     const clock = flow.kind === 'day' ? flow.clock : undefined;

@@ -1,4 +1,8 @@
-import { divinationBoundaries } from './divination-boundaries';
+import { inputError } from '../core/domain-error-base';
+import { sameJsonValue } from '../core/json-value';
+import { formatPromptQuestion } from '../prompt/prompt-question';
+import { divinationBoundaries, type TrueSolarClockBasis } from './divination-boundaries';
+import { formatCivilDateTime, getCivilDateTimeAtFixedOffset, parseIsoTimestamp } from './shared/fixed-offset-time';
 
 type Range = { start: string; end: string; pillars?: Record<'year' | 'month' | 'day' | 'hour', string> };
 type ClockSettings = { timeStandard?: 'beijing' | 'civil' | 'true-solar'; longitude?: number; timezone?: number; timeZoneId?: string };
@@ -6,8 +10,8 @@ type Bounds = { start: number; end: number };
 type Segment<T> = { startTimestamp: number; endTimestamp: number; endExclusive: true; first: T; last: T };
 
 export function parseDivinationRange(range: Range, label: string): Bounds {
-  const start = Date.parse(range.start), end = Date.parse(range.end);
-  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start % 1000 || end % 1000 || end <= start || end - start > 7_200_000) throw new Error(`${label}范围须为整秒、起点在前且不超过两小时的半开区间。`);
+  const start = parseIsoTimestamp(range.start), end = parseIsoTimestamp(range.end);
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start % 1000 || end % 1000 || end <= start || end - start > 7_200_000) throw inputError(`${label}范围须为整秒、起点在前且不超过两小时的半开区间。`, 'range');
   return { start, end };
 }
 
@@ -23,7 +27,7 @@ export async function partitionDivinationRange<T>(bounds: Bounds, settings: Cloc
   termOffsetsDays?: number[];
   clockHours?: number[];
   termTimestampBasis?: 'utc' | 'historical-beijing-label';
-  trueSolarClockBasis?: 'utc' | 'historical-beijing-label';
+  trueSolarClockBasis?: TrueSolarClockBasis;
   allowIanaOffsetSeconds?: boolean;
   extraCuts?: readonly number[];
   calculate: (timestamp: number) => T | Promise<T>;
@@ -56,6 +60,56 @@ export async function partitionDivinationRange<T>(bounds: Bounds, settings: Cloc
     if (previous && previousKey === key) { previous.endTimestamp = b; previous.last = last; }
     else { branches.push({ startTimestamp: a, endTimestamp: b, endExclusive: true, first, last }); previousKey = key; }
   }
-  if (!branches.length) throw new Error(`${options.label}范围没有有效分支。`);
+  if (!branches.length) throw inputError(`${options.label}范围没有有效分支。`, 'range');
   return branches;
+}
+
+export function formatBeijingRangeTimestamp(timestamp: number): string {
+  return `${formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(timestamp))).replace('T', ' ')}（北京时间）`;
+}
+
+export function describeRangeTimeStandard(settings: { timeStandard?: string; longitude?: number }): string {
+  return settings.timeStandard === 'true-solar' ? `真太阳时（经度 ${settings.longitude}°）` : '北京时间';
+}
+
+export function withoutCachedEvidence<T extends Record<string, unknown>>(chart: T): Omit<T, 'evidenceAnalysis'> {
+  const { evidenceAnalysis: _evidence, ...rest } = chart;
+  return rest;
+}
+
+export function matchesDivinationRangeSnapshot<
+  TBranch extends Record<string, unknown>,
+  TRange extends { branches: readonly TBranch[] },
+>(
+  saved: TRange,
+  expected: TRange,
+  sameBranch: (savedBranch: TBranch, expectedBranch: TBranch) => boolean,
+): boolean {
+  const { branches, ...metadata } = saved;
+  const { branches: expectedBranches, ...expectedMetadata } = expected;
+  return sameJsonValue(metadata, expectedMetadata)
+    && branches.length === expectedBranches.length
+    && branches.every((branch, index) => Boolean(branch) && typeof branch === 'object' && !Array.isArray(branch) && sameBranch(branch, expectedBranches[index]));
+}
+
+export function renderDivinationRangePrompt<TBranch>(options: {
+  startTimestamp: number;
+  endTimestamp: number;
+  headerNote: string;
+  branches: readonly TBranch[];
+  renderBranch: (branch: TBranch, index: number, formatTimestamp: (timestamp: number) => string) => string;
+  taskLine: string;
+  question: string;
+  formatTimestamp?: (timestamp: number) => string;
+}): { text: string } {
+  const formatTimestamp = options.formatTimestamp ?? formatBeijingRangeTimestamp;
+  const sections = options.branches.map((branch, index) => `【分支 ${index + 1}】\n${options.renderBranch(branch, index, formatTimestamp)}`);
+  return {
+    text: [
+      `【时间范围】\n${formatTimestamp(options.startTimestamp)} 至 ${formatTimestamp(options.endTimestamp)}（起点含、终点不含）；${options.headerNote}`,
+      ...sections,
+      `【范围任务】\n${options.taskLine}`,
+      formatPromptQuestion(options.question),
+    ].join('\n\n'),
+  };
 }

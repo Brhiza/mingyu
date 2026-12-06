@@ -1,4 +1,4 @@
-import { kvLines } from '../shared/declarative';
+import { getPath, kvLines } from '../shared/declarative';
 
 export function arrayField<T>(value: unknown): T[] {
   return Array.isArray(value) ? value : [];
@@ -28,9 +28,7 @@ type FieldRule = {
 
 /** Read ordered, optional fields from a chart and interpolate scalar values into their labels. */
 export function extractDigest(data: Record<string, unknown>, rules: readonly FieldRule[]): string[] {
-  const get = (path: string): unknown => path.split('.').reduce<unknown>(
-    (value, key) => value != null && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined, data,
-  );
+  const get = (path: string): unknown => getPath(data, path);
   return digestFields(rules.flatMap(({ label, text, all, any, none }) => {
     if ((all && !all.every(get)) || (any && !any.some(get)) || none?.some(get)) return [];
     const format = (template: string) => template.replace(/\{([\w.]+)(?:\|([^}]*))?\}/g, (_, path, fallback) =>

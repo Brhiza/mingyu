@@ -1,4 +1,5 @@
 import { Astronomy } from './engine';
+import { inputError } from '../../core/domain-error-base';
 import { createTimezoneOffsetReader, formatCivilDateTime, getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
 
 /** 太阳上中天时角为零；民用重历日可有多个正午。 */
@@ -12,10 +13,10 @@ export function solarNoons(
   intervals?: ReadonlyArray<{ startUtcMs: number; endUtcMs: number }>,
 ) {
   if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) {
-    throw new Error('太阳正午查询范围无效。');
+    throw inputError('太阳正午查询范围无效。', 'range');
   }
   if (!Number.isFinite(latitude) || Math.abs(latitude) >= 90 || !Number.isFinite(longitude)) {
-    throw new Error('太阳正午计算不支持南北极点（|纬度| >= 90°）或无效经纬度。');
+    throw inputError('太阳正午计算不支持南北极点（|纬度| >= 90°）或无效经纬度。', 'latitude');
   }
   const observer = new Astronomy.Observer(latitude, longitude, 0);
   const offsetAt = timeZoneId ? createTimezoneOffsetReader(timeZoneId) : () => timezone;

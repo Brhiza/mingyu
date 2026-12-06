@@ -29,7 +29,7 @@ import { createTimezoneOffsetReader, createUtcTimestamp, getUtcDateTimeParts, HO
 import { vedic } from '../../src/systems/vedic';
 import { ziweiIndependent } from '../../src/systems/ziwei';
 import worker from '../../src/worker';
-import { DEFAULT_ASTROLABE_PERIOD_BODIES, remoteCalculationContext, REMOTE_COMPACT_BYTES } from '../../src/core/worker-budget';
+import { DEFAULT_ASTROLABE_PERIOD_BODIES, isRemoteSnapshotContext, remoteCalculationContext, REMOTE_COMPACT_BYTES } from '../../src/core/worker-budget';
 
 const currentTime = '2026-06-15T04:00:00Z';
 const exactClock = { kind: 'exact', hour: 14, minute: 30, second: 0 } as const;
@@ -599,6 +599,14 @@ test('the first compact conversion uses a fresh remote snapshot while raw packin
   await success(await request('/api/prompt', { repromptToken: fromHttp.repromptToken, question: '继续' }));
 });
 
+test('remoteCalculationContext uses explicit flags that survive shallow copies without mutating caller context', () => {
+  const caller = { enabledMethods: ['minglu'] };
+  const scoped = remoteCalculationContext('minglu', caller);
+  assert.equal(isRemoteSnapshotContext(caller), false);
+  assert.equal(isRemoteSnapshotContext(scoped), true);
+  assert.equal(isRemoteSnapshotContext({ ...scoped }), true);
+});
+
 test('a two-second return and releasing page with over 512 metrics round-trips through full JSON and d1', async () => {
   const method = 'astrolabe-range';
   const input = { birth: shanghaiSkyBirth, currentTime, question: '运势',
@@ -768,10 +776,10 @@ test('Minglu Qizheng uses the Shanghai civil day and the same palace clock as th
 
 test('unknown-time BaZi preserves full JSON across fortune directions, a jie and a leap-day clamp', async () => {
   const cases = [
-    [{ year: 1990, month: 6, day: 15, timezone: 8 }, 'male', 'round-day', '8865603fe8b7a2543847fd1625ea01496cf8e4e3d9078f129b9b0dd9742974b5'],
-    [{ year: 1990, month: 6, day: 15, timezone: 8 }, 'female', 'round-day', '446cb245120be45ca52a51e4ed302637e6c4fa42a98fa59368d76aa23d0d4fec'],
-    [{ year: 1990, month: 6, day: 6, timezone: 8 }, 'female', 'exact-3days', '34fc79db7574f2ac164627917dad4a97ea679d3f34f5627e0b78545df352ef2a'],
-    [{ year: 1992, month: 2, day: 29, timezone: 8 }, 'female', 'round-day', 'f62ffaa588897ebf68d88407c18dfca56f1a96cff60aad50c8bf8cb2ecc09553'],
+    [{ year: 1990, month: 6, day: 15, timezone: 8 }, 'male', 'round-day', 'c87b5c0fa59402f42cb67473408e364382170e61c9da97ea4daa17c34006ce0b'],
+    [{ year: 1990, month: 6, day: 15, timezone: 8 }, 'female', 'round-day', '8d3b4b7eb30fe7f029b42cbe736f66e5beafb1a9245ab567f00b0fdaae1fde5e'],
+    [{ year: 1990, month: 6, day: 6, timezone: 8 }, 'female', 'exact-3days', 'b11e078b7319e2fdb6b5e48099f1d81667c6df88e9c5f0f05c492a6e208c2332'],
+    [{ year: 1992, month: 2, day: 29, timezone: 8 }, 'female', 'round-day', 'face73bd38ea90e6b359c2025f34d79f4bb72b0b28d316cbc411661af7fd4713'],
   ] as const;
   for (const [input, gender, fortuneRule, hash] of cases) {
     const data = await calculateUnknownBaziTime(input, gender, undefined, resolveBaziRules({ fortuneRule }));

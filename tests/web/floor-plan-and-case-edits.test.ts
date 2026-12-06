@@ -77,6 +77,7 @@ function mockComponentHooks(t: TestContext, component: string, initial: unknown[
     useEffect() {},
     useLayoutEffect() {},
     useId: () => 'batch9-component',
+    useSyncExternalStore: <T>(_subscribe: unknown, getSnapshot: () => T) => getSnapshot(),
   });
   return <T>(render: () => T) => {
     cursor = 0;

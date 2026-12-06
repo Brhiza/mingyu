@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { randomContext } from '../../../systems/random';
 import { rollShengbeiResult, type ShengbeiFace, type ShengbeiKind } from './ritual-rng';
 import type { SanshanRecastItem } from './SanshanShengbeiStudio';
 import { getPendingSanshanRecastSlot, replaceSanshanRecasts } from './divination-form-helpers';
@@ -12,7 +13,7 @@ import { useRitualTimeout } from './useRitualTimeout';
 type Pair = readonly [ShengbeiFace, ShengbeiFace];
 type BeiResult = ReturnType<typeof rollShengbeiResult>;
 
-const randomLot = () => String(Math.floor(Math.random() * 92) + 1);
+const randomLot = () => String(randomContext().integer(92) + 1);
 
 interface LotteryState {
   number: string; phase: 'idle' | 'shaking' | 'throwing'; confirmed: boolean; throws: BeiResult[];

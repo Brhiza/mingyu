@@ -1,5 +1,5 @@
 {
-  "tombElementLabel": {"辰": "水库", "戌": "火库", "丑": "金库", "未": "木库"},
+  "tombStems": {"辰": "癸", "戌": "丁", "丑": "辛", "未": "乙"},
   "tombClashPartner": {"辰": "戌", "戌": "辰", "丑": "未", "未": "丑"},
   "specialGejuRule": {"mode": "顺势特殊格", "xiangshen": ["顺势五行"], "breakers": ["逆势冲克五行"], "rescues": ["通关转化之神"]},
   "defaultGejuRule": {"mode": "月外取用", "xiangshen": ["正官", "七杀", "正财", "偏财", "食神", "伤官"], "breakers": ["比肩", "劫财"], "rescues": ["正官", "七杀", "食神"]},

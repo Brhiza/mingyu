@@ -1,19 +1,24 @@
+import { asRecord } from '../../lib/record-coerce';
+import { warnDev } from '../../lib/dev-log';
 import {
   readBrowserStorage as getHistoryLocalStorage, readDatabaseRequest as readHistoryRequest, readLocalValue,
 } from '../browser-storage';
-import { HISTORY_DB_NAME, HISTORY_DB_VERSION, HISTORY_META_STORE, HISTORY_RESULT_STORE, isHistoryTombstoneRow, splitHistoryRows, type HistoryTombstoneRow, type HistoryDbRecordShape } from './history-db';
 import {
-  DIVINATION_RECORDS_STORAGE_KEY, decodeDivinationHistory, hasRenderableDivinationResult, parseJsonArray,
-  type DivinationRecord, type NormalizedDivinationEntry,
-} from './history-codec';
+  HISTORY_DB_NAME, HISTORY_DB_VERSION, HISTORY_META_STORE, HISTORY_RESULT_STORE,
+  isHistoryTombstoneRow, splitHistoryRows, type HistoryDbRecordShape, type HistoryTombstoneRow,
+} from './history-db';
+import { DIVINATION_RECORDS_STORAGE_KEY, parseJsonArray } from './case-codec';
+import { decodeDivinationHistory, decodeDivinationRecord, decodeHistoryMetadata, hasRenderableDivinationResult, planDivinationImport, type DivinationRecord, type NormalizedDivinationEntry } from './divination-codec';
 
 export {
   readBrowserStorage as getHistoryLocalStorage, readDatabaseRequest as readHistoryRequest, readLocalValue,
 } from '../browser-storage';
 
-export { decodeDivinationRecord as decodeStoredDivinationRecord, decodeDivinationHistory as decodeStoredDivinationHistory } from './history-codec';
+export { decodeDivinationRecord as decodeStoredDivinationRecord, decodeDivinationHistory as decodeStoredDivinationHistory } from './divination-codec';
 export type StoredDivinationRecord = DivinationRecord;
+
 const LOCAL_BACKUP_READ_ERROR = '读取本地备份记录失败，请检查浏览器存储状态后重试。';
+const LEGACY_HISTORY_DELETIONS_KEY = 'mingyu.v2.history.deleted';
 
 export function isPolicyDeniedLocalStorageError(cause: unknown): boolean {
   return typeof cause === 'object' && cause !== null && 'name' in cause && cause.name === 'SecurityError';
@@ -76,7 +81,6 @@ export interface HistoryImportSummary {
   conflicts: number;
   failed: boolean;
   skippedCapacity?: number;
-  processedIds?: string[];
 }
 
 export function createHistoryWriteQueue() {
@@ -89,17 +93,6 @@ export function createHistoryWriteQueue() {
     tail = pending.then(() => {}, () => {});
     return pending;
   };
-}
-
-/** 仅在配额不足时舍弃可从 IndexedDB 恢复的镜像元数据，保留本地独有的原盘。 */
-export function writeHistoryMirror<T>(
-  key: string,
-  rows: readonly T[],
-  isRecoverable: (row: T) => boolean,
-): boolean {
-  if (writeLocalJson(key, rows)) return true;
-  const essential = rows.filter((row) => !isRecoverable(row));
-  return essential.length < rows.length && writeLocalJson(key, essential);
 }
 
 export interface StoredResultEntry {
@@ -261,7 +254,6 @@ export async function readHistoryMetadata<T extends HistoryDbRecordShape>(tx: ID
 export async function readHistoryDbSnapshot<T extends HistoryDbRecordShape>() {
   return readHistoryDb(async (tx) => {
     const snapshot = await readHistoryMetadata<T>(tx);
-    rememberHistoryDeletions(snapshot.tombstones.keys());
     snapshot.records.sort((a, b) => String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')));
     return snapshot;
   }, HISTORY_META_STORE).catch(() => null);
@@ -285,13 +277,24 @@ export async function updateHistoryBatchInDb<T extends HistoryDbRecordShape, R>(
 ): Promise<R | null> {
   return withHistoryDb(async (db) => {
     const tx = db.transaction(HISTORY_STORES, 'readwrite');
+    let settled = false;
+    let resolveCompletion!: (value: boolean) => void;
     const completion = new Promise<boolean>((resolve) => {
-      tx.oncomplete = () => resolve(true);
-      tx.onabort = () => resolve(false);
+      resolveCompletion = (ok) => {
+        if (settled) return;
+        settled = true;
+        resolve(ok);
+      };
+      tx.oncomplete = () => resolveCompletion(true);
+      tx.onabort = () => resolveCompletion(false);
     });
     let result: R | null = null;
     let failure: unknown;
-    const abort = (error: unknown) => { failure = error; tx.abort(); };
+    const abort = (error: unknown) => {
+      failure = error;
+      try { tx.abort?.(); } catch {}
+      resolveCompletion(false);
+    };
     try {
       const metadata = tx.objectStore(HISTORY_META_STORE);
       const originals = tx.objectStore(HISTORY_RESULT_STORE);
@@ -365,7 +368,6 @@ export async function readHistoryRecordWithResultFromDb<T extends HistoryDbRecor
       readHistoryRequest<StoredResultEntry | undefined>(tx.objectStore(HISTORY_RESULT_STORE).get(id)),
     ]);
     const removed = isHistoryTombstoneRow(meta);
-    if (removed) rememberHistoryDeletions([id]);
     return { meta, result: meta && !removed ? originalAtRevision(meta, original) : undefined };
   }).catch(() => null);
 }
@@ -374,19 +376,103 @@ export async function getHistoryResultFromDb(id: string): Promise<unknown | unde
   return (await readHistoryRecordWithResultFromDb(id))?.result;
 }
 
-export const LOCAL_HISTORY_DELETIONS_KEY = 'mingyu.v2.history.deleted';
+const migratedLegacyHistoryByDb = new WeakMap<
+  IDBDatabase,
+  WeakMap<Storage, { rawRecords: string | null; rawDeleted: string | null }>
+>();
 
-const knownHistoryDeletions = new WeakMap<Storage, Set<string>>();
+/** 一次性将旧版 localStorage 占卜历史镜像与删除标记迁入 IndexedDB，并清理旧键。 */
+export async function migrateLegacyLocalHistoryToDb(
+  storage: Storage | undefined = getHistoryLocalStorage(),
+  options?: { strict?: boolean },
+): Promise<boolean> {
+  if (!isIndexedDbAvailable() || !storage) return true;
+  let rawRecords: string | null = null;
+  let rawDeleted: string | null = null;
+  try {
+    rawRecords = storage.getItem(DIVINATION_RECORDS_STORAGE_KEY);
+    rawDeleted = storage.getItem(LEGACY_HISTORY_DELETIONS_KEY);
+  } catch (cause) {
+    if (isPolicyDeniedLocalStorageError(cause)) return true;
+    if (options?.strict) throw new Error(LOCAL_BACKUP_READ_ERROR, { cause });
+    warnDev('history-tx', '读取旧版占卜历史失败，已跳过迁移', cause);
+    return false;
+  }
+  if (rawRecords === null && rawDeleted === null) return true;
+  if (cachedDb) {
+    const cached = migratedLegacyHistoryByDb.get(cachedDb)?.get(storage);
+    if (cached && cached.rawRecords === rawRecords && cached.rawDeleted === rawDeleted) return true;
+  }
 
-export function rememberHistoryDeletions(ids: Iterable<string>, storage = getHistoryLocalStorage()): void {
-  if (!storage) return;
-  const known = knownHistoryDeletions.get(storage) ?? new Set<string>();
-  for (const id of ids) known.add(id);
-  knownHistoryDeletions.set(storage, known);
-}
+  const parsedRecords = rawRecords === null ? [] : parseJsonArray(rawRecords);
+  if (rawRecords !== null && !parsedRecords) {
+    if (options?.strict) throw new Error(LOCAL_BACKUP_READ_ERROR);
+    warnDev('history-tx', '旧版占卜历史 JSON 无效，已跳过迁移');
+    return false;
+  }
+  const deletedIds = new Set<string>(
+    (parseJsonArray(rawDeleted) ?? []).filter((id): id is string => typeof id === 'string' && id.length > 0),
+  );
+  const replacements = new Map<string, string[]>();
+  const rawEntries: Array<{ entry: NormalizedDivinationEntry; isStub: boolean }> = [];
+  for (const item of parsedRecords ?? []) {
+    const obj = asRecord(item);
+    const entry = decodeDivinationRecord(item);
+    if (!entry) {
+      if (options?.strict) throw new Error(LOCAL_BACKUP_READ_ERROR);
+      continue;
+    }
+    if (Array.isArray(obj?.replaces)) {
+      const list = obj.replaces.filter((id): id is string => typeof id === 'string' && id.length > 0);
+      if (list.length) replacements.set(entry.meta.id, list);
+    }
+    const isStub = entry.fullResult === undefined && obj?.localOnly !== true && entry.meta.independentDraw !== true;
+    rawEntries.push({ entry, isStub });
+  }
+  for (const [ownerId, replaced] of replacements) {
+    const chain = new Set(replaced);
+    for (const id of chain) {
+      for (const prev of replacements.get(id) ?? []) chain.add(prev);
+    }
+    chain.delete(ownerId);
+    for (const id of chain) deletedIds.add(id);
+  }
+  const survivingEntries = rawEntries
+    .filter(({ entry, isStub }) => !isStub && !deletedIds.has(entry.meta.id))
+    .map(({ entry }) => entry);
 
-export function readLocalHistoryDeletions(storage = getHistoryLocalStorage()): Set<string> {
-  const stored = parseJsonArray(readLocalValue(LOCAL_HISTORY_DELETIONS_KEY, storage)) ?? [];
-  const known = storage ? knownHistoryDeletions.get(storage) : undefined;
-  return new Set([...stored.filter((id): id is string => typeof id === 'string'), ...(known ?? [])]);
+  const now = new Date().toISOString();
+  const originalIds = new Set(survivingEntries.filter(({ fullResult }) => fullResult !== undefined).map(({ meta }) => meta.id));
+  const committed = await updateHistoryBatchInDb<DivinationRecord, boolean>((existing, withOriginal, originals, tombstones) => {
+    const blocked = new Set([...tombstones.keys(), ...deletedIds]);
+    const database = decodeHistoryMetadata(existing).filter(({ id }) => !deletedIds.has(id));
+    const plan = planDivinationImport(database, withOriginal, survivingEntries, blocked, originals);
+    const tombstoneRows: HistoryTombstoneRow[] = [...deletedIds]
+      .filter((id) => !tombstones.has(id))
+      .map((id) => ({ id, updatedAt: now, deletedAt: now, tombstoned: true as const }));
+    return {
+      entries: plan.entries,
+      deleteIds: [...deletedIds],
+      tombstones: tombstoneRows,
+      result: true,
+    };
+  }, originalIds);
+
+  if (!committed) return false;
+  if (cachedDb) {
+    let byStorage = migratedLegacyHistoryByDb.get(cachedDb);
+    if (!byStorage) {
+      byStorage = new WeakMap();
+      migratedLegacyHistoryByDb.set(cachedDb, byStorage);
+    }
+    byStorage.set(storage, { rawRecords, rawDeleted });
+  }
+  for (const key of [DIVINATION_RECORDS_STORAGE_KEY, LEGACY_HISTORY_DELETIONS_KEY]) {
+    try {
+      storage.removeItem(key);
+    } catch (error) {
+      warnDev('history-tx', '清理已迁移的旧版占卜历史键失败', error);
+    }
+  }
+  return true;
 }

@@ -18,7 +18,7 @@ import { lunarBirthMonthLength } from '../../src/systems/lunar-birth-date';
 import { getPersonalCaseById, PersonalCaseConflictError, savePersonalCase, savePersonalCaseDrafts, withCaseRecordsWriteLock } from '../../src/web/workspace/cases-store';
 import { buildLocalDataBackupAsync, importLocalDataBackupAsync } from '../../src/web/workspace/data-backup';
 import { validateFloorPlanImage } from '../../src/web/workspace/floor-plan-backup';
-import { encodeBackupPayload } from '../../src/web/workspace/history-codec';
+import { encodeBackupPayload } from '../../src/web/workspace/workspace-migrations';
 
 import { setBuiltinAiToken, setWebAiMode, WEB_AI_STORAGE_KEYS, WebAiModeChangedError } from '../../src/web/web-ai';
 

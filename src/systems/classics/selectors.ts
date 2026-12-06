@@ -1,4 +1,5 @@
 import excerpts from './data/excerpts.json';
+import { getPath } from '../shared/declarative';
 import type { ClassicExcerpt } from './types';
 
 export function splitSourceBook(sourceBook: string, stripBrackets = true): { book: string; chapter?: string } {
@@ -14,9 +15,7 @@ export function findNamedClassic<T>(name: string, entries: readonly (readonly [s
 type Facts = Readonly<Record<string, unknown>>;
 function renderTemplate(template: unknown, facts: Facts): unknown {
   if (typeof template === 'string') {
-    const lookup = (path: string): unknown => path.split('.').reduce<unknown>(
-      (value, key) => value && typeof value === 'object' ? (value as Facts)[key] : undefined, facts,
-    );
+    const lookup = (path: string): unknown => getPath(facts, path);
     const exact = /^\{([\w.]+)\}$/.exec(template);
     return exact ? lookup(exact[1]) : template.replace(/\{([\w.]+)\}/g, (_, path) => String(lookup(path)));
   }

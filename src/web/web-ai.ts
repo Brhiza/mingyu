@@ -1,5 +1,5 @@
 import aiProviderPresets from './ai-provider-presets.json';
-import { applyStorageChanges, optionalString, setStorageValue, storageChanges } from './browser-storage';
+import { applyStorageChanges, onStorageChange, optionalString, setStorageValue, storageChanges } from './browser-storage';
 import { BUILTIN_AI_BASE_URL, builtinAiTokenHeaders, listModels, type AiConfig } from '../ai';
 import { warnDev } from '../lib/dev-log';
 import { createClientId } from '../lib/client-id';
@@ -137,6 +137,10 @@ export function requireCurrentWebAiMode(mode: WebAiMode): void {
   if (mode !== getWebAiMode()) throw new WebAiModeChangedError();
 }
 
+export function requireCurrentWebAiModeForConfig(config: Pick<AiConfig, 'baseUrl'>): void {
+  requireCurrentWebAiMode(config.baseUrl.trim() === BUILTIN_AI_BASE_URL ? 'builtin' : 'custom');
+}
+
 export function setWebAiMode(mode: WebAiMode, enabled?: boolean): boolean {
   return commitWebAiValues(() => [
     [WEB_AI_STORAGE_KEYS.mode, mode],
@@ -204,10 +208,23 @@ const hasCustomProvider = (cfg: AiConfig) => Boolean(getWebAiProviderOrigin(cfg.
 
 export const isChatAgentActive = () => isWebAiEnabled() && isChatAgentConfigured();
 
+export const WEB_AI_CHANGED_EVENT = 'mingyu:web-ai-changed';
+
 export function notifyWebAiChanged() {
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new Event('mingyu:web-ai-changed'));
+    window.dispatchEvent(new Event(WEB_AI_CHANGED_EVENT));
   }
+}
+
+export function subscribeWebAiConfig(
+  listener: () => void,
+  options?: { syncCrossTab?: boolean },
+): () => void {
+  return onStorageChange(
+    options?.syncCrossTab === false ? false : isWebAiStorageChange,
+    [WEB_AI_CHANGED_EVENT],
+    listener,
+  );
 }
 
 export const setWebAiEnabled = (enabled: boolean) => commitWebAiValues(() => [[WEB_AI_STORAGE_KEYS.enabled, String(enabled)]]);

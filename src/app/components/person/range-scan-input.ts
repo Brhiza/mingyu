@@ -2,7 +2,7 @@ import { applyGlobalRulesToPayload, loadGlobalRules } from '../../../web/web-set
 import { listRepeatedCivilTimeOffsets, selectRepeatedCivilTimeOffset, toV2BirthPayload, validatePersonalCase } from '../../../web/workspace/case-birth';
 import { resolveCivilTime, type CivilTimeZoneInput } from '../../../systems/shared/civil-time';
 import { enrichPlaceCoordinates, ensureCaseLocationResolverLoaded, type PersonalCase } from '../../../web/workspace/cases-store';
-import { hasInvalidCaseTimeZone } from '../../../web/workspace/history-codec';
+import { hasInvalidCaseTimeZone } from '../../../web/workspace/case-codec';
 
 export function scanLocation(person?: Partial<PersonalCase>) {
   if (hasInvalidCaseTimeZone(person)) return null;
@@ -35,7 +35,7 @@ export function buildInitialRangeSeed(person?: Partial<PersonalCase>) {
     if (!validation.ok) throw new Error(validation.message);
     birth = buildRangeBirth(seed);
   } catch (err) {
-    birth = buildRangeBirth({ ...seed, ...defaults, calendar: 'solar', dateType: 'solar', isLeapMonth: false, timeReverseBirthRange: undefined, timeZoneId: undefined });
+    birth = buildRangeBirth({ ...seed, ...defaults, calendar: 'solar', isLeapMonth: false, timeReverseBirthRange: undefined, timeZoneId: undefined });
     dateError = err instanceof Error ? err.message : '请重新选择出生日期。';
   }
   const { year, month, day, hour: hhNum, minute: mmNum } = birth;

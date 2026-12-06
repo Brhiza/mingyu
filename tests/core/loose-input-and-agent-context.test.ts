@@ -9,26 +9,32 @@ import { normalizeAgentToolInput } from '../../src/core/tool-input-normalizer';
 import { compressApiHistoryToolOutputs } from '../../src/web/web-agent';
 
 test('G1 宽松入参归一化：自然日期串、中文性别与东方/星占结构自动互转并通过 calculate', async () => {
-  // 1. 八字：传自然日期字符串 + 中文性别 + 顶层 includeClassics
+  // 1. 八字：传自然日期字符串 + 中文性别 + 规范 prompt.includeClassics
   const baziNorm = normalizeAgentToolInput('bazi', {
     question: '今年事业如何？',
     birth: '1992-05-12 10:30',
     gender: '男',
-    includeClassics: false,
+    prompt: { includeClassics: false },
   });
   const baziRes = await calculate('bazi', baziNorm);
   assert.equal(baziRes.method, 'bazi');
   assert.ok(baziRes.prompt.text.includes('今年事业如何？'));
 
-  // 2. 七政四余：模型误传 clock 对象 + 未传 flow 却带了 gender
+  // 2. 七政四余：模型误传 clock 对象 + 未传 flow 时不静默吞掉 gender，交给严格校验拒绝
   const qzNorm = normalizeAgentToolInput('qizheng', {
     question: '看看本命格局',
     birth: { year: 1995, month: 8, day: 20, clock: { kind: 'exact', hour: 14, minute: 15, second: 0 } },
-    gender: '女',
   });
   const qzRes = await calculate('qizheng', qzNorm);
   assert.equal(qzRes.method, 'qizheng');
   assert.ok(qzRes.prompt.text.includes('看看本命格局'));
+  const mayaNorm = normalizeAgentToolInput('maya', {
+    question: '玛雅保留秒数',
+    person1: '1990-05-15 10:30:45',
+    person2: '1992-06-01 08:15',
+  });
+  assert.equal((mayaNorm.person1 as Record<string, unknown>).second, 45);
+  assert.equal((mayaNorm.person2 as Record<string, unknown>).second, undefined);
 
   // 3. 八字合盘：模型误用紫微嵌套风格 + 中文关系名
   const baziSynNorm = normalizeAgentToolInput('bazi-synastry', {

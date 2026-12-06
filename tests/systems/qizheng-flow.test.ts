@@ -25,7 +25,10 @@ test('选定瞬时、本命和指定范围校验与原结果追问', async () =>
   const input = { question: '问题', birth, flow: { kind: 'instant', at: '2026-06-15T04:00:00Z' }, prompt: { scope: 'daily' } };
   const result = await calculate('qizheng', input);
   assert.equal(result.data.flowing.time.localDateTime, '2026-06-15T12:00:00');
-  assert.equal(result.data.timeLords, null); assert.match(result.prompt.text, /未提供性别/);
+  assert.ok(result.data.timeLords);
+  assert.equal(result.data.timeLords.majorLimitStatus, '按实测命度起洞微大限');
+  assert.equal(result.data.timeLords.gender, undefined);
+  assert.match(result.prompt.text, /实测洞微大限/);
   const saved = JSON.parse(JSON.stringify(result));
   const natal = await reprompt({ method: 'qizheng', result: saved, question: '看本命', prompt: { scope: 'natal' } });
   assert.doesNotMatch(natal.prompt.text, /【流曜取样】/);
@@ -83,10 +86,10 @@ test('实测限度、化曜和古典格局进入摘要和局势要点，追问�
 
 test('命度实测大限与十五年定式分歧时，提示词和摘要使用实测宫位', async () => {
   const result = await calculate('qizheng', { question: '今年行限', birth, gender: 'female', flow: { kind: 'year', year: 2005 } });
-  const { currentMajorLimit: active, dongweiStandard, nominalAge } = result.data.timeLords;
+  const { currentMajorLimit: active, dongweiStandard, elapsedAgeYears } = result.data.timeLords;
   assert.notEqual(active.palace, dongweiStandard.activeLimit.palace);
   assert.equal(dongweiStandard.role, '参考');
-  assert.ok(result.prompt.text.includes(`洞微大限：${nominalAge}虚岁行${active.signBranch}宫${active.palace}`));
+  assert.ok(result.prompt.text.includes(`洞微大限：${(elapsedAgeYears + 1).toFixed(2)}虚岁行${active.signBranch}宫${active.palace}`));
   assert.ok(result.prompt.text.includes(`实测洞微大限：${active.signBranch}宫${active.palace}`));
   assert.ok(result.summary.lines.some((line: string) => line.includes(`洞微大限：${active.signBranch}宫${active.palace}`)));
   assert.match(result.prompt.text, /近似式 10 \+ 宫内命度 \/ 3/);

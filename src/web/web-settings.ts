@@ -2,6 +2,8 @@ import globalRuleOptions from './global-rule-options.json';
 import { warnDev } from '../lib/dev-log';
 import { asRecord } from '../lib/record-coerce';
 import { applyStorageChanges, storageChanges } from './browser-storage';
+import { withSettingsWriteLock } from '../lib/settings-lock';
+export { withSettingsWriteLock };
 import {
   setDefaultPromptGuidanceProvider,
 } from '../prompt/prompt-guidance-provider';
@@ -172,40 +174,6 @@ export function patchGlobalTimeRules(patch: Partial<GlobalRulesSettings['time']>
   });
 }
 
-let settingsWriteTail: Promise<void> | undefined;
-
-// An idle local writer can finish synchronously. Web Locks always require an async caller.
-export function withSettingsWriteLock<T>(write: () => T, synchronous: true): T;
-export function withSettingsWriteLock<T>(write: () => T): T | Promise<T>;
-export function withSettingsWriteLock<T>(write: () => T, synchronous = false): T | Promise<T> {
-  const locks = typeof window === 'undefined' ? undefined : window.navigator?.locks;
-  const hasWebLock = typeof locks?.request === 'function';
-  const previous = settingsWriteTail;
-  if (synchronous && (previous || hasWebLock)) {
-    throw new Error('设置写入需要等待，请使用异步导入。');
-  }
-
-  let resolveTurn!: () => void;
-  const turn = new Promise<void>((resolve) => { resolveTurn = resolve; });
-  settingsWriteTail = turn;
-  const release = () => {
-    if (settingsWriteTail === turn) settingsWriteTail = undefined;
-    resolveTurn();
-  };
-  const run = () => hasWebLock ? locks.request('mingyu_settings_write', write) : write();
-  try {
-    const result = previous ? previous.then(run) : run();
-    if (result && typeof (result as Promise<T>).then === 'function') {
-      return Promise.resolve(result).finally(release);
-    }
-    release();
-    return result;
-  } catch (error) {
-    release();
-    throw error;
-  }
-}
-
 export function persistSettingsBatch(entries: ReadonlyArray<readonly [string, string]>): void {
   const storage = localStorage;
   applyStorageChanges(storage, storageChanges(storage, entries), (errors, cause) => {
@@ -237,6 +205,7 @@ const xuankongHourRule: PayloadRuleTarget = {
 
 const PAYLOAD_RULE_TARGETS: Partial<Record<Method, readonly PayloadRuleTarget[]>> = {
   bazi: [{ group: 'bazi', key: 'rules' }],
+  'bazi-synastry': [{ group: 'bazi', key: 'rules' }],
   ziwei: [
     { group: 'ziwei', key: 'rules' },
     { key: 'includeTimeline', read: ({ ziwei }) => ziwei.includeTimeline },
@@ -289,7 +258,6 @@ function collectNestedRuleDiff(
   }
   if (
     (group === 'liuren' || group === 'jinkoujue')
-    && Object.keys(diff).length
     && (existing.dayNightMode ?? diff.dayNightMode) === 'sunrise-sunset'
   ) {
     if (existing.latitude === undefined) diff.latitude = settings.time.defaultPlaceLatitude;

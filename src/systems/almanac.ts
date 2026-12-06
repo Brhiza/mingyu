@@ -5,7 +5,9 @@ import type { almanacInput } from '../schemas/index';
 import type { RuntimeContext } from '../core/runtime-context';
 import { formatSections, indexBy, fillTemplate } from './shared/declarative';
 
-import { sameJsonValue } from '../core/json-value';
+import { DomainError, inputError } from '../core/domain-error-base';
+import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
+import type { PromptMeta } from '../prompt/prompt-meta';
 import { formatSchoolGuidance, type SchoolGuidanceEntry } from '../prompt/prompt-selection';
 import { evaluateAlmanacSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
 import { buildMethodSituationDigest } from './situation-digest';
@@ -49,11 +51,11 @@ async function calculateData(source: Source, context?: RuntimeContext) {
   const strictScreening = input.screeningMode === 'strict';
   const start = Date.parse(`${input.startDate}T00:00:00Z`), end = Date.parse(`${input.endDate}T00:00:00Z`);
   const startYear = Number(input.startDate.slice(0, 4)), endYear = Number(input.endDate.slice(0, 4));
-  if (!Number.isFinite(start) || !Number.isFinite(end) || startYear < 1900 || endYear > 2100) throw new Error('日期须在 1900 至 2100 年之间。');
+  if (!Number.isFinite(start) || !Number.isFinite(end) || startYear < 1900 || endYear > 2100) throw inputError('日期须在 1900 至 2100 年之间。', 'startDate');
   const diff = (end - start) / 86_400_000;
-  if (diff < 0 || diff > 179) throw new Error('结束日期不得早于开始日期，一次最多比较 180 天。');
+  if (diff < 0 || diff > 179) throw inputError('结束日期不得早于开始日期，一次最多比较 180 天。', 'endDate');
   const total = diff + 1, offset = input.page?.offset ?? 0, limit = input.page ? input.page.limit ?? 7 : total;
-  if (offset >= total) throw new Error('黄历分页偏移超出原始日期范围。');
+  if (offset >= total) throw inputError('黄历分页偏移超出原始日期范围。', 'page.offset');
   const count = Math.min(limit, total - offset);
   const page = input.page ? { offset, limit, total, nextOffset: offset + count < total ? offset + count : null } : undefined;
   const participants = await Promise.all((input.participants ?? []).map((person, index) => participantProfile(person, index, { includeBaziMatch: input.includeBaziMatch, staticDataset: context?.staticDataset })));
@@ -153,7 +155,7 @@ function render(data: Data, question: string, options: Input['prompt']) {
   const requested = options?.dates;
   if (requested) {
     const dates = indexBy(data.days, ({ date }) => date);
-    if (requested.some((date) => !dates.has(date))) throw new Error(data.page ? '提示词日期须在当前结果页内。' : '提示词日期须在原始结果范围内。');
+    if (requested.some((date) => !dates.has(date))) throw new DomainError('INPUT_VALIDATION_ERROR', data.page ? '提示词日期须在当前结果页内。' : '提示词日期须在原始结果范围内。', { path: 'prompt' });
   }
   const selected = requested ? data.days.filter((day) => requested.includes(day.date)) : data.days;
   const view = requested ? {
@@ -267,14 +269,27 @@ function render(data: Data, question: string, options: Input['prompt']) {
   ]);
   return { text };
 }
+export function buildAlmanacPromptMeta(
+  data: { page?: { offset?: number; nextOffset?: number | null } | null },
+  promptOptions?: { dates?: readonly string[] },
+): PromptMeta {
+  const page = data.page;
+  const pageIsPartial = Boolean(page && ((page.offset ?? 0) > 0 || page.nextOffset !== null));
+  return {
+    uncertainTime: false,
+    hasTiming: true,
+    isPaginated: Boolean(pageIsPartial || (promptOptions?.dates && promptOptions.dates.length > 0)),
+    hasExactCrossBalance: false,
+  };
+}
 export async function almanac(input: Input, context?: RuntimeContext) {
   const data = await calculateData(input, context);
   const lunarWarnings = [...new Set(data.days.map((day) => day.lunarDateWarning).filter((w): w is string => Boolean(w)))];
-  return { data, summary: { title: '黄历择日', lines: [`事项：${data.topicLabel}`, data.page ? `本页：${data.days.length} / ${data.page.total} 天；${data.page.nextOffset === null ? '最后一页' : `下一页偏移 ${data.page.nextOffset}`}` : `日期：${data.days.length} 天`, `参与人：${data.participants.length} 位`, ...lunarWarnings] }, prompt: render(data, input.question, input.prompt) };
+  return { data, summary: { title: '黄历择日', lines: [`事项：${data.topicLabel}`, data.page ? `本页：${data.days.length} / ${data.page.total} 天；${data.page.nextOffset === null ? '最后一页' : `下一页偏移 ${data.page.nextOffset}`}` : `日期：${data.days.length} 天`, `参与人：${data.participants.length} 位`, ...lunarWarnings] }, prompt: render(data, input.question, input.prompt), promptMeta: buildAlmanacPromptMeta(data, input.prompt) };
 }
 export async function promptForSavedAlmanac(data: unknown, source: Source, question: string, options?: Input['prompt'], context?: RuntimeContext) {
   const expected = await calculateData(source, context);
-  if (!sameJsonValue(data, expected)) throw new Error('黄历结果与原始资料不一致。');
+  assertSavedSnapshotMatch(data, expected, '黄历结果与原始资料不一致。');
   const fallback = source.prompt ? { ...source.prompt, includeClassics: false } : undefined;
   return render(expected, question, options ?? fallback);
 }

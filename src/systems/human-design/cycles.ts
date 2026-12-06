@@ -51,7 +51,7 @@ function bridgedChannels(natalGates: ReadonlySet<number>, movingGates: ReadonlyS
   return CHANNELS.flatMap((channel) => {
     const members = classifyChannelMembership(channel, natalGates, movingGates);
     if (!members || members.fullFirst) return [];
-    return [{ ...copyChannelMeta(channel), kind: members.first.length ? 'electromagnetic' as const : 'pureTransit' as const,
+    return [{ ...copyChannelMeta(channel), kind: members.first.length ? members.kind : 'pureTransit' as const,
       natalGatesPresent: members.first, transitGatesPresent: members.second }];
   });
 }
@@ -345,27 +345,78 @@ export function calculateLifeReturns(
     'sun', sunLongitude - 88, pass.exactTimeMs - 95 * MS_PER_DAY, pass.exactTimeMs - 82 * MS_PER_DAY, 13,
   ) : null;
 
-  let active = searchBirthday(year);
+  const natalYear = natal.getUTCFullYear();
+  let active = searchBirthday(Math.max(year, natalYear + 1));
+  let beforeFirstReturn = false;
   let upcomingDesignReturn: { year: number; designReturn: PlanetaryReturnResult; personalityPass: ReturnPass } | null = null;
   if (!beforeBirth && inEphemerisRange(referenceMs)) {
     // Birthday windows can straddle January 1. Test the adjacent year only when
-    // it can affect the active return or the upcoming design window.
-    let upcoming = active.pass && active.pass.exactTimeMs > referenceMs ? active : null;
-    if (!active.pass || upcoming) {
-      active = searchBirthday(year - 1);
-      if (active.pass && active.pass.exactTimeMs > referenceMs) {
-        upcoming = active;
-        active = searchBirthday(year - 2);
+    // it can affect the active return or the upcoming design window, and never
+    // step back to or before natalYear (the 0th birthday is birth itself).
+    if (year <= natalYear) {
+      beforeFirstReturn = !active.pass || active.pass.exactTimeMs > referenceMs;
+      const upcoming = beforeFirstReturn ? active : null;
+      if (beforeFirstReturn) {
+        active = {
+          year: natalYear + 1,
+          result: {
+            body: 'sun', targetLongitude: sunLongitude, status: 'not_found',
+            windowStartUtc: active.result.windowStartUtc, windowEndUtc: active.result.windowEndUtc,
+            passes: [], primaryPass: null,
+          },
+          pass: null,
+        };
       }
-    } else if (anniversaryAt(year + 1) - referenceMs <= 99 * MS_PER_DAY) {
-      const candidate = searchBirthday(year + 1);
-      if (candidate.pass && candidate.pass.exactTimeMs <= referenceMs) active = candidate;
-      else upcoming = candidate;
-    }
-    if (upcoming?.pass && upcoming.pass.exactTimeMs - referenceMs <= 95 * MS_PER_DAY) {
-      const designReturn = designFor(upcoming.pass);
-      if (designReturn?.primaryPass && designReturn.primaryPass.exactTimeMs <= referenceMs) {
-        upcomingDesignReturn = { year: upcoming.year, designReturn, personalityPass: upcoming.pass };
+      if (upcoming?.pass && upcoming.pass.exactTimeMs - referenceMs <= 95 * MS_PER_DAY) {
+        const designReturn = designFor(upcoming.pass);
+        if (designReturn?.primaryPass && designReturn.primaryPass.exactTimeMs <= referenceMs) {
+          upcomingDesignReturn = { year: upcoming.year, designReturn, personalityPass: upcoming.pass };
+        }
+      }
+    } else {
+      let upcoming = active.pass && active.pass.exactTimeMs > referenceMs ? active : null;
+      if (!active.pass || upcoming) {
+        if (year - 1 > natalYear) {
+          active = searchBirthday(year - 1);
+          if (active.pass && active.pass.exactTimeMs > referenceMs) {
+            upcoming = active;
+            if (year - 2 > natalYear) {
+              active = searchBirthday(year - 2);
+            } else {
+              beforeFirstReturn = true;
+              active = {
+                year: natalYear + 1,
+                result: {
+                  body: 'sun', targetLongitude: sunLongitude, status: 'not_found',
+                  windowStartUtc: active.result.windowStartUtc, windowEndUtc: active.result.windowEndUtc,
+                  passes: [], primaryPass: null,
+                },
+                pass: null,
+              };
+            }
+          }
+        } else {
+          beforeFirstReturn = true;
+          active = {
+            year: natalYear + 1,
+            result: {
+              body: 'sun', targetLongitude: sunLongitude, status: 'not_found',
+              windowStartUtc: active.result.windowStartUtc, windowEndUtc: active.result.windowEndUtc,
+              passes: [], primaryPass: null,
+            },
+            pass: null,
+          };
+        }
+      } else if (anniversaryAt(year + 1) - referenceMs <= 99 * MS_PER_DAY) {
+        const candidate = searchBirthday(year + 1);
+        if (candidate.pass && candidate.pass.exactTimeMs <= referenceMs) active = candidate;
+        else upcoming = candidate;
+      }
+      if (upcoming?.pass && upcoming.pass.exactTimeMs - referenceMs <= 95 * MS_PER_DAY) {
+        const designReturn = designFor(upcoming.pass);
+        if (designReturn?.primaryPass && designReturn.primaryPass.exactTimeMs <= referenceMs) {
+          upcomingDesignReturn = { year: upcoming.year, designReturn, personalityPass: upcoming.pass };
+        }
       }
     }
   }
@@ -405,11 +456,17 @@ export function calculateLifeReturns(
   const saturnLongitude = natalBodyLon('saturn'), uranusLongitude = natalBodyLon('uranus');
   const windows = reference.outerReturns;
 
+  const solarStatus: 'before_birth' | 'before_first_return' | undefined = beforeBirth
+    ? 'before_birth'
+    : beforeFirstReturn
+      ? 'before_first_return'
+      : undefined;
+
   return {
     solarReturn: {
       year: active.year,
       composite, lunarNodesTheme, upcomingDesignReturn,
-      ...(beforeBirth ? { status: 'before_birth' as const } : {}),
+      ...(solarStatus ? { status: solarStatus } : {}),
       personalityReturn: { ...personalityReturn, primaryPass: solarPass },
       designReturn,
       personality,
@@ -421,6 +478,7 @@ export function calculateLifeReturns(
       annualThemeKey: coreGates ? `${coreGates.sunGate}-${coreGates.earthGate}` : null,
     },
     saturnReturns: windows.saturnReturns.map((ages) => scan('saturn', saturnLongitude, ages)),
+    // The first direct crossing can precede age 38, followed by retrograde and direct crossings.
     uranusOpposition: scan('uranus', uranusLongitude === null ? null : mod360(uranusLongitude + 180), windows.uranusOpposition),
     chironReturn: scan('chiron', natalBodyLon('chiron'), windows.chironReturn),
   };

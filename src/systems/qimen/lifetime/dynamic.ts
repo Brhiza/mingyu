@@ -1,3 +1,4 @@
+import { inputError } from '../../../core/domain-error-base';
 import annualDoors from '../data/lifetime-annual-doors.json';
 import { birthTimezoneMinutes } from '../../birth-time';
 import { getSolarTermBoundary, getSolarYmdDaySixtyCycle } from '../../calendar';
@@ -6,7 +7,7 @@ import { getBranchIndex, getSixtyCycleIndex, getSixtyCycleName, getYearSixtyCycl
 import { branchPalaces } from '../palace';
 import { generateQimen } from '../chart';
 import type { QimenData } from '../types';
-import { isQimenLifetimeStageActive, type LifetimeStage } from './stages';
+import { getQimenLifetimeStageInterval, isQimenLifetimeStageActive, type LifetimeStage } from './stages';
 import type { DecadalStage } from './decadal';
 
 type Stage = LifetimeStage | DecadalStage;
@@ -41,11 +42,11 @@ export function lifetimeCivilMonthRange(year: number, month: number): DynamicRan
 
 function parseDate(value: string) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) throw new Error('动态日期须为 YYYY-MM-DD。');
+  if (!match) throw inputError('动态日期须为 YYYY-MM-DD。', 'periodRange');
   const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
   const stamp = createUtcTimestamp(year, month - 1, day);
   const check = getUtcDateParts(new Date(stamp));
-  if (year < 1900 || year > 2200 || check.year !== year || check.month !== month || check.day !== day) throw new Error('动态日期须为 1900 至 2200 年的有效公历日。');
+  if (year < 1900 || year > 2200 || check.year !== year || check.month !== month || check.day !== day) throw inputError('动态日期须为 1900 至 2200 年的有效公历日。', 'periodRange');
   return { year, month, day, stamp };
 }
 function termInstant(year: number, index: number) {
@@ -79,9 +80,11 @@ function stageAtInstant(stages: readonly Stage[], instant: number, date: string)
 function stageAtDate(stages: readonly Stage[], date: string) { return stages.filter((s) => s.calendarStart <= date && date <= s.calendarEnd).map((s) => s.stageIndex); }
 function stagesInInterval(stages: readonly Stage[], start: number, end: number, context: DynamicContext) {
   const first = localDate(start, context), last = localDate(end - 1, context);
-  return stages.filter((s) => 'startDateTime' in s && s.startDateTime && 'endDateTimeExclusive' in s && s.endDateTimeExclusive
-    ? Date.parse(s.startDateTime) < end && Date.parse(s.endDateTimeExclusive) > start
-    : s.calendarStart <= last && s.calendarEnd >= first).map((s) => s.stageIndex);
+  return stages.filter((stage) => {
+    const interval = getQimenLifetimeStageInterval(stage);
+    return interval ? interval.start < end && interval.end > start
+      : stage.calendarStart <= last && stage.calendarEnd >= first;
+  }).map((stage) => stage.stageIndex);
 }
 
 export function resolveLifetimeFlowYear(timestamp: number, civilYear: number) {
@@ -92,8 +95,8 @@ export function resolveLifetimeFlowYear(timestamp: number, civilYear: number) {
 
 export function splitLifetimeFlowYears(range: DynamicRange, context: DynamicContext) {
   const start = parseDate(range.startDate), end = parseDate(range.endDate);
-  if (start.stamp > end.stamp) throw new Error('动态结束日期不能早于起始日期。');
-  if (end.year > start.year + 30) throw new Error('动态范围最多支持连续 31 个年份。');
+  if (start.stamp > end.stamp) throw inputError('动态结束日期不能早于起始日期。', 'periodRange');
+  if (end.year > start.year + 30) throw inputError('动态范围最多支持连续 31 个年份。', 'periodRange');
   const rangeStart = dayStart(start, context), rangeEnd = dayStart(shiftedDay(end.stamp, 1), context);
   const intervals = [];
   for (let year = start.year; year <= end.year; year++) {

@@ -1,4 +1,5 @@
 import { warnDev } from '../lib/dev-log';
+import { retryableModule } from '../lib/retryable-module';
 import type { PromptGuidanceOptions } from '../prompt/prompt-guidance';
 import type { PromptProfile } from '../prompt/prompt-profile';
 import type { FortuneTimingMode } from '../router-model/fortune-timing-provider';
@@ -22,14 +23,12 @@ function buildRuntimeContext(options: RunCalculateInBackgroundOptions) {
 }
 
 function loadModule<M extends object>(load: () => Promise<M>, entry: keyof M, message: string) {
-  let pending: Promise<M> | undefined;
-  return () => pending ??= load().then((mod) => {
+  const loader = retryableModule(async () => {
+    const mod = await load();
     if (!mod?.[entry]) throw new Error(message);
     return mod;
-  }).catch((error) => {
-    pending = undefined;
-    throw error;
   });
+  return () => loader.load();
 }
 
 const loadCalculateModule = loadModule(() => import('../calculate'), 'calculate', '算盘加载失败，请稍后重试。');
@@ -55,15 +54,6 @@ export function preloadCalculateEngine(method?: Method): void {
     .catch((err) => {
       warnDev('calc-runner', `预加载算盘模块失败（${method ?? 'entry'}）`, err);
     });
-}
-
-/**
- * 静默预加载追问重排模块，加快结果页追问与二次提示词切换响应。
- */
-export function preloadRepromptEngine(): void {
-  void loadRepromptModule().catch((err) => {
-    warnDev('calc-runner', '预加载追问重排模块失败', err);
-  });
 }
 
 /**

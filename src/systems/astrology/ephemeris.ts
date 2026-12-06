@@ -4,6 +4,7 @@ import {
   type CalcOptions, type Position, type XyzSource,
 } from 'caelus';
 import { embeddedData } from 'caelus/data-embedded';
+import { signedDegreesDifference } from '../astronomy/circle-math';
 
 type Ecliptic = ReturnType<Engine['ecliptic']>;
 type Cartesian = [x: number, y: number, z: number];
@@ -54,6 +55,16 @@ function eclipticToCartesian([lon, lat, distance]: Cartesian): Cartesian {
 
 function meanNodeLongitude(t: number) {
   return (125.0445479 - 1934.1362891 * t + 0.0020754 * t * t + t ** 3 / 467441 - t ** 4 / 60616000) * DEG;
+}
+
+export function refineStationMotion<T extends Position>(position: T, engine: Engine, body: string, jd: number, options?: CalcOptions): T {
+  if (typeof engine.longitude !== 'function' || Math.abs(position.speed) >= 0.002) return position;
+  // The half-day average can lag a station. Match the period scanner's ±1 minute stencil.
+  const step = 1 / 1440;
+  const before = engine.longitude(body, jd - step, options);
+  const after = engine.longitude(body, jd + step, options);
+  const speed = signedDegreesDifference(after, before) / (2 * step);
+  return { ...position, speed, retrograde: speed < 0 };
 }
 
 export class EmbeddedEphemeris extends Engine {

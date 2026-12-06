@@ -1,11 +1,11 @@
 import { runRangeScanInBackground } from '../../../workers/range-runner';
-import { timeReverseRangePayload } from '../../../web/workspace/history-codec';
+import { timeReverseRangePayload } from '../../../web/workspace/case-codec';
 import { methodLabels, type Method } from '../../../method-meta';
 import { runCalculateInBackground } from '../../../workers/calc-runner';
 import { preloadVisualBoardAssets } from '../boards/shared/board-registry';
 import { applyGlobalRulesToPayload, loadGlobalRules } from '../../../web/web-settings';
 import type { FortuneTimingMode } from '../../../router-model/fortune-timing-provider';
-import type { PersonalCase } from '../../../web/workspace/history-codec';
+import type { PersonalCase } from '../../../web/workspace/case-codec';
 import { ResultCache, resultInputKey } from '../../../web/workspace/result-cache';
 import {
   normalizeCompatibilityPayload, type CompatComputedEntry, type MultiCompatData, runMultiCompat,
@@ -52,11 +52,10 @@ export async function calculateMingluForCandidate(
   timingMode?: FortuneTimingMode,
 ) {
   const [
-    { minglu }, { mingluInput }, { baziBirthRange }, { finalizePrompt }, { resolvePromptReferenceTime },
-    { normalizeOutputLanguage },
+    { minglu }, { mingluInput }, { baziBirthRange }, { finalizeMethodPrompt }, { normalizeOutputLanguage },
   ] = await Promise.all([
     import('../../../systems/minglu'), import('../../../schemas/birth'), import('../../../schemas/shared'),
-    import('../../../prompt/prompt-finalize'), import('../../../prompt/prompt-reference-time'), import('../../../core/output-language'),
+    import('../../../prompt/prompt-finalize'), import('../../../core/output-language'),
   ]);
   // The public input accepts either source. Internally Minglu dispatches birthRange
   // to BaZi and uses birth for the other sections.
@@ -64,20 +63,26 @@ export async function calculateMingluForCandidate(
   const birthRange = baziBirthRange.parse(timeReverseRangePayload(range));
   const { outputLanguage, ...source } = input;
   const currentTime = input.currentTime ?? new Date().toISOString();
-  const result = await minglu({ ...source, birthRange, currentTime }, undefined, timingMode !== undefined ? { timingMode } : undefined);
+  const rawResult = await minglu({ ...source, birthRange, currentTime }, undefined, timingMode !== undefined ? { timingMode } : undefined);
+  const explicitPromptMeta = 'promptMeta' in rawResult
+    ? (rawResult as typeof rawResult & { promptMeta?: import('../../../prompt/prompt-meta').PromptMeta }).promptMeta
+    : undefined;
+  const { promptMeta: _pm, ...result } = rawResult as typeof rawResult & { promptMeta?: unknown };
   const requestedLanguage = normalizeOutputLanguage(outputLanguage);
   return {
     ...result,
     currentTime,
     promptOptions: input.prompt,
     outputLanguage: requestedLanguage,
-    prompt: finalizePrompt('minglu', result.prompt, {
+    prompt: finalizeMethodPrompt('minglu', result.prompt, {
       question: input.question,
-      guidance: rules.prompt,
-      referenceTime: resolvePromptReferenceTime('minglu', input, currentTime),
+      inputSource: input,
+      referenceFallbackTime: currentTime,
       promptOptions: input.prompt,
       outputLanguage: requestedLanguage,
-    }),
+      ...(explicitPromptMeta !== undefined ? { promptMeta: explicitPromptMeta } : {}),
+      context: { promptGuidance: rules.prompt },
+    }).prompt,
   };
 }
 
@@ -109,8 +114,7 @@ export async function calculateResult(
 
   if (state.isCompatOverviewMode() && person && partner) {
     const selectedSystems = [...state.selectedCompatSystems];
-    const cache = new ResultCache<CompatComputedEntry>();
-    for (const [key, entry] of state.compatSystemCache) cache.set(key, entry);
+    const cache = state.compatSystemCache.clone();
     const { result } = await waitForCalculation(runMultiCompat({
       person1: person, person2: partner, selectedSystems, relationship, question,
       options: { flowYear, syncYears, includeClassics, cache, referenceTime, retry },
@@ -122,8 +126,7 @@ export async function calculateResult(
   if (state.isPersonalHecanMode(method) && person) {
     const selectedSystems = [...state.selectedHecanSystems];
     const { runMultiHecan } = await waitForCalculation(import('../../../web/workspace/multi-hecan'), signal);
-    const cache = new ResultCache<HecanComputedEntry>();
-    for (const [key, entry] of state.hecanSystemCache) cache.set(key, entry);
+    const cache = state.hecanSystemCache.clone();
     const { result, computedMap, omitted } = await waitForCalculation(runMultiHecan({
       person, selectedSystems, question,
       options: {
@@ -154,18 +157,18 @@ export async function calculateResult(
     rawPayload = { ...ctx.initialPayload, ...(question ? { question } : {}) };
   }
 
-  if (method === 'astrolabe-range' || method === 'qizheng-range') {
-    return {
-      payload: rawPayload,
-      result: await runRangeScanInBackground(method, rawPayload, { signal }) as CalculatedResult['result'],
-    };
-  }
-
   const payload = ctx.mode === 'compatibility' && isCompatibilityChartMethod(method)
     ? normalizeCompatibilityPayload(method, rawPayload, includeClassics, rules)
     : state.applyExplicitClassicsOption(method, applyGlobalRulesToPayload(
         method, rawPayload, supportsClassicalReferences(method), rules,
       ) as Record<string, unknown>);
+
+  if (method === 'astrolabe-range' || method === 'qizheng-range') {
+    return {
+      payload,
+      result: await runRangeScanInBackground(method, payload, { signal }) as CalculatedResult['result'],
+    };
+  }
   const candidateRange = method === 'minglu' && ctx.mode === 'personal' ? person?.timeReverseBirthRange : undefined;
   const key = buildResultPageInputKey(method, candidateRange ? { ...payload, candidateRange } : payload, rules.prompt, state);
   const cached = ctx.mode === 'compatibility'

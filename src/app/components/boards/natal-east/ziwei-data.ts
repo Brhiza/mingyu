@@ -7,6 +7,7 @@ type Candidate = Awaited<ReturnType<typeof calculateZiweiCandidateData>>;
 type EngineNatal = Candidate['natal'];
 type EnginePalace = EngineNatal['palaces'][number];
 type EngineLayer = NonNullable<Candidate['reference']>['layers']['decadal'];
+type DecadalPeriod = NonNullable<Candidate['reference']>['decadalPeriod'];
 
 export type ZiweiStar = Pick<EngineStar, 'name' | 'brightness' | 'mutagen'>;
 export type ZiweiPalace = Pick<EnginePalace, 'index' | 'name' | 'heavenlyStem' | 'earthlyBranch'> &
@@ -42,6 +43,7 @@ interface ZiweiBoardRules {
 export type ZiweiBundle = {
   natal: ZiweiNatal;
   layers?: Partial<Record<Exclude<LayerKey, 'natal'>, ZiweiScopeLayer>>;
+  decadalPeriod?: DecadalPeriod;
   referenceLunar?: string;
   rules?: ZiweiBoardRules;
 };
@@ -69,9 +71,16 @@ export function extractZiweiBundle(value: unknown): ZiweiBundle | undefined {
   return {
     natal: natal as unknown as ZiweiNatal,
     layers: asRecord(reference?.layers) as ZiweiBundle['layers'],
+    decadalPeriod: asRecord(reference?.decadalPeriod) as ZiweiBundle['decadalPeriod'],
     referenceLunar: typeof reference?.lunarDate === 'string' ? reference.lunarDate : undefined,
     rules: asRecord(asRecord(data.basis)?.rules) ?? asRecord(data.rules),
   };
+}
+
+export function formatZiweiAgeRange(palace: ZiweiPalace, period?: DecadalPeriod) {
+  const range = period?.range ?? palace.decadal?.range;
+  if (!Array.isArray(range) || range.length !== 2) return undefined;
+  return `${period?.kind === 'childhood' ? '童限' : '大限'} ${range.join('–')}岁`;
 }
 
 export function getSanfangIndices(index: number) {

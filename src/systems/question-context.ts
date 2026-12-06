@@ -34,8 +34,20 @@ const synastryRules = data.synastry.map(({ pattern, relationship }) => ({
   pattern: new RegExp(pattern), relationship: relationship as SynastryRelationship,
 }));
 
+const TAG_LABEL_PATTERNS = new Map<string, RegExp>(
+  ['性别', '出生年', '所问对象', '当前处境', '关注周期', '合盘场景', '关系定位'].map((label) => [
+    label,
+    new RegExp(`${label}[：:]\\s*([^｜|\\n]+)`, 'u'),
+  ]),
+);
+
 function matchTagValue(question: string, label: string): string | undefined {
-  return new RegExp(`${label}[：:]\\s*([^｜|\\n]+)`, 'u').exec(question)?.[1]?.trim() || undefined;
+  let pattern = TAG_LABEL_PATTERNS.get(label);
+  if (!pattern) {
+    pattern = new RegExp(`${label}[：:]\\s*([^｜|\\n]+)`, 'u');
+    TAG_LABEL_PATTERNS.set(label, pattern);
+  }
+  return pattern.exec(question)?.[1]?.trim() || undefined;
 }
 
 function relativeRule(

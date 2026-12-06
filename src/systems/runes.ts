@@ -1,6 +1,8 @@
 import tables from './data/runes-prompt.json';
 import type { z } from 'zod';
 import { sameJsonValue } from '../core/json-value';
+import { DomainError, inputError } from '../core/domain-error-base';
+import { parseIsoTimestamp } from './shared/fixed-offset-time';
 import { formatSchoolGuidance } from '../prompt/prompt-selection';
 import type { runesInput } from '../schemas/index';
 import { randomContext } from './random';
@@ -90,19 +92,19 @@ export function calculateRunesData(
 
   if (manual) {
     if (manual.length !== cfg.count) {
-      throw new Error(`${cfg.nameZh}需要按牌位录入 ${cfg.count} 枚卢恩符文。`);
+      throw inputError(`${cfg.nameZh}需要按牌位录入 ${cfg.count} 枚卢恩符文。`, 'runes.manualRunes');
     }
     const seen = new Set<string>();
     drawMethod = suppliedRuneMethods[input?.selectionMode ?? 'manual'];
     for (const [idx, item] of manual.entries()) {
       const def = RUNE_MAP.get(item.id.toLowerCase());
-      if (!def) throw new Error(`第 ${idx + 1} 枚卢恩符文无效：${item.id}`);
-      if (seen.has(def.id)) throw new Error(`同一牌阵不能重复录入符文：${def.nameOldNorse}`);
+      if (!def) throw inputError(`第 ${idx + 1} 枚卢恩符文无效：${item.id}`, 'runes.manualRunes');
+      if (seen.has(def.id)) throw inputError(`同一牌阵不能重复录入符文：${def.nameOldNorse}`, 'runes.manualRunes');
       seen.add(def.id);
       if (!def.reversible && item.reversed === true) {
-        throw new Error(`对称不可逆符文 ${def.nameOldNorse}(${def.symbol}) 物理上无逆位，禁止设为 reversed: true`);
+        throw inputError(`对称不可逆符文 ${def.nameOldNorse}(${def.symbol}) 物理上无逆位，禁止设为 reversed: true`, 'runes.manualRunes');
       }
-      if (item.reversed && !allowReversed) throw new Error(`第 ${idx + 1} 枚卢恩符文录入为逆位，但本次设置禁止逆位。`);
+      if (item.reversed && !allowReversed) throw inputError(`第 ${idx + 1} 枚卢恩符文录入为逆位，但本次设置禁止逆位。`, 'runes.manualRunes');
       const slot = slots[idx]!;
       drawn.push(buildDrawnRune(def, Boolean(item.reversed), idx + 1, slot.name, slot.role));
     }
@@ -134,46 +136,50 @@ export function calculateRunesData(
 }
 
 function verifyAndNormalizeSavedRunes(value: unknown, savedCurrentTime?: string): RunesData {
+  const tamper = (message: string, path = 'result.data') =>
+    new DomainError('REPROMPT_SNAPSHOT_TAMPERED', `结构与资料一致性校验失败：${message}`, { path });
   const data = (value && typeof value === 'object' ? value : undefined) as RunesData | undefined;
   if (!data || typeof data.spread !== 'string' || !Object.hasOwn(RUNE_SPREADS, data.spread) || !Array.isArray(data.drawn)) {
-    throw new Error('防篡改校验失败：卢恩牌阵或符文资料无效。');
+    throw tamper('卢恩牌阵或符文资料无效。');
   }
   const cfg = RUNE_SPREADS[data.spread];
   if (data.spreadNameZh !== cfg.nameZh || data.drawn.length !== cfg.count) {
-    throw new Error('防篡改校验失败：卢恩牌阵名称或符文数量不一致。');
+    throw tamper('卢恩牌阵名称或符文数量不一致。');
+  }
+  if (!Number.isInteger(data.timestamp) || !Number.isFinite(new Date(data.timestamp).getTime())
+    || (savedCurrentTime !== undefined && parseIsoTimestamp(savedCurrentTime) !== data.timestamp)) {
+    throw tamper('卢恩抽符时间戳无效或与保存时刻不一致。', 'result.data.timestamp');
   }
   const validThreeMode = data.spread === 'three'
     ? data.threeMode === 'time' || data.threeMode === 'situation'
     : data.threeMode === undefined;
-  if (!validThreeMode || typeof data.allowReversed !== 'boolean' || !Number.isInteger(data.timestamp)
-    || !Number.isFinite(new Date(data.timestamp).getTime())
-    || (savedCurrentTime !== undefined && Date.parse(savedCurrentTime) !== data.timestamp)
+  if (!validThreeMode || typeof data.allowReversed !== 'boolean'
     || (!Object.values(suppliedRuneMethods).includes(data.drawMethod) && data.drawMethod !== runeRandomMethod(data.allowReversed))) {
-    throw new Error('防篡改校验失败：卢恩三符阵视角、正逆位设置、抽符方式或时间戳无效。');
+    throw tamper('卢恩三符阵视角、正逆位设置或抽符方式无效。');
   }
   const slots = cfg.slots(data.threeMode);
   const seen = new Set<string>();
   const normalized: DrawnRune[] = Array.from(data.drawn, (item, idx) => {
     const def = RUNE_MAP.get(item?.rune?.id);
     if (!def) {
-      throw new Error(`防篡改校验失败：非法卢恩符文 ID "${item?.rune?.id}"`);
+      throw tamper(`非法卢恩符文 ID "${item?.rune?.id}"`);
     }
     if (seen.has(def.id)) {
-      throw new Error(`防篡改校验失败：出现重复卢恩符文 "${def.id}"`);
+      throw tamper(`出现重复卢恩符文 "${def.id}"`);
     }
     seen.add(def.id);
     if (typeof item.reversed !== 'boolean') {
-      throw new Error(`防篡改校验失败：第 ${idx + 1} 枚符文正逆位状态缺失`);
+      throw tamper(`第 ${idx + 1} 枚符文正逆位状态缺失`);
     }
     if (!def.reversible && item.reversed === true) {
-      throw new Error(`防篡改校验失败：对称不可逆符文 ${def.nameOldNorse} (${def.symbol}) 禁止伪造 reversed: true`);
+      throw tamper(`对称不可逆符文 ${def.nameOldNorse} (${def.symbol}) 禁止伪造 reversed: true`);
     }
     if (item.reversed && !data.allowReversed) {
-      throw new Error('防篡改校验失败：本次设置禁止逆位。');
+      throw tamper('本次设置禁止逆位。');
     }
     const expectedSlot = slots[idx]!;
     if (item.positionName !== expectedSlot.name || item.positionRole !== expectedSlot.role) {
-      throw new Error(`防篡改校验失败：第 ${idx + 1} 枚符文牌位信息不一致`);
+      throw tamper(`第 ${idx + 1} 枚符文牌位信息不一致`);
     }
     return buildDrawnRune(def, item.reversed, idx + 1, expectedSlot.name, expectedSlot.role);
   });
@@ -182,7 +188,7 @@ function verifyAndNormalizeSavedRunes(value: unknown, savedCurrentTime?: string)
     allowReversed: data.allowReversed, timestamp: data.timestamp, drawMethod: data.drawMethod, drawn: normalized,
     limitations: [...runeLimitations],
   };
-  if (!sameJsonValue(data, expected)) throw new Error('防篡改校验失败：卢恩快照与标准符面或限制说明不一致。');
+  if (!sameJsonValue(data, expected)) throw tamper('卢恩快照与标准符面或限制说明不一致。');
   return expected;
 }
 

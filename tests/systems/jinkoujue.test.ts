@@ -3,11 +3,46 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { SolarTerm } from 'tyme4ts';
 import { calculate, reprompt } from '../../src/core';
-import catalog from '../../src/prompt/prompt-catalog.json';
+import { analyzeJinkoujueRelations } from '../../src/systems/jinkoujue';
+import { PROMPT_CATALOG as catalog } from '../../src/prompt/prompt-catalog';
 import worker from '../../src/worker';
 
 const currentTime = '2025-01-01T00:00:00Z';
 const base = { currentTime, question: '事业如何' };
+
+test('金口诀贵神克人元为主克客，仍按原四位触发妻动与官动', async () => {
+  const { data, prompt } = await calculate('jinkoujue', { ...base, divinationTime: '2026-02-04T08:00:00+08:00',
+    jinkoujue: { method: 'branch', branch: '戌' } });
+  assert.equal(data.positions.guiShen.god, '太阴');
+  assert.equal(analyzeJinkoujueRelations(data).hostGuestRelation, '下克上');
+  assert.match(prompt.text, /主客体用制衡：贵神（主，金）克人元（客，木），主克客/u);
+  const moves = data.movements.map(({ name, from, to }) => [name, from, to]);
+  assert.deepEqual(moves.slice(0, 2), [['妻动', '人元', '地分'], ['官动', '贵神', '人元']]);
+});
+
+test('金口诀寅月辰将发用并列月令死与月建将气相', async () => {
+  const { data, prompt } = await calculate('jinkoujue', { ...base, divinationTime: '2026-02-04T09:00:00+08:00',
+    jinkoujue: { method: 'branch', branch: '酉' } });
+  assert.equal(data.yinYangUse.usePosition, '将神');
+  assert.equal(data.positions.jiangShen.seasonState, '死');
+  assert.deepEqual(data.evidenceAnalysis.useMonthState,
+    { monthBranch: '寅', branch: '辰', seasonState: '死', monthJiangQi: '相', isMonthBreak: false });
+  assert.match(prompt.text, /月建将气相（寅月辰将）/u);
+});
+
+test('金口诀寅月申将发用触发月破反证，独立核对两种空亡', async () => {
+  const { data, prompt } = await calculate('jinkoujue', { ...base, divinationTime: '2026-02-04T09:00:00+08:00',
+    jinkoujue: { method: 'branch', branch: '丑' } });
+  const evidence = data.evidenceAnalysis;
+  assert.equal(data.yinYangUse.usePosition, '将神');
+  assert.equal(data.positions.jiangShen.isVoid, false);
+  assert.equal(evidence.fourGreatVoid.usePositionIsVoid, false);
+  assert.deepEqual(evidence.useMonthState,
+    { monthBranch: '寅', branch: '申', seasonState: '囚', monthJiangQi: null, isMonthBreak: true });
+  const monthBreak = evidence.counterEvidenceFacts.find(({ type }) => type === '月破');
+  assert.equal(monthBreak?.ownerKey, 'jinkoujue:position:将神');
+  assert.match(prompt.text, /用爻将神申与月建寅相冲，落月破/u);
+});
 
 test('随机地分保留课盘结果并可追问，不公开随机轨迹', async () => {
   for (let n = 0; n < 24; n++) {

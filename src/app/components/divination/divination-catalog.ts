@@ -112,6 +112,7 @@ export function toBeijingIso(dateStr: string, timeStr: string): string {
 }
 
 const HOUSE_QUESTION = '这套住宅的坐向格局与居住人是否相合，布局上需要注意什么？';
+export const DEFAULT_DIVINATION_FALLBACK_QUESTION = '这件事接下来的走向如何，我当下该如何应对？';
 const DEFAULT_QUESTIONS: Partial<Record<DivinationFormMethod, string>> = {
   bazhai: HOUSE_QUESTION, xuankong: HOUSE_QUESTION, residential: HOUSE_QUESTION,
   almanac: '请筛选近期适合办理此事的黄道吉日与吉时。',
@@ -123,6 +124,10 @@ const DEFAULT_QUESTIONS: Partial<Record<DivinationFormMethod, string>> = {
   yapai: '这件事的发展局势如何，有哪些需要留意的变化？',
   horary: '这件事能否顺利推进，关键变量在哪里？',
 };
+export const ALL_DEFAULT_DIVINATION_QUESTIONS = [
+  DEFAULT_DIVINATION_FALLBACK_QUESTION,
+  ...Object.values(DEFAULT_QUESTIONS).filter((item): item is string => typeof item === 'string'),
+] as const;
 export function getDefaultQuestionForMethod(method: DivinationFormMethod): string {
-  return DEFAULT_QUESTIONS[method] ?? '这件事接下来的走向如何，我当下该如何应对？';
+  return DEFAULT_QUESTIONS[method] ?? DEFAULT_DIVINATION_FALLBACK_QUESTION;
 }

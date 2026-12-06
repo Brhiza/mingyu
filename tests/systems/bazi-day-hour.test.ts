@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { civilDayHour } from '../../src/systems/bazi/civil-day-hour';
+import { civilDayHour } from '../../src/systems/shared/divination-clock';
 import { getDivinationTime } from '../../src/systems/calendar';
 import { getCivilDateTimeAtFixedOffset } from '../../src/systems/shared/civil-time';
 

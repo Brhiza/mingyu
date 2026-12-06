@@ -1,4 +1,4 @@
-import tables from './data/pattern-tables.json';
+import { LU_SHEN as lu, YANG_STEM_YANG_REN as blade } from '../shared/shensha-tables';
 import { getTenStar, TEN_STAR_NAMES, type TenStarName } from '../ganzhi-foundation';
 import type { BaziPillar, PillarName } from './pillars';
 import type { buildTransformation } from './transformation';
@@ -8,8 +8,6 @@ import type { SpecialPatternMatch } from './special-patterns';
 import type { buildExtremePattern } from './extreme';
 
 type Pillars = Record<PillarName, BaziPillar>;
-const lu: Record<string, string> = tables.lu;
-const blade: Record<string, string> = tables.blade;
 const exposedOrder = ['month', 'hour', 'year'] as const;
 
 export type OrdinaryPatternRule = TenStarName | 'jian-lu' | 'month-blade';
@@ -60,14 +58,20 @@ export function buildOrdinaryPattern(pillars: Pillars, commanderStem: string) {
 
 export type BaziPatternMode = 'standard' | 'main-qi-first' | 'special-first';
 
+export function resolveCongErPattern(conger: ReturnType<typeof buildCongEr> | undefined) {
+  // 从财优先路线有自己的成立条件，从儿的状态只裁定从儿。
+  if (conger?.competingWealth) return { pattern: '从财格', source: '从财优先条件模型' };
+  if (conger?.route && conger.status === '条件成立') return { pattern: '从儿格', source: '从儿条件模型' };
+  return null;
+}
+
 /** 当前已迁移路线按化气、曲直、从财、从儿和普通取格排序；支持按口径切换月令本气优先或外格优先。 */
 export function summarizePattern(ordinary: ReturnType<typeof buildOrdinaryPattern>, transformation: ReturnType<typeof buildTransformation>, quzhi: ReturnType<typeof buildQuzhi>, conger?: ReturnType<typeof buildCongEr>, extreme?: ReturnType<typeof buildExtremePattern>, patternMode: BaziPatternMode = 'standard', specialPatterns: readonly SpecialPatternMatch[] = []) {
   const specialChoice = transformation?.status === '成化' ? { pattern: transformation.pattern, source: '五合化气条件模型' }
     : quzhi?.status === '条件成立' ? { pattern: quzhi.pattern, source: '曲直条件模型' }
-      : conger?.competingWealth ? { pattern: '从财格', source: '从财优先条件模型' }
-        : conger?.route && conger.status === '条件成立' ? { pattern: '从儿格', source: '从儿条件模型' }
-          : extreme?.status === '条件成立' ? { pattern: extreme.candidate, source: '专旺或通用从格条件模型' }
-            : null;
+      : resolveCongErPattern(conger) ?? (extreme?.status === '条件成立'
+        ? { pattern: extreme.candidate, source: '专旺或通用从格条件模型' }
+        : null);
   const external = patternMode === 'special-first' && specialPatterns.find((match) => match.id === 'jin-shen' && match.status === '条件成立');
   const externalChoice = external ? { pattern: external.name, source: '外格优先条件模型' } : null;
   const choice = patternMode === 'main-qi-first'

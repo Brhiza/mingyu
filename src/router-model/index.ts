@@ -9,6 +9,7 @@ import {
 } from './features';
 import { scoreDomain, scoreFramework, type DetectedDomainResult, type RecommendedFrameworkResult } from './frameworks';
 import { EXCLUDED_ROUTER_METHODS, loadLocalRouterPreferences, loadLocalRouterSettings, scoreLocalMethodHistory } from './local-preferences';
+import { PHONE_NUMBER, PLATE_SRC } from './text-patterns';
 
 export { CLASSIFIER_METHODS, METHOD_LABELS, type BirthTimeStatus, type DepthPref, type MethodId, type RouterInput, type TraditionPref };
 export { inferFortuneScope, type FortuneScope, type FortuneScopeFocus } from './fortune-scope';
@@ -87,6 +88,7 @@ function scoreFeatures(tokens: string[]): Float64Array {
 const METHOD_BASE_REASONS: Partial<Record<MethodId, string>> = routerRanking.reasons;
 
 const CHINESE_YEAR = /(?:19|20)\d{2}年/;
+const NUMBER_ENERGY_HINT_RE = new RegExp(String.raw`(?:${PHONE_NUMBER}|尾号\s*\d{3,4}|${PLATE_SRC})`, 'i');
 const DATE_TIME_HINT = (query: string) =>
   /(?:19|20)\d{2}(?:年\d{1,2}月\d{1,2}[日号]|[-/.]\d{1,2}[-/.]\d{1,2})/.test(query) &&
   /(\d{1,2}\s*[点时:]|\b(早上|上午|中午|下午|晚上|凌晨|半夜))/.test(query);
@@ -118,7 +120,7 @@ const INFO_HINTS: Partial<Record<MethodId, InfoHint>> = {
     (facing || /\d{1,3}\s*度|坐[子丑寅卯辰巳午未申酉戌亥乾坤艮巽壬丙甲庚乙辛癸丁东西南北]/.test(q)) ? '' : '请提供房屋建造（或大修入住）年份，以及精确坐山朝向或罗盘测量度数。',
   residential: () => '请提供主要居住者的出生年份与性别、房屋建造年份，以及尽量精确的房屋坐向角度。',
   almanac: () => '请提供你想筛选的大致日期范围，以及主要参与人的出生年份（用于自动避开生肖冲克）。',
-  'number-energy': (q) => /(1[3-9]\d{9}|尾号\s*\d{3,4}|[京沪粤浙苏川渝鲁豫湘鄂皖闽辽吉黑晋陕甘青琼桂宁新藏云贵蒙][a-z])/.test(q)
+  'number-energy': (q) => NUMBER_ENERGY_HINT_RE.test(q)
     ? '' : '请提供完整的手机号码、车牌号或门牌号数字组合。',
   'chinese-naming': () => '请告知姓氏、性别、倾向一字还是二字名，以及是否有辈分字、忌用字或希望结合生辰。',
   fortune: (_, birthTime) => birthTime === 'exact' ? '如已填生辰将自动生成个人专属流运；不填也可直接看通用运势节律。' : '',

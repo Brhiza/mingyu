@@ -43,6 +43,18 @@ test('四种起卦方式跨节气时间范围共享一次卦象，保存后可�
   }
 });
 
+test('旧版范围卦盘追问可重新列出两个同支的月卦身落点', async () => {
+  const saved = JSON.parse(JSON.stringify(await calculate('liuyao', request({ method: 'manual', yaos: [8, 7, 7, 8, 8, 8] }))));
+  for (const branch of saved.data.branches) {
+    assert.equal(branch.data.guaShen.position, 3);
+    assert.deepEqual(branch.data.evidenceAnalysis.guaShenAll.map(({ position }: { position: number }) => position), [3, 6]);
+    delete branch.data.evidenceAnalysis.guaShenAll;
+  }
+  const follow = await reprompt({ method: 'liuyao', result: saved, question: '继续追问' });
+  assert.match(follow.prompt.text, /月卦身：酉（官鬼），落第3爻/);
+  assert.match(follow.prompt.text, /月卦身：酉（官鬼），落第6爻/);
+});
+
 test('范围分支覆盖节气、子时和不同固定时区的全部秒数', async () => {
   const cases = [
     { range, offset: 480 },

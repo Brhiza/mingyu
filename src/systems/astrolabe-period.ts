@@ -2,12 +2,13 @@ import astrolabePeriodData from './astrolabe/astrolabe-period-tables.json';
 import { DAY_MS as day, timestampToJulianDay as toJd, julianDayToTimestamp as toMs } from './astronomy/ephemeris';
 import { WESTERN_SIGNS_ZH as signs, WESTERN_PLANET_NAMES_ZH as labels } from './astrology/constants';
 import { countAstrolabePeriodSamples, createRemoteAstrolabePeriodBudget, DEFAULT_ASTROLABE_PERIOD_BODIES } from '../core/worker-budget';
+import { inputError } from '../core/domain-error-base';
 import { DEG, jdTT, solarEclipses, lunarEclipses } from 'caelus';
 import { embeddedEphemeris } from './astrology/ephemeris';
 import type { z } from 'zod';
 import type { astrolabeIndependentInput } from '../schemas/index';
 import type { Natal } from './astrolabe-flow';
-import { createTimezoneOffsetReader, formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './shared/civil-time';
+import { createTimezoneOffsetReader, formatCivilDateTime, getCivilDateTimeAtFixedOffset, parseIsoTimestamp } from './shared/civil-time';
 import { houseAfterCusp } from './astrology/geometry';
 import { normalizeDegrees as norm, signedDegreesDifference, shortestArcDegrees } from './astronomy/circle-math';
 import { findOuterPlanetWindows, isIndexedOuterPlanet, OUTER_START_MS, OUTER_END_MS } from './astronomy/outer-planet-index';
@@ -125,6 +126,8 @@ function canHaveEclipse(ephemeris: typeof engine, cursor: number, end: number, a
   // Caelus minimizes within 0.4 day of syzygy. Include the rounded-second
   // boundary and leave slack for its numerical syzygy root.
   const left = toJd(cursor) - 0.41, right = toJd(end) + 0.41;
+  // Relative elongation can exceed 180° past ~11 days, where signedDegreesDifference wraps.
+  if (right - left > 11) return true;
   const elongation = (jd: number) => ephemeris.longitude('moon', jd) - ephemeris.longitude('sun', jd);
   const from = elongation(left), before = signedDegreesDifference(from, angle);
   const after = before + signedDegreesDifference(elongation(right), from);
@@ -139,11 +142,11 @@ function canHaveEclipse(ephemeris: typeof engine, cursor: number, end: number, a
 
 /** Scan one bounded page on a fixed UTC grid; end is exclusive. */
 export function scanAstrolabePeriod(period: Period, birth: Input['birth'], natal: Natal, samples = defaultSamples) {
-  const scopeStart = Date.parse(period.start), scopeEnd = Date.parse(period.end), cursor = period.cursor ? Date.parse(period.cursor) : scopeStart;
+  const scopeStart = parseIsoTimestamp(period.start), scopeEnd = parseIsoTimestamp(period.end), cursor = period.cursor ? parseIsoTimestamp(period.cursor) : scopeStart;
   const pageDays = period.pageDays ?? 7, pageMs = pageDays * day;
-  if (scopeEnd <= scopeStart || scopeEnd - scopeStart > 370 * day) throw new Error('周期终点须晚于起点，且整个周期不得超过 370 日。');
-  if (scopeStart < Date.UTC(1900, 0, 1) || scopeEnd > Date.UTC(2101, 0, 1)) throw new Error('周期窗口须位于 UTC 1900-01-01 至 2101-01-01 之间。');
-  if (cursor < scopeStart || cursor >= scopeEnd || (cursor - scopeStart) % pageMs !== 0) throw new Error('周期游标须在范围内且按当前 pageDays 对齐；建议使用返回的 nextCursor。');
+  if (scopeEnd <= scopeStart || scopeEnd - scopeStart > 370 * day) throw inputError('周期终点须晚于起点，且整个周期不得超过 370 日。', 'flow.period');
+  if (scopeStart < Date.UTC(1900, 0, 1) || scopeEnd > Date.UTC(2101, 0, 1)) throw inputError('周期窗口须位于 UTC 1900-01-01 至 2101-01-01 之间。', 'flow.period');
+  if (cursor < scopeStart || cursor >= scopeEnd || (cursor - scopeStart) % pageMs !== 0) throw inputError('周期游标须在范围内且按当前 pageDays 对齐；建议使用返回的 nextCursor。', 'flow.period.cursor');
   const end = Math.min(scopeEnd, cursor + pageMs), selected = period.bodies ?? bodies, selectedKinds = period.kinds ?? kinds;
   const scanTransits = selectedKinds.includes('transit_aspect');
   const scanSky = selectedKinds.includes('sky_aspect');

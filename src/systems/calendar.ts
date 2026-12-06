@@ -1,4 +1,5 @@
 import tables from './data/calendar.json';
+import { inputError } from '../core/domain-error-base';
 import { DAY_MS, timestampToJulianDay } from './shared/julian-day';
 import { JulianDay, SolarDay, SolarTerm, SolarTime } from 'tyme4ts';
 import {
@@ -59,6 +60,10 @@ export function getProlepticGregorianDaySixtyCycle(local: Pick<CivilDateTimePart
   return getSixtyCycleName(getJulianDaySixtyCycleIndex(prolepticGregorianDateToJulianDay(local)) + (local.hour >= 23 ? 1 : 0));
 }
 
+export function getNoonGregorianDaySixtyCycle(year: number, month: number, day: number): string {
+  return getProlepticGregorianDaySixtyCycle({ year, month, day, hour: 12 });
+}
+
 function prolepticGregorianDateToJulianDay({ year, month, day }: Pick<CivilDateTimeParts, 'year' | 'month' | 'day'>) {
   return timestampToJulianDay(civilDateTimeToUtcTimestamp({ year, month, day }, 0));
 }
@@ -82,7 +87,7 @@ function utcTimestampToBeijingJulianDay(utcTimestamp: number): number {
 
 /** 历表中的北京日序可直接读取 JD，避开 Date 无法编码的儒略历闰日标签。 */
 export function getHistoricalBeijingSolarDayAt(utcTimestamp: number): SolarDay {
-  if (!Number.isFinite(new Date(utcTimestamp).getTime())) throw new Error('参考时间不是有效日期。');
+  if (!Number.isFinite(new Date(utcTimestamp).getTime())) throw inputError('参考时间不是有效日期。');
   const jd = utcTimestampToBeijingJulianDay(utcTimestamp);
   return JulianDay.fromJulianDay(Math.floor(jd + 0.5) - 0.5).getSolarDay();
 }
@@ -146,9 +151,9 @@ export function getLichunYearBoundaries(year: number) {
 
 /** 返回 UTC 瞬时所属的半开节气区间。索引 0 是上一历年的冬至。 */
 export function getSolarTermBoundaries(utcTimestamp: number, selection: SolarTermSelection = 'all') {
-  if (!Number.isFinite(new Date(utcTimestamp).getTime())) throw new Error('交节查询时间无效。');
+  if (!Number.isFinite(new Date(utcTimestamp).getTime())) throw inputError('交节查询时间无效。');
   const { year } = getCivilDateTimeAtFixedOffset(new Date(utcTimestamp));
-  if (year < 0 || year > 10000) throw new Error('交节查询时间超出支持的历表范围。');
+  if (year < 0 || year > 10000) throw inputError('交节查询时间超出支持的历表范围。');
   // Adjacent term years can straddle the civil labels at both ends of the
   // supported calendar. JD boundaries do not require a SolarDay in those years.
   let active: SolarTermBoundary | undefined;
@@ -173,7 +178,7 @@ export function isPreGregorianReformUtc(utcTimestamp: number): boolean {
 export function historicalBeijingLabelToUtcTimestamp(label: number): number {
   if (label >= GREGORIAN_REFORM_UTC) return label;
   const date = new Date(label);
-  if (!Number.isFinite(date.getTime())) throw new Error('起课时间无效。');
+  if (!Number.isFinite(date.getTime())) throw inputError('起课时间无效。');
   const p = getCivilDateTimeAtFixedOffset(date);
   return beijingSolarTimeToUtcTimestamp(solarTimeFromCivilParts(p));
 }
@@ -287,9 +292,9 @@ export function getSplitSolarPillars(
 }
 
 export function getDivinationTime(date: Date, timezoneOffsetMinutes = 480) {
-  if (!Number.isInteger(timezoneOffsetMinutes) || timezoneOffsetMinutes < -720 || timezoneOffsetMinutes > 840) throw new Error('时区偏移必须是 -720 至 840 分钟的整数。');
+  if (!Number.isInteger(timezoneOffsetMinutes) || timezoneOffsetMinutes < -720 || timezoneOffsetMinutes > 840) throw inputError('时区偏移必须是 -720 至 840 分钟的整数。');
   const timestamp = date.getTime();
-  if (!Number.isFinite(timestamp)) throw new Error('起课时间无效。');
+  if (!Number.isFinite(timestamp)) throw inputError('起课时间无效。');
   const local = getCivilDateTimeAtFixedOffset(date, timezoneOffsetMinutes / 60);
   validateCivilDate(local);
   const { year, month } = getSolarTermPillarsAt(timestamp);

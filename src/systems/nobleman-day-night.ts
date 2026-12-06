@@ -18,9 +18,10 @@ export type SunlightAt = (timestamp: number) => ReturnType<typeof solarIlluminat
 
 export function createNoblemanSunlight(settings: NoblemanDayNightSettings, illuminate = solarIllumination): SunlightAt {
   const { longitude = beijing.longitude, latitude = beijing.latitude } = settings;
+  const dayWindowTimezone = settings.longitude === undefined ? 8 : Math.max(-12, Math.min(14, Math.round(settings.longitude / 15)));
   return (timestamp) => illuminate({
-    ...getCivilDateTimeAtFixedOffset(new Date(timestamp), 8),
-    timestamp, latitude, longitude, timezone: 8,
+    ...getCivilDateTimeAtFixedOffset(new Date(timestamp), dayWindowTimezone),
+    timestamp, latitude, longitude, timezone: dayWindowTimezone,
   });
 }
 

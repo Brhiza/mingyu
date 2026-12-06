@@ -1,5 +1,6 @@
 import catalog from './data/combo-directions-catalog.json';
-import { SIXTY_CYCLE } from '../shared/ganzhi-constants';
+import { getXunHead } from '../ganzhi-foundation';
+import { SIXTY_CYCLE_INDEX } from '../shared/ganzhi-constants';
 import { EARTHLY_BRANCHES as branches } from '../calendar';
 import { palaceForBranch, type QimenPalaceIndex } from './palace-index';
 import { emit, runDirectionRules } from './combo-matcher';
@@ -11,7 +12,6 @@ const eightGods = new Set(catalog.eightGods);
 function getPalaceName(index: QimenPalaceIndex, gong: number) {
   return index.byGong[gong]?.name || `${gong}宫`;
 }
-const xunHeads = new Map(SIXTY_CYCLE.map((ganZhi, index) => [ganZhi, SIXTY_CYCLE[Math.floor(index / 10) * 10]]));
 const branchIndexes = new Map<string, number>(branches.map((branch, index) => [branch, index]));
 const oppositeBranches = new Map<string, string>(
   branches.map((branch, index) => [branch, branches[(index + 6) % branches.length]]),
@@ -55,7 +55,7 @@ const tianMaTargets = ruleData.tianMaTargets;
 const tianGangTargets = ruleData.tianGangTargets;
 const tingTingBaiJianTargets = ruleData.tingTingBaiJianTargets;
 const earthPrivateDoorTargets = ruleData.earthPrivateDoorTargets;
-const yangNobleDayBranches = new Set(catalog.yangNobleDayBranches);
+const yangNobleHourBranches = new Set(catalog.yangNobleHourBranches);
 const nobleForwardGroundBranches = new Set(catalog.nobleForwardGroundBranches);
 const yangNobleBranchByDayStem: Record<string, string> = ruleData.yangNobleBranchByDayStem;
 const yinNobleBranchByDayStem: Record<string, string> = ruleData.yinNobleBranchByDayStem;
@@ -73,7 +73,7 @@ function branchLabels(index: QimenPalaceIndex, targets: Array<{ branch: string; 
 }
 
 function getXunShouGanZhi(ganZhi?: string): string | undefined {
-  return ganZhi ? xunHeads.get(ganZhi) : undefined;
+  return ganZhi && SIXTY_CYCLE_INDEX.has(ganZhi) ? getXunHead(ganZhi) : undefined;
 }
 
 function getStarPolarity(star?: string): '阳星' | '阴星' | undefined {
@@ -119,12 +119,11 @@ function getMonthGeneralTargetLabels(
 function getEarthPrivateDoorLabels(
   index: QimenPalaceIndex,
   dayStem?: string,
-  dayBranch?: string,
   monthGeneral?: string,
   hourBranch?: string,
 ) {
-  if (!dayStem || !dayBranch || !monthGeneral || !hourBranch || !branchIndexes.has(dayBranch)) return undefined;
-  const nobleType = yangNobleDayBranches.has(dayBranch) ? '阳贵' : '阴贵';
+  if (!dayStem || !monthGeneral || !hourBranch || !branchIndexes.has(hourBranch)) return undefined;
+  const nobleType = yangNobleHourBranches.has(hourBranch) ? '阳贵' : '阴贵';
   const nobleBranch = nobleType === '阳贵' ? yangNobleBranchByDayStem[dayStem] : yinNobleBranchByDayStem[dayStem];
   const nobleIndex = branchIndexes.get(nobleBranch);
   const offset = getMonthGeneralOffset(monthGeneral, hourBranch);
@@ -242,7 +241,7 @@ export function pushStrategicDirectionCombos(ctx: BoardComboContext, out: QimenP
     lostRoute: tianGangBranch && lostRoutes[tianGangBranch],
     tianSanMen: monthTargets(tianSanMenTargets),
     diSiHuLabels: ctx.monthBranch && getDiSiHuLabels(ctx.palaces, ctx.hourBranch),
-    dayStem, dayBranch, earthPrivateDoor: getEarthPrivateDoorLabels(ctx.palaces, dayStem, dayBranch, monthGeneral, ctx.hourBranch),
+    dayStem, dayBranch, earthPrivateDoor: getEarthPrivateDoorLabels(ctx.palaces, dayStem, monthGeneral, ctx.hourBranch),
     tingTingBaiJian: getTingTingBaiJianLabels(ctx.palaces, monthGeneral, ctx.hourBranch),
     qingLongStem, qingLongPalace, tianMenPalace: byHeavenStem.戊, diHuPalace: byHeavenStem.己,
     guoTaiYinPalace: byHeavenStem.丁,

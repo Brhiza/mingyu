@@ -1,9 +1,11 @@
 import { Button } from '../../../components/ui/index';
 import { getTimeIndexFromClock, type BaziReversePillars, type BaziReverseSource } from '../../../web/workspace/cases-store';
+import type { BaziReverseRangeRules } from '../../../web/workspace/chart-payloads';
 import type { BaziReversePanelProps } from './BaziReversePanel';
 
 export type Candidate = Pick<BaziReverseSource, 'startTimestamp' | 'endTimestamp'> & {
   start: string; end: string; startBoundary: string; endBoundary: string;
+  birthRange?: { rules?: BaziReverseRangeRules };
 };
 
 function parseCandidateTime(text: string) {
@@ -28,15 +30,18 @@ export function CandidateRow({ item, index, pillars, onSelect }: {
   const end = parseCandidateTime(item.end)?.display ?? item.end;
   function select(time: NonNullable<typeof start>) {
     const { year, month, day, hour, minute, second, display } = time;
+    const rules = item.birthRange?.rules;
+    const source: BaziReverseSource & { rules?: BaziReverseRangeRules } = {
+      pillars: { ...pillars }, intervalStart: display, intervalEnd: end, timezone: 8, endExclusive: true,
+      startTimestamp: item.startTimestamp, endTimestamp: item.endTimestamp,
+      representativeYear: year, representativeMonth: month, representativeDay: day,
+      representativeHour: hour, representativeMinute: minute, representativeSecond: second,
+      ...(rules ? { rules } : {}),
+    };
     onSelect({
       year: String(year), month: String(month), day: String(day), timeIndex: Math.max(0, getTimeIndexFromClock(hour, minute)),
       birthHour: pad(hour), birthMinute: pad(minute), birthSecond: pad(second),
-      source: {
-        pillars: { ...pillars }, intervalStart: display, intervalEnd: end, timezone: 8, endExclusive: true,
-        startTimestamp: item.startTimestamp, endTimestamp: item.endTimestamp,
-        representativeYear: year, representativeMonth: month, representativeDay: day,
-        representativeHour: hour, representativeMinute: minute, representativeSecond: second,
-      },
+      source,
     });
   }
   return <article className="bazi-reverse-input-candidate flex items-center justify-between gap-2.5 rounded-lg border border-border bg-card p-2.5 max-[560px]:flex-col max-[560px]:items-start">

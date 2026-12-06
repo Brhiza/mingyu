@@ -4,11 +4,18 @@ import { readFileSync } from 'node:fs';
 import { calculate, reprompt } from '../../src/core';
 import { calculateZhuge } from '../../src/systems/zhuge';
 import strokes from '../../src/systems/zhuge-strokes.json';
-import catalog from '../../src/prompt/prompt-catalog.json';
+import { PROMPT_CATALOG as catalog } from '../../src/prompt/prompt-catalog';
 import worker from '../../src/worker';
 
 const currentTime = '2025-01-01T00:00:00Z';
 const base = { question: '工作如何？', currentTime };
+
+test('诸葛神数卜一一按二画取第 211 签', async () => {
+  const { data } = await calculate('zhuge', { ...base, zhuge: { text: '卜一一' } });
+  assert.equal(data.mode, 'text');
+  assert.deepEqual(data.strokes, [2, 1, 1]);
+  assert.equal(data.number, 211);
+});
 
 test('诸葛神数三字取数、追问校验及主题细项', async () => {
   assert.ok(Object.keys(strokes).length > 0);

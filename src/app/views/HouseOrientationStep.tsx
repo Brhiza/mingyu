@@ -11,9 +11,10 @@ import { SIMPLE_HOUSE_DIRECTIONS, type HouseProfile } from '../components/fengsh
 import type { AnnualFengShuiSha, WorkbenchSnapshot } from '../components/fengshui/fengshui-engine';
 
 export function HouseOrientationStep({
-  facingDegree, activeProfile, directionLabel, snapshot, updateActiveProfile, setShowProCalib, showProCalib, annualSha, fiveShaDir, onOpenAlmanacPreset, participants, goToWizardStep,
+  facingDegree, diagramFacingDegree = facingDegree, activeProfile, directionLabel, snapshot, updateActiveProfile, setShowProCalib, showProCalib, annualSha, fiveShaDir, onOpenAlmanacPreset, participants, goToWizardStep,
 }: {
   facingDegree: number;
+  diagramFacingDegree?: number;
   activeProfile: HouseProfile;
   directionLabel: string;
   snapshot: WorkbenchSnapshot;
@@ -31,7 +32,7 @@ export function HouseOrientationStep({
       <div className="fs-wizard-step1-grid">
         <div className="flex flex-col items-center justify-center rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] p-3">
           <HouseOrientationDiagram
-            facingDegree={facingDegree}
+            facingDegree={diagramFacingDegree}
             measurementTarget={activeProfile.measurementTarget}
             directionLabel={directionLabel}
             isSensitive={snapshot.measurementWarnings.length > 0}

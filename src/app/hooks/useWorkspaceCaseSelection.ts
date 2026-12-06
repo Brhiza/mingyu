@@ -1,5 +1,4 @@
 import * as React from 'react';
-import { workspaceCaseReopeners } from './useWorkspaceResults';
 import {
   deletePersonalCase, getActiveCaseId, getActiveOrTemporaryCase, getPersonalCaseById, loadTemporaryCase,
   setActiveCaseId, sortPersonalCases, withCaseRecordsWriteLock, togglePersonalCasePin, type PersonalCase,
@@ -15,13 +14,9 @@ import type { useWorkspaceDialogs } from './useWorkspaceDialogs';
 import type { useWorkspaceRouteState } from './useWorkspaceRouteState';
 import type { useWorkspaceResultState } from './useWorkspaceResultState';
 
-export type WorkspaceResultFormRef = ReturnType<typeof useWorkspaceResultState>['lastResultContextRef'] & {
-  seedPersonalForm?: (person: PersonalCase | null) => void;
-};
-
 export function useWorkspaceCaseSelection(
   casesStore: Pick<ReturnType<typeof useCasesStore>,
-    'personalCases' | 'storeRevision' | 'setStoreRevision'
+    'personalCases' | 'storeRevision'
   >,
   chat: Pick<ReturnType<typeof useWorkspaceChat>,
     'handleAgentSelectAttachedCase'
@@ -33,14 +28,14 @@ export function useWorkspaceCaseSelection(
     'activeRoute' | 'activeMethod'
   >,
   resultState: Pick<ReturnType<typeof useWorkspaceResultState>,
-    'activeResultMetaRef' | 'resultControllerRef' | 'resultOpenGeneration'
-  > & { lastResultContextRef: WorkspaceResultFormRef },
+    'activeResultMetaRef' | 'lastResultContextRef' | 'reopenPersonalCaseRef' | 'resultControllerRef' | 'resultOpenGeneration'
+  >,
 ) {
-  const { personalCases, storeRevision, setStoreRevision } = casesStore;
+  const { personalCases, storeRevision } = casesStore;
   const { handleAgentSelectAttachedCase } = chat;
   const { personWorkspaceRef } = dialogs;
   const { activeRoute, activeMethod } = route;
-  const { activeResultMetaRef, lastResultContextRef, resultControllerRef, resultOpenGeneration } = resultState;
+  const { activeResultMetaRef, lastResultContextRef, reopenPersonalCaseRef, resultControllerRef, resultOpenGeneration } = resultState;
   const [ephemeralSelfSeed, setEphemeralSelfSeed] = React.useState<PersonalCase | null>(null);
   const caseOpen = React.useRef(0);
   React.useLayoutEffect(() => () => { caseOpen.current++; }, [activeRoute, activeMethod]);
@@ -51,14 +46,11 @@ export function useWorkspaceCaseSelection(
     return getActiveCaseId();
   }, [storeRevision]);
   const prevActiveCaseIdRef = React.useRef(activeStoreCaseId);
-  React.useLayoutEffect(() => {
-    lastResultContextRef.seedPersonalForm = (person) => {
-      // Keep this seed when the history selection and the form open share a render.
-      prevActiveCaseIdRef.current = getActiveCaseId();
-      setEphemeralSelfSeed(person);
-    };
-    return () => { delete lastResultContextRef.seedPersonalForm; };
-  }, [lastResultContextRef]);
+  const seedPersonalForm = React.useCallback((person: PersonalCase | null) => {
+    // Keep this seed when the history selection and the form open share a render.
+    prevActiveCaseIdRef.current = getActiveCaseId();
+    setEphemeralSelfSeed(person);
+  }, []);
   React.useEffect(() => {
     if (prevActiveCaseIdRef.current !== activeStoreCaseId) {
       prevActiveCaseIdRef.current = activeStoreCaseId;
@@ -73,11 +65,10 @@ export function useWorkspaceCaseSelection(
       const id = person.isTemporary || person.id === 'temporary' ? null : person.id;
       const publishSelection = () => {
         setEphemeralSelfSeed(null);
-        setStoreRevision((n) => n + 1);
         handleAgentSelectAttachedCase(id);
       };
       const previousMeta = activeResultMetaRef.current;
-      const reopen = workspaceCaseReopeners.get(activeResultMetaRef);
+      const reopen = reopenPersonalCaseRef.current;
       if (activeRoute === 'result' && previousMeta.mode === 'personal' &&
           !previousMeta.recordId && isPersonalChartMethod(activeMethod)) {
         if (!reopen) return;
@@ -140,8 +131,8 @@ export function useWorkspaceCaseSelection(
         // The store reports the failure and the form keeps the previous person.
       }
     },
-    [activeRoute, activeMethod, activeResultMetaRef, lastResultContextRef, resultControllerRef, resultOpenGeneration,
-      handleAgentSelectAttachedCase, personWorkspaceRef, setStoreRevision],
+    [activeRoute, activeMethod, activeResultMetaRef, lastResultContextRef, reopenPersonalCaseRef, resultControllerRef, resultOpenGeneration,
+      handleAgentSelectAttachedCase, personWorkspaceRef],
   );
   const handleGlobalSelectCase = React.useCallback((nextId: string | null) => {
     const picked = getPersonalCaseById(nextId);
@@ -175,7 +166,6 @@ export function useWorkspaceCaseSelection(
     } catch {
       return;
     }
-    setStoreRevision((n) => n + 1);
   };
 
   const handleDeleteCase: (record: PersonalCase) => void = async (record) => {
@@ -185,18 +175,15 @@ export function useWorkspaceCaseSelection(
       return;
     }
     setEphemeralSelfSeed(null);
-    setStoreRevision((n) => n + 1);
   };
 
-  const handleCaseSaved = (saved: PersonalCase) => {
-    setStoreRevision((n) => n + 1);
-    return selectCase(saved);
-  };
+  const handleCaseSaved = (saved: PersonalCase) => selectCase(saved);
 
   return {
     handleToggleCasePin,
     handleDeleteCase,
     handleCaseSaved,
+    seedPersonalForm,
     setEphemeralSelfSeed,
     seededPerson, sortedCases, activeStoreCaseId, handleGlobalSelectCase, homeFortunePreview,
     selectedHomeCase,

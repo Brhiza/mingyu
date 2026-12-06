@@ -233,11 +233,11 @@ test('精确笔画评分的快路径与五格推导逐笔画等价', () => {
 
 test('Worker 起名 50 候选完整响应基线等价，热态主线程 CPU P95 小于 4 ms', async (t) => {
   const examples = [
-    [{ surname: '张', givenNameLength: 2 }, 'f0b5c39376a0cd4b7e349bcaec809fdb13f5c5857f0910f65871a11dcf3e3c27'],
-    [{ surname: '张' }, '94c48a71e99eb82cdce24cdb8eb165f04966a5500bcfa2fd49a2c60d349c55d3'],
-    [{ surname: '單于', gender: 'female', generationCharacter: '檯', generationPosition: 'second', preferredCharacters: '鞦秋臺台檯', forbiddenCharacters: '寧' }, '0f439abf9027c550b2e9ea3768db2ce166256f451bbd0f7795dda7f40a9c4eef'],
-    [{ surname: '張', gender: 'male', givenNameLength: 1, preferredCharacters: '台臺檯', preferredElements: ['火', '木'] }, '64edf4a53d5daff8e256c03ba806a587b6e662fd7df5043132df7f298410a74d'],
-    [{ surname: '歐陽', preferredCharacters: '台臺檯濛蒙', preferredElements: ['水'] }, '13e98e415dff9b9800dbb951f14c56b04096c8ae4fb931cbb98e2e8251b0925c'],
+    [{ surname: '张', givenNameLength: 2 }, '9297f913961d9480a524dad5d14bef60a2424ee9092d1697f26e5b721bad816b'],
+    [{ surname: '张' }, '2e63bd5c48eabcb19c3f4ac33ff59f2654b4ebc227ba105703150aeb10688d47'],
+    [{ surname: '單于', gender: 'female', generationCharacter: '檯', generationPosition: 'second', preferredCharacters: '鞦秋臺台檯', forbiddenCharacters: '寧' }, '4e256feef5d1fcb3a1ff73211d6aae8d5d6726e405f2b242065706e80d7e1614'],
+    [{ surname: '張', gender: 'male', givenNameLength: 1, preferredCharacters: '台臺檯', preferredElements: ['火', '木'] }, '09ecbd73482eebc886d77f7437ae842e452d560a7680bb7500b5227b5bb99ef4'],
+    [{ surname: '歐陽', preferredCharacters: '台臺檯濛蒙', preferredElements: ['水'] }, 'fe78b7f50826bb8125f89f1fa56a1802b90b5d3b76a9019f81ff446f7ee5485c'],
   ] as const;
   const assets = new Map<string, Promise<Buffer>>();
   const fetchAsset = async (request: Request) => {

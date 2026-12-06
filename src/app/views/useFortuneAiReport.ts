@@ -1,12 +1,20 @@
 import { onStorageChange } from '../../web/browser-storage';
 import * as React from 'react';
-import { createStreamFrame } from '../../lib/stream-frame';
 import { type AiChatMessage } from '../components/shared/AiReadingBlocks';
 import { streamChat, type AiMessage } from '../../ai';
-import { chartPromptMessages, mergeChartUserMessages } from '../components/shared/useStreamingChartReading';
-import { isWebAiConfigured, isWebAiEnabled, readWebAiConfig } from '../../web/web-ai';
-import { buildFortuneCacheKey, getLegacyFortuneCacheKeys, hashFortuneInput } from '../hooks/fortune-cache';
-import { buildFortuneReportKey, readSavedFortuneReports, removeSavedFortuneReport, writeSavedFortuneReport } from '../components/fortune/fortune-storage';
+import {
+  chartPromptMessages, createStreamingChartReading, mergeChartUserMessages,
+} from '../components/shared/useStreamingChartReading';
+import {
+  isWebAiConfigured, isWebAiEnabled, readWebAiConfig, requireCurrentWebAiModeForConfig,
+  subscribeWebAiConfig, WebAiModeChangedError,
+} from '../../web/web-ai';
+import { CASES_STORE_EVENT } from '../../web/workspace/cases-store';
+import { buildFortuneCacheKey, hashFortuneInput } from '../hooks/fortune-cache';
+import {
+  buildFortuneReportKey, FORTUNE_REPORT_STORAGE_KEY, readSavedFortuneReports,
+  removeSavedFortuneReport, writeSavedFortuneReport,
+} from '../../web/workspace/fortune-storage';
 
 
 export function useFortuneAiReport({
@@ -21,7 +29,7 @@ export function useFortuneAiReport({
   const [aiReady, setAiReady] = React.useState(() => isWebAiEnabled() && isWebAiConfigured());
   React.useEffect(() => {
     const sync = () => setAiReady(isWebAiEnabled() && isWebAiConfigured());
-    return onStorageChange(true, ['mingyu:web-ai-changed'], sync);
+    return subscribeWebAiConfig(sync);
   }, []);
 
   const [aiMessages, setAiMessages] = React.useState<AiChatMessage[]>([]);
@@ -32,7 +40,7 @@ export function useFortuneAiReport({
   const [archiveReports, setArchiveReports] = React.useState(() => readSavedFortuneReports());
   React.useEffect(() => {
     const refresh = () => setArchiveReports(readSavedFortuneReports());
-    return onStorageChange(true, ['mingyu:v2:cases-store'], refresh);
+    return onStorageChange([FORTUNE_REPORT_STORAGE_KEY], [CASES_STORE_EVENT], refresh);
   }, []);
 
   const archiveKey = buildFortuneReportKey(scope, targetYear, targetMonth, targetDay, selectedCase?.id ?? null);
@@ -41,27 +49,21 @@ export function useFortuneAiReport({
     ? buildFortuneReportKey(scope, targetYear, targetMonth, targetDay, selectedCase?.id ?? null,
         hashFortuneInput(JSON.stringify([cacheKey, effectivePromptText])))
     : null;
-  const legacyReportKeys = reportKey && selectedCase
-    ? getLegacyFortuneCacheKeys(computeParams).map((key) =>
-        buildFortuneReportKey(scope, targetYear, targetMonth, targetDay, selectedCase.id,
-          hashFortuneInput(JSON.stringify([key, effectivePromptText]))))
-    : [];
-  const legacyReportKeysRef = React.useRef(legacyReportKeys);
-  legacyReportKeysRef.current = legacyReportKeys;
   const reportKeyRef = React.useRef<string | null>(null);
+  const [reading] = React.useState(() => createStreamingChartReading(streamChat, setAiStreaming, requireCurrentWebAiModeForConfig));
 
   React.useLayoutEffect(() => {
     reportKeyRef.current = reportKey;
     setAiStreaming(false);
     setFollowupDraft('');
     const reports = readSavedFortuneReports();
-    const saved = reportKey ? reports[reportKey] ?? legacyReportKeysRef.current.map((key) => reports[key]).find(Boolean) : undefined;
+    const saved = reportKey ? reports[reportKey] : undefined;
     setAiMessages(saved?.messages ?? []);
     setAiStatus(saved
       ? saved.status.includes('停止') ? `已恢复上次部分报告（${saved.status}）` : '已恢复上次保存的报告'
       : '');
     return () => {
-      // The abort listener saves buffered text while this stream still owns the report.
+      // Stop runs while reportKeyRef still points at this stream so buffered text persists.
       aiAbortRef.current?.abort();
       reportKeyRef.current = null;
       aiAbortRef.current = null;
@@ -69,7 +71,7 @@ export function useFortuneAiReport({
   }, [reportKey]);
 
   const runAiStream = async (messagesForApi: AiMessage[], visibleHistory: Array<{ role: 'user' | 'assistant'; content: string }>) => {
-    if (!reportKey || reportKeyRef.current !== reportKey || aiAbortRef.current) return;
+    if (!reportKey || reportKeyRef.current !== reportKey || reading.isActive()) return;
     const cfg = readWebAiConfig();
     if (!isWebAiEnabled() || !isWebAiConfigured(cfg)) {
       onOpenConnect?.();
@@ -77,77 +79,60 @@ export function useFortuneAiReport({
     }
 
     const targetReportKey = reportKey;
-    const controller = new AbortController();
-    aiAbortRef.current = controller;
-    const isOwned = () => aiAbortRef.current === controller && reportKeyRef.current === targetReportKey;
-    setAiStreaming(true);
+    const isOwned = () => reportKeyRef.current === targetReportKey;
+    const partialMessages = (content: string): AiChatMessage[] =>
+      content ? [...visibleHistory, { role: 'assistant', content }] : visibleHistory;
+    aiAbortRef.current = { abort: () => reading.stop() } as AbortController;
     setAiStatus('正在生成定制运势报告…');
 
-    setAiMessages([...visibleHistory, { role: 'assistant', content: '', status: 'streaming' }]);
-    let collected = '';
-    const partialMessages = (): AiChatMessage[] => collected ? [...visibleHistory, { role: 'assistant', content: collected }] : visibleHistory;
-    const frame = createStreamFrame(() => {
-      if (isOwned() && !controller.signal.aborted) {
-        setAiMessages([...visibleHistory, { role: 'assistant', content: collected, status: 'streaming' }]);
+    await reading.run(cfg, messagesForApi, (frame) => {
+      if (frame.phase === 'started') {
+        if (isOwned()) setAiMessages([...visibleHistory, { role: 'assistant', content: '', status: 'streaming' }]);
+        return;
       }
-    });
-    const handleAbort = () => {
-      frame.cancel();
+      if (frame.phase === 'streaming') {
+        if (isOwned()) setAiMessages([...visibleHistory, { role: 'assistant', content: frame.content, status: 'streaming' }]);
+        return;
+      }
+      aiAbortRef.current = null;
       if (!isOwned()) return;
-      const messages = partialMessages();
-      const hasPartial = Boolean(collected.trim());
-      const status = hasPartial ? '已停止生成，已收到内容保留在页面中。' : '已停止生成';
-      if (hasPartial) void Promise.resolve(writeSavedFortuneReport(targetReportKey, messages, status)).then((saved) => {
-        if (!saved && isOwned()) setAiStatus('已停止，部分报告无法保存到浏览器。');
-      });
-      setAiMessages(messages);
-      setAiStatus(status);
-    };
-    controller.signal.addEventListener('abort', handleAbort, { once: true });
-
-    try {
-      const result = await streamChat(
-        cfg,
-        messagesForApi,
-        (chunk) => {
-          if (!isOwned() || controller.signal.aborted) return;
-          collected += chunk;
-          frame.schedule();
-        },
-        controller.signal,
-      );
-      if (!isOwned() || controller.signal.aborted) return;
-      const finalMessages = [...visibleHistory, { role: 'assistant' as const, content: result.content }];
-      const doneStatus = result.finishReason === 'stop' ? '报告生成完成' : '报告未完整生成，可重试。';
+      if (frame.phase === 'stopped') {
+        const messages = partialMessages(frame.content);
+        const hasPartial = Boolean(frame.content.trim());
+        const status = hasPartial ? '已停止生成，已收到内容保留在页面中。' : '已停止生成';
+        if (hasPartial) void Promise.resolve(writeSavedFortuneReport(targetReportKey, messages, status)).then((saved) => {
+          if (!saved && isOwned()) setAiStatus('已停止，部分报告无法保存到浏览器。');
+        });
+        setAiMessages(messages);
+        setAiStatus(status);
+        return;
+      }
+      if (frame.phase === 'failed') {
+        setAiMessages(partialMessages(frame.content));
+        setAiStatus(
+          frame.error instanceof WebAiModeChangedError
+            ? frame.error.message
+            : frame.error instanceof TypeError
+              ? '无法连接 AI 服务，请检查接口地址或网络。'
+              : '报告生成失败，请稍后重试。',
+        );
+        return;
+      }
+      const finalMessages = [...visibleHistory, { role: 'assistant' as const, content: frame.content }];
+      const doneStatus = frame.phase === 'completed' ? '报告生成完成' : '报告未完整生成，可重试。';
       setAiMessages(finalMessages);
       setAiStatus(doneStatus);
-      if (!await writeSavedFortuneReport(targetReportKey, finalMessages, doneStatus) && isOwned()) {
-        setAiStatus('报告已生成，浏览器存储写入失败。');
-      }
-    } catch (err) {
-      if (!isOwned() || controller.signal.aborted) return;
-      setAiMessages(partialMessages());
-      setAiStatus(
-        err instanceof TypeError
-          ? '无法连接 AI 服务，请检查接口地址或网络。'
-          : '报告生成失败，请稍后重试。',
-      );
-    } finally {
-      frame.cancel();
-      controller.signal.removeEventListener('abort', handleAbort);
-      if (isOwned()) {
-        aiAbortRef.current = null;
-        setAiStreaming(false);
-      }
-    }
+      void Promise.resolve(writeSavedFortuneReport(targetReportKey, finalMessages, doneStatus)).then((saved) => {
+        if (!saved && isOwned()) setAiStatus('报告已生成，浏览器存储写入失败。');
+      });
+    });
   };
 
   const handleClearAiReport = async () => {
-    const previous = aiAbortRef.current;
     aiAbortRef.current = null;
-    previous?.abort();
+    reading.reset();
     setAiStreaming(false);
-    if (reportKey && !await removeSavedFortuneReport(reportKey, legacyReportKeys)) {
+    if (reportKey && !await removeSavedFortuneReport(reportKey)) {
       if (reportKeyRef.current === reportKey) setAiStatus('报告移除失败，请检查浏览器存储。');
       return;
     }

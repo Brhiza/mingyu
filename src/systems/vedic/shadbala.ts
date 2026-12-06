@@ -111,7 +111,7 @@ function timeLords({ julianDay, longitude, solarArc, zone }: ShadbalaInput) {
     : zone?.timezone ?? longitude / 15;
   const day = sunrise === undefined ? localDay : sunrise + 0.5 + offsetAtSunrise / 24;
   const vara = WEEKDAY_LORDS[mod(Math.floor(day) + 1, 7)];
-  const date = new Date(Math.floor(localDay - 2_440_588) * 86_400_000);
+  const date = new Date((Math.floor(day) - 2_440_588) * 86_400_000);
   const firstWeekday = mod(date.getUTCDay() - date.getUTCDate() + 1, 7);
   date.setUTCMonth(0, 1);
   const hour = solarArc

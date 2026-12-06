@@ -1,7 +1,10 @@
 import { formatPromptQuestion } from '../prompt/prompt-question';
 import type { z } from 'zod';
 import type { huangjiInput } from '../schemas/index';
+import { inputError } from '../core/domain-error-base';
 import { sameJsonValue } from '../core/json-value';
+import { assertSavedSnapshotMatch, snapshotTampered } from '../core/snapshot-verify';
+import type { PromptMeta } from '../prompt/prompt-meta';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt/prompt-selection';
 import {
   formatClassicExcerpts,
@@ -15,10 +18,10 @@ import { calculateHuangjiSixDayCycleFromDate, parseHuangjiSixDayDateTime } from 
 import { civilYearToSerial, formatHuangjiCivilYear } from './huangji/standard';
 import { getHexagramById, toBottomUpLines } from './huangji/hexagram';
 import reference from './huangji-reference.json';
-import { assertRangePillars, parseDivinationRange, partitionDivinationRange } from './divination-range';
+import { assertRangePillars, describeRangeTimeStandard, matchesDivinationRangeSnapshot, parseDivinationRange, partitionDivinationRange, renderDivinationRangePrompt } from './divination-range';
 import { buildMethodSituationDigest } from './situation-digest';
 import { getDivinationTime } from './calendar';
-import { formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './shared/civil-time';
+import { resolveTrueSolarDivinationClock } from './shared/divination-clock';
 
 type Input = z.infer<typeof huangjiInput>;
 type Settings = Exclude<Input['huangji'], { mode: 'reference' }>;
@@ -43,10 +46,10 @@ async function calculate(settings: Settings) {
       sixDayCycle,
     };
   }
-  if (!settings.date) throw new Error('皇极经世年月日时模式缺少起盘时刻。');
+  if (!settings.date) throw inputError('皇极经世年月日时模式缺少起盘时刻。', 'huangji.date');
   const actual = new Date(settings.date);
-  const correction = settings.timeStandard === 'true-solar' ? (await import('./astronomy/true-solar')).trueSolarTime(actual, settings.longitude!) : undefined;
-  const dateTimeForecast = calculateHuangjiDateTimeForecast(correction ? new Date(correction.effectiveTimestamp) : actual, correction ? actual : undefined);
+  const solar = await resolveTrueSolarDivinationClock(actual, settings);
+  const dateTimeForecast = calculateHuangjiDateTimeForecast(solar ? solar.effectiveDate : actual, solar ? actual : undefined);
   const cycle = calculateCycle({ year: dateTimeForecast.calendar.forecastYear });
   return {
     ...cycle,
@@ -54,7 +57,7 @@ async function calculate(settings: Settings) {
     calculationChain: [...cycle.calculationChain, ...dateTimeForecast.calculationChain],
     limitations: [...cycle.limitations, ...dateTimeForecast.limitations],
     dateTimeForecast,
-    ...(correction ? { timeContext: { standard: 'true-solar' as const, longitude: correction.longitude, referenceTimestamp: actual.getTime(), longitudeCorrectionMinutes: correction.longitudeCorrectionMinutes, equationOfTimeMinutes: correction.equationOfTimeMinutes, totalCorrectionMinutes: correction.totalCorrectionMinutes } } : {}),
+    ...(solar ? { timeContext: solar.timeContext } : {}),
   };
 }
 type Chart = Awaited<ReturnType<typeof calculate>>;
@@ -211,7 +214,7 @@ export async function generateHuangjiRange(
   settings: DateTimeSettings,
 ): Promise<HuangjiRange> {
   const { start, end } = parseDivinationRange(range, '皇极经世');
-  if (settings.date) throw new Error('皇极经世范围起盘不能同时提供单一时刻。');
+  if (settings.date) throw inputError('皇极经世范围起盘不能同时提供单一时刻。', 'huangji.date');
   const make = async (timestamp: number) => {
     const actual = new Date(timestamp), chart = await calculate({ ...settings, date: actual.toISOString() });
     if (range.pillars) {
@@ -234,43 +237,50 @@ export async function generateHuangjiRange(
 }
 
 function rangePrompt(range: HuangjiRange, question: string, options: Input['prompt'], now: string) {
-  const format = (timestamp: number) => `${formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(timestamp))).replace('T', ' ')}（北京时间）`;
-  const sections = range.branches.map((branch, index) => `【分支 ${index + 1}】\n${format(branch.startTimestamp)} 至 ${format(branch.endTimestamp)}（起点含、终点不含）；以下盘面时间为该分支起点的代表时刻。\n${buildPrompt(branch.chart, question, options, now, false).text}`);
-  const standard = range.input.huangji.timeStandard === 'true-solar' ? `真太阳时（经度 ${range.input.huangji.longitude}°）` : '北京时间';
-  const text = [`【时间范围】\n${format(range.source.startTimestamp)} 至 ${format(range.source.endTimestamp)}（起点含、终点不含）；按${standard}确定时段，节气和皇极日序依据实际起盘时刻。`, ...sections,
-    '【范围任务】\n分别比较各分支的共同点和差异，结论须标明适用时间段；不能把某一分支起点当作确定起盘时刻。',
-    formatPromptQuestion(question)].join('\n\n');
-  return { text };
+  return renderDivinationRangePrompt({
+    startTimestamp: range.source.startTimestamp,
+    endTimestamp: range.source.endTimestamp,
+    headerNote: `按${describeRangeTimeStandard(range.input.huangji)}确定时段，节气和皇极日序依据实际起盘时刻。`,
+    branches: range.branches,
+    renderBranch: (branch, _index, format) => `${format(branch.startTimestamp)} 至 ${format(branch.endTimestamp)}（起点含、终点不含）；以下盘面时间为该分支起点的代表时刻。\n${buildPrompt(branch.chart, question, options, now, false).text}`,
+    taskLine: '分别比较各分支的共同点和差异，结论须标明适用时间段；不能把某一分支起点当作确定起盘时刻。',
+    question,
+  });
 }
 
 function matchesSavedHuangjiRange(saved: HuangjiRange, expected: HuangjiRange) {
-  const { branches, ...metadata } = expected;
-  const { branches: savedBranches, ...savedMetadata } = saved;
-  const matches = savedBranches.length === branches.length && branches.every(({ chart, ...interval }, index) => {
-    const branch = savedBranches[index];
-    if (!branch || typeof branch !== 'object' || Array.isArray(branch)) return false;
+  return matchesDivinationRangeSnapshot(saved, expected, (branch, expectedBranch) => {
     const { chart: savedChart, ...savedInterval } = branch;
+    const { chart, ...interval } = expectedBranch;
     return sameJsonValue(savedInterval, interval) && sameJsonValue(savedChart, chart);
   });
-  return matches && sameJsonValue(savedMetadata, metadata);
 }
 
 export async function promptForHuangjiRange(data: unknown, input: ChartInput, now: string) {
-  if (!data || typeof data !== 'object' || !input.range || input.huangji.mode !== 'datetime') throw new Error('皇极经世范围结果缺少有效区间。');
+  if (!data || typeof data !== 'object' || !input.range || input.huangji.mode !== 'datetime') throw snapshotTampered('皇极经世范围结果缺少有效区间。');
   const saved = data as HuangjiRange;
-  if (saved.kind !== 'range' || !saved.input || !Array.isArray(saved.branches)) throw new Error('皇极经世范围结果缺少原始输入或分支。');
+  if (saved.kind !== 'range' || !saved.input || !Array.isArray(saved.branches)) throw snapshotTampered('皇极经世范围结果缺少原始输入或分支。');
   const expected = await generateHuangjiRange(input.range, input.huangji);
   if (matchesSavedHuangjiRange(saved, expected)) return rangePrompt(expected, input.question, input.prompt, now);
-  throw new Error('皇极经世范围结果与原始输入不一致。');
+  throw snapshotTampered('皇极经世范围结果与原始输入不一致。');
+}
+
+export function buildHuangjiPromptMeta(isRange: boolean): PromptMeta {
+  return {
+    uncertainTime: isRange,
+    hasTiming: true,
+    isPaginated: false,
+    hasExactCrossBalance: false,
+  };
 }
 
 export async function huangjiChart(input: ChartInput, now: string) {
   if (input.range) {
-    if (input.huangji.mode !== 'datetime') throw new Error('皇极范围仅支持年月日时模式。');
+    if (input.huangji.mode !== 'datetime') throw inputError('皇极范围仅支持年月日时模式。', 'huangji.mode');
     const data = await generateHuangjiRange(input.range, input.huangji);
     return { data, summary: { title: '皇极经世范围起盘', tags: [data.status === 'stable' ? '盘面稳定' : '条件分支', `${data.branches.length} 段`],
       lines: data.branches.map((branch, index) => `分支 ${index + 1}：${new Date(branch.startTimestamp).toISOString()} 至 ${new Date(branch.endTimestamp).toISOString()}（终点不含）`) },
-      prompt: rangePrompt(data, input.question, input.prompt, now) };
+      prompt: rangePrompt(data, input.question, input.prompt, now), promptMeta: buildHuangjiPromptMeta(true) };
   }
   const chart = await calculate(input.huangji);
   return {
@@ -281,11 +291,12 @@ export async function huangjiChart(input: ChartInput, now: string) {
       lines: [`元：${chart.position.yuan.indexFromEpoch}；会：${chart.position.hui.indexInYuan}；运：${chart.position.yun.indexInHui}；世：${chart.position.shi.indexInYun}`],
     },
     prompt: buildPrompt(chart, input.question, input.prompt, now),
+    promptMeta: buildHuangjiPromptMeta(false),
   };
 }
 
 export async function promptForHuangjiChart(data: Record<string, unknown>, input: ChartInput, now: string) {
   const chart = await calculate(input.huangji);
-  if (sameJsonValue(data.chart, chart)) return buildPrompt(chart, input.question, input.prompt, now);
-  throw new Error('皇极经世盘面与起盘资料不一致。');
+  assertSavedSnapshotMatch(data.chart, chart, '皇极经世盘面与起盘资料不一致。');
+  return buildPrompt(chart, input.question, input.prompt, now);
 }

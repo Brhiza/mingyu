@@ -1,7 +1,9 @@
 import { HEAVENLY_STEMS, EARTHLY_BRANCHES } from './shared/ganzhi-constants';
 import type { z } from 'zod';
 import type { huangjiInput } from '../schemas/index';
-import { sameJsonValue } from '../core/json-value';
+import { inputError } from '../core/domain-error-base';
+import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
+import type { PromptMeta } from '../prompt/prompt-meta';
 import tables from './huangji-table-data.json';
 import { formatHuangjiTableLabel } from './prompt-format';
 
@@ -21,7 +23,7 @@ function query(settings: Settings) {
   if (settings.table === 'sound-rhythm') return structuredClone(tables.sound);
   if (settings.table === 'animal-plant') return structuredClone(tables.animal);
   const shiIndex = settings.shiIndex;
-  if (typeof shiIndex !== 'number' || !Number.isInteger(shiIndex) || shiIndex < 2149 || shiIndex > 2208) throw new Error('经辰序号必须是2149至2208之间的整数。');
+  if (typeof shiIndex !== 'number' || !Number.isInteger(shiIndex) || shiIndex < 2149 || shiIndex > 2208) throw inputError('经辰序号必须是2149至2208之间的整数。', 'huangji.shiIndex');
   const index = shiIndex - 2149;
   const branch = branches[index % 12];
   const sourceBranch = shiIndex === 2178 || shiIndex === 2190 ? '己' : branch;
@@ -105,17 +107,27 @@ function buildPrompt(result: ReturnType<typeof query>, question: string, now: st
   return { text: user };
 }
 
+export function buildHuangjiReferencePromptMeta(): PromptMeta {
+  return {
+    uncertainTime: false,
+    hasTiming: true,
+    isPaginated: false,
+    hasExactCrossBalance: false,
+  };
+}
+
 export function huangjiReference(input: ReferenceInput, now: string) {
   const result = query(input.huangji);
   return {
     data: { input: input.huangji, reference: result },
     summary: { title: result.title, tags: [formatHuangjiTableLabel(result.table), ...(input.huangji.table === 'historical-era' ? [`经辰${input.huangji.shiIndex}`] : [])], lines: result.limitations },
     prompt: buildPrompt(result, input.question, now),
+    promptMeta: buildHuangjiReferencePromptMeta(),
   };
 }
 
 export function promptForHuangjiReference(data: Record<string, unknown>, input: ReferenceInput, now: string) {
   const result = query(input.huangji);
-  if (!sameJsonValue(data.reference, result)) throw new Error('皇极资料表与查询条件不一致。');
+  assertSavedSnapshotMatch(data.reference, result, '皇极资料表与查询条件不一致。');
   return buildPrompt(result, input.question, now);
 }

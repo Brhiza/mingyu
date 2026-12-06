@@ -28,7 +28,7 @@ export function evaluateLiurenSchoolAlgorithms(
   const chuGodGood = Boolean(chu && LIUREN_AUSPICIOUS_GODS.has(chu.god));
   const forward = chuZhongRel === '主生客' && zhongMoRel === '主生客';
   const reverse = chuZhongRel === '客生主' && zhongMoRel === '客生主';
-  const clash = chuZhongRel === '主克客' || zhongMoRel === '主克客';
+  const clash = [chuZhongRel, zhongMoRel].some((relation) => relation === '主克客' || relation === '客克主');
   const balance = schoolNotes.liuren;
   const flow = forward ? balance.forward : reverse ? balance.reverse : clash ? balance.clash : balance.even;
   const empty = chuVoid && moVoid ? balance.bothVoid

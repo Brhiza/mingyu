@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { calculate } from '../../src/core';
 import { calculateAstrolabeRangeData } from '../../src/systems/astrolabe-range';
-import { DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/history-codec';
+import { DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/case-codec';
+import { HISTORY_META_STORE, HISTORY_RESULT_STORE } from '../../src/web/workspace/history-db';
 import { ensureDivinationHistoryReady } from '../../src/web/workspace/cases-store';
 
 function setGlobal(t: TestContext, name: string, value: unknown) {
@@ -33,6 +34,8 @@ test('IndexedDB 成功读取后不复活旧版仅元数据镜像的已删除占�
     updatedAt: '2026-01-02T00:00:00.000Z',
   };
 
+  const metadata = new Map<string, { id: string }>();
+  const originals = new Map<string, { id: string; result?: unknown }>();
   const db = {
     objectStoreNames: { contains: () => true },
     transaction() {
@@ -40,13 +43,19 @@ test('IndexedDB 成功读取后不复活旧版仅元数据镜像的已删除占�
         oncomplete() {},
         onerror() {},
         onabort() {},
-        objectStore() {
+        objectStore(name: string) {
+          assert.ok(name === HISTORY_META_STORE || name === HISTORY_RESULT_STORE);
+          const store = (name === HISTORY_META_STORE ? metadata : originals) as Map<string, { id: string }>;
+          const request = (result: unknown) => {
+            const req = { result, onsuccess() {}, onerror() {} };
+            queueMicrotask(() => req.onsuccess());
+            return req;
+          };
           return {
-            getAll() {
-              const req = { result: [] as unknown[], onsuccess() {}, onerror() {} };
-              queueMicrotask(() => req.onsuccess());
-              return req;
-            },
+            getAll: () => request([...store.values()]),
+            get: (id: string) => request(store.get(id)),
+            put: (value: { id: string }) => { store.set(value.id, value); },
+            delete: (id: string) => { store.delete(id); },
           };
         },
       };
@@ -61,15 +70,18 @@ test('IndexedDB 成功读取后不复活旧版仅元数据镜像的已删除占�
       return req;
     },
   });
+  const removedKeys: string[] = [];
   setGlobal(t, 'localStorage', {
-    getItem: (key: string) => key === DIVINATION_RECORDS_STORAGE_KEY
+    getItem: (key: string) => key === DIVINATION_RECORDS_STORAGE_KEY && !removedKeys.includes(key)
       ? JSON.stringify([deletedLegacyMirror, fallbackWithFullResult])
       : null,
     setItem() {},
+    removeItem(key: string) { removedKeys.push(key); },
   });
 
   const loaded = await ensureDivinationHistoryReady();
   assert.deepEqual(loaded.map((item) => item.id), ['local-full-id']);
+  assert.ok(removedKeys.includes(DIVINATION_RECORDS_STORAGE_KEY));
 });
 
 test('显式指定 flow.techniques 不含 firdaria 时不计算法达星限也不参与范围切分', async () => {

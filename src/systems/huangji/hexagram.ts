@@ -1,3 +1,4 @@
+import { inputError } from '../../core/domain-error-base';
 import referenceData from './data/hexagram-data.json';
 import hexagramsData from '../huangji-hexagrams.json';
 import { indexBy } from '../shared/declarative';
@@ -85,5 +86,5 @@ export function flipHexagramLine(hexagram: HexagramData, line: number): Hexagram
 }
 
 export function assertHexagramLine(line: number) {
-  if (!Number.isInteger(line) || line < 1 || line > 6) throw new Error('变爻必须介于1至6。');
+  if (!Number.isInteger(line) || line < 1 || line > 6) throw inputError('变爻必须介于1至6。', 'line');
 }

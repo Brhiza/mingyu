@@ -81,7 +81,7 @@ test('西洋合盘年度共同引动在提示词和详盘均保留双侧证据',
     }
   }
   loadBrowserStyles(t);
-  const { AstrolabeSynastryBoard } = await import('../../src/app/components/boards/natal-east/SynastryBoards');
+  const { AstrolabeSynastryBoard } = await import('../../src/app/components/boards/astro/AstrolabeSynastryBoard');
   const boardProps = { data: result.data, result };
   const detailLabel = '完整相位、落宫与多年同步';
   assert.ok((await renderBoard(AstrolabeSynastryBoard, boardProps)).includes(detailLabel));

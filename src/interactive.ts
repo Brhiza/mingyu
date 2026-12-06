@@ -1,4 +1,7 @@
 import { randomContext } from './systems/random';
+import { shuffleDeck } from './systems/random-divination';
+import { LENORMAND_SPREAD_MAP } from './systems/lenormand-spreads-meta';
+import { TAROT_SPREAD_MAP } from './systems/tarot-spreads-meta';
 import { resolveTarotReversalMode, TAROT_REVERSAL_RATES, type TarotReversalMode } from './systems/defaults';
 import type { ThreeSpreadMode } from './systems/runes';
 import type { ZiweiCardDeckScope, ZiweiCardThreeMode } from './systems/ziwei-cards';
@@ -43,14 +46,6 @@ export type ShuffledYapaiTile = {
 type Random = ReturnType<typeof randomContext>;
 type DeckCard = ShuffledTarotCard | ShuffledLenormandCard | ShuffledRuneCard | ShuffledZiweiCard | ShuffledYapaiTile;
 
-function shuffle<T>(cards: T[], random: Random): T[] {
-  for (let index = cards.length - 1; index > 0; index--) {
-    const target = random.integer(index + 1);
-    [cards[index], cards[target]] = [cards[target], cards[index]];
-  }
-  return cards;
-}
-
 const tarotReversalRate = (mode?: TarotReversalMode) => TAROT_REVERSAL_RATES[resolveTarotReversalMode(mode)];
 const reversed = (random: Random, rate: number) => rate > 0 && random.sample() < rate;
 const tarotCards = <T extends { id: number }>(cards: T[], majorOnly?: boolean) =>
@@ -71,12 +66,12 @@ export async function createShuffledTarotDeck(
   const random = randomContext(source);
   const rate = tarotReversalRate(options?.reversalMode);
   const deck = tarotCards(cards.map(({ number, name }) => ({ id: number, name })), options?.majorOnly);
-  return shuffle(deck.map((card) => ({ ...card, reversed: reversed(random, rate) })), random);
+  return shuffleDeck(deck.map((card) => ({ ...card, reversed: reversed(random, rate) })), random.integer);
 }
 
 export async function createShuffledLenormandDeck(source?: () => number): Promise<ShuffledLenormandCard[]> {
   const { cards } = (await import('./systems/lenormand-data.json')).default;
-  return shuffle(cards.map(({ id, name }) => ({ id, name })), randomContext(source));
+  return shuffleDeck(cards.map(({ id, name }) => ({ id, name })), randomContext(source).integer);
 }
 
 export async function createShuffledRunesDeck(
@@ -85,20 +80,20 @@ export async function createShuffledRunesDeck(
   const { ELDER_FUTHARK_RUNES } = await import('./systems/runes');
   const random = randomContext(source);
   const cards = ELDER_FUTHARK_RUNES.map(runeCard);
-  return shuffle(cards.map((card) => ({
+  return shuffleDeck(cards.map((card) => ({
     ...card, reversed: reversed(random, (options?.allowReversed ?? true) && card.reversible ? 0.5 : 0),
-  })), random);
+  })), random.integer);
 }
 
 export async function createShuffledZiweiCardsDeck(
   options?: { deckScope?: ZiweiCardDeckScope }, source?: () => number,
 ): Promise<ShuffledZiweiCard[]> {
   const { ZIWEI_CARDS } = await import('./systems/ziwei-cards');
-  return shuffle(ziweiCards(ZIWEI_CARDS, options?.deckScope), randomContext(source));
+  return shuffleDeck(ziweiCards(ZIWEI_CARDS, options?.deckScope), randomContext(source).integer);
 }
 
 export async function createShuffledYapaiDeck(source?: () => number): Promise<ShuffledYapaiTile[]> {
-  return shuffle(yapaiTiles((await import('./systems/yapai')).YAPAI_TILES), randomContext(source));
+  return shuffleDeck(yapaiTiles((await import('./systems/yapai')).YAPAI_TILES), randomContext(source).integer);
 }
 
 type DrawOptions = {
@@ -174,7 +169,7 @@ export async function drawNext(method: Method, spreadId: string, chosen: readonl
 
   const tarot = method === 'tarot';
   const reference = tarot ? (await import('./systems/tarot-data.json')).default : (await import('./systems/lenormand-data.json')).default;
-  const spread = spreadAt(reference.spreads as Record<string, { name: string; positions: string[] }>, spreadId);
+  const spread = spreadAt((tarot ? TAROT_SPREAD_MAP : LENORMAND_SPREAD_MAP) as Record<string, { name: string; positions: readonly string[] }>, spreadId);
   const deck = tarotCards(reference.cards.map((card) => ({ id: 'id' in card ? card.id : card.number, name: card.name })), tarot && options?.majorOnly);
   const { card, preShuffled } = chooseCard(deck, chosen, spread.positions.length, random, options);
   const next: Chosen = { id: card.id, name: card.name, position: spread.positions[index] };

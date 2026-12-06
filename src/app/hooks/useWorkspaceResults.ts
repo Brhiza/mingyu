@@ -11,7 +11,7 @@ import type { ResultPageContext, ResultPageController, ResultPageOptions, Result
 import { preloadChartExecution, schedulePostMountIdlePrefetch } from '../preload-scheduler';
 import { loadResultSnapshot, parseWorkspaceLocation, type ParsedWorkspaceLocation } from '../workspace-router';
 import type { CompatibilityResultContext, CompatibilityResultSnapshot } from './useWorkspaceResultActions';
-import type { useWorkspaceResultState } from './useWorkspaceResultState';
+import type { ReopenResultForCase, useWorkspaceResultState } from './useWorkspaceResultState';
 import type { WorkspacePreferences } from '../workspace-catalog';
 import type { useWorkspaceRouteState } from './useWorkspaceRouteState';
 import type { useWorkspaceNavigation } from './useWorkspaceNavigation';
@@ -21,15 +21,12 @@ const ResultWorkbench = React.lazy(() =>
   import('../components/result/ResultWorkbench').then(({ ResultWorkbench }) => ({ default: ResultWorkbench })),
 );
 
-type ReopenResultForCase = (person: PersonalCase, onOpened?: () => void) => Promise<AsyncGenerationToken | undefined>;
 interface PendingCaseOpen {
   generation: AsyncGenerationToken;
   context: ResultPageContext;
   finish?: () => void;
   replacementPerson?: PersonalCase;
 }
-
-export const workspaceCaseReopeners = new WeakMap<{ current: ActiveResultMeta }, ReopenResultForCase>();
 
 export function useWorkspaceResults(
   resultState: Pick<ReturnType<typeof useWorkspaceResultState>,
@@ -38,6 +35,7 @@ export function useWorkspaceResults(
     | 'setResultControllerReady'
     | 'lastResultContextRef'
     | 'activeResultMetaRef'
+    | 'reopenPersonalCaseRef'
     | 'setMobileResultAssistantOpen'
   >,
   preferences: WorkspacePreferences,
@@ -59,10 +57,11 @@ export function useWorkspaceResults(
   dialogs: Pick<ReturnType<typeof useWorkspaceDialogs>,
     'setPartnerSeed' | 'openSettings'
   >,
+  seedPersonalForm?: (person: PersonalCase | null) => void,
 ) {
   const {
     resultOpenGeneration, resultControllerRef, setResultControllerReady,
-    lastResultContextRef, activeResultMetaRef, setMobileResultAssistantOpen,
+    lastResultContextRef, activeResultMetaRef, reopenPersonalCaseRef, setMobileResultAssistantOpen,
   } = resultState;
   const { setCompatibilityMethod, setPreferredPersonalChartTab, setActiveMethod, activeRoute, initialLocation } = route;
   const { navigateToRoute } = navigation;
@@ -227,9 +226,9 @@ export function useWorkspaceResults(
       }, generation, true);
       return generation;
     };
-    workspaceCaseReopeners.set(activeResultMetaRef, reopen);
-    return () => { workspaceCaseReopeners.delete(activeResultMetaRef); };
-  }, [activeResultMetaRef, activeRoute, openResult, resultOpenGeneration, route.activeMethod]);
+    reopenPersonalCaseRef.current = reopen;
+    return () => { reopenPersonalCaseRef.current = null; };
+  }, [activeResultMetaRef, activeRoute, openResult, reopenPersonalCaseRef, resultOpenGeneration, route.activeMethod]);
 
   const restoreResultFromLocation = React.useCallback(
     async (parsed: ParsedWorkspaceLocation, viewState?: ResultViewState, refreshCompatibility = false) => {
@@ -288,7 +287,7 @@ export function useWorkspaceResults(
   callbacksRef.current = {
     onBackToForm: (...target) => {
       const actions = resultActionsRef.current;
-      const context = { route, resultState, navigation, dialogs };
+      const context = { route, resultState, navigation, dialogs, seedPersonalForm };
       if (actions) {
         actions.backToWorkspaceForm(context, ...target);
         return;

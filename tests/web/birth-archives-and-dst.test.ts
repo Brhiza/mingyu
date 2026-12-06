@@ -7,14 +7,15 @@ import { BirthRangeScanPanel, buildInitialRangeSeed, resolveScanEndpoints } from
 import { FortunePage } from '../../src/app/components/FortunePage';
 import {
   buildFortuneReportKey, FORTUNE_REPORT_STORAGE_KEY, readSavedFortuneReports, writeSavedFortuneReport,
-} from '../../src/app/components/fortune/fortune-storage';
+} from '../../src/web/workspace/fortune-storage';
 import { ChartInputView, type ChartInputViewProps } from '../../src/app/views/ChartInputView';
 
 import { listCaseBirthRepeatedOffsets, toV2BirthPayload, validatePersonalCase } from '../../src/web/workspace/case-birth';
 
 import { buildPersonalChartPayload } from '../../src/web/workspace/chart-payloads';
-import { importLocalDataBackup } from '../../src/web/workspace/data-backup';
-import { COMPATIBILITY_RECORDS_STORAGE_KEY, createDefaultPersonalCase, decodePersonalCase, encodeBackupPayload, PERSONAL_CASES_STORAGE_KEY } from '../../src/web/workspace/history-codec';
+import { importLocalDataBackupAsync } from '../../src/web/workspace/data-backup';
+import { COMPATIBILITY_RECORDS_STORAGE_KEY, createDefaultPersonalCase, decodePersonalCase, PERSONAL_CASES_STORAGE_KEY } from '../../src/web/workspace/case-codec';
+import { encodeBackupPayload } from '../../src/web/workspace/workspace-migrations';
 import { runMultiHecan } from '../../src/web/workspace/multi-hecan';
 
 function installStorage(t: TestContext): Storage {
@@ -48,7 +49,7 @@ const newYorkPerson = createDefaultPersonalCase({
   timeZoneId: newYork, timezone: -5, latitude: 40.7128, longitude: -74.006,
 });
 
-test('旧运势报告可在未配置 AI 时查看，新版写入仅淘汰旧的带指纹报告', (t) => {
+test('旧运势报告可在未配置 AI 时查看，新版写入仅淘汰旧的带指纹报告', async (t) => {
   const storage = installStorage(t);
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2025, 0, 15, 12) });
   const legacyKey = 'monthly:2025-01:general';
@@ -57,9 +58,9 @@ test('旧运势报告可在未配置 AI 时查看，新版写入仅淘汰旧的�
     status: '已完成',
     updatedAt: 1,
   };
-  assert.equal(importLocalDataBackup(JSON.stringify(encodeBackupPayload({
+  assert.equal((await importLocalDataBackupAsync(JSON.stringify(encodeBackupPayload({
     [FORTUNE_REPORT_STORAGE_KEY]: JSON.stringify({ [legacyKey]: legacy }),
-  })), storage).settingsRestored, 1);
+  })), storage)).settingsRestored, 1);
 
   const props = { cases: [], scope: 'monthly' as const, onBackHome() {} };
   const html = renderToStaticMarkup(createElement(FortunePage, props));
@@ -86,7 +87,7 @@ const validRange = {
   endExclusive: true, timeStandard: 'civil', timeZoneId: newYork,
 } as const;
 
-test('严格备份逐项拒绝非法命主与区间时区，合法 IANA、回拨偏移和固定时区可导入', (t) => {
+test('严格备份逐项拒绝非法命主与区间时区，合法 IANA、回拨偏移和固定时区可导入', async (t) => {
   const storage = installStorage(t);
   const badRange = { ...newYorkPerson, id: 'bad-range', timeReverseBirthRange: { ...validRange, timeZoneId: 'America/Invalid' } };
   const badZone = { ...newYorkPerson, id: 'bad-zone', timeZoneId: 'America/Invalid' };
@@ -99,7 +100,7 @@ test('严格备份逐项拒绝非法命主与区间时区，合法 IANA、回拨
   assert.equal(decodePersonalCase(fixed, true)?.timezone, 8);
 
   const compat = [{ id: 'bad-compat', person1: badZone, person2: goodRange }];
-  const summary = importLocalDataBackup(JSON.stringify(encodeBackupPayload({
+  const summary = await importLocalDataBackupAsync(JSON.stringify(encodeBackupPayload({
     [PERSONAL_CASES_STORAGE_KEY]: JSON.stringify(rows),
     [COMPATIBILITY_RECORDS_STORAGE_KEY]: JSON.stringify(compat),
   })), storage);

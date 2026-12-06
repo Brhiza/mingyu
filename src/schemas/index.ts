@@ -161,13 +161,7 @@ const repromptOptions = {
   outputLanguage,
 };
 
-const noPromptMessages = {
-  zhouyi: '周易经文查询不支持提示词选项。',
-  calendar: '历法资料不支持提示词选项。',
-  'bazi-reverse': '四柱反推不支持提示词选项。',
-  'character-query': '汉字查询不支持提示词选项。',
-  instant: '即时盘不支持提示词选项。',
-} satisfies Partial<Record<Method, string>>;
+import { NO_PROMPT_MESSAGES } from '../core/method-capabilities';
 
 function promptProperties(schema: object | false, method: Method) {
   return {
@@ -222,11 +216,11 @@ function checkRepromptSelection(value: RepromptSelection, ctx: z.RefinementCtx) 
     if (!checked.success) addPrefixedIssues(ctx, checked.error, path);
   } else {
     ctx.addIssue({ code: 'custom', path,
-      message: noPromptMessages[method as keyof typeof noPromptMessages] ?? '此方法不支持提示词选项。' });
+      message: NO_PROMPT_MESSAGES[method as keyof typeof NO_PROMPT_MESSAGES] ?? '此方法不支持提示词选项。' });
   }
 }
 
-export function createRepromptInput(enabled: readonly Method[]) {
+function createRepromptInput(enabled: readonly Method[]) {
   return z.strictObject({
     method: enabledMethodSchema(enabled),
     result: createSavedResult(enabled),

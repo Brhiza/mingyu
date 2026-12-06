@@ -1,4 +1,13 @@
+import tarotEvidence from '../data/tarot-evidence.json';
+import tarotCopy from '../data/tarot-interpretation.json';
 import { evaluateSchoolRules } from './shared';
+
+const majorElementLabelById = new Map<number, string>(
+  tarotEvidence.MAJOR_ARCANA_ELEMENTS.map(({ id, element }) => [
+    id,
+    tarotCopy.ELEMENT_LABELS[element as keyof typeof tarotCopy.ELEMENT_LABELS],
+  ]),
+);
 
 type Card = { id: number; name: string; position: string };
 export function evaluateTarotSchoolAlgorithms(
@@ -8,7 +17,10 @@ export function evaluateTarotSchoolAlgorithms(
   const { cards } = data;
   const majorCount = cards.filter((card) => card.id <= 22).length;
   const elementCounts: Record<string, number> = {};
-  for (const { element } of cards) elementCounts[element] = (elementCounts[element] ?? 0) + 1;
+  for (const card of cards) {
+    const label = majorElementLabelById.get(card.id) ?? card.element.split('（')[0];
+    if (label) elementCounts[label] = (elementCounts[label] ?? 0) + 1;
+  }
   const elementSummary = Object.entries(elementCounts).map(([name, count]) => `${name}${count}张`).join('、');
   return evaluateSchoolRules('tarot', schools, 'marseille', {
     rws: () => ({ data, majorCount, reversedCount: cards.filter((card) => card.reversed).length }),

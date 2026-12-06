@@ -1,3 +1,4 @@
+import { inputError } from '../../core/domain-error-base';
 import tables from './data/calendar-data.json';
 // Beijing-time annual, monthly, daily and hourly hexagrams.
 import { getUtcDateTimeParts, BEIJING_TIMEZONE_HOURS, HOUR_MS, type CivilDateTimeParts } from '../shared/fixed-offset-time';
@@ -107,9 +108,12 @@ export function resolveCalendar(
     name: active.term.getName(),
     utcTimestamp: active.utcTimestamp,
   };
+  const referenceYear = getUtcDateTimeParts(getBeijingDate(termReferenceDate)).year;
   if (!activeTerm || (activeTerm.year === 1 && activeTerm.index === 0)) {
-    if (year === 1) throw new Error('历表仅支持公元 1 年小寒起（0001-01-06 前的跨年冬至段受历表下界限制暂不支持）。');
-    throw new Error('无法定位起盘时间所属的皇极节气。');
+    if (year <= 1 || referenceYear <= 1) {
+      throw inputError('历表仅支持公元 1 年小寒起（0001-01-06 前的跨年冬至段受历表下界限制暂不支持）。', 'huangji.date');
+    }
+    throw inputError('无法定位起盘时间所属的皇极节气（可能超出历表支持范围）。', 'huangji.date');
   }
 
   const actualDayInSolarTerm =
@@ -141,12 +145,12 @@ export function calculateHuangjiDateTimeForecast(
   date: Date,
   termReferenceDate?: Date,
 ): HuangjiDateTimeForecast {
-  if (!(date instanceof Date) || Number.isNaN(date.getTime())) throw new Error('皇极经世年月日时起盘时间不是有效日期。');
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) throw inputError('皇极经世年月日时起盘时间不是有效日期。', 'huangji.date');
   if (
     termReferenceDate !== undefined &&
     (!(termReferenceDate instanceof Date) || Number.isNaN(termReferenceDate.getTime()))
   ) {
-    throw new Error('皇极经世实际占时不是有效日期。');
+    throw inputError('皇极经世实际占时不是有效日期。', 'huangji.date');
   }
 
   const resolved = resolveCalendar(date, termReferenceDate);

@@ -22,6 +22,12 @@ function effectOf(element: string, day: string): Effect {
 const supporting = (effect: Effect) => effect === '助身' || effect === '生身';
 const compare = (a: number, b: number): Tendency => a > b ? '扶身' : a < b ? '制身' : '相持';
 
+/** 旺势基础供专旺路线复用，反向力量由各自模型裁定。 */
+export function hasStrongFoundation(strength: { strongRoot: boolean; tendencies: { month: Tendency; structure: Tendency } }): boolean {
+  const { month, structure } = strength.tendencies;
+  return month === '扶身' && strength.strongRoot && structure === '扶身';
+}
+
 function clashesFor(pillars: Pillars, position: PillarName) {
   return positions.filter((other) => other !== position && branchesClash(pillars[position].zhi, pillars[other].zhi))
     .map((other) => ({ position: other, branch: pillars[other].zhi }));
@@ -156,10 +162,11 @@ export function buildDayMasterStrength(pillars: Pillars, commanderStem: string) 
   const secondarySupport = activeRoots.length + activeSupport.length - countDirectItems(activeRoots) - countDirectItems(activeSupport);
   const secondaryConstraint = activeConstraint.length - countDirectItems(activeConstraint);
   const structureTendency = primary !== '相持' ? primary : compare(secondarySupport, secondaryConstraint);
-  const tendencies = [monthTendency, rootTendency, structureTendency];
-  const up = tendencies.filter((item) => item === '扶身').length, down = tendencies.filter((item) => item === '制身').length;
+  const tendencies = { month: monthTendency, root: rootTendency, structure: structureTendency };
+  const up = Object.values(tendencies).filter((item) => item === '扶身').length;
+  const down = Object.values(tendencies).filter((item) => item === '制身').length;
   let status = '中和';
-  if (monthTendency === '扶身' && strongRoot && structureTendency === '扶身' && directConstraint === 0 && !constraint.some((item) => item.source === 'visible-stem') && !constrainingFormations) status = '极强';
+  if (hasStrongFoundation({ tendencies, strongRoot }) && directConstraint === 0 && !constraint.some((item) => item.source === 'visible-stem') && !constrainingFormations) status = '极强';
   else if (!hasRoot && monthTendency !== '扶身' && directSupport === 0 && !support.some((item) => item.source === 'visible-stem') && !supportingFormations) status = '极弱';
   else if (!hasRoot && monthTendency !== '扶身' && !supportingFormations) status = '身弱';
   else if (up >= 2 && down === 0 && (strongRoot || activeSupport.length >= 2 || supportingFormations > 0)) status = '身强';
@@ -167,6 +174,6 @@ export function buildDayMasterStrength(pillars: Pillars, commanderStem: string) 
   else if (down >= 2 && up === 0) status = '身弱';
   else if (down > up) status = '偏弱';
   return { status, dayMaster: pillars.day.gan, element: day, month: { branch: pillars.month.zhi, season, commanderStem, commanderEffect },
-    tendencies: { month: monthTendency, root: rootTendency, structure: structureTendency }, hasRoot, strongRoot, roots, support, constraint, formations,
+    tendencies, hasRoot, strongRoot, roots, support, constraint, formations,
     limitation: '此为所列条件下的旺衰模型；受冲按旺衰对比判为减力或激旺，成势支局仍须结合合化、格局与用神层综合裁定。' };
 }

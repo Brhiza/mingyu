@@ -105,5 +105,3 @@ export function SegmentedControl<T extends string | number | boolean>({
     </div>
   );
 }
-
-export const UiSegmentedControl = SegmentedControl;

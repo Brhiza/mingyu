@@ -1,4 +1,5 @@
 import { readStreamWithLimit as readLimitedStream } from '../lib/limited-stream';
+import { DomainError } from './domain-error-base';
 import { RemoteBudgetError } from './worker-budget';
 
 const TOKEN_PREFIX = 'mingyu:v2:d1:';
@@ -23,7 +24,9 @@ function base64UrlToBytes(input: string, maxBytes: number): Uint8Array<ArrayBuff
   if (Math.floor(input.length * 3 / 4) > maxBytes) {
     throw new RemoteBudgetError('追问令牌的压缩数据格式无效或超出大小限制。');
   }
-  if (!/^[A-Za-z0-9_-]+$/.test(input)) throw new Error('追问令牌的压缩数据格式无效。');
+  if (!/^[A-Za-z0-9_-]+$/.test(input)) {
+    throw new DomainError('REPROMPT_TOKEN_INVALID', '追问令牌的压缩数据格式无效。', { path: 'repromptToken' });
+  }
   const padded = input.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((input.length + 3) % 4);
   const binary = atob(padded);
   if (binary.length > maxBytes) throw new RemoteBudgetError('追问令牌压缩后超出大小限制。');
@@ -74,22 +77,26 @@ export async function encodeToken(bytes: Uint8Array<ArrayBuffer>, rebuild: boole
 export async function decodeToken(token: string, maxBytes: number): Promise<{ rebuild: boolean; parsed: unknown }> {
   const rebuild = typeof token === 'string' && isRebuildRepromptToken(token);
   if (!rebuild && (typeof token !== 'string' || !token.startsWith(TOKEN_PREFIX))) {
-    throw new Error('无效的追问令牌格式。');
+    throw new DomainError('REPROMPT_TOKEN_INVALID', '无效的追问令牌格式。', { path: 'repromptToken' });
   }
   const body = token.slice((rebuild ? REBUILD_TOKEN_PREFIX : TOKEN_PREFIX).length);
-  if (!body) throw new Error('追问令牌内容为空。');
+  if (!body) throw new DomainError('REPROMPT_TOKEN_INVALID', '追问令牌内容为空。', { path: 'repromptToken' });
   let raw: Uint8Array;
   try {
     // Deflate can expand incompressible input slightly.
     const maxCompressed = Math.min(MAX_DECOMPRESSED_BYTES, maxBytes + Math.ceil(maxBytes / 1024) + 64);
     raw = await inflateBytes(base64UrlToBytes(body, maxCompressed), maxBytes);
   } catch (error) {
-    if (error instanceof RemoteBudgetError) throw error;
-    throw new Error(`追问令牌损坏或无法解压：${error instanceof Error ? error.message : '未知错误'}`);
+    if (error instanceof RemoteBudgetError || error instanceof DomainError) throw error;
+    throw new DomainError(
+      'REPROMPT_TOKEN_INVALID',
+      `追问令牌损坏或无法解压：${error instanceof Error ? error.message : '未知错误'}`,
+      { path: 'repromptToken', cause: error },
+    );
   }
   let parsed: unknown;
   try { parsed = JSON.parse(new TextDecoder().decode(raw)); }
-  catch { throw new Error('追问令牌载荷须为有效 JSON。'); }
+  catch (error) { throw new DomainError('REPROMPT_TOKEN_INVALID', '追问令牌载荷须为有效 JSON。', { path: 'repromptToken', cause: error }); }
   return { rebuild, parsed };
 }
 

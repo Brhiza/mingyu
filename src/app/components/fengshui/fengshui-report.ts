@@ -1,12 +1,11 @@
 import { mountainAt, mountainTrigram } from '../../../systems/compass';
-import { BAZHAI_LUCKY_SET, isGoodStarTime, type AnnualFengShuiSha } from '../../../systems/xuankong/rules';
+import { BAZHAI_LUCKY_SET, EARTH_BY_LUOSHU_DIR, isGoodStarTime, type AnnualFengShuiSha } from '../../../systems/xuankong/rules';
 import { FLOOR_MARKER_META, PLAN_DIRECTION_OPTIONS, getSimpleDirectionLabel } from './fengshui-store';
 import type { FloorMarkerKind, FloorPlanMarker, HouseProfile } from './fengshui-store';
 import { floorPlanCompassDiameter, floorPlanCompassRotation } from './floor-plan-layout';
 import { bearingToEightDirection } from './house-direction';
 import type { PalaceViewModel, WorkbenchSnapshot } from './fengshui-engine';
 
-const DIR_TO_EARTH: Record<string, number> = { 北: 1, 西南: 2, 东: 3, 东南: 4, 中: 5, 西北: 6, 西: 7, 东北: 8, 南: 9 };
 const roomLabel = (kind: FloorMarkerKind) => FLOOR_MARKER_META.find((item) => item.kind === kind)?.label;
 
 type Diagnosis = { status: '宜' | '平' | '慎'; summary: string };
@@ -90,7 +89,7 @@ export function evaluateFloorPlanMarkers(profile: HouseProfile, snapshot: Workbe
     const bearing = (((angle - rotation) % 360) + 360) % 360;
     const mountain = mountainAt(bearing).mountain!;
     const direction = bearingToEightDirection(bearing);
-    const palace = palaces.get(DIR_TO_EARTH[direction] ?? 5) ?? snapshot.palaces[4]!;
+    const palace = palaces.get(EARTH_BY_LUOSHU_DIR[direction] ?? 5) ?? snapshot.palaces[4]!;
     return {
       ...base, direction, mountain, trigram: mountainTrigram(mountain)!,
       bearing: Math.round(bearing * 10) / 10, ...diagnoseMarkerInPalace(marker.kind, palace, false),

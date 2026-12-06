@@ -1,3 +1,5 @@
+import { inputError } from '../../core/domain-error-base';
+
 export interface CivilDateTimeParts { year: number; month: number; day: number; hour: number; minute: number; second: number }
 export interface CivilTimeZoneInput { timezone?: number; timeZoneId?: string }
 export type CivilDateParts = Pick<CivilDateTimeParts, 'year' | 'month' | 'day'>;
@@ -45,14 +47,14 @@ export function addCivilDays(value: CivilDateParts, days: number): CivilDatePart
 
 /** 指定民用时辰在当天所占的小时区间，晚子时截于午夜。 */
 export function civilShichenHours(index?: number) {
-  if (index !== undefined && (!Number.isInteger(index) || index < 0 || index > 12)) throw new Error('出生时辰索引须在 0 至 12 之间。');
+  if (index !== undefined && (!Number.isInteger(index) || index < 0 || index > 12)) throw inputError('出生时辰索引须在 0 至 12 之间。');
   const startHour = index === undefined || index === 0 ? 0 : 2 * index - 1;
   const endHour = index === undefined || index === 12 ? 24 : index === 0 ? 1 : startHour + 2;
   return { startHour, endHour };
 }
 
 export function assertFixedTimezoneHours(value: number, label = 'timezone') {
-  if (!Number.isFinite(value) || value < -12 || value > 14) throw new Error(`${label} 需在 UTC-12 到 UTC+14 之间。`);
+  if (!Number.isFinite(value) || value < -12 || value > 14) throw inputError(`${label} 需在 UTC-12 到 UTC+14 之间。`);
 }
 
 export function formatFixedTimezoneOffset(value: number) {
@@ -61,21 +63,54 @@ export function formatFixedTimezoneOffset(value: number) {
   return `${value >= 0 ? '+' : '-'}${pad(hours)}:${pad(minutes)}${seconds ? `:${pad(seconds)}` : ''}`;
 }
 
+/** 从 ISO-8601 字符串末尾提取偏移小时（支持 ±HH:MM、±HHMM、±HH:MM:SS 与 Z）。 */
+export function parseIsoOffsetHours(value: string): number | undefined {
+  const trimmed = value.trim();
+  if (/Z$/i.test(trimmed)) return 0;
+  const match = /([+-])(\d{2}):?(\d{2})(?::([0-5]\d))?$/.exec(trimmed);
+  if (!match) return undefined;
+  const [, sign, hourStr, minuteStr, secondStr] = match;
+  const hour = Number(hourStr);
+  const minute = Number(minuteStr);
+  const second = secondStr ? Number(secondStr) : 0;
+  if (hour > 23 || minute > 59 || second > 59) return undefined;
+  const hours = hour + minute / 60 + second / 3600;
+  return sign === '-' ? -hours : hours;
+}
+
+/** 解析 ISO-8601 时间戳为 UTC 毫秒；兼容带历史秒级偏移（如 +00:09:21）的字符串。 */
+export function parseIsoTimestamp(value: string): number {
+  if (typeof value !== 'string') return NaN;
+  const trimmed = value.trim();
+  const secondOffset = /([+-])(\d{2}):([0-5]\d):([0-5]\d)$/.exec(trimmed);
+  if (!secondOffset) return Date.parse(trimmed);
+  const [, sign, hourStr, minuteStr, secondStr] = secondOffset;
+  if (Number(hourStr) > 23) return NaN;
+  const offsetMs = (Number(hourStr) * 3600 + Number(minuteStr) * 60 + Number(secondStr)) * 1000;
+  const baseMs = Date.parse(`${trimmed.slice(0, secondOffset.index)}Z`);
+  return Number.isFinite(baseMs) ? baseMs - (sign === '+' ? offsetMs : -offsetMs) : NaN;
+}
+
 export function formatCivilDateTime(value: CivilDateTimeParts) {
   return `${String(value.year).padStart(4, '0')}-${pad(value.month)}-${pad(value.day)}T${pad(value.hour)}:${pad(value.minute)}:${pad(value.second)}`;
 }
 
+/** 返回公历指定年月的最大天数（外推格里历闰年规则）。 */
+export function daysInGregorianMonth(year: number, month: number): number {
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  return month === 2 ? (leap ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31;
+}
+
 /** 民用输入采用外推格里历，1582 年 10 月保留全部日号。 */
 export function validateCivilDate(value: CivilDateParts) {
-  if (!Number.isInteger(value.year) || value.year < 1 || value.year > 9999) throw new Error('公历年份需在 1-9999 之间。');
-  if (!Number.isInteger(value.month) || value.month < 1 || value.month > 12) throw new Error('月份需在 1-12 之间。');
-  const leap = value.year % 4 === 0 && (value.year % 100 !== 0 || value.year % 400 === 0);
-  const max = value.month === 2 ? (leap ? 29 : 28) : [4, 6, 9, 11].includes(value.month) ? 30 : 31;
-  if (!Number.isInteger(value.day) || value.day < 1 || value.day > max) throw new Error(`${value.year}年${value.month}月不存在第${value.day}日。`);
+  if (!Number.isInteger(value.year) || value.year < 1 || value.year > 9999) throw inputError('公历年份需在 1-9999 之间。');
+  if (!Number.isInteger(value.month) || value.month < 1 || value.month > 12) throw inputError('月份需在 1-12 之间。');
+  const max = daysInGregorianMonth(value.year, value.month);
+  if (!Number.isInteger(value.day) || value.day < 1 || value.day > max) throw inputError(`${value.year}年${value.month}月不存在第${value.day}日。`);
 }
 
 export function getCivilDateTimeAtFixedOffset(date: Date, timezone = BEIJING_TIMEZONE_HOURS): CivilDateTimeParts {
-  if (!(date instanceof Date) || Number.isNaN(date.getTime())) throw new Error('参考时间不是有效日期。');
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) throw inputError('参考时间不是有效日期。');
   assertFixedTimezoneHours(timezone);
   return getUtcDateTimeParts(new Date(shiftUtcTimestampByTimezone(date.getTime(), timezone)));
 }

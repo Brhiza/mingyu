@@ -27,7 +27,7 @@ import { resolveApiOrigin, resolveBrandConfig } from '../../src/brand-config';
 import { applyPwaUpdate, initPwaLifecycle } from '../../src/lib/pwa';
 import { ASSET_CACHE_NAME, ensureAssetPackage, getRemoteSkins, getSkinLogoUrl, loadAssetManifest, setCustomAssetOriginOverride, warmAssetPackageInBackground } from '../../src/web/remote-assets';
 import { methodIds } from '../../src/schemas/index';
-import { BACKUP_FORMAT_TAG, importLocalDataBackup, importLocalDataBackupAsync } from '../../src/web/workspace/data-backup';
+import { BACKUP_FORMAT_TAG, importLocalDataBackupAsync } from '../../src/web/workspace/data-backup';
 import { loadDivinationRecordResult, MAX_DIVINATION_RECORDS, saveDivinationRecord } from '../../src/web/workspace/cases-store';
 import { HISTORY_META_STORE, HISTORY_RESULT_STORE } from '../../src/web/workspace/history-db';
 import { AGENT_SESSIONS_STORAGE_KEY, commitAgentSessions, createEmptyAgentSession, loadAgentSessions, onAgentSessionsChange } from '../../src/web/web-agent-storage';
@@ -246,7 +246,7 @@ test('跨源草稿清除密钥和模型，诊断使用校验后的草稿，末�
   assert.equal(storage.getItem(WEB_AI_STORAGE_KEYS.credentials), null);
 });
 
-test('会话读取逐层剔除坏记录，按 ID 写入保留导入和其它标签页的会话', (t) => {
+test('会话读取逐层剔除坏记录，按 ID 写入保留导入和其它标签页的会话', async (t) => {
   const { browser, storage } = useStorage(t);
   const a = createEmptyAgentSession();
   const b = createEmptyAgentSession();
@@ -276,7 +276,7 @@ test('会话读取逐层剔除坏记录，按 ID 写入保留导入和其它标�
   let updates = 0;
   const unsubscribe = onAgentSessionsChange(() => { updates++; });
   t.after(unsubscribe);
-  const restored = importLocalDataBackup(backup({ [AGENT_SESSIONS_STORAGE_KEY]: JSON.stringify([b, b, { id: 'bad' }]) }));
+  const restored = await importLocalDataBackupAsync(backup({ [AGENT_SESSIONS_STORAGE_KEY]: JSON.stringify([b, b, { id: 'bad' }]) }));
   assert.equal(restored.chatSessionsAdded, 1);
   assert.deepEqual(restored.failedItems, [AGENT_SESSIONS_STORAGE_KEY]);
   assert.equal(updates, 1);
@@ -430,7 +430,8 @@ test('导入历史在同一 IndexedDB 事务提交写入与淘汰，中止不会
   const failed = await importLocalDataBackupAsync(atomicData);
   assert.equal(failed.historyAdded, 1);
   assert.equal(results.has('new'), true);
-  assert.equal(JSON.parse(storage.getItem(history)!)[0].id, 'new');
+  assert.equal(meta.has('new'), true);
+  assert.equal(storage.getItem(history), null);
 
   storage.removeItem(history);
   meta.delete('new');
@@ -491,7 +492,7 @@ test('取消范围扫描隔离迟到的 worker 消息，取消补抽立即结束
   await waitForCardBatch(batch.signal, 30_000);
 });
 
-test('全局设置读取和导入逐字段回退，合法值和旧版闰月设置保留', (t) => {
+test('全局设置读取和导入逐字段回退，合法值和旧版闰月设置保留', async (t) => {
   const { storage } = useStorage(t);
   const invalid = JSON.stringify({
     qimen: { juMethod: 'obsolete', feipanMode: 'all-fly' },
@@ -511,7 +512,7 @@ test('全局设置读取和导入逐字段回退，合法值和旧版闰月设�
   assert.equal(expected.time.defaultPlaceLatitude, -40);
   assert.equal(expected.casting.tarotReversalMode, DEFAULT_GLOBAL_RULES.casting.tarotReversalMode);
   assert.equal('tarotDeck' in expected.casting, false);
-  assert.equal(importLocalDataBackup(backup({ [GLOBAL_RULES_STORAGE_KEY]: invalid })).settingsRestored, 1);
+  assert.equal((await importLocalDataBackupAsync(backup({ [GLOBAL_RULES_STORAGE_KEY]: invalid }))).settingsRestored, 1);
   assert.deepEqual(JSON.parse(storage.getItem(GLOBAL_RULES_STORAGE_KEY)!), expected);
 });
 

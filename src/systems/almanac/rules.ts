@@ -9,6 +9,7 @@ import {
   getStemIndex,
   getTwentyEightStarSevenStar,
 } from '../ganzhi-foundation';
+import { mod } from '../shared/declarative';
 import { almanacStarAnimal } from './tradition';
 import rulesData from './rules-data.json' with { type: 'json' };
 
@@ -32,10 +33,6 @@ const DAY_TABOO_ROWS = DATA.dayTabooTable.map((row) => row.split(';'));
 const HOUR_TABOO_ROWS = DATA.hourTabooTable.map((row) => row.split(';'));
 const GOD_DAY_ROWS = DATA.godDayTable.map((row) => new Map(row.split(';').filter((cell) => cell.length > 2)
   .map((cell) => [parseInt(cell.slice(0, 2), 16), cell.slice(2)])));
-
-function mod(value: number, divisor: number): number {
-  return ((value % divisor) + divisor) % divisor;
-}
 
 function decodeHexIndices(hexPairs: string, names: readonly string[]): string[] {
   const result: string[] = [];
@@ -194,7 +191,9 @@ function decodeTaboos(cell: string) {
 
 /** 每日宜忌（按月支与日干支查自研规则表）。 */
 export function getDayTaboos(monthBranch: string, dayGanZhi: string) {
-  return decodeTaboos(DAY_TABOO_ROWS[branchIndexStrict(monthBranch)]?.[getSixtyCycleIndex(dayGanZhi)] ?? ',');
+  const { recommends, avoids } = decodeTaboos(DAY_TABOO_ROWS[branchIndexStrict(monthBranch)]?.[getSixtyCycleIndex(dayGanZhi)] ?? ',');
+  // 全日限制可单列，不能与同一栏的具体宜项并列。
+  return { recommends: recommends.length > 1 ? recommends.filter((item) => item !== '诸事不宜') : recommends, avoids };
 }
 
 /** 逐时宜忌（按日干支与时支查自研规则表）。 */

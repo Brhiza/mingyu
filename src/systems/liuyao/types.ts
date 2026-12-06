@@ -132,6 +132,12 @@ interface LiuyaoSanheDescription {
   description: string;
 }
 
+export interface LiuyaoGuaShenMatch {
+  branch: string;
+  sixRelative: string;
+  position: number;
+}
+
 export interface LiuyaoData extends BaseHexagramData {
   /** 起卦时实际采用的民用时区偏移；旧盘未记录时保持原有结构核验。 */
   timezoneOffsetMinutes?: number;
@@ -201,12 +207,8 @@ export interface LiuyaoData extends BaseHexagramData {
     branches: string[];
     type: string;
   }>;
-  /** 卦神（卦身）信息 */
-  guaShen?: {
-    branch: string;
-    sixRelative: string;
-    position: number;
-  } | null;
+  /** 月卦身的首个落点。完整落点见 evidenceAnalysis.guaShenAll。 */
+  guaShen?: LiuyaoGuaShenMatch | null;
   timeContext?: {
     standard: 'true-solar';
     longitude: number;

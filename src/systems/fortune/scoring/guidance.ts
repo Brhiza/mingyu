@@ -15,7 +15,7 @@ import { pickSeeded } from '../seed';
 import { isAwakeHour } from '../reading-windows';
 import { fillTemplate } from '../../shared/declarative';
 import type { FortuneCalendarContext, FortuneQimenSummary, FortuneScope, PersonalBaziSummary } from '../types';
-import type { ScoringInput } from './state';
+import { adaptScopeText, type ScoringInput } from './state';
 import type { buildDimensions } from './dimensions';
 import type { scoreQimen } from './qimen';
 import type { scoreBazi } from './bazi';
@@ -178,7 +178,8 @@ export function buildGuidance(
     } else {
       const harmony = bazi.pillarHits?.some(({ kind }) => kind === 'harmony' || kind === 'stem-he');
       const clash = bazi.pillarHits?.some(({ kind }) => kind === 'clash');
-      const prefix = harmony ? '人际与协作有意外接应，' : clash ? '今天容易有临时变数，' : '';
+      const periodWord = scope === 'daily' ? '今天' : scope === 'monthly' ? '本月' : '今年';
+      const prefix = harmony ? '人际与协作有意外接应，' : clash ? `${periodWord}容易有临时变数，` : '';
       const suffix = overallScore >= 78 ? `重点发力「${bestName}」` : watchName ? `留意保护「${watchName}」` : '';
       const useSuffix = suffix && !personalHeadline.includes(bestName) && !personalHeadline.includes(watchName ?? 'NONE');
       headline = prefix + personalHeadline + (useSuffix ? `；${suffix}` : '');
@@ -203,7 +204,7 @@ export function buildGuidance(
 
   return {
     archetype,
-    headline,
+    headline: adaptScopeText(headline, scope),
     actionGuide: {
       suitable: suitable.length ? suitable : [reference.actions.suitable],
       caution: caution.length ? caution : [reference.actions.caution],
@@ -211,9 +212,9 @@ export function buildGuidance(
         wuxing: luckyWuxing,
         colors, directions, numbers,
         ...(luckyHours?.length ? { hours: luckyHours } : {}),
-        focusTip: fillTemplate(bazi ? reference.focus.personal : reference.focus.general, {
+        focusTip: adaptScopeText(fillTemplate(bazi ? reference.focus.personal : reference.focus.general, {
           colors: colors.join('/'), directions: directions.join('/'),
-        }),
+        }), scope),
       },
     },
   };

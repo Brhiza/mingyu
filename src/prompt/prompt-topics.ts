@@ -1,18 +1,37 @@
 import topicFocus from './topic-focus.json';
-import { METHOD_FAMILY, type MethodFamily } from '../method-registry';
+import { CARD_SIGN_METHODS, METHOD_FAMILY, type MethodFamily } from '../method-registry';
 import type { Method } from '../schemas/index';
 import type { QuestionTopic } from '../systems/question-context';
 
-export function detectRandomDivinationKind(promptText: string): 'card-sign' | 'traditional' {
+export type PromptSubjectMeta = {
+  subMethod?: Method;
+  instantType?: string;
+};
+
+function detectRandomDivinationKind(promptText: string): 'card-sign' | 'traditional' {
   if (/【(?:签面|签诗|签文|灵签|诸葛神数)】|塔罗|雷诺曼|正逆位/.test(promptText)) return 'card-sign';
   return 'traditional';
 }
 
-export function detectInstantKind(promptText: string): 'astro' | 'ziwei' | 'bazi' | 'mixed' {
+export function resolveRandomDivinationKind(promptText: string, meta?: PromptSubjectMeta): 'card-sign' | 'traditional' {
+  if (meta?.subMethod) return CARD_SIGN_METHODS.has(meta.subMethod) ? 'card-sign' : 'traditional';
+  return detectRandomDivinationKind(promptText);
+}
+
+function detectInstantKind(promptText: string): 'astro' | 'ziwei' | 'bazi' | 'mixed' {
   if (/西洋星盘|七政四余/.test(promptText)) return 'astro';
   if (/即时紫微/.test(promptText) && !/即时四柱/.test(promptText)) return 'ziwei';
   if (/即时四柱/.test(promptText) && !/即时紫微/.test(promptText)) return 'bazi';
   return 'mixed';
+}
+
+export function resolveInstantKind(promptText: string, meta?: PromptSubjectMeta): 'astro' | 'ziwei' | 'bazi' | 'mixed' {
+  const type = meta?.instantType;
+  if (type === 'astrolabe' || type === 'qizheng') return 'astro';
+  if (type === 'ziwei') return 'ziwei';
+  if (type === 'bazi') return 'bazi';
+  if (type === 'bazi-ziwei' || type === 'both') return 'mixed';
+  return detectInstantKind(promptText);
 }
 
 type TopicFocus = Partial<Record<QuestionTopic, string>>;
@@ -69,14 +88,14 @@ const TOPIC_FOCUS: Record<MethodFamily, TopicFocus> = {
   'number-energy': CARD_TOPIC_FOCUS,
 };
 
-export function getTopicFocusRule(method: Method, topic: QuestionTopic, promptText = ''): string {
+export function getTopicFocusRule(method: Method, topic: QuestionTopic, promptText = '', meta?: PromptSubjectMeta): string {
   const family = METHOD_FAMILY[method];
   if (family === 'instant') {
     const label = INSTANT_TOPIC_LABELS[topic];
-    const instantCore = INSTANT_CORES[detectInstantKind(promptText)];
+    const instantCore = INSTANT_CORES[resolveInstantKind(promptText, meta)];
     return label ? `${label}：紧扣${instantCore}推演当下所问事项的近期走势与主客互动，严禁套用本命夫妻宫或虚构个人大运、流年岁限。` : '';
   }
-  const rules = family === 'random-divination' && detectRandomDivinationKind(promptText) === 'card-sign'
+  const rules = family === 'random-divination' && resolveRandomDivinationKind(promptText, meta) === 'card-sign'
     ? CARD_TOPIC_FOCUS
     : TOPIC_FOCUS[family];
   return (rules ?? GENERIC_TOPIC_FOCUS)[topic] ?? '';

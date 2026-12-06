@@ -1,6 +1,14 @@
-import { NAKSHATRAS, NAK_SPAN } from 'caelus';
 import { locateInCyclicIntervals, normalizeDegrees } from '../astronomy/circle-math';
 import { bracketedRoot, cyclicResidual } from '../astronomy/root-finder';
+
+const NAKSHATRAS = [
+  'Ashwini', 'Bharani', 'Krittika', 'Rohini', 'Mrigashira', 'Ardra',
+  'Punarvasu', 'Pushya', 'Ashlesha', 'Magha', 'Purva Phalguni', 'Uttara Phalguni',
+  'Hasta', 'Chitra', 'Swati', 'Vishakha', 'Anuradha', 'Jyeshtha',
+  'Mula', 'Purva Ashadha', 'Uttara Ashadha', 'Shravana', 'Dhanishta', 'Shatabhisha',
+  'Purva Bhadrapada', 'Uttara Bhadrapada', 'Revati',
+] as const;
+const NAK_SPAN = 360 / 27;
 
 export const ASHTOTTARI_ORDER = ['sun', 'moon', 'mars', 'mercury', 'saturn', 'jupiter', 'rahu', 'venus'] as const;
 export const ASHTOTTARI_YEARS = { sun: 6, moon: 15, mars: 8, mercury: 17, saturn: 10, jupiter: 19, rahu: 12, venus: 21 } as const;

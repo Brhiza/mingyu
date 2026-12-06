@@ -5,8 +5,9 @@ import { loadGlobalRules } from '../../../web/web-settings';
 import { getSynastryRelationshipOption, type SynastryRelationship } from '../../../systems/focus-presets';
 import { parseQuestionContext } from '../../../systems/question-context';
 import type { FortuneTimingMode } from '../../../router-model/fortune-scope';
+import { ALL_DEFAULT_DIVINATION_QUESTIONS } from '../divination/divination-catalog';
 import type { CompatibilityChartTabId, SyncYearsPreset } from '../../../web/workspace/chart-payloads';
-import type { HistoryResultSnapshot } from '../../../web/workspace/history-codec';
+import type { HistoryResultSnapshot } from '../../../web/workspace/divination-codec';
 import { readSavedCompatSystems, type CompatComputedEntry } from '../../../web/workspace/multi-compat';
 import {
   readSavedHecanSystems,
@@ -44,12 +45,8 @@ export const DEFAULT_RESULT_QUESTIONS = new Set([
   NO_RESULT_QUESTION,
   '请综合解析当前盘面重点与应对建议。',
   '请解析当前时刻的即时盘象与重点提示。',
-  '这件事接下来的走向如何，我当下该如何应对？',
-  '请筛选近期适合办理此事的黄道吉日与吉时。',
-  '这套住宅的坐向格局与居住人是否相合，布局上需要注意什么？',
-  '这一年的五运六气气候节律与日常调养重点是什么？',
-  '这一阶段的元会运世值年卦象与大势主线如何理解？',
   '请分析这组号码的八星磁场分布与数理吉凶。',
+  ...ALL_DEFAULT_DIVINATION_QUESTIONS,
 ]);
 
 export type PromptDensityTier = 'brief' | 'standard' | 'deep';

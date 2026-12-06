@@ -24,12 +24,10 @@ export function filterHistoryItems(
     const { id, updatedAt, method, methodLabel, result } = rawDiv;
     const kind = rawDiv.type === 'instant' ? 'instant' : 'divination';
     if (filter !== 'all' && filter !== kind) continue;
-    const label = (
-      methodLabel
+    const label = methodLabel
       || (method === 'custom-oracle' || method === 'shiyue-oracle' ? CUSTOM_ORACLE_LABEL : methodLabels[method as Method])
-      || method
-    ).replace(/（预览）/g, '');
-    const badgeText = label.replace(/（基础预览）|（预览）/g, '').replace('住宅风水', '阳宅风水');
+      || method;
+    const badgeText = label;
     const title = rawDiv.question?.trim() || label;
     const rawSummary = rawDiv.summaryTitle?.trim() || (result && typeof result === 'object'
       ? (result as { summary?: { title?: unknown } }).summary?.title : undefined);
@@ -43,7 +41,7 @@ export function filterHistoryItems(
       if (!rawCompat?.person1 || !rawCompat.person2) continue;
       const { id, updatedAt, method, person1, person2, primaryName, partnerName, question } = rawCompat;
       const fallback = method === 'ziwei-synastry' ? '紫微合盘' : method === 'astrolabe-synastry' ? '星盘合盘' : '八字合盘';
-      const badgeText = (methodLabels[method as Method] ?? fallback).replace(/（预览）/g, '');
+      const badgeText = methodLabels[method as Method] ?? fallback;
       const title = `${person1.name || primaryName || '命主一'} & ${person2.name || partnerName || '命主二'}`;
       const subtitle = question?.trim() ||
         [person1, person2].map(({ year, month, day }) => `${year}-${month}-${day}`).join(' × ');

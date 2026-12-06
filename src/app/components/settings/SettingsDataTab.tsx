@@ -9,7 +9,7 @@ import { clearAllCachedPackages, deleteCachedPackage, formatByteSize, getAssetOr
   type CachedAssetPackageStat } from '../../../web/remote-assets';
 import { downloadLocalDataBackupAsync, HISTORY_DB_BACKUP_UNAVAILABLE, importLocalDataBackupAsync,
   type LocalDataImportSummary } from '../../../web/workspace/data-backup';
-import { COMPATIBILITY_RECORDS_STORAGE_KEY } from '../../../web/workspace/history-codec';
+import { COMPATIBILITY_RECORDS_STORAGE_KEY } from '../../../web/workspace/case-codec';
 import { loadGlobalRules, type GlobalRulesSettings } from '../../../web/web-settings';
 import { usePwaStatus } from '../../hooks/usePwaStatus';
 
@@ -24,34 +24,6 @@ const panelClass = 'grid gap-3 rounded-xl border border-border bg-muted p-3.5';
 const panelTitle = 'm-0 text-[13px] font-extrabold text-foreground';
 
 type BackupNotice = { tone: 'good' | 'warn'; text: string; invalidCases?: LocalDataImportSummary['invalidCaseRecords'] };
-
-function hasLegacySydfBrowserData(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    const storage = window.localStorage;
-    const parse = (key: string): unknown => {
-      const raw = storage.getItem(key);
-      if (!raw) return null;
-      try {
-        return JSON.parse(raw) as unknown;
-      } catch {
-        return null;
-      }
-    };
-    const hasRecords = ['shiyue-cases', 'guangxing-birth', 'shiyue-history', 'sydf-history', 'guangxing-history']
-      .some((key) => {
-        const parsed = parse(key);
-        return Array.isArray(parsed) ? parsed.length > 0 : Boolean(parsed && typeof parsed === 'object');
-      });
-    if (hasRecords) return true;
-    if (storage.getItem('shiyue-ai-keys-v1')?.trim()) return true;
-    const prefs = parse('shiyue-preferences') as { aiConfig?: unknown; aiChannels?: unknown[] } | null;
-    const hasKey = (v: unknown) => Boolean(v && typeof v === 'object' && 'apiKey' in v && v.apiKey);
-    return hasKey(prefs?.aiConfig) || (Array.isArray(prefs?.aiChannels) && prefs.aiChannels.some(hasKey));
-  } catch {
-    return false;
-  }
-}
 
 function importNotice(result: LocalDataImportSummary): BackupNotice {
   const counts = [
@@ -97,11 +69,19 @@ export function SettingsDataTab({ open, hasRemoteAssets, onRulesRestored, onInst
   }, []);
   React.useEffect(() => {
     if (!open) return;
+    let active = true;
     setNotice(null);
     setCanExportLocalOnly(false);
-    setHasLegacyData(hasLegacySydfBrowserData());
+    void import('../../../web/workspace/legacy-sydf-import')
+      .then(({ detectLegacySydfStorage }) => {
+        if (active) setHasLegacyData(detectLegacySydfStorage().hasLegacyData);
+      })
+      .catch(() => {
+        if (active) setHasLegacyData(false);
+      });
     void refreshCacheStats();
     void refreshStorageUsage();
+    return () => { active = false; };
   }, [open, refreshCacheStats, refreshStorageUsage]);
 
   async function updateCache(operation: () => Promise<unknown>, refresh: () => Promise<void>, success?: string) {
@@ -153,9 +133,9 @@ export function SettingsDataTab({ open, hasRemoteAssets, onRulesRestored, onInst
   async function importLegacyData() {
     setLegacyImporting(true);
     try {
-      const { importLegacySydfDataAsync } = await import('../../../web/workspace/legacy-sydf-import');
+      const { detectLegacySydfStorage, importLegacySydfDataAsync } = await import('../../../web/workspace/legacy-sydf-import');
       const result = await importLegacySydfDataAsync();
-      setHasLegacyData(hasLegacySydfBrowserData());
+      setHasLegacyData(detectLegacySydfStorage().hasLegacyData);
       const parts = [`已导入旧版数据：档案 ${result.personalCasesAdded} · 历史 ${result.historyAdded}`];
       if (result.legacyAiKeysCleared) parts.push('已清理旧版明文 AI 密钥');
       const warns = [

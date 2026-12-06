@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculate, reprompt } from '../../src/core';
+import { computeMinglu } from '../../src/systems/minglu/chart-cache';
+import { renderQimenLifetime } from '../../src/systems/qimen-lifetime';
 
 const birth = {
   year: 1990, month: 5, day: 15, timezone: 8,
@@ -84,6 +86,27 @@ test('minglu 农历精确出生统一到同一公历与历史夏令时校正后�
   assert.match(result.prompt.text, /出生时间校正/);
 });
 
+test('命录西占年小限在历史夏令时原民用生日切换', async () => {
+  const date = { year: 1990, month: 7, day: 12, clock: { kind: 'exact', hour: 0, minute: 30, second: 0 } } as const;
+  for (const [referenceTime, ageYears, house] of [
+    ['2026-07-11T23:45:00+08:00', 35, 12],
+    ['2026-07-12T00:30:00+08:00', 36, 1],
+  ] as const) {
+    const beforeOrAt = await Promise.all([
+      { timezone: 8, applyChinaDst: true }, { timeZoneId: 'Asia/Shanghai' },
+    ].map((zone) => calculate('minglu', {
+      question: '年小限如何？', birth: { ...date, ...zone }, gender: 'male', location, referenceTime, include: { astrolabe: true },
+    })));
+    for (const { data } of beforeOrAt) {
+      assert.equal(data.astrolabe?.basis.utcDateTime, '1990-07-11T15:30:00.000Z');
+      const profection = data.astrolabe?.flow?.profection;
+      assert.equal(profection?.status, 'calculated');
+      assert.equal(profection.ageYears, ageYears);
+      assert.equal(profection.annual.house, house);
+    }
+  }
+});
+
 test('minglu 未知时辰保留区间大运，宿曜和玛雅历用出生日期计算', async () => {
   const input = {
     ...fullInput,
@@ -165,4 +188,42 @@ test('minglu 在 referenceTime 超出印占星历上限时优雅跳过印占而�
   assert.equal(data.vedic, null);
   assert.ok(data.omitted.some(({ system, reason }) => system === '印度占星' && reason.includes('1900–2100')));
   assert.ok(data.bazi);
+});
+
+test('P2 #25 & Fix D: 命录健康主题不出现命宫宫，奇门终身局秒级轮转保持字节一致且跨立春正确刷新', async () => {
+  const healthRes = await calculate('minglu', {
+    ...fullInput,
+    include: { ziwei: true },
+    prompt: { topic: 'health' },
+  });
+  const healthDim = healthRes.data.crossSynthesis.dimensions.find((d) => d.id === 'health');
+  assert.ok(healthDim?.ziweiFocus);
+  assert.equal(healthDim.ziweiFocus.includes('命宫宫'), false, `不应出现命宫宫：${healthDim.ziweiFocus}`);
+
+  // Fix D: 同日 +1s 轮转命中缓存模板并直接替换提示词时间，与完整重渲字节一致
+  const source = {
+    birth,
+    gender: 'male' as const,
+    include: { ziwei: false, astrolabe: false, bazhai: false, qimenLifetime: true },
+  };
+  const t1 = '2026-06-15T04:00:00.000Z';
+  const t2 = '2026-06-15T04:00:01.000Z';
+  const q = '2026年事业如何？';
+  const first = await computeMinglu(source, q, undefined, t1);
+  const second = await computeMinglu(source, q, undefined, t2);
+  const freshSecond = renderQimenLifetime(second.qimenLifetimeResult!.data, q, undefined, t2, second.timingMode);
+  assert.equal(second.qimenLifetimeResult!.prompt.text, freshSecond.text);
+  assert.notEqual(first.qimenLifetimeResult!.prompt.text, second.qimenLifetimeResult!.prompt.text);
+  assert.ok(second.qimenLifetimeResult!.prompt.text.includes(`提示词时间：${t2}。`));
+
+  // 跨立春边界（2026-02-04 04:02:08+08:00 = 2026-02-03T20:02:08Z）必须失效并重新计算流年
+  const beforeLichun = '2026-02-03T20:00:00.000Z';
+  const afterLichun = '2026-02-03T20:05:00.000Z';
+  const qNow = '原盘总览';
+  const pre = await computeMinglu(source, qNow, undefined, beforeLichun);
+  const post = await computeMinglu(source, qNow, undefined, afterLichun);
+  assert.equal(post.qimenLifetimeResult!.prompt.text,
+    renderQimenLifetime(post.qimenLifetimeResult!.data, qNow, undefined, afterLichun, post.timingMode).text);
+  assert.notEqual(pre.qimenLifetimeResult!.prompt.text.replace(beforeLichun, afterLichun),
+    post.qimenLifetimeResult!.prompt.text);
 });

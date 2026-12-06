@@ -1,11 +1,12 @@
 import { useFortuneCalculation } from '../views/useFortuneCalculation';
 import * as React from 'react';
+import { OPEN_CASE_PICKER_EVENT } from '../workspace-events';
 import { AiMessageList } from './shared/AiReadingBlocks';
 import type { FortuneScope } from '../../systems/fortune/types';
 import { buildFortuneDecisionFlow } from '../../systems/fortune/reading-flow';
 import { buildDayPeriodRhythm, buildScenarioVerdicts, buildSevenDayBarPoints } from '../../systems/fortune/scenarios';
 import type { PersonalCase } from '../../web/workspace/cases-store';
-import { joinPromptQuestion, splitPromptQuestion } from '../../prompt/prompt-question';
+import { appendPromptContext } from './shared/PromptContextDrawer';
 import { resolveDailyHexagramGuidance } from '../../systems/daily-hexagram-guidance';
 import { PageHeader, SegmentedTabs } from '../../components/ui/index';
 import { cn } from '../../lib/utils';
@@ -17,7 +18,7 @@ import { FortuneDetailsDialog } from './fortune/FortuneDetailsDialog';
 import { FortuneQuickNav } from './fortune/FortuneQuickNav';
 import { FortuneScenarioConsole } from './fortune/FortuneScenarioConsole';
 import { FortuneTimelineSection } from './fortune/FortuneTimelineSection';
-import { getTodayYmd, pad2, readTodayDailyHexagram, type SavedDailyHexagramRecord } from './fortune/fortune-storage';
+import { getTodayYmd, pad2, readTodayDailyHexagram, type SavedDailyHexagramRecord } from '../../web/workspace/fortune-storage';
 import { FortuneOverview } from '../views/FortuneOverview';
 import { useFortuneAiReport } from '../views/useFortuneAiReport';
 
@@ -112,7 +113,7 @@ export function FortunePage({
     onSelectCase?.(id);
   }
   function handleOpenCasePicker() {
-    window.dispatchEvent(new CustomEvent<CaseFillTarget>('mingyu:open-case-picker', {
+    window.dispatchEvent(new CustomEvent<CaseFillTarget>(OPEN_CASE_PICKER_EVENT, {
       detail: { role: 'self', applyCase: (person) => selectCase(person?.id || null) },
     }));
   }
@@ -152,14 +153,7 @@ export function FortunePage({
       lines.push(`处世分寸：${resolvedOriginal.guidance.stance}`);
     }
     lines.push('请将此卦象与心态分寸融入今日运势整体建议中，不必另起独立六爻长文。');
-    const block = lines.join('\n');
-    const anchor = '【解读与交付契约】';
-    const { body, questionSection } = splitPromptQuestion(promptText);
-    const anchorIdx = body.indexOf(anchor);
-    if (anchorIdx >= 0) {
-      return joinPromptQuestion(`${body.slice(0, anchorIdx).trimEnd()}\n\n${block}\n\n${body.slice(anchorIdx)}`, questionSection);
-    }
-    return joinPromptQuestion(`${body.trimEnd()}\n\n${block}`, questionSection);
+    return appendPromptContext(promptText, lines.join('\n'));
   }, [promptText, scope, isCurrentTarget, dailyHexagram]);
 
   const {

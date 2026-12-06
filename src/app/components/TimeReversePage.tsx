@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { ArrowLeft, Bot, RotateCcw, Sparkles } from 'lucide-react';
+import { createClientId } from '../../lib/client-id';
 import type { AiMessage } from '../../ai';
 import { useStreamingChartReading } from './shared/useStreamingChartReading';
 import type { BirthPlaceModalController } from '../contexts/WorkspaceModalContext';
@@ -56,6 +57,7 @@ export function TimeReversePage({
   const [followupDraft, setFollowupDraft] = React.useState('');
 
   const generation = React.useRef(0);
+  const promptRevision = React.useRef(0);
   const draftRevisionRef = React.useRef(0);
   const [draftRevision, setDraftRevision] = React.useState(0);
   const computationRef = React.useRef<AbortController | null>(null);
@@ -73,11 +75,15 @@ export function TimeReversePage({
     computationRef.current?.abort();
   }, []);
 
+  const invalidatePrompt = () => {
+    promptRevision.current++;
+    setIsDirtySinceGenerate(true);
+  };
   const updateDraft = <Section extends 'known' | 'profile' | 'milestones',>(
     section: Section, patch: Partial<TimeReverseDraft[Section]>,
   ) => {
     setDraft((previous) => ({ ...previous, [section]: { ...previous[section], ...patch } }));
-    if (generatedPrompt) setIsDirtySinceGenerate(true);
+    invalidatePrompt();
   };
   const updateKnown = (patch: Partial<TimeReverseKnownInfo>) => {
     setDraftRevision(++draftRevisionRef.current);
@@ -102,7 +108,7 @@ export function TimeReversePage({
   };
 
   const handleAddCustomMilestone = () => {
-    const id = `m_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const id = createClientId('m');
     updateMilestones({
       customMilestones: [
         ...draft.milestones.customMilestones,
@@ -152,6 +158,7 @@ export function TimeReversePage({
     computationRef.current = controller;
     const requestId = generation.current;
     const submitRevision = draftRevisionRef.current;
+    const submitPromptRevision = promptRevision.current;
     const submittedDraft = draft;
     const submittedKnown = { ...submittedDraft.known };
     setIsComputing(true);
@@ -165,7 +172,7 @@ export function TimeReversePage({
       setCandidates(computed ? { result: computed, revision: submitRevision, known: resolvedKnown } : null);
       const nextPrompt = buildTimeReversePrompt({ ...submittedDraft, known: resolvedKnown }, computed);
       setGeneratedPrompt(nextPrompt);
-      setIsDirtySinceGenerate(submitRevision !== draftRevisionRef.current);
+      setIsDirtySinceGenerate(submitPromptRevision !== promptRevision.current);
       if (autoStartAi && aiConfigured) {
         setOutputTab('ai');
       }
@@ -293,7 +300,7 @@ export function TimeReversePage({
         <span>四、补充说明</span>
         <Textarea rows={2} value={draft.extraNote} onChange={(event) => {
           setDraft((previous) => ({ ...previous, extraNote: event.target.value }));
-          if (generatedPrompt) setIsDirtySinceGenerate(true);
+          invalidatePrompt();
         }} placeholder="例如：长辈一直争执我是早上七点多还是九点多生的；或者想顺便看看定完时辰后今年运势重点…"
           className="workspace-ui-control w-full rounded-xl border border-border bg-card p-3 text-[13.5px] font-normal text-card-foreground" />
       </label>

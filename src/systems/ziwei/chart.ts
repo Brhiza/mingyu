@@ -1,5 +1,7 @@
 import catalog from './data/chart-catalog.json';
+import { LunarMonth } from 'tyme4ts';
 import { resolveZiweiRules } from '../defaults';
+import { inputError } from '../../core/domain-error-base';
 import {
   BRANCH_META,
   CHINESE_TIME,
@@ -89,7 +91,7 @@ function getAgeStartIndex(yearBranch: EarthlyBranch): number {
 
 export function buildZiweiAstrolabe(input: BuildZiweiAstrolabeInput): ZiweiAstrolabe {
   const date = typeof input.solarDate === 'string' ? parseSolarDate(input.solarDate) : input.solarDate;
-  const rules = normalizeZiweiRules(input.rules);
+  const rules = normalizeZiweiRules({ ...input.rules, mutagenSchool: input.mutagenTable ?? input.rules?.mutagenSchool });
   const gender = normalizeGender(input.gender);
   const { effectiveDate, effectiveTimeIndex, rawTimeIndex } = resolveZiweiEffectiveCalendar(
     date,
@@ -141,7 +143,7 @@ export function buildZiweiAstrolabe(input: BuildZiweiAstrolabeInput): ZiweiAstro
     ziweiIndex,
     tianfuIndex,
     yearStem,
-    mutagenSchool: input.mutagenTable ?? rules.mutagenSchool,
+    mutagenSchool: rules.mutagenSchool,
   });
   const minorStars = getMinorStars({
     solarDate: effectiveDate,
@@ -149,7 +151,7 @@ export function buildZiweiAstrolabe(input: BuildZiweiAstrolabeInput): ZiweiAstro
     leapMonthMode: rules.leapMonthMode,
     yearStem,
     yearBranch,
-    mutagenSchool: input.mutagenTable ?? rules.mutagenSchool,
+    mutagenSchool: rules.mutagenSchool,
     tianmaMode: rules.tianmaMode,
   });
   const yearly12 = getYearly12(yearBranch, rules.algorithm);
@@ -295,7 +297,7 @@ export function buildZiweiHoroscope(
   const targetLunar = solarToLunarInfo(effectiveDate);
 
   if (astrolabe.gender === '中性') {
-    throw new Error('中性无性别盘不计算大限、小限及个人运限。');
+    throw inputError('中性无性别盘不计算大限、小限及个人运限。', 'gender');
   }
   const pillars = getStemBranchSet(effectiveDate, effectiveTimeIndex, {
     yearDivide: astrolabe.rules.horoscopeDivide,
@@ -315,7 +317,7 @@ export function buildZiweiHoroscope(
     nominalAge = referenceDate.year - birthDate.year + 1 - Number(beforeBirthday);
   }
   if (nominalAge < 1) {
-    throw new Error('独立紫微预览仅支持 1 岁及以上的有效运限。');
+    throw inputError('独立紫微预览仅支持 1 岁及以上的有效运限。', 'referenceTime');
   }
 
   // 小限每 12 岁同宫
@@ -358,7 +360,13 @@ export function buildZiweiHoroscope(
   const monthlyIndex = fixIndex(
     yearlyIndex - (birthLunar.lunarMonth + birthLeapAddition) + birthHourBranchIdx + targetMonthNumber,
   );
-  const dailyIndex = fixIndex(monthlyIndex + targetLunar.lunarDay - 1);
+  // 中州派闰月上半月的流日接续前一常月，流时随流日起算。
+  const continuesRegularMonth = astrolabe.rules.algorithm === 'zhongzhou'
+    && astrolabe.rules.leapMonthMode === 'split-15' && targetLunar.isLeap && !targetLeapAddition;
+  const regularMonthDays = continuesRegularMonth
+    ? LunarMonth.fromYm(targetLunar.lunarYear, targetLunar.lunarMonth).getDayCount()
+    : 0;
+  const dailyIndex = fixIndex(monthlyIndex + regularMonthDays + targetLunar.lunarDay - 1);
   const hourlyIndex = fixIndex(dailyIndex + EARTHLY_BRANCHES.indexOf(pillars.hourly[1]));
 
   const buildLayer = (

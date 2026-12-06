@@ -6,14 +6,11 @@ import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
+import { DIVINATION_RECORDS_STORAGE_KEY, decodeCompatibilityRecord, decodePersonalCase, mergeArrayById } from '../../src/web/workspace/case-codec';
+import { decodeDivinationHistory, decodeDivinationRecord, encodeDivinationRecord, matchesHistoryIdentity } from '../../src/web/workspace/divination-codec';
+import { BACKUP_FORMAT_TAG, BACKUP_SCHEMA_VERSION, encodeBackupPayload, parseAndValidateBackupPayload } from '../../src/web/workspace/workspace-migrations';
 import {
-  BACKUP_FORMAT_TAG, BACKUP_SCHEMA_VERSION, DIVINATION_RECORDS_STORAGE_KEY,
-  decodeCompatibilityRecord, decodeDivinationHistory, decodeDivinationRecord, decodePersonalCase,
-  encodeBackupPayload, encodeDivinationRecord, matchesHistoryIdentity, mergeArrayById,
-  parseAndValidateBackupPayload,
-} from '../../src/web/workspace/history-codec';
-import {
-  createHistoryWriteQueue, readLocalValue, updateHistoryBatchInDb, writeHistoryMirror, writeLocalJson,
+  createHistoryWriteQueue, migrateLegacyLocalHistoryToDb, readLocalValue, updateHistoryBatchInDb, writeLocalJson,
 } from '../../src/web/workspace/history-tx';
 import { HISTORY_META_STORE, HISTORY_RESULT_STORE } from '../../src/web/workspace/history-db';
 import { importDivinationRecords, loadDivinationRecordResult, saveDivinationRecord } from '../../src/web/workspace/cases-store';
@@ -80,7 +77,7 @@ test('档案、合盘与原盘走同一编解码入口，兼容旧档案及旧�
   });
 });
 
-test('受限存储保留旧快照，镜像降级只舍弃可恢复的元数据', async (t) => {
+test('受限存储写失败保留旧快照，旧本地历史迁移及写入队列严格串行化', async (t) => {
   const storage = memoryStorage(150);
   Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true });
   t.after(() => Reflect.deleteProperty(globalThis, 'localStorage'));
@@ -88,7 +85,7 @@ test('受限存储保留旧快照，镜像降级只舍弃可恢复的元数据',
     { id: 'metadata', text: 'x'.repeat(200) },
     { id: 'original', fullResult: { data: { cards: ['one'] } } },
   ];
-  assert.ok(writeHistoryMirror('mirror', rows, (row) => !row.fullResult));
+  assert.ok(writeLocalJson('mirror', [rows[1]], storage));
   assert.deepEqual(JSON.parse(readLocalValue('mirror', storage)!), [rows[1]]);
   assert.equal(writeLocalJson('mirror', rows, storage), false);
   assert.deepEqual(JSON.parse(storage.getItem('mirror')!), [rows[1]]);
@@ -97,6 +94,7 @@ test('受限存储保留旧快照，镜像降级只舍弃可恢复的元数据',
   assert.deepEqual(failed, { added: 0, conflicts: 0, failed: true });
   assert.equal(storage.getItem(DIVINATION_RECORDS_STORAGE_KEY), null);
   assert.equal(await updateHistoryBatchInDb(() => { throw new Error('missing IDB'); }), null);
+  assert.equal(await migrateLegacyLocalHistoryToDb(storage), true);
 
   const roomy = memoryStorage();
   Object.defineProperty(globalThis, 'localStorage', { value: roomy, configurable: true });

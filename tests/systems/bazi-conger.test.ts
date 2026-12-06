@@ -32,3 +32,18 @@ test('顺局及从财优先案例分别保留路线、根气与反证', () => {
   assert.equal(evaluate(['丙午', '辛卯', '癸丑', '甲寅'])?.status, '存在反证');
 });
 
+test('从儿局部丁壬合木后，丁火退出财气承接与财制印', () => {
+  const noOtherWealth = evaluate(['甲辰', '丁卯', '壬子', '庚子'], '乙');
+  assert.ok(noOtherWealth?.route);
+  assert.ok(noOtherWealth.resolutions.some((item) => item.includes('紧贴合木')));
+  assert.deepEqual(noOtherWealth.visibleWealth, []);
+  assert.equal(noOtherWealth.wealthFlow, false);
+  assert.equal(noOtherWealth.status, '存在反证');
+
+  const rootedWealth = evaluate(['庚申', '丁卯', '壬午', '乙巳'], '乙');
+  assert.ok(rootedWealth?.route);
+  assert.equal(rootedWealth.wealthFlow, true, '支中火财仍可承接');
+  assert.ok(rootedWealth.activeResources.some(({ stem }) => stem === '庚'));
+  assert.ok(!rootedWealth.resolutions.some((item) => item.includes('财星有根')));
+});
+

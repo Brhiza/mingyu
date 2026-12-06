@@ -5,7 +5,7 @@ import { Bot, MessageSquarePlus, Sparkles } from 'lucide-react';
 import type { PersonalCase } from '../../web/workspace/cases-store';
 import { BUILTIN_AI_BASE_URL } from '../../ai';
 import type { AgentChatSession, AgentToolTrace } from '../../web/web-agent';
-import { activateWebAiProfile, getActiveWebAiProfileId, isChatAgentConfigured, loadWebAiProfiles, readWebAiConfig, type AiConfigProfile } from '../../web/web-ai';
+import { activateWebAiProfile, getActiveWebAiProfileId, isChatAgentConfigured, loadWebAiProfiles, readWebAiConfig, subscribeWebAiConfig, type AiConfigProfile } from '../../web/web-ai';
 import type { ExtractedBirthProfile, ExtractedStructuredInputs } from '../../router-model/birth-extractor';
 import type { MethodId } from '../../router-model/index';
 import type { SynastryRelationship } from '../../systems/focus-presets';
@@ -87,8 +87,7 @@ export function AgentChatPanel({
       setProfiles(loadWebAiProfiles());
       setActiveProfileId(getActiveWebAiProfileId());
     };
-    window.addEventListener('mingyu:web-ai-changed', sync);
-    return () => window.removeEventListener('mingyu:web-ai-changed', sync);
+    return subscribeWebAiConfig(sync);
   }, []);
 
   const aiConfig = readWebAiConfig();

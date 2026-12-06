@@ -1,5 +1,6 @@
 import { readStreamWithLimit } from './lib/limited-stream';
 import { waitFor } from './lib/abort';
+import { DomainError } from './core/domain-error-base';
 import { decodeCompletion, isJsonObject, type AgentApiMessage, type AgentToolDefinition, type StreamAgentCallbacks, type StreamAgentTurnResult } from './lib/ai-completion';
 export {
   AGENT_TOOL_CALL_LIMIT_FINISH_REASON, MAX_AGENT_TOOL_CALLS_PER_ROUND,
@@ -12,7 +13,12 @@ export const BUILTIN_AI_BASE_URL = 'builtin://site';
 export const BUILTIN_CHAT_REQUEST_BYTES = 1024 * 1024;
 export const BUILTIN_CHAT_MAX_RAW_MESSAGES = 128;
 const MAX_BUILTIN_MESSAGES = 32;
-export class BuiltinChatSizeError extends Error {}
+export class BuiltinChatSizeError extends DomainError {
+  constructor(message: string) {
+    super('PAYLOAD_TOO_LARGE', message);
+    this.name = 'BuiltinChatSizeError';
+  }
+}
 
 export function fitBuiltinChatMessages(messages: readonly AiMessage[], maxBytes: number): AiMessage[] {
   const encoder = new TextEncoder();

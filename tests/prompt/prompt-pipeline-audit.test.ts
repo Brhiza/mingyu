@@ -17,6 +17,17 @@ import {
 } from '../../src/prompt/prompt-profile';
 import { webExamples } from '../../src/web/web-examples';
 import { buildPromptGuidance, mergeFrameworkIntoPrompt } from '../../src/prompt/prompt-guidance';
+import { CLASSICS_DROP_HEADERS } from '../../src/prompt/prompt-body-noise';
+import { CLASSICS_EVIDENCE_HEADER } from '../../src/prompt/prompt-evidence';
+import { isExactCrossBalance } from '../../src/prompt/prompt-meta';
+import { finalizeMethodPrompt } from '../../src/prompt/prompt-finalize';
+import { buildMingluPromptMeta } from '../../src/systems/minglu';
+import { buildZiweiPromptMeta } from '../../src/systems/ziwei';
+import { buildBaziSynastryPromptMeta } from '../../src/systems/bazi-synastry';
+import { buildZiweiSynastryPromptMeta } from '../../src/systems/ziwei-synastry';
+import { buildAstrolabeSynastryPromptMeta } from '../../src/systems/astrolabe-synastry';
+import { buildQimenLifetimePromptMeta } from '../../src/systems/qimen-lifetime';
+import { buildVedicPromptMeta } from '../../src/systems/vedic';
 import { parseQuestionContext } from '../../src/systems/question-context';
 import { resolveAutoFrameworkForPrompt } from '../../src/router-model/frameworks';
 import { formatFrameworkPromptBlock } from '../../src/router-model/local-agent';
@@ -481,4 +492,116 @@ test('MULTI_NATAL_METHODS 提示词契约：calculate 与 reprompt 中 minglu/fo
   assert.doesNotMatch(instantMixedGuidance, /跨盘对照|同向共振与分歧|共振点/);
   assert.match(instantMixedGuidance, /禁止将不同体系的术语、宫位、星曜、五行标签自创映射、投票或合成一个分数/);
   assert.match(instantMixedGuidance, /无法比较\/依据不足/);
+});
+
+test('各引擎强类型 build*PromptMeta 与 finalizeMethodPrompt 准确识别 timingMode/synastry/qimen-lifetime/vedic 状态，且古籍标题集合完全一致', async () => {
+  const mingluEmpty = {
+    bazi: {} as Parameters<typeof buildMingluPromptMeta>[0]['bazi'],
+    ziwei: null,
+    crossSynthesis: { baziZiweiCorroboration: null } as unknown as Parameters<typeof buildMingluPromptMeta>[0]['crossSynthesis'],
+  };
+  assert.equal(buildMingluPromptMeta({ ...mingluEmpty, timingMode: 'natal' }).hasTiming, false);
+  assert.equal(
+    buildMingluPromptMeta(
+      { ...mingluEmpty, timingMode: 'natal', bazi: { located: {} } as Parameters<typeof buildMingluPromptMeta>[0]['bazi'] },
+      { referenceTime: '2026-06-15T04:00:00Z' },
+    ).hasTiming,
+    false,
+  );
+  assert.equal(
+    buildMingluPromptMeta(
+      { ...mingluEmpty, timingMode: 'natal', bazi: { located: {} } as Parameters<typeof buildMingluPromptMeta>[0]['bazi'] },
+      { referenceTime: '2026-06-15T04:00:00Z' },
+      'auto',
+    ).hasTiming,
+    true,
+  );
+  assert.equal(
+    buildMingluPromptMeta(
+      { ...mingluEmpty, timingMode: 'years', bazi: { located: {} } as Parameters<typeof buildMingluPromptMeta>[0]['bazi'] },
+      { referenceTime: '2026-06-15T04:00:00Z' },
+      'natal',
+    ).hasTiming,
+    false,
+  );
+  assert.equal(buildMingluPromptMeta({ ...mingluEmpty, timingMode: 'years' }).hasTiming, false);
+  assert.equal(
+    buildMingluPromptMeta({ ...mingluEmpty, timingMode: 'years', bazi: { located: {} } as Parameters<typeof buildMingluPromptMeta>[0]['bazi'] }).hasTiming,
+    true,
+  );
+  assert.equal(buildZiweiPromptMeta({ unknown: undefined } as unknown as Parameters<typeof buildZiweiPromptMeta>[0]).uncertainTime, false);
+  assert.equal(buildZiweiPromptMeta({ unknown: { candidates: [] } } as unknown as Parameters<typeof buildZiweiPromptMeta>[0]).uncertainTime, true);
+  assert.equal(
+    buildMingluPromptMeta({ ...mingluEmpty, ziwei: { unknown: undefined } as unknown as Parameters<typeof buildMingluPromptMeta>[0]['ziwei'] }).uncertainTime,
+    false,
+  );
+  assert.equal(isExactCrossBalance({ crossSystemBalance: { dataStatus: 'complete', incomparable: [] } }), true);
+  assert.equal(isExactCrossBalance({ crossSystemBalance: { dataStatus: 'complete', incomparable: ['x'] } }), false);
+  const explicitPrompt = finalizeMethodPrompt('minglu', { text: '【测试盘面】\n【问题】\n测试' }, {
+    question: '测试',
+    inputSource: { referenceTime: '2026-06-15T04:00:00Z' },
+    referenceFallbackTime: '2026-06-15T04:00:00Z',
+    promptMeta: { uncertainTime: false, hasTiming: false, isPaginated: false, hasExactCrossBalance: false },
+    context: { promptGuidance: { enableContract: true, replyStyle: 'standard' } },
+  }).prompt;
+  assert.match(explicitPrompt.text, /缺时间推演数据时/);
+  assert.equal(
+    buildBaziSynastryPromptMeta({ input: {}, compatibility: { annualSync: { years: [] } } } as unknown as Parameters<typeof buildBaziSynastryPromptMeta>[0]).hasTiming,
+    true,
+  );
+  assert.equal(
+    buildZiweiSynastryPromptMeta({ input: {}, annualSync: { years: [] } } as unknown as Parameters<typeof buildZiweiSynastryPromptMeta>[0]).hasTiming,
+    true,
+  );
+  assert.equal(
+    buildAstrolabeSynastryPromptMeta({ input: {}, transits: {} } as unknown as Parameters<typeof buildAstrolabeSynastryPromptMeta>[0]).hasTiming,
+    true,
+  );
+  assert.equal(
+    buildQimenLifetimePromptMeta(
+      { dynamicFacts: [{}], stages: [{}] } as unknown as Parameters<typeof buildQimenLifetimePromptMeta>[0],
+      { periodRange: { startDate: '2026-01-01', endDate: '2026-01-03' } },
+      { scope: 'natal' },
+    ).hasTiming,
+    false,
+  );
+  assert.equal(
+    buildQimenLifetimePromptMeta(
+      { dynamicFacts: [{}] } as unknown as Parameters<typeof buildQimenLifetimePromptMeta>[0],
+      {},
+      { scope: 'full' },
+    ).hasTiming,
+    true,
+  );
+  assert.equal(
+    buildQimenLifetimePromptMeta(
+      { birthRange: { startTimestamp: 0 }, stages: [], dynamicFacts: null } as unknown as Parameters<typeof buildQimenLifetimePromptMeta>[0],
+    ).uncertainTime,
+    true,
+  );
+  assert.equal(buildVedicPromptMeta({ dashas: {} } as unknown as Parameters<typeof buildVedicPromptMeta>[0]).hasTiming, true);
+  assert.equal(buildVedicPromptMeta({ gochara: {} } as unknown as Parameters<typeof buildVedicPromptMeta>[0]).hasTiming, true);
+
+  const guidanceOpts = { promptGuidance: { enableContract: true, replyStyle: 'standard' as const } };
+  const qimenRangeRes = (await calculate('qimen-lifetime', {
+    question: '出生时段待定，请看格局',
+    birth: { year: 2024, month: 2, day: 19, hour: 11, minute: 24, second: 48, timezone: 8 },
+    birthRange: { start: '2024-02-19T11:24:48+08:00', end: '2024-02-19T11:24:52+08:00' },
+  }, guidanceOpts)) as { prompt: { text: string } };
+  assert.match(qimenRangeRes.prompt.text, /多候选考时/);
+
+  const qimenNatalRes = (await calculate('qimen-lifetime', {
+    question: '只看本命盘结构',
+    birth: { year: 1990, month: 5, day: 15, hour: 10, minute: 30, second: 0, timezone: 8 },
+    periodRange: { startDate: '2026-01-01', endDate: '2026-01-03' },
+    prompt: { scope: 'natal' },
+  }, guidanceOpts)) as { prompt: { text: string } };
+  assert.match(qimenNatalRes.prompt.text, /缺时间推演数据时/);
+
+  const vedicRes = (await calculate('vedic', webExamples.vedic, guidanceOpts)) as { prompt: { text: string } };
+  assert.doesNotMatch(vedicRes.prompt.text, /缺时间推演数据时/);
+
+  for (const header of CLASSICS_DROP_HEADERS) {
+    assert.ok(CLASSICS_EVIDENCE_HEADER.test(header), `CLASSICS_EVIDENCE_HEADER 应匹配 ${header}`);
+  }
 });

@@ -1,27 +1,17 @@
 import type { ReactNode } from 'react';
 import { cn } from '../../../../lib/utils';
-import { EARTHLY_BRANCHES, HEAVENLY_STEMS, KE_MAP, type Wuxing } from '../../../../systems/ganzhi-foundation';
+import { formatQimenXunHead, resolveCenterPalaceTarget } from '../../../../systems/qimen/layout';
+import { getQimenStemHarm, isQimenGateHarm, QIMEN_PALACE_ELEMENTS } from '../../../../systems/qimen/palace';
+import { LUOSHU_DIR_BY_EARTH, LUOSHU_GRID_ORDER, starTimeliness } from '../../../../systems/xuankong/rules';
 import { DetailList, DetailSections, PalaceGrid, TagList } from '../shared/BoardLayout';
 import { BoardHeader, BoardMetaGrid, BoardMiniCardGrid } from '../shared/BoardShell';
 import { BoardModalTrigger, MobileDetailSheet, useDetailSelection, TermChipsBar } from '../shared/BoardPrimitives';
 import { readFields, recordLabels, formatAge, formatGanzhi, joinText, asArray, asNumber, asRecord, asString, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
 import { TraditionalBoardShell } from './TraditionalBoardShell';
 
-const order = [4, 9, 2, 3, 5, 7, 8, 1, 6] as const;
-const symbols = ['', '☵', '☷', '☳', '☴', '☯', '☰', '☱', '☶', '☲'];
-const directions = ['', '北', '西南', '东', '东南', '中', '西北', '西', '东北', '南'];
-const palaceElements: Wuxing[] = ['土', '水', '土', '木', '木', '土', '金', '金', '土', '火'];
-const doorElements: Partial<Record<string, Wuxing>> = { 休门: '水', 生门: '土', 伤门: '木', 杜门: '木', 景门: '火', 死门: '土', 惊门: '金', 开门: '金' };
-const punishment: Partial<Record<string, number>> = { 戊: 3, 己: 2, 庚: 8, 辛: 9, 壬: 4, 癸: 4 };
-const tomb: Partial<Record<string, number>> = { 乙: 2, 丙: 6, 丁: 8, 戊: 6, 己: 4, 庚: 2, 辛: 8, 壬: 4, 癸: 4 };
+const PALACE_SYMBOLS = ['', '☵', '☷', '☳', '☴', '☯', '☰', '☱', '☶', '☲'];
 const harmStyles = { 刑墓: 'text-sky-600', 击刑: 'text-purple-600', 入墓: 'text-orange-600', 门迫: 'text-destructive', '': '' };
 const cellRow = 'flex min-w-0 flex-wrap items-center justify-between gap-x-1';
-
-function stemStatus(stem: string, gong: number): keyof typeof harmStyles {
-  const xing = punishment[stem] === gong;
-  const mu = tomb[stem] === gong;
-  return xing && mu ? '刑墓' : xing ? '击刑' : mu ? '入墓' : '';
-}
 
 function indexed<T, K extends number | string>(items: readonly T[], key: (item: T) => K | undefined) {
   return new Map(items.flatMap((item) => {
@@ -39,7 +29,7 @@ function LuoshuGrid<T>({ palaces, initial, label, detailLabel, cell, detail }: {
   const current = palaces.get(active);
   return <>
     <PalaceGrid className="qm-grid mx-auto grid w-full max-w-[560px] grid-cols-3 gap-1.5" aria-label={label}
-      slots={order} slotKey={(gong) => gong} active={active} onSelect={select} describe={(gong) => {
+      slots={LUOSHU_GRID_ORDER} slotKey={(gong) => gong} active={active} onSelect={select} describe={(gong) => {
         const item = palaces.get(gong);
         const view = item === undefined ? { content: `${gong}宫` } : cell(item, gong);
         return { disabled: item === undefined, content: view.content, className: cn(
@@ -60,19 +50,18 @@ function readQimenPalace(raw: UnknownRecord, gong: number, voids: Set<number | u
   const companionStar = asString(heaven?.companionStar);
   const god = asString(asRecord(raw.shenPan)?.god);
   const door = asString(asRecord(raw.renPan)?.door);
-  const doorElement = door ? doorElements[door] : undefined;
   const stem = asString(heaven?.stem) ?? '';
   const companion = asString(heaven?.companionStem) ?? '';
-  return { gong, name: asString(raw.name) ?? `${gong}宫`, direction: asString(raw.direction) ?? directions[gong],
-    element: asString(raw.element) ?? palaceElements[gong], star, companionStar, god, door, stem, companion,
+  return { gong, name: asString(raw.name) ?? `${gong}宫`, direction: asString(raw.direction) ?? LUOSHU_DIR_BY_EARTH[gong],
+    element: asString(raw.element) ?? QIMEN_PALACE_ELEMENTS[gong], star, companionStar, god, door, stem, companion,
     earth: asString(asRecord(raw.diPan)?.stem), hidden: asString(asRecord(raw.anGan)?.stem),
     void: voids.has(gong), horse: horse === gong, fu: Boolean(fu && (star === fu || companionStar === fu || god === '值符')),
-    shi: Boolean(shi && shi === door), gateHarm: Boolean(doorElement && KE_MAP[doorElement] === palaceElements[gong]),
-    harm: stemStatus(stem, gong), companionHarm: stemStatus(companion, gong) };
+    shi: Boolean(shi && shi === door), gateHarm: isQimenGateHarm(door, gong),
+    harm: getQimenStemHarm(stem, gong), companionHarm: getQimenStemHarm(companion, gong) };
 }
 type QimenPalace = ReturnType<typeof readQimenPalace>;
 
-function QimenCell({ palace }: { palace: QimenPalace }) {
+function QimenCell({ palace, centerLabel }: { palace: QimenPalace; centerLabel?: string }) {
   const { gong, god, name, star, companionStar, stem, companion, earth, hidden, door, harm, companionHarm } = palace;
   const doorTone = palace.gateHarm || /^(伤门|死门|惊门)$/.test(door ?? '') ? 'text-destructive'
     : /^(休门|生门|开门)$/.test(door ?? '') ? 'text-(--success-text)' : '';
@@ -85,20 +74,11 @@ function QimenCell({ palace }: { palace: QimenPalace }) {
       <b>{[star, companionStar].filter(Boolean).join('/') || '—'}</b>
       <b className={`font-serif ${harmStyles[harm]}`}>{stem || '—'}{companion && <small className={harmStyles[companionHarm]}>/{companion}</small>}</b>
     </div>
-    <div className={cellRow}><strong className={cn(doorTone, palace.shi && 'underline underline-offset-2')}>{door ?? (gong === 5 ? '寄坤二' : '—')}</strong>
+    <div className={cellRow}><strong className={cn(doorTone, palace.shi && 'underline underline-offset-2')}>{door ?? centerLabel ?? '—'}</strong>
       <span>{earth || '—'}{(palace.gateHarm || harm) && <small className={harmStyles[palace.gateHarm ? '门迫' : harm]}> {palace.gateHarm ? '迫' : harm}</small>}</span>
     </div>
-    <small className="text-muted-foreground">{symbols[gong]}{name}</small>
+    <small className="text-muted-foreground">{PALACE_SYMBOLS[gong]}{name}{door && centerLabel && ` · ${centerLabel}`}</small>
   </>;
-}
-
-function xunHead(hour?: string) {
-  const stem = HEAVENLY_STEMS.findIndex((value) => value === hour?.[0]);
-  const branch = EARTHLY_BRANCHES.findIndex((value) => value === hour?.[1]);
-  if (stem < 0 || branch < 0) return undefined;
-  const head = (branch - stem + 12) % 12;
-  const hiding = new Map([[0, '戊'], [10, '己'], [8, '庚'], [6, '辛'], [4, '壬'], [2, '癸']]);
-  return `甲${EARTHLY_BRANCHES[head]}${hiding.get(head) ?? ''}`;
 }
 
 function QimenChart({ data, lifetime }: { data: UnknownRecord; lifetime?: UnknownRecord }) {
@@ -113,8 +93,13 @@ function QimenChart({ data, lifetime }: { data: UnknownRecord; lifetime?: Unknow
   }));
   if (!palaces.size) return null;
   const initial = [...palaces.values()].find(({ fu: isFu }) => isFu)?.gong ?? palaces.keys().next().value ?? 5;
-  const xun = asString(time?.xunShou) ?? asString(data.xunShou) ?? xunHead(asString(ganzhi?.hour));
+  const xun = asString(time?.xunShou) ?? asString(data.xunShou) ?? formatQimenXunHead(asString(ganzhi?.hour));
   const ju = asString(time?.juMethod) ?? asString(data.juMethod);
+  const panMethod = asString(data.panMethod) ?? asString(data.method);
+  const centerRule = data.centerPalace === 'yang-gen8-yin-kun2' ? data.centerPalace : undefined;
+  const centerLabel = panMethod === 'feipan'
+    ? data.feipanMode === 'all-fly' ? '九宫全飞' : '九星飞布'
+    : resolveCenterPalaceTarget(data.isYangDun === true, centerRule) === 8 ? '寄艮八' : '寄坤二';
   const methods = new Map([['feipan', '飞盘'], ['zhuanpan', '转盘'], ['zhirun', '置闰'], ['maoshan', '茅山'], ['chaibu', '拆补']]);
   const [classic, patterns, combos] = readFields(data, records, 'classicPatterns', 'patternDetails', 'patternCombos');
   const special = asString(asRecord(data.specialConditions)?.description);
@@ -130,21 +115,23 @@ function QimenChart({ data, lifetime }: { data: UnknownRecord; lifetime?: Unknow
   return <>
     <BoardHeader title={`${data.isYangDun === true ? '阳遁' : '阴遁'}${asNumber(data.juShu) ?? ''}局 · 奇门九宫`}
       subtitle={[asString(time?.solarTerm), asString(time?.epoch), time?.fuTou && `符头${asString(time.fuTou)}`,
-        xun && `旬首${xun}`, methods.get(asString(data.method) ?? ''), methods.get(ju ?? ''),
+        xun && `旬首${xun}`, methods.get(panMethod ?? ''), methods.get(ju ?? ''),
         formatGanzhi(ganzhi)].filter(Boolean).join(' · ')}
       badges={[{ text: fu ? `值符 ${fu}` : '', tone: 'accent' }, { text: shi ? `值使 ${shi}` : '', tone: 'good' },
         { text: voidBranches.length ? `空亡 ${voidBranches.join('')}` : '', tone: 'warn' }, { text: asString(horse?.name) ? `马星 ${asString(horse?.name)}` : '' }]} />
     <LuoshuGrid palaces={palaces} initial={initial} label="奇门遁甲洛书九宫格" detailLabel="奇门宫位详情"
-      cell={(palace) => ({ className: cn(palace.void && 'border-dashed', palace.horse && 'border-primary/50'), content: <QimenCell palace={palace} /> })}
+      cell={(palace, gong) => ({ className: cn(palace.void && 'border-dashed', palace.horse && 'border-primary/50'),
+        content: <QimenCell palace={palace} centerLabel={gong === 5 ? centerLabel : undefined} /> })}
       detail={(palace, gong) => {
         const goodDir = good.find((item) => asNumber(item.gong) === gong);
         const badDir = bad.find((item) => asNumber(item.gong) === gong);
         const terms = [palace.god, palace.star, palace.companionStar, palace.door, palace.fu && '值符', palace.shi && '值使',
           palace.void && '空亡', palace.horse && '驿马', palace.gateHarm && '门迫', palace.harm].filter((value): value is string => Boolean(value) && value !== '—');
         return <>
-          <strong>{symbols[gong]} {palace.name}（{palace.direction || '中央'} · 五行{palace.element || '土'}）</strong>
+          <strong>{PALACE_SYMBOLS[gong]} {palace.name}（{palace.direction || '中央'} · 五行{palace.element || '土'}）</strong>
           <BoardMetaGrid items={[
-            ['八神', palace.god ?? (gong === 5 ? '中五寄坤二' : '—')], ['九星', [palace.star, palace.companionStar].filter(Boolean).join('/') || '—'],
+            ['中五', gong === 5 ? centerLabel : undefined],
+            ['八神', palace.god ?? '—'], ['九星', [palace.star, palace.companionStar].filter(Boolean).join('/') || '—'],
             ['八门', palace.door ?? '—'], ['天盘干', [palace.stem, palace.companion].filter(Boolean).join('/') || '—'],
             ['地盘干', palace.earth ?? '—'], ['暗干', palace.hidden],
             ['十干克应', relations.filter((item) => asNumber(item.gong) === gong).map((item) =>
@@ -192,13 +179,6 @@ const flowFields = [['yearStar', '年'], ['monthStar', '月'], ['dayStar', '日'
 const flowStars = (palace?: UnknownRecord) => flowFields.flatMap(([key, label]) =>
   asNumber(palace?.[key]) === undefined ? [] : [`${label}${asNumber(palace?.[key])}`]).join(' · ');
 
-function starTime(star?: number, yun?: number) {
-  if (!star || !yun) return '';
-  if (star === yun) return '旺';
-  if (star === yun % 9 + 1 || star === (yun + 1) % 9 + 1) return '生';
-  return star === 5 ? '煞' : star === 2 ? '病' : '退';
-}
-
 function FlyingStarsChart({ data, residential = false }: { data: UnknownRecord; residential?: boolean }) {
   const xuankong = residential ? asRecord(data.xuankong) : data;
   const bazhai = asRecord(data.bazhai);
@@ -212,14 +192,17 @@ function FlyingStarsChart({ data, residential = false }: { data: UnknownRecord; 
   const byDirection = indexed(records(comparison?.directions), (item) => asString(item.direction));
   const byStar = indexed(records(records(bazhai?.mingPalaces)[0]?.starPalaces), (item) => asString(item.direction));
   if (!byEarth.size && !(residential && (comparison || person))) return null;
-  const palaces = new Map(order.flatMap((earth) => {
+  const palaces = new Map(LUOSHU_GRID_ORDER.flatMap((earth) => {
+    const dir = LUOSHU_DIR_BY_EARTH[earth];
     const xp = byEarth.get(earth);
-    const bz = byDirection.get(directions[earth]);
-    const star = byStar.get(directions[earth]);
+    const bz = byDirection.get(dir);
+    const star = byStar.get(dir);
     return xp || bz || (residential && earth === 5) ? [[earth, { xp, bz, star }] as const] : [];
   }));
   const period = asRecord(chart?.period);
   const yun = asNumber(period?.yun);
+  const evalYun = asNumber(chart?.evaluationYun) ?? yun;
+  const starTag = (star?: number) => (star && evalYun ? starTimeliness(star, evalYun) : '');
   const sit = asString(chart?.sitMountain) ?? asString(house?.sitMountain);
   const facing = asString(chart?.facingMountain) ?? asString(house?.facingMountain);
   const formation = asString(chart?.formation);
@@ -253,11 +236,11 @@ function FlyingStarsChart({ data, residential = false }: { data: UnknownRecord; 
         const combo = relevant(xp)[0];
         return { className: bz?.mingLuck === '吉' ? 'border-green-600/40' : bz?.mingLuck === '凶' ? 'border-destructive/40' : undefined,
           content: <>
-            <strong>{symbols[earth]} {directions[earth]}·{asString(bz?.gua) ?? asString(xp?.name) ?? ''}{earth}</strong>
+            <strong>{PALACE_SYMBOLS[earth]} {LUOSHU_DIR_BY_EARTH[earth]}·{asString(bz?.gua) ?? asString(xp?.name) ?? ''}{earth}</strong>
             {xp && <><span className={cellRow}>{(['mountain', 'water'] as const).map((field, index) => {
               const value = asNumber(xp[field]);
               return <b key={field} className={index ? 'text-primary-strong' : 'text-(--success-text)'}>
-                {index ? '向' : '山'}{value ?? '—'}<sup>{starTime(value, yun)}</sup></b>;
+                {index ? '向' : '山'}{value ?? '—'}<sup>{starTag(value)}</sup></b>;
             })}</span><span>运{asNumber(xp.period) ?? earth} <small>{flowStars(xp)}</small></span></>}
             {earth === 5 && residential && <strong>命{ming ?? '—'} · 宅{home ?? '—'}</strong>}
             {bz && <small>命{asString(bz.ming)}{asString(bz.mingLuck)} · 宅{asString(bz.house)}{asString(bz.houseLuck)}</small>}
@@ -265,14 +248,14 @@ function FlyingStarsChart({ data, residential = false }: { data: UnknownRecord; 
           </> };
       }}
       detail={({ xp, bz, star }, earth) => <>
-        <strong>{symbols[earth]} {directions[earth]} · 地盘{earth}</strong>
+        <strong>{PALACE_SYMBOLS[earth]} {LUOSHU_DIR_BY_EARTH[earth]} · 地盘{earth}</strong>
         <BoardMetaGrid items={[
           ['宅命合参', earth === 5 && residential ? [ming && `命卦${ming}`, home && `宅卦${home}`, match].filter(Boolean).join(' · ') : undefined],
           ['八宅命卦游年', bz && `${asString(bz.ming) ?? '—'}（${asString(bz.mingLuck) ?? '—'}）`],
           ['八宅宅卦游年', bz && `${asString(bz.house) ?? '—'}（${asString(bz.houseLuck) ?? '—'}）`],
           ['星宫生克', [asString(star?.star), asString(star?.relation)].filter(Boolean).join(' · ')],
-          ['山星（丁星）', xp && `${asNumber(xp.mountain) ?? '—'} ${starTime(asNumber(xp.mountain), yun)}`],
-          ['向星（财星）', xp && `${asNumber(xp.water) ?? '—'} ${starTime(asNumber(xp.water), yun)}`],
+          ['山星（丁星）', xp && `${asNumber(xp.mountain) ?? '—'} ${starTag(asNumber(xp.mountain))}`],
+          ['向星（财星）', xp && `${asNumber(xp.water) ?? '—'} ${starTag(asNumber(xp.water))}`],
           ['运星', xp && String(asNumber(xp.period) ?? earth)], ['流转飞星', flowStars(xp)],
         ]} />
         <TermChipsBar items={[asString(bz?.ming), asString(bz?.house), asString(star?.star)].filter((term) => term !== undefined)} category="风水" />

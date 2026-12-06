@@ -17,7 +17,9 @@ export function evaluateTaiyiSchoolAlgorithms(
       hostClear: host.clear && host.harmonized, guestClear: guest.clear && guest.harmonized,
     }),
     gongwei: () => ({
-      data, threeGates, fiveGenerals, formationText,
+      data,
+      scopeLabel: data.scope === 'year' ? '年' : data.scope === 'month' ? '月' : data.scope === 'day' ? '日' : '时',
+      threeGates, fiveGenerals, formationText,
       roles: threeGates.roles.map((r) => `${r.role}${r.palace}宫临${r.gate ?? '无门'}`).join('、'),
       launch: fiveGenerals.launched ? '发' : '不发', formations: formationText.join('、') || '将目未见所列格局',
       blocked: (fiveGenerals.blockedInCenterPalace ?? []).map((item) => item.role + '入中宫'),

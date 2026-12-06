@@ -3,20 +3,8 @@ import type { LocationEntry } from '../../systems/location';
 import type { SynastryRelationship } from '../../systems/focus-presets';
 import type { InspirationContextMode, InspirationMethod } from '../../web/workspace/inspiration-library-data';
 
-export interface BirthPlaceSelection {
-  displayName: string;
-  provinceId: string;
-  provinceName: string;
-  cityId: string;
-  cityName: string;
-  districtId: string;
-  districtName: string;
-  longitude: number;
-  latitude: number;
-  timezone?: number;
-  timeZoneId?: string;
-  isOverseas?: boolean;
-}
+import type { BirthPlaceSelection } from '../../web/workspace/birth-place-index';
+export type { BirthPlaceSelection };
 
 export interface BirthPlaceModalOptions {
   purpose?: 'birth' | 'observer';

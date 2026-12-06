@@ -1,11 +1,13 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { calculateFortuneShensha } from '../../../../systems/bazi/fortune-shensha';
 import { pillarLabels, pillarPositions } from '../../../../systems/bazi/pillar-labels';
 import { buildPillarFact } from '../../../../systems/bazi/pillars';
+import { resolveBaziRules } from '../../../../systems/defaults';
 import { getYearSixtyCycle } from '../../../../systems/ganzhi-foundation';
 import { BoardTabs, DataTable } from '../shared/BoardLayout';
 import { TermTrigger } from '../shared/BoardPrimitives';
 import { getWuxing } from '../shared/wuxing';
-import { getShenshaTone, groupShenshaByPosition, isPillar, type BaziPillarData } from './bazi-data';
+import { formatYear, getShenshaTone, groupShenshaByPosition, isPillar, toComparablePillar, type BaziPillarData } from './bazi-data';
 import type { BaziFortune } from './BaziFortuneFlow';
 
 interface DisplayColumn {
@@ -62,7 +64,9 @@ function HiddenStems({ column, visibleStems }: { column: DisplayColumn; visibleS
 
 export function BaziPillarsTable({ flow, hideHour }: { flow: BaziFortune; hideHour: boolean }) {
   const [mode, setMode] = useState<'natal' | 'cycle' | 'full'>('full');
-  const { chart, located, activeCycle, annualPillar, selectedCycle, startAge, year, month, months, locatedDay, activeDay, activeHour } = flow;
+  const { chart, located, activeCycle, inChildhood, annualPillar, selectedCycle, startAge,
+    birthFlowYear, cycleStartYears, year, month, months, locatedDay, activeDay, activeHour,
+    earthRule, rules, gender } = flow;
   const fortuneShenshaLayers = located?.shensha?.layers ?? [];
   const shenshaByPos = groupShenshaByPosition(chart.shensha?.entries);
   const displayColumns: DisplayColumn[] = pillarPositions.map((key) => {
@@ -74,44 +78,77 @@ export function BaziPillarsTable({ flow, hideHour }: { flow: BaziFortune; hideHo
   });
   const visibleStems = new Set(displayColumns.filter(({ isUnknown }) => !isUnknown).map(({ pillar }) => pillar.gan));
 
-  if (mode !== 'natal' && flow.hasFortune) {
-    const dmGan = chart.pillars.day?.gan ?? '';
-    const annualGanZhi = year ? getYearSixtyCycle(year) : annualPillar?.ganZhi ?? '';
-    const monthGanZhi = months[month]?.ganZhi ?? located?.month?.ganZhi ?? '';
-    const make = (ganZhi?: string, historical?: BaziPillarData, matches = true) =>
-      ganZhi && historical?.ganZhi === ganZhi && matches ? historical : ganZhi && dmGan ? buildPillarFact(ganZhi, dmGan) : undefined;
-    const sameYear = located?.flowYear === year;
-    const sameDay = locatedDay === activeDay?.key;
-    const cyclePillar = activeCycle?.pillar ?? make(activeCycle?.ganZhi) ?? located?.cycle?.pillar;
-    const yearPillar = make(annualGanZhi, located?.year, sameYear) ?? (isPillar(annualPillar) ? annualPillar : undefined);
-    const monthPillar = make(monthGanZhi, located?.month, sameYear);
-    const dayPillar = make(activeHour?.dayGanZhi ?? activeDay?.ganZhi, located?.day, sameDay) ?? located?.day;
-    const hourPillar = make(activeHour?.ganZhi, located?.hour, sameDay) ?? located?.hour;
-    const fortuneColumns = [
-      { key: 'dayun', label: '大运', pillar: cyclePillar, layers: ['dayun', 'cycle'],
-        caption: activeCycle ? `${startAge + selectedCycle * 10}岁` : undefined },
-      { key: 'liunian', label: '流年', pillar: yearPillar, layers: ['year'],
-        caption: year ? `${year}年` : undefined },
-      { key: 'liuyue', label: '流月', pillar: monthPillar, layers: ['month'],
-        caption: monthPillar && `${monthGanZhi[1] ?? monthPillar.zhi}月` },
-      { key: 'liuri', label: '流日', pillar: dayPillar, layers: ['day'], caption: activeDay?.shortDate },
-      { key: 'liushi', label: '流时', pillar: hourPillar, layers: ['hour'],
-        caption: activeHour?.label ?? (hourPillar && `${hourPillar.zhi}时`) },
-    ];
-    for (const { key, label, pillar, layers, caption } of mode === 'cycle' ? fortuneColumns.slice(0, 1) : fortuneColumns) {
-      if (!pillar?.ganZhi) continue;
-      const layer = fortuneShenshaLayers.find(({ id, ganZhi }) => layers.includes(id) && ganZhi === pillar.ganZhi);
-      displayColumns.push({
-        key, label, caption, pillar,
-        shensha: (layer?.entries ?? []).slice(0, 6).map(({ name }) => name),
-        isFortune: true,
-        isFortuneStart: displayColumns.length === pillarPositions.length,
+  const dmGan = chart.pillars.day?.gan ?? '';
+  const annualGanZhi = year ? getYearSixtyCycle(year) : annualPillar?.ganZhi ?? '';
+  const monthGanZhi = months[month]?.ganZhi ?? located?.month?.ganZhi ?? '';
+  const make = (ganZhi?: string, historical?: BaziPillarData, matches = true) =>
+    ganZhi && historical?.ganZhi === ganZhi && matches ? historical : ganZhi && dmGan ? buildPillarFact(ganZhi, dmGan, false, earthRule) : undefined;
+  const sameYear = located?.flowYear === year;
+  const sameDay = locatedDay === activeDay?.key;
+  const cyclePillar = inChildhood ? undefined : activeCycle?.pillar ?? make(activeCycle?.ganZhi) ?? located?.cycle?.pillar;
+  const yearPillar = make(annualGanZhi, located?.year, sameYear) ?? (isPillar(annualPillar) ? annualPillar : undefined);
+  const monthPillar = make(monthGanZhi, located?.month, sameYear);
+  const dayPillar = make(activeHour?.dayGanZhi ?? activeDay?.ganZhi, located?.day, sameDay) ?? located?.day;
+  const hourPillar = make(activeHour?.ganZhi, located?.hour, sameDay) ?? located?.hour;
+  const cycleStartYear = activeCycle ? (cycleStartYears[selectedCycle] ?? Number(formatYear(activeCycle.startTimestamp))) : undefined;
+  const dayunCaption = activeCycle
+    ? (birthFlowYear !== undefined && cycleStartYear !== undefined
+      ? `${Math.max(1, cycleStartYear - birthFlowYear + 1)}岁`
+      : `${startAge + selectedCycle * 10}岁`)
+    : undefined;
+  const fortuneColumns = [
+    { key: 'dayun', layerId: 'dayun' as const, label: '大运', pillar: cyclePillar, layers: ['dayun', 'cycle'], caption: dayunCaption },
+    { key: 'liunian', layerId: 'year' as const, label: '流年', pillar: yearPillar, layers: ['year'], caption: year ? `${year}年` : undefined },
+    { key: 'liuyue', layerId: 'month' as const, label: '流月', pillar: monthPillar, layers: ['month'], caption: monthPillar && `${monthGanZhi[1] ?? monthPillar.zhi}月` },
+    { key: 'liuri', layerId: 'day' as const, label: '流日', pillar: dayPillar, layers: ['day'], caption: activeDay?.shortDate },
+    { key: 'liushi', layerId: 'hour' as const, label: '流时', pillar: hourPillar, layers: ['hour'], caption: activeHour?.label ?? (hourPillar && `${hourPillar.zhi}时`) },
+  ];
+  const visibleFortuneColumns = mode === 'natal' || !flow.hasFortune
+    ? []
+    : (mode === 'cycle' ? fortuneColumns.slice(0, 1) : fortuneColumns).filter((col) => Boolean(col.pillar?.ganZhi));
+
+  const computedFortuneShensha = useMemo(() => {
+    if (!visibleFortuneColumns.length) return new Map<string, string[]>();
+    try {
+      const natalPillars = {
+        year: toComparablePillar(chart.pillars.year),
+        month: toComparablePillar(chart.pillars.month),
+        day: toComparablePillar(chart.pillars.day),
+        hour: toComparablePillar(chart.pillars.hour),
+      };
+      const layers = visibleFortuneColumns.map(({ layerId, pillar }) => ({
+        id: layerId,
+        pillar: toComparablePillar(pillar!),
+      }));
+      const resolved = rules ? resolveBaziRules(rules) : undefined;
+      const result = calculateFortuneShensha(natalPillars, layers, gender, {
+        ...(resolved ?? {}),
+        ...(earthRule ? { earthRule } : {}),
       });
+      return new Map(result.layers.map((layer) => [`${layer.id}:${layer.ganZhi}`, layer.entries.map(({ name }) => name)]));
+    } catch {
+      return new Map<string, string[]>();
     }
+  }, [chart.pillars, visibleFortuneColumns, rules, gender, earthRule]);
+
+  for (const { key, layerId, label, pillar, layers, caption } of visibleFortuneColumns) {
+    if (!pillar?.ganZhi) continue;
+    const computed = computedFortuneShensha.get(`${layerId}:${pillar.ganZhi}`);
+    const fallback = fortuneShenshaLayers.find(({ id, ganZhi }) => layers.includes(id) && ganZhi === pillar.ganZhi)?.entries?.map(({ name }) => name) ?? [];
+    displayColumns.push({
+      key, label, caption, pillar,
+      shensha: computed ?? fallback,
+      isFortune: true,
+      isFortuneStart: displayColumns.length === pillarPositions.length,
+    });
   }
 
   const hasExtra = displayColumns.length > pillarPositions.length;
   const dayVoid = new Set(chart.pillars.day.voidBranches ?? []);
+  const hasYearVoidMode = rules?.kongWangMode === 'day-and-year'
+    || (chart.shensha?.entries ?? []).some((entry) => entry.name === '空亡' && entry.basis?.some((b) => b.pillar === 'year'));
+  const yearVoid = hasYearVoidMode ? new Set(chart.pillars.year.voidBranches ?? []) : new Set<string>();
+  const globalShensha = !hideHour ? (chart.shensha?.global ?? []) : [];
   const rows: Array<{ label: string; cell: (column: DisplayColumn) => ReactNode }> = [
     { label: '命式', cell: (column) => <PillarValue column={column} /> },
     { label: '藏干', cell: (column) => <HiddenStems column={column} visibleStems={visibleStems} /> },
@@ -125,6 +162,9 @@ export function BaziPillarsTable({ flow, hideHour }: { flow: BaziFortune; hideHo
       <BaziTerm label={column.isUnknown ? '—' : column.pillar.voidBranches?.join('') || '无'} query="旬空" className="bazi-meta-btn text-xs text-content-secondary" />
       {!column.isUnknown && !column.isDay && dayVoid.has(column.pillar.zhi) && (
         <span className="bazi-void-hit-badge block rounded bg-ring-soft text-[10px] font-bold text-primary-strong" title={`${column.label}地支${column.pillar.zhi}落入日柱旬空`}>日空</span>
+      )}
+      {!column.isUnknown && column.key !== 'year' && yearVoid.has(column.pillar.zhi) && (
+        <span className="bazi-void-hit-badge block rounded bg-ring-soft text-[10px] font-bold text-primary-strong" title={`${column.label}地支${column.pillar.zhi}落入年柱旬空`}>年空</span>
       )}
     </> },
     { label: '神煞', cell: (column) => column.shensha.length ? (
@@ -156,5 +196,14 @@ export function BaziPillarsTable({ flow, hideHour }: { flow: BaziFortune; hideHo
           })),
         ]} />
     </div>
+    {globalShensha.length > 0 && (
+      <div className="bazi-global-shensha mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+        <span className="text-muted-foreground">整局神煞：</span>
+        {globalShensha.map((item, index) => (
+          <BaziTerm key={`${item.name}-${index}`} label={item.name}
+            className={`bazi-shensha-tag ${getShenshaTone(item.name)} wb-badge`} />
+        ))}
+      </div>
+    )}
   </>;
 }

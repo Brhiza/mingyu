@@ -1,3 +1,4 @@
+import { inputError } from '../../core/domain-error-base';
 import tables from './foundation-data.json';
 import { createUtcTimestamp, shiftUtcTimestampByTimezone } from '../shared/civil-time';
 import { birthTimezoneMinutes, civilShichenHours, resolveBirthCivilDay, resolveBirthClock } from '../birth-time';
@@ -8,11 +9,11 @@ export { bazhaiPalaces } from './palaces';
 
 const guaNumbers: Record<number, string> = tables.guaNumbers;
 export const guaGroup = (gua: string) => {
-  if (!trigrams.includes(gua)) throw new Error('命卦须为八卦之一。');
+  if (!trigrams.includes(gua)) throw inputError('命卦须为八卦之一。', 'person');
   return '坎离震巽'.includes(gua) ? '东四' as const : '西四' as const;
 };
 export function mingGuaForYear(year: number, gender: 'male' | 'female') {
-  if (!Number.isSafeInteger(year) || year < 0 || year > 9999 || !['male', 'female'].includes(gender)) throw new Error('命卦需要有效年份和性别。');
+  if (!Number.isSafeInteger(year) || year < 0 || year > 9999 || !['male', 'female'].includes(gender)) throw inputError('命卦需要有效年份和性别。', 'person');
   const raw = ((gender === 'male' ? 11 - year % 9 : 4 + year % 9) - 1 + 9) % 9 + 1;
   const number = raw === 5 ? gender === 'male' ? 2 : 8 : raw;
   const gua = guaNumbers[number];
@@ -39,10 +40,10 @@ export function compareMingHouse(mingGua: string, sitMountain: string) {
 
 /** 命卦以立春为界；仅知道出生年或当地日期时保留所有年界候选。 */
 export function birthYearCandidates(input: { year: number; month?: number; day?: number; clock?: { hour: number; minute: number; second: number } | { kind: 'shichen'; index: number }; timezone?: number; timeZoneId?: string; applyChinaDst?: boolean }) {
-  if (!Number.isInteger(input.year) || input.year < 1900 || input.year > 2100) throw new Error('出生年份须在 1900 至 2100 之间。');
-  if ((input.month === undefined) !== (input.day === undefined) || (input.clock && input.month === undefined)) throw new Error('出生月日须同时提供，出生时刻须提供完整日期。');
+  if (!Number.isInteger(input.year) || input.year < 1900 || input.year > 2100) throw inputError('出生年份须在 1900 至 2100 之间。', 'person.birth.year');
+  if ((input.month === undefined) !== (input.day === undefined) || (input.clock && input.month === undefined)) throw inputError('出生月日须同时提供，出生时刻须提供完整日期。', 'person.birth');
   if (input.month === undefined || input.day === undefined) {
-    if (input.timezone !== undefined || input.timeZoneId !== undefined || input.applyChinaDst) throw new Error('仅有年份时不接受时区设置。');
+    if (input.timezone !== undefined || input.timeZoneId !== undefined || input.applyChinaDst) throw inputError('仅有年份时不接受时区设置。', 'person.birth');
     return { years: [input.year - 1, input.year], status: '交界双候选' as const, rule: '未提供出生月日，列出立春前后年份候选。' };
   }
   const { utcTimestamp: boundary } = getSolarTermBoundary(input.year, 3);
@@ -51,7 +52,7 @@ export function birthYearCandidates(input: { year: number; month?: number; day?:
     const birth = resolveBirthClock({ year, month, day, ...clock, timezone, timeZoneId, applyChinaDst });
     return { years: [birth.utcTimestamp < boundary ? year - 1 : year], status: '已核定' as const, boundary, rule: '按实际出生瞬时与立春瞬时比较。' };
   }
-  if (!clock && timeZoneId && timezone !== undefined) throw new Error('仅提供出生日期时不能同时按固定偏移筛选 IANA 时区，请提供精确时刻。');
+  if (!clock && timeZoneId && timezone !== undefined) throw inputError('仅提供出生日期时不能同时按固定偏移筛选 IANA 时区，请提供精确时刻。', 'person.birth');
   const { startUtcMs, endUtcMs, civilOffsetAt } = resolveBirthCivilDay({ year, month, day }, input);
   const { startHour, endHour } = civilShichenHours(clock?.index);
   const wallStart = createUtcTimestamp(year, month - 1, day, startHour);
@@ -85,7 +86,29 @@ export function birthYearCandidates(input: { year: number; month?: number; day?:
       start = end;
     }
   }
-  if (!years.size) throw new Error('指定当地日、时辰或时区偏移没有有效候选时刻。');
+  if (!years.size) throw inputError('指定当地日、时辰或时区偏移没有有效候选时刻。', 'person.birth');
   return { years: [...years], status: years.size > 1 ? '交界双候选' as const : '已核定' as const, boundary,
     rule: `按当地公历${clock ? '时辰' : '日'}与立春瞬时比较；跨立春时保留两种候选。` };
+}
+
+/** 提取命宅八方对照中的核心吉凶星（优先进生气/绝命），供经典择取复用。 */
+export function selectBazhaiFocusStars(
+  comparisons: ReadonlyArray<{
+    match?: string;
+    directions: ReadonlyArray<{ ming: string; house: string; mingLuck?: string; houseLuck?: string }>;
+  }>,
+  options: { includeMismatchPair?: boolean; limit: number; fallback: readonly string[] },
+): string[] {
+  const out: string[] = [];
+  for (const comp of comparisons) {
+    for (const dir of comp.directions) {
+      if (dir.ming === '生气' || dir.house === '生气' || dir.ming === '绝命' || dir.house === '绝命') {
+        out.push(dir.ming, dir.house);
+      } else if (options.includeMismatchPair && comp.match !== '同组' && dir.mingLuck !== dir.houseLuck && out.length < 6) {
+        out.push(dir.ming, dir.house);
+      }
+    }
+  }
+  if (!out.length) out.push(...options.fallback);
+  return [...new Set(out)].slice(0, options.limit);
 }

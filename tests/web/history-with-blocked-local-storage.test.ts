@@ -7,7 +7,7 @@ import { calculate } from '../../src/core';
 
 import { deleteDivinationRecord, saveDivinationRecord } from '../../src/web/workspace/cases-store';
 import { buildLocalDataBackupAsync } from '../../src/web/workspace/data-backup';
-import { DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/history-codec';
+import { DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/case-codec';
 import { HISTORY_META_STORE, HISTORY_RESULT_STORE } from '../../src/web/workspace/history-db';
 
 function setGlobal(t: TestContext, name: string, value: unknown) {

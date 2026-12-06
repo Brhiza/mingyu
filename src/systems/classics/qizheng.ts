@@ -11,7 +11,6 @@ export type QizhengStarClassic = {
 const starsByName = data as Record<string, QizhengStarClassic>;
 const named = Object.entries(starsByName);
 const aliases: Record<string, string> = qizhengAliases;
-export const QIZHENG_STAR_CLASSICS = structuredClone(starsByName);
 const classic = createClassicMatcher('qizheng');
 
 export function getQizhengStarClassic(star: string): QizhengStarClassic | undefined {

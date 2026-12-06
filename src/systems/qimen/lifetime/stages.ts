@@ -1,8 +1,10 @@
+import { inputError } from '../../../core/domain-error-base';
 import config from '../data/lifetime-stages.json';
 import { fillText } from '../rule-text';
 import { evaluateQimenStagePalaceFacts } from './palace-facts';
-import { LunarYear, SolarTerm } from 'tyme4ts';
+import { LunarYear, SolarDay, SolarTerm } from 'tyme4ts';
 import { createUtcTimestamp, getCivilDateTimeAtFixedOffset, getHistoricalTimezoneOffsetAt, resolveCivilTime, type CivilDateTimeParts } from '../../shared/civil-time';
+import { parseIsoTimestamp } from '../../shared/resolved-instant';
 import { getDunJiaStem } from '../layout';
 import { branchPalaces, hasTianPanStar } from '../palace';
 import type { QimenData } from '../types';
@@ -28,10 +30,18 @@ export interface LifetimeStage {
   constraintFacts: string[];
   limitations: string[];
 }
+
+export function getQimenLifetimeStageInterval(stage: LifetimeStage) {
+  if ('startDateTime' in stage && typeof stage.startDateTime === 'string' &&
+      'endDateTimeExclusive' in stage && typeof stage.endDateTimeExclusive === 'string') {
+    return { start: parseIsoTimestamp(stage.startDateTime), end: parseIsoTimestamp(stage.endDateTimeExclusive) };
+  }
+}
+
 export function isQimenLifetimeStageActive(stage: LifetimeStage, instant: number, date: string): boolean {
-  return 'startDateTime' in stage && typeof stage.startDateTime === 'string' &&
-    'endDateTimeExclusive' in stage && typeof stage.endDateTimeExclusive === 'string'
-    ? Date.parse(stage.startDateTime) <= instant && instant < Date.parse(stage.endDateTimeExclusive)
+  const interval = getQimenLifetimeStageInterval(stage);
+  return interval
+    ? interval.start <= instant && instant < interval.end
     : stage.calendarStart <= date && date <= stage.calendarEnd;
 }
 
@@ -70,34 +80,48 @@ function dayBefore(date: string) {
   const prior = new Date(createUtcTimestamp(year, month - 1, day) - 86_400_000);
   return dateString(prior.getUTCFullYear(), prior.getUTCMonth() + 1, prior.getUTCDate());
 }
-function anchor(input: StageInput): CivilDateTimeParts {
+function lunarNewYearDate(year: number): string {
+  if (year < 1 || year > 9999) throw new RangeError('阶段日期超出支持的公历年份。');
+  const first = LunarYear.fromYear(year).getFirstMonth().getFirstDay().getSolarDay();
+  return dateString(first.getYear(), first.getMonth(), first.getDay());
+}
+function lichunInstant(year: number): Date {
+  if (year < 1 || year > 9999) throw new RangeError('阶段日期超出支持的公历年份。');
+  const term = SolarTerm.fromName(year, '立春').getJulianDay().getSolarTime();
+  return new Date(createUtcTimestamp(term.getYear(), term.getMonth() - 1, term.getDay(), term.getHour() - 8, term.getMinute(), term.getSecond()));
+}
+function lichunDate(year: number, input: StageInput): string {
+  const instant = lichunInstant(year);
+  const offset = input.timeZoneId ? getHistoricalTimezoneOffsetAt(instant, input.timeZoneId) : input.timezone ?? 8;
+  const local = getCivilDateTimeAtFixedOffset(instant, offset);
+  return dateString(local.year, local.month, local.day);
+}
+function buildStageBoundaryResolver(input: StageInput): (years: number) => string {
   const birth = input.birthCivilDate;
   // Validate the civil time and disambiguate IANA transitions even when only the date is used.
-  resolveCivilTime({ ...birth, timeZoneId: input.clockStandard === 'true-solar' ? undefined : input.timeZoneId, timezone: input.timezone ?? (input.timeZoneId && input.clockStandard !== 'true-solar' ? undefined : 8) });
+  const resolved = resolveCivilTime({ ...birth, timeZoneId: input.clockStandard === 'true-solar' ? undefined : input.timeZoneId, timezone: input.timezone ?? (input.timeZoneId && input.clockStandard !== 'true-solar' ? undefined : 8) });
   if (input.policy.anchorRule === 'lunarNewYear') {
-    const first = LunarYear.fromYear(birth.year).getFirstMonth().getFirstDay().getSolarDay();
-    return { ...birth, year: first.getYear(), month: first.getMonth(), day: first.getDay() };
+    const baseLunarYear = SolarDay.fromYmd(birth.year, birth.month, birth.day).getLunarDay().getYear();
+    return (years) => lunarNewYearDate(baseLunarYear + years);
   }
   if (input.policy.anchorRule === 'solarTermBoundary') {
-    const term = SolarTerm.fromName(birth.year, '立春').getJulianDay().getSolarTime();
-    const instant = new Date(createUtcTimestamp(term.getYear(), term.getMonth() - 1, term.getDay(), term.getHour() - 8, term.getMinute(), term.getSecond()));
-    const offset = input.timeZoneId ? getHistoricalTimezoneOffsetAt(instant, input.timeZoneId) : input.timezone ?? 8;
-    const local = getCivilDateTimeAtFixedOffset(instant, offset);
-    return { ...birth, year: local.year, month: local.month, day: local.day };
+    const birthLichunInstant = lichunInstant(birth.year);
+    const baseLichunYear = resolved.utcTimestamp < birthLichunInstant.getTime() ? birth.year - 1 : birth.year;
+    return (years) => lichunDate(baseLichunYear + years, input);
   }
-  return birth;
+  return (years) => anniversary(birth, years);
 }
 /** 根据出生日期与选定口径生成阶段卡，日期范围两端均包含。 */
 export function buildLifetimeStages(chart: QimenData, input: StageInput): LifetimeStage[] {
   const { policy } = input;
-  if (!['pillarFourLimits', 'palaceWalk', 'fushiAlternating'].includes(policy.model)) throw new Error('未知终身局分运模型。');
-  if (policy.anchorRule && !['birthInstant', 'solarTermBoundary', 'lunarNewYear'].includes(policy.anchorRule)) throw new Error('未知阶段日期锚点。');
-  if (policy.ageSystem && !['fullYears', 'nominalAge'].includes(policy.ageSystem)) throw new Error('未知年龄口径。');
-  if (policy.yearsPerStage !== undefined && policy.model !== 'palaceWalk') throw new Error('仅九宫巡行支持设置每阶段年数。');
-  if (policy.model === 'palaceWalk' && !input.gender) throw new Error('九宫巡行顺逆须指定性别取法。');
+  if (!['pillarFourLimits', 'palaceWalk', 'fushiAlternating'].includes(policy.model)) throw inputError('未知终身局分运模型。', 'stagePolicy.model');
+  if (policy.anchorRule && !['birthInstant', 'solarTermBoundary', 'lunarNewYear'].includes(policy.anchorRule)) throw inputError('未知阶段日期锚点。', 'stagePolicy.anchorRule');
+  if (policy.ageSystem && !['fullYears', 'nominalAge'].includes(policy.ageSystem)) throw inputError('未知年龄口径。', 'stagePolicy.ageSystem');
+  if (policy.yearsPerStage !== undefined && policy.model !== 'palaceWalk') throw inputError('仅九宫巡行支持设置每阶段年数。', 'stagePolicy.yearsPerStage');
+  if (policy.model === 'palaceWalk' && !input.gender) throw inputError('九宫巡行顺逆须指定性别取法。', 'gender');
   const span = policy.yearsPerStage ?? 10;
-  if (policy.model === 'palaceWalk' && (!Number.isInteger(span) || span < 1 || span > 100)) throw new Error('九宫巡行每阶段年数须为 1 至 100 的整数。');
-  const base = anchor(input), offset = policy.ageSystem === 'nominalAge' ? 1 : 0;
+  if (policy.model === 'palaceWalk' && (!Number.isInteger(span) || span < 1 || span > 100)) throw inputError('九宫巡行每阶段年数须为 1 至 100 的整数。', 'stagePolicy.yearsPerStage');
+  const resolveBoundary = buildStageBoundaryResolver(input), offset = policy.ageSystem === 'nominalAge' ? 1 : 0;
   const name = (n: number) => chart.jiuGongGe.find((p) => p.gong === n)?.name ?? `${n}宫`;
   const definitions = [];
   if (policy.model === 'pillarFourLimits') {
@@ -144,7 +168,7 @@ export function buildLifetimeStages(chart: QimenData, input: StageInput): Lifeti
   return definitions.map((definition, stageIndex) => {
     const facts = evaluateQimenStagePalaceFacts(chart, definition.palaces);
     return { stageIndex, title: definition.title, ageStart: definition.start + offset, ageEnd: definition.end + offset,
-      calendarStart: anniversary(base, definition.start), calendarEnd: dayBefore(anniversary(base, definition.end + 1)),
+      calendarStart: resolveBoundary(definition.start), calendarEnd: dayBefore(resolveBoundary(definition.end + 1)),
       dominantPalaces: definition.palaces.map((p) => ({ palace: p, name: name(p) })), associatedMarkers: definition.markers, stageTheme: definition.theme,
       ...facts, limitations: [config.limitations[policy.model]] };
   });

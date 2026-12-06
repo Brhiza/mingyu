@@ -38,7 +38,7 @@ export function buildDimensions(
     const { label, summary, tip } = copy[id];
     return {
       id, label, score: calcDimScore(id),
-      fallbackSummary: (score: number) => summary[score >= 78 ? 0 : score >= 63 ? 1 : 2],
+      fallbackSummary: (score: number) => summary[score >= 78 ? 0 : score >= 62 ? 1 : 2],
       fallbackTip: id === 'health' ? solarTermCare || tip : tip,
     };
   });

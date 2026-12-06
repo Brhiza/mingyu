@@ -80,7 +80,7 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
     function updateMode(mode: PersonInputMode) {
       const current = personRef.current;
       commitPerson(mode === 'pillars' ? current : {
-        ...current, calendar: mode, dateType: mode, reverseSource: null,
+        ...current, calendar: mode, reverseSource: null,
         ...(mode === 'solar' && { isLeapMonth: false }),
       }, mode);
     }
@@ -140,7 +140,7 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
         {inputMode === 'pillars' ? <BaziReversePanel key={form.personRevision} source={person.reverseSource}
           onInvalidate={() => { if (personRef.current.reverseSource) patch({ reverseSource: null }); }}
           onSelect={({ source, ...birth }) => patch({
-            ...birth, calendar: 'solar', dateType: 'solar', isLeapMonth: false, reverseSource: source,
+            ...birth, calendar: 'solar', isLeapMonth: false, reverseSource: source,
           })} />
           : <>
             {form.isLunar && <div className="workspace-ui-form-row">

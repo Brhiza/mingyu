@@ -1,4 +1,4 @@
-import tables from './xuankong/data/location.json';
+import tables from './data/location.json';
 import chinaLocationsData from '../data/locations-cn.json' with { type: 'json' };
 
 export type LocationLevel = 'province' | 'city' | 'district' | 'overseas';

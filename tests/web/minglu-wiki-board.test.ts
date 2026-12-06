@@ -5,6 +5,8 @@ import { calculate } from '../../src/core';
 import { buildPersonalChartPayload } from '../../src/web/workspace/chart-payloads';
 import { createDefaultPersonalCase } from '../../src/web/workspace/cases-store';
 import { applyGlobalRulesToPayload, DEFAULT_GLOBAL_RULES, saveGlobalRules } from '../../src/web/web-settings';
+import { calculateResult } from '../../src/app/components/result/calculate-result';
+import { createResultState } from '../../src/app/components/result/result-state';
 import { loadBrowserStyles, renderBoard } from './render-board';
 
 const birth = { year: 1990, month: 5, day: 15, timezone: 8 };
@@ -134,4 +136,60 @@ test('命录网页默认全算，按缺少地点策略构造载荷并合并全�
     astroOptions: { houseSystem: 'whole_sign' },
     qizhengOptions: { nodeModel: 'mean' },
   });
+});
+
+test('applyGlobalRulesToPayload 与 calculateResult 对六壬日出日落及星盘/七政范围重算生效', async (t) => {
+  const settings = structuredClone(DEFAULT_GLOBAL_RULES);
+  const store = new Map<string, string>();
+  const storage = {
+    get length() { return store.size; },
+    getItem: (k: string) => store.get(k) ?? null,
+    key: (i: number) => [...store.keys()][i] ?? null,
+    setItem: (k: string, v: string) => { store.set(k, v); },
+    removeItem: (k: string) => { store.delete(k); },
+    clear: () => { store.clear(); },
+  } as unknown as Storage;
+  const prevStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
+  t.after(() => {
+    if (prevStorage) Object.defineProperty(globalThis, 'localStorage', prevStorage);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+  });
+
+  // 默认全局规则下，表单直选 sunrise-sunset 也应补全默认经纬度
+  saveGlobalRules(settings);
+  const lrPayload = applyGlobalRulesToPayload('liuren', { liuren: { dayNightMode: 'sunrise-sunset' } }, false) as {
+    liuren?: Record<string, unknown>;
+  };
+  assert.equal(lrPayload.liuren?.latitude, settings.time.defaultPlaceLatitude);
+  assert.equal(lrPayload.liuren?.longitude, settings.time.defaultPlaceLongitude);
+
+  // calculateResult 对 astrolabe-range / qizheng-range 重算时透传全局规则与 includeClassics
+  settings.astro.houseSystem = 'whole_sign';
+  settings.qizheng.nodeModel = 'mean';
+  saveGlobalRules(settings);
+  const state = createResultState();
+  state.includeClassics = true;
+  const controller = new AbortController();
+
+  const astroInitial = {
+    question: '比较范围盘',
+    birth: { year: 1990, month: 5, day: 15, hour: 10, minute: 30, second: 0, latitude: 39.928, longitude: 116.416, timezone: 8 },
+    range: { start: '1990-05-15T02:30:00Z', end: '1990-05-15T02:30:01Z' },
+  };
+  const astroCalc = await calculateResult(state, {
+    mode: 'divination', activeMethod: 'astrolabe-range', domainHint: 'personal-chart', featureId: 'range',
+    entryId: 'r1', url: '/result/astrolabe-range', initialPayload: astroInitial,
+  }, '比较范围盘', controller.signal);
+  assert.deepEqual(astroCalc.payload.options, { houseSystem: 'whole_sign' });
+  assert.deepEqual(astroCalc.payload.prompt, { includeClassics: true });
+  const astroBranches = (astroCalc.result.data as { branches: Array<{ first: { basis: { houseSystem: string } } }> }).branches;
+  assert.equal(astroBranches[0]?.first.basis.houseSystem, 'whole_sign');
+
+  const qzCalc = await calculateResult(state, {
+    mode: 'divination', activeMethod: 'qizheng-range', domainHint: 'personal-chart', featureId: 'range',
+    entryId: 'r2', url: '/result/qizheng-range', initialPayload: astroInitial,
+  }, '比较范围盘', controller.signal);
+  assert.deepEqual(qzCalc.payload.options, { nodeModel: 'mean' });
+  assert.deepEqual(qzCalc.payload.prompt, { includeClassics: true });
 });

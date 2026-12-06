@@ -4,7 +4,6 @@ import type { PersonalCase } from '../../web/workspace/cases-store';
 import {
   buildFortuneCacheKey,
   getCachedFortuneResult,
-  getLegacyFortuneCacheKeys,
   loadFortuneDataOnly,
   readCachedHomeFortunePreview,
   type HomeFortunePreview,
@@ -24,10 +23,9 @@ export function useHomeFortunePreview(activeCase: PersonalCase | null, enabled =
     [year, month, day, selectedCase],
   );
   const cacheKey = enabled ? buildFortuneCacheKey(params) : null;
-  const legacyKeys = React.useMemo(() => getLegacyFortuneCacheKeys(params), [params, cacheKey]);
 
   const [preview, setPreview] = React.useState<HomeFortunePreview | null>(() =>
-    cacheKey ? readCachedHomeFortunePreview(cacheKey, legacyKeys) : null,
+    cacheKey ? readCachedHomeFortunePreview(cacheKey) : null,
   );
 
   React.useEffect(() => {
@@ -37,7 +35,7 @@ export function useHomeFortunePreview(activeCase: PersonalCase | null, enabled =
       setPreview(full.preview);
       return;
     }
-    setPreview(readCachedHomeFortunePreview(cacheKey, legacyKeys));
+    setPreview(readCachedHomeFortunePreview(cacheKey));
 
     let cancelled = false;
     let cancelScheduled: (() => void) | undefined;
@@ -60,7 +58,7 @@ export function useHomeFortunePreview(activeCase: PersonalCase | null, enabled =
       cancelled = true;
       cancelScheduled?.();
     };
-  }, [cacheKey, legacyKeys, params]);
+  }, [cacheKey, params]);
 
   return enabled ? preview : null;
 }

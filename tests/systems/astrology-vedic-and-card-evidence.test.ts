@@ -154,7 +154,7 @@ test('七政中国夏令时用民用钟表判神煞子初及小限生日', async
   assert.equal(late.basis.timezone, 8);
   assert.equal(late.basis.civilTimezone, 9);
   assert.equal(late.shensha.basis.dayGanZhi, '辛未');
-  assert.equal(late.shensha.stars.find(({ name }: { name: string }) => name === '天乙贵人').value, '寅午');
+  assert.equal(late.shensha.stars.find(({ name }: { name: string }) => name === '玉堂贵人').value, '未');
   const minorAt = async (at: string) => (await calculate('qizheng', { question, birth: { ...shanghai, month: 6 },
     gender: 'male', flow: { kind: 'instant', at } })).data.timeLords.currentMinorLimit;
   assert.equal((await minorAt('2025-06-15T06:29:59Z')).completedAge, 34);
@@ -246,7 +246,7 @@ test('宿曜闰二月十六三条路径共用有效三月', async () => {
   assert.equal(late.month.lunarMonth, 3);
   assert.equal(late.month.mansion.name, '胃');
   assert.equal(late.day.mansion.name, '房');
-  assert.deepEqual(late.month.ryohan, { startLunarDay: 13, endLunarDay: 29 });
+  assert.deepEqual(late.month.ryohan, { startLunarDay: 16, endLunarDay: 29 });
   assert.equal(late.day.isRyohan, true);
   assert.equal(base.month.lunarMonth, 2);
   assert.equal(base.day.isRyohan, false);

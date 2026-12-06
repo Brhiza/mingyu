@@ -19,7 +19,7 @@ test('百家姓多音姓氏保留原有条目并扩充常见特殊读音', async
     盖: 'gě', 种: 'chóng', 繁: 'pó', 华: 'huà', 燕: 'yān', 员: 'yùn',
     折: 'shé', 任: 'rén', 过: 'guō', 都: 'dū', 句: 'gōu', 黑: 'hè',
     祭: 'zhài', 洗: 'xiǎn', 冼: 'xiǎn', 秘: 'bì', 缪: 'miào', 盛: 'shèng',
-    宿: 'sù', 谌: 'shén、chén',
+    宿: 'sù', 谌: 'shèn、chén',
   };
   for (const [char, reading] of Object.entries(expected)) {
     assert.equal(readings[char], reading, `姓氏「${char}」读音应为 ${reading}`);
@@ -31,7 +31,7 @@ test('百家姓多音姓氏保留原有条目并扩充常见特殊读音', async
     ['繁清', 'pó'],
     ['冼悦', 'xiǎn'],
     ['缪知', 'miào'],
-    ['谌远', 'shén、chén'],
+    ['谌远', 'shèn、chén'],
   ] as const) {
     const result = await calculate('chinese-name', { fullName, question });
     const surnameChar = result.data.analysis.chars[0] as { surnameReading?: string };

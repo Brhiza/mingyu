@@ -59,51 +59,51 @@ const yearly = { ...daily, scope: 'yearly', target: { year: 2026 } } as const;
 const secondBirth = { year: 1995, month: 9, day: 12, clock: { kind: 'exact', hour: 16, minute: 30, second: 0 }, timezone: 8 } as const;
 const thirdBirth = { year: 1992, month: 8, day: 12, clock: { kind: 'unknown' }, timezone: 8 } as const;
 
-// SHA-256 includes the current 半合/拱合 scoring weights. Hash data and summary in field order, and hash the raw prompt separately.
+// SHA-256 includes the current 半合/拱合 scoring weights and 自刑 pillarHits parity. Hash data and summary in field order, and hash the raw prompt separately.
 const fortuneCases = [
   {
     name: '个人日运与 13 时辰', input: daily, timeline: { hours: 13 },
-    data: 'a5b2ff157d69749cc21985f1387e43fb5326c2d472bc385eeb583db1a96fa526',
-    summary: '4418ddb925ed0092fa06d3ad9300406a0b2edfb92c429b135ba5074a32b00ad6',
-    prompt: 'a4c6a7df5f42a09dbfe2c172702b909c57be3f93900e869758f0973cdfc5bd45',
+    data: '8f8e59a80cef0588d0204e553d2a9ea7bdd2bb449a59fa229f2835ff1419010e',
+    summary: '7e5e66f116b1c1ecd1b6b60602ebf32ee46e2a5849caf2bb8f16e1d93bee7968',
+    prompt: '1e4e210440e1723cf9e868deb10815d81c989b7ea102ab937048ca722c36e8a8',
   },
   {
     name: '个人年运与十二流月', input: yearly, timeline: { months: 12 },
-    data: 'e424de049b4a334f6708ba4526b7dea7233dc6136b5a23f175a1adbd5d550067',
-    summary: 'b24f229529dbb27c667a3f9a9ee8d20f9fc6193ebeda63bee3ca9ebd23277d3f',
-    prompt: '1f6c45b9163e59f642960b8238446ba0a7dfaee779ae197ad3e3392eb9ad5f8c',
+    data: '19a9b7d55b1fe6d07c3a72c29537266cc7c513cf0776c90eb6823fde27cbeca3',
+    summary: '6fe0185cbc550a93fa252ace5f8038d1823be798247e79d6b1e47cbef90cdae4',
+    prompt: '176e5f72a650988ef33bc2303af0b8b8d332ea816841e8c1c85dec50edf6a23c',
   },
   {
     name: '第二个个人年运完整详批',
     input: { ...yearly, birth: secondBirth, target: { year: 2024 }, gender: 'male', prompt: { detailMode: 'full', topic: 'career' } },
     timeline: { months: 12 },
-    data: 'fb78b3ef39e9ced8d31770bd4cf1fc1678c4ef9aeed1c8e70369fe4bdfea1e87',
-    summary: '76a44cefd2a58054331937de2321f6b6397cf21cdb36653d2469322eb248e427',
-    prompt: 'f710512e8d595361744c12e78dfe13b5bf9f94e097b55615bbbe65d80832db49',
+    data: '9a19c1577fec6a0717e607d0d15e41804406474f7344909b4a2f1b5c84edca74',
+    summary: '88cc97edfba856e5f813e8246d967fe48a3b56d43b00fe434742847c34092658',
+    prompt: '42a62ada9c90082abba57461399324ecf31795a865342b5d309f71f901633767',
   },
   {
     name: '个人闰年月运与全月逐日',
     input: { ...daily, birth: secondBirth, scope: 'monthly', target: { year: 2024, month: 2 }, prompt: { detailMode: 'full', topic: 'wealth' } },
     timeline: { solarTerms: 2, days: 29 },
-    data: '3425effc690efd7225491687000c7500da0ac3cd97ddf01e77e9d419e8b79089',
-    summary: '35525981558ada82862043c11263090344dc8a5d1bac6b0e44922652a426eada',
-    prompt: 'aa5fb5186d72b82e1b7bd1e1ff7dabbc4371639dd088ad86174fb6145553100b',
+    data: 'cbce7da8e9401eec29cad88fd395ae950e3f7597b8b3af1553975fd642edb185',
+    summary: 'cc2cd7e874d9ae02a7fb49e9e722e4a1022cbf521a17c98673fcfbf4adbf8717',
+    prompt: 'c8a6aa972be1cb15014d670ab0e5fca693dcf951026c50b51d5cd609e48d6bcd',
   },
   {
     name: '未知时辰一月月运与全月逐日',
     input: { ...daily, birth: thirdBirth, scope: 'monthly', target: { year: 2026, month: 1 }, gender: 'male' },
     timeline: { solarTerms: 2, days: 31 },
-    data: 'd139038527245e1bad4fa959956cd42b4236dd13398d5d644336a3dee4ee39e1',
-    summary: '5f0410039612177e2f66f0a671bb98fb1bdfd8c5ee06cf033485bf356bad9d65',
-    prompt: 'b89f804183e9adede8c1f18207a6dec4b2b06c1274e603cf2f2e15de2b054d37',
+    data: 'fa6631a1cbea0732be1d43774d8ce9542f7821cb0b0cddd7fb3d9ed270ec8b7f',
+    summary: '0d64dbdc5c5be552240f7b0d81d9fbab01e6ccfa9e515f0c4f550c7af914d15a',
+    prompt: '2128d8f503c673a34d1c8889d358e7234901ee215ea5f6f4e76d3188d984452b',
   },
   {
     name: '通用年运与十二流月',
     input: { currentTime, scope: 'yearly', target: { year: 2026 }, question: '全年节奏如何？' },
     timeline: { months: 12 },
-    data: '9e753e5047f8dc1619e632c88469021894588266785b657847dad4ef2961b1b5',
+    data: '9605fd1e385e3191655d4d6d44b81a29e8fe42d774a089303488bea1efe7e943',
     summary: '8448fd75dc67864d02cb9f8b5c52b8a538e49a71afd52288da085c63b34b0bf5',
-    prompt: 'c83b8a62680d35c49c6fe16fa334001490424e77f16d6ea7296ea3a83b6f5499',
+    prompt: '45bb2a10ece34d228d46d884dc7e144d4c69be03f5de730e7f2ee8e785ead311',
   },
 ];
 
@@ -145,7 +145,7 @@ const digestCases = [
   ['bazi', { birth: daily.birth, gender: 'male' }, 4, '955480a6e85f162247dcef519ecb236b70976b77af6ec36002800d1e6acef6ab'],
   ['ziwei', { birth: daily.birth, gender: 'male' }, 2, '7464479715e704e42698f6ef4e541b5b17161791c1a9b2254cad4c6596931982'],
   ['qimen', { divinationTime: currentTime }, 3, 'd8898d5d6724de6d64fc10491c0a2cb530e23b64113ee42eb517f73261fb4cb2'],
-  ['liuyao', { liuyao: { method: 'manual', yaos: [7, 8, 9, 7, 8, 6] } }, 4, '7001d9d4d5dafa2b2eb9d1a13d8c32f3c2e015200fc581532e38c6d7840e2ee7'],
+  ['liuyao', { liuyao: { method: 'manual', yaos: [7, 8, 9, 7, 8, 6] } }, 4, '59392da5710a696c70197e3f5c0ad6a8f4e79cc3737d7acdaac0bac2cd09d08b'],
   ['liuren', { divinationTime: currentTime }, 3, '7468f6ea3c9acc93afb56d82feee0df058718b1cca348d77ae5cf2d535396371'],
   ['meihua', { meihua: { method: 'time' } }, 3, 'af7b3ccec1bee86f1bbe1bfa10d85ae98a46b8dd5bde5ca4d90f7aa271b50bad'],
 ] as const;

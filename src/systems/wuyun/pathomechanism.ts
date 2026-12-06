@@ -6,7 +6,7 @@ import { fillTemplate } from '../shared/declarative';
 import tables from './pathomechanism-data.json';
 
 import type { AnnualConformities, AnnualMovement, LiuqiProfile, WuyunElement } from './index';
-import { isKe, isSheng } from './relations';
+import { isKe, isSheng } from '../ganzhi-foundation';
 
 export interface WuyunLiuqiPathomechanismResult {
   /** 年度资料不足以确认实际气候是否为平气。 */
@@ -43,10 +43,11 @@ const yearSupport: Partial<Record<string, string>> = tables.yearSupport;
 export function evaluateWuyunLiuqiPathomechanism(params: {
   annualMovement: AnnualMovement;
   sitian: LiuqiProfile;
+  zaiquan?: LiuqiProfile;
   yearGanZhi: string;
   annualConformities: AnnualConformities;
 }): WuyunLiuqiPathomechanismResult {
-  const { annualMovement, sitian, yearGanZhi, annualConformities } = params;
+  const { annualMovement, sitian, zaiquan, yearGanZhi, annualConformities } = params;
 
   // 《古今医统大全》卷五论纪运：年层条件与交气日时、气候应期分别核对。
   const pingQiConditions: string[] = [];
@@ -63,6 +64,14 @@ export function evaluateWuyunLiuqiPathomechanism(params: {
     if (annualConformities.tongSuihui) pingQiConditions.push('岁运不及而逢同岁会');
     const support = Object.hasOwn(yearSupport, yearGanZhi) && yearSupport[yearGanZhi];
     if (support) pingQiConditions.push(fillTemplate(support, { year: yearGanZhi }));
+    if (zaiquan && isSheng(zaiquan.element, annualMovement.element)) {
+      const sitianRestraint = isKe(sitian.element, annualMovement.element)
+        ? `（上半年${sitian.name}司天克${annualMovement.element}，岁半后在泉资助参考）`
+        : '（岁半后在泉资助参考）';
+      pingQiConditions.push(
+        `${yearGanZhi}${annualMovement.element}运不及，下半年${zaiquan.name}在泉生${annualMovement.element}${sitianRestraint}`,
+      );
+    }
   }
   const names = MOVEMENT_REGIMES[annualMovement.element];
   const movementRegime = `${names[annualMovement.strength === '太过' ? 0 : 1]}之纪`;

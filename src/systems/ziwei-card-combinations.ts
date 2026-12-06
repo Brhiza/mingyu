@@ -1,5 +1,5 @@
 import tables from './data/ziwei-card-combinations.json';
-import type { DrawnZiweiCard, ZiweiCardCombination } from './ziwei-cards';
+import type { DrawnZiweiCard, ZiweiCardCombination } from './ziwei-cards-meta';
 
 type CombinationMeta = Omit<ZiweiCardCombination, 'cards'>;
 type Match = { cards: string[]; name?: string };

@@ -1,4 +1,7 @@
 import almanacModernData from './data/almanac-modern.json';
+import { normalizeDayOfficer } from './calibration';
+import { classifyAstrolabeAspect } from './scoring/astrolabe';
+import { normalizeZiweiPalaceName } from '../ziwei/palace-utils';
 import { pickSeeded } from './seed';
 import type {
   FortuneCalendarContext,
@@ -131,7 +134,7 @@ export function buildModernActionGuide(input: ModernActionGuideInput) {
   if (scope === 'daily') {
     for (const name of calendar.recommends) if (tables.almanacSuitableMap[name]) suitablePool.push(tables.almanacSuitableMap[name]);
     for (const name of calendar.avoids) if (tables.almanacCautionMap[name]) cautionPool.push(tables.almanacCautionMap[name]);
-    add(tables.dutyActionMap[calendar.dayOfficer.replace(/[日值神]/g, '').slice(0, 1)]);
+    add(tables.dutyActionMap[normalizeDayOfficer(calendar.dayOfficer)]);
     add(tables.twelveStarActions[calendar.twelveStar]);
     rule(starActions.get(calendar.twentyEightStar));
     rule(tables.unluckyStar, calendar.twentyEightStarLuck === '凶');
@@ -159,11 +162,12 @@ export function buildModernActionGuide(input: ModernActionGuideInput) {
   if (ziwei) {
     const placements = scope === 'daily' ? ziwei.dailyMutagens : scope === 'monthly' ? ziwei.monthlyMutagens : ziwei.yearlyMutagens;
     const mutagens: Record<string, unknown> = tables.mutagens;
-    for (const { mutagen, targetPalace } of placements) rule(mutagens[mutagen + targetPalace.replace(/宫$/u, '')]);
+    for (const { mutagen, targetPalace } of placements) rule(mutagens[mutagen + normalizeZiweiPalaceName(targetPalace)]);
   }
   for (const { aspectLabel, movingName } of astrolabe?.topAspects.slice(0, 3) ?? []) {
-    const good = ['拱相', '六合', '合相'].includes(aspectLabel);
-    const tense = ['刑相', '冲相'].includes(aspectLabel);
+    const kind = classifyAstrolabeAspect(aspectLabel, movingName);
+    const good = kind === 'good';
+    const tense = kind === 'tense';
     const planet = tables.planets.find(({ name, aspect }) =>
       movingName.includes(name) && (aspect === 'any' || (aspect === 'good' ? good : tense)));
     rule({ suitable: good ? planet?.suitable : [], caution: tense ? planet?.caution : [] });

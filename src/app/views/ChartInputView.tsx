@@ -20,7 +20,7 @@ import {
 } from '../../web/workspace/birth-completeness';
 import { saveTemporaryCase, type PersonalCase } from '../../web/workspace/cases-store';
 import type { PersonalChartTabId } from '../../web/workspace/chart-tabs';
-import { hasInvalidCaseTimeZone } from '../../web/workspace/history-codec';
+import { hasInvalidCaseTimeZone } from '../../web/workspace/case-codec';
 import { WorkspaceSkeleton } from '../components/WorkspaceSkeleton';
 import type { PersonFormSaveChoices, PersonFormWorkspaceHandle, PersonRole } from '../components/person/person-form-helpers';
 

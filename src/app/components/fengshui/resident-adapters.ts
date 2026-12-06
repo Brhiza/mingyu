@@ -1,9 +1,9 @@
 import { warnDev } from '../../../lib/dev-log';
-import { lunarToCivilDate } from '../../../systems/birth-time';
+import { lunarBirthToCivilDate } from '../../../systems/lunar-birth-date';
 import { resolveCaseBirthClock } from '../../../web/workspace/case-birth';
 import { enrichPlaceCoordinates, type PersonalCase } from '../../../web/workspace/cases-store';
 import type { AlmanacParticipantDraft } from '../divination/divination-catalog';
-import { clampNumber, type ResidentClock, type ResidentMember } from './fengshui-store';
+import { clampNumber, type ResidentClock, type ResidentMember } from '../../../web/workspace/fengshui-store';
 
 const validPart = (value: number, last: number) => value >= 1 && value <= last ? value : undefined;
 
@@ -18,9 +18,9 @@ export function personalCaseToResident(c: PersonalCase): ResidentMember {
   let birthMonth = validPart(rawMonth, 12);
   let birthDay = validPart(rawDay, 31);
 
-  if ((c.calendar ?? c.dateType) === 'lunar' && birthMonth && birthDay) {
+  if (c.calendar === 'lunar' && birthMonth && birthDay) {
     try {
-      const solar = lunarToCivilDate(rawYear, birthMonth, birthDay, Boolean(c.isLeapMonth));
+      const solar = lunarBirthToCivilDate(rawYear, birthMonth, birthDay, Boolean(c.isLeapMonth));
       birthYear = solar.year;
       birthMonth = solar.month;
       birthDay = solar.day;

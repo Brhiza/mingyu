@@ -41,6 +41,19 @@ test('固定起运规则不受可变全局 provider 影响，也不改变它', (
   } finally { ChildLimit.provider = saved; }
 });
 
+test('十年干支大运的虚岁从一岁起，按农历新年递增', () => {
+  const birth = new Date('2024-12-20T12:00:00+08:00');
+  const chart = generateQimen(birth);
+  const settings = { birthTimestamp: birth.getTime(), gender: 'female' as const };
+  const nominal = buildDecadalLifetimeStages(chart, { ...settings, ageSystem: 'nominalAge' });
+  const full = buildDecadalLifetimeStages(chart, { ...settings, ageSystem: 'fullYears' });
+  assert.equal(nominal.basis.startDateTime, '2029-06-24T01:54:00+08:00');
+  assert.deepEqual(nominal.basis, full.basis);
+  assert.deepEqual(nominal.stages.slice(0, 2).map(({ ageStart, ageEnd }) => [ageStart, ageEnd]), [[1, 6], [6, 16]]);
+  assert.deepEqual(full.stages.slice(0, 2).map(({ ageStart, ageEnd }) => [ageStart, ageEnd]), [[0, 4], [4, 14]]);
+  assert.deepEqual(nominal.stages.map(({ ganzhi }) => ganzhi), full.stages.map(({ ganzhi }) => ganzhi));
+});
+
 test('拒绝缺失取法、错误时间及不一致的本命盘或时区', () => {
   const chart = generateQimen(new Date(input.birthTimestamp));
   assert.throws(() => buildDecadalLifetimeStages(chart, { ...input, gender: undefined as any }), /性别/);

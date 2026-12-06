@@ -1,10 +1,11 @@
 import { timestampToJulianDay } from './astronomy/ephemeris';
 import type { z } from 'zod';
 import type { calendarInput } from '../schemas/index';
-import { sameJsonValue } from '../core/json-value';
+import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
+import type { PromptMeta } from '../prompt/prompt-meta';
 import { correctBirthClock, resolveBirthClock } from './birth-time';
 import { formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './shared/civil-time';
-import { formatBeijingDateTime } from './shared/fixed-offset-time';
+import { formatBeijingDateTime, parseIsoTimestamp } from './shared/fixed-offset-time';
 
 type Input = z.infer<typeof calendarInput>;
 type Request = Input['calendar'];
@@ -27,7 +28,7 @@ async function compute(request: Request) {
   }
   if (request.kind === 'moon-phase') {
     const { calculateCivilMoonPhaseEvidence } = await import('./astronomy/moon-phase-evidence');
-    const moon = calculateCivilMoonPhaseEvidence(Date.parse(request.at));
+    const moon = calculateCivilMoonPhaseEvidence(parseIsoTimestamp(request.at));
     return { input: { calendar: request }, result: { kind: request.kind, utcDateTime: moon.utcDateTime, julianDayUtc: moon.julianDayUtc,
       sunLongitudeDegrees: moon.sunLongitudeDegrees, moonLongitudeDegrees: moon.moonLongitudeDegrees, phaseAngleDegrees: moon.phaseAngleDegrees,
       elongationDegrees: moon.elongationDegrees, illuminationFraction: moon.illuminationFraction, waxing: moon.waxing, eightPhaseName: moon.eightPhaseName,
@@ -60,22 +61,25 @@ async function compute(request: Request) {
         '历史日期使用推算的民用时间与 UTC；闰秒和历史授时细节未单独建模。'] };
   }
   const { solarIllumination } = await import('./astronomy/solar-illumination');
-  const solarInput = { timestamp, year: resolved.localTime.year, month: resolved.localTime.month, day: resolved.localTime.day,
-    latitude: request.latitude, longitude: request.longitude, timezone: resolved.timezone, timeZoneId: clock.timeZoneId };
+  const timezone = 'civilTimezone' in resolved ? resolved.civilTimezone : resolved.timezone;
+  const civil = getCivilDateTimeAtFixedOffset(new Date(timestamp), timezone);
+  const solarInput = { timestamp, year: civil.year, month: civil.month, day: civil.day,
+    latitude: request.latitude, longitude: request.longitude, timezone, timeZoneId: clock.timeZoneId };
   const illumination = solarIllumination(solarInput);
-  const { solarNoons } = await import('./astronomy/solar-noon');
-  const apparentSolarNoons = solarNoons(
+  const atPole = Math.abs(request.latitude) === 90;
+  const apparentSolarNoons = atPole ? [] : (await import('./astronomy/solar-noon')).solarNoons(
     illumination.window.startUtcMs,
     illumination.window.endUtcMs,
     request.latitude,
     request.longitude,
-    resolved.timezone,
+    timezone,
     clock.timeZoneId,
-    illumination?.window.intervals,
+    illumination.window.intervals,
   );
-  return { input: { calendar: request }, result: { kind: request.kind, utcDateTime: resolved.utcDateTime, localDateTime: resolved.localDateTime,
-    timezone: resolved.timezone, latitude: request.latitude, longitude: request.longitude, ...illumination, apparentSolarNoons },
-    limitations: [illumination.limitation, '视太阳正午为太阳上中天，极夜时不表示太阳可见。曙暮光、日出日落和太阳正午按当地民用日列出全部交点。'] };
+  return { input: { calendar: request }, result: { kind: request.kind, utcDateTime: resolved.utcDateTime, localDateTime: formatCivilDateTime(civil),
+    timezone, latitude: request.latitude, longitude: request.longitude, ...illumination, apparentSolarNoons },
+    limitations: [illumination.limitation, '视太阳正午为太阳上中天，极夜时不表示太阳可见。曙暮光、日出日落和太阳正午按当地民用日列出全部交点。',
+      ...(atPole ? ['地理极点（纬度 ±90°）不支持视太阳正午计算。'] : [])] };
 }
 type Data = Awaited<ReturnType<typeof compute>>;
 function shortUtc(iso: string): string {
@@ -130,13 +134,21 @@ function render(data: Data, question: string) {
     `【任务】\n依据已计算资料回答；区分真实瞬时、当地钟表和近似模型，不补造未计算的位置或精度。`, `【问题】\n${question}`].join('\n\n');
   return { text };
 }
+export function buildCalendarToolPromptMeta(): PromptMeta {
+  return {
+    uncertainTime: false,
+    hasTiming: true,
+    isPaginated: false,
+    hasExactCrossBalance: false,
+  };
+}
 export async function calendarTool(input: Input) {
   const data = await compute(input.calendar), question = input.question?.trim() || '请解释这些历法与天文资料。';
   const labels = { 'solar-term': '节气', 'moon-phase': '月相', 'time-scales': '天文时间尺度', 'true-solar': '真太阳时', 'solar-illumination': '太阳光照' };
-  return { data, summary: { title: '历法与天文资料', lines: [labels[data.result.kind]] }, prompt: render(data, question) };
+  return { data, summary: { title: '历法与天文资料', lines: [labels[data.result.kind]] }, prompt: render(data, question), promptMeta: buildCalendarToolPromptMeta() };
 }
 export async function promptForCalendar(data: unknown, input: Input, question: string) {
   const expected = await compute(input.calendar);
-  if (sameJsonValue(data, expected, 1e-9)) return render(expected, question);
-  throw new Error('历法结果与保存的输入不一致。');
+  assertSavedSnapshotMatch(data, expected, '历法结果与保存的输入不一致。', 1e-9);
+  return render(expected, question);
 }

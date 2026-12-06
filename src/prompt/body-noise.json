@@ -4,7 +4,9 @@
     "按出生真实瞬时与节气计算，阳男阴女顺行.*", "按实际交节瞬时及本项目月令分日表确定.*", "月龄按平均朔望月与相位角近似换算.*", "配对和透藏只反映原局结构.*", "日干作为参照，不计作透出的比肩.*",
     "神煞为传统旁证，不可单凭命中推断现实结果。", "此为所列条件下的旺衰模型.*", "仅为普通月令取格候选.*", "仅为所列旺衰和格局模型下的基础取向.*", "候选仅记录规则条件与资料缺口.*", "病药与通关仅为所列模型的候选.*",
     "未提供可计算的参考时刻，不得虚构流年.*", "只使用本次列出的盘面和时间层级.*", "快、中、慢只表示盘内相对节奏.*", "空亡、马星等只给候选触发条件.*", "未按具体问题选定用神时，本结果只能作为.*",
-    "未给(?:现实|目标)?期限时.*换算.*", "动爻、卦数与旺衰不能据此换算绝对日期.*", "不得将其当成已经算出的结论。"
+    "未给(?:现实|目标)?期限时.*换算.*", "动爻、卦数与旺衰不能据此换算绝对日期.*", "不得将其当成已经算出的结论。",
+    "(?:[甲乙][：:])?仅列\\d+项本命神煞[^。\\n]*。?",
+    "口径[：:]\\s*BPHS 七曜六力[^\\n]*"
   ],
   "replacements": {
     "isoTimestamps": [
@@ -41,12 +43,15 @@
     ],
     "natalHeader": [
       {"source": "\\bapplyChinaDst\\b", "flags": "g", "replacement": "中国历史夏令时校正"},
+      {"source": "(?:[；;，,]?\\s*)?出生瞬时\\s*[^；，\\n]+(?=；出生时间[：:])", "flags": "g", "replacement": ""},
       {"source": "(性别[：:][^；;，,\\n]+?)(?=出生时间[：:])", "flags": "g", "replacement": "$1；"},
+      {"source": "[；;，,]?\\s*真实出生瞬时[：:]\\s*\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z", "flags": "g", "replacement": ""},
+      {"source": "[；;，,]?\\s*提示词时间[：:][^。\\n；;]*[。]?", "flags": "g", "replacement": ""},
       {"source": "[；;]{2,}", "flags": "g", "replacement": "；"}, {"source": "[；;]\\s*[。]", "flags": "g", "replacement": "。"},
       {"source": "^[；;，,\\s]+|[；;，,\\s]+$", "flags": "g", "replacement": ""}
     ],
     "technical": [
-      {"source": "（(满足|不满足)[，,]\\s*(?:reference|candidate|override|baseline|fallback)）", "flags": "gi", "replacement": "（$1）"},
+      {"source": "（(满足|不满足)[，,]?\\s*(?:reference|candidate|override|baseline|fallback|参考)）", "flags": "gi", "replacement": "（$1）"},
       {"source": "规则（(满足|不满足)）[：:]", "flags": "g", "replacement": "（$1）："},
       {"source": "双人合盘需另用\\s*(?:bazi-synastry|八字合盘)[，,]?\\s*(?:仍有专业分析缺口。?)?", "flags": "gi", "replacement": ""},
       {"source": "mode[：:]\\s*[a-z-]+", "flags": "gi", "replacement": ""}
@@ -72,6 +77,16 @@
       {"source": "节气[^；\\n]+；\\s*普通格调候候选。?\\n?", "flags": "g", "replacement": ""},
       {"source": "；?\\s*仅按运盘计算旺星是否到位；实际可用性须结合水口、门路与实地形势核对。?", "flags": "g", "replacement": ""},
       {"source": "八宅与玄空分开计算，仅按相同坐山连接；多个候选须分别分析。?", "flags": "g", "replacement": ""},
+      {"source": "月相(新月|上弦|满月|下弦)（\\1）", "flags": "g", "replacement": "月相$1"},
+      {"source": "四柱互动(?![：:])", "flags": "g", "replacement": "四柱互动："},
+      {"source": "[；;，,]?\\s*提示词时间[：:][^。\\n；;]*[。]?", "flags": "g", "replacement": ""},
+      {"source": "北京时间\\s*(\\d{4}-\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}:\\d{2})（北京时间\\s*(UTC\\+08:00)）", "flags": "g", "replacement": "北京时间 $1（$2）"},
+      {"source": "[；;]?\\s*最终用神见用神裁定层(?=[；;。\\n]|$)", "flags": "g", "replacement": ""},
+      {"source": "[；;]?\\s*调候条件层有利[^；。\\n]+", "flags": "g", "replacement": ""},
+      {"source": "[，,]\\s*不视为固定组合[。.]?", "flags": "g", "replacement": "。"},
+      {"source": "([。！？])\\s*[；;、]+", "flags": "g", "replacement": "$1"},
+      {"source": "([：:])\\s*[；;]+", "flags": "g", "replacement": "$1"},
+      {"source": "[；;]{2,}", "flags": "g", "replacement": "；"},
       {"source": "[；;]\\s*$", "flags": "gm", "replacement": ""}, {"source": "\\n{3,}", "flags": "g", "replacement": "\n\n"}
     ]
   }

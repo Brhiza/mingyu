@@ -76,7 +76,20 @@ export function scoreBazi({ scope, bazi }: ScoringInput, state: ScoreState) {
   for (const hit of hits) {
     if (hit.kind === 'clash') {
       const isCoreLayer = hit.layer === 'day' || hit.layer === 'month';
-      const clashPenalty = wx.branchTone === 'unfav' ? -1.4 : isCoreLayer ? -3.8 : -2.8;
+      const natalGz = bazi.natalPillars?.[hit.layer];
+      const natalBranchEl = isValidTwoCharGanZhi(natalGz) ? getBranchWuxing(natalGz[1]!) : undefined;
+      const natalBranchTone: MatchTone = natalBranchEl
+        ? bazi.favorableWuxing.includes(natalBranchEl)
+          ? 'fav'
+          : bazi.unfavorableWuxing.includes(natalBranchEl)
+            ? 'unfav'
+            : 'neutral'
+        : 'neutral';
+      const clashPenalty = natalBranchTone === 'unfav'
+        ? (isCoreLayer ? -1.8 : -1.4)
+        : natalBranchTone === 'fav'
+          ? (isCoreLayer ? -4.2 : -3.2)
+          : (isCoreLayer ? -3.8 : -2.8);
       baziDelta += clashPenalty;
       applyEffect(state, clashEffects[hit.layer]);
       keywords.add(`冲${hit.pillarLabel}`);
@@ -95,34 +108,11 @@ export function scoreBazi({ scope, bazi }: ScoringInput, state: ScoreState) {
       if (hit.layer === 'day' || hit.layer === 'month') {
         applyEffect(state, effects.tensePalace);
       }
-    }
-  }
-
-  // The text fallback can contain other flow layers. Candidate-based scoring uses the shared active-layer hits above.
-  if (hits.length === 0 && bazi.unresolvedPillarRelations === undefined && bazi.interactions.length > 0) {
-    const clashHits = bazi.interactions.filter((item) => /冲|刑|害/.test(item));
-    const harmonyHits = bazi.interactions.filter((item) => /合|会/.test(item) && !/冲/.test(item));
-    if (harmonyHits.length > 0) {
-      const delta = Math.min(4.5, harmonyHits.length * 2.4);
-      baziDelta += delta;
-      applyEffect(state, effects.interactionHarmony);
-      keywords.add('干支相合');
-      addFactor(
-        `命局触发相合（${harmonyHits.length}处）`,
-        delta, 'positive',
-        `${harmonyHits.slice(0, 2).join('；')}，主合作沟通与人际协调相对顺畅。`,
-      );
-    }
-    if (clashHits.length > 0) {
-      const delta = -Math.min(6.0, clashHits.length * 2.8);
-      baziDelta += delta;
-      pushDimPolar({
-        relationship: clashHits.some((h) => h.includes('日柱') || h.includes('夫妻')) ? -4.5 : -1.5,
-        health: -2.5,
-        decision: -2.5,
-      });
-      keywords.add('防变动冲克');
-      addFactor(`命局触发刑冲（${clashHits.length}处）`, delta, 'caution', `${clashHits.slice(0, 2).join('；')}，变动感增强，重要决定建议多核对一遍。`);
+    } else if (hit.kind === 'stem-chong') {
+      baziDelta -= 1.4;
+      if (hit.layer === 'day' || hit.layer === 'month') {
+        applyEffect(state, effects.tensePalace);
+      }
     }
   }
 
@@ -153,17 +143,27 @@ export function scoreBazi({ scope, bazi }: ScoringInput, state: ScoreState) {
   const macroEnvelope = macroCap * Math.tanh(macroRaw / 5.5);
   baziDelta += macroEnvelope;
 
-  if (scope !== 'yearly' && Math.abs(yearWx) >= 0.8) {
+  const macroImpact = Math.round(macroEnvelope * 10) / 10;
+  if (scope !== 'yearly' && Math.abs(macroImpact) >= 0.4) {
+    const macroPositive = macroImpact > 0;
+    const macroLayers = [
+      bazi.dayunGanZhi ? `大运${bazi.dayunGanZhi}` : '',
+      `流年${bazi.flowYearGanZhi}`,
+      scope === 'daily' ? `流月${bazi.flowMonthGanZhi}` : '',
+    ].filter(Boolean).join('·');
     addFactor(
-      `流年「${bazi.flowYearGanZhi}」底盘气场`,
-      Math.round(macroEnvelope * 10) / 10, yearWx > 0 ? 'positive' : 'caution',
-      `${bazi.flowTenGods.year ? `当前流年十神「${bazi.flowTenGods.year}」为阶段底色` : '按各候选共同喜忌判断流年五行'}，${yearWx > 0 ? '托底有力' : '大环境消耗偏高，凡事预留缓冲'}。`,
+      `岁运底盘气场（${macroLayers}）`,
+      macroImpact,
+      macroPositive ? 'positive' : 'caution',
+      `${bazi.flowTenGods.year ? `综合岁运底色（流年十神「${bazi.flowTenGods.year}」）` : '按各候选共同喜忌综合岁运底色'}，${macroPositive ? '大环境托底有力' : '大环境消耗偏高，凡事预留缓冲'}。`,
     );
-  } else if (scope === 'yearly' && bazi.dayunGanZhi && Math.abs(dayunWx) >= 0.8) {
+  } else if (scope === 'yearly' && bazi.dayunGanZhi && Math.abs(macroImpact) >= 0.4) {
+    const macroPositive = macroImpact > 0;
     addFactor(
       `大运「${bazi.dayunGanZhi}」背景匹配`,
-      Math.round(macroEnvelope * 10) / 10, dayunWx > 0 ? 'positive' : 'caution',
-      dayunWx > 0 ? '所在大运五行契合喜用，长期托底较稳。' : '所在大运偏离喜用，适合稳守节奏、精打细算。',
+      macroImpact,
+      macroPositive ? 'positive' : 'caution',
+      macroPositive ? '所在大运五行契合喜用，长期托底较稳。' : '所在大运偏离喜用，适合稳守节奏、精打细算。',
     );
   }
 
@@ -185,8 +185,8 @@ export function scoreBazi({ scope, bazi }: ScoringInput, state: ScoreState) {
     if (score) shenshaScore += score;
     applyEffect(state, effect);
   }
-  if (bazi.shenshaHits.length > 0) {
-    baziDelta += clampRange(shenshaScore - 2.4, -4.5, 4.5);
+  if (!isUnknownHour || bazi.shenshaHits.length > 0) {
+    baziDelta += clampRange(shenshaScore - 0.8, -4.5, 4.5);
   }
 
   if (isUnknownHour) baziDelta *= 1.1;

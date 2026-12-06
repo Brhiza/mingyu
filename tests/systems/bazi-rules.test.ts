@@ -144,8 +144,8 @@ test('fortuneRule 口径：exact-3days 精确到分秒 vs round-day 按整日取
   const birth = { year: 1990, month: 5, day: 15, clock: { kind: 'exact' as const, hour: 14, minute: 30, second: 0 }, timezone: 8 };
   const chart = await calculateBaziPillars(birth, 'male');
   const exact = calculateBaziFortune(chart, 'male');
-  const exactExplicit = calculateBaziFortune(chart, 'male', 'exact-3days');
-  const roundDay = calculateBaziFortune(chart, 'male', 'round-day');
+  const exactExplicit = calculateBaziFortune(chart, 'male', { fortuneRule: 'exact-3days' });
+  const roundDay = calculateBaziFortune(chart, 'male', { fortuneRule: 'round-day' });
 
   assert.deepEqual(exact, exactExplicit);
   assert.ok(exact.startAge.hours > 0 || exact.startAge.minutes > 0);
@@ -198,4 +198,43 @@ test('yangRenMode 与 commanderMode 口径：支持子平阳干羊刃、五阴�
   const yhCmd = await calculateBaziPillars(lixiaDay6, 'male', { commanderMode: 'yuanhai' });
   assert.equal(stdCmd.monthCommander.stem, '庚');
   assert.equal(yhCmd.monthCommander.stem, '戊');
+});
+
+test('civil-day 交节当日交节前出生：顺排取下月节气起运约10年、逆排钳位为0岁起运；yearBoundary=dongzhi 同步小运虚岁', async () => {
+  // 2024-02-04 10:00（立春 16:27 前）：civil-day 排为甲辰年丙寅月
+  const lichunMorning = { year: 2024, month: 2, day: 4, clock: { kind: 'exact' as const, hour: 10, minute: 0, second: 0 }, timezone: 8 };
+  const maleRes = await calculate('bazi', {
+    question: '大运起运',
+    birth: lichunMorning,
+    gender: 'male',
+    rules: { solarTermMode: 'civil-day' },
+  });
+  // 甲年男命顺排，已入丙寅月应顺数至惊蛰（约 30 天 -> 9岁多/10年左右），绝不能倒数立春成 0 岁
+  assert.equal(maleRes.data.fortune!.direction, 'forward');
+  assert.equal(maleRes.data.fortune!.term.name, '惊蛰');
+  assert.ok(maleRes.data.fortune!.startAge.years >= 9);
+
+  const femaleRes = await calculate('bazi', {
+    question: '女命逆排',
+    birth: lichunMorning,
+    gender: 'female',
+    rules: { solarTermMode: 'civil-day' },
+  });
+  // 甲年女命逆排，已入丙寅月逆数立春，未过立春瞬时故钳位为 0 年起运，绝不能倒数小寒成 9 年
+  assert.equal(femaleRes.data.fortune!.direction, 'backward');
+  assert.equal(femaleRes.data.fortune!.term.name, '立春');
+  assert.deepEqual(femaleRes.data.fortune!.startAge, { years: 0, months: 0, days: 0, hours: 0, minutes: 0 });
+
+  // yearBoundary: dongzhi 下，1990-12-25 出生即按辛未(1991)年算，1991-06-15 参考时刻虚岁应为 1 岁而非 2 岁
+  const dzBirth = { year: 1990, month: 12, day: 25, clock: { kind: 'exact' as const, hour: 12, minute: 0, second: 0 }, timezone: 8 };
+  const dzRes = await calculate('bazi', {
+    question: '冬至换年小运',
+    birth: dzBirth,
+    gender: 'male',
+    referenceTime: '1991-06-15T04:00:00Z',
+    rules: { yearBoundary: 'dongzhi' },
+  });
+  assert.equal(dzRes.data.chart!.pillars.year.ganZhi, '辛未');
+  assert.equal(dzRes.data.located!.smallFortune.nominalAge, 1);
+  assert.equal(dzRes.data.located!.flowYear, 1991);
 });

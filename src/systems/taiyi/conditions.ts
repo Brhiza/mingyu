@@ -32,16 +32,12 @@ const TAIYI_YANG_PALACES = new Set(tables.TAIYI_YANG_PALACES);
 /** 十六神中八个正宫位为阳，其余八个间辰为阴。 */
 const TAIYI_YANG_POINTS = new Set(tables.TAIYI_YANG_POINTS);
 
-export type TaiyiPalaceRelation = '同宫' | '击' | '迫' | '格';
+export type TaiyiPalaceRelation = '同宫' | '击' | '迫' | '格' | '对';
 export type TaiyiPolarity = '阳' | '阴';
 export type TaiyiWuxing = '木' | '火' | '土' | '金' | '水';
 
 /** 十六神所在神名的五行，取《古今图书集成·太乙淘金歌·定胜负》所列二目五行。 */
 const CANONICAL_TAIYI_POINT_WUXING: Readonly<Partial<Record<string, TaiyiWuxing>>> = tables.CANONICAL_TAIYI_POINT_WUXING as Record<string, TaiyiWuxing>;
-
-export const TAIYI_POINT_WUXING: typeof CANONICAL_TAIYI_POINT_WUXING = {
-  ...CANONICAL_TAIYI_POINT_WUXING,
-};
 
 export type TaiyiHostGuestElementRelation =
   '客关主' | '主关客' | '同类' | '未形成五行相制' | '未判定';
@@ -171,11 +167,12 @@ export const TAIYI_EYE_PRESSURE_BASIS =
   tables.TAIYI_EYE_PRESSURE_BASIS;
 export const TAIYI_GUEST_EYE_HIT_BASIS = tables.TAIYI_GUEST_EYE_HIT_BASIS;
 
-/** 二目按十六神原位环距统一判同宫、迫/击与格（不先把间辰折入相邻八宫）。 */
+/** 二目按十六神原位环距统一判同宫、迫/击与格/对（不先把间辰折入相邻八宫）。 */
 function relationBetweenEyeAndTaiyi(
   eyePosition: string,
   taiyiPosition: string,
   adjacentRelation: '击' | '迫',
+  oppositeRelation: '格' | '对',
 ): TaiyiPalaceRelation | undefined {
   const positions = TAIYI_EYE_RING;
   const eyeIndex = eyeIndices.get(eyePosition) ?? positions.indexOf(eyePosition);
@@ -184,7 +181,7 @@ function relationBetweenEyeAndTaiyi(
   const circularDistance = ringDistance(eyeIndex, taiyiIndex, positions.length);
   if (circularDistance === 0) return '同宫';
   if (circularDistance <= 2) return adjacentRelation;
-  if (circularDistance === 8) return '格';
+  if (circularDistance === 8) return oppositeRelation;
   return undefined;
 }
 
@@ -294,11 +291,13 @@ function buildFiveGeneralsCondition(data: TaiyiConditionInput): TaiyiFiveGeneral
     data.shiJiPosition,
     data.taiyiPosition,
     '击',
+    '格',
   );
   const wenChangRelationToTaiyi = relationBetweenEyeAndTaiyi(
     data.wenChangPosition,
     data.taiyiPosition,
     '迫',
+    '对',
   );
   const shiJiNoCoverOrHit = shiJiRelationToTaiyi !== '同宫' && shiJiRelationToTaiyi !== '击';
   const wenChangNoImprisonOrPressure =
@@ -309,7 +308,7 @@ function buildFiveGeneralsCondition(data: TaiyiConditionInput): TaiyiFiveGeneral
   ) => relations.push({ relation, left, leftPalace, right: '太乙', rightPalace: data.taiyiPalace, kind });
   if (!shiJiNoCoverOrHit) addToTaiyi('始击', data.shiJiPalace, shiJiRelationToTaiyi!, '始击掩/击');
   if (!wenChangNoImprisonOrPressure) addToTaiyi('文昌', data.wenChangPalace, wenChangRelationToTaiyi!, '文昌囚/迫');
-  if (wenChangRelationToTaiyi === '格') addToTaiyi('文昌', data.wenChangPalace, '格', '文昌对');
+  if (wenChangRelationToTaiyi === '对') addToTaiyi('文昌', data.wenChangPalace, wenChangRelationToTaiyi, '文昌对');
 
   const hostGenerals = [['主大将', data.lordGeneral], ['主参将', data.lordAssistant]] as const;
   const guestGenerals = [['客大将', data.guestGeneral], ['客参将', data.guestAssistant]] as const;

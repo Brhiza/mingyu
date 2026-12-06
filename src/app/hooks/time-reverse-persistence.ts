@@ -61,7 +61,6 @@ export async function resolveTimeReversePatch(basePerson: PersonalCase, known: T
     ...basePerson,
     ...(known.gender && { gender: known.gender }),
     calendar: known.calendar,
-    dateType: known.calendar,
     isLeapMonth: known.calendar === 'lunar' ? known.isLeapMonth : false,
     ...dates,
     ...timeReversePlacePatch(resolved.birthPlace, resolved),

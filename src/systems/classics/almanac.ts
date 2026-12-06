@@ -1,5 +1,4 @@
 import data from './data/almanac.json';
-import excerpts from './data/excerpts.json';
 import { createClassicMatcher, lookupClassic, uniqueClassics } from './selectors';
 import type { ClassicExcerpt } from './types';
 
@@ -7,8 +6,6 @@ export type AlmanacOfficerClassic = (typeof data)[keyof typeof data] & {
   auspice: '传统偏宜' | '传统中平' | '传统偏慎';
 };
 const officersByName = data as Record<string, AlmanacOfficerClassic>;
-export const XIEJI_VOL4_WIKISOURCE_URL = excerpts.almanac.officerPrinciple.provenance.sourceUrl;
-export const ALMANAC_OFFICER_CLASSICS = structuredClone(officersByName);
 const classic = createClassicMatcher('almanac');
 
 export function getAlmanacOfficerClassic(officer: string): AlmanacOfficerClassic | undefined {

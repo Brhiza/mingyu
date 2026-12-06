@@ -302,7 +302,7 @@ export function analyzeMeihuaEvidence(data: MeihuaData) {
     });
   }
   const originFavorable =
-    ['用生体', '体用比和', '体克用'].includes(tiYongRaw);
+    ['用生体', '比和', '体用比和', '体克用'].includes(tiYongRaw);
   const resultAdverse =
     changedTiYongRelation.includes('用克体') ||
     changedTiYongRelation.includes('体生用');

@@ -1,5 +1,6 @@
 import solarTermEvidenceData from './solar-term-evidence-tables.json';
 import { timestampToJulianDay } from './ephemeris';
+import { inputError } from '../../core/domain-error-base';
 /**
  * @file 二十四节气交接时刻证据
  * @description 以 tyme4ts 节气表提供初值，再按太阳回归黄经每 15° 的定义细化交节时刻。
@@ -103,10 +104,10 @@ const SUMMARY_FACT_LIMITATION =
 
 export function calculateSolarTermEvidence(year: number, index: number): SolarTermEvidence {
   if (!Number.isInteger(year) || year < 1900 || year > 2200) {
-    throw new Error('节气证据年份需在 1900-2200 之间。');
+    throw inputError('节气证据年份需在 1900-2200 之间。', 'year');
   }
   if (!Number.isInteger(index) || index < 0 || index > 23) {
-    throw new Error('节气索引需为 0-23 的整数。');
+    throw inputError('节气索引需为 0-23 的整数。', 'index');
   }
   return buildSolarTermEvidence(year, index);
 }
@@ -239,7 +240,7 @@ function buildSolarTermEvidence(year: number, index: number): SolarTermEvidence 
 
 export function calculateSolarTermsForYear(year: number): SolarTermEvidence[] {
   if (!Number.isInteger(year) || year < 1900 || year > 2199) {
-    throw new Error('全年节气证据年份需在 1900-2199 之间。');
+    throw inputError('全年节气证据年份需在 1900-2199 之间。', 'year');
   }
   return [
     ...Array.from({ length: 23 }, (_, offset) => calculateSolarTermEvidence(year, offset + 1)),
@@ -247,16 +248,10 @@ export function calculateSolarTermsForYear(year: number): SolarTermEvidence[] {
   ];
 }
 
-export function findSolarTermEvidence(name: SolarTermName, year: number): SolarTermEvidence {
-  const index = TERM_NAMES.indexOf(name);
-  if (index < 0) throw new Error(`无法识别节气 ${name}。`);
-  return calculateSolarTermEvidence(year, index);
-}
-
 /** 民用 2200 年末的冬至在历表序列中编号为 2201 年第 0 项。 */
 export function findCivilSolarTermEvidence(name: SolarTermName, year: number): SolarTermEvidence {
   const index = TERM_NAMES.indexOf(name);
-  if (index < 0) throw new Error(`无法识别节气 ${name}。`);
+  if (index < 0) throw inputError(`无法识别节气 ${name}。`, 'name');
   return year === 2201 && index === 0
     ? buildSolarTermEvidence(year, index)
     : calculateSolarTermEvidence(year, index);

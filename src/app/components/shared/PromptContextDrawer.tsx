@@ -2,7 +2,8 @@ import * as React from 'react';
 import { warnDev } from '../../../lib/dev-log';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import { joinPromptQuestion, splitPromptQuestion } from '../../../prompt/prompt-question';
+import { parsePromptBlocks } from '../../../prompt/prompt-blocks';
+import { insertSectionBefore, parsePromptDocument, renderPromptDocument } from '../../../prompt/prompt-document';
 import { DEFAULT_SUPPLEMENTARY_VALUES, type SupplementaryInfoValues } from '../../../web/workspace/supplementary-info';
 
 export function countPromptContextFields(values: SupplementaryInfoValues): number {
@@ -11,13 +12,9 @@ export function countPromptContextFields(values: SupplementaryInfoValues): numbe
 }
 
 export function appendPromptContext(prompt: string, context: string): string {
-  if (!prompt || !context) return prompt;
-  const { body, questionSection } = splitPromptQuestion(prompt);
-  const contract = body.indexOf('【解读与交付契约】');
-  const enriched = contract >= 0
-    ? `${body.slice(0, contract).trimEnd()}\n\n${context}\n\n${body.slice(contract)}`
-    : `${body.trimEnd()}\n\n${context}`;
-  return joinPromptQuestion(enriched, questionSection);
+  if (!prompt || !context.trim()) return prompt;
+  const additions = parsePromptBlocks(context.trim()).map(({ header, body }) => ({ header, body }));
+  return renderPromptDocument(insertSectionBefore(parsePromptDocument(prompt), '【解读与交付契约】', additions));
 }
 
 export function PromptContextDrawer({

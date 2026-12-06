@@ -1,5 +1,6 @@
 import { mergePeriodFrames, yearlyGrid } from '../../systems/qizheng/period-data/format';
 import qizhengManifest from '../../systems/qizheng/period-data/version.json';
+import { sha256Hex } from './json-asset';
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -92,8 +93,7 @@ const qizhengDigests: Readonly<Record<string, string>> = qizhengManifest.sha256;
 
 export async function matchesQizhengShardDigest(response: Response, filename: string): Promise<boolean> {
   if (!Object.hasOwn(qizhengDigests, filename)) return true;
-  const digest = await crypto.subtle.digest('SHA-256', await response.clone().arrayBuffer());
-  const actual = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const actual = await sha256Hex(await response.clone().arrayBuffer());
   return actual === qizhengDigests[filename];
 }
 

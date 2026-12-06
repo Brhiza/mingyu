@@ -57,3 +57,40 @@ export async function parseJsonObjectAsset(
   }
   return value as Record<string, unknown>;
 }
+
+export async function sha256Hex(data: BufferSource): Promise<string> {
+  const hash = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export function createSingleFlightCache<K, V>(options?: { maxEntries?: number }) {
+  const values = new Map<K, V>();
+  const pending = new Map<K, Promise<V>>();
+  const maxEntries = options?.maxEntries;
+
+  return {
+    load(key: K, loader: () => Promise<V>): Promise<V> {
+      const cached = values.get(key);
+      if (cached !== undefined) {
+        if (maxEntries !== undefined) {
+          values.delete(key);
+          values.set(key, cached);
+        }
+        return Promise.resolve(cached);
+      }
+      const existing = pending.get(key);
+      if (existing) return existing;
+      const promise = loader().then((value) => {
+        values.set(key, value);
+        if (maxEntries !== undefined && values.size > maxEntries) {
+          values.delete(values.keys().next().value!);
+        }
+        return value;
+      }).finally(() => {
+        if (pending.get(key) === promise) pending.delete(key);
+      });
+      pending.set(key, promise);
+      return promise;
+    },
+  };
+}
