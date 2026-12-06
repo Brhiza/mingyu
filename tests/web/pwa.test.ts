@@ -7,8 +7,11 @@ import {
   detectPwaInstallPlatform,
   downloadOfflinePack,
   fetchOfflineManifest,
+  getCurrentDocumentEntryScript,
   inspectOfflinePackStatus,
+  PWA_UPDATE_CHECK_INTERVAL_MS,
   shouldAllowAutoOfflineWarm,
+  shouldSilentlyActivateWaitingWorker,
   type PwaOfflineManifest,
 } from '../../src/lib/pwa.ts';
 import { OFFLINE_CARD_BACKS } from '../../src/lib/offline-manifest-rules';
@@ -417,4 +420,48 @@ test('an offline download deadline releases stalled headers and JSON body reads'
   }
   assert.deepEqual(await downloadOfflinePack(manifest, 'core', undefined, { cacheStorage, fetcher: async () => Response.json({ ok: true }) }),
     { downloaded: 1, skipped: 0, failed: 0 });
+});
+
+test('前台更新检查节流为 3 分钟且仅对与当前页面匹配的等待中 SW 静默接管', () => {
+  assert.equal(PWA_UPDATE_CHECK_INTERVAL_MS, 180_000);
+
+  const entryScript = '/assets/index-BeZlIjR-.js';
+  assert.equal(
+    shouldSilentlyActivateWaitingWorker(entryScript, {
+      shell: true,
+      shellAssets: ['/assets/index-BeZlIjR-.css', entryScript],
+    }),
+    true,
+  );
+  assert.equal(
+    shouldSilentlyActivateWaitingWorker('/assets/index-OldHash1.js', {
+      shell: true,
+      shellAssets: ['/assets/index-BeZlIjR-.css', entryScript],
+    }),
+    false,
+  );
+  assert.equal(
+    shouldSilentlyActivateWaitingWorker(null, {
+      shell: true,
+      shellAssets: [entryScript],
+    }),
+    false,
+  );
+  assert.equal(
+    shouldSilentlyActivateWaitingWorker(entryScript, {
+      shell: false,
+      shellAssets: [entryScript],
+    }),
+    false,
+  );
+  assert.equal(shouldSilentlyActivateWaitingWorker(entryScript, undefined), false);
+
+  const fakeDoc = {
+    querySelectorAll: () => [
+      { getAttribute: () => '/theme-init.js' },
+      { getAttribute: () => 'https://sydf.cc/assets/index-BeZlIjR-.js' },
+    ],
+  } as unknown as Document;
+  assert.equal(getCurrentDocumentEntryScript(fakeDoc), entryScript);
+  assert.equal(getCurrentDocumentEntryScript({ querySelectorAll: () => [] } as unknown as Document), null);
 });

@@ -86,11 +86,12 @@ self.addEventListener('activate', (event) => event.waitUntil((async () => {
   await self.clients.claim();
 })()));
 
-async function hasOfflineShell() {
+async function readOfflineShellStatus() {
   const cache = await caches.open(SHELL_CACHE);
   const manifest = await readManifest(await cache.match(MANIFEST_URL));
   const files = [INDEX_URL, ...SHELL_FILES, ...manifest.shellAssets];
-  return (await Promise.all(files.map(async (path) => validShellAsset(path, await cache.match(path))))).every(Boolean);
+  const shell = (await Promise.all(files.map(async (path) => validShellAsset(path, await cache.match(path))))).every(Boolean);
+  return { version: VERSION, shell, shellAssets: manifest.shellAssets };
 }
 
 async function networkFirst(request, fallback, timeout = 3000) {
@@ -241,8 +242,9 @@ self.addEventListener('message', (event) => {
     event.waitUntil(pruneObsoleteAssetCaches().then((removed) => ports?.[0]?.postMessage({ removed })));
   }
   if (data?.type === 'CHECK_OFFLINE_SHELL' && ports?.[0]) {
-    event.waitUntil(hasOfflineShell().catch(() => false)
-      .then((shell) => ports[0].postMessage({ version: VERSION, shell })));
+    event.waitUntil(readOfflineShellStatus()
+      .catch(() => ({ version: VERSION, shell: false, shellAssets: [] }))
+      .then((status) => ports[0].postMessage(status)));
   }
   if (data?.type === 'MINGYU_EVICT_QIZHENG_SHARD') event.waitUntil(evictQizheng(data));
   if (data?.type === 'MINGYU_EVICT_REMOTE_IMAGES' && ports?.[0] &&

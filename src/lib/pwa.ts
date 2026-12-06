@@ -38,11 +38,47 @@ const online = () => globalThis.navigator?.onLine !== false;
 const standalone = () => Boolean(globalThis.window?.matchMedia?.('(display-mode: standalone)').matches ||
   (globalThis.navigator as (Navigator & { standalone?: boolean }) | undefined)?.standalone);
 const connection = () => (globalThis.navigator as (Navigator & { connection?: NetworkConnectionLike }) | undefined)?.connection;
+export const PWA_UPDATE_CHECK_INTERVAL_MS = 180_000;
+const ENTRY_SCRIPT_PATH = /^\/assets\/index-[\w-]+\.m?js$/;
+
 let installPrompt: BeforeInstallPromptEvent | null = null;
 let registration: ServiceWorkerRegistration | undefined;
 let applyingWorker: ServiceWorker | undefined;
 let initialized = false;
 let lastUpdateCheck = Date.now();
+const inspectedWaiting = new WeakSet<ServiceWorker>();
+const silentlyActivating = new WeakSet<ServiceWorker>();
+
+export function getCurrentDocumentEntryScript(
+  doc: Pick<Document, 'querySelectorAll'> | undefined = globalThis.document,
+): string | null {
+  const scripts = doc?.querySelectorAll?.('script[type="module"][src]');
+  if (!scripts) return null;
+  const origin = globalThis.location?.origin ?? 'https://mingyu.local';
+  for (const el of Array.from(scripts)) {
+    const rawSrc = el.getAttribute?.('src');
+    if (!rawSrc) continue;
+    try {
+      const { pathname } = new URL(rawSrc, origin);
+      if (ENTRY_SCRIPT_PATH.test(pathname)) return pathname;
+    } catch {
+      if (ENTRY_SCRIPT_PATH.test(rawSrc)) return rawSrc;
+    }
+  }
+  return null;
+}
+
+export function shouldSilentlyActivateWaitingWorker(
+  entryScript: string | null,
+  status: { shell?: unknown; shellAssets?: unknown } | null | undefined,
+): boolean {
+  return Boolean(
+    entryScript &&
+    status?.shell === true &&
+    Array.isArray(status.shellAssets) &&
+    status.shellAssets.includes(entryScript),
+  );
+}
 export function allowsBackgroundNetwork(conn?: NetworkConnectionLike | null): boolean {
   const effective = conn === undefined ? connection() : conn;
   return !effective?.saveData && !['2g', 'slow-2g'].includes(effective?.effectiveType ?? '');
@@ -83,10 +119,57 @@ export function subscribePwaStatus(listener: () => void): () => void {
 }
 export function getPwaSnapshot(): PwaSnapshot { return snapshot; }
 export function getServerPwaSnapshot(): PwaSnapshot { return serverSnapshot; }
+async function queryWaitingShellStatus(waiting: ServiceWorker): Promise<{ shell?: unknown; shellAssets?: unknown } | null> {
+  if (typeof MessageChannel === 'undefined') return null;
+  const { port1, port2 } = new MessageChannel();
+  return withDeadline((signal) => new Promise<{ shell?: unknown; shellAssets?: unknown } | null>((resolve) => {
+    signal.addEventListener('abort', () => resolve(null), { once: true });
+    port1.onmessage = ({ data }) => resolve(data as { shell?: unknown; shellAssets?: unknown } | null);
+    waiting.postMessage({ type: 'CHECK_OFFLINE_SHELL' }, [port2]);
+  }), undefined, 1500).catch(() => null);
+}
+
+async function inspectWaitingWorker(reg: ServiceWorkerRegistration, waiting: ServiceWorker): Promise<void> {
+  if (silentlyActivating.has(waiting)) return;
+  const entryScript = workers()?.controller && typeof MessageChannel !== 'undefined' ? getCurrentDocumentEntryScript() : null;
+  if (!entryScript) {
+    updateSnapshot({ updateAvailable: reg.waiting === waiting, swReady: Boolean(workers()?.controller) });
+    return;
+  }
+  const status = await queryWaitingShellStatus(waiting);
+  if (reg.waiting !== waiting) return;
+  if (shouldSilentlyActivateWaitingWorker(entryScript, status)) {
+    silentlyActivating.add(waiting);
+    updateSnapshot({ updateAvailable: false, swReady: Boolean(workers()?.controller) });
+    try {
+      waiting.postMessage({ type: 'SKIP_WAITING' });
+    } catch (error) { log(error); }
+    return;
+  }
+  updateSnapshot({ updateAvailable: true, swReady: Boolean(workers()?.controller) });
+}
+
 function observeRegistration(reg: ServiceWorkerRegistration) {
   if (registration === reg) return;
   registration = reg;
-  const refresh = () => updateSnapshot({ updateAvailable: Boolean(reg.waiting), swReady: Boolean(workers()?.controller) });
+  const refresh = () => {
+    const waiting = reg.waiting;
+    const swReady = Boolean(workers()?.controller);
+    if (!waiting) {
+      updateSnapshot({ updateAvailable: false, swReady });
+      return;
+    }
+    if (silentlyActivating.has(waiting)) {
+      updateSnapshot({ updateAvailable: false, swReady });
+      return;
+    }
+    if (!inspectedWaiting.has(waiting)) {
+      inspectedWaiting.add(waiting);
+      void inspectWaitingWorker(reg, waiting);
+    } else {
+      updateSnapshot({ swReady });
+    }
+  };
   const watchInstalling = () => reg.installing?.addEventListener('statechange', refresh);
   watchInstalling();
   reg.addEventListener('updatefound', watchInstalling);
@@ -131,7 +214,7 @@ export function initPwaLifecycle({ isProd }: { isProd: boolean }): void {
     scheduleWarmup();
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && online() && registration && Date.now() - lastUpdateCheck >= 1_800_000) {
+    if (document.visibilityState === 'visible' && online() && registration && Date.now() - lastUpdateCheck >= PWA_UPDATE_CHECK_INTERVAL_MS) {
       void checkForPwaUpdate();
     }
   });
@@ -175,8 +258,14 @@ export async function checkForPwaUpdate(): Promise<'update-available' | 'up-to-d
       signal.addEventListener('abort', () => resolve(), { once: true });
       installing.addEventListener('statechange', () => resolve(), { once: true, signal });
     }), undefined, 4000);
-    updateSnapshot({ updateAvailable: Boolean(reg.waiting) });
-    return reg.waiting ? 'update-available' : 'up-to-date';
+    const waiting = reg.waiting;
+    if (waiting && !silentlyActivating.has(waiting)) {
+      inspectedWaiting.add(waiting);
+      await inspectWaitingWorker(reg, waiting);
+    } else {
+      updateSnapshot({ updateAvailable: Boolean(waiting && !silentlyActivating.has(waiting)) });
+    }
+    return snapshot.updateAvailable ? 'update-available' : 'up-to-date';
   } catch (error) { log(error); return 'error'; }
   finally { updateSnapshot({ checkingUpdate: false }); }
 }
