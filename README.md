@@ -41,7 +41,7 @@
 
 > [!TIP]
 > **不要让大模型“心算”你的命盘，也不用折腾复杂的接口配置。**  
-> 命语 V2 把 **48 项东方与西洋术数**（工作台另内置 **60 甲子神谕卡**）、独立天文历法引擎、古籍规则证据层，直接打造成**开箱即用的高质量预设 AI 任务提示词**。所有核心排盘均在浏览器本地或无状态服务中确定性计算——普通用户打开网页排完盘，**一键复制提示词、直唤豆包 / DeepSeek / ChatGPT / Gemini 等 8 大外部 AI，或在「设置 → AI 模型」填好即用站内流式对话**，就能得到有古籍依据、有考时边界、不胡编乱造的专业级解读，并由本地 IndexedDB 自动留存历史记录；同时也为进阶用户和开发者提供远程 MCP、HTTP REST API 与可离线运行的单文件 Skill 包。
+> 命语 V2 把 **48 项东方与西洋术数**、独立天文历法引擎、古籍规则证据层，直接打造成**开箱即用的高质量预设 AI 任务提示词**。所有核心排盘均在浏览器本地或无状态服务中确定性计算——普通用户打开网页排完盘，**一键复制提示词、直唤豆包 / DeepSeek / ChatGPT / Gemini 等 8 大外部 AI，或在「设置 → AI 模型」填好即用站内流式对话**，就能得到有古籍依据、有考时边界、不胡编乱造的专业级解读，并由本地 IndexedDB 自动留存历史记录；同时也为进阶用户和开发者提供远程 MCP、HTTP REST API 与可离线运行的单文件 Skill 包。
 
 ---
 
@@ -71,7 +71,7 @@
 打开 **[sydf.cc](https://sydf.cc)**，无需注册登录、无需配置任何 API Key，所有核心排盘直接在你自己的浏览器本地完成：
 1. 输入出生资料或所问之事，即刻得到结构化盘面与分节报告：支持**八字、紫微斗数、西洋星盘、七政四余、奇门终身局、印度占星、宿曜占星、人类图** **8 体系自由勾选同屏合参**，**八字、紫微、西洋星盘、印占、宿曜、玛雅、人类图** **7 体系双人合盘**，以及式课直出双核工作台与沉浸式画布（塔罗 / 雷诺曼 / 60 甲子神谕卡滑牌抽选、三山圣筶掷筶、蓍草十八变、周期运势与每日一卦）；
 2. 点击**一键复制提示词**（可在「设置 → 提示词」切换**精简 / 标准 / 典籍**三档详略与默认岁运时间窗，已内置精准盘面、引擎规则证据、可选古籍原文与《解读与交付契约》），直接粘贴或通过**复制后快速跳转**直达**豆包、DeepSeek、ChatGPT、Gemini**（默认启用）以及**腾讯元宝、Kimi、通义千问、Claude** 等 **8 大主流 AI**（支持自定义 App / 网页链接）；
-3. 也可在**「设置 → AI 模型」**填写接口地址与模型名，**填好即自动启用**站内流式对话（支持一键全屏展开阅读、多套 OpenAI 兼容配置档、本地 Ollama，以及服务端可选的免填 Key 内置代理）。
+3. 也可在「**设置 → AI 模型**」填写接口地址与模型名，**填好即自动启用**站内流式对话（支持一键全屏展开阅读、多套 OpenAI 兼容配置档、本地 Ollama，以及服务端可选的免填 Key 内置代理）。
 
 ### 方式 2：给 AI 助手安装命语 Skill / 接入远程 MCP（进阶与开发者）
 
@@ -84,7 +84,7 @@
   claude mcp add --transport http --scope project mingyu 'https://sydf.cc/mcp?mode=router'
   ```
   其他客户端按各自的注册方式添加同一地址。
-- **离线单文件 Skill 包（断网本地运行）**：在页面**「开发者接入」**页（`/connect`）或 `/downloads/mingyu-skill.zip` 下载，内置独立 `scripts/mingyu.mjs`，不消耗服务器额度。
+- **离线单文件 Skill 包（断网本地运行）**：在页面「**开发者接入**」页（`/connect`）或 `/downloads/mingyu-skill.zip` 下载，内置独立 `scripts/mingyu.mjs`，不消耗服务器额度。
 - **远程 MCP 与 REST API**：精简路由 MCP `https://sydf.cc/mcp?mode=router` · 网页文档 `/api-docs` · 纯文本 AI 文档 `/api-docs.md` · AI 站点摘要 `/llms.txt` · OpenAPI 3.1 `/openapi.json`。
 
 ### 方式 3：一键私有化部署到自己的 Cloudflare Workers（免费额度可用）
@@ -225,7 +225,7 @@
 
 ### 3. 离线 Agent Skill 包与独立单文件 CLI（`mingyu.mjs`）
 
-从 [GitHub Releases](https://github.com/Brhiza/mingyu/releases) 下载正式发布的单文件可执行包（`mingyu.mjs`、`mingyu-skill.zip`、`mingyu-mcp.zip` 与 `SHA256SUMS.txt`；本项目不再发布 npm 包），国内用户也可直接通过加速地址 `https://sydf.cc/downloads/mingyu-skill.zip` 下载，或在页面**「开发者接入」**页（`/connect`）获取 / 在本仓库自行打包：
+从 [GitHub Releases](https://github.com/Brhiza/mingyu/releases) 下载正式发布的单文件可执行包（`mingyu.mjs`、`mingyu-skill.zip`、`mingyu-mcp.zip` 与 `SHA256SUMS.txt`；本项目不再发布 npm 包），国内用户也可直接通过加速地址 `https://sydf.cc/downloads/mingyu-skill.zip` 下载，或在页面「**开发者接入**」页（`/connect`）获取 / 在本仓库自行打包：
 
 ```bash
 # 生成独立单文件可执行 JS（dist-cli/mingyu.mjs）
@@ -307,7 +307,7 @@ MINGYU_BROWSER_TEST_URL=http://127.0.0.1:4173/ pnpm check:browser-ai
 <details open>
 <summary><strong>不会配置 API 或插件，普通人怎么用最方便？</strong></summary>
 
-直接打开 **[sydf.cc](https://sydf.cc)** 排盘，点一下**“复制提示词”**，粘给你平时用的免费在线 AI（豆包、DeepSeek、ChatGPT、Gemini、Kimi、通义千问等 **8 大常用平台**支持一键快捷跳转）。如果手头有 API Key，在**「设置 → AI 模型」**填入地址和模型名即可直接开启站内对话与全屏阅读，零门槛上手。
+直接打开 **[sydf.cc](https://sydf.cc)** 排盘，点一下“**复制提示词**”，粘给你平时用的免费在线 AI（豆包、DeepSeek、ChatGPT、Gemini、Kimi、通义千问等 **8 大常用平台**支持一键快捷跳转）。如果手头有 API Key，在「**设置 → AI 模型**」填入地址和模型名即可直接开启站内对话与全屏阅读，零门槛上手。
 
 </details>
 
@@ -328,7 +328,7 @@ MINGYU_BROWSER_TEST_URL=http://127.0.0.1:4173/ pnpm check:browser-ai
 <details>
 <summary><strong>我的生辰八字、历史记录和提问会被保存吗？</strong></summary>
 
-不会上传到任何服务端数据库。网页版排盘、档案、对话、提示词偏好与历史记录仅保存在你自己浏览器的本地存储与 **IndexedDB（最高支持 5,000 条占卜记录、按需懒加载与行动触发自动留档）**中，支持随时一键导出完整 JSON 备份（自动排除 API Key 等敏感凭据）和恢复；远程 API / MCP 为完全无状态服务，不留存用户生辰。
+不会上传到任何服务端数据库。网页版排盘、档案、对话、提示词偏好与历史记录仅保存在你自己浏览器的本地存储与 **IndexedDB**（最高支持 5,000 条占卜记录、按需懒加载与行动触发自动留档）中，支持随时一键导出完整 JSON 备份（自动排除 API Key 等敏感凭据）和恢复；远程 API / MCP 为完全无状态服务，不留存用户生辰。
 
 </details>
 
