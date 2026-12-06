@@ -269,6 +269,13 @@ test('floor-plan backups round-trip original blobs before publishing references 
   assert.equal((await importLocalDataBackupAsync(JSON.stringify(tampered))).floorPlanImagesMissing, 4);
 });
 
+async function waitUntil(predicate: () => boolean, timeoutMs = 3000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate() && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
 test('the real single-chart start and follow-up use the current site token through the Worker gate', async (t) => {
   browserStorage(t);
   const env = {
@@ -298,14 +305,14 @@ test('the real single-chart start and follow-up use the current site token throu
   const { mountSingleReading } = await import('./reading-panel-harness');
   const reading = mountSingleReading(t, '本命盘原文');
   reading.start();
-  for (let turn = 0; turn < 30 && !loadStoredSingleReadings().length; turn++) await new Promise(setImmediate);
+  await waitUntil(() => loadStoredSingleReadings().length > 0);
   assert.deepEqual(statuses, [200]);
   assert.equal(loadStoredSingleReadings()[0]?.messages[0]?.content, '第 1 次回复');
 
   env.AI_ACCESS_TOKEN = 'rotated-site-token';
   assert.equal(setBuiltinAiToken(env.AI_ACCESS_TOKEN), true);
   reading.ask('再看事业');
-  for (let turn = 0; turn < 30 && loadStoredSingleReadings()[0]?.messages.length !== 3; turn++) await new Promise(setImmediate);
+  await waitUntil(() => loadStoredSingleReadings()[0]?.messages.length === 3);
   assert.deepEqual(statuses, [200, 200]);
   assert.ok(messages[1].includes('第 1 次回复'));
   assert.match(messages[1].at(-1)!, /再看事业/);
