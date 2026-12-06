@@ -52,6 +52,16 @@ export interface BoardComponentProps {
   method: string;
   data: unknown;
   result: unknown;
+  personName?: string;
+}
+
+export function formatPersonalBoardTitle(
+  defaultTitle: string,
+  personName?: string,
+  subjectLabel = defaultTitle,
+): string {
+  const name = personName?.trim();
+  return name ? `${name} 的${subjectLabel}` : defaultTitle;
 }
 
 export function unwrapBoardData(value: unknown): Record<string, unknown> | undefined {

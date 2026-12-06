@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { SolarTime } from 'tyme4ts';
 import { BadgeList, BoardTabs } from '../shared/BoardLayout';
 import { BoardHeader, BoardShell } from '../shared/BoardShell';
-import { formatCandidateClock, type BoardComponentProps } from '../shared/types';
+import { formatCandidateClock, formatPersonalBoardTitle, type BoardComponentProps } from '../shared/types';
 import {
   extractBaziPayload, extractBaziUnknownBundle, formatApproxAgeText, segmentToChartPayload,
   type BaziChartPayload, type BaziShellOptions, type BaziUnknownBundle,
@@ -37,7 +37,7 @@ function BaziChart({ payload, options, personLabel, method, showClassics }: {
   const hideHour = options?.hideHourColumn === true;
   const clock = chart.basis?.localDateTime;
   const subtitle = options?.subtitleOverride ?? clock?.replace('T', ' ');
-  const title = hideHour ? '八字三柱盘' : '八字四柱盘';
+  const title = formatPersonalBoardTitle(hideHour ? '八字三柱盘' : '八字四柱盘', personLabel, hideHour ? '八字（三柱）' : '八字');
   const gender = payload.input?.gender ?? chart.input?.gender;
   const lunarMeta = useMemo(() => getLunarMeta(hideHour && clock ? `${clock} 12:00:00` : clock), [clock, hideHour]);
   const commander = chart.strength?.month?.commanderStem;
@@ -48,7 +48,7 @@ function BaziChart({ payload, options, personLabel, method, showClassics }: {
   const cycleDate = firstCycle === undefined ? undefined : formatCandidateClock(firstCycle, 8, undefined, true).split(' ')[0];
 
   return <BoardShell className="bazi-board-shell" ariaLabel={hideHour ? '八字三柱命盘（未知时辰）' : '八字四柱命盘'}>
-    <BoardHeader title={personLabel ? `${personLabel} · ${title}` : title} subtitle={subtitle} badges={[
+    <BoardHeader title={title} subtitle={subtitle} badges={[
       ...(options?.degradedChips ?? []).map((text) => ({ text, tone: 'accent' as const })),
       { text: formatBaziTimeStandard(chart.basis?.timeStandard) ?? '' },
       { text: fortune?.direction ? fortune.direction === 'forward' ? '顺排大运' : '逆排大运' : '' },
@@ -123,6 +123,6 @@ export function BaziNatalBoard({ method, data, result, personLabel, showClassics
   return candidates ? <BaziCandidates bundle={candidates} personLabel={personLabel} method={method} showClassics={showClassics} /> : null;
 }
 
-export function BaziBoard({ method, data, result }: BoardComponentProps) {
-  return <BaziNatalBoard method={method} data={data} result={result} />;
+export function BaziBoard({ method, data, result, personName }: BoardComponentProps) {
+  return <BaziNatalBoard method={method} data={data} result={result} personLabel={personName} />;
 }

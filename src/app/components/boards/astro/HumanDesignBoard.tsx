@@ -4,7 +4,7 @@ import { CENTERS_META, CHANNELS, type CenterId } from '../../../../systems/human
 import type { MethodData } from '../shared/method-types';
 import { TermChipsBar } from '../shared/BoardPrimitives';
 import { BoardBadge, BoardHeader, BoardMetaGrid, BoardShell } from '../shared/BoardShell';
-import { asNumber, asRecord, asString, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
+import { asNumber, asRecord, asString, formatPersonalBoardTitle, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
 import { AstroPanel, AstroSection, AstroTable, PANEL } from './AstroLayout';
 import { readTypedAstroBoardData } from './board-utils';
 
@@ -245,7 +245,7 @@ function CompositeCard({ composite, chart }: { composite: NonNullable<HumanDesig
   </>;
 }
 
-export function HumanDesignBoard({ method, data, result }: BoardComponentProps) {
+export function HumanDesignBoard({ method, data, result, personName }: BoardComponentProps) {
   const chart = readTypedAstroBoardData<'human-design'>({ method, data, result });
   const type = chart?.type;
   if (!chart || !type || !Array.isArray(chart.personality) || !Array.isArray(chart.design)) return null;
@@ -260,7 +260,7 @@ export function HumanDesignBoard({ method, data, result }: BoardComponentProps) 
 
   return <BoardShell className="human-design-board-shell" ariaLabel="人类图身体图">
     {composite && <CompositeCard composite={composite} chart={chart} />}
-    <BoardHeader title={composite ? `${asString(composite.person1Name) ?? '命主一'} 个人人类图` : '人类图 BodyGraph'}
+    <BoardHeader title={composite ? `${asString(composite.person1Name) ?? '命主一'} 个人人类图` : formatPersonalBoardTitle('人类图 BodyGraph', personName, '人类图')}
       badges={[
         { text: typeName, tone: 'accent' },
         { text: [asString(profile?.code), asString(profile?.nameZh)].filter(Boolean).join(' '), tone: 'good' },

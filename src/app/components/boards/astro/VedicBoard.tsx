@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { BoardDetailBar, BoardModalTrigger, TermChipsBar } from '../shared/BoardPrimitives';
 import { BoardHeader, BoardMetaGrid, BoardShell } from '../shared/BoardShell';
-import { asArray, asNumber, asRecord, asString, records, type BoardComponentProps, type UnknownRecord } from '../shared/types';
+import { asArray, asNumber, asRecord, asString, formatPersonalBoardTitle, records, type BoardComponentProps, type UnknownRecord } from '../shared/types';
 import { BadgeList, DetailList } from '../shared/BoardLayout';
 import { AstroChoices, AstroSection, AstroTable, CHOICE, SPLIT } from './AstroLayout';
 import { readTypedAstroBoardData } from './board-utils';
@@ -134,7 +134,7 @@ function VedicWheel({ style, varga, ascSign, points, selectedHouse, onSelect }: 
   </svg>;
 }
 
-export function VedicBoard({ method, data, result }: BoardComponentProps) {
+export function VedicBoard({ method, data, result, personName }: BoardComponentProps) {
   const [style, setStyle] = useState<VedicStyle>('north');
   const [requestedVarga, setVarga] = useState<VedicVarga>('D1');
   const [selectedHouse, selectHouse] = useState(1);
@@ -170,7 +170,7 @@ export function VedicBoard({ method, data, result }: BoardComponentProps) {
   const doshas = chart.doshas;
 
   return <BoardShell className="vedic-board-shell" ariaLabel="印度占星">
-    <BoardHeader title={synastry ? '印度占星双盘' : '印度占星 · Jyotish'}
+    <BoardHeader title={synastry ? '印度占星双盘' : formatPersonalBoardTitle('印度占星 · Jyotish', personName, '印度占星')}
       subtitle={asString(basis?.ayanamsaLabel)?.split('（')[0]} badges={[
         { text: '整宫制' },
         { text: `上升 ${asString(rawLagna.signZh) ?? ''}`, tone: 'accent' },

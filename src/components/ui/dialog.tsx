@@ -3,7 +3,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { Button } from './button';
-import { protectSelect } from './select-utils';
+import { protectDialogLayer } from './select-utils';
 
 export function Dialog({
   modal = false,
@@ -50,12 +50,14 @@ export const DialogContent = React.forwardRef<
     <DialogPrimitive.Portal>
       <div
         aria-hidden="true"
+        data-dialog-layer={layer}
         className={cn(
           'ws-fade-in fixed inset-0 bg-scrim backdrop-blur-[3px]',
           layer === 'nested' ? 'z-[1700]' : 'z-[1600]',
         )}
       />
       <div
+        data-dialog-layer={layer}
         className={cn(
           'fixed inset-0 flex items-center justify-center p-3 sm:p-5 max-[679px]:items-end max-[679px]:p-0',
           layer === 'nested' ? 'z-[1710]' : 'z-[1610]',
@@ -63,10 +65,11 @@ export const DialogContent = React.forwardRef<
       >
         <DialogPrimitive.Content
           ref={ref}
-          onEscapeKeyDown={protectSelect(onEscapeKeyDown, true)}
-          onPointerDownOutside={protectSelect(onPointerDownOutside)}
-          onFocusOutside={protectSelect(onFocusOutside)}
-          onInteractOutside={protectSelect(onInteractOutside)}
+          data-dialog-layer={layer}
+          onEscapeKeyDown={protectDialogLayer(onEscapeKeyDown, layer, true)}
+          onPointerDownOutside={protectDialogLayer(onPointerDownOutside, layer)}
+          onFocusOutside={protectDialogLayer(onFocusOutside, layer)}
+          onInteractOutside={protectDialogLayer(onInteractOutside, layer)}
           className={cn(
             'ws-dialog-in relative flex max-h-[90dvh] w-full max-w-[740px] flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-(--shadow-lg) focus:outline-none max-[679px]:max-w-none max-[679px]:rounded-t-[24px] max-[679px]:rounded-b-none max-[679px]:border-x-0 max-[679px]:border-b-0 max-[679px]:max-h-[88dvh] max-[679px]:pb-[env(safe-area-inset-bottom,0px)] max-[679px]:animate-[ws-sheet-up_220ms_var(--ease-enter)_backwards]',
             className,

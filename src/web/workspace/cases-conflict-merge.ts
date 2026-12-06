@@ -56,9 +56,16 @@ function rejectCaseEditConflict(
 
 function personalCaseEdits(input: Partial<PersonalCase>, base: PersonalCase, existing: PersonalCase): Partial<PersonalCase> {
   const edits = caseChanges(input, base);
+  // 地点解析模块异步就绪后重新解码的 existing 会补全空省市与经纬度，先对基线执行同样补全以免误判为跨标签页冲突。
+  const enrichedBase = createDefaultPersonalCase({
+    ...base,
+    provinceId: base.provinceId || undefined,
+    cityId: base.cityId || undefined,
+    districtId: base.districtId || undefined,
+  });
   // Decoding can omit optional fields that were present in the opening revision.
-  const live = { ...Object.fromEntries(Object.keys(base).map((key) => [key, undefined])), ...existing };
-  rejectCaseEditConflict(edits, caseChanges(live, base), '已被其他标签页修改');
+  const live = { ...Object.fromEntries(Object.keys(enrichedBase).map((key) => [key, undefined])), ...existing };
+  rejectCaseEditConflict(edits, caseChanges(live, enrichedBase), '已被其他标签页修改');
   return edits;
 }
 

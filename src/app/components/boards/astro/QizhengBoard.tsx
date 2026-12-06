@@ -4,13 +4,13 @@ import { BoardDetailBar, BoardModalTrigger, TermChipsBar } from '../shared/Board
 import { BoardHeader, BoardMetaGrid, BoardSection, BoardShell } from '../shared/BoardShell';
 import { BoardClassicsTrigger } from '../shared/ClassicsCard';
 import { BadgeList } from '../shared/BoardLayout';
-import { asNumber, asString, strings, type BoardComponentProps } from '../shared/types';
+import { asNumber, asString, formatPersonalBoardTitle, strings, type BoardComponentProps } from '../shared/types';
 import { AstroTable, CHOICE } from './AstroLayout';
 import { readTypedAstroBoardData } from './board-utils';
 import { QizhengFortune } from './QizhengFortune';
 import { getRoles, QizhengWheel, starPosition, starRole, starSignIndex, type QizhengSelection } from './QizhengWheel';
 
-export function QizhengBoard({ method, data, result }: BoardComponentProps) {
+export function QizhengBoard({ method, data, result, personName }: BoardComponentProps) {
   const [selection, setSelection] = useState<QizhengSelection>(null);
   const chart = readTypedAstroBoardData<'qizheng'>({ method, data, result });
   const stars = Array.isArray(chart?.stars) ? chart.stars : [];
@@ -54,7 +54,7 @@ export function QizhengBoard({ method, data, result }: BoardComponentProps) {
   ];
 
   return <BoardShell ariaLabel="七政四余星盘" className="qizheng-board-shell">
-    <BoardHeader title="七政四余星盘" subtitle={asString(enNan?.sectSummary)} badges={[
+    <BoardHeader title={formatPersonalBoardTitle('七政四余星盘', personName, '七政四余')} subtitle={asString(enNan?.sectSummary)} badges={[
       { text: asString(enNan?.sect) ?? '' },
       { text: mingZhu ? `命主 ${mingZhu}` : '', tone: 'accent' },
       { text: mingBranch ? `命宫 ${mingBranch}` : '', tone: 'good' },

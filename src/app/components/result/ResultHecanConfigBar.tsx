@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { useWorkspaceDetailDismiss } from '../../contexts/WorkspaceModalContext';
 import { Check } from 'lucide-react';
+import { formatPersonalBoardTitle } from '../boards/shared/types';
 import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody } from '../../../components/ui/index';
 import { cn } from '../../../lib/utils';
 import { loadGlobalRules } from '../../../web/web-settings';
@@ -41,7 +42,9 @@ export function ResultHecanConfigBar({ person, selected, onChange, data, loading
     <section className="py-3.5 px-4 rounded-[16px] border border-border bg-popover shadow-[var(--shadow-card)] workspace-ui-surface hecan-config-panel grid gap-3" aria-label="合参术数选择">
       <div className="hecan-config-head flex items-center justify-between gap-2">
         <div className="hecan-config-title-group inline-flex items-center gap-2 min-w-0">
-          <h3 className="m-0 text-[14.5px] font-extrabold text-foreground">合参术数</h3>
+          <h3 className="m-0 text-[14.5px] font-extrabold text-foreground">
+            {formatPersonalBoardTitle('合参术数', !person.generatedName ? person.name : undefined, '合参术数')}
+          </h3>
           <span className="hecan-count-pill py-0.5 px-2 rounded-full bg-[var(--accent-soft)] text-primary-deep text-[11px] font-bold whitespace-nowrap">{loading ? '计算中…' : `已选 ${selectedCount}/${available.length}`}</span>
         </div>
         <div className="hecan-config-actions inline-flex items-center gap-1.5 shrink-0">

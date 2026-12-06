@@ -10,20 +10,21 @@ import { asRecord, type UnknownRecord } from '../shared/types';
 export type SingleMethodData<M extends Method> = Exclude<MethodData<M>, { kind: 'range' }>;
 
 export interface TraditionalChart {
-  Chart: ComponentType<{ data: UnknownRecord }>;
+  Chart: ComponentType<{ data: UnknownRecord; personName?: string }>;
   label: string;
 }
 
 export function typedTraditionalChart<M extends Method>(
   label: string,
-  Chart: ComponentType<{ data: SingleMethodData<M> }>,
+  Chart: ComponentType<{ data: SingleMethodData<M>; personName?: string }>,
 ): TraditionalChart {
-  return { label, Chart: Chart as unknown as ComponentType<{ data: UnknownRecord }> };
+  return { label, Chart: Chart as unknown as ComponentType<{ data: UnknownRecord; personName?: string }> };
 }
 
-export function TraditionalBoardShell({ method, data, charts }: {
+export function TraditionalBoardShell({ method, data, personName, charts }: {
   method: string;
   data: unknown;
+  personName?: string;
   charts: Record<string, TraditionalChart>;
 }) {
   const record = asRecord(data);
@@ -31,7 +32,7 @@ export function TraditionalBoardShell({ method, data, charts }: {
   const { Chart, label } = charts[method];
   return (
     <BoardShell key={method} ariaLabel={label} className="wb-align-triggers">
-      <Chart data={record} />
+      <Chart data={record} personName={personName} />
       <BoardClassicsTrigger method={method} data={record} />
     </BoardShell>
   );

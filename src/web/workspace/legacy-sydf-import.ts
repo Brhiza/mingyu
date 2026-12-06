@@ -1,26 +1,57 @@
 import { sameJsonValue } from '../../core/json-value';
 import { methodIds, methodLabels } from '../../method-meta';
+import { findCascadeDistrictByPlace, getBirthPlaceCascadeIndex } from './birth-place-index';
 import { importLocalDataBackupAsync } from './data-backup';
 import {
   ACTIVE_CASE_ID_STORAGE_KEY,
+  COMPATIBILITY_RECORDS_STORAGE_KEY,
   DIVINATION_RECORDS_STORAGE_KEY,
   PERSONAL_CASES_STORAGE_KEY,
   createDefaultPersonalCase,
+  decodeCompatibilityRecord,
   decodePersonalCase,
   getTimeIndexFromClock,
+  isValidIanaTimeZoneId,
+  type CompatibilityRecord,
   type PersonalCase,
 } from './case-codec';
 import { decodeDivinationRecord, type DivinationRecord } from './divination-codec';
 import { encodeBackupPayload, validateCanonicalPersonalCase } from './workspace-migrations';
 import { getHistoryLocalStorage, readLocalValueStrict, writeLocalValue } from './history-tx';
-import { CASES_STORE_EVENT, exportAllDivinationRecordsForBackup, readStoredPersonalCaseRows } from './cases-store';
+import {
+  CASES_STORE_EVENT,
+  HISTORY_RECORDS_EVENT,
+  exportAllDivinationRecordsForBackup,
+  loadCompatibilityRecords,
+  readStoredPersonalCaseRows,
+} from './cases-store';
+import {
+  LEGACY_SYDF_ACTIVE_CASE_KEY,
+  LEGACY_SYDF_AI_KEYS_KEY,
+  LEGACY_SYDF_CASES_KEY,
+  LEGACY_SYDF_GUANGXING_BIRTH_KEY,
+  LEGACY_SYDF_HISTORY_KEYS,
+  LEGACY_SYDF_PREFERENCES_KEY,
+  LEGACY_V1_ACTIVE_CASE_KEY,
+  LEGACY_V1_COMPAT_KEY,
+  LEGACY_V1_HISTORY_KEY,
+  LEGACY_V1_PERSONAL_CASES_KEY,
+  hasAnyLegacySydfStorageKey,
+} from './legacy-sydf-keys';
 
-export const LEGACY_SYDF_CASES_KEY = 'shiyue-cases';
-export const LEGACY_SYDF_GUANGXING_BIRTH_KEY = 'guangxing-birth';
-export const LEGACY_SYDF_ACTIVE_CASE_KEY = 'shiyue-active-case-v1';
-export const LEGACY_SYDF_PREFERENCES_KEY = 'shiyue-preferences';
-export const LEGACY_SYDF_AI_KEYS_KEY = 'shiyue-ai-keys-v1';
-export const LEGACY_SYDF_HISTORY_KEYS = ['shiyue-history', 'sydf-history', 'guangxing-history'] as const;
+export {
+  LEGACY_SYDF_ACTIVE_CASE_KEY,
+  LEGACY_SYDF_AI_KEYS_KEY,
+  LEGACY_SYDF_CASES_KEY,
+  LEGACY_SYDF_GUANGXING_BIRTH_KEY,
+  LEGACY_SYDF_HISTORY_KEYS,
+  LEGACY_SYDF_PREFERENCES_KEY,
+  LEGACY_V1_ACTIVE_CASE_KEY,
+  LEGACY_V1_COMPAT_KEY,
+  LEGACY_V1_HISTORY_KEY,
+  LEGACY_V1_PERSONAL_CASES_KEY,
+  hasAnyLegacySydfStorageKey,
+};
 
 const CUSTOM_ORACLE_ID = 'custom-oracle';
 const CUSTOM_ORACLE_LABEL = '时月神谕';
@@ -34,6 +65,7 @@ const SUPPORTED_LEGACY_HISTORY_METHODS = new Set<string>([...methodIds, CUSTOM_O
 export interface LegacySydfDetection {
   hasLegacyData: boolean;
   casesCount: number;
+  compatibilityCount: number;
   historyCount: number;
   hasLegacyAiKeys: boolean;
 }
@@ -42,6 +74,7 @@ export interface LegacySydfImportSummary {
   personalCasesAdded: number;
   personalCasesSkippedCapacity: number;
   invalidCasesSkipped: number;
+  compatibilityAdded: number;
   historyAdded: number;
   historyConflicts: number;
   historySkippedCapacity: number;
@@ -98,14 +131,20 @@ export function detectLegacySydfStorage(
   storage: Storage | undefined = getHistoryLocalStorage(),
 ): LegacySydfDetection {
   if (!storage) {
-    return { hasLegacyData: false, casesCount: 0, historyCount: 0, hasLegacyAiKeys: false };
+    return { hasLegacyData: false, casesCount: 0, compatibilityCount: 0, historyCount: 0, hasLegacyAiKeys: false };
   }
-  const casesList = parseJson<unknown>(safeGet(storage, LEGACY_SYDF_CASES_KEY));
+  const vueCases = parseJson<unknown>(safeGet(storage, LEGACY_SYDF_CASES_KEY));
   const birthObj = asObject(parseJson<unknown>(safeGet(storage, LEGACY_SYDF_GUANGXING_BIRTH_KEY)));
-  const casesCount = Array.isArray(casesList) && casesList.length > 0 ? casesList.length : birthObj ? 1 : 0;
+  const v1Cases = parseJson<unknown>(safeGet(storage, LEGACY_V1_PERSONAL_CASES_KEY));
+  const casesCount =
+    (Array.isArray(vueCases) && vueCases.length > 0 ? vueCases.length : birthObj ? 1 : 0) +
+    (Array.isArray(v1Cases) ? v1Cases.length : 0);
+
+  const v1Compat = parseJson<unknown>(safeGet(storage, LEGACY_V1_COMPAT_KEY));
+  const compatibilityCount = Array.isArray(v1Compat) ? v1Compat.length : 0;
 
   let historyCount = 0;
-  for (const key of LEGACY_SYDF_HISTORY_KEYS) {
+  for (const key of [...LEGACY_SYDF_HISTORY_KEYS, LEGACY_V1_HISTORY_KEY]) {
     const rows = parseJson<unknown>(safeGet(storage, key));
     if (Array.isArray(rows)) historyCount += rows.length;
   }
@@ -116,8 +155,9 @@ export function detectLegacySydfStorage(
     (Array.isArray(prefs?.aiChannels) && prefs.aiChannels.some(hasObjectApiKey));
 
   return {
-    hasLegacyData: casesCount > 0 || historyCount > 0 || hasLegacyAiKeys,
+    hasLegacyData: casesCount > 0 || compatibilityCount > 0 || historyCount > 0 || hasLegacyAiKeys,
     casesCount,
+    compatibilityCount,
     historyCount,
     hasLegacyAiKeys,
   };
@@ -146,13 +186,27 @@ export function clearLegacySydfAiCredentials(
   return cleared;
 }
 
-function parseDateSegments(rawDate: unknown): { year: string; month: string; day: string } | null {
-  if (typeof rawDate !== 'string') return null;
-  const match = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(rawDate.trim());
-  if (!match) return null;
-  const yearNum = Number.parseInt(match[1]!, 10);
-  const monthNum = Number.parseInt(match[2]!, 10);
-  const dayNum = Number.parseInt(match[3]!, 10);
+function parseDateSegments(
+  rawDate: unknown,
+  obj?: Record<string, unknown>,
+): { year: string; month: string; day: string } | null {
+  let yearNum = NaN;
+  let monthNum = NaN;
+  let dayNum = NaN;
+
+  if (typeof rawDate === 'string') {
+    const match = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T\s].*)?$/.exec(rawDate.trim());
+    if (match) {
+      yearNum = Number.parseInt(match[1]!, 10);
+      monthNum = Number.parseInt(match[2]!, 10);
+      dayNum = Number.parseInt(match[3]!, 10);
+    }
+  }
+  if (!Number.isInteger(yearNum) && obj) {
+    yearNum = Number(obj.year);
+    monthNum = Number(obj.month);
+    dayNum = Number(obj.day);
+  }
   if (!Number.isInteger(yearNum) || yearNum < 1900 || yearNum > 2199 ||
       !Number.isInteger(monthNum) || monthNum < 1 || monthNum > 12 ||
       !Number.isInteger(dayNum) || dayNum < 1 || dayNum > 31) {
@@ -191,76 +245,28 @@ function parseOptionalFiniteNumber(value: unknown): number | undefined {
   return Number.isFinite(num) ? num : undefined;
 }
 
-function convertLegacyCaseToPersonalCase(raw: unknown, index: number): PersonalCase | null {
-  const obj = asObject(raw);
-  if (!obj) return null;
-  const dateParts = parseDateSegments(obj.date);
-  if (!dateParts) return null;
-
-  const rawId = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : `legacy-case-${index + 1}`;
-  const calendar = obj.dateType === 'lunar' ? 'lunar' : 'solar';
-  const timeParts = parseTimeSegments(obj.time);
-  const rawName =
-    (typeof obj.name === 'string' && obj.name.trim()) ||
-    (typeof obj.label === 'string' && obj.label.trim()) ||
-    '案例';
-  const birthPlace = typeof obj.locationName === 'string' ? obj.locationName.trim() : '';
-  const longitude = parseOptionalFiniteNumber(obj.longitude);
-  const latitude = parseOptionalFiniteNumber(obj.latitude);
-  const timezone = parseOptionalFiniteNumber(obj.timezone);
-
-  const candidate = createDefaultPersonalCase({
-    id: rawId,
-    name: rawName,
-    gender: obj.gender === 'female' ? 'female' : 'male',
-    calendar,
-    isLeapMonth: calendar === 'lunar' && Boolean(obj.isLeapMonth),
-    year: dateParts.year,
-    month: dateParts.month,
-    day: dateParts.day,
-    useTrueSolarTime: obj.timeBasis === 'trueSolar',
-    timeIndex: timeParts.timeIndex,
-    birthHour: timeParts.hour,
-    birthMinute: timeParts.minute,
-    birthSecond: timeParts.second,
-    birthPlace,
-    ...(typeof obj.provinceId === 'string' && obj.provinceId.trim() ? { provinceId: obj.provinceId.trim() } : {}),
-    ...(typeof obj.cityId === 'string' && obj.cityId.trim() ? { cityId: obj.cityId.trim() } : {}),
-    ...(typeof obj.regionId === 'string' && obj.regionId.trim() ? { districtId: obj.regionId.trim() } : {}),
-    ...(longitude !== undefined ? { longitude } : {}),
-    ...(latitude !== undefined ? { latitude } : {}),
-    ...(timezone !== undefined ? { timezone } : {}),
-    pinned: Boolean(obj.isDefault),
-  });
-
-  if (!validateCanonicalPersonalCase(candidate, { label: '出生资料', maxYear: 2199, checkCivilClock: false }).ok) {
-    return null;
+function parseLegacyTimezone(value: unknown): { timezone?: number; timeZoneId?: string } {
+  const numeric = parseOptionalFiniteNumber(value);
+  if (numeric !== undefined && numeric >= -12 && numeric <= 14) {
+    return { timezone: numeric };
   }
-  return candidate;
-}
-
-function collectLegacyCases(storage: Storage): { cases: PersonalCase[]; invalidCount: number } {
-  const rawList = parseJson<unknown>(safeGet(storage, LEGACY_SYDF_CASES_KEY));
-  let legacyItems: unknown[] = Array.isArray(rawList) ? rawList : [];
-  if (legacyItems.length === 0) {
-    const oldBirth = asObject(parseJson<unknown>(safeGet(storage, LEGACY_SYDF_GUANGXING_BIRTH_KEY)));
-    if (oldBirth) legacyItems = [{ ...oldBirth, id: 'legacy-guangxing-birth', isDefault: true }];
-  }
-
-  const cases: PersonalCase[] = [];
-  const seenIds = new Set<string>();
-  let invalidCount = 0;
-  for (let i = 0; i < legacyItems.length; i++) {
-    const converted = convertLegacyCaseToPersonalCase(legacyItems[i], i);
-    if (!converted) {
-      invalidCount += 1;
-      continue;
+  if (typeof value !== 'string') return {};
+  const trimmed = value.trim();
+  if (!trimmed) return {};
+  const offsetMatch = /^(?:UTC|GMT)?\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?$/i.exec(trimmed);
+  if (offsetMatch) {
+    const sign = offsetMatch[1] === '-' ? -1 : 1;
+    const hours = Number.parseInt(offsetMatch[2]!, 10);
+    const minutes = offsetMatch[3] ? Number.parseInt(offsetMatch[3], 10) : 0;
+    const offset = sign * (hours + minutes / 60);
+    if (Number.isFinite(offset) && offset >= -12 && offset <= 14) {
+      return { timezone: offset };
     }
-    if (seenIds.has(converted.id)) continue;
-    seenIds.add(converted.id);
-    cases.push(converted);
   }
-  return { cases, invalidCount };
+  if (trimmed === 'Asia/Shanghai' || trimmed === 'PRC' || trimmed === 'Asia/Chongqing') {
+    return { timeZoneId: 'Asia/Shanghai' };
+  }
+  return isValidIanaTimeZoneId(trimmed) ? { timeZoneId: trimmed } : {};
 }
 
 function toIsoTimestamp(value: unknown): string | undefined {
@@ -273,6 +279,210 @@ function toIsoTimestamp(value: unknown): string | undefined {
     return Number.isNaN(parsed) ? undefined : new Date(parsed).toISOString();
   }
   return undefined;
+}
+
+function convertLegacyCaseToPersonalCase(raw: unknown, index: number): PersonalCase | null {
+  const obj = asObject(raw);
+  if (!obj) return null;
+  const dateParts = parseDateSegments(obj.date, obj);
+  if (!dateParts) return null;
+
+  const rawId = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : `legacy-case-${index + 1}`;
+  const calendar = obj.dateType === 'lunar' || obj.calendar === 'lunar' ? 'lunar' : 'solar';
+  const timeParts = parseTimeSegments(obj.time);
+  const rawName =
+    (typeof obj.name === 'string' && obj.name.trim()) ||
+    (typeof obj.label === 'string' && obj.label.trim()) ||
+    '案例';
+  const birthPlace =
+    (typeof obj.locationName === 'string' && obj.locationName.trim()) ||
+    (typeof obj.birthPlace === 'string' && obj.birthPlace.trim()) ||
+    '';
+  const matchedDistrict = birthPlace ? findCascadeDistrictByPlace(birthPlace) : null;
+  const { districtById } = getBirthPlaceCascadeIndex();
+
+  const longitude = parseOptionalFiniteNumber(obj.longitude) ?? matchedDistrict?.longitude;
+  const latitude = parseOptionalFiniteNumber(obj.latitude) ?? matchedDistrict?.latitude;
+  const parsedZone = parseLegacyTimezone(obj.timeZoneId ?? obj.timezone);
+  const timezone = parsedZone.timezone ?? (parsedZone.timeZoneId ? undefined : matchedDistrict?.timezone);
+  const timeZoneId = parsedZone.timeZoneId ?? (timezone === undefined ? matchedDistrict?.timeZoneId : undefined);
+
+  const legacyRegionId = typeof obj.regionId === 'string' ? obj.regionId.trim() : '';
+  const hasCanonicalRegionId = Boolean(legacyRegionId && districtById.has(legacyRegionId));
+  const provinceId = matchedDistrict?.provinceId ?? (hasCanonicalRegionId && typeof obj.provinceId === 'string' ? obj.provinceId.trim() : '');
+  const cityId = matchedDistrict?.cityId ?? (hasCanonicalRegionId && typeof obj.cityId === 'string' ? obj.cityId.trim() : '');
+  const districtId = matchedDistrict?.id ?? (hasCanonicalRegionId ? legacyRegionId : '');
+  const createdAt = toIsoTimestamp(obj.createdAt);
+  const updatedAt = toIsoTimestamp(obj.updatedAt);
+
+  const candidate = createDefaultPersonalCase({
+    id: rawId,
+    name: rawName,
+    gender: obj.gender === 'female' || obj.gender === '女' ? 'female' : 'male',
+    calendar,
+    isLeapMonth: calendar === 'lunar' && Boolean(obj.isLeapMonth),
+    year: dateParts.year,
+    month: dateParts.month,
+    day: dateParts.day,
+    useTrueSolarTime: obj.timeBasis === 'trueSolar' || Boolean(obj.useTrueSolarTime),
+    timeIndex: timeParts.timeIndex,
+    birthHour: timeParts.hour,
+    birthMinute: timeParts.minute,
+    birthSecond: timeParts.second,
+    birthPlace: birthPlace || matchedDistrict?.displayName || '',
+    ...(provinceId ? { provinceId } : {}),
+    ...(matchedDistrict?.provinceLabel ? { provinceName: matchedDistrict.provinceLabel } : {}),
+    ...(cityId ? { cityId } : {}),
+    ...(matchedDistrict?.cityLabel ? { cityName: matchedDistrict.cityLabel } : {}),
+    ...(districtId ? { districtId } : {}),
+    ...(matchedDistrict?.label ? { districtName: matchedDistrict.label } : {}),
+    ...(longitude !== undefined ? { longitude } : {}),
+    ...(latitude !== undefined ? { latitude } : {}),
+    ...(timezone !== undefined ? { timezone } : {}),
+    ...(timeZoneId ? { timeZoneId } : {}),
+    pinned: Boolean(obj.isDefault || obj.pinned),
+    ...(createdAt ? { createdAt } : {}),
+    ...(updatedAt ? { updatedAt } : {}),
+  });
+
+  if (!validateCanonicalPersonalCase(candidate, { label: '出生资料', maxYear: 2199, checkCivilClock: false }).ok) {
+    return null;
+  }
+  return candidate;
+}
+
+function convertV1PersonalCase(raw: unknown): PersonalCase | null {
+  const decoded = decodePersonalCase(raw, true);
+  if (!decoded) return null;
+  if (!validateCanonicalPersonalCase(decoded, { label: '出生资料', maxYear: 2199, checkCivilClock: false }).ok) {
+    return null;
+  }
+  return decoded;
+}
+
+function collectCasesFromSource(
+  items: readonly unknown[],
+  convert: (row: unknown, index: number) => PersonalCase | null,
+  seenIds: Set<string>,
+): { cases: PersonalCase[]; invalidCount: number } {
+  const cases: PersonalCase[] = [];
+  let invalidCount = 0;
+  for (let i = 0; i < items.length; i++) {
+    const converted = convert(items[i], i);
+    if (!converted) {
+      invalidCount += 1;
+      continue;
+    }
+    if (seenIds.has(converted.id)) continue;
+    seenIds.add(converted.id);
+    cases.push(converted);
+  }
+  return { cases, invalidCount };
+}
+
+function collectLegacyCases(storage: Storage): {
+  cases: PersonalCase[];
+  invalidCount: number;
+  vueInvalidCount: number;
+  v1InvalidCount: number;
+} {
+  const rawList = parseJson<unknown>(safeGet(storage, LEGACY_SYDF_CASES_KEY));
+  let vueItems: unknown[] = Array.isArray(rawList) ? rawList : [];
+  if (vueItems.length === 0) {
+    const oldBirth = asObject(parseJson<unknown>(safeGet(storage, LEGACY_SYDF_GUANGXING_BIRTH_KEY)));
+    if (oldBirth) vueItems = [{ ...oldBirth, id: 'legacy-guangxing-birth', isDefault: true }];
+  }
+
+  const seenIds = new Set<string>();
+  const vueResult = collectCasesFromSource(vueItems, convertLegacyCaseToPersonalCase, seenIds);
+
+  const rawV1List = parseJson<unknown>(safeGet(storage, LEGACY_V1_PERSONAL_CASES_KEY));
+  const v1Items: unknown[] = Array.isArray(rawV1List) ? rawV1List : [];
+  const v1Result = collectCasesFromSource(v1Items, (row) => convertV1PersonalCase(row), seenIds);
+
+  return {
+    cases: [...vueResult.cases, ...v1Result.cases],
+    invalidCount: vueResult.invalidCount + v1Result.invalidCount,
+    vueInvalidCount: vueResult.invalidCount,
+    v1InvalidCount: v1Result.invalidCount,
+  };
+}
+
+function convertV1CompatRecord(raw: unknown): CompatibilityRecord | null {
+  const obj = asObject(raw);
+  const input = asObject(obj?.input);
+  const id = typeof obj?.id === 'string' && obj.id.trim() ? obj.id.trim() : '';
+  if (!obj || !input || !id) return null;
+
+  const updatedAt = toIsoTimestamp(obj.updatedAt) ?? '1970-01-01T00:00:00.000Z';
+  const person1Input = {
+    id: `${id}-p1`,
+    name: typeof obj.primaryName === 'string' && obj.primaryName.trim() ? obj.primaryName.trim() : (typeof input.name === 'string' ? input.name : ''),
+    gender: input.gender,
+    generatedName: Boolean(obj.primaryNameGenerated),
+    input,
+    updatedAt,
+  };
+  const person2Input = {
+    id: `${id}-p2`,
+    name: typeof obj.partnerName === 'string' && obj.partnerName.trim() ? obj.partnerName.trim() : (typeof input.partnerName === 'string' ? input.partnerName : ''),
+    gender: input.partnerGender,
+    generatedName: Boolean(obj.partnerNameGenerated),
+    dateType: input.partnerDateType,
+    year: input.partnerYear,
+    month: input.partnerMonth,
+    day: input.partnerDay,
+    isLeapMonth: input.partnerIsLeapMonth,
+    timeIndex: input.partnerTimeIndex,
+    birthHour: input.partnerBirthHour,
+    birthMinute: input.partnerBirthMinute,
+    birthSecond: input.partnerBirthSecond,
+    birthPlace: input.partnerBirthPlace,
+    birthLongitude: input.partnerBirthLongitude,
+    birthLatitude: input.partnerBirthLatitude,
+    useTrueSolarTime: input.partnerUseTrueSolarTime,
+    birthReverseSource: input.partnerBirthReverseSource,
+    updatedAt,
+  };
+
+  const chartType = input.chartType === 'ziwei' ? 'ziwei-synastry'
+    : input.chartType === 'astrolabe' ? 'astrolabe-synastry'
+      : 'bazi-synastry';
+
+  return decodeCompatibilityRecord({
+    id,
+    type: 'compatibility',
+    name: typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : `${person1Input.name || '甲方'} × ${person2Input.name || '乙方'}`,
+    primaryName: person1Input.name || '命主一',
+    partnerName: person2Input.name || '命主二',
+    person1: person1Input,
+    person2: person2Input,
+    method: chartType,
+    pinned: Boolean(obj.pinned),
+    createdAt: updatedAt,
+    updatedAt,
+  }, true);
+}
+
+function collectLegacyCompatibility(storage: Storage): { records: CompatibilityRecord[]; invalidCount: number } {
+  const rawList = parseJson<unknown>(safeGet(storage, LEGACY_V1_COMPAT_KEY));
+  if (!Array.isArray(rawList) || rawList.length === 0) return { records: [], invalidCount: 0 };
+  const records: CompatibilityRecord[] = [];
+  let invalidCount = 0;
+  for (const row of rawList) {
+    const converted = convertV1CompatRecord(row);
+    if (!converted) {
+      invalidCount += 1;
+      continue;
+    }
+    if (!validateCanonicalPersonalCase(converted.person1, { label: '甲方出生资料', maxYear: 2199, checkCivilClock: false }).ok ||
+        !validateCanonicalPersonalCase(converted.person2, { label: '乙方出生资料', maxYear: 2199, checkCivilClock: false }).ok) {
+      invalidCount += 1;
+      continue;
+    }
+    records.push(converted);
+  }
+  return { records, invalidCount };
 }
 
 function legacySummaryTitle(obj: Record<string, unknown>, resultObj?: Record<string, unknown>): string | undefined {
@@ -297,7 +507,7 @@ function legacySummaryTitle(obj: Record<string, unknown>, resultObj?: Record<str
 
 function buildLegacyInputJson(obj: Record<string, unknown>): string {
   if (typeof obj.inputJson === 'string' && obj.inputJson.trim()) return obj.inputJson;
-  const rawInput = asObject(obj.inputJson) ?? asObject(obj.input);
+  const rawInput = asObject(obj.inputJson) ?? asObject(obj.input) ?? asObject(obj.draft);
   if (rawInput) return JSON.stringify(rawInput);
   if (typeof obj.spreadId === 'string' || Array.isArray(obj.cardIds)) {
     return JSON.stringify({
@@ -312,7 +522,7 @@ function convertLegacyHistoryRow(raw: unknown) {
   const obj = asObject(raw);
   const id = typeof obj?.id === 'string' ? obj.id.trim() : '';
   if (!obj || !id) return null;
-  const method = [obj.kind, obj.method, obj.type].flatMap((value) => {
+  const method = [obj.kind, obj.method, obj.requestedMethod, obj.instantType, obj.type].flatMap((value) => {
     if (typeof value !== 'string') return [];
     const kind = value.trim();
     const mapped = LEGACY_HISTORY_ALIASES.get(kind) ?? kind;
@@ -370,13 +580,14 @@ function restoreLegacyActiveCaseId(
   } catch {
     return;
   }
-  const legacyActiveId = safeGet(storage, LEGACY_SYDF_ACTIVE_CASE_KEY)?.trim() ?? '';
+  const legacyActiveId =
+    safeGet(storage, LEGACY_SYDF_ACTIVE_CASE_KEY)?.trim() ||
+    safeGet(storage, LEGACY_V1_ACTIVE_CASE_KEY)?.trim() ||
+    '';
   const pinnedCaseId = cases.find((item) => item.pinned)?.id ?? '';
-  const candidateId = legacyActiveId || pinnedCaseId || cases[0]?.id || '';
+  const storedIds = new Set(readStoredPersonalCaseRows(storage).map((row) => decodePersonalCase(row)?.id).filter(Boolean));
+  const candidateId = [legacyActiveId, pinnedCaseId, cases[0]?.id ?? ''].find((id) => Boolean(id && storedIds.has(id)));
   if (!candidateId) return;
-
-  const exists = readStoredPersonalCaseRows(storage).some((row) => decodePersonalCase(row)?.id === candidateId);
-  if (!exists) return;
 
   if (writeLocalValue(ACTIVE_CASE_ID_STORAGE_KEY, candidateId, storage) && typeof window !== 'undefined') {
     window.dispatchEvent(new Event(CASES_STORE_EVENT));
@@ -391,8 +602,9 @@ export async function importLegacySydfDataAsync(
     throw new Error('当前环境不支持本地存储，无法导入旧版数据。');
   }
 
-  const { cases, invalidCount } = collectLegacyCases(storage);
-  const historySources = LEGACY_SYDF_HISTORY_KEYS.flatMap((key) => {
+  const { cases, invalidCount, vueInvalidCount, v1InvalidCount } = collectLegacyCases(storage);
+  const { records: compatRecords, invalidCount: compatInvalidCount } = collectLegacyCompatibility(storage);
+  const historySources = [...LEGACY_SYDF_HISTORY_KEYS, LEGACY_V1_HISTORY_KEY].flatMap((key) => {
     const raw = safeGet(storage, key);
     const rows = parseJson<unknown>(raw);
     return Array.isArray(rows) && rows.length ? [{ key, raw, rows: rows.map(convertLegacyHistoryRow) }] : [];
@@ -400,6 +612,7 @@ export async function importLegacySydfDataAsync(
   const historyRows = historySources.flatMap(({ rows }) => rows.filter((row) => row !== null));
   const items: Record<string, string> = {};
   if (cases.length > 0) items[PERSONAL_CASES_STORAGE_KEY] = JSON.stringify(cases);
+  if (compatRecords.length > 0) items[COMPATIBILITY_RECORDS_STORAGE_KEY] = JSON.stringify(compatRecords);
   if (historyRows.length > 0) items[DIVINATION_RECORDS_STORAGE_KEY] = JSON.stringify(historyRows);
 
   const imported = Object.keys(items).length > 0
@@ -408,6 +621,7 @@ export async function importLegacySydfDataAsync(
 
   const failedItems = imported?.failedItems ?? [];
   const personalCasesSkippedCapacity = imported?.personalCasesSkippedCapacity ?? 0;
+  const compatibilityAdded = imported?.compatibilityAdded ?? 0;
   const historyAdded = imported?.historyAdded ?? 0;
   const historyConflicts = imported?.historyConflicts ?? 0;
   const historySkippedCapacity = imported?.historySkippedCapacity ?? 0;
@@ -423,16 +637,28 @@ export async function importLegacySydfDataAsync(
   if (shouldCleanup) {
     const canCleanCases =
       !failedItems.includes(PERSONAL_CASES_STORAGE_KEY) &&
-      personalCasesSkippedCapacity === 0 &&
-      invalidCount === 0;
-    if (canCleanCases) {
+      personalCasesSkippedCapacity === 0;
+    if (canCleanCases && vueInvalidCount === 0) {
       for (const key of [LEGACY_SYDF_CASES_KEY, LEGACY_SYDF_GUANGXING_BIRTH_KEY, LEGACY_SYDF_ACTIVE_CASE_KEY]) {
         if (safeRemove(storage, key)) legacyKeysCleaned = true;
       }
     }
+    if (canCleanCases && v1InvalidCount === 0) {
+      for (const key of [LEGACY_V1_PERSONAL_CASES_KEY, LEGACY_V1_ACTIVE_CASE_KEY]) {
+        if (safeRemove(storage, key)) legacyKeysCleaned = true;
+      }
+    }
+    if (!failedItems.includes(COMPATIBILITY_RECORDS_STORAGE_KEY) && compatInvalidCount === 0 && compatRecords.length > 0) {
+      const storedCompatRows = parseJson<unknown[]>(safeGet(storage, COMPATIBILITY_RECORDS_STORAGE_KEY)) ?? [];
+      const storedCompatIds = new Set(
+        storedCompatRows.map((row) => decodeCompatibilityRecord(row)?.id).filter(Boolean),
+      );
+      if (compatRecords.every((item) => storedCompatIds.has(item.id)) && safeRemove(storage, LEGACY_V1_COMPAT_KEY)) {
+        legacyKeysCleaned = true;
+      }
+    }
 
     if (historyAdded > 0) {
-      // Verify the full stored snapshot, including rows the merge may have skipped.
       const stored = await exportAllDivinationRecordsForBackup(storage).catch(() => []);
       const byId = new Map(stored.map((row) => [row.id, decodeDivinationRecord(row)]));
       for (const { key, raw, rows } of historySources) {
@@ -448,6 +674,7 @@ export async function importLegacySydfDataAsync(
     personalCasesAdded: imported?.personalCasesAdded ?? 0,
     personalCasesSkippedCapacity,
     invalidCasesSkipped: invalidCount,
+    compatibilityAdded,
     historyAdded,
     historyConflicts,
     historySkippedCapacity,
@@ -455,4 +682,32 @@ export async function importLegacySydfDataAsync(
     legacyKeysCleaned,
     failedItems,
   };
+}
+
+const pendingMigrations = new WeakMap<Storage, Promise<LegacySydfImportSummary | null>>();
+
+export function ensureLegacySydfMigrated(
+  storage: Storage | undefined = getHistoryLocalStorage(),
+): Promise<LegacySydfImportSummary | null> {
+  if (!storage || !hasAnyLegacySydfStorageKey(storage) || !detectLegacySydfStorage(storage).hasLegacyData) {
+    return Promise.resolve(null);
+  }
+  const existing = pendingMigrations.get(storage);
+  if (existing) return existing;
+
+  const task = importLegacySydfDataAsync({ storage })
+    .then((summary) => {
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' &&
+          (summary.personalCasesAdded > 0 || summary.compatibilityAdded > 0 || summary.historyAdded > 0)) {
+        window.dispatchEvent(new Event(CASES_STORE_EVENT));
+        window.dispatchEvent(new Event(HISTORY_RECORDS_EVENT));
+      }
+      return summary;
+    })
+    .finally(() => {
+      pendingMigrations.delete(storage);
+    });
+
+  pendingMigrations.set(storage, task);
+  return task;
 }

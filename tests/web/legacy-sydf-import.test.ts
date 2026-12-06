@@ -3,7 +3,13 @@ import test from 'node:test';
 import { filterHistoryItems } from '../../src/app/components/history-items';
 import { CUSTOM_ORACLE_LABEL } from '../../src/app/workspace-catalog';
 import { normalizeDivinationAlias } from '../../src/app/workspace-router';
-import { ACTIVE_CASE_ID_STORAGE_KEY, DIVINATION_RECORDS_STORAGE_KEY, MAX_PERSONAL_CASES, PERSONAL_CASES_STORAGE_KEY } from '../../src/web/workspace/case-codec';
+import {
+  ACTIVE_CASE_ID_STORAGE_KEY,
+  COMPATIBILITY_RECORDS_STORAGE_KEY,
+  DIVINATION_RECORDS_STORAGE_KEY,
+  MAX_PERSONAL_CASES,
+  PERSONAL_CASES_STORAGE_KEY,
+} from '../../src/web/workspace/case-codec';
 import {
   LEGACY_SYDF_ACTIVE_CASE_KEY,
   LEGACY_SYDF_AI_KEYS_KEY,
@@ -11,7 +17,13 @@ import {
   LEGACY_SYDF_GUANGXING_BIRTH_KEY,
   LEGACY_SYDF_HISTORY_KEYS,
   LEGACY_SYDF_PREFERENCES_KEY,
+  LEGACY_V1_ACTIVE_CASE_KEY,
+  LEGACY_V1_COMPAT_KEY,
+  LEGACY_V1_HISTORY_KEY,
+  LEGACY_V1_PERSONAL_CASES_KEY,
   detectLegacySydfStorage,
+  ensureLegacySydfMigrated,
+  hasAnyLegacySydfStorageKey,
   importLegacySydfDataAsync,
 } from '../../src/web/workspace/legacy-sydf-import';
 
@@ -201,4 +213,145 @@ test('旧版 guangxing-birth 回退导入并在无失效行时清理旧键；档
   assert.equal(fullSummary.personalCasesSkippedCapacity, 1);
   assert.ok(fullStorage.getItem(LEGACY_SYDF_CASES_KEY) !== null);
   assert.equal(fullStorage.getItem(ACTIVE_CASE_ID_STORAGE_KEY), 'existing-0');
+});
+
+test('兼容旧版 sydf.cc 字符串时区、数字区县键与 React V1 本地档案/合盘/占卜自动迁移', async () => {
+  const storage = createMemoryStorage({
+    [LEGACY_SYDF_CASES_KEY]: JSON.stringify([
+      {
+        id: 'vue-str-tz',
+        label: '张若虚',
+        gender: '女',
+        dateType: 'solar',
+        date: '1993/04/09T08:00:00',
+        time: '09:15',
+        timeBasis: 'trueSolar',
+        locationName: '北京市 海淀区',
+        provinceId: '110000',
+        cityId: '110100',
+        regionId: '110108',
+        timezone: '+08:00',
+      },
+      {
+        id: 'vue-tokyo',
+        name: '东京旧档',
+        gender: 'male',
+        dateType: 'solar',
+        year: 1998,
+        month: 11,
+        day: 2,
+        time: '12:30',
+        locationName: '日本 东京',
+        timezone: 'Asia/Tokyo',
+      },
+    ]),
+    [LEGACY_V1_PERSONAL_CASES_KEY]: JSON.stringify([
+      {
+        id: 'v1-case-1',
+        type: 'single',
+        name: '旧版一期档案',
+        gender: 'female',
+        chartType: 'bazi',
+        birthText: '公历 1996-05-18',
+        updatedAt: '2026-03-01T00:00:00.000Z',
+        input: {
+          analysisMode: 'single',
+          chartType: 'bazi',
+          name: '旧版一期档案',
+          gender: 'female',
+          year: '1996',
+          month: '5',
+          day: '18',
+          dateType: 'solar',
+          isLeapMonth: false,
+          timeIndex: 4,
+          birthHour: '08',
+          birthMinute: '20',
+          birthSecond: '0',
+          birthPlace: '上海市 黄浦区',
+          birthLongitude: '121.47',
+          birthLatitude: '31.23',
+          useTrueSolarTime: true,
+        },
+      },
+    ]),
+    [LEGACY_V1_COMPAT_KEY]: JSON.stringify([
+      {
+        id: 'v1-compat-1',
+        type: 'compatibility',
+        name: '一期合盘',
+        primaryName: '甲',
+        partnerName: '乙',
+        updatedAt: '2026-03-02T00:00:00.000Z',
+        input: {
+          chartType: 'bazi',
+          gender: 'male',
+          year: '1992',
+          month: '3',
+          day: '4',
+          dateType: 'solar',
+          isLeapMonth: false,
+          timeIndex: 5,
+          partnerGender: 'female',
+          partnerYear: '1994',
+          partnerMonth: '7',
+          partnerDay: '9',
+          partnerDateType: 'lunar',
+          partnerIsLeapMonth: false,
+          partnerTimeIndex: 6,
+        },
+      },
+    ]),
+    [LEGACY_V1_HISTORY_KEY]: JSON.stringify([
+      {
+        id: 'v1-hist-1',
+        type: 'divination',
+        method: 'meihua',
+        question: '旧版梅花记录',
+        updatedAt: '2026-03-03T00:00:00.000Z',
+        draft: { num1: 3, num2: 5 },
+      },
+    ]),
+    [LEGACY_V1_ACTIVE_CASE_KEY]: 'v1-case-1',
+  });
+
+  assert.equal(hasAnyLegacySydfStorageKey(storage), true);
+  const detected = detectLegacySydfStorage(storage);
+  assert.equal(detected.casesCount, 3);
+  assert.equal(detected.compatibilityCount, 1);
+  assert.equal(detected.historyCount, 1);
+
+  const summary = await ensureLegacySydfMigrated(storage);
+  assert.ok(summary);
+  assert.equal(summary.personalCasesAdded, 3);
+  assert.equal(summary.compatibilityAdded, 1);
+  assert.equal(summary.historyAdded, 1);
+  assert.equal(summary.invalidCasesSkipped, 0);
+  assert.equal(storage.getItem(ACTIVE_CASE_ID_STORAGE_KEY), 'v1-case-1');
+  assert.equal(hasAnyLegacySydfStorageKey(storage), false);
+
+  const cases = JSON.parse(storage.getItem(PERSONAL_CASES_STORAGE_KEY) ?? '[]') as Array<{
+    id: string;
+    name: string;
+    gender: string;
+    districtId: string;
+    timezone?: number;
+    timeZoneId?: string;
+    longitude?: number;
+  }>;
+  const haidian = cases.find((c) => c.id === 'vue-str-tz');
+  assert.ok(haidian);
+  assert.equal(haidian.name, '张若虚');
+  assert.equal(haidian.gender, 'female');
+  assert.equal(haidian.districtId, '北京市__北京市__海淀区');
+  assert.equal(haidian.timezone, 8);
+  assert.ok(typeof haidian.longitude === 'number');
+
+  const tokyo = cases.find((c) => c.id === 'vue-tokyo');
+  assert.equal(tokyo?.timeZoneId, 'Asia/Tokyo');
+  assert.equal(tokyo?.timezone, undefined);
+
+  const compat = JSON.parse(storage.getItem(COMPATIBILITY_RECORDS_STORAGE_KEY) ?? '[]') as Array<{ id: string }>;
+  assert.equal(compat.length, 1);
+  assert.equal(compat[0]?.id, 'v1-compat-1');
 });

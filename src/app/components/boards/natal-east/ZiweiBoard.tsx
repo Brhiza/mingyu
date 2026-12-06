@@ -5,7 +5,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { BoardDetailBar, BoardModalTrigger, MobileDetailSheet, TermTrigger } from '../shared/BoardPrimitives';
 import { BoardHeader, BoardShell } from '../shared/BoardShell';
 import { BoardClassicsTrigger } from '../shared/ClassicsCard';
-import { type BoardComponentProps } from '../shared/types';
+import { formatPersonalBoardTitle, type BoardComponentProps } from '../shared/types';
 import {
   extractZiweiBundle, extractZiweiUnknownCandidates, formatZiweiAgeRange, getSanfangIndices, LAYER_LABELS,
   ZIWEI_GRID_ORDER, ZIWEI_PALACE_CENTER, type LayerKey, type ZiweiBundle,
@@ -79,7 +79,7 @@ function ZiweiChart({ bundle, method, showClassics, personLabel, degraded, subti
   const patterns = natal.patterns ?? [];
 
   return <BoardShell className="ziwei-board-shell" ariaLabel="紫微斗数十二宫盘">
-    <BoardHeader title={`${personLabel ? `${personLabel} · ` : ''}紫微十二宫方盘`} subtitle={subtitle} badges={[
+    <BoardHeader title={formatPersonalBoardTitle('紫微十二宫方盘', personLabel, '紫微斗数')} subtitle={subtitle} badges={[
       { text: degraded ?? '', tone: 'accent' }, { text: natal.fiveElementsClass ?? '', tone: 'accent' },
       { text: rules?.plateType === 'earth' ? '地盘·身宫立极' : rules?.plateType === 'human' ? '人盘·福德立极' : '' },
       { text: school ?? '' }, { text: origin ? `来因 ${origin.name}(${origin.heavenlyStem}${origin.earthlyBranch})` : '' },
@@ -193,6 +193,6 @@ export function ZiweiNatalBoard({ method, data, result, personLabel, showClassic
   return unknown ? <ZiweiCandidates unknown={unknown} personLabel={personLabel} method={method} showClassics={showClassics} /> : null;
 }
 
-export function ZiweiBoard({ method, data, result }: BoardComponentProps) {
-  return <ZiweiNatalBoard method={method} data={data} result={result} />;
+export function ZiweiBoard({ method, data, result, personName }: BoardComponentProps) {
+  return <ZiweiNatalBoard method={method} data={data} result={result} personLabel={personName} />;
 }

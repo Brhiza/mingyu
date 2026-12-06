@@ -1,10 +1,10 @@
 import '../shared/boards-common.css';
 import './natal-east.css';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { BoardComponentProps } from '../shared/types';
+import { formatPersonalBoardTitle, type BoardComponentProps } from '../shared/types';
 import { buildMingluBadges, buildMingluChapters, buildMingluMarkdown, MingluChapterBody, MingluTags, readMingluData } from './MingluChapters';
 
-function MingluReport({ data }: { data: NonNullable<ReturnType<typeof readMingluData>> }) {
+function MingluReport({ data, personName }: { data: NonNullable<ReturnType<typeof readMingluData>>; personName?: string }) {
   const chapters = useMemo(() => buildMingluChapters(data), [data]);
   const badges = buildMingluBadges(data, chapters.length);
   const id = useId();
@@ -51,7 +51,7 @@ function MingluReport({ data }: { data: NonNullable<ReturnType<typeof readMinglu
     <header className="board-card minglu-dossier-header">
       <div className="minglu-dossier-header-top flex flex-wrap items-start justify-between gap-[12px]">
         <div className="minglu-dossier-title-group">
-          <h2 className="minglu-dossier-title board-title">命录</h2>
+          <h2 className="minglu-dossier-title board-title">{formatPersonalBoardTitle('命录', personName)}</h2>
           {!!badges.length && <MingluTags tags={badges} className="minglu-header-summary" />}
         </div>
         <button className="wb-tab cursor-pointer rounded-full border border-border-contrast bg-ring-soft text-primary-strong hover:bg-hover" type="button" onClick={() => void copy()} aria-live="polite">
@@ -77,7 +77,7 @@ function MingluReport({ data }: { data: NonNullable<ReturnType<typeof readMinglu
   </div>;
 }
 
-export function MingluWikiBoard({ data, result }: BoardComponentProps) {
+export function MingluWikiBoard({ data, result, personName }: BoardComponentProps) {
   const report = readMingluData(data) ?? readMingluData(result);
-  return report ? <MingluReport data={report} /> : null;
+  return report ? <MingluReport data={report} personName={personName} /> : null;
 }

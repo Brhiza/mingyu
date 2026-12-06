@@ -1,6 +1,8 @@
 import * as React from 'react';
-import { FolderPlus } from 'lucide-react';
+import { FolderPlus, Upload } from 'lucide-react';
+import { toast } from '../../components/ui/toast';
 import { sortPersonalCases, type PersonalCase } from '../../web/workspace/cases-store';
+import { hasAnyLegacySydfStorageKey } from '../../web/workspace/legacy-sydf-keys';
 import type { PersonRole } from './person/person-form-helpers';
 import { Badge, Button, Card, Drawer, DrawerBody, DrawerContent, DrawerHeader, PageHeader, PanelTitle } from '../../components/ui/index';
 import { cn } from '../../lib/utils';
@@ -78,9 +80,29 @@ export function CasesPage({
 }: CasesPageProps) {
   const [keyword, setKeyword] = React.useState('');
   const [filter, setFilter] = React.useState<CasesFilter>('all');
+  const [importingLegacy, setImportingLegacy] = React.useState(false);
   const { setPending: setPendingDelete, dialog } = useCaseDelete(onDeleteCase);
 
   const { sortedCases, filtered } = useFilteredCases(cases, filter, keyword);
+  const canImportLegacy = sortedCases.length === 0 && hasAnyLegacySydfStorageKey();
+
+  const handleImportLegacy = async () => {
+    if (importingLegacy) return;
+    setImportingLegacy(true);
+    try {
+      const { importLegacySydfDataAsync } = await import('../../web/workspace/legacy-sydf-import');
+      const result = await importLegacySydfDataAsync();
+      if (result.personalCasesAdded > 0 || result.historyAdded > 0 || result.compatibilityAdded > 0) {
+        toast.success(`已导入旧版档案 ${result.personalCasesAdded} 份`);
+      } else {
+        toast.info('未发现可导入的有效旧版档案');
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '导入旧版档案失败');
+    } finally {
+      setImportingLegacy(false);
+    }
+  };
 
   return (
     <div
@@ -114,6 +136,16 @@ export function CasesPage({
             <NewCaseButton onClick={onNewCase} label="新建" className="h-9 shrink-0 px-3 min-[680px]:hidden" />
           </div>
         </div>
+
+        {canImportLegacy ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted px-3 py-2 text-xs">
+            <span className="text-content-secondary">检测到浏览器中保留了旧版 sydf.cc 本地档案记录</span>
+            <Button type="button" variant="secondary" size="xs" disabled={importingLegacy} onClick={() => void handleImportLegacy()}>
+              <Upload className="size-3.5" aria-hidden="true" />
+              {importingLegacy ? '正在导入...' : '导入旧版档案'}
+            </Button>
+          </div>
+        ) : null}
 
         <CaseListRows
           items={filtered}

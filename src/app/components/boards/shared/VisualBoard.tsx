@@ -6,11 +6,12 @@ import { resolveBoardPayload } from './types';
 export interface VisualBoardProps {
   method: string;
   result: unknown;
+  personName?: string;
   className?: string;
   fallback?: React.ReactNode;
 }
 
-export function VisualBoard({ method, result, className, fallback = null }: VisualBoardProps) {
+export function VisualBoard({ method, result, personName, className, fallback = null }: VisualBoardProps) {
   if (!result) return null;
   const { effectiveMethod, data, result: resolvedResult } = resolveBoardPayload(method, result);
   const reg = getReactBoardRegistration(effectiveMethod);
@@ -20,7 +21,7 @@ export function VisualBoard({ method, result, className, fallback = null }: Visu
   const content = (
     <ChunkErrorBoundary resetKey={`board-${effectiveMethod}`}>
       <React.Suspense fallback={fallback}>
-        <BoardComponent method={effectiveMethod} data={data} result={resolvedResult} />
+        <BoardComponent method={effectiveMethod} data={data} result={resolvedResult} personName={personName} />
       </React.Suspense>
     </ChunkErrorBoundary>
   );

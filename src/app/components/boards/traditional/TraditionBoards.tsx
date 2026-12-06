@@ -5,7 +5,7 @@ import type { MethodData } from '../shared/method-types';
 import { BadgeList, BoardTabs, DetailList, TagList } from '../shared/BoardLayout';
 import { BoardBadge as Badge, BoardHeader, BoardMetaGrid, BoardMiniCardGrid, BoardSection } from '../shared/BoardShell';
 import { BoardModalTrigger, TermChipsBar, TermTrigger } from '../shared/BoardPrimitives';
-import { asArray, asNumber, asRecord, asString, formatGanzhi, joinText, recordLabels, strings, type BoardComponentProps } from '../shared/types';
+import { asArray, asNumber, asRecord, asString, formatGanzhi, formatPersonalBoardTitle, joinText, recordLabels, strings, type BoardComponentProps } from '../shared/types';
 import { TRIGRAM_SYMBOLS } from './HexagramSvg';
 import { CharacterChart, ChineseNameChart, ChineseNamingChart } from './NamingBoards';
 import { TraditionalBoardShell, typedTraditionalChart } from './TraditionalBoardShell';
@@ -38,7 +38,7 @@ function mountains(house?: { sitMountain?: string; facingMountain?: string }) {
   return house ? `坐${asString(house.sitMountain) ?? ''}向${asString(house.facingMountain) ?? ''}` : undefined;
 }
 
-function BazhaiChart({ data }: { data: BazhaiData }) {
+function BazhaiChart({ data, personName }: { data: BazhaiData; personName?: string }) {
   const [selected, setSelected] = useState(0);
   const comparisons = Array.isArray(data?.comparisons) ? data.comparisons : [];
   const houses = Array.isArray(data?.houses) ? data.houses : [];
@@ -71,7 +71,7 @@ function BazhaiChart({ data }: { data: BazhaiData }) {
   const warnings = strings(measurement?.warnings);
   const gender = person && 'gender' in person ? person.gender : undefined;
   return <>
-    <BoardHeader title="八宅命卦与八方吉凶盘"
+    <BoardHeader title={formatPersonalBoardTitle('八宅命卦与八方吉凶盘', personName, '八宅命卦')}
       subtitle={joinText([year === undefined ? undefined : `${year}年`, gender === 'female' ? '女命' : gender === 'male' ? '男命' : undefined, mountains(house)])}
       badges={[{ text: ming ? `命卦 ${ming}${group ? `（${group}）` : ''}` : '', tone: 'accent' },
         { text: home ? `宅卦 ${home}${homeGroup ? `（${homeGroup}）` : ''}` : '' }, { text: match ?? '', tone: match === '同组' ? 'good' : 'warn' }]} />
@@ -403,6 +403,6 @@ const charts = {
   'number-energy': typedTraditionalChart<'number-energy'>(label, NumberEnergyChart),
   'chinese-naming': typedTraditionalChart<'chinese-naming'>(label, ChineseNamingChart),
 };
-export function TraditionBoard({ method, data }: BoardComponentProps) {
-  return <TraditionalBoardShell method={method} data={data} charts={charts} />;
+export function TraditionBoard({ method, data, personName }: BoardComponentProps) {
+  return <TraditionalBoardShell method={method} data={data} personName={personName} charts={charts} />;
 }

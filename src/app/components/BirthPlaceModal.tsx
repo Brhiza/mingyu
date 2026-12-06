@@ -24,7 +24,7 @@ function PlaceColumn<Item extends { id: string; label: string }>({ label, option
   label: string; options: readonly Item[]; selected: string; onSelect: (item: Item) => void;
 }) {
   return (
-    <div className="flex h-75 min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-muted">
+    <div className="flex h-[min(300px,42dvh)] min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-muted">
       <strong className="shrink-0 border-b border-border bg-card px-3 py-2 text-xs text-muted-foreground">{label}</strong>
       <div className="flex-1 overflow-y-auto p-1">
         {options.map(item => (
@@ -159,6 +159,11 @@ export function BirthPlaceModal({ session }: { session: PlaceModalSession }) {
                         setDraftCityId(item.cityId);
                         setDraftDistrictId(item.id);
                         setSearchQuery('');
+                        window.setTimeout(() => {
+                          cascadeRef.current
+                            ?.querySelectorAll<HTMLElement>('[data-selected="true"]')
+                            .forEach((node) => node.scrollIntoView({ block: 'center', inline: 'nearest' }));
+                        }, 30);
                       }}
                       className="flex items-center justify-between rounded-lg border-0 bg-transparent px-3 py-2 text-left text-xs hover:bg-[var(--surface-base)] cursor-pointer"
                     >

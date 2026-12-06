@@ -81,7 +81,7 @@ function QimenCell({ palace, centerLabel }: { palace: QimenPalace; centerLabel?:
   </>;
 }
 
-function QimenChart({ data, lifetime }: { data: UnknownRecord; lifetime?: UnknownRecord }) {
+function QimenChart({ data, lifetime, personName }: { data: UnknownRecord; lifetime?: UnknownRecord; personName?: string }) {
   const [time, ganzhi, horse] = readFields(data, asRecord, 'timeInfo', 'ganzhi', 'horseStar');
   const fu = asString(data.zhiFu);
   const shi = asString(data.zhiShi);
@@ -112,8 +112,10 @@ function QimenChart({ data, lifetime }: { data: UnknownRecord; lifetime?: Unknow
   const timing = asRecord(data.yingQi);
   const season = asRecord(data.seasonality);
   const directionalText = (item: UnknownRecord) => joinText([item.name, item.direction, item.use]);
+  const dunTitle = `${data.isYangDun === true ? '阳遁' : '阴遁'}${asNumber(data.juShu) ?? ''}局 · 奇门九宫`;
+  const title = lifetime && personName?.trim() ? `${personName.trim()} 的奇门终身局 · ${dunTitle}` : dunTitle;
   return <>
-    <BoardHeader title={`${data.isYangDun === true ? '阳遁' : '阴遁'}${asNumber(data.juShu) ?? ''}局 · 奇门九宫`}
+    <BoardHeader title={title}
       subtitle={[asString(time?.solarTerm), asString(time?.epoch), time?.fuTou && `符头${asString(time.fuTou)}`,
         xun && `旬首${xun}`, methods.get(panMethod ?? ''), methods.get(ju ?? ''),
         formatGanzhi(ganzhi)].filter(Boolean).join(' · ')}
@@ -330,11 +332,11 @@ function QimenLifetime({ data }: { data: UnknownRecord }) {
 
 const charts = {
   qimen: { Chart: QimenChart, label: '奇门遁甲九宫盘' },
-  'qimen-lifetime': { Chart: ({ data }: { data: UnknownRecord }) => <QimenChart data={asRecord(data.baseChart) ?? data} lifetime={data} />, label: '奇门终身局九宫与运限盘' },
+  'qimen-lifetime': { Chart: ({ data, personName }: { data: UnknownRecord; personName?: string }) => <QimenChart data={asRecord(data.baseChart) ?? data} lifetime={data} personName={personName} />, label: '奇门终身局九宫与运限盘' },
   xuankong: { Chart: FlyingStarsChart, label: '玄空飞星盘' },
   residential: { Chart: ({ data }: { data: UnknownRecord }) => <FlyingStarsChart data={data} residential />, label: '阳宅风水八宅玄空合参九宫盘' },
 };
 
-export function QimenBoard({ method, data }: BoardComponentProps) {
-  return <TraditionalBoardShell method={method} data={data} charts={charts} />;
+export function QimenBoard({ method, data, personName }: BoardComponentProps) {
+  return <TraditionalBoardShell method={method} data={data} personName={personName} charts={charts} />;
 }

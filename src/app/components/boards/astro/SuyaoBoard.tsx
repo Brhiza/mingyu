@@ -8,7 +8,7 @@ import { TermChipsBar } from '../shared/BoardPrimitives';
 import { BoardBadge, BoardHeader, BoardMetaGrid, BoardShell } from '../shared/BoardShell';
 import { buildArcPath, buildWedgePath, polarXY, svgButton, WheelRings } from '../shared/WheelSvg';
 import type { MethodData } from '../shared/method-types';
-import { type BoardComponentProps } from '../shared/types';
+import { formatPersonalBoardTitle, type BoardComponentProps } from '../shared/types';
 import { TagList } from '../shared/BoardLayout';
 import { AstroChoices, AstroPanel, CycleStats, STRIP, STRIP_BUTTON } from './AstroLayout';
 import { readTypedAstroBoardData } from './board-utils';
@@ -357,7 +357,7 @@ function TraditionalCards({ chart, people, dateLabel }: {
   </AstroPanel>)}</div>;
 }
 
-export function SuyaoBoard({ method, data, result }: BoardComponentProps) {
+export function SuyaoBoard({ method, data, result, personName }: BoardComponentProps) {
   const [mode, setMode] = useState<'27' | '28'>('27');
   const modeId = useId();
   const chart = readTypedAstroBoardData<'suyao'>({ method, data, result }) as SuyaoChartCompat | undefined;
@@ -383,7 +383,7 @@ export function SuyaoBoard({ method, data, result }: BoardComponentProps) {
   const people = [person1, person2];
 
   return <BoardShell className="suyao-board-shell" ariaLabel="宿曜占星">
-    <BoardHeader title="宿曜占星" subtitle={person2 ? '双人三九关系' : '二十七宿本命'} badges={[
+    <BoardHeader title={person2 ? '宿曜占星' : formatPersonalBoardTitle('宿曜占星', personName)} subtitle={person2 ? '双人三九关系' : '二十七宿本命'} badges={[
       { text: lunar ? `农历：${lunar.distance ?? ''}${relation ?? ''}` : '', tone: 'accent' },
       { text: sidereal ? `恒星：${sidereal.distance ?? ''}${sidereal.relationType ?? ''}` : '', tone: 'good' },
     ]} />

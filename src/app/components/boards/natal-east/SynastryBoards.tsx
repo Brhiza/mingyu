@@ -3,7 +3,7 @@ import './natal-east.css';
 import { shortPillarLabels } from '../../../../systems/bazi/pillar-labels';
 import { DetailSection } from '../shared/BoardLayout';
 import { BoardHeader, BoardMetaGrid, BoardShell } from '../shared/BoardShell';
-import { asArray, asRecord as rec, asString, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
+import { asArray, asRecord as rec, asString, formatPersonalBoardTitle, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
 import { readTypedBoardData } from '../shared/method-types';
 import { BaziNatalBoard } from './BaziBoard';
 import { EasternSynastry } from './EasternSynastry';
@@ -21,7 +21,7 @@ const THEMES = [
   ['内在状态', CORE, ['福德', '命宫']], ['大运与流年', ALL, ['命宫', '官禄', '财帛']],
 ] as const;
 
-export function BaziZiweiBoard({ method, data, result }: BoardComponentProps) {
+export function BaziZiweiBoard({ method, data, result, personName }: BoardComponentProps) {
   const raw = readTypedBoardData<'bazi-ziwei'>({ data, result });
   if (!raw) return null;
   const charts = raw.charts;
@@ -43,7 +43,7 @@ export function BaziZiweiBoard({ method, data, result }: BoardComponentProps) {
   })));
   return <div className={STACK}>
     {(corroboration || themes.length > 0) && <BoardShell ariaLabel="八字与紫微斗数合参互证摘要">
-      <BoardHeader title="八字 · 紫微斗数双盘合参互证" subtitle={asString(corroboration?.summary)} badges={[
+      <BoardHeader title={formatPersonalBoardTitle('八字 · 紫微斗数双盘合参互证', personName, '八字紫微合参')} subtitle={asString(corroboration?.summary)} badges={[
         { text: '星平合参', tone: 'accent' },
         { text: sha ? sha.isHarmonized ? '煞刃相济' : '刚柔观察' : '', tone: sha?.isHarmonized ? 'good' : 'neutral' },
         { text: gui ? gui.isDoubleBlessed ? '贵星并见' : '贵人观察' : '', tone: gui?.isDoubleBlessed ? 'good' : 'neutral' },
@@ -58,8 +58,8 @@ export function BaziZiweiBoard({ method, data, result }: BoardComponentProps) {
         }))}
       </>)}
     </BoardShell>}
-    <BaziNatalBoard method={method} data={charts?.bazi ?? raw} result={result} />
-    <ZiweiNatalBoard method="ziwei" data={charts?.ziwei ?? raw} result={result} showClassics={false} />
+    <BaziNatalBoard method={method} data={charts?.bazi ?? raw} result={result} personLabel={personName} />
+    <ZiweiNatalBoard method="ziwei" data={charts?.ziwei ?? raw} result={result} personLabel={personName} showClassics={false} />
   </div>;
 }
 

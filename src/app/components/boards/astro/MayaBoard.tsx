@@ -3,7 +3,7 @@ import { PERSONAL_CASTLES, buildKinNode, personalYearKinAtAge, type MayaData } f
 import { TermChipsBar } from '../shared/BoardPrimitives';
 import { BoardHeader, BoardMetaGrid, BoardShell } from '../shared/BoardShell';
 import type { MethodData } from '../shared/method-types';
-import { type BoardComponentProps } from '../shared/types';
+import { formatPersonalBoardTitle, type BoardComponentProps } from '../shared/types';
 import { AstroChoices, AstroPanel, AstroSection, CHOICE, CycleStats, PANEL, STRIP, STRIP_BUTTON } from './AstroLayout';
 import { readTypedAstroBoardData } from './board-utils';
 import { CycleStrip } from '../shared/CycleStrip';
@@ -149,7 +149,7 @@ function MayaCycles({ natalKin, annual, daily }: {
   </AstroPanel>;
 }
 
-export function MayaBoard({ method, data, result }: BoardComponentProps) {
+export function MayaBoard({ method, data, result, personName }: BoardComponentProps) {
   const chart = readTypedAstroBoardData<'maya'>({ method, data, result });
   const kin = chart?.kin;
   const name = chart?.fullName;
@@ -167,8 +167,10 @@ export function MayaBoard({ method, data, result }: BoardComponentProps) {
     .replace(/（Core：([^）]+)）/g, '（$1）')
     .replace(/\(Core:\s*([^)]+)\)/g, '（$1）');
 
+  const subjectName = personName?.trim() || (chart.person1Name && chart.person1Name !== '命主' ? chart.person1Name : undefined);
+
   return <BoardShell ariaLabel="玛雅历星系印记盘">
-    <BoardHeader title="玛雅历 · 星系印记" subtitle={`${chart.person1Name ?? '命主'} · ${chart.inputDate ?? ''}`}
+    <BoardHeader title={formatPersonalBoardTitle('玛雅历 · 星系印记', subjectName, '玛雅历')} subtitle={subjectName ? (chart.inputDate ?? '') : `${chart.person1Name ?? '命主'} · ${chart.inputDate ?? ''}`}
       badges={[
         { text: natalCandidates?.basis ?? `Kin ${kin}`, tone: 'accent' },
         { text: name, tone: 'good' },

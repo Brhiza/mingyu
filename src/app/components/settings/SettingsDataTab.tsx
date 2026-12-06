@@ -136,7 +136,10 @@ export function SettingsDataTab({ open, hasRemoteAssets, onRulesRestored, onInst
       const { detectLegacySydfStorage, importLegacySydfDataAsync } = await import('../../../web/workspace/legacy-sydf-import');
       const result = await importLegacySydfDataAsync();
       setHasLegacyData(detectLegacySydfStorage().hasLegacyData);
-      const parts = [`已导入旧版数据：档案 ${result.personalCasesAdded} · 历史 ${result.historyAdded}`];
+      const parts = [
+        `已导入旧版数据：档案 ${result.personalCasesAdded} · 历史 ${result.historyAdded}` +
+        (result.compatibilityAdded ? ` · 合盘 ${result.compatibilityAdded}` : ''),
+      ];
       if (result.legacyAiKeysCleared) parts.push('已清理旧版明文 AI 密钥');
       const warns = [
         result.invalidCasesSkipped && `跳过 ${result.invalidCasesSkipped} 条无效档案`,

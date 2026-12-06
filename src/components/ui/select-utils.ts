@@ -53,10 +53,37 @@ export function computeDropdownPosition(
   return { ...vertical, left, minWidth, maxWidth, maxHeight, placement };
 }
 
+export function isNestedDialogInteraction(target: EventTarget | null): boolean {
+  return target instanceof Element && Boolean(target.closest('[data-dialog-layer="nested"]'));
+}
+
+export function hasOpenNestedDialog(): boolean {
+  return typeof document !== 'undefined' && Boolean(document.querySelector('[data-dialog-layer="nested"]'));
+}
+
 export function protectSelect<E extends Event>(handler: ((event: E) => void) | undefined, escape = false) {
   return (event: E) => {
     const isSelect = escape ? isExpandedSelectTarget : isSelectMenuTarget;
     if (isSelect(event.target)) event.preventDefault();
     else handler?.(event);
+  };
+}
+
+export function protectDialogLayer<E extends Event>(
+  handler: ((event: E) => void) | undefined,
+  layer: 'base' | 'nested',
+  escape = false,
+) {
+  return (event: E) => {
+    const isSelect = escape ? isExpandedSelectTarget : isSelectMenuTarget;
+    if (isSelect(event.target)) {
+      event.preventDefault();
+      return;
+    }
+    if (layer === 'base' && (hasOpenNestedDialog() || (!escape && isNestedDialogInteraction(event.target)))) {
+      event.preventDefault();
+      return;
+    }
+    handler?.(event);
   };
 }

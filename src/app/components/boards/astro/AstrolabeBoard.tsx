@@ -7,7 +7,7 @@ import { BoardHeader, BoardShell } from '../shared/BoardShell';
 import { BoardClassicsTrigger } from '../shared/ClassicsCard';
 import { buildWedgePath, toWheelPoint, ZodiacHouseWheelLayer, ZODIAC_WHEEL, svgButton } from '../shared/WheelSvg';
 import type { MethodData } from '../shared/method-types';
-import { asArray, asNumber, asRecord, asString, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
+import { asArray, asNumber, asRecord, asString, formatPersonalBoardTitle, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
 import { AstroSection, AstroTable, SPLIT } from './AstroLayout';
 import { ASTRO_PLANET_GLYPHS, readTypedAstroBoardData } from './board-utils';
 
@@ -230,7 +230,7 @@ function AspectMatrix({ aspects, names, isHighlighted }: {
   </div>;
 }
 
-export function AstrolabeBoard({ method, data, result }: BoardComponentProps) {
+export function AstrolabeBoard({ method, data, result, personName }: BoardComponentProps) {
   const [selection, setSelection] = useState<Selection>(null);
   const raw = asRecord(readTypedAstroBoardData<'astrolabe'>({ method, data, result }));
   const chart = extractAstrolabePayload(raw);
@@ -267,7 +267,7 @@ export function AstrolabeBoard({ method, data, result }: BoardComponentProps) {
   const houseSystem = chart.axisStatus !== 'degenerate' ? chart.basis?.houseSystem : undefined;
 
   return <BoardShell className="astrolabe-board-shell" ariaLabel="西洋星盘图">
-    <BoardHeader title="西洋占星星盘" subtitle={chart.basis?.utcDateTime?.replace('T', ' ').replace('.000Z', ' 世界时')}
+    <BoardHeader title={formatPersonalBoardTitle('西洋占星星盘', personName, '西洋星盘')} subtitle={chart.basis?.utcDateTime?.replace('T', ' ').replace('.000Z', ' 世界时')}
       badges={[
         { text: houseSystem ? formatAstroHouseSystem(houseSystem) : '' },
         { text: chart.basis?.dayChart === undefined ? '' : chart.basis.dayChart ? '日生盘' : '夜生盘', tone: 'accent' },
