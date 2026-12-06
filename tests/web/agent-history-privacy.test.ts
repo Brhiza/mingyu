@@ -35,6 +35,7 @@ function toolResults(messages: readonly AgentApiMessage[]) {
 }
 
 test('provider switch redacts detached case history and retains an authorized profile', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(currentTime) });
   const c1 = createDefaultPersonalCase({
     id: 'c1', name: '档案甲唯一姓名', year: '1971', month: '11', day: '23',
     birthHour: '13', birthMinute: '47', birthPlace: '档案甲出生地',

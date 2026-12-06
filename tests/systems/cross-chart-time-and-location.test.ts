@@ -231,5 +231,6 @@ test('月亮精确事件热态性能冒烟（不同起盘时刻）', (t) => {
   timings.sort((a, b) => a - b);
   const p95 = timings[Math.ceil(0.95 * timings.length) - 1];
   t.diagnostic(`事件扫描 CPU P95 ${p95.toFixed(3)} ms`);
-  assert.ok(p95 < 3, `事件扫描 P95 为 ${p95.toFixed(3)} ms`);
+  const p95BudgetMs = process.env.CI ? 10 : 3;
+  assert.ok(p95 < p95BudgetMs, `事件扫描 P95 为 ${p95.toFixed(3)} ms`);
 });

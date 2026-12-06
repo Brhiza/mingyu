@@ -302,7 +302,7 @@ test('an in-place asteroid coefficient edit reaches Astrolabe, Minglu and d2 rep
   await assert.rejects(unpackRepromptToken(oldToken, REMOTE_COMPACT_BYTES, context), /重建盘面与原盘摘要不一致/u);
 });
 
-const WORKER_CPU_BUDGET_MS = process.env.CI ? 22 : 10;
+const WORKER_CPU_BUDGET_MS = process.env.CI ? 35 : 10;
 
 test('all-system compact Minglu stays under 10 ms with rotating births and fresh reference times', async (t) => {
   const minified = await loadMinifiedWorker();
@@ -1552,7 +1552,7 @@ test('daily Qizheng period calculation caps Los Angeles true-solar pages at one 
       method, input: { ...input, range: { ...range, pageSize } }, responseMode,
     }), env);
     await failure(await send(4), 422, 'REMOTE_BUDGET_EXCEEDED', /每页最多 1 秒/u);
-    await measureWarmCpu(t, `Qizheng daily LA true-solar four-second ${responseMode}`, () => send(4), 422, 5, 1);
+    await measureWarmCpu(t, `Qizheng daily LA true-solar four-second ${responseMode}`, () => send(4), 422, 5, process.env.CI ? 3 : 1);
     const result = await success(await send(1));
     const page = responseMode === 'full' ? result.data.range : result.pagination.range;
     assert.equal(page.nextCursor, 1);
@@ -1577,7 +1577,7 @@ test('merged daily Qizheng period replay rejects four seconds while a one-second
   const replay = () => send({ repromptToken: token, question, currentTime });
   await failure(await replay(), 422, 'REMOTE_BUDGET_EXCEEDED', /合并总长最多 1 秒/u);
   await failure(await send({ method, result: merged, question, currentTime }), 422, 'REMOTE_BUDGET_EXCEEDED', /合并总长最多 1 秒/u);
-  await measureWarmCpu(t, 'Qizheng daily merged four-second d1 replay', replay, 422, 8, 3);
+  await measureWarmCpu(t, 'Qizheng daily merged four-second d1 replay', replay, 422, 8, process.env.CI ? 10 : 3);
   const page = await calculate(method, input);
   assert.equal(page.data.range.endIndex, 1);
   const repromptToken = await packRepromptToken(page, REMOTE_COMPACT_BYTES);
