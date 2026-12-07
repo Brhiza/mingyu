@@ -218,7 +218,7 @@ export function ResultWorkbench({
                   <section className="w-full min-w-0 p-0 bg-transparent border-0 shadow-none workspace-ui-surface is-plain v2-result-chart-surface">{chart}</section>
                 </div>
               </div>
-              <div className={cn(`result-tab-pane result-assistant-layer col-start-1 row-start-1 w-full min-w-0 transition-opacity`, assistantFlags)} hidden={minglu || hideAssistant}
+              <div className={cn(`result-tab-pane result-assistant-layer w-full min-w-0 transition-opacity`, assistantFlags)} hidden={minglu || hideAssistant}
                 aria-label="解读与提示词工作台">
                 {assistant}
               </div>
