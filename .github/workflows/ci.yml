@@ -2,7 +2,7 @@ name: Mingyu V2 CI
 
 on:
   push:
-    branches: [main, master, v2]
+    branches: [main, master]
   pull_request:
 
 permissions:
