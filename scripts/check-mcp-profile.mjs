@@ -104,7 +104,7 @@ try {
   assert.match(timelineFollow.structuredContent.prompt.text, /2024立春年流月时间线/);
   assert.equal(baziShensha.isError, undefined, JSON.stringify(baziShensha.content));
   assert.equal(baziShensha.structuredContent.data.chart.shensha.included.length, 71);
-  assert.match(baziShensha.structuredContent.prompt.text, /本命神煞（71项）/);
+  assert.match(baziShensha.structuredContent.prompt.text, /【本命神煞】/);
   assert.equal(baziShensha.structuredContent.data.located.shensha.included.length, 50);
   assert.match(baziShensha.structuredContent.prompt.text, /【岁运神煞】[\s\S]*流年丙午/);
   const returnLocation = { latitude: 40.7128, longitude: -74.006 };

@@ -355,7 +355,10 @@ test('字库校验行结构与索引，Worker 合并同一资源冷加载并在�
     const accesses = (hits.get(file) ?? 0) + 1;
     hits.set(file, accesses);
     if (file === 'index.json') return Response.json({ glyphs: { 知: 0 }, records: [row] });
-    if (file === 'search-order.json') return accesses === 1 ? new Response('invalid json', { headers: { 'content-type': 'application/json' } }) : Response.json([0]);
+    if (file === 'search-order.json') {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      return accesses === 1 ? new Response('invalid json', { headers: { 'content-type': 'application/json' } }) : Response.json([0]);
+    }
     return Response.json({ 0: '字义' });
   } } };
   const compute = () => send('/api/calculate', { method: 'character-query', input: { question: '查', query: { kind: 'text', text: '知', includeReferences: false } } }, assetEnv);
