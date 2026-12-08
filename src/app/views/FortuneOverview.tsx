@@ -158,7 +158,7 @@ export function FortuneOverview({ scope, fortuneData, selectedCase: _selectedCas
           </div>
 
           <div className="grid min-w-0 content-center">
-            <p className="m-0 line-clamp-2 text-[14px] font-semibold leading-[1.4] text-foreground">
+            <p className="m-0 text-pretty text-[14px] font-semibold leading-[1.45] text-foreground">
               {ov.headline}
             </p>
           </div>
@@ -197,13 +197,13 @@ export function FortuneOverview({ scope, fortuneData, selectedCase: _selectedCas
                   : cal.year}
             </div>
             <div className="grid min-w-0 gap-1.5">
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                 {ov.archetype ? (
                   <Badge variant="accent" className="shrink-0">
                     {ov.archetype}
                   </Badge>
                 ) : null}
-                <span className="truncate text-xs font-medium text-muted-foreground">
+                <span className="text-xs font-medium leading-snug text-muted-foreground">
                   {renderCalendarMetaLine()}
                 </span>
               </div>

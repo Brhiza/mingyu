@@ -60,7 +60,7 @@ export function HomeFortuneBar({
             {titleLabel}
             {calendarMeta ? ` · ${calendarMeta}` : ''}
           </small>
-          <strong className="truncate font-bold text-foreground max-[679.01px]:text-[12px] max-[679.01px]:leading-[1.3]">{headlineText}</strong>
+          <strong className="line-clamp-2 font-bold text-foreground max-[679.01px]:text-[12px] max-[679.01px]:leading-[1.3]">{headlineText}</strong>
         </span>
         {homeFortune ? (
           <span className="mobile-home-fortune-trailing inline-flex flex-none items-center gap-1.5">
@@ -112,7 +112,7 @@ export function HomeFortuneBar({
           </span>
         ) : null}
       </span>
-      <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--text-primary)]">
+      <span title={headlineText} className="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--text-primary)]">
         {headlineText}
       </span>
       <span className="flex shrink-0 items-center gap-2">

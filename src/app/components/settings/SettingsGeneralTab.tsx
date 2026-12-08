@@ -16,7 +16,6 @@ import {
   CUSTOM_ORACLE_ID,
   DIVINATION_FLAT_ITEMS,
   WORKSPACE_THEME_DEFINITIONS,
-  applyWorkspaceTheme,
   type WorkspacePreferences,
 } from '../../workspace-catalog';
 
@@ -60,7 +59,6 @@ export function SettingsGeneralTab({ draft, setDraft, colorScheme, onToggleSchem
 
   function selectTheme(id: string, remote: boolean) {
     setDraft((previous) => ({ ...previous, theme: id }));
-    applyWorkspaceTheme(id);
     if (remote) {
       const packageId = packageIdForSkinTheme(id);
       if (packageId) void warmAssetPackageInBackground(packageId);

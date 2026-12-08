@@ -53,7 +53,7 @@ function NameAnalysisCard({ analysis }: { analysis: NameAnalysis }) {
     </header>
     <div className={cn(characterGrid, 'grid-cols-3')}>
       {analysis.chars.map((item, index) => <CharacterCard key={index} {...item} pinyin={item.pinyin ?? ''}
-        facts={[`康熙 ${item.kangxiStrokes} 画 · ${item.wuxing ?? '待定'}`]} clamp />)}
+        facts={[`康熙 ${item.kangxiStrokes} 画 · ${item.wuxing ?? '待定'}`]} />)}
     </div>
     <strong className="culture-tradition-heading mt-4 block text-sm">五格与三才</strong>
     <div className="culture-grid-list">

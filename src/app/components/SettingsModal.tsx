@@ -4,6 +4,7 @@ import {
   EXTERNAL_AI_JUMP_CHANGED_EVENT,
   EXTERNAL_AI_JUMP_STORAGE_KEY,
   loadExternalAiQuickJumpSettings,
+  type ExternalAiQuickJumpSettings,
 } from '../../web/external-ai-share';
 import type { BirthPlaceModalController } from '../contexts/WorkspaceModalContext';
 import {
@@ -28,7 +29,6 @@ import { warnDev } from '../../lib/dev-log';
 import { subscribeDisplayThemeMode, subscribeSavedWorkspacePreferences } from '../hooks/useWorkspacePreferences';
 import {
   applyStoredDisplayThemeMode,
-  applyWorkspaceTheme,
   BACKUP_SETTINGS_RESTORED_EVENT,
   DISPLAY_THEME_MODE_STORAGE_KEY,
   getDisplayThemeMode,
@@ -61,15 +61,32 @@ export interface SettingsModalProps {
   onInstallPwa?: () => void;
 }
 
-function useSettingsDraft<T>(load: () => T) {
-  const [edits, setEdits] = React.useState(() => readSettingsDraft(load));
-  const update = (next: React.SetStateAction<T>) => {
-    setEdits((previous) => ({
-      ...previous,
-      draft: typeof next === 'function' ? (next as (draft: T) => T)(previous.draft) : next,
-    }));
-  };
-  return [edits, setEdits, update] as const;
+type SettingsEdits<T> = { baseline: T; draft: T };
+
+const sameSnapshot = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+function commitPendingWrite(work: () => void, onError: (error: unknown) => void) {
+  try {
+    const result = withSettingsWriteLock(work);
+    if (result && typeof (result as Promise<unknown>).then === 'function') {
+      void Promise.resolve(result).catch(onError);
+    }
+  } catch (error) {
+    onError(error);
+  }
+}
+
+function useSyncedSettingsDraft<T>(load: () => T) {
+  const [edits, setEdits] = React.useState<SettingsEdits<T>>(() => readSettingsDraft(load));
+  const ref = React.useRef(edits);
+  ref.current = edits;
+  const apply = React.useCallback((updater: (prev: SettingsEdits<T>) => SettingsEdits<T>) => {
+    const next = updater(ref.current);
+    ref.current = next;
+    setEdits(next);
+    return next;
+  }, []);
+  return [edits, ref, apply] as const;
 }
 
 function SettingsDataSection(props: SettingsDataTabProps) {
@@ -90,20 +107,18 @@ export function SettingsModal({
   onInstallPwa,
 }: SettingsModalProps) {
   const [activePage, setActivePage] = React.useState<SettingsPageId>(initialTab ?? 'general');
-  const [preferenceEdits, setPreferenceEdits, setDraft] = useSettingsDraft(() => preferences);
-  const [ruleEdits, setRuleEdits, setRulesDraft] = useSettingsDraft(loadGlobalRules);
+  const [preferenceEdits, preferenceEditsRef, applyPreferenceEdits] = useSyncedSettingsDraft(() => preferences);
+  const [ruleEdits, ruleEditsRef, applyRuleEdits] = useSyncedSettingsDraft(loadGlobalRules);
   const { draft } = preferenceEdits;
   const { draft: rulesDraft } = ruleEdits;
-  const syncRulesDraft = (latest: GlobalRulesSettings) => setRuleEdits((prev) => refreshSettingsDraft(prev, latest));
+  const syncRulesDraft = React.useCallback((latest: GlobalRulesSettings) => {
+    applyRuleEdits((prev) => refreshSettingsDraft(prev, latest));
+  }, [applyRuleEdits]);
   const [saveError, setSaveError] = React.useState<string | null>(null);
-  const [saving, setSaving] = React.useState(false);
-  const savingRef = React.useRef(false);
   const [colorScheme, setColorScheme] = React.useState(getDisplayThemeMode);
-  const didSaveRef = React.useRef(false);
-  const savedThemeRef = React.useRef(preferences.theme);
   const contentScrollRef = React.useRef<HTMLDivElement | null>(null);
   const [remoteSkins, setRemoteSkins] = React.useState(getRemoteSkins);
-  const [quickJumpEdits, setQuickJumpEdits, setQuickJumpDraft] = useSettingsDraft(loadExternalAiQuickJumpSettings);
+  const [quickJumpEdits, quickJumpEditsRef, applyQuickJumpEdits] = useSyncedSettingsDraft(loadExternalAiQuickJumpSettings);
   const { draft: quickJumpDraft } = quickJumpEdits;
   const hasRemoteAssets = Boolean(getAssetOrigin());
 
@@ -112,11 +127,10 @@ export function SettingsModal({
 
   React.useLayoutEffect(() => {
     if (!open) return;
-    savedThemeRef.current = preferences.theme;
     setActivePage(initialTab ?? 'general');
-    setPreferenceEdits(readSettingsDraft(() => preferences));
-    setRuleEdits(readSettingsDraft(loadGlobalRules));
-    setQuickJumpEdits(readSettingsDraft(loadExternalAiQuickJumpSettings));
+    applyPreferenceEdits(() => readSettingsDraft(() => preferences));
+    applyRuleEdits(() => readSettingsDraft(loadGlobalRules));
+    applyQuickJumpEdits(() => readSettingsDraft(loadExternalAiQuickJumpSettings));
     setSaveError(null);
   }, [open, initialTab]);
   React.useEffect(() => {
@@ -127,8 +141,7 @@ export function SettingsModal({
   React.useLayoutEffect(() => {
     if (!open) return;
     const unsubscribePreferences = subscribeSavedWorkspacePreferences((next, _previous, restored) => {
-      savedThemeRef.current = next.theme;
-      setPreferenceEdits((prev) => restored ? { baseline: next, draft: next } : refreshSettingsDraft(prev, next));
+      applyPreferenceEdits((prev) => restored ? { baseline: next, draft: next } : refreshSettingsDraft(prev, next));
     });
     const unsubscribeThemeMode = subscribeDisplayThemeMode(() => setColorScheme(getDisplayThemeMode()));
     const onSettingsRestored = (event: Event) => {
@@ -136,7 +149,7 @@ export function SettingsModal({
       if (keys.has(GLOBAL_RULES_STORAGE_KEY)) syncRulesDraft(loadGlobalRules());
       if (keys.has(EXTERNAL_AI_JUMP_STORAGE_KEY)) {
         const latest = loadExternalAiQuickJumpSettings();
-        setQuickJumpEdits((prev) => refreshSettingsDraft(prev, latest));
+        applyQuickJumpEdits((prev) => refreshSettingsDraft(prev, latest));
       }
     };
     window.addEventListener(BACKUP_SETTINGS_RESTORED_EVENT, onSettingsRestored);
@@ -147,24 +160,9 @@ export function SettingsModal({
     };
   }, [open]);
 
-  const restoreSavedTheme = React.useCallback(() => {
-    const activeTheme = document.documentElement.getAttribute('data-accent-theme') ?? 'blossom';
-    if (!didSaveRef.current && activeTheme !== savedThemeRef.current) {
-      applyWorkspaceTheme(savedThemeRef.current);
-    }
-  }, []);
-
-  React.useLayoutEffect(() => {
-    if (!open) return;
-    didSaveRef.current = false;
-    return restoreSavedTheme;
-  }, [open, restoreSavedTheme]);
-
   const handleClose = React.useCallback(() => {
-    if (savingRef.current) return;
-    restoreSavedTheme();
     onOpenChange(false);
-  }, [onOpenChange, restoreSavedTheme]);
+  }, [onOpenChange]);
 
   React.useLayoutEffect(() => {
     if (!open || !closeHandlerRef) return;
@@ -172,26 +170,89 @@ export function SettingsModal({
     return () => { closeHandlerRef.current = null; };
   }, [open, closeHandlerRef, handleClose]);
 
-  const saveSettings = async (write: () => void | Promise<void>) => {
-    try {
-      await write();
-      setSaveError(null);
-    } catch (error) {
-      setSaveError(settingsSaveError(error));
-    }
-  };
-
-  const toggleScheme = () => saveSettings(async () => {
+  const toggleScheme = () => {
     const next = colorScheme === 'dark' ? 'light' : 'dark';
-    await withSettingsWriteLock(() => {
+    commitPendingWrite(() => {
       persistSettingsBatch([[DISPLAY_THEME_MODE_STORAGE_KEY, next]]);
       applyStoredDisplayThemeMode(next);
       setColorScheme(next);
-    });
-  });
+      setSaveError(null);
+    }, (error) => setSaveError(settingsSaveError(error)));
+  };
+
+  const commitAllDrafts = React.useCallback(() => {
+    commitPendingWrite(() => {
+      const latestPrefs = readWorkspacePreferences();
+      const latestRules = loadGlobalRules();
+      const previousRulesJson = JSON.stringify(latestRules);
+      const latestQuickJump = loadExternalAiQuickJumpSettings();
+      const prefsSnapshot = preferenceEditsRef.current.draft;
+      const rulesSnapshot = ruleEditsRef.current.draft;
+      const quickJumpSnapshot = quickJumpEditsRef.current.draft;
+
+      const mergedPrefs = mergeSettingsFields(preferenceEditsRef.current.baseline, prefsSnapshot, latestPrefs);
+      // mergeRulesDraft mutates latestRules in place, so compare against previousRulesJson captured beforehand.
+      const mergedRules = normalizeGlobalRules(mergeRulesDraft(ruleEditsRef.current.baseline, rulesSnapshot, latestRules));
+      const mergedQuickJump = mergeSettingsFields(quickJumpEditsRef.current.baseline, quickJumpSnapshot, latestQuickJump);
+
+      const prefsChanged = (Object.keys(mergedPrefs) as (keyof WorkspacePreferences)[])
+        .some((key) => !sameSetting(mergedPrefs[key], latestPrefs[key]));
+      const rulesChanged = JSON.stringify(mergedRules) !== previousRulesJson;
+      const quickJumpChanged = (['enabled', 'clients'] as const)
+        .some((key) => !sameSetting(mergedQuickJump[key], latestQuickJump[key]));
+
+      const writes: Array<readonly [string, string]> = [];
+      if (prefsChanged) writes.push([WORKSPACE_PREFERENCES_STORAGE_KEY, JSON.stringify(mergedPrefs)]);
+      if (rulesChanged) writes.push([GLOBAL_RULES_STORAGE_KEY, JSON.stringify(mergedRules)]);
+      if (quickJumpChanged) writes.push([EXTERNAL_AI_JUMP_STORAGE_KEY, JSON.stringify(mergedQuickJump)]);
+      if (writes.length > 0) persistSettingsBatch(writes);
+
+      applyPreferenceEdits((prev) => ({
+        baseline: mergedPrefs,
+        draft: sameSnapshot(prev.draft, prefsSnapshot) ? mergedPrefs : prev.draft,
+      }));
+      applyRuleEdits((prev) => ({
+        baseline: mergedRules,
+        draft: sameSnapshot(prev.draft, rulesSnapshot) ? mergedRules : prev.draft,
+      }));
+      applyQuickJumpEdits((prev) => ({
+        baseline: mergedQuickJump,
+        draft: sameSnapshot(prev.draft, quickJumpSnapshot) ? mergedQuickJump : prev.draft,
+      }));
+
+      if (prefsChanged || rulesChanged) {
+        onSaveAll(mergedPrefs, mergedRules);
+      }
+      if (quickJumpChanged) {
+        window.dispatchEvent(new CustomEvent(EXTERNAL_AI_JUMP_CHANGED_EVENT, { detail: loadExternalAiQuickJumpSettings() }));
+      }
+      setSaveError(null);
+    }, (error) => setSaveError(settingsSaveError(error)));
+  }, [applyPreferenceEdits, applyQuickJumpEdits, applyRuleEdits, onSaveAll, preferenceEditsRef, quickJumpEditsRef, ruleEditsRef]);
+
+  const setDraft: React.Dispatch<React.SetStateAction<WorkspacePreferences>> = (next) => {
+    applyPreferenceEdits((previous) => ({
+      ...previous,
+      draft: typeof next === 'function' ? next(previous.draft) : next,
+    }));
+    commitAllDrafts();
+  };
+
+  const setQuickJumpDraft: React.Dispatch<React.SetStateAction<ExternalAiQuickJumpSettings>> = (next) => {
+    applyQuickJumpEdits((previous) => ({
+      ...previous,
+      draft: typeof next === 'function' ? next(previous.draft) : next,
+    }));
+    commitAllDrafts();
+  };
+
+  const updateRulesAndCommit = (updater: (previous: GlobalRulesSettings) => GlobalRulesSettings) => {
+    applyRuleEdits((previous) => ({ ...previous, draft: updater(previous.draft) }));
+    commitAllDrafts();
+  };
 
   const updateSection = <Group extends keyof GlobalRulesSettings,>(group: Group, patch: Partial<GlobalRulesSettings[Group]>) =>
-    setRulesDraft((previous) => ({ ...previous, [group]: { ...previous[group], ...patch } }));
+    updateRulesAndCommit((previous) => ({ ...previous, [group]: { ...previous[group], ...patch } }));
 
   const updateSectionField = (group: keyof GlobalRulesSettings, key: string, value: unknown) =>
     updateSection(group, { [key]: value });
@@ -200,7 +261,7 @@ export function SettingsModal({
     key: K,
     value: GlobalRulesSettings['prompt'][K],
   ) => {
-    setRulesDraft((prev) => {
+    updateRulesAndCommit((prev) => {
       const nextPrompt = { ...prev.prompt, [key]: value };
       nextPrompt.preset = detectPromptPreset(nextPrompt);
       return { ...prev, prompt: nextPrompt };
@@ -208,43 +269,9 @@ export function SettingsModal({
   };
 
   const applyPromptPreset = (preset: Exclude<PromptPresetId, 'custom'>) =>
-    setRulesDraft((prev) => ({ ...prev, prompt: applyPromptPresetToSettings(prev.prompt, preset) }));
+    updateRulesAndCommit((prev) => ({ ...prev, prompt: applyPromptPresetToSettings(prev.prompt, preset) }));
 
-  const handleSave = async () => {
-    if (savingRef.current) return;
-    savingRef.current = true;
-    setSaving(true);
-    setSaveError(null);
-    try {
-      const pending = withSettingsWriteLock(() => {
-        const nextRules = normalizeGlobalRules(mergeRulesDraft(ruleEdits.baseline, rulesDraft, loadGlobalRules()));
-        const nextPrefs = mergeSettingsFields(preferenceEdits.baseline, draft, readWorkspacePreferences());
-        const latestQuickJump = loadExternalAiQuickJumpSettings();
-        const nextQuickJump = mergeSettingsFields(quickJumpEdits.baseline, quickJumpDraft, latestQuickJump);
-        const quickJumpChanged = (['enabled', 'clients'] as const)
-          .some((key) => !sameSetting(nextQuickJump[key], latestQuickJump[key]));
-        persistSettingsBatch([
-          [WORKSPACE_PREFERENCES_STORAGE_KEY, JSON.stringify(nextPrefs)],
-          [GLOBAL_RULES_STORAGE_KEY, JSON.stringify(nextRules)],
-          ...(quickJumpChanged ? [[EXTERNAL_AI_JUMP_STORAGE_KEY, JSON.stringify(nextQuickJump)] as const] : []),
-        ]);
-        onSaveAll(nextPrefs, nextRules);
-        if (quickJumpChanged) {
-          window.dispatchEvent(new CustomEvent(EXTERNAL_AI_JUMP_CHANGED_EVENT, { detail: loadExternalAiQuickJumpSettings() }));
-        }
-      });
-      if (pending) await pending;
-      didSaveRef.current = true;
-      onOpenChange(false);
-    } catch (error) {
-      setSaveError(settingsSaveError(error));
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
-  };
-
-  const resetRules = () => setRulesDraft(structuredClone(DEFAULT_GLOBAL_RULES));
+  const resetRules = () => updateRulesAndCommit(() => structuredClone(DEFAULT_GLOBAL_RULES));
   const openPage = (page: SettingsPageId) => {
     setActivePage(page);
     contentScrollRef.current?.scrollTo({ top: 0 });
@@ -269,7 +296,7 @@ export function SettingsModal({
   }[activePage];
 
   return renderSettingsDialog({
-    open, saving, activePage, onPageChange: openPage, onClose: handleClose, onSave: handleSave, onReset: resetRules,
+    open, activePage, onPageChange: openPage, onClose: handleClose, onReset: resetRules,
     saveError, content, contentScrollRef,
   });
 }

@@ -226,7 +226,6 @@ test('restoring the backup accent updates workspace preferences and survives imm
   }));
   assert.equal(restored.settingsRestored, 1);
   assert.equal(root.getAttribute('data-accent-theme'), 'indigo');
-  catalog.applyWorkspaceTheme('blossom');
   assert.ok(closeHandlerRef.current);
   closeHandlerRef.current();
   assert.equal(closed, true);

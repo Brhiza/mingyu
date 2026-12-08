@@ -95,7 +95,7 @@ export function FloorPlanGeometryPanel({
                     </Badge>
                   </div>
                 </div>
-                <span className="line-clamp-2 text-[11px] text-content-secondary">{r.summary}</span>
+                <span className="text-[11px] leading-snug text-pretty text-content-secondary">{r.summary}</span>
               </button>
             ))}
           </div>

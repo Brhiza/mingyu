@@ -236,7 +236,7 @@ test('Settings saves only edited fields and waits for the entire storage batch',
       saveGlobalRules(rules);
     },
   }));
-  const save = () => (findProps(render(), ({ children }) => children === '保存设置')!.onClick as () => void)();
+  const done = () => (findProps(render(), ({ children }) => children === '完成')!.onClick as () => void)();
   const timeCasting = () => findProps(render(), (props) => 'onUpdateCastingRule' in props)!;
   const openAt = (page: typeof tab) => {
     open = false;
@@ -252,51 +252,57 @@ test('Settings saves only edited fields and waits for the entire storage batch',
   };
   const errorText = () => findProps(render(), ({ role }) => role === 'alert')?.children;
 
-  await t.test('quota failure rolls back prior writes, leaves draft open and publishes nothing until retry', () => {
+  await t.test('quota failure rolls back prior writes, leaves modal open and publishes nothing until retry', () => {
     render();
+    const originalPrefs = browser.storage.getItem(prefsKey);
+    const originalRules = browser.storage.getItem(GLOBAL_RULES_STORAGE_KEY);
+
+    browser.failWritesTo(GLOBAL_RULES_STORAGE_KEY);
     (timeCasting().onUpdateTimeRule as (key: string, value: string) => void)('defaultTimeStandard', 'true-solar');
+    assert.equal(open, true);
+    assert.match(String(errorText()), /保存设置失败.*存储空间不足.*重试/);
+    assert.equal(saves, 0);
+    assert.deepEqual(notifications, []);
+    assert.equal(browser.storage.getItem(GLOBAL_RULES_STORAGE_KEY), originalRules);
+    assert.equal(loadGlobalRules().time.defaultTimeStandard, 'beijing');
+    assert.equal((timeCasting().rulesDraft as GlobalRulesSettings).time.defaultTimeStandard, 'true-solar');
+
+    browser.failWritesTo();
     goTo('外观与常用');
     const general = findProps(render(), (props) => 'colorScheme' in props)!;
     (general.setDraft as (prefs: ReturnType<typeof readWorkspacePreferences>) => void)({ ...initialPrefs, theme: 'indigo' });
-    goTo('AI 模型');
-    const ai = findProps(render(), (props) => 'quickJumpDraft' in props)!;
-    (ai.setQuickJumpDraft as (next: unknown) => void)({ ...loadExternalAiQuickJumpSettings(), enabled: false });
-
-    const originalPrefs = browser.storage.getItem(prefsKey);
-    const originalRules = browser.storage.getItem(GLOBAL_RULES_STORAGE_KEY);
-    for (const key of [GLOBAL_RULES_STORAGE_KEY, EXTERNAL_AI_JUMP_STORAGE_KEY]) {
-      browser.failWritesTo(key);
-      save();
-      assert.equal(open, true);
-      assert.match(String(errorText()), /保存设置失败.*存储空间不足.*重试/);
-      assert.equal(saves, 0);
-      assert.deepEqual(notifications, []);
-      assert.equal(browser.attributes.get('data-accent-theme'), 'jade');
-      assert.equal(browser.storage.getItem(prefsKey), originalPrefs);
-      assert.equal(browser.storage.getItem(GLOBAL_RULES_STORAGE_KEY), originalRules);
-      assert.equal(browser.storage.getItem(EXTERNAL_AI_JUMP_STORAGE_KEY), null);
-      assert.equal(loadGlobalRules().time.defaultTimeStandard, 'beijing');
-      goTo('时间与起卦');
-      assert.equal((timeCasting().rulesDraft as GlobalRulesSettings).time.defaultTimeStandard, 'true-solar');
-    }
-
-    browser.failWritesTo(GLOBAL_RULES_STORAGE_KEY);
-    assert.throws(() => saveGlobalRules({ ...initialRules, time: restoredTime }), { name: 'QuotaExceededError' });
-    assert.deepEqual(notifications, []);
-    browser.failWritesTo();
-    save();
-    assert.equal(open, false);
     assert.equal(saves, 1);
     assert.equal(readWorkspacePreferences().theme, 'indigo');
     assert.equal(loadGlobalRules().time.defaultTimeStandard, 'true-solar');
+    assert.deepEqual(notifications, ['mingyu:theme-changed', GLOBAL_RULES_CHANGED_EVENT]);
+
+    browser.failWritesTo(EXTERNAL_AI_JUMP_STORAGE_KEY);
+    goTo('AI 模型');
+    const ai = findProps(render(), (props) => 'quickJumpDraft' in props)!;
+    (ai.setQuickJumpDraft as (next: unknown) => void)({ ...loadExternalAiQuickJumpSettings(), enabled: false });
+    assert.equal(open, true);
+    assert.match(String(errorText()), /保存设置失败.*存储空间不足.*重试/);
+    assert.equal(browser.storage.getItem(EXTERNAL_AI_JUMP_STORAGE_KEY), null);
+    assert.equal(browser.storage.getItem(prefsKey) !== originalPrefs, true);
+
+    browser.failWritesTo();
+    (findProps(render(), (props) => 'quickJumpDraft' in props)!.setQuickJumpDraft as (next: unknown) => void)({
+      ...loadExternalAiQuickJumpSettings(), enabled: false,
+    });
+    assert.equal(errorText(), undefined);
     assert.equal(loadExternalAiQuickJumpSettings().enabled, false);
     assert.deepEqual(notifications, ['mingyu:theme-changed', GLOBAL_RULES_CHANGED_EVENT, EXTERNAL_AI_JUMP_CHANGED_EVENT]);
+    done();
+    assert.equal(open, false);
   });
 
-  await t.test('a casting edit preserves a backup restored in another tab', async () => {
+  await t.test('a pending casting edit preserves a backup restored in another tab on retry', async () => {
     saveGlobalRules(initialRules);
     openAt('time-casting');
+    browser.failWritesTo(GLOBAL_RULES_STORAGE_KEY);
     (timeCasting().onUpdateCastingRule as (key: string, value: string) => void)('preferManualMode', 'manual');
+    assert.match(String(errorText()), /保存设置失败/);
+    browser.failWritesTo();
 
     // Tab B shares storage with Tab A, and its custom backup events stay in Tab B.
     const tabB = Object.assign(new EventTarget(), { localStorage: browser.storage });
@@ -307,8 +313,8 @@ test('Settings saves only edited fields and waits for the entire storage batch',
       (globalThis as { window: unknown }).window = browser.window;
     }
     assert.equal((timeCasting().rulesDraft as GlobalRulesSettings).time.defaultTimeStandard, 'beijing');
-    save();
-    assert.equal(open, false);
+    (timeCasting().onUpdateCastingRule as (key: string, value: string) => void)('preferManualMode', 'manual');
+    assert.equal(errorText(), undefined);
     assert.equal(saves, 2);
     assert.deepEqual(loadGlobalRules().time, restoredTime);
     assert.equal(loadGlobalRules().casting.preferManualMode, 'manual');
@@ -317,11 +323,15 @@ test('Settings saves only edited fields and waits for the entire storage batch',
   await t.test('a conflicting edit keeps the restored value and shows a Chinese conflict message', async () => {
     saveGlobalRules(initialRules);
     openAt('time-casting');
+    browser.failWritesTo(GLOBAL_RULES_STORAGE_KEY);
     (timeCasting().onUpdateDefaultPlace as (place: object) => void)({
       displayName: '上海市', longitude: 121.4737, latitude: 31.2304,
     });
+    browser.failWritesTo();
     assert.equal((await restoreRules(restoredTime)).settingsRestored, 1);
-    save();
+    (timeCasting().onUpdateDefaultPlace as (place: object) => void)({
+      displayName: '上海市', longitude: 121.4737, latitude: 31.2304,
+    });
     assert.equal(open, true);
     assert.equal(saves, 2);
     assert.match(String(errorText()), /其他页面修改.*冲突/);
@@ -329,13 +339,12 @@ test('Settings saves only edited fields and waits for the entire storage batch',
     assert.equal((timeCasting().rulesDraft as GlobalRulesSettings).time.defaultPlaceDisplayName, '上海市');
   });
 
-  await t.test('simultaneous saves in two tabs preserve casting and time edits under the same Web Lock', async () => {
+  await t.test('simultaneous auto-saves in two tabs preserve casting and time edits under the same Web Lock', async () => {
     const { SettingsModal: SecondTabModal } = await import(
       new URL('../../src/app/components/SettingsModal.tsx?r11-tab-b', import.meta.url).href
     ) as typeof import('../../src/app/components/SettingsModal');
     saveGlobalRules(initialRules);
     openAt('time-casting');
-    (timeCasting().onUpdateCastingRule as (key: string, value: string) => void)('preferManualMode', 'manual');
     let secondOpen = true;
     const secondPublications: GlobalRulesSettings[] = [];
     const renderSecond = () => secondTabHarness.render(() => SecondTabModal({
@@ -349,9 +358,9 @@ test('Settings saves only edited fields and waits for the entire storage batch',
     }));
     renderSecond();
     const secondTime = findProps(renderSecond(), ({ onUpdateTimeRule }) => Boolean(onUpdateTimeRule))!;
-    (secondTime.onUpdateTimeRule as (key: string, value: string) => void)('defaultTimeStandard', 'true-solar');
 
     const requests: string[] = [];
+    const pendingLocks: Promise<unknown>[] = [];
     const gate = Promise.withResolvers<void>();
     let tail = gate.promise;
     let held = false;
@@ -363,6 +372,7 @@ test('Settings saves only edited fields and waits for the entire storage batch',
           held = true;
           try { return await write(); } finally { held = false; }
         });
+        pendingLocks.push(pending);
         tail = pending.then(() => {}, () => {});
         return pending;
       },
@@ -374,24 +384,16 @@ test('Settings saves only edited fields and waits for the entire storage batch',
       rawSetItem(key, value);
     };
 
-    const saveButton = (view: unknown) => findProps(view, ({ children }) => children === '保存设置')!;
-    const firstClick = saveButton(render()).onClick as () => Promise<void>;
-    const secondClick = saveButton(renderSecond()).onClick as () => Promise<void>;
-    const first = firstClick();
-    const duplicate = firstClick();
-    const second = secondClick();
     try {
+      (timeCasting().onUpdateCastingRule as (key: string, value: string) => void)('preferManualMode', 'manual');
+      (secondTime.onUpdateTimeRule as (key: string, value: string) => void)('defaultTimeStandard', 'true-solar');
       assert.deepEqual(requests, ['mingyu_settings_write', 'mingyu_settings_write']);
-      assert.equal(saveButton(render()).disabled, true);
-      assert.equal(saveButton(renderSecond()).disabled, true);
       assert.deepEqual(checkedWrites, []);
       assert.equal(saves, 2);
+      gate.resolve();
+      await Promise.all(pendingLocks);
       assert.equal(open, true);
       assert.equal(secondOpen, true);
-      gate.resolve();
-      await Promise.all([first, duplicate, second]);
-      assert.equal(open, false);
-      assert.equal(secondOpen, false);
       assert.equal(saves, 3);
       assert.equal(secondPublications.length, 1);
       assert.equal(loadGlobalRules().casting.preferManualMode, 'manual');
@@ -409,7 +411,7 @@ test('Settings saves only edited fields and waits for the entire storage batch',
       assert.deepEqual(loadGlobalRules().time, restoredTime);
     } finally {
       gate.resolve();
-      await Promise.allSettled([first, duplicate, second]);
+      await Promise.allSettled(pendingLocks);
       browser.storage.setItem = rawSetItem;
       Reflect.deleteProperty(browser.window, 'navigator');
     }

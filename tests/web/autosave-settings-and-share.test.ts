@@ -450,12 +450,13 @@ test('a cross-tab commit updates the workspace while an open settings dialog pre
   const draft = { ...initial, defaultChartFeature: 'astrolabe' };
   const { fields } = view();
   (fields?.setDraft as (value: unknown) => void)(draft);
+  assert.deepEqual(view().preferences, draft);
   const committed = { ...initial, theme: 'amber', defaultChartFeature: 'ziwei', defaultDivinationFeature: 'tarot' };
   storage.setItem(WORKSPACE_PREFERENCES_STORAGE_KEY, JSON.stringify(committed));
   browser.dispatchEvent(Object.assign(new Event('storage'), { key: WORKSPACE_PREFERENCES_STORAGE_KEY, storageArea: storage }));
   assert.deepEqual(view().preferences, committed);
   assert.equal(attributes.get('data-accent-theme'), 'amber');
-  assert.deepEqual(view().fields?.draft, draft);
+  assert.deepEqual(view().fields?.draft, committed);
   open = false;
   view();
   open = true;

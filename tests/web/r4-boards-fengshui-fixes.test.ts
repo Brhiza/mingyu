@@ -60,7 +60,7 @@ test('梅花本互变卦按动爻标示上下卦体用，重复卦名不影响�
       const cards = [...html.matchAll(/<article class="hx-mh-card[\s\S]*?<\/article>/g)];
       assert.equal(cards.length, 3);
       for (const [card] of cards) {
-        const roles = [...card.matchAll(/<small class="text-primary-strong">([体用])/g)].map((match) => match[1]);
+        const roles = [...card.matchAll(/<small class="[^"]*\btext-primary-strong\b[^"]*">([体用])/g)].map((match) => match[1]);
         assert.deepEqual(roles, [data.yaosDetail[5].tiYong, data.yaosDetail[0].tiYong], original);
       }
     }

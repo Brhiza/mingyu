@@ -247,11 +247,6 @@ test('backup resets an equal saved Settings draft, updates tab destinations and 
     onOpenFortune: noop, onOpenConnect: noop, onOpenSettings: noop,
   })), (props) => props['aria-label'] === '切换深色模式')!;
   assert.equal(meSwitch().checked, false);
-  const staged = { ...initial, theme: 'indigo', defaultChartFeature: 'ziwei', defaultDivinationFeature: 'tarot' };
-  (general().setDraft as (value: unknown) => void)(staged);
-  catalog.applyWorkspaceTheme('indigo');
-  assert.deepEqual(general().draft, staged);
-
   function restore(preferences: typeof workspacePrefs, mode: 'dark' | 'light') {
     return importLocalDataBackupAsync(JSON.stringify({
       format: BACKUP_FORMAT_TAG, schemaVersion: 1,
@@ -261,9 +256,9 @@ test('backup resets an equal saved Settings draft, updates tab destinations and 
   assert.equal((await restore(initial, 'dark')).settingsRestored, 2);
   assert.deepEqual(general().draft, initial);
   assert.equal(general().colorScheme, 'dark');
-  const save = findProps(settings(), (props) => props.children === '保存设置')!;
-  (save.onClick as () => void)();
-  assert.deepEqual(saved, initial);
+  const edited = { ...initial, theme: 'indigo', defaultChartFeature: 'ziwei', defaultDivinationFeature: 'tarot' };
+  (general().setDraft as (value: unknown) => void)(edited);
+  assert.deepEqual(saved, edited);
   assert.equal(meSwitch().checked, true);
   assert.equal(renderRoute().preferredPersonalChartTab, initial.defaultChartFeature);
   assert.equal(renderRoute().currentDivinationMethod, initial.defaultDivinationFeature);

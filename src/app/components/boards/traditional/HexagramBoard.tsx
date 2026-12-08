@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { getHexagramNajiaStems, getMonthBreakBranch } from '../../../../systems/liuyao/hexagram';
 import { calculateLiuyaoShensha, formatLiuyaoShenshaSummary } from '../../../../systems/liuyao/shensha';
 import { cn } from '../../../../lib/utils';
@@ -36,7 +37,7 @@ const getStems = (lines: boolean[]) => {
 const evidenceText = (item: unknown) => asString(asRecord(item)?.promptText) ?? asString(item);
 
 function YaoLine({ yang, moving, className }: { yang: boolean; moving?: boolean; className?: string }) {
-  return <svg className={cn('hx-yao-svg w-[104px] max-w-full shrink-0', moving && 'hx-moving-yao', className)}
+  return <svg className={cn('hx-yao-svg block w-[104px] max-w-full shrink-0', moving && 'hx-moving-yao', className)}
     viewBox="0 0 120 14" width={120} height={14} role="img" aria-label={yang ? '阳爻' : '阴爻'}>
     <YaoBars yang={yang} y={2} variant="hexagram" className={moving ? 'fill-primary' : 'fill-current'} />
   </svg>;
@@ -55,27 +56,35 @@ function HexagramCard({ label, hex, ti, yong, moving, movingPositions, worldPos,
   const lines = [...(TRIGRAM_LINES.get(lower ?? '') ?? fallback), ...(TRIGRAM_LINES.get(upper ?? '') ?? fallback)].reverse();
   const tiName = asString(ti?.name);
   const yongName = asString(yong?.name);
-  return <article className="hx-mh-card grid content-start gap-1.5 rounded-lg border border-border bg-muted p-2 text-xs max-[679px]:gap-1 max-[679px]:p-1.5 max-[679px]:text-[11px]">
-    <div className="flex flex-wrap items-baseline justify-between gap-x-1 gap-y-0 leading-tight"><strong className="max-[679px]:text-[10px] max-[679px]:font-medium max-[679px]:text-muted-foreground">{label}</strong>
-      <TermTrigger label={name} query={name} className="max-[679px]:px-0.5 max-[679px]:py-0 max-[679px]:text-[11.5px] max-[679px]:font-semibold" fallback={{ preferHexagram: true }} /></div>
-    <small className="leading-tight text-muted-foreground max-[679px]:text-[10px]">{(upper || lower) && `上${upper ?? ''}下${lower ?? ''}`}{relation && ` · ${relation}`}</small>
-    {tiName && yongName && <BadgeList className="max-[679px]:gap-0.5" tagClassName="max-[679px]:px-1 max-[679px]:py-0 max-[679px]:text-[10px]/[1.35]" tags={[
-      { text: `体:${tiName}${asString(ti?.element) ?? ''}`, className: 'wb-badge-good' },
-      { text: `用:${yongName}${asString(yong?.element) ?? ''}`, className: 'wb-badge-accent' },
-    ]} />}
-    <div className="mx-auto grid w-full max-w-40 gap-1 max-[679px]:max-w-none max-[679px]:gap-0.5">{lines.map((yang, index) => {
-      const pos = 6 - index;
-      const isMoving = pos === moving || Boolean(movingPositions?.includes(pos));
-      const role = pos === 2 && lowerRole ? lowerRole
-        : pos === 5 && upperRole ? upperRole
-        : pos === worldPos ? '世'
-        : pos === responsePos ? '应'
-        : undefined;
-      return <div key={pos} className={cn('grid grid-cols-[1em_1fr_1.75em] items-center gap-1 max-[679px]:grid-cols-[0.9em_1fr_1.5em] max-[679px]:gap-0.5', pos === 3 && 'mt-1 border-t border-border pt-1 max-[679px]:mt-0.5 max-[679px]:pt-0.5')}>
-        <small className="max-[679px]:text-[10px] max-[679px]:leading-none">{positionName(pos)[0]}</small><YaoLine yang={yang} moving={isMoving} className="w-full max-[679px]:h-[9px]" />
-        <small className="text-primary-strong">{role}{isMoving && <span aria-label="动爻">{yang ? '○' : '×'}</span>}</small>
-      </div>;
-    })}</div>
+  return <article className="hx-mh-card flex h-full flex-col gap-1.5 rounded-lg border border-border bg-muted p-2 text-xs max-[679px]:gap-1 max-[679px]:p-1.5 max-[679px]:text-[11px]">
+    <div className="grid content-start gap-1 max-[679px]:gap-0.5">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-1 gap-y-0 leading-tight"><strong className="max-[679px]:text-[10px] max-[679px]:font-medium max-[679px]:text-muted-foreground">{label}</strong>
+        <TermTrigger label={name} query={name} className="max-[679px]:px-0.5 max-[679px]:py-0 max-[679px]:text-[11.5px] max-[679px]:font-semibold" fallback={{ preferHexagram: true }} /></div>
+      <small className="leading-tight text-muted-foreground max-[679px]:text-[10px]">{(upper || lower) && `上${upper ?? ''}下${lower ?? ''}`}{relation && ` · ${relation}`}</small>
+    </div>
+    <div className="mt-auto grid gap-1.5 max-[679px]:gap-1">
+      {tiName && yongName && <BadgeList className="max-[679px]:gap-0.5" tagClassName="max-[679px]:px-1 max-[679px]:py-0 max-[679px]:text-[10px]/[1.35]" tags={[
+        { text: `体:${tiName}${asString(ti?.element) ?? ''}`, className: 'wb-badge-good' },
+        { text: `用:${yongName}${asString(yong?.element) ?? ''}`, className: 'wb-badge-accent' },
+      ]} />}
+      <div className="mx-auto grid w-full max-w-40 gap-1 max-[679px]:max-w-none max-[679px]:gap-0.5">{lines.map((yang, index) => {
+        const pos = 6 - index;
+        const isMoving = pos === moving || Boolean(movingPositions?.includes(pos));
+        const role = pos === 2 && lowerRole ? lowerRole
+          : pos === 5 && upperRole ? upperRole
+          : pos === worldPos ? '世'
+          : pos === responsePos ? '应'
+          : undefined;
+        return <Fragment key={pos}>
+          {pos === 3 && <div className="my-0.5 border-t border-border max-[679px]:my-px" aria-hidden="true" />}
+          <div className="grid h-4 grid-cols-[1em_minmax(0,1fr)_2.15em] items-center gap-1 max-[679px]:h-3.5 max-[679px]:grid-cols-[0.95em_minmax(0,1fr)_1.9em] max-[679px]:gap-0.5">
+            <small className="text-center leading-none max-[679px]:text-[10px]">{positionName(pos)[0]}</small>
+            <YaoLine yang={yang} moving={isMoving} className="w-full max-[679px]:h-[9px]" />
+            <small className="inline-flex items-center whitespace-nowrap leading-none text-primary-strong max-[679px]:text-[10px]">{role}{isMoving && <span aria-label="动爻">{yang ? '○' : '×'}</span>}</small>
+          </div>
+        </Fragment>;
+      })}</div>
+    </div>
   </article>;
 }
 

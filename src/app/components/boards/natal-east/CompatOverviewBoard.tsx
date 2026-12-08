@@ -47,7 +47,10 @@ export function CompatOverviewBoard({ data, selectedSystems, onToggleSystems, on
 
   return <BoardShell className="compat-overview-board-shell" ariaLabel="双人综合合盘总览">
     <BoardHeader title="综合合盘"
-      badges={[{ text: `${data.cards.length}/${ALL_COMPAT_SYSTEMS.length} 体系`, tone: 'accent' }]} />
+      badges={[
+        ...(data.relationshipLabel ? [{ text: data.relationshipLabel }] : []),
+        { text: `${data.cards.length}/${ALL_COMPAT_SYSTEMS.length} 体系`, tone: 'accent' as const },
+      ]} />
     <div className="compat-overview-toggles ws-scroll-fade-x ws-scroll-fade-sm items-center" role="group" aria-label="选择参合体系">
       {ALL_COMPAT_SYSTEMS.map((id) => <button key={id} type="button"
         className={`workspace-prompt-focus-pill${active.includes(id) ? ' is-active' : ''}`}

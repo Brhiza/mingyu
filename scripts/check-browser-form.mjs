@@ -184,12 +184,12 @@ try {
   assert.equal(await clickByText('button', '事业合伙'), true);
   assert.equal(await clickByText('button', '开始合盘'), true);
   await waitFor(
-    "Boolean(document.querySelector('.workspace-result-page-shell:not([hidden])') && !document.querySelector('.compat-overview-board-shell') && (document.querySelector('.workspace-prompt-preview-body pre')?.textContent ?? '').includes('关系场景：事业合伙'))",
+    "Boolean(document.querySelector('.workspace-result-page-shell:not([hidden])') && !document.querySelector('.compat-overview-board-shell') && (document.querySelector('.workspace-prompt-preview-body pre')?.textContent ?? '').includes('【合伙重点】'))",
     '双人合盘默认未进入单盘或未使用事业合伙场景',
   );
   assert.equal(await clickByText('.workspace-ui-tab', '综合合盘'), true);
   await waitFor(
-    "Boolean(document.querySelector('.compat-overview-board-shell')?.textContent?.includes('事业合伙'))",
+    "Boolean(document.querySelector('.compat-overview-board-shell')?.textContent?.includes('事业合伙') && (document.querySelector('.workspace-prompt-preview-body pre')?.textContent ?? '').includes('关系场景：事业合伙'))",
     '综合合盘标签页未渲染事业合伙总览',
   );
 
@@ -265,7 +265,9 @@ try {
 
   // 6a. CaseEditorModal 新建与保存个人档案
   assert.equal(await clickByText('.workspace-topbar-tab', '命盘排盘'), true);
-  await waitFor("Boolean(document.querySelector('.person-form-workspace'))", '命盘工作区未加载');
+  await waitFor("Boolean(document.querySelector('.ws-page-tabs'))", '命盘工作区未加载');
+  assert.equal(await clickByText('.ws-page-tabs button', '双人合盘'), true);
+  await waitFor("Boolean(document.querySelector('.person-form-workspace.is-compatibility'))", '双人合盘表单未加载');
   assert.equal(await clickByText('.person-form-workspace button', '选择档案'), true);
   await waitFor(
     "Boolean([...document.querySelectorAll('button')].some((b) => b.textContent?.includes('新建档案')))",
@@ -367,8 +369,8 @@ try {
     "Boolean(document.body.textContent?.includes('你家房间位置诊断') && document.querySelector('.fs-plain-cards-grid'))",
     '住宅体检报告未渲染',
   );
-  assert.equal(await clickByText('button', '户型图叠罗盘'), true);
-  await waitFor("Boolean(document.querySelector('[role=\"dialog\"][aria-label=\"户型图叠罗盘\"]'))", '户型图弹窗未打开');
+  assert.equal(await clickByText('button', '户型图 / 手绘体检'), true);
+  await waitFor("Boolean(document.querySelector('[role=\"dialog\"][aria-label=\"户型图与手绘体检\"]'))", '户型图弹窗未打开');
   await evaluate(`(() => {
     const btn = document.querySelector('[role="dialog"] [aria-label="关闭窗口"]');
     if (btn) btn.click();
@@ -388,7 +390,7 @@ try {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '易');
     input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
-  assert.equal(await clickByText('.culture-tools-primary', '解析汉字'), true);
+  assert.equal(await clickByText('.culture-tools-input-panel button', '解析汉字'), true);
   await waitFor(
     "(document.querySelector('.culture-tools-result-panel')?.textContent ?? '').includes('易')",
     '汉字字典查询结果未显示「易」字内容',

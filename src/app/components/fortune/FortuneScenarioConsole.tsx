@@ -145,7 +145,7 @@ export function FortuneScenarioConsole({
             className="flex cursor-pointer items-center justify-between gap-2 rounded-[8px] border border-(--success-text)/25 bg-(--success-text)/5 px-2.5 py-2 text-left transition-colors hover:border-primary-strong">
             <div className="grid min-w-0 gap-0.5">
               <strong className="truncate font-semibold text-foreground">{pick.label}</strong>
-              <span className="truncate text-[11px] text-muted-foreground">{pick.tag}</span>
+              <span className="text-[11px] leading-snug text-pretty text-muted-foreground">{pick.tag}</span>
             </div>
             <span className="shrink-0 font-mono text-xs font-semibold text-(--success-text) tabular-nums">{pick.score}分</span>
           </button>)}

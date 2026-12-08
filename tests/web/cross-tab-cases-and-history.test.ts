@@ -862,9 +862,11 @@ test('backup import refreshes default chart, default divination method and setti
   show();
   open = true;
   show();
-  const save = findReactProps(show(), (props) => props.children === '保存设置');
-  assert.equal(typeof save?.onClick, 'function');
-  (save!.onClick as () => void)();
+  const done = findReactProps(show(), (props) => props.children === '完成');
+  assert.equal(typeof done?.onClick, 'function');
+  (done!.onClick as () => void)();
+  assert.equal(open, false);
   assert.deepEqual(catalog.readWorkspacePreferences(), next);
-  assert.equal(savedRules?.prompt.includeClassics, importedRules.prompt.includeClassics);
+  assert.equal(savedRules, undefined);
+  assert.equal(rules.loadGlobalRules().prompt.includeClassics, importedRules.prompt.includeClassics);
 });

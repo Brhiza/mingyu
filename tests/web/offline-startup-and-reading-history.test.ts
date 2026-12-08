@@ -416,10 +416,11 @@ test('the first floor-plan export retains its image through unmount and releases
   assert.equal(resolveObjectURL(sourceUrl), undefined);
 });
 
-test('unmounting settings restores the saved accent after a preview', async (t) => {
+test('selecting an accent in settings persists immediately and survives unmount', async (t) => {
   const settings = hookHarness(t);
   const general = hookHarness(t);
   const attributes = new Map<string, string>();
+  const storage = installStorage(t);
   setGlobal(t, 'document', {
     documentElement: {
       getAttribute: (key: string) => attributes.get(key) ?? null,
@@ -427,8 +428,14 @@ test('unmounting settings restores the saved accent after a preview', async (t) 
       removeAttribute: (key: string) => attributes.delete(key),
     },
   });
-  setGlobal(t, 'window', Object.assign(new EventTarget(), { requestAnimationFrame: () => 1 }));
-  const { DEFAULT_WORKSPACE_PREFERENCES, applyWorkspaceTheme } = await import('../../src/app/workspace-catalog');
+  setGlobal(t, 'window', Object.assign(new EventTarget(), { localStorage: storage, requestAnimationFrame: () => 1 }));
+  setGlobal(t, 'navigator', { onLine: false });
+  const {
+    DEFAULT_WORKSPACE_PREFERENCES,
+    applyWorkspaceTheme,
+    readWorkspacePreferences,
+    saveWorkspacePreferences,
+  } = await import('../../src/app/workspace-catalog');
   mockImports(t, {
     'SettingsModal.tsx': {
       react: settings.hooks,
@@ -438,22 +445,32 @@ test('unmounting settings restores the saved accent after a preview', async (t) 
   });
   const { SettingsModal } = await import('../../src/app/components/SettingsModal');
   const { SettingsGeneralTab } = await import('../../src/app/components/settings/SettingsGeneralTab');
+  saveWorkspacePreferences({ ...DEFAULT_WORKSPACE_PREFERENCES, theme: 'jade' });
   applyWorkspaceTheme('jade');
+  const savedThemes: string[] = [];
   const modal = settings.render(() => SettingsModal({
     open: true,
     preferences: { ...DEFAULT_WORKSPACE_PREFERENCES, theme: 'jade' },
     birthPlaceModal: {} as never,
-    onOpenChange() { assert.fail('unmount should not request a close'); },
-    onSaveAll() { assert.fail('preview should not save preferences'); },
+    onOpenChange() { assert.fail('selecting a theme should not close settings'); },
+    onSaveAll(nextPrefs) {
+      assert.equal(readWorkspacePreferences().theme, nextPrefs.theme);
+      saveWorkspacePreferences(nextPrefs);
+      savedThemes.push(nextPrefs.theme);
+    },
     onOpenAiConnect() {},
   }));
   const props = findProps(modal, (_props, component) => component === SettingsGeneralTab);
   assert.ok(props);
   const tab = general.render(() => SettingsGeneralTab(props as unknown as Parameters<typeof SettingsGeneralTab>[0]));
-  const preview = findProps(tab, (props) => props.role === 'radio' && props['aria-checked'] === false);
-  assert.ok(preview);
-  (preview.onClick as () => void)();
+  const choice = findProps(tab, (props) => props.role === 'radio' && props['aria-checked'] === false);
+  assert.ok(choice);
+  (choice.onClick as () => void)();
+  assert.equal(savedThemes.length, 1);
+  assert.notEqual(savedThemes[0], 'jade');
+  assert.equal(readWorkspacePreferences().theme, savedThemes[0]);
   assert.notEqual(attributes.get('data-accent-theme'), 'jade');
   settings.dispose();
-  assert.equal(attributes.get('data-accent-theme'), 'jade');
+  assert.equal(readWorkspacePreferences().theme, savedThemes[0]);
+  assert.notEqual(attributes.get('data-accent-theme'), 'jade');
 });
