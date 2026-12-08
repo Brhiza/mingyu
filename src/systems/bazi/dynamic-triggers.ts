@@ -105,6 +105,12 @@ export type BaziDynamicTriggers = ReturnType<typeof buildBaziDynamicTriggers>;
 
 export function formatBaziDynamicTriggers(value: BaziDynamicTriggers, scope: number) {
   const allowed = (layer: Layer) => layers.indexOf(layer) <= scope;
+  const storehouseByPair = new Map<string, (typeof value.storehouseClashes)[number]>(
+    value.storehouseClashes
+      .filter((item) => allowed(item.layer))
+      .flatMap((item) => item.contributions.filter(({ layer }) => allowed(layer)).map((entry) => [`${entry.layer}:${item.position}`, item] as const)),
+  );
+  const coveredStorehouses = new Set<string>();
   const lines = [
     ...value.pillarPairs.filter((item) => allowed(item.layer)).map((item) => {
       const { fuyin, heavenlyControlEarthlyClash, fanyin, evidence } = item;
@@ -112,7 +118,14 @@ export function formatBaziDynamicTriggers(value: BaziDynamicTriggers, scope: num
       const basis = fuyin ? '干支完全相同'
         : [evidence.controllingStem ? `${evidence.controllingStem}克${evidence.controlledStem}` : '',
           evidence.stemClash ? `${evidence.stems.join('')}干冲` : '', `${evidence.branches.join('')}六冲`].filter(Boolean).join('、');
-      return `${layerLabels[item.layer]}${item.activeGanZhi}与本命${natalLabels[item.position]}${item.natalGanZhi}${tags.join('、')}（${basis}）`;
+      const pairKey = `${item.layer}:${item.position}`;
+      const store = storehouseByPair.get(pairKey);
+      let storeSuffix = '';
+      if (store) {
+        coveredStorehouses.add(store.stableKey);
+        storeSuffix = `，冲${store.storehouseElement}库藏${store.contents.map((hidden) => hidden.stem + hidden.tenGod).join('、')}`;
+      }
+      return `${layerLabels[item.layer]}${item.activeGanZhi}与本命${natalLabels[item.position]}${item.natalGanZhi}${tags.join('、')}（${basis}${storeSuffix}）`;
     }),
     ...(value.concurrence && scope >= 1 ? [(() => {
       const { ganZhi, stem, branch, classic, yangBlade } = value.concurrence;
@@ -123,7 +136,7 @@ export function formatBaziDynamicTriggers(value: BaziDynamicTriggers, scope: num
       if (item.missingBranches.some((branch) => !contributors.some((entry) => entry.branch === branch))) return [];
       return [`${contributors.map((entry) => `${layerLabels[entry.layer]}${entry.activeGanZhi}补${entry.branch}`).join('、')}，与${item.natalMembers.map((member) => natalLabels[member.position] + member.branch).join('、')}齐备${item.branches.join('')}${item.name}${item.element}`];
     }),
-    ...value.storehouseClashes.filter((item) => allowed(item.layer)).map((item) =>
+    ...value.storehouseClashes.filter((item) => allowed(item.layer) && !coveredStorehouses.has(item.stableKey)).map((item) =>
       `${item.contributions.filter(({ layer }) => allowed(layer)).map((entry) => layerLabels[entry.layer] + entry.activeGanZhi).join('、')}冲本命${natalLabels[item.position]}${item.natalGanZhi}（${item.clashingBranch}${item.storehouse}六冲，${item.storehouseElement}库藏${item.contents.map((hidden) => hidden.stem + hidden.tenGod).join('、')}）`),
   ];
   return lines.join('；');

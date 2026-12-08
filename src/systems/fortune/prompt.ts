@@ -213,6 +213,20 @@ export async function buildSectionsAndPrompt(
     flat: scope === 'yearly' ? monthCounts.平 : dayCounts.平稳,
     caution: scope === 'yearly' ? monthCounts.谨 : dayCounts.慎用,
   };
+  const promptFactorsMd = detailMode === 'full'
+    ? factorsMd
+    : [...overview.scoreFactors]
+        .sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact))
+        .slice(0, 7)
+        .map((f) => `- **${f.label}**（${f.impact > 0 ? '+' : ''}${f.impact}）：${f.detail}`)
+        .join('\n') || reference.summaryFallback;
+  const promptTimelineMd = detailMode !== 'full' && computed.timeline.hours
+    ? (['吉', '平', '慎'] as const).flatMap((rating) => {
+        const ratingLabels = { 吉: '吉时', 平: '平时', 慎: '慎时' } as const;
+        const hits = computed.timeline.hours!.filter((h) => h.rating === rating);
+        return hits.length ? [`- **${ratingLabels[rating]}**：${hits.map((h) => `${h.name}(${h.range} ${h.ganzhi})`).join('、')}`] : [];
+      }).join('\n')
+    : timelineMd;
   const { suitable, caution, luckyElements: lucky } = overview.actionGuide;
   const text = formatSections([
     {
@@ -233,10 +247,10 @@ export async function buildSectionsAndPrompt(
         overview.headline,
         `五维趋势：${overview.dimensions.map((d) => `${d.label}${d.score}分(${d.trend})`).join('；')}`,
         '关键命中因子：',
-        factorsMd,
+        promptFactorsMd,
       ],
     },
-    { title: report.timeline, lines: [timelineMd] },
+    { title: report.timeline, lines: [promptTimelineMd] },
     {
       title: report.actions,
       lines: [
@@ -247,7 +261,9 @@ export async function buildSectionsAndPrompt(
     },
     { title: report.boundaries, lines: bulletList(kvLines(computed.omitted.map(({ system, reason }) => [system, reason]))) },
     { lines: [classicsText] },
-    { title: report.aiFormat, lines: reference.formatReport.map((line) => fillTemplate(line, { ...copy, title: scopeTitle, topic: TOPIC_LABELS[topic] })) },
+    { title: report.aiFormat, lines: detailMode === 'full'
+      ? reference.formatReport.map((line) => fillTemplate(line, { ...copy, title: scopeTitle, topic: TOPIC_LABELS[topic] }))
+      : [`输出结构：1. 核心定调；2. ${TOPIC_LABELS[topic]}拆解（结合五行/十神/四化/相位/建除依据）；3. 关键节点（${copy.nodes}）；4. 行动与避坑清单。`] },
     { lines: [`【用户具体问题】\n${question}`] },
   ]);
   return { data, prompt: { text } };

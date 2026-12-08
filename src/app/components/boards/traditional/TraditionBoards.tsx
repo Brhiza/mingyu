@@ -3,6 +3,7 @@ import { cn } from '../../../../lib/utils';
 import xiaoliurenTables from '../../../../systems/data/xiaoliuren.json';
 import type { MethodData } from '../shared/method-types';
 import { BadgeList, BoardTabs, DetailList, TagList } from '../shared/BoardLayout';
+import { BoardDensityToggle, useBoardDensity } from '../shared/board-density';
 import { BoardBadge as Badge, BoardHeader, BoardMetaGrid, BoardMiniCardGrid, BoardSection } from '../shared/BoardShell';
 import { BoardModalTrigger, TermChipsBar, TermTrigger } from '../shared/BoardPrimitives';
 import { asArray, asNumber, asRecord, asString, formatGanzhi, formatPersonalBoardTitle, joinText, recordLabels, strings, type BoardComponentProps } from '../shared/types';
@@ -25,7 +26,7 @@ type XiaoliurenData = MethodData<'xiaoliuren'>;
 type WuyunData = MethodData<'wuyun-liuqi'>;
 type NumberEnergyData = MethodData<'number-energy'>;
 
-const panel = 'grid min-w-0 content-start gap-1 rounded-lg border border-border bg-muted p-2 text-xs wrap-anywhere';
+const panel = 'grid min-w-0 content-start gap-1 rounded-lg border border-border bg-muted p-2 text-xs wrap-anywhere max-[679px]:gap-0.5 max-[679px]:p-1.5 max-[679px]:text-[11px]';
 const bazhaiDirections = ['东南', '南', '西南', '东', '中', '西', '东北', '北', '西北'];
 
 function Choices({ labels, active, onSelect, label }: {
@@ -115,7 +116,7 @@ function Activities({ title, items, tone }: { title: string; items: string[]; to
     tagClassName={`wb-badge wb-badge-${tone}`} tags={items} /></BoardSection> : null;
 }
 
-function AlmanacDay({ day }: { day: AlmanacDayData }) {
+function AlmanacDay({ day, simple = false }: { day: AlmanacDayData; simple?: boolean }) {
   const gz = day?.ganzhi;
   const trad = day?.traditionalFacts;
   const pengzu = trad?.pengzu;
@@ -132,23 +133,23 @@ function AlmanacDay({ day }: { day: AlmanacDayData }) {
     ['阳贵方', directions?.yangGui],
     ['阴贵方', directions?.yinGui],
   ] as const;
-  return <div className="al-day-host grid gap-3">
+  return <div className="al-day-host grid gap-3 max-[679px]:gap-2">
     <BoardMetaGrid items={[
       ['公历 / 农历', joinText([day?.date, day?.weekday, day?.lunarDate])],
       ['干支 / 纳音', joinText([gz?.year, gz?.month, gz?.day, trad?.nayin, kong && `空${kong}`])],
       ['建除 / 黄黑道', joinText([day?.dayOfficer, day?.twelveStar])], ['星宿 / 九星', joinText([day?.twentyEightStar, day?.nineStar])],
       ['冲煞 / 胎神', joinText([trad?.zodiac, day?.clash, trad?.fetusGod])], ['择日筛查', asString(day?.screening?.status)],
     ]} />
-    <BadgeList tags={dirPairs.flatMap(([label, val]) => asString(val) ? [{ text: `${label} ${asString(val)}` }] : [])} />
+    {!simple && <BadgeList tags={dirPairs.flatMap(([label, val]) => asString(val) ? [{ text: `${label} ${asString(val)}` }] : [])} />}
     <div className="grid gap-2 md:grid-cols-2">
-      <Activities title={`宜（${recommends.length}）`} items={recommends.slice(0, 12)} tone="good" />
-      <Activities title={`忌（${avoids.length}）`} items={avoids.slice(0, 12)} tone="warn" />
+      <Activities title={`宜（${recommends.length}）`} items={recommends.slice(0, simple ? 6 : 12)} tone="good" />
+      <Activities title={`忌（${avoids.length}）`} items={avoids.slice(0, simple ? 6 : 12)} tone="warn" />
     </div>
-    <BoardMiniCardGrid title={`十三时段吉凶（${hours.length}）`} items={hours} describe={(hour) => ({
+    {!simple && <BoardMiniCardGrid title={`十三时段吉凶（${hours.length}）`} items={hours} describe={(hour) => ({
       title: asString(hour?.name) ?? '时辰', tone: /忌|冲|限/u.test(asString(hour?.screening?.status) ?? '') ? 'warn' : undefined,
       badge: <span className="al-hour-gz">{asString(hour?.ganzhi)}</span>, range: joinText([hour?.range, hour?.twelveStar]),
       note: strings(hour?.recommends).length ? `宜：${strings(hour.recommends).slice(0, 3).join('、')}` : undefined,
-    })} />
+    })} />}
     {(taboo || recommends.length > 12 || avoids.length > 12) && <BoardModalTrigger label="彭祖百忌与完整宜忌"
       title={`${asString(day?.date) ?? '当日'} 彭祖百忌与完整宜忌明细`} badge={`${recommends.length + avoids.length}项`} renderContent={() => <>
         {taboo && <p className="wb-note-box">彭祖百忌：{taboo}</p>}
@@ -159,6 +160,8 @@ function AlmanacDay({ day }: { day: AlmanacDayData }) {
 }
 
 function AlmanacChart({ data }: { data: AlmanacData }) {
+  const [density] = useBoardDensity();
+  const simple = density === 'simple';
   const [selected, setSelected] = useState(0);
   const days = Array.isArray(data?.days) ? data.days : [];
   if (!days.length) return null;
@@ -168,7 +171,8 @@ function AlmanacChart({ data }: { data: AlmanacData }) {
   const ranked = Array.isArray(recommendations?.ranked) ? recommendations.ranked : [];
   const active = days[selected] ? selected : 0;
   return <>
-    <BoardHeader title="黄历择日看板" subtitle={joinText([input?.startDate, input?.endDate], ' ~ ')} badges={[
+    <BoardHeader title="黄历择日看板" subtitle={joinText([input?.startDate, input?.endDate], ' ~ ')}
+      action={<BoardDensityToggle />} badges={[
       { text: asString(data?.topicLabel) ?? '', tone: 'accent' }, { text: preferred ? `优选 ${preferred} 日` : '', tone: 'good' }, { text: `共 ${days.length} 日` },
     ]} />
     {ranked.length > 1 && <BoardSection title="择日优选总览排行">
@@ -182,7 +186,7 @@ function AlmanacChart({ data }: { data: AlmanacData }) {
     </BoardSection>}
     <Choices label="黄历日期" active={active} onSelect={setSelected} labels={days.map((day, index) =>
       joinText([asString(day?.date) ?? `第${index + 1}日`, day?.ganzhi?.day], ' '))} />
-    <AlmanacDay key={active} day={days[active]} />
+    <AlmanacDay key={active} day={days[active]} simple={simple} />
   </>;
 }
 
@@ -260,6 +264,8 @@ function XiaoliurenChart({ data }: { data: XiaoliurenData }) {
 }
 
 function WuyunChart({ data }: { data: WuyunData }) {
+  const [density] = useBoardDensity();
+  const simple = density === 'simple';
   const chart = (data?.chart ?? data) as WuyunData['chart'];
   const annual = chart?.annualMovement;
   const sky = chart?.sitian;
@@ -277,21 +283,34 @@ function WuyunChart({ data }: { data: WuyunData }) {
   const source = asString(path?.classicalReference?.source);
   const movementSteps = Array.isArray(chart?.movementSteps) ? chart.movementSteps : [];
   const qiSteps = Array.isArray(chart?.qiSteps) ? chart.qiSteps : [];
+  const activeMovements = simple
+    ? (movementSteps.filter((step) => Boolean(asString(step?.guestRole))).length
+      ? movementSteps.filter((step) => Boolean(asString(step?.guestRole)))
+      : movementSteps.slice(0, 2))
+    : movementSteps;
+  const activeQi = simple
+    ? (qiSteps.filter((step) => Boolean(asString(step?.guestRole))).length
+      ? qiSteps.filter((step) => Boolean(asString(step?.guestRole)))
+      : qiSteps.slice(0, 2))
+    : qiSteps;
   return <>
     <BoardHeader title="五运六气岁运与主客步数盘" subtitle={joinText([year === undefined ? undefined : `${year}年`, yearGanZhi])}
+      action={<BoardDensityToggle />}
       badges={[{ text: annual ? `岁运：${joinText([annual.name, annual.strength], '')}（${asString(annual.toneName) ?? ''}）` : '', tone: 'accent' },
         { text: sky ? `司天：${asString(sky.name) ?? ''}` : '', tone: 'good' }, { text: earth ? `在泉：${asString(earth.name) ?? ''}` : '' },
         ...names.map((text) => ({ text, tone: 'warn' as const }))]} />
     <BoardMetaGrid items={[
       ['岁运（大运）', joinText([annual?.name, annual?.strength, annual?.toneName, annual?.basis])],
       ['司天 / 在泉', `${asString(sky?.name) ?? '—'}司天 · ${asString(earth?.name) ?? '—'}在泉`],
-      ['气运相临关系', joinText([relation?.kind, relation?.basis])],
-      ['正对化与南北政', joinText([classification?.sitianTransformation, classification?.governance])],
+      ...(!simple ? [
+        ['气运相临关系', joinText([relation?.kind, relation?.basis])] as const,
+        ['正对化与南北政', joinText([classification?.sitianTransformation, classification?.governance])] as const,
+      ] : []),
       ['运气同化格局', names.join('、') || '普通岁纪（无同化格）'],
     ]} />
-    <TermChipsBar items={['五运六气司天在泉', '五行生克', '旺相休囚死']} category="通论" />
-    {!!movementSteps.length && <BoardSection title={`五运五步主客运（共 ${movementSteps.length} 步）`}>
-      <BoardMiniCardGrid items={movementSteps} describe={(step) => {
+    {!simple && <TermChipsBar items={['五运六气司天在泉', '五行生克', '旺相休囚死']} category="通论" />}
+    {!!activeMovements.length && <BoardSection title={`五运五步主客运（共 ${movementSteps.length} 步）`}>
+      <BoardMiniCardGrid items={activeMovements} describe={(step) => {
         const host = step?.hostMovement;
         const guest = step?.guestMovement;
         const kind = asString(step?.hostGuestRelation?.kind);
@@ -303,8 +322,8 @@ function WuyunChart({ data }: { data: WuyunData }) {
           range: `主运：${name(host) || '—'} ｜ 客运：${name(guest) || '—'}`, note: dates };
       }} />
     </BoardSection>}
-    {!!qiSteps.length && <BoardSection title={`六气六步主客气（共 ${qiSteps.length} 步）`}>
-      <BoardMiniCardGrid items={qiSteps} describe={(step) => {
+    {!!activeQi.length && <BoardSection title={`六气六步主客气（共 ${qiSteps.length} 步）`}>
+      <BoardMiniCardGrid items={activeQi} describe={(step) => {
         const host = step?.hostQi;
         const guest = step?.guestQi;
         const kind = asString(step?.hostGuestRelation?.kind);
@@ -353,7 +372,8 @@ function NumberEnergyChart({ data }: { data: NumberEnergyData }) {
   const primaryText = asString(primary?.text);
   const sumText = sumIndex !== primaryIndex ? asString(sum?.text) : undefined;
   return <>
-    <BoardHeader title={`数字能量八星磁场盘 · ${normalized}`} subtitle={asString(data?.energySequence)} badges={[
+    <BoardHeader title={`数字能量八星磁场盘 · ${normalized}`} subtitle={asString(data?.energySequence)}
+      badges={[
       { text: purposes.get(asString(data?.input?.purpose) ?? 'general') ?? '数字能量' },
       { text: primary && primaryIndex !== undefined ? `主数 ${primaryIndex}（${level ?? ''}）` : '', tone: level?.includes('吉') ? 'good' : 'warn' },
       { text: dominant ? `主导磁场：${dominant}` : '', tone: 'accent' }, { text: odd !== undefined && even !== undefined ? `奇${odd} 偶${even}` : '' },

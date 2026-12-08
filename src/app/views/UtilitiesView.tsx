@@ -12,6 +12,7 @@ import {
   DialogTitle,
   Input,
   PageHeader,
+  SegmentedControl,
   SegmentedTabs,
   SubPillBar,
 } from '../../components/ui/index';
@@ -120,7 +121,7 @@ export function UtilitiesView({
   return (
     <div
       className={cn(
-        `workspace-ui-screen w-[min(1040px,_100%)] grid grid-cols-[minmax(0,_1fr)] min-w-0 max-w-full gap-3 my-0 mx-auto max-[679.01px]:gap-1.5 workspace-focused-page`,
+        `workspace-ui-screen w-full grid grid-cols-[minmax(0,_1fr)] min-w-0 max-w-(--ws-canvas) gap-3 my-0 mx-auto max-[679.01px]:gap-1.5 workspace-focused-page`,
         currentUtilityMainTab === 'almanac' || currentUtilityMainTab === 'residential'
           ? `workspace-divination-page is-wide is-timing-domain${
               currentUtilityMainTab === 'almanac' ? ' is-almanac' : ''
@@ -191,21 +192,23 @@ export function UtilitiesView({
       {currentUtilityMainTab === 'number-energy' ? (
         <Card className="grid gap-3.5 p-4 sm:p-5">
           <div className="grid gap-1.5">
-            <span className="text-xs font-bold text-[var(--text-strong)]">号码类型</span>
-            <SegmentedTabs
+            <span className="text-xs font-semibold text-foreground">号码类型</span>
+            <SegmentedControl<'phone' | 'plate' | 'general'>
+              size="sm"
+              className="w-fit"
               value={numPurpose}
-              onValueChange={(next) => {
+              onChange={(next) => {
                 setNumPurpose(next);
                 setNumError(null);
               }}
               options={[
-                { id: 'phone', label: '手机号码' },
-                { id: 'plate', label: '车牌号码' },
-                { id: 'general', label: '通用数字/编号' },
+                { value: 'phone', label: '手机号' },
+                { value: 'plate', label: '车牌号' },
+                { value: 'general', label: '其他编号' },
               ]}
             />
           </div>
-          <label className="grid gap-1.5 text-xs font-bold text-[var(--text-strong)]">
+          <label className="grid gap-1.5 text-xs font-semibold text-foreground">
             <span>输入号码或数字序列</span>
             <Input
               type="text"

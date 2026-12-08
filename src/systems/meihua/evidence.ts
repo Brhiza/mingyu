@@ -93,7 +93,7 @@ function buildTimingFacts(
       type: '体卦状态',
       sourceStatus: '由盘面补齐',
       ownerFactKeys: weakStages.map((item) => item.key),
-      promptText: `体卦在${weakStages.map((item) => `${item.label}${item.ti.seasonState}`).join('、')}，须先观察阻力缓解或外部条件改变`,
+      promptText: `${weakStages.map((item) => `${item.label}（${item.hexagram}）体侧月令${item.ti.seasonState}`).join('、')}，须先观察阻力缓解或外部条件改变`,
       sources: [`月建${monthBranch}与各阶段体卦月令旺衰状态`],
       limitation: tables.factText.timing.limitation as MeihuaTimingFact['limitation'],
     });

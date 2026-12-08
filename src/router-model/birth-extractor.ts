@@ -10,6 +10,7 @@ import {
   DATE_QUERY_PREFIX_SRC, FULL_DAY_PERIOD_SRC, LUNAR_MARKER_RE, SPOKEN_DAY_PERIOD_SRC,
 } from './chinese-time-patterns';
 import { compilePattern, firstMatch, parseCalendarNumber, PHONE_NUMBER, PLATE_SRC, replaceChineseYears } from './text-patterns';
+import { enrichBirthResultWithSlotNer } from './slot-profile-merger';
 
 export type ExtractedBirthTimeKind = 'exact' | 'range' | 'unknown' | 'invalid';
 
@@ -49,10 +50,21 @@ export interface ExtractedStructuredInputs {
   hasFourPillarsGanzhi?: boolean;
 }
 
+export interface PartnerBirthHint {
+  year?: number;
+  gender?: 'male' | 'female';
+  birthPlace?: string;
+  latitude?: number;
+  longitude?: number;
+  timezone?: number;
+  timeZoneId?: string;
+}
+
 export interface ExtractedBirthResult {
   profiles: ExtractedBirthProfile[];
   isTwoPerson: boolean;
   relationship?: SynastryRelationship;
+  partnerHint?: PartnerBirthHint;
   question?: string;
   structured: ExtractedStructuredInputs;
 }
@@ -272,6 +284,23 @@ function pad(number: number): string {
 }
 
 const APPROXIMATE_TIME_LABELS = { range: '约略时段', invalid: '出生时间无效', unknown: '时辰待定' };
+function formatProfileSummary(
+  fields: Pick<
+    ExtractedBirthProfile,
+    'name' | 'gender' | 'year' | 'month' | 'day' | 'calendarType' | 'isLeapMonth' | 'hour' | 'minute' | 'timeKind' | 'birthPlace'
+  >,
+  roleIndex?: number,
+): string {
+  const genderLabel = fields.gender === 'male' ? '男' : fields.gender === 'female' ? '女' : '性别待定';
+  const role = roleIndex === undefined ? undefined : fields.gender ? `${genderLabel}方` : roleIndex === 0 ? '命主一' : '命主二';
+  const name = fields.name ?? role;
+  const calendar = fields.calendarType === 'solar' ? '公历' : fields.isLeapMonth ? '农历闰' : '农历';
+  const dateLabel = `${calendar} ${fields.year}-${pad(fields.month)}-${pad(fields.day)}`;
+  const timeLabel = fields.timeKind === 'exact' ? `${pad(fields.hour!)}:${pad(fields.minute!)}` :
+    APPROXIMATE_TIME_LABELS[fields.timeKind];
+  return [name, genderLabel, dateLabel, timeLabel, fields.birthPlace].filter(Boolean).join(' · ');
+}
+
 function birthProfile(date: BirthDate, before: string, after: string, roleIndex?: number): ExtractedBirthProfile {
   const gender = detectGender(before) ?? detectGender(after);
   const genderLabel = gender === 'male' ? '男' : gender === 'female' ? '女' : '性别待定';
@@ -282,12 +311,8 @@ function birthProfile(date: BirthDate, before: string, after: string, roleIndex?
   let place = findPlace(explicitPlace, after);
   if (!place.birthPlace) place = findPlace(undefined, before);
 
-  const calendar = date.calendarType === 'solar' ? '公历' : date.isLeapMonth ? '农历闰' : '农历';
-  const dateLabel = `${calendar} ${date.year}-${pad(date.month)}-${pad(date.day)}`;
-  const timeLabel = clock.timeKind === 'exact' ? `${pad(clock.hour!)}:${pad(clock.minute!)}` :
-    APPROXIMATE_TIME_LABELS[clock.timeKind];
-  const summary = [name, genderLabel, dateLabel, timeLabel, place.birthPlace].filter(Boolean).join(' · ');
-  return { ...date, ...clock, ...place, ...(name && { name }), ...(gender && { gender }), summary };
+  const fields = { ...date, ...clock, ...place, ...(name && { name }), ...(gender && { gender }) };
+  return { ...fields, summary: formatProfileSummary(fields, roleIndex) };
 }
 
 const ROLE_BOUNDARY = /(?:^|\n)\s*(?=(?:男方|女方|命主[一二12]|甲方|乙方|本人|自己|对方|对象|伴侣|男友|女友|老公|老婆)\s*[:：\s])/;
@@ -333,16 +358,22 @@ export function extractBirthProfiles(text: string): ExtractedBirthResult {
   const source = questionMatch ? clean.slice(0, questionMatch.index).trim() : clean;
   const context = { relationship, ...(question && { question }), structured };
   const blocks = source.split(ROLE_BOUNDARY).map((block) => block.trim()).filter(Boolean);
+  const hooks = { detectTime, detectGender, findPlace, formatSummary: formatProfileSummary };
   if (blocks.length >= 2) {
     const profiles: ExtractedBirthProfile[] = [];
     for (const block of blocks) {
       const hit = selectBirthDateHits(block, findDateHits(block))[0];
       if (hit) profiles.push(birthProfile(hit.date, block.slice(0, hit.start), block.slice(hit.end), profiles.length));
-      if (profiles.length === 2) return { profiles, isTwoPerson: true, ...context };
+      if (profiles.length === 2) return enrichBirthResultWithSlotNer({ profiles, isTwoPerson: true, ...context }, clean, hooks);
     }
   }
   const rawHits = findDateHits(source);
-  const hits = selectBirthDateHits(source, rawHits).slice(0, 2);
+  const selectedHits = selectBirthDateHits(source, rawHits);
+  const selectedSet = new Set(selectedHits);
+  const rejectedDateRanges = rawHits
+    .filter((hit) => !selectedSet.has(hit))
+    .map(({ start, end }) => ({ start, end }));
+  const hits = selectedHits.slice(0, 2);
   const profiles = hits.map(({ date, start, end }, index) => {
     const hitIndex = rawHits.findIndex((hit) => hit.start === start);
     const previous = rawHits[hitIndex - 1];
@@ -352,5 +383,9 @@ export function extractBirthProfiles(text: string): ExtractedBirthResult {
     return birthProfile(date, before, after, hits.length > 1 ? index : undefined);
   });
   const hint = profiles.length ? TWO_PERSON_HINT : TWO_PERSON_NO_DATES;
-  return { profiles, isTwoPerson: profiles.length >= 2 || hint.test(clean), ...context };
+  return enrichBirthResultWithSlotNer(
+    { profiles, isTwoPerson: profiles.length >= 2 || hint.test(clean), ...context },
+    clean,
+    { ...hooks, rejectedDateRanges },
+  );
 }

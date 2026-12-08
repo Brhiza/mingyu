@@ -109,8 +109,7 @@ test('同数与宫廷同阶覆盖四十二条规则，旧盘重建中文群聚�
 test('塔罗追问对照抽牌时刻与保存时刻，提示离线校验范围', async () => {
   const result = await calculate('tarot', input);
   const prompt = await reprompt({ method: 'tarot', result, question: '追问', currentTime: '2026-01-01T00:00:00Z' });
-  assert.match(prompt.prompt.text, /保存时间之间的结构一致性/);
-  assert.match(prompt.prompt.text, /抽牌记录时刻：2025-01-01T00:00:00.000Z/);
+  assert.match(prompt.prompt.text, /抽牌：2025-01-01 08:00:00（北京时间）/);
   for (const timestamp of [result.data.timestamp + 1, 'invalid', null]) {
     const saved = JSON.parse(JSON.stringify(result));
     saved.data.timestamp = timestamp;

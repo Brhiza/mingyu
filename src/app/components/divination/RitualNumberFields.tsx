@@ -22,7 +22,7 @@ export function RitualNumberFields({ fields, onRandom, maxLength }: {
           }} />
       </label>)}
     </div>
-    <StudioButton className={ritualMiniBtnClass} onClick={onRandom}>{multiple ? '机选三数' : '机选一数'}</StudioButton>
+    <StudioButton className={ritualMiniBtnClass} onClick={onRandom}>随机生成</StudioButton>
   </div>;
 }
 

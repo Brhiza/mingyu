@@ -184,8 +184,13 @@ try {
   assert.equal(await clickByText('button', '事业合伙'), true);
   assert.equal(await clickByText('button', '开始合盘'), true);
   await waitFor(
-    "Boolean(document.querySelector('.workspace-result-page-shell:not([hidden])') && (document.querySelector('.workspace-prompt-preview-body pre')?.textContent ?? '').includes('关系场景：事业合伙'))",
-    '综合合盘未使用事业合伙场景',
+    "Boolean(document.querySelector('.workspace-result-page-shell:not([hidden])') && !document.querySelector('.compat-overview-board-shell') && (document.querySelector('.workspace-prompt-preview-body pre')?.textContent ?? '').includes('关系场景：事业合伙'))",
+    '双人合盘默认未进入单盘或未使用事业合伙场景',
+  );
+  assert.equal(await clickByText('.workspace-ui-tab', '综合合盘'), true);
+  await waitFor(
+    "Boolean(document.querySelector('.compat-overview-board-shell')?.textContent?.includes('事业合伙'))",
+    '综合合盘标签页未渲染事业合伙总览',
   );
 
   await reloadPage();
@@ -301,8 +306,8 @@ try {
   assert.equal(await clickByText('.workspace-topbar-tab', '占卜起卦'), true);
   await waitFor("Boolean(document.querySelector('[role=\"tablist\"][aria-label=\"占卜术数选择\"]'))", '占卜输入页未加载');
   assert.equal(await clickByText('[role="tablist"][aria-label="占卜术数选择"] button', '六爻'), true);
-  await waitFor("Boolean([...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === '三钱摇卦'))", '六爻起卦方式未渲染');
-  assert.equal(await clickByText('button', '三钱摇卦'), true);
+  await waitFor("Boolean([...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === '摇钱'))", '六爻起卦方式未渲染');
+  assert.equal(await clickByText('button', '摇钱'), true);
   await waitFor("Boolean([...document.querySelectorAll('button')].find((b) => b.textContent?.includes('一键连摇')))", '六爻三钱摇卦工作台未加载');
   assert.equal(await clickByText('button', '一键连摇'), true);
   await waitFor("document.querySelector('.manual-progress-pill')?.textContent === '6 / 6'", '六爻未完成 6 爻连摇');

@@ -1,8 +1,9 @@
 import * as React from 'react';
-import { Search, Sparkles, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Search, Sparkles, X } from 'lucide-react';
 import type { SynastryRelationship } from '../../systems/focus-presets';
 import type { InspirationContextMode, InspirationEntry, InspirationMethod, InspirationTabGroup } from '../../web/workspace/inspiration-library-data';
 import { inferInspirationMode } from '../../web/workspace/supplementary-info';
+import { cosineSimilarity, getSemanticEmbedder } from '../../router-model/runtime-hook';
 import {
   Button,
   Dialog,
@@ -31,6 +32,7 @@ export type QuestionInspirationItem = {
   label?: string;
   question: string;
   prompt?: string;
+  dimensions?: readonly string[];
   tag?: string;
 };
 
@@ -50,6 +52,7 @@ function toModalItem(
     label: entry.label,
     question: entry.question,
     prompt: entry.prompt ?? entry.question,
+    dimensions: entry.dimensions,
   };
 }
 
@@ -104,6 +107,7 @@ export function searchInspirationTabs(
     .filter(Boolean);
   const seen = new Set<string>();
   const matchedSections: QuestionInspirationSection[] = [];
+  const semanticPool: Array<{ secHeading: string; entry: InspirationEntry; key: string; idx: number; text: string }> = [];
 
   for (const tab of tabs) {
     for (const sec of tab.sections) {
@@ -124,6 +128,14 @@ export function searchInspirationTabs(
         if (tokens.every((token) => haystack.includes(token))) {
           seen.add(dedupKey);
           matchedItems.push(toModalItem(`${tab.id}-${sec.id}`, entry, idx));
+        } else if (kw.length >= 2) {
+          semanticPool.push({
+            secHeading: sec.heading,
+            entry,
+            key: `${tab.id}-${sec.id}`,
+            idx,
+            text: `${entry.label} ${entry.question} ${entry.keywords ?? ''}`.trim(),
+          });
         }
       });
       if (matchedItems.length > 0) {
@@ -138,6 +150,26 @@ export function searchInspirationTabs(
     }
   }
 
+  if (kw.length >= 2 && semanticPool.length > 0) {
+    const embed = getSemanticEmbedder();
+    if (embed) {
+      const qVec = embed(kw);
+      const ranked = semanticPool
+        .filter((cand) => !seen.has(`${cand.entry.label}::${cand.entry.question}`))
+        .map((cand) => ({ cand, score: cosineSimilarity(qVec, embed(cand.text)) }))
+        .filter((r) => r.score >= 0.58)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 12);
+      if (ranked.length > 0) {
+        matchedSections.push({
+          id: 'semantic-related',
+          heading: '语义相关灵感',
+          items: ranked.map(({ cand }) => toModalItem(`sem-${cand.key}`, cand.entry, cand.idx)),
+        });
+      }
+    }
+  }
+
   return matchedSections;
 }
 
@@ -147,6 +179,18 @@ export function QuestionInspirationModal({ session }: { session: InspirationModa
   const [libraryView, setLibraryView] = React.useState<'primary' | 'matter'>('primary');
   const [activeFilter, setActiveFilter] = React.useState<string>();
   const [searchQuery, setSearchQuery] = React.useState('');
+  const [expandedId, setExpandedId] = React.useState<string>();
+  const [semanticReady, setSemanticReady] = React.useState(0);
+
+  React.useEffect(() => {
+    if (searchQuery.trim().length < 2 || getSemanticEmbedder()) return;
+    let active = true;
+    void import('../../router-model/neural-engine').then(
+      () => { if (active) setSemanticReady((n) => n + 1); },
+      () => {},
+    );
+    return () => { active = false; };
+  }, [searchQuery]);
 
   React.useEffect(() => {
     let active = true;
@@ -157,14 +201,26 @@ export function QuestionInspirationModal({ session }: { session: InspirationModa
     return () => { active = false; };
   }, []);
 
+  const mode = inferInspirationMode(session.method, session.mode);
   const resolved = React.useMemo(
     () => library && resolveInspirationTabs(library, {
-      mode: inferInspirationMode(session.method, session.mode),
+      mode,
       method: session.method,
       compatRelationship: session.compatRelationship,
       libraryView,
     }),
-    [library, session, libraryView],
+    [library, mode, session.method, session.compatRelationship, libraryView],
+  );
+  const crossViewTabs = React.useMemo(
+    () => (library && resolved?.canSwitchToMatter
+      ? resolveInspirationTabs(library, {
+        mode,
+        method: session.method,
+        compatRelationship: session.compatRelationship,
+        libraryView: libraryView === 'primary' ? 'matter' : 'primary',
+      }).tabs
+      : []),
+    [library, resolved?.canSwitchToMatter, mode, session.method, session.compatRelationship, libraryView],
   );
   const activeTabId = activeFilter ?? resolved?.defaultTabId ?? '';
 
@@ -172,18 +228,27 @@ export function QuestionInspirationModal({ session }: { session: InspirationModa
     if (nextView === libraryView) return;
     setLibraryView(nextView);
     setActiveFilter(undefined);
+    setExpandedId(undefined);
   };
 
   const hasSearch = searchQuery.trim().length > 0;
-  const matchedSections = React.useMemo(
-    () => resolved ? searchInspirationTabs(resolved.tabs, activeTabId, searchQuery) : [],
-    [resolved, activeTabId, searchQuery],
-  );
+  const matchedSections = React.useMemo(() => {
+    if (!resolved) return [];
+    const tabs = hasSearch && crossViewTabs.length > 0
+      ? [...resolved.tabs, ...crossViewTabs]
+      : resolved.tabs;
+    return searchInspirationTabs(tabs, activeTabId, searchQuery);
+  }, [resolved, crossViewTabs, hasSearch, activeTabId, searchQuery, semanticReady]);
 
   const close = () => modals.close('inspiration', session.key);
-  function select(value: string) {
+  function select(item: QuestionInspirationItem) {
     if (modals.getSnapshot().inspiration?.key !== session.key) return;
-    session.onSelect(value);
+    const prompt = item.prompt ?? item.question;
+    session.onSelect(prompt, {
+      label: item.label,
+      question: item.question,
+      prompt,
+    });
     close();
   }
   return <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
@@ -198,40 +263,90 @@ export function QuestionInspirationModal({ session }: { session: InspirationModa
         </div>}
       </DialogHeader>
 
+      {resolved && <div className="grid shrink-0 gap-2.5 border-b border-border px-5 py-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {resolved.tabs.map(({ id, label }) => <Button key={id} variant={!hasSearch && activeTabId === id ? 'pillActive' : 'pill'}
+            size="xs" onClick={() => { if (hasSearch) setSearchQuery(''); setActiveFilter(id); setExpandedId(undefined); }}>{label}</Button>)}
+        </div>
+        <div className="relative">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Input type="text" value={searchQuery} onChange={(event) => { setSearchQuery(event.target.value); setExpandedId(undefined); }}
+            placeholder="搜索想算的事（如：跳槽、正缘、失物、合婚、解梦…）" className="px-8" autoFocus />
+          {hasSearch && <button type="button" aria-label="清空搜索" onClick={() => { setSearchQuery(''); setExpandedId(undefined); }}
+            className="absolute top-1/2 right-2 grid size-6 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-muted-foreground hover:text-foreground">
+            <X className="size-3.5" />
+          </button>}
+        </div>
+      </div>}
+
       <DialogBody className="flex flex-col gap-3">
-        {resolved && <div className="grid shrink-0 gap-2.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {resolved.tabs.map(({ id, label }) => <Button key={id} variant={!hasSearch && activeTabId === id ? 'pillActive' : 'pill'}
-              size="xs" onClick={() => { if (hasSearch) setSearchQuery(''); setActiveFilter(id); }}>{label}</Button>)}
+        {matchedSections.length === 0 ? (!resolved && library !== null ? (
+          <div role="status" aria-label="正在加载灵感库" className="grid grid-cols-1 gap-2 py-2 sm:grid-cols-2">
+            {Array.from({ length: 4 }, (_, index) => (
+              <div key={index} className="ws-skeleton-block h-16 w-full rounded-xl" />
+            ))}
           </div>
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-            <Input type="text" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="搜索关键词（如：跳槽、正缘、二胎、复合、官司…）" className="px-8" autoFocus />
-            {hasSearch && <button type="button" aria-label="清空搜索" onClick={() => setSearchQuery('')}
-              className="absolute top-1/2 right-2 grid size-6 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-muted-foreground hover:text-foreground">
-              <X className="size-3.5" />
-            </button>}
+        ) : (
+          <div role={resolved ? undefined : 'status'} className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border bg-muted px-4 py-10 text-center text-xs text-muted-foreground">
+            <Search className="size-5 opacity-45" aria-hidden="true" />
+            <span>{resolved ? '没有找到匹配的问题，试试换个关键词' : '灵感库加载失败，请关闭后重试'}</span>
           </div>
-        </div>}
-        {matchedSections.length === 0 ? <div role={resolved ? undefined : 'status'} className="py-10 text-center text-xs text-muted-foreground">
-          {resolved ? '没有找到匹配的问题，试试换个关键词' : library === null ? '灵感库加载失败，请关闭后重试' : '正在加载灵感库…'}
-        </div> : <div className="grid gap-4">
+        )) : <div className="grid gap-4">
           {matchedSections.map(({ id, heading, items }) => <section key={id} className="grid gap-2">
-            {heading && <h3 className="m-0 text-xs font-extrabold text-muted-foreground">{heading}</h3>}
+            {heading && <h3 className="m-0 flex items-center gap-1.5 text-xs font-extrabold text-muted-foreground">
+              <span>{heading}</span>
+              <span className="tabular-nums text-[11px] font-medium text-muted-foreground/75">{items.length}</span>
+            </h3>}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {items.map((item) => {
                 const value = item.prompt ?? item.question;
                 const chosen = session.selectedQuestion;
-                const active = Boolean(chosen) && (chosen === item.question || chosen === value);
-                return <button key={item.id} type="button" onClick={() => select(value)} className={cn(
-                  'flex cursor-pointer flex-col items-start gap-1 rounded-xl border px-3 py-2.5 text-left transition-colors',
+                const active = Boolean(chosen) && (
+                  chosen === item.question ||
+                  chosen === value ||
+                  (Boolean(item.label) && chosen === item.label)
+                );
+                const isExpanded = expandedId === item.id;
+                const hasDimensions = Boolean(item.dimensions?.length);
+                return <div key={item.id} className={cn(
+                  'relative flex flex-col rounded-xl border transition-colors',
                   active ? 'border-primary-strong bg-accent text-accent-foreground' : 'border-border bg-muted text-card-foreground hover:border-border-contrast hover:bg-card',
                 )}>
-                  {item.label && <span className={cn('rounded-md px-1.5 py-0.5 text-[10.5px] font-bold leading-none',
-                    active ? 'bg-primary-strong text-primary-foreground' : 'border border-border bg-card text-primary-deep')}>{item.label}</span>}
-                  <span className={cn('text-xs leading-relaxed', active && 'font-semibold')}>{item.question}</span>
-                </button>;
+                  <button type="button" onClick={() => select(item)} className={cn(
+                    'flex w-full cursor-pointer flex-col items-start gap-1 rounded-xl px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    hasDimensions && 'pr-9',
+                  )}>
+                    {item.label && <span className={cn('text-[13px] font-bold leading-snug', active ? 'text-accent-foreground' : 'text-foreground')}>{item.label}</span>}
+                    <span className={cn('text-xs leading-snug', active ? 'font-medium text-accent-foreground/90' : 'text-muted-foreground')}>{item.question}</span>
+                  </button>
+                  {hasDimensions && <button
+                    type="button"
+                    aria-label={isExpanded ? `收起「${item.label ?? item.question}」解析维度` : `查看「${item.label ?? item.question}」解析维度`}
+                    aria-expanded={isExpanded}
+                    onClick={() => setExpandedId((prev) => (prev === item.id ? undefined : item.id))}
+                    className={cn(
+                      'absolute top-2 right-2 grid size-6 cursor-pointer place-items-center rounded-md transition-colors',
+                      active
+                        ? 'text-accent-foreground/80 hover:bg-primary-strong/15 hover:text-accent-foreground'
+                        : 'text-muted-foreground hover:bg-muted-foreground/10 hover:text-foreground',
+                    )}
+                  >
+                    {isExpanded ? <ChevronUp className="size-3.5" aria-hidden="true" /> : <ChevronDown className="size-3.5" aria-hidden="true" />}
+                  </button>}
+                  {isExpanded && item.dimensions && <div className={cn(
+                    'mx-3 mb-2.5 border-t pt-2',
+                    active ? 'border-primary-strong/25' : 'border-border/70',
+                  )}>
+                    <ul className="m-0 grid list-none gap-1 p-0 text-[11px] leading-relaxed text-muted-foreground">
+                      {item.dimensions.map((dim, dimIdx) => (
+                        <li key={dimIdx} className="flex items-start gap-1.5">
+                          <span className="mt-1.5 size-1 shrink-0 rounded-full bg-primary-strong/65" aria-hidden="true" />
+                          <span>{dim}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>}
+                </div>;
               })}
             </div>
           </section>)}

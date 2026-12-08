@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { TRADITIONAL_RULER_BY_SIGN, WESTERN_SIGNS_ZH } from '../../../../systems/astrology/constants';
 import { formatAstroChartWarnings, formatAstroHouseSystem } from '../../../../systems/prompt-format';
-import { DataTable, KvGrid } from '../shared/BoardLayout';
-import { BoardDetailBar, BoardModalTrigger, TermChipsBar, TermTrigger } from '../shared/BoardPrimitives';
+import { BoardTabs, DataTable, KvGrid } from '../shared/BoardLayout';
+import { BoardDetailBar, BoardModalTrigger, TermTrigger } from '../shared/BoardPrimitives';
+import { BoardDensityToggle, useBoardDensity } from '../shared/board-density';
 import { BoardHeader, BoardShell } from '../shared/BoardShell';
 import { BoardClassicsTrigger } from '../shared/ClassicsCard';
 import { buildWedgePath, toWheelPoint, ZodiacHouseWheelLayer, ZODIAC_WHEEL, svgButton } from '../shared/WheelSvg';
 import type { MethodData } from '../shared/method-types';
 import { asArray, asNumber, asRecord, asString, formatPersonalBoardTitle, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
-import { AstroSection, AstroTable, SPLIT } from './AstroLayout';
+import { AstroPanel, AstroSection, AstroTable, SPLIT } from './AstroLayout';
 import { ASTRO_PLANET_GLYPHS, readTypedAstroBoardData } from './board-utils';
 
 interface Position { longitude: number; sign: string; degreeInSign: number }
@@ -27,6 +28,10 @@ interface AstrolabePayload {
   axisStatus?: 'degenerate'; axisDegeneracyReason?: string;
   houses: AstrolabeHouse[]; aspects: AstrolabeAspect[];
 }
+
+const MAIN_PLANET_IDS = new Set([
+  'sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto',
+]);
 
 const ASPECT_PAINT: Record<string, 'tense' | 'harmonious'> = {
   square: 'tense', opposition: 'tense', 'semi-square': 'tense', sesquiquadrate: 'tense',
@@ -142,7 +147,7 @@ function aspectDetails(aspect: AstrolabeAspect) {
   ].filter(Boolean).join(' · ');
 }
 
-function AstrolabeDetails({ method, raw, chart }: { method: string; raw: UnknownRecord; chart: AstrolabePayload }) {
+function AstrolabeDetails({ method, raw, chart, simple }: { method: string; raw: UnknownRecord; chart: AstrolabePayload; simple: boolean }) {
   const distributions = asRecord(raw.distributions);
   const facts = [['elements', '象'], ['modalities', '']].flatMap(([kind, suffix]) =>
     records(distributions?.[kind]).map((item) => {
@@ -172,17 +177,15 @@ function AstrolabeDetails({ method, raw, chart }: { method: string; raw: Unknown
   ];
 
   return <>
-    <div className={SPLIT}>
-      {!!facts.length && <AstroSection title="元素与模式分布"><KvGrid facts={facts}
-        className="grid gap-1 text-xs" rowClassName="flex justify-between gap-2 border-b border-border py-1"
-        valueClassName="text-right text-content-secondary" /></AstroSection>}
-      <AstroSection title="星盘格局与逆行星体" items={patterns} />
-    </div>
-    <AstroSection title="高阶推运与地理线摘要" items={flowRows} />
-    <TermChipsBar category="占星" items={[
-      '上升点', '中天', { label: '太阳', query: '太阳（行星）' }, { label: '月亮', query: '月亮（行星）' },
-      '水星', '金星', '火星', '木星', '土星', '合相', '刑相', '拱相', '冲相', '小限法',
-    ]} />
+    {!simple && <>
+      <div className={SPLIT}>
+        {!!facts.length && <AstroSection title="元素与模式分布"><KvGrid facts={facts}
+          className="grid gap-1 text-xs" rowClassName="flex justify-between gap-2 border-b border-border py-1"
+          valueClassName="text-right text-content-secondary" /></AstroSection>}
+        <AstroSection title="星盘格局与逆行星体" items={patterns} />
+      </div>
+      <AstroSection title="高阶推运与地理线摘要" items={flowRows} />
+    </>}
     <BoardDetailBar>
       {!!diagnostics.length && <BoardModalTrigger label="虚点与盘面校验" title="虚点交点与星盘校验提示"
         badge={`${diagnostics.length}项`} details={diagnostics} />}
@@ -207,7 +210,7 @@ function AspectMatrix({ aspects, names, isHighlighted }: {
     pairs.set(key, pair);
   }
   const ids = [...points.keys()];
-  return <div className="astrolabe-matrix-scroll table-scroll min-w-0 overflow-x-auto">
+  return <div className="astrolabe-matrix-scroll table-scroll ws-scroll-fade-x ws-scroll-fade-sm min-w-0 overflow-x-auto">
     <DataTable className="astrolabe-matrix text-xs" aria-label="星体相位矩阵" rows={ids} rowKey={(id) => id}
       columns={[
         { id: 'planet', heading: '星体', rowHeader: true, cell: (id) => points.get(id) },
@@ -230,18 +233,26 @@ function AspectMatrix({ aspects, names, isHighlighted }: {
   </div>;
 }
 
-export function AstrolabeBoard({ method, data, result, personName }: BoardComponentProps) {
+export function AstrolabeBoard({ method, data, result, personName, showDensityToggle = true }: BoardComponentProps & {
+  showDensityToggle?: boolean;
+}) {
+  const [density] = useBoardDensity();
+  const simple = density === 'simple';
   const [selection, setSelection] = useState<Selection>(null);
+  const [aspectView, setAspectView] = useState<'list' | 'matrix'>('list');
   const raw = asRecord(readTypedAstroBoardData<'astrolabe'>({ method, data, result }));
   const chart = extractAstrolabePayload(raw);
   if (!raw || !chart) return null;
 
   const pointById = new Map([...chart.points, ...(chart.derived ?? [])].map((point) => [point.id, point]));
   const fortune = pointById.get('fortune');
-  const visiblePoints = [...new Map([
+  const allVisiblePoints = [...new Map([
     ...chart.points.filter(({ id }) => id !== 'true_lilith'),
     ...(chart.derived ?? []).filter(({ id }) => id === 'fortune' || id === 'south_node'),
   ].map((point) => [point.id, point])).values()];
+  const visiblePoints = simple
+    ? allVisiblePoints.filter(({ id }) => MAIN_PLANET_IDS.has(id))
+    : allVisiblePoints;
   const houses = [...chart.houses].sort((a, b) => a.house - b.house);
   const asc = chart.angles?.find((angle) => angle.id === 'ascendant' || angle.name.includes('上升'));
   const mc = chart.angles?.find((angle) => angle.id === 'mc' || angle.name.includes('中天'));
@@ -268,6 +279,7 @@ export function AstrolabeBoard({ method, data, result, personName }: BoardCompon
 
   return <BoardShell className="astrolabe-board-shell" ariaLabel="西洋星盘图">
     <BoardHeader title={formatPersonalBoardTitle('西洋占星星盘', personName, '西洋星盘')} subtitle={chart.basis?.utcDateTime?.replace('T', ' ').replace('.000Z', ' 世界时')}
+      action={showDensityToggle ? <BoardDensityToggle /> : undefined}
       badges={[
         { text: houseSystem ? formatAstroHouseSystem(houseSystem) : '' },
         { text: chart.basis?.dayChart === undefined ? '' : chart.basis.dayChart ? '日生盘' : '夜生盘', tone: 'accent' },
@@ -275,8 +287,8 @@ export function AstrolabeBoard({ method, data, result, personName }: BoardCompon
     {chart.axisStatus === 'degenerate' && (
       <p className="wb-subtitle">{chart.axisDegeneracyReason ?? '四轴退化，无法计算宫位。以下保留星体与相位。'}</p>
     )}
-    <div className="astrolabe-layout grid min-w-0 items-start gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))]">
-      <div className="astrolabe-svg-wrap flex min-w-0 justify-center min-[760px]:sticky min-[760px]:top-20">
+    <div className="astrolabe-layout grid min-w-0 grid-cols-1 items-start gap-3 @[640px]:grid-cols-2">
+      <div className="astrolabe-svg-wrap flex min-w-0 justify-center @[640px]:sticky @[640px]:top-2">
         <svg className="astrolabe-svg mx-auto block h-auto w-full max-w-[440px]" viewBox="0 0 420 420" role="group"
           aria-label={fortune ? `西洋星盘图，福点位于${positionText(fortune)}` : '西洋星盘图'}>
           <ZodiacHouseWheelLayer variant="astrolabe" ascLongitude={ascLongitude} houses={houses} />
@@ -297,7 +309,7 @@ export function AstrolabeBoard({ method, data, result, personName }: BoardCompon
             const pos = toWheelPoint(longitude, ascLongitude, outer + 13);
             return <text key={label} x={pos.x} y={pos.y} className="astrolabe-axis-tag fill-(--accent-strong)" dominantBaseline="central">{label}</text>;
           })}
-          {chart.aspects.slice(0, 16).map((aspect, index) => {
+          {chart.aspects.slice(0, simple ? 8 : 16).map((aspect, index) => {
             const first = pointById.get(aspect.first);
             const second = pointById.get(aspect.second);
             if (!first || !second) return null;
@@ -341,7 +353,7 @@ export function AstrolabeBoard({ method, data, result, personName }: BoardCompon
             return <button type="button" key={point.id} aria-pressed={point.id === activePoint?.id} onClick={() => selectPoint(point.id)}
               className={`astrolabe-planet-row${point.id === 'fortune' ? ' is-fortune' : ''}${highlighted(point.id) ? ' is-active' : ''} grid cursor-pointer grid-cols-[1rem_minmax(0,1fr)_auto_auto_1rem] items-center gap-1 rounded-md border border-border bg-muted px-2 py-1 text-left text-xs hover:bg-hover`}>
               <span className="astrolabe-row-glyph text-center text-primary-strong">{ASTRO_PLANET_GLYPHS[point.id]}</span>
-              <span className="astrolabe-row-name truncate font-semibold">{point.name}{dignity ? `(${dignity})` : ''}</span>
+              <span className="astrolabe-row-name truncate font-semibold">{point.name}{!simple && dignity ? `(${dignity})` : ''}</span>
               <span className="astrolabe-row-pos whitespace-nowrap tabular-nums text-content-secondary">{positionText(point)}</span>
               <span className="astrolabe-row-house whitespace-nowrap tabular-nums text-content-secondary">{point.house ? `${point.house}宫` : '—'}</span>
               {point.retrograde && <span className="astrolabe-row-rx text-center text-primary-strong">逆</span>}
@@ -350,7 +362,7 @@ export function AstrolabeBoard({ method, data, result, personName }: BoardCompon
         </div>
       </div>
     </div>
-    <div className={SPLIT}>
+    {!simple && <div className={SPLIT}>
       {!!houses.length && <AstroSection title="十二宫宫头星座与宫主飞宫">
         <AstroTable rows={houses} columns={[
           ['宫位', ({ house }) => <button type="button" aria-pressed={house === activeHouse}
@@ -364,17 +376,24 @@ export function AstrolabeBoard({ method, data, result, personName }: BoardCompon
           }],
         ]} rowClassName={({ house }) => house === (activeHouse ?? activePoint?.house) ? 'bg-ring-soft' : undefined} />
       </AstroSection>}
-      {!!chart.aspects.length && <AstroSection title={`主要相位表（共 ${chart.aspects.length} 条）`}>
-        <AstroTable rows={chart.aspects.slice(0, 16)} columns={[
-          ['星体相位', (a) => `${nameOf(a.first, a.firstName)} · ${a.name} · ${nameOf(a.second, a.secondName)}`],
-          ['相位详情', aspectDetails],
-        ]} rowClassName={(a) => aspectTone(a.type) === 'is-tense' ? 'text-primary-strong'
-          : aspectTone(a.type) === 'is-harmonious' ? 'text-(--success-text)' : undefined} />
-      </AstroSection>}
-    </div>
-    {!!chart.aspects.length && <AstroSection title="相位矩阵">
-      <AspectMatrix aspects={chart.aspects} names={nameOf} isHighlighted={highlighted} />
-    </AstroSection>}
-    <AstrolabeDetails method={method} raw={raw} chart={chart} />
+      {!!chart.aspects.length && <AstroPanel
+        heading={`主要相位（${chart.aspects.length} 条）`}
+        badge={<BoardTabs label="相位视图切换" active={aspectView} onSelect={setAspectView} options={[
+          { value: 'list', label: '列表' },
+          { value: 'matrix', label: '矩阵' },
+        ]} />}
+      >
+        {aspectView === 'list' ? (
+          <AstroTable rows={chart.aspects.slice(0, 16)} columns={[
+            ['星体相位', (a) => `${nameOf(a.first, a.firstName)} · ${a.name} · ${nameOf(a.second, a.secondName)}`],
+            ['相位详情', aspectDetails],
+          ]} rowClassName={(a) => aspectTone(a.type) === 'is-tense' ? 'text-primary-strong'
+            : aspectTone(a.type) === 'is-harmonious' ? 'text-(--success-text)' : undefined} />
+        ) : (
+          <AspectMatrix aspects={chart.aspects} names={nameOf} isHighlighted={highlighted} />
+        )}
+      </AstroPanel>}
+    </div>}
+    <AstrolabeDetails method={method} raw={raw} chart={chart} simple={simple} />
   </BoardShell>;
 }

@@ -15,11 +15,13 @@ export function SegmentedControl<T extends string | number | boolean>({
   options,
   onChange,
   className,
+  size = 'default',
 }: {
   value: T;
   options: readonly SegmentedOption<T>[];
   onChange: (value: T) => void;
   className?: string;
+  size?: 'default' | 'sm';
 }) {
   const activeIndex = Math.max(
     0,
@@ -77,10 +79,11 @@ export function SegmentedControl<T extends string | number | boolean>({
     ? { left: `${indicatorRect.left}px`, width: `${indicatorRect.width}px` }
     : { width: fallbackWidth, left: fallbackLeft };
 
+  const baseClass = size === 'sm' ? 'workspace-ui-segmented is-compact' : 'workspace-ui-segmented';
   return (
     <div
       ref={containerRef}
-      className={className ? `workspace-ui-segmented ${className}` : 'workspace-ui-segmented'}
+      className={className ? `${baseClass} ${className}` : baseClass}
     >
       <div className="workspace-ui-segmented-indicator" style={indicatorStyle} aria-hidden="true" />
       {options.map((option, idx) => {

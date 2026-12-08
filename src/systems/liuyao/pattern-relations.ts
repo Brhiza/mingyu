@@ -1,16 +1,14 @@
 import tables from './data/liuyao-data.json';
 import { indexBy, kvLines, matchRules } from '../shared/declarative';
 import { renderNote } from '../school-algorithms/shared';
-import { LU_SHEN, SANHE_SHENSHA, tianyiBranches, wenchangBranch, YANG_REN } from '../shared/shensha-tables';
-import { EARTHLY_BRANCHES, getBranchIndex, getBranchWuxing, isChong, isHe, isKe, isSheng, isXing } from '../calendar';
+import { getBranchWuxing, isChong, isHe, isKe, isSheng, isXing } from '../calendar';
 import { LIUCHONG_MAP, LIUHE_MAP } from '../ganzhi-foundation';
 import { classifyLiuyaoVoidStatus, evaluateLiuyaoMonthBreakStatus } from './line-strength';
 import { indexLiuyaoLines } from './line-index';
 import { findLiuyaoGuaShenMatches, getLiuyaoGuaShenBranch } from './chart';
+import { calculateLiuyaoShensha, formatLiuyaoShenshaSummary } from './shensha';
 import type { LiuyaoData } from './types';
 import type { analyzeLiuyaoEvidence } from './evidence';
-
-const MONTH_TIANXI_MAP: Record<string, string> = tables.MONTH_TIANXI_MAP;
 
 const worldResponseNotes = tables.worldResponseNotes;
 const text = tables.patternText;
@@ -64,38 +62,12 @@ export function buildLiuyaoGuaShenAndShenshaSummary(data: LiuyaoData): string {
     });
   }
 
-  const dayStem = data.ganzhi.day[0] ?? '';
-  const dayBranch = data.ganzhi.day[1] ?? '';
-  const monthBranch = data.ganzhi.month[1] ?? '';
-  const monthIdx = getBranchIndex(monthBranch);
-  const tianyiBranch = monthIdx >= 0 ? EARTHLY_BRANCHES[(monthIdx + 11) % 12] : '';
-  const tianxiBranch = MONTH_TIANXI_MAP[monthBranch] ?? '';
-  const sanhe = SANHE_SHENSHA[dayBranch];
-
-  const locateBranches = (branches: readonly string[]) => {
-    const hits = data.yaosDetail
-      .filter((y) => branches.includes(y.najiaDizhi))
-      .map((y) => `${y.position}爻${y.sixRelative}${y.najiaDizhi}`);
-    return hits.length ? `［临${hits.join('/')}］` : '';
-  };
-
-  const guiren = dayStem === '辛' ? ['午', '寅'] : tianyiBranches(dayStem)?.split('');
-  const sanheNames = tables.sanheNames as Record<keyof NonNullable<typeof sanhe>, string>;
-  const singles: [string, string | undefined][] = [
-    ['禄神', LU_SHEN[dayStem]], ['羊刃', YANG_REN[dayStem]], ['文昌', wenchangBranch(dayStem)],
-    ...(sanhe ? (Object.entries(sanheNames) as [keyof typeof sanhe, string][]).map(([key, label]): [string, string] =>
-      [label, sanhe[key]]) : []),
-    ['天医（月）', tianyiBranch], ['天喜（月）', tianxiBranch],
-  ];
-  const shenshaParts = [
-    ...(guiren ? [`天乙贵人${guiren.join('、')}${locateBranches(guiren)}`] : []),
-    ...singles.flatMap(([label, branch]) => branch ? [`${label}${branch}${locateBranches([branch])}`] : []),
-  ];
+  const shenshaSummary = formatLiuyaoShenshaSummary(calculateLiuyaoShensha(data));
 
   return [
     ...guaShenText,
     shiYingLine,
-    shenshaParts.length ? `常用神煞：${shenshaParts.join('；')}。` : '',
+    shenshaSummary ? `常用神煞：${shenshaSummary}。` : '',
   ]
     .filter(Boolean)
     .join('\n');

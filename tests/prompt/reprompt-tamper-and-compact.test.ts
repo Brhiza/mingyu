@@ -129,7 +129,7 @@ test('qimen-lifetime uses the original currentTime for follow-ups without a refe
   const request = { method, result, question };
   const implicit = await reprompt(request);
   assert.deepEqual(implicit.prompt, (await reprompt({ ...request, currentTime })).prompt);
-  assert.match(implicit.prompt.text, /提示词时间：2026-06-15T04:00:00Z/);
+  assert.match(implicit.prompt.text, /流年：2026/);
   assert.notDeepEqual(implicit.prompt, (await reprompt({ ...request, currentTime: '2030-07-01T04:00:00Z' })).prompt);
 });
 

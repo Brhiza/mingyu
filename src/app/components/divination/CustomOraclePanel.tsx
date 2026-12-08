@@ -113,7 +113,7 @@ export function CustomOraclePanel({ restorePayload = null, onOpenConnect }: Cust
     boardSignature: oracleSignature(restorePayload.spreadId, restorePayload.cardIds),
     recordId: restorePayload.recordId, question: restorePayload.question,
   } : null, [restorePayload]);
-  const { saveNow } = useAutoDivinationHistory({
+  const { saveNow, recordId } = useAutoDivinationHistory({
     enabled: hasCompleteSpread, method: 'custom-oracle', methodLabel: CUSTOM_ORACLE_LABEL, boardSignature, question,
     ...history.options, mode: mode === 'manual' ? 'on-engage' : 'immediate', restoredRecord,
   });
@@ -176,7 +176,7 @@ export function CustomOraclePanel({ restorePayload = null, onOpenConnect }: Cust
   const meanings = <section className="custom-oracle-results-panel grid gap-3 rounded-[14px] px-4 py-3.5 border border-border bg-popover" aria-label="神谕牌义与指引">
     {elementSummary ? <div className="custom-oracle-elements-bar flex flex-wrap items-center gap-1.5" aria-label="牌面纳音五行分布">
       {CUSTOM_ORACLE_ELEMENTS.filter((el) => elementSummary.counts[el] > 0).map((el) => <span key={el} className="custom-oracle-element-pill rounded-full border border-border bg-muted px-2 py-0.5 text-xs font-semibold text-content-secondary">{`${el} ${elementSummary.counts[el]}`}</span>)}
-      {elementSummary.repeatedNayin.map((item) => <span key={item.nayin} className={`custom-oracle-element-pill rounded-full border border-border bg-muted px-2 py-0.5 text-xs font-semibold text-content-secondary is-accent`}>
+      {elementSummary.repeatedNayin.map((item) => <span key={item.nayin} className="custom-oracle-element-pill rounded-full border border-primary/40 bg-accent px-2 py-0.5 text-xs font-semibold text-accent-foreground is-accent">
         {`同纳音：${item.nayin}`}
       </span>)}
     </div> : null}
@@ -218,8 +218,8 @@ export function CustomOraclePanel({ restorePayload = null, onOpenConnect }: Cust
     {toolbar}
     {hasCompleteSpread ? <CardTableResult dock={<LivePromptAiDock method="custom-oracle" rawPromptText={promptText}
       question={question} onChangeQuestion={setQuestion} promptTier={promptTier} onChangePromptTier={setPromptTier}
-      supportsClassics={false} isUpdatingPrompt={false} boardSignature={boardSignature} onUserEngage={saveNow}
-      onOpenConnect={onOpenConnect} />}>
+      supportsClassics={false} isUpdatingPrompt={false} boardSignature={boardSignature} recordId={recordId}
+      onUserEngage={saveNow} onOpenConnect={onOpenConnect} />}>
       <div className={`${cardTableSurfaceClass} is-revealed`}>
         {mode === 'manual' ? manualForm : <>
           <CardResultHeader name={spread.name} count={displayedResultCards.length} unit="张"

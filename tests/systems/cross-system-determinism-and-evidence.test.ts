@@ -135,7 +135,7 @@ test('奇门内外盘与四害核查、大六壬按题定类神、命录分体�
     question: '这个合作项目什么时候能落地，对方靠谱吗？',
   });
   assert.ok(qm.prompt.text.includes('内外盘与节奏'), '奇门提示词应包含内外盘与节奏判定');
-  assert.ok(qm.prompt.text.includes('九宫四害'), '奇门提示词应包含九宫四害分级核查');
+  assert.ok(qm.prompt.text.includes('四害核查'), '奇门提示词应包含九宫四害分级核查');
 
   // 大六壬按题自动定位类神天将
   const lr = await calculate('liuren', {

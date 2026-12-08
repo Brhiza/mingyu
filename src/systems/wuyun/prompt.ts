@@ -96,16 +96,14 @@ export function formatWuyunLiuqiFacts(result: WuyunLiuqiCalculation): string {
         step.gregorianStart && step.gregorianEnd
           ? `；公历${step.gregorianStart}至${step.gregorianEnd}`
           : '';
-      return `${step.order}. ${step.label}（${step.periodRule}${dates}）：主运${step.hostMovement.toneName}（${step.hostMovement.element}）；客运${step.guestMovement.toneName}（${step.guestMovement.element}）${step.guestRole ? `（${step.guestRole}）` : ''}；主客关系${step.hostGuestRelation.kind}${step.hostGuestRelation.kind === '同气' ? '' : `（${formatElementDirection(`主运${step.hostMovement.toneName}`, step.hostMovement.element, `客运${step.guestMovement.toneName}`, step.guestMovement.element)}）`}`;
+      return `${step.order}. ${step.label}（${step.periodRule}${dates}）：主运${step.hostMovement.toneName}(${step.hostMovement.element})、客运${step.guestMovement.toneName}(${step.guestMovement.element})${step.guestRole ? `（${step.guestRole}）` : ''}；主客${step.hostGuestRelation.kind}`;
     }),
-    '六步主客气：',
+    '六步主客气（现代节气按北京时间交节参考）：',
     ...result.qiSteps.map((step, index) => {
       const boundary = step.boundaryTime;
-      const dates = boundary
-        ? `；现代节气交节参考（北京时间）${boundary.startBeijing}至${boundary.endBeijingExclusive}前`
-        : '';
+      const dates = boundary ? `，${boundary.startBeijing}至${boundary.endBeijingExclusive}前` : '';
       const roleText = step.guestRole ?? interQiLabels[index];
-      return `${step.order}. ${step.label}（${step.solarTerms.join('、')}${dates}）：主气${step.hostQi.name}；客气${step.guestQi.name}${roleText ? `（${roleText}）` : ''}；主客关系${step.hostGuestRelation.kind}${step.hostGuestRelation.kind === '同气' ? '' : `（${formatElementDirection(`主气${step.hostQi.name}`, step.hostQi.element, `客气${step.guestQi.name}`, step.guestQi.element)}）`}${step.hostGuestRelation.fireOrder ? `；二火加临：${step.hostGuestRelation.fireOrder}` : ''}`;
+      return `${step.order}. ${step.label}（${step.solarTerms.join('、')}${dates}）：主气${step.hostQi.name}(${step.hostQi.element})、客气${step.guestQi.name}(${step.guestQi.element})${roleText ? `（${roleText}）` : ''}；主客${step.hostGuestRelation.kind}${step.hostGuestRelation.fireOrder ? `；二火加临：${step.hostGuestRelation.fireOrder}` : ''}`;
     }),
   ].join('\n');
 }

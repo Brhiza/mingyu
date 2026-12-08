@@ -24,3 +24,9 @@ output/
 Thumbs.db
 agent.md
 AGENTS.md
+
+# 本地训练环境与大体积生成物
+ml/.venv/
+ml/artifacts/
+ml/data/generated/
+ml/__pycache__/

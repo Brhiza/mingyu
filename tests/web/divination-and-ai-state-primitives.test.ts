@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { setTimeout } from 'node:timers/promises';
 import test from 'node:test';
+import { BUILTIN_AI_BASE_URL } from '../../src/ai';
+import { fetchBuiltinAiStatus, formatWebAiModelLabel, getCachedBuiltinAiModel } from '../../src/web/web-ai';
 import { createAsyncGeneration } from '../../src/lib/async-generation';
 import { DEFAULT_GLOBAL_RULES } from '../../src/web/web-settings';
+import { supportsPromptClassicsTier } from '../../src/prompt/prompt-tiers';
 import {
   computeDayangThreeChanges,
   rollShengbeiResult,
@@ -101,6 +104,8 @@ test('实时计算保留用户选项，按档位合并经典开关并保留参�
   assert.deepEqual(prepareLiveDivinationPayload('liuyao', payload, rules, 'brief').prompt, payload.prompt);
   assert.deepEqual(prepareLiveDivinationPayload('liuyao', {}, rules), {});
   assert.equal(prepareLiveDivinationPayload('runes', {}, rules, 'deep').prompt, undefined);
+  assert.equal(supportsPromptClassicsTier('tarot'), false);
+  assert.equal(prepareLiveDivinationPayload('tarot', {}, rules, 'deep').prompt, undefined);
   assert.equal(prepareLiveDivinationPayload('huangji-jingshi', { huangji: { mode: 'reference' } }, rules, 'deep').prompt, undefined);
   assert.equal(payload.prompt.includeClassics, false);
 });
@@ -279,4 +284,27 @@ test('补充背景置于盘面事实中，保留原问题尾部和追问发送�
   const sent = mergeChartUserMessages(user!, { role: 'user', content: '追问', submittedAt: '2026-12-02T00:00:00.000Z' });
   assert.ok(sent.content.endsWith('【用户提问】\n追问'));
   assert.equal(sent.submittedAt, '2026-12-02T00:00:00.000Z');
+});
+
+test('站内 AI 模型展示名称隐藏内部 builtin 占位并在拉取状态后显示真实别名', async () => {
+  assert.equal(
+    formatWebAiModelLabel({ baseUrl: BUILTIN_AI_BASE_URL, model: 'builtin' }),
+    getCachedBuiltinAiModel() ?? '站内模型',
+  );
+  assert.equal(
+    formatWebAiModelLabel({ baseUrl: 'https://api.example.com/v1', model: 'deepseek-chat' }, 'sydf-v2'),
+    'deepseek-chat',
+  );
+  const status = await fetchBuiltinAiStatus(async () => new Response(JSON.stringify({
+    builtinEnabled: true,
+    available: true,
+    model: 'sydf-v2',
+    fallbackModel: 'sydf-v2-flash',
+  }), { status: 200 }));
+  assert.equal(status.model, 'sydf-v2');
+  assert.equal(getCachedBuiltinAiModel(), 'sydf-v2');
+  assert.equal(
+    formatWebAiModelLabel({ baseUrl: BUILTIN_AI_BASE_URL, model: 'builtin' }),
+    'sydf-v2',
+  );
 });

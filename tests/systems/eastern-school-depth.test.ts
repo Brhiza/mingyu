@@ -82,7 +82,7 @@ test('梅花月令使用实盘旺衰，候选应期附先天数、主变窗口�
   assert.ok(triggers.some((trigger) => trigger.kind === '先天卦气' && trigger.trigram === data.tiGua.name));
   assert.ok(triggers.some((trigger) => trigger.kind === '用卦当令' && trigger.stage === '变卦' && trigger.branches.length));
   assert.ok(triggers.some((trigger) => trigger.kind === '互卦转折'));
-  assert.match(prompt.text, /【候选应期触发】/);
+  assert.match(prompt.text, /【应期条件】/);
   assert.ok(Array.isArray(data.analysis.yingQi));
 });
 
@@ -111,7 +111,7 @@ test('奇门按吉凶格净值评分，事项宫应期候选含冲合、制约�
   }
   assert.match(timing.boundary, /不据此确定应验时间/);
   assert.ok(chart.evidenceAnalysis?.candidateTriggers?.some((candidate) => candidate.kind === '用神冲合'));
-  assert.match(result.prompt.text, /【候选应期触发】/);
+  assert.match(result.prompt.text, /【应期条件】/);
 });
 
 test('七政与太乙各流派据实产生不同的结构化裁定', async () => {

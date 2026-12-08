@@ -96,7 +96,8 @@ function TaiyiChart({ data }: { data: TaiyiData }) {
     ['定', chart?.setCount, natures?.set],
   ] as const;
   return <>
-    <BoardHeader title="太乙神数九宫盘" subtitle={[chart?.ganZhi, chart?.dateTime].map(asString).filter(Boolean).join(' · ')} badges={[
+    <BoardHeader title="太乙神数九宫盘" subtitle={[chart?.ganZhi, chart?.dateTime].map(asString).filter(Boolean).join(' · ')}
+      badges={[
       { text: asString(chart?.yinYang) ?? '' }, { text: bureau === undefined ? '' : `${bureau}局`, tone: 'accent' },
       { text: main === undefined ? '' : `太乙${main}宫(${asString(chart?.taiyiPosition) ?? ''})`, tone: 'accent' },
       { text: asString(gates?.status) ?? '', tone: gates?.complete === true ? 'good' : 'warn' },
@@ -113,7 +114,7 @@ function TaiyiChart({ data }: { data: TaiyiData }) {
       ['天目直门', (Array.isArray(gates?.roles) ? gates.roles : []).map((item) => `${asString(item?.role) ?? ''}(${asString(item?.position) ?? ''}·${asString(item?.gate) ?? ''})`).join(' · ')],
     ]} />
     <TermChipsBar items={['太乙主客算', '五行生克', '旺相休囚死']} category="通论" />
-    <PalaceGrid className="ty-nine-grid mx-auto grid w-full max-w-2xl grid-cols-3 gap-1.5" aria-label="太乙神数九宫格"
+    <PalaceGrid className="ty-nine-grid grid w-full grid-cols-3 gap-1.5" aria-label="太乙神数九宫格"
       slots={slots} slotKey={([palace]) => palace} active={active}
       onSelect={([palace]) => select(palace)}
       describe={([palace, name, sym, dir]) => ({
@@ -223,7 +224,8 @@ function HuangjiChart({ data }: { data: HuangjiData }) {
   const order = strings(reading?.interpretationOrder).join(' → ');
   const summary = asString(trend?.summary);
   return <>
-    <BoardHeader title="皇极经世运势盘" subtitle={asString(reading?.headline) ?? context} badges={[
+    <BoardHeader title="皇极经世运势盘" subtitle={asString(reading?.headline) ?? context}
+      badges={[
       { text: branch ? `${branch}会` : '' }, { text: asString(trend?.phase) ?? '', tone: 'accent' },
       { text: asString(trend?.trendNature) ?? '', tone: 'good' }, { text: yang !== undefined && yin !== undefined ? `${yang}阳${yin}阴` : '' },
     ]} />

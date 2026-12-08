@@ -75,7 +75,7 @@ function useSettingsDraft<T>(load: () => T) {
 function SettingsDataSection(props: SettingsDataTabProps) {
   const [DataTab] = React.useState(() => React.lazy(() => import('./settings/SettingsDataTab')
     .then(({ SettingsDataTab }) => ({ default: SettingsDataTab }))));
-  return <React.Suspense fallback={<p role="status">正在加载应用与数据…</p>}><DataTab {...props} /></React.Suspense>;
+  return <React.Suspense fallback={<div role="status" aria-label="正在加载应用与数据" className="grid gap-3 py-1"><div className="ws-skeleton-block h-11 w-full" /><div className="ws-skeleton-block h-28 w-full" /></div>}><DataTab {...props} /></React.Suspense>;
 }
 
 export function SettingsModal({
@@ -265,7 +265,7 @@ export function SettingsModal({
     'calendar-school': <SettingsSchoolTab rulesDraft={rulesDraft} onUpdateSectionField={updateSectionField} />,
     data: <SettingsDataSection open={open} hasRemoteAssets={hasRemoteAssets} onRulesRestored={syncRulesDraft}
       onInstallPwa={onInstallPwa && (() => { handleClose(); onInstallPwa(); })} />,
-    about: <SettingsAboutTab onCloseModal={handleClose} onOpenAiConnect={onOpenAiConnect} onOpenDataTab={() => openPage('data')} />,
+    about: <SettingsAboutTab />,
   }[activePage];
 
   return renderSettingsDialog({

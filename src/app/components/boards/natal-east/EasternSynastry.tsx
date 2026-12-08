@@ -5,6 +5,7 @@ import { shortPillarLabels } from '../../../../systems/bazi/pillar-labels';
 import type { MethodData } from '../shared/method-types';
 import { readTypedBoardData } from '../shared/method-types';
 import { DetailSection } from '../shared/BoardLayout';
+import { BoardDensityToggle, useBoardDensity } from '../shared/board-density';
 import { BoardHeader, BoardMetaGrid, BoardShell } from '../shared/BoardShell';
 import { asArray, asNumber, asRecord as rec, asString, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
 import { PEOPLE, STACK, badge, cardSection, chips, details, names, range, str, subtitle } from './SynastryLayout';
@@ -35,8 +36,10 @@ export function EasternSynastry({
   natalBoard: Board,
 }: BoardComponentProps & {
   ziwei?: boolean;
-  natalBoard: React.ComponentType<BoardComponentProps & { personLabel?: string; showClassics?: boolean }>;
+  natalBoard: React.ComponentType<BoardComponentProps & { personLabel?: string; showClassics?: boolean; showDensityToggle?: boolean }>;
 }) {
+  const [density] = useBoardDensity();
+  const simple = density === 'simple';
   const rawRecord = (ziwei ? readTypedBoardData<'ziwei-synastry'>({ data, result }) : readTypedBoardData<'bazi-synastry'>({ data, result })) as MethodData<'bazi-synastry'> | MethodData<'ziwei-synastry'> | undefined;
   const raw = rec(rawRecord);
   if (!raw) return null;
@@ -66,13 +69,13 @@ export function EasternSynastry({
   };
   return <div className={STACK}>
     <BoardShell ariaLabel={ziwei ? '紫微合盘叠宫与四化摘要' : '八字合盘关系摘要'}>
-      <BoardHeader title={ziwei ? '紫微斗数双盘合参' : '八字双人合盘对照'} subtitle={subtitle(result)} badges={[
+      <BoardHeader title={ziwei ? '紫微斗数双盘合参' : '八字双人合盘对照'} subtitle={subtitle(result)} action={<BoardDensityToggle />} badges={[
         { text: `${first} × ${second}`, tone: 'accent' },
         ...(ziwei ? [{ text: palaceCount ? `同支叠宫 ${palaceCount} 宫${overlayCount}` : '', tone: 'good' as const }, { text: `跨盘四化 ${mutagens.length} 项` }]
           : strings(rec(rec(result)?.summary)?.tags).map((text) => ({ text }))),
         { text: relation ? `日主：${PEOPLE.map((key) => str(relation[`${key}Stem`]) + str(relation[`${key}Element`])).join(' ↔ ')}` : '', tone: 'good' },
       ]} />
-      {ziwei ? chips(mutagens.slice(0, 8).map((m) => ({ className: 'wb-badge-accent',
+      {ziwei ? chips(mutagens.slice(0, simple ? 4 : 8).map((m) => ({ className: 'wb-badge-accent',
         text: `${m.sourcePerson === 'person1' ? first : second}${str(m.star)}化${str(m.mutagen)} → 入${m.targetPerson === 'person1' ? first : second}${str(m.targetPalace)}`,
       }))) : <BoardMetaGrid items={[
         ...PEOPLE.map((key, i): [string, string] => {
@@ -82,9 +85,9 @@ export function EasternSynastry({
         }),
         [`${first}得${second}用神补益`, coverageText(rec(coverage?.person1FromPerson2))],
         [`${second}得${first}用神补益`, coverageText(rec(coverage?.person2FromPerson1))],
-        ['跨盘合会成局', records(comparison?.combinations).map((r) => str(r.name) + str(r.element)).join('、') || '无跨盘三合三会成局'],
+        ...(!simple ? [['跨盘合会成局', records(comparison?.combinations).map((r) => str(r.name) + str(r.element)).join('、') || '无跨盘三合三会成局'] as [string, string]] : []),
       ]} />}
-      {fortune && <BoardMetaGrid items={[
+      {!simple && fortune && <BoardMetaGrid items={[
         ['参考岁运流年', !ziwei ? [str(fortune.sharedYear) && `${fortune.sharedYear}年`, str(fortune.sharedMonth) && `${fortune.sharedMonth}月`].filter(Boolean).join(' · ') : undefined],
         ...PEOPLE.map((key, i): [string, string] => [`${people[i]}${ziwei ? '大限流年' : '大运/流年'}`, fortuneText(rec(fortune[key]), !!ziwei)]),
         ['双方大运交互', !ziwei ? records(fortune.crossDayunRelations).map((r) => str(r.name)).filter(Boolean).join('、') || '大运干支无明显刑冲合害' : undefined],
@@ -105,6 +108,6 @@ export function EasternSynastry({
         </>)}
     </BoardShell>
     {natal.map((chart, i) => <Board key={PEOPLE[i]} method={ziwei ? 'ziwei' : 'bazi'} data={chart} result={undefined}
-      personLabel={people[i]} showClassics={false} />)}
+      personLabel={people[i]} showClassics={false} showDensityToggle={false} />)}
   </div>;
 }

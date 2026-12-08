@@ -56,7 +56,7 @@ test('随机范围只采样一次，重复追问不再抽取地分', async () =>
 test('单课真太阳时追问保留时间与经度，拒绝修改校正参数', async () => {
   const input = { question: '问题', currentTime, divinationTime: range.start, jinkoujue: { method: 'number', number: 47, timeStandard: 'true-solar', longitude: 116.4 } };
   const saved = JSON.parse(JSON.stringify(await calculate('jinkoujue', input)));
-  assert.match(saved.prompt.text, /节气、年月及月将依据实际起课时刻，日时依据真太阳时/);
+  assert.match(saved.prompt.text, /年月及节气依实际起课时刻，日时依真太阳时/);
   assert.match((await reprompt({ method: 'jinkoujue', result: saved, question: '继续问' })).prompt.text, /继续问/);
   for (const mutate of [
     (data: any) => { data.timeContext.longitude += 1; },

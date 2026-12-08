@@ -10,6 +10,9 @@ export type ScopeName = 'origin' | 'decadal' | 'yearly' | 'monthly' | 'daily' | 
 export type ZiweiAlgorithm = 'default' | 'zhongzhou' | 'beipai';
 export type MutagenSchool = 'default' | 'zhongzhou' | 'zhanyan' | 'quanshu' | 'tianfu';
 export type MutagenTable = MutagenSchool;
+export type BrightnessSchool = 'default' | 'quanshu' | 'zhongzhou';
+export type KuiYueMode = 'default' | 'quanshu';
+export type ShangShiMode = 'auto' | 'fixed' | 'zhongzhou';
 export type LeapMonthMode = 'split-15' | 'same' | 'next';
 export type PlateType = 'heaven' | 'earth' | 'human';
 export type TianmaMode = 'year' | 'month';
@@ -23,6 +26,9 @@ export interface ZiweiEngineRules {
   fixLeap: boolean;
   leapMonthMode: LeapMonthMode;
   mutagenSchool: MutagenSchool;
+  brightnessSchool: BrightnessSchool;
+  kuiYueMode: KuiYueMode;
+  shangShiMode: ShangShiMode;
   plateType: PlateType;
   tianmaMode: TianmaMode;
   yearDivide: DivideMode;

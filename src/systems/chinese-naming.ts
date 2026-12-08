@@ -419,18 +419,23 @@ function render(data: Data, question: string, options: Input['prompt'], dict: Ch
   const text = formatSections([
     { title: '局势要点', lines: digestLines },
     { title: '起名条件', lines: [
-      `姓氏${data.input.surname}；字数${data.input.givenNameLength ?? 2}；取向${gender}；偏好字${data.input.preferredCharacters || '未指定'}；忌用字${data.input.forbiddenCharacters || '未指定'}；辈分字${data.input.generationCharacter || '未指定'}${data.input.generationCharacter ? `（${position}）` : ''}。`,
+      [
+        `姓氏${data.input.surname}`,
+        `字数${data.input.givenNameLength ?? 2}`,
+        `取向${gender}`,
+        data.input.preferredCharacters ? `偏好字${data.input.preferredCharacters}` : '',
+        data.input.forbiddenCharacters ? `忌用字${data.input.forbiddenCharacters}` : '',
+        data.input.generationCharacter ? `辈分字${data.input.generationCharacter}（${position}）` : '',
+      ].filter(Boolean).join('；') + '。',
       `候选字池：${data.selectedCharacters.join('、')}。`,
     ] },
     { title: '未收录偏好字', lines: [data.unavailablePreferredCharacters.length > 0 && `${data.unavailablePreferredCharacters.join('、')}未收录，未参与候选生成。`] },
     { title: '避讳字形', lines: [forbiddenForms.length > 0 && `对应简繁字形均回避：${forbiddenForms.join('、')}。`] },
     { title: '出生与五行参考', lines: [`五行方向来源：${data.preference.source}。\n${birthFacts(data.birthContext)}`] },
     { title: '音形义与三才喜忌制衡关系', lines: [relations.text] },
-    { title: '候选用字', lines: [[...characters.values()].map(nameCharacterFacts).join('\n') || '当前没有候选用字。'] },
+    { title: '候选用字', lines: [[...characters.values()].map((item) => nameCharacterFacts(item, { concise: true })).join('\n') || '当前没有候选用字。'] },
     { title: '候选姓名', lines: [candidateText || '当前约束下没有形成候选。'] },
-    { title: '传统语境', lines: [copy.tradition] },
     { lines: [namingPromptSelection(options, 'naming')] },
-    { title: '任务', lines: [copy.task] },
     { lines: [`【问题】\n${question}`] },
   ]);
   return { text };

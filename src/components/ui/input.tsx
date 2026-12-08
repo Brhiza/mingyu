@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { cn } from '../../lib/utils';
 
-const fieldClass = 'w-full min-w-0 rounded-lg border border-border bg-popover px-3 text-[13px] text-foreground placeholder:text-subtle-foreground focus:border-ring focus:outline-hidden focus:ring-2 focus:ring-ring-soft aria-invalid:border-destructive aria-invalid:focus:ring-destructive/20 disabled:cursor-not-allowed disabled:opacity-50';
+const fieldClass = 'w-full min-w-0 rounded-[9px] border border-border bg-popover px-3 text-[13px] text-foreground placeholder:text-subtle-foreground focus:border-ring focus:outline-hidden focus:ring-2 focus:ring-ring-soft aria-invalid:border-destructive aria-invalid:focus:ring-destructive/20 disabled:cursor-not-allowed disabled:opacity-50';
 
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(
   ({ className, ...props }, ref) => (
@@ -30,7 +30,7 @@ export const Label = React.forwardRef<HTMLLabelElement, React.LabelHTMLAttribute
   ({ className, ...props }, ref) => (
     <label
       ref={ref}
-      className={cn('text-xs font-bold leading-snug text-foreground', className)}
+      className={cn('text-xs font-medium leading-snug text-content-secondary', className)}
       {...props}
     />
   ),

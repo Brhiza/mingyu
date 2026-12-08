@@ -386,7 +386,7 @@ export function buildTaiyiChart(input: TaiyiInput) {
     gateSummary,
     `将参：${sides.map(([side, , , general, assistant]) =>
       `${side}大将${formatGeneralPalace(general)}、${side}参将${formatGeneralPalace(assistant)}`).join('；')}。`,
-    ...(specialJudgments.length ? [`判断：${specialJudgments.join('；')}`] : []),
+    ...(specialJudgments.length ? [`判断：${specialJudgments.map((s) => s.replace(/[。！!]+$/u, '')).join('；')}`] : []),
   ].join('\n');
 
   const chart: TaiyiResult = {

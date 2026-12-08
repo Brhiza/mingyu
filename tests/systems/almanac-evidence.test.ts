@@ -19,7 +19,8 @@ test('初筛保留明确和条件限制，不将缺少证据视为适宜', async
   assert.equal(conditional.reasons.find((reason) => reason.source === '参与人关系')?.strength, '条件提示');
   assert.equal(result.data.days[0].screening.reasons.some((reason: any) => reason.source === '四离四绝'), true);
   assert.equal(result.data.days[1].screening.reasons.some((reason: any) => reason.source === '交节'), true);
-  assert.match(result.prompt.text, /逐时状态须与当日状态一并核对/);
+  assert.match(result.prompt.text, /【黄历择日基础资料】/);
+  assert.match(result.prompt.text, /慎用日期/);
   const saved = JSON.parse(JSON.stringify(result)); saved.data.days[0].gods[0].luck = '伪造';
   await assert.rejects(() => reprompt({ method: 'almanac', result: saved, question: '继续' }), /不一致/);
 });

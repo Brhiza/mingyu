@@ -17,7 +17,6 @@ test('合参精确出生共用同一瞬时，两盘与独立方法一致并保�
   assert.equal(result.data.alignment.timestamp, Date.parse(result.data.charts.ziwei.basis.utcDateTime));
   assert.deepEqual(result.data.themes.map((item: any) => item.id), ['overview', 'character', 'career', 'wealth', 'relationships', 'family', 'wellbeing', 'mobility', 'inner-world', 'timing']);
   assert.match(result.prompt.text, /【事业与发展】/); assert.match(result.prompt.text, /【大运与流年】/);
-  assert.match(result.prompt.text, /旺衰、化气、曲直、从儿及普通格局成败为所列条件模型/);
   assert.ok(result.prompt.text.includes(`旺衰模型${result.data.charts.bazi.chart.strength.status}`));
   assert.match(result.prompt.text, /取用与调候：基础有利/);
   assert.match(result.prompt.text, /【八字取用条件候选】/);

@@ -9,7 +9,7 @@ import type { MultiHecanData } from '../../../web/workspace/multi-hecan-meta';
 import { ChunkErrorBoundary, WorkspaceSkeleton } from '../WorkspaceSkeleton';
 import { ResultBoardHost } from './ResultBoardHost';
 import { ResultHecanConfigBar } from './ResultHecanConfigBar';
-import { ResultPromptContext, ResultPromptDrawer } from './ResultPromptDrawer';
+import { ResultPromptDrawer } from './ResultPromptDrawer';
 import { ResultMobileDock, resultDockCopyClass } from '../shared/ResultMobileDock';
 import { ResultTabs } from './ResultTabs';
 import { ResultYearControls } from './ResultYearControls';
@@ -48,7 +48,7 @@ function ResultLoading({ label, error }: { label: string; error: string }) {
 }
 
 const resultShellClass = 'page-shell workspace-result-page-shell mx-auto w-full min-w-0 max-w-[var(--workspace-canvas-wide)] min-[680px]:flex min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:flex-auto min-[680px]:flex-col min-[680px]:overflow-hidden';
-const immersiveClass = 'is-mobile-ai-immersive max-[679px]:-mx-3 max-[679px]:w-[calc(100%+24px)]';
+const immersiveClass = 'is-mobile-ai-immersive';
 
 export interface ResultWorkbenchProps {
   callbacksRef: React.MutableRefObject<ResultPageOptions>;
@@ -97,12 +97,16 @@ export function ResultWorkbench({
   const showCollapsed = canSplit && collapsed;
   const hideAssistant = showCollapsed || (dock && !immersive);
   const hideChart = immersive || showExpanded;
+  const boardScrollYRef = React.useRef(0);
   const touch = React.useRef<{ x: number; y: number } | undefined>(undefined);
 
   React.useEffect(preloadResultPageStyles, []);
   React.useEffect(() => {
     if (!ai) setExpanded(false);
   }, [ai]);
+  React.useEffect(() => {
+    if (state.autoStartAiToken > 0 || state.autoStartAiPending) setCollapsed(false);
+  }, [state.autoStartAiToken, state.autoStartAiPending]);
   React.useEffect(() => {
     if (!showExpanded) return;
     const handle = (event: KeyboardEvent) => {
@@ -113,8 +117,19 @@ export function ResultWorkbench({
   }, [showExpanded]);
 
   function selectMobileAssistant(open: boolean) {
+    if (open && !immersive) {
+      boardScrollYRef.current = window.scrollY;
+      session.controller.setMobileAssistantOpen(true);
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      return;
+    }
     session.controller.setMobileAssistantOpen(open);
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    if (!open) {
+      const restoreY = boardScrollYRef.current;
+      window.requestAnimationFrame(() => {
+        window.scrollTo({ top: restoreY, behavior: 'instant' });
+      });
+    }
   }
 
   const title = activeMethod === 'tarot' &&
@@ -143,39 +158,31 @@ export function ResultWorkbench({
     </div>
   );
 
-  const assistant = (
-    <>
-      <ResultPromptDrawer session={session} share={share} hidden={ai} />
-      {ai ? (
-        <div className={divination ? 'divination-ai-card mx-auto flex w-full flex-col gap-3.5' : undefined}>
-          <div className="workspace-ai-layout is-answer-workbench mx-auto grid min-h-0 w-full max-w-[900px]">
-            <section className={cn('workspace-ui-surface panel-ai-chat is-workspace-chat flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-popover p-3.5',
-              divination && 'min-h-105 h-[min(calc(100dvh-260px),640px)]')}>
-              <div className="ai-workbench-header flex flex-wrap items-center justify-between gap-2.5">
-                <div className="ai-workbench-heading min-w-0 flex items-center gap-2"><h3 className="m-0 text-[15.5px] font-extrabold text-foreground">AI 对话解读</h3></div>
-                <div className="ai-workbench-header-actions flex flex-wrap items-center gap-1.5 max-w-full">
-                  {canSplit ? (
-                    <button type="button" className={`inline-flex items-center gap-1 min-h-6.5 py-0 px-2.25 rounded-lg border border-border bg-muted
-                      text-content-secondary text-[11px] font-bold whitespace-nowrap cursor-pointer hover:border-primary-strong
-                      hover:text-primary-strong workspace-ui-button is-secondary is-small workspace-ai-expand-btn`}
-                      aria-label={showExpanded ? '还原分栏' : '放大对话'} aria-pressed={showExpanded}
-                      onClick={() => setExpanded((value) => !value)}>{showExpanded ? '还原' : '放大'}</button>
-                  ) : null}
-                </div>
-              </div>
-              <ChunkErrorBoundary resetKey="result-ai-reading">
-                <React.Suspense fallback={null}>
-                  <SingleChartAiPanel key={state.readingRevision} method={activeMethod}
-                    mode={inferInspirationMode(activeMethod, mode === 'personal' ? undefined : mode)}
-                    prompt={share.text} followUps={state.latestFollowUps} onConfigure={onConfigureAi}
-                    contextControls={<ResultPromptContext session={session} />} />
-                </React.Suspense>
-              </ChunkErrorBoundary>
-            </section>
-          </div>
-        </div>
-      ) : null}
-    </>
+  const assistant = ai ? (
+    <div className={cn('flex h-full min-h-0 flex-1 flex-col', divination && 'divination-ai-card mx-auto w-full')}>
+      <div className={cn('workspace-ai-layout is-answer-workbench mx-auto flex h-full min-h-0 w-full flex-1 flex-col', showExpanded ? 'max-w-[780px]' : 'max-w-[900px]')}>
+        <section className="workspace-ui-surface panel-ai-chat is-workspace-chat flex h-full min-h-0 flex-1 flex-col rounded-2xl border border-border bg-popover p-3 max-[680px]:border-0 max-[680px]:rounded-none max-[680px]:bg-transparent max-[680px]:p-0 max-[680px]:shadow-none">
+          <ChunkErrorBoundary resetKey="result-ai-reading">
+            <React.Suspense fallback={null}>
+              <SingleChartAiPanel key={state.contextKey} method={activeMethod}
+                recordId={currentCtx?.recordId}
+                mode={inferInspirationMode(activeMethod, mode === 'personal' ? undefined : mode)}
+                compatRelationship={mode === 'compatibility' ? state.compatRelationship : undefined}
+                prompt={share.text} followUps={state.latestFollowUps} onConfigure={onConfigureAi}
+                onBackToBoard={immersive ? () => selectMobileAssistant(false) : undefined}
+                copyPrompt={{ text: share.text, disabled: share.disabled, copied: share.copied, onCopy: () => void share.copy() }}
+                expandControl={canSplit ? { expanded: showExpanded, onToggle: () => setExpanded((value) => !value) } : undefined}
+                initialQuestion={state.questionDraft}
+                autoStartToken={state.autoStartAiToken}
+                autoStartPending={state.autoStartAiPending}
+                onAutoStartConsumed={session.consumeAutoStartAi} />
+            </React.Suspense>
+          </ChunkErrorBoundary>
+        </section>
+      </div>
+    </div>
+  ) : (
+    <ResultPromptDrawer session={session} share={share} hidden={false} />
   );
 
   const stageFlags = cn(
@@ -185,7 +192,7 @@ export function ResultWorkbench({
     ai && !minglu && !hecan && 'is-ai-split',
     showExpanded && 'is-assistant-expanded', showCollapsed && 'is-assistant-collapsed',
   );
-  const assistantFlags = cn('workspace-result-assistant-pane ws-scroll-fade-y ws-scroll-fade-sm ws-scrollbar-subtle', ai ? 'is-ai-mode' : 'is-prompt-mode',
+  const assistantFlags = cn('workspace-result-assistant-pane ws-scroll-fade-y ws-scroll-fade-sm', ai ? 'is-ai-mode' : 'is-prompt-mode',
     hideAssistant ? 'is-inactive' : 'is-active');
 
   return (
@@ -211,8 +218,8 @@ export function ResultWorkbench({
         {!hidden && !divination ? (
           <>
             <ResultTabs session={session} actions={splitButton} hidden={immersive} onBack={() => onBack(session)} onSwitchPerson={onSwitchPerson} />
-            <div className={cn('result-tab-stage workspace-result-split mx-auto flex w-full min-w-0 flex-col gap-2 min-[680px]:grid min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:flex-auto min-[680px]:items-stretch min-[680px]:overflow-hidden', stageFlags)}>
-              <div className={cn('result-tab-pane workspace-result-chart-pane ws-scroll-fade-y ws-scroll-fade-sm ws-scrollbar-subtle w-full min-w-0', immersive ? 'is-inactive' : 'is-active')}
+            <div className={cn('result-tab-stage workspace-result-split mx-auto flex min-w-0 flex-col min-[680px]:grid min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:flex-auto min-[680px]:items-stretch min-[680px]:overflow-hidden', stageFlags)}>
+              <div className={cn('result-tab-pane workspace-result-chart-pane ws-scroll-fade-y ws-scroll-fade-sm w-full min-w-0', immersive ? 'is-inactive' : 'is-active')}
                 hidden={hideChart} aria-hidden={hideChart}>
                 <div className="single-panel-shell mx-auto w-full min-w-0">
                   <section className="w-full min-w-0 p-0 bg-transparent border-0 shadow-none workspace-ui-surface is-plain v2-result-chart-surface">{chart}</section>
@@ -231,14 +238,11 @@ export function ResultWorkbench({
         {!hidden && divination ? (
           <div className="divination-panel-shell">
             <div className={"divination-result-workspace is-split flex min-h-0 w-full flex-col gap-3 min-[680px]:h-full min-[680px]:overflow-hidden"}>
-              <div className={cn('divination-result-stage min-w-0 grid gap-3 max-[679.01px]:flex max-[679.01px]:flex-col max-[679.01px]:gap-2', stageFlags, showExpanded && 'min-[680px]:grid-cols-1!')}>
-                <div className={cn('divination-result-board-pane ws-scroll-fade-y ws-scroll-fade-sm ws-scrollbar-subtle min-w-0', immersive && 'is-inactive')} hidden={hideChart} aria-hidden={hideChart}>
+              <div className={cn('divination-result-stage min-w-0 grid max-[679.01px]:flex max-[679.01px]:flex-col max-[679.01px]:gap-2', stageFlags, showExpanded && 'min-[680px]:grid-cols-1!')}>
+                <div className={cn('divination-result-board-pane ws-scroll-fade-y ws-scroll-fade-sm min-w-0', immersive && 'is-inactive')} hidden={hideChart} aria-hidden={hideChart}>
                   <section className="workspace-ui-surface is-plain divination-result-panel rounded-none border-0 bg-transparent p-0 shadow-none max-[679.01px]:m-0 max-[679.01px]:rounded-none max-[679.01px]:border-0 max-[679.01px]:bg-transparent max-[679.01px]:p-0 max-[679.01px]:shadow-none max-[679.01px]:w-full max-[679.01px]:max-w-full">
-                    <div hidden={phone} className={`workspace-ui-panel-head min-w-0 flex items-start justify-between gap-3.5 mb-3.5 divination-result-panel-head`}>
-                      <h2 className="m-0 text-foreground text-[18px]">{title}</h2>
-                      <div className="divination-result-actions flex items-center justify-end gap-2">{splitButton}
-                        <button className="workspace-ui-button is-secondary is-small max-[679.01px]:min-h-9" type="button" onClick={() => onBack(session)}>重新起卦</button>
-                      </div>
+                    <div hidden={phone} className="mb-2 flex items-center justify-end gap-2">{splitButton}
+                      <button className="workspace-ui-button is-secondary is-small max-[679px]:min-h-9" type="button" onClick={() => onBack(session)}>重新起卦</button>
                     </div>
                     {chart}
                   </section>
@@ -251,8 +255,8 @@ export function ResultWorkbench({
           </div>
         ) : null}
       </div>
-      {!hidden && dock && <ResultMobileDock assistantOpen={immersive} assistantLabel={ai ? 'AI 解读' : '提示词'}
-        onSelect={selectMobileAssistant} action={!ai && <button type="button" className={resultDockCopyClass}
+      {!hidden && dock && !(immersive && ai) && <ResultMobileDock assistantOpen={immersive} assistantLabel={ai ? 'AI 解读' : '提示词'}
+        onSelect={selectMobileAssistant} action={<button type="button" className={resultDockCopyClass}
           disabled={share.disabled} onClick={() => void share.copy()}>
           {share.copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
           {share.copied ? '已复制' : '复制提示词'}

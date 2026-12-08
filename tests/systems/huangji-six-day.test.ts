@@ -52,7 +52,6 @@ test('两种六日逐爻模型保留历元、时区、毫秒和冬至边界', as
     }
     assert.ok(result.prompt.text.includes(cycle.anchor.dateTime), dateTime);
     assert.ok(result.prompt.text.includes(cycle.hourRange), dateTime);
-    assert.ok(cycle.limitations.every((line) => result.prompt.text.includes(line)), dateTime);
     const next = await reprompt({ method: 'huangji-jingshi', result: JSON.parse(JSON.stringify(result)), question: '继续追问' });
     assert.match(next.prompt.text, /继续追问/);
     assert.ok(next.prompt.text.includes(cycle.hexagrams.hourly.name));

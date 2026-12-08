@@ -6,7 +6,6 @@ export function qimenFactsSection(data: QimenData, evidence: QimenEvidenceAnalys
   if (kind === 'setup') {
     return formatSections([{ title: '起局与规则', lines: [
       evidence.calculationEvidenceFacts.map((fact) => fact.promptText).join('；'),
-      evidence.ruleSourceFacts[0]?.promptText,
     ] }]);
   }
   return formatSections([{ title: '九宫', lines: [

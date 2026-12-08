@@ -5,20 +5,28 @@ import { compilePattern, compilePatterns, PHONE_NUMBER, PLATE_RE, PLATE_SRC } fr
 
 export const CLASSIFIER_METHODS = [
   'instant', 'random-divination', 'calendar', 'zhouyi', 'number-energy', 'character-query',
-  'chinese-name', 'chinese-naming', 'bazi-reverse', 'tarot', 'lenormand', 'xiaoliuren', 'ssgw', 'zhuge',
-  'wuyun-liuqi', 'huangji-jingshi', 'jinkoujue', 'liuren', 'meihua', 'liuyao', 'taiyi', 'qimen',
-  'qimen-lifetime', 'bazi', 'bazi-synastry', 'bazhai', 'xuankong', 'residential', 'almanac', 'qizheng',
-  'qizheng-range', 'ziwei', 'ziwei-synastry', 'bazi-ziwei', 'astrolabe', 'astrolabe-synastry',
-  'astrolabe-range', 'minglu', 'fortune',
+  'chinese-name', 'chinese-naming', 'bazi-reverse', 'tarot', 'lenormand', 'xiaoliuren', 'ssgw',
+  'sanshan-shengbei', 'zhuge', 'runes', 'ziwei-cards', 'yapai', 'horary', 'wuyun-liuqi',
+  'huangji-jingshi', 'jinkoujue', 'liuren', 'meihua', 'liuyao', 'taiyi', 'qimen',
+  'qimen-lifetime', 'bazi', 'bazi-synastry', 'bazhai', 'xuankong', 'residential', 'almanac',
+  'qizheng', 'qizheng-range', 'ziwei', 'ziwei-synastry', 'bazi-ziwei', 'astrolabe',
+  'astrolabe-synastry', 'astrolabe-range', 'vedic', 'suyao', 'human-design', 'maya', 'minglu',
+  'fortune',
 ] as const satisfies readonly Method[];
-export const RULE_METHOD_KEYWORDS = compilePatterns(featureRules.ruleMethodKeywords) satisfies
-  Record<Exclude<Method, (typeof CLASSIFIER_METHODS)[number]>, RegExp>;
+export const RULE_METHOD_KEYWORDS: Record<string, RegExp> = compilePatterns(featureRules.ruleMethodKeywords);
 
 const RULE_METHOD_PATTERNS = Object.entries(RULE_METHOD_KEYWORDS).map(([id, pattern]) => [
   id as MethodId, new RegExp(`(?<![a-z-])${id}(?![a-z-])`), pattern,
 ] as const);
+const EXPLICIT_NEGATION_RE = /(?:不想|不要|不用|别再?|不拿|别拿|不看|别看|不排|别排|不抽|别抽|不算|别算|拒绝|非)[^，,。！!？?；;]{0,8}$/;
+const matchesUnnegated = (query: string, pattern: RegExp): boolean => {
+  const hit = pattern.exec(query);
+  if (!hit) return false;
+  const prefix = query.slice(Math.max(0, hit.index - 12), hit.index);
+  return !EXPLICIT_NEGATION_RE.test(prefix);
+};
 const matchesRuleMethod = (text: string, [, id, pattern]: (typeof RULE_METHOD_PATTERNS)[number]) =>
-  pattern.test(text) || id.test(text);
+  matchesUnnegated(text, pattern) || matchesUnnegated(text, id);
 
 export type MethodId = Method;
 export type BirthTimeStatus = 'exact' | 'range' | 'unknown' | 'not_provided';
@@ -175,7 +183,9 @@ function matchStructuredInput(text: string): WildInputKind {
   if (dates) {
     const rest = text.replace(ISO_DATE_RE, '').replace(DATE_CLOCK, '').replace(DATE_FILLER, '')
       .replace(STRUCTURED_PUNCTUATION, '');
-    if (rest.length <= (dates > 1 ? 8 : 6)) return dates > 1 ? 'pure_two_birthdates' : 'pure_birthdate';
+    if (rest.length <= (dates > 1 ? 8 : 6) && !/(?:运势|复盘|日运|月运|年运|流年|黄历|择日|吉日|宜忌)/.test(rest)) {
+      return dates > 1 ? 'pure_two_birthdates' : 'pure_birthdate';
+    }
   }
   const numbers = /^\d{1,3}\s*[,，、\s/\-]+\s*\d{1,3}(?:\s*[,，、\s/\-]+\s*(\d{1,3}))?$/.exec(text);
   if (numbers) return numbers[1] ? 'pure_numbers_3' : 'pure_numbers_2';
@@ -216,7 +226,7 @@ const EXPLICIT_METHOD_LABELS = methodIds
   .map((method) => [normalizeQuery(methodLabels[method]), method] as const)
   .sort(([a], [b]) => b.length - a.length);
 
-// Compound methods precede their base methods. The weight columns use CLASSIFIER_METHODS instead.
+// All 48 methods now have neural weight columns; explicit keyword patterns retain priority for named routing.
 const EXPLICIT_METHOD_PATTERNS: readonly PatternRule<MethodId>[] = compileRules(featureRules.EXPLICIT_METHOD_PATTERNS);
 const METHOD_IDS = new Set<string>(methodIds);
 const EXACT_METHOD_LABELS = new Map<string, MethodId>(methodIds.slice().reverse().map((id) => [methodLabels[id], id]));
@@ -229,7 +239,7 @@ export function matchExplicitMethod(rawQuery: string, query: string): MethodId |
   const ruleMethod = RULE_METHOD_PATTERNS.find((rule) => matchesRuleMethod(query, rule))?.[0];
   if (ruleMethod) return ruleMethod;
   const named = EXPLICIT_METHOD_PATTERNS.find((rule) =>
-    matches(query, rule) && (rule[0] !== 'fortune' || !matchDivinationIntent(query)));
+    !rule[2]?.test(query) && matchesUnnegated(query, rule[1]) && (rule[0] !== 'fortune' || !matchDivinationIntent(query)));
   return named?.[0] ?? EXPLICIT_METHOD_LABELS.find(([label]) => query.includes(label))?.[1] ?? null;
 }
 
@@ -253,53 +263,80 @@ const SECONDARY_PATTERNS = featureRules.secondaryPatterns.map(([id, pattern, exc
 const NATAL_SECONDARY_PATTERN = compilePattern(featureRules.NATAL_SECONDARY_PATTERN);
 const EVENT_SECONDARY_PATTERN = compilePattern(featureRules.EVENT_SECONDARY_PATTERN);
 
+export const NEGATED_CLAUSE_RE =
+  /(?:不问|不是问|不是关于|不是给我|别提|别看|别算|别拿|别扯|别跟我(?:扯|提|谈|说)|(?<!要)不要|(?<!用)不用|不想看|不想排|并非|无关|根本不想)[^，。；！？,\n]{0,14}/g;
+
 export function matchSecondaryMethods(query: string, primaryMethod: MethodId): MethodId[] {
+  const effective = query.replace(NEGATED_CLAUSE_RE, ' ');
   const secondary = new Set<MethodId>();
   for (const rule of RULE_METHOD_PATTERNS) {
-    if (matchesRuleMethod(query, rule)) secondary.add(rule[0]);
+    if (matchesRuleMethod(effective, rule)) secondary.add(rule[0]);
   }
   for (const [method, pattern, excluded] of SECONDARY_PATTERNS) {
-    if (!excluded?.includes(primaryMethod) && pattern.test(query)) secondary.add(method);
+    if (!excluded?.includes(primaryMethod) && pattern.test(effective)) secondary.add(method);
   }
-  if (DIVINATION_METHODS.has(primaryMethod)) {
-    if (NATAL_SECONDARY_PATTERN.test(query)) secondary.add(query.includes('紫微') ? 'ziwei' : 'bazi');
-  } else if (primaryMethod !== 'almanac' && EVENT_SECONDARY_PATTERN.test(query)) {
-    secondary.add(/二选一|选a还是选b|谈判|策略/.test(query) ? 'qimen' : 'liuyao');
+  if (ROUTER_METHOD_TRAITS[primaryMethod].category !== 'natal' && NATAL_SECONDARY_PATTERN.test(effective)) {
+    secondary.add(effective.includes('紫微') ? 'ziwei' : 'bazi');
+  }
+  if (!DIVINATION_METHODS.has(primaryMethod) && primaryMethod !== 'almanac' && EVENT_SECONDARY_PATTERN.test(effective)) {
+    secondary.add(/二选一|选a还是选b|谈判|策略/.test(effective) ? 'qimen' : 'liuyao');
   }
   secondary.delete(primaryMethod);
   return [...secondary];
 }
 
-function pushNgrams(tokens: string[], text: string) {
+function emitNgrams(tokens: string[], text: string, prefix = '') {
   const cleaned = text.replace(PHONE_GLOBAL, 'P').replace(/\d{4}年/g, 'Y年').replace(/\d+/g, 'N')
     .replace(/[，。！？、；：“”‘’（）()【】\[\]《》<>—…·.,!?;:'"~`@#$%^&*+=\/\\|-]/g, ' ');
 
   for (const seg of cleaned.split(/\s+/)) {
     const chars = Array.from(seg);
     for (let i = 0; i < chars.length; i++) {
-      tokens.push(`1:${chars[i]}`);
-      if (i + 1 < chars.length) tokens.push(`2:${chars[i]}${chars[i + 1]}`);
-      if (i + 2 < chars.length) tokens.push(`3:${chars[i]}${chars[i + 1]}${chars[i + 2]}`);
+      tokens.push(`${prefix}1:${chars[i]}`);
+      if (i + 1 < chars.length) tokens.push(`${prefix}2:${chars[i]}${chars[i + 1]}`);
+      if (i + 2 < chars.length) tokens.push(`${prefix}3:${chars[i]}${chars[i + 1]}${chars[i + 2]}`);
+      if (i + 3 < chars.length) tokens.push(`${prefix}4:${chars[i]}${chars[i + 1]}${chars[i + 2]}${chars[i + 3]}`);
     }
   }
+}
+
+function pushNgrams(tokens: string[], text: string) {
+  let cursor = 0;
+  NEGATED_CLAUSE_RE.lastIndex = 0;
+  for (const match of text.matchAll(NEGATED_CLAUSE_RE)) {
+    const start = match.index ?? 0;
+    if (start > cursor) emitNgrams(tokens, text.slice(cursor, start), '');
+    emitNgrams(tokens, match[0], 'NEG:');
+    cursor = start + match[0].length;
+  }
+  if (cursor < text.length) emitNgrams(tokens, text.slice(cursor), '');
 }
 
 const SEMANTIC_PATTERNS: readonly SignalPattern[] = compileRules(featureRules.SEMANTIC_PATTERNS);
 
 type SignalPattern = readonly [name: string, pattern: RegExp, required?: RegExp];
-function pushPatternTokens(tokens: string[], text: string, patterns: readonly SignalPattern[]) {
+function pushPatternTokens(
+  tokens: string[],
+  text: string,
+  patterns: readonly SignalPattern[],
+  positiveText = text,
+) {
   for (const [signal, pattern, required] of patterns) {
-    if (pattern.test(text) && (!required || required.test(text))) tokens.push(`SEM:${signal}`);
+    const source = signal === 'negation_cue' ? text : positiveText;
+    if (pattern.test(source) && (!required || required.test(source))) tokens.push(`SEM:${signal}`);
   }
 }
 
 export function prepareQuery(original: string) {
   const simplified = foldQuery(original).trim();
   const text = replaceQueryAliases(simplified);
+  const positiveText = text.replace(NEGATED_CLAUSE_RE, ' ');
   return {
-    text, wideLength: Array.from(original.replace(/\s+/g, '')).length,
+    text, positiveText, wideLength: Array.from(original.replace(/\s+/g, '')).length,
     wild: matchStructuredInput(simplified),
-    longTerm: detectLongTermNatalIntent(text), shortTerm: detectShortTermEventIntent(text), twoPerson: detectTwoPersonIntent(text),
+    longTerm: detectLongTermNatalIntent(positiveText),
+    shortTerm: detectShortTermEventIntent(positiveText),
+    twoPerson: detectTwoPersonIntent(positiveText),
   };
 }
 
@@ -307,12 +344,15 @@ const STRUCTURED_FEATURES: readonly [string, RegExp][] = [
   ['phone_num', new RegExp(String.raw`${PHONE_NUMBER}|尾号\s*\d{3,4}`)],
   ['car_plate', PLATE_RE],
   ['compass_angle', /\d{1,3}\s*度/],
-  ['has_year', /(?:19|20)\d{2}(?:年|[-/.]\d{1,2}[-/.]\d{1,2})/],
+  ['has_year', /(?:19|20)\d{2}(?:年|[-/.]\d{1,2}[-/.]\d{1,2})|(?<!\d)(?:[5-9]\d|0\d|1[0-4])年(?:\s*(?:农历|阴历|公历|阳历)?\s*(?:\d{1,2}|[正冬腊一二三四五六七八九十]{1,2})月|冬天|夏天|春天|秋天|生)/],
   ['has_clock_time', /\d{1,2}\s*[点时:]\s*\d{0,2}/],
 ];
 
+const TWO_BIRTHDATES_RE =
+  /(?:19\d{2}|20(?:0\d|1\d)|(?<!\d)(?:[5-9]\d|0\d|1[0-4]))[-/.年]\s*(?:农历|阴历|公历|阳历)?\s*(?:\d{1,2}|[正冬腊一二三四五六七八九十]{1,2})[-/.月]/g;
+
 export function collectFeatureTokens(input: RouterInput, query: ReturnType<typeof prepareQuery>): string[] {
-  const { text: raw, wild, wideLength, longTerm, shortTerm, twoPerson } = query;
+  const { text: raw, positiveText, wild, wideLength, longTerm, shortTerm, twoPerson } = query;
   const bt = input.birthTimeStatus ?? 'not_provided';
   const trad = input.traditionPref ?? 'any';
   const depth = input.depthPref ?? 'standard';
@@ -325,8 +365,9 @@ export function collectFeatureTokens(input: RouterInput, query: ReturnType<typeo
 
   if (wideLength >= 75) {
     const tail = Array.from(raw).slice(-45).join('');
+    const tailPositive = tail.replace(NEGATED_CLAUSE_RE, ' ');
     pushNgrams(tokens, tail);
-    pushPatternTokens(tokens, tail, SEMANTIC_PATTERNS);
+    pushPatternTokens(tokens, tail, SEMANTIC_PATTERNS, tailPositive);
   }
 
   tokens.push(`OPT:bt=${bt}`, `OPT:trad=${trad}`, `OPT:depth=${depth}`);
@@ -335,7 +376,8 @@ export function collectFeatureTokens(input: RouterInput, query: ReturnType<typeo
   if (longTerm) tokens.push('SEM:long_term');
   if (shortTerm) tokens.push('SEM:short_term');
   if (twoPerson) tokens.push('SEM:two_person');
-  pushPatternTokens(tokens, raw, SEMANTIC_PATTERNS);
+  if ((positiveText.match(TWO_BIRTHDATES_RE)?.length ?? 0) >= 2) tokens.push('SEM:two_birthdates');
+  pushPatternTokens(tokens, raw, SEMANTIC_PATTERNS, positiveText);
 
   if (bt === 'unknown' && shortTerm && !longTerm) tokens.push('INT:unknown_short');
   if (bt === 'unknown' && longTerm) tokens.push('INT:unknown_long');

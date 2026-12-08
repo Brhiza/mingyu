@@ -58,7 +58,14 @@ export function formatPatternEvidence(data: ReturnType<typeof buildPatternEviden
     return `${path.label}：${path.status}（${path.reason}）`;
   };
   const paths = data.paths.map(formatPath);
-  const decision = data.decision ? `普通格局条件模型：${data.decision.status}（${data.decision.reason}）；格神条件${data.decision.targetCondition}${data.decision.wealthBearing ? `；身承财条件${data.decision.wealthBearing === '满足' ? '满足' : '偏弱待扶'}` : ''}。${data.decision.breakers.map((item) => `${item.label}：${item.status}，救应${item.repairStatus}`).join('；')}\n` : '';
+  const decision = data.decision ? (() => {
+    const d = data.decision;
+    const reasonPart = d.reason && !d.reason.includes(d.targetCondition) ? `（${d.reason}）` : '';
+    const targetPart = d.status.includes(d.targetCondition) ? '' : `；格神条件${d.targetCondition}`;
+    const wealthPart = d.wealthBearing ? `；身承财条件${d.wealthBearing === '满足' ? '满足' : '偏弱待扶'}` : '';
+    const breakersPart = d.breakers.map((item) => `${item.label}：${item.status}，救应${item.repairStatus}`).join('；');
+    return `普通格局条件模型：${d.status}${reasonPart}${targetPart}${wealthPart}。${breakersPart}\n`;
+  })() : '';
   const body = `${gate}\n透干：${visible.join('；')}\n${paths.length ? `制化路径：${paths.join('；')}\n` : ''}${decision}`;
   return includeLimitation ? `${body}${data.limitation}` : body.trimEnd();
 }

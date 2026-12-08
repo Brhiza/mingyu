@@ -54,8 +54,7 @@ export function ResultYearControls({ session }: { session: ResultSession }) {
   const baseYear = selectedFlowYear ?? flowCurrentYear;
   const min = Math.max(1900, Math.min(flowCurrentYear - 10, baseYear));
   const max = Math.min(2100, Math.max(flowCurrentYear + 15, baseYear));
-  const defaultLabel = controls.slice === 'synastry' ? '仅看本命合盘'
-    : controls.slice ? '仅看本命盘' : `当前默认（${flowCurrentYear} 年）`;
+  const defaultLabel = controls.slice ? '仅看本命' : `默认（${flowCurrentYear} 年）`;
   const yearOptions = [
     { value: '', label: defaultLabel },
     ...Array.from({ length: max - min + 1 }, (_, index) => ({ value: String(min + index), label: `${min + index} 年` })),
@@ -65,19 +64,19 @@ export function ResultYearControls({ session }: { session: ResultSession }) {
   return (
     <div className={controlBar}>
       <div className={`${fieldClass} is-flow-year-field max-[679px]:grid max-[679px]:w-full max-[679px]:grid-cols-[auto_minmax(0,1fr)_auto]`}>
-        <span className="max-[679px]:hidden">{controls.slice === 'synastry' ? '流年行运切片' : controls.slice ? '流年推运切片' : '流年参考年份'}</span>
+        <span className="max-[679px]:hidden">流年</span>
         <Button size="sm" className="v2-flow-step-btn" aria-label="上一年" disabled={previous < 1900} onClick={() => session.setFlowYear(previous)}>
-          <span className="v2-flow-step-full max-[679px]:hidden">← 上一年</span><span className="v2-flow-step-short min-[680px]:hidden" aria-hidden="true">‹</span>
+          <span aria-hidden="true">‹</span>
         </Button>
-        <Select aria-label="选择推运年份" size="sm" value={selectedFlowYear ?? ''} options={yearOptions}
+        <Select aria-label="选择推运年份" size="sm" className="w-auto min-w-32 shrink-0 max-[679px]:w-full" value={selectedFlowYear ?? ''} options={yearOptions}
           onValueChange={value => session.setFlowYear(value ? Number(value) : null)} />
         <Button size="sm" className="v2-flow-step-btn" aria-label="下一年" disabled={next > 2100} onClick={() => session.setFlowYear(next)}>
-          <span className="v2-flow-step-full max-[679px]:hidden">下一年 →</span><span className="v2-flow-step-short min-[680px]:hidden" aria-hidden="true">›</span>
+          <span aria-hidden="true">›</span>
         </Button>
       </div>
       {controls.sync && <div className={fieldClass}>
-        <span>{controls.slice === 'synastry' ? '多年行运同步' : '多年流年同步'}</span>
-        <Select aria-label="选择多年流年同步范围" size="sm" value={selectedSyncYearsPreset}
+        <span>多年同步</span>
+        <Select aria-label="选择多年流年同步范围" size="sm" className="w-auto min-w-36 shrink-0 max-[679px]:w-full" value={selectedSyncYearsPreset}
           options={syncPresets.map(({ value, label }) => {
             const range = resolveSyncYearsRange(value, baseYear);
             return { value, label: range ? `${label}（${range.startYear}–${range.endYear}）` : label };

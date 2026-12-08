@@ -26,6 +26,7 @@ import { computeMinglu, renderMingluPrompt } from '../../src/systems/minglu';
 import { calculateAstrolabeRangeData } from '../../src/systems/astrolabe-range';
 import { qizhengRange } from '../../src/systems/qizheng-range';
 import { createTimezoneOffsetReader, createUtcTimestamp, getUtcDateTimeParts, HOUR_MS, listCivilTimeCandidates, shiftUtcTimestampByTimezone } from '../../src/systems/shared/civil-time';
+import { formatPromptInstant } from '../../src/systems/shared/fixed-offset-time';
 import { vedic } from '../../src/systems/vedic';
 import { ziweiIndependent } from '../../src/systems/ziwei';
 import worker from '../../src/worker';
@@ -240,7 +241,7 @@ test('Vedic reuses isolated natal facts while selecting Dashas at the new exact 
   assert.equal(later.data.dashas.vimshottariTimeline[0].years, dashas.vimshottariTimeline[0].years);
   assert.equal(later.data.dashas.active?.vimshottari.antarPeriod?.startIso, boundary);
   assert.equal(later.data.gochara.referenceTime, boundary);
-  assert.ok(later.prompt.text.includes(boundary));
+  assert.ok(later.prompt.text.includes(formatPromptInstant(boundary, { timeZoneId: shanghaiSkyBirth.timeZoneId })));
 });
 
 test('solar-return roots on fresh reference clocks match the Caelus daily grid exactly', async () => {

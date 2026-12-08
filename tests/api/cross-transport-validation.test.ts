@@ -283,9 +283,9 @@ test('内置 AI 裁剪完整对话轮并将固定系统上下文超限报告为 
   messages.push({ role: 'user', content: '最后一问' });
   const upstream = t.mock.method(globalThis, 'fetch', async (_request: RequestInfo, options?: RequestInit) => {
     const body = JSON.parse(String(options?.body));
-    assert.deepEqual(body.messages.slice(0, 3), [{ role: 'system', content: '站点约束' }, ...messages.slice(0, 2)]);
+    assert.deepEqual(body.messages[0], { role: 'system', content: '站点约束\n\n原盘证据\n\n任务约束' });
     assert.equal(body.messages.length, 32);
-    for (const [index, message] of body.messages.slice(3).entries()) {
+    for (const [index, message] of body.messages.slice(1).entries()) {
       assert.equal(message.role, index % 2 ? 'assistant' : 'user');
     }
     assert.equal(body.messages.at(-1).content, '最后一问');

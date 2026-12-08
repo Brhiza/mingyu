@@ -42,7 +42,15 @@ function seasonalityText(data: QimenData) {
   const interactions = data.scope === 'day'
     ? season.ganzhiInteractions.filter((item) => !item.pillars.includes('hour'))
     : season.ganzhiInteractions;
-  return `实际节气${season.currentJieQi}；定局${data.timeInfo.juTerm || data.timeInfo.solarTerm}${data.timeInfo.epoch}；季节五行${season.seasonalElement}；日干${season.dayStem}属${season.dayElement}，${season.seasonRelationDescription}；月相${lunarPhaseText}；建除${season.dayOfficer}（${season.dayOfficerFortuneLabel}）；四柱互动：${interactions.map((item) => item.description).join('、') || '未检出明确合冲刑害'}`;
+  return [
+    `节气${season.currentJieQi}`,
+    `定局${data.timeInfo.juTerm || data.timeInfo.solarTerm}${data.timeInfo.epoch}`,
+    `季节${season.seasonalElement}`,
+    `日干${season.dayStem}(${season.dayElement})·${season.seasonRelationDescription}`,
+    `月相${lunarPhaseText}`,
+    `建除${season.dayOfficer}(${season.dayOfficerFortuneLabel})`,
+    interactions.length ? `四柱：${interactions.map((item) => item.description.replace(/[。；]+$/, '')).join('；')}。` : '',
+  ].filter(Boolean).join('｜');
 }
 
 async function canonicalChart(data: QimenData & { pointSnapshotTime?: unknown }) {
@@ -145,12 +153,12 @@ function buildQimenInnerOuterAndFourHarmsSummary(data: QimenData): string {
 
   const { harms, hasYinTombVariantPalace } = collectQimenFourHarms(data);
   const tombVariantNote = hasYinTombVariantPalace
-    ? '- 入墓流派口径注：本盘入墓与格局引擎统一采用《奇门遁甲统宗》口径（乙癸坤2未、丙戊乾6戌、丁己庚辛艮8丑、壬巽4辰）；阴干逆行长生别派作乙入乾6(戌)、辛入巽4(辰)，涉及乙/辛宫位时须注明流派口径。'
+    ? '- 入墓口径：统宗（乙癸坤2、丙戊乾6、丁己庚辛艮8、壬巽4；涉乙/辛注明别派异位）。'
     : '';
 
   return [
     scopeParts.length ? `- 内外盘与节奏：${scopeParts.join('；')}${paceHint}。` : '',
-    harms.length ? `- 九宫四害分级核查（门迫/击刑/入墓/旬空）：${harms.join('；')}。` : '- 九宫四害核查：未见明显门迫/击刑/入墓叠加宫。',
+    harms.length ? `- 四害核查（门迫/击刑/入墓/旬空）：${harms.join('；')}。` : '- 四害核查：未见明显门迫/击刑/入墓叠加宫。',
     tombVariantNote,
   ]
     .filter(Boolean)
@@ -224,7 +232,7 @@ function withCandidateTiming(data: QimenData, timing: ReturnType<typeof estimate
   } };
 }
 
-function buildPrompt(data: QimenData, question: string, options: Options, now: string, includeQuestion = true) {
+function buildPrompt(data: QimenData, question: string, options: Options, includeQuestion = true) {
   const evidence = data.evidenceAnalysis ?? analyzeQimenEvidence(data);
   const selection = resolvePromptSelection('qimen', options, scopes[data.scope!]);
   const schools = formatSchoolGuidance(options?.schools, reference.schools, {
@@ -251,7 +259,7 @@ function buildPrompt(data: QimenData, question: string, options: Options, now: s
     .filter(Boolean)
     .join('\n');
   const filteredCounters = evidence.counterEvidenceFacts
-    .map((item) => item.promptText)
+    .map((item) => item.promptText.replace(/。、/g, '。'))
     .filter((text) => !/同宫，宜防阻力、口舌或反复。$/u.test(text));
   const actionableDirections = evidence.directionFacts.filter((item) => item.kind !== '候选宫方位');
   const matterFocus = resolveQimenMatterFocus(
@@ -275,13 +283,34 @@ function buildPrompt(data: QimenData, question: string, options: Options, now: s
     hasVoid: timingVoid.length > 0, classicPatterns: data.classicPatterns ?? [], voidBranches: timingVoid,
   }, { chart: data, yongShenPalace: matterFocus.primaryPalace }) : undefined;
   const digestLines = buildMethodSituationDigest('qimen', data, question);
+  const timingLines = [...new Set([
+    ...evidence.timingFacts
+      .filter((item) => item.key !== 'qimen:timing:deadline-boundary' || !timing?.candidateTriggers.length)
+      .map((item) => item.promptText),
+    ...(timing ? timing.candidateTriggers.map((trigger) => trigger.condition) : []),
+  ])];
+  const goodDirLines = actionableDirections.filter((item) => item.kind === '建议方位').map((item) => item.promptText);
+  const avoidDirs = actionableDirections
+    .filter((item) => item.kind === '避用方位')
+    .map((item) => `${item.direction}${item.palaceName}(${item.reasons.map((r) => r.replace(/^凶格:/, '')).join('·') || '限制'})`);
+  const otherDirLines = actionableDirections
+    .filter((item) => item.kind !== '建议方位' && item.kind !== '避用方位')
+    .map((item) => item.promptText);
+  const directionText = [...goodDirLines, ...(avoidDirs.length ? [`避方：${avoidDirs.join('、')}`] : []), ...otherDirLines].join('；');
+  const offsetHours = (data.timezoneOffsetMinutes ?? 480) / 60;
+  const civilClock = new Date(data.timestamp + (data.timezoneOffsetMinutes ?? 480) * 60_000).toISOString().slice(0, 19).replace('T', ' ');
+  const tzLabel = data.civilTime?.timeZoneId
+    ? `UTC${formatFixedTimezoneOffset(offsetHours)}（${data.civilTime.timeZoneId}）`
+    : offsetHours === 8
+      ? '北京时间'
+      : `UTC${formatFixedTimezoneOffset(offsetHours)}`;
+  const timeSection = data.timeContext
+    ? `【时间】\n真太阳时：${new Date(data.timestamp + 8 * 3_600_000).toISOString().slice(0, 19).replace('T', ' ')}（经度 ${data.timeContext.longitude}°，按北京时间口径；年月依实际节气瞬时，日时依真太阳时）`
+    : `【时间】\n起局：${civilClock}（${tzLabel}）`;
   const sections = [
-    '【传统依据】\n按本次排盘层级和定局方法确定九宫；先结合问题确定主体、事项用神与主客，再以门星神、天地盘干及实际命中格局取证。',
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     matterFocus.text,
-    data.timeContext
-      ? `【时间】\n实际起局：${new Date(data.timeContext.referenceTimestamp).toISOString()}；真太阳时钟表：${new Date(data.timestamp + 8 * 3_600_000).toISOString().slice(0, 19)}（按北京时间钟表口径校正）；经度 ${data.timeContext.longitude}°，经度修正 ${data.timeContext.longitudeCorrectionMinutes.toFixed(3)} 分钟，均时差 ${data.timeContext.equationOfTimeMinutes.toFixed(3)} 分钟，合计 ${data.timeContext.totalCorrectionMinutes.toFixed(3)} 分钟。节气及年月按实际起局瞬时确定，日时按真太阳时确定；提示词时间：${now}。`
-      : `【时间】\n起局：${new Date(data.timestamp).toISOString()}；历法时区 UTC${formatFixedTimezoneOffset(data.timezoneOffsetMinutes! / 60)}${data.civilTime?.timeZoneId ? `（${data.civilTime.timeZoneId}）` : ''}；提示词时间：${now}。`,
+    timeSection,
     qimenFactsSection(data, evidence, 'setup'),
     special ? `【特殊条件】\n${special}` : '',
     season ? `【节令背景】\n${season}` : '',
@@ -291,22 +320,21 @@ function buildPrompt(data: QimenData, question: string, options: Options, now: s
     `【格局叠加与吉凶制衡关系】\n${patternRelationsText}`,
     evidence.relations.length ? `【候选宫间关系】\n${evidence.relations.map((item) => item.promptText).join('；')}` : '',
     filteredCounters.length ? `【反证】\n${filteredCounters.join('；')}` : '',
-    evidence.timingFacts.length ? `【应期条件】\n${evidence.timingFacts.map((item) => item.promptText).join('；')}` : '',
-    timing ? ['【候选应期触发】', ...timing.candidateTriggers.map((trigger) => trigger.condition), timing.boundary].join('\n') : '',
-    actionableDirections.length ? `【方位条件】\n${actionableDirections.map((item) => item.promptText).join('；')}` : '',
+    timingLines.length ? `【应期条件】\n${timingLines.join('；')}` : '',
+    directionText ? `【方位条件】\n${directionText}` : '',
     selection ? `【解读选择】\n${selection.section}` : '',
     schools,
     schoolAlgorithmsText,
     classics,
     classicExcerpts,
-    `【任务】\n围绕问题先明确主体、事项用神和主客身份，逐宫核验门星神、天地盘干、空亡马星及命中格局；列出支持、反证、成立条件与现实核验点。${selection ? `\n${selection.task}` : ''}`,
+    selection ? `【任务】\n${selection.task}` : '',
     includeQuestion ? formatPromptQuestion(question) : '',
   ].filter(Boolean);
   const user = sections.join('\n\n');
   return { text: user, timing };
 }
 
-function rangePrompt(range: QimenRange, question: string, options: Options, now: string) {
+function rangePrompt(range: QimenRange, question: string, options: Options) {
   const civil = range.input.qimen.timeStandard === 'civil', zone = range.input.qimen.timeZoneId;
   const readOffset = civil && zone ? createTimezoneOffsetReader(zone) : undefined;
   const format = (timestamp: number) => {
@@ -322,7 +350,7 @@ function rangePrompt(range: QimenRange, question: string, options: Options, now:
     branches: range.branches,
     formatTimestamp: format,
     renderBranch: (branch, _index, fmt) => {
-      const prompt = buildPrompt(branch.data, question, options, now, false);
+      const prompt = buildPrompt(branch.data, question, options, false);
       branches.push({ ...branch, data: withCandidateTiming(branch.data, prompt.timing) });
       const phase = branch.data.scope === 'hour' || branch.data.scope === 'day'
         ? `月相起止采样：${fmt(branch.moonPhaseEvidence.start.utcTimestamp)} ${branch.moonPhaseEvidence.start.eightPhaseName}，照明 ${branch.moonPhaseEvidence.start.illuminationPercent.toFixed(3)}%；${fmt(branch.moonPhaseEvidence.end.utcTimestamp)} ${branch.moonPhaseEvidence.end.eightPhaseName}，照明 ${branch.moonPhaseEvidence.end.illuminationPercent.toFixed(3)}%；月相连续变化，采样值只代表所标注时刻。`
@@ -371,7 +399,7 @@ export async function qimen(input: Input, now: string) {
   if (input.range) {
     const data = await generateQimenRange(input.range, input.qimen);
     const summary = { title: '奇门遁甲范围起局', tags: [data.status === 'stable' ? '盘面稳定' : '条件分支', `${data.branches.length} 段`], lines: [...data.branches.map((branch, i) => `分支 ${i + 1}：${new Date(branch.startTimestamp).toISOString()} 至 ${new Date(branch.endTimestamp).toISOString()}（终点不含）；${branch.data.isYangDun ? '阳遁' : '阴遁'}${branch.data.juShu}局，值符${branch.data.zhiFu}，值使${branch.data.zhiShi}`), ...new Set(data.branches.flatMap((branch) => branch.data.seasonality?.lunarDateWarning ? [branch.data.seasonality.lunarDateWarning] : []))] };
-    const { branches, ...prompt } = rangePrompt(data, input.question, input.prompt, now);
+    const { branches, ...prompt } = rangePrompt(data, input.question, input.prompt);
     return { data: { ...data, branches }, summary, prompt, promptMeta: buildQimenPromptMeta(true) };
   }
   const data = await computeQimen(new Date(input.divinationTime ?? now), input.qimen);
@@ -380,17 +408,17 @@ export async function qimen(input: Input, now: string) {
     title: '奇门遁甲排盘结果', tags: [`${data.isYangDun ? '阳遁' : '阴遁'}${data.juShu}局`, `值符：${data.zhiFu}`, `值使：${data.zhiShi}`],
     lines: [...evidenceAnalysis.calculationEvidenceFacts.map((fact) => fact.promptText), ...(data.seasonality?.lunarDateWarning ? [data.seasonality.lunarDateWarning] : [])],
   };
-  const { timing, ...prompt } = buildPrompt(data, input.question, input.prompt, now);
+  const { timing, ...prompt } = buildPrompt(data, input.question, input.prompt);
   return { data: withCandidateTiming(data, timing), summary, prompt, promptMeta: buildQimenPromptMeta(false) };
 }
 
 export async function promptForQimenRange(data: unknown, input: Input, now: string) {
   const range = await canonicalRange(data, input);
-  const { text } = rangePrompt(range, input.question, input.prompt, now);
+  const { text } = rangePrompt(range, input.question, input.prompt);
   return { text };
 }
 
-export async function promptForQimen(value: unknown, question: string, options: Options, now: string) {
-  const { timing: _timing, ...prompt } = buildPrompt(await canonicalChart((value && typeof value === 'object' ? value : {}) as QimenData), question, options, now);
+export async function promptForQimen(value: unknown, question: string, options: Options, _now: string) {
+  const { timing: _timing, ...prompt } = buildPrompt(await canonicalChart((value && typeof value === 'object' ? value : {}) as QimenData), question, options);
   return prompt;
 }

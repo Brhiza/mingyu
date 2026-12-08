@@ -179,13 +179,15 @@ export function calculateAstroZodiacalReleasing(
   longitude: number,
   zodiac: Zodiac = 'tropical',
   engine: Engine = embeddedEphemeris,
+  lotOfFortuneMode: 'sect-reversed' | 'ptolemy-constant' = 'sect-reversed',
 ) {
   const { asc } = engine.chartAt(natalJd, latitude, longitude, { zodiac }).angles;
   const dayChart = isDayChart(engine, natalJd, latitude, longitude);
+  const lotDayFlag = lotOfFortuneMode === 'ptolemy-constant' ? true : dayChart;
   const sun = engine.longitude('sun', natalJd, { zodiac });
   const moon = engine.longitude('moon', natalJd, { zodiac });
-  const spiritSignIndex = Math.floor(normalizeDegrees(lotSpirit(asc, sun, moon, dayChart)) / 30);
-  const fortuneSignIndex = Math.floor(normalizeDegrees(lotFortune(asc, sun, moon, dayChart)) / 30);
+  const spiritSignIndex = Math.floor(normalizeDegrees(lotSpirit(asc, sun, moon, lotDayFlag)) / 30);
+  const fortuneSignIndex = Math.floor(normalizeDegrees(lotFortune(asc, sun, moon, lotDayFlag)) / 30);
 
   const buildLot = (
     lot: 'spirit' | 'fortune',

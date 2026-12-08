@@ -11,8 +11,7 @@ import { formatZiweiStarLabel } from './ziwei';
 import { astroDignityLabels } from './astrology/constants';
 import { buildMethodSituationDigest } from './situation-digest';
 import { formatAstroChartWarnings, formatAstroHouseSystem } from './prompt-format';
-import { formatPatternEvidence } from './bazi/pattern-evidence';
-import { formatUsefulStrategy } from './bazi/useful-strategy';
+import { summarizeUsefulStrategy } from './bazi/useful-strategy';
 import { normalizeFixedOffsetMinutes as timezoneOffsetMinutes } from './shared/resolved-instant';
 import { correctBirthClock, lunarDateDiscrepancy, resolveBirthClock } from './birth-time';
 import { buildNatalPalaceBaseRecords, buildZiweiAstrolabe, normalizeZiweiRules, resolveZiweiEffectiveCalendar } from './ziwei/index';
@@ -135,8 +134,8 @@ function render(data: Data, question: string) {
     const opp = arr[(idx + 6) % 12];
     const emptyNote = p.majorStars.length === 0 && opp && opp.majorStars.length > 0 ? `［空宫，借对宫${opp.name}${opp.majorStars.map((s) => formatZiweiStarLabel(s, { parenBrightness: true })).join('、')}］` : p.majorStars.length === 0 ? '［空宫］' : '';
     return `${p.name}${p.heavenlyStem}${p.earthlyBranch}${emptyNote}：${[...p.majorStars, ...p.minorStars, ...p.adjectiveStars].map((s) => formatZiweiStarLabel(s, { parenBrightness: true })).join('、') || '无所列星曜'}`;
-  }).join('\n')}\n【本命宫干四化】\n${formatNatalFlying(data.ziwei.palaces)}${ziweiOmitted}` : '';
-  const baziEvidence = data.bazi ? `月令司权${data.bazi.monthCommander.stem}；旺衰条件${data.bazi.strength.status}；普通取格候选${data.bazi.ordinaryPattern.candidate}；已核算路线${data.bazi.patternOverview.pattern}。\n柱间关系：${data.bazi.natalFacts.relations.map((item) => `${item.positions.map((pos) => pNames[pos]).join('、')}${item.values.join('、')}${item.name}${item.element ?? ''}`).join('；') || '未命中所列关系'}。\n${formatPatternEvidence(data.bazi.patternEvidence)}\n${formatUsefulStrategy(data.bazi.usefulStrategy)}` : '';
+  }).join('\n')}\n【即时宫干四化】\n${formatNatalFlying(data.ziwei.palaces)}${ziweiOmitted}` : '';
+  const baziEvidence = data.bazi ? `月令司权${data.bazi.monthCommander.stem}；旺衰${data.bazi.strength.status}；普通取格候选${data.bazi.ordinaryPattern.candidate}；已核算路线${data.bazi.patternOverview.pattern}。\n柱间关系：${data.bazi.natalFacts.relations.map((item) => `${item.positions.map((pos) => pNames[pos]).join('、')}${item.values.join('、')}${item.name}${item.element ?? ''}`).join('；') || '未命中所列关系'}。\n取用参考：${summarizeUsefulStrategy(data.bazi.usefulStrategy)}。` : '';
   const astro = data.astrolabe ? (() => {
     const chart = data.astrolabe, names = Object.fromEntries(chart.points.map((p) => [p.id, p.name]));
     const points = [...chart.points, ...chart.derived, ...chart.angles].map((p) => {
@@ -160,10 +159,17 @@ function render(data: Data, question: string) {
     qizheng: '真太阳时用于命身宫时辰，星位仍按真实瞬时计算。',
   }[data.input.type];
   const digestLines = buildMethodSituationDigest('instant', data, question);
-  const text = [`【${labels[data.input.type]}即时盘】\n起盘 UTC ${data.basis.utcDateTime}；${data.basis.clockSource === 'beijing' ? '北京时间' : '观测地民用时间'} ${data.basis.localDateTime} UTC${data.basis.timezone >= 0 ? '+' : ''}${data.basis.timezone}。${data.basis.trueSolarDateTime ? `真太阳时钟表 ${data.basis.trueSolarDateTime}；${solarUse}` : ''}`,
+  const calendarWarnings = /香港天文台|历表|相差一天/u.test(data.limitation)
+    ? data.limitation.split(/(?<=[。；])\s*/u).filter((s) => /香港天文台|历表|相差一天/u.test(s)).join('')
+    : '';
+  const timeHeader = data.basis.clockSource === 'beijing'
+    ? `起盘：北京时间 ${data.basis.localDateTime.replace('T', ' ')}（真实瞬时 ${data.basis.utcDateTime}）`
+    : `起盘 UTC ${data.basis.utcDateTime}；观测地民用时间 ${data.basis.localDateTime.replace('T', ' ')} UTC${data.basis.timezone >= 0 ? '+' : ''}${data.basis.timezone}`;
+  const text = [`【${labels[data.input.type]}即时盘】\n${timeHeader}。${data.basis.trueSolarDateTime ? `真太阳时钟表 ${data.basis.trueSolarDateTime}；${solarUse}` : ''}`,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
+    calendarWarnings ? `【历法差异】\n${calendarWarnings}` : '',
     pillars ? `【即时四柱】\n${pillars}\n【四柱条件证据】\n${baziEvidence}` : '', ziwei ? `【即时紫微】\n${ziwei}` : '', astro ? `【即时星位】\n${astro}` : '', qizheng ? `【即时七政星位】\n${qizheng}` : '',
-    `【任务与限制】\n${data.limitation} 根据所列即时盘面与问题解释，区分事实与推论，不虚构未提供的个人资料。`, `【问题】\n${question}`].filter(Boolean).join('\n\n');
+    `【问题】\n${question}`].filter(Boolean).join('\n\n');
   return { text };
 }
 export function buildInstantPromptMeta(): PromptMeta {

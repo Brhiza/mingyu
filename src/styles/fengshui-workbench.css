@@ -1,6 +1,6 @@
 @reference "./tailwind.css";
 
-@layer utilities {
+@layer components.base {
   .fengshui-workbench .fs-simple-dir-grid { @apply grid grid-cols-2 gap-1.5; }
   .fengshui-workbench .fs-wizard-step1-grid { @apply grid items-center gap-4 min-[961px]:grid-cols-[minmax(220px,0.85fr)_minmax(0,1.25fr)]; }
   .fengshui-workbench .fs-simple-dir-btn {

@@ -221,8 +221,9 @@ function buildPrompt(data: SanshanShengbeiData, question: string, options: Input
     { title: '排盘依据', lines: [copy.basis] },
     { title: '局势要点', lines: buildMethodSituationDigest('sanshan-shengbei', data, question) },
     { title: '时间与界石候', lines: [fillTemplate(copy.time, {
-      timestamp: new Date(data.timestamp).toISOString(), now, ...data.ganzhi,
-      clock: data.timeStandard === 'true-solar' ? `真太阳时 · 经度 ${data.longitude}°` : '北京时间 UTC+08:00',
+      clockTime: new Date(data.timestamp + 480 * 60_000).toISOString().slice(0, 19).replace('T', ' '),
+      ...data.ganzhi,
+      clock: data.timeStandard === 'true-solar' ? `真太阳时 · 经度 ${data.longitude}°` : '北京时间',
       term: data.solarTerm.currentJie, ...climate,
     })] },
     { title: '本局', lines: [fillTemplate(copy.base, {
@@ -242,7 +243,7 @@ function buildPrompt(data: SanshanShengbeiData, question: string, options: Input
     ] },
     { title: '解读选择', lines: [selected?.section] },
     { title: '文化典据', lines: [options?.includeClassics && copy.culture] },
-    { title: '任务', lines: [copy.task, selected?.task] },
+    { title: '任务', lines: [selected?.task] },
     { lines: [`【问题】\n${question}`] },
   ]) };
 }

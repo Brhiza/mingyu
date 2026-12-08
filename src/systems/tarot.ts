@@ -355,7 +355,6 @@ export function promptForTarot(value: unknown, question: string, options: Input[
     throw tamper('塔罗抽牌时间戳与保存时刻不一致或无效。', 'result.data.timestamp');
   }
   const spread = TAROT_SPREAD_MAP[data.spreadType];
-  const framework = reference.frameworks[data.spreadType];
   if (data.spreadName !== spread.name || data.cards.length !== spread.cardCount) throw tamper('塔罗牌阵名称或牌数不一致。');
   if (new Set(data.cards.map((card) => card?.id)).size !== data.cards.length) throw tamper('塔罗牌阵包含重复牌面。');
   const draw = data.draw;
@@ -403,20 +402,19 @@ export function promptForTarot(value: unknown, question: string, options: Input[
   const schools = formatSchoolGuidance(options?.schools, reference.schools, copy.school);
   const reversalModeLabel = draw.reversalMode ? copy.reversalModeLabels[draw.reversalMode] : '';
   const digestLines = buildMethodSituationDigest('tarot', { ...data, cards: canonicalCards }, question);
+  const clock = new Date(data.timestamp + 480 * 60_000).toISOString().slice(0, 19).replace('T', ' ');
   const sections = [
-    copy.tradition,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【提示词参考时间】\n${now}\n抽牌记录时刻：${new Date(data.timestamp).toISOString()}。`,
-    `【离线快照校验】\n${tarotSnapshotScope}`,
+    `【时间】\n抽牌：${clock}（北京时间）`,
     `【占卜资料】\n占法：塔罗；牌阵：${data.spreadName}；共 ${canonicalCards.length} 张${isMajorOnly ? '（仅 22 张大阿卡纳）' : ''}${reversalModeLabel}。\n牌阵结构统计：${structureSummary}\n${cards}`,
-    `【牌阵结构与牌间呼应关系】\n${summarizeTarotRelations(canonicalCards, evidence).text}`,
+    canonicalCards.length > 5 ? `【牌阵结构与牌间呼应关系】\n${summarizeTarotRelations(canonicalCards, evidence).text}` : '',
     `【元素尊贵与牌阶群聚】\n${formatTarotDignityEvidence(evidence)}`,
     interactions || reversalNotes ? `【相邻牌元素与逆位结构】\n${[interactions, themes ? `重复牌面主题：${themes}` : '', reversalNotes].filter(Boolean).join('\n')}` : '',
     selection ? `【解读选择】\n${selection.section}` : '',
     formatSchoolAlgorithmSection(evaluateTarotSchoolAlgorithms(data, options?.schools)),
     schools,
     options?.includeClassics ? copy.classics : '',
-    fillTemplate(copy.task, { ...framework, selection: selection ? `\n${selection.task}` : '' }),
+    selection?.task ? `【任务】\n${selection.task}` : '',
   ].filter(Boolean);
   const text = sections.join('\n\n');
   return { text: `${text}\n\n【问题】\n${question}` };

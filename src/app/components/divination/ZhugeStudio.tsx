@@ -50,15 +50,16 @@ export function ZhugeStudio({ mode, coins, charRawInputs, numbers, showSubmitBut
     }
     headerRight={
       <SegmentedControl<'coins' | 'text' | 'numbers'>
+        size="sm"
         value={mode}
         options={[
-          { value: 'coins', label: '五枚铜钱' },
-          { value: 'text', label: '汉字三字' },
-          { value: 'numbers', label: '数字取签' },
+          { value: 'coins', label: '摇钱' },
+          { value: 'text', label: '三字' },
+          { value: 'numbers', label: '报数' },
         ]} onChange={onChangeMode} />
     }>
     {mode === 'coins' ? <div className="ritual-center-block is-wide flex flex-col items-center gap-3 w-[min(100%,_480px)]">
-      <div className={`zg-coin-tray flex flex-wrap items-center justify-center gap-3.5 max-[680px]:gap-2.5${isTossing ? ' is-tossing' : ''}`} aria-label="五枚铜钱">
+      <div className={`zg-coin-tray flex flex-wrap items-center justify-center gap-3.5 max-[680px]:grid max-[680px]:w-full max-[680px]:grid-cols-5 max-[680px]:gap-1${isTossing ? ' is-tossing' : ''}`} aria-label="五枚铜钱">
         {coins.map((symbol, idx) => {
           const isYang = symbol === '●';
           return <StudioButton key={idx}

@@ -1,6 +1,8 @@
 import { lazy, Suspense, useState } from 'react';
 import { selectAnnualSyncAspects } from '../../../../systems/astrolabe/annual-sync';
+import { WorkspaceSkeleton } from '../../WorkspaceSkeleton';
 import { BoardTabs, DetailSection } from '../shared/BoardLayout';
+import { BoardDensityToggle, useBoardDensity } from '../shared/board-density';
 import { BoardHeader, BoardMetaGrid, BoardShell, type BoardBadgeItem } from '../shared/BoardShell';
 import type { MethodData } from '../shared/method-types';
 import { asArray, asNumber, asRecord as rec, asString, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
@@ -16,20 +18,20 @@ function AstroChartViews({ views }: { views: View[] }) {
   const [active, setActive] = useState('compare');
   const current = views.find(({ id }) => id === active) ?? views[0];
   const charts = <div className={STACK}>{current.charts.map(({ data, label }, index) =>
-    <section className="grid min-w-0 gap-1.5" aria-label={label} key={`${current.id}-${index}`}>
-      <h4 className="wb-title">{label}</h4><ChartPreview method="astrolabe" data={data} />
-    </section>)}</div>;
-  return views.length === 1 ? charts : <BoardShell ariaLabel="合盘视图">
+    <ChartPreview key={`${current.id}-${index}`} method="astrolabe" data={data} personName={label} showDensityToggle={false} />)}</div>;
+  return views.length === 1 ? charts : <div className={STACK}>
     <BoardTabs tabList label="星盘合盘视图" active={current.id} onSelect={setActive}
       options={views.map(({ id: value, label }) => ({ value, label }))} />
     {charts}
-  </BoardShell>;
+  </div>;
 }
 
-export function ChartPreview({ method, data }: { method: 'astrolabe' | 'qizheng'; data: unknown }) {
+export function ChartPreview({ method, data, personName, showDensityToggle = true }: {
+  method: 'astrolabe' | 'qizheng'; data: unknown; personName?: string; showDensityToggle?: boolean;
+}) {
   const Board = method === 'astrolabe' ? AstrolabeBoard : QizhengBoard;
-  return <Suspense fallback={<p role="status" className="wb-subtitle">{method === 'astrolabe' ? '星盘' : '七政盘'}加载中…</p>}>
-    <Board method={method} data={data} result={data} />
+  return <Suspense fallback={<WorkspaceSkeleton variant="studio" />}>
+    <Board method={method} data={data} result={data} personName={personName} showDensityToggle={showDensityToggle} />
   </Suspense>;
 }
 
@@ -47,6 +49,36 @@ function derivedText(chart?: AstrolabeDerivedChart | UnknownRecord | null) {
 }
 
 const transitText = (p: UnknownRecord) => str(p.transitName) + str(p.label) + str(p.natalName);
+
+function AstrolabeSynastrySummary({
+  aspects, receptions, overlays, transits, extras, first, second, overlayText, aspectTag,
+}: {
+  aspects: UnknownRecord[];
+  receptions: UnknownRecord[];
+  overlays: UnknownRecord[];
+  transits: UnknownRecord | undefined;
+  extras: ReadonlyArray<readonly [string, string, AstrolabeDerivedChart | UnknownRecord | null | undefined, string?]>;
+  first: string;
+  second: string;
+  overlayText: (r: UnknownRecord) => string;
+  aspectTag: (r: UnknownRecord) => { text: string; className: string };
+}) {
+  const [density] = useBoardDensity();
+  const simple = density === 'simple';
+  return <>
+    {chips(aspects.slice(0, simple ? 4 : 6).map(aspectTag))}
+    <BoardMetaGrid items={[
+      ['互溶与接纳', receptions.slice(0, 5).map((r) => r.type === 'mutual'
+        ? `${str(r.person1Name)}(${str(r.sign1)}) ⇄ ${str(r.person2Name)}(${str(r.sign2)}) 互溶`
+        : `${str(r.person1Name)} ${str(r.aspect)} ${str(r.person2Name)}（接纳）`).join('；')],
+      ['主要落宫叠入', overlays.filter((r) => ['sun', 'moon', 'venus', 'mars'].includes(str(r.point))).slice(0, 8).map(overlayText).join(' · ')],
+      ...(!simple ? extras.slice(1).map(([, label, chart]): [string, string | undefined] => [label, derivedText(chart)]) : []),
+      ...(!simple ? ['toPerson1', 'toPerson2'].map((key, i): [string, string | undefined] => [
+        `${i ? second : first}行运引动`, transits && (records(transits[key]).slice(0, 5).map(transitText).join(' · ') || '暂无显著外行星行运相位'),
+      ]) : []),
+    ]} />
+  </>;
+}
 
 export function AstrolabeSynastryBoard({ method, data, result }: BoardComponentProps) {
   const typed = readTypedAstroBoardData<'astrolabe-synastry'>({ method, data, result });
@@ -83,18 +115,9 @@ export function AstrolabeSynastryBoard({ method, data, result }: BoardComponentP
     : '西洋星盘双人合盘';
   return <div className={STACK}>
     <BoardShell ariaLabel="星盘合盘跨盘相位摘要">
-      <BoardHeader title={synastryTitle} subtitle={subtitle(result)} badges={badges} />
-      {chips(aspects.slice(0, 6).map(aspectTag))}
-      <BoardMetaGrid items={[
-        ['互溶与接纳', receptions.slice(0, 5).map((r) => r.type === 'mutual'
-          ? `${str(r.person1Name)}(${str(r.sign1)}) ⇄ ${str(r.person2Name)}(${str(r.sign2)}) 互溶`
-          : `${str(r.person1Name)} ${str(r.aspect)} ${str(r.person2Name)}（接纳）`).join('；')],
-        ['主要落宫叠入', overlays.filter((r) => ['sun', 'moon', 'venus', 'mars'].includes(str(r.point))).slice(0, 8).map(overlayText).join(' · ')],
-        ...extras.slice(1).map(([, label, chart]): [string, string | undefined] => [label, derivedText(chart)]),
-        ...['toPerson1', 'toPerson2'].map((key, i): [string, string | undefined] => [
-          `${i ? second : first}行运引动`, transits && (records(transits[key]).slice(0, 5).map(transitText).join(' · ') || '暂无显著外行星行运相位'),
-        ]),
-      ]} />
+      <BoardHeader title={synastryTitle} subtitle={subtitle(result)} action={<BoardDensityToggle />} badges={badges} />
+      <AstrolabeSynastrySummary aspects={aspects} receptions={receptions} overlays={overlays} transits={transits}
+        extras={extras} first={first} second={second} overlayText={overlayText} aspectTag={aspectTag} />
       {(aspects.length > 6 || overlays.length > 8 || years.length > 0) && details('完整相位、落宫与多年同步',
         '星盘合盘全量相位、叠宫与多年行运同步', `${aspects.length}相`, <>
           {!!aspects.length && <DetailSection title={`全部跨盘相位（共 ${aspects.length} 条）`}>{chips(aspects.map(aspectTag))}</DetailSection>}

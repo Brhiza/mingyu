@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import test from 'node:test';
 import { initScrollFadeFallback, syncElementScrollFade } from '../../src/lib/scroll-fade-fallback';
 
@@ -149,4 +151,12 @@ test('不支持 scroll() 时间轴时 initScrollFadeFallback 会同步初始状�
       Reflect.deleteProperty(globalThis, 'Element');
     }
   }
+});
+
+test('滚动边缘渐隐样式需包在 @supports (animation-timeline: scroll()) 内并显式声明非零 duration 与标准 mask-image', () => {
+  const css = readFileSync(resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+  assert.match(css, /@supports \(animation-timeline:\s*scroll\(\)\)/);
+  assert.match(css, /animation-duration:\s*1s,\s*1s;/);
+  assert.match(css, /mask-image:\s*linear-gradient\(/);
+  assert.doesNotMatch(css, /no-clip subtract/);
 });

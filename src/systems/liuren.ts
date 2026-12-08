@@ -165,7 +165,6 @@ function buildPrompt(data: LiurenResult, question: string, options: Input['promp
   );
   const digestLines = buildMethodSituationDigest('liuren', data, question);
   const user = [
-    '【传统依据】\n按月将加时排天地盘，以四课定取传规则、三传和类神；课体、天将、神煞与应期只结合实际课盘使用。',
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     lifeYearSection,
     formatDivinationTimeSection({ timestamp: data.timestamp, timeContext: data.timeContext, now }),
@@ -186,7 +185,7 @@ function buildPrompt(data: LiurenResult, question: string, options: Input['promp
     schoolAlgorithmsText,
     classics,
     classicExcerpts,
-    `【任务】\n围绕问题核对天地盘、四课发用和三传推进，依据选定模板定位事项类神；列出支持、反证、成立条件与边界限制。${selection ? `\n${selection.task}` : ''}\n应期、课体及神煞只作条件性传统取象，不换算唯一日期或事件保证。`,
+    selection?.task ? `【任务】\n${selection.task}` : '',
     includeQuestion ? formatPromptQuestion(question) : '',
   ].filter(Boolean).join('\n\n');
   return { text: user };

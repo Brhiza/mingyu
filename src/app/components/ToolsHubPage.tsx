@@ -1,5 +1,6 @@
 import toolGroups from './tool-groups.json';
 import { ArrowUpRight } from 'lucide-react';
+import { PageHeader } from '../../components/ui/index';
 import { getMethodIcon } from './shared/method-icons';
 
 export interface ToolsHubPageProps {
@@ -22,7 +23,7 @@ function ToolTileButton({
     <button
       type="button"
       onClick={onClick}
-      className="group flex min-h-[50px] items-center justify-between gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-3.5 py-2.5 text-left transition-[border-color,background-color,color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer hover:border-[var(--accent)] hover:bg-[var(--state-selected-surface)] active:scale-[0.985]"
+      className="group flex min-h-[50px] items-center justify-between gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-3.5 py-2.5 text-left [box-shadow:var(--surface-highlight-inset),var(--shadow-card)] transition-[border-color,background-color,color,box-shadow,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer hover:-translate-y-0.5 hover:border-[var(--accent)] hover:bg-[var(--state-selected-surface)] hover:shadow-[var(--surface-highlight-inset),var(--shadow-md)] active:translate-y-0 active:scale-[0.985]"
     >
       <span className="flex min-w-0 items-center gap-2.5">
         <span
@@ -48,14 +49,15 @@ export function ToolsHubPage({ onOpenShortcut }: ToolsHubPageProps) {
   return (
     <div
       data-testid="tools-hub-page"
-      className="mx-auto flex w-full min-w-0 max-w-[960px] flex-col gap-5 pb-10"
+      className="mx-auto flex w-full min-w-0 max-w-(--ws-canvas) flex-col gap-5 pb-10"
     >
+      <PageHeader title="工具箱" />
       {toolGroups.map((group) => (
         <section key={group.id} className="flex flex-col gap-2.5">
           <h2 className="m-0 px-0.5 text-[12px] font-bold tracking-[0.04em] text-[var(--text-muted)]">
             {group.label}
           </h2>
-          <div className={`${toolGroupGrid} ${group.id === 'naming-classics' ? 'sm:grid-cols-3' : 'md:grid-cols-4'}`}>
+          <div className={`${toolGroupGrid} sm:grid-cols-3 md:grid-cols-4`}>
             {group.items.map((item) => (
               <ToolTileButton
                 key={item.id}

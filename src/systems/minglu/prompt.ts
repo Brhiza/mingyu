@@ -69,12 +69,24 @@ function buildSections(computed: MingluComputed, detailMode: 'compact' | 'full',
       !/^【(?:局势要点|任务|限制与任务|限制|问题)】$/u.test(block.header)
       && !(id === 'bazhai' && /未提供住宅坐山|缺少住宅方向/u.test(block.body))
       && (full || !compactOmissions[id]?.includes(block.header.slice(1, -1))));
-    let markdown = renderPromptBlocks((full ? blocks : blocks.slice(0, 4)).map((block) => ({
-      ...block,
-      header: chapter.heading && block.header === `【${chapter.heading}】` ? `【${chapter.overview}】` : block.header,
-    })));
+    let markdown = renderPromptBlocks((full ? blocks : blocks.slice(0, 4)).map((block, index) => {
+      const header = chapter.heading && block.header === `【${chapter.heading}】` ? `【${chapter.overview}】` : block.header;
+      let body = block.body;
+      if (!full && id !== 'bazi' && index === 0) {
+        body = body
+          .replace(/(?:^|\n)(?:性别：[^；\n]*；|称谓：[^；\n]*；)?(?:出生|当地公历)[：:\s][^\n。；]*[；。]\s*/gu, '\n')
+          .replace(/^(?:性别|出生)[：:\s][^\n]+(?:\n|$)/gmu, '')
+          .trim() || body;
+      }
+      if (!full && id === 'ziwei') {
+        body = body
+          .replace(/；四圈［[^］]*］/gu, '')
+          .replace(/；大限(?:9[5-9]|1\d\d)–\d+岁/gu, '');
+      }
+      return { ...block, header, body };
+    }));
     if (id === 'bazi' && !full && computed.patternRelations && !markdown.includes('【格局组合与互制关系】')) {
-      markdown += `\n\n【格局组合与互制关系】\n${formatPatternRelations(computed.patternRelations)}`;
+      markdown += `\n\n【格局组合与互制关系】\n${formatPatternRelations(computed.patternRelations, { compact: true })}`;
     }
     return [{ id, title: chapter.title, markdown }];
   });
@@ -143,9 +155,10 @@ export function prepareMingluRender(
     const { baziZiweiAlignment, baziZiweiCorroboration, directionConflicts } = crossSynthesis;
     const alignmentReason = baziZiweiAlignment?.kind === 'incompatible'
       ? `${baziZiweiAlignment.reason}（不可强行并盘互证）` : rules.unconfirmedAlignment;
+    const otherSystems = sections.filter(({ id }) => id !== 'bazi' && id !== 'ziwei').map(({ id }) => chapters[id].summary).join('、');
     const boundaryNotes = [
       !baziZiweiCorroboration && computed.ziweiResult && `- 八字×紫微互证边界：${alignmentReason}`,
-      sections.some(({ id }) => id !== 'bazi' && id !== 'ziwei') && rules.unpairedBoundary,
+      otherSystems && rules.unpairedBoundary.replace('{systems}', otherSystems),
       computed.bazhaiResult && !source.house && rules.housingBoundary,
       ...directionConflicts.slice(0, 3).map((conflict) => `- 跨体系方位权衡提示：${conflict}。`),
     ].filter(Boolean);
@@ -160,7 +173,7 @@ export function prepareMingluRender(
         ? [
             '【八字×紫微专用结构化互证（同确切出生时刻）】',
             formatCorroborationSection(crossSynthesis.baziZiweiCorroboration),
-            formatCrossSystemBalanceSection(crossSynthesis.baziZiweiCorroboration),
+            formatCrossSystemBalanceSection(crossSynthesis.baziZiweiCorroboration, { compact: detailMode !== 'full' }),
           ]
         : []),
       ...(crossSynthesis.pairedCorroborations.length
@@ -224,9 +237,8 @@ export function prepareMingluRender(
       { title: '未计算项目与原因', lines: [omittedText] },
       { lines: [glossaryText] },
       { lines: [classics] },
-      { title: '任务', lines: [
-        `围绕「${topicLabels[topic]}」分开陈述各已计算体系的盘面依据、成立条件与资料缺口；未计算项目不得凭空补造。\n\n【问题】\n${question}`,
-      ] },
+      { title: '重点', lines: topic !== 'overview' ? [`围绕「${topicLabels[topic]}」核对已计算体系，未计算项目不补造。`] : [] },
+      { title: '问题', lines: [question] },
     ]);
     return { text: promptText };
   };

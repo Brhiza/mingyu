@@ -216,6 +216,7 @@ export const horaryInput = z.object({
     timeZoneId: ianaZone.describe('起卦地点 IANA 时区，用于确定日出所属的民用星期。'),
     quesitedHouse: integer(1, 12).optional().describe('事体对应本义或转宫宫位（1~12宫），默认第7宫（合作/伴侣/对手）。'),
     houseSystem: z.enum(['regiomontanus', 'alcabitius', 'whole_sign']).optional().describe('宫位制：默认 regiomontanus（雷格蒙塔努斯古典卜卦标准制）。'),
+    termsMode: z.enum(['egyptian', 'ptolemaic']).optional().describe('界主星（Terms）流派：egyptian 为希腊化埃及界（默认），ptolemaic 为托勒密界（William Lilly 体系常用）。'),
   }).strict().refine((value) => value.timezone === undefined || value.timeZoneId === undefined, '地点时区只能指定 timezone 或 timeZoneId 之一。').optional(),
   prompt: z.object({
     schools: uniqueSchools(['lilly', 'modern-horary']).optional(),

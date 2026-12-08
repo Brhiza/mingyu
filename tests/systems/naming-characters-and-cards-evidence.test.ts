@@ -31,7 +31,7 @@ test('Wave 5 十项引擎扫尾审计修复（反推/姓名/汉字/周易/塔罗
     startYear: 1984,
     endYear: 1984,
   });
-  assert.match(revRes.prompt.text, /【任务】/);
+  assert.match(revRes.prompt.text, /【四柱反推】/);
   assert.match(revRes.prompt.text, /00:00 换日/);
 
   // 2. 姓名与起名：保护 ü 两点不被 NFD 误吞（lǚ vs lù 不算近音冲突）；preferredElements 覆盖不自相矛盾
@@ -77,7 +77,7 @@ test('Wave 5 十项引擎扫尾审计修复（反推/姓名/汉字/周易/塔罗
     query: { kind: 'search', text: '元亨', limit: 3 },
   });
   assert.match(zySearch.prompt.text, /分页摘要|未展开/);
-  assert.match(zySearch.prompt.text, /《周易本义》《伊川易传》/);
+  assert.match(zySearch.prompt.text, /不得据此断言《周易》全文仅此几处/);
 
   // 5. tarot：仅 22 张大阿卡纳与单牌阵不输出过拟合占比主导结论
   const tarotMajorOnly: any = await calculate('tarot', {
@@ -115,7 +115,7 @@ test('Wave 5 十项引擎扫尾审计修复（反推/姓名/汉字/周易/塔罗
     currentTime: '2026-06-15T12:00:00+08:00',
     ssgw: { method: 'manual', number: 12 },
   });
-  assert.match(ssgwRes.prompt.text, /严禁编造未在资料中出现的历史典故/);
+  assert.match(ssgwRes.prompt.text, /严禁编造.*历史典故/);
 
   const zhugeCoins: any = await calculate('zhuge', {
     question: '五枚铜钱看看节奏',
@@ -125,5 +125,5 @@ test('Wave 5 十项引擎扫尾审计修复（反推/姓名/汉字/周易/塔罗
   });
   assert.match(zhugeCoins.prompt.text, /【局势要点】/);
   assert.equal(zhugeCoins.prompt.text.includes('【传统取象资料】'), false);
-  assert.match(zhugeCoins.prompt.text, /不等同于《周易》/);
+  assert.match(zhugeCoins.prompt.text, /严禁编造.*历史典故/);
 });

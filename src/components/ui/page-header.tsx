@@ -36,14 +36,14 @@ export function PageHeader<T extends string = string>({
   return (
     <header
       className={cn(
-        'ws-page-header workspace-ui-page-header w-full min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 sm:gap-y-3 border-0 bg-transparent p-0 mb-1 min-[680px]:mb-3',
+        'ws-page-header workspace-ui-page-header w-full min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 sm:gap-y-3 border-0 bg-transparent p-0',
         !hasTabs && !rightSlot ? 'hidden min-[680px]:flex' : 'flex',
         className,
       )}
     >
       <div className="ws-page-header-title-block order-1 hidden min-[680px]:grid min-w-0 flex-1 gap-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="ws-page-title m-0 whitespace-nowrap font-sans text-[20px] sm:text-[clamp(21px,2vw,25px)] font-extrabold leading-tight tracking-[-0.02em] text-[var(--text-strong)]">
+          <h1 className="ws-page-title m-0 whitespace-nowrap font-sans text-[21px] sm:text-[22px] font-semibold leading-[1.25] tracking-[-0.02em] text-foreground">
             {title}
           </h1>
           {badgeText ? (

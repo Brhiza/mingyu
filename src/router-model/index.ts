@@ -1,18 +1,21 @@
 import routerRanking from './router-ranking.json';
-import weightsJson from './weights.json' with { type: 'json' };
 import {
   CALIBRATION_NATAL_METHODS, CLASSIFIER_METHODS, DEEP_METHODS, DIVINATION_METHODS, FOLK_SIGNS_METHODS, METHOD_LABELS,
-  NATAL_METHODS, QUICK_METHODS, RULE_METHOD_KEYWORDS, WESTERN_CARDS_METHODS,
-  CHART_INTENT_PATTERN, collectFeatureTokens, matchDivinationIntent, matchExplicitMethod, matchSecondaryMethods, prepareQuery,
+  NATAL_METHODS, QUICK_METHODS, WESTERN_CARDS_METHODS,
+  CHART_INTENT_PATTERN, matchDivinationIntent, matchExplicitMethod, matchSecondaryMethods, prepareQuery,
   type BirthTimeStatus, type DepthPref, type MethodId, type RouterInput,
   type TraditionPref,
 } from './features';
+import { getModelMethods, predictQueryMultiTask } from './neural-engine';
 import { scoreDomain, scoreFramework, type DetectedDomainResult, type RecommendedFrameworkResult } from './frameworks';
 import { EXCLUDED_ROUTER_METHODS, loadLocalRouterPreferences, loadLocalRouterSettings, scoreLocalMethodHistory } from './local-preferences';
 import { PHONE_NUMBER, PLATE_SRC } from './text-patterns';
 
 export { CLASSIFIER_METHODS, METHOD_LABELS, type BirthTimeStatus, type DepthPref, type MethodId, type RouterInput, type TraditionPref };
-export { inferFortuneScope, type FortuneScope, type FortuneScopeFocus } from './fortune-scope';
+export {
+  inferFortuneScope, inferSemanticTimeIntent,
+  type FortuneScope, type FortuneScopeFocus, type SemanticTimeIntentResult,
+} from './fortune-scope';
 export {
   DOMAIN_DEFINITIONS, PROMPT_FRAMEWORKS, type DetectedDomainResult, type DomainId,
   type FrameworkId, type RecommendedFrameworkResult,
@@ -37,53 +40,8 @@ export interface RouterResult {
   latencyMs: number;
 }
 
-const artifact = weightsJson as unknown as {
-  methods: MethodId[];
-  vocab: string[];
-  idf: number[];
-  bias: number[];
-  weightScale: number;
-  weightsInt8Base64?: string;
-  weightsInt16Base64?: string;
-};
-const { methods, vocab, weightScale, weightsInt8Base64, weightsInt16Base64 } = artifact;
-const vocabulary = new Map(vocab.map((word, index) => [word, index]));
+const methods = getModelMethods();
 const methodIndex = new Map(methods.map((method, index) => [method, index]));
-const idf = Float32Array.from(artifact.idf);
-const bias = Float32Array.from(artifact.bias);
-const inverseScale = 1 / weightScale;
-const weights = decodeWeights(weightsInt8Base64 || weightsInt16Base64 || '', Boolean(weightsInt8Base64));
-
-function decodeWeights(base64: string, int8: boolean): Int8Array | Int16Array {
-  const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
-  if (int8) return new Int8Array(bytes.buffer);
-  const view = new DataView(bytes.buffer);
-  return Int16Array.from({ length: bytes.length >> 1 }, (_, index) => view.getInt16(index * 2, true));
-}
-
-function scoreFeatures(tokens: string[]): Float64Array {
-  const frequencies = new Map<number, number>();
-  for (const token of tokens) {
-    const index = vocabulary.get(token);
-    if (index !== undefined) frequencies.set(index, (frequencies.get(index) ?? 0) + 1);
-  }
-  let normSquared = 0;
-  for (const [index, count] of frequencies) {
-    const weight = (1 + Math.log(count)) * idf[index];
-    frequencies.set(index, weight);
-    normSquared += weight * weight;
-  }
-  const norm = Math.sqrt(normSquared) || 1;
-  const scores = Float64Array.from(bias);
-  for (const [index, weight] of frequencies) {
-    const offset = index * scores.length;
-    const value = (weight / norm) * inverseScale;
-    for (let column = 0; column < scores.length; column++) {
-      scores[column] += weights[offset + column] * value;
-    }
-  }
-  return scores;
-}
 
 const METHOD_BASE_REASONS: Partial<Record<MethodId, string>> = routerRanking.reasons;
 
@@ -138,11 +96,18 @@ function explainMethod(method: MethodId, birthTime: BirthTimeStatus, calibration
 
 type Bonuses = Partial<Record<MethodId, number>>;
 type GroupBonus = readonly [methods: Iterable<MethodId>, amount: number];
+const NON_CHINESE_OTHER_METHODS: readonly MethodId[] = ['runes', 'horary', 'human-design', 'maya', 'vedic'];
+const WESTERN_NATAL_OTHER_METHODS: readonly MethodId[] = ['vedic', 'human-design', 'maya'];
+const FOLK_OTHER_METHODS: readonly MethodId[] = ['sanshan-shengbei', 'yapai'];
+const UTILITY_TOOL_METHODS = new Set<MethodId>([
+  'almanac', 'calendar', 'character-query', 'chinese-name', 'chinese-naming',
+  'number-energy', 'fortune', 'bazhai', 'xuankong', 'residential', 'bazi-reverse',
+]);
 const TRADITION_BONUSES: Record<TraditionPref, readonly GroupBonus[]> = {
   any: [],
-  eastern: [[WESTERN_CARDS_METHODS, -0.75]],
-  western_cards: [[WESTERN_CARDS_METHODS, 0.85], [FOLK_SIGNS_METHODS, -0.6]],
-  folk_signs: [[FOLK_SIGNS_METHODS, 1.1], [WESTERN_CARDS_METHODS, -0.6]],
+  eastern: [[WESTERN_CARDS_METHODS, -0.75], [NON_CHINESE_OTHER_METHODS, -0.75]],
+  western_cards: [[WESTERN_CARDS_METHODS, 0.85], [WESTERN_NATAL_OTHER_METHODS, 0.55], [FOLK_SIGNS_METHODS, -0.6]],
+  folk_signs: [[FOLK_SIGNS_METHODS, 2.95], [WESTERN_CARDS_METHODS, -0.6]],
 };
 const DEPTH_BONUSES: Record<DepthPref, readonly GroupBonus[]> = {
   standard: [],
@@ -151,17 +116,25 @@ const DEPTH_BONUSES: Record<DepthPref, readonly GroupBonus[]> = {
 };
 const RANGE_METHODS: Partial<Record<MethodId, MethodId>> = { astrolabe: 'astrolabe-range', qizheng: 'qizheng-range' };
 const RANGE_BONUSES = [
-  ['astrolabe-range', /星盘|上升|西洋|占星/], ['qizheng-range', /七政|果老|宿度/],
+  ['astrolabe-range', /星盘|上升|西洋|占星|西占/], ['qizheng-range', /七政|果老|宿度/],
 ] as const;
 const EXCLUDED_METHODS = new Set(EXCLUDED_ROUTER_METHODS);
 const NATAL_METHOD_SET = new Set(NATAL_METHODS);
 const NATAL_PENALTIES: readonly MethodId[] = ['astrolabe', 'qizheng', 'minglu', 'qimen-lifetime'];
 const MANUAL_METHODS: readonly MethodId[] = ['liuyao', 'tarot', 'lenormand', 'ssgw', 'zhuge', 'meihua'];
 
+const UNKNOWN_CALIBRATION_PREFERRED = [...CALIBRATION_NATAL_METHODS].filter(
+  (method) => method !== 'qimen-lifetime' && method !== 'bazi-reverse',
+);
 const UNKNOWN_BONUSES: Record<'long' | 'short', readonly GroupBonus[]> = {
-  long: [[CALIBRATION_NATAL_METHODS, 0.7], [NATAL_PENALTIES.filter((method) => method !== 'minglu'), -0.9], [['minglu'], -0.7]],
-  short: [[DIVINATION_METHODS, 0.55], [CALIBRATION_NATAL_METHODS, -0.6], [NATAL_PENALTIES, -1]],
+  long: [
+    [UNKNOWN_CALIBRATION_PREFERRED, 0.85],
+    [NATAL_PENALTIES.filter((method) => method !== 'minglu'), -1.4],
+    [['minglu'], -0.7],
+  ],
+  short: [[DIVINATION_METHODS, 0.55], [CALIBRATION_NATAL_METHODS, -0.6], [NATAL_PENALTIES, -1.2]],
 };
+const LOGIT_TEMPERATURE = 2.0;
 
 function topProbabilities(scores: Float64Array, disabled: (method: MethodId) => boolean) {
   const max = Math.max(...scores);
@@ -182,7 +155,7 @@ export function recommendMethods(input: RouterInput): RouterResult {
   const latency = () => Number((performance.now() - start).toFixed(3));
   const query = (input.query || '').trim();
   const prepared = prepareQuery(query);
-  const { text: normalized, wild, longTerm, shortTerm, twoPerson } = prepared;
+  const { text: normalized, positiveText, wild, longTerm, shortTerm, twoPerson } = prepared;
   const settings = loadLocalRouterSettings();
   const bt = input.birthTimeStatus ?? 'not_provided';
   const trad = input.traditionPref ?? settings.traditionPref;
@@ -209,10 +182,17 @@ export function recommendMethods(input: RouterInput): RouterResult {
       calibrationSuggested: primary?.calibrationSuggested ?? false, latencyMs: latency(),
     };
   };
-  if (explicit && (Object.hasOwn(RULE_METHOD_KEYWORDS, explicit) || EXCLUDED_METHODS.has(explicit))) {
+  if (explicit && EXCLUDED_METHODS.has(explicit)) {
     return finish([describe(explicit, 1, true, false)]);
   }
-  const scores = scoreFeatures(collectFeatureTokens({ ...input, traditionPref: trad, depthPref: depth }, prepared));
+  const neural = predictQueryMultiTask(query, {
+    birthTimeStatus: bt,
+    traditionPref: trad,
+    depthPref: depth,
+    hasManualCast: input.hasManualCast,
+    hasHouseFacing: input.hasHouseFacing,
+  }, prepared);
+  const scores = Float64Array.from(neural.methodLogits, (value) => value / LOGIT_TEMPERATURE);
   const range = bt === 'range' || bt === 'unknown';
   const explicitRange = explicit && range ? RANGE_METHODS[explicit] : undefined;
   const disabledMethods = input.disabledMethods ?? settings.disabledMethods;
@@ -225,8 +205,8 @@ export function recommendMethods(input: RouterInput): RouterResult {
   const preferredChart = preference(input.preferredChart, settings.preferredChart);
   const preferredDivination = preference(input.preferredDivination, settings.preferredDivination);
   const withRange = (method: MethodId) => (range && RANGE_METHODS[method]) || method;
-  const divination = explicit ? null : matchDivinationIntent(normalized);
-  const chart = !explicit && !divination && CHART_INTENT_PATTERN.test(normalized);
+  const divination = explicit ? null : matchDivinationIntent(positiveText);
+  const chart = !explicit && !divination && CHART_INTENT_PATTERN.test(positiveText);
   const add = (method: MethodId, amount: number) => {
     const index = methodIndex.get(method);
     if (index !== undefined) scores[index] += amount;
@@ -237,14 +217,31 @@ export function recommendMethods(input: RouterInput): RouterResult {
   const addGroups = (groups: readonly GroupBonus[]) => {
     for (const [group, amount] of groups) for (const method of group) add(method, amount);
   };
+  const ensureTop = (method: MethodId, margin: number) => {
+    const index = methodIndex.get(method);
+    if (index === undefined) return;
+    let maxOther = -Infinity;
+    for (let i = 0; i < scores.length; i++) {
+      if (i !== index && scores[i] > maxOther) maxOther = scores[i];
+    }
+    if (scores[index] < maxOther + margin) scores[index] = maxOther + margin;
+  };
 
   if (explicit) {
-    if (explicitRange) add(explicitRange, 2.4);
-    add(explicit, explicitRange ? 0.4 : 2.2);
-    if (!explicitRange && methodIndex.has(explicit) && DIVINATION_METHODS.has(explicit)) add('fortune', -1.6);
+    if (explicitRange) {
+      ensureTop(explicitRange, 2.4);
+      const expIdx = methodIndex.get(explicit);
+      const rangeIdx = methodIndex.get(explicitRange);
+      if (expIdx !== undefined && rangeIdx !== undefined) {
+        scores[expIdx] = Math.max(scores[expIdx] + 0.4, scores[rangeIdx] - 1.4);
+      }
+    } else {
+      ensureTop(explicit, 2.2);
+      if (methodIndex.has(explicit) && DIVINATION_METHODS.has(explicit)) add('fortune', -1.6);
+    }
   } else {
     if (wild === 'pure_birthdate') {
-      if (preferredChart && trad === 'any') add(withRange(preferredChart), 3.2);
+      if (preferredChart && trad === 'any') ensureTop(withRange(preferredChart), 1.4);
       else if (trad === 'western_cards') {
         add(range ? 'astrolabe-range' : 'astrolabe', 2.6);
         add('bazi', 0.8);
@@ -254,32 +251,89 @@ export function recommendMethods(input: RouterInput): RouterResult {
       addAll(trad === 'western_cards' ? routerRanking.westernSynastry : routerRanking.synastry);
     } else if (wild) addAll(routerRanking.structured[wild]);
 
+    const birthdateCount =
+      positiveText.match(
+        /(?:19\d{2}|20(?:0\d|1\d)|(?<!\d)(?:[5-9]\d|0\d|1[0-4]))[-/.年]\s*(?:农历|阴历|公历|阳历)?\s*(?:\d{1,2}|[正冬腊一二三四五六七八九十]{1,2})[-/.月]/g,
+      )?.length ?? 0;
+    if (!wild && !divination && !chart && twoPerson && birthdateCount >= 2) {
+      addAll(trad === 'western_cards' ? routerRanking.westernSynastry : routerRanking.synastry);
+    }
+    if (!explicit && !twoPerson && birthdateCount <= 1 && neural.interactionMode.top !== 'two_person') {
+      addGroups([[['bazi-synastry', 'ziwei-synastry', 'astrolabe-synastry'], -1.4]]);
+    }
+    if (!explicit && !/黄历|择日|吉日|日子|搬家|开业|嫁娶|动土|剖腹产/.test(positiveText) &&
+      (neural.emotionalTone.top === 'urgent_crisis' || /被裁|丢包|丢了/.test(positiveText))) {
+      add('almanac', -1.2);
+    }
+
     if (divination) {
       add('fortune', -2.6);
       addGroups([[NATAL_METHODS, -1.2]]);
       const { preferred: amount, methods } = routerRanking.divination[divination];
-      if (amount && preferredDivination) add(preferredDivination, amount);
+      if (amount && preferredDivination) ensureTop(preferredDivination, 1.8);
       else addAll(divination === 'cards' && preferredDivination === 'lenormand' ? routerRanking.lenormand : methods);
     } else if (chart) {
-      add(withRange(preferredChart ?? 'bazi'), preferredChart ? 3 : 2.1);
-      if (!preferredChart) add('ziwei', 0.8);
+      if (preferredChart) ensureTop(withRange(preferredChart), 1.4);
+      else {
+        add(withRange('bazi'), 2.1);
+        add('ziwei', 0.8);
+      }
     }
-    addGroups(TRADITION_BONUSES[trad] ?? []);
+    if (!divination && depth === 'deep' && /(?:选a.*选b|二选一|权衡.*利弊|策略|博弈|谈判)/.test(positiveText)) {
+      add('qimen', 0.6);
+    }
+    if (!divination && !chart && !wild && !twoPerson && bt !== 'exact' &&
+      /(?:今日|今天|本月|这个月|每周|本周|今年|流年).*运势|看(?:一下|看|下)?运势/.test(positiveText)) {
+      ensureTop('fortune', 1.2);
+    }
+    if (trad === 'folk_signs') {
+      let neuralTopIdx = 0;
+      for (let i = 1; i < neural.methodProbs.length; i++) {
+        if (neural.methodProbs[i] > neural.methodProbs[neuralTopIdx]) neuralTopIdx = i;
+      }
+      const neuralTopMethod = methods[neuralTopIdx];
+      const neuralTopProb = neural.methodProbs[neuralTopIdx] ?? 0;
+      addGroups([[WESTERN_CARDS_METHODS, -0.6]]);
+      if (UTILITY_TOOL_METHODS.has(neuralTopMethod) && neuralTopProb >= 0.35) {
+        // Keep neural preference for pure utility/tool queries instead of forcing folk lots
+      } else if (
+        FOLK_OTHER_METHODS.includes(neuralTopMethod) &&
+        neuralTopProb >= 0.45 &&
+        /圣[筶杯]|木杯|红木|正.*反|筊|牙牌|骨牌|天九/.test(positiveText)
+      ) {
+        addGroups([[FOLK_OTHER_METHODS, 1.5]]);
+      } else if (neuralTopMethod === 'zhuge' && neuralTopProb >= 0.4) {
+        add('zhuge', 2.95);
+      } else {
+        addGroups(TRADITION_BONUSES.folk_signs);
+      }
+    } else {
+      addGroups(TRADITION_BONUSES[trad] ?? []);
+    }
     addGroups(DEPTH_BONUSES[depth] ?? []);
   }
 
-  const longOnly = longTerm && !shortTerm;
-  const shortOnly = shortTerm && !longTerm;
+  const neuralLong = !shortTerm && (neural.timeIntent.top === 'lifetime' || neural.timeIntent.top === 'medium_term') && neural.timeIntent.confidence >= 0.7;
+  const neuralShort = !longTerm && (neural.timeIntent.top === 'short_term' || neural.timeIntent.top === 'instant_event') && neural.timeIntent.confidence >= 0.7;
+  const longOnly = (longTerm || neuralLong) && !shortTerm;
+  const shortOnly = (shortTerm || neuralShort) && !longTerm && !longOnly;
   if (bt === 'unknown' && (longOnly || shortOnly)) {
     addGroups(UNKNOWN_BONUSES[longOnly ? 'long' : 'short']);
+    if (!explicit) add('qimen-lifetime', -1.8);
+    if (!explicit && wild !== 'pure_four_pillars' && !/反推|倒推|四柱|干支/.test(positiveText)) {
+      add('bazi-reverse', -1.5);
+    }
     if (longOnly && twoPerson) {
       add('bazi-synastry', 0.8);
       add('ziwei-synastry', 0.6);
     }
+    if (twoPerson && trad !== 'western_cards') {
+      add('astrolabe-synastry', -1.2);
+    }
   }
   if (bt === 'range' && !explicit) {
     for (const [method, pattern] of RANGE_BONUSES) {
-      if (pattern.test(normalized)) add(method, 1.2);
+      if (pattern.test(positiveText)) add(method, 1.2);
     }
   }
   if (input.hasManualCast) for (const method of MANUAL_METHODS) add(method, 0.45);
@@ -301,7 +355,7 @@ export function recommendMethods(input: RouterInput): RouterResult {
   const { top, probabilities } = topProbabilities(scores, isDisabled);
   if (!top.length) return finish([]);
   const primary = top[0].method;
-  const secondary = wild ? undefined : matchSecondaryMethods(normalized, primary).find((method) => !isDisabled(method));
+  const secondary = wild ? undefined : matchSecondaryMethods(positiveText, primary).find((method) => !isDisabled(method));
   let promoted: MethodId | undefined;
   if (secondary && !top.some(({ method }) => method === secondary)) {
     const index = methodIndex.get(secondary);

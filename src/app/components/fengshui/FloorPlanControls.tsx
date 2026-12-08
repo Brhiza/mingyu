@@ -1,8 +1,8 @@
 import { IconLabelButton } from '../shared/IconLabelButton';
-import { Check, ChevronDown, ChevronUp, ImageUp, Move, RotateCcw, SlidersHorizontal, Trash2, Upload } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, ImageUp, Move, PenTool, RotateCcw, SlidersHorizontal, Trash2, Upload } from 'lucide-react';
 import { Button, Card, Select, Slider } from '../../../components/ui/index';
 import { cn } from '../../../lib/utils';
-import { PLAN_DIRECTION_OPTIONS, type FloorPlanConfig, type PlanDirection } from './fengshui-store';
+import { FLOOR_PLAN_TEMPLATES, PLAN_DIRECTION_OPTIONS, type FloorPlanConfig, type FloorPlanTemplateKey, type PlanDirection } from './fengshui-store';
 import { profileChip } from './fengshui-styles';
 
 const COMPASS_SLIDERS = [
@@ -16,10 +16,18 @@ const COMPASS_LAYERS = [
   ['showNineGrid', '九宫格线'], ['showMarkers', '房间标点'],
 ] as const;
 
-export function FloorPlanUpload({ onChoose, onFile }: { onChoose: () => void; onFile: (file: File) => void }) {
-  return <Card className="p-5">
+export function FloorPlanUpload({
+  onChoose,
+  onFile,
+  onStartSketch,
+}: {
+  onChoose: () => void;
+  onFile: (file: File) => void;
+  onStartSketch?: (template: FloorPlanTemplateKey) => void;
+}) {
+  return <Card className="grid gap-3 p-5">
     <button type="button" onClick={onChoose}
-      className="flex min-h-52.5 cursor-pointer flex-col items-center justify-center gap-2.5 w-full rounded-xl border border-dashed border-border-contrast bg-muted p-6 text-center hover:border-primary"
+      className="flex min-h-44 cursor-pointer flex-col items-center justify-center gap-2.5 w-full rounded-xl border border-dashed border-border-contrast bg-muted p-5 text-center hover:border-primary"
       onDragOver={(event) => event.preventDefault()}
       onDrop={(event) => {
         event.preventDefault();
@@ -27,15 +35,44 @@ export function FloorPlanUpload({ onChoose, onFile }: { onChoose: () => void; on
         if (file) onFile(file);
       }}>
       <ImageUp className="size-7 text-primary-strong" />
-      <strong className="text-sm text-foreground">上传户型图</strong>
+      <strong className="text-sm text-foreground">上传户型图 / 纸上手绘照片</strong>
       <span className="text-xs text-muted-foreground">PNG / JPEG / WebP，最大 50MB</span>
       <span className="rounded-lg border border-border bg-popover px-3 py-1 text-xs font-semibold">选择图片</span>
     </button>
+    {onStartSketch && (
+      <div className="grid gap-2 border-t border-border pt-3 text-xs">
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5 font-bold text-foreground">
+            <PenTool className="size-3.5 text-primary-strong" /> 无户型图？直接画或选模板
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {FLOOR_PLAN_TEMPLATES.map((tpl) => (
+            <Button
+              key={tpl.key}
+              type="button"
+              variant={tpl.key === 'blank' ? 'secondary' : 'ghost'}
+              size="xs"
+              onClick={() => onStartSketch(tpl.key)}
+            >
+              {tpl.label}
+            </Button>
+          ))}
+        </div>
+      </div>
+    )}
   </Card>;
 }
 
-export function FloorPlanToolbar({ direction, onDirection, onChoose, onRemove }: {
+export function FloorPlanToolbar({
+  direction,
+  hasImage,
+  onDirection,
+  onChoose,
+  onRemove,
+}: {
   direction: PlanDirection;
+  hasImage: boolean;
   onDirection: (direction: PlanDirection) => void;
   onChoose: () => void;
   onRemove: () => void;
@@ -49,8 +86,8 @@ export function FloorPlanToolbar({ direction, onDirection, onChoose, onRemove }:
       </Select>
     </label>
     <div className="flex items-center gap-2">
-      <Button variant="secondary" size="xs" onClick={onChoose}><Upload className="size-3.5" /> 换图</Button>
-      <Button variant="destructive" size="xs" onClick={onRemove}><Trash2 className="size-3.5" /> 移除</Button>
+      <Button variant="secondary" size="xs" onClick={onChoose}><Upload className="size-3.5" /> {hasImage ? '换图' : '传底图'}</Button>
+      <Button variant="destructive" size="xs" onClick={onRemove}><Trash2 className="size-3.5" /> {hasImage ? '移除' : '清空'}</Button>
     </div>
   </div>;
 }
@@ -76,6 +113,16 @@ export function FloorPlanCalibration({ plan, open, onToggle, onChange }: {
             aria-pressed={plan[key]} onClick={() => onChange({ [key]: !plan[key] })}>
             {plan[key] && <Check className="size-3" />} <span>{label}</span>
           </button>)}
+          {plan.vectorPlan && (
+            <button
+              type="button"
+              className={cn(profileChip, plan.showVectorLayer !== false && 'is-active')}
+              aria-pressed={plan.showVectorLayer !== false}
+              onClick={() => onChange({ showVectorLayer: plan.showVectorLayer === false })}
+            >
+              {plan.showVectorLayer !== false && <Check className="size-3" />} <span>矢量形峦</span>
+            </button>
+          )}
         </div>
         <IconLabelButton icon={RotateCcw} iconClassName="size-3" variant="ghost" size="xs"
           onClick={() => onChange({

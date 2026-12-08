@@ -1,10 +1,13 @@
-import { createClientId } from '../../../lib/client-id';
 import * as React from 'react';
 import { Download, MapPin, Trash2 } from 'lucide-react';
 import { Badge, Button, Card, CopyButton, Input } from '../../../components/ui/index';
 import { cn } from '../../../lib/utils';
 import { ExternalAiShareButtons } from '../shared/ExternalAiShareButtons';
 import { CompassOverlaySvg } from './CompassOverlaySvg';
+import { FloorPlanGeometryPanel } from './FloorPlanGeometryPanel';
+import { FloorPlanSketchToolbar } from './FloorPlanSketchToolbar';
+import { FloorPlanVectorLayer, type VectorEditTool } from './FloorPlanVectorLayer';
+import { analyzeFloorPlanGeometry } from './floor-plan-geometry';
 import {
   buildComprehensiveFengShuiPrompt, computeAnnualFengShuiSha, evaluateFloorPlanMarkers,
   type WorkbenchSnapshot,
@@ -12,13 +15,17 @@ import {
 import {
   FLOOR_MARKER_META, MAX_FLOOR_PLAN_MARKERS, addFloorPlanMarker, clampNumber,
   floorPlanImageId, loadFloorPlanImageBlob, type FloorMarkerKind, type FloorPlanMarker,
-  type HouseProfile,
+  type FloorPlanTemplateKey, type FloorPlanVectorPlan, type HouseProfile,
 } from './fengshui-store';
-
 import { floorPlanCompassDiameter, floorPlanCompassRotation, floorPlanPointerHandlers, hasFloorPlanCompass, type DragTarget } from './floor-plan-layout';
 import { profileChip } from './fengshui-styles';
 import { FloorPlanCalibration, FloorPlanGrid, FloorPlanToolbar, FloorPlanUpload } from './FloorPlanControls';
-import { loadHtmlImage, saveFloorPlanImage, showFloorPlanImage, type UpdateHouseProfile } from './floor-plan-images';
+import { saveFloorPlanImage, showFloorPlanImage, type UpdateHouseProfile } from './floor-plan-images';
+import {
+  buildAlignTaijiResult, buildCompassMovePatch, buildCompassOverlayStyle, buildExportFloorPlanOptions,
+  buildFloorPlanStageStyle, buildPlacedFloorMarker, buildTemplateApplyResult, buildVectorSyncMarkersResult,
+  getStagePointPct, runFloorPlanVisionRecognition,
+} from './floor-plan-overlay-actions';
 
 const fsMarkerPinClass = `fs-marker-pin absolute z-20 inline-flex -translate-1/2 cursor-grab touch-none select-none items-center gap-1 rounded-full border border-white px-2 py-0.5 text-xs font-bold text-white shadow-md`;
 
@@ -32,6 +39,9 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
   const [showProOptions, setShowProOptions] = React.useState(false);
   const [message, setMessage] = React.useState('');
   const [isExporting, setIsExporting] = React.useState(false);
+  const [vectorTool, setVectorTool] = React.useState<VectorEditTool>('select');
+  const [selectedVectorId, setSelectedVectorId] = React.useState<string | null>(null);
+  const [isRecognizing, setIsRecognizing] = React.useState(false);
 
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const stageRef = React.useRef<HTMLDivElement | null>(null);
@@ -40,7 +50,9 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
   const { acceptFile, removeImage, leaseImage } = useFloorPlanImageActions(profile, [imageUrl, setImageUrl], onUpdateProfile, setMessage);
 
   const hasImage = Boolean(imageUrl && fp.imageWidth > 0 && fp.imageHeight > 0);
-  const canGenerate = hasImage && fp.topDirection !== 'unknown';
+  const hasVectorPlan = Boolean(fp.vectorPlan);
+  const hasStage = hasImage || hasVectorPlan;
+  const canGenerate = hasStage && fp.topDirection !== 'unknown';
   const showCompassOverlay = hasFloorPlanCompass(fp);
   const compassRotation = floorPlanCompassRotation(fp);
   const renderedCompassSize = Math.max(80, floorPlanCompassDiameter(stageSize.width, stageSize.height, fp.compassSize));
@@ -48,6 +60,7 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
   const palaceByDir = React.useMemo(() => new Map(snapshot.palaces.map((p) => [p.direction, p])), [snapshot.palaces]);
   const markerReports = React.useMemo(() => evaluateFloorPlanMarkers(profile, snapshot), [profile, snapshot]);
   const markerReportMap = React.useMemo(() => new Map(markerReports.map((r) => [r.marker.id, r])), [markerReports]);
+  const geometryReport = React.useMemo(() => analyzeFloorPlanGeometry(profile, snapshot), [profile, snapshot]);
   const flowYear = snapshot.rawResidentialResult.data.xuankong?.flow?.year.year ?? profile.flowYear;
   const annualSha = React.useMemo(() => computeAnnualFengShuiSha(flowYear), [flowYear]);
   const promptText = React.useMemo(() => buildComprehensiveFengShuiPrompt(profile, snapshot, annualSha, markerReports),
@@ -65,7 +78,7 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
     const observer = new ResizeObserver(syncSize);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [hasImage, fp.imageWidth, fp.imageHeight]);
+  }, [hasStage, fp.imageWidth, fp.imageHeight, fp.vectorPlan?.aspectRatio]);
 
   const updateFloorPlan = (patch: Partial<typeof fp> | ((live: typeof fp) => Partial<typeof fp>)) =>
     onUpdateProfile((prev) => ({
@@ -80,41 +93,19 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
   const patchMarker = (id: string, patch: Partial<Pick<FloorPlanMarker, 'x' | 'y' | 'label'>>) =>
     updateMarkers((markers) => markers.map((marker) => marker.id === id ? { ...marker, ...patch } : marker));
 
-  const stagePoint = (clientX: number, clientY: number) => {
-    const rect = stageRef.current?.getBoundingClientRect();
-    if (!rect?.width || !rect.height) return undefined;
-    return {
-      x: ((clientX - rect.left) / rect.width) * 100,
-      y: ((clientY - rect.top) / rect.height) * 100,
-      width: rect.width,
-      height: rect.height,
-    };
-  };
-
   const movePin = (clientX: number, clientY: number, markerId?: string) => {
-    const point = stagePoint(clientX, clientY);
+    const point = getStagePointPct(stageRef.current, clientX, clientY);
     if (!point) return;
-    if (markerId) return patchMarker(markerId, {
-      x: clampNumber(point.x, 50, 2, 98), y: clampNumber(point.y, 50, 2, 98),
-    });
-    const halfX = renderedCompassSize / point.width * 50;
-    const halfY = renderedCompassSize / point.height * 50;
-    return updateFloorPlan({
-      compassCenterX: clampNumber(point.x, 50, halfX, 100 - halfX),
-      compassCenterY: clampNumber(point.y, 50, halfY, 100 - halfY),
-    });
+    if (markerId) {
+      return patchMarker(markerId, { x: clampNumber(point.x, 50, 2, 98), y: clampNumber(point.y, 50, 2, 98) });
+    }
+    return updateFloorPlan(buildCompassMovePatch(point, renderedCompassSize));
   };
 
   const handleStageClickForMarker = async (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!activeMarkerTool) return;
-    const point = stagePoint(e.clientX, e.clientY);
-    if (!point) return;
-    const { label } = FLOOR_MARKER_META.find((item) => item.kind === activeMarkerTool)!;
-    const nextMarker: FloorPlanMarker = {
-      id: createClientId('mk'), kind: activeMarkerTool, label,
-      x: clampNumber(point.x, 50, 3, 97),
-      y: clampNumber(point.y, 50, 3, 97),
-    };
+    const point = activeMarkerTool ? getStagePointPct(stageRef.current, e.clientX, e.clientY) : undefined;
+    if (!activeMarkerTool || !point) return;
+    const nextMarker = buildPlacedFloorMarker(activeMarkerTool, point.x, point.y);
     setActiveMarkerTool(null);
     let full = false;
     const saved = await onUpdateProfile((live) => {
@@ -125,22 +116,71 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
     if (saved) setMessage(full ? `户型图最多可添加 ${MAX_FLOOR_PLAN_MARKERS} 个标记，请先删除一个标记。` : '');
   };
 
+  const handleVectorChange = (nextPlan: FloorPlanVectorPlan) => {
+    void updateFloorPlan({ vectorPlan: nextPlan, showVectorLayer: true });
+  };
+
+  const handleApplyTemplate = (key: FloorPlanTemplateKey) => {
+    setSelectedVectorId(null);
+    setVectorTool(key === 'blank' ? 'drawRoom' : 'select');
+    const next = buildTemplateApplyResult(key, fp.topDirection);
+    void updateFloorPlan(next.patch);
+    setMessage(next.message);
+  };
+
+  const handleAlignTaiji = () => {
+    if (!geometryReport) return;
+    const next = buildAlignTaijiResult(geometryReport);
+    void updateFloorPlan(next.patch);
+    setMessage(next.message);
+  };
+
+  const handleSyncMarkers = () => {
+    if (!fp.vectorPlan) return;
+    const synced = buildVectorSyncMarkersResult(fp.vectorPlan);
+    void updateFloorPlan(synced.patch);
+    setMessage(synced.message);
+  };
+
+  const handleRunVision = async () => {
+    if (!imageUrl || isRecognizing) return;
+    setIsRecognizing(true);
+    setMessage('正在端侧加载并识别户型轮廓与门窗…');
+    try {
+      const result = await runFloorPlanVisionRecognition(imageUrl, profile, snapshot);
+      if (result.patch) {
+        setSelectedVectorId(null);
+        setVectorTool('select');
+        await updateFloorPlan(result.patch);
+      }
+      setMessage(result.message);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '端侧户型识别失败，请重试。');
+    } finally {
+      setIsRecognizing(false);
+    }
+  };
+
+  const handleClearOrRemove = async () => {
+    if (hasImage) return void (await removeImage());
+    setSelectedVectorId(null);
+    await updateFloorPlan({ vectorPlan: undefined });
+    setMessage('手绘户型已清空。');
+  };
+
   const handleExport = async () => {
     if (isExporting) return;
     const compassSvg = showCompassOverlay ? compassSvgRef.current : null;
-    const release = canGenerate && (!showCompassOverlay || compassSvg) ? leaseImage() : undefined;
-    if (!release) {
-      setMessage('请先确认图纸上方朝向。');
-      return;
-    }
+    const release = canGenerate && (!showCompassOverlay || compassSvg) ? (hasImage ? leaseImage() : () => {}) : undefined;
+    if (!release) return void setMessage('请先确认图纸上方朝向。');
     setIsExporting(true);
     try {
-      const compassSvgSnapshot = compassSvg?.cloneNode(true) as SVGSVGElement | undefined;
-      const { exportFloorPlanCanvas } = await import('./exportFloorPlanCanvas');
-      await exportFloorPlanCanvas({
-        imageUrl, profileName: profile.name, floorPlan: fp, compassSvg: compassSvgSnapshot ?? null,
-        compassRotation, markerReportMap, loadImage: loadHtmlImage,
+      const options = buildExportFloorPlanOptions({
+        hasImage, imageUrl, profileName: profile.name, floorPlan: fp,
+        compassSvg, compassRotation, markerReportMap, geometryReport,
       });
+      const { exportFloorPlanCanvas } = await import('./exportFloorPlanCanvas');
+      await exportFloorPlanCanvas(options);
       setMessage('带标注户型图已下载。');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '导出失败');
@@ -151,6 +191,7 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
   };
 
   const chooseFile = () => fileInputRef.current?.click();
+
   return <div className="grid gap-3">
     <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp" hidden
       onChange={(event) => {
@@ -159,9 +200,15 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
         if (file) void acceptFile(file);
       }} />
 
-    {!hasImage ? <FloorPlanUpload onChoose={chooseFile} onFile={acceptFile} /> : <Card className="grid gap-3 p-3.5 text-xs">
-      <FloorPlanToolbar direction={fp.topDirection} onChoose={chooseFile} onRemove={removeImage}
+    {!hasStage ? <FloorPlanUpload onChoose={chooseFile} onFile={acceptFile} onStartSketch={handleApplyTemplate} /> : <Card className="grid gap-3 p-3.5 text-xs">
+      <FloorPlanToolbar direction={fp.topDirection} hasImage={hasImage} onChoose={chooseFile} onRemove={handleClearOrRemove}
         onDirection={(topDirection) => updateFloorPlan({ topDirection })} />
+      <FloorPlanSketchToolbar hasImage={hasImage} recognizing={isRecognizing} vectorPlan={fp.vectorPlan}
+        tool={vectorTool} selectedId={selectedVectorId} taijiAligned={geometryReport?.taijiAligned ?? true}
+        residents={profile.residents} onRunVision={() => void handleRunVision()} onApplyTemplate={handleApplyTemplate}
+        onChangePlan={handleVectorChange} onSelectId={setSelectedVectorId} onAlignTaiji={handleAlignTaiji}
+        onSyncMarkers={handleSyncMarkers}
+        onToolChange={(nextTool) => { setVectorTool(nextTool); if (nextTool !== 'select') setActiveMarkerTool(null); }} />
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="flex items-center gap-1 font-bold text-muted-foreground">
           <MapPin className="size-3.5" /> 标出房间：
@@ -169,33 +216,37 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
         {FLOOR_MARKER_META.map(({ kind, label }) => {
           const active = activeMarkerTool === kind;
           return <button key={kind} type="button" className={cn(profileChip, active && 'is-active')}
-            onClick={() => setActiveMarkerTool(active ? null : kind)}>
+            onClick={() => {
+              const next = active ? null : kind;
+              setActiveMarkerTool(next);
+              if (next) setVectorTool('select');
+            }}>
             <span>{active ? `点图放置「${label}」` : `+ ${label}`}</span>
           </button>;
         })}
       </div>
       <div ref={stageRef} onClick={handleStageClickForMarker}
         className={cn(
-          'fs-floor-stage relative w-full touch-none overflow-hidden rounded-[12px] border border-border bg-muted',
+          'fs-floor-stage relative mx-auto min-h-[260px] max-h-[58dvh] w-full touch-none overflow-hidden rounded-[12px] border border-border bg-muted',
+          !hasImage && 'bg-[#faf8f4]',
           activeMarkerTool && 'cursor-crosshair ring-2 ring-primary',
-        )} style={{ aspectRatio: `${fp.imageWidth} / ${fp.imageHeight}` }}>
-        <img src={imageUrl} alt="户型图" draggable={false}
-          className="pointer-events-none block h-full w-full select-none object-contain" />
+        )} style={buildFloorPlanStageStyle(hasImage, fp)}>
+        {hasImage ? <img src={imageUrl} alt="户型图" draggable={false}
+          className="pointer-events-none block h-full w-full select-none object-contain" /> : null}
+        {fp.vectorPlan && fp.showVectorLayer !== false && (
+          <FloorPlanVectorLayer plan={fp.vectorPlan} geometry={geometryReport} tool={vectorTool}
+            selectedId={selectedVectorId} disabled={Boolean(activeMarkerTool)} onSelectId={setSelectedVectorId}
+            onChangePlan={handleVectorChange} onToolDone={() => setVectorTool('select')} />
+        )}
         {fp.showNineGrid && <FloorPlanGrid />}
         {showCompassOverlay ? <CompassOverlaySvg ref={compassSvgRef} layers={fp} palaceByDir={palaceByDir}
-          {...floorPlanPointerHandlers<SVGSVGElement>(dragging, null, movePin, Boolean(activeMarkerTool))}
+          {...floorPlanPointerHandlers<SVGSVGElement>(dragging, null, movePin, Boolean(activeMarkerTool) || vectorTool !== 'select')}
           className={cn(
             'absolute z-10 select-none touch-none',
-            activeMarkerTool
+            activeMarkerTool || vectorTool !== 'select'
               ? 'pointer-events-none' : 'cursor-grab active:cursor-grabbing',
           )}
-          style={{
-            left: `${fp.compassCenterX}%`,
-            top: `${fp.compassCenterY}%`,
-            width: `${renderedCompassSize}px`,
-            opacity: fp.compassOpacity / 100,
-            transform: `translate(-50%, -50%) rotate(${compassRotation}deg)`,
-          }} /> : null}
+          style={buildCompassOverlayStyle(fp, renderedCompassSize, compassRotation)} /> : null}
         {fp.showMarkers && fp.markers.map((marker) => {
           const report = markerReportMap.get(marker.id);
           const tone = report?.status === '宜' ? 'is-good' : report?.status === '慎' ? 'is-warn' : 'is-flat';
@@ -210,6 +261,16 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
       </div>
       <FloorPlanCalibration plan={fp} open={showProOptions} onToggle={() => setShowProOptions((open) => !open)} onChange={updateFloorPlan} />
     </Card>}
+    {geometryReport && (
+      <FloorPlanGeometryPanel
+        report={geometryReport}
+        onAlignTaiji={handleAlignTaiji}
+        onSelectRoom={(id) => {
+          setVectorTool('select');
+          setSelectedVectorId(id);
+        }}
+      />
+    )}
     {markerReports.length > 0 && <Card className="grid gap-2 p-3.5 text-xs">
       <strong className="text-foreground">已标出房间的建议</strong>
       {markerReports.map(({ marker, status, direction, mountain, summary }) => <div key={marker.id} className="flex justify-between gap-2 rounded-lg border border-border bg-muted p-2.5">

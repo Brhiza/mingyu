@@ -82,9 +82,9 @@ test('P1 #5 & P2 #18: 剥离古籍时完整保留分页【范围边界】并同�
     { ...webExamples.bazi, prompt: { includeClassics: true }, currentTime: FIXED_NOW },
     { promptGuidance: { enableContract: true, replyStyle: 'deep' } },
   );
-  assert.match(baziDeep.prompt.text, /与原典\/释义（明确标注待核项，未附原文不补造）/);
+  assert.match(baziDeep.prompt.text, /与原典\/释义（未附原文不补造）/);
   const baziDeepDistilled = distillPromptForUser(baziDeep.prompt.text, { includeClassics: false });
-  assert.doesNotMatch(baziDeepDistilled, /与原典\/释义（明确标注待核项/);
+  assert.doesNotMatch(baziDeepDistilled, /与原典\/释义（未附原文不补造）/);
   assert.match(baziDeepDistilled, /与推演逻辑（未附古籍不补造）/);
 });
 
@@ -141,14 +141,14 @@ test('P1 #7: 范围占卜/皇极范围/姓名出生范围在 uncertainTime=true 
 
   for (const [method, payload] of rangeCalls) {
     const res = await calculate(method, { ...payload, currentTime: FIXED_NOW }, { promptGuidance: GUIDANCE });
-    assert.match(res.prompt.text, /多分支时间范围：严禁私自选定某一分支/, `${method} range 应输出多分支防选盘约束`);
+    assert.match(res.prompt.text, /严禁私自选定单一分支/, `${method} range 应输出多分支防选盘约束`);
   }
 
   const br = { start: '2024-06-15T06:00:00+08:00', end: '2024-06-15T07:30:00+08:00' };
   const cn = await calculate('chinese-name', { fullName: '李知远', birthRange: br, question: '分析名字', currentTime: FIXED_NOW }, { promptGuidance: GUIDANCE });
-  assert.match(cn.prompt.text, /多候选出生时段与起名实用：出生时段未定时严禁私自选定单一八字候选/);
+  assert.match(cn.prompt.text, /多候选起名：出生时段未定不私选八字/);
   const cng = await calculate('chinese-naming', { surname: '李', birthRange: br, limit: 3, question: '起名建议', currentTime: FIXED_NOW }, { promptGuidance: GUIDANCE });
-  assert.match(cng.prompt.text, /多候选出生时段与起名实用：出生时段未定时严禁私自选定单一八字候选/);
+  assert.match(cng.prompt.text, /多候选起名：出生时段未定不私选八字/);
 });
 
 test('P1 #8: 非推运术数不输出“缺时间推演数据时直说需补”', async () => {
@@ -171,24 +171,18 @@ test('P1 #8: 非推运术数不输出“缺时间推演数据时直说需补”'
   }
 });
 
-test('P1 #9: 【顶部任务锚点】按术数区分农历正月初一 / 大寒 / 立春 / 公历年份，且 system 同步完整', () => {
+test('P1 #9: 彻底移除【顶部任务锚点】与时间基准废料且 system 同步完整', () => {
   const longBody = `${'【盘面】\n示例盘面内容。\n\n'.repeat(120)}【问题】\n如何看待今年？`;
 
-  const zw = applyPromptGuidance('ziwei', { text: longBody }, '如何看待今年？', { enableContract: true, topTaskAnchor: true }, '2024-02-05T04:00:00Z');
-  assert.match(zw.text, /农历正月初一前仍属癸卯年/);
-  assert.doesNotMatch(zw.text, /立春前仍属/);
+  for (const method of ['ziwei', 'wuyun-liuqi', 'bazi', 'astrolabe'] as const) {
+    const out = applyPromptGuidance(method, { text: longBody }, '如何看待今年？', { enableContract: true });
+    assert.doesNotMatch(out.text, /【顶部任务锚点】|（时间基准：/);
+  }
 
-  const wy = applyPromptGuidance('wuyun-liuqi', { text: longBody }, '如何看待今年？', { enableContract: true, topTaskAnchor: true }, '2026-06-15T04:00:00Z');
-  assert.match(wy.text, /大寒前仍属乙巳年/);
-
-  const bz = applyPromptGuidance('bazi', { text: longBody }, '如何看待今年？', { enableContract: true, topTaskAnchor: true }, '2026-06-15T04:00:00Z');
-  assert.match(bz.text, /立春前仍属乙巳年/);
-
-  const astro = applyPromptGuidance('astrolabe', { text: longBody }, '如何看待今年？', { enableContract: true, topTaskAnchor: true }, '2026-06-15T04:00:00Z');
-  assert.match(astro.text, /（时间基准：2026年，次年为2027年）/);
-  assert.doesNotMatch(astro.text, /立春前仍属/);
+  const astro = applyPromptGuidance('astrolabe', { text: longBody }, '如何看待今年？', { enableContract: true });
   const splitAstro = splitPromptIntoSystemAndUser(astro.text);
-  assert.match(splitAstro.system ?? '', /（时间基准：2026年，次年为2027年）/);
+  assert.match(splitAstro.system ?? '', /【解读与交付契约】/);
+  assert.doesNotMatch(splitAstro.system ?? '', /（时间基准：/);
 });
 
 test('P1 #10 & P1 #14: almanac 契约仅含择日文案；instant bazi-ziwei 准确识别且不提“同确切出生时刻”', async () => {
@@ -200,7 +194,7 @@ test('P1 #10 & P1 #14: almanac 契约仅含择日文案；instant bazi-ziwei 准
   assert.equal(resolveInstantKind('', { instantType: 'both' }), 'mixed');
   const inst = await calculate('instant', { type: 'bazi-ziwei', question: '这件事近期如何？', currentTime: FIXED_NOW }, { promptGuidance: GUIDANCE });
   assert.doesNotMatch(inst.prompt.text, /同确切出生时刻/);
-  assert.match(inst.prompt.text, /即时多体系证据边界/);
+  assert.match(inst.prompt.text, /即时多体系：按已算即时体系分述/);
   assert.match(inst.prompt.text, /无法比较\/依据不足/);
 });
 
@@ -261,7 +255,7 @@ test('Browser E2E 收口回归: 紫微精简头部无“，；”且日/月/年�
   );
   const distilled = distillPromptForUser(zw.prompt.text, { includeClassics: false, mode: 'user' });
   assert.doesNotMatch(distilled, /，；/);
-  assert.match(distilled, /；出生时间：2023-04-05 12:00:00/);
+  assert.match(distilled, /；出生时间：2023-04-05 12:00:00|出生 2023-04-05 12:00:00/);
 
   for (const [scope, expectedHost] of [['day', '日干/值符/值使'], ['month', '月干/值符/值使'], ['year', '年干/值符/值使']] as const) {
     const qm = await calculate(
@@ -286,8 +280,8 @@ test('AI Studio 实测提示词工程收口: 去离线校验/去双标点/日家
     question: '合作何时成？',
     currentTime: FIXED_NOW,
   }, { promptGuidance: GUIDANCE });
-  assert.doesNotMatch(qimenDay.prompt.text, /四柱互动[^。\n]*时柱/);
-  assert.match(qimenDay.prompt.text, /四柱互动：/);
+  assert.doesNotMatch(qimenDay.prompt.text, /四柱(?:互动)?[^。\n]*时柱/);
+  assert.match(qimenDay.prompt.text, /四柱：/);
   assert.doesNotMatch(qimenDay.prompt.text, /新月（新月）/);
   const qimenUser = distillPromptForUser(qimenDay.prompt.text, { includeClassics: false, mode: 'user' });
   assert.doesNotMatch(qimenUser, /。；|。、|；；|【反证\/制衡】/);
@@ -328,7 +322,7 @@ test('Round 2 48 项提示词工程收口: 去瞬时与提示词时间/起卦转
     const res = await calculate(method, { ...webExamples[method], currentTime: FIXED_NOW }, { promptGuidance: GUIDANCE });
     const user = distillPromptForUser(res.prompt.text, { includeClassics: false, mode: 'user' });
     assert.doesNotMatch(user, /T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/, `${method} user 应清净本地时间`);
-    if (method === 'liuyao' || method === 'meihua') assert.match(user, /北京时间 2026-06-15 12:00:00/);
+    if (method === 'liuyao' || method === 'meihua') assert.match(user, /起卦：2026-06-15 12:00:00（北京时间）/);
   }
 
   for (const method of ['bazi-synastry', 'bazi-ziwei'] as const) {

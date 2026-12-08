@@ -448,12 +448,16 @@ test('stopping a real single-chart follow-up exports the submitted question, par
   assert.equal([...md.matchAll(/^## 核心盘面解读$/gm)].length, 1);
   assert.match(md, /## 追问 1\n\n下一步职业选择？/);
   assert.match(md, /## 追问回复 1\n\n- 状态：已停止[\s\S]*已收到的追问残答/);
-  assert.equal(loadStoredSingleReadings()[0]?.messages.length, 1);
+  const savedAfterStop = loadStoredSingleReadings()[0]?.messages ?? [];
+  assert.equal(savedAfterStop.length, 3);
+  assert.equal(savedAfterStop[2]?.content, '已收到的追问残答');
+  assert.equal(savedAfterStop[2]?.status, 'stopped');
 
   reading.start();
   reading.stop();
   reading.export();
   const restarted = await downloaded!.text();
+  assert.equal(loadStoredSingleReadings()[0]?.messages.length, 3);
   assert.equal(loadStoredSingleReadings()[0]?.messages[0]?.content, '整体解读正文');
   assert.match(restarted, /## 重新解读\n\n- 状态：已停止/);
 });

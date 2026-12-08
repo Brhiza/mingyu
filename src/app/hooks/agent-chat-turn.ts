@@ -3,7 +3,7 @@ import { createClientId } from '../../lib/client-id';
 import { createStreamFrame } from '../../lib/stream-frame';
 import { toast } from '../../components/ui/toast';
 import { readStoredPersonalCaseAvailability, type PersonalCase } from '../../web/workspace/cases-store';
-import { readStoredAgentSessions, readAttachmentVersion, mergeCompletedAgentTurn, type AgentChatSession, type AgentChatMessage } from '../../web/web-agent-storage';
+import { commitAgentSessions, readStoredAgentSessions, readAttachmentVersion, mergeCompletedAgentTurn, type AgentChatSession, type AgentChatMessage } from '../../web/web-agent-storage';
 import type { RunAgentTurnCallbacks } from '../../web/web-agent';
 import type { readWebAiConfig } from '../../web/web-ai';
 
@@ -117,6 +117,35 @@ export async function sendAgentMessage(text: string, {
     const content = visible && { content: visible.content, reasoning: visible.reasoning, toolTraces: visible.toolTraces };
     return updateAssistant(session, { ...content, status, errorMessage }, new Date().toISOString());
   }
+  let lastCheckpointAt = 0;
+  let lastCheckpointSig = '';
+  const flushStreamingCheckpoint = (force: boolean) => {
+    if (!latest || abortController.signal.aborted || turnRevoked) return;
+    if (!latest.content.trim() && !latest.reasoning?.trim() && latest.toolTraces.length === 0) return;
+    const sig = `${latest.content.length}:${latest.reasoning?.length ?? 0}:${latest.toolTraces.length}`;
+    if (sig === lastCheckpointSig) return;
+    const now = Date.now();
+    if (!force && now - lastCheckpointAt < 3000) return;
+    lastCheckpointSig = sig;
+    lastCheckpointAt = now;
+    const snapshot = latest;
+    commitAgentSessions((current) => current.map((session) => {
+      if (session.id !== sessionId) return session;
+      const target = session.messages.find((message) => message.id === assistantMsgId);
+      if (!target || target.status !== 'streaming') return session;
+      return updateAssistant(session, {
+        content: snapshot.content,
+        reasoning: snapshot.reasoning,
+        toolTraces: snapshot.toolTraces,
+      }, new Date().toISOString());
+    }));
+  };
+  const handlePageHide = () => flushStreamingCheckpoint(true);
+  const handleVisibility = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      flushStreamingCheckpoint(true);
+    }
+  };
   const frame = createStreamFrame(() => {
     abortIfRevoked();
     if (abortController.signal.aborted || !latest) return;
@@ -181,6 +210,11 @@ export async function sendAgentMessage(text: string, {
     }
     abortIfRevoked();
     abortController.signal.throwIfAborted();
+    lastCheckpointAt = Date.now();
+    const canListenWindow = typeof window !== 'undefined' && typeof window.addEventListener === 'function';
+    const canListenDocument = typeof document !== 'undefined' && typeof document.addEventListener === 'function';
+    if (canListenWindow) window.addEventListener('pagehide', handlePageHide);
+    if (canListenDocument) document.addEventListener('visibilitychange', handleVisibility);
     const res = await runAgentTurn({
       config,
       userText: trimmed,
@@ -196,6 +230,7 @@ export async function sendAgentMessage(text: string, {
           if (abortController.signal.aborted) return;
           latest = patch.statusText ? patch : { ...patch, statusText: latest?.statusText };
           frame.schedule();
+          flushStreamingCheckpoint(false);
         },
       },
     });
@@ -241,6 +276,12 @@ export async function sendAgentMessage(text: string, {
     }
   } finally {
     frame.cancel();
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('pagehide', handlePageHide);
+    }
+    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('visibilitychange', handleVisibility);
+    }
     abortController.signal.removeEventListener('abort', frame.cancel);
     if (agentAbortRef.current === abortController) clearActiveTurn(true);
   }

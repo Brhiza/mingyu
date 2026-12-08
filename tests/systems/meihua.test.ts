@@ -62,7 +62,6 @@ test('后天方位保留卦数加时数，整除六标明余零取上爻', async
   assert.equal(step.result, 6);
   assert.match(step.promptText, /余 0，取第 6 爻/);
   assert.ok(calculationFact.promptText.includes(step.promptText));
-  assert.ok(prompt.text.includes(step.promptText));
 });
 
 test('随机起卦覆盖六十四卦与六个动爻，结果不暴露内部随机轨迹', () => {

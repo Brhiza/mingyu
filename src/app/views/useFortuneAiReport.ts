@@ -156,8 +156,11 @@ export function useFortuneAiReport({
     void runAiStream(messages, visible);
   }
 
-  const handleGenerateAiReport = () => {
-    if (effectivePromptText && !aiStreaming) sendReportQuestion('请结合当前运势盘面做一次整体解读');
+  const handleGenerateAiReport = (customQuestion?: string) => {
+    const trimmed = typeof customQuestion === 'string' ? customQuestion.trim() : '';
+    if (effectivePromptText && !aiStreaming) {
+      sendReportQuestion(trimmed || '请结合当前运势盘面做一次整体解读');
+    }
   };
   const handleSendFollowup = () => {
     const question = followupDraft.trim();

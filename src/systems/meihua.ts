@@ -135,7 +135,7 @@ export function buildMeihuaPatternRelations(data: MeihuaData): string {
   return [stageLine, partyLine, seasonLine].join('\n');
 }
 
-async function buildPrompt(data: MeihuaData, evidence: Evidence, question: string, options: Options, now: string, context?: RuntimeContext) {
+async function buildPrompt(data: MeihuaData, evidence: Evidence, question: string, options: Options, _now: string, context?: RuntimeContext) {
   const selection = resolvePromptSelection('meihua', options);
   const schools = formatSchoolGuidance(options?.schools, reference.schools, {
     multiNote: tables.promptText.multiSchool,
@@ -215,22 +215,30 @@ async function buildPrompt(data: MeihuaData, evidence: Evidence, question: strin
       )
     : '';
   const { timeContext } = data;
-  const timeStandardNote = timeContext
-    ? `真太阳时（经度 ${timeContext.longitude}°，总修正 ${timeContext.totalCorrectionMinutes.toFixed(1)} 分钟）；`
-    : '';
+  const clockStr = new Date(data.timestamp + 480 * 60_000).toISOString().slice(0, 19).replace('T', ' ');
+  const timeStandardNote = timeContext ? `真太阳时(经度${timeContext.longitude}°)` : '北京时间';
   const digestLines = buildMethodSituationDigest('meihua', { ...data, evidenceAnalysis: evidence }, question);
   const discrepancy = beijingLunarDateDiscrepancy(data.timestamp);
+  const calcSource = [
+    `起卦：${data.calculation.method}${data.calculation.number !== undefined ? `(${data.calculation.number})` : ''}`,
+    data.calculation.soundCount !== undefined ? `声数${data.calculation.soundCount}` : '',
+    data.calculation.characterText ? `文字「${data.calculation.characterText}」` : '',
+  ].filter(Boolean).join('；');
+  const patternRelations = buildMeihuaPatternRelations(data)
+    .split('\n')
+    .filter((line) => !line.startsWith('- 三阶段体用轨迹：'));
+  const timingLines = [...new Set([
+    ...evidence.timingFacts.map((item) => item.promptText),
+    ...evidence.candidateTriggers.map((item) => item.condition),
+  ])];
   const sections = [
-    formatSections([{ title: '传统依据', lines: [tables.promptText.basis] }]),
     formatSections([{ title: '局势要点', lines: digestLines }]),
-    `【时间】\n起卦：${new Date(data.timestamp).toISOString()}；${timeStandardNote}提示词时间：${now}；干支：${Object.values(data.ganzhi).join(' ')}。`,
+    `【时间】\n起卦：${clockStr}（${timeStandardNote}）；干支：${Object.values(data.ganzhi).join(' ')}`,
     discrepancy ? `【历法差异】\n${discrepancy}` : '',
-    `【取数与卦象】\n${evidence.calculationFact.promptText}\n${evidence.hexagramStructureFacts.map((item) => item.promptText).join('；')}\n逐爻：${evidence.yaoStructureFacts.map((item) => item.promptText).join('；')}`,
-    `【体用与阶段】\n${evidence.stages.map((item) => item.promptText).join('\n')}\n演变：${evidence.transitionFacts.map((item) => item.promptText).join('；')}\n${buildMeihuaExtendedImagery(data)}`,
-    `【体用阶段演变与制衡关系】\n${buildMeihuaPatternRelations(data)}`,
+    `【取数与卦象】\n${calcSource}\n${evidence.hexagramStructureFacts.map((item) => item.promptText).join('；')}\n逐爻：${evidence.yaoStructureFacts.map((item) => item.promptText).join('；')}`,
+    `【体用与阶段】\n${evidence.stages.map((item) => item.promptText).join('\n')}\n演变：${evidence.transitionFacts.map((item) => item.promptText).join('；')}\n${patternRelations.join('\n')}\n${buildMeihuaExtendedImagery(data)}`,
     evidence.counterEvidenceFacts.length ? `【反证】\n${evidence.counterEvidenceFacts.map((item) => item.promptText).join('；')}` : '',
-    ['【候选应期触发】', ...evidence.candidateTriggers.map((item) => item.condition), evidence.timingBoundary].join('\n'),
-    evidence.timingFacts.length ? `【应期条件】\n${evidence.timingFacts.map((item) => item.promptText).join('；')}` : '',
+    timingLines.length ? `【应期条件】\n${timingLines.join('；')}` : '',
     options?.includeClassics && evidence.traditionalFacts.length ? `【卦爻辞辅助资料】\n${evidence.traditionalFacts.map((item) => `${item.promptText}${item.originalText && !item.promptText.includes(item.originalText) ? `；原文：${item.originalText}` : ''}`).join('；')}` : '',
     selection ? `【解读选择】\n${selection.section}` : '',
     schools,
@@ -238,7 +246,7 @@ async function buildPrompt(data: MeihuaData, evidence: Evidence, question: strin
     classics,
     zhouyi ? `【周易彖象资料】\n${zhouyi}` : '',
     classicExcerpts,
-    formatSections([{ title: '任务', lines: [tables.promptText.task, selection?.task] }]),
+    selection?.task ? `【任务】\n${selection.task}` : '',
     `【问题】\n${question}`,
   ].filter(Boolean);
   const user = sections.join('\n\n');

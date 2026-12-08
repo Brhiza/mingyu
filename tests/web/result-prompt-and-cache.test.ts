@@ -10,6 +10,7 @@ import {
   resolveResultQuestion, transformResultPrompt,
 } from '../../src/app/components/result/result-prompt';
 import { createResultState } from '../../src/app/components/result/result-state';
+import { resolveInitialPromptTier } from '../../src/prompt/prompt-tiers';
 import { DEFAULT_SUPPLEMENTARY_VALUES } from '../../src/web/workspace/supplementary-info';
 
 test('result cache keys partition fortune charts by the selected timing mode', () => {
@@ -56,6 +57,7 @@ test('prompt transformations inject a framework once and construct reprompt opti
   assert.match(framed, /【指定解读框架：/);
   assert.equal(transformResultPrompt(framed, 'bazi', state).match(/【指定解读框架：/g)?.length, 1);
   assert.doesNotMatch(transformResultPrompt(raw, 'bazi', { ...state, promptDensityTier: 'brief' }), /【指定解读框架：/);
+  assert.doesNotMatch(transformResultPrompt(raw, 'bazi', { ...state, promptDensityTier: 'deep' }), /【指定解读框架：/);
 
   const promptOptions = buildRepromptOptions('liuyao', '工作跳槽是否顺利？', DEFAULT_SUPPLEMENTARY_VALUES, true, { custom: 1 });
   assert.deepEqual(promptOptions, { custom: 1, includeClassics: true, liuyaoTemplate: 'shiye' });
@@ -82,4 +84,12 @@ test('personal suyao prompt transformation routes directly without astrolabe-syn
     promptDensityTier: 'standard',
   });
   assert.doesNotMatch(suyaoPrompt, /双人合盘关系/);
+});
+
+test('builtin AI mode defaults standard preset to brief without overriding explicit user presets', () => {
+  assert.equal(resolveInitialPromptTier({ preset: 'standard', defaultTier: 'standard' }, true, true), 'brief');
+  assert.equal(resolveInitialPromptTier({ preset: 'standard', defaultTier: 'standard' }, true, false), 'standard');
+  assert.equal(resolveInitialPromptTier({ preset: 'classics', defaultTier: 'deep' }, true, true), 'deep');
+  assert.equal(resolveInitialPromptTier({ preset: 'classics', defaultTier: 'deep' }, false, true), 'standard');
+  assert.equal(resolveInitialPromptTier({ preset: 'custom', defaultTier: 'standard' }, true, true), 'standard');
 });

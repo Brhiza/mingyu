@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { qizhengStarName } from '../../../../systems/qizheng/tradition';
-import { BoardDetailBar, BoardModalTrigger, TermChipsBar } from '../shared/BoardPrimitives';
-import { BoardHeader, BoardMetaGrid, BoardSection, BoardShell } from '../shared/BoardShell';
+import { BoardDetailBar, BoardModalTrigger } from '../shared/BoardPrimitives';
+import { BoardDensityToggle, useBoardDensity } from '../shared/board-density';
+import { BoardHeader, BoardSection, BoardShell } from '../shared/BoardShell';
 import { BoardClassicsTrigger } from '../shared/ClassicsCard';
 import { BadgeList } from '../shared/BoardLayout';
 import { asNumber, asString, formatPersonalBoardTitle, strings, type BoardComponentProps } from '../shared/types';
@@ -10,7 +11,11 @@ import { readTypedAstroBoardData } from './board-utils';
 import { QizhengFortune } from './QizhengFortune';
 import { getRoles, QizhengWheel, starPosition, starRole, starSignIndex, type QizhengSelection } from './QizhengWheel';
 
-export function QizhengBoard({ method, data, result, personName }: BoardComponentProps) {
+export function QizhengBoard({ method, data, result, personName, showDensityToggle = true }: BoardComponentProps & {
+  showDensityToggle?: boolean;
+}) {
+  const [density] = useBoardDensity();
+  const simple = density === 'simple';
   const [selection, setSelection] = useState<QizhengSelection>(null);
   const chart = readTypedAstroBoardData<'qizheng'>({ method, data, result });
   const stars = Array.isArray(chart?.stars) ? chart.stars : [];
@@ -54,7 +59,8 @@ export function QizhengBoard({ method, data, result, personName }: BoardComponen
   ];
 
   return <BoardShell ariaLabel="七政四余星盘" className="qizheng-board-shell">
-    <BoardHeader title={formatPersonalBoardTitle('七政四余星盘', personName, '七政四余')} subtitle={asString(enNan?.sectSummary)} badges={[
+    <BoardHeader title={formatPersonalBoardTitle('七政四余星盘', personName, '七政四余')} subtitle={asString(enNan?.sectSummary)}
+      action={showDensityToggle ? <BoardDensityToggle /> : undefined} badges={[
       { text: asString(enNan?.sect) ?? '' },
       { text: mingZhu ? `命主 ${mingZhu}` : '', tone: 'accent' },
       { text: mingBranch ? `命宫 ${mingBranch}` : '', tone: 'good' },
@@ -77,8 +83,8 @@ export function QizhengBoard({ method, data, result, personName }: BoardComponen
           ['恩难', ({ role }) => role ? `${role.label}星` : '—'],
         ]} />
     </div>
-    <QizhengFortune chart={chart} twelvePalaces={palaces} />
-    {([
+    <QizhengFortune chart={chart} twelvePalaces={palaces} simple={simple} />
+    {!simple && ([
       ['古典格局', patterns.map((r) => ({ text: asString(r.name),
         className: r.category === 'malefic' ? 'wb-badge-warn' : 'wb-badge-good', title: strings(r.evidence).join('；') }))],
       ['十干化曜', transforms.map((r) => ({
@@ -89,15 +95,6 @@ export function QizhengBoard({ method, data, result, personName }: BoardComponen
       ['命身宫神煞', mingShenStars.map((r) => ({ text: `${asString(r.name)}${asString(r.value)}` }))],
     ] as const).map(([label, tags]) => !!tags.length &&
       <BadgeList key={label} role="group" aria-label={label} tags={tags} />)}
-    {(enNan || mingDu) && (
-      <>
-        <BoardMetaGrid items={[
-          ['恩用仇难', roles.filter(({ names }) => names.size).map(({ label, names }) => `${label}：${[...names].join('、')}`).join(' · ') || '无'],
-          ['立命宿度', mingDu ? `${asString(mingDu.signBranch) ?? ''}宫 ${xiu ?? ''}宿${mingDegree ?? ''}°（度主 ${qizhengStarName(asString(mingDu.duZhu) ?? '') ?? asString(mingDu.duZhu) ?? ''}）` : undefined],
-        ]} />
-        <TermChipsBar category="七政宿曜" items={['恩用仇难', '命度', '身度', '洞微大限', '罗睺', '计都', '紫炁', '月孛']} />
-      </>
-    )}
     <BoardDetailBar>
       {shenshaStars.length + aspects.length > 0 && (
         <BoardModalTrigger label="神煞与天星相位" title="七政神煞与天星相位明细" badge={`${shenshaStars.length + aspects.length}项`}

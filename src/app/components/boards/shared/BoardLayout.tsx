@@ -31,6 +31,7 @@ export function KvGrid({ facts, className, rowClassName, labelClassName, valueCl
 interface TableColumn<T> {
   id: string;
   heading?: ReactNode;
+  headerClassName?: string;
   cell: (row: T, index: number) => ReactNode;
   className?: string | ((row: T) => string | undefined);
   rowHeader?: boolean;
@@ -48,7 +49,7 @@ export function DataTable<T>({ rows, columns, rowKey, rowClassName, caption, ...
       {caption}
       {columns.some(({ heading }) => heading !== undefined) && (
         <thead>
-          <tr>{columns.map(({ id, heading }) => <th key={id} scope="col">{heading}</th>)}</tr>
+          <tr>{columns.map(({ id, heading, headerClassName }) => <th key={id} scope="col" className={headerClassName}>{heading}</th>)}</tr>
         </thead>
       )}
       <tbody>

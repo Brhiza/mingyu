@@ -250,7 +250,6 @@ test('追问在参考时间变化后保留原占时、牌面和四化快照', as
     );
     const followup = await promptForSavedZiweiCards(saved, '最大的阻力是什么？', { schools: ['xingqing'] }, LATER);
     assert.ok(followup.text.includes(`占时：${divinationTime}`));
-    assert.ok(followup.text.includes(`【提示词参考时间】\n${LATER}`));
     assert.match(followup.text, /最大的阻力是什么？/);
     assert.match(followup.text, /星情主辅制化派/);
     assert.match(followup.text, siHuaStem ? /四化天干：甲（手动指定）/ : /四化天干：癸（北京时间占日干）/);

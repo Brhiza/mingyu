@@ -4,7 +4,7 @@ import * as React from 'react';
 import { warnDev } from '../../../lib/dev-log';
 import { createAsyncGeneration } from '../../../lib/async-generation';
 import type { Method } from '../../../method-meta';
-import { NON_CLASSICS_METHODS } from '../../../method-registry';
+import { supportsPromptClassicsTier } from '../../../prompt/prompt-tiers';
 import { applyGlobalRulesToPayload, GLOBAL_RULES_CHANGED_EVENT, GLOBAL_RULES_STORAGE_KEY, loadGlobalRules } from '../../../web/web-settings';
 import { preloadVisualBoardAssets } from '../boards/shared/board-registry';
 import { preloadCalculateEngine, runCalculateInBackground } from '../../../workers/calc-runner';
@@ -59,7 +59,7 @@ export function prepareLiveDivinationPayload(
   rules: Rules,
   tier?: PromptTier,
 ): Payload {
-  const allowClassics = tier !== undefined && !NON_CLASSICS_METHODS.has(method)
+  const allowClassics = tier !== undefined && supportsPromptClassicsTier(method)
     && !(method === 'huangji-jingshi' && asFields(payload.huangji).mode === 'reference');
   const withRules = applyGlobalRulesToPayload(method, payload, allowClassics, rules) as Payload;
   if (tier === undefined) return withRules;
@@ -92,7 +92,7 @@ export type UseLiveDivinationCalcOptions = PreviewOptions | ReadingOptions;
 
 export interface UseLiveDivinationCalcResult {
   result: unknown | null; rawPromptText: string; loading: boolean; updatingPrompt: boolean;
-  error: string | null; supportsClassics: boolean; boardSignature: string;
+  error: string | null; supportsClassics: boolean; boardSignature: string; recordId?: string;
   retry: () => void;
   saveHistoryNow: () => void;
 }
@@ -133,7 +133,7 @@ export function useLiveDivinationCalc(options: UseLiveDivinationCalcOptions): Us
   const boardPayloadKey = JSON.stringify(preview ? payload : boardRest);
   const questionFor = (value: string) => value.trim() || (typeof defaultQuestion === 'string' ? defaultQuestion : '');
   const effectiveQuestion = questionFor(debouncedQuestion);
-  const supportsClassics = !NON_CLASSICS_METHODS.has(method);
+  const supportsClassics = supportsPromptClassicsTier(method);
   const effectiveTier = !supportsClassics && promptTier === 'deep' ? 'standard' : promptTier;
   const boardSignature = `${method}:${JSON.stringify({ ...rules, prompt: undefined })}:${boardPayloadKey}${drawRevision ? `:${drawRevision}` : ''}`;
   const cacheKey = liveDivinationCacheKey(boardSignature, rules.prompt, effectiveTier, preview ? undefined : effectiveQuestion);
@@ -193,7 +193,7 @@ export function useLiveDivinationCalc(options: UseLiveDivinationCalcOptions): Us
 
   const retry = React.useCallback(() => setRetryCount((count) => count + 1), []);
   const current = currentLiveDivinationSnapshot(snapshot, boardSignature, `${currentKey}:${retryCount}`, enabled && !error);
-  const { saveNow: saveHistoryNow } = useAutoDivinationHistory({
+  const { saveNow: saveHistoryNow, recordId } = useAutoDivinationHistory({
     enabled: Boolean(current) && !preview && autoSaveMode !== 'off',
     method,
     boardSignature,
@@ -211,6 +211,7 @@ export function useLiveDivinationCalc(options: UseLiveDivinationCalcOptions): Us
     error,
     supportsClassics,
     boardSignature,
+    recordId,
     retry,
     saveHistoryNow,
   };

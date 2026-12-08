@@ -137,6 +137,7 @@ export async function restoreResultFromLocationAction(
     initialPayload: saved.initialPayload,
     initialResult: saved.initialResult,
     viewState: saved.viewState,
+    recordId: saved.recordId ?? record?.id,
     recordUpdatedAt: saved.recordUpdatedAt,
     compatibilityRelationship: record ? buildCompatibilityRestoreContext(record).compatibilityRelationship : undefined,
     ...publication,
@@ -170,6 +171,7 @@ export async function restoreResultFromLocationAction(
       const viewState = matchesSnapshot ? snapshot.viewState : undefined;
       await open({
         ...latestContext,
+        recordId: compatRec.id,
         ...(viewState ? { viewState: { ...viewState, relationship: latestContext.compatibilityRelationship } } : {}),
       }, {
         mode: 'compatibility',
@@ -198,7 +200,7 @@ export async function restoreResultFromLocationAction(
       const initialResult = await readSavedDivinationResult(divRec);
       if (!deps.isCurrent()) return;
       if (initialResult) {
-        await open({ mode, activeMethod: method, question: divRec.question, initialPayload: payload, initialResult }, {
+        await open({ mode, activeMethod: method, question: divRec.question, recordId: divRec.id, initialPayload: payload, initialResult }, {
           mode, recordId: divRec.id, featureId: parsed.featureId, domainHint: parsed.domainHint,
         });
         return;

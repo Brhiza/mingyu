@@ -109,7 +109,7 @@ type HomeResult = NonNullable<Parameters<HomeResultDeps['openResult']>[0]['initi
 
 async function calculateHomeCast(
   deps: HomeResultDeps, method: Method, payload: Record<string, unknown>, question: string,
-  details: HomeCastDetails, onSaved?: () => void,
+  details: HomeCastDetails, onSaved?: () => void, options?: { autoStartAi?: boolean },
 ) {
   const result = await runCalculateInBackground<HomeResult>(method, payload, { promptGuidance: loadGlobalRules().prompt });
   if (!deps.isCurrent()) return;
@@ -122,7 +122,8 @@ async function calculateHomeCast(
     featureId: method, method, domain: 'divination', resultRef: { mode: 'divination', recordId: record?.id },
   });
   await deps.openResult({
-    mode: 'divination', activeMethod: method, ...(question && { question }),
+    mode: 'divination', activeMethod: method, recordId: record?.id, ...(question && { question }),
+    ...(options?.autoStartAi && { autoStartAi: true }),
     initialPayload: payload, initialResult: result,
   });
 }
@@ -131,6 +132,7 @@ export async function launchInstantFromHomeAction(
   deps: HomeResultDeps & Pick<HomeExecutionDeps, 'homeInstantTimeStandard' | 'homeInstantPlace'>,
   customQuestion?: string,
   choice: 'bazi' | 'ziwei' | 'astrolabe' | 'qimen' | 'liuren' | 'qizheng' = 'bazi',
+  options?: { autoStartAi?: boolean },
 ): Promise<void> {
   if (!deps.isCurrent()) return;
   const question = customQuestion?.trim() ?? '';
@@ -139,7 +141,7 @@ export async function launchInstantFromHomeAction(
   const direct = method === 'qimen' || method === 'liuren';
   await calculateHomeCast(deps, direct ? method : 'instant', payload, question, {
     type: 'instant', timeStandard, ...(!direct && { instantType: choice as HomeCastDetails['instantType'] }),
-  });
+  }, undefined, options);
 }
 
 export async function quickExecuteHomeTileAction(
@@ -147,6 +149,7 @@ export async function quickExecuteHomeTileAction(
   itemId: string,
   customQuestion?: string,
   castNumbers?: number[],
+  options?: { autoStartAi?: boolean },
 ): Promise<void> {
   if (!deps.isCurrent()) return;
   const targetId = itemId === 'random-divination' ? pickRandomHomeCastId() : itemId;
@@ -154,7 +157,7 @@ export async function quickExecuteHomeTileAction(
 
   const instantChoice = instantCharts.get(targetId);
   if (instantChoice) {
-    await launchInstantFromHomeAction(deps, customQuestion, instantChoice);
+    await launchInstantFromHomeAction(deps, customQuestion, instantChoice, options);
     return;
   }
 
@@ -180,6 +183,7 @@ export async function quickExecuteHomeTileAction(
       mode: 'personal',
       activeMethod: targetId,
       person,
+      ...(options?.autoStartAi && { autoStartAi: true }),
     });
     return;
   }
@@ -199,7 +203,7 @@ export async function quickExecuteHomeTileAction(
   const raw = { question: userQ || '未指定具体问题', ...fields };
   const payload = applyGlobalRulesToPayload(targetId, raw, true) as Record<string, unknown>;
   await calculateHomeCast(deps, targetId, payload, userQ, { type: 'divination', caseId: null },
-    () => deps.setCurrentDivinationMethod(targetId));
+    () => deps.setCurrentDivinationMethod(targetId), options);
 }
 
 export type HomeExecuteCompatRelationship = SynastryRelationship;

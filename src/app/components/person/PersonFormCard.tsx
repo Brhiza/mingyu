@@ -126,7 +126,7 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
 
     return <section className={form.surfaceClasses}>
       <div className="workspace-ui-form-heading person-form-card-heading flex items-center justify-between gap-3 max-[679px]:mb-0.5">
-        <h2 className="m-0 text-[19px] leading-tight text-foreground">{sectionTitle || (role === 'partner' ? '命主二' : '出生资料')}</h2>
+        <h2 className="m-0 text-[15px] font-bold leading-snug text-foreground">{sectionTitle || (role === 'partner' ? '命主二' : '出生资料')}</h2>
         {showCasePickerButton && <Button {...button} className="workspace-ui-button is-secondary is-small" onClick={form.handleOpenPickerDialog}>
           <FolderOpen className="size-3.5 shrink-0" aria-hidden="true" />选择档案
         </Button>}
@@ -167,9 +167,9 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
                 </Button>
               }>
                 {!manualDateMode && <Button {...button} data-testid={`${role}-wheel-picker-trigger`}
-                  className="workspace-ui-control address-trigger" onClick={form.openBirthWheelPicker}>
-                  <span className="inline-flex items-center gap-1.5 truncate font-semibold text-foreground">
-                    <CalendarDays className="size-4 shrink-0 text-primary-strong" aria-hidden="true" />
+                  className="workspace-ui-control address-trigger text-[13px] font-normal" onClick={form.openBirthWheelPicker}>
+                  <span className="inline-flex items-center gap-1.5 truncate font-normal text-foreground">
+                    <CalendarDays className="size-3.5 shrink-0 text-primary-strong" aria-hidden="true" />
                     <span className="truncate">{form.mobileDateDisplay}</span>
                   </span>
                   <span className="address-trigger-arrow">选择</span>
@@ -187,7 +187,7 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
               <FormField label={form.birthTimeLabel} htmlFor={inputId('birth-time')}>
                 <TimeField id={inputId('birth-time')} title="选择精准出生时分"
                   ariaLabel={form.candidateMidpoint ? '候选区间中点（估算）' : '精准时分'}
-                  placeholder="选填精准时分（如 14:30）" clearable value={preciseTime} onChange={updateClock} />
+                  placeholder="如 14:30" clearable value={preciseTime} onChange={updateClock} />
                 {form.trueSolarHint && <div className={hintClass}>{form.trueSolarHint}</div>}
               </FormField>
             </div>
@@ -202,15 +202,17 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
               <FormField label="出生地（选填）" htmlFor={inputId('birth-place')} action={person.birthPlace && (
                 <Button {...button} className="cursor-pointer text-[11px] text-muted-foreground hover:text-foreground" onClick={clearPlace}>清除</Button>
               )}>
-                <Button {...button} id={inputId('birth-place')} className="workspace-ui-control address-trigger" onClick={form.handleOpenPlaceModal}>
-                  <span>{person.birthPlace || '选填（用于星盘 / 印占 / 人类图 / 真太阳时）'}</span>
+                <Button {...button} id={inputId('birth-place')} className="workspace-ui-control address-trigger text-[13px] font-normal" onClick={form.handleOpenPlaceModal}>
+                  <span className={person.birthPlace ? 'truncate text-foreground' : 'truncate text-subtle-foreground'}>
+                    {person.birthPlace || '选择城市'}
+                  </span>
                   <span className="address-trigger-arrow">{person.birthPlace ? '更换' : '选择'}</span>
                 </Button>
               </FormField>
             </div>
             {!form.forcePrecise && <div className="workspace-ui-form-row">
               <Checkbox id={inputId('true-solar-time')} checked={Boolean(person.useTrueSolarTime)}
-                label="真太阳时校正（需填时分与出生地）" onChange={(event) => toggleSolarTime(event.target.checked)} />
+                label="真太阳时校正" onChange={(event) => toggleSolarTime(event.target.checked)} />
             </div>}
             {rangeActions.filter(({ show }) => show).map(({ id, title, label, action }) => (
               <div key={id} className="workspace-ui-form-row person-unknown-time-row -mt-0.5">

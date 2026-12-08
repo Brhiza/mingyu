@@ -12,6 +12,7 @@ import {
   MUTAGEN_LABELS,
   PALACE_NAMES,
   STAR_BRIGHTNESS,
+  STAR_BRIGHTNESS_OVERRIDES,
   STEM_MUTAGENS_BY_SCHOOL,
   SUIQIAN_12_STARS_DEFAULT,
   SUIQIAN_12_STARS_ZHONGZHOU,
@@ -27,15 +28,18 @@ import {
   type SimpleSolarDate,
 } from './calendar';
 import type {
+  BrightnessSchool,
   DayDivideMode,
   EarthlyBranch,
   FiveElementsClass,
   GenderLabel,
   HeavenlyStem,
+  KuiYueMode,
   LeapMonthMode,
   Mutagen,
   MutagenTable,
   ScopeName,
+  ShangShiMode,
   StarType,
   TianmaMode,
   ZiweiAlgorithm,
@@ -54,10 +58,11 @@ function makeStar(
   yearStem?: HeavenlyStem,
   withMutagen = false,
   mutagenSchool: MutagenTable = 'default',
+  brightnessSchool: BrightnessSchool = 'default',
 ): ZiweiStar {
   const star: ZiweiStar = { name, type, scope };
   if (palaceIndex !== undefined) {
-    const brightness = getStarBrightness(name, palaceIndex);
+    const brightness = getStarBrightness(name, palaceIndex, brightnessSchool);
     if (brightness) star.brightness = brightness;
   }
   if (withMutagen && yearStem) {
@@ -67,10 +72,19 @@ function makeStar(
   return star;
 }
 
-export function getStarBrightness(starName: string, palaceIndex: number): string {
+export function getStarBrightness(
+  starName: string,
+  palaceIndex: number,
+  brightnessSchool: BrightnessSchool = 'default',
+): string {
+  const idx = fixIndex(palaceIndex);
+  if (brightnessSchool !== 'default') {
+    const override = STAR_BRIGHTNESS_OVERRIDES[brightnessSchool]?.[starName]?.[idx];
+    if (override !== undefined) return override;
+  }
   const table = STAR_BRIGHTNESS[starName];
   if (!table) return '';
-  return table[fixIndex(palaceIndex)] ?? '';
+  return table[idx] ?? '';
 }
 
 export function getMutagensByStem(stem: HeavenlyStem, mutagenSchool: MutagenTable = 'default'): string[] {
@@ -157,6 +171,7 @@ export function getMajorStars(params: {
   tianfuIndex: number;
   yearStem: HeavenlyStem;
   mutagenSchool?: MutagenTable;
+  brightnessSchool?: BrightnessSchool;
 }): ZiweiStar[][] {
   const stars = createEmptyStarBuckets();
   const groups = [
@@ -167,7 +182,7 @@ export function getMajorStars(params: {
     names.forEach((name, offset) => {
       if (!name) return;
       const index = fixIndex(start + direction * offset);
-      stars[index].push(makeStar(name, 'major', 'origin', index, params.yearStem, true, params.mutagenSchool));
+      stars[index].push(makeStar(name, 'major', 'origin', index, params.yearStem, true, params.mutagenSchool, params.brightnessSchool));
     });
   }
   return stars;
@@ -193,7 +208,13 @@ export function getLuYangTuoMaIndex(stem: HeavenlyStem, branch: EarthlyBranch) {
   };
 }
 
-export function getKuiYueIndex(stem: HeavenlyStem) {
+export function getKuiYueIndex(stem: HeavenlyStem, kuiYueMode: KuiYueMode = 'default') {
+  if (kuiYueMode === 'quanshu' && stem === '辛') {
+    return {
+      kuiIndex: earthlyBranchToPalaceIndex('寅'),
+      yueIndex: earthlyBranchToPalaceIndex('午'),
+    };
+  }
   const branches = kuiYueBranches[stem];
   if (branches) return { kuiIndex: earthlyBranchToPalaceIndex(branches[0]), yueIndex: earthlyBranchToPalaceIndex(branches[1]) };
   return undefined!;
@@ -245,6 +266,8 @@ export function getMinorStars(params: {
   yearStem: HeavenlyStem;
   yearBranch: EarthlyBranch;
   mutagenSchool?: MutagenTable;
+  brightnessSchool?: BrightnessSchool;
+  kuiYueMode?: KuiYueMode;
   tianmaMode?: TianmaMode;
 }): ZiweiStar[][] {
   const stars = createEmptyStarBuckets();
@@ -252,7 +275,7 @@ export function getMinorStars(params: {
   const monthIndex = fixLunarMonthIndex(params.solarDate, params.timeIndex, params.leapMonthMode);
   const { zuoIndex, youIndex } = getZuoYouIndex(monthIndex + 1);
   const { changIndex, quIndex } = getChangQuIndex(params.timeIndex);
-  const { kuiIndex, yueIndex } = getKuiYueIndex(params.yearStem);
+  const { kuiIndex, yueIndex } = getKuiYueIndex(params.yearStem, params.kuiYueMode);
   const { huoIndex, lingIndex } = getHuoLingIndex(params.yearBranch, params.timeIndex);
   const { kongIndex, jieIndex } = getKongJieIndex(params.timeIndex);
   const maBranch = params.tianmaMode === 'month' ? EARTHLY_BRANCHES[fixIndex(2 + monthIndex)] : params.yearBranch;
@@ -267,7 +290,7 @@ export function getMinorStars(params: {
   const placements = rules.minorStars as [keyof typeof indices, string, StarType, boolean?][];
   for (const [position, name, type, mutates] of placements) {
     const index = indices[position];
-    stars[index].push(makeStar(name, type, 'origin', index, params.yearStem, mutates, mutagenSchool));
+    stars[index].push(makeStar(name, type, 'origin', index, params.yearStem, mutates, mutagenSchool, params.brightnessSchool));
   }
   return stars;
 }
@@ -284,13 +307,20 @@ export function getNianjieIndex(yearBranch: EarthlyBranch): number {
   return branchAt(rules.nianjieBranches, EARTHLY_BRANCHES.indexOf(yearBranch));
 }
 
-export function getTianshiTianshangIndex(gender: GenderLabel, yearBranch: EarthlyBranch, soulIndex: number, algorithm: ZiweiAlgorithm) {
+export function getTianshiTianshangIndex(
+  gender: GenderLabel,
+  yearBranch: EarthlyBranch,
+  soulIndex: number,
+  algorithm: ZiweiAlgorithm,
+  shangShiMode: ShangShiMode = 'auto',
+) {
   const branchYinYang = EARTHLY_BRANCHES.indexOf(yearBranch) % 2; // 0 = 阳, 1 = 阴
   const genderYinYang = gender === '男' ? 0 : 1;
   const sameYinYang = branchYinYang === genderYinYang;
   let tianshangIndex = fixIndex(5 + soulIndex); // 仆役宫 (index 5 in PALACE_NAMES)
   let tianshiIndex = fixIndex(7 + soulIndex); // 疾厄宫 (index 7 in PALACE_NAMES)
-  if (algorithm === 'zhongzhou' && !sameYinYang) {
+  const swapForOppositePolarity = shangShiMode === 'zhongzhou' || (shangShiMode === 'auto' && algorithm === 'zhongzhou');
+  if (swapForOppositePolarity && !sameYinYang) {
     [tianshiIndex, tianshangIndex] = [tianshangIndex, tianshiIndex];
   }
   return { tianshangIndex, tianshiIndex };
@@ -342,6 +372,7 @@ export function getAdjectiveStars(params: {
   leapMonthMode: LeapMonthMode | boolean;
   gender: GenderLabel;
   algorithm: ZiweiAlgorithm;
+  shangShiMode?: ShangShiMode;
   soulIndex: number;
   bodyIndex: number;
   natalYearBranch: EarthlyBranch;
@@ -412,8 +443,10 @@ export function getAdjectiveStars(params: {
     }
   }
   place(rules.lateAdjectiveStars as AdjectiveRule[]);
-  if (!(gender === '中性' && algorithm === 'zhongzhou')) {
-    const { tianshiIndex, tianshangIndex } = getTianshiTianshangIndex(gender, yearBranch, soulIndex, algorithm);
+  const useZhongzhouShangShi = (params.shangShiMode ?? 'auto') === 'zhongzhou'
+    || ((params.shangShiMode ?? 'auto') === 'auto' && algorithm === 'zhongzhou');
+  if (!(gender === '中性' && useZhongzhouShangShi)) {
+    const { tianshiIndex, tianshangIndex } = getTianshiTianshangIndex(gender, yearBranch, soulIndex, algorithm, params.shangShiMode);
     add(tianshiIndex, '天使');
     add(tianshangIndex, '天伤');
   }
@@ -425,10 +458,11 @@ export function getHoroscopeStars(
   stem: HeavenlyStem,
   branch: EarthlyBranch,
   scope: Exclude<ScopeName, 'origin'>,
+  kuiYueMode: KuiYueMode = 'default',
 ): ZiweiStar[][] {
   const stars = createEmptyStarBuckets();
   const meta = HOROSCOPE_STAR_META[scope];
-  const { kuiIndex, yueIndex } = getKuiYueIndex(stem);
+  const { kuiIndex, yueIndex } = getKuiYueIndex(stem, kuiYueMode);
   const { changIndex, quIndex } = getChangQuIndexByStem(stem);
   const { luIndex, yangIndex, tuoIndex, maIndex } = getLuYangTuoMaIndex(stem, branch);
   const { hongluanIndex, tianxiIndex } = getLuanXiIndex(branch);

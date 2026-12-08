@@ -1,7 +1,6 @@
 import * as React from 'react';
 import {
   ChevronRight,
-  Dices,
   FolderOpen,
   LayoutGrid,
   Sun,
@@ -10,7 +9,6 @@ import {
 } from 'lucide-react';
 import type { PersonalCase } from '../../web/workspace/cases-store';
 import type { HomeFortunePreview } from '../hooks/useHomeFortunePreview';
-import { readWorkspacePreferences } from '../workspace-preferences';
 import { cn } from '../../lib/utils';
 import { AgentChatPanel, type AgentChatPanelProps } from './AgentChatPanel';
 
@@ -43,8 +41,8 @@ export function HomeFortuneBar({
         onPointerEnter={onPreload}
         onPointerDown={onPreload}
         onClick={onClick}
-        className={`mobile-home-fortune-strip hidden max-[679.01px]:flex max-[679.01px]:w-[calc(100%_-_20px)] max-[679.01px]:min-h-11.5
-          max-[679.01px]:mt-2 max-[679.01px]:mr-2.5 max-[679.01px]:mb-0 max-[679.01px]:ml-2.5 max-[679.01px]:[padding-block:7px]
+        className={`mobile-home-fortune-strip hidden max-[679.01px]:flex max-[679.01px]:w-[calc(100%_-_24px)] max-[679.01px]:min-h-11.5
+          max-[679.01px]:mt-2 max-[679.01px]:mx-3 max-[679.01px]:mb-0 max-[679.01px]:[padding-block:7px]
           max-[679.01px]:px-3 max-[679.01px]:rounded-[16px] max-[679.01px]:border max-[679.01px]:border-border
           max-[679.01px]:bg-[color-mix(in_srgb,_var(--surface-elevated-strong)_94%,_var(--accent-soft))]
           max-[679.01px]:shadow-[var(--shadow-sm)] max-[679.01px]:text-card-foreground
@@ -93,11 +91,12 @@ export function HomeFortuneBar({
       onClick={onClick}
       className={`home-desktop-fortune-bar group flex
         home-fortune-gradient
-        shadow-[0_2px_10px_rgba(24,_18,_32,_0.04)]
+        shadow-[var(--surface-highlight-inset),var(--shadow-card)]
         [transition:border-color_var(--motion-fast)_var(--ease-standard),_box-shadow_var(--motion-fast)_var(--ease-standard),_background-color_var(--motion-fast)_var(--ease-standard),_transform_var(--motion-fast)_var(--ease-standard)]
         min-h-[48px] w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-2xl border
-        border-[var(--border-soft)] px-4 py-2.5 text-left cursor-pointer transition-[border-color,background-color]
-        duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-[var(--accent)]`}
+        border-[var(--border-soft)] px-4 py-2.5 text-left cursor-pointer
+        hover:-translate-y-px hover:border-[var(--accent)] hover:shadow-[var(--surface-highlight-inset),var(--shadow-md)]
+        active:translate-y-0 active:scale-[0.995]`}
       aria-label={`查看${titleLabel}`}
     >
       <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent-strong)]">
@@ -162,36 +161,30 @@ export function HomePage({
   onOpenCasesDrawer,
   onOpenCustomShortcutTarget,
 }: HomePageProps) {
-  const desktopShortcuts = [
-    { label: '单人排盘', Icon: User, open: () => onOpenChartInput('single') },
-    { label: '双人合盘', Icon: Users, open: () => onOpenChartInput('compat') },
-    { label: '占卜起卦', Icon: Dices, open: () => onOpenCustomShortcutTarget(readWorkspacePreferences().defaultDivinationFeature) },
-    { label: '工具箱', Icon: LayoutGrid, open: () => onOpenCustomShortcutTarget('tools') },
-  ];
   const mobileShortcuts = [
     { label: '双人合盘', Icon: Users, open: () => onOpenChartInput('compat'), featured: true },
     { label: `档案${caseCount > 0 ? `(${caseCount})` : ''}`, Icon: FolderOpen, open: onOpenCasesDrawer },
     { label: '工具箱', Icon: LayoutGrid, open: () => onOpenCustomShortcutTarget('tools') },
   ];
-  const hasChatMessages = Boolean(agentChat?.onlineAiActive && agentChat.session.messages.length);
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const timer = window.setTimeout(() => {
+      void import('../../router-model/neural-engine');
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   return (
     <div
       className={cn(
         'workspace-home-page mx-auto w-full min-w-0 max-w-(--ws-canvas) py-0.5 min-[680px]:py-0 max-lg:content-start',
-        hasChatMessages
-          ? 'pb-40 min-[680px]:flex min-[680px]:min-h-0 min-[680px]:flex-1 min-[680px]:flex-col min-[680px]:py-0 min-[680px]:pb-0'
-          : 'min-h-[calc(100dvh-212px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] flex flex-col justify-center min-[680px]:min-h-[calc(100dvh-116px)] min-[680px]:justify-center',
+        'min-h-[calc(100dvh-212px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] flex flex-col justify-center min-[680px]:min-h-[calc(100dvh-116px)] min-[680px]:justify-center',
       )}
     >
       <div
-        className={cn(
-          'mx-auto grid w-full min-w-0 max-w-[var(--ws-canvas,1120px)] grid-cols-1 gap-3.5 min-[680px]:gap-5',
-          hasChatMessages && 'min-[680px]:flex min-[680px]:min-h-0 min-[680px]:flex-1 min-[680px]:flex-col',
-          !hasChatMessages && 'pb-[124px] min-[680px]:pt-0 min-[680px]:pb-6',
-        )}
+        className="mx-auto grid w-full min-w-0 max-w-[780px] grid-cols-1 gap-3.5 pb-[124px] min-[680px]:gap-5 min-[680px]:pt-0 min-[680px]:pb-6"
       >
-        {/* 1. 智能路由主输入框（保持首屏第一主角，支持 AI 多轮或端侧直达排盘） */}
+        {/* 1. 智能路由主输入框（保持首屏第一主角，端侧智能路由直达排盘） */}
         {agentChat ? (
           <AgentChatPanel
             variant="home-hero"
@@ -200,62 +193,43 @@ export function HomePage({
           />
         ) : null}
 
-        {/* 2. 桌面与折叠屏：今日运势轻通栏 + 4 张核心场景大卡 */}
-        {!hasChatMessages ? (
-          <div className="hidden min-w-0 grid-cols-1 gap-3.5 min-[680px]:grid" data-testid="desktop-home-core">
-            <HomeFortuneBar
-              variant="desktop"
-              homeFortune={homeFortune}
-              activeCase={activeCase}
-              onClick={() => onOpenCustomShortcutTarget('fortune')}
-            />
-
-            <div className="grid grid-cols-2 gap-3 min-[960px]:grid-cols-4" aria-label="核心工作台入口">
-              {desktopShortcuts.map(({ label, Icon, open }, index) => (
-                <button key={label} type="button" onClick={open}
-                  className="group flex min-h-15.5 cursor-pointer items-center justify-between gap-2.5 rounded-2xl border border-border bg-popover px-4 py-3 text-left shadow-(--shadow-card) transition hover:-translate-y-0.5 hover:border-border-contrast hover:bg-accent active:translate-y-0">
-                  <span className="flex min-w-0 items-center gap-3">
-                    <span className={cn('inline-flex size-9 shrink-0 items-center justify-center rounded-xl text-primary-strong group-hover:bg-primary-strong group-hover:text-primary-foreground', index ? 'bg-muted' : 'bg-ring-soft')}>
-                      <Icon className="size-4" aria-hidden="true" />
-                    </span>
-                    <strong className="truncate text-sm font-extrabold text-foreground group-hover:text-primary-strong">{label}</strong>
-                  </span>
-                  <ChevronRight className="size-4 shrink-0 text-muted-foreground opacity-60 transition group-hover:translate-x-0.5 group-hover:text-primary-strong group-hover:opacity-100" aria-hidden="true" />
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : null}
+        {/* 2. 桌面与折叠屏：今日运势轻通栏 */}
+        <div className="hidden min-w-0 grid-cols-1 gap-3.5 min-[680px]:grid" data-testid="desktop-home-core">
+          <HomeFortuneBar
+            variant="desktop"
+            homeFortune={homeFortune}
+            activeCase={activeCase}
+            onClick={() => onOpenCustomShortcutTarget('fortune')}
+          />
+        </div>
 
         {/* 3. 移动端：APP 启动台磁贴 + 一触直排当前档案胶囊 */}
-        {!hasChatMessages ? (
-          <div
-            className="flex flex-col items-center gap-2.5 px-1 min-[680px]:hidden"
-            data-testid="mobile-home-shortcuts"
-          >
-            {activeCase && onOpenCaseChart ? (
-              <button
-                type="button"
-                onClick={() => onOpenCaseChart(activeCase)}
-                className="inline-flex h-8 max-w-[360px] items-center gap-1.5 rounded-full border border-[var(--border-contrast)] bg-[var(--accent-surface)] px-3.5 text-[12px] font-bold text-[var(--accent-deep)] shadow-[var(--shadow-sm)] cursor-pointer transition-transform active:scale-[0.97]"
-              >
-                <User className="h-3.5 w-3.5 shrink-0 text-[var(--accent-strong)]" aria-hidden="true" />
-                <span className="truncate">{`直排 · ${activeCase.name?.trim() || '当前档案'}`}</span>
-                <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              </button>
-            ) : null}
+        <div
+          className="flex flex-col items-center gap-2.5 min-[680px]:hidden"
+          data-testid="mobile-home-shortcuts"
+        >
+          {activeCase && onOpenCaseChart ? (
+            <button
+              type="button"
+              onClick={() => onOpenCaseChart(activeCase)}
+              className="inline-flex h-8 max-w-full items-center gap-1.5 rounded-full border border-[var(--border-contrast)] bg-[var(--accent-surface)] px-3.5 text-[12px] font-bold text-[var(--accent-deep)] shadow-[var(--shadow-sm)] cursor-pointer transition-transform active:scale-[0.97]"
+            >
+              <User className="h-3.5 w-3.5 shrink-0 text-[var(--accent-strong)]" aria-hidden="true" />
+              <span className="truncate">{`直排 · ${activeCase.name?.trim() || '当前档案'}`}</span>
+              <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            </button>
+          ) : null}
 
-            <div className="grid w-full max-w-90 grid-cols-3 gap-2.5">
-              {mobileShortcuts.map(({ label, Icon, open, featured }) => <button key={label} type="button" onClick={open}
-                className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border border-border bg-popover px-2 py-3 text-[12.5px] font-bold text-foreground shadow-(--shadow-card) transition-transform duration-150 ease-out active:scale-96">
-                <span className={cn('grid size-8 place-items-center rounded-xl text-primary-strong', featured ? 'bg-ring-soft' : 'bg-muted')}>
-                  <Icon className="size-4" aria-hidden="true" />
-                </span>
-                <span className="truncate tabular-nums">{label}</span>
-              </button>)}
-            </div>
+          <div className="grid w-full grid-cols-3 gap-2.5">
+            {mobileShortcuts.map(({ label, Icon, open, featured }) => <button key={label} type="button" onClick={open}
+              className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border border-border bg-popover px-2 py-3 text-[12.5px] font-bold text-foreground [box-shadow:var(--surface-highlight-inset),var(--shadow-card)] transition-transform duration-150 ease-out active:scale-96">
+              <span className={cn('grid size-8 place-items-center rounded-xl text-primary-strong', featured ? 'bg-ring-soft' : 'bg-muted')}>
+                <Icon className="size-4" aria-hidden="true" />
+              </span>
+              <span className="truncate tabular-nums">{label}</span>
+            </button>)}
           </div>
-        ) : null}
+        </div>
       </div>
     </div>
   );

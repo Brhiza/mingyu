@@ -6,9 +6,8 @@ import {
   formatCorroborationSection,
   type BaziZiweiCorroborationResult,
 } from '../bazi-ziwei-corroboration';
-import { getYearSixtyCycle } from '../ganzhi-foundation';
 import { getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
-import { formatCivilDateTime, formatFixedTimezoneOffset, getBeijingYear } from '../shared/fixed-offset-time';
+import { formatCivilDateTime, formatFixedTimezoneOffset } from '../shared/fixed-offset-time';
 import { parseQuestionContext } from '../question-context';
 import {
   evaluateHecanCorroborations,
@@ -167,7 +166,6 @@ function buildMultiHecanContract(params: {
     `术语独立不串味：本次仅涉及 ${termRules}；各体系按自身术语独立阐释，不混用或自创等价换算，用大白话直译结论。`,
     !includeClassics && copy.noClassics,
     topicFocus,
-    flowYear ? `时间基准：本次重点参照 ${flowYear}（${getYearSixtyCycle(flowYear)}）年流运切片。` : '',
     outputFormat,
   ].filter(Boolean);
 
@@ -175,17 +173,6 @@ function buildMultiHecanContract(params: {
     { title: '解读与交付契约', lines: rules.map((line, i) => `${i + 1}. ${line}`) },
     { lines: [customSection] },
   ]);
-}
-
-function buildTopTaskAnchorIfNeeded(
-  flowYear: number | null,
-  promptPrefs?: HecanPromptPrefs,
-): string {
-  if (!promptPrefs?.topTaskAnchor) return '';
-  const baseYear = flowYear ?? getBeijingYear();
-  return formatSections([{ title: '顶部任务锚点', lines: [fillTemplate(copy.topAnchor, {
-    year: baseYear, cycle: getYearSixtyCycle(baseYear), nextYear: baseYear + 1, nextCycle: getYearSixtyCycle(baseYear + 1),
-  })] }]);
 }
 
 export function assembleFullHecanResult(params: {
@@ -324,9 +311,7 @@ export function assembleFullHecanResult(params: {
     includeClassics,
     promptPrefs: options?.promptPrefs,
   });
-  const topAnchor = buildTopTaskAnchorIfNeeded(flowYear, options?.promptPrefs);
-
-  const sections = [topAnchor, layer1, alignmentSection, layer2, layer3,
+  const sections = [layer1, alignmentSection, layer2, layer3,
     ...layer4Cards, classicsSection, contractSection, questionSection];
   const text = formatSections(sections.map((body) => ({ lines: [body] })));
 

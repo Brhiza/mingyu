@@ -44,14 +44,14 @@ export function CollapsibleSection({
     <div className={cn('grid gap-2', className)}>
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-baseline gap-2 min-w-0">
-          <span className="text-[12.5px] font-bold text-[var(--text-strong)]">{title}</span>
-          {meta ? <span className="text-[11px] text-[var(--text-muted)]">{meta}</span> : null}
+          <span className="text-[13px] font-semibold text-foreground">{title}</span>
+          {meta ? <span className="text-xs text-muted-foreground">{meta}</span> : null}
         </div>
         <button
           type="button"
           aria-expanded={open}
           onClick={handleToggle}
-          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-secondary)] cursor-pointer transition-colors hover:border-[var(--border-contrast)] hover:text-[var(--accent-strong)]"
+          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[8px] border border-border bg-popover px-2.5 text-xs font-medium text-content-secondary cursor-pointer transition-colors hover:border-border-contrast hover:text-primary-strong"
         >
           <span>{open ? collapseLabel : expandLabel}</span>
           {open ? (

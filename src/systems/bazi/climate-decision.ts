@@ -71,12 +71,12 @@ export function resolveClimate(candidates: Candidate[], baseline: Baseline) {
 
 export function formatClimateDecision(value: ReturnType<typeof resolveClimate>, candidates: Candidate[]) {
   const labels = (ids: string[]) => ids.map((id) => candidates.find((candidate) => candidate.id === id)?.label ?? id).join('、') || '无';
-  return `参考顺序：${value.referenceOrder.join('、') || '无'}；选中规则：${labels(value.selected)}；实际采用：${labels(value.applied)}；同权限冲突：${labels(value.conflicts)}。\n条件层有利方向：${value.favorable.join('、') || '随运平衡'}；不利方向：${value.unfavorable.join('、') || '随运避偏'}；条件有利干：${value.conditionalFavorableStems.join('、') || '无'}；条件不利干：${value.conditionalUnfavorableStems.join('、') || '无'}。\n${value.issues.map((issue) => `${issue.id}：${issue.reason}`).join('；')}${value.issues.length ? '。' : ''}${value.limitation}`;
+  return `参考顺序：${value.referenceOrder.join('、') || '无'}；选中规则：${labels(value.selected)}；实际采用：${labels(value.applied)}；同权限冲突：${labels(value.conflicts)}。\n条件层有利五行：${value.favorable.join('、') || '随运平衡'}；不利五行：${value.unfavorable.join('、') || '随运避偏'}；条件有利干：${value.conditionalFavorableStems.join('、') || '无'}；条件不利干：${value.conditionalUnfavorableStems.join('、') || '无'}。\n${value.issues.map((issue) => `${issue.id}：${issue.reason}`).join('；')}${value.issues.length ? '。' : ''}${value.limitation}`;
 }
 
 export function summarizeClimateDecision(value: ReturnType<typeof resolveClimate>) {
   const parts = [
-    `调候条件层有利${value.favorable.join('、') || '随运平衡'}、不利${value.unfavorable.join('、') || '随运避偏'}`,
+    `调候有利${value.favorable.join('、') || '随运平衡'}、不利${value.unfavorable.join('、') || '随运避偏'}`,
   ];
   const stemNotes = [
     value.conditionalFavorableStems.length ? `条件有利干${value.conditionalFavorableStems.join('、')}` : '',

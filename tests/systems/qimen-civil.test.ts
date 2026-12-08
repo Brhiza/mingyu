@@ -15,7 +15,7 @@ test('公开地方时单盘支持固定偏移、IANA 时区及四种层级', asy
       const qimen = { scope, method, timeStandard: 'civil', ...(timeZoneId ? { timeZoneId } : { timezone }) };
       const result = await calculate('qimen', { question, currentTime, divinationTime: date.toISOString(), qimen });
       assert.equal(result.data.timezoneOffsetMinutes, timezone * 60);
-      assert.match(result.prompt.text, /历法时区 UTC/);
+      assert.match(result.prompt.text, /UTC[+-]\d{2}:\d{2}/);
       if (timeZoneId) assert.ok(result.prompt.text.includes(timeZoneId));
       const saved = JSON.parse(JSON.stringify(result));
       assert.match((await reprompt({ method: 'qimen', result: saved, question: '后续' })).prompt.text, /后续/);

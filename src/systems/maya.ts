@@ -275,7 +275,8 @@ export function renderMayaPrompt(data: MayaData, question: string, options?: Inp
     })] },
     { title: '五方神谕（Oracle）', lines: bulletList([
       ...oracleLabels.map(([key, label]) => kvLine(label, `Kin ${joinKin(oracle[key])}`)),
-      kvLine('共时祈祷词', data.affirmationZh), kvLine('闰日说明', data.hunabKuNote),
+      kvLine('共时祈祷词', data.affirmationZh),
+      ...(data.isLeapDay || data.natalKinCandidates ? [kvLine('闰日说明', data.hunabKuNote)] : []),
     ]) },
     { title: '双人合盘 Kin', lines: composite ? bulletList([
       `${composite.partnerName}（${composite.partnerDate}）：Kin ${composite.partnerKin} ${composite.partnerFullName}${partnerNote}`,
@@ -287,7 +288,7 @@ export function renderMayaPrompt(data: MayaData, question: string, options?: Inp
       dayKin: transit.dayKin, dayName: transit.dayNode.fullName, compositeKin: transit.compositeKin, compositeName: transit.compositeNode.fullName,
       yearBearerStartYear: transit.yearBearerStartYear, yearBearerKin: transit.yearBearerKin, yearBearerName: transit.yearBearerName,
     })] },
-    { lines: [school] }, { title: '任务', lines: [reference.task] }, { title: '限制', lines: data.limitations },
+    { lines: [school] },
     { lines: [`【问题】\n${question}`] },
   ]) };
 }

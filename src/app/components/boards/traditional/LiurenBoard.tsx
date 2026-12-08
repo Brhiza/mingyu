@@ -70,7 +70,7 @@ function DaLiurenChart({ data }: { data: DaLiurenData }) {
       return asString(rec?.summary) ?? asString(rec?.title) ?? asString(rec?.name);
     }).filter(Boolean).join('；')],
   ];
-  const column = 'grid min-w-0 content-start justify-items-center gap-0.5 rounded border border-border bg-muted p-1 text-center text-xs wrap-anywhere';
+  const column = 'grid min-w-0 content-start justify-items-center gap-0.5 rounded border border-border bg-muted p-1 text-center text-xs wrap-anywhere max-[679px]:gap-0 max-[679px]:p-1 max-[679px]:text-[11px]';
   return <>
     <BoardHeader title="大六壬课式" subtitle={formatGanzhi(gz)} badges={[
       { text: asString(data.dayNight) ?? '' }, { text: asString(data.transmissionRule) ?? '', tone: 'accent' },
@@ -80,7 +80,7 @@ function DaLiurenChart({ data }: { data: DaLiurenData }) {
       ['日干寄宫', asString(data.dayStemResidence)], ['贵人', noble && ground ? `${noble}（临地盘${ground}）` : noble],
       ['旬空', voids.join('、') || '无'], ['课体', (formation.length ? formation : strings(data.patternTags).slice(0, 4)).join('、')],
     ]} />
-    <div className="lr-script-panel grid gap-3 md:grid-cols-2">
+    <div className="lr-script-panel grid gap-3 md:grid-cols-2 max-[679px]:gap-2">
       {!!plate.length && <div className="lr-script-plate grid grid-cols-4 grid-rows-4 gap-1" aria-label="大六壬天地盘十二宫">
         {ring.map(([branch, col, row]) => {
           const item = plate.find((entry) => entry.under === branch);
@@ -91,23 +91,23 @@ function DaLiurenChart({ data }: { data: DaLiurenData }) {
             (branch === hour || heaven === month || heaven === noble) && 'border-primary/50 bg-ring-soft',
             asRecord(item)?.isVoid === true && 'border-dashed', stage && 'ring-1 ring-primary/40')}>
             {god ? <TermTrigger label={god} query={god} fallback={{ category: '六壬' }} /> : <span>·</span>}
-            <strong className="font-serif text-base" data-wuxing={getWuxing(heaven)}>{asString(asRecord(item)?.xunStem) ?? ''}{heaven}</strong>
+            <strong className="font-serif text-base max-[679px]:text-sm" data-wuxing={getWuxing(heaven)}>{asString(asRecord(item)?.xunStem) ?? ''}{heaven}</strong>
             <small className="text-muted-foreground">{branch}</small>{stage && <em className="text-primary-strong">{stage.replace('传', '')}</em>}
           </div>;
         })}
-        <div className="col-start-2 col-end-4 row-start-2 row-end-4 grid content-center gap-1 rounded border border-border bg-muted p-2 text-center text-xs">
+        <div className="col-start-2 col-end-4 row-start-2 row-end-4 grid content-center gap-1 rounded border border-border bg-muted p-2 text-center text-xs max-[679px]:p-1.5 max-[679px]:text-[11px]">
           <span>天地盘</span><strong>{day}日 {asString(gz?.hour)}时</strong>
           {month && hour && <span>月将{month}加{hour} · {asString(data.dayNight) ?? '时段未知'}</span>}
           <small>{noble ? `贵人${noble}` : '贵人未标'}{ground && `临${ground}`} · {voids.length ? `空${voids.join('')}` : '无空'}</small>
         </div>
       </div>}
-      <div className="grid content-start gap-2">
+      <div className="grid content-start gap-2 max-[679px]:gap-1.5">
         {!!lessons.length && <BoardSection title="四课"><div className="lr-lessons-cols grid grid-cols-4 gap-1">
           {lessons.map((lesson, index) => {
             const name = asString(lesson.name) ?? '课';
             const source = sources.some((item) => item.name === name);
             return <div key={index} className={cn(column, source && 'border-primary bg-ring-soft')}>
-              <span>{asString(lesson.god) ?? '—'}</span><strong className="font-serif text-lg">{asString(lesson.upper) ?? '—'}</strong>
+              <span>{asString(lesson.god) ?? '—'}</span><strong className="font-serif text-lg max-[679px]:text-base">{asString(lesson.upper) ?? '—'}</strong>
               <b>{asString(lesson.lower) ?? '—'}</b><small>{name}{source && '·源'}</small>
               <small>{[asString(lesson.relation), asString(lesson.note)].filter(Boolean).join(' · ')}</small>
             </div>;
@@ -120,7 +120,7 @@ function DaLiurenChart({ data }: { data: DaLiurenData }) {
             const relative = getSixRelative(getWuxing(day?.[0]), element ?? getWuxing(branch));
             const stem = asString(asRecord(item)?.xunStem) ?? plateXunByBranch.get(branch) ?? '';
             return <div key={index} className={cn(column, item.isVoid === true && 'border-dashed')}>
-              <span>{asString(item.god) ?? '—'}</span><strong className="font-serif text-lg" data-wuxing={element}>{stem}{branch}</strong>
+              <span>{asString(item.god) ?? '—'}</span><strong className="font-serif text-lg max-[679px]:text-base" data-wuxing={element}>{stem}{branch}</strong>
               <small>{[asString(item.stage) ?? '传', relative, item.isVoid === true && '空'].filter(Boolean).join('·')}</small>
               <small>{[asString(item.relation), element, asString(item.seasonState), asString(item.dayRelation)].filter(Boolean).join(' · ')}</small>
             </div>;

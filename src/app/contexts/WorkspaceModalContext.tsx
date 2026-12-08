@@ -28,13 +28,19 @@ export interface PlaceModalSession {
   options: BirthPlaceModalOptions;
 }
 
+export interface InspirationSelection {
+  label?: string;
+  question: string;
+  prompt: string;
+}
+
 export interface InspirationModalSession {
   key: number;
   method?: InspirationMethod;
   mode?: InspirationContextMode;
   compatRelationship?: SynastryRelationship;
   selectedQuestion?: string;
-  onSelect: (question: string) => void;
+  onSelect: (question: string, item?: InspirationSelection) => void;
 }
 
 export interface TermModalFallback {
@@ -64,6 +70,15 @@ export interface WorkspaceModalSnapshot {
 
 type ModalKind = keyof WorkspaceModalSnapshot;
 const empty: WorkspaceModalSnapshot = { place: null, inspiration: null, term: null, detail: null };
+const fallbackActions: WorkspaceModalActions = {
+  getSnapshot: () => empty,
+  openPlace: () => 0,
+  openInspiration: () => 0,
+  openTerm: () => {},
+  registerDetail: () => () => {},
+  close: () => {},
+  closeAll: () => {},
+};
 type PlaceOptions = Partial<BirthPlaceModalOptions>;
 type InspirationOptions = Omit<InspirationModalSession, 'key'>;
 
@@ -150,15 +165,13 @@ export function useWorkspaceModalSnapshot() {
 }
 
 export function useWorkspaceModals() {
-  const actions = React.useContext(ModalActions);
-  if (!actions) throw new Error('WorkspaceModalProvider is required');
-  return actions;
+  return React.useContext(ModalActions) ?? fallbackActions;
 }
 
 export function useWorkspaceDetailDismiss(open: boolean, setOpen: (open: boolean) => void) {
-  const actions = useWorkspaceModals();
+  const actions = React.useContext(ModalActions);
   React.useLayoutEffect(() => {
-    if (open) return actions.registerDetail(() => setOpen(false));
+    if (open && actions) return actions.registerDetail(() => setOpen(false));
   }, [actions, open, setOpen]);
 }
 

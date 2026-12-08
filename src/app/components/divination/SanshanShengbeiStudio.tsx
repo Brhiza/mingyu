@@ -109,19 +109,19 @@ export function SanshanShengbeiStudio({ mode, casts, recasts, lastPair, isThrowi
       {short ? KIND_LABELS[kind][0] : KIND_LABELS[kind]}
     </StudioButton>);
 
-  const manualGrid = mode === 'manual' && <div className="sssb-manual-grid grid w-full max-w-135 gap-2">
+  const manualGrid = mode === 'manual' && <div className={`sssb-manual-grid grid w-full gap-2 ${ready ? '' : 'mx-auto max-w-[560px]'}`}>
     {SLOTS.map(({ slot, seat, role }) => {
       const cur = casts[slot] ?? null;
       const recastItem = recasts.find((r) => r.slot === slot);
       const throws = recastItem?.throws ?? [];
-      return <div key={slot} className="sssb-manual-row flex flex-wrap items-center justify-between gap-y-2 gap-x-3 px-3 py-[9px] rounded-[10px] border border-[var(--line)] bg-muted">
+      return <div key={slot} className="sssb-manual-row flex flex-wrap items-center justify-between gap-y-2 gap-x-3 px-3 py-2.5 rounded-[10px] border border-border bg-muted">
         <div className="sssb-manual-seat flex items-baseline gap-1.5 min-w-30">
           <strong>{seat}</strong>
           <span>{role}</span>
         </div>
         <div className="sssb-manual-btns flex gap-1.5">{choices(cur, (kind) => setManualSlot(slot, kind))}</div>
-        {cur === 'laugh' ? <div className="sssb-recast-strip flex flex-wrap items-center gap-2 w-full pt-1.5 border-t border-dashed border-t-[var(--line)]">
-          <span className="sssb-recast-tag text-[0.76rem] font-semibold text-[var(--ink-soft)]">活眼复掷</span>
+        {cur === 'laugh' ? <div className="sssb-recast-strip flex flex-wrap items-center gap-2 w-full pt-1.5 border-t border-dashed border-t-border">
+          <span className="sssb-recast-tag text-xs font-semibold text-muted-foreground">活眼复掷</span>
           {([0, 1, 2] as const).map((attemptIdx) => {
             if (attemptIdx > 0 && throws[attemptIdx - 1] !== 'laugh') return null;
             const val = throws[attemptIdx] ?? null;
@@ -141,9 +141,9 @@ export function SanshanShengbeiStudio({ mode, casts, recasts, lastPair, isThrowi
         {interactiveBtnLabel}
       </StudioButton>
       {hasAnyCast ? <StudioButton disabled={isThrowing} className="workspace-ui-button is-secondary" onClick={onResetAll}>重头再掷</StudioButton> : null}
-    </> : mode === 'random' ? <StudioButton className={ritualPrimaryButton} onClick={onRandomizeAll}>诚心起局</StudioButton> : <StudioButton className="workspace-ui-button is-secondary" onClick={onRandomizeAll}>机选四筶</StudioButton>;
+    </> : mode === 'random' ? <StudioButton className={ritualPrimaryButton} onClick={onRandomizeAll}>随机起筶</StudioButton> : <StudioButton className="workspace-ui-button is-secondary" onClick={onRandomizeAll}>随机填充</StudioButton>;
 
-  return <RitualStage mode={mode} onChangeMode={onChangeMode} className="sssb-studio" ready={ready} interactiveLabel="亲掷四筶" manualLabel="自录筶象"
+  return <RitualStage mode={mode} onChangeMode={onChangeMode} className="sssb-studio" ready={ready} interactiveLabel="掷筶" manualLabel="自选"
     progress={{ label: '掷筶进度', labels: ['掷四筶', '复活眼', '成局'], current: currentStep }} actions={ritualActions}
     resultHeader={manualGrid}
     resultBadge={mode === 'manual' ? undefined : {
@@ -163,9 +163,9 @@ export function SanshanShengbeiStudio({ mode, casts, recasts, lastPair, isThrowi
             nextBaseSlot === slot || (nextBaseSlot < 0 && pendingRecastSlot === slot);
           const lastRecast = recast?.throws[recast.throws.length - 1];
           return <div key={slot}
-            className={`sssb-slot-card text-center flex flex-col items-center gap-[3px] px-2 py-[11px] rounded-[10px] border border-[var(--line)] bg-muted transition-colors${kind ? ` is-${kind}` : ''}${isActive ? ' is-active' : ''}`}>
+            className={`sssb-slot-card text-center flex flex-col items-center gap-[3px] px-2 py-[11px] rounded-[10px] border transition-colors${kind ? ` is-${kind}` : ''} ${isActive ? 'border-primary bg-ring-soft is-active' : 'border-border bg-muted'}`}>
             <span className="sssb-slot-seat text-[0.86rem] font-bold">{seat}</span>
-            <small className="sssb-slot-role text-[0.72rem] text-[var(--ink-muted)]">{role}</small>
+            <small className="sssb-slot-role text-xs text-muted-foreground">{role}</small>
             <strong className="sssb-slot-val mt-0.5 text-[0.98rem]">{kind ? KIND_LABELS[kind] : '待掷'}</strong>
             {kind === 'laugh' && recast?.throws.length ? <em className="sssb-slot-recast not-italic text-[0.74rem] text-primary">
               {`复：${recast.throws.map((t) => KIND_LABELS[t].slice(0, 1)).join('→')}${lastRecast === 'laugh' && recast.throws.length >= 3 ? '（悬）' : ''
@@ -180,11 +180,11 @@ export function SanshanShengbeiStudio({ mode, casts, recasts, lastPair, isThrowi
         <StudioButton className={ssgwCupCushionClass} disabled={isThrowing} onClick={onRequestInteractiveThrow} aria-label={cupStatusText}>
           {cupPair}
         </StudioButton>
-        <div className="ssgw-cup-status text-center text-[13px] font-bold text-foreground">{cupStatusText}</div>
+        <div className="ssgw-cup-status text-center text-[13px] font-semibold text-foreground">{cupStatusText}</div>
       </div>
     </div> : mode === 'random' ? <div className="ssgw-random-stage flex flex-col items-center gap-3 w-full">
       <div className={`${ssgwCupCushionClass} is-still`} aria-hidden="true">{cupPair}</div>
-      <div className="ssgw-stage-caption"><strong>三山四筶 · 诚心机选</strong></div>
+      <div className="ssgw-stage-caption"><strong>三山四筶 · 随机起筶</strong></div>
     </div> : (
       manualGrid
     )}

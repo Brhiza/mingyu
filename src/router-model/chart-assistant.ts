@@ -3,6 +3,7 @@ import chartSuggestions from './chart-suggestions.json';
 import { asArray, asNumber, asRecord, type UnknownRecord } from '../lib/record-coerce';
 import { getBeijingYear } from '../systems/shared/fixed-offset-time';
 import { normalizeQuery } from './features';
+import { cosineSimilarity, getSemanticEmbedder } from './runtime-hook';
 import type { Method } from '../method-meta';
 import type { SynastryRelationship } from '../systems/focus-presets';
 import { PROMPT_FRAMEWORKS, scoreDomain, scoreFramework, type FrameworkId } from './frameworks';
@@ -32,6 +33,24 @@ function suggest(id: string, label: string, question: string, reason: string, op
 export function recommendFrameworkForMethod(rawQuery: string, method: Method): FrameworkId {
   const query = normalizeQuery(rawQuery.trim());
   return scoreFramework(query, method, scoreDomain(query, method)).id;
+}
+
+export type CardSpreadIntent = 'choice' | 'harmony' | 'breakthrough' | 'single' | 'three';
+
+/** 将 8 类解读框架零额外成本映射到卡牌/神谕卡推荐牌阵类型。 */
+export function recommendSpreadIntent(frameworkId: FrameworkId): CardSpreadIntent {
+  switch (frameworkId) {
+    case 'decision-ab':
+      return 'choice';
+    case 'relationship-diagnosis':
+      return 'harmony';
+    case 'crisis-remedy':
+      return 'breakthrough';
+    case 'event-verdict':
+      return 'single';
+    default:
+      return 'three';
+  }
 }
 
 export function formatFrameworkPromptBlock(frameworkId: FrameworkId): string {
@@ -181,17 +200,37 @@ function baziFollowUps(data: UnknownRecord, currentYear: number): ChartFollowUpS
 
 const FOLLOW_UP_METHODS = new Set<Method>(['liuyao', 'meihua', 'qimen', 'liuren']);
 
+function rankFollowUpsByQuery(suggestions: ChartFollowUpSuggestion[], rawQuery?: string): ChartFollowUpSuggestion[] {
+  const clean = rawQuery?.trim();
+  if (!clean || clean.length < 4 || suggestions.length <= 1) return suggestions;
+  const embed = getSemanticEmbedder();
+  if (!embed) return suggestions;
+  const qVec = embed(clean);
+  const pinnedFirst = suggestions[0]?.id === 'hecan-resonance' || suggestions[0]?.id.startsWith('bazi-syn-pressure-')
+    ? suggestions[0] : undefined;
+  const rest = pinnedFirst ? suggestions.slice(1) : suggestions;
+  const ranked = [...rest].sort(
+    (a, b) => cosineSimilarity(qVec, embed(`${b.label} ${b.question}`)) - cosineSimilarity(qVec, embed(`${a.label} ${a.question}`)),
+  );
+  return pinnedFirst ? [pinnedFirst, ...ranked] : ranked;
+}
+
 export function generateChartFollowUps(
-  method: Method, result: ChartResult, options?: { relationship?: SynastryRelationship; currentYear?: number },
+  method: Method, result: ChartResult, options?: { relationship?: SynastryRelationship; currentYear?: number; query?: string },
 ): ChartFollowUpSuggestion[] {
   const data = asRecord(result?.data);
   if (!data) return [];
   const currentYear = options?.currentYear ?? getBeijingYear();
+  let suggestions: ChartFollowUpSuggestion[];
   if (method === 'bazi-synastry' || method === 'ziwei-synastry' || method === 'astrolabe-synastry') {
-    return synastryFollowUps(method, data, currentYear);
+    suggestions = synastryFollowUps(method, data, currentYear);
+  } else if (method === 'bazi-ziwei' && name(data.kind) === 'multi-hecan') {
+    suggestions = combinedFollowUps(data, currentYear);
+  } else if (method === 'bazi' || method === 'bazi-ziwei') {
+    suggestions = baziFollowUps(data, currentYear);
+  } else {
+    const raw = method === 'ziwei' ? chartSuggestions.ziwei : FOLLOW_UP_METHODS.has(method) ? chartSuggestions.divination : [];
+    suggestions = raw.map((suggestion) => ({ ...suggestion }));
   }
-  if (method === 'bazi-ziwei' && name(data.kind) === 'multi-hecan') return combinedFollowUps(data, currentYear);
-  if (method === 'bazi' || method === 'bazi-ziwei') return baziFollowUps(data, currentYear);
-  const suggestions = method === 'ziwei' ? chartSuggestions.ziwei : FOLLOW_UP_METHODS.has(method) ? chartSuggestions.divination : [];
-  return suggestions.map((suggestion) => ({ ...suggestion }));
+  return rankFollowUpsByQuery(suggestions, options?.query);
 }

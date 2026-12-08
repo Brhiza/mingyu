@@ -3,6 +3,7 @@ import './natal-east.css';
 import { BoardTabs, DetailList } from '../shared/BoardLayout';
 import { useCallback, useMemo, useState } from 'react';
 import { BoardDetailBar, BoardModalTrigger, MobileDetailSheet, TermTrigger } from '../shared/BoardPrimitives';
+import { BoardDensityToggle, useBoardDensity } from '../shared/board-density';
 import { BoardHeader, BoardShell } from '../shared/BoardShell';
 import { BoardClassicsTrigger } from '../shared/ClassicsCard';
 import { formatPersonalBoardTitle, type BoardComponentProps } from '../shared/types';
@@ -27,9 +28,11 @@ function ZiweiRelationsSvg({ selected }: { selected: number }) {
   </svg>;
 }
 
-function ZiweiChart({ bundle, method, showClassics, personLabel, degraded, subtitle }: {
-  bundle: ZiweiBundle; method: string; showClassics: boolean; personLabel?: string; degraded?: string; subtitle?: string;
+function ZiweiChart({ bundle, method, showClassics, personLabel, degraded, subtitle, showDensityToggle = true }: {
+  bundle: ZiweiBundle; method: string; showClassics: boolean; personLabel?: string; degraded?: string; subtitle?: string; showDensityToggle?: boolean;
 }) {
+  const [density] = useBoardDensity();
+  const simple = density === 'simple';
   const { natal, layers, decadalPeriod, rules, referenceLunar } = bundle;
   const byIndex = useMemo(() => new Map(natal.palaces.map((palace) => [palace.index, palace])), [natal.palaces]);
   const soul = natal.palaces.find((palace) => palace.name === '命宫') ?? natal.palaces.find((palace) => palace.earthlyBranch === natal.soulBranch);
@@ -64,11 +67,14 @@ function ZiweiChart({ bundle, method, showClassics, personLabel, degraded, subti
       return [{ key, label: `${LAYER_LABELS[key].title}${ganzhi ? `·${ganzhi}` : ''}${key === 'age' && item.nominalAge ? `(${item.nominalAge}岁)` : ''}` }];
     }),
   ];
-  const meta = [
+  const allMeta = [
     ['solar', '阳历', natal.solarDate], ['lunar', '农历', natal.lunarDate], ['chinese', '四柱', natal.chineseDate],
     ['time', '时辰', natal.time && `${natal.time}${natal.timeRange ? ` (${natal.timeRange})` : ''}`],
     ['reference', '运限参考', layer && referenceLunar],
   ];
+  const meta = simple
+    ? allMeta.filter(([key]) => key === 'lunar' || key === 'chinese' || key === 'time')
+    : allMeta;
   const mutagens = natal.palaces.flatMap((palace) =>
     [...(palace.majorStars ?? []), ...(palace.minorStars ?? []), ...(palace.adjectiveStars ?? [])]
       .flatMap((star) => star.mutagen ? [{ star: star.name, mutagen: star.mutagen, palace }] : []),
@@ -78,8 +84,9 @@ function ZiweiChart({ bundle, method, showClassics, personLabel, degraded, subti
   const school = rules?.mutagenSchool && SCHOOLS[rules.mutagenSchool];
   const patterns = natal.patterns ?? [];
 
-  return <BoardShell className="ziwei-board-shell" ariaLabel="紫微斗数十二宫盘">
-    <BoardHeader title={formatPersonalBoardTitle('紫微十二宫方盘', personLabel, '紫微斗数')} subtitle={subtitle} badges={[
+  return <BoardShell className={showDensityToggle ? 'ziwei-board-shell' : 'ziwei-board-shell is-synastry-child'} ariaLabel="紫微斗数十二宫盘">
+    <BoardHeader title={formatPersonalBoardTitle('紫微十二宫方盘', personLabel, '紫微斗数')} subtitle={subtitle}
+      action={showDensityToggle ? <BoardDensityToggle /> : undefined} badges={[
       { text: degraded ?? '', tone: 'accent' }, { text: natal.fiveElementsClass ?? '', tone: 'accent' },
       { text: rules?.plateType === 'earth' ? '地盘·身宫立极' : rules?.plateType === 'human' ? '人盘·福德立极' : '' },
       { text: school ?? '' }, { text: origin ? `来因 ${origin.name}(${origin.heavenlyStem}${origin.earthlyBranch})` : '' },
@@ -91,12 +98,12 @@ function ZiweiChart({ bundle, method, showClassics, personLabel, degraded, subti
     <div className="ziwei-board-wrap relative min-w-0 rounded-lg border border-border bg-muted p-2 max-sm:p-1">
       <ZiweiRelationsSvg selected={selected.index} />
       <div className="ziwei-grid relative z-1 grid min-w-0 grid-cols-4 grid-rows-[repeat(4,minmax(8rem,auto))] gap-1.5 max-sm:grid-rows-[repeat(4,minmax(5.5rem,auto))] max-sm:gap-0.5">
-        <div className="ziwei-center col-start-2 col-span-2 row-start-2 row-span-2 relative z-3 flex min-w-0 flex-col justify-between gap-1 rounded-md border border-border-contrast bg-card p-2 max-sm:p-1">
+        <div className="ziwei-center col-start-2 col-span-2 row-start-2 row-span-2 relative z-3 flex min-w-0 flex-col justify-between gap-1 rounded-md border border-border bg-card p-2 max-sm:p-1">
           <div className="ziwei-center-head flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
             <span className="ziwei-center-title text-sm font-bold max-sm:text-xs">{title}摘要</span>
-            {natal.fiveElementsClass && <span className="ziwei-center-class wb-badge wb-badge-accent">{natal.fiveElementsClass}</span>}
+            {natal.fiveElementsClass && <span className="ziwei-center-class wb-badge wb-badge-accent min-[899px]:hidden">{natal.fiveElementsClass}</span>}
           </div>
-          <div className="ziwei-center-meta grid gap-0.5">
+          <div className="ziwei-center-meta grid gap-0.5 max-sm:hidden">
             {meta.map(([key, label, value]) => value && <div key={key} className="ziwei-center-row flex min-w-0 flex-wrap items-baseline gap-x-1 text-xs max-sm:text-[10px]" data-meta-key={key}>
               <span className="ziwei-center-label text-content-secondary">{label}</span><strong className="ziwei-center-val min-w-0 wrap-anywhere">{value}</strong>
             </div>)}
@@ -115,15 +122,15 @@ function ZiweiChart({ bundle, method, showClassics, personLabel, degraded, subti
                 {query} {branch ?? palace.earthlyBranch}
               </button>}
             </div>)}
-            {origin && <span className="wb-badge">来因 {origin.name}</span>}
+            {origin && <span className="wb-badge min-[899px]:hidden">来因 {origin.name}</span>}
           </div>
-          <div className="ziwei-center-focus rounded-md border border-border bg-muted p-1.5 text-xs max-sm:p-1 max-sm:text-[10px]">
+          <div className="ziwei-center-focus min-[900px]:hidden border-t border-[color-mix(in_srgb,var(--border-soft)_72%,transparent)] pt-1.5 text-xs max-sm:pt-1 max-sm:text-[10px]">
             <div className="ziwei-center-focus-head">
               <strong className="ziwei-center-focus-name text-sm font-bold max-sm:text-xs">{selected.name}{scopeName && ` / ${prefix}·${scopeName}`}（{selected.heavenlyStem}{selected.earthlyBranch}）</strong>
               {ageRangeLabel && <span className="board-chip">{ageRangeLabel}</span>}
             </div>
             <div className="ziwei-center-focus-stars text-content-secondary">主星：{mainStars}</div>
-            <div className="ziwei-center-relations flex flex-wrap gap-[6px]">
+            <div className="ziwei-center-relations flex flex-wrap gap-[6px] max-sm:hidden">
               <TermTrigger label={`对宫：${oppositeName ?? '—'}`} query="对宫" className="ziwei-rel-chip wb-badge" fallback={{ category: '紫微' }} />
               <TermTrigger label={`三方：${trineNames || '—'}`} query="三方四正" className="ziwei-rel-chip wb-badge" fallback={{ category: '紫微' }} />
             </div>
@@ -134,11 +141,11 @@ function ZiweiChart({ bundle, method, showClassics, personLabel, degraded, subti
           if (!palace) return null;
           const status = item === selected.index ? 'selected' : item === opposite ? 'opposite' : trines.some((index) => index === item) ? 'sanfang' : undefined;
           return <ZiweiPalaceCell key={item} palace={palace} status={status} isMing={palace.index === soul?.index}
-            layer={layer} prefix={prefix} scope={scope} onSelect={() => select(item, true)} />;
+            layer={layer} prefix={prefix} scope={scope} simple={simple} onSelect={() => select(item, true)} />;
         })}
       </div>
     </div>
-    {mutagens.length > 0 && <div className="ziwei-natal-mutagens flex flex-wrap items-center gap-2 text-xs" aria-label="生年四化总览">
+    {!simple && mutagens.length > 0 && <div className="ziwei-natal-mutagens flex flex-wrap items-center gap-2 text-xs" aria-label="生年四化总览">
       <span className="ziwei-natal-mutagens-label font-bold">生年四化</span>
       <div className="ziwei-natal-mutagens-list flex flex-wrap items-center gap-1">
         {mutagens.map((entry, index) => <button key={index} type="button" className="ziwei-natal-mutagen-btn cursor-pointer rounded-md border border-border bg-muted px-1.5 py-1 font-bold hover:bg-hover data-[mutagen=禄]:text-(--wuxing-mu) data-[mutagen=权]:text-(--wuxing-huo) data-[mutagen=科]:text-(--wuxing-shui) data-[mutagen=忌]:text-(--wuxing-tu)"
@@ -161,8 +168,8 @@ function ZiweiChart({ bundle, method, showClassics, personLabel, degraded, subti
   </BoardShell>;
 }
 
-function ZiweiCandidates({ unknown, method, personLabel, showClassics }: {
-  unknown: NonNullable<ReturnType<typeof extractZiweiUnknownCandidates>>; method: string; personLabel?: string; showClassics: boolean;
+function ZiweiCandidates({ unknown, method, personLabel, showClassics, showDensityToggle = true }: {
+  unknown: NonNullable<ReturnType<typeof extractZiweiUnknownCandidates>>; method: string; personLabel?: string; showClassics: boolean; showDensityToggle?: boolean;
 }) {
   const { candidates, isShichen } = unknown;
   const [selection, setSelection] = useState(0);
@@ -171,7 +178,7 @@ function ZiweiCandidates({ unknown, method, personLabel, showClassics }: {
   const degraded = candidates.length === 1 ? isShichen ? '时辰降级盘' : '单候选降级盘'
     : `${isShichen ? '时辰跨界候选' : '候选盘'} ${index + 1}/${candidates.length}`;
   const chart = <ZiweiChart key={index} bundle={candidate.bundle} method={method} showClassics={showClassics}
-    personLabel={personLabel} degraded={degraded} subtitle={`${candidate.startTime}–${candidate.endTime}`} />;
+    showDensityToggle={showDensityToggle} personLabel={personLabel} degraded={degraded} subtitle={`${candidate.startTime}–${candidate.endTime}`} />;
   if (candidates.length === 1) return chart;
   return <div className="ziwei-unknown-board-wrap grid min-w-0 gap-3">
     <BoardTabs tabList className="ziwei-candidate-tabs max-w-full" label="紫微候选时段切换" active={index} onSelect={setSelection}
@@ -180,19 +187,20 @@ function ZiweiCandidates({ unknown, method, personLabel, showClassics }: {
   </div>;
 }
 
-export function ZiweiNatalBoard({ method, data, result, personLabel, showClassics = true }: BoardComponentProps & {
-  personLabel?: string; showClassics?: boolean;
+export function ZiweiNatalBoard({ method, data, result, personLabel, showClassics = true, showDensityToggle = true }: BoardComponentProps & {
+  personLabel?: string; showClassics?: boolean; showDensityToggle?: boolean;
 }) {
   const bundle = useMemo(() => extractZiweiBundle(data) ?? extractZiweiBundle(result), [data, result]);
   const unknown = useMemo(() => bundle ? undefined : extractZiweiUnknownCandidates(data) ?? extractZiweiUnknownCandidates(result),
     [bundle, data, result]);
   if (bundle) {
     return <ZiweiChart key={`${bundle.natal.solarDate}/${bundle.natal.time}/${bundle.natal.soulBranch}`}
-      bundle={bundle} personLabel={personLabel} method={method} showClassics={showClassics} />;
+      bundle={bundle} personLabel={personLabel} method={method} showClassics={showClassics} showDensityToggle={showDensityToggle} />;
   }
-  return unknown ? <ZiweiCandidates unknown={unknown} personLabel={personLabel} method={method} showClassics={showClassics} /> : null;
+  return unknown ? <ZiweiCandidates unknown={unknown} personLabel={personLabel} method={method}
+    showClassics={showClassics} showDensityToggle={showDensityToggle} /> : null;
 }
 
-export function ZiweiBoard({ method, data, result, personName }: BoardComponentProps) {
-  return <ZiweiNatalBoard method={method} data={data} result={result} personLabel={personName} />;
+export function ZiweiBoard({ method, data, result, personName, showDensityToggle = true }: BoardComponentProps & { showDensityToggle?: boolean }) {
+  return <ZiweiNatalBoard method={method} data={data} result={result} personLabel={personName} showDensityToggle={showDensityToggle} />;
 }

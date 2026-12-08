@@ -3,7 +3,7 @@ import { createClassicMatcher, splitSourceBook, uniqueClassics } from './selecto
 import type { ClassicExcerpt } from './types';
 
 export type WuyunLiuqiClassic = {
-  factor: string; category: '大运' | '司天' | '在泉'; sourceBook: string; verse: string; climateFeature: string;
+  factor: string; category: '大运' | '司天' | '在泉' | '平气'; sourceBook: string; verse: string; climateFeature: string;
 };
 const canonical = data as Record<string, WuyunLiuqiClassic>;
 const indexed = new Map<string, WuyunLiuqiClassic>();
@@ -20,6 +20,9 @@ export function getWuyunLiuqiClassic(factor: string): WuyunLiuqiClassic | undefi
 export function selectWuyunClassics(factors: readonly string[]): ClassicExcerpt[] {
   return uniqueClassics(factors, getWuyunLiuqiClassic, (entry) => entry.factor).map((entry) => {
     const source = splitSourceBook(entry.sourceBook);
+    if (entry.category === '平气') {
+      return classic('verifiedPingQi', { ...source, entry });
+    }
     const verified = entry.category === '大运' && source.chapter === '天元纪大论';
     return classic(verified ? 'verifiedFactor' : 'factor', { ...source, entry });
   });

@@ -1,4 +1,141 @@
 [
-  {"book":"四书（Tetrabiblos）","chapter":"卷一·行星尊贵与昼夜派别","title":"昼夜盘与行星配置","quote":"日月为昼夜之主，诸星之得时、失时与宫位强弱，皆当依昼夜与黄道位置察其所宜。","explanation":"传统占星以昼夜盘（Sect）区分日月及佐星的顺逆喜忌，并结合入庙、曜升等尊贵状态判断行星发用条件。","condition":"西洋星盘本命与推运昼夜盘及尊贵状态核对"},
-  {"book":"基督教占星学（Christian Astrology）","chapter":"卷一·接纳与相位","title":"守护接纳与相位成败","quote":"两星既成相位，若兼见主星互溶或庙旺接纳，则其情相通；无接纳而刑冲者，虽合亦多阻滞。","explanation":"判断相位与合盘互动时，除几何容许度与入出相外，须核对守护、曜升等接纳与互溶关系。","condition":"西洋星盘相位及双人合盘接纳与互溶核对"}
+  {
+    "book": "四书（Tetrabiblos）",
+    "chapter": "卷一·昼夜阵营与行星尊贵",
+    "title": "昼夜盘与行星配置",
+    "textType": "paraphrase",
+    "edition": "Claudius Ptolemy《Tetrabiblos》Book I 昼夜阵营与尊贵规则编者提要（公版底本参考 https://penelope.uchicago.edu/Thayer/E/Roman/Texts/Ptolemy/Tetrabiblos/home.html ，非逐字译文）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "Claudius Ptolemy《Tetrabiblos》Book I 昼夜阵营与尊贵规则编者提要（非逐字译文）",
+      "sourceUrl": "https://penelope.uchicago.edu/Thayer/E/Roman/Texts/Ptolemy/Tetrabiblos/home.html",
+      "note": "仅概括传统昼夜阵营（Sect）与尊贵体系法则，非英文或希腊文逐字直引。"
+    },
+    "school": "传统古典 / 希腊古典占星",
+    "quote": "昼夜阵营以太阳居地平上下分判：昼生盘日木土得时，夜生盘月金火得时；诸星吉凶效力须合看庙旺、三分、界与宫位承托。",
+    "explanation": "传统占星以昼夜盘（Sect）区分日月及佐星的顺逆喜忌，并结合入庙、曜升等尊贵状态判断行星发用条件。",
+    "condition": "西洋星盘本命与推运昼夜盘及尊贵状态核对",
+    "counterCondition": "失时凶星（如昼盘火星或夜盘土星）若居角宫且受吉星庙旺接纳，破坏力可转为克制与耐力，不可一概以纯凶论。"
+  },
+  {
+    "book": "基督教占星学（Christian Astrology）",
+    "chapter": "卷一·接纳与相位",
+    "title": "守护接纳与相位成败",
+    "textType": "paraphrase",
+    "edition": "William Lilly《Christian Astrology》(1647) 卷一接纳互容规则编者提要（非逐字原文）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "William Lilly《Christian Astrology》(1647) 卷一接纳互容规则编者提要（非逐字原文）",
+      "note": "概括古典占星接纳与互容（Mutual Reception）规则要义，非 1647 年原书逐字引文。"
+    },
+    "school": "传统古典占星",
+    "quote": "两星既成主要相位，若兼见入庙或曜升互容接纳，则虽见刑冲亦能彼此成全；无接纳而无尊贵者，虽合亦多阻滞或虎头蛇尾。",
+    "explanation": "判断相位与合盘互动时，除几何容许度与入出相外，须核对守护、曜升等接纳与互溶关系。",
+    "condition": "西洋星盘相位及双人合盘接纳与互溶核对",
+    "counterCondition": "逆行、落陷或焦伤行星若被强旺定位星正式接纳，其折损可获部分代偿，不可忽略接纳单凭落陷定论。"
+  },
+  {
+    "book": "四书（Tetrabiblos）",
+    "chapter": "卷一·第20–21章·界（Terms）",
+    "title": "埃及界与托勒密界分歧",
+    "textType": "paraphrase",
+    "edition": "Claudius Ptolemy《Tetrabiblos》Book I.20-21 界表分歧提要（参考 https://penelope.uchicago.edu/Thayer/E/Roman/Texts/Ptolemy/Tetrabiblos/home.html ，非逐字译文）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "Claudius Ptolemy《Tetrabiblos》Book I.20-21 界表分歧提要（非逐字译文）",
+      "sourceUrl": "https://penelope.uchicago.edu/Thayer/E/Roman/Texts/Ptolemy/Tetrabiblos/home.html",
+      "note": "概括埃及界与托勒密界在主星度数划分上的流派差异。"
+    },
+    "school": "希腊古典 / 文艺复兴古典",
+    "quote": "希腊古典派多沿用埃及界（Egyptian Terms），托勒密则依尊贵加权提出托勒密界（Ptolemaic Terms）；同一行星度数切换界表可能改变界主与先天尊贵得分。",
+    "explanation": "界主（Term Lord）不仅影响尊贵总分与总主星（Almuten）投票，也在主限法等传统推运中决定时期边界。",
+    "condition": "核查行星界主与先天尊贵分值（支持 options.termsMode 切换）",
+    "counterCondition": "埃及界与托勒密界均不含太阳与月亮；若仅凭界（+2分）而无庙旺三分或宫位依托，仍难独立成势。"
+  },
+  {
+    "book": "四书（Tetrabiblos）",
+    "chapter": "卷三·第10章·福点公式",
+    "title": "福点昼夜翻转与恒常公式分歧",
+    "textType": "paraphrase",
+    "edition": "Claudius Ptolemy《Tetrabiblos》Book III.10 与希腊主流福点公式对照提要（参考 https://penelope.uchicago.edu/Thayer/E/Roman/Texts/Ptolemy/Tetrabiblos/home.html ）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "Claudius Ptolemy《Tetrabiblos》Book III.10 与希腊主流福点公式对照提要（非逐字译文）",
+      "sourceUrl": "https://penelope.uchicago.edu/Thayer/E/Roman/Texts/Ptolemy/Tetrabiblos/home.html",
+      "note": "概括昼夜翻转公式与托勒密恒常公式的算法分歧。"
+    },
+    "school": "希腊古典占星",
+    "quote": "Valens 与 Dorotheus 等希腊主流在夜盘将福点翻转作上升加太阳减月亮，而《四书》主张昼夜恒用上升加月亮减太阳；夜间出生切换此口径会使福点与精神点落座互换。",
+    "explanation": "福点及其派生的精神点决定希腊古典黄道释放（Zodiacal Releasing）的起算星座与巅峰角宫周期。",
+    "condition": "本命或黄道释放涉及福点/精神点（支持 options.lotOfFortuneMode 切换）",
+    "counterCondition": "日生盘下两套公式计算结果完全重合；仅夜生盘须明确标示所采公式，严禁将两派释放周期混读。"
+  },
+  {
+    "book": "选集（Anthologies）",
+    "chapter": "卷四·年小限与黄道释放",
+    "title": "时期主星（Time Lord）激活原则",
+    "textType": "paraphrase",
+    "edition": "Vettius Valens《Anthologies》Book IV 小限与黄道释放规则编者提要（非逐字译文）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "Vettius Valens《Anthologies》Book IV 小限与黄道释放规则编者提要（非逐字译文）",
+      "note": "概括希腊占星时期主星激活规则，未从外部 PDF 逐字摘录。"
+    },
+    "school": "希腊古典 / 推运时机",
+    "quote": "流年推运不可孤立泛看全盘行运：年小限（Profection）指定当年年主星，黄道释放（ZR）遇释放之结（Loosing of the Bond）或福点四正角宫时标示阶段大转折。",
+    "explanation": "希腊古典与中世纪法达星限均先定「时期主星」，再看该主星在本命庙旺宫位与当年流年/太阳返照中的引动。",
+    "condition": "已计算小限、黄道释放、法达星限或太阳返照推运",
+    "counterCondition": "即使年主星在本命落陷无力，若当年太阳返照或行运中得吉星入庙接纳或居角宫，仍可得阶段性实利缓冲。"
+  },
+  {
+    "book": "卡门占星诗（Carmen Astrologicum）",
+    "chapter": "卷一·三分主星三段运程",
+    "title": "昼夜三分主星早中晚分期",
+    "textType": "paraphrase",
+    "edition": "Dorotheus of Sidon《Carmen Astrologicum》Book I 三分主星规则提要（注：现代英译本受版权保护，本条仅作规则综述）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "Dorotheus of Sidon《Carmen Astrologicum》Book I 三分主星规则提要（现代译本受版权保护，仅作规则综述）",
+      "note": "现代完整英译本受版权保护，本条仅概括多罗修三分主星规则，非原文直引。"
+    },
+    "school": "希腊古典 / 传统古典",
+    "quote": "按昼生夜生切换第一、第二及共管三分主星，分主早年、中年与晚年运程基调；若第一主星落于6/8/12凶宫而第二、三主星强旺居角宫，主先抑后扬。",
+    "explanation": "多罗修体系以四元素三分主星评估基础承载力与人生三段起伏，区别于托勒密只取两位三分主的简化法。",
+    "condition": "评估日生/夜生三分主星尊贵与人生阶段承接力",
+    "counterCondition": "三分主星仅提供长周期底盘背景，仍须与本命角宫星、宫主星飞宫及小限/大运交叉验证。"
+  },
+  {
+    "book": "天文学大全（Liber Astronomiae）",
+    "chapter": "卷五至卷六·146条准则",
+    "title": "无接纳吉相位凶星反例",
+    "textType": "paraphrase",
+    "edition": "Guido Bonatti《Liber Astronomiae》Tractatus V-VI 审盘准则编者提要（现代英译受版权保护，本条仅作规则综述）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "Guido Bonatti《Liber Astronomiae》Tractatus V-VI 审盘准则编者提要（现代英译受版权保护，仅作规则综述）",
+      "note": "仅概括中世纪古典入相、接纳与失时反例规则，非逐字译文。"
+    },
+    "school": "传统古典占星",
+    "quote": "现代派常将120°三合与60°六合一律作吉；中世纪古典法则提示，若失时逆行或落陷凶星（土/火）毫无尊贵且无互容接纳，其柔和相位仅促成损耗与阻滞毫不费力地发生。",
+    "explanation": "区分「相位几何流动度」与「行星实际善恶兑现能力」，避免见三合六合即误判现实结果必定顺遂。",
+    "condition": "盘面存在失时、逆行或无尊贵凶星形成主要相位",
+    "counterCondition": "若仅讨论主观心理动力与表达直率度（现代心理占星口径），流动相位仍可体现行动力顺畅，须分轨并行呈现。"
+  },
+  {
+    "book": "基督教占星学（Christian Astrology）",
+    "chapter": "卷一·先天与偶然尊贵计分",
+    "title": "Lilly 尊贵总分与游走逆转",
+    "textType": "paraphrase",
+    "edition": "William Lilly《Christian Astrology》(1647) Book I 尊贵计分表编者提要（非逐字原文）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "William Lilly《Christian Astrology》(1647) Book I 尊贵计分表编者提要（非逐字原文）",
+      "note": "概括 Lilly +5~-5 尊贵评分体系与日核/角宫逆转边界。"
+    },
+    "school": "传统古典占星",
+    "quote": "单星落陷（-4）或游走无依（-5）本主承诺难兑，但若居 1/10 强角宫、处于日核（Cazimi, +5）或与庙旺星形成互容，则具备实质兑现转机。",
+    "explanation": "Lilly 计分体系将先天气质（本质尊贵）与后天行动舞台（偶然尊贵：角宫、顺逆、焦伤日核）拆开核算。",
+    "condition": "核算本命古典七政先天尊贵评分与总主星",
+    "counterCondition": "尊贵总分高若处于6/8/12闲散宫或严重受克于失时凶星，仍须留意兑现成本与波折。"
+  }
 ]

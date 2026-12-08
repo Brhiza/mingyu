@@ -1,4 +1,3 @@
-import { StudioButton } from './StudioButton';
 import type { GrandTableauLayout } from '../../../systems/lenormand';
 import type { RuneSpreadType, ThreeSpreadMode } from '../../../systems/runes';
 import type { ZiweiCardDeckScope, ZiweiCardSpread, ZiweiCardThreeMode } from '../../../systems/ziwei-cards';
@@ -19,10 +18,10 @@ export function renderTarotControls(
 ) {
   const { tarotDeckScope, tarotDrawMode, tarotReversalMode, onChangeTarotDeckScope, onChangeTarotReversalMode } = p;
   return <div className={`card-studio-config-pills ${className}`}>
-    <SegmentedControl<'all' | 'major'>
+    <SegmentedControl<'all' | 'major'> size="sm"
       value={tarotDeckScope} options={[{ value: 'all', label: '78张' }, { value: 'major', label: '大阿22' }]}
       onChange={resetBefore(reset, onChangeTarotDeckScope)} />
-    {tarotDrawMode !== 'manual' ? <SegmentedControl<'realistic' | 'balanced' | 'upright-only'>
+    {tarotDrawMode !== 'manual' ? <SegmentedControl<'realistic' | 'balanced' | 'upright-only'> size="sm"
       value={tarotReversalMode}
       options={[
         { value: 'realistic', label: '30%逆' },
@@ -35,17 +34,14 @@ export function renderTarotControls(
 export function renderLenormandControls(p: {
   lenormandSpreadId: string; lenormandGrandTableauLayout: GrandTableauLayout;
   onChangeLenormandGrandTableauLayout: (layout: GrandTableauLayout) => void;
-}) {
+}, className = '') {
   const { lenormandSpreadId, lenormandGrandTableauLayout, onChangeLenormandGrandTableauLayout } = p;
   if (lenormandSpreadId !== 'grandTableau') return null;
-  return <div className="card-studio-config-pills" role="group" aria-label="大桌布局">
-    {(['9x4', '8x4+4'] as const).map((layout) => {
-      const active = lenormandGrandTableauLayout === layout;
-      return <StudioButton key={layout} className={`workspace-prompt-focus-pill${active ? ' is-active' : ''}`} aria-pressed={active}
-        onClick={() => onChangeLenormandGrandTableauLayout(layout)}>
-        {layout.replace('x', '×')}
-      </StudioButton>;
-    })}
+  return <div className={`card-studio-config-pills${className}`} role="group" aria-label="大桌布局">
+    <SegmentedControl<GrandTableauLayout> size="sm"
+      value={lenormandGrandTableauLayout}
+      options={[{ value: '9x4', label: '9×4' }, { value: '8x4+4', label: '8×4+4' }]}
+      onChange={onChangeLenormandGrandTableauLayout} />
   </div>;
 }
 
@@ -60,12 +56,12 @@ export function renderZiweiControls(
 ) {
   const { ziweiCardsDeckScope, ziweiCardsEnableSihua, ziweiCardsSpread, ziweiCardsThreeMode, onChangeZiweiCardsDeckScope, onChangeZiweiCardsEnableSihua, onChangeZiweiCardsThreeMode } = p;
   return <div className={`card-studio-config-pills ${className}`}>
-    <SegmentedControl<ZiweiCardDeckScope>
+    <SegmentedControl<ZiweiCardDeckScope> size="sm"
       value={ziweiCardsDeckScope} options={[{ value: 'full', label: '28张' }, { value: 'major', label: '14主星' }]}
       onChange={resetBefore(reset, onChangeZiweiCardsDeckScope)} />
-    <SegmentedControl<boolean>
-      value={ziweiCardsEnableSihua} options={[{ value: true, label: '四化开' }, { value: false, label: '关' }]} onChange={onChangeZiweiCardsEnableSihua} />
-    {ziweiCardsSpread === 'three' ? <SegmentedControl<ZiweiCardThreeMode>
+    <SegmentedControl<boolean> size="sm"
+      value={ziweiCardsEnableSihua} options={[{ value: true, label: '含四化' }, { value: false, label: '无四化' }]} onChange={onChangeZiweiCardsEnableSihua} />
+    {ziweiCardsSpread === 'three' ? <SegmentedControl<ZiweiCardThreeMode> size="sm"
       value={ziweiCardsThreeMode}
       options={[{ value: 'time', label: '起因·现状·趋势' }, { value: 'situation', label: '处境·阻力·建议' }]}
       onChange={resetBefore(reset, onChangeZiweiCardsThreeMode)} /> : null}
@@ -83,10 +79,10 @@ export function renderRuneControls(
   const { runesSpread, runesDrawMode, runesThreeMode, runesAllowReversed, onChangeRunesThreeMode, onChangeRunesAllowReversed } = p;
   if (runesSpread !== 'three' && runesDrawMode === 'manual') return null;
   return <div className={`card-studio-config-pills ${className}`}>
-    {runesSpread === 'three' ? <SegmentedControl<'time' | 'situation'>
+    {runesSpread === 'three' ? <SegmentedControl<'time' | 'situation'> size="sm"
       value={runesThreeMode} options={[{ value: 'time', label: '过去·现在·未来' }, { value: 'situation', label: '现状·阻碍·建议' }]}
       onChange={resetBefore(reset, onChangeRunesThreeMode)} /> : null}
-    {runesDrawMode !== 'manual' ? <SegmentedControl<'reversed' | 'upright'>
+    {runesDrawMode !== 'manual' ? <SegmentedControl<'reversed' | 'upright'> size="sm"
       value={runesAllowReversed ? 'reversed' : 'upright'}
       options={[{ value: 'reversed', label: '含正逆位' }, { value: 'upright', label: '仅正位' }]}
       onChange={(nextOri) => {

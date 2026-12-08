@@ -128,19 +128,19 @@ export function SsgwRitualStudio({ mode, candidateNumber, confirmed, beiMessage,
     <StudioButton className={ritualMiniBtnClass} onClick={() => chooseLot(1)}>+1</StudioButton>
     <StudioButton className={ritualMiniBtnClass}
       onClick={() => onChangeManualNumber(String(randomContext().integer(92) + 1))}>
-      {inline ? '机选' : '机选一签'}
+      {inline ? '随机' : '随机抽签'}
     </StudioButton>
   </div>;
   const actions = manual ? null : interactive ? <>
-    {canThrow && <Button type="button" variant="primary" disabled={isThrowingCups} onClick={onRequestThrow}>
+    {canThrow && <Button type="button" variant="primary" className="h-10 min-w-44 rounded-[10px] text-[13px]" disabled={isThrowingCups} onClick={onRequestThrow}>
       {isThrowingCups ? '掷杯中…' : latest ? '再掷圣杯' : '掷圣杯'}
     </Button>}
-    <Button type="button" variant={canThrow ? 'secondary' : 'primary'} disabled={busy} onClick={onRequestShake}>
+    <Button type="button" variant={canThrow ? 'secondary' : 'primary'} className={canThrow ? 'h-10 rounded-[10px] text-[13px]' : 'h-10 min-w-44 rounded-[10px] text-[13px]'} disabled={busy} onClick={onRequestShake}>
       {hasLot ? '重摇签筒' : isShaking ? '摇签中…' : '摇动签筒'}
     </Button>
-  </> : <Button type="button" variant="primary" onClick={onRandomDraw}>诚心求签</Button>;
+  </> : <Button type="button" variant="primary" className="h-10 min-w-44 rounded-[10px] text-[13px]" onClick={onRandomDraw}>诚心求签</Button>;
 
-  return <RitualStage mode={mode} onChangeMode={onChangeMode} ready={ready} interactiveLabel="摇筒求签" manualLabel="自录签号" actions={actions}
+  return <RitualStage mode={mode} onChangeMode={onChangeMode} ready={ready} interactiveLabel="摇签" manualLabel="自选" actions={actions}
     progress={{ label: '求签进度', labels: ['摇签', '掷杯', '启签'], current: !hasLot ? 1 : confirmed ? 3 : 2 }}
     resultBadge={!manual && number !== undefined ? {
       title: toChineseLotNumber(number), text: formatLotSerial(number),
@@ -158,7 +158,7 @@ export function SsgwRitualStudio({ mode, candidateNumber, confirmed, beiMessage,
       {manualControls(false)}
     </div> : !interactive ? <div className="ssgw-random-stage grid justify-items-center gap-3">
       <img src={POSTER} className="h-40 w-48 object-contain" alt="" draggable={false} />
-      <strong className="font-serif text-sm text-foreground">九十二签 · 诚心机选</strong>
+      <strong className="font-serif text-sm text-foreground">九十二签 · 随机抽签</strong>
     </div> : !hasLot || number === undefined ? <LotCylinder shaking={isShaking} busy={busy} onShake={onRequestShake} onComplete={onShakeComplete} /> : <div className="ssgw-drawn-stage grid w-full justify-items-center gap-3.5">
       <LotPlaque number={number} />
       <div className={`ssgw-cup-altar grid w-full justify-items-center gap-2${isThrowingCups ? ' is-throwing' : !latest ? ' is-awaiting' : locked ? ' is-yin' : ' is-laugh'}`}>
@@ -166,7 +166,7 @@ export function SsgwRitualStudio({ mode, candidateNumber, confirmed, beiMessage,
           aria-label={locked ? '阴杯未契，请重摇签筒' : '点击供垫掷圣杯'}>
           <ShengbeiPair pair={beiPair} />
         </StudioButton>
-        <p className={`ssgw-cup-status text-center text-sm font-bold ${kind ? CUP_TONE[kind] : 'text-foreground'}`}>{status}</p>
+        <p className={`ssgw-cup-status text-center text-[13px] font-semibold ${kind ? CUP_TONE[kind] : 'text-foreground'}`}>{status}</p>
         {beiHistory.length > 0 && <div className="ssgw-bei-records flex flex-wrap justify-center gap-1.5" aria-label="掷杯记录">
           {beiHistory.map(({ short, ok, kind }, index) => <span key={index} className={`rounded-full border border-border bg-muted px-2 py-0.5 text-xs ${CUP_TONE[kind ?? (ok ? 'sacred' : 'laugh')]}`}>
             {index + 1} · {short}

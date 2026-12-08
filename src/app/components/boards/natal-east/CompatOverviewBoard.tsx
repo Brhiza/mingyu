@@ -1,7 +1,9 @@
 import '../shared/boards-common.css';
 import './natal-east.css';
 import { useLayoutEffect, useRef } from 'react';
-import { ALL_COMPAT_SYSTEMS, COMPAT_SYSTEM_META, type MultiCompatData } from '../../../../web/workspace/multi-compat';
+import {
+  ALL_COMPAT_SYSTEMS, COMPAT_SYSTEM_META, DEFAULT_COMPAT_SYSTEMS, type MultiCompatData,
+} from '../../../../web/workspace/multi-compat';
 import type { CompatibilityChartTabId } from '../../../../web/workspace/chart-tabs';
 import { BoardHeader, BoardShell } from '../shared/BoardShell';
 
@@ -39,24 +41,37 @@ export function CompatOverviewBoard({ data, selectedSystems, onToggleSystems, on
     })),
   ];
 
+  const isAll = active.length === ALL_COMPAT_SYSTEMS.length;
+  const isDefault = active.length === DEFAULT_COMPAT_SYSTEMS.length
+    && DEFAULT_COMPAT_SYSTEMS.every((id) => active.includes(id));
+
   return <BoardShell className="compat-overview-board-shell" ariaLabel="双人综合合盘总览">
-    <BoardHeader title={`综合合盘 · ${data.person1Name} × ${data.person2Name}`}
-      subtitle={data.relationshipLabel} badges={[{ text: `${data.cards.length}/${ALL_COMPAT_SYSTEMS.length} 体系`, tone: 'accent' }]} />
-    <div className="compat-overview-toggles ws-scroll-fade-x ws-scroll-fade-sm" role="group" aria-label="选择参合体系">
+    <BoardHeader title="综合合盘"
+      badges={[{ text: `${data.cards.length}/${ALL_COMPAT_SYSTEMS.length} 体系`, tone: 'accent' }]} />
+    <div className="compat-overview-toggles ws-scroll-fade-x ws-scroll-fade-sm items-center" role="group" aria-label="选择参合体系">
       {ALL_COMPAT_SYSTEMS.map((id) => <button key={id} type="button"
         className={`workspace-prompt-focus-pill${active.includes(id) ? ' is-active' : ''}`}
         aria-pressed={active.includes(id)} aria-disabled={active.length === 1 && active[0] === id}
         onClick={() => toggle(id)}>{COMPAT_SYSTEM_META[id].label}</button>)}
+      <span className="mx-0.5 h-3.5 w-px shrink-0 bg-border" aria-hidden="true" />
+      {!isAll && (
+        <button type="button" className="workspace-prompt-focus-pill"
+          onClick={() => onToggleSystems([...ALL_COMPAT_SYSTEMS])}>全选</button>
+      )}
+      {!isDefault && (
+        <button type="button" className="workspace-prompt-focus-pill"
+          onClick={() => onToggleSystems([...DEFAULT_COMPAT_SYSTEMS])}>恢复默认</button>
+      )}
     </div>
     <div className="compat-overview-grid">
       {cards.map(({ systemId, label, headline, lines, note, action, actionLabel, onClick }) =>
-        <div className="wb-card compat-overview-card" key={systemId}>
+        <div className="board-inset-panel compat-overview-card" key={systemId}>
           <div className="compat-overview-card-copy">
             <strong>{label}</strong><div className="compat-overview-headline">{headline}</div>
             {lines.map((line) => <div className="compat-overview-highlight" key={line}>· {line}</div>)}
             {note && <div className="compat-overview-highlight">{note}</div>}
           </div>
-          <button type="button" className="workspace-ui-button is-secondary is-small"
+          <button type="button" className="workspace-ui-button is-secondary is-small self-start"
             aria-label={actionLabel} onClick={() => onClick(systemId)}>{action}</button>
         </div>)}
     </div>

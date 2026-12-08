@@ -97,5 +97,7 @@ export function buildClimateCandidates(pillars: Pillars, strength: ReturnType<ty
 }
 
 export function summarizeClimate(value: ReturnType<typeof buildClimateCandidates>) {
-  return `${value.applicability}；节气${value.currentJieqi ?? '按月令当季论'}；${value.candidates.map((item) => `${item.label}（${item.status}）`).join('、') || '未列候选'}；最终用神见用神裁定层`;
+  const prefix = value.applicability === '普通格调候候选' ? '' : `${value.applicability}；`;
+  const list = value.candidates.map((item) => (item.status === '满足' ? item.label : `${item.label}（${item.status}）`)).join('、') || '未列候选';
+  return `${prefix}节气${value.currentJieqi ?? '按月令当季论'}；${list}`;
 }

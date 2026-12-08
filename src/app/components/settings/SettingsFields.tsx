@@ -13,7 +13,7 @@ export function SettingsSection({ title, action, headerClassName, className, chi
   children: ReactNode;
 }) {
   const heading = <h3 className="m-0 text-[13px] font-extrabold text-[var(--text-strong)]">{title}</h3>;
-  return <section className={cn('grid gap-3', sectionSurface, className)}>
+  return <section className={cn('grid justify-items-stretch gap-3 text-left', sectionSurface, className)}>
     {headerClassName ? <div className={headerClassName}>{heading}{action}</div> : heading}
     {children}
   </section>;

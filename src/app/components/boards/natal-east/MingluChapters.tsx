@@ -96,7 +96,7 @@ function baziChapters(bazi: MingluData['bazi']): Chapter[] {
     const p = chart.pillars[key];
     const shared = { title: PILLARS[key], className: `minglu-pillar-card${key === 'day' ? ' ring-1 ring-primary/40' : ''}` };
     return candidates.length > 1 ? { ...shared, facts: [['候选', candidates.join(' / ')]] } : {
-      ...shared, tags: [p.ganZhi, ...(dayVaries ? [] : [p.tenGod])], hero: <ColoredChars text={p.ganZhi} />,
+      ...shared, tags: dayVaries ? [] : [p.tenGod], hero: <ColoredChars text={p.ganZhi} />,
       facts: [
         ['藏干', p.hiddenStems.map(({ stem, tenGod }) => dayVaries ? stem : `${stem}${tenGod}`).join('、')],
         ['纳音', p.naYin], ['十二长生', dayVaries ? undefined : p.lifeStage],
@@ -164,7 +164,7 @@ function baziChapters(bazi: MingluData['bazi']): Chapter[] {
     ] : cycles.map(({ ganZhi, range }) => [ganZhi, `${range} 年`]),
     content: <>{approx && <MingluTags tags={[
       `起运范围 ${formatAge(approx.minStartAge)} ～ ${formatAge(approx.maxStartAge)}`, approx.direction === 'forward' ? '顺行' : '逆行',
-    ]} />}<div className="minglu-steps flex gap-2 overflow-x-auto">
+    ]} />}<div className="minglu-steps ws-scroll-fade-x ws-scroll-fade-sm flex gap-2 overflow-x-auto">
       {cycles.map(({ ganZhi, current, range }, index) =>
         <div className={`minglu-dayun-chip${current ? ' is-current' : ''}`} key={index}>
           <ColoredChars text={ganZhi} /><div className="text-xs">{range}{current && ' · 当前'}</div>
@@ -263,11 +263,11 @@ function systemChapters({ astrolabe, qizheng, qimenLifetime, vedic, suyao, human
       ] },
     ]],
     ['minglu-modern', '现代能量体系', [
-      humanDesign && { title: '人类图', tags: [humanDesign.profile.code, humanDesign.definition.nameZh], facts: [
+      humanDesign && { title: '人类图', facts: [
         ['能量类型', humanDesign.type.nameZh], ['策略', humanDesign.type.strategyZh], ['内在权威', humanDesign.authority.nameZh],
         ['人生角色', humanDesign.profile.code], ['定义', humanDesign.definition.nameZh], ['通道', `${humanDesign.definedChannels.length} 条`],
       ] },
-      maya && { title: '玛雅历', tags: [maya.tone.nameZh], facts: [
+      maya && { title: '玛雅历', facts: [
         ['卓尔金 Kin', `Kin ${maya.kin} · ${maya.fullName}`], ['银河音调', maya.tone.nameZh],
         ['波符', `${maya.wavespell.nameZh} · 第 ${maya.wavespell.day} 天`],
       ] },

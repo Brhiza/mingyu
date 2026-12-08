@@ -1,12 +1,14 @@
 import type * as React from 'react';
 import type { Method } from '../method-meta';
 import type { SynastryRelationship } from '../systems/focus-presets';
+import { parseQuestionContext } from '../systems/question-context';
 import {
   getPersonalCaseById,
   saveTemporaryCase,
   setActiveCaseId,
   type PersonalCase,
 } from '../web/workspace/cases-store';
+import { formatSupplementaryAppendix } from '../web/workspace/supplementary-info';
 import {
   isCompatibilityChartMethod,
   isDivinationFormMethod,
@@ -29,20 +31,34 @@ export interface AgentActionDeps {
   partnerSeed?: Partial<PersonalCase>;
   compatRelationship: SynastryRelationship;
   pendingChartQuestionRef: React.MutableRefObject<string>;
+  pendingChartAutoAiRef?: React.MutableRefObject<boolean>;
   pendingDivinationQuestionRef?: React.MutableRefObject<{ method: DivinationFormMethod; text: string } | null>;
   setPartnerSeed: (partner: Partial<PersonalCase> | undefined) => void;
   setCompatRelationship: (rel: SynastryRelationship) => void;
   setCompatibilityMethod: (method: CompatibilityChartTabId) => void;
   setPreferredPersonalChartTab: (tab: PersonalChartTabId) => void;
   openHomeTileWorkbench: (itemId: string) => void;
-  executeDivination: (method: Method, rawPayload: Record<string, unknown>) => Promise<void>;
+  executeDivination: (method: Method, rawPayload: Record<string, unknown>, options?: { autoStartAi?: boolean }) => Promise<void>;
   quickExecuteHomeTile: (
     itemId: string,
     customQuestion?: string,
     castNumbers?: number[],
+    options?: { autoStartAi?: boolean },
   ) => Promise<void>;
+  onOpenFortuneAutoAi?: (opts: { scope: 'daily' | 'monthly' | 'yearly'; question?: string; autoStartAi?: boolean }) => void;
   navigateToRoute: HomeActionNavigate;
   openResult: (ctx: Parameters<ResultPageController['openWithContext']>[0]) => Promise<void>;
+}
+
+function appendDivinationSeekerContext(question: string, person: PersonalCase | null): string {
+  if (!person) return question;
+  const ctx = parseQuestionContext(question);
+  const gender = !ctx.gender ? (person.gender === 'male' ? '男' : person.gender === 'female' ? '女' : '') : '';
+  const yearNum = Number.parseInt(person.year, 10);
+  const birthYear = !ctx.birthYear && Number.isInteger(yearNum) && yearNum >= 1800 && yearNum <= 2200 ? String(yearNum) : '';
+  const appendix = formatSupplementaryAppendix({ gender, birthYear });
+  if (!appendix) return question;
+  return question ? `${question}\n\n${appendix}` : appendix;
 }
 
 function canUsePointTime(person: PersonalCase): boolean {
@@ -61,7 +77,11 @@ export async function applyLocalAgentRecommendationAction(
   if (!deps.isCurrent()) return;
   const qText = payload.query.trim();
   deps.pendingChartQuestionRef.current = '';
+  if (deps.pendingChartAutoAiRef) deps.pendingChartAutoAiRef.current = false;
   if (deps.pendingDivinationQuestionRef) deps.pendingDivinationQuestionRef.current = null;
+  const autoStartAi = Boolean(payload.autoStartAi);
+  const explicitYear = typeof payload.explicitYear === 'number' && Number.isInteger(payload.explicitYear) &&
+    payload.explicitYear >= 1900 && payload.explicitYear <= 2100 ? payload.explicitYear : undefined;
   const toPersonalCasePatch = (
     profile: LocalAgentApplyPayload['profiles'][number],
     base: Partial<PersonalCase>,
@@ -126,6 +146,31 @@ export async function applyLocalAgentRecommendationAction(
       secondCase = assignTemporaryPartner(payload.profiles[0]!);
     } else {
       firstCase = assignTemporarySelf(payload.profiles[0]!);
+      if (isCompatibilityChartMethod(payload.method) && payload.partnerHint) {
+        const hint = payload.partnerHint;
+        deps.setPartnerSeed({
+          id: `temp-partner-${Date.now()}`,
+          isTemporary: true,
+          name: '命主二',
+          generatedName: true,
+          gender: hint.gender ?? (firstCase.gender === 'male' ? 'female' : 'male'),
+          calendar: 'solar',
+          isLeapMonth: false,
+          year: hint.year ? String(hint.year) : '',
+          month: '',
+          day: '',
+          timeIndex: 'unknown',
+          birthTimeKind: 'unknown',
+          birthHour: '',
+          birthMinute: '',
+          birthSecond: '',
+          birthPlace: hint.birthPlace ?? '',
+          ...(hint.latitude !== undefined && { latitude: hint.latitude }),
+          ...(hint.longitude !== undefined && { longitude: hint.longitude }),
+          ...(hint.timezone !== undefined && { timezone: hint.timezone }),
+          ...(hint.timeZoneId && { timeZoneId: hint.timeZoneId }),
+        });
+      }
     }
   } else if (attachedCase) {
     firstCase = attachedCase;
@@ -163,11 +208,16 @@ export async function applyLocalAgentRecommendationAction(
         partner: secondCase,
         compatibilityRelationship: rel,
         ...(qText ? { question: qText } : {}),
+        ...(explicitYear !== undefined ? {
+          viewState: { compatibilityView: 'single', flowYear: explicitYear, syncYearsPreset: 'none', relationship: rel },
+        } : {}),
+        ...(autoStartAi && { autoStartAi: true }),
       });
       return;
     }
 
     deps.pendingChartQuestionRef.current = qText;
+    if (deps.pendingChartAutoAiRef) deps.pendingChartAutoAiRef.current = autoStartAi;
     deps.navigateToRoute('chart-input', {
       featureId: 'compatibility',
       method: method,
@@ -191,11 +241,16 @@ export async function applyLocalAgentRecommendationAction(
         activeMethod: method,
         person: firstCase,
         ...(qText ? { question: qText } : {}),
+        ...(explicitYear !== undefined ? {
+          viewState: { compatibilityView: 'single', flowYear: explicitYear, syncYearsPreset: 'none' },
+        } : {}),
+        ...(autoStartAi && { autoStartAi: true }),
       });
       return;
     }
 
     deps.pendingChartQuestionRef.current = qText;
+    if (deps.pendingChartAutoAiRef) deps.pendingChartAutoAiRef.current = autoStartAi;
     deps.navigateToRoute('chart-input', {
       featureId: method,
       method,
@@ -209,6 +264,8 @@ export async function applyLocalAgentRecommendationAction(
     return;
   }
 
+  const divinationQuestion = appendDivinationSeekerContext(qText, firstCase);
+
   if (method === 'number-energy' && payload.structured.numberEnergy) {
     const val = payload.structured.numberEnergy;
     const purpose = /^1[3-9]\d{9}$/.test(val)
@@ -219,22 +276,36 @@ export async function applyLocalAgentRecommendationAction(
     await deps.executeDivination('number-energy', {
       value: val,
       purpose,
-      question: qText || '请分析这组号码的八星磁场分布与数理吉凶。',
-    });
+      question: divinationQuestion || '请分析这组号码的八星磁场分布与数理吉凶。',
+    }, { autoStartAi });
     return;
   }
 
   if (method === 'chinese-name' && payload.structured.targetName) {
     await deps.executeDivination('chinese-name', {
       fullName: payload.structured.targetName,
-      question: qText || `请综合评测姓名「${payload.structured.targetName}」的音形义与数理吉凶。`,
-    });
+      question: divinationQuestion || `请综合评测姓名「${payload.structured.targetName}」的音形义与数理吉凶。`,
+    }, { autoStartAi });
     return;
   }
 
   if (canQuickCastHomeTile(method)) {
-    await deps.quickExecuteHomeTile(method, qText, payload.structured.castNumbers);
+    await deps.quickExecuteHomeTile(method, divinationQuestion, payload.structured.castNumbers, { autoStartAi });
     return;
+  }
+
+  if (method === 'fortune') {
+    if (attachedCase && !payload.profiles.length) {
+      try { setActiveCaseId(attachedCase.id); } catch {}
+    }
+    if (deps.onOpenFortuneAutoAi) {
+      deps.onOpenFortuneAutoAi({
+        scope: payload.fortuneScope ?? 'daily',
+        ...(qText ? { question: qText } : {}),
+        autoStartAi,
+      });
+      return;
+    }
   }
 
   if (

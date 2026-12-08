@@ -4,10 +4,8 @@ import {
   ChevronRight,
   Clock,
   Download,
-  ExternalLink,
   FolderOpen,
   FolderPlus,
-  Heart,
   Info,
   LayoutGrid,
   Moon,
@@ -82,7 +80,7 @@ export function MePage({
   caseCount,
   historyCount,
   aiActive,
-  meritBoxUrl,
+  meritBoxUrl: _meritBoxUrl,
   pwaIsStandalone = false,
   pwaUpdateAvailable = false,
   onInstallPwa,
@@ -109,7 +107,7 @@ export function MePage({
     ? `${activeCase.reverseSource ? '四柱' : activeCase.calendar === 'lunar' ? '农历' : '公历'} ${activeCase.birthText} ${formatBirthTimeText(activeCase)}`
     : null;
 
-  const sectionsClass = 'divide-y divide-border overflow-hidden rounded-2xl border border-border bg-popover p-0';
+  const sectionsClass = 'divide-y divide-border overflow-hidden rounded-2xl border border-border bg-popover p-0 [box-shadow:var(--surface-highlight-inset),var(--shadow-card)]';
   const counts = [
     { icon: FolderOpen, label: '个人档案', count: caseCount, onClick: onOpenCases },
     { icon: Clock, label: '推演历史', count: historyCount, onClick: onOpenHistory },
@@ -128,13 +126,13 @@ export function MePage({
   return (
     <div
       data-testid="me-page"
-      className="mx-auto flex w-full min-w-0 max-w-[640px] flex-col gap-2.5 pb-4 sm:gap-3.5 sm:pb-8"
+      className="mx-auto flex w-full min-w-0 max-w-[var(--workspace-canvas-form,760px)] flex-col gap-2.5 pb-4 sm:gap-3.5 sm:pb-8"
     >
       <PageHeader title="我的" />
 
       {/* 当前档案卡片 */}
-      <Card className="grid gap-2 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] p-3 sm:gap-3 sm:p-4">
-        <div className="flex items-start justify-between gap-2">
+      <Card className="grid gap-2 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-3.5 py-3 [box-shadow:var(--surface-highlight-inset),var(--shadow-card)] sm:gap-3 sm:p-4">
+        <div className="flex items-center justify-between gap-2">
           <div className="grid min-w-0 gap-1">
             <div className="flex flex-wrap items-center gap-1.5">
               <strong className="truncate text-[15px] font-extrabold text-[var(--text-strong)]">
@@ -147,25 +145,20 @@ export function MePage({
               ) : null}
             </div>
             <span className="truncate text-[12px] text-[var(--text-muted)]">
-              {activeCaseSummary || '新建或选择档案，开启个人日运与命盘'}
+              {activeCaseSummary || '暂未选择档案'}
             </span>
           </div>
 
-          <Button variant="primary" size="sm" className="shrink-0" onClick={activeCase ? () => onOpenCaseChart(activeCase) : onNewCase}>
-            {activeCase ? '直接看盘' : newCaseLabel}
-          </Button>
-        </div>
-
-        <div className="flex items-center gap-2 border-t border-[var(--border-soft)] pt-2.5">
-          <Button variant="secondary" size="xs" className="flex-1" onClick={onOpenCases}>
-            <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>管理档案（{caseCount}）</span>
-          </Button>
-          {activeCase ? (
-            <Button variant="secondary" size="xs" className="shrink-0" onClick={onNewCase}>
-              {newCaseLabel}
+          <div className="flex shrink-0 items-center gap-1.5">
+            {activeCase ? (
+              <Button variant="secondary" size="sm" onClick={onNewCase} aria-label="新建档案">
+                {newCaseLabel}
+              </Button>
+            ) : null}
+            <Button variant="primary" size="sm" onClick={activeCase ? () => onOpenCaseChart(activeCase) : onNewCase}>
+              {activeCase ? '直接看盘' : newCaseLabel}
             </Button>
-          ) : null}
+          </div>
         </div>
       </Card>
 
@@ -184,7 +177,7 @@ export function MePage({
           }
           onClick={onOpenConnect}
         />
-        <div className="flex min-h-[48px] items-center justify-between gap-3 px-4 py-2.5">
+        <div className="flex min-h-[44px] items-center justify-between gap-2.5 px-3.5 py-2">
           <span className="flex min-w-0 items-center gap-3">
             <span
               aria-hidden="true"
@@ -202,27 +195,6 @@ export function MePage({
         </div>
         {settings.map(({ label, onClick, ...row }) => onClick && <MeRow key={label} label={label} onClick={onClick} {...row} />)}
       </Card>
-
-      {/* 公益支持（仅配置时展示） */}
-      {meritBoxUrl ? (
-        <a
-          href={meritBoxUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex min-h-[50px] items-center justify-between gap-3 rounded-2xl border border-[color-mix(in_srgb,var(--accent)_32%,var(--border-soft))] bg-[var(--surface-elevated-strong)] px-4 py-3 text-[var(--accent-strong)] no-underline transition-colors hover:bg-[var(--accent-soft)]"
-        >
-          <span className="flex items-center gap-3">
-            <span
-              aria-hidden="true"
-              className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent-strong)]"
-            >
-              <Heart className="h-4 w-4 fill-current" aria-hidden="true" />
-            </span>
-            <strong className="text-[13.5px] font-extrabold">功德箱</strong>
-          </span>
-          <ExternalLink className="h-4 w-4 shrink-0" aria-hidden="true" />
-        </a>
-      ) : null}
     </div>
   );
 }

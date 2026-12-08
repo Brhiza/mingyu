@@ -133,13 +133,12 @@ test('Wave 1A 提示词修复：古籍识别、instant 隔离、customFramework�
     'bazi',
     { text: `${'【四柱】\n甲子 丙寅 戊辰 壬子\n\n'.repeat(120)}【问题】\n明年如何？` },
     '明年如何？',
-    { enableContract: true, topTaskAnchor: true },
-    '2026-06-01T00:00:00Z',
+    { enableContract: true },
   );
   const split = splitPromptIntoSystemAndUser(longWithAnchor.text);
   assert.ok(split.system);
-  assert.match(split.system, /时间基准：2026年为丙午年，立春前仍属乙巳年/);
-  assert.doesNotMatch(split.user, /【顶部任务锚点】/);
+  assert.doesNotMatch(split.system, /【顶部任务锚点】|时间基准：/);
+  assert.doesNotMatch(split.user, /【顶部任务锚点】|时间基准：/);
 });
 
 test('Wave 1B 八字算法修复：专旺区分印星与比劫、从格防日坐禄真从、破格救应顺序、金水伤官与印格豁免、七杀夺食、从儿合化', () => {

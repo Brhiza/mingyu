@@ -71,11 +71,12 @@ export async function resolveTrueSolarDivinationClock(
 export function formatDivinationTimeSection(options: {
   timestamp: number;
   timeContext?: TrueSolarTimeContext;
-  now: string;
+  now?: string;
 }): string {
-  const { timestamp, timeContext, now } = options;
+  const { timestamp, timeContext } = options;
+  const clock = new Date(timestamp + 8 * 3_600_000).toISOString().slice(0, 19).replace('T', ' ');
   if (timeContext) {
-    return `【时间】\n实际起课：${new Date(timeContext.referenceTimestamp).toISOString()}；真太阳时钟表：${new Date(timestamp + 8 * 3_600_000).toISOString().slice(0, 19)}（北京时间钟表口径）；经度 ${timeContext.longitude}°，经度修正 ${timeContext.longitudeCorrectionMinutes.toFixed(3)} 分钟，均时差 ${timeContext.equationOfTimeMinutes.toFixed(3)} 分钟。节气、年月及月将依据实际起课时刻，日时依据真太阳时；提示词时间：${now}。`;
+    return `【时间】\n真太阳时：${clock}（经度 ${timeContext.longitude}°，按北京时间口径；年月及节气依实际起课时刻，日时依真太阳时）`;
   }
-  return `【时间】\n起课：${new Date(timestamp).toISOString()}；历法时区 UTC+08:00；提示词时间：${now}。`;
+  return `【时间】\n起课：${clock}（北京时间）`;
 }

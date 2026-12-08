@@ -1,7 +1,8 @@
 import * as React from 'react';
 import { flushSync } from 'react-dom';
 import type { MultiCompatData } from '../../../web/workspace/multi-compat';
-import { ChunkErrorBoundary } from '../WorkspaceSkeleton';
+import { ChunkErrorBoundary, WorkspaceSkeleton } from '../WorkspaceSkeleton';
+import { BoardDetailCollectorProvider } from '../boards/shared/BoardPrimitives';
 import { hasVisualBoardForResult } from '../boards/shared/board-registry';
 import { VisualBoard } from '../boards/shared/VisualBoard';
 import { ResultReport } from './ResultReport';
@@ -28,7 +29,7 @@ export function ResultBoardHost({ session }: { session: ResultSession }) {
     return (
       <div className="board-view result-board-frame w-full min-w-0" aria-busy={loading ? true : undefined}>
         <ChunkErrorBoundary resetKey="compat-overview">
-          <React.Suspense fallback={null}>
+          <React.Suspense fallback={<WorkspaceSkeleton variant="studio" />}>
             <LazyCompatOverviewBoard
               data={overview}
               selectedSystems={session.state.selectedCompatSystems}
@@ -42,7 +43,7 @@ export function ResultBoardHost({ session }: { session: ResultSession }) {
     );
   }
 
-  return (
+  const inner = (
     <>
       {hasVisual ? (
         <div className="board-view result-board-frame w-full min-w-0" aria-busy={loading ? true : undefined}>
@@ -54,4 +55,8 @@ export function ResultBoardHost({ session }: { session: ResultSession }) {
       ) : null}
     </>
   );
+
+  return hasVisual && board.method !== 'minglu' ? (
+    <BoardDetailCollectorProvider key={board.method}>{inner}</BoardDetailCollectorProvider>
+  ) : inner;
 }

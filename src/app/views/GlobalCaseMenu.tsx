@@ -33,10 +33,10 @@ export function GlobalCaseMenu({ cases, activeCaseId, variant, rootRef, onClose,
 
   const menu = (
     <div ref={ref} role="menu" aria-label="全局档案切换菜单" className={cn(
-      'global-case-menu flex min-w-0 flex-col overflow-hidden border border-border bg-popover shadow-(--shadow-lg)',
-      variant === 'desktop' && 'absolute top-full right-0 z-1200 mt-2 w-[min(300px,calc(100vw-20px))] rounded-xl',
-      variant === 'rail' && 'is-rail-portal fixed bottom-3.5 left-19 z-1550 w-[min(300px,calc(100vw-92px))] rounded-xl',
-      mobile && 'ws-sheet-up w-full max-h-[82dvh] rounded-t-3xl',
+      'global-case-menu ws-glass-chrome flex min-w-0 flex-col overflow-hidden border border-border [box-shadow:var(--surface-highlight-inset),var(--shadow-lg)]',
+      variant === 'desktop' && 'ws-popover-in absolute top-full right-0 z-1200 mt-2 w-[min(300px,calc(100vw-20px))] rounded-xl',
+      variant === 'rail' && 'ws-popover-in is-rail-portal fixed bottom-3.5 left-19 z-1550 w-[min(300px,calc(100vw-92px))] rounded-xl',
+      mobile && 'ws-sheet-up w-full max-h-[82dvh] rounded-t-3xl border-x-0 border-b-0 bg-popover',
     )}>
       {mobile && <div className="mx-auto mt-2 h-1 w-9 rounded-full bg-border-strong" aria-hidden="true" />}
       <div className="global-case-menu-head flex items-center justify-between gap-2 border-b border-border px-3 py-2 text-sm">
@@ -53,7 +53,7 @@ export function GlobalCaseMenu({ cases, activeCaseId, variant, rootRef, onClose,
         <input type="search" autoComplete="off" placeholder="搜索档案…" aria-label="搜索可切换档案"
           className="min-w-0 flex-1 text-xs" value={query} onChange={event => setQuery(event.target.value)} />
       </label>}
-      <div className="global-case-list grid max-h-[min(320px,52dvh)] gap-0.5 overflow-y-auto p-1.5">
+      <div className="global-case-list ws-scroll-fade-y ws-scroll-fade-sm grid max-h-[min(320px,52dvh)] gap-0.5 overflow-y-auto p-1.5">
         {[null, ...matchingCases].map(profile => {
           const id = profile?.id ?? null;
           const name = profile ? profile.name?.trim() || '未命名' : '不选档案';
@@ -83,7 +83,7 @@ export function GlobalCaseMenu({ cases, activeCaseId, variant, rootRef, onClose,
   );
   if (variant === 'desktop' || typeof document === 'undefined') return menu;
   return createPortal(mobile ? (
-    <div className="fixed inset-0 z-2100 flex items-end justify-center bg-scrim backdrop-blur-sm">
+    <div className="ws-fade-in fixed inset-0 z-2100 flex items-end justify-center bg-scrim backdrop-blur-[3px]">
       {menu}
     </div>
   ) : menu, document.body);

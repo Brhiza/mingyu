@@ -18,5 +18,19 @@
     [{"planet":"mercury","end":7},{"planet":"jupiter","end":14},{"planet":"venus","end":22},{"planet":"saturn","end":26},{"planet":"mars","end":30}],
     [{"planet":"mercury","end":7},{"planet":"venus","end":13},{"planet":"jupiter","end":20},{"planet":"mars","end":25},{"planet":"saturn","end":30}],
     [{"planet":"venus","end":12},{"planet":"jupiter","end":16},{"planet":"mercury","end":19},{"planet":"mars","end":28},{"planet":"saturn","end":30}]
+  ],
+  "PTOLEMAIC_TERMS": [
+    [{"planet":"jupiter","end":6},{"planet":"venus","end":14},{"planet":"mercury","end":21},{"planet":"mars","end":26},{"planet":"saturn","end":30}],
+    [{"planet":"venus","end":8},{"planet":"mercury","end":15},{"planet":"jupiter","end":22},{"planet":"saturn","end":24},{"planet":"mars","end":30}],
+    [{"planet":"mercury","end":7},{"planet":"jupiter","end":13},{"planet":"venus","end":20},{"planet":"mars","end":26},{"planet":"saturn","end":30}],
+    [{"planet":"mars","end":6},{"planet":"jupiter","end":13},{"planet":"mercury","end":20},{"planet":"venus","end":27},{"planet":"saturn","end":30}],
+    [{"planet":"jupiter","end":6},{"planet":"mercury","end":13},{"planet":"saturn","end":19},{"planet":"venus","end":25},{"planet":"mars","end":30}],
+    [{"planet":"mercury","end":7},{"planet":"venus","end":13},{"planet":"jupiter","end":18},{"planet":"saturn","end":24},{"planet":"mars","end":30}],
+    [{"planet":"saturn","end":6},{"planet":"venus","end":11},{"planet":"mercury","end":16},{"planet":"jupiter","end":24},{"planet":"mars","end":30}],
+    [{"planet":"mars","end":6},{"planet":"venus","end":13},{"planet":"jupiter","end":21},{"planet":"mercury","end":27},{"planet":"saturn","end":30}],
+    [{"planet":"jupiter","end":8},{"planet":"venus","end":14},{"planet":"mercury","end":19},{"planet":"saturn","end":25},{"planet":"mars","end":30}],
+    [{"planet":"venus","end":6},{"planet":"mercury","end":12},{"planet":"jupiter","end":19},{"planet":"saturn","end":25},{"planet":"mars","end":30}],
+    [{"planet":"saturn","end":6},{"planet":"mercury","end":12},{"planet":"venus","end":20},{"planet":"jupiter","end":25},{"planet":"mars","end":30}],
+    [{"planet":"venus","end":8},{"planet":"jupiter","end":14},{"planet":"mercury","end":20},{"planet":"mars","end":25},{"planet":"saturn","end":30}]
   ]
 }

@@ -118,26 +118,20 @@ function buildSignPrompt(data: SignData, question: string, options: Input['promp
             .join('、');
           return `【取数】\n三字：${data.text}（${parityText}）\n笔画：${data.strokes.join('、')}；各取个位：${data.digits.join('、')}\n三位数：${String(data.rawNumber).padStart(3, '0')}；按 384 爻象数循环：第${data.number}签。`;
         })();
-  const basisNote =
-    data.mode === 'numbers'
-      ? '【资料口径】\n以本次三数字取数和签诗为主，原项目的摘要及解说为辅助；签谱版本和资料出处尚待独立核验。'
-      : '【资料口径】\n以本次三字取数和签诗为主，原项目的摘要及解说为辅助；字形笔画口径、签谱版本和资料出处尚待独立核验。';
   const digestLines = buildMethodSituationDigest('zhuge', data, question);
   const user = [
-    basisNote,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【时间】\n提示词时间：${now}。`,
     castHeader,
     `【签诗】\n${data.sign.poem}`,
     `【辅助解说】\n原资料摘要：${data.sourceSummary}\n诗句：${detail.quote}\n取象：${detail.imageMeaning}\n解释：${detail.interpretation}\n条件：${detail.condition}`,
     options?.includeClassics !== false && detail.classicalImage
-      ? `【传统取象资料】\n${detail.classicalImage}\n此处为项目原有辅助说明，不等同于已核验的签谱出处。`
+      ? `【传统取象资料】\n${detail.classicalImage}（项目辅助取象，不等同已核验签谱出处）`
       : '',
     selected ? `【解读选择】\n${selected.section}` : '',
     options?.includeClassics && !detail.classicalImage
       ? '【来源说明】\n当前签谱来源尚待独立核验，不补造经典出处。'
       : '',
-    `【任务】\n依据取数、签诗及辅助解说回应问题，逐句说明意象、转折与成立条件；区分签诗和后人解说，不把签义当成必然发生的事实；诸葛神数签诗系民间数术签谱，不等同于《周易》384 爻经传原辞，严禁编造诸葛亮历史典故。${selected ? `\n${selected.task}` : ''}`,
+    selected?.task ? `【任务】\n${selected.task}` : '',
     `【问题】\n${question}`,
   ]
     .filter(Boolean)
@@ -159,19 +153,17 @@ function buildCoinsPrompt(data: CoinData, question: string, options: Input['prom
         : `五币阴阳比 ${yangCount}阳${yinCount}阴（${yangCount > yinCount ? '阳多阴少，主动外显居多' : '阴多阳少，稳守内蓄居多'}）`;
   const digestLines = buildMethodSituationDigest('zhuge', data, question);
   const user = [
-    '【资料口径】\n以本次卦诗和五枚铜钱的结果为主，项目原有释义为辅助；卦谱版本及历史来源尚待独立核验。',
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【时间】\n提示词时间：${now}。`,
     `【卦象】\n五枚铜钱：${data.draws.map((item) => `${item.index}:${item.polarity}`).join('、')}（${polarityBalance}）\n第${data.number}卦 ${data.name}（${data.grade}）\n卦诗：${data.poem}`,
     `【辅助释义】\n诗句：${interpretation.quote}\n取象：${interpretation.imageMeaning}\n解释：${interpretation.interpretation}\n条件：${interpretation.condition}`,
     options?.includeClassics !== false && classical
-      ? `【传统取象资料】\n项目原资料将${classical.element}与${classical.title}“${classical.quote}”相联系：${classical.meaning}。该联系是辅助取象，不等同于已核验的卦谱出处。`
+      ? `【传统取象资料】\n${classical.element}与${classical.title}“${classical.quote}”：${classical.meaning}（辅助取象，不等同已核验卦谱出处）。`
       : '',
     selected ? `【解读选择】\n${selected.section}` : '',
     options?.includeClassics && !classical
       ? '【来源说明】\n当前卦谱来源尚待独立核验，不补造经典出处。'
       : '',
-    `【任务】\n依据本卦卦诗、阴阳结果及辅助释义回应问题，逐句说明取象、转折与成立条件；区分卦诗原文和后人解说，不把等第或卦辞当成必然发生的事实；五枚铜钱课谱不等同于《周易》经传原辞，严禁编造三国历史典故。${selected ? `\n${selected.task}` : ''}`,
+    selected?.task ? `【任务】\n${selected.task}` : '',
     `【问题】\n${question}`,
   ]
     .filter(Boolean)

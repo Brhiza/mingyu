@@ -98,10 +98,9 @@ test('小六壬：三宫递进与体用制衡关系精准分类，三数起课�
     NOW,
   );
   assert.match(numRes.prompt.text, /起课方式：三数起课（1、3、2）/);
-  assert.match(numRes.prompt.text, /【三宫递进与体用制衡关系】/);
-  assert.match(numRes.prompt.text, /三宫递进走势：/);
-  assert.match(numRes.prompt.text, /三宫五行传递：/);
-  assert.match(numRes.prompt.text, /体用制衡：/);
+  assert.match(numRes.prompt.text, /【三宫与体用生克】/);
+  assert.match(numRes.prompt.text, /三宫递推/);
+  assert.match(numRes.prompt.text, /体用关系：/);
 });
 
 test('塔罗：输出【牌阵结构与牌间呼应关系】覆盖元素失衡、大阿卡纳占比、正逆张力与首尾演变', () => {
@@ -120,11 +119,10 @@ test('塔罗：输出【牌阵结构与牌间呼应关系】覆盖元素失衡�
     },
     NOW,
   );
-  assert.match(mixed.prompt.text, /【牌阵结构与牌间呼应关系】/);
-  assert.match(mixed.prompt.text, /元素分布与失衡：.*主导：火（各 2 张）；缺失：水、风、土/);
-  assert.match(mixed.prompt.text, /牌阶与大阿卡纳占比：大阿卡纳 1\/3 张（33%/);
-  assert.match(mixed.prompt.text, /正逆位张力：正位 2 张、逆位 1 张.*相邻正逆切换 2 次/);
-  assert.match(mixed.prompt.text, /首尾演变：.*正位起手→正位收束/);
+  assert.match(mixed.prompt.text, /【相邻牌元素与逆位结构】/);
+  assert.match(mixed.prompt.text, /同类强化/);
+  assert.match(mixed.prompt.text, /核心课题介入/);
+  assert.match(mixed.prompt.text, /逆位：主题可能受阻/);
 
   const majorOnly = calculateTarot(
     {
@@ -176,8 +174,8 @@ test('雷诺曼：修复大桌宫位编号错用 card.id 的 bug，并输出【�
   assert.equal(rel.positiveCount, 2);
   assert.equal(rel.challengingCount, 1);
   assert.equal(rel.valenceTilt, '顺畅占优');
-  assert.match(three.prompt.text, /【牌阵结构与牌间呼应关系】/);
-  assert.match(three.prompt.text, /镜像呼应：首尾镜像：太阳↔星星（同向增益）/);
+  assert.match(three.prompt.text, /【牌面组合】/);
+  assert.match(three.prompt.text, /首尾镜像对读：起因太阳 ↔ 走向星星/);
 });
 
 test('姓名学：修复多音姓氏谐音判定，并输出【音形义与三才喜忌制衡关系】', async () => {

@@ -162,6 +162,23 @@ export interface BuiltinAiStatus {
   reason?: string;
 }
 
+let cachedBuiltinAiModel: string | undefined;
+
+export function getCachedBuiltinAiModel(): string | undefined {
+  return cachedBuiltinAiModel;
+}
+
+export function formatWebAiModelLabel(
+  config: Pick<AiConfig, 'baseUrl' | 'model'>,
+  builtinModel?: string,
+): string {
+  const raw = config.model.trim();
+  if (config.baseUrl.trim() === BUILTIN_AI_BASE_URL || raw === 'builtin') {
+    return builtinModel?.trim() || cachedBuiltinAiModel || '站内模型';
+  }
+  return raw || 'AI 解读';
+}
+
 export async function fetchBuiltinAiStatus(
   fetcher: typeof fetch = fetch,
   token = readBuiltinAiToken(),
@@ -175,6 +192,7 @@ export async function fetchBuiltinAiStatus(
     const data = (await res.json()) as { builtinEnabled?: unknown; available?: unknown; model?: unknown; tokenRequired?: unknown; reason?: unknown };
     const model = optionalString(data.model)?.trim();
     const available = res.ok && (data.available ?? data.builtinEnabled) === true;
+    cachedBuiltinAiModel = available && model ? model : undefined;
     return {
       builtinEnabled: available,
       ...(available && model && { model }),
@@ -207,6 +225,8 @@ export function isChatAgentConfigured(cfg: AiConfig = readWebAiConfig()): boolea
 const hasCustomProvider = (cfg: AiConfig) => Boolean(getWebAiProviderOrigin(cfg.baseUrl) && cfg.model.trim());
 
 export const isChatAgentActive = () => isWebAiEnabled() && isChatAgentConfigured();
+
+export const isBuiltinWebAiActive = (): boolean => isWebAiEnabled() && getWebAiMode() === 'builtin';
 
 export const WEB_AI_CHANGED_EVENT = 'mingyu:web-ai-changed';
 
@@ -303,7 +323,10 @@ function clearWebAiValues(): AiStorageWrite[] {
     [keys.activeProfileId, null], [keys.enabled, null], [keys.mode, 'custom']];
 }
 
-export const clearWebAiConfig = () => commitWebAiValues(() => [...clearWebAiValues(), [WEB_AI_STORAGE_KEYS.builtinToken, null]]);
+export function clearWebAiConfig() {
+  cachedBuiltinAiModel = undefined;
+  return commitWebAiValues(() => [...clearWebAiValues(), [WEB_AI_STORAGE_KEYS.builtinToken, null]]);
+}
 
 function configWrites(patch: Partial<AiConfig>, storage: Storage): AiStorageWrite[] {
   const keys = WEB_AI_STORAGE_KEYS;

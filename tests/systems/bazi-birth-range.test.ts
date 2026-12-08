@@ -25,7 +25,7 @@ test('指定范围逐段覆盖交节、换日、夏令时和真太阳时，并�
     assert.equal(segments[0].startTimestamp, Date.parse(birthRange.start));
     assert.equal(segments.at(-1)!.endTimestamp, Date.parse(birthRange.end));
     assert.match(result.prompt.text, /指定出生范围/); assert.match(result.prompt.text, /终点不含/);
-    assert.match(result.prompt.text, /不得将某个候选时段当作已确定出生时间/);
+    assert.match(result.prompt.text, /起运时刻及依赖具体出生秒的分析仍须明确候选时刻/);
     const offsetAt = birthRange.timeZoneId ? createTimezoneOffsetReader(birthRange.timeZoneId) : () => birthRange.timezone ?? 8;
     for (const [index, segment] of segments.entries()) {
       if (index) assert.equal(segments[index - 1].endTimestamp, segment.startTimestamp);
@@ -50,7 +50,7 @@ test('反推候选可直接用于八字并核对来源，错误范围和岁运�
   const result = await calculate('bazi', { birthRange, question });
   assert.ok(result.data.unknown!.segments.every((segment) => Object.entries(pillars).every(([key, value]) => segment.pillars[key as keyof typeof pillars].ganZhi === value)));
   assert.match(result.prompt.text, /四柱来源已核对所有分段/);
-  assert.match(reverse.prompt.text, /用于八字、姓名分析或起名/);
+  assert.match(reverse.prompt.text, /【四柱反推】/);
   await assert.rejects(() => calculate('bazi', { birthRange: { ...birthRange, pillars: { ...pillars, hour: '甲子' } }, question }), /不一致/);
   for (const invalid of [
     { question }, { question, birthRange, birth: { year: 2024, month: 2, day: 4, clock: { kind: 'unknown' } } },

@@ -1,5 +1,6 @@
 import { makeSnapshotTimeBasis, parseSnapshotTime, verifySnapshotTime } from '../prompt/reprompt/snapshot-verifier';
 import type { z } from 'zod';
+import { formatBeijingDateTime, parseIsoTimestamp } from './shared/fixed-offset-time';
 import { formatSchoolGuidance } from '../prompt/prompt-selection';
 import { ziweiCardsInput } from '../schemas/divination';
 import { getProlepticGregorianDaySixtyCycle } from './calendar';
@@ -233,13 +234,11 @@ function renderPrompt(data: ZiweiCardsData, question: string, options: Input['pr
       `【紫微牌 · ${data.spreadNameZh}】
 牌组：${ZIWEI_CARD_DECK_LABELS[data.deckScope]}
 选牌：${data.drawMethod}
-占时：${data.snapshot.divinationTime}
+占时：${data.snapshot.divinationTime.endsWith('Z') ? `${formatBeijingDateTime(new Date(parseIsoTimestamp(data.snapshot.divinationTime)))}（北京时间）` : data.snapshot.divinationTime}
 四化天干：${four}
 五行：${elements}
 星群：${groups}`,
       digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-      `【提示词参考时间】
-${now}`,
       `【牌位与星情】
 ${drawing}`,
       `【牌阵五行生克流转】
@@ -249,7 +248,6 @@ ${data.elementFlow.links.map(({ from, to, elements, relation }) => `- ${from}（
 共核对 ${ZIWEI_CARD_COMBINATION_COUNT} 类组合。
 ${combinations || '未命中所列组合。'}`,
       formatSchoolGuidance(options?.schools, ZIWEI_CARDS_SCHOOL_LABELS),
-      '【任务】\n结合问题解释各牌位、实际四化与组合的相互影响，给出可核验的观察与行动。组合按所抽星牌取义，勿推定斗数命盘宫位、庙旺或三方四正。',
       `【问题】
 ${question}`,
     ].filter(Boolean).join('\n\n'),

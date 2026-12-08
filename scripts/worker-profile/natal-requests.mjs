@@ -61,7 +61,7 @@ export async function checkBazi(request, catalog) {
   const baziInput = { ...methodExamples['bazi'], currentTime: '2025-01-01T00:00:00Z' };
   const baziShensha = await request('/api/calculate', { method: 'bazi', input: baziInput });
   assert.equal(baziShensha.status, 200); assert.equal(baziShensha.json.data.chart.shensha.included.length, 71);
-  assert.match(baziShensha.json.prompt.text, /本命神煞（71项）/);
+  assert.match(baziShensha.json.prompt.text, /【本命神煞】/);
   assert.equal(baziShensha.json.data.located.shensha.included.length, 50);
   assert.match(baziShensha.json.prompt.text, /【岁运神煞】[\s\S]*流年丙午/);
   baziInput.prompt = { topic: 'career', schools: ['ziping', 'mangpai'] };
@@ -73,12 +73,9 @@ export async function checkBazi(request, catalog) {
   assert.match(baziHttp.json.prompt.text, /子平派/);
   assert.match(baziHttp.json.prompt.text, /【局势要点】/);
   assert.match(baziHttp.json.prompt.text, /【日主旺衰条件模型】/);
-  assert.match(baziHttp.json.prompt.text, /【普通月令取格候选】/);
   assert.match(baziHttp.json.prompt.text, /【格局组合与互制关系】/);
-  assert.match(baziHttp.json.prompt.text, /【调候条件候选】/);
-  assert.match(baziHttp.json.prompt.text, /【司权、病药与通关候选】/);
+  assert.match(baziHttp.json.prompt.text, /【调候参考】/);
   assert.match(baziHttp.json.prompt.text, /【用神裁定与落位】/);
-  assert.match(baziHttp.json.prompt.text, /【格局透干与根气条件】/);
   assert.ok(baziHttp.json.prompt.text.includes(baziHttp.json.data.chart.ordinaryPattern.candidate));
   assert.ok(baziHttp.json.prompt.text.includes(baziHttp.json.data.chart.strength.status));
   assert.equal(catalog.json.methods['bazi'].topics.length, 25);
@@ -87,6 +84,9 @@ export async function checkBazi(request, catalog) {
   assert.equal(baziYearPrompt.status, 200);
   const baziFullPrompt = await request('/api/prompt', { method: 'bazi', result: baziHttp.json, question: '追问', prompt: { detailMode: 'full' } });
   assert.equal(baziFullPrompt.status, 200);
+  assert.match(baziFullPrompt.json.prompt.text, /【普通月令取格候选】/);
+  assert.match(baziFullPrompt.json.prompt.text, /【格局透干与根气条件】/);
+  assert.match(baziFullPrompt.json.prompt.text, /【司权、病药与通关候选】/);
   assert.match(baziFullPrompt.json.prompt.text, /【取用基础取向】/);
   assert.match(baziFullPrompt.json.prompt.text, /【调候条件协调】/);
   assert.match(baziFullPrompt.json.prompt.text, /并非最终用神或喜忌/);
@@ -172,7 +172,7 @@ export async function checkBazi(request, catalog) {
   assert.equal(candidateDualHttp.status, 200);
   assert.deepEqual(candidateDualMcp.json.result.structuredContent.data, candidateDualHttp.json.data);
   assert.ok(candidateDualHttp.json.data.charts.person1.candidate.total >= 2);
-  assert.match(candidateDualHttp.json.prompt.text, /仅分析所选候选组合/);
+  assert.match(candidateDualHttp.json.prompt.text, /候选时段 1\//);
   assert.equal((await request('/api/prompt', { method: 'bazi-synastry', result: candidateDualHttp.json, question: '追问' })).status, 200);
   const compareInput = { ...candidateDualInput, compareCandidates: true };
   const compareHttp = await request('/api/calculate', { method: 'bazi-synastry', input: compareInput });
@@ -180,7 +180,7 @@ export async function checkBazi(request, catalog) {
   assert.equal(compareHttp.status, 200);
   assert.deepEqual(compareMcp.json.result.structuredContent.data, compareHttp.json.data);
   assert.equal(compareHttp.json.data.candidateComparison.total, compareHttp.json.data.charts.person1.candidate.total * compareHttp.json.data.charts.person2.candidate.total);
-  assert.match(compareHttp.json.prompt.text, /不按时段长度或出生概率加权/);
+  assert.match(compareHttp.json.prompt.text, /【全部候选组合比较】/);
   assert.equal((await request('/api/prompt', { method: 'bazi-synastry', result: compareHttp.json, question: '追问', prompt: { detailMode: 'full' } })).status, 200);
   const pagedInput = { ...compareInput, comparisonPage: { offset: 1, limit: 1 } };
   const pagedHttp = await request('/api/calculate', { method: 'bazi-synastry', input: pagedInput });

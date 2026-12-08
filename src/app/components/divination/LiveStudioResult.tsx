@@ -1,6 +1,7 @@
 import { StudioButton } from './StudioButton';
 import { useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import { getDefaultPromptTier, LivePromptAiDock, type PromptTier } from './LivePromptAiDock';
+import { BoardDetailCollectorProvider, BoardDetailUnifiedTrigger } from '../boards/shared/BoardPrimitives';
 import { VisualBoard } from '../boards/shared/VisualBoard';
 import { cn } from '../../../lib/utils';
 import { useLiveDivinationCalc, type UseLiveDivinationCalcResult } from './useLiveDivinationCalc';
@@ -24,15 +25,23 @@ export function StudioError({ error, retry }: { error: unknown; retry: () => voi
 
 export function LiveStudioDock({ calc, onChangeQuestion, isUpdatingPrompt, ...props }: Omit<
   ComponentProps<typeof LivePromptAiDock>,
-  'rawPromptText' | 'supportsClassics' | 'boardSignature' | 'onUserEngage' | 'onChangeQuestion' | 'isUpdatingPrompt'
+  'rawPromptText' | 'supportsClassics' | 'boardSignature' | 'recordId' | 'onUserEngage' | 'onChangeQuestion' | 'isUpdatingPrompt'
 > & { calc: UseLiveDivinationCalcResult; onChangeQuestion?: (next: string) => void; isUpdatingPrompt?: boolean; }) {
   return <LivePromptAiDock {...props} rawPromptText={calc.rawPromptText}
     onChangeQuestion={(next) => onChangeQuestion?.(next)} supportsClassics={calc.supportsClassics}
-    isUpdatingPrompt={isUpdatingPrompt ?? (calc.loading || calc.updatingPrompt)} boardSignature={calc.boardSignature} onUserEngage={calc.saveHistoryNow} />;
+    isUpdatingPrompt={isUpdatingPrompt ?? (calc.loading || calc.updatingPrompt)} boardSignature={calc.boardSignature}
+    recordId={calc.recordId} onUserEngage={calc.saveHistoryNow} />;
 }
 
 export function StudioBoardHost({ method, result }: { method: string; result: unknown }) {
-  return <div className="live-chart-board-host min-w-0"><VisualBoard method={method} result={result} /></div>;
+  return (
+    <div className="live-chart-board-host min-w-0">
+      <BoardDetailCollectorProvider key={method}>
+        <VisualBoard method={method} result={result} />
+        <BoardDetailUnifiedTrigger label="详细依据与典籍" dialogTitle="盘面依据与典籍参考" />
+      </BoardDetailCollectorProvider>
+    </div>
+  );
 }
 
 export function AltarBoard({ method, calc, fallback }: {

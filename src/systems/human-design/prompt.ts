@@ -89,7 +89,7 @@ export function renderHumanDesignPrompt(data: HumanDesignData, question: string,
   const meta = kvLines([['称谓', name], ['性别', gender === 'male' ? '男' : gender === 'female' ? '女' : ''], ['出生地', locationName]]);
   const arrows = Object.entries(reference.variables).map(([key, label]) => {
     const { direction, colorNameZh, color, tone } = variables[key as keyof typeof reference.variables];
-    return `${label} ${direction === 'L' ? '左' : '右'}／${zhOnly(colorNameZh)}（Color ${color}，Tone ${tone}）`;
+    return `${label} ${direction === 'L' ? '左' : '右'}／${zhOnly(colorNameZh)}（C${color}·T${tone}）`;
   }).join('｜');
   const coreValues = {
     type: type.nameZh, strategy: zhOnly(type.strategyZh), signature: zhOnly(type.signatureZh), notSelf: zhOnly(type.notSelfZh),
@@ -118,7 +118,8 @@ export function renderHumanDesignPrompt(data: HumanDesignData, question: string,
         circuit && (circuit.totalDefinedChannels
           ? kvLine('回路平衡（按已定义通道，整合计入个体）', fmtShare(CIRCUIT_GROUP_LABELS, circuit.groups)) : copy.noCircuit),
         circuit?.totalDefinedChannels ? kvLine('子回路', fmtShare(SUBCIRCUIT_LABELS, circuit.subcircuits)) : '',
-        kvLine('黑红双色闸门', dual.join('、') || '无'), kvLine('悬空闸门', hanging.join('、') || '无'),
+        dual.length ? kvLine('黑红双色闸门', dual.join('、')) : '',
+        hanging.length ? kvLine('悬空闸门', hanging.join('、')) : '',
       ]),
     ] },
     { title: '双人人类图合图（通道与中心叠加）', lines: compositePrompt(data) },
@@ -131,8 +132,7 @@ export function renderHumanDesignPrompt(data: HumanDesignData, question: string,
     { title: '黑/个性（意识）与红/设计（潜意识）13 星激活', lines: bulletList(kvLines([
       ['个性（黑）', data.personality.map(fmtAct).join(' ｜ ')], ['设计（红）', data.design.map(fmtAct).join(' ｜ ')],
     ])) },
-    { lines: [school] }, { title: '任务', lines: [reference.tasks[data.mode]] },
-    { title: '限制', lines: [data.limitations.join('\n')] },
+    { lines: [school] },
     { lines: [`【问题】\n${question}`] },
   ]) };
 }

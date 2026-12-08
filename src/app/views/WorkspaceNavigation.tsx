@@ -161,7 +161,7 @@ export function WorkspaceNavigation({
 
   return (
     <>
-      <header aria-label="桌面端主导航顶栏" className="workspace-topbar sticky top-0 z-900 hidden h-14.5 shrink-0 items-center border-b border-border bg-popover px-[clamp(16px,3vw,36px)] backdrop-blur-lg lg:flex">
+      <header aria-label="桌面端主导航顶栏" className="workspace-topbar ws-glass-chrome sticky top-0 z-900 hidden h-14.5 shrink-0 items-center border-b border-border px-4 lg:flex lg:px-6">
         <div className="workspace-topbar-inner mx-auto flex w-full max-w-[var(--ws-canvas)] items-center justify-between gap-4">
           <Button variant="ghost" onClick={goHome} className="workspace-brand workspace-topbar-brand gap-2.5 px-1.5">
             {renderBrandSeal()}
@@ -176,7 +176,7 @@ export function WorkspaceNavigation({
         </div>
       </header>
 
-      <aside aria-label="折叠屏侧边导航轨" className="workspace-foldable-rail sticky top-0 z-900 hidden h-dvh w-17 shrink-0 flex-col items-center justify-between gap-2.5 border-r border-border bg-popover px-1.5 pt-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] min-[680px]:flex lg:hidden">
+      <aside aria-label="折叠屏侧边导航轨" className="workspace-foldable-rail ws-glass-chrome sticky top-0 z-900 hidden h-dvh w-17 shrink-0 flex-col items-center justify-between gap-2.5 border-r border-border px-1.5 pt-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] min-[680px]:flex lg:hidden">
         <Button variant="ghost" size="icon" className="workspace-foldable-rail-brand size-auto rounded-xl"
           aria-label="返回首页" title={APP_NAME} onClick={goHome}>
           {renderBrandSeal()}
@@ -189,10 +189,10 @@ export function WorkspaceNavigation({
         </div>
       </aside>
 
-      <header className={`workspace-mobile-header fixed inset-x-0 top-0 z-900 flex h-[calc(46px+env(safe-area-inset-top,0px))]
-        items-center justify-between gap-2 border-b border-border bg-popover pb-1
-        pt-[env(safe-area-inset-top,0px)] pl-[max(10px,env(safe-area-inset-left,0px))]
-        pr-[max(10px,env(safe-area-inset-right,0px))] backdrop-blur-lg min-[680px]:hidden`}>
+      <header className={`workspace-mobile-header ws-glass-chrome fixed inset-x-0 top-0 z-900 flex h-[calc(46px+env(safe-area-inset-top,0px))]
+        items-center justify-between gap-2 border-b border-border
+        pt-[env(safe-area-inset-top,0px)] pl-[max(12px,env(safe-area-inset-left,0px))]
+        pr-[max(12px,env(safe-area-inset-right,0px))] min-[680px]:hidden`}>
         <div className="workspace-mobile-header-left flex min-w-0 items-center gap-1.5">
           {showMobileBack ? (
             <Button variant="ghost" size="icon" className="workspace-mobile-back size-9 bg-muted"
@@ -210,7 +210,7 @@ export function WorkspaceNavigation({
         <div className="workspace-mobile-header-right flex min-w-0 items-center gap-1.5">
           {MERIT_BOX_URL && (
             <a href={MERIT_BOX_URL} target="_blank" rel="noopener noreferrer" data-testid="mobile-header-merit-box"
-              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-border-contrast bg-accent px-2.5 text-xs font-bold text-primary-strong">
+              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-border-contrast bg-accent px-2.5 text-xs font-bold text-primary-strong">
               <Heart className="size-3 fill-current" aria-hidden="true" />功德箱
             </a>
           )}
@@ -219,10 +219,10 @@ export function WorkspaceNavigation({
       </header>
       {children}
       {showMobileBottomBar && (
-        <nav aria-label="移动端底部主导航" className={`workspace-mobile-bottombar fixed inset-x-0 bottom-0 z-900
-          grid h-[calc(52px+env(safe-area-inset-bottom,0px))] grid-cols-4 border-t border-border bg-popover
+        <nav aria-label="移动端底部主导航" className={`workspace-mobile-bottombar ws-glass-chrome fixed inset-x-0 bottom-0 z-900
+          grid h-[calc(52px+env(safe-area-inset-bottom,0px))] grid-cols-4 border-t border-border
           pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]
-          backdrop-blur-lg min-[680px]:hidden
+          min-[680px]:hidden
           `}>
           {navTabs.filter(tab => tab.mobile).map(tab => renderTab(tab, 'mobile'))}
         </nav>

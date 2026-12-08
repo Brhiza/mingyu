@@ -21,6 +21,7 @@ export async function executeWorkspaceDivination(
   generation: AsyncGenerationToken,
   method: Method,
   rawPayload: Record<string, unknown>,
+  options?: { autoStartAi?: boolean },
 ): Promise<void> {
   const isCurrent = () => resultOpenGeneration.isCurrent(generation);
   try {
@@ -51,6 +52,8 @@ export async function executeWorkspaceDivination(
       mode: 'divination',
       activeMethod: method,
       question: q,
+      recordId: savedDiv?.id,
+      ...(options?.autoStartAi && { autoStartAi: true }),
       initialPayload: payload,
       initialResult: res,
     }, () => navigateToRoute('result', {

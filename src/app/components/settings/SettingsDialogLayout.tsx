@@ -25,7 +25,7 @@ export function renderSettingsDialog({ open, saving, activePage, onPageChange, o
   return (
     <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
       <DialogContent showClose={false} aria-labelledby="workspace-settings-title"
-        className="workspace-settings-modal fixed inset-0 w-screen max-w-none rounded-none border-0 max-[679px]:h-dvh! max-[679px]:max-h-dvh! max-[679px]:rounded-none! min-[680px]:relative min-[680px]:inset-auto min-[680px]:h-[min(680px,86dvh)] min-[680px]:w-[min(820px,calc(100vw-1.5rem))] min-[680px]:rounded-2xl min-[680px]:border">
+        className="workspace-settings-modal fixed inset-0 w-screen max-w-none rounded-none border-0 max-[679px]:h-dvh! max-[679px]:max-h-dvh! max-[679px]:rounded-none! max-[679px]:pb-0! min-[680px]:relative min-[680px]:inset-auto min-[680px]:h-[min(680px,86dvh)] min-[680px]:w-[min(820px,calc(100vw-1.5rem))] min-[680px]:rounded-2xl min-[680px]:border">
         <DialogHeader className="workspace-settings-head flex flex-row items-center justify-between gap-2 px-3.5 py-2.5 max-[679px]:pt-[calc(10px+env(safe-area-inset-top,0px))] min-[680px]:px-5">
           <Button variant="ghost" size="icon" aria-label="返回" disabled={saving} onClick={onClose} className="min-[680px]:hidden">
             <ChevronLeft className="size-5" aria-hidden="true" />
@@ -41,7 +41,7 @@ export function renderSettingsDialog({ open, saving, activePage, onPageChange, o
         </DialogHeader>
         {saveError && <p role="alert" className="px-4 pb-2 text-sm text-destructive">{saveError}</p>}
         <div className="flex min-h-0 flex-1 flex-col min-[680px]:flex-row" inert={saving}>
-          <nav aria-label="设置分页" className="ws-scroll-fade-x ws-scroll-fade-sm flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border bg-muted p-2 scrollbar-none min-[680px]:w-43 min-[680px]:flex-col min-[680px]:items-stretch min-[680px]:border-r min-[680px]:border-b-0 min-[680px]:p-3">
+          <nav aria-label="设置分页" className="ws-scroll-fade-x ws-scroll-fade-sm flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border bg-muted p-2 scrollbar-none min-[680px]:w-43 min-[680px]:flex-col min-[680px]:items-stretch min-[680px]:overflow-x-visible min-[680px]:overflow-y-auto min-[680px]:border-r min-[680px]:border-b-0 min-[680px]:p-3 min-[680px]:[mask-image:none] min-[680px]:[animation:none]">
             {SETTINGS_PAGES.map(({ id, label, icon: Icon }) => (
               <Button key={id} type="button" variant={id === activePage ? 'pillActive' : 'ghost'} size="sm"
                 className="shrink-0 justify-start rounded-xl min-[680px]:h-10"
@@ -50,7 +50,7 @@ export function renderSettingsDialog({ open, saving, activePage, onPageChange, o
               </Button>
             ))}
           </nav>
-          <div ref={contentScrollRef} className="ws-scroll-fade-y ws-scroll-fade-sm ws-scrollbar-subtle min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pt-4 pb-[calc(28px+env(safe-area-inset-bottom,0px))] min-[680px]:px-6 min-[680px]:pb-6">
+          <div ref={contentScrollRef} className="ws-scroll-fade-y ws-scroll-fade-sm min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pt-4 pb-[calc(28px+env(safe-area-inset-bottom,0px))] min-[680px]:px-6 min-[680px]:pb-6">
             {content}
           </div>
         </div>

@@ -71,7 +71,7 @@ export const DialogContent = React.forwardRef<
           onFocusOutside={protectDialogLayer(onFocusOutside, layer)}
           onInteractOutside={protectDialogLayer(onInteractOutside, layer)}
           className={cn(
-            'ws-dialog-in relative flex max-h-[90dvh] w-full max-w-[740px] flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground [box-shadow:var(--surface-highlight-inset),var(--shadow-lg)] focus:outline-none max-[679px]:max-w-none max-[679px]:rounded-t-[24px] max-[679px]:rounded-b-none max-[679px]:border-x-0 max-[679px]:border-b-0 max-[679px]:max-h-[88dvh] max-[679px]:pb-[env(safe-area-inset-bottom,0px)] max-[679px]:animate-[ws-sheet-up_220ms_var(--ease-enter)_backwards]',
+            'ws-dialog-in relative flex max-h-[90dvh] w-full max-w-[740px] flex-col overflow-hidden rounded-[20px] border border-border bg-card text-card-foreground [box-shadow:var(--surface-highlight-inset),var(--shadow-lg)] focus:outline-none max-[679px]:max-w-none max-[679px]:rounded-t-[24px] max-[679px]:rounded-b-none max-[679px]:border-x-0 max-[679px]:border-b-0 max-[679px]:max-h-[88dvh] max-[679px]:pb-[env(safe-area-inset-bottom,0px)] max-[679px]:animate-[ws-sheet-up_220ms_var(--ease-enter)_backwards]',
             className,
           )}
           {...props}
@@ -90,7 +90,7 @@ export const DialogContent = React.forwardRef<
                 variant="ghost"
                 size="icon"
                 aria-label="关闭窗口"
-                className="absolute top-3.5 right-3.5 border-0 bg-muted text-muted-foreground"
+                className="absolute top-3.5 right-3.5 border-0 bg-muted text-muted-foreground max-[679px]:top-5.5"
               >
                 <X className="size-4" aria-hidden="true" />
               </Button>
@@ -104,7 +104,7 @@ export const DialogContent = React.forwardRef<
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
 export function DialogHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('flex shrink-0 flex-col gap-1 border-b border-border px-5 py-4 pr-12', className)} {...props} />;
+  return <div className={cn('flex shrink-0 flex-col gap-1 border-b border-border px-5 py-4 pr-12 max-[679px]:pl-4 max-[679px]:pr-12', className)} {...props} />;
 }
 
 export const DialogTitle = React.forwardRef<
@@ -113,7 +113,7 @@ export const DialogTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Title
     ref={ref}
-    className={cn('m-0 font-sans text-base font-extrabold text-foreground', className)}
+    className={cn('m-0 font-sans text-base font-semibold tracking-[-0.015em] text-foreground', className)}
     {...props}
   />
 ));
@@ -132,9 +132,9 @@ export const DialogDescription = React.forwardRef<
 DialogDescription.displayName = DialogPrimitive.Description.displayName;
 
 export function DialogFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-3.5', className)} {...props} />;
+  return <div className={cn('flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-3.5 max-[679px]:px-4', className)} {...props} />;
 }
 
 export function DialogBody({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('ws-scroll-fade-y ws-scroll-fade-sm ws-scrollbar-subtle min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4', className)} {...props} />;
+  return <div className={cn('ws-scroll-fade-y ws-scroll-fade-sm min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 max-[679px]:px-4', className)} {...props} />;
 }

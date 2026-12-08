@@ -161,11 +161,12 @@ test('qizheng 与 qizheng-range 支持流派与典籍片段', async () => {
   assert.equal(rangeRes.prompt.text.match(/【典籍片段】/g)?.length, 1);
 });
 
-test('astrolabe、astrolabe-range 与 astrolabe-synastry 过滤未分类西洋占星引文并输出中性说明，追问同样不泄漏', async () => {
-  const blockedAstroQuotes = [
-    '日月为昼夜之主，诸星之得时、失时与宫位强弱，皆当依昼夜与黄道位置察其所宜。',
-    '两星既成相位，若兼见主星互溶或庙旺接纳，则其情相通；无接纳而刑冲者，虽合亦多阻滞。',
-  ];
+test('astrolabe、astrolabe-range 与 astrolabe-synastry 规范输出编者释义典籍并拦截未分类引文，追问同样一致', async () => {
+  const { formatClassicExcerpts } = await import('../../src/systems/classics/index');
+  const blockedUnclassified = formatClassicExcerpts([
+    { book: '四书（Tetrabiblos）', title: '未分类测试', quote: '未标注 textType 与 provenance 的测试引文。' },
+  ], '典籍片段', { showEmptyNote: true, emptyNote: '当前西洋星盘暂未收录已核实底本的可公开原典引文' });
+  assert.match(blockedUnclassified, /- 说明：当前西洋星盘暂未收录已核实底本的可公开原典引文/);
 
   const without = await calculate('astrolabe', { birth: astroBirth, question: '本命' });
   assert.ok(!without.prompt.text.includes('【典籍片段】'));
@@ -173,26 +174,22 @@ test('astrolabe、astrolabe-range 与 astrolabe-synastry 过滤未分类西洋�
   const withClassics = await calculate('astrolabe', {
     birth: astroBirth,
     question: '本命',
-    prompt: { includeClassics: true },
+    prompt: { includeClassics: true, schools: ['traditional', 'hellenistic'] },
   });
   assert.ok(withClassics.prompt.text.includes('【典籍片段】'));
-  assert.match(withClassics.prompt.text, /- 说明：当前西洋星盘暂未收录已核实底本的可公开原典引文/);
-  assert.ok(!withClassics.prompt.text.includes('《四书（Tetrabiblos）'));
-  assert.ok(!withClassics.prompt.text.includes('《基督教占星学（Christian Astrology）'));
-  for (const quote of blockedAstroQuotes) {
-    assert.equal(withClassics.prompt.text.includes(quote), false);
-  }
+  assert.match(withClassics.prompt.text, /编者释义（非原文）/);
+  assert.doesNotMatch(withClassics.prompt.text, /原典节录：「/);
+  assert.ok(withClassics.prompt.text.includes('《四书（Tetrabiblos）'));
 
   const astroFollow = await reprompt({
     method: 'astrolabe',
     result: JSON.parse(JSON.stringify(withClassics)),
     question: '追问星盘典籍',
-    prompt: { includeClassics: true },
+    prompt: { includeClassics: true, schools: ['traditional'] },
   });
-  assert.match(astroFollow.prompt.text, /- 说明：当前西洋星盘暂未收录已核实底本的可公开原典引文/);
-  for (const quote of blockedAstroQuotes) {
-    assert.equal(astroFollow.prompt.text.includes(quote), false);
-  }
+  assert.ok(astroFollow.prompt.text.includes('【典籍片段】'));
+  assert.match(astroFollow.prompt.text, /编者释义（非原文）/);
+  assert.doesNotMatch(astroFollow.prompt.text, /原典节录：「/);
 
   const rangeRes = await calculate('astrolabe-range', {
     birth: astroBirth,
@@ -201,10 +198,7 @@ test('astrolabe、astrolabe-range 与 astrolabe-synastry 过滤未分类西洋�
     prompt: { includeClassics: true },
   });
   assert.equal(rangeRes.prompt.text.match(/【典籍片段】/g)?.length, 1);
-  assert.match(rangeRes.prompt.text, /- 说明：当前西洋星盘暂未收录已核实底本的可公开原典引文/);
-  for (const quote of blockedAstroQuotes) {
-    assert.equal(rangeRes.prompt.text.includes(quote), false);
-  }
+  assert.match(rangeRes.prompt.text, /编者释义（非原文）/);
 
   const rangeFollow = await reprompt({
     method: 'astrolabe-range',
@@ -212,10 +206,7 @@ test('astrolabe、astrolabe-range 与 astrolabe-synastry 过滤未分类西洋�
     question: '追问范围典籍',
     prompt: { includeClassics: true },
   });
-  assert.match(rangeFollow.prompt.text, /- 说明：当前西洋星盘暂未收录已核实底本的可公开原典引文/);
-  for (const quote of blockedAstroQuotes) {
-    assert.equal(rangeFollow.prompt.text.includes(quote), false);
-  }
+  assert.match(rangeFollow.prompt.text, /编者释义（非原文）/);
 
   const syn = await calculate('astrolabe-synastry', {
     person1: astroBirth,
@@ -224,11 +215,8 @@ test('astrolabe、astrolabe-range 与 astrolabe-synastry 过滤未分类西洋�
     prompt: { includeClassics: true },
   });
   assert.ok(syn.prompt.text.includes('【典籍片段】'));
-  assert.match(syn.prompt.text, /- 说明：当前西洋星盘暂未收录已核实底本的可公开原典引文/);
-  assert.ok(!syn.prompt.text.includes('《四书（Tetrabiblos）'));
-  for (const quote of blockedAstroQuotes) {
-    assert.equal(syn.prompt.text.includes(quote), false);
-  }
+  assert.match(syn.prompt.text, /编者释义（非原文）/);
+  assert.doesNotMatch(syn.prompt.text, /原典节录：「/);
 
   const synFollow = await reprompt({
     method: 'astrolabe-synastry',
@@ -236,8 +224,5 @@ test('astrolabe、astrolabe-range 与 astrolabe-synastry 过滤未分类西洋�
     question: '追问合盘典籍',
     prompt: { includeClassics: true },
   });
-  assert.match(synFollow.prompt.text, /- 说明：当前西洋星盘暂未收录已核实底本的可公开原典引文/);
-  for (const quote of blockedAstroQuotes) {
-    assert.equal(synFollow.prompt.text.includes(quote), false);
-  }
+  assert.match(synFollow.prompt.text, /编者释义（非原文）/);
 });

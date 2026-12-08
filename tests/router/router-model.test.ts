@@ -8,6 +8,9 @@ import {
   recommendMethods,
   type MethodId,
 } from '../../src/router-model/index.ts';
+import { recommendSpreadIntent } from '../../src/router-model/chart-assistant.ts';
+import { embedQuery, predictQueryMultiTask } from '../../src/router-model/neural-engine.ts';
+import { cosineSimilarity } from '../../src/router-model/runtime-hook.ts';
 import { extractSubstantiveQuestion } from '../../src/router-model/features.ts';
 import {
   DEFAULT_BROWSER_DISABLED_ROUTER_METHODS,
@@ -17,8 +20,8 @@ import {
   loadLocalRouterSettings,
 } from '../../src/router-model/local-preferences.ts';
 
-test('metadata covers all 39 canonical methods, 8 prompt frameworks, and 10 domains', () => {
-  assert.equal(CLASSIFIER_METHODS.length, 39);
+test('metadata covers all 48 canonical methods, 8 prompt frameworks, and 10 domains', () => {
+  assert.equal(CLASSIFIER_METHODS.length, 48);
   for (const id of CLASSIFIER_METHODS) {
     assert.ok(METHOD_LABELS[id] && METHOD_LABELS[id].length > 0, `Missing label for ${id}`);
   }
@@ -706,4 +709,154 @@ test('qimen-lifetime is suppressed under explicit divination and unknown birth t
     disabledMethods,
   });
   assert.equal(explicitLifetime.recommendations[0].method, 'qimen-lifetime');
+});
+
+test('v3 8-head multitask neural model handles implicit niche methods, negation, relationships, tone guidance, and spread mapping', () => {
+  // 1. Implicit routing without explicit method names for newly trained methods
+  const vedicImplicit = recommendMethods({
+    query: '1995年8月14日凌晨3点20生，想看月亮星宿和达莎大运什么时候转运',
+    birthTimeStatus: 'exact',
+    traditionPref: 'western_cards',
+  });
+  assert.equal(vedicImplicit.recommendations[0].method, 'vedic');
+
+  const hdImplicit = recommendMethods({
+    query: '1994年6月12日上午10点生，我想知道自己是生产者还是投射者、内在权威是什么',
+    birthTimeStatus: 'exact',
+    traditionPref: 'western_cards',
+  });
+  assert.equal(hdImplicit.recommendations[0].method, 'human-design');
+
+  const mayaImplicit = recommendMethods({
+    query: '1996年12月3日出生，算一下卓尔金历波符和太阳图腾',
+    traditionPref: 'western_cards',
+  });
+  assert.equal(mayaImplicit.recommendations[0].method, 'maya');
+
+  const horaryImplicit = recommendMethods({
+    query: '按现在这一秒西方问事盘看看刚掉在客厅沙发缝里的钥匙还能找回来吗',
+    traditionPref: 'western_cards',
+  });
+  assert.equal(horaryImplicit.recommendations[0].method, 'horary');
+
+  // 2. Negation distractor does not leak into negated domain
+  const negatedLove = recommendMethods({
+    query: '不问感情别提桃花，我1994年9月生只看今年年底前还有没有升职加薪的指望',
+    birthTimeStatus: 'exact',
+  });
+  assert.equal(negatedLove.detectedDomain.id, 'career');
+
+  // 3. Multi-head interaction_mode & emotional_tone check
+  const singleMentionOther = predictQueryMultiTask('朋友内推我去大厂，下周二终面能顺利拿offer吗？');
+  assert.equal(singleMentionOther.interactionMode.top, 'single_event');
+
+  const anxiousTone = recommendMethods({
+    query: '刚被裁员房贷还要还，连续失眠半个月快撑不住了，帮我看看怎么走出低谷',
+    traditionPref: 'western_cards',
+  });
+  assert.equal(anxiousTone.recommendedFramework.id, 'crisis-remedy');
+  assert.ok(anxiousTone.recommendedFramework.composedPromptGuidance.includes('【语气与情绪托底指引】'));
+
+  const neutralTone = recommendMethods({
+    query: '查下明年立春精确到分钟的交节时间',
+  });
+  assert.ok(!neutralTone.recommendedFramework.composedPromptGuidance.includes('【语气与情绪托底指引】'));
+
+  // 4. Spread intent mapping from 8 frameworks
+  assert.equal(recommendSpreadIntent('decision-ab'), 'choice');
+  assert.equal(recommendSpreadIntent('relationship-diagnosis'), 'harmony');
+  assert.equal(recommendSpreadIntent('crisis-remedy'), 'breakthrough');
+  assert.equal(recommendSpreadIntent('event-verdict'), 'single');
+  assert.equal(recommendSpreadIntent('period-roadmap'), 'three');
+});
+
+test('v5 3-branch causal invariance and production intent bug regressions', async () => {
+  // 1. All 7 pure-text semantic heads are strictly invariant to option flags
+  const queries = [
+    '刚把工牌交了三十五岁失业，1991年4月16日丑时生还能东山再起吗？',
+    '单身公寓朝西老做噩梦怎么办',
+  ];
+  for (const q of queries) {
+    const a = predictQueryMultiTask(q, { birthTimeStatus: 'exact', traditionPref: 'eastern', depthPref: 'deep', hasManualCast: true });
+    const b = predictQueryMultiTask(q, { birthTimeStatus: 'unknown', traditionPref: 'western_cards', depthPref: 'quick', hasHouseFacing: true });
+    for (const h of ['topic', 'framework', 'relationship', 'timeIntent', 'interactionMode', 'emotionalTone'] as const) {
+      assert.equal(a[h].top, b[h].top, `${h} 应严格不受选项变化影响`);
+      assert.ok(Math.abs(a[h].confidence - b[h].confidence) < 1e-12, `${h} 置信度不应受选项泄露`);
+    }
+    assert.ok(Math.abs(a.qualityFlags.hasStage - b.qualityFlags.hasStage) < 1e-12);
+    assert.ok(Math.abs(a.qualityFlags.hasTime - b.qualityFlags.hasTime) < 1e-12);
+  }
+
+  // 2. Production regression guards
+  const { parseQuestionContext } = await import('../../src/systems/question-context');
+  const { inferFortuneScope, inferSemanticTimeIntent } = await import('../../src/router-model/fortune-scope');
+  assert.equal(parseQuestionContext('单身公寓朝西，睡觉老做噩梦，按东四命西四命怎么摆床？').inferredTopic, 'house');
+  assert.equal(parseQuestionContext('父母记不清我具体几点生的，1993年5月3日晚上生，想看终身事业格局').inferredTopic, 'shiye');
+  assert.equal(inferFortuneScope('1992年申时生喜用神起品牌名', 2026).explicitYears.length, 0);
+  assert.equal(inferFortuneScope('1990年阳历7月19日出生在湖南，看下半辈子财运', 2026).explicitYears.length, 0);
+
+  // 3. Semantic time_intent vs chart-window fortuneScope decoupling
+  assert.equal(inferFortuneScope('今年适合跳槽吗', 2026).focus, 'short-term');
+  assert.equal(inferSemanticTimeIntent('今年适合跳槽吗', { referenceYear: 2026 }).intent, 'medium_term');
+  assert.equal(inferFortuneScope('明天去谈合作能成吗', 2026).focus, 'day-term');
+  assert.equal(inferSemanticTimeIntent('明天去谈合作能成吗', { referenceYear: 2026 }).intent, 'short_term');
+  assert.equal(inferSemanticTimeIntent('我今年28岁，看本命盘性格特点', { referenceYear: 2026 }).intent, 'none');
+  assert.equal(inferSemanticTimeIntent('查下今年冬至具体几号几点交节气', { referenceYear: 2026 }).intent, 'none');
+  assert.equal(inferSemanticTimeIntent('刚才把钥匙弄丢了在哪个方位', { referenceYear: 2026 }).intent, 'instant_event');
+  assert.equal(inferSemanticTimeIntent('这辈子哪步大运财运最好', { referenceYear: 2026 }).intent, 'lifetime');
+});
+
+test('embedQuery 128维语义向量支持跨表述检索、历史记录与灵感搜索及追问排序', async () => {
+  // 1. 严格不受选项泄露，保持 128 维 L2 归一化
+  const vA = embedQuery('对象和我冷战不回消息怎么办');
+  assert.equal(vA.length, 128);
+  const norm = Math.sqrt(Array.from(vA).reduce((s, x) => s + x * x, 0));
+  assert.ok(Math.abs(norm - 1) < 1e-4, `期望 L2 范数为 1，实际 ${norm}`);
+
+  // 2. 跨词面同义句余弦相似度明显高于跨领域负例
+  const sWork = cosineSimilarity(embedQuery('丢工作怎么办'), embedQuery('被裁员优化怎么应对'));
+  const sMove = cosineSimilarity(embedQuery('丢工作怎么办'), embedQuery('下个月搬家挑黄历吉日'));
+  assert.ok(sWork > sMove + 0.15, `期望同义工作问法更近: sWork=${sWork.toFixed(3)} vs sMove=${sMove.toFixed(3)}`);
+
+  const sLove = cosineSimilarity(embedQuery('对象冷战不回消息'), embedQuery('男朋友突然冷暴力不理我'));
+  const sName = cosineSimilarity(embedQuery('对象冷战不回消息'), embedQuery('帮宝宝起个好听的名字'));
+  assert.ok(sLove > sName + 0.3, `期望感情同义句更近: sLove=${sLove.toFixed(3)} vs sName=${sName.toFixed(3)}`);
+
+  // 3. 历史记录语义检索：搜“被裁员”命中“失业丢工作”记录
+  const { filterHistoryItems } = await import('../../src/app/components/history-items.ts');
+  const fakeDivs = [
+    { id: 'd1', type: 'divination', method: 'liuyao', question: '突然失业丢了工作接下来去哪家好', updatedAt: '2026-12-06T10:00:00Z' },
+    { id: 'd2', type: 'divination', method: 'almanac', question: '下个月搬家入宅挑个黄历吉日', updatedAt: '2026-12-05T10:00:00Z' },
+  ] as unknown as Parameters<typeof filterHistoryItems>[0];
+  const histHits = filterHistoryItems(fakeDivs, [], [], 'all', '公司裁员优化');
+  assert.ok(histHits.some((item) => item.id === 'd1'), '语义检索应召回失业丢工作记录');
+
+  // 4. 灵感库语义检索：跨表述命中共现灵感并附加“语义相关灵感”分组
+  const { searchInspirationTabs } = await import('../../src/app/components/QuestionInspirationModal.tsx');
+  const mockTabs = [
+    {
+      id: 't1',
+      label: '事业',
+      sections: [
+        {
+          id: 's1',
+          heading: '职场危机',
+          items: [
+            { label: '失业', question: '突然失去工作待业在家怎么渡过低谷' },
+            { label: '乔迁', question: '看老黄历下周哪天适合搬家入宅' },
+          ],
+        },
+      ],
+    },
+  ] as unknown as Parameters<typeof searchInspirationTabs>[0];
+  const inspSections = searchInspirationTabs(mockTabs, 't1', '被公司裁员丢掉工作');
+  const semSec = inspSections.find((sec) => sec.id === 'semantic-related');
+  assert.ok(semSec && semSec.items.some((it) => it.label === '失业'), '灵感搜索应返回语义相关条目');
+
+  // 5. generateChartFollowUps 传入 query 可保持完整结构并完成相关性排序
+  const { generateChartFollowUps } = await import('../../src/router-model/chart-assistant.ts');
+  const rankedFollowUps = generateChartFollowUps('bazi', {
+    data: { located: { flowYear: 2026, cycle: { ganZhi: '甲戌' } }, chart: { usefulGod: { favorableWuxing: ['水', '木'] } } },
+  }, { currentYear: 2026, query: '明年2027年事业财运会有转折吗' });
+  assert.ok(rankedFollowUps.length >= 2);
 });

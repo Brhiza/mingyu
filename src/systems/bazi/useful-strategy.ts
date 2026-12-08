@@ -69,7 +69,7 @@ export function formatUsefulStrategy(value: ReturnType<typeof buildUsefulStrateg
   const bridgesText = value.bridges.length
     ? `${value.bridges.map((item) => `${item.elements.join('、')}候选${item.bridge}`).join('；')}（须核对相克两端月令、根气与位置是否实际相战，再核通关神能否承接）`
     : '未见';
-  const body = `司权${value.commander.stem}${value.commander.element}${value.commander.applied ? '参与排序' : '未调整排序'}；土月疏泄${value.therapeutic.candidate ? `${value.therapeutic.candidate}（${value.therapeutic.applied ? '参与排序' : '未在当前有利方向中'}）` : '未命中'}。\n条件层方向：有利${value.favorable.join('、') || '随运平衡'}，不利${value.unfavorable.join('、') || '随运避偏'}；条件有利干${value.conditionalFavorableStems.join('、') || '无'}，条件不利干${value.conditionalUnfavorableStems.join('、') || '无'}。\n病药：${disease}。\n通关候选：${bridgesText}。`;
+  const body = `司权${value.commander.stem}${value.commander.element}${value.commander.applied ? '参与排序' : '未调整排序'}；土月疏泄${value.therapeutic.candidate ? `${value.therapeutic.candidate}（${value.therapeutic.applied ? '参与排序' : '未在当前有利五行中'}）` : '未命中'}。\n条件层方向：有利${value.favorable.join('、') || '随运平衡'}，不利${value.unfavorable.join('、') || '随运避偏'}；条件有利干${value.conditionalFavorableStems.join('、') || '无'}，条件不利干${value.conditionalUnfavorableStems.join('、') || '无'}。\n病药：${disease}。\n通关候选：${bridgesText}。`;
   return includeLimitation ? `${body}${value.limitation}` : body;
 }
 

@@ -100,7 +100,7 @@ export function analyzeTaiyiRelations(result: ReturnType<typeof generateTaiyi>) 
     `主客算力对比：${countCompare}；${setCompare}；结构：${countProfiles.join('；')}。`,
     `将神落宫与中宫状态：${generalText}；五将状态：${fiveGenerals.launched ? '五将已发' : '五将受阻未发'}；入中五宫：${centerTrapped.length ? `${centerTrapped.join('、')}落中宫受制` : '六将均未入中五宫'}。`,
     `格象叠加：${patterns.length ? `命中 ${patterns.length} 项——${patterns.join('；')}` : '未见掩、囚、迫、击、关、格、对'}。`,
-    `受迫与助势条件：三门${gateSummary}；阴阳和——相和：${harmonyMatched.join('、') || '无'}，不和：${harmonyUnmatched.join('、') || '无'}；${elementNote}。`,
+    `受迫与助势条件：三门状态：${gateSummary}；阴阳和——相和：${harmonyMatched.join('、') || '无'}，不和：${harmonyUnmatched.join('、') || '无'}；${elementNote}。`,
   ];
 
   return {
@@ -236,13 +236,12 @@ function buildPrompt(result: TaiyiChartWithPrompt, question: string, options: In
   const digestLines = buildMethodSituationDigest('taiyi', result, question);
   const user = [
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    correction ? `【时间】\n经度 ${correction.longitude}°；经度修正 ${correction.longitudeCorrectionMinutes.toFixed(3)} 分钟，均时差 ${correction.equationOfTimeMinutes.toFixed(3)} 分钟；日时按真太阳时钟表，节气、年月及阴阳遁按实际起局时刻。提示词时间：${now}。` : `【时间】\n提示词时间：${now}。`,
+    correction ? `【时间】\n真太阳时（经度 ${correction.longitude}°，按北京时间口径；日时依真太阳时，节气、年月及阴阳遁依实际起局时刻）` : '',
     result.prompt,
     result.hourDirectGate ? `【时计直门（卷一时节法）】\n${result.hourDirectGate.source}，${result.hourDirectGate.solstice}交节（${new Date(result.hourDirectGate.startTimestamp + 8 * 3_600_000).toISOString().slice(0, 19).replace('T', ' ')}，北京时间）起积时。${result.yinYang}第${result.hourDirectGate.accumulatedHours}时辰，时节法按${result.hourDirectGate.gate}直使（本门第${result.hourDirectGate.hourInGate}时辰，每三十时辰换门）；上文盘面与下文三门具否判据均依积数240周对照直使（${result.conditions.threeGates.directGate}），两法并列对照。` : '',
     buildTaiyiExtendedAnalysis(result),
     `【主客算与将神制衡关系】\n${analyzeTaiyiRelations(result).text}`,
     `【主客判据】\n${formatTaiyiAdjudication(result.adjudication)} 定目${result.setEyePosition}，按本计支六合复算得${result.setCount}。${options?.includeClassics ? `\n典据：${result.adjudication.sources.join('、')}。` : ''}`,
-    `【模型口径】\n${result.model.precision}`,
     `【计算与条件】\n${evidence.calculationSteps
       .filter((item) => !['taiyi:calculation:three-gates', 'taiyi:calculation:five-generals', 'taiyi:calculation:yin-yang-harmony'].includes(item.key))
       .map((item) => item.promptText)
@@ -260,7 +259,7 @@ function buildPrompt(result: TaiyiChartWithPrompt, question: string, options: In
     schoolText,
     classics,
     classicExcerpts,
-    formatSections([{ title: '任务', lines: [...tables.task, selection?.task] }]),
+    selection?.task ? `【任务】\n${selection.task}` : '',
     includeQuestion ? formatPromptQuestion(question) : '',
   ].filter(Boolean).join('\n\n');
   return { text: user };

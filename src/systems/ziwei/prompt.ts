@@ -142,12 +142,23 @@ export function selectZiweiClassicsForPalaces(
     const nextNames = new Set(allStarsOf(next).map((s) => s.name));
     return (prevNames.has('擎羊') && nextNames.has('陀罗')) || (prevNames.has('陀罗') && nextNames.has('擎羊'));
   });
+  const hasLuMaFocus = focalPalaces.some((p) => {
+    const all = allStarsOf(p);
+    const names = new Set(all.map((s) => s.name));
+    const hasLu = names.has('禄存') || all.some((s) => s.mutagen === '禄');
+    return hasLu && names.has('天马');
+  }) || ((sanFangNames.has('禄存') || sanFangIndices.some((idx) => palaces[idx] && allStarsOf(palaces[idx]).some((s) => s.mutagen === '禄'))) && sanFangNames.has('天马'));
+  const hasVoidStarFocus = focalPalaces.some((p) =>
+    allStarsOf(p).some((s) => s.name === '地空' || s.name === '天空' || s.name === '截空' || s.name === '旬空'),
+  );
   const starPool = focalStars.length ? focalStars : collectZiweiMajorStars(palaces);
-  return selectZiweiClassics(starPool, 6, {
+  return selectZiweiClassics(starPool, 8, {
     hasZiFuSamePalace,
     hasHuoTanSamePalace,
     hasChangQuOrFuBiFocus,
     hasYangTuoJiaJi,
+    hasLuMaFocus,
+    hasVoidStarFocus,
     isUnknownTime: opts?.isUnknownTime,
     schools: opts?.schools,
     topicLabel: opts?.topic ? topicLabels[opts.topic] : undefined,
@@ -155,9 +166,17 @@ export function selectZiweiClassicsForPalaces(
 }
 
 function formatZiweiRulesSummary(rules: ZiweiEngineRules): string {
+  const brightnessLabels: Record<ZiweiEngineRules['brightnessSchool'], string> = {
+    default: '标准庙旺',
+    quanshu: '《全书》庙旺口径',
+    zhongzhou: '中州星表庙旺口径',
+  };
   return [
     `${algorithmLabels[rules.algorithm]}安星`,
     ...(rules.mutagenSchool !== 'default' ? [mutagenLabels[rules.mutagenSchool]] : []),
+    ...(rules.brightnessSchool !== 'default' ? [brightnessLabels[rules.brightnessSchool]] : []),
+    ...(rules.kuiYueMode === 'quanshu' ? ['《全书》辛年魁寅钺午'] : []),
+    ...(rules.shangShiMode === 'fixed' ? ['伤使固定仆疾'] : rules.shangShiMode === 'zhongzhou' ? ['伤使阴男阳女互换'] : []),
     ...(rules.plateType !== 'heaven' ? [plateLabels[rules.plateType]] : []),
     ...(rules.tianmaMode !== 'year' ? ['月马'] : []),
     leapLabels[rules.leapMonthMode],
@@ -283,11 +302,14 @@ async function renderExactZiwei(
   if (scope !== 'origin' && !data.reference) throw inputError('选择运限层级必须提供参考时刻。', 'prompt.scope');
   const selected = scope === 'origin' ? [] : scope === 'full' ? scopes : [scope];
   const palaces = data.natal.palaces;
+  const isDetailedFlow = Boolean(data.input.includeTimeline || options?.schools?.includes('zhongzhou'));
   const palaceText = palaces.map((p) => {
     const opposite = resolveOppositePalace(palaces, p)!;
     const majorStr = p.majorStars.length
       ? p.majorStars.map((s) => formatZiweiStarLabel(s)).join('、')
-      : `无（空宫，借对宫${opposite.name}${opposite.earthlyBranch}：${opposite.majorStars.map((s) => formatZiweiStarLabel(s)).join('、') || '无主星'}）`;
+      : isDetailedFlow
+        ? `无（空宫，借对宫${opposite.name}${opposite.earthlyBranch}：${opposite.majorStars.map((s) => formatZiweiStarLabel(s)).join('、') || '无主星'}）`
+        : `无（空宫，借对宫${opposite.name}${opposite.earthlyBranch}）`;
     const rings = [p.changsheng12 ? `长生${p.changsheng12}` : '', p.boshi12 ? `博士${p.boshi12}` : '', p.suiqian12 ? `岁前${p.suiqian12}` : '', p.jiangqian12 ? `将前${p.jiangqian12}` : ''].filter(Boolean).join('、');
     const palaceTags = [p.isBodyPalace ? '身宫' : '', p.isOriginalPalace ? '来因宫' : ''].filter(Boolean).join('，');
     const decadalStr = p.decadal.range[0] > 0 ? `；大限${p.decadal.range.join('–')}岁` : '';
@@ -305,11 +327,10 @@ async function renderExactZiwei(
   const flyingText = formatNatalFlying(data.natal.palaces);
   const trace = precomputedTrace ?? traceForZiweiChart(data, options);
   const feixingHighlights = options?.schools?.includes('feixing') ? formatFeixingHighlights(data.natal.palaces) : '';
-  const isDetailedFlow = Boolean(data.input.includeTimeline || options?.schools?.includes('zhongzhou'));
   const flowText = selected.map((key) => {
     const layer = data.reference!.layers[key];
     const label = key === 'decadal' ? layer.name : scopeLabels[key];
-    const core = `${label}：${key === 'monthly' ? `${data.reference!.monthLabel}，` : ''}${layer.heavenlyStem}${layer.earthlyBranch}，宫位索引${layer.index}${layer.nominalAge === undefined ? '' : `，虚岁${layer.nominalAge}`}；四化禄权科忌依序为${layer.mutagen.join('、')}；${formatScopeMutagens(layer.mutagenPlacements)}`;
+    const core = `${label}：${key === 'monthly' ? `${data.reference!.monthLabel}，` : ''}${layer.heavenlyStem}${layer.earthlyBranch}，叠本命${data.natal.palaces[layer.index]?.name ?? ''}宫${layer.nominalAge === undefined ? '' : `，虚岁${layer.nominalAge}`}；四化禄权科忌依序为${layer.mutagen.join('、')}；${formatScopeMutagens(layer.mutagenPlacements)}`;
     if (!isDetailedFlow) return `${core}。`;
     return `${core}；十二宫序${layer.palaceNames.join('、')}；流曜${layer.stars?.map((stars, index) => stars.length ? `${data.natal.palaces[index].earthlyBranch}宫${stars.map((s) => s.name).join('、')}` : '').filter(Boolean).join('；') || '未列'}。`;
   }).join('\n');
@@ -332,7 +353,7 @@ async function renderExactZiwei(
   }).join('\n\n') : '';
   const timelineText = [
     data.decadalTimeline
-      ? `【十二大限】\n${data.decadalTimeline.map((step) => `${step.startAge}–${step.endAge}岁：${step.palaceName}（${step.heavenlyStem}${step.earthlyBranch}，宫位索引${step.index}），四化禄权科忌依序为${step.mutagens.join('、')}`).join('\n')}`
+      ? `【十二大限】\n${data.decadalTimeline.map((step) => `${step.startAge}–${step.endAge}岁：${step.palaceName}（${step.heavenlyStem}${step.earthlyBranch}，叠本命${data.natal.palaces[step.index]?.name ?? ''}宫），四化禄权科忌依序为${step.mutagens.join('、')}`).join('\n')}`
       : '',
     data.reference?.yearlyTimeline
       ? `【当前${data.reference.decadalPeriod.kind === 'childhood' ? '童限' : '大限十年'}流年时间线】\n${data.reference.yearlyTimeline.map((y) => `${y.solarYear}年（虚岁${y.age}${y.isReferenceInterval ? '，当前' : ''}）${y.ganZhi}〔${new Date(y.startTimestamp).toISOString()} 至 ${new Date(y.endTimestamp).toISOString()}，终点不含〕：流年命宫叠本命${y.natalPalaceName}（索引${y.index}），四化${y.mutagen.join('、')}`).join('\n')}`
@@ -345,20 +366,23 @@ async function renderExactZiwei(
   const genderLabel = data.input.gender === 'male' ? '男' : data.input.gender === 'female' ? '女' : '';
   const digestLines = buildMethodSituationDigest('ziwei', data, question);
   const structureHighlights = buildZiweiStructureHighlights(data.natal.palaces);
-  const sections = [`【紫微斗数】\n${genderLabel ? `性别：${genderLabel}；` : ''}出生瞬时 ${data.basis.utcDateTime}，出生地钟表 ${data.basis.localDateTime}，排盘钟表 ${data.basis.correctedLocalDateTime}；安星日 ${data.basis.effectiveDate}、时辰索引 ${data.basis.effectiveTimeIndex}。\n命宫${data.natal.soulBranch}，身宫${data.natal.bodyBranch}，命主${data.natal.soul}，身主${data.natal.body}，${data.natal.fiveElementsClass}；${data.natal.chineseDate}。\n命宫三方四正（命/财/官/迁）：${sanFangSummary}。`,
+  const calendarWarnings = data.limitations.filter((line) => /香港天文台|历表|相差一天/u.test(line));
+  const patternRelationsText = formatZiweiPatternRelations(data.natal.palaces, data.natal.patterns, { compact: !isDetailedFlow });
+  const traceText = trace ? formatZiweiFlyingTrace(trace, { compact: !isDetailedFlow }) : '';
+  const sections = [`【命主资料】\n${genderLabel ? `性别：${genderLabel}；` : ''}出生 ${data.basis.localDateTime.replace('T', ' ')}${data.basis.correctedLocalDateTime !== data.basis.localDateTime ? `（排盘 ${data.basis.correctedLocalDateTime.replace('T', ' ')}）` : ''}；口径：${formatZiweiRulesSummary(data.basis.rules)}。\n命宫${data.natal.soulBranch}，身宫${data.natal.bodyBranch}，命主${data.natal.soul}，身主${data.natal.body}，${data.natal.fiveElementsClass}；${data.natal.chineseDate}。\n命宫三方四正（命/财/官/迁）：${sanFangSummary}。`,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【计算口径】\n${formatZiweiRulesSummary(data.basis.rules)}。`,
+    calendarWarnings.length ? `【历法差异】\n${calendarWarnings.join('\n')}` : '',
     `【本命十二宫】\n${palaceText}`, `【本命宫干四化】\n${flyingText}`,
     structureHighlights ? `【空宫借星、夹宫与核心自化核验】\n${structureHighlights}` : '',
     feixingHighlights ? `【飞星关键脉络（离心自化/对宫/集禄集忌）】\n${feixingHighlights}` : '',
     `【本命格局】\n${formatZiweiPatterns(data.natal.patterns)}`,
-    `【格局叠合与成败制衡关系】\n${formatZiweiPatternRelations(data.natal.palaces, data.natal.patterns)}`,
+    patternRelationsText ? `【格局叠合与成败制衡关系】\n${patternRelationsText}` : '',
     await buildCompactZiweiFortuneBlock(data, question, scope === 'origin' || scope === 'full' || scope === 'decadal', runtime, calcOptions, referenceTime),
     data.dailyRange && data.dailySamples ? formatZiweiDailyRangeBlock(data.dailyRange, data.dailySamples) : '',
-    timelineText, flowText ? `【运限】\n参考当地 ${data.reference!.localDateTime}（UTC${data.reference!.timezone >= 0 ? '+' : ''}${data.reference!.timezone}）；${flowText}` : '',
+    timelineText, flowText ? `【运限】\n参考当地 ${data.reference!.localDateTime.replace('T', ' ')}（UTC${data.reference!.timezone >= 0 ? '+' : ''}${data.reference!.timezone}）；${flowText}` : '',
     threeTierOverlayText ? `【三代四化叠宫引动（本命×${decadalLabel}×流年）】\n${threeTierOverlayText}` : '',
     flyingByScope ? `【运限宫名映射说明】\n${copy.guidance.flyingByScope}\n\n${flyingByScope}` : '',
-    `【主题】\n${topicLabels[topic]}；优先核对${topicFocus[topic]}。${copy.guidance.exactTopic}`,
+    topic !== 'life' ? `【主题】\n${topicLabels[topic]}；优先核对${topicFocus[topic]}。` : '',
     formatSchoolAlgorithmSection(evaluateZiweiSchoolAlgorithms(data, options?.schools)),
     options?.schools?.length ? `【解读口径】\n${options.schools.map((school) => schoolTasks[school]).join('\n')}` : '',
     options?.includeClassics
@@ -368,8 +392,8 @@ async function renderExactZiwei(
           { showEmptyNote: true },
         )
       : '',
-    // 命录 extracts a chart excerpt by omitting the limitations block.
-    `【限制】\n${data.limitations.join('\n')}${trace ? `\n【本命飞星四化闭环】\n${formatZiweiFlyingTrace(trace)}` : ''}`, `【问题】\n${question}`];
+    traceText ? `【本命飞星四化闭环】\n${traceText}` : '',
+    `【问题】\n${question}`];
   const text = formatSections(sections.map((body) => ({ lines: [body] })));
   return { text };
 }
@@ -411,11 +435,13 @@ export async function renderZiweiPrompt(
   const rules = unknown.candidates[0].chart.basis.rules;
   const genderLabel = data.input.gender === 'male' ? '男' : data.input.gender === 'female' ? '女' : '';
   const reqTz = 'requiredTimezone' in unknown.source ? unknown.source.requiredTimezone : undefined;
-  const sections = [`【紫微出生时段候选】\n${genderLabel ? `性别：${genderLabel}；` : ''}当地日 ${unknown.source.solarDate}；${unknown.source.shichen ? `指定民用时辰索引 ${unknown.source.shichen.index}（${unknown.source.shichen.startHour}:00 至 ${unknown.source.shichen.endHour}:00，不含终点）` : '出生时辰未知'}；${'timeZoneId' in unknown.source ? `时区 ${unknown.source.timeZoneId}` : `时区 UTC${unknown.source.timezone >= 0 ? '+' : ''}${unknown.source.timezone}`}；${reqTz !== undefined ? `只保留 UTC${reqTz >= 0 ? '+' : ''}${reqTz}；` : ''}排除 ${unknown.source.excludedSeconds} 秒；共 ${unknown.candidates.length} 个连续候选。${unknown.limitation}`,
-    `【计算口径】\n${formatZiweiRulesSummary(rules)}；${data.input.birth.timeStandard === 'true-solar' ? `按经度 ${data.input.birth.longitude}° 校正真太阳时` : '采用当地民用时间'}。`,
+  const rangeCalendarWarnings = [...new Set(unknown.candidates.flatMap((candidate) => candidate.chart.limitations))]
+    .filter((line) => /香港天文台|历表|相差一天/u.test(line));
+  const sections = [`【紫微出生时段候选】\n${genderLabel ? `性别：${genderLabel}；` : ''}当地日 ${unknown.source.solarDate}；${unknown.source.shichen ? `指定民用时辰索引 ${unknown.source.shichen.index}（${unknown.source.shichen.startHour}:00 至 ${unknown.source.shichen.endHour}:00，不含终点）` : '出生时辰未知'}；${'timeZoneId' in unknown.source ? `时区 ${unknown.source.timeZoneId}` : `时区 UTC${unknown.source.timezone >= 0 ? '+' : ''}${unknown.source.timezone}`}；${reqTz !== undefined ? `只保留 UTC${reqTz >= 0 ? '+' : ''}${reqTz}；` : ''}排除 ${unknown.source.excludedSeconds} 秒；共 ${unknown.candidates.length} 个连续候选；口径：${formatZiweiRulesSummary(rules)}${data.input.birth.timeStandard === 'true-solar' ? `，真太阳时(${data.input.birth.longitude}°)` : ''}。${unknown.limitation}`,
+    rangeCalendarWarnings.length ? `【历法差异】\n${rangeCalendarWarnings.join('\n')}` : '',
     `【候选取值】\n命宫：${unknown.possible.soulBranch.join('、')}；身宫：${unknown.possible.bodyBranch.join('、')}；五行局：${unknown.possible.fiveElementsClass.join('、')}。`,
     `【候选盘】\n${rows.join('\n\n')}\n${copy.guidance.rangeData}`,
-    `【主题】\n${topicLabels[topic]}；优先核对${topicFocus[topic]}。${copy.guidance.rangeTopic}`,
+    topic !== 'life' ? `【主题】\n${topicLabels[topic]}；优先核对${topicFocus[topic]}。` : '',
     schoolText ? `【解读口径】\n${schoolText}${options?.schools?.includes('feixing') && levels.length ? `\n${copy.guidance.rangeFlying}` : ''}` : '',
     options?.includeClassics
       ? formatClassicExcerpts(
@@ -432,7 +458,7 @@ export async function renderZiweiPrompt(
           { showEmptyNote: true, emptyNote: copy.guidance.rangeClassicsEmpty },
         )
       : '',
-    `【限制】\n${[...new Set(unknown.candidates.flatMap((candidate) => candidate.chart.limitations))].join('\n')}`, `【问题】\n${question}`];
+    `【问题】\n${question}`];
   const text = formatSections(sections.map((body) => ({ lines: [body] })));
   return { text };
 }

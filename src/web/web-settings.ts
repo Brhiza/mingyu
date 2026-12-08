@@ -25,7 +25,7 @@ export interface PromptPresetDefinition {
   desc: string;
   patch: Pick<
     GlobalRulesSettings['prompt'],
-    'preset' | 'defaultTier' | 'includeClassics' | 'enableContract' | 'replyStyle' | 'timingMode' | 'topTaskAnchor'
+    'preset' | 'defaultTier' | 'includeClassics' | 'enableContract' | 'replyStyle' | 'timingMode'
   >;
 }
 
@@ -87,19 +87,19 @@ function promptPreset(
 export const PROMPT_PRESETS: ReadonlyArray<PromptPresetDefinition> = [
   promptPreset('standard', '标准平衡（默认）', '完整盘面 + 智能岁运 + 通俗分节结论，无古籍/废话干扰'),
   promptPreset('brief', '精简速读', '核心骨架与关键要点，省约一半字数、快问快答更省额', {
-    defaultTier: 'brief', replyStyle: 'concise', topTaskAnchor: false,
+    defaultTier: 'brief', replyStyle: 'concise',
   }),
   promptPreset('classics', '典籍深研', '附带核验古籍原文与分层深挖，适合研读命理推演脉络', {
     defaultTier: 'deep', includeClassics: true, replyStyle: 'deep',
   }),
   promptPreset('raw', '纯盘面数据', '只输出干净排盘事实与岁运，不附解读要求，方便自写提示词', {
-    enableContract: false, topTaskAnchor: false,
+    enableContract: false,
   }),
 ];
 
 export function detectPromptPreset(prompt: GlobalRulesSettings['prompt']): PromptPresetId {
   if (prompt.customFramework.trim()) return 'custom';
-  const fields = ['defaultTier', 'includeClassics', 'enableContract', 'replyStyle', 'timingMode', 'topTaskAnchor'] as const;
+  const fields = ['defaultTier', 'includeClassics', 'enableContract', 'replyStyle', 'timingMode'] as const;
   return PROMPT_PRESETS.find(({ patch }) => fields.every((key) => prompt[key] === patch[key]))?.id ?? 'custom';
 }
 
@@ -310,6 +310,22 @@ export function applyGlobalRulesToPayload(
     const tarot = asRecord(payload.tarot) ?? {};
     if (tarot.manualCards === undefined && tarot.reversalMode === undefined) {
       patch.tarot = { reversalMode, ...tarot };
+    }
+  }
+
+  const runesOrientationMode = settings.casting.runesOrientationMode;
+  if (method === 'runes' && runesOrientationMode !== DEFAULT_GLOBAL_RULES.casting.runesOrientationMode) {
+    const runesObj = asRecord(payload.runes) ?? {};
+    if (runesObj.manualRunes === undefined && runesObj.orientationMode === undefined && runesObj.allowReversed === undefined) {
+      patch.runes = { orientationMode: runesOrientationMode, ...runesObj };
+    }
+  }
+
+  const astroTermsMode = settings.astro.termsMode;
+  if (method === 'horary' && astroTermsMode !== DEFAULT_GLOBAL_RULES.astro.termsMode) {
+    const horaryObj = asRecord(payload.horary) ?? {};
+    if (horaryObj.termsMode === undefined) {
+      patch.horary = { termsMode: astroTermsMode, ...horaryObj };
     }
   }
 

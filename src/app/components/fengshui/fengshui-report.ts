@@ -1,70 +1,18 @@
 import { mountainAt, mountainTrigram } from '../../../systems/compass';
-import { BAZHAI_LUCKY_SET, EARTH_BY_LUOSHU_DIR, isGoodStarTime, type AnnualFengShuiSha } from '../../../systems/xuankong/rules';
+import { EARTH_BY_LUOSHU_DIR, type AnnualFengShuiSha } from '../../../systems/xuankong/rules';
 import { FLOOR_MARKER_META, PLAN_DIRECTION_OPTIONS, getSimpleDirectionLabel } from './fengshui-store';
 import type { FloorMarkerKind, FloorPlanMarker, HouseProfile } from './fengshui-store';
+import { diagnoseMarkerInPalace, type Diagnosis } from './fengshui-diagnosis';
+import { analyzeFloorPlanGeometry, formatGeometryPromptLines } from './floor-plan-geometry';
 import { floorPlanCompassDiameter, floorPlanCompassRotation } from './floor-plan-layout';
 import { bearingToEightDirection } from './house-direction';
-import type { PalaceViewModel, WorkbenchSnapshot } from './fengshui-engine';
+import type { WorkbenchSnapshot } from './fengshui-engine';
 
 const roomLabel = (kind: FloorMarkerKind) => FLOOR_MARKER_META.find((item) => item.kind === kind)?.label;
 
-type Diagnosis = { status: '宜' | '平' | '慎'; summary: string };
 export type FloorMarkerDiagnosis = Diagnosis & {
   marker: FloorPlanMarker; kindLabel: string; direction: string; mountain: string; trigram: string; bearing: number | null;
 };
-
-const centerWetRoom: Diagnosis = { status: '慎', summary: '落在太极中宫，厨卫压中易浊气心腹，建议移位或加强排风整洁。' };
-const centralDiagnosis: Partial<Record<FloorMarkerKind, Diagnosis>> = {
-  bath: centerWetRoom, kitchen: centerWetRoom,
-  living: { status: '宜', summary: '客厅中堂居中聚气，宜保持开阔明亮、动线顺畅。' },
-};
-
-function diagnoseMarkerInPalace(kind: FloorMarkerKind, palace: PalaceViewModel, isCenter: boolean): Diagnosis {
-  if (isCenter) return centralDiagnosis[kind] ??
-    { status: '平', summary: '位于中宫核心，宜保持通透整洁，忌重物遮挡。' };
-
-  const { bazhai, xuankong, direction, palaceName } = palace;
-  const { mingLabel = '', houseLabel = '' } = bazhai ?? {};
-  const mingGood = BAZHAI_LUCKY_SET.has(mingLabel), houseGood = BAZHAI_LUCKY_SET.has(houseLabel);
-  const hasSha = xuankong?.hasFiveSha || xuankong?.hasTwoSha || xuankong?.doubleStarKind === 'bad';
-  const goodStars = Boolean(xuankong && (isGoodStarTime(xuankong.mountainTimeliness) || isGoodStarTime(xuankong.waterTimeliness)));
-  const wenchang = xuankong?.doubleStarNote?.includes('文昌');
-  const report = (status: Diagnosis['status'], summary: string): Diagnosis => ({ status, summary });
-
-  switch (kind) {
-    case 'door':
-      if (hasSha) {
-        const star = xuankong?.hasFiveSha ? '五黄' : xuankong?.hasTwoSha ? '二黑' : '凶星';
-        return report('慎', `大门纳气落${direction}（${houseLabel}），逢玄空${star}，门垫宜用白/灰色或置金属铜器化泄。`);
-      }
-      if (houseGood || goodStars) {
-        const luck = `${houseGood ? `宅卦${houseLabel}吉方` : ''}${goodStars ? '当令旺气纳气' : ''}`;
-        return report('宜', `大门落${direction}${palaceName}，${luck}，宜保持玄关明亮通风。`);
-      }
-      return report('平', `大门落${direction}（宅${bazhai?.houseLabel ?? '—'}），宜设玄关屏风缓冲直冲。`);
-    case 'masterBed':
-      if (hasSha) return report('慎', `主卧落${direction}逢五黄/二黑或凶星组合，若难以换房，宜少用红黄色饰品并加金属元素静泄。`);
-      if (mingGood) return report('宜', `落宅主命卦${mingLabel}吉方，利安神休养与人际感情，床头靠实墙更佳。`);
-      return report('慎', `落命卦${bazhai?.mingLabel ?? '—'}凶方，建议调整床头朝向宅主延年/天医吉方，或改作客卧/储物。`);
-    case 'kitchen':
-      if (houseGood && mingGood) return report('平', `灶位在${direction}吉方，传统八宅讲究“坐凶向吉”，可让灶台操作面朝向生气或天医方。`);
-      if (xuankong?.doubleStarKind === 'bad' && [xuankong.mountainStar, xuankong.waterStar].some((star) => star === 7 || star === 9)) {
-        return report('慎', '灶位逢火金煞气宫位，注意厨房油烟散热与电器用火安全。');
-      }
-      return report('宜', `灶位在${direction}（${houseLabel}），符合压凶借火之势，灶口朝吉方更稳妥。`);
-    case 'study':
-      if (wenchang || mingGood || goodStars) return report('宜', `落${direction}${wenchang ? '文昌位' : mingLabel}，适合伏案办公与学业专注。`);
-      return hasSha ? report('慎', '受流转煞气干扰，建议书桌避开正冲并保持桌面整洁。')
-        : report('平', '常规可用，可将座椅调整至背靠实墙、面向命卦吉方。');
-    case 'bath':
-      if (!mingGood || !houseGood) return report('宜', `卫生间落${direction}（${mingLabel}/${houseLabel}），合“凶方宜压”原则，重在干燥除味。`);
-      return report('慎', `卫生间压在${direction}吉位，务必做好干湿分离、常开排风并随手关门。`);
-    case 'living':
-      if (hasSha) return report('慎', `客厅落${direction}逢煞星叠临，宜减少强声光电刺激与大修动，多用素雅金属配饰。`);
-      return report(houseGood || goodStars ? '宜' : '平',
-        `客厅在${direction}${palaceName}，${houseGood ? `顺宅${houseLabel}` : '宜维持动线流畅与采光'}。`);
-  }
-}
 
 export function evaluateFloorPlanMarkers(profile: HouseProfile, snapshot: WorkbenchSnapshot): FloorMarkerDiagnosis[] {
   const fp = profile.floorPlan;
@@ -123,6 +71,9 @@ export function buildComprehensiveFengShuiPrompt(
   const annualLine = annualDirections.map(([star, label]) =>
     `${label}：${annualSha.annualPalaces.find((palace) => palace.star === star)?.direction ?? '—'}`).join('｜');
 
+  const geometryReport = fp.vectorPlan ? analyzeFloorPlanGeometry(profile, snapshot) : null;
+  const geometryLines = geometryReport ? formatGeometryPromptLines(geometryReport) : [];
+
   return [
     '你是一名严谨务实的住宅空间与传统阳宅风水顾问。请结合以下多维盘面资料（及可能附带的带标注户型图），给出清晰可执行的家居诊断与调整建议。',
     '',
@@ -130,7 +81,11 @@ export function buildComprehensiveFengShuiPrompt(
     `- 住宅方案：${profile.name}${profile.location ? ` · ${profile.location}` : ''}${profile.floor ? ` · ${profile.floor}` : ''}（建于 ${profile.constructionYear} 年${profile.moveInYear ? `，${profile.moveInYear} 年入住/翻新` : ''}）`,
     `- 坐向盘局：坐${snapshot.sitMountain}向${snapshot.facingMountain}（${snapshot.houseGua}宅·${snapshot.houseGroup}），${snapshot.yuan}${snapshot.yun}运（${snapshot.periodRange}），${snapshot.effectiveMode}，格局「${snapshot.formation}」`,
     `- 城门与水神：正神${snapshot.zhengLing.zheng}｜零神${snapshot.zhengLing.ling}｜城门 ${snapshot.castleGateSummary}`,
-    ...(fp.imageWidth > 0 ? [`- 户型图罗盘校准：上方朝向「${topDirLabel}」，微调 ${fp.fineAngle}°，太极点(${fp.compassCenterX.toFixed(1)}%, ${fp.compassCenterY.toFixed(1)}%)`] : []),
+    ...(fp.imageWidth > 0
+      ? [`- 户型图罗盘校准：上方朝向「${topDirLabel}」，微调 ${fp.fineAngle}°，太极点(${fp.compassCenterX.toFixed(1)}%, ${fp.compassCenterY.toFixed(1)}%)`]
+      : fp.vectorPlan
+        ? [`- 矢量户型罗盘校准：上方朝向「${topDirLabel}」，微调 ${fp.fineAngle}°，太极点(${fp.compassCenterX.toFixed(1)}%, ${fp.compassCenterY.toFixed(1)}%)`]
+        : []),
     '',
     '【全家居住人命宅对照】',
     ...residentLines,
@@ -140,6 +95,7 @@ export function buildComprehensiveFengShuiPrompt(
     `- 太岁方：${annualSha.taiSui.direction}（${annualSha.taiSui.branch}）｜岁破方：${annualSha.suiPo.direction}（${annualSha.suiPo.branch}）｜三煞方：${annualSha.sanSha.direction}（${annualSha.sanSha.mountains}）`,
     `- ${annualLine}`,
     ...(markerLines.length > 0 ? ['', '【户型图实景功能标点诊断】', ...markerLines] : []),
+    ...(geometryLines.length > 0 ? ['', ...geometryLines] : []),
     '',
     '【底层合参计算明细】',
     snapshot.rawResidentialResult.prompt?.text ?? '',

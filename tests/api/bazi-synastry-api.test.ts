@@ -23,10 +23,9 @@ test('独立双盘覆盖十种关系、双向十神及流派任务', async () =>
     assert.doesNotMatch(result.prompt.text, /喜忌覆盖及双方岁运未计算/);
     for (const chart of Object.values(result.data.charts) as any[]) assert.ok(result.prompt.text.includes(`旺衰模型${chart.strength.status}`));
     assert.match(result.prompt.text, /【局势要点】/);
-    assert.match(result.prompt.text, /【双方用神裁定与跨盘覆盖】/);
-    assert.match(result.prompt.text, /【双方取用条件候选】/);
+    assert.match(result.prompt.text, /【双方用神互补与盘面制衡】/);
     for (const chart of Object.values(result.data.charts) as any[]) assert.ok(result.prompt.text.includes(`普通取格候选${chart.ordinaryPattern.candidate}`));
-    for (const text of [`【${label}任务】`, '【双向十神】', '【跨柱关系】', '【资料缺口】', '子平派', '盲派', '双方如何相处？']) assert.ok(result.prompt.text.includes(text), text);
+    for (const text of [...(relationship === 'general' ? [] : [`【${label}重点】`]), '【双向十神】', '【跨柱关系】', '子平派', '盲派', '双方如何相处？']) assert.ok(result.prompt.text.includes(text), text);
   }
 });
 
@@ -95,7 +94,7 @@ test('双方可分别选择时辰或未知时辰候选，跨交节不能当作�
   assert.equal(a.index, 0); assert.equal(a.nextIndex, 1);
   assert.deepEqual([...new Set(b.candidates.map((item: any) => item.timezone))], [-4, -5]);
   assert.match(result.prompt.text, /不能当作确定出生时刻或代表全部候选/);
-  assert.match(result.prompt.text, /仅分析所选候选组合/);
+  assert.match(result.prompt.text, /多候选时分别说明差异，不私自选盘/);
   const last = await calculate('bazi-synastry', { question: '问题', person1: { ...first, candidateIndex: a.total - 1 }, person2: second });
   assert.notEqual(result.data.charts.person1.pillars.year.ganZhi, last.data.charts.person1.pillars.year.ganZhi);
   assert.equal(last.data.charts.person1.candidate.nextIndex, null);
@@ -104,7 +103,7 @@ test('双方可分别选择时辰或未知时辰候选，跨交节不能当作�
   const exact = await calculateBaziPillars({ ...civil, timezone: 8, clock: { kind: 'exact', hour: civil.hour, minute: civil.minute, second: civil.second } });
   assert.deepEqual(last.data.charts.person1.pillars, exact.pillars);
   const saved = JSON.parse(JSON.stringify(result));
-  assert.match((await reprompt({ method: 'bazi-synastry', result: saved, question: '继续' })).prompt.text, /仅分析所选候选组合/);
+  assert.match((await reprompt({ method: 'bazi-synastry', result: saved, question: '继续' })).prompt.text, /多候选时分别说明差异，不私自选盘/);
   saved.data.charts.person1.candidate.candidates[0].endTimestamp++;
   await assert.rejects(() => reprompt({ method: 'bazi-synastry', result: saved, question: '追问' }), /不一致/);
   await assert.rejects(() => calculate('bazi-synastry', { question: '问题', person1: { ...first, candidateIndex: a.total }, person2: second }), /候选索引超出范围/);
@@ -127,7 +126,7 @@ test('八字双盘支持双方最终用神跨盘覆盖与指定时刻双人岁�
   assert.equal(result.data.compatibility.fortuneComparison.sharedYear, '丙午');
   assert.ok(result.data.compatibility.fortuneComparison.person1.dayun);
   assert.ok(result.data.compatibility.fortuneComparison.person2.dayun);
-  assert.match(result.prompt.text, /【双方用神裁定与跨盘覆盖】/);
+  assert.match(result.prompt.text, /【双方用神互补与盘面制衡】/);
   assert.match(result.prompt.text, /【双方岁运合参】/);
   const saved = JSON.parse(JSON.stringify(result));
   const followed = await reprompt({ method: 'bazi-synastry', result: saved, question: '今年合作要注意什么？' });

@@ -251,9 +251,21 @@ export function calculateBaziShensha(pillars: Pillars, gender?: 'male' | 'female
 }
 export function formatBaziShenshaHits(value: ReturnType<typeof calculateBaziShensha>, includeBasis = false, emptyText = '所列查法均未命中。') {
   const labels: Record<PillarName, string> = tables.labels;
+  if (!includeBasis) {
+    const grouped = new Map<string, string[]>();
+    for (const item of value.entries) {
+      const key = `${labels[item.position]}${item.target}`;
+      const list = grouped.get(key) ?? [];
+      if (!list.includes(item.name)) list.push(item.name);
+      grouped.set(key, list);
+    }
+    const entries = [...grouped.entries()].map(([key, names]) => `${key}：${names.join('、')}`);
+    const global = value.global.length ? [`整局：${value.global.map((item) => item.name).join('、')}`] : [];
+    return [...entries, ...global].join('；') || emptyText;
+  }
   const basisText = (basis: Basis[], showTarget: boolean) => basis.map((item) => `${labels[item.pillar]}${item.kind}${item.value}${showTarget ? `查${item.target}` : ''}`).join('、');
-  const entries = value.entries.map((item) => `${labels[item.position]}${item.target}：${item.name}${includeBasis ? `（${basisText(item.basis, true)}）` : ''}`);
-  const global = value.global.map((item) => `整局：${item.name}${includeBasis ? `（${basisText(item.basis, false)}）` : ''}`);
+  const entries = value.entries.map((item) => `${labels[item.position]}${item.target}：${item.name}（${basisText(item.basis, true)}）`);
+  const global = value.global.map((item) => `整局：${item.name}（${basisText(item.basis, false)}）`);
   return [...entries, ...global].join('；') || emptyText;
 }
 /** 仅合并起例、目标和柱位完全相同的命中项，不合并看似相同但来源不同的结果。 */

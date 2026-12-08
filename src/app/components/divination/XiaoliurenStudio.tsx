@@ -2,12 +2,13 @@ import { ritualPrimaryButton } from './studio-classes';
 import { StudioButton } from './StudioButton';
 import * as React from 'react';
 import { randomContext } from '../../../systems/random';
+import { PageSchoolSettingsButton } from '../shared/PageSchoolSettingsButton';
 import { ChartField } from './ChartTimeControls';
 import { RitualStageShell } from './RitualStageShell';
 import { useFolkPreview } from './useFolkPreview';
 import { RitualNumberFields, tripleNumberFields } from './RitualNumberFields';
 
-export const XIAOLIUREN_MODES = { time: '时间起课', numbers: '报数起课' };
+export const XIAOLIUREN_MODES = { time: '时间', numbers: '报数' };
 const PALACES = [
   [1, '留连', '玄武 · 土'], [2, '速喜', '朱雀 · 火'], [3, '赤口', '白虎 · 金'],
   [0, '大安', '青龙 · 木'], [5, '空亡', '勾陈 · 土'], [4, '小吉', '六合 · 水'],
@@ -88,10 +89,13 @@ export function XiaoliurenStudio({ mode, numbers, previewPayload, timeControl, s
 
   return <RitualStageShell showSubmitButton={showSubmitButton} submitLabel="掐指起课" actions={xlrActions}
     isComplete={Boolean(liveData)}
-    headerRight={<ChartField labels={XIAOLIUREN_MODES} value={mode} onChange={(next) => {
-      stopStepping();
-      onChangeMode(next);
-    }} />}>
+    headerRight={<div className="flex w-full items-center justify-between gap-2 sm:w-auto">
+      <ChartField labels={XIAOLIUREN_MODES} value={mode} onChange={(next) => {
+        stopStepping();
+        onChangeMode(next);
+      }} />
+      <PageSchoolSettingsButton method="xiaoliuren" compact />
+    </div>}>
     <div className="xlr-workbench w-full grid grid-cols-[minmax(0,_1.08fr)_minmax(260px,_0.92fr)] items-center gap-6 max-[680px]:grid-cols-[minmax(0,_1fr)] max-[680px]:gap-3.5">
       <div className="xlr-palm-altar grid grid-cols-3 gap-2.5 w-full" aria-label="小六壬掌中六宫">
         {PALACES.map(([index, name, detail]) => {
@@ -102,7 +106,7 @@ export function XiaoliurenStudio({ mode, numbers, previewPayload, timeControl, s
           const isPrimary = index === hourIdx;
           const isStepping = steppingIdx === index;
           return <div key={name}
-            className={`xlr-palm-node relative flex flex-col items-center justify-center gap-1 min-h-20.5 px-2 py-3 rounded-[12px] border border-border bg-muted text-center transition-colors${tags.length > 0 ? ' is-hit' : ''}${isPrimary ? ' is-primary' : ''
+            className={`xlr-palm-node relative flex flex-col items-center justify-center gap-1 min-h-20.5 px-2 py-3 rounded-[12px] border text-center transition-colors${tags.length > 0 ? ' is-hit' : ''}${isPrimary ? ' is-primary' : ''
               }${isStepping ? ' is-stepping' : ''}`}>
             {tags.length > 0 ? <span className="xlr-palm-markers absolute top-[5px] right-1.5 px-1.5 py-[1px] rounded-full bg-primary-strong text-primary-foreground text-[10px] font-bold leading-[1.25]">{tags.join('·')}</span> : null}
             <strong>{name}</strong>

@@ -98,7 +98,7 @@ export function CaseListRows({
                 <MoreHorizontal className="size-4" />
               </Button>
               {menuOpen && <div role="menu" aria-label={`${record.name} 操作菜单`} className={cn(
-                'absolute right-0 z-30 min-w-36 rounded-xl border border-border-contrast bg-popover p-1 shadow-(--shadow-md)',
+                'ws-popover-in ws-glass-chrome absolute right-0 z-30 min-w-36 rounded-xl border border-border-contrast p-1 [box-shadow:var(--surface-highlight-inset),var(--shadow-lg)]',
                 items.length > 1 && index === items.length - 1 ? 'bottom-full mb-1' : 'top-full mt-1',
               )}>
                 {[

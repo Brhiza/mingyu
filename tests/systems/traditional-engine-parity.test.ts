@@ -215,7 +215,7 @@ test('小六壬农历与日柱同换日，晚子时干及追问设置可核验',
   const corrected = await calculate('xiaoliuren', { ...base, divinationTime: '2024-02-10T00:05:00+08:00',
     xiaoliuren: { timeStandard: 'true-solar', longitude: 120, ziHourMode: '00:00' } });
   assert.deepEqual([corrected.data.lunarDay, corrected.data.ganzhi.day, corrected.data.ganzhi.hour], [30, '癸卯', '甲子']);
-  assert.match((await reprompt({ method: 'xiaoliuren', result: midnight, question })).prompt.text, /晚子时干按次日日干起子/);
+  assert.match((await reprompt({ method: 'xiaoliuren', result: midnight, question })).prompt.text, /晚子时.*甲子/);
   for (const settings of [{ leapMonthMode: 'typo' }, { ziHourMode: '' }, { numbers: [0, 1, 2] }]) {
     const invalid = { ...midnight, data: { ...midnight.data, ...settings } };
     await assert.rejects(reprompt({ method: 'xiaoliuren', result: invalid, question }));

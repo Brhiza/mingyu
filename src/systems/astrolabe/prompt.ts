@@ -2,6 +2,7 @@ import copy from './astrolabe-interpretation.json';
 import astrolabeDataTables from './astrolabe-tables.json';
 import astrolabeData from '../classics/data/astrolabe.json';
 import { ASTROLOGY_TOPIC_LABELS } from '../situation-digest/astrology-topic-labels';
+import { formatPromptInstant } from '../shared/fixed-offset-time';
 import { formatSections, indexBy, kvLines, fillTemplate } from '../shared/declarative';
 import { type FortuneTimingMode } from '../../router-model/fortune-timing-provider';
 import { WESTERN_PLANETS, astroDignityLabels as dignityLabels } from '../astrology/constants';
@@ -25,12 +26,35 @@ type Input = z.infer<typeof astrolabeIndependentInput>;
 type Data = AstrolabeIndependentData;
 type ClassicalDignities = AstrolabeClassicalDignities;
 
-const WESTERN_ASTROLOGY_CLASSICS: readonly ClassicExcerpt[] = astrolabeData;
+const WESTERN_ASTROLOGY_CLASSICS: readonly ClassicExcerpt[] = astrolabeData as readonly ClassicExcerpt[];
 
-export function formatAstrolabeClassics(include?: boolean): string {
-  return include
-    ? formatClassicExcerpts(WESTERN_ASTROLOGY_CLASSICS, '典籍片段', copy.classics)
-    : '';
+export function formatAstrolabeClassics(
+  include?: boolean,
+  data?: Pick<Data, 'basis' | 'aspects' | 'flow' | 'distributions'> & { classicalDignities?: ClassicalDignities },
+  schools?: readonly string[],
+): string {
+  if (!include) return '';
+  if (!data) {
+    return formatClassicExcerpts(WESTERN_ASTROLOGY_CLASSICS.slice(0, 4), '典籍片段', copy.classics);
+  }
+  const hasReceptions = Boolean(data.classicalDignities?.receptions.length);
+  const hasMaleficRetro = data.distributions.retrograde.some((p) => p.id === 'mars' || p.id === 'saturn');
+  const hasFlow = Boolean(data.flow);
+  const wantHellenistic = schools?.includes('hellenistic');
+  const wantTraditional = schools?.includes('traditional');
+  const picked = WESTERN_ASTROLOGY_CLASSICS.filter((entry) => {
+    const title = entry.title ?? '';
+    if (title.includes('昼夜盘')) return true;
+    if (title.includes('守护接纳')) return hasReceptions || data.aspects.length > 0;
+    if (title.includes('埃及界与托勒密界')) return Boolean(wantHellenistic || wantTraditional);
+    if (title.includes('福点昼夜翻转')) return !data.basis.dayChart || Boolean(wantHellenistic);
+    if (title.includes('时期主星')) return hasFlow || Boolean(schools?.includes('timing') || wantHellenistic);
+    if (title.includes('三分主星')) return Boolean(wantHellenistic || wantTraditional);
+    if (title.includes('无接纳吉相位')) return hasMaleficRetro || Boolean(wantTraditional);
+    if (title.includes('Lilly 尊贵总分')) return Boolean(wantTraditional || data.classicalDignities);
+    return false;
+  }).slice(0, 5);
+  return formatClassicExcerpts(picked.length ? picked : WESTERN_ASTROLOGY_CLASSICS.slice(0, 4), '典籍片段', copy.classics);
 }
 
 function classicalPlacements(data: Data) {
@@ -56,12 +80,17 @@ function buildHouseRulerLines(houses: Data['houses'], byId: ReadonlyMap<string, 
     const classicalPlacement = rulerPt ? `${rule.name}飞第${rulerPt.house}宫（${rulerPt.sign}）` : rule.name;
     const modernPt = rule.modernId ? byId.get(rule.modernId) : undefined;
     const modernPlacement = modernPt ? `，现代共管${rule.modernName}飞第${modernPt.house}宫（${modernPt.sign}）` : '';
-    return `第${h.house}宫（${houseDomains[h.house - 1].split('/')[0]}·${h.sign}）：古典宫主${classicalPlacement}${modernPlacement}`;
+    return `第${h.house}宫（${houseDomains[h.house - 1].split('/')[0]}·${h.sign}）：${classicalPlacement}${modernPlacement}`;
   });
   return [items.slice(0, 6).join('；'), items.slice(6, 12).join('；')].filter(Boolean).join('\n');
 }
 
-function formatClassicalDignities(names: Record<string, string>, dignities: ClassicalDignities, detailed: boolean) {
+function formatClassicalDignities(
+  names: Record<string, string>,
+  dignities: ClassicalDignities,
+  detailed: boolean,
+  birthBasis?: { timezone?: number; timeZoneId?: string },
+) {
   const { planets, receptions, syzygy, almutenFiguris } = dignities;
   const planetsText = planets.map(({ planet, score, details }) => {
     const breakdown = detailed ? `（${details.map(({ kind, points }) => `${dignityLabels[kind]}${points > 0 ? '+' : ''}${points}`).join('、')}）` : '';
@@ -74,7 +103,7 @@ function formatClassicalDignities(names: Record<string, string>, dignities: Clas
     lines.push(`采用多罗修昼夜三分主、埃及界与迦勒底十度面。Lilly 式分值为入庙 +${weights.domicile}、曜升 +${weights.exaltation}、三分 +${weights.triplicity}、界 +${weights.term}、面 +${weights.face}、失势 ${weights.detriment}、落陷 ${weights.fall}、游离 ${weights.peregrine}，分值可叠加。Ibn Ezra 式总主星五点只计正向尊贵。`);
     lines.push('昼夜盘以太阳中心几何高度划分，行星日时以上缘地平线（含标准折射与太阳半径）划分。');
     const rulers = almutenFiguris.planetaryRulers;
-    lines.push(`五点投票含出生前最近${syzygy.kind === 'new' ? '新月' : '满月'}（UTC ${syzygy.utcDateTime}，月亮黄经 ${syzygy.longitude.toFixed(2)}°）。${rulers ? `行星日主 ${names[rulers.dayRuler]} +${almutenDayWeight}，行星时主 ${names[rulers.ruler]} +${almutenHourWeight}。` : '当地日出日落不足以确定行星日时权重。'}`);
+    lines.push(`五点投票含出生前最近${syzygy.kind === 'new' ? '新月' : '满月'}（${formatPromptInstant(syzygy.utcDateTime, birthBasis)}，月亮黄经 ${syzygy.longitude.toFixed(2)}°）。${rulers ? `行星日主 ${names[rulers.dayRuler]} +${almutenDayWeight}，行星时主 ${names[rulers.ruler]} +${almutenHourWeight}。` : '当地日出日落不足以确定行星日时权重。'}`);
   }
   for (const reception of receptions) {
     if (!detailed && !reception.mutual) continue;
@@ -238,7 +267,7 @@ export function renderAstrolabeIndependentData(
     const acgText = flow.astrocartography
       ? `【星图地理（Astrocartography）】\n${flow.astrocartography.summaryText}\n各星天顶/天底经度：${flow.astrocartography.bodyLines.map((b) => `${b.bodyZh}(MC ${b.mcLonEast}°/IC ${b.icLonEast}°)`).join('；')}`
       : '';
-    return [`【推运参考】\n${formatAstroReferenceKind(flow.reference.kind)}，UTC ${flow.reference.utcDateTime}${flow.reference.localDateTime ? `，当地 ${flow.reference.localDateTime}` : ''}。`, firdariaText, profectionText, zrText, transit, returns, secondary, arc, acgText, period, `【推运限制】\n${flow.limitations.join('\n')}`].filter(Boolean).join('\n\n');
+    return [`【推运参考】\n${formatAstroReferenceKind(flow.reference.kind)}，${formatPromptInstant(flow.reference.utcDateTime, { timezone: data.basis.timezone, timeZoneId: data.input.birth.timeZoneId })}${flow.reference.localDateTime ? `，当地 ${flow.reference.localDateTime}` : ''}。`, firdariaText, profectionText, zrText, transit, returns, secondary, arc, acgText, period, `【推运限制】\n${flow.limitations.join('\n')}`].filter(Boolean).join('\n\n');
   })() : '';
   const pointItems = [...data.points.map(pointLocation), ...data.derived.map(location)];
   const birthMeta = [
@@ -248,6 +277,8 @@ export function renderAstrolabeIndependentData(
   ].filter(Boolean);
   const digestLines = buildMethodSituationDigest('astrolabe', data, question);
   const natalWarnings = formatAstroChartWarnings(data.warnings);
+  const technicalLimitationNotices = data.limitations.filter((line) => /已改用整宫|高纬|强度 >=|容许度|真太阳时/u.test(line));
+  const allAstroNotices = [...natalWarnings, ...technicalLimitationNotices];
   const evidence = formatSections([
     { title: '本命相位', lines: [aspectText || '未发现符合阈值的相位。'] },
     { title: '十大星体分布', lines: [
@@ -255,12 +286,16 @@ export function renderAstrolabeIndependentData(
       `模式：${distribution(data.distributions.modalities)}`,
       `逆行：${data.distributions.retrograde.map((item) => item.name).join('、') || '无'}`,
     ] },
-    { title: '十大星体格局', lines: [patternText || '按当前相位及星群规则未发现格局。'] },
+    ...(patternText ? [{ title: '十大星体格局', lines: [patternText] }] : []),
   ]);
-  const text = [`【西洋星盘本命】\n${birthMeta.length ? `${birthMeta.join('；')}；` : ''}出生 UTC ${data.basis.utcDateTime}；${formatAstroHouseSystem(data.basis.houseSystem)}宫位制；${data.basis.dayChart ? '昼盘' : '夜盘'}。`,
+  const nonDefaultModes = [
+    data.input.options?.termsMode === 'ptolemaic' ? '托勒密界' : '',
+    data.input.options?.lotOfFortuneMode === 'ptolemy-constant' ? '恒定昼式福点' : '',
+  ].filter(Boolean).join('；');
+  const text = [`【西洋星盘本命】\n${birthMeta.length ? `${birthMeta.join('；')}；` : ''}出生 ${formatPromptInstant(data.basis.utcDateTime, { timezone: data.basis.timezone, timeZoneId: data.input.birth.timeZoneId })}；${formatAstroHouseSystem(data.basis.houseSystem)}宫位制；${data.basis.dayChart ? '昼盘' : '夜盘'}${nonDefaultModes ? `；${nonDefaultModes}` : ''}。`,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     `【星体与计算点】\n${pointItems.join('；')}`,
-    dignities ? formatClassicalDignities(names, dignities, options?.schools?.some((school) => school === 'traditional' || school === 'hellenistic') ?? false) : '',
+    dignities ? formatClassicalDignities(names, dignities, options?.schools?.some((school) => school === 'traditional' || school === 'hellenistic') ?? false, { timezone: data.basis.timezone, timeZoneId: data.input.birth.timeZoneId }) : '',
     `【四轴与宫首】\n${data.angles.map(location).join('；')}\n${data.houses.map((item) => `${item.house}宫${item.sign}${item.degreeInSign.toFixed(2)}°`).join('；')}`,
     `【十二宫宫主星与飞宫】\n${houseRulerText}`,
     evidence,
@@ -271,10 +306,9 @@ export function renderAstrolabeIndependentData(
     })(),
     flowText,
     formatSchoolAlgorithmSection(evaluateAstrolabeSchoolAlgorithms(data, options?.schools)),
-    schools ? `【解读口径】\n${schools}` : '', options?.topic ? `【关注主题】\n${ASTROLOGY_TOPIC_LABELS[options.topic]}` : '',
-    formatAstrolabeClassics(options?.includeClassics),
-    `【任务】\n依据列出的盘面解释问题，区分计算事实与占星诠释；对缺失资料明确说明，不虚构未提供的动态运限。`,
-    `【限制】\n${data.limitations.join('\n')}${natalWarnings.length ? `\n星历提醒：${natalWarnings.join('；')}` : ''}`,
+    schools ? `【解读口径】\n${schools}` : '', options?.topic ? `【主题】\n${ASTROLOGY_TOPIC_LABELS[options.topic]}` : '',
+    formatAstrolabeClassics(options?.includeClassics, { ...data, classicalDignities: dignities }, options?.schools),
+    allAstroNotices.length ? `【星历提醒】\n${allAstroNotices.join('；')}` : '',
     renderOptions?.includeQuestion !== false ? `【问题】\n${question}` : ''].filter(Boolean).join('\n\n');
   return { text };
 }

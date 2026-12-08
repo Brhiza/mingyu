@@ -1,4 +1,155 @@
 [
-  {"book":"波罗奢罗根本占星（Brihat Parashara Hora Shastra）","chapter":"命格格局与尊贵篇","title":"行星尊贵、庙旺与四正三方联动","textType":"paraphrase","edition":"印度古典根本宗义释义（非原文）","quote":"四正宫（一、四、七、十）主立身之根基，三方宫（一、五、九）主福德与贵气；二者主星同宫、互望或互容，方成王者之格。","explanation":"印占论命首重上升点（Lagna）与九曜在恒星黄道的庙旺陷状态，并以整宫制考察四正主与三方主的联结及 D9 九分盘根基。","condition":"印度占星本命 D1、D9 互证与 Raja / Dhana Yoga 格局核对"},
-  {"book":"波罗奢罗根本占星（Brihat Parashara Hora Shastra）","chapter":"月宿大运篇（Vimshottari Dasha）","title":"二十七宿起运与大中运引动","textType":"paraphrase","edition":"印度古典根本宗义释义（非原文）","quote":"月居二十七宿，随其宿度余分定初运之年数；大运主定时期基调，中运与小运依主星落宫与强弱显应吉凶。","explanation":"Vimshottari 120 年大运以出生时刻月亮所在的恒星宿度剩余比例起算，不可只看流年而忽略当前 Maha/Antar 大中运主星的命局定位。","condition":"印度占星 120 年大运与参考瞬时推运核对"}
+  {
+    "book": "波罗奢罗根本占星（Brihat Parashara Hora Shastra）",
+    "chapter": "命格格局与尊贵篇",
+    "title": "行星尊贵、庙旺与四正三方联动",
+    "textType": "paraphrase",
+    "edition": "印度古典根本宗义编者释义（非梵文逐字原文）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "印度古典根本宗义编者释义（非梵文逐字原文）",
+      "note": "概括 BPHS 四正（Kendra）与三方（Trikona）主星联动原则。"
+    },
+    "school": "帕拉沙里古典派（Parashari）",
+    "quote": "四正宫（一、四、七、十）主立身之根基，三方宫（一、五、九）主福德与贵气；二者主星同宫、互望或互容，方成王者之格。",
+    "explanation": "印占论命首重上升点（Lagna）与九曜在恒星黄道的庙旺陷状态，并以整宫制考察四正主与三方主的联结及 D9 九分盘根基。",
+    "condition": "印度占星本命 D1、D9 互证与 Raja / Dhana Yoga 格局核对",
+    "counterCondition": "若四正主或三方主兼管 3/6/8/11 凶宫，或星体自身落陷灼伤无救，贵格效力明显折减。"
+  },
+  {
+    "book": "波罗奢罗根本占星（Brihat Parashara Hora Shastra）",
+    "chapter": "月宿大运篇（Vimshottari Dasha）",
+    "title": "二十七宿起运与大中运引动",
+    "textType": "paraphrase",
+    "edition": "印度古典根本宗义编者释义（非梵文逐字原文）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "印度古典根本宗义编者释义（非梵文逐字原文）",
+      "note": "概括 Vimshottari 120 年大运与过境协同原则。"
+    },
+    "school": "运限推演（Dasha）",
+    "quote": "月居二十七宿，随其宿度余分定初运之年数；大运主定时期基调，中运与小运依主星落宫与强弱显应吉凶。",
+    "explanation": "Vimshottari 120 年大运以出生时刻月亮所在的恒星宿度剩余比例起算，不可只看流年而忽略当前 Maha/Antar 大中运主星的命局定位。",
+    "condition": "印度占星 120 年大运与参考瞬时推运核对",
+    "counterCondition": "Dasha 大运吉星若在 D1 或 D9 严重受克且过境木土未予照临，兑现窗口会延后或缩水。"
+  },
+  {
+    "book": "波罗奢罗根本占星（Brihat Parashara Hora Shastra）",
+    "chapter": "六力与方向力篇（Shadbala & Dig Bala）",
+    "title": "方向力量（Dig Bala）与六力门槛",
+    "textType": "paraphrase",
+    "edition": "《BPHS》Shadbala 与 Dig Bala 规则编者提要（非梵文逐字原文）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "《BPHS》Shadbala 与 Dig Bala 规则编者提要（非梵文逐字原文）",
+      "note": "概括七曜方向力量最佳宫位与 Virupas 门槛判定。"
+    },
+    "school": "帕拉沙里古典派（Parashari）",
+    "quote": "木星与水星在第1宫得方向满力，太阳与火星在第10宫，土星在第7宫，月亮与金星在第4宫；结合六力（Shadbala）是否达标方能衡量星曜实际承托能力。",
+    "explanation": "行星即便星座庙旺，若六力（Virupas）未达最低门槛或落入方向无力宫位，行其大运时仍易显执行吃力。",
+    "condition": "盘面七曜六力（Shadbala）与四正方向力量评估",
+    "counterCondition": "六力达标但落入 6/8/12 凶宫或呈凶星夹克（Papakartari）时，往往表现为高压抗压而非安逸享福。"
+  },
+  {
+    "book": "波罗奢罗根本占星（Brihat Parashara Hora Shastra）",
+    "chapter": "逆转贵格篇（Viparita Raja Yoga）",
+    "title": "凶宫主互落凶宫（Viparita）前提",
+    "textType": "paraphrase",
+    "edition": "《BPHS》Viparita Raja Yoga 规则与破格条件提要（非梵文逐字原文）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "《BPHS》Viparita Raja Yoga 规则与破格条件提要（非梵文逐字原文）",
+      "note": "概括 6/8/12 凶宫主互落凶宫的成立与混杂破格条件。"
+    },
+    "school": "帕拉沙里古典派（Parashari）",
+    "quote": "6、8、12 凶宫主星落入另一凶宫（如6宫主入8或12宫），传统成逆转贵格（Harsha/Sarala/Vimala），主历险后因祸得福、借对手失误或危机上位。",
+    "explanation": "解释印占中「凶宫负负得正」的逆境翻盘结构。",
+    "condition": "本命格局检出逆转贵格或 6/8/12 宫主互换落宫",
+    "counterCondition": "逆转贵格要求该凶宫主自身有一定力量且不与 1/5/9 吉宫主直接混杂同宫；若自身落陷且混入吉主，则先主折损波折。"
+  },
+  {
+    "book": "波罗奢罗根本占星（Brihat Parashara Hora Shastra）",
+    "chapter": "分盘互证篇（D1 / D9 Navamsa）",
+    "title": "D1 舞台、D9 成色与 Vargottama 裁决",
+    "textType": "paraphrase",
+    "edition": "《BPHS》D1 与 D9 分盘互证及 Vargottama 规则提要（非梵文逐字原文）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "《BPHS》D1 与 D9 分盘互证及 Vargottama 规则提要（非梵文逐字原文）",
+      "note": "概括 D1/D9 互证与 Vargottama 增强/同陷边界。"
+    },
+    "school": "帕拉沙里古典派（Parashari） / 运限推演（Dasha）",
+    "quote": "D1 决定舞台外貌与机会起点，D9（九分盘）决定内在根基与果实能否熟透，Dasha 决定当下时间开关；D1 旺而 D9 落陷者易外强中干，D1 与 D9 同座（Vargottama）则根基加倍稳固。",
+    "explanation": "避免只看 D1 格局表面风光而忽略 D9 根基虚弱或大运未激活的现实落差。",
+    "condition": "存在 Vargottama、D1/D9 尊贵落差或大运主星核查",
+    "counterCondition": "若某星本就落陷却在 D9 落入同一落陷星座（Vargottama Debilitated），除非兼得强力 Neecha Bhanga，否则不可误当纯吉论。"
+  },
+  {
+    "book": "大生辰（Brihat Jataka）",
+    "chapter": "第12–13章·月亮格局（Chandra Yogas）",
+    "title": "Kemadruma 月亮孤立与豁免反例",
+    "textType": "paraphrase",
+    "edition": "Varahamihira《Brihat Jataka》Ch.12-13（1885 N. Chidambaram Iyer 公版英译脉络编者提要，非逐字原文）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "Varahamihira《Brihat Jataka》Ch.12-13 编者提要（非逐字原文）",
+      "note": "概括 Kemadruma Yoga 成立条件与经典豁免法则。"
+    },
+    "school": "帕拉沙里古典派（Parashari）",
+    "quote": "月亮前后第 2 宫与第 12 宫均无太阳以外的实体行星驻守时，构成 Kemadruma 孤月之象，易感孤立漂泊或资源中断；Gajakesari（木星居月之四正）则主威望与学识支撑。",
+    "explanation": "用以核查月亮在命盘中的情绪与资源依靠度。",
+    "condition": "格局清单涉月亮孤立（Kemadruma）或月木四正（Gajakesari）",
+    "counterCondition": "经典明载豁免：若从上升或月亮起算的 1/4/7/10 角宫有行星驻守，或月亮受吉星视相，则 Kemadruma 破格失效；Gajakesari 遇木星落陷灼伤亦大幅减效。"
+  },
+  {
+    "book": "果报明灯（Phaladeepika）",
+    "chapter": "第7章·落陷化解（Neecha Bhanga）",
+    "title": "落陷化解与逆境翻盘条件",
+    "textType": "paraphrase",
+    "edition": "Mantreswara《Phaladeepika》Ch.7 落陷化解规则提要（非逐字原文）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "Mantreswara《Phaladeepika》Ch.7 落陷化解规则提要（非逐字原文）",
+      "note": "概括五类核心 Neecha Bhanga 化解条件。"
+    },
+    "school": "帕拉沙里古典派（Parashari）",
+    "quote": "行星落陷若满足以下条件可获化解乃至转为 Neecha Bhanga Raja Yoga：落陷宫主星或该星座曜升之主星位于上升或月亮起的角宫（1/4/7/10），或定位星与落陷星同宫互视。",
+    "explanation": "防止将落陷行星一概断为终身废星，识别先挫后起之逆转结构。",
+    "condition": "命盘存在落陷行星或 Neecha Bhanga 格局核查",
+    "counterCondition": "即便构成落陷化解，仍主前期须经历对应领域之压力与磨砺，须待相关大运或角宫联结星曜激活方能翻盘。"
+  },
+  {
+    "book": "果报明灯（Phaladeepika）",
+    "chapter": "火星煞豁免传统（Manglik Exemptions）",
+    "title": "火星煞（Kuja Dosha）成立与减免",
+    "textType": "paraphrase",
+    "edition": "印度传统婚配火星煞与豁免规则提要（综合《BPHS》《Phaladeepika》《Muhurta Chintamani》脉络，非原文）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "印度传统婚配火星煞与豁免规则提要（非原文）",
+      "note": "概括 1/2/4/7/8/12 宫火星煞及其豁免与双盘抵消规则。"
+    },
+    "school": "帕拉沙里古典派（Parashari）",
+    "quote": "火星落上升（及月亮/金星起算）之 1、2、4、7、8、12 宫传统论火星煞；但若火星居本垣（白羊/天蝎）、旺宫（摩羯）、获强旺木星/金星合相或视相，或伴侣双盘皆见同类配置，则煞气大减或互抵。",
+    "explanation": "避免单见火星落敏感情宫位即造成无谓婚姻恐慌。",
+    "condition": "火星煞（Manglik Dosha）判定及双人八部合婚",
+    "counterCondition": "须同时核对金星、7 宫主及 D9 婚姻盘是否受损，单凭火星煞豁免不可掩盖 7 宫本身的实际冲突。"
+  },
+  {
+    "book": "杰米尼经（Jaimini Sutras）",
+    "chapter": "第一篇·星座视相与可变征象星",
+    "title": "Rashi Drishti 与 AK/DK 联动",
+    "textType": "paraphrase",
+    "edition": "《Jaimini Sutras》Adhyaya I 规则编者提要（非梵文逐字原文）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "《Jaimini Sutras》Adhyaya I 规则编者提要（非梵文逐字原文）",
+      "note": "概括 Jaimini 星座视相（Rashi Drishti）与 Chara Karaka 口径。"
+    },
+    "school": "杰米尼参断（Jaimini 格局补充）",
+    "quote": "Jaimini 不依行星度数相位，而按星座性质互视（基本宫视除邻宫外所有固定宫，固定宫视基本宫，变动宫互视）；并以星座内绝对度数最高者为灵魂星（AK）、最低者为配偶星（DK）。",
+    "explanation": "补充 Parashara 之外的另一套经典印占视相与征象星体系，重点看 AK 在 D9 所落之 Karakamsha。",
+    "condition": "评估灵魂星（Atmakaraka）、Chara Karaka 及 Karakamsha 落座",
+    "counterCondition": "不同流派对可变征象星采 7 星法（不含罗睺）或 8 星法（含罗睺）存在分歧，须保持口径统一。"
+  }
 ]

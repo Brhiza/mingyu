@@ -233,7 +233,7 @@ test('双人合盘（八字/紫微/西洋星盘）按合婚与合伙场景区分
     prompt: { includeClassics: true },
   });
   assert.match(baziMarriage.prompt.text, /【局势要点】/);
-  assert.match(baziMarriage.prompt.text, /【婚恋任务】/);
+  assert.match(baziMarriage.prompt.text, /【婚恋重点】/);
   assert.match(baziMarriage.prompt.text, /三命通会.*夫妻宫|渊海子平/);
   assert.match(baziMarriage.prompt.text, /穷通宝鉴/);
   assert.ok(buildMethodSituationDigest('bazi-synastry', baziMarriage.data, '请看两人合婚契合度').length >= 2);
@@ -245,7 +245,7 @@ test('双人合盘（八字/紫微/西洋星盘）按合婚与合伙场景区分
     relationship: 'career',
     prompt: { includeClassics: true },
   });
-  assert.match(baziCareer.prompt.text, /【合伙任务】/);
+  assert.match(baziCareer.prompt.text, /【合伙重点】/);
   assert.match(baziCareer.prompt.text, /十神互补/);
 
   // 紫微合盘合伙场景
@@ -257,7 +257,7 @@ test('双人合盘（八字/紫微/西洋星盘）按合婚与合伙场景区分
     prompt: { includeClassics: true },
   });
   assert.match(ziweiCareer.prompt.text, /【局势要点】/);
-  assert.match(ziweiCareer.prompt.text, /【合作任务】/);
+  assert.match(ziweiCareer.prompt.text, /【合作重点】/);
   assert.match(ziweiCareer.prompt.text, /官禄宫/);
 
   // 星盘合盘：通过【求测背景】识别合盘场景
@@ -269,7 +269,7 @@ test('双人合盘（八字/紫微/西洋星盘）按合婚与合伙场景区分
     prompt: { includeClassics: true },
   });
   assert.match(astroCareer.prompt.text, /【局势要点】/);
-  assert.match(astroCareer.prompt.text, /【事业合伙任务】/);
+  assert.match(astroCareer.prompt.text, /【事业合伙重点】/);
   assert.match(astroCareer.prompt.text, /第十宫/);
   assert.ok(buildMethodSituationDigest('astrolabe-synastry', astroCareer.data, astroCareerQ).length >= 2);
 });

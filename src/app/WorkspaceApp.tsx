@@ -46,10 +46,6 @@ export function WorkspaceApp() {
     close();
     navigate();
   };
-  const hasActiveHomeChat =
-    activeRoute === 'home' &&
-    chat.chatModeActive &&
-    Boolean(chat.activeAgentSession?.messages.length);
 
   const renderBrandSeal = (variant: 'nav' | 'hero' = 'nav') => {
     const imgNode = showSkinLogo && skinLogoUrl ? (
@@ -78,9 +74,9 @@ export function WorkspaceApp() {
   };
 
   const resultView = activeRoute === 'result';
-  const chatView = activeRoute === 'chat' || hasActiveHomeChat;
+  const chatView = activeRoute === 'chat';
   const fullHeight = resultView || chatView;
-  const idleHome = activeRoute === 'home' && !hasActiveHomeChat;
+  const idleHome = activeRoute === 'home';
 
   return (
     <div className={cn(
@@ -100,7 +96,7 @@ export function WorkspaceApp() {
         )}>
           <WorkspaceCanvas {...{
             route, casesStore, dialogs, chat, resultState, selection, navigation, browser, execution, history, agent,
-            hasActiveHomeChat, openNewCase, renderBrandSeal,
+            openNewCase, renderBrandSeal,
           }} resultWorkbench={results.resultWorkbenchElement} resultMainClassName={results.resultMainClassName} />
           <WorkspaceCaseDrawer casesStore={casesStore} dialogs={dialogs} selection={selection} execution={execution} openNewCase={openNewCase} closeModalAndNavigate={closeModalAndNavigate} />
         </div>

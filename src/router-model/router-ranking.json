@@ -53,11 +53,11 @@
     "pure_four_pillars": {"bazi-reverse": 3.2, "bazi": 0.8, "bazi-ziwei": 0.4},
     "pure_phone_or_plate": {"number-energy": 3.2, "meihua": 0.5},
     "pure_single_chars": {"character-query": 3.2, "chinese-name": 0.6, "chinese-naming": 0.5},
-    "pure_numbers_2": {"meihua": 2.6, "xiaoliuren": 1.1, "zhuge": 0.8},
-    "pure_numbers_3": {"xiaoliuren": 2.4, "meihua": 1.8, "zhuge": 1.5}
+    "pure_numbers_2": {"meihua": 4.2, "xiaoliuren": 1.4, "zhuge": 1.0},
+    "pure_numbers_3": {"xiaoliuren": 3.4, "meihua": 2.6, "zhuge": 2.2}
   },
   "divination": {
-    "hexagram": {"preferred": 3.2, "methods": {"liuyao": 2.2, "meihua": 1.3}},
+    "hexagram": {"preferred": 3.2, "methods": {"liuyao": 3.8, "meihua": 1.1}},
     "lesson": {"preferred": 3.2, "methods": {"liuren": 2.35, "jinkoujue": 0.6}},
     "general": {"preferred": 2.8, "methods": {"liuyao": 1.6, "meihua": 1.2, "qimen": 0.7}},
     "lots": {"preferred": 0, "methods": {"ssgw": 2.2, "zhuge": 0.8}},

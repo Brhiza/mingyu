@@ -73,6 +73,7 @@
 | **规则证据与原典** | 内置 362 条《穷通宝鉴》调候、71+50 项神煞、55 条紫微格局与飞星四化、完整《周易》64 卦、4096 条《焦氏易林》及 32 分片康熙字库，每条依据可核验。 |
 | **考时边界与追问** | 未知时辰与时间范围原生展开全部候选分支并引导交叉考时；`repromptToken` 保证连续追问沿用原盘，随机占卜绝不重摇。 |
 | **多体系合参工作台** | 支持 8 体系同屏合参、7 体系双人合盘、塔罗 / 雷诺曼 / 60 甲子神谕卡滑牌抽选与三山圣筶掷筶；本地 **IndexedDB** 自动留档（上限 5,000 条）并支持 JSON 备份恢复。 |
+| **端侧神经路由与意图理解** | 内置纯 TypeScript 浏览器端多任务 INT8 量化模型（约 2.2 MiB gzip，按需懒加载、单次推理 `<1ms`），离线一次识别 48 项术数推荐、主题领域、解读框架、单双人关系、语义时间意图（与排盘流运窗口解耦）与情绪语气；未见测试集 48 术数路由 95%–96%、时间意图 69%–85%。 |
 | **纯本地隐私开源** | MIT 协议全栈开源；网页端纯本地算、远程 API / MCP 完全无状态，生辰资料不入库。 |
 
 ---
@@ -126,6 +127,11 @@ pnpm typecheck && pnpm test
 pnpm build && pnpm check:worker-profile && pnpm check:mcp-profile && pnpm check:clean-build
 MINGYU_BROWSER_TEST_URL=http://127.0.0.1:4173/ pnpm check:browser-form
 MINGYU_BROWSER_TEST_URL=http://127.0.0.1:4173/ pnpm check:browser-ai
+
+# 端侧多任务路由模型（数据构建 / 训练 / INT8 量化导出 / 评测）
+python3 ml/build_dataset.py
+ml/.venv/bin/python ml/train.py && ml/.venv/bin/python ml/export_int8.py
+npx tsx ml/eval_v5_suite.ts
 ```
 
 </details>

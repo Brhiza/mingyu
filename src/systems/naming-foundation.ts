@@ -8,7 +8,7 @@ import type { CharacterDetail } from './characters';
 import type { CharacterIndexLoader, CharacterShardLoader } from '../data/loaders/character-data';
 import type { StaticDatasetLoader } from '../data/loaders/static-data';
 import { characterDetails } from './characters';
-import { parseIsoTimestamp } from './shared/fixed-offset-time';
+import { formatPromptInstant, parseIsoTimestamp } from './shared/fixed-offset-time';
 import numerology from './number-numerology.json';
 import shuli81 from '../data/characters/shuli-81.json';
 import sancaiData from '../data/characters/sancai.json';
@@ -214,9 +214,13 @@ export function detectToneCategory(pinyin?: string): '平' | '仄' | '待考' {
   return '待考';
 }
 
-export function nameCharacterFacts(item: ReturnType<typeof nameStructure>['chars'][number]) {
+export function nameCharacterFacts(
+  item: ReturnType<typeof nameStructure>['chars'][number],
+  options?: { concise?: boolean },
+) {
   const reading = nameReading(item);
-  const conciseDef = item.definition ? item.definition.split('；').slice(0, 4).join('；') : '待考';
+  const maxDefs = options?.concise ? 2 : 4;
+  const conciseDef = (item.definition ? item.definition.split('；').slice(0, maxDefs).join('；') : '待考').replace(/。；/g, '。');
   return `${item.isSurname ? '姓' : '名'}字「${item.char}」：${item.pinyin ?? '读音待考'}${'surnameReading' in item && item.surnameReading ? `（姓氏读音参考${item.surnameReading}）` : ''}，声调属${detectToneCategory(reading)}，部首「${item.radical ?? '待考'}」，${item.structure ?? '结构待考'}结构，姓名学康熙${item.kangxiStrokes}画，五行${item.wuxing ?? '待考'}；字义：${conciseDef}${item.readingNote ? `\n音义说明：${item.readingNote}` : ''}${item.strokeNote ? `\n笔画说明：${item.strokeNote}` : ''}`;
 }
 export function nameFacts(analysis: ReturnType<typeof nameStructure>, includeCharacters = true) {
@@ -232,7 +236,7 @@ export function nameFacts(analysis: ReturnType<typeof nameStructure>, includeCha
     ? `所选五行对应字：${analysis.elementMatches.join('、') || '无'}；条件方向对应字：${analysis.conditionalElementMatches.join('、') || '无'}。`
     : '';
   return [`姓名：${analysis.surname}${analysis.given}（音律平仄：${tonePattern}${toneNote}；字形结构：${structures}）。`,
-    ...(includeCharacters ? analysis.chars.map(nameCharacterFacts) : []),
+    ...(includeCharacters ? analysis.chars.map((c) => nameCharacterFacts(c)) : []),
     gridsLine,
     `三才：${analysis.sancaiEvidence.combo}；成功运（${analysis.sancaiEvidence.relations[0].explanation}）、基础运（${analysis.sancaiEvidence.relations[1].explanation}）。${analysis.sancai.level}：${analysis.sancai.text}`,
     elemMatchLine].filter(Boolean).join('\n');
@@ -245,8 +249,9 @@ export function birthFacts(context: Awaited<ReturnType<typeof birthForNaming>>) 
     const clock = context.timeBasis.calculationClock, pad = (value: number) => String(value).padStart(2, '0');
     const corrected = `${clock.year}-${pad(clock.month)}-${pad(clock.day)} ${pad(clock.hour)}:${pad(clock.minute)}:${pad(clock.second)}`;
     const solar = context.timeBasis.trueSolar;
-    return `出生瞬时 ${new Date(context.timeBasis.utcTimestamp).toISOString()}；排盘钟表 ${corrected}${solar ? `；经度修正${solar.longitudeCorrectionMinutes.toFixed(2)}分钟，均时差修正${solar.equationOfTimeMinutes.toFixed(2)}分钟，合计${solar.totalCorrectionMinutes.toFixed(2)}分钟` : ''}。`;
-  })() : `${context.timeBasis.kind === 'range' ? `当地公历日 ${context.timeBasis.solarDate}；` : ''}真实范围 ${new Date(context.timeBasis.startTimestamp).toISOString()} 至 ${new Date(context.timeBasis.endTimestamp).toISOString()}（终点不含）；排除${context.timeBasis.excludedSeconds}秒。`;
+    const instantText = formatPromptInstant(new Date(context.timeBasis.utcTimestamp), { timezone: birth?.timezone, timeZoneId: birth?.timeZoneId });
+    return `出生瞬时 ${instantText}；排盘钟表 ${corrected}${solar ? `；经度修正${solar.longitudeCorrectionMinutes.toFixed(2)}分钟，均时差修正${solar.equationOfTimeMinutes.toFixed(2)}分钟，合计${solar.totalCorrectionMinutes.toFixed(2)}分钟` : ''}。`;
+  })() : `${context.timeBasis.kind === 'range' ? `当地公历日 ${context.timeBasis.solarDate}；` : ''}真实范围 ${formatPromptInstant(new Date(context.timeBasis.startTimestamp), { timezone: birth?.timezone ?? range?.timezone, timeZoneId: birth?.timeZoneId ?? range?.timeZoneId })} 至 ${formatPromptInstant(new Date(context.timeBasis.endTimestamp), { timezone: birth?.timezone ?? range?.timezone, timeZoneId: birth?.timeZoneId ?? range?.timeZoneId })}（终点不含）；排除${context.timeBasis.excludedSeconds}秒。`;
   const clock = birth?.clock;
   const clockText = !clock ? '' : clock.kind === 'exact' ? `${String(clock.hour).padStart(2, '0')}:${String(clock.minute).padStart(2, '0')}:${String(clock.second).padStart(2, '0')}` : clock.kind === 'shichen' ? `当地时辰索引${clock.index}` : '时辰未知';
   const record = birth ? `出生记录：${birth.calendar === 'lunar' ? `农历${birth.leapMonth ? '闰' : ''}` : '公历'}${birth.year}-${birth.month}-${birth.day} ${clockText}；${birth.timeZoneId ? `时区 ${birth.timeZoneId}${birth.timezone !== undefined ? `，UTC${birth.timezone}` : ''}` : `UTC${birth.timezone ?? 8}`}；${birth.timeStandard === 'true-solar' ? `真太阳时，经度${birth.longitude}°` : '当地民用时'}。`

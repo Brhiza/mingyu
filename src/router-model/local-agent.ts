@@ -4,11 +4,12 @@ import { getBeijingYear } from '../systems/shared/fixed-offset-time';
 import { parseQuestionContext, type ParsedQuestionContext } from '../systems/question-context';
 import type { SynastryRelationship } from '../systems/focus-presets';
 import { extractBirthProfiles, type ExtractedBirthResult } from './birth-extractor';
-import { inferFortuneScope, type FortuneScope } from './fortune-scope';
+import { inferFortuneScope, inferSemanticTimeIntent, type FortuneScope, type SemanticTimeIntentResult } from './fortune-scope';
 import { scoreDomain, scoreFramework, type DetectedDomainResult, type RecommendedFrameworkResult } from './frameworks';
 import type { MethodRecommendation, RouterResult } from './index';
 import { detectExplicitDivinationIntent, METHOD_LABELS, NATAL_METHODS, normalizeQuery, type MethodId, type RouterInput } from './features';
 import { EXCLUDED_ROUTER_METHODS, loadLocalRouterSettings } from './local-preferences';
+import { getMultiTaskPredictor } from './runtime-hook';
 
 export { formatFrameworkPromptBlock, generateChartFollowUps, type ChartFollowUpSuggestion } from './chart-assistant';
 
@@ -16,6 +17,7 @@ export interface UnifiedQueryAnalysis {
   questionContext: ParsedQuestionContext;
   domain: DetectedDomainResult;
   fortuneScope: FortuneScope;
+  timeIntent: SemanticTimeIntentResult;
   extractedBirth: ExtractedBirthResult;
   recommendedFramework: RecommendedFrameworkResult | null;
 }
@@ -60,12 +62,13 @@ function analyze(query: string, extractedBirth: ExtractedBirthResult, options?: 
   const year = options?.birthYear ?? questionContext.birthYear ?? extractedBirth.profiles[0]?.year ??
     options?.partnerBirthYear ?? extractedBirth.profiles[1]?.year;
   const fortuneScope = inferFortuneScope(query, options?.referenceYear ?? getBeijingYear(), undefined, year);
+  const timeIntent = inferSemanticTimeIntent(query, { referenceYear: options?.referenceYear ?? getBeijingYear() });
   const method = options?.method === null ? undefined : options?.method ??
     (extractedBirth.isTwoPerson ? 'bazi-synastry' : 'bazi');
   const normalized = normalizeQuery(query);
   const domain = scoreDomain(normalized, method);
   return {
-    questionContext, domain, fortuneScope, extractedBirth,
+    questionContext, domain, fortuneScope, timeIntent, extractedBirth,
     recommendedFramework: method ? scoreFramework(normalized, method, domain) : null,
   };
 }
@@ -105,9 +108,14 @@ function scoreQuestionQuality(
   }
 
   const ctx = context ?? parseQuestionContext(query);
+  const predictor = getMultiTaskPredictor();
+  const neuralPred = predictor && query ? predictor(query) : undefined;
   const hasStage = options?.hasLifeStage || ctx.lifeStageContext ||
-    /单身|恋爱|已婚|分手|暧昧|在职|离职|待业|创业|学生|备考|谈婚论嫁|合伙/.test(query);
-  const hasTime = options?.hasTimeHorizon || ctx.timeHorizon || (scope ?? inferFortuneScope(query)).focus !== 'default';
+    /单身|恋爱|已婚|分手|暧昧|在职|离职|待业|创业|学生|备考|谈婚论嫁|合伙/.test(query) ||
+    (neuralPred !== undefined && neuralPred.qualityFlags.hasStage >= 0.65);
+  const hasTime = options?.hasTimeHorizon || ctx.timeHorizon ||
+    (scope ?? inferFortuneScope(query)).focus !== 'default' ||
+    (neuralPred !== undefined && neuralPred.qualityFlags.hasTime >= 0.85);
   const score = 60 + (query.length >= 16 ? 15 : 0) + (hasStage ? 15 : 0) + (hasTime ? 10 : 0);
   const relationship = options?.relationship ?? ctx.synastryRelationship;
   const stage = mode === 'compatibility' ? relationship === 'career' ? 'career' : 'compatibility' : ctx.inferredTopic;
@@ -136,6 +144,11 @@ function inferredBirthTime(profiles: ExtractedBirthResult['profiles']): RouterIn
 
 export async function runLocalAgentPlan(rawQuery: string, options?: AgentOptions): Promise<LocalAgentPlan> {
   const clean = rawQuery.trim();
+  const [routerMod] = await Promise.all([
+    import('./index'),
+    import('./neural-engine'),
+    import('./slot-ner-engine'),
+  ]);
   const extracted = extractBirthProfiles(clean);
   const { profiles, structured, isTwoPerson } = extracted;
   const query = extracted.question ?? clean;
@@ -152,7 +165,7 @@ export async function runLocalAgentPlan(rawQuery: string, options?: AgentOptions
   const rawRouting = explicitMethod ? {
     recommendations: [recommendation(explicitRange || explicitMethod, 1, `已按你明确指定的「${METHOD_LABELS[explicitMethod]}」定位。`)],
     latencyMs: 0,
-  } : (await import('./index')).recommendMethods({
+  } : routerMod.recommendMethods({
     query: routingInputQuery, birthTimeStatus,
     depthPref: options?.depthPref, traditionPref: options?.traditionPref, preferredChart, preferredDivination, disabledMethods,
   });
@@ -160,10 +173,17 @@ export async function runLocalAgentPlan(rawQuery: string, options?: AgentOptions
   if (recommendations[0]?.method === 'bazi-reverse' && !hasFourPillarsGanzhi && explicitMethod !== 'bazi-reverse') {
     recommendations = recommendations.filter((rec) => rec.method !== 'bazi-reverse');
   }
-  if (!explicitMethod && !isTwoPerson && recommendations.some(({ method }) => SYNASTRY_METHODS.has(method))) {
+  if (!explicitMethod && !isTwoPerson) {
     const scope = inferFortuneScope(query, options?.referenceYear, undefined, undefined, 'auto');
     if (scope.focus === 'explicit-dates') {
-      recommendations = recommendations.filter(({ method }) => !SYNASTRY_METHODS.has(method));
+      if (recommendations.some(({ method }) => SYNASTRY_METHODS.has(method))) {
+        recommendations = recommendations.filter(({ method }) => !SYNASTRY_METHODS.has(method));
+      }
+      if (/运势|日运|月运|年运|流运/.test(query) && !disabledMethods.includes('fortune') && recommendations[0]?.method !== 'fortune') {
+        const promoted = recommendations.find(({ method }) => method === 'fortune') ??
+          recommendation('fortune', 0.92, '已识别指定日期的运势查询，优先使用「运势」按目标日期推演。');
+        recommendations = [promoted, ...recommendations.filter(({ method }) => method !== 'fortune')].slice(0, 3);
+      }
     }
   }
   if (!explicitMethod && rawRouting.recommendations.length) {
@@ -180,7 +200,9 @@ export async function runLocalAgentPlan(rawQuery: string, options?: AgentOptions
     } else if (profiles.length === 1 && !isTwoPerson && !detectExplicitDivinationIntent(clean) &&
       !NON_CHART_QUESTION.test(query)) {
       const preferred = preferredChart && enabled(preferredChart) ? preferredChart : undefined;
-      if (!first || !NATAL_METHODS.includes(first) || (preferred && first !== preferred)) {
+      const hasImplicitNatalCue = /(?:紫微|星盘|上升星座|宫位|七政|果老|宿曜|印占|吠陀|达莎|人类图|生产者|投射者|玛雅|卓尔金|波符|命录)/.test(clean);
+      if (!first || !NATAL_METHODS.includes(first) || (preferred && first !== preferred) ||
+        (!preferred && !options?.traditionPref && !hasImplicitNatalCue && first === 'ziwei' && enabled('bazi'))) {
         target = preferred ?? NATAL_METHODS.find(enabled);
         if (target) reason = `已识别完整生辰资料，优先使用「${METHOD_LABELS[target]}」。`;
       }
@@ -204,8 +226,14 @@ export async function runLocalAgentPlan(rawQuery: string, options?: AgentOptions
     detectedDomain: analysis.domain, recommendedFramework: analysis.recommendedFramework,
     calibrationSuggested: primary?.calibrationSuggested ?? false, ...(noRecommendationReason && { noRecommendationReason }),
   };
-  const mode = isTwoPerson || (primary && SYNASTRY_METHODS.has(primary.method)) ? 'compatibility' : 'personal';
-  const quality = scoreQuestionQuality(query, { method: primary?.method, mode, relationship: extracted.relationship },
+  const predictor = getMultiTaskPredictor();
+  const neuralPred = predictor && clean ? predictor(clean) : undefined;
+  const neuralTwoPerson = Boolean(
+    neuralPred && neuralPred.interactionMode.top === 'two_person' && neuralPred.interactionMode.confidence >= 0.72,
+  );
+  const effectiveRelationship = extracted.relationship ?? analysis.questionContext.synastryRelationship;
+  const mode = isTwoPerson || neuralTwoPerson || (primary && SYNASTRY_METHODS.has(primary.method)) ? 'compatibility' : 'personal';
+  const quality = scoreQuestionQuality(query, { method: primary?.method, mode, relationship: effectiveRelationship },
     analysis.questionContext);
   return { query, routing, analysis, quality };
 }

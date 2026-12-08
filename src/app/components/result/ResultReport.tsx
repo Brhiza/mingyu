@@ -3,13 +3,22 @@ import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody } 
 import { extractReportSections, hasReportContent, loadReportDigest } from '../../../web/web-report';
 import { useWorkspaceDetailDismiss } from '../../contexts/WorkspaceModalContext';
 import { AgentMarkdown } from '../AgentMarkdown';
+import {
+  BoardDetailTabsDialogBody,
+  useBoardDetailCollectorEntries,
+  type CollectedBoardDetail,
+} from '../boards/shared/BoardPrimitives';
 import type { ResultSession } from './useResultCalculation';
 
 type Board = NonNullable<ResultSession['state']['board']>;
 
+const REPORT_TAB_ID = '__report__';
+
 export function ResultReport({ board, question, inDialog }: { board: Board; question: string; inDialog: boolean }) {
+  const collectedDetails = useBoardDetailCollectorEntries();
   const [digest, setDigest] = React.useState<string[]>([]);
   const [open, setOpen] = React.useState(false);
+  const [activeTabId, setActiveTabId] = React.useState(REPORT_TAB_ID);
   useWorkspaceDetailDismiss(open, setOpen);
   React.useEffect(() => {
     if (inDialog && !open && hasReportContent(board.result)) return;
@@ -20,7 +29,8 @@ export function ResultReport({ board, question, inDialog }: { board: Board; ques
 
   const sections = extractReportSections(board.result);
   const summary = board.result.summary as { title?: string; tags?: string[]; lines?: string[] } | undefined;
-  if (!hasReportContent(board.result, { digestLines: digest })) return null;
+  const hasReport = hasReportContent(board.result, { digestLines: digest });
+  if (!hasReport && (!inDialog || collectedDetails.length === 0)) return null;
   const content = (
     <div className="report-view">
       {digest.length > 0 ? <section className="report-digest-box">
@@ -43,15 +53,37 @@ export function ResultReport({ board, question, inDialog }: { board: Board; ques
     </div>
   );
 
+  const tabs: CollectedBoardDetail[] = [
+    ...(hasReport ? [{
+      id: REPORT_TAB_ID,
+      label: '推演报告',
+      title: '详细报告',
+      render: () => content,
+    }] : []),
+    ...collectedDetails,
+  ];
+
   return inDialog ? (
     <>
       <div className="wb-detail-actions-bar">
-        <Button type="button" variant="secondary" size="sm" onClick={() => setOpen(true)}>详细报告与依据</Button>
+        <Button type="button" variant="secondary" size="sm" onClick={() => {
+          setActiveTabId(tabs[0]?.id ?? REPORT_TAB_ID);
+          setOpen(true);
+        }}>
+          详细报告与依据
+        </Button>
       </div>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-[900px]">
           <DialogHeader><DialogTitle>详细报告与推演依据</DialogTitle></DialogHeader>
-          <DialogBody>{content}</DialogBody>
+          <DialogBody>
+            <BoardDetailTabsDialogBody
+              tabs={tabs}
+              activeId={activeTabId}
+              onSelect={setActiveTabId}
+              reportTabId={REPORT_TAB_ID}
+            />
+          </DialogBody>
         </DialogContent>
       </Dialog>
     </>

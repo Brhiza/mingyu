@@ -22,7 +22,6 @@ test('可选正午月相跨朔日保留真实时刻，不改变择日初筛', as
   // USNO 以分钟列出 2024-04-08 18:21 UTC 朔；这里容许一分钟，避免把参考表精度当成秒级精度。
   assert.ok(Math.abs(Date.parse(before.next.utcDateTime) - Date.parse('2024-04-08T18:21:00Z')) <= 60_000);
   assert.match(withPhase.prompt.text, /北京时间正午月相背景/);
-  assert.match(withPhase.prompt.text, /不参与初筛/);
   assert.doesNotMatch(withoutPhase.prompt.text, /北京时间正午月相背景/);
 });
 

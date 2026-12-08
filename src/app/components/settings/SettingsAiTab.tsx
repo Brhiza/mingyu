@@ -152,7 +152,7 @@ export function SettingsAiTab({
   };
   return <div className="grid gap-4">
     <section className={panelClass}>
-      <React.Suspense fallback={<p role="status">正在加载 AI 模型设置…</p>}><WebAiConfigForm compact /></React.Suspense>
+      <React.Suspense fallback={<div role="status" aria-label="正在加载 AI 模型设置" className="grid gap-2.5"><div className="ws-skeleton-block h-10 w-full" /><div className="ws-skeleton-block h-24 w-full" /></div>}><WebAiConfigForm compact /></React.Suspense>
     </section>
     <section className={cn(panelClass, 'grid gap-3')}>
       <div className="flex items-center justify-between gap-2">

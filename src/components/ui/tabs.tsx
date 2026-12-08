@@ -35,8 +35,8 @@ export function SegmentedTabs<T extends string = string>({
       role="tablist"
       aria-label={ariaLabel}
       className={cn(
-        'ws-scroll-fade-x ws-scroll-fade-sm inline-flex w-fit justify-self-start self-start min-w-0 max-w-full items-center gap-1 overflow-x-auto rounded-[11px] bg-[var(--state-idle-surface)] p-[3px] [scrollbar-width:none]',
-        fullWidthOnMobile && 'max-md:w-full',
+        'ws-scroll-fade-x ws-scroll-fade-sm inline-flex w-fit justify-self-start self-start min-w-0 max-w-full items-center gap-1 overflow-x-auto rounded-[10px] bg-[var(--state-idle-surface)] p-[3px] [scrollbar-width:none]',
+        fullWidthOnMobile && 'max-[679px]:w-full',
         className,
       )}
     >
@@ -50,11 +50,11 @@ export function SegmentedTabs<T extends string = string>({
             aria-selected={active}
             onClick={() => onValueChange(opt.id)}
             className={cn(
-              'workspace-ui-tab font-sans font-bold focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+              'workspace-ui-tab font-sans font-medium focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
               fullWidthOnMobile
-                ? 'flex-none max-sm:flex-1 max-sm:px-1.5 max-sm:text-[12px] max-sm:text-center'
+                ? 'flex-none max-[679px]:flex-1 max-[679px]:px-1.5 max-[679px]:text-[12px] max-[679px]:text-center'
                 : 'flex-none',
-              active && 'is-active',
+              active && 'is-active font-semibold',
               opt.extraClass,
               itemClassName,
             )}

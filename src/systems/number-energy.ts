@@ -219,7 +219,7 @@ export function formatMagneticChainRelations(data: Data): string {
         .join('；')}。`,
     );
   } else {
-    lines.push('制化衔接链：未检出「绝命→天医/生气」「五鬼→生气/天医/延年」「六煞→延年/生气」「祸害→生气/延年」等传统凶转吉制化衔接。');
+    lines.push('制化衔接链：未检出顺化衔接链。');
   }
   if (rel.unrescuedRiskSegments.length > 0) {
     lines.push(
@@ -228,7 +228,7 @@ export function formatMagneticChainRelations(data: Data): string {
         .join('；')}。`,
     );
   } else {
-    lines.push('连续考验无吉星衔接风险段：未检出连续 2 组及以上考验星且无助益星衔接的风险段。');
+    lines.push('连续考验无吉星衔接风险段：未见连续考验风险段。');
   }
   return lines.join('\n');
 }
@@ -263,8 +263,7 @@ function render(data: Data, question: string, options: Input['prompt']) {
     `【磁场衔接与制化关系】\n${chainRelationsText}`,
     `【0与5】\n${data.modifiers.map((item) => `序列第${item.position + 1}位：${item.digit}，${item.meaning}`).join('\n') || '无'}`,
     `【数理取数】\n${data.formula}\n主数${data.primaryIndex}：${data.primaryNumerology.poem}（${data.primaryNumerology.level}），${data.primaryNumerology.keywords}；数值和取数${data.sumIndex}：${data.sumNumerology.poem}（${data.sumNumerology.level}），${data.sumNumerology.keywords}。`,
-    `【传统依据】\n${data.tradition.title}；${data.tradition.sourceUrl}\n${data.tradition.scope}\n${data.tradition.numberMapping}\n${data.tradition.conversion}`,
-    options?.subtopicId ? '【解读选择】\n号码能量；自定义范围。' : '', `【任务与限制】\n${task}${data.limitation} 结合实际序列、顺序与夹数解释，不将统计次数当成作用强弱；严禁将“绝命、五鬼、六煞、祸害”及数理“凶/大凶”字面恐吓化或宿命化，禁止推断必然灾祸、伤病或强迫换号。`, `【问题】\n${question}`].filter(Boolean).join('\n\n');
+    options?.subtopicId ? '【解读选择】\n号码能量；自定义范围。' : '', `【问题】\n${question}`].filter(Boolean).join('\n\n');
   return { text };
 }
 export function numberEnergy(input: Input) {

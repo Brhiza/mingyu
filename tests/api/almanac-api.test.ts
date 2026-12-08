@@ -12,7 +12,7 @@ test('范围、宜忌冲突、自定义事项和不支持的个人资料均明�
   assert.equal(result.data.recommendations.ranked.length, 1);
   assert.match(result.prompt.text, /【综合择日分级与吉时推荐】/);
   assert.deepEqual(result.data.days[0].match.caution, ['纳采', '订盟']);
-  assert.match(result.prompt.text, /不能忽视宜忌同时命中/);
+  assert.match(result.prompt.text, /慎用\/避讳|纳采/);
   assert.equal(result.data.days[0].hours[0].range, '00:00-01:00');
   assert.equal(result.data.days[0].hours[12].range, '23:00-24:00');
   assert.equal(result.data.days[0].traditionalFacts.zodiac, '马');

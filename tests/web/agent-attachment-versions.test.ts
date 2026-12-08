@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { registerHooks } from 'node:module';
 import test, { type TestContext } from 'node:test';
 import type { AgentApiMessage } from '../../src/ai';
-import { createDefaultPersonalCase, readStoredPersonalCaseAvailability } from '../../src/web/workspace/cases-store';
+import { createDefaultPersonalCase, readStoredPersonalCaseAvailability, setActiveCaseId } from '../../src/web/workspace/cases-store';
 import { PERSONAL_CASES_STORAGE_KEY } from '../../src/web/workspace/case-codec';
 import { runAgentTurn } from '../../src/web/web-agent';
 import {
@@ -980,6 +980,51 @@ test('chat hook checks live profile storage and reconciles failed attachment wri
       assert.equal(saved.messages.at(-1)?.status, 'done');
     });
   }
+
+  await t.test('syncDraftAttachedCase updates untouched drafts without overriding manual choices or persisted sessions', async (suite) => {
+    await suite.test('untouched draft follows syncDraftAttachedCase until manually selected', (child) => {
+      const { chat } = mount(child, null, false);
+      chat.syncDraftAttachedCase(beta.id);
+      assert.equal(chat.agentSessionsRef.current[0].attachedCaseId, beta.id);
+      chat.syncDraftAttachedCase(null);
+      assert.equal(chat.agentSessionsRef.current[0].attachedCaseId, null);
+
+      chat.handleAgentSelectAttachedCase(alpha.id);
+      chat.syncDraftAttachedCase(beta.id);
+      assert.equal(chat.agentSessionsRef.current[0].attachedCaseId, alpha.id);
+    });
+
+    await suite.test('manually detached draft stays detached across syncDraftAttachedCase', (child) => {
+      const { chat } = mount(child, null, false);
+      chat.handleAgentSelectAttachedCase(null);
+      chat.syncDraftAttachedCase(beta.id);
+      assert.equal(chat.agentSessionsRef.current[0].attachedCaseId, null);
+    });
+
+    await suite.test('persisted session ignores syncDraftAttachedCase', (child) => {
+      const { chat } = mount(child, alpha.id, true);
+      chat.syncDraftAttachedCase(beta.id);
+      assert.equal(chat.agentSessionsRef.current[0].attachedCaseId, alpha.id);
+    });
+
+    await suite.test('home ignores stale persisted empty or offline sessions and starts with active case draft', (child) => {
+      const browser = installBrowser(child, alpha.id, true);
+      setActiveCaseId(beta.id);
+      child.after(renderer.reset);
+      const chat = renderer.render(() => useAgentChat({
+        activeRoute: 'home', activeDomainHint: 'home', personalCases: [alpha, beta], onlineAiActive: false,
+      }));
+      assert.notEqual(chat.activeAgentSession?.id, browser.session.id);
+      assert.equal(chat.activeAgentSession?.attachedCaseId, beta.id);
+
+      chat.syncDraftAttachedCase(alpha.id);
+      assert.equal(chat.agentSessionsRef.current[0].attachedCaseId, alpha.id);
+
+      chat.handleAgentSelectAttachedCase(beta.id);
+      chat.syncDraftAttachedCase(alpha.id);
+      assert.equal(chat.agentSessionsRef.current[0].attachedCaseId, beta.id);
+    });
+  });
 });
 
 test('a provider switch rewrites private call IDs and preserves authorized tool pairs', async (t) => {

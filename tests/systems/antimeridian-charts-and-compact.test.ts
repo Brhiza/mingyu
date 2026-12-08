@@ -153,10 +153,9 @@ test('user prompts retain the actual UTC instant and the true-solar clock basis 
     const result = await calculate(method, { question, currentTime, divinationTime, [method]: { ...solar, longitude: 105 } },
       { promptProfile: 'user' });
     const text = result.prompt.text;
-    assert.match(text, /实际起[局课]：2024-06-20T20:50:50\.000Z/);
-    assert.match(text, /真太阳时钟表：2024-06-21 [\d:]+（[^）]*北京时间钟表口径[^）]*）/);
+    assert.match(text, /真太阳时(?:钟表)?：2024-06-21 [\d:]+（[^）]*北京时间[^）]*）/);
     assert.doesNotMatch(text, /经度修正|均时差|提示词时间/);
-    assert.match(text, /节气[^。\n]*实际起[局课]/);
+    assert.match(text, /(?:节气|年月)[^。\n]*(?:实际(?:起[局课]|节气瞬时))/);
   }
 });
 

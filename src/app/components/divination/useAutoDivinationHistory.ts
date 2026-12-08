@@ -49,9 +49,11 @@ interface HistorySnapshot {
  * 在每次有效排盘、起卦、抽牌或摇签完成后自动写入历史记录；
  * 同一盘面下补充或修改问题时原地更新当前记录，避免产生刷屏重复条。
  */
-export function useAutoDivinationHistory(options: UseAutoDivinationHistoryOptions): { saveNow: () => void; } {
+export function useAutoDivinationHistory(options: UseAutoDivinationHistoryOptions): { saveNow: () => void; recordId?: string } {
   const { enabled, method, methodLabel, boardSignature, question, payload, result, mode, restoredRecord } = options;
 
+  const [recordId, setRecordId] = React.useState<string | undefined>(() => restoredRecord?.recordId);
+  const mountedRef = React.useRef(true);
   const drawRef = React.useRef<DrawHistory | null>(null);
   const restoredAppliedRef = React.useRef<string | null>(null);
   const pendingRef = React.useRef<HistorySnapshot[]>([]);
@@ -92,7 +94,10 @@ export function useAutoDivinationHistory(options: UseAutoDivinationHistoryOption
           inputJson,
           result,
         });
-        if (record && draw.saved === saved) draw.saved = { recordId: record.id, question, inputJson };
+        if (record && draw.saved === saved) {
+          draw.saved = { recordId: record.id, question, inputJson };
+          if (mountedRef.current && drawRef.current === draw) setRecordId(record.id);
+        }
       }
     } finally {
       savingRef.current = false;
@@ -106,9 +111,13 @@ export function useAutoDivinationHistory(options: UseAutoDivinationHistoryOption
     return edit?.snapshot;
   }, []);
 
-  React.useEffect(() => () => {
-    const pending = takePendingEdit();
-    if (pending) void enqueue(pending);
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      const pending = takePendingEdit();
+      if (pending) void enqueue(pending);
+    };
   }, [enqueue, takePendingEdit]);
 
   React.useEffect(() => {
@@ -119,6 +128,7 @@ export function useAutoDivinationHistory(options: UseAutoDivinationHistoryOption
       if (pendingEdit) void enqueue(pendingEdit);
       draw = { method, boardSignature };
       drawRef.current = draw;
+      setRecordId(undefined);
     } else if (pendingEdit && (!enabled || !result || !inputJson)) {
       // A prompt refresh can temporarily hide the result for the current draw.
       void enqueue(pendingEdit);
@@ -133,6 +143,7 @@ export function useAutoDivinationHistory(options: UseAutoDivinationHistoryOption
           question: restoredRecord.question?.trim() || title,
           inputJson,
         };
+        setRecordId(restoredRecord.recordId);
       }
     }
     if (!enabled || !boardSignature || !inputJson || !result) return;
@@ -158,5 +169,5 @@ export function useAutoDivinationHistory(options: UseAutoDivinationHistoryOption
     void enqueue({ draw, methodLabel, question: title, inputJson, result });
   }, [latest, enqueue, takePendingEdit]);
 
-  return { saveNow };
+  return { saveNow, recordId };
 }

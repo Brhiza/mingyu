@@ -98,7 +98,7 @@ export function useWorkspaceExecution(
   React.useEffect(() => onStorageChange([GLOBAL_RULES_STORAGE_KEY],
     [GLOBAL_RULES_CHANGED_EVENT, BACKUP_SETTINGS_RESTORED_EVENT], () => setHomeTime(loadGlobalRules().time)), []);
 
-  const quickExecuteHomeTile = (itemId: string, question?: string, castNumbers?: number[]) =>
+  const quickExecuteHomeTile = (itemId: string, question?: string, castNumbers?: number[], options?: { autoStartAi?: boolean }) =>
     runCurrentResultAction(resultOpenGeneration, '推演失败，请稍后重试。', async (_token, isCurrent) => {
       const { time } = loadGlobalRules();
       const { quickExecuteHomeTileAction } = await import('../workspace-home-actions');
@@ -107,10 +107,11 @@ export function useWorkspaceExecution(
         setCurrentDivinationMethod, navigateToRoute, openResult,
         homeInstantTimeStandard: time.defaultTimeStandard,
         homeInstantPlace: homeInstantPlaceFromRules(time),
-      }, itemId, question, castNumbers);
+      }, itemId, question, castNumbers, options);
     });
 
   const pendingChartQuestionRef = React.useRef<string>('');
+  const pendingChartAutoAiRef = React.useRef<boolean>(false);
   const pendingDivinationQuestionRef = React.useRef<{ method: DivinationFormMethod; text: string } | null>(null);
 
   const openPersonalRoute = (method: PersonalChartTabId, caseId?: string) =>
@@ -134,11 +135,11 @@ export function useWorkspaceExecution(
     setPreferredPersonalChartTab(method);
     return openPersonalResult(person, method, person.id);
   };
-  const executeDivination = (method: Method, rawPayload: Record<string, unknown>) =>
+  const executeDivination = (method: Method, rawPayload: Record<string, unknown>, options?: { autoStartAi?: boolean }) =>
     runCurrentResultAction(resultOpenGeneration, '推演失败，请稍后重试。', async (token) => {
       const { executeWorkspaceDivination } = await import('./useWorkspaceDivinationAction');
       await executeWorkspaceDivination(
-        { activeDomain, resultOpenGeneration, navigateToRoute, openResult }, token, method, rawPayload,
+        { activeDomain, resultOpenGeneration, navigateToRoute, openResult }, token, method, rawPayload, options,
       );
     });
 
@@ -168,6 +169,8 @@ export function useWorkspaceExecution(
       if (!persisted || !isCurrent()) return;
       const initialQuestion = pendingChartQuestionRef.current.trim();
       pendingChartQuestionRef.current = '';
+      const autoStartAi = pendingChartAutoAiRef.current;
+      pendingChartAutoAiRef.current = false;
 
       if (payloadBuilder && persisted.partner) {
         const savedCompat = await saveCompatibilityChart(
@@ -178,6 +181,7 @@ export function useWorkspaceExecution(
           mode: 'compatibility', activeMethod: compatibilityMethod, recordUpdatedAt: savedCompat?.updatedAt,
           person: persisted.self, partner: persisted.partner, compatibilityRelationship: compatRelationship,
           ...(initialQuestion && { question: initialQuestion }),
+          ...(autoStartAi && { autoStartAi: true }),
         }, () => navigateToRoute('result', {
           featureId: 'compatibility', method: compatibilityMethod, domain: 'personal-chart',
           resultRef: { mode: 'compatibility', recordId: savedCompat?.id },
@@ -189,7 +193,9 @@ export function useWorkspaceExecution(
       const submittedPerson = resolveSubmittedPersonalCase(persisted.self);
       const caseId = !submittedPerson.isTemporary && submittedPerson.id !== 'temporary' ? submittedPerson.id || undefined : undefined;
       await openResult({
-        mode: 'personal', activeMethod: tab, person: submittedPerson, ...(initialQuestion && { question: initialQuestion }),
+        mode: 'personal', activeMethod: tab, person: submittedPerson,
+        ...(initialQuestion && { question: initialQuestion }),
+        ...(autoStartAi && { autoStartAi: true }),
       }, () => openPersonalRoute(tab, caseId), generation);
     } catch (error) {
       if (!isCurrent()) return;
@@ -322,7 +328,7 @@ export function useWorkspaceExecution(
     timeReverseTarget,
     handleOpenRangeScan,
     handleOpenZhouyiResult,
-    pendingChartQuestionRef, pendingDivinationQuestionRef, executeDivination, quickExecuteHomeTile, openChartForCase, handleChartSubmit,
+    pendingChartQuestionRef, pendingChartAutoAiRef, pendingDivinationQuestionRef, executeDivination, quickExecuteHomeTile, openChartForCase, handleChartSubmit,
     handleApplyShichenFromReverse, homeInstantTimeStandard: homeTime.defaultTimeStandard,
     homeInstantPlace: homeInstantPlaceFromRules(homeTime),
   };

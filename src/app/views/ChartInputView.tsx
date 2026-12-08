@@ -165,7 +165,7 @@ export function ChartInputView({
     <div
       className={cn(
         'workspace-ui-screen workspace-input-page mx-auto grid w-full min-w-0 grid-cols-1 gap-3 max-[679px]:gap-1.5',
-        isCompatibilityMode ? 'is-wide is-compatibility' : 'is-narrow',
+        isCompatibilityMode ? 'is-wide is-compatibility' : 'is-narrow max-w-[var(--workspace-canvas-form,760px)]',
       )}
     >
       <PageHeader
@@ -204,25 +204,27 @@ export function ChartInputView({
           {!isCompatibilityMode && personalCases.length > 0 && onOpenCaseChart ? (
             <div
               data-testid="chart-quick-cases"
-              className="ws-scroll-fade-x ws-scroll-fade-sm flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none"
+              className="flex min-w-0 items-center gap-2"
               aria-label="已存档案直出排盘"
             >
               <span className="shrink-0 text-[11.5px] font-semibold text-[var(--text-muted)]">
                 档案直排
               </span>
-              {personalCases.slice(0, 8).map((item) => (
-                <Button variant={null} size={null}
-                  key={item.id}
-                  type="button"
-                  onClick={() => onOpenCaseChart(item)}
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-3 text-[12px] font-semibold text-[var(--text-strong)] cursor-pointer transition-colors hover:border-[var(--accent)] hover:bg-[var(--state-selected-surface)] hover:text-[var(--state-selected-text)]"
-                >
-                  <span className="max-w-[96px] truncate">{item.name || '未命名'}</span>
-                  <span className="text-[10.5px] text-[var(--text-muted)]">
-                    {item.gender === 'male' ? '男' : '女'}
-                  </span>
-                </Button>
-              ))}
+              <div className="ws-scroll-fade-x ws-scroll-fade-sm -mx-1 -my-1 flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-1 py-1 scrollbar-none">
+                {personalCases.slice(0, 8).map((item) => (
+                  <Button variant={null} size={null}
+                    key={item.id}
+                    type="button"
+                    onClick={() => onOpenCaseChart(item)}
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] px-3 text-[12px] font-semibold text-[var(--text-strong)] cursor-pointer transition-colors hover:border-[var(--accent)] hover:bg-[var(--state-selected-surface)] hover:text-[var(--state-selected-text)]"
+                  >
+                    <span className="max-w-[96px] truncate">{item.name || '未命名'}</span>
+                    <span className="text-[10.5px] text-[var(--text-muted)]">
+                      {item.gender === 'male' ? '男' : '女'}
+                    </span>
+                  </Button>
+                ))}
+              </div>
             </div>
           ) : null}
 
@@ -249,7 +251,6 @@ export function ChartInputView({
               <label key={role} className="mb-2.5 grid gap-1 text-xs text-[var(--text-secondary)]">
                 {isCompatibilityMode ? (role === 'self' ? '命主一' : '命主二') : '出生时间'}夏令时回拨偏移
                 <Select
-                  className="workspace-ui-control"
                   value={selected ?? ''}
                   onChange={(event) => {
                     const workspace = personWorkspaceRef.current;

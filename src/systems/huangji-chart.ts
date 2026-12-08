@@ -137,19 +137,18 @@ function buildPrompt(chart: Chart, question: string, options: Input['prompt'], n
       `值年背景按目标真实瞬时的北京时间冬至换年，取${year(calendar.targetYear)}；周期第${sixDay.dayOfCycle}日，经卦第${sixDay.dayLine}爻当日，${sixDay.hourRange}对应第${sixDay.hourLine}爻。`,
       ...([['经卦', h.jing], ['当日变卦', h.daily], ['时变卦', h.hourly]] as const).map(([label, hexagram]) => `${label}：${hexagram.name}；卦辞：${hexagram.judgment}；爻象：${lines(hexagram.id)}。`),
       `时段依据：当地钟表自子半起每四小时一爻；${time.hour}时属于${sixDay.hourRange}。`,
-      `资料来源：${sixDay.sources.map((item) => `${item.title}：${item.scope}`).join('；')}`,
+      ...(options?.includeClassics ? [`资料来源：${sixDay.sources.map((item) => `${item.title}：${item.scope}`).join('；')}`] : []),
     ].join('\n');
   })();
   const digestLines = buildMethodSituationDigest('huangji-jingshi', chart, question);
+  const guayiRaw = chart.limitations.find((item) => item.startsWith('挂一图'));
+  const guayiLine = guayiRaw ? (options?.includeClassics ? guayiRaw : guayiRaw.replace(/依据《.*$/u, '').trim()) : '';
   const user = [
-    '【传统依据】\n按一元十二会、一会三十运、一运十二世、一世三十年的周期定位；通行公元年另依先天圆图推值年卦。',
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【时间】\n提示词时间：${now}。`,
-    `【周期资料】\n${cycle}`,
+    `【周期资料】\n${[cycle, guayiLine].filter(Boolean).join('\n')}`,
     annual ? `【值年卦及层级】\n${annual}` : '【资料限制】\n自定义纪元只计算周期坐标，没有通行值年卦，不得虚构卦象。',
     timeDetails ? `【年月日时卦】\n${timeDetails}` : '',
     sixDayDetails ? `【六日逐爻】\n${sixDayDetails}` : '',
-    `【适用边界】\n${chart.limitations.join('\n')}`,
     selection ? `【解读选择】\n${selection.section}` : '',
     selectedSchools,
     options?.includeClassics
@@ -192,7 +191,7 @@ function buildPrompt(chart: Chart, question: string, options: Input['prompt'], n
           { showEmptyNote: true },
         )
       : '',
-    `【任务】\n${sixDay ? '以六日逐爻经卦、当日变卦与四小时段时变卦为当前时点的主要取象，以值年卦、十年卦、六十年统卦、运卦和会内统卦交代长期背景。' : dateTime ? '以时经卦与日卦为当前时点的主要取象，以旬纬、月经和值年卦说明近远层级，再结合十年卦、六十年统卦、运卦和会内统卦交代长期背景。' : forecast ? '以值年卦为主，结合十年卦、六十年统卦、运卦和会内统卦逐层解释问题；个人事项结合现实背景作条件化分析。' : '依据周期坐标说明层级、当前进度与下一周期边界；纪元由调用方指定。'}${selection ? `\n${selection.task}` : ''}`,
+    selection?.task ? `【任务】\n${selection.task}` : '',
     includeQuestion ? formatPromptQuestion(question) : '',
   ].filter(Boolean).join('\n\n');
   return { text: user };

@@ -120,7 +120,7 @@ export function CultureToolResult({ isLoading, errorMsg, idleGuideMsg, resultDat
       break;
   }
   return <>
-    <header className="culture-tools-section-heading mb-5"><h2 className="m-0 font-sans text-lg">{titles[activeTab]}</h2></header>
+    <header className="culture-tools-section-heading mb-4"><h2 className="m-0 font-sans text-[15px] font-bold text-foreground">{titles[activeTab]}</h2></header>
     {report}
   </>;
 }

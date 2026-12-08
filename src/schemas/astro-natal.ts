@@ -23,7 +23,12 @@ const astroHouseSystems = z.enum(['placidus', 'whole_sign', 'equal', 'koch', 'po
 export const astrolabeIndependentInput = z.object({
   ...requiredQuestionBase,
   birth: astroBirth.refine((value) => value.year >= 1900 && value.year <= 2100, '本命预览支持 1900 至 2100 年。'),
-  options: z.object({ houseSystem: astroHouseSystems.optional(), includeAsteroids: z.boolean().optional() }).strict().optional(),
+  options: z.object({
+    houseSystem: astroHouseSystems.optional(),
+    includeAsteroids: z.boolean().optional(),
+    termsMode: z.enum(['egyptian', 'ptolemaic']).optional().describe('界主星（Terms）流派：egyptian 为希腊化埃及界（默认），ptolemaic 为托勒密界（古典/中世纪复兴常用）。'),
+    lotOfFortuneMode: z.enum(['sect-reversed', 'ptolemy-constant']).optional().describe('福点昼夜公式：sect-reversed 为分昼夜翻转（默认，希腊化主流），ptolemy-constant 为托勒密不分昼夜恒用昼式（Asc + Moon - Sun）。'),
+  }).strict().optional(),
   flow: z.object({
     reference: z.discriminatedUnion('kind', [
       z.object({ kind: z.literal('instant'), at: wholeSecondIso('参考时刻须精确到秒。') }).strict(),
@@ -79,6 +84,8 @@ export const astrolabeSynastryIndependentInput = z.object({
   syncYears: syncYearsSchema.optional().describe('可选双人多年外行星行运同步对比（最多 10 年）。'),
   options: z.object({
     houseSystem: astroHouseSystems.optional(),
+    termsMode: z.enum(['egyptian', 'ptolemaic']).optional().describe('界主星（Terms）流派：egyptian 为希腊化埃及界（默认），ptolemaic 为托勒密界（古典/中世纪复兴常用）。'),
+    lotOfFortuneMode: z.enum(['sect-reversed', 'ptolemy-constant']).optional().describe('福点昼夜公式：sect-reversed 为分昼夜翻转（默认，希腊化主流），ptolemy-constant 为托勒密不分昼夜恒用昼式（Asc + Moon - Sun）。'),
     points: uniqueArray(z.array(astroPointId).min(1).max(24), '计算点不能重复。').optional(),
     aspectOrbs: z.object({ conjunction: z.number().positive().max(15).optional(), sextile: z.number().positive().max(15).optional(), square: z.number().positive().max(15).optional(), trine: z.number().positive().max(15).optional(), opposition: z.number().positive().max(15).optional() }).strict().optional(),
     includeHouseOverlays: z.boolean().optional(),

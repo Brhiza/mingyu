@@ -273,5 +273,5 @@ test("印占公开排盘、提示词与合参同步核对六力、格局和同�
   assert.match(card, /反证.*同座仅作条件性缓解/);
   assert.match(matrix, /重点格局.*Neechabhanga/);
   assert.match(result.prompt.text, /Shadbala/);
-  assert.match(result.prompt.text, /Vargottama 上升狮子座、月亮天蝎座（同座仍落陷）/);
+  assert.match(result.prompt.text, /Vargottama：上升狮子座、月亮天蝎座（同座仍落陷）/);
 });

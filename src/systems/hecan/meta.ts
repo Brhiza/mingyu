@@ -95,7 +95,6 @@ export interface HecanCorroborationBundle {
 export interface HecanPromptPrefs {
   enableContract?: boolean;
   replyStyle?: 'standard' | 'concise' | 'deep';
-  topTaskAnchor?: boolean;
   customFramework?: string;
 }
 

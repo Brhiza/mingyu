@@ -112,6 +112,9 @@ export const ziweiIndependentInput = z.object({
   rules: z.object({
     algorithm: z.enum(['default', 'zhongzhou', 'beipai']).optional().describe('安星流派：default 为通行全书版，zhongzhou 为中州派，beipai 为北派飞星精简。'),
     mutagenSchool: z.enum(['default', 'zhongzhou', 'zhanyan', 'quanshu', 'tianfu']).optional().describe('四化口诀流派：default 为通行/飞星主流，zhongzhou 为王亭之中州派（戊贪阴阳机、庚阳武府同、壬梁紫府武），zhanyan 为占验四化（庚阳武同相），quanshu 为《全书》古法，tianfu 为天府化科派。'),
+    brightnessSchool: z.enum(['default', 'quanshu', 'zhongzhou']).optional().describe('庙旺表流派：default 为现行标准表，quanshu 为《紫微斗数全书·星垣论》校勘口径，zhongzhou 为王亭之中州星表口径。'),
+    kuiYueMode: z.enum(['default', 'quanshu']).optional().describe('魁钺安星法：default 为通用（辛年魁午钺寅），quanshu 为《全书》古本异说（辛年魁寅钺午）。'),
+    shangShiMode: z.enum(['auto', 'fixed', 'zhongzhou']).optional().describe('天伤天使安星法：auto 随安星流派（中州阴男阳女互换，其余固定），fixed 固定天伤仆役/天使疾厄，zhongzhou 强制阴男阳女互换。'),
     fixLeap: z.boolean().optional(),
     leapMonthMode: z.enum(['split-15', 'same', 'next']).optional().describe('闰月折算口径：split-15 为十五日前按本月、后按下月（默认），same 为沿用本月，next 为闰月全按次月处理。'),
     plateType: z.enum(['heaven', 'earth', 'human']).optional().describe('天地人三盘：heaven 为天盘（命宫立极，默认），earth 为地盘（身宫立极），human 为人盘（福德宫立极）。'),

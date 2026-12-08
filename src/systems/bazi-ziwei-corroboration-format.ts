@@ -1,4 +1,5 @@
 import { fillTemplate } from './shared/declarative';
+import { formatPromptInstant } from './shared/fixed-offset-time';
 import tables from './bazi/data/bazi-ziwei-corroboration-tables.json';
 import balanceRules from './bazi/data/ziwei-balance-rules.json';
 import judgments from './bazi/data/ziwei-corroboration-judgments.json';
@@ -426,7 +427,7 @@ export function buildCrossSystemBalanceSignals(
 
 export function formatBaziZiweiTiming(timing: NonNullable<ReturnType<typeof evaluateBaziZiweiTiming>>) {
   return [
-    '同瞬岁运' + new Date(timing.timestamp).toISOString() + '：' + timing.active.map((item) =>
+    '同瞬岁运 ' + formatPromptInstant(new Date(timing.timestamp), { timezone: 8 }) + '：' + timing.active.map((item) =>
       item.layer + item.ganzhi + '（干' + item.stem + '、支' + item.branch + '）').join('、'),
     timing.triggerText,
     ...timing.comparisons.map((item) => item.label + '·' + item.relation + '：' + item.detail),
@@ -444,7 +445,10 @@ export function formatCorroborationSection(result: BaziZiweiCorroborationResult)
 }
 
 /** 格式化为结构化的【跨体系同向共振与分歧制衡】段落（明确区分相互印证、互补、冲突与因输入不足无法比较）。 */
-export function formatCrossSystemBalanceSection(result: BaziZiweiCorroborationResult): string {
+export function formatCrossSystemBalanceSection(
+  result: BaziZiweiCorroborationResult,
+  options?: { compact?: boolean },
+): string {
   const bal = result.crossSystemBalance;
   if (bal.incomparable.length > 0) {
     return [
@@ -458,7 +462,10 @@ export function formatCrossSystemBalanceSection(result: BaziZiweiCorroborationRe
     return items.length
       ? items.map(({ topic, baziSignal, ziweiSignal, condition: cond }) =>
           `- ［${label}·${topic}］八字：${baziSignal}｜紫微：${ziweiSignal}｜${basis}：${cond}。`)
-      : empty ? [`- ［${label}］${empty}`] : [];
+      : !options?.compact && empty ? [`- ［${label}］${empty}`] : [];
   });
+  if (options?.compact) {
+    return lines.length ? lines.join('\n') : '- 跨盘共振、互补与张力均未触及显著阈值。';
+  }
   return [`资料状态：${bal.dataStatus}`, ...lines].join('\n');
 }

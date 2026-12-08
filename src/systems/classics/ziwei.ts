@@ -9,7 +9,7 @@ export type ZiweiFuClassic = (typeof data.ziweiFuClassics)[number];
 const stars = data.ziweiStarClassics as Record<string, ZiweiStarClassic>;
 const namedStars = Object.entries(stars);
 const fuMeta: Record<string, {
-  edition: string; school: string; provenanceNote: string; counterCondition: string;
+  edition: string; school: string; sourceUrl?: string; provenanceNote?: string; counterCondition: string;
   variantNote?: string; verificationNote?: string;
 }> = data.ziweiFuMeta;
 export const ZIWEI_STAR_CLASSICS = structuredClone(stars);
@@ -22,10 +22,11 @@ export function getZiweiStarClassic(star: string): ZiweiStarClassic | undefined 
 
 export interface ZiweiClassicsContext {
   hasZiFuSamePalace?: boolean; hasHuoTanSamePalace?: boolean; hasYangTuoJiaJi?: boolean;
-  hasChangQuOrFuBiFocus?: boolean; isUnknownTime?: boolean; schools?: readonly string[]; topicLabel?: string;
+  hasChangQuOrFuBiFocus?: boolean; hasLuMaFocus?: boolean; hasVoidStarFocus?: boolean;
+  isUnknownTime?: boolean; schools?: readonly string[]; topicLabel?: string;
 }
 const patterns = data.fuMatches as Record<string, {
-  flag: 'hasZiFuSamePalace' | 'hasHuoTanSamePalace' | 'hasYangTuoJiaJi' | 'hasChangQuOrFuBiFocus';
+  flag: 'hasZiFuSamePalace' | 'hasHuoTanSamePalace' | 'hasYangTuoJiaJi' | 'hasChangQuOrFuBiFocus' | 'hasLuMaFocus' | 'hasVoidStarFocus';
   exact: string; fallback: Array<{ stars: string[]; condition: string }>;
 }>;
 
@@ -49,6 +50,14 @@ export function selectZiweiClassics(
       : fact ? rule.exact : undefined;
     if (!condition) continue;
     const meta = fuMeta[entry.key];
+    if (meta?.sourceUrl) {
+      results.push(classic('verifiedFu', {
+        ...splitSourceBook(entry.sourceBook, false), entry, condition, meta,
+        school: currentSchool ? (meta.school ?? '紫微斗数') + currentSchool : meta.school,
+        counterCondition: context?.isUnknownTime ? `当前时辰未定，格局仅就对应候选盘参考；${meta.counterCondition ?? ''}` : meta.counterCondition,
+      }));
+      continue;
+    }
     results.push(classic('fu', {
       ...splitSourceBook(entry.sourceBook, false), entry, condition, meta,
       school: currentSchool ? (meta?.school ?? '紫微斗数') + currentSchool : meta?.school,

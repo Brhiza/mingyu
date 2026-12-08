@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { BoardDetailBar, BoardModalTrigger, TermChipsBar } from '../shared/BoardPrimitives';
+import { BoardDensityToggle, useBoardDensity } from '../shared/board-density';
 import { BoardHeader, BoardMetaGrid, BoardShell } from '../shared/BoardShell';
 import { asArray, asNumber, asRecord, asString, formatPersonalBoardTitle, records, type BoardComponentProps, type UnknownRecord } from '../shared/types';
 import { BadgeList, DetailList } from '../shared/BoardLayout';
@@ -135,6 +136,8 @@ function VedicWheel({ style, varga, ascSign, points, selectedHouse, onSelect }: 
 }
 
 export function VedicBoard({ method, data, result, personName }: BoardComponentProps) {
+  const [density] = useBoardDensity();
+  const simple = density === 'simple';
   const [style, setStyle] = useState<VedicStyle>('north');
   const [requestedVarga, setVarga] = useState<VedicVarga>('D1');
   const [selectedHouse, selectHouse] = useState(1);
@@ -177,7 +180,7 @@ export function VedicBoard({ method, data, result, personName }: BoardComponentP
     : formatPersonalBoardTitle('印度占星 · Jyotish', name1, '印度占星');
 
   return <BoardShell className="vedic-board-shell" ariaLabel="印度占星">
-    <BoardHeader title={vedicTitle}
+    <BoardHeader title={vedicTitle} action={<BoardDensityToggle />}
       subtitle={asString(basis?.ayanamsaLabel)?.split('（')[0]} badges={[
         { text: '整宫制' },
         { text: `上升 ${asString(rawLagna.signZh) ?? ''}`, tone: 'accent' },
@@ -224,12 +227,12 @@ export function VedicBoard({ method, data, result, personName }: BoardComponentP
               ].filter(({ text }) => text)} />],
             ]} />
         </AstroSection>
-        <TermChipsBar category="占星" items={['二十七宿', '九分盘', '大运Dasha', '上升点', '北交点', '南交点']} />
+        {!simple && <TermChipsBar category="占星" items={['二十七宿', '九分盘', '大运Dasha', '上升点', '北交点', '南交点']} />}
       </div>
     </div>
     {dashas && <DashaCard dashas={dashas} />}
-    {sav && <SavCard data={sav} />}
-    {(gochara || doshas) && (
+    {!simple && sav && <SavCard data={sav} />}
+    {!simple && (gochara || doshas) && (
       <div className={SPLIT}>
         {gochara && <GocharaCard data={gochara} paired={Boolean(partner)} personName={name1} />}
         {doshas && <DoshaCard data={doshas} paired={Boolean(partner)} personName={name1} />}

@@ -28,9 +28,9 @@ function StarList({ stars, kind, self, scope, prefix, clickable }: {
     self={self?.get(star.name)} scope={scope?.get(star.name)} prefix={prefix} clickable={clickable} />);
 }
 
-export function ZiweiPalaceCell({ palace, status, isMing, layer, prefix, scope, onSelect }: {
+export function ZiweiPalaceCell({ palace, status, isMing, layer, prefix, scope, simple = false, onSelect }: {
   palace: ZiweiPalace; status?: 'selected' | 'opposite' | 'sanfang'; isMing: boolean; layer?: ZiweiScopeLayer;
-  prefix: string; scope: ScopeMutagens; onSelect: () => void;
+  prefix: string; scope: ScopeMutagens; simple?: boolean; onSelect: () => void;
 }) {
   const { index, name, heavenlyStem, earthlyBranch, majorStars, minorStars, adjectiveStars, decadal,
     isBodyPalace, isOriginalPalace, changsheng12, boshi12 } = palace;
@@ -54,7 +54,7 @@ export function ZiweiPalaceCell({ palace, status, isMing, layer, prefix, scope, 
     <span className="ziwei-palace-mid grid min-w-0 gap-0.5">
       {([
         ['is-minor', 'minor', minorStars, self, scope], ['is-scope-stars', 'minor', scopeStars],
-        ['is-adj', 'adj', adjectiveStars?.slice(0, 5)],
+        ...(!simple ? [['is-adj', 'adj', adjectiveStars?.slice(0, 5)]] as const : []),
       ] as const).map(([className, kind, stars, self, scope]) => !!stars?.length &&
         <span key={className} className={`ziwei-star-row ${className} flex min-w-0 flex-wrap items-baseline gap-x-1 gap-y-0.5`}>
           <StarList stars={stars} kind={kind} self={self} scope={scope} prefix={prefix} />
@@ -64,8 +64,8 @@ export function ZiweiPalaceCell({ palace, status, isMing, layer, prefix, scope, 
       <span className="ziwei-palace-foot-left grid min-w-0 gap-0.5">
         <span className="ziwei-palace-foot-gzrow flex min-w-0 flex-wrap items-baseline gap-x-1 gap-y-0.5">
           <span className="ziwei-palace-gz font-bold text-foreground">{heavenlyStem}{earthlyBranch}</span>
-          {changsheng12 && <span className="ziwei-palace-changsheng text-muted-foreground max-sm:hidden">{changsheng12}</span>}
-          {boshi12 && <span className="ziwei-palace-boshi text-muted-foreground max-sm:hidden">{boshi12}</span>}
+          {!simple && changsheng12 && <span className="ziwei-palace-changsheng text-muted-foreground max-sm:hidden">{changsheng12}</span>}
+          {!simple && boshi12 && <span className="ziwei-palace-boshi text-muted-foreground max-sm:hidden">{boshi12}</span>}
         </span>
         {range?.length === 2 && <span className="ziwei-palace-decadal text-muted-foreground">{range.join('-')}</span>}
       </span>

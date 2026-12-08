@@ -77,10 +77,9 @@ export function SettingsPromptTab({
             onChange={(value) => onUpdatePromptField('replyStyle', value as PromptReplyStyle)} />
           {([
             ['enableContract', '启用《解读与交付契约》', '启用解读与交付契约'],
-            ['topTaskAnchor', '长提示词顶部加任务锚点', '长提示词顶部加任务锚点'],
           ] as const).map(([key, label, ariaLabel]) => <SettingsToggle key={key} label={label}
             ariaLabel={ariaLabel} checked={prompt[key]} onChange={(value) => onUpdatePromptField(key, value)} />)}
-          <SettingsTextarea id="gs-prompt-customFramework" label="自定义补充要求（留空即不追加）"
+          <SettingsTextarea id="gs-prompt-customFramework" label="自定义补充要求"
             rows={3} value={prompt.customFramework}
             placeholder="例如：请全程用大白话讲解，不吓唬人；每条判断给 1 个具体可执行的小建议。"
             onChange={(value) => onUpdatePromptField('customFramework', value)} />

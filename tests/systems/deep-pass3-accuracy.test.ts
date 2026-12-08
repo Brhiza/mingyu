@@ -169,30 +169,13 @@ test('Pass3 #4: 奇门流派算法按年/月/日/时层级切换主干并干净�
   assert.doesNotMatch(combined, /\(·|\(\)/, '中五宫无门时不应产生孤立分隔符或空括号');
 });
 
-test('Pass3 #5: 【顶部任务锚点】精确覆盖宿曜/小六壬/紫微牌/牙牌/皇极/双轨合参的换年基准', () => {
+test('Pass3 #5: 不再输出【顶部任务锚点】与时间基准废料（含宿曜/小六壬/紫微牌/牙牌/皇极/双轨合参）', () => {
   const longBody = `${'【盘面】\n示例盘面内容。\n\n'.repeat(120)}【问题】\n如何看待今年？`;
-  const opts = { enableContract: true, topTaskAnchor: true };
-  const refTime = '2026-06-15T04:00:00Z';
+  const opts = { enableContract: true };
 
-  for (const lunarMethod of ['suyao', 'xiaoliuren'] as const) {
-    const out = applyPromptGuidance(lunarMethod, { text: longBody }, '如何看待今年？', opts, refTime);
-    assert.match(out.text, /农历正月初一前仍属乙巳年/, `${lunarMethod} 应按农历正月初一换年`);
-    assert.doesNotMatch(out.text, /立春前仍属/);
-  }
-
-  for (const cardMethod of ['ziwei-cards', 'yapai'] as const) {
-    const out = applyPromptGuidance(cardMethod, { text: longBody }, '如何看待今年？', opts, refTime);
-    assert.match(out.text, /（时间基准：2026年，次年为2027年）/, `${cardMethod} 应采用公历时间基准`);
-    assert.doesNotMatch(out.text, /立春前仍属/);
-  }
-
-  const hj = applyPromptGuidance('huangji-jingshi', { text: longBody }, '如何看待今年？', opts, refTime);
-  assert.match(hj.text, /2026年为丙午年，以公历年定值年卦/);
-  assert.doesNotMatch(hj.text, /立春前仍属/);
-
-  for (const multiMethod of ['bazi-ziwei', 'minglu'] as const) {
-    const out = applyPromptGuidance(multiMethod, { text: longBody }, '如何看待今年？', opts, refTime);
-    assert.match(out.text, /八字以立春换年、紫微以农历正月初一换年/, `${multiMethod} 应明示双轨换年口径`);
+  for (const method of ['suyao', 'xiaoliuren', 'ziwei-cards', 'yapai', 'huangji-jingshi', 'bazi-ziwei', 'minglu'] as const) {
+    const out = applyPromptGuidance(method, { text: longBody }, '如何看待今年？', opts);
+    assert.doesNotMatch(out.text, /【顶部任务锚点】|（时间基准：/, `${method} 不得再输出顶部锚点废料`);
   }
 });
 

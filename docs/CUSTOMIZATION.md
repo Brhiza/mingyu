@@ -41,6 +41,9 @@
 | `AI_ALLOW_INSECURE_HTTP` | 设为 `true` 可使用非环回 HTTP 上游 |
 | `AI_API_TYPE` | 上游 Chat Completions 流式协议，设为 `openai` 或 `chat`，也可省略 |
 | `AI_MODEL` | 上游模型 ID |
+| `AI_FALLBACK_MODEL` | 主模型限流、5xx 或超时时自动切换的兜底模型 ID，支持逗号分隔列表（自动去重） |
+| `AI_STREAM_MODE` | 传输模式：默认 `stream`（全流式）；`fallback-stream`（主模型非流式完整校验、最后兜底模型流式）；`non-stream`（全部非流式） |
+| `AI_TEMPERATURE` | 覆盖默认生成温度（0–2）；未设置时对 `gemma` / `flash-lite` 系列默认启用 `0.35`，填 `off` 恢复上游默认 |
 | `AI_TRUSTED_ORIGINS` | 内置 AI 的来源白名单（逗号分隔）。已配置令牌时，同时校验令牌与请求来源。只配置白名单时，匹配来源可免令牌使用 |
 | `AI_ACCESS_TOKEN` | 内置 AI 专用访问令牌，优先于 `ACCESS_TOKEN`。可在网页 AI 设置中保存站点访问令牌 |
 | `AI_REQUIRE_TOKEN` | 设为 `true` 后必须配置并验证 `AI_ACCESS_TOKEN` 或 `ACCESS_TOKEN` |

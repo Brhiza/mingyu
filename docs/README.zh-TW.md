@@ -50,7 +50,8 @@
 
 開啟 **[sydf.cc](https://sydf.cc)**，免註冊、免 API Key，所有核心計算直接在瀏覽器本機完成：
 1. 輸入出生資料或體驗抽牌／擲筶／占卜工作台，即時產出結構化命盤（支援 **8 體系同屏合參**、**7 體系雙人合盤**與 **60 甲子神諭卡**）；
-2. 一鍵複製提示詞，快速跳轉豆包、DeepSeek、ChatGPT、Gemini 等 **8 大 AI 平台**，或在「**設定 → AI 模型**」填入介面位址後即自動啟用站內對話與全螢幕閱讀。
+2. 一鍵複製提示詞，快速跳轉豆包、DeepSeek、ChatGPT、Gemini 等 **8 大 AI 平台**，或在「**設定 → AI 模型**」填入介面位址後即自動啟用站內對話與全螢幕閱讀；
+3. 內建純 TypeScript 瀏覽器端**多任務 INT8 量化神經路由模型**（約 2.2 MiB gzip，按需延遲載入、單次推論 `<1ms`，內建繁簡字歸一化支援繁體中文直接提問），離線一次辨識 48 項術數推薦、主題領域、解讀框架、單雙人關係、語意時間意圖（與排盤流運視窗解耦）與情緒語氣；未見評測集 48 術數路由 95%–96%、時間意圖 69%–85%。
 
 ### 方式 2：為 AI 助手安裝命語 Skill / 串接遠端 MCP（推薦繁體與跨語種使用者）
 
@@ -113,6 +114,7 @@ POST https://sydf.cc/api/calculate
 
 - **一鍵部署至 Cloudflare Workers（免費額度可用）**：[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Brhiza/mingyu)（可於 [wrangler.jsonc](../wrangler.jsonc) 與 `ACCESS_TOKEN` 設定存取權限與開放術數；品牌與皮膚自訂見 [自訂指南](./CUSTOMIZATION.md)）。
 - **本機環境**（Node.js `>=22.15.0`、`pnpm 11.25.0`）：`pnpm install --frozen-lockfile && pnpm dev`；驗收：`pnpm check:all`。
+- **端側多任務路由模型**：資料建置 `python3 ml/build_dataset.py`、訓練與 INT8 匯出 `ml/.venv/bin/python ml/train.py && ml/.venv/bin/python ml/export_int8.py`、評測 `npx tsx ml/eval_v5_suite.ts`。
 - **相關文件**：[品牌與皮膚自訂指南](./CUSTOMIZATION.md) · [Agent Skill 說明](../skills/mingyu/SKILL.md)
 
 ---

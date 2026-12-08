@@ -76,12 +76,18 @@ export function daysInMonth(year: number, month: number): TargetDate[] {
   return Array.from({ length: lastDay }, (_, i) => ({ year, month, day: i + 1 }));
 }
 
+const LIKELY_BIRTH_FOLLOW_RE = /^\s*(?:(?:阳历|公历|农历|阴历)\s*(?:\d{1,2}\s*月\s*\d{1,2}[日号]?)?\s*)?(?:出生|生人|生的|生于|属[鼠牛虎兔龙蛇马羊猴鸡狗猪]|[早中上下午夜晚凌]|半夜|\d{1,2}[点时:]|[子丑寅卯辰巳午未申酉戌亥]时|[甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥])/;
+const TWO_DIGIT_BIRTH_RE = /(?<!\d)(?:(?:我|他|她|男|女|老公|老婆|男友|女友|对象|闺女|儿子|女儿|妈妈|爸爸|助理|上司|朋友|孩子)\s*)?(?:[5-9]\d|0\d|1[0-4])年\s*(?:(?:农历|阴历|公历|阳历)\s*)?(?:(?:\d{1,2}|[正冬腊一二三四五六七八九十]{1,2})月(?:\s*(?:\d{1,2}|初[一二三四五六七八九十]|[二三]?十[一二三四五六七八九]?|廿[一二三四五六七八九]?)[日号]?)?|冬天|夏天|春天|秋天)(?:\s*(?:早上|上午|中午|下午|晚上|凌晨|半夜|傍晚|[早晚]|大概)?\s*(?:\d{1,2}[点时:]\d{0,2}|[零一二两三四五六七八九十]{1,2}[点时](?:半|\d{1,2}分)?|[子丑寅卯辰巳午未申酉戌亥]时初?)?)?(?:\s*(?:出生|生人|生的|生(?=[，。！？；,;!?\s]|$)|男|女))?/g;
+
 export function stripBirthYearMentions(text: string, refYear: number): string {
   let lastKeptQueryDateEnd = -1;
-  return text.replace(DATE_MENTION_RE, (match, birthPrefix, lunarDate, calendarPrefix, year, fullDate, birthSuffix, offset: number) => {
+  const firstPass = text.replace(DATE_MENTION_RE, (match, birthPrefix, lunarDate, calendarPrefix, year, fullDate, birthSuffix, offset: number) => {
     if (birthPrefix || birthSuffix) return ' ';
     const mentionedYear = lunarDate ? /[12]\d{3}/.exec(lunarDate)?.[0] : year;
-    const likelyBirthDate = (lunarDate || calendarPrefix || fullDate) && Number(mentionedYear) < refYear - 12;
+    const after = text.slice(offset + match.length);
+    const likelyBirthDate =
+      ((lunarDate || calendarPrefix || fullDate) && Number(mentionedYear) < refYear - 12) ||
+      (Boolean(mentionedYear) && Number(mentionedYear) < refYear - 12 && LIKELY_BIRTH_FOLLOW_RE.test(after));
     if (
       DATE_QUERY_PREFIX_RE.test(text.slice(0, offset)) ||
       (lastKeptQueryDateEnd >= 0 && DATE_QUERY_JOIN_RE.test(text.slice(lastKeptQueryDateEnd, offset)))
@@ -91,6 +97,9 @@ export function stripBirthYearMentions(text: string, refYear: number): string {
     }
     return likelyBirthDate ? ' ' : match;
   });
+  return firstPass.replace(TWO_DIGIT_BIRTH_RE, (match, offset: number) =>
+    DATE_QUERY_PREFIX_RE.test(firstPass.slice(0, offset)) ? match : ' ',
+  );
 }
 
 export function resolveYear(term: string | undefined, reference: number, fallbackOffset = 0): number {
@@ -225,7 +234,7 @@ export function extractExplicitMonths(text: string, ref: TargetDate, { minYear, 
   return [...found.values()].slice(0, 6);
 }
 
-const SEASON_PATTERN = /(?:(?<!\d)(?<year>[12]\d{3})\s*年?\s*|(?<relative>前年|去年|今年|明年|后年)\s*)?(?<period>上半年|下半年|Q(?<q>[1-4])(?!\d)|第?(?<quarter>[一二三四1-4])季度|开春|初|[春夏秋冬](?:天|季|(?!节|运(?!势)))|金九银十)/gi;
+const SEASON_PATTERN = /(?:(?<!\d)(?<year>[12]\d{3})\s*年?\s*|(?<relative>前年|去年|今年|明年|后年)\s*)?(?<period>上半年|下半年|Q(?<q>[1-4])(?!\d)|第?(?<quarter>[一二三四1-4])季度|开春|初|(?<!立)[春夏秋冬](?:天|季|(?!节|运(?!势)))|金九银十)/gi;
 const SEASON_START: Record<string, number> = { 春: 2, 夏: 5, 秋: 8, 冬: 11 };
 const SEASON_WINDOWS: Record<string, [start: number, count: number]> = {
   上半年: [1, 6], 下半年: [7, 6], 金九银十: [9, 2],

@@ -239,3 +239,49 @@ test('超多野生简写与口语输入覆盖矩阵：6/7位紧凑日期、空�
   const freeCast = extractBirthProfiles('心里想了两个数 17 和 42，看看这次面试能不能过');
   assert.deepEqual(freeCast.structured.castNumbers, [17, 42]);
 });
+
+test('端侧 Slot NER 支持纯口语双人相对年龄、节假日与防误召回', async () => {
+  await import('../../src/router-model/slot-ner-engine');
+
+  // 1. 口语双人合盘：汉语年份缩写 + 农历腊月初八 + 相对年龄 + 阳历国庆 + 非省会地级市
+  const spokenPair = await runLocalAgentPlan(
+    '我九五腊月初八半夜生在老家衡阳，对象比我小两岁阳历国庆那天在岳阳，想看明年买房顺不顺',
+  );
+  const { extractedBirth } = spokenPair.analysis;
+  assert.equal(extractedBirth.isTwoPerson, true);
+  assert.equal(extractedBirth.profiles.length, 2);
+  const p1 = extractedBirth.profiles[0]!;
+  const p2 = extractedBirth.profiles[1]!;
+  assert.equal(p1.year, 1995);
+  assert.equal(p1.calendarType, 'lunar');
+  assert.equal(p1.month, 12);
+  assert.equal(p1.day, 8);
+  assert.ok(p1.birthPlace?.includes('衡阳'));
+  assert.equal(p2.year, 1997);
+  assert.equal(p2.calendarType, 'solar');
+  assert.equal(p2.month, 10);
+  assert.equal(p2.day, 1);
+  assert.ok(p2.birthPlace?.includes('岳阳'));
+  assert.ok(extractedBirth.question?.includes('明年买房'));
+
+  // 2. 去向城市抗干扰：只识别出生地衡阳，不把意向城市深圳当作出生籍贯
+  const distractor = extractBirthProfiles('1995年3月8日老家衡阳，明年想去深圳发展合适吗');
+  assert.equal(distractor.profiles.length, 1);
+  assert.ok(distractor.profiles[0]!.birthPlace?.includes('衡阳'));
+  assert.ok(!distractor.profiles[0]!.birthPlace?.includes('深圳'));
+
+  // 3. 无生辰纯占卜：绝不误召回假出生档案
+  const noBirth = extractBirthProfiles('明天去面试能不能过');
+  assert.equal(noBirth.profiles.length, 0);
+  assert.equal(noBirth.isTwoPerson, false);
+
+  // 4. 仅说相对年龄而无月日：保留完整命主一并生成 partnerHint.year=1997，不伪造假月日
+  const yearHintOnly = await runLocalAgentPlan('我95年国庆节在衡阳出生的，对象比我小两岁，看看合盘');
+  assert.equal(yearHintOnly.analysis.extractedBirth.isTwoPerson, true);
+  assert.equal(yearHintOnly.analysis.extractedBirth.profiles.length, 1);
+  assert.equal(yearHintOnly.analysis.extractedBirth.profiles[0]?.year, 1995);
+  assert.equal(yearHintOnly.analysis.extractedBirth.profiles[0]?.month, 10);
+  assert.equal(yearHintOnly.analysis.extractedBirth.profiles[0]?.day, 1);
+  assert.ok(yearHintOnly.analysis.extractedBirth.profiles[0]?.birthPlace?.includes('衡阳'));
+  assert.equal(yearHintOnly.analysis.extractedBirth.partnerHint?.year, 1997);
+});

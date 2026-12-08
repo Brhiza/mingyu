@@ -337,7 +337,7 @@ function renderYapaiPrompt(data: YapaiSnapshot, question: string, options: Input
     }
     const lines = indices.map((index) => {
       const tile = data.tiles[index]!;
-      return `- ${tile.nameZh}（ID ${tile.id}，${tile.category === 'wen' ? '文' : '武'}，上 ${tile.topPip} 下 ${tile.bottomPip}，红 ${tile.redPips} 黑 ${tile.blackPips}）：${tile.meaningZh}`;
+      return `- ${tile.nameZh}（${tile.category === 'wen' ? '文' : '武'}·上${tile.topPip}下${tile.bottomPip}·红${tile.redPips}黑${tile.blackPips}）：${tile.meaningZh}`;
     });
     const pairDetails = result.kind === 'pair'
       ? [`合十：${result.isHeShi ? '是' : '否'}；杠：${result.gang ?? '无'}；去十余 ${result.remainderPips} 点。`]
@@ -356,11 +356,10 @@ function renderYapaiPrompt(data: YapaiSnapshot, question: string, options: Input
     text: [
       `【牙牌神数】\n${data.spreadNameZh} · ${data.drawMethod} · 共 ${data.totalPips} 点（红 ${data.redPips}，黑 ${data.blackPips}）`,
       digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-      `【抽牌时间】\n${new Date(data.timestamp).toISOString()}\n【提示词参考时间】\n${now}`,
+      `【抽牌时间】\n${new Date(data.timestamp + 480 * 60_000).toISOString().slice(0, 19).replace('T', ' ')}（北京时间）`,
       data.classical ? `【三轮开数】\n${describeClassical(data.classical).join('\n')}。${data.classical.rule}` : '',
-      groups.join('\n\n'),
+      groups.length ? `【三副牌面】\n${groups.join('\n\n')}` : '',
       schoolSection,
-      '【任务】\n围绕问题按牌位解读这次实际抽出的牙牌，沿用已经判定的副型和等级。将点式结构与象意区分开，给出可供参考的观察。',
       `【问题】\n${question}`,
     ].filter(Boolean).join('\n\n'),
   };

@@ -27,7 +27,7 @@ test('minglu 精简与完整模式下均透传八字【格局组合与互制关�
   assert.match(baziSection.markdown, /【格局组合与互制关系】/);
   assert.match(baziSection.markdown, /主格定位：/);
   assert.match(baziSection.markdown, /层级优先级：/);
-  assert.match(baziSection.markdown, /破格因子与救应链：/);
+  assert.doesNotMatch(baziSection.markdown, /破格因子与救应链：无显性破格/);
   assert.equal(compact.prompt.text.match(/【格局组合与互制关系】/g)?.length, 1);
 
   const full = await calculate('minglu', {

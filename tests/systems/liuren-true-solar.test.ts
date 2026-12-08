@@ -31,7 +31,7 @@ test('真太阳时起课及追问保留实际占时、经度并拒绝篡改', as
   const saved = JSON.parse(JSON.stringify(await calculate('liuren', input)));
   assert.equal(saved.data.timeContext.referenceTimestamp, Date.parse(input.divinationTime));
   assert.equal(saved.data.termReferenceTimestamp, Date.parse(input.divinationTime));
-  assert.match(saved.prompt.text, /节气、年月及月将依据实际起课时刻，日时依据真太阳时/);
+  assert.match(saved.prompt.text, /年月及节气依实际起课时刻，日时依真太阳时/);
   assert.match((await reprompt({ method: 'liuren', result: saved, question: '继续问' })).prompt.text, /继续问/);
   for (const mutate of [
     (data: any) => { data.timeContext.longitude += 1; },

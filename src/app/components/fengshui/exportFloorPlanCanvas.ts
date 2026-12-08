@@ -1,38 +1,138 @@
 import type { FloorMarkerDiagnosis } from './fengshui-engine';
-import type { HouseProfile } from './fengshui-store';
+import type { FloorPlanGeometryReport } from './floor-plan-geometry';
+import { getVectorRoomMeta, type HouseProfile } from './fengshui-store';
 import { floorPlanCompassDiameter, hasFloorPlanCompass } from './floor-plan-layout';
 
 const EXPORT_MAX_EDGE = 4096;
 const EXPORT_MAX_PIXELS = 16_000_000;
 
 interface FloorPlanCanvasOptions {
-  imageUrl: string; profileName: string; floorPlan: HouseProfile['floorPlan'];
+  imageUrl?: string; profileName: string; floorPlan: HouseProfile['floorPlan'];
   compassSvg: SVGSVGElement | null; compassRotation: number;
   markerReportMap: ReadonlyMap<string, FloorMarkerDiagnosis>;
+  geometryReport?: FloorPlanGeometryReport | null;
   loadImage: (url: string) => Promise<HTMLImageElement>;
 }
 
 export async function exportFloorPlanCanvas({ imageUrl, profileName, floorPlan: fp, compassSvg,
-  compassRotation, markerReportMap, loadImage,
+  compassRotation, markerReportMap, geometryReport, loadImage,
 }: FloorPlanCanvasOptions): Promise<void> {
   const svgClone = compassSvg && hasFloorPlanCompass(fp)
     ? compassSvg.cloneNode(true) as SVGSVGElement
     : null;
-  const source = await loadImage(imageUrl);
-  const { naturalWidth, naturalHeight } = source;
-  const scale = Math.min(
-    1,
-    EXPORT_MAX_EDGE / Math.max(naturalWidth, naturalHeight),
-    Math.sqrt(EXPORT_MAX_PIXELS / (naturalWidth * naturalHeight)),
-  );
-  const width = Math.max(1, Math.floor(naturalWidth * scale));
-  const height = Math.max(1, Math.floor(naturalHeight * scale));
+  let source: HTMLImageElement | null = null;
+  let width = 1200;
+  let height = 900;
+  if (imageUrl) {
+    source = await loadImage(imageUrl);
+    const { naturalWidth, naturalHeight } = source;
+    const scale = Math.min(
+      1,
+      EXPORT_MAX_EDGE / Math.max(naturalWidth, naturalHeight),
+      Math.sqrt(EXPORT_MAX_PIXELS / (naturalWidth * naturalHeight)),
+    );
+    width = Math.max(1, Math.floor(naturalWidth * scale));
+    height = Math.max(1, Math.floor(naturalHeight * scale));
+  } else if (fp.vectorPlan?.aspectRatio) {
+    width = 1200;
+    height = Math.max(480, Math.min(1800, Math.round(1200 / fp.vectorPlan.aspectRatio)));
+  }
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('浏览器不支持导出');
-  ctx.drawImage(source, 0, 0, width, height);
+  if (source) {
+    ctx.drawImage(source, 0, 0, width, height);
+  } else {
+    ctx.fillStyle = '#faf8f4';
+    ctx.fillRect(0, 0, width, height);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(120, 113, 108, 0.14)';
+    ctx.lineWidth = 1;
+    const step = 40;
+    for (let x = step; x < width; x += step) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, height);
+      ctx.stroke();
+    }
+    for (let y = step; y < height; y += step) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  if (fp.vectorPlan && fp.showVectorLayer !== false) {
+    const vp = fp.vectorPlan;
+    const px = (v: number) => (width * v) / 100;
+    const py = (v: number) => (height * v) / 100;
+    ctx.save();
+    if (vp.outline.length >= 3) {
+      ctx.beginPath();
+      vp.outline.forEach((pt, idx) => {
+        if (idx === 0) ctx.moveTo(px(pt.x), py(pt.y));
+        else ctx.lineTo(px(pt.x), py(pt.y));
+      });
+      ctx.closePath();
+      ctx.strokeStyle = 'rgba(55, 65, 81, 0.8)';
+      ctx.lineWidth = Math.max(3, Math.round(Math.min(width, height) * 0.005));
+      ctx.stroke();
+    }
+    if (geometryReport) {
+      for (const item of geometryReport.severeOrMildMissing) {
+        const r = item.highlightRect;
+        ctx.save();
+        ctx.fillStyle = 'rgba(220, 38, 38, 0.12)';
+        ctx.fillRect(px(r.x), py(r.y), px(r.width), py(r.height));
+        ctx.strokeStyle = '#dc2626';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 5]);
+        ctx.strokeRect(px(r.x), py(r.y), px(r.width), py(r.height));
+        ctx.restore();
+      }
+    }
+    const labelFont = Math.max(13, Math.round(Math.min(width, height) * 0.02));
+    ctx.font = `700 ${labelFont}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const room of vp.rooms) {
+      const meta = getVectorRoomMeta(room.kind);
+      ctx.fillStyle = meta.fill;
+      ctx.fillRect(px(room.x), py(room.y), px(room.width), py(room.height));
+      ctx.strokeStyle = meta.stroke;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px(room.x), py(room.y), px(room.width), py(room.height));
+      ctx.fillStyle = meta.stroke;
+      ctx.fillText(room.label, px(room.x + room.width / 2), py(room.y + room.height / 2));
+    }
+    for (const op of vp.openings) {
+      ctx.beginPath();
+      ctx.moveTo(px(op.x1), py(op.y1));
+      ctx.lineTo(px(op.x2), py(op.y2));
+      ctx.strokeStyle = op.kind === 'mainDoor' ? '#dc2626' : op.kind === 'window' ? '#0284c7' : '#7c2d12';
+      ctx.lineWidth = op.kind === 'mainDoor' ? 6 : 4;
+      ctx.stroke();
+    }
+    if (geometryReport) {
+      for (const hz of geometryReport.hazards) {
+        if (!hz.to) continue;
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(px(hz.from.x), py(hz.from.y));
+        ctx.lineTo(px(hz.to.x), py(hz.to.y));
+        ctx.strokeStyle = '#dc2626';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([10, 6]);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
 
   if (fp.showNineGrid) {
     ctx.save();

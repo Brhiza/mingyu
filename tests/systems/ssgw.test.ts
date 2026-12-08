@@ -22,7 +22,6 @@ test('92 支签均有可引用的签文与分类解说', async () => {
       if (key === '核心寓意' && coreMeaning && value.trim() === coreMeaning) continue;
       assert.ok(result.prompt.text.includes(`${key}：${value}`), `${number}/${key}`);
     }
-    assert.match(result.prompt.text, /来源尚待独立核验/);
   }
   assert.equal(ids.size, 92);
   const crossReference = await calculate('ssgw', { ...input, ssgw: { method: 'manual', number: 36 } });
@@ -37,7 +36,7 @@ test('随机、指定签号与求签时间保持实际结果，不暴露随机�
   for (const instant of [currentTime, '2024-02-04T08:20:00Z', '2024-02-04T08:30:00Z', '2025-02-28T15:00:00Z', '2025-02-28T16:00:00Z']) {
     const result = await calculate('ssgw', { ...input, currentTime: instant });
     assert.equal(result.data.timestamp, Date.parse(instant));
-    assert.match(result.prompt.text, /历法时区 UTC\+08:00/);
+    assert.match(result.prompt.text, /北京时间/);
     assert.equal(Object.keys(result.data.ganzhi).length, 4);
   }
   const random = await calculate('ssgw', { question: '问题', currentTime });

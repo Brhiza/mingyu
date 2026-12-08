@@ -30,7 +30,7 @@ export const branchFormationGroups = [
   ...Object.entries(SANHE_GROUPS).map(([name, members]) => ({ name: '三合局' as const, element: SANHE_WUXING[name], members: members.join('') })),
   ...Object.entries(SANHUI_GROUPS).map(([, members]) => ({ name: '三会局' as const, element: getBranchWuxing(members[1]), members: members.join('') })),
 ];
-const halfGroups = tables.halfGroups;
+export const halfGroups = tables.halfGroups;
 const halfPairs = halfGroups.map((group) => ({ ...group, pairs: pairs([group.members]) }));
 const tenGods = ['比肩', '劫财', '正印', '偏印', '食神', '伤官', '正财', '偏财', '正官', '七杀'] as const;
 const familyMembers = tables.familyMembers;

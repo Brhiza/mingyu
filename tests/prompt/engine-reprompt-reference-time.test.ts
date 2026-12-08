@@ -31,11 +31,10 @@ test('相对流年追问按本轮时间同步正文与顶部锚点，省略时�
     for (const year of [2027, 2031, 2041]) {
       const effectiveTime = year === 2027 ? {} : { currentTime: `${year - 1}-06-15T04:00:00Z` };
       const args = { method, question: '请看明年 3 月的事业', ...effectiveTime };
-      const context = { promptGuidance: { topTaskAnchor: true } };
-      const { prompt } = await reprompt({ ...args, result }, context);
-      assert.match(prompt.text, new RegExp(`【顶部任务锚点】[^]*?${year}年`), method);
+      const { prompt } = await reprompt({ ...args, result });
+      assert.doesNotMatch(prompt.text, /【顶部任务锚点】/, method);
       assert.match(prompt.text, new RegExp(pattern.replace('{year}', String(year))), method);
-      assert.equal((await reprompt({ ...args, repromptToken }, context)).prompt.text, prompt.text);
+      assert.equal((await reprompt({ ...args, repromptToken })).prompt.text, prompt.text);
     }
   }
 });

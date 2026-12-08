@@ -13,7 +13,7 @@ test('本命和各岁运范围只使用选定层级及上层资料', async () =>
   assert.doesNotMatch(natal.prompt.text, /【指定时刻岁运】|【大运】/);
   for (let index = 0; index < order.length; index++) {
     const next = await reprompt({ method: 'bazi', result: original, question: '逐层分析', prompt: { scope: order[index], detailMode: 'full' } });
-    const dynamic = next.prompt.text.split('【指定时刻岁运】')[1].split('【主题：')[0];
+    const dynamic = next.prompt.text.split('【指定时刻岁运】')[1].split(/【(?:解读与交付契约|问题|解读口径|主题：)/)[0];
     assert.doesNotMatch(next.prompt.text, /【大运】/);
     for (let k = 0; k < labels.length; k++) {
       if (k <= index) assert.ok(dynamic.includes(labels[k]), `${order[index]}/${labels[k]}`);
@@ -33,5 +33,5 @@ test('没有参考时刻或出生不精确时不得选择具体岁运；童限�
   await assert.rejects(() => reprompt({ method: 'bazi', result: uncertain, question: '继续', prompt: { scope: 'dayun' } }), /参考时刻/);
   const early = await calculate('bazi', { ...input, referenceTime: '1990-05-15T06:30:00Z', prompt: { scope: 'dayun' } });
   assert.match(early.prompt.text, /童限，尚无大运/);
-  assert.doesNotMatch(early.prompt.text.split('【指定时刻岁运】')[1].split('【主题：')[0], /流年|流月|流日|流时/);
+  assert.doesNotMatch(early.prompt.text.split('【指定时刻岁运】')[1].split(/【(?:解读与交付契约|问题|解读口径|主题：)/)[0], /流年|流月|流日|流时/);
 });

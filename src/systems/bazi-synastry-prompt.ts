@@ -18,13 +18,17 @@ const relationTasks = tables.relationTasks;
 const personIds = ['person1', 'person2'] as const;
 type PersonId = typeof personIds[number];
 
-export function formatBaziSynastryBalance(balance: BaziSynastryBalanceResult, persons: { person1: string; person2: string }): string {
+export function formatBaziSynastryBalance(
+  balance: BaziSynastryBalanceResult,
+  persons: { person1: string; person2: string },
+  options?: { compact?: boolean },
+): string {
   const replaceNames = (text: string) => substituteSynastryNames(text, persons);
   const lines = [
-    `- 喜用互补方向：${replaceNames(balance.usefulSummary)}。`,
+    ...(options?.compact ? [] : [`- 喜用互补方向：${replaceNames(balance.usefulSummary)}。`]),
     ...(balance.usefulTensions.length
       ? [`- 喜忌张力条件：${balance.usefulTensions.map(replaceNames).join('；')}。`]
-      : ['- 喜忌张力条件：未见显著喜忌对冲或忌重于喜失衡。']),
+      : options?.compact ? [] : ['- 喜忌张力条件：未见显著喜忌对冲或忌重于喜失衡。']),
     `- 日柱与月柱互动：日柱呈「${balance.dayPillarPattern}」（${balance.dayPillarRelations.join('、') || '无直接刑冲合害'}）；月柱（提纲）为「${balance.monthPillarRelations.join('、') || '无直接刑冲合害'}」。`,
     `- 干支合冲制衡：全盘跨柱合类（五合/六合/跨盘三合三会）${balance.harmonyCount} 处 vs 冲刑害类 ${balance.clashHarmCount} 处（${balance.overallBalanceTag}）${balance.crossPillarModulations.length ? `；${balance.crossPillarModulations.map(replaceNames).join('；')}` : ''}。`,
   ];
@@ -94,7 +98,7 @@ export function renderBaziSynastryPrompt(data: BaziSynastryData, question: strin
       { title: '资料缺口', lines: [tables.candidateLimits] },
       { title: '解读口径', lines: schools },
       { lines: [classics] },
-      { title: `${task.label}任务`, lines: [`${task.task} 区分盘面事实、传统取象和现实信息，不虚构已选候选。`] },
+      ...(data.input.relationship !== 'general' ? [{ title: `${task.label}重点`, lines: [task.focus] }] : []),
       { lines: [`【问题】\n${question}`] },
     ]) };
   }
@@ -102,7 +106,7 @@ export function renderBaziSynastryPrompt(data: BaziSynastryData, question: strin
   const chartText = (id: PersonId) => {
     const chart = charts[id];
     const pillars = positions.map((p) => { const item = chart.pillars[p]; return `${labels[p]}${item.ganZhi}（${item.tenGod}，藏${item.hiddenStems.map((hidden) => `${hidden.stem}${hidden.tenGod}`).join('、')}）`; });
-    const birth = chart.candidate ? `候选时段 ${chart.candidate.index + 1}/${chart.candidate.total}：${new Date(chart.candidate.startTimestamp).toISOString()} 至 ${new Date(chart.candidate.endTimestamp).toISOString()}（终点不含），当地起点${chart.basis.localDateTime}；${chart.candidate.nextIndex === null ? '已是最后一个候选' : `下一候选索引${chart.candidate.nextIndex}`}；不能当作确定出生时刻或代表全部候选` : `出生钟表${chart.basis.localDateTime}`;
+    const birth = chart.candidate ? `候选时段 ${chart.candidate.index + 1}/${chart.candidate.total}：${new Date(chart.candidate.startTimestamp).toISOString()} 至 ${new Date(chart.candidate.endTimestamp).toISOString()}（终点不含），当地起点${chart.basis.localDateTime.replace('T', ' ')}；${chart.candidate.nextIndex === null ? '已是最后一个候选' : `下一候选索引${chart.candidate.nextIndex}`}；不能当作确定出生时刻或代表全部候选` : `出生钟表${chart.basis.localDateTime.replace('T', ' ')}`;
     const specialParts = [
       chart.transformation ? `化气${chart.transformation.pattern}（${chart.transformation.status}）` : isFull ? '化气未见日干配合' : '',
       chart.quzhi ? `曲直${chart.quzhi.route}（${chart.quzhi.status}）` : isFull ? '曲直未命中' : '',
@@ -188,11 +192,13 @@ export function renderBaziSynastryPrompt(data: BaziSynastryData, question: strin
   const text = [
     `【八字双盘合盘】\n${chartText('person1')}\n${chartText('person2')}`,
     situationLines.length ? `【局势要点】\n${situationLines.join('\n')}` : '',
-    `【双方取用条件候选】\n${persons.person1}：${summarizeUsefulStrategy(charts.person1.usefulStrategy)}\n${persons.person2}：${summarizeUsefulStrategy(charts.person2.usefulStrategy)}`,
-    `【双方条件候选与对方盘面】\n${persons.person1}的条件候选在${persons.person2}盘中：${formatDirectionCoverage(compatibility.directionCoverage.person1FromPerson2)}\n${persons.person2}的条件候选在${persons.person1}盘中：${formatDirectionCoverage(compatibility.directionCoverage.person2FromPerson1)}`,
-    `【双方用神裁定与跨盘覆盖】\n互补等级：${compatibility.usefulGodComplementarity.level}（${substituteSynastryNames(compatibility.usefulGodComplementarity.judgment, persons)}）\n${persons.person1}用神在${persons.person2}盘中：${formatUsefulGodCoverage(compatibility.finalUsefulGodCoverage.person1FromPerson2)}\n${persons.person2}用神在${persons.person1}盘中：${formatUsefulGodCoverage(compatibility.finalUsefulGodCoverage.person2FromPerson1)}`,
-    `【双盘喜忌互补与干支制衡关系】\n${formatBaziSynastryBalance(compatibility.synastryBalance, persons)}`,
-    `【双方格局透干条件】\n${persons.person1}：${formatPatternEvidence(charts.person1.patternEvidence)}\n${persons.person2}：${formatPatternEvidence(charts.person2.patternEvidence)}`,
+    isFull ? `【双方取用条件候选】\n${persons.person1}：${summarizeUsefulStrategy(charts.person1.usefulStrategy)}\n${persons.person2}：${summarizeUsefulStrategy(charts.person2.usefulStrategy)}` : '',
+    isFull ? `【双方条件候选与对方盘面】\n${persons.person1}的条件候选在${persons.person2}盘中：${formatDirectionCoverage(compatibility.directionCoverage.person1FromPerson2)}\n${persons.person2}的条件候选在${persons.person1}盘中：${formatDirectionCoverage(compatibility.directionCoverage.person2FromPerson1)}` : '',
+    isFull
+      ? `【双方用神裁定与跨盘覆盖】\n互补等级：${compatibility.usefulGodComplementarity.level}（${substituteSynastryNames(compatibility.usefulGodComplementarity.judgment, persons)}）\n${persons.person1}用神在${persons.person2}盘中：${formatUsefulGodCoverage(compatibility.finalUsefulGodCoverage.person1FromPerson2)}\n${persons.person2}用神在${persons.person1}盘中：${formatUsefulGodCoverage(compatibility.finalUsefulGodCoverage.person2FromPerson1)}`
+      : `【双方用神互补与盘面制衡】\n互补等级：${compatibility.usefulGodComplementarity.level}（${substituteSynastryNames(compatibility.usefulGodComplementarity.judgment, persons)}）\n${persons.person1}用神在${persons.person2}盘中：${formatUsefulGodCoverage(compatibility.finalUsefulGodCoverage.person1FromPerson2)}\n${persons.person2}用神在${persons.person1}盘中：${formatUsefulGodCoverage(compatibility.finalUsefulGodCoverage.person2FromPerson1)}\n${formatBaziSynastryBalance(compatibility.synastryBalance, persons, { compact: true })}`,
+    isFull ? `【双盘喜忌互补与干支制衡关系】\n${formatBaziSynastryBalance(compatibility.synastryBalance, persons)}` : '',
+    isFull ? `【双方格局透干条件】\n${persons.person1}：${formatPatternEvidence(charts.person1.patternEvidence)}\n${persons.person2}：${formatPatternEvidence(charts.person2.patternEvidence)}` : '',
     `【双方日主】\n${persons.person1}日主${dm.person1Stem}${dm.person1Element}对${persons.person2}日主${dm.person2Stem}${dm.person2Element}：${dm.person1ToPerson2}；反向：${dm.person2ToPerson1}。对方日干相对各自日主分别为${dm.person2AsPerson1TenGod}、${dm.person1AsPerson2TenGod}。\n${nayinAndSpousePalaceSummary}`,
     `【跨柱关系】\n${relations.join('；') || '未命中所列跨柱关系。'}`,
     `【跨盘三合三会】\n${groups.join('\n') || '未见所列跨盘三合三会成员齐备。'}`,
@@ -200,11 +206,11 @@ export function renderBaziSynastryPrompt(data: BaziSynastryData, question: strin
     fortuneText,
     syncText,
     comparison ? formatComparison(comparison, persons, options?.detailMode === 'full') : '',
-    `【双方本命神煞】\n${persons.person1}：${formatBaziShenshaHits(charts.person1.shensha, options?.detailMode === 'full')}\n${persons.person2}：${formatBaziShenshaHits(charts.person2.shensha, options?.detailMode === 'full')}\n${options?.detailMode === 'full' ? `${charts.person1.shensha.rule}\n` : ''}${persons.person1}：${charts.person1.shensha.limitation}\n${persons.person2}：${charts.person2.shensha.limitation}`,
-    `【资料缺口】\n${tables.exactLimits}${timingGapNote}${charts.person1.candidate || charts.person2.candidate ? comparison ? '所选盘面的逐项关系仅适用于当前组合；全部候选比较见上。' : '当前仅分析所选候选组合，不代表其他时段组合。' : ''}${compatibility.limitation}`,
+    `【双方本命神煞】\n${persons.person1}：${formatBaziShenshaHits(charts.person1.shensha, options?.detailMode === 'full')}${options?.detailMode !== 'full' && charts.person1.shensha.unavailable.length ? `（${charts.person1.shensha.unavailable.map((item) => item.name).join('、')}因未提供性别未计算）` : ''}\n${persons.person2}：${formatBaziShenshaHits(charts.person2.shensha, options?.detailMode === 'full')}${options?.detailMode !== 'full' && charts.person2.shensha.unavailable.length ? `（${charts.person2.shensha.unavailable.map((item) => item.name).join('、')}因未提供性别未计算）` : ''}${options?.detailMode === 'full' ? `\n${charts.person1.shensha.rule}\n${persons.person1}：${charts.person1.shensha.limitation}\n${persons.person2}：${charts.person2.shensha.limitation}` : ''}`,
+    hasTimingReq && !fc && !sync ? `【资料缺口】\n${timingGapNote}` : '',
     schools.length ? `【解读口径】\n${schools.join('\n')}` : '',
     classics,
-    `【${task.label}任务】\n${task.focus}\n${task.task} 区分双方盘面事实、传统取象和现实信息；对缺失资料标注待核。`,
+    data.input.relationship !== 'general' ? `【${task.label}重点】\n${task.focus}` : '',
     `【问题】\n${question}`,
   ].filter(Boolean).join('\n\n');
   return { text };

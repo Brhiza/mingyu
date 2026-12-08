@@ -6,7 +6,7 @@ import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
 import { cn } from '../../lib/utils';
 
-export type WorkspaceSkeletonVariant = 'page' | 'form' | 'almanac' | 'calendar';
+export type WorkspaceSkeletonVariant = 'page' | 'form' | 'almanac' | 'calendar' | 'studio' | 'chat';
 
 function Bars({ widths, repeat = 1 }: { widths: string[]; repeat?: number }) {
   return Array.from({ length: repeat }, (_, row) => widths.map((width, index) => (
@@ -21,6 +21,8 @@ const skeletons = {
   form: { label: '正在载入表单', layout: `workspace-ui-form-surface ${surface} grid gap-3.5 p-4 sm:p-5`, header: ['h-6 w-36', 'h-7 w-24 rounded-full'] },
   calendar: { label: '正在载入历法', layout: `${surface} grid gap-3 p-4 sm:p-5`, header: ['h-7 w-40', 'h-7 w-28 rounded-full'] },
   almanac: { label: '正在推演黄历与运势', layout: 'grid gap-2.5 sm:gap-3.5' },
+  studio: { label: '正在载入工作台', layout: 'mx-auto grid w-full max-w-[860px] gap-3' },
+  chat: { label: '正在载入对话', layout: 'grid gap-2.5 py-2' },
 };
 
 function AlmanacSkeleton() {
@@ -64,6 +66,15 @@ export function WorkspaceSkeleton({ variant = 'page', className }: {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><Bars widths={['h-10 w-full rounded-xl']} repeat={4} /></div>
       <Bars widths={['mt-1 h-11 w-full rounded-xl sm:mx-auto sm:max-w-80']} />
     </>}
+    {variant === 'studio' && <>
+      <div className="rounded-xl border border-border bg-popover p-2"><Bars widths={['h-9 w-full rounded-lg']} /></div>
+      <div className="grid justify-items-center gap-3 rounded-xl border border-border bg-popover p-4 sm:p-5">
+        <Bars widths={['h-44 w-full rounded-xl', 'h-10 w-44 rounded-[10px]']} />
+      </div>
+    </>}
+    {variant === 'chat' && <div className="grid gap-2.5">
+      <Bars widths={['h-4 w-32', 'h-14 w-full rounded-xl', 'h-10 w-4/5 rounded-xl']} />
+    </div>}
     {variant === 'page' && <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
       {[
         { span: 'md:col-span-7', bars: ['h-5 w-28', 'h-24 w-full rounded-xl', 'h-16 w-full rounded-xl'] },

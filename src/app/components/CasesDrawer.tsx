@@ -122,18 +122,18 @@ export function CasesPage({
       />
 
       <Card className={cn(recordCardClass, "overflow-visible")}>
-        <div className="flex min-w-0 flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 flex-col gap-2.5 min-[680px]:flex-row min-[680px]:items-center min-[680px]:justify-between">
           <div className="flex min-w-0 items-center justify-between gap-2">
             <RecordFilterTabs options={CASES_FILTER_OPTIONS} selected={filter} onSelect={setFilter}
-              label="档案筛选" buttonClassName="h-8 shrink-0 px-3 text-[11.5px] sm:text-xs" />
+              label="档案筛选" buttonClassName="h-8 shrink-0 px-3 text-[11.5px] min-[680px]:text-xs" />
             <span className="shrink-0 text-[12px] text-[var(--text-muted)] min-[680px]:hidden">
               {filtered.length} 份
             </span>
           </div>
 
-          <div className="flex items-center gap-2 min-w-0 sm:w-[240px] min-[680px]:w-[240px]">
+          <div className="flex items-center gap-2 min-w-0 min-[680px]:w-[240px]">
             <RecordSearch value={keyword} onChange={setKeyword} placeholder="搜索姓名、生辰或出生地..." />
-            <NewCaseButton onClick={onNewCase} label="新建" className="h-9 shrink-0 px-3 min-[680px]:hidden" />
+            <NewCaseButton onClick={onNewCase} label="新建" className="h-8 shrink-0 px-3 min-[680px]:hidden" />
           </div>
         </div>
 

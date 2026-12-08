@@ -51,11 +51,9 @@ export {
 } from './orchestrate';
 
 type MingluChart<T> = { chart: T; captions: Map<string, string> };
-type LifetimeCaptionTemplate = { before: string; after: string };
-type MingluLifetimeChart = { chart: MingluLifetimeResult; templates: Map<string, LifetimeCaptionTemplate> };
 const rotatingChartLimit = 32;
 
-const recentLifetimeCharts = new Map<string, MingluLifetimeChart>();
+const recentLifetimeCharts = new Map<string, MingluChart<MingluLifetimeResult>>();
 const recentMingluCharts = new Map<string, MingluComputed>();
 const climateCacheIds = new WeakMap<Awaited<ReturnType<typeof ensureClimateRulesLoaded>>, number>();
 let nextClimateCacheId = 1;
@@ -125,16 +123,6 @@ async function readCaptionedChart<T extends { prompt: { text: string } }>(
   return chart;
 }
 
-const LIFETIME_STAMP_PREFIX = '年月与交节按真实瞬时；提示词时间：';
-
-function splitLifetimePromptStamp(text: string, referenceTime: string): LifetimeCaptionTemplate | null {
-  const needle = `${LIFETIME_STAMP_PREFIX}${referenceTime}。`;
-  const index = text.indexOf(needle);
-  if (index < 0) return null;
-  const start = index + LIFETIME_STAMP_PREFIX.length;
-  return { before: text.slice(0, start), after: text.slice(start + referenceTime.length) };
-}
-
 function lifetimeCaptionKey(
   data: MingluLifetimeResult['data'],
   question: string,
@@ -163,24 +151,15 @@ async function mingluLifetime(
   if (entry) {
     const captionKey = lifetimeCaptionKey(entry.chart.data, input.question, referenceTime, timingMode);
     if (captionKey) {
-      const template = entry.templates.get(captionKey);
-      if (template) {
-        return { ...entry.chart, prompt: { text: `${template.before}${referenceTime}${template.after}` } };
-      }
+      const prompt = chartCaption(entry, captionKey, (chart) => renderQimenLifetime(chart.data, input.question, undefined, referenceTime, timingMode));
+      return { ...entry.chart, prompt };
     }
-    const prompt = renderQimenLifetime(entry.chart.data, input.question, undefined, referenceTime, timingMode);
-    if (captionKey) {
-      const template = splitLifetimePromptStamp(prompt.text, referenceTime);
-      if (template) remember(entry.templates, captionKey, template, 2);
-    }
-    return { ...entry.chart, prompt };
+    return { ...entry.chart, prompt: renderQimenLifetime(entry.chart.data, input.question, undefined, referenceTime, timingMode) };
   }
   const chart = await qimenLifetime(input, referenceTime, { timingMode });
-  const templates = new Map<string, LifetimeCaptionTemplate>();
   const captionKey = lifetimeCaptionKey(chart.data, input.question, referenceTime, timingMode);
-  const template = captionKey ? splitLifetimePromptStamp(chart.prompt.text, referenceTime) : null;
-  if (captionKey && template) templates.set(captionKey, template);
-  remember(recentLifetimeCharts, key, { chart, templates }, rotatingChartLimit);
+  if (captionKey) rememberChart(recentLifetimeCharts, key, chart, captionKey);
+  else remember(recentLifetimeCharts, key, { chart, captions: new Map() }, rotatingChartLimit);
   return chart;
 }
 

@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { normalizeOutputLanguage } from '../src/core/output-language';
 import { finalizeMethodPrompt } from '../src/prompt/prompt-finalize';
 import type { PromptMeta } from '../src/prompt/prompt-meta';
-import { resolvePromptReferenceTime } from '../src/prompt/prompt-reference-time';
 import { sameJsonValue } from '../src/core/json-value';
 
 type Prompt = { text: string };
@@ -56,7 +55,7 @@ export async function runRangeCli<I extends RangeInput, D extends RangeData>(ada
     const finalized = reprompt
       ? finalizeMethodPrompt(
           adapter.method,
-          adapter.render(result.data, input.question, promptOptions, resolvePromptReferenceTime(adapter.method, input, currentTime)),
+          adapter.render(result.data, input.question, promptOptions, currentTime),
           {
             question: input.question,
             inputSource: input,

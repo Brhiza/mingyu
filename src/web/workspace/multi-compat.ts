@@ -3,6 +3,7 @@ import { COMPAT_SYSTEMS_STORAGE_KEY } from './system-preference-keys';
 import { readSystemPreference, writeSystemPreference } from './system-preferences';
 import { renderPromptBlocks } from '../../prompt/prompt-blocks';
 import { parsePromptDocument, removeSections } from '../../prompt/prompt-document';
+import { distillPromptForUser } from '../../prompt/prompt-profile';
 import { movePromptQuestionToEnd } from '../../prompt/prompt-question';
 import { applyGlobalRulesToPayload, loadGlobalRules } from '../web-settings';
 import { runCalculateInBackground } from '../../workers/calc-runner';
@@ -22,7 +23,8 @@ import type { calculateAshtakoota } from '../../systems/vedic/ashtakoota';
 
 function cleanSubSystemPrompt(raw: string, question: string): string {
   const moved = movePromptQuestionToEnd({ text: raw }, question).text;
-  const doc = removeSections(parsePromptDocument(moved), /^【(?:局势要点|提示词说明|输出要求|[^】]*任务)】$/);
+  const distilled = distillPromptForUser(moved, { mode: 'agent', includeClassics: false });
+  const doc = removeSections(parsePromptDocument(distilled), /^【(?:局势要点|提示词说明|输出要求|解读与交付契约|[^】]*任务)】$/);
   return renderPromptBlocks(doc.sections);
 }
 
@@ -35,6 +37,10 @@ export const ALL_COMPAT_SYSTEMS: readonly CompatibilityChartTabId[] = [
   'maya',
   'human-design',
 ];
+export const DEFAULT_COMPAT_SYSTEMS: readonly CompatibilityChartTabId[] = [
+  'bazi-synastry',
+  'ziwei-synastry',
+];
 export const COMPAT_SYSTEM_META = Object.fromEntries(ALL_COMPAT_SYSTEMS.map((id) => {
   const meta = METHOD_META[id];
   const compat = meta.compatibility as { label?: string };
@@ -44,11 +50,11 @@ export const COMPAT_SYSTEM_META = Object.fromEntries(ALL_COMPAT_SYSTEMS.map((id)
 export function normalizeCompatSystems(ids: readonly string[]): CompatibilityChartTabId[] {
   const valid = new Set(ids);
   const ordered = ALL_COMPAT_SYSTEMS.filter((id) => valid.has(id));
-  return ordered.length > 0 ? ordered : [...ALL_COMPAT_SYSTEMS];
+  return ordered.length > 0 ? ordered : [...DEFAULT_COMPAT_SYSTEMS];
 }
 
 export function readSavedCompatSystems(): CompatibilityChartTabId[] {
-  return readSystemPreference(COMPAT_SYSTEMS_STORAGE_KEY, ALL_COMPAT_SYSTEMS, normalizeCompatSystems);
+  return readSystemPreference(COMPAT_SYSTEMS_STORAGE_KEY, DEFAULT_COMPAT_SYSTEMS, normalizeCompatSystems);
 }
 
 export function saveCompatSystems(systems: readonly CompatibilityChartTabId[]): CompatibilityChartTabId[] {
@@ -277,14 +283,14 @@ export function assembleMultiCompatResult(params: {
     }
   }
 
-  const promptHeader = `【双人综合合盘总览】\n${p1Name} × ${p2Name} ｜ 关系场景：${relOpt.label} ｜ 已参合 ${cards.length} 项术数体系`;
+  const promptHeader = `【双人综合合盘总览】\n${p1Name} × ${p2Name} ｜ 关系场景：${relOpt.label} ｜ 已参合 ${cards.length} 项体系`;
 
   const promptText = [
     promptHeader,
-    `【合盘总览原则】\n1. 请基于已完成的体系逐项交代依据，再给出「${relOpt.label}」场景的相处建议。\n2. 各体系独立推演，严禁编造跨体系百分比或打分公式，并保留各体系的估算说明。`,
-    errors.length ? `【计算失败】\n${errors.map((error) => error.label).join('、')}。这些体系缺少盘面依据。` : '',
+    `【合盘总览原则】\n按已选体系逐项交代依据，再围绕「${relOpt.label}」给出相处建议；各体系独立推演，严禁编造跨体系百分比或打分公式。`,
+    errors.length ? `【计算失败】\n${errors.map((error) => error.label).join('、')}。` : '',
     ...sections,
-    `【任务与提问】\n${question.trim() || `请综合以上多体系合盘依据，分析两人「${relOpt.label}」关系的相处模式、主要契合与磨合重点，并给出务实建议。`}`,
+    `【任务与提问】\n${question.trim() || `请综合以上体系依据，分析两人「${relOpt.label}」关系的契合点、磨合重点与务实建议。`}`,
   ]
     .filter(Boolean)
     .join('\n\n');

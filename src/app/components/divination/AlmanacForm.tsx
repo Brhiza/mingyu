@@ -64,7 +64,7 @@ export function AlmanacForm({ topic, customKeyword, startDate, endDate, nowDateS
     </section>
     <section className={sectionClass}>
       <div className={sectionHead}><strong>择日事项</strong></div>
-      <div className="almanac-topic-grid grid grid-cols-3 gap-1.5 sm:grid-cols-5" role="group" aria-label="择日事项">
+      <div className="almanac-topic-grid grid grid-cols-2 gap-1.5 sm:grid-cols-5" role="group" aria-label="择日事项">
         {ALMANAC_TOPICS.map(({ value, label }) => <Button key={value} variant={topic === value ? 'pillActive' : 'secondary'} size="sm"
           aria-pressed={topic === value} onClick={() => onChangeTopic(value)}>{label}</Button>)}
       </div>
@@ -73,23 +73,23 @@ export function AlmanacForm({ topic, customKeyword, startDate, endDate, nowDateS
     <section className={`${sectionClass} almanac-date-section`}>
       <div className={sectionHead}>
         <strong>择吉日期范围</strong>
-        <div className="almanac-quick-ranges flex items-center gap-1 overflow-x-auto rounded-lg bg-muted p-1">
+        <div className="almanac-quick-ranges ws-scroll-fade-x ws-scroll-fade-sm flex items-center gap-1 overflow-x-auto rounded-lg bg-muted p-1">
           {[7, 21, 30, 90, 180].map((days) => <Button key={days} variant="ghost" size="xs" onClick={() => onChangeEndDate(addDaysToDateStr(startDate, days - 1))}>{days}天</Button>)}
         </div>
       </div>
-      <div className="almanac-date-fields grid w-[min(100%,640px)] grid-cols-[minmax(180px,1fr)_auto_minmax(180px,1fr)] items-end gap-3 max-[721px]:grid-cols-2 max-[721px]:gap-2">
+      <div className="almanac-date-fields grid w-full grid-cols-[minmax(180px,1fr)_auto_minmax(180px,1fr)] items-end gap-3 max-[721px]:grid-cols-2 max-[721px]:gap-2">
         {renderDate(dateFields[0]!)}<span className="pb-2 text-xs text-muted-foreground max-[721px]:hidden" aria-hidden="true">至</span>{renderDate(dateFields[1]!)}
       </div>
-      <div className="almanac-common-options flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <span>日期</span><PreferenceButtons options={WEEKENDS} active={[weekendPref]} onClick={onChangeWeekendPref} />
-        <span>时段</span><PreferenceButtons options={TIMES} active={timePrefs} onClick={(id) =>
-          onChangeTimePrefs(timePrefs.includes(id) ? timePrefs.filter((item) => item !== id) : [...timePrefs, id])} />
+      <div className="almanac-common-options grid gap-2 text-xs text-muted-foreground sm:flex sm:flex-wrap sm:items-center">
+        <div className="flex flex-wrap items-center gap-2"><span>日期</span><PreferenceButtons options={WEEKENDS} active={[weekendPref]} onClick={onChangeWeekendPref} /></div>
+        <div className="flex flex-wrap items-center gap-2"><span>时段</span><PreferenceButtons options={TIMES} active={timePrefs} onClick={(id) =>
+          onChangeTimePrefs(timePrefs.includes(id) ? timePrefs.filter((item) => item !== id) : [...timePrefs, id])} /></div>
       </div>
     </section>
     <section className={sectionClass}>
       <div className={sectionHead}>
         <div><strong>参与人</strong></div>
-        <div className="almanac-participant-actions flex items-center justify-end gap-[7px] max-[721px]:min-w-29.5 max-[721px]:flex-col max-[721px]:items-stretch max-[421px]:grid max-[421px]:grid-cols-2">
+        <div className="almanac-participant-actions flex items-center justify-end gap-[7px]">
           <StudioButton className="workspace-ui-button is-secondary is-small" onClick={addParticipant}>手动添加</StudioButton>
         </div>
       </div>
@@ -126,7 +126,7 @@ function ParticipantEditor({ participant, index, update, remove }: {
         {DATE_FIELDS.map(([key, label, placeholder]) => <LabeledInput key={key} label={label} value={participant[key]} placeholder={placeholder}
           onChange={(value) => update({ [key]: value.replace(/[^\d]/g, '').slice(0, key === 'year' ? 4 : 2) })} />)}
       </div>
-      <div className="form-row">
+      <div className="workspace-ui-form-row">
         <LabeledSelect label="时辰" options={SHICHEN_OPTIONS} value={shichenIndex}
           onChange={(shichenIndex) => update({ shichenIndex })} />
       </div>

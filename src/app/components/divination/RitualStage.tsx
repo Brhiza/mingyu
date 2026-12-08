@@ -45,12 +45,12 @@ export function RitualStage({ className, ready, mode, onChangeMode, interactiveL
   const [shrineFailed, setShrineFailed] = useState(false);
   const markShrineFailed = () => setShrineFailed(true);
   return <div className={cn('ssgw-altar-app ssgw-sanctuary grid w-full min-w-0 gap-3', className, ready && 'is-revealed is-confirmed')}>
-    <div className="ssgw-altar-toolbar flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-popover p-2">
+    <div className={cn('ssgw-altar-toolbar mx-auto flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-popover p-2', ready ? 'max-w-none' : 'max-w-[860px]')}>
       <div className="ssgw-mode-switch min-w-0">
-        <SegmentedControl value={mode}
+        <SegmentedControl size="sm" value={mode}
           options={[
             { value: 'interactive', label: interactiveLabel },
-            { value: 'random', label: '静心机选' },
+            { value: 'random', label: '随机' },
             { value: 'manual', label: manualLabel },
           ]} onChange={onChangeMode} />
       </div>
@@ -76,7 +76,7 @@ export function RitualStage({ className, ready, mode, onChangeMode, interactiveL
         {resultBoard}
       </div>
       {dock}
-    </div> : <div className="ssgw-altar-stage mx-auto grid w-full max-w-190 justify-items-center gap-3 rounded-xl border border-border bg-popover p-4">
+    </div> : <div className="ssgw-altar-stage mx-auto grid w-full max-w-[860px] justify-items-center gap-3 rounded-xl border border-border bg-popover p-4 sm:p-5">
       {!shrineFailed && <div className="ssgw-shrine-banner w-full max-w-120 overflow-hidden rounded-xl border border-border">
         <img className="ssgw-shrine-img block w-full h-auto max-h-[205px] object-cover [object-position:center_20%] max-[680px]:w-full max-[680px]:h-auto max-[680px]:object-contain" src={SHRINE_IMAGE} alt="三山国王神龛圣像"
           loading="eager" decoding="async" draggable={false} onError={markShrineFailed} />

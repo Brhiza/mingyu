@@ -81,13 +81,34 @@ export function buildZiweiFlyingTrace(palaces: readonly Palace[], mutagenSchool:
 
 export type ZiweiFlyingTrace = ReturnType<typeof buildZiweiFlyingTrace>;
 
-export function formatZiweiFlyingTrace(trace: ZiweiFlyingTrace) {
+export function formatZiweiFlyingTrace(trace: ZiweiFlyingTrace, options?: { compact?: boolean }) {
   const fmt = (item: ZiweiFlyingTrace['sources'][number]['flights'][number]) => {
     const { source, target, star, mutagen, direction, jiClash } = item;
     const motion = direction === 'centrifugal' ? '（离心自化）'
       : direction === 'centripetal' ? '（落宫向心自化）' : '';
     return `${source.name}${source.earthlyBranch}${source.heavenlyStem}干化${mutagen}${star}→${target.name}${target.earthlyBranch}${motion}${jiClash ? `→忌冲${jiClash.target.name}${jiClash.target.earthlyBranch}` : ''}`;
   };
+  if (options?.compact) {
+    const lines = new Set<string>();
+    for (const { palace, flights, incomingCentripetal, cycles } of trace.sources) {
+      for (const f of flights) {
+        if (f.direction !== 'normal' || f.jiClash) lines.add(fmt(f));
+      }
+      for (const f of incomingCentripetal) lines.add(fmt(f));
+      for (const { mutagen, path } of cycles) {
+        lines.add(`${palace.name}化${mutagen}回路：${[palace.name, ...path.map((edge) => edge.target.name)].join('→')}`);
+      }
+    }
+    for (const { mutagen, path } of trace.cycles) {
+      if (focusPalaces.includes(path[0].source.name)) continue;
+      if (path.length === 1) {
+        if (path[0].direction !== 'normal' || path[0].jiClash) lines.add(fmt(path[0]));
+      } else {
+        lines.add(`${path[0].source.name}化${mutagen}回路：${[path[0].source.name, ...path.map((edge) => edge.target.name)].join('→')}`);
+      }
+    }
+    return [...lines].join('\n');
+  }
   return [...trace.sources.map(({ palace, flights, incomingCentripetal, cycles }) => [
     flights.map(fmt).join('；'),
     ...incomingCentripetal.map(fmt),
@@ -95,5 +116,5 @@ export function formatZiweiFlyingTrace(trace: ZiweiFlyingTrace) {
   ].join('\n')), ...trace.cycles.filter(({ path }) => !focusPalaces.includes(path[0].source.name)).map(({ mutagen, path }) => {
     const { source } = path[0];
     return path.length === 1 ? fmt(path[0]) : `${source.name}化${mutagen}回路：${[source.name, ...path.map((edge) => edge.target.name)].join('→')}`;
-  }), trace.basis].join('\n');
+  }), ...(trace.sources.some((s) => s.flights.length || s.incomingCentripetal.length || s.cycles.length) ? [] : [])].filter(Boolean).join('\n');
 }

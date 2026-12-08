@@ -4,6 +4,7 @@
   "丙辛化水": {"factor":"丙辛化水","category":"大运","sourceBook":"素问·天元纪大论","verse":"丙辛之岁，水运统之。","climateFeature":"丙年为水运太过，辛年为水运不及；水运对应寒化。"},
   "丁壬化木": {"factor":"丁壬化木","category":"大运","sourceBook":"素问·天元纪大论","verse":"丁壬之岁，木运统之。","climateFeature":"丁年为木运不及，壬年为木运太过；木运对应风化。"},
   "戊癸化火": {"factor":"戊癸化火","category":"大运","sourceBook":"素问·天元纪大论","verse":"戊癸之岁，火运统之。","climateFeature":"戊年为火运太过，癸年为火运不及；火运对应热化。"},
+  "五运平气": {"factor":"五运平气","category":"平气","sourceBook":"黄帝内经素问·五常政大论","verse":"木曰敷和，火曰升明，土曰备化，金曰审平，水曰静顺。","climateFeature":"太过遇司天所制或不及得岁会、司天助之即转“平气”（敷和、升明、备化、审平、静顺），气化宣平而无专胜偏害。"},
   "子午少阴君火司天": {"factor":"少阴君火司天","category":"司天","sourceBook":"素问·至真要大论","verse":"少阴司天，其化以热。","climateFeature":"少阴君火司天对应热化；具体变化结合中运、在泉与主客气判断。"},
   "丑未太阴湿土司天": {"factor":"太阴湿土司天","category":"司天","sourceBook":"素问·至真要大论","verse":"太阴司天，其化以湿。","climateFeature":"太阴湿土司天对应湿化；具体变化结合中运、在泉与主客气判断。"},
   "寅申少阳相火司天": {"factor":"少阳相火司天","category":"司天","sourceBook":"素问·至真要大论","verse":"少阳司天，其化以火。","climateFeature":"少阳相火司天对应火化；具体变化结合中运、在泉与主客气判断。"},

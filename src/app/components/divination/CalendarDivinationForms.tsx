@@ -1,5 +1,7 @@
+import { useMemo } from 'react';
 import { Select } from '../../../components/ui/index';
-import { CHART_TIME_DIVIDER, ChartField, ChartModeRow } from './ChartTimeControls';
+import type { ExtraSchoolField } from '../../../web/method-school-rules';
+import { ChartField, ChartModeRow } from './ChartTimeControls';
 import { LiveStudioForm } from './DivinationStudioForm';
 import { useDivinationFormFields, useMethodFields, type DivinationFormOptions } from './useDivinationFormFields';
 
@@ -14,26 +16,42 @@ export function HuangjiDivinationForm(options: DivinationFormOptions) {
   }));
   const { huangjiMode, huangjiYear } = state;
   const yearPicker = huangjiMode === 'year' ? fields.renderInlineYearStepper(huangjiYear, -3000, 9999, field('huangjiYear')) : null;
+  const mobileYear = huangjiMode === 'year' ? fields.renderInlineYearStepper(huangjiYear, -3000, 9999, field('huangjiYear'), 'sheet') : null;
 
   return <LiveStudioForm fields={fields} options={options} methodState={state} label="推演时间" verb="推演"
-    summary={HUANGJI_MODES[huangjiMode]} year={yearPicker}>
+    year={yearPicker} mobileYear={mobileYear} modeLabel="推演模式"
+    mobileModeControl={<ChartField variant="sheet" value={huangjiMode} onChange={field('huangjiMode')} labels={HUANGJI_MODES} />}>
     <ChartField value={huangjiMode} onChange={field('huangjiMode')} labels={HUANGJI_MODES} />
   </LiveStudioForm>;
 }
 
 export function HoraryDivinationForm(options: DivinationFormOptions) {
   const fields = useDivinationFormFields(options);
-  const { state, field } = useMethodFields('horary', () => ({ horaryQuesitedHouse: 7, horaryHouseSystem: 'regiomontanus' }));
+  const { state, field, patch } = useMethodFields('horary', () => ({ horaryQuesitedHouse: 7, horaryHouseSystem: 'regiomontanus' }));
   const { horaryQuesitedHouse, horaryHouseSystem } = state;
   const setHouse = field('horaryQuesitedHouse');
-  return <LiveStudioForm fields={fields} options={options} methodState={state} label="起卦时间" summary={`${horaryQuesitedHouse}宫`}>
+  const extraSchoolFields = useMemo<ExtraSchoolField[]>(() => [{
+    id: 'horary-house-system',
+    label: '卜卦宫位制',
+    value: horaryHouseSystem,
+    defaultValue: 'regiomontanus',
+    options: (Object.keys(HORARY_SYSTEMS) as Array<keyof typeof HORARY_SYSTEMS>).map((value) => ({
+      value,
+      label: HORARY_SYSTEMS[value],
+    })),
+    onChange: (next) => patch({ horaryHouseSystem: next as keyof typeof HORARY_SYSTEMS }),
+  }], [horaryHouseSystem, patch]);
+  const houseSelect = (fullWidth = false) => (
+    <Select aria-label="事体宫位" className={fullWidth ? 'w-full' : undefined} value={horaryQuesitedHouse}
+      onChange={(event) => setHouse(Number(event.target.value) || 7)}>
+      {HORARY_HOUSES.map((label, index) => <option key={label} value={index + 1}>{index + 1}宫 · {label}</option>)}
+    </Select>
+  );
+  return <LiveStudioForm fields={fields} options={options} methodState={state} label="起卦时间"
+    modeLabel="事体宫位" mobileModeControl={houseSelect(true)}
+    extraSchoolFields={extraSchoolFields}>
     <ChartModeRow>
-      <Select aria-label="事体宫位" className="workspace-ui-control" value={horaryQuesitedHouse}
-        onChange={(event) => setHouse(Number(event.target.value) || 7)}>
-        {HORARY_HOUSES.map((label, index) => <option key={label} value={index + 1}>{index + 1}宫 · {label}</option>)}
-      </Select>
-      <span className={CHART_TIME_DIVIDER} aria-hidden="true" />
-      <ChartField value={horaryHouseSystem} onChange={field('horaryHouseSystem')} labels={HORARY_SYSTEMS} />
+      {houseSelect()}
     </ChartModeRow>
   </LiveStudioForm>;
 }

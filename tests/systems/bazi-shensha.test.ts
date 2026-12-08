@@ -76,15 +76,15 @@ test('精确和未知时辰可查看神煞并追问，HTTP 与 MCP 返回相同�
   const birth = { year: 1990, month: 5, day: 15, clock: { kind: 'exact', hour: 14, minute: 30, second: 0 }, timezone: 8 };
   const input = { birth, gender: 'female', question: '事业如何？' };
   const result = await calculate('bazi', input);
-  assert.match(result.prompt.text, /本命神煞（71项）/);
+  assert.match(result.prompt.text, /【本命神煞】/);
   assert.equal(result.data.chart!.shensha.included.length, 71);
   const follow = await reprompt({ method: 'bazi', result, question: '继续问' });
-  assert.match(follow.prompt.text, /本命神煞（71项）/);
+  assert.match(follow.prompt.text, /【本命神煞】/);
   const altered = structuredClone(result); altered.data.chart!.shensha.entries.pop();
   await assert.rejects(() => reprompt({ method: 'bazi', result: altered, question: '继续问' }), /不一致/);
   const uncertain = await calculate('bazi', { ...input, birth: { ...birth, clock: { kind: 'unknown' } } });
   assert.ok(uncertain.data.unknown!.segments.every((segment) => segment.shensha.included.length === 71));
-  assert.match(uncertain.prompt.text, /仅列71项本命神煞/);
+  assert.match(uncertain.prompt.text, /神煞仅列与共同项的差异/);
   const withoutGender = await calculate('bazi', { birth, question: '问题' });
   assert.deepEqual(withoutGender.data.chart!.shensha.unavailable.map((item) => item.name), ['元辰', '铁扫帚']);
   assert.match(withoutGender.prompt.text, /元辰、铁扫帚因未提供性别未计算/);

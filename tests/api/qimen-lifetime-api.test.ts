@@ -10,7 +10,9 @@ const input = { birth, gender: 'male', stagePolicy: { model: 'decadalGanzhi' }, 
 test('终身局本命与全部阶段提示词使用真实盘面和所选主题', async () => {
   const result = await calculate('qimen-lifetime', { ...input, prompt: { schools: ['gongwei', 'geju'], includeClassics: true } });
   assert.equal(result.data.stages.length, 13);
-  for (const text of ['奇门终身局基础盘', '九宫', '个人标记', '事业官禄', '资产财帛', '第12步', '八字交节起运', '宫位用神法', '格局取象法', '经典资料摘要', '事业如何？', '不得虚构']) assert.ok(result.prompt.text.includes(text), text);
+  for (const text of ['命主资料', '九宫', '个人标记', '事业官禄', '资产财帛', '第8步', '八字交节起运', '宫位用神法', '格局取象法', '经典资料摘要', '事业如何？']) assert.ok(result.prompt.text.includes(text), text);
+  const fullResult = await calculate('qimen-lifetime', { ...input, prompt: { detailMode: 'full', schools: ['gongwei', 'geju'], includeClassics: true } });
+  for (const text of ['奇门终身局基础盘', '第12步']) assert.ok(fullResult.prompt.text.includes(text), text);
   assert.doesNotMatch(result.prompt.text, /【人生主题候选宫】\n婚恋配偶/);
   assert.ok(result.prompt.text.includes(result.data.baseChart.zhiFu));
   const natal = await calculate('qimen-lifetime', { ...input, prompt: { scope: 'natal' } });
@@ -42,8 +44,8 @@ test('保存后追问重算核验出生盘、阶段与证据，允许更换范�
 test('时区、真太阳时、农历及未知输入的公开校验', async () => {
   const local = await calculate('qimen-lifetime', { question: '问题', birth: { year: 2024, month: 5, day: 15, hour: 14, minute: 30, second: 0, timeZoneId: 'America/New_York', timeStandard: 'true-solar', longitude: -74 } });
   assert.match(local.prompt.text, /America\/New_York/);
-  assert.match(local.prompt.text, /真太阳时钟表/);
-  assert.match(local.prompt.text, /相对当地民用时间修正/);
+  assert.match(local.prompt.text, /真太阳时：/);
+  assert.match(local.prompt.text, /经度 -74°/);
   const lunar = await calculate('qimen-lifetime', { question: '问题', birth: { ...birth, month: 4, day: 21, calendar: 'lunar' } });
   assert.equal(lunar.data.basis.birthTimestamp, Date.parse('1990-05-15T06:30:00Z'));
   await assert.rejects(() => calculate('qimen-lifetime', { ...input, periodRange: { startDate: '2024-01-01', endDate: '2055-01-01' } }));

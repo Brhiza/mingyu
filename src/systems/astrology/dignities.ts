@@ -9,9 +9,11 @@ export { CLASSICAL_PLANETS, type ClassicalPlanet } from './constants';
 // Dorothean sect rulers, ordered by element: fire, earth, air, water.
 const TRIPLICITIES = dignitiesData.TRIPLICITIES as readonly (readonly ClassicalPlanet[])[];
 
-// Egyptian bounds, Tetrabiblos I.20. Each endpoint is exclusive.
-const EGYPTIAN_TERMS: readonly (readonly { planet: ClassicalPlanet; end: number }[])[] =
-  dignitiesData.EGYPTIAN_TERMS as readonly (readonly { planet: ClassicalPlanet; end: number }[])[];
+// Egyptian bounds, Tetrabiblos I.20, and Ptolemaic bounds, Tetrabiblos I.21. Each endpoint is exclusive.
+export type TermsMode = 'egyptian' | 'ptolemaic';
+type TermTable = readonly (readonly { planet: ClassicalPlanet; end: number }[])[];
+const EGYPTIAN_TERMS: TermTable = dignitiesData.EGYPTIAN_TERMS as TermTable;
+const PTOLEMAIC_TERMS: TermTable = dignitiesData.PTOLEMAIC_TERMS as TermTable;
 
 const FACE_SEQUENCE = ['mars', 'sun', 'venus', 'mercury', 'moon', 'saturn', 'jupiter'] as const;
 const weights = Object.freeze({ domicile: 5, exaltation: 4, triplicity: 3, term: 2, face: 1,
@@ -30,15 +32,16 @@ export const CLASSICAL_DIGNITY_SCORING = Object.freeze({
   almutenHourWeight: 6,
 } as const);
 
-export function classicalRulersAt(longitude: number, dayChart: boolean) {
+export function classicalRulersAt(longitude: number, dayChart: boolean, termsMode: TermsMode = 'egyptian') {
   const lon = normalizeDegrees(longitude);
   const sign = zodiacSignIndex(lon), opposite = (sign + 6) % 12;
   const degree = lon - sign * 30;
+  const terms = termsMode === 'ptolemaic' ? PTOLEMAIC_TERMS : EGYPTIAN_TERMS;
   return {
     domicile: DOMICILES[sign],
     exaltation: EXALTATIONS[sign],
     triplicity: TRIPLICITIES[sign % 4][dayChart ? 0 : 1],
-    term: EGYPTIAN_TERMS[sign].find(({ end }) => degree < end)!.planet,
+    term: terms[sign].find(({ end }) => degree < end)!.planet,
     face: FACE_SEQUENCE[Math.floor(lon / 10) % FACE_SEQUENCE.length],
     detriment: DOMICILES[opposite],
     fall: EXALTATIONS[opposite],
@@ -50,8 +53,13 @@ const debilities = ['detriment', 'fall'] as const;
 type DignityKind = keyof typeof weights;
 type PlanetPlacement = { id: ClassicalPlanet; longitude: number };
 
-export function scoreClassicalDignity(planet: ClassicalPlanet, longitude: number, dayChart: boolean) {
-  const rulers = classicalRulersAt(longitude, dayChart);
+export function scoreClassicalDignity(
+  planet: ClassicalPlanet,
+  longitude: number,
+  dayChart: boolean,
+  termsMode: TermsMode = 'egyptian',
+) {
+  const rulers = classicalRulersAt(longitude, dayChart, termsMode);
   const dignities = honors.filter((kind) => rulers[kind] === planet);
   const peregrine = dignities.length === 0;
   const kinds: DignityKind[] = [...dignities, ...debilities.filter((kind) => rulers[kind] === planet)];
@@ -89,11 +97,16 @@ export function calculateClassicalReceptions(
 type AlmutenPlaces = Record<'sun' | 'moon' | 'asc' | 'fortune' | 'syzygy', number>;
 type PlanetaryRulers = { dayRuler: string; ruler: string; dayNightBasis?: typeof PLANETARY_HOUR_DAY_NIGHT_BASIS };
 
-export function calculateAlmutenFiguris(places: AlmutenPlaces, dayChart: boolean, planetaryRulers: PlanetaryRulers | null) {
+export function calculateAlmutenFiguris(
+  places: AlmutenPlaces,
+  dayChart: boolean,
+  planetaryRulers: PlanetaryRulers | null,
+  termsMode: TermsMode = 'egyptian',
+) {
   // The five places vote with positive essential dignities. The sunrise-based
   // planetary day and hour add their respective Ibn Ezra-style weights.
   const votes = (Object.keys(places) as Array<keyof AlmutenPlaces>).map((id) => {
-    const longitude = places[id], rulers = classicalRulersAt(longitude, dayChart);
+    const longitude = places[id], rulers = classicalRulersAt(longitude, dayChart, termsMode);
     return { id, longitude, votes: honors.flatMap((kind) => {
       const planet = rulers[kind];
       return planet ? [{ planet, kind, points: weights[kind] }] : [];

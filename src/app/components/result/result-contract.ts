@@ -30,8 +30,10 @@ export interface ResultPageContext {
   partner?: PersonalCase;
   compatibilityRelationship?: SynastryRelationship;
   viewState?: ResultViewState;
+  recordId?: string;
   recordUpdatedAt?: string;
   question?: string;
+  autoStartAi?: boolean;
   initialPayload?: Record<string, unknown>;
   initialResult?: HistoryResultSnapshot;
 }

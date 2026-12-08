@@ -5,7 +5,7 @@ import { BoardMiniCardGrid, type MiniCardDescriptor } from '../shared/BoardShell
 import { asNumber, asRecord as rec, asString, strings, type UnknownRecord } from '../shared/types';
 
 export const PEOPLE = ['person1', 'person2'] as const;
-export const STACK = 'v2-result-board-stack grid min-w-0 gap-3';
+export const STACK = 'synastry-board-stack grid min-w-0 gap-4 max-[679px]:gap-2';
 export const str = (value: unknown, fallback = '') => asString(value) ?? fallback;
 export const names = (raw: { input?: unknown }) => PEOPLE.map((key, i) => str(rec(rec(raw.input)?.[key])?.name, i ? '命主二' : '命主一'));
 export const subtitle = (result: unknown) => strings(rec(rec(result)?.summary)?.lines).join(' · ') || undefined;

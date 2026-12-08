@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { ChunkErrorBoundary } from '../../WorkspaceSkeleton';
+import { ChunkErrorBoundary, WorkspaceSkeleton } from '../../WorkspaceSkeleton';
 import { getReactBoardRegistration } from './board-registry';
 import { resolveBoardPayload } from './types';
 
@@ -11,7 +11,7 @@ export interface VisualBoardProps {
   fallback?: React.ReactNode;
 }
 
-export function VisualBoard({ method, result, personName, className, fallback = null }: VisualBoardProps) {
+export function VisualBoard({ method, result, personName, className, fallback }: VisualBoardProps) {
   if (!result) return null;
   const { effectiveMethod, data, result: resolvedResult } = resolveBoardPayload(method, result);
   const reg = getReactBoardRegistration(effectiveMethod);
@@ -20,7 +20,7 @@ export function VisualBoard({ method, result, personName, className, fallback = 
   const BoardComponent = reg.component;
   const content = (
     <ChunkErrorBoundary resetKey={`board-${effectiveMethod}`}>
-      <React.Suspense fallback={fallback}>
+      <React.Suspense fallback={fallback ?? <WorkspaceSkeleton variant="studio" />}>
         <BoardComponent method={effectiveMethod} data={data} result={resolvedResult} personName={personName} />
       </React.Suspense>
     </ChunkErrorBoundary>

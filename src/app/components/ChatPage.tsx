@@ -50,7 +50,7 @@ export function ChatPage({ sessions, activeSession, onSelectSession, onDeleteSes
   );
 
   const renderSessionList = (onPicked?: () => void, noPadding = false) => (
-    <div className={cn('ws-scroll-fade-y ws-scroll-fade-sm ws-scrollbar-subtle flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain', !noPadding && 'p-2.5')}>
+    <div className={cn('ws-scroll-fade-y ws-scroll-fade-sm flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain', !noPadding && 'p-2.5')}>
       {sessions.map((item) => {
         const isActive = item.id === activeSession.id;
         return (

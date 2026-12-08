@@ -21,7 +21,7 @@ type Input = z.infer<typeof astrolabeIndependentInput>;
 export type AstrolabeFlow = NonNullable<Input['flow']>;
 type Flow = AstrolabeFlow;
 export const DEFAULT_FLOW_TECHNIQUES: readonly NonNullable<Flow['techniques']>[number][] = astrolabeFlowData.DEFAULT_FLOW_TECHNIQUES as readonly NonNullable<Flow['techniques']>[number][];
-export type Natal = { placements?: ReturnType<typeof westernChartAt>; basis: { julianDay: number; utcDateTime: string; houseSystem: HouseSystem; requestedHouseSystem?: HouseSystem; dayChart?: boolean }; points: Array<{ id: string; name: string; longitude: number }>; derived: Array<{ id: string; name: string; longitude: number }>; angles: Array<{ id: string; name: string; longitude: number }>; houses: Array<{ house: number; longitude: number }> };
+export type Natal = { placements?: ReturnType<typeof westernChartAt>; input?: { options?: { lotOfFortuneMode?: 'sect-reversed' | 'ptolemy-constant' } }; basis: { julianDay: number; utcDateTime: string; houseSystem: HouseSystem; requestedHouseSystem?: HouseSystem; dayChart?: boolean }; points: Array<{ id: string; name: string; longitude: number }>; derived: Array<{ id: string; name: string; longitude: number }>; angles: Array<{ id: string; name: string; longitude: number }>; houses: Array<{ house: number; longitude: number }> };
 const engine = embeddedEphemeris;
 const notes = astrolabeFlowData.limitations;
 const ids = astrolabeFlowData.ids;
@@ -283,7 +283,15 @@ export async function calculateAstrolabeFlow(flow: Flow, birth: Input['birth'], 
   const profection = technique('profection', () =>
     calculateAstroProfection(natalJd, referenceJd, birth.latitude, birth.longitude, 'tropical', engine, natal.placements, birth));
   const zodiacalReleasing = technique('zodiacal-releasing', () =>
-    calculateAstroZodiacalReleasing(natalJd, referenceJd, birth.latitude, birth.longitude, 'tropical', engine));
+    calculateAstroZodiacalReleasing(
+      natalJd,
+      referenceJd,
+      birth.latitude,
+      birth.longitude,
+      'tropical',
+      engine,
+      natal.input?.options?.lotOfFortuneMode ?? 'sect-reversed',
+    ));
   const astrocartographyReport = selected.includes('astrocartography')
     ? {
         status: 'calculated' as const,

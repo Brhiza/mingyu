@@ -280,9 +280,9 @@ export function formatPatternRelations(
   const chains = res.conflictChains.map(({ conflict, target, remedyNeeded, rescueStatus, evidence }) =>
     `「${conflict}」→ 病灶：${target}｜需药：${remedyNeeded}｜状态：${rescueStatus}（${evidence}）`);
   const details = kvLines([
-    ['格局协同与兼带关系', synergies.join('；') || '以单一主格清纯运作，未见显著兼格叠加。'],
+    ['格局协同与兼带关系', synergies.length ? synergies.join('；') : options?.compact ? undefined : '以单一主格清纯运作，未见显著兼格叠加。'],
     ['兼带外象与特格核验', specials.length ? `${specials.join('；')}。` : undefined],
-    ['破格因子与救应链', chains.join('；') || '原局未见显著破格交战链条，格局气机相对清顺。'],
+    ['破格因子与救应链', chains.length ? chains.join('；') : options?.compact ? undefined : '原局未见显著破格交战链条，格局气机相对清顺。'],
   ]);
   return [`主格定位：${res.primaryPattern}（来源：${res.primarySource}）`, `层级优先级：${res.layerPriority}`, ...details].join('\n');
 }

@@ -247,13 +247,12 @@ function buildPrompt(data: Result, question: string, options: Input['prompt'], n
   );
   const digestLines = buildMethodSituationDigest('jinkoujue', data, question);
   const user = [
-    '【传统依据】\n按地分、月将、贵神与五子元遁建立四位，依阴阳次第确定发用，再结合五动三动、月令与旬空辨析。',
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     lifeYearSection,
     formatDivinationTimeSection({ timestamp: data.timestamp, timeContext: data.timeContext, now }),
     `【起课与发用】\n${evidence.calculationFact.promptText}`,
     `【四位】\n${evidence.positions.map((item) => formatJinkoujuePositionPromptText({ ...item, name: item.position }, { includeElementBasis: false, omitNonVoid: true })).join('｜')}`,
-    `【四大空亡】\n${fourGreatVoid.source}，日柱${data.ganzhi.day}属${fourGreatVoid.xunHead}旬${fourGreatVoid.voidElement ? `${fourGreatVoid.voidElement}空` : '无四大空亡'}。四位核对 ${fourGreatVoid.positions.map((pos) => `${pos.name}${pos.element}${pos.isVoid ? '（空）' : ''}`).join('、')}，发用位${fourGreatVoid.usePositionIsVoid ? '落四大空亡' : '未落四大空亡'}。日旬空 ${data.xunKong.join('、')}。`,
+    `【四大空亡】\n${fourGreatVoid.voidElement ? `${fourGreatVoid.source}，日柱${data.ganzhi.day}属${fourGreatVoid.xunHead}旬${fourGreatVoid.voidElement}空。四位核对 ${fourGreatVoid.positions.map((pos) => `${pos.name}${pos.element}${pos.isVoid ? '（空）' : ''}`).join('、')}，发用位${fourGreatVoid.usePositionIsVoid ? '落四大空亡' : '未落四大空亡'}。` : `${fourGreatVoid.source}，日柱${data.ganzhi.day}属${fourGreatVoid.xunHead}旬（无四大空亡）。`}日旬空 ${data.xunKong.join('、')}。`,
     `【四位关系】\n生克：${evidence.relations.map((item) => item.promptText).join('；')}\n${buildJinkoujueExtendedNotes(data)}`,
     `【四位生克与主客制衡关系】\n${analyzeJinkoujueRelations(data, fourGreatVoid).text}`,
     `【五动三动】\n${evidence.movementFacts.map((item) => item.promptText).join('；') || '未触发已列五动或三动。'}`,
@@ -264,7 +263,7 @@ function buildPrompt(data: Result, question: string, options: Input['prompt'], n
     schoolText,
     classics,
     classicExcerpts,
-    `【任务】\n围绕问题复核四位、阴阳发用和五动三动，结合生克、月令与空亡说明支持、反证及成立条件。${selection ? `\n${selection.task}` : ''}\n盘面关系与动名是传统取象，不单凭一项推断必然结果或唯一日期。`,
+    selection?.task ? `【任务】\n${selection.task}` : '',
     includeQuestion ? formatPromptQuestion(question) : '',
   ].filter(Boolean).join('\n\n');
   return { text: user };

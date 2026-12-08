@@ -359,15 +359,19 @@ function render(result: Calculation, question: string, options?: Input['prompt']
         { showEmptyNote: true },
       )
     : '';
-  const stripSubNoise = (raw: string, stripRelations: boolean, stripPatternEvidence = false) => {
+  const stripSubNoise = (raw: string, stripRelations: boolean, stripPatternEvidence = false, stripHousingDupes = false) => {
     const omittedHeaders = new Set(['【任务与限制】', '【限制与任务】', '【问题】', '【局势要点】']);
     if (stripRelations) omittedHeaders.add('【方位格局与理气制衡关系】');
     if (stripPatternEvidence) omittedHeaders.add('【格局证据】');
+    if (stripHousingDupes) {
+      omittedHeaders.add('【命宅逐方对照】');
+      if (directionInput) omittedHeaders.add('【住宅测量】');
+    }
     return renderPromptBlocks(parsePromptBlocks(raw).filter((block) => !omittedHeaders.has(block.header)));
   };
   const hasBothLayers = Boolean(bazhaiResult && xuanResult);
   const bazhaiSection = bazhaiResult
-    ? stripSubNoise(bazhaiResult.prompt.text, hasBothLayers)
+    ? stripSubNoise(bazhaiResult.prompt.text, hasBothLayers, false, hasBothLayers)
     : `【八宅宅卦】\n${palaceText.join('\n') || '缺少住宅坐向，未计算宅卦。'}\n未提供居住人命卦，不计算命宅适配。`;
   const xuanSection = xuanResult
     ? stripSubNoise(xuanResult.prompt.text, hasBothLayers, true)
@@ -392,7 +396,6 @@ function render(result: Calculation, question: string, options?: Input['prompt']
     ? { ...data, advice: ['宅运随坐山或运期候选分别核对，见勘察建议。'] }
     : data, question);
   const text = [
-    '【阳宅风水】\n八宅与玄空分开计算，仅按相同坐山连接；多个候选须分别分析。',
     digest.length ? `【局势要点】\n${digest.join('\n')}` : '',
     directionInput,
     bazhaiSection,
@@ -404,7 +407,6 @@ function render(result: Calculation, question: string, options?: Input['prompt']
     `【勘察建议】\n${data.advice.map((item, index) => `${index + 1}. ${item}`).join('\n')}`,
     schools,
     classics,
-    `【限制与任务】\n${data.limitations.join('\n')} 结合问题和实际布局分别解释两套资料，不将一套判断直接替换为另一套。`,
     `【问题】\n${question}`,
   ].filter(Boolean).join('\n\n');
   return { text };

@@ -130,11 +130,24 @@ export function renderMarkdownContent(container: HTMLElement | DocumentFragment,
   }
 }
 
-const SUBHEADING_RE = /^【[^】]+】$/;
+const CIRCLED_SUBHEADING_RE = /^(?:\*\*|__)?[①②③④⑤⑥⑦⑧⑨⑩]\s*[^。！？?!；;]{1,28}(?:\*\*|__)?$/;
+const BOLD_INDEXED_SUBHEADING_RE = /^(?:\*\*|__)(?:[一二三四五六七八九十]+[、.．]|第[一二三四五六七八九十\d]+[部分节章点]|\d+[、.．])\s*[^。！？?!；;]{1,28}(?:\*\*|__)$/;
+const CN_INDEXED_SUBHEADING_RE = /^[一二三四五六七八九十]+[、.．]\s*[^。！？?!；;：:]{2,20}$/;
+
+function isReportSubheadingLine(trimmed: string): boolean {
+  return (
+    /^【[^】]{1,28}】$/.test(trimmed) ||
+    CIRCLED_SUBHEADING_RE.test(trimmed) ||
+    BOLD_INDEXED_SUBHEADING_RE.test(trimmed) ||
+    CN_INDEXED_SUBHEADING_RE.test(trimmed)
+  );
+}
+
 const blockPatterns = [FENCE_RE, HEADING_RE, HR_RE, BLOCKQUOTE_RE, UNORDERED_LIST_RE, ORDERED_LIST_RE];
 const startsTable = (line: string, next?: string) => line.includes('|') && next !== undefined && isTableSeparator(next);
 function isBlockStarter(line: string, next?: string): boolean {
-  return !line.trim() || SUBHEADING_RE.test(line.trim()) || blockPatterns.some((pattern) => pattern.test(line)) || startsTable(line, next);
+  const trimmed = line.trim();
+  return !trimmed || isReportSubheadingLine(trimmed) || blockPatterns.some((pattern) => pattern.test(line)) || startsTable(line, next);
 }
 
 type ListItem = { indent: number; ordered: boolean; lines: string[] };
@@ -190,7 +203,7 @@ function renderMarkdownBlocks(container: { append(node: Node): void }, markdown:
     } else if (HR_RE.test(trimmed)) {
       container.append(budget.element('hr'));
       index++;
-    } else if (heading || SUBHEADING_RE.test(trimmed)) {
+    } else if (heading || isReportSubheadingLine(trimmed)) {
       const node = heading ? budget.inline(headings[Math.min(heading[1].length, 4) - 1], heading[2])
         : budget.inline('p', trimmed);
       if (!heading) node.className = 'report-subheading';

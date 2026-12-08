@@ -45,7 +45,12 @@ function buildPrompt(result: Result, question: string, options: Input['prompt'],
   const movementFactor = { 土: '甲己化土', 金: '乙庚化金', 水: '丙辛化水', 木: '丁壬化木', 火: '戊癸化火' }[result.annualMovement.element];
   const classicExcerpts = options?.includeClassics
     ? formatClassicExcerpts(
-        selectWuyunClassics([movementFactor, `${result.sitian.name}司天`, `${result.zaiquan.name}在泉`]),
+        selectWuyunClassics([
+          movementFactor,
+          `${result.sitian.name}司天`,
+          `${result.zaiquan.name}在泉`,
+          ...(result.pathomechanism.pingQiConditions.length ? ['五运平气'] : []),
+        ]),
         '典籍片段',
         { showEmptyNote: true },
       )
@@ -55,18 +60,16 @@ function buildPrompt(result: Result, question: string, options: Input['prompt'],
   const yearSwitchHint = result.input.year !== undefined
     ? `若所问事项发生在该公历年（${result.input.year}年）大寒节令（约1月20日）之前，仍属上一干支年度（${prevYearLabel}运气盘）之终之气，不可误用次年岁运。`
     : '五运六气年度以大寒节令为界，不按公历元旦或正月初一换年。';
+  const divergenceNotes = result.limitations.filter((line) => /太少不同|直替法/u.test(line));
   const user = [
-    `【传统依据】\n按年干支定岁运、司天在泉及五步主客运、六步主客气；区分传统交司日期与现代节气参考时刻。${yearSwitchHint}`,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【时间】\n提示词时间：${now}。`,
-    `【年度运气资料】\n${formatWuyunLiuqiFacts(result)}`,
-    `【适用边界】\n${result.limitations.join('\n')}`,
+    `【年度运气资料】\n${formatWuyunLiuqiFacts(result)}\n${yearSwitchHint}${divergenceNotes.length ? `\n${divergenceNotes.join('\n')}` : ''}`,
     selection ? `【解读选择】\n${selection.section}` : '',
     formatSchoolAlgorithmSection(evaluateWuyunSchoolAlgorithms(result, options?.schools)),
     schoolText,
     classics,
     classicExcerpts,
-    `【任务】\n结合所问事项说明岁运、司天在泉与各阶段主客关系，标明传统口径、交司条件与适用边界。${selection ? `\n${selection.task}` : ''}\n年度传统模型不能推断个人诊断、疾病风险或治疗方案；病候与治则材料仅作传统文献背景。`,
+    selection?.task ? `【任务】\n${selection.task}` : '',
     `【问题】\n${question}`,
   ].filter(Boolean).join('\n\n');
   return { text: user };

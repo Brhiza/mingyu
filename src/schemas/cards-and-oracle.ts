@@ -125,6 +125,7 @@ export const runesInput = z.object({
     spread: z.enum(['single', 'three', 'five', 'nine']).optional().describe('牌阵：single（单符指引）/ three（三符阵，默认）/ five（五符十字）/ nine（九符全局网）。'),
     threeMode: z.enum(['time', 'situation']).optional().describe('三符阵视角：time（过去-现在-未来，默认）或 situation（处境-阻碍-行动）。'),
     allowReversed: z.boolean().optional().describe('是否启用正逆位：默认 true（9 枚几何对称符文始终强制为正向，禁止逆位）。'),
+    orientationMode: z.enum(['modern-reversal', 'historical-upright']).optional().describe('正逆位流派口径：modern-reversal 为现代正逆位占法（默认，仅9枚对称符强制正位），historical-upright 为历史古占纯正位口径（全24符禁用逆位）。'),
     manualRunes: z.array(z.object({
       id: z.string().trim().min(1).max(30),
       reversed: z.boolean().optional(),

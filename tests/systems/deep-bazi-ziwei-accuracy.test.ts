@@ -395,7 +395,7 @@ test('P1 #16, #17, #18 & P2 #28, #29 & #98 #6/#13: bazi-ziwei / minglu / qimen-l
     question: '看综合运势',
     currentTime: '2026-06-15T04:00:00.000Z',
   });
-  assert.equal(ml.prompt.text.split('同瞬岁运2026-06-15T04:00:00.000Z：').length - 1, 1);
+  assert.equal(ml.prompt.text.split('同瞬岁运 北京时间 2026-06-15 12:00:00：').length - 1, 1);
 
   // #98 #6: minglu unknown-time -> hasTiming: false; timingMode='natal' preserved across saved reprompt
   const mlUnk = await minglu({

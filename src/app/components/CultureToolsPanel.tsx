@@ -24,7 +24,7 @@ export interface CultureToolsPanelProps {
 }
 
 function Field({ label, wide, children }: { label: string; wide?: boolean; children: ReactNode }) {
-  return <label className={cn('culture-tools-field grid min-w-0 gap-1.5 text-sm font-semibold text-content-secondary', wide && 'col-span-full')}>
+  return <label className={cn('culture-tools-field grid min-w-0 gap-1.5 text-xs font-semibold text-content-secondary', wide && 'col-span-full')}>
     <span>{label}</span>{children}
   </label>;
 }
@@ -114,9 +114,9 @@ export default function CultureToolsPanel({
         {!hideHeader && <header className="workspace-ui-page-header"><div><h1>择吉字理 · {tab.label}</h1></div></header>}
         <div className="culture-tools-workspace grid items-start gap-4 min-[680px]:grid-cols-[minmax(236px,1fr)_2fr] lg:grid-cols-[minmax(270px,340px)_1fr]">
           <section className="workspace-ui-form-surface culture-tools-input-panel grid min-w-0 gap-4 max-[679px]:border-0 max-[679px]:bg-transparent max-[679px]:px-0">
-            <header className="culture-tools-section-heading mb-2 text-lg font-bold text-foreground"><h2>{tab.title}</h2></header>
+            <header className="culture-tools-section-heading mb-1 text-[15px] font-bold text-foreground"><h2 className="m-0 text-[15px] font-bold">{tab.title}</h2></header>
             {fields[activeTab]}
-            <Button variant={null} size={null} type="button" className="culture-tools-primary" onClick={() => void executeAndRenderCard()}>
+            <Button variant="primary" size="md" type="button" onClick={() => void executeAndRenderCard()}>
               {activeTab === 'character-query' && hanziMode === 'search' ? '筛选汉字' : tab.action}
             </Button>
           </section>

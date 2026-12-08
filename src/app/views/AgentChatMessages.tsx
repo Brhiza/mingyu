@@ -5,6 +5,7 @@ import type { AgentChatSession, AgentToolTrace } from '../../web/web-agent';
 import { Button } from '../../components/ui/index';
 import { cn } from '../../lib/utils';
 import { AgentMarkdown } from '../components/AgentMarkdown';
+import { AiReportMessageBody } from '../components/shared/AiReadingBlocks';
 import { AgentMiniBoard } from '../components/AgentMiniBoard';
 
 function ToolTraceCard({
@@ -158,7 +159,7 @@ export function AgentChatMessages({
           if (isUser) {
             return (
               <div key={msg.id} className="flex justify-end">
-                <div className="max-w-[82%] rounded-2xl bg-[var(--state-selected-surface)] px-4 py-2.5 text-[14px] leading-relaxed text-[var(--text-strong)] shadow-[0_1px_4px_rgba(32,24,16,0.03)]">
+                <div className="max-w-[82%] rounded-2xl bg-[var(--state-selected-surface)] px-4 py-2.5 text-[14px] leading-relaxed text-[var(--text-strong)] shadow-(--shadow-sm)">
                   <p className="m-0 whitespace-pre-wrap">{msg.content}</p>
                 </div>
               </div>
@@ -168,8 +169,14 @@ export function AgentChatMessages({
           const canCopy = Boolean(msg.content && msg.status !== 'streaming');
           const copied = copiedMsgId === msg.id;
           const CopyIcon = copied ? Check : Copy;
+          const isReport = Boolean(
+            msg.content &&
+            (msg.content.length >= 120 ||
+              (msg.toolTraces && msg.toolTraces.length > 0) ||
+              /(?:^|\n)\s*(?:#{1,3}\s|[①②③④⑤]|【[^】]+】)/.test(msg.content)),
+          );
           return (
-            <article key={msg.id} className="flex w-full min-w-0 flex-col gap-2">
+            <article key={msg.id} className={cn('flex w-full min-w-0 flex-col gap-2', isReport && 'ai-report-article')}>
               {msg.toolTraces && msg.toolTraces.length > 0 ? (
                 <div className="grid gap-1.5">
                   {msg.toolTraces.map((trace) => (
@@ -196,12 +203,17 @@ export function AgentChatMessages({
                 </details>
               ) : null}
 
-              {msg.content ? msg.status === 'streaming' ? (
-                <p className="m-0 whitespace-pre-wrap break-words text-[14px] leading-relaxed">{msg.content}</p>
+              {msg.content ? isReport ? (
+                <AiReportMessageBody
+                  content={msg.content}
+                  streaming={msg.status === 'streaming'}
+                  className="!max-h-none !border-0 !bg-transparent !p-0"
+                />
               ) : (
                 <AgentMarkdown
                   content={msg.content}
-                  className="!max-h-none !border-0 !bg-transparent !p-0 text-[14px] leading-relaxed"
+                  streaming={msg.status === 'streaming'}
+                  className="!max-h-none !border-0 !bg-transparent !p-0"
                 />
               ) : msg.status === 'streaming' ? (
                 <div className="flex items-center gap-2 py-1 text-xs text-[var(--text-muted)]">

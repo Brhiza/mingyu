@@ -94,7 +94,7 @@ export function ResultHecanConfigBar({ person, selected, onChange, data, loading
             ))}
           </div>
           <div className="wb-detail-actions-bar">
-            <Button type="button" variant="secondary" size="sm" onClick={() => setOpen(true)}>八字×紫微结构化互证详析</Button>
+            <Button type="button" variant="secondary" size="sm" onClick={() => setOpen(true)}>互证详析</Button>
           </div>
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogContent className="max-w-[800px]">

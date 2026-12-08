@@ -19,7 +19,7 @@ export const DrawerContent = React.forwardRef<
     <div
       aria-hidden="true"
       data-dialog-layer="drawer"
-      className="ws-fade-in fixed inset-0 z-[1490] bg-scrim/70 backdrop-blur-[1px]"
+      className="ws-fade-in fixed inset-0 z-[1490] bg-scrim backdrop-blur-[3px]"
     />
     <DialogPrimitive.Content
       ref={ref}
@@ -105,5 +105,5 @@ export function PanelTitle({
 }
 
 export function DrawerBody({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('ws-scroll-fade-y ws-scroll-fade-sm ws-scrollbar-subtle min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3', className)} {...props} />;
+  return <div className={cn('ws-scroll-fade-y ws-scroll-fade-sm min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3', className)} {...props} />;
 }

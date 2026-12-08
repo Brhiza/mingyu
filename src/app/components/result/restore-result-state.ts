@@ -1,4 +1,6 @@
 import { loadGlobalRules } from '../../../web/web-settings';
+import { isBuiltinWebAiActive } from '../../../web/web-ai';
+import { resolveInitialPromptTier } from '../../../prompt/prompt-tiers';
 import { isSynastryRelationship } from '../../../systems/focus-presets';
 import { parseQuestionContext } from '../../../systems/question-context';
 import { getActiveCaseId, getPersonalCaseById } from '../../../web/workspace/cases-store';
@@ -31,8 +33,7 @@ export function hydrateResultState(state: ResultState, ctx: ResultPublicationCon
     (initialData?.kind === 'multi-compat' || storedView === 'overview');
   const restoredOverview = isOverviewSnapshot && typeof ctx.initialResult?.prompt?.text === 'string'
     ? restoreMultiCompatData(initialData, ctx.person, ctx.partner) : undefined;
-  state.compatViewMode = !isOverviewSnapshot && ctx.mode === 'compatibility' &&
-    (storedView === 'single' || ctx.initialResult) ? 'single' : 'overview';
+  state.compatViewMode = isOverviewSnapshot ? 'overview' : 'single';
   if (ctx.mode === 'compatibility') {
     const savedSystems = restoredOverview?.selectedSystems ?? view?.selectedCompatSystems ??
       ctx.initialPayload?.selectedSystems ?? (isOverviewSnapshot ? initialData?.selectedSystems : undefined);
@@ -58,10 +59,12 @@ export function hydrateResultState(state: ResultState, ctx: ResultPublicationCon
   const prompt = ctx.initialPayload?.prompt as { includeClassics?: unknown } | undefined;
   const rules = loadGlobalRules().prompt;
   const explicitClassics = typeof prompt?.includeClassics === 'boolean' ? prompt.includeClassics : undefined;
-  const tier = explicitClassics === undefined ? rules.defaultTier : explicitClassics ? 'deep' : 'standard';
   state.selectedTimingMode = rules.timingMode;
   state.includeClassics = explicitClassics ?? rules.includeClassics;
-  state.promptDensityTier = tier === 'deep' && !supportsUiClassicsTier(ctx.activeMethod) ? 'standard' : tier;
+  const supportsClassics = supportsUiClassicsTier(ctx.activeMethod);
+  state.promptDensityTier = explicitClassics === undefined
+    ? resolveInitialPromptTier(rules, supportsClassics, isBuiltinWebAiActive())
+    : explicitClassics && supportsClassics ? 'deep' : 'standard';
 
   const originalQuestion = ctx.initialPayload?.question;
   const raw = ctx.question?.trim() || (typeof originalQuestion === 'string' ? originalQuestion.trim() : '');

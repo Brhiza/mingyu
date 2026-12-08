@@ -1,5 +1,7 @@
 import { BUILTIN_CHAT_MAX_RAW_MESSAGES, BUILTIN_CHAT_REQUEST_BYTES, BuiltinChatSizeError, fitBuiltinChatMessages, type AiMessage } from '../ai';
 import { DomainError } from '../core/domain-error-base';
+import { isJsonObject } from '../lib/ai-completion';
+import { readStreamWithLimit } from '../lib/limited-stream';
 
 export interface BuiltinAiEnvironment {
   AI_BUILTIN_ENABLED?: string;
@@ -10,7 +12,10 @@ export interface BuiltinAiEnvironment {
   AI_BASE_URL?: string;
   AI_API_TYPE?: string;
   AI_MODEL?: string;
+  AI_FALLBACK_MODEL?: string;
+  AI_STREAM_MODE?: string;
   AI_MAX_TOKENS?: string;
+  AI_TEMPERATURE?: string;
   AI_SYSTEM_PROMPT?: string;
   AI_TRUSTED_ORIGINS?: string;
 }
@@ -18,6 +23,44 @@ export interface BuiltinAiEnvironment {
 const MAX_AI_STREAM_BYTES = 2 * 1024 * 1024;
 const DEFAULT_AI_MAX_TOKENS = 4096;
 const AI_MAX_TOKENS_HARD_LIMIT = 32_768;
+const DEFAULT_SMALL_MODEL_TEMPERATURE = 0.35;
+const TOTAL_AI_DEADLINE_MS = 90_000;
+const PRIMARY_ATTEMPT_TIMEOUT_MS = 40_000;
+const PRIMARY_NONSTREAM_TIMEOUT_MS = 28_000;
+
+type BuiltinStreamMode = 'stream' | 'fallback-stream' | 'non-stream';
+
+function resolveBuiltinModels(env: BuiltinAiEnvironment): string[] {
+  const primary = env.AI_MODEL?.trim() || 'deepseek-flash';
+  const fallbacks = (env.AI_FALLBACK_MODEL ?? '')
+    .split(',')
+    .map((model) => model.trim())
+    .filter(Boolean);
+  const seen = new Set<string>([primary]);
+  const candidates = [primary];
+  for (const fallback of fallbacks) {
+    if (seen.has(fallback)) continue;
+    seen.add(fallback);
+    candidates.push(fallback);
+  }
+  return candidates;
+}
+
+function resolveBuiltinStreamMode(configured: string | undefined): BuiltinStreamMode {
+  const trimmed = configured?.trim().toLowerCase();
+  if (!trimmed) return 'stream';
+  if (trimmed === 'stream' || trimmed === 'fallback-stream' || trimmed === 'non-stream') return trimmed;
+  throw new DomainError('INTERNAL_ERROR', 'AI_STREAM_MODE 配置无效，仅支持 stream、fallback-stream 或 non-stream。');
+}
+
+function hasValidJsonCompletion(payload: unknown): payload is Record<string, unknown> {
+  if (!isJsonObject(payload) || payload.error) return false;
+  const choices = payload.choices;
+  if (!Array.isArray(choices) || choices.length === 0) return false;
+  const first = choices[0];
+  if (!isJsonObject(first) || !isJsonObject(first.message)) return false;
+  return typeof first.message.content === 'string' && first.message.content.trim().length > 0;
+}
 
 function normalizeTrustedAiOrigin(pattern: string): string | undefined {
   if (pattern === '*' || pattern === 'null') return pattern;
@@ -107,6 +150,27 @@ function builtinMaxTokens(requested: unknown, configured: string | undefined): n
     throw new DomainError('INPUT_VALIDATION_ERROR', 'max_tokens 须为正整数。', { path: 'max_tokens' });
   }
   return Math.min(requested, limit);
+}
+
+function builtinTemperature(configured: string | undefined, model: string): number | undefined {
+  const trimmed = configured?.trim();
+  if (!trimmed) return /(?:flash-lite|gemma)/i.test(model) ? DEFAULT_SMALL_MODEL_TEMPERATURE : undefined;
+  if (/^(?:off|default)$/i.test(trimmed)) return undefined;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 2) {
+    throw new DomainError('INTERNAL_ERROR', 'AI_TEMPERATURE 配置无效，请填写 0 到 2 之间的数值。');
+  }
+  return parsed;
+}
+
+function mergeLeadingSystemMessages(messages: readonly AiMessage[]): AiMessage[] {
+  let split = 0;
+  while (messages[split]?.role === 'system') split++;
+  if (split <= 1) return [...messages];
+  return [
+    { role: 'system', content: messages.slice(0, split).map((message) => message.content).join('\n\n') },
+    ...messages.slice(split),
+  ];
 }
 
 function proxyEventStream(body: ReadableStream<Uint8Array>, signal: AbortSignal): ReadableStream<Uint8Array> {
@@ -244,6 +308,7 @@ export async function handleBuiltinAi(
 ): Promise<Response> {
   if (statusOnly) {
     const { configured, error } = builtinAiAvailability(request, env, tokenValidated);
+    const [, ...fallbackModels] = resolveBuiltinModels(env);
     return json({
       builtinEnabled: configured,
       configured,
@@ -251,6 +316,7 @@ export async function handleBuiltinAi(
       ...(configured && tokenValidated ? { tokenRequired: true } : {}),
       ...(error ? { reason: error.message } : {}),
       ...(configured && env.AI_MODEL?.trim() ? { model: env.AI_MODEL.trim() } : {}),
+      ...(configured && fallbackModels.length > 0 ? { fallbackModel: fallbackModels[0] } : {}),
     }, 200, { vary: 'Origin, Sec-Fetch-Site' });
   }
   const { error, upstreamUrl } = builtinAiAvailability(request, env, tokenValidated);
@@ -277,37 +343,124 @@ export async function handleBuiltinAi(
       return respondError(new DomainError('INPUT_VALIDATION_ERROR', '对话消息不能为空。'));
     }
     const maxTokens = builtinMaxTokens(body.max_tokens, env.AI_MAX_TOKENS);
-    const model = env.AI_MODEL?.trim() || 'deepseek-flash';
+    const candidates = resolveBuiltinModels(env);
+    const streamMode = resolveBuiltinStreamMode(env.AI_STREAM_MODE);
+    // Validate AI_TEMPERATURE up front so invalid configuration returns 500 immediately.
+    builtinTemperature(env.AI_TEMPERATURE, candidates[0]);
     const systemPrefix = env.AI_SYSTEM_PROMPT?.trim();
     const outboundMessages = fitBuiltinChatMessages(
-      systemPrefix ? [{ role: 'system', content: systemPrefix }, ...messages] : messages,
+      mergeLeadingSystemMessages(systemPrefix ? [{ role: 'system', content: systemPrefix }, ...messages] : messages),
       BUILTIN_CHAT_REQUEST_BYTES,
     );
 
-    const deadline = AbortSignal.timeout(90_000);
-    const signal = AbortSignal.any([request.signal, deadline]);
-    try {
-      const upstream = await fetch(upstreamUrl, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${env.AI_API_KEY!.trim()}`,
-        },
-        body: JSON.stringify({ model, messages: outboundMessages, stream: true, max_tokens: maxTokens }),
-        redirect: 'manual',
-        signal,
-      });
-      const contentType = upstream.headers.get('content-type');
-      if (!upstream.ok || !upstream.body || contentType?.split(';')[0].trim().toLowerCase() !== 'text/event-stream') {
-        void upstream.body?.cancel().catch(() => undefined);
-        return respondError(new DomainError('UPSTREAM_ERROR', '内置 AI 上游未返回有效的 SSE 流。'));
+    const deadlineAt = Date.now() + TOTAL_AI_DEADLINE_MS;
+    const deadline = AbortSignal.timeout(TOTAL_AI_DEADLINE_MS);
+    const overallSignal = AbortSignal.any([request.signal, deadline]);
+    let lastError: DomainError | undefined;
+
+    for (let index = 0; index < candidates.length; index++) {
+      if (request.signal.aborted) {
+        return respondError(new DomainError('UPSTREAM_ERROR', '内置 AI 上游连接失败。'));
       }
-      return new Response(proxyEventStream(upstream.body, signal), { headers: { 'content-type': contentType! } });
-    } catch {
-      return respondError(deadline.aborted
-        ? new DomainError('UPSTREAM_TIMEOUT', '内置 AI 上游请求超时。')
-        : new DomainError('UPSTREAM_ERROR', '内置 AI 上游连接失败。'));
+      const remainingMs = deadlineAt - Date.now();
+      if (deadline.aborted || remainingMs <= 0) break;
+
+      const candidateModel = candidates[index];
+      const hasNext = index < candidates.length - 1;
+      const useStream = streamMode === 'stream' || (streamMode === 'fallback-stream' && !hasNext);
+      const attemptTimeoutMs = useStream ? PRIMARY_ATTEMPT_TIMEOUT_MS : PRIMARY_NONSTREAM_TIMEOUT_MS;
+      const attemptController = hasNext ? new AbortController() : undefined;
+      const attemptTimer = attemptController
+        ? setTimeout(
+            () => attemptController.abort(new DOMException('attempt timed out', 'TimeoutError')),
+            Math.min(remainingMs, attemptTimeoutMs),
+          )
+        : undefined;
+      const attemptSignal = attemptController
+        ? AbortSignal.any([overallSignal, attemptController.signal])
+        : overallSignal;
+      const temperature = builtinTemperature(env.AI_TEMPERATURE, candidateModel);
+
+      try {
+        let upstream: Response;
+        try {
+          upstream = await fetch(upstreamUrl, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              authorization: `Bearer ${env.AI_API_KEY!.trim()}`,
+            },
+            body: JSON.stringify({
+              model: candidateModel,
+              messages: outboundMessages,
+              stream: useStream,
+              max_tokens: maxTokens,
+              ...(temperature !== undefined ? { temperature } : {}),
+            }),
+            redirect: 'manual',
+            signal: attemptSignal,
+          });
+          if (useStream && attemptTimer !== undefined) {
+            // Clear the pre-header attempt timer once fetch settles so healthy SSE streams are not killed mid-stream.
+            clearTimeout(attemptTimer);
+          }
+          const contentType = upstream.headers.get('content-type');
+          const mime = contentType?.split(';')[0].trim().toLowerCase();
+          if (useStream) {
+            if (upstream.ok && upstream.body && mime === 'text/event-stream') {
+              return new Response(proxyEventStream(upstream.body, overallSignal), { headers: { 'content-type': contentType! } });
+            }
+            void upstream.body?.cancel().catch(() => undefined);
+            lastError = new DomainError('UPSTREAM_ERROR', '内置 AI 上游未返回有效的 SSE 流。');
+          } else {
+            if (upstream.ok && upstream.body && mime?.includes('json')) {
+              const bytes = await readStreamWithLimit(
+                upstream.body,
+                MAX_AI_STREAM_BYTES,
+                () => new DomainError('UPSTREAM_ERROR', '内置 AI 上游响应超过 2 MiB 限制。'),
+                attemptSignal,
+              );
+              let parsed: unknown;
+              try {
+                parsed = JSON.parse(new TextDecoder().decode(bytes));
+              } catch {
+                parsed = undefined;
+              }
+              if (hasValidJsonCompletion(parsed)) {
+                return json(parsed, 200);
+              }
+            } else {
+              void upstream.body?.cancel().catch(() => undefined);
+            }
+            lastError = new DomainError('UPSTREAM_ERROR', '内置 AI 上游未返回有效的完成响应。');
+          }
+        } finally {
+          if (attemptTimer !== undefined) clearTimeout(attemptTimer);
+        }
+        if (!hasNext || request.signal.aborted || deadline.aborted || upstream.status === 401 || upstream.status === 403) {
+          return respondError(lastError);
+        }
+      } catch {
+        if (request.signal.aborted) {
+          return respondError(new DomainError('UPSTREAM_ERROR', '内置 AI 上游连接失败。'));
+        }
+        if (deadline.aborted) {
+          return respondError(new DomainError('UPSTREAM_TIMEOUT', '内置 AI 上游请求超时。'));
+        }
+        lastError = attemptController?.signal.aborted
+          ? new DomainError('UPSTREAM_TIMEOUT', '内置 AI 上游请求超时。')
+          : new DomainError('UPSTREAM_ERROR', '内置 AI 上游连接失败。');
+        if (!hasNext) {
+          return respondError(lastError);
+        }
+      }
     }
+
+    return respondError(
+      deadline.aborted
+        ? new DomainError('UPSTREAM_TIMEOUT', '内置 AI 上游请求超时。')
+        : lastError ?? new DomainError('UPSTREAM_TIMEOUT', '内置 AI 上游请求超时。'),
+    );
   } catch (error) {
     return respondError(error);
   }

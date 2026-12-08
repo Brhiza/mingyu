@@ -4,6 +4,7 @@ import type { z } from 'zod';
 import type { almanacInput } from '../schemas/index';
 import type { RuntimeContext } from '../core/runtime-context';
 import { formatSections, indexBy, fillTemplate } from './shared/declarative';
+import { formatPromptInstant } from './shared/fixed-offset-time';
 
 import { DomainError, inputError } from '../core/domain-error-base';
 import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
@@ -165,9 +166,11 @@ function render(data: Data, question: string, options: Input['prompt']) {
     limitations: data.limitations.filter((note) =>
       !data.days.some((day) => day.lunarDateWarning === note) || selected.some((day) => day.lunarDateWarning === note)),
   } : data;
-  const formatMoonPhase = (phase: Data['days'][number]['moonPhase']) => phase
-    ? `\n北京时间正午月相背景：${phase.eightPhaseName}（${phase.waxing ? '盈' : '亏'}），月相角${phase.phaseAngleDegrees.toFixed(2)}°，几何照明${(phase.illuminationFraction * 100).toFixed(1)}%；前一四正${phase.previous.name} UTC ${phase.previous.utcDateTime}，${phase.current ? `当前四正${phase.current.name} UTC ${phase.current.utcDateTime}，` : ''}下一四正${phase.next.name} UTC ${phase.next.utcDateTime}。`
-    : '';
+  const formatMoonPhase = (phase: Data['days'][number]['moonPhase']) => {
+    if (!phase) return '';
+    const fmt = (utc: string) => formatPromptInstant(utc, { timezone: 8 });
+    return `\n北京时间正午月相背景：${phase.eightPhaseName}（${phase.waxing ? '盈' : '亏'}），月相角${phase.phaseAngleDegrees.toFixed(2)}°，几何照明${(phase.illuminationFraction * 100).toFixed(1)}%；前一四正${phase.previous.name} ${fmt(phase.previous.utcDateTime)}，${phase.current ? `当前四正${phase.current.name} ${fmt(phase.current.utcDateTime)}，` : ''}下一四正${phase.next.name} ${fmt(phase.next.utcDateTime)}。`;
+  };
   const mode = options?.detailMode ?? (selected.length > 7 ? 'compact' : 'full');
   const hourMatchText = (fact: Data['days'][number]['hours'][number]['match']) => {
     const parts = [
@@ -250,9 +253,11 @@ function render(data: Data, question: string, options: Input['prompt']) {
     weekend: reference.weekendPreferences[data.preferences.weekendPreference],
     time: data.preferences.timePreferences.map((value) => reference.timePreferences[value]).join('、') || '不限',
   });
+  const calendarWarnings = view.limitations.filter((line) => /香港天文台|历表|相差一天/u.test(line));
   const text = formatSections([
     { title: '黄历择日基础资料', lines: [basis] },
     { title: '局势要点', lines: buildMethodSituationDigest('almanac', view, question) },
+    { title: '历法差异', lines: calendarWarnings },
     { title: '综合择日分级与吉时推荐', lines: recommendationLines },
     { title: '简版说明', lines: [mode === 'compact' && fillTemplate(reference.compact, {
       hours: selected[0].hours.map(({ name, range }) => name + range).join('、'),
@@ -264,7 +269,7 @@ function render(data: Data, question: string, options: Input['prompt']) {
     ] },
     { lines: [formatSchoolAlgorithmSection(evaluateAlmanacSchoolAlgorithms(view, options?.schools))] },
     { lines: [schools] }, { lines: [classics] },
-    { title: '限制与任务', lines: [...view.limitations, (data.page ? '只比较本页所列日期，其他日期需继续获取；' : '') + reference.task] },
+    { title: '分页提示', lines: [data.page && '只比较本页所列日期，其他日期需继续获取。'] },
     { lines: [`【问题】\n${question}`] },
   ]);
   return { text };

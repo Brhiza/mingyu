@@ -12,7 +12,7 @@ import {
 import { UnifiedTimeBlock, type UnifiedTimeProps } from './divination-shared';
 import type { DivinationFormPanelProps } from './DivinationFormPanel';
 import { StudioButton } from './StudioButton';
-import { ritualMiniBtnClass, studioStepButton } from './studio-classes';
+import { ritualMiniBtnClass } from './studio-classes';
 
 export type DivinationFormOptions = Omit<DivinationFormPanelProps, 'method'>;
 type TimeStep = NonNullable<UnifiedTimeProps['stepUnit']>;
@@ -76,9 +76,9 @@ export function useDivinationFormFields({ initialPayload = {} }: DivinationFormO
     setCustomTime(`${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`);
   }
 
-  function renderUnifiedTime(fieldLabel = '起卦时间', actionLabel = '起卦', wrapped = true, stepUnit?: TimeStep) {
+  function renderUnifiedTime(fieldLabel = '起卦时间', actionLabel = '起卦', wrapped = true, stepUnit?: TimeStep, layout: 'inline' | 'sheet' = 'inline') {
     const control = <UnifiedTimeBlock
-      {...{ fieldLabel, actionLabel, timeMode, customDate, customTime, useTrueSolar, stepUnit }}
+      {...{ fieldLabel, actionLabel, timeMode, customDate, customTime, useTrueSolar, stepUnit, layout }}
       nowDateStr={nowParts.dateStr} nowTimeStr={nowParts.timeStr} placeDisplayName={place.name}
       placeLongitude={place.longitude} onRefreshCurrent={refresh}
       onStepTime={stepUnit && ((delta) => stepTime(delta, stepUnit))} onChangeTimeMode={setTimeMode} onChangeCustomDate={setCustomDate} onChangeCustomTime={setCustomTime}
@@ -99,32 +99,46 @@ export function useDivinationFormFields({ initialPayload = {} }: DivinationFormO
   function renderCompactTimeStepper(unit: TimeStep = 'shichen') {
     const arrow = (delta: -1 | 1) => {
       const Icon = delta < 0 ? ChevronLeft : ChevronRight;
-      return <StudioButton className={studioStepButton} aria-label={delta < 0 ? '上一档时间' : '下一档时间'}
+      return <StudioButton className="size-8 shrink-0 rounded-full border border-border bg-card p-0 text-content-secondary hover:border-primary-strong hover:text-primary-strong" aria-label={delta < 0 ? '上一档时间' : '下一档时间'}
         onClick={() => stepTime(delta, unit)}><Icon className="size-3.5" aria-hidden="true" /></StudioButton>;
     };
     return <div className="live-chart-compact-stepper inline-flex min-w-0 items-center gap-1">
       {arrow(-1)}
-      <StudioButton className={`${ritualMiniBtnClass} min-w-0 truncate`} title={current ? '刷新此刻' : '切回此刻'}
+      <StudioButton className="inline-flex h-8 min-h-8 min-w-0 items-center gap-1 truncate rounded-[8px] border border-border bg-muted px-2 text-xs font-medium text-content-secondary tabular-nums hover:border-primary-strong hover:text-primary-strong" title={current ? '刷新此刻' : '切回此刻'}
         onClick={() => { setTimeMode('current'); refresh(); }}>
-        {shownDate.slice(5)} {shownTime}
+        <span className="truncate">{shownDate.slice(5)} {shownTime}</span>
         <RefreshCw className="size-2.5 shrink-0 opacity-70" aria-hidden="true" />
       </StudioButton>
       {arrow(1)}
     </div>;
   }
 
-  function renderInlineYearStepper(value: string, min: number, max: number, onChangeYear: (next: string) => void) {
+  function renderInlineYearStepper(value: string, min: number, max: number, onChangeYear: (next: string) => void, variant: 'inline' | 'sheet' = 'inline') {
     const parsed = Number.parseInt(value, 10);
     const year = Number.isFinite(parsed) ? parsed : nowParts.year;
-    const button = (next: number, label: string) =>
-      <StudioButton className={ritualMiniBtnClass} onClick={() => onChangeYear(String(next))}>{label}</StudioButton>;
+    if (variant === 'sheet') {
+      const stepBtn = (next: number, label: string) =>
+        <StudioButton className="inline-grid h-9 min-h-9 w-10 place-items-center rounded-lg border border-border bg-card text-xs font-semibold text-foreground hover:border-primary-strong"
+          onClick={() => onChangeYear(String(next))}>{label}</StudioButton>;
+      return <div className="live-chart-year-sheet grid grid-cols-[40px_minmax(0,1fr)_40px_auto] items-center gap-1.5">
+        {stepBtn(Math.max(min, year - 1), '-1')}
+        <Input type="text" inputMode="numeric" aria-label="起局年份" className="workspace-ui-control h-9 min-h-9 w-full text-center font-bold tabular-nums"
+          value={value} placeholder={String(nowParts.year)}
+          onChange={(event) => onChangeYear(event.target.value.replace(/[^\d-]/g, '').slice(0, 5))} />
+        {stepBtn(Math.min(max, year + 1), '+1')}
+        <StudioButton className="inline-flex h-9 min-h-9 items-center justify-center rounded-lg border border-border bg-card px-3 text-xs font-semibold whitespace-nowrap text-content-secondary hover:border-primary-strong hover:text-primary-strong"
+          onClick={() => onChangeYear(String(nowParts.year))}>今年</StudioButton>
+      </div>;
+    }
+    const button = (next: number, label: React.ReactNode) =>
+      <StudioButton className={`${ritualMiniBtnClass} h-9 min-h-9 px-2.5`} onClick={() => onChangeYear(String(next))}>{label}</StudioButton>;
     return <div className="live-chart-year-inline inline-flex flex-wrap items-center gap-1.5">
       {button(Math.max(min, year - 1), '-1')}
-      <Input type="text" inputMode="numeric" aria-label="起局年份" className="workspace-ui-control w-20 text-center font-bold"
+      <Input type="text" inputMode="numeric" aria-label="起局年份" className="workspace-ui-control w-20 text-center font-bold tabular-nums"
         value={value} placeholder={String(nowParts.year)}
         onChange={(event) => onChangeYear(event.target.value.replace(/[^\d-]/g, '').slice(0, 5))} />
       {button(Math.min(max, year + 1), '+1')}
-      {button(nowParts.year, `今年(${nowParts.year})`)}
+      {button(nowParts.year, <span>今年<span className="max-[680px]:hidden">({nowParts.year})</span></span>)}
     </div>;
   }
 

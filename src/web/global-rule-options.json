@@ -24,6 +24,9 @@
       "ageDivide": {"normal": true, "birthday": true},
       "algorithm": {"default": true, "zhongzhou": true, "beipai": true},
       "mutagenSchool": {"default": true, "zhongzhou": true, "zhanyan": true, "quanshu": true, "tianfu": true},
+      "brightnessSchool": {"default": true, "quanshu": true, "zhongzhou": true},
+      "kuiYueMode": {"default": true, "quanshu": true},
+      "shangShiMode": {"auto": true, "fixed": true, "zhongzhou": true},
       "leapMonthMode": {"split-15": true, "same": true, "next": true},
       "plateType": {"heaven": true, "earth": true, "human": true},
       "tianmaMode": {"year": true, "month": true},
@@ -66,7 +69,9 @@
         "meridian": true,
         "polich_page": true,
         "vehlow": true
-      }
+      },
+      "termsMode": {"egyptian": true, "ptolemaic": true},
+      "lotOfFortuneMode": {"sect-reversed": true, "ptolemy-constant": true}
     },
     "prompt": {
       "preset": {"standard": true, "brief": true, "classics": true, "raw": true, "custom": true},
@@ -75,7 +80,6 @@
       "enableContract": true,
       "replyStyle": {"standard": true, "concise": true, "deep": true},
       "timingMode": {"auto": true, "natal": true, "years": true, "months": true, "days": true},
-      "topTaskAnchor": true,
       "customFramework": ""
     },
     "time": {
@@ -93,6 +97,7 @@
       "jinkoujueDefaultMethod": {"time": true, "branch": true, "number": true, "random": true},
       "tarotDefaultDrawMode": {"random": true, "interactive": true, "manual": true},
       "tarotReversalMode": {"realistic": true, "balanced": true, "upright-only": true},
+      "runesOrientationMode": {"modern-reversal": true, "historical-upright": true},
       "lenormandDefaultDrawMode": {"random": true, "interactive": true, "manual": true},
       "ssgwDefaultMode": {"interactive": true, "random": true, "manual": true},
       "kongmingDefaultMode": {"random": true, "manual": true},

@@ -3,7 +3,7 @@ import type { PromptMeta } from '../prompt/prompt-meta';
 import { pillarPositions as positions, pillarLabels as labels } from './bazi/pillar-labels';
 import tables from './bazi/data/bazi-tables.json';
 import { formatSections } from './shared/declarative';
-import { parseIsoTimestamp } from './shared/fixed-offset-time';
+import { formatPromptInstant, parseIsoTimestamp } from './shared/fixed-offset-time';
 import { type FortuneTimingMode, type FortuneTimingOptions } from '../router-model/fortune-timing-provider';
 import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
 import type { z } from 'zod';
@@ -184,7 +184,7 @@ async function render(data: Data, question: string, options: Options, context?: 
       const pillarText = positions.map((position) => `${labels[position]}${segment.pillars[position].ganZhi}`).join('、');
       const relations = options?.detailMode === 'full' ? `；原局关系：${segment.natalFacts.relations.map((item) => `${item.positions.map((position) => labels[position]).join('、')}${item.name}${item.element ?? ''}`).join('、') || '未命中所列关系'}；调候说明：${segment.climate.candidates.map((item) => `${item.label}${climateDetail(item.id)}`).join('；') || '无'}` : '';
       const stemConditions = `格神月令${segment.patternEvidence.monthGate?.status ?? segment.patternEvidence.decision?.monthGate ?? '不适用'}；普通格局条件模型${segment.patternEvidence.decision?.status ?? '不适用'}；可参与透干${segment.patternEvidence.visible.filter((item) => item.effective).map((item) => `${labels[item.position]}${item.stem}${item.tenGod}`).join('、') || '无'}`;
-      return `${index + 1}｜${iso(segment.startTimestamp)} 至 ${iso(segment.endTimestamp)}（终点不含）；当地 UTC${segment.timezone >= 0 ? '+' : ''}${segment.timezone}；${pillarText}；神煞${formatBaziShenshaHits(shensha.differences[index], options?.detailMode === 'full', '无额外命中')}；司权${segment.monthCommander.stem}；旺衰模型${segment.strength.status}；普通取格候选${segment.ordinaryPattern.candidate}；化气${segment.transformation ? `${segment.transformation.pattern}（${segment.transformation.status}）` : '未见日干配合'}；曲直${segment.quzhi ? `${segment.quzhi.route}（${segment.quzhi.status}）` : '未命中'}；从儿${segment.conger?.route ? `${segment.conger.route}（${segment.conger.status}）` : '未命中'}；从财优先${segment.conger?.competingWealth ?? '未命中'}；已核算路线优先${segment.patternOverview.pattern}${segment.patternOverview.mode === 'special-first' ? `（${segment.patternOverview.source}）` : ''}；${stemConditions}；基础有利方向${segment.usefulBaseline.favorable.join('、') || '随运平衡'}、不利方向${segment.usefulBaseline.unfavorable.join('、') || '随运避偏'}；${summarizeClimate(segment.climate)}；${summarizeClimateDecision(segment.climateDecision)}；${summarizeUsefulStrategy(segment.usefulStrategy)}；用神裁定${segment.usefulGod.incrementStatus}（主用${segment.usefulGod.useful}、喜${segment.usefulGod.favorableWuxing.join('、') || '随运平衡'}、忌${segment.usefulGod.unfavorableWuxing.join('、') || '随运避偏'}）${relations}`;
+      return `${index + 1}｜${iso(segment.startTimestamp)} 至 ${iso(segment.endTimestamp)}（终点不含）；当地 UTC${segment.timezone >= 0 ? '+' : ''}${segment.timezone}；${pillarText}；神煞${formatBaziShenshaHits(shensha.differences[index], options?.detailMode === 'full', '无额外命中')}；司权${segment.monthCommander.stem}；旺衰模型${segment.strength.status}；普通取格候选${segment.ordinaryPattern.candidate}；化气${segment.transformation ? `${segment.transformation.pattern}（${segment.transformation.status}）` : '未见日干配合'}；曲直${segment.quzhi ? `${segment.quzhi.route}（${segment.quzhi.status}）` : '未命中'}；从儿${segment.conger?.route ? `${segment.conger.route}（${segment.conger.status}）` : '未命中'}；从财优先${segment.conger?.competingWealth ?? '未命中'}；已核算路线优先${segment.patternOverview.pattern}${segment.patternOverview.mode === 'special-first' ? `（${segment.patternOverview.source}）` : ''}；${stemConditions}；基础有利五行${segment.usefulBaseline.favorable.join('、') || '随运平衡'}、不利五行${segment.usefulBaseline.unfavorable.join('、') || '随运避偏'}；${summarizeClimate(segment.climate)}；${summarizeClimateDecision(segment.climateDecision)}；${summarizeUsefulStrategy(segment.usefulStrategy)}；用神裁定${segment.usefulGod.incrementStatus}（主用${segment.usefulGod.useful}、喜${segment.usefulGod.favorableWuxing.join('、') || '随运平衡'}、忌${segment.usefulGod.unfavorableWuxing.join('、') || '随运避偏'}）${relations}`;
     });
     const common = positions.map((position) => `${labels[position]}：${unknown.common[position] ?? `不确定（${unknown.possible[position].join('、')}）`}`).join('；');
     const shichen = unknown.source.shichen, range = data.input.birthRange;
@@ -198,13 +198,12 @@ async function render(data: Data, question: string, options: Options, context?: 
     const approxFortuneSection = approxFortune
       ? `【参考大运（区间估算，非精确起运）】\n${approxFortune.direction === 'forward' ? '顺行' : '逆行'}；起运岁数约 ${formatApproxAge(approxFortune.minStartAge)} 至 ${formatApproxAge(approxFortune.maxStartAge)}（${approxFortune.limitation}）；十二步大运：${approxFortune.cycles.map((c) => `${c.ganZhi}${c.pillar?.tenGod ? `(${c.pillar.tenGod})` : ''}`).join(' → ')}。`
       : '';
-    const text = [`【八字出生时段】\n${genderLabel ? `性别：${genderLabel}；` : ''}${range ? '指定出生范围；' : `当地公历日 ${unknown.source.solarDate}；${shichen ? `选择当地民用钟表 ${String(shichen.startHour).padStart(2, '0')}:00 至 ${String(shichen.endHour).padStart(2, '0')}:00（终点不含）；` : '时辰未知；'}`}日时依据：${unknown.input.timeStandard === 'true-solar' ? `真太阳时，经度 ${unknown.input.longitude}°` : '当地民用时间'}；${range ? '所选范围覆盖的' : '当地日覆盖的'}真实瞬时范围 ${iso(unknown.source.startTimestamp)} 至 ${iso(unknown.source.endTimestamp)}（终点不含）；所选范围或偏移以外排除 ${unknown.source.excludedSeconds} 秒。${range?.pillars ? '四柱来源已核对所有分段。' : ''}`,
+    const text = [`【八字出生时段】\n${genderLabel ? `性别：${genderLabel}；` : ''}${range ? '指定出生范围；' : `当地公历日 ${unknown.source.solarDate}；${shichen ? `选择当地民用钟表 ${String(shichen.startHour).padStart(2, '0')}:00 至 ${String(shichen.endHour).padStart(2, '0')}:00（终点不含）；` : '时辰未知；'}`}日时依据：${unknown.input.timeStandard === 'true-solar' ? `真太阳时，经度 ${unknown.input.longitude}°` : '当地民用时间'}；${range ? '所选范围覆盖的' : '当地日覆盖的'}真实瞬时范围 ${iso(unknown.source.startTimestamp)} 至 ${iso(unknown.source.endTimestamp)}（终点不含）；排除 ${unknown.source.excludedSeconds} 秒。${range?.pillars ? '四柱来源已核对所有分段。' : ''}${unknown.limitation}`,
       `【稳定与候选】\n${common}；月令司权：${unknown.commonMonthCommander ?? `不确定（${unknown.possibleMonthCommanders.join('、')}）`}；旺衰模型：${unknown.commonStrength ?? `不确定（${unknown.possibleStrengths.join('、')}）`}；普通取格候选：${unknown.commonOrdinaryPattern ?? `不确定（${unknown.possibleOrdinaryPatterns.join('、')}）`}。`,
-      `【各候选共同的神煞】\n${formatBaziShenshaHits(shensha.common, options?.detailMode === 'full', '没有共同命中项')}\n【候选时段：神煞仅列与共同项的差异】\n${segments.join('\n')}\n${options?.detailMode === 'full' ? `${unknown.segments[0].shensha.rule}\n` : ''}${unknown.segments[0].shensha.limitation}`,
+      `【各候选共同的神煞】\n${formatBaziShenshaHits(shensha.common, options?.detailMode === 'full', '没有共同命中项')}\n【候选时段：神煞仅列与共同项的差异】\n${segments.join('\n')}${options?.detailMode === 'full' ? `\n${unknown.segments[0].shensha.rule}\n${unknown.segments[0].shensha.limitation}` : ''}`,
       approxFortuneSection,
       classics,
       baziPromptTask(options),
-      `【限制与任务】\n${unknown.limitation} 不得将某个候选时段当作已确定出生时间。逐项比较稳定事实与候选差异，明确资料缺口；不虚构大运或具体应期。旺衰、普通格局成败、化气、曲直和从儿仅按各时段所列条件模型计算，不能据此确定出生时辰；其他特殊格、完整成败和最终用神尚未完成。双人合盘需另用 bazi-synastry，仍有专业分析缺口。`,
       `【问题】\n${question}`].filter(Boolean).join('\n\n');
     return { text };
   }
@@ -249,14 +248,16 @@ async function render(data: Data, question: string, options: Options, context?: 
         : '四柱明字五行俱全';
     return `五行分布：${countsText}；${missingText}。`;
   })();
+  const isFull = options?.detailMode === 'full';
   const layerOrder = ['dayun', 'year', 'month', 'day', 'hour'] as const;
   const scopeIndex = scope === 'full' ? 4 : scope === 'natal' ? -1 : layerOrder.indexOf(scope);
-  const activeLayers = located && scopeIndex >= 0 ? [
+  const maxPromptLayerIndex = scope === 'full' && !isFull ? 2 : scopeIndex;
+  const activeLayers = located && maxPromptLayerIndex >= 0 ? [
     ...(located.cycle ? [{ id: 'dayun' as const, pillar: located.cycle.pillar }] : []),
     { id: 'year' as const, pillar: located.year }, { id: 'month' as const, pillar: located.month },
     { id: 'day' as const, pillar: located.day }, { id: 'hour' as const, pillar: located.hour },
-  ].filter((layer) => layerOrder.indexOf(layer.id) <= scopeIndex).map((layer) => ({ ...layer, ganZhi: layer.pillar.ganZhi })) : [];
-  const evidence = located && scopeIndex >= 0 ? buildFortuneEvidence(chart.pillars, activeLayers) : undefined;
+  ].filter((layer) => layerOrder.indexOf(layer.id) <= maxPromptLayerIndex).map((layer) => ({ ...layer, ganZhi: layer.pillar.ganZhi })) : [];
+  const evidence = located && maxPromptLayerIndex >= 0 ? buildFortuneEvidence(chart.pillars, activeLayers) : undefined;
   const comparisons = (() => {
     if (!evidence) return undefined;
     if (options?.detailMode === 'full') {
@@ -276,8 +277,7 @@ async function render(data: Data, question: string, options: Options, context?: 
     return [...grouped.entries()].map(([src, targets]) => `${src}与${targets.join('、')}`);
   })();
   const formations = evidence?.formations.map((item) => `${item.branches.join('')} ${item.name}${item.element}；参与：${item.participants.map((p) => `${layerLabels[p.layer]}${p.branch}`).join('、')}；补全来源：${item.triggers.map((p) => `${layerLabels[p.layer]}${p.branch}`).join('、')}`);
-  const isFull = options?.detailMode === 'full';
-  const fortuneShenshaText = located && scopeIndex >= 0
+  const fortuneShenshaText = located && maxPromptLayerIndex >= 0
     ? formatFortuneShensha(located.shensha, activeLayers.map((layer) => layer.id), isFull, isFull)
     : '';
   const patternRelations = precomputedPatternRelations ?? buildPatternRelations({ pillars: chart.pillars, strength: chart.strength, patternOverview: chart.patternOverview, ordinaryPattern: chart.ordinaryPattern, usefulGod: chart.usefulGod });
@@ -292,12 +292,14 @@ async function render(data: Data, question: string, options: Options, context?: 
       const startYear = new Date(fortune.firstTimestamp + 8 * 3_600_000).getUTCFullYear();
       const lines = isFull
         ? [fortune.rule, `${direction}；起运 ${iso(fortune.firstTimestamp)}；年龄 ${age}${hours}小时${minutes}分。`, ...formatDecadalCycleLines(fortune.cycles, true)]
-        : [`${direction}；起运 ${startYear}年（${age}）。`, ...(!compactFortuneSection ? formatDecadalCycleLines(fortune.cycles) : [])];
+        : compactFortuneSection
+          ? [`${direction}；起运 ${startYear}年（${age}）。`]
+          : [`${direction}；起运 ${startYear}年（${age}）。`, ...formatDecadalCycleLines(fortune.cycles)];
       fortuneSection = `【大运】\n${lines.join('\n')}`;
     }
   }
-  const referenceTriggers = scopeIndex >= 0 && dynamicTriggers?.reference
-    ? formatBaziDynamicTriggers(dynamicTriggers.reference, scopeIndex) : '';
+  const referenceTriggers = maxPromptLayerIndex >= 0 && dynamicTriggers?.reference
+    ? formatBaziDynamicTriggers(dynamicTriggers.reference, maxPromptLayerIndex) : '';
   const timelineSection = scope === 'full' && 'timeline' in data && data.timeline ? `【${data.timeline.year}立春年流月时间线】\n${data.timeline.segments.map((item) => {
     const relations = item.evidence.comparisons.filter((pair) => pair.relations.length).map((pair) => `${layerLabels[pair.source]}${pair.sourceGanZhi}与${layerLabels[pair.target]}${pair.targetGanZhi}：${pair.relations.map((relation) => relation.name).join('、')}`);
     const formations = item.evidence.formations.map((item) => `${item.branches.join('')}${item.name}${item.element}（${item.participants.map((p) => `${layerLabels[p.layer]}${p.branch}`).join('、')}）`);
@@ -309,9 +311,9 @@ async function render(data: Data, question: string, options: Options, context?: 
   }).join('\n') : '';
   const triggerEvidence = referenceTriggers || timelineTriggers ? [
     '【岁运引动证据】', referenceTriggers, timelineTriggers ? `所选立春年流月：\n${timelineTriggers}` : '',
-    dynamicTriggers?.reference?.limitation ?? dynamicTriggers?.timeline?.[0]?.triggers.limitation,
+    isFull ? (dynamicTriggers?.reference?.limitation ?? dynamicTriggers?.timeline?.[0]?.triggers.limitation) : '',
   ].filter(Boolean).join('\n') : '';
-  const selectedSection = scopeIndex < 0 ? '' : located && evidence ? `【指定时刻岁运】\n参考时刻 ${iso(located.timestamp)}；${located.inChildhood ? '童限，尚无大运；' : ''}${activeLayers.map((layer) => `${layerLabels[layer.id]}${layer.ganZhi}`).join('、') || '当前没有所选岁运层级'}${located.cycle ? (isFull ? `；大运区间 ${iso(located.cycle.startTimestamp)} 至 ${iso(located.cycle.endTimestamp)}（终点不含）` : `；大运${new Date(located.cycle.startTimestamp + 8 * 3_600_000).getUTCFullYear()}–${new Date(located.cycle.endTimestamp + 8 * 3_600_000).getUTCFullYear()}年`) : ''}${scopeIndex >= 1 ? `；小运${located.smallFortune.pillar.ganZhi}（虚岁${located.smallFortune.nominalAge}）` : ''}。${isFull ? '岁运按北京时间和真实参考时刻定位，所列关系只针对该时点。' : ''}\n${comparisons!.join('\n') || '未命中所列层级关系。'}\n${formations!.join('\n') || '未由所列岁运补全三合三会。'}${isFull ? `\n${evidence.limitation}` : ''}` : '【指定时刻岁运】\n未提供可计算的参考时刻，不得虚构流年、流月、流日或流时。';
+  const selectedSection = maxPromptLayerIndex < 0 ? '' : located && evidence ? `【指定时刻岁运】\n参考时刻 ${formatPromptInstant(new Date(located.timestamp), { timezone: chart.basis.timezone, timeZoneId: chart.basis.timeZoneId })}；${located.inChildhood ? '童限，尚无大运；' : ''}${activeLayers.map((layer) => `${layerLabels[layer.id]}${layer.ganZhi}`).join('、') || '当前没有所选岁运层级'}${located.cycle ? (isFull ? `；大运区间 ${iso(located.cycle.startTimestamp)} 至 ${iso(located.cycle.endTimestamp)}（终点不含）` : `；大运${new Date(located.cycle.startTimestamp + 8 * 3_600_000).getUTCFullYear()}–${new Date(located.cycle.endTimestamp + 8 * 3_600_000).getUTCFullYear()}年`) : ''}${maxPromptLayerIndex >= 1 ? `；小运${located.smallFortune.pillar.ganZhi}（虚岁${located.smallFortune.nominalAge}）` : ''}。${isFull ? '岁运按北京时间和真实参考时刻定位，所列关系只针对该时点。' : ''}\n${comparisons!.join('\n') || '未命中所列层级关系。'}\n${formations!.join('\n') || '未由所列岁运补全三合三会。'}${isFull ? `\n${evidence.limitation}` : ''}` : '【指定时刻岁运】\n未提供可计算的参考时刻，不得虚构流年、流月、流日或流时。';
   const extraPalacesSection = chart.extraPalaces
     ? `【辅助宫位（命宫/身宫/胎元/胎息）】\n${([
         ['命宫', chart.extraPalaces.mingGong],
@@ -328,28 +330,39 @@ async function render(data: Data, question: string, options: Options, context?: 
   const usefulBaselineText = formatUsefulBaseline(chart.usefulBaseline, isFull);
   const usefulStrategyText = formatUsefulStrategy(chart.usefulStrategy, isFull);
   const genderLabel = data.input.gender === 'male' ? '乾造（男）' : data.input.gender === 'female' ? '坤造（女）' : '';
+  const tzDisplay = chart.basis.timeZoneId ?? `UTC${chart.basis.timezone >= 0 ? '+' : ''}${chart.basis.timezone}`;
+  const hasCustomRules = Boolean(data.input.rules && formatRuleSummary(data.input.rules) !== formatRuleSummary(undefined));
+  const formatPromptDstWarning = (warning?: string) =>
+    warning ? `\n⚠️ ${warning.replace(/，请核对后在出生地选择中国城市.*$/, '。')}` : '';
+  const chartHeader = isFull
+    ? `【八字命盘】\n${genderLabel ? `性别：${genderLabel}；` : ''}出生当地钟表：${chart.basis.localDateTime}；真实出生瞬时：${iso(chart.basis.utcTimestamp)}；时区：${chart.basis.timeZoneId ?? `UTC${chart.basis.timezone >= 0 ? '+' : ''}${chart.basis.timezone}`}${chart.basis.usedChinaDstCorrection ? '（已减 1 小时校正中国历史夏令时）' : ''}；日时依据：${chart.basis.timeStandard === 'true-solar' ? '真太阳时' : '当地民用时间'}；排盘口径：${formatRuleSummary(data.input.rules)}。${'limitation' in chart.basis ? chart.basis.limitation : ''}${chart.basis.chinaDstWarning ? `\n⚠️ ${chart.basis.chinaDstWarning}` : ''}`
+    : `【命主资料】\n${genderLabel ? `性别：${genderLabel}；` : ''}出生：${chart.basis.localDateTime.replace('T', ' ')}（${tzDisplay}${chart.basis.usedChinaDstCorrection ? '，已校夏令时' : ''}，${chart.basis.timeStandard === 'true-solar' ? '真太阳时' : '民用时间'}）${hasCustomRules ? `；排盘口径：${formatRuleSummary(data.input.rules)}` : ''}。${formatPromptDstWarning(chart.basis.chinaDstWarning)}`;
   const sections = [
-    `【八字命盘】\n${genderLabel ? `性别：${genderLabel}；` : ''}出生当地钟表：${chart.basis.localDateTime}；真实出生瞬时：${iso(chart.basis.utcTimestamp)}；时区：${chart.basis.timeZoneId ?? `UTC${chart.basis.timezone >= 0 ? '+' : ''}${chart.basis.timezone}`}${chart.basis.usedChinaDstCorrection ? '（已减 1 小时校正中国历史夏令时）' : ''}；日时依据：${chart.basis.timeStandard === 'true-solar' ? '真太阳时' : '当地民用时间'}；排盘口径：${formatRuleSummary(data.input.rules)}。${'limitation' in chart.basis ? chart.basis.limitation : ''}${chart.basis.chinaDstWarning ? `\n⚠️ ${chart.basis.chinaDstWarning}` : ''}`,
+    chartHeader,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     `【四柱】\n${pillars.join('\n')}${kongWangLine}\n月支${chart.monthCommander.branch}，分日司权${chart.monthCommander.stem}${isFull ? `；范围 ${iso(chart.monthCommander.startTimestamp)} 至 ${iso(chart.monthCommander.endTimestamp)}（终点不含）。${chart.monthCommander.rule}` : '。'}`,
     extraPalacesSection,
-    `【本命神煞（${chart.shensha.included.length}项）】\n${isFull ? formatBaziShensha(chart.shensha) : `${formatBaziShenshaHits(chart.shensha, false)}${chart.shensha.unavailable.length ? `\n${chart.shensha.unavailable.map((item) => item.name).join('、')}因未提供性别未计算。` : ''}`}`,
+    isFull
+      ? `【本命神煞（${chart.shensha.included.length}项）】\n${formatBaziShensha(chart.shensha)}`
+      : `【本命神煞】\n${formatBaziShenshaHits(chart.shensha, false)}${chart.shensha.unavailable.length ? `\n${chart.shensha.unavailable.map((item) => item.name).join('、')}因未提供性别未计算。` : ''}`,
     `【本命结构】\n${relations.length ? relations.join('；') : '未命中所列干支关系。'}${isFull ? `\n${facts.limitation}` : ''}`,
     isFull ? `【通根与月令透干】\n${rootAndExposure.join('\n')}` : '',
     `【日主旺衰条件模型】\n${chart.strength.status}；月令${chart.strength.month.season}、司权${chart.strength.month.commanderStem}${chart.strength.month.commanderEffect}；月令与司权${chart.strength.tendencies.month}、根气${chart.strength.tendencies.root}、结构${chart.strength.tendencies.structure}。\n日主根气：${chart.strength.roots.map((root) => `${labels[root.position]}${root.branch}藏${root.stem}（${root.hiddenRole}，${root.clashStatus}；${root.actionable ? '参与结构' : '受冲减力'}）`).join('、') || '未见同气根'}。\n扶身来源：${chart.strength.support.map((item) => `${labels[item.position]}${item.value}${item.effect}${item.actionable ? '' : '（受冲减力）'}`).join('、') || '无'}；克泄耗来源：${chart.strength.constraint.map((item) => `${labels[item.position]}${item.value}${item.effect}${item.actionable ? '' : '（受冲减力）'}`).join('、') || '无'}。\n${chart.strength.formations.map((item) => `${item.members}${item.name}${item.element}：月令${item.monthState}，${item.established ? '满足模型成势条件' : '不满足模型成势条件'}`).join('；') || '未见完整三合三会。'}${isFull ? `\n${chart.strength.limitation}` : ''}`,
-    `【普通月令取格候选】\n${chart.ordinaryPattern.candidate}；依据${chart.ordinaryPattern.source}（${chart.ordinaryPattern.selectedStem}）。月支本气${chart.ordinaryPattern.monthPrincipal.stem}${chart.ordinaryPattern.monthPrincipal.tenGod}，本气候选${chart.ordinaryPattern.monthPrincipal.pattern}；分日司权${chart.ordinaryPattern.commander.stem}${chart.ordinaryPattern.commander.tenGod}，${chart.ordinaryPattern.commander.positions.length ? `透于${chart.ordinaryPattern.commander.positions.map((position) => labels[position]).join('、')}` : '未透年、月、时干'}。\n月支藏干：${chart.ordinaryPattern.monthHiddenStems.map((item) => `${item.stem}${item.tenGod}（${item.positions.length ? `透于${item.positions.map((position) => labels[position]).join('、')}` : '未透年、月、时干'}）`).join('、')}。${isFull ? `\n${chart.ordinaryPattern.limitation}` : ''}`,
+    isFull ? `【普通月令取格候选】\n${chart.ordinaryPattern.candidate}；依据${chart.ordinaryPattern.source}（${chart.ordinaryPattern.selectedStem}）。月支本气${chart.ordinaryPattern.monthPrincipal.stem}${chart.ordinaryPattern.monthPrincipal.tenGod}，本气候选${chart.ordinaryPattern.monthPrincipal.pattern}；分日司权${chart.ordinaryPattern.commander.stem}${chart.ordinaryPattern.commander.tenGod}，${chart.ordinaryPattern.commander.positions.length ? `透于${chart.ordinaryPattern.commander.positions.map((position) => labels[position]).join('、')}` : '未透年、月、时干'}。\n月支藏干：${chart.ordinaryPattern.monthHiddenStems.map((item) => `${item.stem}${item.tenGod}（${item.positions.length ? `透于${item.positions.map((position) => labels[position]).join('、')}` : '未透年、月、时干'}）`).join('、')}。\n${chart.ordinaryPattern.limitation}` : '',
     chart.transformation || isFull ? `【日干五合化气】\n${formatTransformation(chart.transformation)}` : '',
     chart.quzhi || isFull ? `【曲直格条件】\n${formatQuzhi(chart.quzhi)}` : '',
     chart.conger?.route || chart.conger?.competingWealth || isFull ? `【从儿与从财条件】\n${formatCongEr(chart.conger)}` : '',
     chart.extreme?.candidate || isFull ? `【专旺与通用从格条件】\n${formatExtremePattern(chart.extreme)}` : '',
-    isFull || chart.patternOverview.mode === 'special-first' ? `【已迁移路线的格局排序】\n${chart.patternOverview.pattern}（${chart.patternOverview.source}）。${chart.patternOverview.limitation}` : '',
+    isFull || chart.patternOverview.mode === 'special-first' ? `【已迁移路线的格局排序】\n${chart.patternOverview.pattern}（${chart.patternOverview.source}）。${isFull ? chart.patternOverview.limitation : ''}` : '',
     `【格局组合与互制关系】\n${formatPatternRelations(patternRelations, { compact: !isFull })}`,
-    `【格局透干与根气条件】\n${patternEvidenceText}`,
+    isFull ? `【格局透干与根气条件】\n${patternEvidenceText}` : '',
     isFull ? `【取用基础取向】\n${usefulBaselineText}` : '',
-    `【调候条件候选】\n节气${chart.climate.currentJieqi ?? '按月令当季论'}；${chart.climate.applicability}。\n${chart.climate.candidates.map((item) => `${item.label}（${item.status}，${formatBaziClimateMode(item.mode)}）：${item.hint}${item.missingInputs.length ? `；缺少${item.missingInputs.join('、')}` : ''}${climateDetail(item.id)}`).join('\n') || '未命中可列候选。'}${isFull ? `\n${chart.climate.limitation}` : ''}`,
+    isFull
+      ? `【调候条件候选】\n节气${chart.climate.currentJieqi ?? '按月令当季论'}；${chart.climate.applicability}。\n${chart.climate.candidates.map((item) => `${item.label}（${item.status}，${formatBaziClimateMode(item.mode)}）：${item.hint}${item.missingInputs.length ? `；缺少${item.missingInputs.join('、')}` : ''}${climateDetail(item.id)}`).join('\n') || '未命中可列候选。'}\n${chart.climate.limitation}`
+      : chart.climate.candidates.length ? `【调候参考】\n${summarizeClimate(chart.climate)}` : '',
     isFull ? `【调候条件协调】\n${formatClimateDecision(chart.climateDecision, chart.climate.candidates)}` : '',
-    `【司权、病药与通关候选】\n${usefulStrategyText}`,
-    `【用神裁定与落位】\n${formatUsefulGod(chart.usefulGod)}`,
+    isFull ? `【司权、病药与通关候选】\n${usefulStrategyText}` : '',
+    `【用神裁定与落位】\n${formatUsefulGod(chart.usefulGod, { compact: !isFull })}`,
     `【十神分布】\n${distribution.join('；') || '无可用透藏记录。'}\n${wuxingSummary}${isFull ? '\n日干作为参照，不计作透出的比肩；数量不等于力量。' : ''}`,
     fortuneSection,
     compactFortuneSection,
@@ -357,6 +370,7 @@ async function render(data: Data, question: string, options: Options, context?: 
     timelineSection,
     selectedSection,
     fortuneShenshaText ? `【岁运神煞】\n${fortuneShenshaText}` : '',
+    triggerEvidence,
     options?.includeClassics
       ? formatClassicExcerpts(selectBaziNatalClassics(chart, options), '典籍片段', { showEmptyNote: true }) : '',
     (() => {
@@ -365,8 +379,6 @@ async function render(data: Data, question: string, options: Options, context?: 
       return formatSchoolAlgorithmSection(schoolEvals, consensus.formattedText);
     })(),
     baziPromptTask(options),
-    // 命录 extracts a chart excerpt by omitting the task block.
-    `【任务】\n结合用户问题与上述旺衰、格局成败、兼带外象、调候用神及岁运引动综合推演，区分盘面事实、传统取象与条件性推论，指出必要的反证与资料缺口；未在盘面直接给出的具体应期日期与现实结果，不得将其当成已经算出的结论。双人合盘需另用八字合盘。${triggerEvidence ? `\n${triggerEvidence}` : ''}`,
     `【问题】\n${question}`,
   ];
   const text = formatSections(sections.map((body) => ({ lines: [body] })));

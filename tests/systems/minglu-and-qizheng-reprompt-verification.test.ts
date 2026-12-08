@@ -82,7 +82,7 @@ for (const detailMode of ['full', 'compact'] as const) {
     const single = await calculate('minglu', { ...input, question: original });
     assert.equal(single.data.sections.length, 10);
     if (detailMode === 'full') {
-      assert.match(single.data.sections[0].markdown, /【主题：[^】]+】\n[^\n]+\n\n只使用本次列出的盘面/u);
+      assert.match(single.data.sections[0].markdown, /【八字命盘概况】/u);
     }
     const multi = await calculate('minglu', { ...input, question: `${original}\n\n${leaked}\n\n${embeddedHeading}\n旧问题第三段` });
     assert.deepEqual(multi.data.sections, single.data.sections);

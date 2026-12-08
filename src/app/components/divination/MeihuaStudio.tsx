@@ -9,7 +9,7 @@ import { RitualNumberFields } from './RitualNumberFields';
 import { useFolkPreview } from './useFolkPreview';
 import { ritualSingleFieldClass, ritualMiniBtnClass } from './studio-classes';
 
-export const MEIHUA_MODES = { time: '时间起卦', number: '报数', character: '测字', sound: '声音', direction: '物象' };
+export const MEIHUA_MODES = { time: '时间', number: '报数', character: '测字', sound: '声音', direction: '物象' };
 
 interface MeihuaPreviewData {
   originalName: string; interName: string; changedName: string;
@@ -69,7 +69,7 @@ export function MeihuaStudio({ mode, numberValue, charText, soundCount, directio
           onClick={() => {
             onChangeSoundCount(String(randomContext().integer(12) + 1));
           }}>
-          机选声数
+          随机
         </StudioButton>
       </div>
     </div> : null}
@@ -119,7 +119,7 @@ function MeihuaCastPreview({ data }: { data: MeihuaPreviewData }) {
     <div className="mh-live-triad flex items-center justify-between gap-1.5 sm:gap-2.5">
       {trio.map(([label, symbol, name], index) => <React.Fragment key={label}>
         {index > 0 && <span className="text-muted-foreground" aria-hidden="true">→</span>}
-        <div className={`mh-live-hex grid place-items-center gap-0.5 rounded-xl border border-border bg-muted p-2 min-w-0 flex-1 ${index === 0 ? 'is-main' : ''}`}>
+        <div className={`mh-live-hex grid place-items-center gap-0.5 rounded-xl border p-2 min-w-0 flex-1 ${index === 0 ? 'border-primary bg-ring-soft is-main' : 'border-border bg-muted'}`}>
           <span className="text-[11px] text-muted-foreground">{label}</span>
           <span className="text-xl text-foreground">{symbol}</span>
           <strong>{name}</strong>

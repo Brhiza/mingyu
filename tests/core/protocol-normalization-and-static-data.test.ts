@@ -33,7 +33,7 @@ test('整分钟时差按同一容差归整，即时盘保留 245 分钟及秒数
     observer: { timezone, longitude: 60, latitude: 35 } });
   assert.equal(result.data.basis.timezone, timezone);
   assert.equal(result.data.basis.localDateTime, '2025-01-01T04:05:01');
-  assert.match((await reprompt({ method: 'instant', result, question })).prompt.text, /2025-01-01T04:05:01/);
+  assert.match((await reprompt({ method: 'instant', result, question })).prompt.text, /2025-01-01 04:05:01/);
 });
 
 test('早晚子时、五不遇、日破、黄黑道与纳音均以有效日柱为依据', async () => {
@@ -200,7 +200,7 @@ test('三个占法分别核验外层原计算时间与盘内占时，追问参�
       const payload = { method, question, currentTime: later };
       const response = await reprompt({ ...payload, result: saved });
       assert.equal(response.currentTime, later);
-      assert.match(response.prompt.text, /2025-01-01T(?:04:01:02|12:01:02)|2026-06-15T04:00:00/, method);
+      assert.match(response.prompt.text, /2025-01-01[T ](?:04:01:02|12:01:02)|2026-06-15[T ](?:04:00:00|12:00:00)/, method);
       const sameInstant = { ...saved, currentTime: '2026-06-15T12:00:00.125+08:00' };
       await reprompt({ ...payload, result: sameInstant });
       await assert.rejects(reprompt({ ...payload, result: { ...saved, currentTime: later } }), /原计算时间资料不一致/);

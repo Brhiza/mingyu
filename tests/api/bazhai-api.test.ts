@@ -14,8 +14,7 @@ test('出生和测量均跨边界时完整保留命宅候选并生成提示词',
   assert.ok(result.data.comparisons.every((item: any) => item.directions.length === 8));
   assert.ok(result.data.housePalaces.every((item: any) => item.starPalaces.length === 8));
   assert.match(result.prompt.text, /星宫生克/);
-  assert.match(result.prompt.text, /不能选一个候选冒充已确定/);
-  assert.match(result.prompt.text, /不包含玄空飞星/);
+  assert.match(result.prompt.text, /宅卦不稳定|分候选/);
 });
 
 test('直接命卦、磁北修正与输入错误和保存追问', async () => {

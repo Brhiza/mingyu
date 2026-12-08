@@ -130,7 +130,7 @@ test('印度占星：切换岁差口径改变黄经、防篡改 reprompt、Worke
   const next = await reprompt({ method: 'vedic', result: saved, question: '感情大运如何？', currentTime: '2030-01-01T00:00:00Z' });
   assert.match(next.prompt.text, /感情大运如何？/);
   assert.equal(lahiri.data.gochara.referenceTime, '2026-06-15T12:00:00.000Z');
-  assert.match(next.prompt.text, /2030-01-01T00:00:00\.000Z/);
+  assert.match(next.prompt.text, /北京时间 2030-01-01 08:00:00/);
   assert.deepEqual(Object.keys(lahiri.data.input).sort(), ['birth', 'options']);
 
   saved.data.grahas.sun.lon += 1;
@@ -326,13 +326,13 @@ test('双盘本命与参考时刻分开解读，序列化后可追问并拒绝�
   assert.equal(headers.length, new Set(headers).size);
   assert.ok(headers.indexOf('局势要点') >= 0 && headers.indexOf('局势要点') <= 2);
   assert.match(result.prompt.text, /【双人八部合婚】[\s\S]*27\/36/);
-  assert.match(result.prompt.text, /2027-08-01T12:00:00\.000Z/);
+  assert.match(result.prompt.text, /北京时间 2027-08-01 20:00:00/);
   assert.doesNotMatch(result.prompt.text, /\[object Object\]|\(\)|（）|referenceTime|whole_sign|mutual_manglik_cancellation/);
   const saved = JSON.parse(JSON.stringify(result));
   const next = await reprompt({ method: 'vedic', result: saved, question: '谁需要留意同脉？' });
   assert.match(next.prompt.text, /谁需要留意同脉？/);
   assert.match(next.prompt.text, /【双人八部合婚】/);
-  assert.match(next.prompt.text, /2027-08-01T12:00:00\.000Z/);
+  assert.match(next.prompt.text, /北京时间 2027-08-01 20:00:00/);
   saved.data.synastry.totalScore += 1;
   await assert.rejects(() => reprompt({ method: 'vedic', result: saved, question: '追问' }), /不一致/);
 });
@@ -367,7 +367,7 @@ test('D10 奇偶星座分宫、十宫主证据、有向口径与星历边界', a
   assert.match(symmetric.prompt.text, /十分盘（Dashamsha）.*第十宫主/);
   const directed = await calculate('vedic', { ...pair, options: { perspective: 'p2_as_groom' }, referenceTime: '1900-01-01T00:00:00Z' });
   assert.equal(directed.data.synastry?.totalScore, directed.data.synastry?.perspectiveScores.p2_as_groom);
-  assert.match(directed.prompt.text, /无性别对称口径.*p1_as_groom.*p2_as_groom/);
+  assert.match(directed.prompt.text, /三口径同为 17 分/);
   for (const referenceTime of ['1899-12-31T23:59:59Z', '2101-01-01T00:00:00Z', '9999-01-01T00:00:00Z', '1900-01-01T00:00:00+08:00']) {
     await assert.rejects(() => calculate('vedic', { ...pair, referenceTime }), /1900 至 2100/);
   }

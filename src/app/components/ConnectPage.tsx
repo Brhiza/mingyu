@@ -173,11 +173,9 @@ export function ConnectPage(_props: ConnectPageProps = {}) {
         {probeState && <pre className="overflow-x-auto rounded-lg border border-border bg-popover p-3 text-xs">{probeState.log}</pre>}
       </Card>}
       <Card className="grid min-w-0 gap-4 p-3 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border pb-3.5">
-          <h2 className="font-extrabold text-foreground">外部客户端接入</h2>
+        <div className="border-b border-border pb-3.5">
           <SegmentedTabs options={INTEGRATIONS} value={tab} onValueChange={setTab} ariaLabel="外部 AI 接入方式" fullWidthOnMobile />
         </div>
-        {tab !== 'skill' && <p className="text-xs text-muted-foreground">公开接口供轻度试用，高频请使用离线 Agent Skill 或自部署。</p>}
         <div className={rowClass}>
           <code className="min-w-0 flex-1 basis-45 truncate font-mono text-xs font-bold text-foreground">{link.url}</code>
           <div className="flex flex-wrap items-center gap-2">{link.actions}</div>

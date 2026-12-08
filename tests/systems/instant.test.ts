@@ -17,7 +17,7 @@ test('五种即时盘共用起盘瞬时，并保持与独立计算一致', async
   for (const type of ['bazi', 'ziwei', 'bazi-ziwei', 'astrolabe', 'qizheng'] as const) {
     const result = await calculate('instant', { question, type, at, ...(['astrolabe', 'qizheng'].includes(type) ? { observer } : {}) });
     assert.equal(result.data.basis.utcDateTime, '2025-01-01T00:00:00.000Z');
-    assert.match(result.prompt.text, /即时盘/); assert.match(result.prompt.text, /不是个人出生盘/);
+    assert.match(result.prompt.text, /即时盘/);
     if (result.data.bazi) { assert.deepEqual(result.data.bazi.pillars, bazi.data.chart.pillars); assert.match(result.prompt.text, /四柱条件证据/); }
     if (result.data.ziwei) {
       assert.deepEqual(result.data.ziwei.palaces.map((p) => p.flyingTransformations), ziwei.data.natal.palaces.map((p: any) => p.flyingTransformations));
@@ -72,7 +72,7 @@ test('五种即时盘区分真实瞬时、民用钟表和真太阳时，追问�
     assert.equal(result.data.basis.utcDateTime, '2024-05-15T06:30:00.000Z');
     assert.equal(result.data.basis.localDateTime, '2024-05-15T14:30:00');
     assert.equal(result.data.basis.trueSolarDateTime, '2024-05-15T13:13:38');
-    assert.match(result.prompt.text, /观测地民用时间 2024-05-15T14:30:00 UTC\+8/);
+    assert.match(result.prompt.text, /观测地民用时间 2024-05-15 14:30:00 UTC\+8/);
     assert.match(result.prompt.text, /真太阳时钟表 2024-05-15T13:13:38/);
     if (result.data.bazi) assert.equal(result.data.basis.trueSolarDateTime, formatCivilDateTime(result.data.bazi.calculationClock));
     if (result.data.ziwei) assert.equal(result.data.basis.trueSolarDateTime, result.data.ziwei.correctedLocalDateTime);
@@ -89,7 +89,7 @@ test('五种即时盘区分真实瞬时、民用钟表和真太阳时，追问�
   assert.equal(newYork.data.basis.trueSolarDateTime, formatCivilDateTime(newYork.data.qizheng.basis.palaceClock));
   const normal = await calculate('instant', { question, type: 'bazi', at: source.at });
   assert.equal(normal.data.basis.trueSolarDateTime, undefined);
-  assert.match(normal.prompt.text, /北京时间 2024-05-15T14:30:00 UTC\+8/);
+  assert.match(normal.prompt.text, /起盘：北京时间 2024-05-15 14:30:00/);
   assert.doesNotMatch(normal.prompt.text, /真太阳时钟表/);
 });
 

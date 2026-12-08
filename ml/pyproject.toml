@@ -1,0 +1,14 @@
+[project]
+name = "mingyu-router-ml"
+version = "0.1.0"
+description = "On-device multitask router neural network training pipeline for Mingyu V2"
+requires-python = ">=3.11"
+dependencies = [
+  "numpy>=1.26.0",
+  "scikit-learn>=1.5.0",
+  "torch>=2.5.0",
+]
+
+[[tool.uv.index]]
+url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+default = true

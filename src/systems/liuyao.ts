@@ -54,7 +54,7 @@ export function buildLiuyaoEvidence(data: Parameters<typeof analyzeLiuyaoEvidenc
   return { ...analyzeLiuyaoEvidence(data, options), hiddenSpiritVerdicts: adjudicateHiddenSpirits(data) };
 }
 
-export async function buildPrompt(data: LiuyaoData, evidence: Evidence, question: string, options: Options, now: string, timeLabel = '起卦', context?: RuntimeContext, includeQuestion = true) {
+export async function buildPrompt(data: LiuyaoData, evidence: Evidence, question: string, options: Options, _now: string, timeLabel = '起卦', context?: RuntimeContext, includeQuestion = true) {
   const selection = resolvePromptSelection('liuyao', options);
   const parsed = parseQuestionContext(question);
   const template = resolveTopic(parsed, options);
@@ -157,19 +157,33 @@ export async function buildPrompt(data: LiuyaoData, evidence: Evidence, question
       )
     : '';
   const digestLines = buildMethodSituationDigest('liuyao', { ...data, evidenceAnalysis: evidence }, question);
-  const schoolAlgorithmsText = evidence.schoolAlgorithms?.length
-    ? `【流派算法口径核验】\n${evidence.schoolAlgorithms.map((item) => `${item.label}：卦身口径＝${item.guaShenRule}；日冲口径＝${item.dayClashRule}；本盘核验：${item.findings.join('；')}。`).join('\n')}`
-    : '';
+  const offsetMins = data.timezoneOffsetMinutes ?? 480;
+  const clockStr = new Date(data.timestamp + offsetMins * 60_000).toISOString().slice(0, 19).replace('T', ' ');
   const timeDesc = data.timeContext
-    ? `真太阳时（经度 ${data.timeContext.longitude}°，总修正 ${data.timeContext.totalCorrectionMinutes.toFixed(1)} 分钟）`
-    : `时区偏移：UTC${(data.timezoneOffsetMinutes ?? 480) >= 0 ? '+' : '-'}${String(Math.floor(Math.abs(data.timezoneOffsetMinutes ?? 480) / 60)).padStart(2, '0')}:${String(Math.abs(data.timezoneOffsetMinutes ?? 480) % 60).padStart(2, '0')}`;
+    ? `真太阳时(经度 ${data.timeContext.longitude}°)`
+    : offsetMins === 480
+      ? '北京时间'
+      : `UTC${offsetMins >= 0 ? '+' : '-'}${String(Math.floor(Math.abs(offsetMins) / 60)).padStart(2, '0')}:${String(Math.abs(offsetMins) % 60).padStart(2, '0')}`;
+  const gen = evidence.generationFact;
+  const generationText = gen.method === 'manual'
+    ? `${gen.methodLabel}（六爻：${data.yaoArray.join('、')}）`
+    : gen.method === 'coins' && gen.coinThrows.length
+      ? `${gen.promptText}（${gen.coinThrows.map((c, i) => `${i + 1}:${c.coins.join('+')}=${c.total}`).join('，')}）`
+      : gen.promptText;
+  const schoolAlgoEval = formatSchoolAlgorithmSection(evaluateLiuyaoSchoolAlgorithms({ ...data, evidenceAnalysis: evidence }, options?.schools));
+  const schoolAlgoLines = [
+    ...(schoolAlgoEval ? [schoolAlgoEval.replace(/^【流派算法口径核验】\n/, '')] : []),
+    ...(evidence.schoolAlgorithms?.length
+      ? evidence.schoolAlgorithms.map((item) => `${item.label}：卦身口径＝${item.guaShenRule}；日冲口径＝${item.dayClashRule}；本盘核验：${item.findings.join('；')}。`)
+      : []),
+  ];
+  const schoolAlgorithmSection = schoolAlgoLines.length ? `【流派算法口径核验】\n${schoolAlgoLines.join('\n')}` : '';
   const sections = [
-    formatSections([{ title: '传统依据', lines: [tables.promptText.basis] }]),
     formatSections([{ title: '局势要点', lines: digestLines }]),
-    `【时间】\n${timeLabel}：${new Date(data.timestamp).toISOString()}；${timeDesc}；提示词时间：${now}。`,
-    `【起卦方式】\n${evidence.generationFact.promptText}`,
-    `【卦盘】\n主卦：${data.originalName}；变卦：${data.changedName}；互卦：${data.interName}；卦宫：${data.palace.name}（${data.palace.wuxing}），${data.palaceStage}。\n干支：${[data.ganzhi.year, data.ganzhi.month, data.ganzhi.day, data.ganzhi.hour].join(' ')}；旬空：${data.voidBranches.join('、')}；六爻值（初至上）：${data.yaoArray.join('、')}。\n${buildLiuyaoGuaShenAndShenshaSummary(data)}`,
-    `【逐爻与伏神】\n${evidence.lineFacts.map((item) => item.promptText).join('\n')}${evidence.hiddenSpiritFacts.length ? `\n伏神：${evidence.hiddenSpiritFacts.map((item) => item.promptText).join('；')}` : '\n伏神：无已记录伏神。'}`,
+    `【时间】\n${timeLabel}：${clockStr}（${timeDesc}）`,
+    `【起卦方式】\n${generationText}`,
+    `【卦盘】\n主卦：${data.originalName}；变卦：${data.changedName}；互卦：${data.interName}；卦宫：${data.palace.name}（${data.palace.wuxing}），${data.palaceStage}。\n干支：${[data.ganzhi.year, data.ganzhi.month, data.ganzhi.day, data.ganzhi.hour].join(' ')}；旬空：${data.voidBranches.join('、')}${gen.method === 'manual' ? '' : `；六爻值（初至上）：${data.yaoArray.join('、')}`}。\n${buildLiuyaoGuaShenAndShenshaSummary(data)}`,
+    `【逐爻与伏神】\n${evidence.lineFacts.map((item) => item.promptText).join('\n')}${evidence.hiddenSpiritFacts.length ? `\n伏神：${evidence.hiddenSpiritFacts.map((item) => item.promptText).join('；')}` : ''}`,
     (evidence.hiddenSpiritVerdicts ?? adjudicateHiddenSpirits(data))
       .map((item, index) => `${index === 0 ? '【伏神出用裁决】\n' : ''}第${item.position}爻${item.sixRelative}${item.branch} ${item.verdict}${item.conditions.length ? `，成立条件 ${item.conditions.join('、')}` : ''}${item.counters.length ? `，反证 ${item.counters.join('、')}` : ''}${item.pending.length ? `，尚待 ${item.pending.join('、')}` : ''}`).join('\n'),
     `【用神与作用链】\n${parsed.liuyaoRelativeReason ? `${parsed.liuyaoRelativeReason}\n` : ''}${evidence.selectionFact.promptText}\n${evidence.candidates.map((item) => item.promptText).join('\n')}${evidence.godChain.length ? `\n${evidence.godChain.map((item) => item.promptText).join('；')}` : ''}`,
@@ -179,15 +193,14 @@ export async function buildPrompt(data: LiuyaoData, evidence: Evidence, question
       ['反证条件', evidence.counterEvidenceFacts],
       ['应期条件', evidence.timingFacts],
     ] as const).map(([title, facts]) => ({ title, lines: [facts.map((fact) => fact.promptText).join('；')] }))),
-    `【问题范围】\n${reference.templates[template]}`,
     selection ? `【解读选择】\n${selection.section}` : '',
     schools,
-    formatSchoolAlgorithmSection(evaluateLiuyaoSchoolAlgorithms({ ...data, evidenceAnalysis: evidence }, options?.schools)),
-    schoolAlgorithmsText,
+    schoolAlgorithmSection,
     classics,
     zhouyi ? `【周易经文】\n${zhouyi}` : '',
     classicExcerpts,
-    formatSections([{ title: '任务', lines: [tables.promptText.task, selection?.task, tables.promptText.taskFinal] }]),
+    template !== 'general' && reference.templates[template] ? `【问事范围】\n${reference.templates[template]}` : '',
+    selection?.task ? `【任务】\n${selection.task}` : '',
     includeQuestion ? formatPromptQuestion(question) : '',
   ];
   return { text: sections.filter(Boolean).join('\n\n') };

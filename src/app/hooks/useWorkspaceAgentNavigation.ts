@@ -1,3 +1,4 @@
+import * as React from 'react';
 import { toast } from '../../components/ui/toast';
 import { type AgentToolTrace } from '../../web/web-agent-storage';
 import type { LocalAgentApplyPayload } from '../components/AgentChatPanel';
@@ -32,7 +33,7 @@ export function useWorkspaceAgentNavigation(
     | 'setPreferredPersonalChartTab'
   >,
   execution: Pick<ReturnType<typeof useWorkspaceExecution>,
-    'pendingChartQuestionRef' | 'pendingDivinationQuestionRef' | 'executeDivination' | 'quickExecuteHomeTile'
+    'pendingChartQuestionRef' | 'pendingChartAutoAiRef' | 'pendingDivinationQuestionRef' | 'executeDivination' | 'quickExecuteHomeTile'
   >,
 ) {
   const { resultOpenGeneration } = resultState;
@@ -41,7 +42,15 @@ export function useWorkspaceAgentNavigation(
   const { seededPerson } = selection;
   const { partnerSeed, setPartnerSeed } = dialogs;
   const { compatRelationship, setCompatRelationship, setCompatibilityMethod, setPreferredPersonalChartTab } = route;
-  const { pendingChartQuestionRef, pendingDivinationQuestionRef, executeDivination, quickExecuteHomeTile } = execution;
+  const {
+    pendingChartQuestionRef, pendingChartAutoAiRef, pendingDivinationQuestionRef,
+    executeDivination, quickExecuteHomeTile,
+  } = execution;
+  const [fortuneAutoAi, setFortuneAutoAi] = React.useState<{ token: number; question?: string } | null>(null);
+  const fortuneAutoSeqRef = React.useRef(0);
+  const consumeFortuneAutoAi = React.useCallback((token: number) => {
+    setFortuneAutoAi((current) => (current?.token === token ? null : current));
+  }, []);
 
   const beginAgentNavigation = () => {
     let generation = resultOpenGeneration.begin();
@@ -75,13 +84,24 @@ export function useWorkspaceAgentNavigation(
     runAgentNavigation('无法应用这条建议，请稍后重试。', ({ applyLocalAgentRecommendationAction }, navigation) =>
       applyLocalAgentRecommendationAction({
         ...navigation, seededPerson, partnerSeed, compatRelationship, pendingChartQuestionRef,
-        pendingDivinationQuestionRef, setPartnerSeed, setCompatRelationship, setCompatibilityMethod,
-        setPreferredPersonalChartTab, executeDivination, quickExecuteHomeTile,
+        pendingChartAutoAiRef, pendingDivinationQuestionRef, setPartnerSeed, setCompatRelationship,
+        setCompatibilityMethod, setPreferredPersonalChartTab, executeDivination, quickExecuteHomeTile,
+        onOpenFortuneAutoAi: ({ scope, question, autoStartAi }) => {
+          navigateToRoute('fortune', { featureId: 'fortune', method: 'fortune', domain: 'fortune', fortuneScope: scope });
+          if (autoStartAi) {
+            setFortuneAutoAi({ token: ++fortuneAutoSeqRef.current, ...(question ? { question } : {}) });
+          }
+        },
       }, payload));
 
   const handleOpenVisualResultFromAgent = (trace: AgentToolTrace) =>
     runAgentNavigation('无法打开盘面，请稍后重试。', ({ openVisualResultFromAgentAction }, navigation) =>
       openVisualResultFromAgentAction(navigation, trace));
 
-  return { handleOpenVisualResultFromAgent, handleApplyLocalAgentRecommendation };
+  return {
+    handleOpenVisualResultFromAgent,
+    handleApplyLocalAgentRecommendation,
+    fortuneAutoAi,
+    consumeFortuneAutoAi,
+  };
 }

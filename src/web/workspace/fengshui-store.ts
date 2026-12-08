@@ -6,8 +6,13 @@ import { onStorageChange } from '../browser-storage';
 import { withSettingsWriteLock } from '../web-settings';
 import { deleteFloorPlanImageBlob, loadFloorPlanImageBlob } from './floor-plan-persistence';
 import { BACKUP_SETTINGS_RESTORED_EVENT } from './workspace-preferences';
+import {
+  sanitizeFloorPlanVectorPlan,
+  type FloorPlanVectorPlan,
+} from './floor-plan-vector-types';
 
 export { openImageDatabase, deleteFloorPlanImageBlob, loadFloorPlanImageBlob, saveFloorPlanImageBlob } from './floor-plan-persistence';
+export * from './floor-plan-vector-types';
 
 export type PlanDirection = typeof PLAN_DIRECTION_OPTIONS[number]['value'];
 export type FloorMarkerKind = typeof FLOOR_MARKER_META[number]['kind'];
@@ -25,6 +30,7 @@ export interface FloorPlanConfig {
   compassCenterY: number; compassSize: number; compassOpacity: number; topDirection: PlanDirection;
   fineAngle: number; showCompass: boolean; showBazhaiLayer: boolean; showXuankongLayer: boolean;
   showNineGrid: boolean; showMarkers: boolean; markers: FloorPlanMarker[];
+  vectorPlan?: FloorPlanVectorPlan; showVectorLayer?: boolean;
 }
 
 export type ResidentClock =
@@ -191,6 +197,7 @@ function sanitizeFloorPlan(raw: Partial<FloorPlanConfig> | undefined): FloorPlan
         x: clampNumber(row.x, 50, 2, 98), y: clampNumber(row.y, 50, 2, 98),
       };
     }).slice(0, MAX_FLOOR_PLAN_MARKERS) : [];
+  const vectorPlan = sanitizeFloorPlanVectorPlan(input.vectorPlan);
   return {
     ...plan, ...(typeof input.imageId === 'string' && { imageId: input.imageId }),
     imageName: clipText(input.imageName, 180),
@@ -198,6 +205,8 @@ function sanitizeFloorPlan(raw: Partial<FloorPlanConfig> | undefined): FloorPlan
     showCompass: input.showCompass !== false, showBazhaiLayer: input.showBazhaiLayer !== false,
     showXuankongLayer: input.showXuankongLayer !== false, showNineGrid: Boolean(input.showNineGrid),
     showMarkers: input.showMarkers !== false, markers,
+    ...(vectorPlan !== undefined && { vectorPlan }),
+    ...(input.showVectorLayer === false && { showVectorLayer: false }),
   };
 }
 

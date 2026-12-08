@@ -1,6 +1,12 @@
 import { asRecord } from '../../../lib/record-coerce';
 import { methodLabels, type Method } from '../../../method-meta';
-import { NON_CLASSICS_METHODS } from '../../../method-registry';
+import {
+  resolveInitialPromptTier,
+  supportsClassicalReferences,
+  supportsPromptClassicsTier as supportsUiClassicsTier,
+  type PromptTier as PromptDensityTier,
+} from '../../../prompt/prompt-tiers';
+import { isBuiltinWebAiActive } from '../../../web/web-ai';
 import { loadGlobalRules } from '../../../web/web-settings';
 import { getSynastryRelationshipOption, type SynastryRelationship } from '../../../systems/focus-presets';
 import { parseQuestionContext } from '../../../systems/question-context';
@@ -20,24 +26,7 @@ import type { ResultFollowUp, ResultPageContext, ResultPublicationContext, Resul
 export * from './result-contract';
 export { hydrateResultState, restoreHecanSnapshot } from './restore-result-state';
 
-export function supportsClassicalReferences(method: Method): boolean {
-  return !NON_CLASSICS_METHODS.has(method);
-}
-
-const METHODS_WITHOUT_CLASSICS_TIER = new Set<Method>([
-  'tarot',
-  'lenormand',
-  'ssgw',
-  'sanshan-shengbei',
-  'zhuge',
-  'runes',
-  'ziwei-cards',
-  'yapai',
-]);
-
-export function supportsUiClassicsTier(method: Method): boolean {
-  return supportsClassicalReferences(method) && !METHODS_WITHOUT_CLASSICS_TIER.has(method);
-}
+export { supportsClassicalReferences, supportsUiClassicsTier, type PromptDensityTier };
 
 export const NO_RESULT_QUESTION = '未指定具体问题';
 
@@ -48,8 +37,6 @@ export const DEFAULT_RESULT_QUESTIONS = new Set([
   '请分析这组号码的八星磁场分布与数理吉凶。',
   ...ALL_DEFAULT_DIVINATION_QUESTIONS,
 ]);
-
-export type PromptDensityTier = 'brief' | 'standard' | 'deep';
 
 export type ResultFallbackQuestion = (method: Method, isPersonalHecanMode: (method: Method) => boolean, isCompatOverviewMode: () => boolean) => string;
 
@@ -96,7 +83,7 @@ export function createResultState(getFallback: ResultFallbackQuestion = getFallb
   const state: ResultStateData = {
     currentCtx: null,
     includeClassics: promptRules.includeClassics,
-    promptDensityTier: promptRules.defaultTier,
+    promptDensityTier: resolveInitialPromptTier(promptRules, true, isBuiltinWebAiActive()),
     promptOptionsVersion: 0,
     selectedTimingMode: promptRules.timingMode,
     latestRawPromptText: '',
@@ -111,7 +98,7 @@ export function createResultState(getFallback: ResultFallbackQuestion = getFallb
     latestHecanComputedMap: {},
     latestHecanOmitted: [],
     latestHecanIncludeClassics: promptRules.includeClassics,
-    compatViewMode: 'overview',
+    compatViewMode: 'single',
     selectedCompatSystems: readSavedCompatSystems(),
     compatSystemCache: new ResultCache<CompatComputedEntry>(),
     resultCache: new ResultCache<{

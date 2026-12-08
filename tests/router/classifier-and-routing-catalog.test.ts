@@ -58,9 +58,9 @@ test('路由目录以权威标签覆盖 48 项中的所有适用术数', () => {
   );
 });
 
-test('39 类分类器顺序及停用过滤独立于新增目录项', () => {
+test('48 类全量分类器顺序及停用过滤完整覆盖全部目录项', () => {
   const weights = JSON.parse(readFileSync(new URL('../../src/router-model/weights.json', import.meta.url), 'utf8'));
-  assert.equal(CLASSIFIER_METHODS.length, 39);
+  assert.equal(CLASSIFIER_METHODS.length, 48);
   assert.deepEqual(CLASSIFIER_METHODS, weights.methods);
   const enabled: readonly Method[] = ['bazi', 'qimen', 'tarot', 'liuyao'];
   const disabledMethods = CLASSIFIER_METHODS.filter((method) => !enabled.includes(method));
@@ -103,20 +103,20 @@ const palaceFixtures = [
   [
     1945, '2026-07-07', '子',
     '8b63ff823ff8b46094cded26511b81982d782431d333e9a4fc0ae8cb0343c00a',
-    'ba3810658e863d16c31828f7d3a223504c155c5f0a402531ff1630fc20cb1710',
-    '50c2c27e20b38f8563178e0df08b3f2511d214cc727be72db656451b007be851',
+    '902d4b69c6de9c27a1e55eb29d57f30e6a131acd82924e311cb63cf71cbf7639',
+    '52379ac264f6615ce30adaab1beb61f170167a09303c47e6cd180abf97233ad0',
   ],
   [
     1965, '2025-10-12', '卯',
     '6fc70b2e9c1ffb85ce60177be1c2a0661ce76fdd7a750bfd4e7ad5ad7962ff43',
-    '35b16b6c7308ec9856a2aee3213142893efbeb4b75a6248fef93c0f6f28ea80a',
-    '26b796fb6e6e4b0e45ce94af44e8b974dc138fbf548dc2f0a1f03390253962ef',
+    '5a9cd9fe59695a96518513be486ce3aac62839f3d022284670d337298293e946',
+    '50ac9804db7500e8d07527169dbceba6cba82e343a4225c8600179cb54537964',
   ],
   [
     2025, '2026-03-15', '午',
     'cd15c5329e49ae07c49a876e7f16bd395ba004f6d307d09090569a01a967d1d5',
-    '0d6706de0f9d126e392d9f3f7692f32b5e914ae3576fad93c24a450546decb71',
-    '2534228ee397cd356df1d45233cdd711e5bb3d82b74ce4b5926ee0f7a2f2b6fd',
+    '852d665c86f97abeb8ec66e2f9e1ed42ac092dac358259170a6c872ed382b700',
+    '7a01573ce439c47c5f7475f318403833c1636de03d3ac2374e3492bc132c8c38',
   ],
 ] as const;
 

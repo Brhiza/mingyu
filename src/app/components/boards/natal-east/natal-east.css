@@ -16,13 +16,30 @@
 
   .ziwei-relation-svg :is(polygon, line, circle) { vector-effect: non-scaling-stroke; }
   .ziwei-relation-opposite { stroke-dasharray: 4 4; }
-}
-
-.wb-badge.is-lucky { color: var(--wuxing-mu); }
+  .wb-badge.is-lucky { color: var(--wuxing-mu); }
 .wb-badge.is-unlucky { color: var(--wuxing-huo); }
-.bazi-pillars-table :is(td, th) { @apply border border-border; }
-.bazi-pillars-table td { @apply p-1 align-top; }
-.bazi-pillars-table th { @apply bg-muted px-1 py-2 whitespace-nowrap; }
+.bazi-pillars-table :is(td, th) {
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-soft) 50%, transparent);
+  border-right: 1px solid color-mix(in srgb, var(--border-soft) 28%, transparent);
+  vertical-align: middle;
+}
+.bazi-pillars-table thead > tr:first-child > th {
+  border-bottom-color: color-mix(in srgb, var(--border-soft) 68%, transparent);
+}
+.bazi-pillars-table tbody > tr:last-child > :is(th, td) { border-bottom: 0; }
+.bazi-pillars-table :is(th, td):last-child { border-right: 0; }
+.bazi-pillars-table tr.is-top-align :is(th, td) { vertical-align: top; }
+.bazi-pillars-table td { @apply px-1 py-1.5 transition-colors duration-150; }
+.bazi-pillars-table th {
+  @apply px-1 py-1.5 whitespace-nowrap;
+  background: color-mix(in srgb, var(--surface-soft) 62%, transparent);
+}
+@media (hover: hover) and (pointer: fine) {
+  .bazi-pillars-table tbody tr:hover td {
+    background: color-mix(in srgb, var(--state-hover-surface) 72%, transparent);
+  }
+}
 .minglu-steps > div { @apply shrink-0 rounded-md border border-border px-2 text-center; }
 .minglu-steps > .is-current { @apply bg-ring-soft; }
 .ziwei-star.is-major { font-weight: 700; }
@@ -34,6 +51,9 @@
 .ziwei-palace.is-opposite { background: var(--secondary-soft); }
 .ziwei-palace.is-sanfang { @apply bg-muted; }
 .ziwei-palace.is-scope-ming { @apply ring-1 ring-primary/40; }
-@media (width < 899px) {
-  .ziwei-board-shell > .wb-header { display: none; }
+}
+@layer components.responsive {
+  @media (width < 899px) {
+    .ziwei-board-shell:not(.is-synastry-child) > .wb-header { display: none; }
+  }
 }

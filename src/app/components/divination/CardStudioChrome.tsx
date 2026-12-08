@@ -11,9 +11,9 @@ import { CardStageBanner } from './CardDeckArtwork';
 import type { DrawMode } from './card-draw-types';
 
 const DRAW_MODES: readonly { value: DrawMode; label: string }[] = [
-  { value: 'random', label: '随机抽牌' },
-  { value: 'interactive', label: '逐张抽牌' },
-  { value: 'manual', label: '手动录牌' },
+  { value: 'random', label: '随机' },
+  { value: 'interactive', label: '逐张' },
+  { value: 'manual', label: '自选' },
 ];
 
 export function CardStudioToolbar({ mode, onChangeMode, spreadId, spreadName, spreadLabel, onChangeSpread, children, controls,
@@ -28,13 +28,13 @@ export function CardStudioToolbar({ mode, onChangeMode, spreadId, spreadName, sp
   const [mobileOpen, setMobileOpen] = useState(false);
   const Arrow = mobileOpen ? ChevronUp : ChevronDown;
   const collapsed = mobileOpen ? '' : ' is-mobile-collapsed';
-  return <div className="card-table-toolbar mx-auto w-[min(100%,_var(--card-stage-width,_860px))]">
+  return <div className="card-table-toolbar mx-auto">
     <div className="card-studio-config-bar flex items-center justify-between gap-2 rounded-xl border border-border bg-popover p-2 max-[680px]:grid">
       <div className="card-studio-config-primary contents max-[680px]:flex max-[680px]:flex-nowrap max-[680px]:items-center max-[680px]:gap-1.5 max-[680px]:w-full max-[680px]:min-w-0">
         <div className="card-studio-config-mode shrink-0 max-[680px]:flex-auto max-[680px]:min-w-0">
-          <SegmentedControl value={mode} options={DRAW_MODES} onChange={onChangeMode} />
+          <SegmentedControl size="sm" value={mode} options={DRAW_MODES} onChange={onChangeMode} />
         </div>
-        <StudioButton className="card-studio-mobile-toggle hidden max-[680px]:inline-flex min-w-0 max-w-2/5 items-center gap-1 rounded-lg border border-border bg-muted px-2 py-1 text-xs font-bold text-primary-strong" aria-expanded={mobileOpen} onClick={() => setMobileOpen((open) => !open)}>
+        <StudioButton className="card-studio-mobile-toggle hidden max-[680px]:inline-flex h-8 min-h-8 min-w-0 max-w-2/5 items-center gap-1 rounded-[8px] border border-border bg-muted px-2.5 text-xs font-semibold text-primary-strong" aria-expanded={mobileOpen} onClick={() => setMobileOpen((open) => !open)}>
           <span className="truncate">{spreadName}</span>
           <Arrow className="h-3 w-3 shrink-0" aria-hidden="true" />
         </StudioButton>
@@ -94,7 +94,7 @@ export function RandomDrawPreview({ children, count, previewCount, disabled, dra
     </p>}
     <div className="card-table-actions flex w-full justify-center">
       <Button type="button" variant="primary" size="lg" disabled={disabled} onClick={onDraw}
-        className="ritual-primary-btn min-w-44">
+        className="ritual-primary-btn h-10 min-w-44 rounded-[10px] text-[13px]">
         {drawing ? '抽牌中…' : '一键抽牌'}
       </Button>
     </div>

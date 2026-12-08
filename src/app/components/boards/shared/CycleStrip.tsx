@@ -4,6 +4,7 @@ import { cn } from '../../../../lib/utils';
 interface CycleChoice<T> {
   value: T;
   current?: boolean;
+  tooltip?: string;
   content: ReactNode;
 }
 
@@ -29,9 +30,10 @@ export function CycleStrip<T extends string | number>({ label, className, button
   }, [active, layoutKey, selectionKey]);
 
   return (
-    <div className={className} role="group" aria-label={label} ref={strip}>
-      {choices.map(({ value, current, content }) => (
+    <div className={cn('ws-scroll-fade-x ws-scroll-fade-sm', className)} role="group" aria-label={label} ref={strip}>
+      {choices.map(({ value, current, tooltip, content }) => (
         <button type="button" key={value} ref={value === active ? selectedButton : null} aria-pressed={value === active}
+          title={tooltip}
           className={cn(buttonClassName, current && 'is-today', value === active && 'is-selected')}
           onClick={() => onSelect(value)}>
           {content}

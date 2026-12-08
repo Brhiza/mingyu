@@ -120,7 +120,6 @@ export function CaseEditorModal({
             <label className="grid gap-1 text-xs text-[var(--text-secondary)]">
               出生时间夏令时回拨偏移
               <Select
-                className="workspace-ui-control"
                 value={selectedRepeatedOffset ?? ''}
                 onChange={(event) => {
                   const timezone = event.target.value ? Number(event.target.value) : undefined;

@@ -58,7 +58,7 @@ test('八字：正格、从儿格调候反证、未知时辰边界、古籍开�
   assert.equal(offDefault.prompt.text.includes('【典籍片段】'), false);
   assert.equal(offExplicit.prompt.text.includes('【典籍片段】'), false);
   assert.doesNotMatch(offDefault.prompt.text, /本次没有可核验的古籍原文/);
-  assert.match(offDefault.prompt.text, /不重算、不编造出处或古籍原句/);
+  assert.match(offDefault.prompt.text, /不重算盘面、不抄录内部标签、不编造出处或古籍原句/);
 
   // 2. 开启古籍 + 指定流派：原典节录与编者释义分层清晰
   const onRes: any = await calculate('bazi', {
@@ -70,7 +70,7 @@ test('八字：正格、从儿格调候反证、未知时辰边界、古籍开�
   assert.match(onRes.prompt.text, /《穷通宝鉴·庚日巳月》.*编者释义（非原文）：/);
   assert.match(onRes.prompt.text, /《子平真诠·论偏官》七杀格：原典节录：「/);
   assert.match(onRes.prompt.text, /适用口径：子平格局 \/ 穷通调候/);
-  assert.match(onRes.prompt.text, /分别表达盘面事实、命中规则、「原典节录」与「编者释义（非原文）」/);
+  assert.match(onRes.prompt.text, /仅可引用本次已核验「原典节录」/);
 
   // 3. reprompt 沿用原盘切换古籍开关与流派
   const repromptOff = await reprompt({
@@ -82,7 +82,7 @@ test('八字：正格、从儿格调候反证、未知时辰边界、古籍开�
   });
   assert.equal(repromptOff.prompt.text.includes('【典籍片段】'), false);
   assert.doesNotMatch(repromptOff.prompt.text, /本次没有可核验的古籍原文/);
-  assert.match(repromptOff.prompt.text, /不重算、不编造出处或古籍原句/);
+  assert.match(repromptOff.prompt.text, /不重算盘面、不抄录内部标签、不编造出处或古籍原句/);
 
   // 4. 从儿格反证：命中从儿格原典，同时《穷通宝鉴》必须携带特殊格不径套普通调候的反证提示
   const congEr: any = await calculate('bazi', {
@@ -108,7 +108,7 @@ test('八字：正格、从儿格调候反证、未知时辰边界、古籍开�
   assert.match(unknownTime.prompt.text, /【典籍片段】/);
   assert.match(unknownTime.prompt.text, /《穷通宝鉴·庚日巳月》/);
   assert.match(unknownTime.prompt.text, /出生时辰未定/);
-  assert.match(unknownTime.prompt.text, /不得将某个候选时段当作已确定出生时间/);
+  assert.match(unknownTime.prompt.text, /多候选考时：不私自选盘/);
 });
 
 test('六爻：空亡、月破救应、忌神明动克用与救应、伏神及六冲反证与提示词严格一致', async () => {
@@ -426,7 +426,11 @@ test('紫微结构门控、黄历局部/分页范围契约、风水焦点、无�
     '紫微主星应使用已核维基文库《紫微斗数全书》原典节录',
   );
   assert.ok(
-    zwFalse.some((e) => e.title.startsWith('擎羊') && e.textType === 'paraphrase'),
+    zwFalse.some((e) => e.title.startsWith('擎羊') && e.textType === 'verbatim' && e.quote.includes('擎羊北斗之助星')),
+    '已核《紫微斗数全书·卷一·诸星问答论》的擎羊应标为 verbatim 原典',
+  );
+  assert.ok(
+    zwFalse.some((e) => e.title.startsWith('禄存') && e.textType === 'paraphrase'),
     '未核逐字原文的辅煞星应标为编者释义（非原文）',
   );
 
@@ -707,7 +711,7 @@ test('皇极经世：SK1574 原典核对、epochYear=2000 世运手算切换边�
     prompt: { includeClassics: true },
   });
   assert.match(sixDayRes.prompt.text, /资料来源：/);
-  assert.match(sixDayRes.prompt.text, /【适用边界】/);
+  assert.match(sixDayRes.prompt.text, /【六日逐爻】/);
   assert.match(sixDayRes.prompt.text, /原典节录：「会之用至年，故以会经运，始书年。」/);
 });
 
@@ -1598,7 +1602,7 @@ test('第五轮：三层古籍出处模型防伪引文/虚构页码与版本、�
   // 3. prompt-guidance 强制防编造（关闭古籍时不发多余“无古籍原文”声明；仅有释义时严禁冒充原句）与高风险现实领域边界
   const noClassicsGuidance = buildPromptGuidance('bazi', '我该不该满仓买入股票，顺便看看体检指标？', '【排盘数据】甲子年');
   assert.doesNotMatch(noClassicsGuidance, /本次没有可核验的古籍原文/);
-  assert.match(noClassicsGuidance, /不重算、不编造出处或古籍原句/);
+  assert.match(noClassicsGuidance, /不重算盘面、不抄录内部标签、不编造出处或古籍原句/);
   assert.match(noClassicsGuidance, /高风险现实领域边界/);
   assert.match(noClassicsGuidance, /投资理财、医疗健康、法律诉讼或人身安全/);
 
@@ -1609,13 +1613,13 @@ test('第五轮：三层古籍出处模型防伪引文/虚构页码与版本、�
 
   const withVerbatimPrompt = '【排盘数据】\n【典籍片段】\n- 《紫微斗数全书》紫微：原典节录：「紫微属土」';
   const withVerbatimGuidance = buildPromptGuidance('ziwei', '看看事业', withVerbatimPrompt);
-  assert.match(withVerbatimGuidance, /仅可引用本次返回的已核验「原典节录」/);
-  assert.match(withVerbatimGuidance, /严禁将「编者释义（非原文）」或待核内容伪装成古籍原句/);
+  assert.match(withVerbatimGuidance, /仅可引用本次已核验「原典节录」/);
+  assert.match(withVerbatimGuidance, /严禁将「编者释义（非原文）」冒充古籍原句/);
 
   // 多体系非投票边界仍在 prompt-guidance 中保持生效
   const multiGuidance = buildPromptGuidance('minglu', '事业与财务', '【八字】...【西洋星盘】...');
-  assert.match(multiGuidance, /禁止将不同体系的术语、宫位、星曜、五行标签自创映射、投票或合成一个分数/);
-  assert.match(multiGuidance, /同确切出生时刻八字×紫微专用结构化互证/);
+  assert.match(multiGuidance, /禁跨范式自创映射、投票或合分/);
+  assert.match(multiGuidance, /同确切出生时刻互证/);
   assert.doesNotMatch(multiGuidance, /crossSystemBalance/);
 });
 

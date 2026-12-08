@@ -1,19 +1,19 @@
 {
   "defaultTier": { "label": "默认盘面详略", "options": [
-    {"value": "standard", "label": "标准（平衡完整与字数，默认）"},
-    {"value": "brief", "label": "精简（核心骨架，省约一半字数）"},
-    {"value": "deep", "label": "典籍（附带已核验古籍原文）"}
+    {"value": "standard", "label": "标准"},
+    {"value": "brief", "label": "精简"},
+    {"value": "deep", "label": "典籍"}
   ] },
   "timingMode": { "label": "默认岁运时间窗", "options": [
-    {"value": "auto", "label": "智能自动（随问题动态匹配，默认）"},
-    {"value": "natal", "label": "仅看原局（不附大运流年）"},
+    {"value": "auto", "label": "智能自动"},
+    {"value": "natal", "label": "仅看原局"},
     {"value": "years", "label": "大运与近 3 年流年"},
-    {"value": "months", "label": "含近期流月（近 4 个月）"},
-    {"value": "days", "label": "含近期流日（未来 7 天）"}
+    {"value": "months", "label": "含近期流月"},
+    {"value": "days", "label": "含近期流日"}
   ] },
   "replyStyle": { "label": "AI 回复结构风格", "options": [
-    {"value": "standard", "label": "清晰易读（先结论 → 核心依据与现实对照 → 反转信号 → 动作建议）"},
-    {"value": "concise", "label": "精简直白（短要点直给结论、核心变数与优先动作）"},
-    {"value": "deep", "label": "专业详尽（分层深挖盘面、典籍与阶段走势）"}
+    {"value": "standard", "label": "清晰易读"},
+    {"value": "concise", "label": "精简直白"},
+    {"value": "deep", "label": "专业详尽"}
   ] }
 }

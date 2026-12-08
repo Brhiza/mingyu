@@ -298,7 +298,7 @@
   "slotPace": ["关涉根本内因，变化多较深缓","关涉往来交互，多在近期互动中显现","关涉临界决断，动静多在表态定夺之际","关涉外部时势，宜留意「{name}」（{date}）前后风向"],
   "prompt": {
     "basis": "三山圣筶：以巾山（内因/根基）、明山（过程/往来）、独山（收口/决断）、巡境（外缘/环境）四筶定本局；笑杯为活眼复掷化之局，兼参营盘取向与节气界石候。",
-    "time": "起局：{timestamp}（{clock}）；提示词时间：{now}；干支：{year}年 {month}月 {day}日 {hour}时；节气：{term}；界石六候：{name}（{nature}）—— {imagery}",
+    "time": "起局：{clockTime}（{clock}）；干支：{year}年 {month}月 {day}日 {hour}时；节气：{term}；界石六候：{name}（{nature}）—— {imagery}",
     "base": "第 {ju} / 81 局｜鼎势「{name}」（{pattern}）｜衡平 {balance}（圣{sacred} 笑{laugh} 阴{yin}）",
     "evolved": "形态：{mode}｜走势：{trend}（{delta}）",
     "target": "之局：第 {ju} / 81 局（{slots}）｜鼎势「{name}」（{pattern}）｜衡平 {balance}",

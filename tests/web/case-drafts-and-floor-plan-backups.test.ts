@@ -338,7 +338,7 @@ test('backup import accepts only remaining single-reading slots and existing con
   const entry = (key: string, value = '原回复', updatedAt = '2026-12-01T00:00:00Z') =>
     ({ key, model: 'builtin', updatedAt, messages: [{ role: 'assistant' as const, content: value }] });
   const existing = Array.from({ length: MAX_STORED_SINGLE_READINGS - 1 }, (_, index) =>
-    entry(`old-${index}`, '原回复', `2026-11-${String(index + 1).padStart(2, '0')}T00:00:00Z`));
+    entry(`old-${index}`, '原回复', new Date(Date.UTC(2026, 9, 1 + index)).toISOString()));
   storage.setItem(SINGLE_READINGS_STORAGE_KEY, JSON.stringify(existing));
   const summary = await importLocalDataBackupAsync(JSON.stringify(encodeBackupPayload({
     [SINGLE_READINGS_STORAGE_KEY]: JSON.stringify([entry('added'), entry('skip'), entry('skip'), entry('skip-2'),

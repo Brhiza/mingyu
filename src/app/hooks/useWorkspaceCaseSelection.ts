@@ -19,7 +19,7 @@ export function useWorkspaceCaseSelection(
     'personalCases' | 'storeRevision'
   >,
   chat: Pick<ReturnType<typeof useWorkspaceChat>,
-    'handleAgentSelectAttachedCase'
+    'syncDraftAttachedCase'
   >,
   dialogs: Pick<ReturnType<typeof useWorkspaceDialogs>,
     'personWorkspaceRef'
@@ -32,7 +32,7 @@ export function useWorkspaceCaseSelection(
   >,
 ) {
   const { personalCases, storeRevision } = casesStore;
-  const { handleAgentSelectAttachedCase } = chat;
+  const { syncDraftAttachedCase } = chat;
   const { personWorkspaceRef } = dialogs;
   const { activeRoute, activeMethod } = route;
   const { activeResultMetaRef, lastResultContextRef, reopenPersonalCaseRef, resultControllerRef, resultOpenGeneration } = resultState;
@@ -65,7 +65,7 @@ export function useWorkspaceCaseSelection(
       const id = person.isTemporary || person.id === 'temporary' ? null : person.id;
       const publishSelection = () => {
         setEphemeralSelfSeed(null);
-        handleAgentSelectAttachedCase(id);
+        syncDraftAttachedCase(id);
       };
       const previousMeta = activeResultMetaRef.current;
       const reopen = reopenPersonalCaseRef.current;
@@ -132,7 +132,7 @@ export function useWorkspaceCaseSelection(
       }
     },
     [activeRoute, activeMethod, activeResultMetaRef, lastResultContextRef, reopenPersonalCaseRef, resultControllerRef, resultOpenGeneration,
-      handleAgentSelectAttachedCase, personWorkspaceRef],
+      syncDraftAttachedCase, personWorkspaceRef],
   );
   const handleGlobalSelectCase = React.useCallback((nextId: string | null) => {
     const picked = getPersonalCaseById(nextId);

@@ -3,7 +3,6 @@ import { randomDivinationMethods } from '../core/random-methods';
 import type { RuntimeContext } from '../core/runtime-context';
 import { applyPromptGuidance, type PromptGuidanceOptions } from './prompt-guidance';
 import { applyPromptProfileToPrompt, resolveEffectivePromptProfile, type PromptProfile } from './prompt-profile';
-import { resolvePromptReferenceTime } from './prompt-reference-time';
 import { DEFAULT_PROMPT_META, type PromptMeta } from './prompt-meta';
 import type { Method } from '../schemas/index';
 
@@ -13,7 +12,6 @@ export function finalizePrompt<T extends { text?: string; renderedOutputLanguage
   options: {
     question?: string;
     guidance?: PromptGuidanceOptions;
-    referenceTime?: string;
     promptOptions?: unknown;
     profile?: PromptProfile;
     outputLanguage?: string;
@@ -23,7 +21,7 @@ export function finalizePrompt<T extends { text?: string; renderedOutputLanguage
   },
 ): T {
   if (!prompt) return prompt;
-  const { question, guidance, referenceTime, promptOptions, outputLanguage, subMethod, instantType, promptMeta } = options;
+  const { question, guidance, promptOptions, outputLanguage, subMethod, instantType, promptMeta } = options;
   const meta: PromptMeta | undefined = promptMeta
     ?? (subMethod !== undefined || instantType !== undefined ? { subMethod, instantType } : undefined);
   const profile = resolveEffectivePromptProfile(promptOptions, options.profile);
@@ -33,12 +31,12 @@ export function finalizePrompt<T extends { text?: string; renderedOutputLanguage
   );
   const guided = profile === 'agent' || profile === 'ultra-compact'
     ? prompt
-    : applyPromptGuidance(method, prompt, question, guidance, referenceTime, meta);
+    : applyPromptGuidance(method, prompt, question, guidance, meta);
   const profiled = applyPromptProfileToPrompt(guided, profile, { includeClassics });
   return applyOutputLanguageToPrompt(profiled, outputLanguage, method);
 }
 
-/** 统一计算、追问与范围收集器的子术数拆解、参考时间解析、提示词后处理及输出语言归一化。 */
+/** 统一计算、追问与范围收集器的子术数拆解、提示词后处理及输出语言归一化。 */
 export function finalizeMethodPrompt<T extends { text?: string; renderedOutputLanguage?: string } | undefined>(
   method: Method,
   prompt: T,
@@ -61,7 +59,6 @@ export function finalizeMethodPrompt<T extends { text?: string; renderedOutputLa
   const instantType = method === 'instant' && typeof inputRecord?.type === 'string'
     ? inputRecord.type
     : undefined;
-  const anchorRef = resolvePromptReferenceTime(method, options.inputSource, options.referenceFallbackTime);
   const outputLanguage = normalizeOutputLanguage(options.outputLanguage);
   const subjectMeta = {
     ...(subMethod !== undefined ? { subMethod } : {}),
@@ -77,7 +74,6 @@ export function finalizeMethodPrompt<T extends { text?: string; renderedOutputLa
     prompt: finalizePrompt(guidanceMethod, prompt, {
       question: options.question,
       guidance: options.context?.promptGuidance,
-      referenceTime: anchorRef,
       promptOptions: options.promptOptions,
       profile: options.context?.promptProfile,
       outputLanguage,

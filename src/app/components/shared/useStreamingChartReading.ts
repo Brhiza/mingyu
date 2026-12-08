@@ -25,10 +25,14 @@ export function formatChartReadingError(error: unknown, surface: 'single' | 'liv
   return error instanceof Error ? error.message : 'AI 解读失败';
 }
 
+export const ONLINE_REPORT_FORMAT_RULE =
+  '【在线报告排版】首段先用单行引用块「> 一句话核心结论」直给结论；正文按板块独立换行，每节以「## 标题」开头，不要把标题和正文写在同一行。';
+
 export function chartPromptMessages(prompt: string): AiMessage[] {
   const { system, user } = splitPromptIntoSystemAndUser(prompt);
+  const fullSystem = system ? `${system}\n\n${ONLINE_REPORT_FORMAT_RULE}` : ONLINE_REPORT_FORMAT_RULE;
   return [
-    ...(system ? [{ role: 'system' as const, content: system }] : []),
+    { role: 'system', content: fullSystem },
     { role: 'user', content: user },
   ];
 }
@@ -54,6 +58,7 @@ export function createStreamingChartReading(
     emit: FrameListener;
     cancelFrame: () => void;
   } | undefined;
+  let buffered: StreamText | null = null;
 
   const cancel = (notify: boolean) => {
     const current = active;
@@ -62,17 +67,22 @@ export function createStreamingChartReading(
     current.cancelFrame();
     current.controller.abort();
     onStreamingChange(false);
-    if (notify) current.emit({ phase: 'stopped', ...current.text });
+    if (notify) {
+      buffered = null;
+      current.emit({ phase: 'stopped', ...current.text });
+    }
   };
 
   return {
     isActive: () => active !== undefined,
+    peekText: () => (active ? { ...active.text } : buffered ? { ...buffered } : null),
     stop: () => cancel(true),
     reset: () => cancel(false),
     async run(config: AiConfig, messages: AiMessage[], emit: FrameListener) {
       if (active) return;
       const controller = new AbortController();
       const text: StreamText = { content: '', reasoning: '' };
+      buffered = text;
       const published = { content: false, reasoning: false };
       let pendingChannel: 'content' | 'reasoning' | undefined;
       const publish = () => {
@@ -102,6 +112,7 @@ export function createStreamingChartReading(
         if (active !== current) return;
         current.cancelFrame();
         active = undefined;
+        buffered = null;
         onStreamingChange(false);
         emit(frame);
       };

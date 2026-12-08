@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BUILTIN_CHAT_REQUEST_BYTES } from '../../src/ai';
+import { BUILTIN_AI_BASE_URL, BUILTIN_CHAT_REQUEST_BYTES, streamChat } from '../../src/ai';
 import worker from '../../src/worker';
 
 const baseEnv = {
@@ -161,7 +161,7 @@ test('内置 AI 校验上游 URL、保留系统消息并应用令牌上限', asy
     assert.equal(options.redirect, 'manual');
     assert.equal(new Headers(options.headers).get('authorization'), 'Bearer test-key');
     const body = JSON.parse(String(options.body));
-    assert.deepEqual(body.messages, [{ role: 'system', content: '站点约束' }, ...messages]);
+    assert.deepEqual(body.messages, [{ role: 'system', content: '站点约束\n\n原盘证据' }, messages[1]]);
     assert.equal(body.stream, true);
     return new Response('data: [DONE]\n\n', { headers: sseHeaders });
   });
@@ -186,6 +186,36 @@ test('内置 AI 校验上游 URL、保留系统消息并应用令牌上限', asy
     assert.equal(await response.text(), 'data: [DONE]\n\n');
   }
   assert.deepEqual(upstream.mock.calls.map(({ arguments: [, options] }) => JSON.parse(String(options.body)).max_tokens), [128, 64, 128]);
+});
+
+test('内置 AI 对小模型默认控温、支持 AI_TEMPERATURE 覆写并合并前置 system 消息', async (t) => {
+  const seen: Array<{ temperature?: number; messages: Array<{ role: string; content: string }> }> = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    const body = JSON.parse(String(options.body));
+    seen.push({ temperature: body.temperature, messages: body.messages });
+    return new Response('data: [DONE]\n\n', { headers: sseHeaders });
+  });
+
+  const sysMessages = [
+    { role: 'system', content: '契约一' },
+    { role: 'user', content: '盘面' },
+  ];
+  assert.equal((await chat({ ...trustedEnv, AI_MODEL: 'gemini-3.5-flash-lite', AI_SYSTEM_PROMPT: '站点前缀' }, JSON.stringify({ messages: sysMessages }))).status, 200);
+  assert.equal((await chat({ ...trustedEnv, AI_MODEL: 'gemma-4-31b-it' }, JSON.stringify({ messages }))).status, 200);
+  assert.equal((await chat({ ...trustedEnv }, JSON.stringify({ messages }))).status, 200);
+  assert.equal((await chat({ ...trustedEnv, AI_MODEL: 'gemini-3.5-flash-lite', AI_TEMPERATURE: '0.2' }, JSON.stringify({ messages }))).status, 200);
+  assert.equal((await chat({ ...trustedEnv, AI_MODEL: 'gemini-3.5-flash-lite', AI_TEMPERATURE: 'off' }, JSON.stringify({ messages }))).status, 200);
+
+  assert.equal(seen[0]?.temperature, 0.35);
+  assert.deepEqual(seen[0]?.messages, [{ role: 'system', content: '站点前缀\n\n契约一' }, { role: 'user', content: '盘面' }]);
+  assert.equal(seen[1]?.temperature, 0.35);
+  assert.equal(seen[2]?.temperature, undefined);
+  assert.equal(seen[3]?.temperature, 0.2);
+  assert.equal(seen[4]?.temperature, undefined);
+
+  const badTemp = await chat({ ...trustedEnv, AI_TEMPERATURE: '3' });
+  assert.equal(badTemp.status, 500);
+  assert.match((await badTemp.json()).message, /AI_TEMPERATURE/);
 });
 
 test('内置 AI 将上游 5xx 和连接超时转换为 502 和 504', async (t) => {
@@ -241,4 +271,264 @@ test('内置 AI 中止、超时和 SSE 超限时关闭上游流', async (t) => {
   deadline.abort();
   await slowBody;
   assert.equal(upstreamCancelled, 3);
+});
+
+test('内置 AI 状态接口暴露去重后的兜底模型并支持在限流、5xx 或网络异常时自动切换', async (t) => {
+  const statusRes = await worker.fetch(
+    new Request(`${service}/api/ai/status`, { headers: { origin: service } }),
+    { ...trustedEnv, AI_MODEL: 'gemma-4-31b-it', AI_FALLBACK_MODEL: 'gemma-4-31b-it, gemini-3.5-flash-lite' },
+  );
+  assert.equal(statusRes.status, 200);
+  const statusJson = (await statusRes.json()) as { model?: string; fallbackModel?: string };
+  assert.equal(statusJson.model, 'gemma-4-31b-it');
+  assert.equal(statusJson.fallbackModel, 'gemini-3.5-flash-lite');
+
+  const sameStatusRes = await worker.fetch(
+    new Request(`${service}/api/ai/status`, { headers: { origin: service } }),
+    { ...trustedEnv, AI_MODEL: 'gemma-4-31b-it', AI_FALLBACK_MODEL: 'gemma-4-31b-it' },
+  );
+  const sameStatusJson = (await sameStatusRes.json()) as { fallbackModel?: string };
+  assert.equal(sameStatusJson.fallbackModel, undefined);
+
+  const calls: Array<{ model: string; temperature?: number }> = [];
+  let mode: '429-then-ok' | 'network-then-ok' | '401-stop' | 'all-fail' | 'multi-fallback' = '429-then-ok';
+  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    const body = JSON.parse(String(options.body)) as { model: string; temperature?: number };
+    calls.push({ model: body.model, temperature: body.temperature });
+    if (mode === '429-then-ok') {
+      if (calls.length === 1) return new Response('rate limited', { status: 429 });
+      return new Response('data: {"choices":[{"delta":{"content":"fallback-ok"}}]}\n\ndata: [DONE]\n\n', { headers: sseHeaders });
+    }
+    if (mode === 'network-then-ok') {
+      if (calls.length === 1) throw new Error('ECONNRESET');
+      return new Response('data: [DONE]\n\n', { headers: sseHeaders });
+    }
+    if (mode === '401-stop') {
+      return new Response('unauthorized', { status: 401 });
+    }
+    if (mode === 'multi-fallback') {
+      if (calls.length <= 2) return new Response('unavailable', { status: 503 });
+      return new Response('data: [DONE]\n\n', { headers: sseHeaders });
+    }
+    return new Response('unavailable', { status: 503 });
+  });
+
+  const fallbackEnv = {
+    ...trustedEnv,
+    AI_MODEL: 'gemma-4-31b-it',
+    AI_FALLBACK_MODEL: 'gemini-3.5-flash-lite',
+  };
+
+  const res429 = await chat(fallbackEnv);
+  assert.equal(res429.status, 200);
+  assert.match(await res429.text(), /fallback-ok/);
+  assert.deepEqual(calls, [
+    { model: 'gemma-4-31b-it', temperature: 0.35 },
+    { model: 'gemini-3.5-flash-lite', temperature: 0.35 },
+  ]);
+
+  calls.length = 0;
+  mode = 'network-then-ok';
+  const resNet = await chat(fallbackEnv);
+  assert.equal(resNet.status, 200);
+  assert.deepEqual(calls.map((c) => c.model), ['gemma-4-31b-it', 'gemini-3.5-flash-lite']);
+
+  calls.length = 0;
+  mode = '401-stop';
+  const res401 = await chat(fallbackEnv);
+  assert.equal(res401.status, 502);
+  assert.deepEqual(calls.map((c) => c.model), ['gemma-4-31b-it']);
+
+  calls.length = 0;
+  mode = 'all-fail';
+  const resFail = await chat(fallbackEnv);
+  assert.equal(resFail.status, 502);
+  assert.deepEqual(calls.map((c) => c.model), ['gemma-4-31b-it', 'gemini-3.5-flash-lite']);
+
+  calls.length = 0;
+  mode = 'multi-fallback';
+  const resMulti = await chat({
+    ...trustedEnv,
+    AI_MODEL: 'gemma-4-31b-it',
+    AI_FALLBACK_MODEL: 'gemma-4-31b-it, deepseek-chat, gemini-3.5-flash-lite, deepseek-chat',
+  });
+  assert.equal(resMulti.status, 200);
+  assert.deepEqual(calls, [
+    { model: 'gemma-4-31b-it', temperature: 0.35 },
+    { model: 'deepseek-chat', temperature: undefined },
+    { model: 'gemini-3.5-flash-lite', temperature: 0.35 },
+  ]);
+
+  calls.length = 0;
+  const abortedController = new AbortController();
+  abortedController.abort();
+  const resAborted = await chat(fallbackEnv, chatBody, {}, abortedController.signal);
+  assert.equal(resAborted.status, 502);
+  assert.equal(calls.length, 0);
+});
+
+test('内置 AI 在主模型返回响应头后立即清除建联超时，不会中途切断慢速流式响应', async (t) => {
+  const scheduled: Array<{ delay?: number; timer: unknown; cleared: boolean }> = [];
+  const originalSetTimeout = globalThis.setTimeout;
+  const originalClearTimeout = globalThis.clearTimeout;
+  t.mock.method(globalThis, 'setTimeout', ((fn: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => {
+    const timer = originalSetTimeout(fn, delay, ...args);
+    if (typeof delay === 'number' && delay >= 30_000) {
+      scheduled.push({ delay, timer, cleared: false });
+    }
+    return timer;
+  }) as typeof setTimeout);
+  t.mock.method(globalThis, 'clearTimeout', ((timer?: ReturnType<typeof setTimeout>) => {
+    for (const item of scheduled) {
+      if (item.timer === timer) item.cleared = true;
+    }
+    return originalClearTimeout(timer);
+  }) as typeof clearTimeout);
+
+  let streamSignal: AbortSignal | undefined;
+  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    streamSignal = options.signal;
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"流式"}}]}\n\n'));
+        await new Promise((resolve) => originalSetTimeout(resolve, 15));
+        assert.equal(streamSignal?.aborted, false);
+        assert.equal(scheduled.length, 1);
+        assert.equal(scheduled[0]?.cleared, true);
+        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"完整"}}]}\n\n'));
+        controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+        controller.close();
+      },
+    });
+    return new Response(stream, { headers: sseHeaders });
+  });
+
+  const res = await chat({
+    ...trustedEnv,
+    AI_MODEL: 'gemma-4-31b-it',
+    AI_FALLBACK_MODEL: 'gemini-3.5-flash-lite',
+  });
+  assert.equal(res.status, 200);
+  const text = await res.text();
+  assert.match(text, /流式/);
+  assert.match(text, /完整/);
+  assert.match(text, /\[DONE\]/);
+  assert.equal(scheduled.length, 1);
+  assert.equal(scheduled[0]?.delay, 40_000);
+  assert.equal(scheduled[0]?.cleared, true);
+});
+
+test('内置 AI 支持 AI_STREAM_MODE=fallback-stream 与 non-stream 并在主模型空回复或超时时切换兜底流', async (t) => {
+  const badMode = await chat({ ...trustedEnv, AI_STREAM_MODE: 'invalid-mode' });
+  assert.equal(badMode.status, 500);
+  assert.match((await badMode.json()).message, /AI_STREAM_MODE/);
+
+  const calls: Array<{ model: string; stream: boolean }> = [];
+  let scenario: 'primary-json' | 'primary-503' | 'primary-empty-json' | 'primary-timeout' | 'non-stream-both' = 'primary-json';
+
+  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    const body = JSON.parse(String(options.body)) as { model: string; stream: boolean };
+    calls.push({ model: body.model, stream: body.stream });
+
+    if (scenario === 'primary-json') {
+      return new Response(
+        JSON.stringify({
+          id: 'cmpl-1',
+          model: body.model,
+          choices: [{ index: 0, message: { role: 'assistant', content: '主模型非流式完整结论' }, finish_reason: 'stop' }],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json; charset=utf-8' } },
+      );
+    }
+
+    if (scenario === 'primary-503' && calls.length === 1) {
+      return new Response('unavailable', { status: 503 });
+    }
+
+    if (scenario === 'primary-empty-json' && calls.length === 1) {
+      return new Response(
+        JSON.stringify({ id: 'cmpl-empty', choices: [{ index: 0, message: { role: 'assistant', content: '   ' }, finish_reason: 'stop' }] }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+
+    if (scenario === 'primary-timeout' && calls.length === 1) {
+      throw new DOMException('attempt timed out', 'TimeoutError');
+    }
+
+    if (scenario === 'non-stream-both') {
+      if (calls.length === 1) return new Response('unavailable', { status: 503 });
+      return new Response(
+        JSON.stringify({
+          id: 'cmpl-2',
+          model: body.model,
+          choices: [{ index: 0, message: { role: 'assistant', content: '兜底非流式完整结论' }, finish_reason: 'stop' }],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+
+    return new Response(
+      'data: {"choices":[{"delta":{"content":"兜底流式完整结论"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      { status: 200, headers: sseHeaders },
+    );
+  });
+
+  const env = {
+    ...trustedEnv,
+    AI_MODEL: 'sydf-v2-flash',
+    AI_FALLBACK_MODEL: 'sydf-v2',
+    AI_STREAM_MODE: 'fallback-stream',
+  };
+
+  // 1. Primary non-stream JSON succeeds and browser streamChat decodes it cleanly.
+  const streamedChunks: string[] = [];
+  const browserResult = await streamChat(
+    { baseUrl: BUILTIN_AI_BASE_URL, model: 'builtin' },
+    messages,
+    (chunk) => streamedChunks.push(chunk),
+    undefined,
+    (input, init) => {
+      const requestHeaders = new Headers(init?.headers);
+      requestHeaders.set('origin', service);
+      return worker.fetch(new Request(service + String(input), { ...init, headers: requestHeaders }), env);
+    },
+  );
+  assert.equal(browserResult.content, '主模型非流式完整结论');
+  assert.deepEqual(streamedChunks, ['主模型非流式完整结论']);
+  assert.deepEqual(calls, [{ model: 'sydf-v2-flash', stream: false }]);
+
+  // 2. Primary 503 -> fallback uses stream: true.
+  calls.length = 0;
+  scenario = 'primary-503';
+  const res503 = await chat(env);
+  assert.equal(res503.status, 200);
+  assert.match(await res503.text(), /兜底流式完整结论/);
+  assert.deepEqual(calls, [{ model: 'sydf-v2-flash', stream: false }, { model: 'sydf-v2', stream: true }]);
+
+  // 3. Primary empty JSON -> fallback uses stream: true.
+  calls.length = 0;
+  scenario = 'primary-empty-json';
+  const resEmpty = await chat(env);
+  assert.equal(resEmpty.status, 200);
+  assert.match(await resEmpty.text(), /兜底流式完整结论/);
+  assert.deepEqual(calls, [{ model: 'sydf-v2-flash', stream: false }, { model: 'sydf-v2', stream: true }]);
+
+  // 4. Primary attempt timeout -> fallback uses stream: true.
+  calls.length = 0;
+  scenario = 'primary-timeout';
+  const resTimeout = await chat(env);
+  assert.equal(resTimeout.status, 200);
+  assert.match(await resTimeout.text(), /兜底流式完整结论/);
+  assert.deepEqual(calls, [{ model: 'sydf-v2-flash', stream: false }, { model: 'sydf-v2', stream: true }]);
+
+  // 5. non-stream mode uses stream: false on both primary and fallback.
+  calls.length = 0;
+  scenario = 'non-stream-both';
+  const resNonStream = await chat({ ...env, AI_STREAM_MODE: 'non-stream' });
+  assert.equal(resNonStream.status, 200);
+  const nonStreamJson = (await resNonStream.json()) as { choices: Array<{ message: { content: string } }> };
+  assert.equal(nonStreamJson.choices[0]?.message.content, '兜底非流式完整结论');
+  assert.deepEqual(calls, [{ model: 'sydf-v2-flash', stream: false }, { model: 'sydf-v2', stream: false }]);
 });

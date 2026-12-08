@@ -2,6 +2,7 @@ import '../shared/boards-common.css';
 import './natal-east.css';
 import { shortPillarLabels } from '../../../../systems/bazi/pillar-labels';
 import { DetailSection } from '../shared/BoardLayout';
+import { BoardDensityToggle } from '../shared/board-density';
 import { BoardHeader, BoardMetaGrid, BoardShell } from '../shared/BoardShell';
 import { asArray, asRecord as rec, asString, formatPersonalBoardTitle, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
 import { readTypedBoardData } from '../shared/method-types';
@@ -41,9 +42,11 @@ export function BaziZiweiBoard({ method, data, result, personName }: BoardCompon
     title: `${key === 'resonances' ? '同向' : '张力'} · ${str(item.topic)}`,
     description: `八字：${str(item.baziSignal, '—')} ｜ 紫微：${str(item.ziweiSignal, '—')}`, quote: asString(item.condition),
   })));
+  const hasTopSummary = Boolean(corroboration || themes.length > 0);
   return <div className={STACK}>
-    {(corroboration || themes.length > 0) && <BoardShell ariaLabel="八字与紫微斗数合参互证摘要">
-      <BoardHeader title={formatPersonalBoardTitle('八字 · 紫微斗数双盘合参互证', personName, '八字紫微合参')} subtitle={asString(corroboration?.summary)} badges={[
+    {hasTopSummary && <BoardShell ariaLabel="八字与紫微斗数合参互证摘要">
+      <BoardHeader title={formatPersonalBoardTitle('八字 · 紫微斗数双盘合参互证', personName, '八字紫微合参')} subtitle={asString(corroboration?.summary)}
+        action={<BoardDensityToggle />} badges={[
         { text: '星平合参', tone: 'accent' },
         { text: sha ? sha.isHarmonized ? '煞刃相济' : '刚柔观察' : '', tone: sha?.isHarmonized ? 'good' : 'neutral' },
         { text: gui ? gui.isDoubleBlessed ? '贵星并见' : '贵人观察' : '', tone: gui?.isDoubleBlessed ? 'good' : 'neutral' },
@@ -58,8 +61,8 @@ export function BaziZiweiBoard({ method, data, result, personName }: BoardCompon
         }))}
       </>)}
     </BoardShell>}
-    <BaziNatalBoard method={method} data={charts?.bazi ?? raw} result={result} personLabel={personName} />
-    <ZiweiNatalBoard method="ziwei" data={charts?.ziwei ?? raw} result={result} personLabel={personName} showClassics={false} />
+    <BaziNatalBoard method={method} data={charts?.bazi ?? raw} result={result} personLabel={personName} showDensityToggle={!hasTopSummary} />
+    <ZiweiNatalBoard method="ziwei" data={charts?.ziwei ?? raw} result={result} personLabel={personName} showClassics={false} showDensityToggle={false} />
   </div>;
 }
 
@@ -79,9 +82,9 @@ export function InstantBoard({ data, result }: BoardComponentProps) {
     calculationClock: chart.calculationClock, trueSolar: chart.trueSolar, timeStandard: raw.input?.timeStandard,
   } } : bazi;
   return <div className={STACK}>
-    <BaziNatalBoard method="bazi" data={payload} result={undefined} showClassics={false} />
-    <ZiweiNatalBoard method="ziwei" data={ziwei} result={undefined} showClassics={false} />
-    {!!astrolabe && <ChartPreview method="astrolabe" data={astrolabe} />}
-    {!!qizheng && <ChartPreview method="qizheng" data={qizheng} />}
+    {!!bazi && <BaziNatalBoard method="bazi" data={payload} result={undefined} showClassics={false} showDensityToggle />}
+    {!!ziwei && <ZiweiNatalBoard method="ziwei" data={ziwei} result={undefined} showClassics={false} showDensityToggle={!bazi} />}
+    {!!astrolabe && <ChartPreview method="astrolabe" data={astrolabe} showDensityToggle={!bazi && !ziwei} />}
+    {!!qizheng && <ChartPreview method="qizheng" data={qizheng} showDensityToggle={!bazi && !ziwei && !astrolabe} />}
   </div>;
 }

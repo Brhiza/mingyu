@@ -171,26 +171,26 @@ export function WheelPickerModal({
   return createPortal(
     <div
       data-dialog-layer="nested"
-      className={`ui-picker-layer fixed inset-0 z-[1720] flex items-center justify-center p-4.5 [background:rgba(24,_18,_34,_0.36)]
-        [animation:ws-fade-in_var(--motion-fast)_var(--ease-standard)_backwards] max-[720.01px]:items-end max-[720.01px]:p-0`}
+      className={`ui-picker-layer ws-fade-in fixed inset-0 z-[1720] flex items-center justify-center bg-scrim p-4.5 backdrop-blur-[3px]
+        max-[679px]:items-end max-[679px]:p-0`}
       role="presentation"
       onClick={(e) => {
         if (e.target === e.currentTarget) onCancel();
       }}
     >
-      <section className={`ui-picker-dialog w-[min(460px,_100%)] rounded-[18px] border border-border bg-popover
-        shadow-[0_24px_64px_rgba(24,_18,_36,_0.24)] overflow-hidden
-        [animation:ws-dialog-in_var(--motion-base)_var(--ease-enter)_backwards] max-[720.01px]:w-full
-        max-[720.01px]:rounded-[18px_18px_0_0] max-[720.01px]:[padding-bottom:env(safe-area-inset-bottom,_0px)]
-        max-[720.01px]:[animation-name:ws-sheet-up]`} role="dialog" aria-modal="true" aria-label={title}>
-        <header className={`ui-picker-header grid grid-cols-[72px_1fr_72px] items-center min-h-12.5 py-0 px-2 border-bottom border-border`}>
-          <button type="button" className={`ui-picker-action h-9 border-0 bg-transparent py-0 px-2.5 rounded-[9px] text-[13.5px] font-semibold text-muted-foreground cursor-pointer first:text-left last:text-right`} onClick={onCancel}>
+      <section className={`ui-picker-dialog ws-dialog-in w-[min(460px,_100%)] rounded-2xl border border-border bg-popover
+        [box-shadow:var(--surface-highlight-inset),var(--shadow-lg)] overflow-hidden
+        max-[679px]:w-full max-[679px]:rounded-t-[22px] max-[679px]:rounded-b-none max-[679px]:border-x-0 max-[679px]:border-b-0
+        max-[679px]:[padding-bottom:env(safe-area-inset-bottom,_0px)] max-[679px]:[animation-name:ws-sheet-up]`} role="dialog" aria-modal="true" aria-label={title}>
+        <div className="mx-auto mt-2 mb-0.5 h-1 w-9 rounded-full bg-border-strong min-[680px]:hidden" aria-hidden="true" />
+        <header className={`ui-picker-header grid grid-cols-[72px_1fr_72px] items-center min-h-12.5 py-0 px-2 border-b border-border`}>
+          <button type="button" className={`ui-picker-action h-9 border-0 bg-transparent py-0 px-2.5 rounded-[9px] text-[13.5px] font-semibold text-muted-foreground transition-colors hover:bg-hover hover:text-foreground cursor-pointer first:text-left last:text-right`} onClick={onCancel}>
             {cancelText}
           </button>
           <h2 className="m-0 text-[14.5px] font-extrabold text-foreground text-center whitespace-nowrap overflow-hidden text-ellipsis">{title}</h2>
           <button
             type="button"
-            className={`ui-picker-action confirm h-9 border-0 bg-transparent py-0 px-2.5 rounded-[9px] text-[13.5px] font-extrabold text-primary-strong cursor-pointer first:text-left last:text-right`}
+            className={`ui-picker-action confirm h-9 border-0 bg-transparent py-0 px-2.5 rounded-[9px] text-[13.5px] font-extrabold text-primary-strong transition-colors hover:bg-hover cursor-pointer first:text-left last:text-right`}
             onClick={() => onConfirm(normalizeDraft(columns, draftRef.current))}
           >
             {confirmText}
@@ -210,7 +210,7 @@ export function WheelPickerModal({
               ref={(el) => {
                 colRefs.current[colIdx] = el;
               }}
-              className={`ui-picker-column min-w-0 h-55 overflow-y-auto overflow-x-hidden [overscroll-behavior:contain] [scroll-snap-type:y_mandatory] scrollbar-none [touch-action:pan-y] [mask-image:linear-gradient(to_bottom,transparent_0%,#000_26%,#000_74%,transparent_100%)]`}
+              className={`ui-picker-column min-w-0 h-55 overflow-y-auto overflow-x-hidden [overscroll-behavior:contain] [scroll-snap-type:y_mandatory] scrollbar-none [touch-action:pan-y]`}
               style={{ flex: column.flex ?? 1 }}
               role="listbox"
               aria-label={column.label}

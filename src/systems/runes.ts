@@ -4,6 +4,7 @@ import { sameJsonValue } from '../core/json-value';
 import { DomainError, inputError } from '../core/domain-error-base';
 import { parseIsoTimestamp } from './shared/fixed-offset-time';
 import { formatSchoolGuidance } from '../prompt/prompt-selection';
+import { evaluateRunesSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
 import type { runesInput } from '../schemas/index';
 import { randomContext } from './random';
 import { shuffleDeck } from './random-divination';
@@ -22,11 +23,14 @@ import {
 
 export * from './runes-meta';
 
+export type RuneOrientationMode = 'modern-reversal' | 'historical-upright';
+
 export interface RunesData {
   spread: RuneSpreadType;
   spreadNameZh: string;
   threeMode?: ThreeSpreadMode;
   allowReversed: boolean;
+  orientationMode?: RuneOrientationMode;
   timestamp: number;
   drawMethod: string;
   drawn: DrawnRune[];
@@ -48,7 +52,7 @@ function buildDrawnRune(
       rune,
       reversed: false,
       orientationLabel: '正向（对称无逆位）',
-      orientationNote: `对称不可逆符文（无物理逆位；默克位警示仅供参详：${rune.merkstaveAdvisory}）`,
+      orientationNote: `对称不可逆符文（无物理逆位；默克位参考：${rune.merkstaveAdvisory.replace(/^默克位警示[：:]\s*/u, '')}）`,
       activeMeaning: rune.uprightMeaning,
     };
   }
@@ -71,8 +75,8 @@ const runeLimitations = tables.runeLimitations;
 const suppliedRuneMethods = tables.suppliedRuneMethods;
 function runeRandomMethod(allowReversed: boolean) {
   return allowReversed
-    ? 'Fisher-Yates 洗袋抽取并按 50% 概率定正逆位（9枚对称符强制正向）'
-    : 'Fisher-Yates 洗袋抽取（仅正位）';
+    ? '随机不放回抽符（含正逆位，对称符仅正向）'
+    : '随机不放回抽符（仅正位）';
 }
 
 export function calculateRunesData(
@@ -82,7 +86,8 @@ export function calculateRunesData(
 ): RunesData {
   const spread: RuneSpreadType = input?.spread ?? 'three';
   const cfg = RUNE_SPREADS[spread];
-  const allowReversed = input?.allowReversed ?? true;
+  const orientationMode = input?.orientationMode;
+  const allowReversed = orientationMode === 'historical-upright' ? false : (input?.allowReversed ?? true);
   const threeMode: ThreeSpreadMode | undefined = spread === 'three' ? (input?.threeMode ?? 'time') : undefined;
   const slots = cfg.slots(threeMode);
   const manual = input?.manualRunes;
@@ -128,6 +133,7 @@ export function calculateRunesData(
     spreadNameZh: cfg.nameZh,
     ...(threeMode ? { threeMode } : {}),
     allowReversed,
+    ...(orientationMode ? { orientationMode } : {}),
     timestamp: new Date(now).getTime(),
     drawMethod,
     drawn,
@@ -153,7 +159,11 @@ function verifyAndNormalizeSavedRunes(value: unknown, savedCurrentTime?: string)
   const validThreeMode = data.spread === 'three'
     ? data.threeMode === 'time' || data.threeMode === 'situation'
     : data.threeMode === undefined;
-  if (!validThreeMode || typeof data.allowReversed !== 'boolean'
+  const validOrientationMode = data.orientationMode === undefined
+    || data.orientationMode === 'modern-reversal'
+    || data.orientationMode === 'historical-upright';
+  if (!validThreeMode || !validOrientationMode || typeof data.allowReversed !== 'boolean'
+    || (data.orientationMode === 'historical-upright' && data.allowReversed)
     || (!Object.values(suppliedRuneMethods).includes(data.drawMethod) && data.drawMethod !== runeRandomMethod(data.allowReversed))) {
     throw tamper('卢恩三符阵视角、正逆位设置或抽符方式无效。');
   }
@@ -185,7 +195,8 @@ function verifyAndNormalizeSavedRunes(value: unknown, savedCurrentTime?: string)
   });
   const expected: RunesData = {
     spread: data.spread, spreadNameZh: cfg.nameZh, ...(data.threeMode ? { threeMode: data.threeMode } : {}),
-    allowReversed: data.allowReversed, timestamp: data.timestamp, drawMethod: data.drawMethod, drawn: normalized,
+    allowReversed: data.allowReversed, ...(data.orientationMode ? { orientationMode: data.orientationMode } : {}),
+    timestamp: data.timestamp, drawMethod: data.drawMethod, drawn: normalized,
     limitations: [...runeLimitations],
   };
   if (!sameJsonValue(data, expected)) throw tamper('卢恩快照与标准符面或限制说明不一致。');
@@ -218,13 +229,11 @@ function renderRunesPrompt(data: RunesData, question: string, options: Input['pr
   const digestLines = buildMethodSituationDigest('runes', data, question);
 
   const text = [
-    `【古弗萨克卢恩符文（Elder Futhark 24符）】\n牌阵：${data.spreadNameZh}（共 ${data.drawn.length} 枚${data.allowReversed ? '，启用正逆位' : '，仅正位'}）；方式：${data.drawMethod}。`,
+    `【古弗萨克卢恩符文（Elder Futhark 24符）】\n牌阵：${data.spreadNameZh}（共 ${data.drawn.length} 枚${data.allowReversed ? '，启用正逆位' : '，仅正位'}${data.orientationMode === 'historical-upright' ? '·历史无逆位口径' : ''}）；方式：${data.drawMethod}。`,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【提示词参考时间】\n${now}`,
     `【符阵结构与抽符明细】\n- 埃特分布：弗雷 ${aettCounts.freyr} / 海姆达尔 ${aettCounts.heimdall} / 提尔 ${aettCounts.tyr}\n- 元素分布：${Object.entries(elementCounts).map(([k, v]) => `${k}×${v}`).join('，')}\n${slotLines}`,
+    formatSchoolAlgorithmSection(evaluateRunesSchoolAlgorithms(data, options?.schools)),
     schoolSection,
-    `【任务】\n严格围绕已抽取的卢恩符号、埃特/元素倾向、正逆位（与对称不可逆符文之默克位警示）解析当前问题；严禁虚构未抽出的符文。`,
-    `【限制】\n${data.limitations.join('\n')}`,
     `【问题】\n${question}`,
   ]
     .filter(Boolean)

@@ -25,6 +25,7 @@ export interface BazhaiClassicsContext {
 export interface XuankongClassicsContext extends BazhaiClassicsContext {
   yun?: number;
   isSubstitutePlate?: boolean;
+  includeZangshu?: boolean;
 }
 
 export function selectBazhaiClassics(stars: readonly string[], context?: BazhaiClassicsContext): ClassicExcerpt[] {
@@ -42,11 +43,12 @@ export function selectBazhaiClassics(stars: readonly string[], context?: BazhaiC
 }
 
 export function selectXuankongClassics(stars: readonly number[], context?: XuankongClassicsContext): ClassicExcerpt[] {
-  const { schools, scopeNote, includeVerifiedAnchors, yun, isSubstitutePlate } = context ?? {};
+  const { schools, scopeNote, includeVerifiedAnchors, yun, isSubstitutePlate, includeZangshu } = context ?? {};
   const schoolText = schools?.length ? `玄空飞星（当前口径：${schools.join('、')}）` : '玄空飞星（传统九星体系）';
   const anchors = includeVerifiedAnchors !== false;
   return [
     ...classic.match([
+      [anchors && includeZangshu, 'zangshu', { condition: scopeNote ? `${scopeNote}（藏风聚气总纲）` : '堪舆藏风得水总纲' }],
       [anchors, 'flightDirection', { condition: scopeNote ? `${scopeNote}（阴阳顺逆飞布总纲）` : '玄空飞星排盘' }],
       [anchors, 'mountainAndWater', { condition: scopeNote ? `${scopeNote}（山星静守与向星纳气分工）` : '玄空山向双星与人宅动静分工' }],
       [anchors, 'threeHexagrams', { condition: scopeNote ? `${scopeNote}（三般卦/打劫救应参验）` : '玄空组合格局核验' }],

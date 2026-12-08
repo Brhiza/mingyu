@@ -97,11 +97,9 @@ function formatHuangjiReferenceText(result: ReturnType<typeof query>): string {
   return lines.join('\n');
 }
 
-function buildPrompt(result: ReturnType<typeof query>, question: string, now: string) {
+function buildPrompt(result: ReturnType<typeof query>, question: string, _now: string) {
   const user = [
-    `【时间】\n提示词时间：${now}。`,
     `【固定版本资料表】\n${formatHuangjiReferenceText(result)}`,
-    '【任务】\n依据所给资料表回答问题，保留原表标记、来源版本和资料限制；未列历史对应或数值不作补造。',
     `【问题】\n${question}`,
   ].join('\n\n');
   return { text: user };

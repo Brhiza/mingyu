@@ -144,6 +144,7 @@ export function buildZiweiAstrolabe(input: BuildZiweiAstrolabeInput): ZiweiAstro
     tianfuIndex,
     yearStem,
     mutagenSchool: rules.mutagenSchool,
+    brightnessSchool: rules.brightnessSchool,
   });
   const minorStars = getMinorStars({
     solarDate: effectiveDate,
@@ -152,6 +153,8 @@ export function buildZiweiAstrolabe(input: BuildZiweiAstrolabeInput): ZiweiAstro
     yearStem,
     yearBranch,
     mutagenSchool: rules.mutagenSchool,
+    brightnessSchool: rules.brightnessSchool,
+    kuiYueMode: rules.kuiYueMode,
     tianmaMode: rules.tianmaMode,
   });
   const yearly12 = getYearly12(yearBranch, rules.algorithm);
@@ -162,6 +165,7 @@ export function buildZiweiAstrolabe(input: BuildZiweiAstrolabeInput): ZiweiAstro
     leapMonthMode: rules.leapMonthMode,
     gender,
     algorithm: rules.algorithm,
+    shangShiMode: rules.shangShiMode,
     soulIndex: activeSoulIndex,
     bodyIndex: baseSoulAndBody.bodyIndex,
     natalYearBranch: yearBranch,
@@ -196,7 +200,9 @@ export function buildZiweiAstrolabe(input: BuildZiweiAstrolabeInput): ZiweiAstro
   }
 
   const omittedGenderStars: Array<{ palace: string; stars: string[] }> = [];
-  if (isNeutral && rules.algorithm === 'zhongzhou') {
+  const useZhongzhouShangShi = rules.shangShiMode === 'zhongzhou'
+    || (rules.shangShiMode === 'auto' && rules.algorithm === 'zhongzhou');
+  if (isNeutral && useZhongzhouShangShi) {
     omittedGenderStars.push(
       { palace: palaceNames[fixIndex(5 + activeSoulIndex)], stars: ['天伤'] },
       { palace: palaceNames[fixIndex(7 + activeSoulIndex)], stars: ['天使'] },
@@ -382,7 +388,7 @@ export function buildZiweiHoroscope(
     earthlyBranch: branch,
     palaceNames: getPalaceNames(index),
     mutagen: getMutagensByStem(stem, options?.mutagenTable ?? astrolabe.rules.mutagenSchool),
-    ...(scope ? { stars: getHoroscopeStars(stem, branch, scope) } : {}),
+    ...(scope ? { stars: getHoroscopeStars(stem, branch, scope, astrolabe.rules.kuiYueMode) } : {}),
   });
 
   return {

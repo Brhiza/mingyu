@@ -26,31 +26,47 @@ export interface UseAgentChatOptions {
   activeRoute: WorkspaceRouteId;
   activeDomainHint: TopDomainId;
   personalCases: readonly PersonalCase[];
+  onlineAiActive?: boolean;
 }
 
 type SessionUpdate = (current: AgentChatSession[]) => AgentChatSession[];
 /**
  * 站内多轮 AI 对话与工具调用 Agent 状态管理 Hook（按需动态加载 `web-agent` 运行时）。
  */
-export function useAgentChat({ initialChatSessionId, activeRoute, activeDomainHint, personalCases }: UseAgentChatOptions) {
+export function useAgentChat({
+  initialChatSessionId,
+  activeRoute,
+  activeDomainHint,
+  personalCases,
+  onlineAiActive = false,
+}: UseAgentChatOptions) {
   const persistedSessionIds = React.useRef(new Set<string>());
   const selectedSessionRef = React.useRef(initialChatSessionId ?? '');
   const pendingNewSessionIds = React.useRef(new Set<string>());
   const pendingDraftSends = React.useRef(new Map<string, AbortController>());
   const pendingTurnWrites = React.useRef<Array<{ sessionId: string; update: SessionUpdate }>>([]);
   const attachmentOverrides = React.useRef(new Map<string, AttachmentOverride>());
+  const reuseStoredEmpty = Boolean(initialChatSessionId) || activeRoute === 'chat';
   const [agentSessions, setAgentSessions] = React.useState<AgentChatSession[]>(() => {
     const loaded = loadAgentSessions();
     for (const session of loaded) persistedSessionIds.current.add(session.id);
-    if (loaded.some((s) => s.messages.length === 0)) return loaded;
+    if (reuseStoredEmpty && loaded.some((s) => s.messages.length === 0)) return loaded;
     return [createEmptyAgentSession(getActiveCaseId()), ...loaded];
   });
 
   const [activeAgentSessionId, setSessionId] = React.useState<string>(() => {
     const selected = initialChatSessionId ?? loadActiveAgentSessionId();
     const saved = (session: AgentChatSession) => persistedSessionIds.current.has(session.id);
-    const validId = selected && persistedSessionIds.current.has(selected) ? selected
-      : agentSessions.find((session) => saved(session) && !session.messages.length)?.id ?? '';
+    const selectedSession = selected && persistedSessionIds.current.has(selected)
+      ? agentSessions.find((session) => session.id === selected)
+      : undefined;
+    const validId = initialChatSessionId
+      ? selectedSession?.id ?? ''
+      : activeRoute === 'chat'
+        ? selectedSession?.id ?? agentSessions.find((session) => saved(session) && !session.messages.length)?.id ?? ''
+        : onlineAiActive && selectedSession && selectedSession.messages.length > 0
+          ? selectedSession.id
+          : '';
     selectedSessionRef.current = validId;
     return validId;
   });
@@ -304,6 +320,18 @@ export function useAgentChat({ initialChatSessionId, activeRoute, activeDomainHi
     ));
   }, [personalCases, replaceSessions]);
 
+  const syncDraftAttachedCase = React.useCallback((caseId: string | null) => {
+    const isAutoSyncDraft = (session: AgentChatSession) =>
+      !persistedSessionIds.current.has(session.id) &&
+      session.messages.length === 0 &&
+      !attachmentOverrides.current.has(session.id) &&
+      session.attachedCaseId !== caseId;
+    if (!agentSessionsRef.current.some(isAutoSyncDraft)) return;
+    replaceSessions(agentSessionsRef.current.map((session) =>
+      isAutoSyncDraft(session) ? { ...session, attachedCaseId: caseId } : session,
+    ));
+  }, [replaceSessions]);
+
   const handleAgentSelectAttachedCase = React.useCallback(
     (caseId: string | null) => {
       const local = agentSessionsRef.current.find((session) => session.id === activeAgentSession?.id);
@@ -389,7 +417,7 @@ export function useAgentChat({ initialChatSessionId, activeRoute, activeDomainHi
 
   return {
     agentSessions, addAgentSession, activeAgentSessionId, setActiveAgentSessionId, activeAgentSession, agentRunning,
-    agentStatusText, agentSessionsRef, agentRunningRef, handleAgentSelectAttachedCase, handleAgentNewChat,
+    agentStatusText, agentSessionsRef, agentRunningRef, handleAgentSelectAttachedCase, syncDraftAttachedCase, handleAgentNewChat,
     handleAgentSelectSession, handleAgentDeleteSession, handleAgentStop, handleAgentSendMessage,
   };
 }

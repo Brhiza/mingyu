@@ -122,17 +122,17 @@ function render(data: Data, question: string, options?: Input['prompt']) {
       : `命卦${item.mingGua}（${item.mingGroup}）与${item.sitMountain}山${item.houseGua}宅（${item.houseGroup}）异组：按《八宅明镜》《阳宅三要》分层法，外事（大门/客厅纳气）宜顺宅卦四吉（${houseGood}），内事（个人床位/书桌/灶口朝向）宜顺命卦四吉（${mingGood}；当前未采集实测门/主/灶宫位，暂不做动宅翻变推演）。`;
   });
   const digestLines = buildMethodSituationDigest('bazhai', data, question);
-  const text = [`【八宅】\n${data.birth?.rule ?? '直接使用用户指定命卦。'}\n${people.join('\n')}`,
+  const hasHouses = data.houses.length > 0;
+  const text = [`【八宅】\n${data.birth?.rule ?? '直接使用用户指定命卦。'}\n${people.join('\n')}${hasHouses ? '' : '\n住宅方向：未提供，仅列个人命卦与八方对照。'}`,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【住宅测量】\n${measurement}\n${data.houses.map((house) => `${house.sitMountain}山${house.facingMountain}向，${house.houseGua}宅`).join('；') || '未提供住宅方向。'}`,
-    `【命宅逐方对照】\n${comparisons.join('\n') || '缺少住宅方向，未计算命宅对照。'}`,
+    hasHouses ? `【住宅测量】\n${measurement}\n${data.houses.map((house) => `${house.sitMountain}山${house.facingMountain}向，${house.houseGua}宅`).join('；')}` : '',
+    hasHouses ? `【命宅逐方对照】\n${comparisons.join('\n')}` : '',
     `【星宫生克】\n伏位取左辅木。\n${starPalaces.map((p) => `${p.scope}：${p.items.map((x) => `${x.direction}${x.gua}宫${x.palaceElement}，${x.label}${x.star}${x.starElement}，${x.relation}`).join('；')}`).join('\n')}`,
     `【八方六亲归宫与门主灶布局指引】\n${starGuidanceLines.join('\n')}${sanYaoAdvice.length ? `\n${sanYaoAdvice.join('\n')}` : ''}`,
     `【方位格局与理气制衡关系】\n${buildBazhaiPatternRelations(data)}`,
     formatSchoolAlgorithmSection(evaluateBazhaiSchoolAlgorithms(data, options?.schools)),
     schools,
     classics,
-    `【限制与任务】\n${data.limitation} 对多个命卦或坐山候选分别说明共同点和差异，不能选一个候选冒充已确定；结合实际空间布局和用户问题解释传统口径。`,
     `【问题】\n${question}`].filter(Boolean).join('\n\n');
   return { text };
 }

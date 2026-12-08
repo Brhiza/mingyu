@@ -131,7 +131,7 @@ export function DivinationInputView({
 
   return (
     <div
-      className={`workspace-ui-screen w-full grid grid-cols-[minmax(0,_1fr)] min-w-0 max-w-295 gap-3 my-0 mx-auto max-[679.01px]:gap-1.5 workspace-focused-page workspace-divination-page is-wide is-live-chart-page${
+      className={`workspace-ui-screen w-full grid grid-cols-[minmax(0,_1fr)] min-w-0 max-w-(--ws-canvas) gap-3 my-0 mx-auto max-[679.01px]:gap-1.5 workspace-focused-page workspace-divination-page is-wide is-live-chart-page${
         isCardTable ? ' is-card-table-page' : isSsgwAltar ? ' is-ssgw-altar-page' : ''
       }`}
     >
@@ -167,21 +167,21 @@ export function DivinationInputView({
                   ref={subTrackRef}
                   role="tablist"
                   aria-label={secondaryBarConfig.ariaLabel}
-                  className="divination-sub-track"
+                  className="divination-sub-track ws-scroll-fade-x ws-scroll-fade-sm"
                 >
                   {secondaryBarConfig.items.map((item) => {
                     const active = secondaryBarConfig.value === item.id;
                     return (
-                      <Button variant={null} size={null}
+                      <button
                         key={item.id}
                         type="button"
                         role="tab"
                         aria-selected={active}
-                        className={`divination-sub-tab${active ? ' is-active' : ''}`}
+                        className={`divination-sub-tab border-0 bg-transparent transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary${active ? ' is-active' : ''}`}
                         onClick={() => onSelectMethod(item.id)}
                       >
                         {item.label}
-                      </Button>
+                      </button>
                     );
                   })}
                 </div>

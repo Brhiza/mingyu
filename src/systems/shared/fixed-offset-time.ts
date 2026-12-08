@@ -122,3 +122,23 @@ export function getBeijingYear(date = new Date()): number {
 export function formatBeijingDateTime(date: Date): string {
   return formatCivilDateTime(getCivilDateTimeAtFixedOffset(date)).replace('T', ' ');
 }
+
+/** 面向提示词输出的时间格式化：默认北京时间（无毫秒）；非北京时区或显式 IANA 时区保留原口径。 */
+export function formatPromptInstant(
+  isoOrDate: string | Date,
+  opts?: { timezone?: number; timeZoneId?: string },
+): string {
+  const date = isoOrDate instanceof Date ? isoOrDate : new Date(parseIsoTimestamp(isoOrDate));
+  if (Number.isNaN(date.getTime())) return String(isoOrDate);
+  const isNonBeijing = (opts?.timezone !== undefined && opts.timezone !== BEIJING_TIMEZONE_HOURS)
+    || (opts?.timeZoneId !== undefined && opts.timeZoneId !== 'Asia/Shanghai');
+  if (isNonBeijing) {
+    if (opts?.timezone !== undefined) {
+      const tz = opts.timeZoneId ?? `UTC${formatFixedTimezoneOffset(opts.timezone)}`;
+      return `${formatCivilDateTime(getCivilDateTimeAtFixedOffset(date, opts.timezone)).replace('T', ' ')}（${tz}）`;
+    }
+    const utc = date.toISOString().replace('T', ' ').replace(/\.\d+Z$/u, '');
+    return opts?.timeZoneId ? `${utc} UTC（${opts.timeZoneId}）` : `${utc} UTC`;
+  }
+  return `北京时间 ${formatBeijingDateTime(date)}`;
+}

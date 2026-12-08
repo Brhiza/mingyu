@@ -29,7 +29,7 @@ export function CardArtFrame({
     if (imgRef.current?.complete && imgRef.current.naturalWidth > 0) setLoadedUrl(url);
   }, [url]);
 
-  return <div className={`${className} card-art-frame relative aspect-[2/3] w-full max-w-29 overflow-hidden rounded-lg border border-border-contrast bg-muted`}>
+  return <div className={`${className} card-art-frame relative aspect-[2/3] max-w-29 overflow-hidden rounded-lg border border-border-contrast bg-muted`}>
     {(!loaded || !showImage) && (placeholder ?? <div
       className="flex h-full w-full flex-col items-center justify-center gap-1 rounded-[11px] bg-gradient-to-b from-[var(--accent-surface)] to-card p-2 text-center text-xs text-foreground"
       style={reversed ? { transform: 'rotate(180deg)' } : undefined}>
@@ -37,7 +37,7 @@ export function CardArtFrame({
       <strong className="leading-snug">{title}</strong>
       {subtitle ? <span className="text-[10px] font-semibold text-primary-strong">{subtitle}</span> : null}
     </div>)}
-    {showImage && <img ref={imgRef} key={url} className={`card-art-image absolute inset-0 size-full object-cover opacity-0 transition-opacity ${imgClassName ?? ''}${loaded ? ' is-loaded' : ''}`}
+    {showImage && <img ref={imgRef} key={url} className={`card-art-image absolute inset-0 size-full transition-opacity ${oracle ? 'object-contain' : 'object-cover'} ${imgClassName ?? ''} ${loaded ? 'opacity-100 is-loaded' : 'opacity-0'}`}
       src={url} alt={alt} loading="eager" draggable={false} width={oracle ? 360 : undefined}
       height={oracle ? 540 : undefined} onLoad={() => setLoadedUrl(url)} onError={handleError}
       style={reversed ? { transform: 'rotate(180deg)' } : undefined} />}
@@ -112,7 +112,7 @@ export function CardStageBanner() {
   return <div className="card-stage-banner relative w-full max-w-120 overflow-hidden rounded-xl border border-border bg-muted shadow-sm" data-testid="divination-skin-banner">
     <img ref={imgRef} key={bannerUrl} src={bannerUrl} alt="" aria-hidden="true" loading="eager" decoding="async"
       draggable={false}
-      className={`card-stage-banner-img block w-full h-auto max-h-52.5 object-cover [object-position:center_22%] opacity-0 [transition:opacity_0.2s_ease] max-[680px]:max-h-42${isLoaded ? ' is-loaded' : ''}`}
+      className={`card-stage-banner-img block w-full h-auto max-h-52.5 object-cover [object-position:center_22%] [transition:opacity_0.2s_ease] max-[680px]:max-h-42 ${isLoaded ? 'opacity-100 is-loaded' : 'opacity-0'}`}
       onLoad={() => setLoadedUrl(bannerUrl)} onError={() => setFailedUrl(bannerUrl)} />
   </div>;
 }

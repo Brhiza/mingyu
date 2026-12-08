@@ -25,6 +25,7 @@ const periodLabel = (period: ZiweiSynastryPersonHoroscope['decadalPeriod']) =>
 export function formatZiweiSynastryFlyingBalance(
   balance: ZiweiSynastryFlyingBalance,
   people: Record<ZiweiSynastryPersonId, string>,
+  options?: { compact?: boolean },
 ): string {
   const replaceNames = (text: string) => substituteSynastryNames(text, people);
   const luLine = `互禄与飞禄牵引方向：${replaceNames(balance.luPattern)}；${people.person1}→${people.person2}：${balance.p1ToP2Lu.slice(0, 4).join('、') || catalog.prompt.noCoreLu}；${people.person2}→${people.person1}：${balance.p2ToP1Lu.slice(0, 4).join('、') || catalog.prompt.noCoreLu}。`;
@@ -33,6 +34,24 @@ export function formatZiweiSynastryFlyingBalance(
     const from = people[source];
     const to = people[target];
     const list = balance.jiModulations.filter((item) => item.direction === `${source}->${target}`);
+    if (options?.compact && list.length) {
+      const grouped = new Map<string, { sources: string[]; relief: string[]; aggr: string[]; status: string }>();
+      for (const item of list.slice(0, limit)) {
+        const key = `${to}${item.targetPalace}${item.targetBody ? '(身)' : ''}(${item.targetBranch})`;
+        const entry = grouped.get(key) ?? { sources: [], relief: [], aggr: [], status: item.status };
+        entry.sources.push(`${item.sourcePalace}${item.sourceType}(${item.star})`);
+        for (const r of item.reliefFactors.slice(0, 3)) if (!entry.relief.includes(r)) entry.relief.push(r);
+        for (const a of (item.aggravationFactors ?? []).slice(0, 2)) if (!entry.aggr.includes(a)) entry.aggr.push(a);
+        grouped.set(key, entry);
+      }
+      const items = [...grouped.entries()].map(([targetKey, g]) => {
+        const aggr = g.aggr.length ? `｜叠险：${g.aggr.join('、')}` : '';
+        const relief = g.relief.join('、') || catalog.prompt.noRelief;
+        return `${from}${g.sources.join('/')}→${targetKey}［${g.status}：${relief}${aggr}］`;
+      });
+      if (list.length > limit) items.push(`${from}侧另有 ${list.length - limit} 项飞忌`);
+      return items;
+    }
     const shown = list.slice(0, limit).map(({
       sourcePalace, sourceType, star, targetPalace, targetBody, targetBranch,
       status, reliefFactors, aggravationFactors,
@@ -58,20 +77,31 @@ export function renderZiweiSynastryPrompt(
   options?: ZiweiSynastryPromptOptions,
 ) {
   const people = { person1: data.input.person1.name ?? '第一人', person2: data.input.person2.name ?? '第二人' };
+  const isFull = options?.detailMode === 'full';
+  const focusPalaceNames = new Set(['命宫', '身宫', '夫妻', '官禄', '财帛', '福德', '迁移']);
   const factText = (fact: ZiweiSynastryFact) => {
     const from = people[fact.sourcePerson];
     const to = people[fact.targetPerson];
-    const body = fact.sourceBody ? '（身宫同宫）' : '';
-    if (fact.kind === 'palace-overlay') return `${from}${fact.sourcePalace}${body}与${to}${fact.targetPalace}${fact.targetBody ? '（身宫同宫）' : ''}同处${fact.earthlyBranch}支；双方主星分别为${fact.sourceMajorStars.join('、') || '无'} / ${fact.targetMajorStars.join('、') || '无'}`;
-    if (fact.kind === 'cross-mutagen') return `${from}${fact.sourcePalace}${body}的${fact.star}生年化${fact.mutagen}；同名星在${to}${fact.targetPalace}${fact.targetBody ? '（身宫同宫）' : ''}（${fact.targetEarthlyBranch}）`;
+    const body = fact.sourceBody ? (isFull ? '（身宫同宫）' : '(身)') : '';
+    const toBody = 'targetBody' in fact && fact.targetBody ? (isFull ? '（身宫同宫）' : '(身)') : '';
+    if (fact.kind === 'palace-overlay') {
+      return isFull
+        ? `${from}${fact.sourcePalace}${body}与${to}${fact.targetPalace}${toBody}同处${fact.earthlyBranch}支；双方主星分别为${fact.sourceMajorStars.join('、') || '无'} / ${fact.targetMajorStars.join('、') || '无'}`
+        : `${from}${fact.sourcePalace}${body}↔${to}${fact.targetPalace}${toBody}（${fact.earthlyBranch}）：${fact.sourceMajorStars.join('、') || '空'} / ${fact.targetMajorStars.join('、') || '空'}`;
+    }
+    if (fact.kind === 'cross-mutagen') return `${from}${fact.sourcePalace}${body}的${fact.star}生年化${fact.mutagen}；同名星在${to}${fact.targetPalace}${toBody}（${fact.targetEarthlyBranch}）`;
     return `${from}${fact.sourcePalace}${body}的${fact.star}化${fact.mutagen}：${fact.reason}${fact.candidatePalaces.length ? `（${fact.candidatePalaces.join('、')}）` : ''}`;
   };
   const selected = data.selected;
   const chosenHeader = selected
     ? `${people.person1}：命宫${selected.natal.person1.soulBranch}、身宫${selected.natal.person1.bodyBranch}、命主${selected.natal.person1.soul}、身主${selected.natal.person1.body}、${selected.natal.person1.fiveElementsClass}；${people.person2}：命宫${selected.natal.person2.soulBranch}、身宫${selected.natal.person2.bodyBranch}、命主${selected.natal.person2.soul}、身主${selected.natal.person2.body}、${selected.natal.person2.fiveElementsClass}。`
     : '';
+  const selectNatalFlying = (palaces: NonNullable<typeof selected>['natal']['person1']['palaces']) =>
+    isFull || options?.schools?.includes('feixing')
+      ? palaces
+      : palaces.filter((p) => focusPalaceNames.has(p.name) || p.isBodyPalace);
   const chosen = selected
-    ? `【所选双盘】\n候选索引 ${selected.person1Index ?? '精确'} / ${selected.person2Index ?? '精确'}；若为时段候选，仅代表各自所选时段。\n${chosenHeader}\n【同支宫位】\n${selected.evidence.overlays.filter((item) => item.sourcePerson === 'person1').map(factText).join('\n')}\n【跨盘生年四化】\n${selected.evidence.crossMutagens.map(factText).join('\n') || '未形成可定位的跨盘四化。'}\n【双方各自本命宫干四化】\n${people.person1}：\n${formatNatalFlying(selected.natal.person1.palaces)}\n${people.person2}：\n${formatNatalFlying(selected.natal.person2.palaces)}\n【定位缺口】\n${selected.evidence.gaps.map(factText).join('\n') || '未见缺口。'}`
+    ? `【所选双盘】\n候选索引 ${selected.person1Index ?? '精确'} / ${selected.person2Index ?? '精确'}；若为时段候选，仅代表各自所选时段。\n${chosenHeader}\n【同支宫位】\n${selected.evidence.overlays.filter((item) => item.sourcePerson === 'person1').map(factText).join('\n')}\n【跨盘生年四化】\n${selected.evidence.crossMutagens.map(factText).join('\n') || '未形成可定位的跨盘四化。'}\n【${isFull || options?.schools?.includes('feixing') ? '双方各自本命宫干四化' : '双方重点宫干四化'}】\n${people.person1}：\n${formatNatalFlying(selectNatalFlying(selected.natal.person1.palaces))}\n${people.person2}：\n${formatNatalFlying(selectNatalFlying(selected.natal.person2.palaces))}\n【定位缺口】\n${selected.evidence.gaps.map(factText).join('\n') || '未见缺口。'}`
     : '';
   const crossFlying = options?.schools?.includes('feixing')
     ? selected
@@ -172,17 +202,20 @@ export function renderZiweiSynastryPrompt(
       ? '【多年运限与流年同步】\n尚未选定双方出生候选；选定双方候选后可查看。'
       : '';
   const flyingBalanceText = selected
-    ? `【双向飞化与宫位制衡关系】\n${formatZiweiSynastryFlyingBalance(selected.evidence.flyingBalance, people)}`
+    ? `【双向飞化与宫位制衡关系】\n${formatZiweiSynastryFlyingBalance(selected.evidence.flyingBalance, people, { compact: !isFull })}`
     : '';
   const g1 = data.input.person1.gender === 'male' ? '（男）' : data.input.person1.gender === 'female' ? '（女）' : '';
   const g2 = data.input.person2.gender === 'male' ? '（男）' : data.input.person2.gender === 'female' ? '（女）' : '';
+  const calendarWarnings = data.limitation
+    .split('\n')
+    .filter((line) => /香港天文台|历表|相差一天/u.test(line));
   const sections = [
     `【紫微双人合盘】\n${people.person1}${g1}与${people.person2}${g2}；${catalog.prompt.header}`,
     situationLines.length ? `【局势要点】\n${situationLines.join('\n')}` : '',
+    calendarWarnings.length ? `【历法差异】\n${calendarWarnings.join('\n')}` : '',
     chosen, flyingBalanceText, crossFlying, horoscopeText, syncText, comparing,
     schoolText ? `【解读口径】\n${schoolText}` : '', classics,
-    `【${task.label}任务】\n${task.task} ${catalog.prompt.taskGuide}`,
-    `【限制】\n${data.limitation}\n${catalog.prompt.footnote}`,
+    data.input.relationship !== 'general' ? `【${task.label}重点】\n${task.task}` : '',
     `【问题】\n${question}`,
   ];
   return { text: formatSections(sections.map((body) => ({ lines: [body] }))) };

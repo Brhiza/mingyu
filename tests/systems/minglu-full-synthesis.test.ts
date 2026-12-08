@@ -213,8 +213,8 @@ test('P2 #25 & Fix D: 命录健康主题不出现命宫宫，奇门终身局秒�
   const second = await computeMinglu(source, q, undefined, t2);
   const freshSecond = renderQimenLifetime(second.qimenLifetimeResult!.data, q, undefined, t2, second.timingMode);
   assert.equal(second.qimenLifetimeResult!.prompt.text, freshSecond.text);
-  assert.notEqual(first.qimenLifetimeResult!.prompt.text, second.qimenLifetimeResult!.prompt.text);
-  assert.ok(second.qimenLifetimeResult!.prompt.text.includes(`提示词时间：${t2}。`));
+  assert.equal(first.qimenLifetimeResult!.prompt.text, second.qimenLifetimeResult!.prompt.text);
+  assert.doesNotMatch(second.qimenLifetimeResult!.prompt.text, /提示词时间/);
 
   // 跨立春边界（2026-02-04 04:02:08+08:00 = 2026-02-03T20:02:08Z）必须失效并重新计算流年
   const beforeLichun = '2026-02-03T20:00:00.000Z';

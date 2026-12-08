@@ -40,7 +40,7 @@ test('四柱反推保留 1500 年儒略历闰日（1500-02-29）标签，不再�
   });
 
   const followed = await reprompt({ method: 'bazi-reverse', result, question: '追问闰日详情' });
-  assert.match(followed.prompt.text, /1500-02-29T11:00:00\+08:00 至 1500-02-29T13:00:00\+08:00/);
+  assert.match(followed.prompt.text, /1500-02-29 11:00:00\+08:00 至 1500-02-29 13:00:00\+08:00/);
 
   const tampered = JSON.parse(JSON.stringify(result)) as { data: typeof data };
   tampered.data.candidates[0]!.start = '1500-03-01T11:00:00+08:00';

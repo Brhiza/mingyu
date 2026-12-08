@@ -136,7 +136,7 @@ test('卢恩仅指定随机模式时正常抽符，手工和交互模式仍要�
   const question = '如何推进';
   const result = await calculate('runes', { question, runes: { spread: 'single', selectionMode: 'random' } });
   assert.equal(result.data.drawn.length, 1);
-  assert.match(result.data.drawMethod, /Fisher-Yates/);
+  assert.match(result.data.drawMethod, /随机不放回抽符/);
   for (const selectionMode of ['manual', 'interactive']) {
     assert.equal(inputSchemas.runes.safeParse({ question, runes: { selectionMode } }).success, false);
   }

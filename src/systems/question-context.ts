@@ -1,8 +1,10 @@
 import data from './situation-digest/question-terms.json';
 import type { SynastryRelationship } from './focus-presets';
+import { NEGATED_CLAUSE_RE } from '../router-model/features';
+import { getMultiTaskPredictor } from '../router-model/runtime-hook';
+import { TOPIC_TO_LIUYAO_CATEGORY, TOPIC_TO_QIMEN_INTENT, type TopicId } from '../router-model/topic-domain-map';
 
-export type QuestionTopic = 'general' | 'ganqing' | 'shiye' | 'caifu' | 'house' | 'guaishen'
-  | 'academic' | 'travel' | 'lost' | 'litigation' | 'family' | 'social' | 'decision';
+export type QuestionTopic = TopicId;
 export type LiuyaoSixRelative = '妻财' | '官鬼' | '父母' | '子孙' | '兄弟';
 
 export interface ParsedQuestionContext {
@@ -87,24 +89,86 @@ export function parseQuestionContext(rawQuestion = ''): ParsedQuestionContext {
   const timeHorizon = tag('关注周期');
 
   const semanticRaw = `${cleanQuestion} ${subjectRole ?? ''} ${lifeStageContext ?? ''}`;
-  const semantic = semanticRaw.replace(/(?:不问|不是问|别看|不看|并非|无关|不是关于|不用看)[^，。；！？,\n]{0,10}/g, ' ');
+  const semantic = semanticRaw
+    .replace(NEGATED_CLAUSE_RE, ' ')
+    .replace(/(?:(?<!看)不看|(?<!算)不算)[^，。；！？,\n]{0,14}/g, ' ')
+    .replace(/(?:父母|爸妈|家里人)(?:记不清|不记得|早逝|没记住)/g, ' ');
+  let semanticForTopic = semantic;
+  if (/(?:只晓得|只知道|反推|倒推|生时|不确定几点)/.test(semanticForTopic)) {
+    semanticForTopic = semanticForTopic.replace(/(?:出生证|身份证|户口本)丢了/g, ' ');
+  }
+  if (/(?:倒推|反推).{0,8}(?:八字|生辰|时辰|公历)|四柱反推/.test(semanticForTopic) && !/(?:顺便看|另外看|再看看)/.test(semanticForTopic)) {
+    semanticForTopic = semanticForTopic.replace(/(?:高考落榜|高考|复读|毕业|车祸|骨折|住院|手术|创业赔光|离婚|结婚)/g, ' ');
+  }
 
-  const ranked = scoringRules.map((rule) => ({
-    ...rule,
-    score: rule.patterns.reduce((total, pattern, index) => total
-      + (pattern ? (semantic.match(pattern)?.length ?? 0) * weights[index] : 0), 0)
-      + (rule.roles.includes(subjectRole ?? '') ? 4 : 0),
-  })).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score);
+  const ranked = scoringRules.map((rule) => {
+    let textForTier = semanticForTopic;
+    let score = 0;
+    for (let index = 0; index < rule.patterns.length; index++) {
+      const pattern = rule.patterns[index];
+      if (!pattern) continue;
+      const matches = textForTier.match(pattern);
+      if (matches?.length) {
+        score += matches.length * weights[index];
+        // Prevent lower-weight normal/weak substrings (e.g. 桃花 inside 烂桃花) from double-counting
+        textForTier = textForTier.replace(pattern, ' ');
+      }
+    }
+    score += rule.roles.includes(subjectRole ?? '') ? 4 : 0;
+    return { ...rule, score };
+  }).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score);
   let primary: (typeof ranked)[number] | undefined = ranked[0];
   let secondary = ranked[1]?.score >= 2 ? ranked[1] : undefined;
   if (primary?.topic === 'decision' && secondary && secondary.score >= 2.2) [primary, secondary] = [secondary, primary];
-  const inferredTopic = primary?.topic ?? 'general', secondaryTopic = secondary?.topic;
-  const liuyaoCategory = primary?.liuyao ?? secondary?.liuyao;
-  const qimenMatterIntent = primary?.qimen ?? secondary?.qimen;
+  let inferredTopic: QuestionTopic = primary?.topic ?? 'general';
+  const secondaryTopic = secondary?.topic;
+  let liuyaoCategory = primary?.liuyao ?? secondary?.liuyao;
+  let qimenMatterIntent = primary?.qimen ?? secondary?.qimen;
+
+  const predictor = getMultiTaskPredictor();
+  const neuralPred = predictor && cleanQuestion.trim() ? predictor(cleanQuestion) : undefined;
+  if (neuralPred) {
+    if (
+      neuralPred.topic.top !== 'general' &&
+      ((!primary && neuralPred.topic.confidence >= 0.50) ||
+        ((primary?.score ?? 0) <= 2.2 && neuralPred.topic.confidence >= 0.72) ||
+        (!subjectRole && (primary?.score ?? 0) <= 3.5 && neuralPred.topic.confidence >= 0.88) ||
+        (primary &&
+          neuralPred.topic.confidence >= 0.78 &&
+          ranked.some((r) => r.topic === neuralPred.topic.top && primary.score - r.score <= 1.2)))
+    ) {
+      inferredTopic = neuralPred.topic.top;
+      liuyaoCategory = TOPIC_TO_LIUYAO_CATEGORY[inferredTopic] ?? liuyaoCategory;
+      qimenMatterIntent = TOPIC_TO_QIMEN_INTENT[inferredTopic] ?? qimenMatterIntent;
+    } else if (
+      neuralPred.topic.top === 'general' &&
+      primary &&
+      !subjectRole &&
+      ((primary.score <= 2.2 && neuralPred.topic.confidence >= 0.85) ||
+        (primary.score <= 3.0 && neuralPred.topic.confidence >= 0.93))
+    ) {
+      inferredTopic = 'general';
+      liuyaoCategory = undefined;
+      qimenMatterIntent = undefined;
+    }
+  }
+
   const rule = relativeRule(subjectRole, gender, inferredTopic, liuyaoCategory, cleanQuestion, semantic);
   const relative = rule ? data.relatives[rule] : undefined;
-  const synastryText = tag('合盘场景') ?? tag('关系定位') ?? trimmed;
-  const synastryRelationship = synastryRules.find(({ pattern }) => pattern.test(synastryText))?.relationship;
+  const synastryRaw = tag('合盘场景') ?? tag('关系定位') ?? trimmed;
+  const synastryText = synastryRaw
+    .replace(NEGATED_CLAUSE_RE, ' ')
+    .replace(/(?:(?<!看)不看|(?<!算)不算)[^，。；！？,\n]{0,14}/g, ' ');
+  let synastryRelationship = synastryRules.find(({ pattern }) => pattern.test(synastryText))?.relationship;
+  if (
+    !synastryRelationship &&
+    neuralPred &&
+    neuralPred.relationship.top !== 'general' &&
+    neuralPred.relationship.confidence >= 0.56 &&
+    (neuralPred.interactionMode.top === 'two_person' || /合盘|合婚|双方|我们/.test(trimmed))
+  ) {
+    synastryRelationship = neuralPred.relationship.top as SynastryRelationship;
+  }
 
   return {
     rawQuestion: trimmed,

@@ -15,17 +15,17 @@ export function RecordFilterTabs<Filter extends string>({
   return (
     <div role="tablist" aria-label={label} className={cn(
       'flex flex-nowrap items-center gap-1',
-      !compact && 'overflow-x-auto pb-0.5 scrollbar-none',
+      !compact && 'ws-scroll-fade-x ws-scroll-fade-sm overflow-x-auto scrollbar-none',
     )}>
       {options.map(({ id, label }) => (
         <button key={id} type="button" role="tab" aria-selected={id === selected}
           onClick={() => onSelect(id)}
           className={cn(
-            'rounded-full border whitespace-nowrap cursor-pointer transition-colors',
+            'rounded-full border whitespace-nowrap cursor-pointer transition-[border-color,background-color,color,transform] duration-150 active:scale-[0.98]',
             buttonClassName,
             id === selected
               ? 'border-[var(--accent-strong)] bg-[var(--state-selected-surface-strong)] font-bold text-[var(--state-selected-text)]'
-              : 'border-[var(--border-soft)] bg-[var(--surface-soft)] font-medium text-[var(--text-secondary)] hover:text-[var(--text-strong)]',
+              : 'border-[var(--border-soft)] bg-[var(--surface-soft)] font-medium text-[var(--text-secondary)] hover:border-border-contrast hover:bg-hover hover:text-[var(--text-strong)]',
           )}
         >
           {label}
@@ -57,11 +57,11 @@ export function RecordDeleteDialog<Item>({
 }
 
 export const recordPageClass = 'mx-auto flex w-full min-w-0 max-w-[var(--workspace-canvas-form,760px)] flex-col gap-4 pb-10';
-export const recordCardClass = 'flex w-full min-w-0 flex-col gap-3 rounded-2xl border border-border bg-popover p-3.5 shadow-sm sm:gap-4 sm:p-5';
+export const recordCardClass = 'flex w-full min-w-0 flex-col gap-3 rounded-2xl border border-border bg-popover p-3.5 [box-shadow:var(--surface-highlight-inset),var(--shadow-card)] sm:gap-4 sm:p-5';
 
 export function RecordSearch({ value, onChange, placeholder }: {
   value: string; onChange: (value: string) => void; placeholder: string;
 }) {
   return <Input type="search" value={value} onChange={(event) => onChange(event.target.value)}
-    placeholder={placeholder} className="min-w-0 flex-1" />;
+    placeholder={placeholder} className="h-8 min-w-0 flex-1 text-xs" />;
 }

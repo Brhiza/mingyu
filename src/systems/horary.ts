@@ -5,7 +5,7 @@ import { chartAxesAt, houseAt, meridianAxes, resolveHouseCusps, wholeSignCusps }
 import { normalizeDegrees, normalizeLongitude as normDeg, shortestArcDegrees as separation, signedDegreesDifference } from './astronomy/circle-math';
 import { timestampToJulianDay } from './astronomy/ephemeris';
 import { CLASSICAL_PLANETS, type ClassicalPlanet, WESTERN_PLANET_NAMES_ZH as PLANET_ZH } from './astrology/constants';
-import { classicalRulersAt } from './astrology/dignities';
+import { classicalRulersAt, type TermsMode } from './astrology/dignities';
 import { parseIsoTimestamp } from './shared/fixed-offset-time';
 import type { CivilTimeZoneInput } from './shared/civil-time';
 import type { z } from 'zod';
@@ -76,6 +76,7 @@ export interface HoraryCalculationSource {
     longitude: number;
     quesitedHouse: number;
     houseSystem: HoraryHouseSystem;
+    termsMode?: TermsMode;
     aspectOrbs?: Partial<Record<keyof typeof DEFAULT_HORARY_ORBS, number>>;
   };
 }
@@ -133,6 +134,7 @@ export function calculateHoraryChart(input: HoraryCalculationSource) {
   const quesitedLord = quesitedSignIndex === null ? null : getClassicalSignRulerByIndex(quesitedSignIndex);
 
   const sunSignIndex = signFromLon(raw.sun.lon).signIndex;
+  const termsMode = input.horary.termsMode ?? 'egyptian';
   const planets = {} as Record<ClassicalPlanet, PlanetHoraryStatus>;
   const rulers = {} as RulersByPlanet;
   for (const p of CLASSICAL_PLANETS) {
@@ -140,7 +142,7 @@ export function calculateHoraryChart(input: HoraryCalculationSource) {
     const house = houses ? houseAt(body.lon, cusps) : null;
     const sInfo = signFromLon(body.lon);
     const sZh = SIGN_ZH[sInfo.sign] ?? sInfo.sign;
-    rulers[p] = classicalRulersAt(body.lon, dayFlag);
+    rulers[p] = classicalRulersAt(body.lon, dayFlag, termsMode);
     const dScore = horaryDignityScore(p, rulers[p]);
     const basicDignities = [
       dScore.rulership ? 'domicile' : null, dScore.exaltation ? 'exaltation' : null,
@@ -329,6 +331,7 @@ function normalizeHorarySource(input: Input, now: string): HoraryCalculationSour
       ...(input.horary?.timeZoneId === undefined ? {} : { timeZoneId: input.horary.timeZoneId }),
       quesitedHouse: input.horary?.quesitedHouse ?? 7,
       houseSystem: input.horary?.houseSystem ?? 'regiomontanus',
+      ...(input.horary?.termsMode === undefined ? {} : { termsMode: input.horary.termsMode }),
     },
   };
 }

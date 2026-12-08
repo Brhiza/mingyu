@@ -6,7 +6,7 @@ import { findMatchingAspectRule, toZodiacSignPosition } from './astrology/aspect
 import { normalizeLongitude as norm, timestampToJulianDay } from './astronomy/ephemeris';
 import { WESTERN_SIGNS_ZH as signs, WESTERN_PLANETS, CLASSICAL_PLANETS,
   TRADITIONAL_RULER_BY_SIGN as rulers, CLASSICAL_EXALTATION_BY_SIGN as exaltations } from './astrology/constants';
-import { parseIsoTimestamp } from './shared/fixed-offset-time';
+import { formatPromptInstant, parseIsoTimestamp } from './shared/fixed-offset-time';
 import type { z } from 'zod';
 import type { astrolabeSynastryIndependentInput } from '../schemas/index';
 import type { RuntimeContext } from '../core/runtime-context';
@@ -134,7 +134,12 @@ async function calculateData(source: Source, context?: RuntimeContext) {
   const input = { person1: source.person1, person2: source.person2, ...(source.referenceTime ? { referenceTime: source.referenceTime } : {}), ...(source.syncYears ? { syncYears: source.syncYears } : {}), ...(source.options ? { options: source.options } : {}), ...(source.prompt ? { prompt: source.prompt } : {}) };
   const ids = input.options?.points ?? defaults;
   const includeAsteroids = ids.some((id) => ['ceres', 'pallas', 'juno', 'vesta'].includes(id));
-  const chartOptions = { includeAsteroids, ...(input.options?.houseSystem ? { houseSystem: input.options.houseSystem } : {}) };
+  const chartOptions = {
+    includeAsteroids,
+    ...(input.options?.houseSystem ? { houseSystem: input.options.houseSystem } : {}),
+    ...(input.options?.termsMode ? { termsMode: input.options.termsMode } : {}),
+    ...(input.options?.lotOfFortuneMode ? { lotOfFortuneMode: input.options.lotOfFortuneMode } : {}),
+  };
   const [person1, person2] = await Promise.all([
     calculateAstrolabeIndependentData({ birth: input.person1, options: chartOptions }, context),
     calculateAstrolabeIndependentData({ birth: input.person2, options: chartOptions }, context),
@@ -341,30 +346,30 @@ function render(data: Data, question: string, options?: Input['prompt']) {
     data.overlays.filter((o) => o.visitor === visitor).map(({ pointName, house }) => `${pointName}落第${house}宫`).join('、');
   const overlays = kvLines([[`${label1}落${label2}宫位`, fallsIn('person1')], [`${label2}落${label1}宫位`, fallsIn('person2')]]).join('\n');
   const receptions = data.receptions.map((r) => r.type === 'mutual'
-    ? `${label1}${r.person1Name}落${r.sign1}，${label2}${r.person2Name}落${r.sign2}：守护互溶`
+    ? `${label1}${r.person1Name}落${r.sign1}，${label2}${r.person2Name}落${r.sign2}：守护互容`
     : `${r.receiver === 'person1' ? label1 + r.person1Name : label2 + r.person2Name}以${r.dignity?.join('、')}接纳${r.receiver === 'person1' ? label2 + r.person2Name : label1 + r.person1Name}，伴随${r.aspect}`).join('\n');
   const compositeText = data.composite
     ? `【组合中点盘】\n中点上升：${data.composite.ascendant.sign}${data.composite.ascendant.degreeInSign.toFixed(2)}°（${data.composite.model}）\n中点星位：${data.composite.points.map((pt) => `${pt.name}${pt.sign}${pt.degreeInSign.toFixed(2)}°（第${pt.house}宫）`).join('；')}\n组合盘内部相位（前 ${data.composite.aspects.length}/${data.composite.totalAspects} 条）：\n${data.composite.aspects.map((a) => `${a.point1Name}与${a.point2Name}${a.label}（偏差${a.deviation.toFixed(3)}°）`).join('；') || '无命中相位'}`
     : '';
   const formatDerivedBlock = (heading: string, chart: NonNullable<Data['davison']>) =>
-    `【${heading}】\n时空点：UTC ${chart.utcDateTime}，球面坐标(${chart.coordinates.latitude}°, ${chart.coordinates.longitude}°)${chart.coordinates.warning ? `（${chart.coordinates.warning}）` : ''}${chart.ascendant && chart.mc && chart.houseSystem ? `；${formatAstroHouseSystem(chart.houseSystem)}宫位${chart.houseSystemFallbackReason ? `（${chart.houseSystemFallbackReason}）` : ''}，ASC ${chart.ascendant.sign}${chart.ascendant.degreeInSign}°｜MC ${chart.mc.sign}${chart.mc.degreeInSign}°` : `；${chart.axisDegeneracyReason}`}\n落座与宫位：${chart.points.map((pt) => `${pt.name}${pt.sign}${pt.degreeInSign}°${pt.house === undefined ? '' : `(第${pt.house}宫)`}${pt.retrograde ? '逆' : ''}`).join('；')}\n紧密相位：${chart.tightAspects.slice(0, 8).map((a) => `${a.point1Name}与${a.point2Name}${a.label}(${a.deviation}°)`).join('；') || '无'}`;
+    `【${heading}】\n时空点：${formatPromptInstant(chart.utcDateTime)}，坐标(${Number(chart.coordinates.latitude).toFixed(2)}°, ${Number(chart.coordinates.longitude).toFixed(2)}°)${chart.coordinates.warning ? `（${chart.coordinates.warning}）` : ''}${chart.ascendant && chart.mc && chart.houseSystem ? `；${formatAstroHouseSystem(chart.houseSystem)}宫位${chart.houseSystemFallbackReason ? `（${chart.houseSystemFallbackReason}）` : ''}，ASC ${chart.ascendant.sign}${chart.ascendant.degreeInSign}°｜MC ${chart.mc.sign}${chart.mc.degreeInSign}°` : `；${chart.axisDegeneracyReason}`}\n落座与宫位：${chart.points.map((pt) => `${pt.name}${pt.sign}${pt.degreeInSign}°${pt.house === undefined ? '' : `(第${pt.house}宫)`}${pt.retrograde ? '逆' : ''}`).join('；')}\n紧密相位：${chart.tightAspects.slice(0, 8).map((a) => `${a.point1Name}与${a.point2Name}${a.label}(${a.deviation}°)`).join('；') || '无'}`;
   const davisonText = data.davison ? formatDerivedBlock('时空盘（Davison）', data.davison) : '';
   const marksText = data.marks
     ? `${formatDerivedBlock(`马克思盘（${label1}对${label2}）`, data.marks.person1ToPerson2)}\n\n${formatDerivedBlock(`马克思盘（${label2}对${label1}）`, data.marks.person2ToPerson1)}`
     : '';
   const transitText = data.transits
-    ? `【双人行运合参（Transit）】\n参考时刻：${data.transits.referenceTime}（容许度 ${data.transits.transitOrb}°）\n流年对${label1}本命：${data.transits.toPerson1.map((t) => `流年${t.transitName}${t.label}本命${t.natalName}（偏差${t.deviation.toFixed(2)}°）`).join('；') || '无紧密相位'}\n流年对${label2}本命：${data.transits.toPerson2.map((t) => `流年${t.transitName}${t.label}本命${t.natalName}（偏差${t.deviation.toFixed(2)}°）`).join('；') || '无紧密相位'}`
+    ? `【双人行运合参（Transit）】\n参考时刻：${formatPromptInstant(data.transits.referenceTime, { timezone: data.charts.person1.basis.timezone, timeZoneId: data.input.person1.timeZoneId })}（容许度 ${data.transits.transitOrb}°）\n流年对${label1}本命：${data.transits.toPerson1.map((t) => `流年${t.transitName}${t.label}本命${t.natalName}（偏差${t.deviation.toFixed(2)}°）`).join('；') || '无紧密相位'}\n流年对${label2}本命：${data.transits.toPerson2.map((t) => `流年${t.transitName}${t.label}本命${t.natalName}（偏差${t.deviation.toFixed(2)}°）`).join('；') || '无紧密相位'}`
     : '';
-  const schools = options?.schools?.map((school) => ({ modern: '现代占星：结合双方本命位置、组合中点盘和跨盘相位讨论互动。', traditional: '传统占星：核对已列守护互溶及伴随相位的接纳。', hellenistic: '希腊古典：兼顾双方昼夜盘阵营与本命定位星互溶互动。', timing: data.transits ? '时机：结合已列双人流年行运相位讨论阶段议题。' : '时机：本次未提供参考时刻计算动态运限，不推断具体应期。' })[school]).join('\n');
+  const schools = options?.schools?.map((school) => ({ modern: '现代占星：结合双方本命位置、组合中点盘和跨盘相位讨论互动。', traditional: '传统占星：核对已列守护互容及伴随相位的接纳。', hellenistic: '希腊古典：兼顾双方昼夜盘阵营与本命定位星互容互动。', timing: data.transits ? '时机：结合已列双人流年行运相位讨论阶段议题。' : '时机：本次未提供参考时刻计算动态运限，不推断具体应期。' })[school]).join('\n');
   const natal = (chart: Chart) => selectedPoints(chart, data.settings.points).map((point) => `${point.name}${point.sign}${point.degreeInSign.toFixed(2)}°，第${point.house}宫`).join('；');
   const astroScenarioMap: Record<SynastryRelationship, { label: string; focus: string }> = {
     general: {
       label: '通用综合',
-      focus: '不限具体关系标签，综合考察双方太阳、月亮、水星、金星、火星及上升/中天轴线的跨盘相位、互溶与落宫，全面呈现性格吸引力、思维沟通与日常摩擦重点。',
+      focus: '不限具体关系标签，综合考察双方太阳、月亮、水星、金星、火星及上升/中天轴线的跨盘相位、互容与落宫，全面呈现性格吸引力、思维沟通与日常摩擦重点。',
     },
     marriage: {
       label: '恋爱合婚',
-      focus: '优先考察双方金星、火星、月亮、太阳与第七宫/第五宫的互溶落点与合拱刑冲，评估情感吸引力、情绪共振与长久磨合点。',
+      focus: '优先考察双方金星、火星、月亮、太阳与第七宫/第五宫的互容落点与合拱刑冲，评估情感吸引力、情绪共振与长久磨合点。',
     },
     career: {
       label: '事业合伙',
@@ -415,12 +420,16 @@ function render(data: Data, question: string, options?: Input['prompt']) {
   const g2 = data.input.person2.gender === 'male' ? '（男）' : data.input.person2.gender === 'female' ? '（女）' : '';
   const w1 = formatAstroChartWarnings(data.charts.person1.warnings);
   const w2 = formatAstroChartWarnings(data.charts.person2.warnings);
-  const text = [`【西洋星盘双人合盘】\n${label1}${g1} UTC ${data.charts.person1.basis.utcDateTime}，${formatAstroHouseSystem(data.charts.person1.basis.houseSystem)}宫位；${label2}${g2} UTC ${data.charts.person2.basis.utcDateTime}，${formatAstroHouseSystem(data.charts.person2.basis.houseSystem)}宫位。`,
+  const modeSuffix = [
+    data.input.options?.termsMode === 'ptolemaic' ? '托勒密界' : '',
+    data.input.options?.lotOfFortuneMode === 'ptolemy-constant' ? '恒定昼式福点' : '',
+  ].filter(Boolean).join('；');
+  const text = [`【西洋星盘双人合盘】\n${label1}${g1} ${formatPromptInstant(data.charts.person1.basis.utcDateTime, { timezone: data.charts.person1.basis.timezone, timeZoneId: data.input.person1.timeZoneId })}，${formatAstroHouseSystem(data.charts.person1.basis.houseSystem)}宫位；${label2}${g2} ${formatPromptInstant(data.charts.person2.basis.utcDateTime, { timezone: data.charts.person2.basis.timezone, timeZoneId: data.input.person2.timeZoneId })}，${formatAstroHouseSystem(data.charts.person2.basis.houseSystem)}宫位${modeSuffix ? `（${modeSuffix}）` : ''}。`,
     situationLines.length ? `【局势要点】\n${situationLines.join('\n')}` : '',
     `【双方本命计算点】\n${label1}：${natal(data.charts.person1)}\n${label2}：${natal(data.charts.person2)}`,
     `【跨盘相位】\n${aspects || '未命中所选主要相位。'}\n共命中 ${data.counts.matchedAspects} 条，返回 ${data.counts.returnedAspects} 条。`,
     `【双向落宫】\n${data.settings.includeHouseOverlays ? overlays || '没有可用落宫。' : '未启用。'}`,
-    `【传统接纳与互溶】\n${receptions || '所选计算点未见守护互溶或伴随相位的入庙、曜升接纳。'}`,
+    `【传统接纳与互容】\n${receptions || '所选计算点未见守护互容或伴随相位的入庙、曜升接纳。'}`,
     `【相位格局与能量制衡关系】\n${buildSynastryPatternRelations(data, label1, label2)}`,
     compositeText,
     davisonText,
@@ -428,8 +437,9 @@ function render(data: Data, question: string, options?: Input['prompt']) {
     transitText,
     syncText,
     schools ? `【流派】\n${schools}` : '', formatAstrolabeClassics(options?.includeClassics),
-    `【${scenario.label}任务】\n${scenario.focus} 结合双方位置、跨盘相位和落宫回答问题；区分几何事实与占星解释，不按数量打匹配分，也不推断对方意图。`,
-    `【限制】\n${data.limitations.join('\n')}${w1.length || w2.length ? `\n${label1}星历提醒：${w1.length ? w1.join('；') : '无'}；${label2}星历提醒：${w2.length ? w2.join('；') : '无'}` : ''}`, `【问题】\n${question}`].filter(Boolean).join('\n\n');
+    rel !== 'general' ? `【${scenario.label}重点】\n${scenario.focus}` : '',
+    w1.length || w2.length ? `【星历提醒】\n${label1}：${w1.length ? w1.join('；') : '无'}；${label2}：${w2.length ? w2.join('；') : '无'}` : '',
+    `【问题】\n${question}`].filter(Boolean).join('\n\n');
   return { text };
 }
 export function buildAstrolabeSynastryPromptMeta(data: Data): PromptMeta {

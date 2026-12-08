@@ -92,10 +92,12 @@ function shortLocal(iso: string): string {
 
 function formatCalendarResult(res: Data['result']): string {
   if (res.kind === 'solar-term') {
-    return res.terms.map((t) => {
+    const lines = res.terms.map((t) => {
       const bj = formatBeijingDateTime(new Date(t.utcTimestamp));
-      return `${t.index}. ${t.name}（${t.isJie ? '节' : '中气'}，太阳视黄经 ${t.targetLongitudeDegrees}°）：北京时间 ${bj}｜${shortUtc(t.utcDateTime)}`;
-    }).join('\n');
+      const num = t.index === 0 ? 24 : t.index;
+      return `${num}. ${t.name}（${t.isJie ? '节' : '中气'}·${t.targetLongitudeDegrees}°）：${bj}`;
+    });
+    return [`二十四节气时刻（北京时间 UTC+08:00）：`, ...lines].join('\n');
   }
   if (res.kind === 'moon-phase') {
     return [
@@ -130,8 +132,7 @@ function formatCalendarResult(res: Data['result']): string {
   ].join('\n');
 }
 function render(data: Data, question: string) {
-  const text = [`【历法与天文资料】\n${formatCalendarResult(data.result)}`, `【计算限制】\n${data.limitations.join('\n')}`,
-    `【任务】\n依据已计算资料回答；区分真实瞬时、当地钟表和近似模型，不补造未计算的位置或精度。`, `【问题】\n${question}`].join('\n\n');
+  const text = [`【历法与天文资料】\n${formatCalendarResult(data.result)}`, `【问题】\n${question}`].join('\n\n');
   return { text };
 }
 export function buildCalendarToolPromptMeta(): PromptMeta {

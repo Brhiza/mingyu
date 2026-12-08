@@ -88,7 +88,7 @@ test('牙牌重叠候选独立计开，96 张盘面可逐轮往返', async () =>
   }
   const followup = await reprompt({ method: 'yapai', result: saved, question, currentTime: later });
   assert.match(followup.prompt.text, /ID 15、27、16.*正快，1 开/);
-  assert.match(followup.prompt.text, /2026-06-15T04:00:00.000Z/);
+  assert.match(followup.prompt.text, /2026-06-15 12:00:00（北京时间）/);
 });
 
 test("牙牌零开保留首轮状态与原始顺序", async () => {

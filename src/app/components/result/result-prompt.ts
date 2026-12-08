@@ -3,7 +3,7 @@ import { formatFrameworkPromptBlock, generateChartFollowUps, recommendFrameworkF
 import { resolveAutoFrameworkForPrompt } from '../../../router-model/frameworks';
 import { mergeFrameworkIntoPrompt } from '../../../prompt/prompt-guidance';
 import { parsePromptDocument, prependSection, renderPromptDocument } from '../../../prompt/prompt-document';
-import { distillPromptForBrief, distillPromptForUser } from '../../../prompt/prompt-profile';
+import { distillPromptForTier } from '../../../prompt/prompt-profile';
 import { splitPromptQuestion } from '../../../prompt/prompt-question';
 import { parseQuestionContext } from '../../../systems/question-context';
 import { formatCaseSummary } from '../../../web/workspace/cases-store';
@@ -88,15 +88,15 @@ export function stripDefaultResultQuestion(rawText: string): string {
 export function formatPromptForTier(rawText: string, tier: PromptDensityTier, questionDraft: string): string {
   if (!rawText) return '';
   const text = questionDraft.trim() ? rawText : splitPromptQuestion(rawText).body;
-  return tier === 'brief'
-    ? distillPromptForBrief(text)
-    : distillPromptForUser(text, { includeClassics: tier === 'deep' });
+  return distillPromptForTier(text, tier);
 }
 
 export function transformResultPrompt(
   rawText: string,
   method: Method,
-  state: Parameters<typeof getResultQuestionDraft>[0] & Pick<ResultState, 'promptDensityTier'>,
+  state: Parameters<typeof getResultQuestionDraft>[0] & Pick<ResultState, 'promptDensityTier'> & {
+    isCompatOverviewMode?: () => boolean;
+  },
 ): string {
   const { currentCtx, promptDensityTier } = state;
   const questionDraft = getResultQuestionDraft(state);
@@ -111,7 +111,7 @@ export function transformResultPrompt(
         : '需要时分的盘面使用逆推候选区间中点估算，宫位、运限等结论随实际出生时刻而变。';
     text = renderPromptDocument(prependSection(parsePromptDocument(text), { header: '【逆推出生时间】', body: note }, { ifMissing: true }));
   }
-  if (promptDensityTier === 'brief' || text.includes('【指定解读框架：')) return text;
+  if (promptDensityTier === 'brief' || promptDensityTier === 'deep' || state.isCompatOverviewMode?.() || text.includes('【指定解读框架：')) return text;
 
   const activeQuestion = questionDraft ?? question ?? '';
   const recommended = recommendFrameworkForMethod(activeQuestion, method);

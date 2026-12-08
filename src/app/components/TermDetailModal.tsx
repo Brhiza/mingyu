@@ -80,14 +80,14 @@ export function TermDetailModal({ session }: { session: TermModalSession }) {
     <Dialog open onOpenChange={open => { if (!open) modals.close('term', session.key); }}>
       <DialogContent layer="nested" className="max-w-2xl" aria-label={title}>
         <DialogHeader>
-          <div className="flex flex-wrap items-center gap-2 pr-8">
+          <div className="flex flex-wrap items-center gap-2">
             <Badge variant="accent">{category}</Badge>
             {!!term?.aliases?.length && <span className="text-xs text-muted-foreground">别名：{term.aliases.join('、')}</span>}
           </div>
           <DialogTitle className="mt-1 flex items-center gap-2"><BookOpen className="size-4 shrink-0 text-primary-strong" />{title}</DialogTitle>
           {subtitle && <DialogDescription>{subtitle}</DialogDescription>}
         </DialogHeader>
-        <DialogBody className="flex max-h-[64vh] flex-col gap-3 text-sm leading-relaxed text-card-foreground">
+        <DialogBody className="flex flex-col gap-3 text-sm leading-relaxed text-card-foreground">
           {showContext && <section className={panel}>
             <h3 className="mb-1 text-xs font-semibold text-primary-strong">当前盘面对应</h3>
             {fallback?.summary && <p className="font-medium">{fallback.summary}</p>}

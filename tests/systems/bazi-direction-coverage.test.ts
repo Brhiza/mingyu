@@ -34,7 +34,7 @@ test('条件层按双方五行与具体天干分别核对，保留全部柱位�
 test('双盘在提示词展示双向条件来源，追问校验结果', async () => {
   const person1 = { year: 1990, month: 5, day: 15, clock: { kind: 'exact', hour: 14, minute: 30, second: 0 }, timezone: 8 };
   const person2 = { year: 1992, month: 8, day: 12, clock: { kind: 'exact', hour: 9, minute: 0, second: 0 }, timezone: 8 };
-  const result = await calculate('bazi-synastry', { question: '双方如何相处', person1, person2 });
+  const result = await calculate('bazi-synastry', { question: '双方如何相处', person1, person2, prompt: { detailMode: 'full' } });
   const { charts, compatibility } = result.data;
   assert.deepEqual(compatibility.directionCoverage.person1FromPerson2, buildDirectionCoverage(charts.person1.usefulStrategy, charts.person2.pillars));
   assert.deepEqual(compatibility.directionCoverage.person2FromPerson1, buildDirectionCoverage(charts.person2.usefulStrategy, charts.person1.pillars));
@@ -43,7 +43,7 @@ test('双盘在提示词展示双向条件来源，追问校验结果', async ()
   assert.match(result.prompt.text, /【双方条件候选与对方盘面】/);
   assert.match(result.prompt.text, /不等同最终喜忌/);
   const saved = JSON.parse(JSON.stringify(result));
-  const next = await reprompt({ method: 'bazi-synastry', result: saved, question: '继续问' });
+  const next = await reprompt({ method: 'bazi-synastry', result: saved, question: '继续问', prompt: { detailMode: 'full' } });
   assert.match(next.prompt.text, /【双方条件候选与对方盘面】/);
   saved.data.compatibility.directionCoverage.person1FromPerson2.status = '伪造';
   await assert.rejects(() => reprompt({ method: 'bazi-synastry', result: saved, question: '继续问' }), /不一致/);

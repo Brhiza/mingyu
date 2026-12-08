@@ -4,6 +4,7 @@ import { ChartField, ChartModeRow } from './ChartTimeControls';
 import { DivinationFormLayout } from './DivinationFormLayout';
 import { useDivinationFormFields, useDivinationSubmission, useMethodFields, type DivinationFormOptions } from './useDivinationFormFields';
 import type { DivinationMethodState } from './divination-form-helpers';
+import { useGlobalRules } from '../shared/PageSchoolSettingsButton';
 import { LiveStudioForm } from './DivinationStudioForm';
 import { MeihuaStudio, MEIHUA_MODES } from './MeihuaStudio';
 import { XiaoliurenStudio, XIAOLIUREN_MODES } from './XiaoliurenStudio';
@@ -13,7 +14,7 @@ import { ZhugeStudio } from './ZhugeStudio';
 type Fields = ReturnType<typeof useDivinationFormFields>;
 type FolkState = Extract<DivinationMethodState, { method: 'meihua' | 'xiaoliuren' | 'jinkoujue' | 'zhuge' }>;
 type StudioFields = { previewPayload: Record<string, unknown> | null; timeControl: React.ReactNode; showSubmitButton: boolean };
-type LiveTime = { summary: string; controls: React.ReactNode };
+type LiveTime = { modeLabel?: string; mobileControls?: React.ReactNode; controls: React.ReactNode };
 type Triple = [string, string, string];
 
 
@@ -24,7 +25,8 @@ function FolkForm({ fields, options, state, liveTime, preview, render }: {
 }) {
   if (liveTime && state.method !== 'zhuge') {
     const verb = state.method === 'meihua' ? '起卦' : '起课';
-    return <LiveStudioForm fields={fields} options={options} methodState={state} label={`${verb}时间`} verb={verb} summary={liveTime.summary}>
+    return <LiveStudioForm fields={fields} options={options} methodState={state} label={`${verb}时间`} verb={verb}
+      modeLabel={liveTime.modeLabel} mobileModeControl={liveTime.mobileControls}>
       <ChartModeRow>{liveTime.controls}</ChartModeRow>
     </LiveStudioForm>;
   }
@@ -63,7 +65,8 @@ export function MeihuaDivinationForm(options: DivinationFormOptions) {
 
   return <FolkForm fields={fields} options={options} state={state} preview={ready[meihuaCastMode]}
     liveTime={meihuaCastMode === 'time' ? {
-      summary: MEIHUA_MODES.time,
+      modeLabel: '起卦方式',
+      mobileControls: <ChartField variant="sheet" value={meihuaCastMode} labels={MEIHUA_MODES} onChange={onChangeMode} />,
       controls: <ChartField value={meihuaCastMode} labels={MEIHUA_MODES} onChange={onChangeMode} />,
     } : undefined}
     render={(props) => <MeihuaStudio {...props} mode={meihuaCastMode} numberValue={meihuaNumber} charText={meihuaCharText} soundCount={meihuaSoundCount} direction={meihuaDirection} objectType={meihuaObjectType}
@@ -74,16 +77,20 @@ export function MeihuaDivinationForm(options: DivinationFormOptions) {
 
 export function XiaoliurenDivinationForm(options: DivinationFormOptions) {
   const fields = useDivinationFormFields(options);
-  const { state, field } = useMethodFields('xiaoliuren', () => ({
-    xiaoliurenRule: fields.globalPrefs.casting.xiaoliurenDefaultRule,
+  const rules = useGlobalRules();
+  const xiaoliurenRule = rules.casting.xiaoliurenDefaultRule;
+  const { state: baseState, field } = useMethodFields('xiaoliuren', () => ({
+    xiaoliurenRule,
     xiaoliurenMode: 'time', xiaoliurenNumbers: ['', '', ''],
   }));
+  const state = React.useMemo(() => ({ ...baseState, xiaoliurenRule }), [baseState, xiaoliurenRule]);
   const { xiaoliurenMode, xiaoliurenNumbers } = state;
   const onChangeMode = clearErrorBefore(fields, field('xiaoliurenMode'));
   return <FolkForm fields={fields} options={options} state={state}
     preview={xiaoliurenNumbers.every((value) => Number.parseInt(value, 10) >= 1)}
     liveTime={xiaoliurenMode === 'time' ? {
-      summary: XIAOLIUREN_MODES.time,
+      modeLabel: '起课方式',
+      mobileControls: <ChartField variant="sheet" value={xiaoliurenMode} labels={XIAOLIUREN_MODES} onChange={onChangeMode} />,
       controls: <ChartField value={xiaoliurenMode} labels={XIAOLIUREN_MODES} onChange={onChangeMode} />,
     } : undefined}
     render={(props) => <XiaoliurenStudio {...props} mode={xiaoliurenMode} numbers={xiaoliurenNumbers}
@@ -100,7 +107,8 @@ export function JinkoujueDivinationForm(options: DivinationFormOptions) {
   return <FolkForm fields={fields} options={options} state={state}
     preview={jinkoujueMode === 'branch' || (jinkoujueMode === 'number' && Number.parseInt(jinkoujueNumber, 10) >= 1)}
     liveTime={jinkoujueMode === 'time' ? {
-      summary: JINKOUJUE_MODES.time,
+      modeLabel: '起课方式',
+      mobileControls: <ChartField variant="sheet" value={jinkoujueMode} labels={JINKOUJUE_MODES} onChange={onChangeMode} />,
       controls: <ChartField value={jinkoujueMode} labels={JINKOUJUE_MODES} onChange={onChangeMode} />,
     } : undefined}
     render={(props) => <JinkoujueStudio {...props} mode={jinkoujueMode} branch={jinkoujueBranch}

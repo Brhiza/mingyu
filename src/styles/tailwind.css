@@ -40,6 +40,7 @@
 
   --radius-sm: var(--radius-compact);
   --radius-md: var(--radius-control);
-  --radius-lg: var(--radius-page-card);
+  --radius-lg: var(--radius-inner);
   --radius-xl: 14px;
+  --radius-2xl: var(--radius-page-card);
 }

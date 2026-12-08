@@ -1,8 +1,9 @@
 import * as React from 'react';
-import { ArrowUpRight, Clock, History, Trash2 } from 'lucide-react';
+import { Clock, History, Trash2 } from 'lucide-react';
 import type { CompatibilityRecord, DivinationRecord } from '../../web/workspace/cases-store';
 import type { AgentChatSession } from '../../web/web-agent';
 import { Badge, Button, Card, PageHeader } from '../../components/ui/index';
+import { getSemanticEmbedder } from '../../router-model/runtime-hook';
 import { cn } from '../../lib/utils';
 import { formatUpdatedAt } from '../workspace-catalog';
 import { recordPageClass, recordCardClass, RecordSearch, RecordDeleteDialog, RecordFilterTabs } from './shared/RecordListControls';
@@ -76,8 +77,18 @@ function useHistoryList({
   const [keyword, setKeyword] = React.useState('');
   const [filter, setFilter] = React.useState<HistoryFilter>('all');
   const [pendingDelete, setPendingDelete] = React.useState<UnifiedHistoryItem | null>(null);
+  const [semanticReady, setSemanticReady] = React.useState(0);
+  React.useEffect(() => {
+    if (keyword.trim().length < 2 || getSemanticEmbedder()) return;
+    let active = true;
+    void import('../../router-model/neural-engine').then(
+      () => { if (active) setSemanticReady((n) => n + 1); },
+      () => {},
+    );
+    return () => { active = false; };
+  }, [keyword]);
   const items = React.useMemo(() => filterHistoryItems(divinationRecords, compatibilityRecords, agentSessions, filter, keyword),
-    [divinationRecords, compatibilityRecords, agentSessions, filter, keyword]);
+    [divinationRecords, compatibilityRecords, agentSessions, filter, keyword, semanticReady]);
 
   const onSelect = (item: UnifiedHistoryItem) => {
     if (item.kind === 'compatibility') onSelectCompatibility(item.rawCompat);
@@ -93,56 +104,6 @@ function useHistoryList({
       remove={(item) => onDeleteRecord(item.kind, item.id)}
       title="删除推演记录" message="删除后无法恢复，确定继续吗？" />,
   };
-}
-
-/** 首页右侧历史记录卡片 */
-export function HomeHistoryCard({
-  className, onOpenFullPage, ...history
-}: SharedHistoryProps & { className?: string; onOpenFullPage: () => void }) {
-  const { search, filters, rows, deleteDialog } = useHistoryList(history);
-  return (
-    <>
-      <aside
-        data-testid="home-history-card"
-        aria-label="历史记录"
-        className={cn(
-          'flex flex-col overflow-hidden rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] text-[var(--text-primary)] shadow-[0_2px_12px_rgba(32,24,16,0.035)]',
-          className,
-        )}
-      >
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-soft)] px-4 py-3.5">
-          <div className="flex items-center gap-2">
-            <Clock className="h-4 w-4 text-[var(--accent-strong)]" aria-hidden="true" />
-            <h2 className="m-0 font-sans text-[15px] font-extrabold text-[var(--text-strong)]">
-              历史记录
-            </h2>
-          </div>
-
-          <button
-            type="button"
-            onClick={onOpenFullPage}
-            className="inline-flex items-center gap-0.5 rounded-lg border-0 bg-transparent px-1.5 py-1 text-[12px] font-semibold text-[var(--text-muted)] cursor-pointer hover:bg-[var(--surface-soft)] hover:text-[var(--accent-strong)]"
-            title="打开完整历史记录页"
-          >
-            <span>全部</span>
-            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        </div>
-
-        <div className="flex shrink-0 flex-col gap-2 border-b border-[var(--border-soft)] px-3.5 py-3">
-          {search}
-
-          <RecordFilterTabs compact {...filters}
-            label="记录筛选" buttonClassName="h-7 flex-1 min-w-0 inline-flex items-center justify-center px-1.5 text-[11px]" />
-        </div>
-
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain p-3.5">
-          <HistoryListRows key={rows.key} {...rows.props} compact />
-        </div>
-      </aside>
-      {deleteDialog}
-    </>
-  );
 }
 
 /** 顶栏点击后进入的独立历史记录页面（与全站 760px 居中风格一致） */
@@ -164,11 +125,11 @@ export function HistoryPage(history: SharedHistoryProps) {
       />
 
       <Card className={cn(recordCardClass, "overflow-hidden")}>
-        <div className="flex min-w-0 flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 flex-col gap-2.5 min-[680px]:flex-row min-[680px]:items-center min-[680px]:justify-between">
           <RecordFilterTabs {...filters}
-            label="记录分类筛选" buttonClassName="h-7.5 sm:h-8 shrink-0 px-2.5 sm:px-3.5 text-[11.5px] sm:text-xs" />
+            label="记录分类筛选" buttonClassName="h-8 shrink-0 px-2.5 min-[680px]:px-3.5 text-[11.5px] min-[680px]:text-xs" />
 
-          <div className="flex items-center gap-2 min-w-0 sm:w-[240px]">
+          <div className="flex items-center gap-2 min-w-0 min-[680px]:w-[240px]">
             {search}
             <span className="shrink-0 text-[12px] text-[var(--text-muted)] min-[680px]:hidden">
               {items.length} 条

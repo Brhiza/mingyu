@@ -4,7 +4,9 @@ import { formatSchoolGuidance } from '../../prompt/prompt-selection';
 import type { vedicInput } from '../../schemas/index';
 import vedicData from '../classics/data/vedic.json';
 import { formatClassicExcerpts, type ClassicExcerpt } from '../classics/index';
+import { evaluateVedicSchoolAlgorithms, formatSchoolAlgorithmSection } from '../school-algorithms';
 import { bulletList, fillTemplate, formatSections, kvLines } from '../shared/declarative';
+import { formatPromptInstant } from '../shared/fixed-offset-time';
 import { buildMethodSituationDigest } from '../situation-digest';
 import { ASTROLOGY_TOPIC_LABELS } from '../situation-digest/astrology-topic-labels';
 import type { calculateVedicData } from '../vedic';
@@ -27,10 +29,34 @@ type VedicChartData = Awaited<ReturnType<typeof calculateVedicData>>;
 
 const VEDIC_CLASSICS = vedicData as readonly ClassicExcerpt[];
 
-export function formatVedicClassics(include?: boolean): string {
-  return include
-    ? formatClassicExcerpts(VEDIC_CLASSICS, '典籍片段', copy.classics)
-    : '';
+export function formatVedicClassics(
+  include?: boolean,
+  data?: Pick<VedicChartData, 'yogas' | 'shadbala' | 'vargottama' | 'doshas' | 'dashas'>,
+  schools?: readonly string[],
+): string {
+  if (!include) return '';
+  if (!data) {
+    return formatClassicExcerpts(VEDIC_CLASSICS.slice(0, 4), '典籍片段', copy.classics);
+  }
+  const hasViparita = data.yogas.verifiedList.some((y) => /Viparita|逆转/i.test(y.zhName) || /Viparita/i.test(y.id ?? ''));
+  const hasMoonYoga = data.yogas.verifiedList.some((y) => /Kemadruma|Gajakesari/i.test(y.id ?? y.zhName));
+  const hasDebilitated = Object.values(data.yogas.verifiedList).some((y) => /Neecha/i.test(y.id ?? y.zhName)) || data.vargottama.matches.some((m) => m.dignityState === 'debilitated');
+  const hasManglik = data.doshas.manglik.rawSeverity !== 'none' || data.doshas.manglik.exemptions.length > 0;
+  const wantJaimini = schools?.includes('jaimini');
+  const picked = VEDIC_CLASSICS.filter((entry) => {
+    const title = entry.title ?? '';
+    if (title.includes('行星尊贵、庙旺')) return true;
+    if (title.includes('二十七宿起运')) return Boolean(data.dashas.active || schools?.includes('timing'));
+    if (title.includes('方向力量')) return data.shadbala.ranking.length > 0;
+    if (title.includes('凶宫主互落凶宫')) return hasViparita;
+    if (title.includes('D1 舞台、D9 成色')) return data.vargottama.matches.length > 0 || Boolean(data.dashas.active);
+    if (title.includes('Kemadruma')) return hasMoonYoga;
+    if (title.includes('落陷化解')) return hasDebilitated;
+    if (title.includes('火星煞')) return hasManglik;
+    if (title.includes('Rashi Drishti')) return Boolean(wantJaimini);
+    return false;
+  }).slice(0, 5);
+  return formatClassicExcerpts(picked.length ? picked : VEDIC_CLASSICS.slice(0, 4), '典籍片段', copy.classics);
 }
 
 export function renderVedicData(
@@ -72,7 +98,7 @@ export function renderVedicData(
   };
   const ashtottariSummary = (active?.ashtottari.applicable ? `${active.ashtottari.maha}／${active.ashtottari.antar}` : '本命未满足罗睺方位条件');
   const activeDashaLine = active
-    ? `- 推运参考：${active.targetUtcDateTime}。大运${active.vimshottari.maha}｜中运${active.vimshottari.antar}｜小运${active.vimshottari.pratyantar}。\n- 辅运主星：三十六年制 ${yoginiLord(active.yogini.maha)}／${yoginiLord(active.yogini.antar)}；一百零八年制 ${ashtottariSummary}。`
+    ? `- 推运参考：${formatPromptInstant(active.targetUtcDateTime, { timezone: data.input.birth.timezone, timeZoneId: data.input.birth.timeZoneId })}。大运${active.vimshottari.maha}｜中运${active.vimshottari.antar}｜小运${active.vimshottari.pratyantar}。\n- 辅运主星：三十六年制 ${yoginiLord(active.yogini.maha)}／${yoginiLord(active.yogini.antar)}；一百零八年制 ${ashtottariSummary}。`
     : '- 参考时刻无活跃大运记录。';
 
   const savLines = data.ashtakavarga.savByHouse
@@ -102,7 +128,7 @@ export function renderVedicData(
       : '未见过境木星照临大运主星本命。'}${dasha.dashaTransitSynergy === 'strong_auspicious' ? '木星月宫与分盘吉点支持较强。' : ''}${dashaVedhaNote}`
     : '';
   const gocharaSection = [
-    `参考时刻：${referenceTime}。以下过境以${data.partner ? '甲方' : '本命'}月亮与上升为基准。`,
+    `参考时刻：${formatPromptInstant(referenceTime, { timezone: data.input.birth.timezone, timeZoneId: data.input.birth.timeZoneId })}。以下过境以${data.partner ? '甲方' : '本命'}月亮与上升为基准。`,
     `- 土星：${saturn.signZh}，月亮起第${saturn.houseFromMoon}宫、上升起第${saturn.houseFromLagna}宫。${saturnStage}。单星吉点 ${saturn.bavBindus}、总吉点 ${saturn.savBindus}，${TRANSIT_WEIGHT_LABELS[saturn.weight]}。`,
     `- 木星：${jupiter.signZh}，月亮起第${jupiter.houseFromMoon}宫、上升起第${jupiter.houseFromLagna}宫，为${TRANSIT_OUTLOOK_LABELS[jupiterOutlook]}。单星吉点 ${jupiter.bavBindus}、总吉点 ${jupiter.savBindus}，${TRANSIT_WEIGHT_LABELS[jupiter.weight]}。${jupiter.vedhaActive ? `第${jupiter.vedhaHouse}宫见${jupiter.vedhaPlanets.map((planet) => GRAHA_NAMES[planet].zh).join('、')}形成过境阻滞${vedhaTail}。` : ''}`,
     dashaEvidence,
@@ -116,22 +142,26 @@ export function renderVedicData(
   const schoolSection = formatSchoolGuidance(options?.schools, VEDIC_SCHOOL_LABELS, copy.school);
   const digestLines = buildMethodSituationDigest('vedic', data, question);
   const { partner, synastry } = data;
-  const synastrySection = partner && synastry ? [
-    `甲方${data.input.birth.name?.trim() ? `（${data.input.birth.name.trim()}）` : ''}：上升${data.lagna.signZh}，月亮${data.grahas.moon.signZh}，${data.grahas.moon.nakshatra.zhCN}第${data.grahas.moon.nakshatra.pada}足。火星煞${describeManglik(manglik)}。`,
-    `乙方${data.input.birth2?.name?.trim() ? `（${data.input.birth2.name.trim()}）` : ''}：上升${partner.lagna.signZh}，月亮${partner.grahas.moon.signZh}，${partner.grahas.moon.nakshatra.zhCN}第${partner.grahas.moon.nakshatra.pada}足，九分盘月亮落${partner.grahas.moon.d9SignZh}。火星煞${describeManglik(partner.doshas.manglik)}。`,
-    `八部合婚（${synastry.perspectiveLabel}）：${synastry.totalScore}/${synastry.maxScore} 分，${synastry.grade}。`,
-    `无性别对称口径 ${synastry.perspectiveScores.symmetric} 分；${ASHTAKOOTA_PERSPECTIVE_LABELS.p1_as_groom}（p1_as_groom）${synastry.p1AsGroomTotalScore} 分；${ASHTAKOOTA_PERSPECTIVE_LABELS.p2_as_groom}（p2_as_groom）${synastry.p2AsGroomTotalScore} 分。`,
-    ...(synastry.genderBasedPerspectiveLabel ? [`按双方填写的性别对应${synastry.genderBasedPerspectiveLabel}。`] : []),
-    `月宿动物矩阵：${synastry.yoni.rule}`,
-    synastry.kootas.map((item) => `${item.label} ${item.score}/${item.maxScore}`).join('；'),
-    synastry.manglikSummary,
-    ...synastry.cancellationReasons.filter((reason) => reason !== synastry.manglikSummary),
-    ...synastry.warnings.filter((warning) => warning !== synastry.manglikSummary),
-    ...synastry.nadi.referenceReasons,
-  ].join('\n') : '';
+  const synastrySection = partner && synastry ? (() => {
+    const sameScores = synastry.perspectiveScores.symmetric === synastry.p1AsGroomTotalScore
+      && synastry.perspectiveScores.symmetric === synastry.p2AsGroomTotalScore;
+    const scoreLine = sameScores
+      ? `三口径同为 ${synastry.perspectiveScores.symmetric} 分。`
+      : `无性别对称 ${synastry.perspectiveScores.symmetric} 分；${ASHTAKOOTA_PERSPECTIVE_LABELS.p1_as_groom} ${synastry.p1AsGroomTotalScore} 分；${ASHTAKOOTA_PERSPECTIVE_LABELS.p2_as_groom} ${synastry.p2AsGroomTotalScore} 分。`;
+    return [
+      `甲方${data.input.birth.name?.trim() ? `（${data.input.birth.name.trim()}）` : ''}：上升${data.lagna.signZh}，月亮${data.grahas.moon.signZh}，${data.grahas.moon.nakshatra.zhCN}第${data.grahas.moon.nakshatra.pada}足。火星煞：${describeManglik(manglik)}。`,
+      `乙方${data.input.birth2?.name?.trim() ? `（${data.input.birth2.name.trim()}）` : ''}：上升${partner.lagna.signZh}，月亮${partner.grahas.moon.signZh}，${partner.grahas.moon.nakshatra.zhCN}第${partner.grahas.moon.nakshatra.pada}足，九分盘月亮落${partner.grahas.moon.d9SignZh}。火星煞：${describeManglik(partner.doshas.manglik)}。`,
+      `八部合婚（${synastry.perspectiveLabel}）：${synastry.totalScore}/${synastry.maxScore} 分，${synastry.grade}。${scoreLine}`,
+      ...(synastry.genderBasedPerspectiveLabel ? [`按双方填写的性别对应${synastry.genderBasedPerspectiveLabel}。`] : []),
+      synastry.kootas.map((item) => `${item.label} ${item.score}/${item.maxScore}`).join('；'),
+      ...synastry.cancellationReasons.filter((reason) => reason !== synastry.manglikSummary),
+      ...synastry.warnings.filter((warning) => warning !== synastry.manglikSummary),
+      ...synastry.nadi.referenceReasons,
+    ].join('\n');
+  })() : '';
 
   const placementSection = `【本命、九分盘、十分盘与月宿】\n${placementLines}\n- D10 十分盘（Dashamsha）参看事业与社会成就。本命第十宫主${data.dashamsha.tenthLord.nameZh}落十分盘第${data.dashamsha.tenthLord.d10House}宫${data.dashamsha.tenthLord.d10SignZh}。`;
-  const shadbalaSection = `【七曜六力（Shadbala）与 D1/D9 同座】\n六力模型估算/门槛（Virupas，60 = 1 Rupa，${data.shadbala.shadbalaVersion}） ${strengthLine}。\n口径：${data.shadbala.coverage.join(' ')}\nVargottama ${vargottamaLine || '无'}。`;
+  const shadbalaSection = `【七曜六力（Shadbala）与 D1/D9 同座】\n六力门槛（60=1 Rupa｜${data.shadbala.shadbalaVersion}）：${strengthLine}。\nVargottama：${vargottamaLine || '无'}。`;
   const yogakarakaPrompt = fillTemplate(
     data.yogakarakas.planetsZh.length ? copy.yogakarakaPrompt : copy.noYogakaraka,
     { sign: data.lagna.signZh, planets: data.yogakarakas.planetsZh.join('、') },
@@ -143,7 +173,7 @@ export function renderVedicData(
 
   return {
     text: formatSections([
-      { lines: [`${synastry ? '【印度占星双盘】' : '【印度占星（Jyotish）命盘】'}\n${birthMeta.length ? `${birthMeta.join('；')}；` : ''}出生时刻 ${data.basis.utcDateTime}；岁差：${data.basis.ayanamsaLabel}；交点：${data.basis.nodeModel === 'true' ? '真交点' : '平交点'}；整宫制。`] },
+      { lines: [`${synastry ? '【印度占星双盘】' : '【印度占星（Jyotish）命盘】'}\n${birthMeta.length ? `${birthMeta.join('；')}；` : ''}出生 ${formatPromptInstant(data.basis.utcDateTime, { timezone: data.input.birth.timezone, timeZoneId: data.input.birth.timeZoneId })}；岁差：${data.basis.ayanamsaLabel}；交点：${data.basis.nodeModel === 'true' ? '真交点' : '平交点'}；整宫制。`] },
       { title: '局势要点', lines: [
         synastry ? `八部合婚 ${synastry.totalScore}/${synastry.maxScore} 分，${synastry.grade}。${synastry.manglikSummary}` : '',
         ...digestLines,
@@ -156,13 +186,12 @@ export function renderVedicData(
       { title: '古典格局实证', lines: [activeYogas || copy.noYogas] },
       { title: 'Vimshottari 120年大运时间线', lines: [`- 出生月宿：${data.dashas.birthMoonNakshatra.zhCN}第${data.dashas.birthMoonNakshatra.pada}足，首运主星${data.dashas.birthMoonNakshatra.lordZh}（余运 ${data.dashas.birthMoonNakshatra.balanceYears} 年）\n${activeDashaLine}\n${vimLines}`] },
       { title: '八分盘吉点', lines: [`十二宫总计 ${data.ashtakavarga.grandTotal} 点。\n${savLines}`] },
-      { title: '火星煞与蛇局', lines: [`火星煞：${describeManglik(manglik)}。\n蛇局：${KALA_SARPA_STATUS_LABELS[kalaSarpa.status]}${kalaSarpa.typeNameZh ? `，${kalaSarpa.typeNameZh}` : ''}，罗睺第${kalaSarpa.rahuHouse}宫、计都第${kalaSarpa.ketuHouse}宫。`] },
+      { title: '火星煞与蛇局', lines: [`${partner ? '' : `火星煞：${describeManglik(manglik)}。\n`}蛇局：${KALA_SARPA_STATUS_LABELS[kalaSarpa.status]}${kalaSarpa.typeNameZh ? `，${kalaSarpa.typeNameZh}` : ''}，罗睺第${kalaSarpa.rahuHouse}宫、计都第${kalaSarpa.ketuHouse}宫。`] },
       { title: '土星与木星过境', lines: [gocharaSection] },
       { lines: [schoolSection] },
-      { lines: [options?.topic ? `【关注主题】\n${ASTROLOGY_TOPIC_LABELS[options.topic]}` : ''] },
-      { lines: [formatVedicClassics(options?.includeClassics)] },
-      { title: '任务', lines: [`${synastry ? copy.synastryTask : copy.natalTask}区分盘面事实与传统占星推演。`] },
-      { title: '限制', lines: [promptLimitations.join('\n')] },
+      { lines: [formatSchoolAlgorithmSection(evaluateVedicSchoolAlgorithms(data, options?.schools))] },
+      { lines: [options?.topic ? `【主题】\n${ASTROLOGY_TOPIC_LABELS[options.topic]}` : ''] },
+      { lines: [formatVedicClassics(options?.includeClassics, data, options?.schools)] },
       { lines: [`【问题】\n${question}`] },
     ]),
   };

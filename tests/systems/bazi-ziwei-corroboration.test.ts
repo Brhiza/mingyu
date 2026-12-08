@@ -148,13 +148,13 @@ test('bazi-ziwei 精确盘与候选盘输出 corroboration，reprompt 校验且�
   assert.ok(exactResult.data.corroboration);
   assert.equal(exactResult.data.corroboration.shaYao.ziweiCheckStatus, 'checked');
   assert.equal(exactResult.data.corroboration.guiRen.ziweiCheckStatus, 'checked');
-  assert.match(exactResult.prompt.text, /【跨盘互证条件】/);
+  assert.match(exactResult.prompt.text, /【跨体系互证与制衡】/);
   assert.match(exactResult.prompt.text, /煞曜同参（羊刃\/擎羊陀罗火铃）/);
   assert.match(exactResult.prompt.text, /贵人同参（天乙贵人\/辅弼魁钺）/);
 
   const savedExact = JSON.parse(JSON.stringify(exactResult));
   const repromptedExact = await reprompt({ method: 'bazi-ziwei', result: savedExact, question: '再追问？' });
-  assert.match(repromptedExact.prompt.text, /【跨盘互证条件】/);
+  assert.match(repromptedExact.prompt.text, /【跨体系互证与制衡】/);
 
   const tamperedExact = JSON.parse(JSON.stringify(exactResult));
   tamperedExact.data.corroboration.shaYao.isHarmonized = !tamperedExact.data.corroboration.shaYao.isHarmonized;
@@ -163,7 +163,7 @@ test('bazi-ziwei 精确盘与候选盘输出 corroboration，reprompt 校验且�
   const candidateBirth = { year: 2024, month: 2, day: 4, clock: { kind: 'shichen', index: 8 }, timezone: 8 } as const;
   const unselected = await calculate('bazi-ziwei', { question: '问题', birth: candidateBirth, gender: 'female' });
   assert.equal('corroboration' in unselected.data, false);
-  assert.match(unselected.prompt.text, /【跨盘互证条件】\n跨盘互证条件按各出生候选分别核验；选择候选后可展开。/);
+  assert.match(unselected.prompt.text, /【跨体系互证与制衡】\n跨盘互证与制衡按各出生候选分别核验；选择候选后可展开。/);
 
   const selected = await calculate('bazi-ziwei', {
     question: '问题',
@@ -181,7 +181,7 @@ test('bazi-ziwei 精确盘与候选盘输出 corroboration，reprompt 校验且�
     question: '追问候选？',
     prompt: { candidateIndex: 0, topic: 'career' },
   });
-  assert.match(repromptedSelected.prompt.text, /【跨盘互证条件】/);
+  assert.match(repromptedSelected.prompt.text, /【跨体系互证与制衡】/);
 
   savedSelected.data.corroboration.guiRen.judgment = '伪造';
   await assert.rejects(() => reprompt({ method: 'bazi-ziwei', result: savedSelected, question: '追问' }), /不一致/);

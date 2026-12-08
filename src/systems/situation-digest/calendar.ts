@@ -61,7 +61,8 @@ export function digestInstant(rec: DigestRecord): string[] {
     astro?.points && `即时星盘太阳${astro.points.find((p) => p.id === 'sun')?.sign ?? ''}、月亮${astro.points.find((p) => p.id === 'moon')?.sign ?? ''}`,
     mingBranch && `即时七政命宫${mingBranch}宫（命主${qz?.mingZhu ?? ''}）`,
   ].filter(Boolean);
-  return extractDigest({ basis, summary: parts.join('；') || undefined }, rules.instant);
+  const normalizedBasis = basis?.localDateTime ? { ...basis, localDateTime: basis.localDateTime.replace('T', ' ') } : basis;
+  return extractDigest({ basis: normalizedBasis, summary: parts.join('；') || undefined }, rules.instant);
 }
 
 export function digestMaya(rec: DigestRecord): string[] {

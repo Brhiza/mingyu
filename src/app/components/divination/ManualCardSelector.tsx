@@ -75,7 +75,7 @@ export function ManualCardSelector({ drawn, spread, deck, strategy, roundSize, r
           ? new Set(drawn.filter((_, slot) => slot !== index).map(({ id }) => id))
           : undefined;
         const available = deck.filter(({ id }) => !exclude?.has(id));
-        return <div key={index} className={`workspace-ui-form-row${strategy.supportsReversal ? ' is-two-column' : ''}`}>
+        return <div key={index} className={strategy.supportsReversal ? 'grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2.5 max-[420px]:grid-cols-1' : 'workspace-ui-form-row'}>
           <LabeledSelect label={`${index + 1}. ${position}`}
             options={available.map(({ id, name }) => ({ value: String(id), label: `${id}. ${name}` }))}
             value={String(item.id)}

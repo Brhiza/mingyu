@@ -229,7 +229,8 @@ test('the 1990 summer solstice view and prompt use the same fixed Beijing time',
   view();
   const result = await renderedResult.promise as { prompt: { text: string } };
   const term = '北京时间 1990-06-21 23:32:46';
-  assert.ok(result.prompt.text.split('\n').some((line) => line.includes('夏至') && line.includes(term)));
+  assert.ok(result.prompt.text.includes('北京时间'));
+  assert.ok(result.prompt.text.split('\n').some((line) => line.includes('夏至') && line.includes('1990-06-21 23:32:46')));
   assert.ok(hasText(view(), term));
 });
 

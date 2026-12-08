@@ -14,11 +14,11 @@ export function BoardShell({ ariaLabel, className, children }: BoardShellProps) 
   return (
     <section
       className={cn(
-        'wb-shell flex flex-col gap-[14px] rounded-lg border border-border bg-(--surface-elevated) p-4 shadow-(--shadow-card)',
-        'max-[1024px]:w-full max-[1024px]:min-w-0 max-[1024px]:max-w-full',
-        'max-[680px]:gap-2 max-[680px]:rounded-none max-[680px]:border-0 max-[680px]:border-b',
-        'max-[680px]:bg-transparent max-[680px]:px-0 max-[680px]:pt-2 max-[680px]:pb-3 max-[680px]:shadow-none',
-        'max-[680px]:last:border-b-0 max-[680px]:last:pb-1',
+        'wb-shell flex flex-col gap-3 rounded-2xl border border-border bg-(--surface-elevated) p-4 sm:p-5 [box-shadow:var(--surface-highlight-inset),var(--shadow-card)]',
+        'max-[1023px]:w-full max-[1023px]:min-w-0 max-[1023px]:max-w-full',
+        'max-[679px]:gap-1.5 max-[679px]:rounded-none max-[679px]:border-0 max-[679px]:border-b',
+        'max-[679px]:bg-transparent max-[679px]:px-0 max-[679px]:pt-1 max-[679px]:pb-2 max-[679px]:shadow-none',
+        'max-[679px]:last:border-b-0 max-[679px]:last:pb-1',
         className,
       )}
       aria-label={ariaLabel}
@@ -43,36 +43,56 @@ export function BoardHeader({
   title,
   subtitle,
   badges,
+  action,
 }: {
   title: string;
   subtitle?: string;
   badges?: readonly BoardBadgeItem[];
+  action?: React.ReactNode;
 }) {
   const visibleBadges = badges?.filter((b) => Boolean(b.text)) ?? [];
+  const badgeRow = visibleBadges.length > 0 && (
+    <TagList
+      className="wb-badges"
+      tagClassName={cn(
+        'wb-badge rounded-none border-0 bg-transparent p-0 text-[0.8125rem]/[1.45]',
+        'max-[679px]:p-0 max-[679px]:text-[0.68rem]',
+      )}
+      tags={visibleBadges.map(({ text, tone = 'neutral' }, index) => ({
+        key: `${text}-${index}`,
+        text,
+        className: cn(`wb-badge-${tone}`, tone !== 'neutral' && 'font-bold'),
+      }))}
+    />
+  );
+  if (action) {
+    return (
+      <div className={cn(
+        'wb-header flex flex-col gap-1.5 border-b border-[color-mix(in_srgb,var(--border-soft)_75%,transparent)] pb-2',
+        'max-[679px]:gap-1 max-[679px]:pb-1.5',
+      )}>
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="wb-header-main flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+            <h3 className="wb-title max-[679px]:text-[1.02rem]/[1.3]">{title}</h3>
+            {subtitle && <p className="wb-subtitle m-0">{subtitle}</p>}
+          </div>
+          <div className="shrink-0">{action}</div>
+        </div>
+        {badgeRow}
+      </div>
+    );
+  }
   return (
     <div className={cn(
-      'wb-header flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b border-border pb-[10px]',
-      'max-[1024px]:min-w-0 max-[1024px]:max-w-full max-[1024px]:flex-col max-[1024px]:items-stretch max-[1024px]:gap-1.5',
-      'max-[680px]:gap-1 max-[680px]:pb-1.5',
+      'wb-header flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1.5 border-b border-[color-mix(in_srgb,var(--border-soft)_75%,transparent)] pb-2',
+      'max-[1023px]:min-w-0 max-[1023px]:max-w-full max-[1023px]:flex-col max-[1023px]:items-stretch max-[1023px]:gap-1.5',
+      'max-[679px]:gap-1 max-[679px]:pb-1.5',
     )}>
-      <div className="wb-header-main flex min-w-0 flex-col gap-0.5">
-        <h3 className="wb-title max-[680px]:text-[1.02rem]/[1.3]">{title}</h3>
+      <div className="wb-header-main flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+        <h3 className="wb-title max-[679px]:text-[1.02rem]/[1.3]">{title}</h3>
         {subtitle && <p className="wb-subtitle m-0">{subtitle}</p>}
       </div>
-      {visibleBadges.length > 0 && (
-        <TagList
-          className="wb-badges"
-          tagClassName={cn(
-            'wb-badge rounded-none border-0 bg-transparent p-0 text-[0.8125rem]/[1.45]',
-            'max-[680px]:px-1.5 max-[680px]:py-px max-[680px]:text-[0.68rem]',
-          )}
-          tags={visibleBadges.map(({ text, tone = 'neutral' }, index) => ({
-            key: `${text}-${index}`,
-            text,
-            className: cn(`wb-badge-${tone}`, tone !== 'neutral' && 'font-bold'),
-          }))}
-        />
-      )}
+      {badgeRow}
     </div>
   );
 }
@@ -98,9 +118,29 @@ export function BoardMetaGrid({ items }: { items: BoardFacts }) {
   const paired = wide ? runs.length > 0 && runs.every((length) => length === 2 || length === 4) : entries.length === 2;
   const layout = entries.length === 1 ? 'is-single' : !wide && entries.length === 4 ? 'is-quad' : paired && 'is-pair';
 
+  const spanClasses: Array<string | undefined> = [];
+  for (let i = 0; i < entries.length; ) {
+    if (entries[i]!.isWide) {
+      spanClasses[i] = 'is-wide';
+      i += 1;
+      continue;
+    }
+    let j = i;
+    while (j < entries.length && !entries[j]!.isWide) j += 1;
+    const len = j - i;
+    const mod3 = len % 3;
+    const endSpan = [
+      mod3 === 1 ? 'wb-meta-span-3' : mod3 === 2 ? 'wb-meta-span-2' : undefined,
+      len % 2 === 1 ? 'wb-meta-span-odd' : undefined,
+    ].filter(Boolean).join(' ') || undefined;
+    for (let k = i; k < j - 1; k += 1) spanClasses[k] = undefined;
+    spanClasses[j - 1] = endSpan;
+    i = j;
+  }
+
   return (
     <KvGrid
-      className={cn('wb-meta-grid m-0 grid items-stretch max-[680px]:items-start in-[.wb-info-modal-body]:items-start', layout)}
+      className={cn('wb-meta-grid m-0 grid items-stretch max-[679px]:items-start in-[.wb-info-modal-body]:items-start', layout)}
       rowClassName={cn(
         'wb-meta-item min-w-0 bg-[color-mix(in_srgb,var(--surface-soft)_72%,transparent)]',
         'in-[.wb-info-modal-body]:bg-muted',
@@ -110,7 +150,7 @@ export function BoardMetaGrid({ items }: { items: BoardFacts }) {
         'wb-meta-value m-0 tabular-nums wrap-break-word text-popover-foreground',
         'in-[.wb-info-modal-body]:wrap-anywhere',
       )}
-      facts={entries.map(({ label, value, isWide }) => ({ label, value, className: isWide ? 'is-wide' : undefined }))}
+      facts={entries.map(({ label, value }, index) => ({ label, value, className: spanClasses[index] }))}
     />
   );
 }
@@ -132,14 +172,14 @@ export function BoardMiniCardGrid<T>({ items, describe, title }: {
   if (title !== undefined && !items.length) return null;
   const grid = (
     <div className={cn(
-      'al-hours-grid grid grid-cols-3 gap-2 max-[761px]:grid-cols-2 max-[481px]:grid-cols-1',
+      'al-hours-grid grid grid-cols-[repeat(auto-fit,minmax(min(100%,164px),1fr))] gap-2 max-[679px]:gap-1.5',
       'in-[.wb-info-modal-body]:grid-cols-2 max-[680px]:in-[.wb-info-modal-body]:grid-cols-1',
     )}>
       {items.map((item, idx) => {
         const { title, tone, badge, range, note, compact } = describe(item, idx);
         return (
           <div key={idx} className={cn(
-            'al-hour-card flex min-w-0 flex-col gap-[3px] rounded-md border bg-muted px-2.5 py-2',
+            'al-hour-card flex min-w-0 flex-col gap-[3px] rounded-md border bg-muted px-2.5 py-2 max-[679px]:px-2 max-[679px]:py-1.5',
             'in-[.wb-info-modal-body]:rounded-[10px] in-[.wb-info-modal-body]:px-3 in-[.wb-info-modal-body]:py-2.5',
             tone && `is-${tone}`,
             tone === 'good' && 'in-[.wb-info-modal-body]:border-l-[3px] in-[.wb-info-modal-body]:border-l-[#2b7a53]',

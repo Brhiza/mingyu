@@ -12,6 +12,7 @@ export type AiConfig = { baseUrl: string; apiKey?: string; builtinToken?: string
 export const BUILTIN_AI_BASE_URL = 'builtin://site';
 export const BUILTIN_CHAT_REQUEST_BYTES = 1024 * 1024;
 export const BUILTIN_CHAT_MAX_RAW_MESSAGES = 128;
+const BUILTIN_CONNECT_TIMEOUT_MS = 85_000;
 const MAX_BUILTIN_MESSAGES = 32;
 export class BuiltinChatSizeError extends DomainError {
   constructor(message: string) {
@@ -153,7 +154,15 @@ export async function streamChat(
     body.messages = fitBuiltinChatMessages(outbound, BUILTIN_CHAT_REQUEST_BYTES - envelopeBytes);
   }
   const init = completionRequest(body, config.apiKey, builtin, config.builtinToken);
-  const { toolCalls: _, reasoning_content: _nativeReasoning, ...result } = await decodeCompletion(requestUrl, init, { onText, onReasoning }, signal, fetcher, false);
+  const { toolCalls: _, reasoning_content: _nativeReasoning, ...result } = await decodeCompletion(
+    requestUrl,
+    init,
+    { onText, onReasoning },
+    signal,
+    fetcher,
+    false,
+    builtin ? BUILTIN_CONNECT_TIMEOUT_MS : undefined,
+  );
   return result;
 }
 

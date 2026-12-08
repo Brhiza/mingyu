@@ -1,4 +1,5 @@
 import { methodLabels, type Method } from '../../method-meta';
+import { cosineSimilarity, getSemanticEmbedder } from '../../router-model/runtime-hook';
 import type { CompatibilityRecord, DivinationRecord } from '../../web/workspace/cases-store';
 import type { AgentChatSession } from '../../web/web-agent';
 import { CUSTOM_ORACLE_LABEL } from '../workspace-catalog';
@@ -17,8 +18,14 @@ export function filterHistoryItems(
 ): UnifiedHistoryItem[] {
   const query = keyword.trim().toLowerCase();
   const items: UnifiedHistoryItem[] = [];
+  const semanticCandidates: Array<{ item: UnifiedHistoryItem; text: string }> = [];
   function add(item: UnifiedHistoryItem, searchableLabel: string) {
-    if (!query || `${searchableLabel} ${item.title} ${item.subtitle ?? ''}`.toLowerCase().includes(query)) items.push(item);
+    const fullText = `${searchableLabel} ${item.title} ${item.subtitle ?? ''}`;
+    if (!query || fullText.toLowerCase().includes(query)) {
+      items.push(item);
+    } else if (query.length >= 2) {
+      semanticCandidates.push({ item, text: `${item.title} ${item.subtitle ?? ''}`.trim() });
+    }
   }
   for (const rawDiv of divinations) {
     const { id, updatedAt, method, methodLabel, result } = rawDiv;
@@ -57,5 +64,18 @@ export function filterHistoryItems(
       add({ id, updatedAt, kind: 'chat', badgeText: '对话', title: rawChat.title?.trim() || 'AI 对话', subtitle, rawChat }, '对话');
     }
   }
-  return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const sorted = items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  if (query.length >= 2 && semanticCandidates.length > 0) {
+    const embed = getSemanticEmbedder();
+    if (embed) {
+      const qVec = embed(keyword.trim());
+      const scored = semanticCandidates
+        .map((cand) => ({ item: cand.item, score: cosineSimilarity(qVec, embed(cand.text)) }))
+        .filter((entry) => entry.score >= 0.5)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 25);
+      for (const entry of scored) sorted.push(entry.item);
+    }
+  }
+  return sorted;
 }

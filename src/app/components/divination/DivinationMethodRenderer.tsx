@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { WorkspaceSkeleton } from '../WorkspaceSkeleton';
 import type { useInteractiveLiuyaoParts } from './ManualCastStudio';
 import type { generateRandomSanshanCast, SanshanShengbeiStudioProps } from './SanshanShengbeiStudio';
 
@@ -38,8 +39,10 @@ export const SanshanShengbeiStudio = React.lazy(async () => {
 });
 
 export function DivinationStudioFallback({ question }: { question?: string }) {
-  return <div role="status" className="px-4 py-3 text-sm text-muted-foreground">
-    正在加载占卜工作台…
-    {question && <p>{question}</p>}
-  </div>;
+  return (
+    <>
+      {question ? <span className="sr-only">{question}</span> : null}
+      <WorkspaceSkeleton variant="studio" className="mx-auto w-full max-w-[860px]" />
+    </>
+  );
 }

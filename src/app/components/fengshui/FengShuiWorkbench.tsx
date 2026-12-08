@@ -205,13 +205,13 @@ export default function FengShuiWorkbench({ personalCases, onExecuteDivination, 
           </Button> : null}
         </div>
         <Button type="button" variant="ghost" size="xs" onClick={openFloorPlan}>
-          <Compass className="size-3.5" /> 户型图叠罗盘
+          <Compass className="size-3.5" /> 户型图 / 手绘体检
         </Button>
       </div>
     </div>}
     <Dialog open={floorPlanModalOpen} onOpenChange={setFloorPlanModalOpen}>
-      <DialogContent className="max-h-[88dvh] max-w-210" aria-label="户型图叠罗盘">
-        <DialogHeader><DialogTitle>户型图叠罗盘</DialogTitle></DialogHeader>
+      <DialogContent className="min-h-[420px] max-h-[90dvh] max-w-210" aria-label="户型图与手绘体检">
+        <DialogHeader><DialogTitle>户型图 / 手绘体检</DialogTitle></DialogHeader>
         <DialogBody>
           {floorPlanModalOpen ? <FloorPlanOverlayTab key={activeProfile.id} profile={activeProfile} snapshot={snapshot}
             onUpdateProfile={(updater) => updateActiveProfile(updater, activeProfile.id)} /> : null}

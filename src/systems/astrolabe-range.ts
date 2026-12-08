@@ -2,6 +2,7 @@ import { resolveFortuneTimingMode, type FortuneTimingMode, type FortuneTimingOpt
 import { mergeRangeMetrics, type RangeMetric } from '../core/range-client';
 import { parsePromptBlocks, renderPromptBlocks } from '../prompt/prompt-blocks';
 import { dedupeRangeBlockHeader, pushSecondBranch, validateRangeSpan } from './shared/range-scanner';
+import { formatPromptInstant } from './shared/fixed-offset-time';
 import { normalizeLongitude, zodiacSignIndex } from './astronomy/circle-math';
 import type { z } from 'zod';
 import type { astrolabeRangeInput } from '../schemas/index';
@@ -230,7 +231,8 @@ function formatAstrolabeRangeMetricLine(key: string, v: AstrolabeRangeMetric): s
 
 export function renderAstrolabeRange(data: AstrolabeRangeData, question: string, options?: Input['prompt'], referenceTime?: string, timingMode?: FortuneTimingMode) {
   const page = data.range.complete ? '已覆盖整个区间。' : `本页第 ${data.range.startIndex} 至 ${data.range.endIndex - 1} 秒。${data.range.nextCursor === null ? '没有下一页。' : `下一页游标：${data.range.nextCursor}；本页不能代表整个区间。`}`;
-  const header = `【西洋星盘出生范围】\nUTC ${data.range.startUtc} 至 ${data.range.endUtc}（不含终点），共 ${data.range.totalSeconds} 秒；${page}\n${data.limitation}`;
+  const span = `${formatPromptInstant(data.range.startUtc, { timezone: data.input.birth.timezone, timeZoneId: data.input.birth.timeZoneId })} 至 ${formatPromptInstant(data.range.endUtc, { timezone: data.input.birth.timezone, timeZoneId: data.input.birth.timeZoneId })}`;
+  const header = `【西洋星盘出生范围】\n${span}（不含终点），共 ${data.range.totalSeconds} 秒；${page}\n${data.limitation}`;
   const chosen = options ?? data.input.prompt;
   const classics = formatAstrolabeClassics(chosen?.includeClassics);
   const branchOptions = chosen?.includeClassics ? { ...chosen, includeClassics: false } : chosen;

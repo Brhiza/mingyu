@@ -184,6 +184,7 @@ function render(data: Data, question: string, options?: Input['prompt']) {
           schools: options?.schools,
           scopeNote: '当运坐向与煞气焦点宫',
           isSubstitutePlate: data.charts.some((c) => c.mode === '替卦'),
+          includeZangshu: true,
         }),
         '典籍片段',
         { showEmptyNote: true },
@@ -197,14 +198,13 @@ function render(data: Data, question: string, options?: Input['prompt']) {
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     data.flow
       ? `【流年流月${data.flow.day ? '流日' : ''}${data.flow.hour ? '流时' : ''}】\n年${data.flow.year.year}，中宫${data.flow.year.centerStar}${data.flow.month ? `；${data.flow.month.rule} 月支${data.flow.month.monthBranch}，中宫${data.flow.month.centerStar}` : '；年星以所指定立春节气年计算。'}${data.flow.day ? `；流日${data.flow.day.direction}，中宫${data.flow.day.centerStar}` : ''}${data.flow.hour ? `；流时（${data.flow.hour.date.hour}时）${data.flow.hour.direction}，中宫${data.flow.hour.centerStar}${data.input.hourDunMode === 'nearest-jiazi' ? `；${data.flow.hour.rule}` : ''}` : ''}`
-      : '【流年流月】\n未指定流年或日期，不附加流年飞星。',
+      : '',
     `【候选盘】\n${charts.join('\n\n')}`,
     patternEvidence.length ? `【格局证据】\n${patternEvidence.join('\n')}` : '',
     `【方位格局与理气制衡关系】\n${buildXuankongPatternRelations(data, flowYun)}`,
     formatSchoolAlgorithmSection(evaluateXuankongSchoolAlgorithms(data, options?.schools)),
     schools,
     classics,
-    `【限制与任务】\n${data.limitation} 如存在多个运期或坐山，应逐盘比较，不能把某一候选当作已经确定。`,
     `【问题】\n${question}`].filter(Boolean).join('\n\n');
   return { text };
 }

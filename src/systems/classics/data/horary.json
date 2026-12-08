@@ -1,4 +1,138 @@
 [
-  {"book":"基督教占星学（Christian Astrology）","chapter":"卷二·问事起盘先决与审盘警示","title":"上升早晚、土星七宫、月亮空亡与合根性","textType":"paraphrase","edition":"William Lilly《Christian Astrology》(1647) 规则概要释义（非原文）","quote":"上升不足三度为时尚早、过二十七度则局势已定；土星居一或七宫须慎防偏颇或障碍；月亮出座前不与任何古典行星成正相位则为虚空。","explanation":"古典卜卦在断吉凶前，先查上升度数、土星落位、燃烧之路、行星时合根性与月亮是否空亡，避免强断未熟之局。","condition":"古典卜卦占星起盘审盘警示（Strictures）与月亮状态核对"},
-  {"book":"基督教占星学（Christian Astrology）","chapter":"卷二·成事机制与互容接纳","title":"入相、光线传递与庙旺互容","textType":"paraphrase","edition":"William Lilly《Christian Astrology》(1647) 规则概要释义（非原文）","quote":"两征象星正行入相、或经快星光线传递与慢星光线收集而成局；若兼得庙旺互容，则即便阻滞亦能彼此成全。","explanation":"成事核心在入相（Applying）而非已过之出相（Separating），接纳与互容决定双方意愿与实质助力。","condition":"问卜者与事体主入出相、光线传递与互容核对"}
+  {
+    "book": "基督教占星学（Christian Astrology）",
+    "chapter": "卷二·问事起盘先决与审盘警示",
+    "title": "上升早晚、土星七宫、月亮空亡与合根性",
+    "textType": "paraphrase",
+    "edition": "William Lilly《Christian Astrology》(1647) 卷二审盘警示规则概要释义（非原文）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "William Lilly《Christian Astrology》(1647) 卷二审盘警示规则概要释义（非原文）",
+      "note": "概括 1647 原版 pp.121-129 审盘警示条款，非逐字原文。"
+    },
+    "school": "William Lilly 古典卜卦派",
+    "quote": "上升不足三度为时尚早、过二十七度则局势已定；土星居一或七宫须慎防偏颇或障碍；月亮出座前不与任何古典行星成正相位则为虚空。",
+    "explanation": "古典卜卦在断吉凶前，先查上升度数、土星落位、燃烧之路、行星时合根性与月亮是否空亡，避免强断未熟之局。",
+    "condition": "古典卜卦占星起盘审盘警示（Strictures）与月亮状态核对",
+    "counterCondition": "现代实务卜卦派（如 John Frawley）将上述警示视为事态现状的客观描述而非禁断令，且核心征象星强入相时优先于一般警示。"
+  },
+  {
+    "book": "基督教占星学（Christian Astrology）",
+    "chapter": "卷二·成事机制与互容接纳",
+    "title": "入相、光线传递与庙旺互容",
+    "textType": "paraphrase",
+    "edition": "William Lilly《Christian Astrology》(1647) 卷二成事机制概要释义（非原文）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "William Lilly《Christian Astrology》(1647) 卷二成事机制概要释义（非原文）",
+      "note": "概括入相、传光、收光与互容接纳规则，非逐字原文。"
+    },
+    "school": "William Lilly 古典卜卦派 / 现代实务卜卦派",
+    "quote": "两征象星正行入相、或经快星光线传递与慢星光线收集而成局；若兼得庙旺互容，则即便阻滞亦能彼此成全。",
+    "explanation": "成事核心在入相（Applying）而非已过之出相（Separating），接纳与互容决定双方意愿与实质助力。",
+    "condition": "问卜者与事体主星成相、传光或互容接纳分析",
+    "counterCondition": "无任何入庙或曜升接纳的刑冲入相，往往对应强扭成事后生悔或难以持久。"
+  },
+  {
+    "book": "基督教占星学（Christian Astrology）",
+    "chapter": "卷二·上升早晚（<3° / >27°）",
+    "title": "上升早晚度数的两派裁决",
+    "textType": "paraphrase",
+    "edition": "William Lilly《Christian Astrology》(1647) Book II p.121 与现代复兴派对照提要（非原文）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "William Lilly《Christian Astrology》(1647) Book II p.121 与现代复兴派对照提要（非原文）",
+      "note": "对比 Lilly 警示论与 Frawley 描述论边界。"
+    },
+    "school": "William Lilly 古典卜卦派 / 现代实务卜卦派",
+    "quote": "上升不足三度主问卜事项仍在酝酿未定型，超过二十七度主事情大势已定、问卜人已另有打算或时机已过；惟须防与事件本身正处于起步或收尾阶段混淆。",
+    "explanation": "工程上应将早晚上升标为状态提示而非硬性拒断，结合征象星入出相确认是「未熟」还是「已定」。",
+    "condition": "盘面命中上升不足 3° 或超过 27°",
+    "counterCondition": "若所问事项恰对应「刚起念/刚开局」或「临近截止/尾声」，早晚上升正映照现实节奏，不应因警示拒断。"
+  },
+  {
+    "book": "基督教占星学（Christian Astrology）",
+    "chapter": "卷二·土星一七宫与燃烧之路",
+    "title": "土星守一七与燃烧之路警示",
+    "textType": "paraphrase",
+    "edition": "William Lilly《Christian Astrology》(1647) Book II pp.121-123 规则提要（非原文）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "William Lilly《Christian Astrology》(1647) Book II pp.121-123 规则提要（非原文）",
+      "note": "概括土星落一/七宫及天秤15°至天蝎15°燃烧之路释义。"
+    },
+    "school": "William Lilly 古典卜卦派",
+    "quote": "土星居第一宫多主问卜者处境沉重或事态受阻；土星居第七宫古典视为占星师判断易失误或对方难配合；月亮或上升落天秤十五度至天蝎十五度（燃烧之路）主情绪焦虑动荡。",
+    "explanation": "用以识别盘面内隐含的现实压抑、对方阻力与情绪失真风险。",
+    "condition": "土星落第1/7宫或月亮/上升落燃烧之路（15°天秤–15°天蝎）",
+    "counterCondition": "若土星本身即为一宫主或七宫主（如摩羯/水瓶上升或所问事宫），不可将其当作外加恶意凶警示，而应按本职征象星旺衰论断。"
+  },
+  {
+    "book": "基督教占星学（Christian Astrology）",
+    "chapter": "卷二·月亮空亡与例外星座",
+    "title": "月亮空亡及金牛巨蟹射手双鱼减免",
+    "textType": "paraphrase",
+    "edition": "William Lilly《Christian Astrology》(1647) Book II p.122 月亮空亡法则提要（非原文）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "William Lilly《Christian Astrology》(1647) Book II p.122 月亮空亡法则提要（非原文）",
+      "note": "概括月亮空亡判断与四个例外星座（金牛/巨蟹/射手/双鱼）边界。"
+    },
+    "school": "William Lilly 古典卜卦派 / 现代实务卜卦派",
+    "quote": "月亮离开当前星座前若不再与古典行星形成正相位为空亡，常主难有新进展；但 Lilly 指出月亮居金牛、巨蟹、射手、双鱼时仍能一定程度成事，且主征象星强力入相优先于月亮空亡。",
+    "explanation": "防止引擎见到月亮空亡即粗暴断定「绝对不成」，须核查月亮所在星座及一宫主与事体主本身是否已精准入相。",
+    "condition": "月亮处于空亡（Void of Course）状态",
+    "counterCondition": "现代复兴派（Frawley）对四星座豁免持保留态度，但更强调核对月亮是否已进入下一星的容许度并获接纳。"
+  },
+  {
+    "book": "基督教占星学（Christian Astrology）",
+    "chapter": "卷二·太阳近距（日核/灼伤/日光下）",
+    "title": "Cazimi、Combust 与日光掩蔽界限",
+    "textType": "paraphrase",
+    "edition": "William Lilly《Christian Astrology》(1647) 与 John Frawley 灼伤跨星座口径对照提要（非原文）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "William Lilly《Christian Astrology》(1647) 与 John Frawley 灼伤跨星座口径对照提要（非原文）",
+      "note": "概括日核（0°17′）、灼伤（8°30′）与日光下（17°）规则。"
+    },
+    "school": "William Lilly 古典卜卦派 / 现代实务卜卦派",
+    "quote": "行星距太阳 17 分（0°17′）内为日核（Cazimi），极受宠护加力；8°30′ 内为灼伤（Combust），主盲目受制或被隐匿削弱；17° 内为日光下（Under Sunbeams），力量折减。",
+    "explanation": "灼伤提示征象星失明、被权威或情绪淹没；跨星座时是否构成严格灼伤，传统与现代派略有宽严之分。",
+    "condition": "盘面古典行星出现日核、灼伤或日光掩蔽状态",
+    "counterCondition": "现代实务派强调灼伤须与太阳同星座，且在感情占中若对方星受太阳灼伤而互容，常象意倾心依附而非纯粹毁损。"
+  },
+  {
+    "book": "基督教占星学（Christian Astrology）",
+    "chapter": "卷二·阻挠成事四法",
+    "title": "禁止（Prohibition）与挫败（Frustration）",
+    "textType": "paraphrase",
+    "edition": "William Lilly《Christian Astrology》(1647) Book II 阻挠成事法则编者提要（非原文）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "William Lilly《Christian Astrology》(1647) Book II 阻挠成事法则编者提要（非原文）",
+      "note": "概括禁止、挫败、折返（Refranation）与闪避成事阻断机制。"
+    },
+    "school": "William Lilly 古典卜卦派",
+    "quote": "两征象星看似即将入相成事，若中途被第三颗行星抢先成相截断为「禁止（Prohibition）」，或其中一星在成相前逆行停驻为「折返（Refranation）」，则主临门生变。",
+    "explanation": "用于解释「条件看似齐全却突然被第三方截胡或一方中途退缩」的卜卦高频反转结构。",
+    "condition": "入相扫描检出拦截星（prohibited / frustrated / refranation）或换座前未能成相",
+    "counterCondition": "若拦截星本身恰好充当「光线传递（Translation）」载体且与两端有良好接纳，则非阻挠反成媒合契机。"
+  },
+  {
+    "book": "基督教占星学（Christian Astrology）",
+    "chapter": "卷二·转宫法（Derived Houses）",
+    "title": "第三方关系转宫与限层原则",
+    "textType": "paraphrase",
+    "edition": "William Lilly《Christian Astrology》(1647) 卷二转宫规则及现代限层实践提要（非原文）",
+    "provenance": {
+      "status": "editorial",
+      "edition": "William Lilly《Christian Astrology》(1647) 卷二转宫规则及现代限层实践提要（非原文）",
+      "note": "概括转宫取象规则及避免无限嵌套边界。"
+    },
+    "school": "William Lilly 古典卜卦派 / 现代实务卜卦派",
+    "quote": "涉及明确第三方从属关系时依转宫顺数起算（如伴侣之财为七宫之二宫即第八宫，友之伴侣为十一宫之七宫即第五宫）；宜先立直接宫位与自然征象星，转宫通常不越两层。",
+    "explanation": "保证多方关系问事取象精确，防止过度套娃转宫导致事体主星失焦。",
+    "condition": "卜卦涉及第三方或复合宫位事体归属",
+    "counterCondition": "无明确从属链条的直问事项应直接取本命自然宫位，不可滥用转宫。"
+  }
 ]

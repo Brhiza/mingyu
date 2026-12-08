@@ -3,6 +3,7 @@ import type { PlanetaryReturnResult } from '../../../../systems/human-design/cyc
 import { CENTERS_META, CHANNELS, type CenterId } from '../../../../systems/human-design/constants';
 import type { MethodData } from '../shared/method-types';
 import { TermChipsBar } from '../shared/BoardPrimitives';
+import { BoardDensityToggle, useBoardDensity } from '../shared/board-density';
 import { BoardBadge, BoardHeader, BoardMetaGrid, BoardShell } from '../shared/BoardShell';
 import { asNumber, asRecord, asString, formatPersonalBoardTitle, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
 import { AstroPanel, AstroSection, AstroTable, PANEL } from './AstroLayout';
@@ -216,7 +217,9 @@ function ReturnsCard({ returns }: { returns: HumanDesignData['lifeReturns'] }) {
   </AstroPanel>;
 }
 
-function CompositeCard({ composite, chart }: { composite: NonNullable<HumanDesignData['composite']>; chart: HumanDesignData }) {
+function CompositeCard({ composite, chart, simple }: {
+  composite: NonNullable<HumanDesignData['composite']>; chart: HumanDesignData; simple: boolean;
+}) {
   const partner = composite.person2;
   const channels = composite.channels;
   const p1 = asString(composite.person1Name) ?? '命主一';
@@ -232,7 +235,7 @@ function CompositeCard({ composite, chart }: { composite: NonNullable<HumanDesig
   ].filter(Boolean).join(' · ');
   const centers = (value: unknown) => strings(value).map((id) => CENTER_SHORT_ZH[id as CenterId] ?? id).join('、') || '无';
   return <>
-    <BoardHeader title="人类图双人合图" subtitle={`${p1} × ${p2}`} badges={[
+    <BoardHeader title="人类图双人合图" subtitle={`${p1} × ${p2}`} action={<BoardDensityToggle />} badges={[
       { text: asString(composite.centerRatioLabelZh) ?? asString(composite.centerRatio) ?? '', tone: 'accent' },
       { text: `电磁 ${groups[0][1].length} · 伴侣 ${groups[1][1].length}`, tone: 'good' },
       { text: `主导 ${groups[2][1].length} · 妥协 ${groups[3][1].length}` },
@@ -241,11 +244,13 @@ function CompositeCard({ composite, chart }: { composite: NonNullable<HumanDesig
       [p1, summary(chart)], [p2, summary(partner)],
       ['合图新点亮中心', centers(composite.newlyDefinedCenters)], ['共同开放中心', centers(composite.combinedOpenCenters)],
     ]} />
-    <BoardMetaGrid items={groups.map(([label, items]) => [`${label}（${items.length}）`, formatChannels(items)])} />
+    {!simple && <BoardMetaGrid items={groups.map(([label, items]) => [`${label}（${items.length}）`, formatChannels(items)])} />}
   </>;
 }
 
 export function HumanDesignBoard({ method, data, result, personName }: BoardComponentProps) {
+  const [density] = useBoardDensity();
+  const simple = density === 'simple';
   const chart = readTypedAstroBoardData<'human-design'>({ method, data, result });
   const type = chart?.type;
   if (!chart || !type || !Array.isArray(chart.personality) || !Array.isArray(chart.design)) return null;
@@ -258,9 +263,9 @@ export function HumanDesignBoard({ method, data, result, personName }: BoardComp
   const rollbackDays = asNumber(chart.basis?.rollbackDays);
   const typeName = asString(type.nameZh) ?? '';
 
-  return <BoardShell className="human-design-board-shell" ariaLabel="人类图身体图">
-    {composite && <CompositeCard composite={composite} chart={chart} />}
+  const personalShell = <BoardShell className="human-design-board-shell" ariaLabel="人类图身体图">
     <BoardHeader title={composite ? `${asString(composite.person1Name) ?? '命主一'} 个人人类图` : formatPersonalBoardTitle('人类图 BodyGraph', personName, '人类图')}
+      action={composite ? undefined : <BoardDensityToggle />}
       badges={[
         { text: typeName, tone: 'accent' },
         { text: [asString(profile?.code), asString(profile?.nameZh)].filter(Boolean).join(' '), tone: 'good' },
@@ -270,11 +275,13 @@ export function HumanDesignBoard({ method, data, result, personName }: BoardComp
       ['人生策略', stripEnParens(asString(type.strategyZh) ?? '—')],
       ['内在权威', stripEnParens(asString(chart.authority?.nameZh) ?? '—')],
       ['轮回交叉', stripEnParens(asString(chart.incarnationCross?.summary) ?? '—')],
-      ['变量箭头', asString(chart.variables?.code) ?? '—'],
-      ['正念 / 非我', `${stripEnParens(asString(type.signatureZh) ?? '')} / ${stripEnParens(asString(type.notSelfZh) ?? '')}`],
-      ['设计回溯', rollbackDays === undefined ? '—' : `-${rollbackDays} 天（太阳 -88°）`],
+      ...(!simple ? [
+        ['变量箭头', asString(chart.variables?.code) ?? '—'] as [string, string],
+        ['正念 / 非我', `${stripEnParens(asString(type.signatureZh) ?? '')} / ${stripEnParens(asString(type.notSelfZh) ?? '')}`] as [string, string],
+        ['设计回溯', rollbackDays === undefined ? '—' : `-${rollbackDays} 天（太阳 -88°）`] as [string, string],
+      ] : []),
     ]} />
-    <TermChipsBar items={[stripEnParens(typeName), '内在权威', '人生角色', '能量中心']} category="人类图与玛雅" />
+    {!simple && <TermChipsBar items={[stripEnParens(typeName), '内在权威', '人生角色', '能量中心']} category="人类图与玛雅" />}
     <div className="hd-body-grid grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,1fr)] items-start gap-2 max-sm:grid-cols-2">
       <PlanetColumn title="设计（红 · 潜意识）" items={chart.design} side="design" />
       <BodyGraph chart={chart} />
@@ -289,7 +296,15 @@ export function HumanDesignBoard({ method, data, result, personName }: BoardComp
           tags={hanging.map((gate) => ({ text: `${asNumber(gate.gate) ?? asString(gate.gate)} ${asString(gate.nameZh) ?? ''}` }))} />
       </details>}
     </AstroPanel>
-    {transit && <TransitCard transit={transit} />}
-    {returns && <ReturnsCard returns={returns} />}
+    {!simple && transit && <TransitCard transit={transit} />}
+    {!simple && returns && <ReturnsCard returns={returns} />}
   </BoardShell>;
+
+  if (!composite) return personalShell;
+  return <div className="synastry-board-stack grid min-w-0 gap-4 max-[679px]:gap-2">
+    <BoardShell className="human-design-composite-shell" ariaLabel="人类图双人合图">
+      <CompositeCard composite={composite} chart={chart} simple={simple} />
+    </BoardShell>
+    {personalShell}
+  </div>;
 }

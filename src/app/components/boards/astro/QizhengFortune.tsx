@@ -6,7 +6,9 @@ import { CycleStrip } from '../shared/CycleStrip';
 import { asArray, asNumber, asString } from '../shared/types';
 import type { QizhengData, QizhengPalace } from './QizhengWheel';
 
-export function QizhengFortune({ chart, twelvePalaces }: { chart: QizhengData; twelvePalaces: readonly QizhengPalace[] }) {
+export function QizhengFortune({ chart, twelvePalaces, simple = false }: {
+  chart: QizhengData; twelvePalaces: readonly QizhengPalace[]; simple?: boolean;
+}) {
   const [selection, setSelection] = useState<{ index: number; age?: number }>();
 
   const timeLords = chart.timeLords;
@@ -72,7 +74,7 @@ export function QizhengFortune({ chart, twelvePalaces }: { chart: QizhengData; t
       }) },
   ];
   return <section className="qizheng-fortune-card" aria-label={title}>
-    {rows.map(({ label, active, select, choices }, index) => <div className="qizheng-fortune-row" key={label}>
+    {(simple ? rows.slice(0, 1) : rows).map(({ label, active, select, choices }, index) => <div className="qizheng-fortune-row" key={label}>
       <div className="qizheng-fortune-row-title">{label}</div>
       <CycleStrip className="qizheng-fortune-strip" buttonClassName="qizheng-fortune-item"
         label={label} active={active} onSelect={select} layoutKey={chart} selectionKey={index === 1 ? selection : undefined}

@@ -152,7 +152,7 @@ test('晚子时反推范围可以原样进入八字、姓名分析和起名，�
   const birthRange = reverse.data.candidates[0].birthRange!;
   assert.match(birthRange.start, /^1990-06-15T23:00:00/);
   assert.deepEqual(birthRange.rules, rules);
-  assert.match(reverse.prompt.text, /用于八字、姓名分析或起名的出生范围/);
+  assert.match(reverse.prompt.text, /重排沿用 分早晚子时、零点换日/);
   const bazi = await calculate('bazi', { birthRange, question });
   assert.equal(bazi.data.unknown!.common.day, '辛亥');
 
@@ -210,7 +210,7 @@ test('9 项新增术数的中文规则与方法名在分类入口和本地助手
     ['maya', '玛雅印记'],
   ] as const) {
     assert.ok(methodIds.includes(method));
-    assert.ok(!CLASSIFIER_METHODS.includes(method));
+    assert.ok(CLASSIFIER_METHODS.includes(method));
     for (const query of [`请用${alias}看看事业走向`, `使用 ${method} 看事业`]) {
       assert.equal(recommendMethods({ query, disabledMethods: methodIds }).recommendations[0]?.method, method, query);
       assert.equal((await runLocalAgentPlan(query)).routing.recommendations[0]?.method, method, query);

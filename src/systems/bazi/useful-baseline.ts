@@ -117,6 +117,6 @@ export function buildUsefulBaseline(pillars: Pillars, strength: ReturnType<typeo
 }
 
 export function formatUsefulBaseline(value: ReturnType<typeof buildUsefulBaseline>, includeLimitation = true) {
-  const body = `${value.rule}：${value.basis}；基础有利方向${value.favorable.join('、') || '随运平衡'}，基础不利方向${value.unfavorable.join('、') || '随运避偏'}。${value.conditional.length ? `条件：${value.conditional.join('；')}。` : ''}`;
+  const body = `${value.rule}：${value.basis}；基础有利五行${value.favorable.join('、') || '随运平衡'}，基础不利五行${value.unfavorable.join('、') || '随运避偏'}。${value.conditional.length ? `条件：${value.conditional.join('；')}。` : ''}`;
   return includeLimitation ? `${body}${value.limitation}` : body;
 }

@@ -2,9 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createElement } from 'react';
+import { createElement, Fragment } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ResultMobileDock } from '../../src/app/components/shared/ResultMobileDock';
+import { MobilePromptPanel, PromptSettingRow, useIsMobileViewport } from '../../src/app/components/shared/MobilePromptPanel';
 import { PromptContextDrawer } from '../../src/app/components/shared/PromptContextDrawer';
 import { DEFAULT_SUPPLEMENTARY_VALUES } from '../../src/web/workspace/supplementary-info';
 
@@ -55,6 +56,7 @@ describe('mobile divination dock & CSS layer precedence', () => {
       '.live-divination-mobile-dock',
       '.ritual-stage-actions.is-mobile-action-dock',
       '.live-prompt-dock.is-mobile-active',
+      '.has-mobile-assistant:has(.live-prompt-dock.is-mobile-active)',
       '.workspace-main:not(.is-home):has(.workspace-divination-page) .workspace-page',
     ];
 
@@ -105,5 +107,57 @@ describe('mobile divination dock & CSS layer precedence', () => {
     assert.ok(segmentedBlock.includes('flex-nowrap'), 'mobile .workspace-ui-segmented must use flex-nowrap');
     assert.ok(segmentedBlock.includes('overflow-x-auto'), 'mobile .workspace-ui-segmented must allow horizontal overflow');
     assert.equal(segmentedBlock.includes('flex-wrap'), false, 'mobile .workspace-ui-segmented must not wrap into orphan rows');
+  });
+
+  it('MobilePromptPanel 统一移动端提示词页面正常渲染并与占卜/结果页接线完整', () => {
+    assert.equal(typeof MobilePromptPanel, 'function');
+    assert.equal(typeof PromptSettingRow, 'function');
+    assert.equal(typeof useIsMobileViewport, 'function');
+
+    const panelHtml = renderToStaticMarkup(
+      createElement(MobilePromptPanel, {
+        promptText: '测试提示词正文',
+        promptMeta: '~120 tok',
+        tier: 'standard',
+        tiers: [
+          { id: 'brief', label: '精简' },
+          { id: 'standard', label: '标准' },
+          { id: 'deep', label: '典籍' },
+        ],
+        onChangeTier: () => {},
+        question: '近期事业如何',
+        onChangeQuestion: () => {},
+        onOpenInspiration: () => {},
+        supplementary: DEFAULT_SUPPLEMENTARY_VALUES,
+        onChangeSupplementary: () => {},
+        settingRows: createElement(
+          Fragment,
+          null,
+          createElement(PromptSettingRow, { label: '问测人性别' }, '男'),
+        ),
+      }),
+    );
+
+    for (const token of ['mobile-prompt-panel', '专属提示词', '精简', '标准', '典籍', '补充背景', '问题灵感', '问测人性别', '预览提示词', '复制到常用 AI', '清空问题']) {
+      assert.ok(panelHtml.includes(token), `MobilePromptPanel HTML must include ${token}`);
+    }
+
+    const liveDockSource = readFileSync(join(process.cwd(), 'src/app/components/LivePromptAiDock.tsx'), 'utf8');
+    assert.ok(liveDockSource.includes('<MobilePromptPanel'), 'LivePromptAiDock must render MobilePromptPanel');
+    assert.equal(liveDockSource.includes('MobilePromptSheet'), false);
+
+    const resultDrawerSource = readFileSync(join(process.cwd(), 'src/app/components/result/ResultPromptDrawer.tsx'), 'utf8');
+    assert.ok(resultDrawerSource.includes('<MobilePromptPanel'), 'ResultPromptDrawer must render MobilePromptPanel');
+    assert.equal(resultDrawerSource.includes('MobilePromptSheet'), false);
+
+    const workbenchSource = readFileSync(join(process.cwd(), 'src/app/components/result/ResultWorkbench.tsx'), 'utf8');
+    assert.equal(workbenchSource.includes('MobilePromptSheet'), false);
+
+    const studioCss = readFileSync(join(process.cwd(), 'src/styles/divination-studio.css'), 'utf8');
+    assert.equal(
+      studioCss.includes('.has-mobile-assistant:has(.live-prompt-dock.is-mobile-active)'),
+      false,
+      'divination-studio.css must not keep @layer components.responsive rule overridden by utilities',
+    );
   });
 });

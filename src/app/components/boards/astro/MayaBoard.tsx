@@ -185,6 +185,15 @@ export function MayaBoard({ method, data, result, personName }: BoardComponentPr
         { text: natalCandidates?.label ?? '', tone: 'warn' },
       ]} />
     {natalCandidates && <p className="maya-comp-hint text-xs/relaxed text-muted-foreground">波符、神谕与个人流年以{natalCandidates.basis}为基准。</p>}
+    {composite && (
+      <AstroPanel heading={<>双人合盘 · {partnerName ?? '乙方'}</>} headClassName="maya-card-head" badge={<span className="board-chip is-accent">合盘 Kin {composite.compositeKin} {composite.compositeNode?.fullName}</span>}>
+        <div className="maya-comp-partner">{partnerName ?? '对方'}印记：{partnerCandidates?.basis ?? `Kin ${partnerKin ?? '—'}`} {composite.partnerFullName}</div>
+        {([[subjectName ?? '甲方', natalCandidates], [partnerName ?? '乙方', partnerCandidates]] as const).map(([label, candidates], index) => candidates && (
+          <div className="maya-comp-hint text-xs/relaxed text-muted-foreground" key={index}>{label}{candidates.label}；合盘以{candidates.basis}为基准。</div>
+        ))}
+        {(composite.relationshipHints ?? []).map((hint, index) => <div className="maya-comp-hint text-xs/relaxed text-muted-foreground" key={index}>· {hint}</div>)}
+      </AstroPanel>
+    )}
     <BoardMetaGrid items={[
       ['太阳图腾', seal?.nameZh ?? '—'],
       ['银河音调', [tone?.nameZh, tone?.powerZh].filter(Boolean).join(' · ') || '—'],
@@ -205,15 +214,6 @@ export function MayaBoard({ method, data, result, personName }: BoardComponentPr
     {oracle && <MayaOracle oracle={oracle} />}
     {affirmation && (
       <AstroSection title="共时祈祷词"><p className="whitespace-pre-line font-serif">{affirmation}</p></AstroSection>
-    )}
-    {composite && (
-      <AstroPanel heading={<>双人合盘 · {partnerName ?? '乙方'}</>} headClassName="maya-card-head" badge={<span className="board-chip is-accent">合盘 Kin {composite.compositeKin} {composite.compositeNode?.fullName}</span>}>
-        <div className="maya-comp-partner">{partnerName ?? '对方'}印记：{partnerCandidates?.basis ?? `Kin ${partnerKin ?? '—'}`} {composite.partnerFullName}</div>
-        {([[subjectName ?? '甲方', natalCandidates], [partnerName ?? '乙方', partnerCandidates]] as const).map(([label, candidates], index) => candidates && (
-          <div className="maya-comp-hint text-xs/relaxed text-muted-foreground" key={index}>{label}{candidates.label}；合盘以{candidates.basis}为基准。</div>
-        ))}
-        {(composite.relationshipHints ?? []).map((hint, index) => <div className="maya-comp-hint text-xs/relaxed text-muted-foreground" key={index}>· {hint}</div>)}
-      </AstroPanel>
     )}
   </BoardShell>;
 }

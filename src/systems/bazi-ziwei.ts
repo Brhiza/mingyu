@@ -108,10 +108,10 @@ function render(data: Data, question: string, options?: Input['prompt']) {
       });
       const timing = theme.id === 'timing' ? `；八字${value.baziLocated ? `当前${value.baziLocated.cycle ? `大运${value.baziLocated.cycle.ganZhi}` : '童限'}、流年${value.baziLocated.year.ganZhi}` : '精确起运或岁运未计算'}；紫微${value.ziweiReference ? `${value.ziweiReference.layers.decadal.name || '大限'}${value.ziweiReference.layers.decadal.heavenlyStem}${value.ziweiReference.layers.decadal.earthlyBranch}（${formatScopeMutagens(value.ziweiReference.layers.decadal.mutagenPlacements)}）、流年${value.ziweiReference.layers.yearly.heavenlyStem}${value.ziweiReference.layers.yearly.earthlyBranch}（${formatScopeMutagens(value.ziweiReference.layers.yearly.mutagenPlacements)}）` : '未指定运限参考时刻'}` : '';
       const baziLine = chosenThemes.length > 1 && theme.id !== 'overview'
-        ? `关联八字柱位：${theme.pillars.map((key) => `${labels[key]}柱`).join('、')}`
+        ? (detail === 'professional' ? `关联八字柱位：${theme.pillars.map((key) => `${labels[key]}柱`).join('、')}` : '')
         : `八字：${baziFacts}；月令司权${value.monthCommander.stem}`;
       return chosenThemes.length > 1
-        ? `【${theme.label}】${baziLine}｜紫微：${palaceFacts.join('；') || '未找到相应宫位'}${timing}。`
+        ? `【${theme.label}】${baziLine ? `${baziLine}｜` : ''}紫微：${palaceFacts.join('；') || '未找到相应宫位'}${timing}。`
         : `【${theme.label}】\n${baziLine}。\n紫微：${palaceFacts.join('；') || '未找到相应宫位'}${timing}。`;
     }).join(chosenThemes.length > 1 ? '\n' : '\n\n');
     const relevantPalaces = value.ziwei.palaces.filter((palace) => !topic || chosenThemes.some((theme) => (theme.palaces as readonly string[]).includes(palace.name) || (palace.isBodyPalace && ['overview', 'character', 'inner-world'].includes(theme.id))));
@@ -143,11 +143,11 @@ function render(data: Data, question: string, options?: Input['prompt']) {
       const value = view(index), pillars = (Object.keys(labels) as Position[]).map((key) => value.pillars[key].ganZhi).join(' ');
       return `候选 ${index}：UTC ${new Date(item.startTimestamp).toISOString()} 至 ${new Date(item.endTimestamp).toISOString()}（不含终点），UTC${item.timezone >= 0 ? '+' : ''}${item.timezone}；八字${pillars}，旺衰模型${value.strength.status}，普通取格候选${value.ordinaryPattern.candidate}，化气${value.transformation ? `${value.transformation.pattern}（${value.transformation.status}）` : '未见日干配合'}，曲直${value.quzhi ? `${value.quzhi.route}（${value.quzhi.status}）` : '未命中'}，从儿${value.conger?.route ? `${value.conger.route}（${value.conger.status}）` : '未命中'}，从财优先${value.conger?.competingWealth ?? '未命中'}，已核算路线优先${value.patternOverview.pattern}，基础有利${value.usefulBaseline.favorable.join('、') || '中和随运调衡'}、不利${value.usefulBaseline.unfavorable.join('、') || '随岁运偏颇防忌'}；${summarizeClimate(value.climate)}；${summarizeClimateDecision(value.climateDecision)}；紫微命宫${value.ziwei.soulBranch}、身宫${value.ziwei.bodyBranch}、${value.ziwei.fiveElementsClass}。${topic ? `\n${describe(index)}` : ''}`;
     });
-    facts = `【出生时间交集】\n共 ${rows.length} 段，只组合实际时间重叠的八字与紫微候选；不能将任一候选当作确定出生时刻。\n${rows.join('\n')}\n完整双盘见结构化结果；用 candidateIndex 选择一个交集候选查看十项主题证据。`;
+    facts = `【出生时间交集】\n共 ${rows.length} 段，只组合实际时间重叠的八字与紫微候选；不能将任一候选当作确定出生时刻，精确起运和岁运未计算。\n${rows.join('\n')}\n完整双盘见结构化结果；用 candidateIndex 选择一个交集候选查看十项主题证据。`;
   }
   const bzSchools = options?.baziSchools?.map((school) => `${baziSchools[school].label}：${baziSchools[school].task}`).join('\n');
   const zwSchools = options?.ziweiSchools?.map((school) => ziweiSchools[school]).join('\n');
-  const useful = data.alignment.kind === 'exact' ? `${summarizeUsefulStrategy(view().usefulStrategy)}\n${formatUsefulGod(view().usefulGod)}` : selected !== undefined ? `${summarizeUsefulStrategy(view(selected).usefulStrategy)}\n${formatUsefulGod(view(selected).usefulGod)}` : data.alignment.candidates.map((_, index) => `候选 ${index}：${summarizeUsefulStrategy(view(index).usefulStrategy)}；用神裁定${view(index).usefulGod.incrementStatus}（主用${view(index).usefulGod.useful}、喜${view(index).usefulGod.favorableWuxing.join('、') || '中和随运调衡'}、忌${view(index).usefulGod.unfavorableWuxing.join('、') || '随岁运偏颇防忌'}）`).join('\n');
+  const useful = data.alignment.kind === 'exact' ? `${summarizeUsefulStrategy(view().usefulStrategy)}\n${formatUsefulGod(view().usefulGod, { compact: detail !== 'professional' })}` : selected !== undefined ? `${summarizeUsefulStrategy(view(selected).usefulStrategy)}\n${formatUsefulGod(view(selected).usefulGod, { compact: detail !== 'professional' })}` : data.alignment.candidates.map((_, index) => `候选 ${index}：${summarizeUsefulStrategy(view(index).usefulStrategy)}；用神裁定${view(index).usefulGod.incrementStatus}（主用${view(index).usefulGod.useful}、喜${view(index).usefulGod.favorableWuxing.join('、') || '中和随运调衡'}、忌${view(index).usefulGod.unfavorableWuxing.join('、') || '随岁运偏颇防忌'}）`).join('\n');
   const patternEvidence = data.alignment.kind === 'exact' ? formatPatternEvidence(view().patternEvidence) : selected !== undefined ? formatPatternEvidence(view(selected).patternEvidence) : '格局透干根气按各出生候选分别保存在结构化结果；选择候选后可展开。';
   const formatShenshaCompact = (s: ReturnType<typeof view>['shensha']) =>
     detail === 'professional'
@@ -177,7 +177,7 @@ function render(data: Data, question: string, options?: Input['prompt']) {
     ? formatCorroborationSection(activeCorroboration)
     : '跨盘互证条件按各出生候选分别核验；选择候选后可展开。';
   const crossSystemBalanceText = activeCorroboration
-    ? formatCrossSystemBalanceSection(activeCorroboration)
+    ? formatCrossSystemBalanceSection(activeCorroboration, { compact: detail !== 'professional' })
     : '跨体系同向共振与分歧制衡按各出生候选分别核验；选择候选后可展开。';
   const classics = options?.includeClassics
     ? (() => {
@@ -231,20 +231,27 @@ function render(data: Data, question: string, options?: Input['prompt']) {
       ? { ...data, selectedCandidateIndex: selected }
       : data;
   const situationLines = buildMethodSituationDigest('bazi-ziwei', digestPayload, question);
+  const calendarWarnings = data.limitations.filter((line) => /香港天文台|历表|相差一天/u.test(line));
   const text = [
     situationLines.length ? `【局势要点】\n${situationLines.join('\n')}` : '',
+    calendarWarnings.length ? `【历法差异】\n${calendarWarnings.join('\n')}` : '',
     facts,
     `【八字本命神煞】\n${shensha}`,
     timingShensha ? `【八字岁运神煞】\n${timingShensha}` : '',
     `【八字取用条件候选】\n${useful}`,
-    `【八字格局根气条件】\n${patternEvidence}`,
-    `【跨盘互证条件】\n${corroborationText}`,
-    `【跨体系同向共振与分歧制衡】\n${crossSystemBalanceText}`,
+    detail === 'professional' ? `【八字格局根气条件】\n${patternEvidence}` : '',
+    ...(detail === 'professional'
+      ? [
+          `【跨盘互证条件】\n${corroborationText}`,
+          `【跨体系同向共振与分歧制衡】\n${crossSystemBalanceText}`,
+        ]
+      : [
+          `【跨体系互证与制衡】\n${activeCorroboration ? `${corroborationText}\n${crossSystemBalanceText}` : '跨盘互证与制衡按各出生候选分别核验；选择候选后可展开。'}`,
+        ]),
     bzSchools ? `【八字口径】\n${bzSchools}` : '',
     zwSchools ? `【紫微口径】\n${zwSchools}` : '',
     classics,
-    `【合参任务】\n先分别说明两套体系实际列出的事实，再比较相同、不同和未提供前提之处；不要将不同方法的相似描述直接当作相互证明。${topic === 'wellbeing' ? '传统取象不能替代医疗判断。' : ''}`,
-    `【限制】\n${data.limitations.join('\n')}`,
+    topic === 'wellbeing' ? '【安全边界】\n传统取象不能替代医疗判断。' : '',
     `【问题】\n${question}`,
   ].filter(Boolean).join('\n\n');
   return { text };

@@ -65,15 +65,25 @@ export function LenormandDivinationForm(options: DivinationFormOptions) {
         if (id !== 'grandTableau') onChangeLenormandGrandTableauLayout('9x4');
       }
     }}
-    renderControls={() => renderLenormandControls({
+    renderControls={(_reset, className) => renderLenormandControls({
       lenormandSpreadId, lenormandGrandTableauLayout, onChangeLenormandGrandTableauLayout,
-    })} />;
+    }, className)} />;
 }
 
 export function RunesDivinationForm(options: DivinationFormOptions) {
   const fields = useDivinationFormFields(options);
+  const { casting } = fields.globalPrefs;
+  const initial = options.initialPayload?.runes as
+    | { allowReversed?: boolean; orientationMode?: 'modern-reversal' | 'historical-upright' }
+    | undefined;
   const [runesThreeMode, onChangeRunesThreeMode] = useState<ThreeSpreadMode>('time');
-  const [runesAllowReversed, onChangeRunesAllowReversed] = useState(true);
+  const [runesAllowReversed, onChangeRunesAllowReversed] = useState(() =>
+    initial?.orientationMode === 'historical-upright'
+      ? false
+      : typeof initial?.allowReversed === 'boolean'
+        ? initial.allowReversed
+        : casting.runesOrientationMode !== 'historical-upright',
+  );
   const timestamp = useCallback<GetDrawTime<RuneSpreadType>>(
     (spread, cards) => createRunesDraw(spread, runesThreeMode, cards).runesDrawnAt, [runesThreeMode]);
   const { drawnAt: runesDrawnAt, settings } = useDeckDraw<RuneSpreadType>('three', 'random', timestamp);

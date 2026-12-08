@@ -1,5 +1,6 @@
 import { evaluateSchoolRules } from './shared';
 import { buildAlmanacRecommendations, type DayForRecommendation } from '../almanac/screening';
+import type { SuyaoData } from '../suyao';
 
 export function evaluateWuyunSchoolAlgorithms(
   result: {
@@ -67,5 +68,37 @@ export function evaluateAlmanacSchoolAlgorithms(
   return evaluateSchoolRules('almanac', schools, 'tongshu', {
     xiejibianfang: () => ({ data: buildOrthodoxAlmanacData(data) }),
     tongshu: () => ({}),
+  });
+}
+
+export function evaluateSuyaoSchoolAlgorithms(
+  data: Pick<SuyaoData, 'person1' | 'person2' | 'synastry' | 'targetDay' | 'timing'>,
+  schools: readonly ('lunar' | 'sidereal' | 'synastry')[] | undefined,
+) {
+  if (!schools?.length) return [];
+  const p1 = data.person1;
+  const tags = p1.specialDayTags.length ? p1.specialDayTags.join('、') : '常规日';
+  const timingSummary = data.timing
+    ? `流日${data.timing.day.mansion.fullName}(${data.timing.day.relation.relation})${data.timing.day.isRyohan ? '·处凌犯期内' : ''}`
+    : '未指定流日参考';
+  return evaluateSchoolRules('suyao', schools, 'lunar', {
+    lunar: () => ({
+      lunarSummary: `农历查表宿：${p1.lunarMansion.fullName}（${p1.lunarMansion.category7} · 象${p1.lunarMansion.imageMetaphor}）`,
+      dutySummary: `出生值日二十八宿「${p1.dutyMansion.name28}」（归并27宿：${p1.dutyMansion.mergedName27}）`,
+      specialTagsSummary: `七曜合宿日象：${tags}`,
+      timingSummary,
+    }),
+    sidereal: () => ({
+      siderealSummary: `Lahiri 恒星真宿：${p1.siderealMansion.fullName}（${p1.siderealMansion.nakshatraSanskrit} Pada ${p1.siderealMansion.pada}，黄经 ${p1.siderealMansion.moonSiderealLon}°）`,
+      consistencySummary: p1.mismatchReason ? `双口径差异：${p1.mismatchReason}` : '双口径重合：农历查表宿与天文月亮真宿完全一致',
+      timingSummary,
+    }),
+    synastry: () => ({
+      synastrySummary: data.synastry
+        ? `三九双口径对照：${data.synastry.relationTypeMatch ? '关系定性一致' : '农历查表与恒星实测结论分化，须分轨参断'}`
+        : '单人本命模式（未提供乙方，暂不触发双人三九对照）',
+      lunarDir: data.synastry ? `农历查表：${data.synastry.lunarRelation.directionSummary}` : '无双人农历关系',
+      siderealDir: data.synastry ? `恒星实测：${data.synastry.siderealRelation.directionSummary}` : '无双人恒星关系',
+    }),
   });
 }

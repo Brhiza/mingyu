@@ -204,7 +204,7 @@ test('核心底层数据模型与算法语义准确性专项核验', async () =>
 });
 
 test('跨体系提示词隔离、非古籍体系免责省略与运势评分口径一致性守卫', async () => {
-  const opts = { promptGuidance: { enableContract: true, replyStyle: 'standard' as const, topTaskAnchor: true } };
+  const opts = { promptGuidance: { enableContract: true, replyStyle: 'standard' as const } };
   const byMethod = new Map<string, string>();
   for (const method of ['liuyao', 'qimen', 'astrolabe', 'vedic', 'horary', 'suyao', 'maya', 'human-design', 'runes', 'sanshan-shengbei', 'tarot', 'lenormand', 'fortune'] as const) {
     const res = (await calculate(method, webExamples[method], opts)) as { prompt: { text: string } };
@@ -233,7 +233,7 @@ test('跨体系提示词隔离、非古籍体系免责省略与运势评分口�
   // fortune 综合运势遵循引擎既定评分参考，禁止自相矛盾
   const fortunePrompt = byMethod.get('fortune')!;
   assert.match(fortunePrompt, /引擎既定参考/);
-  assert.match(fortunePrompt, /禁止自创跨体系术语映射或另行合成新分数/);
+  assert.match(fortunePrompt, /禁自创跨体系映射或另行合分/);
   assert.doesNotMatch(fortunePrompt, /不生成旧版加权评分|自行加权、投票或重算综合分/);
 
   // 全量 48 术数标准档关闭古籍时不出现多余“本次没有可核验的古籍原文”，契约内不含 ### / ** 符号
@@ -293,7 +293,7 @@ test('提示词全局默认与一键预设档位往返一致，默认稳妥无�
   assert.equal(DEFAULT_GLOBAL_RULES.prompt.enableContract, true);
   assert.equal(DEFAULT_GLOBAL_RULES.prompt.replyStyle, 'standard');
   assert.equal(DEFAULT_GLOBAL_RULES.prompt.timingMode, 'auto');
-  assert.equal(DEFAULT_GLOBAL_RULES.prompt.topTaskAnchor, true);
+  assert.equal('topTaskAnchor' in DEFAULT_GLOBAL_RULES.prompt, false);
 
   for (const preset of PROMPT_PRESETS) {
     const next = applyPromptPresetToSettings(DEFAULT_GLOBAL_RULES.prompt, preset.id);

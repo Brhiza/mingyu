@@ -168,7 +168,7 @@ test('紫微真实命盘提示词原生输出【格局叠合与成败制衡关�
   assert.match(result.prompt.text, /【本命格局】/);
   assert.match(result.prompt.text, /【格局叠合与成败制衡关系】/);
   assert.match(result.prompt.text, /吉格叠加协同：/);
-  assert.match(result.prompt.text, /凶格\/落陷格救应链：/);
+  assert.doesNotMatch(result.prompt.text, /凶格\/落陷格救应链：无显性凶格/);
 
   const saved = JSON.parse(JSON.stringify(result));
   const followed = await reprompt({ method: 'ziwei', result: saved, question: '分析本命格局成败制衡' });

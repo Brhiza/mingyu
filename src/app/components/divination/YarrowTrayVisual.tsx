@@ -65,7 +65,7 @@ export function YarrowTrayVisual({ yarrowYaos, selectedSplit, lastDayangDetail, 
         {Array.from({ length: 6 }, (_, i) => {
           const val = yarrowYaos[i];
           return <span key={i}
-            className={`manual-yarrow-stalk relative justify-center inline-flex items-center w-7.5 h-11 rounded-[7px] border border-[rgba(162,_128,_72,_0.28)] text-muted-foreground text-[11.5px] font-bold [transition:transform_0.18s_ease,_border-color_0.18s_ease,_background-color_0.18s_ease]${val ? ' is-done' : i === doneCount ? ' is-next' : ''
+            className={`manual-yarrow-stalk relative justify-center inline-flex items-center w-7.5 h-11 rounded-[7px] border text-[11.5px] font-bold [transition:transform_0.18s_ease,_border-color_0.18s_ease,_background-color_0.18s_ease]${val ? ' is-done' : i === doneCount ? ' is-next' : ''
               }`}>
             {val ? YAO_POS_LABELS[i]!.slice(0, 1) : String(i + 1)}
           </span>;
@@ -114,7 +114,7 @@ export function YarrowTrayVisual({ yarrowYaos, selectedSplit, lastDayangDetail, 
             const isEdgeMuted = isWaitingPick && (idx < minSplit - 1 || idx > maxSplit - 1);
 
             return <StudioButton key={idx} disabled={!splitInteractive} data-active={isFocused ? 'true' : undefined}
-              className={`yarrow-single-reed [flex:1_1_3px] max-w-[5px] min-w-0.5 h-10.5 p-0 border-0 rounded-[2px] cursor-default [transition:transform_0.14s_ease,_margin_0.2s_ease,_filter_0.14s_ease,_opacity_0.16s_ease] max-[680px]:min-w-0.5 max-[680px]:h-9.5${isFocused ? ' is-focused' : ''}${isNear1 ? ' is-near-1' : isNear2 ? ' is-near-2' : ''
+              className={`yarrow-single-reed [flex:1_1_3px] max-w-[5px] min-w-0.5 h-10.5 p-0 border-0 rounded-[2px] [transition:transform_0.14s_ease,_margin_0.2s_ease,_filter_0.14s_ease,_opacity_0.16s_ease] max-[680px]:min-w-0.5 max-[680px]:h-9.5${isFocused ? ' is-focused' : ''}${isNear1 ? ' is-near-1' : isNear2 ? ' is-near-2' : ''
                 }${isRightBundle ? ' is-right-bundle' : ''}${isPreviewGap ? ' is-preview-gap' : ''
                 }${isRightHalf ? ' is-right-half' : ''}${isSplitGap ? ' is-split-gap' : ''}${isEdgeMuted ? ' is-edge-muted' : ''
                 }`}

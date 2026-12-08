@@ -189,68 +189,23 @@ test('Pass4 #3: 紫微飞星对宫化忌措辞与反冲本宫方向一致', () =
   assert.match(feixing.structuredVerdict!.keyConclusion, /对宫化忌冲本宫1处/);
 });
 
-test('Pass4 #4: 【顶部任务锚点】覆盖圣筶/周易、皇极冬至模式、运势通用vs个人、即时起盘分型与梅花双轨', async () => {
+test('Pass4 #4: 圣筶/周易/皇极/运势/即时起盘均不再注入【顶部任务锚点】并保留各自契约重点', async () => {
   const longBody = `${'【盘面】\n示例盘面内容。\n\n'.repeat(120)}【问题】\n如何判断？`;
-  const opts = { enableContract: true, topTaskAnchor: true };
-  const refTime = '2026-06-15T04:00:00Z';
+  const opts = { enableContract: true };
 
-  // 1) 三山圣筶、周易经文：公历时间基准，无立春换年
-  for (const method of ['sanshan-shengbei', 'zhouyi'] as const) {
-    const out = applyPromptGuidance(method, { text: longBody }, '如何判断？', opts, refTime);
-    assert.match(out.text, /（时间基准：2026年，次年为2027年）/, `${method} 应采用公历时间基准`);
-    assert.doesNotMatch(out.text, /立春前仍属/);
+  for (const method of ['sanshan-shengbei', 'zhouyi', 'huangji-jingshi', 'fortune'] as const) {
+    const out = applyPromptGuidance(method, { text: longBody }, '如何判断？', opts);
+    assert.doesNotMatch(out.text, /【顶部任务锚点】|（时间基准：/, `${method} 不应出现顶部任务锚点`);
   }
 
-  // 2) 皇极经世：年/坐标模式按公历年；datetime 与 six-day 模式按冬至换年
-  const hjYear = applyPromptGuidance('huangji-jingshi', { text: longBody }, '如何判断？', opts, refTime);
-  assert.match(hjYear.text, /2026年为丙午年，以公历年定值年卦/);
-  const hjSixDay = await calculate('huangji-jingshi', {
-    huangji: {
-      mode: 'six-day',
-      calendarModel: 'six-day-seven-part',
-      dateTime: '2026-06-15T12:00:00+08:00',
-    },
-    question: '查看六日逐爻。',
-  });
-  const hjSixDayGuided = applyPromptGuidance('huangji-jingshi', { text: `${hjSixDay.prompt.text}\n${longBody}` }, '查看六日逐爻。', opts, refTime);
-  assert.match(hjSixDayGuided.text, /按冬至换年定值年卦（冬至后入次年岁周）/);
-  assert.doesNotMatch(hjSixDayGuided.text, /以公历年定值年卦/);
+  const instAstro = applyPromptGuidance('instant', { text: longBody }, '看当下？', opts, { instantType: 'astrolabe' });
+  assert.match(instAstro.text, /即时星体落宫与相位/);
 
-  const hjDateTime = await calculate('huangji-jingshi', {
-    huangji: {
-      mode: 'datetime',
-      date: '2026-06-15T12:00:00+08:00',
-    },
-    question: '查看年月日时卦。',
-  });
-  const hjDateTimeGuided = applyPromptGuidance('huangji-jingshi', { text: `${hjDateTime.prompt.text}\n${longBody}` }, '查看年月日时卦。', opts, refTime);
-  assert.match(hjDateTimeGuided.text, /按冬至换年定值年卦（冬至后入次年岁周）/);
+  const instZiwei = applyPromptGuidance('instant', { text: longBody }, '看当下？', opts, { instantType: 'ziwei' });
+  assert.match(instZiwei.text, /即时紫微命身宫位与起盘四化/);
 
-  // 3) 综合运势：通用每日运势无紫微，不误报双轨；含紫微个人运势标双轨
-  const genericFortune = applyPromptGuidance('fortune', { text: longBody }, '今日运势如何？', opts, refTime);
-  assert.match(genericFortune.text, /立春前仍属乙巳年/);
-  assert.doesNotMatch(genericFortune.text, /紫微以农历正月初一换年/);
-
-  const personalFortuneBody = `【盘面】\n- **紫微流运**：流年入命宫\n\n${longBody}`;
-  const personalFortune = applyPromptGuidance('fortune', { text: personalFortuneBody }, '今年运势如何？', opts, refTime);
-  assert.match(personalFortune.text, /八字以立春换年、紫微以农历正月初一换年/);
-
-  // 4) 即时起盘按具体子类型精准区分换年基准
-  const instAstro = applyPromptGuidance('instant', { text: longBody }, '看当下？', opts, refTime, { instantType: 'astrolabe' });
-  assert.match(instAstro.text, /（时间基准：2026年，次年为2027年）/);
-
-  const instZiwei = applyPromptGuidance('instant', { text: longBody }, '看当下？', opts, refTime, { instantType: 'ziwei' });
-  assert.match(instZiwei.text, /农历正月初一前仍属乙巳年/);
-
-  const instBoth = applyPromptGuidance('instant', { text: longBody }, '看当下？', opts, refTime, { instantType: 'bazi-ziwei' });
-  assert.match(instBoth.text, /八字以立春换年、紫微以农历正月初一换年/);
-
-  const instBazi = applyPromptGuidance('instant', { text: longBody }, '看当下？', opts, refTime, { instantType: 'bazi' });
-  assert.match(instBazi.text, /立春前仍属乙巳年/);
-
-  // 5) 梅花易数明确区分四柱月令（立春）与时间起卦年数（农历正月初一）
-  const mh = applyPromptGuidance('meihua', { text: longBody }, '此事如何？', opts, refTime);
-  assert.match(mh.text, /四柱与月令以立春换年、时间起卦年数依农历正月初一，界前仍属乙巳年/);
+  const instBoth = applyPromptGuidance('instant', { text: longBody }, '看当下？', opts, { instantType: 'bazi-ziwei' });
+  assert.match(instBoth.text, /即时多体系：/);
 });
 
 test('Pass4 #5: 非时家奇门在无空墓迫刑与驿马时，默认应期文案不再泄露“日时落宫”', () => {

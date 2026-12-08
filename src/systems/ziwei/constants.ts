@@ -4,6 +4,7 @@ import { freezeJsonValue } from '../../core/json-value';
 import starBrightness from './data/star-brightness.json';
 import type {
   Brightness,
+  BrightnessSchool,
   EarthlyBranch,
   FiveElementsClass,
   HeavenlyStem,
@@ -58,6 +59,23 @@ export const BRANCH_META: Record<EarthlyBranch, { yinYang: YinYang; soul: string
  * 空串为本表未赋档。左右、魁钺、空劫等未设行，沿用引擎现行处理。
  */
 export const STAR_BRIGHTNESS: Record<string, readonly Brightness[]> = starBrightness as Record<string, readonly Brightness[]>;
+
+/** 流派差异庙旺校勘表，仅覆盖与现行主表不同的星宫（寅宫起索引 0）。 */
+export const STAR_BRIGHTNESS_OVERRIDES: Record<
+  Exclude<BrightnessSchool, 'default'>,
+  Record<string, Partial<Record<number, Brightness>>>
+> = {
+  quanshu: {
+    紫微: { 0: '庙' },
+    天机: { 2: '庙', 8: '庙' },
+    天同: { 0: '旺', 4: '不' },
+    文曲: { 4: '庙' },
+  },
+  zhongzhou: {
+    文昌: { 1: '平' },
+    文曲: { 4: '陷' },
+  },
+};
 
 /** 校勘只描述可核对的档位，安星与四化流派选项沿用这张庙旺表。 */
 export const STAR_BRIGHTNESS_METADATA = freezeJsonValue({

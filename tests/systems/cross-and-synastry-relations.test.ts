@@ -57,8 +57,8 @@ test('bazi-synastry 输出【双盘喜忌互补与干支制衡关系】及结构
   assert.equal(typeof bal.harmonyCount, 'number');
   assert.equal(typeof bal.clashHarmCount, 'number');
 
-  assert.match(result.prompt.text, /【双盘喜忌互补与干支制衡关系】/);
-  assert.match(result.prompt.text, /喜用互补方向：/);
+  assert.match(result.prompt.text, /【双方用神互补与盘面制衡】/);
+  assert.match(result.prompt.text, /互补等级：/);
   assert.match(result.prompt.text, /日柱与月柱互动：/);
   assert.match(result.prompt.text, /干支合冲制衡：/);
   assert.match(result.prompt.text, /【局势要点】/);
@@ -67,7 +67,7 @@ test('bazi-synastry 输出【双盘喜忌互补与干支制衡关系】及结构
   // 验证 reprompt 校验与一致性
   const saved = JSON.parse(JSON.stringify(result));
   const next = await reprompt({ method: 'bazi-synastry', result: saved, question: '追问月柱磨合？' });
-  assert.match(next.prompt.text, /【双盘喜忌互补与干支制衡关系】/);
+  assert.match(next.prompt.text, /【双方用神互补与盘面制衡】/);
 });
 
 test('ziwei-synastry 默认输出【双向飞化与宫位制衡关系】且局势要点修复非命宫叠合筛选', async () => {
@@ -138,7 +138,7 @@ test('bazi-ziwei 输出【跨体系同向共振与分歧制衡】且修复顶部
 
   assert.ok(result.data.corroboration.crossSystemBalance);
   assert.equal(result.data.corroboration.crossSystemBalance.dataStatus, '双盘格局资料完整');
-  assert.match(result.prompt.text, /【跨体系同向共振与分歧制衡】/);
+  assert.match(result.prompt.text, /【跨体系互证与制衡】/);
   assert.match(result.prompt.text, /【局势要点】/);
   assert.match(result.prompt.text, /命局骨架：/);
 

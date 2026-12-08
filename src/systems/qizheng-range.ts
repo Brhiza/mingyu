@@ -14,6 +14,7 @@ import { mergeRangeMetrics } from '../core/range-metrics';
 import { dedupeRangeBlockHeader, pushSecondBranch, validateRangeSpan } from './shared/range-scanner';
 import { birthTimezoneMinutes, correctBirthClock, normalizeChinaHistoricalDstOffset, resolveBirthClock } from './birth-time';
 import { formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './shared/civil-time';
+import { formatBeijingDateTime } from './shared/fixed-offset-time';
 import { resolveInstantFromUtc, resolveOffsetAtInstant } from './shared/resolved-instant';
 import { calculateQizhengData, renderQizhengData } from './qizheng';
 import { formatClassicExcerpts, selectQizhengClassics } from './classics/index';
@@ -159,7 +160,11 @@ type Data = QizhengRangeData;
 export function renderQizhengRange(data: Data, question: string, options?: Input['prompt'], referenceTime?: string, timingMode?: FortuneTimingMode) {
   const { timeZoneId, timezone } = data.input.birth;
   const zone = timeZoneId ?? `UTC${timezone! >= 0 ? '+' : ''}${timezone}`;
-  const header = `【七政四余出生时间范围】\nUTC ${data.range.startUtc} 至 ${data.range.endUtc}（不含终点），共 ${data.range.totalSeconds} 秒；${data.range.complete ? '已覆盖整个区间。' : `本页覆盖第 ${data.range.startIndex} 至 ${data.range.endIndex - 1} 秒。${data.range.nextCursor === null ? '没有下一页。' : `下一页 cursor=${data.range.nextCursor}；本页不能代表完整区间。`}`}\n出生时区：${zone}。\n${data.limitation}`;
+  const isBeijing = zone === 'Asia/Shanghai' || zone === 'UTC+8';
+  const span = isBeijing
+    ? `${formatBeijingDateTime(new Date(Date.parse(data.range.startUtc)))} 至 ${formatBeijingDateTime(new Date(Date.parse(data.range.endUtc)))}（UTC+08:00）`
+    : `UTC ${data.range.startUtc} 至 ${data.range.endUtc}`;
+  const header = `【七政四余出生时间范围】\n${span}（不含终点），共 ${data.range.totalSeconds} 秒；${data.range.complete ? '已覆盖整个区间。' : `本页覆盖第 ${data.range.startIndex} 至 ${data.range.endIndex - 1} 秒。${data.range.nextCursor === null ? '没有下一页。' : `下一页 cursor=${data.range.nextCursor}；本页不能代表完整区间。`}`}\n出生时区：${zone}。\n${data.limitation}`;
   const chosen = options ?? data.input.prompt;
   const meanings = chosen?.includeStarMeanings ? renderQizhengStarMeanings(data.branches[0].first.stars) : '';
   const pageFocalStars = [
@@ -188,7 +193,7 @@ export function renderQizhengRange(data: Data, question: string, options?: Input
   const branchOptions = chosen && (chosen.includeStarMeanings || chosen.includeClassics)
     ? { ...chosen, includeStarMeanings: false, includeClassics: false }
     : chosen;
-  const TAIL_HEADERS = new Set(['【主题与任务】', '【限制】']);
+  const TAIL_HEADERS = new Set(['【主题】']);
   const SKIP_BRANCH_HEADERS = new Set(['【局势要点】']);
 
   let sharedTailBlocks: PromptBlock[] = [];
@@ -252,7 +257,7 @@ export function renderQizhengRange(data: Data, question: string, options?: Input
           } else {
             diffBlocks.push(dedupeRangeBlockHeader({
               header: '【十一星（仅列变化项）】',
-              body: `${changed.join('\n')}\n其余 ${curLines.length - changed.length} 颗星曜宿宫与分支 1 一致（仅黄经微动）。`,
+              body: `${changed.join('\n')}\n其余 ${Math.max(0, branch.first.stars.length - changed.length)} 颗星曜宿宫与分支 1 一致（仅黄经微动）。`,
             }, seenBranchHeaders, index));
           }
           continue;

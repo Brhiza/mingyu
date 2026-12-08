@@ -7,7 +7,7 @@
   },
   "qizheng": {
     "guolao": {"label":"《果老星宗》口径","ruleFocus":"重十干化曜、恩难仇用与限度行年","findings":["{yearStem}干十干化曜：{transforms}","命主{data.mingZhu}，恩星{enStars}，难星{nanStars}","当前行限：{limit}","实见格局：{patterns}"],"structuredVerdict":{"stance":{"when":"{moreSupport}","then":"化曜护持较显","otherwise":{"when":"{risk.length}","then":"难曜待核制化","otherwise":"化曜待行限引动"}},"primaryFocus":"年干化曜护命、转难与行限引动","favorableSignals":[{"spread":"{support}"},{"spread":"{good}"}],"riskSignals":[{"spread":"{risk}"},{"spread":"{bad}"}],"score":"{score}","keyConclusion":"护命化曜{support.length}项，转难或犯命{risk.length}项，结合行限守宫与恩难核验。"}},
-    "qintang": {"label":"《琴堂指要》口径","ruleFocus":"重命度宿度浅深、度主星格与诸星庙旺吊照","findings":["命度{mingDu.xiu}宿{degree}°，度主{position}","命度同宫、三方与对照：{linked}",{"spread":"{patterns}"}],"structuredVerdict":{"stance":{"when":"{weak}","then":"度主受制","otherwise":{"when":"{strong}","then":"度主庙旺","otherwise":"度主以守照判势"}},"primaryFocus":"宿度、度主庙陷与命度守照","favorableSignals":[{"spread":{"when":"{strong}","then":["{position}得庙旺"],"otherwise":[]}},{"spread":"{degreeSupport}"}],"riskSignals":[{"spread":{"when":"{weak}","then":["{position}见逆行或陷"],"otherwise":[]}},{"spread":"{degreeRisk}"}],"score":"{score}","keyConclusion":"{position}，命度关联恩星{degreeSupport.length}颗、难星{degreeRisk.length}颗。"}}
+    "qintang": {"label":"琴堂派（《星学大成》）口径","ruleFocus":"重命度宿度浅深、度主星格与诸星庙旺吊照","findings":["命度{mingDu.xiu}宿{degree}°，度主{position}","命度同宫、三方与对照：{linked}",{"spread":"{patterns}"}],"structuredVerdict":{"stance":{"when":"{weak}","then":"度主受制","otherwise":{"when":"{strong}","then":"度主庙旺","otherwise":"度主以守照判势"}},"primaryFocus":"宿度、度主庙陷与命度守照","favorableSignals":[{"spread":{"when":"{strong}","then":["{position}得庙旺"],"otherwise":[]}},{"spread":"{degreeSupport}"}],"riskSignals":[{"spread":{"when":"{weak}","then":["{position}见逆行或陷"],"otherwise":[]}},{"spread":"{degreeRisk}"}],"score":"{score}","keyConclusion":"{position}，命度关联恩星{degreeSupport.length}颗、难星{degreeRisk.length}颗。"}}
   },
   "wuyun": {
     "yunqi": {"label":"岁运太过不及口径","ruleFocus":"重岁干定大运（太过/不及/平气）与五行胜复规律","findings":["{findings}岁运：{result.annualMovement.name}（{result.annualMovement.element}{findings2}）"]},
@@ -84,5 +84,24 @@
     "xinpai": {"label":"新派口径","ruleFocus":"重紧贴三字喜忌、月令及年日空亡对旺衰影响、天干虚实与百神反断"},
     "tiaohou": {"label":"《穷通》调候派口径","ruleFocus":"以节气寒暖燥湿为第一要义，权衡调候与扶抑/格局之轻重缓急"},
     "geju": {"label":"《子平真诠》格局派口径","ruleFocus":"专重月令立格、相神辅格与顺用逆用破格救应，兼衡扶抑调候"}
+  },
+  "horary": {
+    "lilly": {"label":"William Lilly 古典卜卦派口径","ruleFocus":"严守审盘警示（上升早晚/土星一七/燃烧之路/空亡合根）与接纳互容、光线传收成事","findings":["{sectLabel} · {houseSystemLabel}","{strictureSummary}","{vocSummary}","{perfectionSummary}"],"structuredVerdict":{"stance":"{stance}","primaryFocus":"审盘警示权重与征象星入相/互容成事","favorableSignals":"{favSignals}","riskSignals":"{riskSignals}","score":"{score}","keyConclusion":"{keyConclusion}"}},
+    "modern-horary": {"label":"现代实务卜卦派口径（Frawley 复兴参考）","ruleFocus":"将审盘警示视为事态背景描述，重点核查同星座灼伤、直接征象星意愿接纳与转宫限层","findings":["{sectLabel} · {houseSystemLabel}","{descriptiveStrictures}","{sameSignCombustNote}","{perfectionSummary}"],"structuredVerdict":{"stance":"{stance}","primaryFocus":"征象星现实阻滞剖析与互容意愿裁决","favorableSignals":"{favSignals}","riskSignals":"{riskSignals}","score":"{score}","keyConclusion":"{keyConclusion}"}}
+  },
+  "vedic": {
+    "parashari": {"label":"帕拉沙里古典派（Parashari）口径","ruleFocus":"以整宫 D1 格局、六力（Shadbala）、D9 九分盘根基互证及火星煞豁免为主","findings":["{d1Summary}","{shadbalaSummary}","{d9Summary}","{manglikSummary}"],"structuredVerdict":{"stance":"{stance}","primaryFocus":"D1 格局舞台与 D9 果实根基互证","favorableSignals":"{favSignals}","riskSignals":"{riskSignals}","score":"{score}","keyConclusion":"{keyConclusion}"}},
+    "kp": {"label":"KP 星宿定位派口径","ruleFocus":"侧重星宿宿主（Nakshatra Lord）与四足分层联动及岁差交界核验","findings":["{ayanamsaLabel}","{lagnaNakshatra}","{moonNakshatra}","{dashaLordSummary}"],"structuredVerdict":{"stance":"{stance}","primaryFocus":"星宿宿主分层与岁差临界提示","favorableSignals":"{favSignals}","riskSignals":"{riskSignals}","keyConclusion":"{keyConclusion}"}},
+    "jaimini": {"label":"杰米尼体系（Jaimini）口径","ruleFocus":"聚焦灵魂星（AK）、配偶星（DK）等七曜可变征象星（Chara Karakas）与 Karakamsha 落座","findings":["{akSummary}","{dkSummary}","{karakamshaSummary}","{rashiDrishtiHint}"],"structuredVerdict":{"stance":"{stance}","primaryFocus":"可变征象星极值与 Karakamsha 九分印证","favorableSignals":"{favSignals}","riskSignals":"{riskSignals}","keyConclusion":"{keyConclusion}"}},
+    "timing": {"label":"印占运限推演（Dasha & Gochara）口径","ruleFocus":"以 Vimshottari 大中运激活主星结合木土双重过境（Gochara）裁决当下兑现窗口","findings":["{dashaSummary}","{yoginiSummary}","{gocharaSummary}","{doubleTransitSummary}"],"structuredVerdict":{"stance":"{stance}","primaryFocus":"大运时间开关与过境双重联动","favorableSignals":"{favSignals}","riskSignals":"{riskSignals}","score":"{score}","keyConclusion":"{keyConclusion}"}}
+  },
+  "suyao": {
+    "lunar": {"label":"唐密农历查表派（《宿曜经》卷下）口径","ruleFocus":"依正月室宿望宿起例定本命宿，兼参二十八宿值日与甘露/金刚峰/罗刹日","findings":["{lunarSummary}","{dutySummary}","{specialTagsSummary}","{timingSummary}"]},
+    "sidereal": {"label":"天文恒星真宿派（Lahiri）口径","ruleFocus":"以出生时刻月亮恒星黄经（Lahiri）实测宿度定宿，并比对农历查表双口径差异","findings":["{siderealSummary}","{consistencySummary}","{timingSummary}"]},
+    "synastry": {"label":"三九秘法关系派口径","ruleFocus":"严密区分命业胎、荣亲、友衰、安坏、危成主客方位与近中远三圈步距","findings":["{synastrySummary}","{lunarDir}","{siderealDir}"]}
+  },
+  "runes": {
+    "elder-futhark": {"label":"古弗萨克传统意象派（Elder Futhark 24符）口径","ruleFocus":"依古挪威/古冰岛/古英语三首公版符诗双刃语义参断，剔除 1982 年现代杜撰空白符并严守9枚对称符无逆位","findings":["{spreadSummary}","{orientationSummary}","{symmetricSummary}"]},
+    "aettir": {"label":"三埃特与自然元素流变派口径","ruleFocus":"分析三埃特（弗雷/海姆达尔/提尔）重心偏移与火水风土冰光元素分布平衡","findings":["{aettSummary}","{elementSummary}","{orientationSummary}"]}
   }
 }

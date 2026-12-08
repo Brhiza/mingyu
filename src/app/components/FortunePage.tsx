@@ -32,6 +32,8 @@ export interface FortunePageProps {
   onEditCase?: (record: PersonalCase) => void;
   onOpenConnect?: () => void;
   onBackHome: () => void;
+  autoStartAi?: { token: number; question?: string } | null;
+  onAutoStartAiConsumed?: (token: number) => void;
 }
 
 type FortuneMobileSection = 'overview' | 'timeline';
@@ -43,6 +45,8 @@ export function FortunePage({
   onScopeChange,
   onSelectCase,
   onOpenConnect,
+  autoStartAi,
+  onAutoStartAiConsumed,
 }: FortunePageProps) {
   const [mobileSection, setMobileSection] = React.useState<FortuneMobileSection>('overview');
   const today = React.useMemo(() => getTodayYmd(), []);
@@ -159,6 +163,26 @@ export function FortunePage({
   const {
     aiReady, aiMessages, aiStreaming, aiStatus, followupDraft, setFollowupDraft, aiAbortRef, archiveKey, archivedReport, handleGenerateAiReport, handleClearAiReport, handleSendFollowup,
   } = useFortuneAiReport({ computeParams, cacheKey, effectivePromptText, onOpenConnect });
+  const aiSectionRef = React.useRef<HTMLDivElement>(null);
+  const consumedAutoAiRef = React.useRef(0);
+  const generateReportRef = React.useRef(handleGenerateAiReport);
+  generateReportRef.current = handleGenerateAiReport;
+  const aiMessagesLenRef = React.useRef(aiMessages.length);
+  aiMessagesLenRef.current = aiMessages.length;
+  React.useEffect(() => {
+    if (!autoStartAi || consumedAutoAiRef.current === autoStartAi.token || !aiReady || computing || !effectivePromptText) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled || consumedAutoAiRef.current === autoStartAi.token) return;
+      consumedAutoAiRef.current = autoStartAi.token;
+      onAutoStartAiConsumed?.(autoStartAi.token);
+      aiSectionRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      if (aiMessagesLenRef.current === 0) {
+        generateReportRef.current(autoStartAi.question);
+      }
+    });
+    return () => { cancelled = true; };
+  }, [aiReady, autoStartAi, computing, effectivePromptText, onAutoStartAiConsumed]);
   React.useEffect(() => setMonthDayFilter('all'), [cacheKey]);
 
   const stepTarget = (delta: number) => {
@@ -186,15 +210,15 @@ export function FortunePage({
     ? buildFortuneDecisionFlow(fortuneData, { isCurrentTarget }).rhythmCards : [], [scope, fortuneData, isCurrentTarget]);
 
   return (
-    <div className="workspace-ui-screen workspace-focused-page mx-auto grid w-full min-w-0 max-w-[880px] gap-2.5 pb-6 sm:gap-3.5 sm:pb-10">
-      <PageHeader title="每日运势" className="mb-0 min-[680px]:mb-0" activeTab={scope}
+    <div className="workspace-ui-screen workspace-focused-page mx-auto grid w-full min-w-0 max-w-[var(--workspace-canvas-form,760px)] gap-3.5 pb-6 sm:gap-4 sm:pb-10">
+      <PageHeader title="每日运势" activeTab={scope}
         tabs={[{ id: 'daily', label: '今日' }, { id: 'monthly', label: '本月' }, { id: 'yearly', label: '今年' }]}
         tabsAriaLabel="运势周期切换" onTabChange={setScope} />
 
       <FortuneQuickNav {...{ scope, targetYear, targetMonth, targetDay, today, isCurrentTarget, computing, selectedCase }}
-        baziSummary={fortuneData?.baziSummary} hasDetails={Boolean(overview)}
+        baziSummary={fortuneData?.baziSummary}
         onSelectDate={selectDate} onSelectMonth={selectDate} onSelectYear={selectDate} onStepTarget={stepTarget}
-        onJumpToday={jumpToToday} onOpenCasePicker={handleOpenCasePicker} onClearCase={() => selectCase(null)} onOpenDetails={openDetails} />
+        onJumpToday={jumpToToday} onOpenCasePicker={handleOpenCasePicker} onClearCase={() => selectCase(null)} />
 
       {calcError && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{calcError}</p>}
       {computing && !fortuneData && <WorkspaceSkeleton variant="almanac" />}
@@ -208,9 +232,9 @@ export function FortunePage({
         </>
       )}
       {fortuneData && scenarios.length > 0 && (
-        <FortuneScenarioConsole scope={scope} mode={fortuneData.mode} calendar={fortuneData.calendar}
-          baziSummary={fortuneData.baziSummary} scenarios={scenarios} factorCount={overview?.scoreFactors.length ?? 0}
-          hiddenOnMobile={mobileSection !== 'overview'} onOpenDetails={openDetails}
+        <FortuneScenarioConsole scope={scope} calendar={fortuneData.calendar}
+          baziSummary={fortuneData.baziSummary} scenarios={scenarios}
+          hiddenOnMobile={mobileSection !== 'overview'}
           onJumpDate={target => { setScope(target.scope); selectDate(target.year, target.month, target.day); }} />
       )}
       {fortuneData && (
@@ -233,12 +257,14 @@ export function FortunePage({
       ) : null}
 
       {/* 5. 底部操作区：未启用 AI 时仅显示复制提示词；启用 AI 后再显示 AI 报告 */}
-      <FortuneAiReportSection {...{ aiReady, computing, aiStatus, aiStreaming, aiMessages, followupDraft }}
-        promptText={effectivePromptText} onChangeFollowupDraft={setFollowupDraft} onGenerateReport={handleGenerateAiReport}
-        onStopStreaming={() => aiAbortRef.current?.abort()} onClearReport={handleClearAiReport} onSendFollowup={handleSendFollowup} />
+      <div ref={aiSectionRef}>
+        <FortuneAiReportSection {...{ aiReady, computing, aiStatus, aiStreaming, aiMessages, followupDraft }}
+          promptText={effectivePromptText} onChangeFollowupDraft={setFollowupDraft} onGenerateReport={handleGenerateAiReport}
+          onStopStreaming={() => aiAbortRef.current?.abort()} onClearReport={handleClearAiReport} onSendFollowup={handleSendFollowup} />
+      </div>
       {archivedReport?.messages.length ? (
-        <details key={archiveKey} className="rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-base)] p-3 sm:p-5">
-          <summary className="cursor-pointer text-sm font-bold">旧版 AI 运势报告（只读快照）</summary>
+        <details key={archiveKey} className="rounded-2xl border border-border bg-card p-4 sm:p-5 [box-shadow:var(--surface-highlight-inset),var(--shadow-card)]">
+          <summary className="cursor-pointer text-sm font-semibold text-foreground">旧版 AI 运势报告（只读快照）</summary>
           <div className="mt-3">
             <AiMessageList messages={archivedReport.messages} />
           </div>

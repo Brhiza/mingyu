@@ -1,7 +1,7 @@
 import { isReadingMessageList, type ReadingMessage } from '../../lib/reading-messages';
 import { withSettingsWriteLock } from '../../lib/settings-lock';
 
-interface StoredSingleReading {
+export interface StoredSingleReading {
   key: string;
   updatedAt: string;
   model: string;
@@ -10,7 +10,7 @@ interface StoredSingleReading {
 }
 
 export const SINGLE_READINGS_STORAGE_KEY = 'mingyu.v2.ai.singleReadings';
-export const MAX_STORED_SINGLE_READINGS = 25;
+export const MAX_STORED_SINGLE_READINGS = 60;
 
 function isStoredSingleReading(item: unknown): item is StoredSingleReading {
   const entry = item as Partial<StoredSingleReading> | null;
@@ -37,18 +37,49 @@ export function loadStoredSingleReadings(): StoredSingleReading[] {
   catch { return []; }
 }
 
+function isQuotaExceededError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const err = error as { name?: unknown; code?: unknown };
+  return err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED' || err.code === 22 || err.code === 1014;
+}
+
+function evictOldestReadingRow(rows: StoredSingleReading[]): StoredSingleReading[] {
+  if (rows.length <= 1) return rows;
+  let oldestIndex = 1;
+  let oldestTs = Date.parse(rows[1]!.updatedAt) || 0;
+  for (let i = 2; i < rows.length; i++) {
+    const ts = Date.parse(rows[i]!.updatedAt) || 0;
+    if (ts < oldestTs) {
+      oldestTs = ts;
+      oldestIndex = i;
+    }
+  }
+  return rows.filter((_, index) => index !== oldestIndex);
+}
+
 function applySingleReadingChange(update: (rows: StoredSingleReading[]) => StoredSingleReading[]): boolean {
   for (let attempt = 0; attempt < 2; attempt++) {
     const rawBefore = window.localStorage.getItem(SINGLE_READINGS_STORAGE_KEY);
     const rawRows = parseStoredSingleReadingRows(rawBefore);
     const preservedUnknown = rawRows.filter((item) => !isStoredSingleReading(item));
-    const next = [...preservedUnknown, ...update(decodeSingleReadings(rawRows))];
+    let candidateRows = update(decodeSingleReadings(rawRows));
     if (window.localStorage.getItem(SINGLE_READINGS_STORAGE_KEY) !== rawBefore) {
       if (attempt === 0) continue;
       return false;
     }
-    window.localStorage.setItem(SINGLE_READINGS_STORAGE_KEY, JSON.stringify(next));
-    return true;
+    while (true) {
+      const next = [...preservedUnknown, ...candidateRows];
+      try {
+        window.localStorage.setItem(SINGLE_READINGS_STORAGE_KEY, JSON.stringify(next));
+        return true;
+      } catch (error) {
+        if (isQuotaExceededError(error) && candidateRows.length > 1) {
+          candidateRows = evictOldestReadingRow(candidateRows);
+          continue;
+        }
+        return false;
+      }
+    }
   }
   return false;
 }

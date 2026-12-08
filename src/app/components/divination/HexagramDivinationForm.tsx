@@ -6,13 +6,15 @@ import { RitualStageShell } from "./RitualStageShell";
 import { DivinationFormLayout } from './DivinationFormLayout';
 import { useDivinationFormFields, useDivinationSubmission, type DivinationFormOptions } from './useDivinationFormFields';
 import { LiveChartWorkbench, ManualCastStudio } from './DivinationMethodRenderer';
+import { PageSchoolSettingsButton } from '../shared/PageSchoolSettingsButton';
 import { ChartModeRow, ChartTimeControls } from './ChartTimeControls';
 import { useRitualTimeout } from './useRitualTimeout';
+import { SettingsSection } from '../settings/SettingsFields';
 import { SegmentedControl } from '../../../components/ui/segmented-control';
 
 const LIUYAO_MODES = [
-  { value: 'time', label: '时间起卦' }, { value: 'coins', label: '三钱摇卦' },
-  { value: 'yarrow', label: '蓍草十八变' }, { value: 'manual', label: '手动录爻' },
+  { value: 'time', label: '时间' }, { value: 'coins', label: '摇钱' },
+  { value: 'yarrow', label: '蓍草' }, { value: 'manual', label: '自选' },
 ] as const;
 
 export function HexagramDivinationForm(options: DivinationFormOptions) {
@@ -117,23 +119,42 @@ export function HexagramDivinationForm(options: DivinationFormOptions) {
     onUpdateYarrow: (next) => { reset(); setLiuyaoYarrowLines(next); },
   };
 
+  const renderSegmentedMode = (cancelYarrow?: () => void, fullWidth = false) => (
+    <SegmentedControl
+      size={fullWidth ? 'default' : 'sm'}
+      className={fullWidth ? 'w-full' : undefined}
+      value={liuyaoCastMode}
+      options={LIUYAO_MODES}
+      onChange={(mode) => {
+        if (mode !== liuyaoCastMode) cancelYarrow?.();
+        reset();
+        setLiuyaoCastMode(mode);
+      }}
+    />
+  );
   const modeControl = (cancelYarrow?: () => void) => <ChartModeRow>
-    <SegmentedControl value={liuyaoCastMode} options={LIUYAO_MODES} onChange={(mode) => {
-      if (mode !== liuyaoCastMode) cancelYarrow?.();
-      reset();
-      setLiuyaoCastMode(mode);
-    }} />
+    {renderSegmentedMode(cancelYarrow)}
   </ChartModeRow>;
   const renderContent = () => {
     if (liuyaoCastMode === 'time') {
       return <LiveChartWorkbench key={method} method="liuyao" payload={buildPayload()}
-        mobilePrimary={renderCompactTimeStepper('shichen')} mobileSummary="时间起卦" question={liveQuestion}
+        mobilePrimary={renderCompactTimeStepper('shichen')} question={liveQuestion}
+        mobileControls={
+          <SettingsSection title="起卦参数">
+            <div className="grid gap-1.5">
+              <span className="text-xs font-semibold text-content-secondary">起卦方式</span>
+              {renderSegmentedMode(undefined, true)}
+            </div>
+            {renderUnifiedTime('起卦时间', '起卦', false, 'shichen', 'sheet')}
+          </SettingsSection>
+        }
         onChangeQuestion={setLiveQuestion} onOpenConnect={onOpenConnect} showSubmitButton={showSubmit}
         controls={<ChartTimeControls time={renderUnifiedTime('起卦时间', '起卦', false, 'shichen')}>{modeControl()}</ChartTimeControls>} />;
     }
     return <ManualCastStudio cast={liuyaoCast}>
-      {(parts) => <RitualStageShell showSubmitButton={showSubmit} submitLabel="开始占卜" stepBar={parts.stepBar} actions={parts.actions} isComplete={parts.isComplete} headerRight={modeControl(parts.cancelPendingYarrowCast)}>
-        {liuyaoCastMode === 'manual' ? <div className="liuyao-ritual-single w-[min(100%,_480px)] grid gap-2.5">{parts.rightContent}</div> : <div className="liuyao-ritual-split grid grid-cols-[minmax(0,_1fr)_minmax(0,_1fr)] items-center gap-5 w-full max-[680px]:grid-cols-[minmax(0,_1fr)] max-[680px]:gap-3.5">
+      {(parts) => <RitualStageShell showSubmitButton={showSubmit} submitLabel="开始占卜" stepBar={parts.stepBar} actions={parts.actions} isComplete={parts.isComplete}
+        headerRight={<div className="flex w-full items-center justify-between gap-2 sm:w-auto">{modeControl(parts.cancelPendingYarrowCast)}<PageSchoolSettingsButton method="liuyao" compact /></div>}>
+        {liuyaoCastMode === 'manual' ? <div className="liuyao-ritual-single w-[min(100%,_580px)] grid gap-2.5">{parts.rightContent}</div> : <div className="liuyao-ritual-split grid grid-cols-[minmax(0,_1fr)_minmax(0,_1fr)] items-center gap-5 w-full max-[680px]:grid-cols-[minmax(0,_1fr)] max-[680px]:gap-3.5">
           <div className="liuyao-ritual-pane flex flex-col gap-3 min-w-0">{parts.leftExtra}</div>
           <div className="liuyao-ritual-pane flex flex-col gap-3 min-w-0">{parts.rightContent}</div>
         </div>}

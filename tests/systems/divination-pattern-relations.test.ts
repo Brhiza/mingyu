@@ -200,8 +200,8 @@ test('梅花易数：修复体克用阶段走势判定，并输出【体用阶�
     },
     NOW,
   );
-  assert.match(res.prompt.text, /【体用阶段演变与制衡关系】/);
-  assert.match(res.prompt.text, /三阶段体用轨迹：.*走势定性：(全程顺势|先顺后阻|先阻后通|全程受制|波动拉锯)/);
+  assert.match(res.prompt.text, /【体用与阶段】/);
+  assert.match(res.prompt.text, /阶段制衡：三阶段呈「(全程顺势|先顺后阻|先阻后通|全程受制|波动拉锯)」/);
   assert.match(res.prompt.text, /体用党众对比：/);
   assert.match(res.prompt.text, /月令旺衰与体用制衡：/);
 });

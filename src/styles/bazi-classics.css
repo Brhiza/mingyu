@@ -7,12 +7,15 @@
   .bazi-shensha-tag.is-unlucky { --bazi-shensha-tone: #b91c1c; }
   .bazi-shensha-tag.is-neutral { --bazi-shensha-tone: #a16207; }
   .bazi-shensha-empty { color: var(--text-muted); }
+  :root[data-theme='dark'] .bazi-shensha-tag.is-lucky { --bazi-shensha-tone: #86efac; }
+  :root[data-theme='dark'] .bazi-shensha-tag.is-unlucky { --bazi-shensha-tone: #fca5a5; }
+  :root[data-theme='dark'] .bazi-shensha-tag.is-neutral { --bazi-shensha-tone: #fcd34d; }
   @media (prefers-color-scheme: dark) {
-    .bazi-shensha-tag.is-lucky { --bazi-shensha-tone: #86efac; }
-    .bazi-shensha-tag.is-unlucky { --bazi-shensha-tone: #fca5a5; }
-    .bazi-shensha-tag.is-neutral { --bazi-shensha-tone: #fcd34d; }
+    :root:not([data-theme='light']) .bazi-shensha-tag.is-lucky { --bazi-shensha-tone: #86efac; }
+    :root:not([data-theme='light']) .bazi-shensha-tag.is-unlucky { --bazi-shensha-tone: #fca5a5; }
+    :root:not([data-theme='light']) .bazi-shensha-tag.is-neutral { --bazi-shensha-tone: #fcd34d; }
   }
-  .bazi-stem-revealed { display: inline-grid; place-items: center; width: 14px; height: 14px; margin-left: 0; border-radius: 4px; background: color-mix(in srgb, var(--accent-strong) 13%, transparent); color: var(--accent-strong); font-size: 10px; font-weight: 800; line-height: 1; }
+  .bazi-stem-revealed { display: inline-grid; place-items: center; width: 14px; height: 14px; margin-left: 0; border-radius: 4px; background: color-mix(in srgb, var(--accent-strong) 13%, transparent); color: var(--accent-strong); font-size: 10px; font-weight: 700; line-height: 1; }
   .ziwei-relation-triangle { fill: none; vector-effect: non-scaling-stroke; stroke: currentColor; stroke-width: 1.25; stroke-dasharray: 4 6; stroke-linecap: round; opacity: 0.32; }
   .ziwei-detail-card { margin-top: 0; padding: 14px 0 0; border-radius: 0; border: none; border-top: 1px solid var(--border-soft); background: transparent; display: grid; gap: 12px; }
   .ziwei-detail-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
@@ -22,21 +25,21 @@
     .bz-computed-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
   .bz-computed-card { display: grid; gap: 4px; padding: 11px 13px; border-radius: 12px; border: 1px solid var(--border-soft); background: var(--surface-base); }
-  .bz-computed-label { font-size: 11.5px; font-weight: 750; color: var(--text-muted); }
-  .bz-computed-value { font-size: 15px; font-weight: 800; color: var(--accent-strong); }
-  .bz-computed-sub { font-size: 11.5px; color: var(--text-secondary); line-height: 1.4; }
+  .bz-computed-label { font-size: 12px; font-weight: 600; color: var(--text-muted); }
+  .bz-computed-value { font-size: 15px; font-weight: 700; color: var(--accent-strong); }
+  .bz-computed-sub { font-size: 12px; color: var(--text-secondary); line-height: 1.4; }
   .bz-relations-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; padding: 10px 13px; border-radius: 12px; border: 1px solid var(--border-soft); background: var(--surface-base); }
-  .bz-relations-label { font-size: 12px; font-weight: 800; color: var(--text-muted); flex-shrink: 0; }
+  .bz-relations-label { font-size: 12px; font-weight: 700; color: var(--text-muted); flex-shrink: 0; }
   .bz-relations-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; flex: 1 1 auto; min-width: 0; }
   .bz-relations-chips > *:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .ziwei-patterns-list, .wb-computed-list { display: grid; gap: 7px; }
   .ziwei-pattern-item, .wb-computed-item { display: grid; gap: 3px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border-soft); background: var(--surface-elevated); }
-  .ziwei-pattern-name, .wb-computed-title { font-size: 12.5px; font-weight: 800; color: var(--accent-strong); }
-  .ziwei-pattern-name.is-good, .wb-computed-item.is-good .wb-computed-title { color: #2b7a53; }
+  .ziwei-pattern-name, .wb-computed-title { font-size: 13px; font-weight: 600; color: var(--accent-strong); }
+  .ziwei-pattern-name.is-good, .wb-computed-item.is-good .wb-computed-title { color: var(--success-text); }
   .ziwei-pattern-desc, .wb-computed-desc { margin: 0; font-size: 12px; color: var(--text-secondary); line-height: 1.5; }
-  .ziwei-pattern-quote, .wb-computed-quote { font-size: 11.5px; color: var(--text-muted); }
-  .wb-computed-item.is-good { border-color: rgba(22, 163, 74, 0.35); background: rgba(240, 253, 244, 0.55); }
-  .wb-computed-item.is-bad { border-color: rgba(220, 38, 38, 0.32); background: rgba(254, 242, 242, 0.55); }
+  .ziwei-pattern-quote, .wb-computed-quote { font-size: 12px; color: var(--text-muted); }
+  .wb-computed-item.is-good { border-color: color-mix(in srgb, var(--success-text) 32%, transparent); background: color-mix(in srgb, var(--success-text) 8%, var(--surface-base)); }
+  .wb-computed-item.is-bad { border-color: color-mix(in srgb, var(--danger-text) 30%, transparent); background: color-mix(in srgb, var(--danger-text) 8%, var(--surface-base)); }
 }
 @layer components.responsive {
   @media (max-width: 1023px) {
@@ -45,13 +48,10 @@
     .bz-relations-chips > * { flex: 0 0 auto; white-space: nowrap; }
   }
   @media (max-width: 679px) {
-    .ziwei-detail-card { border: 1px solid var(--border-soft); border-radius: 6px; background: var(--surface-base); padding: 8px 10px; box-shadow: none; margin: 0; }
-  }
-  @media (max-width: 640px), (max-width: 900px) and (max-height: 520px) {
     .ziwei-detail-head, .ziwei-detail-head > div { min-width: 0; }
     .ziwei-detail-head { display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
     .ziwei-detail-head h4 { font-size: 16px; }
-    .ziwei-detail-card { margin-top: 8px; gap: 8px; padding: 10px 12px; border-radius: 10px; box-shadow: none; }
+    .ziwei-detail-card { margin-top: 8px; gap: 8px; padding: 10px 12px; border: 1px solid var(--border-soft); border-radius: 10px; background: var(--surface-base); box-shadow: none; }
     .bazi-stem-revealed { width: 12px; height: 12px; margin-left: 0; font-size: 8.5px; }
     .bazi-shensha-tag { min-height: 20px; padding: 2px 6px; font-size: 11px; font-weight: 600; border-radius: 4px; }
   }

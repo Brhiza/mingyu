@@ -3,7 +3,6 @@ export type PromptReplyStyle = 'standard' | 'concise' | 'deep';
 export interface PromptGuidanceOptions {
   enableContract?: boolean;
   replyStyle?: PromptReplyStyle;
-  topTaskAnchor?: boolean;
   customFramework?: string;
 }
 

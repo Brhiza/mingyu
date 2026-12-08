@@ -1,12 +1,12 @@
-import { IconLabelButton } from './shared/IconLabelButton';
+import { WorkspaceSkeleton } from './WorkspaceSkeleton';
 import { toast } from '../../components/ui/toast';
 import * as React from 'react';
-import { Bot, MessageSquarePlus, Sparkles } from 'lucide-react';
+import { Bot, Sparkles } from 'lucide-react';
 import type { PersonalCase } from '../../web/workspace/cases-store';
 import { BUILTIN_AI_BASE_URL } from '../../ai';
 import type { AgentChatSession, AgentToolTrace } from '../../web/web-agent';
-import { activateWebAiProfile, getActiveWebAiProfileId, isChatAgentConfigured, loadWebAiProfiles, readWebAiConfig, subscribeWebAiConfig, type AiConfigProfile } from '../../web/web-ai';
-import type { ExtractedBirthProfile, ExtractedStructuredInputs } from '../../router-model/birth-extractor';
+import { activateWebAiProfile, getActiveWebAiProfileId, isChatAgentConfigured, isWebAiConfigured, isWebAiEnabled, loadWebAiProfiles, readWebAiConfig, subscribeWebAiConfig, type AiConfigProfile } from '../../web/web-ai';
+import type { ExtractedBirthProfile, ExtractedStructuredInputs, PartnerBirthHint } from '../../router-model/birth-extractor';
 import type { MethodId } from '../../router-model/index';
 import type { SynastryRelationship } from '../../systems/focus-presets';
 import { cn } from '../../lib/utils';
@@ -21,11 +21,16 @@ const Select = React.lazy(() => import('../../components/ui/select')
 export interface LocalAgentApplyPayload {
   method: MethodId;
   query: string;
+  rawQuery?: string;
   profiles: ExtractedBirthProfile[];
   isTwoPerson: boolean;
   relationship?: SynastryRelationship;
+  partnerHint?: PartnerBirthHint;
   structured: ExtractedStructuredInputs;
   attachedCaseId?: string | null;
+  explicitYear?: number;
+  fortuneScope?: 'daily' | 'monthly' | 'yearly';
+  autoStartAi?: boolean;
 }
 
 export interface AgentChatPanelProps {
@@ -34,7 +39,6 @@ export interface AgentChatPanelProps {
   cases: readonly PersonalCase[];
   isRunning: boolean;
   statusText: string;
-  onlineAiActive?: boolean;
   brandSeal?: React.ReactNode;
   onSendMessage: (text: string) => void;
   onStop: () => void;
@@ -54,11 +58,10 @@ export function AgentChatPanel({
   cases,
   isRunning,
   statusText,
-  onlineAiActive = true,
   brandSeal,
   onSendMessage,
   onStop,
-  onNewChat,
+  onNewChat: _onNewChat,
   onSelectAttachedCase,
   onOpenConnect,
   onOpenVisualResult,
@@ -95,8 +98,8 @@ export function AgentChatPanel({
   const configured = isChatAgentConfigured(aiConfig);
   const isHomeHero = variant === 'home-hero';
   const useLocalRouter =
-    isHomeHero && !onlineAiActive && Boolean(onApplyLocalAgentRecommendation);
-  const hasMessages = (!isHomeHero || Boolean(onlineAiActive)) && session.messages.length > 0;
+    isHomeHero && Boolean(onApplyLocalAgentRecommendation);
+  const hasMessages = !isHomeHero && session.messages.length > 0;
   const canInteract = useLocalRouter || configured;
 
   React.useEffect(() => {
@@ -138,14 +141,24 @@ export function AgentChatPanel({
         if (composerRef.current) {
           composerRef.current.style.height = '';
         }
+        const aiReady = isWebAiEnabled() && isWebAiConfigured(aiConfig);
+        const explicitYear = plan.analysis.fortuneScope.explicitYears[0];
+        const fortuneScope = /本月|这个月|月运|流月/.test(content)
+          ? 'monthly'
+          : (/今年|明年|年运|流年/.test(content) || explicitYear !== undefined ? 'yearly' : 'daily');
         await onApplyLocalAgentRecommendation({
           method,
           query: extractSubstantiveQuestion(plan.query),
+          rawQuery: content,
           profiles: extracted.profiles,
           isTwoPerson: extracted.isTwoPerson,
           relationship: extracted.relationship,
+          ...(extracted.partnerHint && { partnerHint: extracted.partnerHint }),
           structured: extracted.structured,
           attachedCaseId: session.attachedCaseId,
+          explicitYear,
+          fortuneScope,
+          autoStartAi: aiReady,
         });
       } finally {
         if (mountedRef.current) setIsLocalRouting(false);
@@ -208,13 +221,13 @@ export function AgentChatPanel({
     cases, session, onSelectAttachedCase, onOpenMobileTools, onOpenConnect, localRoutingNotice, isRunning, statusText, onStop,
   };
 
-  return <section aria-label={isHomeHero ? 'AI 对话' : '对话详情'} className={cn(
+  return <section aria-label={isHomeHero ? '智能路由' : '对话详情'} className={cn(
     'mx-auto flex w-full min-w-0 max-w-195 flex-col',
     hasHero ? 'pt-2 pb-1 min-[680px]:gap-3'
       : isHomeHero ? `gap-3 py-1 ${fullHeight}` : 'h-full min-h-0 flex-1 gap-2',
   )}>
     {hasHero ? <div className="flex flex-col items-center gap-2.5 text-center min-[680px]:gap-3">
-      {brandSeal ?? <span className="grid size-10 place-items-center rounded-2xl bg-primary-strong text-primary-foreground shadow-lg">
+      {brandSeal ?? <span className="grid size-10 place-items-center rounded-[12px] bg-primary-strong text-primary-foreground shadow-[0_4px_14px_var(--accent-soft-strong)]">
         <HeroIcon className="size-5" aria-hidden="true" />
       </span>}
       <h1 className="m-0 pl-[0.42em] font-sans text-[21px] font-extrabold tracking-tight text-foreground min-[680px]:text-[26px]">今天想问什么？</h1>
@@ -228,7 +241,7 @@ export function AgentChatPanel({
       <div className="flex flex-wrap items-center gap-1.5">
         {profiles.length >= 2 && <React.Suspense fallback={null}>
           <Select aria-label="切换模型配置" size="sm" value={activeProfileId ?? ''} disabled={isRunning}
-            className="w-auto max-w-37 text-[11px] font-semibold" onValueChange={(id) => {
+            className="w-auto max-w-37 font-semibold" onValueChange={(id) => {
               try {
                 const profile = activateWebAiProfile(id);
                 if (profile) setActiveProfileId(profile.id);
@@ -239,11 +252,9 @@ export function AgentChatPanel({
             {profiles.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </Select>
         </React.Suspense>}
-        <IconLabelButton icon={MessageSquarePlus} iconClassName="size-3.5" variant="ghost" size="xs"
-          disabled={isRunning} onClick={onNewChat} title="开启新对话">新对话</IconLabelButton>
       </div>
     </div>}
-    {!hasHero && <React.Suspense fallback={<div role="status" className="text-sm text-muted-foreground">正在加载对话…</div>}>
+    {!hasHero && <React.Suspense fallback={<WorkspaceSkeleton variant="chat" />}>
       <AgentChatMessages {...{ scrollRef, nearBottomRef, isHomeHero, hasMessages, brandSeal, session,
         onOpenVisualResult, statusText, handleCopy }} copiedMsgId={copiedMsgId} />
     </React.Suspense>}

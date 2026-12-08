@@ -120,7 +120,7 @@ export function renderWebAiConfigFields({
                   </Button>}
                 </div>
                 {menu && models.length > 0 && (
-                  <div role="listbox" aria-label="可选模型列表" className="absolute inset-x-0 top-full z-50 mt-1 max-h-56 overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-(--shadow-md)">
+                  <div role="listbox" aria-label="可选模型列表" className="ws-popover-in ws-glass-chrome ws-scroll-fade-y ws-scroll-fade-sm ws-scrollbar-subtle absolute inset-x-0 top-full z-50 mt-1 max-h-56 overflow-y-auto rounded-xl border border-border p-1 [box-shadow:var(--surface-highlight-inset),var(--shadow-lg)]">
                     {visibleModels.map(name => (
                       <Button key={name} role="option" aria-selected={model === name} variant={model === name ? 'pillActive' : 'ghost'}
                         size="sm" className="w-full justify-between rounded-lg font-mono" onClick={() => updateModel(name, null)}>

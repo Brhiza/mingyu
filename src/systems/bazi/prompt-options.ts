@@ -13,9 +13,13 @@ type School = typeof baziSchoolIds[number];
 export const baziSchools: Record<School, { label: string; task: string }> = tables.baziSchools;
 
 export function baziPromptTask(options: { topic?: Topic; schools?: School[] } | undefined) {
-  const topic = baziTopics[options?.topic ?? 'general'];
+  const topicId = options?.topic;
+  const topicLine = topicId
+    ? `【主题：${baziTopics[topicId].label}】\n核对重点：${baziTopics[topicId].focus}。${baziTopics[topicId].task}`
+    : '';
   const schools = [...new Set(options?.schools ?? [])].map((id) => `${baziSchools[id].label}：${baziSchools[id].task}`);
-  return [`【主题：${topic.label}】\n核对重点：${topic.focus}。${topic.task}`,
+  return [
+    topicLine,
     schools.length ? `【解读口径】\n${schools.join('\n')}\n不同口径各自说明依据和差异。` : '',
-    '只使用本次列出的盘面和时间层级；未列前提或限定的项目明示边界，不虚构结果。'].filter(Boolean).join('\n\n');
+  ].filter(Boolean).join('\n\n');
 }

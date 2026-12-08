@@ -1,7 +1,7 @@
 /* Five accent palettes share the same semantic surface, text, and interaction tokens. */
 :root {
   color-scheme: light;
-  --font-family-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+  --font-family-sans: system-ui, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
   --font-family-serif: var(--font-family-sans);
   --font-family-mono: 'SFMono-Regular', ui-monospace, 'Cascadia Mono', 'Menlo', monospace;
   --font-sans: var(--font-family-sans);
@@ -28,21 +28,21 @@
   --secondary-soft: rgb(from var(--secondary) r g b / 0.12);
   --secondary-soft-strong: rgb(from var(--secondary) r g b / 0.2);
   --highlight-soft: rgba(201, 164, 97, 0.18);
-  --surface-page: #f7f4ee;
-  --surface-page-end: #efeae0;
-  --surface-base: #fdfbf7;
-  --surface-base-rgb: 253 251 247;
-  --surface-panel: rgb(var(--surface-base-rgb) / var(--surface-panel-opacity, 0.93));
+  --surface-page: #f6f3ec;
+  --surface-page-end: #eee9de;
+  --surface-base: #fffdfa;
+  --surface-base-rgb: 255 253 250;
+  --surface-panel: rgb(var(--surface-base-rgb) / var(--surface-panel-opacity, 0.94));
   --surface-soft: rgb(from var(--surface-soft-solid) r g b / var(--surface-soft-opacity, 0.95));
   --surface-muted: rgb(from var(--surface-muted-solid) r g b / var(--surface-muted-opacity, 0.96));
-  --surface-elevated: rgba(254, 252, 249, 0.97);
+  --surface-elevated: rgba(255, 254, 252, 0.98);
   --surface-elevated-strong: rgba(255, 254, 251, 0.99);
   --surface-soft-solid: #f4efe6;
   --surface-muted-solid: #ece5da;
   --surface-overlay: rgb(var(--surface-base-rgb) / 0.92);
-  --border-soft: rgba(120, 108, 92, 0.16);
-  --border-strong: rgba(100, 88, 72, 0.26);
-  --border-contrast: rgb(from var(--accent-strong) r g b / 0.28);
+  --border-soft: rgba(120, 108, 92, 0.12);
+  --border-strong: rgba(100, 88, 72, 0.22);
+  --border-contrast: rgb(from var(--accent-strong) r g b / 0.3);
   --state-idle-surface: color-mix(in srgb, var(--surface-muted) 45%, var(--surface-base));
   --state-hover-surface: color-mix(in srgb, var(--text-muted) 7%, var(--surface-base));
   --state-selected-surface: color-mix(in srgb, var(--accent-strong) 12%, var(--surface-base));
@@ -71,18 +71,20 @@
   --destructive: var(--danger-text);
   --border: var(--border-soft);
   --ring: var(--accent);
-  --ws-canvas: 1120px;
+  --ws-canvas: 1200px;
   --shadow-lg: 0 20px 52px rgba(28, 25, 23, 0.08);
   --shadow-md: 0 10px 26px rgba(28, 25, 23, 0.065), 0 1px 3px rgba(28, 25, 23, 0.04);
-  --shadow-card: 0 4px 18px rgba(28, 25, 23, 0.045), 0 1px 2px rgba(28, 25, 23, 0.035);
+  --shadow-card: 0 1px 2px rgba(28, 25, 23, 0.04), 0 6px 20px rgba(28, 25, 23, 0.035);
   --shadow-sm: 0 1px 3px rgba(28, 25, 23, 0.07);
   --backdrop-scrim: rgba(24, 21, 18, 0.46);
-  --radius-page-card: 12px;
-  --radius-control: 8px;
+  --radius-page-card: 16px;
+  --radius-inner: 12px;
+  --radius-control: 9px;
   --radius-compact: 6px;
+  --radius-modal: 20px;
   --radius-pill: 999px;
-  --text-heading: 1.125rem;
-  --text-body: 0.9375rem;
+  --text-heading: 1rem;
+  --text-body: 0.875rem;
   --text-sm: 0.8125rem;
   --motion-fast: 140ms;
   --motion-base: 200ms;
@@ -101,7 +103,7 @@
   font-family: var(--font-sans);
   line-height: 1.55;
   font-weight: 400;
-  letter-spacing: 0.01em;
+  letter-spacing: 0;
 }
 
 @utility dark-palette-blossom {
@@ -133,15 +135,15 @@
   --highlight-soft: rgba(120, 92, 48, 0.36);
   --surface-page: #111110;
   --surface-page-end: #171513;
-  --surface-base: #191816;
-  --surface-base-rgb: 25 24 22;
+  --surface-base: #1b1a18;
+  --surface-base-rgb: 27 26 24;
   --surface-elevated: rgba(31, 29, 27, 0.95);
   --surface-elevated-strong: rgba(36, 34, 31, 0.98);
   --surface-soft-solid: #262420;
   --surface-muted-solid: #2e2b27;
   --surface-overlay: rgba(20, 19, 17, 0.92);
-  --border-soft: rgba(185, 173, 156, 0.16);
-  --border-strong: rgba(205, 192, 174, 0.26);
+  --border-soft: rgba(185, 173, 156, 0.12);
+  --border-strong: rgba(205, 192, 174, 0.22);
   --state-selected-surface: color-mix(in srgb, var(--accent) 18%, var(--surface-base));
   --state-selected-surface-strong: color-mix(in srgb, var(--accent) 26%, var(--surface-base));
   --wuxing-mu: #68c996;
@@ -190,8 +192,8 @@
   --surface-elevated-strong: rgba(254, 253, 255, 0.99);
   --surface-soft-solid: #f2ebf6;
   --surface-muted-solid: #e9e0ef;
-  --border-soft: rgba(112, 92, 122, 0.16);
-  --border-strong: rgba(94, 74, 104, 0.26);
+  --border-soft: rgba(112, 92, 122, 0.12);
+  --border-strong: rgba(94, 74, 104, 0.22);
 }
 
 :root[data-accent-theme='indigo'] {
@@ -213,8 +215,8 @@
   --surface-elevated-strong: rgba(253, 254, 255, 0.99);
   --surface-soft-solid: #ebf1f7;
   --surface-muted-solid: #e0e8f1;
-  --border-soft: rgba(78, 102, 126, 0.16);
-  --border-strong: rgba(62, 86, 110, 0.26);
+  --border-soft: rgba(78, 102, 126, 0.12);
+  --border-strong: rgba(62, 86, 110, 0.22);
 }
 
 :root[data-accent-theme='jade'] {
@@ -236,8 +238,8 @@
   --surface-elevated-strong: rgba(253, 255, 254, 0.99);
   --surface-soft-solid: #eaf3ee;
   --surface-muted-solid: #dfebe4;
-  --border-soft: rgba(74, 110, 96, 0.16);
-  --border-strong: rgba(58, 92, 78, 0.26);
+  --border-soft: rgba(74, 110, 96, 0.12);
+  --border-strong: rgba(58, 92, 78, 0.22);
 }
 
 :root[data-accent-theme='amber'] {
@@ -259,8 +261,8 @@
   --surface-elevated-strong: rgba(255, 254, 251, 0.99);
   --surface-soft-solid: #f5eee1;
   --surface-muted-solid: #ece3d2;
-  --border-soft: rgba(126, 102, 70, 0.16);
-  --border-strong: rgba(108, 84, 52, 0.26);
+  --border-soft: rgba(126, 102, 70, 0.12);
+  --border-strong: rgba(108, 84, 52, 0.22);
 }
 
 @utility dark-palette-violet {
@@ -283,8 +285,8 @@
   --surface-soft-solid: #292431;
   --surface-muted-solid: #322c3b;
   --surface-overlay: rgba(20, 17, 24, 0.92);
-  --border-soft: rgba(190, 175, 206, 0.16);
-  --border-strong: rgba(208, 194, 224, 0.26);
+  --border-soft: rgba(190, 175, 206, 0.12);
+  --border-strong: rgba(208, 194, 224, 0.22);
 }
 :root[data-theme='dark'][data-accent-theme='violet'] { @apply dark-palette-violet; }
 
@@ -308,8 +310,8 @@
   --surface-soft-solid: #222c38;
   --surface-muted-solid: #2a3644;
   --surface-overlay: rgba(15, 20, 27, 0.92);
-  --border-soft: rgba(162, 186, 210, 0.16);
-  --border-strong: rgba(182, 206, 228, 0.26);
+  --border-soft: rgba(162, 186, 210, 0.12);
+  --border-strong: rgba(182, 206, 228, 0.22);
 }
 
 :root[data-theme='dark'][data-accent-theme='indigo'] { @apply dark-palette-indigo; }
@@ -334,8 +336,8 @@
   --surface-soft-solid: #212f2a;
   --surface-muted-solid: #293933;
   --surface-overlay: rgba(15, 21, 19, 0.92);
-  --border-soft: rgba(162, 196, 182, 0.16);
-  --border-strong: rgba(182, 214, 200, 0.26);
+  --border-soft: rgba(162, 196, 182, 0.12);
+  --border-strong: rgba(182, 214, 200, 0.22);
 }
 
 :root[data-theme='dark'][data-accent-theme='jade'] { @apply dark-palette-jade; }
@@ -360,8 +362,8 @@
   --surface-soft-solid: #2e271e;
   --surface-muted-solid: #383025;
   --surface-overlay: rgba(21, 18, 13, 0.92);
-  --border-soft: rgba(206, 186, 154, 0.16);
-  --border-strong: rgba(222, 202, 170, 0.26);
+  --border-soft: rgba(206, 186, 154, 0.12);
+  --border-strong: rgba(222, 202, 170, 0.22);
 }
 
 :root[data-theme='dark'][data-accent-theme='amber'] { @apply dark-palette-amber; }

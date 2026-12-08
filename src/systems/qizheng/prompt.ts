@@ -9,6 +9,7 @@ import { DomainError } from '../../core/domain-error-base';
 import { getYearSixtyCycle, isKe, isSheng } from '../ganzhi-foundation';
 import { inferFortuneScope } from '../../router-model/fortune-scope';
 import { civilDateAtReference, civilDateTimeToUtcTimestamp } from '../shared/civil-time';
+import { formatPromptInstant } from '../shared/fixed-offset-time';
 import { resolveFlowTime } from './flow-time';
 import { qizhengBirthdayMinorLimit } from './time-lords';
 import { QIZHENG_PALACE_RULERS as masters, qizhengStarElement, qizhengStarName } from './tradition';
@@ -176,7 +177,7 @@ function buildQizhengPatternRelations(data: Data): string {
       const links = contactLabels(contactsWithMing(star), '照');
       return links.length ? [`${star.name}（${star.palace}·${links.join('、')}）`] : [];
     });
-    lines.push(`余奴犯主核验：${yuNuHits.length ? `${yuNuHits.join('、')}与命主/命宫交会，防同气余奴夺主减力` : `${yuNuStars.join('、')}未直接同宫或三方对照交会命主`}。`);
+    lines.push(`余奴犯主核验：${yuNuHits.length ? `${yuNuHits.join('、')}与命主/命宫交会，防同气余奴夺主减力` : `${yuNuStars.join('、')}未直接交会命主`}。`);
   }
   return lines.join('\n');
 }
@@ -335,9 +336,17 @@ export function renderQizhengData(data: Data, question: string, options: Input['
   const genderLabel = data.input.gender === 'male' ? '男' : data.input.gender === 'female' ? '女' : '';
   const digestLines = [...buildMethodSituationDigest('qizheng', data, question), ...qizhengUpgradeHighlights(data, measuredLimit, Boolean(flowing))];
   const mingMethod = data.mingDu.method === '太阳同度立命' ? '太阳同度立命度' : '地平真上升点立命度';
+  const birthBasisOpts = { timezone: data.basis.timezone, timeZoneId: data.input.birth.timeZoneId };
+  const isBeijingBirth = data.input.birth.timeZoneId === 'Asia/Shanghai' || (!data.input.birth.timeZoneId && data.basis.timezone === 8);
+  const birthTimeText = isBeijingBirth
+    ? `出生 ${formatPromptInstant(data.basis.utcDateTime, birthBasisOpts)}`
+    : `出生瞬时协调世界时${formatQizhengClock(data.basis.utcDateTime)}；时区偏移${data.basis.timezone >= 0 ? '+' : ''}${data.basis.timezone}`;
+  const fmtMoon = (ts: number) => isBeijingBirth
+    ? formatPromptInstant(new Date(ts), birthBasisOpts)
+    : `协调世界时 ${formatQizhengClock(new Date(ts).toISOString())}`;
   const text = formatSections([
     { title: '局势要点', lines: digestLines },
-    { title: '七政四余本命', lines: [`${genderLabel ? `${kvLine('性别', genderLabel)}；` : ''}出生瞬时协调世界时${formatQizhengClock(data.basis.utcDateTime)}；时区偏移${data.basis.timezone >= 0 ? '+' : ''}${data.basis.timezone}；宫位取${data.basis.palaceTimeStandard === 'true-solar' ? '真太阳时' : '民用时间'}。\n命宫${signs[data.mingGong]}，身宫${signs[data.shenGong]}，命主${data.mingZhu}；${mingMethod}：${data.mingDu.xiu}宿${data.mingDu.xiuDegree.toFixed(2)}°（度主${data.mingDu.duZhu}）。\n${buildQizhengCoreRulers(data)}`] },
+    { title: '七政四余本命', lines: [`${genderLabel ? `${kvLine('性别', genderLabel)}；` : ''}${birthTimeText}；宫位取${data.basis.palaceTimeStandard === 'true-solar' ? '真太阳时' : '民用时间'}。\n命宫${signs[data.mingGong]}，身宫${signs[data.shenGong]}，命主${data.mingZhu}；${mingMethod}：${data.mingDu.xiu}宿${data.mingDu.xiuDegree.toFixed(2)}°（度主${data.mingDu.duZhu}）。\n${buildQizhengCoreRulers(data)}`] },
     { title: '十一星', lines: starLines },
     { lines: [options?.includeStarMeanings ? renderQizhengStarMeanings(data.stars) : ''] },
     { title: '吊照', lines: [relationLines.join('；') || '未命中所列相位。'] },
@@ -350,7 +359,7 @@ export function renderQizhengData(data: Data, question: string, options: Input['
     { lines: [flowText] },
     { lines: [limitText] },
     { lines: [eventText] },
-    { title: '出生时天文背景', lines: [`太阳视高度${data.sky.sunAltitudeDegrees.toFixed(2)}°（${crossingText}）；${data.moonPhase.eightPhaseName}${data.moonPhase.waxing ? '盈' : '亏'}，月相角${data.moonPhase.phaseAngleDegrees.toFixed(2)}°，月面照明约${(data.moonPhase.illuminationFraction * 100).toFixed(1)}%，朔望月龄${data.moonPhase.approximateMoonAgeDays.toFixed(2)}日。\n前一四正${data.moonPhase.previous.name}：协调世界时 ${formatQizhengClock(new Date(data.moonPhase.previous.utcTimestamp).toISOString())}；${data.moonPhase.current ? `当前四正${data.moonPhase.current.name}；` : ''}下一四正${data.moonPhase.next.name}：协调世界时 ${formatQizhengClock(new Date(data.moonPhase.next.utcTimestamp).toISOString())}。`] },
+    { title: '出生时天文背景', lines: [`太阳视高度${data.sky.sunAltitudeDegrees.toFixed(2)}°（${crossingText}）；${data.moonPhase.eightPhaseName}${data.moonPhase.waxing ? '盈' : '亏'}，月相角${data.moonPhase.phaseAngleDegrees.toFixed(2)}°，月面照明约${(data.moonPhase.illuminationFraction * 100).toFixed(1)}%，朔望月龄${data.moonPhase.approximateMoonAgeDays.toFixed(2)}日。\n前一四正${data.moonPhase.previous.name}：${fmtMoon(data.moonPhase.previous.utcTimestamp)}；${data.moonPhase.current ? `当前四正${data.moonPhase.current.name}；` : ''}下一四正${data.moonPhase.next.name}：${fmtMoon(data.moonPhase.next.utcTimestamp)}。`] },
     { lines: [formatSchoolAlgorithmSection(evaluateQizhengSchoolAlgorithms({ ...data, enNan }, options?.schools))] },
     { lines: [formatSchoolGuidance(options?.schools, qizhengSchools)] },
     { lines: [options?.includeClassics
@@ -375,8 +384,7 @@ export function renderQizhengData(data: Data, question: string, options: Input['
           { showEmptyNote: true },
         )
       : ''] },
-    { title: '主题与任务', lines: [`主题：${labels[topic]}${subtopic ? `（${subtopic.label}）` : ''}；范围：${scope === 'natal' ? '本命' : '本命与指定流曜时点'}。\n${focusPalaces.length ? `建议优先核对：${focusPalaces.join('；')}。` : '建议结合问题核对全部宫位。'}\n${focus.task}${subtask ? ` ${subtask}` : ''}${topic === 'timing' && !flowing ? ' 当前未选择流曜资料，不能据此判断具体时机。' : ''}\n结合所列星宿、宫位与吊照解释传统取象，分开事实与推论，说明反证与触发边界。`] },
-    { title: '限制', lines: [`${data.limitations.join('\n')}\n${data.mansionModel.limitation}`] },
+    { title: '主题', lines: [`${labels[topic]}${subtopic ? `（${subtopic.label}）` : ''}；范围：${scope === 'natal' ? '本命' : '本命与指定流曜时点'}。\n${focusPalaces.length ? `优先核对：${focusPalaces.join('；')}。` : ''}\n${focus.task}${subtask ? ` ${subtask}` : ''}${topic === 'timing' && !flowing ? ' 当前未选择流曜资料，不能据此判断具体时机。' : ''}`.trim()] },
     { lines: [`【问题】\n${question}`] },
   ]);
   return { text };

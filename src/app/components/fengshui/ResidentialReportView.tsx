@@ -189,7 +189,7 @@ export function ResidentialReportView({ store, activeProfile, snapshot, facingDe
       <IconLabelButton icon={BoardChevron} iconClassName="size-3.5" variant="secondary" size="sm"
         onClick={() => setShowProBoard((s) => !s)}>{showProBoard ? '收起专业九宫盘' : '展开专业九宫盘'}</IconLabelButton>
       <IconLabelButton icon={Compass} iconClassName="size-3.5" variant="ghost" size="sm"
-        onClick={onOpenFloorPlanModal}>户型图叠罗盘</IconLabelButton>
+        onClick={onOpenFloorPlanModal}>户型图 / 手绘体检</IconLabelButton>
     </div>
     {showProBoard ? <NinePalaceBoardTab snapshot={snapshot} /> : null}
   </div>;

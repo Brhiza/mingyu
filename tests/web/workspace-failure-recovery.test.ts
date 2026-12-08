@@ -14,6 +14,7 @@ import { normalizeNumberEnergyInput, validateNumberEnergyInput } from '../../src
 
 import { loadStoredSingleReadings, SINGLE_READINGS_STORAGE_KEY } from '../../src/web/workspace/single-reading-storage';
 import { setWebAiMode, writeWebAiConfig } from '../../src/web/web-ai';
+import { ONLINE_REPORT_FORMAT_RULE } from '../../src/app/components/shared/useStreamingChartReading';
 import { mountSingleReading } from './reading-panel-harness';
 import type { RunAgentTurnCallbacks } from '../../src/web/web-agent';
 
@@ -441,7 +442,7 @@ test('单盘缓存过滤损坏消息，切换盘面卸载时中止旧追问并�
 
   const restoredA = mountSingleReading(t, aPrompt);
   restoredA.ask('继续追问 A');
-  assert.deepEqual(submitted(2), [aPrompt, 'A 的原回答', '继续追问 A']);
+  assert.deepEqual(submitted(2), [ONLINE_REPORT_FORMAT_RULE, aPrompt, 'A 的原回答', '继续追问 A']);
   restoredA.dispose();
   assert.equal(calls[2]!.signal.aborted, true);
   finish(2, '迟到的 A 回复');
@@ -451,7 +452,7 @@ test('单盘缓存过滤损坏消息，切换盘面卸载时中止旧追问并�
   configure('model-C');
   const restoredB = mountSingleReading(t, bPrompt);
   restoredB.ask('继续追问 B');
-  assert.deepEqual(submitted(3), [bPrompt, 'B 的原回答', '继续追问 B']);
+  assert.deepEqual(submitted(3), [ONLINE_REPORT_FORMAT_RULE, bPrompt, 'B 的原回答', '继续追问 B']);
   assert.equal(calls[3]!.model, 'model-C');
   finish(3, 'B 的新回复');
   await waitFor(() => saved()[0]?.messages.at(-1)?.content === 'B 的新回复');

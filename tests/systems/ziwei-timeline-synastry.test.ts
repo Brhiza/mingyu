@@ -61,7 +61,6 @@ test('ziwei-synastry 提供 referenceTime 时计算运限合参、渲染提示�
   assert.match(result.prompt.text, /【运限合参】/);
   assert.match(result.prompt.text, /大限：/);
   assert.match(result.prompt.text, /流年：/);
-  assert.match(result.prompt.text, /运限合参仅含大限与流年/);
 
   const followUp = await reprompt({ method: 'ziwei-synastry', result, question: '流年呢？' });
   assert.match(followUp.prompt.text, /【运限合参】/);

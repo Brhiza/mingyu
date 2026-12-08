@@ -174,7 +174,11 @@ export function renderQimenLifetime(data: Data, question: string, options: Optio
   const scope = options?.scope ?? 'full';
   const selectedStage = scope === 'stage' ? data.stages[options!.stageIndex!] : undefined;
   if (scope === 'stage' && !selectedStage) throw inputError('所选阶段索引超出已有阶段范围。', 'prompt.stageIndex');
-  const stages = scope === 'natal' ? [] : selectedStage ? [selectedStage] : data.stages;
+  const isFullDetail = options?.detailMode === 'full';
+  const rawStages = scope === 'natal' ? [] : selectedStage ? [selectedStage] : data.stages;
+  const stages = scope !== 'stage' && !isFullDetail
+    ? rawStages.filter((stage, idx) => idx < 9 && stage.ageStart <= 87)
+    : rawStages;
   const dynamic = scope === 'natal' ? [] : (data.dynamicFacts ?? []).filter((fact) => !selectedStage || fact.stageIndices.includes(selectedStage.stageIndex));
   const dynamicText = dynamic.map((fact) => {
     const dates = selectedStage ? fact.dates?.filter((date) => date.stageIndices.includes(selectedStage.stageIndex)) : fact.dates;
@@ -186,7 +190,6 @@ export function renderQimenLifetime(data: Data, question: string, options: Optio
     return [`${fact.label}｜涉及阶段 ${fact.stageIndices.join('、') || '未落入已列阶段'}${when ? `｜${when}` : ''}`, ...fact.details,
       fact.supports.length ? `支持：${fact.supports.join('；')}` : '', fact.constraints.length ? `制约：${fact.constraints.join('；')}` : '', dateDetails].filter(Boolean).join('\n');
   });
-  const isFullDetail = options?.detailMode === 'full';
   const stageLimitations = [...new Set(stages.flatMap((stage) => stage.limitations))];
   const stageText = stages.map((stage) => {
     const precise = 'startDateTime' in stage && typeof stage.startDateTime === 'string' && 'endDateTimeExclusive' in stage && typeof stage.endDateTimeExclusive === 'string'
@@ -221,7 +224,7 @@ export function renderQimenLifetime(data: Data, question: string, options: Optio
       constraints.length ? `制约：${constraints.join('；')}` : ''].filter(Boolean).join('\n');
   });
   const topicText = data.topicCandidates.map((topic) => [
-    `${topic.topicName}：主宫 ${topic.primaryPalaces.join('、') || '无'}；辅宫 ${topic.secondaryPalaces.join('、') || '无'}。${topic.basis}`,
+    `${topic.topicName}：主宫 ${topic.primaryPalaces.join('、') || '无'}；辅宫 ${topic.secondaryPalaces.join('、') || '无'}${isFullDetail || options?.includeClassics ? `。${topic.basis}` : '。'}`,
     ...(isFullDetail ? topic.patternSummary : []),
     ...(topic.alternatives?.map((item) => `${item.rule === 'male' ? '男取法' : '女取法'}：主宫 ${item.primaryPalaces.join('、') || '无'}；辅宫 ${item.secondaryPalaces.join('、') || '无'}`) ?? []),
   ].join('\n'));
@@ -232,7 +235,7 @@ export function renderQimenLifetime(data: Data, question: string, options: Optio
       : [];
   const patternRelationsText = formatQimenPatternRelations(data.baseChart);
   const filteredCounters = evidence.counterEvidenceFacts
-    .map((fact) => fact.promptText)
+    .map((fact) => fact.promptText.replace(/。、/g, '。'))
     .filter((text) => isFullDetail || !/同宫，宜防阻力、口舌或反复。$/u.test(text));
   const schools = [...new Set(options?.schools ?? [])].map((id) => `${reference.schools[id].label}：${reference.schools[id].task}\n依据：${reference.schools[id].basis}`);
   const classics = options?.includeClassics ? formatQimenReference(data.baseChart, true) : '';
@@ -299,7 +302,7 @@ export function renderQimenLifetime(data: Data, question: string, options: Optio
   const digest = buildMethodSituationDigest('qimen-lifetime', data, question);
   const sections = [
     data.birthRange ? `【出生时间范围】\n完整范围：${new Date(data.birthRange.startTimestamp).toISOString()} 至 ${new Date(data.birthRange.endTimestamp).toISOString()}（起点含、终点不含）。本次仅计算第 ${data.birthRange.index + 1} 个候选秒，共 ${data.birthRange.totalSamples} 个；候选实际时刻：${new Date(data.birthRange.timestamp).toISOString()}。${data.birthRange.nextIndex === null ? '已到最后一个候选秒。' : `下一候选索引：${data.birthRange.nextIndex}。`} 每个候选秒可能产生不同盘面和交运时刻，不把本次结果当作整个出生区间的确定结论。` : '',
-    `【奇门终身局基础盘】\n${data.input.name ? `称谓：${data.input.name}；` : ''}${data.input.gender === 'male' ? '性别：男；' : data.input.gender === 'female' ? '性别：女；' : ''}出生当地公历钟表：${data.basis.localDateTime}；时区：${data.basis.timeZoneId ?? `UTC${data.basis.timezone >= 0 ? '+' : ''}${data.basis.timezone}`}；真实出生瞬时：${new Date(data.basis.birthTimestamp).toISOString()}。${data.basis.timeStandard === 'true-solar' ? `真太阳时钟表：${localClock}；经度：${data.basis.longitude}°；相对当地民用时间修正：${data.basis.totalCorrectionMinutes?.toFixed(3)} 分钟。` : '日时按当地民用时间。'} 年月与交节按真实瞬时；提示词时间：${now}。`,
+    `${isFullDetail ? '【奇门终身局基础盘】' : '【命主资料】'}\n${data.input.name ? `称谓：${data.input.name}；` : ''}${data.input.gender === 'male' ? '性别：男；' : data.input.gender === 'female' ? '性别：女；' : ''}当地公历：${data.basis.localDateTime.replace('T', ' ')}（${data.basis.timeZoneId ?? `UTC${data.basis.timezone >= 0 ? '+' : ''}${data.basis.timezone}`}）${data.basis.timeStandard === 'true-solar' ? `｜真太阳时：${localClock.replace('T', ' ')}（经度 ${data.basis.longitude}°）` : ''}（年月依交节瞬时，日时依${data.basis.timeStandard === 'true-solar' ? '真太阳时' : '当地民用时'}）。`,
     digest.length ? `【局势要点】\n${digest.join('\n')}` : '',
     data.baseChart.seasonality?.lunarDateWarning ? `【历法差异】\n${data.baseChart.seasonality.lunarDateWarning}` : '',
     qimenFactsSection(data.baseChart, evidence, 'setup'),
@@ -316,7 +319,6 @@ export function renderQimenLifetime(data: Data, question: string, options: Optio
     buildCompactQimenFortuneBlock(data, stages, question, now, timingMode),
     data.input.periodRange && scope !== 'natal' ? `【动态时间事实】\n扫描当地公历日 ${data.input.periodRange.startDate} 至 ${data.input.periodRange.endDate}（含两端）；流年按立春准确分界，月建按交节瞬时定位，日支仅为日期级关系。${selectedStage ? '仅列与所选阶段相交的事实。' : ''}\n${dynamicText.length ? dynamicText.join('\n\n') : '所选范围内没有匹配的动态事实。'}` : '',
     schools.length ? `【解读口径】\n${schools.join('\n')}` : '', classics, classicExcerpts,
-    `【任务】\n围绕问题，先说明本命盘、标记和候选宫的实际依据；${stages.length ? '结合给出的阶段区间分别分析支持、制约与触发兑现条件，' : ''}区分盘面事实、传统取象和条件性推论。阶段分界不保证具体事件；${dynamicText.length ? '动态事实仅限所列立春分界、相冲月建和本命空马日支，不得虚构其他流月流日盘。' : '尚未提供适用的动态流年、流月或流日扫描，不得虚构其结果。'}`,
     `【问题】\n${question}`,
   ].filter(Boolean);
   const text = sections.join('\n\n');

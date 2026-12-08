@@ -48,5 +48,33 @@
     "从杀格": {"textType":"paraphrase","edition":"综合《滴天髓·从象》《渊海子平》弃命从杀通论之编者释义（非逐字原典）","provenance":{"status":"editorial","edition":"综合《滴天髓·从象》《渊海子平》弃命从杀通论之编者释义（非逐字原典）","note":"句式为规则概括而非单一古籍直引；原典详见《滴天髓·从象》与《三命通会·论弃命从杀》。"},"verificationNote":"句式为规则概括而非单一古籍直引；原典详见《滴天髓·从象》与《三命通会·论弃命从杀》。"},
     "从势格": {"textType":"paraphrase","edition":"后世命理外格通论编者释义（非《子平真诠》逐字原文）","provenance":{"status":"editorial","edition":"后世命理外格通论编者释义（非《子平真诠》逐字原文）","note":"原典逐字出处未校定；沈氏《子平真诠》未单列从势格口诀。"},"verificationNote":"原典逐字出处未校定；沈氏《子平真诠》未单列从势格口诀。"},
     "专旺格": {"textType":"paraphrase","edition":"综合《滴天髓·形象/顺局》《三命通会》专旺通论编者释义（非逐字原文）","provenance":{"status":"editorial","edition":"综合《滴天髓·形象/顺局》《三命通会》专旺通论编者释义（非逐字原文）","note":"沈氏《子平真诠》无《论专旺》专篇，本条为专旺五格规则释义，非原典直引。"},"verificationNote":"沈氏《子平真诠》无《论专旺》专篇，本条为专旺五格规则释义，非原典直引。"}
+  },
+  "verifiedSupplemental": {
+    "bingyao": {
+      "book": "神峰通考",
+      "chapter": "病药说",
+      "title": "八字病药取用总诀",
+      "quote": "有病方为贵，无伤不是奇；格中如去病，财禄两相随。",
+      "textType": "verbatim",
+      "edition": "明·张楠撰《神峰通考·病药说》（维基文库公开转录本，简体转写未逐字校勘刻本）",
+      "sourceUrl": "https://zh.wikisource.org/zh-hans/%E7%A5%9E%E5%B3%B0%E9%80%9A%E8%80%83",
+      "school": "明清子平/神峰病药派",
+      "explanation": "论八字不专求静守中和，而重先辨命局所患偏枯之‘病’，再寻能制化或通关之‘药’。",
+      "condition": "命局存在扶抑失衡、病神受制或需去病救应之象",
+      "counterCondition": "若‘药’神受克、合拌无力或岁运反助‘病’神，仍须警示格局受掣，不得单见冲突即言必发。"
+    },
+    "yuanhai_pianguan": {
+      "book": "渊海子平",
+      "chapter": "论偏官",
+      "title": "偏官（七杀）驯伏制化要旨",
+      "quote": "经曰：『人有偏官，如抱虎而眠，虽借其威，足以摄群畜；稍失关防，必为其噬脐，不可不虑也。』",
+      "textType": "verbatim",
+      "edition": "宋·徐升编《渊海子平·论偏官》（维基文库公开转录本，简体转写未逐字校勘刻本）",
+      "sourceUrl": "https://zh.wikisource.org/zh-hans/%E6%B7%B5%E6%B5%B7%E5%AD%90%E5%B9%B3",
+      "school": "宋明渊海子平/格局煞刃参论",
+      "explanation": "《渊海子平》以偏官七杀如抱虎而眠，重食神制伏或印绶化杀驭得其道，一旦失制则反受其累。",
+      "condition": "八字涉及七杀/偏官或阳刃驾杀",
+      "counterCondition": "身弱七杀无制无化或食制太过而无印护，均主承压过重，须防过度冒险与硬碰硬。"
+    }
   }
 }

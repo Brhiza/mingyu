@@ -49,16 +49,16 @@ export function FortuneAiReportSection({
 
   if (!aiReady) {
     return (
-      <Card className="grid gap-2.5 rounded-2xl border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] p-3 sm:p-4">
+      <Card className="grid gap-3 bg-popover p-4 sm:p-5">
         <div className="flex items-center gap-2">
-          <Sparkles className="h-4 w-4 shrink-0 text-[var(--accent-strong)]" aria-hidden="true" />
-          <strong className="text-[13.5px] font-extrabold text-[var(--text-strong)]">AI 提示词</strong>
+          <Sparkles className="size-4 shrink-0 text-primary-strong" aria-hidden="true" />
+          <strong className="text-[14px] font-semibold text-foreground">AI 提示词</strong>
         </div>
 
         <CopyButton
           variant="primary"
-          size="md"
-          className="min-h-[42px] w-full justify-center font-bold shadow-[0_6px_18px_var(--accent-soft-strong)]"
+          size="lg"
+          className="w-full justify-center"
           text={promptText}
           label="复制提示词"
           copiedLabel="已复制提示词"
@@ -75,29 +75,31 @@ export function FortuneAiReportSection({
     <>
       {expanded ? (
         <div
-          className="fixed inset-0 z-[1590] bg-[rgba(18,14,10,0.42)] backdrop-blur-[2px]"
+          className="ws-fade-in fixed inset-0 z-[1590] bg-scrim backdrop-blur-[3px]"
           aria-hidden="true"
           onClick={() => setExpanded(false)}
         />
       ) : null}
       <Card
         className={cn(
-          'bg-[var(--surface-base)] p-3 sm:p-5',
+          'p-4 sm:p-5',
           expanded
-            ? 'fixed inset-3 sm:inset-6 z-[1600] mx-auto flex max-w-[880px] flex-col gap-3 overflow-hidden shadow-2xl'
+            ? 'ws-dialog-in fixed inset-3 sm:inset-6 z-[1600] mx-auto flex max-w-[880px] flex-col gap-3 overflow-hidden [box-shadow:var(--surface-highlight-inset),var(--shadow-lg)]'
             : 'grid gap-3',
         )}
       >
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Bot className="h-4 w-4 text-[var(--accent-strong)]" aria-hidden="true" />
-            <strong className="text-[14px] font-bold text-[var(--text-strong)]">AI 运势对话</strong>
+            <Bot className="size-4 text-primary-strong" aria-hidden="true" />
+            <strong className="text-[14px] font-semibold text-foreground">AI 运势对话</strong>
             {aiStatus ? (
-              <span className="text-[11.5px] text-[var(--text-muted)]">{aiStatus}</span>
+              <span className="text-xs text-muted-foreground">{aiStatus}</span>
             ) : null}
           </div>
 
           <div className="flex items-center gap-1.5">
+            <CopyButton variant="ghost" size="xs" text={promptText} label="复制提示词" copiedLabel="已复制"
+              toastSuccess="已复制提示词" disabled={!promptText} />
             {aiMessages.length > 0 && !aiStreaming ? (
               <Button variant="ghost" size="xs" onClick={onClearReport}>
                 <span>清空</span>
@@ -136,7 +138,7 @@ export function FortuneAiReportSection({
           <AiMessageList
             messages={aiMessages}
             variant="card"
-            className={expanded ? 'min-h-0 flex-1 overflow-y-auto pr-1' : undefined}
+            className={expanded ? 'ws-scroll-fade-y ws-scroll-fade-sm min-h-0 flex-1 overflow-y-auto pr-1' : undefined}
           />
         )}
 

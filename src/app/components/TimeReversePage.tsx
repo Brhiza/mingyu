@@ -1,13 +1,19 @@
 import * as React from 'react';
 import { ArrowLeft, Bot, RotateCcw, Sparkles } from 'lucide-react';
 import { createClientId } from '../../lib/client-id';
-import type { AiMessage } from '../../ai';
+import { BUILTIN_AI_BASE_URL, type AiMessage } from '../../ai';
 import { useStreamingChartReading } from './shared/useStreamingChartReading';
+import {
+  buildTimeReverseReadingKey,
+  readChartReadingMemory,
+  saveChartReadingMemory,
+} from './shared/chart-reading-persistence';
+import type { AiChatMessage } from './shared/AiReadingBlocks';
 import type { BirthPlaceModalController } from '../contexts/WorkspaceModalContext';
 import { type PersonalCase } from '../../web/workspace/cases-store';
 import type { PersonRole } from './person/person-form-helpers';
 import { buildTimeReversePrompt, computeTimeReverseCandidates, timeReversePlacePatch, countFilledTimeReverseClues, createEmptyTimeReverseDraft, hasValidBirthDateForCandidates, type TimeReverseCandidatesResult, type TimeReverseDraft, type TimeReverseKnownInfo, type TimeReverseMilestones } from '../../web/workspace/time-reverse';
-import { isWebAiEnabled, readWebAiConfig } from '../../web/web-ai';
+import { isWebAiEnabled, readWebAiConfig, fetchBuiltinAiStatus, formatWebAiModelLabel, getCachedBuiltinAiModel } from '../../web/web-ai';
 import { Button, Card, PageHeader, Textarea } from '../../components/ui/index';
 import { toast } from '../../components/ui/toast';
 import { TimeReverseResultPanel } from './time-reverse/TimeReverseResultPanel';
@@ -48,6 +54,20 @@ export function TimeReversePage({
   // AI 解读状态
   const [webAiEnabled, setWebAiEnabledState] = React.useState(() => isWebAiEnabled());
   const [aiConfig, setAiConfig] = React.useState(() => readWebAiConfig());
+  const isBuiltinConfig = aiConfig.baseUrl.trim() === BUILTIN_AI_BASE_URL || aiConfig.model.trim() === 'builtin';
+  const [builtinModel, setBuiltinModel] = React.useState<string | undefined>(() => getCachedBuiltinAiModel());
+
+  React.useEffect(() => {
+    if (!isBuiltinConfig) {
+      setBuiltinModel(undefined);
+      return;
+    }
+    const controller = new AbortController();
+    void fetchBuiltinAiStatus(fetch, aiConfig.builtinToken ?? '', controller.signal).then((next) => {
+      if (!controller.signal.aborted) setBuiltinModel(next.model);
+    });
+    return () => controller.abort();
+  }, [isBuiltinConfig, aiConfig.builtinToken]);
   const [outputTab, setOutputTab] = React.useState<'ai' | 'prompt'>(() =>
     isWebAiEnabled() ? 'ai' : 'prompt',
   );
@@ -62,6 +82,13 @@ export function TimeReversePage({
   const [draftRevision, setDraftRevision] = React.useState(0);
   const computationRef = React.useRef<AbortController | null>(null);
   const outputSectionRef = React.useRef<HTMLDivElement>(null);
+  const activeStreamRef = React.useRef<{
+    readingKey: string;
+    messages: AiMessage[];
+    content: string;
+    lastSavedFingerprint: string;
+    lastSavedAt: number;
+  } | null>(null);
 
   const reading = useStreamingChartReading(() => {
     const enabled = isWebAiEnabled();
@@ -70,10 +97,52 @@ export function TimeReversePage({
     if (!enabled) setOutputTab('prompt');
   });
   const { isStreaming } = reading;
-  React.useLayoutEffect(() => () => {
-    generation.current++;
-    computationRef.current?.abort();
-  }, []);
+  const toReadingTurns = React.useCallback(
+    (messages: readonly AiMessage[], lastStatus?: 'stopped' | 'incomplete' | 'failed'): AiChatMessage[] =>
+      messages.slice(1).map((msg, idx, arr) => ({
+        role: msg.role === 'assistant' ? 'assistant' : 'user',
+        content: msg.content,
+        ...(idx === arr.length - 1 && msg.role === 'assistant' && lastStatus ? { status: lastStatus } : {}),
+      })),
+    [],
+  );
+
+  const flushTimeReverseStream = React.useCallback((reason: 'checkpoint' | 'rescue') => {
+    const snap = activeStreamRef.current;
+    if (!snap || !snap.readingKey || !snap.content.trim()) return;
+    const fingerprint = String(snap.content.length);
+    if (fingerprint === snap.lastSavedFingerprint) return;
+    const now = Date.now();
+    if (reason === 'checkpoint' && now - snap.lastSavedAt < 1500) return;
+    snap.lastSavedFingerprint = fingerprint;
+    snap.lastSavedAt = now;
+    const merged: AiMessage[] = [...snap.messages, { role: 'assistant', content: snap.content }];
+    void saveChartReadingMemory(snap.readingKey, { context: '', turns: toReadingTurns(merged, 'stopped') });
+  }, [toReadingTurns]);
+
+  React.useLayoutEffect(() => {
+    const handleHide = () => flushTimeReverseStream('rescue');
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        flushTimeReverseStream('rescue');
+      }
+    };
+    const canListenWindow = typeof window !== 'undefined' && typeof window.addEventListener === 'function';
+    const canListenDocument = typeof document !== 'undefined' && typeof document.addEventListener === 'function';
+    if (canListenWindow) window.addEventListener('pagehide', handleHide);
+    if (canListenDocument) document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      generation.current++;
+      computationRef.current?.abort();
+      if (canListenWindow && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('pagehide', handleHide);
+      }
+      if (canListenDocument && typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
+      flushTimeReverseStream('rescue');
+    };
+  }, [flushTimeReverseStream]);
 
   const invalidatePrompt = () => {
     promptRevision.current++;
@@ -138,6 +207,7 @@ export function TimeReversePage({
     generation.current++;
     computationRef.current?.abort();
     computationRef.current = null;
+    activeStreamRef.current = null;
     draftRevisionRef.current += 1;
     setDraftRevision(draftRevisionRef.current);
     reading.reset();
@@ -173,6 +243,15 @@ export function TimeReversePage({
       const nextPrompt = buildTimeReversePrompt({ ...submittedDraft, known: resolvedKnown }, computed);
       setGeneratedPrompt(nextPrompt);
       setIsDirtySinceGenerate(submitPromptRevision !== promptRevision.current);
+      if (!autoStartAi) {
+        const saved = readChartReadingMemory(buildTimeReverseReadingKey(nextPrompt));
+        if (saved?.turns.length) {
+          setConversation([
+            { role: 'user', content: nextPrompt },
+            ...saved.turns.map(({ role, content }) => ({ role, content })),
+          ]);
+        }
+      }
       if (autoStartAi && aiConfigured) {
         setOutputTab('ai');
       }
@@ -198,29 +277,53 @@ export function TimeReversePage({
       setAiStatus('尚未配置或开启网页 AI 模型，请先到「设置 → AI 模型」填写接口地址与模型。');
       return;
     }
+    const promptKey = buildTimeReverseReadingKey(messages[0]?.content ?? generatedPrompt);
     await reading.run(aiConfig, messages, frame => {
       switch (frame.phase) {
         case 'started':
+          activeStreamRef.current = {
+            readingKey: promptKey,
+            messages,
+            content: '',
+            lastSavedFingerprint: '',
+            lastSavedAt: 0,
+          };
           setStreamingContent('');
           setAiStatus('正在连接模型推演最可能的出生时辰…');
           break;
         case 'streaming':
+          if (activeStreamRef.current) {
+            activeStreamRef.current.content = frame.content;
+            flushTimeReverseStream('checkpoint');
+          }
           setStreamingContent(frame.content);
           setAiStatus('正在生成逆推分析…');
           break;
         case 'completed':
         case 'incomplete':
-        case 'stopped':
+        case 'stopped': {
+          activeStreamRef.current = null;
+          const hasText = Boolean(frame.content.trim());
           if (frame.content || frame.phase !== 'stopped') {
-            setConversation([...messages, { role: 'assistant', content: frame.content }]);
+            const nextConversation: AiMessage[] = [...messages, { role: 'assistant', content: frame.content }];
+            setConversation(nextConversation);
             setStreamingContent('');
+            if (promptKey && hasText) {
+              const savedStatus = frame.phase === 'completed' ? undefined : frame.phase;
+              void saveChartReadingMemory(promptKey, {
+                context: '',
+                turns: toReadingTurns(nextConversation, savedStatus),
+              });
+            }
           }
           if (followup && frame.phase !== 'stopped') setFollowupDraft('');
           setAiStatus(frame.phase === 'completed' ? '逆推分析完成，可继续在下方补充细节或回答校验问题。'
-            : frame.phase === 'stopped' ? '已停止生成。'
-              : `回答未完整结束（${frame.finishReason}），已保留本次内容，可重试或继续追问。`);
+            : frame.phase === 'stopped' ? (hasText ? '已停止生成，已收到的内容已保存。' : '已停止生成。')
+              : `回答未完整结束（${frame.finishReason}），已保留并保存本次内容，可重试或继续追问。`);
           break;
+        }
         case 'failed':
+          activeStreamRef.current = null;
           setAiStatus(frame.error instanceof TypeError
             ? '无法连接模型服务，请检查接口地址、网络及跨域设置。'
             : frame.error instanceof Error ? frame.error.message : '模型请求失败。');
@@ -270,7 +373,7 @@ export function TimeReversePage({
   ];
   const result = {
     outputSectionRef, generatedPrompt, webAiEnabled, outputTab, onChangeOutputTab: setOutputTab, aiConfigured,
-    aiModelName: aiConfig.model.trim(), isStreaming, isComputing, aiStatus, visibleMessages, streamingContent,
+    aiModelName: formatWebAiModelLabel(aiConfig, builtinModel), isStreaming, isComputing, aiStatus, visibleMessages, streamingContent,
     followupDraft, onChangeFollowupDraft: setFollowupDraft, onStopStreaming: reading.stop,
     onStartAiFromPrompt: () => void generate(true, true), onSendFollowup: () => void handleSendFollowup(),
     candidatesResult: candidates?.result ?? null, draftKnown: draft.known, candidatesKnown: candidates?.known ?? null,

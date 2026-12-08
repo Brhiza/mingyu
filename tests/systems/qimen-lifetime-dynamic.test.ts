@@ -61,7 +61,6 @@ test('动态事实进入提示词，支持完整日期、单阶段与保存后�
   assert.ok(result.data.dynamicFacts!.some((fact) => fact.kind === 'month-clash'));
   assert.match(result.prompt.text, /【动态时间事实】/);
   assert.match(result.prompt.text, /完整日期见结构化结果/);
-  assert.match(result.prompt.text, /不得虚构其他流月流日盘/);
   const complete = await reprompt({ method: 'qimen-lifetime', result: JSON.parse(JSON.stringify(result)), question: '逐日查看', prompt: { detailMode: 'full' } });
   const day = result.data.dynamicFacts!.find((fact) => fact.kind === 'daily')!.dates![0];
   assert.ok(complete.prompt.text.includes(`${day.date} ${day.ganzhi}`));

@@ -173,46 +173,38 @@ export function DailyHexagramCard({ todayStr, todayLabel, onHexagramChange }: Da
       : null;
 
   const guidance = resolvedOriginal?.guidance;
-  return <Card data-testid="daily-hexagram-card" className="grid gap-3 bg-card p-3 sm:px-5 sm:py-4">
+  return <Card data-testid="daily-hexagram-card" className="grid gap-3 p-4 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex flex-wrap items-center gap-2">
-        <strong className="text-[14.5px] font-black text-foreground">每日一卦</strong>
+        <strong className="text-[15px] font-semibold tracking-[-0.015em] text-foreground">每日一卦</strong>
         <Badge variant="outline">{todayLabel}</Badge>
-        {!hexResult && <span className="text-[11px] text-muted-foreground">今日定心签 · 每日仅一卦</span>}
       </div>
-      {hexResult ? <span className="text-[11px] font-medium text-muted-foreground">今日已抽 · 明日刷新</span>
+      {hexResult ? <span className="text-xs font-medium text-muted-foreground">今日已抽 · 明日刷新</span>
         : <Button type="button" variant="primary" size="sm" disabled={casting} onClick={() => void handleCast()}>
           <span>{casting ? '起卦中…' : '抽今日一卦'}</span>
         </Button>}
     </div>
 
-    {castError && <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">{castError}</div>}
-    {!hexResult && <div className="flex items-center gap-3.5 rounded-xl border border-dashed border-border bg-muted px-3.5 py-2.5">
-      <HexagramGlyph muted />
-      <div className="grid gap-0.5 text-xs">
-        <strong className="text-foreground">今天心态怎么摆，顺手抽一支定心签</strong>
-        <span className="text-[11px] text-muted-foreground">运势看外在顺逆，一卦定内在分寸；今天抽完即固定保存，不可重起</span>
-      </div>
-    </div>}
+    {castError && <div className="rounded-[10px] border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">{castError}</div>}
     {hexResult && resolvedOriginal && guidance && <div className="ws-view-enter grid [animation:ws-view-enter_var(--motion-base)_var(--ease-enter)_backwards] grid-cols-[auto_minmax(0,1fr)] items-start gap-3.5 sm:gap-4">
       <div className="flex flex-col items-center justify-center rounded-xl border border-border bg-muted px-3.5 py-3 sm:px-4">
         <HexagramGlyph yaoArray={hexResult.yaoArray} />
       </div>
       <div className="grid min-w-0 gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <strong className="text-base font-black text-foreground">{resolvedOriginal.name}</strong>
+          <strong className="text-[15px] font-semibold text-foreground">{resolvedOriginal.name}</strong>
           <Badge variant="accent">{guidance.theme}</Badge>
         </div>
         <p className="m-0 text-xs font-medium text-content-secondary">
           {resolvedChanged ? `眼下「${guidance.theme}」 → 后续「${resolvedChanged.guidance.theme}」` : '基调稳固，今天守住这一条心法即可'}
         </p>
-        <div className="grid gap-1.5 text-xs sm:grid-cols-2">
+        <div className="grid gap-2 text-xs sm:grid-cols-2">
           {[
             { label: '心态', text: guidance.mindset, color: 'bg-ring-soft text-primary-deep' },
             { label: '分寸', text: guidance.stance, color: 'bg-muted text-content-secondary' },
-          ].map(({ label, text, color }) => <div key={label} className="flex items-start gap-2 rounded-xl border border-border bg-popover px-3 py-2">
-            <span className={cn('mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-extrabold', color)}>{label}</span>
-            <span className="leading-snug text-foreground">{text}</span>
+          ].map(({ label, text, color }) => <div key={label} className="flex items-start gap-2 rounded-[10px] border border-border bg-popover px-3 py-2.5">
+            <span className={cn('mt-0.5 shrink-0 rounded-[6px] px-1.5 py-0.5 text-[11px] font-semibold', color)}>{label}</span>
+            <span className="leading-[1.5] text-foreground">{text}</span>
           </div>)}
         </div>
       </div>

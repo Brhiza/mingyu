@@ -1,5 +1,6 @@
 @reference "../shared/boards-common.css";
 
+@layer components.base {
 /* Coordinated hover and selection styles for the SVG charts. */
 .astrolabe-planet-marker.is-fortune .astrolabe-planet-dot { stroke: var(--accent); fill: var(--accent-surface-solid); }
 .astrolabe-planet-marker.is-active .astrolabe-planet-dot { stroke: var(--accent-strong); stroke-width: 2; }
@@ -148,3 +149,4 @@
 .maya-seal-dot.is-white { @apply bg-white; }
 .maya-seal-dot.is-blue { @apply bg-blue-500; }
 .maya-seal-dot.is-yellow { @apply bg-yellow-500; }
+}

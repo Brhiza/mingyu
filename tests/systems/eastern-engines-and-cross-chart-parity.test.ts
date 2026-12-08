@@ -287,7 +287,8 @@ test('Wave 4B-2 八字/紫微/西占双人合盘对称与边界修复', async ()
   });
   assert.equal(bzSyn.prompt.text.includes('乙造(甲)'), false);
   assert.equal(bzSyn.prompt.text.includes('第二人(甲)'), true);
-  assert.match(bzSyn.prompt.text, /双方大运与流年已按参考时刻比较/);
+  assert.match(bzSyn.prompt.text, /参考时刻：2026-06-15/);
+  assert.match(bzSyn.prompt.text, /流年：丙午/);
 
   // 2. ziwei-synastry：annualSync 含 decadalOverlap 互落宫且无“流年同支叠合”共振标签；飞忌平衡检出叠忌/煞星
   const zwSyn: any = await calculate('ziwei-synastry', {

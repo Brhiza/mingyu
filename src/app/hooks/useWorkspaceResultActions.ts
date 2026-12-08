@@ -218,6 +218,7 @@ export async function restoreWorkspaceDivination(
     mode: resolvedMode,
     activeMethod: method,
     question: rec.question,
+    recordId: rec.id,
     initialPayload: payload,
     initialResult,
   }, () => navigateToRoute('result', {
@@ -240,7 +241,7 @@ export async function restoreWorkspaceCompatibility(
   const tab: CompatibilityChartTabId = isCompatibilityChartMethod(rec.method)
     ? rec.method
     : 'bazi-synastry';
-  await openResult(buildCompatibilityRestoreContext(rec, tab), () => {
+  await openResult({ ...buildCompatibilityRestoreContext(rec, tab), recordId: rec.id }, () => {
     setCompatibilityMethod(tab);
     navigateToRoute('result', {
       featureId: 'compatibility',

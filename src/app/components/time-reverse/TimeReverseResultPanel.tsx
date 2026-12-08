@@ -9,9 +9,9 @@ import type {
   TimeReverseCandidatesResult,
   TimeReverseKnownInfo,
 } from '../../../web/workspace/time-reverse';
+import { AgentMarkdown } from '../AgentMarkdown';
 import { ExternalAiShareButtons } from '../shared/ExternalAiShareButtons';
 import { AiFollowupComposer } from '../shared/AiReadingBlocks';
-import { MarkdownMessage } from './TimeReverseClozeParts';
 
 export interface TimeReverseResultPanelProps {
   outputSectionRef: React.RefObject<HTMLDivElement | null>;
@@ -58,10 +58,17 @@ function ReadingMessage({ message, followup, streaming }: { message: AiMessage; 
       {streaming ? <span className="rounded-full bg-ring-soft px-2 py-0.5 text-[11px] font-bold text-primary-strong">推演中…</span>
         : assistant && <CopyButton variant="inline" showIcon={false} text={message.content} label="复制" copiedLabel="已复制" />}
     </div>
-    {assistant && !streaming ? <MarkdownMessage content={message.content} />
-      : <p className={cn('m-0 whitespace-pre-wrap leading-relaxed text-foreground', streaming ? 'text-[14.5px]' : 'text-[13.5px]')}>
+    {assistant ? (
+      <AgentMarkdown
+        content={message.content}
+        streaming={Boolean(streaming)}
+        className="ai-message-body !border-0 !bg-transparent !p-0 text-[14.5px] leading-[1.78]"
+      />
+    ) : (
+      <p className="m-0 whitespace-pre-wrap text-[13.5px] leading-relaxed text-foreground">
         {message.content}
-      </p>}
+      </p>
+    )}
   </article>;
 }
 
@@ -78,7 +85,10 @@ export function TimeReverseResultPanel({
     <Card className="grid gap-3.5 p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border pb-3">
         <strong className="text-sm text-foreground">{aiReady ? 'AI 逆推解读' : '时辰逆推提示词'}</strong>
-        {!aiReady && <div className="flex flex-wrap items-center gap-2">
+        {aiReady ? (
+          <CopyButton variant="ghost" size="xs" text={generatedPrompt} label="复制提示词" copiedLabel="已复制"
+            disabled={!generatedPrompt} />
+        ) : <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-muted-foreground">约 {generatedPrompt.length} 字</span>
           <CopyButton variant="secondary" size="sm" text={generatedPrompt} label="复制提示词" copiedLabel="已复制" />
           <ExternalAiShareButtons promptText={generatedPrompt} size="sm" />

@@ -196,11 +196,12 @@ export async function decodeCompletion(
   callerSignal: AbortSignal | undefined,
   fetcher: typeof fetch,
   agent: boolean,
+  connectTimeoutMs = CONNECT_TIMEOUT_MS,
 ): Promise<StreamAgentTurnResult> {
   const controller = new AbortController();
   const signal = callerSignal ? AbortSignal.any([controller.signal, callerSignal]) : controller.signal;
   const timeout = (message: string) => new DOMException(message, 'TimeoutError');
-  let idleTimer = setTimeout(() => controller.abort(timeout('连接模型服务超时。')), CONNECT_TIMEOUT_MS);
+  let idleTimer = setTimeout(() => controller.abort(timeout('连接模型服务超时。')), connectTimeoutMs);
   let tailTimer: ReturnType<typeof setTimeout> | undefined;
   const tail = timeout('已收到模型终止帧。');
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;

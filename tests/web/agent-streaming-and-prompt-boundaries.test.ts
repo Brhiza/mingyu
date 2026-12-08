@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { streamAgentCompletion, streamChat, type AiMessage } from '../../src/ai';
+import { BUILTIN_AI_BASE_URL, streamAgentCompletion, streamChat, type AiMessage } from '../../src/ai';
 import { applyLocalAgentRecommendationAction, type AgentActionDeps } from '../../src/app/workspace-agent-actions';
 import { buildPersonalChartPayload } from '../../src/web/workspace/chart-payloads';
 import { createDefaultPersonalCase } from '../../src/web/workspace/cases-store';
@@ -87,6 +87,23 @@ test('连接和无进展读取分别超时，调用方可中止读取', async (t
   await assert.rejects(cancelled, { name: 'AbortError' });
 });
 
+test('站内内置模式保留 85 秒建联超时窗口，不会在 30 秒误中止后端兜底', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const builtinConfig = { baseUrl: BUILTIN_AI_BASE_URL, model: 'builtin' };
+  const connection = streamChat(builtinConfig, messages, () => {}, undefined, async () => new Promise(() => {}));
+  let settled = false;
+  const checkConnection = connection.then(
+    () => { settled = true; },
+    (error) => { settled = true; throw error; },
+  );
+  t.mock.timers.tick(30_000);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(settled, false);
+  const checkReject = assert.rejects(checkConnection, { name: 'TimeoutError', message: /连接/ });
+  t.mock.timers.tick(55_000);
+  await checkReject;
+});
+
 test('Agent 保留截断文本及状态，跳过截断轮次的工具调用和工具历史', async (t) => {
   const fetcher = t.mock.method(globalThis, 'fetch', async () => Response.json({
     choices: [{ message: { content: '可见片段', tool_calls: [
@@ -134,11 +151,13 @@ test('精炼保留天文时间的秒和时区，五运六气初算及追问共�
   assert.match(text, /11:24:48\+08:00/);
   assert.match(text, /03:24:52Z/);
 
-  const context = { promptGuidance: { topTaskAnchor: true } };
   const question = '五运六气如何？'.repeat(230);
-  const result = await calculate('wuyun-liuqi', { question, wuyun: { year: 2024 }, currentTime: '2025-01-01T00:00:00Z' }, context);
-  const follow = await reprompt({ method: 'wuyun-liuqi', result, question, currentTime: '2026-01-01T00:00:00Z' }, context);
-  for (const prompt of [result.prompt.text, follow.prompt.text]) assert.match(prompt, /时间基准：2024年.*大寒前/);
+  const result = await calculate('wuyun-liuqi', { question, wuyun: { year: 2024 }, currentTime: '2025-01-01T00:00:00Z' });
+  const follow = await reprompt({ method: 'wuyun-liuqi', result, question, currentTime: '2026-01-01T00:00:00Z' });
+  for (const prompt of [result.prompt.text, follow.prompt.text]) {
+    assert.match(prompt, /2024年.*大寒节令/);
+    assert.doesNotMatch(prompt, /时间基准：/);
+  }
 });
 
 test('时间窗消费完整日期，保留季度年份并排除无效公历日', () => {

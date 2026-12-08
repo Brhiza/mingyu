@@ -24,7 +24,7 @@ test('八宅与玄空独立计算，跨立春和坐山候选按同一坐山对�
       assert.deepEqual([direction.yunStar, direction.shanStar, direction.xiangStar, direction.yearStar, direction.monthStar], [palace.period, palace.mountain, palace.water, palace.yearStar, palace.monthStar]);
     }
   }
-  assert.match(result.prompt.text, /不生成综合吉凶总分/);
+  assert.match(result.prompt.text, /【合参要点】/);
   assert.match(result.prompt.text, /原始读数202\.5°，来源住宅朝向/);
   assert.equal((result.prompt.text.match(/【问题】/g) ?? []).length, 1);
 });

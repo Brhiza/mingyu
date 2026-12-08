@@ -167,9 +167,9 @@ const PersonFormWorkspace = React.forwardRef<PersonFormWorkspaceHandle, PersonFo
           isCompatibility && 'is-two-column is-compatibility items-start min-[680px]:grid-cols-2')}
       >
         {isCompatibility ? (
-          <div className="col-span-full flex flex-wrap items-center justify-between gap-2">
+          <div className="col-span-full flex items-center justify-between gap-2 min-[680px]:justify-end">
             <div
-              className="compatibility-mobile-switcher col-span-full grid grid-cols-2 gap-1.5 p-1 rounded-[12px] bg-muted border border-border min-[680px]:hidden"
+              className="compatibility-mobile-switcher grid flex-1 grid-cols-2 gap-1.5 rounded-[12px] border border-border bg-muted p-1 min-[680px]:hidden"
               role="tablist"
               aria-label="合盘人员资料切换"
             >
@@ -183,7 +183,7 @@ const PersonFormWorkspace = React.forwardRef<PersonFormWorkspaceHandle, PersonFo
             <Button variant={null} size={null}
               type="button"
               onClick={handleSwapPersons}
-              className="workspace-ui-button is-secondary is-small inline-flex items-center gap-1.5"
+              className="workspace-ui-button is-secondary is-small inline-flex shrink-0 items-center gap-1.5"
             >
               <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
               <span>互换甲乙</span>
@@ -198,7 +198,7 @@ const PersonFormWorkspace = React.forwardRef<PersonFormWorkspaceHandle, PersonFo
           initialCase={initialSelf}
           forcePreciseBirthPlace={forcePrecise}
           allowUnknownTime={allowUnknownTime}
-          showCasePickerButton
+          showCasePickerButton={isCompatibility}
           showSaveToCaseOption
           defaultSaveToCase={initialSaveChoices?.self ?? defaultSaveToCase}
           birthPlaceModal={sharedPlaceModal}

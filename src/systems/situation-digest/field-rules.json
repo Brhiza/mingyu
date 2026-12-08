@@ -49,7 +49,7 @@
     {"label":"最紧本命吊照","all":["aspects"],"text":"{aspects}。"}
   ],
   "vedic": [
-    {"label":"印占骨架","all":["lagna.signZh"],"text":"上升{lagna.signZh}（{lagna.nakshatra.suyaoZh}），命中格局 {yogas}{dasha}。"}
+    {"label":"印占骨架","all":["lagna.signZh"],"text":"上升{lagna.signZh}（{lagna.nakshatra.zhCN}），命中格局 {yogas}{dasha}。"}
   ],
   "horary": [
     {"label":"卜卦骨架","all":["asc.formattedDeg"],"text":"上升 {asc.formattedDeg}（1宫主 {querent} ↔ 事体主 {quesited}），月亮{moon}{strictures}。"}

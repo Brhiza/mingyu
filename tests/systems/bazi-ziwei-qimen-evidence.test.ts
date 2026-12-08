@@ -41,7 +41,7 @@ test('八字逐柱取天克地冲、伏吟、反吟和辰戌库冲的证据', ()
     assert.deepEqual(single.storehouseClashes, []);
   }
   assert.doesNotMatch(formatBaziDynamicTriggers(result, 1), /流月/);
-  assert.match(formatBaziDynamicTriggers(result, 2), /辰六冲，水库藏戊偏财/);
+  assert.match(formatBaziDynamicTriggers(result, 2), /辰六冲，冲水库藏戊偏财/);
 });
 
 test('八字岁运并临分辨喜忌，三合三会归并单层与双层合补并拒缺支未成局', () => {
@@ -178,7 +178,7 @@ const qimenFixtures = [
       "divinationTime": "2026-06-15T04:00:00Z"
     },
     "digest": "0138a29ae5533011594509d9441ad82d952dd48945c3dab470b7a840659ed5fe",
-    "prompt": "53e966d8167b6fa445eabca1eb621de0003ffa670dcfc8974816adac54c4ad4c"
+    "prompt": "f424170e57aba510710bebc0616c91ca848a96509c237495d625581409327b27"
   },
   {
     "method": "qimen",
@@ -194,7 +194,7 @@ const qimenFixtures = [
       "divinationTime": "2016-06-10T04:00:00Z"
     },
     "digest": "de472d49c2ea8cd55e3101698fda0dea6210afafb20a4876b2353a8010a8f7a9",
-    "prompt": "4cf27b7bf0838fc3c8d50c58d3f12bf01619d598081d9b7ff3fc19f491e2fd75"
+    "prompt": "69a3b959fd580fa2c799d7e70cc3e1a415e2915ac129f4d2d4e1accf097267b2"
   },
   {
     "method": "qimen",
@@ -212,7 +212,7 @@ const qimenFixtures = [
       "divinationTime": "2024-02-04T08:30:00Z"
     },
     "digest": "5298666780e18e2f9a53046f46f9f71aaf0dedef15fe654df75e73f4453b9be5",
-    "prompt": "cec1c2824606434d2fe77a349e3875a253809c3a36662f59ae17c149b4dd652c"
+    "prompt": "044d8ef3ed4df95bad783535b14ca71676fb80572cd01b551b692a406e89d0d0"
   },
   {
     "method": "qimen",
@@ -229,7 +229,7 @@ const qimenFixtures = [
       "divinationTime": "2026-06-15T04:00:00Z"
     },
     "digest": "a8cdc5732abe692e7f4187f58a873d51b997d9e081bdf9fcd4837410c2ce9bbf",
-    "prompt": "c02722ba3d5173a6a294087e2a44f545b7424fe17a9c69a8be149da1bb53bffb"
+    "prompt": "b27c9f83a8fecf766b2834f0920f2ad2701b22c3a1877270fd36bb2dcaa74404"
   },
   {
     "method": "qimen",
@@ -243,7 +243,7 @@ const qimenFixtures = [
       "divinationTime": "2016-06-10T04:00:00Z"
     },
     "digest": "4ec6b410c2a0eb1b27d0452002670ec56a03febd1b00490d3ae0c9e56a5c5398",
-    "prompt": "51857d811233ad2dd7f0ca8df1d3751553a0f7128d41962d8e095c24000f88fd"
+    "prompt": "8b4d69cc53fd93a627d3ed3f255d9d6a21b0b278955129095f6d50f0872703b8"
   },
   {
     "method": "qimen",
@@ -257,7 +257,7 @@ const qimenFixtures = [
       "divinationTime": "2024-02-04T08:30:00Z"
     },
     "digest": "6682fa2ca8473dfff14024557f1b13401a084852f716c261325c44bb5c86177f",
-    "prompt": "8a34921b072e7b4cc9c6eb2434cc9eaf29c2a6e38c8f3d3e5ab1649babc718e8"
+    "prompt": "ca31f44ac96bf74ffaf8a572c524a6b401c80a7a0240110d1485c1ebe74a36d0"
   },
   {
     "method": "qimen-lifetime",
@@ -279,7 +279,7 @@ const qimenFixtures = [
       "currentTime": "2026-06-15T04:00:00Z"
     },
     "digest": "3606debd58f8be3864ad1d9f54a3a6046249061fd87153d995edb95d03a06809",
-    "prompt": "83456e21ba81a40865f5db0cd82cd45679f335eea2701905d559f03fb6582f58"
+    "prompt": "a8a2e0bc2f9eb04835d0cb600eeac79e7315755a96ac8a5d89b85d47fc045e26"
   }
 ] as const;
 

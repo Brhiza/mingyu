@@ -242,7 +242,17 @@ export async function calculateAstrolabeIndependentData(
   }
   const dayChart = core.dayChart;
   const points = core.points.map((item) => ({ ...item, dignities: [...item.dignities] }));
-  const derived = core.derived.map((item) => ({ ...item }));
+  const derived = input.options?.lotOfFortuneMode === 'ptolemy-constant'
+    ? (() => {
+        const point = (id: string, name: string, longitude: number) => ({ id, name, ...position(longitude), house: houseAt(longitude, chart.cusps) });
+        const node = chart.bodies.true_node;
+        return [
+          point('south_node', '南交点', node.lon + 180),
+          point('fortune', '福点', lotFortune(chart.angles.asc, chart.bodies.sun.lon, chart.bodies.moon.lon, true)),
+          point('spirit', '精神点', lotSpirit(chart.angles.asc, chart.bodies.sun.lon, chart.bodies.moon.lon, true)),
+        ];
+      })()
+    : core.derived.map((item) => ({ ...item }));
   const angles = core.angles.map((item) => ({ ...item }));
   const houses = core.houses.map((item) => ({ ...item }));
   const aspects = core.aspects.map((item) => ({ ...item }));
@@ -294,7 +304,7 @@ async function flowForNatal(
   const techniques = input.techniques;
   const key = !flowCache && !input.period
       && techniques?.includes('solar-return') && !techniques.includes('astrocartography')
-    ? JSON.stringify([birth.timeZoneId, birth.timezone, input]) : undefined;
+    ? JSON.stringify([birth.timeZoneId, birth.timezone, natal.input?.options?.lotOfFortuneMode ?? 'sect-reversed', input]) : undefined;
   if (key === undefined) {
     const { calculateAstrolabeFlow } = await import('./astrolabe-flow');
     return calculateAstrolabeFlow(input, birth, { ...natal, placements: chart }, flowCache);
@@ -341,17 +351,21 @@ export function buildClassicalDignities(data: Data) {
     value: PLANETARY_HOUR_DAY_NIGHT_BASIS, enumerable: false, writable: false, configurable: true,
   });
   const classicalPlanets = classicalPlacements(data);
+  const termsMode = data.input.options?.termsMode ?? 'egyptian';
+  const scoring = termsMode === 'ptolemaic'
+    ? { ...CLASSICAL_DIGNITY_SCORING, terms: 'ptolemaic' as const }
+    : CLASSICAL_DIGNITY_SCORING;
   const result = {
     sect: dayChart ? 'day' as const : 'night' as const,
-    scoring: CLASSICAL_DIGNITY_SCORING,
-    planets: classicalPlanets.map(({ id, longitude: lon }) => scoreClassicalDignity(id, lon, dayChart)),
+    scoring,
+    planets: classicalPlanets.map(({ id, longitude: lon }) => scoreClassicalDignity(id, lon, dayChart, termsMode)),
     receptions: calculateClassicalReceptions(classicalPlanets, data.aspects),
     syzygy,
     almutenFiguris: calculateAlmutenFiguris({
       sun: classicalPlanets[0].longitude, moon: classicalPlanets[1].longitude,
       asc: data.angles.find(({ id }) => id === 'asc')!.longitude,
       fortune: data.derived.find(({ id }) => id === 'fortune')!.longitude, syzygy: syzygy.longitude,
-    }, dayChart, hour),
+    }, dayChart, hour, termsMode),
   };
   return Object.defineProperty(result, 'scoring', { enumerable: false, writable: false });
 }

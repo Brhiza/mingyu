@@ -21,7 +21,7 @@ export function DivinationFormLayout({ method, liveTime = false, formError, show
   const error = formError && <div className="workspace-ui-form-error">{formError}</div>;
   const actions = showSubmit && !selfSubmitting && <div className="workspace-ui-form-actions is-sticky-mobile flex justify-end border-t border-border pt-3.5 max-[680px]:justify-center">
     <Button type="submit" variant="primary" size="lg"
-      className="workspace-ui-button is-primary is-large is-block min-w-46 max-[680px]:w-full">
+      className="min-w-44 w-full sm:w-auto">
       {almanac || method === 'random-divination' ? submitLabels[method] : '测算阳宅风水'}
     </Button>
   </div>;

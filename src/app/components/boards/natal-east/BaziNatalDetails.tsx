@@ -1,12 +1,8 @@
-import { pillarLabels, pillarPositions } from '../../../../systems/bazi/pillar-labels';
-import { comparePillars } from '../../../../systems/bazi/natal-facts';
-import { buildPillarFact } from '../../../../systems/bazi/pillars';
-import { getYearSixtyCycle, tallyWuxing, WUXING, type Wuxing } from '../../../../systems/ganzhi-foundation';
-import { DetailSection, TagList } from '../shared/BoardLayout';
+import { tallyWuxing, WUXING, type Wuxing } from '../../../../systems/ganzhi-foundation';
+import { DetailSection } from '../shared/BoardLayout';
 import { BoardMiniCardGrid } from '../shared/BoardShell';
 import { getWuxing } from '../shared/wuxing';
-import { formatFortuneLayerLabel, toComparablePillar, type BaziChartPayload } from './bazi-data';
-import type { BaziFortune } from './BaziFortuneFlow';
+import type { BaziChartPayload } from './bazi-data';
 import { BaziTerm } from './BaziPillarsTable';
 
 const ELEMENTS: readonly Wuxing[] = WUXING;
@@ -15,58 +11,7 @@ const TEN_GOD_GROUP: Record<string, string> = {
   正官: '官杀', 七杀: '官杀', 正印: '印枭', 偏印: '印枭',
 };
 
-export function BaziRelations({ flow, hideHour }: { flow: BaziFortune; hideHour: boolean }) {
-  const { chart, year, located, activeCycle, inChildhood, hasFortune, earthRule } = flow;
-  const { day } = chart.pillars;
-  const natal = pillarPositions.filter((key) => key !== 'hour' || !hideHour);
-
-  const relations = (chart.natalFacts?.relations ?? []).filter((relation) => !hideHour || !relation.positions?.includes('hour')).map((relation) =>
-    [relation.name, relation.values?.join(''), relation.element && `(${relation.element})`].filter(Boolean).join(' '),
-  ).filter(Boolean);
-  const fortune = new Map<string, boolean>();
-  if (located?.flowYear === year) {
-    for (const formation of located.evidence?.formations ?? []) {
-      const triggers = (formation.triggers ?? []).map(({ layer }) => formatFortuneLayerLabel(layer)).filter(Boolean).join('/');
-      fortune.set([
-        `${formation.name ?? '成局'}${formation.element ? `(${formation.element})` : ''}`,
-        formation.branches?.join(''),
-        triggers && `· ${triggers}引动`,
-      ].filter(Boolean).join(' '), true);
-    }
-  }
-
-  if (hasFortune) {
-    const cycle = inChildhood ? undefined : activeCycle?.pillar ?? (activeCycle?.ganZhi ? buildPillarFact(activeCycle.ganZhi, day.gan, false, earthRule) : located?.cycle?.pillar);
-    const annualGanZhi = getYearSixtyCycle(year);
-    const annual = located?.flowYear === year && located.year?.ganZhi === annualGanZhi
-      ? located.year : buildPillarFact(annualGanZhi, day.gan, false, earthRule);
-    const sources = [
-      { label: '大运', pillar: cycle },
-      { label: `${year}流年`, pillar: annual },
-    ];
-    for (const { label, pillar } of sources) {
-      if (!pillar?.ganZhi) continue;
-      const comparable = toComparablePillar(pillar);
-      for (const key of natal) {
-        const natalPillar = chart.pillars[key];
-        const hits = comparePillars(comparable, toComparablePillar(natalPillar));
-        if (!hits.length) continue;
-        const names = hits.map((hit) => `${hit.name}${hit.subtype ? `(${hit.subtype})` : ''}`).join('·');
-        const text = `${label}${pillar.ganZhi} ↔ ${pillarLabels[key]}${natalPillar.ganZhi}：${names}`;
-        if (!fortune.has(text)) fortune.set(text, false);
-      }
-    }
-  }
-
-  return <>{[
-    { title: '合冲关系', tags: relations.map((text) => ({ text })) },
-    { title: '岁运引动', tags: [...fortune].map(([text, accent]) => ({ text, className: accent ? 'is-accent' : undefined })) },
-  ].map(({ title, tags }) => !!tags.length && <DetailSection title={title} key={title}>
-    <TagList className="wb-chip-wrap" tagClassName="board-chip !whitespace-normal" tags={tags} />
-  </DetailSection>)}</>;
-}
-
-function BaziInsights({ chart }: { chart: BaziChartPayload['chart'] }) {
+function BaziInsights({ chart, simple = false }: { chart: BaziChartPayload['chart']; simple?: boolean }) {
   const { strength, patternOverview, ordinaryPattern, usefulGod, climateDecision, climate, usefulStrategy } = chart;
   const insights: Array<{ label: string; value: string; note?: string }> = [];
   if (strength?.status) insights.push({
@@ -74,7 +19,6 @@ function BaziInsights({ chart }: { chart: BaziChartPayload['chart'] }) {
     note: [
       strength.month?.season && `月令${strength.month.season}`,
       strength.strongRoot ? '强根' : strength.hasRoot ? '有根' : '无根',
-      strength.month?.commanderStem && `司令${strength.month.commanderStem}`,
     ].filter(Boolean).join(' · '),
   });
   if (patternOverview?.pattern) insights.push({
@@ -94,13 +38,13 @@ function BaziInsights({ chart }: { chart: BaziChartPayload['chart'] }) {
       usefulGod.unfavorableWuxing?.length && `忌${usefulGod.unfavorableWuxing.join('、')}`,
     ].filter(Boolean).join(' · '),
   });
-  if (climateDecision?.referenceOrder?.length || climate?.candidates?.length) insights.push({
+  if (!simple && (climateDecision?.referenceOrder?.length || climate?.candidates?.length)) insights.push({
     label: `调候参考${climate?.currentJieqi ? `（${climate.currentJieqi}）` : ''}`,
     value: climateDecision?.referenceOrder?.join(' → ') || climate?.candidates?.[0]?.recommendationStems?.join('、') || '—',
     note: climate?.candidates?.[0]?.hint ?? usefulGod?.strategyTrace?.find((trace) => trace.startsWith('病药提示:'))?.slice('病药提示:'.length),
   });
   const bridges = usefulStrategy?.bridges ?? [];
-  if (bridges.length || usefulStrategy?.disease?.reason) insights.push({
+  if (!simple && (bridges.length || usefulStrategy?.disease?.reason)) insights.push({
     label: '病药与通关',
     value: bridges.length ? `通关 ${bridges.map(({ bridge }) => bridge).filter(Boolean).join('、')}` : usefulStrategy?.disease?.status ?? '均衡观察',
     note: [bridges.map(({ elements, bridge }) => `${elements?.join('↔') ?? ''}需${bridge ?? ''}`).join('；'), usefulStrategy?.disease?.reason].filter(Boolean).join(' · '),
@@ -131,7 +75,7 @@ function BaziElementBalance({ chart, hideHour }: { chart: BaziChartPayload['char
   const summary = `${dominant}旺(${counts[dominant]}) · ${missing.length ? `缺${missing.join('、')}` : '五行俱全'}${godText && ` · 十神：${godText}`}`;
   return <DetailSection title="含藏干五行力量分布">
     <p className="wb-subtitle">{summary}</p>
-    <div className="grid grid-cols-5 gap-2 max-sm:grid-cols-3">{ELEMENTS.map((element) => {
+    <div className="grid grid-cols-5 gap-2 max-sm:grid-cols-2 max-sm:gap-x-3 max-sm:gap-y-1.5">{ELEMENTS.map((element) => {
       const percent = Math.round(weights[element] / total * 100);
       const tag = usefulGod?.favorableWuxing?.includes(element) ? '(喜)' : usefulGod?.unfavorableWuxing?.includes(element) ? '(忌)' : '';
       return <div className="min-w-0 text-xs" data-wuxing={element} key={element}>
@@ -144,16 +88,18 @@ function BaziElementBalance({ chart, hideHour }: { chart: BaziChartPayload['char
   </DetailSection>;
 }
 
-export function BaziNatalDetails({ chart, hideHour }: { chart: BaziChartPayload['chart']; hideHour: boolean }) {
+export function BaziNatalDetails({ chart, hideHour, simple = false }: {
+  chart: BaziChartPayload['chart']; hideHour: boolean; simple?: boolean;
+}) {
   const { extraPalaces } = chart;
   const extras = [
     ['胎元', extraPalaces?.taiYuan], ['命宫', extraPalaces?.mingGong],
     ['身宫', extraPalaces?.shenGong], ['胎息', extraPalaces?.taiXi],
   ] as const;
   return <>
-    <BaziInsights chart={chart} />
-    <BaziElementBalance chart={chart} hideHour={hideHour} />
-    {extras.some(([, pillar]) => pillar?.ganZhi) && <div className="grid grid-cols-4 gap-2 max-sm:grid-cols-2">
+    <BaziInsights chart={chart} simple={simple} />
+    {!simple && <BaziElementBalance chart={chart} hideHour={hideHour} />}
+    {!simple && extras.some(([, pillar]) => pillar?.ganZhi) && <div className="grid grid-cols-4 gap-2 max-sm:grid-cols-2">
       {extras.map(([label, pillar]) => pillar?.ganZhi && <div className="rounded-md border border-border bg-muted p-2 text-center" key={label}>
         <BaziTerm label={label} className="text-xs font-bold" /> <small>{pillar.tenGod}</small>
         <div className="font-serif font-bold">

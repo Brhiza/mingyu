@@ -25,6 +25,7 @@ export function selectQimenClassics({
     [/日奇入墓|月奇入墓|星奇入墓|入墓（[^）]*[乙丙丁]/.test(tags), '三奇入墓'],
     [hasRuMu || tags.includes('入墓'), '入墓'], [names.some((name) => deShiTag.test(name)), '三奇得使'],
     [names.some((name) => threeEscapes.has(name)), '三遁'], [tags.includes('玉女守门'), '玉女守门'],
+    [tags.includes('五不遇时'), '五不遇时'],
   ] as const;
   const results = ruleMatches.flatMap(([matched, key]) => matched ? [structuredClone(verified[key])] : []);
   for (const raw of stemPairs ?? []) {

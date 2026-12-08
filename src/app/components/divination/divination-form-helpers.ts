@@ -167,6 +167,7 @@ export function buildDivinationPayload(s: ActiveDivinationState | DivinationForm
         question, ...(complete && s.runesDrawnAt && { currentTime: s.runesDrawnAt }),
         runes: {
           spread, ...(spread === 'three' && { threeMode }), allowReversed: mode === 'manual' || s.runesAllowReversed,
+          ...(mode !== 'manual' && !s.runesAllowReversed ? { orientationMode: 'historical-upright' as const } : {}),
           ...drawSelection(complete, mode, 'manualRunes', () => cards.map((card) => ({
             id: card.runeId || 'fehu', reversed: card.reversible !== false && Boolean(card.reversed),
           }))),

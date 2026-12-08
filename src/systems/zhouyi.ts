@@ -96,8 +96,7 @@ function render(data: Data, question: string) {
       ...(data.result.total > data.result.items.length ? [`注：以上为分页摘要，不得据此断言《周易》全文仅此几处或补写未展示卦爻原文。`] : []),
     ].join('\n');
   }
-  const text = [`【周易资料】\n${body}`, `【来源】\n${formatZhouyiSource(data.source)}`,
-    '【任务】\n本查询仅用于经文/十翼核检，非起卦占断；请根据所列经文回答，区分原文与解释，严禁补造未提供的篇章、注疏原文（如《周易本义》《伊川易传》）或现实事实。', `【问题】\n${question}`].join('\n\n');
+  const text = [`【周易资料】\n${body}`, `【来源】\n${formatZhouyiSource(data.source)}`, `【问题】\n${question}`].join('\n\n');
   return { text };
 }
 export function buildZhouyiPromptMeta(data: { result: { kind: string } }): PromptMeta {

@@ -15,6 +15,7 @@ const classic = createClassicMatcher('bazi');
 export type BaziClassicsContext = {
   climateApplicability?: string; climateMissingInputs?: string[]; climateConflicts?: string[];
   patternStatus?: string; patternReason?: string; schools?: string[]; isUnknownTime?: boolean;
+  hasSevenKillFocus?: boolean;
 };
 
 export function getBaziDitiansuiAdvice(dayMaster: string): BaziDitiansuiEntry | undefined {
@@ -66,5 +67,13 @@ export function selectBaziClassics(
       applicability: climateApplicability, missingInputs: climateMissingInputs, conflicts: climateConflicts, isUnknownTime, schoolNote: school,
     }),
     patternName && pattern && patternExcerpt(pattern, patternName.trim(), context),
+    (context?.hasSevenKillFocus || (patternName && /偏官|七杀|阳刃/.test(patternName))) && classic('supplemental', {
+      entry: data.verifiedSupplemental.yuanhai_pianguan,
+      school: school ?? '宋明渊海子平/格局煞刃参论',
+    }),
+    (context?.schools?.some((item) => /病药|神峰|扶抑|格局/.test(item)) || Boolean(context?.patternStatus)) && classic('supplemental', {
+      entry: data.verifiedSupplemental.bingyao,
+      school: school ?? '明清子平/神峰病药派',
+    }),
   ].filter((excerpt): excerpt is ClassicExcerpt => Boolean(excerpt));
 }

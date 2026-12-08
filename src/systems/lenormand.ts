@@ -449,21 +449,21 @@ export function promptForLenormand(value: unknown, question: string, options: In
   const cardByName = indexBy(cards, ({ name }) => name);
   const combinationText = combinations.map((item) => item.source === '固定组合'
     ? `${item.position1}${item.card1} + ${item.position2}${item.card2}（${item.relation}）：传统固定组合，关注${item.conditioned}。`
-    : `${item.position1}${item.card1} + ${item.position2}${item.card2}（${item.relation}）：联读${cardByName.get(item.card1)!.keywords.slice(0, 2).join('、')}与${cardByName.get(item.card2)!.keywords.slice(0, 2).join('、')}，不视为固定组合。`).join('\n');
+    : `${item.position1}${item.card1} + ${item.position2}${item.card2}（${item.relation}）：联读${cardByName.get(item.card1)!.keywords.slice(0, 2).join('、')}与${cardByName.get(item.card2)!.keywords.slice(0, 2).join('、')}。`).join('\n');
   const digestLines = grandTableauLayout ? [] : buildMethodSituationDigest('lenormand', { cards, combinations }, question);
   const sections = [
-    copy.tradition,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【提示词参考时间】\n${now}`,
     `【占卜资料】\n占法：雷诺曼；牌阵：${spread.name}；共 ${cards.length} 张。\n${cardText}${mirrorHints ? `\n${mirrorHints}` : ''}`,
-    `【牌阵结构与牌间呼应关系】\n${analyzeLenormandRelations(data.spreadType, cards, combinations).text}`,
+    data.spreadType === 'grandTableau' || data.spreadType === 'decision'
+      ? `【牌阵结构与牌间呼应关系】\n${analyzeLenormandRelations(data.spreadType, cards, combinations).text}`
+      : '',
     evidence.layout.length ? `【布局关系】\n${evidence.layout.map((item) => item.detail).join('\n')}` : '',
     combinationText ? `【牌面组合】\n${combinationText}` : '',
     selection ? `【解读选择】\n${selection.section}` : '',
     formatSchoolAlgorithmSection(evaluateLenormandSchoolAlgorithms({ spreadType: data.spreadType, cards }, combinations.length, options?.schools)),
     schools,
     options?.includeClassics ? copy.classics : '',
-    fillTemplate(copy.task, { selection: selection ? `\n${selection.task}` : '' }),
+    selection?.task ? `【任务】\n${selection.task}` : '',
   ].filter(Boolean);
   const text = sections.join('\n\n');
   return { text: `${text}\n\n【问题】\n${question}` };

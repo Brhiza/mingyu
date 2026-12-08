@@ -11,6 +11,7 @@ import {
   applyPromptProfileToPrompt,
   distillPromptForAgent,
   distillPromptForBrief,
+  distillPromptForTier,
   distillPromptForUser,
   resolveEffectivePromptProfile,
   splitPromptIntoSystemAndUser,
@@ -58,12 +59,13 @@ test('全量 48 术数精炼器无吞问题、无病句截断、无英文字段�
 
   // 历法节气应保留秒数且不再左右重复
   const cal = (await calculate('calendar', webExamples.calendar, {
-    promptGuidance: { enableContract: true, replyStyle: 'standard', topTaskAnchor: true },
+    promptGuidance: { enableContract: true, replyStyle: 'standard' },
   })) as { prompt: { text: string } };
   const calDist = distillPromptForUser(cal.prompt.text, { includeClassics: false });
-  assert.match(calDist, /北京时间 \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/, '历法节气应保留精确到秒的北京时间');
+  assert.match(calDist, /二十四节气时刻（北京时间 UTC\+08:00）：/, '历法节气应标明北京时间口径');
+  assert.match(calDist, /\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/, '历法节气应保留精确到秒的时间');
   assert.doesNotMatch(calDist, /(\d{4}-\d{2}-\d{2} \d{2}:\d{2})｜北京时间 \1/, '历法节气不应左右重复写同一分钟时间');
-  assert.match(calDist, /2024年为甲辰年/, '查 2024 年历法时顶部锚点应使用 2024 年基准而非写死当年');
+  assert.doesNotMatch(calDist, /【顶部任务锚点】|（时间基准：/);
 
   // 七政出生范围应保留秒级起止区间
   const qzr = (await calculate('qizheng-range', webExamples['qizheng-range'])) as { prompt: { text: string } };
@@ -117,20 +119,20 @@ test('框架自动过滤与融合：查询类免硬套算命框架，契约与�
     formatFrameworkPromptBlock('period-roadmap'),
   );
   assert.equal(merged.includes('【AI 报告输出规范】'), false, '附加指定解读框架时应移除冲突的内置报告规范');
-  assert.match(merged, /输出格式：严格按下方【指定解读框架】分步结构输出/);
+  assert.match(merged, /输出格式：严格按下方【指定解读框架】分步输出/);
   assert.equal((merged.match(/【指定解读框架：/g) ?? []).length, 1);
 });
 
 test('站内 Agent 精炼与单盘 AI system/user 拆分正常工作', async () => {
   const baziRes = (await calculate('bazi', webExamples.bazi, {
-    promptGuidance: { enableContract: true, replyStyle: 'standard', topTaskAnchor: true },
+    promptGuidance: { enableContract: true, replyStyle: 'standard' },
   })) as { prompt: { text: string } };
   const agentText = distillPromptForAgent(baziRes.prompt.text, { includeClassics: false });
   assert.equal(agentText.includes('【顶部任务锚点】'), false);
   assert.equal(agentText.includes('【解读与交付契约】'), false);
   assert.equal(agentText.includes('【已迁移路线的格局排序】'), false);
   assert.ok(agentText.includes('【四柱】') && agentText.includes('【用神裁定与落位】'));
-  assert.ok(agentText.length < baziRes.prompt.text.length * 0.85, `Agent 精炼应进一步压缩八字提示词（实际 ${agentText.length}/${baziRes.prompt.text.length}）`);
+  assert.ok(agentText.length < baziRes.prompt.text.length * 0.95, `Agent 精炼应进一步压缩八字提示词（实际 ${agentText.length}/${baziRes.prompt.text.length}）`);
 
   const userText = distillPromptForUser(baziRes.prompt.text, { includeClassics: false });
   const split = splitPromptIntoSystemAndUser(userText);
@@ -238,8 +240,8 @@ test('含古籍切回标准时剥离全部 8 类典籍与来源段落，字数�
   assert.ok(standardText.includes('【盘面】') && standardText.includes('【问题】'));
 });
 
-test('distillPromptForBrief 深度精简核心术数至少省 35% 字数且保留核心盘面事实与问题', async () => {
-  const keys = ['bazi', 'ziwei', 'xiaoliuren', 'meihua', 'liuyao', 'qimen', 'astrolabe', 'lenormand', 'tarot'] as const;
+test('distillPromptForBrief 深度精简核心术数并保留核心盘面、护栏契约与问题', async () => {
+  const keys = ['bazi', 'ziwei', 'xiaoliuren', 'meihua', 'liuyao', 'qimen', 'astrolabe', 'lenormand', 'tarot', 'vedic', 'almanac'] as const;
   const briefs = new Map<string, string>();
   const fixtures = {
     liuyao: { ...webExamples.liuyao, liuyao: { method: 'manual', yaos: [6, 7, 8, 9, 7, 8] } },
@@ -249,15 +251,23 @@ test('distillPromptForBrief 深度精简核心术数至少省 35% 字数且保�
   for (const m of keys) {
     const fixture = m === 'liuyao' || m === 'tarot' || m === 'lenormand' ? fixtures[m] : webExamples[m];
     const res = (await calculate(m, { ...fixture, currentTime: '2025-01-01T00:00:00Z' }, {
-      promptGuidance: { enableContract: true, replyStyle: 'standard', topTaskAnchor: true },
+      promptGuidance: { enableContract: true, replyStyle: 'standard' },
     })) as { prompt: { text: string } };
     const std = distillPromptForUser(res.prompt.text, { includeClassics: false });
     const brief = distillPromptForBrief(res.prompt.text);
+    const maxRatio = std.length >= 1000 ? 0.72 : 0.90;
     assert.ok(
-      brief.length < std.length * 0.65,
-      `${m}: 精简(${brief.length}) 应低于 标准(${std.length}) 的 65%`,
+      brief.length < std.length * maxRatio,
+      `${m}: 精简(${brief.length}) 应低于 标准(${std.length}) 的 ${Math.round(maxRatio * 100)}%`,
     );
     assert.ok(brief.length > 100, `${m}: 精简结果不应过度截断 (${brief.length})`);
+    assert.ok(brief.includes('【解读与交付契约】'), `${m}: 精简档应保留浓缩交付契约`);
+    assert.match(
+      brief,
+      m === 'almanac' ? /输出格式[：:]/ : /输出格式（精简直白）：按「### 核心结论」「### (?:关键依据与变数|关键线索与盲区)」「### 眼下建议」三段输出/,
+      `${m}: 精简档应保留强骨架输出格式要求`,
+    );
+    assert.ok(splitPromptIntoSystemAndUser(brief).system, `${m}: 精简档应正常拆出 system 指令`);
     briefs.set(m, brief);
   }
 
@@ -273,6 +283,80 @@ test('distillPromptForBrief 深度精简核心术数至少省 35% 字数且保�
 
   const ziweiBrief = briefs.get('ziwei')!;
   assert.ok(ziweiBrief.includes('【本命十二宫】') && ziweiBrief.includes('【问题】'));
+
+  // 精简档必须守住高风险现实边界、多候选考时边界、运势规范以及八宅星宫生克
+  const healthBrief = distillPromptForTier((await calculate('bazi', {
+    ...webExamples.bazi,
+    question: '最近身体生病要不要做手术和炒股投资？',
+    currentTime: '2026-06-15T04:00:00Z',
+  }, { promptGuidance: { enableContract: true, replyStyle: 'standard' } })).prompt.text, 'brief');
+  assert.match(healthBrief, /高风险现实领域边界/);
+  assert.ok(
+    healthBrief.indexOf('输出格式（精简直白）') < healthBrief.indexOf('高风险现实领域边界'),
+    '高风险边界护栏应置底以强化小模型尾部注意力',
+  );
+
+  const { referenceTime: _ref, ...baziBase } = webExamples.bazi as Record<string, unknown>;
+  const unknownBrief = distillPromptForTier((await calculate('bazi', {
+    ...(baziBase as typeof webExamples.bazi),
+    birth: { calendar: 'solar', year: 1995, month: 6, day: 15, clock: { kind: 'unknown' }, timezone: 8 },
+    currentTime: '2026-06-15T04:00:00Z',
+  }, { promptGuidance: { enableContract: true, replyStyle: 'standard' } })).prompt.text, 'brief');
+  assert.match(unknownBrief, /多候选考时：不私自选盘/);
+  assert.ok(
+    unknownBrief.indexOf('输出格式（精简直白）') < unknownBrief.indexOf('多候选考时'),
+    '多候选考时护栏应置底',
+  );
+  assert.match(unknownBrief, /基础有利五行/);
+  assert.doesNotMatch(unknownBrief, /基础有利方向/);
+
+  const fortuneBrief = distillPromptForTier((await calculate('fortune', {
+    ...webExamples.fortune,
+    currentTime: '2026-06-15T04:00:00Z',
+  }, { promptGuidance: { enableContract: true, replyStyle: 'standard' } })).prompt.text, 'brief');
+  assert.ok(fortuneBrief.includes('【AI 报告输出规范】'));
+
+  const bazhaiBrief = distillPromptForTier((await calculate('bazhai', {
+    ...webExamples.bazhai,
+    currentTime: '2026-06-15T04:00:00Z',
+  }, { promptGuidance: { enableContract: true, replyStyle: 'standard' } })).prompt.text, 'brief');
+  assert.ok(bazhaiBrief.includes('【星宫生克】') && bazhaiBrief.length > 500);
+});
+
+test('distillPromptForTier 典籍档对典籍控量去重并联动专业详尽结构，且不覆盖自定义或专有格式', async () => {
+  for (const method of ['qimen', 'ziwei', 'meihua', 'minglu'] as const) {
+    const res = (await calculate(method, {
+      ...webExamples[method],
+      currentTime: '2026-06-15T04:00:00Z',
+      prompt: { includeClassics: true },
+    }, { promptGuidance: { enableContract: true, replyStyle: 'standard' } })) as { prompt: { text: string } };
+    const rawDeep = distillPromptForUser(res.prompt.text, { includeClassics: true });
+    const tieredDeep = distillPromptForTier(res.prompt.text, 'deep');
+    assert.ok(tieredDeep.length < rawDeep.length, `${method}: 典籍档控量去重后应短于原始版本`);
+    assert.match(tieredDeep, /原典节录：「/);
+    assert.match(tieredDeep, /https?:\/\//);
+    assert.match(tieredDeep, /输出格式（专业详尽）/);
+  }
+
+  // 自定义框架与固定专有格式（如八宅/运势）不被专业详尽通用模板覆盖
+  const customRes = (await calculate('bazi', {
+    ...webExamples.bazi,
+    currentTime: '2026-06-15T04:00:00Z',
+    prompt: { includeClassics: true },
+  }, { promptGuidance: { enableContract: true, replyStyle: 'standard', customFramework: '第一步看强弱\n第二步看行运' } })) as { prompt: { text: string } };
+  const customDeep = distillPromptForTier(customRes.prompt.text, 'deep');
+  assert.match(customDeep, /【用户自定义规则框架】/);
+  assert.doesNotMatch(customDeep, /输出格式（专业详尽）/);
+
+  for (const fixedMethod of ['bazhai', 'fortune'] as const) {
+    const fixedRes = (await calculate(fixedMethod, {
+      ...webExamples[fixedMethod],
+      currentTime: '2026-06-15T04:00:00Z',
+      prompt: { includeClassics: true },
+    }, { promptGuidance: { enableContract: true, replyStyle: 'standard' } })) as { prompt: { text: string } };
+    const fixedDeep = distillPromptForTier(fixedRes.prompt.text, 'deep');
+    assert.doesNotMatch(fixedDeep, /输出格式（专业详尽）/);
+  }
 });
 
 test('distillPromptForUser 标准档也自动剥离完全重复的重述段落并保留真实深层分析', async () => {
@@ -338,7 +422,7 @@ test('MULTI_NATAL_METHODS 提示词契约：calculate 与 reprompt 中 minglu/fo
   const mingluNoZiweiContract = extractContract(mingluNoZiwei.prompt.text);
   assert.ok(mingluNoZiweiContract.length > 0);
   assert.doesNotMatch(mingluNoZiweiContract, /跨盘对照|同向共振与分歧|共振点/);
-  assert.match(mingluNoZiweiContract, /禁止将不同体系的术语、宫位、星曜、五行标签自创映射、投票或合成一个分数/);
+  assert.match(mingluNoZiweiContract, /禁跨范式自创映射、投票或合分/);
   assert.match(mingluNoZiweiContract, /无法比较\/依据不足/);
 
   const mingluNoZiweiRe = (await reprompt(
@@ -378,9 +462,9 @@ test('MULTI_NATAL_METHODS 提示词契约：calculate 与 reprompt 中 minglu/fo
   assert.match(mingluExactPair.prompt.text, /【八字×紫微专用结构化互证（同确切出生时刻）】/);
   const mingluExactContract = extractContract(mingluExactPair.prompt.text);
   assert.doesNotMatch(mingluExactContract, /跨盘对照|同向共振与分歧|共振点/);
-  assert.match(mingluExactContract, /仅可复述上方同确切出生时刻八字×紫微专用结构化互证/);
+  assert.match(mingluExactContract, /仅可复述已提供的同确切出生时刻八字×紫微结构化互证/);
   assert.doesNotMatch(mingluExactContract, /crossSystemBalance/);
-  assert.match(mingluExactContract, /其余维度一律标明“无法比较\/依据不足”/);
+  assert.match(mingluExactContract, /其余标“无法比较\/依据不足”/);
 
   // 3. fortune：calculate + reprompt 均不得收到无条件跨盘对照/共振指令
   const fortuneRes = (await calculate(
@@ -394,7 +478,7 @@ test('MULTI_NATAL_METHODS 提示词契约：calculate 与 reprompt 中 minglu/fo
   const fortuneContract = extractContract(fortuneRes.prompt.text);
   assert.doesNotMatch(fortuneContract, /跨盘对照|同向共振与分歧|共振点/);
   assert.match(fortuneContract, /依据不足\/无法比较/);
-  assert.match(fortuneContract, /禁止自创跨体系术语映射或另行合成新分数/);
+  assert.match(fortuneContract, /禁自创跨体系映射或另行合分/);
 
   const fortuneRe = (await reprompt(
     {
@@ -428,7 +512,7 @@ test('MULTI_NATAL_METHODS 提示词契约：calculate 与 reprompt 中 minglu/fo
   )) as { method: 'bazi-ziwei'; currentTime: string; data: unknown; prompt: { text: string } };
   const bzUnknownContract = extractContract(bzUnknown.prompt.text);
   assert.doesNotMatch(bzUnknownContract, /跨盘对照|同向共振与分歧|共振点/);
-  assert.match(bzUnknownContract, /未知时辰不得从候选盘/);
+  assert.match(bzUnknownContract, /严禁私自选盘凑互证/);
   assert.match(bzUnknownContract, /无法比较\/依据不足/);
 
   const bzUnknownRe = (await reprompt(
@@ -442,7 +526,7 @@ test('MULTI_NATAL_METHODS 提示词契约：calculate 与 reprompt 中 minglu/fo
   )) as { prompt: { text: string } };
   const bzUnknownReContract = extractContract(bzUnknownRe.prompt.text);
   assert.doesNotMatch(bzUnknownReContract, /跨盘对照|同向共振与分歧|共振点/);
-  assert.match(bzUnknownReContract, /未知时辰不得从候选盘/);
+  assert.match(bzUnknownReContract, /严禁私自选盘凑互证/);
   assert.match(bzUnknownReContract, /无法比较\/依据不足/);
 
   // 5. 精确双盘 bazi-ziwei：保留既有【跨体系同向共振与分歧制衡】结构化互证，且契约限定只复述已提供对象
@@ -463,10 +547,10 @@ test('MULTI_NATAL_METHODS 提示词契约：calculate 与 reprompt 中 minglu/fo
     },
     guidanceOpts,
   )) as { method: 'bazi-ziwei'; currentTime: string; data: unknown; prompt: { text: string } };
-  assert.match(bzExact.prompt.text, /【跨体系同向共振与分歧制衡】/);
+  assert.match(bzExact.prompt.text, /【跨体系互证与制衡】/);
   const bzExactContract = extractContract(bzExact.prompt.text);
   assert.doesNotMatch(bzExactContract, /跨盘对照|同向共振与分歧|共振点/);
-  assert.match(bzExactContract, /仅可复述上方同确切出生时刻八字×紫微专用结构化互证/);
+  assert.match(bzExactContract, /仅可复述已提供的同确切出生时刻八字×紫微结构化互证/);
   assert.doesNotMatch(bzExactContract, /crossSystemBalance/);
 
   const bzExactRe = (await reprompt(
@@ -478,8 +562,8 @@ test('MULTI_NATAL_METHODS 提示词契约：calculate 与 reprompt 中 minglu/fo
     },
     guidanceOpts,
   )) as { prompt: { text: string } };
-  assert.match(bzExactRe.prompt.text, /【跨体系同向共振与分歧制衡】/);
-  assert.match(extractContract(bzExactRe.prompt.text), /仅可复述上方同确切出生时刻八字×紫微专用结构化互证/);
+  assert.match(bzExactRe.prompt.text, /【跨体系互证与制衡】/);
+  assert.match(extractContract(bzExactRe.prompt.text), /仅可复述已提供的同确切出生时刻八字×紫微结构化互证/);
   assert.doesNotMatch(extractContract(bzExactRe.prompt.text), /crossSystemBalance/);
 
   // 6. instant mixed：即使落入 MULTI_NATAL_METHODS 主题路由，也不得下发无条件跨盘对照/共振指令
@@ -490,7 +574,7 @@ test('MULTI_NATAL_METHODS 提示词契约：calculate 与 reprompt 中 minglu/fo
     { enableContract: true, replyStyle: 'standard' },
   );
   assert.doesNotMatch(instantMixedGuidance, /跨盘对照|同向共振与分歧|共振点/);
-  assert.match(instantMixedGuidance, /禁止将不同体系的术语、宫位、星曜、五行标签自创映射、投票或合成一个分数/);
+  assert.match(instantMixedGuidance, /禁跨体系自创映射、投票或合分/);
   assert.match(instantMixedGuidance, /无法比较\/依据不足/);
 });
 

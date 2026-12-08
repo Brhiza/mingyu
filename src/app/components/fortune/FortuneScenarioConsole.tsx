@@ -1,6 +1,6 @@
 import { IconLabelButton } from '../shared/IconLabelButton';
 import * as React from 'react';
-import { ArrowRight, CalendarClock, CalendarRange, ChevronRight, Sparkles } from 'lucide-react';
+import { ArrowRight, CalendarClock, CalendarRange, Sparkles } from 'lucide-react';
 import type { FortuneScope } from '../../../systems/fortune/types';
 import {
   findBestDaysForScenario,
@@ -21,26 +21,20 @@ const SCENARIO_SHORT_LABELS: Record<ScenarioKey, string> = {
 
 export interface FortuneScenarioConsoleProps {
   scope: FortuneScope;
-  mode: 'general' | 'personalized';
   calendar: { year: number; month: number; day: number };
   baziSummary?: MinimalBaziDayContext | null;
   scenarios: readonly FortuneScenarioVerdict[];
-  factorCount: number;
   hiddenOnMobile: boolean;
   onJumpDate: (target: { scope: 'daily' | 'monthly'; year: number; month: number; day?: number }) => void;
-  onOpenDetails: () => void;
 }
 
 export function FortuneScenarioConsole({
   scope,
-  mode,
   calendar,
   baziSummary,
   scenarios,
-  factorCount,
   hiddenOnMobile,
   onJumpDate,
-  onOpenDetails,
 }: FortuneScenarioConsoleProps) {
   const defaultKey = React.useMemo<ScenarioKey>(
     () => scenarios.find((s) => s.isPrimary)?.key ?? scenarios[0]?.key ?? 'career',
@@ -77,59 +71,56 @@ export function FortuneScenarioConsole({
   ];
 
   return <Card data-testid="fortune-scenario-console"
-    className={cn('grid gap-3 bg-card p-3 sm:gap-3.5 sm:p-5', hiddenOnMobile && 'hidden min-[680px]:grid')}>
-    <div className="flex items-center justify-between gap-2">
-      <h2 className="m-0 text-[15px] font-black text-foreground">分场景建议</h2>
-      <span className="text-[11px] text-muted-foreground">{mode === 'personalized' ? '已结合个人生辰' : '通用参考'}</span>
-    </div>
-    <div role="tablist" aria-label="生活场景切换" className="grid grid-cols-5 gap-1 sm:gap-1.5">
+    className={cn('grid gap-3.5 p-4 sm:gap-4 sm:p-5', hiddenOnMobile && 'hidden min-[680px]:grid')}>
+    <h2 className="m-0 text-[16px] font-semibold tracking-[-0.015em] text-foreground">分场景建议</h2>
+    <div role="tablist" aria-label="生活场景切换" className="grid grid-cols-5 gap-1.5">
       {scenarios.map((item) => {
         const selected = item.key === active.key;
         const dot = item.tone === 'good' || item.tone === 'caution' ? toneColors[item.tone] : toneColors.neutral;
         return <button key={item.key} type="button" role="tab" aria-selected={selected} onClick={() => setSelectedKey(item.key)}
           className={cn(
-            'flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl border px-1 py-1.5 text-center transition-colors sm:flex-row sm:justify-between sm:gap-1.5 sm:px-2.5 sm:py-2',
-            selected ? 'border-primary-strong bg-accent shadow-xs' : 'border-border bg-popover hover:border-border-contrast',
+            'flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[10px] border px-1.5 py-1.5 text-center transition-colors sm:flex-row sm:justify-between sm:gap-1.5 sm:px-2.5 sm:py-2',
+            selected ? 'border-primary/45 bg-accent shadow-xs' : 'border-border bg-popover hover:border-border-contrast',
           )}>
           <span className="flex min-w-0 items-center gap-1 sm:gap-1.5">
             <span className={cn('size-1.5 shrink-0 rounded-full sm:size-2', dot)} aria-hidden="true" />
-            <strong className={cn('truncate text-[11.5px] sm:text-xs', selected ? 'text-accent-foreground' : 'text-foreground')}>
+            <strong className={cn('truncate text-xs font-medium', selected ? 'font-semibold text-accent-foreground' : 'text-foreground')}>
               <span className="sm:hidden">{SCENARIO_SHORT_LABELS[item.key] ?? item.label}</span>
               <span className="hidden sm:inline">{item.label}</span>
             </strong>
           </span>
-          <span className={cn('font-mono text-[10.5px] font-extrabold tabular-nums sm:text-[11px]', selected ? 'text-primary-strong' : 'text-muted-foreground')}>
+          <span className={cn('font-mono text-[11px] font-semibold tabular-nums', selected ? 'text-primary-strong' : 'text-muted-foreground')}>
             {item.score}
           </span>
         </button>;
       })}
     </div>
-    <div className="grid gap-2.5 rounded-2xl border border-border bg-popover p-3 sm:p-4">
+    <div className="grid gap-3 rounded-xl border border-border bg-popover p-3.5 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <strong className="text-[15px] font-black text-foreground">{active.label}</strong>
+          <strong className="text-[15px] font-semibold text-foreground">{active.label}</strong>
           <Badge variant={badge}>{active.verdict}</Badge>
-          {active.isPrimary && <span className="inline-flex items-center gap-0.5 rounded-full bg-ring-soft px-2 py-0.5 text-[10px] font-bold text-primary-deep">
+          {active.isPrimary && <span className="inline-flex items-center gap-0.5 rounded-full bg-ring-soft px-2 py-0.5 text-[11px] font-semibold text-primary-deep">
             <Sparkles className="size-2.5" aria-hidden="true" />
             <span>{{ daily: '今日主打', monthly: '本月主打', yearly: '全年主打' }[scope]}</span>
           </span>}
         </div>
-        <span className="font-mono text-[13px] font-black text-primary-strong">{active.score} 分</span>
+        <span className="font-mono text-[13px] font-semibold text-primary-strong tabular-nums">{active.score} 分</span>
       </div>
-      <p className="m-0 text-[12.5px] leading-relaxed text-card-foreground">{active.reason}</p>
+      <p className="m-0 text-[13px] leading-[1.6] text-card-foreground">{active.reason}</p>
       <div className="grid grid-cols-1 gap-2 lg:grid-cols-3">
         {tips.map(({ label, text, background, accent }) => <div key={label}
-          className={cn('flex items-start gap-2 rounded-xl border px-3 py-2', background)}>
-          <span className={cn('mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-extrabold', accent)}>{label}</span>
-          <span className="text-pretty text-xs leading-snug font-medium text-foreground">{text}</span>
+          className={cn('flex items-start gap-2 rounded-[10px] border px-3 py-2.5', background)}>
+          <span className={cn('mt-0.5 shrink-0 rounded-[6px] px-1.5 py-0.5 text-[11px] font-semibold', accent)}>{label}</span>
+          <span className="text-pretty text-xs leading-[1.5] font-medium text-foreground">{text}</span>
         </div>)}
       </div>
-      {(reschedule || timing) && <div className={cn('flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs',
+      {(reschedule || timing) && <div className={cn('flex flex-wrap items-center justify-between gap-2 rounded-[10px] border px-3 py-2.5 text-xs',
         reschedule ? 'border-secondary/35 bg-secondary/10' : 'border-border bg-muted')}>
         <div className="flex min-w-0 items-center gap-2">
           <CalendarClock className={cn('size-4 shrink-0', reschedule ? 'text-(--secondary-strong)' : 'text-primary-strong')} aria-hidden="true" />
           <div className="grid min-w-0 gap-0.5">
-            <strong className="leading-snug text-foreground">{reschedule ? `建议改期：${reschedule.label} · ${reschedule.score}分` : timing?.label}</strong>
+            <strong className="leading-snug font-semibold text-foreground">{reschedule ? `建议改期：${reschedule.label} · ${reschedule.score}分` : timing?.label}</strong>
             <span className="text-pretty text-[11px] leading-snug text-content-secondary">{reschedule?.reason ?? timing?.subLabel}</span>
           </div>
         </div>
@@ -141,9 +132,9 @@ export function FortuneScenarioConsole({
           </Button>}
         </div>
       </div>}
-      {fourteenDayPicks && <div className="grid gap-2 rounded-xl border border-border bg-card p-2.5 text-[11.5px]">
+      {fourteenDayPicks && <div className="grid gap-2 rounded-[10px] border border-border bg-card p-3 text-xs">
         <div className="flex items-center justify-between">
-          <strong className="text-foreground">未来 14 天最适合「{active.label}」的 3 天</strong>
+          <strong className="font-semibold text-foreground">未来 14 天最适合「{active.label}」的 3 天</strong>
           {fourteenDayPicks.avoidDay && <button type="button" onClick={() => jumpToDay(fourteenDayPicks.avoidDay!)}
             className="cursor-pointer text-[11px] text-(--secondary-strong) hover:underline">
             避开 {fourteenDayPicks.avoidDay.label}（{fourteenDayPicks.avoidDay.score}分）
@@ -151,22 +142,15 @@ export function FortuneScenarioConsole({
         </div>
         <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
           {fourteenDayPicks.bestDays.map((pick) => <button key={pick.dateKey} type="button" onClick={() => jumpToDay(pick)}
-            className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-(--success-text)/25 bg-(--success-text)/5 px-2.5 py-2 text-left transition-colors hover:border-primary-strong">
+            className="flex cursor-pointer items-center justify-between gap-2 rounded-[8px] border border-(--success-text)/25 bg-(--success-text)/5 px-2.5 py-2 text-left transition-colors hover:border-primary-strong">
             <div className="grid min-w-0 gap-0.5">
-              <strong className="truncate text-foreground">{pick.label}</strong>
-              <span className="truncate text-[10.5px] text-muted-foreground">{pick.tag}</span>
+              <strong className="truncate font-semibold text-foreground">{pick.label}</strong>
+              <span className="truncate text-[11px] text-muted-foreground">{pick.tag}</span>
             </div>
-            <span className="shrink-0 font-mono text-[11.5px] font-black text-(--success-text)">{pick.score}分</span>
+            <span className="shrink-0 font-mono text-xs font-semibold text-(--success-text) tabular-nums">{pick.score}分</span>
           </button>)}
         </div>
       </div>}
-    </div>
-    <div className="flex items-center justify-between text-[11.5px]">
-      <span className="text-muted-foreground">综合 {factorCount} 项底层依据生成</span>
-      <button type="button" onClick={onOpenDetails}
-        className="inline-flex cursor-pointer items-center gap-0.5 font-semibold text-primary-strong hover:underline">
-        <span>查看专业依据</span><ChevronRight className="size-3.5" aria-hidden="true" />
-      </button>
     </div>
   </Card>;
 }

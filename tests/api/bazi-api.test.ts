@@ -10,24 +10,19 @@ test('独立八字预览输出四柱、司权、大运、岁运事实与条件�
   assert.equal(result.data.chart.pillars.day.ganZhi, '庚辰');
   assert.match(result.prompt.text, /【局势要点】/);
   assert.match(result.prompt.text, /【日主旺衰条件模型】/);
-  assert.match(result.prompt.text, /【调候条件候选】/);
-  assert.match(result.prompt.text, /【司权、病药与通关候选】/);
+  assert.match(result.prompt.text, /【调候参考】/);
   assert.match(result.prompt.text, /【格局组合与互制关系】/);
-  assert.match(result.prompt.text, /【格局透干与根气条件】/);
-  assert.match(result.prompt.text, /双人合盘需另用八字合盘/);
   assert.match(result.prompt.text, /【用神裁定与落位】/);
-  assert.match(result.prompt.text, /具体应期日期与现实结果，不得将其当成已经算出的结论/);
-  assert.match(result.prompt.text, /【普通月令取格候选】/);
   assert.ok(result.prompt.text.includes(result.data.chart.ordinaryPattern.candidate));
   assert.ok(result.prompt.text.includes(result.data.chart.strength.status));
   assert.ok(result.data.chart.strength.roots.every((root: any) => typeof root.actionable === 'boolean'));
   assert.equal(result.data.fortune.cycles.length, 12);
   assert.equal(result.data.located.year.ganZhi, '丙午');
-  for (const section of ['【四柱】', '【本命结构】', '【十神分布】', '【大运】', '【指定时刻岁运】', '事业如何？', '不得将其当成已经算出的结论']) assert.ok(result.prompt.text.includes(section), section);
+  for (const section of ['【四柱】', '【本命结构】', '【十神分布】', '【大运】', '【指定时刻岁运】', '事业如何？']) assert.ok(result.prompt.text.includes(section), section);
   assert.ok(result.prompt.text.includes(`日柱：${result.data.chart.pillars.day.ganZhi}`));
   const full = await calculate('bazi', { ...input, prompt: { detailMode: 'full' } });
   assert.match(full.prompt.text, /未命中所列关系/);
-  for (const auditSection of ['【通根与月令透干】', '【已迁移路线的格局排序】', '【取用基础取向】', '【调候条件协调】', '并非最终用神或喜忌']) {
+  for (const auditSection of ['【普通月令取格候选】', '【格局透干与根气条件】', '【司权、病药与通关候选】', '【通根与月令透干】', '【已迁移路线的格局排序】', '【取用基础取向】', '【调候条件协调】', '并非最终用神或喜忌']) {
     assert.ok(full.prompt.text.includes(auditSection), auditSection);
   }
   if (full.data.chart.climate.candidates.length) assert.match(full.prompt.text, /说明：/);
@@ -37,7 +32,7 @@ test('指定时辰与缺少性别不伪造大运，参数限制明确', async ()
   const shichen = await calculate('bazi', { question: '问题', birth: { year: 1990, month: 5, day: 15, clock: { kind: 'shichen', index: 7 } }, gender: 'male' });
   assert.equal(shichen.data.fortune, null); assert.equal(shichen.data.located, null);
   assert.match(shichen.prompt.text, /选择当地民用钟表 13:00 至 15:00/);
-  assert.match(shichen.prompt.text, /双人合盘需另用 bazi-synastry/);
+  assert.match(shichen.prompt.text, /多候选考时：不私自选盘/);
   const noGender = await calculate('bazi', { question: '问题', birth: input.birth });
   assert.equal(noGender.data.fortune, null);
   for (const invalid of [
@@ -155,7 +150,7 @@ test('未知时辰保留交节与夏令时的候选，追问校验且拒绝指�
   assert.equal(result.data.unknown.commonOrdinaryPattern, patterns.length === 1 ? patterns[0] : null);
   for (const segment of result.data.unknown.segments) assert.ok(result.prompt.text.includes(`旺衰模型${segment.strength.status}`));
   for (const segment of result.data.unknown.segments) assert.ok(result.prompt.text.includes(`普通格局条件模型${segment.patternEvidence.decision?.status ?? '不适用'}`));
-  assert.match(result.prompt.text, /不得将某个候选时段当作已确定出生时间/);
+  assert.match(result.prompt.text, /多候选考时：不私自选盘/);
   const saved = JSON.parse(JSON.stringify(result));
   const next = await reprompt({ method: 'bazi', result: saved, question: '继续问', prompt: { detailMode: 'full' } });
   assert.match(next.prompt.text, /原局关系/);

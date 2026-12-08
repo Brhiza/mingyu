@@ -8,14 +8,14 @@ import {
 } from './prompt-body-noise';
 import { normalizeOutputLanguage, OUTPUT_LANGUAGE_HEADER } from '../core/output-language';
 import {
-  compactDistilledSection, compactQizhengRangeHeader, compactTimeSectionForBeijing,
-  stripClassicsContractRules, trimBodyForBrief,
+  compactClassicsForUser, compactContractForBrief, compactDistilledSection, compactQizhengRangeHeader,
+  compactTimeSectionForBeijing, stripClassicsContractRules, trimBodyForBrief, upgradeContractForDeep,
 } from './prompt-section-compactors';
+import type { PromptTier } from './prompt-tiers';
 
 const ALWAYS_DROP_HEADERS = new Set(profileHeaders.ALWAYS_DROP_HEADERS);
 
-/** 当已附带统一【解读与交付契约】或处于 Agent 模式时，同步剔除的冗余子任务/口径变体标题 */
-const CONTRACT_REDUNDANT_HEADERS = new Set(profileHeaders.CONTRACT_REDUNDANT_HEADERS);
+/** 独立八字/紫微/西占/七政在统一交付契约下保留的专属字段，不再二次兜底剥离已源头清除的废料标题 */
 
 /** 八字盘面在已有【格局组合与互制关系】与【用神裁定与落位】时，可安全折叠的中间重复推导段 */
 const BAZI_REDUNDANT_INTERMEDIATE_HEADERS = new Set(profileHeaders.BAZI_REDUNDANT_INTERMEDIATE_HEADERS);
@@ -32,8 +32,11 @@ const BRIEF_DROP_HEADERS = new Set(profileHeaders.BRIEF_DROP_HEADERS);
 
 function isBriefDroppedHeader(header: string, headers: ReadonlySet<string>): boolean {
   return BRIEF_DROP_HEADERS.has(header) || header.startsWith('【本命神煞')
+    || /^【马克思盘（/.test(header)
+    || /^【分支 \d+ · (?:恩用仇难与星曜制衡关系|神煞)/.test(header)
     || (header === '【运限】' && headers.has('【运限动态与流年四化（压平精要）】'))
     || (header === '【阶段运限】' && headers.has('【阶段运限与流年落宫（压平精要）】'))
+    || (header === '【岁运引动证据】' && headers.has('【岁运动态与格局引动（压平精要）】'))
     || (hasBaziSummary(headers) && ['【日主旺衰条件模型】', '【十神分布】', '【四柱条件证据】'].includes(header));
 }
 
@@ -58,6 +61,10 @@ export interface DistillPromptOptions {
   mode?: 'user' | 'agent' | 'brief';
   /** 是否在保留全部盘面事实前提下折叠八字等高重复中间推导段（默认 true） */
   dedupeRedundantSections?: boolean;
+  /** 是否在典籍档对典籍列表执行控量与重复元数据去重（默认 false） */
+  compactClassics?: boolean;
+  /** 是否将通用输出格式自动升级为专业详尽结构（默认 false） */
+  preferDeepFormat?: boolean;
 }
 
 export function distillPromptForUser(
@@ -67,15 +74,14 @@ export function distillPromptForUser(
   if (!rawText || !rawText.trim()) return '';
   const includeClassics = Boolean(options?.includeClassics);
   const mode = options?.mode ?? 'user';
-  const isCompactMode = mode === 'agent' || mode === 'brief';
   const dedupeRedundant = options?.dedupeRedundantSections ?? true;
 
   const { sections: parsedBlocks, questionSection } = parsePromptDocument(rawText, PROFILE_PARSE_OPTIONS);
   const headerSet = new Set(parsedBlocks.map((b) => b.header).filter(Boolean));
   const hasExplicitSelection = headerSet.has('【解读选择】');
-  const hasContract = headerSet.has('【解读与交付契约】') || isCompactMode;
   const hasBaziSummaryCore = hasBaziSummary(headerSet);
   const hasCompactDayun = headerSet.has('【岁运动态与格局引动（压平精要）】');
+  const hasMultiSystemSections = Array.from(headerSet).some((h) => /^【[一二三四五六七八九十]+、/.test(h));
 
   const cleanedSections: PromptSection[] = [];
   let strippedClassics = false;
@@ -92,15 +98,14 @@ export function distillPromptForUser(
       strippedClassics = true;
       continue;
     }
-    if (isCompactMode && AGENT_STRIP_HEADERS.has(rawHeader)) continue;
+    if (mode === 'agent' && AGENT_STRIP_HEADERS.has(rawHeader)) continue;
     if (mode === 'brief' && isBriefDroppedHeader(rawHeader, headerSet)) continue;
-    if (hasContract && CONTRACT_REDUNDANT_HEADERS.has(rawHeader)) continue;
     if (dedupeRedundant && ((hasBaziSummaryCore && BAZI_REDUNDANT_INTERMEDIATE_HEADERS.has(rawHeader))
       || headerSet.has(duplicateSynthesis.get(rawHeader) ?? ''))) continue;
 
     let body = rawBody;
     if (!body) {
-      // 章节分隔符（如【一、八字资料】【二、紫微斗数资料】）允许无正文保留；【汉字资料】空头略去
+      // 章节分隔符（如【一、八字资料】【二、紫微斗数资料】）允许无正文保留
       if (/^【[一二三四五六七八九十]+、/.test(rawHeader)) {
         cleanedSections.push({ header: rawHeader, body: '' });
       }
@@ -123,7 +128,12 @@ export function distillPromptForUser(
       body = cleanBodyNoise(rawHeader, body, includeClassics);
       body = compactDistilledSection(rawHeader, body, chineseForBody);
       if (strippedClassics && rawHeader === '【解读与交付契约】') body = stripClassicsContractRules(body);
-      if (mode === 'brief') body = trimBodyForBrief(rawHeader, body);
+      if (mode === 'brief') {
+        body = rawHeader === '【解读与交付契约】' ? compactContractForBrief(body) : trimBodyForBrief(rawHeader, body);
+      }
+      if (mode === 'user' && includeClassics && options?.compactClassics && CLASSICS_DROP_HEADERS.has(rawHeader)) {
+        body = compactClassicsForUser(rawHeader, body, { maxItems: hasMultiSystemSections ? 8 : 6 });
+      }
       if (dedupeRedundant && rawHeader === '【大运】' && hasCompactDayun) {
         // The summary already contains the detailed cycles. Keep only the direction and starting age.
         const firstLine = body.split('\n')[0]?.trim();
@@ -137,6 +147,17 @@ export function distillPromptForUser(
       header = '【本命神煞（命中项）】';
     }
     cleanedSections.push({ header, body });
+  }
+
+  if (mode === 'user' && options?.preferDeepFormat) {
+    const hasKeptClassics = cleanedSections.some(
+      (section) => CLASSICS_DROP_HEADERS.has(section.header) && !section.body.includes('本次没有可核验的古籍原文'),
+    );
+    for (const section of cleanedSections) {
+      if (section.header === '【解读与交付契约】') {
+        section.body = upgradeContractForDeep(section.body, hasKeptClassics);
+      }
+    }
   }
 
   const body = renderPromptBlocks(cleanedSections);
@@ -159,11 +180,37 @@ export function distillPromptForAgent(
 }
 
 /** 面向提示词「精简」档位及超紧凑接口的高压缩核心事实精炼器（省约 45%–60% 字数）。 */
-export function distillPromptForBrief(rawText: string): string {
+export function distillPromptForBrief(
+  rawText: string,
+  options?: { outputLanguage?: string; preserveTimeZoneId?: boolean },
+): string {
   return distillPromptForUser(rawText, {
     includeClassics: false,
     mode: 'brief',
     dedupeRedundantSections: true,
+    outputLanguage: options?.outputLanguage,
+    preserveTimeZoneId: options?.preserveTimeZoneId,
+  });
+}
+
+/** 统一三档提示词精炼入口：精简（brief）、标准（standard）、典籍（deep）。 */
+export function distillPromptForTier(
+  rawText: string,
+  tier: PromptTier,
+  options?: { outputLanguage?: string; preserveTimeZoneId?: boolean },
+): string {
+  if (tier === 'brief') return distillPromptForBrief(rawText, options);
+  if (tier === 'deep') {
+    return distillPromptForUser(rawText, {
+      ...options,
+      includeClassics: true,
+      compactClassics: true,
+      preferDeepFormat: true,
+    });
+  }
+  return distillPromptForUser(rawText, {
+    ...options,
+    includeClassics: false,
   });
 }
 
@@ -192,20 +239,11 @@ export function splitPromptIntoSystemAndUser(promptText: string): {
   }
   if (!systemParts.length) return { user: promptText };
 
-  // 已有独立 system 规则时，剔除 user 顶部冗余的【顶部任务锚点】（避免重复说教），但把时间基准同步进 system 头部
-  const anchorPart = userParts.find((part) => part.header === '【顶部任务锚点】');
-  const yearNoteMatch = anchorPart?.body.match(/（时间基准：\d{4}年[^）]*）/);
-  const filteredUserParts = userParts.filter((part) => part.header !== '【顶部任务锚点】');
   const user = renderPromptDocument({
-    sections: filteredUserParts.length ? filteredUserParts : userParts,
+    sections: userParts,
     questionSection,
   });
-  const baseSystemLead =
-    '你是专业且善于把复杂术数讲成大白话的解读助手。请严格遵循以下交付契约与框架，仅基于用户提供的引擎既定盘面与指标作答。';
-  const systemLead =
-    yearNoteMatch && !systemParts.some((part) => part.body.includes('时间基准：'))
-      ? `${baseSystemLead}${yearNoteMatch[0]}`
-      : baseSystemLead;
+  const systemLead = '你是专业且善于把术数讲成大白话的解读助手，仅依据以下规则与盘面事实作答。';
   const system = `${systemLead}\n\n${renderPromptBlocks(systemParts)}`.trim();
 
   return { system, user };

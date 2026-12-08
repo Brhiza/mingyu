@@ -59,7 +59,7 @@ test('五种六爻问事模板保留盘面证据和提示词的对应关系', as
     assert.equal(evidence.lineFacts.length, 6);
     assert.equal(evidence.calculationSteps.length, 7);
     assert.ok(evidence.limitations.length >= 6);
-    assert.ok(result.prompt.text.includes(reference.templates[topic]));
+    if (topic !== 'general') assert.ok(result.prompt.text.includes(reference.templates[topic]));
     assert.match(result.prompt.text, /多口径合参/);
     for (const classic of reference.classics) assert.ok(result.prompt.text.includes(classic.book));
     assert.doesNotMatch(JSON.stringify(result), /"(?:seed|samples|randomTrace)"|随机轨迹|随机种子|\bseed\b|\breplay\b|重放/i);

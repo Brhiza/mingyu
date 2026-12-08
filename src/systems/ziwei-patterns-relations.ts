@@ -273,6 +273,7 @@ export function analyzeZiweiPatternRelations(
 export function formatZiweiPatternRelations(
   palaces: readonly ZiweiPatternPalace[],
   patterns: readonly ZiweiPattern[],
+  options?: { compact?: boolean },
 ): string {
   const { synergies, damagedAuspicious, inauspiciousRescues } = analyzeZiweiPatternRelations(palaces, patterns);
   const damages = damagedAuspicious.map(({ patternName, status, breakers }) => `${patternName}［${status}：${breakers.join('，')}］`);
@@ -281,9 +282,9 @@ export function formatZiweiPatternRelations(
     return `${targetName}（${sourceKind}）→ ${status}［三方四正${evidence}］`;
   });
   return kvLines([
-    ['吉格叠加协同', synergies.length ? `${synergies.join('；')}。` : catalog.prompt.noSynergy],
+    ['吉格叠加协同', synergies.length ? `${synergies.join('；')}。` : options?.compact ? undefined : catalog.prompt.noSynergy],
     ['吉格受破警示', damages.length ? `${damages.join('；')}。`
-      : patterns.some(({ kind }) => kind === 'auspicious') ? catalog.prompt.noDamage : undefined],
-    ['凶格/落陷格救应链', rescues.length ? `${rescues.join('；')}。` : catalog.prompt.noRescueNeeded],
+      : !options?.compact && patterns.some(({ kind }) => kind === 'auspicious') ? catalog.prompt.noDamage : undefined],
+    ['凶格/落陷格救应链', rescues.length ? `${rescues.join('；')}。` : options?.compact ? undefined : catalog.prompt.noRescueNeeded],
   ]).join('\n');
 }

@@ -207,8 +207,8 @@ test('预设提示词按术数类别与提问主题自动附带精炼无串味�
     question: '我明年适合换工作或跳槽吗？',
   })) as { prompt: { text: string } };
   assert.ok(baziRes.prompt.text.includes('【解读与交付契约】'));
-  assert.ok(baziRes.prompt.text.includes('直面推演，沿用原盘'));
-  assert.ok(baziRes.prompt.text.includes('大白话与边界表达'));
+  assert.ok(baziRes.prompt.text.includes('直接依上方盘面给明确结论'));
+  assert.ok(baziRes.prompt.text.includes('用大白话讲清'));
   assert.ok(baziRes.prompt.text.includes('事业焦点'));
   assert.equal(baziRes.prompt.text.includes('多候选考时'), false, '精确八字单盘不应误触发多候选考时');
   assert.equal(baziRes.prompt.text.includes('咨询相关专业人士'), false, '提示词契约不应堆砌诱发模型敷衍的免责声明');
@@ -263,12 +263,11 @@ test('预设提示词按术数类别与提问主题自动附带精炼无串味�
       promptGuidance: {
         enableContract: true,
         replyStyle: 'concise',
-        topTaskAnchor: true,
         customFramework: '请全程使用大白话解释，每条结论附带一条可执行行动建议。',
       },
     },
   )) as { prompt: { text: string } };
-  assert.ok(customRes.prompt.text.startsWith('【顶部任务锚点】'), '长提示词开启顶部锚点后应位于最开头');
+  assert.equal(customRes.prompt.text.includes('【顶部任务锚点】'), false);
   assert.ok(customRes.prompt.text.includes('精简直白'));
   assert.ok(customRes.prompt.text.includes('【用户自定义规则框架】'));
   assert.ok(customRes.prompt.text.includes('大白话解释'));

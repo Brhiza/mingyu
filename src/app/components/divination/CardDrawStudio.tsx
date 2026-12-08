@@ -17,6 +17,17 @@ export { applyManualRuneSelection } from './ManualCardSelector';
 export { createCardDeckLoader, loadCardStudioDeck } from './card-decks';
 export { waitForCardBatch } from './useCardDrawEngine';
 
+function CardDeckSkeleton() {
+  return <div className={cardTableSurfaceClass} role="status" aria-busy="true" aria-label="正在加载牌组">
+    <div className="flex items-center justify-center gap-3 py-3">
+      <div className="ws-skeleton-block h-32 w-22 rounded-xl" />
+      <div className="ws-skeleton-block h-36 w-24 rounded-xl" />
+      <div className="ws-skeleton-block h-32 w-22 rounded-xl" />
+    </div>
+    <div className="ws-skeleton-block h-10 w-44 rounded-[10px]" />
+  </div>;
+}
+
 export function CardDrawStudio(props: CardDrawStudioProps) {
   // Key the loading and drawing lifecycle together so switching decks cancels an old draw.
   return <CardDeckLoader key={props.method} {...props} />;
@@ -40,7 +51,7 @@ function CardDeckLoader(props: CardDrawStudioProps) {
     {failed ? <StudioError error="牌组加载失败" retry={() => {
       setFailed(false);
       setAttempt((count) => count + 1);
-    }} /> : <div className={cardTableSurfaceClass} role="status">正在加载牌组…</div>}
+    }} /> : <CardDeckSkeleton />}
   </div>;
 }
 
@@ -101,7 +112,7 @@ function LoadedCardDrawStudio(props: CardDrawStudioProps & { deck: CardDeck }) {
           </div>
         </div>}
     </CardTableResult>}
-    {!hasCompleteSpread && (currentMode === 'manual' ? <div className={cardTableSurfaceClass} role="status">正在准备牌组…</div> :
+    {!hasCompleteSpread && (currentMode === 'manual' ? <CardDeckSkeleton /> :
       <CardTablePreview mode={currentMode} count={currentSpread.cardCount} previewCount={previewLimit} drawn={drawn.length} unit={unitLabel} focus={focusedFanIndex} banner={!strategy.hideBanner}
         fill={triggerDrawRemaining} reset={handleResetDrawn} random={triggerDrawAllRandom} fan={{
           fanCount: deckCount, pickedIndices: pickedFanIndices, isShuffling: isShufflingCards, isBusy: isBatchDrawing,

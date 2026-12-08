@@ -3,7 +3,6 @@ import {
   Calendar,
   ChevronLeft,
   ChevronRight,
-  FileText,
   FolderOpen,
   Loader2,
   X,
@@ -14,7 +13,7 @@ import {
   type MinimalBaziDayContext,
 } from '../../../systems/fortune/timeline';
 import type { PersonalCase } from '../../../web/workspace/cases-store';
-import { Button, Select } from '../../../components/ui/index';
+import { Button, Card, Select } from '../../../components/ui/index';
 import { cn } from '../../../lib/utils';
 import { WEEKDAY_HEADERS, pad2 } from '../../../web/workspace/fortune-storage';
 
@@ -28,7 +27,6 @@ export interface FortuneQuickNavProps {
   computing: boolean;
   baziSummary?: MinimalBaziDayContext | null;
   selectedCase: PersonalCase | null;
-  hasDetails: boolean;
   onSelectDate: (year: number, month: number, day: number) => void;
   onSelectMonth: (year: number, month: number) => void;
   onSelectYear: (year: number) => void;
@@ -36,7 +34,6 @@ export interface FortuneQuickNavProps {
   onJumpToday: () => void;
   onOpenCasePicker: () => void;
   onClearCase: () => void;
-  onOpenDetails: () => void;
 }
 
 const dotStyles = { 优选: 'bg-(--success-text)', 慎用: 'bg-(--secondary-strong)', 平稳: 'bg-border-contrast' };
@@ -68,8 +65,8 @@ function buildWeekStrip(year: number, month: number, day: number, baziSummary?: 
 }
 
 export function FortuneQuickNav({
-  scope, targetYear, targetMonth, targetDay, today, isCurrentTarget, computing, baziSummary, selectedCase, hasDetails,
-  onSelectDate, onSelectMonth, onSelectYear, onStepTarget, onJumpToday, onOpenCasePicker, onClearCase, onOpenDetails,
+  scope, targetYear, targetMonth, targetDay, today, isCurrentTarget, computing, baziSummary, selectedCase,
+  onSelectDate, onSelectMonth, onSelectYear, onStepTarget, onJumpToday, onOpenCasePicker, onClearCase,
 }: FortuneQuickNavProps) {
   const daily = scope === 'daily';
   const monthly = scope === 'monthly';
@@ -88,7 +85,7 @@ export function FortuneQuickNav({
   function move(direction: -1 | 1) {
     const Icon = direction < 0 ? ChevronLeft : ChevronRight;
     return <Button variant="secondary" size="xs" aria-label={`${direction < 0 ? '上' : '下'}一${period.unit}`}
-      className="h-7 w-7 shrink-0 px-0 sm:w-auto sm:px-2" onClick={() => onStepTarget(direction)}>
+      className="h-7 w-7 shrink-0 rounded-[8px] px-0 sm:h-8 sm:w-auto sm:px-2" onClick={() => onStepTarget(direction)}>
       <Icon className="size-3.5" />
     </Button>;
   }
@@ -102,15 +99,15 @@ export function FortuneQuickNav({
     else onSelectMonth(Number(year), Number(month));
   }
 
-  return <div className="grid gap-2 rounded-2xl border border-border bg-card p-2.5 sm:gap-2.5 sm:px-4 sm:py-3">
-    <div data-testid="fortune-top-toolbar" className="flex items-center justify-between gap-1.5 sm:gap-2">
-      <div className="flex min-w-0 items-center gap-1 sm:gap-1.5">
+  return <Card className="grid gap-2.5 p-3 sm:gap-3 sm:px-4 sm:py-3.5">
+    <div data-testid="fortune-top-toolbar" className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
+      <div className="flex min-w-0 items-center gap-1.5">
         {move(-1)}
         {scope === 'yearly' ? <Select aria-label="选择年份" value={targetYear}
           onChange={(event) => onSelectYear(Number(event.target.value))}
-          className="h-7 w-auto min-w-20 text-[11.5px] font-semibold sm:h-8 sm:min-w-24 sm:text-xs">
+          className="h-7 w-auto min-w-20 rounded-[8px] text-xs font-medium sm:h-8 sm:min-w-24">
           {years(today.year - 10, 41).map((year) => <option key={year} value={year}>{year} 年</option>)}
-        </Select> : <label className="relative inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-border bg-popover px-2 text-[11.5px] font-semibold text-foreground transition-colors hover:border-border-contrast focus-within:border-ring focus-within:ring-2 focus-within:ring-ring-soft sm:h-8 sm:px-2.5 sm:text-xs">
+        </Select> : <label className="relative inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-[8px] border border-border bg-popover px-2.5 text-xs font-medium text-foreground transition-colors hover:border-border-contrast focus-within:border-ring focus-within:ring-2 focus-within:ring-ring-soft sm:h-8">
           <Calendar className="size-3.5 shrink-0 text-primary-strong" aria-hidden="true" />
           {daily && <span className="whitespace-nowrap tabular-nums min-[680px]:hidden">{pad2(targetMonth)}月{pad2(targetDay)}日</span>}
           <span className={cn('whitespace-nowrap tabular-nums', daily && 'hidden min-[680px]:inline')}>
@@ -122,25 +119,21 @@ export function FortuneQuickNav({
             className="absolute inset-0 size-full cursor-pointer opacity-0" />
         </label>}
         {move(1)}
-        {!isCurrentTarget && <Button variant="ghost" size="xs" className="h-7 shrink-0 px-2 text-xs font-semibold text-primary-strong"
+        {!isCurrentTarget && <Button variant="ghost" size="xs" className="h-7 shrink-0 rounded-[8px] px-2 text-xs font-medium text-primary-strong sm:h-8"
           onClick={onJumpToday}>{period.reset}</Button>}
         {computing && <Loader2 className="size-3.5 shrink-0 animate-spin text-primary-strong" aria-label="计算中" />}
       </div>
-      <div className="flex min-w-0 shrink-0 items-center gap-1 sm:gap-1.5">
-        {selectedCase ? <span className="inline-flex h-7 max-w-28 items-center gap-0.5 rounded-full border border-primary-strong bg-accent pr-1 pl-2 text-[11.5px] font-bold text-accent-foreground sm:max-w-none sm:gap-1 sm:pl-2.5 sm:text-xs">
+      <div className="flex min-w-0 shrink-0 items-center gap-1.5">
+        {selectedCase ? <span className="inline-flex h-7 max-w-28 items-center gap-1 rounded-full border border-primary/35 bg-accent pr-1 pl-2.5 text-xs font-semibold text-accent-foreground sm:h-8 sm:max-w-none">
           <span className="truncate">{selectedCase.name || '未命名'}</span>
           <button type="button" aria-label="切换回通用运势" title="切换回通用运势" onClick={onClearCase}
             className="grid size-5 shrink-0 cursor-pointer place-items-center rounded-full hover:bg-muted">
             <X className="size-3" aria-hidden="true" />
           </button>
-        </span> : <Button variant="secondary" size="xs" className="h-7 shrink-0 px-2 text-xs sm:px-2.5" onClick={onOpenCasePicker}>
+        </span> : <Button variant="secondary" size="xs" className="h-7 shrink-0 rounded-[8px] px-2.5 text-xs sm:h-8" onClick={onOpenCasePicker}>
           <FolderOpen className="size-3.5" aria-hidden="true" />
           <span className="min-[680px]:hidden">测个人</span><span className="hidden min-[680px]:inline">选档案更准</span>
         </Button>}
-        {hasDetails && <button type="button" aria-label="查看专业依据" title="查看专业依据" onClick={onOpenDetails}
-          className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg border border-border bg-popover text-muted-foreground transition-colors hover:border-border-contrast hover:text-primary-strong">
-          <FileText className="size-3.5" aria-hidden="true" />
-        </button>}
       </div>
     </div>
 
@@ -150,30 +143,30 @@ export function FortuneQuickNav({
         const active = cell.dateKey === selectedKey;
         return <StripButton key={cell.dateKey} active={active} daily disabled={!isAllowedYear(cell.year)}
           onClick={() => onSelectDate(cell.year, cell.month, cell.day)}>
-          <span className={cn('text-[10px] leading-none', active ? 'font-bold text-primary-deep' : 'text-muted-foreground')}>
+          <span className={cn('text-[11px] leading-none', active ? 'font-semibold text-primary-deep' : 'text-muted-foreground')}>
             {cell.dateKey === todayKey ? '今' : cell.weekdayShort}
           </span>
-          <strong className="font-mono text-[13.5px] leading-tight tabular-nums">{cell.day}</strong>
+          <strong className="font-mono text-[14px] font-semibold leading-tight tabular-nums">{cell.day}</strong>
           <span className={cn('size-1.5 rounded-full', dotStyles[cell.rating])} aria-label={cell.rating} />
         </StripButton>;
       }) : (monthly ? Array.from({ length: 12 }, (_, index) => index + 1) : years(targetYear - 3, 7)).map((value) => {
         const current = monthly ? targetYear === today.year && value === today.month : value === today.year;
         return <StripButton key={value} active={value === (monthly ? targetMonth : targetYear)}
           onClick={() => monthly ? onSelectMonth(targetYear, value) : onSelectYear(value)}>
-          <span className={cn('text-[11.5px] leading-tight tabular-nums', !monthly && 'font-mono')}>{monthly ? `${value}月` : value}</span>
+          <span className={cn('text-xs leading-tight tabular-nums', !monthly && 'font-mono')}>{monthly ? `${value}月` : value}</span>
           {current && <span className="mt-0.5 size-1 rounded-full bg-primary-strong" aria-label={monthly ? '本月' : '今年'} />}
         </StripButton>;
       })}
     </div>
-  </div>;
+  </Card>;
 }
 
 function StripButton({ active, daily, disabled, onClick, children }: {
   active: boolean; daily?: boolean; disabled?: boolean; onClick: () => void; children: React.ReactNode;
 }) {
   return <button type="button" aria-pressed={active} disabled={disabled} onClick={onClick} className={cn(
-    'flex cursor-pointer flex-col items-center justify-center rounded-lg border py-1.5 text-center transition-colors disabled:cursor-not-allowed disabled:opacity-40',
-    daily && 'relative gap-0.5 rounded-xl',
-    active ? 'border-primary-strong bg-accent font-bold text-accent-foreground' : 'border-border bg-popover text-foreground hover:border-border-contrast',
+    'flex cursor-pointer flex-col items-center justify-center rounded-[10px] border py-1.5 text-center transition-colors disabled:cursor-not-allowed disabled:opacity-40',
+    daily && 'relative gap-0.5',
+    active ? 'border-primary/45 bg-accent font-semibold text-accent-foreground' : 'border-border bg-popover text-foreground hover:border-border-contrast',
   )}>{children}</button>;
 }

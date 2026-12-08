@@ -25,7 +25,9 @@ test('六种运限、各主题和流派进入提示词', async () => {
   const topics = inputSchemas['ziwei'].shape.prompt.unwrap().shape.topic.unwrap().options;
   for (const topic of topics) {
     const result = await calculate('ziwei', { ...input, prompt: { scope: 'origin', topic } });
-    assert.match(result.prompt.text, /【主题】/); assert.doesNotMatch(result.prompt.text, /undefined/);
+    if (topic !== 'life') assert.match(result.prompt.text, /【主题】/);
+    else assert.doesNotMatch(result.prompt.text, /【主题】/);
+    assert.doesNotMatch(result.prompt.text, /undefined/);
   }
 });
 

@@ -23,7 +23,7 @@ test('未知时辰的完整提示词为每个实际候选保留神煞起例', as
   const repeated = result.data.unknown!.segments.map((segment) => formatBaziShenshaHits(segment.shensha, true)).join('\n');
   const compact = [formatBaziShenshaHits(parts.common, true), ...parts.differences.map((value) => formatBaziShenshaHits(value, true))].join('\n');
   assert.ok(compact.length < repeated.length);
-  assert.match(result.prompt.text, /不得将某个候选时段当作已确定出生时间/);
+  assert.match(result.prompt.text, /多候选考时：不私自选盘/);
   const reply = await reprompt({ method: 'bazi', result, question: '继续', prompt: { detailMode: 'full' } });
   assert.ok(reply.prompt.text.includes(formatBaziShenshaHits(parts.common, true, '没有共同命中项')));
 });

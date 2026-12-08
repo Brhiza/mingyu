@@ -17,11 +17,11 @@ function basicPalaceFacts(chart: QimenData, palace: QimenJiuGongGe, compact = fa
   else if (door === '景门') support.push(compact ? '临景门' : '临景门，传统门象涉及文书、呈现与声誉议题');
   if (['值符', '太阴', '六合', '九天', '九地'].includes(god)) support.push(compact ? `临${god}` : `临${god}，传统神象对应助力与协同线索`);
   else if (['白虎', '螣蛇', '玄武'].includes(god)) constraints.push(compact ? `临${god}` : `临${god}，传统神象涉及阻力或变动议题`);
-  if (chart.voidPalaces?.some((p) => p.palace === number)) constraints.push('宫逢旬空，该宫议题须待出空、填实或冲实之期方能兑现');
+  if (chart.voidPalaces?.some((p) => p.palace === number)) constraints.push(compact ? '宫逢旬空' : '宫逢旬空，该宫议题须待出空、填实或冲实之期方能兑现');
   if (chart.horseStar?.palace === number) support.push(compact ? '临驿马星' : '临驿马星，传统取象涉及移动与变化');
   for (const pattern of chart.classicPatterns ?? []) if (pattern.palaces.includes(number)) {
-    if (pattern.type === 'good') support.push(`成吉格「${pattern.name}」：${pattern.summary}`);
-    if (pattern.type === 'bad') constraints.push(`逢凶格「${pattern.name}」：${pattern.summary}`);
+    if (pattern.type === 'good') support.push(compact ? `成吉格「${pattern.name}」` : `成吉格「${pattern.name}」：${pattern.summary}`);
+    if (pattern.type === 'bad') constraints.push(compact ? `逢凶格「${pattern.name}」` : `逢凶格「${pattern.name}」：${pattern.summary}`);
   }
   return { support, constraints };
 }
@@ -45,8 +45,9 @@ export function evaluateQimenStagePalaceFacts(
     constraintFacts.push(...constraints.map((fact) => prefix + fact));
     const element = QIMEN_PALACE_ELEMENTS[number];
     const { doorPressure, punishments, tombs } = inspectQimenPalaceObstructions(palace);
-    if (doorPressure) constraintFacts.push(prefix + '门迫（门克宫）');
-    constraintFacts.push(...punishments.map((stem) => prefix + stem + '击刑'), ...tombs.map(({ stem }) => prefix + stem + '入墓'));
+    if (doorPressure && (!compact || !constraints.some((c) => c.includes('门迫')))) constraintFacts.push(prefix + '门迫（门克宫）');
+    for (const stem of punishments) if (!compact || !constraints.some((c) => c.includes(stem + '击刑'))) constraintFacts.push(prefix + stem + '击刑');
+    for (const { stem } of tombs) if (!compact || !constraints.some((c) => c.includes(stem + '入墓'))) constraintFacts.push(prefix + stem + '入墓');
     if (day && activeStem && hasTianPanStem(palace, activeStem)) {
       const dayElement = QIMEN_PALACE_ELEMENTS[day.gong];
       const relation = element === dayElement ? '比和' : isSheng(element, dayElement) ? '运宫生日干宫'

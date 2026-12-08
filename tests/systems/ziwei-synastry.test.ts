@@ -13,11 +13,12 @@ const input = { question: '如何合作？', person1, person2, relationship: 'ca
 test('十二宫双向叠合、生年四化与本命飞化进入双盘提示词', async () => {
   const result = await calculate('ziwei-synastry', input), actual = result.data.selected.evidence;
   assert.equal(actual.overlays.length, 24); assert.equal(actual.crossMutagens.length, 8); assert.equal(actual.gaps.length, 0);
-  assert.match(result.prompt.text, /【合作任务】/); assert.match(result.prompt.text, /三合/); assert.match(result.prompt.text, /四化/);
-  assert.match(result.prompt.text, /【双方各自本命宫干四化】/);
-  assert.ok(result.prompt.text.includes(formatNatalFlying(result.data.selected.natal.person1.palaces)));
-  assert.ok(result.prompt.text.includes(formatNatalFlying(result.data.selected.natal.person2.palaces)));
-  assert.match(result.prompt.text, /运限合参与完整专业证据尚未迁移/);
+  assert.match(result.prompt.text, /【合作重点】/); assert.match(result.prompt.text, /三合/); assert.match(result.prompt.text, /四化/);
+  assert.match(result.prompt.text, /【双方重点宫干四化】/);
+  const fullResult = await calculate('ziwei-synastry', { ...input, prompt: { ...input.prompt, detailMode: 'full' } });
+  assert.match(fullResult.prompt.text, /【双方各自本命宫干四化】/);
+  assert.ok(fullResult.prompt.text.includes(formatNatalFlying(fullResult.data.selected.natal.person1.palaces)));
+  assert.ok(fullResult.prompt.text.includes(formatNatalFlying(fullResult.data.selected.natal.person2.palaces)));
 });
 
 test('合作合盘将迁移宫飞禄纳入核心结果', async () => {
@@ -100,7 +101,9 @@ test('变化事实逐页完整读取，页内顺序与计数不丢失或重复',
 
 test('关系类型、原双盘追问与完整证据验证', async () => {
   for (const relationship of ['general', 'marriage', 'career', 'workplace', 'friendship', 'children', 'parents', 'siblings', 'mentor', 'inlaws']) {
-    const result = await calculate('ziwei-synastry', { ...input, relationship }); assert.match(result.prompt.text, /任务/);
+    const result = await calculate('ziwei-synastry', { ...input, relationship });
+    if (relationship !== 'general') assert.match(result.prompt.text, /重点】/);
+    else assert.doesNotMatch(result.prompt.text, /重点】/);
   }
   const first = await calculate('ziwei-synastry', input), saved = JSON.parse(JSON.stringify(first));
   const continued = await reprompt({ method: 'ziwei-synastry', result: saved, question: '接着问' });

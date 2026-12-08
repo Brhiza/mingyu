@@ -14,7 +14,7 @@ test('独立八字各主题生成实际任务且不改变盘面', async () => {
     assert.ok(result.prompt.text.includes(`【主题：${baziTopics[topic].label}】`), topic);
     assert.ok(result.prompt.text.includes(baziTopics[topic].focus), topic);
     assert.ok(result.prompt.text.includes(baziTopics[topic].task), topic);
-    assert.match(result.prompt.text, /不得将其当成已经算出的结论/);
+    assert.match(result.prompt.text, /【解读与交付契约】/);
   }
   const catalog = getPromptCatalog(['bazi'])['bazi'];
   assert.deepEqual(catalog.topics.map((x) => x.id), [...baziTopicIds]);
@@ -30,7 +30,7 @@ test('多流派与主题在精确盘、时辰候选和追问中切换，不修�
   assert.doesNotMatch(next.prompt.text, /【主题：事业】|子平派：|新派：/);
   const uncertain = await calculate('bazi', { ...input, birth: { ...input.birth, clock: { kind: 'shichen', index: 8 } }, prompt: { topic: 'children', schools: ['ziping'] } });
   assert.match(uncertain.prompt.text, /【主题：子女】/); assert.match(uncertain.prompt.text, /子平派/);
-  assert.match(uncertain.prompt.text, /不得将某个候选时段当作已确定出生时间/);
+  assert.match(uncertain.prompt.text, /多候选考时：不私自选盘/);
   await assert.rejects(() => calculate('bazi', { ...input, prompt: { topic: '不存在' } }));
   await assert.rejects(() => calculate('bazi', { ...input, prompt: { schools: ['不存在'] } }));
 });

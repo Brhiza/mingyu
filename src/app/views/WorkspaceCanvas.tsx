@@ -35,7 +35,7 @@ interface WorkspaceCanvasProps extends WorkspaceInputRoutesProps {
   dialogs: WorkspaceInputRoutesProps['dialogs'] & Pick<ReturnType<typeof useWorkspaceDialogs>,
     'setCaseEditorState' | 'pwa' | 'handleInstallPwa'>;
   chat: Pick<ReturnType<typeof useWorkspaceChat>,
-    'chatModeActive' | 'activeAgentSession' | 'agentRunning' | 'agentStatusText' | 'handleAgentSendMessage' | 'handleAgentStop' | 'handleAgentNewChat' | 'agentSessions' | 'handleAgentSelectSession' | 'handleAgentDeleteSession' | 'handleAgentSelectAttachedCase'
+    'webAiReady' | 'activeAgentSession' | 'agentRunning' | 'agentStatusText' | 'handleAgentSendMessage' | 'handleAgentStop' | 'handleAgentNewChat' | 'agentSessions' | 'handleAgentSelectSession' | 'handleAgentDeleteSession' | 'handleAgentSelectAttachedCase'
   >;
   resultState: WorkspaceInputRoutesProps['resultState'] & Pick<ReturnType<typeof useWorkspaceResultState>, 'resultControllerReady'>;
   selection: WorkspaceInputRoutesProps['selection'] & Pick<ReturnType<typeof useWorkspaceCaseSelection>,
@@ -46,17 +46,16 @@ interface WorkspaceCanvasProps extends WorkspaceInputRoutesProps {
     'handleSelectHistoryDivination' | 'handleSelectHistoryCompatibility' | 'handleSelectHistoryChat' | 'handleDeleteHistoryRecord'
   >;
   agent: Pick<ReturnType<typeof useWorkspaceAgentNavigation>,
-    'handleOpenVisualResultFromAgent' | 'handleApplyLocalAgentRecommendation'
+    'handleOpenVisualResultFromAgent' | 'handleApplyLocalAgentRecommendation' | 'fortuneAutoAi' | 'consumeFortuneAutoAi'
   >;
   resultWorkbench: React.ReactNode;
   resultMainClassName?: string;
-  hasActiveHomeChat: boolean;
   openNewCase: () => void;
   renderBrandSeal: (variant?: 'nav' | 'hero') => React.ReactNode;
 }
 
 export function WorkspaceCanvas({
-  route, casesStore, dialogs, chat, resultState, selection, navigation, browser, execution, history, agent, resultWorkbench, resultMainClassName, hasActiveHomeChat, openNewCase, renderBrandSeal,
+  route, casesStore, dialogs, chat, resultState, selection, navigation, browser, execution, history, agent, resultWorkbench, resultMainClassName, openNewCase, renderBrandSeal,
 }: WorkspaceCanvasProps) {
   const {
     activeRoute, preferredPersonalChartTab, activeFeatureId, currentUtilityMainTab,
@@ -68,7 +67,7 @@ export function WorkspaceCanvas({
     setCaseEditorState, pwa, handleInstallPwa, openSettings,
   } = dialogs;
   const {
-    chatModeActive, activeAgentSession, agentRunning, agentStatusText,
+    webAiReady, activeAgentSession, agentRunning, agentStatusText,
     handleAgentSendMessage, handleAgentStop, handleAgentNewChat, agentSessions,
     handleAgentSelectSession, handleAgentDeleteSession, handleAgentSelectAttachedCase,
   } = chat;
@@ -83,15 +82,18 @@ export function WorkspaceCanvas({
   const {
     handleSelectHistoryDivination, handleSelectHistoryCompatibility, handleSelectHistoryChat, handleDeleteHistoryRecord,
   } = history;
-  const { handleOpenVisualResultFromAgent, handleApplyLocalAgentRecommendation } = agent;
+  const {
+    handleOpenVisualResultFromAgent, handleApplyLocalAgentRecommendation,
+    fortuneAutoAi, consumeFortuneAutoAi,
+  } = agent;
   const openCaseManager = () => navigateToRoute('cases', { domain: 'cases' });
   const openSettingsAi = () => openSettings('ai');
   const openHistory = () => navigateToRoute('history', { domain: 'history' });
   const openHome = () => navigateToRoute('home', { domain: 'home' });
   const home = activeRoute === 'home';
-  const idleHome = home && !hasActiveHomeChat;
+  const idleHome = home;
   const result = activeRoute === 'result';
-  const chatView = activeRoute === 'chat' || hasActiveHomeChat;
+  const chatView = activeRoute === 'chat';
   const readyResult = result && resultControllerReady;
 
   const fortune = (nextScope?: typeof fortuneScope) => navigateToRoute('fortune', {
@@ -105,6 +107,7 @@ export function WorkspaceCanvas({
   const chatProps = {
     cases: personalCases, isRunning: agentRunning, statusText: agentStatusText,
     onNewChat: handleAgentNewChat, onSendMessage: handleAgentSendMessage, onStop: handleAgentStop,
+    onSelectAttachedCase: handleAgentSelectAttachedCase,
     onOpenConnect: openSettingsAi, onOpenVisualResult: (trace: Parameters<typeof handleOpenVisualResultFromAgent>[0]) => {
       void handleOpenVisualResultFromAgent(trace);
     },
@@ -117,8 +120,7 @@ export function WorkspaceCanvas({
           homeVisitRevision={homeVisitRevision} onOpenCaseChart={openChartForCase} onOpenCasesDrawer={openCaseManager}
           onOpenCustomShortcutTarget={openCustomShortcutTarget}
           agentChat={activeAgentSession ? {
-            ...chatProps, session: activeAgentSession, onlineAiActive: chatModeActive, brandSeal: renderBrandSeal('hero'),
-            onSelectAttachedCase: (caseId) => { handleGlobalSelectCase(caseId); },
+            ...chatProps, session: activeAgentSession, brandSeal: renderBrandSeal('hero'),
             onApplyLocalAgentRecommendation: handleApplyLocalAgentRecommendation,
           } : undefined}
           onOpenChartInput={(mode) => navigateToRoute('chart-input', {
@@ -134,7 +136,7 @@ export function WorkspaceCanvas({
       case 'chat':
         return activeAgentSession && <ChatPage {...chatProps} brandSeal={renderBrandSeal('hero')} sessions={agentSessions}
           activeSession={activeAgentSession} onSelectSession={handleAgentSelectSession} onDeleteSession={handleAgentDeleteSession}
-          onSelectAttachedCase={handleAgentSelectAttachedCase} onBack={activeDomainHint === 'history' ? openHistory : openHome} />;
+          onBack={activeDomainHint === 'history' ? openHistory : openHome} />;
       case 'history':
         return <HistoryPage {...{ divinationRecords, compatibilityRecords, agentSessions }}
           onSelectDivination={handleSelectHistoryDivination} onSelectCompatibility={handleSelectHistoryCompatibility}
@@ -146,11 +148,12 @@ export function WorkspaceCanvas({
       case 'fortune':
         return <FortunePage {...caseActions} cases={personalCases} initialCaseId={activeStoreCaseId}
           scope={fortuneScope} onSelectCase={handleGlobalSelectCase} onOpenConnect={openSettingsAi} onBackHome={openHome}
+          autoStartAi={fortuneAutoAi} onAutoStartAiConsumed={consumeFortuneAutoAi}
           onScopeChange={(nextScope) => { setFortuneScope(nextScope); fortune(nextScope); }} />;
       case 'tools':
         return <ToolsHubPage onOpenShortcut={openCustomShortcutTarget} />;
       case 'me':
-        return <MePage activeCase={selectedHomeCase} caseCount={personalCases.length} aiActive={chatModeActive}
+        return <MePage activeCase={selectedHomeCase} caseCount={personalCases.length} aiActive={webAiReady}
           historyCount={divinationRecords.length + compatibilityRecords.length + agentSessions.length}
           meritBoxUrl={MERIT_BOX_URL || undefined} pwaIsStandalone={pwa.isStandalone} pwaUpdateAvailable={pwa.updateAvailable}
           onInstallPwa={() => void handleInstallPwa()} onApplyPwaUpdate={applyPwaUpdate} onOpenCases={openCaseManager}
@@ -179,7 +182,7 @@ export function WorkspaceCanvas({
       <div className={cn(
         'workspace-page min-w-0 px-2 pt-1 pb-[calc(82px+env(safe-area-inset-bottom,0px))]',
         'min-[680px]:px-4 min-[680px]:pt-3 min-[680px]:pb-7 lg:px-6 lg:pt-5 lg:pb-9',
-        home && 'max-[679px]:px-3.5 max-[679px]:pt-2.5 max-[679px]:pb-[calc(88px+env(safe-area-inset-bottom,0px))]',
+        home && 'max-[679px]:px-3 max-[679px]:pt-2.5 max-[679px]:pb-[calc(88px+env(safe-area-inset-bottom,0px))]',
         idleHome && 'max-[679px]:flex max-[679px]:min-h-0 max-[679px]:flex-auto max-[679px]:flex-col max-[679px]:overflow-hidden max-[679px]:pt-1.5 max-[679px]:pb-[calc(186px+env(safe-area-inset-bottom,0px))] [@media(max-width:679px)_and_(max-height:620px)]:overflow-y-auto',
         result && 'max-[679px]:px-2.5 max-[679px]:pb-[calc(24px+env(safe-area-inset-bottom,0px))] max-[379px]:px-1.5',
         chatView && 'min-[680px]:flex min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:flex-col min-[680px]:overflow-hidden min-[680px]:pb-3.5 lg:pt-3.5 lg:pb-4',
@@ -200,8 +203,9 @@ export function WorkspaceCanvas({
         </ChunkErrorBoundary>
         <footer className={cn(
           'workspace-global-footer mt-4 w-full shrink-0 px-3 pt-2 pb-0.5 text-center text-[11px] text-muted-foreground',
+          result && 'hidden',
           (chatView || idleHome) && 'max-[679px]:hidden',
-          (chatView || result) && 'min-[680px]:mt-0 min-[680px]:pt-1 min-[680px]:pb-1.5',
+          chatView && 'min-[680px]:mt-0 min-[680px]:pt-1 min-[680px]:pb-1.5',
         )} aria-label="免责声明">
           <span>传统文化数术与文化娱乐参考，不作为医疗、法律或重大决策依据</span>
           <span aria-hidden="true" className="mx-1.5 opacity-45">·</span>

@@ -8,6 +8,8 @@ import { saveCompatSystems, type MultiCompatData } from '../../../web/workspace/
 import { saveHecanSystems, type HecanSystemId } from '../../../web/workspace/multi-hecan-meta';
 import type { SupplementaryInfoValues } from '../../../web/workspace/supplementary-info';
 import { GLOBAL_RULES_CHANGED_EVENT, loadGlobalRules } from '../../../web/web-settings';
+import { isBuiltinWebAiActive, isWebAiConfigured, isWebAiEnabled } from '../../../web/web-ai';
+import { resolveInitialPromptTier } from '../../../prompt/prompt-tiers';
 import { getSynastryRelationshipOption, type SynastryRelationship } from '../../../systems/focus-presets';
 import type { FortuneTimingMode } from '../../../router-model/fortune-timing-provider';
 import {
@@ -33,6 +35,8 @@ interface ResultSessionState extends ResultState {
   mobileAssistantOpen: boolean;
   contextKey: number;
   readingRevision: number;
+  autoStartAiToken: number;
+  autoStartAiPending: boolean;
 }
 
 function createResultSession(callbacks: () => ResultPageOptions, updateView: (state: ResultSessionState) => void) {
@@ -46,6 +50,8 @@ function createResultSession(callbacks: () => ResultPageOptions, updateView: (st
     mobileAssistantOpen: false,
     contextKey: 0,
     readingRevision: 0,
+    autoStartAiToken: 0,
+    autoStartAiPending: false,
   });
   function render() {
     updateView({ ...state, currentCtx: state.currentCtx && { ...state.currentCtx } });
@@ -58,7 +64,15 @@ function createResultSession(callbacks: () => ResultPageOptions, updateView: (st
   let guardPersonalTab = false;
   let promptDirty = false;
   let pendingQuestionChange = false;
+  let pendingAutoStartAi = false;
+  let autoStartSeq = 0;
   let overviewFallback: { data: CalculatedResult; raw: string; draft: string } | undefined;
+
+  function clearAutoStartAi() {
+    pendingAutoStartAi = false;
+    state.autoStartAiToken = 0;
+    state.autoStartAiPending = false;
+  }
 
   function clearQuestionTimer() {
     clearTimeout(debounce);
@@ -88,15 +102,18 @@ function createResultSession(callbacks: () => ResultPageOptions, updateView: (st
   function prepare(mode?: Mode, method?: Method, nextOwner?: ResultPublicationContext) {
     cancel();
     owner = nextOwner;
+    const autoAi = Boolean(nextOwner?.autoStartAi && isWebAiEnabled() && isWebAiConfigured());
+    pendingAutoStartAi = autoAi;
     Object.assign(state, {
       currentCtx: null, mode, activeMethod: method ?? 'bazi', loading: Boolean(mode), error: '',
       latestHecanComputedMap: {}, latestHecanOmitted: [], contextKey: state.contextKey + 1,
+      autoStartAiToken: 0, autoStartAiPending: autoAi,
     });
     guardPersonalTab = false;
     promptDirty = false;
     pendingQuestionChange = false;
     invalidate();
-    setMobileAssistantOpen(false);
+    setMobileAssistantOpen(autoAi);
   }
 
   function publish(
@@ -132,6 +149,13 @@ function createResultSession(callbacks: () => ResultPageOptions, updateView: (st
     if (!opts.preserveBoard) state.board = { result, method };
     promptDirty = false;
     overviewFallback = undefined;
+    if (pendingAutoStartAi && text.trim()) {
+      pendingAutoStartAi = false;
+      state.autoStartAiPending = false;
+      state.autoStartAiToken = ++autoStartSeq;
+    } else if (state.autoStartAiPending) {
+      state.autoStartAiPending = false;
+    }
     render();
   }
 
@@ -146,6 +170,7 @@ function createResultSession(callbacks: () => ResultPageOptions, updateView: (st
       return work(controller.signal);
     }).catch((error: unknown) => {
       if (controller.signal.aborted) return;
+      clearAutoStartAi();
       state.error = error instanceof Error && /[\u3400-\u9fff]/.test(error.message)
         ? error.message : '盘面加载失败，请核对出生资料后重试。';
       if (overviewFallback) {
@@ -263,6 +288,7 @@ function createResultSession(callbacks: () => ResultPageOptions, updateView: (st
     state.compatViewMode = tab === 'overview' ? 'overview' : 'single';
     if (tab !== 'overview') state.activeMethod = ctx.activeMethod = tab;
     if (!supportsUiClassicsTier(ctx.activeMethod) && state.promptDensityTier === 'deep') state.promptDensityTier = 'standard';
+    clearAutoStartAi();
     callbacks().onActiveMethodChange?.(ctx.activeMethod, owner);
     void calculate();
   }
@@ -285,6 +311,7 @@ function createResultSession(callbacks: () => ResultPageOptions, updateView: (st
 
   function refreshPrompt() {
     clearQuestionTimer();
+    clearAutoStartAi();
     const ctx = state.currentCtx;
     if (!ctx) return Promise.resolve();
     const method = ctx.activeMethod;
@@ -340,12 +367,16 @@ function createResultSession(callbacks: () => ResultPageOptions, updateView: (st
   }
 
   function updateCalculation<K extends 'selectedFlowYear' | 'selectedSyncYearsPreset' | 'selectedHecanSystems'>(key: K, value: ResultSessionState[K]) {
+    clearAutoStartAi();
     state[key] = value;
     void calculate();
   }
 
   return {
     state, controller, selectTab, applyQuestion, refreshPrompt,
+    consumeAutoStartAi(token: number) {
+      if (state.autoStartAiToken === token) state.autoStartAiToken = 0;
+    },
     setQuestion(text: string, apply = false) {
       changePromptDraft(text === state.questionDraft ? {} : { questionDraft: text }, apply);
     },
@@ -355,6 +386,7 @@ function createResultSession(callbacks: () => ResultPageOptions, updateView: (st
     },
     setRelationship(relationship: SynastryRelationship) {
       if (state.compatRelationship === relationship) return;
+      clearAutoStartAi();
       state.compatRelationship = relationship;
       if (!getSynastryRelationshipOption(relationship).stageOptions.some(({ value }) => value === state.supplementary.lifeStageContext)) {
         state.supplementary = { ...state.supplementary, lifeStageContext: '' };
@@ -363,6 +395,7 @@ function createResultSession(callbacks: () => ResultPageOptions, updateView: (st
     },
     setTier(tier: PromptDensityTier) {
       if (state.promptDensityTier === tier) return;
+      clearAutoStartAi();
       const refreshClassics = state.includeClassics !== (tier === 'deep');
       state.includeClassics = tier === 'deep';
       state.promptDensityTier = tier;
@@ -378,6 +411,7 @@ function createResultSession(callbacks: () => ResultPageOptions, updateView: (st
       }
     },
     setTiming(mode: FortuneTimingMode) {
+      clearAutoStartAi();
       state.selectedTimingMode = mode;
       state.promptOptionsVersion++;
       render();
@@ -395,6 +429,7 @@ function createResultSession(callbacks: () => ResultPageOptions, updateView: (st
     },
     setCompatSystems(ids: CompatibilityChartTabId[]) {
       if (!state.currentCtx || !state.isCompatOverviewMode()) return;
+      clearAutoStartAi();
       callbacks().onActiveMethodChange?.(state.activeMethod, owner);
       state.selectedCompatSystems = saveCompatSystems(ids);
       cancel();
@@ -411,8 +446,11 @@ function createResultSession(callbacks: () => ResultPageOptions, updateView: (st
       const rules = loadGlobalRules().prompt;
       state.includeClassics = rules.includeClassics;
       state.selectedTimingMode = rules.timingMode;
-      state.promptDensityTier = rules.defaultTier === 'deep' && !supportsUiClassicsTier(state.activeMethod)
-        ? 'standard' : rules.defaultTier;
+      state.promptDensityTier = resolveInitialPromptTier(
+        rules,
+        supportsUiClassicsTier(state.activeMethod),
+        isBuiltinWebAiActive(),
+      );
       state.promptOptionsVersion++;
       if (visible && state.currentCtx && state.currentCtx.mode !== 'divination') void calculate();
       else render();

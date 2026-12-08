@@ -65,19 +65,19 @@ function buildPrompt(data: Data, question: string, options: Input['prompt'], now
   const coreMeaning = data.details['此签核心']?.trim();
   const details = detailEntries
     .filter(([key, value]) => !(key === '核心寓意' && coreMeaning && value.trim() === coreMeaning))
-    .map(([key, value]) => `${key}：${value}`)
+    .map(([key, value]) => `${key}：${value.trim()}`)
     .join('；');
   const digestLines = buildMethodSituationDigest('ssgw', data, question);
+  const clock = new Date(data.timestamp + 480 * 60_000).toISOString().slice(0, 19).replace('T', ' ');
   const sections = [
-    '【资料口径】\n以本次签诗为主证，典故和分类解说为辅；签谱版本和典故来源尚待独立核验，现代解说不等同于古籍原文。',
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【时间】\n求签：${new Date(data.timestamp).toISOString()}；历法时区 UTC+08:00；干支：${Object.values(data.ganzhi).join(' ')}；提示词时间：${now}。`,
-    `【签面】\n第${data.number}签：${data.title}\n签诗：${data.poem}`,
+    `【时间】\n求签：${clock}（北京时间）；干支：${Object.values(data.ganzhi).join(' ')}`,
+    `【签面】\n${/^第/u.test(data.title) ? data.title : `第${data.number}签：${data.title}`}\n签诗：${data.poem}`,
     story ? `【典故辅助资料】\n${story}` : '',
     details ? `【分类解说辅助资料】\n${details}` : '',
     selected ? `【解读选择】\n${selected.section}` : '',
     options?.includeClassics ? '【来源说明】\n当前使用项目原有签谱资料；尚无经过独立核验的版本或典故出处，不补造经典出处。' : '',
-    `【任务】\n围绕问题逐句说明签诗取象，关联相关分类解说并标出资料来源层次；说明不同理解、成立条件和现实核验点，不把吉凶或签文说成确定事件，严禁编造未在资料中出现的历史典故、朝代人物故事或补写签谱原文。${selected ? `\n${selected.task}` : ''}`,
+    selected?.task ? `【任务】\n${selected.task}` : '',
     `【问题】\n${question}`,
   ].filter(Boolean);
   const user = sections.join('\n\n');

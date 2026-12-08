@@ -183,7 +183,7 @@ export function BirthRangeScanPanel({
     <div className={fieldClass}>
       <span>出生地点</span>
       <Button variant={null} size={null} type="button"
-        className="flex h-10 w-full cursor-pointer items-center justify-between rounded-xl border border-border bg-card px-3 text-left text-sm font-normal text-foreground"
+        className="flex h-9 w-full cursor-pointer items-center justify-between rounded-xl border border-border bg-card px-3 text-left text-[13px] font-normal text-foreground"
         onClick={openPlace}>
         <span className="flex items-center gap-1.5 truncate"><MapPin className="size-3.5 shrink-0 text-primary" />
           <span>{placeDisplay}{location && `（${location.longitude.toFixed(2)}°，${location.latitude.toFixed(2)}°）`}</span>

@@ -26,10 +26,10 @@ function PlaceColumn<Item extends { id: string; label: string }>({ label, option
   return (
     <div className="flex h-[min(300px,42dvh)] min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-muted">
       <strong className="shrink-0 border-b border-border bg-card px-3 py-2 text-xs text-muted-foreground">{label}</strong>
-      <div className="ws-scroll-fade-y ws-scroll-fade-sm ws-scrollbar-subtle flex-1 overflow-y-auto p-1">
+      <div className="ws-scroll-fade-y ws-scroll-fade-sm flex-1 overflow-y-auto p-1">
         {options.map(item => (
           <button key={item.id} type="button" data-selected={item.id === selected ? 'true' : undefined}
-            className="block w-full cursor-pointer rounded-lg px-2.5 py-1.5 text-left text-xs text-card-foreground hover:bg-hover data-[selected=true]:bg-accent data-[selected=true]:font-bold data-[selected=true]:text-accent-foreground"
+            className="block w-full cursor-pointer truncate rounded-lg px-2.5 py-1.5 text-left text-xs text-card-foreground transition-colors hover:bg-hover data-[selected=true]:bg-accent data-[selected=true]:font-bold data-[selected=true]:text-accent-foreground"
             onClick={() => onSelect(item)}>{item.label}</button>
         ))}
       </div>
@@ -130,7 +130,7 @@ export function BirthPlaceModal({ session }: { session: PlaceModalSession }) {
           <DialogDescription>当前暂选：{summaryText}</DialogDescription>
         </DialogHeader>
 
-        <DialogBody className="grid gap-3">
+        <DialogBody className="grid gap-3 overflow-hidden [mask-image:none]">
           <div className="relative flex items-center">
             <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[var(--text-muted)]" />
             <Input
@@ -144,7 +144,7 @@ export function BirthPlaceModal({ session }: { session: PlaceModalSession }) {
           </div>
 
           {searchQuery.trim() ? (
-            <div className="ws-scroll-fade-y ws-scroll-fade-sm ws-scrollbar-subtle max-h-[320px] overflow-y-auto rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] p-2">
+            <div className="ws-scroll-fade-y ws-scroll-fade-sm max-h-[320px] overflow-y-auto rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] p-2">
               {filteredResults.length === 0 ? (
                 <div className="py-10 text-center text-xs text-[var(--text-muted)]">
                   未找到匹配地区
@@ -195,7 +195,7 @@ export function BirthPlaceModal({ session }: { session: PlaceModalSession }) {
           )}
         </DialogBody>
 
-        <DialogFooter className="birth-place-modal-actions shrink-0 pt-1 [border-top:1px_solid_var(--border-soft)]">
+        <DialogFooter className="birth-place-modal-actions shrink-0">
           <Button
             variant="secondary"
             size="md"

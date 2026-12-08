@@ -261,7 +261,7 @@ test('回路权重以已定义通道计数，序列化后追问保留提示词',
   }
   assert.ok(result.prompt.text.includes(variables.code));
   assert.match(result.prompt.text, /回路平衡/);
-  assert.match(result.prompt.text, /Color [1-6]，Tone [1-6]/);
+  assert.match(result.prompt.text, /C[1-6]·T[1-6]/);
   const follow = await reprompt({ method: 'human-design', result: JSON.parse(JSON.stringify(result)), question });
   assert.equal(follow.prompt.text, result.prompt.text);
   await assert.rejects(() => reprompt({

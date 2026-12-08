@@ -1,6 +1,6 @@
 @reference "./tailwind.css";
 
-@layer utilities {
+@layer components.base {
   .almanac-astro-year-row > .workspace-ui-field { max-width: 240px; flex: 1 1 200px; }
   .almanac-astro-panel .workspace-ui-tab { padding-inline: 11px; padding-block: 0px; font-size: 12.5px; }
   .almanac-astro-panel .workspace-ui-tabs { flex-wrap: wrap; gap: 4px; overflow: visible; }
