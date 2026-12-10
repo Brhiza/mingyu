@@ -63,6 +63,15 @@
 
 </details>
 
+- **在 Floo 上部署网页工作台**：[Floo](https://getfloo.com) 是供 Agent 构建与运行生产 Web 应用的平台（托管、Postgres、登录、定时任务与文件存储，均可通过 MCP 管理）。先构建静态站点，再让已连接 Floo MCP 的 Agent 部署构建产物：
+
+  ```bash
+  pnpm install --frozen-lockfile
+  pnpm build:web   # 静态站点输出到 dist/
+  ```
+
+  将 Agent 连接到 Floo 的远程 MCP 服务 `https://api.getfloo.com/mcp`（OAuth，或使用 `Authorization: Bearer` 与你的 Floo API 密钥，环境变量 `FLOO_KEY`），然后让它把 `dist/` 作为静态 Web 应用部署到 Floo，并将未知路径回退到 `index.html`（单页应用路由）。网页工作台在浏览器本地排盘，因此静态托管即可完整使用；注意 HTTP API（`/api`）与远程 MCP（`/mcp`）端点目前由 Cloudflare Workers 入口（`src/worker.ts` / `wrangler.jsonc`）提供，不包含在静态部署中，需要这两个端点时请使用上方的一键部署。Floo 接入说明见 [Floo MCP 文档](https://getfloo.com/docs/guides/mcp)。
+
 ---
 
 ## ✨ 核心亮点
