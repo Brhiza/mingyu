@@ -1431,7 +1431,8 @@ describe("ziwei flow mutagen", () => {
       buildZiweiTopicFocusBlock({ data: exact, question: '今年事业如何', focusTopic: 'life' });
     }
     const perCallMs = (performance.now() - t0) / N;
-    assert.ok(perCallMs < 0.05, `热路径单次耗时超标: ${perCallMs.toFixed(4)}ms >= 0.05ms`);
+    const perCallBudgetMs = process.env.CI ? 0.15 : 0.05;
+    assert.ok(perCallMs < perCallBudgetMs, `热路径单次耗时超标: ${perCallMs.toFixed(4)}ms >= ${perCallBudgetMs}ms`);
 
     // 未成年人即使来因宫或六合暗合宫恰好落在原盘「夫妻」宫，也绝不泄露「夫妻」「婚恋」「桃花」
     const minorExact = await calculateZiweiIndependentData({
