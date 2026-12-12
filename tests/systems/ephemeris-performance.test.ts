@@ -457,7 +457,7 @@ test('Shanghai all-system compact Minglu fits the warm Worker budget with both c
     // Give every sample a new calculation clock, even on fast hosts.
     t.mock.timers.tick(1);
     return send('/api/calculate', compactArgs);
-  }, 200, 8, 10, 40, 'p95');
+  }, 200, 8, WORKER_CPU_BUDGET_MS, 40, 'p95');
 
   t.mock.timers.tick(1);
   const tickedTime = new Date().toISOString();
